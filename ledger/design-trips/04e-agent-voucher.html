@@ -1,0 +1,783 @@
+<!doctype html>
+<html lang="th"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>04e · พอร์ทัลเอเจนซี่ — วอเชอร์ · โลโก้ · แจ้งเตือน</title>
+<style>
+/* 04e · พอร์ทัลเอเจนซี่: การจอง · รายชื่อผู้เดินทาง · วอเชอร์ · แจ้งเตือน (A2.2 รอบ b) — ภาพร่างนิ่ง
+   ชั้น 1 = เวทีภาพร่าง (ป้ายฉาก ตาราง หัวส่วน) ตามชุด 04c · ชั้น 2 = CSS จริงของจอ src/components/agent/agent.css (ตัดคอมเมนต์ · ใต้ .agp)
+   ชั้น 3 = คลาสที่ต้องเพิ่มใหม่ในรอบ b (ใต้ .agp · ไฟล์ 04e-new.css) · โทเคนสีชุดเดิม ไม่เพิ่มสี · ไม่มีทรัพยากรภายนอก */
+:root{
+  --ink:#0a0a0a; --ink2:#404040; --mut:#737373; --mut2:#a3a3a3;
+  --line:#e5e5e5; --line2:#d4d4d4; --sf:#fff; --sf2:#fafafa; --stage:#f4f5f7;
+  --acc:#1d4ed8; --acc-bg:#e9eefc; --dg:#b91c1c;
+}
+*{box-sizing:border-box;margin:0;padding:0;-webkit-font-smoothing:antialiased}
+body{font-family:'IBM Plex Sans Thai','Noto Sans Thai',system-ui,sans-serif;color:var(--ink);background:var(--stage);font-size:14px;line-height:1.5}
+code,.mono{font-family:ui-monospace,'DejaVu Sans Mono',Menlo,monospace;font-size:.92em}
+.cap{max-width:1440px;margin:0 auto;padding:18px 24px 10px;font-size:12.5px;font-weight:700;color:var(--ink2);line-height:1.6;overflow-wrap:anywhere}
+.cap span{font-weight:400;color:var(--mut)}
+.cid{display:inline-flex;align-items:center;justify-content:center;min-width:34px;height:22px;padding:0 7px;border-radius:6px;background:var(--ink);color:var(--sf);font:700 12px/1 ui-monospace,'DejaVu Sans Mono',monospace;flex:none}
+.slbl{display:flex;align-items:flex-start;gap:8px;margin:0 0 8px;font-size:13px;font-weight:700;color:var(--ink2);min-width:0}
+.slbl .t{min-width:0}
+.slbl small{display:block;font-weight:400;color:var(--mut);font-size:12px;overflow-wrap:anywhere}
+.board{max-width:1440px;margin:0 auto 28px;padding:0 24px;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:28px 24px;align-items:start}
+.sec{max-width:1440px;margin:8px auto 12px;padding:0 24px;font-size:15px;font-weight:700;display:flex;gap:10px;align-items:baseline;flex-wrap:wrap}
+.sec span{font-size:12.5px;font-weight:400;color:var(--mut)}
+/* ป้ายช่องว่างข้อมูล (บนภาพเท่านั้น — ไม่ใช่ของจอจริง) */
+.gp{display:inline-flex;align-items:center;font:700 10.5px/1.4 ui-monospace,'DejaVu Sans Mono',monospace;color:var(--dg);border:1px dashed var(--dg);border-radius:4px;padding:0 4px;white-space:nowrap;vertical-align:middle;background:#fff}
+/* เฟรมจอ: ใช้ .agp จริง แต่ไม่สูงเต็มจอ · แถบล่าง/แถบปุ่มอยู่ในเฟรม (ไม่ fixed) */
+.scr{background:var(--sf);border:1px solid var(--line2);border-radius:16px;overflow:hidden;display:flex;flex-direction:column;min-width:0}
+.scr.agp{min-height:0}
+.scr.w360{width:360px;max-width:100%}
+.agp.scr .tabs,.agp.scr .bb{position:static}
+.agp.scr .pg.pp,.agp.scr .pg.pb{padding-bottom:20px}
+.agp.scr .tabs ul{max-width:none}
+.dimf{position:relative}
+.dimf .dim{position:absolute}
+@media (max-width:1199px){.board{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:760px){
+  .cap{padding:12px 16px 8px}
+  .board{grid-template-columns:minmax(0,1fr);padding:0 12px;gap:24px}
+  .sec{padding:0 16px}
+}
+/* หมายเหตุบนภาพ (ไม่ใช่ส่วนของจอจริง) */
+.anno{border:1px dashed var(--acc);background:var(--acc-bg);border-radius:10px;padding:8px 10px;font-size:12px;line-height:1.5;color:var(--ink2);overflow-wrap:anywhere}
+.anno::before{content:"หมายเหตุภาพ · ";font-weight:700;color:var(--acc)}
+
+/* ── CSS จริงของจอ (src/components/agent/agent.css · ตัดคอมเมนต์) ── */
+
+.agp {
+  --ag-ink: #0a0a0a;
+  --ag-ink2: #404040;
+  --ag-mut: #737373;
+  --ag-mut2: #a3a3a3;
+  --ag-line: #e5e5e5;
+  --ag-line2: #d4d4d4;
+  --ag-sf: #fff;
+  --ag-sf2: #fafafa;
+  --ag-acc: #1d4ed8;
+  --ag-acc-bg: #e9eefc;
+  --ag-dg: #b91c1c;
+  --ag-navy: #0b132b;
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  background: var(--ag-sf);
+  color: var(--ag-ink);
+  font-size: 14px;
+  line-height: 1.5;
+}
+.agp *,
+.agp *::before,
+.agp *::after { box-sizing: border-box; }
+.agp h1, .agp h2, .agp h3, .agp h4, .agp p, .agp ul, .agp ol { margin: 0; padding: 0; }
+.agp b, .agp strong, .agp h1, .agp h2, .agp h3, .agp h4 { font-weight: 700; }
+.agp .pn ul, .agp .dlg ul, .agp ul.why { list-style: disc; }
+.agp .pn ol { list-style: decimal; }
+.agp button { font: inherit; cursor: pointer; }
+.agp button:disabled { cursor: default; }
+.agp a { color: inherit; text-decoration: none; }
+.agp .mono { font-family: ui-monospace, "DejaVu Sans Mono", Menlo, monospace; font-size: 0.92em; }
+.agp .sr { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
+.agp :focus-visible { outline: 2px solid var(--ag-acc); outline-offset: 2px; }
+.agp .agtop { display: flex; align-items: center; gap: 10px; padding: 10px 16px; border-bottom: 1px solid var(--ag-line); min-height: 56px; }
+.agp .agtop .mk { width: 32px; height: 32px; border-radius: 9px; background: var(--ag-ink); color: var(--ag-sf); display: grid; place-items: center; font-size: 11.5px; font-weight: 700; flex: none; }
+.agp .agtop .mk.o { background: var(--ag-sf); color: var(--ag-ink); border: 1.5px solid var(--ag-ink); }
+.agp .agtop .nm { min-width: 0; flex: 1; }
+.agp .agtop .nm b { display: block; font-size: 14.5px; line-height: 1.3; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.agp .agtop .nm small { display: block; font-size: 12px; color: var(--ag-mut); font-weight: 400; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.agp .lang { display: inline-flex; border: 1px solid var(--ag-line); border-radius: 8px; overflow: hidden; font-size: 12px; flex: none; }
+.agp .lang button { padding: 4px 9px; color: var(--ag-mut); background: var(--ag-sf); border: 0; min-height: 28px; }
+.agp .lang button[aria-pressed="true"] { background: var(--ag-ink); color: var(--ag-sf); font-weight: 700; }
+.agp .av { width: 34px; height: 34px; border-radius: 50%; background: var(--ag-sf2); border: 1px solid var(--ag-line2); display: grid; place-items: center; font-size: 12px; font-weight: 700; color: var(--ag-ink2); flex: none; }
+.agp .pg { padding: 20px 16px 24px; display: flex; flex-direction: column; gap: 14px; min-width: 0; max-width: 420px; width: 100%; margin: 0 auto; }
+.agp .pg h1 { font-size: 20px; line-height: 1.35; }
+.agp .pg h2 { font-size: 16px; line-height: 1.4; }
+.agp .lead { color: var(--ag-ink2); font-size: 14px; }
+.agp .foot { border-top: 1px solid var(--ag-line); padding: 12px 16px; font-size: 12.5px; color: var(--ag-mut); }
+.agp .foot > div { max-width: 420px; margin: 0 auto; display: flex; flex-direction: column; gap: 6px; }
+.agp .back { display: inline-flex; align-items: center; gap: 6px; color: var(--ag-ink2); font-size: 13.5px; align-self: flex-start; background: none; border: 0; padding: 0; min-height: 28px; }
+.agp .back::before { content: "‹"; font-size: 20px; line-height: 1; }
+.agp .grow { flex: 1; }
+.agp h1, .agp h2, .agp h3, .agp p, .agp li, .agp .why, .agp .note, .agp .lead { overflow-wrap: anywhere; }
+.agp .stack { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.agp .fld { display: flex; flex-direction: column; gap: 4px; min-width: 0; border: 0; padding: 0; margin: 0; }
+.agp .lbl { font-size: 13px; color: var(--ag-ink2); font-weight: 600; }
+.agp .lbl i { font-style: normal; font-weight: 400; color: var(--ag-mut); }
+.agp .inp { width: 100%; min-height: 48px; border: 1px solid var(--ag-line2); border-radius: 12px; padding: 0 14px; font: inherit; font-size: 16px; background: var(--ag-sf); color: var(--ag-ink); min-width: 0; }
+.agp .inp::placeholder { color: var(--ag-mut2); }
+.agp .inp:focus { outline: none; border-color: var(--ag-ink); box-shadow: inset 0 0 0 1px var(--ag-ink); }
+.agp .inp[aria-invalid="true"] { border-color: var(--ag-dg); box-shadow: inset 0 0 0 1px var(--ag-dg); }
+.agp .inp[readonly] { background: var(--ag-sf2); color: var(--ag-ink2); }
+.agp .inp:disabled { background: var(--ag-sf2); color: var(--ag-mut2); border-style: dashed; }
+.agp select.inp { appearance: none; background-image: linear-gradient(45deg, transparent 50%, var(--ag-mut) 50%), linear-gradient(135deg, var(--ag-mut) 50%, transparent 50%); background-position: calc(100% - 18px) 21px, calc(100% - 13px) 21px; background-size: 5px 5px; background-repeat: no-repeat; padding-right: 34px; }
+.agp .help { font-size: 12.5px; color: var(--ag-mut); }
+.agp .inbtn { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; min-height: 48px; border-radius: 12px; background: var(--ag-ink); color: var(--ag-sf); font-weight: 700; font-size: 15px; padding: 0 18px; text-align: center; border: 0; }
+.agp .inbtn:disabled, .agp .inbtn.off { background: var(--ag-line); color: var(--ag-mut); }
+.agp .inbtn.gh { background: var(--ag-sf); color: var(--ag-ink); border: 1px solid var(--ag-line2); font-weight: 600; }
+.agp .inbtn.dgr { background: var(--ag-sf); color: var(--ag-dg); border: 1.5px solid var(--ag-dg); }
+.agp .inbtn.dgf { background: var(--ag-dg); color: #fff; }
+.agp .inbtn.dgf:disabled { background: var(--ag-line); color: var(--ag-mut); }
+.agp .lnk { color: var(--ag-ink2); text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--ag-line2); background: none; border: 0; padding: 0; }
+.agp .lnk.acc { color: var(--ag-acc); text-decoration-color: currentColor; }
+.agp .lnk.dg { color: var(--ag-dg); text-decoration-color: currentColor; }
+.agp .lnk.c { align-self: center; min-height: 32px; }
+.agp .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; min-width: 0; }
+.agp .g2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; }
+.agp .errl { color: var(--ag-dg); font-size: 13.5px; display: flex; gap: 6px; align-items: flex-start; }
+.agp .errl::before { content: "!"; flex: none; width: 16px; height: 16px; border-radius: 50%; background: var(--ag-dg); color: #fff; font-size: 11px; font-weight: 700; display: grid; place-items: center; margin-top: 2px; }
+.agp .otp { position: relative; max-width: 340px; }
+.agp .otp .cells { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; pointer-events: none; }
+.agp .otp .cells span { height: 54px; border: 1px solid var(--ag-line2); border-radius: 12px; display: grid; place-items: center; font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; background: var(--ag-sf); }
+.agp .otp.fo .cells span.cur { border-color: var(--ag-ink); box-shadow: inset 0 0 0 1px var(--ag-ink); }
+.agp .otp.err .cells span { border-color: var(--ag-dg); box-shadow: inset 0 0 0 1px var(--ag-dg); }
+.agp .otp.dis .cells span { background: var(--ag-sf2); color: var(--ag-mut2); border-style: dashed; }
+.agp .otp input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0.01; border: 0; font-size: 16px; color: transparent; background: transparent; caret-color: transparent; }
+.agp .sentto { border: 1px solid var(--ag-line); background: var(--ag-sf2); border-radius: 12px; padding: 12px 14px; font-size: 14px; color: var(--ag-ink2); overflow-wrap: anywhere; }
+.agp .sentto b { color: var(--ag-ink); font-family: ui-monospace, "DejaVu Sans Mono", monospace; font-size: 13.5px; white-space: nowrap; }
+.agp .cd { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 13.5px; color: var(--ag-ink2); }
+.agp .cd .wait { border: 1px dashed var(--ag-line2); border-radius: 8px; padding: 4px 10px; color: var(--ag-mut2); font-size: 12.5px; }
+.agp .cd .wait b { font-variant-numeric: tabular-nums; color: var(--ag-ink); }
+.agp .note { display: flex; gap: 10px; align-items: flex-start; border: 1px solid var(--ag-line); background: var(--ag-sf2); border-radius: 12px; padding: 10px 12px; font-size: 13.5px; color: var(--ag-ink2); min-width: 0; }
+.agp .note > span:last-child { min-width: 0; }
+.agp .note.acc { border-color: var(--ag-acc-bg); background: var(--ag-acc-bg); color: var(--ag-ink); }
+.agp .note.dg { border-color: var(--ag-dg); background: var(--ag-sf); color: var(--ag-ink); }
+.agp .note.ink { border: 2px solid var(--ag-ink); background: var(--ag-sf); color: var(--ag-ink); }
+.agp .note .ic { flex: none; width: 18px; height: 18px; border-radius: 50%; border: 1.5px solid currentColor; display: grid; place-items: center; font-size: 11px; font-weight: 700; margin-top: 1px; }
+.agp .note.dg .ic { color: var(--ag-dg); }
+.agp .note.acc .ic { color: var(--ag-acc); }
+.agp .note b { display: block; }
+.agp .stbox { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 10px; padding: 8px 4px; }
+.agp .stbox h1 { font-size: 20px; }
+.agp .stbox .lead { color: var(--ag-ink2); }
+.agp .okc { width: 56px; height: 56px; border-radius: 50%; background: var(--ag-ink); color: var(--ag-sf); display: grid; place-items: center; font-size: 24px; font-weight: 700; flex: none; }
+.agp .okc.wn { background: var(--ag-sf); color: var(--ag-dg); border: 2px solid var(--ag-dg); }
+.agp .okc.wt { font-size: 15px; background: var(--ag-acc-bg); color: var(--ag-acc); border: 2px dashed var(--ag-acc); }
+.agp .okc.nu { background: var(--ag-sf2); color: var(--ag-mut); border: 2px solid var(--ag-line2); }
+.agp .okc.inf { background: var(--ag-sf); color: var(--ag-mut); border: 2px solid var(--ag-line2); }
+.agp .pn { border: 1px solid var(--ag-line2); border-radius: 12px; background: var(--ag-sf2); padding: 12px 14px; display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--ag-ink2); }
+.agp .pn h4 { font-size: 13.5px; color: var(--ag-ink); display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.agp .pn ul, .agp .pn ol { padding-left: 18px; display: flex; flex-direction: column; gap: 3px; }
+.agp .pn summary { color: var(--ag-ink2); text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--ag-line2); cursor: pointer; list-style: none; align-self: flex-start; }
+.agp .pn summary::-webkit-details-marker { display: none; }
+.agp .pn details[open] summary { margin-bottom: 6px; }
+.agp .draft { display: inline-flex; align-items: center; border: 1.5px dashed var(--ag-dg); color: var(--ag-dg); border-radius: 6px; padding: 0 7px; font-size: 11.5px; font-weight: 700; white-space: nowrap; }
+.agp .chk { display: flex; gap: 10px; align-items: flex-start; font-size: 14px; min-width: 0; cursor: pointer; }
+.agp .chk input { flex: none; width: 22px; height: 22px; margin: 1px 0 0; accent-color: var(--ag-ink); }
+.agp .chk input[aria-invalid="true"] { outline: 2px solid var(--ag-dg); outline-offset: 1px; }
+.agp .mcd { border: 1px solid var(--ag-line); border-radius: 16px; padding: 14px; display: flex; flex-direction: column; gap: 10px; min-width: 0; background: var(--ag-sf); }
+.agp .mcd.hi { border: 2px solid var(--ag-ink); }
+.agp .shop { display: flex; gap: 12px; align-items: flex-start; min-width: 0; }
+.agp .shop .lg { width: 40px; height: 40px; border-radius: 10px; background: var(--ag-navy); color: #fff; display: grid; place-items: center; font-weight: 700; font-size: 13px; flex: none; }
+.agp .shop .lg.g { background: var(--ag-sf2); color: var(--ag-mut); border: 1px solid var(--ag-line2); }
+.agp .shop .i { flex: 1; min-width: 0; }
+.agp .shop .i b { display: block; font-size: 15px; line-height: 1.35; overflow-wrap: anywhere; }
+.agp .shop .i small { display: block; color: var(--ag-mut); font-size: 12.5px; overflow-wrap: anywhere; }
+.agp .st { display: inline-flex; align-items: center; gap: 5px; border-radius: 999px; padding: 2px 10px; font-size: 12.5px; font-weight: 700; white-space: nowrap; border: 1.5px solid transparent; flex: none; }
+.agp .st.ok { background: var(--ag-ink); color: var(--ag-sf); }
+.agp .st.wait { background: var(--ag-acc-bg); color: var(--ag-acc); border-color: var(--ag-acc); border-style: dashed; }
+.agp .st.inv { color: var(--ag-ink); border-color: var(--ag-ink); background: var(--ag-sf); }
+.agp .st.sus { background: var(--ag-dg); color: #fff; }
+.agp .why { font-size: 13px; color: var(--ag-ink2); }
+.agp .why.dg { color: var(--ag-dg); }
+.agp .kv { display: grid; grid-template-columns: 118px minmax(0, 1fr); gap: 6px 10px; font-size: 14px; min-width: 0; }
+.agp .kv .k { color: var(--ag-mut); }
+.agp .kv .v { min-width: 0; overflow-wrap: anywhere; }
+.agp .code { display: flex; align-items: center; gap: 8px; border: 1px dashed var(--ag-line2); border-radius: 12px; padding: 8px 8px 8px 14px; background: var(--ag-sf2); min-width: 0; }
+.agp .code b { flex: 1; font: 700 17px/1.3 ui-monospace, "DejaVu Sans Mono", monospace; letter-spacing: 0.04em; min-width: 0; }
+.agp .btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 40px; padding: 0 12px; border: 1px solid var(--ag-line2); border-radius: 10px; background: var(--ag-sf); font-size: 13.5px; color: var(--ag-ink); white-space: nowrap; }
+.agp .btn.sm { min-height: 34px; padding: 0 10px; font-size: 13px; border-radius: 8px; }
+.agp .btn.dgr { color: var(--ag-dg); }
+.agp .lst { display: flex; flex-direction: column; }
+.agp .li { display: flex; align-items: center; gap: 10px; padding: 11px 0; border-top: 1px solid var(--ag-line); font-size: 14px; min-width: 0; position: relative; }
+.agp .li:first-child { border-top: 0; }
+.agp .li.flat { border: 0; padding: 0; }
+.agp .li .i { flex: 1; min-width: 0; }
+.agp .li .i b { display: block; font-weight: 600; overflow-wrap: anywhere; }
+.agp .li .i small { display: block; color: var(--ag-mut); }
+.agp .role { display: inline-flex; border: 1px solid var(--ag-line2); border-radius: 6px; padding: 0 7px; font-size: 12px; color: var(--ag-ink2); white-space: nowrap; }
+.agp .dz { border: 1.5px solid var(--ag-dg); border-radius: 16px; padding: 14px; display: flex; flex-direction: column; gap: 10px; }
+.agp .dz h3 { font-size: 14.5px; color: var(--ag-dg); }
+.agp .radio { display: flex; flex-direction: column; gap: 8px; border: 0; padding: 0; margin: 0; }
+.agp .radio.g2 { display: grid; }
+.agp .radio label { display: flex; gap: 10px; align-items: flex-start; border: 1px solid var(--ag-line); border-radius: 12px; padding: 10px 12px; font-size: 14px; min-width: 0; cursor: pointer; }
+.agp .radio label:has(input:checked) { border: 2px solid var(--ag-ink); padding: 9px 11px; }
+.agp .radio label:has(input:disabled) { cursor: default; color: var(--ag-mut2); background: var(--ag-sf2); }
+.agp .radio input { flex: none; width: 18px; height: 18px; margin: 2px 0 0; accent-color: var(--ag-ink); }
+.agp .radio small { display: block; color: var(--ag-mut); font-size: 12.5px; }
+.agp .steps2 { display: flex; gap: 6px; font-size: 12px; color: var(--ag-mut); list-style: none; }
+.agp .steps2 li { flex: 1; display: flex; flex-direction: column; gap: 4px; }
+.agp .steps2 li::before { content: ""; height: 4px; border-radius: 4px; background: var(--ag-line); }
+.agp .steps2 li.dn::before { background: var(--ag-ink); }
+.agp .steps2 li.on { color: var(--ag-ink); font-weight: 700; }
+.agp .toast { display: flex; gap: 10px; align-items: center; background: var(--ag-ink); color: var(--ag-sf); border-radius: 12px; padding: 10px 14px; font-size: 13.5px; }
+.agp .menu { position: absolute; right: 0; top: calc(100% - 4px); z-index: 5; min-width: 200px; background: var(--ag-sf); border: 1px solid var(--ag-line2); border-radius: 12px; box-shadow: 0 12px 32px rgba(0, 0, 0, 0.14); padding: 6px; display: flex; flex-direction: column; }
+.agp .menu button { text-align: left; background: none; border: 0; border-radius: 8px; padding: 10px 12px; min-height: 40px; font-size: 14px; color: var(--ag-ink); }
+.agp .menu button:hover { background: var(--ag-sf2); }
+.agp .menu button.dg { color: var(--ag-dg); }
+.agp .menu .sep { border-top: 1px solid var(--ag-line); margin: 4px 0; }
+.agp .menu small { display: block; padding: 4px 12px 6px; color: var(--ag-mut); font-size: 12px; }
+.agp .dim { position: fixed; inset: 0; z-index: 50; background: rgba(10, 10, 10, 0.38); padding: 28px 16px; display: grid; place-items: center; overflow-y: auto; }
+.agp .dlg { border-radius: 16px; background: var(--ag-sf); padding: 18px; width: 100%; max-width: 400px; box-shadow: 0 12px 32px rgba(0, 0, 0, 0.16); display: flex; flex-direction: column; gap: 12px; }
+.agp .dlg h3 { font-size: 16.5px; line-height: 1.4; }
+.agp .dlg ul { padding-left: 18px; font-size: 13.5px; color: var(--ag-ink2); display: flex; flex-direction: column; gap: 3px; }
+.agp .dlg .acts { display: flex; gap: 8px; flex-wrap: wrap; }
+.agp .dlg .acts > * { flex: 1 1 140px; width: auto; }
+.agp .soon { border: 1px dashed var(--ag-line2); border-radius: 16px; padding: 22px 16px; text-align: center; color: var(--ag-mut); display: flex; flex-direction: column; gap: 6px; align-items: center; }
+.agp .soon b { color: var(--ag-ink); font-size: 16px; }
+.agp .pg.pp { padding-bottom: calc(92px + env(safe-area-inset-bottom)); gap: 12px; }
+.agp .pg.pb { padding-bottom: calc(112px + env(safe-area-inset-bottom)); gap: 12px; }
+.agp .num { font-variant-numeric: tabular-nums; }
+.agp .mu2 { font-size: 12.5px; color: var(--ag-mut); }
+.agp .mu2.dg { color: var(--ag-dg); }
+.agp .r { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.agp .r .sp, .agp .ln .sp { flex: 1; }
+.agp .fl { font-size: 14px; font-weight: 700; }
+.agp .ptop { display: flex; align-items: center; gap: 10px; padding: 10px 16px; border-bottom: 1px solid var(--ag-line); max-width: 452px; width: 100%; margin: 0 auto; min-height: 52px; }
+.agp .ptop .t { flex: 1; min-width: 0; }
+.agp .ptop .t b { display: block; font-size: 14.5px; line-height: 1.3; overflow-wrap: anywhere; }
+.agp .ptop .t small { display: block; font-size: 12px; color: var(--ag-mut); }
+.agp .mh { display: flex; align-items: center; gap: 6px; padding: 8px 10px 8px 6px; border-bottom: 1px solid var(--ag-line); min-height: 56px; }
+.agp .mh > div { max-width: 452px; width: 100%; margin: 0 auto; display: flex; align-items: center; gap: 6px; min-width: 0; }
+.agp .mh .bk { width: 44px; height: 44px; display: grid; place-items: center; border-radius: 12px; font-size: 26px; line-height: 1; color: var(--ag-ink); flex: none; }
+.agp .mh h1 { font-size: 17px; line-height: 1.35; flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.agp .mh h1 small { display: block; font-size: 12px; font-weight: 400; color: var(--ag-mut); }
+.agp .seg { display: inline-flex; background: var(--ag-sf2); border: 1px solid var(--ag-line); border-radius: 12px; padding: 3px; gap: 2px; flex: none; }
+.agp .seg a, .agp .seg button, .agp .seg span { min-height: 34px; padding: 0 12px; border-radius: 9px; display: inline-flex; align-items: center; font-size: 13px; color: var(--ag-mut); border: 0; background: none; white-space: nowrap; }
+.agp .seg .on, .agp .seg [aria-current="page"] { background: var(--ag-sf); color: var(--ag-ink); font-weight: 700; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08); }
+.agp .k2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; }
+.agp .kc { border: 1px solid var(--ag-line); border-radius: 16px; padding: 12px 14px; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.agp .kc > span { font-size: 12.5px; color: var(--ag-mut); }
+.agp .kc > b { font-size: 21px; line-height: 1.25; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.agp .kc small { font-size: 12px; color: var(--ag-mut); display: block; }
+.agp .kc .kl { display: flex; gap: 6px; font-size: 12.5px; color: var(--ag-ink2); }
+.agp .kc .kl b { margin-left: auto; font-variant-numeric: tabular-nums; color: var(--ag-ink); }
+.agp .big { font-size: 20px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.agp meter.pbar { width: 100%; height: 8px; border: 0; border-radius: 8px; background: var(--ag-line); display: block; appearance: none; -webkit-appearance: none; }
+.agp meter.pbar::-webkit-meter-bar { background: var(--ag-line); border: 0; border-radius: 8px; height: 8px; }
+.agp meter.pbar::-webkit-meter-optimum-value, .agp meter.pbar::-webkit-meter-suboptimum-value, .agp meter.pbar::-webkit-meter-even-less-good-value { background: var(--ag-ink); border-radius: 8px; }
+.agp meter.pbar::-moz-meter-bar { background: var(--ag-ink); border-radius: 8px; }
+.agp .tagdg { display: inline-flex; align-items: center; border-radius: 999px; padding: 1px 9px; font-size: 12px; font-weight: 700; background: var(--ag-dg); color: #fff; white-space: nowrap; }
+.agp .todo { display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 8px 0; border-top: 1px solid var(--ag-line); font-size: 14px; min-width: 0; }
+.agp .todo:first-of-type { border-top: 0; }
+.agp .todo .tx { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.agp .todo .tx small { display: block; font-size: 12.5px; color: var(--ag-mut); }
+.agp .todo .ic { width: 20px; flex: none; text-align: center; color: var(--ag-mut); }
+.agp .todo .ic.dg { color: var(--ag-dg); }
+.agp a.todo .ar, .agp .todo .ar { color: var(--ag-mut); font-size: 18px; flex: none; }
+.agp .chip { display: inline-flex; align-items: center; gap: 4px; min-height: 28px; border-radius: 9px; border: 1px solid var(--ag-line2); padding: 0 10px; font-size: 12.5px; font-weight: 600; white-space: nowrap; color: var(--ag-ink2); background: var(--ag-sf); flex: none; }
+.agp .chip.ink { border: 1.5px solid var(--ag-ink); color: var(--ag-ink); font-weight: 700; }
+.agp .chip.dg { border: 1.5px solid var(--ag-dg); color: var(--ag-dg); font-weight: 700; }
+.agp .chip.acc { border-color: var(--ag-acc); color: var(--ag-acc); background: var(--ag-acc-bg); }
+.agp .chip.mu { color: var(--ag-mut); background: var(--ag-sf2); }
+.agp .btn.chipb { min-height: 36px; font-weight: 600; }
+.agp .dates { display: grid; grid-auto-flow: column; grid-auto-columns: calc((100% - 32px) / 5); gap: 8px; overflow-x: auto; scroll-snap-type: x mandatory; padding: 2px 1px 4px; scrollbar-width: none; }
+.agp .dates::-webkit-scrollbar { display: none; }
+.agp .dt { scroll-snap-align: start; border: 1px solid var(--ag-line); border-radius: 14px; min-height: 64px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0; font-size: 12px; color: var(--ag-mut); background: var(--ag-sf); }
+.agp .dt b { font-size: 18px; color: var(--ag-ink); line-height: 1.25; font-variant-numeric: tabular-nums; }
+.agp .dt i { font-style: normal; font-size: 11px; line-height: 1.2; }
+.agp .dt i.ok { color: var(--ag-ink2); }
+.agp .dt.on { border: 2px solid var(--ag-ink); color: var(--ag-ink); }
+.agp .dt.none b { color: var(--ag-mut2); }
+.agp .wk { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 13px; }
+.agp .wk a, .agp .wk span { min-height: 36px; display: inline-flex; align-items: center; padding: 0 4px; color: var(--ag-ink2); }
+.agp .wk span { color: var(--ag-mut2); }
+.agp .np { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); border: 1px solid var(--ag-line); border-radius: 12px; overflow: hidden; }
+.agp .np > div { padding: 8px 6px; display: flex; flex-direction: column; align-items: center; gap: 1px; text-align: center; border-left: 1px solid var(--ag-line); min-width: 0; }
+.agp .np > div:first-child { border-left: 0; }
+.agp .np span { font-size: 11.5px; color: var(--ag-mut); line-height: 1.3; }
+.agp .np b { font-size: 15.5px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.agp .np .me { background: var(--ag-acc-bg); }
+.agp .np .me span, .agp .np .me b { color: var(--ag-acc); }
+.agp a.mcd { color: inherit; }
+.agp a.mcd:active { background: var(--ag-sf2); }
+.agp .mcd.off { background: var(--ag-sf2); }
+.agp .pt { font-size: 15.5px; font-weight: 700; flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.agp .ln { display: flex; align-items: baseline; gap: 8px; font-size: 14px; min-height: 26px; min-width: 0; }
+.agp .ln .k { color: var(--ag-ink2); min-width: 0; overflow-wrap: anywhere; }
+.agp .ln .sp { border-bottom: 1px dotted var(--ag-line2); align-self: center; min-width: 12px; }
+.agp .ln .v { font-variant-numeric: tabular-nums; white-space: nowrap; font-weight: 600; }
+.agp .ln.tt { border-top: 1px solid var(--ag-line); padding-top: 8px; margin-top: 4px; }
+.agp .ln.tt .k, .agp .ln.tt .v { font-size: 17px; font-weight: 700; color: var(--ag-ink); }
+.agp .ln.tt .sp { border: 0; }
+.agp .ln.me .k, .agp .ln.me .v { color: var(--ag-acc); font-weight: 700; }
+.agp .chg { border: 2px solid var(--ag-dg); border-radius: 16px; padding: 12px 14px; display: flex; flex-direction: column; gap: 6px; }
+.agp .chg h3 { font-size: 15px; color: var(--ag-dg); }
+.agp .chg s { color: var(--ag-mut); }
+.agp .stp { display: flex; align-items: center; gap: 10px; min-height: 56px; }
+.agp .stp + .stp { border-top: 1px solid var(--ag-line); }
+.agp .stp .nm { flex: 1; min-width: 0; font-weight: 600; }
+.agp .stp .nm small { display: block; font-weight: 400; color: var(--ag-mut); font-size: 12.5px; }
+.agp .stp .pr { font-size: 13px; color: var(--ag-ink2); font-variant-numeric: tabular-nums; }
+.agp .cnt { display: inline-flex; align-items: center; border: 1px solid var(--ag-line2); border-radius: 12px; overflow: hidden; flex: none; }
+.agp .cnt button { width: 44px; height: 44px; border: 0; background: var(--ag-sf); font-size: 20px; color: var(--ag-ink); }
+.agp .cnt button:disabled { color: var(--ag-line2); }
+.agp .cnt output { min-width: 30px; text-align: center; font-weight: 700; font-size: 16px; font-variant-numeric: tabular-nums; }
+.agp .fld2 { display: flex; flex-direction: column; border: 1px solid var(--ag-line2); border-radius: 12px; padding: 7px 12px 4px; min-width: 0; background: var(--ag-sf); }
+.agp .fld2:focus-within { border-color: var(--ag-ink); box-shadow: inset 0 0 0 1px var(--ag-ink); }
+.agp .fld2[data-bad="1"] { border-color: var(--ag-dg); box-shadow: inset 0 0 0 1px var(--ag-dg); }
+.agp .fld2 label { font-size: 12px; color: var(--ag-mut); }
+.agp .fld2 input { border: 0; outline: 0; padding: 2px 0 6px; font: inherit; font-size: 16px; font-weight: 600; color: var(--ag-ink); background: transparent; min-width: 0; width: 100%; }
+.agp .fld2 input::placeholder { color: var(--ag-mut2); font-weight: 400; }
+.agp .optr { display: flex; align-items: flex-start; gap: 10px; border: 1px solid var(--ag-line2); border-radius: 14px; padding: 12px; font-size: 14px; font-weight: 600; min-width: 0; cursor: pointer; min-height: 56px; background: var(--ag-sf); }
+.agp .optr small { display: block; font-weight: 400; color: var(--ag-mut); font-size: 12.5px; }
+.agp .optr:has(input:checked) { border: 2px solid var(--ag-ink); padding: 11px; }
+.agp .optr:has(input:disabled) { color: var(--ag-mut2); background: var(--ag-sf2); cursor: default; }
+.agp .optr input { width: 20px; height: 20px; margin: 1px 0 0; accent-color: var(--ag-ink); flex: none; }
+.agp .tabs { position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; background: var(--ag-sf); border-top: 1px solid var(--ag-line); padding-bottom: env(safe-area-inset-bottom); }
+.agp .tabs ul { list-style: none; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); max-width: 452px; margin: 0 auto; }
+.agp .tabs a, .agp .tabs .dis { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-height: 60px; font-size: 11.5px; color: var(--ag-mut); }
+.agp .tabs a[aria-current="page"] { color: var(--ag-ink); font-weight: 700; }
+.agp .tabs .dis { color: var(--ag-mut2); }
+.agp .tabs .dis small { font-size: 10px; }
+.agp .tabs svg { width: 22px; height: 22px; }
+.agp .bb { position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; background: var(--ag-sf); border-top: 1px solid var(--ag-line); padding: 10px 16px calc(12px + env(safe-area-inset-bottom)); }
+.agp .bb > div { max-width: 420px; margin: 0 auto; display: flex; flex-direction: column; gap: 6px; }
+.agp .bb .inbtn { min-height: 54px; font-size: 16.5px; border-radius: 14px; }
+.agp .bb .mu2 { text-align: center; }
+.agp .lkc { font: 700 15px/1.3 ui-monospace, "DejaVu Sans Mono", monospace; letter-spacing: 0.03em; overflow-wrap: anywhere; }
+.agp .rowl { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 10px; padding: 9px 0; border-top: 1px solid var(--ag-line); font-size: 13.5px; }
+.agp .rowl:first-of-type { border-top: 0; }
+.agp .rowl .v { text-align: right; font-variant-numeric: tabular-nums; font-weight: 600; }
+.agp .rowl small { color: var(--ag-mut); font-size: 12px; }
+.agp .skel { border-radius: 16px; background: linear-gradient(90deg, var(--ag-sf2), var(--ag-line), var(--ag-sf2)); background-size: 200% 100%; animation: agp-sk 1.2s ease-in-out infinite; }
+@keyframes agp-sk { from { background-position: 100% 0; } to { background-position: -100% 0; } }
+@media (prefers-reduced-motion: reduce) { .agp .skel { animation: none; } }
+.agp .url { border: 1px solid var(--ag-line); background: var(--ag-sf2); border-radius: 10px; padding: 8px 10px; font-size: 13px; overflow-wrap: anywhere; color: var(--ag-ink2); }
+.agp .pg.pb { scroll-padding-bottom: 150px; }
+.agp .fld2 input { scroll-margin-bottom: 150px; }
+html:has(.agp .pg.pb) { scroll-padding-bottom: 150px; }
+
+/* ── คลาสใหม่ของรอบ b (ใต้ .agp · ต่อท้าย agent.css ได้ตรง ๆ) ── */
+/* ตัวกรอง + ค้นหา */
+.agp .fch{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;padding:1px 1px 3px;margin:0 -16px;padding-left:16px;padding-right:16px}
+.agp .fch::-webkit-scrollbar{display:none}
+.agp .fch .chip{min-height:36px;padding:0 12px;font-size:13px;flex:none}
+.agp .fch .chip b{font-variant-numeric:tabular-nums;margin-left:2px}
+.agp .srch{display:flex;align-items:center;gap:8px;min-height:44px;border:1px solid var(--ag-line2);border-radius:12px;padding:0 12px;background:var(--ag-sf);min-width:0}
+.agp .srch svg{width:18px;height:18px;flex:none;color:var(--ag-mut)}
+.agp .srch input{border:0;outline:0;font:inherit;font-size:16px;flex:1;min-width:0;background:transparent;color:var(--ag-ink)}
+.agp .srch input::placeholder{color:var(--ag-mut2)}
+.agp .srch .x{border:0;background:none;color:var(--ag-mut);font-size:18px;width:32px;height:32px;flex:none}
+.agp .rng{display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--ag-mut);min-width:0;flex-wrap:wrap}
+.agp .rng .sp{flex:1}
+/* หัวกลุ่มวัน + แถวการจอง */
+.agp .grp{display:flex;align-items:baseline;gap:8px;font-size:13px;font-weight:700;color:var(--ag-ink2);padding:6px 0 2px;flex-wrap:wrap}
+.agp .grp small{font-weight:400;color:var(--ag-mut);font-size:12px}
+.agp .bk{display:flex;flex-direction:column;gap:6px;border:1px solid var(--ag-line);border-radius:14px;padding:12px 12px 11px 14px;min-width:0;background:var(--ag-sf);color:inherit;position:relative}
+.agp .bk.hl{border:2px solid var(--ag-ink);padding:11px 11px 10px 13px}
+.agp .bk.off{background:var(--ag-sf2)}
+.agp .bk.off .tt,.agp .bk.off .tm{color:var(--ag-mut)}
+.agp .bk .l1{display:flex;align-items:flex-start;gap:8px;min-width:0}
+.agp .bk .tt{flex:1;min-width:0;font-size:14.5px;font-weight:700;line-height:1.4;overflow-wrap:anywhere}
+.agp .bk .tm{font-variant-numeric:tabular-nums;margin-right:4px}
+.agp .bk .l2{display:flex;gap:4px 10px;flex-wrap:wrap;font-size:12.5px;color:var(--ag-mut);min-width:0}
+.agp .bk .l2 .mono{color:var(--ag-ink2);font-weight:700}
+.agp .bk .l2 span{overflow-wrap:anywhere;min-width:0}
+.agp .bk .l3{display:flex;gap:6px;flex-wrap:wrap}
+.agp .bk .l3 .chip{min-height:24px;font-size:12px;padding:0 8px}
+.agp .bk .ar{position:absolute;right:12px;bottom:10px;color:var(--ag-mut);font-size:18px}
+.agp .more{align-self:center}
+/* รายละเอียด */
+.agp .bh{display:flex;flex-direction:column;gap:6px}
+.agp .bh .r1{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.agp .cdl{font:700 16px/1.3 ui-monospace,'DejaVu Sans Mono',monospace;letter-spacing:.03em}
+.agp .sbar{display:flex;gap:10px;align-items:flex-start;border-radius:14px;padding:12px 14px;font-size:13.5px;min-width:0}
+.agp .sbar.acc{background:var(--ag-acc-bg);color:var(--ag-ink)}
+.agp .sbar.dg{border:2px solid var(--ag-dg);color:var(--ag-ink)}
+.agp .sbar.mu{background:var(--ag-sf2);border:1px solid var(--ag-line);color:var(--ag-ink2)}
+.agp .sbar b{display:block;font-size:14.5px}
+.agp .sbar .ic{flex:none;width:22px;height:22px;border-radius:50%;display:grid;place-items:center;font-size:12px;font-weight:700;border:1.5px solid currentColor;margin-top:1px}
+.agp .sbar.acc .ic{color:var(--ag-acc)}
+.agp .sbar.dg .ic{color:var(--ag-dg)}
+.agp .sbar > span:last-child{min-width:0;overflow-wrap:anywhere}
+.agp .newb{display:inline-flex;align-items:center;gap:4px;border-radius:999px;padding:1px 9px;font-size:12px;font-weight:700;background:var(--ag-acc);color:#fff;white-space:nowrap}
+/* ผู้เดินทาง */
+.agp .px{display:flex;align-items:center;gap:10px;min-height:56px;padding:8px 0;border-top:1px solid var(--ag-line);min-width:0;color:inherit}
+.agp .px:first-of-type{border-top:0}
+.agp .px .no{width:28px;height:28px;border-radius:50%;border:1px solid var(--ag-line2);display:grid;place-items:center;font-size:12.5px;font-weight:700;color:var(--ag-ink2);flex:none;font-variant-numeric:tabular-nums}
+.agp .px .no.ok{background:var(--ag-ink);border-color:var(--ag-ink);color:var(--ag-sf)}
+.agp .px .no.dg{border:1.5px solid var(--ag-dg);color:var(--ag-dg)}
+.agp .px .tx{flex:1;min-width:0}
+.agp .px .tx b{display:block;font-size:14.5px;overflow-wrap:anywhere}
+.agp .px .tx b.ph{color:var(--ag-mut2);font-weight:600}
+.agp .px .tx small{display:block;font-size:12.5px;color:var(--ag-mut);overflow-wrap:anywhere}
+.agp .px .tx small.dg{color:var(--ag-dg)}
+.agp .px .ar{color:var(--ag-mut);font-size:18px;flex:none}
+.agp .grpf{display:flex;flex-direction:column;gap:10px;border:0;padding:0;margin:0;min-width:0}
+.agp .grpf legend{font-size:13px;font-weight:700;color:var(--ag-ink2);padding:0;margin-bottom:6px}
+.agp .fld2.ro{background:var(--ag-sf2)}
+.agp .fld2 .rw{display:flex;align-items:center;gap:8px;min-width:0}
+.agp .fld2 .rw input{flex:1}
+.agp .fld2 select{border:0;outline:0;padding:2px 0 6px;font:inherit;font-size:16px;font-weight:600;color:var(--ag-ink);background:transparent;width:100%;appearance:none}
+.agp .fld2 .req{color:var(--ag-dg);font-style:normal}
+.agp .fld2 .fe{font-size:12px;color:var(--ag-dg);padding-bottom:4px}
+.agp .fld2 .fh{font-size:12px;color:var(--ag-mut);padding-bottom:4px}
+.agp .rst{display:flex;align-items:center;gap:10px;min-height:44px;border-top:1px solid var(--ag-line);font-size:14px;min-width:0}
+.agp .rst:first-of-type{border-top:0}
+.agp .rst .k{flex:1;min-width:0;color:var(--ag-ink2);overflow-wrap:anywhere}
+.agp .rst .k small{display:block;color:var(--ag-mut);font-size:12px}
+/* วอเชอร์ */
+.agp .vtool{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.agp .vch{border:1px solid var(--ag-line2);border-radius:16px;padding:16px;display:flex;flex-direction:column;gap:12px;background:#fff;min-width:0;position:relative}
+.agp .vch .vh{display:flex;gap:12px;align-items:flex-start;min-width:0}
+.agp .vlg{width:56px;height:56px;border-radius:12px;flex:none;display:grid;place-items:center;overflow:hidden;border:1px solid var(--ag-line)}
+.agp .vlg.tx{background:var(--ag-sf);border:1.5px solid var(--ag-ink);font-weight:700;font-size:17px}
+.agp .vlg svg{width:100%;height:100%}
+.agp .vch .vt{flex:1;min-width:0}
+.agp .vch .vt b{display:block;font-size:16px;line-height:1.35;overflow-wrap:anywhere}
+.agp .vch .vt small{display:block;font-size:12.5px;color:var(--ag-mut);overflow-wrap:anywhere}
+.agp .vch .vt .vk{font:700 11px/1.4 ui-monospace,'DejaVu Sans Mono',monospace;letter-spacing:.12em;color:var(--ag-mut);text-transform:uppercase}
+.agp .vqr{display:flex;gap:12px;align-items:center;border:1px dashed var(--ag-line2);border-radius:12px;padding:10px;min-width:0}
+.agp .vqr svg{width:104px;height:104px;flex:none}
+.agp .vqr .c{min-width:0;flex:1}
+.agp .vqr .c b{display:block;font:700 16px/1.3 ui-monospace,'DejaVu Sans Mono',monospace;letter-spacing:.02em;white-space:nowrap}
+.agp .vqr .c small{display:block;font-size:12px;color:var(--ag-mut)}
+.agp .vkv{display:grid;grid-template-columns:minmax(64px,92px) minmax(0,1fr);gap:6px 10px;font-size:14px;min-width:0}
+.agp .vkv .k{color:var(--ag-mut);font-size:13px}
+.agp .vkv .v{min-width:0;overflow-wrap:anywhere;font-weight:600}
+.agp .vkv .v small{display:block;font-weight:400;color:var(--ag-mut);font-size:12.5px}
+.agp .vch hr{border:0;border-top:1px solid var(--ag-line)}
+.agp .vst{border:3px solid var(--ag-dg);color:var(--ag-dg);border-radius:12px;padding:10px 12px;display:flex;flex-direction:column;align-items:center;text-align:center;gap:2px}
+.agp .vst b{font-size:22px;line-height:1.25;letter-spacing:.02em}
+.agp .vst small{font-size:12.5px;color:var(--ag-ink2)}
+.agp .vst.mu{border-color:var(--ag-line2);color:var(--ag-mut)}
+.agp .vst.wt{border:2px dashed var(--ag-acc);color:var(--ag-acc);background:var(--ag-acc-bg)}
+.agp .vfoot{font-size:11.5px;color:var(--ag-mut);text-align:center}
+.agp .vch.void .vkv,.agp .vch.void .vh{opacity:.55}
+/* กระดาษ (พรีวิวพิมพ์) */
+.paperst{background:#8b8f96;padding:18px;display:grid;place-items:center}
+.paper{width:100%;max-width:420px;aspect-ratio:148/210;background:#fff;box-shadow:0 6px 20px rgba(0,0,0,.25);padding:22px 22px;display:flex;flex-direction:column;gap:12px}
+.paper .vqr svg{width:96px;height:96px}
+.paper .vqr .c b{font-size:16px}
+.paper .agp{min-height:0}
+/* โลโก้ */
+.agp .lgrow{display:flex;gap:14px;align-items:center;min-width:0}
+.agp .lgbox{width:88px;height:88px;border-radius:14px;border:1.5px dashed var(--ag-line2);display:grid;place-items:center;flex:none;background:var(--ag-sf2);overflow:hidden;color:var(--ag-mut);font-size:12px;text-align:center}
+.agp .lgbox svg{width:100%;height:100%}
+.agp .lgrow .i{flex:1;min-width:0;display:flex;flex-direction:column;gap:6px}
+/* แจ้งเตือน */
+.agp .al{display:flex;align-items:flex-start;gap:10px;min-height:52px;padding:10px 0;border-top:1px solid var(--ag-line);font-size:14px;min-width:0;color:inherit}
+.agp .al:first-of-type{border-top:0}
+.agp .al .ic{width:26px;height:26px;border-radius:50%;flex:none;display:grid;place-items:center;font-size:12px;font-weight:700;border:1.5px solid var(--ag-line2);color:var(--ag-ink2);margin-top:1px}
+.agp .al .ic.dg{border-color:var(--ag-dg);color:var(--ag-dg)}
+.agp .al .ic.acc{border-color:var(--ag-acc);color:var(--ag-acc);background:var(--ag-acc-bg)}
+.agp .al .tx{flex:1;min-width:0;overflow-wrap:anywhere}
+.agp .al .tx b{display:block;font-weight:700}
+.agp .al .tx small{display:block;font-size:12.5px;color:var(--ag-mut)}
+.agp .al .ar{color:var(--ag-mut);font-size:18px;flex:none;align-self:center}
+.agp .tabs .dot{position:relative}
+.agp .tabs .dot::after{content:"";position:absolute;top:-1px;right:-3px;width:8px;height:8px;border-radius:50%;background:var(--ag-dg);border:2px solid var(--ag-sf)}
+/* โครงโหลด */
+.agp .skl{height:14px;border-radius:6px}
+@media print{
+  .agp .agtop,.agp .mh,.agp .tabs,.agp .vtool,.agp .noprint{display:none}
+  .agp .vch{border:0;padding:0}
+  @page{size:A5 portrait;margin:10mm}
+}
+</style></head><body>
+<p class="cap">04e · พอร์ทัลเอเจนซี่ (A2.2 รอบ b) — ภาพ 04ช วอเชอร์ฉบับเอเจนซี่ + ตั้งโลโก้ และ 04ซ แจ้งเตือน · G1–G10 · H1–H4 <span>— วอเชอร์ = portalVoucher เท่านั้น (ไม่มีช่องเงินในข้อมูลเลย ไม่ใช่ซ่อนด้วย CSS) · QR = bookVoucherQrPayload เดิม เฉพาะสถานะใช้ได้ · พิมพ์/บันทึก PDF ด้วยเบราว์เซอร์ (@media print · A5 หน้าเดียว) · ไม่มีชื่อแพลตฟอร์มและชื่อโดเมนแพลตฟอร์มบนวอเชอร์ · โลโก้ = portalLogo/portalSetLogo (ต่อร้าน) · แจ้งเตือน = portalAlerts (คิดจากสถานะตอนอ่าน · ไม่มี "อ่านแล้ว") · ภาพโลโก้/QR เป็นตัวอย่าง · ป้าย <span class="gp">D1</span> = ช่องว่างข้อมูล (สเปก §5)</span></p>
+
+<p class="sec">ช · วอเชอร์ฉบับเอเจนซี่ <span>/agent/[ร้าน]/bookings/[รหัส]/voucher?lang=th|en · state: VALID · NOT_YET · CANCELLED · EXPIRED · DEPARTURE_CANCELLED · TRAVELLED</span></p>
+<div class="board">
+
+<div>
+<div class="slbl"><span class="cid">G1</span><span class="t">ใช้ได้ (VALID) · มีโลโก้ · ไทย<small>brand.logoUrl · agentRef · code · product.title · date + timeText · guests · leadName · pickup (zone · hotel · timeWindow) · operatedBy · contact (ตามค่าตั้งเส้นทางติดต่อลูกค้า: เอเจนซี่) · qr</small></span></div>
+<div class="scr agp">
+<header class="mh"><div><span class="bk">‹</span><h1>วอเชอร์ TR-6912-0002<small>ไม่มีราคา · ส่งให้ลูกค้าได้</small></h1></div></header>
+<main class="pg">
+ <div class="vtool"><span class="seg"><span class="on">ไทย</span><span>EN</span></span><span class="grow"></span><button class="btn" type="button">พิมพ์ / บันทึก PDF</button></div>
+ <article class="vch">
+  <div class="vh"><span class="vlg"><svg viewBox="0 0 56 56" aria-label="โลโก้เอเจนซี่"><rect width="56" height="56" fill="#0b132b"/><circle cx="40" cy="17" r="7" fill="#f4b740"/><path d="M0 36c8-6 14-6 22 0s14 6 22 0 9-5 12-4v28H0z" fill="#1d4ed8"/><path d="M0 44c8-6 14-6 22 0s14 6 22 0 9-5 12-4v16H0z" fill="#e9eefc" opacity=".9"/><text x="8" y="25" font-family="system-ui,sans-serif" font-size="11" font-weight="800" fill="#fff">PTD</text></svg></span><span class="vt"><span class="vk">Voucher</span><b>ภูเก็ตทราเวลเดสก์</b><small>อ้างอิง PTD-2291</small></span></div>
+  <div class="vqr"><svg viewBox="-1 -1 27 27" role="img" aria-label="QR"><rect x="-1" y="-1" width="27" height="27" fill="#fff"/><path d="M8 0h1v1h-1zM10 0h1v1h-1zM11 0h1v1h-1zM12 0h1v1h-1zM13 0h1v1h-1zM14 0h1v1h-1zM15 0h1v1h-1zM8 1h1v1h-1zM11 1h1v1h-1zM16 1h1v1h-1zM8 2h1v1h-1zM9 2h1v1h-1zM10 2h1v1h-1zM12 2h1v1h-1zM15 2h1v1h-1zM8 3h1v1h-1zM11 3h1v1h-1zM12 3h1v1h-1zM13 3h1v1h-1zM14 3h1v1h-1zM15 3h1v1h-1zM16 3h1v1h-1zM11 4h1v1h-1zM14 4h1v1h-1zM16 4h1v1h-1zM8 5h1v1h-1zM11 5h1v1h-1zM14 5h1v1h-1zM15 5h1v1h-1zM8 6h1v1h-1zM9 6h1v1h-1zM11 6h1v1h-1zM14 6h1v1h-1zM15 6h1v1h-1zM11 7h1v1h-1zM14 7h1v1h-1zM15 7h1v1h-1zM16 7h1v1h-1zM0 8h1v1h-1zM4 8h1v1h-1zM5 8h1v1h-1zM8 8h1v1h-1zM11 8h1v1h-1zM12 8h1v1h-1zM18 8h1v1h-1zM20 8h1v1h-1zM22 8h1v1h-1zM23 8h1v1h-1zM1 9h1v1h-1zM5 9h1v1h-1zM10 9h1v1h-1zM12 9h1v1h-1zM13 9h1v1h-1zM14 9h1v1h-1zM15 9h1v1h-1zM16 9h1v1h-1zM21 9h1v1h-1zM23 9h1v1h-1zM24 9h1v1h-1zM1 10h1v1h-1zM3 10h1v1h-1zM4 10h1v1h-1zM7 10h1v1h-1zM8 10h1v1h-1zM9 10h1v1h-1zM15 10h1v1h-1zM16 10h1v1h-1zM18 10h1v1h-1zM21 10h1v1h-1zM22 10h1v1h-1zM23 10h1v1h-1zM24 10h1v1h-1zM1 11h1v1h-1zM3 11h1v1h-1zM6 11h1v1h-1zM8 11h1v1h-1zM11 11h1v1h-1zM13 11h1v1h-1zM14 11h1v1h-1zM16 11h1v1h-1zM18 11h1v1h-1zM19 11h1v1h-1zM21 11h1v1h-1zM22 11h1v1h-1zM23 11h1v1h-1zM0 12h1v1h-1zM3 12h1v1h-1zM4 12h1v1h-1zM6 12h1v1h-1zM11 12h1v1h-1zM12 12h1v1h-1zM13 12h1v1h-1zM16 12h1v1h-1zM21 12h1v1h-1zM22 12h1v1h-1zM24 12h1v1h-1zM1 13h1v1h-1zM3 13h1v1h-1zM7 13h1v1h-1zM9 13h1v1h-1zM16 13h1v1h-1zM23 13h1v1h-1zM24 13h1v1h-1zM0 14h1v1h-1zM3 14h1v1h-1zM4 14h1v1h-1zM7 14h1v1h-1zM8 14h1v1h-1zM14 14h1v1h-1zM15 14h1v1h-1zM16 14h1v1h-1zM17 14h1v1h-1zM18 14h1v1h-1zM21 14h1v1h-1zM23 14h1v1h-1zM24 14h1v1h-1zM0 15h1v1h-1zM1 15h1v1h-1zM2 15h1v1h-1zM3 15h1v1h-1zM5 15h1v1h-1zM7 15h1v1h-1zM8 15h1v1h-1zM9 15h1v1h-1zM10 15h1v1h-1zM11 15h1v1h-1zM13 15h1v1h-1zM15 15h1v1h-1zM17 15h1v1h-1zM19 15h1v1h-1zM20 15h1v1h-1zM4 16h1v1h-1zM5 16h1v1h-1zM6 16h1v1h-1zM8 16h1v1h-1zM9 16h1v1h-1zM12 16h1v1h-1zM13 16h1v1h-1zM20 16h1v1h-1zM21 16h1v1h-1zM22 16h1v1h-1zM23 16h1v1h-1zM24 16h1v1h-1zM8 17h1v1h-1zM9 17h1v1h-1zM10 17h1v1h-1zM11 17h1v1h-1zM15 17h1v1h-1zM16 17h1v1h-1zM19 17h1v1h-1zM20 17h1v1h-1zM21 17h1v1h-1zM22 17h1v1h-1zM9 18h1v1h-1zM10 18h1v1h-1zM12 18h1v1h-1zM16 18h1v1h-1zM17 18h1v1h-1zM21 18h1v1h-1zM22 18h1v1h-1zM9 19h1v1h-1zM12 19h1v1h-1zM14 19h1v1h-1zM15 19h1v1h-1zM16 19h1v1h-1zM17 19h1v1h-1zM18 19h1v1h-1zM19 19h1v1h-1zM20 19h1v1h-1zM21 19h1v1h-1zM22 19h1v1h-1zM23 19h1v1h-1zM10 20h1v1h-1zM11 20h1v1h-1zM12 20h1v1h-1zM13 20h1v1h-1zM15 20h1v1h-1zM17 20h1v1h-1zM18 20h1v1h-1zM20 20h1v1h-1zM23 20h1v1h-1zM10 21h1v1h-1zM11 21h1v1h-1zM13 21h1v1h-1zM14 21h1v1h-1zM15 21h1v1h-1zM20 21h1v1h-1zM24 21h1v1h-1zM9 22h1v1h-1zM10 22h1v1h-1zM11 22h1v1h-1zM13 22h1v1h-1zM17 22h1v1h-1zM22 22h1v1h-1zM23 22h1v1h-1zM24 22h1v1h-1zM9 23h1v1h-1zM13 23h1v1h-1zM15 23h1v1h-1zM16 23h1v1h-1zM17 23h1v1h-1zM18 23h1v1h-1zM8 24h1v1h-1zM12 24h1v1h-1zM16 24h1v1h-1zM17 24h1v1h-1zM20 24h1v1h-1zM23 24h1v1h-1zM24 24h1v1h-1z" fill="#0a0a0a"/><rect x="0.5" y="0.5" width="6" height="6" fill="none" stroke="#0a0a0a" stroke-width="1"/><rect x="2" y="2" width="3" height="3" fill="#0a0a0a"/><rect x="18.5" y="0.5" width="6" height="6" fill="none" stroke="#0a0a0a" stroke-width="1"/><rect x="20" y="2" width="3" height="3" fill="#0a0a0a"/><rect x="0.5" y="18.5" width="6" height="6" fill="none" stroke="#0a0a0a" stroke-width="1"/><rect x="2" y="20" width="3" height="3" fill="#0a0a0a"/></svg><span class="c"><small>รหัสการจอง</small><b>TR-6912-0002</b><small>ให้เจ้าหน้าที่สแกนตอนขึ้นเรือ</small></span></div>
+  <div class="vkv">
+   <span class="k">ทริป</span><span class="v">เกาะราชาใหญ่ เดย์ทริป</span>
+   <span class="k">วันที่</span><span class="v">อา. 13 ธ.ค. 2569 · ออกเดินทาง 08:00 <span class="gp">D8</span></span>
+   <span class="k">ผู้เดินทาง</span><span class="v">ผู้ใหญ่ 2 <span class="gp">D3</span><small>Jonas Weber</small></span>
+  </div>
+  <hr>
+  <div class="vkv">
+   <span class="k">รับที่</span><span class="v">Karon Sea Sands<small>โซนกะรน · 07:10–07:30</small></span>
+   <span class="k">รวมในทริป</span><span class="v"><span class="gp">D9</span><small>บริการส่งรายการว่างเสมอ ⇒ ซ่อนแถวนี้</small></span>
+  </div>
+  <hr>
+  <div class="vkv">
+   <span class="k">ผู้ให้บริการ</span><span class="v">อันดามันไดฟ์</span>
+   <span class="k">เปลี่ยนแปลง / ติดต่อ</span><span class="v">ภูเก็ตทราเวลเดสก์<small>+66 81 234 5678</small></span>
+  </div>
+  <p class="vfoot">เวลาตามเวลาท้องถิ่นของผู้ให้บริการ · แสดงวอเชอร์นี้ตอนขึ้นเรือ</p>
+ </article>
+ <p class="mu2 noprint">ในหน้าพิมพ์ เลือก "บันทึกเป็น PDF" แล้วส่งไฟล์ให้ลูกค้าทางแชทได้</p>
+ <a class="lnk noprint" style="align-self:flex-start">โลโก้บนวอเชอร์ · เปลี่ยน</a>
+</main>
+</div>
+</div>
+
+<div>
+<div class="slbl"><span class="cid">G2</span><span class="t">ใช้ได้ · ไม่มีโลโก้ · English<small>logoUrl null ⇒ ตัวอักษรย่อของชื่อเอเจนซี่ · lang=en ⇒ ชื่อทริป/โซนรับเป็นภาษาอังกฤษ (ชื่อเอเจนซี่/ร้านตามที่จดทะเบียน) · ติดต่อ = ร้าน เมื่อค่าตั้งเส้นทางเป็น DIRECT</small></span></div>
+<div class="scr agp">
+<header class="mh"><div><span class="bk">‹</span><h1>Voucher TR-6912-0004<small>No prices · safe to send to your customer</small></h1></div></header>
+<main class="pg">
+ <div class="vtool"><span class="seg"><span>ไทย</span><span class="on">EN</span></span><span class="grow"></span><button class="btn" type="button">Print / Save as PDF</button></div>
+ <article class="vch">
+  <div class="vh"><span class="vlg tx">ภภ</span><span class="vt"><span class="vk">Voucher</span><b>ภูเก็ตทราเวลเดสก์</b><small>No agency reference</small></span></div>
+  <div class="vqr"><svg viewBox="-1 -1 27 27" role="img" aria-label="QR"><rect x="-1" y="-1" width="27" height="27" fill="#fff"/><path d="M8 0h1v1h-1zM9 0h1v1h-1zM10 0h1v1h-1zM11 0h1v1h-1zM12 0h1v1h-1zM14 0h1v1h-1zM8 1h1v1h-1zM11 1h1v1h-1zM12 1h1v1h-1zM13 1h1v1h-1zM14 1h1v1h-1zM15 1h1v1h-1zM16 1h1v1h-1zM9 2h1v1h-1zM13 2h1v1h-1zM14 2h1v1h-1zM9 3h1v1h-1zM11 3h1v1h-1zM13 3h1v1h-1zM14 3h1v1h-1zM16 3h1v1h-1zM10 4h1v1h-1zM11 4h1v1h-1zM12 4h1v1h-1zM14 4h1v1h-1zM15 4h1v1h-1zM8 5h1v1h-1zM9 5h1v1h-1zM11 5h1v1h-1zM13 5h1v1h-1zM8 6h1v1h-1zM9 6h1v1h-1zM11 6h1v1h-1zM13 6h1v1h-1zM16 6h1v1h-1zM15 7h1v1h-1zM0 8h1v1h-1zM4 8h1v1h-1zM5 8h1v1h-1zM7 8h1v1h-1zM12 8h1v1h-1zM13 8h1v1h-1zM15 8h1v1h-1zM17 8h1v1h-1zM18 8h1v1h-1zM20 8h1v1h-1zM21 8h1v1h-1zM22 8h1v1h-1zM23 8h1v1h-1zM24 8h1v1h-1zM0 9h1v1h-1zM3 9h1v1h-1zM6 9h1v1h-1zM7 9h1v1h-1zM10 9h1v1h-1zM11 9h1v1h-1zM17 9h1v1h-1zM19 9h1v1h-1zM24 9h1v1h-1zM1 10h1v1h-1zM3 10h1v1h-1zM6 10h1v1h-1zM8 10h1v1h-1zM10 10h1v1h-1zM11 10h1v1h-1zM20 10h1v1h-1zM23 10h1v1h-1zM0 11h1v1h-1zM2 11h1v1h-1zM5 11h1v1h-1zM7 11h1v1h-1zM17 11h1v1h-1zM18 11h1v1h-1zM19 11h1v1h-1zM20 11h1v1h-1zM0 12h1v1h-1zM4 12h1v1h-1zM8 12h1v1h-1zM9 12h1v1h-1zM11 12h1v1h-1zM12 12h1v1h-1zM14 12h1v1h-1zM16 12h1v1h-1zM19 12h1v1h-1zM20 12h1v1h-1zM23 12h1v1h-1zM24 12h1v1h-1zM4 13h1v1h-1zM5 13h1v1h-1zM6 13h1v1h-1zM7 13h1v1h-1zM9 13h1v1h-1zM10 13h1v1h-1zM12 13h1v1h-1zM14 13h1v1h-1zM16 13h1v1h-1zM17 13h1v1h-1zM19 13h1v1h-1zM20 13h1v1h-1zM22 13h1v1h-1zM23 13h1v1h-1zM24 13h1v1h-1zM3 14h1v1h-1zM4 14h1v1h-1zM5 14h1v1h-1zM6 14h1v1h-1zM8 14h1v1h-1zM11 14h1v1h-1zM12 14h1v1h-1zM14 14h1v1h-1zM17 14h1v1h-1zM18 14h1v1h-1zM20 14h1v1h-1zM21 14h1v1h-1zM0 15h1v1h-1zM1 15h1v1h-1zM5 15h1v1h-1zM8 15h1v1h-1zM9 15h1v1h-1zM10 15h1v1h-1zM11 15h1v1h-1zM14 15h1v1h-1zM16 15h1v1h-1zM19 15h1v1h-1zM21 15h1v1h-1zM22 15h1v1h-1zM23 15h1v1h-1zM4 16h1v1h-1zM6 16h1v1h-1zM11 16h1v1h-1zM12 16h1v1h-1zM13 16h1v1h-1zM14 16h1v1h-1zM16 16h1v1h-1zM17 16h1v1h-1zM19 16h1v1h-1zM21 16h1v1h-1zM22 16h1v1h-1zM23 16h1v1h-1zM9 17h1v1h-1zM11 17h1v1h-1zM15 17h1v1h-1zM16 17h1v1h-1zM17 17h1v1h-1zM18 17h1v1h-1zM20 17h1v1h-1zM21 17h1v1h-1zM22 17h1v1h-1zM23 17h1v1h-1zM12 18h1v1h-1zM13 18h1v1h-1zM14 18h1v1h-1zM16 18h1v1h-1zM19 18h1v1h-1zM22 18h1v1h-1zM8 19h1v1h-1zM9 19h1v1h-1zM15 19h1v1h-1zM16 19h1v1h-1zM17 19h1v1h-1zM18 19h1v1h-1zM21 19h1v1h-1zM23 19h1v1h-1zM24 19h1v1h-1zM9 20h1v1h-1zM10 20h1v1h-1zM12 20h1v1h-1zM15 20h1v1h-1zM16 20h1v1h-1zM17 20h1v1h-1zM21 20h1v1h-1zM22 20h1v1h-1zM8 21h1v1h-1zM9 21h1v1h-1zM11 21h1v1h-1zM17 21h1v1h-1zM20 21h1v1h-1zM21 21h1v1h-1zM23 21h1v1h-1zM8 22h1v1h-1zM9 22h1v1h-1zM13 22h1v1h-1zM14 22h1v1h-1zM16 22h1v1h-1zM21 22h1v1h-1zM23 22h1v1h-1zM24 22h1v1h-1zM9 23h1v1h-1zM11 23h1v1h-1zM12 23h1v1h-1zM14 23h1v1h-1zM16 23h1v1h-1zM19 23h1v1h-1zM20 23h1v1h-1zM22 23h1v1h-1zM8 24h1v1h-1zM9 24h1v1h-1zM11 24h1v1h-1zM13 24h1v1h-1zM15 24h1v1h-1zM17 24h1v1h-1zM19 24h1v1h-1zM22 24h1v1h-1zM24 24h1v1h-1z" fill="#0a0a0a"/><rect x="0.5" y="0.5" width="6" height="6" fill="none" stroke="#0a0a0a" stroke-width="1"/><rect x="2" y="2" width="3" height="3" fill="#0a0a0a"/><rect x="18.5" y="0.5" width="6" height="6" fill="none" stroke="#0a0a0a" stroke-width="1"/><rect x="20" y="2" width="3" height="3" fill="#0a0a0a"/><rect x="0.5" y="18.5" width="6" height="6" fill="none" stroke="#0a0a0a" stroke-width="1"/><rect x="2" y="20" width="3" height="3" fill="#0a0a0a"/></svg><span class="c"><small>Booking code</small><b>TR-6912-0004</b><small>Show this to the crew at check-in</small></span></div>
+  <div class="vkv">
+   <span class="k">Trip</span><span class="v">Racha Yai Island Day Trip with Snorkelling Stop at Coral Bay</span>
+   <span class="k">Date</span><span class="v">Fri 18 Dec 2026 · departs 08:18</span>
+   <span class="k">Guests</span><span class="v">2 adults <span class="gp">D3</span><small>Mei Tanaka</small></span>
+  </div>
+  <hr>
+  <div class="vkv">
+   <span class="k">Pickup</span><span class="v">The Shore at Katathani – Adults Only Pool Villas, Kata Noi Beach<small>Kata–Karon zone · 07:05–07:25</small></span>
+  </div>
+  <hr>
+  <div class="vkv">
+   <span class="k">Operated by</span><span class="v">อันดามันไดฟ์</span>
+   <span class="k">Changes / contact</span><span class="v">อันดามันไดฟ์<small>076-123-456</small></span>
+  </div>
+  <p class="vfoot">Times are the operator's local time · show this voucher at boarding</p>
+ </article>
+</main>
+</div>
+</div>
+
+<div>
+<div class="slbl"><span class="cid">G3</span><span class="t">ยังใช้ไม่ได้ (NOT_YET · PAY_NOW รอร้านรับยอด)<small>ไม่มี QR · ข้อมูลอื่นแสดง · ปุ่มพิมพ์ปิด (กันลูกค้าถือวอเชอร์ที่ใช้ไม่ได้) · บอกกำหนดโอนจาก portalBooking.holdExpiresAt</small></span></div>
+<div class="scr agp">
+<header class="mh"><div><span class="bk">‹</span><h1>วอเชอร์ TR-6912-0005<small>ไม่มีราคา</small></h1></div></header>
+<main class="pg">
+ <div class="vtool"><span class="seg"><span class="on">ไทย</span><span>EN</span></span><span class="grow"></span><button class="btn" type="button" disabled style="color:var(--ag-mut2)">พิมพ์ / บันทึก PDF</button></div>
+ <article class="vch">
+  <div class="vh"><span class="vlg"><svg viewBox="0 0 56 56" aria-label="โลโก้เอเจนซี่"><rect width="56" height="56" fill="#0b132b"/><circle cx="40" cy="17" r="7" fill="#f4b740"/><path d="M0 36c8-6 14-6 22 0s14 6 22 0 9-5 12-4v28H0z" fill="#1d4ed8"/><path d="M0 44c8-6 14-6 22 0s14 6 22 0 9-5 12-4v16H0z" fill="#e9eefc" opacity=".9"/><text x="8" y="25" font-family="system-ui,sans-serif" font-size="11" font-weight="800" fill="#fff">PTD</text></svg></span><span class="vt"><span class="vk">Voucher</span><b>ภูเก็ตทราเวลเดสก์</b><small>อ้างอิง PTD-2318</small></span></div>
+  <div class="vst wt"><b>ยังใช้เดินทางไม่ได้</b><small>รอร้านรับยอดส่ง — โอนภายใน ส. 12 ธ.ค. 08:36 แล้ววอเชอร์จะใช้ได้</small></div>
+  <div class="vkv">
+   <span class="k">รหัสการจอง</span><span class="v mono">TR-6912-0005</span>
+   <span class="k">ทริป</span><span class="v">เกาะพีพี + เกาะไข่ สปีดโบ๊ต</span>
+   <span class="k">วันที่</span><span class="v">ศ. 18 ธ.ค. 2569 · ออกเดินทาง 08:19</span>
+   <span class="k">ผู้เดินทาง</span><span class="v">ผู้ใหญ่ 1</span>
+  </div>
+ </article>
+ <a class="inbtn gh">กลับไปที่การจอง</a>
+</main>
+</div>
+</div>
+
+<div>
+<div class="slbl"><span class="cid">G4</span><span class="t">ยกเลิกแล้ว (CANCELLED) / หมดอายุ (EXPIRED)<small>ไม่มี QR · ป้ายใหญ่แทน QR · เนื้อหาจาง · พิมพ์ได้ (ไว้ยืนยันกับลูกค้า) แต่ป้ายติดไปด้วย · EXPIRED ใช้ป้าย "หมดอายุ — ใช้เดินทางไม่ได้"</small></span></div>
+<div class="scr agp">
+<header class="mh"><div><span class="bk">‹</span><h1>วอเชอร์ TR-6912-0003<small>ไม่มีราคา</small></h1></div></header>
+<main class="pg">
+ <div class="vtool"><span class="seg"><span class="on">ไทย</span><span>EN</span></span><span class="grow"></span><button class="btn" type="button">พิมพ์ / บันทึก PDF</button></div>
+ <article class="vch void">
+  <div class="vh"><span class="vlg"><svg viewBox="0 0 56 56" aria-label="โลโก้เอเจนซี่"><rect width="56" height="56" fill="#0b132b"/><circle cx="40" cy="17" r="7" fill="#f4b740"/><path d="M0 36c8-6 14-6 22 0s14 6 22 0 9-5 12-4v28H0z" fill="#1d4ed8"/><path d="M0 44c8-6 14-6 22 0s14 6 22 0 9-5 12-4v16H0z" fill="#e9eefc" opacity=".9"/><text x="8" y="25" font-family="system-ui,sans-serif" font-size="11" font-weight="800" fill="#fff">PTD</text></svg></span><span class="vt"><span class="vk">Voucher</span><b>ภูเก็ตทราเวลเดสก์</b><small>อ้างอิง PTD-2207</small></span></div>
+  <div class="vst"><b>ยกเลิกแล้ว · CANCELLED</b><small>วอเชอร์นี้ใช้เดินทางไม่ได้</small></div>
+  <div class="vkv">
+   <span class="k">รหัสการจอง</span><span class="v mono">TR-6912-0003</span>
+   <span class="k">ทริป</span><span class="v">เกาะพีพี + เกาะไข่ สปีดโบ๊ต</span>
+   <span class="k">วันที่</span><span class="v">อา. 20 ธ.ค. 2569 · 08:15</span>
+  </div>
+  <hr>
+  <div class="vkv"><span class="k">ติดต่อ</span><span class="v">ภูเก็ตทราเวลเดสก์<small>+66 81 234 5678</small></span></div>
+ </article>
+</main>
+</div>
+</div>
+
+<div>
+<div class="slbl"><span class="cid">G5</span><span class="t">ร้านยกเลิกรอบ (DEPARTURE_CANCELLED)<small>มีแถวผลการยกเลิกของรอบปัจจุบัน ⇒ ไม่มี QR แม้สถานะการจองยัง "ยืนยัน" · ข้อความให้ติดต่อผู้ขาย (เอเจนซี่)</small></span></div>
+<div class="scr agp">
+<header class="mh"><div><span class="bk">‹</span><h1>วอเชอร์ TR-6912-0009<small>ไม่มีราคา</small></h1></div></header>
+<main class="pg">
+ <article class="vch void">
+  <div class="vh"><span class="vlg"><svg viewBox="0 0 56 56" aria-label="โลโก้เอเจนซี่"><rect width="56" height="56" fill="#0b132b"/><circle cx="40" cy="17" r="7" fill="#f4b740"/><path d="M0 36c8-6 14-6 22 0s14 6 22 0 9-5 12-4v28H0z" fill="#1d4ed8"/><path d="M0 44c8-6 14-6 22 0s14 6 22 0 9-5 12-4v16H0z" fill="#e9eefc" opacity=".9"/><text x="8" y="25" font-family="system-ui,sans-serif" font-size="11" font-weight="800" fill="#fff">PTD</text></svg></span><span class="vt"><span class="vk">Voucher</span><b>ภูเก็ตทราเวลเดสก์</b><small>อ้างอิง PTD-2330</small></span></div>
+  <div class="vst"><b>รอบนี้ถูกยกเลิก</b><small>ผู้ให้บริการยกเลิกการเดินทางรอบนี้ — ติดต่อ ภูเก็ตทราเวลเดสก์ เรื่องคืนเงินหรือเลื่อนวัน</small></div>
+  <div class="vkv">
+   <span class="k">รหัสการจอง</span><span class="v mono">TR-6912-0009</span>
+   <span class="k">ทริป</span><span class="v">เกาะพีพี + เกาะไข่ สปีดโบ๊ต</span>
+   <span class="k">วันที่</span><span class="v">อา. 20 ธ.ค. 2569 · 08:15</span>
+  </div>
+ </article>
+ <a class="inbtn gh">กลับไปที่การจอง</a>
+</main>
+</div>
+</div>
+
+<div>
+<div class="slbl"><span class="cid">G6</span><span class="t">เดินทางแล้ว (TRAVELLED / NO_SHOW)<small>ไม่มี QR · ป้ายเทา · ดูย้อนหลังได้</small></span></div>
+<div class="scr agp">
+<header class="mh"><div><span class="bk">‹</span><h1>วอเชอร์ TR-6911-0151<small>ไม่มีราคา</small></h1></div></header>
+<main class="pg">
+ <article class="vch">
+  <div class="vh"><span class="vlg"><svg viewBox="0 0 56 56" aria-label="โลโก้เอเจนซี่"><rect width="56" height="56" fill="#0b132b"/><circle cx="40" cy="17" r="7" fill="#f4b740"/><path d="M0 36c8-6 14-6 22 0s14 6 22 0 9-5 12-4v28H0z" fill="#1d4ed8"/><path d="M0 44c8-6 14-6 22 0s14 6 22 0 9-5 12-4v16H0z" fill="#e9eefc" opacity=".9"/><text x="8" y="25" font-family="system-ui,sans-serif" font-size="11" font-weight="800" fill="#fff">PTD</text></svg></span><span class="vt"><span class="vk">Voucher</span><b>ภูเก็ตทราเวลเดสก์</b><small>อ้างอิง PTD-2240</small></span></div>
+  <div class="vst mu"><b>เดินทางแล้ว</b><small>อ. 8 ธ.ค. 2569</small></div>
+  <div class="vkv">
+   <span class="k">รหัสการจอง</span><span class="v mono">TR-6911-0151</span>
+   <span class="k">ทริป</span><span class="v">เกาะราชาใหญ่ เดย์ทริป</span>
+   <span class="k">ผู้เดินทาง</span><span class="v">ผู้ใหญ่ 4<small>Anna Schmidt</small></span>
+  </div>
+ </article>
+</main>
+</div>
+</div>
+
+<div>
+<div class="slbl"><span class="cid">G7</span><span class="t">พิมพ์ / บันทึก PDF (A5 หน้าเดียว)<small>@media print ซ่อนหัวจอ แถบเครื่องมือ ลิงก์โลโก้ · เหลือแต่วอเชอร์ · ไม่มี URL ของหน้า (ปิดหัว/ท้ายกระดาษของเบราว์เซอร์ด้วย @page margin)</small></span></div>
+<div class="scr">
+<div class="paperst"><div class="paper"><div class="agp" style="min-height:0">
+ <article class="vch" style="border:0;padding:0">
+  <div class="vh"><span class="vlg"><svg viewBox="0 0 56 56" aria-label="โลโก้เอเจนซี่"><rect width="56" height="56" fill="#0b132b"/><circle cx="40" cy="17" r="7" fill="#f4b740"/><path d="M0 36c8-6 14-6 22 0s14 6 22 0 9-5 12-4v28H0z" fill="#1d4ed8"/><path d="M0 44c8-6 14-6 22 0s14 6 22 0 9-5 12-4v16H0z" fill="#e9eefc" opacity=".9"/><text x="8" y="25" font-family="system-ui,sans-serif" font-size="11" font-weight="800" fill="#fff">PTD</text></svg></span><span class="vt"><span class="vk">Voucher</span><b>ภูเก็ตทราเวลเดสก์</b><small>อ้างอิง PTD-2291</small></span></div>
+  <div class="vqr"><svg viewBox="-1 -1 27 27" role="img" aria-label="QR"><rect x="-1" y="-1" width="27" height="27" fill="#fff"/><path d="M8 0h1v1h-1zM10 0h1v1h-1zM11 0h1v1h-1zM12 0h1v1h-1zM13 0h1v1h-1zM14 0h1v1h-1zM15 0h1v1h-1zM8 1h1v1h-1zM11 1h1v1h-1zM16 1h1v1h-1zM8 2h1v1h-1zM9 2h1v1h-1zM10 2h1v1h-1zM12 2h1v1h-1zM15 2h1v1h-1zM8 3h1v1h-1zM11 3h1v1h-1zM12 3h1v1h-1zM13 3h1v1h-1zM14 3h1v1h-1zM15 3h1v1h-1zM16 3h1v1h-1zM11 4h1v1h-1zM14 4h1v1h-1zM16 4h1v1h-1zM8 5h1v1h-1zM11 5h1v1h-1zM14 5h1v1h-1zM15 5h1v1h-1zM8 6h1v1h-1zM9 6h1v1h-1zM11 6h1v1h-1zM14 6h1v1h-1zM15 6h1v1h-1zM11 7h1v1h-1zM14 7h1v1h-1zM15 7h1v1h-1zM16 7h1v1h-1zM0 8h1v1h-1zM4 8h1v1h-1zM5 8h1v1h-1zM8 8h1v1h-1zM11 8h1v1h-1zM12 8h1v1h-1zM18 8h1v1h-1zM20 8h1v1h-1zM22 8h1v1h-1zM23 8h1v1h-1zM1 9h1v1h-1zM5 9h1v1h-1zM10 9h1v1h-1zM12 9h1v1h-1zM13 9h1v1h-1zM14 9h1v1h-1zM15 9h1v1h-1zM16 9h1v1h-1zM21 9h1v1h-1zM23 9h1v1h-1zM24 9h1v1h-1zM1 10h1v1h-1zM3 10h1v1h-1zM4 10h1v1h-1zM7 10h1v1h-1zM8 10h1v1h-1zM9 10h1v1h-1zM15 10h1v1h-1zM16 10h1v1h-1zM18 10h1v1h-1zM21 10h1v1h-1zM22 10h1v1h-1zM23 10h1v1h-1zM24 10h1v1h-1zM1 11h1v1h-1zM3 11h1v1h-1zM6 11h1v1h-1zM8 11h1v1h-1zM11 11h1v1h-1zM13 11h1v1h-1zM14 11h1v1h-1zM16 11h1v1h-1zM18 11h1v1h-1zM19 11h1v1h-1zM21 11h1v1h-1zM22 11h1v1h-1zM23 11h1v1h-1zM0 12h1v1h-1zM3 12h1v1h-1zM4 12h1v1h-1zM6 12h1v1h-1zM11 12h1v1h-1zM12 12h1v1h-1zM13 12h1v1h-1zM16 12h1v1h-1zM21 12h1v1h-1zM22 12h1v1h-1zM24 12h1v1h-1zM1 13h1v1h-1zM3 13h1v1h-1zM7 13h1v1h-1zM9 13h1v1h-1zM16 13h1v1h-1zM23 13h1v1h-1zM24 13h1v1h-1zM0 14h1v1h-1zM3 14h1v1h-1zM4 14h1v1h-1zM7 14h1v1h-1zM8 14h1v1h-1zM14 14h1v1h-1zM15 14h1v1h-1zM16 14h1v1h-1zM17 14h1v1h-1zM18 14h1v1h-1zM21 14h1v1h-1zM23 14h1v1h-1zM24 14h1v1h-1zM0 15h1v1h-1zM1 15h1v1h-1zM2 15h1v1h-1zM3 15h1v1h-1zM5 15h1v1h-1zM7 15h1v1h-1zM8 15h1v1h-1zM9 15h1v1h-1zM10 15h1v1h-1zM11 15h1v1h-1zM13 15h1v1h-1zM15 15h1v1h-1zM17 15h1v1h-1zM19 15h1v1h-1zM20 15h1v1h-1zM4 16h1v1h-1zM5 16h1v1h-1zM6 16h1v1h-1zM8 16h1v1h-1zM9 16h1v1h-1zM12 16h1v1h-1zM13 16h1v1h-1zM20 16h1v1h-1zM21 16h1v1h-1zM22 16h1v1h-1zM23 16h1v1h-1zM24 16h1v1h-1zM8 17h1v1h-1zM9 17h1v1h-1zM10 17h1v1h-1zM11 17h1v1h-1zM15 17h1v1h-1zM16 17h1v1h-1zM19 17h1v1h-1zM20 17h1v1h-1zM21 17h1v1h-1zM22 17h1v1h-1zM9 18h1v1h-1zM10 18h1v1h-1zM12 18h1v1h-1zM16 18h1v1h-1zM17 18h1v1h-1zM21 18h1v1h-1zM22 18h1v1h-1zM9 19h1v1h-1zM12 19h1v1h-1zM14 19h1v1h-1zM15 19h1v1h-1zM16 19h1v1h-1zM17 19h1v1h-1zM18 19h1v1h-1zM19 19h1v1h-1zM20 19h1v1h-1zM21 19h1v1h-1zM22 19h1v1h-1zM23 19h1v1h-1zM10 20h1v1h-1zM11 20h1v1h-1zM12 20h1v1h-1zM13 20h1v1h-1zM15 20h1v1h-1zM17 20h1v1h-1zM18 20h1v1h-1zM20 20h1v1h-1zM23 20h1v1h-1zM10 21h1v1h-1zM11 21h1v1h-1zM13 21h1v1h-1zM14 21h1v1h-1zM15 21h1v1h-1zM20 21h1v1h-1zM24 21h1v1h-1zM9 22h1v1h-1zM10 22h1v1h-1zM11 22h1v1h-1zM13 22h1v1h-1zM17 22h1v1h-1zM22 22h1v1h-1zM23 22h1v1h-1zM24 22h1v1h-1zM9 23h1v1h-1zM13 23h1v1h-1zM15 23h1v1h-1zM16 23h1v1h-1zM17 23h1v1h-1zM18 23h1v1h-1zM8 24h1v1h-1zM12 24h1v1h-1zM16 24h1v1h-1zM17 24h1v1h-1zM20 24h1v1h-1zM23 24h1v1h-1zM24 24h1v1h-1z" fill="#0a0a0a"/><rect x="0.5" y="0.5" width="6" height="6" fill="none" stroke="#0a0a0a" stroke-width="1"/><rect x="2" y="2" width="3" height="3" fill="#0a0a0a"/><rect x="18.5" y="0.5" width="6" height="6" fill="none" stroke="#0a0a0a" stroke-width="1"/><rect x="20" y="2" width="3" height="3" fill="#0a0a0a"/><rect x="0.5" y="18.5" width="6" height="6" fill="none" stroke="#0a0a0a" stroke-width="1"/><rect x="2" y="20" width="3" height="3" fill="#0a0a0a"/></svg><span class="c"><small>รหัสการจอง</small><b>TR-6912-0002</b><small>ให้เจ้าหน้าที่สแกนตอนขึ้นเรือ</small></span></div>
+  <div class="vkv">
+   <span class="k">ทริป</span><span class="v">เกาะราชาใหญ่ เดย์ทริป</span>
+   <span class="k">วันที่</span><span class="v">อา. 13 ธ.ค. 2569 · ออกเดินทาง 08:00</span>
+   <span class="k">ผู้เดินทาง</span><span class="v">ผู้ใหญ่ 2<small>Jonas Weber</small></span>
+  </div>
+  <hr>
+  <div class="vkv"><span class="k">รับที่</span><span class="v">Karon Sea Sands<small>โซนกะรน · 07:10–07:30</small></span></div>
+  <hr>
+  <div class="vkv">
+   <span class="k">ผู้ให้บริการ</span><span class="v">อันดามันไดฟ์</span>
+   <span class="k">เปลี่ยนแปลง / ติดต่อ</span><span class="v">ภูเก็ตทราเวลเดสก์<small>+66 81 234 5678</small></span>
+  </div>
+  <p class="vfoot">เวลาตามเวลาท้องถิ่นของผู้ให้บริการ · แสดงวอเชอร์นี้ตอนขึ้นเรือ</p>
+ </article>
+</div></div></div>
+</div>
+</div>
+
+<div>
+<div class="slbl"><span class="cid">G8</span><span class="t">ตั้งโลโก้ (เจ้าของ/ผู้ดูแล)<small>/agent/[ร้าน]/logo (ข้อเสนอ) · portalLogo อ่าน · portalSetLogo {file} · png/jpeg/webp ≤ 512 KB (บริการตรวจไส้ไฟล์จริง) · ใช้กับร้านนี้ร้านเดียว · ตั้งใหม่ = แทนของเดิม · ลบโลโก้ไม่มีบริการ <span class="gp">D10</span></small></span></div>
+<div class="scr agp">
+<header class="mh"><div><span class="bk">‹</span><h1>โลโก้บนวอเชอร์<small>ใช้กับร้าน อันดามันไดฟ์ เท่านั้น</small></h1></div></header>
+<main class="pg">
+ <div class="lgrow"><span class="lgbox" style="border-style:solid"><svg viewBox="0 0 56 56" aria-label="โลโก้เอเจนซี่"><rect width="56" height="56" fill="#0b132b"/><circle cx="40" cy="17" r="7" fill="#f4b740"/><path d="M0 36c8-6 14-6 22 0s14 6 22 0 9-5 12-4v28H0z" fill="#1d4ed8"/><path d="M0 44c8-6 14-6 22 0s14 6 22 0 9-5 12-4v16H0z" fill="#e9eefc" opacity=".9"/><text x="8" y="25" font-family="system-ui,sans-serif" font-size="11" font-weight="800" fill="#fff">PTD</text></svg></span><span class="i"><b>โลโก้ปัจจุบัน</b><span class="mu2">ขึ้นมุมบนของวอเชอร์ทุกใบที่คุณเปิดจากร้านนี้</span></span></div>
+ <label class="inbtn gh">เลือกไฟล์ใหม่</label>
+ <p class="help">PNG JPEG หรือ WEBP ไม่เกิน 512 KB · สี่เหลี่ยมจัตุรัส พื้นขาวหรือโปร่งใส ดูชัดที่สุด</p>
+ <div class="mcd" style="gap:8px"><b class="fl">ตัวอย่างหัววอเชอร์</b><div class="agp" style="min-height:0"><div class="vh" style="display:flex;gap:12px;align-items:center"><span class="vlg"><svg viewBox="0 0 56 56" aria-label="โลโก้เอเจนซี่"><rect width="56" height="56" fill="#0b132b"/><circle cx="40" cy="17" r="7" fill="#f4b740"/><path d="M0 36c8-6 14-6 22 0s14 6 22 0 9-5 12-4v28H0z" fill="#1d4ed8"/><path d="M0 44c8-6 14-6 22 0s14 6 22 0 9-5 12-4v16H0z" fill="#e9eefc" opacity=".9"/><text x="8" y="25" font-family="system-ui,sans-serif" font-size="11" font-weight="800" fill="#fff">PTD</text></svg></span><span style="min-width:0"><span class="mu2" style="letter-spacing:.12em">VOUCHER</span><b style="display:block">ภูเก็ตทราเวลเดสก์</b></span></div></div></div>
+ <div class="anno">ผลพลาดที่ต้องแสดง (ใต้ปุ่มเลือกไฟล์ แบบ .errl):</div>
+ <div class="errl">ไฟล์นี้ไม่ใช่รูป PNG JPEG หรือ WEBP จริง — เลือกไฟล์อื่น</div>
+ <div class="errl">ไฟล์ใหญ่เกิน 512 KB — ย่อรูปแล้วลองใหม่</div>
+ <div class="errl">อัปโหลดไม่สำเร็จ — ลองอีกครั้ง</div>
+</main>
+</div>
+</div>
+
+<div>
+<div class="slbl"><span class="cid">G9</span><span class="t">ตั้งโลโก้ · ยังไม่มี · ฝ่ายขาย<small>url null ⇒ ตัวอย่างใช้ตัวอักษรย่อ · SALES/ACCOUNTING อ่านได้ ตั้งไม่ได้ (FORBIDDEN) ⇒ ไม่มีปุ่ม + บอกว่าใครตั้งได้</small></span></div>
+<div class="scr agp">
+<header class="mh"><div><span class="bk">‹</span><h1>โลโก้บนวอเชอร์<small>ใช้กับร้าน อันดามันไดฟ์ เท่านั้น</small></h1></div></header>
+<main class="pg">
+ <div class="lgrow"><span class="lgbox">ยังไม่มี<br>โลโก้</span><span class="i"><b>ยังไม่ได้ตั้งโลโก้</b><span class="mu2">วอเชอร์จะใช้ตัวอักษรย่อ "ภภ" แทน</span></span></div>
+ <div class="note"><span class="ic">i</span><span>เจ้าของหรือผู้ดูแลของเอเจนซี่เป็นผู้ตั้งโลโก้</span></div>
+ <div class="mcd" style="gap:8px"><b class="fl">ตัวอย่างหัววอเชอร์</b><div class="vh" style="display:flex;gap:12px;align-items:center"><span class="vlg tx">ภภ</span><span style="min-width:0"><span class="mu2" style="letter-spacing:.12em">VOUCHER</span><b style="display:block">ภูเก็ตทราเวลเดสก์</b></span></div></div>
+</main>
+</div>
+</div>
+
+<div>
+<div class="slbl"><span class="cid">G10</span><span class="t">วอเชอร์ · จอแคบ 360 px · ข้อความยาว<small>ชื่อทริป/ชื่อเอเจนซี่/อ้างอิงยาว ตัดบรรทัด · QR ไม่หด (104 px) · รหัสไม่ตัดบรรทัด · ป้ายคีย์คอลัมน์แคบ</small></span></div>
+<div class="scr agp w360">
+<header class="mh"><div><span class="bk">‹</span><h1>วอเชอร์ TR-6912-0148<small>ไม่มีราคา · ส่งให้ลูกค้าได้</small></h1></div></header>
+<main class="pg">
+ <div class="vtool"><span class="seg"><span class="on">ไทย</span><span>EN</span></span><span class="grow"></span><button class="btn" type="button">พิมพ์ / บันทึก PDF</button></div>
+ <article class="vch">
+  <div class="vh"><span class="vlg"><svg viewBox="0 0 56 56" aria-label="โลโก้เอเจนซี่"><rect width="56" height="56" fill="#0b132b"/><circle cx="40" cy="17" r="7" fill="#f4b740"/><path d="M0 36c8-6 14-6 22 0s14 6 22 0 9-5 12-4v28H0z" fill="#1d4ed8"/><path d="M0 44c8-6 14-6 22 0s14 6 22 0 9-5 12-4v16H0z" fill="#e9eefc" opacity=".9"/><text x="8" y="25" font-family="system-ui,sans-serif" font-size="11" font-weight="800" fill="#fff">PTD</text></svg></span><span class="vt"><span class="vk">Voucher</span><b>ภูเก็ตทราเวลเดสก์ แอนด์ อันดามัน ฮอลิเดย์ เซอร์วิส</b><small>อ้างอิง GROUP-INCENTIVE-2026-DEC-SIEMENS-MUNICH-BATCH-03-OF-07-VIP</small></span></div>
+  <div class="vqr"><svg viewBox="-1 -1 27 27" role="img" aria-label="QR"><rect x="-1" y="-1" width="27" height="27" fill="#fff"/><path d="M8 0h1v1h-1zM9 0h1v1h-1zM12 0h1v1h-1zM15 0h1v1h-1zM8 1h1v1h-1zM12 1h1v1h-1zM8 2h1v1h-1zM14 2h1v1h-1zM16 2h1v1h-1zM9 3h1v1h-1zM13 3h1v1h-1zM15 3h1v1h-1zM8 4h1v1h-1zM9 4h1v1h-1zM10 4h1v1h-1zM8 5h1v1h-1zM11 5h1v1h-1zM12 5h1v1h-1zM13 5h1v1h-1zM15 5h1v1h-1zM16 5h1v1h-1zM8 6h1v1h-1zM12 6h1v1h-1zM15 6h1v1h-1zM9 7h1v1h-1zM10 7h1v1h-1zM11 7h1v1h-1zM13 7h1v1h-1zM14 7h1v1h-1zM15 7h1v1h-1zM16 7h1v1h-1zM2 8h1v1h-1zM3 8h1v1h-1zM6 8h1v1h-1zM18 8h1v1h-1zM19 8h1v1h-1zM22 8h1v1h-1zM23 8h1v1h-1zM24 8h1v1h-1zM0 9h1v1h-1zM4 9h1v1h-1zM5 9h1v1h-1zM7 9h1v1h-1zM9 9h1v1h-1zM10 9h1v1h-1zM12 9h1v1h-1zM16 9h1v1h-1zM18 9h1v1h-1zM19 9h1v1h-1zM20 9h1v1h-1zM22 9h1v1h-1zM24 9h1v1h-1zM1 10h1v1h-1zM2 10h1v1h-1zM3 10h1v1h-1zM4 10h1v1h-1zM5 10h1v1h-1zM8 10h1v1h-1zM9 10h1v1h-1zM12 10h1v1h-1zM13 10h1v1h-1zM15 10h1v1h-1zM16 10h1v1h-1zM18 10h1v1h-1zM21 10h1v1h-1zM0 11h1v1h-1zM1 11h1v1h-1zM3 11h1v1h-1zM9 11h1v1h-1zM10 11h1v1h-1zM13 11h1v1h-1zM14 11h1v1h-1zM18 11h1v1h-1zM19 11h1v1h-1zM20 11h1v1h-1zM21 11h1v1h-1zM22 11h1v1h-1zM24 11h1v1h-1zM0 12h1v1h-1zM2 12h1v1h-1zM4 12h1v1h-1zM10 12h1v1h-1zM11 12h1v1h-1zM12 12h1v1h-1zM15 12h1v1h-1zM17 12h1v1h-1zM18 12h1v1h-1zM20 12h1v1h-1zM21 12h1v1h-1zM22 12h1v1h-1zM23 12h1v1h-1zM24 12h1v1h-1zM0 13h1v1h-1zM1 13h1v1h-1zM2 13h1v1h-1zM5 13h1v1h-1zM7 13h1v1h-1zM8 13h1v1h-1zM9 13h1v1h-1zM15 13h1v1h-1zM17 13h1v1h-1zM18 13h1v1h-1zM22 13h1v1h-1zM23 13h1v1h-1zM1 14h1v1h-1zM2 14h1v1h-1zM4 14h1v1h-1zM5 14h1v1h-1zM7 14h1v1h-1zM9 14h1v1h-1zM20 14h1v1h-1zM21 14h1v1h-1zM2 15h1v1h-1zM11 15h1v1h-1zM13 15h1v1h-1zM14 15h1v1h-1zM15 15h1v1h-1zM17 15h1v1h-1zM19 15h1v1h-1zM20 15h1v1h-1zM22 15h1v1h-1zM1 16h1v1h-1zM3 16h1v1h-1zM4 16h1v1h-1zM5 16h1v1h-1zM10 16h1v1h-1zM12 16h1v1h-1zM14 16h1v1h-1zM15 16h1v1h-1zM16 16h1v1h-1zM20 16h1v1h-1zM23 16h1v1h-1zM24 16h1v1h-1zM10 17h1v1h-1zM14 17h1v1h-1zM15 17h1v1h-1zM17 17h1v1h-1zM20 17h1v1h-1zM10 18h1v1h-1zM14 18h1v1h-1zM19 18h1v1h-1zM20 18h1v1h-1zM10 19h1v1h-1zM12 19h1v1h-1zM14 19h1v1h-1zM15 19h1v1h-1zM17 19h1v1h-1zM20 19h1v1h-1zM22 19h1v1h-1zM23 19h1v1h-1zM9 20h1v1h-1zM11 20h1v1h-1zM12 20h1v1h-1zM14 20h1v1h-1zM19 20h1v1h-1zM21 20h1v1h-1zM23 20h1v1h-1zM8 21h1v1h-1zM14 21h1v1h-1zM15 21h1v1h-1zM18 21h1v1h-1zM20 21h1v1h-1zM21 21h1v1h-1zM23 21h1v1h-1zM24 21h1v1h-1zM8 22h1v1h-1zM10 22h1v1h-1zM11 22h1v1h-1zM14 22h1v1h-1zM17 22h1v1h-1zM19 22h1v1h-1zM22 22h1v1h-1zM23 22h1v1h-1zM8 23h1v1h-1zM10 23h1v1h-1zM11 23h1v1h-1zM13 23h1v1h-1zM15 23h1v1h-1zM17 23h1v1h-1zM18 23h1v1h-1zM19 23h1v1h-1zM23 23h1v1h-1zM24 23h1v1h-1zM13 24h1v1h-1zM15 24h1v1h-1zM16 24h1v1h-1zM18 24h1v1h-1zM19 24h1v1h-1zM21 24h1v1h-1zM22 24h1v1h-1z" fill="#0a0a0a"/><rect x="0.5" y="0.5" width="6" height="6" fill="none" stroke="#0a0a0a" stroke-width="1"/><rect x="2" y="2" width="3" height="3" fill="#0a0a0a"/><rect x="18.5" y="0.5" width="6" height="6" fill="none" stroke="#0a0a0a" stroke-width="1"/><rect x="20" y="2" width="3" height="3" fill="#0a0a0a"/><rect x="0.5" y="18.5" width="6" height="6" fill="none" stroke="#0a0a0a" stroke-width="1"/><rect x="2" y="20" width="3" height="3" fill="#0a0a0a"/></svg><span class="c"><small>รหัสการจอง</small><b>TR-6912-0148</b><small>ให้เจ้าหน้าที่สแกนตอนขึ้นเรือ</small></span></div>
+  <div class="vkv">
+   <span class="k">ทริป</span><span class="v">ดำน้ำลึก 3 ไดฟ์ เกาะราชาน้อย + เกาะราชาใหญ่ พร้อมอาหารกลางวันบนเรือและรถรับส่งจากโรงแรมในเขตป่าตอง กะรน กะตะ</span>
+   <span class="k">วันที่</span><span class="v">พฤ. 17 ธ.ค. 2569 · ออกเดินทาง 06:45</span>
+   <span class="k">ผู้เดินทาง</span><span class="v">ผู้ใหญ่ 112 · เด็ก 8<small>MARIA-ALEJANDRA DE LOS ÁNGELES FERNÁNDEZ-OYARZÚN</small></span>
+  </div>
+ </article>
+</main>
+</div>
+</div>
+
+</div>
+
+<p class="sec">ซ · แจ้งเตือน <span>portalAlerts ≤ 20 · ชนิด: HOLD_EXPIRING (≤ 6 ชม.) · REQUEST_DECIDED (≤ 72 ชม.) · NAMES_MISSING (เดินทางใน ≤ 3 วัน) · DEPARTURE_CANCELLED · BOOKING_CANCELLED_BY_SHOP (≤ 7 วัน) · แต่ละรายการมีแค่ ชนิด · รหัส · เวลา · ชื่อทริป · วันเดินทาง · หายเองเมื่อแก้แล้ว</span></p>
+<div class="board">
+
+<div>
+<div class="slbl"><span class="cid">H1</span><span class="t">หน้าสรุป · การ์ด "แจ้งเตือน" (บนสุด)<small>แสดงเมื่อมีรายการ · 3 รายการแรก + "ดูทั้งหมด" · แถบล่าง "การจอง" เปิดแล้ว · "เดินทางเร็ว ๆ นี้" แตะไปรายละเอียดได้ (แทนข้อความ "เร็ว ๆ นี้" ของ A2.1)</small></span></div>
+<div class="scr agp">
+<header class="agtop"><span class="mk">ภภ</span><span class="nm"><b>ภูเก็ตทราเวลเดสก์</b><small>นภัสรา · เจ้าของ</small></span><span class="av">นภ</span></header>
+<main class="pg pp">
+ <div class="r"><span style="flex:1;min-width:0"><b style="display:block;font-size:15px">ตัวแทนของ อันดามันไดฟ์</b><small class="mu2">1 ธ.ค. – 31 ธ.ค.</small></span><span class="seg"><a aria-current="page">เดือนนี้</a><a>ปีนี้</a></span></div>
+ <section class="mcd hi" style="gap:0" aria-labelledby="h1a">
+  <div class="r" style="margin-bottom:2px"><b class="fl" id="h1a">แจ้งเตือน</b><span class="sp"></span><span class="tagdg">5</span></div>
+  <a class="al"><span class="ic dg">!</span><span class="tx"><b>ร้านยกเลิกรอบ อา. 20 ธ.ค.</b><small>เกาะพีพี + เกาะไข่ สปีดโบ๊ต · TR-6912-0009</small></span><span class="ar">›</span></a>
+  <a class="al"><span class="ic dg">◷</span><span class="tx"><b>ที่ที่ถือไว้จะหมดเวลา วันนี้ 14:20</b><small>เกาะพีพี + เกาะไข่ สปีดโบ๊ต · อ. 15 ธ.ค.</small></span><span class="ar">›</span></a>
+  <a class="al"><span class="ic">2</span><span class="tx"><b>ยังขาดรายชื่อ · เดินทาง อา. 13 ธ.ค. 08:00</b><small>เกาะราชาใหญ่ เดย์ทริป · TR-6912-0002</small></span><span class="ar">›</span></a>
+  <a class="lnk" style="align-self:flex-start;margin-top:6px">ดูทั้งหมด 5 รายการ</a>
+ </section>
+ <div class="k2">
+  <div class="kc"><span>ยอดขาย</span><b>฿41,000</b><small>3 การจอง · 10 คน</small></div>
+  <div class="kc"><span>คอมมิชชันของฉัน</span><div class="kl"><span>หักในยอดส่งร้าน</span><b>฿4,200</b></div><div class="kl"><span>ร้านจะจ่าย (ลิงก์)</span><b>฿1,050</b></div></div>
+ </div>
+ <section class="mcd" style="gap:0">
+  <div class="fl" style="margin-bottom:4px">เดินทางเร็ว ๆ นี้</div>
+  <a class="todo"><span class="tx"><b>อา. 13 ธ.ค. 08:00</b> เกาะราชาใหญ่ เดย์ทริป<small>TR-6912-0002 · 2 คน</small></span><span class="chip ink">ยืนยัน</span><span class="ar">›</span></a>
+  <a class="todo"><span class="tx"><b>อ. 15 ธ.ค. 08:07</b> เกาะราชาใหญ่ เดย์ทริป<small>TR-6912-0001 · 6 คน</small></span><span class="chip ink">ยืนยัน</span><span class="ar">›</span></a>
+ </section>
+ <div class="anno">ส่วนอื่นของหน้าสรุป (ยอดต้องส่งร้าน · ต้องทำ · ลิงก์ขาย) คงเดิมตาม A2.1</div>
+</main>
+<nav class="tabs"><ul><li><a aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 11.5 12 5l8 6.5V20a1 1 0 0 1-1 1h-4.5v-5.5h-5V21H5a1 1 0 0 1-1-1z" /></svg>สรุป</a></li><li><a><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="6" /><path d="m20 20-4.2-4.2" /></svg>จอง</a></li><li><a><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01" /></svg>การจอง</a></li><li><a><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="6" width="18" height="13" rx="2.5" /><path d="M3 10h18M16 14.5h2" /></svg>บัญชี</a></li></ul></nav>
+</div>
+</div>
+
+<div>
+<div class="slbl"><span class="cid">H2</span><span class="t">แจ้งเตือนทั้งหมด<small>/agent/[ร้าน]?alerts=all หรือขยายการ์ดในที่ (Q1) · เรียงตามเวลา · แตะ: มีรหัส ⇒ รายละเอียดการจอง · ไม่มีรหัส (ถือที่/คำขอ) ⇒ "ต้องทำ" หน้าสรุป <span class="gp">D11</span></small></span></div>
+<div class="scr agp">
+<header class="mh"><div><span class="bk">‹</span><h1>แจ้งเตือน<small>อันดามันไดฟ์ · เวลาของร้าน</small></h1></div></header>
+<main class="pg">
+ <section class="mcd" style="gap:0">
+  <a class="al"><span class="ic dg">!</span><span class="tx"><b>ร้านยกเลิกรอบ อา. 20 ธ.ค.</b><small>เกาะพีพี + เกาะไข่ สปีดโบ๊ต · TR-6912-0009 · ร้านจะติดต่อเรื่องคืนเงินหรือเลื่อนวัน — แจ้งลูกค้าของคุณ</small></span><span class="ar">›</span></a>
+  <a class="al"><span class="ic dg">!</span><span class="tx"><b>ร้านยกเลิกการจอง TR-6912-0003</b><small>เกาะพีพี + เกาะไข่ สปีดโบ๊ต · อา. 20 ธ.ค. · เมื่อ พฤ. 10 ธ.ค. 16:05</small></span><span class="ar">›</span></a>
+  <a class="al"><span class="ic dg">◷</span><span class="tx"><b>ที่ที่ถือไว้จะหมดเวลา วันนี้ 14:20</b><small>เกาะพีพี + เกาะไข่ สปีดโบ๊ต · อ. 15 ธ.ค. · ยืนยันหรือปล่อยที่ที่ "ต้องทำ"</small></span><span class="ar">›</span></a>
+  <a class="al"><span class="ic">2</span><span class="tx"><b>ยังขาดรายชื่อ · เดินทาง อา. 13 ธ.ค. 08:00</b><small>เกาะราชาใหญ่ เดย์ทริป · TR-6912-0002</small></span><span class="ar">›</span></a>
+  <a class="al"><span class="ic acc">✓</span><span class="tx"><b>ร้านตอบคำขอที่ของคุณแล้ว <span class="gp">D11</span></b><small>ดำน้ำลึก 3 ไดฟ์ เกาะราชาน้อย · พฤ. 17 ธ.ค. · ดูผลที่ "ต้องทำ"</small></span><span class="ar">›</span></a>
+ </section>
+ <p class="mu2">รายการหายเองเมื่อจัดการแล้ว — ไม่ต้องกดอ่าน</p>
+</main>
+</div>
+</div>
+
+<div>
+<div class="slbl"><span class="cid">H3</span><span class="t">ไม่มีแจ้งเตือน · ฝ่ายบัญชี · ผิดพลาด<small>items [] ⇒ ไม่แสดงการ์ด (หน้าสรุปเหมือน A2.1) · ACCOUNTING ได้ [] เสมอ ⇒ ไม่แสดง · ฟีดล้ม ⇒ ไม่บล็อกหน้าสรุป แสดงบรรทัดเล็กให้ลองใหม่</small></span></div>
+<div class="scr agp">
+<header class="agtop"><span class="mk">ภภ</span><span class="nm"><b>ภูเก็ตทราเวลเดสก์</b><small>นภัสรา · เจ้าของ</small></span><span class="av">นภ</span></header>
+<main class="pg pp">
+ <div class="r"><span style="flex:1;min-width:0"><b style="display:block;font-size:15px">ตัวแทนของ อันดามันไดฟ์</b><small class="mu2">1 ธ.ค. – 31 ธ.ค.</small></span><span class="seg"><a aria-current="page">เดือนนี้</a><a>ปีนี้</a></span></div>
+ <div class="anno">ไม่มีแจ้งเตือน / ฝ่ายบัญชี: ไม่มีการ์ด "แจ้งเตือน" — หน้าเริ่มที่ยอดขายเหมือน A2.1</div>
+ <div class="k2">
+  <div class="kc"><span>ยอดขาย</span><b>฿41,000</b><small>3 การจอง · 10 คน</small></div>
+  <div class="kc"><span>คอมมิชชันของฉัน</span><div class="kl"><span>หักในยอดส่งร้าน</span><b>฿4,200</b></div><div class="kl"><span>ร้านจะจ่าย (ลิงก์)</span><b>฿1,050</b></div></div>
+ </div>
+ <div class="anno">เมื่ออ่านฟีดไม่สำเร็จ:</div>
+ <div class="note"><span class="ic">i</span><span>โหลดแจ้งเตือนไม่สำเร็จ <a class="lnk">ลองอีกครั้ง</a></span></div>
+</main>
+<nav class="tabs"><ul><li><a aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 11.5 12 5l8 6.5V20a1 1 0 0 1-1 1h-4.5v-5.5h-5V21H5a1 1 0 0 1-1-1z" /></svg>สรุป</a></li><li><a><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="6" /><path d="m20 20-4.2-4.2" /></svg>จอง</a></li><li><a><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01" /></svg>การจอง</a></li><li><a><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="6" width="18" height="13" rx="2.5" /><path d="M3 10h18M16 14.5h2" /></svg>บัญชี</a></li></ul></nav>
+</div>
+</div>
+
+<div>
+<div class="slbl"><span class="cid">H4</span><span class="t">English · ข้อความยาว · 360 px<small>ป้ายชนิดภาษาอังกฤษ · ชื่อทริปตามภาษา <span class="gp">D4</span> (ฟีดส่งชื่อไทยเสมอ) · ตัดบรรทัดไม่ล้น</small></span></div>
+<div class="scr agp w360">
+<header class="mh"><div><span class="bk">‹</span><h1>Alerts<small>Andaman Dive · shop's local time</small></h1></div></header>
+<main class="pg">
+ <section class="mcd" style="gap:0">
+  <a class="al"><span class="ic dg">!</span><span class="tx"><b>The shop cancelled the departure on Sun 20 Dec</b><small>Phi Phi &amp; Khai Islands by Speedboat <span class="gp">D4</span> · TR-6912-0009 · the shop will contact you about a refund or a new date — let your customer know</small></span><span class="ar">›</span></a>
+  <a class="al"><span class="ic dg">◷</span><span class="tx"><b>Your held seats expire today at 14:20</b><small>Phi Phi &amp; Khai Islands by Speedboat · Tue 15 Dec · confirm or release them under "To do"</small></span><span class="ar">›</span></a>
+  <a class="al"><span class="ic">2</span><span class="tx"><b>Guest names still missing · travels Sun 13 Dec 08:00</b><small>Racha Yai Island Day Trip with Snorkelling Stop at Coral Bay · TR-6912-0002</small></span><span class="ar">›</span></a>
+  <a class="al"><span class="ic acc">✓</span><span class="tx"><b>The shop answered your seat request</b><small>Racha Noi 3-dive Day Trip · Thu 17 Dec · see the result under "To do"</small></span><span class="ar">›</span></a>
+ </section>
+ <p class="mu2">Alerts disappear on their own once they're dealt with</p>
+</main>
+</div>
+</div>
+
+</div>
+
+</body></html>

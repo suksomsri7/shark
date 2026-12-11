@@ -1,0 +1,768 @@
+<!doctype html>
+<html lang="th"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>04e · พอร์ทัลเอเจนซี่ — การจอง + รายชื่อ (ฉากสถานะ)</title>
+<style>
+/* 04e · พอร์ทัลเอเจนซี่: การจอง · รายชื่อผู้เดินทาง · วอเชอร์ · แจ้งเตือน (A2.2 รอบ b) — ภาพร่างนิ่ง
+   ชั้น 1 = เวทีภาพร่าง (ป้ายฉาก ตาราง หัวส่วน) ตามชุด 04c · ชั้น 2 = CSS จริงของจอ src/components/agent/agent.css (ตัดคอมเมนต์ · ใต้ .agp)
+   ชั้น 3 = คลาสที่ต้องเพิ่มใหม่ในรอบ b (ใต้ .agp · ไฟล์ 04e-new.css) · โทเคนสีชุดเดิม ไม่เพิ่มสี · ไม่มีทรัพยากรภายนอก */
+:root{
+  --ink:#0a0a0a; --ink2:#404040; --mut:#737373; --mut2:#a3a3a3;
+  --line:#e5e5e5; --line2:#d4d4d4; --sf:#fff; --sf2:#fafafa; --stage:#f4f5f7;
+  --acc:#1d4ed8; --acc-bg:#e9eefc; --dg:#b91c1c;
+}
+*{box-sizing:border-box;margin:0;padding:0;-webkit-font-smoothing:antialiased}
+body{font-family:'IBM Plex Sans Thai','Noto Sans Thai',system-ui,sans-serif;color:var(--ink);background:var(--stage);font-size:14px;line-height:1.5}
+code,.mono{font-family:ui-monospace,'DejaVu Sans Mono',Menlo,monospace;font-size:.92em}
+.cap{max-width:1440px;margin:0 auto;padding:18px 24px 10px;font-size:12.5px;font-weight:700;color:var(--ink2);line-height:1.6;overflow-wrap:anywhere}
+.cap span{font-weight:400;color:var(--mut)}
+.cid{display:inline-flex;align-items:center;justify-content:center;min-width:34px;height:22px;padding:0 7px;border-radius:6px;background:var(--ink);color:var(--sf);font:700 12px/1 ui-monospace,'DejaVu Sans Mono',monospace;flex:none}
+.slbl{display:flex;align-items:flex-start;gap:8px;margin:0 0 8px;font-size:13px;font-weight:700;color:var(--ink2);min-width:0}
+.slbl .t{min-width:0}
+.slbl small{display:block;font-weight:400;color:var(--mut);font-size:12px;overflow-wrap:anywhere}
+.board{max-width:1440px;margin:0 auto 28px;padding:0 24px;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:28px 24px;align-items:start}
+.sec{max-width:1440px;margin:8px auto 12px;padding:0 24px;font-size:15px;font-weight:700;display:flex;gap:10px;align-items:baseline;flex-wrap:wrap}
+.sec span{font-size:12.5px;font-weight:400;color:var(--mut)}
+/* ป้ายช่องว่างข้อมูล (บนภาพเท่านั้น — ไม่ใช่ของจอจริง) */
+.gp{display:inline-flex;align-items:center;font:700 10.5px/1.4 ui-monospace,'DejaVu Sans Mono',monospace;color:var(--dg);border:1px dashed var(--dg);border-radius:4px;padding:0 4px;white-space:nowrap;vertical-align:middle;background:#fff}
+/* เฟรมจอ: ใช้ .agp จริง แต่ไม่สูงเต็มจอ · แถบล่าง/แถบปุ่มอยู่ในเฟรม (ไม่ fixed) */
+.scr{background:var(--sf);border:1px solid var(--line2);border-radius:16px;overflow:hidden;display:flex;flex-direction:column;min-width:0}
+.scr.agp{min-height:0}
+.scr.w360{width:360px;max-width:100%}
+.agp.scr .tabs,.agp.scr .bb{position:static}
+.agp.scr .pg.pp,.agp.scr .pg.pb{padding-bottom:20px}
+.agp.scr .tabs ul{max-width:none}
+.dimf{position:relative}
+.dimf .dim{position:absolute}
+@media (max-width:1199px){.board{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:760px){
+  .cap{padding:12px 16px 8px}
+  .board{grid-template-columns:minmax(0,1fr);padding:0 12px;gap:24px}
+  .sec{padding:0 16px}
+}
+/* หมายเหตุบนภาพ (ไม่ใช่ส่วนของจอจริง) */
+.anno{border:1px dashed var(--acc);background:var(--acc-bg);border-radius:10px;padding:8px 10px;font-size:12px;line-height:1.5;color:var(--ink2);overflow-wrap:anywhere}
+.anno::before{content:"หมายเหตุภาพ · ";font-weight:700;color:var(--acc)}
+
+/* ── CSS จริงของจอ (src/components/agent/agent.css · ตัดคอมเมนต์) ── */
+
+.agp {
+  --ag-ink: #0a0a0a;
+  --ag-ink2: #404040;
+  --ag-mut: #737373;
+  --ag-mut2: #a3a3a3;
+  --ag-line: #e5e5e5;
+  --ag-line2: #d4d4d4;
+  --ag-sf: #fff;
+  --ag-sf2: #fafafa;
+  --ag-acc: #1d4ed8;
+  --ag-acc-bg: #e9eefc;
+  --ag-dg: #b91c1c;
+  --ag-navy: #0b132b;
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  background: var(--ag-sf);
+  color: var(--ag-ink);
+  font-size: 14px;
+  line-height: 1.5;
+}
+.agp *,
+.agp *::before,
+.agp *::after { box-sizing: border-box; }
+.agp h1, .agp h2, .agp h3, .agp h4, .agp p, .agp ul, .agp ol { margin: 0; padding: 0; }
+.agp b, .agp strong, .agp h1, .agp h2, .agp h3, .agp h4 { font-weight: 700; }
+.agp .pn ul, .agp .dlg ul, .agp ul.why { list-style: disc; }
+.agp .pn ol { list-style: decimal; }
+.agp button { font: inherit; cursor: pointer; }
+.agp button:disabled { cursor: default; }
+.agp a { color: inherit; text-decoration: none; }
+.agp .mono { font-family: ui-monospace, "DejaVu Sans Mono", Menlo, monospace; font-size: 0.92em; }
+.agp .sr { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
+.agp :focus-visible { outline: 2px solid var(--ag-acc); outline-offset: 2px; }
+.agp .agtop { display: flex; align-items: center; gap: 10px; padding: 10px 16px; border-bottom: 1px solid var(--ag-line); min-height: 56px; }
+.agp .agtop .mk { width: 32px; height: 32px; border-radius: 9px; background: var(--ag-ink); color: var(--ag-sf); display: grid; place-items: center; font-size: 11.5px; font-weight: 700; flex: none; }
+.agp .agtop .mk.o { background: var(--ag-sf); color: var(--ag-ink); border: 1.5px solid var(--ag-ink); }
+.agp .agtop .nm { min-width: 0; flex: 1; }
+.agp .agtop .nm b { display: block; font-size: 14.5px; line-height: 1.3; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.agp .agtop .nm small { display: block; font-size: 12px; color: var(--ag-mut); font-weight: 400; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.agp .lang { display: inline-flex; border: 1px solid var(--ag-line); border-radius: 8px; overflow: hidden; font-size: 12px; flex: none; }
+.agp .lang button { padding: 4px 9px; color: var(--ag-mut); background: var(--ag-sf); border: 0; min-height: 28px; }
+.agp .lang button[aria-pressed="true"] { background: var(--ag-ink); color: var(--ag-sf); font-weight: 700; }
+.agp .av { width: 34px; height: 34px; border-radius: 50%; background: var(--ag-sf2); border: 1px solid var(--ag-line2); display: grid; place-items: center; font-size: 12px; font-weight: 700; color: var(--ag-ink2); flex: none; }
+.agp .pg { padding: 20px 16px 24px; display: flex; flex-direction: column; gap: 14px; min-width: 0; max-width: 420px; width: 100%; margin: 0 auto; }
+.agp .pg h1 { font-size: 20px; line-height: 1.35; }
+.agp .pg h2 { font-size: 16px; line-height: 1.4; }
+.agp .lead { color: var(--ag-ink2); font-size: 14px; }
+.agp .foot { border-top: 1px solid var(--ag-line); padding: 12px 16px; font-size: 12.5px; color: var(--ag-mut); }
+.agp .foot > div { max-width: 420px; margin: 0 auto; display: flex; flex-direction: column; gap: 6px; }
+.agp .back { display: inline-flex; align-items: center; gap: 6px; color: var(--ag-ink2); font-size: 13.5px; align-self: flex-start; background: none; border: 0; padding: 0; min-height: 28px; }
+.agp .back::before { content: "‹"; font-size: 20px; line-height: 1; }
+.agp .grow { flex: 1; }
+.agp h1, .agp h2, .agp h3, .agp p, .agp li, .agp .why, .agp .note, .agp .lead { overflow-wrap: anywhere; }
+.agp .stack { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.agp .fld { display: flex; flex-direction: column; gap: 4px; min-width: 0; border: 0; padding: 0; margin: 0; }
+.agp .lbl { font-size: 13px; color: var(--ag-ink2); font-weight: 600; }
+.agp .lbl i { font-style: normal; font-weight: 400; color: var(--ag-mut); }
+.agp .inp { width: 100%; min-height: 48px; border: 1px solid var(--ag-line2); border-radius: 12px; padding: 0 14px; font: inherit; font-size: 16px; background: var(--ag-sf); color: var(--ag-ink); min-width: 0; }
+.agp .inp::placeholder { color: var(--ag-mut2); }
+.agp .inp:focus { outline: none; border-color: var(--ag-ink); box-shadow: inset 0 0 0 1px var(--ag-ink); }
+.agp .inp[aria-invalid="true"] { border-color: var(--ag-dg); box-shadow: inset 0 0 0 1px var(--ag-dg); }
+.agp .inp[readonly] { background: var(--ag-sf2); color: var(--ag-ink2); }
+.agp .inp:disabled { background: var(--ag-sf2); color: var(--ag-mut2); border-style: dashed; }
+.agp select.inp { appearance: none; background-image: linear-gradient(45deg, transparent 50%, var(--ag-mut) 50%), linear-gradient(135deg, var(--ag-mut) 50%, transparent 50%); background-position: calc(100% - 18px) 21px, calc(100% - 13px) 21px; background-size: 5px 5px; background-repeat: no-repeat; padding-right: 34px; }
+.agp .help { font-size: 12.5px; color: var(--ag-mut); }
+.agp .inbtn { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; min-height: 48px; border-radius: 12px; background: var(--ag-ink); color: var(--ag-sf); font-weight: 700; font-size: 15px; padding: 0 18px; text-align: center; border: 0; }
+.agp .inbtn:disabled, .agp .inbtn.off { background: var(--ag-line); color: var(--ag-mut); }
+.agp .inbtn.gh { background: var(--ag-sf); color: var(--ag-ink); border: 1px solid var(--ag-line2); font-weight: 600; }
+.agp .inbtn.dgr { background: var(--ag-sf); color: var(--ag-dg); border: 1.5px solid var(--ag-dg); }
+.agp .inbtn.dgf { background: var(--ag-dg); color: #fff; }
+.agp .inbtn.dgf:disabled { background: var(--ag-line); color: var(--ag-mut); }
+.agp .lnk { color: var(--ag-ink2); text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--ag-line2); background: none; border: 0; padding: 0; }
+.agp .lnk.acc { color: var(--ag-acc); text-decoration-color: currentColor; }
+.agp .lnk.dg { color: var(--ag-dg); text-decoration-color: currentColor; }
+.agp .lnk.c { align-self: center; min-height: 32px; }
+.agp .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; min-width: 0; }
+.agp .g2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; }
+.agp .errl { color: var(--ag-dg); font-size: 13.5px; display: flex; gap: 6px; align-items: flex-start; }
+.agp .errl::before { content: "!"; flex: none; width: 16px; height: 16px; border-radius: 50%; background: var(--ag-dg); color: #fff; font-size: 11px; font-weight: 700; display: grid; place-items: center; margin-top: 2px; }
+.agp .otp { position: relative; max-width: 340px; }
+.agp .otp .cells { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; pointer-events: none; }
+.agp .otp .cells span { height: 54px; border: 1px solid var(--ag-line2); border-radius: 12px; display: grid; place-items: center; font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; background: var(--ag-sf); }
+.agp .otp.fo .cells span.cur { border-color: var(--ag-ink); box-shadow: inset 0 0 0 1px var(--ag-ink); }
+.agp .otp.err .cells span { border-color: var(--ag-dg); box-shadow: inset 0 0 0 1px var(--ag-dg); }
+.agp .otp.dis .cells span { background: var(--ag-sf2); color: var(--ag-mut2); border-style: dashed; }
+.agp .otp input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0.01; border: 0; font-size: 16px; color: transparent; background: transparent; caret-color: transparent; }
+.agp .sentto { border: 1px solid var(--ag-line); background: var(--ag-sf2); border-radius: 12px; padding: 12px 14px; font-size: 14px; color: var(--ag-ink2); overflow-wrap: anywhere; }
+.agp .sentto b { color: var(--ag-ink); font-family: ui-monospace, "DejaVu Sans Mono", monospace; font-size: 13.5px; white-space: nowrap; }
+.agp .cd { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 13.5px; color: var(--ag-ink2); }
+.agp .cd .wait { border: 1px dashed var(--ag-line2); border-radius: 8px; padding: 4px 10px; color: var(--ag-mut2); font-size: 12.5px; }
+.agp .cd .wait b { font-variant-numeric: tabular-nums; color: var(--ag-ink); }
+.agp .note { display: flex; gap: 10px; align-items: flex-start; border: 1px solid var(--ag-line); background: var(--ag-sf2); border-radius: 12px; padding: 10px 12px; font-size: 13.5px; color: var(--ag-ink2); min-width: 0; }
+.agp .note > span:last-child { min-width: 0; }
+.agp .note.acc { border-color: var(--ag-acc-bg); background: var(--ag-acc-bg); color: var(--ag-ink); }
+.agp .note.dg { border-color: var(--ag-dg); background: var(--ag-sf); color: var(--ag-ink); }
+.agp .note.ink { border: 2px solid var(--ag-ink); background: var(--ag-sf); color: var(--ag-ink); }
+.agp .note .ic { flex: none; width: 18px; height: 18px; border-radius: 50%; border: 1.5px solid currentColor; display: grid; place-items: center; font-size: 11px; font-weight: 700; margin-top: 1px; }
+.agp .note.dg .ic { color: var(--ag-dg); }
+.agp .note.acc .ic { color: var(--ag-acc); }
+.agp .note b { display: block; }
+.agp .stbox { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 10px; padding: 8px 4px; }
+.agp .stbox h1 { font-size: 20px; }
+.agp .stbox .lead { color: var(--ag-ink2); }
+.agp .okc { width: 56px; height: 56px; border-radius: 50%; background: var(--ag-ink); color: var(--ag-sf); display: grid; place-items: center; font-size: 24px; font-weight: 700; flex: none; }
+.agp .okc.wn { background: var(--ag-sf); color: var(--ag-dg); border: 2px solid var(--ag-dg); }
+.agp .okc.wt { font-size: 15px; background: var(--ag-acc-bg); color: var(--ag-acc); border: 2px dashed var(--ag-acc); }
+.agp .okc.nu { background: var(--ag-sf2); color: var(--ag-mut); border: 2px solid var(--ag-line2); }
+.agp .okc.inf { background: var(--ag-sf); color: var(--ag-mut); border: 2px solid var(--ag-line2); }
+.agp .pn { border: 1px solid var(--ag-line2); border-radius: 12px; background: var(--ag-sf2); padding: 12px 14px; display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--ag-ink2); }
+.agp .pn h4 { font-size: 13.5px; color: var(--ag-ink); display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.agp .pn ul, .agp .pn ol { padding-left: 18px; display: flex; flex-direction: column; gap: 3px; }
+.agp .pn summary { color: var(--ag-ink2); text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--ag-line2); cursor: pointer; list-style: none; align-self: flex-start; }
+.agp .pn summary::-webkit-details-marker { display: none; }
+.agp .pn details[open] summary { margin-bottom: 6px; }
+.agp .draft { display: inline-flex; align-items: center; border: 1.5px dashed var(--ag-dg); color: var(--ag-dg); border-radius: 6px; padding: 0 7px; font-size: 11.5px; font-weight: 700; white-space: nowrap; }
+.agp .chk { display: flex; gap: 10px; align-items: flex-start; font-size: 14px; min-width: 0; cursor: pointer; }
+.agp .chk input { flex: none; width: 22px; height: 22px; margin: 1px 0 0; accent-color: var(--ag-ink); }
+.agp .chk input[aria-invalid="true"] { outline: 2px solid var(--ag-dg); outline-offset: 1px; }
+.agp .mcd { border: 1px solid var(--ag-line); border-radius: 16px; padding: 14px; display: flex; flex-direction: column; gap: 10px; min-width: 0; background: var(--ag-sf); }
+.agp .mcd.hi { border: 2px solid var(--ag-ink); }
+.agp .shop { display: flex; gap: 12px; align-items: flex-start; min-width: 0; }
+.agp .shop .lg { width: 40px; height: 40px; border-radius: 10px; background: var(--ag-navy); color: #fff; display: grid; place-items: center; font-weight: 700; font-size: 13px; flex: none; }
+.agp .shop .lg.g { background: var(--ag-sf2); color: var(--ag-mut); border: 1px solid var(--ag-line2); }
+.agp .shop .i { flex: 1; min-width: 0; }
+.agp .shop .i b { display: block; font-size: 15px; line-height: 1.35; overflow-wrap: anywhere; }
+.agp .shop .i small { display: block; color: var(--ag-mut); font-size: 12.5px; overflow-wrap: anywhere; }
+.agp .st { display: inline-flex; align-items: center; gap: 5px; border-radius: 999px; padding: 2px 10px; font-size: 12.5px; font-weight: 700; white-space: nowrap; border: 1.5px solid transparent; flex: none; }
+.agp .st.ok { background: var(--ag-ink); color: var(--ag-sf); }
+.agp .st.wait { background: var(--ag-acc-bg); color: var(--ag-acc); border-color: var(--ag-acc); border-style: dashed; }
+.agp .st.inv { color: var(--ag-ink); border-color: var(--ag-ink); background: var(--ag-sf); }
+.agp .st.sus { background: var(--ag-dg); color: #fff; }
+.agp .why { font-size: 13px; color: var(--ag-ink2); }
+.agp .why.dg { color: var(--ag-dg); }
+.agp .kv { display: grid; grid-template-columns: 118px minmax(0, 1fr); gap: 6px 10px; font-size: 14px; min-width: 0; }
+.agp .kv .k { color: var(--ag-mut); }
+.agp .kv .v { min-width: 0; overflow-wrap: anywhere; }
+.agp .code { display: flex; align-items: center; gap: 8px; border: 1px dashed var(--ag-line2); border-radius: 12px; padding: 8px 8px 8px 14px; background: var(--ag-sf2); min-width: 0; }
+.agp .code b { flex: 1; font: 700 17px/1.3 ui-monospace, "DejaVu Sans Mono", monospace; letter-spacing: 0.04em; min-width: 0; }
+.agp .btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 40px; padding: 0 12px; border: 1px solid var(--ag-line2); border-radius: 10px; background: var(--ag-sf); font-size: 13.5px; color: var(--ag-ink); white-space: nowrap; }
+.agp .btn.sm { min-height: 34px; padding: 0 10px; font-size: 13px; border-radius: 8px; }
+.agp .btn.dgr { color: var(--ag-dg); }
+.agp .lst { display: flex; flex-direction: column; }
+.agp .li { display: flex; align-items: center; gap: 10px; padding: 11px 0; border-top: 1px solid var(--ag-line); font-size: 14px; min-width: 0; position: relative; }
+.agp .li:first-child { border-top: 0; }
+.agp .li.flat { border: 0; padding: 0; }
+.agp .li .i { flex: 1; min-width: 0; }
+.agp .li .i b { display: block; font-weight: 600; overflow-wrap: anywhere; }
+.agp .li .i small { display: block; color: var(--ag-mut); }
+.agp .role { display: inline-flex; border: 1px solid var(--ag-line2); border-radius: 6px; padding: 0 7px; font-size: 12px; color: var(--ag-ink2); white-space: nowrap; }
+.agp .dz { border: 1.5px solid var(--ag-dg); border-radius: 16px; padding: 14px; display: flex; flex-direction: column; gap: 10px; }
+.agp .dz h3 { font-size: 14.5px; color: var(--ag-dg); }
+.agp .radio { display: flex; flex-direction: column; gap: 8px; border: 0; padding: 0; margin: 0; }
+.agp .radio.g2 { display: grid; }
+.agp .radio label { display: flex; gap: 10px; align-items: flex-start; border: 1px solid var(--ag-line); border-radius: 12px; padding: 10px 12px; font-size: 14px; min-width: 0; cursor: pointer; }
+.agp .radio label:has(input:checked) { border: 2px solid var(--ag-ink); padding: 9px 11px; }
+.agp .radio label:has(input:disabled) { cursor: default; color: var(--ag-mut2); background: var(--ag-sf2); }
+.agp .radio input { flex: none; width: 18px; height: 18px; margin: 2px 0 0; accent-color: var(--ag-ink); }
+.agp .radio small { display: block; color: var(--ag-mut); font-size: 12.5px; }
+.agp .steps2 { display: flex; gap: 6px; font-size: 12px; color: var(--ag-mut); list-style: none; }
+.agp .steps2 li { flex: 1; display: flex; flex-direction: column; gap: 4px; }
+.agp .steps2 li::before { content: ""; height: 4px; border-radius: 4px; background: var(--ag-line); }
+.agp .steps2 li.dn::before { background: var(--ag-ink); }
+.agp .steps2 li.on { color: var(--ag-ink); font-weight: 700; }
+.agp .toast { display: flex; gap: 10px; align-items: center; background: var(--ag-ink); color: var(--ag-sf); border-radius: 12px; padding: 10px 14px; font-size: 13.5px; }
+.agp .menu { position: absolute; right: 0; top: calc(100% - 4px); z-index: 5; min-width: 200px; background: var(--ag-sf); border: 1px solid var(--ag-line2); border-radius: 12px; box-shadow: 0 12px 32px rgba(0, 0, 0, 0.14); padding: 6px; display: flex; flex-direction: column; }
+.agp .menu button { text-align: left; background: none; border: 0; border-radius: 8px; padding: 10px 12px; min-height: 40px; font-size: 14px; color: var(--ag-ink); }
+.agp .menu button:hover { background: var(--ag-sf2); }
+.agp .menu button.dg { color: var(--ag-dg); }
+.agp .menu .sep { border-top: 1px solid var(--ag-line); margin: 4px 0; }
+.agp .menu small { display: block; padding: 4px 12px 6px; color: var(--ag-mut); font-size: 12px; }
+.agp .dim { position: fixed; inset: 0; z-index: 50; background: rgba(10, 10, 10, 0.38); padding: 28px 16px; display: grid; place-items: center; overflow-y: auto; }
+.agp .dlg { border-radius: 16px; background: var(--ag-sf); padding: 18px; width: 100%; max-width: 400px; box-shadow: 0 12px 32px rgba(0, 0, 0, 0.16); display: flex; flex-direction: column; gap: 12px; }
+.agp .dlg h3 { font-size: 16.5px; line-height: 1.4; }
+.agp .dlg ul { padding-left: 18px; font-size: 13.5px; color: var(--ag-ink2); display: flex; flex-direction: column; gap: 3px; }
+.agp .dlg .acts { display: flex; gap: 8px; flex-wrap: wrap; }
+.agp .dlg .acts > * { flex: 1 1 140px; width: auto; }
+.agp .soon { border: 1px dashed var(--ag-line2); border-radius: 16px; padding: 22px 16px; text-align: center; color: var(--ag-mut); display: flex; flex-direction: column; gap: 6px; align-items: center; }
+.agp .soon b { color: var(--ag-ink); font-size: 16px; }
+.agp .pg.pp { padding-bottom: calc(92px + env(safe-area-inset-bottom)); gap: 12px; }
+.agp .pg.pb { padding-bottom: calc(112px + env(safe-area-inset-bottom)); gap: 12px; }
+.agp .num { font-variant-numeric: tabular-nums; }
+.agp .mu2 { font-size: 12.5px; color: var(--ag-mut); }
+.agp .mu2.dg { color: var(--ag-dg); }
+.agp .r { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.agp .r .sp, .agp .ln .sp { flex: 1; }
+.agp .fl { font-size: 14px; font-weight: 700; }
+.agp .ptop { display: flex; align-items: center; gap: 10px; padding: 10px 16px; border-bottom: 1px solid var(--ag-line); max-width: 452px; width: 100%; margin: 0 auto; min-height: 52px; }
+.agp .ptop .t { flex: 1; min-width: 0; }
+.agp .ptop .t b { display: block; font-size: 14.5px; line-height: 1.3; overflow-wrap: anywhere; }
+.agp .ptop .t small { display: block; font-size: 12px; color: var(--ag-mut); }
+.agp .mh { display: flex; align-items: center; gap: 6px; padding: 8px 10px 8px 6px; border-bottom: 1px solid var(--ag-line); min-height: 56px; }
+.agp .mh > div { max-width: 452px; width: 100%; margin: 0 auto; display: flex; align-items: center; gap: 6px; min-width: 0; }
+.agp .mh .bk { width: 44px; height: 44px; display: grid; place-items: center; border-radius: 12px; font-size: 26px; line-height: 1; color: var(--ag-ink); flex: none; }
+.agp .mh h1 { font-size: 17px; line-height: 1.35; flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.agp .mh h1 small { display: block; font-size: 12px; font-weight: 400; color: var(--ag-mut); }
+.agp .seg { display: inline-flex; background: var(--ag-sf2); border: 1px solid var(--ag-line); border-radius: 12px; padding: 3px; gap: 2px; flex: none; }
+.agp .seg a, .agp .seg button, .agp .seg span { min-height: 34px; padding: 0 12px; border-radius: 9px; display: inline-flex; align-items: center; font-size: 13px; color: var(--ag-mut); border: 0; background: none; white-space: nowrap; }
+.agp .seg .on, .agp .seg [aria-current="page"] { background: var(--ag-sf); color: var(--ag-ink); font-weight: 700; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08); }
+.agp .k2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; }
+.agp .kc { border: 1px solid var(--ag-line); border-radius: 16px; padding: 12px 14px; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.agp .kc > span { font-size: 12.5px; color: var(--ag-mut); }
+.agp .kc > b { font-size: 21px; line-height: 1.25; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.agp .kc small { font-size: 12px; color: var(--ag-mut); display: block; }
+.agp .kc .kl { display: flex; gap: 6px; font-size: 12.5px; color: var(--ag-ink2); }
+.agp .kc .kl b { margin-left: auto; font-variant-numeric: tabular-nums; color: var(--ag-ink); }
+.agp .big { font-size: 20px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.agp meter.pbar { width: 100%; height: 8px; border: 0; border-radius: 8px; background: var(--ag-line); display: block; appearance: none; -webkit-appearance: none; }
+.agp meter.pbar::-webkit-meter-bar { background: var(--ag-line); border: 0; border-radius: 8px; height: 8px; }
+.agp meter.pbar::-webkit-meter-optimum-value, .agp meter.pbar::-webkit-meter-suboptimum-value, .agp meter.pbar::-webkit-meter-even-less-good-value { background: var(--ag-ink); border-radius: 8px; }
+.agp meter.pbar::-moz-meter-bar { background: var(--ag-ink); border-radius: 8px; }
+.agp .tagdg { display: inline-flex; align-items: center; border-radius: 999px; padding: 1px 9px; font-size: 12px; font-weight: 700; background: var(--ag-dg); color: #fff; white-space: nowrap; }
+.agp .todo { display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 8px 0; border-top: 1px solid var(--ag-line); font-size: 14px; min-width: 0; }
+.agp .todo:first-of-type { border-top: 0; }
+.agp .todo .tx { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.agp .todo .tx small { display: block; font-size: 12.5px; color: var(--ag-mut); }
+.agp .todo .ic { width: 20px; flex: none; text-align: center; color: var(--ag-mut); }
+.agp .todo .ic.dg { color: var(--ag-dg); }
+.agp a.todo .ar, .agp .todo .ar { color: var(--ag-mut); font-size: 18px; flex: none; }
+.agp .chip { display: inline-flex; align-items: center; gap: 4px; min-height: 28px; border-radius: 9px; border: 1px solid var(--ag-line2); padding: 0 10px; font-size: 12.5px; font-weight: 600; white-space: nowrap; color: var(--ag-ink2); background: var(--ag-sf); flex: none; }
+.agp .chip.ink { border: 1.5px solid var(--ag-ink); color: var(--ag-ink); font-weight: 700; }
+.agp .chip.dg { border: 1.5px solid var(--ag-dg); color: var(--ag-dg); font-weight: 700; }
+.agp .chip.acc { border-color: var(--ag-acc); color: var(--ag-acc); background: var(--ag-acc-bg); }
+.agp .chip.mu { color: var(--ag-mut); background: var(--ag-sf2); }
+.agp .btn.chipb { min-height: 36px; font-weight: 600; }
+.agp .dates { display: grid; grid-auto-flow: column; grid-auto-columns: calc((100% - 32px) / 5); gap: 8px; overflow-x: auto; scroll-snap-type: x mandatory; padding: 2px 1px 4px; scrollbar-width: none; }
+.agp .dates::-webkit-scrollbar { display: none; }
+.agp .dt { scroll-snap-align: start; border: 1px solid var(--ag-line); border-radius: 14px; min-height: 64px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0; font-size: 12px; color: var(--ag-mut); background: var(--ag-sf); }
+.agp .dt b { font-size: 18px; color: var(--ag-ink); line-height: 1.25; font-variant-numeric: tabular-nums; }
+.agp .dt i { font-style: normal; font-size: 11px; line-height: 1.2; }
+.agp .dt i.ok { color: var(--ag-ink2); }
+.agp .dt.on { border: 2px solid var(--ag-ink); color: var(--ag-ink); }
+.agp .dt.none b { color: var(--ag-mut2); }
+.agp .wk { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 13px; }
+.agp .wk a, .agp .wk span { min-height: 36px; display: inline-flex; align-items: center; padding: 0 4px; color: var(--ag-ink2); }
+.agp .wk span { color: var(--ag-mut2); }
+.agp .np { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); border: 1px solid var(--ag-line); border-radius: 12px; overflow: hidden; }
+.agp .np > div { padding: 8px 6px; display: flex; flex-direction: column; align-items: center; gap: 1px; text-align: center; border-left: 1px solid var(--ag-line); min-width: 0; }
+.agp .np > div:first-child { border-left: 0; }
+.agp .np span { font-size: 11.5px; color: var(--ag-mut); line-height: 1.3; }
+.agp .np b { font-size: 15.5px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.agp .np .me { background: var(--ag-acc-bg); }
+.agp .np .me span, .agp .np .me b { color: var(--ag-acc); }
+.agp a.mcd { color: inherit; }
+.agp a.mcd:active { background: var(--ag-sf2); }
+.agp .mcd.off { background: var(--ag-sf2); }
+.agp .pt { font-size: 15.5px; font-weight: 700; flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.agp .ln { display: flex; align-items: baseline; gap: 8px; font-size: 14px; min-height: 26px; min-width: 0; }
+.agp .ln .k { color: var(--ag-ink2); min-width: 0; overflow-wrap: anywhere; }
+.agp .ln .sp { border-bottom: 1px dotted var(--ag-line2); align-self: center; min-width: 12px; }
+.agp .ln .v { font-variant-numeric: tabular-nums; white-space: nowrap; font-weight: 600; }
+.agp .ln.tt { border-top: 1px solid var(--ag-line); padding-top: 8px; margin-top: 4px; }
+.agp .ln.tt .k, .agp .ln.tt .v { font-size: 17px; font-weight: 700; color: var(--ag-ink); }
+.agp .ln.tt .sp { border: 0; }
+.agp .ln.me .k, .agp .ln.me .v { color: var(--ag-acc); font-weight: 700; }
+.agp .chg { border: 2px solid var(--ag-dg); border-radius: 16px; padding: 12px 14px; display: flex; flex-direction: column; gap: 6px; }
+.agp .chg h3 { font-size: 15px; color: var(--ag-dg); }
+.agp .chg s { color: var(--ag-mut); }
+.agp .stp { display: flex; align-items: center; gap: 10px; min-height: 56px; }
+.agp .stp + .stp { border-top: 1px solid var(--ag-line); }
+.agp .stp .nm { flex: 1; min-width: 0; font-weight: 600; }
+.agp .stp .nm small { display: block; font-weight: 400; color: var(--ag-mut); font-size: 12.5px; }
+.agp .stp .pr { font-size: 13px; color: var(--ag-ink2); font-variant-numeric: tabular-nums; }
+.agp .cnt { display: inline-flex; align-items: center; border: 1px solid var(--ag-line2); border-radius: 12px; overflow: hidden; flex: none; }
+.agp .cnt button { width: 44px; height: 44px; border: 0; background: var(--ag-sf); font-size: 20px; color: var(--ag-ink); }
+.agp .cnt button:disabled { color: var(--ag-line2); }
+.agp .cnt output { min-width: 30px; text-align: center; font-weight: 700; font-size: 16px; font-variant-numeric: tabular-nums; }
+.agp .fld2 { display: flex; flex-direction: column; border: 1px solid var(--ag-line2); border-radius: 12px; padding: 7px 12px 4px; min-width: 0; background: var(--ag-sf); }
+.agp .fld2:focus-within { border-color: var(--ag-ink); box-shadow: inset 0 0 0 1px var(--ag-ink); }
+.agp .fld2[data-bad="1"] { border-color: var(--ag-dg); box-shadow: inset 0 0 0 1px var(--ag-dg); }
+.agp .fld2 label { font-size: 12px; color: var(--ag-mut); }
+.agp .fld2 input { border: 0; outline: 0; padding: 2px 0 6px; font: inherit; font-size: 16px; font-weight: 600; color: var(--ag-ink); background: transparent; min-width: 0; width: 100%; }
+.agp .fld2 input::placeholder { color: var(--ag-mut2); font-weight: 400; }
+.agp .optr { display: flex; align-items: flex-start; gap: 10px; border: 1px solid var(--ag-line2); border-radius: 14px; padding: 12px; font-size: 14px; font-weight: 600; min-width: 0; cursor: pointer; min-height: 56px; background: var(--ag-sf); }
+.agp .optr small { display: block; font-weight: 400; color: var(--ag-mut); font-size: 12.5px; }
+.agp .optr:has(input:checked) { border: 2px solid var(--ag-ink); padding: 11px; }
+.agp .optr:has(input:disabled) { color: var(--ag-mut2); background: var(--ag-sf2); cursor: default; }
+.agp .optr input { width: 20px; height: 20px; margin: 1px 0 0; accent-color: var(--ag-ink); flex: none; }
+.agp .tabs { position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; background: var(--ag-sf); border-top: 1px solid var(--ag-line); padding-bottom: env(safe-area-inset-bottom); }
+.agp .tabs ul { list-style: none; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); max-width: 452px; margin: 0 auto; }
+.agp .tabs a, .agp .tabs .dis { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-height: 60px; font-size: 11.5px; color: var(--ag-mut); }
+.agp .tabs a[aria-current="page"] { color: var(--ag-ink); font-weight: 700; }
+.agp .tabs .dis { color: var(--ag-mut2); }
+.agp .tabs .dis small { font-size: 10px; }
+.agp .tabs svg { width: 22px; height: 22px; }
+.agp .bb { position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; background: var(--ag-sf); border-top: 1px solid var(--ag-line); padding: 10px 16px calc(12px + env(safe-area-inset-bottom)); }
+.agp .bb > div { max-width: 420px; margin: 0 auto; display: flex; flex-direction: column; gap: 6px; }
+.agp .bb .inbtn { min-height: 54px; font-size: 16.5px; border-radius: 14px; }
+.agp .bb .mu2 { text-align: center; }
+.agp .lkc { font: 700 15px/1.3 ui-monospace, "DejaVu Sans Mono", monospace; letter-spacing: 0.03em; overflow-wrap: anywhere; }
+.agp .rowl { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 10px; padding: 9px 0; border-top: 1px solid var(--ag-line); font-size: 13.5px; }
+.agp .rowl:first-of-type { border-top: 0; }
+.agp .rowl .v { text-align: right; font-variant-numeric: tabular-nums; font-weight: 600; }
+.agp .rowl small { color: var(--ag-mut); font-size: 12px; }
+.agp .skel { border-radius: 16px; background: linear-gradient(90deg, var(--ag-sf2), var(--ag-line), var(--ag-sf2)); background-size: 200% 100%; animation: agp-sk 1.2s ease-in-out infinite; }
+@keyframes agp-sk { from { background-position: 100% 0; } to { background-position: -100% 0; } }
+@media (prefers-reduced-motion: reduce) { .agp .skel { animation: none; } }
+.agp .url { border: 1px solid var(--ag-line); background: var(--ag-sf2); border-radius: 10px; padding: 8px 10px; font-size: 13px; overflow-wrap: anywhere; color: var(--ag-ink2); }
+.agp .pg.pb { scroll-padding-bottom: 150px; }
+.agp .fld2 input { scroll-margin-bottom: 150px; }
+html:has(.agp .pg.pb) { scroll-padding-bottom: 150px; }
+
+/* ── คลาสใหม่ของรอบ b (ใต้ .agp · ต่อท้าย agent.css ได้ตรง ๆ) ── */
+/* ตัวกรอง + ค้นหา */
+.agp .fch{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;padding:1px 1px 3px;margin:0 -16px;padding-left:16px;padding-right:16px}
+.agp .fch::-webkit-scrollbar{display:none}
+.agp .fch .chip{min-height:36px;padding:0 12px;font-size:13px;flex:none}
+.agp .fch .chip b{font-variant-numeric:tabular-nums;margin-left:2px}
+.agp .srch{display:flex;align-items:center;gap:8px;min-height:44px;border:1px solid var(--ag-line2);border-radius:12px;padding:0 12px;background:var(--ag-sf);min-width:0}
+.agp .srch svg{width:18px;height:18px;flex:none;color:var(--ag-mut)}
+.agp .srch input{border:0;outline:0;font:inherit;font-size:16px;flex:1;min-width:0;background:transparent;color:var(--ag-ink)}
+.agp .srch input::placeholder{color:var(--ag-mut2)}
+.agp .srch .x{border:0;background:none;color:var(--ag-mut);font-size:18px;width:32px;height:32px;flex:none}
+.agp .rng{display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--ag-mut);min-width:0;flex-wrap:wrap}
+.agp .rng .sp{flex:1}
+/* หัวกลุ่มวัน + แถวการจอง */
+.agp .grp{display:flex;align-items:baseline;gap:8px;font-size:13px;font-weight:700;color:var(--ag-ink2);padding:6px 0 2px;flex-wrap:wrap}
+.agp .grp small{font-weight:400;color:var(--ag-mut);font-size:12px}
+.agp .bk{display:flex;flex-direction:column;gap:6px;border:1px solid var(--ag-line);border-radius:14px;padding:12px 12px 11px 14px;min-width:0;background:var(--ag-sf);color:inherit;position:relative}
+.agp .bk.hl{border:2px solid var(--ag-ink);padding:11px 11px 10px 13px}
+.agp .bk.off{background:var(--ag-sf2)}
+.agp .bk.off .tt,.agp .bk.off .tm{color:var(--ag-mut)}
+.agp .bk .l1{display:flex;align-items:flex-start;gap:8px;min-width:0}
+.agp .bk .tt{flex:1;min-width:0;font-size:14.5px;font-weight:700;line-height:1.4;overflow-wrap:anywhere}
+.agp .bk .tm{font-variant-numeric:tabular-nums;margin-right:4px}
+.agp .bk .l2{display:flex;gap:4px 10px;flex-wrap:wrap;font-size:12.5px;color:var(--ag-mut);min-width:0}
+.agp .bk .l2 .mono{color:var(--ag-ink2);font-weight:700}
+.agp .bk .l2 span{overflow-wrap:anywhere;min-width:0}
+.agp .bk .l3{display:flex;gap:6px;flex-wrap:wrap}
+.agp .bk .l3 .chip{min-height:24px;font-size:12px;padding:0 8px}
+.agp .bk .ar{position:absolute;right:12px;bottom:10px;color:var(--ag-mut);font-size:18px}
+.agp .more{align-self:center}
+/* รายละเอียด */
+.agp .bh{display:flex;flex-direction:column;gap:6px}
+.agp .bh .r1{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.agp .cdl{font:700 16px/1.3 ui-monospace,'DejaVu Sans Mono',monospace;letter-spacing:.03em}
+.agp .sbar{display:flex;gap:10px;align-items:flex-start;border-radius:14px;padding:12px 14px;font-size:13.5px;min-width:0}
+.agp .sbar.acc{background:var(--ag-acc-bg);color:var(--ag-ink)}
+.agp .sbar.dg{border:2px solid var(--ag-dg);color:var(--ag-ink)}
+.agp .sbar.mu{background:var(--ag-sf2);border:1px solid var(--ag-line);color:var(--ag-ink2)}
+.agp .sbar b{display:block;font-size:14.5px}
+.agp .sbar .ic{flex:none;width:22px;height:22px;border-radius:50%;display:grid;place-items:center;font-size:12px;font-weight:700;border:1.5px solid currentColor;margin-top:1px}
+.agp .sbar.acc .ic{color:var(--ag-acc)}
+.agp .sbar.dg .ic{color:var(--ag-dg)}
+.agp .sbar > span:last-child{min-width:0;overflow-wrap:anywhere}
+.agp .newb{display:inline-flex;align-items:center;gap:4px;border-radius:999px;padding:1px 9px;font-size:12px;font-weight:700;background:var(--ag-acc);color:#fff;white-space:nowrap}
+/* ผู้เดินทาง */
+.agp .px{display:flex;align-items:center;gap:10px;min-height:56px;padding:8px 0;border-top:1px solid var(--ag-line);min-width:0;color:inherit}
+.agp .px:first-of-type{border-top:0}
+.agp .px .no{width:28px;height:28px;border-radius:50%;border:1px solid var(--ag-line2);display:grid;place-items:center;font-size:12.5px;font-weight:700;color:var(--ag-ink2);flex:none;font-variant-numeric:tabular-nums}
+.agp .px .no.ok{background:var(--ag-ink);border-color:var(--ag-ink);color:var(--ag-sf)}
+.agp .px .no.dg{border:1.5px solid var(--ag-dg);color:var(--ag-dg)}
+.agp .px .tx{flex:1;min-width:0}
+.agp .px .tx b{display:block;font-size:14.5px;overflow-wrap:anywhere}
+.agp .px .tx b.ph{color:var(--ag-mut2);font-weight:600}
+.agp .px .tx small{display:block;font-size:12.5px;color:var(--ag-mut);overflow-wrap:anywhere}
+.agp .px .tx small.dg{color:var(--ag-dg)}
+.agp .px .ar{color:var(--ag-mut);font-size:18px;flex:none}
+.agp .grpf{display:flex;flex-direction:column;gap:10px;border:0;padding:0;margin:0;min-width:0}
+.agp .grpf legend{font-size:13px;font-weight:700;color:var(--ag-ink2);padding:0;margin-bottom:6px}
+.agp .fld2.ro{background:var(--ag-sf2)}
+.agp .fld2 .rw{display:flex;align-items:center;gap:8px;min-width:0}
+.agp .fld2 .rw input{flex:1}
+.agp .fld2 select{border:0;outline:0;padding:2px 0 6px;font:inherit;font-size:16px;font-weight:600;color:var(--ag-ink);background:transparent;width:100%;appearance:none}
+.agp .fld2 .req{color:var(--ag-dg);font-style:normal}
+.agp .fld2 .fe{font-size:12px;color:var(--ag-dg);padding-bottom:4px}
+.agp .fld2 .fh{font-size:12px;color:var(--ag-mut);padding-bottom:4px}
+.agp .rst{display:flex;align-items:center;gap:10px;min-height:44px;border-top:1px solid var(--ag-line);font-size:14px;min-width:0}
+.agp .rst:first-of-type{border-top:0}
+.agp .rst .k{flex:1;min-width:0;color:var(--ag-ink2);overflow-wrap:anywhere}
+.agp .rst .k small{display:block;color:var(--ag-mut);font-size:12px}
+/* วอเชอร์ */
+.agp .vtool{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.agp .vch{border:1px solid var(--ag-line2);border-radius:16px;padding:16px;display:flex;flex-direction:column;gap:12px;background:#fff;min-width:0;position:relative}
+.agp .vch .vh{display:flex;gap:12px;align-items:flex-start;min-width:0}
+.agp .vlg{width:56px;height:56px;border-radius:12px;flex:none;display:grid;place-items:center;overflow:hidden;border:1px solid var(--ag-line)}
+.agp .vlg.tx{background:var(--ag-sf);border:1.5px solid var(--ag-ink);font-weight:700;font-size:17px}
+.agp .vlg svg{width:100%;height:100%}
+.agp .vch .vt{flex:1;min-width:0}
+.agp .vch .vt b{display:block;font-size:16px;line-height:1.35;overflow-wrap:anywhere}
+.agp .vch .vt small{display:block;font-size:12.5px;color:var(--ag-mut);overflow-wrap:anywhere}
+.agp .vch .vt .vk{font:700 11px/1.4 ui-monospace,'DejaVu Sans Mono',monospace;letter-spacing:.12em;color:var(--ag-mut);text-transform:uppercase}
+.agp .vqr{display:flex;gap:12px;align-items:center;border:1px dashed var(--ag-line2);border-radius:12px;padding:10px;min-width:0}
+.agp .vqr svg{width:104px;height:104px;flex:none}
+.agp .vqr .c{min-width:0;flex:1}
+.agp .vqr .c b{display:block;font:700 16px/1.3 ui-monospace,'DejaVu Sans Mono',monospace;letter-spacing:.02em;white-space:nowrap}
+.agp .vqr .c small{display:block;font-size:12px;color:var(--ag-mut)}
+.agp .vkv{display:grid;grid-template-columns:minmax(64px,92px) minmax(0,1fr);gap:6px 10px;font-size:14px;min-width:0}
+.agp .vkv .k{color:var(--ag-mut);font-size:13px}
+.agp .vkv .v{min-width:0;overflow-wrap:anywhere;font-weight:600}
+.agp .vkv .v small{display:block;font-weight:400;color:var(--ag-mut);font-size:12.5px}
+.agp .vch hr{border:0;border-top:1px solid var(--ag-line)}
+.agp .vst{border:3px solid var(--ag-dg);color:var(--ag-dg);border-radius:12px;padding:10px 12px;display:flex;flex-direction:column;align-items:center;text-align:center;gap:2px}
+.agp .vst b{font-size:22px;line-height:1.25;letter-spacing:.02em}
+.agp .vst small{font-size:12.5px;color:var(--ag-ink2)}
+.agp .vst.mu{border-color:var(--ag-line2);color:var(--ag-mut)}
+.agp .vst.wt{border:2px dashed var(--ag-acc);color:var(--ag-acc);background:var(--ag-acc-bg)}
+.agp .vfoot{font-size:11.5px;color:var(--ag-mut);text-align:center}
+.agp .vch.void .vkv,.agp .vch.void .vh{opacity:.55}
+/* กระดาษ (พรีวิวพิมพ์) */
+.paperst{background:#8b8f96;padding:18px;display:grid;place-items:center}
+.paper{width:100%;max-width:420px;aspect-ratio:148/210;background:#fff;box-shadow:0 6px 20px rgba(0,0,0,.25);padding:22px 22px;display:flex;flex-direction:column;gap:12px}
+.paper .vqr svg{width:96px;height:96px}
+.paper .vqr .c b{font-size:16px}
+.paper .agp{min-height:0}
+/* โลโก้ */
+.agp .lgrow{display:flex;gap:14px;align-items:center;min-width:0}
+.agp .lgbox{width:88px;height:88px;border-radius:14px;border:1.5px dashed var(--ag-line2);display:grid;place-items:center;flex:none;background:var(--ag-sf2);overflow:hidden;color:var(--ag-mut);font-size:12px;text-align:center}
+.agp .lgbox svg{width:100%;height:100%}
+.agp .lgrow .i{flex:1;min-width:0;display:flex;flex-direction:column;gap:6px}
+/* แจ้งเตือน */
+.agp .al{display:flex;align-items:flex-start;gap:10px;min-height:52px;padding:10px 0;border-top:1px solid var(--ag-line);font-size:14px;min-width:0;color:inherit}
+.agp .al:first-of-type{border-top:0}
+.agp .al .ic{width:26px;height:26px;border-radius:50%;flex:none;display:grid;place-items:center;font-size:12px;font-weight:700;border:1.5px solid var(--ag-line2);color:var(--ag-ink2);margin-top:1px}
+.agp .al .ic.dg{border-color:var(--ag-dg);color:var(--ag-dg)}
+.agp .al .ic.acc{border-color:var(--ag-acc);color:var(--ag-acc);background:var(--ag-acc-bg)}
+.agp .al .tx{flex:1;min-width:0;overflow-wrap:anywhere}
+.agp .al .tx b{display:block;font-weight:700}
+.agp .al .tx small{display:block;font-size:12.5px;color:var(--ag-mut)}
+.agp .al .ar{color:var(--ag-mut);font-size:18px;flex:none;align-self:center}
+.agp .tabs .dot{position:relative}
+.agp .tabs .dot::after{content:"";position:absolute;top:-1px;right:-3px;width:8px;height:8px;border-radius:50%;background:var(--ag-dg);border:2px solid var(--ag-sf)}
+/* โครงโหลด */
+.agp .skl{height:14px;border-radius:6px}
+@media print{
+  .agp .agtop,.agp .mh,.agp .tabs,.agp .vtool,.agp .noprint{display:none}
+  .agp .vch{border:0;padding:0}
+  @page{size:A5 portrait;margin:10mm}
+}
+</style></head><body>
+<p class="cap">04e · พอร์ทัลเอเจนซี่ (A2.2 รอบ b) — ฉากสถานะของรายการการจองและรายชื่อผู้เดินทาง · E4–E9 · F7–F15 <span>— ว่าง · กำลังโหลด · ผิดพลาด · ยาวมาก · จอแคบ 360 px · ภาษาอังกฤษข้อความยาว · NEEDS_FIX · หมดเขตแก้ข้อมูลเอกสาร · หมดเขตกรอกรายชื่อ · มีคนแก้ก่อน · ฝ่ายบัญชี · ยกเลิกแล้ว · รอบถูกยกเลิก · ทุกฉากมีทางไปต่อ · ป้าย <span class="gp">D1</span> = ช่องว่างข้อมูล (สเปก §5) · ฉากหลักอยู่ไฟล์ 04e-agent-bookings</span></p>
+
+<p class="sec">จ · รายการ — สถานะ <span>ว่าง/โหลด/ผิดพลาด ใช้ชิ้นเดิมของ A2.1 (StateBox · .skel · PortalLoadFail)</span></p>
+<div class="board">
+
+<div>
+<div class="slbl"><span class="cid">E4</span><span class="t">ว่าง · ไม่มีการจองในช่วงนี้<small>items [] · ตัวกรอง ALL · ทางไปต่อ: จองให้ลูกค้า · ดูช่วงที่ผ่านมา (from = วันนี้ −92)</small></span></div>
+<div class="scr agp">
+<header class="agtop"><span class="mk">ภภ</span><span class="nm"><b>ภูเก็ตทราเวลเดสก์</b><small>นภัสรา · เจ้าของ</small></span><span class="av">นภ</span></header>
+<main class="pg pp">
+ <div class="r"><span style="flex:1;min-width:0"><b style="display:block;font-size:17px">การจองของฉัน</b><small class="mu2">ตัวแทนของ อันดามันไดฟ์</small></span></div>
+ <div class="srch"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="11" cy="11" r="6"/><path d="m20 20-4.2-4.2"/></svg><input placeholder="ค้นรหัสการจอง หรือเลขอ้างอิงของคุณ" readonly></div>
+ <div class="fch"><span class="chip ink">ทั้งหมด</span><span class="chip">ถือที่</span><span class="chip">ขาดรายชื่อ</span><span class="chip">ยืนยันแล้ว</span><span class="chip">ยกเลิก</span></div>
+ <div class="stbox" style="padding:24px 4px"><span class="okc nu">0</span><h1>ยังไม่มีการจองในช่วงนี้</h1><p class="lead">ศ. 4 ธ.ค. – อ. 9 ก.พ. · การจองที่คุณทำแทนลูกค้าจะขึ้นที่นี่</p></div>
+ <a class="inbtn">จองให้ลูกค้า</a>
+ <a class="inbtn gh">ดูการจองที่ผ่านมา</a>
+</main>
+<nav class="tabs"><ul><li><a><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 11.5 12 5l8 6.5V20a1 1 0 0 1-1 1h-4.5v-5.5h-5V21H5a1 1 0 0 1-1-1z" /></svg>สรุป</a></li><li><a><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="6" /><path d="m20 20-4.2-4.2" /></svg>จอง</a></li><li><a aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01" /></svg>การจอง</a></li><li><a><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="6" width="18" height="13" rx="2.5" /><path d="M3 10h18M16 14.5h2" /></svg>บัญชี</a></li></ul></nav>
+</div>
+</div>
+
+<div>
+<div class="slbl"><span class="cid">E5</span><span class="t">ว่างตามตัวกรอง<small>NAMES_MISSING ได้ [] · ข้อความตามตัวกรอง · ทางไปต่อ: ดูทั้งหมด</small></span></div>
+<div class="scr agp">
+<header class="agtop"><span class="mk">ภภ</span><span class="nm"><b>ภูเก็ตทราเวลเดสก์</b><small>นภัสรา · เจ้าของ</small></span><span class="av">นภ</span></header>
+<main class="pg pp">
+ <div class="r"><span style="flex:1;min-width:0"><b style="display:block;font-size:17px">การจองของฉัน</b><small class="mu2">ตัวแทนของ อันดามันไดฟ์</small></span></div>
+ <div class="srch"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="11" cy="11" r="6"/><path d="m20 20-4.2-4.2"/></svg><input placeholder="ค้นรหัสการจอง หรือเลขอ้างอิงของคุณ" readonly></div>
+ <div class="fch"><span class="chip">ทั้งหมด</span><span class="chip">ถือที่</span><span class="chip ink">ขาดรายชื่อ</span><span class="chip">ยืนยันแล้ว</span><span class="chip">ยกเลิก</span></div>
+ <div class="stbox" style="padding:24px 4px"><span class="okc">✓</span><h1>รายชื่อครบทุกการจอง</h1><p class="lead">ไม่มีการจองที่ยังขาดรายชื่อในช่วงนี้</p></div>
+ <a class="inbtn gh">ดูการจองทั้งหมด</a>
+ <div class="anno"><b>ตัวกรองอื่นที่ว่าง</b> — ถือที่: "ไม่มีที่ที่ถือไว้" · ยืนยันแล้ว: "ยังไม่มีการจองที่ยืนยันในช่วงนี้" · ยกเลิก: "ไม่มีการจองที่ยกเลิกในช่วงนี้" · ค้นหา: "ไม่พบ "{คำค้น}" ในช่วงนี้ — ลองเปลี่ยนช่วงวัน"</div>
+</main>
+<nav class="tabs"><ul><li><a><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 11.5 12 5l8 6.5V20a1 1 0 0 1-1 1h-4.5v-5.5h-5V21H5a1 1 0 0 1-1-1z" /></svg>สรุป</a></li><li><a><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="6" /><path d="m20 20-4.2-4.2" /></svg>จอง</a></li><li><a aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01" /></svg>การจอง</a></li><li><a><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="6" width="18" height="13" rx="2.5" /><path d="M3 10h18M16 14.5h2" /></svg>บัญชี</a></li></ul></nav>
+</div>
+</div>
+
+<div>
+<div class="slbl"><span class="cid">E6</span><span class="t">กำลังโหลด<small>loading.tsx ของเส้นทาง · โครง 3 แถว (.skel เดิม) · ตัวกรอง/ค้นหาแสดงทันที</small></span></div>
+<div class="scr agp">
+<header class="agtop"><span class="mk">ภภ</span><span class="nm"><b>ภูเก็ตทราเวลเดสก์</b><small>นภัสรา · เจ้าของ</small></span><span class="av">นภ</span></header>
+<main class="pg pp" aria-busy="true">
+ <div class="r"><span style="flex:1;min-width:0"><b style="display:block;font-size:17px">การจองของฉัน</b><small class="mu2">ตัวแทนของ อันดามันไดฟ์</small></span></div>
+ <div class="srch"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="11" cy="11" r="6"/><path d="m20 20-4.2-4.2"/></svg><input placeholder="ค้นรหัสการจอง หรือเลขอ้างอิงของคุณ" readonly></div>
+ <div class="fch"><span class="chip ink">ทั้งหมด</span><span class="chip">ถือที่</span><span class="chip">ขาดรายชื่อ</span><span class="chip">ยืนยันแล้ว</span><span class="chip">ยกเลิก</span></div>
+ <div class="skel skl" style="width:40%"></div>
+ <div class="skel" style="height:84px"></div>
+ <div class="skel skl" style="width:32%"></div>
+ <div class="skel" style="height:84px"></div>
+ <div class="skel" style="height:84px"></div>
+ <span class="sr">กำลังโหลดการจอง</span>
+</main>
+<nav class="tabs"><ul><li><a><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 11.5 12 5l8 6.5V20a1 1 0 0 1-1 1h-4.5v-5.5h-5V21H5a1 1 0 0 1-1-1z" /></svg>สรุป</a></li><li><a><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="6" /><path d="m20 20-4.2-4.2" /></svg>จอง</a></li><li><a aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01" /></svg>การจอง</a></li><li><a><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="6" width="18" height="13" rx="2.5" /><path d="M3 10h18M16 14.5h2" /></svg>บัญชี</a></li></ul></nav>
+</div>
+</div>
+
+<div>
+<div class="slbl"><span class="cid">E7</span><span class="t">ผิดพลาด<small>ถังอ่านเต็ม (RATE_LIMITED + retryAfter) / เครือข่าย ⇒ PortalLoadFail เดิม · NOT_FOUND (ร้านปิดการขายให้ / บัญชีถูกระงับ) ⇒ ไม่มี "ลองอีกครั้ง"</small></span></div>
+<div class="scr agp">
+<header class="agtop"><span class="mk">ภภ</span><span class="nm"><b>ภูเก็ตทราเวลเดสก์</b><small>นภัสรา · เจ้าของ</small></span><span class="av">นภ</span></header>
+<main class="pg pp">
+ <div class="stbox" style="padding:20px 4px"><span class="okc wn">!</span><h1>เปิดข้อมูลไม่สำเร็จ</h1><p class="lead">มีคำขอมากเกินไปในช่วงนี้ — ลองใหม่ในอีก 2 นาที</p></div>
+ <a class="inbtn">ลองอีกครั้ง</a>
+ <a class="inbtn gh">กลับไปที่ร้านของฉัน</a>
+ <div class="anno"><b>รายละเอียดที่เปิดไม่ได้ (NOT_FOUND)</b> — "ไม่พบการจองนี้ — อาจไม่ใช่การจองของคุณ หรือร้านปิดการขายให้บัญชีนี้แล้ว" + ปุ่ม "กลับไปที่การจองของฉัน" · ข้อความเดียวทุกกรณี (ไม่บอกว่ามีอยู่จริงไหม)</div>
+</main>
+<nav class="tabs"><ul><li><a><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 11.5 12 5l8 6.5V20a1 1 0 0 1-1 1h-4.5v-5.5h-5V21H5a1 1 0 0 1-1-1z" /></svg>สรุป</a></li><li><a><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="6" /><path d="m20 20-4.2-4.2" /></svg>จอง</a></li><li><a aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01" /></svg>การจอง</a></li><li><a><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="6" width="18" height="13" rx="2.5" /><path d="M3 10h18M16 14.5h2" /></svg>บัญชี</a></li></ul></nav>
+</div>
+</div>
+
+<div>
+<div class="slbl"><span class="cid">E8</span><span class="t">ยาวมาก · จอแคบ 360 px<small>ชื่อทริปยาว · เลขอ้างอิง 64 ตัว · ชื่อผู้เดินทางยาว · 120 คน · ตัวกรองเลื่อนแนวนอนได้ (ไม่ตัดคำ) · ทุกข้อความตัดบรรทัด ไม่ล้น</small></span></div>
+<div class="scr agp w360">
+<header class="agtop"><span class="mk">ภภ</span><span class="nm"><b>ภูเก็ตทราเวลเดสก์</b><small>นภัสรา · เจ้าของ</small></span><span class="av">นภ</span></header>
+<main class="pg pp">
+ <div class="r"><span style="flex:1;min-width:0"><b style="display:block;font-size:17px">การจองของฉัน</b><small class="mu2">ตัวแทนของ อันดามันไดฟ์ แอนด์ ลิฟอะบอร์ด ภูเก็ต-สิมิลัน</small></span></div>
+ <div class="srch"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="11" cy="11" r="6"/><path d="m20 20-4.2-4.2"/></svg><input placeholder="ค้นรหัสการจอง หรือเลขอ้างอิงของคุณ" readonly></div>
+ <div class="fch"><span class="chip ink">ทั้งหมด</span><span class="chip">ถือที่</span><span class="chip">ขาดรายชื่อ</span><span class="chip">ยืนยันแล้ว</span><span class="chip">ยกเลิก</span></div>
+ <div class="rng"><span>ศ. 4 ธ.ค. – อ. 9 ก.พ. · เวลาของร้าน</span><span class="sp"></span><a class="lnk">เปลี่ยนช่วง</a></div>
+ <div class="grp">พฤ. 17 ธ.ค. <small>อีก 6 วัน</small></div>
+ <a class="bk"><span class="l1"><span class="tt"><span class="tm">06:45</span>ดำน้ำลึก 3 ไดฟ์ เกาะราชาน้อย + เกาะราชาใหญ่ พร้อมอาหารกลางวันบนเรือและรถรับส่งจากโรงแรมในเขตป่าตอง กะรน กะตะ</span><span class="chip ink">ยืนยัน</span></span><span class="l2"><span class="mono">TR-6912-0148</span><span>อ้างอิง GROUP-INCENTIVE-2026-DEC-SIEMENS-MUNICH-BATCH-03-OF-07-VIP</span><span>120 คน · MARIA-ALEJANDRA DE LOS ÁNGELES FERNÁNDEZ-OYARZÚN</span></span><span class="l3"><span class="chip dg">ขาดรายชื่อ</span></span></a>
+ <a class="bk"><span class="l1"><span class="tt"><span class="tm">07:30</span>เกาะพีพี + เกาะไข่ สปีดโบ๊ต</span><span class="chip">ถือที่</span></span><span class="l2"><span>ยังไม่มีรหัสการจอง</span><span>18 ที่</span></span><span class="l3"><span class="chip dg">หมดเวลาวันนี้ 23:59</span><span class="chip mu">จัดการที่ "ต้องทำ" หน้าสรุป</span></span></a>
+ <button class="btn more" type="button">ดูเพิ่ม</button>
+</main>
+<nav class="tabs"><ul><li><a><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 11.5 12 5l8 6.5V20a1 1 0 0 1-1 1h-4.5v-5.5h-5V21H5a1 1 0 0 1-1-1z" /></svg>สรุป</a></li><li><a><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="6" /><path d="m20 20-4.2-4.2" /></svg>จอง</a></li><li><a aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01" /></svg>การจอง</a></li><li><a><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="6" width="18" height="13" rx="2.5" /><path d="M3 10h18M16 14.5h2" /></svg>บัญชี</a></li></ul></nav>
+</div>
+</div>
+
+<div>
+<div class="slbl"><span class="cid">E9</span><span class="t">ภาษาอังกฤษ · ข้อความยาว<small>ชื่อทริปตามภาษา <span class="gp">D4</span> (บริการส่งชื่อไทยเสมอ) · ป้ายสถานะ/ตัวกรองยาวกว่าไทย · วันที่แบบ en-GB</small></span></div>
+<div class="scr agp">
+<header class="agtop"><span class="mk">ภภ</span><span class="nm"><b>ภูเก็ตทราเวลเดสก์</b><small>Napatsara · Owner</small></span><span class="av">นภ</span></header>
+<main class="pg pp">
+ <div class="r"><span style="flex:1;min-width:0"><b style="display:block;font-size:17px">My bookings</b><small class="mu2">Agent of Andaman Dive</small></span></div>
+ <div class="srch"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="11" cy="11" r="6"/><path d="m20 20-4.2-4.2"/></svg><input placeholder="Search booking code or your reference" readonly></div>
+ <div class="fch"><span class="chip ink">All</span><span class="chip">Held</span><span class="chip">Names missing</span><span class="chip">Confirmed</span><span class="chip">Cancelled</span></div>
+ <div class="rng"><span>Fri 4 Dec – Tue 9 Feb · shop's local time</span><span class="sp"></span><a class="lnk">Change dates</a></div>
+ <div class="grp">Sun 13 Dec <small>in 2 days</small></div>
+ <a class="bk"><span class="l1"><span class="tt"><span class="tm">08:00</span>Racha Yai Island Day Trip with Snorkelling Stop at Coral Bay <span class="gp">D4</span></span><span class="chip ink">Confirmed</span></span><span class="l2"><span class="mono">TR-6912-0002</span><span>Ref. PTD-2291</span><span>2 guests · Jonas Weber</span></span><span class="l3"><span class="chip dg">Names missing</span></span></a>
+ <div class="grp">Fri 18 Dec</div>
+ <a class="bk hl"><span class="l1"><span class="tt"><span class="tm">08:19</span>Phi Phi &amp; Khai Islands by Speedboat</span><span class="chip">Awaiting remittance</span></span><span class="l2"><span class="mono">TR-6912-0005</span><span>Ref. PTD-2318</span><span>1 guest</span></span><span class="l3"><span class="newb">Just booked</span><span class="chip acc">Pay the shop by 12 Dec 08:36</span><span class="chip dg">Names missing</span></span></a>
+ <p class="mu2" style="text-align:center">Bookings made through sales links belong to the shop's customers — see them under "My sales links"</p>
+</main>
+<nav class="tabs"><ul><li><a><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 11.5 12 5l8 6.5V20a1 1 0 0 1-1 1h-4.5v-5.5h-5V21H5a1 1 0 0 1-1-1z" /></svg>Summary</a></li><li><a><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="6" /><path d="m20 20-4.2-4.2" /></svg>Book</a></li><li><a aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01" /></svg>Bookings</a></li><li><a><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="6" width="18" height="13" rx="2.5" /><path d="M3 10h18M16 14.5h2" /></svg>Account</a></li></ul></nav>
+</div>
+</div>
+
+</div>
+
+<p class="sec">ฉ · รายละเอียด + ฟอร์ม — สถานะ <span>ผลพลาดของ portalPaxSave: VALIDATION(fields/reason) · STATE_CONFLICT(BOOKING_CLOSED · CONTACT_SHOP · rev) · IDEMPOTENCY_CONFLICT · RATE_LIMITED · FORBIDDEN · NOT_FOUND</span></p>
+<div class="board">
+
+<div>
+<div class="slbl"><span class="cid">F7</span><span class="t">NEEDS_FIX · ร้านขอให้แก้<small>formStatus NEEDS_FIX + fixReason (ข้อความของร้าน) · แถวในรายละเอียดเป็นสีแดง · ในฟอร์ม: แถบบอกเหตุ + ช่องที่ขาดเป็นสีแดง · แถวของบัญชีนี้ ⇒ แก้ได้ทั้งหมด</small></span></div>
+<div class="scr agp">
+<header class="mh"><div><span class="bk">‹</span><h1>ผู้เดินทางคนที่ 2 จาก 4<small>TR-6912-0007 · ส. 19 ธ.ค. 08:00</small></h1></div></header>
+<main class="pg">
+ <div class="sbar dg"><span class="ic">!</span><span><b>ร้านขอให้แก้ข้อมูลคนนี้</b>"ชื่อไม่ตรงหน้าพาสปอร์ต และวันหมดอายุเหลือน้อยกว่า 6 เดือน กรุณาตรวจอีกครั้ง"</span></div>
+ <fieldset class="grpf"><legend>ตามบัตรหรือพาสปอร์ต</legend>
+  <div class="fld2" data-bad="1"><label>ชื่อ-นามสกุล ตามพาสปอร์ต <i class="req">*</i></label><input value="LIAM CARTOR" readonly></div>
+  <div class="g2"><div class="fld2"><label>สัญชาติ <i class="req">*</i></label><select><option>สหราชอาณาจักร</option></select></div><div class="fld2"><label>เพศ</label><select><option>ชาย</option></select></div></div>
+  <div class="fld2" data-bad="1"><label>วันหมดอายุ <i class="req">*</i></label><input value="02/03/2027" readonly></div>
+  <div class="fld2 ro"><label>เลขพาสปอร์ต <i class="req">*</i></label><span class="rw"><input class="mono" value="•••• 0917" readonly><button class="btn sm" type="button">เปลี่ยนเลข</button></span></div>
+ </fieldset>
+ <section class="mcd" style="gap:0"><div class="r" style="margin-bottom:4px"><b class="fl">ในรายละเอียดการจอง</b></div>
+  <a class="px"><span class="no dg">2</span><span class="tx"><b>LIAM CARTOR</b><small class="dg">ร้านขอให้แก้ — ชื่อไม่ตรงหน้าพาสปอร์ต…</small></span><span class="ar">›</span></a>
+ </section>
+</main>
+<div class="bb"><div><button class="inbtn" type="button">บันทึก</button></div></div>
+</div>
+</div>
+
+<div>
+<div class="slbl"><span class="cid">F8</span><span class="t">หมดเขตแก้ข้อมูลเอกสาร<small>VALIDATION reason PASSPORT_CUTOFF_PASSED (กติกาเดียวกับลูกค้า: เลยวันปิดรับ ⇒ แก้เลข/วันหมดอายุ/สัญชาติ…เป็นค่าใหม่ไม่ได้) · รู้ได้หลังกดบันทึกเท่านั้น <span class="gp">D6</span></small></span></div>
+<div class="scr agp">
+<header class="mh"><div><span class="bk">‹</span><h1>ผู้เดินทางคนที่ 1 จาก 2<small>TR-6912-0002 · อา. 13 ธ.ค. 08:00</small></h1></div></header>
+<main class="pg">
+ <div class="sbar dg"><span class="ic">!</span><span><b>เลยกำหนดแก้ข้อมูลเอกสารแล้ว</b>ร้านปิดรับการเปลี่ยนเลขพาสปอร์ต วันหมดอายุ และสัญชาติแล้ว — ค่าที่บันทึกไว้เดิมยังอยู่ ถ้าต้องแก้จริง ติดต่อร้าน</span></div>
+ <div class="anno">ควรบอกก่อนกรอกว่า "แก้ข้อมูลเอกสารได้ถึง พ. 9 ธ.ค." แต่บริการไม่ส่งวันปิดรับ <span class="gp">D6</span></div>
+ <fieldset class="grpf"><legend>ตามบัตรหรือพาสปอร์ต</legend>
+  <div class="fld2"><label>ชื่อ-นามสกุล ตามพาสปอร์ต <i class="req">*</i></label><input value="JONAS WEBER" readonly></div>
+  <div class="fld2" data-bad="1"><label>เลขพาสปอร์ต <i class="req">*</i></label><input class="mono" value="C01X00T47" readonly><span class="fe">เปลี่ยนเลขไม่ได้แล้ว — ติดต่อร้าน</span></div>
+  <div class="fld2"><label>โรงแรมที่ให้ไปรับ</label><input value="Karon Sea Sands" readonly><span class="fh">ช่องนี้ยังแก้ได้</span></div>
+ </fieldset>
+ <a class="btn" style="align-self:flex-start">โทร อันดามันไดฟ์ · 076-123-456</a>
+</main>
+<div class="bb"><div><button class="inbtn" type="button">คืนค่าเดิมแล้วบันทึก</button></div></div>
+</div>
+</div>
+
+<div>
+<div class="slbl"><span class="cid">F9</span><span class="t">หมดเขตกรอกรายชื่อ (ปิดรับแล้ว)<small>หลังเวลาจบทริป / TRAVELLED / ยกเลิก / หมดอายุ / ลบข้อมูลส่วนบุคคลแล้ว ⇒ editable NONE ทุกคน · แถวไม่มีลูกศร · บันทึกที่ค้าง ⇒ STATE_CONFLICT BOOKING_CLOSED</small></span></div>
+<div class="scr agp">
+<header class="mh"><div><span class="bk">‹</span><h1>อ. 8 ธ.ค. 08:00 · เกาะราชาใหญ่ เดย์ทริป<small>อันดามันไดฟ์ · เวลาของร้าน</small></h1></div></header>
+<main class="pg">
+ <div class="bh"><div class="r1"><span class="cdl">TR-6911-0151</span><span class="chip mu">เดินทางแล้ว</span></div><small class="mu2">อ้างอิงของคุณ PTD-2240</small></div>
+ <div class="sbar mu"><span class="ic">i</span><span><b>ปิดรับรายชื่อแล้ว</b>ทริปนี้จบแล้ว — ดูรายชื่อได้อย่างเดียว</span></div>
+ <section class="mcd" style="gap:0">
+  <div class="r" style="margin-bottom:4px"><b class="fl">รายชื่อผู้เดินทาง</b><span class="sp"></span><span class="chip">4 คน</span></div>
+  <div class="px"><span class="no ok">1</span><span class="tx"><b>ANNA SCHMIDT</b><small>ร้านตรวจแล้ว</small></span></div>
+  <div class="px"><span class="no ok">2</span><span class="tx"><b>PAUL SCHMIDT</b><small>ร้านตรวจแล้ว</small></span></div>
+  <div class="px"><span class="no">3</span><span class="tx"><b>LUKAS SCHMIDT</b><small>ส่งแล้ว — ร้านยังไม่ตรวจ</small></span></div>
+  <div class="px"><span class="no dg">4</span><span class="tx"><b class="ph">ไม่ได้กรอก</b><small>ขาด: ชื่อ-นามสกุล</small></span></div>
+ </section>
+ <a class="inbtn gh">ดูวอเชอร์</a>
+ <div class="anno"><b>ถ้ากดบันทึกตอนที่เพิ่งปิด</b> — จอแสดง:</div><div class="mcd" style="gap:4px"><div class="errl">การจองนี้ปิดรับรายชื่อแล้ว — ข้อมูลที่เพิ่งกรอกยังไม่ถูกบันทึก</div><a class="lnk">โหลดหน้าใหม่</a></div>
+</main>
+</div>
+</div>
+
+<div>
+<div class="slbl"><span class="cid">F10</span><span class="t">มีคนแก้ก่อน · ช่องที่ล็อก<small>STATE_CONFLICT + rev ใหม่ (ทีมคุณหรือร้านแก้ระหว่างกรอก) ⇒ ไม่ทับ · โหลดค่าล่าสุด · ข้อมูลที่พิมพ์ยังอยู่ให้คัดลอก · CONTACT_SHOP (วันเกิดล็อก / แถวกลายเป็นของร้าน)</small></span></div>
+<div class="scr agp">
+<header class="mh"><div><span class="bk">‹</span><h1>ผู้เดินทางคนที่ 2 จาก 2<small>TR-6912-0002 · อา. 13 ธ.ค. 08:00</small></h1></div></header>
+<main class="pg">
+ <div class="sbar dg"><span class="ic">!</span><span><b>ข้อมูลคนนี้เพิ่งถูกแก้จากที่อื่น</b>ยังไม่ได้บันทึกของคุณ — โหลดข้อมูลล่าสุดแล้วตรวจอีกครั้ง</span></div>
+ <button class="inbtn" type="button">โหลดข้อมูลล่าสุด</button>
+ <fieldset class="grpf"><legend>ที่คุณเพิ่งกรอก (ยังไม่บันทึก)</legend>
+  <div class="fld2"><label>ชื่อ-นามสกุล ตามพาสปอร์ต</label><input value="LENA WEBER" readonly></div>
+  <div class="fld2" data-bad="1"><label>วันเกิด</label><input value="14/02/1991" readonly><span class="fe">วันเกิดแก้ไม่ได้แล้ว — ติดต่อร้าน</span></div>
+ </fieldset>
+ <div class="note"><span class="ic">i</span><span>ถ้าร้านแก้ข้อมูลคนนี้แล้ว คุณจะแก้ได้เฉพาะโรงแรมที่ให้ไปรับ</span></div>
+</main>
+</div>
+</div>
+
+<div>
+<div class="slbl"><span class="cid">F11</span><span class="t">ฝ่ายบัญชี (ACCOUNTING)<small>passengers null (ตั้งใจ) · ชื่อผู้เดินทางคนแรกยังแสดง · เงินแสดง · ไม่มีปุ่มกรอก · วอเชอร์เปิดได้ (ไม่มีโรงแรมรับส่ง)</small></span></div>
+<div class="scr agp">
+<header class="mh"><div><span class="bk">‹</span><h1>อา. 13 ธ.ค. 08:00 · เกาะราชาใหญ่ เดย์ทริป<small>อันดามันไดฟ์ · เวลาของร้าน</small></h1></div></header>
+<main class="pg">
+ <div class="bh"><div class="r1"><span class="cdl">TR-6912-0002</span><span class="chip ink">ยืนยัน</span></div><small class="mu2">อ้างอิงของคุณ PTD-2291 · Jonas Weber</small></div>
+ <section class="mcd" style="gap:6px">
+  <div class="ln"><span class="k">ผู้เดินทาง</span><span class="sp"></span><span class="v">ผู้ใหญ่ 2 <span class="gp">D3</span></span></div>
+  <div class="ln"><span class="k">วิธีจ่าย</span><span class="sp"></span><span class="v">หักวงเงิน</span></div>
+  <div class="ln"><span class="k">ส่งร้าน</span><span class="sp"></span><span class="v">฿5,950.00</span></div>
+  <div class="ln me"><span class="k">คอมมิชชันของคุณ</span><span class="sp"></span><span class="v">฿1,050.00</span></div>
+ </section>
+ <div class="note"><span class="ic">i</span><span>ฝ่ายบัญชีไม่เห็นรายชื่อผู้เดินทาง — เจ้าของ ผู้ดูแล หรือฝ่ายขายเป็นผู้กรอก</span></div>
+ <a class="inbtn gh">เปิดวอเชอร์ (ไม่มีราคา)</a>
+</main>
+</div>
+</div>
+
+<div>
+<div class="slbl"><span class="cid">F12</span><span class="t">ร้านยกเลิกการจองแล้ว<small>status CANCELLED · commissionSatang null ⇒ ไม่มีแถวคอมฯ · รายชื่อดูได้อย่างเดียว · ไม่แสดงเหตุผลภายในของร้าน · ติดต่อร้าน</small></span></div>
+<div class="scr agp">
+<header class="mh"><div><span class="bk">‹</span><h1>อา. 20 ธ.ค. 08:15 · เกาะพีพี + เกาะไข่ สปีดโบ๊ต<small>อันดามันไดฟ์ · เวลาของร้าน</small></h1></div></header>
+<main class="pg">
+ <div class="bh"><div class="r1"><span class="cdl">TR-6912-0003</span><span class="chip mu">ยกเลิกแล้ว</span></div><small class="mu2">อ้างอิงของคุณ PTD-2207</small></div>
+ <div class="sbar dg"><span class="ic">!</span><span><b>ร้านยกเลิกการจองนี้แล้ว</b>สอบถามเรื่องเงินคืนหรือการจองใหม่กับร้านโดยตรง</span></div>
+ <section class="mcd" style="gap:6px">
+  <div class="ln"><span class="k">ผู้เดินทาง</span><span class="sp"></span><span class="v">ผู้ใหญ่ 3 <span class="gp">D3</span></span></div>
+  <div class="ln"><span class="k">วิธีจ่าย</span><span class="sp"></span><span class="v">หักวงเงิน</span></div>
+  <div class="ln"><span class="k">ส่งร้าน (ตอนจอง)</span><span class="sp"></span><span class="v">฿8,700.00</span></div>
+ </section>
+ <section class="mcd" style="gap:0"><div class="r" style="margin-bottom:4px"><b class="fl">รายชื่อผู้เดินทาง</b><span class="sp"></span><span class="chip mu">ปิดรับแล้ว</span></div>
+  <div class="px"><span class="no">1</span><span class="tx"><b>LIAM CARTER</b><small>ส่งแล้ว</small></span></div>
+ </section>
+ <a class="btn" style="align-self:flex-start">โทร อันดามันไดฟ์ · 076-123-456</a>
+</main>
+</div>
+</div>
+
+<div>
+<div class="slbl"><span class="cid">F13</span><span class="t">ร้านยกเลิกรอบ (ทั้งรอบ)<small>สถานะการจองอาจยังเป็น "ยืนยัน" ระหว่างร้านจัดการเงิน · รายละเอียดไม่รู้ว่ารอบถูกยกเลิก <span class="gp">D7</span> (มีแค่ voucherReady) · ฟีดแจ้งเตือนรู้ (DEPARTURE_CANCELLED)</small></span></div>
+<div class="scr agp">
+<header class="mh"><div><span class="bk">‹</span><h1>อา. 20 ธ.ค. 08:15 · เกาะพีพี + เกาะไข่ สปีดโบ๊ต<small>อันดามันไดฟ์ · เวลาของร้าน</small></h1></div></header>
+<main class="pg">
+ <div class="bh"><div class="r1"><span class="cdl">TR-6912-0009</span><span class="chip ink">ยืนยัน</span></div><small class="mu2">อ้างอิงของคุณ PTD-2330</small></div>
+ <div class="sbar dg"><span class="ic">!</span><span><b>ร้านยกเลิกรอบนี้ <span class="gp">D7</span></b>ร้านจะติดต่อเรื่องคืนเงินหรือเลื่อนวัน — แจ้งลูกค้าของคุณ และอย่าใช้วอเชอร์เดิม</span></div>
+ <section class="mcd" style="gap:6px">
+  <div class="ln"><span class="k">ผู้เดินทาง</span><span class="sp"></span><span class="v">ผู้ใหญ่ 2 <span class="gp">D3</span></span></div>
+  <div class="ln"><span class="k">ส่งร้าน</span><span class="sp"></span><span class="v">฿5,800.00</span></div>
+  <div class="ln me"><span class="k">คอมมิชชันของคุณ</span><span class="sp"></span><span class="v">฿700.00</span></div>
+ </section>
+ <a class="inbtn gh">ดูวอเชอร์ (ใช้ไม่ได้แล้ว)</a>
+ <a class="btn" style="align-self:flex-start">โทร อันดามันไดฟ์ · 076-123-456</a>
+</main>
+</div>
+</div>
+
+<div>
+<div class="slbl"><span class="cid">F14</span><span class="t">ภาษาอังกฤษ · ฟอร์มข้อความยาว<small>ป้ายช่องภาษาอังกฤษ · ชื่อโรงแรมยาว · ข้อผิดพลาดช่อง (VALIDATION fields) · ชื่อทริปตามภาษา <span class="gp">D4</span></small></span></div>
+<div class="scr agp">
+<header class="mh"><div><span class="bk">‹</span><h1>Guest 2 of 2<small>TR-6912-0002 · Sun 13 Dec 08:00</small></h1></div></header>
+<main class="pg">
+ <fieldset class="grpf"><legend>As shown on ID or passport</legend>
+  <div class="fld2"><label>Full name as in passport <i class="req">*</i></label><input value="LENA WEBER" readonly></div>
+  <div class="g2"><div class="fld2"><label>Nationality <i class="req">*</i></label><select><option>Germany</option></select></div><div class="fld2"><label>Sex</label><select><option>Female</option></select></div></div>
+  <div class="fld2" data-bad="1"><label>Passport expiry date <i class="req">*</i></label><input value="31/02/2030" readonly><span class="fe">This date doesn't exist — check the passport page</span></div>
+  <div class="fld2"><label>Passport number <i class="req">*</i></label><input class="mono" value="C4F7K2M9X" readonly><span class="fh">Stored encrypted — after saving you'll only see the last 4 characters</span></div>
+ </fieldset>
+ <fieldset class="grpf"><legend>Contact and pickup</legend>
+  <div class="fld2"><label>Hotel for pickup</label><input value="The Shore at Katathani – Adults Only Pool Villas, Kata Noi Beach" readonly></div>
+ </fieldset>
+ <section class="mcd" style="gap:0">
+  <b class="fl" style="margin-bottom:2px">Handled by the customer with the shop</b>
+  <div class="rst"><span class="k">Health information</span><span class="chip mu">Not required</span></div>
+  <div class="rst"><span class="k">Risk acknowledgement</span><span class="chip">Not signed yet</span></div>
+ </section>
+</main>
+<div class="bb"><div><button class="inbtn" type="button">Save</button><span class="mu2">You can save before everything is filled in — come back any time before the trip</span></div></div>
+</div>
+</div>
+
+<div>
+<div class="slbl"><span class="cid">F15</span><span class="t">รายละเอียด · จอแคบ 360 px<small>หัวจอ 2 บรรทัด · รหัส + ป้ายสถานะ + "เพิ่งจอง" ตัดบรรทัดได้ · ปุ่มเต็มกว้าง · ชื่อร้านยาว</small></span></div>
+<div class="scr agp w360">
+<header class="mh"><div><span class="bk">‹</span><h1>พฤ. 17 ธ.ค. 06:45 · ดำน้ำลึก 3 ไดฟ์ เกาะราชาน้อย + เกาะราชาใหญ่ พร้อมอาหารกลางวัน<small>อันดามันไดฟ์ แอนด์ ลิฟอะบอร์ด ภูเก็ต-สิมิลัน · เวลาของร้าน</small></h1></div></header>
+<main class="pg">
+ <div class="bh"><div class="r1"><span class="cdl">TR-6912-0148</span><span class="chip ink">ยืนยัน</span><span class="newb">เพิ่งจอง</span></div><small class="mu2">อ้างอิงของคุณ GROUP-INCENTIVE-2026-DEC-SIEMENS-MUNICH-BATCH-03-OF-07-VIP</small></div>
+ <section class="mcd" style="gap:6px">
+  <div class="ln"><span class="k">ผู้เดินทาง</span><span class="sp"></span><span class="v">ผู้ใหญ่ 112 · เด็ก 8</span></div>
+  <div class="ln"><span class="k">ส่งร้าน</span><span class="sp"></span><span class="v">฿1,245,600.00</span></div>
+  <div class="ln me"><span class="k">คอมมิชชันของคุณ</span><span class="sp"></span><span class="v">฿186,840.00</span></div>
+ </section>
+ <section class="mcd" style="gap:0"><div class="r" style="margin-bottom:4px"><b class="fl">รายชื่อผู้เดินทาง</b><span class="sp"></span><span class="chip dg">37 จาก 120 คน</span></div>
+  <a class="px"><span class="no ok">1</span><span class="tx"><b>MARIA-ALEJANDRA DE LOS ÁNGELES FERNÁNDEZ-OYARZÚN</b><small>ครบแล้ว — รอร้านตรวจ</small></span><span class="ar">›</span></a>
+  <a class="px"><span class="no dg">38</span><span class="tx"><b class="ph">ยังไม่กรอก</b><small class="dg">ขาด: ชื่อ-นามสกุล · สัญชาติ · เลขพาสปอร์ต · วันหมดอายุ · ขนาดตีนกบ · ระดับใบดำน้ำ</small></span><span class="ar">›</span></a>
+  <button class="btn more" type="button" style="margin-top:6px">ดูทั้ง 120 คน</button>
+ </section>
+ <a class="inbtn gh">เปิดวอเชอร์ (ไม่มีราคา)</a>
+</main>
+</div>
+</div>
+
+</div>
+
+</body></html>

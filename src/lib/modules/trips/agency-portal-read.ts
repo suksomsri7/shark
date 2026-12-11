@@ -154,7 +154,11 @@ export async function agentUpcomingOf(q: AgentPortalReadQuery): Promise<AgentUpc
 // 🔴 รายการ = คิวรีเดียวต่อหน้า (คอลัมน์ย่อยต่อแถวอยู่ใน SQL เดียว · ไม่มี N+1 จากโค้ด)
 export type AgentBookingsStatus = "ALL" | "HOLD" | "ACTIVE" | "NAMES_MISSING" | "CANCELLED";
 export type AgentBookingsCursor = { td: string; k: 0 | 1; key: string };
-export type AgentBookingsQuery = AgentPortalReadQuery & { status: AgentBookingsStatus; from: string; to: string; q: string | null; cursor: AgentBookingsCursor | null; limit: number };
+/** A2.2b D1: from/to = null ⇒ ค่าเริ่ม วันนี้ (เขตเวลาร้าน) −7 / +60 คิดในคิวรีของขอบเขต (ไม่มีคิวรีเพิ่ม) */
+export type AgentBookingsQuery = AgentPortalReadQuery & { status: AgentBookingsStatus; from: string | null; to: string | null; q: string | null; cursor: AgentBookingsCursor | null; limit: number };
+/** ค่าเริ่มช่วงวันของ "การจองของฉัน" (วันนี้ตามเขตเวลาร้าน −7 · +60) */
+export const AGENT_BOOKINGS_DEFAULT_DAYS = { before: 7, after: 60 } as const;
+const addYmd = (ymd: string, n: number): string => new Date(Date.parse(`${ymd}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 export type AgentBookingRaw = {
   k: 0 | 1;
   key: string;
@@ -169,6 +173,10 @@ export type AgentBookingRaw = {
   pending: number;
   lead: string | null;
   holdExpiresAt: Date | null;
+  /** A2.2b D2: เวลาที่จอง (TripBooking.createdAt) · แถวถือที่ = null */
+  bookedAt: Date | null;
+  /** A2.2b D12: วิธีจ่ายของการจอง · แถวถือที่ = null */
+  payMethod: string | null;
 };
 /** สถานะที่ยังแก้รายชื่อ/ขาดรายชื่อได้ (ตรง passengers.ts AGENT_OPEN_STATUSES) */
 const OPEN_SQL = ["HOLD", "PENDING", "CONFIRMED", "PART_PAID", "PAID"];
@@ -194,10 +202,14 @@ const likeOf = (q: string): string => `%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}
  * หน้าเดียวของ "การจองของฉัน" (≤ limit+1 แถว · เรียง travelDate ↑ → hold ที่ยังถือ (k 0) ก่อนการจอง (k 1) → รหัส ↑) ·
  * hold ที่ยังถือ (ACTIVE ยังไม่หมด ไม่มีการจอง) แสดงเป็นแถว "ถือที่" ในมุมมอง ALL/HOLD (ไม่มีรหัส) · q ค้นรหัส/agentRef แบบไม่สนตัวพิมพ์ (% _ \ เป็นตัวอักษร)
  */
-export async function agentBookingsOf(q: AgentBookingsQuery): Promise<{ rows: AgentBookingRaw[]; tz: string } | null> {
+export async function agentBookingsOf(q: AgentBookingsQuery): Promise<{ rows: AgentBookingRaw[]; tz: string; from: string; to: string } | null> {
   if (!okQuery(q)) return null;
   const s = await scopeOf(q);
   if (!s) return null;
+  // A2.2b D1: ค่าเริ่มช่วงวันคิดจากวันนี้ตามเขตเวลาร้าน (เลิกฝัง Asia/Bangkok)
+  const today = utcToLocal(s.tz, q.now).ymd;
+  const from = q.from ?? addYmd(today, -AGENT_BOOKINGS_DEFAULT_DAYS.before);
+  const to = q.to ?? addYmd(today, AGENT_BOOKINGS_DEFAULT_DAYS.after);
   const sales = s.agentUserId;
   const st = q.status;
   const term = q.q === null ? null : likeOf(q.q);
@@ -205,7 +217,7 @@ export async function agentBookingsOf(q: AgentBookingsQuery): Promise<{ rows: Ag
   const c = q.cursor;
   const rows = await tenantDb({ tenantId: s.tenantId }).$queryRaw<(Omit<AgentBookingRaw, "travelDate" | "pax" | "slots" | "pending"> & { travelDate: unknown; pax: unknown; slots: unknown; pending: unknown })[]>`
     SELECT x.* FROM (
-      SELECT 1 AS "k", b."code" AS "key", b."code", b."agentRef", b."status", b."travelDate", pr."title", d."startsAt",
+      SELECT 1 AS "k", b."code" AS "key", b."code", b."agentRef", b."status", b."travelDate", pr."title", d."startsAt", b."createdAt" AS "bookedAt", b."payMethod"::text AS "payMethod",
         (SELECT COALESCE(sum(i."qty"), 0)::int FROM "TripBookingItem" i WHERE i."bookingId" = b."id" AND i."tenantId" = b."tenantId" AND i."kind" = 'SEAT' AND i."active") AS "pax",
         (SELECT count(*)::int FROM "TripPassenger" p WHERE p."bookingId" = b."id" AND p."tenantId" = b."tenantId") AS "slots",
         (SELECT count(*)::int FROM "TripPassenger" p WHERE p."bookingId" = b."id" AND p."tenantId" = b."tenantId" AND p."formStatus" IN ('PENDING', 'NEEDS_FIX')) AS "pending",
@@ -215,7 +227,7 @@ export async function agentBookingsOf(q: AgentBookingsQuery): Promise<{ rows: Ag
         JOIN "TripProduct" pr ON pr."id" = b."productId" AND pr."tenantId" = b."tenantId"
         JOIN "TripDeparture" d ON d."id" = b."departureId" AND d."tenantId" = b."tenantId"
       WHERE b."tenantId" = ${s.tenantId} AND b."agentAccountId" = ${s.agentAccountId} AND b."linkId" IS NULL
-        AND b."travelDate" BETWEEN ${q.from}::date AND ${q.to}::date
+        AND b."travelDate" BETWEEN ${from}::date AND ${to}::date
         AND (${sales === null}::boolean OR b."agentUserId" = ${sales ?? ""})
         AND (cardinality(${s.units}::text[]) = 0 OR b."unitId" = ANY(${s.units}::text[]))
         AND (${term === null}::boolean OR b."code" ILIKE ${term ?? ""} ESCAPE '\\' OR COALESCE(b."agentRef", '') ILIKE ${term ?? ""} ESCAPE '\\')
@@ -224,13 +236,13 @@ export async function agentBookingsOf(q: AgentBookingsQuery): Promise<{ rows: Ag
         AND (${st}::text <> 'CANCELLED' OR b."status" = 'CANCELLED')
         AND (${st}::text <> 'NAMES_MISSING' OR b."status" = ANY(${OPEN_SQL}::text[]))
       UNION ALL
-      SELECT 0 AS "k", h."id" AS "key", NULL::text AS "code", NULL::text AS "agentRef", 'HOLD'::text AS "status", d."localDate" AS "travelDate", pr."title", d."startsAt",
+      SELECT 0 AS "k", h."id" AS "key", NULL::text AS "code", NULL::text AS "agentRef", 'HOLD'::text AS "status", d."localDate" AS "travelDate", pr."title", d."startsAt", NULL::timestamp AS "bookedAt", NULL::text AS "payMethod",
         (h."qtyPublic" + h."qtyAllot")::int AS "pax", 0 AS "slots", 0 AS "pending", NULL::text AS "lead", h."expiresAt" AS "holdExpiresAt"
       FROM "TripHold" h
         JOIN "TripDeparture" d ON d."id" = h."departureId" AND d."tenantId" = h."tenantId"
         JOIN "TripProduct" pr ON pr."id" = d."productId" AND pr."tenantId" = d."tenantId"
       WHERE ${withHolds}::boolean AND h."tenantId" = ${s.tenantId} AND h."agentAccountId" = ${s.agentAccountId} AND h."status" = 'ACTIVE' AND h."bookingId" IS NULL
-        AND h."expiresAt" > ${q.now} AND d."localDate" BETWEEN ${q.from}::date AND ${q.to}::date
+        AND h."expiresAt" > ${q.now} AND d."localDate" BETWEEN ${from}::date AND ${to}::date
         AND (cardinality(${s.units}::text[]) = 0 OR h."unitId" = ANY(${s.units}::text[]))
     ) x
     WHERE (${st}::text <> 'NAMES_MISSING' OR (x."k" = 1 AND (x."slots" < x."pax" OR x."pending" > 0)))
@@ -238,7 +250,12 @@ export async function agentBookingsOf(q: AgentBookingsQuery): Promise<{ rows: Ag
     ORDER BY x."travelDate", x."k", x."key" LIMIT ${q.limit + 1}`;
   return {
     tz: s.tz,
-    rows: rows.map((r) => ({ ...r, k: num(r.k) === 0 ? 0 : 1, travelDate: ymdText(r.travelDate), pax: num(r.pax), slots: num(r.slots), pending: num(r.pending) })),
+    from,
+    to,
+    rows: rows.map((r) => ({
+      ...r, k: num(r.k) === 0 ? 0 : 1, travelDate: ymdText(r.travelDate), pax: num(r.pax), slots: num(r.slots), pending: num(r.pending),
+      bookedAt: r.bookedAt instanceof Date && Number.isFinite(r.bookedAt.getTime()) ? r.bookedAt : null, payMethod: typeof r.payMethod === "string" ? r.payMethod : null,
+    })),
   };
 }
 
@@ -255,6 +272,8 @@ export type AgentBookingFacts = {
   netToShopSatang: number;
   commissionSatang: number;
   piiPurgedAt: Date | null;
+  /** A2.2b D2 */
+  createdAt: Date | null;
   title: unknown;
   localDate: string;
   startsAt: Date;
@@ -266,7 +285,8 @@ export type AgentBookingFacts = {
   lead: string | null;
   leadPickupHotel: string | null;
   holdExpiresAt: Date | null;
-  lines: { paxType: string; qty: number }[];
+  /** A2.2b D3: label = TripPaxType.label ของสินค้า (JSON {th,en} ดิบ · ผู้เรียกทำ VM) */
+  lines: { paxType: string; qty: number; label: unknown }[];
   depCancelled: boolean;
   zone: { name: string; nameEn: string | null; pickupOffsetMin: number; windowMin: number | null } | null;
   tz: string;
@@ -279,7 +299,7 @@ export async function agentBookingOf(q: AgentPortalReadQuery & { code: string })
   if (!s) return null;
   const sales = s.agentUserId;
   const rows = await tenantDb({ tenantId: s.tenantId }).$queryRaw<Record<string, unknown>[]>`
-    SELECT b."id", b."unitId", b."code", b."agentRef", b."status", b."travelDate", b."departureId", b."productId", b."payMethod", b."netToShopSatang", b."commissionSatang", b."piiPurgedAt",
+    SELECT b."id", b."unitId", b."code", b."agentRef", b."status", b."travelDate", b."departureId", b."productId", b."payMethod", b."netToShopSatang", b."commissionSatang", b."piiPurgedAt", b."createdAt",
       pr."title", d."localDate", d."startsAt", d."endsAt", t."name" AS "shopName",
       (SELECT COALESCE(sum(i."qty"), 0)::int FROM "TripBookingItem" i WHERE i."bookingId" = b."id" AND i."tenantId" = b."tenantId" AND i."kind" = 'SEAT' AND i."active") AS "pax",
       (SELECT count(*)::int FROM "TripPassenger" p WHERE p."bookingId" = b."id" AND p."tenantId" = b."tenantId") AS "slots",
@@ -287,7 +307,7 @@ export async function agentBookingOf(q: AgentPortalReadQuery & { code: string })
       (SELECT NULLIF(p."fullName", '') FROM "TripPassenger" p WHERE p."bookingId" = b."id" AND p."tenantId" = b."tenantId" ORDER BY p."createdAt", p."id" LIMIT 1) AS "lead",
       (SELECT NULLIF(p."answers"->'fields'->>'pickupHotel', '') FROM "TripPassenger" p WHERE p."bookingId" = b."id" AND p."tenantId" = b."tenantId" ORDER BY p."createdAt", p."id" LIMIT 1) AS "leadPickupHotel",
       (SELECT min(h."expiresAt") FROM "TripHold" h WHERE h."bookingId" = b."id" AND h."tenantId" = b."tenantId" AND h."status" = 'ACTIVE') AS "holdExpiresAt",
-      (SELECT COALESCE(json_agg(json_build_object('paxType', COALESCE(pt."code", '?'), 'qty', s0."qty") ORDER BY pt."sortOrder", pt."code"), '[]'::json)
+      (SELECT COALESCE(json_agg(json_build_object('paxType', COALESCE(pt."code", '?'), 'qty', s0."qty", 'label', pt."label") ORDER BY pt."sortOrder", pt."code"), '[]'::json)
         FROM (SELECT i."paxTypeId", sum(i."qty")::int AS "qty" FROM "TripBookingItem" i WHERE i."bookingId" = b."id" AND i."tenantId" = b."tenantId" AND i."kind" = 'SEAT' AND i."active" GROUP BY i."paxTypeId") s0
         LEFT JOIN "TripPaxType" pt ON pt."id" = s0."paxTypeId" AND pt."tenantId" = b."tenantId") AS "lines",
       EXISTS (SELECT 1 FROM "TripDepartureCancelOutcome" o WHERE o."bookingId" = b."id" AND o."departureId" = b."departureId" AND o."tenantId" = b."tenantId") AS "depCancelled",
@@ -303,7 +323,7 @@ export async function agentBookingOf(q: AgentPortalReadQuery & { code: string })
   const r = rows[0];
   if (!r) return null;
   const str = (v: unknown): string | null => (typeof v === "string" ? v : null);
-  const lines = (Array.isArray(r.lines) ? r.lines : []).flatMap((x) => (isRec(x) && typeof x.paxType === "string" ? [{ paxType: x.paxType, qty: num(x.qty) }] : []));
+  const lines = (Array.isArray(r.lines) ? r.lines : []).flatMap((x) => (isRec(x) && typeof x.paxType === "string" ? [{ paxType: x.paxType, qty: num(x.qty), label: x.label ?? null }] : []));
   return {
     id: String(r.id),
     unitId: String(r.unitId),
@@ -317,6 +337,7 @@ export async function agentBookingOf(q: AgentPortalReadQuery & { code: string })
     netToShopSatang: num(r.netToShopSatang),
     commissionSatang: num(r.commissionSatang),
     piiPurgedAt: r.piiPurgedAt instanceof Date ? r.piiPurgedAt : null,
+    createdAt: r.createdAt instanceof Date ? r.createdAt : null,
     title: r.title,
     localDate: ymdText(r.localDate),
     startsAt: new Date(r.startsAt as Date),
@@ -343,7 +364,7 @@ export type AgentAlertRaw = { kind: AgentAlertKind; code: string | null; at: Dat
  * ฟีดแจ้งเตือน (คิดจากสถานะตอนอ่าน · ไม่มีตาราง/อ่านแล้ว) ≤ limit — hold ใกล้หมด (ทั้งบัญชี) · คำขอที่ร้านตัดสิน (SALES = ที่ตัวเองขอ) ·
  * ขาดรายชื่อ (เดินทางวันนี้..+3 วัน) · รอบถูกยกเลิก (แถวผล PENDING/AGENCY_MONEY_HELD ของรอบปัจจุบัน) · ร้านยกเลิกการจอง (7 วัน)
  */
-export async function agentAlertsOf(q: AgentPortalReadQuery & { limit: number }): Promise<AgentAlertRaw[] | null> {
+export async function agentAlertsOf(q: AgentPortalReadQuery & { limit: number }): Promise<{ items: AgentAlertRaw[]; tz: string } | null> {
   if (!okQuery(q)) return null;
   const s = await scopeOf(q);
   if (!s) return null;
@@ -392,6 +413,6 @@ export async function agentAlertsOf(q: AgentPortalReadQuery & { limit: number })
         AND (${sales === null}::boolean OR b."agentUserId" = ${sales ?? ""})
         AND (cardinality(${units}::text[]) = 0 OR b."unitId" = ANY(${units}::text[]))
     ) a ORDER BY a."at", a."kind", a."code" NULLS FIRST LIMIT ${Math.max(1, Math.min(q.limit, 100))}`;
-  return rows.map((r) => ({ kind: r.kind, code: r.code, at: new Date(r.at), title: r.title, travelDate: ymdText(r.travelDate) }));
+  return { tz: s.tz, items: rows.map((r) => ({ kind: r.kind, code: r.code, at: new Date(r.at), title: r.title, travelDate: ymdText(r.travelDate) })) };
 }
 // ◂ TRIPS A2.2a
