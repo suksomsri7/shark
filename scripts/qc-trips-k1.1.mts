@@ -122,6 +122,8 @@ const addMin = (d: Date, m: number) => new Date(d.getTime() + m * 60_000);
 const thaiDate = (d: Date) => new Date(d.getTime() + 7 * 3600_000).toISOString().slice(0, 10);
 const beYYMM = (ymd: string) => `${String((Number(ymd.slice(0, 4)) + 543) % 100).padStart(2, "0")}${ymd.slice(5, 7)}`;
 const BASE_SHA = "6a1320a9e"; // HEAD ตอนเขียนข้อสอบรอบ 0 (ใบ + มติรอบ 1)
+// ORACLE-EDIT K1.2a1 (ผู้เขียนข้อสอบ · ใบ K1.2-current §5.3 §5.4 §5.5 §7): ทรีที่มี migration ticket_k12 = โค้ด a1 ลงแล้ว ⇒ ข้อที่ "ความจริงเปลี่ยนตามเจตนา" ใช้ค่าหลัง a1 (S-10 · R2-4 · R2-9 · R2-12) · ข้ออื่นต้องเขียวเหมือนเดิม
+const K12_A1 = existsSync(join(ROOT, "prisma/migrations/20270212000000_ticket_k12/migration.sql"));
 
 // ═══════════════ สเปก ═══════════════
 const MIG_RE = /^(\d{14})_ticket_v2$/;
@@ -644,7 +646,7 @@ try {
       const state = async () => {
         const t = (await c.query<{ n: number }>(`SELECT count(*)::int AS n FROM unnest($1::text[]) x WHERE to_regclass('"' || x || '"') IS NOT NULL`, [[...NEW_TABLES]])).rows[0].n;
         const k = (await c.query<{ n: number }>(`SELECT count(*)::int AS n FROM information_schema.columns WHERE table_schema = current_schema() AND ((table_name = 'TicketOrder' AND column_name = ANY($1::text[])) OR (table_name = 'TicketAdmission' AND column_name = ANY($2::text[])) OR (table_name IN ('TicketEvent','TicketType') AND column_name = 'nameEn'))`, [NEW_ORDER_COLS, NEW_ADM_COLS])).rows[0].n;
-        const f = (await c.query<{ n: number }>(`SELECT count(*)::int AS n FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = current_schema() AND p.proname LIKE 'ticket\\_v2\\_%'`)).rows[0].n;
+        const f = (await c.query<{ n: number }>(`SELECT count(*)::int AS n FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = current_schema() AND p.proname = 'ticket_v2_i1'`)).rows[0].n; // ORACLE-EDIT K1.2a1 (ต้องยังเขียว): นับเฉพาะฟังก์ชันของ migration ticket_v2 — ticket_v2_qgroup/ticket_v2_i1c เป็นของ ticket_k12 ไม่ถูก down.sql ของ ticket_v2 ลบ
         return [t, k, f > 0 ? 1 : 0];
       };
       const full = [5, NEW_ORDER_COLS.length + NEW_ADM_COLS.length + 2];
@@ -1197,7 +1199,7 @@ try {
     const b = asArr(V(r, "confirm"))[0] ?? {}; const yymm = beYYMM(thaiDate(START));
     ok(new RegExp(`^TK-${yymm}-\\d{4}$`).test(String(b.code)), `code ${b.code}`);
     eq([b.productKind, b.status, typeof b.publicToken === "string" && String(b.publicToken).length >= 16], ["TICKET", "PENDING", true], "BookingRef");
-    const dues = asArr(b.dues); eq([dues.length, dues[0]?.seq, asRec(dues[0]?.amount)?.satang, dues[0]?.dueAt], [1, 1, 35000, addMin(TSb, 13).toISOString()], "dues (OC-12: dueAt = now ของ confirm + K1)");
+    const dues = asArr(b.dues); eq([dues.length, dues[0]?.seq, asRec(dues[0]?.amount)?.satang, dues[0]?.dueAt], [1, 1, 35000, (K12_A1 ? addMin(TSb, 10) : addMin(TSb, 13)).toISOString()], K12_A1 ? "dues (ORACLE-EDIT K1.2a1 เปลี่ยนตามเจตนา · OQ257: dueAt = hold.expiresAt)" : "dues (OC-12: dueAt = now ของ confirm + K1)");
     const o = (await q<Rec>(`SELECT * FROM "TicketOrder" WHERE id = $1`, [b.bookingId]))[0]; ok(o, "ไม่มีออเดอร์");
     eq([o.status, o.orderNo, o.code, o.publicToken, o.publicTokenHash, o.sessionId, o.holdId, o.totalSatang, o.tenantId, o.unitId], ["PENDING", b.code, b.code, null, sha256(String(b.publicToken)), se.s, h1.holdId, 35000, tA, uA], "ออเดอร์");
     eq((await q<{ n: number }>(`SELECT count(*)::int AS n FROM "TicketAdmission" WHERE "orderId" = $1 AND "sessionId" = $2 AND status = 'VALID'`, [b.bookingId, se.s]))[0].n, 3, "ตั๋ว");
@@ -1808,12 +1810,15 @@ try {
     const h1 = await holdOf(sctx({ now: base }), [line(ev.id, s, [[ev.types[0], 2]])]); ok(h1.h.ok === true, fmt(h1.h));
     const starId = (await star(s, ev.types[0])).id;
     eq(asArr((await q<{ l: unknown }>(`SELECT lines AS l FROM "TicketHold" WHERE id = $1`, [h1.holdId]))[0].l)[0]?.rowIds, [starId], "rowIds ของ hold แรก");
-    const ch = await insertRow("TicketChannelQuota", { id: rid("q"), tenantId: tA, unitId: uA, sessionId: s, ticketTypeId: ev.types[0], channel: "COUNTER", quota: 5, sold: 0, held: 0 });
-    const all = await insertRow("TicketChannelQuota", { id: rid("q"), tenantId: tA, unitId: uA, sessionId: s, ticketTypeId: null, channel: "COUNTER", quota: 9, sold: 0, held: 0 });
+    // ORACLE-EDIT K1.2a1 (เปลี่ยนตามเจตนา · ใบ §3 เลิกตัดสินด้วย rowIds): หลัง a1 แถวกลุ่มที่แทรกขณะมี hold ต้องนับยอดตาม I-1c (ticket_v2_i1c) ไม่งั้นเป็น "ข้อมูลไม่คงที่ตามเจตนา" · ก่อน a1 = ยอด 0 แบบเดิม
+    const i1cOf = async (type: string | null) => (K12_A1 ? (await q<{ sold: number; held: number }>(`SELECT sold, held FROM ticket_v2_i1c($1, $2, $3, $4, 'COUNTER')`, [tA, uA, s, type]))[0] : { sold: 0, held: 0 });
+    const c1 = await i1cOf(ev.types[0]), c2 = await i1cOf(null);
+    const ch = await insertRow("TicketChannelQuota", { id: rid("q"), tenantId: tA, unitId: uA, sessionId: s, ticketTypeId: ev.types[0], channel: "COUNTER", quota: 5, sold: c1.sold, held: c1.held });
+    const all = await insertRow("TicketChannelQuota", { id: rid("q"), tenantId: tA, unitId: uA, sessionId: s, ticketTypeId: null, channel: "COUNTER", quota: 9, sold: c2.sold, held: c2.held });
     const h2 = await holdOf(sctx({ now: base }), [line(ev.id, s, [[ev.types[0], 1]])]); ok(h2.h.ok === true, fmt(h2.h));
     eq([...(asArr((await q<{ l: unknown }>(`SELECT lines AS l FROM "TicketHold" WHERE id = $1`, [h2.holdId]))[0].l)[0]?.rowIds as string[] ?? [])].sort(), [starId, ch, all].sort(), "rowIds ของ hold ที่สอง");
     const held = async () => (await q<{ id: string; held: number }>(`SELECT id, held FROM "TicketChannelQuota" WHERE "sessionId" = $1 ORDER BY id`, [s])).map((r) => r.held);
-    eq((await held()).reduce((a, b) => a + b, 0), 3 + 1 + 1, "ก่อนกวาด (* 3 · COUNTER 1 · ทุกประเภท 1)");
+    eq((await held()).reduce((a, b) => a + b, 0), K12_A1 ? 3 + 3 + 3 : 3 + 1 + 1, K12_A1 ? "ก่อนกวาด (ORACLE-EDIT K1.2a1: * 3 · COUNTER 3 · ทุกประเภท 3 — แถวกลุ่มนับ hold แรกด้วย I-1c)" : "ก่อนกวาด (* 3 · COUNTER 1 · ทุกประเภท 1)");
     const res = asRec(await ex(prisma, addMin(base, 11))) ?? {};
     eq([await held(), (await sessOf(ev.id))[0].held, (await typeRow(ev.types[0])).sold, res.failed], [[0, 0, 0], 0, 0, []], "หลังกวาด");
   });
@@ -1907,6 +1912,7 @@ try {
     const dup = (await q<{ n: number }>(`SELECT count(*)::int AS n FROM (SELECT "orderNo" FROM "TicketOrder" WHERE "unitId" = $1 GROUP BY 1 HAVING count(*) > 1) x`, [uA]))[0].n;
     console.log(`     ℹ️ R2-9 createOrder เดิมพร้อมกันข้ามอีเวนต์: สำเร็จ ${ls.filter(coOk).length}/10 · throw ${ls.filter((r) => r.ok === "THROW").length} (หนี้ orderNo max+1)`);
     eq(dup, 0, "orderNo ซ้ำในหน่วย");
+    if (K12_A1) eq(ls.filter(coOk).length, 10, "ORACLE-EDIT K1.2a1 (เปลี่ยนตามเจตนา · ใบ §5.3 SellCounter): createOrder เดิมพร้อมกันข้ามอีเวนต์ต้องสำเร็จครบ");
   });
   await st("R2-10", "ตัวกวาด signal/deadline: signal ที่ยกเลิกแล้ว ⇒ ไม่ทำอะไร (hold ยัง ACTIVE) · deadline ผ่านแล้ว ⇒ ไม่ทำอะไร · รอบถัดไป (ไม่มีตัวหยุด) ทำต่อครบ", async () => {
     await needR2(); const ex = facFn("expireHolds"); const base = new Date(TR2.getTime() + 8 * 3600_000);
@@ -1934,7 +1940,7 @@ try {
   });
   await st("R2-12", "สิทธิ์ (ตรึงรายชื่อ): หมวด ticket ใน permissions.ts = 9 สิทธิ์เดิม + ticket.settings.edit + ticket.settings.money (ไม่มีอื่น)", () => {
     const blk = /module:\s*"ticket"[\s\S]*?actions:\s*\{([\s\S]*?)\}/.exec(read("src/lib/core/permissions.ts"))?.[1] ?? "";
-    eq([...blk.matchAll(/"(ticket\.[\w.]+)"\s*:/g)].map((m) => m[1]).sort(), ["ticket.checkin.scan", "ticket.event.archive", "ticket.event.create", "ticket.event.setStatus", "ticket.order.cancel", "ticket.order.create", "ticket.order.markPaid", "ticket.settings.edit", "ticket.settings.money", "ticket.type.create", "ticket.type.delete"], "สิทธิ์");
+    eq([...blk.matchAll(/"(ticket\.[\w.]+)"\s*:/g)].map((m) => m[1]).sort(), ["ticket.checkin.scan", "ticket.event.archive", "ticket.event.create", "ticket.event.setStatus", "ticket.order.cancel", "ticket.order.create", "ticket.order.markPaid", ...(K12_A1 ? ["ticket.quota.edit"] : []), ...(K12_A1 ? ["ticket.session.edit"] : []), "ticket.settings.edit", "ticket.settings.money", "ticket.type.create", "ticket.type.delete"], K12_A1 ? "สิทธิ์ (ORACLE-EDIT K1.2a1 เปลี่ยนตามเจตนา · ใบ §5.5 +2)" : "สิทธิ์");
   });
   await st("R2-13", "ค่าตั้ง 16 คีย์อ่านได้ทุกชั้นตาม chain: ตั้งค่าที่ชั้นทั่วไป→เจาะจง (UNIT · PRODUCT · AGENT_TIER · AGENT · ค่าต่างจากค่าสืบทุกชั้น) ⇒ resolveSetting คืน source = ชั้นนั้น · scopeId ตรง · ค่าตรง (K12 ค่าเดียว ข้าม)", async () => {
     await needR2(); defs();
