@@ -11,4 +11,7 @@ export { setChannelQuota } from "./sessions"; // TRIPS K1.2 a1 ◂
 export type { SetChannelQuotaResult, ChannelQuotaRow } from "./sessions";
 export { ticketUnitGate } from "./gate"; // TRIPS K1.2 a2 ◂
 export type { TicketScreenCtx, TicketUnitGate } from "./gate";
+export { createSessions, updateSession, setSessionStatus, setSessionCapacity, setTypeQuota, setTypeDefaultQuota, setChannelQuotaAs } from "./sessions"; // TRIPS K1.2 a2 ◂
+export type { TicketCmdFail } from "./sessions";
+export { createOrderAs, updateTicketTypeAs } from "./service"; // TRIPS K1.2 a2 ◂
 export type { ExpireHoldsOpts, ExpireHoldsResult } from "./jobs";
