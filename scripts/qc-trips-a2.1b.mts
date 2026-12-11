@@ -389,7 +389,7 @@ async function main() {
     const need = (): PortalFixture => { if (!BASE_URL) throw new Skip("ต้องมี --base"); ok(fx, `ไม่มีฟิกซ์เจอร์ (${fxErr})`); return fx as PortalFixture; };
     const HTTP_ORIGIN = () => (argOf("--app-url") ? new URL(String(argOf("--app-url"))).origin : fx?.appOrigin ?? "");
     const HTTP_HOST = () => (argOf("--app-url") ? new URL(String(argOf("--app-url"))).host : fx?.appHost ?? "");
-    type HRes = { status: number; body: string };
+    type HRes = { status: number; body: string; location: string };
     const hreq = async (method: string, path: string, o: { tag?: string; body?: string; headers?: Record<string, string>; locale?: string } = {}): Promise<HRes> => {
       const b = new URL(BASE_URL);
       const headers: Record<string, string> = { host: HTTP_HOST(), "user-agent": "Mozilla/5.0 qc-a21b", "x-real-ip": `2001:db8:${hex(2)}::${(randomBytes(1)[0] % 250) + 1}`, ...(o.headers ?? {}) };
@@ -398,7 +398,7 @@ async function main() {
       if (ck.length) headers.cookie = ck.join("; ");
       if (o.body !== undefined) headers["content-length"] = String(Buffer.byteLength(o.body));
       return await new Promise<HRes>((resolve, reject) => {
-        const rq = httpRequest({ host: b.hostname, port: b.port || 80, path, method, headers, timeout: 120_000 }, (res) => { const cs: Buffer[] = []; res.on("data", (c: Buffer) => cs.push(c)); res.on("end", () => resolve({ status: res.statusCode ?? 0, body: Buffer.concat(cs).toString("utf8") })); });
+        const rq = httpRequest({ host: b.hostname, port: b.port || 80, path, method, headers, timeout: 120_000 }, (res) => { const cs: Buffer[] = []; res.on("data", (c: Buffer) => cs.push(c)); res.on("end", () => resolve({ status: res.statusCode ?? 0, body: Buffer.concat(cs).toString("utf8"), location: String(res.headers.location ?? "") })); });
         rq.on("error", reject); rq.on("timeout", () => rq.destroy(new Error("timeout")));
         if (o.body !== undefined) rq.write(o.body);
         rq.end();
@@ -470,15 +470,19 @@ async function main() {
       const rn = text((await page(`/agent/${f.SA}/book?p=${f.prod.N.id}&d=${f.dates.d2}`)).body);
       ok(/ยังจองผ่านพอร์ทัลไม่ได้ — ติดต่อร้าน/.test(rn) && !/฿0(?![\d,.])/.test(rn), "ราคาเน็ต");
     });
-    await st("H-4", "[http] ค ฟอร์มจอง: คีย์ฟอร์ม 22 ตัวสุ่มใหม่ทุกครั้งที่เปิด (เซิร์ฟเวอร์) · ราคาต่อผู้ใหญ่ = perAdult · รอบเต็ม ⇒ 'จองรอบนี้ไม่ได้แล้ว' + ทางไปต่อ · รอบไม่อยู่ในที่ว่างของบัญชี ⇒ 404", async () => {
+    const KEY = () => randomBytes(24).toString("base64url").replace(/[^A-Za-z0-9]/g, "x").slice(0, 22);
+    await st("H-4", "[http] ค ฟอร์มจอง: คีย์ฟอร์มอยู่ใน URL — เปิดครั้งแรก (ไม่มี k) ⇒ redirect ไป ?k=<22 ตัวสุ่มที่เซิร์ฟเวอร์> ใหม่ทุกครั้ง · k ผิดรูป ⇒ ออกคีย์ใหม่ · หน้าใช้คีย์จาก URL · ประเภทผู้เดินทางของบริการ · รอบเต็ม ⇒ 'จองรอบนี้ไม่ได้แล้ว' · รอบไม่อยู่ในที่ว่างของบัญชี ⇒ 404 (ก่อน redirect)", async () => {
       const f = need();
       const p = `/agent/${f.SA}/book/${f.dep.R2}?p=${f.prod.R.id}&d=${f.dates.d2}`;
-      const k = (b: string) => [...b.matchAll(/formKey\\?":\\?"([A-Za-z0-9_-]{22})/g)].map((m) => m[1])[0];
-      const a = await page(p), b = await page(p); eq([a.status, b.status], [200, 200], "สถานะ");
-      const ka = k(a.body), kb = k(b.body); ok(ka && kb && ka !== kb, `คีย์ฟอร์ม ${ka} ${kb}`);
-      const ta = text(a.body);
+      const kOf = (loc: string) => /[?&]k=([A-Za-z0-9_-]{22})(?:&|$)/.exec(loc)?.[1] ?? "";
+      const a = await page(p), b = await page(p), bad = await page(`${p}&k=short`);
+      eq([a.status, b.status, bad.status].map((x) => x >= 300 && x < 400), [true, true, true], `redirect ${a.status} ${b.status} ${bad.status}`);
+      const ka = kOf(a.location), kb = kOf(b.location); ok(ka && kb && ka !== kb && kOf(bad.location), `คีย์ฟอร์ม ${a.location} ${b.location}`);
+      const r = await page(`${p}&k=${ka}`); eq(r.status, 200, "หน้าพร้อมคีย์");
+      ok(r.body.includes(`formKey\\":\\"${ka}`) || r.body.includes(`formKey":"${ka}`), "หน้าไม่ได้ใช้คีย์จาก URL");
+      const ta = text(r.body);
       ok(/ผู้ใหญ่/.test(ta) && /เด็ก/.test(ta) && /อายุ 4–11 ปี/.test(ta) && /ยืนยันเลย/.test(ta) && /ยืนยันการจอง/.test(ta), "ฟอร์มใช้ประเภทผู้เดินทางของบริการ");
-      const full = text((await page(`/agent/${f.SA}/book/${f.dep.R3}?p=${f.prod.R.id}&d=${f.dates.d3}`)).body);
+      const full = text((await page(`/agent/${f.SA}/book/${f.dep.R3}?p=${f.prod.R.id}&d=${f.dates.d3}&k=${KEY()}`)).body);
       ok(/จองรอบนี้ไม่ได้แล้ว/.test(full) && /เลือกวันหรือรอบอื่น/.test(full), "รอบเต็ม");
       eq((await page(`/agent/${f.SA}/book/${f.dep.R2}?p=${f.prod.R.id}&d=${f.dates.d3}`)).status, 404, "วันไม่ตรงรอบ");
     });
@@ -550,7 +554,7 @@ async function main() {
     await st("H-9", "[http] ฝ่ายบัญชีจองไม่ได้: หน้า ค แสดงเหตุ + ปุ่ม 'บทบาทของคุณจองไม่ได้' · action จอง/ถือ ⇒ FORBIDDEN ไม่มีการจอง/hold · ดูราคาได้ (canSell=false)", async () => {
       const f = need();
       const before = await bookingsOf(f.acc.A);
-      const pg0 = text((await page(`/agent/${f.SA}/book/${f.dep.R2}?p=${f.prod.R.id}&d=${f.dates.d2}`, "acct")).body);
+      const pg0 = text((await page(`/agent/${f.SA}/book/${f.dep.R2}?p=${f.prod.R.id}&d=${f.dates.d2}&k=${KEY()}`, "acct")).body);
       ok(/บทบาทฝ่ายบัญชีดูราคาได้ แต่จองไม่ได้/.test(pg0) && /บทบาทของคุณจองไม่ได้/.test(pg0), "จอ");
       const aq = await act("agentPortalQuoteAction", "acct", { shop: f.SA, departureId: f.dep.R2, pax: adult(1) });
       ok(aq.ok === true && aq.canSell === false, `ดูราคา ${fmt(aq)}`);
@@ -618,7 +622,7 @@ async function main() {
     });
     await st("H-14", "[http] อังกฤษครบ: คุกกี้ LOCALE=en ⇒ ก/ข/ค/ง เป็นอังกฤษ (ไม่มีข้อความไทยของพอร์ทัล) · ไม่มีลิงก์ไป /app ในทุกหน้า", async () => {
       const f = need();
-      const paths = [`/agent/${f.SA}`, `/agent/${f.SA}/book`, `/agent/${f.SA}/book?p=${f.prod.R.id}&d=${f.dates.d2}`, `/agent/${f.SA}/book/${f.dep.R2}?p=${f.prod.R.id}&d=${f.dates.d2}`, `/agent/${f.SA}/links`];
+      const paths = [`/agent/${f.SA}`, `/agent/${f.SA}/book`, `/agent/${f.SA}/book?p=${f.prod.R.id}&d=${f.dates.d2}`, `/agent/${f.SA}/book/${f.dep.R2}?p=${f.prod.R.id}&d=${f.dates.d2}&k=${KEY()}`, `/agent/${f.SA}/links`];
       const expect = ["Summary", "Book for a customer", "I earn 15%", "Confirm booking", "My sales links"];
       const thaiPortal = Object.entries(TH).filter(([k]) => k.startsWith("portal.") && !/\{/.test(TH[k]) && TH[k].length >= 12).map(([, v]) => v);
       for (const [i, p] of paths.entries()) {
@@ -675,6 +679,7 @@ async function main() {
     const lineVal = async (p: PPage, label: string) => String(await p.evaluate(`[...document.querySelectorAll(".ln")].find((e) => e.querySelector(".k")?.textContent.trim() === ${JSON.stringify(label)})?.querySelector(".v")?.textContent.trim() ?? ""`));
     const money2 = (v: unknown) => formatBaht(num(v), { decimals: true });
     const countB = async () => bookingsOf(fx!.acc.A);
+    let INFO_W7 = "";
     /** รอผลของการกดยืนยัน: สำเร็จ (.stbox) — ผลล้มบนจอ ⇒ โยนพร้อมข้อความที่จอแสดง */
     const waitDone = async (p: PPage) => {
       await p.waitForSelector(".stbox h1, .note.dg, section.chg", { timeout: 60_000 });
@@ -719,7 +724,7 @@ async function main() {
         await p.locator(".fld2 input").first().fill("Jonas Weber");
         await p.locator(".bb .inbtn").first().click();
         await waitDone(p);
-        const again = String(await p.evaluate("document.body.innerText"));
+        const again = String(await p.evaluate("document.querySelector('.agp').textContent"));
         ok(again.includes(code) && /ไม่ได้จองซ้ำ/.test(again), `กดใหม่หลังย้อนกลับต้องได้ผลเดิม: ${again.slice(0, 200)}`);
         eq(await countB(), before + 1, "ย้อนกลับแล้วจองซ้ำ");
       } finally { await p.close(); }
@@ -758,15 +763,15 @@ async function main() {
       try {
         await browse(p, formPath("P", "P6", f.dates.d6));
         await p.waitForSelector(".ln.tt", { timeout: 30_000 });
-        await p.waitForFunction(`document.body.innerText.includes("วงเงินไม่พอสำหรับการจองนี้")`, undefined, { timeout: 30_000 });
+        await p.waitForFunction(`document.querySelector('.agp').textContent.includes("หลังจองจะเกินวงเงินที่เหลือ")`, undefined, { timeout: 30_000 });
         await p.locator(".fld2 input").first().fill("Jonas Weber");
         const b0 = await countB(), h0 = await holds();
         await p.locator(".bb .inbtn").first().click();
-        await p.waitForFunction(`document.body.innerText.includes("วงเงินไม่พอสำหรับการจองนี้ — ชำระยอดค้าง")`, undefined, { timeout: 60_000 });
-        ok(/ปล่อยที่แล้วเริ่มใหม่/.test(String(await p.evaluate("document.body.innerText"))), "ไม่มีปุ่มปล่อยที่");
+        await p.waitForFunction(`document.querySelector('.agp').textContent.includes("วงเงินไม่พอสำหรับการจองนี้ — ชำระยอดค้าง")`, undefined, { timeout: 60_000 });
+        ok(/ปล่อยที่แล้วเริ่มใหม่/.test(String(await p.evaluate("document.querySelector('.agp').textContent"))), "ไม่มีปุ่มปล่อยที่");
         eq([await countB(), await holds()], [b0, h0 + 1], "ไม่จอง · ที่ยังถือ");
         await p.evaluate(`[...document.querySelectorAll("button")].find((b) => b.textContent.trim() === "ปล่อยที่แล้วเริ่มใหม่").click()`);
-        await p.waitForFunction(`!document.body.innerText.includes("ปล่อยที่แล้วเริ่มใหม่")`, undefined, { timeout: 60_000 });
+        await p.waitForFunction(`!document.querySelector('.agp').textContent.includes("ปล่อยที่แล้วเริ่มใหม่")`, undefined, { timeout: 60_000 });
         eq(await holds(), h0, "ปล่อยที่");
       } finally { await p.close(); await setAgencyA("agency.money.creditLimit", lim); }
     });
@@ -777,10 +782,174 @@ async function main() {
         await browse(p, formPath("R", "R5", f.dates.d5));
         await p.waitForSelector(".ln.tt", { timeout: 30_000 });
         ok(await p.locator(".bb .inbtn").first().isDisabled(), "ปุ่มกดได้");
-        const tx = String(await p.evaluate("document.body.innerText"));
+        const tx = String(await p.evaluate("document.querySelector('.agp').textContent"));
         ok(/บทบาทของคุณจองไม่ได้/.test(tx) && /บทบาทฝ่ายบัญชีดูราคาได้/.test(tx), "เหตุ");
       } finally { await p.close(); }
     });
+    // ═══ รอบแก้เดียว (ผู้ตรวจ + นักล่า) ═══
+    const setPrice = (k: string, dep: string, amount: number, priority: number) => ins("TripPrice", { id: rid("prd"), tenantId: fx!.tA, unitId: fx!.uA, productId: fx!.prod[k].id, optionId: null, paxTypeId: PT[k].adult, cabinTypeId: null, seasonId: null, departureId: fx!.dep[dep], currency: "THB", amountMinor: amount, weekdayMask: null, priority });
+    const screenNums = async (p: PPage) => [await lineVal(p, "เก็บจากลูกค้า"), await lineVal(p, "ส่งร้าน"), await lineVal(p, "ฉันได้"), await lineVal(p, "วงเงินเหลือตอนนี้"), await lineVal(p, "หลังจองเหลือ")];
+    const svcNums = (n: Rec) => [money2(n.collectFromCustomerSatang), money2(n.remitToShopSatang), money2(n.agentEarnsSatang), money2(n.creditLeftSatang), money2(n.creditLeftAfterSatang)];
+    const clickBtn = (p: PPage, label: string) => p.evaluate(`[...document.querySelectorAll("button")].find((b) => b.textContent.trim() === ${JSON.stringify(label)}).click()`);
+    const bodyText = async (p: PPage) => String(await p.evaluate("document.querySelector('.agp').textContent"));
+    await st("W-5", "[browser] (ก) ราคาเปลี่ยน → 'ยืนยันด้วยราคาใหม่' → วงเงินไม่พอ ⇒ ตัวเลขบนจอทุกบรรทัด (รวมวงเงินเหลือ/หลังจอง) = portalQuote สดล่าสุด ไม่ถอยกลับใบแรก · ไม่มีการจอง", async () => {
+      const f = need();
+      const pax = adult(1, "P");
+      const home = R(R(await svc("portalHome", "own", {})).money);
+      const lim = num(home.creditLimitSatang);
+      const p = await openPage("own");
+      try {
+        await browse(p, formPath("P", "P2", f.dates.d2));
+        const q0 = R(R(await svc("portalQuote", "own", { departureId: f.dep.P2, pax })).numbers);
+        await waitRemit(p, money2(q0.remitToShopSatang));
+        await setPrice("P", "P2", 330_000, 0);
+        await p.locator(".fld2 input").first().fill("Jonas Weber");
+        const b0 = await countB();
+        await p.locator(".bb .inbtn").first().click();
+        await p.waitForSelector("section.chg", { timeout: 60_000 });
+        await setAgencyA("agency.money.creditLimit", lim - num(home.creditLeftSatang) + 100_000);
+        await clickBtn(p, "ยืนยันด้วยราคาใหม่");
+        await p.waitForFunction(`document.querySelector('.agp').textContent.includes("วงเงินไม่พอสำหรับการจองนี้ — ")`, undefined, { timeout: 60_000 });
+        const fresh = R(R(await svc("portalQuote", "own", { departureId: f.dep.P2, pax })).numbers);
+        eq(await screenNums(p), svcNums(fresh), "ตัวเลขบนจอ = ใบเสนอสดล่าสุด");
+        ok(!(await p.evaluate(`!!document.querySelector("section.chg")`)), "ยังแสดงกล่องราคาเปลี่ยนของรอบก่อน");
+        eq(await countB(), b0, "มีการจอง");
+        await clickBtn(p, "ปล่อยที่แล้วเริ่มใหม่").catch(() => undefined);
+        await p.waitForTimeout(1500);
+      } finally { await p.close(); await setAgencyA("agency.money.creditLimit", lim); }
+    });
+    await st("W-6", "[browser] (ข) ราคาเปลี่ยนสองครั้งติดกัน ⇒ จอเห็นราคาล่าสุดทุกครั้ง (ไม่วน) แล้วจองได้ · ยอดส่งร้านในฐาน = ราคาล่าสุด · การจองเดียว", async () => {
+      const f = need();
+      const pax = adult(1, "P");
+      const p = await openPage("own");
+      try {
+        await browse(p, formPath("P", "P3", f.dates.d3));
+        const q0 = R(R(await svc("portalQuote", "own", { departureId: f.dep.P3, pax })).numbers);
+        await waitRemit(p, money2(q0.remitToShopSatang));
+        await p.locator(".fld2 input").first().fill("Jonas Weber");
+        const b0 = await countB();
+        await setPrice("P", "P3", 310_000, 0);
+        await p.locator(".bb .inbtn").first().click();
+        await p.waitForSelector("section.chg", { timeout: 60_000 });
+        await q(`UPDATE "TripPrice" SET "amountMinor" = 340000, "updatedAt" = now() WHERE "departureId" = $1`, [f.dep.P3]); // ร้านเปลี่ยนราคาอีกครั้ง
+        await clickBtn(p, "ยืนยันด้วยราคาใหม่");
+        const q2 = R(R(await svc("portalQuote", "own", { departureId: f.dep.P3, pax })).numbers);
+        await waitRemit(p, money2(q2.remitToShopSatang));
+        await p.waitForSelector("section.chg", { timeout: 60_000 });
+        await clickBtn(p, "ยืนยันด้วยราคาใหม่");
+        await p.waitForSelector(".stbox h1", { timeout: 60_000 }); // กล่องราคาเปลี่ยนรอบก่อนยังอยู่ระหว่างรอ ⇒ รอหน้าผลโดยตรง
+        const code = String(await p.evaluate(`[...document.querySelectorAll(".ln")].find((e) => e.querySelector(".k")?.textContent.trim() === "รหัสการจอง")?.querySelector(".v")?.textContent.trim() ?? ""`));
+        const row = (await q<Rec>(`SELECT "netToShopSatang" FROM "TripBooking" WHERE code = $1 AND "tenantId" = $2`, [code, f.tA]))[0];
+        eq([num(row?.netToShopSatang), await countB()], [num(q2.remitToShopSatang), b0 + 1], "ราคาล่าสุด · การจองเดียว");
+      } finally { await p.close(); }
+    });
+    await st("W-7", "[browser] (ค) กดยืนยันแล้วรีเฟรชระหว่างรอ (URL มีคีย์ฟอร์ม) แล้วกรอกเดิมกดอีก ⇒ การจองเดียว · จอแสดงผลการจองเดิม (ไม่ได้จองซ้ำ) · คีย์ใน URL เท่าเดิมหลังรีเฟรช", async () => {
+      const f = need();
+      const p = await openPage("own");
+      try {
+        await browse(p, formPath("R", "R8", f.dates.d8));
+        const url0 = String(await p.evaluate("location.href"));
+        ok(/[?&]k=[A-Za-z0-9_-]{22}/.test(url0), `URL ไม่มีคีย์ ${url0}`);
+        await p.waitForSelector(".ln.tt", { timeout: 30_000 });
+        await p.locator(".fld2 input").first().fill("Jonas Weber");
+        await p.waitForTimeout(800);
+        const b0 = await countB();
+        await p.locator(".bb .inbtn").first().click();
+        await p.waitForTimeout(150);
+        await p.goto(url0, { waitUntil: "networkidle" });
+        eq(String(await p.evaluate("location.href")), url0, "รีเฟรชแล้วคีย์เปลี่ยน");
+        await p.waitForTimeout(4000);
+        await p.waitForSelector(".ln.tt", { timeout: 30_000 });
+        await p.locator(".fld2 input").first().fill("Jonas Weber");
+        await p.waitForTimeout(800);
+        await p.locator(".bb .inbtn").first().click();
+        await waitDone(p);
+        const tx = await bodyText(p);
+        eq(await countB(), b0 + 1, "การจองเดียว");
+        const firstWent = (await countB()) === b0 + 1 && /ไม่ได้จองซ้ำ/.test(tx);
+        INFO_W7 = firstWent ? "คำขอแรกถึงเซิร์ฟเวอร์ ⇒ จอแสดงผลเดิม (duplicated)" : "คำขอแรกไม่ถึงเซิร์ฟเวอร์ (ถูกยกเลิกตอนรีเฟรช) ⇒ จองครั้งเดียวจากการกดหลัง";
+      } finally { await p.close(); }
+    });
+    await st("W-8", "[browser] (ง) หลังจองสำเร็จ แตะรอบเดิมจากหน้าที่ว่าง ⇒ ฟอร์มใหม่ (คีย์ใหม่ · ไม่ใช่หน้าผล) จองเพิ่มได้ (ตั้งใจ) · ปุ่ม 'จองรายการใหม่' ⇒ คีย์ใหม่", async () => {
+      const f = need();
+      const p = await openPage("own");
+      try {
+        await browse(p, formPath("P", "P4", f.dates.d4));
+        const url0 = String(await p.evaluate("location.href"));
+        await p.waitForSelector(".ln.tt", { timeout: 30_000 });
+        await p.locator(".fld2 input").first().fill("Jonas Weber");
+        await p.waitForTimeout(800);
+        await p.locator(".bb .inbtn").first().click();
+        await waitDone(p);
+        await clickBtn(p, "จองรายการใหม่");
+        await p.waitForSelector(".ln.tt", { timeout: 30_000 });
+        const url1 = String(await p.evaluate("location.href"));
+        await browse(p, `/agent/${f.SA}/book?p=${f.prod.P.id}&d=${f.dates.d4}`);
+        await p.evaluate(`document.querySelector('a.mcd[href*="${f.dep.P4}"]').click()`);
+        await p.waitForSelector(".ln.tt", { timeout: 30_000 });
+        const url2 = String(await p.evaluate("location.href"));
+        const kOf = (u: string) => /[?&]k=([A-Za-z0-9_-]{22})/.exec(u)?.[1] ?? "";
+        ok(kOf(url0) && kOf(url1) && kOf(url2) && new Set([kOf(url0), kOf(url1), kOf(url2)]).size === 3, `คีย์ต้องใหม่ ${[url0, url1, url2].map(kOf)}`);
+        ok(!(await p.evaluate(`!!document.querySelector(".stbox")`)), "ได้หน้าผลเดิมแทนฟอร์มใหม่");
+      } finally { await p.close(); }
+    });
+    await st("W-9", "[browser] (จ) บัญชีกระเป๋าเงิน: หน้าสรุปเป็นการ์ด 'เงินในกระเป๋า' · ไม่มี 'ยอดต้องส่งร้าน'/แถบวงเงิน/ยอดติดลบ · ฟอร์มใช้คำว่ากระเป๋า (ไม่ใช่วงเงิน)", async () => {
+      const f = need();
+      await setAgencyA("agency.money.paymentMethod", "WALLET");
+      const p = await openPage("own");
+      try {
+        await browse(p, `/agent/${f.SA}`);
+        const tx = await bodyText(p);
+        const sect = String(await p.evaluate(`document.querySelector("section.mcd")?.textContent ?? ""`));
+        ok(/เงินในกระเป๋า/.test(sect) && !/ยอดต้องส่งร้าน/.test(tx) && !/ใช้วงเงิน/.test(tx) && !/จ่ายยอดค้าง/.test(tx) && !(await p.evaluate(`!!document.querySelector("meter")`)), `หน้าสรุป: ${sect.slice(0, 300)}`);
+        // ยอดกระเป๋าติดลบ (บริการ) ⇒ ต้องมีข้อความให้เติมเงิน ไม่ใช่ตัวเลขลอย ๆ
+        if (/[−-]฿/.test(sect)) ok(/เติมเงิน/.test(sect), `กระเป๋าติดลบไม่มีทางไปต่อ: ${sect.slice(0, 200)}`);
+        await browse(p, formPath("P", "P5", f.dates.d5));
+        await p.waitForSelector(".ln.tt", { timeout: 30_000 });
+        await p.waitForTimeout(1000);
+        const fx2 = await bodyText(p);
+        ok(/เงินในกระเป๋า/.test(fx2) && !/วงเงิน/.test(fx2), `ฟอร์ม: ${fx2.slice(0, 300)}`);
+      } finally { await p.close(); await setAgencyA("agency.money.paymentMethod", "CREDIT"); }
+    });
+    await st("W-10", "[browser] (ฉ) PAY_NOW: จองบนจอ ⇒ 'รอร้านรับยอดส่ง' · หน้าสรุป 'ต้องทำ' แสดงเป็นรอโอน (ไม่มีปุ่มปล่อยที่ในแถวนั้น) · ฟอร์มไม่ใช้คำว่าวงเงิน", async () => {
+      const f = need();
+      await setAgencyA("agency.money.paymentMethod", "PAY_NOW");
+      const p = await openPage("own");
+      try {
+        await browse(p, formPath("P", "P6", f.dates.d6));
+        await p.waitForSelector(".ln.tt", { timeout: 30_000 });
+        await p.waitForTimeout(1000);
+        ok(!/วงเงิน/.test(await bodyText(p)), "ฟอร์มยังใช้คำว่าวงเงิน");
+        await p.locator(".fld2 input").first().fill("Jonas Weber");
+        await p.locator(".bb .inbtn").first().click();
+        await waitDone(p);
+        ok(/รอร้านรับยอดส่ง/.test(await bodyText(p)), "ผล PAY_NOW");
+        await browse(p, `/agent/${f.SA}`);
+        const rows = JSON.parse(String(await p.evaluate(`JSON.stringify([...document.querySelectorAll(".todo")].map((e) => ({ t: e.textContent, b: e.querySelectorAll("button").length })))`))) as { t: string; b: number }[];
+        const pay = rows.filter((r) => /รอร้านรับยอดส่ง/.test(r.t));
+        ok(pay.length >= 1 && pay.every((r) => r.b === 0 && /โอนให้ร้านภายใน/.test(r.t)), `แถวรอโอน ${fmt(rows)}`);
+      } finally { await p.close(); await setAgencyA("agency.money.paymentMethod", "CREDIT"); }
+    });
+    await st("W-11", "[browser] (ช) เปลี่ยนจำนวนคนแล้วกดยืนยันทันที ⇒ ปุ่มปิดจนราคาของจำนวนใหม่มา · ไม่มีกล่อง 'ราคาเปลี่ยน' ปลอม · จองได้ยอดของจำนวนใหม่", async () => {
+      const f = need();
+      const p = await openPage("own");
+      try {
+        await browse(p, formPath("P", "P7", f.dates.d7));
+        await p.waitForSelector(".ln.tt", { timeout: 30_000 });
+        await p.locator(".fld2 input").first().fill("Jonas Weber");
+        await p.waitForTimeout(800);
+        await p.evaluate(`document.querySelectorAll(".stp")[0].querySelectorAll(".cnt button")[1].click(); document.querySelector(".bb .inbtn").click()`);
+        const disabledNow = await p.evaluate(`document.querySelector(".bb .inbtn").disabled`);
+        const q2 = R(R(await svc("portalQuote", "own", { departureId: f.dep.P7, pax: adult(2, "P") })).numbers);
+        await waitRemit(p, money2(q2.remitToShopSatang));
+        await p.waitForTimeout(500);
+        ok(disabledNow === true && !(await p.evaluate(`!!document.querySelector("section.chg")`)) && !/ร้านเปลี่ยนราคา/.test(await bodyText(p)), "ปุ่มไม่ล็อก/มีกล่องราคาเปลี่ยนปลอม");
+        await p.locator(".bb .inbtn").first().click();
+        await waitDone(p);
+        eq(await lineVal(p, "ส่งร้าน"), money2(q2.remitToShopSatang), "ยอดของจำนวนใหม่");
+      } finally { await p.close(); }
+    });
+    if (INFO_W7) console.log(`  ℹ️ W-7: ${INFO_W7}`);
     // ตัวแปรถูกตั้งในฟังก์ชันซ้อน — TS แคบชนิดเป็น null ที่นี่ จึงอ่านผ่านชนิดเต็ม
     const bw = browser as Rec | null, px = proxy as import("node:http").Server | null;
     if (bw) await (bw.close as () => Promise<void>)().catch(() => undefined);

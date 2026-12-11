@@ -5,7 +5,8 @@ import { formatBaht } from "@/lib/ui/money";
 
 /** ยอดเงิน (สตางค์จำนวนเต็มจากบริการ) ⇒ "฿3,500" · ไม่ใช่จำนวนเต็ม/ไม่มี ⇒ "—" (ไม่แสดง 0 แทน) */
 export function baht(v: number | null | undefined, decimals = false): string {
-  return typeof v === "number" && Number.isSafeInteger(v) ? formatBaht(v, { decimals }) : "—";
+  // มีเศษสตางค์ ⇒ ทศนิยมสองตำแหน่งเสมอ (฿5,617.50 ไม่ใช่ ฿5,617.5)
+  return typeof v === "number" && Number.isSafeInteger(v) ? formatBaht(v, { decimals: decimals || v % 100 !== 0 }) : "—";
 }
 /** มีตัวเลขเงินจริงจากบริการไหม */
 export const hasMoney = (v: number | null | undefined): v is number => typeof v === "number" && Number.isSafeInteger(v);

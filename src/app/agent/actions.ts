@@ -26,6 +26,7 @@ import {
   verifyAgentLoginCode,
 } from "@/lib/platform/agent-auth";
 import {
+  type AgentReq,
   agentAction,
   agentPublicAction,
   agentWebMeta,
@@ -335,12 +336,20 @@ export const agentPortalBookAction = agentAction(async (req, input) => {
   const f = r as unknown as Rec;
   const holdId = typeof f.holdId === "string" ? f.holdId : undefined;
   const out: PFail & { holdId?: string; quote?: PortalQuoteOut } = { ...pfail(r), ...(holdId ? { holdId } : {}) };
-  if (r.code === "PRICE_CHANGED") {
-    const q = await withAgentToken(req, (t) => portalQuote(t, { shopSlug: shop, departureId, pax }));
-    if (q.ok) out.quote = quoteOut(q as unknown as Rec);
-  }
-  return out;
+  return withFreshQuote(req, out, shop, departureId, pax);
 });
+
+/**
+ * ผลล้มที่เกี่ยวกับเงิน (ราคาเปลี่ยน · วงเงิน/กระเป๋าไม่พอ · ยอดค้างเลยกำหนด) ⇒ แนบใบเสนอราคาสดของบริการ (ตัวเลขและวงเงินล่าสุด) ·
+ * จอใช้ใบนี้แทนใบเดิมทุกกรณี — ไม่ถอยกลับไปตัวเลขเก่า (รอบแก้ F1)
+ */
+const MONEY_FAILS = new Set(["PRICE_CHANGED", "CREDIT_LIMIT", "WALLET_INSUFFICIENT", "OVERDUE"]);
+async function withFreshQuote<T extends PFail & { quote?: PortalQuoteOut }>(req: AgentReq, out: T, shop: string, departureId: string, pax: PaxIn): Promise<T> {
+  if (!MONEY_FAILS.has(out.code)) return out;
+  const q = await withAgentToken(req, (t) => portalQuote(t, { shopSlug: shop, departureId, pax }));
+  if (q.ok) out.quote = quoteOut(q as unknown as Rec);
+  return out;
+}
 
 /** ยืนยัน hold ที่ถืออยู่ (หลังราคาเปลี่ยน/วงเงินไม่พอแล้วแก้ไขได้) — คีย์ฟอร์มเดิม ⇒ ผลเดิม */
 export const agentPortalConfirmAction = agentAction(async (req, input) => {
@@ -350,7 +359,11 @@ export const agentPortalConfirmAction = agentAction(async (req, input) => {
   if (!shop || !holdId || !pax || !booker || remit === null || !formKey) return { ...BAD };
   const agentRef = opt(i.agentRef, 64);
   const r = await withAgentToken(req, (t) => portalConfirm(t, { shopSlug: shop, holdId, pax, booker, ...(agentRef ? { agentRef } : {}), expectedRemitSatang: remit, formKey }));
-  return r.ok ? bookOut(r as unknown as Rec) : pfail(r);
+  if (r.ok) return bookOut(r as unknown as Rec);
+  // รอบแก้ F1: ราคาเปลี่ยนอีกครั้ง/วงเงินไม่พอหลังยืนยันซ้ำ ⇒ ใบเสนอราคาสด (รอบ = departureId ของฟอร์ม · บริการตรวจขอบเขตเอง)
+  const departureId = idIn(i.departureId);
+  const out: PFail & { holdId?: string; quote?: PortalQuoteOut } = { ...pfail(r), holdId };
+  return departureId ? withFreshQuote(req, out, shop, departureId, pax) : out;
 });
 
 /** ถือที่ไว้ก่อน (ยังไม่ตัดวงเงิน) / ส่งคำขอ (สินค้าต้องขอก่อน) — จำนวนที่นั่ง · คีย์ฟอร์มเดิม ⇒ hold เดิม */
@@ -362,6 +375,8 @@ export const agentPortalHoldAction = agentAction(async (req, input) => {
   if (!shop || !departureId || !qty || !formKey) return { ...BAD };
   const r = await withAgentToken(req, (t) => portalHold(t, { shopSlug: shop, departureId, qty, formKey }));
   if (!r.ok) return pfail(r);
+  // คีย์ฟอร์มเดิมแต่ที่ถือนั้นถูกใช้/หมดเวลา/ปล่อยไปแล้ว (เช่นรีเฟรชหลังจอง) ⇒ ไม่ใช่ "ถือแล้ว" — ให้จอเริ่มฟอร์มใหม่
+  if (r.status !== "HELD" && r.status !== "REQUESTED") return { ok: false as const, code: "FORM_USED", reason: String(r.status) };
   return { ok: true as const, status: r.status, holdId: r.holdId, expiresAt: r.expiresAt, requested: r.status === "REQUESTED" };
 });
 

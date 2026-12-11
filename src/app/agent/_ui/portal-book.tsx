@@ -11,6 +11,7 @@ import { useRouter } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
 import { Note, StateBox } from "@/components/agent/ui";
 import { baht, dayMonth, timeOf, todayYmd, ymdOfIso } from "@/components/agent/portal-format";
+import { emailLooksOk } from "@/components/agent/format";
 import { agentPortalBookAction, agentPortalConfirmAction, agentPortalHoldAction, agentPortalQuoteAction, agentPortalReleaseAction, type PortalBookOut, type PortalNumbers, type PortalQuoteOut } from "../actions";
 import { useGate, type Res } from "./kit";
 import { failKey, failText } from "./portal-fail";
@@ -29,14 +30,21 @@ type Props = {
   backHref: string;
   /** เขตเวลาของร้าน (portalAvailability.tz) — เวลาหมดของที่ถือ/รอรับยอด */
   tz: string;
+  /** URL ของฟอร์มเดียวกันที่ไม่มีคีย์ (?k) — "จองรายการใหม่"/"เริ่มฟอร์มใหม่" ⇒ หน้าออกคีย์ใหม่ */
+  newFormHref: string;
 };
-type Fail = Res & { holdId?: string; quote?: PortalQuoteOut };
+type Fail = Res & { holdId?: string; quote?: PortalQuoteOut; cause?: string };
 type Done =
   | { kind: "BOOKED"; r: PortalBookOut }
   | { kind: "HELD"; expiresAt: string; qty: number }
   | { kind: "REQUESTED"; qty: number };
 type Booker = { name: string; phone: string; email: string; ref: string };
 const RETRYABLE = new Set(["BUSY", "RATE_LIMITED", "NETWORK", "UNAVAILABLE", "OTHER"]);
+/** ผลล้มที่แปลว่าที่ถือ/ฟอร์มนี้ใช้ต่อไม่ได้แล้ว ⇒ ล้าง hold ของจอ + ปุ่มเริ่มฟอร์มใหม่ (ไม่ขึ้นคู่กับ "ยังถือไว้ให้คุณ") */
+const GONE = new Set(["HOLD_EXPIRED", "NOT_FOUND", "FORM_USED", "IDEMPOTENCY_CONFLICT"]);
+/** ผลล้มที่ถาวรสำหรับฟอร์มนี้ (ปุ่มยืนยันปิด) */
+const STOP = new Set(["IDEMPOTENCY_CONFLICT", "FORM_USED", "NOT_FOUND", "CLOSED", "ROLE", "SHOP_COLLECTS", "NET_NOT_YET", "NOT_ENABLED", "HOLD_EXPIRED"]);
+const paxKeyOf = (list: { paxTypeId: string; qty: number }[]) => JSON.stringify([...list].sort((a, b) => a.paxTypeId.localeCompare(b.paxTypeId)));
 
 export function PortalBook(p: Props) {
   const t = useTranslations("agent.portal");
@@ -48,55 +56,85 @@ export function PortalBook(p: Props) {
   const [qty, setQty] = useState(1);
   const [pax, setPax] = useState<Record<string, number>>(() => (full && p.paxTypes ? { [p.paxTypes.find((x) => x.seats)?.paxTypeId ?? p.paxTypes[0].paxTypeId]: 1 } : {}));
   const [who, setWho] = useState<Booker>({ name: "", phone: "", email: "", ref: "" });
-  const [quote, setQuote] = useState<{ busy: boolean; q: PortalQuoteOut | null; fail: Fail | null }>({ busy: full, q: null, fail: null });
+  // รอบแก้ F1: ใบเสนอราคาล่าสุดที่บริการให้ = ความจริงเดียวของจอ (สด · หลังราคาเปลี่ยน · หลังผลล้มเรื่องเงิน) — ไม่มีทางถอยกลับไปใบเก่า
+  const [latest, setLatest] = useState<{ q: PortalQuoteOut; paxKey: string } | null>(null);
+  const [quoteBusy, setQuoteBusy] = useState(full);
+  const [quoteFail, setQuoteFail] = useState<Fail | null>(null);
+  const [changedFrom, setChangedFrom] = useState<PortalNumbers | null>(null); // ตัวเลขที่ส่งไปตอนราคาเปลี่ยน (แสดงขีดฆ่า)
   const [busy, setBusy] = useState(false);
   const [fail, setFail] = useState<Fail | null>(null);
   const [held, setHeld] = useState<string | null>(null); // hold ที่ยังถืออยู่หลังยืนยันไม่ผ่าน
-  const [changed, setChanged] = useState<{ from: PortalNumbers; to: PortalQuoteOut } | null>(null);
   const [done, setDone] = useState<Done | null>(null);
   const [touched, setTouched] = useState(false);
+  const [emailBad, setEmailBad] = useState(false);
   const sending = useRef(false);
   const seq = useRef(0);
+  /** m1: จำนวนคนเปลี่ยนแล้วแต่ใบเสนอของจำนวนใหม่ยังไม่มา (ref — กันการกดในเฟรมเดียวกันก่อนจอเรนเดอร์ใหม่) */
+  const stale = useRef(false);
   const gateRef = useRef(handled); // useGate คืนฟังก์ชันใหม่ทุกครั้งที่เรนเดอร์ — เก็บใน ref ไม่ให้ราคาสดยิงวน
   useEffect(() => {
     gateRef.current = handled;
   });
 
   const paxList = useCallback(() => Object.entries(pax).filter(([, n]) => n > 0).map(([paxTypeId, n]) => ({ paxTypeId, qty: n })), [pax]);
+  const curKey = paxKeyOf(paxList());
   const seats = full && p.paxTypes ? p.paxTypes.filter((x) => x.seats).reduce((s, x) => s + (pax[x.paxTypeId] ?? 0), 0) : qty;
 
   // ใบสรุปราคาสด (ทางเต็ม) — ทุกครั้งที่จำนวนคนเปลี่ยน · ผลเก่าที่มาช้าถูกทิ้ง
   const loadQuote = useCallback(async () => {
     if (!full) return;
     const list = paxList();
+    const key = paxKeyOf(list);
     const my = ++seq.current;
-    if (!list.length) {
-      setQuote({ busy: false, q: null, fail: null });
+    if (!list.some((x) => p.paxTypes?.find((y) => y.paxTypeId === x.paxTypeId)?.seats)) {
+      setQuoteBusy(false);
       return;
     }
-    setQuote((s) => ({ ...s, busy: true }));
+    setQuoteBusy(true);
     try {
       const r = (await agentPortalQuoteAction({ shop: p.shop, departureId: p.departureId, pax: list })) as PortalQuoteOut | Fail;
       if (my !== seq.current) return;
       if (!r.ok && gateRef.current(r as Res)) return;
-      setQuote(r.ok ? { busy: false, q: r as PortalQuoteOut, fail: null } : { busy: false, q: null, fail: r as Fail });
+      if (r.ok) {
+        setLatest({ q: r as PortalQuoteOut, paxKey: key });
+        setQuoteFail(null);
+        stale.current = false;
+      } else setQuoteFail(r as Fail);
     } catch {
-      if (my === seq.current) setQuote({ busy: false, q: null, fail: { ok: false, code: "NETWORK" } });
+      if (my === seq.current) setQuoteFail({ ok: false, code: "NETWORK" });
+    } finally {
+      if (my === seq.current) setQuoteBusy(false);
     }
-  }, [full, paxList, p.shop, p.departureId]);
+  }, [full, paxList, p.shop, p.departureId, p.paxTypes]);
   useEffect(() => {
     if (held || done) return;
     const id = setTimeout(() => void loadQuote(), 250);
     return () => clearTimeout(id);
   }, [loadQuote, held, done]);
+  /** m1: เปลี่ยนจำนวนคน ⇒ ราคาของจำนวนเดิมใช้ยืนยันไม่ได้ทันที (รอใบใหม่) */
+  const changePax = (id: string, v: number) => {
+    stale.current = true;
+    setQuoteBusy(true);
+    setChangedFrom(null);
+    setFail(null);
+    setPax((s) => ({ ...s, [id]: v }));
+  };
 
   const bookerOut = () => ({ name: who.name.trim(), ...(who.phone.trim() ? { phone: who.phone.trim() } : {}), ...(who.email.trim() ? { email: who.email.trim() } : {}) });
   const nameBad = touched && mode === "now" && !who.name.trim();
+  const newForm = () => router.push(p.newFormHref);
 
   async function submit() {
     if (sending.current || !p.canSell) return;
+    if (full && stale.current) return; // m1: ยังไม่มีราคาของจำนวนคนล่าสุด
     setTouched(true);
-    if (mode === "now" && !who.name.trim()) return;
+    if (mode === "now" && full) {
+      if (!who.name.trim()) return;
+      if (who.email.trim() && !emailLooksOk(who.email)) {
+        setEmailBad(true);
+        return;
+      }
+    }
     sending.current = true;
     setBusy(true);
     setFail(null);
@@ -110,23 +148,23 @@ export function PortalBook(p: Props) {
         setDone(r.requested ? { kind: "REQUESTED", qty: seats } : { kind: "HELD", expiresAt: r.expiresAt ?? "", qty: seats });
         return;
       }
-      const q = changed?.to ?? quote.q;
+      const q = latest && latest.paxKey === curKey ? latest.q : null;
       if (!q || q.expectedRemitSatang === null) return;
-      const input = { shop: p.shop, pax: paxList(), booker: bookerOut(), ...(who.ref.trim() ? { agentRef: who.ref.trim() } : {}), expectedRemitSatang: q.expectedRemitSatang, formKey: p.formKey };
-      const r = (held ? await agentPortalConfirmAction({ ...input, holdId: held }) : await agentPortalBookAction({ ...input, departureId: p.departureId })) as (PortalBookOut & { ok: true }) | Fail;
+      const input = { shop: p.shop, pax: paxList(), booker: bookerOut(), ...(who.ref.trim() ? { agentRef: who.ref.trim() } : {}), expectedRemitSatang: q.expectedRemitSatang, formKey: p.formKey, departureId: p.departureId };
+      const r = (held ? await agentPortalConfirmAction({ ...input, holdId: held }) : await agentPortalBookAction(input)) as (PortalBookOut & { ok: true }) | Fail;
       if (r.ok) {
         setDone((r as PortalBookOut).status === "REQUESTED" ? { kind: "REQUESTED", qty: seats } : { kind: "BOOKED", r: r as PortalBookOut });
         return;
       }
       const f = r as Fail;
       if (handled(f)) return;
-      if (f.holdId) setHeld(f.holdId);
-      if (f.code === "PRICE_CHANGED" && f.quote) {
-        setChanged({ from: q.numbers, to: f.quote });
-        setFail(f);
-        return;
-      }
-      setChanged(null);
+      const k0 = failKey(f);
+      // ใบเสนอสดที่ action แนบมา (ราคาเปลี่ยน/เรื่องเงิน) ⇒ แทนใบเดิมเสมอ
+      if (f.quote) setLatest({ q: f.quote, paxKey: curKey });
+      setChangedFrom(k0 === "PRICE_CHANGED" && f.quote ? q.numbers : null);
+      if (GONE.has(k0)) setHeld(null);
+      else if (f.holdId) setHeld(f.holdId);
+      if (f.code === "VALIDATION" && who.email.trim()) setEmailBad(!emailLooksOk(who.email));
       setFail(f);
     } catch {
       setFail({ ok: false, code: "NETWORK" });
@@ -144,7 +182,7 @@ export function PortalBook(p: Props) {
       const r = (await agentPortalReleaseAction({ shop: p.shop, holdId: held })) as Res;
       if (!r.ok && handled(r)) return;
       // ปล่อยแล้ว (หรือหมดเวลาไปเอง) ⇒ ฟอร์มใหม่ คีย์ใหม่
-      router.refresh();
+      newForm();
     } catch {
       setFail({ ok: false, code: "NETWORK" });
     } finally {
@@ -154,19 +192,26 @@ export function PortalBook(p: Props) {
   }
 
   // ═══════════ ผลสำเร็จ ═══════════
-  if (done) return <BookDone done={done} shop={p.shop} tz={p.tz} onAgain={() => router.refresh()} />;
+  if (done) return <BookDone done={done} shop={p.shop} tz={p.tz} method={latest?.q.numbers.payMethod ?? null} onAgain={newForm} />;
 
-  const q = changed?.to ?? quote.q;
-  const k = fail ? failKey(fail) : null;
+  const q = latest?.q ?? null;
+  const fresh = q !== null && latest?.paxKey === curKey && !quoteBusy;
+  const method = q?.numbers.payMethod ?? p.perAdult?.payMethod ?? null;
+  const k = fail ? failKey(fail, method) : null;
+  const blocked = full ? q !== null && !q.bookable : p.perAdult !== null && !p.perAdult.bookable;
+  const noSeat = seats < 1;
   const canSubmit =
     p.canSell &&
     !busy &&
-    seats >= 1 &&
+    !noSeat &&
     seats <= maxSeats &&
-    !(!full && p.perAdult !== null && !p.perAdult.bookable) &&
-    (mode === "hold" || !full || (q !== null && q.bookable && q.canSell && q.expectedRemitSatang !== null && !quote.busy)) &&
-    !(fail && !fail.holdId && (k === "IDEMPOTENCY_CONFLICT" || k === "NOT_FOUND" || k === "CLOSED" || k === "ROLE" || k === "SHOP_COLLECTS" || k === "NET_NOT_YET" || k === "NOT_ENABLED"));
-  const label = !p.canSell ? t("bookf.cantSell") : mode === "hold" || !full ? (p.requestFirst ? t("bookf.sendRequest", { n: seats }) : t("bookf.holdN", { n: seats })) : changed ? t("bookf.confirmNew") : t("bookf.confirm");
+    !blocked &&
+    !(full && q === null) &&
+    (mode === "hold" || !full || (fresh && q !== null && q.canSell && q.expectedRemitSatang !== null)) &&
+    !(fail && k !== null && STOP.has(k));
+  const label = !p.canSell ? t("bookf.cantSell") : mode === "hold" || !full ? (p.requestFirst ? t("bookf.sendRequest", { n: seats }) : t("bookf.holdN", { n: seats })) : changedFrom ? t("bookf.confirmNew") : t("bookf.confirm");
+  const why = !p.canSell ? null : noSeat ? t("bookf.needSeat") : blocked ? t("bookf.blockedBtn") : null;
+  const nowSub = method === "WALLET" ? t("bookf.nowSubWallet") : method === "PAY_NOW" ? t("bookf.nowSubPayNow") : method === "CREDIT" ? t("bookf.nowSub") : t("bookf.nowSubAny");
 
   return (
     <>
@@ -176,7 +221,7 @@ export function PortalBook(p: Props) {
       <section className="mcd" style={{ gap: 0, paddingTop: 4, paddingBottom: 4 }} aria-label={t("bookf.paxLabel")}>
         {full && p.paxTypes ? (
           p.paxTypes.map((x) => (
-            <Stepper key={x.paxTypeId} name={x.label} sub={ageText(t, x, !x.seats)} value={pax[x.paxTypeId] ?? 0} min={0} max={x.seats ? Math.max(0, maxSeats - seats + (pax[x.paxTypeId] ?? 0)) : 20} disabled={!!held || busy} onChange={(v) => setPax((s) => ({ ...s, [x.paxTypeId]: v }))} />
+            <Stepper key={x.paxTypeId} name={x.label} sub={ageText(t, x, !x.seats)} value={pax[x.paxTypeId] ?? 0} min={0} max={x.seats ? Math.max(0, maxSeats - seats + (pax[x.paxTypeId] ?? 0)) : 20} disabled={!!held || busy} onChange={(v) => changePax(x.paxTypeId, v)} />
           ))
         ) : (
           <Stepper name={t("bookf.seats")} sub={t("bookf.seatsSub", { n: p.agentLeft })} value={qty} min={1} max={maxSeats} disabled={!!held || busy} onChange={setQty} />
@@ -184,19 +229,19 @@ export function PortalBook(p: Props) {
       </section>
       {held ? <span className="mu2">{t("bookf.paxLocked")}</span> : null}
 
-      {/* ราคา */}
+      {/* ราคา (ใบล่าสุดของบริการเท่านั้น) */}
       {full ? (
-        quote.busy && !q ? (
+        noSeat ? null : quoteBusy && !q ? (
           <div className="skel" style={{ height: 190 }} aria-busy="true" aria-label={t("bookf.quoting")} />
         ) : q ? (
           <>
-            {changed ? <PriceChanged from={changed.from} to={changed.to.numbers} /> : null}
+            {changedFrom ? <PriceChanged from={changedFrom} to={q.numbers} /> : null}
             {!q.bookable ? <Note tone="dg">{t(`book.block.${blockKeyOf(q.blockReason)}`)}</Note> : <PriceBox n={q.numbers} money />}
-            {quote.busy ? <span className="mu2" role="status">{t("bookf.requoting")}</span> : null}
+            {quoteBusy ? <span className="mu2" role="status">{t("bookf.requoting")}</span> : null}
           </>
-        ) : quote.fail ? (
+        ) : quoteFail ? (
           <Note tone="dg">
-            {failText(t, quote.fail)}{" "}
+            {failText(t, quoteFail)}{" "}
             <button type="button" className="lnk" onClick={() => void loadQuote()}>
               {t("common.retry")}
             </button>
@@ -222,7 +267,23 @@ export function PortalBook(p: Props) {
               {t("bookf.nameNeeded")}
             </p>
           ) : null}
-          <Field label={t("bookf.email")} value={who.email} onChange={(v) => setWho((s) => ({ ...s, email: v }))} max={200} type="email" auto="email" />
+          <Field
+            label={t("bookf.email")}
+            value={who.email}
+            onChange={(v) => {
+              setEmailBad(false);
+              setWho((s) => ({ ...s, email: v }));
+            }}
+            max={200}
+            type="email"
+            auto="email"
+            bad={emailBad}
+          />
+          {emailBad ? (
+            <p className="errl" role="alert">
+              {t("bookf.emailBad")}
+            </p>
+          ) : null}
           <Field label={t("bookf.ref")} value={who.ref} onChange={(v) => setWho((s) => ({ ...s, ref: v }))} max={64} />
         </>
       ) : null}
@@ -231,32 +292,34 @@ export function PortalBook(p: Props) {
       {p.requestFirst ? (
         <Note>{t("bookf.requestNote")}</Note>
       ) : (
-        <fieldset className="g2" style={{ border: 0, padding: 0, margin: 0 }} disabled={!!held || busy}>
+        <fieldset className="g2" style={{ border: 0, padding: 0, margin: 0 }} disabled={!!held || busy || blocked}>
           <legend className="sr">{t("bookf.howLabel")}</legend>
           <label className="optr">
             <input type="radio" name="how" checked={mode === "now"} disabled={!full} onChange={() => setMode("now")} />
             <span>
               {t("bookf.now")}
-              <small>{full ? t("bookf.nowSub") : t("bookf.nowOff")}</small>
+              <small>{full ? nowSub : t("bookf.nowOff")}</small>
             </span>
           </label>
           <label className="optr">
             <input type="radio" name="how" checked={mode === "hold"} onChange={() => setMode("hold")} />
             <span>
               {t("bookf.hold")}
-              <small>{t("bookf.holdSub")}</small>
+              <small>{method === "PAY_NOW" ? t("bookf.holdSubPayNow") : method === "WALLET" ? t("bookf.holdSubWallet") : t("bookf.holdSub")}</small>
             </span>
           </label>
         </fieldset>
       )}
       {!full && !p.requestFirst ? <span className="mu2">{t("bookf.holdOnlyWhy")}</span> : null}
 
-      {/* ผลล้ม + ทางไปต่อ */}
+      {/* ผลล้ม + ทางไปต่อ (ตัวเลขในข้อความ = ใบเสนอล่าสุด) */}
       {fail ? (
-        <div className={k === "PRICE_CHANGED" ? "chg" : "note dg"} role="alert" style={{ flexDirection: "column", alignItems: "stretch", gap: 8 }}>
-          <b>{failText(t, fail)}</b>
-          {k === "CREDIT_LIMIT" && q ? <span className="mu2">{t("bookf.creditNeed", { need: baht(q.numbers.remitToShopSatang, true), left: baht(q.numbers.creditLeftSatang, true) })}</span> : null}
-          {held ? <span className="mu2">{t("bookf.stillHeld")}</span> : null}
+        <div className="note dg" role="alert" style={{ flexDirection: "column", alignItems: "stretch", gap: 8 }}>
+          <b>{failText(t, fail, method)}</b>
+          {(k === "CREDIT_LIMIT" || k === "WALLET_INSUFFICIENT") && q ? (
+            <span className="mu2">{t(k === "WALLET_INSUFFICIENT" ? "bookf.walletNeed" : "bookf.creditNeed", { need: baht(q.numbers.remitToShopSatang, true), left: baht(q.numbers.creditLeftSatang, true) })}</span>
+          ) : null}
+          {held && k !== null && !GONE.has(k) ? <span className="mu2">{t("bookf.stillHeld")}</span> : null}
           <div className="row">
             {held ? (
               <button type="button" className="btn" onClick={() => void release()} disabled={busy}>
@@ -268,8 +331,8 @@ export function PortalBook(p: Props) {
                 {t("bookf.keepHeld")}
               </Link>
             ) : null}
-            {!held && k === "IDEMPOTENCY_CONFLICT" ? (
-              <button type="button" className="btn" onClick={() => router.refresh()}>
+            {!held && k !== null && GONE.has(k) ? (
+              <button type="button" className="btn" onClick={newForm}>
                 {t("bookf.newForm")}
               </button>
             ) : null}
@@ -278,12 +341,12 @@ export function PortalBook(p: Props) {
                 {t("common.retry")}
               </button>
             ) : null}
-            {!held && (k === "CLOSED" || k === "SOLD_OUT" || k === "QUOTA" || k === "NOT_FOUND" || k === "HOLD_EXPIRED") ? (
+            {!held && (k === "CLOSED" || k === "SOLD_OUT" || k === "QUOTA") ? (
               <Link className="btn" href={p.backHref}>
                 {t("bookf.otherDate")}
               </Link>
             ) : null}
-            {k === "HOLD_LIMIT" || k === "AGENT_SUSPENDED" || k === "OVERDUE" ? (
+            {k === "HOLD_LIMIT" || k === "AGENT_SUSPENDED" || k === "OVERDUE" || k === "FORM_USED" || k === "IDEMPOTENCY_CONFLICT" ? (
               <Link className="btn" href={`/agent/${p.shop}`}>
                 {t("bookf.toHome")}
               </Link>
@@ -294,9 +357,8 @@ export function PortalBook(p: Props) {
 
       <div className="bb">
         <div>
-          {full && mode === "now" && q && hasCredit(q.numbers) ? (
-            <span className="mu2">{t("bookf.cutCredit", { amount: baht(q.numbers.remitToShopSatang, true) })}</span>
-          ) : null}
+          {full && mode === "now" && fresh && q && !blocked ? <span className="mu2">{cutLine(t, q.numbers)}</span> : null}
+          {why ? <span className="mu2">{why}</span> : null}
           <button type="button" className="inbtn" disabled={!canSubmit} aria-disabled={!canSubmit} onClick={() => void submit()}>
             {busy ? t("common.working") : label}
           </button>
@@ -309,13 +371,21 @@ export function PortalBook(p: Props) {
   );
 }
 
+/** ข้อความเหนือปุ่มยืนยัน ตามวิธีจ่ายของบัญชี (F3): วงเงิน · กระเป๋า · โอนให้ร้าน (ไม่ใช้คำว่าวงเงิน) */
+function cutLine(t: ReturnType<typeof useTranslations>, n: PortalNumbers): string {
+  const amount = baht(n.remitToShopSatang, true);
+  if (n.payMethod === "PAY_NOW") return t("bookf.payNowBar", { amount });
+  if (n.payMethod === "WALLET") return t("bookf.cutWallet", { amount });
+  if (n.payMethod === "CREDIT") return t("bookf.cutCredit", { amount });
+  return t("bookf.cutAny", { amount });
+}
+
 /** ป้ายรองของประเภทผู้เดินทาง: ช่วงอายุ (ถ้าร้านตั้ง) · ไม่ใช้ที่นั่ง */
 function ageText(t: ReturnType<typeof useTranslations>, x: PaxTypeView, noSeat: boolean): string | undefined {
   const age = x.minAge !== null && x.maxAge !== null ? t("bookf.ageRange", { min: x.minAge, max: x.maxAge }) : x.minAge !== null ? t("bookf.ageMin", { min: x.minAge }) : x.maxAge !== null ? t("bookf.ageMax", { max: x.maxAge }) : "";
   const parts = [age, noSeat ? t("bookf.noSeat") : ""].filter(Boolean);
   return parts.length ? parts.join(" · ") : undefined;
 }
-const hasCredit = (n: PortalNumbers) => n.payMethod !== "PAY_NOW" && n.creditLeftSatang !== null;
 const blockKeyOf = (r: string | null) => (r === "NET_NOT_YET" || r === "SHOP_COLLECTS_A18" || r === "AGENCY_NOT_ENABLED" || r === "PRICE_INVALID" ? r : "OTHER");
 
 function Stepper(p: { name: string; sub?: string; value: number; min: number; max: number; disabled?: boolean; onChange: (v: number) => void }) {
@@ -375,7 +445,7 @@ function PriceChanged(p: { from: PortalNumbers; to: PortalNumbers }) {
   );
 }
 
-function BookDone(p: { done: Done; shop: string; tz: string; onAgain: () => void }) {
+function BookDone(p: { done: Done; shop: string; tz: string; method: string | null; onAgain: () => void }) {
   const t = useTranslations("agent.portal.done");
   const locale = useLocale();
   const d = p.done;
@@ -383,7 +453,7 @@ function BookDone(p: { done: Done; shop: string; tz: string; onAgain: () => void
   return (
     <>
       {d.kind === "BOOKED" && d.r.status === "CONFIRMED" ? (
-        <StateBox mark="✓" title={t("bookedTitle")} lead={d.r.code ? t("code", { code: d.r.code }) : undefined} />
+        <StateBox mark="✓" title={t("bookedTitle")} />
       ) : d.kind === "BOOKED" ? (
         <StateBox mark="◷" tone="wt" title={t("payNowTitle")} lead={t("payNowLead", { amount: baht(d.r.remitSatang, true) })} />
       ) : d.kind === "HELD" ? (
@@ -405,14 +475,14 @@ function BookDone(p: { done: Done; shop: string; tz: string; onAgain: () => void
             <span className="sp" />
             <span className="v">{baht(d.r.remitSatang, true)}</span>
           </div>
-          {d.r.creditLeftSatang !== null ? (
+          {d.r.creditLeftSatang !== null && d.r.status !== "HOLD" ? (
             <div className="ln">
-              <span className="k">{t("creditLeft")}</span>
+              <span className="k">{p.method === "WALLET" ? t("walletLeft") : t("creditLeft")}</span>
               <span className="sp" />
               <span className="v">{baht(d.r.creditLeftSatang, true)}</span>
             </div>
           ) : null}
-          {d.r.status === "HOLD" && d.r.expiresAt ? <span className="mu2">{t("payBy", { when: when(d.r.expiresAt) })}</span> : null}
+          {d.r.status === "HOLD" ? <span className="mu2">{d.r.expiresAt ? t("payBy", { when: when(d.r.expiresAt) }) : t("payBySummary")}</span> : null}
         </section>
       ) : null}
       {d.kind === "BOOKED" && d.r.duplicated ? <Note tone="ink">{t("duplicated")}</Note> : null}

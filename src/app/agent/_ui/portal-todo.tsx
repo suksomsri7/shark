@@ -7,7 +7,7 @@ import { useLocale, useTranslations } from "next-intl";
 import { dayMonth, timeOf, todayYmd, tripLine, ymdOfIso, type TripText } from "@/components/agent/portal-format";
 import { agentPortalCancelRequestAction, agentPortalReleaseAction } from "../actions";
 import { Dialog, useGate, type Res } from "./kit";
-import { failText } from "./portal-fail";
+import { releaseFailText } from "./portal-fail";
 
 export type TodoItem = {
   holdId: string; requestId: string | null; requestStatus: string | null; departureId: string; purpose: string; qty: number; expiresAt: string;
@@ -38,7 +38,7 @@ export function PortalTodo(p: { shop: string; items: TodoItem[] }) {
         : await agentPortalCancelRequestAction({ shop: p.shop, requestId: ask.item.requestId ?? "" })) as Res;
       setAsk(null);
       if (handled(r)) {
-        if (r.code !== "FORBIDDEN") setMsg({ ok: false, text: failText(t, r) });
+        if (r.code !== "FORBIDDEN") setMsg({ ok: false, text: releaseFailText(t, r) });
         return;
       }
       if (r.ok) {
@@ -46,7 +46,7 @@ export function PortalTodo(p: { shop: string; items: TodoItem[] }) {
         router.refresh();
       } else {
         // NOT_FOUND / BAD_STATE = รายการเปลี่ยนไปแล้ว (หมดเวลา/ร้านตอบแล้ว) ⇒ โหลดใหม่ให้เห็นสถานะจริง
-        setMsg({ ok: false, text: failText(t, r) });
+        setMsg({ ok: false, text: releaseFailText(t, r) });
         if (r.code === "NOT_FOUND" || r.code === "BAD_STATE") router.refresh();
       }
     } catch {
@@ -61,6 +61,22 @@ export function PortalTodo(p: { shop: string; items: TodoItem[] }) {
       {p.items.map((it) => {
         const pending = it.requestId !== null && it.requestStatus === "PENDING";
         const approved = it.requestId !== null && it.requestStatus === "APPROVED";
+        // F4: การจอง PAY_NOW ที่รอร้านรับยอดส่ง (hold ชนิด PAYMENT) — ไม่ใช่ "ที่ถือไว้" · ปล่อยที่จากที่นี่ไม่ได้
+        if (it.purpose === "PAYMENT") {
+          return (
+            <div className="todo" key={it.holdId}>
+              <span className="ic" aria-hidden="true">
+                ฿
+              </span>
+              <span className="tx">
+                {t("home.payWait", { n: it.qty })}
+                {tripLine(it, locale) ? <small>{tripLine(it, locale)}</small> : null}
+                <small>{t("home.payBy", { when: when(it.expiresAt) })}</small>
+              </span>
+              <span className="chip acc">{t("home.payWaitChip")}</span>
+            </div>
+          );
+        }
         const soon = ymdOfIso(it.expiresAt) === today;
         return (
           <div className="todo" key={it.holdId}>

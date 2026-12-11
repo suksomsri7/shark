@@ -2,14 +2,14 @@
 // 🔴 ร้าน = path ที่ผ่าน requireAgentShop · รอบต้องอยู่ในที่ว่างของบัญชี (portalAvailability วันเดียว) ไม่งั้น notFound เดียวกัน ·
 //    คีย์ฟอร์มสุ่มที่เซิร์ฟเวอร์ทุกครั้งที่เรนเดอร์ฟอร์ม (โหลดใหม่ = ฟอร์มใหม่) · ส่งให้ลูกข่ายเฉพาะสิ่งที่จอใช้ (ไม่มีโทเค็น/รหัสบัญชี)
 import type { Metadata } from "next";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { getLocale, getTranslations } from "next-intl/server";
 import { portalAvailability } from "@/lib/platform/agent-auth";
 import { agentPage, requireAgentShop, withAgentToken } from "@/lib/platform/agent-web";
 import { dateShort, isYmd } from "@/components/agent/portal-format";
 import { AGENT_METADATA } from "../../../_lib/meta";
 import { needAgent, shopSlugOf } from "../../../_lib/need";
-import { catalogItemOf, idOf, newFormKey, one, titleIn } from "../../../_lib/portal";
+import { FORM_KEY_URL_RE, catalogItemOf, idOf, newFormKey, one, titleIn } from "../../../_lib/portal";
 import type { SlotView } from "../../../_ui/portal-avail";
 import { PortalBook, type PaxTypeView } from "../../../_ui/portal-book";
 import { PortalHead } from "../../../_ui/portal-nav";
@@ -38,6 +38,11 @@ export default agentPage(
     if (av && !av.ok && av.code === "NOT_FOUND") notFound();
     const slot = av && av.ok ? (av.items as SlotView[]).find((x) => x.slotId === departureId) : undefined;
     if (av && av.ok && !slot) notFound();
+    // รอบแก้ F2: คีย์ฟอร์มอยู่ใน URL — เปิดครั้งแรก (ไม่มี k) ⇒ redirect ไป ?k=<คีย์สุ่มที่เซิร์ฟเวอร์> (หลังตรวจร้าน/รอบแล้ว — รอบของร้านอื่นยังได้ 404) ·
+    //   รีเฟรช/สองแท็บของ URL เดียวกัน = คีย์เดิม ⇒ บริการคืนผลเดิม (ไม่จองซ้ำ) · แตะรอบจากหน้าที่ว่าง/"จองรายการใหม่" = ไม่มี k = คีย์ใหม่
+    const k = one(sp.k);
+    const formKey = typeof k === "string" && FORM_KEY_URL_RE.test(k) ? k : null;
+    if (!formKey) redirect(`/agent/${slug}/book/${departureId}?p=${encodeURIComponent(productId)}&d=${day}&k=${newFormKey()}`);
     const title = prod.ok && prod.item ? titleIn(prod.item.title, locale) : "";
     const when = slot?.startTime ? `${dateShort(day, locale)} ${slot.startTime}` : dateShort(day, locale);
     const head = <PortalHead back={back} backLabel={tr("common.back")} title={`${when} · ${title}`} sub={g.shop.name} />;
@@ -52,7 +57,6 @@ export default agentPage(
         </>
       );
     }
-    const formKey = newFormKey();
     // ประเภทผู้เดินทางจากบริการ (portalAvailability.paxTypes · id ชุดเดียวกับ quote/book/confirm) — ป้ายตามภาษา · ช่วงอายุถ้าร้านตั้ง
     const paxTypes: PaxTypeView[] = av.paxTypes.map((x) => ({ paxTypeId: x.paxTypeId, label: titleIn(x.label, locale), seats: x.countsCapacity, minAge: x.minAge, maxAge: x.maxAge }));
     return (
@@ -74,6 +78,7 @@ export default agentPage(
               paxTypes={paxTypes.length ? paxTypes : null}
               tz={av.tz}
               backHref={back}
+              newFormHref={`/agent/${slug}/book/${departureId}?p=${encodeURIComponent(productId)}&d=${day}`}
             />
           )}
         </main>

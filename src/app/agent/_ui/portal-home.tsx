@@ -82,9 +82,18 @@ export function PortalHome(p: { shop: string; shopName: string; role: string; da
               <div className="fl">{t("payNow")}</div>
               <span className="mu2">{t("payNowSub")}</span>
             </>
+          ) : m.method === "WALLET" ? (
+            <>
+              <div className="r">
+                <span className="hi">{t("wallet")}</span>
+                <span className="sp" />
+                <b className="big">{baht(m.creditLeftSatang)}</b>
+              </div>
+              <span className={hasMoney(m.creditLeftSatang) && m.creditLeftSatang < 0 ? "mu2 dg" : "mu2"}>{hasMoney(m.creditLeftSatang) && m.creditLeftSatang < 0 ? t("walletNeg") : t("walletSub")}</span>
+            </>
           ) : sales || !hasMoney(m.creditLimitSatang) ? (
             <div className="r">
-              <span className="hi">{m.method === "WALLET" ? t("walletLeft") : t("left")}</span>
+              <span className="hi">{t("left")}</span>
               <span className="sp" />
               <b className="big">{baht(m.creditLeftSatang)}</b>
             </div>

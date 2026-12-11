@@ -27,7 +27,7 @@ export function PriceBox(p: { n: PortalNumbers; perAdult?: boolean; money?: bool
         <div className="ln">
           <span className="k">{t("commVat")}</span>
           <span className="sp" />
-          <span className="v">{baht(n.commissionVatSatang, true)}</span>
+          <span className="v">− {baht(n.commissionVatSatang, true)}</span>
         </div>
       ) : null}
       {n.whtSatang > 0 ? (
@@ -86,7 +86,7 @@ function MoneyLine({ n }: { n: PortalNumbers }) {
               {baht(after, true)}
             </span>
           </div>
-          {hasMoney(after) && after < 0 ? <span className="mu2 dg">{n.payMethod === "WALLET" ? t("walletShort") : t("creditShort")}</span> : null}
+          {hasMoney(after) && after < 0 ? <span className="mu2 dg">{n.payMethod === "WALLET" ? t("walletShort") : t("creditOver")}</span> : null}
         </>
       ) : (
         <span className="mu2">{t("moneyUnknown")}</span>

@@ -344,3 +344,7 @@
 @keyframes agp-sk { from { background-position: 100% 0; } to { background-position: -100% 0; } }
 @media (prefers-reduced-motion: reduce) { .agp .skel { animation: none; } }
 .agp .url { border: 1px solid var(--ag-line); background: var(--ag-sf2); border-radius: 10px; padding: 8px 10px; font-size: 13px; overflow-wrap: anywhere; color: var(--ag-ink2); }
+/* รอบแก้ F5: จอเตี้ย/แป้นพิมพ์เปิด — เลื่อนช่องที่โฟกัสให้พ้นแถบปุ่มล่าง (ไม่ขยับแถบ — ปุ่มไม่หนีนิ้วตอนแตะ) */
+.agp .pg.pb { scroll-padding-bottom: 150px; }
+.agp .fld2 input { scroll-margin-bottom: 150px; }
+html:has(.agp .pg.pb) { scroll-padding-bottom: 150px; }

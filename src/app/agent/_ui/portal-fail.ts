@@ -6,11 +6,16 @@ export type FailIn = { ok: boolean; code?: string; reason?: string; retryAfterSe
 const CLOSED = new Set(["SLOT_CLOSED", "AGENT_STOP_SELL", "CUTOFF", "CUTOFF_PASSED", "STATUS", "STARTED", "STOP_SELL", "SETTINGS"]);
 const DIRECT = new Set([
   "NOT_FOUND", "CREDIT_LIMIT", "WALLET_INSUFFICIENT", "OVERDUE", "AGENT_SUSPENDED", "PRICE_CHANGED", "HOLD_EXPIRED", "SOLD_OUT", "HOLD_LIMIT", "REQUIRES_APPROVAL",
-  "CURRENCY_NOT_ALLOWED", "IDEMPOTENCY_CONFLICT", "BUSY", "VALIDATION", "NETWORK",
+  "CURRENCY_NOT_ALLOWED", "IDEMPOTENCY_CONFLICT", "BUSY", "VALIDATION", "NETWORK", "FORM_USED",
 ]);
 
 /** คีย์ข้อความของผลล้ม (ใต้ portal.err) */
-export function failKey(r: FailIn): string {
+export function failKey(r: FailIn, payMethod?: string | null): string {
+  const k = keyOf(r);
+  // F3: บัญชีกระเป๋าเงิน — "วงเงินไม่พอ" ของบริการคือเงินในกระเป๋าไม่พอ
+  return payMethod === "WALLET" && k === "CREDIT_LIMIT" ? "WALLET_INSUFFICIENT" : k;
+}
+function keyOf(r: FailIn): string {
   const c = r.code ?? "";
   const why = r.reason ?? "";
   // ทางถือ: บริการบอกเหตุใน cause (หมดที่ · เกินเพดานถือ · โควตาหมด · ปิดขาย) — ใช้ก่อนรหัส
@@ -22,7 +27,7 @@ export function failKey(r: FailIn): string {
   if (c === "BAD_STATE" && why === "PRICE_INVALID") return "PRICE_INVALID";
   // ทางถือ (agencyFailOfTrips): รหัสของ trips ที่ไม่อยู่ในรายการ agency มาเป็น BAD_STATE + reason = รหัสเดิม (SOLD_OUT · QUOTA · HOLD_LIMIT · CUTOFF_PASSED …)
   if (c === "BAD_STATE" && why && why !== "BAD_STATE") {
-    const k = failKey({ ok: false, code: why });
+    const k = keyOf({ ok: false, code: why });
     if (k !== "OTHER") return k;
   }
   if (c === "BAD_STATE" || CLOSED.has(c) || CLOSED.has(why)) return "CLOSED";
@@ -32,8 +37,12 @@ export function failKey(r: FailIn): string {
   return DIRECT.has(c) ? c : "OTHER";
 }
 /** ข้อความผลล้ม (แปลแล้ว) — t = useTranslations("agent.portal") */
-export function failText(t: T, r: FailIn): string {
-  const k = failKey(r);
+export function failText(t: T, r: FailIn, payMethod?: string | null): string {
+  const k = failKey(r, payMethod);
   if (k === "RATE_LIMITED") return t("err.RATE_LIMITED", { n: Math.max(1, Math.ceil((r.retryAfterSec ?? 60) / 60)) });
   return t(`err.${k}`);
+}
+/** ปล่อยที่/ถอนคำขอไม่สำเร็จ: รายการเปลี่ยนไปแล้ว (หมดเวลา · ยืนยันแล้ว · ร้านตอบแล้ว) ⇒ ข้อความตรงเหตุ ไม่ใช้ข้อความของการจอง */
+export function releaseFailText(t: T, r: FailIn): string {
+  return r.code === "NOT_FOUND" || r.code === "BAD_STATE" ? t("err.RELEASE_GONE") : failText(t, r);
 }

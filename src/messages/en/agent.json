@@ -388,7 +388,7 @@
       "mineOnly": "Sales and commission count only your own bookings and links",
       "moneyLabel": "Remittance and credit",
       "payNow": "Pay the remittance before each booking",
-      "payNowSub": "This account has no credit — bookings confirm once the shop receives your remittance",
+      "payNowSub": "Bookings confirm once the shop receives your remittance — see payment deadlines under \"To do\"",
       "walletLeft": "Wallet left to book",
       "left": "Left to book",
       "oweDue": "Owed to shop · due {date}",
@@ -432,7 +432,13 @@
       "releaseAsk": "Release {n, plural, one {# held seat} other {# held seats}}?",
       "cancelAsk": "Withdraw the request for {n, plural, one {# seat} other {# seats}}?",
       "releaseBody": "The seats go back on sale right away. This can't be undone",
-      "cancelBody": "The shop won't see this request any more. Ask again if you still need seats"
+      "cancelBody": "The shop won't see this request any more. Ask again if you still need seats",
+      "wallet": "Wallet",
+      "walletSub": "Use it to book for customers right away — top up with the shop",
+      "payWait": "Waiting for your remittance · {n, plural, one {# seat} other {# seats}}",
+      "payBy": "Pay the shop by {when}",
+      "payWaitChip": "To pay",
+      "walletNeg": "Your wallet is below zero — top up with the shop before new bookings"
     },
     "err": {
       "NETWORK": "Couldn't send. Check your connection and try again",
@@ -446,7 +452,7 @@
       "PRICE_INVALID": "The price for this departure isn't ready — contact the shop",
       "CLOSED": "This departure is closed for booking — pick another date or departure",
       "CREDIT_LIMIT": "Not enough credit for this booking — pay your balance or ask the shop for more credit, then try again",
-      "WALLET_INSUFFICIENT": "Not enough in your wallet — top up with the shop and try again",
+      "WALLET_INSUFFICIENT": "Not enough in your wallet — top up with the shop or contact the shop, then try again",
       "OVERDUE": "You have an overdue balance, so the shop paused new bookings — pay the shop first",
       "AGENT_SUSPENDED": "The shop has suspended your agency account — contact the shop",
       "PRICE_CHANGED": "The price changed while you were filling this in — check the new price and confirm again",
@@ -461,7 +467,9 @@
       "IDEMPOTENCY_CONFLICT": "This form was already used for a different booking — start a new form and try again",
       "BUSY": "The system is busy. Try again",
       "UNAVAILABLE": "This can't be done right now — open the portal from your usual link and try again",
-      "OTHER": "That didn't work. Try again"
+      "OTHER": "That didn't work. Try again",
+      "FORM_USED": "This form was already used to book — see the summary, or start a new form to book again",
+      "RELEASE_GONE": "This has already changed (expired, confirmed or answered by the shop) — see the latest status above"
     },
     "book": {
       "title": "Book for a customer",
@@ -527,13 +535,14 @@
       "certShop": "The shop issues the withholding tax certificate",
       "certCheck": "Check withholding tax with your accountant",
       "overdue": "Overdue balance",
-      "payNow": "The shop waits for your remittance of {amount} before confirming (no credit used)",
+      "payNow": "The shop waits for your remittance of {amount} — pay after confirming",
       "walletLeft": "Wallet now",
       "creditLeft": "Credit left now",
       "after": "Left after booking",
       "walletShort": "Not enough in your wallet for this booking",
       "creditShort": "Not enough credit for this booking",
-      "moneyUnknown": "Your credit isn't visible yet — the shop checks it when you confirm"
+      "moneyUnknown": "The shop checks your account balance when you confirm",
+      "creditOver": "This booking goes over your remaining credit — the shop may not accept it"
     },
     "bookf": {
       "cantSell": "Your role can't book",
@@ -580,7 +589,19 @@
       "unavailTitle": "This departure can't be booked any more",
       "ageRange": "Age {min}–{max}",
       "ageMin": "Age {min}+",
-      "ageMax": "Up to age {max}"
+      "ageMax": "Up to age {max}",
+      "needSeat": "Choose at least 1 adult or child (infants travel with an adult)",
+      "blockedBtn": "This departure can't be booked through the portal — see why above",
+      "nowSubWallet": "Paid from wallet",
+      "nowSubPayNow": "Pay the shop after confirming",
+      "nowSubAny": "Confirm right away",
+      "holdSubPayNow": "Nothing to pay yet",
+      "emailBad": "The customer's email isn't valid — fix it or leave it blank",
+      "walletNeed": "This booking needs {need} · wallet has {left} — top up your wallet with the shop",
+      "cutWallet": "Confirming takes {amount} from your wallet",
+      "payNowBar": "After confirming, pay the shop {amount} by its deadline",
+      "cutAny": "To shop {amount}",
+      "holdSubWallet": "Wallet not charged yet"
     },
     "done": {
       "today": "today {time}",
@@ -601,7 +622,9 @@
       "overLimitWarn": "This booking takes you over your credit limit. The shop allows it, but please pay your balance soon",
       "heldNext": "Held seats are under \"To do\" on the summary — contact the shop to confirm with the customer's details before they expire",
       "toHome": "Go to summary",
-      "again": "Make another booking"
+      "again": "Make another booking",
+      "walletLeft": "Wallet left",
+      "payBySummary": "See the payment deadline under \"To do\" on the summary"
     },
     "links": {
       "title": "My sales links",

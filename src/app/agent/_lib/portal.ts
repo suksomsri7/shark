@@ -5,7 +5,7 @@ import { withAgentToken, type AgentReq } from "@/lib/platform/agent-web";
 const KEY_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-";
 /**
  * คีย์ฟอร์มจองแทนลูกค้า (มติ A2.1 รอบ 3 ข้อ 5): สุ่มที่เซิร์ฟเวอร์ตอนเรนเดอร์ฟอร์ม · 22 ตัว [A-Za-z0-9_-] (รูปที่บริการรับ)
- * กดซ้ำ/ดับเบิลคลิก/ย้อนกลับแล้วกดใหม่ด้วยฟอร์มเดิม ⇒ คีย์เดิม ⇒ บริการคืนผลเดิม (ไม่จองซ้ำ) · โหลดหน้าใหม่ = ฟอร์มใหม่ = คีย์ใหม่
+ * อยู่ใน URL (?k=) ของหน้าฟอร์ม: กดซ้ำ/รีเฟรช/ย้อนกลับ/สองแท็บของ URL เดิม ⇒ คีย์เดิม ⇒ บริการคืนผลเดิม (ไม่จองซ้ำ) · แตะรอบจากหน้าที่ว่าง/"จองรายการใหม่" = URL ไม่มี k = คีย์ใหม่
  */
 export function newFormKey(): string {
   const bytes = new Uint8Array(22);
@@ -14,6 +14,9 @@ export function newFormKey(): string {
   for (const b of bytes) s += KEY_ALPHABET[b & 63];
   return s;
 }
+
+/** รูปคีย์ฟอร์มใน URL (?k=) — ตรงกับที่บริการรับ (22 ตัว [A-Za-z0-9_-]) · อื่น ⇒ หน้าออกคีย์ใหม่ */
+export const FORM_KEY_URL_RE = /^[A-Za-z0-9_-]{22}$/;
 
 /** id จาก URL (รูปที่บริการรับ · อื่น ⇒ null ให้หน้าใช้ notFound เดียวกัน) */
 export const idOf = (v: unknown): string | null => (typeof v === "string" && /^[A-Za-z0-9_-]{1,128}$/.test(v) ? v : null);
