@@ -18,8 +18,11 @@ import {
   portalCancelRequest,
   portalConfirm,
   portalHold,
+  portalPaxPrepare,
+  portalPaxSave,
   portalQuote,
   portalRelease,
+  portalSetLogo,
   requestAgentLoginCode,
   selectAgentAccount,
   setTeammateRole,
@@ -404,3 +407,76 @@ function bookOut(r: Rec): PortalBookOut {
     warning: typeof r.warning === "string" ? r.warning : null, duplicated: r.duplicated === true, expiresAt: typeof r.holdExpiresAt === "string" ? r.holdExpiresAt : null,
   };
 }
+
+// ═══════════════ TRIPS A2.2 รอบ b ▸ รายชื่อผู้เดินทาง (เตรียมช่อง · บันทึกทีละคน) · โลโก้บนวอเชอร์ ═══════════════
+// 🔴 รหัสการจองจาก URL ของหน้า (รูปเดียวกับบริการ) · ช่องผู้เดินทางเลือกเฉพาะคีย์ที่รู้จัก · ไม่ส่ง health/guardian/isMinorDeclared/docNumber:null เลย
+// 🔴 คีย์กันซ้ำของการบันทึกมาจากจอ (สุ่มต่อการกดบันทึก) · rev ที่คาดไว้ = rev ที่จอได้จาก portalBooking (บริการตัดสินภายใต้ CAS)
+const CODE_IN_RE = /^[A-Za-z0-9_-]{1,40}$/;
+const IDEM_IN_RE = /^[A-Za-z0-9_-]{8,90}$/;
+const codeIn = (v: unknown): string => (typeof v === "string" && CODE_IN_RE.test(v) ? v : "");
+const PAX_TEXT_KEYS = ["fullName", "nationality", "dob", "sex", "docType", "docNumber", "docExpiry", "phone", "birthPlace", "certLevel", "lastDiveAt", "finSize", "pickupHotel"] as const;
+type PaxFieldsIn = Record<string, string | number | null>;
+/** ช่องผู้เดินทางจากจอ: คีย์ที่รู้จักเท่านั้น · ข้อความ ≤ 200 ตัว · ค่าว่าง ⇒ null (ล้าง) ยกเว้นเลขเอกสาร (ไม่ส่งเลย) · จำนวนครั้งที่ดำ = จำนวนเต็ม */
+function paxFieldsIn(v: unknown): PaxFieldsIn | null {
+  const r = rec(v);
+  const out: PaxFieldsIn = {};
+  for (const k of PAX_TEXT_KEYS) {
+    if (!(k in r)) continue;
+    const x = r[k];
+    if (x === null || x === "") {
+      if (k === "docNumber") continue;
+      out[k] = null;
+      continue;
+    }
+    if (typeof x !== "string" || x.length > 200) return null;
+    out[k] = x;
+  }
+  if ("diveCount" in r) {
+    const x = r.diveCount;
+    if (x === null || x === "") out.diveCount = null;
+    else if (typeof x === "number" && Number.isInteger(x) && x >= 0 && x <= 100_000) out.diveCount = x;
+    else return null;
+  }
+  return Object.keys(out).length ? out : null;
+}
+/** ผลล้มของทางผู้เดินทาง: pass() + rev ล่าสุด (มีคนแก้ก่อน) + รายชื่อช่องที่ผิด */
+type PaxFail = Fail & { rev?: number | null; fields?: string[] };
+const paxFail = (r: Fail & { rev?: unknown; fields?: unknown }): PaxFail => ({
+  ...pass(r),
+  ...(typeof r.rev === "number" || r.rev === null ? { rev: r.rev as number | null } : {}),
+  ...(Array.isArray(r.fields) ? { fields: r.fields.filter((x): x is string => typeof x === "string").slice(0, 20) } : {}),
+});
+
+/** เปิดช่องรายชื่อให้ครบตามที่นั่ง (ทำซ้ำได้ผลเดิม) */
+export const agentPortalPaxPrepareAction = agentAction(async (req, input) => {
+  const i = rec(input);
+  const shop = shopIn(i.shop), code = codeIn(i.code);
+  if (!shop || !code) return { ...BAD };
+  const r = await withAgentToken(req, (t) => portalPaxPrepare(t, { shopSlug: shop, code }));
+  return r.ok ? { ok: true as const, created: r.created } : paxFail(r as Fail);
+});
+
+/** บันทึกผู้เดินทางหนึ่งคน (ผู้เขียน = เอเจนซี่) */
+export const agentPortalPaxSaveAction = agentAction(async (req, input) => {
+  const i = rec(input);
+  const shop = shopIn(i.shop), code = codeIn(i.code), passengerId = idIn(i.passengerId), fields = paxFieldsIn(i.fields);
+  const rev = typeof i.expectedRev === "number" && Number.isInteger(i.expectedRev) && i.expectedRev >= 0 && i.expectedRev <= 2_147_483_647 ? i.expectedRev : -1;
+  const key = typeof i.idempotencyKey === "string" && IDEM_IN_RE.test(i.idempotencyKey) ? i.idempotencyKey : "";
+  if (!shop || !code || !passengerId || !fields || rev < 0 || !key) return { ...BAD };
+  const r = await withAgentToken(req, (t) => portalPaxSave(t, { shopSlug: shop, code, passengerId, expectedRev: rev, idempotencyKey: key, fields }));
+  return r.ok ? { ok: true as const, rev: r.rev, formStatus: r.formStatus } : paxFail(r as Fail);
+});
+
+/** ตั้งโลโก้บนวอเชอร์ (FormData: shop + file) — ชนิด/ขนาดจริงตรวจที่บริการ (ลายเซ็นไฟล์) · ไฟล์ใหญ่เกินมากไม่อ่านเข้าหน่วยความจำ */
+const LOGO_READ_MAX = 1024 * 1024;
+export const agentPortalSetLogoAction = agentAction(async (req, input) => {
+  if (!(input instanceof FormData)) return { ...BAD };
+  const shop = shopIn(input.get("shop"));
+  const file = input.get("file");
+  if (!shop || !(file instanceof File) || file.size === 0) return { ...BAD };
+  if (file.size > LOGO_READ_MAX) return { ok: false as const, code: "VALIDATION" as const, reason: "LOGO_SIZE" };
+  const data = new Uint8Array(await file.arrayBuffer());
+  const contentType = typeof file.type === "string" && file.type ? file.type.slice(0, 100) : "application/octet-stream";
+  const r = await withAgentToken(req, (t) => portalSetLogo(t, { shopSlug: shop, file: { contentType, data } }));
+  return r.ok ? { ok: true as const } : pass(r as Fail);
+});

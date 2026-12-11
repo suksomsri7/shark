@@ -153,7 +153,11 @@ export function PortalBook(p: Props) {
       const input = { shop: p.shop, pax: paxList(), booker: bookerOut(), ...(who.ref.trim() ? { agentRef: who.ref.trim() } : {}), expectedRemitSatang: q.expectedRemitSatang, formKey: p.formKey, departureId: p.departureId };
       const r = (held ? await agentPortalConfirmAction({ ...input, holdId: held }) : await agentPortalBookAction(input)) as (PortalBookOut & { ok: true }) | Fail;
       if (r.ok) {
-        setDone((r as PortalBookOut).status === "REQUESTED" ? { kind: "REQUESTED", qty: seats } : { kind: "BOOKED", r: r as PortalBookOut });
+        const b = r as PortalBookOut;
+        setDone(b.status === "REQUESTED" ? { kind: "REQUESTED", qty: seats } : { kind: "BOOKED", r: b });
+        // A2.2b Q2: ผลที่มีรหัส ⇒ หน้ารายละเอียดของการจอง (รีเฟรช = อ่านด้วยรหัส · ไม่จองซ้ำ) · ป้าย "เพิ่งจอง" จาก ?new=1
+        const code = b.status !== "REQUESTED" ? b.code : null;
+        if (code) router.replace(`/agent/${p.shop}/bookings/${code}?new=1`);
         return;
       }
       const f = r as Fail;

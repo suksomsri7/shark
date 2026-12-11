@@ -87,7 +87,7 @@ function BookAgentBar({ name, shop, locale }: { name: string; shop: string; loca
   return (
     <div data-testid="book-agent-bar" className="border-b bg-[color:var(--color-surface)]">
       <div className="mx-auto flex w-full max-w-[1360px] flex-wrap items-center gap-x-2 gap-y-0.5 px-4 py-2.5 text-sm lg:px-10">
-        <span aria-hidden="true" className="grid h-7 w-7 shrink-0 place-items-center rounded-full border text-[13px] font-semibold text-[color:var(--color-ink-soft)]">
+        <span aria-hidden="true" className="grid h-7 w-7 shrink-0 place-items-center rounded-full border text-sm font-semibold text-[color:var(--color-ink-soft)]">
           {initial}
         </span>
         <span className="min-w-0 break-words">
