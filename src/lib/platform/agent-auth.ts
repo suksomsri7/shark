@@ -705,6 +705,10 @@ async function portalCall<T>(where: string, token: string, input: unknown, meta:
 }
 type PortalPax = { paxTypeId: string; qty: number }[];
 type PortalBooker = { name: string; phone?: string; email?: string };
+// งานเสริมหลังจอ b ▸ ชนิดของฟิลด์อ่านที่เพิ่ม (ให้จอใช้ผ่านไฟล์นี้ไฟล์เดียว · F-AG1) — ค่ามาจากบริการเดิม ตัวห่อส่งต่อทั้งผล ◂
+export type {
+  PortalAvailability, PortalSlot, PortalPaxType, PortalText, PortalTodo, PortalUpcoming, PortalLink, PortalLinkUrls, PortalFail, PortalFailCode, PortalTripsFailCode, PortalHoldCause,
+} from "@/lib/modules/agency/agent-side";
 /** สรุปหน้าแรก (ก) */
 export async function portalHome(token: string, input: { shopSlug: string; period?: "MONTH" | "YEAR" }, meta?: { now?: Date }) {
   return portalCall("portalHome", token, input, meta, portalHomeOf);

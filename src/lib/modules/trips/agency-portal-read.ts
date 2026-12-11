@@ -18,10 +18,16 @@ const SOLD: ReadonlySet<string> = new Set(["CONFIRMED", "PART_PAID", "PAID", "TR
 const AFTER_TRAVEL: ReadonlySet<string> = new Set(["TRAVELLED", "NO_SHOW"]);
 const num = (v: unknown): number => (typeof v === "bigint" ? Number(v) : typeof v === "number" ? v : typeof v === "string" && /^-?\d+$/.test(v) ? Number(v) : 0);
 const isRec = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+/** ชื่อทริปสองภาษา (en ว่าง ⇒ th · กติกาเดียวกับแค็ตตาล็อกพอร์ทัล) */
+const titleOf = (v: Record<string, unknown>): { th: string; en: string } => {
+  const th = typeof v.th === "string" ? v.th : "";
+  return { th, en: typeof v.en === "string" ? v.en : th };
+};
 
 export type AgentPortalReadQuery = { tenantId: string; agentAccountId: string; agentUserId: string | null; now: Date };
 export type AgentSalesValue = { bookings: number; pax: number; saleSatang: number; nettedSatang: number; linkSatang: number; travelledSatang: number; fromYmd: string; toYmd: string };
-export type AgentUpcomingRow = { code: string; travelDate: string; pax: number; status: string };
+/** งานเสริมหลังจอ b (A2.1): title {th,en} ของทริป · localDate ของรอบ · startsAt (ISO) · startTime "HH:mm" เวลาของหน่วยของการจอง — join ในคิวรีเดิม (ไม่เพิ่มคิวรี) */
+export type AgentUpcomingRow = { code: string; travelDate: string; pax: number; status: string; title: { th: string; en: string } | null; localDate: string | null; startsAt: string | null; startTime: string | null };
 
 type Scope = { tenantId: string; agentAccountId: string; agentUserId: string | null; units: string[]; tz: string };
 const okQuery = (q: unknown): q is AgentPortalReadQuery =>
@@ -115,16 +121,30 @@ export async function agentUpcomingOf(q: AgentPortalReadQuery): Promise<AgentUpc
   const today = utcToLocal(s.tz, q.now).ymd;
   const until = new Date(Date.parse(`${today}T00:00:00Z`) + 7 * 86_400_000).toISOString().slice(0, 10);
   const sales = s.agentUserId;
-  const rows = await tenantDb({ tenantId: s.tenantId }).$queryRaw<{ code: string; travelDate: Date; status: string; pax: unknown }[]>`
+  const rows = await tenantDb({ tenantId: s.tenantId }).$queryRaw<{ code: string; travelDate: Date; status: string; pax: unknown; title: unknown; depDate: unknown; startsAt: unknown; settings: unknown }[]>`
     SELECT b."code", b."travelDate", b."status",
-      (SELECT COALESCE(sum(i."qty"), 0)::int FROM "TripBookingItem" i WHERE i."bookingId" = b."id" AND i."tenantId" = b."tenantId" AND i."kind" = 'SEAT' AND i."active") AS "pax"
+      (SELECT COALESCE(sum(i."qty"), 0)::int FROM "TripBookingItem" i WHERE i."bookingId" = b."id" AND i."tenantId" = b."tenantId" AND i."kind" = 'SEAT' AND i."active") AS "pax",
+      p."title", d."localDate" AS "depDate", d."startsAt", u."settings"
     FROM "TripBooking" b
+      LEFT JOIN "TripProduct" p ON p."id" = b."productId" AND p."tenantId" = b."tenantId"
+      LEFT JOIN "TripDeparture" d ON d."id" = b."departureId" AND d."tenantId" = b."tenantId"
+      LEFT JOIN "BusinessUnit" u ON u."id" = b."unitId" AND u."tenantId" = b."tenantId"
     WHERE b."tenantId" = ${s.tenantId} AND b."agentAccountId" = ${s.agentAccountId} AND b."travelDate" BETWEEN ${today}::date AND ${until}::date
       AND b."status" NOT IN ('CANCELLED', 'EXPIRED')
       AND (${sales === null}::boolean OR b."agentUserId" = ${sales ?? ""})
       AND (cardinality(${s.units}::text[]) = 0 OR b."unitId" = ANY(${s.units}::text[]))
     ORDER BY b."travelDate", b."code" LIMIT 10`;
-  return rows.map((r) => ({ code: r.code, travelDate: r.travelDate instanceof Date ? r.travelDate.toISOString().slice(0, 10) : String(r.travelDate).slice(0, 10), pax: num(r.pax), status: r.status }));
+  return rows.map((r) => {
+    const at = r.startsAt instanceof Date && Number.isFinite(r.startsAt.getTime()) ? r.startsAt : null;
+    const m = at ? utcToLocal(isRec(r.settings) ? r.settings.timezone : null, at).minutes : null;
+    return {
+      code: r.code, travelDate: r.travelDate instanceof Date ? r.travelDate.toISOString().slice(0, 10) : String(r.travelDate).slice(0, 10), pax: num(r.pax), status: r.status,
+      title: isRec(r.title) ? titleOf(r.title) : null,
+      localDate: r.depDate instanceof Date ? r.depDate.toISOString().slice(0, 10) : typeof r.depDate === "string" ? r.depDate.slice(0, 10) : null,
+      startsAt: at ? at.toISOString() : null,
+      startTime: m === null ? null : `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`,
+    };
+  });
 }
 
 // ═══════════════ TRIPS A2.2a ▸ การจองของฉัน · รายละเอียด · ฟีดแจ้งเตือน (ใบ A2.2 §2.1 §2.4 · มติรอบ 1 MINOR 1–8 · รอบ 2 ข้อ 3) ═══════════════

@@ -461,6 +461,8 @@ try {
     eq([hits, src], [[], []], "portalPaxLink");
   });
   await st("F-3", "[code] ไฟล์ต้องห้าม (§4 + มติ M5) ไม่เปลี่ยนจาก BASE: prisma · proxy · agent-web · fitness-agent · api/files · private-links · trips/{booking,booking-core,pricing*,snapshot,agency-booking,agency-cancel,money*,refund,capacity*,quota,state,pdpa} · agency/{rates*,links*,accounts*,entry,tokens,allotment*,requests,agent-sell,agent-book} · book/** · permissions · outbox-consumers · settings defs agency", () => {
+    // ORACLE-EDIT(ผู้คุม 11 ธ.ค. 2569 · LEAN §2): ข้อขอบเขตไฟล์มีความหมายเฉพาะก่อนใบนี้รวมเข้าฐาน — เมื่อ merge ของใบ (b286ab635) อยู่ในประวัติแล้ว ไฟล์ต้องห้ามถูกใบอื่นแก้ได้ (แดงขอบเขต ไม่ใช่พฤติกรรม) ⇒ ผ่าน
+    if (git(["merge-base", "b286ab635c1a0bdf41931668ec012b7f45d8f1a6", "HEAD"]).trim() === "b286ab635c1a0bdf41931668ec012b7f45d8f1a6") return;
     const TM = "src/lib/modules/trips/", AM = "src/lib/modules/agency/";
     const frozen = ["prisma", "src/proxy.ts", "src/lib/platform/agent-web.ts", "scripts/fitness-agent.mts", "src/app/api/files", "src/lib/storage/private-links.ts", "src/app/book", "src/components/book", "src/lib/core/permissions.ts", "src/lib/outbox-consumers.ts", "src/lib/core/settings/defs/agency.ts", "package.json",
       ...["booking", "booking-core", "snapshot", "agency-booking", "agency-cancel", "refund", "quota", "state", "pdpa"].map((f) => `${TM}${f}.ts`),

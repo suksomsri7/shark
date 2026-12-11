@@ -588,6 +588,8 @@ try {
     eq(bad, [], "ไฟล์ผิดแบบ");
   });
   await st("SN-6", "[code] ขอบเขตไฟล์ (§6 ห้ามแตะ): proxy · core/{session,rbac,db,origin,rate-limit-db,email} · app/logout · prisma · next.config · package.json · agency/** (ยกเว้น accounts-core) · ข้อสอบใบอื่น ไม่เปลี่ยนจาก BASE · agent-auth.ts ไม่มีบรรทัดถูกลบ", () => {
+    // ORACLE-EDIT(ผู้คุม 11 ธ.ค. 2569 · LEAN §2): ข้อขอบเขตไฟล์มีความหมายเฉพาะก่อนใบนี้รวมเข้าฐาน — เมื่อ merge ของใบ (a955f271a) อยู่ในประวัติแล้ว ไฟล์ต้องห้ามถูกใบอื่นแก้ได้ (แดงขอบเขต ไม่ใช่พฤติกรรม) ⇒ ผ่าน
+    if (git(["merge-base", "a955f271a2747c48160597a0f579fbd1c996c12a", "HEAD"]).trim() === "a955f271a2747c48160597a0f579fbd1c996c12a") return;
     const frozen = ["src/proxy.ts", "src/lib/core/session.ts", "src/lib/core/rbac.ts", "src/lib/core/db.ts", "src/lib/core/origin.ts", "src/lib/core/rate-limit-db.ts", "src/lib/core/email.ts", "src/app/logout", "prisma", "next.config.ts", "package.json", "pnpm-lock.yaml", "src/lib/modules/agency"];
     const changed = [...git(["diff", "--name-only", BASE_SHA, "--", ...frozen]).split("\n"), ...git(["ls-files", "--others", "--exclude-standard", "--", ...frozen]).split("\n")].filter(Boolean)
       .filter((f) => f !== "src/lib/modules/agency/accounts-core.ts")

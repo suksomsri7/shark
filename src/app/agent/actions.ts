@@ -14,12 +14,19 @@ import {
   createTeammateInvite,
   disableTeammate,
   eraseTeammate,
+  portalBook,
+  portalCancelRequest,
+  portalConfirm,
+  portalHold,
+  portalQuote,
+  portalRelease,
   requestAgentLoginCode,
   selectAgentAccount,
   setTeammateRole,
   verifyAgentLoginCode,
 } from "@/lib/platform/agent-auth";
 import {
+  type AgentReq,
   agentAction,
   agentPublicAction,
   agentWebMeta,
@@ -234,3 +241,166 @@ export const agentSetLocaleAction = agentPublicAction(async (_ctx, input) => {
   const r = await setUiLocaleAction({ locale: str(rec(input).locale, 4) });
   return r.ok ? { ok: true as const } : { ok: false as const, code: "VALIDATION" };
 });
+
+// ═══════════════ TRIPS A2.1 รอบ b ▸ จองแทนลูกค้าในพอร์ทัลมือถือ ═══════════════
+// 🔴 ร้าน = ชื่อย่อจาก path ของหน้าที่ผ่าน requireAgentShop (ส่งมาเป็นข้อความ) — บริการ portal* ตรวจซ้ำทุกคำขอว่าเป็นร้านของบัญชีนี้ (ไม่ใช่ ⇒ NOT_FOUND) ·
+//    รหัสรอบ/hold ของร้านอื่นที่ส่งผ่านชื่อย่อร้านนี้ ⇒ NOT_FOUND (ขอบเขตบังคับในบริการ)
+// 🔴 ไม่รับ now/deps/meta/scope/ช่องทาง/รหัสบัญชีจากลูกข่าย — เลือกเฉพาะคีย์ที่รู้จัก · คีย์ฟอร์มต้องเป็นรูปที่หน้าสุ่มให้ (22 ตัว) ·
+//    ยอดส่งร้านที่คาดไว้ = ตัวเลขจาก portalQuote ที่จอแสดง (บริการตัดสิน PRICE_CHANGED ใต้ล็อก)
+// 🔴 ผลที่ส่งให้จอ = ช่องที่จอใช้เท่านั้น (ไม่มีข้อความดิบของบริการ — จอแปลจากรหัส)
+const FORM_KEY_RE = /^[A-Za-z0-9_-]{22}$/;
+const ID_RE = /^[A-Za-z0-9_-]{1,128}$/;
+const idIn = (v: unknown): string => (typeof v === "string" && ID_RE.test(v) ? v : "");
+const shopIn = (v: unknown): string => (typeof v === "string" && /^[A-Za-z0-9_-]{1,80}$/.test(v) ? v : "");
+type PaxIn = { paxTypeId: string; qty: number }[];
+/** ผู้เดินทางตามประเภท: ≤ 20 แถว · จำนวน 1–500 · ประเภทซ้ำ/ผิดรูป ⇒ null */
+function paxIn(v: unknown): PaxIn | null {
+  if (!Array.isArray(v) || v.length < 1 || v.length > 20) return null;
+  const out: PaxIn = [];
+  for (const x of v) {
+    const r = rec(x);
+    const id = idIn(r.paxTypeId);
+    const qty = r.qty;
+    if (!id || typeof qty !== "number" || !Number.isInteger(qty) || qty < 1 || qty > 500 || out.some((o) => o.paxTypeId === id)) return null;
+    out.push({ paxTypeId: id, qty });
+  }
+  return out;
+}
+type BookerIn = { name: string; phone?: string; email?: string };
+function bookerIn(v: unknown): BookerIn | null {
+  const r = rec(v);
+  const name = str(r.name, 120).trim();
+  if (!name) return null;
+  const b: BookerIn = { name };
+  const phone = opt(r.phone, 40);
+  const email = opt(r.email, 200);
+  if (phone) b.phone = phone;
+  if (email) b.email = email;
+  return b;
+}
+const remitIn = (v: unknown): number | null => (typeof v === "number" && Number.isSafeInteger(v) && v >= 0 && v <= 2_147_483_647 ? v : null);
+const BAD = { ok: false as const, code: "VALIDATION" as const, reason: "BAD_INPUT" };
+/** ผลล้มของพอร์ทัล: pass() + cause ของทางถือ (SOLD_OUT · HOLD_LIMIT · QUOTA · CLOSED) ถ้าบริการส่งมา */
+type PFail = Fail & { cause?: string };
+const pfail = (r: Fail & { cause?: unknown }): PFail => ({ ...pass(r), ...(typeof r.cause === "string" ? { cause: r.cause } : {}) });
+
+type Num = number | null;
+/** "3 ตัวเลข" + บรรทัดย่อย — คัดช่องจากผล portalQuote (รายการช่องอนุญาต · ไม่ส่งทั้งก้อน) */
+export type PortalNumbers = {
+  collectFromCustomerSatang: Num; remitToShopSatang: Num; agentEarnsSatang: Num; commissionSatang: Num; commissionVatSatang: number; whtSatang: number; whtGrossUp: boolean;
+  whtRemitter: string; passThroughSatang: number; mode: string | null; rateBp: Num; fixedSatang: Num; payMethod: string | null; creditLeftSatang: Num; creditLeftAfterSatang: Num;
+  overdue: boolean; bookable: boolean; blockReason: string | null; warnings: string[];
+};
+const nOrNull = (v: unknown): Num => (typeof v === "number" && Number.isSafeInteger(v) ? v : null);
+const nOr0 = (v: unknown): number => (typeof v === "number" && Number.isSafeInteger(v) ? v : 0);
+const sOrNull = (v: unknown): string | null => (typeof v === "string" ? v : null);
+function numbersOut(v: unknown): PortalNumbers {
+  const n = rec(v);
+  return {
+    collectFromCustomerSatang: nOrNull(n.collectFromCustomerSatang), remitToShopSatang: nOrNull(n.remitToShopSatang), agentEarnsSatang: nOrNull(n.agentEarnsSatang), commissionSatang: nOrNull(n.commissionSatang),
+    commissionVatSatang: nOr0(n.commissionVatSatang), whtSatang: nOr0(n.whtSatang), whtGrossUp: n.whtGrossUp === true, whtRemitter: typeof n.whtRemitter === "string" ? n.whtRemitter : "NONE",
+    passThroughSatang: nOr0(n.passThroughSatang), mode: sOrNull(n.mode), rateBp: nOrNull(n.rateBp), fixedSatang: nOrNull(n.fixedSatang), payMethod: sOrNull(n.payMethod),
+    creditLeftSatang: nOrNull(n.creditLeftSatang), creditLeftAfterSatang: nOrNull(n.creditLeftAfterSatang), overdue: n.overdue === true, bookable: n.bookable === true,
+    blockReason: sOrNull(n.blockReason), warnings: Array.isArray(n.warnings) ? n.warnings.filter((w): w is string => typeof w === "string") : [],
+  };
+}
+export type PortalQuoteOut = { ok: true; numbers: PortalNumbers; expectedRemitSatang: Num; bookable: boolean; blockReason: string | null; canSell: boolean; requestFirst: boolean; agentLeft: number };
+function quoteOut(r: Rec): PortalQuoteOut {
+  const n = numbersOut(r.numbers);
+  return { ok: true, numbers: n, expectedRemitSatang: nOrNull(r.expectedRemitSatang), bookable: r.bookable === true, blockReason: sOrNull(r.blockReason), canSell: r.canSell === true, requestFirst: r.requestFirst === true, agentLeft: nOr0(r.agentLeft) };
+}
+/** ผลการจองที่จอใช้ */
+export type PortalBookOut = { ok: true; status: string; code: string | null; remitSatang: Num; creditLeftSatang: Num; warning: string | null; duplicated: boolean; expiresAt: string | null };
+
+/** ดูราคา (3 ตัวเลข + วงเงินก่อน/หลังจอง) — ไม่ถือ ไม่เขียนฐาน */
+export const agentPortalQuoteAction = agentAction(async (req, input) => {
+  const i = rec(input);
+  const shop = shopIn(i.shop), departureId = idIn(i.departureId), pax = paxIn(i.pax);
+  if (!shop || !departureId || !pax) return { ...BAD };
+  const r = await withAgentToken(req, (t) => portalQuote(t, { shopSlug: shop, departureId, pax }));
+  return r.ok ? quoteOut(r as unknown as Rec) : pfail(r);
+});
+
+/**
+ * จองแทนลูกค้า "ยืนยันเลย" = ถือ → ยืนยัน ในคำขอเดียว (คีย์ฟอร์มเดิม ⇒ ผลเดิม) ·
+ * ยืนยันไม่ผ่านหลังถือแล้ว ⇒ ผลล้ม + hold (ที่ยังถืออยู่) · ราคาเปลี่ยน ⇒ แนบใบเสนอราคาใหม่ให้จอแสดงและขอให้ยืนยันอีกครั้ง (ไม่ยืนยันเงียบ)
+ */
+export const agentPortalBookAction = agentAction(async (req, input) => {
+  const i = rec(input);
+  const shop = shopIn(i.shop), departureId = idIn(i.departureId), pax = paxIn(i.pax), booker = bookerIn(i.booker), remit = remitIn(i.expectedRemitSatang);
+  const formKey = typeof i.formKey === "string" && FORM_KEY_RE.test(i.formKey) ? i.formKey : "";
+  if (!shop || !departureId || !pax || !booker || remit === null || !formKey) return { ...BAD };
+  const agentRef = opt(i.agentRef, 64);
+  const r = await withAgentToken(req, (t) => portalBook(t, { shopSlug: shop, departureId, pax, booker, ...(agentRef ? { agentRef } : {}), expectedRemitSatang: remit, formKey }));
+  if (r.ok) return bookOut(r as unknown as Rec);
+  const f = r as unknown as Rec;
+  const holdId = typeof f.holdId === "string" ? f.holdId : undefined;
+  const out: PFail & { holdId?: string; quote?: PortalQuoteOut } = { ...pfail(r), ...(holdId ? { holdId } : {}) };
+  return withFreshQuote(req, out, shop, departureId, pax);
+});
+
+/**
+ * ผลล้มที่เกี่ยวกับเงิน (ราคาเปลี่ยน · วงเงิน/กระเป๋าไม่พอ · ยอดค้างเลยกำหนด) ⇒ แนบใบเสนอราคาสดของบริการ (ตัวเลขและวงเงินล่าสุด) ·
+ * จอใช้ใบนี้แทนใบเดิมทุกกรณี — ไม่ถอยกลับไปตัวเลขเก่า (รอบแก้ F1)
+ */
+const MONEY_FAILS = new Set(["PRICE_CHANGED", "CREDIT_LIMIT", "WALLET_INSUFFICIENT", "OVERDUE"]);
+async function withFreshQuote<T extends PFail & { quote?: PortalQuoteOut }>(req: AgentReq, out: T, shop: string, departureId: string, pax: PaxIn): Promise<T> {
+  if (!MONEY_FAILS.has(out.code)) return out;
+  const q = await withAgentToken(req, (t) => portalQuote(t, { shopSlug: shop, departureId, pax }));
+  if (q.ok) out.quote = quoteOut(q as unknown as Rec);
+  return out;
+}
+
+/** ยืนยัน hold ที่ถืออยู่ (หลังราคาเปลี่ยน/วงเงินไม่พอแล้วแก้ไขได้) — คีย์ฟอร์มเดิม ⇒ ผลเดิม */
+export const agentPortalConfirmAction = agentAction(async (req, input) => {
+  const i = rec(input);
+  const shop = shopIn(i.shop), holdId = idIn(i.holdId), pax = paxIn(i.pax), booker = bookerIn(i.booker), remit = remitIn(i.expectedRemitSatang);
+  const formKey = typeof i.formKey === "string" && FORM_KEY_RE.test(i.formKey) ? i.formKey : "";
+  if (!shop || !holdId || !pax || !booker || remit === null || !formKey) return { ...BAD };
+  const agentRef = opt(i.agentRef, 64);
+  const r = await withAgentToken(req, (t) => portalConfirm(t, { shopSlug: shop, holdId, pax, booker, ...(agentRef ? { agentRef } : {}), expectedRemitSatang: remit, formKey }));
+  if (r.ok) return bookOut(r as unknown as Rec);
+  // รอบแก้ F1: ราคาเปลี่ยนอีกครั้ง/วงเงินไม่พอหลังยืนยันซ้ำ ⇒ ใบเสนอราคาสด (รอบ = departureId ของฟอร์ม · บริการตรวจขอบเขตเอง)
+  const departureId = idIn(i.departureId);
+  const out: PFail & { holdId?: string; quote?: PortalQuoteOut } = { ...pfail(r), holdId };
+  return departureId ? withFreshQuote(req, out, shop, departureId, pax) : out;
+});
+
+/** ถือที่ไว้ก่อน (ยังไม่ตัดวงเงิน) / ส่งคำขอ (สินค้าต้องขอก่อน) — จำนวนที่นั่ง · คีย์ฟอร์มเดิม ⇒ hold เดิม */
+export const agentPortalHoldAction = agentAction(async (req, input) => {
+  const i = rec(input);
+  const shop = shopIn(i.shop), departureId = idIn(i.departureId);
+  const qty = typeof i.qty === "number" && Number.isInteger(i.qty) && i.qty >= 1 && i.qty <= 50 ? i.qty : 0;
+  const formKey = typeof i.formKey === "string" && FORM_KEY_RE.test(i.formKey) ? i.formKey : "";
+  if (!shop || !departureId || !qty || !formKey) return { ...BAD };
+  const r = await withAgentToken(req, (t) => portalHold(t, { shopSlug: shop, departureId, qty, formKey }));
+  if (!r.ok) return pfail(r);
+  // คีย์ฟอร์มเดิมแต่ที่ถือนั้นถูกใช้/หมดเวลา/ปล่อยไปแล้ว (เช่นรีเฟรชหลังจอง) ⇒ ไม่ใช่ "ถือแล้ว" — ให้จอเริ่มฟอร์มใหม่
+  if (r.status !== "HELD" && r.status !== "REQUESTED") return { ok: false as const, code: "FORM_USED", reason: String(r.status) };
+  return { ok: true as const, status: r.status, holdId: r.holdId, expiresAt: r.expiresAt, requested: r.status === "REQUESTED" };
+});
+
+/** ปล่อยที่ที่ถือไว้ */
+export const agentPortalReleaseAction = agentAction(async (req, input) => {
+  const i = rec(input);
+  const shop = shopIn(i.shop), holdId = idIn(i.holdId);
+  if (!shop || !holdId) return { ...BAD };
+  const r = await withAgentToken(req, (t) => portalRelease(t, { shopSlug: shop, holdId }));
+  return r.ok ? { ok: true as const } : pfail(r as Fail);
+});
+
+/** ถอนคำขอ "ต้องขอก่อน" ที่ร้านยังไม่ตอบ */
+export const agentPortalCancelRequestAction = agentAction(async (req, input) => {
+  const i = rec(input);
+  const shop = shopIn(i.shop), requestId = idIn(i.requestId);
+  if (!shop || !requestId) return { ...BAD };
+  const r = await withAgentToken(req, (t) => portalCancelRequest(t, { shopSlug: shop, requestId }));
+  return r.ok ? { ok: true as const } : pfail(r as Fail);
+});
+
+function bookOut(r: Rec): PortalBookOut {
+  return {
+    ok: true, status: typeof r.status === "string" ? r.status : "", code: typeof r.code === "string" ? r.code : null, remitSatang: nOrNull(r.remitSatang), creditLeftSatang: nOrNull(r.creditLeftSatang),
+    warning: typeof r.warning === "string" ? r.warning : null, duplicated: r.duplicated === true, expiresAt: typeof r.holdExpiresAt === "string" ? r.holdExpiresAt : null,
+  };
+}

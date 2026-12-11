@@ -8,6 +8,7 @@
 // 🔴 ไฟล์บริสุทธิ์: ไม่ import ฐาน/ค่าตั้ง/บริการ (import type เท่านั้น)
 // ─────────────────────────────────────────────────────────────
 import type { PricedQuote } from "@/lib/modules/trips";
+import type { AgencyErrorCode, AgencyFail } from "./accounts-core";
 import type { AgentRole } from "./identity-core";
 
 /** ขอบเขตของคำขอพอร์ทัล: ร้านใน URL × บัญชีของตัวตนผู้ใช้ที่ร้านนั้น × สมาชิก active (agent-auth สร้างจาก session + agentScope เท่านั้น) */
@@ -122,6 +123,40 @@ export function seatsOf(quote: PricedQuote): number {
   return quote.items.filter((i) => i.kind === "SEAT" && i.usesCapacity).reduce((s, i) => s + int(i.qty), 0);
 }
 
+// ═══════════════ งานเสริมหลังจอ b (เพิ่มฟิลด์อ่านอย่างเดียว · ไม่มีสูตรเงิน) ═══════════════
+/** ข้อความสองภาษา (title/label JSON ของร้าน · en ว่าง ⇒ th — กติกาเดียวกับแค็ตตาล็อก) */
+export type PortalText = { th: string; en: string };
+export function portalTextOf(v: unknown): PortalText {
+  const r = typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
+  const th = r && typeof r.th === "string" ? r.th : "";
+  return { th, en: r && typeof r.en === "string" ? r.en : th };
+}
+/** นาทีจากเที่ยงคืน (เวลาร้าน) ⇒ "HH:mm" */
+export const portalHhmm = (minutes: number): string => `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
+
+/** ประเภทผู้เดินทางที่ขายได้ของสินค้า (active · เรียงตามร้านตั้ง) — paxTypeId ชุดเดียวกับที่ portalQuote/portalBook/portalConfirm รับ */
+export type PortalPaxType = { paxTypeId: string; label: PortalText; countsCapacity: boolean; minAge: number | null; maxAge: number | null };
+
+/** รหัสผลล้มของ trips ที่ตัวห่อส่งผ่าน (failOfTrips — ไม่อยู่ใน AGENCY_ERROR_CODES) · ชนิดเท่านั้น ค่าเดิมทุกไบต์ */
+export type PortalTripsFailCode =
+  | "PRICE_CHANGED" | "CREDIT_LIMIT" | "WALLET_INSUFFICIENT" | "OVERDUE" | "AGENT_SUSPENDED" | "HOLD_EXPIRED" | "SLOT_CLOSED" | "AGENT_STOP_SELL" | "REQUIRES_APPROVAL"
+  | "QUOTA" | "HOLD_LIMIT" | "SOLD_OUT" | "CUTOFF_PASSED" | "CURRENCY_NOT_ALLOWED" | "BELOW_MIN_SELL_PRICE" | "MARKUP_OVER_CAP";
+export type PortalFailCode = AgencyErrorCode | PortalTripsFailCode;
+/** เหตุของการถือไม่สำเร็จ (ทางถือส่ง BAD_STATE + reason = รหัส trips) — จอแยกได้โดยไม่อ่าน reason */
+export type PortalHoldCause = "SOLD_OUT" | "HOLD_LIMIT" | "QUOTA" | "CLOSED";
+/** ผลล้มของตัวห่อพอร์ทัล: AgencyFail + รหัสของ trips ในชนิด · holdId (ยืนยันล้มหลังถือ) · cause (ทางถือ) */
+export type PortalFail = Omit<AgencyFail, "code"> & { code: PortalFailCode; holdId?: string; cause?: PortalHoldCause };
+const HOLD_CAUSE: ReadonlyMap<string, PortalHoldCause> = new Map<string, PortalHoldCause>([
+  ["SOLD_OUT", "SOLD_OUT"],
+  ["HOLD_LIMIT", "HOLD_LIMIT"], ["AGENT_SEATS_CAP", "HOLD_LIMIT"], ["PUBLIC_UNPAID_SHARE", "HOLD_LIMIT"],
+  ["QUOTA", "QUOTA"], ["QUOTA_ONLY", "QUOTA"],
+  ["SLOT_CLOSED", "CLOSED"], ["AGENT_STOP_SELL", "CLOSED"], ["CUTOFF_PASSED", "CLOSED"], ["CUTOFF", "CLOSED"], ["STARTED", "CLOSED"],
+]);
+/** ผลล้มของทางถือ ⇒ เติม cause (เฉพาะ BAD_STATE ที่ reason เป็นรหัส trips ที่รู้จัก) · ช่องเดิมทุกช่องคงค่า · อื่น ⇒ คืนตัวเดิม */
+export function withHoldCause<T extends { ok: false; code: string; reason?: string }>(f: T): T & { cause?: PortalHoldCause } {
+  const c = f.code === "BAD_STATE" && f.reason ? HOLD_CAUSE.get(f.reason) : undefined;
+  return c ? { ...f, cause: c } : f;
+}
 // ═══════════════ TRIPS A2.2a ▸ VM บริสุทธิ์ของ "การจองของฉัน" · วอเชอร์ฉบับเอเจนซี่ · ฟีด (ใบ A2.2 §2.1 §2.3 §2.4 · SN-1 SN-5 SN-6) ═══════════════
 // 🔴 อ็อบเจ็กต์ใหม่จากรายการช่องอนุญาตเท่านั้น (ห้าม spread แถวฐาน) · วอเชอร์ไม่มีช่อง/ค่าเงินใด ๆ (ไม่ใช่ซ่อนด้วย CSS · OQ-A22-1)
 // 🔴 ไม่มี id ภายใน (ใช้ code + passengerId) · ไม่มีชื่อ/เบอร์ผู้จอง (OQ-A22-9) · ไม่มี cancelReason
