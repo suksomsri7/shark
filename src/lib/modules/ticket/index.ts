@@ -7,4 +7,6 @@
 export { ticketSellable, sellView, sessionCounters } from "./sellable-impl";
 export type { TicketSellView, TicketSessionCounters } from "./sellable-impl";
 export { expireHolds } from "./jobs";
+export { setChannelQuota } from "./sessions"; // TRIPS K1.2 a1 ◂
+export type { SetChannelQuotaResult, ChannelQuotaRow } from "./sessions";
 export type { ExpireHoldsOpts, ExpireHoldsResult } from "./jobs";

@@ -34,6 +34,7 @@ model TicketEvent {
   venue         String?
   coverImageUrl String?
   nameEn        String? // K1.1 · ชื่ออังกฤษ (CC §B.3 M-15)
+  saleMode      String    @default("SESSION") // K1.2 · SESSION | OPEN_DATED (ตรวจด้วย zod ในบริการ · ใช้จริง a3)
   startAt       DateTime
   endAt         DateTime?
   status        TicketEventStatus @default(DRAFT)
@@ -61,6 +62,8 @@ model TicketType {
 
   name        String // "บัตรทั่วไป", "VIP"
   nameEn      String? // K1.1 · ชื่ออังกฤษ (CC §B.3 M-15)
+  validDays   Int? // K1.2 · ตั๋วไม่ระบุวัน: ใช้ได้กี่วันนับจากวันซื้อ (null = ทั้งช่วง · a3)
+  maxEntries  Int      @default(1) // K1.2 · เข้าได้กี่ครั้งต่อใบ (a3)
   description String?
   priceSatang Int      @default(0)
   quota       Int      @default(0) // จำนวนที่ขายได้ทั้งหมด
@@ -174,6 +177,8 @@ model TicketAdmission {
 //    CHECK (อยู่ในบรรทัด CREATE TABLE IF NOT EXISTS): TicketSession_status_check · TicketSession_counters_check (sold/held/reserved/capacity ≥ 0)
 //      TicketChannelQuota_counters_check (sold/held ≥ 0) · TicketHold_status_check · TicketBatch_status_check · TicketBatch_counters_check · TicketScan_result_check
 //    ฟังก์ชัน ticket_v2_i1(tenant, unit, session, type) = สูตรตัวนับ I-1 ตัวเดียว (backfill · สร้างแถวตอนขาย · ตัวอ่าน — มติ 2.1)
+//    K1.2 (migration ticket_k12): ticket_v2_qgroup(ch) = กลุ่มช่องทาง 4 กลุ่ม · ticket_v2_i1c(tenant, unit, session, type|null, group) = สูตรแถวช่องทาง
+//      แถวช่องทางของ TicketChannelQuota ใช้ชื่อกลุ่มเท่านั้น: "*" | WEB | COUNTER | AGENT_PORTAL | OTA
 
 /// รอบของอีเวนต์ (K1.1 = 1 รอบเริ่มต้นต่ออีเวนต์ · startsAt = TicketEvent.startAt) · ตัวนับยอดรวม (ชั้นล็อก 1a)
 model TicketSession {
