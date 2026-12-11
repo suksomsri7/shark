@@ -129,12 +129,13 @@ const AUTH_FILE = "src/lib/platform/agent-auth.ts", SIDE_FILE = "src/lib/modules
 const NEW_FNS = ["portalBookings", "portalBooking", "portalPaxPrepare", "portalPaxSave", "portalVoucher", "portalLogo", "portalSetLogo", "portalAlerts"] as const;
 type NewFn = (typeof NEW_FNS)[number];
 const AGENT_HEALTH: Record<string, string> = { NOT_COLLECTED: "NOT_REQUIRED", MISSING: "MISSING", PROVIDED: "PROVIDED", DECLINED: "PROVIDED", WITHDRAWN: "MISSING", GUARDIAN_REQUIRED: "MISSING", PURGED: "NOT_REQUIRED" };
-const ROW_KEYS = ["code", "agentRef", "product", "travelDate", "timeText", "pax", "status", "namesMissing", "holdExpiresAt", "leadName"];
-const DETAIL_KEYS = [...ROW_KEYS, "lines", "remitSatang", "commissionSatang", "payMethod", "shopContact", "passengers", "slotsMissing", "voucherReady", "cancel", "ok"];
-const PAX_FULL = ["passengerId", "rev", "view", "editable", "fullName", "nationality", "sex", "dob", "docType", "docMasked", "docExpiry", "phone", "pickupHotel", "finSize", "certLevel", "diveCount", "isMinor", "formStatus", "missing", "fixReason", "health", "waiver", "documents"];
+// ORACLE-EDIT A2.2b (ผู้เขียนข้อสอบ · มติผู้คุมรอบ 4 Q10): คีย์ใหม่ที่อนุญาต — แถวรายการ bookedAt payMethod (D2 D12) · รายละเอียด tz fields departureCancelled (D1 D5 D7) · มุมมองเต็ม birthPlace lastDiveAt (D5) · ฟีด tz-ไม่มี/titles (D4) · วอเชอร์ guests[].label (D3)
+const ROW_KEYS = ["code", "agentRef", "product", "travelDate", "timeText", "pax", "status", "namesMissing", "holdExpiresAt", "leadName", "bookedAt", "payMethod"];
+const DETAIL_KEYS = [...ROW_KEYS, "tz", "fields", "departureCancelled", "lines", "remitSatang", "commissionSatang", "payMethod", "shopContact", "passengers", "slotsMissing", "voucherReady", "cancel", "ok"];
+const PAX_FULL = ["passengerId", "rev", "view", "editable", "fullName", "nationality", "sex", "dob", "docType", "docMasked", "docExpiry", "phone", "pickupHotel", "finSize", "certLevel", "diveCount", "isMinor", "formStatus", "missing", "fixReason", "health", "waiver", "documents", "birthPlace", "lastDiveAt" /* ORACLE-EDIT A2.2b (D5 · FULL เท่านั้น) */];
 const PAX_LIMITED = ["editable", "formStatus", "fullName", "missing", "passengerId", "pickupHotel", "rev", "view"];
 const VOUCHER_KEYS = ["brand", "agentRef", "code", "product", "date", "timeText", "guests", "leadName", "pickup", "included", "operatedBy", "contact", "qr", "state"];
-const ALERT_KEYS = ["kind", "code", "at", "title", "travelDate"];
+const ALERT_KEYS = ["kind", "code", "at", "title", "travelDate", "titles" /* ORACLE-EDIT A2.2b (D4) */];
 const FORBIDDEN_KEYS = ["policySnapshot", "priceTrace", "refId", "rateSource", "priceSource", "cost", "costSatang", "grossSatang", "payable", "payableSatang", "cancelReason", "salesStaffId", "createdById", "bookerPartyId",
   "agentUserId", "identityId", "tenantId", "agentAccountId", "bookingId", "departureId", "productId", "unitId", "itemId", "id", "docNumber", "docNumberEnc", "guardian", "guardianConsent", "identityVerified", "allergies", "conditions", "fileId", "url", "answers", "waiverEvidence", "memberId", "logoFileId"];
 
@@ -249,7 +250,16 @@ try {
   };
   const deepKeys = (v: unknown, out: string[] = []): string[] => { if (Array.isArray(v)) v.forEach((x) => deepKeys(x, out)); else { const o = asRec(v); if (o) for (const [k0, x] of Object.entries(o)) { out.push(k0); deepKeys(x, out); } } return out; };
   const deepLeaves = (v: unknown, out: (string | number)[] = []): (string | number)[] => { if (typeof v === "string" || typeof v === "number") out.push(v); else if (Array.isArray(v)) v.forEach((x) => deepLeaves(x, out)); else { const o = asRec(v); if (o) for (const x of Object.values(o)) deepLeaves(x, out); } return out; };
-  const forbiddenIn = (v: unknown) => [...new Set(deepKeys(v).filter((k0) => FORBIDDEN_KEYS.includes(k0)))];
+  // ORACLE-EDIT A2.2b (มติรอบ 4 D5): ยกเว้นเฉพาะ "คีย์ชื่อช่องภายในอ็อบเจกต์ `fields` ที่ค่าเป็น OPTIONAL/REQUIRED" (สเปกช่อง) — คีย์ต้องห้ามที่อื่น/ค่าอื่นยังถูกจับ (ตัวควบคุม PC-4)
+  const SPEC_VAL = new Set(["OPTIONAL", "REQUIRED"]);
+  const keysForScan = (v: unknown, out: string[] = []): string[] => {
+    if (Array.isArray(v)) v.forEach((x) => keysForScan(x, out));
+    else { const o = asRec(v); if (o) for (const [k0, x] of Object.entries(o)) {
+      if (k0 === "fields" && asRec(x)) { for (const [fk, fv] of Object.entries(asRec(x) ?? {})) { if (!(typeof fv === "string" && SPEC_VAL.has(fv))) out.push(fk); keysForScan(fv, out); } out.push(k0); continue; }
+      out.push(k0); keysForScan(x, out); } }
+    return out;
+  };
+  const forbiddenIn = (v: unknown) => [...new Set(keysForScan(v).filter((k0) => FORBIDDEN_KEYS.includes(k0)))];
   const OUT: { fn: NewFn; r: Rec; who: string }[] = [];
 
   // ═══════════════ PC-1 ═══════════════
@@ -260,6 +270,10 @@ try {
     eq([remitOf(1), remitOf(2), remitOf(6), remitOf(7)], [359_075, 718_150, 2_154_450, 2_513_525], "เลขคิดมือ");
   });
 
+  await st("PC-4", "[pure] ORACLE-EDIT A2.2b ตัวควบคุมตัวสแกนคีย์ต้องห้าม: fields{docNumber:REQUIRED} ไม่นับ · fields{docNumber:<เลขจริง>} นับ · docNumber นอก fields นับ · fields ซ้อนใน passengers[] ที่มี docNumber เลขจริงนับ", () => {
+    eq([forbiddenIn({ fields: { docNumber: "REQUIRED", allergies: "OPTIONAL" } }), forbiddenIn({ fields: { docNumber: "AB1234567" } }), forbiddenIn({ x: { docNumber: "REQUIRED" } }), forbiddenIn({ passengers: [{ docNumber: "QX1" }], fields: { phone: "OPTIONAL" } })],
+      [[], ["docNumber"], ["docNumber"], ["docNumber"]], "ตัวสแกน");
+  });
   // ═══════════════ ฟิกซ์เจอร์ ═══════════════
   const tA = rid("ta"), tB = rid("tb"), uA = rid("ua"), uB = rid("ub");
   const SA = `${SLUG}${STAMP}-a`, SB = `${SLUG}${STAMP}-b`;
@@ -986,7 +1000,7 @@ try {
 
   await st("V-6", "[service] เนื้อวอเชอร์: guests = [{paxType, qty}] (ผู้ใหญ่ 2) · included เป็นอาร์เรย์ · ไม่มีชื่อ/เบอร์ผู้จอง · ไม่มีคีย์ต้องห้าม", async () => {
     needP("portalVoucher"); needFx(); const r = await pin("portalVoucher", "KA", { code: BC.main }); const v = R(r.voucher);
-    eq([asArr(v.guests).map((g) => [Object.keys(g).sort().join(","), num(g.qty)]), Array.isArray(v.included), /Jonas|Weber|812345678/.test(JSON.stringify(r)), forbiddenIn(r)], [[["paxType,qty", 2]], true, false, []], "เนื้อ");
+    eq([asArr(v.guests).map((g) => [Object.keys(g).sort().join(","), num(g.qty)]), Array.isArray(v.included), /Jonas|Weber|812345678/.test(JSON.stringify(r)), forbiddenIn(r)], [[["label,paxType,qty", 2]], true, false, []] /* ORACLE-EDIT A2.2b (D3 label) */, "เนื้อ");
   });
   await st("V-7", "[service] ผู้ใช้สองร้าน: วอเชอร์ของร้าน B ผ่าน slug B ⇒ VALID · qr ผูกร้าน B (= bookVoucherQrPayload(tB, code) ≠ ของ tA) · operatedBy = ชื่อร้าน B", async () => {
     needP("portalVoucher"); needFx(); const v = R((await pin("portalVoucher", "KAB", { code: BC.b }, "own", SB)).voucher); const f = fnOf(BOOKM, "bookVoucherQrPayload", "platform/trips-book");

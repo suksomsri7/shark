@@ -304,12 +304,15 @@ try {
     needFx(); const { items } = await walk("KA", rangeA()); const row = items.find((x) => x.code === BC.main) ?? {}; need(row, "bookedAt", "แถวรายการ");
     const ca = (await q<{ c: Date }>(`SELECT "createdAt" AS c FROM "TripBooking" WHERE id = $1`, [B.main]))[0]?.c;
     const hold = items.find((x) => !x.code);
-    eq([Date.parse(String(row.bookedAt)), ca?.getTime(), hold ? hold.bookedAt ?? "ไม่มีช่อง" : null], [ca?.getTime(), ca?.getTime(), null], "bookedAt");
+    ok(hold, "ไม่มีแถวถือที่ในรายการ (ฟิกซ์เจอร์)");
+    // ORACLE-EDIT r1: เดิม `hold.bookedAt ?? "ไม่มีช่อง"` กลืน null ที่ถูก (OC-B2) — ตรวจว่ามีคีย์และค่าเป็น null
+    eq([Date.parse(String(row.bookedAt)), ca?.getTime(), has(hold, "bookedAt") ? hold.bookedAt : "ไม่มีช่อง"], [ca?.getTime(), ca?.getTime(), null], "bookedAt");
   });
   await st("K-2", "[service] payMethod ของแถวการจอง = TripBooking.payMethod (main CREDIT · mv PAY_NOW) · แถวถือที่ ⇒ null · ค่าเป็นชื่อวิธี ไม่ใช่เงิน", async () => {
     needFx(); const { items } = await walk("KA", rangeA()); const m = items.find((x) => x.code === BC.main) ?? {}, v = items.find((x) => x.code === BC.mv) ?? {}, h = items.find((x) => !x.code);
     need(m, "payMethod", "แถวรายการ");
-    eq([m.payMethod, v.payMethod, h ? h.payMethod ?? "ไม่มีช่อง" : null], ["CREDIT", "PAY_NOW", null], "payMethod");
+    ok(h, "ไม่มีแถวถือที่ในรายการ (ฟิกซ์เจอร์)");
+    eq([m.payMethod, v.payMethod, has(h, "payMethod") ? h.payMethod : "ไม่มีช่อง"], ["CREDIT", "PAY_NOW", null], "payMethod"); // ORACLE-EDIT r1 (เหมือน K-1)
   });
 
   // ═══════════════ L. ป้าย/ชื่อ th-en (D3 D4) ═══════════════
@@ -373,10 +376,17 @@ try {
     const y = await pin("portalBooking", "KA", { code: BC.y }); const gate = JSON.stringify(await call(fn(AU, "portalBooking"), "ag_garbage", { shopSlug: SA, code: BC.y }));
     eq([JSON.stringify(y) === gate, (await walk("KA", rangeA())).items.some((x) => x.code === BC.y)], [true, false], "ข้ามบัญชี");
   });
-  await st("X-2", "[service] ผู้ใช้สมาชิกสามร้าน: ผลของร้าน A ไม่มี tz/ชื่อสินค้า/รหัสของร้าน C/B และกลับกัน", async () => {
+  // ORACLE-EDIT r1: รหัสการจองนับต่อร้าน (ซ้ำข้ามร้านได้ · ยืนยันในข้อนี้ด้วยฐาน) ⇒ ตรวจรั่วข้ามร้านด้วย "รหัสในผลต้องเป็นของบัญชีนั้นในร้านนั้น" + ชื่อสินค้า/tz แทนการหาสตริงรหัสของอีกร้าน
+  await st("X-2", "[service] ผู้ใช้สมาชิกสามร้าน: ทุกรหัสในรายการ/ฟีดของร้าน A เป็นการจองของบัญชี KA ในร้าน A (ตามฐาน) และกลับกันสำหรับร้าน C · ไม่มี tz/ชื่อสินค้าของอีกร้าน", async () => {
     needFx(); need(await pin("portalBookings", "KC", {}), "tz", "portalBookings");
-    const a = JSON.stringify([await walk("KA", rangeA()), await pin("portalAlerts", "KA", {})]), c = JSON.stringify([await walk("KC", {}), await pin("portalAlerts", "KC", {})]);
-    eq([a.includes(FAR_TZ), a.includes(TITLE("C").en), a.includes(BC.cIn1), c.includes(TITLE("A").en), c.includes(BKK_TZ), a.includes(TITLE("B").en)], [false, false, false, false, false, false], "ข้ามร้าน");
+    const own = async (t: string, acc: string) => new Set((await q<{ code: string }>(`SELECT code FROM "TripBooking" WHERE "tenantId" = $1 AND "agentAccountId" = $2`, [t, acc])).map((x) => x.code));
+    const aL = await walk("KA", rangeA()), cL = await walk("KC", {}); const aF = await pin("portalAlerts", "KA", {}), cF = await pin("portalAlerts", "KC", {});
+    const codes = (xs: Rec[]) => xs.map((x) => x.code).filter((c): c is string => typeof c === "string");
+    const aOwn = await own(tA, AGY.KA.acc), cOwn = await own(tC, AGY.KC.acc);
+    const dup = [...cOwn].filter((c) => aOwn.has(c)).length; // ข้อมูล: รหัสซ้ำข้ามร้านจริงไหม
+    const a = JSON.stringify([aL, aF]), c = JSON.stringify([cL, cF]);
+    eq([codes([...aL.items, ...A(aF.items)]).filter((x) => !aOwn.has(x)), codes([...cL.items, ...A(cF.items)]).filter((x) => !cOwn.has(x)), a.includes(FAR_TZ), a.includes(TITLE("C").en), c.includes(TITLE("A").en), c.includes(BKK_TZ), a.includes(TITLE("B").en)],
+      [[], [], false, false, false, false, false], `ข้ามร้าน (รหัสซ้ำข้ามร้าน A/C ในฟิกซ์เจอร์ ${dup})`);
   });
   await st("X-3", "[service] สแกนผลทุกครั้งในรัน: ไม่มี id ภายใน (tenant/บัญชี/การจอง/ผู้ใช้) · ไม่มีชื่อผู้จอง Jonas · ไม่มีค่าเงินในช่องใหม่ (bookedAt/payMethod/label/titles/fields/tz/departureCancelled)", () => {
     needFx(); if (!OUT.some(({ r }) => has(r, "tz"))) throw new NotBuilt("ยังไม่มีช่องใหม่ในผลให้สแกน");

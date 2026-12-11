@@ -261,8 +261,9 @@ try {
     eq([tx.includes(lit(T("bd.start"))), tx.includes(lit(T("bd.remit"))), money.some((m) => tx.includes(m)), tx.includes(lit(T("bd.onlyYou")))], [true, true, true, true], "F1");
   });
   await st("F-2", "[http] F2 รายชื่อทีละคน (pax): ชื่อ Agent Filled · Staff Filled · Needs Fix Person · ป้ายสถานะ PENDING/NEEDS_FIX · เหตุที่ร้านขอแก้ · ไม่มีเบอร์ของแถว LIMITED (+66877009988) · ไม่มีวันเกิดเต็ม 1988-02-03/03/02/1988", async () => {
-    need(); const tx = text(await page200(P(`/bookings/${X.pax}`)));
-    eq([["Agent Filled", "Staff Filled", "Needs Fix Person"].filter((n) => !tx.includes(n)), tx.includes(lit(T("bd.fs.NEEDS_FIX"))), tx.includes("+66877009988"), /1988-02-03|03\/02\/1988/.test(tx)], [[], true, false, false], "F2");
+    need(); const raw = await page200(P(`/bookings/${X.pax}`)); const tx = text(raw);
+    // ORACLE-EDIT r1 (ตรวจซ้ำ): ตรวจ "ต้องไม่มี" บน HTML ต้นทางทั้งก้อน (รวม RSC payload ในสคริปต์) ไม่ใช่แค่ข้อความที่มองเห็น
+    eq([["Agent Filled", "Staff Filled", "Needs Fix Person"].filter((n) => !tx.includes(n)), tx.includes(lit(T("bd.fs.NEEDS_FIX"))), raw.includes("877009988"), /1988-02-03|03\/02\/1988/.test(raw)], [[], true, false, false], "F2");
   });
   await st("F-3", "[http] F3 ?new=1 ของการจอง PAY_NOW (HOLD): ป้าย bk.new · แถบ bd.payNowTitle พร้อมยอดส่งร้าน · F12 การจองยกเลิก: ไม่มีแถวคอมมิชชัน (bd.comm) · ข้อความ bd.cancelled · ไม่มีเหตุภายในร้าน QCSECRET", async () => {
     need(); const a = text(await page200(P(`/bookings/${X.pn}?new=1`))); const c = text(await page200(P(`/bookings/${X.can}`)));
@@ -271,7 +272,8 @@ try {
       [true, true, true, false, true, false], "F3/F12");
   });
   await st("F-4", "[http] F11 ฝ่ายบัญชี: ไม่มีชื่อผู้เดินทาง · มี bd.acctNoPax · ไม่มีปุ่มเริ่มกรอก · F13 รอบถูกยกเลิก (dc) ⇒ bd.depCancelled · F9 หมดอายุ (closed) ⇒ bd.closed และไม่มีปุ่มบันทึก", async () => {
-    need(); const acct = text(await page200(P(`/bookings/${X.pax}`), "acct")); const dc = text(await page200(P(`/bookings/${X.dc}`)));
+    need(); const acctRaw = await page200(P(`/bookings/${X.pax}`), "acct"); const acct = text(acctRaw); const dc = text(await page200(P(`/bookings/${X.dc}`)));
+    eq([/Agent Filled|Staff Filled|877001122|877009988|Needs Fix Person/.test(acctRaw), /Agent Filled/.test(await page200(P(`/bookings/${X.pax}`)))], [false, true], "ฝ่ายบัญชี: HTML ต้นทาง (ตัวบวก = เจ้าของเห็น)");
     const cl = await page200(P(`/bookings/${X.closed}`));
     eq([/Agent Filled|Staff Filled/.test(acct), acct.includes(lit(T("bd.acctNoPax"))), acct.includes(lit(T("bd.start"))), dc.includes(lit(T("bd.depCancelled"))), text(cl).includes(lit(T("bd.closed"))), /type="submit"/.test(cl)],
       [false, true, false, true, true, false], "F4/F9/F11/F13");
@@ -279,7 +281,7 @@ try {
   await st("F-5", "[http] F6 ฟอร์มแถว LIMITED (?p=p1): มีช่อง name=pickupHotel เท่านั้นที่แก้ได้ · ไม่มีช่อง fullName/dob/phone/docNumber · ไม่มีเบอร์ +66877009988 · ข้อความ px.limited · F4/F5 แถว FULL (?p=p0): มีช่อง fullName/nationality/dob/docNumber · วันเกิดปิดบัง", async () => {
     need(); const l = await page200(P(`/bookings/${X.pax}?p=${X.p1}`)), fl = await page200(P(`/bookings/${X.pax}?p=${X.p0}`));
     const names = (h: string) => [...new Set([...h.matchAll(/<(?:input|select|textarea)[^>]*\bname="(\w+)"[^>]*>/g)].filter((m) => !/\bdisabled\b|\breadonly\b/.test(m[0])).map((m) => m[1]))].sort();
-    eq([names(l).filter((n) => !["pickupHotel"].includes(n)), names(l).includes("pickupHotel"), text(l).includes("+66877009988"), text(l).includes(lit(T("px.limited")))], [[], true, false, true], "LIMITED");
+    eq([names(l).filter((n) => !["pickupHotel"].includes(n)), names(l).includes("pickupHotel"), l.includes("877009988"), text(l).includes(lit(T("px.limited"))), fl.includes("877001122")], [[], true, false, true, true], "LIMITED (HTML ต้นทาง · ตัวบวก: แถว FULL มีเบอร์ของตัวเอง)");
     eq([["fullName", "nationality", "dob", "docNumber"].filter((n) => !names(fl).includes(n) && !(n === "docNumber" && text(fl).includes(lit(T("px.docChange"))))), /1988-02-03/.test(fl)], [[], false], "FULL");
   });
   await st("F-6", "[http] F7 แถว NEEDS_FIX (?p=p2): ข้อความเหตุ (NAME_MISMATCH จากข้อความ) · เลขเอกสารแสดงแค่ 4 ตัวท้าย (ไม่มี NF1234567)", async () => {
@@ -299,10 +301,14 @@ try {
       if (!/class="[^"]*\bvqr\b/.test(html)) bad.push(`${lang}: ไม่มี .vqr`);
       if (!tx.includes(code) || !tx.includes("ภูเก็ตทราเวลเดสก์") || !tx.includes(lit(T("vc.noPrice", lang)))) bad.push(`${lang}: เนื้อขาด`);
       const leak = (await moneyForms(f.bookings[0])).filter((m) => tx.includes(m)); if (leak.length) bad.push(`${lang}: เงิน ${leak[0]}`);
+      const sat = (await q<Rec>(`SELECT "grossSatang", "netToShopSatang", "commissionSatang", "passThroughSatang" FROM "TripBooking" WHERE id = $1`, [f.bookings[0]]))[0] ?? {};
+      const rawHit = Object.values(sat).map(num).filter((n) => n >= 1000).filter((n) => new RegExp(`(^|[^0-9])${n}([^0-9]|$)`).test(html)); if (rawHit.length) bad.push(`${lang}: เลขสตางค์ใน HTML ต้นทาง ${rawHit[0]}`);
       if (tx.includes(lit(T("bd.comm", lang))) || /commission|คอมมิช/i.test(tx)) bad.push(`${lang}: คอมมิชชัน`);
       if (/shark/i.test(tx) || (host !== "localhost" && tx.includes(host))) bad.push(`${lang}: ชื่อแพลตฟอร์ม`);
       if (/Jonas|Weber/.test(tx)) bad.push(`${lang}: ชื่อผู้จอง`);
     }
+    // ตัวบวก (ORACLE-EDIT r1): หน้ารายละเอียดของการจองเดียวกันต้องมียอดส่งร้าน (ตัวหาเงินทำงาน)
+    const det = text(await page200(P(`/bookings/${code}`))); if (!(await moneyForms(f.bookings[0])).some((m) => det.includes(m))) bad.push("ตัวบวก: รายละเอียดไม่มียอดเงิน (ตัวหาเงินไม่กัด)");
     eq(bad, [], "วอเชอร์");
   });
   await st("G-2", "[http] G3 NOT_YET (PAY_NOW · HOLD): ป้าย vc.st.NOT_YET · ไม่มี .vqr · ปุ่มพิมพ์ปิด (OC-U2) · ไม่บอกเวลาโอน (ไม่มี bd.payNowTitle · ไม่มีเวลาหมดของ hold ในรูป HH:MM)", async () => {
@@ -310,7 +316,8 @@ try {
     const exp = (await q<{ e: Date | null }>(`SELECT h."expiresAt" AS e FROM "TripHold" h WHERE h."bookingId" = $1 ORDER BY h."createdAt" DESC LIMIT 1`, [X.pnId]))[0]?.e;
     const hhmm = exp ? new Intl.DateTimeFormat("en-GB", { timeZone: unitTz, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(exp) : "";
     const printBtn = [...html.matchAll(/<button[^>]*>[\s\S]*?<\/button>/g)].map((m) => m[0]).find((b) => text(b).includes(lit(T("vc.print"))));
-    eq([tx.includes(lit(T("vc.st.NOT_YET"))), /class="[^"]*\bvqr\b/.test(html), !!printBtn && /\bdisabled\b|aria-disabled="true"/.test(printBtn), tx.includes(lit(T("bd.payNowTitle"))), !!hhmm && tx.includes(hhmm)], [true, false, true, false, false], "NOT_YET");
+    const vh = await page200(vpath(X.pax)); const vbtn = [...vh.matchAll(/<button[^>]*>[\s\S]*?<\/button>/g)].map((m) => m[0]).find((b) => text(b).includes(lit(T("vc.print"))));
+    eq([tx.includes(lit(T("vc.st.NOT_YET"))), /class="[^"]*\bvqr\b/.test(html), !!printBtn && /\bdisabled\b|aria-disabled="true"/.test(printBtn), tx.includes(lit(T("bd.payNowTitle"))), !!hhmm && tx.includes(hhmm), !!vbtn && !/\bdisabled\b|aria-disabled="true"/.test(vbtn)], [true, false, true, false, false, true], "NOT_YET (ตัวบวก: VALID ปุ่มพิมพ์ใช้ได้)");
   });
   await st("G-3", "[http] G4–G6 ยกเลิก / รอบถูกยกเลิก / เดินทางแล้ว ⇒ ป้ายตามสถานะ · ไม่มี .vqr · ไม่มีค่าเงิน", async () => {
     need(); const bad: string[] = [];
@@ -337,6 +344,36 @@ try {
   await st("H-2", "[http] H2 ?alerts=all: มีแจ้งเตือนรอบถูกยกเลิกของ dc และร้านยกเลิกการจองของ can (รหัสในหน้า) · H3 ฝ่ายบัญชี: ไม่มีการ์ดแจ้งเตือน", async () => {
     need(); const all = await page200(P("?alerts=all")); const acct = await page200(P(""), "acct");
     eq([codesIn(all).includes(X.dc), codesIn(all).includes(X.can), text(acct).includes(lit(T("al.title"))), /class="[^"]*\bal\b/.test(acct)], [true, true, false, false], "H2/H3");
+  });
+
+  // ═══════════════ R. ตรวจซ้ำ (ORACLE-ADD r1 · โค้ด 137108fbb) ═══════════════
+  section("R", "ตรวจซ้ำ: เพิ่งจอง 1 ชม. · ดูเพิ่มด้วย cursor · การจองยกเลิกไม่มีกล่องรายชื่อ · BookShell");
+  const rowHtml = (html: string, code: string): string => { for (const m of html.matchAll(/<a[^>]*class="[^"]*\bbk\b[^"]*"[^>]*>([\s\S]*?)<\/a>/g)) if (m[0].includes(`/bookings/${code}`)) return m[0]; return ""; };
+  await st("R-1", "[http] ป้าย 'เพิ่งจอง' ในรายการ = จองภายใน 1 ชม. (bookedAt): แถว can (createdAt ตอนนี้) มีป้าย bk.new · แถว trv ที่ตั้ง createdAt เมื่อ 2 ชม. ก่อน ไม่มีป้าย", async () => {
+    const f = need(); await q(`UPDATE "TripBooking" SET "createdAt" = now() - interval '2 hours' WHERE id = $1`, [X.trvId]);
+    const html = await page200(P(`/bookings?from=${f.dates.today}&to=${f.dates.d8}`)); const nl = lit(T("bk.new"));
+    const a = rowHtml(html, X.can), b = rowHtml(html, X.trv); ok(a && b, "ไม่พบแถว can/trv");
+    eq([text(a).includes(nl), text(b).includes(nl)], [true, false], "เพิ่งจอง");
+  });
+  await st("R-2", "[http] ดูเพิ่มด้วย cursor: จองเพิ่มให้เกิน 20 แถวในช่วง · หน้า 1 + หน้าที่ตามลิงก์ 'ดูเพิ่ม' ⇒ ไม่ซ้ำ ไม่ข้าม = รหัสทั้งหมดของบัญชีในช่วง (ตามฐาน)", async () => {
+    const f = need(); const rng = `from=${f.dates.today}&to=${f.dates.d8}`;
+    const have = async () => (await q<{ code: string }>(`SELECT code FROM "TripBooking" WHERE "agentAccountId" = $1 AND "linkId" IS NULL AND "travelDate" BETWEEN $2 AND $3`, [f.acc.A, f.dates.today, f.dates.d8])).map((r) => r.code);
+    const fk = () => randomBytes(24).toString("base64url").replace(/[^A-Za-z0-9]/g, "x").slice(0, 22);
+    for (let i = 0; (await have()).length <= 22 && i < 20; i++) { const dep = f.dep[`P${2 + (i % 7)}`]; const pax = [{ paxTypeId: f.prod.P.pt.ADULT, qty: 1 }]; const qv = await svc("portalQuote", "own", { departureId: dep, pax }); const b = await svc("portalBook", "own", { departureId: dep, pax, booker: { name: "Jonas Weber" }, agentRef: `PG-${i}`, expectedRemitSatang: qv.expectedRemitSatang, formKey: fk() }); ok(b.ok === true, `จองเพิ่ม ${fmt(b)}`); }
+    const want = (await have()).sort(); const seen: string[] = []; let path = P(`/bookings?${rng}`);
+    for (let i = 0; i < 6 && path; i++) {
+      const html = await page200(path); seen.push(...bkRows(html).map((h) => h.split("/bookings/")[1]?.split(/[?#"]/)[0] ?? "").filter((c) => /^TR-/.test(c)));
+      const more = [...html.matchAll(/<a[^>]*href="([^"]*cursor=[^"]*)"[^>]*>([\s\S]*?)<\/a>/g)].find((m) => text(m[2]).includes(lit(T("bk.more"))));
+      path = more ? more[1].replace(/&amp;/g, "&").replace(/^https?:\/\/[^/]+/, "") : "";
+    }
+    eq([seen.length, [...new Set(seen)].length, [...new Set(seen)].sort()], [want.length, want.length, want], "หน้า");
+  });
+  await st("R-3", "[http] การจองที่ร้านยกเลิก: ไม่มีกล่องรายชื่อผู้เดินทาง (ไม่มี bd.pax · ไม่มี bd.start · ไม่มีแถว .px) — ผู้สร้างยอมรับว่ายังแสดง '0 จาก N' (ต้องแก้ในรอบแก้)", async () => {
+    need(); const html = await page200(P(`/bookings/${X.can}`)); const tx = text(html);
+    eq([tx.includes(lit(T("bd.pax"))), tx.includes(lit(T("bd.start"))), /class="[^"]*\bpx\b/.test(html)], [false, false, false], "กล่องรายชื่อของการจองที่ยกเลิก");
+  });
+  await st("R-4", "[code] หนี้ w1.5a S-4: src/components/book/BookShell.tsx ไม่มี text-[13px]", () => {
+    const s = read("src/components/book/BookShell.tsx"); ok(s, "ไม่มีไฟล์"); eq(/text-\[13px\]/.test(s), false, "text-[13px]");
   });
 
   // ═══════════════ W. เบราว์เซอร์ ═══════════════
@@ -430,6 +467,15 @@ try {
       await go(p, P(`/bookings/${X.pax}?p=${X.p0}`)); await p.fill(`input[name="fullName"]`, "Agent Renamed"); await p.click(`button[type="submit"]`);
       for (let i = 0; i < 40 && String((await paxRow(X.p0)).fullName) !== "Agent Renamed"; i++) await p.waitForTimeout(300);
       eq([String((await paxRow(X.p0)).fullName), /Agent Renamed/.test(await bodyText(p))], ["Agent Renamed", true], "บันทึก");
+    } finally { await p.close(); }
+  });
+  await st("W-12", "[browser] ORACLE-ADD r1 วันเกิดแบบซ่อนไม่ถูกส่งกลับ: แถว p0 มี dob 1988-02-03 · เปิดฟอร์ม แก้แค่ชื่อแล้วบันทึก ⇒ dob ในฐานยังเป็น 1988-02-03 (ไม่หาย/ไม่ถูกทับด้วยค่าซ่อน)", async () => {
+    need(); const dob = async () => { const v = (await q<{ d: Date | null }>(`SELECT dob AS d FROM "TripPassenger" WHERE id = $1`, [X.p0]))[0]?.d; return v ? `${v.getFullYear()}-${String(v.getMonth() + 1).padStart(2, "0")}-${String(v.getDate()).padStart(2, "0")}` : null; };
+    eq(await dob(), "1988-02-03", "ก่อน"); const p = await openPage("own");
+    try {
+      await go(p, P(`/bookings/${X.pax}?p=${X.p0}`)); await p.fill(`input[name="fullName"]`, "Dob Keeper"); await p.click(`button[type="submit"]`);
+      for (let i = 0; i < 40 && String((await paxRow(X.p0)).fullName) !== "Dob Keeper"; i++) await p.waitForTimeout(300);
+      eq([String((await paxRow(X.p0)).fullName), await dob()], ["Dob Keeper", "1988-02-03"], "หลังบันทึก");
     } finally { await p.close(); }
   });
   await st("W-6", "[browser] F6 ฟอร์ม LIMITED: ล้างโรงแรม (ค่าว่าง) แล้วบันทึก ⇒ ข้อความ px.hotelNoClear หรือผลพลาด · ฐานไม่เปลี่ยน · ใส่ 'QC Hotel Limited' ⇒ ฐานมีโรงแรมนี้ · ชื่อไม่เปลี่ยน", async () => {
