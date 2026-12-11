@@ -25,6 +25,7 @@ import { installAgencyPricingPort } from "./rates";
 import { SellAbort, departureFacts, guarded, halt, nowOf, parseIn, trips, ymdOf, type SlotFacts } from "./requests";
 // TRIPS A2.2a ▸ การจองของฉัน · ผู้เดินทาง (AGENT) · วอเชอร์ · โลโก้ · ฟีด ◂
 import { resolveSettings } from "@/lib/core/settings";
+import { logOps } from "@/lib/core/ops";
 import { deleteFileAsset, isPrivateFileUrl, uploadFile, type DeleteDeps, type UploadDeps } from "@/lib/storage/service";
 import { sniffedAttachmentType } from "@/lib/storage/sniff";
 import { agencyTx } from "./requests";
@@ -38,6 +39,7 @@ import {
   decodePortalCursor,
   encodePortalCursor,
   portalAddDays,
+  portalLogoTypeOf,
   portalAlertOf,
   portalBookingRowOf,
   portalRangeOk,
@@ -639,7 +641,7 @@ export async function portalSetLogoOf(s: PortalScope, input: unknown, opts?: Por
     const data = i.file.data;
     if (data.length < 8 || data.length > PORTAL_LOGO_MAX_BYTES) return halt("VALIDATION", "LOGO_SIZE");
     const real = sniffedAttachmentType(data, i.file.contentType);
-    if (!real || !PORTAL_LOGO_TYPES.has(real)) return halt("VALIDATION", "LOGO_TYPE");
+    if (!real || !PORTAL_LOGO_TYPES.has(real) || portalLogoTypeOf(data) !== real) return halt("VALIDATION", "LOGO_TYPE"); // W-10: ลายเซ็นตรงชนิดที่ประกาศ + โครงสร้างจริง
     const put = opts?.storage?.put;
     const del = opts?.storage?.del;
     const up = await uploadFile({ tenantId: s.tenantId }, { kind: "LOGO", filename: "agent-logo", contentType: real, data, maxBytes: PORTAL_LOGO_MAX_BYTES }, put ? { put } : undefined);
@@ -663,7 +665,13 @@ export async function portalSetLogoOf(s: PortalScope, input: unknown, opts?: Por
     }
     if (old && old !== up.assetId) {
       const prevAsset = await tenantDb({ tenantId: s.tenantId }).fileAsset.findFirst({ where: { id: old, tenantId: s.tenantId, kind: "LOGO" }, select: { id: true } });
-      if (prevAsset) await deleteFileAsset({ tenantId: s.tenantId }, prevAsset.id, del ? { del } : undefined);
+      // MINOR 5: ตั้งสำเร็จแล้ว ⇒ ลบไฟล์เดิมล้ม = WARN (งานเก็บกวาด) ไม่ทำให้ผลเป็นข้อผิดพลาด
+      try {
+        const d = prevAsset ? await deleteFileAsset({ tenantId: s.tenantId }, prevAsset.id, del ? { del } : undefined) : { ok: true as const };
+        if (!d.ok) await logOps("WARN", "agency.portal", "ลบโลโก้เดิมของเอเจนซี่ไม่สำเร็จ", { tenantId: s.tenantId, detail: JSON.stringify({ fileAssetId: old }) }).catch(() => undefined);
+      } catch {
+        await logOps("WARN", "agency.portal", "ลบโลโก้เดิมของเอเจนซี่ไม่สำเร็จ", { tenantId: s.tenantId, detail: JSON.stringify({ fileAssetId: old }) }).catch(() => undefined);
+      }
     }
     return { ok: true as const, url: up.cdnUrl };
   });
@@ -703,7 +711,8 @@ export async function portalVoucherOf(s: PortalScope, input: unknown, opts?: Por
         : t.agentTimeText(b.tz, pickupAt)
       : null;
     const zoneName = b.zone ? (lang === "en" && b.zone.nameEn ? b.zone.nameEn : b.zone.name) : null;
-    const pickup = zoneName || b.leadPickupHotel ? { zone: zoneName, hotel: b.leadPickupHotel, timeWindow } : null;
+    const hotel = s.role === "ACCOUNTING" ? null : b.leadPickupHotel; // MINOR 4: บัญชี/การเงินไม่เห็นโรงแรมรับส่งของผู้เดินทาง
+    const pickup = zoneName || hotel ? { zone: zoneName, hotel, timeWindow } : null;
     const voucher = portalVoucherVMOf({
       agentName, logoUrl: await logoUrlOf(s), agentRef: b.agentRef, code: b.code, title: b.title, lang, date: b.localDate, timeText: t.agentTimeText(b.tz, b.startsAt),
       lines: b.lines, leadName: b.lead, pickup, operatedBy: b.shopName, contact, qr, state,

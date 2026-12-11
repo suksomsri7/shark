@@ -30,3 +30,21 @@
 - แถว LINK ที่ NEEDS_FIX แล้วเอเจนซี่แก้โรงแรมจนครบ ⇒ สถานะคงเดิม แต่ `writeCore` ยังยิงอีเวนต์ form_completed (ตัวแปร `transitioned` แก้ไม่ได้โดยไม่ลบบรรทัด)
 - ช่วงเวลาฟีดเป็นค่าคงที่ (OQ-A22-6) · `included[]` ว่าง
 - มุมมองเต็มส่ง `phone` ของผู้เดินทางที่ร้าน/เอเจนซี่กรอก (ตามใบ §2.2) · แถว LINK ส่งชื่อ+โรงแรม (OQ251 ประกาศความเป็นส่วนตัว)
+
+## รอบแก้เดียว (มติผู้คุม รอบ 3 · ผู้ตรวจ FIX FIRST)
+- **BLOCKER-1 ที่มาของแถว (ปิดไว้ก่อน):** `agentOwnsRow` — FULL + ALL เฉพาะ (ก) แถวว่างไม่เคยถูกเขียน: rev 0 · PENDING · answers มีแค่ v/rev/fields ว่าง · ทุกคอลัมน์ค่าว่าง · ไม่มีหลักฐานลงนาม/ผู้ปกครอง/เลขเอกสาร · ไม่มีแถว TripDocument ใด (รวมที่ลบแล้ว) หรือ (ข) `answers.origin = {via:"AGENT", agentAccountId = ผู้เรียก, rev = rev ปัจจุบัน}` ∧ ไม่ VERIFIED · นอกนั้น LIMITED + PICKUP_ONLY
+  - origin ตั้งในทาง AGENT ของ writeCore ทุกครั้ง (ผูก rev ใหม่) · ทาง LINK/STAFF/ลงนาม/ถอน/สถานะ/ลบ PII สร้าง answers ใหม่ (parseAnswers ไม่รู้จัก origin) และ rev ขึ้นเสมอ ⇒ เครื่องหมายหาย/ไม่ตรง rev ⇒ ไม่กลับเป็นของเอเจนซี่อีก — ใช้หลักฐาน "origin ตรง rev" แทน flag linkTouched/staffTouched (มติรอบ 3 ข้อ 1 "หรือเทียบจากหลักฐานที่ไม่ถูกทับ") ⇒ **ไม่ต้องแตะทาง LINK/STAFF เลย** (t0.8 ตรึง)
+  - ไม่ใช้ submittedVia ตัดสินอีก (`submittedViaOf` คงไว้ใน core แต่ไม่ใช้เป็นด่าน)
+- **MAJOR-1:** `agentPickupCore` ทางแยก — UPDATE `answers || {rev, fields.pickupHotel}` CAS rev · ไม่แตะ formStatus/submittedVia/fixReason/คอลัมน์อื่น · ไม่มีอีเวนต์ · ค่าว่าง/ไม่ส่ง ⇒ VALIDATION · ช่อง OFF ⇒ FIELD_OFF · อ่านการจอง FOR SHARE ใน tx · audit `trips.passenger.agent_wrote` {op PICKUP_ONLY, keyHash, bodyHash · ไม่มีค่าโรงแรม} · กันซ้ำจากแถว audit นี้ · ตัวเงา `nextFormStatus`/keep ของรอบก่อนถูกถอด
+- **W-10:** `portalLogoTypeOf` (portal-core) — PNG: IHDR ยาว 13 ที่ไบต์ 8–15 + กว้าง/สูง > 0 · ≥ 33 ไบต์ · JPEG: SOI + มาร์กเกอร์ถัดไปถูกรูป (APPn/DQT/SOFn/DHT/COM) · ≥ 100 ไบต์ · WEBP: RIFF…WEBP + chunk แรก VP8␠/VP8L/VP8X ยาวไม่เกินไฟล์ · ≥ 30 ไบต์ · ต้องตรงกับชนิดจาก sniff
+- MINOR: วอเชอร์ของ ACCOUNTING ไม่มีโรงแรมรับ · ลบโลโก้เดิมล้ม ⇒ ops WARN ผลยัง ok · ฟีด HOLD_EXPIRING กรอง `bookingId IS NULL` · `agentBookingOpenInTx` ตรวจ endsAt (วันเดินทาง/ปิดรับ) ใน tx + `linkId IS NULL`
+
+## ข้อสอบที่แดงเพราะมติรอบ 3 (r1 `63f4b7284` · 68/75)
+- P-9 · P-11 · H-1 · H-2 · L-2 · W-7: แถวในฟิกซ์เจอร์ที่ STAFF/ข้อสอบเขียนตรง ตอนนี้เป็น LIMITED (+PICKUP_ONLY) ตามข้อ 1
+- LG-2 (webp): ฟิกซ์เจอร์ WEBP มีแค่ RIFF…WEBP ไม่มี chunk แรก ⇒ ปฏิเสธตามข้อ 3
+
+## หนี้เพิ่ม
+- เหตุ CONTACT_SHOP ของล็อก dob อาจบอกใบ้ว่ามีสถานะสุขภาพ/ลงนาม (โอกาสต่ำ: หลังข้อ 1 แก้ dob ได้เฉพาะแถวที่เอเจนซี่กรอกเองและไม่เคยผ่านลิงก์/พนักงาน)
+- REQUEST_DECIDED ในฟีดยังไม่มีข้อสอบ
+- OQ252: เบอร์ติดต่อบนวอเชอร์ = `AgentAccount.contact.phone` ที่เอเจนซี่กรอกตอนสมัคร
+- พนักงานส่ง NEEDS_FIX บนแถวที่เอเจนซี่กรอก ⇒ rev ขึ้น ⇒ เอเจนซี่แก้ได้แค่โรงแรม (ปิดไว้ก่อนตามมติ · ร้านต้องแก้เองหรือออกลิงก์)

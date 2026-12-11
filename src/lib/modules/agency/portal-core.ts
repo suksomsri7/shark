@@ -130,6 +130,34 @@ export const PORTAL_RANGE_MAX_DAYS = 92;
 export const PORTAL_ALERTS_MAX = 20;
 export const PORTAL_LOGO_MAX_BYTES = 512 * 1024;
 export const PORTAL_LOGO_TYPES: ReadonlySet<string> = new Set(["image/png", "image/jpeg", "image/webp"]);
+/**
+ * มติรอบ 3 ข้อ 3 (W-10): โครงสร้างไฟล์จริง ไม่ใช่ลายเซ็นอย่างเดียว — คืนชนิดที่ตรวจได้ หรือ null
+ * PNG: ลายเซ็น 8 ไบต์ + chunk แรก = IHDR ความยาว 13 (ไบต์ 8–15) + กว้าง/สูง > 0 · ≥ 33 ไบต์ (ลายเซ็น + IHDR ครบ)
+ * JPEG: SOI FFD8 + มาร์กเกอร์ถัดไป FF xx ที่ถูกรูป (APPn/DQT/SOFn/DHT/COM) · ≥ 100 ไบต์
+ * WEBP: "RIFF"…"WEBP" + chunk แรก VP8␠/VP8L/VP8X ที่ความยาวไม่เกินไฟล์ · ≥ 30 ไบต์
+ */
+export function portalLogoTypeOf(b: Uint8Array): "image/png" | "image/jpeg" | "image/webp" | null {
+  const at = (i: number, ...xs: number[]) => b.length >= i + xs.length && xs.every((x, k) => b[i + k] === x);
+  const ascii = (i: number, n: number) => (b.length >= i + n ? String.fromCharCode(...b.slice(i, i + n)) : "");
+  const u32be = (i: number) => (b[i]! << 24 >>> 0) + (b[i + 1]! << 16) + (b[i + 2]! << 8) + b[i + 3]!;
+  const u32le = (i: number) => b[i]! + (b[i + 1]! << 8) + (b[i + 2]! << 16) + (b[i + 3]! << 24 >>> 0);
+  if (at(0, 0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a)) {
+    if (b.length < 33 || u32be(8) !== 13 || ascii(12, 4) !== "IHDR") return null;
+    return u32be(16) > 0 && u32be(20) > 0 ? "image/png" : null;
+  }
+  if (at(0, 0xff, 0xd8, 0xff)) {
+    if (b.length < 100) return null;
+    const m = b[3]!;
+    const segmentMarker = (m >= 0xe0 && m <= 0xef) || m === 0xdb || m === 0xc4 || m === 0xfe || (m >= 0xc0 && m <= 0xcf && m !== 0xc8 && m !== 0xcc);
+    return segmentMarker ? "image/jpeg" : null;
+  }
+  if (ascii(0, 4) === "RIFF" && ascii(8, 4) === "WEBP") {
+    if (b.length < 30) return null;
+    const chunk = ascii(12, 4);
+    return (chunk === "VP8 " || chunk === "VP8L" || chunk === "VP8X") && 20 + u32le(16) <= b.length + 1 ? "image/webp" : null;
+  }
+  return null;
+}
 /** บทบาทที่ตั้งโลโก้ได้ (M6) */
 export const PORTAL_LOGO_ROLES: ReadonlySet<string> = new Set(["OWNER", "ADMIN"]);
 export type PortalLang = "th" | "en";

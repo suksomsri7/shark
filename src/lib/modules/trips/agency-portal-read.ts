@@ -339,7 +339,7 @@ export async function agentAlertsOf(q: AgentPortalReadQuery & { limit: number })
     SELECT * FROM (
       SELECT 'HOLD_EXPIRING'::text AS "kind", NULL::text AS "code", h."expiresAt" AS "at", pr."title", d."localDate" AS "travelDate"
       FROM "TripHold" h JOIN "TripDeparture" d ON d."id" = h."departureId" AND d."tenantId" = h."tenantId" JOIN "TripProduct" pr ON pr."id" = d."productId" AND pr."tenantId" = d."tenantId"
-      WHERE h."tenantId" = ${s.tenantId} AND h."agentAccountId" = ${s.agentAccountId} AND h."status" = 'ACTIVE' AND h."expiresAt" > ${q.now} AND h."expiresAt" <= ${holdUntil}
+      WHERE h."tenantId" = ${s.tenantId} AND h."agentAccountId" = ${s.agentAccountId} AND h."status" = 'ACTIVE' AND h."bookingId" IS NULL AND h."expiresAt" > ${q.now} AND h."expiresAt" <= ${holdUntil}
         AND (cardinality(${units}::text[]) = 0 OR h."unitId" = ANY(${units}::text[]))
       UNION ALL
       SELECT 'REQUEST_DECIDED'::text, NULL::text, r."decidedAt", pr."title", d."localDate"
