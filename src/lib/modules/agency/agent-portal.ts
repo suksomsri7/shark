@@ -23,6 +23,33 @@ import { agentAvailabilityInScope, cancelAgentRequestInScope, listMyHoldsInScope
 import { PORTAL_FORM_KEY_RE, PORTAL_SELL_ROLES, portalConfirmKey, portalHoldKey, seatsOf, threeNumbersOf, type Numbers, type PortalScope } from "./portal-core";
 import { installAgencyPricingPort } from "./rates";
 import { SellAbort, departureFacts, guarded, halt, nowOf, parseIn, trips, ymdOf, type SlotFacts } from "./requests";
+// TRIPS A2.2a ▸ การจองของฉัน · ผู้เดินทาง (AGENT) · วอเชอร์ · โลโก้ · ฟีด ◂
+import { resolveSettings } from "@/lib/core/settings";
+import { logOps } from "@/lib/core/ops";
+import { deleteFileAsset, isPrivateFileUrl, uploadFile, type DeleteDeps, type UploadDeps } from "@/lib/storage/service";
+import { sniffedAttachmentType } from "@/lib/storage/sniff";
+import { agencyTx } from "./requests";
+import { identityPublicByIds } from "./entry";
+import {
+  PORTAL_ALERTS_MAX,
+  PORTAL_BOOKINGS_PAGE,
+  PORTAL_LOGO_MAX_BYTES,
+  PORTAL_LOGO_ROLES,
+  PORTAL_LOGO_TYPES,
+  decodePortalCursor,
+  encodePortalCursor,
+  portalAddDays,
+  portalLogoTypeOf,
+  portalAlertOf,
+  portalBookingRowOf,
+  portalRangeOk,
+  portalVoucherVMOf,
+  portalVoucherStateOf,
+  type PortalAlert,
+  type PortalBookingRow,
+  type PortalVoucherContact,
+  type PortalVoucherVM,
+} from "./portal-core";
 
 export type PortalOpts = { now?: Date };
 /** ค่าป้องกันระบบของถังอ่าน (ใบ §4 · m2 · ชื่อถังตามข้อสอบ = สัญญา มติรอบ 2 ข้อ 7) */
@@ -420,3 +447,290 @@ export async function portalLinkResultsOf(s: PortalScope, input: unknown, opts?:
     return { ok: true as const, links, rows };
   });
 }
+
+// ═══════════════ TRIPS A2.2a ▸ การจองของฉัน · ผู้เดินทาง (AGENT) · วอเชอร์ฉบับเอเจนซี่ · โลโก้ · ฟีดแจ้งเตือน (ใบ A2.2 §2 · มติรอบ 1–2) ═══════════════
+// 🔴 ผู้เรียก = platform/agent-auth.ts หลังประตูพอร์ทัล · ขอบเขตการจอง = ร้านใน URL ∧ agentAccountId ของ scope ∧ linkId IS NULL ∧ หน่วยของบัญชี ∧ SALES ⇒ ของตัวเอง
+//    ไม่พบ/นอกขอบเขต ⇒ agencyFail("NOT_FOUND") ตัวเดียวกับประตู (ทุกไบต์) · บทบาทตรวจก่อนแตะ id · ถังก่อนแตะ id
+// 🔴 ผลส่งออก = อ็อบเจ็กต์ใหม่จากรายการช่องอนุญาต (portal-core / trips) · วอเชอร์ไม่มีช่องเงิน · ไม่มีอีเมล (มติรอบ 1 ข้อ 7)
+// 🔴 ผู้เดินทาง: เรียก trips agentSavePassenger → writeCore เดิม (ผู้เขียน AGENT) · สุขภาพ/ผู้ปกครอง/ประกาศผู้เยาว์/docNumber:null ⇒ FORBIDDEN ก่อนแตะ id (B1 · T-PDPA-03)
+const CODE = z.string().regex(/^[A-Za-z0-9_-]{1,40}$/);
+const BKK = "Asia/Bangkok";
+/** ผลพลาดของทางผู้เดินทาง (STATE_CONFLICT/IDEMPOTENCY_CONFLICT/VALIDATION+reason) — NOT_FOUND ⇒ รูปเดียวกับประตู */
+export type PortalPaxFail = { ok: false; code: string; message: string; reason?: string; rev?: number | null; fields?: string[] };
+function paxFailOf(r: { code: string; messageTh: string; details?: Record<string, unknown> }): PortalPaxFail | AgencyFail {
+  if (r.code === "NOT_FOUND") return agencyFail("NOT_FOUND");
+  const d = r.details ?? {};
+  const out: PortalPaxFail = { ok: false, code: r.code, message: r.messageTh };
+  if (typeof d.reason === "string") out.reason = d.reason;
+  if (typeof d.rev === "number" || d.rev === null) out.rev = d.rev as number | null;
+  if (Array.isArray(d.fields)) out.fields = d.fields.filter((x): x is string => typeof x === "string").slice(0, 10);
+  return out;
+}
+const mineOf = (s: PortalScope): string | null => (s.role === "SALES" ? s.agentUserId : null);
+/** การจองของฉันตามรหัส (ขอบเขตเต็ม) — ไม่พบ ⇒ NOT_FOUND รูปประตู */
+async function myBookingOf(s: PortalScope, code: string, now: Date) {
+  const t = await trips();
+  const b = await t.agentBookingOf({ tenantId: s.tenantId, agentAccountId: s.agentAccountId, agentUserId: mineOf(s), now, code });
+  return b ?? halt("NOT_FOUND");
+}
+
+// ── รายการ (SN-1 portalBookings) ──
+const BOOKINGS_IN = z.strictObject({
+  status: z.enum(["ALL", "HOLD", "ACTIVE", "NAMES_MISSING", "CANCELLED"]).optional(),
+  from: YMD.optional(),
+  to: YMD.optional(),
+  q: z.string().trim().min(1).max(64).optional(),
+  cursor: z.string().min(1).max(400).optional(),
+});
+/** หน้าละ 20 · ค่าเริ่มช่วง = วันนี้ (Asia/Bangkok) −7..+60 · ช่วง ≤ 92 วัน · ไม่มีเงิน ไม่มีชื่อผู้จอง (ผู้เดินทางคนแรกแทน) */
+export async function portalBookingsOf(s: PortalScope, input: unknown, opts?: PortalOpts) {
+  return guarded("portalBookings", s.tenantId, async (): Promise<{ ok: true; items: PortalBookingRow[]; nextCursor: string | null } | AgencyFail> => {
+    const now = nowOf(opts);
+    await readGate(s, now);
+    const i = parseIn(BOOKINGS_IN, input ?? {});
+    const t = await trips();
+    const today = t.agentTodayYmd(BKK, now);
+    const from = i.from ?? portalAddDays(today, -7);
+    const to = i.to ?? portalAddDays(today, 60);
+    if (!portalRangeOk(from, to)) return halt("VALIDATION", "BAD_INPUT");
+    const cursor = i.cursor === undefined ? null : decodePortalCursor(i.cursor);
+    if (i.cursor !== undefined && !cursor) return halt("VALIDATION", "BAD_INPUT");
+    const r = await t.agentBookingsOf({
+      tenantId: s.tenantId, agentAccountId: s.agentAccountId, agentUserId: mineOf(s), now, status: i.status ?? "ALL", from, to, q: i.q ?? null, cursor, limit: PORTAL_BOOKINGS_PAGE,
+    });
+    if (!r) return halt("NOT_FOUND");
+    const page = r.rows.slice(0, PORTAL_BOOKINGS_PAGE);
+    const last = page[page.length - 1];
+    const nextCursor = r.rows.length > PORTAL_BOOKINGS_PAGE && last ? encodePortalCursor({ td: last.travelDate, k: last.k, key: last.key }) : null;
+    const items = page.map((x) =>
+      portalBookingRowOf({ code: x.code, agentRef: x.agentRef, title: x.title, travelDate: x.travelDate, timeText: t.agentTimeText(r.tz, x.startsAt), pax: x.pax, slots: x.slots, pending: x.pending, status: x.status, holdExpiresAt: x.holdExpiresAt, lead: x.lead }),
+    );
+    return { ok: true as const, items, nextCursor };
+  });
+}
+
+// ── รายละเอียด (SN-1 portalBooking) ──
+const CODE_IN = z.strictObject({ code: CODE });
+type ShopPhone = string | null;
+async function shopPhoneOf(s: PortalScope, unitId: string, now: Date): Promise<ShopPhone> {
+  try {
+    const r = await resolveSettings({ tenantId: s.tenantId }, ["trips.public.shopContact"], { unitId }, now);
+    const v = r["trips.public.shopContact"]?.value;
+    const p = isRec(v) && typeof v.phone === "string" ? v.phone.trim() : "";
+    return p ? p.slice(0, 30) : null;
+  } catch {
+    return null;
+  }
+}
+export type PortalBookingDetail = PortalBookingRow & {
+  ok: true;
+  lines: { paxType: string; qty: number }[];
+  remitSatang: number;
+  commissionSatang: number | null;
+  payMethod: string;
+  shopContact: { name: string; phone: string | null };
+  passengers: unknown[] | null;
+  slotsMissing: number;
+  voucherReady: boolean;
+  cancel: "CONTACT_SHOP";
+};
+/** ทุกบทบาท · ACCOUNTING ⇒ passengers null (ชื่อผู้เดินทางคนแรกยังแสดง · MINOR) · CANCELLED/EXPIRED ⇒ commissionSatang null · ยกเลิก/เลื่อน = ติดต่อร้าน (OQ-A22-3) */
+export async function portalBookingOf(s: PortalScope, input: unknown, opts?: PortalOpts) {
+  return guarded("portalBooking", s.tenantId, async (): Promise<PortalBookingDetail | AgencyFail | PortalPaxFail> => {
+    const now = nowOf(opts);
+    await readGate(s, now);
+    const i = parseIn(CODE_IN, input);
+    const t = await trips();
+    const b = await myBookingOf(s, i.code, now);
+    let passengers: unknown[] | null = null;
+    let slotsMissing = Math.max(0, b.pax - b.slots);
+    if (s.role !== "ACCOUNTING") {
+      const px = await t.agentPassengersOf({ tenantId: s.tenantId, agentAccountId: s.agentAccountId, bookingId: b.id, now });
+      if (!px.ok) return paxFailOf(px);
+      passengers = px.value.passengers;
+      slotsMissing = px.value.slotsMissing;
+    }
+    const row = portalBookingRowOf({ code: b.code, agentRef: b.agentRef, title: b.title, travelDate: b.travelDate, timeText: t.agentTimeText(b.tz, b.startsAt), pax: b.pax, slots: b.slots, pending: b.pending, status: b.status, holdExpiresAt: b.holdExpiresAt, lead: b.lead });
+    const closedMoney = b.status === "CANCELLED" || b.status === "EXPIRED";
+    return {
+      ok: true as const,
+      ...row,
+      lines: b.lines.map((l) => ({ paxType: l.paxType, qty: l.qty })),
+      remitSatang: b.netToShopSatang,
+      commissionSatang: closedMoney ? null : b.commissionSatang,
+      payMethod: b.payMethod,
+      shopContact: { name: b.shopName, phone: await shopPhoneOf(s, b.unitId, now) },
+      passengers,
+      slotsMissing,
+      voucherReady: portalVoucherStateOf(b) === "VALID",
+      cancel: "CONTACT_SHOP" as const,
+    };
+  });
+}
+
+// ── เตรียมช่อง (M4 · ทางของ AGENT เอง · มติรอบ 2 ข้อ 2) ──
+export async function portalPaxPrepareOf(s: PortalScope, input: unknown, opts?: PortalOpts) {
+  return guarded("portalPaxPrepare", s.tenantId, async (): Promise<{ ok: true; passengerIds: string[]; created: number } | AgencyFail | PortalPaxFail> => {
+    sellRoleOrStop(s);
+    const now = nowOf(opts);
+    await writeGate(s, now);
+    const i = parseIn(CODE_IN, input);
+    const b = await myBookingOf(s, i.code, now);
+    const r = await (await trips()).agentEnsurePassengerSlots({ tenantId: s.tenantId, agentAccountId: s.agentAccountId, bookingId: b.id, now, memberId: s.memberId });
+    if (!r.ok) return paxFailOf(r);
+    return { ok: true as const, passengerIds: [...r.value.passengerIds], created: r.value.created };
+  });
+}
+
+// ── บันทึกผู้เดินทาง (SN-4) ──
+const PAX_SAVE_IN = z.strictObject({
+  code: CODE,
+  passengerId: ID,
+  expectedRev: z.number().int().min(0).max(2_147_483_647),
+  idempotencyKey: z.string().regex(/^[A-Za-z0-9_-]{8,90}$/),
+  fields: z.record(z.string(), z.unknown()).optional(),
+  health: z.unknown().optional(),
+  guardian: z.unknown().optional(),
+  isMinorDeclared: z.unknown().optional(),
+});
+export type PortalPaxSaveResult = { ok: true; rev: number; formStatus: string; healthErased: boolean; replayed?: true };
+export async function portalPaxSaveOf(s: PortalScope, input: unknown, opts?: PortalOpts) {
+  return guarded("portalPaxSave", s.tenantId, async (): Promise<PortalPaxSaveResult | AgencyFail | PortalPaxFail> => {
+    sellRoleOrStop(s);
+    const now = nowOf(opts);
+    await writeGate(s, now);
+    const i = parseIn(PAX_SAVE_IN, input);
+    // B1 · T-PDPA-03 [V] (ม.26 ม.27 ม.37(2)): A34 ปิด (ค่าเริ่ม) และ A34 เปิดยังไม่รองรับ (OQ-A22-5) ⇒ ไม่มีทางเขียนสุขภาพ/ผู้ปกครองของ AGENT — ก่อนแตะ id
+    if (i.health !== undefined || i.guardian !== undefined) return agencyFail("FORBIDDEN", { reason: "SENSITIVE_PERMISSION" });
+    if (i.isMinorDeclared !== undefined) return agencyFail("FORBIDDEN", { reason: "MINOR_DECLARATION" });
+    if (i.fields && Object.prototype.hasOwnProperty.call(i.fields, "docNumber") && i.fields.docNumber === null) return agencyFail("FORBIDDEN", { reason: "DOC_NUMBER_CLEAR" });
+    const b = await myBookingOf(s, i.code, now);
+    const r = await (await trips()).agentSavePassenger(
+      { tenantId: s.tenantId, agentAccountId: s.agentAccountId, bookingId: b.id, now, memberId: s.memberId },
+      { passengerId: i.passengerId, expectedRev: i.expectedRev, idempotencyKey: i.idempotencyKey, ...(i.fields ? { fields: i.fields } : {}) },
+    );
+    if (!r.ok) return paxFailOf(r);
+    return { ok: true as const, rev: r.value.rev, formStatus: r.value.formStatus, healthErased: r.value.healthErased, ...(r.value.replayed ? { replayed: true as const } : {}) };
+  });
+}
+
+// ── โลโก้ (M6) ──
+async function logoUrlOf(s: PortalScope): Promise<string | null> {
+  const db = tenantDb({ tenantId: s.tenantId });
+  const a = await db.agentAccount.findFirst({ where: { id: s.agentAccountId, tenantId: s.tenantId }, select: { logoFileId: true } });
+  if (!a?.logoFileId) return null;
+  const f = await db.fileAsset.findFirst({ where: { id: a.logoFileId, tenantId: s.tenantId, kind: "LOGO" }, select: { cdnUrl: true } });
+  return f && f.cdnUrl && !isPrivateFileUrl(f.cdnUrl) ? f.cdnUrl : null;
+}
+export async function portalLogoOf(s: PortalScope, input: unknown, opts?: PortalOpts) {
+  return guarded("portalLogo", s.tenantId, async () => {
+    await readGate(s, nowOf(opts));
+    parseIn(z.strictObject({}), input ?? {});
+    return { ok: true as const, url: await logoUrlOf(s) };
+  });
+}
+export type PortalStorageOpts = PortalOpts & { storage?: { put?: UploadDeps["put"]; del?: DeleteDeps["del"] } };
+const LOGO_IN = z.strictObject({ file: z.strictObject({ contentType: z.string().trim().min(1).max(100), data: z.instanceof(Uint8Array) }) });
+/** OWNER/ADMIN · magic bytes png/jpeg/webp ตรงชนิดที่ประกาศ · ≤ 512 KB · public (โลโก้ไม่ใช่ข้อมูลบุคคล) · ตั้งใหม่ ⇒ ลบ FileAsset LOGO เดิมของร้าน · audit */
+export async function portalSetLogoOf(s: PortalScope, input: unknown, opts?: PortalStorageOpts) {
+  return guarded("portalSetLogo", s.tenantId, async (): Promise<{ ok: true; url: string } | AgencyFail> => {
+    if (!PORTAL_LOGO_ROLES.has(s.role)) return halt("FORBIDDEN");
+    const now = nowOf(opts);
+    await writeGate(s, now);
+    const i = parseIn(LOGO_IN, input);
+    const data = i.file.data;
+    if (data.length < 8 || data.length > PORTAL_LOGO_MAX_BYTES) return halt("VALIDATION", "LOGO_SIZE");
+    const real = sniffedAttachmentType(data, i.file.contentType);
+    if (!real || !PORTAL_LOGO_TYPES.has(real) || portalLogoTypeOf(data) !== real) return halt("VALIDATION", "LOGO_TYPE"); // W-10: ลายเซ็นตรงชนิดที่ประกาศ + โครงสร้างจริง
+    const put = opts?.storage?.put;
+    const del = opts?.storage?.del;
+    const up = await uploadFile({ tenantId: s.tenantId }, { kind: "LOGO", filename: "agent-logo", contentType: real, data, maxBytes: PORTAL_LOGO_MAX_BYTES }, put ? { put } : undefined);
+    if (!up.ok) return halt("BUSY", "UPLOAD_FAILED");
+    let old: string | null = null;
+    try {
+      old = await agencyTx(s.tenantId, async (tx) => {
+        const rows = await tx.$queryRaw<{ logoFileId: string | null }[]>`
+          SELECT "logoFileId" FROM "AgentAccount" WHERE "id" = ${s.agentAccountId} AND "tenantId" = ${s.tenantId} FOR UPDATE`;
+        if (!rows[0]) return halt("NOT_FOUND");
+        const prev = rows[0].logoFileId;
+        await tx.agentAccount.updateMany({ where: { id: s.agentAccountId, tenantId: s.tenantId }, data: { logoFileId: up.assetId } });
+        await tx.auditLog.create({
+          data: { tenantId: s.tenantId, actorType: "SYSTEM", actorId: s.memberId, action: "agency.agent.logo_set", targetType: "AgentAccount", targetId: s.agentAccountId, after: { memberId: s.memberId, contentType: real, bytes: data.length, replaced: prev !== null, actorKind: "AGENT" } },
+        });
+        return prev;
+      });
+    } catch (e) {
+      await deleteFileAsset({ tenantId: s.tenantId }, up.assetId, del ? { del } : undefined).catch(() => undefined);
+      throw e;
+    }
+    if (old && old !== up.assetId) {
+      const prevAsset = await tenantDb({ tenantId: s.tenantId }).fileAsset.findFirst({ where: { id: old, tenantId: s.tenantId, kind: "LOGO" }, select: { id: true } });
+      // MINOR 5: ตั้งสำเร็จแล้ว ⇒ ลบไฟล์เดิมล้ม = WARN (งานเก็บกวาด) ไม่ทำให้ผลเป็นข้อผิดพลาด
+      try {
+        const d = prevAsset ? await deleteFileAsset({ tenantId: s.tenantId }, prevAsset.id, del ? { del } : undefined) : { ok: true as const };
+        if (!d.ok) await logOps("WARN", "agency.portal", "ลบโลโก้เดิมของเอเจนซี่ไม่สำเร็จ", { tenantId: s.tenantId, detail: JSON.stringify({ fileAssetId: old }) }).catch(() => undefined);
+      } catch {
+        await logOps("WARN", "agency.portal", "ลบโลโก้เดิมของเอเจนซี่ไม่สำเร็จ", { tenantId: s.tenantId, detail: JSON.stringify({ fileAssetId: old }) }).catch(() => undefined);
+      }
+    }
+    return { ok: true as const, url: up.cdnUrl };
+  });
+}
+
+// ── วอเชอร์ฉบับเอเจนซี่ (SN-5 · §2.3) ──
+export type PortalVoucherOpts = PortalOpts & { qrOf?: (tenantId: string, code: string) => string | null };
+const VOUCHER_IN = z.strictObject({ code: CODE, lang: z.enum(["th", "en"]).optional() });
+/** ทุกบทบาท · ไม่มีเงินโดยโครงสร้าง · QR = bookVoucherQrPayload เดิม (ฉีดจาก platform) เฉพาะ VALID · โลโก้เฉพาะ FileAsset LOGO ของร้านนี้ */
+export async function portalVoucherOf(s: PortalScope, input: unknown, opts?: PortalVoucherOpts) {
+  return guarded("portalVoucher", s.tenantId, async (): Promise<{ ok: true; voucher: PortalVoucherVM } | AgencyFail> => {
+    const now = nowOf(opts);
+    await readGate(s, now);
+    const i = parseIn(VOUCHER_IN, input);
+    const lang = i.lang ?? "th";
+    const t = await trips();
+    const b = await myBookingOf(s, i.code, now);
+    const acc = await tenantDb({ tenantId: s.tenantId }).agentAccount.findFirst({ where: { id: s.agentAccountId, tenantId: s.tenantId }, select: { identityId: true, tierId: true, contact: true, legalName: true } });
+    if (!acc) return halt("NOT_FOUND");
+    const idn = acc.identityId ? (await identityPublicByIds([acc.identityId])).get(acc.identityId) : undefined;
+    const agentName = idn?.displayName ?? acc.legalName;
+    const state = portalVoucherStateOf(b);
+    const qr = state === "VALID" && opts?.qrOf ? opts.qrOf(s.tenantId, b.code) : null;
+    let route: unknown = "VIA_AGENT";
+    try {
+      const r = await resolveSettings({ tenantId: s.tenantId }, ["agency.crm.customerContactRoute"], { unitId: b.unitId, productId: b.productId, agentId: s.agentAccountId, ...(acc.tierId ? { agentTierId: acc.tierId } : {}) }, now);
+      route = r["agency.crm.customerContactRoute"]?.value ?? "VIA_AGENT";
+    } catch {
+      route = "VIA_AGENT";
+    }
+    const agentPhone = isRec(acc.contact) && typeof acc.contact.phone === "string" && acc.contact.phone.trim() ? acc.contact.phone.trim().slice(0, 30) : null;
+    const contact: PortalVoucherContact = route === "DIRECT" ? { kind: "SHOP", name: b.shopName, phone: await shopPhoneOf(s, b.unitId, now) } : { kind: "AGENT", name: agentName, phone: agentPhone };
+    const pickupAt = b.zone ? new Date(b.startsAt.getTime() - b.zone.pickupOffsetMin * 60_000) : null;
+    const timeWindow = pickupAt
+      ? b.zone?.windowMin
+        ? `${t.agentTimeText(b.tz, pickupAt)}–${t.agentTimeText(b.tz, new Date(pickupAt.getTime() + b.zone.windowMin * 60_000))}`
+        : t.agentTimeText(b.tz, pickupAt)
+      : null;
+    const zoneName = b.zone ? (lang === "en" && b.zone.nameEn ? b.zone.nameEn : b.zone.name) : null;
+    const hotel = s.role === "ACCOUNTING" ? null : b.leadPickupHotel; // MINOR 4: บัญชี/การเงินไม่เห็นโรงแรมรับส่งของผู้เดินทาง
+    const pickup = zoneName || hotel ? { zone: zoneName, hotel, timeWindow } : null;
+    const voucher = portalVoucherVMOf({
+      agentName, logoUrl: await logoUrlOf(s), agentRef: b.agentRef, code: b.code, title: b.title, lang, date: b.localDate, timeText: t.agentTimeText(b.tz, b.startsAt),
+      lines: b.lines, leadName: b.lead, pickup, operatedBy: b.shopName, contact, qr, state,
+    });
+    return { ok: true as const, voucher };
+  });
+}
+
+// ── ฟีดแจ้งเตือน (SN-6 · คิดจากสถานะตอนอ่าน) ──
+export async function portalAlertsOf(s: PortalScope, input: unknown, opts?: PortalOpts) {
+  return guarded("portalAlerts", s.tenantId, async (): Promise<{ ok: true; items: PortalAlert[] } | AgencyFail> => {
+    const now = nowOf(opts);
+    await readGate(s, now);
+    parseIn(z.strictObject({}), input ?? {});
+    if (s.role === "ACCOUNTING") return { ok: true as const, items: [] };
+    const r = await (await trips()).agentAlertsOf({ tenantId: s.tenantId, agentAccountId: s.agentAccountId, agentUserId: mineOf(s), now, limit: PORTAL_ALERTS_MAX });
+    if (!r) return halt("NOT_FOUND");
+    return { ok: true as const, items: r.slice(0, PORTAL_ALERTS_MAX).map(portalAlertOf) };
+  });
+}
+// ◂ TRIPS A2.2a

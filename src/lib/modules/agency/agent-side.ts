@@ -74,3 +74,7 @@ export {
 } from "./agent-portal";
 export type { PortalOpts, PortalTodo, PortalCatalogItem, PortalSlot, PortalHoldResult, PortalBookResult, PortalLink, PortalLinkRow } from "./agent-portal";
 export type { PortalScope, Numbers } from "./portal-core";
+// TRIPS A2.2a ▸ การจองของฉัน · ผู้เดินทาง (AGENT) · วอเชอร์ฉบับเอเจนซี่ · โลโก้ · ฟีด (ใบ A2.2 §2 · ไม่มี portalPaxLink — มติรอบ 1 B2) — ผู้เรียก = platform/agent-auth.ts ◂
+export { portalBookingsOf, portalBookingOf, portalPaxPrepareOf, portalPaxSaveOf, portalVoucherOf, portalLogoOf, portalSetLogoOf, portalAlertsOf } from "./agent-portal";
+export type { PortalPaxFail, PortalBookingDetail, PortalPaxSaveResult, PortalStorageOpts, PortalVoucherOpts } from "./agent-portal";
+export type { PortalBookingRow, PortalVoucherVM, PortalAlert } from "./portal-core";
