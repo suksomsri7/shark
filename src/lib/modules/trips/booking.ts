@@ -48,9 +48,11 @@ import {
   acquireHoldCapInTx,
   assertDeparturesSellableInTx,
   convertHoldForBookingInTx,
+  holdBerthsForBasketInTx,
   holdRequestHash,
   insertHoldInTx,
   invalidInput,
+  linkBerthItemsTx,
   moveCoreTx,
   moveSoldInTx,
   parseCtx,
@@ -926,12 +928,35 @@ async function confirmTx(tx: Tx, c: Ctx, sc: SellCtx, P: PreparedConfirm, mode: 
     // REHOLD (ธุรกรรมใหม่ · STAFF): สินค้า → 1a → ปล่อย hold เก่าที่ยัง ACTIVE → reserveInTx(HOLD) → insertHoldInTx (rh_<holdIdเดิม>)
     await lockProductsInTx(tx, sc, refs);
     await lockDeparturesInTx(tx, sc, P.lines.map((l) => l.departureId));
+    // TRIPS L1.4a1a ▸ MJ-2: บรรทัดเตียงถือ "ชุดเตียงเดิม" ของ hold เก่า (unitIds) — ไม่ครบ ⇒ BERTH_TAKEN ไม่เลือกเตียงใหม่ ◂
+    const berthOf = new Map<string, string[]>();
     for (const l of [...P.lines].sort((a, b) => byStr(a.departureId, b.departureId))) {
-      const cur = await tx.$queryRaw<{ status: string }[]>`SELECT "status" FROM "TripHold" WHERE "id" = ${l.holdId ?? ""} AND "tenantId" = ${P.tenantId} AND "unitId" = ${P.unitId}`;
-      if (cur[0]?.status === "ACTIVE") await releaseHoldInTx(tx, sc, { holdId: l.holdId ?? "", reason: "REHOLD" }, P.policies);
+      const cur = await tx.$queryRaw<{ status: string; unitIds: string[] }[]>`SELECT "status", "unitIds" FROM "TripHold" WHERE "id" = ${l.holdId ?? ""} AND "tenantId" = ${P.tenantId} AND "unitId" = ${P.unitId}`;
+      if (cur[0]?.unitIds?.length) berthOf.set(l.holdId ?? "", cur[0].unitIds);
+      if (cur[0]?.status === "ACTIVE") await releaseHoldInTx(tx, sc, { holdId: l.holdId ?? "", reason: "REHOLD" }, P.policies); // เตียงกลับ FREE (1c หลัง 1a)
     }
-    await reserveHoldsInTx(tx, sc, P.lines.map((l) => ({ departureId: l.departureId, qty: l.seats })), P.policies, null);
-    holdIds = await insertHoldsInTx(tx, sc, P.lines.map((l) => ({ departureId: l.departureId, qty: l.seats, key: `rh_${l.holdId ?? ""}`.slice(0, 100) })), P.basketId, P.policies, null);
+    const isBerth = (l: (typeof P.lines)[number]) => berthOf.has(l.holdId ?? "");
+    await reserveHoldsInTx(tx, sc, P.lines.filter((l) => !isBerth(l)).map((l) => ({ departureId: l.departureId, qty: l.seats })), P.policies, null);
+    const pre = new Map<string, { holdId: string; unitIds: string[] }>();
+    for (const l of P.lines.filter(isBerth).sort((a, b) => byStr(a.departureId, b.departureId))) {
+      const unitIds = berthOf.get(l.holdId ?? "") ?? [];
+      const hid = newId("th_");
+      const r = await holdBerthsForBasketInTx(tx, sc, { departureId: l.departureId, unitIds, holdId: hid });
+      if (!r.ok) throw new BookingAbort(r.code, r.details);
+      pre.set(l.holdId ?? "", { holdId: hid, unitIds });
+    }
+    holdIds = [];
+    for (const l of P.lines) {
+      const key = `rh_${l.holdId ?? ""}`.slice(0, 100);
+      const b = pre.get(l.holdId ?? "");
+      if (!b) {
+        holdIds.push(...(await insertHoldsInTx(tx, sc, [{ departureId: l.departureId, qty: l.seats, key }], P.basketId, P.policies, null)));
+        continue;
+      }
+      const r = await insertHoldInTx(tx, sc, { departureId: l.departureId, qty: b.unitIds.length, idempotencyKey: key, purpose: "PAYMENT", basketId: P.basketId }, P.policies, b);
+      if (!r.ok) throw new BookingAbort(r.code, r.details);
+      holdIds.push(r.value.holdId);
+    }
   }
   return { refs: await finalizeCoreInTx(tx, c, P, holdIds) };
 }
@@ -1032,6 +1057,7 @@ export async function finalizeCoreInTx(t: Tx, c: Ctx, P: PreparedConfirm, holdId
   // 1a′ (T0.4c): รอบยังขายได้สำหรับช่องทางของผู้กระทำ — ในธุรกรรมเดียวกับล็อกรอบ (ซ้ำแถวที่ถืออยู่ = ไม่รอ) ก่อนผูก/แปลง hold
   await assertDeparturesSellableInTx(t, c, P.policies, P.lines.map((l) => l.departureId));
   const lines = P.lines.map((l, i) => ({ l, holdId: holdIds[i] ?? "" }));
+  const berthHolds = new Set<string>(); // TRIPS L1.4a1a ▸ hold เตียงที่แปลงแล้ว (ผูกบรรทัดหลัง insertItems) ◂
   // 2a: ผูก hold กับการจอง ตามรอบเรียง id
   for (const { l, holdId } of [...lines].sort((a, b) => byStr(a.l.departureId, b.l.departureId) || byStr(a.holdId, b.holdId))) {
     const bound = await t.$queryRaw<{ id: string }[]>`
@@ -1046,6 +1072,7 @@ export async function finalizeCoreInTx(t: Tx, c: Ctx, P: PreparedConfirm, holdId
     if (l.holdMode === "CONVERT") {
       const r = await convertHoldForBookingInTx(t, sc, { holdId, ...(pub && P.contactKey ? { capKey: `contact:${P.contactKey}` } : {}) }, l.bookingId);
       if (!r.ok) throw new BookingAbort(r.code, r.details);
+      if (r.value.unitIds?.length) berthHolds.add(holdId);
     } else if (l.holdMode === "SHOP_CONFIRM") {
       const exp = holdExpiry(P.policies, l.departureId, "SHOP_CONFIRM", c.clock.now);
       const s = await t.$queryRaw<{ id: string }[]>`
@@ -1130,6 +1157,9 @@ export async function finalizeCoreInTx(t: Tx, c: Ctx, P: PreparedConfirm, holdId
       },
     });
     const itemIds = await insertItems(t, c.tenantId, c.unitId, l.bookingId, l.departureId, P.agency ? (P.agency.items[l.index] ?? cols.items) : cols.items);
+    // TRIPS L1.4a1a ▸ บรรทัด CONVERT ที่ถือเตียง (SOLD แล้วจากการแปลงข้างบน) ⇒ ผูกเตียงกับบรรทัด SEAT · HOLD/SHOP_CONFIRM ไม่ผูก (เตียงยัง HELD · B-1) ◂
+    const bh = holdIds[P.lines.indexOf(l)] ?? "";
+    if (l.holdMode === "CONVERT" && berthHolds.has(bh)) await linkBerthItemsTx(t, { tenantId: c.tenantId, unitId: c.unitId, tz: "" }, l.departureId, bh, l.bookingId);
     if (l.passengers.length) {
       await t.tripPassenger.createMany({
         data: l.passengers.map((p) => ({
@@ -1747,6 +1777,8 @@ async function changeImpl(ctx: unknown, input: unknown, opts?: BookingOpts): Pro
   if ((await db.$queryRaw<{ x: number }[]>`SELECT 1 AS "x" FROM "TripBooking" WHERE "id" = ${b.id} AND "tenantId" = ${g.tenantId} AND ("agentAccountId" IS NOT NULL OR "collectMode" = 'AGENT')`).length) return sellFail("FORBIDDEN", { reason: "AGENCY_NOT_ENABLED" });
   // TRIPS A1.8a ▸ การจองผ่านลิงก์เลื่อน/เปลี่ยนจำนวนไม่ได้ (L3 · OQ153 — คิดราคาใหม่จะทิ้งคอมฯ/ส่วนลด) · ย้ายรอบตอนร้านยกเลิกรอบไม่กัน ◂
   if ((await db.$queryRaw<{ x: number }[]>`SELECT 1 AS "x" FROM "TripBooking" WHERE "id" = ${b.id} AND "tenantId" = ${g.tenantId} AND "linkId" IS NOT NULL`).length) return sellFail("FORBIDDEN", { reason: "LINK_BOOKING_CHANGE" });
+  // TRIPS L1.4a1a ▸ MJ-1: การจองบนรอบเตียงแก้ไม่ได้ทุกรูป (จำนวนคน · วัน · รายการเสริม · รับส่ง · นโยบายปัจจุบัน) จน L1.7 · deckPlanVersionId ไม่เปลี่ยน NULL↔ไม่ NULL หลังสร้าง (หลัก 1.5) ◂
+  if ((await db.$queryRaw<{ x: number }[]>`SELECT 1 AS "x" FROM "TripBooking" b JOIN "TripDeparture" d ON d."id" = b."departureId" AND d."tenantId" = b."tenantId" WHERE b."id" = ${b.id} AND b."tenantId" = ${g.tenantId} AND d."deckPlanVersionId" IS NOT NULL`).length) return sellFail("VALIDATION", { reason: "BERTH_CHANGE_NOT_READY" });
   // กันซ้ำ (R12): คีย์เดิม + คำขอเดิม = ผลเดิม · คำขอต่าง = IDEMPOTENCY_CONFLICT
   const keyHash = sha256hex(`change:${b.id}:${nsKey(c, v.idempotencyKey, null)}`);
   const { idempotencyKey: _k, ...body } = v;
