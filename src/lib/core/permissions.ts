@@ -369,6 +369,8 @@ const MODULE_DEFS: readonly ModuleDef[] = [
       "ticket.order.markPaid": "บันทึกรับชำระค่าบัตร",
       "ticket.order.cancel": "ยกเลิกคำสั่งซื้อบัตร",
       "ticket.checkin.scan": "สแกนบัตรหน้างาน",
+      "ticket.settings.edit": "แก้ค่าตั้งการขายตั๋ว", // TRIPS K1.1 ▸ ค่าตั้งโดเมน ticket (จอ = K1.2) ◂
+      "ticket.settings.money": "แก้ค่าตั้งตั๋วที่เกี่ยวกับเงิน (ถือที่ · คืนเงิน · ภาษี · เลขออเดอร์)", // TRIPS K1.1 ◂
     },
   },
   {

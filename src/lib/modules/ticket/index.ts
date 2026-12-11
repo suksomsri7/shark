@@ -1,0 +1,10 @@
+// ─────────────────────────────────────────────────────────────
+// ticket/index.ts — facade โมดูลตั๋ว V2 (RUN TRIPS K1.1) · โมดูลอื่น/แพลตฟอร์มเรียกผ่านไฟล์นี้
+//   ticketSellable (Sellable kind "TICKET" · ลงทะเบียนที่ platform/sellables.ts) · expireHolds (งาน ticket.expireHolds)
+//   sellView (หน้าซื้อ K1.3) · sessionCounters (จอร้าน K1.2)
+// เส้นเดิม (service.ts: createOrder · cancelOrder · markPaid · checkIn …) ยังเรียกตรงจากจอ/AI เดิม — ไม่ย้ายในใบนี้
+// ─────────────────────────────────────────────────────────────
+export { ticketSellable, sellView, sessionCounters } from "./sellable-impl";
+export type { TicketSellView, TicketSessionCounters } from "./sellable-impl";
+export { expireHolds } from "./jobs";
+export type { ExpireHoldsOpts, ExpireHoldsResult } from "./jobs";

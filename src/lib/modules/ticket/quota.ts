@@ -1,0 +1,575 @@
+// ─────────────────────────────────────────────────────────────
+// ticket/quota.ts — ตัวนับรอบ/โควตาของตั๋ว V2 = ตัวตัดสินการขาย (คำสั่งอะตอม) · RUN TRIPS K1.1
+// ใบ ledger/trips-briefs/K1.1-current.md §3.1 + มติผู้คุม รอบ 2 (ชนะเนื้อใบ) · สัญญา CC §D.0 §D.1 §D.4 §D.5
+//
+// 🔴 ทุกฟังก์ชัน *Tx ทำงานผ่าน tx ที่ผู้เรียกส่งมา (ไม่ import prisma ดิบ · F5 +0) · SQL ดิบทุกคำสั่งมี "tenantId" + "unitId"
+// 🔴 ลำดับล็อก (CC §D.5 + ชั้น 1b′ · มติ 2.10): 1a TicketSession (เรียง id) → 1b TicketChannelQuota (เรียง id) → 1b′ TicketType (เรียง id)
+//    → 2a TicketHold (CAS) → 2b TicketOrder/TicketAdmission → 2c SellCounter — ทุกเส้นที่แตะ TicketType ถือ 1a ก่อนเสมอ
+// 🔴 ตัวนับ = UPDATE คำสั่งเดียวต่อแถว เงื่อนไขทั้งหมดใน WHERE + RETURNING · 0 แถว ⇒ throw CapacityAbort (rollback ทั้ง tx · CC §D.0)
+//    ไม่ส่ง isolationLevel (READ COMMITTED + FOR UPDATE) · ค่าที่ใช้ตัดสินสาขาอ่านหลังได้ล็อกแถวรอบแล้วเท่านั้น
+// 🔴 สูตร I-1 ตัวเดียว = ฟังก์ชัน SQL ticket_v2_i1 (migration ticket_v2) — backfill · สร้างแถว (type,"*") ตอนขาย · ตัวอ่านที่ยังไม่มีแถว
+// 🔴 สำเนา TicketType.sold (OQ-K1 · มติ 2.10) = Σ ทุกรอบของ (type,"*").(sold + held): ถือ/ขาย +n · ปล่อย/หมดเวลา/คืน −n · แปลง 0 — ไม่ใช้ตัดสิน
+// ─────────────────────────────────────────────────────────────
+import { randomUUID } from "node:crypto";
+import { Prisma } from "@prisma/client";
+import type { SellErrorCode } from "@/lib/core/sellable";
+
+export type Tx = Prisma.TransactionClient;
+export type Gate = { tenantId: string; unitId: string };
+
+/** ช่องทางของเส้น createOrder เดิม → ช่องทางของแถวโควตา (OQ-K3) */
+export function legacyChannelOf(channel: string | null | undefined): string {
+  return channel === "ONLINE" ? "WEB" : "COUNTER";
+}
+/** ช่องทาง sellable → ค่าคอลัมน์ TicketOrder.channel เดิม (จอเดิมอ่าน STAFF/ONLINE) */
+export function orderChannelOf(channel: string): "STAFF" | "ONLINE" {
+  return channel === "COUNTER" || channel === "POS" ? "STAFF" : "ONLINE";
+}
+
+// ═══════════════════════ ผลพลาดในธุรกรรม ═══════════════════════
+/** ชั้นที่ล้ม — เส้นเดิมใช้เลือกชื่อประเภทในข้อความ (OC-3) */
+export type AbortLayer = "SESSION" | "TYPE_ALL" | "TYPE_CHANNEL" | "ALL_CHANNEL" | "HOLD" | "COPY" | "ORDER";
+export class CapacityAbort extends Error {
+  readonly code: SellErrorCode;
+  readonly layer: AbortLayer;
+  readonly ticketTypeId: string | null;
+  readonly details?: Record<string, unknown>;
+  constructor(code: SellErrorCode, layer: AbortLayer, ticketTypeId: string | null = null, details?: Record<string, unknown>) {
+    super(`TICKET_CAPACITY:${code}`);
+    this.name = "CapacityAbort";
+    this.code = code;
+    this.layer = layer;
+    this.ticketTypeId = ticketTypeId;
+    this.details = details;
+  }
+}
+export const newId = (prefix: string) => `${prefix}${randomUUID().replace(/-/g, "")}`;
+
+// ═══════════════════════ รอบ (ชั้น 1a) ═══════════════════════
+export type SessionRow = {
+  id: string;
+  eventId: string;
+  startsAt: Date;
+  endsAt: Date | null;
+  localDate: string;
+  status: string;
+  capacity: number | null;
+  sold: number;
+  held: number;
+  reserved: number;
+  cutoffAt: Date | null;
+};
+const SESSION_COLS = Prisma.raw(
+  `"id", "eventId", "startsAt", "endsAt", to_char("localDate", 'YYYY-MM-DD') AS "localDate", "status", "capacity", "sold", "held", "reserved", "cutoffAt"`,
+);
+
+/** รอบเริ่มต้นของอีเวนต์ที่ยังไม่มีรอบ (แบบ backfill ข้อ 1 · ON CONFLICT DO NOTHING) + ผูกออเดอร์/ตั๋ว sessionId NULL ของอีเวนต์ (ข้อ 2) */
+export async function ensureDefaultSessionTx(tx: Tx, g: Gate, eventId: string): Promise<void> {
+  const made = await tx.$queryRaw<{ id: string }[]>`
+    INSERT INTO "TicketSession" ("id", "tenantId", "unitId", "eventId", "startsAt", "endsAt", "localDate", "status", "capacity", "sold", "held", "reserved", "version", "createdAt", "updatedAt")
+    SELECT 'tks_' || md5(e."id" || '|' || e."startAt"::text), e."tenantId", e."unitId", e."id", e."startAt", e."endAt",
+           ((e."startAt" AT TIME ZONE 'UTC') AT TIME ZONE 'Asia/Bangkok')::date,
+           CASE e."status"::text WHEN 'ENDED' THEN 'CLOSED' WHEN 'CANCELLED' THEN 'CANCELLED' ELSE 'OPEN' END,
+           NULL, 0, 0, 0, 0, now(), now()
+      FROM "TicketEvent" e
+     WHERE e."id" = ${eventId} AND e."tenantId" = ${g.tenantId} AND e."unitId" = ${g.unitId}
+       AND NOT EXISTS (SELECT 1 FROM "TicketSession" s WHERE s."eventId" = e."id" AND s."tenantId" = e."tenantId")
+    ON CONFLICT DO NOTHING
+    RETURNING "id"`;
+  const sid = made[0]?.id;
+  if (!sid) return;
+  await tx.$executeRaw`UPDATE "TicketOrder" SET "sessionId" = ${sid} WHERE "eventId" = ${eventId} AND "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId} AND "sessionId" IS NULL`;
+  await tx.$executeRaw`UPDATE "TicketAdmission" SET "sessionId" = ${sid} WHERE "eventId" = ${eventId} AND "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId} AND "sessionId" IS NULL`;
+}
+
+/** รอบของอีเวนต์ (อ่านไม่ล็อก · เรียง startsAt) */
+export async function sessionsOfEventTx(tx: Tx, g: Gate, eventId: string): Promise<SessionRow[]> {
+  return tx.$queryRaw<SessionRow[]>`
+    SELECT ${SESSION_COLS} FROM "TicketSession" WHERE "eventId" = ${eventId} AND "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId} ORDER BY "startsAt", "id"`;
+}
+
+/** รอบเริ่มต้นของอีเวนต์ (startsAt = TicketEvent.startAt · อ่านไม่ล็อก) */
+export async function defaultSessionIdTx(tx: Tx, g: Gate, eventId: string): Promise<string | null> {
+  const rows = await tx.$queryRaw<{ id: string }[]>`
+    SELECT s."id" FROM "TicketSession" s JOIN "TicketEvent" e ON e."id" = s."eventId" AND e."tenantId" = s."tenantId" AND e."startAt" = s."startsAt"
+     WHERE s."eventId" = ${eventId} AND s."tenantId" = ${g.tenantId} AND s."unitId" = ${g.unitId}`;
+  return rows[0]?.id ?? null;
+}
+
+/** ชั้น 1a: ล็อกรอบ (เรียง id) */
+export async function lockSessionsTx(tx: Tx, g: Gate, ids: readonly string[]): Promise<SessionRow[]> {
+  const sorted = [...new Set(ids)].sort();
+  if (!sorted.length) return [];
+  return tx.$queryRaw<SessionRow[]>`
+    SELECT ${SESSION_COLS} FROM "TicketSession" WHERE "id" = ANY(${sorted}::text[]) AND "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId} ORDER BY "id" FOR UPDATE`;
+}
+
+// ═══════════════════════ แถวโควตา (ชั้น 1b) ═══════════════════════
+export type QuotaRow = { id: string; sessionId: string; ticketTypeId: string | null; channel: string; quota: number; sold: number; held: number };
+const QUOTA_COLS = Prisma.raw(`"id", "sessionId", "ticketTypeId", "channel", "quota", "sold", "held"`);
+
+/**
+ * แถว (type,"*") ที่ยังไม่มีของรอบนี้ ⇒ สร้างจาก TicketType.quota + ตัวนับ I-1 (ห้ามตีความว่าไม่จำกัด · ตรวจ B-3) · ต้องถือ 1a ของรอบแล้ว
+ * คืนชุดประเภทที่เพิ่งสร้างแถว (ผู้เรียกซิงก์สำเนาหลังล็อก 1b′)
+ */
+export async function ensureStarRowsTx(tx: Tx, g: Gate, sessionId: string, typeIds: readonly string[]): Promise<Set<string>> {
+  const ids = [...new Set(typeIds)].sort();
+  if (!ids.length) return new Set();
+  const made = await tx.$queryRaw<{ ticketTypeId: string }[]>`
+    INSERT INTO "TicketChannelQuota" ("id", "tenantId", "unitId", "sessionId", "ticketTypeId", "channel", "quota", "sold", "held", "createdAt", "updatedAt")
+    SELECT 'tkq_' || md5(s."id" || '|' || t."id"), t."tenantId", t."unitId", s."id", t."id", '*', t."quota", i."sold", i."held", now(), now()
+      FROM "TicketType" t
+      JOIN "TicketSession" s ON s."id" = ${sessionId} AND s."tenantId" = t."tenantId" AND s."unitId" = t."unitId" AND s."eventId" = t."eventId"
+      CROSS JOIN LATERAL ticket_v2_i1(s."tenantId", s."unitId", s."id", t."id") i
+     WHERE t."id" = ANY(${ids}::text[]) AND t."tenantId" = ${g.tenantId} AND t."unitId" = ${g.unitId}
+       AND NOT EXISTS (SELECT 1 FROM "TicketChannelQuota" q WHERE q."sessionId" = s."id" AND q."ticketTypeId" = t."id" AND q."channel" = '*' AND q."tenantId" = t."tenantId")
+    ON CONFLICT DO NOTHING
+    RETURNING "ticketTypeId"`;
+  return new Set(made.map((r) => r.ticketTypeId));
+}
+
+/** ชั้น 1b: ล็อกแถว (type,"*") + (type,ch) + (null,ch) ของประเภทเหล่านี้ (เรียง id) · ch = null ⇒ เฉพาะ (type,"*") · extraIds = แถวที่บันทึกไว้ใน hold */
+export async function lockQuotaRowsTx(tx: Tx, g: Gate, sessionId: string, typeIds: readonly string[], channel: string | null, extraIds: readonly string[] = []): Promise<QuotaRow[]> {
+  const ids = [...new Set(typeIds)];
+  const extra = [...new Set(extraIds)];
+  const ch = channel ?? "*";
+  return tx.$queryRaw<QuotaRow[]>`
+    SELECT ${QUOTA_COLS} FROM "TicketChannelQuota"
+     WHERE "sessionId" = ${sessionId} AND "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId}
+       AND ((("ticketTypeId" = ANY(${ids}::text[])) AND ("channel" = '*' OR "channel" = ${ch}))
+            OR ("ticketTypeId" IS NULL AND "channel" = ${ch} AND ${channel !== null})
+            OR "id" = ANY(${extra}::text[]))
+     ORDER BY "id" FOR UPDATE`;
+}
+
+/** อ่านแถวของรอบ (ไม่ล็อก) — ตัวอ่าน */
+export async function quotaRowsOfSessionsTx(tx: Tx, g: Gate, sessionIds: readonly string[]): Promise<QuotaRow[]> {
+  const ids = [...new Set(sessionIds)];
+  if (!ids.length) return [];
+  return tx.$queryRaw<QuotaRow[]>`
+    SELECT ${QUOTA_COLS} FROM "TicketChannelQuota" WHERE "sessionId" = ANY(${ids}::text[]) AND "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId} ORDER BY "ticketTypeId" NULLS LAST, "channel", "id"`;
+}
+
+/** I-1 ของ (รอบ, ประเภท) ที่ยังไม่มีแถว (ตัวอ่าน · ไม่เขียน) */
+export async function i1CountsTx(tx: Tx, g: Gate, sessionId: string, typeId: string): Promise<{ sold: number; held: number }> {
+  const rows = await tx.$queryRaw<{ sold: number; held: number }[]>`SELECT "sold", "held" FROM ticket_v2_i1(${g.tenantId}, ${g.unitId}, ${sessionId}, ${typeId})`;
+  return { sold: Number(rows[0]?.sold ?? 0), held: Number(rows[0]?.held ?? 0) };
+}
+
+// ═══════════════════════ ประเภท (ชั้น 1b′ · สำเนา) ═══════════════════════
+export type TypeRow = { id: string; eventId: string; name: string; nameEn: string | null; description: string | null; priceSatang: number; quota: number; sold: number; active: boolean; sortOrder: number };
+const TYPE_COLS = Prisma.raw(`"id", "eventId", "name", "nameEn", "description", "priceSatang", "quota", "sold", "active", "sortOrder"`);
+
+/** ชั้น 1b′: ล็อกประเภท (เรียง id) — ต้องถือ 1a แล้ว */
+export async function lockTypesTx(tx: Tx, g: Gate, typeIds: readonly string[]): Promise<Map<string, TypeRow>> {
+  const ids = [...new Set(typeIds)].sort();
+  if (!ids.length) return new Map();
+  const rows = await tx.$queryRaw<TypeRow[]>`
+    SELECT ${TYPE_COLS} FROM "TicketType" WHERE "id" = ANY(${ids}::text[]) AND "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId} ORDER BY "id" FOR UPDATE`;
+  return new Map(rows.map((r) => [r.id, r]));
+}
+/** อ่านประเภท (ไม่ล็อก) */
+export async function readTypesTx(tx: Tx, g: Gate, typeIds: readonly string[]): Promise<Map<string, TypeRow>> {
+  const ids = [...new Set(typeIds)];
+  if (!ids.length) return new Map();
+  const rows = await tx.$queryRaw<TypeRow[]>`SELECT ${TYPE_COLS} FROM "TicketType" WHERE "id" = ANY(${ids}::text[]) AND "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId}`;
+  return new Map(rows.map((r) => [r.id, r]));
+}
+/** ประเภททั้งหมดของอีเวนต์ (ไม่ล็อก · เรียง sortOrder, createdAt) */
+export async function typesOfEventTx(tx: Tx, g: Gate, eventId: string): Promise<TypeRow[]> {
+  return tx.$queryRaw<TypeRow[]>`
+    SELECT ${TYPE_COLS} FROM "TicketType" WHERE "eventId" = ${eventId} AND "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId} ORDER BY "sortOrder", "createdAt", "id"`;
+}
+
+/** สำเนา TicketType.sold += delta (ไม่มีเงื่อนไข · ไม่ใช้ตัดสิน · ต้องถือ 1b′ แล้ว) */
+export async function copyAddTx(tx: Tx, g: Gate, typeId: string, delta: number): Promise<void> {
+  if (delta === 0) return;
+  const rows = await tx.$queryRaw<{ id: string }[]>`
+    UPDATE "TicketType" SET "sold" = "sold" + ${delta}, "updatedAt" = now() WHERE "id" = ${typeId} AND "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId} RETURNING "id"`;
+  if (!rows.length) throw new CapacityAbort("STATE_CONFLICT", "COPY", typeId);
+}
+/** สำเนา = Σ ทุกรอบของ (type,"*").(sold + held) — ใช้เมื่อเพิ่งสร้างแถวของประเภท (ข้อมูลเก่าที่สำเนาอาจเพี้ยน) · ต้องถือ 1b′ แล้ว */
+export async function copyResyncTx(tx: Tx, g: Gate, typeIds: readonly string[]): Promise<void> {
+  const ids = [...new Set(typeIds)];
+  if (!ids.length) return;
+  await tx.$executeRaw`
+    UPDATE "TicketType" t SET "sold" = c."n", "updatedAt" = now()
+      FROM (SELECT q."ticketTypeId" AS "id", sum(q."sold" + q."held")::int AS "n" FROM "TicketChannelQuota" q
+             WHERE q."ticketTypeId" = ANY(${ids}::text[]) AND q."channel" = '*' AND q."tenantId" = ${g.tenantId} AND q."unitId" = ${g.unitId}
+             GROUP BY q."ticketTypeId") c
+     WHERE t."id" = c."id" AND t."tenantId" = ${g.tenantId} AND t."unitId" = ${g.unitId} AND t."sold" <> c."n"`;
+}
+
+// ═══════════════════════ คำสั่งตัวนับ (คำสั่งเดียวต่อแถว · CC §D.0/§D.1) ═══════════════════════
+export type CounterOp = "SELL" | "HOLD" | "CONVERT" | "RELEASE" | "UNSELL";
+
+/** รอบ: SELL/HOLD ตรวจ capacity (NULL = ไม่มีเพดาน · OQ-K2) · CONVERT/RELEASE/UNSELL ตรวจไม่ติดลบ */
+export async function sessionCounterTx(tx: Tx, g: Gate, sessionId: string, op: CounterOp, n: number): Promise<void> {
+  if (n <= 0) return;
+  const rows =
+    op === "SELL"
+      ? await tx.$queryRaw<{ id: string }[]>`UPDATE "TicketSession" SET "sold" = "sold" + ${n}, "version" = "version" + 1, "updatedAt" = now()
+          WHERE "id" = ${sessionId} AND "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId} AND ("capacity" IS NULL OR "sold" + "held" + "reserved" + ${n} <= "capacity") RETURNING "id"`
+      : op === "HOLD"
+        ? await tx.$queryRaw<{ id: string }[]>`UPDATE "TicketSession" SET "held" = "held" + ${n}, "version" = "version" + 1, "updatedAt" = now()
+          WHERE "id" = ${sessionId} AND "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId} AND ("capacity" IS NULL OR "sold" + "held" + "reserved" + ${n} <= "capacity") RETURNING "id"`
+        : op === "CONVERT"
+          ? await tx.$queryRaw<{ id: string }[]>`UPDATE "TicketSession" SET "held" = "held" - ${n}, "sold" = "sold" + ${n}, "version" = "version" + 1, "updatedAt" = now()
+          WHERE "id" = ${sessionId} AND "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId} AND "held" >= ${n} RETURNING "id"`
+          : op === "RELEASE"
+            ? await tx.$queryRaw<{ id: string }[]>`UPDATE "TicketSession" SET "held" = "held" - ${n}, "version" = "version" + 1, "updatedAt" = now()
+          WHERE "id" = ${sessionId} AND "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId} AND "held" >= ${n} RETURNING "id"`
+            : await tx.$queryRaw<{ id: string }[]>`UPDATE "TicketSession" SET "sold" = "sold" - ${n}, "version" = "version" + 1, "updatedAt" = now()
+          WHERE "id" = ${sessionId} AND "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId} AND "sold" >= ${n} RETURNING "id"`;
+  if (!rows.length) throw new CapacityAbort(op === "SELL" || op === "HOLD" ? "SOLD_OUT" : "STATE_CONFLICT", "SESSION");
+}
+
+/** แถวโควตา: SELL/HOLD ตรวจ sold + held + n ≤ quota · อื่นตรวจไม่ติดลบ · 0 แถว ⇒ (type,"*") SOLD_OUT · แถวช่องทาง INSUFFICIENT_ALLOTMENT */
+export async function quotaCounterTx(tx: Tx, g: Gate, row: Pick<QuotaRow, "id" | "ticketTypeId" | "channel">, op: CounterOp, n: number): Promise<void> {
+  if (n <= 0) return;
+  const id = row.id;
+  const rows =
+    op === "SELL"
+      ? await tx.$queryRaw<{ id: string }[]>`UPDATE "TicketChannelQuota" SET "sold" = "sold" + ${n}, "updatedAt" = now()
+          WHERE "id" = ${id} AND "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId} AND "sold" + "held" + ${n} <= "quota" RETURNING "id"`
+      : op === "HOLD"
+        ? await tx.$queryRaw<{ id: string }[]>`UPDATE "TicketChannelQuota" SET "held" = "held" + ${n}, "updatedAt" = now()
+          WHERE "id" = ${id} AND "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId} AND "sold" + "held" + ${n} <= "quota" RETURNING "id"`
+        : op === "CONVERT"
+          ? await tx.$queryRaw<{ id: string }[]>`UPDATE "TicketChannelQuota" SET "held" = "held" - ${n}, "sold" = "sold" + ${n}, "updatedAt" = now()
+          WHERE "id" = ${id} AND "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId} AND "held" >= ${n} RETURNING "id"`
+          : op === "RELEASE"
+            ? await tx.$queryRaw<{ id: string }[]>`UPDATE "TicketChannelQuota" SET "held" = "held" - ${n}, "updatedAt" = now()
+          WHERE "id" = ${id} AND "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId} AND "held" >= ${n} RETURNING "id"`
+            : await tx.$queryRaw<{ id: string }[]>`UPDATE "TicketChannelQuota" SET "sold" = "sold" - ${n}, "updatedAt" = now()
+          WHERE "id" = ${id} AND "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId} AND "sold" >= ${n} RETURNING "id"`;
+  if (!rows.length) {
+    const layer: AbortLayer = row.channel === "*" ? "TYPE_ALL" : row.ticketTypeId ? "TYPE_CHANNEL" : "ALL_CHANNEL";
+    const code: SellErrorCode = op === "SELL" || op === "HOLD" ? (layer === "TYPE_ALL" ? "SOLD_OUT" : "INSUFFICIENT_ALLOTMENT") : "STATE_CONFLICT";
+    throw new CapacityAbort(code, layer, row.ticketTypeId);
+  }
+}
+
+// ═══════════════════════ ขาย/ถือ (เส้น createOrder · hold · reserveInTx) ═══════════════════════
+export type SaleLine = { ticketTypeId: string; qty: number };
+export type LockedSale = { session: SessionRow; rows: QuotaRow[]; types: Map<string, TypeRow> };
+/** แถวที่ตัวนับของบรรทัดหนึ่งแตะ (จดใน TicketHold.lines ให้การปล่อย/แปลงแตะแถวเดียวกัน) */
+export type LineRows = { ticketTypeId: string; qty: number; rowIds: string[] };
+
+/**
+ * ล็อกตามลำดับ 1a → (สร้างแถว (type,"*") ที่ขาด) → 1b → 1b′ ของการขาย/ถือบนรอบเดียว · คืนแถวที่ล็อกแล้วให้ผู้เรียกตรวจสถานะ/ประเภท
+ * รอบไม่พบ ⇒ null (ผู้เรียกแปลงเป็น "ไม่พบ") · ประเภทที่เพิ่งได้แถว ⇒ ซิงก์สำเนาหลังล็อก 1b′
+ */
+export async function lockForSaleTx(tx: Tx, g: Gate, sessionId: string, typeIds: readonly string[], channel: string): Promise<LockedSale | null> {
+  const [session] = await lockSessionsTx(tx, g, [sessionId]);
+  if (!session) return null;
+  const created = await ensureStarRowsTx(tx, g, session.id, typeIds);
+  const rows = await lockQuotaRowsTx(tx, g, session.id, typeIds, channel);
+  const types = await lockTypesTx(tx, g, typeIds);
+  if (created.size) await copyResyncTx(tx, g, [...created]);
+  return { session, rows, types };
+}
+
+/**
+ * ตัวนับของการขาย (SELL) หรือถือ (HOLD) — ต้องผ่าน lockForSaleTx แล้ว · ลำดับ: รอบ (รวม) → ต่อบรรทัด (type,"*") → (type,ch) → (null,ch) (รวม)
+ * ล้ม ⇒ throw CapacityAbort (layer + ticketTypeId ของชั้นที่ล้ม · ชั้นรวมใช้ประเภทของบรรทัดแรก — OC-3) · สำเนา +qty ต่อบรรทัด
+ */
+export async function applySaleTx(tx: Tx, g: Gate, locked: LockedSale, lines: readonly SaleLine[], channel: string, op: "SELL" | "HOLD"): Promise<LineRows[]> {
+  const first = lines[0]?.ticketTypeId ?? null;
+  const total = lines.reduce((s, l) => s + l.qty, 0);
+  try {
+    await sessionCounterTx(tx, g, locked.session.id, op, total);
+  } catch (e) {
+    if (e instanceof CapacityAbort) throw new CapacityAbort(e.code, "SESSION", first);
+    throw e;
+  }
+  const all = locked.rows.find((r) => r.ticketTypeId === null && r.channel === channel) ?? null;
+  const out: LineRows[] = [];
+  for (const l of lines) {
+    const star = locked.rows.find((r) => r.ticketTypeId === l.ticketTypeId && r.channel === "*");
+    if (!star) throw new CapacityAbort("STATE_CONFLICT", "TYPE_ALL", l.ticketTypeId);
+    const chRow = channel !== "*" ? locked.rows.find((r) => r.ticketTypeId === l.ticketTypeId && r.channel === channel) : undefined;
+    await quotaCounterTx(tx, g, star, op, l.qty);
+    if (chRow) await quotaCounterTx(tx, g, chRow, op, l.qty);
+    out.push({ ticketTypeId: l.ticketTypeId, qty: l.qty, rowIds: [star.id, ...(chRow ? [chRow.id] : []), ...(all ? [all.id] : [])] });
+  }
+  if (all) {
+    try {
+      await quotaCounterTx(tx, g, all, op, total);
+    } catch (e) {
+      if (e instanceof CapacityAbort) throw new CapacityAbort(e.code, "ALL_CHANNEL", first);
+      throw e;
+    }
+  }
+  for (const l of lines) await copyAddTx(tx, g, l.ticketTypeId, l.qty);
+  return out;
+}
+
+// ═══════════════════════ ปล่อย/แปลง/คืน ตามแถวที่จดไว้ ═══════════════════════
+export type HoldLine = { ticketTypeId: string; qty: number; rowIds: string[] };
+/** บรรทัดของ TicketHold.lines (รับรูปฟิกซ์เจอร์เก่า { ticketTypeId|paxTypeId, qty } — ไม่มี rowIds ⇒ แถว (type,"*") ของรอบ) */
+export function holdLinesOf(raw: unknown): HoldLine[] {
+  if (!Array.isArray(raw)) return [];
+  const out: HoldLine[] = [];
+  for (const x of raw) {
+    if (!x || typeof x !== "object") continue;
+    const o = x as Record<string, unknown>;
+    const typeId = typeof o.ticketTypeId === "string" ? o.ticketTypeId : typeof o.paxTypeId === "string" ? o.paxTypeId : null;
+    const qty = typeof o.qty === "number" && Number.isInteger(o.qty) ? o.qty : 0;
+    if (!typeId || qty <= 0) continue;
+    out.push({ ticketTypeId: typeId, qty, rowIds: Array.isArray(o.rowIds) ? o.rowIds.filter((r): r is string => typeof r === "string") : [] });
+  }
+  return out;
+}
+
+/**
+ * ตัวนับของ hold ตามแถวที่จดไว้ — RELEASE (held −) · CONVERT (held → sold) · ต่อแถวที่บรรทัดจด (แถวช่องทางรวม (null,ch) ได้ qty ของแต่ละบรรทัด = รวมเท่าตอนถือ)
+ * แถวที่จดหายไป/ไม่จด ⇒ ใช้แถว (type,"*") ของรอบ · ต้องล็อก 1a/1b/1b′ แล้ว (rows = แถวที่ล็อก) · สำเนา: RELEASE −qty · CONVERT 0
+ */
+export async function applyHoldLinesTx(tx: Tx, g: Gate, sessionId: string, rows: readonly QuotaRow[], lines: readonly HoldLine[], op: "RELEASE" | "CONVERT"): Promise<void> {
+  const total = lines.reduce((s, l) => s + l.qty, 0);
+  await sessionCounterTx(tx, g, sessionId, op, total);
+  for (const l of lines) {
+    const byId = l.rowIds.map((id) => rows.find((r) => r.id === id)).filter((r): r is QuotaRow => !!r);
+    const touched = byId.some((r) => r.channel === "*") ? byId : [...byId, ...rows.filter((r) => r.ticketTypeId === l.ticketTypeId && r.channel === "*")];
+    if (!touched.some((r) => r.channel === "*")) throw new CapacityAbort("STATE_CONFLICT", "TYPE_ALL", l.ticketTypeId);
+    for (const r of touched) await quotaCounterTx(tx, g, r, op, l.qty);
+    if (op === "RELEASE") await copyAddTx(tx, g, l.ticketTypeId, -l.qty);
+  }
+}
+
+// ═══════════════════════ ยกเลิกออเดอร์ (เส้นเดิม cancelOrder + sellable cancel · มติ 2.8 BLOCKER-1) ═══════════════════════
+export type CancelOutcome = { cancelled: boolean; wasPaid: boolean; status: string | null };
+type OrderHead = { id: string; status: string; eventId: string; sessionId: string | null; holdId: string | null; channel: string };
+type AdmRow = { ticketTypeId: string; sessionId: string | null; n: number };
+
+async function orderHeadTx(tx: Tx, g: Gate, orderId: string): Promise<OrderHead | null> {
+  const rows = await tx.$queryRaw<OrderHead[]>`
+    SELECT "id", "status"::text AS "status", "eventId", "sessionId", "holdId", "channel" FROM "TicketOrder" WHERE "id" = ${orderId} AND "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId}`;
+  return rows[0] ?? null;
+}
+/** ตั๋วไม่ VOID ของออเดอร์ ต่อ (รอบที่นับตาม I-1, ประเภท) — รอบของตั๋วถ้าเป็นของอีเวนต์ของประเภท ไม่งั้นรอบเริ่มต้นของอีเวนต์ของประเภท */
+async function liveAdmissionsTx(tx: Tx, g: Gate, orderId: string): Promise<{ rows: AdmRow[]; eventsWithoutSession: string[] }> {
+  const rows = await tx.$queryRaw<{ ticketTypeId: string; sessionId: string | null; eventId: string; n: number }[]>`
+    SELECT a."ticketTypeId", COALESCE(own."id", d."id") AS "sessionId", t."eventId", count(*)::int AS "n"
+      FROM "TicketAdmission" a
+      JOIN "TicketType" t ON t."id" = a."ticketTypeId" AND t."tenantId" = a."tenantId"
+      JOIN "TicketEvent" e ON e."id" = t."eventId" AND e."tenantId" = t."tenantId"
+      LEFT JOIN "TicketSession" own ON own."id" = a."sessionId" AND own."tenantId" = a."tenantId" AND own."eventId" = t."eventId"
+      LEFT JOIN "TicketSession" d ON d."eventId" = t."eventId" AND d."tenantId" = t."tenantId" AND d."startsAt" = e."startAt"
+     WHERE a."orderId" = ${orderId} AND a."tenantId" = ${g.tenantId} AND a."unitId" = ${g.unitId} AND a."status"::text <> 'VOID'
+     GROUP BY 1, 2, 3`;
+  return { rows: rows.map((r) => ({ ticketTypeId: r.ticketTypeId, sessionId: r.sessionId, n: Number(r.n) })), eventsWithoutSession: [...new Set(rows.filter((r) => !r.sessionId).map((r) => r.eventId))] };
+}
+
+/**
+ * ยกเลิกออเดอร์ในธุรกรรมของผู้เรียก — อ่านไม่ล็อก → 1a (ทุกรอบที่เกี่ยว · เรียง id) → 1b → 1b′ → อ่านสถานะซ้ำ →
+ *   2a: hold ACTIVE ⇒ CAS RELEASED + คืน held ตามบรรทัดที่ RETURNING (BLOCKER-1) · ไม่มี/ไม่ ACTIVE ⇒ unsell ตามตั๋วไม่ VOID ต่อประเภท →
+ *   2b: claim ออเดอร์ (CAS) → void ตั๋ว · สำเนา −n
+ * onlyPending: ออเดอร์ PAID ⇒ ไม่เขียน คืน status "PAID" (sellable ⇒ REQUIRES_APPROVAL) · ไม่พบ ⇒ throw ORDER_NOT_FOUND (ข้อความเดิม)
+ * ข้อมูลไม่คงที่ (ตัวนับน้อยกว่าที่ต้องคืน) ⇒ throw CapacityAbort STATE_CONFLICT (rollback ทั้งธุรกรรม · เส้นเดิม = ข้อผิดพลาดไม่คาด)
+ */
+export async function cancelOrderInTx(tx: Tx, g: Gate, orderId: string, opts: { now: Date; onlyPending: boolean; reason: string }): Promise<CancelOutcome> {
+  const head = await orderHeadTx(tx, g, orderId);
+  if (!head) throw new Error("ORDER_NOT_FOUND");
+  if (head.status === "CANCELLED") return { cancelled: false, wasPaid: false, status: head.status };
+  if (opts.onlyPending && head.status !== "PENDING") return { cancelled: false, wasPaid: false, status: head.status };
+
+  let adm = await liveAdmissionsTx(tx, g, orderId);
+  if (adm.eventsWithoutSession.length) {
+    for (const ev of adm.eventsWithoutSession.sort()) await ensureDefaultSessionTx(tx, g, ev);
+    adm = await liveAdmissionsTx(tx, g, orderId);
+  }
+  const hold = head.holdId
+    ? ((await tx.$queryRaw<{ id: string; sessionId: string; lines: unknown }[]>`
+        SELECT "id", "sessionId", "lines" FROM "TicketHold" WHERE "id" = ${head.holdId} AND "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId}`)[0] ?? null)
+    : null;
+  const hLines = hold ? holdLinesOf(hold.lines) : [];
+
+  // ── 1a ──
+  const sessionIds = [...new Set([...adm.rows.map((r) => r.sessionId).filter((s): s is string => !!s), ...(hold ? [hold.sessionId] : [])])].sort();
+  await lockSessionsTx(tx, g, sessionIds);
+  // อ่านซ้ำหลังได้ล็อกรอบ (ผู้ยกเลิก/ตัวกวาดทุกตัวถือ 1a ก่อนเปลี่ยนสถานะ ⇒ สถานะนี้นิ่งจนจบธุรกรรม · เว้น markPaid ที่เปลี่ยน PENDING → PAID ได้)
+  const now = await orderHeadTx(tx, g, orderId);
+  if (!now || now.status === "CANCELLED") return { cancelled: false, wasPaid: false, status: now?.status ?? null };
+  if (opts.onlyPending && now.status !== "PENDING") return { cancelled: false, wasPaid: false, status: now.status };
+  adm = await liveAdmissionsTx(tx, g, orderId);
+
+  // ── 1b (แถว (type,"*") ของทุกคู่ + แถวช่องทางของออเดอร์ + แถวที่ hold จด) → 1b′ ──
+  const channel = legacyChannelOf(now.channel);
+  const bySession = new Map<string, Set<string>>();
+  for (const r of adm.rows) if (r.sessionId) bySession.set(r.sessionId, (bySession.get(r.sessionId) ?? new Set()).add(r.ticketTypeId));
+  if (hold) for (const l of hLines) bySession.set(hold.sessionId, (bySession.get(hold.sessionId) ?? new Set()).add(l.ticketTypeId));
+  const created = new Set<string>();
+  const rowsBySession = new Map<string, QuotaRow[]>();
+  for (const sid of [...bySession.keys()].sort()) for (const t of await ensureStarRowsTx(tx, g, sid, [...(bySession.get(sid) ?? [])])) created.add(t);
+  for (const sid of [...bySession.keys()].sort()) {
+    rowsBySession.set(sid, await lockQuotaRowsTx(tx, g, sid, [...(bySession.get(sid) ?? [])], channel, sid === hold?.sessionId ? hLines.flatMap((l) => l.rowIds) : []));
+  }
+  const typeIds = [...new Set([...adm.rows.map((r) => r.ticketTypeId), ...hLines.map((l) => l.ticketTypeId)])];
+  await lockTypesTx(tx, g, typeIds);
+  if (created.size) await copyResyncTx(tx, g, [...created]);
+
+  // ── 2a ──
+  const released = hold
+    ? await tx.$queryRaw<{ id: string; sessionId: string; lines: unknown }[]>`
+        UPDATE "TicketHold" SET "status" = 'RELEASED', "releasedReason" = ${opts.reason}, "updatedAt" = now()
+         WHERE "id" = ${hold.id} AND "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId} AND "status" = 'ACTIVE'
+        RETURNING "id", "sessionId", "lines"`
+    : [];
+  if (released[0]) {
+    const s = released[0].sessionId;
+    await applyHoldLinesTx(tx, g, s, rowsBySession.get(s) ?? [], holdLinesOf(released[0].lines), "RELEASE");
+  } else {
+    for (const r of adm.rows) {
+      if (!r.sessionId) throw new CapacityAbort("STATE_CONFLICT", "SESSION", r.ticketTypeId);
+      const rows = rowsBySession.get(r.sessionId) ?? [];
+      const star = rows.find((x) => x.ticketTypeId === r.ticketTypeId && x.channel === "*");
+      if (!star) throw new CapacityAbort("STATE_CONFLICT", "TYPE_ALL", r.ticketTypeId);
+      await sessionCounterTx(tx, g, r.sessionId, "UNSELL", r.n);
+      await quotaCounterTx(tx, g, star, "UNSELL", r.n);
+      // แถวช่องทาง: ที่ hold ของออเดอร์จดไว้ (sellable · แปลงแล้ว) หรือแถวของช่องทางออเดอร์ (เส้นเดิม)
+      const recorded = hLines.find((l) => l.ticketTypeId === r.ticketTypeId)?.rowIds ?? null;
+      const chRows = recorded
+        ? rows.filter((x) => recorded.includes(x.id) && x.channel !== "*")
+        : rows.filter((x) => x.channel === channel && (x.ticketTypeId === r.ticketTypeId || x.ticketTypeId === null));
+      for (const x of chRows) await quotaCounterTx(tx, g, x, "UNSELL", r.n);
+      await copyAddTx(tx, g, r.ticketTypeId, -r.n);
+    }
+  }
+
+  // ── 2b ──
+  const claim = await tx.ticketOrder.updateMany({
+    where: { id: orderId, tenantId: g.tenantId, unitId: g.unitId, status: opts.onlyPending ? "PENDING" : { not: "CANCELLED" } },
+    data: { status: "CANCELLED", cancelledAt: opts.now },
+  });
+  if (claim.count === 0) throw new CapacityAbort("STATE_CONFLICT", "ORDER");
+  await tx.ticketAdmission.updateMany({ where: { orderId, tenantId: g.tenantId, unitId: g.unitId, status: { not: "VOID" } }, data: { status: "VOID" } });
+  return { cancelled: true, wasPaid: now.status === "PAID", status: "CANCELLED" };
+}
+
+// ═══════════════════════ ตัวกวาดที่ถือหมดเวลา ต่อรอบ (มติ 2.9 BLOCKER-2) ═══════════════════════
+export type ExpireOutcome = { expired: number; cancelledOrders: number; converted: number; convertedOrderIds: string[] };
+
+/**
+ * ธุรกรรมต่อรอบ: 1a → 1b (แถวที่ hold จด + (type,"*")) → 1b′ → 2a CAS hold ACTIVE→EXPIRED (expiresAt ≤ now ตามอาร์กิวเมนต์) →
+ *   2b CAS ออเดอร์ที่ผูก PENDING→CANCELLED (+ void ตั๋ว) → ปล่อย held · ออเดอร์ PAID แล้ว (รับเงินหลังหมดเวลาแต่ก่อนตัวกวาด) ⇒ hold CONVERTED + แปลง held→sold (สำเนาไม่เปลี่ยน) · ห้าม release
+ */
+export async function expireSessionHoldsTx(tx: Tx, g: Gate, sessionId: string, holdIds: readonly string[], now: Date): Promise<ExpireOutcome> {
+  const out: ExpireOutcome = { expired: 0, cancelledOrders: 0, converted: 0, convertedOrderIds: [] };
+  const ids = [...new Set(holdIds)].sort();
+  if (!ids.length) return out;
+  const pre = await tx.$queryRaw<{ id: string; lines: unknown }[]>`
+    SELECT "id", "lines" FROM "TicketHold" WHERE "id" = ANY(${ids}::text[]) AND "sessionId" = ${sessionId} AND "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId}`;
+  const lines = pre.flatMap((h) => holdLinesOf(h.lines));
+  const typeIds = [...new Set(lines.map((l) => l.ticketTypeId))];
+
+  const [session] = await lockSessionsTx(tx, g, [sessionId]);
+  if (!session) return out;
+  const created = await ensureStarRowsTx(tx, g, sessionId, typeIds);
+  const rows = await lockQuotaRowsTx(tx, g, sessionId, typeIds, null, lines.flatMap((l) => l.rowIds));
+  await lockTypesTx(tx, g, typeIds);
+  if (created.size) await copyResyncTx(tx, g, [...created]);
+
+  const iso = now.toISOString();
+  const done = await tx.$queryRaw<{ id: string; lines: unknown; orderId: string | null }[]>`
+    UPDATE "TicketHold" SET "status" = 'EXPIRED', "releasedReason" = 'EXPIRED', "updatedAt" = now()
+     WHERE "id" = ANY(${ids}::text[]) AND "sessionId" = ${sessionId} AND "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId}
+       AND "status" = 'ACTIVE' AND "expiresAt" <= ${iso}::timestamp
+    RETURNING "id", "lines", "orderId"`;
+  done.sort((a, b) => (a.orderId ?? "").localeCompare(b.orderId ?? "") || a.id.localeCompare(b.id));
+  for (const h of done) {
+    const hl = holdLinesOf(h.lines);
+    if (h.orderId) {
+      const cancelled = await tx.ticketOrder.updateMany({
+        where: { id: h.orderId, tenantId: g.tenantId, unitId: g.unitId, status: "PENDING" },
+        data: { status: "CANCELLED", cancelledAt: now },
+      });
+      if (cancelled.count === 0) {
+        const o = await tx.ticketOrder.findFirst({ where: { id: h.orderId, tenantId: g.tenantId, unitId: g.unitId }, select: { status: true } });
+        if (o?.status === "PAID") {
+          await tx.$executeRaw`UPDATE "TicketHold" SET "status" = 'CONVERTED', "releasedReason" = NULL, "updatedAt" = now()
+            WHERE "id" = ${h.id} AND "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId} AND "status" = 'EXPIRED'`;
+          await applyHoldLinesTx(tx, g, sessionId, rows, hl, "CONVERT");
+          out.converted++;
+          out.convertedOrderIds.push(h.orderId);
+          continue;
+        }
+      } else {
+        await tx.ticketAdmission.updateMany({ where: { orderId: h.orderId, tenantId: g.tenantId, unitId: g.unitId, status: { not: "VOID" } }, data: { status: "VOID" } });
+        out.cancelledOrders++;
+      }
+    }
+    await applyHoldLinesTx(tx, g, sessionId, rows, hl, "RELEASE");
+    out.expired++;
+  }
+  return out;
+}
+
+// ═══════════════════════ ตัวอ่าน (ไม่เขียน) ═══════════════════════
+export type StarTotal = { quota: number; sold: number; held: number };
+/**
+ * ยอดรวมทุกรอบของแถว (type,"*") ต่อประเภท (OC-5) · ประเภทที่ยังไม่มีแถว ⇒ quota = TicketType.quota + ตัวนับ I-1 ของรอบเริ่มต้น (ไม่เขียน)
+ * อีเวนต์ที่ไม่มีรอบเลย (ข้อมูลแทรกตรงก่อน K1.1) ⇒ quota/sold ของ TicketType (สำเนา) · held 0
+ */
+export async function starTotalsTx(tx: Tx, g: Gate, types: readonly Pick<TypeRow, "id" | "eventId" | "quota" | "sold">[]): Promise<Map<string, StarTotal>> {
+  const out = new Map<string, StarTotal>();
+  if (!types.length) return out;
+  const ids = [...new Set(types.map((t) => t.id))];
+  const sums = await tx.$queryRaw<{ id: string; quota: number; sold: number; held: number; n: number }[]>`
+    SELECT q."ticketTypeId" AS "id", sum(q."quota")::int AS "quota", sum(q."sold")::int AS "sold", sum(q."held")::int AS "held", count(*)::int AS "n"
+      FROM "TicketChannelQuota" q
+     WHERE q."ticketTypeId" = ANY(${ids}::text[]) AND q."channel" = '*' AND q."tenantId" = ${g.tenantId} AND q."unitId" = ${g.unitId}
+     GROUP BY q."ticketTypeId"`;
+  const byId = new Map(sums.map((r) => [r.id, r]));
+  const defaults = new Map<string, string | null>();
+  for (const t of types) {
+    const s = byId.get(t.id);
+    if (s) {
+      out.set(t.id, { quota: Number(s.quota), sold: Number(s.sold), held: Number(s.held) });
+      continue;
+    }
+    if (!defaults.has(t.eventId)) defaults.set(t.eventId, await defaultSessionIdTx(tx, g, t.eventId));
+    const sid = defaults.get(t.eventId) ?? null;
+    if (!sid) {
+      out.set(t.id, { quota: t.quota, sold: t.sold, held: 0 });
+      continue;
+    }
+    const c = await i1CountsTx(tx, g, sid, t.id);
+    out.set(t.id, { quota: t.quota, sold: c.sold, held: c.held });
+  }
+  return out;
+}
+
+export type SessionLeft = { left: Record<string, number>; publicLeft: number };
+/**
+ * ที่ว่างของรอบต่อประเภท (มติ 2.7 · OC-7): left[type] = min((type,"*"), (type,ch), (null,ch), ที่ว่างรอบถ้ามี capacity) ตัดที่ 0
+ * publicLeft = min(ที่ว่างรอบถ้ามี capacity, Σ left ของประเภทที่ส่งมา, (null,ch)) · แถว (type,"*") ที่ไม่มี ⇒ I-1 + TicketType.quota (ไม่เขียน)
+ */
+export async function sessionLeftTx(tx: Tx, g: Gate, session: SessionRow, rows: readonly QuotaRow[], types: readonly Pick<TypeRow, "id" | "quota">[], channel: string): Promise<SessionLeft> {
+  const free = (q: number, s: number, h: number) => Math.max(0, q - s - h);
+  const capLeft = session.capacity === null ? null : Math.max(0, session.capacity - session.sold - session.held - session.reserved);
+  const allRow = rows.find((r) => r.sessionId === session.id && r.ticketTypeId === null && r.channel === channel);
+  const allLeft = allRow ? free(allRow.quota, allRow.sold, allRow.held) : null;
+  const left: Record<string, number> = {};
+  let sum = 0;
+  for (const t of types) {
+    const star = rows.find((r) => r.sessionId === session.id && r.ticketTypeId === t.id && r.channel === "*");
+    let v: number;
+    if (star) v = free(star.quota, star.sold, star.held);
+    else {
+      const c = await i1CountsTx(tx, g, session.id, t.id);
+      v = free(t.quota, c.sold, c.held);
+    }
+    const ch = rows.find((r) => r.sessionId === session.id && r.ticketTypeId === t.id && r.channel === channel);
+    if (ch) v = Math.min(v, free(ch.quota, ch.sold, ch.held));
+    if (allLeft !== null) v = Math.min(v, allLeft);
+    if (capLeft !== null) v = Math.min(v, capLeft);
+    left[t.id] = Math.max(0, v);
+    sum += left[t.id];
+  }
+  let publicLeft = sum;
+  if (allLeft !== null) publicLeft = Math.min(publicLeft, allLeft);
+  if (capLeft !== null) publicLeft = Math.min(publicLeft, capLeft);
+  return { left, publicLeft: Math.max(0, publicLeft) };
+}
