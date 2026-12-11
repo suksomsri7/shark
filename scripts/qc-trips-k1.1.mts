@@ -223,7 +223,7 @@ async function insertRow(table: string, vals: Rec): Promise<string> {
     v[c.column_name] = t === "text" ? `qc${hex(4)}` : ["integer", "bigint"].includes(t) ? 0 : t === "boolean" ? false : t === "jsonb" ? "{}" : t.startsWith("timestamp") ? new Date() : t === "date" ? "2027-03-01" : null;
   }
   const keys = Object.keys(v);
-  await pool.query(`INSERT INTO "${table}" (${keys.map((k) => `"${k}"`).join(", ")}) VALUES (${keys.map((_, i) => `$${i + 1}`).join(", ")})`, keys.map((k) => { const x = v[k]; return x !== null && typeof x === "object" && !(x instanceof Date) ? JSON.stringify(x) : x; }));
+  await pool.query(`INSERT INTO "${table}" (${keys.map((k) => `"${k}"`).join(", ")}) VALUES (${keys.map((_, i) => `$${i + 1}`).join(", ")})`, keys.map((k) => { const x = v[k]; return x !== null && typeof x === "object" && !(x instanceof Date) && !Array.isArray(x) ? JSON.stringify(x) : x; }));
   return String(v.id ?? "");
 }
 
@@ -632,7 +632,7 @@ try {
     catch (e) { throw new AssertFail(`รันซ้ำครั้งที่ ${n + 1} ล้ม ${pgCode(e)}: ${errMsg(e)}`); }
     finally { await c.query("ROLLBACK").catch(() => undefined); await c.end().catch(() => undefined); }
   });
-  await st("MG-14", "down.sql DROP เฉพาะของใหม่ (ไม่แตะตาราง/คอลัมน์เดิม) · ถอยจริงแล้ว migration.sql ลง 2 ครั้งติดกันจากฐานที่ถอยแล้วได้ · หลังลงซ้ำทุกอีเวนต์มีรอบ (tx ROLLBACK)", async () => {
+  await st("MG-14", "down.sql DROP เฉพาะของใหม่ (ไม่แตะตาราง/คอลัมน์เดิม) · ถอยจริงแล้ว migration.sql ลง 2 ครั้งติดกันจากฐานที่ถอยแล้วได้ · หลังลงซ้ำทุกอีเวนต์มีรอบ · ฟังก์ชัน SQL ticket_v2_* ถูก DROP แล้วกลับมา (tx ROLLBACK)", async () => {
     await needDbMig(); ok(downSql, "ไม่มี down.sql");
     const d = stripSqlComments(downSql);
     const dropsLegacy = [...d.matchAll(/DROP\s+TABLE\s+(?:IF\s+EXISTS\s+)?"(\w+)"/gi)].map((m) => m[1]).filter((t) => (LEGACY as readonly string[]).includes(t));
@@ -644,11 +644,13 @@ try {
       const state = async () => {
         const t = (await c.query<{ n: number }>(`SELECT count(*)::int AS n FROM unnest($1::text[]) x WHERE to_regclass('"' || x || '"') IS NOT NULL`, [[...NEW_TABLES]])).rows[0].n;
         const k = (await c.query<{ n: number }>(`SELECT count(*)::int AS n FROM information_schema.columns WHERE table_schema = current_schema() AND ((table_name = 'TicketOrder' AND column_name = ANY($1::text[])) OR (table_name = 'TicketAdmission' AND column_name = ANY($2::text[])) OR (table_name IN ('TicketEvent','TicketType') AND column_name = 'nameEn'))`, [NEW_ORDER_COLS, NEW_ADM_COLS])).rows[0].n;
-        return [t, k];
+        const f = (await c.query<{ n: number }>(`SELECT count(*)::int AS n FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = current_schema() AND p.proname LIKE 'ticket\\_v2\\_%'`)).rows[0].n;
+        return [t, k, f > 0 ? 1 : 0];
       };
-      eq(await state(), [5, NEW_ORDER_COLS.length + NEW_ADM_COLS.length + 2], "ก่อนถอย");
-      await c.query(runnable(downSql)); eq(await state(), [0, 0], "หลังถอย");
-      await c.query(migSql); eq(await state(), [5, NEW_ORDER_COLS.length + NEW_ADM_COLS.length + 2], "หลังลงซ้ำ");
+      const full = [5, NEW_ORDER_COLS.length + NEW_ADM_COLS.length + 2];
+      const st0 = await state(); eq(st0.slice(0, 2), full, "ก่อนถอย");
+      await c.query(runnable(downSql)); eq(await state(), [0, 0, 0], "หลังถอย (ตาราง · คอลัมน์ · ฟังก์ชัน ticket_v2_* ต้องหายหมด)");
+      await c.query(migSql); eq(await state(), [...full, st0[2]], "หลังลงซ้ำ (ฟังก์ชันกลับมา)");
       try { await c.query(migSql); } catch (e) { throw new AssertFail(`ลงครั้งที่ 2 หลังถอยล้ม ${pgCode(e)}: ${errMsg(e)}`); }
       eq((await c.query<{ n: number }>(`SELECT count(*)::int AS n FROM "TicketEvent" e WHERE NOT EXISTS (SELECT 1 FROM "TicketSession" s WHERE s."eventId" = e.id)`)).rows[0].n, 0, "อีเวนต์ไม่มีรอบหลังลงซ้ำ");
     } finally { await c.query("ROLLBACK").catch(() => undefined); await c.end().catch(() => undefined); colCache.clear(); }
@@ -915,9 +917,9 @@ try {
     needBF(); ok(!BF.partErr, `รันใหม่ล้ม: ${BF.partErr}`); ok(BF.normPart, "ไม่มีผล");
     ok(BF.normPart === BF.norm1, `ผลต่าง: ${(BF.normPart ?? "").slice(0, 200)} ≠ ${(BF.norm1 ?? "").slice(0, 200)}`);
   });
-  await st("BF-16", "รายงานส่วนต่าง (มติ 2.5): Q3 ของ q.sql ก่อน = {T1a, T1b} · หลัง = {T1b} (ขายเกินโควตาคงอยู่) · Q4 ก่อน = หลัง (backfill ไม่แก้ข้อมูลเดิม)", () => {
+  await st("BF-16", "รายงานส่วนต่าง (มติ 2.5): Q3 ของ q.sql ก่อน = {T1a, T1b, T7} (T7 สำเนา 9 ≠ ตั๋วจริง 4 · ORACLE-FIX r2) · หลัง = {T1b} (ขายเกินโควตาคงอยู่) · Q4 ก่อน = หลัง (backfill ไม่แก้ข้อมูลเดิม)", () => {
     needBF(); ok(!BF.qErr, `Q3/Q4: ${BF.qErr}`);
-    eq([BF.q3b, BF.q3a], [["T1a", "T1b"], ["T1b"]], "Q3"); eq(BF.q4a, BF.q4b, "Q4");
+    eq([BF.q3b, BF.q3a], [["T1a", "T1b", "T7"], ["T1b"]], "Q3"); eq(BF.q4a, BF.q4b, "Q4");
   });
   groupLine("BF");
 
@@ -1371,10 +1373,11 @@ try {
     let w = { max: 0, direct: 0 }; let rs: Rec[] = [];
     try {
       const ps = [...Array.from({ length: 25 }, () => order(ctxA, ev.id, [[ev.types[0], 1]])), ...Array.from({ length: 25 }, () => sm("hold", xctx(), { quote: { lines: L }, quoteId: qq.quoteId, idempotencyKey: ikey() }))];
-      w = await waitWaiters(b.pid, 2, 8000); await b.release();
+      w = await waitWaiters(b.pid, 8, 1500); await b.release(); // ปล่อยภายใน 1.5 วิ (ทางเดิมใช้ maxWait ค่าเริ่ม 2 วิของ Prisma · pool ~10)
       rs = await withTimer(Promise.all(ps), 180_000, "X-1");
     } finally { await b.release(); }
-    ok(w.direct >= 1, `ไม่มีผู้รอล็อกรอบ: ${fmt(w)}`);
+    console.log(`     ℹ️ X-1 ผู้รอสูงสุด ${w.max}`);
+    ok(w.direct >= 1 && w.max >= 5, `ผู้รอล็อกรอบไม่พอ (ต้อง ≥ 5 · r2): ${fmt(w)}`);
     eq(rs.filter(isDeadlock).length, 0, "40P01");
     const okN = rs.filter((r) => r.ok === true).length, rej = rs.filter((r) => isSoldOutTxt(r) || (r.ok === false && ["SOLD_OUT", "INSUFFICIENT_ALLOTMENT"].includes(String(r.code)))).length;
     eq([okN, rej], [1, 49], `ผล (อื่น: ${fmt(rs.find((r) => r.ok !== true && !isSoldOutTxt(r) && r.ok !== false))})`);
@@ -1390,9 +1393,10 @@ try {
       const b = await blocker(`SELECT 1 FROM "TicketSession" WHERE id = $1 FOR UPDATE`, [s]); let rs: Rec[] = []; let w = { max: 0, direct: 0 };
       try {
         const ps = [...pre.map((id) => call("cancelOrder", ctxA, id)), ...Array.from({ length: 25 }, () => order(ctxA, ev.id, [[ev.types[0], 2]]))];
-        w = await waitWaiters(b.pid, 2, 8000); await b.release(); rs = await withTimer(Promise.all(ps), 180_000, "X-2");
+        w = await waitWaiters(b.pid, 8, 1500); await b.release(); rs = await withTimer(Promise.all(ps), 180_000, "X-2");
       } finally { await b.release(); }
-      ok(w.direct >= 1, `รอบ ${round}: ไม่มีผู้รอ`);
+      console.log(`     ℹ️ X-2 รอบ ${round} ผู้รอสูงสุด ${w.max}`);
+      ok(w.direct >= 1 && w.max >= 5, `รอบ ${round}: ผู้รอไม่พอ (ต้อง ≥ 5 · r2) ${fmt(w)}`);
       eq(rs.filter((r) => r.ok === "THROW" || isDeadlock(r) || r.ok === false).map((r) => fmt(r)).slice(0, 3), [], `รอบ ${round} ล้ม`);
       eq(await invariant(ev.id, ev.types), [], `รอบ ${round} ค่าคงที่`);
     }
@@ -1422,7 +1426,7 @@ try {
     try {
       const ps: Promise<unknown>[] = [...hs.map((h, i) => confirmOf(xctx(addMin(TX, i % 2 ? 9 : 12)), h.holdId, h.q.quoteId)), Promise.resolve(ex(prisma, addMin(TX, 11))).then(() => ({ ok: "JOB" }), (e) => ({ ok: "THROW", e: errMsg(e) })),
         ...Array.from({ length: 5 }, () => holdOf(xctx(addMin(TX, 10)), L).then((x) => x.h))];
-      const w = await waitWaiters(b.pid, 2, 8000); await b.release(); ok(w.direct >= 1, "ไม่มีผู้รอ");
+      const w = await waitWaiters(b.pid, 8, 12000); await b.release(); console.log(`     ℹ️ X-4 ผู้รอสูงสุด ${w.max}`); ok(w.direct >= 1 && w.max >= 6, `ผู้รอไม่พอ (ต้อง ≥ 6 · r2): ${fmt(w)}`);
       rs = (await withTimer(Promise.all(ps), 120_000, "X-4")) as Rec[];
     } finally { await b.release(); }
     eq(rs.filter((r) => r.ok === "THROW" || isDeadlock(r)).map((r) => fmt(r)), [], "throw");
@@ -1530,22 +1534,29 @@ try {
     eq([await ordSt(x.orderId), await holdSt(x.holdId), await liveAdm(x.orderId), ...(await ctr(x))], ["CANCELLED", "EXPIRED", 0, 0, 0, 0, 0, 0], "ผล");
     eq((await q(`SELECT 1 FROM "OutboxEvent" WHERE "tenantId" = $1 AND type = 'ticket.order.paid' AND payload::text LIKE $2`, [tA, `%${x.orderId}%`])).length, 0, "ticket.order.paid");
   });
-  await st("BL-5", "BLOCKER-2 แข่งจริง 3 รอบ: markPaid ∥ expireHolds (ตัวขวางที่แถวออเดอร์ · ผู้รอ ≥ 2) ⇒ PAID+CONVERTED (sold 2 held 0) หรือ CANCELLED+EXPIRED (0/0 · ตั๋ว VOID) · สำเนา = sold+held · ไม่ throw/deadlock · ไม่ขายเกิน", async () => {
+  await st("BL-5", "BLOCKER-2 แข่งจริง 4 รอบ (ตัวขวางที่แถวออเดอร์ · พิสูจน์ผู้รอทั้งสอง): markPaid เข้าคิวก่อน ⇒ PAID + CONVERTED (sold 2 held 0 · ตั๋ว VALID) · expireHolds เข้าคิวก่อน ⇒ CANCELLED + EXPIRED (0/0 · ตั๋ว VOID · markPaid ไม่ทำอะไร) · สำเนา = sold+held · ไม่ throw", async () => {
     await needS(); const ex = facFn("expireHolds"); const outs: string[] = [];
-    for (let i = 0; i < 3; i++) {
+    for (let i = 0; i < 4; i++) {
+      const payFirst = i % 2 === 0;
       const base = new Date(TBL.getTime() + (4 + i) * 3600_000);
       const x = await mkHeld(`BL5r${i}`, base, 2, 2);
-      const b = await blocker(`SELECT 1 FROM "TicketOrder" WHERE id = $1 FOR UPDATE`, [x.orderId]); let rs: Rec[] = []; let w = { max: 0, direct: 0 };
+      const b = await blocker(`SELECT 1 FROM "TicketOrder" WHERE id = $1 FOR UPDATE`, [x.orderId]); let rs: Rec[] = []; let w1 = { max: 0, direct: 0 }, w2 = { max: 0, direct: 0 };
       try {
-        const ps = [call("markPaid", ctxA, x.orderId), Promise.resolve(ex(prisma, addMin(base, 11))).then((v) => asRec(v) ?? { ok: "JOB" }, (e) => ({ ok: "THROW", e: errMsg(e) }) as Rec)];
-        w = await waitWaiters(b.pid, 2, 8000); await b.release(); rs = await withTimer(Promise.all(ps), 60_000, "BL-5");
+        const pay = () => call("markPaid", ctxA, x.orderId);
+        const exp = () => Promise.resolve(ex(prisma, addMin(base, 11))).then((v) => asRec(v) ?? { ok: "JOB" }, (e) => ({ ok: "THROW", e: errMsg(e) }) as Rec);
+        const p1 = payFirst ? pay() : exp();
+        w1 = await waitWaiters(b.pid, 1, 8000);
+        const p2 = payFirst ? exp() : pay();
+        w2 = await waitWaiters(b.pid, 2, 8000);
+        await b.release(); rs = await withTimer(Promise.all([p1, p2]), 60_000, "BL-5");
       } finally { await b.release(); }
-      ok(w.direct >= 1 && w.max >= 2, `รอบ ${i}: ผู้รอไม่ครบ ${fmt(w)}`);
+      ok(w1.direct >= 1 && w2.max >= 2, `รอบ ${i}: ผู้รอไม่ครบ ${fmt([w1, w2])}`);
       eq(rs.filter((r) => r.ok === "THROW" || isDeadlock(r)).map(fmt), [], `รอบ ${i} throw`);
       const o = await ordSt(x.orderId), h = await holdSt(x.holdId), c = await ctr(x), la = await liveAdm(x.orderId);
-      outs.push(o);
-      const good = (o === "PAID" && h === "CONVERTED" && la === 2 && isDeepStrictEqual(c, [2, 0, 2, 0, 2])) || (o === "CANCELLED" && h === "EXPIRED" && la === 0 && isDeepStrictEqual(c, [0, 0, 0, 0, 0]));
-      ok(good, `รอบ ${i}: ${fmt([o, h, la, c])}`);
+      outs.push(`${payFirst ? "จ่ายก่อน" : "กวาดก่อน"}=${o}`);
+      if (payFirst) eq([o, h, la, c], ["PAID", "CONVERTED", 2, [2, 0, 2, 0, 2]], `รอบ ${i} (markPaid ก่อน)`);
+      else eq([o, h, la, c], ["CANCELLED", "EXPIRED", 0, [0, 0, 0, 0, 0]], `รอบ ${i} (expireHolds ก่อน)`);
+      eq(await invariant(x.ev.id, x.ev.types), [], `รอบ ${i} I-1`);
     }
     console.log(`     ℹ️ BL-5 ผล: ${outs.join(" · ")}`);
   });
@@ -1667,20 +1678,20 @@ try {
     const r1 = asRec(await S("setSettings")(actor, { tenantId: tA }, ch, {})) ?? {}; ok(r1.ok === true || r1.code === "NEEDS_APPROVAL", `ไม่ ack: ${fmt(r1)}`);
     const r2 = asRec(await S("setSettings")(actor, { tenantId: tA }, ch, { ackLegalWarn: true })) ?? {}; ok(r2.ok === true, `ack: ${fmt(r2)}`);
   });
-  await st("E-9", "locate (CC §E.1): refsFor PRODUCT = TicketEvent ⇒ {unitId, productId} · DEPARTURE = TicketSession ⇒ {unitId, productId: eventId, departureId} · tripEntitiesWithRows เห็นแถวของตั๋ว", async () => {
+  await st("E-9", "locate (CC §E.1): refsFor PRODUCT = TicketEvent ⇒ {unitId, productId} · DEPARTURE = TicketSession ⇒ {unitId, productId: eventId, departureId} · tripEntitiesWithRows เห็นแถว PRODUCT ของตั๋ว (ORACLE-FIX r2: ไม่มีคีย์ ticket ชั้น DEPARTURE ใน K1.1)", async () => {
     await needC(); defs();
     const ev = await mkEvent(ctxA, "E9"); const s = (await sessOf(ev.id))[0].id; const rf = S("refsFor");
     eq(await rf({ tenantId: tA }, "PRODUCT", ev.id), { unitId: uA, productId: ev.id }, "PRODUCT");
     eq(await rf({ tenantId: tA }, "DEPARTURE", s), { unitId: uA, productId: ev.id, departureId: s }, "DEPARTURE");
     eq(await rf({ tenantId: tB }, "PRODUCT", ev.id), null, "ข้ามร้าน");
     const actor = { role: "OWNER", unitAccess: ["*"], permissions: {}, userId: ownerA };
-    const r = asRec(await S("setSettings")(actor, { tenantId: tA }, [{ key: K.K1, scope: "PRODUCT", scopeId: ev.id, value: 15 }, { key: K.K5, scope: "DEPARTURE", scopeId: s, value: "LADDER" }], { ackLegalWarn: true })) ?? {};
-    ok(r.ok === true, `setSettings PRODUCT/DEPARTURE: ${fmt(r)}`);
+    const r = asRec(await S("setSettings")(actor, { tenantId: tA }, [{ key: K.K1, scope: "PRODUCT", scopeId: ev.id, value: 15 }], { ackLegalWarn: true })) ?? {};
+    ok(r.ok === true, `setSettings PRODUCT: ${fmt(r)}`);
     const tf = SETSI.mod?.tripEntitiesWithRows as AnyFn; ok(typeof tf === "function", "tripEntitiesWithRows");
     const got = asArr(await tf(prisma, tA, uA, { scopes: ["PRODUCT", "DEPARTURE"] })).map((x) => `${x.scope}|${x.scopeId}`);
-    ok(got.includes(`PRODUCT|${ev.id}`) && got.includes(`DEPARTURE|${s}`), `ไม่เห็น: ${fmt(got)}`);
+    ok(got.includes(`PRODUCT|${ev.id}`), `ไม่เห็น: ${fmt(got)}`);
     const got2 = asArr(await tf(prisma, tA, uA2, { scopes: ["PRODUCT", "DEPARTURE"] })).map((x) => `${x.scope}|${x.scopeId}`);
-    ok(!got2.includes(`PRODUCT|${ev.id}`) && !got2.includes(`DEPARTURE|${s}`), "หน่วยอื่นเห็น");
+    ok(!got2.includes(`PRODUCT|${ev.id}`), "หน่วยอื่นเห็น");
   });
   await st("E-10", "defs/ticket.ts บริสุทธิ์ (import ได้เฉพาะ zod · ../registry · import type)", () => {
     const s = read("src/lib/core/settings/defs/ticket.ts"); if (!s) nb("ยังไม่มี defs/ticket.ts");
@@ -1724,6 +1735,235 @@ try {
     eq(bad, [], "ไม่มี RETURNING");
   });
   groupLine("F");
+
+  // ═══════════════ R2. ตรวจซ้ำหลังโค้ดผู้สร้าง (ช่องที่ยังไม่ครอบ · ORACLE r2) ═══════════════
+  console.log("\n── R2: ตรวจซ้ำ — I-1 สามที่ · lazy พร้อมกัน · rowIds · confirm ซ้ำ/แข่ง · markPaid แทรก cancel · เลขออเดอร์ · ตัวกวาด · สิทธิ์ · ค่าตั้งทุกชั้น ──");
+  const TR2 = new Date(T0.getTime() + 6 * DAY);
+  const i1 = async (sid: string, typeId: string) => (await q<{ sold: number; held: number }>(`SELECT sold, held FROM ticket_v2_i1($1, $2, $3, $4)`, [tA, uA, sid, typeId]))[0];
+  /** อีเวนต์รูปเก่า (แทรก SQL · ไม่มีรอบ) + ประเภท + ออเดอร์เดิม sessionId NULL */
+  const legacyEvent = async (name: string, quota: number, legacy: [string, number, string?][]) => {
+    const ev = await insertRow("TicketEvent", { id: rid("ev"), tenantId: tA, unitId: uA, name, startAt: START, status: "PUBLISHED", updatedAt: new Date() });
+    const ty = await insertRow("TicketType", { id: rid("ty"), tenantId: tA, unitId: uA, eventId: ev, name, priceSatang: 100, quota, sold: 0, sortOrder: 0, active: true, updatedAt: new Date() });
+    const orders: string[] = [];
+    for (const [status, n, admSt] of legacy) {
+      const o = await insertRow("TicketOrder", { id: rid("o"), tenantId: tA, unitId: uA, eventId: ev, orderNo: `TO-K11R2-${hex(3)}`, buyerName: "เดิม", status, totalSatang: 100 * n, channel: "STAFF", updatedAt: new Date() });
+      for (let k = 0; k < n; k++) await insertRow("TicketAdmission", { id: rid("a"), tenantId: tA, unitId: uA, eventId: ev, orderId: o, ticketTypeId: ty, code: `TK-R2${hex(5)}`, priceSatang: 100, status: admSt ?? "VALID", updatedAt: new Date() });
+      orders.push(o);
+    }
+    return { ev, ty, orders };
+  };
+  const needR2 = async () => { await needS(); await needTable("TicketSession"); if (!(await q(`SELECT 1 FROM pg_proc WHERE proname = 'ticket_v2_i1'`)).length) nb("ยังไม่มีฟังก์ชัน ticket_v2_i1"); };
+  await st("R2-1", "I-1 ที่เดียวกันสามที่ (ฟังก์ชัน ticket_v2_i1): ตัวอ่าน (eventSummary/sellView ก่อนมีแถว) = ฟังก์ชัน = สูตรอิสระของข้อสอบ · แถวที่สร้างตอนขาย = ฟังก์ชันก่อนขาย + n · backfill (tx ROLLBACK) ไม่เปลี่ยนแถว", async () => {
+    await needR2();
+    const L = await legacyEvent("R21", 20, [["PAID", 3], ["PENDING", 2], ["CANCELLED", 2], ["PAID", 1, "VOID"]]);
+    const sid = await insertRow("TicketSession", { id: rid("s"), tenantId: tA, unitId: uA, eventId: L.ev, startsAt: START, localDate: thaiDate(START), status: "OPEN", sold: 0, held: 0, reserved: 0, version: 0, updatedAt: new Date() });
+    await pool.query(`UPDATE "TicketOrder" SET "sessionId" = $1 WHERE "eventId" = $2`, [sid, L.ev]); await pool.query(`UPDATE "TicketAdmission" SET "sessionId" = $1 WHERE "eventId" = $2`, [sid, L.ev]);
+    const h = await insertRow("TicketHold", { id: rid("h"), tenantId: tA, unitId: uA, sessionId: sid, channel: "COUNTER", lines: JSON.stringify([{ ticketTypeId: L.ty, paxTypeId: L.ty, qty: 2 }]), qty: 2, purpose: "PAYMENT", capKeyHash: "c".repeat(64), requestHash: "d".repeat(64), idempotencyKey: `st:r2:${hex(4)}`, status: "ACTIVE", expiresAt: new Date("2031-01-01T00:00:00Z") });
+    const ho = await insertRow("TicketOrder", { id: rid("o"), tenantId: tA, unitId: uA, eventId: L.ev, orderNo: `TO-K11R2H-${hex(3)}`, buyerName: "ถือ", status: "PENDING", totalSatang: 200, channel: "STAFF", sessionId: sid, holdId: h, updatedAt: new Date() });
+    for (let k = 0; k < 2; k++) await insertRow("TicketAdmission", { id: rid("a"), tenantId: tA, unitId: uA, eventId: L.ev, orderId: ho, ticketTypeId: L.ty, code: `TK-R2H${hex(5)}`, priceSatang: 100, status: "VALID", sessionId: sid, updatedAt: new Date() });
+    const f = await i1(sid, L.ty);
+    eq([f.sold, f.held, await realSold(L.ty, sid)], [5, 2, 5], "ฟังก์ชัน vs สูตรอิสระ (PAID 3 + PENDING 2 · hold 2 ไม่เป็น sold)");
+    eq((await rowsOf(sid)).length, 0, "ยังไม่มีแถว");
+    const sum = asRec(await svcFn("eventSummary")(tA, uA, L.ev)) ?? {}; eq([sum.quota, sum.sold, sum.remaining], [20, 7, 13], "ตัวอ่าน eventSummary (sold+held)");
+    const sv = asRec(await facFn("sellView")(sctx(), L.ev, thaiDate(START), thaiDate(START))) ?? {}; eq(asRec(asArr(sv.sessions)[0]?.left)?.[L.ty], 13, "ตัวอ่าน sellView.left");
+    eq((await rowsOf(sid)).length, 0, "ตัวอ่านต้องไม่เขียน");
+    ok(coOk(await order(ctxA, L.ev, [[L.ty, 1]])), "ขายครั้งแรก (สร้างแถว)");
+    const r = await star(sid, L.ty); eq([r.quota, r.sold, r.held, (await typeRow(L.ty)).sold], [20, 6, 2, 8], "แถวที่สร้าง = I-1 + 1 · สำเนา = sold+held");
+    needBlock();
+    const c = new pg.Client({ connectionString: process.env.DATABASE_URL }); await c.connect();
+    try { await c.query("BEGIN"); await c.query(BLOCK); const rr = (await c.query(`SELECT sold, held FROM "TicketChannelQuota" WHERE id = $1`, [r.id])).rows[0]; eq([rr.sold, rr.held], [6, 2], "backfill บนแถวเดียวกัน"); }
+    finally { await c.query("ROLLBACK").catch(() => undefined); await c.end().catch(() => undefined); }
+  });
+  await st("R2-2", "lazy พร้อมกัน: 50 createOrder บนอีเวนต์รูปเก่าที่ยังไม่มีรอบ (quota 10 · ตั๋วเดิม PAID 3 sessionId NULL) ⇒ รอบเดียว · แถว (type,\"*\") แถวเดียว · สำเร็จ 7 · sold 10 · ออเดอร์เดิมถูกผูกรอบ · มีผู้รอล็อกจริง · ไม่ throw", async () => {
+    await needR2();
+    const L = await legacyEvent("R22", 10, [["PAID", 3]]);
+    let stop = false, maxW = 0;
+    const samp = (async () => { while (!stop) { const r = (await q<{ n: number }>(`SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock' AND pid <> pg_backend_pid()`))[0].n; maxW = Math.max(maxW, r); await sleep(5); } })();
+    let rs: Rec[] = [];
+    try { rs = await withTimer(Promise.all(Array.from({ length: 50 }, () => order(ctxA, L.ev, [[L.ty, 1]]))), 180_000, "R2-2"); } finally { stop = true; await samp; }
+    console.log(`     ℹ️ R2-2 ผู้รอสูงสุด ${maxW}`);
+    eq(rs.filter((r) => r.ok === "THROW").map(fmt).slice(0, 2), [], "throw");
+    eq([rs.filter(coOk).length, rs.filter(isSoldOutTxt).length], [7, 43], "ผล");
+    const ss = await sessOf(L.ev); eq(ss.length, 1, "รอบ");
+    eq((await q<{ n: number }>(`SELECT count(*)::int AS n FROM "TicketChannelQuota" WHERE "sessionId" = $1 AND "ticketTypeId" = $2 AND channel = '*'`, [ss[0].id, L.ty]))[0].n, 1, "แถวไม่ซ้ำ");
+    eq([(await star(ss[0].id, L.ty)).sold, (await typeRow(L.ty)).sold, ss[0].sold], [10, 10, 10], "ตัวนับ");
+    eq((await q<{ s: string | null }>(`SELECT "sessionId" AS s FROM "TicketOrder" WHERE id = $1`, [L.orders[0]]))[0].s, ss[0].id, "ออเดอร์เดิมผูกรอบ");
+    eq((await q<{ n: number }>(`SELECT count(*)::int AS n FROM "TicketAdmission" WHERE "eventId" = $1 AND "sessionId" IS NULL`, [L.ev]))[0].n, 0, "ตั๋ว sessionId NULL");
+    ok(maxW >= 1, "ไม่เห็นผู้รอล็อกเลย (คำขอไม่ได้แข่งกันจริง)");
+  });
+  await st("R2-3", "lazy ผูกออเดอร์เก่า แล้วยกเลิกออเดอร์เก่า ⇒ ตัวนับคืนถูก (แถว · รอบ · สำเนา = ตั๋วจริง)", async () => {
+    await needR2();
+    const L = await legacyEvent("R23", 6, [["PAID", 2], ["PENDING", 1]]);
+    ok(coOk(await order(ctxA, L.ev, [[L.ty, 1]])), "ขาย (สร้างรอบ)");
+    const ss = await sessOf(L.ev); eq((await star(ss[0].id, L.ty)).sold, 4, "หลังขาย");
+    const r = await call("cancelOrder", ctxA, L.orders[0]); ok(r.ok !== "THROW", `ยกเลิกออเดอร์เก่า: ${fmt(r)}`);
+    await call("cancelOrder", ctxA, L.orders[1]);
+    eq([(await star(ss[0].id, L.ty)).sold, (await sessOf(L.ev))[0].sold, (await typeRow(L.ty)).sold, await realSold(L.ty, ss[0].id)], [1, 1, 1, 1], "หลังยกเลิก");
+  });
+  await st("R2-4", "TicketHold.lines.rowIds: hold ก่อนมีแถวช่องทาง (rowIds = [*]) · เพิ่มแถว (type,COUNTER)+(null,COUNTER) ระหว่างทาง · hold ที่สอง (rowIds 3 แถว) · ตัวกวาดคืนแถวเดียวกับตอนถือ (แถวใหม่ไม่ติดลบ · held ทุกแถว 0) · failed []", async () => {
+    await needR2(); const ex = facFn("expireHolds"); const base = new Date(TR2.getTime() + 3600_000);
+    const ev = await mkEvent(ctxA, "R24", { publish: true, types: [{ name: "R24", priceSatang: 100, quota: 9 }] }); const s = (await sessOf(ev.id))[0].id;
+    const h1 = await holdOf(sctx({ now: base }), [line(ev.id, s, [[ev.types[0], 2]])]); ok(h1.h.ok === true, fmt(h1.h));
+    const starId = (await star(s, ev.types[0])).id;
+    eq(asArr((await q<{ l: unknown }>(`SELECT lines AS l FROM "TicketHold" WHERE id = $1`, [h1.holdId]))[0].l)[0]?.rowIds, [starId], "rowIds ของ hold แรก");
+    const ch = await insertRow("TicketChannelQuota", { id: rid("q"), tenantId: tA, unitId: uA, sessionId: s, ticketTypeId: ev.types[0], channel: "COUNTER", quota: 5, sold: 0, held: 0 });
+    const all = await insertRow("TicketChannelQuota", { id: rid("q"), tenantId: tA, unitId: uA, sessionId: s, ticketTypeId: null, channel: "COUNTER", quota: 9, sold: 0, held: 0 });
+    const h2 = await holdOf(sctx({ now: base }), [line(ev.id, s, [[ev.types[0], 1]])]); ok(h2.h.ok === true, fmt(h2.h));
+    eq([...(asArr((await q<{ l: unknown }>(`SELECT lines AS l FROM "TicketHold" WHERE id = $1`, [h2.holdId]))[0].l)[0]?.rowIds as string[] ?? [])].sort(), [starId, ch, all].sort(), "rowIds ของ hold ที่สอง");
+    const held = async () => (await q<{ id: string; held: number }>(`SELECT id, held FROM "TicketChannelQuota" WHERE "sessionId" = $1 ORDER BY id`, [s])).map((r) => r.held);
+    eq((await held()).reduce((a, b) => a + b, 0), 3 + 1 + 1, "ก่อนกวาด (* 3 · COUNTER 1 · ทุกประเภท 1)");
+    const res = asRec(await ex(prisma, addMin(base, 11))) ?? {};
+    eq([await held(), (await sessOf(ev.id))[0].held, (await typeRow(ev.types[0])).sold, res.failed], [[0, 0, 0], 0, 0, []], "หลังกวาด");
+  });
+  await st("R2-5", "confirm ซ้ำ (คีย์เดิม · คีย์ใหม่บน hold เดิม) ⇒ bookingId/code เดิม · publicToken \"\" · ไม่มีออเดอร์ที่สอง · ตัวนับ/SellCounter ไม่ขยับ", async () => {
+    await needR2(); const base = new Date(TR2.getTime() + 2 * 3600_000);
+    const ev = await mkEvent(ctxA, "R25", { publish: true, types: [{ name: "R25", priceSatang: 100, quota: 9 }] }); const s = (await sessOf(ev.id))[0].id;
+    const x = await holdOf(sctx({ now: base }), [line(ev.id, s, [[ev.types[0], 2]])]); const key = ikey();
+    const b1 = asArr(V(await confirmOf(sctx({ now: addMin(base, 1) }), x.holdId, x.q.quoteId, key), "c1"))[0] ?? {};
+    const snap = [JSON.stringify(await sessOf(ev.id)), JSON.stringify(await rowsOf(s)), (await typeRow(ev.types[0])).sold, (await q<{ n: number }>(`SELECT coalesce(sum(seq),0)::int AS n FROM "SellCounter" WHERE "tenantId" = $1`, [tA]))[0].n];
+    const b2 = asArr(V(await confirmOf(sctx({ now: addMin(base, 2) }), x.holdId, x.q.quoteId, key), "c2 คีย์เดิม"))[0] ?? {};
+    const b3 = asArr(V(await confirmOf(sctx({ now: addMin(base, 2) }), x.holdId, x.q.quoteId, ikey()), "c3 คีย์ใหม่"))[0] ?? {};
+    eq([b2.bookingId, b2.code, b2.publicToken, b3.bookingId, b3.publicToken], [b1.bookingId, b1.code, "", b1.bookingId, ""], "ผลซ้ำ");
+    ok(typeof b1.publicToken === "string" && String(b1.publicToken).length >= 16, "ครั้งแรกต้องได้ token ดิบ");
+    eq((await q<{ n: number }>(`SELECT count(*)::int AS n FROM "TicketOrder" WHERE "holdId" = $1`, [x.holdId]))[0].n, 1, "ออเดอร์ต่อ hold");
+    eq([JSON.stringify(await sessOf(ev.id)), JSON.stringify(await rowsOf(s)), (await typeRow(ev.types[0])).sold, (await q<{ n: number }>(`SELECT coalesce(sum(seq),0)::int AS n FROM "SellCounter" WHERE "tenantId" = $1`, [tA]))[0].n], snap, "ตัวนับ/เลข");
+  });
+  await st("R2-6", "confirm ∥ expireHolds บน hold เดียวกัน (ตัวขวางที่รอบ · สองลำดับ · ผู้รอจริง): confirm ก่อน ⇒ ออเดอร์ถูกตัวกวาดยกเลิก (CANCELLED · VOID) · กวาดก่อน ⇒ HOLD_EXPIRED ไม่มีออเดอร์ · ไม่มี PENDING ที่ไม่มีที่ · held 0 · ไม่คืนซ้ำ", async () => {
+    await needR2(); const ex = facFn("expireHolds");
+    for (let i = 0; i < 2; i++) {
+      const confirmFirst = i === 0; const base = new Date(TR2.getTime() + (3 + i) * 3600_000);
+      const ev = await mkEvent(ctxA, `R26r${i}`, { publish: true, types: [{ name: `R26r${i}`, priceSatang: 100, quota: 4 }] }); const s = (await sessOf(ev.id))[0].id;
+      const x = await holdOf(sctx({ now: base }), [line(ev.id, s, [[ev.types[0], 2]])]); ok(x.h.ok === true, fmt(x.h));
+      const b = await blocker(`SELECT 1 FROM "TicketSession" WHERE id = $1 FOR UPDATE`, [s]); let rs: Rec[] = []; let w1 = { max: 0, direct: 0 }, w2 = { max: 0, direct: 0 };
+      try {
+        const cf = () => confirmOf(sctx({ now: addMin(base, 9) }), x.holdId, x.q.quoteId);
+        const exf = () => Promise.resolve(ex(prisma, addMin(base, 11))).then((v) => asRec(v) ?? {}, (e) => ({ ok: "THROW", e: errMsg(e) }) as Rec);
+        const p1 = confirmFirst ? cf() : exf(); w1 = await waitWaiters(b.pid, 1, 8000);
+        const p2 = confirmFirst ? exf() : cf(); w2 = await waitWaiters(b.pid, 2, 8000);
+        await b.release(); rs = await withTimer(Promise.all([p1, p2]), 60_000, "R2-6");
+      } finally { await b.release(); }
+      ok(w1.direct >= 1 && w2.max >= 2, `รอบ ${i}: ผู้รอไม่ครบ ${fmt([w1, w2])}`);
+      eq(rs.filter((r) => r.ok === "THROW").map(fmt), [], "throw");
+      const c = confirmFirst ? rs[0] : rs[1];
+      const orders = await q<{ status: string; id: string }>(`SELECT status, id FROM "TicketOrder" WHERE "holdId" = $1`, [x.holdId]);
+      if (confirmFirst) { ok(c.ok === true, `confirm ก่อนต้องสำเร็จ: ${fmt(c)}`); eq(orders.map((o) => o.status), ["CANCELLED"], "ออเดอร์"); eq(await liveAdm(orders[0].id), 0, "ตั๋ว VOID"); }
+      else { codeR(c, "HOLD_EXPIRED", "confirm หลังกวาด"); eq(orders.length, 0, "ไม่มีออเดอร์"); }
+      eq([await holdSt(x.holdId), (await sessOf(ev.id))[0].held, (await sessOf(ev.id))[0].sold, (await typeRow(ev.types[0])).sold], ["EXPIRED", 0, 0, 0], `รอบ ${i} ตัวนับ`);
+      eq((await q<{ n: number }>(`SELECT count(*)::int AS n FROM "TicketOrder" o WHERE o."sessionId" = $1 AND o.status = 'PENDING' AND NOT EXISTS (SELECT 1 FROM "TicketHold" h WHERE h.id = o."holdId" AND h.status = 'ACTIVE')`, [s]))[0].n, 0, "PENDING ไม่มีที่");
+      const res2 = asRec(await ex(prisma, addMin(base, 30))) ?? {}; eq([(await sessOf(ev.id))[0].held, res2.failed], [0, []], "กวาดซ้ำไม่คืนซ้ำ");
+    }
+  });
+  await st("R2-7", "markPaid แทรกระหว่าง cancelOrder (หน่วยผูก POS · ตัวขวางที่ TicketType ⇒ cancelOrder อ่านสถานะซ้ำแล้วรอ 1b′ · markPaid จบก่อน) ⇒ ผลต้องคงที่: CANCELLED ⇒ บิล POS ไม่ค้าง PAID + ตัวนับคืน · PAID ⇒ ตั๋วใช้ได้ + ตัวนับคงขาย", async () => {
+    await needR2();
+    const sys = (await tryImport("@/lib/modules/system/service")).mod as Rec, acc = (await tryImport("@/lib/modules/account/service")).mod as Rec, gl = (await tryImport("@/lib/modules/account/gl")).mod as Rec;
+    ok(sys && acc && gl, "โหลดโมดูล system/account ไม่ได้");
+    const uPos = rid("uPos"); await insertRow("BusinessUnit", { id: uPos, tenantId: tA, type: "TICKET", name: "หน่วย POS", slug: `${SLUG}pos-${STAMP}`, settings: "{}", updatedAt: new Date() });
+    const posSys = asRec(await (sys.createSystem as AnyFn)(tA, "POS", "POS K11")) ?? {}; await (sys.linkUnit as AnyFn)(tA, posSys.id, uPos);
+    const accSys = asRec(await (sys.createSystem as AnyFn)(tA, "ACCOUNT", "บัญชี K11")) ?? {};
+    await (acc.saveSettings as AnyFn)(tA, accSys.id, { orgName: "ทดสอบ จำกัด", taxId: "0105561177639", vatRegistered: true });
+    await (gl.ensureAccounting as AnyFn)({ tenantId: tA, systemId: accSys.id });
+    await insertRow("AccountSystemLink", { id: rid("asl"), tenantId: tA, systemId: accSys.id, linkedKind: "POS", linkedId: posSys.id });
+    const cP = { tenantId: tA, unitId: uPos };
+    const ev = await mkEvent(cP, "R27", { types: [{ name: "R27", priceSatang: 10700, quota: 5 }] }); const s = (await sessOf(ev.id))[0].id;
+    const o = await order(cP, ev.id, [[ev.types[0], 2]]); ok(coOk(o), fmt(o));
+    const b = await blocker(`SELECT 1 FROM "TicketType" WHERE id = $1 FOR UPDATE`, [ev.types[0]]); let cr: Rec = {}; let mp: Rec = {}; let w = { max: 0, direct: 0 }; let pS = "";
+    try {
+      const pc = call("cancelOrder", cP, o.orderId);
+      w = await waitWaiters(b.pid, 1, 8000); pS = await probe("TicketSession", s);
+      mp = await withTimer(call("markPaid", cP, o.orderId), 60_000, "markPaid");
+      await b.release(); cr = await withTimer(pc, 60_000, "cancelOrder");
+    } finally { await b.release(); }
+    ok(w.direct >= 1 && pS === "LOCKED", `cancelOrder ต้องรอที่ 1b′ โดยถือรอบแล้ว: ${fmt([w, pS])}`);
+    const st2 = (await q<{ s: string }>(`SELECT status AS s FROM "TicketOrder" WHERE id = $1`, [o.orderId]))[0].s;
+    const sale = (await q<{ s: string }>(`SELECT status AS s FROM "PosSale" WHERE "tenantId" = $1 AND "idempotencyKey" = $2`, [tA, `ticket-sale-${o.orderId}`]))[0]?.s ?? null;
+    const c = [(await sessOf(ev.id))[0].sold, (await star(s, ev.types[0])).sold, (await typeRow(ev.types[0])).sold], la = await liveAdm(String(o.orderId));
+    console.log(`     ℹ️ R2-7 ผลจริง: markPaid=${fmt(mp).slice(0, 60)} · cancelOrder=${fmt(cr).slice(0, 60)} · ออเดอร์=${st2} · บิล POS=${sale} · ตั๋วใช้ได้=${la} · ตัวนับ=${c.join("/")}`);
+    const good = (st2 === "CANCELLED" && sale !== "PAID" && la === 0 && isDeepStrictEqual(c, [0, 0, 0])) || (st2 === "PAID" && sale === "PAID" && la === 2 && isDeepStrictEqual(c, [2, 2, 2]));
+    ok(good, `ไม่คงที่: ออเดอร์ ${st2} · บิล POS ${sale} · ตั๋วใช้ได้ ${la} · ตัวนับ ${c.join("/")}`);
+  });
+  await st("R2-8", "ข้อมูลให้ K1.2: แถว (type,COUNTER) ที่สร้างหลังออเดอร์เก่าโดยไม่นับออเดอร์เก่า ⇒ cancelOrder ของออเดอร์เก่า throw STATE_CONFLICT และย้อนทั้งหมด (ออเดอร์/ตั๋ว/ตัวนับคงเดิม)", async () => {
+    await needR2();
+    const ev = await mkEvent(ctxA, "R28", { types: [{ name: "R28", priceSatang: 100, quota: 9 }] }); const s = (await sessOf(ev.id))[0].id;
+    const o = await order(ctxA, ev.id, [[ev.types[0], 2]]); ok(coOk(o), fmt(o));
+    await insertRow("TicketChannelQuota", { id: rid("q"), tenantId: tA, unitId: uA, sessionId: s, ticketTypeId: ev.types[0], channel: "COUNTER", quota: 5, sold: 0, held: 0 });
+    const r = await call("cancelOrder", ctxA, o.orderId);
+    console.log(`     ℹ️ R2-8 (ให้ K1.2): cancelOrder ⇒ ${fmt(r).slice(0, 120)}`);
+    ok(r.ok === "THROW" && /STATE_CONFLICT/.test(`${r.e} ${fmt(r)}`), `คาด throw STATE_CONFLICT: ${fmt(r)}`);
+    eq([(await q<{ s: string }>(`SELECT status AS s FROM "TicketOrder" WHERE id = $1`, [o.orderId]))[0].s, await liveAdm(String(o.orderId)), (await star(s, ev.types[0])).sold, (await typeRow(ev.types[0])).sold], ["PENDING", 2, 2, 2], "ย้อน");
+  });
+  await st("R2-9", "เลขพร้อมกันข้ามอีเวนต์ในร้านเดียว: confirm 10 คำขอ (2 อีเวนต์ · เดือนเดียวกัน) ⇒ สำเร็จทั้งหมด · code ไม่ซ้ำ ต่อเนื่อง · (ℹ️ createOrder เดิม orderNo max+1 ข้ามอีเวนต์ = หนี้เดิม CC :1011 จดจำนวนที่ throw)", async () => {
+    await needR2(); const base = new Date(TR2.getTime() + 6 * 3600_000);
+    const evs = [await mkEvent(ctxA, "R29a", { publish: true, types: [{ name: "R29a", priceSatang: 100, quota: 20 }] }), await mkEvent(ctxA, "R29b", { publish: true, types: [{ name: "R29b", priceSatang: 100, quota: 20 }] })];
+    const ses = [(await sessOf(evs[0].id))[0].id, (await sessOf(evs[1].id))[0].id];
+    const hs = await Promise.all(Array.from({ length: 10 }, (_, i) => holdOf(sctx({ now: base }), [line(evs[i % 2].id, ses[i % 2], [[evs[i % 2].types[0], 1]])])));
+    ok(hs.every((h) => h.h.ok === true), "hold");
+    const cs = await withTimer(Promise.all(hs.map((h) => confirmOf(sctx({ now: addMin(base, 1) }), h.holdId, h.q.quoteId))), 120_000, "R2-9");
+    ok(cs.every((c) => c.ok === true), `confirm: ${fmt(cs.find((c) => c.ok !== true))}`);
+    const codes = cs.map((c) => String(asArr(c.value)[0]?.code)); const nums = codes.map((c) => Number(c.slice(-4))).sort((a, b) => a - b);
+    eq([new Set(codes).size, nums[9] - nums[0]], [10, 9], `code ไม่ซ้ำ/ต่อเนื่อง ${codes.join(",")}`);
+    const ls = await Promise.all(Array.from({ length: 10 }, (_, i) => order(ctxA, evs[i % 2].id, [[evs[i % 2].types[0], 1]])));
+    const dup = (await q<{ n: number }>(`SELECT count(*)::int AS n FROM (SELECT "orderNo" FROM "TicketOrder" WHERE "unitId" = $1 GROUP BY 1 HAVING count(*) > 1) x`, [uA]))[0].n;
+    console.log(`     ℹ️ R2-9 createOrder เดิมพร้อมกันข้ามอีเวนต์: สำเร็จ ${ls.filter(coOk).length}/10 · throw ${ls.filter((r) => r.ok === "THROW").length} (หนี้ orderNo max+1)`);
+    eq(dup, 0, "orderNo ซ้ำในหน่วย");
+  });
+  await st("R2-10", "ตัวกวาด signal/deadline: signal ที่ยกเลิกแล้ว ⇒ ไม่ทำอะไร (hold ยัง ACTIVE) · deadline ผ่านแล้ว ⇒ ไม่ทำอะไร · รอบถัดไป (ไม่มีตัวหยุด) ทำต่อครบ", async () => {
+    await needR2(); const ex = facFn("expireHolds"); const base = new Date(TR2.getTime() + 8 * 3600_000);
+    const evs = [await mkEvent(ctxA, "R210a", { publish: true, types: [{ name: "a", priceSatang: 100, quota: 5 }] }), await mkEvent(ctxA, "R210b", { publish: true, types: [{ name: "b", priceSatang: 100, quota: 5 }] })];
+    const hs = []; for (const e of evs) { const s = (await sessOf(e.id))[0].id; hs.push((await holdOf(sctx({ now: base }), [line(e.id, s, [[e.types[0], 1]])])).holdId); }
+    const ac = new AbortController(); ac.abort();
+    const r1 = asRec(await ex(prisma, addMin(base, 11), { signal: ac.signal })) ?? {};
+    const r2 = asRec(await ex(prisma, addMin(base, 11), { deadline: Date.now() - 1 })) ?? {};
+    eq([r1.expired, r2.expired, await holdSt(hs[0]), await holdSt(hs[1])], [0, 0, "ACTIVE", "ACTIVE"], "หยุดแล้วไม่ทำ");
+    const r3 = asRec(await ex(prisma, addMin(base, 11))) ?? {};
+    ok(Number(r3.expired) >= 2, `รอบถัดไป: ${fmt(r3)}`); eq([await holdSt(hs[0]), await holdSt(hs[1])], ["EXPIRED", "EXPIRED"], "ทำต่อ");
+  });
+  await st("R2-11", "ตัวกวาด: รอบของร้านหนึ่งล้ม (ตัวนับไม่คงที่ · held 0 แต่มี hold ACTIVE) ⇒ failed [{sessionId, STATE_CONFLICT}] · ร้านอื่นถูกกวาดตามปกติ · แก้ข้อมูลแล้วรอบหน้าทำต่อ", async () => {
+    await needR2(); const ex = facFn("expireHolds"); const base = new Date(TR2.getTime() + 10 * 3600_000);
+    const ea = await mkEvent(ctxA, "R211a", { publish: true, types: [{ name: "a", priceSatang: 100, quota: 5 }] }); const sa = (await sessOf(ea.id))[0].id;
+    const eb = await mkEvent(ctxB, "R211b", { publish: true, types: [{ name: "b", priceSatang: 100, quota: 5 }] }); const sb = (await sessOf(eb.id))[0].id;
+    const ha = (await holdOf(sctx({ now: base }), [line(ea.id, sa, [[ea.types[0], 2]])])).holdId;
+    const hb = (await holdOf(sctx({ tenant: tB, unit: uB, actor: { kind: "STAFF", userId: ownerB || "x" }, now: base }), [{ ...line(eb.id, sb, [[eb.types[0], 1]]), unitId: uB }])).holdId;
+    await pool.query(`UPDATE "TicketSession" SET held = 0 WHERE id = $1`, [sa]);
+    const r = asRec(await ex(prisma, addMin(base, 11))) ?? {};
+    eq([asArr(r.failed).filter((f) => f.sessionId === sa).map((f) => f.code), await holdSt(ha), await holdSt(hb), (await sessOf(eb.id))[0].held], [["STATE_CONFLICT"], "ACTIVE", "EXPIRED", 0], `ผล ${fmt(r)}`);
+    await pool.query(`UPDATE "TicketSession" SET held = 2 WHERE id = $1`, [sa]);
+    const r2 = asRec(await ex(prisma, addMin(base, 11))) ?? {};
+    eq([await holdSt(ha), (await sessOf(ea.id))[0].held, r2.failed], ["EXPIRED", 0, []], "รอบหน้า");
+  });
+  await st("R2-12", "สิทธิ์ (ตรึงรายชื่อ): หมวด ticket ใน permissions.ts = 9 สิทธิ์เดิม + ticket.settings.edit + ticket.settings.money (ไม่มีอื่น)", () => {
+    const blk = /module:\s*"ticket"[\s\S]*?actions:\s*\{([\s\S]*?)\}/.exec(read("src/lib/core/permissions.ts"))?.[1] ?? "";
+    eq([...blk.matchAll(/"(ticket\.[\w.]+)"\s*:/g)].map((m) => m[1]).sort(), ["ticket.checkin.scan", "ticket.event.archive", "ticket.event.create", "ticket.event.setStatus", "ticket.order.cancel", "ticket.order.create", "ticket.order.markPaid", "ticket.settings.edit", "ticket.settings.money", "ticket.type.create", "ticket.type.delete"], "สิทธิ์");
+  });
+  await st("R2-13", "ค่าตั้ง 16 คีย์อ่านได้ทุกชั้นตาม chain: ตั้งค่าที่ชั้นทั่วไป→เจาะจง (UNIT · PRODUCT · AGENT_TIER · AGENT · ค่าต่างจากค่าสืบทุกชั้น) ⇒ resolveSetting คืน source = ชั้นนั้น · scopeId ตรง · ค่าตรง (K12 ค่าเดียว ข้าม)", async () => {
+    await needR2(); defs();
+    const uE = rid("uE"); await insertRow("BusinessUnit", { id: uE, tenantId: tA, type: "TICKET", name: "หน่วยค่าตั้ง", slug: `${SLUG}set-${STAMP}`, settings: "{}", updatedAt: new Date() });
+    const ev = await mkEvent({ tenantId: tA, unitId: uE }, "R213");
+    const tier = await insertRow("AgentTier", { id: rid("tier"), tenantId: tA, code: "A", name: "ระดับทดสอบ", updatedAt: new Date() });
+    const party = await insertRow("Party", { id: rid("pty"), tenantId: tA, name: "เอเจนซี่ทดสอบ", updatedAt: new Date() });
+    const agent = await insertRow("AgentAccount", { id: rid("ag"), tenantId: tA, kind: "AGENT", code: `AG${hex(2)}`, status: "INVITED", tierId: tier, partyId: party, unitIds: [uE], legalName: "เอเจนซี่ทดสอบ", payeeType: "TH_JURISTIC", updatedAt: new Date() });
+    const ids: Record<string, string> = { UNIT: uE, PRODUCT: ev.id, AGENT_TIER: tier, AGENT: agent };
+    const refs = { unitId: uE, productId: ev.id, agentTierId: tier, agentId: agent };
+    const actor = { role: "OWNER", unitAccess: ["*"], permissions: {}, userId: ownerA };
+    const bad: string[] = [];
+    const k11 = (web: number) => ({ WEB: web, COUNTER: null, AGENT_PORTAL: null, OTA: null });
+    const VAR: Record<string, unknown[]> = {
+      [K.K1]: [15, 20], [K.K2]: [30, 45], [K.K3]: [asArr((S("defaultFor") as AnyFn)(def("K3"), null)).slice(0, 1)], [K.K4]: [{ maxTimes: 2, beforeMinutes: 60 }, { maxTimes: 3, beforeMinutes: 30 }],
+      [K.K5]: ["LADDER", "NO_REFUND"], [K.K6]: [50], [K.K7]: ["EXEMPT_81_1", "STANDARD"], [K.K8]: ["FULL_ONLY"], [K.K9]: ["FULL_PRICE", "COMMISSION_ONLY"],
+      [K.K10]: [{ minQty: 20, validityDays: 30 }, { minQty: 30, validityDays: 60 }, { minQty: 40, validityDays: 120 }], [K.K11]: [k11(50), k11(40)],
+      [K.K13]: [{ confirmation: false, reminder: true, sessionCancelled: false }], [K.K14]: [100], [K.K15]: [true], [K.X4]: ["TT"],
+    }; // K12 มีค่าเดียว (FIRST_WINS_WARN_LATER) ⇒ ตั้งค่าที่ต่างจากค่าสืบไม่ได้ — ข้าม (ระบบไม่เก็บแถวที่เท่าค่าสืบ · settings/service.ts:1096)
+    for (const d of defs()) for (const [i, sc] of (d.chain as string[]).entries()) {
+      if (d.key === K.K12) continue;
+      const value = VAR[String(d.key)]?.[i];
+      if (value === undefined) { bad.push(`${d.key}@${sc}: ข้อสอบไม่มีค่าทดสอบ`); continue; }
+      const w = asRec(await S("setSettings")(actor, { tenantId: tA }, [{ key: d.key, scope: sc, scopeId: ids[sc], value }], { ackLegalWarn: true })) ?? {};
+      if (w.ok !== true) { bad.push(`${d.key}@${sc} ตั้งไม่ได้ ${fmt(w).slice(0, 80)}`); continue; }
+      const r = asRec(await S("resolveSetting")({ tenantId: tA }, d.key, refs)) ?? {};
+      if (r.source !== sc || r.scopeId !== ids[sc] || !isDeepStrictEqual(r.value, value)) bad.push(`${d.key}@${sc} ⇒ ${fmt([r.source, r.scopeId])}`);
+    }
+    eq(bad, [], "ชั้น");
+  });
+  groupLine("R2");
 
   // ═══════════════ Z. ท้ายชุด ═══════════════
   console.log("\n── Z: ท้ายชุด ──");
