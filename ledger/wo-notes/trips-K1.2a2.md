@@ -31,3 +31,26 @@
 - `TicketType.sold` สำเนา + 1b′ ยังเขียน/ล็อกจน a4
 - `archiveEvent` ไม่ถือ 1a (ตั้งใจตามใบ)
 - ข้อความไทยของรหัสใหม่ (SESSION_HAS_ORDERS ฯลฯ) = b1
+
+---
+
+## a2v — ผลตรวจเอง
+- `qc-trips-k1.2a2v` **16/17 สองรอบ** (ล้ม V-7 = ข้อสอบขัดใบ ดูด้านล่าง) · log `/root/trips-runs/k11/builder-a2v-1.log` `…-a2v-2.log`
+- งบคิวรี (V-9 · นับ opts.db): list **2** · event + แผง + วันที่ยกเลิก **8** · 140 รอบ = 620 รอบ ([2,8] ทั้งคู่)
+- เพื่อนบ้าน: `qc-trips-k1.2a1` 58/58 · `qc-trips-t1.6` 125/125 · `qc-trips-a1.1` 125/125 · typecheck 0 error
+
+## a2v — ไฟล์
+- ใหม่ `ticket/screens.ts` (`loadTicketListVM` `loadTicketEventVM` + `vm.panel` `listSessionOrders` `previewTypeDefaultQuota`) · ใหม่ `ticket/validity.ts` (`validityOf`) · `ticket/index.ts` บรรทัด export ของ a2v · ไม่แตะไฟล์ของ a2
+
+## a2v — ตัดสินเอง
+1. ที่ว่าง: คิวรีรวม `leftCtes` (สูตร sessionLeftTx ตรงตัว · LEAST ข้าม NULL = ไม่มีแถว/ไม่มีความจุ) · V-1 เทียบออราเคิลทุกรอบ × (รวม + 4 กลุ่ม) เขียว · คำนวณทุกรอบของอีเวนต์ (สรุป "ยังขายได้" ต้องใช้ทุกรอบ) แล้วกรองช่วงวันใน JS
+2. ตัวอ่าน VM ต้องมีสิทธิ์ตั๋วอย่างน้อย 1 ข้อของโมดูล (13 action ใน core/permissions.ts) ไม่งั้น FORBIDDEN {action:"ticket.*"}
+3. `days[].cap` = Σ (ขาย + ถือ + ยังว่าง) ของรอบไม่ยกเลิกในวันนั้น ("ขาย·ถือ จาก {cap}") · `n` ไม่นับรอบยกเลิก (นับแยกใน `cancelled`) · `closedByShop` = รอบ CLOSED
+4. `orderCount` ไม่นับออเดอร์ CANCELLED · `soldAllSessions` = ตั๋วไม่ VOID ของออเดอร์ PENDING|PAID · `nextSession` = รอบไม่ยกเลิกที่เริ่มหลัง now ที่เร็วที่สุด
+5. `range.prevFrom` = from − ความยาวช่วง · `nextFrom` = to + 1 · ช่วง < 1 หรือ > 62 วัน ⇒ VALIDATION reason RANGE
+6. แผง: `typeRows.left` = ว่างของแถว (type,"*") เอง · `k11Suggest` ฐาน = ความจุรอบ ไม่งั้น Σ quota (type,"*") ของประเภท active (เหมือน createSessions) · `cancelledAt` คิวรีเฉพาะรอบ CANCELLED
+7. `validityOf`: endsAt null ⇒ L = วันแรก (วันเดียว) · validDays < 1 ถูกปัดเป็น 1
+8. วันเวลาในผลเป็นสตริง ISO
+
+## a2v — ข้อสอบผิด (หลักฐาน)
+- **V-7** (`qc-trips-k1.2a2v.mts:233–235`): แทรกแถว audit `createdAt = Date.now() − 5 นาที` ให้รอบ s4 ที่สร้างในฟิกซ์เจอร์ไม่ถึง 5 นาทีก่อน ⇒ แถว audit เกิด**ก่อน**รอบ (log: รอบ createdAt/updatedAt 08:50:20.004Z · แถว audit 08:45:22.756Z) · ใบ §8.1.4 สั่งผูก `createdAt >= รอบ.createdAt` (ไม่มีดัชนี targetId) ⇒ แถวถูกตัดตามใบ แล้วถอยไป updatedAt · ในของจริงยกเลิกก่อนรอบเกิดไม่ได้ · ทางเลือก: (ก) ข้อสอบใช้ `at` หลังสร้างรอบ (เช่น now − 1 วิ) (ข) ผู้คุมสั่งตัดเงื่อนไข createdAt (ยังกรอง targetId อยู่ — แก้บรรทัดเดียว) · ไม่ดัดโค้ด
