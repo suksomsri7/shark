@@ -44,7 +44,8 @@ const ok = (c: unknown, why: string): void => { if (!c) throw new AssertFail(why
 const eq = (a: unknown, e: unknown, what: string): void => { if (!isDeepStrictEqual(a, e)) throw new AssertFail(`${what}: ได้ ${fmt(a)} ต้องเป็น ${fmt(e)}`); };
 const nb = (what: string): never => { throw new NotBuilt(what); };
 const record = (id: string, name: string, res: Res, why: string) => { cks.push({ id, res, why }); const icon = res === "PASS" ? "✅" : res === "FAIL" ? "❌" : res === "NOTBUILT" ? "🚧" : "⏭️ "; console.log(`  ${icon} [${id}] ${name}${res !== "PASS" && why ? ` — ${res === "NOTBUILT" ? "ยังไม่สร้าง: " : ""}${why}` : ""}`); };
-const st = async (id: string, name: string, fn: () => unknown | Promise<unknown>) => { try { await fn(); record(id, name, "PASS", ""); } catch (e) { record(id, name, e instanceof NotBuilt ? "NOTBUILT" : "FAIL", e instanceof AssertFail || e instanceof NotBuilt ? e.message : `throw: ${errMsg(e)}`); } };
+const ONLY = (process.env.K12_ONLY ?? "").split(",").map((x) => x.trim()).filter(Boolean); // ใช้เฉพาะรันตัวกลายพันธุ์ (รันทางการไม่ตั้ง)
+const st = async (id: string, name: string, fn: () => unknown | Promise<unknown>) => { if (ONLY.length && !id.startsWith("PC-") && !ONLY.includes(id)) { record(id, name, "SKIP", "K12_ONLY"); return; } try { await fn(); record(id, name, "PASS", ""); } catch (e) { record(id, name, e instanceof NotBuilt ? "NOTBUILT" : "FAIL", e instanceof AssertFail || e instanceof NotBuilt ? e.message : `throw: ${errMsg(e)}`); } };
 const groupLine = (g: string) => { const m = cks.filter((c) => c.id.replace(/-\d+$/, "") === g); console.log(`  ── สรุป ${g}: ผ่าน ${m.filter((c) => c.res === "PASS").length}/${m.length} · ยังไม่สร้าง ${m.filter((c) => c.res === "NOTBUILT").length}`); };
 const asRec = (v: unknown): Rec | null => (v !== null && typeof v === "object" && !Array.isArray(v) ? (v as Rec) : null);
 const asArr = (v: unknown): Rec[] => (Array.isArray(v) ? v.map((x) => asRec(x) ?? {}) : []);
@@ -207,6 +208,7 @@ try {
     needR(); const f = fx(); const vm = await rd("loadTicketEventVM", as(), { unitId: uA, eventId: f.ev.id }, { now: NOW }); const rg = asRec(vm.range) ?? {};
     eq([rg.from, rg.to, rg.prevFrom, rg.nextFrom], [thaiDate(NOW), thaiDate(addMin(NOW, 13 * 1440)), thaiDate(addMin(NOW, -14 * 1440)), thaiDate(addMin(NOW, 14 * 1440))], "range");
     const d1 = asArr(vm.days).find((d) => d.localDate === thaiDate(addMin(START, 1440))); eq(keysOf(d1), ["cancelled", "cap", "closedByShop", "held", "localDate", "n", "sold"], "คีย์วัน"); eq([d1?.n, d1?.sold, d1?.held], [2, 1, 2], "วัน s1+s3");
+    const o = await oracle(f.ev.id); const cap = [f.s1, f.s3].reduce((a, x) => a + (o.get(x)?.left ?? 0), 0) + 1 + 2; eq(d1?.cap, cap, "cap = Σ (ขาย + ถือ + ที่ว่าง) ของรอบไม่ยกเลิก (นิยามผู้สร้าง · ตรึง r1)");
     codeR(await call(R("loadTicketEventVM"), as(), { unitId: uA, eventId: f.ev.id, from: thaiDate(NOW), to: thaiDate(addMin(NOW, 62 * 1440)) }, { now: NOW }), "VALIDATION", "63 วัน");
   });
   await st("V-5", "types[] (active+inactive · เรียง sortOrder · soldAllSessions) · k11 {กลุ่ม:pct|null} · k2Minutes 60 · event · canMarkPaid · perms (OWNER ทั้งหมด true · STAFF order.create ⇒ canSell เท่านั้น)", async () => {
@@ -230,7 +232,7 @@ try {
     eq(asArr(p.typeRows).map((t) => t.ticketTypeId).sort(), [f.ev.types[0], f.ev.types[1]].sort(), "typeRows active"); eq([p.canEditTime, p.canCancel, typeof p.editTimeReason === "string" && !!p.editTimeReason], [false, false, true], "แก้/ยกเลิก");
   });
   await st("V-7", "cancelledAt (D4 · OC-5): รอบ CANCELLED มีแถว audit ticket.session.status after.status CANCELLED ⇒ = createdAt ของแถวล่าสุด · ไม่มีแถว ⇒ updatedAt · รอบไม่ยกเลิก ⇒ null", async () => {
-    needR(); const f = fx(); const at = new Date(Date.now() - 5 * 60_000);
+    needR(); const f = fx(); const at = new Date(Math.max(Date.now(), ((await q<{ c: Date }>(`SELECT "createdAt" c FROM "TicketSession" WHERE id = $1`, [f.s4]))[0].c).getTime() + 1000)); // ORACLE-FIX r1 (ผู้คุม ทาง ก): แถว audit ลงเวลาหลังสร้างรอบ
     await insertRow("AuditLog", { id: rid("al"), tenantId: tA, unitId: uA, actorType: "USER", actorId: U.oa, action: "ticket.session.status", targetType: "TicketSession", targetId: f.s4, after: { sessionId: f.s4, status: "CANCELLED" }, createdAt: at });
     const p1 = asRec((await evVM({ sessionId: f.s4 })).panel) ?? {}; eq(new Date(String(p1.cancelledAt)).toISOString(), at.toISOString(), "จาก audit");
     const [s6] = await addSessions(uA, f.ev.id, f.ev.types, [addMin(START, 7000)], { status: "CANCELLED" }); const upd = (await q<{ u: Date }>(`SELECT "updatedAt" u FROM "TicketSession" WHERE id = $1`, [s6]))[0].u;
@@ -311,6 +313,24 @@ try {
   await st("V-15", "D12: loadSettingsForm(…, {domains:[\"ticket\"], unitType:\"TICKET\", scope:\"PRODUCT\", scopeId:eventId}) ไม่ null (ชั้นรายอีเวนต์ใช้ได้ใน b2)", async () => {
     needR(); const f = fx(); const fn = SET.mod?.loadSettingsForm as AnyFn; ok(typeof fn === "function", "ไม่มี loadSettingsForm");
     const r = await fn({ role: "OWNER", unitAccess: ["*"], permissions: {}, userId: U.oa }, { tenantId: tA }, { unitId: uA, domains: ["ticket"], unitType: "TICKET", scope: "PRODUCT", scopeId: f.ev.id }); ok(r !== null && r !== undefined, "null");
+  });
+  await st("V-16", "cancelledAt ผ่านทางจริง: ยกเลิกรอบด้วย setSessionStatus ⇒ = createdAt ของแถว audit ที่คำสั่งเขียน · ยกเลิกอีเวนต์รอบเดียวด้วย setEventStatus(CANCELLED, actor) ⇒ = แถว audit ของ syncSingleSessionTx", async () => {
+    needR(); const ss = FAC.mod?.setSessionStatus as AnyFn; if (typeof ss !== "function") nb("ยังไม่มี setSessionStatus (a2)");
+    const ev = await mkEvent(ctxA, "V16", [{ name: "V16", quota: 5 }]); const [s2] = await addSessions(uA, ev.id, ev.types, [addMin(START, 1440)]);
+    const r = asRec(await ss(as(), { unitId: uA, sessionId: s2, status: "CANCELLED" })) ?? {}; ok(r.ok === true, fmt(r));
+    const a1 = (await q<{ c: Date }>(`SELECT "createdAt" c FROM "AuditLog" WHERE "tenantId" = $1 AND action = 'ticket.session.status' AND "targetId" = $2 ORDER BY "createdAt" DESC LIMIT 1`, [tA, s2]))[0]?.c; ok(a1, "ไม่มีแถว audit");
+    const p1 = asRec((await rd("loadTicketEventVM", as(), { unitId: uA, eventId: ev.id, sessionId: s2 }, { now: NOW })).panel) ?? {}; eq(new Date(String(p1.cancelledAt)).toISOString(), a1.toISOString(), "setSessionStatus");
+    const e2 = await mkEvent(ctxA, "V16b", [{ name: "V16b", quota: 5 }]); await svcFn("setEventStatus")(ctxA, e2.id, "CANCELLED", U.oa);
+    const a2r = (await q<{ c: Date }>(`SELECT "createdAt" c FROM "AuditLog" WHERE "tenantId" = $1 AND action = 'ticket.session.status' AND "targetId" = $2 ORDER BY "createdAt" DESC LIMIT 1`, [tA, e2.s]))[0]?.c; ok(a2r, "ไม่มีแถว audit ของการซิงก์");
+    const p2 = asRec((await rd("loadTicketEventVM", as(), { unitId: uA, eventId: e2.id, sessionId: e2.s }, { now: NOW })).panel) ?? {}; eq(new Date(String(p2.cancelledAt)).toISOString(), a2r.toISOString(), "setEventStatus ซิงก์");
+  });
+  await st("V-17", "อีเวนต์ > 200 รอบ: loadTicketListVM รวมทุกรอบไม่ตัดเงียบ (250 รอบ · ขายบนรอบท้ายสุด) ⇒ openSessions 250 · sold รวมรอบท้าย · stillForSale = Σ ออราเคิล", async () => {
+    needR(); const cB = { tenantId: tA, unitId: uBig }; const ev = await mkEvent(cB, "V17", [{ name: "V17", quota: 4 }]); const ss = await addSessions(uBig, ev.id, ev.types, Array.from({ length: 249 }, (_, i) => addMin(START, (i + 1) * 10)));
+    const last = ss[ss.length - 1]; ok((await order(cB, ev.id, [[ev.types[0], 3]], { sessionId: last })).ok === true, "ขายรอบท้าย");
+    const vm = await rd("loadTicketListVM", as(), { unitId: uBig }, { now: NOW }); const e = asArr(vm.events).find((x) => x.id === ev.id); ok(e, "ไม่มีอีเวนต์");
+    const o = await oracle(ev.id, uBig); const still = [...o.values()].reduce((a, x) => a + x.left, 0);
+    console.log(`     ℹ️ V-17 พฤติกรรมจริง: openSessions ${e?.openSessions} · sold ${e?.sold} · stillForSale ${e?.stillForSale} (ออราเคิล ${still})`);
+    eq([e?.openSessions, e?.sold, e?.stillForSale], [250, 3, still], "ไม่ตัดเงียบ");
   });
   groupLine("V");
 

@@ -327,6 +327,21 @@ try {
     codeR(await a2("updateSession", as(), { unitId: uA, sessionId: ev.s, startsAt: addMin(START, 60).toISOString() }), "SESSION_HAS_ORDERS", "move");
     eq(await auditCount(t0), 0, "audit");
   });
+  await st("G-8", "audit อยู่ในธุรกรรมเดียวจริง: ตัวกระตุ้นแบบเลื่อนตรวจ (DEFERRABLE INITIALLY DEFERRED) บน TicketSession ของรอบนี้ทำให้ commit ของธุรกรรมคำสั่งล้ม ⇒ ต้องไม่มีแถว audit เหลือ (audit นอกธุรกรรมจะ commit แยกและค้างอยู่) · ความจุไม่เปลี่ยน", async () => {
+    needSetup(); needA2(); const ev = await fx("G8"); const fn = `_qc_k12a2_fail_${STAMP}`, tg = `_qc_k12a2_trg_${STAMP}`;
+    await pool.query(`CREATE OR REPLACE FUNCTION "${fn}"() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'QC_AUDIT_COMMIT_FAIL'; END $$`);
+    await pool.query(`CREATE CONSTRAINT TRIGGER "${tg}" AFTER UPDATE ON "TicketSession" DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (NEW.id = '${ev.s.replace(/'/g, "")}') EXECUTE FUNCTION "${fn}"()`);
+    let r: Rec = {};
+    try { r = await a2("setSessionCapacity", as(), { unitId: uA, sessionId: ev.s, capacity: 77 }); }
+    finally { await pool.query(`DROP TRIGGER IF EXISTS "${tg}" ON "TicketSession"`).catch(() => undefined); await pool.query(`DROP FUNCTION IF EXISTS "${fn}"()`).catch(() => undefined); }
+    ok(r.ok !== true, `ต้องไม่สำเร็จ ${fmt(r)}`);
+    eq([(await sess(ev.s)).capacity, (await q<{ n: number }>(`SELECT count(*)::int n FROM "AuditLog" WHERE "targetId" = $1`, [ev.s]))[0].n], [null, 0], "ย้อนทั้งหมด");
+  });
+  await st("G-9", "createOrderAs บนอีเวนต์ที่ไม่มี/ของหน่วยอื่น ⇒ NOT_FOUND (ผู้คุมรับ · ตาราง §8.1.2) ไม่เขียน", async () => {
+    needSetup(); needA2(); const ev = await fx("G9"); const o = await mkEvent({ tenantId: tA, unitId: uO }, "G9o", [{ name: "G9o", quota: 5 }]);
+    for (const eventId of ["ไม่มีจริง", o.id]) codeR(await a2("createOrderAs", as(), { unitId: uA, eventId, buyerName: "x", lines: [{ ticketTypeId: ev.types[0], qty: 1 }] }), "NOT_FOUND", eventId);
+    eq((await q<{ n: number }>(`SELECT count(*)::int n FROM "TicketOrder" WHERE "eventId" = ANY($1::text[])`, [[ev.id, o.id]]))[0].n, 0, "ไม่เขียน");
+  });
   groupLine("G");
 
   // ═══════════════ S. คำสั่งรอบ ═══════════════
@@ -466,7 +481,7 @@ try {
   });
   await st("Q-5", "ensureStarRowsManyTx = ผล ensureStarRowsTx ต่อรอบ: setTypeQuota บน 3 รอบที่ไม่มีแถว (มีตั๋วเดิมในรอบเริ่มต้น + hold ค้างรอบหนึ่ง) ⇒ แถว = I-1 · session = Σ · สำเนา = Σ(sold+held)", async () => {
     needSetup(); needA2(); const ev = await mkEvent(ctxA, "Q5", [{ name: "Q5", quota: 20 }]); const [s2, s3] = await addSessions(ev, [addMin(START, 1440), addMin(START, 2880)]);
-    ok((await order(ctxA, ev.id, [[ev.types[0], 3]])).ok === true, "ขายรอบเริ่มต้น"); ok((await holdOf(sctx(), [line(ev.id, s2, [[ev.types[0], 2]])])).h.ok === true, "ถือ s2");
+    ok((await order(ctxA, ev.id, [[ev.types[0], 3]], { sessionId: ev.s })).ok === true, "ขายรอบเริ่มต้น"); // ORACLE-FIX r1: อีเวนต์ 3 รอบต้องส่ง sessionId (§8.1.3 · H-4) ok((await holdOf(sctx(), [line(ev.id, s2, [[ev.types[0], 2]])])).h.ok === true, "ถือ s2");
     const ty2 = await insertRow("TicketType", { id: rid("ty"), tenantId: tA, unitId: uA, eventId: ev.id, name: "Q5b", priceSatang: 100, quota: 9, sold: 0, sortOrder: 1, active: true, updatedAt: new Date() });
     const o = await insertRow("TicketOrder", { id: rid("o"), tenantId: tA, unitId: uA, eventId: ev.id, orderNo: `TO-Q5-${hex(3)}`, buyerName: "เดิม", status: "PAID", totalSatang: 0, channel: "STAFF", sessionId: ev.s, updatedAt: new Date() });
     for (let i = 0; i < 2; i++) await insertRow("TicketAdmission", { id: rid("a"), tenantId: tA, unitId: uA, eventId: ev.id, orderId: o, ticketTypeId: ty2, code: `TK-Q5${hex(4)}`, priceSatang: 0, status: "VALID", sessionId: ev.s, updatedAt: new Date() });
@@ -531,6 +546,22 @@ try {
     await svcFn("setEventStatus")(ctxA, ev.id, "ENDED"); eq([(await sess(ev.s)).status, (await sess(s2)).status], ["CLOSED", "CANCELLED"], "ซิงก์");
     const e2 = await mkEvent(ctxA, "H7b", [{ name: "H7b", quota: 9 }]); const [t2] = await addSessions(e2, [addMin(START, 1440)]); await svcFn("setEventStatus")(ctxA, e2.id, "ENDED");
     eq([(await sess(e2.s)).status, (await sess(t2)).status], ["OPEN", "OPEN"], "หลายรอบไม่ซิงก์");
+  });
+  await st("H-8", "ด่าน sellable เหตุระดับอีเวนต์มาก่อนสถานะรอบ: อีเวนต์ ENDED/CANCELLED ⇒ SLOT_CLOSED EVENT_CLOSED · DRAFT/archived ⇒ SLOT_CLOSED EVENT_NOT_PUBLISHED (ทุกสถานะรอบ OPEN/CLOSED/CANCELLED) · PUBLISHED × CLOSED/CANCELLED ⇒ SLOT_CLOSED ไม่มี reason ระดับอีเวนต์ · PUBLISHED × OPEN ⇒ ถือได้", async () => {
+    needSetup(); needA2(); const got: string[] = [], want: string[] = [];
+    for (const evSt of ["PUBLISHED", "ENDED", "CANCELLED", "DRAFT", "ARCHIVED"]) {
+      const ev = await mkEvent(ctxA, `H8${evSt}`, [{ name: `H8${evSt}`, quota: 30 }]); const [sc, sx] = await addSessions(ev, [addMin(START, 1440), addMin(START, 2880)]);
+      const qs: Record<string, string> = {}; for (const s of [ev.s, sc, sx]) qs[s] = String(asRec((await sm("quote", sctx(), { lines: [line(ev.id, s, [[ev.types[0], 1]])] })).value)?.quoteId ?? "");
+      await pool.query(`UPDATE "TicketSession" SET status = CASE id WHEN $2 THEN 'CLOSED' WHEN $3 THEN 'CANCELLED' ELSE status END WHERE "eventId" = $1`, [ev.id, sc, sx]);
+      if (evSt === "ARCHIVED") await pool.query(`UPDATE "TicketEvent" SET "archivedAt" = now() WHERE id = $1`, [ev.id]); else await pool.query(`UPDATE "TicketEvent" SET status = $2::"TicketEventStatus" WHERE id = $1`, [ev.id, evSt]);
+      for (const [s, sst] of [[ev.s, "OPEN"], [sc, "CLOSED"], [sx, "CANCELLED"]] as const) {
+        const h = await sm("hold", sctx(), { quote: { lines: [line(ev.id, s, [[ev.types[0], 1]])] }, quoteId: qs[s], idempotencyKey: ikey() });
+        const rsn = String(asRec(h.details)?.reason ?? "-"); got.push(`${evSt}×${sst}=${h.ok === true ? "OK" : `${h.code}/${/^EVENT_/.test(rsn) ? rsn : "-"}`}`);
+        const ev2 = evSt === "ENDED" || evSt === "CANCELLED" ? "SLOT_CLOSED/EVENT_CLOSED" : evSt === "DRAFT" || evSt === "ARCHIVED" ? "SLOT_CLOSED/EVENT_NOT_PUBLISHED" : sst === "OPEN" ? "OK" : "SLOT_CLOSED/-";
+        want.push(`${evSt}×${sst}=${ev2}`);
+      }
+    }
+    eq(got, want, "ตาราง");
   });
   groupLine("H");
 
@@ -622,6 +653,23 @@ try {
     try { const ps = order(ctxA, ev.id, [[ev.types[0], 1]]); await waitWaiters(b.pid, 1, 8000); const pu = svc("updateEvent", ctxA, ev.id, { startAt: addMin(START, 60) }); w = await waitWaiters(b.pid, 2, 8000); pe = await probe("TicketEvent", ev.id, "FOR UPDATE"); await b.release(); rs = await withTimer(Promise.all([ps, pu]), 60_000, "X-9"); } finally { await b.release(); }
     ok(w.max >= 2 && pe === "LOCKED", `ผู้รอ/E ${fmt([w, pe])}`); ok(rs[0].ok === true, fmt(rs[0])); eq([rs[1].ok, rs[1].e], ["THROW", "SESSION_HAS_ORDERS"], "updateEvent");
     eq((await q<{ s: Date }>(`SELECT "startAt" s FROM "TicketEvent" WHERE id = $1`, [ev.id]))[0].s.toISOString(), START.toISOString(), "ไม่เปลี่ยน");
+  });
+  await st("X-10", "setTypeQuota (ล็อก TicketType ทุกครั้ง) ∥ ขายหลายประเภทบนรอบเดียว (ตัวขวางที่รอบ · ผู้รอ ≥ 4) ⇒ ไม่มี 40P01 · ทุกคำสั่งสำเร็จ · quota ใหม่ · สมดุล", async () => {
+    needSetup(); needA2(); const ev = await mkEvent(ctxA, "X10", [{ name: "X10a", quota: 20 }, { name: "X10b", quota: 20 }]);
+    const b = await blocker(`SELECT 1 FROM "TicketSession" WHERE id = $1 FOR UPDATE`, [ev.s]); let rs: Rec[] = []; let w = { max: 0, direct: 0 };
+    try { const ps = [a2("setTypeQuota", as(), { unitId: uA, ticketTypeId: ev.types[0], sessionIds: [ev.s], quota: 15 }), order(ctxA, ev.id, [[ev.types[0], 1]]), order(ctxA, ev.id, [[ev.types[1], 2]]), order(ctxA, ev.id, [[ev.types[0], 1], [ev.types[1], 1]]), a2("setTypeQuota", as(), { unitId: uA, ticketTypeId: ev.types[1], sessionIds: [ev.s], quota: 16 })];
+      w = await waitWaiters(b.pid, 4, 8000); await b.release(); rs = await withTimer(Promise.all(ps), 60_000, "X-10"); } finally { await b.release(); }
+    ok(w.max >= 4, `ผู้รอ ${fmt(w)}`); eq(rs.filter((r) => r.ok !== true).map(fmt), [], "ผล");
+    eq([(await star(ev.s, ev.types[0])).quota, (await star(ev.s, ev.types[1])).quota], [15, 16], "quota"); eq(await balance(ev.id), [], "สมดุล");
+  });
+  await st("X-11", "คำสั่ง a2 รอชั้น 1a เกิน 5 วิ (ตัวขวางถือรอบ ~6.5 วิ · ผู้รอจริง) ⇒ setSessionCapacity · setTypeQuota · updateSession(cutoff) · setSessionStatus คืน {ok:false, code:\"BUSY\"} ไม่ throw ดิบ · ไม่เขียน · ไม่ audit", async () => {
+    needSetup(); needA2(); const ev = await mkEvent(ctxA, "X11", [{ name: "X11", quota: 20 }]); const before = await snapEv(ev); const t0 = new Date();
+    const b = await blocker(`SELECT 1 FROM "TicketSession" WHERE id = $1 FOR UPDATE`, [ev.s]); let rs: Rec[] = []; let w = { max: 0, direct: 0 };
+    try { const ps = [a2("setSessionCapacity", as(), { unitId: uA, sessionId: ev.s, capacity: 50 }), a2("setTypeQuota", as(), { unitId: uA, ticketTypeId: ev.types[0], sessionIds: [ev.s], quota: 9 }),
+        a2("updateSession", as(), { unitId: uA, sessionId: ev.s, cutoffAt: addMin(START, -20).toISOString() }), a2("setSessionStatus", as(), { unitId: uA, sessionId: ev.s, status: "CLOSED" })];
+      w = await waitWaiters(b.pid, 1, 4000); rs = await withTimer(Promise.all(ps), 40_000, "X-11"); } finally { await b.release("ROLLBACK"); }
+    ok(w.direct >= 1, `ผู้รอ ${fmt(w)}`); eq(rs.map((r) => r.code), ["BUSY", "BUSY", "BUSY", "BUSY"], `BUSY ${fmt(rs)}`);
+    eq(await snapEv(ev), before, "ไม่เขียน"); eq(await auditCount(t0), 0, "audit");
   });
   groupLine("X");
 
