@@ -80,7 +80,7 @@ function withRate(policy: Record<string, unknown>, currency: string): Record<str
 
 // ═══════════════════════ SN-1 loadLiveaboardProductVM ═══════════════════════
 export type LvbVersion = { versionId: string; version: number; effectiveFrom: string; cabinCount: number; berthCount: number; sellableBerthCount: number };
-export type LvbVessel = { id: string; code: string; name: { th: string; en: string }; status: string; hasResource: boolean; current: LvbVersion | null; next: LvbVersion | null; published: LvbVersion[] };
+export type LvbVessel = { id: string; code: string; name: { th: string; en: string }; status: string; hasResource: boolean; resourceId: string | null; current: LvbVersion | null; next: LvbVersion | null; published: LvbVersion[] };
 export type LvbCabinType = {
   cabinTypeId: string;
   code: string;
@@ -169,7 +169,7 @@ export async function loadLiveaboardProductVM(ctx: TripCtx, input: unknown, opts
   ]);
   const verBy = new Map<string, VerRowQ[]>();
   for (const v of vers) verBy.set(v.vesselId, [...(verBy.get(v.vesselId) ?? []), v]);
-  const vesselOf = (r: VesselRowQ): LvbVessel => ({ id: r.id, code: r.code, name: textOf(r.name), status: r.status, hasResource: r.resourceId !== null, ...versionsOf(verBy.get(r.id) ?? [], today) });
+  const vesselOf = (r: VesselRowQ): LvbVessel => ({ id: r.id, code: r.code, name: textOf(r.name), status: r.status, hasResource: r.resourceId !== null, resourceId: r.resourceId, ...versionsOf(verBy.get(r.id) ?? [], today) });
   const own = pv ? (vessels.find((v) => v.id === pv) ?? null) : null;
   const vessel = own ? vesselOf(own) : null;
   const vesselChoices = vessels.filter((v) => v.status === "ACTIVE").map(vesselOf);

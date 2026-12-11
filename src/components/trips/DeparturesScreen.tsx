@@ -115,7 +115,8 @@ export default function DeparturesScreen({
             <button type="button" data-testid="trips-dep-schedules" className={BTN} onClick={() => setDialog("schedules")}>
               {t("departures.actions.schedules")}
             </button>
-            <button type="button" data-testid="trips-dep-add" className={BTN_PRIMARY} onClick={() => setDialog("create")}>
+            {/* TRIPS L1.3 b ▸ มติ b ข้อ 7: มือถือไม่แสดงปุ่มเพิ่มรอบ ◂ */}
+            <button type="button" data-testid="trips-dep-add" className={`${BTN_PRIMARY} max-sm:hidden`} onClick={() => setDialog("create")}>
               {t("departures.actions.add")}
             </button>
           </div>
