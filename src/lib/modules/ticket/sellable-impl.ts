@@ -41,12 +41,16 @@ import {
   CapacityAbort,
   applySaleTx,
   cancelOrderInTx,
+  eventClosed,
+  eventStatusTx,
+  groupOfHoldChannel,
   holdLinesOf,
   lockForSaleTx,
   lockQuotaRowsTx,
   lockSessionsTx,
   newId,
   orderChannelOf,
+  quotaChannelOf,
   quotaRowsOfSessionsTx,
   readTypesTx,
   sessionLeftTx,
@@ -99,6 +103,7 @@ const REASON_TH: Record<string, string> = {
   TYPE_INACTIVE: "ประเภทตั๋วนี้ปิดขายแล้ว",
   TYPE_NOT_IN_EVENT: "ประเภทตั๋วไม่ใช่ของงานนี้",
   ONE_LINE_ONLY: "ถือที่ได้ครั้งละหนึ่งรอบ",
+  EVENT_CLOSED: "อีเวนต์นี้ปิดการขายแล้ว",
 };
 const RETRYABLE: ReadonlySet<SellErrorCode> = new Set<SellErrorCode>(["RATE_LIMITED", "BUSY"]);
 type Fail = { ok: false; code: SellErrorCode; messageTh: string; retryable: boolean; details?: Record<string, unknown> };
@@ -261,7 +266,7 @@ async function buildQuote(c: C, rawReq: unknown): Promise<Built | Fail> {
     const pol = await policyOf(c.g, event.id, session.id, c.now);
     const activeTypes = (await typesOfEventTx(raw(c.g), c.g, event.id)).filter((t) => t.active);
     const rows = await quotaRowsOfSessionsTx(raw(c.g), c.g, [session.id]);
-    const { publicLeft } = await sessionLeftTx(raw(c.g), c.g, session, rows, activeTypes, c.channel);
+    const { publicLeft } = await sessionLeftTx(raw(c.g), c.g, session, rows, activeTypes, quotaChannelOf(c.channel)); // K1.2 a1: ที่ว่างตามกลุ่ม = ที่ตัดจริง
     const tax = taxKindOf(pol.vatMode);
     const items: SnapshotLine[] = line.pax.map((x, j) => {
       const t = types.get(x.paxTypeId) as TypeRow;
@@ -315,16 +320,16 @@ async function buildQuote(c: C, rawReq: unknown): Promise<Built | Fail> {
 const HOLD_REQ = z.object({ quote: z.unknown(), quoteId: z.string().min(1).max(200), idempotencyKey: z.string(), basketId: z.string().optional(), holdMinutes: z.number().optional() }).strict();
 const storedKey = (c: C, key: string) => `st:${(c.actor as { userId: string }).userId}:${key}`;
 const capKeyHash = (c: C) => createHash("sha256").update(`ticket-holdcap:st:${(c.actor as { userId: string }).userId}`).digest("hex");
-type HoldRowLite = { id: string; requestHash: string; basketId: string | null; expiresAt: Date; status: string; sessionId: string; orderId: string | null; lines: unknown };
+type HoldRowLite = { id: string; requestHash: string; basketId: string | null; expiresAt: Date; status: string; sessionId: string; orderId: string | null; lines: unknown; channel: string };
 async function holdByKey(g: Gate, key: string): Promise<HoldRowLite | null> {
   const rows = await raw(g).$queryRaw<HoldRowLite[]>`
-    SELECT "id", "requestHash", "basketId", "expiresAt", "status", "sessionId", "orderId", "lines" FROM "TicketHold"
+    SELECT "id", "requestHash", "basketId", "expiresAt", "status", "sessionId", "orderId", "lines", "channel" FROM "TicketHold"
      WHERE "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId} AND "idempotencyKey" = ${key}`;
   return rows[0] ?? null;
 }
 async function holdById(g: Gate, id: string): Promise<HoldRowLite | null> {
   const rows = await raw(g).$queryRaw<HoldRowLite[]>`
-    SELECT "id", "requestHash", "basketId", "expiresAt", "status", "sessionId", "orderId", "lines" FROM "TicketHold"
+    SELECT "id", "requestHash", "basketId", "expiresAt", "status", "sessionId", "orderId", "lines", "channel" FROM "TicketHold"
      WHERE "id" = ${id} AND "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId}`;
   return rows[0] ?? null;
 }
@@ -334,9 +339,10 @@ function dupOrConflict(h: HoldRowLite, requestHash: string): SellResult<Hold> {
 }
 const isUniqueViolation = (e: unknown) => !!e && typeof e === "object" && ((e as { code?: unknown }).code === "P2002" || /23505|Unique constraint/i.test(String((e as { message?: unknown }).message ?? "")));
 
-/** ตรวจสถานะรอบ/ปิดขาย/ประเภท หลังได้ล็อก (D.0 ข้อ 3) */
-function assertSellable(locked: LockedSale, pl: PricedLine, now: Date): void {
+/** ตรวจสถานะรอบ/อีเวนต์/ปิดขาย/ประเภท หลังได้ล็อก (D.0 ข้อ 3 · K1.2 a1 §5.2: สถานะอีเวนต์อ่านซ้ำด้วย SELECT ธรรมดาหลัง 1a) */
+function assertSellable(locked: LockedSale, pl: PricedLine, now: Date, eventStatus: string | null): void {
   if (locked.session.status !== "OPEN") throw new CapacityAbort("SLOT_CLOSED", "SESSION");
+  if (eventClosed(eventStatus)) throw new CapacityAbort("SLOT_CLOSED", "SESSION", null, { reason: "EVENT_CLOSED" });
   if (cutoffOf(locked.session, pl.pol).getTime() <= now.getTime()) throw new CapacityAbort("CUTOFF_PASSED", "SESSION");
   for (const it of pl.items) {
     const t = locked.types.get(it.ticketTypeId);
@@ -389,10 +395,12 @@ async function hold(ctx: unknown, req: HoldRequest): Promise<SellResult<Hold>> {
   const expiresAt = addMin(c.now, pl.pol.holdMinutes);
   try {
     await inTx(c.g, async (tx) => {
-      const locked = await lockForSaleTx(tx, c.g, pl.session.id, pl.items.map((i) => i.ticketTypeId), c.channel);
+      // 1a → 1b (กลุ่มของช่องทาง) → 1b′ → อ่านอีเวนต์ซ้ำ → ตัวนับ + สำเนา → 2a INSERT hold (insertHoldTx เก็บช่องทางดิบ)
+      const group = quotaChannelOf(c.channel);
+      const locked = await lockForSaleTx(tx, c.g, pl.session.id, pl.items.map((i) => i.ticketTypeId), group);
       if (!locked) throw new CapacityAbort("NOT_FOUND", "SESSION");
-      assertSellable(locked, pl, c.now);
-      const lr = await applySaleTx(tx, c.g, locked, saleLinesOf(pl), c.channel, "HOLD");
+      assertSellable(locked, pl, c.now, await eventStatusTx(tx, c.g, locked.session.eventId));
+      const lr = await applySaleTx(tx, c.g, locked, saleLinesOf(pl), group, "HOLD");
       await insertHoldTx(tx, c, { id, sessionId: locked.session.id, basketId: null, lines: lr, requestHash, key, expiresAt });
     });
   } catch (e) {
@@ -464,8 +472,8 @@ async function confirm(ctx: unknown, req: ConfirmRequest): Promise<SellResult<Bo
   if (b.quote.quoteId !== p.data.quoteId) return fail("PRICE_CHANGED", { quote: b.quote });
   const pl = b.priced[0];
   const total = b.quote.totals.payable.satang;
-  // OC-12: dueAt = now ของ confirm + K1 — รอบแก้ MINOR-2 (dueAt = hold.expiresAt) ขัดข้อสอบ S-10 r2 :1200 ⇒ คงเดิม รอผู้คุมตัดสิน (wo-notes)
-  const dues: DueSpec[] = [{ seq: 1, kind: "FULL", amount: { satang: total, currency: "THB" }, dueAt: addMin(c.now, pl.pol.holdMinutes).toISOString() }];
+  // OQ257 (K1.2 a1 §5.4): วันครบจ่าย = เวลาหมดของ hold จริง (ห้ามเลยเวลาที่ตัวกวาดยกเลิก)
+  const dues: DueSpec[] = [{ seq: 1, kind: "FULL", amount: { satang: total, currency: "THB" }, dueAt: h.expiresAt.toISOString() }];
   const refs = { unitId: c.g.unitId, productId: pl.event.id, slotId: pl.session.id };
   const policy = await snapshotPolicy({ tenantId: c.g.tenantId }, TICKET_SNAPSHOT_KIND, { unitId: c.g.unitId, productId: pl.event.id, departureId: pl.session.id }, c.now);
   const snapshot = buildTicketSnapshot({ at: c.now, refs, policy, lines: pl.items, dues, warnings: b.quote.warnings.map((w) => w.code) });
@@ -475,11 +483,12 @@ async function confirm(ctx: unknown, req: ConfirmRequest): Promise<SellResult<Bo
   let code = "";
   try {
     code = await inTx(c.g, async (tx) => {
-      // 1a → 1b (ล็อกอย่างเดียว · ที่อยู่ใน held แล้ว) → 2a CAS hold → 2c เลข → 2b ออเดอร์ + ตั๋ว
+      // 1a → อ่านอีเวนต์ซ้ำ (SELECT ธรรมดา) → 1b (กลุ่มของ hold · ล็อกอย่างเดียว · ที่อยู่ใน held แล้ว) → 2a CAS hold → 2c เลข → 2b ออเดอร์ + ตั๋ว
       const [s] = await lockSessionsTx(tx, c.g, [h.sessionId]);
       if (!s) throw new CapacityAbort("HOLD_NOT_FOUND", "SESSION");
       if (s.status !== "OPEN") throw new CapacityAbort("SLOT_CLOSED", "SESSION");
-      await lockQuotaRowsTx(tx, c.g, s.id, lines.map((l) => l.ticketTypeId), null, lines.flatMap((l) => l.rowIds));
+      if (eventClosed(await eventStatusTx(tx, c.g, s.eventId))) throw new CapacityAbort("SLOT_CLOSED", "SESSION", null, { reason: "EVENT_CLOSED" });
+      await lockQuotaRowsTx(tx, c.g, s.id, lines.map((l) => l.ticketTypeId), [groupOfHoldChannel(h.channel)]);
       const iso = c.now.toISOString();
       const cas = await tx.$queryRaw<{ id: string }[]>`
         UPDATE "TicketHold" SET "orderId" = ${orderId}, "updatedAt" = now()
@@ -601,7 +610,7 @@ async function sessionsView(c: C, eventId: string, from: string, to: string): Pr
   const sessions: ViewSession[] = [];
   for (const s of all) {
     const pol = await policyOf(c.g, event.id, s.id, c.now);
-    const v = await sessionLeftTx(raw(c.g), c.g, s, rows, types, c.channel);
+    const v = await sessionLeftTx(raw(c.g), c.g, s, rows, types, quotaChannelOf(c.channel));
     sessions.push({ slotId: s.id, startsAt: s.startsAt.toISOString(), localDate: s.localDate, status: slotStatus(s, pol, c.now), publicLeft: v.publicLeft, left: v.left });
   }
   return { event, types, sessions };
@@ -613,15 +622,19 @@ const refsOf = (session: string, rows: readonly QuotaRow[]): CapacityRowRef[] =>
   ...[...rows].sort((a, b) => a.id.localeCompare(b.id)).map((r) => ({ layer: "1b" as const, table: "TicketChannelQuota", id: r.id, sortKey: r.id })),
 ];
 
-async function capacityRowsOf(ctx: unknown, line: LineRequest | { holdId: string }): Promise<CapacityRowRef[]> {
+async function capacityRowsOf(ctx: unknown, lineIn: LineRequest | { holdId: string }): Promise<CapacityRowRef[]> {
   const c = parseCtx(ctx);
   if (isFail(c)) return [];
-  if ("holdId" in line) {
-    const h = await holdById(c.g, line.holdId);
+  // รับรายการบรรทัดเดียวที่ห่อเป็นอาร์เรย์ด้วย (ผู้เรียกบางรายส่ง quote.lines ตรง ๆ · K1.2 a1 ข้อสอบ C-8) — มากกว่าหนึ่งบรรทัด ⇒ [] (ตะกร้าเรียกทีละบรรทัด)
+  const line: unknown = Array.isArray(lineIn) ? (lineIn.length === 1 ? lineIn[0] : null) : lineIn;
+  if (!line || typeof line !== "object") return [];
+  if ("holdId" in line && typeof (line as { holdId?: unknown }).holdId === "string") {
+    const h = await holdById(c.g, (line as { holdId: string }).holdId);
     if (!h) return [];
     const hl = holdLinesOf(h.lines);
+    const hg = groupOfHoldChannel(h.channel);
     const rows = (await quotaRowsOfSessionsTx(raw(c.g), c.g, [h.sessionId])).filter(
-      (r) => hl.some((l) => l.rowIds.includes(r.id)) || (r.channel === "*" && hl.some((l) => l.ticketTypeId === r.ticketTypeId)),
+      (r) => (r.ticketTypeId !== null && hl.some((l) => l.ticketTypeId === r.ticketTypeId) && (r.channel === "*" || r.channel === hg)) || (r.ticketTypeId === null && r.channel === hg),
     );
     return refsOf(h.sessionId, rows);
   }
@@ -631,8 +644,9 @@ async function capacityRowsOf(ctx: unknown, line: LineRequest | { holdId: string
     SELECT "id" FROM "TicketSession" WHERE "id" = ${p.data.slotId} AND "eventId" = ${p.data.productId} AND "tenantId" = ${c.g.tenantId} AND "unitId" = ${c.g.unitId}`;
   if (!s) return [];
   const typeIds = p.data.pax.map((x) => x.paxTypeId);
+  const grp = quotaChannelOf(c.channel);
   const rows = (await quotaRowsOfSessionsTx(raw(c.g), c.g, [s.id])).filter(
-    (r) => (r.ticketTypeId !== null && typeIds.includes(r.ticketTypeId) && (r.channel === "*" || r.channel === c.channel)) || (r.ticketTypeId === null && r.channel === c.channel),
+    (r) => (r.ticketTypeId !== null && typeIds.includes(r.ticketTypeId) && (r.channel === "*" || r.channel === grp)) || (r.ticketTypeId === null && r.channel === grp),
   );
   return refsOf(s.id, rows);
 }
@@ -674,23 +688,25 @@ async function reserveInTx(txIn: unknown, ctx: unknown, rows: CapacityRowRef[], 
     // CONVERT/RELEASE = ล็อกอย่างเดียว (ตัวนับเปลี่ยนที่ finalize ของใบที่ใช้ · มติ 2.7)
     const [s] = await lockSessionsTx(tx, c.g, [sessionId]);
     if (!s) return fail("NOT_FOUND");
-    await lockQuotaRowsTx(tx, c.g, sessionId, typeIds, c.channel, r1b.map((r) => r.id));
+    await lockQuotaRowsTx(tx, c.g, sessionId, typeIds, [quotaChannelOf(c.channel)]);
     return okv(reservation);
   }
   if (!n) return fail("VALIDATION", { fields: ["qtyPublic"] });
   const [head] = await raw(c.g).$queryRaw<{ eventId: string }[]>`SELECT "eventId" FROM "TicketSession" WHERE "id" = ${sessionId} AND "tenantId" = ${c.g.tenantId} AND "unitId" = ${c.g.unitId}`;
   if (!head) return fail("NOT_FOUND");
   const pol = await policyOf(c.g, head.eventId, sessionId, c.now);
-  const locked = await lockForSaleTx(tx, c.g, sessionId, typeIds, c.channel);
+  const group = quotaChannelOf(c.channel);
+  const locked = await lockForSaleTx(tx, c.g, sessionId, typeIds, group);
   if (!locked) return fail("NOT_FOUND");
   if (r1b.some((r) => !locked.rows.some((x) => x.id === r.id))) return fail("VALIDATION", { fields: ["rows"] });
   if (locked.session.status !== "OPEN") return fail("SLOT_CLOSED");
+  if (eventClosed(await eventStatusTx(tx, c.g, locked.session.eventId))) return fail("SLOT_CLOSED", { reason: "EVENT_CLOSED" }); // K1.2 a1 §5.2
   if (cutoffOf(locked.session, pol).getTime() <= c.now.getTime()) return fail("CUTOFF_PASSED");
   for (const t of typeIds) {
     const ty = locked.types.get(t);
     if (!ty || ty.eventId !== locked.session.eventId || !ty.active) return fail("VALIDATION", { reason: "TYPE_INACTIVE" });
   }
-  await applySaleTx(tx, c.g, locked, pax.map((x) => ({ ticketTypeId: x.paxTypeId, qty: x.qty })), c.channel, "HOLD"); // ล้ม ⇒ throw CapacityAbort (ผู้เรียก rollback)
+  await applySaleTx(tx, c.g, locked, pax.map((x) => ({ ticketTypeId: x.paxTypeId, qty: x.qty })), group, "HOLD"); // ล้ม ⇒ throw CapacityAbort (ผู้เรียก rollback)
   return okv(reservation);
 }
 
@@ -723,11 +739,12 @@ async function finalizeInTx(
   if (r.kind !== "TICKET" || r.slotId !== pl.session.id || r.qtyPublic !== qty || r.qtyAllot !== 0) return fail("VALIDATION", { fields: ["reservations"] });
   const tx = txIn as Tx;
   // แถวถูกล็อกแล้วใน reserveInTx (ธุรกรรมเดียวกัน) — อ่านซ้ำเพื่อจดแถวที่ตัวนับแตะลง TicketHold.lines
-  const rows = await lockQuotaRowsTx(tx, c.g, pl.session.id, pl.items.map((i) => i.ticketTypeId), c.channel);
-  const all = rows.find((x) => x.ticketTypeId === null && x.channel === c.channel);
+  const grp = quotaChannelOf(c.channel);
+  const rows = await lockQuotaRowsTx(tx, c.g, pl.session.id, pl.items.map((i) => i.ticketTypeId), [grp]);
+  const all = rows.find((x) => x.ticketTypeId === null && x.channel === grp);
   const lr: LineRows[] = pl.items.map((i) => {
     const star = rows.find((x) => x.ticketTypeId === i.ticketTypeId && x.channel === "*");
-    const ch = rows.find((x) => x.ticketTypeId === i.ticketTypeId && x.channel === c.channel);
+    const ch = rows.find((x) => x.ticketTypeId === i.ticketTypeId && x.channel === grp);
     return { ticketTypeId: i.ticketTypeId, qty: i.qty, rowIds: [...(star ? [star.id] : []), ...(ch ? [ch.id] : []), ...(all ? [all.id] : [])] };
   });
   const id = newId("tkh_");

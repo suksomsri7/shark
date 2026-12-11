@@ -1,4 +1,5 @@
 import { prisma, tenantDb } from "@/lib/core/db";
+import { randomUUID } from "node:crypto";
 import { randomCode } from "@/lib/core/hash";
 import type {
   Prisma,
@@ -19,11 +20,15 @@ import {
   cancelOrderInTx,
   ensureDefaultSessionTx,
   ensureStarRowsTx,
+  eventClosed,
+  eventStatusTx,
   legacyChannelOf,
+  lockEventTx,
   lockForSaleTx,
   lockQuotaRowsTx,
   lockSessionsTx,
   lockTypesTx,
+  quotaChannelOf,
   sessionsOfEventTx,
   starTotalsTx,
   type Tx as QuotaTx,
@@ -135,6 +140,24 @@ function sessionStatusOf(status: TicketEventStatus): string {
   return status === "ENDED" ? "CLOSED" : status === "CANCELLED" ? "CANCELLED" : "OPEN";
 }
 
+/** TRIPS K1.2 a1 ▸ ธุรกรรมที่ถือชั้น E: lock_timeout 5 วิ (ผลตรวจ MINOR-11) · 55P03 ⇒ Error("BUSY") (b1 แปลงเป็นข้อความ) ◂ */
+const E_TX_OPTS = { maxWait: 20_000, timeout: 60_000 } as const;
+async function withEventLock<T>(ctx: Ctx, eventId: string, fn: (tx: QuotaTx) => Promise<T>): Promise<T> {
+  try {
+    return await prisma.$transaction(async (raw) => {
+      const tx = raw as unknown as QuotaTx;
+      await tx.$executeRaw`SET LOCAL lock_timeout = '5s'`;
+      if (!(await lockEventTx(tx, ctx, eventId))) throw new Error("EVENT_NOT_FOUND"); // ชั้น E (FOR NO KEY UPDATE) ก่อน 1a เสมอ
+      return fn(tx);
+    }, E_TX_OPTS);
+  } catch (e) {
+    const code = String((e as { code?: unknown })?.code ?? "");
+    const meta = JSON.stringify((e as { meta?: unknown })?.meta ?? "");
+    if (code === "55P03" || /55P03|lock timeout/i.test(`${meta} ${e instanceof Error ? e.message : ""}`)) throw new Error("BUSY");
+    throw e;
+  }
+}
+
 /** TRIPS K1.1 ▸ อีเวนต์ที่มีรอบเดียว: ล็อกรอบ (1a) แล้วซิงก์เวลา/สถานะ (หลายรอบ = K1.2 · หนี้มติ 2.2) ◂ */
 async function syncSingleSessionTx(tx: QuotaTx, ctx: Ctx, eventId: string, patch: { startAt?: Date; endAt?: Date | null; status?: TicketEventStatus }) {
   const ss = await sessionsOfEventTx(tx, ctx, eventId);
@@ -162,26 +185,26 @@ export async function updateEvent(
     await db.ticketEvent.update({ where: { id: eventId }, data });
     return;
   }
-  // TRIPS K1.1 ▸ เปลี่ยนเวลา ⇒ ซิงก์รอบเริ่มต้น (อีเวนต์รอบเดียว) ในธุรกรรมเดียว ◂
-  await db.$transaction(async (tx) => {
-    const ss = await sessionsOfEventTx(tx as unknown as QuotaTx, ctx, eventId);
-    await lockSessionsTx(tx as unknown as QuotaTx, ctx, ss.map((x) => x.id));
+  // TRIPS K1.1 ▸ เปลี่ยนเวลา ⇒ ซิงก์รอบเริ่มต้น (อีเวนต์รอบเดียว) ในธุรกรรมเดียว ◂ · K1.2 a1 ▸ E → อ่านรอบหลังได้ E → 1a → UPDATE → ซิงก์ ◂
+  await withEventLock(ctx, eventId, async (tx) => {
+    const ss = await sessionsOfEventTx(tx, ctx, eventId);
+    await lockSessionsTx(tx, ctx, ss.map((x) => x.id));
     await tx.ticketEvent.update({ where: { id: eventId }, data });
-    await syncSingleSessionTx(tx as unknown as QuotaTx, ctx, eventId, { startAt: data.startAt, endAt: data.endAt });
+    await syncSingleSessionTx(tx, ctx, eventId, { startAt: data.startAt, endAt: data.endAt });
   });
 }
 
 export async function setEventStatus(ctx: Ctx, eventId: string, status: TicketEventStatus) {
-  const db = tenantDb(ctx);
   // TRIPS K1.1 ▸ สถานะรอบเริ่มต้นตามอีเวนต์ (อีเวนต์รอบเดียว · ล็อก 1a) ◂
-  await db.$transaction(async (tx) => {
-    const ss = await sessionsOfEventTx(tx as unknown as QuotaTx, ctx, eventId);
-    await lockSessionsTx(tx as unknown as QuotaTx, ctx, ss.map((x) => x.id));
+  // K1.2 a1 ▸ E (FOR NO KEY UPDATE) → อ่านรายการรอบหลังได้ E (ทุกสถานะ) → 1a ทุกรอบเรียง id → UPDATE อีเวนต์ → ซิงก์ (B-1 · §5.1) ◂
+  await withEventLock(ctx, eventId, async (tx) => {
+    const ss = await sessionsOfEventTx(tx, ctx, eventId);
+    await lockSessionsTx(tx, ctx, ss.map((x) => x.id));
     await tx.ticketEvent.update({
       where: { id: eventId },
       data: { status, publishedAt: status === "PUBLISHED" ? new Date() : undefined },
     });
-    await syncSingleSessionTx(tx as unknown as QuotaTx, ctx, eventId, { status });
+    await syncSingleSessionTx(tx, ctx, eventId, { status });
   });
 }
 
@@ -206,7 +229,8 @@ export async function addTicketType(
   const event = await db.ticketEvent.findFirst({ where: { id: eventId, ...ctx } });
   if (!event) throw new Error("EVENT_NOT_FOUND");
   // TRIPS K1.1 ▸ ประเภทใหม่ + แถว (type,"*") ของทุกรอบ (quota = quota ของประเภท) ในธุรกรรมเดียว · ล็อกรอบ (1a) ก่อนแตะ TicketType ◂
-  return prisma.$transaction(async (tx) => {
+  // K1.2 a1 ▸ E → ensureDefaultSession → รอบ → 1a → INSERT ประเภท → แถว (type,"*") ยอด 0 (สำเนาไม่เปลี่ยน) ◂
+  return withEventLock(ctx, eventId, async (tx) => {
     await ensureDefaultSessionTx(tx, ctx, eventId);
     const sessions = await sessionsOfEventTx(tx, ctx, eventId);
     await lockSessionsTx(tx, ctx, sessions.map((x) => x.id));
@@ -243,7 +267,7 @@ export async function updateTicketType(
     if (head) {
       const sessions = await sessionsOfEventTx(tx, ctx, head.eventId);
       await lockSessionsTx(tx, ctx, sessions.map((x) => x.id));
-      for (const x of [...sessions].sort((a, b) => a.id.localeCompare(b.id))) await lockQuotaRowsTx(tx, ctx, x.id, [typeId], null);
+      for (const x of [...sessions].sort((a, b) => a.id.localeCompare(b.id))) await lockQuotaRowsTx(tx, ctx, x.id, [typeId], []);
       await lockTypesTx(tx, ctx, [typeId]);
     }
     const r = await tx.ticketType.updateMany({ where: { id: typeId, tenantId: ctx.tenantId, unitId: ctx.unitId }, data });
@@ -325,21 +349,13 @@ export async function createOrder(
       }
 
       // TRIPS K1.1 ▸ ล็อก 1a รอบ → 1b แถวโควตา (สร้าง (type,"*") ที่ขาดจาก TicketType.quota + I-1) → 1b′ ประเภท · ช่องทาง STAFF→COUNTER ONLINE→WEB (OQ-K3) ◂
-      const channel = legacyChannelOf(input.channel ?? "STAFF");
-      const locked = await lockForSaleTx(q, ctx, sessionId, lines.map((l) => l.ticketTypeId), channel);
+      // K1.2 a1 ▸ แถวช่องทางหาด้วยกลุ่ม (legacyChannelOf ได้ค่ากลุ่มอยู่แล้ว) ◂
+      const group = quotaChannelOf(legacyChannelOf(input.channel ?? "STAFF"));
+      const locked = await lockForSaleTx(q, ctx, sessionId, lines.map((l) => l.ticketTypeId), group);
       if (!locked) throw new Error("EVENT_NOT_FOUND");
       if (locked.session.status !== "OPEN") throw new Error("EVENT_CLOSED");
-
-      // เลขออเดอร์รันต่อ unit ต่อวัน (หลังได้ล็อก 1a · มติ 2.13)
-      const dayCode = bkkDayCode();
-      const prefix = `TO-${dayCode}-`;
-      const last = await tx.ticketOrder.findFirst({
-        where: { tenantId: ctx.tenantId, unitId: ctx.unitId, orderNo: { startsWith: prefix } },
-        orderBy: { orderNo: "desc" },
-        select: { orderNo: true },
-      });
-      const seq = last ? parseInt(last.orderNo.slice(prefix.length), 10) + 1 : 1;
-      const orderNo = `${prefix}${String(seq).padStart(4, "0")}`;
+      // K1.2 a1 ▸ อ่านสถานะอีเวนต์ซ้ำหลังได้ 1a (SELECT ธรรมดา · ไม่ขอ E · ใบ §5.2) — ยกเลิก/จบระหว่างรอล็อก ⇒ ปิดการขาย (ข้อความเดิม) ◂
+      if (eventClosed(await eventStatusTx(q, ctx, event.id))) throw new Error("EVENT_CLOSED");
 
       let total = 0;
       const admissionData: {
@@ -359,13 +375,16 @@ export async function createOrder(
 
       // TRIPS K1.1 ▸ ตัดที่ด้วยคำสั่งอะตอม: รอบ → (type,"*") → (type,ch) → (null,ch) · สำเนา TicketType.sold += qty (มติ 2.10) ◂
       try {
-        await applySaleTx(q, ctx, locked, lines, channel, "SELL");
+        await applySaleTx(q, ctx, locked, lines, group, "SELL");
       } catch (e) {
         if (e instanceof CapacityAbort && (e.code === "SOLD_OUT" || e.code === "INSUFFICIENT_ALLOTMENT")) {
           throw new Error(`SOLD_OUT:${locked.types.get(e.ticketTypeId ?? lines[0].ticketTypeId)?.name ?? ""}`);
         }
         throw e;
       }
+
+      // K1.2 a1 ▸ เลขออเดอร์รันต่อ unit ต่อวันด้วย SellCounter (ชั้น 2c หลัง 1b′ ก่อน INSERT ออเดอร์ · ใบ §5.3 · R2-9) — รูป TO-YYMMDD-NNNN เดิม ◂
+      const orderNo = await legacyOrderNoTx(q, ctx);
 
       const paid = input.markPaid ?? false;
       const order = await tx.ticketOrder.create({
@@ -417,6 +436,33 @@ export async function createOrder(
     }
     throw e;
   }
+}
+
+/**
+ * TRIPS K1.2 a1 ▸ เลขออเดอร์เส้นเดิม: SellCounter series "TO:"+unitId · period = YYMMDD ไทย · ไม่สแกนออเดอร์ทุกการขาย (ผลตรวจ MINOR-2 ค)
+ *   (1) UPDATE seq+1 RETURNING · (2) 0 แถว ⇒ INSERT seed = max(เลขของวันนั้นในหน่วย)+1 · ตัวที่แข่ง INSERT แรกรอดัชนี unique แล้วเข้า DO UPDATE ◂
+ */
+async function legacyOrderNoTx(tx: QuotaTx, ctx: Ctx): Promise<string> {
+  const period = bkkDayCode();
+  const series = `TO:${ctx.unitId}`;
+  const prefix = `TO-${period}-`;
+  let rows = await tx.$queryRaw<{ seq: number }[]>`
+    UPDATE "SellCounter" SET "seq" = "seq" + 1, "updatedAt" = now()
+     WHERE "tenantId" = ${ctx.tenantId} AND "series" = ${series} AND "period" = ${period} RETURNING "seq"`;
+  if (!rows.length) {
+    const id = `sc_${randomUUID().replace(/-/g, "")}`;
+    rows = await tx.$queryRaw<{ seq: number }[]>`
+      INSERT INTO "SellCounter" ("id", "tenantId", "series", "period", "seq", "updatedAt")
+      SELECT ${id}, ${ctx.tenantId}, ${series}, ${period},
+             COALESCE(max(substr("orderNo", length(${prefix}) + 1)::int), 0) + 1, now()
+        FROM "TicketOrder"
+       WHERE "tenantId" = ${ctx.tenantId} AND "unitId" = ${ctx.unitId} AND "orderNo" LIKE ${prefix} || '%' AND substr("orderNo", length(${prefix}) + 1) ~ '^[0-9]+$'
+      ON CONFLICT ("tenantId", "series", "period") DO UPDATE SET "seq" = "SellCounter"."seq" + 1, "updatedAt" = now()
+      RETURNING "seq"`;
+  }
+  const seq = rows[0]?.seq;
+  if (typeof seq !== "number") throw new Error("[ticket] จองเลขออเดอร์ไม่สำเร็จ");
+  return `${prefix}${String(seq).padStart(4, "0")}`;
 }
 
 async function createAdmissionWithUniqueCode(
