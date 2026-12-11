@@ -18,7 +18,7 @@ const PRICE_EDIT = "trips.price.edit";
 const applyInput = z.strictObject({ unitId: ID, productId: ID, seasonId: ID.nullable().optional() });
 const isRec = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
-export type CabinBaseSkipReason = "NO_BASE_PRICE" | "CURRENCY_MISMATCH" | "EXISTS";
+export type CabinBaseSkipReason = "NO_BASE_PRICE" | "CURRENCY_MISMATCH" | "EXISTS" | "NOT_ON_VESSEL";
 export type ApplyCabinBasePricesResult =
   | { ok: true; created: { cabinTypeId: string; priceId: string }[]; skipped: { cabinTypeId: string; reason: CabinBaseSkipReason }[] }
   | DepartureFail;
@@ -49,7 +49,7 @@ type ProductRow = { id: string; status: string; currency: string; vesselId: stri
 type TypeRow = { id: string; basePriceMinor: number | null; currency: string | null };
 
 /**
- * "ใช้ราคาประเภท" (ใบ §3.1 · SN-3): ต่อประเภทเคบินที่ใช้กับเรือของสินค้าได้ (ACTIVE · ใช้ร่วม หรือของเรือนั้น) ที่ยังไม่มีแถวราคาของเคบินนั้นในระดับเดียวกัน
+ * "ใช้ราคาประเภท" (ใบ §3.1 · SN-3 · รอบแก้ mn-3): ต่อประเภทเคบิน ACTIVE ที่เป็นของเรือของสินค้า หรือใช้ร่วมแต่เคบินในผังที่ไม่ RETIRED ของเรือนั้นใช้อยู่ (ใช้ร่วมที่เรือไม่ใช้ ⇒ NOT_ON_VESSEL) ที่ยังไม่มีแถวราคาของเคบินนั้นในระดับเดียวกัน
  * (ฐาน = seasonId null · หรือฤดูที่ส่งมา · departureId null · ประเภทคนใดก็ได้ — m7) ⇒ INSERT แถว {cabinTypeId, paxTypeId null, seasonId, departureId null, optionId null,
  * weekdayMask null, bookFrom null, travelFrom null} ยอด = basePriceMinor · ข้าม + เหตุ: EXISTS · NO_BASE_PRICE · CURRENCY_MISMATCH (สกุลประเภท ≠ สินค้า)
  * ข้อห้าม: สินค้าไม่ผูกเรือ/ถูกเก็บ ⇒ BAD_STATE · สินค้า/ฤดูของร้าน/หน่วยอื่น ⇒ NOT_FOUND · audit `trips.price.set` ต่อแถว + event `trips.price.changed`
@@ -80,12 +80,22 @@ export async function applyCabinBasePrices(ctx: TripCtx, input: unknown, opts?: 
         SELECT "id" FROM "TripSeason" WHERE "id" = ${seasonId} AND "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId}`;
       if (!s[0]) return failOf("NOT_FOUND", "ไม่พบฤดูกาลในหน่วยนี้");
     }
+    // รอบแก้ mn-3: ประเภทเฉพาะเรือของเรือนี้ + ประเภทใช้ร่วมที่เคบินในผังเวอร์ชันไม่ RETIRED (DRAFT/PUBLISHED) ของเรือนี้ใช้อยู่ — ล็อก FOR SHARE เฉพาะชุดนี้
     const types = await tx.$queryRaw<TypeRow[]>`
-      SELECT "id", "basePriceMinor", "currency" FROM "VesselCabinType"
-      WHERE "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId} AND "status" = 'ACTIVE'
-        AND ("vesselId" IS NULL OR "vesselId" = ${prod.vesselId})
-      ORDER BY "id"
-      FOR SHARE`;
+      SELECT t."id", t."basePriceMinor", t."currency" FROM "VesselCabinType" t
+      WHERE t."tenantId" = ${g.tenantId} AND t."unitId" = ${g.unitId} AND t."status" = 'ACTIVE'
+        AND (t."vesselId" = ${prod.vesselId} OR (t."vesselId" IS NULL AND EXISTS (
+          SELECT 1 FROM "VesselCabin" c
+          JOIN "VesselDeckPlanVersion" pv ON pv."id" = c."versionId" AND pv."tenantId" = c."tenantId" AND pv."unitId" = c."unitId"
+          WHERE c."tenantId" = ${g.tenantId} AND c."unitId" = ${g.unitId} AND c."vesselId" = ${prod.vesselId} AND c."cabinTypeId" = t."id" AND pv."status" <> 'RETIRED')))
+      ORDER BY t."id"
+      FOR SHARE OF t`;
+    // ประเภทใช้ร่วมที่เรือนี้ไม่ได้ใช้ ⇒ ข้าม NOT_ON_VESSEL (อ่านไม่ล็อก · ไม่สร้างแถวที่ผูกประเภทของเรือลำอื่นไว้กับสินค้านี้)
+    const notOnVessel = await tx.$queryRaw<{ id: string }[]>`
+      SELECT "id" FROM "VesselCabinType"
+      WHERE "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId} AND "status" = 'ACTIVE' AND "vesselId" IS NULL
+        AND NOT ("id" = ANY(${types.map((t) => t.id)}::text[]))
+      ORDER BY "id"`;
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`trips:price:${prod.id}`}, 0))`;
     const ids = types.map((t) => t.id);
     const existing = ids.length
@@ -97,6 +107,7 @@ export async function applyCabinBasePrices(ctx: TripCtx, input: unknown, opts?: 
     const has = new Set(existing.map((r) => r.c));
     const created: { cabinTypeId: string; priceId: string }[] = [];
     const skipped: { cabinTypeId: string; reason: CabinBaseSkipReason }[] = [];
+    for (const t of notOnVessel) skipped.push({ cabinTypeId: t.id, reason: "NOT_ON_VESSEL" });
     for (const t of types) {
       if (has.has(t.id)) skipped.push({ cabinTypeId: t.id, reason: "EXISTS" });
       else if (t.basePriceMinor === null) skipped.push({ cabinTypeId: t.id, reason: "NO_BASE_PRICE" });
