@@ -692,7 +692,8 @@ try {
     if (!existsSync(join(ROOT, MIG_DIR))) nb(`โฟลเดอร์ ${MIG_DIR}`);
     ok(migSql.length > 0, "ไม่มี migration.sql"); ok(downSql.length > 0, "ไม่มี down.sql");
     eq(await n1(`SELECT count(*)::int AS n FROM "_prisma_migrations" WHERE migration_name = $1 AND finished_at IS NOT NULL AND rolled_back_at IS NULL`, [MIG_NAME]), 1, "ลงฐานเลน");
-    eq(readdirSync(join(ROOT, "prisma/migrations")).filter((d) => /^\d{14}_/.test(d) && d > BASE_LAST_MIG), [MIG_NAME], "โฟลเดอร์ใหม่");
+    // ORACLE-EDIT ผู้คุม 11 ธ.ค.: "โฟลเดอร์ใหม่ตัวเดียว" เป็นข้อขอบเขตของรอบสร้าง — หลังรวม ใบอื่นเพิ่ม migration ต่อท้ายได้ (ticket_v2 · ticket_k12) ⇒ ตรวจว่าโฟลเดอร์ของใบนี้เป็นตัวแรกหลังฐาน
+    eq(readdirSync(join(ROOT, "prisma/migrations")).filter((d) => /^\d{14}_/.test(d) && d > BASE_LAST_MIG).sort()[0], MIG_NAME, "โฟลเดอร์ใหม่ตัวแรกหลังฐาน");
   });
   await st("MG-2", "migration.sql เพิ่มอย่างเดียว: ทุกคำสั่ง = ALTER TABLE \"VesselDeckPlanVersion\" ADD COLUMN (3 ตัว: revision · lastIdemKey · lastIdemHash) · ไม่มีคำสั่งอื่น (ไม่แตะฟังก์ชัน/trigger/ตารางอื่น)", () => {
     if (!migSql) nb("migration.sql");
