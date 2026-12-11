@@ -1862,6 +1862,9 @@ export async function setPassengerFormStatus(ctx: unknown, input: unknown): Prom
     if (d.status === "VERIFIED" && (P.formStatus === "PENDING" || missingFields(x.cfg.spec, valuesOf(P, a), a).length > 0)) return fail("STATE_CONFLICT", { reason: "FORM_INCOMPLETE" });
     const { fixReason: _drop, ...rest } = a;
     const next: Answers = { ...rest, rev: a.rev + 1, ...(d.status === "NEEDS_FIX" && d.fixReason ? { fixReason: d.fixReason } : {}) };
+    // TRIPS A2.2a ▸ ร้านตีกลับ (NEEDS_FIX · เปลี่ยนสถานะอย่างเดียว ไม่แก้ค่าช่อง) แถวที่เอเจนซี่กรอกเอง: origin ที่ยังมีผล (via AGENT · rev ตรงก่อนเปลี่ยน) เลื่อนตาม rev ใหม่ ⇒ เอเจนซี่แก้ต่อได้ · สถานะอื่น (VERIFIED) ⇒ origin หลุด ◂
+    const o0 = isRec(P.answers) && isRec(P.answers.origin) ? P.answers.origin : null;
+    if (d.status === "NEEDS_FIX" && o0 && o0.via === "AGENT" && typeof o0.agentAccountId === "string" && o0.rev === a.rev) Object.assign(next, { origin: { via: "AGENT", agentAccountId: o0.agentAccountId, rev: next.rev } });
     return inTx(s, async (tx) => {
       const done = await tx.$queryRaw<{ id: string }[]>`
         UPDATE "TripPassenger" SET "formStatus" = ${d.status}, "answers" = ${JSON.stringify(next)}::jsonb, "updatedAt" = ${iso(s.now)}::timestamp
