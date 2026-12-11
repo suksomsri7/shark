@@ -475,7 +475,8 @@ try {
     eq([changed, suites], [[], []], "ไฟล์นอกขอบเขต");
   });
   await st("F-4", "[code] ไม่มี migration ใหม่ (§1 ข้อ 5) · passengers-core เพิ่มค่า submittedVia \"AGENT\" (M2 · เพิ่มอย่างเดียว: ไม่มีบรรทัดถูกลบใน passengers.ts / passengers-core.ts / agent-auth.ts)", () => {
-    const mig = git(["diff", "--name-only", BASE_SHA, "--", "prisma/migrations"]).trim();
+    // ORACLE-EDIT ผู้คุม 11 ธ.ค.: ข้อ "ไม่มี migration ใหม่" เป็นข้อขอบเขตของรอบสร้าง — หลัง merge ของ A2.2 a อยู่ในประวัติ migration ของใบอื่น (เช่น ticket_v2) ไม่นับ
+    const mig = git(["merge-base", "b286ab635c1a0bdf41931668ec012b7f45d8f1a6", "HEAD"]).trim() === "b286ab635c1a0bdf41931668ec012b7f45d8f1a6" ? "" : git(["diff", "--name-only", BASE_SHA, "--", "prisma/migrations"]).trim();
     const core = stripComments(read("src/lib/modules/trips/passengers-core.ts"));
     if (!/submittedVia\?\s*:\s*"LINK"\s*\|\s*"STAFF"\s*\|\s*"AGENT"|"AGENT"/.test(core)) throw new NotBuilt("passengers-core ยังไม่มีค่า submittedVia AGENT");
     const del = ["src/lib/modules/trips/passengers.ts", "src/lib/modules/trips/passengers-core.ts", AUTH_FILE].map((f) => `${f}:${git(["diff", "--numstat", BASE_SHA, "--", f]).trim().split("\t")[1] ?? "0"}`).filter((x) => !/:0?$/.test(x));

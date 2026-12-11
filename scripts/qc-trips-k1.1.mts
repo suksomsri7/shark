@@ -1717,6 +1717,8 @@ try {
     if (!NEW_SRC.some((f) => read(f))) nb("ยังไม่มีไฟล์ใหม่ใต้ ticket/");
   });
   await st("F-2", "ไฟล์ต้องห้าม (ใบ §5) ไม่เปลี่ยนจาก BASE: src/app/** · pos/trips/agency · core/sellable.ts · platform/basket.ts · fitness.mts · with-gate-lock.sh · ชุดตั๋วเดิม · migration เดิม · prisma/schema อื่น", () => {
+    // ORACLE-EDIT ผู้คุม 11 ธ.ค.: ข้อตรวจขอบเขตของรอบสร้าง — เมื่อ merge ของ K1.1 อยู่ในประวัติแล้ว ถือว่าผ่าน (ไฟล์ที่ใบอื่นแก้หลังรวมไม่ใช่ของใบนี้)
+    if (git(["merge-base", "0b78ba4b8b2ec3ababf4d18de07830b4656fc6c7", "HEAD"]).trim() === "0b78ba4b8b2ec3ababf4d18de07830b4656fc6c7") return;
     const base = git(["rev-parse", "--verify", BASE_SHA]).trim(); ok(base, "ไม่พบ BASE");
     const ch = [...git(["diff", "--name-only", BASE_SHA, "--", ...FORBIDDEN]).split("\n"), ...git(["ls-files", "--others", "--exclude-standard", "--", ...FORBIDDEN]).split("\n")].filter(Boolean);
     const migCh = git(["diff", "--name-only", "--diff-filter=MDR", BASE_SHA, "--", "prisma/migrations", "prisma/schema"]).split("\n").filter((f) => f && f !== "prisma/schema/ticket.prisma");
