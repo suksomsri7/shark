@@ -1,6 +1,8 @@
 // ก · สรุปของฉัน (RUN TRIPS A2.1 รอบ b · ภาพ 04 ก) — server component (ไม่ async) · ตัวเลขทุกตัวมาจาก portalHome (จอไม่คำนวณเงิน)
+// A2.2b: แถวเดินทางเร็ว ๆ นี้เป็นลิงก์ไปรายละเอียดการจอง (H1) · การ์ดแจ้งเตือนวาดโดยหน้า (portal-alerts)
 // ยอดขาย · คอมฯ สองบรรทัด (หักแล้วในยอดส่งร้าน / ร้านจะจ่ายผ่านลิงก์ — ไม่รวมกัน) · ยอดต้องส่งร้าน + วงเงิน (แถบใช้ <meter> ให้เบราว์เซอร์คิดสัดส่วน) · ต้องทำ · เดินทางเร็ว ๆ นี้
 import Link from "next/link";
+import type { ReactNode } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { Note } from "@/components/agent/ui";
 import { addDays, baht, dateShort, dayMonth, hasMoney } from "@/components/agent/portal-format";
@@ -29,7 +31,7 @@ export type HomeData = {
 
 const STATUS_CHIP: Record<string, string> = { CONFIRMED: "ink", PAID: "ink", PART_PAID: "ink", HOLD: "", TRAVELLED: "mu", NO_SHOW: "dg" };
 
-export function PortalHome(p: { shop: string; shopName: string; role: string; data: HomeData }) {
+export function PortalHome(p: { shop: string; shopName: string; role: string; data: HomeData; alerts?: ReactNode }) {
   const t = useTranslations("agent.portal.home");
   const locale = useLocale();
   const d = p.data;
@@ -53,6 +55,8 @@ export function PortalHome(p: { shop: string; shopName: string; role: string; da
           </Link>
         </span>
       </div>
+
+      {p.alerts}
 
       <div className="k2">
         <div className="kc">
@@ -145,7 +149,7 @@ export function PortalHome(p: { shop: string; shopName: string; role: string; da
           </div>
           {d.upcoming.length ? (
             d.upcoming.map((u) => (
-              <div className="todo" key={u.code}>
+              <Link className="todo" key={u.code} href={`/agent/${p.shop}/bookings/${encodeURIComponent(u.code)}`}>
                 <span className="tx">
                   <b>
                     {dateShort(u.localDate ?? u.travelDate, locale)}
@@ -155,14 +159,16 @@ export function PortalHome(p: { shop: string; shopName: string; role: string; da
                   <small>{t("upcomingRow", { code: u.code, pax: u.pax })}</small>
                 </span>
                 <span className={`chip ${STATUS_CHIP[u.status] ?? ""}`}>{statusLabel(t, u.status)}</span>
-              </div>
+                <span className="ar" aria-hidden="true">
+                  ›
+                </span>
+              </Link>
             ))
           ) : (
             <p className="mu2" style={{ padding: "6px 0" }}>
               {t("upcomingNone")}
             </p>
           )}
-          {d.upcoming.length ? <span className="mu2">{t("upcomingSoon")}</span> : null}
         </section>
       )}
 

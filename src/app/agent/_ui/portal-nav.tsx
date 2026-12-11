@@ -1,5 +1,5 @@
 // แถบล่าง 4 ปุ่มของพอร์ทัลมือถือ + หัวจอมีปุ่มย้อนกลับ (RUN TRIPS A2.1 รอบ b · ภาพ 04 ก ข) — server component (ไม่ async · ไม่มี hook นอกจากข้อความ)
-// สรุป · จอง · การจอง (ปิด — A2.2) · บัญชี (/agent/me) — ปุ่มอยู่ล่างจอให้นิ้วโป้งกดถึง · เป้ากดสูง 60 px
+// สรุป · จอง · การจอง (เปิดแล้ว A2.2b) · บัญชี (/agent/me) — ปุ่มอยู่ล่างจอให้นิ้วโป้งกดถึง · เป้ากดสูง 60 px
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { useTranslations } from "next-intl";
@@ -26,7 +26,7 @@ const Svg = ({ k }: { k: string }) => (
   </svg>
 );
 
-export function PortalTabs(p: { shop: string; on: "home" | "book" | null }) {
+export function PortalTabs(p: { shop: string; on: "home" | "book" | "bookings" | null }) {
   const t = useTranslations("agent.portal.nav");
   return (
     <nav className="tabs" aria-label={t("label")}>
@@ -44,11 +44,10 @@ export function PortalTabs(p: { shop: string; on: "home" | "book" | null }) {
           </Link>
         </li>
         <li>
-          <span className="dis" aria-disabled="true" title={t("soon")}>
+          <Link href={`/agent/${p.shop}/bookings`} aria-current={p.on === "bookings" ? "page" : undefined}>
             <Svg k="list" />
             {t("bookings")}
-            <small>{t("soon")}</small>
-          </span>
+          </Link>
         </li>
         <li>
           <Link href="/agent/me">

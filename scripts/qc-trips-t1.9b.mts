@@ -465,12 +465,29 @@ try {
   const pageMod = async (rel: string) => { if (!PAGES[rel]) PAGES[rel] = existsSync(join(ROOT, rel)) ? await tryImport(`@/${rel.slice(4).replace(/\.tsx$/, "")}`) : { mod: null, err: `ไม่มีไฟล์ ${rel}` }; return PAGES[rel]!; };
   const RENDERED: { tag: string; html: string; locale: "th" | "en" }[] = [];
   const TF = await tryImport("@/components/trips/TripsForbidden");
+  /** ORACLE-EDIT T1.9b-harness (11 ธ.ค. 2569 · แบบ resolveAsyncEls ของ qc-trips-t1.6): T1.10d (6de8d3208 · r2 64c9b969a) ส่ง <ImportEntry> (async server component · getTranslations)
+   *  เป็น prop importEntry ของ ProductsScreen — RSC จริงรอได้ แต่ renderToStaticMarkup (sync) ของตัวช่วยไม่ได้ ⇒ "A component suspended while responding to synchronous input"
+   *  แก้ค่า async server component ในต้นไม้ (รวม element ใน props) ก่อนเรนเดอร์ ภายในคำขอเดียวกัน · next-intl/server นอก RSC ⇒ เครื่องหมาย data-qc-async-server · ข้อผิดอื่นโยนต่อ (PC-7 ตรวจ) */
+  const resolveAsyncEls = async (node: unknown, depth = 0): Promise<unknown> => {
+    const Rc = RX?.react; if (!Rc || depth > 60) return node;
+    if (Array.isArray(node)) return Promise.all(node.map((n) => resolveAsyncEls(n, depth + 1)));
+    if (!(Rc.isValidElement as AnyFn)(node)) return node;
+    const e = node as { type: unknown; props: Rec };
+    if (typeof e.type === "function" && (e.type as AnyFn).constructor?.name === "AsyncFunction") {
+      try { return await resolveAsyncEls(await (e.type as AnyFn)(e.props ?? {}), depth + 1); }
+      catch (x) { if (!/not supported in Client Components/.test(errMsg(x))) throw x; return (Rc.createElement as AnyFn)("span", { "data-qc-async-server": String((e.type as AnyFn).name || "anonymous") }); }
+    }
+    let changed = false; const np: Rec = {};
+    for (const [k, v] of Object.entries(e.props ?? {})) if (Array.isArray(v) || (Rc.isValidElement as AnyFn)(v)) { np[k] = await resolveAsyncEls(v, depth + 1); changed = true; }
+    return changed ? (Rc.cloneElement as AnyFn)(node, np) : node;
+  };
   const renderPage = async (rel: string, sub: string, user: string, unitKey: string, sp: Record<string, string> = {}, locale: "th" | "en" = "th"): Promise<PageOut> => {
     const PG = await pageMod(rel); ok(typeof PG.mod?.default === "function", `${NB}: โหลดหน้า ${rel} ไม่ได้ (${PG.err.slice(0, 100)})`); ok(RX, `เรนเดอร์ไม่ได้ (${renderErr})`);
     const u = U[unitKey]!; const path = `/app/u/${u.slug}${sub}`; const search = Object.keys(sp).length ? `?${new URLSearchParams(sp)}` : "";
     const cookie = `${await sessionCookie(user)}${locale === "en" ? "; LOCALE=en" : ""}`;
     let el: unknown;
-    try { el = await inRequest(path, search, "render", { cookie, "accept-language": locale }, () => (PG.mod?.default as AnyFn)({ params: Promise.resolve({ unitSlug: u.slug }), searchParams: Promise.resolve(sp) })); }
+    // ORACLE-EDIT T1.9b-harness: แก้ค่า async server component ในต้นไม้ก่อนเรนเดอร์ (TripsForbidden ที่หน้าคืนตรง ๆ คงใช้เครื่องหมายเดิมด้านล่าง)
+    try { el = await inRequest(path, search, "render", { cookie, "accept-language": locale }, async () => { const raw = await (PG.mod?.default as AnyFn)({ params: Promise.resolve({ unitSlug: u.slug }), searchParams: Promise.resolve(sp) }); return TF.mod?.default && asRec(raw)?.type === TF.mod.default ? raw : resolveAsyncEls(raw); }); }
     catch (e) { return { html: "", err: errMsg(e), digest: String(asRec(e)?.digest ?? "") }; }
     let html = "";
     // TripsForbidden เป็น async server component (getTranslations) — renderToStaticMarkup เรนเดอร์ไม่ได้ ("A component suspended") ⇒ หน้าคืน <TripsForbidden /> ตรง ๆ = ใส่เครื่องหมายแทน (ผลรันรอบ 0 ครั้งที่ 2: PC-2 พัง)
@@ -506,6 +523,16 @@ try {
     needFx();
     ok(has(await productsPage("owner", "empty"), "trips-product-empty"), "หน้าสินค้าว่างไม่มี trips-product-empty");
     ok(has(await productsPage("none", "empty"), "trips-forbidden"), "ผู้ไม่มีสิทธิ์ไม่เห็น trips-forbidden");
+  });
+  await st("PC-7", "[page] ORACLE-EDIT T1.9b-harness ตัวควบคุมตัวเรนเดอร์ใหม่: (ก) async component ที่โยนข้อผิดจริง ⇒ ล้ม (ไม่กลืน) (ข) คอมโพเนนต์ sync ที่โยนตอนเรนเดอร์ ⇒ ล้ม (ค) async ที่คืนเนื้อ ⇒ HTML มีเนื้อ (ง) หน้าสินค้าจริงของเจ้าของ (มีสิทธิ์นำเข้า) มีเครื่องหมาย ImportEntry = ส่วน async ที่ทำให้แดง", async () => {
+    needFx(); ok(RX, renderErr); const Rc = RX!.react; const h = Rc.createElement as AnyFn;
+    const Boom = async function QcBoomAsync() { throw new Error("qc-boom-async"); };
+    const BoomSync = function QcBoomSync(): never { throw new Error("qc-boom-sync"); };
+    const Fine = async function QcFineAsync() { return h("div", { "data-qc": "fine" }, "ok"); };
+    const tryRender = async (el: unknown): Promise<string> => { try { return wrap(await resolveAsyncEls(el), "th"); } catch (e) { return `ERR:${errMsg(e)}`; } };
+    const a = await tryRender(h("section", null, h(Boom))), b = await tryRender(h("section", null, h(BoomSync))), c = await tryRender(h("section", null, h(Fine)));
+    const real = await productsPage("owner", "empty");
+    eq([/qc-boom-async/.test(a), /qc-boom-sync/.test(b), /data-qc="fine"/.test(c), /data-qc-async-server="ImportEntry"/.test(real)], [true, true, true, true], "ตัวเรนเดอร์");
   });
   await st("PC-3", "[action] เครื่องเรียก action (ตัวควบคุม · T1.9a): previewSetupBookingAction โดยผู้ไม่มีสิทธิ์ trips ⇒ FORBIDDEN · loadSetupVM ของหน่วย main (เจ้าของ) ⇒ ok steps 4 ขั้น", async () => {
     needFx();
