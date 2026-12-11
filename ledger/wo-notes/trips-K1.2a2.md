@@ -54,3 +54,36 @@
 
 ## a2v — ข้อสอบผิด (หลักฐาน)
 - **V-7** (`qc-trips-k1.2a2v.mts:233–235`): แทรกแถว audit `createdAt = Date.now() − 5 นาที` ให้รอบ s4 ที่สร้างในฟิกซ์เจอร์ไม่ถึง 5 นาทีก่อน ⇒ แถว audit เกิด**ก่อน**รอบ (log: รอบ createdAt/updatedAt 08:50:20.004Z · แถว audit 08:45:22.756Z) · ใบ §8.1.4 สั่งผูก `createdAt >= รอบ.createdAt` (ไม่มีดัชนี targetId) ⇒ แถวถูกตัดตามใบ แล้วถอยไป updatedAt · ในของจริงยกเลิกก่อนรอบเกิดไม่ได้ · ทางเลือก: (ก) ข้อสอบใช้ `at` หลังสร้างรอบ (เช่น now − 1 วิ) (ข) ผู้คุมสั่งตัดเงื่อนไข createdAt (ยังกรอง targetId อยู่ — แก้บรรทัดเดียว) · ไม่ดัดโค้ด
+
+---
+
+## รอบแก้เดียว (มติผู้คุม · ผลตรวจโค้ด ACCEPT MINOR 12)
+| ข้อ | ไฟล์:บรรทัด | สิ่งที่ทำ |
+|---|---|---|
+| 1 MINOR-5 | service.ts:187–207 `syncMayChangeStatusTx` · :229 · :232 | ซิงก์สถานะอีเวนต์ไม่เปิดรอบ CANCELLED ทุกกรณี · CLOSED → OPEN เฉพาะเมื่อ audit `ticket.session.status` ล่าสุดของรอบมี `after.via = "event"` (ซิงก์) หรือไม่มี audit เลย (ปิดก่อน a2) · audit ของซิงก์เติม `via:"event"` · ไม่มี migration |
+| 2 MINOR-3 | service.ts:634–636 | `createOrderAs{markPaid:true}` ต้องมี `ticket.order.markPaid` (สิทธิ์ที่ markPaidAction ใช้) ไม่งั้น FORBIDDEN `{action:"ticket.order.markPaid"}` ไม่เขียน |
+| 3 MINOR-8 | sessions.ts:334–336 | K11 ฐาน (ความจุ ไม่งั้น Σ quota (type,"*")) = 0 ⇒ ไม่สร้างแถว (null,กลุ่ม) |
+| 4 MINOR-10 | screens.ts:33 · :177–180 · :212 | LIMIT 201 ⇒ `hasMore` (ระดับบนสุดของ list VM) · events ≤ 200 |
+| 5 MINOR-1 | service.ts:609–620 · :631–638 | zod strict (lines 1–50 · qty 1–100 · buyerName 1–120 · ไม่รับ channel ⇒ บังคับ STAFF) ⇒ VALIDATION {fields} |
+| 5 MINOR-2 | service.ts:621–626 · :639–650 | ตัวห่อเปิดธุรกรรมเอง `SET LOCAL lock_timeout 5s` (60 วิ) ส่ง tx เข้าแกน · ผลล้มของแกน ⇒ throw `OrderAsRollback` ย้อนทั้งหมดแล้วคืนผล · 55P03/P2028 ⇒ BUSY · `createOrder` เดิมไม่แตะ |
+| 5 MINOR-4 | service.ts:217–221 | `syncSingleSessionTx` เวลาใหม่ชนรอบอื่น (รวม CANCELLED) ⇒ `Error("SESSION_DUPLICATE")` ก่อน UPDATE |
+| 6 MINOR-7 | service.ts:938–940 | หน้าสาธารณะ: รอบไม่ยกเลิก = 1 หรือไม่มีรอบเลย (รอบเดียวถูกยกเลิก ⇒ ซ่อน) |
+| 6 MINOR-11 (ส่วนแรก) | sessions.ts:236 | SLOTS > 500 ⇒ TOO_MANY {n} (เพดาน zod 100,000 กันอินพุตยักษ์เท่านั้น) |
+| 6 MINOR-12 | index.ts:10 | คอมเมนต์ `@internal` บน `setChannelQuota` |
+
+### จุดเบี่ยง/ตัดสินเอง (รอบแก้)
+1. MINOR-5 "ไม่มี audit เลย" ⇒ เปิดกลับได้ (ปิดก่อน a2 มาจากซิงก์/backfill เท่านั้น เพราะ setSessionStatus เกิดใน a2 และเขียน audit ทุกครั้ง) · ถ้าผู้คุมต้องการ "ไม่มี audit ⇒ คงปิด" แก้ `!last ||` ออกบรรทัดเดียว
+2. MINOR-5 ทิศปิด (OPEN → CLOSED/CANCELLED จากอีเวนต์ ENDED/CANCELLED) ยังทำเสมอ · อีเวนต์ CANCELLED แล้วเปิดกลับ ⇒ รอบคง CANCELLED (ตามมติ "ทุกกรณี")
+3. MINOR-1 `channel` ส่งมา (แม้ "STAFF") ⇒ VALIDATION (strict · fields "(root)")
+4. MINOR-2 ตัวห่อใช้ `prisma.$transaction` เอง (แกนรับ tx ผ่าน `client` เดิมอยู่แล้ว · `linkPartyAfterCommit` ใช้ tx เดียวกัน = ผูกใน tx ตามคอมเมนต์เดิม)
+
+### หนี้ที่เหลือ (ปลายทาง)
+- b1: MINOR-6 (จอ B3 เตือน hold ค้างก่อนปิดรอบ) · MINOR-9 (ซ่อน `left` รอบไม่เปิด/ยอดเงินเมื่อไม่มี order.*/settings.money — รอผู้คุมตัดสิน) · MINOR-11 ส่วนที่เหลือ (updateSession/setSessionCapacity บนอีเวนต์ ENDED/CANCELLED/archived · actions.ts ส่ง actorUserId = ไฟล์ต้องห้ามรอบนี้) · MINOR-10 ส่วนขนาด loadTicketEventVM รอบมาก · ข้อความไทยของ SESSION_DUPLICATE/SESSION_HAS_ORDERS ของ updateEvent
+- a4: ถอด `setChannelQuota` จาก index เมื่อข้อสอบ a1 import ตรง (MINOR-12) · สำเนา/1b′
+- a3: validDays ≥ 1 ที่ zod (validityOf ปัดเป็น 1 อยู่)
+
+### ผลตรวจรอบแก้
+- `qc-trips-k1.2a2` **46/47 สองรอบ** — G-6 แดงตามเจตนา (มติผู้คุมข้อ 1): ข้อสอบ :317–319 คาด setEventStatus(CANCELLED) แล้ว PUBLISHED ⇒ รอบกลับ OPEN (แถว audit SYSTEM "OPEN") · มติใหม่ "รอบ CANCELLED ไม่กลับมาเปิดทุกกรณี" ⇒ ได้แถวเดียว USER "CANCELLED" · ข้อสอบต้อง ORACLE-EDIT (เช่นใช้ ENDED → PUBLISHED ⇒ ["USER","CLOSED"],["SYSTEM","OPEN"])
+- `qc-trips-k1.2a2v` **19/19 สองรอบ** · `qc-trips-k1.2a1` 58/58 · `qc-trips-k1.1` 129/129 · cancel 10/10 · money 6/6 · public 24/24
+- typecheck: เครื่อง LimitRACK พัก (STUDIO_PAUSED) ⇒ ตัวสำรองในเครื่อง `NODE_OPTIONS=--max-old-space-size=12288 ISO_MEM=14000M … pnpm typecheck` rc 0 · 0 error (ครั้งแรกไม่ตั้ง NODE_OPTIONS ⇒ heap OOM rc 134)
+- สถานการณ์ยืนยันข้อ 1–5: สคริปต์ชั่วคราว (ลบแล้ว ไม่ commit) · log `/root/trips-runs/k11/builder-a2fix-scenarios.log`

@@ -30,6 +30,7 @@ const K11 = "ticket.channel.quotaPct";
 const MAX_RANGE_DAYS = 62;
 const DEFAULT_RANGE_DAYS = 14;
 const PREVIEW_MAX = 500;
+const LIST_MAX = 200;
 /** ทุกสิทธิ์ของโมดูลตั๋ว (core/permissions.ts) — ตัวอ่าน VM ต้องมีอย่างน้อยหนึ่ง */
 const TICKET_ACTIONS = [
   "ticket.event.create", "ticket.event.setStatus", "ticket.event.archive", "ticket.type.create", "ticket.type.delete",
@@ -173,7 +174,10 @@ export async function loadTicketListVM(ctx: TicketScreenCtx, input: unknown, opt
       FROM "TicketEvent" e
      WHERE e."tenantId" = ${g.tenantId} AND e."unitId" = ${g.unitId} AND e."archivedAt" IS NULL
      ORDER BY e."startAt" DESC, e."id" DESC
-     LIMIT 200`);
+     LIMIT ${LIST_MAX + 1}`);
+  // เกินเพดาน ⇒ hasMore (ห้ามตัดเงียบ · รอบแก้ MINOR-10)
+  const hasMore = events.length > LIST_MAX;
+  if (hasMore) events.length = LIST_MAX;
   const ids = events.map((e) => e.id);
   const [settings, sessions] = await Promise.all([
     resolveSettingsMany({ tenantId: g.tenantId }, [K2, K3], [{ unitId: g.unitId }, ...ids.map((id) => ({ unitId: g.unitId, productId: id }))], now),
@@ -205,6 +209,7 @@ export async function loadTicketListVM(ctx: TicketScreenCtx, input: unknown, opt
       };
     }),
     defaultTypesFromK3: k3.filter(isRec).map((r) => ({ code: String(r.code ?? ""), labelTh: String(r.labelTh ?? ""), ageFrom: intOrNull(r.ageFrom), ageTo: intOrNull(r.ageTo) })),
+    hasMore,
     openDatedEnabled: false, // จน a3 (คีย์ ticket.sell.openDatedEnabled)
     perms: permsOf(gate),
   };

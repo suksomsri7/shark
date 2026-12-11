@@ -7,6 +7,7 @@
 export { ticketSellable, sellView, sessionCounters } from "./sellable-impl";
 export type { TicketSellView, TicketSessionCounters } from "./sellable-impl";
 export { expireHolds } from "./jobs";
+/** @internal ไม่ตรวจสิทธิ์/ไม่ audit — จอ/action ใช้ setChannelQuotaAs (รอบแก้ MINOR-12 · ถอดเมื่อข้อสอบ a1 import ตรงจาก ./sessions) */
 export { setChannelQuota } from "./sessions"; // TRIPS K1.2 a1 ◂
 export type { SetChannelQuotaResult, ChannelQuotaRow } from "./sessions";
 export { ticketUnitGate } from "./gate"; // TRIPS K1.2 a2 ◂

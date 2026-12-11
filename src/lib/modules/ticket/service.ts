@@ -184,6 +184,28 @@ async function auditTx(tx: QuotaTx, ctx: Ctx, actorUserId: string | null | undef
   });
 }
 
+/**
+ * K1.2 a2 รอบแก้ (MINOR-5 · มติผู้คุม) ▸ การซิงก์สถานะอีเวนต์ → รอบ ต้องไม่เปิดรอบที่ร้านปิด/ยกเลิกเอง:
+ *   รอบ CANCELLED ไม่กลับมาเปิดทุกกรณี (CANCELLED = ปลายทาง) ·
+ *   รอบ CLOSED → OPEN เฉพาะเมื่อการเปลี่ยนสถานะครั้งล่าสุดของรอบมาจากการซิงก์ (audit ticket.session.status after.via = "event")
+ *   หรือไม่มี audit เลย (ปิดก่อน a2 = ซิงก์/backfill ของ K1.1 · setSessionStatus เขียน audit ทุกครั้งตั้งแต่ a2) ·
+ *   ทิศปิด (OPEN → CLOSED/CANCELLED) ทำได้เสมอ · ไม่มี migration (อ่าน AuditLog ใต้ 1a ที่ถืออยู่) ◂
+ */
+async function syncMayChangeStatusTx(tx: QuotaTx, ctx: Ctx, cur: { id: string; status: string }, next: string): Promise<boolean> {
+  if (cur.status === next) return true;
+  if (cur.status === "CANCELLED") return false;
+  if (cur.status === "CLOSED" && next === "OPEN") {
+    const [last] = await tx.$queryRaw<{ via: string | null }[]>`
+      SELECT a."after"->>'via' AS "via" FROM "AuditLog" a
+       WHERE a."tenantId" = ${ctx.tenantId} AND a."action" = 'ticket.session.status'
+         AND a."createdAt" >= (SELECT s."createdAt" FROM "TicketSession" s WHERE s."id" = ${cur.id} AND s."tenantId" = ${ctx.tenantId})
+         AND a."targetId" = ${cur.id}
+       ORDER BY a."createdAt" DESC, a."id" DESC LIMIT 1`;
+    return !last || last.via === "event";
+  }
+  return true;
+}
+
 /** TRIPS K1.1 ▸ อีเวนต์ที่มีรอบเดียว: ล็อกรอบ (1a) แล้วซิงก์เวลา/สถานะ ◂ · K1.2 a2 ▸ รอบเป้าหมายตาม syncTargetOf · เปลี่ยนสถานะ ⇒ audit ticket.session.status ◂ */
 async function syncSingleSessionTx(tx: QuotaTx, ctx: Ctx, eventId: string, patch: { startAt?: Date; endAt?: Date | null; status?: TicketEventStatus }, actorUserId?: string) {
   const target = syncTargetOf(await sessionsOfEventTx(tx, ctx, eventId));
@@ -192,6 +214,11 @@ async function syncSingleSessionTx(tx: QuotaTx, ctx: Ctx, eventId: string, patch
   if (!cur) return;
   const ss = [cur];
   if (patch.startAt !== undefined || patch.endAt !== undefined) {
+    // K1.2 a2 รอบแก้ (MINOR-4): เวลาใหม่ชนรอบอื่นของอีเวนต์ (รวมรอบ CANCELLED · unique eventId+startsAt) ⇒ Error("SESSION_DUPLICATE") ก่อน UPDATE (ไม่ throw 23505 ดิบ)
+    const dup = await tx.$queryRaw<{ id: string }[]>`
+      SELECT s."id" FROM "TicketSession" s JOIN "TicketEvent" e ON e."id" = s."eventId" AND e."tenantId" = s."tenantId"
+       WHERE e."id" = ${eventId} AND e."tenantId" = ${ctx.tenantId} AND e."unitId" = ${ctx.unitId} AND s."startsAt" = e."startAt" AND s."id" <> ${cur.id} LIMIT 1`;
+    if (dup.length) throw new Error("SESSION_DUPLICATE");
     await tx.$executeRaw`UPDATE "TicketSession" s SET "startsAt" = e."startAt", "endsAt" = e."endAt",
         "localDate" = ((e."startAt" AT TIME ZONE 'UTC') AT TIME ZONE 'Asia/Bangkok')::date, "version" = s."version" + 1, "updatedAt" = now()
       FROM "TicketEvent" e
@@ -199,9 +226,11 @@ async function syncSingleSessionTx(tx: QuotaTx, ctx: Ctx, eventId: string, patch
   }
   if (patch.status !== undefined) {
     const next = sessionStatusOf(patch.status);
+    if (!(await syncMayChangeStatusTx(tx, ctx, cur, next))) return;
     await tx.$executeRaw`UPDATE "TicketSession" SET "status" = ${next}, "version" = "version" + 1, "updatedAt" = now()
       WHERE "id" = ${ss[0].id} AND "tenantId" = ${ctx.tenantId} AND "unitId" = ${ctx.unitId}`;
-    if (cur.status !== next) await auditTx(tx, ctx, actorUserId, "ticket.session.status", "TicketSession", cur.id, { status: next, eventId }, { status: cur.status });
+    // via:"event" = การเปลี่ยนนี้มาจากการซิงก์สถานะอีเวนต์ (ใช้ตัดสินการเปิดกลับ · MINOR-5)
+    if (cur.status !== next) await auditTx(tx, ctx, actorUserId, "ticket.session.status", "TicketSession", cur.id, { status: next, eventId, via: "event" }, { status: cur.status });
   }
 }
 
@@ -570,19 +599,53 @@ async function createOrderCore(ctx: Ctx, input: CreateOrderInput, client: Client
 /**
  * TRIPS K1.2 a2 (A2-M1) ▸ ตัวห่อของจอร้าน: ด่าน (ticketUnitGate) + สิทธิ์ ticket.order.create → แกนเดียวกับ createOrder ·
  *   สำเร็จ = รูปเดิม · ล้ม = {ok:false, reason, code, details?} (details {ticketTypeId, group, left} ของชั้นที่ล้ม) · 55P03 ⇒ BUSY ◂
+ * K1.2 a2 รอบแก้ ▸ MINOR-1: zod strict (ผิดรูป ⇒ VALIDATION {fields} ไม่ throw · ไม่รับ channel — ตัวห่อขายหน้าร้าน = STAFF เสมอ) ·
+ *   MINOR-3: markPaid ⇒ ต้องมี ticket.order.markPaid ด้วย (สิทธิ์รับเงินเดียวกับ markPaidAction) ·
+ *   MINOR-2: เปิดธุรกรรมเองด้วย lock_timeout 5 วิ แล้วส่ง tx เข้าแกน (createOrder เดิมไม่เปลี่ยน) · ผลล้มของแกน ⇒ throw เพื่อย้อนทั้งธุรกรรม ◂
  */
-export async function createOrderAs(ctx: TicketScreenCtx, input: CreateOrderInput & { unitId: string }): Promise<CreateOrderAsResult> {
-  const g = await ticketUnitGate(ctx, { unitId: input?.unitId });
+const ORDER_AS_IN = z
+  .object({
+    unitId: z.string().trim().min(1).max(128),
+    eventId: z.string().trim().min(1).max(128),
+    sessionId: z.string().trim().min(1).max(128).optional(),
+    buyerName: z.string().trim().min(1).max(120),
+    buyerPhone: z.string().trim().max(40).optional(),
+    lines: z.array(z.object({ ticketTypeId: z.string().trim().min(1).max(128), qty: z.number().int().min(1).max(100) }).strict()).min(1).max(50),
+    markPaid: z.boolean().optional(),
+    note: z.string().max(500).optional(),
+  })
+  .strict();
+class OrderAsRollback extends Error {
+  constructor(readonly result: CreateOrderAsResult) {
+    super("ROLLBACK");
+  }
+}
+const BUSY_RESULT: CreateOrderAsResult = { ok: false, reason: "ระบบกำลังทำรายการของรอบนี้อยู่ กรุณาลองใหม่อีกครั้ง", code: "BUSY" };
+/** P2028 = ธุรกรรม Prisma หมดเวลา/รอเปิดนานเกิน (ไม่มีการเขียน · ย้อนแล้ว) */
+const isTxTimeout = (e: unknown) => !!e && typeof e === "object" && (e as { code?: unknown }).code === "P2028";
+
+export async function createOrderAs(ctx: TicketScreenCtx, input: unknown): Promise<CreateOrderAsResult> {
+  const g = await ticketUnitGate(ctx, { unitId: input && typeof input === "object" ? (input as { unitId?: unknown }).unitId : undefined });
   if (isGateFail(g)) return { ok: false, reason: "ไม่พบหน่วยนี้", code: "NOT_FOUND" }; // ด่านไม่ผ่าน (ข้ามร้าน · ไม่ใช่ TICKET · ไม่มีสิทธิ์เข้าหน่วย)
   if (!g.can("ticket.order.create")) return { ok: false, reason: "ไม่มีสิทธิ์ขายตั๋ว", code: "FORBIDDEN", details: { action: "ticket.order.create" } };
-  const { unitId: _u, ...rest } = input;
+  const p = ORDER_AS_IN.safeParse(input);
+  if (!p.success) return { ok: false, reason: "ข้อมูลไม่ถูกต้อง", code: "VALIDATION", details: { fields: [...new Set(p.error.issues.map((i) => i.path.join(".") || "(root)"))].slice(0, 10) } };
+  if (p.data.markPaid === true && !g.can("ticket.order.markPaid")) {
+    return { ok: false, reason: "ไม่มีสิทธิ์บันทึกรับชำระ", code: "FORBIDDEN", details: { action: "ticket.order.markPaid" } };
+  }
+  const { unitId: _u, ...rest } = p.data;
+  const core: CreateOrderInput = { ...rest, channel: "STAFF" };
   try {
-    const r = await createOrderCore({ tenantId: g.tenantId, unitId: g.unitId }, rest, prisma);
-    // ตาราง §8.1.2: อีเวนต์ไม่ใช่ของร้าน+หน่วยนี้ ⇒ NOT_FOUND (ข้ามหน่วย = ข้อความเดียวกับ id ที่ไม่มีจริง · ข้อสอบ G-3) — เส้นเดิม createOrder ยังคืน EVENT_NOT_FOUND
-    if (r.ok === false && r.code === "EVENT_NOT_FOUND") return { ...r, code: "NOT_FOUND" };
-    return r;
+    return await prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SET LOCAL lock_timeout = '5s'`;
+      const r = await createOrderCore({ tenantId: g.tenantId, unitId: g.unitId }, core, tx);
+      if (r.ok) return r;
+      // ตาราง §8.1.2: อีเวนต์ไม่ใช่ของร้าน+หน่วยนี้ ⇒ NOT_FOUND (ข้ามหน่วย = ข้อความเดียวกับ id ที่ไม่มีจริง · ข้อสอบ G-3) — createOrder เดิมยังคืน EVENT_NOT_FOUND
+      throw new OrderAsRollback(r.code === "EVENT_NOT_FOUND" ? { ...r, code: "NOT_FOUND" } : r); // ย้อนการเขียนบางส่วน (เช่นบรรทัดก่อนหน้าที่ตัดที่แล้ว)
+    }, E_TX_OPTS);
   } catch (e) {
-    if (isLockTimeoutError(e)) return { ok: false, reason: "ระบบกำลังทำรายการของรอบนี้อยู่ กรุณาลองใหม่อีกครั้ง", code: "BUSY" };
+    if (e instanceof OrderAsRollback) return e.result;
+    if (isLockTimeoutError(e) || isTxTimeout(e)) return BUSY_RESULT;
     throw e;
   }
 }
@@ -872,7 +935,9 @@ async function publicEventIds(tenantId: string, unitId: string, eventId?: string
     SELECT e."id" FROM "TicketEvent" e
      WHERE e."tenantId" = ${tenantId} AND e."unitId" = ${unitId} AND e."status"::text = 'PUBLISHED' AND e."archivedAt" IS NULL AND e."saleMode" <> 'OPEN_DATED'
        AND (${eventId ?? null}::text IS NULL OR e."id" = ${eventId ?? null}::text)
-       AND (SELECT count(*) FROM "TicketSession" s WHERE s."eventId" = e."id" AND s."tenantId" = e."tenantId" AND s."status" <> 'CANCELLED') <= 1`;
+       -- รอบไม่ยกเลิก = 1 หรือยังไม่มีรอบเลย (ข้อมูลเก่า) · รอบเดียวถูกยกเลิก ⇒ ไม่แสดง (K1.2 a2 รอบแก้ MINOR-7)
+       AND ((SELECT count(*) FROM "TicketSession" s WHERE s."eventId" = e."id" AND s."tenantId" = e."tenantId" AND s."status" <> 'CANCELLED') = 1
+            OR NOT EXISTS (SELECT 1 FROM "TicketSession" s WHERE s."eventId" = e."id" AND s."tenantId" = e."tenantId"))`;
   return rows.map((r) => r.id);
 }
 

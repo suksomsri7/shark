@@ -233,7 +233,7 @@ const CAP = z.number().int().min(0).max(1_000_000).nullable();
 
 // ═══════════════════════ createSessions ═══════════════════════
 const CREATE = z.discriminatedUnion("mode", [
-  z.object({ unitId: ID, eventId: ID, mode: z.literal("SLOTS"), slots: z.array(z.object({ startsAt: DT, endsAt: DT.nullable().optional() }).strict()).min(1).max(5000), capacity: CAP }).strict(),
+  z.object({ unitId: ID, eventId: ID, mode: z.literal("SLOTS"), slots: z.array(z.object({ startsAt: DT, endsAt: DT.nullable().optional() }).strict()).min(1).max(100_000), capacity: CAP }).strict(), // เกิน 500 ⇒ TOO_MANY {n} (รอบแก้ MINOR-11) · เพดานรูปข้อมูลกันอินพุตยักษ์เท่านั้น
   z
     .object({
       unitId: ID,
@@ -331,6 +331,9 @@ export async function createSessions(ctx: TicketScreenCtx, input: unknown) {
                i."sold", i."held", now(), now()
           FROM "TicketSession" s CROSS JOIN LATERAL ticket_v2_i1c(s."tenantId", s."unitId", s."id", NULL::text, ${grp}) i
          WHERE s."id" = ANY(${createdIds}::text[]) AND s."tenantId" = ${g.tenantId} AND s."unitId" = ${g.unitId}
+           -- ฐาน 0 (ความจุ null + ยังไม่มีโควตาประเภท) ⇒ ไม่สร้างแถวเพดาน = ไม่ตั้งเพดาน แทนเพดาน 0 ถาวร (รอบแก้ MINOR-8)
+           AND COALESCE(s."capacity", (SELECT COALESCE(sum(q."quota"), 0) FROM "TicketChannelQuota" q
+                 WHERE q."sessionId" = s."id" AND q."tenantId" = s."tenantId" AND q."channel" = '*' AND q."ticketTypeId" IS NOT NULL)) > 0
         ON CONFLICT DO NOTHING`;
     }
     const createdOut = made.map((m) => ({ sessionId: m.id, startsAt: iso(m.startsAt) as string })).sort((a, b) => a.startsAt.localeCompare(b.startsAt));
