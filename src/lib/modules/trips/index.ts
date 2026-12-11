@@ -807,4 +807,7 @@ export type { VesselErrorCode, VesselFail, PlanPayload as VesselPlanPayload } fr
 //   (สร้างรอบโหมดเตียงอยู่ใน createDeparture/materializeSchedule เดิม · ตัดสินด้วย TripProduct.vesselId) ◂
 export { setProductVessel } from "./liveaboard/trips";
 export type { ProductVesselResult, ProductVesselWarning } from "./liveaboard/trips";
+// a2 ▸ ราคาเคบิน: ปุ่ม "ใช้ราคาประเภท" (setPrice เคบิน + ตัวเลือกราคารับ cabinTypeId อยู่ใน prices.ts/pricing-core.ts เดิม) ◂
+export { applyCabinBasePrices } from "./liveaboard/trip-prices";
+export type { ApplyCabinBasePricesResult, CabinBaseSkipReason } from "./liveaboard/trip-prices";
 // ◂ TRIPS L1.3

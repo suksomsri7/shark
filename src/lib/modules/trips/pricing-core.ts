@@ -68,6 +68,8 @@ export const REASON_TH: Record<string, string> = {
   AGENT_DISCOUNT_TOO_LARGE: "ส่วนลดจากค่าคอมมิชชันมากกว่ายอดที่ลดได้หรือมากกว่าค่าคอมมิชชัน",
   PROMO_EXPIRED: "โค้ดส่วนลดนี้หมดอายุหรือยังไม่เริ่มใช้",
   CABIN_NOT_AVAILABLE: "ราคาแยกตามเคบินยังไม่เปิดใช้ในรุ่นนี้",
+  CABIN_TYPE_ARCHIVED: "ประเภทเคบินนี้ถูกเก็บแล้ว — เปิดใช้ประเภทนี้ก่อน หรือเลือกประเภทอื่น", // TRIPS L1.3 a2 ◂
+  CABIN_TYPE_OTHER_VESSEL: "ประเภทเคบินนี้เป็นของเรือลำอื่น — เลือกประเภทของเรือที่ทริปนี้ใช้ หรือประเภทที่ใช้ร่วมกันทุกลำ", // TRIPS L1.3 a2 ◂
   PRICE_CONFLICT: "มีแถวราคาเดียวกันนี้อยู่แล้ว — โหลดใหม่แล้วลองอีกครั้ง",
   COMMISSION_EXCEEDS_PAYABLE: "ค่าคอมมิชชันตามสัญญามากกว่ายอดที่ลูกค้าจ่าย — ตรวจสัญญาเอเจนซี่",
   AGENT_DISCOUNT_NOT_ALLOWED: "ส่วนลดจากค่าคอมมิชชันกำหนดได้เฉพาะบนลิงก์ขายของเอเจนซี่", // TRIPS A1.8a ◂
@@ -146,6 +148,8 @@ export const tripPricingInputSchema = z.strictObject({
   actor: z.enum(["STAFF", "AGENT", "PUBLIC", "SYSTEM"]),
   currency: z.string().regex(/^[A-Z]{3}$/),
   product: z.strictObject({ id: ID, productType: z.enum(["TOUR", "LIVEABOARD", "ATTRACTION"]), currency: z.string().regex(/^[A-Z]{3}$/) }),
+  // TRIPS L1.3 a2 ▸ ราคาเคบิน (มติ M2 M3): ไม่ส่ง = ไม่มีคีย์ = ทางเดิมทุกบิต · ส่ง ⇒ ใช้เฉพาะแถวราคาของเคบินนี้ทุกระดับ (ไม่รับ null — ตัวโหลดห้ามส่ง null) ◂
+  cabinTypeId: ID.optional(),
   departure: z.strictObject({
     id: ID,
     localDate: YMD,
@@ -580,7 +584,7 @@ function resolveInner(raw: unknown): PricingResult {
   const usable = inp.prices.filter(
     (r) =>
       r.currency === currency &&
-      r.cabinTypeId === null &&
+      (inp.cabinTypeId === undefined ? r.cabinTypeId === null : r.cabinTypeId === inp.cabinTypeId) && // TRIPS L1.3 a2 ▸ M3: มีเคบิน ⇒ เฉพาะแถวของเคบินนั้น (ฐาน/ฤดู/รายรอบ · ลำดับในระดับ = levelPrice เดิม) ◂
       (r.optionId === null || r.optionId === dep.optionId) &&
       (r.weekdayMask === null || (r.weekdayMask & (1 << wd)) !== 0) &&
       inRange(bookYmd, r.bookFrom, r.bookTo) &&
@@ -660,6 +664,7 @@ function resolveInner(raw: unknown): PricingResult {
   for (const r of inp.requestedExtras) reqQty.set(r.extraId, (reqQty.get(r.extraId) ?? 0) + r.qty);
   const extraById = new Map(inp.extras.map((e) => [e.id, e]));
   const skippedExtras: string[] = [];
+  const fxPassThroughIds = new Set<string>(); // TRIPS L1.3 a2 ▸ รายการเก็บแทนบาทของสินค้าบนใบสกุลอื่น (W05 ด้านล่าง) ◂
   for (const id of reqQty.keys()) if (!extraById.has(id)) return fail("VALIDATION", null, "ไม่พบรายการเสริมนี้ในสินค้า", { extraId: id });
   for (const e of [...inp.extras].sort((a, b) => cmpStr(a.id, b.id))) {
     const asked = reqQty.get(e.id) ?? 0;
@@ -668,7 +673,11 @@ function resolveInner(raw: unknown): PricingResult {
     let thbOnFx = false;
     if (e.currency !== currency) {
       if (e.unitLevel && e.currency === "THB" && !thb) thbOnFx = true;
-      else if (e.unitLevel) {
+      // TRIPS L1.3 a2 ▸ OQ10: เงินเก็บแทนเป็นบาทของสินค้า Liveaboard บนใบสกุลอื่น = สูตร FX_FROM_THB เดียวกับรายการระดับหน่วย (ไม่มีสูตรเงินใหม่) ◂
+      else if (e.passThrough && e.currency === "THB" && !thb && inp.product.productType === "LIVEABOARD") {
+        thbOnFx = true;
+        fxPassThroughIds.add(e.id);
+      } else if (e.unitLevel) {
         skippedExtras.push(e.id);
         continue;
       } else return fail("CURRENCY_NOT_ALLOWED", null, "รายการเสริมใช้สกุลเงินต่างจากราคาที่ขอ", { extraId: e.id });
@@ -1134,6 +1143,15 @@ function resolveInner(raw: unknown): PricingResult {
     const bad = work.filter((w) => w.extraKind === "PARK_FEE" && !known.has(w.unitMinor)).map((w) => w.itemRef);
     if (bad.length) warnings.push(warn("W05", "ค่าอุทยานต่อคนไม่ตรงกับตารางค่าอุทยานในค่าตั้ง — ตรวจอัตราอีกครั้ง", "HIGH", { itemRefs: bad }));
   }
+  // TRIPS L1.3 a2 ▸ W05 บนใบสกุลอื่น: เฉพาะค่าอุทยานเก็บแทนบาทของสินค้า (ทางใหม่ OQ10) เทียบยอดบาทต่อหน่วย thbUnitSatang · รายการระดับหน่วยคงผลเดิม (M2) ◂
+  if (!thb && fxPassThroughIds.size) {
+    const park = P["trips.parkFee.table"];
+    const known = new Set<number>();
+    for (const g of park.groups) [g.thaiChildSatang, g.thaiAdultSatang, g.foreignChildSatang, g.foreignAdultSatang].forEach((x) => known.add(x));
+    for (const s of park.shopRates ?? []) [s.adultSatang, s.childSatang, ...(s.diverSatang === null ? [] : [s.diverSatang])].forEach((x) => known.add(x));
+    const bad = work.filter((w) => w.extraKind === "PARK_FEE" && w.extraId !== null && fxPassThroughIds.has(w.extraId) && w.thbUnitSatang !== null && !known.has(w.thbUnitSatang)).map((w) => w.itemRef);
+    if (bad.length) warnings.push(warn("W05", "ค่าอุทยานต่อคนไม่ตรงกับตารางค่าอุทยานในค่าตั้ง — ตรวจอัตราอีกครั้ง", "HIGH", { itemRefs: bad }));
+  }
 
   // ── งวดจ่าย (T13 T14 T15) ──
   const depositPct = P["trips.pay.depositPct"];
@@ -1205,8 +1223,10 @@ function canon(v: unknown): string {
  * ที่ยังเปลี่ยนได้ข้ามเที่ยงคืนโดยชอบ: กฎ/ช่วงจองหมด (EARLY_BIRD · bookTo · โค้ดหมดอายุ) · งวดยุบเป็นงวดเดียวเมื่อวันครบกำหนด ≤ วันนี้
  * ค่าเท่าเดิม = ข้อความเดิม · ราคาเปลี่ยน = ข้อความใหม่ (CC §C)
  */
-export function priceFingerprint(input: Pick<TripPricingInput, "unitId" | "channel" | "actor" | "currency" | "product" | "departure" | "pax" | "requestedExtras" | "pickup" | "promoCode"> & { agency?: { agentAccountId: string } | null }, priced: PricedQuote): string {
+export function priceFingerprint(input: Pick<TripPricingInput, "unitId" | "channel" | "actor" | "currency" | "product" | "departure" | "pax" | "requestedExtras" | "pickup" | "promoCode" | "cabinTypeId"> & { agency?: { agentAccountId: string } | null }, priced: PricedQuote): string {
   return canon({
+    // TRIPS L1.3 a2 ▸ M2: มิติเคบินเฉพาะเมื่อมีค่า — ไม่มีเคบิน ⇒ ข้อความเดิมทุกไบต์ ◂
+    ...(typeof input.cabinTypeId === "string" ? { cabin: input.cabinTypeId } : {}),
     v: 3,
     unitId: input.unitId,
     channel: input.channel,
