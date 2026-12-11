@@ -14,26 +14,24 @@
 //
 // ═══════════════ สัญญาชื่อ (SN) — จากใบ §4 ═══════════════
 // SN-1 `onAgencyNotifyEvent(evt)` ส่งออกจาก `@/lib/modules/agency` (index) · evt = รูป OutboxHandler { id, tenantId, type, payload, systemId, unitId } ·
-//      ผิดพลาดที่ลองใหม่ได้ (ถังเต็ม) ⇒ throw · ข้อมูลเสีย/ไม่ใช่เอเจนซี่ ⇒ จบเงียบ (§4.3)
-// SN-2 `consumers["trips.booking.cancel_choice_offered"]` และ `consumers["trips.booking.cancelled"]` ของ `@/lib/outbox-consumers` ไปถึง SN-1 (+ กฎอัตโนมัติ/เว็บฮุคเดิม)
+//      **ไม่ throw ทุกกรณี** (มติรอบ 4 ข้อ 1–2) · งานที่ยังส่งไม่ได้ (ส่งล้ม · ถังเต็ม) ค้างในแถว ServiceMessageLog สถานะลองใหม่ได้ · ไม่ใช่เอเจนซี่ ⇒ จบเงียบ
+// SN-2 `consumers["trips.booking.cancel_choice_offered"]` และ `consumers["trips.booking.cancelled"]` ของ `@/lib/outbox-consumers` ไปถึง SN-1 (compose · + กฎอัตโนมัติ/เว็บฮุคเดิม)
 // SN-3 แถว ServiceMessageLog: domain "agency" · channel "EMAIL" · unitId = หน่วยของการจอง · messageKey = ชื่อแม่แบบ ·
 //      dedupeKey: DEP_CANCELLED ⇒ `agency:dep:<departureId>:<memberId>` · อื่น ⇒ `agency:<bookingId>:<BOOKING_CANCELLED|REQUEST_REJECTED>:<memberId>` ·
-//      สถานะ SENDING (claim) → SENT | FAILED · ไม่มีผู้ให้บริการ ⇒ SKIPPED_NO_PROVIDER · SENDING ค้าง > 2 นาที/FAILED ⇒ ยึดคืน
+//      สถานะ SENDING (claim) → SENT | FAILED (ลองใหม่ได้) · ไม่มีผู้ให้บริการ ⇒ SKIPPED_NO_PROVIDER (จบ) · SENDING ค้าง > 2 นาที ⇒ ยึดคืน
 // SN-4 แม่แบบ X27: `agency.msg.departureCancelled` · `agency.msg.bookingCancelled` · `agency.msg.requestRejected` (type template · th + en · ตัวแปร ⊆ {codes trip date shop link})
-// SN-5 ถัง `agency:notify:<tenantId>:<member>` 60/ชม. (ข้อสอบเติมทั้งแบบ memberId และ agentUserId) · เต็ม ⇒ ไม่ claim · throw · logOps WARN
-// SN-6 ผู้รับ = สมาชิก active ของบัญชีของการจอง role OWNER/ADMIN + ผู้ขาย (ยัง active · ไม่ใช่ ACCOUNTING) ∧ AgentUser ACTIVE ∧ ล็อกอิน EMAIL ∧ บัญชี ACTIVE · 1 ฉบับต่อผู้รับ (to ผู้เดียว)
+// SN-5 ถัง `agency:notify:<tenantId>:<member>` 60/ชม. (ข้อสอบเติมทั้งแบบ memberId และ agentUserId) · เต็ม ⇒ ไม่ส่ง · ค้างแถวลองใหม่ได้ (ไม่ใช่ SENT/SENDING) · logOps WARN
+// SN-6 ผู้รับ = สมาชิก active ของบัญชีของการจอง role OWNER/ADMIN + ผู้ขาย (ยัง active · ไม่ใช่ ACCOUNTING) ∧ AgentUser ACTIVE ∧ ล็อกอิน EMAIL ∧ บัญชีไม่ถูกปิดทั้งบัญชี · 1 ฉบับต่อผู้รับ (to ผู้เดียว)
+//      ร้านยกเลิกรอบ: OWNER/ADMIN ได้รหัสทั้งบัญชีในรอบ · SALES ได้เฉพาะรหัสที่ตัวเองขาย (มติรอบ 4 ข้อ 3) · บัญชีถูกถอนหน่วยยังได้ (ข้อ 5)
+// SN-7 ตัวส่งซ้ำ `runAgentNotifyRetry({ tenantIds, now })` ส่งออกจาก `@/lib/modules/agency` (มติรอบ 4 ข้อ 1 · route cron รายชั่วโมงเรียก — ข้อสอบเรียกตรงด้วย tenantIds ของร้านชั่วคราว) ·
+//      ส่งแถว FAILED/ค้างจากถังเต็ม/SENDING ค้าง · ไม่ส่งแถว SENT · พร้อมกันหลายรอบ = ส่งครั้งเดียว · ลองไม่เกิน 5 ครั้งต่อแถวแล้วหยุด + logOps ERROR "…ตกค้าง…" (ก่อนหน้า = WARN)
+// SN-8 ฉบับเดียวสองภาษา: ไทยก่อนอังกฤษทั้งหัวเรื่องและเนื้อ · ไม่มี Reply-To · เนื้อมี "ติดต่อร้านโดยตรง" + เบอร์จาก trips.public.shopContact (ข้อ 4 · 6)
 //
-// ═══════════════ OC (จุดที่ใบไม่ชัด · เลือกค่าที่ปลอดภัย · ข้อที่ขึ้นกับ OC ติดป้าย [ชั่วคราว]) ═══════════════
-// OC-1 ฉบับ DEP_CANCELLED ของ SALES: ใบว่า "รวมรหัสทั้งหมดของบัญชี" แต่พอร์ทัลให้ SALES เห็นเฉพาะของตัวเอง ⇒ ข้อสอบตรวจแค่ว่ามีรหัสของตัวเอง (ไม่ตรวจรหัสคนอื่น)
-// OC-2 ภาษา: ใบว่าแม่แบบ th + en · ชื่อทริปตามภาษาสินค้า (th + en) · ไม่ระบุภาษาต่อผู้รับ ⇒ บังคับไทย · มีอังกฤษด้วย = [ชั่วคราว]
-// OC-3 consumer: ใบสั่ง `compose(async () => {}, …onAgencyNotifyEvent)` แต่ compose กลืน error ของขั้นเสริม (outbox-consumers.ts:471–480) ⇒ ถังเต็มไม่ถูกลองใหม่ —
-//      ข้อสอบยึดเจตนา "throw ให้ outbox ลองใหม่" ที่ระดับ consumer = [ชั่วคราว] (M-8) รอผู้คุมชี้
-// OC-4 ส่งล้ม (ผู้ให้บริการตอบผิดพลาด): ใบ "FAILED แล้วลองใหม่ได้" + "ผิดพลาดที่ลองใหม่ได้ ⇒ throw" ⇒ คาด throw = [ชั่วคราว] (M-5)
-// OC-5 ERROR ครั้งสุดท้าย: handler ไม่ได้รับ attempts ⇒ ข้อสอบตั้ง OutboxEvent.attempts = 4 (MAX−1) + createdAt ย้อน 2 ชม. ⇒ คาด logOps ERROR "…ตกค้าง" = [ชั่วคราว]
-// OC-6 บัญชีถูกถอนหน่วยของการจอง (unitIds ไม่มีหน่วยนั้น): ใบไม่ระบุ ⇒ คาดไม่ส่ง (แบบประตูพอร์ทัล) = [ชั่วคราว]
+// ═══════════════ มติผู้คุมรอบ 4 (ledger/trips-briefs/A2.3c-rulings.md) แทน OC รอบ 0 · ข้อที่ยังกำกวมเหลือ ═══════════════
 // OC-7 "อีเมลไม่ยืนยัน": AgentLogin.verifiedAt NOT NULL ในสคีมา ⇒ สร้างไม่ได้ · ใช้ล็อกอิน LINE อย่างเดียวแทน (ใบ §4.2)
 // OC-8 ใบไม่มีค่าตั้งเปิด/ปิดอีเมลเอเจนซี่ ⇒ ไม่มีข้อ "ปิดแล้วไม่ส่ง" · เอเจนซี่ยกเลิกเองไม่มีทาง (พอร์ทัล cancel = CONTACT_SHOP · ถอนคำขอไม่สร้างการจอง) ⇒ ไม่มีข้อ
 // OC-9 "ตายหลังส่งก่อนบันทึก" จำลองด้วยการพลิกแถวที่ SENT แล้วกลับเป็น SENDING อายุ 3 นาที ⇒ ส่งซ้ำได้ ≤ 1 ครั้งแล้วนิ่ง (ใบ: ยอมรับเป็นข้อจำกัด)
+// OC-10 ตัวส่งซ้ำอาจมีช่วงห่างก่อนลองแถว FAILED ⇒ ข้อสอบส่ง now ล่วงหน้าทีละ 2 ชม. ทุกครั้งที่เรียก (เว้น M-4/M-7 ที่ทดสอบ SENDING ค้างด้วยเวลาจริง)
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { randomBytes } from "node:crypto";
@@ -112,6 +110,7 @@ const BOOKER = { name: "Jonas QCbooker", phone: "+66812345678", email: "jonas-qc
 const PAX_NAME = "Somsri QCpaxname";
 const TRIP_TH = `ทริปทดสอบ A23c ${STAMP}`, TRIP_EN = `QC trip A23c ${STAMP}`;
 const SHOP_A_NAME = `ร้านทดสอบ A23c ${STAMP}`, SHOP_B_NAME = `ร้านบี A23c ${STAMP}`;
+const SHOP_A_PHONE = "076-111-222";
 const PLATFORM_RE = /shark|lekaa|shark\.in\.th|lekaa\.ai/i;
 
 // ═══════════════ pg ═══════════════
@@ -369,7 +368,8 @@ try {
       const park = R(R(await S("resolveSetting")({ tenantId: t }, "trips.parkFee.table", { unitId: u })).value);
       await setV(t, [{ key: "trips.tax.vatRegistered", scope: "UNIT", scopeId: u, value: { registered: true, thresholdSatang: 180_000_000, warnAtPct: 90 } },
         { key: "trips.parkFee.table", scope: "UNIT", scopeId: u, value: { ...park, shopRates: [{ label: "เกาะราชา", adultSatang: PARK, childSatang: PRODUCT_RACHA.parkChildSatang, diverSatang: null, effectiveFrom: "2026-11-01" }] } },
-        { key: "trips.public.bookingEnabled", scope: "UNIT", scopeId: u, value: true }, { key: "trips.pax.fields", scope: "UNIT", scopeId: u, value: PAXF }]);
+        { key: "trips.public.bookingEnabled", scope: "UNIT", scopeId: u, value: true }, { key: "trips.pax.fields", scope: "UNIT", scopeId: u, value: PAXF },
+        { key: "trips.public.shopContact", scope: "UNIT", scopeId: u, value: { phone: u === uA ? SHOP_A_PHONE : "076-222-333", line: null, address: null } }]);
     }
     await mkProd("A", tA, uA, { th: TRIP_TH, en: TRIP_EN }); await mkProd("B", tB, uB, { th: `ทริปร้านบี ${STAMP}`, en: `Shop B trip ${STAMP}` });
     for (const [t, own] of [[tA, "oa"], [tB, "ob"]] as const) { const r = R(await AG("ensureAgentTiers")({ tenantId: t, actorUserId: USR[own] })); ok(r.ok === true, `ensureAgentTiers: ${fmt(r)}`); TIER[t] = String(asArr(r.tiers).find((x) => x.code === "B")?.id ?? ""); }
@@ -392,7 +392,7 @@ try {
     await setV(tA, credit(AGY.KA.acc));
     await book("s1", () => agBook("KA", "sal", D.DO));
     await book("p1", () => agBook("KA", "own", D.DX2)); await book("p2", () => agBook("KA", "own", D.DX2));
-    for (const t of ["m1", "m2", "m3", "m4", "m6", "m7", "m8", "m9", "t1", "x1"]) await book(t, () => agBook("KM", "own", D.DO));
+    for (const t of ["m1", "m2", "m3", "m4", "m6", "m7", "m8", "m9", "m10", "m11", "t1", "x1"]) await book(t, () => agBook("KM", "own", D.DO));
     await book("b1", () => agBook("KAB", "own", D.DB, "B"));
     await book("d1", () => mkDirect(D.DX, "PAY_LATER")); await book("d2", () => mkDirect(D.DO, "PAY_NOW"));
     const lk = V(await call(AG("createAgentLink"), { tenantId: tA, actorUserId: USR.oa }, { agentAccountId: AGY.KA.acc, showBrand: true, idempotencyKey: key("lk") }, { now: new Date() }), "createAgentLink");
@@ -463,11 +463,11 @@ try {
     MAIL_MODE = "500"; const r2 = R(await f({ to: [`qc-ping-${STAMP}@example.test`], subject: "qc ping 2", html: "<p>qc</p>" })); MAIL_MODE = "ok";
     eq([r1.ok, String(r1.providerId ?? "").startsWith("qcmail_"), r2.ok, ATTEMPTS.length - m0, BLOCKED.length], [true, true, false, 2, 0], "ตัวจำลอง");
   });
-  await st("PC-3", "[db] ฟิกซ์เจอร์: ร้าน A/B · KA (OWNER/ADMIN/SALES×2/ACCOUNTING/ADMIN LINE/ADMIN DISABLED) · KY · KS · KU · KM · KAB · การจองครบ 27 (เอเจนซี่ 23 · ตรง 2 · ลิงก์ 2) · สถานะตามแผน", async () => {
+  await st("PC-3", "[db] ฟิกซ์เจอร์: ร้าน A/B · KA (OWNER/ADMIN/SALES×2/ACCOUNTING/ADMIN LINE/ADMIN DISABLED) · KY · KS · KU · KM · KAB · การจองครบ 29 (เอเจนซี่ 25 · ตรง 2 · ลิงก์ 2) · สถานะตามแผน", async () => {
     needFx();
     const st0 = async (t: string) => String((await bk(B[t])).status);
     eq([await st0("c1"), await st0("c2"), await st0("h1"), await st0("s1"), await st0("s2"), await st0("r1"), await st0("m1"), await st0("d1"), await st0("d2")], ["CONFIRMED", "CONFIRMED", "HOLD", "CONFIRMED", "HOLD", "HOLD", "HOLD", "CONFIRMED", "HOLD"], "สถานะ");
-    const l1 = await bk(B.L1); eq([!!l1.linkId, l1.agentAccountId ?? null, Object.keys(B).length], [true, null, 27], "ลิงก์/จำนวน");
+    const l1 = await bk(B.L1); eq([!!l1.linkId, l1.agentAccountId ?? null, Object.keys(B).length], [true, null, 29], "ลิงก์/จำนวน");
     eq([(await bk(B.c2)).agentUserId, (await bk(B.c3)).agentUserId, (await bk(B.h1)).agentUserId], [KA().sal.userId, KA().sal2.userId, KA().sal.userId], "ผู้ขาย");
     eq(num((await bk(B.c1)).netToShopSatang), 718_150, "ส่งร้าน");
   });
@@ -500,19 +500,19 @@ try {
   section("B", "เหตุที่ฟัง 2 ตัว · เลือกแม่แบบจากสถานะรอบ · B1 สี่แถว");
   let DX_MAILS: Mail[] = [];
   const DX_IDS = () => [B.c1, B.c2, B.c3, B.h1, B.y1, B.ks1, B.ku1, B.d1, B.L1];
-  await st("B-1", "[service] ระบายเหตุของรอบ DX ผ่าน consumers ⇒ ฉบับ 'ร้านยกเลิกรอบ' 1 ฉบับต่อสมาชิกต่อบัญชี: KA own · KA adm · KA sal · KY own · KY(ผู้ใช้ KA adm) = 5 ฉบับพอดี · ไม่มี error", async () => {
+  await st("B-1", "[service] ระบายเหตุของรอบ DX ผ่าน consumers ⇒ ฉบับ 'ร้านยกเลิกรอบ' 1 ฉบับต่อสมาชิกต่อบัญชี: KA own · KA adm · KA sal · KY own · KY(ผู้ใช้ KA adm) · KU own (ถูกถอนหน่วยยังได้ · มติข้อ 5) = 6 ฉบับพอดี · ไม่มี error", async () => {
     needBuilt(); needFx(); ok(DX_OK, "รอบ DX ยังไม่ถูกยกเลิก (PC-5)"); const m0 = mark();
     const p = await pump(DX_IDS()); DX_MAILS = agMails(m0);
     eq(p.errors, [], "error ของ consumer");
-    eq(rcpts(DX_MAILS), [KA().own.email, KA().adm.email, KA().adm.email, KA().sal.email, AGY.KY.u.own.email].sort(), "ผู้รับ");
+    eq(rcpts(DX_MAILS), [KA().own.email, KA().adm.email, KA().adm.email, KA().sal.email, AGY.KY.u.own.email, AGY.KU.u.own.email].sort(), "ผู้รับ");
   });
-  await st("B-2", "[service] แถว log ของรอบ DX: คีย์ agency:dep:<DX>:<memberId> ต่อสมาชิก 5 แถว SENT · domain agency · channel EMAIL · messageKey agency.msg.departureCancelled · unitId = หน่วยของการจอง · ไม่มีคีย์ BOOKING_CANCELLED/REQUEST_REJECTED ของการจองใน DX", async () => {
+  await st("B-2", "[service] แถว log ของรอบ DX: คีย์ agency:dep:<DX>:<memberId> ต่อสมาชิก 6 แถว SENT · domain agency · channel EMAIL · messageKey agency.msg.departureCancelled · unitId = หน่วยของการจอง · ไม่มีคีย์ BOOKING_CANCELLED/REQUEST_REJECTED ของการจองใน DX", async () => {
     needBuilt(); needFx(); const rows = (await logs()).filter((r) => DX_IDS().some((id) => r.dedupeKey.includes(id)) || r.dedupeKey.startsWith(`agency:dep:${D.DX}:`));
-    const exp = [KA().own, KA().adm, KA().sal, AGY.KY.u.own, AGY.KY.u.kaadm].map((u) => kDep(D.DX, u.memberId)).sort();
+    const exp = [KA().own, KA().adm, KA().sal, AGY.KY.u.own, AGY.KY.u.kaadm, AGY.KU.u.own].map((u) => kDep(D.DX, u.memberId)).sort();
     eq(rows.map((r) => r.dedupeKey).sort(), exp, "คีย์");
     eq([...new Set(rows.map((r) => `${r.status}|${r.domain}|${r.channel}|${r.messageKey}|${r.unitId}`))], [`SENT|agency|EMAIL|${TPL.DEP}|${uA}`], "ช่องของแถว");
   });
-  await st("B-3", "[service] ฉบับรอบ DX ของ OWNER/ADMIN KA มีรหัส c1 c2 c3 h1 ครบ (ฉบับเดียวรวม · OQ-A23c-1) · ไม่มีรหัสของ KY/KS/KU/การจองตรง/ลิงก์ · ฉบับของ KY มี y1 และไม่มีรหัส KA · ฉบับของ SALES มีรหัสของตัวเอง (c2 h1 · OC-1)", async () => {
+  await st("B-3", "[service] ฉบับรอบ DX ของ OWNER/ADMIN KA มีรหัส c1 c2 c3 h1 ครบ (ฉบับเดียวรวม · OQ-A23c-1) · ไม่มีรหัสของ KY/KS/KU/การจองตรง/ลิงก์ · ฉบับของ KY มี y1 และไม่มีรหัส KA · ฉบับของ SALES มีเฉพาะรหัสที่ตัวเองขาย (c2 h1 · ไม่มี c1 c3 · มติข้อ 3) · ฉบับ KU มีแค่ ku1", async () => {
     needBuilt(); needFx(); ok(DX_MAILS.length, "ยังไม่มีฉบับ (B-1)");
     const ka = [BC.c1, BC.c2, BC.c3, BC.h1], others = [BC.y1, BC.ks1, BC.ku1, BC.d1, BC.L1];
     const kaOf = (email: string) => DX_MAILS.filter((m) => to1(m) === email && m.all.includes(BC.c1));
@@ -523,6 +523,9 @@ try {
     for (const m of ky) for (const c of [...ka, BC.ks1, BC.ku1, BC.d1, BC.L1]) if (m.all.includes(c)) bad.push(`ฉบับ KY มี ${c}`);
     const sal = DX_MAILS.filter((m) => to1(m) === KA().sal.email);
     if (sal.length !== 1 || !sal[0].all.includes(BC.c2) || !sal[0].all.includes(BC.h1)) bad.push("ฉบับ SALES ไม่มีรหัสของตัวเอง");
+    if (sal.some((m) => m.all.includes(BC.c1) || m.all.includes(BC.c3))) bad.push("ฉบับ SALES มีรหัสที่คนอื่นขาย");
+    const ku = DX_MAILS.filter((m) => to1(m) === AGY.KU.u.own.email);
+    if (ku.length !== 1 || !ku[0].all.includes(BC.ku1) || [...ka, BC.y1, BC.ks1].some((c) => ku[0].all.includes(c))) bad.push("ฉบับ KU");
     eq(bad, [], "รหัสในฉบับ");
   });
   await st("B-4", "[service] เหตุเดิมถูกส่งซ้ำ (outbox ลองใหม่ · ระบาย DX อีก 2 รอบ) ⇒ ไม่มีฉบับใหม่ · แถว log เท่าเดิม", async () => {
@@ -595,12 +598,13 @@ try {
     eq([m.all.includes(BC.b1), m.all.includes(SHOP_B_NAME), m.all.includes(SHOP_A_NAME), urls.length > 0 && urls.every((u) => u.startsWith(`${APP_ORIGIN}/agent/${SB}/`))], [true, true, false, true], `เนื้อ ${fmt(urls)}`);
     eq([(await logs(tB)).map((x) => x.dedupeKey), DX_MAILS.filter((x) => x.all.includes(BC.b1)).length], [[kDep(D.DB, AGY.KAB.u.own.memberId)], 0], "แยกร้าน");
   });
-  await st("R-4", "[service] [ชั่วคราว · OC-6] บัญชีถูกถอนหน่วยของการจอง (KU unitIds ไม่มีหน่วยของรอบ DX) ⇒ ไม่ส่ง", async () => {
-    needBuilt(); needFx(); ok(DX_MAILS.length, "ยังไม่มีฉบับ (B-1)"); eq([countTo(MAILS, AGY.KU.u.own.email), MAILS.filter((m) => m.all.includes(BC.ku1)).length], [0, 0], "KU");
+  await st("R-4", "[service] บัญชีถูกถอนหน่วยของการจอง (KU unitIds ไม่มีหน่วยของรอบ DX) ⇒ ยังได้ข่าวของการจองที่มีอยู่ (มติข้อ 5): KU own 1 ฉบับ มี ku1 · บัญชีปิดทั้งบัญชี (KS SUSPENDED) ⇒ ไม่ส่ง", async () => {
+    needBuilt(); needFx(); ok(DX_MAILS.length, "ยังไม่มีฉบับ (B-1)");
+    eq([countTo(MAILS, AGY.KU.u.own.email), MAILS.filter((m) => m.all.includes(BC.ku1)).map(to1), countTo(MAILS, AGY.KS.u.own.email), MAILS.filter((m) => m.all.includes(BC.ks1)).length], [1, [AGY.KU.u.own.email], 0, 0], "KU/KS");
   });
 
   // ═══════════════ M กันซ้ำ/ทนล้ม/ถัง (M7) ═══════════════
-  section("M", "claim → ส่ง → บันทึก · ซ้ำ · พร้อมกัน · ยึดคืน · ส่งล้ม · ถังเต็ม · ไม่มีผู้ให้บริการ");
+  section("M", "claim → ส่ง → บันทึก · ซ้ำ · พร้อมกัน · ยึดคืน · ส่งล้ม · ถังเต็ม · ตัวส่งซ้ำ (มติรอบ 4) · ไม่มีผู้ให้บริการ");
   const KMR = () => [KM().own.email, KM().adm.email].sort();
   await st("M-1", "[service] ลำดับ claim → ส่ง → บันทึก: ทุกฉบับที่ส่งในข้อ B/R ณ ตอนยิง มีแถว log ของผู้รับนั้นสถานะ SENDING อยู่แล้ว (ไม่มีฉบับที่ยิงก่อน claim) · หลังจบแถวเป็น SENT", async () => {
     needBuilt(); needFx(); const ms = agMails(); ok(ms.length >= 10, `ฉบับน้อยเกินไป ${ms.length} (B ยังไม่ผ่าน)`);
@@ -623,69 +627,94 @@ try {
     await withTimer(Promise.allSettled([...ev2, ...ev2].map((x) => consumerOf(x.type)(x))), 180_000, "พร้อมกัน DX2");
     eq([a, rcpts(agMails(m1)), (await logs()).filter((x) => x.status === "SENDING").length], [KMR(), [KA().own.email, KA().adm.email].sort(), 0], "พร้อมกัน");
   });
-  await st("M-4", "[service] ตายหลัง claim ก่อนส่ง: แถว SENDING อายุ 3 นาทีของ own ⇒ ยึดคืนแล้วส่ง 1 ฉบับ (SENT) · แถว SENDING สด (อายุ 0) ของ adm ⇒ ไม่ส่ง (มีคนกำลังส่ง) แถวยังเป็น SENDING", async () => {
-    needBuilt(); needFx(); const r = await shopCancelUnpaid(B.m3); ok(r.ok === true, `cancel m3: ${fmt(r)}`);
-    const ko = kBk(B.m3, "BOOKING_CANCELLED", KM().own.memberId), ka = kBk(B.m3, "BOOKING_CANCELLED", KM().adm.memberId);
+  /** ตัวส่งซ้ำ (SN-7) · now ล่วงหน้า (OC-10) */
+  let RETRY_SHIFT = 0;
+  const retry = async (o: { now?: Date } = {}) => {
+    const f = AGI.mod?.runAgentNotifyRetry; if (typeof f !== "function") throw new NotBuilt("@/lib/modules/agency ไม่ส่งออก runAgentNotifyRetry");
+    const now = o.now ?? new Date(Date.now() + (RETRY_SHIFT += 2) * HOUR);
+    return withTimer(Promise.resolve((f as AnyFn)({ tenantIds: [tA, tB], now })), 180_000, "runAgentNotifyRetry");
+  };
+  const needRetry = () => { if (typeof AGI.mod?.runAgentNotifyRetry !== "function") throw new NotBuilt("@/lib/modules/agency ไม่ส่งออก runAgentNotifyRetry"); };
+  const withCode = (ms: Mail[], code: string) => ms.filter((m) => m.all.includes(code));
+  const keysOf = (bid: string) => [KM().own, KM().adm].map((u) => kBk(bid, "BOOKING_CANCELLED", u.memberId));
+  const statusOf = async (k0: string) => String((await logRow(k0))?.status ?? "-");
+  const RETRYABLE_NOT = new Set(["SENT", "SENDING", "SKIPPED_NO_PROVIDER", "-"]);
+  await st("M-4", "[service] ตายหลัง claim ก่อนส่ง: แถว SENDING อายุ 3 นาทีของ own ⇒ ตัวรับเหตุ + ตัวส่งซ้ำ (เวลาจริง) ยึดคืนแล้วส่ง 1 ฉบับ (SENT) · แถว SENDING สด (อายุ 0) ของ adm ⇒ ไม่ส่ง แถวยังเป็น SENDING", async () => {
+    needBuilt(); needRetry(); needFx(); const r = await shopCancelUnpaid(B.m3); ok(r.ok === true, `cancel m3: ${fmt(r)}`);
+    const [ko, ka] = keysOf(B.m3);
     for (const [k0, at] of [[ko, new Date(Date.now() - 3 * MIN)], [ka, new Date()]] as const) await insertRow("ServiceMessageLog", { id: rid("sml"), tenantId: tA, unitId: uA, domain: "agency", messageKey: TPL.BKG, dedupeKey: k0, channel: "EMAIL", status: "SENDING", partyId: null, at });
-    const m0 = mark(); await pump([B.m3]);
-    eq([rcpts(agMails(m0)), String((await logRow(ko))?.status), String((await logRow(ka))?.status)], [[KM().own.email], "SENT", "SENDING"], "ยึดคืน");
+    const m0 = mark(); await pump([B.m3]); await retry({ now: new Date() });
+    eq([rcpts(withCode(agMails(m0), BC.m3)), await statusOf(ko), await statusOf(ka)], [[KM().own.email], "SENT", "SENDING"], "ยึดคืน");
   });
-  await st("M-5", "[service] ตัวส่งล้ม (ผู้ให้บริการตอบ 500) ⇒ ตัวส่งถูกเรียกจริง · แถว FAILED (ไม่บันทึกว่าส่งแล้ว) · ไม่มีฉบับสำเร็จ · รอบถัดไป (ผู้ให้บริการกลับมา) ⇒ ส่งครบ 2 ฉบับ แถว SENT · รอบถัดไปอีก ⇒ 0", async () => {
-    needBuilt(); needFx(); const r = await shopCancelUnpaid(B.m4); ok(r.ok === true, `cancel m4: ${fmt(r)}`);
-    const a0 = ATTEMPTS.length, m0 = mark(); MAIL_MODE = "500";
-    try { await pump([B.m4], "direct"); } finally { MAIL_MODE = "ok"; }
-    const keys = [KM().own, KM().adm].map((u) => kBk(B.m4, "BOOKING_CANCELLED", u.memberId));
-    const s1 = await Promise.all(keys.map(async (k0) => String((await logRow(k0))?.status ?? "-")));
-    const tried = ATTEMPTS.slice(a0).filter((m) => m.status === 500).length, ok1 = agMails(m0).length;
-    const m1 = mark(); await pump([B.m4]); const sent = rcpts(agMails(m1)); const s2 = await Promise.all(keys.map(async (k0) => String((await logRow(k0))?.status ?? "-")));
-    const m2 = mark(); await pump([B.m4]);
-    eq([tried > 0, s1, ok1, sent, s2, agMails(m2).length], [true, ["FAILED", "FAILED"], 0, KMR(), ["SENT", "SENT"], 0], "ส่งล้มแล้วลองใหม่");
+  await st("M-5", "[service] ตัวส่งล้ม (ผู้ให้บริการตอบ 500) ⇒ ตัวรับเหตุไม่โยน · ตัวส่งถูกเรียกจริง · แถว FAILED (ไม่บันทึกว่าส่งแล้ว) · ตัวส่งซ้ำรอบถัดไป ⇒ ส่งครบ 2 ฉบับ SENT · รอบถัดไปอีก ⇒ 0 (ไม่ส่งแถว SENT ซ้ำ)", async () => {
+    needBuilt(); needRetry(); needFx(); const r = await shopCancelUnpaid(B.m4); ok(r.ok === true, `cancel m4: ${fmt(r)}`);
+    const a0 = ATTEMPTS.length, m0 = mark(); MAIL_MODE = "500"; let threw = "";
+    try { await notifier()((await evRows([B.m4]))[0]); } catch (e) { threw = errMsg(e); } finally { MAIL_MODE = "ok"; }
+    const keys = keysOf(B.m4); const s1 = await Promise.all(keys.map(statusOf));
+    const tried = withCode(ATTEMPTS.slice(a0), BC.m4).filter((m) => m.status === 500).length, ok1 = withCode(agMails(m0), BC.m4).length;
+    const m1 = mark(); await retry(); const sent = rcpts(withCode(agMails(m1), BC.m4)); const s2 = await Promise.all(keys.map(statusOf));
+    const m2 = mark(); await retry(); await pump([B.m4]);
+    eq([threw, tried, s1, ok1, sent, s2, withCode(agMails(m2), BC.m4).length], ["", 2, ["FAILED", "FAILED"], 0, KMR(), ["SENT", "SENT"], 0], "ส่งล้มแล้วส่งซ้ำ");
   });
-  await st("M-6", "[service] [ชั่วคราว · OC-4] ตัวส่งล้ม (โยน/500) ⇒ onAgencyNotifyEvent โยน (ให้ outbox ลองใหม่ · 'ผิดพลาดที่ลองใหม่ได้ ⇒ throw')", async () => {
-    needBuilt(); needFx(); const r = await shopCancelUnpaid(B.m6); ok(r.ok === true, `cancel m6: ${fmt(r)}`);
-    const e = (await evRows([B.m6]))[0]; ok(e, "ไม่มีเหตุ m6"); MAIL_MODE = "throw"; let threw = false;
-    try { await notifier()(e); } catch { threw = true; } finally { MAIL_MODE = "ok"; }
-    eq(threw, true, "โยน");
+  await st("M-6", "[service] ตัวส่งโยน (เครือข่ายล่ม) ⇒ ตัวรับเหตุไม่โยน (มติข้อ 1–2) · แถวของผู้รับอยู่ในสถานะลองใหม่ได้ (ไม่ใช่ SENT/SENDING) · ตัวส่งซ้ำส่งครบภายหลัง", async () => {
+    needBuilt(); needRetry(); needFx(); const r = await shopCancelUnpaid(B.m6); ok(r.ok === true, `cancel m6: ${fmt(r)}`);
+    const e = (await evRows([B.m6]))[0]; ok(e, "ไม่มีเหตุ m6"); MAIL_MODE = "throw"; let threw = "";
+    try { await notifier()(e); } catch (x) { threw = errMsg(x); } finally { MAIL_MODE = "ok"; }
+    const s1 = await Promise.all(keysOf(B.m6).map(statusOf)); const m0 = mark(); await retry();
+    eq([threw, s1.filter((x) => RETRYABLE_NOT.has(x)), rcpts(withCode(agMails(m0), BC.m6))], ["", [], KMR()], `โยน/แถว ${fmt(s1)}`);
   });
-  await st("M-7", "[service] ตายหลังส่งก่อนบันทึก (OC-9: แถวที่ SENT ของ own พลิกเป็น SENDING อายุ 3 นาที) ⇒ ส่งซ้ำไม่เกิน 1 ฉบับถึง own เท่านั้น แล้วนิ่ง (รอบถัดไป 0) · แถวกลับเป็น SENT", async () => {
-    needBuilt(); needFx(); const ko = kBk(B.m1, "BOOKING_CANCELLED", KM().own.memberId); ok((await logRow(ko))?.status === "SENT", "m1 ยังไม่ SENT (M-2)");
+  await st("M-7", "[service] ตายหลังส่งก่อนบันทึก (OC-9: แถวที่ SENT ของ own พลิกเป็น SENDING อายุ 3 นาที) ⇒ ตัวรับเหตุ/ตัวส่งซ้ำส่งซ้ำไม่เกิน 1 ฉบับถึง own เท่านั้น แล้วนิ่ง · แถวกลับเป็น SENT", async () => {
+    needBuilt(); needRetry(); needFx(); const ko = keysOf(B.m1)[0]; ok((await logRow(ko))?.status === "SENT", "m1 ยังไม่ SENT (M-2)");
     await q(`UPDATE "ServiceMessageLog" SET status = 'SENDING', at = $3 WHERE "tenantId" = $1 AND "dedupeKey" = $2`, [tA, ko, new Date(Date.now() - 3 * MIN)]);
-    const m0 = mark(); await pump([B.m1]); const a = rcpts(agMails(m0)); const m1 = mark(); await pump([B.m1]);
-    eq([a.length <= 1, a.every((x) => x === KM().own.email), agMails(m1).length, String((await logRow(ko))?.status)], [true, true, 0, "SENT"], `ส่งซ้ำ ${fmt(a)}`);
+    const m0 = mark(); await pump([B.m1]); await retry({ now: new Date() }); const a = rcpts(withCode(agMails(m0), BC.m1)); const m1 = mark(); await pump([B.m1]); await retry();
+    eq([a.length <= 1, a.every((x) => x === KM().own.email), withCode(agMails(m1), BC.m1).length, await statusOf(ko)], [true, true, 0, "SENT"], `ส่งซ้ำ ${fmt(a)}`);
   });
-  await st("M-8", "[service] ถังเต็ม (own) ⇒ onAgencyNotifyEvent โยน · own ไม่ได้ฉบับและไม่มีแถว claim · logOps WARN ใหม่ (ไม่มีที่อยู่อีเมลในข้อความ) · ล้างถังแล้วรอบถัดไป ⇒ own ได้ 1 · adm รวมทั้งหมด 1 (ไม่ส่งซ้ำ)", async () => {
-    needBuilt(); needFx(); const r = await shopCancelUnpaid(B.m7); ok(r.ok === true, `cancel m7: ${fmt(r)}`);
-    const e = (await evRows([B.m7]))[0]; ok(e, "ไม่มีเหตุ m7"); const ko = kBk(B.m7, "BOOKING_CANCELLED", KM().own.memberId);
-    await fillBucket(tA, KM().own); const t0 = new Date(Date.now() - 2_000); const m0 = mark(); let threw = false;
-    try { await notifier()(e); } catch { threw = true; }
-    const own1 = countTo(agMails(m0), KM().own.email), row1 = await logRow(ko); const warns = await opsSince(t0, "WARN");
-    await clearBucket(tA, KM().own); await pump([B.m7]);
-    const all = agMails(m0);
-    eq([threw, own1, row1 === null, warns.length > 0, warns.filter((w) => `${w.message} ${w.detail ?? ""}`.includes("@")).length, countTo(all, KM().own.email), countTo(all, KM().adm.email)], [true, 0, true, true, 0, 1, 1], `ถังเต็ม ${fmt(warns.map((w) => w.message))}`);
+  await st("M-8", "[service] ถังเต็ม (own) ⇒ ตัวรับเหตุไม่โยน · own ไม่ได้ฉบับ · แถวของ own ค้างแบบลองใหม่ได้ · logOps WARN (ไม่มีที่อยู่อีเมล) · adm ได้ 1 · ล้างถังแล้วตัวส่งซ้ำ ⇒ own ได้ 1 · adm รวม 1 (ไม่ส่งซ้ำ)", async () => {
+    needBuilt(); needRetry(); needFx(); const r = await shopCancelUnpaid(B.m7); ok(r.ok === true, `cancel m7: ${fmt(r)}`);
+    const e = (await evRows([B.m7]))[0]; ok(e, "ไม่มีเหตุ m7"); const [ko] = keysOf(B.m7);
+    await fillBucket(tA, KM().own); const t0 = new Date(Date.now() - 2_000); const m0 = mark(); let threw = "";
+    try { await notifier()(e); } catch (x) { threw = errMsg(x); }
+    const first = withCode(agMails(m0), BC.m7); const st1 = await statusOf(ko); const warns = await opsSince(t0, "WARN");
+    await clearBucket(tA, KM().own); await retry(); const all = withCode(agMails(m0), BC.m7);
+    eq([threw, countTo(first, KM().own.email), countTo(first, KM().adm.email), RETRYABLE_NOT.has(st1), warns.length > 0, warns.filter((w) => `${w.message} ${w.detail ?? ""}`.includes("@")).length, countTo(all, KM().own.email), countTo(all, KM().adm.email), await statusOf(ko)],
+      ["", 0, 1, false, true, 0, 1, 1, "SENT"], `ถังเต็ม ${fmt([st1, warns.map((w) => w.message)])}`);
   });
-  await st("M-9", "[service] [ชั่วคราว · OC-3] ถังเต็มที่ระดับ consumer (consumers[trips.booking.cancelled]) ⇒ โยนต่อให้ outbox ลองใหม่ (ห่อด้วย compose ที่กลืน error = ตกเงียบ)", async () => {
-    needBuilt(); needFx(); const r = await shopCancelUnpaid(B.m8); ok(r.ok === true, `cancel m8: ${fmt(r)}`);
-    const e = (await evRows([B.m8]))[0]; ok(e, "ไม่มีเหตุ m8"); await fillBucket(tA, KM().own); await fillBucket(tA, KM().adm); let threw = false;
-    try { await consumerOf(e.type)(e); } catch { threw = true; } finally { await clearBucket(tA, KM().own); await clearBucket(tA, KM().adm); }
-    eq(threw, true, "consumer โยน");
+  await st("M-9", "[service] เหตุถูกส่งซ้ำจาก outbox ขณะถังเต็ม+ตัวส่งล่ม: consumers[trips.booking.cancelled] ไม่โยน (outbox ปิดเหตุ · ตัวรับเหตุอื่นไม่ถูกเรียกเพิ่มเพราะตัวแจ้งเอเจนซี่) · เรียก consumer ซ้ำ ⇒ เว็บฮุคของเหตุนี้ 1 แถว · ภายหลังตัวส่งซ้ำส่งคนละ 1 ไม่มีฉบับซ้ำ", async () => {
+    needBuilt(); needRetry(); needFx(); const r = await shopCancelUnpaid(B.m8); ok(r.ok === true, `cancel m8: ${fmt(r)}`);
+    const ep = await insertRow("WebhookEndpoint", { id: rid("wh"), tenantId: tA, url: "http://127.0.0.1:9/qc-a23c-hook-m9", secret: `qcsec${hex(8)}`, eventsJson: JSON.stringify([T_CXL]), active: true, updatedAt: new Date() });
+    const e = (await evRows([B.m8]))[0]; ok(e, "ไม่มีเหตุ m8"); await fillBucket(tA, KM().own); await fillBucket(tA, KM().adm); MAIL_MODE = "throw"; const errs: string[] = []; const m0 = mark();
+    try { for (let i = 0; i < 2; i++) { try { await withTimer(Promise.resolve(consumerOf(e.type)(e)), 120_000, "consumer"); } catch (x) { errs.push(errMsg(x)); } } } finally { MAIL_MODE = "ok"; await clearBucket(tA, KM().own); await clearBucket(tA, KM().adm); }
+    const wh = await countOf(`SELECT count(*)::int AS n FROM "WebhookDelivery" WHERE "endpointId" = $1`, [ep]);
+    await retry(); await pump([B.m8]); await retry();
+    await q(`UPDATE "WebhookEndpoint" SET active = false WHERE id = $1`, [ep]);
+    eq([errs, wh, rcpts(withCode(agMails(m0), BC.m8))], [[], 1, KMR()], "outbox ส่งซ้ำ");
   });
-  await st("M-10", "[service] [ชั่วคราว · OC-5] ครั้งสุดท้ายของ outbox (attempts = 4 · เหตุอายุ 2 ชม.) ถังยังเต็ม ⇒ logOps ERROR 'อีเมลแจ้งเอเจนซี่ตกค้าง' (ไม่ตกเงียบ · ไม่มีที่อยู่อีเมล)", async () => {
-    needBuilt(); needFx(); const e = (await evRows([B.m8]))[0]; ok(e, "ไม่มีเหตุ m8 (M-9)");
-    await q(`UPDATE "OutboxEvent" SET attempts = 4, "createdAt" = $2 WHERE id = $1`, [e.id, new Date(Date.now() - 2 * HOUR)]);
-    await fillBucket(tA, KM().own); await fillBucket(tA, KM().adm); const t0 = new Date(Date.now() - 2_000);
-    try { await notifier()(e); } catch { /* คาดโยนได้ */ } finally { await clearBucket(tA, KM().own); await clearBucket(tA, KM().adm); }
-    const errs = (await opsSince(t0, "ERROR")).filter((x) => /ตกค้าง/.test(String(x.message)));
-    eq([errs.length > 0, errs.filter((x) => `${x.message} ${x.detail ?? ""}`.includes("@")).length], [true, 0], "ERROR ครั้งสุดท้าย");
+  await st("M-10", "[service] ส่งล้มตลอด ⇒ ลองไม่เกิน 5 ครั้งต่อแถวแล้วหยุด (ตัวส่งซ้ำ 8 รอบ ⇒ คำขอถึงผู้ให้บริการของ own = 5) · logOps WARN ระหว่างทาง + ERROR 'ตกค้าง' เมื่อหยุด (ไม่มีที่อยู่อีเมล) · ผู้ให้บริการกลับมาแล้วก็ไม่ส่งแถวที่หยุดแล้ว", async () => {
+    needBuilt(); needRetry(); needFx(); const r = await shopCancelUnpaid(B.m10); ok(r.ok === true, `cancel m10: ${fmt(r)}`);
+    const t0 = new Date(Date.now() - 2_000); const a0 = ATTEMPTS.length, m0 = mark(); MAIL_MODE = "500";
+    try { await pump([B.m10], "direct"); for (let i = 0; i < 8; i++) await retry(); } finally { MAIL_MODE = "ok"; }
+    const n = withCode(ATTEMPTS.slice(a0), BC.m10).filter((m) => to1(m) === KM().own.email).length;
+    const warns = (await opsSince(t0, "WARN")).length; const errs = (await opsSince(t0, "ERROR")).filter((x) => /ตกค้าง/.test(String(x.message)));
+    for (let i = 0; i < 2; i++) await retry();
+    eq([n, warns > 0, errs.length > 0, errs.filter((x) => `${x.message} ${x.detail ?? ""}`.includes("@")).length, withCode(agMails(m0), BC.m10).length], [5, true, true, 0, 0], `ครบ 5 ครั้ง ${fmt(errs.map((x) => x.message))}`);
   });
-  await st("M-11", "[child] ไม่มีผู้ให้บริการ (โปรเซสลูก RESEND_API_KEY ว่าง) ⇒ ไม่โยน · ไม่ยิงผู้ให้บริการ · แถว SKIPPED_NO_PROVIDER ต่อผู้รับ (สถานะจบ: รอบถัดไปในโปรเซสหลักไม่ส่ง) · logOps WARN", async () => {
-    needBuilt(); needFx(); const r = await shopCancelUnpaid(B.m9); ok(r.ok === true, `cancel m9: ${fmt(r)}`);
+  await st("M-12", "[service] ตัวส่งซ้ำสองรอบ (สามตัว) พร้อมกันบนแถว FAILED เดียวกัน (claim ชนกันจริง) ⇒ ส่งครั้งเดียวต่อผู้รับ · ไม่มี SENDING ค้าง", async () => {
+    needBuilt(); needRetry(); needFx(); const r = await shopCancelUnpaid(B.m11); ok(r.ok === true, `cancel m11: ${fmt(r)}`);
+    MAIL_MODE = "500"; try { await pump([B.m11], "direct"); } finally { MAIL_MODE = "ok"; }
+    const s1 = await Promise.all(keysOf(B.m11).map(statusOf)); ok(s1.every((x) => x === "FAILED"), `แถวต้อง FAILED ก่อน: ${fmt(s1)}`);
+    const now = new Date(Date.now() + (RETRY_SHIFT += 2) * HOUR); const m0 = mark();
+    await Promise.allSettled([0, 1, 2].map(() => retry({ now })));
+    eq([rcpts(withCode(agMails(m0), BC.m11)), (await Promise.all(keysOf(B.m11).map(statusOf)))], [KMR(), ["SENT", "SENT"]], "พร้อมกัน");
+  });
+  await st("M-11", "[child] ไม่มีผู้ให้บริการ (โปรเซสลูก RESEND_API_KEY ว่าง) ⇒ ไม่โยน · ไม่ยิงผู้ให้บริการ · แถว SKIPPED_NO_PROVIDER ต่อผู้รับ (สถานะจบ: ตัวรับเหตุ/ตัวส่งซ้ำรอบถัดไปในโปรเซสหลักไม่ส่ง) · logOps WARN", async () => {
+    needBuilt(); needRetry(); needFx(); const r = await shopCancelUnpaid(B.m9); ok(r.ok === true, `cancel m9: ${fmt(r)}`);
     const e = (await evRows([B.m9]))[0]; ok(e, "ไม่มีเหตุ m9"); const t0 = new Date(Date.now() - 2_000);
     const c = spawnSync(join(ROOT, "node_modules/.bin/tsx"), [SELF], { cwd: ROOT, env: { ...process.env, QC_A23C_CHILD: e.id, RESEND_API_KEY: "" }, encoding: "utf8", timeout: 5 * 60_000, maxBuffer: 32 * 1024 * 1024 });
     const line = `${c.stdout ?? ""}`.split("\n").find((l) => l.startsWith("A23C_CHILD ")); ok(line, `ลูกไม่ตอบ: ${String(c.stderr ?? "").slice(-300)}`);
     const out = R(JSON.parse(line.slice("A23C_CHILD ".length)));
     const keys = [KM().own, KM().adm].map((u) => kBk(B.m9, "BOOKING_CANCELLED", u.memberId));
     const sts = await Promise.all(keys.map(async (k0) => String((await logRow(k0))?.status ?? "-"))); const warns = await opsSince(t0, "WARN");
-    const m0 = mark(); await pump([B.m9]);
+    const m0 = mark(); await pump([B.m9]); await retry();
     eq([out.threw, out.resend, sts, warns.length > 0, agMails(m0).length], ["", 0, ["SKIPPED_NO_PROVIDER", "SKIPPED_NO_PROVIDER"], true, 0], `ลูก ${fmt(out)}`);
   });
 
@@ -721,18 +750,27 @@ try {
     for (const [t, ms0] of [["s1", BK_MAILS], ["r1", REJ_MAILS]] as const) for (const m of ms0.filter((x) => x.all.includes(BC[t]))) if (!m.all.includes(`${APP_ORIGIN}/agent/${SA}/bookings/${BC[t]}`)) bad.push(`${m.seq}: ไม่มีลิงก์การจอง ${t}`);
     eq(bad.slice(0, 8), [], "แพลตฟอร์ม/ลิงก์");
   });
-  await st("S-4", "[service] ผู้ส่ง = EMAIL_FROM ของเซิร์ฟเวอร์ (ที่อยู่ qc-from@qc-a23c.invalid · ไม่ฝังในโค้ด) · ชื่อผู้ส่งไม่มีชื่อแพลตฟอร์ม · Reply-To (ถ้ามี) ไม่ใช่โดเมนแพลตฟอร์ม · ผู้รับ 1 คนต่อฉบับ ไม่มี cc/bcc", async () => {
+  await st("S-4", "[service] ผู้ส่ง = EMAIL_FROM ของเซิร์ฟเวอร์ (ที่อยู่ qc-from@qc-a23c.invalid · ไม่ฝังในโค้ด) · ชื่อผู้ส่งไม่มีชื่อแพลตฟอร์ม · ไม่มี Reply-To (มติข้อ 6) · ผู้รับ 1 คนต่อฉบับ ไม่มี cc/bcc", async () => {
     needBuilt(); needFx(); const ms = agMails(); ok(ms.length >= 10, `ฉบับน้อยเกินไป ${ms.length}`);
-    eq(ms.filter((m) => !m.from.includes(FROM_ADDR) || PLATFORM_RE.test(m.from) || (m.replyTo && PLATFORM_RE.test(m.replyTo)) || m.to.length !== 1 || m.cc.length || m.bcc.length).map((m) => fmt([m.from, m.replyTo, m.to, m.cc, m.bcc])).slice(0, 4), [], "หัวจดหมาย");
+    eq(ms.filter((m) => !m.from.includes(FROM_ADDR) || PLATFORM_RE.test(m.from) || m.replyTo !== "" || m.to.length !== 1 || m.cc.length || m.bcc.length).map((m) => fmt([m.from, m.replyTo, m.to, m.cc, m.bcc])).slice(0, 4), [], "หัวจดหมาย");
   });
-  await st("S-5", "[service] เนื้อมีชื่อทริปภาษาไทยของสินค้า + ชื่อร้าน + รหัสการจอง (ฉบับร้าน A ทุกฉบับ)", async () => {
+  await st("S-5", "[service] เนื้อมีชื่อทริปภาษาไทยของสินค้า + ชื่อร้าน + รหัสการจอง + 'ติดต่อร้านโดยตรง' + เบอร์ร้านจาก trips.public.shopContact (ฉบับร้าน A ทุกฉบับ · มติข้อ 6)", async () => {
     needBuilt(); needFx(); const ms = agMails().filter((m) => !m.all.includes(BC.b1)); ok(ms.length >= 10, `ฉบับน้อยเกินไป ${ms.length}`);
     const codesA = Object.entries(BC).filter(([t]) => t !== "b1").map(([, c]) => c);
-    eq(ms.filter((m) => !m.all.includes(TRIP_TH) || !m.all.includes(SHOP_A_NAME) || !codesA.some((c) => m.all.includes(c))).map((m) => `${m.seq}:${m.subject.slice(0, 60)}`).slice(0, 5), [], "เนื้อหาหลัก");
+    eq(ms.filter((m) => !m.all.includes(TRIP_TH) || !m.all.includes(SHOP_A_NAME) || !m.all.includes("ติดต่อร้านโดยตรง") || !m.all.includes(SHOP_A_PHONE) || !codesA.some((c) => m.all.includes(c))).map((m) => `${m.seq}:${m.subject.slice(0, 60)}`).slice(0, 5), [], "เนื้อหาหลัก");
   });
-  await st("S-6", "[service] [ชั่วคราว · OC-2] ฉบับมีภาษาอังกฤษด้วย (ชื่อทริป en ของสินค้า)", async () => {
-    needBuilt(); needFx(); const ms = agMails().filter((m) => !m.all.includes(BC.b1)); ok(ms.length >= 10, `ฉบับน้อยเกินไป ${ms.length}`);
-    eq(ms.filter((m) => !m.all.includes(TRIP_EN)).length, 0, "ชื่อทริป en");
+  await st("S-6", "[service] ฉบับเดียวสองภาษา ไทยก่อนอังกฤษ (มติข้อ 4): หัวเรื่องมีไทยและอังกฤษ ไทยมาก่อน · เนื้อ (text และ html ที่มี) มีชื่อทริป th และ en โดย th มาก่อน", async () => {
+    needBuilt(); needFx(); const ms = agMails(); ok(ms.length >= 10, `ฉบับน้อยเกินไป ${ms.length}`);
+    const TH = /[\u0E00-\u0E7F]/, EN = /[A-Za-z]{3,}/;
+    const strip = (x: string) => [...Object.values(BC), STAMP, FROM_ADDR, APP_ORIGIN].reduce((a, c) => a.split(c).join(" "), x).replace(/https?:\/\/\S+/g, " ");
+    const thTitleOf = (m: Mail) => (m.all.includes(BC.b1) ? `ทริปร้านบี ${STAMP}` : TRIP_TH), enTitleOf = (m: Mail) => (m.all.includes(BC.b1) ? `Shop B trip ${STAMP}` : TRIP_EN);
+    const bad: string[] = [];
+    for (const m of ms) {
+      const sub = strip(m.subject); const iT = sub.search(TH), iE = sub.search(EN);
+      if (iT < 0 || iE < 0 || iT > iE) bad.push(`${m.seq} หัวเรื่อง: ${m.subject.slice(0, 70)}`);
+      for (const body of [m.text, m.html].filter((x) => x.trim())) { const a = body.indexOf(thTitleOf(m)), b = body.indexOf(enTitleOf(m)); if (a < 0 || b < 0 || a > b) bad.push(`${m.seq} เนื้อ th@${a} en@${b}`); }
+    }
+    eq(bad.slice(0, 6), [], "สองภาษา");
   });
   await st("S-7", "[service] logOps/แถว log ไม่มีที่อยู่อีเมล/ชื่อผู้จอง: OpsEvent ของร้านชั่วคราวตั้งแต่เริ่มรัน · แถว ServiceMessageLog ทุกช่อง", async () => {
     needBuilt(); needFx(); ok(agMails().length >= 10, "ยังไม่มีฉบับ");
@@ -757,13 +795,13 @@ try {
     if (new Set(ths).size !== 3) bad.push("ข้อความซ้ำกัน");
     eq(bad, [], "แม่แบบ");
   });
-  await st("T-2", "[service] [ชั่วคราว · ชั้นของค่าตั้งไม่ระบุในใบ] ร้านแก้แม่แบบ bookingCancelled (ชั้นแรกของ chain) เป็นข้อความเครื่องหมาย ⇒ ฉบับถัดไป (x1) ใช้ข้อความที่แก้ + แทน {codes} ด้วยรหัสการจอง", async () => {
+  await st("T-2", "[service] ร้านแก้แม่แบบ bookingCancelled (ชั้นแรกที่ตั้งได้ของ chain · มติข้อ 6) เป็นข้อความเครื่องหมาย ⇒ ฉบับถัดไป (x1) ใช้ข้อความที่แก้ทั้ง th และ en (th ก่อน) + แทน {codes} ด้วยรหัสการจอง", async () => {
     needBuilt(); needDefs(); needFx(); const d = R(defOf(TPL.BKG)); const chain = Array.isArray(d.chain) ? d.chain.map(String) : [];
     const scope = chain.find((s) => ["UNIT", "AGENT", "TENANT"].includes(s)); ok(scope, `chain ไม่มีชั้นที่ตั้งได้: ${fmt(chain)}`);
     const scopeId = scope === "UNIT" ? uA : scope === "AGENT" ? AGY.KM.acc : tA;
     await setV(tA, [{ key: TPL.BKG, scope, scopeId, value: { th: "QCTPL-TH {codes} ที่ {shop}", en: "QCTPL-EN {codes}" } }]);
     const r = await shopCancelUnpaid(B.x1); ok(r.ok === true, `cancel x1: ${fmt(r)}`); const m0 = mark(); await pump([B.x1]); const ms = agMails(m0);
-    eq([rcpts(ms), ms.every((m) => m.all.includes(`QCTPL-TH ${BC.x1}`))], [KMR(), true], `แม่แบบที่แก้ ${fmt(ms.map((m) => m.text.slice(0, 80)))}`);
+    eq([rcpts(ms), ms.every((m) => m.all.includes(`QCTPL-TH ${BC.x1}`) && m.all.includes(`QCTPL-EN ${BC.x1}`) && m.all.indexOf("QCTPL-TH") < m.all.indexOf("QCTPL-EN"))], [KMR(), true], `แม่แบบที่แก้ ${fmt(ms.map((m) => m.text.slice(0, 80)))}`);
   });
 
   // ═══════════════ W ไม่ถดถอย ═══════════════
