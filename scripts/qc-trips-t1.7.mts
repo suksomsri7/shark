@@ -1437,7 +1437,8 @@ try {
   // ORACLE-EDIT T1.5a2 (ผู้เขียนข้อสอบ T1.5 รอบตรวจซ้ำ · สาเหตุจริงของ R-20 แดง): ชุดเดิม (ถ่าย 19 พ.ย.) ไม่เคยมี trips.trip.close/booking.fix/ops.share — สามคีย์นี้เกิดใน T1.5a1
   //   และมติรอบ 5 MJ-4 ทำให้อ่อนไหว (ไม่อยู่ในระดับใด) · ที่เปลี่ยนจริงคือ T1.5a1 เพิ่มคีย์ปกติ trips.ops.checkin (permissions.ts:905 · ไม่อ่อนไหว) ซึ่งระดับ USE แจกโดยชอบ
   //   ⇒ เพิ่ม trips.ops.checkin เข้า USE เท่านั้น (คีย์อื่นคงตรึงทุกตัว) + ข้อตรวจใหม่ใน R-20: สามคีย์ MJ-4 ไม่อยู่ในระดับใด + isSensitiveKey = true
-  LEVEL_SNAP.USE = [...(LEVEL_SNAP.USE ?? []), "trips.ops.checkin"].sort();
+  // ORACLE-EDIT ผู้คุม 11 ธ.ค. (L1.2 a1 · OQ241 สิทธิ์ผังเรือแบบกว้าง): trips.vessel.edit/publish เป็นคีย์ปกติ ⇒ อยู่ใน USE (ชุดเดิมถ่ายก่อนมีคีย์สองตัวนี้)
+  LEVEL_SNAP.USE = [...(LEVEL_SNAP.USE ?? []), "trips.ops.checkin", "trips.vessel.edit", "trips.vessel.publish"].sort();
   const MJ4K = ["trips.trip.close", "trips.booking.fix", "trips.ops.share"];
   await st("R-20", "U1 ระดับสำเร็จรูป (levels.ts · ใช้ทั้งตั้งระดับและคำเชิญของแอปเลขา): permissionsForLevel(\"trips\", OFF/VIEW/USE) ไม่มี trips.cost.view/edit · คีย์อื่นครบตามชุดเดิม · isSensitiveKey(สองคีย์) = true (คำเชิญจึงปฏิเสธคีย์ต้นทุนที่ใส่มาตรง) · ระดับที่มี = OFF/VIEW/USE เหมือนเดิม", () => {
     const pfl = LEVELS.mod?.permissionsForLevel as AnyFn | undefined, isS = LEVELS.mod?.isSensitiveKey as AnyFn | undefined, avail = LEVELS.mod?.levelsAvailableFor as AnyFn | undefined;

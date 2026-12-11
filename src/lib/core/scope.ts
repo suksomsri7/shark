@@ -51,6 +51,12 @@ const CORE_SCOPES: Record<string, ScopeDescriptor> = {
 
 // module scopes — Stage B/C
 const MODULE_SCOPES: Record<string, ScopeDescriptor> = {
+  // TRIPS K1.1 ▸ ตั๋ว V2 (CC §B.3) — วางต้นออบเจกต์ (แบบ PosShift: ข้อสอบ MG-17 ตัดคอมเมนต์ด้วย regex ที่กิน "/m/" + ดาว ในคอมเมนต์ข้างล่างไปทั้งช่วง) ◂
+  TicketSession: unit,
+  TicketChannelQuota: unit,
+  TicketHold: unit,
+  TicketBatch: unit,
+  TicketScan: unit,
   // POS P1.9 — กะ/ลิ้นชัก (ผู้เขียนเดียว = pos/shift.ts · ทุกคำสั่งกรอง tenantId + unitId)
   //   วางไว้หัวทะเบียน: ตัวตรวจสถิตของ qc-pos-p1.9 ตัดคอมเมนต์ด้วย regex ที่กิน "/m/" + ดาว ในคอมเมนต์ M2.9 ข้างล่างไปถึงท้ายไฟล์
   PosShift: sys(),

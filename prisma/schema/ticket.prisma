@@ -33,6 +33,7 @@ model TicketEvent {
   description   String?
   venue         String?
   coverImageUrl String?
+  nameEn        String? // K1.1 · ชื่ออังกฤษ (CC §B.3 M-15)
   startAt       DateTime
   endAt         DateTime?
   status        TicketEventStatus @default(DRAFT)
@@ -59,10 +60,11 @@ model TicketType {
   event    TicketEvent @relation(fields: [eventId], references: [id])
 
   name        String // "บัตรทั่วไป", "VIP"
+  nameEn      String? // K1.1 · ชื่ออังกฤษ (CC §B.3 M-15)
   description String?
   priceSatang Int      @default(0)
   quota       Int      @default(0) // จำนวนที่ขายได้ทั้งหมด
-  sold        Int      @default(0) // ตัดแล้ว (รวม PENDING + PAID ที่ยังไม่ยกเลิก)
+  sold        Int      @default(0) // K1.1 ▸ สำเนา (ไม่ใช้ตัดสิน · OQ-K1 · มติ 2.10) = Σ ทุกรอบของแถว TicketChannelQuota (type,"*").(sold + held) — เขียนในธุรกรรมเดียวกับตัวนับ จนกว่า K1.2 ย้ายจอ ◂
   sortOrder   Int      @default(0)
   active      Boolean  @default(true)
   // V2 (WO 4.1 · MAP §F.10): ต้นฉบับในแคตตาล็อกกลาง (InvItem) — null = ไม่ผูกคลัง
@@ -99,12 +101,26 @@ model TicketOrder {
   cancelledAt DateTime?
   // WO 3.1 — Party (INTEGRATION-MAP §F.1): คอลัมน์เพิ่มเฉย ๆ — ยังไม่มีโค้ด ticket เขียนค่านี้ (นอกขอบเขต WO นี้)
   partyId     String?
+  // K1.1 ▸ ตั๋ว V2 (CC §B.3 · ไม่มี FK — id หลวม) · sessionId = รอบ (TicketSession) · holdId = TicketHold ที่ถือที่ของออเดอร์ (sellable)
+  //   policySnapshot null = ออเดอร์เก่า/เส้น createOrder เดิม · publicTokenHash = sha256 ของ token ดิบ (sellable · publicToken เดิม = null)
+  //   code = เลขใหม่ TK-YYMM-NNNN (CC §K · orderNo เดิมคง) ◂
+  sessionId      String?
+  agentAccountId String?
+  batchId        String?
+  holdId         String?
+  basketId       String?
+  policySnapshot Json?
+  publicTokenHash String?  @unique
+  code           String?
+  currency       String    @default("THB")
   createdAt   DateTime  @default(now())
   updatedAt   DateTime  @updatedAt
 
   admissions TicketAdmission[]
 
   @@unique([unitId, orderNo])
+  @@unique([tenantId, code]) // K1.1
+  @@index([sessionId, status]) // K1.1
   @@index([tenantId])
   @@index([unitId, status])
   @@index([eventId, status])
@@ -129,13 +145,134 @@ model TicketAdmission {
   status       TicketAdmissionStatus @default(VALID)
   checkedInAt  DateTime?
   checkedInBy  String? // userId ที่เช็คอิน
+  // K1.1 ▸ ตั๋ว V2 (CC §B.3) · sessionId = รอบ · validFrom/validTo = ตั๋วไม่ระบุวัน (K1.2+) · entries/maxEntries = สแกน (K1.5) ◂
+  sessionId         String?
+  validFrom         DateTime?
+  validTo           DateTime?
+  maxEntries        Int       @default(1)
+  entries           Int       @default(0)
+  holderName        String?
+  transferredFromId String?
+  batchId           String?
   createdAt    DateTime              @default(now())
   updatedAt    DateTime              @updatedAt
 
   @@unique([unitId, code])
+  @@index([sessionId, status]) // K1.1
   @@index([tenantId])
   @@index([unitId, status])
   @@index([eventId, status])
   @@index([orderId])
   @@index([ticketTypeId])
+}
+
+// ───────────────────────── K1.1 ตั๋ว V2 (CC §B.3 · migration «ticket_v2») ─────────────────────────
+// 🔴 ไม่มี FK เข้า/ออกตารางใหม่ (id หลวม) · สถานะเป็น text + CHECK (ไม่มี enum ใหม่) · ตัวนับไม่มี CHECK sold ≤ quota/capacity (ตัดสินด้วยคำสั่งอะตอม quota.ts)
+// 🔴 SQL มือ (Prisma ประกาศไม่ได้ · migrate diff อาจเสนอ DROP — ชื่อที่จดไว้ที่นี่เท่านั้นที่ยอม):
+//    TicketChannelQuota_sessionId_ticketTypeId_channel_key = UNIQUE NULLS NOT DISTINCT ("sessionId", "ticketTypeId", "channel")
+//    TicketHold_expiresAt_active_idx = INDEX ("expiresAt") WHERE "status" = 'ACTIVE' (ตัวกวาด ticket.expireHolds)
+//    CHECK (อยู่ในบรรทัด CREATE TABLE IF NOT EXISTS): TicketSession_status_check · TicketSession_counters_check (sold/held/reserved/capacity ≥ 0)
+//      TicketChannelQuota_counters_check (sold/held ≥ 0) · TicketHold_status_check · TicketBatch_status_check · TicketBatch_counters_check · TicketScan_result_check
+//    ฟังก์ชัน ticket_v2_i1(tenant, unit, session, type) = สูตรตัวนับ I-1 ตัวเดียว (backfill · สร้างแถวตอนขาย · ตัวอ่าน — มติ 2.1)
+
+/// รอบของอีเวนต์ (K1.1 = 1 รอบเริ่มต้นต่ออีเวนต์ · startsAt = TicketEvent.startAt) · ตัวนับยอดรวม (ชั้นล็อก 1a)
+model TicketSession {
+  id        String    @id @default(cuid())
+  tenantId  String
+  unitId    String
+  eventId   String
+  startsAt  DateTime
+  endsAt    DateTime?
+  localDate DateTime  @db.Date // วันไทยของ startsAt
+  status    String // OPEN | CLOSED | CANCELLED
+  capacity  Int? // null = ไม่มีเพดานระดับรอบ (OQ-K2)
+  sold      Int       @default(0)
+  held      Int       @default(0)
+  reserved  Int       @default(0)
+  cutoffAt  DateTime?
+  version   Int       @default(0)
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @default(now()) @updatedAt
+
+  @@unique([eventId, startsAt])
+  @@index([tenantId, unitId, localDate])
+}
+
+/// โควตาของรอบ: (type,"*") = โควตาต่อประเภทของรอบ · (type,ch) / (null,ch) = ต่อช่องทาง (ไม่มีแถว = ไม่จำกัดชั้นนั้น) · ชั้นล็อก 1b
+model TicketChannelQuota {
+  id           String   @id @default(cuid())
+  tenantId     String
+  unitId       String
+  sessionId    String
+  ticketTypeId String? // null = ทุกประเภท
+  channel      String // "*" | ค่า SELL_CHANNELS
+  quota        Int
+  sold         Int      @default(0)
+  held         Int      @default(0)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @default(now()) @updatedAt
+
+  @@index([sessionId])
+}
+
+/// ที่ถือไว้ระหว่างจ่าย (sellable) · ชั้นล็อก 2a · lines = [{ ticketTypeId, paxTypeId, qty, rowIds }]
+model TicketHold {
+  id             String    @id @default(cuid())
+  tenantId       String
+  unitId         String
+  sessionId      String
+  orderId        String?
+  basketId       String?
+  channel        String
+  agentAccountId String?
+  lines          Json
+  qty            Int
+  purpose        String // PAYMENT (K1.1)
+  capKeyHash     String
+  requestHash    String
+  idempotencyKey String
+  status         String // ACTIVE | CONVERTED | EXPIRED | RELEASED
+  expiresAt      DateTime
+  releasedReason String?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @default(now()) @updatedAt
+
+  @@unique([tenantId, idempotencyKey])
+  @@index([orderId])
+}
+
+/// ชุดตั๋วเอเจนซี่ (K1.6 · สร้างเปล่า)
+model TicketBatch {
+  id             String    @id @default(cuid())
+  tenantId       String
+  unitId         String
+  agentAccountId String
+  ticketTypeId   String
+  sessionId      String?
+  qty            Int
+  issued         Int       @default(0)
+  returned       Int       @default(0)
+  consignment    Boolean   @default(false)
+  returnBy       DateTime?
+  status         String    @default("ACTIVE") // ACTIVE | SETTLED | VOID
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @default(now()) @updatedAt
+
+  @@index([tenantId, agentAccountId])
+}
+
+/// บันทึกการสแกน (K1.5 · สร้างเปล่า)
+model TicketScan {
+  id          String   @id @default(cuid())
+  tenantId    String
+  unitId      String
+  admissionId String
+  gateId      String
+  deviceId    String
+  scannedAt   DateTime
+  receivedAt  DateTime
+  result      String // FIRST | REENTRY | DUPLICATE | INVALID
+  createdAt   DateTime @default(now())
+
+  @@index([admissionId, scannedAt])
 }

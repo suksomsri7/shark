@@ -457,7 +457,9 @@ try {
     const t = asRec(await sf!("TRIP")) ?? {};
     const v = asRec(t.value) ?? {};
     ok(t.ok === true && v.kind === "TRIP" && ["availability", "capacityRowsOf", "reserveInTx", "hold"].every((k) => typeof v[k] === "function"), `TRIP: ${fmt(t)}`);
-    for (const k of ["HOTEL", "TICKET"]) codeR(asRec(await sf!(k)) ?? {}, "KIND_NOT_SUPPORTED", k);
+    // ORACLE-EDIT S-12 (ผู้คุม 11 ธ.ค. · K1.1): TICKET มี sellable จริงแล้ว ⇒ ok · kind TICKET · เหลือ HOTEL ที่ยังไม่รองรับ
+    codeR(asRec(await sf!("HOTEL")) ?? {}, "KIND_NOT_SUPPORTED", "HOTEL");
+    { const tk = asRec(await sf!("TICKET")) ?? {}; ok(tk.ok === true && asRec(tk.value)?.kind === "TICKET", `TICKET: ${fmt(tk)}`); }
     codeR(asRec(await (v.hold as AnyFn)({ tenantId: "x", unitId: "x", channel: "WEB", actor: { kind: "SYSTEM", job: "qc" } }, {})) ?? {}, "FORBIDDEN", "TRIP.hold"); // ORACLE-EDIT S-12 (ผู้คุม 12 พ.ย.): T0.6 สร้าง hold จริงแล้ว (SYSTEM ⇒ FORBIDDEN) — เดิมคาด stub
   });
   await st("S-13", "zod strict ใน capacity.ts + waitlist.ts · CAS ล็อกรอบด้วย FOR UPDATE ก่อน CAS hold (ลำดับ §D.5)", () => {
