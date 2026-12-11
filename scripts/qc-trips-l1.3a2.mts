@@ -10,6 +10,8 @@
 // 🔴 ไม่แตะเรือ seed ร่วม (MV-AE) · ร้าน/เรือ/สินค้าชั่วคราว slug `trips-l13a2-*` ลบใน finally (Vessel* ผ่านทางหนี GUC) · ไม่ยิงเครือข่าย · ไม่อ่าน .env · ไม่แตะ _prisma_migrations
 // รอบ r1 (ตรวจซ้ำหลังโค้ด 9a615c79f · มติรอบ 3): B-6/B-7 คาดจำนวนจากประเภทใช้ร่วมที่มีจริงในหน่วย · F-9 อ่านบรรทัดรูปตะกร้า (kind + amount.satang) · X-1 ย้ายไปเรือที่ไม่มีรหัสซ้ำ · X-4 พลิกเป็นด่าน (CABIN_TYPE_IN_USE ทั้งสองลำดับ)
 //        +PC-8 ใบเสนอ "หลังใบ" อีก 6 แบบ (ตรึงค่าหลังใบ 9a615c79f) · +Q-21 cabinTypeId null · +S-8 สินค้าไม่มีจริง NOT_FOUND · +F-11…F-15 เงินเก็บแทน (อัตราเปลี่ยน · Σ ปัดเศษ · คอมฯ · W05 · แถว M4 เดิม)
+// รอบ r2 (หลังรอบแก้เดียว bfd2441a0 · มติผู้คุม): applyCabinBasePrices สร้างเฉพาะ (ก) ประเภทเฉพาะเรือของเรือสินค้า (ข) ประเภทใช้ร่วมที่เคบินในผัง DRAFT/PUBLISHED ของเรือใช้อยู่ · อื่น ⇒ skipped NOT_ON_VESSEL
+//        B-1 B-6 B-7 พลิกตามมติ · +B-8 B-9 B-10 · MJ-1 ค่าบังคับต่อลำต่อคืนระดับหน่วย + setExtraActive (+F-16…F-19)
 // รัน: bash scripts/iso.sh bash scripts/qc-trips.sh bash scripts/with-gate-lock.sh pnpm exec tsx scripts/qc-trips-l1.3a2.mts
 //
 // ═══════════════ สัญญาชื่อ (SN) · OC-n = ใบไม่ชัด ผู้เขียนข้อสอบเลือกค่าที่ปลอดภัยที่สุด ═══════════════
@@ -317,8 +319,29 @@ try {
     for (const [k, base] of [["M", 3_890_000], ["D", 3_290_000], ["S", 2_790_000]] as const) { const id = rid(`ty${k}`); await insertRow(pool, "VesselCabinType", { id, tenantId: t, unitId: u, vesselId: vessel, code: k, name: { th: k, en: k }, basePriceMinor: o.noBase?.includes(k) ? null : base, currency: o.noBase?.includes(k) ? null : o.typeCurrency ?? "THB", photoFileIds: [], sortOrder: 0, status: "ACTIVE", updatedAt: nowD() }); types[k] = id; }
     return { vessel, types };
   };
+  const typeUa = async (id: string) => (await q<{ u: string }>(`SELECT to_char("updatedAt", 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS u FROM "VesselCabinType" WHERE id = $1`, [id]))[0]?.u ?? "";
+  /** r2: เวอร์ชันผังของเรือ (สถานะ DRAFT/PUBLISHED/RETIRED) ที่มีเคบินใช้ประเภทที่ระบุ (1 ดาดฟ้า · เคบินละ 2 เตียง) */
+  const pubSqlL = (versionId: string, eff: string) => `UPDATE "VesselDeckPlanVersion" SET status = 'PUBLISHED', "publishedAt" = now(), "effectiveFrom" = '${eff}', "berthCount" = (SELECT count(*)::int FROM "VesselBerth" b WHERE b."versionId" = '${versionId}'), "sellableBerthCount" = (SELECT count(*)::int FROM "VesselBerth" b WHERE b."versionId" = '${versionId}' AND b.sellable) WHERE id = '${versionId}'`;
+  let verSeq = 0;
+  const mkPlanWith = async (vesselId: string, typeIds: string[], status: "DRAFT" | "PUBLISHED" | "RETIRED", eff?: string): Promise<{ versionId: string; deckId: string }> => {
+    const ver = rid("ver"); const n = 10 + ++verSeq;
+    await insertRow(pool, "VesselDeckPlanVersion", { id: ver, tenantId: tA, unitId: uA, vesselId, version: n, status: "DRAFT", updatedAt: nowD() });
+    const deck = rid("dk"); await insertRow(pool, "VesselDeck", { id: deck, tenantId: tA, unitId: uA, versionId: ver, name: { th: "ดาดฟ้า", en: "Deck" }, sortOrder: 0, canvas: { mode: "GRID", cols: 12, rows: 4 }, areas: [], updatedAt: nowD() });
+    for (const t of typeIds) await addCabin(ver, deck, vesselId, t);
+    if (status !== "DRAFT") await pool.query(pubSqlL(ver, eff ?? `2027-0${1 + (verSeq % 8)}-0${1 + (verSeq % 8)}`));
+    if (status === "RETIRED") await pool.query(`UPDATE "VesselDeckPlanVersion" SET status = 'RETIRED', "retiredAt" = now() WHERE id = $1`, [ver]);
+    return { versionId: ver, deckId: deck };
+  };
+  let cabSeq = 0;
+  const addCabin = async (ver: string, deck: string, vesselId: string, typeId: string) => {
+    const ck = rid("ck"), cid = rid("cb"); const so = ++cabSeq;
+    await insertRow(pool, "VesselCabinProfile", { id: rid("pf"), tenantId: tA, unitId: uA, vesselId, cabinKey: ck, photoFileIds: [], features: {}, ensuite: true, updatedAt: nowD() });
+    await insertRow(pool, "VesselCabin", { id: cid, tenantId: tA, unitId: uA, versionId: ver, vesselId, deckId: deck, cabinKey: ck, code: `K${so}`, cabinTypeId: typeId, bedType: "BUNK", sellPerBerth: true, layout: { x: so % 10, y: 0, w: 1, h: 1 }, sortOrder: so, updatedAt: nowD() });
+    for (const [i, k] of ["BUNK_LOWER", "BUNK_UPPER"].entries()) await insertRow(pool, "VesselBerth", { id: rid("bt"), tenantId: tA, unitId: uA, versionId: ver, cabinId: cid, berthKey: rid("bk"), code: `b${i}`, sortOrder: i, sortKey: `000|${String(so).padStart(4, "0")}|0${i}`, bedKind: k, sellable: true, updatedAt: nowD() });
+  };
   const mkBareVes = async (t = tA, u = uA) => { const vessel = rid("ves"); await insertRow(pool, "Vessel", { id: vessel, tenantId: t, unitId: u, code: `B${hex(3).toUpperCase()}`.slice(0, 12), name: { th: "เรือเปล่า", en: "Bare" }, status: "ACTIVE", maxGuests: 40, photoFileIds: [], updatedAt: nowD() }); return { vessel, types: {} as Record<string, string> }; };
-  const mkType = async (o: { vesselId?: string | null; status?: string; t?: string; u?: string; base?: number | null; currency?: string }) => { const id = rid("ty"); await insertRow(pool, "VesselCabinType", { id, tenantId: o.t ?? tA, unitId: o.u ?? uA, vesselId: o.vesselId ?? null, code: `C${hex(1).toUpperCase()}`.slice(0, 4), name: { th: "ประเภท", en: "Type" }, basePriceMinor: o.base === undefined ? 1_000_000 : o.base, currency: o.base === null ? null : o.currency ?? "THB", photoFileIds: [], sortOrder: 0, status: o.status ?? "ACTIVE", updatedAt: nowD() }); return id; };
+  let typeSeq = 0; // r2: รหัสประเภทเรียงไม่ชนกันในหน่วย (เดิมสุ่ม 1 ไบต์ ⇒ ชน unique ของฟิกซ์เจอร์เอง)
+  const mkType = async (o: { vesselId?: string | null; status?: string; t?: string; u?: string; base?: number | null; currency?: string }) => { const id = rid("ty"); await insertRow(pool, "VesselCabinType", { id, tenantId: o.t ?? tA, unitId: o.u ?? uA, vesselId: o.vesselId ?? null, code: `T${(++typeSeq).toString(36).toUpperCase().padStart(3, "0")}`, name: { th: "ประเภท", en: "Type" }, basePriceMinor: o.base === undefined ? 1_000_000 : o.base, currency: o.base === null ? null : o.currency ?? "THB", photoFileIds: [], sortOrder: 0, status: o.status ?? "ACTIVE", updatedAt: nowD() }); return id; };
   type Prod = { id: string; opt: string; pt: Record<string, string>; t: string; u: string };
   const mkProd = async (o: { t?: string; u?: string; type?: string; vesselId?: string | null; currency?: string; status?: string } = {}): Promise<Prod> => {
     const t = o.t ?? tA, u = o.u ?? uA, id = rid("prd"), opt = rid("opt");
@@ -540,13 +563,15 @@ try {
   section("B", "applyCabinBasePrices (SN-3 · m7)");
   /** r1: ประเภทใช้ร่วม ACTIVE ที่มีราคาฐาน THB ของหน่วย uA (ใช้กับเรือทุกลำได้ตาม SN-3) */
   const sharedOk = async () => (await q<{ id: string }>(`SELECT id FROM "VesselCabinType" WHERE "unitId" = $1 AND "vesselId" IS NULL AND status = 'ACTIVE' AND "basePriceMinor" IS NOT NULL AND currency = 'THB'`, [uA])).map((r) => r.id);
-  await st2("B-1", "สินค้าผูกเรือ THB ไม่มีราคา ⇒ created M D S (ราคาฐาน 38,900 · 32,900 · 27,900) + ประเภทใช้ร่วม ACTIVE ของหน่วย · แถว {paxTypeId null · season null · departure null · option null}", async () => {
-    needSetup(); const v = await mkVes(); const p = await mkProd({ vesselId: v.vessel }); const sh = await mkType({ vesselId: null, base: 1_500_000 });
+  await st2("B-1", "r2 (มติ): สินค้าผูกเรือ THB ไม่มีราคา ⇒ created = ประเภทเฉพาะเรือ M D S (38,900 · 32,900 · 27,900) + ประเภทใช้ร่วมที่เคบินในผัง PUBLISHED ของเรือใช้อยู่ · ประเภทใช้ร่วมที่เรือไม่ได้ใช้ ⇒ skipped NOT_ON_VESSEL ไม่มีแถว · แถว {paxTypeId null · season null · departure null}", async () => {
+    needSetup(); const v = await mkVes(); const p = await mkProd({ vesselId: v.vessel }); const shU = await mkType({ vesselId: null, base: 1_500_000 }), shN = await mkType({ vesselId: null, base: 1_600_000 });
+    await mkPlanWith(v.vessel, [shU], "PUBLISHED");
     const r = okR(await apply(OA(), { unitId: uA, productId: p.id }), "apply");
-    ok([v.types.M, v.types.D, v.types.S, sh].every((x) => createdIds(r).includes(x ?? "")), `created ${fmt(r.created)}`);
+    eq(sorted(createdIds(r)), sorted([v.types.M, v.types.D, v.types.S, shU].map(String)), `created ${fmt(r.created)}`);
+    ok(skippedOf(r).includes(`${shN}:NOT_ON_VESSEL`), `skipped ${fmt(r.skipped)}`);
     const rows = await pricesOf(p.id); const amt = (c: string | undefined) => rows.find((x) => x.c === c)?.a;
-    eq([amt(v.types.M), amt(v.types.D), amt(v.types.S), amt(sh)], [3_890_000, 3_290_000, 2_790_000, 1_500_000], "ราคา");
-    eq(rows.filter((x) => [v.types.M, v.types.D, v.types.S, sh].includes(String(x.c))).every((x) => x.p === null && x.s === null && x.d === null), true, "มิติ");
+    eq([amt(v.types.M), amt(v.types.D), amt(v.types.S), amt(shU), amt(shN)], [3_890_000, 3_290_000, 2_790_000, 1_500_000, undefined], "ราคา");
+    eq(rows.every((x) => x.p === null && x.s === null && x.d === null), true, "มิติ");
   });
   await st2("B-2", "รันซ้ำ ⇒ created [] · skipped ทุกประเภท EXISTS · ไม่มีแถวเพิ่ม · m7: เคบินที่มีแถว ADULT อยู่แล้ว (ราคาที่ร้านแก้) ⇒ EXISTS ไม่ทับ", async () => {
     needSetup(); const v = await mkVes(); const p = await mkProd({ vesselId: v.vessel });
@@ -586,15 +611,34 @@ try {
     const b = await blocker(`SELECT id FROM "TripProduct" WHERE id = $1 FOR UPDATE`, [p.id]); let rs: Rec[] = [];
     try { const pa = apply(OA(), { unitId: uA, productId: p.id }), pb = apply(cx("price"), { unitId: uA, productId: p.id }); await mustWait(b, 1); await release(b); rs = await withTimeout(Promise.all([pa, pb]), 30_000, "แข่ง"); } finally { await release(b); }
     ok(!/40P01|deadlock/i.test(JSON.stringify(rs)), `40P01 ${fmt(rs)}`);
-    const all = rs.flatMap(createdIds); const want = 3 + (await sharedOk()).length; // r1: ประเภทใช้ร่วมที่ใช้ได้ของหน่วย (ค้างจากข้ออื่น) นับด้วย
-    eq([all.length, new Set(all).size], [want, want], `created ${fmt(rs)}`);
+    const all = rs.flatMap(createdIds); // r2 (มติ): ประเภทใช้ร่วมที่เรือไม่ได้ใช้ไม่ถูกสร้าง ⇒ M D S เท่านั้น
+    eq(sorted(all), sorted([v.types.M, v.types.D, v.types.S].map(String)), `created ${fmt(rs)}`);
     eq((await q(`SELECT "cabinTypeId" FROM "TripPrice" WHERE "productId" = $1 GROUP BY "cabinTypeId", "seasonId" HAVING count(*) > 1`, [p.id])).length, 0, "แถวซ้ำ");
   });
   await st2("B-7", "audit trips.price.set ต่อแถวที่สร้าง (after มี cabinTypeId) · ไม่มี audit ของแถวที่ข้าม", async () => {
     needSetup(); const v = await mkVes(tA, uA, { noBase: ["M"] }); const p = await mkProd({ vesselId: v.vessel });
     const r = okR(await apply(OA(), { unitId: uA, productId: p.id }), "apply"); const rows = await pricesOf(p.id);
     const au = await q<Rec>(`SELECT "targetId" FROM "AuditLog" WHERE "tenantId" = $1 AND action = 'trips.price.set' AND "targetId" = ANY($2::text[])`, [tA, rows.map((x) => String(x.id))]);
-    const want = 2 + (await sharedOk()).length; eq([au.length, rows.length, createdIds(r).length], [rows.length, want, want], "audit ต่อแถว");
+    eq([au.length, rows.length, sorted(createdIds(r))], [2, 2, sorted([v.types.D, v.types.S].map(String))], "audit ต่อแถว (r2: D S เท่านั้น)");
+  });
+  await st2("B-8", "r2 ประเภทใช้ร่วมที่อยู่เฉพาะในเวอร์ชัน RETIRED ⇒ skipped NOT_ON_VESSEL · ใช้ในร่าง (DRAFT) ⇒ created", async () => {
+    needSetup(); const v = await mkVes(); const p = await mkProd({ vesselId: v.vessel }); const shR = await mkType({ vesselId: null }), shD = await mkType({ vesselId: null });
+    await mkPlanWith(v.vessel, [shR], "RETIRED"); await mkPlanWith(v.vessel, [shD], "DRAFT");
+    const r = okR(await apply(OA(), { unitId: uA, productId: p.id }), "apply");
+    eq([skippedOf(r).includes(`${shR}:NOT_ON_VESSEL`), createdIds(r).includes(shD), (await pricesOf(p.id)).some((x) => x.c === shR)], [true, true, false], `ผล ${fmt(r)}`);
+  });
+  await st2("B-9", "r2 เพิ่มเคบินประเภทใช้ร่วมใหม่ในผังร่างแล้วกดซ้ำ ⇒ created เฉพาะประเภทใหม่ · ของเดิม EXISTS", async () => {
+    needSetup(); const v = await mkVes(); const p = await mkProd({ vesselId: v.vessel }); const sh1 = await mkType({ vesselId: null }), sh2 = await mkType({ vesselId: null });
+    const d = await mkPlanWith(v.vessel, [sh1], "DRAFT");
+    okR(await apply(OA(), { unitId: uA, productId: p.id }), "ครั้งแรก");
+    await addCabin(d.versionId, d.deckId, v.vessel, sh2);
+    const r = okR(await apply(OA(), { unitId: uA, productId: p.id }), "ครั้งที่สอง");
+    eq([createdIds(r), skippedOf(r).includes(`${sh1}:EXISTS`)], [[sh2], true], `ผล ${fmt(r)}`);
+  });
+  await st2("B-10", "r2 หลังประเภทใช้ร่วมถูกข้าม (NOT_ON_VESSEL) ⇒ updateCabinType ย้ายประเภทนั้นไปเป็นเฉพาะเรือลำอื่นได้ (ไม่ติด CABIN_TYPE_IN_USE)", async () => {
+    needSetup(); const v = await mkVes(), w = await mkBareVes(); const p = await mkProd({ vesselId: v.vessel }); const sh = await mkType({ vesselId: null });
+    ok(skippedOf(okR(await apply(OA(), { unitId: uA, productId: p.id }), "apply")).includes(`${sh}:NOT_ON_VESSEL`), "ไม่ถูกข้าม");
+    okR(R(await (VES?.updateCabinType as AnyFn)(OA(), { unitId: uA, cabinTypeId: sh, expectedUpdatedAt: await typeUa(sh), vesselId: w.vessel })), "ย้าย");
   });
   groupLine("B");
 
@@ -704,11 +748,35 @@ try {
     const w = (r: Rec) => asArr(R(r.value).warnings).map((x) => String(x.code)).join(",") || "-";
     INFO.push(`F-15: W05 สินค้า [${w(prod)}] · ระดับหน่วย [${w(unit)}] (ผล ${String(prod.ok)}/${String(unit.ok)})`);
   });
+  const unitExtra = (o: Rec = {}): Rec => ({ unitId: uA, productId: null, kind: "OTHER", basis: "PER_BOOKING", mandatory: true, priceMinor: 100_000, name: { th: "ค่าระดับหน่วย" }, ...o });
+  const setActive = (id: string, active: boolean) => prodCall("setExtraActive", OA(), { unitId: uA, extraId: id, active });
+  const unitExtras = async () => n1(`SELECT count(*)::int AS n FROM "TripExtra" WHERE "unitId" = $1 AND "productId" IS NULL AND basis = 'PER_BOAT_NIGHT' AND mandatory`, [uA]);
+  await st2("F-16", "r2 MJ-1 ระดับหน่วย: createExtra (productId null) mandatory + PER_BOAT_NIGHT ⇒ ล้ม ไม่เขียน · updateExtra รายการระดับหน่วยเป็นคู่นี้ ⇒ ล้ม ไม่เปลี่ยน", async () => {
+    needSetup(); const n0 = await unitExtras();
+    const r = await prodCall("createExtra", OA(), unitExtra({ basis: "PER_BOAT_NIGHT" })); ok(r.ok === false, `สร้างได้: ${fmt(r)}`); eq(await unitExtras(), n0, "ไม่เขียน");
+    const id = String(okR(await prodCall("createExtra", OA(), unitExtra()), "รายการปกติ").id);
+    ok((await prodCall("updateExtra", OA(), { unitId: uA, extraId: id, basis: "PER_BOAT_NIGHT" })).ok === false, "แก้เป็นคู่ต้องห้ามได้"); eq((await extraRow(id)).basis, "PER_BOOKING", "ไม่เปลี่ยน");
+  });
+  await st2("F-17", "r2 setExtraActive(true) บนแถว mandatory + PER_BOAT_NIGHT ที่ปิดอยู่ (ระดับหน่วย · ของสินค้า LIVEABOARD — สร้างตรงฐาน) ⇒ ล้ม แถวยังปิด · setExtraActive(false) บนแถวแบบนี้ที่เปิดอยู่ ⇒ ok", async () => {
+    needSetup(); const p = await mkProd();
+    const mkRaw = async (productId: string | null, active: boolean) => { const id = rid("ex"); await insertRow(pool, "TripExtra", { id, tenantId: tA, unitId: uA, productId, kind: "OTHER", basis: "PER_BOAT_NIGHT", mandatory: true, priceMinor: 100_000, currency: "THB", commissionable: false, discountable: false, passThrough: false, taxKind: "VAT7", name: JSON.stringify({ th: "ค่าจอดเรือ" }), active, sortOrder: 1, updatedAt: nowD() }); return id; };
+    const act = async (id: string) => (await q<{ a: boolean }>(`SELECT active AS a FROM "TripExtra" WHERE id = $1`, [id]))[0]?.a;
+    for (const [n, pid] of [["ระดับหน่วย", null], ["สินค้า LIVEABOARD", p.id]] as const) { const id = await mkRaw(pid, false); ok((await setActive(id, true)).ok === false, `${n}: เปิดได้`); eq(await act(id), false, `${n}: ยังปิด`); }
+    const on = await mkRaw(null, true); okR(await setActive(on, false), "ปิด"); eq(await act(on), false, "ปิดแล้ว");
+  });
+  await st("F-18", "r2 ทัวร์ธรรมดา/ระดับหน่วยไม่กระทบ: รายการระดับหน่วยที่ไม่ใช่คู่ต้องห้าม สร้าง/แก้/ปิด/เปิดได้ · PER_BOAT_NIGHT ไม่บังคับ (ระดับหน่วย) สร้างได้", async () => {
+    needSetup(); const id = String(okR(await prodCall("createExtra", OA(), unitExtra({ mandatory: false, kind: "EQUIPMENT" })), "สร้าง").id);
+    okR(await prodCall("updateExtra", OA(), { unitId: uA, extraId: id, priceMinor: 120_000 }), "แก้"); okR(await setActive(id, false), "ปิด"); okR(await setActive(id, true), "เปิด");
+    okR(await prodCall("createExtra", OA(), unitExtra({ mandatory: false, basis: "PER_BOAT_NIGHT" })), "PER_BOAT_NIGHT ไม่บังคับ");
+  });
+  await st("F-19", "r2 ผลคิดราคาของแถว mandatory + PER_BOAT_NIGHT เดิม (ตัวคิดล้วน) ไม่เปลี่ยน: qty = คืน (3) · 300,000 สตางค์ (เท่าผลรอบ r1 F-11) · PC-8 ค่าหลังใบเดิม", () => {
+    const v = resolveRaw(mk({ productType: "LIVEABOARD", extras: [{ id: "x_bn", kind: "OTHER", basis: "PER_BOAT_NIGHT", mandatory: true, priceMinor: 100_000, paxPrices: null, currency: "THB", commissionable: false, discountable: false, passThrough: false, taxKind: "VAT7", label: "ค่าจอดเรือ" }], days: 4, nights: 3 }));
+    const i = asArr(R(v.value).items).find((x) => x.itemRef === "extra:x_bn") ?? {}; eq([i.qty, i.amountSatang], [3, 300_000], "บรรทัด");
+  });
   groupLine("F");
 
   // ═══════════════ X พร้อมกัน ═══════════════
   section("X", "สองการเชื่อมต่อจริง + ผู้รอล็อก: setPrice ∥ updateCabinType / setCabinTypeStatus / setProductVessel · ราคาใหม่ ∥ ใบเสนอเดิม");
-  const typeUa = async (id: string) => (await q<{ u: string }>(`SELECT to_char("updatedAt", 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS u FROM "VesselCabinType" WHERE id = $1`, [id]))[0]?.u ?? "";
   const priceRowsOtherVessel = async (productId: string) => n1(`SELECT count(*)::int AS n FROM "TripPrice" pr JOIN "TripProduct" p ON p.id = pr."productId" JOIN "VesselCabinType" t ON t.id = pr."cabinTypeId" WHERE p.id = $1 AND t."vesselId" IS NOT NULL AND t."vesselId" IS DISTINCT FROM p."vesselId"`, [productId]);
   await st2("X-1", "P1 setPrice ∥ ย้ายประเภทไปเรือลำอื่น (ตัวขวางถือแถวประเภท FOR UPDATE แบบ updateCabinType แล้วเปลี่ยน vesselId ⇒ COMMIT) ⇒ setPrice รอ (ผู้รอ ≥ 1) แล้วได้ CABIN_TYPE_OTHER_VESSEL · ไม่มีแถวราคาชี้ประเภทของเรือลำอื่น · ไม่มี 40P01", async () => {
     needSetup(); const v = await mkVes(), w = await mkBareVes(); const p = await mkProd({ vesselId: v.vessel }); // r1: เรือปลายทางไม่มีรหัส S (ไม่ชน unique ของตัวขวางเอง)
