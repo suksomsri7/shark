@@ -263,13 +263,12 @@ export async function setPrice(ctx: SellCtx, input: unknown): Promise<SellResult
   const p = parse(SET_PRICE, input);
   if (isFail(p)) return p;
   if ((p.bookFrom && p.bookTo && p.bookTo < p.bookFrom) || (p.travelFrom && p.travelTo && p.travelTo < p.travelFrom)) return reasonFail("VALIDATION", "BAD_RANGE");
-  // ตารางเคบิน (L1.1) ยังไม่มีในรุ่นนี้ ⇒ ตรวจเจ้าของไม่ได้ ⇒ ปฏิเสธ (มติ r2 ข้อ 12)
-  if (p.cabinTypeId) return reasonFail("VALIDATION", "CABIN_NOT_AVAILABLE");
   const t3 = await resolveSetting({ tenantId: g.tenantId }, "trips.general.currencies", { unitId: g.unitId, productId: p.productId }, g.now).catch(() => null);
   const allowed = Array.isArray(t3?.value) ? (t3.value as unknown[]) : [];
   try {
   return await run(g, async (t) => {
     const prod = await assertProductSellableInTx(t, { tenantId: g.tenantId, unitId: g.unitId, productId: p.productId, optionId: p.optionId ?? null });
+    if (p.cabinTypeId) await assertCabinTypeForProductTx(t, g, prod.id, p.cabinTypeId);
     if (p.currency !== prod.currency || (p.currency !== "THB" && prod.productType !== "LIVEABOARD") || !allowed.includes(p.currency)) {
       throw new PricingAbort("CURRENCY_NOT_ALLOWED", "CURRENCY", "ราคาต้องใช้สกุลเงินเดียวกับสินค้า (ทัวร์และสถานที่ใช้บาท)");
     }
@@ -311,6 +310,28 @@ export async function setPrice(ctx: SellCtx, input: unknown): Promise<SellResult
     if (isUnique(e)) return reasonFail("STATE_CONFLICT", "PRICE_CONFLICT");
     throw e;
   }
+}
+
+/**
+ * TRIPS L1.3 a2 ▸ ราคาเคบิน (ใบ §3.1 · SN-2): ใช้ได้เฉพาะสินค้าที่ผูกเรือ (vesselId อ่านใต้ล็อก FOR SHARE ของสินค้าที่ผู้เรียกถืออยู่)
+ * ประเภทเคบิน: ของร้าน/หน่วยเดียวกัน (ไม่พบ ⇒ NOT_FOUND) · ล็อกแถว FOR SHARE (ชนกับ updateCabinType/setCabinTypeStatus ที่ FOR UPDATE ⇒ เรียงกัน · P1)
+ * แล้วตรวจค่าที่ล็อกได้: ไม่ ACTIVE ⇒ CABIN_TYPE_ARCHIVED · เฉพาะเรือลำอื่น ⇒ CABIN_TYPE_OTHER_VESSEL · ใช้ร่วม (vesselId null) หรือของเรือสินค้า ⇒ ผ่าน ◂
+ */
+async function assertCabinTypeForProductTx(t: Tx, g: Gate, productId: string, cabinTypeId: string): Promise<void> {
+  const prod = await t.$queryRaw<{ vesselId: string | null }[]>`
+    SELECT "vesselId" FROM "TripProduct" WHERE "id" = ${productId} AND "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId}`;
+  const vesselId = prod[0]?.vesselId ?? null;
+  if (vesselId === null) {
+    throw new PricingAbort("VALIDATION", "CABIN_NOT_AVAILABLE", "ราคาแยกตามเคบินใช้ได้เฉพาะทริป Liveaboard ที่ผูกเรือแล้ว — ผูกเรือกับสินค้านี้ก่อน");
+  }
+  const rows = await t.$queryRaw<{ vesselId: string | null; status: string }[]>`
+    SELECT "vesselId", "status" FROM "VesselCabinType"
+    WHERE "id" = ${cabinTypeId} AND "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId}
+    FOR SHARE`;
+  const ct = rows[0];
+  if (!ct) throw new PricingAbort("NOT_FOUND", "NOT_FOUND", "ไม่พบรายการนี้ในหน่วยที่เลือก");
+  if (ct.status !== "ACTIVE") throw new PricingAbort("VALIDATION", "CABIN_TYPE_ARCHIVED");
+  if (ct.vesselId !== null && ct.vesselId !== vesselId) throw new PricingAbort("VALIDATION", "CABIN_TYPE_OTHER_VESSEL");
 }
 
 /** ลบแถวราคา (ช่องคีย์ต้องใช้ซ้ำได้ · การจองเดิมอยู่ใน snapshot) — เหตุผล ≥ 10 ตัวอักษร + audit ค่าก่อนลบ */

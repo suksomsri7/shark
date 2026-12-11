@@ -641,9 +641,11 @@ export async function updateProduct(ctx: Ctx, input: unknown): Res<{ id: string 
       let extrasChanged: number | undefined;
       if (after.currency !== undefined) {
         // ราคาคงตัวเลขเดิม (ร้านทบทวนเอง) — เปลี่ยนเฉพาะสกุลของรายการเสริมของสินค้านี้ทุกตัว (รวมที่ปิดใช้)
+        // TRIPS L1.3 a2 ▸ OQ10: Liveaboard สกุลใหม่ ≠ THB ⇒ เงินเก็บแทนเป็นบาทคงสกุล THB (ไม่ลากตาม) ◂
+        const keepThbPass = cur.productType === "LIVEABOARD" && after.currency !== "THB";
         extrasChanged = (
           await tx.tripExtra.updateMany({
-            where: { tenantId: g.tenantId, unitId: g.unitId, productId: cur.id, currency: { not: after.currency } },
+            where: { tenantId: g.tenantId, unitId: g.unitId, productId: cur.id, currency: { not: after.currency }, ...(keepThbPass ? { NOT: { passThrough: true, currency: "THB" } } : {}) },
             data: { currency: after.currency },
           })
         ).count;
@@ -1229,6 +1231,20 @@ async function unitExtraCurrency(g: Gate, currency: string | undefined): Promise
   return allowed.includes(currency) ? currency : fail("CURRENCY_NOT_ALLOWED");
 }
 
+// TRIPS L1.3 a2 ▸ ค่าบังคับ Liveaboard (มติ M4 · m3 · OQ10) ◂
+const BOAT_NIGHT_MSG = "ค่าต่อลำต่อคืนตั้งเป็นค่าบังคับไม่ได้ — ลงเป็นต้นทุนของรอบแทน (เหตุ: BOAT_NIGHT_PER_BOOKING)";
+/**
+ * M4 (+ รอบแก้ MJ-1): mandatory + PER_BOAT_NIGHT บนรายการของสินค้า LIVEABOARD หรือรายการระดับหน่วย (`productType` null — ตัวโหลดราคาใช้กับทุกสินค้ารวม Liveaboard) ⇒ ปฏิเสธ
+ * (ค่าจอดเรือต่อลำ = ต้นทุนรอบ T1.7 ไม่เก็บจากลูกค้ารายการจอง) · ไม่แตะตัวคิดราคาของแถวเดิม
+ */
+function boatNightMandatory(productType: string | null, mandatory: boolean, basis: string): boolean {
+  return (productType === null || productType === "LIVEABOARD") && mandatory && basis === "PER_BOAT_NIGHT";
+}
+/** OQ10: รายการเสริมของสินค้า LIVEABOARD สกุล ≠ THB ใช้สกุล THB ได้เฉพาะเงินเก็บแทน (passThrough) */
+function thbPassThroughOk(lp: { productType: string; currency: string }, currency: string | undefined, passThrough: boolean): boolean {
+  return lp.productType === "LIVEABOARD" && lp.currency !== "THB" && currency === "THB" && passThrough;
+}
+
 export async function createExtra(ctx: Ctx, input: unknown): Res<{ id: string }> {
   const g = await gate(ctx, input, "edit");
   if (isFail(g)) return g;
@@ -1241,6 +1257,7 @@ export async function createExtra(ctx: Ctx, input: unknown): Res<{ id: string }>
   }
   const lf = await checkLocales(g, p.name, p.note);
   if (lf) return lf;
+  if (productId === null && boatNightMandatory(null, p.mandatory, p.basis)) return fail("INVALID_INPUT", { message: BOAT_NIGHT_MSG }); // TRIPS L1.3 a2 ▸ MJ-1 (ก) ◂
   const unitCurrency = productId === null ? await unitExtraCurrency(g, p.currency) : null;
   if (isFail(unitCurrency)) return unitCurrency;
   const lines = await readT44(g.tenantId, productId ? { unitId: g.unitId, productId } : { unitId: g.unitId });
@@ -1252,8 +1269,11 @@ export async function createExtra(ctx: Ctx, input: unknown): Res<{ id: string }>
     if (productId !== null) {
       const lp = await lockProduct(tx, g, productId);
       if (!lp) return fail("NOT_FOUND");
-      if (p.currency !== undefined && p.currency !== lp.currency) return fail("CURRENCY_MISMATCH");
-      currency = lp.currency;
+      // TRIPS L1.3 a2 ▸ M4: ค่าต่อลำต่อคืนเป็นค่าบังคับของ Liveaboard ไม่ได้ · OQ10: เงินเก็บแทนเป็นบาทบน Liveaboard สกุลอื่นได้ ◂
+      if (boatNightMandatory(lp.productType, p.mandatory, p.basis)) return fail("INVALID_INPUT", { message: BOAT_NIGHT_MSG });
+      const thbPass = thbPassThroughOk(lp, p.currency, flags.passThrough);
+      if (p.currency !== undefined && p.currency !== lp.currency && !thbPass) return fail("CURRENCY_MISMATCH");
+      currency = thbPass ? "THB" : lp.currency;
       if (pp !== null) {
         const f = await checkPaxPrices(tx, g, productId, pp);
         if (f) return f;
@@ -1312,21 +1332,33 @@ export async function updateExtra(ctx: Ctx, input: unknown): Res<{ id: string }>
   // r2 ▸ ล็อกแถวสินค้า (ถ้าเป็นรายการของสินค้า) แล้วอ่านรายการ+สกุลสินค้าภายในธุรกรรม ◂
   return lockedTx(g, async (tx): Promise<Ok<{ id: string }> | Fail> => {
     let productCurrency: string | null = null;
+    let lpRow: LockedProduct | null = null;
     if (productId !== null) {
       const lp = await lockProduct(tx, g, productId);
       if (!lp) return fail("NOT_FOUND");
       productCurrency = lp.currency;
+      lpRow = lp;
     }
     const cur = await tx.tripExtra.findFirst({ where: { id: pre.id, tenantId: g.tenantId, unitId: g.unitId } });
     if (!cur) return fail("NOT_FOUND");
+    // TRIPS L1.3 a2 ▸ M4 (เฉพาะคำขอที่แตะ basis/mandatory) · m3/OQ10: สกุลของรายการหลังแก้ต้องเท่าสินค้า หรือเป็นบาทเก็บแทนบน Liveaboard สกุลอื่น ◂
+    // MJ-1 (ก)(ค): ระดับหน่วยด้วย · แถวเดิมที่ผิดอยู่แล้วแก้ช่องอื่นได้ (ไม่บังคับย้อนหลัง) แต่คำขอที่แตะ basis/mandatory แล้วผลผิดกติกา ⇒ ปฏิเสธ
+    if ((productId === null || lpRow) && (p.basis !== undefined || p.mandatory !== undefined) && boatNightMandatory(lpRow ? lpRow.productType : null, p.mandatory ?? cur.mandatory, p.basis ?? cur.basis)) {
+      return fail("INVALID_INPUT", { message: BOAT_NIGHT_MSG });
+    }
+    const nextPass = p.passThrough ?? cur.passThrough;
     let currency: string | undefined;
     if (p.currency !== undefined) {
       if (productCurrency !== null) {
-        if (p.currency !== productCurrency) return fail("CURRENCY_MISMATCH");
-        currency = productCurrency;
+        if (p.currency !== productCurrency && !(lpRow && thbPassThroughOk(lpRow, p.currency, nextPass))) return fail("CURRENCY_MISMATCH");
+        currency = p.currency;
       } else {
         currency = unitCurrency ?? undefined;
       }
+    }
+    if (lpRow && productCurrency !== null) {
+      const nextCurrency = currency ?? cur.currency;
+      if (nextCurrency !== productCurrency && !thbPassThroughOk(lpRow, nextCurrency, nextPass)) return fail("CURRENCY_MISMATCH");
     }
     const flags = resolveFlags(p, {
       passThrough: cur.passThrough,
@@ -1384,9 +1416,14 @@ export async function setExtraActive(ctx: Ctx, input: unknown): Res<{ id: string
   if (isFail(g)) return g;
   const p = parse(SET_EXTRA_ACTIVE, input);
   if (isFail(p)) return p;
-  const cur = await g.db.tripExtra.findFirst({ where: { id: p.extraId }, select: { id: true, active: true } });
+  const cur = await g.db.tripExtra.findFirst({ where: { id: p.extraId }, select: { id: true, active: true, productId: true, mandatory: true, basis: true } });
   if (!cur) return fail("NOT_FOUND");
   if (cur.active === p.active) return { ok: true, id: cur.id };
+  // TRIPS L1.3 a2 ▸ MJ-1 (ข): เปิดใช้แถว mandatory + PER_BOAT_NIGHT (ระดับหน่วย หรือของสินค้า LIVEABOARD) ⇒ ปฏิเสธก่อนเปิด · ปิดใช้ได้เสมอ ◂
+  if (p.active && cur.mandatory && cur.basis === "PER_BOAT_NIGHT") {
+    const owner = cur.productId === null ? null : await g.db.tripProduct.findFirst({ where: { id: cur.productId }, select: { productType: true } });
+    if (boatNightMandatory(owner ? owner.productType : null, cur.mandatory, cur.basis)) return fail("INVALID_INPUT", { message: BOAT_NIGHT_MSG });
+  }
   await inTx(g, async (tx) => {
     await tx.tripExtra.updateMany({ where: { id: cur.id, tenantId: g.tenantId, unitId: g.unitId }, data: { active: p.active } });
     await audit(tx, g, "trips.extra.activate", "TripExtra", cur.id, { active: cur.active }, { active: p.active });

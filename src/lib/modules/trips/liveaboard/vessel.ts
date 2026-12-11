@@ -773,6 +773,16 @@ export async function updateCabinType(ctx: VCtx, input: unknown): Promise<{ ok: 
     if (nextVessel !== cur.vesselId) {
       const used = await tx.$queryRaw<{ id: string }[]>`SELECT "id" FROM "VesselCabin" WHERE "tenantId" = ${g.tenantId} AND "cabinTypeId" = ${cur.id} LIMIT 1`;
       if (used.length) return vesselFail("CABIN_TYPE_IN_USE");
+      // TRIPS L1.3 a2 ▸ มติผู้คุมรอบ 3 ข้อ 1 (P1 ลำดับกลับ): ย้ายไปเป็นประเภทเฉพาะเรือ ขณะที่มีราคาเคบินของสินค้าที่ผูกเรือลำอื่น ⇒ CABIN_TYPE_IN_USE
+      //   (ตรวจใต้ล็อกแถวประเภท FOR UPDATE ข้างบน · setPrice ล็อกประเภท FOR SHARE ⇒ สองทางเรียงกัน) ◂
+      if (nextVessel !== null) {
+        const priced = await tx.$queryRaw<{ id: string }[]>`
+          SELECT pr."id" FROM "TripPrice" pr
+          JOIN "TripProduct" p ON p."id" = pr."productId" AND p."tenantId" = pr."tenantId" AND p."unitId" = pr."unitId"
+          WHERE pr."tenantId" = ${g.tenantId} AND pr."unitId" = ${g.unitId} AND pr."cabinTypeId" = ${cur.id}
+            AND p."vesselId" IS NOT NULL AND p."vesselId" <> ${nextVessel} LIMIT 1`;
+        if (priced.length) return vesselFail("CABIN_TYPE_IN_USE", "ประเภทเคบินนี้มีราคาตั้งไว้ในทริปของเรือลำอื่น — ลบราคาเคบินนั้นก่อนย้ายประเภทไปเป็นของเรือลำนี้");
+      }
     }
     if (nextVessel !== cur.vesselId || nextCode !== cur.code) {
       // mn-8 + รอบแก้ b (M2): เงื่อนไขเดียวกับ createCabinType — เฉพาะเรือ ↔ ใช้ร่วม ห้ามรหัสซ้ำทั้งสองทาง (เปลี่ยนเป็นใช้ร่วมแล้วชนประเภทเฉพาะเรือใด ⇒ ซ้ำ) · ไม่นับแถวตัวเอง
