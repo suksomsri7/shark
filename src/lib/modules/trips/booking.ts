@@ -937,13 +937,13 @@ async function confirmTx(tx: Tx, c: Ctx, sc: SellCtx, P: PreparedConfirm, mode: 
     }
     const isBerth = (l: (typeof P.lines)[number]) => berthOf.has(l.holdId ?? "");
     await reserveHoldsInTx(tx, sc, P.lines.filter((l) => !isBerth(l)).map((l) => ({ departureId: l.departureId, qty: l.seats })), P.policies, null);
-    const pre = new Map<string, { holdId: string; unitIds: string[] }>();
+    const pre = new Map<string, { holdId: string; unitIds: string[]; cabinTypeId: string | null }>();
     for (const l of P.lines.filter(isBerth).sort((a, b) => byStr(a.departureId, b.departureId))) {
       const unitIds = berthOf.get(l.holdId ?? "") ?? [];
       const hid = newId("th_");
       const r = await holdBerthsForBasketInTx(tx, sc, { departureId: l.departureId, unitIds, holdId: hid });
       if (!r.ok) throw new BookingAbort(r.code, r.details);
-      pre.set(l.holdId ?? "", { holdId: hid, unitIds });
+      pre.set(l.holdId ?? "", { holdId: hid, unitIds, cabinTypeId: r.value.cabinTypeId });
     }
     holdIds = [];
     for (const l of P.lines) {
