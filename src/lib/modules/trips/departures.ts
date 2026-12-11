@@ -40,6 +40,9 @@ import {
 import { TripProductNotSellableError, assertProductSellableInTx } from "./products";
 import { quotaOnlyOf, releaseDepartureQuotaTx, type QuotaOnlyDetails, type ReleaseAllotmentsValue } from "./quota"; // TRIPS A1.4a1 ▸ ยกเลิกรอบที่มีแต่โควตา (ใบ A1.4 §1.7 · H1) ◂
 import { logOps } from "@/lib/core/ops"; // TRIPS A1.4a1 ▸ J1: INTEGRITY ตอนคืนโควตา ⇒ ops ERROR หลัง rollback ◂
+// TRIPS L1.3a1 ▸ รอบ Liveaboard โหมดเตียง (ใบ L1.3 §2.2 · มติ M1 m1 · รอบ 2 ข้อ 3–4) ◂
+import { effectiveVersionOf, type NewUnitRow } from "./liveaboard/deckplan-core";
+import { berthUnitsOf, insertTripUnitsTx, lockBerthVesselTx, planRowsMany, productVesselIdTx, type BerthVessel } from "./liveaboard/trips";
 import {
   ID,
   INT4_MAX,
@@ -294,6 +297,8 @@ type NewDeparture = {
   capacity: number;
   minPax: number | null;
   cutoffAt: Date;
+  /** TRIPS L1.3a1 ▸ โหมดเตียง: เรือของสินค้า + ผังที่มีผล ณ localDate (ไม่ส่ง = รอบนับที่นั่งเดิม · data เดิมทุกคีย์) ◂ */
+  berth?: { vesselId: string; deckPlanVersionId: string };
 };
 /** INSERT รอบใต้ SAVEPOINT · ชน unique (NND · scheduleId+localDate) ⇒ { duplicateOf } (id รอบที่ชน ถ้าอ่านได้ · ไม่ล้ม tx) */
 async function insertDepartureTx(tx: Tx, g: Gate, d: NewDeparture): Promise<{ id: string } | { duplicateOf: string | null }> {
@@ -319,6 +324,7 @@ async function insertDepartureTx(tx: Tx, g: Gate, d: NewDeparture): Promise<{ id
         capacity: d.capacity,
         minPax: d.minPax,
         cutoffAt: d.cutoffAt,
+        ...(d.berth ? { vesselId: d.berth.vesselId, deckPlanVersionId: d.berth.deckPlanVersionId } : {}),
       },
       select: { id: true },
     }),
@@ -682,7 +688,8 @@ export type MaterializeConflict = {
   localDate: string;
   resourceId: string | null;
   departureId: string | null;
-  reason: "RESOURCE_CLASH" | "RESOURCE_INACTIVE" | "DUPLICATE_DEPARTURE";
+  // TRIPS L1.3a1 ▸ กฎซ้ำของสินค้าที่ผูกเรือ: วันไม่มีผังมีผล · ขั้นต่ำเกินเตียงขายได้ · เรือที่ผูกไม่อยู่ในหน่วยนี้ (ข้อมูลผิด · รอบ 2 ข้อ 3) ◂
+  reason: "RESOURCE_CLASH" | "RESOURCE_INACTIVE" | "DUPLICATE_DEPARTURE" | "NO_DECKPLAN" | "MIN_OVER_CAPACITY" | "VESSEL_NOT_FOUND";
 };
 export type MaterializeResult = {
   ok: true;
@@ -783,8 +790,20 @@ async function materializeChunkTx(
   g: Gate,
   c: { scheduleId: string; productId: string; optionId: string; from: string; to: string; now: Date; pol: Policy },
 ): Promise<{ created: string[]; conflicts: MaterializeConflict[] } | DepartureFail> {
+  // TRIPS L1.3a1 ▸ โหมดตัดสินจาก vesselId (อ่านไม่ล็อก) · ผูกเรือ ⇒ (V) Vessel FOR SHARE ก่อนล็อกสินค้า · เรือไม่อยู่ในหน่วย ⇒ conflict ต่อวัน ◂
+  const bound = (await productVesselIdTx(tx, g, c.productId)) ?? null;
+  let berth: BerthVessel | null = null;
+  let vesselMissing = false;
+  if (bound) {
+    const b = await lockBerthVesselTx(tx, g, bound);
+    if (isFail(b)) {
+      if (b.code !== "NOT_FOUND") return b;
+      vesselMissing = true;
+    } else berth = b;
+  }
   const opt = await sellableOptionInTx(tx, g, c.productId, c.optionId);
   if (isFail(opt)) return opt;
+  if (((await productVesselIdTx(tx, g, c.productId)) ?? null) !== bound) return failOf("BUSY"); // M1: เรือของสินค้าเปลี่ยนระหว่างล็อก ⇒ ทั้งช่วง
   const dur = durationOf(undefined, opt);
   if (typeof dur !== "number") return dur;
   const s = await lockSchedule(tx, g, c.scheduleId);
@@ -793,7 +812,8 @@ async function materializeChunkTx(
   if (s.productId !== c.productId || s.optionId !== c.optionId) return failOf("BUSY");
   const shape = shapeOf(s);
   if (!shape) return failOf("INVALID_INPUT", "กฎผิดรูป");
-  const resourceIds = sortedIds(s.resourceIds);
+  // m1: ทรัพยากรของเรือรวมกับของกฎ ตัดซ้ำ ล็อก SHARE เรียง id ครั้งเดียว
+  const resourceIds = sortedIds(berth ? [...s.resourceIds, berth.vessel.resourceId] : s.resourceIds);
   const locked = await lockResourcesShared(tx, g, resourceIds);
   const usable = new Set(locked.filter((r) => r.active).map((r) => r.id));
   const unusable = resourceIds.filter((r) => !usable.has(r));
@@ -803,18 +823,50 @@ async function materializeChunkTx(
       await tx.tripDeparture.findMany({ where: { scheduleId: s.id, localDate: { gte: dbDate(c.from), lt: dbDate(c.to) } }, select: { localDate: true } })
     ).map((d) => ymdOf(d.localDate)),
   );
+  // โหมดเตียง: ผังที่มีผลต่อวัน + แถวผัง (อ่าน Vessel* ให้ครบก่อน INSERT แรก · แคชต่อเวอร์ชัน)
+  const eOf = new Map<string, string | null>();
+  if (berth) for (const day of days) eOf.set(day.localDate, effectiveVersionOf(berth.pubs, day.localDate));
+  const plans = berth ? await planRowsMany(tx, g, [...eOf.values()].filter((x): x is string => x !== null)) : new Map<string, never>();
   const created: string[] = [];
   const conflicts: MaterializeConflict[] = [];
+  const unitBatches: { departureId: string; units: NewUnitRow[] }[] = [];
   for (const day of days) {
     if (have.has(day.localDate)) continue;
     const startsAt = localToUtc(g.tz, day.localDate, day.departTimeMin);
     if (startsAt.getTime() <= c.now.getTime()) continue;
+    if (vesselMissing) {
+      conflicts.push({ localDate: day.localDate, resourceId: null, departureId: null, reason: "VESSEL_NOT_FOUND" });
+      continue;
+    }
     if (unusable.length) {
       for (const r of unusable) conflicts.push({ localDate: day.localDate, resourceId: r, departureId: null, reason: "RESOURCE_INACTIVE" });
       continue;
     }
     const endsAt = new Date(startsAt.getTime() + dur * MS_PER_MIN);
     const minPax = day.minPax !== undefined ? day.minPax : c.pol.t7.minPax;
+    let capacity = day.capacity;
+    let bu: { units: NewUnitRow[]; sellable: number } | null = null;
+    let ver: string | null = null;
+    if (berth) {
+      // TripSchedule.capacity / capacity ของข้อยกเว้น ไม่ถูกใช้ — ความจุ = เตียงขายได้ของผังที่มีผล ณ วันนั้น
+      ver = eOf.get(day.localDate) ?? null;
+      const rows = ver ? plans.get(ver) : undefined;
+      if (!ver || !rows) {
+        conflicts.push({ localDate: day.localDate, resourceId: null, departureId: null, reason: "NO_DECKPLAN" });
+        continue;
+      }
+      bu = berthUnitsOf(rows);
+      capacity = bu.sellable;
+      if (capacity < 1) {
+        conflicts.push({ localDate: day.localDate, resourceId: null, departureId: null, reason: "NO_DECKPLAN" });
+        continue;
+      }
+      if (minPax !== null && minPax > capacity) {
+        conflicts.push({ localDate: day.localDate, resourceId: null, departureId: null, reason: "MIN_OVER_CAPACITY" });
+        continue;
+      }
+    }
+    const berthOf = berth && ver ? { vesselId: berth.vessel.id, deckPlanVersionId: ver } : undefined;
     const res = await underSavepoint(tx, async () => {
       const ins = await insertDepartureTx(tx, g, {
         productId: s.productId,
@@ -823,9 +875,10 @@ async function materializeChunkTx(
         localDate: day.localDate,
         startsAt,
         endsAt,
-        capacity: day.capacity,
+        capacity,
         minPax,
         cutoffAt: cutoffAtColumn({ localDate: day.localDate, startsAt }, c.pol.t6, g.tz),
+        ...(berthOf ? { berth: berthOf } : {}),
       });
       if (!("id" in ins)) throw new SkipDay({ localDate: day.localDate, resourceId: null, departureId: ins.duplicateOf, reason: "DUPLICATE_DEPARTURE" });
       for (const r of resourceIds) {
@@ -836,13 +889,23 @@ async function materializeChunkTx(
       await emitDeparture(tx, g, "trips.departure.created", `trips.departure.created:${ins.id}`, { id: ins.id, productId: s.productId, status: "OPEN", sold: 0, minPax });
       return ins.id;
     });
-    if (res.ok) created.push(res.value);
-    else if (res.error instanceof SkipDay) {
+    if (res.ok) {
+      created.push(res.value);
+      if (bu) unitBatches.push({ departureId: res.value, units: bu.units });
+    } else if (res.error instanceof SkipDay) {
       if (res.error.conflict) conflicts.push(res.error.conflict);
     } else throw res.error;
   }
+  // แถวเตียงของทุกรอบที่สร้างในช่วงนี้ = คำสั่งเดียว (หลัง TripResourceUse ของทุกรอบ)
+  await insertTripUnitsTx(tx, g, unitBatches);
   if (created.length || conflicts.length) {
-    await auditTx(tx, g, "trips.schedule.materialize", "TripSchedule", s.id, { created: created.length, conflicts: conflicts.length, from: c.from, to: c.to });
+    await auditTx(tx, g, "trips.schedule.materialize", "TripSchedule", s.id, {
+      created: created.length,
+      conflicts: conflicts.length,
+      from: c.from,
+      to: c.to,
+      ...(bound ? { vesselId: bound, capacityFrom: "DECKPLAN", reasons: [...new Set(conflicts.map((x) => x.reason))].sort() } : {}),
+    });
   }
   return { created, conflicts };
 }
@@ -868,7 +931,7 @@ const createDepartureInput = z.strictObject({
   localDate: YMD,
   departTimeMin: MIN_OF_DAY,
   durationMin: DURATION.optional(),
-  capacity: CAPACITY,
+  capacity: CAPACITY.optional(), // TRIPS L1.3a1 ▸ สินค้าไม่ผูกเรือ = บังคับ (ตรวจในฟังก์ชัน) · ผูกเรือ = ห้ามส่ง (ความจุจากผังเรือ) ◂
   minPax: MIN_PAX.optional(),
   resourceIds: RESOURCE_IDS.optional(),
 });
@@ -899,7 +962,16 @@ export async function createDeparture(ctx: TripCtx, input: unknown, opts?: TripO
   if (!now) return badNow();
   const range = dateOutOfRange(g, now, [v.localDate]);
   if (range) return range;
-  if (v.minPax !== undefined && v.minPax !== null && v.minPax > v.capacity) return failOf("INVALID_INPUT", "ขั้นต่ำต้องไม่เกินความจุ");
+  // TRIPS L1.3a1 ▸ ตัดสินโหมดด้วย vesselId ของสินค้า (อ่านไม่ล็อก · อ่านซ้ำหลังล็อกสินค้า — M1) ◂
+  const head = await unitDb(g).tripProduct.findFirst({ where: { id: v.productId }, select: { vesselId: true } });
+  if (!head && v.capacity === undefined) return failOf("NOT_FOUND", "ไม่พบสินค้าหรือตัวเลือกในหน่วยนี้");
+  if (head?.vesselId) {
+    if (v.capacity !== undefined) return failOf("INVALID_INPUT", "ความจุของทริปนี้มาจากผังเรือ ไม่ต้องระบุความจุเอง");
+    return createBerthDeparture(g, v, now, head.vesselId);
+  }
+  if (v.capacity === undefined) return failOf("INVALID_INPUT", "ต้องระบุความจุของรอบ");
+  const capacity = v.capacity;
+  if (v.minPax !== undefined && v.minPax !== null && v.minPax > capacity) return failOf("INVALID_INPUT", "ขั้นต่ำต้องไม่เกินความจุ");
   const startsAt = localToUtc(g.tz, v.localDate, v.departTimeMin);
   if (startsAt.getTime() <= now.getTime()) return failOf("PAST_DEPARTURE", "เวลาออกของรอบนี้ผ่านไปแล้ว");
   const pol = await policyAt(g.tenantId, { unitId: g.unitId, productId: v.productId });
@@ -909,6 +981,7 @@ export async function createDeparture(ctx: TripCtx, input: unknown, opts?: TripO
     // ลำดับล็อก: สินค้า → ตัวเลือก (ด่าน T0.2) → รอบใหม่ → ทรัพยากร (FOR SHARE เรียง id) → แถวใช้
     const opt = await sellableOptionInTx(tx, g, v.productId, v.optionId);
     if (isFail(opt)) return opt;
+    if ((await productVesselIdTx(tx, g, v.productId)) ?? null) return failOf("BUSY", "สินค้านี้เพิ่งถูกผูกกับเรือ — ลองสร้างรอบใหม่อีกครั้ง"); // M1
     const dur = durationOf(v.durationMin, opt);
     if (typeof dur !== "number") return dur;
     const endsAt = new Date(startsAt.getTime() + dur * MS_PER_MIN);
@@ -921,7 +994,7 @@ export async function createDeparture(ctx: TripCtx, input: unknown, opts?: TripO
       localDate: v.localDate,
       startsAt,
       endsAt,
-      capacity: v.capacity,
+      capacity,
       minPax,
       cutoffAt: cutoffAtColumn({ localDate: v.localDate, startsAt }, pol.t6, g.tz),
     });
@@ -936,9 +1009,82 @@ export async function createDeparture(ctx: TripCtx, input: unknown, opts?: TripO
       optionId: v.optionId,
       localDate: v.localDate,
       startsAt: iso(startsAt),
-      capacity: v.capacity,
+      capacity,
       minPax,
       resourceIds,
+    });
+    return { ok: true as const, id: ins.id };
+  });
+}
+
+/**
+ * TRIPS L1.3a1 ▸ รอบเดียวบนสินค้าที่ผูกเรือ (ใบ §2.2 · ลำดับล็อก V → TripProduct SHARE → TripResource SHARE เรียง id → INSERT รอบ → TripResourceUse → INSERT TripUnit)
+ * ความจุ = เตียงขายได้ของผัง E(localDate) · แถว TripUnit ทุกเตียง · ไม่เรียก repoint หลังสร้าง (OQ1 — SHARE ของเรือกันเผยแพร่/เลิกใช้แทรก)
+ */
+async function createBerthDeparture(
+  g: Gate,
+  v: z.infer<typeof createDepartureInput>,
+  now: Date,
+  vesselId: string,
+): Promise<{ ok: true; id: string } | DepartureFail> {
+  const startsAt = localToUtc(g.tz, v.localDate, v.departTimeMin);
+  if (startsAt.getTime() <= now.getTime()) return failOf("PAST_DEPARTURE", "เวลาออกของรอบนี้ผ่านไปแล้ว");
+  const pol = await policyAt(g.tenantId, { unitId: g.unitId, productId: v.productId });
+  const minPax = v.minPax !== undefined ? v.minPax : pol.t7.minPax;
+  return inTx(g, async (tx) => {
+    const b = await lockBerthVesselTx(tx, g, vesselId); // (V)
+    if (isFail(b)) {
+      // รอบ 2 ข้อ 3: สินค้าชี้เรือที่ไม่อยู่ในร้าน/หน่วยนี้ (ข้อมูลผิด) ⇒ ไม่สร้าง + บันทึกไว้ให้ร้านตรวจ
+      if (b.code === "NOT_FOUND") await auditTx(tx, g, "trips.departure.create_blocked", "TripProduct", v.productId, { reason: "VESSEL_NOT_FOUND", vesselId });
+      return b;
+    }
+    const opt = await sellableOptionInTx(tx, g, v.productId, v.optionId); // TripProduct FOR SHARE
+    if (isFail(opt)) return opt;
+    if ((await productVesselIdTx(tx, g, v.productId)) !== vesselId) return failOf("BUSY", "เรือของสินค้านี้เพิ่งเปลี่ยน — ลองสร้างรอบใหม่อีกครั้ง"); // M1
+    const dur = durationOf(v.durationMin, opt);
+    if (typeof dur !== "number") return dur;
+    const endsAt = new Date(startsAt.getTime() + dur * MS_PER_MIN);
+    const resourceIds = sortedIds([b.vessel.resourceId, ...(v.resourceIds ?? [])]); // m1: ตัดซ้ำ ล็อกครั้งเดียว
+    const bad = await checkResources(tx, g, resourceIds);
+    if (bad) return bad;
+    const ver = effectiveVersionOf(b.pubs, v.localDate);
+    if (!ver) return failOf("NO_DECKPLAN");
+    const rows = (await planRowsMany(tx, g, [ver])).get(ver);
+    if (!rows) return failOf("NO_DECKPLAN");
+    const bu = berthUnitsOf(rows);
+    if (bu.sellable < 1) return failOf("NO_DECKPLAN", "ผังเรือของวันเดินทางนี้ไม่มีเตียงที่ขายได้");
+    if (minPax !== null && minPax > bu.sellable) return failOf("INVALID_INPUT", `ขั้นต่ำต้องไม่เกินจำนวนเตียงที่ขายได้ของผังเรือ (${bu.sellable} เตียง)`);
+    const ins = await insertDepartureTx(tx, g, {
+      productId: v.productId,
+      optionId: v.optionId,
+      scheduleId: null,
+      localDate: v.localDate,
+      startsAt,
+      endsAt,
+      capacity: bu.sellable,
+      minPax,
+      cutoffAt: cutoffAtColumn({ localDate: v.localDate, startsAt }, pol.t6, g.tz),
+      berth: { vesselId: b.vessel.id, deckPlanVersionId: ver },
+    });
+    if (!("id" in ins)) return failOf("DUPLICATE_DEPARTURE");
+    for (const r of resourceIds) {
+      const a = await assignUseTx(tx, g, { id: ins.id, startsAt, endsAt }, r);
+      if (!a.ok) abortTx(a);
+    }
+    await insertTripUnitsTx(tx, g, [{ departureId: ins.id, units: bu.units }]);
+    await emitDeparture(tx, g, "trips.departure.created", `trips.departure.created:${ins.id}`, { id: ins.id, productId: v.productId, status: "OPEN", sold: 0, minPax });
+    await auditTx(tx, g, "trips.departure.create", "TripDeparture", ins.id, {
+      productId: v.productId,
+      optionId: v.optionId,
+      localDate: v.localDate,
+      startsAt: iso(startsAt),
+      capacity: bu.sellable,
+      minPax,
+      resourceIds,
+      vesselId: b.vessel.id,
+      deckPlanVersionId: ver,
+      berths: bu.units.length,
+      sellable: bu.sellable,
     });
     return { ok: true as const, id: ins.id };
   });
@@ -1015,6 +1161,7 @@ export async function setDepartureCapacity(ctx: TripCtx, input: unknown, opts?: 
       tx.$queryRaw<{ capacity: number; status: string; version: number; sold: number; minPax: number | null; productId: string }[]>`
         UPDATE "TripDeparture" SET "capacity" = ${v.capacity}, "status" = ${statusSql}, "guaranteedAt" = ${guaranteedAtSql}, "version" = "version" + 1, "updatedAt" = ${nowIso}::timestamp
         WHERE "id" = ${v.departureId} AND "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId} AND "status" <> 'CANCELLED' AND "sold" + "held" + "reserved" <= ${v.capacity}
+          AND "deckPlanVersionId" IS NULL
         RETURNING "capacity", "status", "version", "sold", "minPax", "productId"`,
     );
     if (!upd.ok && pgCodeOf(upd.error) !== "23514") throw upd.error;
@@ -1022,6 +1169,10 @@ export async function setDepartureCapacity(ctx: TripCtx, input: unknown, opts?: 
     if (!row) {
       const cur = await lockDeparture(tx, g, v.departureId);
       if (!cur) return failOf("NOT_FOUND");
+      // TRIPS L1.3a1 ▸ รอบที่มีผังเรือ: ความจุมาจากผัง (ปิด/เปิดเคบินต่อทริป = L1.7) — ตรวจก่อนเหตุอื่น หลังล็อก 1a ◂
+      const berthRows = await tx.$queryRaw<{ v: string | null }[]>`
+        SELECT "deckPlanVersionId" AS "v" FROM "TripDeparture" WHERE "id" = ${v.departureId} AND "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId}`;
+      if (berthRows[0]?.v) return failOf("BERTH_MODE", "ความจุของทริปนี้มาจากผังเรือ แก้ตัวเลขเองไม่ได้");
       if (cur.status === "CANCELLED") return failOf("BAD_STATE", "รอบนี้ยกเลิกแล้ว");
       const used = cur.sold + cur.held + cur.reserved;
       return failOf("CAPACITY_BELOW_USED", `ความจุต้องไม่น้อยกว่า ${used} ที่ (ขาย/ถือไว้แล้ว)`, { used });

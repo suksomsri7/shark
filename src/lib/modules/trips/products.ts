@@ -730,7 +730,9 @@ export async function publishProduct(ctx: Ctx, input: unknown): Res<{ id: string
     const lp = await lockProduct(tx, g, p.productId);
     if (!lp) return fail("NOT_FOUND");
     if (lp.status !== "DRAFT") return fail("BAD_STATE");
-    const row = await tx.tripProduct.findFirst({ where: { id: lp.id, tenantId: g.tenantId, unitId: g.unitId }, select: { title: true } });
+    const row = await tx.tripProduct.findFirst({ where: { id: lp.id, tenantId: g.tenantId, unitId: g.unitId }, select: { title: true, vesselId: true } });
+    // TRIPS L1.3a1 ▸ OQ3 · รอบ 2 ข้อ 1: สินค้าที่ผูกเรือยังเผยแพร่ไม่ได้จนระบบขายเตียงพร้อม (L1.5 ถอด) — ตรวจก่อนด่านครบเนื้อหา ◂
+    if (row?.vesselId) return fail("BAD_STATE", { message: "ทริป Liveaboard ยังเปิดขายไม่ได้จนกว่าระบบขายเตียงจะพร้อม" });
     const missing: PublishMissing[] = [];
     if (!hasLocale(readI18n(row?.title), "th")) missing.push("TITLE_TH");
     const opts = await tx.tripOption.count({ where: { tenantId: g.tenantId, unitId: g.unitId, productId: lp.id, active: true } });

@@ -74,6 +74,14 @@ import {
   portalLinkResultsOf,
   portalQuoteOf,
   portalReleaseOf,
+  portalBookingsOf,
+  portalBookingOf,
+  portalPaxPrepareOf,
+  portalPaxSaveOf,
+  portalVoucherOf,
+  portalLogoOf,
+  portalSetLogoOf,
+  portalAlertsOf,
   type PortalOpts,
   type PortalScope,
   type AccountWriteResult,
@@ -83,6 +91,7 @@ import {
   type AgentIdentityPublic,
   type AgentRole,
 } from "@/lib/modules/agency/agent-side";
+import { bookVoucherQrPayload } from "./trips-book"; // TRIPS A2.2a ▸ QR วอเชอร์ตัวเดิม (ฉีดเข้าบริการวอเชอร์ฉบับเอเจนซี่) ◂
 
 // ═══════════════ ค่าคงที่ · คุกกี้ (§5.0 · §5.5) ═══════════════
 /** ตาราง §5.0 ตรงตัว (ชุดเดียว — นิยามที่ agency/accounts-core.ts เพื่อให้บริการฝั่งร้านใช้ค่าเดียวกัน) */
@@ -746,3 +755,46 @@ export async function portalLinkResults(token: string, input: { shopSlug: string
   return portalCall("portalLinkResults", token, input, meta, portalLinkResultsOf);
 }
 // ◂ TRIPS A2.1a
+
+// ═══════════════ TRIPS A2.2a ▸ การจองของฉัน · ผู้เดินทาง (AGENT) · วอเชอร์ฉบับเอเจนซี่ · โลโก้ · ฟีด (ใบ A2.2 §2 · SN-1 · มติรอบ 1–2) ═══════════════
+// 🔴 ต่อท้ายบล็อก A2.1a · ทุกตัว (token, { shopSlug, … }, meta?) → portalCall เดิม (ประตูไม่ผ่าน = NOT_FOUND ทุกไบต์) · ไม่มี portalPaxLink (มติรอบ 1 B2)
+// 🔴 meta.now = นาฬิกากติกาของข้อสอบ · meta.storage (portalSetLogo) = ตัวฉีดที่เก็บไฟล์ของข้อสอบ (OC-6) — ตัวห่อของเว็บไม่ส่ง
+const portalStorageOf = (meta: unknown): { storage?: { put?: (path: string, data: Uint8Array, contentType: string) => Promise<void>; del?: (path: string) => Promise<number> } } => {
+  if (!isRec(meta) || !isRec(meta.storage)) return {};
+  const st = meta.storage;
+  return { storage: { ...(typeof st.put === "function" ? { put: st.put as (path: string, data: Uint8Array, contentType: string) => Promise<void> } : {}), ...(typeof st.del === "function" ? { del: st.del as (path: string) => Promise<number> } : {}) } };
+};
+type BookingsStatus = "ALL" | "HOLD" | "ACTIVE" | "NAMES_MISSING" | "CANCELLED";
+/** รายการการจองของฉัน (หน้าละ 20 · ไม่มีเงิน) */
+export async function portalBookings(token: string, input: { shopSlug: string; status?: BookingsStatus; from?: string; to?: string; q?: string; cursor?: string }, meta?: { now?: Date }) {
+  return portalCall("portalBookings", token, input, meta, portalBookingsOf);
+}
+/** รายละเอียดการจองของฉัน (ยอดส่งร้าน/คอมฯ ของการจอง · รายชื่อ — ACCOUNTING ไม่มีรายชื่อ) */
+export async function portalBooking(token: string, input: { shopSlug: string; code: string }, meta?: { now?: Date }) {
+  return portalCall("portalBooking", token, input, meta, portalBookingOf);
+}
+/** เตรียมช่องผู้เดินทางตามที่นั่ง (ถังเขียน · ทำซ้ำได้ผลเดิม) */
+export async function portalPaxPrepare(token: string, input: { shopSlug: string; code: string }, meta?: { now?: Date }) {
+  return portalCall("portalPaxPrepare", token, input, meta, portalPaxPrepareOf);
+}
+/** บันทึกผู้เดินทางในฐานะเอเจนซี่ (writeCore เดิม · ผู้เขียน AGENT) */
+export async function portalPaxSave(token: string, input: { shopSlug: string; code: string; passengerId: string; expectedRev: number; idempotencyKey: string; fields?: Record<string, unknown> }, meta?: { now?: Date }) {
+  return portalCall("portalPaxSave", token, input, meta, portalPaxSaveOf);
+}
+/** วอเชอร์ฉบับเอเจนซี่ (ไม่มีราคา · QR ตัวเดิม) */
+export async function portalVoucher(token: string, input: { shopSlug: string; code: string; lang?: "th" | "en" }, meta?: { now?: Date }) {
+  return portalCall("portalVoucher", token, input, meta, (s, rest, o) => portalVoucherOf(s, rest, { ...o, qrOf: bookVoucherQrPayload }));
+}
+/** โลโก้ของบัญชีที่ร้านนี้ */
+export async function portalLogo(token: string, input: { shopSlug: string }, meta?: { now?: Date }) {
+  return portalCall("portalLogo", token, input, meta, portalLogoOf);
+}
+/** ตั้งโลโก้ (OWNER/ADMIN · png/jpeg/webp ≤ 512 KB) */
+export async function portalSetLogo(token: string, input: { shopSlug: string; file: { contentType: string; data: Uint8Array } }, meta?: { now?: Date }) {
+  return portalCall("portalSetLogo", token, input, meta, (s, rest, o) => portalSetLogoOf(s, rest, { ...o, ...portalStorageOf(meta) }));
+}
+/** ฟีดแจ้งเตือนในพอร์ทัล (≤ 20 · ACCOUNTING = []) */
+export async function portalAlerts(token: string, input: { shopSlug: string }, meta?: { now?: Date }) {
+  return portalCall("portalAlerts", token, input, meta, portalAlertsOf);
+}
+// ◂ TRIPS A2.2a

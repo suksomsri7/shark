@@ -750,6 +750,11 @@ export type { LinkResultsCtx, LinkResultsQuery, LinkResultsValue, LinkResultLink
 export { agentLinkResultsOf } from "./agency-link";
 export { agentSalesOf, agentUpcomingOf } from "./agency-portal-read";
 export type { AgentPortalReadQuery, AgentSalesValue, AgentUpcomingRow } from "./agency-portal-read";
+// TRIPS A2.2a ▸ การจองของฉัน · รายละเอียด · ฟีด · ผู้เดินทางทาง AGENT (ผู้เรียก = agency/agent-portal.ts เท่านั้น · fitness F18.5) ◂
+export { agentBookingsOf, agentBookingOf, agentAlertsOf, agentPortalTzOf, agentTodayYmd, agentTimeText, AGENT_ALERT_WINDOWS } from "./agency-portal-read";
+export type { AgentBookingsStatus, AgentBookingsCursor, AgentBookingsQuery, AgentBookingRaw, AgentBookingFacts, AgentAlertKind, AgentAlertRaw } from "./agency-portal-read";
+export { agentPassengersOf, agentEnsurePassengerSlots, agentSavePassenger } from "./passengers";
+export type { AgentPax, AgentPaxFull, AgentPaxLimited, AgentPaxEditable, AgentPaxQuery } from "./passengers";
 // TRIPS T1.5a1 ▸ เช็กอินหน้างาน + ลิงก์ทีมงาน + บันทึกไกด์ (ใบ ledger/trips-briefs/T1.5.md §2 §4 §5 · มติผู้คุม รอบ 1–3 · SN-3 SN-5):
 //   ไม่มีเงิน · ไม่เปลี่ยนสถานะการจอง · ฝั่งลิงก์ (crew*) เรียกจาก platform/trips-crew.ts เท่านั้นหลังตรวจคุกกี้/จำกัดอัตรา ◂
 export { recordCheckinEvents, undoCheckin, loadCheckinRoster, latestCrewReport } from "./ops";
@@ -798,3 +803,8 @@ export type { DeckPlanVM } from "./liveaboard/deckplan";
 export { VESSEL_ERROR_CODES, VESSEL_MESSAGES, TEMPLATE_SIZES, mapDbError as mapVesselDbError, REPOINT_MAX, unitsForVersion } from "./liveaboard/deckplan-core"; // a2 ▸ unitsForVersion = ตัวสร้างแถวเตียงของ L1.3 (MJ-8) ◂
 export type { VesselErrorCode, VesselFail, PlanPayload as VesselPlanPayload } from "./liveaboard/deckplan-core";
 // ◂ TRIPS L1.2
+// TRIPS L1.3 ▸ ทริป Liveaboard รอบ a1 (ใบสั่ง ledger/trips-briefs/L1.3.md · มติรอบ 1–2 · สัญญาชื่อ qc-trips-l1.3a1 SN-1): ผูกสินค้ากับเรือ
+//   (สร้างรอบโหมดเตียงอยู่ใน createDeparture/materializeSchedule เดิม · ตัดสินด้วย TripProduct.vesselId) ◂
+export { setProductVessel } from "./liveaboard/trips";
+export type { ProductVesselResult, ProductVesselWarning } from "./liveaboard/trips";
+// ◂ TRIPS L1.3

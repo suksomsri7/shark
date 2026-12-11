@@ -482,11 +482,20 @@ export async function unassignResource(ctx: TripCtx, input: unknown): Promise<{ 
   return inTx(g, async (tx) => {
     const dep = await lockDeparture(tx, g, v.departureId);
     if (!dep) return failOf("NOT_FOUND");
+    // TRIPS L1.3a1 ▸ รอบแก้: ทรัพยากรของเรือ (Vessel.resourceId ของรอบ) ถอนออกจากรอบเตียงไม่ได้ — ไม่งั้นเรือลำเดียวออกสองทริปซ้อนเวลาได้
+    //   เงื่อนไขอยู่ในคำสั่งเดิม (รอบนับที่นั่ง: จำนวนคำสั่ง/ผลเดิม) · 0 แถว ⇒ แยกเหตุ ◂
+    const berthVesselRes = Prisma.sql`SELECT 1 FROM "TripDeparture" d
+        JOIN "Vessel" ves ON ves."id" = d."vesselId" AND ves."tenantId" = d."tenantId" AND ves."unitId" = d."unitId"
+        WHERE d."id" = ${dep.id} AND d."tenantId" = ${g.tenantId} AND d."unitId" = ${g.unitId} AND d."deckPlanVersionId" IS NOT NULL AND ves."resourceId" = ${v.resourceId}`;
     const uses = await tx.$queryRaw<{ id: string }[]>`
       SELECT "id" FROM "TripResourceUse"
       WHERE "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId} AND "departureId" = ${dep.id} AND "resourceId" = ${v.resourceId} AND "active"
+        AND NOT EXISTS (${berthVesselRes})
       ORDER BY "id" FOR UPDATE`;
-    if (!uses.length) return failOf("NOT_FOUND", "ทรัพยากรนี้ไม่ได้ถูกมอบให้รอบนี้");
+    if (!uses.length) {
+      if ((await tx.$queryRaw<unknown[]>(berthVesselRes)).length) return failOf("RESOURCE_IN_USE", "เรือของทริป Liveaboard ถอนออกจากรอบไม่ได้");
+      return failOf("NOT_FOUND", "ทรัพยากรนี้ไม่ได้ถูกมอบให้รอบนี้");
+    }
     await tx.tripResourceUse.updateMany({ where: { id: { in: uses.map((u) => u.id) } }, data: { active: false } });
     await auditTx(tx, g, "trips.resource.unassign", "TripDeparture", dep.id, { resourceId: v.resourceId });
     return { ok: true as const, id: uses[0].id };

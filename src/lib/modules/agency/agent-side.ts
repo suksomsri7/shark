@@ -77,3 +77,7 @@ export type { PortalScope, Numbers } from "./portal-core";
 // TRIPS A2.1 งานเสริมหลังจอ b ▸ ชนิดฟิลด์อ่านที่เพิ่ม (ประเภทผู้เดินทาง · ผลที่ว่างระดับบน · แถวเดินทางเร็ว ๆ นี้ · ผลล้มของพอร์ทัล) ◂
 export type { PortalAvailability, PortalUpcoming, PortalLinkUrls } from "./agent-portal";
 export type { PortalPaxType, PortalText, PortalFail, PortalFailCode, PortalTripsFailCode, PortalHoldCause } from "./portal-core";
+// TRIPS A2.2a ▸ การจองของฉัน · ผู้เดินทาง (AGENT) · วอเชอร์ฉบับเอเจนซี่ · โลโก้ · ฟีด (ใบ A2.2 §2 · ไม่มี portalPaxLink — มติรอบ 1 B2) — ผู้เรียก = platform/agent-auth.ts ◂
+export { portalBookingsOf, portalBookingOf, portalPaxPrepareOf, portalPaxSaveOf, portalVoucherOf, portalLogoOf, portalSetLogoOf, portalAlertsOf } from "./agent-portal";
+export type { PortalPaxFail, PortalBookingDetail, PortalPaxSaveResult, PortalStorageOpts, PortalVoucherOpts } from "./agent-portal";
+export type { PortalBookingRow, PortalVoucherVM, PortalAlert } from "./portal-core";
