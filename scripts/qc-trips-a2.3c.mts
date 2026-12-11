@@ -68,6 +68,7 @@ const cks: { id: string; res: Res; why: string }[] = [];
 class AssertFail extends Error {}
 class NotBuilt extends Error {}
 const PROVISIONAL: string[] = [];
+const INFO: string[] = [];
 const errMsg = (e: unknown) => (e instanceof Error ? e.message : String(e)).replace(/\s+/g, " ").slice(0, 300);
 const fmt = (v: unknown): string => { try { return (JSON.stringify(v, (_k, x) => (typeof x === "bigint" ? `${x}n` : x)) ?? String(v)).slice(0, 360); } catch { return String(v); } };
 function ok(cond: unknown, why: string): asserts cond { if (!cond) throw new AssertFail(why); }
@@ -383,13 +384,15 @@ try {
     await addMember("KY", "kaadm", AGY.KA.u.adm, "ADMIN"); // ผู้ใช้คนเดียว 2 บัญชี (R-2)
     await addMember("KAB", "own", AGY.KA.u.own, "OWNER"); // ข้ามร้าน (R-3)
     await AG("installAgencyPricingPort")();
-    D.DX = await mkDep("A"); D.DX2 = await mkDep("A"); D.DO = await mkDep("A", "2027-03-11"); D.DB = await mkDep("B");
+    D.DX = await mkDep("A"); D.DX2 = await mkDep("A"); D.DZ = await mkDep("A"); D.DO = await mkDep("A", "2027-03-11"); D.DB = await mkDep("B");
     // ── DX (ร้านจะยกเลิกทั้งรอบ · B1): KA ขายแล้ว 3 (ผู้ขาย own · sal · sal2) + KA HOLD PAY_NOW (ผู้ขาย sal) · KY · KS · KU · การจองตรง (ขายแล้ว) · การจองลิงก์ (ยังไม่จ่าย)
     await book("c1", () => agBook("KA", "own", D.DX)); await book("c2", () => agBook("KA", "sal", D.DX)); await book("c3", () => agBook("KA", "sal2", D.DX));
     await book("y1", () => agBook("KY", "own", D.DX)); await book("ks1", () => agBook("KS", "own", D.DX)); await book("ku1", () => agBook("KU", "own", D.DX));
     await setV(tA, payNow(AGY.KA.acc));
     await book("h1", () => agBook("KA", "sal", D.DX)); await book("s2", () => agBook("KA", "own", D.DO)); await book("r1", () => agBook("KA", "sal", D.DO));
+    await book("z1", () => agBook("KA", "own", D.DZ)); await book("z3", () => agBook("KA", "own", D.DZ));
     await setV(tA, credit(AGY.KA.acc));
+    await book("z2", () => agBook("KA", "own", D.DZ));
     await book("s1", () => agBook("KA", "sal", D.DO));
     await book("p1", () => agBook("KA", "own", D.DX2)); await book("p2", () => agBook("KA", "own", D.DX2));
     for (const t of ["m1", "m2", "m3", "m4", "m6", "m7", "m8", "m9", "m10", "m11", "t1", "x1"]) await book(t, () => agBook("KM", "own", D.DO));
@@ -449,6 +452,8 @@ try {
   const clearBucket = async (tenant: string, u: AgUser) => { await q(`DELETE FROM "ChatRateBucket" WHERE key = ANY($1::text[])`, [[`agency:notify:${tenant}:${u.memberId}`, `agency:notify:${tenant}:${u.userId}`]]); };
   const opsSince = async (since: Date, level: string) => q<Rec>(`SELECT level, source, message, detail, "tenantId" FROM "OpsEvent" WHERE "createdAt" >= $1 AND level = $2 AND ("tenantId" = ANY($3::text[]) OR "tenantId" IS NULL) AND source <> 'outbox' ORDER BY "createdAt"`, [since, level, tenantIds]);
   const KA = () => AGY.KA.u, KM = () => AGY.KM.u;
+  /** ร้านของฉบับจากลิงก์ในเนื้อ (รหัสการจองนับต่อร้าน — b1 ของร้าน B อาจ = c1 ของร้าน A ทุกไบต์ · ใช้สตริงรหัสแยกร้านไม่ได้) */
+  const shopOf = (m: Mail): "A" | "B" | "?" | "AB" => { const a = m.all.includes(`/agent/${SA}/`), b = m.all.includes(`/agent/${SB}/`); return a && b ? "AB" : a ? "A" : b ? "B" : "?"; };
 
   // ═══════════════ PC ═══════════════
   section("PC", "ตัวควบคุมของเครื่องมือข้อสอบ (เขียวก่อนมีงาน)");
@@ -463,11 +468,11 @@ try {
     MAIL_MODE = "500"; const r2 = R(await f({ to: [`qc-ping-${STAMP}@example.test`], subject: "qc ping 2", html: "<p>qc</p>" })); MAIL_MODE = "ok";
     eq([r1.ok, String(r1.providerId ?? "").startsWith("qcmail_"), r2.ok, ATTEMPTS.length - m0, BLOCKED.length], [true, true, false, 2, 0], "ตัวจำลอง");
   });
-  await st("PC-3", "[db] ฟิกซ์เจอร์: ร้าน A/B · KA (OWNER/ADMIN/SALES×2/ACCOUNTING/ADMIN LINE/ADMIN DISABLED) · KY · KS · KU · KM · KAB · การจองครบ 29 (เอเจนซี่ 25 · ตรง 2 · ลิงก์ 2) · สถานะตามแผน", async () => {
+  await st("PC-3", "[db] ฟิกซ์เจอร์: ร้าน A/B · KA (OWNER/ADMIN/SALES×2/ACCOUNTING/ADMIN LINE/ADMIN DISABLED) · KY · KS · KU · KM · KAB · การจองครบ 32 (เอเจนซี่ 28 · ตรง 2 · ลิงก์ 2) · สถานะตามแผน", async () => {
     needFx();
     const st0 = async (t: string) => String((await bk(B[t])).status);
     eq([await st0("c1"), await st0("c2"), await st0("h1"), await st0("s1"), await st0("s2"), await st0("r1"), await st0("m1"), await st0("d1"), await st0("d2")], ["CONFIRMED", "CONFIRMED", "HOLD", "CONFIRMED", "HOLD", "HOLD", "HOLD", "CONFIRMED", "HOLD"], "สถานะ");
-    const l1 = await bk(B.L1); eq([!!l1.linkId, l1.agentAccountId ?? null, Object.keys(B).length], [true, null, 29], "ลิงก์/จำนวน");
+    const l1 = await bk(B.L1); eq([!!l1.linkId, l1.agentAccountId ?? null, Object.keys(B).length], [true, null, 32], "ลิงก์/จำนวน");
     eq([(await bk(B.c2)).agentUserId, (await bk(B.c3)).agentUserId, (await bk(B.h1)).agentUserId], [KA().sal.userId, KA().sal2.userId, KA().sal.userId], "ผู้ขาย");
     eq(num((await bk(B.c1)).netToShopSatang), 718_150, "ส่งร้าน");
   });
@@ -590,13 +595,15 @@ try {
     eq([ms.length, ms.filter((m) => m.all.includes(BC.c1) && !m.all.includes(BC.y1)).length, ms.filter((m) => m.all.includes(BC.y1) && !m.all.includes(BC.c1) && !m.all.includes(BC.h1)).length], [2, 1, 1], "แยกบัญชี");
     ok((await logRow(kDep(D.DX, KA().adm.memberId))) && (await logRow(kDep(D.DX, AGY.KY.u.kaadm.memberId))), "แถว log ของสอง memberId");
   });
-  await st("R-3", "[service] ข้ามร้าน: ร้าน B ยกเลิกรอบ DB (การจอง b1 ของ KAB · ผู้ใช้ KA own) ⇒ 1 ฉบับถึง KA own: ชื่อร้าน B ไม่มีชื่อร้าน A · ลิงก์ชี้ /agent/<slug ร้าน B>/ เท่านั้น · แถว log อยู่ร้าน B · ฉบับร้าน A ไม่มีรหัส b1", async () => {
+  await st("R-3", "[service] ข้ามร้าน: ร้าน B ยกเลิกรอบ DB (การจอง b1 ของ KAB · ผู้ใช้ KA own) ⇒ 1 ฉบับถึง KA own: ชื่อร้าน B ไม่มีชื่อร้าน A · ลิงก์ชี้ /agent/<slug ร้าน B>/ เท่านั้น · แถว log อยู่ร้าน B · ฉบับร้าน A (ตามลิงก์) ไม่มีลิงก์/ชื่อร้าน/ชื่อทริปของร้าน B และกลับกัน (รหัสนับต่อร้าน — ไม่ใช้สตริงรหัสแยกร้าน)", async () => {
     needBuilt(); needFx(); const m0 = mark(); const r = await cancelDep(D.DB, tB, uB, "ob"); ok(r.ok === true, `cancelDep DB: ${fmt(r)}`);
     const p = await pump([B.b1]); const ms = agMails(m0);
     eq([p.errors, rcpts(ms)], [[], [KA().own.email]], "ผู้รับ");
     const m = ms[0]; const urls = m.all.match(/https?:\/\/[^\s"'<>)]+/g) ?? [];
     eq([m.all.includes(BC.b1), m.all.includes(SHOP_B_NAME), m.all.includes(SHOP_A_NAME), urls.length > 0 && urls.every((u) => u.startsWith(`${APP_ORIGIN}/agent/${SB}/`))], [true, true, false, true], `เนื้อ ${fmt(urls)}`);
-    eq([(await logs(tB)).map((x) => x.dedupeKey), DX_MAILS.filter((x) => x.all.includes(BC.b1)).length], [[kDep(D.DB, AGY.KAB.u.own.memberId)], 0], "แยกร้าน");
+    const leakA = agMails().filter((x) => shopOf(x) !== "B" && (x.all.includes(`/agent/${SB}/`) || x.all.includes(SHOP_B_NAME) || x.all.includes(`ทริปร้านบี ${STAMP}`) || x.all.includes(`Shop B trip ${STAMP}`))).length;
+    const leakB = agMails().filter((x) => shopOf(x) === "B" && (x.all.includes(`/agent/${SA}/`) || x.all.includes(SHOP_A_NAME) || x.all.includes(TRIP_TH) || x.all.includes(TRIP_EN))).length;
+    eq([(await logs(tB)).map((x) => x.dedupeKey), agMails().filter((x) => shopOf(x) === "B").length, agMails().filter((x) => shopOf(x) === "?" || shopOf(x) === "AB").length, leakA, leakB], [[kDep(D.DB, AGY.KAB.u.own.memberId)], 1, 0, 0, 0], "แยกร้าน");
   });
   await st("R-4", "[service] บัญชีถูกถอนหน่วยของการจอง (KU unitIds ไม่มีหน่วยของรอบ DX) ⇒ ยังได้ข่าวของการจองที่มีอยู่ (มติข้อ 5): KU own 1 ฉบับ มี ku1 · บัญชีปิดทั้งบัญชี (KS SUSPENDED) ⇒ ไม่ส่ง", async () => {
     needBuilt(); needFx(); ok(DX_MAILS.length, "ยังไม่มีฉบับ (B-1)");
@@ -755,7 +762,7 @@ try {
     eq(ms.filter((m) => !m.from.includes(FROM_ADDR) || PLATFORM_RE.test(m.from) || m.replyTo !== "" || m.to.length !== 1 || m.cc.length || m.bcc.length).map((m) => fmt([m.from, m.replyTo, m.to, m.cc, m.bcc])).slice(0, 4), [], "หัวจดหมาย");
   });
   await st("S-5", "[service] เนื้อมีชื่อทริปภาษาไทยของสินค้า + ชื่อร้าน + รหัสการจอง + 'ติดต่อร้านโดยตรง' + เบอร์ร้านจาก trips.public.shopContact (ฉบับร้าน A ทุกฉบับ · มติข้อ 6)", async () => {
-    needBuilt(); needFx(); const ms = agMails().filter((m) => !m.all.includes(BC.b1)); ok(ms.length >= 10, `ฉบับน้อยเกินไป ${ms.length}`);
+    needBuilt(); needFx(); const ms = agMails().filter((m) => shopOf(m) !== "B"); ok(ms.length >= 10, `ฉบับน้อยเกินไป ${ms.length}`);
     const codesA = Object.entries(BC).filter(([t]) => t !== "b1").map(([, c]) => c);
     eq(ms.filter((m) => !m.all.includes(TRIP_TH) || !m.all.includes(SHOP_A_NAME) || !m.all.includes("ติดต่อร้านโดยตรง") || !m.all.includes(SHOP_A_PHONE) || !codesA.some((c) => m.all.includes(c))).map((m) => `${m.seq}:${m.subject.slice(0, 60)}`).slice(0, 5), [], "เนื้อหาหลัก");
   });
@@ -763,7 +770,7 @@ try {
     needBuilt(); needFx(); const ms = agMails(); ok(ms.length >= 10, `ฉบับน้อยเกินไป ${ms.length}`);
     const TH = /[\u0E00-\u0E7F]/, EN = /[A-Za-z]{3,}/;
     const strip = (x: string) => [...Object.values(BC), STAMP, FROM_ADDR, APP_ORIGIN].reduce((a, c) => a.split(c).join(" "), x).replace(/https?:\/\/\S+/g, " ");
-    const thTitleOf = (m: Mail) => (m.all.includes(BC.b1) ? `ทริปร้านบี ${STAMP}` : TRIP_TH), enTitleOf = (m: Mail) => (m.all.includes(BC.b1) ? `Shop B trip ${STAMP}` : TRIP_EN);
+    const thTitleOf = (m: Mail) => (shopOf(m) === "B" ? `ทริปร้านบี ${STAMP}` : TRIP_TH), enTitleOf = (m: Mail) => (shopOf(m) === "B" ? `Shop B trip ${STAMP}` : TRIP_EN); // ร้านจากลิงก์ (รหัสนับต่อร้าน)
     const bad: string[] = [];
     for (const m of ms) {
       const sub = strip(m.subject); const iT = sub.search(TH), iE = sub.search(EN);
@@ -805,6 +812,37 @@ try {
   });
 
   // ═══════════════ W ไม่ถดถอย ═══════════════
+  // ═══════════════ Z จุดเบี่ยงของผู้สร้าง (ตรวจซ้ำ · wo-notes/trips-A2.3c.md "จุดเบี่ยง") ═══════════════
+  section("Z", "จุดเบี่ยง: ยกเลิกการจองก่อนยกเลิกรอบไม่นาน · ตัวส่งซ้ำเคารพ tenantIds/deadline");
+  await st("Z-1", "[service] ร้านยกเลิกการจองเดี่ยว z1 '30 วินาทีก่อน' ยกเลิกรอบ DZ (z2 ขายแล้ว · z3 ยกเลิก 5 นาทีก่อน) ⇒ ไม่มีสองฉบับเรื่องเดียวกัน: own/adm ได้ฉบับที่มีรหัส z1 คนละ 1 ฉบับพอดี (= ฉบับร้านยกเลิกรอบ · ไม่มีแถว BOOKING_CANCELLED ของ z1) · พฤติกรรมของ z3 จดเป็นข้อมูล", async () => {
+    needBuilt(); needFx();
+    for (const t of ["z1", "z3"]) { const r = await shopCancelUnpaid(B[t]); ok(r.ok === true, `cancel ${t}: ${fmt(r)}`); }
+    const r = await cancelDep(D.DZ); ok(r.ok === true, `cancelDep DZ: ${fmt(r)}`);
+    const dAt = new Date(String((await q<Rec>(`SELECT "cancelledAt" FROM "TripDeparture" WHERE id = $1`, [D.DZ]))[0]?.cancelledAt)); ok(Number.isFinite(dAt.getTime()), "รอบไม่มี cancelledAt");
+    await q(`UPDATE "TripBooking" SET "cancelledAt" = $2 WHERE id = $1`, [B.z1, new Date(dAt.getTime() - 30_000)]);
+    await q(`UPDATE "TripBooking" SET "cancelledAt" = $2 WHERE id = $1`, [B.z3, new Date(dAt.getTime() - 5 * MIN)]);
+    const m0 = mark(); const p = await pump([B.z1, B.z2, B.z3]); const ms = agMails(m0);
+    const z3log = (await logs()).filter((x) => x.dedupeKey.includes(B.z3)).map((x) => x.dedupeKey.split(":")[2]);
+    const z3m = ms.filter((m) => m.all.includes(BC.z3)).map((m) => `${to1(m).split("-")[3]}:${m.subject.slice(0, 40)}`);
+    INFO.push(`Z-1 z3 (ยกเลิก 5 นาทีก่อนยกเลิกรอบ): แถว log ${fmt(z3log)} · ฉบับที่มีรหัส z3 ${fmt(z3m)}`);
+    const z1to = (e: string) => ms.filter((m) => to1(m) === e && m.all.includes(BC.z1)).length;
+    eq([p.errors, z1to(KA().own.email), z1to(KA().adm.email), (await logs()).filter((x) => x.dedupeKey.includes(B.z1)).length, !!(await logRow(kDep(D.DZ, KA().own.memberId)))], [[], 1, 1, 0, true], "z1");
+  });
+  await st("Z-2", "[service] ตัวส่งซ้ำเคารพ tenantIds และ deadline: แถว FAILED ค้างของร้าน A ⇒ เรียกด้วย tenantIds [ร้าน B] ไม่แตะแถวร้าน A · deadline ผ่านไปแล้ว ⇒ ไม่แตะ/ไม่ส่ง · ตัวควบคุม: เรียกปกติ ⇒ แถวเปลี่ยน", async () => {
+    needBuilt(); needRetry(); needFx(); const f = AGI.mod?.runAgentNotifyRetry as AnyFn;
+    const k0 = kBk(B.z2, "BOOKING_CANCELLED", KA().own.memberId); const at0 = new Date(Date.now() - 3 * HOUR);
+    await insertRow("ServiceMessageLog", { id: rid("sml"), tenantId: tA, unitId: uA, domain: "agency", messageKey: TPL.BKG, dedupeKey: k0, channel: "EMAIL", status: "FAILED", partyId: null, at: at0 });
+    const snap = async () => { const r0 = await logRow(k0); return `${String(r0?.status)}|${new Date(String(r0?.at)).getTime()}`; };
+    const s0 = await snap(); const a0 = ATTEMPTS.length;
+    await withTimer(Promise.resolve(f({ tenantIds: [tB], now: new Date() })), 120_000, "retry ร้าน B");
+    const s1 = await snap();
+    await withTimer(Promise.resolve(f({ tenantIds: [tA], now: new Date(), deadline: Date.now() - 1_000 })), 120_000, "retry deadline");
+    const s2 = await snap(); const a1 = ATTEMPTS.length;
+    await withTimer(Promise.resolve(f({ tenantIds: [tA], now: new Date() })), 120_000, "retry ปกติ"); const s3 = await snap();
+    await q(`DELETE FROM "ServiceMessageLog" WHERE "tenantId" = $1 AND "dedupeKey" = $2`, [tA, k0]);
+    eq([s1 === s0, s2 === s0, a1 - a0, s3 !== s0], [true, true, 0, true], `แถว ${fmt([s0, s1, s2, s3])}`);
+  });
+
   section("W", "ไม่ถดถอย: ธุรกรรมหลักไม่ขึ้นกับตัวแจ้ง · กฎอัตโนมัติ/เว็บฮุคของสองเหตุยังทำงาน");
   await st("W-1", "[service] [ไม่ถดถอย · ตัวควบคุม] ตัวส่งล่ม + ถังของผู้รับเต็ม ⇒ ร้านยกเลิกการจอง (t1) ยังสำเร็จ (CANCELLED) และไม่มีอีเมล/แถว log เกิดระหว่างคำสั่งยกเลิก (ตัวแจ้งไม่อยู่ในธุรกรรมหลัก)", async () => {
     needFx(); await fillBucket(tA, KM().own); await fillBucket(tA, KM().adm); MAIL_MODE = "throw"; const a0 = ATTEMPTS.length;
@@ -830,6 +868,7 @@ try {
   try { const g = globalThis as unknown as { prisma?: { $disconnect?: () => Promise<void> } }; await g.prisma?.$disconnect?.(); } catch { /* */ }
   await pool.end().catch(() => undefined);
 }
+for (const x of INFO) console.log(`  ℹ️ ${x}`);
 const by = (r: Res) => cks.filter((c) => c.res === r).map((c) => c.id);
 const groupsOut: Record<string, string> = {};
 for (const c of cks) { const g = c.id.replace(/-\d+$/, ""); const [p0, t0] = (groupsOut[g] ?? "0/0").split("/").map(Number); groupsOut[g] = `${(p0 ?? 0) + (c.res === "PASS" ? 1 : 0)}/${(t0 ?? 0) + 1}`; }
