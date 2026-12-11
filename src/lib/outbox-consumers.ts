@@ -1550,7 +1550,7 @@ const baseConsumers: Record<string, OutboxHandler> = {
   "trips.departure.status_changed": withAutomation(async () => {}),
   "trips.departure.below_min": withAutomation(async () => {}),
   "trips.departure.cancelled": withAutomation(async () => {}),
-  "trips.booking.cancel_choice_offered": withAutomation(async () => {}), // TRIPS T1.6a1 ▸ ร้านยกเลิกรอบ: เสนอทางเลือกต่อการจอง (ข้อความจริง = T1.8) ◂
+  "trips.booking.cancel_choice_offered": withAutomation(compose(async () => {}, async (evt) => (await import("@/lib/modules/agency")).onAgencyNotifyEvent(evt))), // TRIPS T1.6a1 ▸ ร้านยกเลิกรอบ: เสนอทางเลือกต่อการจอง (ข้อความจริง = T1.8) ◂ · TRIPS A2.3c ▸ + อีเมลแจ้งเอเจนซี่ (ของแถม · ไม่ throw) ◂
   "trips.booking.cancel_choice_made": withAutomation(async () => {}), // TRIPS T1.6a1 ▸ บันทึกทางเลือกแล้ว (คืนเต็ม/ปิดไม่มีเงิน) ◂
   "trips.booking.paid_after_expiry": withAutomation(async () => {}), // TRIPS W1.4b ▸ ร้านรับเงินที่โอนหลังหมดเวลา {outcome REVIVED|REFUND} · ข้อความลูกค้า = T1.8 หลัง b2 (P11) ◂
   // ◂ TRIPS T0.3
@@ -1578,7 +1578,7 @@ const baseConsumers: Record<string, OutboxHandler> = {
   //   งานหลัก no-op (เขียนครบในบริการแล้ว) + กฎอัตโนมัติ/เว็บฮุค ◂
   "trips.booking.created": withAutomation(async () => {}),
   "trips.booking.confirmed": withAutomation(compose(async () => {}, async (evt) => (await import("@/lib/modules/trips")).onTripsNotifyEvent(evt))), // T1.8a ▸ onTripsNotifyEvent (ของแถม · ไม่ throw) ◂
-  "trips.booking.cancelled": withAutomation(async () => {}),
+  "trips.booking.cancelled": withAutomation(compose(async () => {}, async (evt) => (await import("@/lib/modules/agency")).onAgencyNotifyEvent(evt))), // TRIPS A2.3c ▸ อีเมลแจ้งเอเจนซี่ (ของแถม · ไม่ throw) ◂
   "trips.booking.changed": withAutomation(async () => {}),
   // ── /T0.6 booking ──
   // ── T0.7 money ── TRIPS T0.7 ▸ เงินฝั่ง trips (ใบสั่ง T0.7 §12) — ยิงจาก `trips/money.ts` · `trips/refund.ts` ในธุรกรรมเดียวกับการเขียน ·

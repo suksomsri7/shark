@@ -164,3 +164,6 @@ export type { StatementCtx, StatementOpts, GenerateAgentStatementDTO, IssueAgent
 export { createAgentLink, revokeAgentLink, listAgentLinks, resolveAgentLinkForBook } from "./links";
 export type { AgentLinkCtx, AgentLinkOpts, AgentLinkDTO, AgentLinkFail, AgentLinkErrorCode } from "./links";
 export { newLinkCode, AGENT_LINK_CODE_RE } from "./links-core";
+// TRIPS A2.3c ▸ อีเมลแจ้งเอเจนซี่ (ใบ A2.3 §4 · มติรอบ 4): ตัวรับเหตุ (outbox-consumers ผ่าน compose · ไม่ throw) + ตัวส่งซ้ำของงานรายชั่วโมง ◂
+export { onAgencyNotifyEvent, runAgentNotifyRetry, AGENT_NOTIFY_TEMPLATES, AGENT_NOTIFY_MAX_TRIES } from "./agent-notify";
+export type { AgentNotifyKind, AgentNotifyOutcome, AgentNotifyRetryResult } from "./agent-notify";

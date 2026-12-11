@@ -814,3 +814,6 @@ export type { ApplyCabinBasePricesResult, CabinBaseSkipReason } from "./liveaboa
 export { loadLiveaboardProductVM, previewCabinPrices, loadDepartureBerthVM } from "./liveaboard/trip-views";
 export type { LiveaboardProductVM, LiveaboardProductVMResult, LvbVessel, LvbVersion, LvbCabinType, LvbPrice, LvbWarning, CabinPriceCell, CabinPricePreview, CabinPricePreviewResult, DepartureBerthItem, DepartureBerthVMResult } from "./liveaboard/trip-views";
 // ◂ TRIPS L1.3
+// TRIPS A2.3c ▸ ข้อเท็จจริงของอีเมลแจ้งเอเจนซี่ (ผู้เรียก = agency/agent-notify.ts เท่านั้น · fitness F18.5) ◂
+export { agentNotifyFactsOf } from "./agency-portal-read";
+export type { AgentNotifyFacts } from "./agency-portal-read";

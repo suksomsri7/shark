@@ -242,6 +242,32 @@ const ruleByPayeeLegal: LegalInputFn = (v) => {
 };
 
 // ─────────────────── ทะเบียน 40 คีย์ (TD §2 A1–A37 + ภาคผนวก ก X24–X26) ───────────────────
+// TRIPS A2.3c ▸ แม่แบบอีเมลแจ้งเอเจนซี่ (X27 · ใบ A2.3 §4.4) — `{codes} {trip} {date} {shop} {link}` · th บังคับ · en ว่าง ⇒ ใช้ th
+const AGENCY_MSG_VARS = ["codes", "trip", "date", "shop", "link"] as const;
+const AGENCY_MSG_TEXT = z.object({ th: z.string().trim().min(1).max(2000), en: z.string().max(2000).optional() }).strict();
+const AGENCY_MSG_DEFAULTS = {
+  departureCancelled: {
+    labelTh: "อีเมลแจ้งเอเจนซี่: ร้านยกเลิกรอบเดินทาง",
+    th: "ร้าน {shop} ยกเลิกรอบเดินทาง {trip} วันที่ {date}\nการจองของท่านที่ได้รับผลกระทบ: {codes}\nกรุณาแจ้งลูกค้าของท่าน และติดต่อร้านเพื่อตกลงทางต่อไป",
+    en: "{shop} has cancelled the departure of {trip} on {date}.\nYour affected bookings: {codes}\nPlease inform your customers and contact the shop to agree on next steps.",
+  },
+  bookingCancelled: {
+    labelTh: "อีเมลแจ้งเอเจนซี่: ร้านยกเลิกการจอง",
+    th: "ร้าน {shop} ยกเลิกการจอง {codes} ของทริป {trip} วันที่ {date}\nกรุณาแจ้งลูกค้าของท่าน",
+    en: "{shop} has cancelled booking {codes} for {trip} on {date}.\nPlease inform your customer.",
+  },
+  requestRejected: {
+    labelTh: "อีเมลแจ้งเอเจนซี่: ร้านไม่อนุมัติคำขอจอง",
+    th: "ร้าน {shop} ไม่อนุมัติคำขอจอง {codes} ของทริป {trip} วันที่ {date}\nคำขอนี้ไม่ได้เป็นการจอง",
+    en: "{shop} did not approve booking request {codes} for {trip} on {date}.\nThis request did not become a booking.",
+  },
+} as const;
+const AGENCY_MSG_ROWS: SettingDef[] = Object.entries(AGENCY_MSG_DEFAULTS).map(([k, m]) => ({
+  ...row({ key: `agency.msg.${k}`, type: "template", labelTh: m.labelTh, chain: U, schema: AGENCY_MSG_TEXT, d: all({ th: m.th, en: m.en }) }),
+  templateVars: [...AGENCY_MSG_VARS],
+}));
+// ◂ TRIPS A2.3c
+
 const DEFS: SettingDef[] = [
   // ── 2.1 ระดับ ──
   row({
@@ -390,6 +416,10 @@ const DEFS: SettingDef[] = [
     key: "agency.license.fields", type: "table", labelTh: "ใบอนุญาตนำเที่ยวของเอเจนซี่ (ไม่บังคับ · ไม่บล็อก)", chain: U, schema: LICENSE_FIELDS, d: all({ visible: true, expiryReminder: false }),
     extra: { reviewHint: "AUTHORITY", reviewAuthorityTh: "กรมการท่องเที่ยว" },
   }),
+
+  // ── ข้อความแจ้งเอเจนซี่ ── TRIPS A2.3c ▸ X27 × 3 (ใบ A2.3 §4.4 · มติรอบ 4 ข้อ 4 ข้อ 6): อีเมลฉบับเดียวสองภาษา (th ก่อน en) ·
+  //   ข้อความนำของอีเมล (รายละเอียดทริป/วัน/รหัส/ลิงก์/"ติดต่อร้านโดยตรง" ตัวแจ้งเติมให้เสมอ) · ไม่มีตัวแปรเงิน/ผู้เดินทาง · ชั้นร้าน ◂
+  ...AGENCY_MSG_ROWS,
 ];
 
 // ─────────────────── แม่แบบ · snapshot · ป้ายกลุ่ม ───────────────────
@@ -422,6 +452,7 @@ const GROUP_LABELS_TH: Record<string, string> = {
   wht: "ภาษีหัก ณ ที่จ่าย",
   crm: "ลูกค้าของเอเจนซี่",
   link: "ลิงก์ขาย", // TRIPS A1.8a ◂
+  msg: "ข้อความแจ้งเอเจนซี่", // TRIPS A2.3c ◂
   privacy: "ข้อมูลส่วนบุคคล",
   signup: "การสมัครเอเจนซี่",
   license: "ใบอนุญาตนำเที่ยว",

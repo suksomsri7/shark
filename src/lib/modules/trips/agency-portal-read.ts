@@ -416,3 +416,53 @@ export async function agentAlertsOf(q: AgentPortalReadQuery & { limit: number })
   return { tz: s.tz, items: rows.map((r) => ({ kind: r.kind, code: r.code, at: new Date(r.at), title: r.title, travelDate: ymdText(r.travelDate) })) };
 }
 // ◂ TRIPS A2.2a
+
+// TRIPS A2.3c ▸ ข้อเท็จจริงของอีเมลแจ้งเอเจนซี่ (ใบ A2.3 §4.1 · มติรอบ 4) — ผู้เรียก = agency/agent-notify.ts เท่านั้น (fitness F18.5)
+//   คิวรีเดียว: การจอง (ด้วย id หรือ "การจองแรกของบัญชีในรอบ") · รอบ · สินค้า · ร้าน · มี audit ปฏิเสธคำขอหรือไม่ · การจองของบัญชีเดียวกันในรอบ (ขอบเขตลิงก์ไม่นับ)
+//   withDeparture = รอบ CANCELLED ∧ (การจองยังไม่ยกเลิก ∨ ถูกยกเลิกพร้อม/หลังรอบ) — การจองที่ร้านยกเลิกก่อนยกเลิกรอบไม่นับเป็นข่าวรอบ
+//   🔴 ไม่มีข้อมูลผู้จอง/ผู้เดินทาง/เงิน · tenantId ผูกทุกตาราง
+export type AgentNotifyFacts = {
+  bookingId: string; code: string; status: string; agentAccountId: string | null; agentUserId: string | null; linkId: string | null; unitId: string; departureId: string;
+  depStatus: string; withDeparture: boolean; localDate: string; title: { th: string; en: string }; shopName: string; shopSlug: string; rejected: boolean;
+  /** การจองของบัญชีนี้ในรอบ (≤ 200 · เรียงรหัส) — เปิดอยู่ หรือยกเลิกพร้อม/หลังรอบ */
+  depBookings: { code: string; agentUserId: string | null }[];
+};
+export async function agentNotifyFactsOf(q: { tenantId: string; bookingId?: string | null; departureId?: string | null; agentAccountId?: string | null }): Promise<AgentNotifyFacts | null> {
+  if (!isRec(q) || typeof q.tenantId !== "string" || !ID_RE.test(q.tenantId)) return null;
+  const bid = typeof q.bookingId === "string" && ID_RE.test(q.bookingId) ? q.bookingId : "";
+  const dep = typeof q.departureId === "string" && ID_RE.test(q.departureId) ? q.departureId : "";
+  const acc = typeof q.agentAccountId === "string" && ID_RE.test(q.agentAccountId) ? q.agentAccountId : "";
+  if (!bid && !(dep && acc)) return null;
+  const rows = await tenantDb({ tenantId: q.tenantId }).$queryRaw<(Omit<AgentNotifyFacts, "title" | "depBookings"> & { title: unknown; depBookings: unknown; createdAt: Date })[]>`
+    WITH base AS (
+      SELECT * FROM "TripBooking" b0
+      WHERE b0."tenantId" = ${q.tenantId}
+        AND ((${bid} <> '' AND b0."id" = ${bid}) OR (${bid} = '' AND b0."departureId" = ${dep} AND b0."agentAccountId" = ${acc} AND b0."linkId" IS NULL))
+      ORDER BY b0."code" LIMIT 1
+    )
+    SELECT b."id" AS "bookingId", b."code", b."status", b."agentAccountId", b."agentUserId", b."linkId", b."unitId", b."departureId", b."createdAt",
+      d."status" AS "depStatus",
+      (d."status" = 'CANCELLED' AND (b."status" <> 'CANCELLED' OR (b."cancelledAt" IS NOT NULL AND d."cancelledAt" IS NOT NULL AND b."cancelledAt" >= d."cancelledAt" - interval '1 minute'))) AS "withDeparture",
+      to_char(d."localDate", 'YYYY-MM-DD') AS "localDate", p."title", t."name" AS "shopName", t."slug" AS "shopSlug",
+      EXISTS (SELECT 1 FROM "AuditLog" a WHERE a."tenantId" = b."tenantId" AND a."createdAt" >= b."createdAt" AND a."targetId" = b."id" AND a."action" = 'trips.booking.reject') AS "rejected",
+      (SELECT COALESCE(json_agg(json_build_object('code', x."code", 'agentUserId', x."agentUserId") ORDER BY x."code"), '[]'::json) FROM (
+        SELECT b2."code", b2."agentUserId" FROM "TripBooking" b2
+        WHERE b2."tenantId" = b."tenantId" AND b2."departureId" = b."departureId" AND b2."agentAccountId" = b."agentAccountId" AND b2."linkId" IS NULL
+          AND (b2."status" IN ('HOLD', 'PENDING', 'CONFIRMED', 'PART_PAID', 'PAID')
+            OR (b2."status" = 'CANCELLED' AND b2."cancelledAt" IS NOT NULL AND d."cancelledAt" IS NOT NULL AND b2."cancelledAt" >= d."cancelledAt" - interval '1 minute'))
+        ORDER BY b2."code" LIMIT 200) x) AS "depBookings"
+    FROM base b
+    JOIN "TripDeparture" d ON d."id" = b."departureId" AND d."tenantId" = b."tenantId"
+    JOIN "TripProduct" p ON p."id" = b."productId" AND p."tenantId" = b."tenantId"
+    JOIN "Tenant" t ON t."id" = b."tenantId"`;
+  const r = rows[0];
+  if (!r) return null;
+  const deps = Array.isArray(r.depBookings) ? r.depBookings : [];
+  return {
+    bookingId: r.bookingId, code: r.code, status: r.status, agentAccountId: r.agentAccountId ?? null, agentUserId: r.agentUserId ?? null, linkId: r.linkId ?? null,
+    unitId: r.unitId, departureId: r.departureId, depStatus: r.depStatus, withDeparture: r.withDeparture === true, localDate: String(r.localDate ?? ""),
+    title: titleOf(isRec(r.title) ? r.title : {}), shopName: String(r.shopName ?? ""), shopSlug: String(r.shopSlug ?? ""), rejected: r.rejected === true,
+    depBookings: deps.filter(isRec).map((x) => ({ code: String(x.code ?? ""), agentUserId: typeof x.agentUserId === "string" ? x.agentUserId : null })).filter((x) => x.code),
+  };
+}
+// ◂ TRIPS A2.3c
