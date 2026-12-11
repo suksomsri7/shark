@@ -189,7 +189,8 @@ export async function updateEvent(
   await withEventLock(ctx, eventId, async (tx) => {
     const ss = await sessionsOfEventTx(tx, ctx, eventId);
     await lockSessionsTx(tx, ctx, ss.map((x) => x.id));
-    await tx.ticketEvent.update({ where: { id: eventId }, data });
+    const u = await tx.ticketEvent.updateMany({ where: { id: eventId, tenantId: ctx.tenantId, unitId: ctx.unitId }, data });
+    if (u.count === 0) throw new Error("EVENT_NOT_FOUND");
     await syncSingleSessionTx(tx, ctx, eventId, { startAt: data.startAt, endAt: data.endAt });
   });
 }
@@ -200,10 +201,11 @@ export async function setEventStatus(ctx: Ctx, eventId: string, status: TicketEv
   await withEventLock(ctx, eventId, async (tx) => {
     const ss = await sessionsOfEventTx(tx, ctx, eventId);
     await lockSessionsTx(tx, ctx, ss.map((x) => x.id));
-    await tx.ticketEvent.update({
-      where: { id: eventId },
+    const u = await tx.ticketEvent.updateMany({
+      where: { id: eventId, tenantId: ctx.tenantId, unitId: ctx.unitId },
       data: { status, publishedAt: status === "PUBLISHED" ? new Date() : undefined },
     });
+    if (u.count === 0) throw new Error("EVENT_NOT_FOUND");
     await syncSingleSessionTx(tx, ctx, eventId, { status });
   });
 }
@@ -454,14 +456,29 @@ async function legacyOrderNoTx(tx: QuotaTx, ctx: Ctx): Promise<string> {
     rows = await tx.$queryRaw<{ seq: number }[]>`
       INSERT INTO "SellCounter" ("id", "tenantId", "series", "period", "seq", "updatedAt")
       SELECT ${id}, ${ctx.tenantId}, ${series}, ${period},
-             COALESCE(max(substr("orderNo", length(${prefix}) + 1)::int), 0) + 1, now()
+             (COALESCE(max(substr("orderNo", length(${prefix}) + 1)::bigint), 0) + 1)::int, now()
         FROM "TicketOrder"
-       WHERE "tenantId" = ${ctx.tenantId} AND "unitId" = ${ctx.unitId} AND "orderNo" LIKE ${prefix} || '%' AND substr("orderNo", length(${prefix}) + 1) ~ '^[0-9]+$'
+       WHERE "tenantId" = ${ctx.tenantId} AND "unitId" = ${ctx.unitId} AND "orderNo" LIKE ${prefix} || '%' AND substr("orderNo", length(${prefix}) + 1) ~ '^[0-9]{1,9}$'
       ON CONFLICT ("tenantId", "series", "period") DO UPDATE SET "seq" = "SellCounter"."seq" + 1, "updatedAt" = now()
       RETURNING "seq"`;
   }
-  const seq = rows[0]?.seq;
+  let seq = rows[0]?.seq;
   if (typeof seq !== "number") throw new Error("[ticket] จองเลขออเดอร์ไม่สำเร็จ");
+  // รอบแก้ MAJOR-2 (ทางเลือก ก): เลขที่ได้มีอยู่แล้ว (โค้ดเก่า max+1 ออกแทรกช่วง deploy · นำเข้า/แทรก SQL) ⇒ ตั้งตัวนับ = max ของวัน + 1 ในธุรกรรมเดียวกัน
+  //   ทางปกติเพิ่มการค้นจุดเดียวบนดัชนี unique (unitId, orderNo) — ไม่สแกนออเดอร์ · ไม่ล้ม P2002 ซ้ำทั้งวัน
+  const taken = await tx.$queryRaw<{ x: number }[]>`
+    SELECT 1 AS "x" FROM "TicketOrder" WHERE "unitId" = ${ctx.unitId} AND "orderNo" = ${`${prefix}${String(seq).padStart(4, "0")}`} AND "tenantId" = ${ctx.tenantId} LIMIT 1`;
+  if (taken.length) {
+    const fixed = await tx.$queryRaw<{ seq: number }[]>`
+      UPDATE "SellCounter" SET "seq" = (
+          SELECT (COALESCE(max(substr("orderNo", length(${prefix}) + 1)::bigint), 0) + 1)::int FROM "TicketOrder"
+           WHERE "tenantId" = ${ctx.tenantId} AND "unitId" = ${ctx.unitId} AND "orderNo" LIKE ${prefix} || '%'
+             AND substr("orderNo", length(${prefix}) + 1) ~ '^[0-9]{1,9}$'),
+        "updatedAt" = now()
+       WHERE "tenantId" = ${ctx.tenantId} AND "series" = ${series} AND "period" = ${period} RETURNING "seq"`;
+    seq = fixed[0]?.seq;
+    if (typeof seq !== "number") throw new Error("[ticket] จองเลขออเดอร์ไม่สำเร็จ");
+  }
   return `${prefix}${String(seq).padStart(4, "0")}`;
 }
 

@@ -31,3 +31,20 @@
 - markPaid บนอีเวนต์ที่ยกเลิก · archivedAt ยังไม่มีเส้นใดดู (K1.4/K6 · ใบ §5.2)
 - ช่วง deploy ที่โค้ดเก่ายังรัน: createOrder เดิม (max+1) อาจได้ P2002 แบบเดิม = ยอมรับ (ใบ §5.3)
 - `lines[].rowIds` ลบใน K1.7 (ใบ §9)
+
+## รอบแก้เดียว (ผู้คุม · ข้อสอบ r1 4130f6b38 · 55 ข้อ · ผลตรวจโค้ด ecd8ca1ab)
+- **MAJOR-1 (C-11)** `sellable-impl.ts` capacityRowsOf: ถอยการรับอาร์เรย์ · ส่งอาร์เรย์ ⇒ throw (ถอนจุดเบี่ยงข้อ 2 ข้างบน)
+- **MAJOR-2 (ทางเลือก ก)** `service.ts` legacyOrderNoTx: หลังได้เลข ค้นจุดเดียวบนดัชนี unique (unitId, orderNo) · มีอยู่แล้ว ⇒ `UPDATE SellCounter SET seq = max ของวัน + 1` ในธุรกรรมเดียวกันแล้วใช้ค่านั้น (ทางปกติไม่สแกน) · cast `::bigint` + กรองส่วนท้าย ≤ 9 หลัก (MINOR-9) — ⚠️ ทางซ่อมนี้ยังไม่มีข้อสอบ (ผลตรวจเสนอข้อ "SellCounter seq 5 + แทรก TO-…-0006 ⇒ ได้ 0007")
+- **MINOR-1 (SR-3)** `quota.ts` ensureStarRowsTx: ตั้ง = Σ คงไว้ · เขียนเฉพาะเมื่อค่าต่าง (ไม่ bump version เปล่า — addTicketType ยอด 0 ไม่เขียนรอบแล้ว) · ยอดเดิม + ยอดแถวใหม่ ≠ Σ ⇒ `logOps("WARN", "ticket.counters", …, {tenantId, detail: session ค่าก่อน→หลัง})` · logOps ใช้ connection แยก ⇒ ถ้าธุรกรรมขายล้มภายหลัง บันทึกยังอยู่ (= "ตรวจพบ" ไม่ใช่ "ซ่อมแล้ว") 
+- **MINOR-5** `quota.ts` `SELL_GROUP: Record<SellChannel, QuotaGroup>` (TS บังคับครบ) + `LEGACY_GROUP` STAFF/ONLINE
+- MINOR อื่นที่แก้: MINOR-3ก setEventStatus/updateEvent ใช้ `updateMany` กรอง tenant+unit + ตรวจ count · MINOR-6 cancelOrderInTx ใช้ `orderGroupTx` · MINOR-8 setChannelQuota เรียก i1c ครั้งเดียว (INSERT VALUES ค่าที่คำนวณ) · MINOR-10 หัวไฟล์ quota.ts ลำดับล็อก (E · 2c ก่อน INSERT 2b)
+
+## หนี้ (จากผลตรวจ · ไม่แก้รอบนี้)
+- **อีเวนต์ถอยเป็น DRAFT ยังขายผ่าน si ได้** (`eventClosed` นับแค่ ENDED/CANCELLED) — si = STAFF อย่างเดียวตอนนี้ · **ต้องปิดก่อน K1.3 เปิด PUBLIC**
+- markPaid บนอีเวนต์ที่ยกเลิก (K1.4/K6) · `archivedAt` ไม่มีเส้นใดดู (K1.4/K6)
+- reserveInTx CONVERT/RELEASE ล็อกแถวกลุ่มของ ctx ไม่ใช่ของ hold และไม่ตรวจ r1b ⊆ แถวที่ล็อก (MINOR-2 · แก้ตอนเปิดตะกร้าแปลง/ปล่อย)
+- UI เดิม (`ticket/actions.ts` ไฟล์ต้องห้าม a1) ยังไม่จับ `BUSY` / `EVENT_NOT_FOUND` จาก setEventStatus/updateEvent/addTicketType ⇒ b1
+- setChannelQuota ไม่ตรวจสิทธิ์ในบริการ (ตามใบ) ⇒ b1 ตรวจ `ticket.quota.edit` · แนะนำคืน {sold, held} ของแถวที่ลบให้จอยืนยัน
+- อีเวนต์ไม่มีรอบเลย ∥ setEventStatus (MINOR-4ง) · cancelOrderInTx ชุดรอบเปลี่ยนหลังอ่านซ้ำ ⇒ STATE_CONFLICT (MINOR-11 · K1.4)
+- migration บล็อกนับใหม่ไม่ปลอดภัยถ้ามีผู้ขายพร้อมกัน · DELETE แถวชื่อดิบทิ้งค่าตั้ง · ซาก (null,"*") (MINOR-7) ⇒ ตัวกันก่อนขึ้นจริง §8 ของผลตรวจ
+- CC ORACLE-EDIT K1.1 ข้อ 3 "บวกยอดเข้า" → "ตั้ง = Σ (+ บันทึกเมื่อซ่อม)" (ผู้คุม)

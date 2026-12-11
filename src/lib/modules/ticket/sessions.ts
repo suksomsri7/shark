@@ -104,8 +104,7 @@ export async function setChannelQuota(ctx: { tenantId: string; unitId: string },
         if (sold + held > quota) return stop("QUOTA_BELOW_SOLD", "QUOTA_BELOW_SOLD", { sold, held });
         const ins = await tx.$queryRaw<ChannelQuotaRow[]>`
           INSERT INTO "TicketChannelQuota" ("id", "tenantId", "unitId", "sessionId", "ticketTypeId", "channel", "quota", "sold", "held", "createdAt", "updatedAt")
-          SELECT ${newId("tkq_")}, ${g.tenantId}, ${g.unitId}, ${s.id}, ${ticketTypeId}, ${channel}, ${quota}, i."sold", i."held", now(), now()
-            FROM ticket_v2_i1c(${g.tenantId}, ${g.unitId}, ${s.id}, ${ticketTypeId}, ${channel}) i
+          VALUES (${newId("tkq_")}, ${g.tenantId}, ${g.unitId}, ${s.id}, ${ticketTypeId}, ${channel}, ${quota}, ${sold}, ${held}, now(), now())
           RETURNING "id", "sessionId", "ticketTypeId", "channel", "quota", "sold", "held"`;
         if (!ins[0]) throw new Error("[ticket/sessions] สร้างแถวโควตาไม่สำเร็จ");
         return ins[0];

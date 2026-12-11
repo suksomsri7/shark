@@ -3,8 +3,9 @@
 // ใบ ledger/trips-briefs/K1.1-current.md §3.1 + มติผู้คุม รอบ 2 (ชนะเนื้อใบ) · สัญญา CC §D.0 §D.1 §D.4 §D.5
 //
 // 🔴 ทุกฟังก์ชัน *Tx ทำงานผ่าน tx ที่ผู้เรียกส่งมา (ไม่ import prisma ดิบ · F5 +0) · SQL ดิบทุกคำสั่งมี "tenantId" + "unitId"
-// 🔴 ลำดับล็อก (CC §D.5 + ชั้น 1b′ · มติ 2.10): 1a TicketSession (เรียง id) → 1b TicketChannelQuota (เรียง id) → 1b′ TicketType (เรียง id)
-//    → 2a TicketHold (CAS) → 2b TicketOrder/TicketAdmission → 2c SellCounter — ทุกเส้นที่แตะ TicketType ถือ 1a ก่อนเสมอ
+// 🔴 ลำดับล็อก (CC §D.5 + ชั้น 1b′ · มติ 2.10 · K1.2 a1): [E TicketEvent FOR NO KEY UPDATE — เฉพาะ setEventStatus/updateEvent(เวลา)/addTicketType]
+//    → 1a TicketSession (เรียง id) → 1b TicketChannelQuota (เรียง id) → 1b′ TicketType (เรียง id) → 2a TicketHold (CAS) →
+//    2c SellCounter (ออกเลขก่อน INSERT ออเดอร์ใหม่ได้ — แถว 2b ใหม่ไม่มีผู้รอ) → 2b TicketOrder/TicketAdmission — ทุกเส้นที่แตะ TicketType ถือ 1a ก่อนเสมอ
 // 🔴 ตัวนับ = UPDATE คำสั่งเดียวต่อแถว เงื่อนไขทั้งหมดใน WHERE + RETURNING · 0 แถว ⇒ throw CapacityAbort (rollback ทั้ง tx · CC §D.0)
 //    ไม่ส่ง isolationLevel (READ COMMITTED + FOR UPDATE) · ค่าที่ใช้ตัดสินสาขาอ่านหลังได้ล็อกแถวรอบแล้วเท่านั้น
 // 🔴 สูตร I-1 ตัวเดียว = ฟังก์ชัน SQL ticket_v2_i1 (migration ticket_v2) — backfill · สร้างแถว (type,"*") ตอนขาย · ตัวอ่านที่ยังไม่มีแถว
@@ -12,7 +13,8 @@
 // ─────────────────────────────────────────────────────────────
 import { randomUUID } from "node:crypto";
 import { Prisma } from "@prisma/client";
-import type { SellErrorCode } from "@/lib/core/sellable";
+import { logOps } from "@/lib/core/ops";
+import type { SellChannel, SellErrorCode } from "@/lib/core/sellable";
 
 export type Tx = Prisma.TransactionClient;
 export type Gate = { tenantId: string; unitId: string };
@@ -21,12 +23,16 @@ export type Gate = { tenantId: string; unitId: string };
 /** แถวช่องทางของ TicketChannelQuota ใช้ชื่อกลุ่มเท่านั้น — คู่กับฟังก์ชัน SQL ticket_v2_qgroup (migration ticket_k12 · เปลี่ยนต้องเปลี่ยนคู่กัน) */
 export const QUOTA_GROUPS = ["WEB", "COUNTER", "AGENT_PORTAL", "OTA"] as const;
 export type QuotaGroup = (typeof QUOTA_GROUPS)[number];
-const GROUP_OF: Readonly<Record<string, QuotaGroup>> = {
-  WEB: "WEB", LIFF: "WEB", EMBED: "WEB", CHAT_AI: "WEB", API: "WEB", ONLINE: "WEB",
-  COUNTER: "COUNTER", POS: "COUNTER", STAFF: "COUNTER",
+/** ทุกค่าของ SELL_CHANNELS ต้องมีกลุ่ม — TS บังคับครบตอน compile (ช่องทางใหม่ห้ามตก "ไม่มีเพดานกลุ่ม" เงียบ ๆ · รอบแก้ MINOR-5) */
+const SELL_GROUP: Readonly<Record<SellChannel, QuotaGroup>> = {
+  WEB: "WEB", LIFF: "WEB", EMBED: "WEB", CHAT_AI: "WEB", API: "WEB",
+  COUNTER: "COUNTER", POS: "COUNTER",
   AGENT_PORTAL: "AGENT_PORTAL", AGENT_LINK: "AGENT_PORTAL", AGENT_API: "AGENT_PORTAL",
   OTA: "OTA", IMPORT: "OTA",
 };
+/** ค่าคอลัมน์ TicketOrder.channel เดิม */
+const LEGACY_GROUP: Readonly<Record<"STAFF" | "ONLINE", QuotaGroup>> = { STAFF: "COUNTER", ONLINE: "WEB" };
+const GROUP_OF: Readonly<Record<string, QuotaGroup>> = { ...SELL_GROUP, ...LEGACY_GROUP };
 /** ช่องทางขาย (SELL_CHANNELS) หรือค่าคอลัมน์ TicketOrder.channel เดิม → กลุ่มของแถวโควตา · ไม่รู้จัก ⇒ null (= ไม่มีแถวช่องทางชั้นนั้น) */
 export function quotaChannelOf(channel: string | null | undefined): QuotaGroup | null {
   return typeof channel === "string" && Object.prototype.hasOwnProperty.call(GROUP_OF, channel) ? GROUP_OF[channel] : null;
@@ -173,12 +179,24 @@ export async function ensureStarRowsTx(tx: Tx, g: Gate, sessionId: string, typeI
     ON CONFLICT DO NOTHING
     RETURNING "ticketTypeId", "sold", "held"`;
   if (made.length) {
-    const upd = await tx.$queryRaw<{ id: string }[]>`
+    // เขียนเฉพาะเมื่อค่าต่าง (ไม่ bump version เปล่า) · คืนค่าก่อนแก้ (CTE o อ่าน snapshot เดียวกับคำสั่ง) เพื่อแยก "ยอดแถวใหม่" กับ "ซ่อมยอดเพี้ยน"
+    const upd = await tx.$queryRaw<{ oldSold: number; oldHeld: number; sold: number; held: number }[]>`
+      WITH o AS (SELECT "sold", "held" FROM "TicketSession" WHERE "id" = ${sessionId} AND "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId}),
+           c AS (SELECT COALESCE(sum(q."sold"), 0)::int AS "sold", COALESCE(sum(q."held"), 0)::int AS "held" FROM "TicketChannelQuota" q
+                  WHERE q."sessionId" = ${sessionId} AND q."tenantId" = ${g.tenantId} AND q."channel" = '*' AND q."ticketTypeId" IS NOT NULL)
       UPDATE "TicketSession" s SET "sold" = c."sold", "held" = c."held", "version" = s."version" + 1, "updatedAt" = now()
-        FROM (SELECT COALESCE(sum(q."sold"), 0)::int AS "sold", COALESCE(sum(q."held"), 0)::int AS "held" FROM "TicketChannelQuota" q
-               WHERE q."sessionId" = ${sessionId} AND q."tenantId" = ${g.tenantId} AND q."channel" = '*' AND q."ticketTypeId" IS NOT NULL) c
-       WHERE s."id" = ${sessionId} AND s."tenantId" = ${g.tenantId} AND s."unitId" = ${g.unitId} RETURNING s."id"`;
-    if (!upd.length) throw new CapacityAbort("STATE_CONFLICT", "SESSION");
+        FROM c, o
+       WHERE s."id" = ${sessionId} AND s."tenantId" = ${g.tenantId} AND s."unitId" = ${g.unitId} AND (s."sold", s."held") IS DISTINCT FROM (c."sold", c."held")
+      RETURNING o."sold" AS "oldSold", o."held" AS "oldHeld", s."sold", s."held"`;
+    const u = upd[0];
+    const addSold = made.reduce((a, r) => a + Number(r.sold), 0), addHeld = made.reduce((a, r) => a + Number(r.held), 0);
+    if (u && (Number(u.sold) - Number(u.oldSold) !== addSold || Number(u.held) - Number(u.oldHeld) !== addHeld)) {
+      // รอบแก้ MINOR-1: ยอดรอบเดิม ≠ Σ แถว (type,"*") ⇒ ซ่อมเป็น Σ แล้วบันทึกร่องรอย (ไม่กลบเงียบ)
+      await logOps("WARN", "ticket.counters", "ยอดรอบไม่ตรงผลรวมแถวโควตา — ตั้งตามผลรวมแล้ว", {
+        tenantId: g.tenantId,
+        detail: `session=${sessionId} sold ${u.oldSold}→${u.sold} held ${u.oldHeld}→${u.held} แถวใหม่ sold ${addSold} held ${addHeld}`,
+      });
+    }
   }
   return new Set(made.map((r) => r.ticketTypeId));
 }
@@ -459,7 +477,7 @@ export async function cancelOrderInTx(tx: Tx, g: Gate, orderId: string, opts: { 
   adm = await liveAdmissionsTx(tx, g, orderId);
 
   // ── 1b (แถว (type,"*") ของทุกคู่ + แถวกลุ่มของออเดอร์ (K1.2 a1 · = orderGroupTx: กลุ่มของ hold ที่ผูก ไม่งั้นช่องทางเดิม)) → 1b′ ──
-  const group = hold ? groupOfHoldChannel(hold.channel) : quotaChannelOf(legacyChannelOf(now.channel));
+  const group = await orderGroupTx(tx, g, orderId);
   const bySession = new Map<string, Set<string>>();
   for (const r of adm.rows) if (r.sessionId) bySession.set(r.sessionId, (bySession.get(r.sessionId) ?? new Set()).add(r.ticketTypeId));
   if (hold) for (const l of hLines) bySession.set(hold.sessionId, (bySession.get(hold.sessionId) ?? new Set()).add(l.ticketTypeId));

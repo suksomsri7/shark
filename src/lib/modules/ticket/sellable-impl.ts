@@ -622,14 +622,13 @@ const refsOf = (session: string, rows: readonly QuotaRow[]): CapacityRowRef[] =>
   ...[...rows].sort((a, b) => a.id.localeCompare(b.id)).map((r) => ({ layer: "1b" as const, table: "TicketChannelQuota", id: r.id, sortKey: r.id })),
 ];
 
-async function capacityRowsOf(ctx: unknown, lineIn: LineRequest | { holdId: string }): Promise<CapacityRowRef[]> {
+async function capacityRowsOf(ctx: unknown, line: LineRequest | { holdId: string }): Promise<CapacityRowRef[]> {
+  // หน้าสัมผัสรับบรรทัดเดียว (core/sellable.ts:147) — อาร์เรย์ = ผู้เรียกผิดสัญญา ⇒ throw (ไม่คืนผลเงียบ · K1.2 a1 รอบแก้ MAJOR-1)
+  if (Array.isArray(line)) throw new Error("[ticket] capacityRowsOf รับบรรทัดเดียว (ได้อาร์เรย์)");
   const c = parseCtx(ctx);
   if (isFail(c)) return [];
-  // รับรายการบรรทัดเดียวที่ห่อเป็นอาร์เรย์ด้วย (ผู้เรียกบางรายส่ง quote.lines ตรง ๆ · K1.2 a1 ข้อสอบ C-8) — มากกว่าหนึ่งบรรทัด ⇒ [] (ตะกร้าเรียกทีละบรรทัด)
-  const line: unknown = Array.isArray(lineIn) ? (lineIn.length === 1 ? lineIn[0] : null) : lineIn;
-  if (!line || typeof line !== "object") return [];
-  if ("holdId" in line && typeof (line as { holdId?: unknown }).holdId === "string") {
-    const h = await holdById(c.g, (line as { holdId: string }).holdId);
+  if ("holdId" in line) {
+    const h = await holdById(c.g, line.holdId);
     if (!h) return [];
     const hl = holdLinesOf(h.lines);
     const hg = groupOfHoldChannel(h.channel);
