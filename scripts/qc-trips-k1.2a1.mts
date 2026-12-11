@@ -695,15 +695,19 @@ try {
     ok(rs[0].ok === true && rs[1].ok !== "THROW" && !rs.some(isDeadlock), fmt(rs));
     eq((await q(`SELECT 1 FROM "TicketChannelQuota" WHERE "sessionId" = $1 AND "ticketTypeId" = $2 AND channel = '*'`, [ev.s, rs[1].id])).length, 1, "แถวประเภทใหม่"); eq(await balance(ev.id), [], "สมดุล");
   });
-  await st("E-4", "ผู้รอล็อก 3 (updateEvent เวลา): si confirm ค้างหลัง 2a ∥ updateEvent(startAt) ได้ E รอ 1a จริง ⇒ ทั้งคู่สำเร็จ · ไม่มี 40P01 · รอบเริ่มต้นเวลาใหม่", async () => {
+  await st("E-4", "ผู้รอล็อก 3 (updateEvent เวลา): si confirm ค้างหลัง 2a ∥ updateEvent(startAt) ได้ E รอ 1a จริง ⇒ ทั้งคู่สำเร็จ · ไม่มี 40P01 · รอบเริ่มต้นเวลาใหม่ (ORACLE-EDIT K1.2a2: หลัง a2 updateEvent ⇒ SESSION_HAS_ORDERS ไม่เปลี่ยนเวลา)", async () => {
     needA1(); const ev = await mkEvent(ctxA, "E4", [{ name: "E4", quota: 20 }]); const base = nextBase(); const L = [line(ev.id, ev.s, [[ev.types[0], 1]])];
     const first = await holdOf(sctx({ now: base }), L); await confirmOf(sctx({ now: base }), first.holdId, first.quoteId);
     const h = await holdOf(sctx({ now: base }), L);
     const b = await blocker(`SELECT 1 FROM "SellCounter" WHERE "tenantId" = $1 AND series = 'TK' FOR UPDATE`, [tA]); let rs: Rec[] = []; let w = { max: 0, direct: 0 }; const ns = addMin(START, 90);
     try { const pc = confirmOf(sctx({ now: addMin(base, 1) }), h.holdId, h.quoteId); await waitWaiters(b.pid, 1, 8000); const pu = call("updateEvent", ctxA, ev.id, { startAt: ns }); w = await waitWaiters(b.pid, 2, 8000); await b.release(); rs = await withTimer(Promise.all([pc, pu]), 60_000, "E-4"); }
     finally { await b.release(); }
-    ok(w.max >= 2, `updateEvent ไม่รอ ${fmt(w)}`); ok(rs[0].ok === true && rs[1].ok !== "THROW" && !rs.some(isDeadlock), fmt(rs));
-    eq(((await q<{ t: Date }>(`SELECT "startsAt" AS t FROM "TicketSession" WHERE id = $1`, [ev.s]))[0].t).toISOString(), ns.toISOString(), "เวลาใหม่");
+    ok(w.max >= 2, `updateEvent ไม่รอ ${fmt(w)}`);
+    // ORACLE-EDIT K1.2a2 (เปลี่ยนตามเจตนา · ใบ §8.1.3 มติรอบ 5 ปิด M-4): เมื่อมีโค้ด a2 (facade ส่งออก createSessions) updateEvent(เวลา) บนอีเวนต์รอบเดียวที่มีคนซื้อ/ถือ ⇒ throw SESSION_HAS_ORDERS ไม่เปลี่ยนเวลา · ก่อน a2 = พฤติกรรม a1 เดิม
+    const A2ON = typeof FAC.mod?.createSessions === "function";
+    if (A2ON) { ok(rs[0].ok === true && !rs.some(isDeadlock), fmt(rs)); eq([rs[1].ok, rs[1].e], ["THROW", "SESSION_HAS_ORDERS"], "ORACLE-EDIT K1.2a2: updateEvent"); eq(((await q<{ t: Date }>(`SELECT "startsAt" AS t FROM "TicketSession" WHERE id = $1`, [ev.s]))[0].t).toISOString(), START.toISOString(), "ORACLE-EDIT K1.2a2: เวลาไม่เปลี่ยน"); }
+    else { ok(rs[0].ok === true && rs[1].ok !== "THROW" && !rs.some(isDeadlock), fmt(rs));
+    eq(((await q<{ t: Date }>(`SELECT "startsAt" AS t FROM "TicketSession" WHERE id = $1`, [ev.s]))[0].t).toISOString(), ns.toISOString(), "เวลาใหม่"); }
   });
   await st("E-5", "เส้นขายไม่ขอ E: ตัวขวางถือ E (FOR NO KEY UPDATE) ⇒ createOrder · si hold · si confirm สำเร็จโดยไม่รอ · ตัวขวาง FOR UPDATE (แบบที่ห้าม) ⇒ createOrder รอ (ตัวควบคุมว่า INSERT ลูกขอ KEY SHARE จริง)", async () => {
     needA1(); const ev = await mkEvent(ctxA, "E5", [{ name: "E5", quota: 20 }]); const base = nextBase(); const L = [line(ev.id, ev.s, [[ev.types[0], 1]])];

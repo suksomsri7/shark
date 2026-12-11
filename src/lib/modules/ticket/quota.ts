@@ -5,7 +5,8 @@
 // 🔴 ทุกฟังก์ชัน *Tx ทำงานผ่าน tx ที่ผู้เรียกส่งมา (ไม่ import prisma ดิบ · F5 +0) · SQL ดิบทุกคำสั่งมี "tenantId" + "unitId"
 // 🔴 ลำดับล็อก (CC §D.5 + ชั้น 1b′ · มติ 2.10 · K1.2 a1): [E TicketEvent FOR NO KEY UPDATE — เฉพาะ setEventStatus/updateEvent(เวลา)/addTicketType]
 //    → 1a TicketSession (เรียง id) → 1b TicketChannelQuota (เรียง id) → 1b′ TicketType (เรียง id) → 2a TicketHold (CAS) →
-//    2c SellCounter (ออกเลขก่อน INSERT ออเดอร์ใหม่ได้ — แถว 2b ใหม่ไม่มีผู้รอ) → 2b TicketOrder/TicketAdmission — ทุกเส้นที่แตะ TicketType ถือ 1a ก่อนเสมอ
+//    2c SellCounter (ออกเลขก่อน INSERT ออเดอร์ใหม่ได้ — แถว 2b ใหม่ไม่มีผู้รอ) → 2b TicketOrder/TicketAdmission — ทุกเส้นที่แตะ TicketType ถือ 1a ก่อน · ยกเว้นเส้นที่ถือ E แล้วแตะ TicketType แถวเดียว
+//    (updateTicketTypeAs · setTypeDefaultQuota NONE · createSessions ที่สร้างแถวของรอบใหม่ — K1.2 a2)
 // 🔴 ตัวนับ = UPDATE คำสั่งเดียวต่อแถว เงื่อนไขทั้งหมดใน WHERE + RETURNING · 0 แถว ⇒ throw CapacityAbort (rollback ทั้ง tx · CC §D.0)
 //    ไม่ส่ง isolationLevel (READ COMMITTED + FOR UPDATE) · ค่าที่ใช้ตัดสินสาขาอ่านหลังได้ล็อกแถวรอบแล้วเท่านั้น
 // 🔴 สูตร I-1 ตัวเดียว = ฟังก์ชัน SQL ticket_v2_i1 (migration ticket_v2) — backfill · สร้างแถว (type,"*") ตอนขาย · ตัวอ่านที่ยังไม่มีแถว
@@ -155,6 +156,28 @@ export async function eventStatusTx(tx: Tx, g: Gate, eventId: string): Promise<s
 }
 /** อีเวนต์ปิดการขาย (ยกเลิก/จบ ⇒ ทุกรอบปิด โดยไม่ต้องเปลี่ยนสถานะรอบ) */
 export const eventClosed = (status: string | null) => status === "ENDED" || status === "CANCELLED";
+/** สถานะ + เก็บถาวรของอีเวนต์ — SELECT ธรรมดา (ใช้หลังได้ 1a ในเส้น sellable · K1.2 a2) */
+export async function eventSaleStateTx(tx: Tx, g: Gate, eventId: string): Promise<{ status: string; archivedAt: Date | null } | null> {
+  const rows = await tx.$queryRaw<{ status: string; archivedAt: Date | null }[]>`
+    SELECT "status"::text AS "status", "archivedAt" FROM "TicketEvent" WHERE "id" = ${eventId} AND "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId}`;
+  return rows[0] ?? null;
+}
+/**
+ * เส้น sellable ขายได้บนอีเวนต์นี้ไหม (K1.2 a2 · มติรอบ 4 QA2-1): ENDED/CANCELLED ⇒ "EVENT_CLOSED" · ไม่ PUBLISHED หรือเก็บถาวร ⇒ "EVENT_NOT_PUBLISHED" · ได้ ⇒ null
+ * (createOrder เดิมไม่ใช้ตัวนี้ — ขายบน DRAFT ได้เหมือนเดิม)
+ */
+export function eventSellableBySellable(st: { status: string; archivedAt: Date | null } | null): "EVENT_CLOSED" | "EVENT_NOT_PUBLISHED" | null {
+  if (!st) return "EVENT_NOT_PUBLISHED";
+  if (eventClosed(st.status)) return "EVENT_CLOSED";
+  if (st.status !== "PUBLISHED" || st.archivedAt !== null) return "EVENT_NOT_PUBLISHED";
+  return null;
+}
+/** ตัวตรวจกลาง: รอล็อกเกิน lock_timeout (55P03 · ทั้ง raw P2010 meta และข้อความของ model op) ⇒ ผู้เรียกแปลงเป็น BUSY */
+export function isLockTimeoutError(e: unknown): boolean {
+  if (!e || typeof e !== "object") return false;
+  const o = e as { code?: unknown; message?: unknown; meta?: unknown };
+  return /55P03|lock timeout/i.test(`${String(o.code ?? "")} ${String(o.message ?? "")} ${JSON.stringify(o.meta ?? "")}`);
+}
 
 // ═══════════════════════ แถวโควตา (ชั้น 1b) ═══════════════════════
 export type QuotaRow = { id: string; sessionId: string; ticketTypeId: string | null; channel: string; quota: number; sold: number; held: number };
@@ -199,6 +222,58 @@ export async function ensureStarRowsTx(tx: Tx, g: Gate, sessionId: string, typeI
     }
   }
   return new Set(made.map((r) => r.ticketTypeId));
+}
+
+/**
+ * K1.2 a2 (MINOR-6): แถว (type,"*") ของประเภทเดียวบนหลายรอบด้วยคำสั่งเดียว (I-1 · ON CONFLICT DO NOTHING) + ตั้งยอดรอบ = Σ แบบ ensureStarRowsTx
+ * เฉพาะรอบที่ค่าต่าง · ยอดเดิม + แถวใหม่ ≠ Σ ⇒ logOps WARN · ต้องถือ 1a ของทุกรอบ (หรือรอบใหม่ที่ธุรกรรมนี้สร้าง) · คืนจำนวนแถวที่สร้าง + มียอด ≠ 0 ไหม
+ */
+export async function ensureStarRowsManyTx(tx: Tx, g: Gate, sessionIds: readonly string[], typeId: string): Promise<{ created: number; nonZero: boolean }> {
+  const ids = [...new Set(sessionIds)].sort();
+  if (!ids.length) return { created: 0, nonZero: false };
+  const made = await tx.$queryRaw<{ sessionId: string; sold: number; held: number }[]>`
+    INSERT INTO "TicketChannelQuota" ("id", "tenantId", "unitId", "sessionId", "ticketTypeId", "channel", "quota", "sold", "held", "createdAt", "updatedAt")
+    SELECT 'tkq_' || md5(s."id" || '|' || t."id"), t."tenantId", t."unitId", s."id", t."id", '*', t."quota", i."sold", i."held", now(), now()
+      FROM "TicketSession" s
+      JOIN "TicketType" t ON t."id" = ${typeId} AND t."tenantId" = s."tenantId" AND t."unitId" = s."unitId" AND t."eventId" = s."eventId"
+      CROSS JOIN LATERAL ticket_v2_i1(s."tenantId", s."unitId", s."id", t."id") i
+     WHERE s."id" = ANY(${ids}::text[]) AND s."tenantId" = ${g.tenantId} AND s."unitId" = ${g.unitId}
+       AND NOT EXISTS (SELECT 1 FROM "TicketChannelQuota" q WHERE q."sessionId" = s."id" AND q."ticketTypeId" = t."id" AND q."channel" = '*' AND q."tenantId" = s."tenantId")
+    ON CONFLICT DO NOTHING
+    RETURNING "sessionId", "sold", "held"`;
+  if (!made.length) return { created: 0, nonZero: false };
+  const touched = [...new Set(made.map((r) => r.sessionId))].sort();
+  const upd = await tx.$queryRaw<{ id: string; oldSold: number; oldHeld: number; sold: number; held: number }[]>`
+    WITH o AS (SELECT "id", "sold", "held" FROM "TicketSession" WHERE "id" = ANY(${touched}::text[]) AND "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId}),
+         c AS (SELECT q."sessionId" AS "id", COALESCE(sum(q."sold"), 0)::int AS "sold", COALESCE(sum(q."held"), 0)::int AS "held" FROM "TicketChannelQuota" q
+                WHERE q."sessionId" = ANY(${touched}::text[]) AND q."tenantId" = ${g.tenantId} AND q."channel" = '*' AND q."ticketTypeId" IS NOT NULL GROUP BY q."sessionId")
+    UPDATE "TicketSession" s SET "sold" = c."sold", "held" = c."held", "version" = s."version" + 1, "updatedAt" = now()
+      FROM c, o
+     WHERE s."id" = c."id" AND o."id" = s."id" AND s."tenantId" = ${g.tenantId} AND s."unitId" = ${g.unitId} AND (s."sold", s."held") IS DISTINCT FROM (c."sold", c."held")
+    RETURNING s."id", o."sold" AS "oldSold", o."held" AS "oldHeld", s."sold", s."held"`;
+  const addBy = new Map<string, { sold: number; held: number }>();
+  for (const r of made) addBy.set(r.sessionId, { sold: Number(r.sold), held: Number(r.held) });
+  const drift = upd.filter((u) => {
+    const a = addBy.get(u.id) ?? { sold: 0, held: 0 };
+    return Number(u.sold) - Number(u.oldSold) !== a.sold || Number(u.held) - Number(u.oldHeld) !== a.held;
+  });
+  if (drift.length) {
+    await logOps("WARN", "ticket.counters", "ยอดรอบไม่ตรงผลรวมแถวโควตา — ตั้งตามผลรวมแล้ว", {
+      tenantId: g.tenantId,
+      detail: drift.slice(0, 20).map((u) => `session=${u.id} sold ${u.oldSold}→${u.sold} held ${u.oldHeld}→${u.held}`).join(" · "),
+    });
+  }
+  return { created: made.length, nonZero: made.some((r) => Number(r.sold) !== 0 || Number(r.held) !== 0) };
+}
+
+/** ชั้น 1b ของคำสั่งโควตาประเภท: แถว (type,"*") ของทุกรอบในชุด — คำสั่งเดียว ORDER BY id FOR UPDATE (K1.2 a2 · ลดเวลาถือ 1a) */
+export async function lockStarRowsTx(tx: Tx, g: Gate, sessionIds: readonly string[] | null, typeId: string): Promise<QuotaRow[]> {
+  const ids = sessionIds ? [...new Set(sessionIds)] : null;
+  return tx.$queryRaw<QuotaRow[]>`
+    SELECT ${QUOTA_COLS} FROM "TicketChannelQuota"
+     WHERE "ticketTypeId" = ${typeId} AND "channel" = '*' AND "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId}
+       AND (${ids === null} OR "sessionId" = ANY(${ids ?? []}::text[]))
+     ORDER BY "id" FOR UPDATE`;
 }
 
 /**

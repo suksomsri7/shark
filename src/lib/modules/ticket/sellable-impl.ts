@@ -41,8 +41,9 @@ import {
   CapacityAbort,
   applySaleTx,
   cancelOrderInTx,
-  eventClosed,
-  eventStatusTx,
+  eventSaleStateTx,
+  eventSellableBySellable,
+  isLockTimeoutError,
   groupOfHoldChannel,
   holdLinesOf,
   lockForSaleTx,
@@ -104,6 +105,7 @@ const REASON_TH: Record<string, string> = {
   TYPE_NOT_IN_EVENT: "ประเภทตั๋วไม่ใช่ของงานนี้",
   ONE_LINE_ONLY: "ถือที่ได้ครั้งละหนึ่งรอบ",
   EVENT_CLOSED: "อีเวนต์นี้ปิดการขายแล้ว",
+  EVENT_NOT_PUBLISHED: "อีเวนต์นี้ยังไม่เปิดขาย",
 };
 const RETRYABLE: ReadonlySet<SellErrorCode> = new Set<SellErrorCode>(["RATE_LIMITED", "BUSY"]);
 type Fail = { ok: false; code: SellErrorCode; messageTh: string; retryable: boolean; details?: Record<string, unknown> };
@@ -152,7 +154,7 @@ async function inTx<T>(g: Gate, fn: (tx: Tx) => Promise<T>): Promise<T> {
   }, TX_OPTS);
 }
 /** 55P03 (รอล็อกเกิน lock_timeout) ⇒ BUSY (ลองใหม่ได้ · CC §D.5) */
-const isLockTimeout = (e: unknown) => !!e && typeof e === "object" && /55P03|lock timeout/i.test(`${String((e as { code?: unknown }).code ?? "")} ${String((e as { message?: unknown }).message ?? "")} ${JSON.stringify((e as { meta?: unknown }).meta ?? "")}`);
+const isLockTimeout = isLockTimeoutError; // ตัวตรวจกลางใน quota.ts (K1.2 a2)
 function abortToFail(e: unknown): Fail | null {
   if (e instanceof CapacityAbort) return fail(e.code, e.details);
   if (isLockTimeout(e)) return fail("BUSY");
@@ -340,9 +342,10 @@ function dupOrConflict(h: HoldRowLite, requestHash: string): SellResult<Hold> {
 const isUniqueViolation = (e: unknown) => !!e && typeof e === "object" && ((e as { code?: unknown }).code === "P2002" || /23505|Unique constraint/i.test(String((e as { message?: unknown }).message ?? "")));
 
 /** ตรวจสถานะรอบ/อีเวนต์/ปิดขาย/ประเภท หลังได้ล็อก (D.0 ข้อ 3 · K1.2 a1 §5.2: สถานะอีเวนต์อ่านซ้ำด้วย SELECT ธรรมดาหลัง 1a) */
-function assertSellable(locked: LockedSale, pl: PricedLine, now: Date, eventStatus: string | null): void {
+function assertSellable(locked: LockedSale, pl: PricedLine, now: Date, blocked: "EVENT_CLOSED" | "EVENT_NOT_PUBLISHED" | null): void {
+  // K1.2 a2: เหตุระดับอีเวนต์มาก่อน (ENDED/CANCELLED ปิดรอบตาม ⇒ ยังรายงาน EVENT_CLOSED · ไม่ PUBLISHED/เก็บถาวร ⇒ EVENT_NOT_PUBLISHED)
+  if (blocked) throw new CapacityAbort("SLOT_CLOSED", "SESSION", null, { reason: blocked });
   if (locked.session.status !== "OPEN") throw new CapacityAbort("SLOT_CLOSED", "SESSION");
-  if (eventClosed(eventStatus)) throw new CapacityAbort("SLOT_CLOSED", "SESSION", null, { reason: "EVENT_CLOSED" });
   if (cutoffOf(locked.session, pl.pol).getTime() <= now.getTime()) throw new CapacityAbort("CUTOFF_PASSED", "SESSION");
   for (const it of pl.items) {
     const t = locked.types.get(it.ticketTypeId);
@@ -399,7 +402,7 @@ async function hold(ctx: unknown, req: HoldRequest): Promise<SellResult<Hold>> {
       const group = quotaChannelOf(c.channel);
       const locked = await lockForSaleTx(tx, c.g, pl.session.id, pl.items.map((i) => i.ticketTypeId), group);
       if (!locked) throw new CapacityAbort("NOT_FOUND", "SESSION");
-      assertSellable(locked, pl, c.now, await eventStatusTx(tx, c.g, locked.session.eventId));
+      assertSellable(locked, pl, c.now, eventSellableBySellable(await eventSaleStateTx(tx, c.g, locked.session.eventId)));
       const lr = await applySaleTx(tx, c.g, locked, saleLinesOf(pl), group, "HOLD");
       await insertHoldTx(tx, c, { id, sessionId: locked.session.id, basketId: null, lines: lr, requestHash, key, expiresAt });
     });
@@ -486,8 +489,9 @@ async function confirm(ctx: unknown, req: ConfirmRequest): Promise<SellResult<Bo
       // 1a → อ่านอีเวนต์ซ้ำ (SELECT ธรรมดา) → 1b (กลุ่มของ hold · ล็อกอย่างเดียว · ที่อยู่ใน held แล้ว) → 2a CAS hold → 2c เลข → 2b ออเดอร์ + ตั๋ว
       const [s] = await lockSessionsTx(tx, c.g, [h.sessionId]);
       if (!s) throw new CapacityAbort("HOLD_NOT_FOUND", "SESSION");
+      const blocked = eventSellableBySellable(await eventSaleStateTx(tx, c.g, s.eventId)); // K1.2 a2 (หนี้ a1 ก · เหตุระดับอีเวนต์มาก่อน)
+      if (blocked) throw new CapacityAbort("SLOT_CLOSED", "SESSION", null, { reason: blocked });
       if (s.status !== "OPEN") throw new CapacityAbort("SLOT_CLOSED", "SESSION");
-      if (eventClosed(await eventStatusTx(tx, c.g, s.eventId))) throw new CapacityAbort("SLOT_CLOSED", "SESSION", null, { reason: "EVENT_CLOSED" });
       await lockQuotaRowsTx(tx, c.g, s.id, lines.map((l) => l.ticketTypeId), [groupOfHoldChannel(h.channel)]);
       const iso = c.now.toISOString();
       const cas = await tx.$queryRaw<{ id: string }[]>`
@@ -685,9 +689,17 @@ async function reserveInTx(txIn: unknown, ctx: unknown, rows: CapacityRowRef[], 
   const reservation: Reservation = { kind: "TICKET", slotId: sessionId, qtyPublic: n, qtyAllot: 0, unitIds: [] };
   if (it.op !== "HOLD") {
     // CONVERT/RELEASE = ล็อกอย่างเดียว (ตัวนับเปลี่ยนที่ finalize ของใบที่ใช้ · มติ 2.7)
+    // K1.2 a2 (หนี้ a1 ข): ล็อกแถวของทุกกลุ่มใน rows ที่ผู้เรียกส่ง (เช่นกลุ่มของ hold) ∪ กลุ่มของ ctx · rows ⊄ แถวที่ล็อก ⇒ VALIDATION rows (ตะกร้าลองใหม่)
     const [s] = await lockSessionsTx(tx, c.g, [sessionId]);
     if (!s) return fail("NOT_FOUND");
-    await lockQuotaRowsTx(tx, c.g, sessionId, typeIds, [quotaChannelOf(c.channel)]);
+    const given = r1b.map((r) => r.id);
+    const chs = given.length
+      ? await tx.$queryRaw<{ channel: string }[]>`
+          SELECT DISTINCT "channel" FROM "TicketChannelQuota" WHERE "id" = ANY(${given}::text[]) AND "sessionId" = ${sessionId} AND "tenantId" = ${c.g.tenantId} AND "unitId" = ${c.g.unitId}`
+      : [];
+    const groups = [...new Set([quotaChannelOf(c.channel), ...chs.map((x) => x.channel).filter((ch) => ch !== "*")])];
+    const lockedRows = await lockQuotaRowsTx(tx, c.g, sessionId, typeIds, groups);
+    if (given.some((id) => !lockedRows.some((x) => x.id === id))) return fail("VALIDATION", { fields: ["rows"] });
     return okv(reservation);
   }
   if (!n) return fail("VALIDATION", { fields: ["qtyPublic"] });
@@ -698,8 +710,9 @@ async function reserveInTx(txIn: unknown, ctx: unknown, rows: CapacityRowRef[], 
   const locked = await lockForSaleTx(tx, c.g, sessionId, typeIds, group);
   if (!locked) return fail("NOT_FOUND");
   if (r1b.some((r) => !locked.rows.some((x) => x.id === r.id))) return fail("VALIDATION", { fields: ["rows"] });
+  const blocked = eventSellableBySellable(await eventSaleStateTx(tx, c.g, locked.session.eventId)); // K1.2 a1 §5.2 · a2 (ไม่เผยแพร่ · เหตุระดับอีเวนต์มาก่อน)
+  if (blocked) return fail("SLOT_CLOSED", { reason: blocked });
   if (locked.session.status !== "OPEN") return fail("SLOT_CLOSED");
-  if (eventClosed(await eventStatusTx(tx, c.g, locked.session.eventId))) return fail("SLOT_CLOSED", { reason: "EVENT_CLOSED" }); // K1.2 a1 §5.2
   if (cutoffOf(locked.session, pol).getTime() <= c.now.getTime()) return fail("CUTOFF_PASSED");
   for (const t of typeIds) {
     const ty = locked.types.get(t);
