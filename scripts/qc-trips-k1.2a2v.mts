@@ -143,6 +143,7 @@ try {
   const snapAll = async () => JSON.stringify(await q(`SELECT (SELECT md5(coalesce(string_agg(id || sold || held || status || coalesce(capacity, -1) || "updatedAt", ',' ORDER BY id), '')) FROM "TicketSession" WHERE "tenantId" = $1) a,
     (SELECT md5(coalesce(string_agg(id || sold || held || quota, ',' ORDER BY id), '')) FROM "TicketChannelQuota" WHERE "tenantId" = $1) b, (SELECT md5(coalesce(string_agg(id || sold || quota, ',' ORDER BY id), '')) FROM "TicketType" WHERE "tenantId" = $1) c,
     (SELECT count(*) FROM "AuditLog" WHERE "tenantId" = $1) d, (SELECT count(*) FROM "TicketOrder" WHERE "tenantId" = $1) e`, [tA]));
+  const A30 = typeof (FAC.mod?.sellAtCounterAs ?? SVC.mod?.sellAtCounterAs) === "function"; // K1.2 a3-0 สร้างแล้ว (ORACLE-EDIT มีเงื่อนไข V-2 V-4)
   const needR = () => { ok(!setupErr, setupErr); R("loadTicketEventVM"); };
 
   // ═══════════════ ฟิกซ์เจอร์หลัก ═══════════════
@@ -190,7 +191,8 @@ try {
   });
   await st("V-2", "รอบ: คีย์ครบ (SN-4) · effectiveCutoff = cutoffAt ?? startsAt − K2(60) · cutoffFromSetting · effectiveStatus CANCELLED/CLOSED/CUTOFF/OPEN (opts.now หลัง cutoff ⇒ CUTOFF) · sold/held/orderCount จริง", async () => {
     needR(); const f = fx(); const vm = await evVM(); const by = new Map(asArr(vm.sessions).map((s) => [String(s.id), s]));
-    eq(keysOf(by.get(f.ev.s)), ["capacity", "cutoffAt", "cutoffFromSetting", "effectiveCutoff", "effectiveStatus", "endsAt", "held", "id", "left", "leftByGroup", "localDate", "orderCount", "reserved", "sold", "startsAt", "status"], "คีย์");
+    // ORACLE-EDIT (K1.2 a3-0 §8.2.1 A3-M1 · มีเงื่อนไข): เมื่อมี sellAtCounterAs แล้ว รอบมีคีย์ pendingOrders เพิ่ม
+    eq(keysOf(by.get(f.ev.s)), ["capacity", "cutoffAt", "cutoffFromSetting", "effectiveCutoff", "effectiveStatus", "endsAt", "held", "id", "left", "leftByGroup", "localDate", "orderCount", ...(A30 ? ["pendingOrders"] : []), "reserved", "sold", "startsAt", "status"], "คีย์");
     const c = (id: string) => new Date(String(by.get(id)?.effectiveCutoff)).toISOString();
     eq([c(f.ev.s), by.get(f.ev.s)?.cutoffFromSetting, c(f.s1), by.get(f.s1)?.cutoffFromSetting], [addMin(START, -60).toISOString(), true, addMin(START, 1440 - 30).toISOString(), false], "cutoff");
     eq([f.s4, f.s5, f.ev.s].map((x) => by.get(x)?.effectiveStatus), ["CANCELLED", "CLOSED", "OPEN"], "สถานะ");
@@ -207,7 +209,7 @@ try {
   await st("V-4", "range ค่าเริ่ม 14 วัน (from=วันไทยของ now · to=+13) · prevFrom/nextFrom · days[] รวมต่อวัน {localDate n sold held cap closedByShop cancelled} · ช่วง 63 วัน ⇒ VALIDATION", async () => {
     needR(); const f = fx(); const vm = await rd("loadTicketEventVM", as(), { unitId: uA, eventId: f.ev.id }, { now: NOW }); const rg = asRec(vm.range) ?? {};
     eq([rg.from, rg.to, rg.prevFrom, rg.nextFrom], [thaiDate(NOW), thaiDate(addMin(NOW, 13 * 1440)), thaiDate(addMin(NOW, -14 * 1440)), thaiDate(addMin(NOW, 14 * 1440))], "range");
-    const d1 = asArr(vm.days).find((d) => d.localDate === thaiDate(addMin(START, 1440))); eq(keysOf(d1), ["cancelled", "cap", "closedByShop", "held", "localDate", "n", "sold"], "คีย์วัน"); eq([d1?.n, d1?.sold, d1?.held], [2, 1, 2], "วัน s1+s3");
+    const d1 = asArr(vm.days).find((d) => d.localDate === thaiDate(addMin(START, 1440))); eq(keysOf(d1), ["cancelled", "cap", "closedByShop", "held", "localDate", "n", ...(A30 ? ["pendingOrders"] : []), "sold"], "คีย์วัน"); // ORACLE-EDIT (a3-0 · มีเงื่อนไข) days[].pendingOrders eq([d1?.n, d1?.sold, d1?.held], [2, 1, 2], "วัน s1+s3");
     const o = await oracle(f.ev.id); const cap = [f.s1, f.s3].reduce((a, x) => a + (o.get(x)?.left ?? 0), 0) + 1 + 2; eq(d1?.cap, cap, "cap = Σ (ขาย + ถือ + ที่ว่าง) ของรอบไม่ยกเลิก (นิยามผู้สร้าง · ตรึง r1)");
     codeR(await call(R("loadTicketEventVM"), as(), { unitId: uA, eventId: f.ev.id, from: thaiDate(NOW), to: thaiDate(addMin(NOW, 62 * 1440)) }, { now: NOW }), "VALIDATION", "63 วัน");
   });

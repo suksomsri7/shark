@@ -742,13 +742,19 @@ try {
   await st("R-3", "MINOR-3 createOrderAs markPaid: มีแค่ ticket.order.create ⇒ FORBIDDEN {action:\"ticket.order.markPaid\"} ไม่เขียน (รอบ/แถว/สำเนา/ออเดอร์/ตั๋ว/เลข TO/POS/audit คงเดิม) · มีทั้งสอง ⇒ PAID · OWNER ⇒ PAID · ไม่ส่ง markPaid ⇒ PENDING", async () => {
     needSetup(); needA2(); const ev = await fx("R3"); const before = await snapW(ev.id);
     const f = await a2("createOrderAs", as("order"), asIn(ev.id, [[ev.types[0], 2]], { markPaid: true }));
-    ok(f.ok === false && f.code === "FORBIDDEN" && asRec(f.details)?.action === "ticket.order.markPaid", `FORBIDDEN ${fmt(f)}`); eq(await snapW(ev.id), before, "ไม่เขียน");
+    // ORACLE-EDIT (K1.2 a3-0 §8.2.1 · มติรอบ 6 QA3-1 · มีเงื่อนไข): เมื่อมี sellAtCounterAs แล้ว createOrderAs{markPaid:true} ⇒ VALIDATION USE_SELL_AT_COUNTER (ไม่มีทาง PAID ไม่ลงบิล)
+    //   ไม่มีสิทธิ์รับเงิน ⇒ FORBIDDEN หรือ USE_SELL_AT_COUNTER ก็ได้ (ใบไม่ระบุลำดับ) · ทุกกรณีไม่เขียน · ไม่ส่ง markPaid ⇒ PENDING เหมือนเดิม
+    const A30 = typeof (FAC.mod?.sellAtCounterAs ?? SVC.mod?.sellAtCounterAs) === "function";
+    if (A30) ok(f.ok === false && (f.code === "FORBIDDEN" || String(f.reason ?? asRec(f.details)?.reason) === "USE_SELL_AT_COUNTER"), `ปฏิเสธ ${fmt(f)}`);
+    else ok(f.ok === false && f.code === "FORBIDDEN" && asRec(f.details)?.action === "ticket.order.markPaid", `FORBIDDEN ${fmt(f)}`);
+    eq(await snapW(ev.id), before, "ไม่เขียน");
+    if (A30) { for (const u of ["pay", "oa"]) vr(await a2("createOrderAs", as(u), asIn(ev.id, [[ev.types[0], 1]], { markPaid: true })), "USE_SELL_AT_COUNTER", u); eq(await snapW(ev.id), before, "USE_SELL_AT_COUNTER ไม่เขียน"); }
     const st3: string[] = [];
-    for (const [u, mp] of [["pay", true], ["oa", true], ["order", undefined]] as const) {
+    for (const [u, mp] of (A30 ? [["order", undefined]] : [["pay", true], ["oa", true], ["order", undefined]]) as [string, boolean | undefined][]) {
       const r = await a2("createOrderAs", as(u), asIn(ev.id, [[ev.types[0], 1]], mp === undefined ? {} : { markPaid: mp })); ok(r.ok === true, `${u} ${fmt(r)}`);
       const o = (await q<{ status: string; paid: boolean }>(`SELECT status::text AS status, "paidAt" IS NOT NULL AS paid FROM "TicketOrder" WHERE id = $1`, [r.orderId]))[0]; st3.push(`${u}:${o.status}/${o.paid}`);
     }
-    eq(st3, ["pay:PAID/true", "oa:PAID/true", "order:PENDING/false"], "สถานะ"); eq(await balance(ev.id), [], "สมดุล");
+    eq(st3, A30 ? ["order:PENDING/false"] : ["pay:PAID/true", "oa:PAID/true", "order:PENDING/false"], "สถานะ"); eq(await balance(ev.id), [], "สมดุล");
   });
   await st("R-4", "MINOR (K11 ฐาน 0): capacity null + ไม่มีโควตาประเภท (ไม่มีประเภท · ประเภท quota 0) ⇒ ไม่สร้างแถวเพดานกลุ่ม · capacity 0 ⇒ ไม่สร้าง · ตัวควบคุม ฐาน 20 ⇒ WEB 25% = 5 · AGENT_PORTAL 10% = 2 (floor)", async () => {
     needSetup(); needA2(); const out: Rec = {};
@@ -818,7 +824,9 @@ try {
       const { orderNo, ...rest } = o; return { o: rest, no: String(orderNo), adm, rows, s: [s.sold, s.held, s.status], ty };
     };
     const out: Rec[] = [];
-    for (const paid of [false, true]) {
+    // ORACLE-EDIT (K1.2 a3-0 · มีเงื่อนไข): เมื่อมี sellAtCounterAs แล้ว createOrderAs{markPaid:true} ถูกปิด (USE_SELL_AT_COUNTER) ⇒ เทียบเฉพาะ PENDING
+    const A30r8 = typeof (FAC.mod?.sellAtCounterAs ?? SVC.mod?.sellAtCounterAs) === "function";
+    for (const paid of A30r8 ? [false] : [false, true]) {
       const e1 = await mkEvent(ctxA, `R8x${paid}`, T), e2 = await mkEvent(ctxA, `R8y${paid}`, T);
       for (const e of [e1, e2]) await insertRow("TicketChannelQuota", { id: rid("q"), tenantId: tA, unitId: uA, sessionId: e.s, ticketTypeId: null, channel: "COUNTER", quota: 25, sold: 0, held: 0 });
       const lines: [string, number][][] = [[[e1.types[0], 2], [e1.types[1], 3]], [[e2.types[0], 2], [e2.types[1], 3]]];
@@ -831,7 +839,7 @@ try {
       const m1 = /^TO-(\d{6})-(\d{4,})$/.exec(a.no), m2 = /^TO-(\d{6})-(\d{4,})$/.exec(b.no); ok(m1 && m2 && m1[1] === m2[1] && Number(m2[2]) === Number(m1[2]) + 1, `เลข TO ต่อเนื่อง ${a.no} ${b.no}`);
       eq([await balance(e1.id), await balance(e2.id)], [[], []], "สมดุล"); out.push(a);
     }
-    ok(out.length === 2, "สองชุด");
+    ok(out.length === (A30r8 ? 1 : 2), "ชุดที่เทียบ");
   });
   await st("R-9", "MINOR-4 updateEvent(เวลา) ชนรอบ CANCELLED ของอีเวนต์ ⇒ throw Error(\"SESSION_DUPLICATE\") ไม่ใช่ 23505 · เวลาอีเวนต์/รอบไม่เปลี่ยน · ไม่มี audit · เวลาว่างยังแก้ได้", async () => {
     needSetup(); needA2(); const ev = await fx("R9"); const at = addMin(START, 90); await addSessions(ev, [at], uA, "CANCELLED"); const t0 = new Date();
