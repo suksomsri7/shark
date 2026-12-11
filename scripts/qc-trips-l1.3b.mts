@@ -151,7 +151,7 @@ try {
   type World = {
     tA: string; uA: string; slug: string; U: Record<string, string>; season: string; ty: Record<string, string>;
     AE: Ves; LQ: Ves; SS: Ves; NR: Ves; BIG: Ves; SM: Ves; aeCur: Plan; aeNext: Plan; big: Plan; smV1: Plan; smV2: Plan;
-    PL1: Prod; PNEW: Prod; PUSD: Prod; PEUR: Prod; PUNL: Prod; PACT: Prod; PNR: Prod; PARCH: Prod; PBIG: Prod; PSCH: Prod; PSM2: Prod; PTOUR: Prod;
+    PL1: Prod; PNEW: Prod; PUSD: Prod; PEUR: Prod; PUNL: Prod; PACT: Prod; PNR: Prod; PARCH: Prod; PBIG: Prod; PSCH: Prod; PSM2: Prod; PTOUR: Prod; PCH: Prod; PSUP: Prod;
     dep: Record<string, string>; sched: string; pr: Record<string, string>;
   };
   let W: World | null = null; let worldErr = "";
@@ -165,6 +165,7 @@ try {
     const U: Record<string, string> = {};
     const mkUser = async (tag: string, role: string, perms: Rec) => { const id = rid(`u${tag}`); await ins(pool, "User", { id, email: `${EMAIL}${tag}-${STAMP}@shark.local`, name: `ผู้ทดสอบ ${tag}`, updatedAt: new Date() }); await ins(pool, "Membership", { id: rid("mb"), userId: id, tenantId: tA, role, unitAccess: JSON.stringify(role === "OWNER" ? ["*"] : [uA]), permissions: JSON.stringify(perms), acceptedAt: new Date(), updatedAt: new Date() }); U[tag] = id; };
     await mkUser("own", "OWNER", {}); await mkUser("view", "STAFF", { "trips.product.view": true, "trips.departure.view": true });
+    await mkUser("vonly", "STAFF", { "trips.vessel.edit": true, "trips.vessel.publish": true }); // r1: ไม่มีสิทธิ์ราคา/สินค้า/รอบ (มติ b ข้อ 1)
     const setS = SET.setSettings as AnyFn;
     const sr = R(await setS({ role: "OWNER", unitAccess: ["*"], permissions: {}, userId: U.own }, { tenantId: tA }, [
       { key: "trips.general.currencies", scope: "UNIT", scopeId: uA, value: ["THB", "USD", "EUR"] }, { key: "trips.fx.rates", scope: "UNIT", scopeId: uA, value: [{ currency: "USD", rateMicros: 35_500_000 }] },
@@ -204,12 +205,12 @@ try {
     const big = await mkPlan(BIG, 1, Array.from({ length: 30 }, (_, i) => ({ code: `C${i + 1}`, type: bigTypes[i % 6] ?? "", berths: i < 2 ? 3 : 2, unsell: i < 2 ? 1 : 0 })), AE_CUR);
     const smV1 = await mkPlan(SM, 1, [{ code: "S1", type: ty.STD ?? "", berths: 2 }, { code: "S2", type: ty.STD ?? "", berths: 2 }], SM_V1);
     const smV2 = await mkPlan(SM, 2, [{ code: "S1", type: ty.STD ?? "", berths: 2 }, { code: "S2", type: ty.STD ?? "", berths: 2 }, { code: "S3", type: ty.STD ?? "", berths: 2 }], SM_V2);
-    const mkProd = async (th: string, en: string, o: { vesselId?: string | null; currency?: string; status?: string; type?: string } = {}): Promise<Prod> => {
+    const mkProd = async (th: string, en: string, o: { vesselId?: string | null; currency?: string; status?: string; type?: string; sourceKind?: string; pax?: (readonly [string, string, string])[] } = {}): Promise<Prod> => {
       const id = rid("prd"), opt = rid("opt"), currency = o.currency ?? "THB";
-      await ins(pool, "TripProduct", { id, tenantId: tA, unitId: uA, slug: `l13b-${hex(5)}`, productType: o.type ?? "LIVEABOARD", sourceKind: "OWN", status: o.status ?? "DRAFT", title: JSON.stringify({ th, en }), body: "{}", currency, deepDive: false, crossBorder: false, vesselId: o.vesselId ?? null, updatedAt: new Date() });
+      await ins(pool, "TripProduct", { id, tenantId: tA, unitId: uA, slug: `l13b-${hex(5)}`, productType: o.type ?? "LIVEABOARD", sourceKind: o.sourceKind ?? "OWN", status: o.status ?? "DRAFT", title: JSON.stringify({ th, en }), body: "{}", currency, deepDive: false, crossBorder: false, vesselId: o.vesselId ?? null, updatedAt: new Date() });
       await ins(pool, "TripOption", { id: opt, tenantId: tA, unitId: uA, productId: id, name: JSON.stringify({ th: o.type === "TOUR" ? "เรือรวม" : "ห้องพักบนเรือ", en: "Join" }), durationMin: o.type === "TOUR" ? 480 : null, nights: o.type === "TOUR" ? 0 : 3, sortOrder: 1, active: true, updatedAt: new Date() });
       const pt: Record<string, string> = {};
-      for (const [i, [code, lth, len]] of ([["DIVER", "นักดำน้ำ", "Diver"], ["NONDIVER", "ไม่ดำน้ำ", "Non-diver"]] as const).entries()) { const x = rid("pt"); await ins(pool, "TripPaxType", { id: x, tenantId: tA, unitId: uA, productId: id, code, label: JSON.stringify({ th: lth, en: len }), countsCapacity: true, active: true, sortOrder: i, updatedAt: new Date() }); pt[code] = x; }
+      for (const [i, [code, lth, len]] of (o.pax ?? [["DIVER", "นักดำน้ำ", "Diver"], ["NONDIVER", "ไม่ดำน้ำ", "Non-diver"]]).entries()) { const x = rid("pt"); await ins(pool, "TripPaxType", { id: x, tenantId: tA, unitId: uA, productId: id, code, label: JSON.stringify({ th: lth, en: len }), countsCapacity: true, active: true, sortOrder: i, updatedAt: new Date() }); pt[code] = x; }
       return { id, opt, pt, currency };
     };
     const PL1 = await mkProd("สิมิลัน 4 วัน 3 คืน", "Similan 4D3N", { vesselId: AE.id }), PNEW = await mkProd("สิมิลัน (ยังไม่ตั้งราคา)", "Similan (no prices)", { vesselId: AE.id });
@@ -218,12 +219,16 @@ try {
     const PNR = await mkProd("ทริปเรือไม่ผูก", "No-boat trip", { vesselId: NR.id }), PARCH = await mkProd("ทริปเรือเก็บแล้ว", "Archived-vessel trip", { vesselId: SS.id });
     const PBIG = await mkProd("ซิมิลัน แกรนด์ 4 วัน", "Similan Grand 4D", { vesselId: BIG.id }), PSCH = await mkProd("ทะเลใต้ 4 วัน", "Southern Sea 4D", { vesselId: SM.id }), PSM2 = await mkProd("ทะเลใต้ เช่าเหมา", "Southern Sea charter", { vesselId: SM.id });
     const PTOUR = await mkProd("เกาะไผ่ เดย์ทริป", "Phi Phi day trip", { type: "TOUR" });
+    // r1: ADULT/CHILD (ช่องเทาเทียบแกน · เด็ก %) · ของผู้ให้บริการ (BAD_STATE ownOnly) · ประเภทเรือใหญ่ไม่มีราคาประเภท (NO_BASE_PRICE)
+    const PCH = await mkProd("สิมิลัน ครอบครัว", "Similan family", { vesselId: AE.id, pax: [["ADULT", "ผู้ใหญ่", "Adult"], ["CHILD", "เด็ก", "Child"]] });
+    const PSUP = await mkProd("ทริปของผู้ให้บริการ", "Supplier trip", { sourceKind: "SUPPLIER" });
+    await mkType("GN", "ประเภทไม่มีราคา", BIG.id, null);
     const season = await ins(pool, "TripSeason", { id: rid("sea"), tenantId: tA, unitId: uA, name: "ไฮซีซั่น", dateStart: addD(TODAY, 18), dateEnd: addD(TODAY, 24), priority: 0, status: "ACTIVE", updatedAt: new Date() });
     const OA = { tenantId: tA, actorUserId: U.own };
     const create = async (p: Prod, date: string, o: { capacity?: number } = {}) => String(okR(await tcall("createDeparture", OA, { unitId: uA, productId: p.id, optionId: p.opt, localDate: date, departTimeMin: 480, ...(o.capacity ? { capacity: o.capacity } : {}) }, { now: new Date() }), `createDeparture ${date}`).id);
     const dep: Record<string, string> = {};
     dep.d7 = await create(PL1, D.d7); dep.d21 = await create(PL1, D.d21); dep.dX = await create(PL1, D.dX); dep.d150 = await create(PL1, D.d150); dep.eur = await create(PEUR, D.dEur);
-    dep.big = await create(PBIG, D.big); dep.smClash = await create(PSM2, D.smClash); dep.tour = await create(PTOUR, D.tour, { capacity: 20 });
+    dep.big = await create(PBIG, D.big); dep.smClash = await create(PSM2, D.smClash); dep.tour = await create(PTOUR, D.tour, { capacity: 20 }); dep.ch = await create(PCH, addD(TODAY, 77));
     const pr: Record<string, string> = {};
     const price = async (p: Prod, cabin: string, amount: number, o: { pax?: string; season?: string; dep?: string; currency?: string } = {}) => { const id = rid("pr"); await ins(pool, "TripPrice", { id, tenantId: tA, unitId: uA, productId: p.id, optionId: null, paxTypeId: o.pax ?? null, cabinTypeId: cabin, seasonId: o.season ?? null, departureId: o.dep ?? null, currency: o.currency ?? p.currency, amountMinor: amount, weekdayMask: null, priority: 0, updatedAt: new Date() }); return id; };
     // ราคาสิมิลันตามภาพ 09c §1
@@ -231,9 +236,11 @@ try {
     pr.stdDv = await price(PL1, ty.STD ?? "", 2_790_000, { pax: PL1.pt.DIVER }); pr.stdNd = await price(PL1, ty.STD ?? "", 2_390_000, { pax: PL1.pt.NONDIVER });
     pr.mstSea = await price(PL1, ty.MST ?? "", 4_290_000, { season }); pr.dlxSea = await price(PL1, ty.DLX ?? "", 3_590_000, { season }); pr.stdDep = await price(PL1, ty.STD ?? "", 2_990_000, { pax: PL1.pt.DIVER, dep: dep.d21 });
     pr.usdMst = await price(PUSD, ty.MST ?? "", 110_000); pr.eurMst = await price(PEUR, ty.MST ?? "", 100_000);
+    pr.chMst = await price(PCH, ty.MST ?? "", 3_890_000, { pax: PCH.pt.ADULT }); pr.chDlx = await price(PCH, ty.DLX ?? "", 3_290_000);
+    pr.usdOther = await price(PUSD, bigTypes[0] ?? "", 200_000); // r1: แถวประเภทของเรือลำอื่น ⇒ คำเตือน CABIN_PRICES_OTHER_VESSEL n=1
     for (const [i, t] of bigTypes.entries()) await price(PBIG, t, 2_000_000 + i * 100_000);
     const sched = String(okR(await tcall("createSchedule", OA, { unitId: uA, productId: PSCH.id, optionId: PSCH.opt, rule: { kind: "DATES", dates: SCHED_DATES }, exceptions: [], departTimeMin: 480, capacity: smV1.sellable, dateFrom: SCHED_DATES[0], dateTo: SCHED_DATES[SCHED_DATES.length - 1] }, { now: new Date() }), "createSchedule").id);
-    return { tA, uA, slug: `${SLUG}u-${STAMP}`, U, season, ty, AE, LQ, SS, NR, BIG, SM, aeCur, aeNext, big, smV1, smV2, PL1, PNEW, PUSD, PEUR, PUNL, PACT, PNR, PARCH, PBIG, PSCH, PSM2, PTOUR, dep, sched, pr };
+    return { tA, uA, slug: `${SLUG}u-${STAMP}`, U, season, ty, AE, LQ, SS, NR, BIG, SM, aeCur, aeNext, big, smV1, smV2, PL1, PNEW, PUSD, PEUR, PUNL, PACT, PNR, PARCH, PBIG, PSCH, PSM2, PTOUR, PCH, PSUP, dep, sched, pr };
   };
   const world = (): World => { if (!W) throw new AssertFail(`ฟิกซ์เจอร์ไม่สำเร็จ: ${worldErr || "ยังไม่สร้าง"}`); return W; };
   const needB = () => { if (!BASE) throw new SkipErr("ไม่มี --base"); return world(); };
@@ -253,11 +260,11 @@ try {
   if (BASE || FIXTURE_ONLY) {
     try { W = await buildWorld(); } catch (e) { worldErr = errMsg(e); }
   }
-  await st("F-1", "ฟิกซ์เจอร์: ร้าน/หน่วย/ผู้ใช้ 2 · เรือ 6 (AE ผัง v2 ใช้อยู่ 10 เคบิน 20 เตียง ขายได้ 19 + v3 รอเริ่ม 12 เคบิน · LQ ไม่ผูกทรัพยากร ไม่มีผัง · SS เก็บแล้ว · เรือใหญ่ 30 เคบิน 62 เตียง ขายได้ 60) · สินค้า 12 · รอบจริง 8 (createDeparture) · กฎซ้ำ 1", async () => {
+  await st("F-1", "ฟิกซ์เจอร์: ร้าน/หน่วย/ผู้ใช้ 2 · เรือ 6 (AE ผัง v2 ใช้อยู่ 10 เคบิน 20 เตียง ขายได้ 19 + v3 รอเริ่ม 12 เคบิน · LQ ไม่ผูกทรัพยากร ไม่มีผัง · SS เก็บแล้ว · เรือใหญ่ 30 เคบิน 62 เตียง ขายได้ 60) · สินค้า 14 · รอบจริง 9 (createDeparture) · กฎซ้ำ 1", async () => {
     if (!BASE && !FIXTURE_ONLY) throw new SkipErr("ไม่มี --base");
     const w = world();
     eq([w.aeCur.cabins, w.aeCur.berths, w.aeCur.sellable, w.aeNext.cabins, w.aeNext.berths, w.big.cabins, w.big.berths, w.big.sellable], [10, 20, 19, 12, 24, 30, 62, 60], "ผัง");
-    const d = R((await q(`SELECT count(*)::int n, count(*) FILTER (WHERE "deckPlanVersionId" IS NOT NULL)::int b FROM "TripDeparture" WHERE "tenantId" = $1`, [w.tA]))[0]); eq([d.n, d.b], [8, 7], "รอบ (เตียง 7 · ทัวร์ 1)");
+    const d = R((await q(`SELECT count(*)::int n, count(*) FILTER (WHERE "deckPlanVersionId" IS NOT NULL)::int b FROM "TripDeparture" WHERE "tenantId" = $1`, [w.tA]))[0]); eq([d.n, d.b], [9, 8], "รอบ (เตียง 8 · ทัวร์ 1)");
     eq(await n1(`SELECT count(*)::int n FROM "TripDeparture" WHERE id = $1 AND "deckPlanVersionId" = $2 AND capacity = 19`, [w.dep.d7, w.aeCur.versionId]), 1, "รอบ D7 ชี้ v2 · capacity 19");
     eq(await n1(`SELECT count(*)::int n FROM "TripDeparture" WHERE id = $1 AND "deckPlanVersionId" = $2`, [w.dep.d150, w.aeNext.versionId]), 1, "รอบ +150 ชี้ v3");
     eq(await n1(`SELECT count(*)::int n FROM "TripUnit" WHERE "departureId" = $1 AND status = 'BLOCKED'`, [w.dep.big]), 2, "เรือใหญ่ปิด 2");
@@ -589,6 +596,197 @@ try {
       await openEditor(p, w, w.PL1); ok((await txt(p, tid("trips-editor-tab-vessel"))).includes(MSG.tabEn), "แท็บ"); ok((await txt(p, tid("trips-lvb-notonsale"))).includes(MSG.notOnSaleEn), "ป้าย");
       await openCreate(p, w, w.PL1, addD(AE_CUR, -3)); ok((await txt(p, tid("trips-dep-create-noplan"))).includes(MSG.noPlanEn), "ไม่มีผัง");
     }, "en-states");
+  });
+
+  // ═══════════════ r1 · ตรวจซ้ำหลังโค้ด e9a8d5485 (ข้อความผู้คุม) ═══════════════
+  console.log("\n── B r1: ตรวจซ้ำ (เจาะจุดเบี่ยง · ฝั่งเซิร์ฟเวอร์ · ข้อความตามรหัส) ──");
+  type Cap = { url: string; headers: Record<string, string>; body: string };
+  /** จับคำขอ server action (header next-action) ของหน้า — ใช้ยิงซ้ำตรงไปที่ action ด้วย session อื่น/อินพุตอื่น */
+  const capture = (p: Pg): Cap[] => { const out: Cap[] = []; p.on("request", (r: Pg) => { const h = r.headers() as Record<string, string>; if (h["next-action"]) out.push({ url: r.url(), headers: h, body: String(r.postData() ?? "") }); }); return out; };
+  const replay = async (c: Cap, cookie: string, body: string): Promise<{ status: number; text: string }> => {
+    const keep = ["next-action", "next-router-state-tree", "content-type", "accept"]; const h: Record<string, string> = { cookie };
+    for (const k of keep) if (c.headers[k]) h[k] = c.headers[k] as string;
+    const r = await fetch(c.url, { method: "POST", headers: h, body }); return { status: r.status, text: (await r.text()).slice(0, 4000) };
+  };
+  const argsOf = (c: Cap): unknown[] => { try { const v = JSON.parse(c.body); if (Array.isArray(v)) return v; } catch { /* */ } throw new AssertFail(`อ่านอินพุต action ไม่ได้ (ไม่ใช่ JSON): ${c.body.slice(0, 120)}`); };
+  const priceRow = async (id: string) => R((await q(`SELECT id, "amountMinor" a FROM "TripPrice" WHERE id = $1`, [id]))[0]);
+  /** อ่านค่าที่ช่องตาราง B2 แสดง (หน่วยย่อย) : ช่องกรอก > ตัวเลขแรกในข้อความ > null */
+  const cellMinor = async (p: Pg, type: string, pax: string): Promise<number | null> => {
+    const sel = `${tid("trips-lvb-price-cell")}[data-type="${type}"][data-pax="${pax}"]`; ok(await count(p, sel), `ไม่มีช่อง ${type}/${pax}`);
+    const inp = p.locator(`${sel} input`); const v = (await inp.count()) ? String(await inp.first().inputValue()).trim() : "";
+    const raw = v || (String(await p.locator(sel).first().textContent()).match(/\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?/)?.[0] ?? "");
+    return raw ? Math.round(Number(raw.replace(/,/g, "")) * 100) : null;
+  };
+  const PRICE_TOKENS = ["3890000", "38,900", "38900", "4290000", "42,900", "3290000", "32,900", "2790000", "27,900"];
+  await st("B-29", "r1 ไม่มีสิทธิ์ราคา (มีแค่ trips.vessel.*): HTML ต้นทางทั้งก้อน + RSC payload + ผลตอบของ server action ทุกคำขอ บนหน้าแก้ PL1 และแผงรอบ +21 ⇒ ไม่มีตัวเลขราคาสักตัว · ตัวควบคุมบวก: OWNER บนหน้าเดียวกันเจอตัวเลขเหล่านี้", async () => {
+    const w = needB();
+    const grab = async (who: string): Promise<string> => {
+      const p = await page({ cookie: await sess(who) }); const bodies: string[] = [];
+      p.on("response", async (r: Pg) => { try { const ct = String(r.headers()["content-type"] ?? ""); if (/html|x-component|text|json/.test(ct)) bodies.push(await r.text()); } catch { /* */ } });
+      try {
+        for (const u of [PP(w, w.PL1.id), DP(w, w.dep.d21)]) { await p.goto(`${BASE}${u}`, { waitUntil: "networkidle" }); await sleep(1500); bodies.push(String(await p.content())); }
+        const ck = await sess(who); for (const u of [PP(w, w.PL1.id), DP(w, w.dep.d21)]) { const r = await fetch(`${BASE}${u}`, { headers: { cookie: ck } }); bodies.push(await r.text()); const r2 = await fetch(`${BASE}${u}`, { headers: { cookie: ck, RSC: "1" } }); bodies.push(await r2.text()); }
+      } finally { await p.context().close(); }
+      return bodies.join("\n");
+    };
+    const own = await grab("own"), vo = await grab("vonly");
+    const hit = (s0: string) => PRICE_TOKENS.filter((t) => s0.includes(t));
+    ok(hit(own).length >= 3, `ตัวควบคุมบวก: OWNER เจอเพียง ${fmt(hit(own))}`); eq(hit(vo), [], "ผู้ไม่มีสิทธิ์ราคาเห็นตัวเลข");
+  });
+  await st("B-30", "r1 (ข) ล้างช่อง = ลบราคานั้น: ล้าง STD × ไม่ดำน้ำ ของ PL1 → บันทึก ⇒ แถวนั้นหาย · แถวอื่นของ STD (ฐานนักดำน้ำ · เฉพาะรอบ) และ MST/DLX/ฤดู ไม่หาย · AuditLog trips.price.remove ของแถวนั้น · ยิงลบซ้ำตรงไปที่ action ด้วย session ผู้ดู (ไม่มี trips.price.edit) บนแถว STD นักดำน้ำ ⇒ แถวยังอยู่ (ตัวควบคุม: เจ้าของยิงแบบเดียวกันลบได้)", async () => {
+    const w = needB(); const snap = R((await q(`SELECT * FROM "TripPrice" WHERE id = $1`, [w.pr.stdNd]))[0]); const others = [w.pr.stdDv, w.pr.stdDep, w.pr.mst, w.pr.dlx, w.pr.dlxNd, w.pr.mstSea, w.pr.dlxSea].map(String);
+    let rm: Cap | undefined;
+    await withPage({}, async (p) => {
+      const caps = capture(p); await openEditor(p, w, w.PL1);
+      await p.fill(`${tid("trips-lvb-price-cell")}[data-type="${w.ty.STD}"][data-pax="${w.PL1.pt.NONDIVER}"] input`, "");
+      if (await count(p, tid("trips-lvb-price-save"))) await p.click(tid("trips-lvb-price-save")); else await p.keyboard.press("Enter");
+      await until(async () => (await priceRow(w.pr.stdNd ?? "")).id ?? null, (v) => v === null, "แถว STD ไม่ดำน้ำต้องหาย");
+      rm = caps.find((c) => /"reason"/.test(c.body) && c.body.includes(String(w.pr.stdNd)));
+    }, "r1-clear");
+    eq((await q(`SELECT id FROM "TripPrice" WHERE id = ANY($1::text[]) ORDER BY id`, [others])).map((r) => String(r.id)), [...others].sort(), "แถวอื่นต้องอยู่ครบ");
+    eq(await n1(`SELECT count(*)::int n FROM "AuditLog" WHERE "tenantId" = $1 AND action = 'trips.price.remove' AND "targetId" = $2`, [w.tA, w.pr.stdNd]), 1, "audit");
+    ok(rm, "จับคำขอ action ลบไม่ได้");
+    const a = argsOf(rm as Cap); const inp = { ...R(a[1]), id: w.pr.stdDv }; const res = await replay(rm as Cap, await sess("view"), JSON.stringify([a[0], inp, ...a.slice(2)]));
+    ok((await priceRow(w.pr.stdDv ?? "")).id === w.pr.stdDv, `ผู้ดูลบได้ทาง action (status ${res.status})`);
+    const res2 = await replay(rm as Cap, await sess("vonly"), JSON.stringify([a[0], inp, ...a.slice(2)])); ok((await priceRow(w.pr.stdDv ?? "")).id === w.pr.stdDv, `ผู้มีแค่ trips.vessel ลบได้ (status ${res2.status})`);
+    // ตัวควบคุมบวก: ยิงคำขอเดียวกันด้วย session เจ้าของบนแถวทิ้ง ⇒ ลบได้จริง (พิสูจน์ว่าการยิงซ้ำถึง action)
+    const tmp = await ins(pool, "TripPrice", { id: rid("prtmp"), tenantId: w.tA, unitId: w.uA, productId: w.PL1.id, optionId: null, paxTypeId: null, cabinTypeId: w.ty.MST, seasonId: w.season, departureId: w.dep.d150, currency: "THB", amountMinor: 1_000_000, weekdayMask: null, priority: 0, updatedAt: new Date() });
+    const res3 = await replay(rm as Cap, await sess("own"), JSON.stringify([a[0], { ...inp, id: tmp }, ...a.slice(2)])); ok(!(await priceRow(tmp)).id, `ตัวควบคุม: เจ้าของยิงซ้ำแล้วแถวไม่หาย (status ${res3.status} · ${res3.text.slice(0, 120)})`);
+    await ins(pool, "TripPrice", snap); // คืนแถวให้ข้อถัดไป
+  });
+  await st("B-31", "r1 Q5 ฝั่งเซิร์ฟเวอร์: ยิง action ตั้งราคาเฉพาะรอบบนรอบผูกเรือ (+7) โดยตัด cabinTypeId ออก (ผู้ใช้เจ้าของ) ⇒ ต้องปฏิเสธ · ไม่มีแถวราคาเฉพาะรอบที่ไม่ระบุเคบิน (ตัวควบคุม: คำขอเดิมที่มีเคบินจากจอ = สำเร็จ)", async () => {
+    const w = needB(); let sp: Cap | undefined;
+    await withPage({}, async (p) => {
+      const caps = capture(p); await openPanel(p, w, w.dep.d7 ?? ""); await p.click(tid("trips-dep-price")); await p.waitForSelector(tid("trips-dep-cabinprice-dialog"));
+      await p.selectOption(tid("trips-dep-cabinprice-cabin"), w.ty.MST ?? ""); await p.selectOption(tid("trips-dep-cabinprice-pax"), w.PL1.pt.NONDIVER ?? ""); await p.fill(tid("trips-dep-cabinprice-amount"), "37900"); await p.click(tid("trips-dep-cabinprice-save"));
+      await until(async () => n1(`SELECT count(*)::int n FROM "TripPrice" WHERE "departureId" = $1 AND "cabinTypeId" = $2 AND "paxTypeId" = $3`, [w.dep.d7, w.ty.MST, w.PL1.pt.NONDIVER]), (n) => n === 1, "ตัวควบคุม: ตั้งจากจอ");
+      sp = caps.find((c) => c.body.includes(String(w.dep.d7)) && c.body.includes("cabinTypeId"));
+    });
+    ok(sp, "จับคำขอ action ตั้งราคาไม่ได้");
+    const a = argsOf(sp as Cap); const inp = { ...R(a[1]), amountMinor: 3_333_300 }; delete (inp as Rec).cabinTypeId;
+    const res = await replay(sp as Cap, await sess("own"), JSON.stringify([a[0], inp, ...a.slice(2)]));
+    eq(await n1(`SELECT count(*)::int n FROM "TripPrice" WHERE "departureId" = $1 AND "cabinTypeId" IS NULL`, [w.dep.d7]), 0, `แถวราคาเฉพาะรอบไม่ระบุเคบินถูกสร้าง (status ${res.status} · ${res.text.slice(0, 160).replace(/\s+/g, " ")})`);
+  });
+  await st("B-32", "r1 (ก) ไม่มีอัตรา: แผงรอบ EUR — ราคาเคบินมีแถบเตือนอยู่ในกล่องราคาเดียวกัน (มองเห็น) · ราคา \"จาก\" ของแผงมีป้ายเตือนอยู่ในแผงด้วย · ทางขายจริง (quoteTrips) ยังล้ม FX_RATE_MISSING · ค่าตั้งอัตราไม่ถูกแตะ · ไม่มีแถวราคาใหม่", async () => {
+    const w = needB(); const rates0 = fmt(await q(`SELECT value FROM "SettingValue" WHERE "tenantId" = $1 AND key = 'trips.fx.rates' ORDER BY id`, [w.tA]));
+    const np0 = await n1(`SELECT count(*)::int n FROM "TripPrice" WHERE "tenantId" = $1`, [w.tA]);
+    await withPage({}, async (p) => {
+      await openPanel(p, w, w.dep.eur ?? ""); await p.waitForSelector(tid("trips-dep-cabinprices"));
+      ok(await p.locator(`${tid("trips-dep-cabinprices")} ${tid("trips-dep-cabinprice-fx")}`).first().isVisible(), "แถบเตือนต้องอยู่ในกล่องราคาเคบิน");
+      if (await count(p, tid("trips-dep-pricefrom"))) ok((await count(p, `${tid("trips-dep-panel")} ${tid("trips-dep-cabinprice-fx")}`)) > 0, "ราคา จาก ไม่มีป้ายเตือนในแผง");
+    }, "r1-fx");
+    const ln = { productKind: "TRIP", unitId: w.uA, productId: w.PEUR.id, slotId: w.dep.eur, pax: [{ paxTypeId: w.PEUR.pt.DIVER, qty: 1 }] };
+    const qr = await tcall("quoteTrips", { tenantId: w.tA, unitId: w.uA, channel: "COUNTER", actor: { kind: "STAFF", userId: w.U.own }, now: new Date(), locale: "th" }, { lines: [ln] }, {});
+    ok(qr.ok === false && /FX_RATE_MISSING|SLOT_CLOSED|BERTH_MODE/.test(fmt(qr)), `quoteTrips: ${fmt(qr)}`);
+    eq([fmt(await q(`SELECT value FROM "SettingValue" WHERE "tenantId" = $1 AND key = 'trips.fx.rates' ORDER BY id`, [w.tA])), await n1(`SELECT count(*)::int n FROM "TripPrice" WHERE "tenantId" = $1`, [w.tA])], [rates0, np0], "ค่าตั้ง/ราคา");
+  });
+  await st("B-33", "r1 (ค) ช่องเทา/ช่องที่ตั้ง (B2) = ผลแกนจริง: PL1 ฐาน vs แกนที่รอบ +35 (MST DLX STD × นักดำน้ำ/ไม่ดำน้ำ) · ฤดู vs แกนที่รอบ +21 (ยกเว้น STD นักดำน้ำที่มีราคาเฉพาะรอบ) · PCH (ADULT/CHILD) ฐาน vs แกนที่รอบ +77 — CHILD ของ MST ต้องแสดงราคาเด็ก % ตามแกน", async () => {
+    const w = needB(); const bad: string[] = [];
+    await withPage({}, async (p) => {
+      const cmp = async (prod: Prod, depId: string, types: string[], paxCodes: string[], skip: (t: string, c: string) => boolean = () => false) => {
+        for (const t of types) for (const c of paxCodes) { if (skip(t, c)) continue; const pax = prod.pt[c] ?? ""; const ui = await cellMinor(p, t, pax); const core = await coreCell(w, prod, depId, t, pax); if (ui !== core.minor) bad.push(`${c}/${Object.entries(w.ty).find(([, v]) => v === t)?.[0]}: จอ ${ui} · แกน ${core.minor} (${core.source})`); }
+      };
+      const T3 = [w.ty.MST ?? "", w.ty.DLX ?? "", w.ty.STD ?? ""];
+      await openEditor(p, w, w.PL1); await cmp(w.PL1, w.dep.dX ?? "", T3, ["DIVER", "NONDIVER"]); // +35: ไม่มีราคาเฉพาะรอบ/ฤดู (รอบ +7 ถูก B-22/B-31 ตั้งราคาเฉพาะรอบ)
+      await p.click(`${tid("trips-lvb-season")}[data-season="${w.season}"]`); await sleep(400); await cmp(w.PL1, w.dep.d21 ?? "", T3, ["DIVER", "NONDIVER"], (t, c) => t === w.ty.STD && c === "DIVER");
+      await openEditor(p, w, w.PCH); await cmp(w.PCH, w.dep.ch ?? "", T3.slice(0, 2), ["ADULT", "CHILD"]);
+    }, "r1-grey");
+    eq(bad, [], "จอต่างจากแกน");
+  });
+  await st("B-34", "r1 (ง) ปฏิทิน/รายการรอบ (มุมมองทริป · เดือน): รอบเตียงต้องไม่ขึ้นสถานะ \"เปิดขาย\" และต้องขึ้น \"รอระบบจองเตียง\" · ตัวควบคุม: ต้องเจอช่องรอบเตียงจริง", async () => {
+    const w = needB(); const bad: string[] = []; let seen = 0;
+    await withPage({}, async (p) => {
+      for (const view of ["trips", "month"]) {
+        await p.goto(`${BASE}/app/u/${w.slug}/trips/departures?view=${view}`, { waitUntil: "networkidle" }); await sleep(500);
+        for (const [k, id] of Object.entries(w.dep)) {
+          const sel = tid(`trips-cal-cell-${id}`); if (!(await count(p, sel))) continue;
+          const t = (await txt(p, sel)).split(MSG.notOnSaleTh).join("").split("ยังเปิดขายไม่ได้").join("");
+          if (k === "tour") continue; seen++;
+          if (/เปิดขาย/.test(t) || !(await txt(p, sel)).includes("รอระบบจองเตียง")) bad.push(`${view}/${k}: ${t.slice(0, 80)}`);
+        }
+      }
+      ok(seen > 0, "ตัวควบคุม: ไม่เจอช่องรอบเตียงในปฏิทินเลย");
+    }, "r1-calendar");
+    eq(bad, [], "รอบเตียงขึ้นเปิดขาย");
+  });
+  await st("B-35", "r1 (จ) Q4 กฎซ้ำของสินค้าผูกเรือ: แถวกฎในกล่องกฎซ้ำต้องไม่แสดง \"{cap} ที่\" (ค่าที่บริการไม่ใช้) — แสดง \"ตามผังเรือ\" หรือไม่แสดงความจุ", async () => {
+    const w = needB();
+    await withPage({}, async (p) => {
+      await p.goto(`${BASE}${DP(w)}`, { waitUntil: "networkidle" }); await p.click(tid("trips-dep-schedules")); await p.waitForSelector(tid(`trips-schedule-row-${w.sched}`));
+      const t = await txt(p, tid(`trips-schedule-row-${w.sched}`)); ok(!new RegExp(`(^|\\s)${w.smV1.sellable} ที่`).test(t), `แถวกฎยังแสดงความจุ: ${t.slice(0, 160)}`);
+    }, "r1-sched-row");
+  });
+  /** ฟอร์มกฎซ้ำ (กล่องเดิมไม่มี testid ช่อง — เดินตามโครง: select แรก = สินค้า · type=date ตัวแรก/ตัวสอง = เริ่ม/สิ้นสุด · type=time · ปุ่มบันทึก) */
+  const schedForm = async (p: Pg, w: World, prod: Prod) => {
+    await p.goto(`${BASE}${DP(w)}`, { waitUntil: "networkidle" }); await p.click(tid("trips-dep-schedules")); await p.waitForSelector(tid("trips-schedule-dialog")); await p.click(tid("trips-schedule-add"));
+    const dlg = p.locator(tid("trips-schedule-dialog")); await dlg.locator("select").first().selectOption(prod.id); await sleep(300); return dlg;
+  };
+  await st("B-36", "r1 B5 #5 + Q4 ฟอร์มกฎซ้ำของสินค้าผูกเรือ: ช่องความจุต้องไม่ให้กรอก (ไม่มี หรือ ล็อก) + ข้อความ \"ตามผังเรือ\"", async () => {
+    const w = needB();
+    await withPage({}, async (p) => {
+      const dlg = await schedForm(p, w, w.PSCH); ok((await dlg.innerText()).includes(MSG.capFromPlan), "ไม่มีข้อความ ตามผังเรือ");
+      const capInputs = dlg.locator('input[inputmode="numeric"]'); const n = Number(await capInputs.count()); let live0 = 0;
+      for (let i = 0; i < n; i++) { const lab = String(await capInputs.nth(i).evaluate((e: Element) => e.closest("label,div")?.textContent ?? "")); if (/ความจุ/.test(lab) && (await capInputs.nth(i).isEnabled()) && !(await capInputs.nth(i).getAttribute("readonly"))) live0++; }
+      eq(live0, 0, "ช่องความจุยังกรอกได้");
+    }, "r1-sched-form");
+  });
+  await st("B-37", "r1 ฟอร์มกฎซ้ำ (เขียนจริง): สร้างกฎทุกวัน +3…+6 ของ PSCH ผ่านจอ → กดสร้างรอบล่วงหน้า ⇒ สร้าง 1 (+5 · v1) · ข้าม 3: NO_DECKPLAN 2 (\"วันที่ยังไม่มีผังมีผล\") · RESOURCE_CLASH 1 (\"เรือ/รถ/ไกด์ ติดทริปอื่น\") = ฐาน", async () => {
+    const w = needB(); const from = addD(TODAY, 3), to = addD(TODAY, 6);
+    await withPage({}, async (p) => {
+      const dlg = await schedForm(p, w, w.PSCH);
+      const sels = dlg.locator("select"); for (let i = 0; i < Number(await sels.count()); i++) { const vals = await sels.nth(i).evaluate((e: HTMLSelectElement) => [...e.options].map((o) => o.value)); if (vals.includes("DAILY")) await sels.nth(i).selectOption("DAILY"); }
+      await dlg.locator('input[type="time"]').first().fill("08:00"); const dates = dlg.locator('input[type="date"]'); await dates.nth(0).fill(from); await dates.nth(1).fill(to);
+      const ni = dlg.locator('input[inputmode="numeric"]'); if ((await ni.count()) && (await ni.first().isEnabled()) && !(await ni.first().getAttribute("readonly")) && !(await ni.first().inputValue())) await ni.first().fill(String(w.smV1.sellable));
+      await dlg.locator("button", { hasText: /^บันทึก$/ }).first().click();
+      const sid = String(R((await until(async () => q(`SELECT id FROM "TripSchedule" WHERE "productId" = $1 AND id <> $2`, [w.PSCH.id, w.sched]), (r) => r.length === 1, "กฎใหม่ในฐาน"))[0]).id);
+      await p.click(tid(`trips-schedule-materialize-${sid}`)); await p.waitForSelector(tid("trips-materialize-result"));
+      eq([await attr(p, tid("trips-materialize-result"), "data-created"), await attr(p, tid("trips-materialize-result"), "data-skipped")], ["1", "3"], "สรุป");
+      const sk = await p.locator(tid("trips-materialize-skip")).evaluateAll((es: Element[]) => es.map((e) => `${e.getAttribute("data-reason")}×${e.getAttribute("data-n")}`).sort()); eq(sk, ["NO_DECKPLAN×2", "RESOURCE_CLASH×1"], "เหตุข้าม");
+      const tx = await txt(p, tid("trips-materialize-result")); ok(tx.includes("วันที่ยังไม่มีผังมีผล") && tx.includes("ติดทริปอื่น"), `ข้อความเหตุข้าม: ${tx}`);
+    }, "r1-sched-create");
+    const ds = (await depsOf(w.PSCH.id)).filter((x) => String(x.d) >= from && String(x.d) <= to); eq(ds.map((x) => [x.d, x.v]), [[addD(TODAY, 5), w.smV1.versionId]], "ฐาน");
+  });
+  await st("B-38", "r1 ทางปลดเรือ (เขียนจริง): PUNL (ผูก LQ จาก B-2 · ไม่มีรอบ) → ปลดเรือ ⇒ ฐาน vesselId null · ข้อความ \"ปลดเรือแล้ว\" · กลับเป็นตัวเลือกเรือ (data-linked 0) · คำเตือนหาย · audit trips.product.vessel", async () => {
+    const w = needB();
+    await withPage({}, async (p) => {
+      await openEditor(p, w, w.PUNL); await p.click(tid("trips-lvb-vessel-unlink"));
+      const confirm = p.locator('[role="dialog"] button', { hasText: /ปลด/ }); if (await confirm.count()) await confirm.last().click();
+      await until(async () => R((await q(`SELECT "vesselId" v FROM "TripProduct" WHERE id = $1`, [w.PUNL.id]))[0]).v ?? null, (v) => v === null, "vesselId ในฐาน");
+      await p.waitForSelector(`text=ปลดเรือแล้ว`); await openEditor(p, w, w.PUNL);
+      eq([await attr(p, tid("trips-lvb"), "data-linked"), await count(p, tid("trips-lvb-warning")), (await count(p, tid("trips-lvb-vessel-choice"))) > 0], ["0", 0, true], "หลังปลด");
+    }, "r1-unlink");
+    ok((await n1(`SELECT count(*)::int n FROM "AuditLog" WHERE "tenantId" = $1 AND action = 'trips.product.vessel' AND "targetId" = $2`, [w.tA, w.PUNL.id])) >= 2, "audit ผูก+ปลด");
+  });
+  await st("B-39", "r1 ข้อความตามรหัส — คำเตือน 3 รหัส: NO_PUBLISHED_PLAN · VESSEL_NO_RESOURCE (ผูก LQ อีกครั้ง) · CABIN_PRICES_OTHER_VESSEL n 1 (PUSD) ข้อความไทยตาม §4", async () => {
+    const w = needB();
+    await withPage({}, async (p) => {
+      await openEditor(p, w, w.PUNL); await p.click(`${tid("trips-lvb-vessel-choice")}[data-vessel="${w.LQ.id}"]`); await p.click(tid("trips-lvb-vessel-link")); await p.waitForSelector(tid("trips-lvb-warning"));
+      const w1 = await txt(p, `${tid("trips-lvb-warning")}[data-code="NO_PUBLISHED_PLAN"]`), w2 = await txt(p, `${tid("trips-lvb-warning")}[data-code="VESSEL_NO_RESOURCE"]`);
+      ok(w1.includes("ยังไม่มีผังเรือที่เผยแพร่") && w2.includes("ยังไม่ได้ผูกกับรายการ เรือ/รถ/ไกด์"), `${w1} | ${w2}`);
+      await openEditor(p, w, w.PUSD); const w3 = await txt(p, `${tid("trips-lvb-warning")}[data-code="CABIN_PRICES_OTHER_VESSEL"]`); ok(w3.includes("ประเภทของเรือลำอื่น") && /\b1\b/.test(w3), w3);
+    }, "r1-warnings");
+  });
+  await st("B-40", "r1 ข้อความตามรหัส — เหตุข้ามของใช้ราคาประเภท 3 รหัส (เรือใหญ่ PBIG): EXISTS ×6 \"มีราคาของเคบินนี้แล้ว\" · NO_BASE_PRICE ×1 \"ยังไม่มีราคาประเภท\" · NOT_ON_VESSEL ×2 \"ไม่อยู่ในผังเรือลำนี้\" · เติม 0", async () => {
+    const w = needB();
+    await withPage({}, async (p) => {
+      await openEditor(p, w, w.PBIG); await p.click(tid("trips-lvb-price-apply")); await p.waitForSelector(tid("trips-lvb-apply-result"));
+      eq([await attr(p, tid("trips-lvb-apply-result"), "data-created"), await attr(p, tid("trips-lvb-apply-result"), "data-skipped")], ["0", "9"], "สรุป");
+      const t = await txt(p, tid("trips-lvb-apply-result")); for (const m of ["มีราคาของเคบินนี้แล้ว", "ยังไม่มีราคาประเภท", "ไม่อยู่ในผังเรือลำนี้"]) ok(t.includes(m), `ไม่มีข้อความ ${m}: ${t.slice(0, 200)}`);
+    }, "r1-apply-skips");
+  });
+  await st("B-41", "r1 ข้อความตามรหัส — BAD_STATE ของผู้ให้บริการ: \"สินค้าที่ขายต่อจากผู้ให้บริการผูกเรือของร้านไม่ได้\" · ปุ่มผูกกดไม่ได้ · ฐานไม่เปลี่ยน", async () => {
+    const w = needB();
+    await withPage({}, async (p) => { await openEditor(p, w, w.PSUP); ok((await txt(p, tid("trips-lvb"))).includes("สินค้าที่ขายต่อจากผู้ให้บริการผูกเรือของร้านไม่ได้"), "ข้อความ"); ok(await inert(p, tid("trips-lvb-vessel-link")), "ปุ่มผูก"); }, "r1-supplier");
+    eq(R((await q(`SELECT "vesselId" v FROM "TripProduct" WHERE id = $1`, [w.PSUP.id]))[0]).v ?? null, null, "ฐาน");
+  });
+
+  await st("B-42", "r1 (ง) แผงรอบเตียง: หัวแผงต้องไม่มีป้ายสถานะ \"เปิดขาย\" ซ้อนกับป้าย \"ยังเปิดขายไม่ได้\" (ภาพ §6 ข้อ 5) · ตัวควบคุม: แผงรอบทัวร์ยังมีป้ายสถานะ", async () => {
+    const w = needB();
+    await withPage({}, async (p) => {
+      await openPanel(p, w, w.dep.d21 ?? ""); const st0 = (await count(p, tid("trips-dep-status"))) ? await txt(p, tid("trips-dep-status")) : "";
+      ok(!/เปิดขาย/.test(st0.split("ยังเปิดขายไม่ได้").join("")), `ป้ายสถานะแผงรอบเตียง: ${st0}`);
+      await openPanel(p, w, w.dep.tour ?? ""); ok((await count(p, tid("trips-dep-status"))) > 0, "ตัวควบคุม: รอบทัวร์ต้องมีป้ายสถานะ");
+    }, "r1-panel-status");
   });
 
   // ═══════════════ E ปิดท้าย ═══════════════
