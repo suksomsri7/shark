@@ -55,7 +55,8 @@ export default function ProductsScreenEditor({ unitSlug, vm }: { unitSlug: strin
   // TRIPS L1.3 b ▸ สินค้า Liveaboard: แท็บ "เรือและเคบิน" แรกสุด · ผูกเรือแล้ว (หรือยังโหลดไม่เสร็จ) ⇒ ป้ายยังเปิดขายไม่ได้ + ปุ่มเผยแพร่ปิด (บริการปฏิเสธ BAD_STATE อยู่แล้ว) ◂
   const isLvb = p.productType === "LIVEABOARD";
   const [lvb, setLvb] = useState<LvbState>(null);
-  const lvbLocked = isLvb && lvb?.linked !== false;
+  const lvbLocked = isLvb && (lvb === null || lvb.linked); // mn-11: ปิดเฉพาะระหว่างโหลดและเมื่อผูกเรือ (โหลดล้ม ⇒ แท็บแสดงข้อความ · บริการยังกันเอง)
+  const lvbPrices = isLvb && !!lvb?.linked; // B-31/Q5: สินค้าผูกเรือตั้งราคาเป็นราคาเคบินเท่านั้น
 
   // ── ช่วงอายุที่แก้ค้าง (บันทึกด้วยปุ่มบน) ──
   const dirtyAges = useMemo(
@@ -252,6 +253,14 @@ export default function ProductsScreenEditor({ unitSlug, vm }: { unitSlug: strin
                     </span>
                   </td>
                   <td className={TD}>{r.countsCapacity ? t("pax.yes") : t("pax.no")}</td>
+                  {lvbPrices ? (
+                    <td className={TD} colSpan={2}>
+                      <a href="#vessel" className="text-sm text-[color:var(--color-accent)] underline">
+                        {t("lvb.editor.paxPriceInTab")}
+                      </a>
+                    </td>
+                  ) : (
+                  <>
                   <td className={`${TD} text-right font-bold`}>{r.priceBasis === "FREE" ? t("pax.free") : r.priceSatang === null ? "—" : `฿${money(r.priceSatang)}`}</td>
                   <td className={TD}>
                     {r.priceBasis === "DERIVED_PCT" ? (
@@ -272,6 +281,8 @@ export default function ProductsScreenEditor({ unitSlug, vm }: { unitSlug: strin
                       t("pax.basisSet")
                     )}
                   </td>
+                  </>
+                  )}
                 </tr>
               ))}
             </tbody>
@@ -280,7 +291,18 @@ export default function ProductsScreenEditor({ unitSlug, vm }: { unitSlug: strin
         <p className="text-sm text-[color:var(--color-muted)]">{t("pax.note")}</p>
       </section>
 
-      {/* ── ราคาตามฤดูกาลและรายรอบ ── */}
+      {/* ── ราคาตามฤดูกาลและรายรอบ (สินค้าผูกเรือ ⇒ ราคาเคบินในแท็บเรือแทน · B-31/Q5) ── */}
+      {lvbPrices ? (
+        <section data-testid="trips-lvb-prices-moved" className={CARD}>
+          <h3 className="text-base font-bold">{t("seasons.title")}</h3>
+          <p className="text-sm text-[color:var(--color-ink-soft)]">
+            {t("lvb.editor.pricesInTab")}{" "}
+            <a href="#vessel" className="text-[color:var(--color-accent)] underline">
+              {t("lvb.editor.paxPriceInTab")}
+            </a>
+          </p>
+        </section>
+      ) : (
       <section className={CARD}>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="text-base font-bold">{t("seasons.title")}</h3>
@@ -369,6 +391,7 @@ export default function ProductsScreenEditor({ unitSlug, vm }: { unitSlug: strin
         </div>
         {vm.departuresTruncated ? <p role="status" className="text-sm text-[color:var(--color-ink-soft)]">{t("seasons.depTruncated", { n: vm.pricedShown, total: vm.pricedTotal })}</p> : null}
       </section>
+      )}
 
       {/* ── รายการเสริม ── */}
       <section id="extras" className={CARD}>

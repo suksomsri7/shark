@@ -16,7 +16,7 @@ import { DANGER_BOX, NOTE, SOFT_BOX, fmtMoney, inputToMinor, lvbErrorText, minor
 
 type T = ReturnType<typeof useTranslations>;
 type Res = { ok: boolean } & Partial<LvbFail> & Record<string, unknown>;
-export type LvbState = { linked: boolean } | null;
+export type LvbState = { linked: boolean; failed?: boolean } | null;
 const NAME = (n: { th: string; en: string }, locale: string) => (locale === "en" ? n.en || n.th : n.th || n.en);
 
 export default function LiveaboardTab({ unitSlug, productId, onState }: { unitSlug: string; productId: string; onState: (s: LvbState) => void }) {
@@ -31,7 +31,10 @@ export default function LiveaboardTab({ unitSlug, productId, onState }: { unitSl
       setVm(v);
       setLoadErr(null);
       onState({ linked: v.product.vesselId !== null });
-    } else setLoadErr(r as LvbFail);
+    } else {
+      setLoadErr(r as LvbFail);
+      onState({ linked: false, failed: true });
+    }
   }, [unitSlug, productId, onState]);
   useEffect(() => {
     void load();
@@ -312,27 +315,49 @@ function PriceTable({ unitSlug, vm, reload }: { unitSlug: string; vm: Liveaboard
   const cols: { id: string | null; key: string; label: string }[] = [{ id: null, key: "ALL", label: t("lvb.price.everyone") }, ...pax.map((x) => ({ id: x.id, key: x.id, label: NAME(x.label, locale) || x.code }))];
   const typeName = useMemo(() => new Map(vm.cabinTypes.map((c) => [c.cabinTypeId, NAME(c.name, locale)])), [vm.cabinTypes, locale]);
 
-  const rowOf = (lvl: string | null, type: string, p: string | null) => vm.prices.find((r) => r.cabinTypeId === type && r.seasonId === lvl && r.departureId === null && r.paxTypeId === p && r.currency === cur) ?? null;
+  // MJ-2: ตารางนี้แสดง/แก้/ล้างเฉพาะแถวไม่มีเงื่อนไข (ตัวเลือก/วันในสัปดาห์/ช่วงจอง/ช่วงเดินทาง) — แถวมีเงื่อนไขบอกเป็นจำนวน ไม่ถูกทับหรือลบจากตาราง
+  const rowOf = (lvl: string | null, type: string, p: string | null) =>
+    vm.prices.find((r) => !r.conditional && r.cabinTypeId === type && r.seasonId === lvl && r.departureId === null && r.paxTypeId === p && r.currency === cur) ?? null;
+  const condN = (type: string) => vm.prices.filter((r) => r.conditional && r.cabinTypeId === type && r.departureId === null).length;
+  // MJ-1: ราคาที่ใช้จริงของช่อง = ผลแกนคิดราคาจากตัวอ่าน (vm.effective · รวมเด็ก %) — จอไม่คิดเอง
+  const effOf = (type: string, p: string) => vm.effective.find((e) => e.level === (season ?? "base") && e.cabinTypeId === type && e.paxTypeId === p) ?? null;
   const cellOf = (type: string, p: string | null): Cell => {
     const own = rowOf(season, type, p);
     if (own) return { state: "set", own, shown: own.amountMinor, hint: null };
-    if (season === null) {
-      const all = p ? rowOf(null, type, null) : null;
-      return all ? { state: "inherit", own: null, shown: all.amountMinor, hint: t("lvb.price.inheritAll", { amount: fmtMoney(all.amountMinor, cur) }) } : { state: "none", own: null, shown: null, hint: null };
+    if (p === null) {
+      // ช่อง "ทุกคน" ของฤดู: ไม่มีแถวของฤดู ⇒ ใช้ช่อง "ทุกคน" ของราคาฐาน (ถ้ามี)
+      const all = season !== null ? rowOf(null, type, null) : null;
+      return all ? { state: "inherit", own: null, shown: all.amountMinor, hint: t("lvb.price.inheritBase", { amount: fmtMoney(all.amountMinor, cur) }) } : { state: "none", own: null, shown: null, hint: null };
     }
-    const sAll = p ? rowOf(season, type, null) : null;
-    if (sAll) return { state: "inherit", own: null, shown: sAll.amountMinor, hint: t("lvb.price.inheritSeasonAll", { amount: fmtMoney(sAll.amountMinor, cur) }) };
-    const base = rowOf(null, type, p) ?? (p ? rowOf(null, type, null) : null);
-    return base ? { state: "inherit", own: null, shown: base.amountMinor, hint: t("lvb.price.inheritBase", { amount: fmtMoney(base.amountMinor, cur) }) } : { state: "none", own: null, shown: null, hint: null };
+    const e = effOf(type, p);
+    if (!e) return { state: "none", own: null, shown: null, hint: null };
+    const ref = vm.prices.find((r) => r.id === e.refId) ?? null;
+    const amount = fmtMoney(e.unitMinor, cur);
+    const hint =
+      e.note === "CHILD_PCT"
+        ? t("lvb.price.inheritChild", { amount })
+        : ref && ref.paxTypeId === null
+          ? t(ref.seasonId ? "lvb.price.inheritSeasonAll" : "lvb.price.inheritAll", { amount })
+          : t("lvb.price.inheritBase", { amount });
+    return { state: "inherit", own: null, shown: e.unitMinor, hint };
   };
   const keyOf = (type: string, p: string | null) => `${season ?? "base"}|${type}|${p ?? "ALL"}`;
-  const dirtyHere = Object.keys(dirty).filter((k) => k.startsWith(`${season ?? "base"}|`));
+  // mn-9: ค่าที่พิมพ์กลับเป็นค่าเดิม (หรือว่างบนช่องที่ไม่มีราคา) ไม่นับว่าแก้
+  const changed = (k: string) => {
+    const [, type, pk] = k.split("|");
+    const own = rowOf(season, type ?? "", pk === "ALL" ? null : (pk ?? null));
+    const text = (dirty[k] ?? "").trim();
+    return own ? text !== minorToInput(own.amountMinor) : text !== "";
+  };
+  const dirtyHere = Object.keys(dirty).filter((k) => k.startsWith(`${season ?? "base"}|`) && changed(k));
+  const removeN = dirtyHere.filter((k) => (dirty[k] ?? "").trim() === "").length;
 
   const save = async () => {
     if (busy || dirtyHere.length === 0) return;
     setBusy(true);
     setErr(null);
     setSaved(false);
+    const done: string[] = [];
     try {
       for (const k of dirtyHere) {
         const [, type, pk] = k.split("|");
@@ -346,21 +371,23 @@ function PriceTable({ unitSlug, vm, reload }: { unitSlug: string; vm: Liveaboard
           const amount = inputToMinor(text);
           if (amount === null) {
             setErr(t("lvb.err.INVALID_INPUT"));
-            return;
+            break;
           }
           r = (await setPriceAction(unitSlug, { productId: vm.product.id, cabinTypeId: type, paxTypeId: p, seasonId: season, currency: cur, amountMinor: amount })) as Res;
         }
         if (r && !r.ok) {
           setErr(lvbErrorText(t, locale, r as LvbFail));
-          return;
+          break;
         }
+        done.push(k);
       }
-      setDirty((d) => Object.fromEntries(Object.entries(d).filter(([k]) => !dirtyHere.includes(k))));
-      setSaved(true);
-      await reload();
+      if (done.length === dirtyHere.length) setSaved(true);
     } catch {
       setErr(t("common.failed"));
     } finally {
+      // ล้างเฉพาะช่องที่สำเร็จ แล้วโหลดใหม่เสมอ (ทั้งสำเร็จและล้ม · mn-9)
+      setDirty((d) => Object.fromEntries(Object.entries(d).filter(([k]) => !done.includes(k))));
+      await reload().catch(() => undefined);
       setBusy(false);
     }
   };
@@ -400,7 +427,6 @@ function PriceTable({ unitSlug, vm, reload }: { unitSlug: string; vm: Liveaboard
         inputMode="decimal"
         className={`input min-h-11 w-28 min-w-0 text-sm ${c.state === "set" ? "font-bold" : ""} ${dirty[k] !== undefined ? "border-[color:var(--color-accent)]" : ""}`}
         value={val}
-        placeholder={c.state === "inherit" && c.shown !== null ? minorToInput(c.shown) : ""}
         disabled={busy}
         onChange={(e) => setDirty((d) => ({ ...d, [k]: e.target.value }))}
         onKeyDown={(e) => {
@@ -462,7 +488,11 @@ function PriceTable({ unitSlug, vm, reload }: { unitSlug: string; vm: Liveaboard
           ⚠ {t("lvb.price.fxMissing", { currency: cur })}
         </p>
       ) : null}
-      {gapTypes.length ? (
+      {vm.gapError ? (
+        <p data-testid="trips-lvb-gaperror" role="alert" className={DANGER_BOX}>
+          ⚠ {t("lvb.price.gapError", { code: vm.gapError })}
+        </p>
+      ) : gapTypes.length ? (
         <div data-testid="trips-lvb-gaps" data-n={gapTypes.length} role="note" className={DANGER_BOX}>
           <b>⚠ {t("lvb.price.gaps", { n: gapTypes.length })}</b>
           <span className="block text-[color:var(--color-ink-soft)]">{t("lvb.price.gapsLong", { list: gapTypes.map((g) => typeName.get(g) ?? g).join(" · ") })}</span>
@@ -501,6 +531,7 @@ function PriceTable({ unitSlug, vm, reload }: { unitSlug: string; vm: Liveaboard
               <div className="min-w-0 text-sm [overflow-wrap:anywhere]">
                 <b className="text-[color:var(--color-ink)]">{NAME(c.name, locale)}</b> <span className="text-xs text-[color:var(--color-muted)]">{c.code}</span>
                 <span className="block text-[color:var(--color-ink-soft)]">{planText(c)}</span>
+                {condN(c.cabinTypeId) ? <span data-testid="trips-lvb-conditional" className="block text-xs text-[color:var(--color-note-ink)]">{t("lvb.price.conditionalN", { n: condN(c.cabinTypeId) })}</span> : null}
               </div>
               {cols.map((col) => (
                 <div key={col.key} className="flex min-w-0 items-start justify-between gap-2 text-sm">
@@ -531,6 +562,7 @@ function PriceTable({ unitSlug, vm, reload }: { unitSlug: string; vm: Liveaboard
                   <td className={TD}>
                     <b>{NAME(c.name, locale)}</b> <span className="text-xs text-[color:var(--color-muted)]">{c.code}</span>
                     <span className="block text-xs text-[color:var(--color-muted)]">{c.vesselId ? t("lvb.price.vesselOnly") : t("lvb.price.shared")}</span>
+                    {condN(c.cabinTypeId) ? <span data-testid="trips-lvb-conditional" className="block max-w-56 text-xs text-[color:var(--color-note-ink)]">{t("lvb.price.conditionalN", { n: condN(c.cabinTypeId) })}</span> : null}
                   </td>
                   <td className={`${TD} whitespace-nowrap text-[color:var(--color-ink-soft)]`}>{planText(c)}</td>
                   {cols.map((col) => (
@@ -547,7 +579,7 @@ function PriceTable({ unitSlug, vm, reload }: { unitSlug: string; vm: Liveaboard
       {canEdit ? (
         <div className="flex min-w-0 flex-wrap items-center gap-2">
           <button type="button" data-testid="trips-lvb-price-save" className={BTN_PRIMARY} disabled={busy || dirtyHere.length === 0} onClick={() => void save()}>
-            {dirtyHere.length ? t("lvb.price.saveN", { n: dirtyHere.length }) : t("lvb.price.save")}
+            {removeN ? t("lvb.price.saveMixed", { n: dirtyHere.length - removeN, m: removeN }) : dirtyHere.length ? t("lvb.price.saveN", { n: dirtyHere.length }) : t("lvb.price.save")}
           </button>
           <span className="text-sm text-[color:var(--color-muted)]">{saved ? `✓ ${t("lvb.price.saved")}` : t("lvb.price.editHint")}</span>
         </div>

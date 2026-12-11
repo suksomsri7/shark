@@ -15,24 +15,33 @@ type Res = { ok: boolean } & Partial<LvbFail> & Record<string, unknown>;
 const NAME = (n: { th: string; en: string }, locale: string) => (locale === "en" ? n.en || n.th : n.th || n.en);
 
 // ═══════════════ แผงรอบ ═══════════════
-export type LvbDep = { loading: boolean; berth: DepartureBerthItem | null; preview: CabinPricePreview | null; reload: () => Promise<void> };
+export type LvbDep = { loading: boolean; failed: boolean; berth: DepartureBerthItem | null; preview: CabinPricePreview | null; reload: () => Promise<void> };
 /** โหลดผัง/เตียง + ราคาเคบินของรอบ (เฉพาะสินค้า Liveaboard) — รอบนับที่นั่ง ⇒ berth null */
 export function useLvbDeparture(unitSlug: string, departureId: string, enabled: boolean): LvbDep {
-  const [state, setState] = useState<{ loading: boolean; berth: DepartureBerthItem | null; preview: CabinPricePreview | null }>({ loading: enabled, berth: null, preview: null });
+  const [state, setState] = useState<{ loading: boolean; failed: boolean; berth: DepartureBerthItem | null; preview: CabinPricePreview | null }>({ loading: enabled, failed: false, berth: null, preview: null });
   const reload = useCallback(async () => {
     if (!enabled) return;
-    const [b, p] = (await Promise.all([loadDepartureBerthAction(unitSlug, { departureIds: [departureId] }), previewCabinPricesAction(unitSlug, { departureId })])) as [Res, Res];
-    const berth = b.ok ? (((b.items as DepartureBerthItem[]) ?? []).find((x) => x.departureId === departureId) ?? null) : null;
-    setState({ loading: false, berth, preview: berth && p.ok ? (p as unknown as CabinPricePreview) : null });
+    try {
+      const [b, p] = (await Promise.all([loadDepartureBerthAction(unitSlug, { departureIds: [departureId] }), previewCabinPricesAction(unitSlug, { departureId })])) as [Res, Res];
+      // mn-8: อ่านผังรอบล้ม = ยังไม่รู้โหมด (ไม่ถอยไปโหมดนับที่นั่ง) · แผงแสดงข้อผิดพลาดและปิดปุ่มความจุ/ราคา
+      if (!b.ok) {
+        setState({ loading: false, failed: true, berth: null, preview: null });
+        return;
+      }
+      const berth = ((b.items as DepartureBerthItem[]) ?? []).find((x) => x.departureId === departureId) ?? null;
+      setState({ loading: false, failed: false, berth, preview: berth && p.ok ? (p as unknown as CabinPricePreview) : null });
+    } catch {
+      setState({ loading: false, failed: true, berth: null, preview: null });
+    }
   }, [unitSlug, departureId, enabled]);
   useEffect(() => {
-    setState({ loading: enabled, berth: null, preview: null });
+    setState({ loading: enabled, failed: false, berth: null, preview: null });
     void reload();
   }, [reload, enabled]);
   return { ...state, reload };
 }
 
-export function LvbPanelBlock({ lv, notOnSale }: { lv: LvbDep; notOnSale: string }) {
+export function LvbPanelBlock({ lv }: { lv: LvbDep }) {
   const t = useTranslations("trips");
   const locale = useLocale();
   const b = lv.berth;
@@ -47,9 +56,6 @@ export function LvbPanelBlock({ lv, notOnSale }: { lv: LvbDep; notOnSale: string
   };
   return (
     <div className="flex min-w-0 flex-col gap-3">
-      <span data-testid="trips-dep-notonsale" className="w-fit whitespace-nowrap rounded-md border-2 border-[color:var(--color-ink)] px-2 py-0.5 text-sm font-bold text-[color:var(--color-ink)]">
-        {notOnSale}
-      </span>
       <p data-testid="trips-dep-plan" data-version={b.version} data-sellable={b.berths.sellable} data-blocked={b.berths.blocked} className="rounded-lg border border-[color:var(--color-line)] px-3 py-2 text-sm text-[color:var(--color-ink)] [overflow-wrap:anywhere]">
         ⛴ {t("lvb.dep.plan", { v: b.version, cabins, n: b.berths.sellable, m: b.berths.blocked })}
       </p>
@@ -101,7 +107,7 @@ export function LvbPanelBlock({ lv, notOnSale }: { lv: LvbDep; notOnSale: string
                             <span className="text-xs text-[color:var(--color-muted)]">{t.has(`lvb.dep.src.${c.priceSource}`) ? t(`lvb.dep.src.${c.priceSource}`) : c.priceSource}</span>
                           </span>
                         ) : (
-                          <span className="text-xs font-bold text-[color:var(--color-danger)]">{t("lvb.dep.missing")}</span>
+                          <span className="whitespace-nowrap text-xs font-bold text-[color:var(--color-danger)]">{t("lvb.dep.missing")}</span>
                         )}
                       </td>
                     ))}
@@ -262,8 +268,10 @@ export type MatResult = { created: number; skipped: number; plans: { version: nu
 export async function matResultOf(unitSlug: string, created: string[], conflicts: { reason: string }[]): Promise<MatResult> {
   const plans = new Map<number, number>();
   if (created.length) {
-    const r = (await loadDepartureBerthAction(unitSlug, { departureIds: created.slice(0, 200) })) as Res;
-    if (r.ok) for (const it of (r.items as DepartureBerthItem[]) ?? []) plans.set(it.version, (plans.get(it.version) ?? 0) + 1);
+    for (let i = 0; i < created.length; i += 200) {
+      const r = (await loadDepartureBerthAction(unitSlug, { departureIds: created.slice(i, i + 200) })) as Res;
+      if (r.ok) for (const it of (r.items as DepartureBerthItem[]) ?? []) plans.set(it.version, (plans.get(it.version) ?? 0) + 1);
+    }
   }
   const skips = new Map<string, number>();
   for (const c of conflicts) skips.set(c.reason, (skips.get(c.reason) ?? 0) + 1);
@@ -298,4 +306,36 @@ export function MaterializeResultBox({ r }: { r: MatResult }) {
       ))}
     </div>
   );
+}
+
+/** กฎซ้ำ: สินค้า Liveaboard ไหนผูกเรือ (+ เตียงขายได้ของผังที่ใช้อยู่ · Q4) — อ่านเฉพาะสินค้า Liveaboard ที่ส่งมา (ทัวร์ไม่มีคำขอ) */
+export function useBoundProducts(unitSlug: string, productIds: string[]): { map: ReadonlyMap<string, { sellable: number | null }>; loaded: boolean } {
+  const [st, setSt] = useState<{ key: string; map: ReadonlyMap<string, { sellable: number | null }> }>({ key: "", map: new Map() });
+  const key = [...new Set(productIds)].sort().join(",");
+  useEffect(() => {
+    if (!key) return;
+    let live = true;
+    void (async () => {
+      const out = new Map<string, { sellable: number | null }>();
+      for (const id of key.split(",")) {
+        try {
+          const r = (await loadLiveaboardProductAction(unitSlug, { productId: id })) as Res;
+          const vm = r.ok ? (r as unknown as LiveaboardProductVM) : null;
+          if (vm?.product.vesselId) out.set(id, { sellable: boundSellable(vm) });
+        } catch {
+          /* ไม่รู้ ⇒ แสดงแบบเดิม */
+        }
+      }
+      if (live) setSt({ key, map: out });
+    })();
+    return () => {
+      live = false;
+    };
+  }, [unitSlug, key]);
+  return { map: st.key === key ? st.map : new Map(), loaded: !key || st.key === key };
+}
+/** เตียงขายได้ของผังที่ใช้อยู่ (ไม่มี ⇒ ผังถัดไป) — ค่าที่จอส่งเป็น capacity ของกฎซ้ำ (Q4 · บริการชี้ขาดจากผังจริง) */
+export function boundSellable(vm: LiveaboardProductVM | null): number | null {
+  const v = vm?.vessel;
+  return v ? (v.current?.sellableBerthCount ?? v.next?.sellableBerthCount ?? null) : null;
 }

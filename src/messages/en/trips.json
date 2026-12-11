@@ -4929,7 +4929,11 @@
       "editHint": "Type a price then press Enter or Save · clear a cell to remove that price",
       "removeReason": "Removed from the cabin price table",
       "readOnly": "View only — editing needs price permission",
-      "inputAria": "Price {type} · {pax}"
+      "inputAria": "Price {type} · {pax}",
+      "inheritChild": "= child price from adult {amount}",
+      "conditionalN": "{n} conditional price rows (option/day/date range) — not shown or edited here",
+      "gapError": "Prices for this trip can't be worked out right now ({code}) — check the shop's currency and price settings",
+      "saveMixed": "Save {n} · remove {m}"
     },
     "err": {
       "NO_DECKPLAN": "No deck plan applies on this date — pick a later date or publish a plan.",
@@ -4957,7 +4961,7 @@
       "capacityWhy": "This trip's capacity comes from the deck plan · closing cabins per trip is coming soon",
       "boatWhy": "The vessel cannot be removed · guides and vehicles can",
       "cabinPrices": "Cabin prices for this trip",
-      "cabinNote": "List prices per person, before promotions, codes and agent prices",
+      "cabinNote": "Today's counter price per person (incl. price rules in effect today), before codes and agent prices",
       "missing": "No price — cannot sell",
       "src": {
         "RETAIL": "Base price",
@@ -4972,7 +4976,8 @@
       "amount": "Price per person ({currency})",
       "pickCabin": "— pick a cabin type —",
       "setHint": "A trip price beats season and base prices of that cabin · vessel trips always need a cabin",
-      "everyone": "Everyone"
+      "everyone": "Everyone",
+      "loadFailed": "Could not load this trip's berths — capacity and price buttons are off; reload the page"
     },
     "create": {
       "capFromPlan": "From the deck plan",
@@ -4997,6 +5002,18 @@
         "DUPLICATE_DEPARTURE": "A trip already exists then",
         "RESOURCE_INACTIVE": "Boat/vehicle/guide inactive"
       }
+    },
+    "cal": {
+      "short": "Waiting for berth booking"
+    },
+    "sched": {
+      "capFromPlan": "From the deck plan · uses the plan in use ({n} sellable berths) — each trip uses the plan in effect that day",
+      "capRow": "Capacity from the deck plan",
+      "capChecking": "From the deck plan if this trip has a vessel · checking…"
+    },
+    "editor": {
+      "pricesInTab": "This trip's prices are cabin prices in the \"Vessel & cabins\" tab — prices without a cabin are not used for vessel trips",
+      "paxPriceInTab": "See cabin prices"
     }
   }
 }

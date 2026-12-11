@@ -22,7 +22,7 @@ import { BTN, BTN_PRIMARY, Dialog, ErrorLine, Field, INPUT, bahtToSatang, intOrN
 import { formatBahtShort } from "./trips-shared";
 import { BTN_DANGER, useDepDates, useReasonText, useTitle } from "./DepartureParts";
 import { CANCEL_REASON_MAX, encodePresetReason, looksLikeReasonCode } from "@/lib/modules/trips/departure-view-core";
-import { LvbCreateInfo, MaterializeResultBox, lvbCreateState, matResultOf, useLvbProduct, type MatResult } from "./LiveaboardDeparture"; // TRIPS L1.3 b ◂
+import { LvbCreateInfo, MaterializeResultBox, boundSellable, lvbCreateState, matResultOf, useBoundProducts, useLvbProduct, type MatResult } from "./LiveaboardDeparture"; // TRIPS L1.3 b ◂
 import { lvbErrorText, type LvbFail } from "./LiveaboardParts"; // TRIPS L1.3 b ◂
 
 const INT4_MAX = 2_147_483_647;
@@ -616,7 +616,7 @@ export function CreateDepartureDialog({ unitSlug, sched, defaultDate, onClose }:
         ...(lvbS.bound ? {} : { capacity: c }),
         ...(minPax.trim() ? { minPax: mp } : {}),
         ...(du !== null ? { durationMin: du } : {}),
-        resourceIds: res,
+        resourceIds: lvbS.bound ? res.filter((id) => sched.resources.find((x) => x.id === id)?.kind !== "BOAT") : res,
       });
       if (!r.ok && lvbS.bound) {
         // ข้อความตามรหัส (09c §4) แทนข้อความบริการ
@@ -703,7 +703,7 @@ export function CreateDepartureDialog({ unitSlug, sched, defaultDate, onClose }:
       {lvbP.loading ? <p className="text-sm text-[color:var(--color-muted)]">{t("lvb.create.checking")}</p> : null}
       {lvbS.bound && lvbP.vm ? <LvbCreateInfo vm={lvbP.vm} date={date} locale={locale} /> : null}
       {lvbS.bound ? <p className="text-sm text-[color:var(--color-muted)] sm:hidden">{t("lvb.create.mobileView")}</p> : null}
-      <ResourcePicker resources={lvbS.bound && lvbP.vm?.vessel?.resourceId ? sched.resources.filter((r) => r.id !== lvbP.vm?.vessel?.resourceId) : sched.resources} value={res} onChange={(v) => {
+      <ResourcePicker resources={lvbS.bound ? sched.resources.filter((r) => r.kind !== "BOAT") : sched.resources} value={res} onChange={(v) => {
         setRes(v);
         setTouched(true);
       }} />
@@ -751,6 +751,8 @@ export function SchedulesDialog({ unitSlug, sched, defaultDate, onClose }: { uni
   const [mat, setMat] = useState<MatResult | null>(null); // TRIPS L1.3 b ▸ ผลสร้างรอบ: ผังที่ใช้ + เหตุข้าม (B5 #6) ◂
   const products = sched.products.filter((p) => p.options.some((o) => o.active));
   const isLvbProduct = (id: string) => sched.products.find((p) => p.id === id)?.productType === "LIVEABOARD";
+  const bp = useBoundProducts(unitSlug, sched.items.map((s) => s.productId).filter(isLvbProduct)); // Q4/mn-10 · ทัวร์ไม่มีคำขอเพิ่ม
+  const bound = bp.map;
   const blank = (): SchedForm => {
     const p = products[0];
     const o = p?.options.find((x) => x.active);
@@ -778,13 +780,20 @@ export function SchedulesDialog({ unitSlug, sched, defaultDate, onClose }: { uni
         ? t("departures.schedules.datesN", { n: s.dateCount ?? 0 })
         : t(`departures.schedules.rule.${s.ruleKind}`);
   const close = useGuardedClose(onClose, busy, form !== null);
-  const materialize = (id: string) =>
+  const materialize = (id: string, productId: string) =>
     run(async () => {
       setInfo(null);
       setMat(null);
       const r = await materializeScheduleAction(unitSlug, { scheduleId: id });
       if (r.ok) setInfo(r.complete ? t("departures.schedules.materialized", { n: r.created.length }) : t("departures.schedules.partial", { n: r.created.length, date: D.full(r.doneUntil) }));
-      if (r.ok) setMat(await matResultOf(unitSlug, r.created, r.conflicts));
+      // mn-1: กล่องผล (ผังที่ใช้ · เหตุข้าม) เฉพาะสินค้าผูกเรือ · คำขอที่สองล้ม ⇒ ไม่กลบผลสำเร็จ (ใช้ผลที่ได้ ไม่มีผังที่ใช้)
+      if (r.ok && isLvbProduct(productId)) {
+        try {
+          setMat(await matResultOf(unitSlug, r.created, r.conflicts));
+        } catch {
+          setMat({ created: r.created.length, skipped: r.conflicts.length, plans: [], skips: [...new Set(r.conflicts.map((c) => c.reason))].sort().map((reason) => ({ reason, n: r.conflicts.filter((c) => c.reason === reason).length })) });
+        }
+      }
       return r;
     });
   return (
@@ -822,7 +831,8 @@ export function SchedulesDialog({ unitSlug, sched, defaultDate, onClose }: { uni
                 </div>
                 <div className="min-w-0 text-[color:var(--color-ink-soft)] [overflow-wrap:anywhere]">
                   {[
-                    t("departures.schedules.capLine", { cap: s.capacity }),
+                    // สินค้า Liveaboard: ยังไม่รู้ว่าผูกเรือไหม ⇒ ยังไม่แสดงความจุ (ไม่โชว์ค่าที่บริการไม่ใช้)
+                    bound.has(s.productId) ? t("lvb.sched.capRow") : isLvbProduct(s.productId) && !bp.loaded ? null : t("departures.schedules.capLine", { cap: s.capacity }),
                     s.minPax !== null ? t("departures.header.minPax", { n: s.minPax }) : null,
                     s.dateTo ? D.range(s.dateFrom, s.dateTo) : t("departures.schedules.noEnd", { from: D.full(s.dateFrom) }),
                     s.resourceNames.length ? s.resourceNames.join(", ") : null,
@@ -847,7 +857,7 @@ export function SchedulesDialog({ unitSlug, sched, defaultDate, onClose }: { uni
                       {s.paused ? t("departures.schedules.resume") : t("departures.schedules.pause")}
                     </button>
                     {!s.paused ? (
-                      <button type="button" data-testid={`trips-schedule-materialize-${s.scheduleId}`} className={`${BTN} ${isLvbProduct(s.productId) ? "max-sm:hidden" : ""}`} disabled={busy} onClick={() => void materialize(s.scheduleId)}>
+                      <button type="button" data-testid={`trips-schedule-materialize-${s.scheduleId}`} className={`${BTN} ${isLvbProduct(s.productId) ? "max-sm:hidden" : ""}`} disabled={busy} onClick={() => void materialize(s.scheduleId, s.productId)}>
                         {t("departures.schedules.materialize")}
                       </button>
                     ) : null}
@@ -859,7 +869,7 @@ export function SchedulesDialog({ unitSlug, sched, defaultDate, onClose }: { uni
           {sched.itemsTruncated ? <p className="text-sm text-[color:var(--color-ink-soft)]">{t("departures.schedules.truncated", { n: sched.items.length })}</p> : null}
         </>
       )}
-      {info ? (
+      {info && !mat ? (
         <p role="status" className="rounded-lg border border-[color:var(--color-line)] px-3 py-2 text-sm text-[color:var(--color-ink)]">
           {info}
         </p>
@@ -877,12 +887,17 @@ function ScheduleForm({ unitSlug, sched, form, setForm, busy, run }: { unitSlug:
   const prod = products.find((p) => p.id === form.productId);
   const opts = (prod?.options ?? []).filter((o) => o.active || o.id === form.optionId);
   const tm = hmToMin(form.time);
-  const c = intOrNull(form.cap);
+  // TRIPS L1.3 b ▸ Q4/mn-10: สินค้าผูกเรือ ⇒ ไม่มีช่องกรอกความจุ · ส่งเตียงขายได้ของผังที่ใช้อยู่ (บริการใช้ผังจริงต่อวัน) ◂
+  const lvF = useLvbProduct(unitSlug, form.productId, prod?.productType === "LIVEABOARD");
+  const fBound = !!lvF.vm?.product.vesselId;
+  const fCap = fBound ? boundSellable(lvF.vm) : null;
+  const c = fBound ? fCap : intOrNull(form.cap);
   const mp = form.minPax.trim() ? intOrNull(form.minPax) : null;
   const ok =
     !!prod &&
     !!form.optionId &&
     tm !== null &&
+    !lvF.loading &&
     c !== null &&
     c > 0 &&
     (form.minPax.trim() === "" || (mp !== null && mp >= 1)) &&
@@ -900,7 +915,7 @@ function ScheduleForm({ unitSlug, sched, form, setForm, busy, run }: { unitSlug:
               departTimeMin: tm,
               capacity: c,
               minPax: form.minPax.trim() ? mp : null,
-              resourceIds: form.res,
+              resourceIds: fBound ? form.res.filter((id) => sched.resources.find((x) => x.id === id)?.kind !== "BOAT") : form.res,
               dateFrom: form.from,
               dateTo: form.to || null,
             })
@@ -911,7 +926,7 @@ function ScheduleForm({ unitSlug, sched, form, setForm, busy, run }: { unitSlug:
               departTimeMin: tm,
               capacity: c,
               ...(form.minPax.trim() ? { minPax: mp } : {}),
-              resourceIds: form.res,
+              resourceIds: fBound ? form.res.filter((id) => sched.resources.find((x) => x.id === id)?.kind !== "BOAT") : form.res,
               dateFrom: form.from,
               ...(form.to ? { dateTo: form.to } : {}),
             }),
@@ -974,8 +989,15 @@ function ScheduleForm({ unitSlug, sched, form, setForm, busy, run }: { unitSlug:
             </div>
           </fieldset>
         ) : null}
-        <Field label={t("departures.create.capacity")}>
-          <input inputMode="numeric" className={INPUT} value={form.cap} onChange={(e) => set({ cap: e.target.value.replace(/[^\d]/g, "") })} />
+        <Field label={t("departures.create.capacity")} hint={fBound ? t("lvb.sched.capFromPlan", { n: fCap ?? 0 }) : lvF.loading ? t("lvb.sched.capChecking") : undefined}>
+          <input
+            inputMode="numeric"
+            className={INPUT}
+            value={fBound ? "" : form.cap}
+            placeholder={fBound ? t("lvb.create.capFromPlan") : undefined}
+            disabled={fBound || lvF.loading}
+            onChange={(e) => set({ cap: e.target.value.replace(/[^\d]/g, "") })}
+          />
         </Field>
         <Field label={t("departures.create.minPax")} hint={t("departures.create.minPaxHint")}>
           <input inputMode="numeric" className={INPUT} value={form.minPax} onChange={(e) => set({ minPax: e.target.value.replace(/[^\d]/g, "") })} />
@@ -987,7 +1009,7 @@ function ScheduleForm({ unitSlug, sched, form, setForm, busy, run }: { unitSlug:
           <input type="date" className={INPUT} value={form.to} onChange={(e) => set({ to: e.target.value })} />
         </Field>
       </div>
-      <ResourcePicker resources={sched.resources} value={form.res} onChange={(v) => set({ res: v })} />
+      <ResourcePicker resources={fBound ? sched.resources.filter((r) => r.kind !== "BOAT") : sched.resources} value={form.res} onChange={(v) => set({ res: v })} />
       <p className="text-sm text-[color:var(--color-muted)]">{t("departures.schedules.exceptionsNote")}</p>
       <div className="flex flex-wrap gap-2">
         <button type="button" className={BTN_PRIMARY} disabled={busy || !ok} onClick={() => void save()}>

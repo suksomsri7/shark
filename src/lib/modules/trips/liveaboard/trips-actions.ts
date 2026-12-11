@@ -46,7 +46,7 @@ export async function loadDepartureBerthAction(unitSlug: string, input: unknown)
 export async function setProductVesselAction(unitSlug: string, input: unknown) {
   const { ctx, unitId, allowed } = await ctxOf(unitSlug, ["trips.product.edit"]);
   if (!allowed) return FORBIDDEN;
-  return setProductVessel(ctx, { unitId, productId: str(input, "productId"), vesselId: str(input, "vesselId") ?? null });
+  return setProductVessel(ctx, { unitId, productId: str(input, "productId"), vesselId: str(input, "vesselId") }); // mn-11: ไม่ส่ง = ให้บริการปฏิเสธ (ไม่แปลงเป็นปลดเรือ)
 }
 /** ใช้ราคาประเภท (B2) — { productId, seasonId? } */
 export async function applyCabinBasePricesAction(unitSlug: string, input: unknown) {

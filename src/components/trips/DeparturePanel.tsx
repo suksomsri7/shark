@@ -47,7 +47,9 @@ export function DeparturePanel({ unitSlug, vm, base, q, resources, openDecide }:
   const isLvb = d.productType === "LIVEABOARD";
   const lv = useLvbDeparture(unitSlug, d.departureId, isLvb);
   const berthMode = isLvb && !!lv.berth;
-  const lvPending = isLvb && lv.loading;
+  const lvPending = isLvb && (lv.loading || lv.failed); // โหลดล้ม = ยังไม่รู้โหมด ⇒ ปุ่มที่ต่างกันสองโหมดปิดไว้ (mn-8)
+  // ข้อ 4: รอบเตียงไม่ขึ้น "เปิดขาย" — ป้ายสถานะขาย (เปิดขาย/ยืนยันออก/เหลือน้อย) แทนด้วย "ยังเปิดขายไม่ได้ · รอระบบจองเตียง" · ระหว่างโหลดไม่แสดงป้ายขาย
+  const saleState = d.state === "OPEN" || d.state === "GUARANTEED" || d.state === "LOW";
 
   // กดรายการ "ต้องตัดสินใจ" ของรอบที่เปิดแผงอยู่แล้ว (URL ไม่เปลี่ยน) ⇒ เปิดกล่องตัดสิน
   useEffect(() => {
@@ -105,9 +107,15 @@ export function DeparturePanel({ unitSlug, vm, base, q, resources, openDecide }:
           {D.short(d.localDate)} · {title}
         </h2>
         <div className="flex shrink-0 items-center gap-2">
-          <span data-testid="trips-dep-status" data-status={d.state} data-shape={pillShape} className={`inline-flex items-center whitespace-nowrap rounded-md px-2 py-0.5 text-sm ${PILL[pillShape]} ${berthMode && d.state !== "CANCELLED" ? "hidden" : ""}`} style={pillShape === "stripes" ? CANCEL_STRIPES : undefined}>
-            {t(`departures.state.${d.state}`)}
-          </span>
+          {berthMode && saleState ? (
+            <span data-testid="trips-dep-status" data-status={d.state} data-berth="1" className="inline-flex items-center rounded-md border-2 border-[color:var(--color-ink)] px-2 py-0.5 text-sm font-bold text-[color:var(--color-ink)]">
+              <span data-testid="trips-dep-notonsale">{t("lvb.notOnSale")}</span>
+            </span>
+          ) : isLvb && lvPending && saleState ? null : (
+            <span data-testid="trips-dep-status" data-status={d.state} data-shape={pillShape} className={`inline-flex items-center whitespace-nowrap rounded-md px-2 py-0.5 text-sm ${PILL[pillShape]}`} style={pillShape === "stripes" ? CANCEL_STRIPES : undefined}>
+              {t(`departures.state.${d.state}`)}
+            </span>
+          )}
           <Link data-testid="trips-dep-panel-close" href={closeHref} scroll={false} aria-label={t("common.close")} className={`${BTN} px-2.5`}>
             ✕
           </Link>
@@ -123,7 +131,12 @@ export function DeparturePanel({ unitSlug, vm, base, q, resources, openDecide }:
         </p>
       ) : null}
 
-      {berthMode ? <LvbPanelBlock lv={lv} notOnSale={t("lvb.notOnSale")} /> : null}
+      {berthMode ? <LvbPanelBlock lv={lv} /> : null}
+      {isLvb && lv.failed ? (
+        <p role="alert" className="rounded-lg border border-[color:var(--color-danger)] px-3 py-2 text-sm text-[color:var(--color-danger)] [overflow-wrap:anywhere]">
+          {t("lvb.dep.loadFailed")}
+        </p>
+      ) : null}
 
       <div data-testid="trips-dep-counts" className="flex min-w-0 flex-col gap-2">
         <div className="flex min-w-0 flex-wrap items-baseline gap-x-2">
@@ -153,7 +166,7 @@ export function DeparturePanel({ unitSlug, vm, base, q, resources, openDecide }:
         ) : null}
       </div>
 
-      {d.cutoffGroups.length && d.state !== "CANCELLED" && d.state !== "PAST" ? (
+      {d.cutoffGroups.length && d.state !== "CANCELLED" && d.state !== "PAST" && !(isLvb && (berthMode || lvPending)) ? (
         <div className="flex min-w-0 flex-col gap-1 border-t border-[color:var(--color-line)] pt-2 text-sm">
           <span className="font-medium text-[color:var(--color-ink)]">{t("departures.panel.cutoff")}</span>
           {d.cutoffGroups.map((g) => (

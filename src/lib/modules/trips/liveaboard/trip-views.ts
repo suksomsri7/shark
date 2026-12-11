@@ -93,7 +93,10 @@ export type LvbCabinType = {
   inCurrent: { cabins: number; berths: number };
   inNext: { cabins: number; berths: number };
 };
-export type LvbPrice = { id: string; cabinTypeId: string | null; paxTypeId: string | null; seasonId: string | null; departureId: string | null; currency: string; amountMinor: number };
+/** แถวราคาของสินค้า · conditional = มีเงื่อนไข (ตัวเลือก/วันในสัปดาห์/ช่วงจอง/ช่วงเดินทาง) — ตาราง B2 แสดง/แก้เฉพาะแถวไม่มีเงื่อนไข (MJ-2) */
+export type LvbPrice = { id: string; cabinTypeId: string | null; paxTypeId: string | null; seasonId: string | null; departureId: string | null; currency: string; amountMinor: number; conditional: boolean };
+/** ราคาที่ใช้จริงของช่อง (ระดับ base หรือ seasonId × ประเภทเคบิน × ประเภทผู้เดินทาง) — คิดด้วยแกนคิดราคาตัวเดียวกับการขาย (MJ-1) · ไม่มี = ไม่มีราคา */
+export type LvbEffective = { level: string; cabinTypeId: string; paxTypeId: string; unitMinor: number; refId: string; note: string | null };
 export type LvbWarning = { code: "CABIN_PRICES_OTHER_VESSEL" | "NO_PUBLISHED_PLAN" | "VESSEL_NO_RESOURCE"; n?: number };
 export type LiveaboardProductVM = {
   product: { id: string; productType: string; status: string; currency: string; sourceKind: string; vesselId: string | null };
@@ -103,6 +106,9 @@ export type LiveaboardProductVM = {
   prices: LvbPrice[];
   seasons: { id: string; name: string; dateStart: string; dateEnd: string }[];
   priceGaps: { cabinTypeId: string; paxTypeId: string }[];
+  /** แกนล้มด้วยเหตุอื่นที่ไม่ใช่ "ไม่มีราคา" (เช่นสกุลถูกปิดในค่าตั้ง) ⇒ ขายไม่ได้ทั้งตาราง (mn-5) */
+  gapError: string | null;
+  effective: LvbEffective[];
   fxMissing: boolean;
   warnings: LvbWarning[];
   vesselChoices: LvbVessel[];
@@ -161,10 +167,12 @@ export async function loadLiveaboardProductVM(ctx: TripCtx, input: unknown, opts
     db.$queryRaw<{ id: string; code: string; label: unknown; active: boolean }[]>`
       SELECT "id", "code", "label", "active" FROM "TripPaxType" WHERE "productId" = ${prod.id} AND "tenantId" = ${T} AND "unitId" = ${U} ORDER BY "sortOrder", "id"`,
     db.$queryRaw<LvbPrice[]>`
-      SELECT "id", "cabinTypeId", "paxTypeId", "seasonId", "departureId", "currency", "amountMinor" FROM "TripPrice"
+      SELECT "id", "cabinTypeId", "paxTypeId", "seasonId", "departureId", "currency", "amountMinor",
+        ("optionId" IS NOT NULL OR "weekdayMask" IS NOT NULL OR "bookFrom" IS NOT NULL OR "bookTo" IS NOT NULL OR "travelFrom" IS NOT NULL OR "travelTo" IS NOT NULL) AS "conditional"
+      FROM "TripPrice"
       WHERE "productId" = ${prod.id} AND "tenantId" = ${T} AND "unitId" = ${U} ORDER BY "id"`,
-    db.$queryRaw<{ id: string; name: string; dateStart: Date; dateEnd: Date }[]>`
-      SELECT "id", "name", "dateStart", "dateEnd" FROM "TripSeason" WHERE "tenantId" = ${T} AND "unitId" = ${U} AND "status" = 'ACTIVE' ORDER BY "dateStart", "id"`,
+    db.$queryRaw<{ id: string; name: string; dateStart: Date; dateEnd: Date; priority: number }[]>`
+      SELECT "id", "name", "dateStart", "dateEnd", "priority" FROM "TripSeason" WHERE "tenantId" = ${T} AND "unitId" = ${U} AND "status" = 'ACTIVE' ORDER BY "dateStart", "id"`,
     resolveSettings({ tenantId: T }, [...PRICING_POLICY_KEYS], { unitId: U, productId: prod.id }, now),
   ]);
   const verBy = new Map<string, VerRowQ[]>();
@@ -211,7 +219,7 @@ export async function loadLiveaboardProductVM(ctx: TripCtx, input: unknown, opts
     }))
     .sort((a, b) => a.sortOrder - b.sortOrder || (a.code < b.code ? -1 : a.code > b.code ? 1 : 0));
   const paxTypes = paxRows.map((r) => ({ id: r.id, code: r.code, label: textOf(r.label), active: r.active }));
-  const prices = priceRows.map((r) => ({ ...r, amountMinor: Number(r.amountMinor) }));
+  const prices = priceRows.map((r) => ({ ...r, amountMinor: Number(r.amountMinor), conditional: r.conditional === true }));
   const policy: Record<string, unknown> = {};
   for (const k of PRICING_POLICY_KEYS) if (settings[k]) policy[k] = settings[k].value;
   const fxMissing = !hasRate(policy["trips.fx.rates"], prod.currency);
@@ -229,7 +237,11 @@ export async function loadLiveaboardProductVM(ctx: TripCtx, input: unknown, opts
   }
 
   // ── ช่องโหว่ราคา (Q3 + มติ b ข้อ 3–5): ถามแกนด้วยแถวระดับฐานของเคบินนั้นในสกุลสินค้า ──
-  const priceGaps = vessel ? gapsByCore({ product: prod, unitId: U, tz: g.tz, now, today, policy, cabinTypeIds: cabinTypes.map((t) => t.cabinTypeId), paxTypes, prices }) : [];
+  const seasons = seasonRows.map((s) => ({ id: s.id, name: s.name, dateStart: ymdOf(s.dateStart) ?? "", dateEnd: ymdOf(s.dateEnd) ?? "", priority: Number(s.priority) }));
+  const core = vessel
+    ? effectiveByCore({ product: prod, unitId: U, tz: g.tz, now, today, policy, cabinTypeIds: cabinTypes.map((t) => t.cabinTypeId), paxTypes, prices, seasons })
+    : { effective: [], gaps: [], gapError: null };
+  const priceGaps = core.gaps;
 
   return {
     ok: true,
@@ -238,8 +250,10 @@ export async function loadLiveaboardProductVM(ctx: TripCtx, input: unknown, opts
     cabinTypes,
     paxTypes,
     prices,
-    seasons: seasonRows.map((s) => ({ id: s.id, name: s.name, dateStart: ymdOf(s.dateStart) ?? "", dateEnd: ymdOf(s.dateEnd) ?? "" })),
+    seasons: seasons.map(({ id, name, dateStart, dateEnd }) => ({ id, name, dateStart, dateEnd })),
     priceGaps,
+    gapError: core.gapError,
+    effective: core.effective,
     fxMissing,
     warnings,
     vesselChoices,
@@ -249,11 +263,12 @@ export async function loadLiveaboardProductVM(ctx: TripCtx, input: unknown, opts
 }
 
 /**
- * ช่องโหว่ = คู่ (ประเภทเคบิน × ประเภทผู้เดินทาง active) ที่แกนคิดราคาฐานหาไม่ได้ (PRICE_MISSING) เมื่อให้เฉพาะแถวฐาน (ไม่มีฤดู/รอบ) ของเคบินนั้นในสกุลสินค้า
- * — "ทุกคน" ครอบทุกประเภท · เด็ก % จากแถว ADULT ของเคบินเดียวกันตามกติกาเดิมของแกน · แถวที่จำกัดตัวเลือก/วัน/ช่วง ถือเป็นราคาฐาน (มติ b ข้อ 5 · หนี้)
- * ไม่มี SQL (บริสุทธิ์) · สกุลไม่มีอัตรา ⇒ ใส่อัตราแทน (ช่องโหว่ไม่ขึ้นกับอัตรา)
+ * ราคาที่ใช้จริงต่อช่อง (MJ-1) + ช่องโหว่ (Q3 · มติ b ข้อ 3–5) — ถามแกน `resolveTripPrice` ต่อ (ระดับ × ประเภทเคบิน × ประเภทผู้เดินทาง active) ไม่คิดสูตรเอง
+ * ระดับฐาน: เฉพาะแถวฐาน (ไม่มีฤดู/รอบ) ของเคบินนั้นในสกุลสินค้า · ระดับฤดู S: แถวฐาน + แถวของ S โดยวันเดินทาง = วันเริ่มของ S (ลำดับ/เด็ก %/"ทุกคน" ตามแกน)
+ * ใช้เฉพาะแถวไม่มีเงื่อนไข (ตรงกับตาราง B2 · MJ-2) · ช่องโหว่ = ระดับฐานที่แกนตอบ PRICE_MISSING · แกนล้มด้วยเหตุอื่น ⇒ gapError (mn-5)
+ * ไม่มี SQL (บริสุทธิ์) · สกุลไม่มีอัตรา ⇒ ใส่อัตราแทน (unitMinor ของที่นั่งไม่ขึ้นกับอัตรา)
  */
-function gapsByCore(a: {
+function effectiveByCore(a: {
   product: { id: string; currency: string };
   unitId: string;
   tz: string;
@@ -263,44 +278,59 @@ function gapsByCore(a: {
   cabinTypeIds: string[];
   paxTypes: { id: string; code: string; active: boolean }[];
   prices: LvbPrice[];
-}): { cabinTypeId: string; paxTypeId: string }[] {
-  const out: { cabinTypeId: string; paxTypeId: string }[] = [];
+  seasons: { id: string; dateStart: string; dateEnd: string; priority: number }[];
+}): { effective: LvbEffective[]; gaps: { cabinTypeId: string; paxTypeId: string }[]; gapError: string | null } {
+  const effective: LvbEffective[] = [];
+  const gaps: { cabinTypeId: string; paxTypeId: string }[] = [];
+  let gapError: string | null = null;
   const policy = hasRate(a.policy["trips.fx.rates"], a.product.currency) ? a.policy : withRate(a.policy, a.product.currency);
   const active = a.paxTypes.filter((p) => p.active);
-  for (const cabinTypeId of a.cabinTypeIds) {
-    const base = a.prices.filter((r) => r.cabinTypeId === cabinTypeId && r.seasonId === null && r.departureId === null && r.currency === a.product.currency);
-    for (const pt of active) {
-      const inp: TripPricingInput = {
-        now: a.now.toISOString(),
-        tz: a.tz,
-        unitId: a.unitId,
-        channel: "COUNTER",
-        actor: "STAFF",
-        currency: a.product.currency,
-        product: { id: a.product.id, productType: "LIVEABOARD", currency: a.product.currency },
-        cabinTypeId,
-        departure: { id: "__gap__", localDate: a.today, startsAt: a.now.toISOString(), optionId: null, capacity: 1, sold: 0, held: 0, reserved: 0, minPax: null, days: 1, nights: 0, costSatang: 0, deckPlanVersionId: null },
-        paxTypes: a.paxTypes.map((p) => ({ id: p.id, code: p.code, countsCapacity: true, active: p.active })),
-        pax: [{ paxTypeId: pt.id, qty: 1 }],
-        extras: [],
-        requestedExtras: [],
-        pickup: null,
-        prices: base.map((r) => ({ id: r.id, optionId: null, paxTypeId: r.paxTypeId, cabinTypeId: r.cabinTypeId, seasonId: null, departureId: null, currency: r.currency, amountMinor: r.amountMinor, weekdayMask: null, bookFrom: null, bookTo: null, travelFrom: null, travelTo: null, priority: 0 })),
-        seasons: [],
-        rules: [],
-        promoCode: null,
-        promoProviders: [],
-        agency: null,
-        agentDiscountSatang: 0,
-        overrides: [],
-        overrideGrant: { canOverride: false, approvals: [] },
-        policy,
-      };
-      const r = resolveTripPrice(inp);
-      if (!r.ok && isRec(r.details) && r.details.reason === "PRICE_MISSING") out.push({ cabinTypeId, paxTypeId: pt.id });
+  const plain = a.prices.filter((r) => !r.conditional && r.departureId === null && r.currency === a.product.currency);
+  const levels: { key: string; season: (typeof a.seasons)[number] | null }[] = [{ key: "base", season: null }, ...a.seasons.map((s) => ({ key: s.id, season: s }))];
+  for (const lv of levels) {
+    const date = lv.season ? lv.season.dateStart : a.today;
+    for (const cabinTypeId of a.cabinTypeIds) {
+      const rows = plain.filter((r) => r.cabinTypeId === cabinTypeId && (r.seasonId === null || (lv.season !== null && r.seasonId === lv.season.id)));
+      for (const pt of active) {
+        const inp: TripPricingInput = {
+          now: a.now.toISOString(),
+          tz: a.tz,
+          unitId: a.unitId,
+          channel: "COUNTER",
+          actor: "STAFF",
+          currency: a.product.currency,
+          product: { id: a.product.id, productType: "LIVEABOARD", currency: a.product.currency },
+          cabinTypeId,
+          departure: { id: "__cell__", localDate: date, startsAt: a.now.toISOString(), optionId: null, capacity: 1, sold: 0, held: 0, reserved: 0, minPax: null, days: 1, nights: 0, costSatang: 0, deckPlanVersionId: null },
+          paxTypes: a.paxTypes.map((p) => ({ id: p.id, code: p.code, countsCapacity: true, active: p.active })),
+          pax: [{ paxTypeId: pt.id, qty: 1 }],
+          extras: [],
+          requestedExtras: [],
+          pickup: null,
+          prices: rows.map((r) => ({ id: r.id, optionId: null, paxTypeId: r.paxTypeId, cabinTypeId: r.cabinTypeId, seasonId: r.seasonId, departureId: null, currency: r.currency, amountMinor: r.amountMinor, weekdayMask: null, bookFrom: null, bookTo: null, travelFrom: null, travelTo: null, priority: 0 })),
+          seasons: lv.season ? [{ id: lv.season.id, dateStart: lv.season.dateStart, dateEnd: lv.season.dateEnd, priority: lv.season.priority, status: "ACTIVE" }] : [],
+          rules: [],
+          promoCode: null,
+          promoProviders: [],
+          agency: null,
+          agentDiscountSatang: 0,
+          overrides: [],
+          overrideGrant: { canOverride: false, approvals: [] },
+          policy,
+        };
+        const r = resolveTripPrice(inp);
+        if (r.ok) {
+          const it = r.value.items.find((x) => x.itemRef === `seat:${pt.code}`);
+          const tr = it?.priceTrace ?? [];
+          const last = tr[tr.length - 1];
+          if (it) effective.push({ level: lv.key, cabinTypeId, paxTypeId: pt.id, unitMinor: it.unitMinor, refId: last?.refId ?? "", note: last?.note ?? null });
+        } else if (isRec(r.details) && r.details.reason === "PRICE_MISSING") {
+          if (lv.key === "base") gaps.push({ cabinTypeId, paxTypeId: pt.id });
+        } else if (lv.key === "base" && gapError === null) gapError = isRec(r.details) && typeof r.details.reason === "string" && r.details.reason ? r.details.reason : r.code;
+      }
     }
   }
-  return out;
+  return { effective, gaps, gapError };
 }
 
 // ═══════════════════════ SN-3 previewCabinPrices ═══════════════════════
@@ -318,7 +348,8 @@ export type CabinPricePreviewResult = ({ ok: true } & CabinPricePreview) | Depar
 const previewInput = z.strictObject({ unitId: ID, departureId: ID });
 
 /**
- * ราคาตั้งของรอบต่อ (ประเภทเคบินในผังของรอบ × ประเภทผู้เดินทาง active) — แกนคิดราคาจริง: โหลดอินพุตครั้งเดียว (loadPricingInput · STAFF · COUNTER) แล้ว resolveTripPrice ต่อช่อง
+ * 🔴 ตัวอ่านสำหรับจอเท่านั้น — ห้ามนำผลไปคิดราคาขาย/บันทึก (L1.4 ใช้ quote/snapshot เดิม): สกุลไม่มีอัตราใช้อัตราแทน 1.0 และผลมีแค่ unitMinor ของที่นั่ง (mn-4)
+ * ราคาหน้าร้านของรอบต่อ (ประเภทเคบินในผังของรอบ × ประเภทผู้เดินทาง active) — แกนคิดราคาจริง: โหลดอินพุตครั้งเดียว (loadPricingInput · STAFF · COUNTER) แล้ว resolveTripPrice ต่อช่อง
  * PRICE_MISSING ⇒ {missing:true} · สกุลไม่มีอัตรา ⇒ fxMissing + ใส่อัตราแทน (unitMinor ไม่ขึ้นกับอัตรา) · รอบนับที่นั่ง ⇒ rows [] (OC-4) · ไม่ถือที่ ไม่เขียน
  */
 export async function previewCabinPrices(ctx: TripCtx, input: unknown, opts?: TripOpts): Promise<CabinPricePreviewResult> {
@@ -355,12 +386,15 @@ export async function previewCabinPrices(ctx: TripCtx, input: unknown, opts?: Tr
   const base = loaded.value;
   const fxMissing = !hasRate(base.policy["trips.fx.rates"], base.currency);
   const policy = fxMissing ? withRate(base.policy, base.currency) : base.policy;
+  // mn-6: กรองแถวที่แกนจะไม่ใช้กับช่องเหล่านี้อยู่แล้ว (รอบอื่น · เคบินนอกผังของรอบ) ก่อนวน — ผลไม่เปลี่ยน (แกนกรองแบบเดียวกัน)
+  const typeIds = new Set(typeRows.map((t) => t.id));
+  const prices = base.prices.filter((r) => (r.departureId === null || r.departureId === dep.id) && r.cabinTypeId !== null && typeIds.has(r.cabinTypeId));
   const rows = typeRows.map((t) => ({
     cabinTypeId: t.id,
     code: t.code,
     name: textOf(t.name),
     cells: paxTypes.map((pt): CabinPriceCell => {
-      const r = resolveTripPrice({ ...base, policy, pax: [{ paxTypeId: pt.id, qty: 1 }], cabinTypeId: t.id });
+      const r = resolveTripPrice({ ...base, policy, prices, pax: [{ paxTypeId: pt.id, qty: 1 }], cabinTypeId: t.id });
       if (!r.ok) return { paxTypeId: pt.id, missing: true, reason: isRec(r.details) && typeof r.details.reason === "string" ? r.details.reason : r.code };
       const it = r.value.items.find((x) => x.itemRef === `seat:${pt.code}`);
       if (!it) return { paxTypeId: pt.id, missing: true, reason: "PRICE_MISSING" };
