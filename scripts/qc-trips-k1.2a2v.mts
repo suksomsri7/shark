@@ -99,10 +99,10 @@ try {
   const sellable = (): Rec => asRec(FAC.mod?.ticketSellable) ?? {};
 
   // ── ร้าน/ผู้ใช้ ──
-  const tA = rid("tA"), tB = rid("tB"), uA = rid("uA"), uB = rid("uB"), uBig = rid("uBig"); let setupErr = ""; const U: Record<string, string> = {};
+  const tA = rid("tA"), tB = rid("tB"), uA = rid("uA"), uB = rid("uB"), uBig = rid("uBig"), uL = rid("uL"); let setupErr = ""; const U: Record<string, string> = {};
   try {
     for (const [id, tag] of [[tA, "a"], [tB, "b"]] as const) { await insertRow("Tenant", { id, name: `ทดสอบ K1.2a2v ${tag}`, slug: `${SLUG}${STAMP}-${tag}`, updatedAt: new Date() }); tenantIds.push(id); }
-    for (const [id, t, tag] of [[uA, tA, "a"], [uB, tB, "b"], [uBig, tA, "big"]] as const) await insertRow("BusinessUnit", { id, tenantId: t, type: "TICKET", name: `หน่วย ${tag}`, slug: `${SLUG}${tag}-${STAMP}`, settings: "{}", updatedAt: new Date() });
+    for (const [id, t, tag] of [[uA, tA, "a"], [uB, tB, "b"], [uBig, tA, "big"], [uL, tA, "list"]] as const) await insertRow("BusinessUnit", { id, tenantId: t, type: "TICKET", name: `หน่วย ${tag}`, slug: `${SLUG}${tag}-${STAMP}`, settings: "{}", updatedAt: new Date() });
     for (const [tag, tenantId, role, perms] of [["oa", tA, "OWNER", {}], ["ob", tB, "OWNER", {}], ["none", tA, "STAFF", {}], ["order", tA, "STAFF", { "ticket.order.create": true }]] as const) {
       const id = rid(`u${tag}`); U[tag] = id; await insertRow("User", { id, email: `${EMAIL_PREFIX}${tag}-${STAMP}@shark.local`, name: tag, updatedAt: new Date() });
       await insertRow("Membership", { id: rid(`mb${tag}`), userId: id, tenantId, role, unitAccess: JSON.stringify(["*"]), permissions: JSON.stringify(perms), acceptedAt: new Date(), updatedAt: new Date() });
@@ -331,6 +331,16 @@ try {
     const o = await oracle(ev.id, uBig); const still = [...o.values()].reduce((a, x) => a + x.left, 0);
     console.log(`     ℹ️ V-17 พฤติกรรมจริง: openSessions ${e?.openSessions} · sold ${e?.sold} · stillForSale ${e?.stillForSale} (ออราเคิล ${still})`);
     eq([e?.openSessions, e?.sold, e?.stillForSale], [250, 3, still], "ไม่ตัดเงียบ");
+  });
+  await st("V-18", "MINOR-10 loadTicketListVM เพดาน 200: 200 อีเวนต์ ⇒ ครบ 200 · hasMore false · 201 อีเวนต์ ⇒ 200 รายการ (ล่าสุดก่อน · ตัวที่เริ่มเก่าสุดหลุด) · hasMore true · ไม่ซ้ำ", async () => {
+    needR(); const ids: string[] = [];
+    const add = async (i: number) => { const e = asRec(await svcFn("createEvent")({ tenantId: tA, unitId: uL }, { name: `V18-${i}`, startAt: addMin(START, i * 7) })) ?? {}; ids.push(String(e.id)); };
+    for (let i = 1; i <= 200; i++) await add(i);
+    const v1 = await rd("loadTicketListVM", as(), { unitId: uL }, { now: NOW }); const l1 = asArr(v1.events).map((e) => String(e.id));
+    eq([v1.ok, l1.length, new Set(l1).size, v1.hasMore, l1.every((x) => ids.includes(x))], [true, 200, 200, false, true], "200");
+    await add(0); const oldest = ids[ids.length - 1];
+    const v2 = await rd("loadTicketListVM", as(), { unitId: uL }, { now: NOW }); const l2 = asArr(v2.events).map((e) => String(e.id));
+    eq([v2.ok, l2.length, new Set(l2).size, v2.hasMore, l2.includes(oldest), l2[0] === ids[199]], [true, 200, 200, true, false, true], "201");
   });
   groupLine("V");
 
