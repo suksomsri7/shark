@@ -821,6 +821,47 @@ try {
     }
     eq(out, [`${pre}0008`, `${pre}0010`], "เลข");
   });
+  /** หน่วยใหม่ + อีเวนต์ + ออเดอร์แรก (สร้างแถว SellCounter) แล้วตั้ง seq = 5 + แทรก TO-<วันนี้>-0006 ตรงฐาน (จำลองโค้ดเก่า max+1 ช่วง deploy) */
+  const takenSetup = async (tag: string) => {
+    const u = rid(`u${tag}`); await insertRow("BusinessUnit", { id: u, tenantId: tA, type: "TICKET", name: `หน่วย ${tag}`, slug: `${SLUG}${tag.toLowerCase()}-${STAMP}`, settings: "{}", updatedAt: new Date() });
+    const c = { tenantId: tA, unitId: u }; const ev = await mkEvent(c, tag, [{ name: tag, quota: 50 }]);
+    const first = await order(c, ev.id, [[ev.types[0], 1]]); ok(first.ok === true, `ออเดอร์แรก ${fmt(first)}`); eq(first.orderNo, `${pre}0001`, "เลขแรก");
+    await pool.query(`UPDATE "SellCounter" SET seq = 5 WHERE "tenantId" = $1 AND series = $2 AND period = $3`, [tA, `TO:${u}`, day]);
+    await insertRow("TicketOrder", { id: rid("o"), tenantId: tA, unitId: u, eventId: ev.id, orderNo: `${pre}0006`, buyerName: "โค้ดเก่า", status: "CANCELLED", totalSatang: 0, channel: "STAFF", sessionId: ev.s, updatedAt: new Date() });
+    return { c, ev, u };
+  };
+  const seqOf = async (u: string) => (await q<{ seq: number }>(`SELECT seq FROM "SellCounter" WHERE "tenantId" = $1 AND series = $2 AND period = $3`, [tA, `TO:${u}`, day]))[0]?.seq;
+  await st("N-4", "ทางซ่อมเลข TO (MAJOR-2): ตัวนับของวัน = 5 แต่มี TO-<วันนี้>-0006 อยู่แล้ว (โค้ดเก่าออก max+1) ⇒ createOrder ถัดไปสำเร็จได้ 0007 · ครั้งถัดไป 0008 · ไม่มี P2002 · ตัวนับ = 8", async () => {
+    needA1(); const x = await takenSetup("N4");
+    const r1 = await order(x.c, x.ev.id, [[x.ev.types[0], 1]]), r2 = await order(x.c, x.ev.id, [[x.ev.types[0], 1]]);
+    eq([r1.ok, r1.orderNo, r2.ok, r2.orderNo, await seqOf(x.u)], [true, `${pre}0007`, true, `${pre}0008`, 8], `ผล ${fmt([r1, r2]).slice(0, 200)}`);
+  });
+  await st("N-5", "ทางซ่อมเลข TO ภายใต้การแข่ง: ตั้งเหมือน N-4 แล้วยิง createOrder พร้อมกัน 5 คำขอ ⇒ สำเร็จครบ · เลขไม่ซ้ำ ต่อเนื่อง 0007–0011 · ตัวนับ = 11", async () => {
+    needA1(); const x = await takenSetup("N5");
+    const rs = await withTimer(Promise.all(Array.from({ length: 5 }, () => order(x.c, x.ev.id, [[x.ev.types[0], 1]]))), 60_000, "N-5");
+    eq(rs.filter((r) => r.ok !== true).map(fmt).slice(0, 2), [], "ล้ม");
+    eq([rs.map((r) => String(r.orderNo)).sort(), await seqOf(x.u)], [["0007", "0008", "0009", "0010", "0011"].map((n) => `${pre}${n}`), 11], "เลข");
+  });
+  await st("N-6", "ทางปกติ (ไม่ชน) ไม่สแกนออเดอร์ของวัน: คิวรีที่ createOrder ส่ง (ดักด้วย Prisma query event ของ client ที่ส่งเข้า createOrder) ไม่มี max(/LIKE/ORDER BY บน \"TicketOrder\" · ตัวควบคุม: ทางที่ชน (เลขถูกใช้แล้ว) ต้องเห็นคิวรี max บน TicketOrder", async () => {
+    needA1();
+    const PC = await tryImport("@prisma/client"), PA = await tryImport("@prisma/adapter-pg");
+    const Ctor = PC.mod?.PrismaClient as (new (o: Rec) => Rec) | undefined, Ad = PA.mod?.PrismaPg as (new (o: Rec) => unknown) | undefined; ok(Ctor && Ad, "โหลด PrismaClient/PrismaPg ไม่ได้");
+    const logs: string[] = []; const cl = new (Ctor as new (o: Rec) => Rec)({ adapter: new (Ad as new (o: Rec) => unknown)({ connectionString: process.env.DATABASE_URL }), log: [{ emit: "event", level: "query" }] });
+    (cl.$on as AnyFn).call(cl, "query", (e: { query: string }) => { logs.push(e.query); });
+    try {
+      const u = rid("uN6"); await insertRow("BusinessUnit", { id: u, tenantId: tA, type: "TICKET", name: "หน่วย N6", slug: `${SLUG}n6-${STAMP}`, settings: "{}", updatedAt: new Date() });
+      const c = { tenantId: tA, unitId: u }; const ev = await mkEvent(c, "N6", [{ name: "N6", quota: 50 }]);
+      ok((await order(c, ev.id, [[ev.types[0], 1]])).ok === true, "ออเดอร์แรก (สร้างตัวนับ)");
+      const scan = (xs: string[]) => xs.filter((x) => /"TicketOrder"/.test(x) && /\bmax\s*\(|\bLIKE\b|ORDER BY[^;]*"orderNo"/i.test(x));
+      logs.length = 0; const r = await call("createOrder", c, { eventId: ev.id, buyerName: "ปกติ", lines: [{ ticketTypeId: ev.types[0], qty: 1 }] }, cl); ok(r.ok === true, fmt(r));
+      const normal = [...logs]; ok(normal.length > 0, "ไม่ได้ดักคิวรีเลย (client ไม่ถูกใช้)");
+      console.log(`     ℹ️ N-6 ทางปกติ: คิวรี ${normal.length} คำสั่ง · สแกนออเดอร์ ${scan(normal).length}`);
+      eq(scan(normal).map((x) => x.replace(/\s+/g, " ").slice(0, 100)), [], "ทางปกติสแกนออเดอร์");
+      await insertRow("TicketOrder", { id: rid("o"), tenantId: tA, unitId: u, eventId: ev.id, orderNo: `${pre}0003`, buyerName: "โค้ดเก่า", status: "CANCELLED", totalSatang: 0, channel: "STAFF", sessionId: ev.s, updatedAt: new Date() });
+      logs.length = 0; const r2 = await call("createOrder", c, { eventId: ev.id, buyerName: "ชน", lines: [{ ticketTypeId: ev.types[0], qty: 1 }] }, cl); ok(r2.ok === true, fmt(r2));
+      ok(scan([...logs]).length >= 1, "ตัวควบคุม: ทางที่ชนต้องเห็นคิวรี max บน TicketOrder (ตัวดักใช้ได้จริง)");
+    } finally { await (cl.$disconnect as AnyFn).call(cl).catch(() => undefined); }
+  });
   groupLine("N");
 
   // ═══════════════ X. 50 คำขอ ═══════════════
