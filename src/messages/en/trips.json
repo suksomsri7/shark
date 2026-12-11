@@ -4868,7 +4868,7 @@
       "price": "Prices per cabin type",
       "priceBody": "Further down this tab",
       "clash": "This vessel can't be on two overlapping trips",
-      "clashBody": "Every new trip books the boat automatically",
+      "clashBody": "Every new trip books this boat for you",
       "sale": "Not on sale yet",
       "saleBody": "Linked trips go on sale when berth booking is ready — set up trips and prices now"
     },
