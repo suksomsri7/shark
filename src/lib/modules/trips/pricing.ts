@@ -11,7 +11,7 @@ import { z } from "zod";
 import { tenantDb } from "@/lib/core/db";
 import type { DueSpec, LineRequest, Money, Quote, QuoteLine, QuoteRequest, SellCtx, SellResult } from "@/lib/core/sellable";
 import { defaultFor, getDef, resolveSettings, snapshotPolicy, type PolicySnapshot } from "@/lib/core/settings";
-import { minorToSatang } from "./money-math";
+import { minorToSatang, mulDivHalfUp } from "./money-math";
 import {
   REASON_TH,
   TRIP_DEFAULT_TZ,
@@ -435,7 +435,7 @@ function splitImpactsOf(rows: readonly PricedLine[]): SplitImpacts | null {
         const without = priceSeats({ ...l.input, rules: others(l.input) });
         const withR = priceSeats({ ...l.input, rules: [...others(l.input), rule] });
         if (base === null || hyp === null || without === null || withR === null || total <= 0) continue;
-        const hypLine = Math.round(((base - hyp) * paxSum(l.input.pax)) / total);
+        const hypLine = mulDivHalfUp(base - hyp, paxSum(l.input.pax), total); // ปัดครึ่งขึ้นแบบแกน (money-math · t0.5 S-6)
         est += Math.max(0, hypLine - (without - withR));
       }
       if (est <= 0) continue;
