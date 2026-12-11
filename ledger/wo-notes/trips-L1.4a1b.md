@@ -51,3 +51,19 @@
 - `qc-trips-l1.4a1a` 78/86 (`builder-a1a-1.log`) — แดง 8 ข้อตามหัวข้อ "ข้อสอบที่เห็นว่าผิด"
 - typecheck: เครื่อง LimitRACK ถูกพัก (`/root/trips-runs/STUDIO_PAUSED` · สคริปต์ exit 75) ⇒ ใช้ตัวสำรองที่สคริปต์ระบุ `ISO_MEM=14000M bash scripts/iso.sh bash scripts/with-gate-lock.sh pnpm typecheck` (+ `NODE_OPTIONS=--max-old-space-size=12288` · ครั้งแรก heap 3.5G OOM) ⇒ 0 error (`builder-tc-final.log`)
 - คิวรีก่อนขึ้นฐานจริง = §2.8 ซ้ำ (ผู้คุมรัน)
+
+---
+# รอบ a1c (เบา) — ตัวอ่านของจอ (§3.11)
+## ไฟล์
+- «liveaboard/berth-map.ts» (ใหม่ · แยกจาก berths.ts ตามใบเมื่อทำขนาน): `loadBerthMapVM(ctx, {unitId, departureId}, {canViewBookings?, can?})` · `berthAvailability(ctx, {departureId})`
+- «liveaboard/berths-actions.ts» (ใหม่ · "use server"): `loadBerthMapAction(unitSlug, {departureId})` — requireUnit + ชุดสิทธิ์ VIEW แบบ `capacity-actions.ts` · เลขจองเฉพาะ `trips.booking.view` · `can {hold, release, extend (trips.seat.sell) · confirm (trips.booking.create) · viewBookings}` · ไม่รับเวลาจากผู้เรียก
+- `trips/index.ts` บล็อก `TRIPS L1.4` ส่งออก `loadBerthMapVM` `berthAvailability` + ชนิด
+## ตัดสินใจ
+- คำสั่งต่อการเรียก 7 (รอบ+สินค้า+เรือ+ผัง+หน่วย+ประเภทคน json · เคบิน+ดาดฟ้า+ประเภท · TripUnit+VesselBerth · hold ACTIVE + audit ถือ (LATERAL) + ชื่อพนักงาน · ค่าตั้ง T5/X2 ผ่าน `resolveSettings` · การจองของเตียงที่ขาย (รันทุกครั้งที่มีสิทธิ์)) — ไม่ใช้ `policiesFor` (ไม่ต้องการคีย์อื่น)
+- `sale.reason`: เตียงหลักที่ผังเปิดขายไม่มีเลย ⇒ `MAIN_BERTH_BLOCKED/PLAN` · เตียงหลัก sellable แต่ TripUnit BLOCKED ⇒ `MAIN_BERTH_BLOCKED/PINNED` (ตามข้อมูลจริง · ไม่ต้องอ่านรายการตรึง) · ไม่ว่างทุกเตียง/มีขาย ⇒ `TAKEN` · บางเตียง ⇒ `PARTLY_HELD` · เตียงเสริมไม่นับ · `freeCabins` = เคบินที่ `canWhole`
+- `blockedReason` ต่อเตียง BLOCKED: PLAN (ผัง sellable=false) | PINNED · ไม่มี "ท่า" ในหัวรอบ (ไม่มีคอลัมน์ใน TripDeparture — หนี้ L1.5/b)
+- `hold.bookingId` คืน null เมื่อไม่มีสิทธิ์ดูการจอง · `extendable` = SHOP_CONFIRM และยังไม่ผูกการจอง · `quoted` เฉพาะ audit ที่มี pax + payableSatang (ทางตะกร้า a1b)
+- `berthAvailability`: PUBLIC/AGENT เห็นเฉพาะสินค้า ACTIVE · ไม่มี hold/การจอง/ผู้ถือ
+## ผลตรวจเอง (log `/root/trips-runs/l14a1c/`)
+- `qc-trips-l1.4a1c` **21/21 สองรอบ** (`builder-1.log` `builder-2.log` · SKIP 0) · A-12 คำสั่ง VM = 7 ทั้งเรือ 10 และ 30 เคบิน
+- typecheck 0 (รันพร้อม a1b ด้วยตัวสำรองในเครื่อง · `l14a1b/builder-tc-final.log`)

@@ -811,3 +811,7 @@ export type { ProductVesselResult, ProductVesselWarning } from "./liveaboard/tri
 export { applyCabinBasePrices } from "./liveaboard/trip-prices";
 export type { ApplyCabinBasePricesResult, CabinBaseSkipReason } from "./liveaboard/trip-prices";
 // ◂ TRIPS L1.3
+// TRIPS L1.4 ▸ รอบ a1c (ใบ ledger/trips-briefs/L1.4-current.md §3.11): ตัวอ่านผังเตียงของจอร้าน + รูปสาธารณะ (ยังไม่ต่อ route · L1.5) ◂
+export { loadBerthMapVM, berthAvailability } from "./liveaboard/berth-map";
+export type { BerthMapVM, BerthAvailability, BerthSale } from "./liveaboard/berth-map";
+// ◂ TRIPS L1.4
