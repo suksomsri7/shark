@@ -8,6 +8,8 @@
 // 🔴 "ค่าก่อนใบ" (PC-2 PC-3): sha256 ของข้อความลายนิ้วมือ (priceFingerprint) และของผลคิดราคา (canon) ของ 10 ใบเสนอแบบไม่มีเคบิน — วัดบนโค้ด 0fe614e15 (ก่อน a2) แล้วตรึงในไฟล์นี้
 //    หลังมีโค้ด a2 ต้องเท่าเดิมทุกไบต์ (M2) — เปลี่ยนค่าตรึงได้เฉพาะ ORACLE-EDIT ของผู้คุม
 // 🔴 ไม่แตะเรือ seed ร่วม (MV-AE) · ร้าน/เรือ/สินค้าชั่วคราว slug `trips-l13a2-*` ลบใน finally (Vessel* ผ่านทางหนี GUC) · ไม่ยิงเครือข่าย · ไม่อ่าน .env · ไม่แตะ _prisma_migrations
+// รอบ r1 (ตรวจซ้ำหลังโค้ด 9a615c79f · มติรอบ 3): B-6/B-7 คาดจำนวนจากประเภทใช้ร่วมที่มีจริงในหน่วย · F-9 อ่านบรรทัดรูปตะกร้า (kind + amount.satang) · X-1 ย้ายไปเรือที่ไม่มีรหัสซ้ำ · X-4 พลิกเป็นด่าน (CABIN_TYPE_IN_USE ทั้งสองลำดับ)
+//        +PC-8 ใบเสนอ "หลังใบ" อีก 6 แบบ (ตรึงค่าหลังใบ 9a615c79f) · +Q-21 cabinTypeId null · +S-8 สินค้าไม่มีจริง NOT_FOUND · +F-11…F-15 เงินเก็บแทน (อัตราเปลี่ยน · Σ ปัดเศษ · คอมฯ · W05 · แถว M4 เดิม)
 // รัน: bash scripts/iso.sh bash scripts/qc-trips.sh bash scripts/with-gate-lock.sh pnpm exec tsx scripts/qc-trips-l1.3a2.mts
 //
 // ═══════════════ สัญญาชื่อ (SN) · OC-n = ใบไม่ชัด ผู้เขียนข้อสอบเลือกค่าที่ปลอดภัยที่สุด ═══════════════
@@ -161,11 +163,11 @@ const agencyIn = (): Rec => ({
     discountFromCommission: { enabled: false, capPct: 50 }, earnedAt: "AFTER_TRAVEL", clawbackOnCancel: true, actualSaleSatang: null },
   policySnapshot: null,
 });
-type MkO = { date?: string; adults?: number; children?: number; camera?: number; extras?: Rec[]; prices?: Rec[]; seasons?: Rec[]; rules?: Rec[]; promoCode?: string | null; agency?: Rec | null; policy?: Rec; channel?: string; actor?: string;
+type MkO = { date?: string; adults?: number; children?: number; infants?: number; camera?: number; extras?: Rec[]; prices?: Rec[]; seasons?: Rec[]; rules?: Rec[]; promoCode?: string | null; agency?: Rec | null; policy?: Rec; channel?: string; actor?: string;
   productType?: string; currency?: string; productCurrency?: string; depId?: string; days?: number; nights?: number; pickup?: Rec | null; cabin?: string | null; optionId?: string };
 const mk = (o: MkO = {}): Rec => {
   const date = o.date ?? "2027-05-10";
-  const pax = [{ paxTypeId: "pt_A", qty: o.adults ?? 2 }, { paxTypeId: "pt_C", qty: o.children ?? 0 }].filter((p) => p.qty > 0);
+  const pax = [{ paxTypeId: "pt_A", qty: o.adults ?? 2 }, { paxTypeId: "pt_C", qty: o.children ?? 0 }, { paxTypeId: "pt_I", qty: o.infants ?? 0 }].filter((p) => p.qty > 0);
   const inp: Rec = {
     now: BKK("2027-03-01", "10:00").toISOString(), tz: "Asia/Bangkok", unitId: "u_qc", channel: o.channel ?? "WEB", actor: o.actor ?? "PUBLIC", currency: o.currency ?? "THB",
     product: { id: "p_qc", productType: o.productType ?? "TOUR", currency: o.productCurrency ?? o.currency ?? "THB" },
@@ -193,6 +195,16 @@ const BASELINE: [string, MkO][] = [
 ];
 /** ค่าก่อนใบ (วัดบน 0fe614e15 · ก่อน a2) — sha256(priceFingerprint) และ sha256(canon(value)) · ใส่จากผลรันรอบแรกของชุดนี้บนโค้ดก่อนใบ */
 const PIN_FP: Record<string, string> = {"ฐาน 2 ผู้ใหญ่":"459d2663509f9a7a97cbc70783e1511bf2257364bde2df09a7ecd65cbe8187d2","ฤดู":"2483b1ff827a87ba7af7582e8efc58c93abb19748532030d9910d92b9136fa76","รายรอบ":"cf1dfad54d332b3a4cbd9b13121eac4b49271c6047e00dbdf7f21b049f735462","เด็ก %":"dc939133088a76bcf91142d35b22db7c752f0c81a221d6ffb91227901b2bd6aa","รายการเสริม":"70b53579c63b1d695535a9b08a685bce43c9edb0f3ae79ae9788188d817db727","โค้ดส่วนลด":"fc269503f5d6c5fbb55bac2ba2167e2a5022d51cc3241294736ec13453e5fc5f","สกุลอื่น (LIVEABOARD USD)":"341dc5b14142ce4be4186ae356f5a60b616e20351e9b092f1ee6522dcce5b02f","เอเจนซี่":"72384a7c54923f76d47d5cfcf595326af296686fd884e7573de3ff824f6ebf21","รับส่ง":"a8016f46e59b1b19739a2364783c403879cc8078c34f094e0cc556278c9fbee7","รายการเสริมหน่วย THB บนใบ USD":"ae320810831778975b035c1c6ad089dfc4fd788895ca2247b090f4d294053fdc"};
+/** r1: ใบเสนอ "หลังใบ" อีก 6 แบบ — ตรึงค่าหลังใบ (วัดบน 9a615c79f · ห้ามสลับโค้ดไปก่อนใบ ⇒ เทียบก่อนใบไม่ได้ · กันถดถอยของรอบต่อไป) */
+const BASELINE2: [string, MkO][] = [
+  ["หลายประเภทคน + ทารก", { adults: 2, children: 1, infants: 1, prices: [price({ id: "b2_a", amount: 350_000 }), price({ id: "b2_c", paxTypeId: "pt_C", amount: 200_000 }), price({ id: "b2_i", paxTypeId: "pt_I", amount: 0 })] }],
+  ["วันในสัปดาห์ + ช่วงเดินทาง", { prices: [price({ id: "b2_r", amount: 350_000 }), price({ id: "b2_w", weekdayMask: 1 << new Date("2027-05-10T00:00:00Z").getUTCDay(), amount: 330_000 }), price({ id: "b2_t", travelFrom: "2027-05-01", travelTo: "2027-05-31", amount: 320_000, priority: 5 })] }],
+  ["ค่าบังคับ PER_PAX_DAY (THB)", { days: 3, nights: 2, extras: [{ id: "x_ppd", kind: "PARK_FEE", basis: "PER_PAX_DAY", mandatory: true, priceMinor: 20_000, paxPrices: null, currency: "THB", commissionable: false, discountable: false, passThrough: true, taxKind: "NONE", label: "ดำน้ำลึกรายวัน" }] }],
+  ["รายการเสริมระดับหน่วย (THB)", { camera: 0, extras: [X_PARK, { ...X_CAM, id: "x_unitcam", unitLevel: true, mandatory: true }] }],
+  ["เอเจนซี่ NET", { channel: "AGENT_PORTAL", actor: "AGENT", agency: { ...agencyIn(), tier: { refId: "tier_N", mode: "NET", rateBp: null, fixedSatang: null, unitMinorByPaxCode: { ADULT: 300_000 }, minSellMinor: null, markupCapBp: null } } }],
+  ["USD + ค่าอุทยาน THB ของสินค้า (ทางใหม่)", { productType: "LIVEABOARD", currency: "USD", adults: 2, children: 1, prices: [price({ id: "b_usd", amount: 90_000, currency: "USD" }), price({ id: "b_usdc", paxTypeId: "pt_C", amount: 60_000, currency: "USD" })], extras: [{ ...X_PARK, id: "x_pk2", paxPrices: { ADULT: 180_000, CHILD: 90_000 } }], days: 4, nights: 3 }],
+];
+const PIN2: Record<string, string> = {"หลายประเภทคน + ทารก":"f57a3bec49388612edd1f963ce9324527c606a89954b9f540a5c8b3f99ad7f1f","วันในสัปดาห์ + ช่วงเดินทาง":"1eb14f3657ccab1e3dbae62c4367a922dbf042c0f1d8020f7691b9a43e938ecc","ค่าบังคับ PER_PAX_DAY (THB)":"4886cf981fe0882a981904f9d83776a769aa1584e65433839fd6a88bcddbc298","รายการเสริมระดับหน่วย (THB)":"65ee227ac6cfed22bb5c23d1cac94d26c20b3d269fa1ec63a34f5c30b25133e2","เอเจนซี่ NET":"86a5efe5fe0394cacc8db2a707cefb66b531defb36ecb123c07f43fc5fca0e63","USD + ค่าอุทยาน THB ของสินค้า (ทางใหม่)":"c66cbb712a8e8f197c0942fecd7ccdecd8c2c943042aa735d3d63518c7ab4577"};
 const PIN_VAL: Record<string, string> = {"ฐาน 2 ผู้ใหญ่":"e83e2bd0cc25879c1d057b064cfc3b333905d4554948689c7788612b621869d5","ฤดู":"68e18a0f2da281258c4e43cf4d75b98720ccdad5deddb9a598107ca7f52f7034","รายรอบ":"2bae9b0acb64ca09ccb35f5851ed30464ff0c224c72bd226839543cf3a8b9915","เด็ก %":"fb6d4ce1420e01997e1c75a500086df645cd2d938fea4bb37c15c53feb545d04","รายการเสริม":"623ce4255b09983407fd7e0354544de420ca723281c08fb35b52f077f5457fb2","โค้ดส่วนลด":"b255f8bb232dcea3c260e27ed9fb005b6698fb598ed5cd0dc4b26532ebb7e276","สกุลอื่น (LIVEABOARD USD)":"b7a16acf8099a980d8e31a7909cc7644e300eb9d945ea3555697c232ffca15cc","เอเจนซี่":"9e3ce83c41dc4d11a274953143c3314e1567a89c33b0d2500bc38f0b34860429","รับส่ง":"097d0d92190b1bb1abb70a311372cf82ffe2c1fc0bdbc1f44244bbae19d11bdc","รายการเสริมหน่วย THB บนใบ USD":"9783e9a366d4f2afdb6302d961108b4d46bfc8534aac838ecf6a924048ce1ba5"};
 
 // ═══════════════ pg ═══════════════
@@ -305,6 +317,7 @@ try {
     for (const [k, base] of [["M", 3_890_000], ["D", 3_290_000], ["S", 2_790_000]] as const) { const id = rid(`ty${k}`); await insertRow(pool, "VesselCabinType", { id, tenantId: t, unitId: u, vesselId: vessel, code: k, name: { th: k, en: k }, basePriceMinor: o.noBase?.includes(k) ? null : base, currency: o.noBase?.includes(k) ? null : o.typeCurrency ?? "THB", photoFileIds: [], sortOrder: 0, status: "ACTIVE", updatedAt: nowD() }); types[k] = id; }
     return { vessel, types };
   };
+  const mkBareVes = async (t = tA, u = uA) => { const vessel = rid("ves"); await insertRow(pool, "Vessel", { id: vessel, tenantId: t, unitId: u, code: `B${hex(3).toUpperCase()}`.slice(0, 12), name: { th: "เรือเปล่า", en: "Bare" }, status: "ACTIVE", maxGuests: 40, photoFileIds: [], updatedAt: nowD() }); return { vessel, types: {} as Record<string, string> }; };
   const mkType = async (o: { vesselId?: string | null; status?: string; t?: string; u?: string; base?: number | null; currency?: string }) => { const id = rid("ty"); await insertRow(pool, "VesselCabinType", { id, tenantId: o.t ?? tA, unitId: o.u ?? uA, vesselId: o.vesselId ?? null, code: `C${hex(1).toUpperCase()}`.slice(0, 4), name: { th: "ประเภท", en: "Type" }, basePriceMinor: o.base === undefined ? 1_000_000 : o.base, currency: o.base === null ? null : o.currency ?? "THB", photoFileIds: [], sortOrder: 0, status: o.status ?? "ACTIVE", updatedAt: nowD() }); return id; };
   type Prod = { id: string; opt: string; pt: Record<string, string>; t: string; u: string };
   const mkProd = async (o: { t?: string; u?: string; type?: string; vesselId?: string | null; currency?: string; status?: string } = {}): Promise<Prod> => {
@@ -346,6 +359,11 @@ try {
   await st("PC-4", "ไม่ส่งเคบิน + มีแถวราคาที่มี cabinTypeId ปนอยู่ ⇒ แถวเคบินไม่ถูกใช้ · ผลและลายนิ้วมือเท่าใบเสนอ \"ฐาน\" ทุกไบต์", () => {
     const withCab = { prices: [price({ id: "pr_retail_A", amount: 350_000 }), price({ id: "pc_x", cabinTypeId: "ct_D", amount: 999_000 }), price({ id: "pc_y", cabinTypeId: "ct_D", paxTypeId: null, amount: 1 })] };
     eq([sha(fpOf(withCab)), sha(canon(P(withCab)))], [sha(fpOf({})), sha(canon(P({})))], "เท่าฐาน");
+  });
+  await st2("PC-8", "r1 ใบเสนออีก 6 แบบ (หลายประเภทคน+ทารก · วันในสัปดาห์+ช่วงเดินทาง · PER_PAX_DAY · รายการเสริมระดับหน่วย · เอเจนซี่ NET · USD+อุทยาน THB ของสินค้า) — sha256(ลายนิ้วมือ|ผล) = ค่าที่ตรึงหลังใบ 9a615c79f", () => {
+    const got: Record<string, string> = {}; for (const [n, o] of BASELINE2) got[n] = sha(`${fpOf(o)}|${canon(P(o))}`);
+    if (!Object.keys(PIN2).length) { INFO.push(`PC-8 ค่าที่วัดได้ (ใส่ใน PIN2): ${JSON.stringify(got)}`); throw new AssertFail("ยังไม่ตรึงค่าหลังใบ"); }
+    eq(got, PIN2, "ค่าหลังใบ");
   });
   let BP: Prod | null = null, BV: Ves | null = null, NP: Prod | null = null;
   await st("PC-5", "setPrice บนสินค้าไม่ผูกเรือ (LIVEABOARD · TOUR) ส่ง cabinTypeId ⇒ VALIDATION CABIN_NOT_AVAILABLE (เดิม · ต้องคงหลังใบ) · ไม่มีแถว · ตัวควบคุม: ราคาไม่ระบุเคบิน ⇒ ok", async () => {
@@ -456,6 +474,10 @@ try {
   await st2("Q-19", "แถวรายรอบของเคบินของรอบอื่น (departureId อื่น) ไม่ถูกใช้ ⇒ ฐานของเคบิน", () => {
     needCabin(); eq(item(P(CAB({ depId: "d_y", prices: [cabRows.base, cabRows.depCab] })), "seat:ADULT").unitMinor, 3_290_000, "ผล");
   });
+  await st2("Q-21", "r1 OC-1: อินพุต cabinTypeId: null ⇒ ล้ม INVALID_INPUT/VALIDATION (ไม่ใช่ราคา) · คำขอปกติหลังจากนั้นยังได้ค่าก่อนใบเดิม (PC-2) — ไม่มีสถานะค้าง", () => {
+    needCabin(); const r = resolveRaw({ ...mk({}), cabinTypeId: null }); ok(r.ok === false && ["INVALID_INPUT", "VALIDATION"].includes(String(r.code)), `null: ${fmt(r)}`);
+    eq(sha(fpOf({})), PIN_FP["ฐาน 2 ผู้ใหญ่"], "คำขอถัดไป"); INFO.push(`Q-21: cabinTypeId null ⇒ ${String(r.code)}`);
+  });
   await st2("Q-20", "ผลใบเสนอเคบินไม่ขึ้นกับลำดับแถวราคาในอินพุต (กลับลำดับ ⇒ ผลคิดราคา/ลายนิ้วมือเดิม)", () => {
     needCabin(); const rows = [cabRows.base, cabRows.seasonCab, cabRows.depCab, cabRows.baseM, cabRows.seasonAll];
     const a = CAB({ depId: "d_x", prices: rows, seasons: SEAS }), b = CAB({ depId: "d_x", prices: [...rows].reverse(), seasons: SEAS });
@@ -502,6 +524,9 @@ try {
     okR(R(await f(SC(), { id, reason: "ทดสอบลบราคาเคบินรอบ a2" })), "ลบ"); ok(!(await pricesOf(p.id)).some((x) => x.id === id), "แถวยังอยู่");
     okR(await setPrice({ productId: p.id, paxTypeId: p.pt.CHILD, cabinTypeId: v.types.M, currency: "THB", amountMinor: 2_600_000 }), "ตั้งใหม่");
   });
+  await st2("S-8", "r1 setPrice เคบินบนสินค้าที่ไม่มีจริง ⇒ NOT_FOUND (เปลี่ยนจากเดิม CABIN_NOT_AVAILABLE — ตรวจสินค้าก่อน · ตรึงค่าใหม่)", async () => {
+    const { v } = need(); failR(await setPrice({ productId: rid("nop"), paxTypeId: null, cabinTypeId: v.types.D, currency: "THB", amountMinor: 1 }), "NOT_FOUND", "สินค้าไม่มีจริง");
+  });
   await st2("S-7", "แถวเคบินไม่ระบุประเภทคน (paxTypeId null) ตั้งได้ · listPrices คืน cabinTypeId ของแถว · ฤดูของร้าน B ⇒ NOT_FOUND", async () => {
     const { p, v } = need(); const r = okR(await setPrice({ productId: p.id, paxTypeId: null, cabinTypeId: v.types.S, currency: "THB", amountMinor: 2_790_000 }), "ไม่ระบุคน");
     const lp = PRS?.listPrices as AnyFn; const ls = asArr(R(await lp(SC(), { productId: p.id })).value);
@@ -513,6 +538,8 @@ try {
 
   // ═══════════════ B applyCabinBasePrices ═══════════════
   section("B", "applyCabinBasePrices (SN-3 · m7)");
+  /** r1: ประเภทใช้ร่วม ACTIVE ที่มีราคาฐาน THB ของหน่วย uA (ใช้กับเรือทุกลำได้ตาม SN-3) */
+  const sharedOk = async () => (await q<{ id: string }>(`SELECT id FROM "VesselCabinType" WHERE "unitId" = $1 AND "vesselId" IS NULL AND status = 'ACTIVE' AND "basePriceMinor" IS NOT NULL AND currency = 'THB'`, [uA])).map((r) => r.id);
   await st2("B-1", "สินค้าผูกเรือ THB ไม่มีราคา ⇒ created M D S (ราคาฐาน 38,900 · 32,900 · 27,900) + ประเภทใช้ร่วม ACTIVE ของหน่วย · แถว {paxTypeId null · season null · departure null · option null}", async () => {
     needSetup(); const v = await mkVes(); const p = await mkProd({ vesselId: v.vessel }); const sh = await mkType({ vesselId: null, base: 1_500_000 });
     const r = okR(await apply(OA(), { unitId: uA, productId: p.id }), "apply");
@@ -559,14 +586,15 @@ try {
     const b = await blocker(`SELECT id FROM "TripProduct" WHERE id = $1 FOR UPDATE`, [p.id]); let rs: Rec[] = [];
     try { const pa = apply(OA(), { unitId: uA, productId: p.id }), pb = apply(cx("price"), { unitId: uA, productId: p.id }); await mustWait(b, 1); await release(b); rs = await withTimeout(Promise.all([pa, pb]), 30_000, "แข่ง"); } finally { await release(b); }
     ok(!/40P01|deadlock/i.test(JSON.stringify(rs)), `40P01 ${fmt(rs)}`);
-    const all = rs.flatMap(createdIds); eq([all.length, new Set(all).size], [3, 3], `created ${fmt(rs)}`);
+    const all = rs.flatMap(createdIds); const want = 3 + (await sharedOk()).length; // r1: ประเภทใช้ร่วมที่ใช้ได้ของหน่วย (ค้างจากข้ออื่น) นับด้วย
+    eq([all.length, new Set(all).size], [want, want], `created ${fmt(rs)}`);
     eq((await q(`SELECT "cabinTypeId" FROM "TripPrice" WHERE "productId" = $1 GROUP BY "cabinTypeId", "seasonId" HAVING count(*) > 1`, [p.id])).length, 0, "แถวซ้ำ");
   });
   await st2("B-7", "audit trips.price.set ต่อแถวที่สร้าง (after มี cabinTypeId) · ไม่มี audit ของแถวที่ข้าม", async () => {
     needSetup(); const v = await mkVes(tA, uA, { noBase: ["M"] }); const p = await mkProd({ vesselId: v.vessel });
     const r = okR(await apply(OA(), { unitId: uA, productId: p.id }), "apply"); const rows = await pricesOf(p.id);
     const au = await q<Rec>(`SELECT "targetId" FROM "AuditLog" WHERE "tenantId" = $1 AND action = 'trips.price.set' AND "targetId" = ANY($2::text[])`, [tA, rows.map((x) => String(x.id))]);
-    eq([au.length, rows.length, createdIds(r).length], [rows.length, 2, 2], "audit ต่อแถว");
+    const want = 2 + (await sharedOk()).length; eq([au.length, rows.length, createdIds(r).length], [rows.length, want, want], "audit ต่อแถว");
   });
   groupLine("B");
 
@@ -627,12 +655,54 @@ try {
     await insertRow(pool, "TripDeparture", { id: dep, tenantId: tA, unitId: uA, productId: p.id, optionId: p.opt, localDate: "2027-05-10", startsAt: st0, endsAt: new Date(st0.getTime() + 3 * 86_400_000), status: "OPEN", capacity: 20, cutoffAt: st0, updatedAt: nowD() });
     const line = { productKind: "TRIP", unitId: uA, productId: p.id, slotId: dep, optionId: p.opt, pax: [{ paxTypeId: p.pt.ADULT, qty: 2 }], extras: [] };
     const qv = await (TR?.quoteTrips as AnyFn)(SC(), { lines: [line] }, {}); const qr = R(qv); if (qr.ok !== true) throw new AssertFail(`quoteTrips: ${fmt(qr)}`);
-    const ql = asArr(R(qr.value).lines)[0] ?? {}; const pk = asArr(R(ql.priced ?? ql).items ?? ql.items).find((i) => String(i.itemRef).startsWith("extra:")) ?? {};
-    eq([Number(pk.amountSatang) / Number(pk.qty), pk.amountSatang], [180_000, 360_000], `บรรทัดอุทยาน ${fmt(ql).slice(0, 200)}`);
+    const ql = asArr(R(qr.value).lines)[0] ?? {}; const pk = asArr(ql.items).find((i) => i.kind === "EXTRA") ?? {}; // r1: บรรทัดรูปตะกร้า (QuoteLine) = kind/qty/amount.satang
+    eq([Number(R(pk.amount).satang) / Number(pk.qty), R(pk.amount).satang, pk.passThrough], [180_000, 360_000, true], `บรรทัดอุทยาน ${fmt(ql).slice(0, 200)}`);
     const sn = R(await (TR?.buildTripBookingSnapshot as AnyFn)(SC(), line, { quotedFingerprint: String(ql.fingerprint) })); okR(sn, "snapshot");
   });
   await st("F-10", "ตัวควบคุม M4: LIVEABOARD + mandatory + PER_PAX_DAY (ดำน้ำลึกรายวัน) ⇒ ok (M4 ห้ามเฉพาะ PER_BOAT_NIGHT)", async () => {
     needSetup(); const p = await mkProd(); okR(await prodCall("createExtra", OA(), extraIn(p, { basis: "PER_PAX_DAY", priceMinor: 20_000 })), "PER_PAX_DAY");
+  });
+  await st("F-11", "ℹ️ ข้อมูล r1: แถวรายการเสริม LIVEABOARD mandatory + PER_BOAT_NIGHT ที่มีอยู่เดิม (ตรงฐาน) — updateExtra แก้ชื่อ (ไม่ส่ง basis/mandatory) ได้ผลอะไร · ตัวคิดราคาคิดแถวแบบนี้อย่างไร (ต่อการจอง × คืน)", async () => {
+    needSetup(); const p = await mkProd(); const id = rid("ex");
+    await insertRow(pool, "TripExtra", { id, tenantId: tA, unitId: uA, productId: p.id, kind: "OTHER", basis: "PER_BOAT_NIGHT", mandatory: true, priceMinor: 100_000, currency: "THB", commissionable: false, discountable: false, passThrough: false, taxKind: "VAT7", name: JSON.stringify({ th: "ค่าจอดเรือ" }), active: true, sortOrder: 1, updatedAt: nowD() });
+    const r = await prodCall("updateExtra", OA(), { unitId: uA, extraId: id, name: { th: "ค่าจอดเรือ (แก้ชื่อ)" } });
+    const v = resolveRaw(mk({ productType: "LIVEABOARD", extras: [{ id: "x_bn", kind: "OTHER", basis: "PER_BOAT_NIGHT", mandatory: true, priceMinor: 100_000, paxPrices: null, currency: "THB", commissionable: false, discountable: false, passThrough: false, taxKind: "VAT7", label: "ค่าจอดเรือ" }], days: 4, nights: 3 }));
+    const i = asArr(R(v.value).items).find((x) => x.itemRef === "extra:x_bn") ?? {};
+    INFO.push(`F-11: updateExtra (แก้ชื่อแถว M4 เดิม) ⇒ ${r.ok === true ? "ok" : String(r.code)} · คิดราคา qty ${String(i.qty)} amountSatang ${String(i.amountSatang)}`);
+  });
+  await st2("F-12", "r1 อัตราเปลี่ยนหลังออกใบเสนอ (USD 35.5 → 36.0): snapshot ด้วยลายนิ้วมือเดิม ⇒ PRICE_CHANGED (ไม่ได้อัตราใหม่เงียบ ๆ) · ใบเสนอใหม่: บรรทัดอุทยาน THB ยังเป็น 360,000 สตางค์ตรงตัว (บาทคงที่) · ค่าเคบิน/ที่นั่ง USD แปลงด้วยอัตราใหม่", async () => {
+    needSetup(); const p = await mkProd({ currency: "USD" });
+    okR(await setPrice({ productId: p.id, paxTypeId: p.pt.ADULT, currency: "USD", amountMinor: 95_000 }), "ราคา USD");
+    okR(await prodCall("createExtra", OA(), extraIn(p, { currency: "THB", passThrough: true, paxPrices: { ADULT: 180_000 } })), "อุทยาน THB");
+    const dep = rid("dep"); const st0 = new Date("2027-05-10T01:00:00Z");
+    await insertRow(pool, "TripDeparture", { id: dep, tenantId: tA, unitId: uA, productId: p.id, optionId: p.opt, localDate: "2027-05-10", startsAt: st0, endsAt: new Date(st0.getTime() + 3 * 86_400_000), status: "OPEN", capacity: 20, cutoffAt: st0, updatedAt: nowD() });
+    const line = { productKind: "TRIP", unitId: uA, productId: p.id, slotId: dep, optionId: p.opt, pax: [{ paxTypeId: p.pt.ADULT, qty: 2 }], extras: [] };
+    const quote = async () => { const r = R(await (TR?.quoteTrips as AnyFn)(SC(), { lines: [line] }, {})); okR(r, "quote"); return R(r.value); };
+    const q0 = await quote(); const f0 = String((asArr(q0.lines)[0] ?? {}).fingerprint);
+    try {
+      await setS(tA, "oa", [{ key: "trips.fx.rates", scope: "UNIT", scopeId: uA, value: [{ currency: "USD", rateMicros: 36_000_000 }] }]);
+      eq(String(R(await (TR?.buildTripBookingSnapshot as AnyFn)(SC(), line, { quotedFingerprint: f0 })).code), "PRICE_CHANGED", "ลายนิ้วมือเดิม");
+      const q1 = await quote(); const pk = asArr((asArr(q1.lines)[0] ?? {}).items).find((i) => i.kind === "EXTRA") ?? {}, seat = asArr((asArr(q1.lines)[0] ?? {}).items).find((i) => i.kind !== "EXTRA") ?? {};
+      eq([R(pk.amount).satang, R(q1.fx).rateMicros, R(seat.amount).satang], [360_000, 36_000_000, Math.round((2 * 95_000 * 36_000_000) / 1_000_000)], "ใบเสนอใหม่");
+    } finally { await setS(tA, "oa", [{ key: "trips.fx.rates", scope: "UNIT", scopeId: uA, value: [{ currency: "USD", rateMicros: 35_500_000 }] }]); }
+  });
+  await st2("F-13", "r1 หลายประเภทคน (2 ผู้ใหญ่ ฿1,800 · 1 เด็ก ฿900) บนใบ USD: unitMinor ต่อบรรทัด = ปัดครึ่งขึ้น(บาท × 10⁶ / อัตรา) แยกบรรทัด · amountSatang = บาท × คน ตรงตัว · passThroughSatang รวม = Σ บรรทัด (450,000) · payable = Σ บรรทัด", () => {
+    const B = BigInt; const hu = (sat: number, rate: number) => Number((B(sat) * B(1_000_000) * B(2) + B(rate)) / (B(2) * B(rate)));
+    const v = P(BASELINE2[5]?.[1] ?? {}); const a = item(v, "extra:x_pk2:ADULT"), c = item(v, "extra:x_pk2:CHILD");
+    eq([a.unitMinor, c.unitMinor, a.amountSatang, c.amountSatang, R(v.totals).passThroughSatang], [hu(180_000, 35_500_000), hu(90_000, 35_500_000), 360_000, 90_000, 450_000], "บรรทัด/รวม");
+    eq(R(v.totals).payableSatang, items(v).reduce((s2, i) => s2 + Number(i.amountSatang), 0), "payable = Σ บรรทัด");
+  });
+  await st2("F-14", "r1 เงินเก็บแทน THB บนใบ USD ไม่เข้าฐานคอมมิชชันเอเจนซี่: คอมฯ/ฐานคอมฯ เท่าใบเดียวกันที่ไม่มีค่าอุทยาน · บรรทัดอุทยาน commissionBp 0", () => {
+    const base = { ...(BASELINE2[5]?.[1] ?? {}), channel: "AGENT_PORTAL", actor: "AGENT", agency: agencyIn() } as MkO;
+    const a = resolveRaw(mk(base)), b = resolveRaw(mk({ ...base, extras: [] }));
+    if (a.ok !== true || b.ok !== true) throw new AssertFail(`เอเจนซี่บนใบ USD: ${fmt(a.ok !== true ? a : b)}`);
+    const c = (v: Rec) => [R(R(v.value).commission).baseSatang, R(R(v.value).commission).commissionSatang];
+    eq(c(a), c(b), "ฐาน/คอมฯ"); eq(item(R(a.value), "extra:x_pk2:ADULT").commissionBp, 0, "commissionBp");
+  });
+  await st("F-15", "ℹ️ ข้อมูล r1 W05 (ตามที่ผู้สร้างทำ): คำเตือนของใบ USD ที่มีค่าอุทยาน THB ระดับสินค้า vs ระดับหน่วย — บันทึกรหัสคำเตือน", () => {
+    const prod = resolveRaw(mk(BASELINE2[5]?.[1] ?? {})), unit = resolveRaw(mk({ ...(BASELINE2[5]?.[1] ?? {}), extras: [{ ...X_PARK, id: "x_pk2", unitLevel: true, paxPrices: { ADULT: 180_000, CHILD: 90_000 } }] }));
+    const w = (r: Rec) => asArr(R(r.value).warnings).map((x) => String(x.code)).join(",") || "-";
+    INFO.push(`F-15: W05 สินค้า [${w(prod)}] · ระดับหน่วย [${w(unit)}] (ผล ${String(prod.ok)}/${String(unit.ok)})`);
   });
   groupLine("F");
 
@@ -641,7 +711,7 @@ try {
   const typeUa = async (id: string) => (await q<{ u: string }>(`SELECT to_char("updatedAt", 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS u FROM "VesselCabinType" WHERE id = $1`, [id]))[0]?.u ?? "";
   const priceRowsOtherVessel = async (productId: string) => n1(`SELECT count(*)::int AS n FROM "TripPrice" pr JOIN "TripProduct" p ON p.id = pr."productId" JOIN "VesselCabinType" t ON t.id = pr."cabinTypeId" WHERE p.id = $1 AND t."vesselId" IS NOT NULL AND t."vesselId" IS DISTINCT FROM p."vesselId"`, [productId]);
   await st2("X-1", "P1 setPrice ∥ ย้ายประเภทไปเรือลำอื่น (ตัวขวางถือแถวประเภท FOR UPDATE แบบ updateCabinType แล้วเปลี่ยน vesselId ⇒ COMMIT) ⇒ setPrice รอ (ผู้รอ ≥ 1) แล้วได้ CABIN_TYPE_OTHER_VESSEL · ไม่มีแถวราคาชี้ประเภทของเรือลำอื่น · ไม่มี 40P01", async () => {
-    needSetup(); const v = await mkVes(), w = await mkVes(); const p = await mkProd({ vesselId: v.vessel });
+    needSetup(); const v = await mkVes(), w = await mkBareVes(); const p = await mkProd({ vesselId: v.vessel }); // r1: เรือปลายทางไม่มีรหัส S (ไม่ชน unique ของตัวขวางเอง)
     const b = await blocker(`SELECT id FROM "VesselCabinType" WHERE id = $1 FOR UPDATE`, [v.types.S]); let r: Rec = {};
     try { const ps = setPrice({ productId: p.id, paxTypeId: p.pt.ADULT, cabinTypeId: v.types.S, currency: "THB", amountMinor: 1_000_000 }); await mustWait(b, 1); await b.query(`UPDATE "VesselCabinType" SET "vesselId" = $2 WHERE id = $1`, [v.types.S, w.vessel]); await release(b); r = await withTimeout(ps, 30_000, "setPrice"); } finally { await release(b); }
     failR(r, "VALIDATION", "หลังย้าย", "CABIN_TYPE_OTHER_VESSEL"); eq(await priceRowsOtherVessel(p.id), 0, "แถวชี้เรือลำอื่น");
@@ -665,11 +735,16 @@ try {
     const g1 = await run("spv"); okR(g1.rs, "(ก) เปลี่ยนเรือ"); failR(g1.rp, "VALIDATION", "(ก) setPrice", "CABIN_TYPE_OTHER_VESSEL"); eq(await priceRowsOtherVessel(g1.p.id), 0, "(ก) แถวชี้เรือลำอื่น");
     const g2 = await run("price"); okR(g2.rp, "(ข) setPrice"); okR(g2.rs, "(ข) เปลี่ยนเรือ"); eq(asArr(g2.rs.warnings).find((w) => w.code === "CABIN_PRICES_OTHER_VESSEL")?.n, 1, "(ข) คำเตือน");
   });
-  await st("X-4", "ℹ️ ข้อมูล P1 ลำดับกลับ: setPrice เคบินของประเภทใช้ร่วมเข้าก่อน แล้วย้ายประเภทนั้นไปเป็นเฉพาะเรือลำอื่น (updateCabinType · ประเภทไม่มีเคบินในผังอ้าง) — บันทึกผลจริง (ใบ §4 P1 ต้องการ \"ไม่มีแถวราคาของประเภทที่ใช้กับเรือของสินค้าไม่ได้\" แต่ a2 แตะ vessel.ts ไม่ได้ · ช่องโหว่รายงานผู้คุม)", async () => {
-    needSetup(); const v = await mkVes(), w = await mkVes(); const p = await mkProd({ vesselId: v.vessel }); const sh = await mkType({ vesselId: null });
-    const r1 = await setPrice({ productId: p.id, paxTypeId: p.pt.ADULT, cabinTypeId: sh, currency: "THB", amountMinor: 1_000_000 });
-    const f = VES?.updateCabinType as AnyFn; const r2 = R(await f(OA(), { unitId: uA, cabinTypeId: sh, expectedUpdatedAt: await typeUa(sh), vesselId: w.vessel }));
-    INFO.push(`X-4: setPrice ${String(r1.ok === true ? "ok" : r1.code)} · updateCabinType ${String(r2.ok === true ? "ok" : r2.code)} · แถวราคาชี้ประเภทของเรือลำอื่น ${await priceRowsOtherVessel(p.id)}`);
+  await st2("X-4", "P1 ลำดับกลับ (มติรอบ 3 ข้อ 1 · ด่าน): (ก) ราคาเคบินของประเภทใช้ร่วมเข้าก่อน → updateCabinType ย้ายประเภทไปเป็นเฉพาะเรือลำอื่น ⇒ CABIN_TYPE_IN_USE ประเภทไม่เปลี่ยน · (ข) ย้ายก่อน → setPrice ⇒ CABIN_TYPE_OTHER_VESSEL · ทั้งสองลำดับไม่มีแถวราคาชี้ประเภทของเรือลำอื่น", async () => {
+    needSetup(); const f = VES?.updateCabinType as AnyFn;
+    const v = await mkVes(), w = await mkBareVes(); const p = await mkProd({ vesselId: v.vessel }); const sh = await mkType({ vesselId: null });
+    okR(await setPrice({ productId: p.id, paxTypeId: p.pt.ADULT, cabinTypeId: sh, currency: "THB", amountMinor: 1_000_000 }), "(ก) ราคา");
+    const r2 = R(await f(OA(), { unitId: uA, cabinTypeId: sh, expectedUpdatedAt: await typeUa(sh), vesselId: w.vessel }));
+    eq([r2.ok, r2.code, (await q<{ v: string | null }>(`SELECT "vesselId" AS v FROM "VesselCabinType" WHERE id = $1`, [sh]))[0]?.v, await priceRowsOtherVessel(p.id)], [false, "CABIN_TYPE_IN_USE", null, 0], "(ก)");
+    const v2 = await mkVes(), w2 = await mkBareVes(); const p2 = await mkProd({ vesselId: v2.vessel }); const sh2 = await mkType({ vesselId: null });
+    okR(R(await f(OA(), { unitId: uA, cabinTypeId: sh2, expectedUpdatedAt: await typeUa(sh2), vesselId: w2.vessel })), "(ข) ย้าย");
+    failR(await setPrice({ productId: p2.id, paxTypeId: p2.pt.ADULT, cabinTypeId: sh2, currency: "THB", amountMinor: 1_000_000 }), "VALIDATION", "(ข) ราคา", "CABIN_TYPE_OTHER_VESSEL");
+    eq(await priceRowsOtherVessel(p2.id), 0, "(ข) แถวชี้เรือลำอื่น");
   });
   await st("X-5", "แก้ราคา ∥ ใบเสนอเดิม (สินค้าไม่ผูกเรือ · ทางเดิม): ใบเสนอ → แก้ราคา ⇒ snapshot ด้วยลายนิ้วมือเดิม PRICE_CHANGED · ใบเสนอใหม่ได้ราคาใหม่ · ใบเสนอที่ไม่มีการแก้ ⇒ snapshot ok (ใบเสนอก่อนใบผ่าน)", async () => {
     needSetup(); const p = await mkProd({ type: "TOUR" }); okR(await setPrice({ productId: p.id, paxTypeId: p.pt.ADULT, currency: "THB", amountMinor: 350_000 }), "ราคา");
