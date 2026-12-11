@@ -13,6 +13,7 @@ import { logOps } from "@/lib/core/ops";
 import { checkRateLimitDb } from "@/lib/core/rate-limit-db";
 import { SELL_CHANNELS, type AvailabilityRow, type CapacityRowRef, type LineRequest, type SellResult } from "@/lib/core/sellable";
 import { resolveSettings, resolveSettingsMany } from "@/lib/core/settings";
+import { berthChannelOpen, hasBerthFields } from "./liveaboard/berths"; // TRIPS L1.4a1b ◂
 import { AGENT_SELL_CHANNELS, LIST_SPAN_MAX_DAYS, LOCK_RETRIES, QTY_MAX, RATE_WINDOW_MS, agentAccountAdmits, inclusiveDaysBetween, publicLeftOf, type HoldDurations } from "./capacity-core";
 import {
   CapacityAbort,
@@ -608,6 +609,20 @@ export async function capacityRowsOf(ctx: unknown, line: LineRequest | { holdId:
   const d = rows[0];
   if (!d || (typeof line.productId === "string" && line.productId && line.productId !== d.productId)) return [];
   if (isPublic(pc.c) && !publicVisible(d)) return [];
+  // TRIPS L1.4a1b ▸ บรรทัดเตียง (§3.4): ไม่ใช่ STAFF+COUNTER ⇒ [] · [1a รอบ] + [1c ทุก TripUnit ของทุกเคบินที่แตะ (เหมา + เคบินของเตียงเสริม) เรียง sortKey,id] ◂
+  if (hasBerthFields(line)) {
+    if (!berthChannelOpen(pc.c.actor.kind, pc.c.channel)) return [];
+    const whole = Array.isArray(line.wholeCabinIds) ? line.wholeCabinIds.filter((x): x is string => typeof x === "string") : [];
+    const extra = Array.isArray(line.unitIds) ? line.unitIds.filter((x): x is string => typeof x === "string") : [];
+    const units = await unitClient(g).$queryRaw<{ id: string; sortKey: string }[]>`
+      SELECT u."id", u."sortKey" FROM "TripUnit" u
+      WHERE u."tenantId" = ${g.tenantId} AND u."unitId" = ${g.unitId} AND u."departureId" = ${d.id}
+        AND (u."cabinId" = ANY(${whole}::text[]) OR u."cabinId" IN (SELECT x."cabinId" FROM "TripUnit" x WHERE x."tenantId" = ${g.tenantId} AND x."unitId" = ${g.unitId} AND x."departureId" = ${d.id} AND x."id" = ANY(${extra}::text[])))
+      ORDER BY u."sortKey", u."id"`;
+    if (!units.length) return [];
+    await optionalPolicies(g, [d], pc.c.clock.now, true);
+    return [{ layer: "1a", table: "TripDeparture", id: d.id, sortKey: d.id }, ...units.map((u) => ({ layer: "1c" as const, table: "TripUnit", id: u.id, sortKey: `${d.id}|${u.sortKey}|${u.id}` }))];
+  }
   await optionalPolicies(g, [d], pc.c.clock.now, true);
   return [{ layer: "1a", table: "TripDeparture", id: d.id, sortKey: d.id }];
 }

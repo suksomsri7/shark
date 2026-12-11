@@ -11,7 +11,7 @@ import { z } from "zod";
 import { tenantDb } from "@/lib/core/db";
 import type { DueSpec, LineRequest, Money, Quote, QuoteLine, QuoteRequest, SellCtx, SellResult } from "@/lib/core/sellable";
 import { defaultFor, getDef, resolveSettings, snapshotPolicy, type PolicySnapshot } from "@/lib/core/settings";
-import { minorToSatang } from "./money-math";
+import { minorToSatang, mulDivHalfUp } from "./money-math";
 import {
   REASON_TH,
   TRIP_DEFAULT_TZ,
@@ -25,6 +25,7 @@ import {
   type TripPricingInput,
 } from "./pricing-core";
 import { SnapshotKeyMissing, toTripsSnapshot, type SnapshotFlags, type TripsBookingSnapshot } from "./snapshot";
+import { berthChannelOpen, hasBerthFields, resolveLineBerths, type LineBerths } from "./liveaboard/berths"; // TRIPS L1.4a1b ▸ ตัวแก้เตียงของบรรทัด (§3.2) ◂
 
 // ═══════════════ port (ฉีดได้ · คืนตัวยกเลิกลงทะเบียน) ═══════════════
 export type AgencyPricingQuery = { agentAccountId?: string; linkId?: string; productId: string; departureId: string; travelDate: string; at: Date; currency?: string /* สกุลของการจอง (A1.3a Z1) */ };
@@ -102,7 +103,14 @@ export type TripQuoteOpts = QuoteLineOpts;
  */
 const HOLD_KEY = "trips.sell.holdMinutes";
 const EXTRA_KEYS = ["trips.price.manualOverrideApprovalPct", "trips.price.costWarnMarginPct", HOLD_KEY];
-type Loaded = { input: TripPricingInput; tripsPolicy: PolicySnapshot };
+type Loaded = { input: TripPricingInput; tripsPolicy: PolicySnapshot; berths?: LineBerths };
+// TRIPS L1.4a1b ▸ ข้อความไทยของเหตุเตียงที่ตัวคิดราคาคืน (ใบ L1.4 §3.9) ◂
+const BERTH_TH: Record<string, string> = {
+  BERTH_CHANNEL_CLOSED: "ทริปที่ขายเป็นเตียงเปิดจองได้เฉพาะพนักงานที่หน้าร้านในตอนนี้",
+  BERTH_REQUIRED: "ทริปนี้ขายเป็นเตียงตามผังเรือ — เลือกห้องที่จะจองก่อน",
+  BERTH_PAX_MISMATCH: "จำนวนผู้เดินทาง (ไม่นับทารก) ต้องเท่ากับจำนวนเตียงของห้องที่เลือก — ขายพักเดี่ยวใช้การแก้ราคา",
+  MULTI_CABIN_SEPARATE_BOOKINGS: "ห้องต่างประเภทในทริปเดียวกันจะแยกเป็นการจองละประเภท — ค่าธรรมเนียมต่อการจองคิดซ้ำและส่วนลดกลุ่มอาจไม่ได้",
+};
 
 const ymdOf = (d: Date) => d.toISOString().slice(0, 10);
 const isRec = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -151,6 +159,14 @@ async function loadAll(ctx: SellCtx, line: LineRequest, opts?: QuoteLineOpts): P
     select: { id: true, localDate: true, startsAt: true, optionId: true, capacity: true, sold: true, held: true, reserved: true, minPax: true, deckPlanVersionId: true },
   });
   if (!dep) return fail("NOT_FOUND", NOT_FOUND_TH);
+  // TRIPS L1.4a1b ▸ บรรทัดเตียง (§3.2 · a1b-m1): หลังด่านสินค้า (DRAFT ของผู้ไม่ใช่พนักงาน ⇒ NOT_FOUND ก่อน) → ช่องทาง STAFF+COUNTER → ตัวแก้เตียง ◂
+  let berths: LineBerths | undefined;
+  if (hasBerthFields(L)) {
+    if (!berthChannelOpen(actor, c.data.channel)) return fail("SLOT_CLOSED", BERTH_TH.BERTH_CHANNEL_CLOSED, { reason: "BERTH_CHANNEL_CLOSED" });
+    const rb = await resolveLineBerths({ tenantId, unitId }, { id: dep.id, deckPlanVersionId: dep.deckPlanVersionId }, L);
+    if (!rb.ok) return fail(rb.code, rb.messageTh, rb.details);
+    berths = rb.value;
+  }
   if (L.optionId !== undefined && dep.optionId !== null && L.optionId !== dep.optionId) return fail("VALIDATION", "ตัวเลือกไม่ตรงกับรอบที่เลือก");
   const option = dep.optionId ? await db.tripOption.findFirst({ where: { id: dep.optionId, productId: product.id }, select: { nights: true } }) : null;
   const nights = option?.nights ?? 0;
@@ -192,6 +208,12 @@ async function loadAll(ctx: SellCtx, line: LineRequest, opts?: QuoteLineOpts): P
     resolveSettings({ tenantId }, EXTRA_KEYS, refs, now),
   ]);
   if (L.pickupZoneId && !zone) return fail("NOT_FOUND", NOT_FOUND_TH);
+  // TRIPS L1.4a1b ▸ nPax (ประเภทคน countsCapacity ของสินค้า · ทารกไม่กินเตียง) ต้อง = nBeds (ไม่มีพักเดี่ยว · มติ 2) ◂
+  if (berths) {
+    const counts = new Set(paxTypes.filter((p) => p.countsCapacity).map((p) => p.id));
+    const nPax = L.pax.reduce((n, x) => n + (counts.has(x.paxTypeId) ? x.qty : 0), 0);
+    if (nPax !== berths.nBeds) return fail("VALIDATION", BERTH_TH.BERTH_PAX_MISMATCH, { reason: "BERTH_PAX_MISMATCH", nBeds: berths.nBeds, nPax });
+  }
   let tripsPolicy: PolicySnapshot;
   try {
     tripsPolicy = await snapshotPolicy({ tenantId }, "trips.booking", refs, now);
@@ -279,6 +301,7 @@ async function loadAll(ctx: SellCtx, line: LineRequest, opts?: QuoteLineOpts): P
     })),
     promoCode: L.promoCode ?? null,
     promoProviders: [],
+    ...(berths ? { cabinTypeId: berths.cabinTypeId } : {}), // TRIPS L1.4a1b ▸ ราคาเคบินจากเตียง (§3.3 · ไม่มีเตียง ⇒ ไม่มีคีย์) ◂
     agency,
     agentDiscountSatang: ov.agentDiscountSatang ?? 0,
     overrides: ov.overrides ?? [],
@@ -299,7 +322,7 @@ async function loadAll(ctx: SellCtx, line: LineRequest, opts?: QuoteLineOpts): P
       }
     }
   }
-  return { ok: true, value: { input, tripsPolicy } };
+  return { ok: true, value: { input, tripsPolicy, ...(berths ? { berths } : {}) } };
 }
 
 /** ขั้นต่ำตามประกาศ ณ วันจอง = T20 ของแม่แบบ DIVE_SHOP (ใช้แสดง W01 · ไม่ใช่ตารางที่ใช้คืนเงิน) */
@@ -317,6 +340,8 @@ function minimumLadder(): CancelStepBp[] | null {
 async function priceOf(ctx: SellCtx, line: LineRequest, opts?: QuoteLineOpts): Promise<SellResult<Loaded & { priced: PricedQuote }>> {
   const li = await loadAll(ctx, line, opts);
   if (!li.ok) return li;
+  // TRIPS L1.4a1b ▸ รอบเตียง + บรรทัดไม่มีเตียง ⇒ BERTH_REQUIRED (แถวรอบที่โหลดแล้ว · ไม่มีคำสั่งเพิ่ม · ไม่อยู่ใน loadPricingInput — แผงราคารอบ) ◂
+  if (li.value.input.departure.deckPlanVersionId && li.value.input.cabinTypeId === undefined) return fail("VALIDATION", BERTH_TH.BERTH_REQUIRED, { reason: "BERTH_REQUIRED" });
   const r = resolveTripPrice(li.value.input);
   if (!r.ok) return r;
   return { ok: true, value: { ...li.value, priced: { ...r.value, cancelMinimumLadder: minimumLadder() } } };
@@ -344,6 +369,95 @@ export type TripQuoteLine = QuoteLine & { cancelLadder: CancelStepBp[]; paymentS
  * แต่ละบรรทัดคืน `fingerprint` (sha256) — T0.6 ส่งค่านี้ให้ buildTripBookingSnapshot ตอนยืนยัน
  */
 export async function quoteTrips(ctx: SellCtx, req: QuoteRequest, opts?: QuoteLineOpts): Promise<SellResult<Quote>> {
+  const r = await quoteTripsDetailed(ctx, req, opts);
+  return r.ok ? { ok: true, value: r.value.quote } : r;
+}
+
+// ═══════════════ TRIPS L1.4a1b ▸ หลายประเภทเคบินในรอบเดียว (§3.8 · A1B-M1) ◂ ═══════════════
+/** ผลกระทบของการแยกเป็นหลายการจอง (SN-2 ของ qc-trips-l1.4a1b) — ยอดจากบรรทัดของใบเสนอที่คิดแล้ว · กฎกลุ่มที่หาย = ประมาณ (estimated) */
+export type SplitImpacts = {
+  bookings: number;
+  repeatedFees: { extraId: string; name: string; basis: string; perBookingMinor: number; extraBookings: number; repeatedMinor: number }[];
+  groupRulesLost: { ruleId: string; kind: string; estimatedLostMinor: number; estimated: true }[];
+  promoSingleBooking: boolean;
+};
+/** บรรทัดของใบเสนอพร้อมผลตัวแก้เตียง (ให้บริการการจองใช้ชุดเตียง/ประเภทเคบินที่คิดราคาจริง · A1B-B1) */
+export type DetailedLine = { berths: LineBerths | null; payableSatang: number };
+export type DetailedQuote = { quote: Quote & { splitImpacts?: SplitImpacts }; lines: DetailedLine[]; splitImpacts: SplitImpacts | null };
+type PricedLine = { line: LineRequest; input: TripPricingInput; priced: PricedQuote; berths: LineBerths | null };
+const REPEAT_BASES: ReadonlySet<string> = new Set(["PER_BOOKING", "PER_DAY", "PER_BOAT_NIGHT"]);
+const GROUP_KINDS: ReadonlySet<string> = new Set(["GROUP_TIER", "FREE_LEADER"]);
+const seatSum = (p: PricedQuote) => p.items.filter((i) => i.kind === "SEAT").reduce((n, i) => n + i.amountSatang, 0);
+const paxSum = (pax: readonly { qty: number }[]) => pax.reduce((n, x) => n + x.qty, 0);
+const priceSeats = (input: TripPricingInput): number | null => {
+  const r = resolveTripPrice(input);
+  return r.ok ? seatSum(r.value) : null;
+};
+/**
+ * รอบที่มีบรรทัดเตียง > 1 ประเภทเคบิน ⇒ ผลกระทบ (ไม่มี ⇒ null) — ไม่อ่านฐาน · ไม่มีสูตรเงินใหม่:
+ * repeatedFees = บรรทัด EXTRA ของเสริมบังคับฐานต่อการจอง (ไม่ใช่ราคาต่อประเภทคน) ที่คิดแล้วในใบเสนอ · groupRulesLost = เรียก resolveTripPrice เดิมบนอินพุตสมมติ
+ * (จำนวนคน = Σ ของรอบ) เทียบส่วนลดต่อคนของที่นั่ง × จำนวนคนของบรรทัด (ป้าย estimated · มติรอบ 4 "จุดที่ทำตามถ้อยคำไม่ได้")
+ */
+function splitImpactsOf(rows: readonly PricedLine[]): SplitImpacts | null {
+  const byDep = new Map<string, PricedLine[]>();
+  for (const x of rows) if (x.berths) byDep.set(x.input.departure.id, [...(byDep.get(x.input.departure.id) ?? []), x]);
+  const flagged = [...byDep.entries()].filter(([, ls]) => new Set(ls.map((l) => l.berths?.cabinTypeId)).size > 1).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+  if (!flagged.length) return null;
+  const fees = new Map<string, SplitImpacts["repeatedFees"][number]>();
+  const lost = new Map<string, SplitImpacts["groupRulesLost"][number]>();
+  let bookings = 0;
+  let promo = false;
+  for (const [, ls] of flagged) {
+    bookings += ls.length;
+    if (ls.some((l) => typeof (l.line as { promoCode?: unknown }).promoCode === "string")) promo = true;
+    for (const e of ls[0].input.extras) {
+      if (!e.mandatory || !REPEAT_BASES.has(e.basis) || e.paxPrices) continue;
+      const amounts = ls.map((l) => l.priced.items.find((i) => i.itemRef === `extra:${e.id}`)?.amountSatang).filter((a): a is number => typeof a === "number");
+      if (amounts.length < 2) continue;
+      const cur = fees.get(e.id);
+      const rep = amounts.slice(1).reduce((n, a) => n + a, 0);
+      if (cur) fees.set(e.id, { ...cur, extraBookings: cur.extraBookings + amounts.length - 1, repeatedMinor: cur.repeatedMinor + rep });
+      else fees.set(e.id, { extraId: e.id, name: e.label, basis: e.basis, perBookingMinor: amounts[0], extraBookings: amounts.length - 1, repeatedMinor: rep });
+    }
+    // Σ คนของรอบ (ตามประเภทคน) — อินพุตสมมติของทุกบรรทัด
+    const merged = new Map<string, number>();
+    for (const l of ls) for (const x of l.input.pax) merged.set(x.paxTypeId, (merged.get(x.paxTypeId) ?? 0) + x.qty);
+    const mergedPax = [...merged.entries()].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([paxTypeId, qty]) => ({ paxTypeId, qty }));
+    const total = paxSum(mergedPax);
+    const groupRules = ls[0].input.rules.filter((r) => GROUP_KINDS.has(r.kind) && r.active);
+    for (const rule of groupRules) {
+      const others = (inp: TripPricingInput) => inp.rules.filter((r) => !GROUP_KINDS.has(r.kind));
+      // MJ-1 (รอบแก้): คิดต่อบรรทัด = max(0, ส่วนลดถ้ารวมทั้งรอบ (ปันตามจำนวนคนของบรรทัด) − ส่วนลดจริงของบรรทัด) — resolveTripPrice เดิมบนอินพุตสมมติ
+      let est = 0;
+      for (const l of ls) {
+        const base = priceSeats({ ...l.input, pax: mergedPax, rules: others(l.input) });
+        const hyp = priceSeats({ ...l.input, pax: mergedPax, rules: [...others(l.input), rule] });
+        const without = priceSeats({ ...l.input, rules: others(l.input) });
+        const withR = priceSeats({ ...l.input, rules: [...others(l.input), rule] });
+        if (base === null || hyp === null || without === null || withR === null || total <= 0) continue;
+        const hypLine = mulDivHalfUp(base - hyp, paxSum(l.input.pax), total); // ปัดครึ่งขึ้นแบบแกน (money-math · t0.5 S-6)
+        est += Math.max(0, hypLine - (without - withR));
+      }
+      if (est <= 0) continue;
+      const cur = lost.get(rule.id);
+      lost.set(rule.id, { ruleId: rule.id, kind: rule.kind, estimatedLostMinor: (cur?.estimatedLostMinor ?? 0) + est, estimated: true });
+    }
+  }
+  const cmpS = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+  return {
+    bookings,
+    repeatedFees: [...fees.values()].sort((a, b) => cmpS(a.extraId, b.extraId)),
+    groupRulesLost: [...lost.values()].sort((a, b) => cmpS(a.ruleId, b.ruleId)),
+    promoSingleBooking: promo,
+  };
+}
+/** ผลกระทบที่ต้องให้ผู้เรียกรับทราบ (acceptSplit) — มีสิ่งที่คิดซ้ำ/หาย/ใช้ได้ครั้งเดียวจริง */
+export function splitNeedsAck(s: SplitImpacts | null | undefined): s is SplitImpacts {
+  return !!s && (s.repeatedFees.length > 0 || s.groupRulesLost.length > 0 || s.promoSingleBooking);
+}
+
+/** quoteTrips + ผลตัวแก้เตียงต่อบรรทัด + ยอดต่อบรรทัด (ทางเดียวกันทุกคำสั่ง · บรรทัดทัวร์ไม่มีคำสั่งเพิ่ม) */
+export async function quoteTripsDetailed(ctx: SellCtx, req: QuoteRequest, opts?: QuoteLineOpts): Promise<SellResult<DetailedQuote>> {
   const r = REQ.safeParse(req);
   if (!r.success) return fail("VALIDATION", "คำขอราคาต้องมีอย่างน้อย 1 บรรทัด", { reason: "INVALID_INPUT" });
   if (r.data.agentDiscountSatang && r.data.lines.length > 1) return fail("VALIDATION", REASON_TH.AGENT_DISCOUNT_SINGLE_LINE, { reason: "AGENT_DISCOUNT_SINGLE_LINE" });
@@ -357,6 +471,7 @@ export async function quoteTrips(ctx: SellCtx, req: QuoteRequest, opts?: QuoteLi
   let hold = 0;
   let fx: Quote["fx"] = null;
   let currency = "THB";
+  const pricedLines: PricedLine[] = [];
   for (let i = 0; i < r.data.lines.length; i++) {
     const lineOpts: QuoteLineOpts = {
       ...(opts ?? {}),
@@ -366,6 +481,7 @@ export async function quoteTrips(ctx: SellCtx, req: QuoteRequest, opts?: QuoteLi
     const pr = await priceOf(ctx, r.data.lines[i] as LineRequest, lineOpts);
     if (!pr.ok) return pr;
     const { input: inp, priced: v } = pr.value;
+    pricedLines.push({ line: r.data.lines[i] as LineRequest, input: inp, priced: v, berths: pr.value.berths ?? null });
     if (i === 0) {
       currency = v.currency;
       const hm = inp.policy[HOLD_KEY];
@@ -440,7 +556,17 @@ export async function quoteTrips(ctx: SellCtx, req: QuoteRequest, opts?: QuoteLi
     warnings,
     expiresAt: new Date(now.getTime() + hold * 60_000).toISOString(),
   };
-  return { ok: true, value: quote };
+  // TRIPS L1.4a1b ▸ หลายประเภทเคบินในรอบเดียว ⇒ คำเตือน + splitImpacts (§3.8) ◂
+  const split = splitImpactsOf(pricedLines);
+  if (split) warnings.push({ code: "MULTI_CABIN_SEPARATE_BOOKINGS", messageTh: BERTH_TH.MULTI_CABIN_SEPARATE_BOOKINGS });
+  return {
+    ok: true,
+    value: {
+      quote: split ? { ...quote, splitImpacts: split } : quote,
+      lines: pricedLines.map((x) => ({ berths: x.berths, payableSatang: x.priced.totals.payableSatang })),
+      splitImpacts: split,
+    },
+  };
 }
 
 // ═══════════════ snapshot การจอง (T0.6 เป็นผู้เขียนลง TripBooking) ═══════════════
