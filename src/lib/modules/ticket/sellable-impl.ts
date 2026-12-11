@@ -139,11 +139,18 @@ const isPublic = (c: C) => c.actor.kind === "PUBLIC";
 const db = (g: Gate) => tenantDb(g);
 const raw = (g: Gate) => db(g) as unknown as Tx;
 const TX_OPTS = { maxWait: 20_000, timeout: 60_000 } as const;
+/** ธุรกรรมของเส้น sellable: lock_timeout 5s ต่อธุรกรรม (รอบแก้ MINOR-3) · ไม่ส่ง isolationLevel */
 async function inTx<T>(g: Gate, fn: (tx: Tx) => Promise<T>): Promise<T> {
-  return db(g).$transaction((tx) => fn(tx as unknown as Tx), TX_OPTS);
+  return db(g).$transaction(async (tx) => {
+    await (tx as unknown as Tx).$executeRaw`SET LOCAL lock_timeout = '5s'`;
+    return fn(tx as unknown as Tx);
+  }, TX_OPTS);
 }
+/** 55P03 (รอล็อกเกิน lock_timeout) ⇒ BUSY (ลองใหม่ได้ · CC §D.5) */
+const isLockTimeout = (e: unknown) => !!e && typeof e === "object" && /55P03|lock timeout/i.test(`${String((e as { code?: unknown }).code ?? "")} ${String((e as { message?: unknown }).message ?? "")} ${JSON.stringify((e as { meta?: unknown }).meta ?? "")}`);
 function abortToFail(e: unknown): Fail | null {
   if (e instanceof CapacityAbort) return fail(e.code, e.details);
+  if (isLockTimeout(e)) return fail("BUSY");
   return null;
 }
 function canonical(v: unknown): unknown {
@@ -457,7 +464,8 @@ async function confirm(ctx: unknown, req: ConfirmRequest): Promise<SellResult<Bo
   if (b.quote.quoteId !== p.data.quoteId) return fail("PRICE_CHANGED", { quote: b.quote });
   const pl = b.priced[0];
   const total = b.quote.totals.payable.satang;
-  const dues: DueSpec[] = [{ seq: 1, kind: "FULL", amount: { satang: total, currency: "THB" }, dueAt: addMin(c.now, pl.pol.holdMinutes).toISOString() }]; // OC-12
+  // OC-12: dueAt = now ของ confirm + K1 — รอบแก้ MINOR-2 (dueAt = hold.expiresAt) ขัดข้อสอบ S-10 r2 :1200 ⇒ คงเดิม รอผู้คุมตัดสิน (wo-notes)
+  const dues: DueSpec[] = [{ seq: 1, kind: "FULL", amount: { satang: total, currency: "THB" }, dueAt: addMin(c.now, pl.pol.holdMinutes).toISOString() }];
   const refs = { unitId: c.g.unitId, productId: pl.event.id, slotId: pl.session.id };
   const policy = await snapshotPolicy({ tenantId: c.g.tenantId }, TICKET_SNAPSHOT_KIND, { unitId: c.g.unitId, productId: pl.event.id, departureId: pl.session.id }, c.now);
   const snapshot = buildTicketSnapshot({ at: c.now, refs, policy, lines: pl.items, dues, warnings: b.quote.warnings.map((w) => w.code) });

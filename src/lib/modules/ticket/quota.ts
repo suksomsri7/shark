@@ -111,11 +111,12 @@ const QUOTA_COLS = Prisma.raw(`"id", "sessionId", "ticketTypeId", "channel", "qu
 /**
  * แถว (type,"*") ที่ยังไม่มีของรอบนี้ ⇒ สร้างจาก TicketType.quota + ตัวนับ I-1 (ห้ามตีความว่าไม่จำกัด · ตรวจ B-3) · ต้องถือ 1a ของรอบแล้ว
  * คืนชุดประเภทที่เพิ่งสร้างแถว (ผู้เรียกซิงก์สำเนาหลังล็อก 1b′)
+ * ตัวนับ I-1 ของแถวที่สร้างบวกเข้า TicketSession.sold/held ในธุรกรรมเดียวกัน (I-1: รอบ = Σ แถว (type,"*") · รอบเพิ่งสร้างหรือมีอยู่แล้วก็ตาม · รอบวิจารณ์ MINOR-1)
  */
 export async function ensureStarRowsTx(tx: Tx, g: Gate, sessionId: string, typeIds: readonly string[]): Promise<Set<string>> {
   const ids = [...new Set(typeIds)].sort();
   if (!ids.length) return new Set();
-  const made = await tx.$queryRaw<{ ticketTypeId: string }[]>`
+  const made = await tx.$queryRaw<{ ticketTypeId: string; sold: number; held: number }[]>`
     INSERT INTO "TicketChannelQuota" ("id", "tenantId", "unitId", "sessionId", "ticketTypeId", "channel", "quota", "sold", "held", "createdAt", "updatedAt")
     SELECT 'tkq_' || md5(s."id" || '|' || t."id"), t."tenantId", t."unitId", s."id", t."id", '*', t."quota", i."sold", i."held", now(), now()
       FROM "TicketType" t
@@ -124,7 +125,15 @@ export async function ensureStarRowsTx(tx: Tx, g: Gate, sessionId: string, typeI
      WHERE t."id" = ANY(${ids}::text[]) AND t."tenantId" = ${g.tenantId} AND t."unitId" = ${g.unitId}
        AND NOT EXISTS (SELECT 1 FROM "TicketChannelQuota" q WHERE q."sessionId" = s."id" AND q."ticketTypeId" = t."id" AND q."channel" = '*' AND q."tenantId" = t."tenantId")
     ON CONFLICT DO NOTHING
-    RETURNING "ticketTypeId"`;
+    RETURNING "ticketTypeId", "sold", "held"`;
+  const sold = made.reduce((a, r) => a + Number(r.sold), 0);
+  const held = made.reduce((a, r) => a + Number(r.held), 0);
+  if (sold > 0 || held > 0) {
+    const upd = await tx.$queryRaw<{ id: string }[]>`
+      UPDATE "TicketSession" SET "sold" = "sold" + ${sold}, "held" = "held" + ${held}, "version" = "version" + 1, "updatedAt" = now()
+       WHERE "id" = ${sessionId} AND "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId} RETURNING "id"`;
+    if (!upd.length) throw new CapacityAbort("STATE_CONFLICT", "SESSION");
+  }
   return new Set(made.map((r) => r.ticketTypeId));
 }
 
@@ -389,7 +398,7 @@ export async function cancelOrderInTx(tx: Tx, g: Gate, orderId: string, opts: { 
   // ── 1a ──
   const sessionIds = [...new Set([...adm.rows.map((r) => r.sessionId).filter((s): s is string => !!s), ...(hold ? [hold.sessionId] : [])])].sort();
   await lockSessionsTx(tx, g, sessionIds);
-  // อ่านซ้ำหลังได้ล็อกรอบ (ผู้ยกเลิก/ตัวกวาดทุกตัวถือ 1a ก่อนเปลี่ยนสถานะ ⇒ สถานะนี้นิ่งจนจบธุรกรรม · เว้น markPaid ที่เปลี่ยน PENDING → PAID ได้)
+  // อ่านซ้ำหลังได้ล็อกรอบ (ผู้ยกเลิก/ตัวกวาดทุกตัวถือ 1a ก่อนเปลี่ยนสถานะ) — ใช้ออกเร็วเท่านั้น · สถานะที่ตัดสินจริงอ่านด้วย FOR UPDATE ที่ 2b ข้างล่าง (markPaid ไม่ถือ 1a)
   const now = await orderHeadTx(tx, g, orderId);
   if (!now || now.status === "CANCELLED") return { cancelled: false, wasPaid: false, status: now?.status ?? null };
   if (opts.onlyPending && now.status !== "PENDING") return { cancelled: false, wasPaid: false, status: now.status };
@@ -410,13 +419,27 @@ export async function cancelOrderInTx(tx: Tx, g: Gate, orderId: string, opts: { 
   await lockTypesTx(tx, g, typeIds);
   if (created.size) await copyResyncTx(tx, g, [...created]);
 
-  // ── 2a ──
+  // ── 2a ── (CAS hold ก่อน · ลำดับล็อก 2a → 2b)
   const released = hold
     ? await tx.$queryRaw<{ id: string; sessionId: string; lines: unknown }[]>`
         UPDATE "TicketHold" SET "status" = 'RELEASED', "releasedReason" = ${opts.reason}, "updatedAt" = now()
          WHERE "id" = ${hold.id} AND "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId} AND "status" = 'ACTIVE'
         RETURNING "id", "sessionId", "lines"`
     : [];
+  // ── 2b ── ล็อกแถวออเดอร์แล้วอ่านสถานะ (รอบแก้ MAJOR-1): markPaid ไม่ถือ 1a จึงเปลี่ยน PENDING → PAID ได้ระหว่างที่เส้นนี้รอ 1b′ ·
+  //   สถานะที่ใช้ตัดสิน (wasPaid · onlyPending) มาจากแถวที่ล็อกแล้วเท่านั้น — markPaid ที่มาหลังจากนี้รอจน commit แล้วพบ CANCELLED (ไม่ทำอะไร)
+  //   ก่อนเขียนตัวนับใด ๆ (ตัวนับแถว 1a/1b ที่ล็อกไว้แล้ว — การ UPDATE ภายหลังไม่ใช่การขอล็อกใหม่ · CC §D.1)
+  const lockedOrder = await tx.$queryRaw<{ status: string }[]>`
+    SELECT "status"::text AS "status" FROM "TicketOrder" WHERE "id" = ${orderId} AND "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId} FOR UPDATE`;
+  const status = lockedOrder[0]?.status ?? null;
+  if (!status || status === "CANCELLED") {
+    if (released[0]) throw new CapacityAbort("STATE_CONFLICT", "ORDER"); // ปล่อย hold แล้วแต่ออเดอร์หาย/ยกเลิกไปแล้ว = ข้อมูลไม่คงที่ ⇒ ย้อนทั้งหมด
+    return { cancelled: false, wasPaid: false, status };
+  }
+  if (opts.onlyPending && status !== "PENDING") {
+    if (released[0]) throw new CapacityAbort("REQUIRES_APPROVAL", "ORDER"); // ย้อนการปล่อย hold (sellable ⇒ REQUIRES_APPROVAL)
+    return { cancelled: false, wasPaid: false, status };
+  }
   if (released[0]) {
     const s = released[0].sessionId;
     await applyHoldLinesTx(tx, g, s, rowsBySession.get(s) ?? [], holdLinesOf(released[0].lines), "RELEASE");
@@ -438,14 +461,14 @@ export async function cancelOrderInTx(tx: Tx, g: Gate, orderId: string, opts: { 
     }
   }
 
-  // ── 2b ──
+  // ── 2b (แถวล็อกแล้ว) ──
   const claim = await tx.ticketOrder.updateMany({
     where: { id: orderId, tenantId: g.tenantId, unitId: g.unitId, status: opts.onlyPending ? "PENDING" : { not: "CANCELLED" } },
     data: { status: "CANCELLED", cancelledAt: opts.now },
   });
   if (claim.count === 0) throw new CapacityAbort("STATE_CONFLICT", "ORDER");
   await tx.ticketAdmission.updateMany({ where: { orderId, tenantId: g.tenantId, unitId: g.unitId, status: { not: "VOID" } }, data: { status: "VOID" } });
-  return { cancelled: true, wasPaid: now.status === "PAID", status: "CANCELLED" };
+  return { cancelled: true, wasPaid: status === "PAID", status: "CANCELLED" };
 }
 
 // ═══════════════════════ ตัวกวาดที่ถือหมดเวลา ต่อรอบ (มติ 2.9 BLOCKER-2) ═══════════════════════

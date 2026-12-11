@@ -42,7 +42,10 @@ export async function expireHolds(client: unknown, now: Date, opts?: ExpireHolds
       if (stopped(opts)) break;
       const g = { tenantId: grp.tenantId, unitId: grp.unitId };
       try {
-        const r = (await db.$transaction((tx) => expireSessionHoldsTx(tx, g, grp.sessionId, grp.ids, now), TX_OPTS)) as Awaited<ReturnType<typeof expireSessionHoldsTx>>;
+        const r = (await db.$transaction(async (tx) => {
+          await tx.$executeRaw`SET LOCAL lock_timeout = '5s'`; // รอบแก้ MINOR-3 · ล้ม = failed ของรอบนี้ (รอบงานหน้าลองใหม่)
+          return expireSessionHoldsTx(tx, g, grp.sessionId, grp.ids, now);
+        }, TX_OPTS)) as Awaited<ReturnType<typeof expireSessionHoldsTx>>;
         out.sessions++;
         out.expired += r.expired;
         out.cancelledOrders += r.cancelledOrders;

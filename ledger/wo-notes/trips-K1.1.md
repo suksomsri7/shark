@@ -49,3 +49,9 @@
 - cancelOrderInTx อ่านออเดอร์/ตั๋ว/hold แบบไม่ล็อกเพื่อรู้ชุดรอบ แล้วอ่านซ้ำหลังล็อก 1a — ถ้ารอบของออเดอร์เปลี่ยนระหว่างนั้น (MOVE · K1.4) ยังไม่มีการตรวจชุดแถวเปลี่ยน/BUSY (K1.1 ไม่มีเส้นย้ายรอบ)
 - markPaid ไม่ถือ 1a: สถานะ PENDING→PAID เปลี่ยนได้ระหว่าง cancelOrder ถือล็อก — cancelOrder อ่านสถานะซ้ำหลังล็อก (wasPaid) และ claim ด้วย CAS `status <> CANCELLED` ⇒ ถ้า markPaid commit หลังอ่านซ้ำแต่ก่อน claim จะยกเลิกออเดอร์ที่เพิ่ง PAID โดย wasPaid = false (ไม่ void บิล POS) — **เหมือนพฤติกรรมเดิม** (เดิมอ่านก่อน claim เช่นกัน · markPaid มี MA7 ตรวจซ้ำแล้ว void บิลเอง)
 - ตัวกวาดใช้ `client.$transaction` ต่อรอบ · ถ้า pool เต็มจะล้มเป็น failed ของรอบนั้น (รอบหน้าลองใหม่)
+
+## รอบแก้เดียว (ผู้คุม · ข้อสอบ r2 c4403ca42 · 129 ข้อ)
+- **MAJOR-1 (R2-7)** `quota.ts cancelOrderInTx`: อ่านสถานะออเดอร์ด้วย `FOR UPDATE` แล้วใช้ wasPaid/onlyPending จากผลนั้น — **วางหลัง 2a (CAS hold) ก่อนเขียนตัวนับใด ๆ** ไม่ใช่ก่อน 2a ตามคำสั่ง เพราะล็อกแถวออเดอร์ (2b) ก่อน hold (2a) ขัดลำดับ §D.5 · ออเดอร์ไม่มี hold = อ่านทันทีหลัง 1b′ (ตรงคำสั่ง) · มี hold แล้วสถานะไม่ผ่าน (PAID + onlyPending / CANCELLED) ⇒ throw ย้อนการปล่อย hold (REQUIRES_APPROVAL / STATE_CONFLICT) · R2-7 ได้ CANCELLED + บิล VOIDED + ตัวนับ 0
+- **MINOR-1 (R2-2 R2-3)** `ensureStarRowsTx`: บวก sold/held ของแถวที่สร้าง (RETURNING) เข้า `TicketSession` คำสั่งเดียว (ทั้งรอบเพิ่งสร้างและรอบเดิม)
+- **MINOR-2 ไม่ได้ทำ** — `dueAt = hold.expiresAt` ขัดข้อสอบ S-10 r2 :1200 (`dueAt = now ของ confirm + K1` · OC-12) ลองแล้ว S-10 แดงและลาก S-11 S-12 S-13 T-3 แดงตาม ⇒ คงค่าเดิม รอผู้คุมตัดสิน (ORACLE-EDIT S-10/OC-12 หรือถอน MINOR-2) · โค้ดที่ต้องแก้ = บรรทัดเดียว `sellable-impl.ts` confirm `dues[0].dueAt`
+- **MINOR-3** `SET LOCAL lock_timeout = '5s'` ต้นธุรกรรมของเส้น sellable (`inTx`: hold · confirm · cancel) และธุรกรรมต่อรอบของตัวกวาด (`jobs.ts`) · เพิ่มเอง: 55P03 ในเส้น sellable ⇒ `BUSY` (ไม่ throw ตาม CC §C ข้อ 5) · ตัวกวาด ⇒ failed ของรอบนั้น
