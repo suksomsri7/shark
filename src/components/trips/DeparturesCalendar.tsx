@@ -59,6 +59,7 @@ export default function DeparturesCalendar({ vm, base, q }: Props) {
 
 function CalendarInner({ vm, base, q }: Props) {
   const t = useTranslations("trips");
+  const berthIds = useContext(BerthIds);
   const D = useDepDates();
   return (
     <section data-testid="trips-cal" className="flex min-w-0 flex-col gap-3 rounded-2xl border border-[color:var(--color-line)] bg-[color:var(--color-surface)] p-3">
@@ -87,12 +88,12 @@ function CalendarInner({ vm, base, q }: Props) {
             .join(" · ")}
         </p>
       ) : null}
-      {vm.view !== "trips" && vm.products.length > 0 ? <Legend /> : null}
+      {vm.view !== "trips" && vm.products.length > 0 ? <Legend berth={vm.view === "month" && vm.cells.some((c) => berthIds.has(c.departureId) && SALE_STATES.has(c.state))} /> : null}
     </section>
   );
 }
 
-function Legend() {
+function Legend({ berth }: { berth: boolean }) {
   const t = useTranslations("trips");
   const item = "inline-flex items-center gap-2";
   const sw = "inline-block h-4 w-6 shrink-0 rounded";
@@ -115,6 +116,7 @@ function Legend() {
         <span aria-hidden="true" className={`${sw} border border-[color:var(--color-line)] bg-[color:var(--color-surface-2)]`} />
         {t("departures.legend.past")}
       </span>
+      {berth ? <span className={item}>{t("lvb.cal.legend")}</span> : null}
     </div>
   );
 }

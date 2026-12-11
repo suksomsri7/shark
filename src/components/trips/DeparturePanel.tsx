@@ -107,11 +107,7 @@ export function DeparturePanel({ unitSlug, vm, base, q, resources, openDecide }:
           {D.short(d.localDate)} · {title}
         </h2>
         <div className="flex shrink-0 items-center gap-2">
-          {berthMode && saleState ? (
-            <span data-testid="trips-dep-status" data-status={d.state} data-berth="1" className="inline-flex items-center rounded-md border-2 border-[color:var(--color-ink)] px-2 py-0.5 text-sm font-bold text-[color:var(--color-ink)]">
-              <span data-testid="trips-dep-notonsale">{t("lvb.notOnSale")}</span>
-            </span>
-          ) : isLvb && lvPending && saleState ? null : (
+          {(berthMode || (isLvb && lvPending)) && saleState ? null : (
             <span data-testid="trips-dep-status" data-status={d.state} data-shape={pillShape} className={`inline-flex items-center whitespace-nowrap rounded-md px-2 py-0.5 text-sm ${PILL[pillShape]}`} style={pillShape === "stripes" ? CANCEL_STRIPES : undefined}>
               {t(`departures.state.${d.state}`)}
             </span>
@@ -121,6 +117,12 @@ export function DeparturePanel({ unitSlug, vm, base, q, resources, openDecide }:
           </Link>
         </div>
       </div>
+      {/* รอบเตียง: ป้ายยังเปิดขายไม่ได้อยู่บรรทัดของตัวเองใต้ชื่อ (ไม่บีบชื่อรอบ) */}
+      {berthMode && saleState ? (
+        <span data-testid="trips-dep-status" data-status={d.state} data-berth="1" className="inline-flex w-fit max-w-full items-center rounded-md border-2 border-[color:var(--color-ink)] px-2 py-0.5 text-sm font-bold text-[color:var(--color-ink)] [overflow-wrap:anywhere]">
+          <span data-testid="trips-dep-notonsale">{t("lvb.notOnSale")}</span>
+        </span>
+      ) : null}
       <p className="text-sm text-[color:var(--color-ink-soft)] [overflow-wrap:anywhere]">
         {resLine}
         {d.optionName ? ` · ${d.optionName}` : ""}

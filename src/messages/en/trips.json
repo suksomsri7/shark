@@ -5004,7 +5004,8 @@
       }
     },
     "cal": {
-      "short": "Waiting for berth booking"
+      "short": "Waiting for berth booking",
+      "legend": "W. = waiting for berth booking (not on sale yet)"
     },
     "sched": {
       "capFromPlan": "From the deck plan · uses the plan in use ({n} sellable berths) — each trip uses the plan in effect that day",
