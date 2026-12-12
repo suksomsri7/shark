@@ -184,23 +184,7 @@
     "fp-KB"
    ]
   },
-  "PUT /api/mobile/secretary/systems/order": {
-   "order": [
-    "home",
-    "u-q",
-    "s-hr",
-    "s-chat",
-    "s-acc",
-    "s-inv",
-    "s-crm",
-    "s-kb",
-    "s-mem",
-    "s-cp",
-    "s-rw",
-    "fp-KB",
-    "fp-PAGES"
-   ]
-  },
+  "PUT /api/mobile/secretary/systems/order": {},
   "POST /api/mobile/webview-session": {
    "code": "qc-web"
   },
@@ -753,7 +737,7 @@
  },
  "shots": [
   {
-   "name": "v2-2-business",
+   "name": "re-1-bar",
    "route": "/",
    "steps": [
     {
@@ -763,22 +747,52 @@
      "wait": "sec-top-sys-s-chat"
     },
     {
-     "tap": "sec-top-biz"
-    },
-    {
-     "wait": "sec-switch-logout"
-    },
-    {
-     "sleep": 800
+     "sleep": 700
     }
    ],
    "mock": [
-    "/root/mockups/biz-switch-v2/v2.html",
+    "/root/mockups/biz-switch-v2/reorder.html",
+    1
+   ]
+  },
+  {
+   "name": "re-2-edit",
+   "route": "/",
+   "steps": [
+    {
+     "gone": "launch-overlay"
+    },
+    {
+     "wait": "sec-top-sys-s-chat"
+    },
+    {
+     "sleep": 700
+    },
+    {
+     "pressTo": [
+      "sec-top-sys-s-chat",
+      "sec-top-sys-s-chat",
+      0,
+      0
+     ]
+    },
+    {
+     "up": true
+    },
+    {
+     "wait": "sec-reorder-done"
+    },
+    {
+     "sleep": 500
+    }
+   ],
+   "mock": [
+    "/root/mockups/biz-switch-v2/reorder.html",
     2
    ]
   },
   {
-   "name": "v2-3-catalog",
+   "name": "re-3-drag",
    "route": "/",
    "steps": [
     {
@@ -788,27 +802,62 @@
      "wait": "sec-top-sys-s-chat"
     },
     {
-     "tap": "sec-top-biz"
+     "sleep": 700
     },
     {
-     "wait": "sec-switch-logout"
+     "pressTo": [
+      "sec-top-sys-s-acc",
+      "sec-top-team",
+      30,
+      0
+     ]
     },
     {
-     "sleep": 800
-    },
-    {
-     "tap": "sec-switch-systems-t1"
-    },
-    {
-     "wait": "sec-cat-QUEUE"
-    },
-    {
-     "sleep": 900
+     "sleep": 300
     }
    ],
    "mock": [
-    "/root/mockups/biz-switch-v2/v2.html",
+    "/root/mockups/biz-switch-v2/reorder.html",
     3
+   ]
+  },
+  {
+   "name": "re-4-after",
+   "route": "/",
+   "steps": [
+    {
+     "gone": "launch-overlay"
+    },
+    {
+     "wait": "sec-top-sys-s-chat"
+    },
+    {
+     "sleep": 700
+    },
+    {
+     "pressTo": [
+      "sec-top-sys-s-acc",
+      "sec-top-team",
+      30,
+      0
+     ]
+    },
+    {
+     "up": true
+    },
+    {
+     "sleep": 500
+    },
+    {
+     "tap": "sec-reorder-done"
+    },
+    {
+     "sleep": 700
+    }
+   ],
+   "mock": [
+    "/root/mockups/biz-switch-v2/reorder.html",
+    1
    ]
   }
  ]

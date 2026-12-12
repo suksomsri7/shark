@@ -60,10 +60,12 @@ export type BarRect = { x: number; y: number; w: number; h: number };
 export type PanelOpen = { bar?: SecTopBarProps; measure?: (cb: (r: BarRect) => void) => void };
 /** ท่าลากลงของแถบบน: progress 0..1 (เธรด UI) · travel = ระยะลากที่เปิดสุด (px) · settle = ปล่อยนิ้ว */
 export type PanelDrag = { progress: SharedValue<number>; travel: SharedValue<number>; settle: (open: boolean) => void };
+/** โหมดจัดลำดับแถบบน (12 ธ.ค. แบบ A): Host วาดแถบดำ "ลากไอคอนเพื่อจัดลำดับ · เสร็จ" ใต้แถบบน + พื้นมืดใต้นั้น (แตะ = เสร็จ) · null = ปิด */
+export type EditOverlay = { measure: (cb: (r: BarRect) => void) => void; onDone: () => void } | null;
 /** open(view | PanelOpen) — เปิดที่หน้ากิจการเสมอ (12 ธ.ค. รอบ 2) */
-type Switcher = { open: (v?: SheetView | PanelOpen) => void; begin: (o: PanelOpen) => void; close: () => void; visible: boolean; drag: PanelDrag | null };
+type Switcher = { open: (v?: SheetView | PanelOpen) => void; begin: (o: PanelOpen) => void; close: () => void; visible: boolean; drag: PanelDrag | null; edit: (o: EditOverlay) => void };
 const Ctx = createContext<Switcher | null>(null);
-const NOOP: Switcher = { open: () => {}, begin: () => {}, close: () => {}, visible: false, drag: null };
+const NOOP: Switcher = { open: () => {}, begin: () => {}, close: () => {}, visible: false, drag: null, edit: () => {} };
 
 /** เปิด/ปิดแผ่นกิจการ · นอก Host (เช่น gallery) = ไม่ทำอะไร */
 export function useBusinessSwitcher(): Switcher {
@@ -148,11 +150,20 @@ export function BusinessSwitcherHost({ children }: { children?: ReactNode }) {
     animate(0);
   }, [animate]);
   const drag = useMemo<PanelDrag>(() => ({ progress, travel, settle }), [progress, travel, settle]);
-  const value = useMemo(() => ({ open, begin, close, visible, drag }), [open, begin, close, visible, drag]);
+  // ── โหมดจัดลำดับแถบบน: วัดขอบล่างของแถบ (เทียบ Host) แล้ววางแถบดำ/พื้นมืดใต้นั้น — แถบบนเองไม่ถูกบัง (ลากได้) ──
+  const [editO, setEditO] = useState<{ top: number; left: number; width: number; onDone: () => void } | null>(null);
+  const edit = useCallback((o: EditOverlay) => {
+    if (!o) return setEditO(null);
+    const host = hostRef.current;
+    if (!host) return;
+    host.measureInWindow((hx, hy) => o.measure((r) => setEditO({ top: r.y - hy + r.h, left: r.x - hx, width: r.w, onDone: o.onDone })));
+  }, []);
+  const value = useMemo(() => ({ open, begin, close, visible, drag, edit }), [open, begin, close, visible, drag, edit]);
   return (
     <Ctx.Provider value={value}>
       <View ref={hostRef} style={styles.host} collapsable={false} onLayout={(e: LayoutChangeEvent) => setHostH(e.nativeEvent.layout.height)}>
         {children}
+        {editO ? <ReorderOverlay {...editO} /> : null}
         {mounted ? (
           <TopPanel
             visible={visible}
@@ -169,6 +180,26 @@ export function BusinessSwitcherHost({ children }: { children?: ReactNode }) {
         ) : null}
       </View>
     </Ctx.Provider>
+  );
+}
+
+/** แถบดำ "ลากไอคอนเพื่อจัดลำดับ · เสร็จ" + พื้นมืดใต้แถบบน (แบบ reorder.png A2) — ซ่อนปุ่มลอย Lekaa ระหว่างจัด */
+function ReorderOverlay({ top, left, width, onDone }: { top: number; left: number; width: number; onDone: () => void }) {
+  const { c } = useTheme();
+  const t = useT();
+  useLekaaSuppress(true);
+  return (
+    <View testID="sec-reorder" style={[StyleSheet.absoluteFill, { top }]} pointerEvents="box-none">
+      <Pressable testID="sec-reorder-dim" accessibilityRole="button" accessibilityLabel={t("sec.panel.done")} onPress={onDone} style={[StyleSheet.absoluteFill, { backgroundColor: c.dim }]} />
+      <View style={[styles.reBar, { left, width, backgroundColor: c.text }]}>
+        <Text style={[styles.reT, { color: c.surface }]} numberOfLines={1}>
+          {t("sec.panel.dragHint")}
+        </Text>
+        <Pressable testID="sec-reorder-done" accessibilityRole="button" hitSlop={8} onPress={onDone} style={[styles.rePill, { backgroundColor: c.surface }]}>
+          <Text style={[styles.doneT, { color: c.text }]}>{t("sec.panel.done")}</Text>
+        </Pressable>
+      </View>
+    </View>
   );
 }
 
@@ -515,6 +546,9 @@ const styles = StyleSheet.create({
   row: { flexDirection: "row", alignItems: "center", gap: spacing.md, paddingVertical: spacing.md, paddingHorizontal: spacing.lg, marginTop: spacing.sm },
   add: { borderWidth: 1.5, borderStyle: "dashed", borderRadius: radii.sugg, paddingVertical: spacing.lg },
   switchTop: { height: 8 },
+  reBar: { position: "absolute", top: 6, flexDirection: "row", alignItems: "center", justifyContent: "space-between", borderRadius: 16, paddingLeft: 16, paddingRight: 8, paddingVertical: 8, gap: 10 },
+  reT: { flex: 1, fontSize: T.sub, lineHeight: 20 },
+  rePill: { paddingHorizontal: 16, height: 32, borderRadius: 16, alignItems: "center", justifyContent: "center" },
   out: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, marginTop: spacing.lg, paddingVertical: spacing.sm },
   outT: { fontSize: T.cap - 1, lineHeight: 18 },
   confirm: { position: "absolute", left: 24, right: 24, top: "30%", borderRadius: 24, padding: 22, gap: 10 },

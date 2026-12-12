@@ -28,10 +28,13 @@
 //   ช่องที่เปิดอยู่: โซนทีม = ช่องทีม · โซนปฏิทิน = ช่องปฏิทิน → วงกลมทึบเข้ม (c.accent) เหมือนทุกช่อง (เลิกพื้นม่วง zone.team) · badge ทีม/ปฏิทินเดิม (props badges / store โซน)
 //   testID เดิมคงไว้: sec-top-team · sec-top-calendar (+ -badge) · ช่องอื่น sec-top-sys-<key> · ปุ่มโซนเดิมไม่ได้ซ่อนตามสิทธิ์ (ตัวกรอง custOk ใช้กับ "ลูกค้า" ที่ถอดไปแล้ว) ⇒ ทุกคนมี 2 ช่องนี้เหมือนเดิม
 //   ช่อง "home" ชื่อ "Dashboard" ไอคอน grid (เจ้าของสั่งวันเดียวกัน)
-import { useCallback, useMemo, useRef, useState } from "react";
-import { Image, Pressable, StyleSheet, View, type LayoutChangeEvent, type NativeScrollEvent, type NativeSyntheticEvent } from "react-native";
+// 12 ธ.ค. (เจ้าของเลือกแบบ A · /root/mockups/biz-switch-v2/reorder.png): จัดลำดับบนแถบนี้เลย (แผ่นระบบของร้านถูกตัดออก)
+//   กดค้างไอคอน ~0.4 วิ = โหมดจัดลำดับ + ลากต่อได้ทันที (./SysStrip) · Host วาดแถบดำ "ลากไอคอนเพื่อจัดลำดับ · เสร็จ" + พื้นมืดใต้แถบ (switcher.edit)
+//   ระหว่างจัด: ไอคอนกิจการจาง แตะไม่ได้ · ไม่มี + · ท่าลากแถบลงปิด · "เสร็จ"/แตะพื้นมืด = บันทึก (saveNavOrder · PUT systems/order) · ออกจากจอระหว่างจัด = บันทึกเหมือนกัน
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Image, Pressable, StyleSheet, View, type LayoutChangeEvent } from "react-native";
 import { useRouter } from "expo-router";
-import { Gesture, GestureDetector, ScrollView } from "react-native-gesture-handler";
+import { Gesture, GestureDetector } from "react-native-gesture-handler";
 import { scheduleOnRN } from "react-native-worklets";
 import { Text } from "@/src/components/ui/text";
 import { Icon, IconBtn, type IconName } from "@/src/components/airy";
@@ -41,7 +44,8 @@ import { useT, type I18nKey } from "@/src/i18n";
 import { F, bgImage, linear, shadow, useTheme, type ZoneKey } from "@/src/theme/index";
 import { size, type as T } from "@/src/theme/tokens";
 import { useBusinessSwitcher } from "./BusinessSwitcherSheet";
-import { CAL_KEY, TEAM_KEY, activeTileKey, useNavTiles, type NavTile } from "./navSystems";
+import { CAL_KEY, TEAM_KEY, activeTileKey, loadNavSystems, saveNavOrder, setLiveOrder, useNavTiles } from "./navSystems";
+import { SysStrip } from "./SysStrip";
 /** 12 ธ.ค. (เจ้าของสั่ง): ปุ่ม ? (ช่วยเหลือ) ยังไม่เปิดให้บริการ — ซ่อนจากแถบบน · เปิดคืน = true */
 const SHOW_HELP = false;
 import { useOpenSystem } from "./openSystem";
@@ -99,7 +103,7 @@ export function SecTopBar(props: SecTopBarProps) {
   const shared = useZoneBadgeCounts(); // R-S2.1e: store กลาง (โหลดที่ layout ของโซน) ไม่ยิงต่อ mount
   const counts = badges ?? shared;
   const plus = !showPlus ? null : onPlus ? { path: "", label: plusLabel ?? PLUS[zone]?.label ?? "sec.top.new" } : PLUS[zone];
-  const { tiles } = useNavTiles(counts);
+  const { tiles, key: navK } = useNavTiles(counts);
   const openSystem = useOpenSystem();
   const activeKey = helpOn
     ? null
@@ -124,8 +128,38 @@ export function SecTopBar(props: SecTopBarProps) {
   const openPanel = useCallback(() => (inPanel ? switcher.close() : switcher.open(panelOpts)), [inPanel, switcher, panelOpts]);
   const beginDrag = useCallback(() => switcher.begin(panelOpts), [switcher, panelOpts]);
   const drag = switcher.drag;
+  // ── จัดลำดับบนแถบ (12 ธ.ค. แบบ A) ──
+  const [editing, setEditing] = useState(false);
+  const canEdit = !!drag && !inPanel;
+  const liveRef = useRef<string[] | null>(null);
+  const editRef = useRef(false);
+  const finishEdit = useCallback(() => {
+    if (!editRef.current) return;
+    editRef.current = false;
+    setEditing(false);
+    switcher.edit(null);
+    const keys = liveRef.current;
+    liveRef.current = null;
+    if (!navK || !keys) return setLiveOrder(null);
+    saveNavOrder(navK, keys).catch(() => void loadNavSystems(navK, true));
+  }, [switcher, navK]);
+  const startEdit = useCallback(() => {
+    if (editRef.current) return;
+    editRef.current = true;
+    setEditing(true);
+    switcher.edit({ measure, onDone: finishEdit });
+  }, [switcher, measure, finishEdit]);
+  const onMove = useCallback((keys: string[]) => {
+    liveRef.current = keys;
+    setLiveOrder(keys);
+  }, []);
+  // ออกจากจอระหว่างจัด = บันทึก (ไม่ทิ้งแถบดำค้างบน Host)
+  const finishRef = useRef(finishEdit);
+  finishRef.current = finishEdit;
+  useEffect(() => () => finishRef.current(), []);
+
   const pan = useMemo(() => {
-    const g = Gesture.Pan().activeOffsetY(12).failOffsetX([-14, 14]).enabled(!!drag && !inPanel);
+    const g = Gesture.Pan().activeOffsetY(12).failOffsetX([-14, 14]).enabled(!!drag && !inPanel && !editing);
     if (!drag) return g;
     const { progress, travel, settle } = drag;
     return g
@@ -138,66 +172,45 @@ export function SecTopBar(props: SecTopBarProps) {
       .onEnd((e) => {
         scheduleOnRN(settle, progress.value > 0.35 || e.velocityY > 700);
       });
-  }, [drag, inPanel, beginDrag]);
+  }, [drag, inPanel, beginDrag, editing]);
 
   // ── ขอบจางของแถบเลื่อน ──
   const [box, setBox] = useState({ w: 0, cw: 0, x: 0 });
-  const onScroll = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
-    const x = e.nativeEvent.contentOffset.x;
-    setBox((b) => (Math.abs(b.x - x) < 1 ? b : { ...b, x }));
-  };
+  const onScrollX = useCallback((x: number) => setBox((b) => (Math.abs(b.x - x) < 1 ? b : { ...b, x })), []);
+  const onContentW = useCallback((w: number) => setBox((b) => ({ ...b, cw: w })), []);
   const fadeL = box.x > 1;
   const fadeR = box.cw > box.w + 1 && box.x < box.cw - box.w - 1;
-
-  const sysBtn = (x: NavTile) => {
-    const on = x.key === activeKey;
-    const n = badgeText(x.badge);
-    const id = LEGACY_ID[x.key] ?? `sec-top-sys-${x.key}`;
-    return (
-      <View key={x.key} style={styles.slot}>
-        <StripBtn
-          testID={id}
-          icon={x.icon}
-          color={x.fg}
-          on={on}
-          label={n ? `${x.label} · ${t("sec.sheet.unread", { n: x.badge })}` : x.label}
-          onPress={() => openSystem(x.href, x.code)}
-        />
-        {n ? (
-          <View testID={`${id}-badge`} pointerEvents="none" style={[styles.badge, { backgroundColor: c.danger.bg, borderColor: c.surface }]}>
-            <Text style={[styles.badgeT, { color: c.danger.fg }]}>{n}</Text>
-          </View>
-        ) : null}
-      </View>
-    );
-  };
 
   return (
     <GestureDetector gesture={pan}>
       <View ref={rowRef} testID={testID} style={styles.bar} collapsable={false}>
-        <BizIcon testID="sec-top-biz" onPress={openPanel} />
+        <View style={editing ? styles.faded : undefined} pointerEvents={editing ? "none" : "auto"}>
+          <BizIcon testID="sec-top-biz" onPress={openPanel} />
+        </View>
         <View style={styles.stripBox} onLayout={(e: LayoutChangeEvent) => {
           // 17 พ.ย. (build 28 พังตอนเข้าแชทลูกค้า): อ่านค่าจาก event ทันที — บนเครื่องจริง nativeEvent เป็น null แล้วตอนตัวอัปเดต state ทำงานทีหลัง
           const w = e.nativeEvent.layout.width;
           setBox((b) => ({ ...b, w }));
         }}>
-          <ScrollView
+          <SysStrip
             testID="sec-top-strip"
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            onScroll={onScroll}
-            scrollEventThrottle={32}
-            onContentSizeChange={(w) => setBox((b) => ({ ...b, cw: w }))}
-            contentContainerStyle={styles.strip}
-            accessibilityLabel={t("sec.top.systems")}
-          >
-            {tiles.map(sysBtn)}
-            {SHOW_HELP ? <StripBtn testID="sec-top-help" icon="help-circle" on={helpOn} label={t("sec.top.help")} onPress={helpOn ? undefined : () => router.push("/secretary/help")} /> : null}
-          </ScrollView>
+            label={t("sec.top.systems")}
+            tiles={tiles}
+            activeKey={activeKey}
+            editing={editing}
+            canEdit={canEdit}
+            onOpen={(x) => openSystem(x.href, x.code)}
+            onLongStart={startEdit}
+            onMove={onMove}
+            badgeOf={badgeText}
+            onScrollX={onScrollX}
+            onContentW={onContentW}
+          />
+          {SHOW_HELP ? <StripBtn testID="sec-top-help" icon="help-circle" on={helpOn} label={t("sec.top.help")} onPress={helpOn ? undefined : () => router.push("/secretary/help")} /> : null}
           {fadeL ? <View testID="sec-top-fade-l" pointerEvents="none" style={[styles.fade, styles.fadeL, bgImage(inPanel ? linear(c.topPanel.panelFade, c.topPanel.bg, 270) : linear(c.topPanel.fade, c.topPanel.fadeTo, 270))]} /> : null}
           {fadeR ? <View testID="sec-top-fade-r" pointerEvents="none" style={[styles.fade, styles.fadeR, bgImage(inPanel ? linear(c.topPanel.panelFade, c.topPanel.bg, 90) : linear(c.topPanel.fade, c.topPanel.fadeTo, 90))]} /> : null}
         </View>
-        {plus ? (
+        {plus && !editing ? (
           <IconBtn
             testID="sec-top-new"
             icon="plus"
@@ -310,7 +323,7 @@ const styles = StyleSheet.create({
   bar: { height: 52, flexDirection: "row", alignItems: "center", gap: 6 },
   stripBox: { flex: 1, minWidth: 0, alignSelf: "stretch", justifyContent: "center", marginVertical: -8 },
   strip: { flexDirection: "row", alignItems: "center", gap: 6, paddingVertical: 12, paddingRight: 4, paddingLeft: 2 },
-  slot: { width: size.iconBtn, height: size.iconBtn },
+  faded: { opacity: 0.35 },
   btn: { width: size.iconBtn, height: size.iconBtn, borderRadius: size.iconBtn / 2, alignItems: "center", justifyContent: "center" },
   fade: { position: "absolute", top: 0, bottom: 0, width: 34 },
   fadeL: { left: 0 },
@@ -318,8 +331,6 @@ const styles = StyleSheet.create({
   biz: { alignItems: "center", justifyContent: "center", overflow: "hidden" },
   bizT: { fontWeight: "800", letterSpacing: 0.3 },
   bizChev: { position: "absolute", right: -3, bottom: -3, width: 17, height: 17, borderRadius: 9, alignItems: "center", justifyContent: "center", shadowOpacity: 0.18, shadowRadius: 2, shadowOffset: { width: 0, height: 1 }, elevation: 2 },
-  badge: { position: "absolute", top: -3, right: -3, minWidth: 18, height: 18, borderRadius: 9, borderWidth: 1.5, paddingHorizontal: 4, alignItems: "center", justifyContent: "center" },
-  badgeT: { fontSize: 10.5, fontWeight: "700", lineHeight: 13 },
   tenant: { flexDirection: "row", alignItems: "center", gap: 4, maxWidth: "100%" },
   tenantBig: { gap: 6, alignSelf: "flex-start" },
   smallT: { fontSize: T.sub, fontWeight: "600", flexShrink: 1 },
