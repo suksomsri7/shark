@@ -42,6 +42,8 @@ import { F, bgImage, linear, shadow, useTheme, type ZoneKey } from "@/src/theme/
 import { size, type as T } from "@/src/theme/tokens";
 import { useBusinessSwitcher } from "./BusinessSwitcherSheet";
 import { CAL_KEY, TEAM_KEY, activeTileKey, useNavTiles, type NavTile } from "./navSystems";
+/** 12 ธ.ค. (เจ้าของสั่ง): ปุ่ม ? (ช่วยเหลือ) ยังไม่เปิดให้บริการ — ซ่อนจากแถบบน · เปิดคืน = true */
+const SHOW_HELP = false;
 import { useOpenSystem } from "./openSystem";
 // 15 พ.ย. (เจ้าของอนุมัติแบบ fab6 · Lekaa FAB): ถอดไอคอนเลขา (คน) ⇒ แถบ = [กิจการ][ทีม][ปฏิทิน][?] · สั่งงานใหม่/รายการงาน = ปุ่มลอย Lekaa (ไม่มี + ของโซนเลขาแล้ว)
 import { useCalSheet } from "@/src/components/calendar/AddCalSheet";
@@ -190,7 +192,7 @@ export function SecTopBar(props: SecTopBarProps) {
             accessibilityLabel={t("sec.top.systems")}
           >
             {tiles.map(sysBtn)}
-            <StripBtn testID="sec-top-help" icon="help-circle" on={helpOn} label={t("sec.top.help")} onPress={helpOn ? undefined : () => router.push("/secretary/help")} />
+            {SHOW_HELP ? <StripBtn testID="sec-top-help" icon="help-circle" on={helpOn} label={t("sec.top.help")} onPress={helpOn ? undefined : () => router.push("/secretary/help")} /> : null}
           </ScrollView>
           {fadeL ? <View testID="sec-top-fade-l" pointerEvents="none" style={[styles.fade, styles.fadeL, bgImage(inPanel ? linear(c.topPanel.panelFade, c.topPanel.bg, 270) : linear(c.topPanel.fade, c.topPanel.fadeTo, 270))]} /> : null}
           {fadeR ? <View testID="sec-top-fade-r" pointerEvents="none" style={[styles.fade, styles.fadeR, bgImage(inPanel ? linear(c.topPanel.panelFade, c.topPanel.bg, 90) : linear(c.topPanel.fade, c.topPanel.fadeTo, 90))]} /> : null}

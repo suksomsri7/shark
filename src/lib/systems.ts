@@ -47,7 +47,7 @@ export const SYSTEM_DEFS: SystemDef[] = [
   { code: "SCHOOL", no: 23, kind: "business", label: "โรงเรียน/คอร์สเรียน", hint: "คอร์ส รอบเรียน สมัคร ชำระ เช็คชื่อ", icon: "🎓", status: "available" },
   { code: "CLINIC", no: 24, kind: "business", label: "คลินิก", hint: "ผู้ป่วย ตรวจรักษา จ่ายยา เก็บเงิน", icon: "🏥", status: "available" },
   // ระบบ "การจัดการ" (13 ส.ค. 2026) — หน้า Page + widget ต่อกิจการ · fixed page เหมือน KB (ไม่ instantiate)
-  { code: "PAGES", no: 25, kind: "feature", label: "การจัดการ (Page)", hint: "หน้า Page + widget ให้พนักงาน / LINE LIFF", icon: "🧩", status: "available" },
+  { code: "PAGES", no: 25, kind: "feature", label: "การจัดการ (Page)", hint: "หน้า Page + widget ให้พนักงาน / LINE LIFF", icon: "🧩", status: "coming_soon" }, // 12 ธ.ค. (เจ้าของสั่ง): ยังไม่เปิดให้บริการ — ซ่อนจากเมนูเว็บ/แอป · เปิดคืน = "available"
 ];
 
 export const systemDef = (code: string) => SYSTEM_DEFS.find((s) => s.code === code);

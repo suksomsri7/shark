@@ -26,6 +26,9 @@ const FRONT_KEYS = [TEAM_KEY, CAL_KEY] as const;
 export const BUILTIN_KEYS: readonly string[] = [TEAM_KEY, CAL_KEY, HOME_KEY];
 /** รหัสของช่องที่เปิดจอ native (href = เส้นทางในแอป ไม่ใช่หน้าเว็บ) */
 export const NATIVE_CODES: readonly string[] = ["TEAM", "CALENDAR"];
+/** 12 ธ.ค. (เจ้าของสั่ง): ยังไม่เปิดให้บริการ — ไม่แสดงบนแถบบนและแผ่นดึงลง (ลำดับที่บันทึกไว้ไม่ถูกแตะ) · เปิดคืน = ลบคีย์ออกจากชุดนี้
+ *  ระบบ "การจัดการ (Page)" ซ่อนที่ทะเบียนเซิร์ฟเวอร์ (src/lib/systems.ts status coming_soon) · ปุ่ม ? ซ่อนที่ SecTopBar (SHOW_HELP) */
+export const HIDDEN_NAV_KEYS: ReadonlySet<string> = new Set([HOME_KEY, CAL_KEY]);
 
 /** ไอคอน Feather ของแต่ละรหัสระบบ (ใกล้ภาพในแบบที่สุดที่ Feather มี) — รหัสใหม่ที่ยังไม่รู้จัก = package (17 พ.ย. เดิม grid · grid เป็นของ Dashboard แล้ว) */
 const SYS_ICON: Record<string, IconName> = {
@@ -147,6 +150,7 @@ export function useNavTiles(zoneBadges?: Partial<ZoneCounts>): { tiles: NavTile[
     const byKey = new Map(items.map((x) => [x.key, x]));
     const tiles: NavTile[] = [];
     for (const k of order) {
+      if (HIDDEN_NAV_KEYS.has(k)) continue;
       if (k === HOME_KEY) {
         const look = c.navSys.HOME;
         tiles.push({ key: HOME_KEY, label: t("sec.sheet.home"), icon: "grid", fg: look.fg, bg: look.bg, badge: 0, href: "/app", code: "HOME" });
