@@ -1,0 +1,901 @@
+{
+ "endpoints": {
+  "GET /api/mobile/me": {
+   "user": {
+    "id": "u-qc-owner",
+    "email": "suk@qc.invalid",
+    "name": "สมชาย ใจดี",
+    "phone": "+66800000101",
+    "appleLinked": true
+   },
+   "memberships": [
+    {
+     "tenantId": "t1",
+     "name": "SIAM DIVE CENTER",
+     "role": "OWNER",
+     "branding": null
+    },
+    {
+     "tenantId": "t2",
+     "name": "GoodFood",
+     "role": "OWNER",
+     "branding": null
+    }
+   ]
+  },
+  "GET /api/mobile/secretary/me": {
+   "name": "เลขา",
+   "suffix": "ครับ",
+   "tone": "polite",
+   "languages": [
+    "th"
+   ],
+   "stats": {
+    "jobs": 3,
+    "approvedClean": 3,
+    "edited": 0,
+    "rejected": 0
+   }
+  },
+  "GET /api/mobile/secretary/access": {
+   "items": [
+    {
+     "module": "booking",
+     "level": "READ"
+    },
+    {
+     "module": "account",
+     "level": "READ"
+    },
+    {
+     "module": "crm",
+     "level": "DRAFT"
+    },
+    {
+     "module": "kanban",
+     "level": "DRAFT"
+    }
+   ]
+  },
+  "POST /api/mobile/push/register": {
+   "ok": true
+  },
+  "GET /api/mobile/inbox/unread": {
+   "unread": 40
+  },
+  "GET /api/mobile/secretary/badges": {
+   "approvals": 0,
+   "customers": 40,
+   "team": {
+    "invites": 2,
+    "help": 0,
+    "support": 0
+   },
+   "total": 42,
+   "calendar": 6
+  },
+  "GET /api/mobile/secretary/inbox/count": {
+   "total": 0,
+   "canApprove": 0
+  },
+  "GET /api/mobile/secretary/systems": {
+   "items": [
+    {
+     "key": "u-q",
+     "kind": "unit",
+     "code": "QUEUE",
+     "href": "/app/u/queue",
+     "label": "บัตรคิว",
+     "badge": 0
+    },
+    {
+     "key": "s-hr",
+     "kind": "system",
+     "code": "HR",
+     "href": "/app/sys/hr",
+     "label": "พนักงาน HR",
+     "badge": 0
+    },
+    {
+     "key": "s-chat",
+     "kind": "system",
+     "code": "CHAT",
+     "href": "/app/sys/chat",
+     "label": "แชทลูกค้า",
+     "badge": 40
+    },
+    {
+     "key": "s-acc",
+     "kind": "system",
+     "code": "ACCOUNT",
+     "href": "/app/sys/acc",
+     "label": "บัญชี",
+     "badge": 0
+    },
+    {
+     "key": "s-inv",
+     "kind": "system",
+     "code": "INVENTORY",
+     "href": "/app/sys/inv",
+     "label": "บริการ",
+     "badge": 0
+    },
+    {
+     "key": "s-crm",
+     "kind": "system",
+     "code": "CRM",
+     "href": "/app/sys/crm",
+     "label": "CRM",
+     "badge": 0
+    },
+    {
+     "key": "s-kb",
+     "kind": "system",
+     "code": "KANBAN",
+     "href": "/app/sys/kb",
+     "label": "บอร์ดงาน",
+     "badge": 0
+    },
+    {
+     "key": "s-mem",
+     "kind": "system",
+     "code": "MEMBER",
+     "href": "/app/sys/mem",
+     "label": "สมาชิก",
+     "badge": 0
+    },
+    {
+     "key": "s-cp",
+     "kind": "system",
+     "code": "COUPON",
+     "href": "/app/sys/cp",
+     "label": "คูปอง",
+     "badge": 0
+    },
+    {
+     "key": "s-rw",
+     "kind": "system",
+     "code": "REWARD",
+     "href": "/app/sys/rw",
+     "label": "รางวัล",
+     "badge": 0
+    },
+    {
+     "key": "fp-KB",
+     "kind": "fixed",
+     "code": "KB",
+     "href": "/app/kb",
+     "label": "คลังความรู้",
+     "badge": 0
+    }
+   ],
+   "order": [
+    "home",
+    "u-q",
+    "s-hr",
+    "s-chat",
+    "s-acc",
+    "s-inv",
+    "s-crm",
+    "s-kb",
+    "s-mem",
+    "s-cp",
+    "s-rw",
+    "fp-KB"
+   ]
+  },
+  "PUT /api/mobile/secretary/systems/order": {
+   "order": [
+    "home",
+    "u-q",
+    "s-hr",
+    "s-chat",
+    "s-acc",
+    "s-inv",
+    "s-crm",
+    "s-kb",
+    "s-mem",
+    "s-cp",
+    "s-rw",
+    "fp-KB",
+    "fp-PAGES"
+   ]
+  },
+  "POST /api/mobile/webview-session": {
+   "code": "qc-web"
+  },
+  "GET /api/mobile/secretary/rooms": {
+   "items": [
+    {
+     "id": "r1",
+     "title": "ตอนนี้เรามีสมาชิกกี่คนครับ",
+     "status": "OPEN",
+     "systems": [
+      "member"
+     ],
+     "startedBy": {
+      "id": "u-qc-owner",
+      "name": "สมชาย"
+     },
+     "sharedWith": [],
+     "unread": true,
+     "badge": {
+      "pendingProposals": 0
+     },
+     "updatedAt": "2026-11-16T09:00:00.000Z"
+    },
+    {
+     "id": "r2",
+     "title": "ยอดขายสัปดาห์นี้",
+     "status": "DONE",
+     "systems": [
+      "pos"
+     ],
+     "startedBy": {
+      "id": "u-qc-owner",
+      "name": "สมชาย"
+     },
+     "sharedWith": [],
+     "unread": false,
+     "badge": {
+      "pendingProposals": 0
+     },
+     "updatedAt": "2026-11-15T09:00:00.000Z"
+    },
+    {
+     "id": "r3",
+     "title": "ตั้งเตือนตามเงิน Ocean Tour",
+     "status": "WAITING",
+     "systems": [
+      "account"
+     ],
+     "startedBy": {
+      "id": "u-qc-owner",
+      "name": "สมชาย"
+     },
+     "sharedWith": [],
+     "unread": false,
+     "badge": {
+      "pendingProposals": 1
+     },
+     "updatedAt": "2026-11-14T09:00:00.000Z"
+    },
+    {
+     "id": "r4",
+     "title": "ลูกค้าใหม่เดือนนี้กี่คน",
+     "status": "DONE",
+     "systems": [
+      "crm"
+     ],
+     "startedBy": {
+      "id": "u-qc-owner",
+      "name": "สมชาย"
+     },
+     "sharedWith": [],
+     "unread": false,
+     "badge": {
+      "pendingProposals": 0
+     },
+     "updatedAt": "2026-11-12T09:00:00.000Z"
+    }
+   ],
+   "nextBefore": null
+  },
+  "GET /api/mobile/secretary/rooms/r1": {
+   "id": "r1",
+   "conversationId": "c-r1",
+   "title": "ส่งให้ลูกค้าทาง LINE หน่อย",
+   "status": "OPEN",
+   "systems": [
+    "account"
+   ],
+   "startedById": "u-qc-owner",
+   "context": null,
+   "members": [],
+   "canManage": true,
+   "canAddMembers": false,
+   "createdAt": "2026-11-17T02:00:00.000Z",
+   "updatedAt": "2026-11-17T02:01:00.000Z",
+   "closedAt": null,
+   "plans": [],
+   "reminders": [],
+   "calendarCards": [],
+   "pageContext": {
+    "label": "ใบแจ้งหนี้ INV-0312",
+    "state": "ASKED",
+    "askId": "m2",
+    "refIds": [
+     "m4"
+    ],
+    "entityType": "ACCOUNT_DOC"
+   }
+  },
+  "GET /api/mobile/secretary/rooms/r1/messages": {
+   "items": [
+    {
+     "id": "m1",
+     "role": "USER",
+     "content": "ส่งให้ลูกค้าทาง LINE หน่อย",
+     "authorUserId": "u-qc-owner",
+     "system": false,
+     "createdAt": "2026-11-17T02:00:00.000Z"
+    },
+    {
+     "id": "m2",
+     "role": "ASSISTANT",
+     "content": "หมายถึง ใบแจ้งหนี้ INV-0312 (Ocean Tour · ฿12,000) ที่เปิดอยู่ใช่ไหมครับ?",
+     "authorUserId": null,
+     "system": false,
+     "createdAt": "2026-11-17T02:00:10.000Z"
+    },
+    {
+     "id": "m3",
+     "role": "USER",
+     "content": "ใช่",
+     "authorUserId": "u-qc-owner",
+     "system": false,
+     "createdAt": "2026-11-17T02:00:30.000Z"
+    },
+    {
+     "id": "m4",
+     "role": "ASSISTANT",
+     "content": "ส่ง INV-0312 ให้ Ocean Tour ทาง LINE แล้วครับ",
+     "authorUserId": null,
+     "system": false,
+     "createdAt": "2026-11-17T02:01:00.000Z"
+    }
+   ],
+   "nextBefore": null
+  },
+  "GET /api/mobile/secretary/rooms/r1/proposals": {
+   "items": []
+  },
+  "GET /api/mobile/secretary/log": {
+   "items": []
+  },
+  "GET /api/mobile/secretary/rooms/r1/members": {
+   "items": []
+  },
+  "GET /api/mobile/secretary/systems/catalog": {
+   "items": [
+    {
+     "code": "HOTEL",
+     "kind": "business",
+     "label": "โรงแรม",
+     "on": false,
+     "soon": false,
+     "locked": false
+    },
+    {
+     "code": "RESTAURANT",
+     "kind": "business",
+     "label": "ร้านอาหาร",
+     "on": false,
+     "soon": false,
+     "locked": false
+    },
+    {
+     "code": "SHOP",
+     "kind": "business",
+     "label": "ร้านค้าออนไลน์",
+     "on": false,
+     "soon": false,
+     "locked": false
+    },
+    {
+     "code": "BOOKING",
+     "kind": "business",
+     "label": "จองคิว / นัดหมาย",
+     "on": false,
+     "soon": false,
+     "locked": false
+    },
+    {
+     "code": "QUEUE",
+     "kind": "business",
+     "label": "บัตรคิว (Q)",
+     "on": true,
+     "soon": false,
+     "locked": false
+    },
+    {
+     "code": "TICKET",
+     "kind": "business",
+     "label": "ตั๋ว / อีเวนต์",
+     "on": false,
+     "soon": false,
+     "locked": false
+    },
+    {
+     "code": "MEMBER",
+     "kind": "feature",
+     "label": "สมาชิก (Member)",
+     "on": true,
+     "soon": false,
+     "locked": false
+    },
+    {
+     "code": "REWARD",
+     "kind": "feature",
+     "label": "รางวัล (Reward)",
+     "on": true,
+     "soon": false,
+     "locked": false
+    },
+    {
+     "code": "COUPON",
+     "kind": "feature",
+     "label": "คูปอง & Voucher",
+     "on": true,
+     "soon": false,
+     "locked": false
+    },
+    {
+     "code": "POINT",
+     "kind": "feature",
+     "label": "แต้ม (Point)",
+     "on": false,
+     "soon": false,
+     "locked": false
+    },
+    {
+     "code": "CHAT",
+     "kind": "feature",
+     "label": "รวม Chat",
+     "on": true,
+     "soon": false,
+     "locked": false
+    },
+    {
+     "code": "MEETING",
+     "kind": "feature",
+     "label": "Meeting",
+     "on": false,
+     "soon": false,
+     "locked": false
+    },
+    {
+     "code": "ACCOUNT",
+     "kind": "feature",
+     "label": "บัญชี (Account)",
+     "on": true,
+     "soon": false,
+     "locked": false
+    },
+    {
+     "code": "KANBAN",
+     "kind": "feature",
+     "label": "Kanban",
+     "on": true,
+     "soon": false,
+     "locked": false
+    },
+    {
+     "code": "POS",
+     "kind": "feature",
+     "label": "ขายหน้าร้าน POS",
+     "on": false,
+     "soon": false,
+     "locked": false
+    },
+    {
+     "code": "CRM",
+     "kind": "feature",
+     "label": "CRM (ลูกค้า/ดีล)",
+     "on": true,
+     "soon": false,
+     "locked": false
+    },
+    {
+     "code": "KB",
+     "kind": "feature",
+     "label": "คลังความรู้ (KB)",
+     "on": true,
+     "soon": false,
+     "locked": true
+    },
+    {
+     "code": "HR",
+     "kind": "feature",
+     "label": "พนักงาน HR",
+     "on": true,
+     "soon": false,
+     "locked": false
+    },
+    {
+     "code": "INVENTORY",
+     "kind": "feature",
+     "label": "สินค้า/บริการ",
+     "on": true,
+     "soon": false,
+     "locked": false
+    },
+    {
+     "code": "MARKETING",
+     "kind": "feature",
+     "label": "การตลาด",
+     "on": false,
+     "soon": false,
+     "locked": false
+    },
+    {
+     "code": "RENTAL",
+     "kind": "business",
+     "label": "เช่าสินทรัพย์",
+     "on": false,
+     "soon": false,
+     "locked": false
+    },
+    {
+     "code": "SCHOOL",
+     "kind": "business",
+     "label": "โรงเรียน/คอร์สเรียน",
+     "on": false,
+     "soon": false,
+     "locked": false
+    },
+    {
+     "code": "CLINIC",
+     "kind": "business",
+     "label": "คลินิก",
+     "on": false,
+     "soon": false,
+     "locked": false
+    },
+    {
+     "code": "PAGES",
+     "kind": "feature",
+     "label": "การจัดการ (Page)",
+     "on": false,
+     "soon": true,
+     "locked": false
+    }
+   ],
+   "role": "OWNER"
+  },
+  "POST /api/mobile/secretary/systems/catalog": {
+   "items": [
+    {
+     "code": "HOTEL",
+     "kind": "business",
+     "label": "โรงแรม",
+     "on": false,
+     "soon": false,
+     "locked": false
+    },
+    {
+     "code": "RESTAURANT",
+     "kind": "business",
+     "label": "ร้านอาหาร",
+     "on": false,
+     "soon": false,
+     "locked": false
+    },
+    {
+     "code": "SHOP",
+     "kind": "business",
+     "label": "ร้านค้าออนไลน์",
+     "on": false,
+     "soon": false,
+     "locked": false
+    },
+    {
+     "code": "BOOKING",
+     "kind": "business",
+     "label": "จองคิว / นัดหมาย",
+     "on": false,
+     "soon": false,
+     "locked": false
+    },
+    {
+     "code": "QUEUE",
+     "kind": "business",
+     "label": "บัตรคิว (Q)",
+     "on": true,
+     "soon": false,
+     "locked": false
+    },
+    {
+     "code": "TICKET",
+     "kind": "business",
+     "label": "ตั๋ว / อีเวนต์",
+     "on": false,
+     "soon": false,
+     "locked": false
+    },
+    {
+     "code": "MEMBER",
+     "kind": "feature",
+     "label": "สมาชิก (Member)",
+     "on": true,
+     "soon": false,
+     "locked": false
+    },
+    {
+     "code": "REWARD",
+     "kind": "feature",
+     "label": "รางวัล (Reward)",
+     "on": true,
+     "soon": false,
+     "locked": false
+    },
+    {
+     "code": "COUPON",
+     "kind": "feature",
+     "label": "คูปอง & Voucher",
+     "on": true,
+     "soon": false,
+     "locked": false
+    },
+    {
+     "code": "POINT",
+     "kind": "feature",
+     "label": "แต้ม (Point)",
+     "on": false,
+     "soon": false,
+     "locked": false
+    },
+    {
+     "code": "CHAT",
+     "kind": "feature",
+     "label": "รวม Chat",
+     "on": true,
+     "soon": false,
+     "locked": false
+    },
+    {
+     "code": "MEETING",
+     "kind": "feature",
+     "label": "Meeting",
+     "on": false,
+     "soon": false,
+     "locked": false
+    },
+    {
+     "code": "ACCOUNT",
+     "kind": "feature",
+     "label": "บัญชี (Account)",
+     "on": true,
+     "soon": false,
+     "locked": false
+    },
+    {
+     "code": "KANBAN",
+     "kind": "feature",
+     "label": "Kanban",
+     "on": true,
+     "soon": false,
+     "locked": false
+    },
+    {
+     "code": "POS",
+     "kind": "feature",
+     "label": "ขายหน้าร้าน POS",
+     "on": false,
+     "soon": false,
+     "locked": false
+    },
+    {
+     "code": "CRM",
+     "kind": "feature",
+     "label": "CRM (ลูกค้า/ดีล)",
+     "on": true,
+     "soon": false,
+     "locked": false
+    },
+    {
+     "code": "KB",
+     "kind": "feature",
+     "label": "คลังความรู้ (KB)",
+     "on": true,
+     "soon": false,
+     "locked": true
+    },
+    {
+     "code": "HR",
+     "kind": "feature",
+     "label": "พนักงาน HR",
+     "on": true,
+     "soon": false,
+     "locked": false
+    },
+    {
+     "code": "INVENTORY",
+     "kind": "feature",
+     "label": "สินค้า/บริการ",
+     "on": true,
+     "soon": false,
+     "locked": false
+    },
+    {
+     "code": "MARKETING",
+     "kind": "feature",
+     "label": "การตลาด",
+     "on": false,
+     "soon": false,
+     "locked": false
+    },
+    {
+     "code": "RENTAL",
+     "kind": "business",
+     "label": "เช่าสินทรัพย์",
+     "on": false,
+     "soon": false,
+     "locked": false
+    },
+    {
+     "code": "SCHOOL",
+     "kind": "business",
+     "label": "โรงเรียน/คอร์สเรียน",
+     "on": false,
+     "soon": false,
+     "locked": false
+    },
+    {
+     "code": "CLINIC",
+     "kind": "business",
+     "label": "คลินิก",
+     "on": false,
+     "soon": false,
+     "locked": false
+    },
+    {
+     "code": "PAGES",
+     "kind": "feature",
+     "label": "การจัดการ (Page)",
+     "on": false,
+     "soon": true,
+     "locked": false
+    }
+   ],
+   "role": "OWNER"
+  }
+ },
+ "shots": [
+  {
+   "name": "v2-1-systems",
+   "route": "/",
+   "steps": [
+    {
+     "gone": "launch-overlay"
+    },
+    {
+     "wait": "sec-top-sys-s-chat"
+    },
+    {
+     "tap": "sec-top-biz"
+    },
+    {
+     "wait": "sec-sheet-switch"
+    },
+    {
+     "sleep": 800
+    }
+   ],
+   "mock": [
+    "/root/mockups/biz-switch-v2/v2.html",
+    1
+   ]
+  },
+  {
+   "name": "v2-2-business",
+   "route": "/",
+   "steps": [
+    {
+     "gone": "launch-overlay"
+    },
+    {
+     "wait": "sec-top-sys-s-chat"
+    },
+    {
+     "tap": "sec-top-biz"
+    },
+    {
+     "wait": "sec-sheet-switch"
+    },
+    {
+     "sleep": 800
+    },
+    {
+     "tap": "sec-sheet-switch"
+    },
+    {
+     "wait": "sec-switch-logout"
+    },
+    {
+     "sleep": 700
+    }
+   ],
+   "mock": [
+    "/root/mockups/biz-switch-v2/v2.html",
+    2
+   ]
+  },
+  {
+   "name": "v2-3-catalog",
+   "route": "/",
+   "steps": [
+    {
+     "gone": "launch-overlay"
+    },
+    {
+     "wait": "sec-top-sys-s-chat"
+    },
+    {
+     "tap": "sec-top-biz"
+    },
+    {
+     "wait": "sec-sheet-switch"
+    },
+    {
+     "sleep": 800
+    },
+    {
+     "tap": "sec-sheet-switch"
+    },
+    {
+     "wait": "sec-switch-systems-t1"
+    },
+    {
+     "tap": "sec-switch-systems-t1"
+    },
+    {
+     "wait": "sec-cat-QUEUE"
+    },
+    {
+     "sleep": 900
+    }
+   ],
+   "mock": [
+    "/root/mockups/biz-switch-v2/v2.html",
+    3
+   ]
+  },
+  {
+   "name": "v2-4-confirm",
+   "route": "/",
+   "steps": [
+    {
+     "gone": "launch-overlay"
+    },
+    {
+     "wait": "sec-top-sys-s-chat"
+    },
+    {
+     "tap": "sec-top-biz"
+    },
+    {
+     "wait": "sec-sheet-switch"
+    },
+    {
+     "sleep": 800
+    },
+    {
+     "tap": "sec-sheet-switch"
+    },
+    {
+     "wait": "sec-switch-systems-t1"
+    },
+    {
+     "tap": "sec-switch-systems-t1"
+    },
+    {
+     "wait": "sec-cat-ACCOUNT"
+    },
+    {
+     "tap": "sec-cat-ACCOUNT"
+    },
+    {
+     "wait": "sec-cat-confirm-off"
+    },
+    {
+     "sleep": 600
+    }
+   ],
+   "mock": [
+    "/root/mockups/biz-switch-v2/v2.html",
+    4
+   ]
+  }
+ ]
+}

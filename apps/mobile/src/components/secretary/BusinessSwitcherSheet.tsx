@@ -22,6 +22,13 @@
 //   · badge ทีม/ปฏิทิน · ลากจัดได้ · แตะ = จอ native ของโซน + ปิดแผ่น) · ช่อง "home" ชื่อ "Dashboard" ไอคอน grid
 //   ตารางเว้นที่เหนือแถวแรก GRID_TOP (badge ของช่องแถวแรกเคยโดน ScrollView ตัดขอบบน · รวมตอนช่องถูกยกขยาย 1.18 ในโหมดจัดลำดับ)
 //   ข้อความ "ยังไม่ได้เปิดระบบ" = ไม่มีช่องที่เป็นระบบของร้าน (ไม่นับช่องในตัว)
+// 12 ธ.ค. (เจ้าของอนุมัติภาพ biz-switch-v2 · /root/mockups/biz-switch-v2/v2.png):
+//   ① หัว "ระบบของร้าน" เหลือปุ่ม ⇄ อย่างเดียว (⚙ ย้ายไปแถวกิจการใน ②)
+//   ② ไม่มีแถว "‹ เปลี่ยนกิจการ" (กลับ ① = แตะไอคอนกิจการบนแผ่น/ปัดขึ้นแล้วเปิดใหม่) · ไม่มีวงกลมเลือก (ที่ใช้อยู่ = กรอบเข้ม)
+//     แต่ละแถว: ▦ = มุมมอง ③ ของกิจการนั้น · ⚙ = ตั้งค่ากิจการนั้น (OWNER/MANAGER) · STAFF = ⚙ เฉพาะแถวที่ใช้อยู่ → เลขาของฉัน
+//     ล่างสุด: "ออกจากระบบ" ลิงก์ตัวเล็กสีเทา (เจ้าของสั่ง: ไม่เด่น ไม่ชวนออก) · แตะ 2 ครั้ง (แบบหน้าบัญชี acct.logoutAgain)
+//   ③ "catalog": ‹ กลับ ② · "ระบบของ <ชื่อ>" + เปิดอยู่ n จาก 24 · ตาราง 24 ระบบ (SystemCatalogGrid ← GET/POST secretary/systems/catalog)
+//     แตะระบบที่ปิด = เปิดทันที · แตะระบบที่เปิด = การ์ดยืนยันกลางแผ่น ④ (ปิด = เจ้าของเท่านั้น · ไม่ลบข้อมูล) · สำเร็จ + เป็นกิจการ active ⇒ โหลดแถบบนใหม่
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { BackHandler, Pressable, StyleSheet, View, type LayoutChangeEvent } from "react-native";
 import { useRouter } from "expo-router";
@@ -34,16 +41,18 @@ import { Text } from "@/src/components/ui/text";
 import { Icon } from "@/src/components/airy";
 import { useLekaaSuppress } from "@/src/components/lekaa/core";
 import { useAuth } from "@/src/lib/auth-context";
-import { BIZ_SETTING_ROLES } from "@/src/api/secretary";
+import { BIZ_SETTING_ROLES, getSystemCatalog, setSystemOn, type CatalogItem } from "@/src/api/secretary";
+import { apiErrorText } from "@/src/api/client";
+import { SystemCatalogGrid } from "./SystemCatalogGrid";
 import { BizIcon, SecTopBar, badgeText, type SecTopBarProps } from "./SecTopBar";
-import { BUILTIN_KEYS, loadNavSystems, saveNavOrder, setLiveOrder, useNavTiles, type NavTile } from "./navSystems";
+import { BUILTIN_KEYS, SYS_ICON, loadNavSystems, navKey, saveNavOrder, setLiveOrder, useNavTiles, type NavTile } from "./navSystems";
 import { useOpenSystem } from "./openSystem";
 import { useT, type I18nKey } from "@/src/i18n";
 import { glassStyle, shadow, useTheme } from "@/src/theme/index";
 import { radii, spacing, type as T } from "@/src/theme/tokens";
 
-/** มุมมองของแผ่น: "systems" = ระบบของร้าน (ปริยาย) · "switch" = เปลี่ยนกิจการ */
-export type SheetView = "systems" | "switch";
+/** มุมมองของแผ่น: "systems" = ระบบของร้าน (ปริยาย) · "switch" = เปลี่ยนกิจการ · "catalog" = เปิด/ปิดระบบของกิจการที่กด ▦ (12 ธ.ค.) */
+export type SheetView = "systems" | "switch" | "catalog";
 /** ตำแหน่งแถบบนบนจอ (measureInWindow) */
 export type BarRect = { x: number; y: number; w: number; h: number };
 /** เปิดจากแถบบน: props ของแถบ (วาดสำเนาบนแผ่น) + ตัววัดตำแหน่งแถบ */
@@ -190,7 +199,7 @@ function TopPanel({
   const t = useT();
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const { tenants, activeTenantId, switchTenant } = useAuth();
+  const { user, tenants, activeTenantId, switchTenant, signOut } = useAuth();
   const [view, setView] = useState<SheetView>(startView);
   const [reorder, setReorder] = useState(false);
   const [saveErr, setSaveErr] = useState(false);
@@ -203,6 +212,59 @@ function TopPanel({
   useEffect(() => {
     if (visible) setView(startView);
   }, [visible, startView]);
+
+  // ── ③ เปิด/ปิดระบบ (12 ธ.ค.) ──
+  const [cat, setCat] = useState<{ tenantId: string; name: string } | null>(null);
+  const [catItems, setCatItems] = useState<CatalogItem[] | null>(null);
+  const [catErr, setCatErr] = useState<string | null>(null);
+  const [catBusy, setCatBusy] = useState<string | null>(null);
+  const [confirmOff, setConfirmOff] = useState<CatalogItem | null>(null);
+  const [catRole, setCatRole] = useState<string>("");
+  const [outArmed, setOutArmed] = useState(false);
+  useEffect(() => {
+    if (!visible) {
+      setConfirmOff(null);
+      setOutArmed(false);
+    }
+  }, [visible]);
+  const openCatalog = useCallback((tenantId: string, name: string) => {
+    setCat({ tenantId, name });
+    setCatItems(null);
+    setCatErr(null);
+    setConfirmOff(null);
+    setView("catalog");
+    getSystemCatalog(tenantId)
+      .then((r) => {
+        setCatItems(r.items);
+        setCatRole(r.role);
+      })
+      .catch((e) => setCatErr(apiErrorText(e)));
+  }, []);
+  const toggleSystem = useCallback(
+    (x: CatalogItem, on: boolean) => {
+      if (!cat) return;
+      setConfirmOff(null);
+      setCatErr(null);
+      setCatBusy(x.code);
+      setSystemOn(cat.tenantId, x.code, on)
+        .then((r) => {
+          setCatItems(r.items);
+          // กิจการที่ใช้อยู่ ⇒ แถบบน/ตาราง ① เปลี่ยนตามทันที
+          if (cat.tenantId === activeTenantId) void loadNavSystems(navKey(user?.id, activeTenantId), true);
+        })
+        .catch((e) => setCatErr(apiErrorText(e)))
+        .finally(() => setCatBusy(null));
+    },
+    [cat, activeTenantId, user?.id],
+  );
+  const tapCatalog = useCallback(
+    (x: CatalogItem) => {
+      if (!x.on) return toggleSystem(x, true);
+      if (catRole !== "OWNER") return setCatErr(t("sec.cat.ownerOnly"));
+      setConfirmOff(x);
+    },
+    [toggleSystem, catRole, t],
+  );
   // โหลดระบบใหม่ทุกครั้งที่เปิดแผ่น/สลับกิจการ (badge สด) — ระหว่างโหลดแสดงแคชของผู้ใช้+กิจการนี้
   const [reload, setReload] = useState(0);
   useEffect(() => {
@@ -249,7 +311,6 @@ function TopPanel({
   const name = me?.name ?? t("sec.tenant.fallback");
   const roleKey = me ? ROLE_KEYS[me.role] : undefined;
   const role = roleKey ? t(roleKey) : (me?.role ?? "");
-  const canSet = !!me && BIZ_SETTING_ROLES.includes(me.role);
 
   function go(path: string) {
     closeAll();
@@ -328,18 +389,6 @@ function TopPanel({
                       </Pressable>
                     ) : (
                       <>
-                        {activeTenantId ? (
-                          <Pressable
-                            testID="sec-sheet-settings"
-                            accessibilityRole="button"
-                            accessibilityLabel={canSet ? t("bizset.gear", { name }) : t("sec.switch.mySecretary")}
-                            hitSlop={6}
-                            onPress={() => go(canSet ? `/business/${encodeURIComponent(activeTenantId)}/settings` : "/secretary/settings")}
-                            style={[styles.round, { backgroundColor: c.chip.bg }]}
-                          >
-                            <Icon name="settings" size={18} color={c.textDim} />
-                          </Pressable>
-                        ) : null}
                         <Pressable
                           testID="sec-sheet-switch"
                           accessibilityRole="button"
@@ -362,20 +411,34 @@ function TopPanel({
                     )}
                   </View>
                 </View>
-              ) : (
-                <View style={[styles.pad, styles.switchHead]}>
+              ) : view === "catalog" && cat ? (
+                <View style={[styles.pad, styles.head]}>
                   <Pressable
-                    testID="sec-sheet-back"
+                    testID="sec-cat-back"
                     accessibilityRole="button"
                     accessibilityLabel={t("sec.sheet.back")}
                     hitSlop={6}
-                    onPress={() => setView("systems")}
+                    onPress={() => {
+                      setConfirmOff(null);
+                      setView("switch");
+                    }}
                     style={[styles.round, { backgroundColor: c.chip.bg }]}
                   >
                     <Icon name="chevron-left" size={20} color={c.text} />
                   </Pressable>
-                  <Text style={[styles.h, { color: c.text }]}>{t("sec.switch.title")}</Text>
+                  <View style={styles.flex}>
+                    <Text testID="sec-cat-title" style={[styles.bizName, { color: c.text }]} numberOfLines={1}>
+                      {t("sec.cat.title", { name: cat.name })}
+                    </Text>
+                    {catItems ? (
+                      <Text style={[styles.meta, { color: c.textMuted }]} numberOfLines={1}>
+                        {t("sec.cat.count", { n: catItems.filter((x) => x.on).length, total: catItems.length })}
+                      </Text>
+                    ) : null}
+                  </View>
                 </View>
+              ) : (
+                <View style={styles.switchTop} />
               )}
             </View>
           </GestureDetector>
@@ -414,18 +477,29 @@ function TopPanel({
                     </Text>
                   ) : null}
                 </View>
+              ) : view === "catalog" ? (
+                <View testID="sec-cat-body">
+                  {catItems ? <SystemCatalogGrid items={catItems} busy={catBusy} onTap={tapCatalog} /> : null}
+                  {!catItems && !catErr ? <LekaaLoader testID="sec-cat-loading" style={[styles.state, styles.loaderC]} size={40} /> : null}
+                  {catErr ? (
+                    <Text testID="sec-cat-error" style={[styles.meta, styles.state, { color: c.bad.fg }]}>
+                      {catErr}
+                    </Text>
+                  ) : null}
+                </View>
               ) : (
                 <View testID="sec-sheet-switcher">
                   <Text style={[styles.sub, { color: c.textMuted }]}>{t("sec.switch.sub")}</Text>
                   {tenants.map((row) => {
                     const on = row.tenantId === activeTenantId;
                     const rk = ROLE_KEYS[row.role];
+                    const admin = BIZ_SETTING_ROLES.includes(row.role);
                     return (
                       <Pressable
                         testID={`sec-switch-tenant-${row.tenantId}`}
                         key={row.tenantId}
-                        accessibilityRole="radio"
-                        accessibilityState={{ selected: on, checked: on }}
+                        accessibilityRole="button"
+                        accessibilityState={{ selected: on }}
                         onPress={() => void pick(row.tenantId)}
                         style={[glassStyle(c, radii.sugg), styles.row, on && { borderWidth: 2, borderColor: c.text }]}
                       >
@@ -435,22 +509,53 @@ function TopPanel({
                             {row.name}
                           </Text>
                           <Text style={[styles.meta, { color: c.textMuted }]} numberOfLines={1}>
-                            {on ? t("sec.switch.active") : rk ? t(rk) : row.role}
+                            {[on ? t("sec.switch.active") : null, rk ? t(rk) : row.role].filter(Boolean).join(" · ")}
                           </Text>
                         </View>
-                        {on ? (
-                          <View style={[styles.radio, { backgroundColor: c.text, borderColor: c.text }]}>
-                            <Icon name="check" size={14} color={c.surface} />
-                          </View>
-                        ) : (
-                          <View style={[styles.radio, { borderColor: c.iconDim }]} />
-                        )}
+                        {admin ? (
+                          <Pressable
+                            testID={`sec-switch-systems-${row.tenantId}`}
+                            accessibilityRole="button"
+                            accessibilityLabel={t("sec.switch.systems", { name: row.name })}
+                            hitSlop={4}
+                            onPress={() => openCatalog(row.tenantId, row.name)}
+                            style={[styles.round, { backgroundColor: c.chip.bg }]}
+                          >
+                            <Icon name="grid" size={18} color={c.text} />
+                          </Pressable>
+                        ) : null}
+                        {admin || on ? (
+                          <Pressable
+                            testID={`sec-switch-settings-${row.tenantId}`}
+                            accessibilityRole="button"
+                            accessibilityLabel={admin ? t("bizset.gear", { name: row.name }) : t("sec.switch.mySecretary")}
+                            hitSlop={4}
+                            onPress={() => go(admin ? `/business/${encodeURIComponent(row.tenantId)}/settings` : "/secretary/settings")}
+                            style={[styles.round, { backgroundColor: c.chip.bg }]}
+                          >
+                            <Icon name="settings" size={18} color={c.text} />
+                          </Pressable>
+                        ) : null}
                       </Pressable>
                     );
                   })}
                   <Pressable testID="sec-switch-add" accessibilityRole="button" onPress={() => go("/business/new")} style={[styles.row, styles.add, { borderColor: c.divider }]}>
                     <Icon name="plus" size={18} color={c.textMuted} />
                     <Text style={[styles.name, styles.flex, { color: c.textDim }]}>{t("sec.switch.add")}</Text>
+                  </Pressable>
+                  <Pressable
+                    testID="sec-switch-logout"
+                    accessibilityRole="button"
+                    hitSlop={8}
+                    onPress={() => {
+                      if (!outArmed) return setOutArmed(true);
+                      closeAll();
+                      void signOut();
+                    }}
+                    style={styles.out}
+                  >
+                    <Icon name="log-out" size={13} color={outArmed ? c.bad.fg : c.textMuted} />
+                    <Text style={[styles.outT, { color: outArmed ? c.bad.fg : c.textMuted }]}>{outArmed ? t("acct.logoutAgain") : t("acct.logout")}</Text>
                   </Pressable>
                 </View>
               )}
@@ -463,6 +568,26 @@ function TopPanel({
             <View style={[styles.grab, { backgroundColor: c.sheet.grab }]} />
           </View>
         </GestureDetector>
+        {confirmOff ? (
+          <View testID="sec-cat-confirm" style={StyleSheet.absoluteFill}>
+            <Pressable accessibilityRole="button" accessibilityLabel={t("sec.cat.cancel")} onPress={() => setConfirmOff(null)} style={[StyleSheet.absoluteFill, { backgroundColor: c.dim }]} />
+            <View style={[styles.confirm, { backgroundColor: c.topPanel.bg }, shadow(c.topPanel.shadow)]}>
+              <View style={[styles.cfIc, { backgroundColor: ((c.navSys as Record<string, { fg: string; bg: string }>)[confirmOff.code] ?? c.navSys.other).bg }]}>
+                <Icon name={SYS_ICON[confirmOff.code] ?? "package"} size={26} color={((c.navSys as Record<string, { fg: string; bg: string }>)[confirmOff.code] ?? c.navSys.other).fg} />
+              </View>
+              <Text style={[styles.bizName, styles.center, { color: c.text }]}>{t("sec.cat.offTitle", { name: confirmOff.label })}</Text>
+              <Text style={[styles.meta, styles.center, { color: c.textDim }]}>{t("sec.cat.offBody")}</Text>
+              <View style={styles.btns}>
+                <Pressable testID="sec-cat-confirm-cancel" accessibilityRole="button" onPress={() => setConfirmOff(null)} style={[styles.btn, { backgroundColor: c.chip.bg }]}>
+                  <Text style={[styles.doneT, { color: c.text }]}>{t("sec.cat.cancel")}</Text>
+                </Pressable>
+                <Pressable testID="sec-cat-confirm-off" accessibilityRole="button" onPress={() => toggleSystem(confirmOff, false)} style={[styles.btn, { backgroundColor: c.danger.bg }]}>
+                  <Text style={[styles.doneT, { color: c.danger.fg }]}>{t("sec.cat.offBtn")}</Text>
+                </Pressable>
+              </View>
+            </View>
+          </View>
+        ) : null}
       </Animated.View>
     </View>
   );
@@ -680,12 +805,17 @@ const styles = StyleSheet.create({
   grabSpace: { height: 30 },
   grabZone: { position: "absolute", left: 0, right: 0, bottom: 0, height: 26, alignItems: "center", justifyContent: "flex-end", paddingBottom: 9 },
   grab: { width: 40, height: 5, borderRadius: 3 },
-  switchHead: { flexDirection: "row", alignItems: "center", gap: spacing.md, marginTop: 18, marginBottom: spacing.xs },
-  h: { fontSize: T.lt - 4, fontWeight: "700", lineHeight: 30 },
   sub: { fontSize: T.cap, lineHeight: 18, marginTop: spacing.md, marginBottom: spacing.xs },
   row: { flexDirection: "row", alignItems: "center", gap: spacing.md, paddingVertical: spacing.md, paddingHorizontal: spacing.lg, marginTop: spacing.sm },
   add: { borderWidth: 1.5, borderStyle: "dashed", borderRadius: radii.sugg, paddingVertical: spacing.lg },
-  radio: { width: 24, height: 24, borderRadius: 12, borderWidth: 1.5, alignItems: "center", justifyContent: "center" },
+  switchTop: { height: 8 },
+  out: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, marginTop: spacing.lg, paddingVertical: spacing.sm },
+  outT: { fontSize: T.cap - 1, lineHeight: 18 },
+  confirm: { position: "absolute", left: 24, right: 24, top: "30%", borderRadius: 24, padding: 22, gap: 10 },
+  center: { textAlign: "center" },
+  cfIc: { alignSelf: "center", width: 56, height: 56, borderRadius: 18, alignItems: "center", justifyContent: "center" },
+  btns: { flexDirection: "row", gap: 10, marginTop: 8 },
+  btn: { flex: 1, height: 44, borderRadius: 14, alignItems: "center", justifyContent: "center" },
   name: { fontSize: T.body, fontWeight: "600", lineHeight: 22 },
   meta: { fontSize: T.cap, lineHeight: 18 },
 });

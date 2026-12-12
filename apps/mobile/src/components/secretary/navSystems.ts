@@ -31,7 +31,7 @@ export const NATIVE_CODES: readonly string[] = ["TEAM", "CALENDAR"];
 export const HIDDEN_NAV_KEYS: ReadonlySet<string> = new Set([HOME_KEY, CAL_KEY]);
 
 /** ไอคอน Feather ของแต่ละรหัสระบบ (ใกล้ภาพในแบบที่สุดที่ Feather มี) — รหัสใหม่ที่ยังไม่รู้จัก = package (17 พ.ย. เดิม grid · grid เป็นของ Dashboard แล้ว) */
-const SYS_ICON: Record<string, IconName> = {
+export const SYS_ICON: Record<string, IconName> = {
   HOME: "grid", // 17 พ.ย. (เจ้าของสั่ง): ช่อง "home" = Dashboard ไอคอน grid
   HOTEL: "key",
   RESTAURANT: "coffee",
