@@ -27,6 +27,8 @@
 //   ② ไม่มีแถว "‹ เปลี่ยนกิจการ" (กลับ ① = แตะไอคอนกิจการบนแผ่น/ปัดขึ้นแล้วเปิดใหม่) · ไม่มีวงกลมเลือก (ที่ใช้อยู่ = กรอบเข้ม)
 //     แต่ละแถว: ▦ = มุมมอง ③ ของกิจการนั้น · ⚙ = ตั้งค่ากิจการนั้น (OWNER/MANAGER) · STAFF = ⚙ เฉพาะแถวที่ใช้อยู่ → เลขาของฉัน
 //     ล่างสุด: "ออกจากระบบ" ลิงก์ตัวเล็กสีเทา (เจ้าของสั่ง: ไม่เด่น ไม่ชวนออก) · แตะ 2 ครั้ง (แบบหน้าบัญชี acct.logoutAgain)
+// 12 ธ.ค. รอบ 2 (เจ้าของสั่งจากเครื่องจริง): "แตะไอคอนกิจการ = ขึ้นหน้ากิจการ ② เลย · แผ่น ① ระบบของร้าน ไม่เอาแล้ว"
+//   ⇒ ตัดมุมมอง ① + ตาราง/จัดลำดับออกทั้งหมด · เปิดแผ่นทุกทาง (แตะ/ลากแถบลง/open("switch")) = ② · ลำดับแถบบนที่บันทึกไว้ยังใช้ (navSystems) แต่ไม่มีที่จัดลำดับในแอปแล้ว
 //   ③ "catalog": ‹ กลับ ② · "ระบบของ <ชื่อ>" + เปิดอยู่ n จาก 24 · ตาราง 24 ระบบ (SystemCatalogGrid ← GET/POST secretary/systems/catalog)
 //     แตะระบบที่ปิด = เปิดทันที · แตะระบบที่เปิด = การ์ดยืนยันกลางแผ่น ④ (ปิด = เจ้าของเท่านั้น · ไม่ลบข้อมูล) · สำเร็จ + เป็นกิจการ active ⇒ โหลดแถบบนใหม่
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -44,22 +46,21 @@ import { useAuth } from "@/src/lib/auth-context";
 import { BIZ_SETTING_ROLES, getSystemCatalog, setSystemOn, type CatalogItem } from "@/src/api/secretary";
 import { apiErrorText } from "@/src/api/client";
 import { SystemCatalogGrid } from "./SystemCatalogGrid";
-import { BizIcon, SecTopBar, badgeText, type SecTopBarProps } from "./SecTopBar";
-import { BUILTIN_KEYS, SYS_ICON, loadNavSystems, navKey, saveNavOrder, setLiveOrder, useNavTiles, type NavTile } from "./navSystems";
-import { useOpenSystem } from "./openSystem";
+import { BizIcon, SecTopBar, type SecTopBarProps } from "./SecTopBar";
+import { SYS_ICON, loadNavSystems, navKey } from "./navSystems";
 import { useT, type I18nKey } from "@/src/i18n";
 import { glassStyle, shadow, useTheme } from "@/src/theme/index";
 import { radii, spacing, type as T } from "@/src/theme/tokens";
 
-/** มุมมองของแผ่น: "systems" = ระบบของร้าน (ปริยาย) · "switch" = เปลี่ยนกิจการ · "catalog" = เปิด/ปิดระบบของกิจการที่กด ▦ (12 ธ.ค.) */
-export type SheetView = "systems" | "switch" | "catalog";
+/** มุมมองของแผ่น: "switch" = กิจการ (ปริยาย) · "catalog" = เปิด/ปิดระบบของกิจการที่กด ▦ (12 ธ.ค.) */
+export type SheetView = "switch" | "catalog";
 /** ตำแหน่งแถบบนบนจอ (measureInWindow) */
 export type BarRect = { x: number; y: number; w: number; h: number };
 /** เปิดจากแถบบน: props ของแถบ (วาดสำเนาบนแผ่น) + ตัววัดตำแหน่งแถบ */
 export type PanelOpen = { bar?: SecTopBarProps; measure?: (cb: (r: BarRect) => void) => void };
 /** ท่าลากลงของแถบบน: progress 0..1 (เธรด UI) · travel = ระยะลากที่เปิดสุด (px) · settle = ปล่อยนิ้ว */
 export type PanelDrag = { progress: SharedValue<number>; travel: SharedValue<number>; settle: (open: boolean) => void };
-/** open(view | PanelOpen) — ไม่ส่ง/ค่าอื่น (เช่น event ของ onPress) = "systems" */
+/** open(view | PanelOpen) — เปิดที่หน้ากิจการเสมอ (12 ธ.ค. รอบ 2) */
 type Switcher = { open: (v?: SheetView | PanelOpen) => void; begin: (o: PanelOpen) => void; close: () => void; visible: boolean; drag: PanelDrag | null };
 const Ctx = createContext<Switcher | null>(null);
 const NOOP: Switcher = { open: () => {}, begin: () => {}, close: () => {}, visible: false, drag: null };
@@ -77,7 +78,7 @@ export function BusinessSwitcherHost({ children }: { children?: ReactNode }) {
   const hostRef = useRef<View>(null);
   const [mounted, setMounted] = useState(false);
   const [visible, setVisible] = useState(false);
-  const [start, setStart] = useState<SheetView>("systems");
+  const [start, setStart] = useState<SheetView>("switch");
   const [bar, setBar] = useState<{ props: SecTopBarProps; top: number; left: number; width: number } | null>(null);
   const [hostH, setHostH] = useState(0);
   const progress = useSharedValue(0);
@@ -117,7 +118,8 @@ export function BusinessSwitcherHost({ children }: { children?: ReactNode }) {
   );
   const open = useCallback(
     (v?: SheetView | PanelOpen) => {
-      setStart(v === "switch" ? "switch" : "systems");
+      void v;
+      setStart("switch");
       place(isOpts(v) ? v : undefined);
       setMounted(true);
       setVisible(true);
@@ -128,7 +130,7 @@ export function BusinessSwitcherHost({ children }: { children?: ReactNode }) {
   // ลากแถบลง: วางแผ่นไว้ก่อน (progress ตามนิ้ว) — ยังไม่ถือว่าเปิดจนปล่อยนิ้ว
   const begin = useCallback(
     (o: PanelOpen) => {
-      setStart("systems");
+      setStart("switch");
       place(o);
       setMounted(true);
     },
@@ -201,14 +203,10 @@ function TopPanel({
   const insets = useSafeAreaInsets();
   const { user, tenants, activeTenantId, switchTenant, signOut } = useAuth();
   const [view, setView] = useState<SheetView>(startView);
-  const [reorder, setReorder] = useState(false);
-  const [saveErr, setSaveErr] = useState(false);
   const [overflow, setOverflow] = useState(false);
-  const { tiles, loaded, failed, key } = useNavTiles();
-  const openSystem = useOpenSystem();
   useLekaaSuppress(true); // แผ่นเปิดอยู่ = ซ่อนปุ่มลอย Lekaa (ไม่บังแผ่น)
 
-  // เปิดแผ่นใหม่ = เริ่มที่ "ระบบของร้าน" (หรือ "เปลี่ยนกิจการ" เมื่อเปิดด้วย open("switch"))
+  // เปิดแผ่นใหม่ = เริ่มที่หน้ากิจการ
   useEffect(() => {
     if (visible) setView(startView);
   }, [visible, startView]);
@@ -265,38 +263,8 @@ function TopPanel({
     },
     [toggleSystem, catRole, t],
   );
-  // โหลดระบบใหม่ทุกครั้งที่เปิดแผ่น/สลับกิจการ (badge สด) — ระหว่างโหลดแสดงแคชของผู้ใช้+กิจการนี้
-  const [reload, setReload] = useState(0);
-  useEffect(() => {
-    if (visible) void loadNavSystems(key, true);
-  }, [visible, key, reload]);
-
-  // จัดลำดับ: บันทึกลำดับที่เห็นอยู่ (ซึ่งแถบบนก็เรียงตามอยู่แล้ว)
-  const tilesRef = useRef(tiles);
-  tilesRef.current = tiles;
-  const finishReorder = useCallback(() => {
-    setReorder(false);
-    if (!key) return setLiveOrder(null);
-    const keys = tilesRef.current.map((x) => x.key);
-    setSaveErr(false);
-    saveNavOrder(key, keys).catch(() => {
-      setSaveErr(true);
-      void loadNavSystems(key, true);
-    });
-  }, [key]);
-  const reorderRef = useRef(reorder);
-  reorderRef.current = reorder;
-  const closeAll = useCallback(() => {
-    if (reorderRef.current) finishReorder();
-    onClose();
-  }, [finishReorder, onClose]);
-  const settleAll = useCallback(
-    (open: boolean) => {
-      if (!open && reorderRef.current) finishReorder();
-      onSettle(open);
-    },
-    [finishReorder, onSettle],
-  );
+  const closeAll = onClose;
+  const settleAll = onSettle;
   // R-S2.1f: ปุ่มย้อนของ Android ปิดแผ่นก่อน (ไม่ย้อนจอข้างหลัง)
   useEffect(() => {
     if (!visible) return;
@@ -307,10 +275,6 @@ function TopPanel({
     return () => sub.remove();
   }, [visible, closeAll]);
 
-  const me = tenants.find((x) => x.tenantId === activeTenantId);
-  const name = me?.name ?? t("sec.tenant.fallback");
-  const roleKey = me ? ROLE_KEYS[me.role] : undefined;
-  const role = roleKey ? t(roleKey) : (me?.role ?? "");
 
   function go(path: string) {
     closeAll();
@@ -344,7 +308,7 @@ function TopPanel({
     [progress, travel, settleAll],
   );
   const panHead = useMemo(() => closePan(visible), [closePan, visible]);
-  const panBody = useMemo(() => closePan(visible && !reorder && !overflow), [closePan, visible, reorder, overflow]);
+  const panBody = useMemo(() => closePan(visible && !overflow), [closePan, visible, overflow]);
   const panGrab = useMemo(() => closePan(visible), [closePan, visible]);
 
   const top = bar ? bar.top + 52 : insets.top + spacing.md;
@@ -373,45 +337,7 @@ function TopPanel({
                   <SecTopBar {...bar.props} testID="sec-panel-bar" inPanel />
                 </View>
               ) : null}
-              {view === "systems" ? (
-                <View style={styles.pad}>
-                  <View style={styles.head}>
-                    <BizIcon sz={44} chevron={false} />
-                    <View style={styles.flex}>
-                      <Text testID="sec-sheet-name" style={[styles.bizName, { color: c.text }]} numberOfLines={1}>
-                        {name}
-                      </Text>
-                      {role ? <Text style={[styles.meta, { color: c.textMuted }]}>{t("sec.sheet.youAre", { role })}</Text> : null}
-                    </View>
-                    {reorder ? (
-                      <Pressable testID="sec-sheet-done" accessibilityRole="button" onPress={finishReorder} style={[styles.done, { backgroundColor: c.accent }]}>
-                        <Text style={[styles.doneT, { color: c.onAccent }]}>{t("sec.panel.done")}</Text>
-                      </Pressable>
-                    ) : (
-                      <>
-                        <Pressable
-                          testID="sec-sheet-switch"
-                          accessibilityRole="button"
-                          accessibilityLabel={t("sec.top.switch")}
-                          hitSlop={6}
-                          onPress={() => setView("switch")}
-                          style={[styles.round, { backgroundColor: c.chip.bg }]}
-                        >
-                          <Icon name="repeat" size={17} color={c.textDim} />
-                        </Pressable>
-                      </>
-                    )}
-                  </View>
-                  <View style={styles.lb}>
-                    <Text style={[styles.lbT, { color: c.text }]}>{reorder ? t("sec.panel.dragHint") : t("sec.panel.systems")}</Text>
-                    {reorder || !loaded ? null : (
-                      <Pressable testID="sec-sheet-reorder" accessibilityRole="button" hitSlop={8} onPress={() => setReorder(true)}>
-                        <Text style={[styles.lbT, { color: c.topPanel.link }]}>{t("sec.panel.reorder")}</Text>
-                      </Pressable>
-                    )}
-                  </View>
-                </View>
-              ) : view === "catalog" && cat ? (
+              {view === "catalog" && cat ? (
                 <View style={[styles.pad, styles.head]}>
                   <Pressable
                     testID="sec-cat-back"
@@ -446,38 +372,12 @@ function TopPanel({
           <GestureDetector gesture={panBody}>
             <ScrollView
               style={styles.scroll}
-              scrollEnabled={overflow && !reorder}
+              scrollEnabled={overflow}
               showsVerticalScrollIndicator={false}
               contentContainerStyle={styles.pad}
               onContentSizeChange={(_w, h) => setOverflow(maxH > 0 && h + top + 40 > maxH)}
             >
-              {view === "systems" ? (
-                <View testID="sec-sheet-systems">
-                  <SystemGrid
-                    tiles={tiles}
-                    reorder={reorder}
-                    onReorder={() => setReorder(true)}
-                    onOpen={(x) => {
-                      if (reorderRef.current) return;
-                      openSystem(x.href, x.code);
-                    }}
-                  />
-                  {!loaded && !failed ? <LekaaLoader testID="sec-sheet-loading" style={[styles.state, styles.loaderC]} size={40} /> : null}
-                  {failed && !loaded ? (
-                    <Pressable testID="sec-sheet-retry" accessibilityRole="button" onPress={() => setReload((k) => k + 1)} style={[glassStyle(c, radii.sugg), styles.row, styles.state]}>
-                      <Icon name="wifi-off" size={18} color={c.warn.fg} />
-                      <Text style={[styles.meta, styles.flex, { color: c.text }]}>{t("sec.state.error")}</Text>
-                      <Icon name="rotate-cw" size={16} color={c.iconDim} />
-                    </Pressable>
-                  ) : null}
-                  {loaded && tiles.every((x) => BUILTIN_KEYS.includes(x.key)) ? <Text style={[styles.meta, styles.state, { color: c.textMuted }]}>{t("sec.sheet.empty")}</Text> : null}
-                  {saveErr ? (
-                    <Text testID="sec-sheet-save-error" style={[styles.meta, styles.state, { color: c.bad.fg }]}>
-                      {t("sec.panel.saveFail")}
-                    </Text>
-                  ) : null}
-                </View>
-              ) : view === "catalog" ? (
+              {view === "catalog" ? (
                 <View testID="sec-cat-body">
                   {catItems ? <SystemCatalogGrid items={catItems} busy={catBusy} onTap={tapCatalog} /> : null}
                   {!catItems && !catErr ? <LekaaLoader testID="sec-cat-loading" style={[styles.state, styles.loaderC]} size={40} /> : null}
@@ -593,188 +493,6 @@ function TopPanel({
   );
 }
 
-// ───────── ตาราง 4 คอลัมน์ + จัดลำดับด้วยการลาก (topbar2 จอ 4) ─────────
-/** ระยะแถว (แบบ: ไอคอน 56 + ช่อง 6 + ป้าย 1 บรรทัด ≈ 18 + ช่องแถว 14) */
-const CELL_H = 80;
-const STRIDE = 94;
-const ICON = 56;
-const LONG_PRESS_MS = 350;
-/** ที่ว่างเหนือแถวแรก (17 พ.ย.): badge อยู่เหนือไอคอน 5 · ตอนยกขยาย 1.18 ขึ้นไปอีก ~5 ⇒ ≥ 12 ไม่โดนขอบ ScrollView ตัด */
-const GRID_TOP = 14;
-
-function SystemGrid({ tiles, reorder, onReorder, onOpen }: { tiles: NavTile[]; reorder: boolean; onReorder: () => void; onOpen: (x: NavTile) => void }) {
-  const { c } = useTheme();
-  const [w, setW] = useState(0);
-  const [dragKey, setDragKey] = useState<string | null>(null);
-  const cellW = w / 4;
-  const rows = Math.max(1, Math.ceil(tiles.length / 4));
-  const keysRef = useRef(tiles.map((x) => x.key));
-  keysRef.current = tiles.map((x) => x.key);
-
-  const onStart = useCallback(
-    (k: string) => {
-      setDragKey(k);
-      onReorder();
-      setLiveOrder(keysRef.current);
-    },
-    [onReorder],
-  );
-  // ตำแหน่งวางเปลี่ยน ⇒ เรียงใหม่ทันที (แถบบนเรียงตามจาก store เดียวกัน)
-  const onTarget = useCallback((k: string, to: number) => {
-    const keys = keysRef.current.filter((x) => x !== k);
-    keys.splice(Math.max(0, Math.min(keys.length, to)), 0, k);
-    keysRef.current = keys;
-    setLiveOrder(keys);
-  }, []);
-  const onEnd = useCallback(() => setDragKey(null), []);
-  const dragIdx = dragKey ? tiles.findIndex((x) => x.key === dragKey) : -1;
-
-  return (
-    <View style={[styles.grid, { height: rows * STRIDE - (STRIDE - CELL_H) }]} onLayout={(e: LayoutChangeEvent) => setW(e.nativeEvent.layout.width)}>
-      {w > 0 && dragIdx >= 0 ? (
-        <View
-          testID="sec-sheet-slot"
-          pointerEvents="none"
-          style={[styles.slotBox, { left: (dragIdx % 4) * cellW + (cellW - ICON) / 2, top: Math.floor(dragIdx / 4) * STRIDE, borderColor: c.topPanel.slot }]}
-        />
-      ) : null}
-      {w > 0
-        ? tiles.map((x, i) => (
-            <GridTile
-              key={x.key}
-              tile={x}
-              index={i}
-              count={tiles.length}
-              cellW={cellW}
-              reorder={reorder}
-              dragging={x.key === dragKey}
-              onStart={onStart}
-              onTarget={onTarget}
-              onEnd={onEnd}
-              onOpen={onOpen}
-            />
-          ))
-        : null}
-    </View>
-  );
-}
-
-function GridTile({
-  tile,
-  index,
-  count,
-  cellW,
-  reorder,
-  dragging,
-  onStart,
-  onTarget,
-  onEnd,
-  onOpen,
-}: {
-  tile: NavTile;
-  index: number;
-  count: number;
-  cellW: number;
-  reorder: boolean;
-  dragging: boolean;
-  onStart: (k: string) => void;
-  onTarget: (k: string, to: number) => void;
-  onEnd: () => void;
-  onOpen: (x: NavTile) => void;
-}) {
-  const { c } = useTheme();
-  const t = useT();
-  const x = useSharedValue((index % 4) * cellW);
-  const y = useSharedValue(Math.floor(index / 4) * STRIDE);
-  const sx = useSharedValue(0);
-  const sy = useSharedValue(0);
-  const last = useSharedValue(index);
-  const idx = useSharedValue(index);
-  const active = useSharedValue(false);
-  const lift = useSharedValue(0);
-  const prevW = useRef(cellW);
-  // ช่องอื่นเลื่อนไปที่ใหม่แบบนุ่ม · ช่องที่กำลังลากไม่ถูกดึง · ความกว้างเปลี่ยน (หมุนจอ) = วางตรงทันที
-  useEffect(() => {
-    idx.value = index;
-    if (active.value) return;
-    const tx = (index % 4) * cellW;
-    const ty = Math.floor(index / 4) * STRIDE;
-    if (prevW.current !== cellW) {
-      prevW.current = cellW;
-      x.value = tx;
-      y.value = ty;
-    } else {
-      x.value = withTiming(tx, { duration: 180 });
-      y.value = withTiming(ty, { duration: 180 });
-    }
-  }, [index, cellW, x, y, idx, active]);
-
-  const key = tile.key;
-  const pan = useMemo(() => {
-    const g = Gesture.Pan();
-    // จัดลำดับอยู่ = ลากได้ทันที · ปกติ = กดค้าง 350ms ก่อน (แตะสั้น = เปิดระบบ)
-    (reorder ? g.minDistance(4) : g.activateAfterLongPress(LONG_PRESS_MS))
-      .onStart(() => {
-        active.value = true;
-        sx.value = x.value;
-        sy.value = y.value;
-        last.value = idx.value;
-        lift.value = withTiming(1, { duration: 120 });
-        scheduleOnRN(onStart, key);
-      })
-      .onUpdate((e) => {
-        x.value = sx.value + e.translationX;
-        y.value = sy.value + e.translationY;
-        const col = Math.min(3, Math.max(0, Math.round(x.value / Math.max(1, cellW))));
-        const row = Math.max(0, Math.round(y.value / STRIDE));
-        const to = Math.min(count - 1, row * 4 + col);
-        if (to !== last.value) {
-          last.value = to;
-          scheduleOnRN(onTarget, key, to);
-        }
-      })
-      .onFinalize(() => {
-        if (!active.value) return;
-        active.value = false;
-        lift.value = withTiming(0, { duration: 140 });
-        x.value = withTiming((last.value % 4) * cellW, { duration: 160 });
-        y.value = withTiming(Math.floor(last.value / 4) * STRIDE, { duration: 160 });
-        scheduleOnRN(onEnd);
-      });
-    return g;
-  }, [reorder, cellW, count, key, onStart, onTarget, onEnd, x, y, sx, sy, last, idx, active, lift]);
-
-  const pos = useAnimatedStyle(() => ({ transform: [{ translateX: x.value }, { translateY: y.value }], zIndex: active.value ? 10 : 1 }));
-  const icon = useAnimatedStyle(() => ({ transform: [{ scale: 1 + 0.18 * lift.value }] }));
-  const n = badgeText(tile.badge);
-  return (
-    <GestureDetector gesture={pan}>
-      <Animated.View style={[styles.tile, { width: cellW }, pos]}>
-        <Pressable
-          testID={`sec-sheet-sys-${tile.key}`}
-          accessibilityRole="button"
-          accessibilityLabel={reorder ? t("sec.panel.reorderA11y", { name: tile.label }) : n ? `${tile.label} · ${t("sec.sheet.unread", { n: tile.badge })}` : tile.label}
-          disabled={reorder}
-          onPress={() => onOpen(tile)}
-          style={styles.tileIn}
-        >
-          <Animated.View style={[styles.tileIc, { backgroundColor: tile.bg }, dragging && shadow(c.topPanel.lift), icon]}>
-            <Icon name={tile.icon} size={24} color={tile.fg} />
-            {n ? (
-              <View testID={`sec-sheet-sys-${tile.key}-badge`} pointerEvents="none" style={[styles.badge, { backgroundColor: c.danger.bg, borderColor: c.surface }]}>
-                <Text style={[styles.badgeT, { color: c.danger.fg }]}>{n}</Text>
-              </View>
-            ) : null}
-          </Animated.View>
-          <Text style={[styles.tileT, { color: c.textDim }, dragging && styles.hidden]} numberOfLines={1}>
-            {tile.label}
-          </Text>
-        </Pressable>
-      </Animated.View>
-    </GestureDetector>
-  );
-}
-
 const styles = StyleSheet.create({
   loaderC: { alignSelf: "center" },
   host: { flex: 1 },
@@ -788,19 +506,7 @@ const styles = StyleSheet.create({
   head: { flexDirection: "row", alignItems: "center", gap: 10, marginTop: 18 },
   bizName: { fontSize: T.h, fontWeight: "700", lineHeight: 22 },
   round: { width: 38, height: 38, borderRadius: 19, alignItems: "center", justifyContent: "center" },
-  done: { paddingHorizontal: 18, height: 38, borderRadius: 19, alignItems: "center", justifyContent: "center" },
   doneT: { fontSize: T.sub, fontWeight: "700" },
-  lb: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginTop: 18, marginBottom: 8, marginHorizontal: 4 },
-  lbT: { fontSize: T.cap, fontWeight: "700", lineHeight: 18 },
-  grid: { position: "relative", marginTop: GRID_TOP },
-  tile: { position: "absolute", left: 0, top: 0, height: CELL_H, alignItems: "center" },
-  tileIn: { alignItems: "center", gap: 6 },
-  tileIc: { width: ICON, height: ICON, borderRadius: 18, alignItems: "center", justifyContent: "center" },
-  tileT: { fontSize: T.cap - 1, lineHeight: 18, textAlign: "center", paddingHorizontal: 2 },
-  hidden: { opacity: 0 },
-  slotBox: { position: "absolute", width: ICON, height: ICON, borderRadius: 18, borderWidth: 2, borderStyle: "dashed" },
-  badge: { position: "absolute", top: -5, right: -7, minWidth: 20, height: 20, borderRadius: 10, borderWidth: 1.5, paddingHorizontal: 4, alignItems: "center", justifyContent: "center" },
-  badgeT: { fontSize: 10.5, fontWeight: "700", lineHeight: 13 },
   state: { marginTop: spacing.lg },
   grabSpace: { height: 30 },
   grabZone: { position: "absolute", left: 0, right: 0, bottom: 0, height: 26, alignItems: "center", justifyContent: "flex-end", paddingBottom: 9 },

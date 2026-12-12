@@ -753,31 +753,6 @@
  },
  "shots": [
   {
-   "name": "v2-1-systems",
-   "route": "/",
-   "steps": [
-    {
-     "gone": "launch-overlay"
-    },
-    {
-     "wait": "sec-top-sys-s-chat"
-    },
-    {
-     "tap": "sec-top-biz"
-    },
-    {
-     "wait": "sec-sheet-switch"
-    },
-    {
-     "sleep": 800
-    }
-   ],
-   "mock": [
-    "/root/mockups/biz-switch-v2/v2.html",
-    1
-   ]
-  },
-  {
    "name": "v2-2-business",
    "route": "/",
    "steps": [
@@ -791,19 +766,10 @@
      "tap": "sec-top-biz"
     },
     {
-     "wait": "sec-sheet-switch"
-    },
-    {
-     "sleep": 800
-    },
-    {
-     "tap": "sec-sheet-switch"
-    },
-    {
      "wait": "sec-switch-logout"
     },
     {
-     "sleep": 700
+     "sleep": 800
     }
    ],
    "mock": [
@@ -825,16 +791,10 @@
      "tap": "sec-top-biz"
     },
     {
-     "wait": "sec-sheet-switch"
+     "wait": "sec-switch-logout"
     },
     {
      "sleep": 800
-    },
-    {
-     "tap": "sec-sheet-switch"
-    },
-    {
-     "wait": "sec-switch-systems-t1"
     },
     {
      "tap": "sec-switch-systems-t1"
@@ -849,52 +809,6 @@
    "mock": [
     "/root/mockups/biz-switch-v2/v2.html",
     3
-   ]
-  },
-  {
-   "name": "v2-4-confirm",
-   "route": "/",
-   "steps": [
-    {
-     "gone": "launch-overlay"
-    },
-    {
-     "wait": "sec-top-sys-s-chat"
-    },
-    {
-     "tap": "sec-top-biz"
-    },
-    {
-     "wait": "sec-sheet-switch"
-    },
-    {
-     "sleep": 800
-    },
-    {
-     "tap": "sec-sheet-switch"
-    },
-    {
-     "wait": "sec-switch-systems-t1"
-    },
-    {
-     "tap": "sec-switch-systems-t1"
-    },
-    {
-     "wait": "sec-cat-ACCOUNT"
-    },
-    {
-     "tap": "sec-cat-ACCOUNT"
-    },
-    {
-     "wait": "sec-cat-confirm-off"
-    },
-    {
-     "sleep": 600
-    }
-   ],
-   "mock": [
-    "/root/mockups/biz-switch-v2/v2.html",
-    4
    ]
   }
  ]
