@@ -861,9 +861,11 @@ export async function createEntryFromLine(
       // โพสต์ไปแล้วก่อนหน้า (retry/กดซ้ำ) — หา entry เดิมมาผูกให้ครบ
       const existing = await tx.accountJournalEntry.findFirst({
         where: { systemId: ctx.systemId, idempotencyKey: `AccountBankStatementLine#${line.id}#RECONCILE` },
-        select: { id: true },
+        select: { id: true, status: true },
       });
       if (!existing) return null;
+      // audit 1214 R9 ▸ ใบเดิมของแถวนี้ถูกกลับรายการแล้ว (กลับที่สมุดรายวัน) — ห้ามผูกแถวกับใบที่กลับแล้ว ◂
+      if (existing.status === "REVERSED") return "REVERSED" as const;
       await markCreated(tx, ctx, line.id, existing.id, channel.ledgerAccountId);
       return existing.id;
     }
@@ -871,6 +873,7 @@ export async function createEntryFromLine(
     return posted.entryId;
   });
 
+  if (res === "REVERSED") return fail("รายการบัญชีที่เคยสร้างจากแถวนี้ถูกกลับรายการแล้ว — จับคู่แถวนี้กับรายการในระบบ หรือบันทึกสมุดรายวันเองแล้วจับคู่");
   if (!res) return fail("สร้างรายการไม่สำเร็จ");
 
   await writeAudit({

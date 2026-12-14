@@ -766,6 +766,8 @@ model AccountRecurringRule {
   active      Boolean                   @default(true)
 
   createdByUserId String?
+  /// audit 1214 R6: ผู้ที่ตั้ง/แก้/เปิดใช้กฎขณะเปิด "ออกอัตโนมัติ" ล่าสุด — cron ออกเอกสารแทนคนนี้เฉพาะเมื่อตอนรันยังมีสิทธิ์ account.doc.issue (null = ใช้ผู้สร้างกฎ)
+  autoApproveById String?
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
 
@@ -912,7 +914,7 @@ model AccountEtaxSubmission {
   stampedSha256     String?
   stampedAt         DateTime?
   stampedById       String?
-  idempotencyKey    String?         @unique
+  idempotencyKey    String?  // audit 1214 R5: unique ต่อร้าน (@@unique([tenantId, idempotencyKey]) ด้านล่าง)
   createdById       String?
   actorType         String          @default("USER")
   createdAt         DateTime        @default(now())
@@ -922,6 +924,7 @@ model AccountEtaxSubmission {
   @@unique([documentId, attemptNo])
   /// ชื่อดัชนีเกิน 63 ตัวอักษร — Postgres ตัดเหลือชื่อนี้ (migration 20270106000000)
   @@index([tenantId, systemId, documentId, createdAt], map: "AccountEtaxSubmission_tenantId_systemId_documentId_createdAt_id")
+  @@unique([tenantId, idempotencyKey]) // audit 1214 R5
 }
 
 /// ACC T5.4 ▸ ไฟล์ที่ส่ง (SENT) / ไฟล์ที่ระบบประทับเวลาส่งกลับ (STAMPED) — ไบต์จริง + sha256 · แก้ไม่ได้ (trigger ในฐาน)
@@ -961,10 +964,11 @@ model AccountBadDebtRecovery {
   voidedAt         DateTime?
   voidReason       String?
   createdById      String?
-  idempotencyKey   String?           @unique
+  idempotencyKey   String?  // audit 1214 R5: unique ต่อร้าน (@@unique([tenantId, idempotencyKey]) ด้านล่าง)
   createdAt        DateTime          @default(now())
 
   @@index([tenantId, systemId, documentId])
+  @@unique([tenantId, idempotencyKey]) // audit 1214 R5
 }
 
 /// ACC T6.7 — สายอนุมัติหลายขั้นของเอกสาร (append-only · สถานะคำนวณจากแถว)

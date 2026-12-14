@@ -2,7 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { loadAccountSystem, accountPageGate } from "@/lib/modules/account/guard";
 import { assertAccountCan, accountCan } from "@/lib/modules/account/access";
-import { journalEntryDetail, journalEntryLegal, JOURNAL_TYPE_LABEL } from "@/lib/modules/account/journal-v2";
+import { journalEntryDetail, journalEntryLegal, journalReverseBlockOf, JOURNAL_TYPE_LABEL } from "@/lib/modules/account/journal-v2";
 import { LegalWarnings } from "@/components/account-v2/LegalWarnings";
 import { formatDateTh } from "@/lib/ui/date";
 import { MoneyText } from "@/components/ui/MoneyText";
@@ -98,7 +98,7 @@ export default async function JournalEntryPage({
               }
               confirmLabel="ยืนยัน"
             />
-            {!e.reversed && e.status === "POSTED" && e.source === "MANUAL" && ( /* audit 1214 S-M1: ใบที่ระบบลงให้ กลับที่ต้นทางเท่านั้น */
+            {!e.reversed && e.status === "POSTED" && !journalReverseBlockOf(e) && ( /* audit 1214 S-M1 · R9: กติกาต่อที่มา (journalReverseBlockOf) */
               <ConfirmDialog
                 action={reverseJvAction}
                 fields={{ systemId, entryId: e.id }}

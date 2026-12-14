@@ -77,6 +77,7 @@ import {
   updateDocument,
   updateRecurringRule,
   voidDocument,
+  apiKeyCreatorOf,
   replaceTaxInvoice,
   type RecurringRuleInput,
 } from "../../service";
@@ -1271,7 +1272,15 @@ function assertAutoIssueScope(actor: ApiActor, autoApprove: boolean): void {
     );
   }
 }
-const issuerOf = (actor: ApiActor) => ({ canIssue: actorCan(actor, "account.doc.issue") });
+/**
+ * audit 1214 R6 ▸ ผู้สั่งของ REST/ผู้ช่วย: สิทธิ์ออกของคีย์ + "คนที่รับผิดชอบ" การออกอัตโนมัติ (cron ตรวจสิทธิ์ของคนนี้ทุกรอบ):
+ *   คนกดยืนยันข้อเสนอ AI = userId ของเขา · คีย์ API = ผู้ออกคีย์ (คีย์กว้างกว่าผู้ออกไม่ได้ — S-M5) · หาไม่ได้ = null (cron ใช้ผู้สร้างกฎ → ไม่มี = ร่าง)
+ */
+async function issuerOf(actor: ApiActor): Promise<{ canIssue: boolean; userId: string | null }> {
+  let userId = actor.userId ?? null;
+  if (!userId && actor.keyId) userId = await apiKeyCreatorOf(actor.tenantId, actor.keyId);
+  return { canIssue: actorCan(actor, "account.doc.issue"), userId };
+}
 
 const recurringCreate = defineOp({
   id: "recurring.create",
@@ -1307,7 +1316,7 @@ const recurringCreate = defineOp({
     };
     assertRuleValid(ruleInput);
     assertAutoIssueScope(actor, ruleInput.autoApprove);
-    const res = await createRecurringRule(tenantId, systemId, ruleInput, null, issuerOf(actor));
+    const res = await createRecurringRule(tenantId, systemId, ruleInput, null, await issuerOf(actor));
     if (!res.ok) failWith(res.reason);
     return ruleView(tenantId, systemId, res.id);
   },
@@ -1354,7 +1363,7 @@ const recurringUpdate = defineOp({
     };
     assertRuleValid(merged);
     assertAutoIssueScope(actor, merged.autoApprove);
-    const res = await updateRecurringRule(tenantId, systemId, id, merged, issuerOf(actor));
+    const res = await updateRecurringRule(tenantId, systemId, id, merged, await issuerOf(actor));
     if (!res.ok) failWith(res.reason);
     return ruleView(tenantId, systemId, id);
   },
@@ -1378,7 +1387,7 @@ const recurringSetActive = defineOp({
       const cur = await getRecurringRule(tenantId, systemId, id);
       if (cur) assertAutoIssueScope(actor, cur.autoApprove);
     }
-    const res = await setRecurringRuleActive(tenantId, systemId, id, input.active, issuerOf(actor));
+    const res = await setRecurringRuleActive(tenantId, systemId, id, input.active, await issuerOf(actor));
     if (!res.ok) {
       throw new ApiError(404, "not_found", ERR.RECURRING_RULE_NOT_FOUND, "No such recurring rule in this book.");
     }

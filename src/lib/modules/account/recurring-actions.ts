@@ -111,7 +111,7 @@ export async function saveRecurringRuleAction(payload: RecurringRulePayload): Pr
 
     const ruleId = trim(payload?.ruleId, 40);
     if (ruleId) {
-      const res = await updateRecurringRule(tenantId, systemId, ruleId, s.input, { canIssue: accountCan(auth, "account.doc.issue") }); // audit 1214 S-H1
+      const res = await updateRecurringRule(tenantId, systemId, ruleId, s.input, { canIssue: accountCan(auth, "account.doc.issue"), userId }); // audit 1214 S-H1 · R6 ผู้เปิดออกอัตโนมัติ
       if (!res.ok) return { ok: false, reason: res.reason };
       await writeAudit({
         tenantId,
@@ -125,7 +125,7 @@ export async function saveRecurringRuleAction(payload: RecurringRulePayload): Pr
       return { ok: true, id: ruleId };
     }
 
-    const res = await createRecurringRule(tenantId, systemId, s.input, userId, { canIssue: accountCan(auth, "account.doc.issue") }); // audit 1214 S-H1
+    const res = await createRecurringRule(tenantId, systemId, s.input, userId, { canIssue: accountCan(auth, "account.doc.issue"), userId }); // audit 1214 S-H1 · R6 ผู้เปิดออกอัตโนมัติ
     if (!res.ok) return { ok: false, reason: res.reason };
     await writeAudit({
       tenantId,
@@ -149,7 +149,7 @@ export async function toggleRecurringRuleAction(formData: FormData) {
   const active = trim(formData.get("active"), 5) === "1";
   const { auth, tenantId, userId } = await loadAccountSystem(systemId);
   assertAccountCan(auth, "account.doc.create");
-  const res = await setRecurringRuleActive(tenantId, systemId, id, active, { canIssue: accountCan(auth, "account.doc.issue") }); // audit 1214 S-H1
+  const res = await setRecurringRuleActive(tenantId, systemId, id, active, { canIssue: accountCan(auth, "account.doc.issue"), userId }); // audit 1214 S-H1 · R6 ผู้เปิดออกอัตโนมัติ
   await writeAudit({
     tenantId,
     actorId: userId,

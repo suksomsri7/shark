@@ -5052,7 +5052,7 @@ export async function attachDraftReceiptPaymentsInTx(
       for (const r of rows) {
         if (r.idempotencyKey) {
           const dup = await tx.accountDocumentPayment.findFirst({
-            where: { idempotencyKey: r.idempotencyKey },
+            where: { idempotencyKey: r.idempotencyKey, tenantId }, // audit 1214 R5 ▸ คีย์ unique ต่อร้าน — ค้นในร้านนี้เท่านั้น (เดิมคีย์ร้านอื่นทำให้ "บันทึกชุดนี้ไปแล้ว") ◂
             select: { id: true },
           });
           if (dup) throw new Error("บันทึกชุดนี้ไปแล้ว");
@@ -7828,16 +7828,44 @@ async function assertRuleContact(tenantId: string, systemId: string, contactId: 
  * audit 1214 S-H1 — ใครเป็นผู้สั่ง: หน้าจอ/REST ต้องส่ง `{ canIssue: สิทธิ์ account.doc.issue ของผู้เรียก }` เสมอ
  * ("system" = สคริปต์ seed/ทดสอบเท่านั้น) · กฎที่ "ออกอัตโนมัติ" ทำให้ระบบออกเอกสารแทนคนตั้ง ⇒ ตั้ง/แก้/เปิดใช้กฎแบบนั้นต้องมีสิทธิ์ออกเอกสาร
  */
-export type RecurringIssuer = { canIssue: boolean } | "system";
+export type RecurringIssuer = { canIssue: boolean; userId?: string | null } | "system";
 export const RECURRING_NEEDS_ISSUE_TEXT = "กฎนี้ออกเอกสารให้อัตโนมัติ — ต้องมีสิทธิ์ออกเอกสารจึงตั้ง แก้ หรือเปิดใช้ได้ (ปิด \"ออกอัตโนมัติ\" เพื่อบันทึกเป็นกฎที่สร้างร่างอย่างเดียว)";
 const issuerMayAutoIssue = (who: RecurringIssuer) => who === "system" || who.canIssue === true;
+/** audit 1214 R6 ▸ ค่าเริ่มต้นปิด (fail closed): ผู้เรียกที่ไม่ส่งผู้สั่ง = ไม่มีสิทธิ์ออก ⇒ ตั้งกฎออกอัตโนมัติไม่ได้ · "system" ต้องส่งเองอย่างตั้งใจ (seed/ทดสอบ) ◂ */
+const NO_ISSUER: RecurringIssuer = { canIssue: false };
+/** ผู้ที่ "เปิดออกอัตโนมัติ" ของการเขียนครั้งนี้ — cron ตรวจสิทธิ์ของคนนี้ทุกรอบ (system/ไม่ระบุ = ใช้ผู้สร้างกฎ) */
+const autoApproveByOf = (who: RecurringIssuer): string | null => (who === "system" ? null : (who.userId ?? null));
+export const RECURRING_ISSUER_LOST_TEXT = "ผู้ที่เปิด \"ออกอัตโนมัติ\" ของกฎนี้ไม่มีสิทธิ์ออกเอกสารแล้ว — ผู้มีสิทธิ์ออกเอกสารต้องเปิด \"ออกอัตโนมัติ\" ของกฎนี้ใหม่";
+
+/** audit 1214 R6 — ผู้ออกคีย์ API (คีย์ของร้านนี้เท่านั้น) · ไม่พบ = null */
+export async function apiKeyCreatorOf(tenantId: string, keyId: string): Promise<string | null> {
+  return (await prisma.apiKey.findFirst({ where: { id: keyId, tenantId }, select: { createdById: true } }))?.createdById ?? null;
+}
+
+/**
+ * audit 1214 R6 — สิทธิ์ปัจจุบันของผู้ใช้ 1 คนในร้าน (ไม่มี session — งานเบื้องหลัง) · ตาราง IMPLIES เดียวกับ accountCan · ไม่เป็นสมาชิกแล้ว = ไม่มีสิทธิ์
+ */
+export async function userHoldsAccountRight(tenantId: string, userId: string | null | undefined, action: string): Promise<boolean> {
+  if (!userId) return false;
+  const m = await prisma.membership.findFirst({ where: { tenantId, userId }, select: { role: true, unitAccess: true, permissions: true } });
+  if (!m) return false;
+  const { accountCanMember } = await import("./access");
+  return accountCanMember(
+    {
+      role: m.role,
+      unitAccess: Array.isArray(m.unitAccess) ? (m.unitAccess as string[]) : [],
+      permissions: m.permissions && typeof m.permissions === "object" && !Array.isArray(m.permissions) ? (m.permissions as Record<string, unknown>) : {},
+    } as Parameters<typeof accountCanMember>[0],
+    action,
+  );
+}
 
 export async function createRecurringRule(
   tenantId: string,
   systemId: string,
   input: RecurringRuleInput,
   createdByUserId: string | null,
-  issuer: RecurringIssuer = "system",
+  issuer: RecurringIssuer = NO_ISSUER,
 ): Promise<{ ok: true; id: string } | { ok: false; reason: string }> {
   if (input.autoApprove && !issuerMayAutoIssue(issuer)) return { ok: false, reason: RECURRING_NEEDS_ISSUE_TEXT };
   if (!isRecurringDocType(input.docType)) return { ok: false, reason: "ชนิดเอกสารนี้ตั้งเป็นเอกสารประจำไม่ได้" };
@@ -7868,6 +7896,7 @@ export async function createRecurringRule(
       autoApprove: input.autoApprove,
       active: input.active,
       createdByUserId,
+      autoApproveById: input.autoApprove ? (autoApproveByOf(issuer) ?? createdByUserId) : null, // R6
     },
     select: { id: true },
   });
@@ -7879,7 +7908,7 @@ export async function updateRecurringRule(
   systemId: string,
   id: string,
   input: RecurringRuleInput,
-  issuer: RecurringIssuer = "system",
+  issuer: RecurringIssuer = NO_ISSUER,
 ): Promise<{ ok: true } | { ok: false; reason: string }> {
   if (input.autoApprove && !issuerMayAutoIssue(issuer)) return { ok: false, reason: RECURRING_NEEDS_ISSUE_TEXT }; // S-H1
   const cur = await prisma.accountRecurringRule.findFirst({
@@ -7921,6 +7950,8 @@ export async function updateRecurringRule(
       leadDays: input.leadDays,
       autoApprove: input.autoApprove,
       active: input.active,
+      // R6 ▸ แก้กฎที่ออกอัตโนมัติ = ผู้แก้ (มีสิทธิ์ออก — ด่านบน) เป็นผู้รับผิดชอบการออกใหม่ · ไม่รู้ตัวผู้แก้ = คงคนเดิม ◂
+      ...(input.autoApprove ? (autoApproveByOf(issuer) ? { autoApproveById: autoApproveByOf(issuer) } : {}) : { autoApproveById: null }),
     },
   });
   return { ok: true };
@@ -7932,12 +7963,14 @@ export async function setRecurringRuleActive(
   systemId: string,
   id: string,
   active: boolean,
-  issuer: RecurringIssuer = "system",
+  issuer: RecurringIssuer = NO_ISSUER,
 ): Promise<{ ok: true } | { ok: false; reason: string }> {
   // S-H1 ▸ หยุดกฎได้เสมอ · เปิดใช้กฎที่ออกอัตโนมัติ = สั่งให้ระบบออกเอกสาร ⇒ ต้องมีสิทธิ์ออก (ตรวจในคำสั่งเดียวกับที่เขียน กันแข่งกับการแก้กฎ) ◂
+  //   R6 ▸ เปิดใช้โดยผู้มีสิทธิ์ที่ระบุตัวได้ = ผู้นั้นเป็นผู้เปิดออกอัตโนมัติคนล่าสุด (กฎร่างล้วน ไม่มีผล — cron ไม่ออกเอกสารให้) ◂
+  const by = active ? autoApproveByOf(issuer) : null;
   const res = await prisma.accountRecurringRule.updateMany({
     where: { id, tenantId, systemId, ...(active && !issuerMayAutoIssue(issuer) ? { autoApprove: false } : {}) },
-    data: { active },
+    data: { active, ...(by ? { autoApproveById: by } : {}) },
   });
   if (res.count === 0 && active && !issuerMayAutoIssue(issuer)) {
     const exists = await prisma.accountRecurringRule.count({ where: { id, tenantId, systemId } });
@@ -8148,7 +8181,13 @@ export async function runRecurringRules(
 
     summary.processed += 1;
     try {
-      const res = await generateOneRecurringDocument(opts?.canIssue === false ? { ...rule, autoApprove: false } : rule, now);
+      // R6 ▸ ไม่มีผู้สั่งที่หน้าจอ (cron · ชุดทดสอบ) ⇒ กฎออกอัตโนมัติออกได้เฉพาะเมื่อผู้เปิดออกอัตโนมัติ (หรือผู้สร้างกฎ) "ตอนนี้" ยังมีสิทธิ์ออกเอกสาร —
+      //   ไม่มีแล้ว = ร่าง + แจ้งเตือน "ออกอัตโนมัติไม่ได้" (ทางเดียวกับข้อมูลไม่ครบ) · ผู้กด "สร้างตอนนี้" ไม่มีสิทธิ์ออก = ร่างเงียบ (S-H1 เดิม) ◂
+      const blocked =
+        rule.autoApprove && opts?.canIssue === undefined && !(await userHoldsAccountRight(rule.tenantId, rule.autoApproveById ?? rule.createdByUserId, "account.doc.issue"))
+          ? RECURRING_ISSUER_LOST_TEXT
+          : null;
+      const res = await generateOneRecurringDocument(opts?.canIssue === false ? { ...rule, autoApprove: false } : rule, now, blocked);
       if (res === "skipped") summary.skipped += 1;
       else {
         summary.created += 1;
@@ -8185,6 +8224,8 @@ type RecurringRuleRecord = Awaited<ReturnType<typeof prisma.accountRecurringRule
 async function generateOneRecurringDocument(
   rule: RecurringRuleRecord,
   now: Date,
+  /** audit 1214 R6 ▸ เหตุที่ห้ามออกอัตโนมัติรอบนี้ (ผู้เปิดออกอัตโนมัติไม่มีสิทธิ์แล้ว) — ร่าง + แจ้งเตือนทางเดียวกับข้อมูลไม่ครบ */
+  autoIssueBlocked: string | null = null,
 ): Promise<"created" | "issued" | "skipped"> {
   const { tenantId, systemId } = rule;
   const periodKey = periodKeyOf(rule.frequency, rule.nextRunAt);
@@ -8313,7 +8354,7 @@ async function generateOneRecurringDocument(
 
   // ออกให้อัตโนมัติเมื่อสั่งไว้ **และข้อมูลครบเท่านั้น** — ไม่ครบ = ปล่อยเป็นร่างให้คนตรวจ (ไม่ใช่ปล่อยเลยตามใจ)
   if (rule.autoApprove) {
-    const block = autoApproveBlockReason({ contactId: rule.contactId, template });
+    const block = autoIssueBlocked ?? autoApproveBlockReason({ contactId: rule.contactId, template });
     if (block) {
       await notifyUsersOncePerDay(
         tenantId,

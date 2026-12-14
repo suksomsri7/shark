@@ -736,6 +736,26 @@ try {
     const payB2 = await acc.recordPayment(B.tenantId, B.systemId, docB.id, { amount: 30_000, channel: "CASH", financeAccountId: finBId, idempotencyKey: sharedKey });
     eq("S-L6.4 ยิงซ้ำคีย์เดิมในร้าน B → ได้รายการเดิม (ไม่บันทึกซ้ำ)", await prisma.accountDocumentPayment.count({ where: { documentId: docB.id, voidedAt: null } }), 1);
     assert("S-L6.5 ยิงซ้ำคืนผลสำเร็จ", payB2.ok, JSON.stringify(payB2));
+    // audit 1214 R5 ▸ ทุกจุดอ่าน/unique ของคีย์กันซ้ำในโมดูลบัญชี = ต่อร้าน
+    const rcB = await acc.createDocument({ tenantId: B.tenantId, systemId: B.systemId, docType: "RECEIPT", contactId: contactB.id, lines: [{ description: "ขายสด B", qty: 1, unitPrice: 5_000, vatRateBp: 0 }], vatMode: "NONE" });
+    const aOnlyKey = `qc-r5-att-${tag}`; // คีย์ที่ร้าน A ใช้แล้ว แต่ร้าน B ยังไม่เคยใช้ (sharedKey ร้าน B ใช้ไปแล้วที่ S-L6.3)
+    const payA2 = await acc.recordPayment(A.tenantId, A.systemId, await mkInvoiceA(7_000), { amount: 7_000, channel: "CASH", financeAccountId: finA.id, idempotencyKey: aOnlyKey });
+    assert("S-L6.5b R5: ร้าน A ใช้คีย์ไปแล้ว (positive control)", payA2.ok, JSON.stringify(payA2));
+    const attB = await acc.attachDraftReceiptPayments(B.tenantId, B.systemId, rcB.id, [{ paidAt: new Date(), channel: "CASH", financeAccountId: finBId ?? null, amount: 5_000, whtAmountSatang: 0, whtRateBp: null, feeAmount: 0, note: null, createdById: null, idempotencyKey: aOnlyKey }]);
+    assert("S-L6.6 🔴 R5: ผูกรายการรับเงินกับร่างใบเสร็จร้าน B ด้วยคีย์ที่ร้าน A ใช้แล้ว → ได้ (ค้นคีย์ในร้านตัวเอง)", attB.ok, JSON.stringify(attB));
+    const bdKey = `qc-r5-bd-${tag}`;
+    const docBdB = docB.id;
+    const bdA = await prisma.accountBadDebtRecovery.create({ data: { tenantId: A.tenantId, systemId: A.systemId, documentId: invK, date: new Date(), amount: 1, channel: "CASH", idempotencyKey: bdKey }, select: { id: true } }).then(() => true, (e: unknown) => String(e).slice(0, 120));
+    const bdB = await prisma.accountBadDebtRecovery.create({ data: { tenantId: B.tenantId, systemId: B.systemId, documentId: docBdB, date: new Date(), amount: 1, channel: "CASH", idempotencyKey: bdKey }, select: { id: true } }).then(() => true, (e: unknown) => String(e).slice(0, 120));
+    assert("S-L6.7 🔴 R5: หนี้สูญได้รับคืน — คีย์เดียวกันคนละร้านบันทึกได้ทั้งคู่ (unique ต่อร้าน)", bdA === true && bdB === true, JSON.stringify([bdA, bdB]));
+    const bdA2 = await prisma.accountBadDebtRecovery.create({ data: { tenantId: A.tenantId, systemId: A.systemId, documentId: invK, date: new Date(), amount: 1, channel: "CASH", idempotencyKey: bdKey }, select: { id: true } }).then(() => true, () => false);
+    assert("S-L6.8 R5: คีย์ซ้ำในร้านเดียวกัน → ฐานปฏิเสธ (ยังกันซ้ำอยู่)", bdA2 === false);
+    const etx = (tid: string, sid: string, docId: string) => ({ tenantId: tid, systemId: sid, documentId: docId, attemptNo: 1, status: "FAILED", subjectKind: "TAX_INVOICE", fromAddress: "a@qc.local", toAddress: "b@qc.local", subject: "qc", bodyText: "qc", attachmentName: "qc.pdf", attachmentBytes: 1, pdfSha256: "0".repeat(64), pdfConformance: "NONE", transport: "NONE", idempotencyKey: `qc-r5-etax-${tag}` });
+    const etA = await prisma.accountEtaxSubmission.create({ data: etx(A.tenantId, A.systemId, invK) as never, select: { id: true } }).then(() => true, (e: unknown) => String(e).slice(0, 160));
+    const etB = await prisma.accountEtaxSubmission.create({ data: etx(B.tenantId, B.systemId, docB.id) as never, select: { id: true } }).then(() => true, (e: unknown) => String(e).slice(0, 160));
+    assert("S-L6.9 🔴 R5: การส่ง e-Tax — คีย์เดียวกันคนละร้านบันทึกได้ทั้งคู่ (unique ต่อร้าน)", etA === true && etB === true, JSON.stringify([etA, etB]));
+    await prisma.accountBadDebtRecovery.deleteMany({ where: { idempotencyKey: bdKey } });
+    await prisma.accountEtaxSubmission.deleteMany({ where: { idempotencyKey: `qc-r5-etax-${tag}` } });
     // audit 1214 S-L2 ▸ transferId ของร้าน A ที่ร้าน B ส่งมา (เดา/ได้มา) ต้องไม่ถูกถือว่า "โอนแล้ว" แบบเงียบ ๆ ◂
     const tA = await finance.transferBetweenFinance(A.tenantId, A.systemId, { fromId: finA.id, toId: finA2.id, amount: 1_000, date: new Date() });
     assert("S-L2.1 ร้าน A โอนระหว่างช่องทางได้ (positive control)", tA.ok, JSON.stringify(tA));

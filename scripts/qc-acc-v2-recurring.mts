@@ -400,7 +400,7 @@ try {
   // กฎ C: autoApprove + ข้อมูลครบ → ออกเอกสารจริง + JV สมดุล
   const ruleCRes = await acc.createRecurringRule(tenantId, systemId, {
     ...baseRule, name: "ค่าบริการรายเดือน (ออกอัตโนมัติ)", startDate: d("2026-03-01"), dayOfMonth: 1, autoApprove: true,
-  }, owner.id);
+  }, owner.id, { canIssue: true, userId: owner.id }); // ORACLE-EDIT (audit 1214 R6): ผู้สั่งค่าเริ่มต้นปิด — ต้องส่งผู้มีสิทธิ์ออกเอง
   const ruleCId = ruleCRes.ok ? ruleCRes.id : "";
   const runC = await acc.runRecurringRules(now, { tenantId, systemId });
   eq("P3.24 autoApprove: ออกเอกสารให้ 1 ใบ", runC.issued, 1);
@@ -420,7 +420,7 @@ try {
   // กฎ D: autoApprove แต่ไม่มีผู้ติดต่อ → คงเป็นร่าง + แจ้งเตือนพร้อมเหตุผล
   const ruleDRes = await acc.createRecurringRule(tenantId, systemId, {
     ...baseRule, name: "แม่แบบข้อมูลไม่ครบ", contactId: null, startDate: d("2026-04-01"), dayOfMonth: 1, autoApprove: true,
-  }, owner.id);
+  }, owner.id, { canIssue: true, userId: owner.id }); // ORACLE-EDIT (audit 1214 R6): ผู้สั่งค่าเริ่มต้นปิด
   const ruleDId = ruleDRes.ok ? ruleDRes.id : "";
   const runD = await acc.runRecurringRules(now, { tenantId, systemId });
   eq("P3.29 ข้อมูลไม่ครบ: ยังสร้างร่างให้ (ไม่เงียบหาย)", runD.created, 1);
@@ -507,6 +507,30 @@ try {
     };
     assert("P9.13 หน้าจอ + REST ส่งสิทธิ์ออกเอกสารของผู้เรียกทุกจุดที่สร้าง/แก้/เปิดกฎ", callsOk(actSrc) && callsOk(opSrc));
     assert("P9.14 'สร้างตอนนี้' (หน้าจอ + REST) ส่ง canIssue ของผู้เรียกให้ตัวสร้าง", /runRecurringRules\([^;]*canIssue/.test(actSrc) && /runRecurringRules\([^;]*canIssue/.test(opSrc));
+
+    // audit 1214 R6 ▸ ค่าเริ่มต้นปิด + cron ตรวจสิทธิ์ปัจจุบันของผู้เปิดออกอัตโนมัติ
+    const r6a = await acc.createRecurringRule(tenantId, systemId, { ...autoRule, name: "R6 ไม่ส่งผู้สั่ง", active: false }, owner.id);
+    assert("P9.15 🔴 ผู้เรียกที่ไม่ส่งผู้สั่ง (ค่าเริ่มต้น): ตั้งกฎออกอัตโนมัติไม่ได้ (fail closed)", !r6a.ok, r6a.ok ? "สร้างได้" : "");
+    const r6b = await acc.setRecurringRuleActive(tenantId, systemId, h2Id, true);
+    assert("P9.16 🔴 เปิดใช้กฎออกอัตโนมัติโดยไม่ส่งผู้สั่ง: ไม่ได้", !r6b.ok, r6b.ok ? "เปิดได้" : "");
+    // ผู้เปิดออกอัตโนมัติ = พนักงานที่ (ตอนนี้) ไม่มีสิทธิ์ออก — จำลองคนที่เคยมีสิทธิ์แล้วถูกลด
+    const lost = await acc.createRecurringRule(tenantId, systemId, { ...autoRule, name: "R6 ผู้เปิดถูกลดสิทธิ์", startDate: d("2026-07-01") }, owner.id, { canIssue: true, userId: staff.id });
+    const lostId = lost.ok ? lost.id : "";
+    eq("P9.17 กฎจำผู้เปิดออกอัตโนมัติ", (await prisma.accountRecurringRule.findFirst({ where: { id: lostId }, select: { autoApproveById: true } }))?.autoApproveById ?? null, staff.id);
+    const runLost = await acc.runRecurringRules(now, { tenantId, systemId, ruleId: lostId });
+    eq("P9.18 🔴 cron: ผู้เปิดออกอัตโนมัติไม่มีสิทธิ์ออกแล้ว → ได้ร่าง ไม่ออกเลข", JSON.stringify([runLost.created, runLost.issued]), "[1,0]");
+    const rowLost = await prisma.accountRecurringRun.findFirst({ where: { ruleId: lostId } });
+    const docLost = rowLost ? await prisma.accountDocument.findUnique({ where: { id: rowLost.documentId }, select: { status: true } }) : null;
+    eq("P9.19 เอกสารของรอบนั้นเป็นร่าง", docLost?.status ?? null, "DRAFT");
+    const notiLost = await prisma.appNotification.findMany({ where: { tenantId, title: "เอกสารประจำรอตรวจ", body: { contains: "R6 ผู้เปิดถูกลดสิทธิ์" } }, select: { body: true } });
+    assert("P9.20 แจ้งเตือน 'ออกอัตโนมัติไม่ได้' พร้อมเหตุ (ผู้เปิดไม่มีสิทธิ์ออกเอกสารแล้ว)", notiLost.some((n) => n.body.includes("ออกอัตโนมัติไม่ได้") && n.body.includes("ไม่มีสิทธิ์ออกเอกสารแล้ว")), JSON.stringify(notiLost.map((n) => n.body)));
+    await acc.setRecurringRuleActive(tenantId, systemId, lostId, false, createOnly);
+    // ผู้สร้างเป็นพนักงาน แต่ผู้มีสิทธิ์ (เจ้าของ) เป็นคนเปิดออกอัตโนมัติ → cron ออกให้
+    const okRule = await acc.createRecurringRule(tenantId, systemId, { ...autoRule, name: "R6 เจ้าของเปิด", startDate: d("2026-08-01") }, staff.id, { canIssue: true, userId: owner.id });
+    const okId = okRule.ok ? okRule.id : "";
+    const runOk = await acc.runRecurringRules(now, { tenantId, systemId, ruleId: okId });
+    eq("P9.21 cron: ผู้เปิดออกอัตโนมัติยังมีสิทธิ์ → ออกเอกสาร (positive control)", JSON.stringify([runOk.created, runOk.issued]), "[1,1]");
+    await acc.setRecurringRuleActive(tenantId, systemId, okId, false, createOnly);
   }
 
   // ═════════ P4 — ตัวเตือนรายวัน ═════════

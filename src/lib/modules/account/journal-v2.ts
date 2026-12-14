@@ -643,13 +643,16 @@ export async function reverseJournalEntry(ctx: JournalCtx, entryId: string, reas
   const db = tenantDb(ctx);
   const e = await db.accountJournalEntry.findFirst({
     where: { id: entryId },
-    select: { id: true, status: true, docNo: true, date: true, refType: true, source: true },
+    select: { id: true, status: true, docNo: true, date: true, refType: true, refId: true, source: true },
   });
   if (!e) return { ok: false, reason: "ไม่พบใบสำคัญนี้" };
   // audit 1214 S-M1 ▸ ใบที่ระบบลงให้ (เอกสาร · การรับ/จ่ายเงิน · POS · ค่าเสื่อม ฯลฯ) ผูกกับแถวต้นทาง — กลับที่สมุดอย่างเดียว
   //   = เอกสารยังออก/ยังรับเงินอยู่แต่ GL หายไป ⇒ ต้องยกเลิกที่ต้นทาง (ยกเลิกเอกสาร/ยกเลิกการชำระ) ซึ่งกลับใบสำคัญให้เอง ◂
-  if (e.source !== "MANUAL")
-    return { ok: false, reason: `${e.docNo} เป็นใบสำคัญที่ระบบลงให้จากเอกสารหรือการรับ/จ่ายเงิน — กลับรายการที่สมุดรายวันไม่ได้ ให้ยกเลิกที่ต้นทาง (ยกเลิกเอกสารหรือยกเลิกการชำระ) ระบบจะกลับใบสำคัญให้เอง` };
+  //   audit 1214 R9 ▸ กติกาต่อที่มา (ตาราง ledger/wo-notes/AUDIT-1214-FINDINGS.md "R9"): ค่าเสื่อมราคา (AUTO) ไม่มีทางยกเลิกที่ต้นทาง ⇒ กลับที่นี่ได้
+  //   โดยถอยทะเบียนค่าเสื่อมพร้อมกัน (reverseDepreciationEntryInTx) · ใบมือที่ผูกแถวต้นทาง: ตั้งพักรายได้ = ยกเลิกที่หน้ารายได้รับล่วงหน้า ·
+  //   ปรับบิล POS = ถอยที่ POS · แถว statement = กลับที่นี่ได้และแถวกลับเป็น "ยังไม่จับคู่" ในธุรกรรมเดียว · โอนระหว่างช่องทาง = กลับที่นี่ (ไม่มีทางอื่น) ◂
+  const block = journalReverseBlockOf(e);
+  if (block) return { ok: false, reason: `${e.docNo} ${block}` };
   // HR H3.7 ▸ fix r1 F3 (มติผู้คุมงาน — แบบเดียวกับหอพักด้านล่าง): ใบสำคัญที่ระบบเงินเดือนลง (ตั้งค้างจ่าย/จ่าย/กลับรายการ · JV รุ่น 1 ที่มีคีย์รอบ) กลับที่สมุดรายวันไม่ได้ — ถอยที่หน้าเงินเดือน (กลับรายการรอบจ่าย) ◂
   if (e.refType === "hr-payroll" || (e.refType === "AccountManualJV" && ((await db.accountJournalEntry.findFirst({ where: { id: e.id }, select: { idempotencyKey: true } }))?.idempotencyKey ?? "").includes("#HR_PAYROLL_V1:"))) return { ok: false, reason: `${e.docNo} เป็นรายการบัญชีเงินเดือนที่ระบบเงินเดือนลงไว้ — กลับรายการที่สมุดรายวันไม่ได้ ให้กลับรายการรอบจ่ายที่หน้าเงินเดือน (HR › เงินเดือน) เพื่อให้รอบจ่ายกับบัญชีตรงกัน` }; // HR H3.7 ◂
   if (e.status === "REVERSED") return { ok: false, reason: `${e.docNo} ถูกกลับรายการไปแล้ว` };
@@ -664,7 +667,13 @@ export async function reverseJournalEntry(ctx: JournalCtx, entryId: string, reas
   const note = reason.trim();
   if (note.length < 3) return { ok: false, reason: "กรุณาระบุเหตุผลในการกลับรายการ" };
   try {
-    const r = await reverseEntry(ctx, entryId, note);
+    // audit 1214 R9 ▸ ที่มาที่มีแถวต้นทาง (ค่าเสื่อม · แถว statement) ถอยแถวนั้นในธุรกรรมเดียวกับการกลับรายการ — สมุดกับทะเบียน/หน้ากระทบยอดตรงกันเสมอ ◂
+    const r = await db.$transaction(async (txRaw) => {
+      const tx = txRaw as unknown as Prisma.TransactionClient;
+      if (e.refType === DEPRECIATION_REF) await reverseDepreciationEntryInTx(ctx, tx, e);
+      if (e.refType === "AccountBankStatementLine") await releaseStatementLineInTx(ctx, tx, e);
+      return reverseEntry(ctx, entryId, note, tx as never);
+    });
     if ("skipped" in r) return { ok: false, reason: "ใบสำคัญนี้กลับรายการไม่ได้ (สถานะไม่ใช่บันทึกแล้ว)" };
     const created = await db.accountJournalEntry.findFirst({ where: { id: r.entryId }, select: { docNo: true } });
     return { ok: true, entryId: r.entryId, docNo: created?.docNo ?? "" };
@@ -672,6 +681,51 @@ export async function reverseJournalEntry(ctx: JournalCtx, entryId: string, reas
     // WO 9.4 — err อาจเป็น Prisma/ระบบภายนอกดิบ ๆ (ไม่ใช่ Error ไทยที่เราโยนเอง) ⇒ กรองก่อนโชว์ผู้ใช้
     return { ok: false, reason: safeReason(err, "กลับรายการไม่สำเร็จ — ลองใหม่อีกครั้ง") };
   }
+}
+
+const DEPRECIATION_REF = "AccountDepreciation";
+
+/**
+ * audit 1214 R9 — ใบสำคัญนี้ "กลับรายการที่สมุดรายวัน" ได้ไหม (ตามที่มา) — คืนเหตุผลไทย (ขึ้นต้นหลังเลขที่ใบ) · null = ได้
+ *   ใช้ทั้งตัวกลับรายการและหน้ารายละเอียดใบสำคัญ (ซ่อนปุ่ม) · ตารางกติกา: ledger/wo-notes/AUDIT-1214-FINDINGS.md ส่วน R9
+ */
+export function journalReverseBlockOf(e: { source: string; refType: string | null }): string | null {
+  if (e.refType === DEPRECIATION_REF) return null; // AUTO แต่ไม่มีทางยกเลิกที่ต้นทาง — กลับที่นี่พร้อมถอยทะเบียนค่าเสื่อม
+  if (e.source !== "MANUAL") return "เป็นใบสำคัญที่ระบบลงให้จากเอกสารหรือการรับ/จ่ายเงิน — กลับรายการที่สมุดรายวันไม่ได้ ให้ยกเลิกที่ต้นทาง (ยกเลิกเอกสารหรือยกเลิกการชำระ) ระบบจะกลับใบสำคัญให้เอง";
+  if (e.refType === "AccountDeferral") return "เป็นรายการของตารางรายได้รับล่วงหน้า — กลับรายการที่สมุดรายวันไม่ได้ ให้ยกเลิกที่หน้า รายงาน › รายได้รับล่วงหน้า (ระบบกลับทุกใบของตารางนั้นและหยุดรับรู้งวดถัดไป)";
+  if (e.refType === "PosSale") return "เป็นรายการปรับบัญชีของบิลหน้าร้าน (POS) — กลับรายการที่สมุดรายวันไม่ได้ ให้ยกเลิก/คืนบิลที่ระบบหน้าร้าน";
+  if (e.refType === "hr-payroll") return "เป็นรายการบัญชีเงินเดือนที่ระบบเงินเดือนลงไว้ — กลับรายการที่สมุดรายวันไม่ได้ ให้กลับรายการรอบจ่ายที่หน้าเงินเดือน (HR › เงินเดือน) เพื่อให้รอบจ่ายกับบัญชีตรงกัน";
+  if (e.refType === DORM_DEPOSIT_REF_TYPE || e.refType === DORM_EXCESS_REF_TYPE) return "เป็นรายการเงินของหอพัก (เงินประกันผู้เช่า/รับเงินเกินบิล) — กลับรายการที่สมุดรายวันไม่ได้ ให้ถอยที่ระบบหอพัก (ถอยการปิดเงินประกัน) เพื่อให้เอกสารกับบัญชีตรงกัน";
+  return null;
+}
+
+/**
+ * audit 1214 R9 — ถอยค่าเสื่อม 1 งวดของสินทรัพย์ 1 ตัว (ทางยกเลิกที่ต้นทางของค่าเสื่อม — ไม่มีปุ่มอื่น): ลบแถวทะเบียนงวดนั้น (คิดใหม่ได้ด้วย
+ *   "คิดค่าเสื่อม" รอบหน้า — คีย์ JV งวดใหม่ไม่ชนเพราะ postDepreciation เช็คคีย์แล้วคืนใบเดิม ⇒ ต้องเป็นงวดล่าสุดเท่านั้น) · สถานะ "ค่าเสื่อมครบ" กลับเป็นใช้งาน ·
+ *   ปฏิเสธ: ไม่ใช่งวดล่าสุดของสินทรัพย์ (งวดหลังคิดจากยอดสะสมนี้) · สินทรัพย์ขาย/ตัดจำหน่ายแล้ว
+ */
+async function reverseDepreciationEntryInTx(ctx: JournalCtx, tx: Prisma.TransactionClient, e: { id: string; docNo: string; refId: string | null }): Promise<void> {
+  const dep = await tx.accountDepreciation.findFirst({ where: { tenantId: ctx.tenantId, systemId: ctx.systemId, entryId: e.id }, select: { id: true, assetId: true, periodKey: true } });
+  if (!dep) throw new Error(`${e.docNo}: ไม่พบงวดค่าเสื่อมของใบสำคัญนี้ในทะเบียนสินทรัพย์ — กลับรายการไม่ได้`);
+  await tx.$queryRaw`SELECT "id" FROM "AccountFixedAsset" WHERE "id" = ${dep.assetId} AND "tenantId" = ${ctx.tenantId} AND "systemId" = ${ctx.systemId} FOR UPDATE`;
+  const asset = await tx.accountFixedAsset.findFirst({ where: { id: dep.assetId, systemId: ctx.systemId }, select: { status: true, code: true } });
+  if (!asset) throw new Error(`${e.docNo}: ไม่พบสินทรัพย์ของค่าเสื่อมงวดนี้`);
+  if (asset.status === "DISPOSED" || asset.status === "WRITTEN_OFF")
+    throw new Error(`สินทรัพย์ ${asset.code} ขาย/ตัดจำหน่ายแล้ว — กลับค่าเสื่อมของสินทรัพย์นี้ไม่ได้`);
+  const later = await tx.accountDepreciation.count({ where: { assetId: dep.assetId, periodKey: { gt: dep.periodKey } } });
+  if (later > 0) throw new Error(`ค่าเสื่อมงวด ${dep.periodKey} ของ ${asset.code} มีงวดหลังจากนี้แล้ว — กลับได้เฉพาะงวดล่าสุด (กลับงวดหลังก่อน)`);
+  await tx.accountDepreciation.delete({ where: { id: dep.id } });
+  if (asset.status === "FULLY_DEPRECIATED") await tx.accountFixedAsset.update({ where: { id: dep.assetId }, data: { status: "ACTIVE" } });
+}
+
+/** audit 1214 R9 — กลับใบสำคัญที่สร้างจากแถว statement ⇒ แถวกลับเป็น "ยังไม่จับคู่" (จับคู่/ข้าม/สร้างใหม่ได้) · เดือนที่ยืนยันกระทบยอดแล้ว = ปฏิเสธ */
+async function releaseStatementLineInTx(ctx: JournalCtx, tx: Prisma.TransactionClient, e: { id: string; docNo: string; refId: string | null }): Promise<void> {
+  if (!e.refId) return;
+  const line = await tx.accountBankStatementLine.findFirst({ where: { id: e.refId, tenantId: ctx.tenantId, systemId: ctx.systemId }, select: { id: true, createdEntryId: true, statement: { select: { confirmedAt: true } } } });
+  if (!line || line.createdEntryId !== e.id) return;
+  if (line.statement.confirmedAt) throw new Error(`${e.docNo} สร้างจากรายการเดินบัญชีของเดือนที่ยืนยันกระทบยอดแล้ว — เปิดกลับการกระทบยอดเดือนนั้นก่อน แล้วค่อยกลับรายการ`);
+  await tx.accountJournalLine.updateMany({ where: { tenantId: ctx.tenantId, systemId: ctx.systemId, entryId: e.id, reconciledStatementLineId: line.id }, data: { reconciledAt: null, reconciledStatementLineId: null } });
+  await tx.accountBankStatementLine.updateMany({ where: { id: line.id, tenantId: ctx.tenantId, systemId: ctx.systemId }, data: { status: "UNMATCHED", createdEntryId: null, matchedLineId: null, matchedEntryId: null, matchedAt: null } });
 }
 
 // ─────────────────── 4) ธง ⚑ ต้องตรวจ ───────────────────

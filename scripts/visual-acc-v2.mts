@@ -462,6 +462,7 @@ if (WO === "1.9") {
         active: true,
       },
       E.ownerUserId,
+      { canIssue: true, userId: E.ownerUserId }, // audit 1214 R6: ผู้สั่งค่าเริ่มต้นปิด — fixture ใช้เจ้าของ QC (มีสิทธิ์ออก)
     );
     if (!res.ok) throw new Error(`fixture 1.9: สร้างกฎ "${name}" ไม่สำเร็จ — ${res.reason}`);
     return res.id;

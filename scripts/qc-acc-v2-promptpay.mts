@@ -488,6 +488,48 @@ try {
   eq("PP12.3 กดยืนยันซ้ำ → คืนผลเดิม ไม่บันทึกเงินซ้ำ", [cm2.ok === true, (cm2 as { duplicated?: boolean }).duplicated, await paymentCount(invManual.id)], [true, true, 1]);
   await rejected("PP12.4 คำขอโหมด Beam กด 'ยืนยันรับเงินแล้ว' เองไม่ได้", () => pr.confirmStaticPaymentRequest(S, reqBeam.request.id), "ผู้ให้บริการ");
 
+  // ═════════ PP12b — audit 1214 R10 คีย์รุ่นเก่าของ main + แข่งกันจริงของสาขา P2002 ═════════
+  console.log("\nPP12b คีย์ pp-manual:/pp-stmt: ที่ production มีอยู่ · recordPayment แข่งกัน (audit 1214 R10):");
+  {
+    pr.beamAdapter.enabled = () => false;
+    // (ก) main เคยยืนยันเองด้วยคีย์ pp-manual:<คำขอ> แต่คำขอค้าง PENDING (ล้มก่อนปิดคำขอ) → ยืนยันซ้ำหลังอัปเกรดต้องไม่เกิดเงินก้อนที่ 2
+    const invOldM = await makeInvoice(150_000, today); // 160,500
+    const reqOldM = await pr.createPaymentRequest(S, invOldM.id, { financeId: wallet.id, userId: owner.id });
+    if (!reqOldM.ok) throw new Error("สร้างคำขอ (คีย์เก่า pp-manual) ไม่สำเร็จ");
+    await prisma.accountPaymentRequest.update({ where: { id: reqOldM.request.id }, data: { amountSatang: 100_000 } }); // คำขอส่วนหนึ่ง ⇒ ใบยังค้างหลังเงินเดิม (ไม่ให้ด่าน "ไม่มียอดค้าง" บังผล)
+    const legacyM = await svc.recordPayment(sTenantId!, sSystemId, invOldM.id, { paidAt: today, channel: "PROMPTPAY", financeAccountId: wallet.id, amount: 100_000, note: "main pp-manual", createdById: owner.id, idempotencyKey: `pp-manual:${reqOldM.request.id}` });
+    eq("PP12b.0 จำลองแถวของ main: บันทึกด้วยคีย์ pp-manual: (ไม่ผูก paymentRequestId) ได้ (positive control)", legacyM.ok, true);
+    const cmOld = await pr.confirmStaticPaymentRequest(S, reqOldM.request.id, { userId: owner.id });
+    eq("PP12b.1 🔴 ยืนยันเองหลังอัปเกรด: เจอเงินคีย์ pp-manual: เดิม → ไม่บันทึกก้อนที่ 2", JSON.stringify([cmOld.ok === true, (cmOld as { duplicated?: boolean }).duplicated ?? null, await paymentCount(invOldM.id)]), "[true,true,1]");
+    // (ข) main เคยบันทึกจากแถว statement ด้วยคีย์ pp-stmt:<แถว> แต่คำขอยัง PENDING → autoMatch รอบใหม่ต้องไม่บันทึกซ้ำด้วยคีย์ pp-req:
+    const invOldS = await makeInvoice(170_000, today); // 181,900
+    const reqOldS = await pr.createPaymentRequest(S, invOldS.id, { financeId: wallet.id, userId: owner.id });
+    if (!reqOldS.ok) throw new Error("สร้างคำขอ (คีย์เก่า pp-stmt) ไม่สำเร็จ");
+    await prisma.accountPaymentRequest.update({ where: { id: reqOldS.request.id }, data: { amountSatang: 100_100 } });
+    const csvOld = genericCsv([{ day: dayKey(today), desc: "รับโอนพร้อมเพย์ (คีย์เก่า)", ref: "PP0R10", amountSatang: 100_100 }]);
+    const impOld = await rec.importStatement(S, { financeId: wallet.id, periodKey, source: "GENERIC", fileName: "ppr10.csv", text: csvOld, userId: owner.id });
+    if (!("statementId" in impOld)) throw new Error("นำเข้า statement (คีย์เก่า) ล้ม");
+    const lineOld = await prisma.accountBankStatementLine.findFirstOrThrow({ where: { systemId: sSystemId, statementId: impOld.statementId, amountSatang: 100_100 } });
+    const legacyS = await svc.recordPayment(sTenantId!, sSystemId, invOldS.id, { paidAt: lineOld.txDate, channel: "PROMPTPAY", financeAccountId: wallet.id, amount: 100_100, note: "main pp-stmt", createdById: owner.id, idempotencyKey: `pp-stmt:${lineOld.id}` });
+    eq("PP12b.2 จำลองแถวของ main: บันทึกด้วยคีย์ pp-stmt:<แถว> ได้ (positive control)", legacyS.ok, true);
+    const settled = await pr.settleStaticRequestsFromStatement(S, wallet.id, [{ id: lineOld.id, amountSatang: lineOld.amountSatang, txDate: lineOld.txDate, status: "UNMATCHED", matchedLineId: null }]);
+    eq("PP12b.3 🔴 จับจาก statement หลังอัปเกรด: เจอเงินคีย์ pp-stmt: เดิมของแถวนี้ → ไม่บันทึกก้อนที่ 2", JSON.stringify([settled.settled, await paymentCount(invOldS.id)]), "[0,1]");
+    // (สถานะ beamAdapter คงตามที่ PP12 ตั้งไว้ — PP13 ต่อจากนี้อ่านค่านั้น)
+    // (ค) recordPayment คีย์เดียวกัน 2 คำขอพร้อมกันจริง (ผ่านด่านอ่านคีย์ทั้งคู่ แล้วไปชน unique ตอนเขียน) → ได้เงินก้อนเดียว ทั้งสองได้ผลเดียวกัน
+    let raceOk = true;
+    const raceRaw: string[] = [];
+    for (let i = 0; i < 3; i++) {
+      const invP = await makeInvoice(300_000, today);
+      const k = `qc-r10-race-${Date.now()}-${i}`;
+      const one = () => svc.recordPayment(sTenantId!, sSystemId, invP.id, { paidAt: today, channel: "PROMPTPAY", financeAccountId: wallet.id, amount: 50_000, note: "R10 race", createdById: owner.id, idempotencyKey: k });
+      const rs = await Promise.all([one(), one(), one()]);
+      const ids = new Set(rs.map((r) => (r.ok ? r.paymentId : `ERR:${r.reason}`)));
+      raceRaw.push(`${rs.map((r) => (r.ok ? "ok" : "x")).join("")}/${await paymentCount(invP.id)}`);
+      if (!rs.every((r) => r.ok) || ids.size !== 1 || (await paymentCount(invP.id)) !== 1) raceOk = false;
+    }
+    assert(`PP12b.4 🔴 recordPayment คีย์เดียวกัน 3 คำขอพร้อมกัน × 3 รอบ: ทุกคำขอสำเร็จ · paymentId เดียวกัน · เงินก้อนเดียว (${raceRaw.join(" ")})`, raceOk);
+  }
+
   // ═════════ PP13 — หมดอายุ ═════════
   console.log("\nPP13 ปิดลิงก์ที่หมดอายุ (cron):");
   const invExp = await makeInvoice(120_000, today);

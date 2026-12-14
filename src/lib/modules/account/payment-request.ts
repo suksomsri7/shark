@@ -561,10 +561,7 @@ export async function confirmStaticPaymentRequest(
   if (req.method !== "PROMPTPAY_STATIC") return fail("คำขอนี้ระบบยืนยันให้อัตโนมัติเมื่อผู้ให้บริการแจ้งผล");
 
   const key = requestPaymentKey(req.id); // audit 1214 S-M4 ▸ คีย์เดียวกับทาง statement — ยืนยันเองพร้อมกับ autoMatch ได้เงินก้อนเดียว ◂
-  const done = await tenantDb(ctx).accountDocumentPayment.findFirst({
-    where: { idempotencyKey: key, tenantId: ctx.tenantId, systemId: ctx.systemId },
-    select: { id: true },
-  });
+  const done = await existingRequestPayment(ctx, req.id); // audit 1214 R10 ▸ + คีย์รุ่นเก่าของ main ◂
   if (done) return { ok: true, paymentId: done.id, duplicated: true };
   if (req.status !== "PENDING") return fail("คำขอนี้ไม่อยู่ในสถานะรอชำระแล้ว");
 
@@ -705,6 +702,20 @@ async function linkPaymentToStatement(ctx: PayReqCtx, paymentId: string, request
  */
 export const requestPaymentKey = (requestId: string) => `pp-req:${requestId}`;
 
+/**
+ * audit 1214 R10 — เงินของคำขอ QR นิ่งที่บันทึกไปแล้ว (ก่อนบันทึกด้วยคีย์ร่วม `pp-req:`): main (production) เคยบันทึกด้วยคีย์
+ *   `pp-manual:<คำขอ>` (ยืนยันเอง) และ `pp-stmt:<แถว statement>` (จับจาก statement) ⇒ แถวเหล่านั้นมีอยู่จริงบน production ·
+ *   ค้นคีย์ใหม่ + คีย์เก่าทั้งสอง + แถวที่ผูก paymentRequestId ของคำขอนี้ (รวมที่ยกเลิกแล้ว — กติกาเดียวกับคีย์: เคยบันทึก = ไม่บันทึกซ้ำ)
+ */
+async function existingRequestPayment(ctx: PayReqCtx, requestId: string, statementLineId?: string): Promise<{ id: string } | null> {
+  const keys = [requestPaymentKey(requestId), `pp-manual:${requestId}`, ...(statementLineId ? [`pp-stmt:${statementLineId}`] : [])];
+  return tenantDb(ctx).accountDocumentPayment.findFirst({
+    where: { tenantId: ctx.tenantId, systemId: ctx.systemId, OR: [{ idempotencyKey: { in: keys } }, { paymentRequestId: requestId }] },
+    select: { id: true },
+    orderBy: { createdAt: "asc" },
+  });
+}
+
 export type StatementLineForSettle = {
   id: string;
   amountSatang: number;
@@ -758,11 +769,7 @@ export async function settleStaticRequestsFromStatement(
     if (open.filter((l) => fits(req, l)).length !== 1) continue;
 
     const key = requestPaymentKey(req.id);
-    const done = await tenantDb(ctx).accountDocumentPayment.findFirst({
-      where: { idempotencyKey: key, tenantId: ctx.tenantId, systemId: ctx.systemId },
-      select: { id: true },
-    });
-    if (done) continue;
+    if (await existingRequestPayment(ctx, req.id, line.id)) continue; // audit 1214 R10 ▸ + คีย์รุ่นเก่าของ main (pp-manual:/pp-stmt:) ◂
 
     const found = await paymentTargetOf(ctx.tenantId, ctx.systemId, req.documentId);
     if (!found) continue;

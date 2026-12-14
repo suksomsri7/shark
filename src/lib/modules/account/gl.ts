@@ -53,7 +53,8 @@ function bkkPeriod(date: Date): { periodKey: string; year: string; month: string
 }
 
 async function withTx<T>(tx: Tx | undefined, fn: (db: Db) => Promise<T>): Promise<T> {
-  if (tx) return fn(tx);
+  // audit 1214 R8 ▸ ผู้เรียกที่ส่ง client หลัก (prisma) มาแทนธุรกรรม = ไม่มีธุรกรรม ⇒ เปิดให้ (ล็อกงวด/ล็อกแถวต้องอยู่ได้ทั้งการลงบัญชี) ◂
+  if (tx && (tx as unknown) !== prisma) return fn(tx);
   return prisma.$transaction(fn);
 }
 
@@ -246,6 +247,9 @@ async function resolveOpenDate(ctx: GlCtx, date: Date, db: Db): Promise<Date> {
 }
 
 async function commitEntry(ctx: GlCtx, o: CommitOpts, book: Book, db: Db): Promise<{ id: string }> {
+  // audit 1214 R8 ▸ ล็อกงวด (S-L4) เป็นล็อกระดับธุรกรรม — ถ้าได้ client หลัก (ไม่ใช่ธุรกรรม) ล็อกจะหลุดทันทีหลังคำสั่งเดียว
+  //   และหัว/บรรทัดถูกเขียนแยกคำสั่ง ⇒ ห่อธุรกรรมให้เองเสมอ (ผู้เรียกทุกตัวในโมดูลส่ง tx/withTx อยู่แล้ว — ตัวนี้กันทางใหม่ที่ลืม) ◂
+  if (db === prisma) return prisma.$transaction((tx) => commitEntry(ctx, o, book, tx));
   const lines = book.lines.filter((l) => !(l.debit === 0 && l.credit === 0));
   if (lines.length === 0)
     throw new Error(`ไม่มีบรรทัดบัญชีสำหรับ ${o.refType}/${o.refId}/${o.event}`);
@@ -1882,14 +1886,15 @@ export async function postDepreciation(
 ): Promise<{ entryId: string }> {
   return withTx(tx, async (db) => {
     const refId = `${input.assetId}:${input.periodKey}`;
-    const existing = await db.accountJournalEntry.findFirst({
-      where: {
-        systemId: ctx.systemId,
-        idempotencyKey: `AccountDepreciation#${refId}#DEPRECIATION`,
-      },
-      select: { id: true },
+    // audit 1214 R9 ▸ งวดที่เคยลงแล้วถูกกลับรายการ (ถอยค่าเสื่อมที่สมุดรายวัน) ⇒ คิดใหม่ได้ด้วยคีย์รอบใหม่ (DEPRECIATION:R<n>)
+    //   — เดิมคีย์เดิมถูกใช้แล้ว = คืนใบที่กลับแล้ว (ทะเบียนบอกคิดแล้วแต่ GL ไม่มี) · ใบที่ยังมีผล = คืนใบนั้น (idempotent เหมือนเดิม) ◂
+    const prior = await db.accountJournalEntry.findMany({
+      where: { systemId: ctx.systemId, refType: "AccountDepreciation", refId, reversalOfId: null },
+      select: { id: true, status: true },
     });
-    if (existing) return { entryId: existing.id };
+    const live = prior.find((p) => p.status === "POSTED");
+    if (live) return { entryId: live.id };
+    const depEvent = prior.length === 0 ? "DEPRECIATION" : `DEPRECIATION:R${prior.length}`;
     if (input.amount <= 0) throw new Error("ยอดค่าเสื่อมต้อง > 0");
 
     // วันสุดท้ายของงวด = (วันแรกเดือนถัดไป − 1 วัน)
@@ -1908,7 +1913,7 @@ export async function postDepreciation(
         date,
         refType: "AccountDepreciation",
         refId,
-        event: "DEPRECIATION",
+        event: depEvent,
         memo: `ค่าเสื่อมราคางวด ${input.periodKey}`,
       },
       b,
@@ -2150,9 +2155,32 @@ export async function closePeriod(
   /** ผู้ปิดงวด · `null` = ไม่ใช่คน (คีย์ API ปิดผ่าน REST — ตัวจริงอยู่ใน AuditLog) */
   userId: string | null,
 ): Promise<{ ok: boolean; reason?: string }> {
+  try {
+    return await closePeriodTx(ctx, periodKey, userId);
+  } catch (e) {
+    // audit 1214 R8 ▸ รอล็อกงวดนานเกิน (มีรายการกำลังลงเข้างวดนี้นาน/ค้าง) = ผลปกติ ไม่ใช่ข้อผิดพลาดดิบ ◂
+    if (isPeriodLockTimeout(e)) return { ok: false, reason: CLOSE_PERIOD_BUSY_MSG };
+    throw e;
+  }
+}
+
+/** audit 1214 R8 */
+export const CLOSE_PERIOD_BUSY_MSG = "มีรายการกำลังลงบัญชีเข้างวดนี้อยู่ — รอสักครู่แล้วกดปิดงวดอีกครั้ง (ระบบรอได้ไม่เกิน 20 วินาที)";
+/** audit 1214 R8 ▸ เพดานรอล็อกงวดของการปิดงวด (lock_timeout ของ Postgres) · ธุรกรรมทั้งก้อน = ใหญ่กว่าเพดานนี้ (ตรวจ/ปิดหลังได้ล็อกยังมีเวลา) */
+export const CLOSE_PERIOD_LOCK_WAIT_MS = 20_000;
+function isPeriodLockTimeout(e: unknown): boolean {
+  const any = e as { code?: unknown; meta?: { code?: unknown }; message?: unknown } | null;
+  const msg = `${any?.message ?? ""} ${(e as { cause?: { message?: unknown } } | null)?.cause?.message ?? ""}`;
+  return any?.code === "P2028" || any?.meta?.code === "55P03" || /55P03|lock timeout|canceling statement due to lock timeout/i.test(msg);
+}
+
+async function closePeriodTx(ctx: GlCtx, periodKey: string, userId: string | null): Promise<{ ok: boolean; reason?: string }> {
   return prisma.$transaction(async (db) => {
     // audit 1214 S-L4 ▸ รอรายการที่กำลังลงเข้างวดนี้ให้ commit ก่อน แล้วจึงตรวจ (ด่านเดียวกับ commitEntry) ◂
+    //   R8 ▸ เพดานรอล็อกชัดเจน (lock_timeout · SET LOCAL หมดอายุพร้อมธุรกรรม) + timeout ของธุรกรรมใหญ่กว่า (เดิมค่าเริ่ม 5 วิ ⇒ P2028 ดิบ) ◂
+    await db.$queryRaw`SELECT set_config('lock_timeout', ${`${CLOSE_PERIOD_LOCK_WAIT_MS}ms`}, true) AS v`;
     await lockPeriodExclusive(ctx.systemId, periodKey, db);
+    await db.$queryRaw`SELECT set_config('lock_timeout', ${"0"}, true) AS v`;
     // 1) suspense 9999 ต้องเคลียร์ (net สะสมถึงสิ้นงวด = 0)
     const suspense = await db.accountLedger.findFirst({
       where: { systemId: ctx.systemId, code: "9999" },
@@ -2193,7 +2221,7 @@ export async function closePeriod(
       update: { status: "CLOSED", closedAt: new Date(), closedById: userId },
     });
     return { ok: true };
-  });
+  }, { maxWait: 10_000, timeout: CLOSE_PERIOD_LOCK_WAIT_MS + 25_000 });
 }
 
 /**
