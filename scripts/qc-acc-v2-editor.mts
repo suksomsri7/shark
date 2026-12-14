@@ -367,7 +367,8 @@ assert("E4b ฟอร์ม (client) ใช้ค่าจาก server เป�
 assert("E4b สวิตช์โหมดรับค่าจาก server ด้วย (ปุ่มไฮไลต์ตรงกับที่เรนเดอร์)", editorSrc.includes("ssrMode={props.accMode}"));
 assert(
   "E4b ลำดับความสำคัญ: localStorage > คุกกี้จาก server > ค่าเริ่มต้น",
-  /stored \?\? ssrMode \?\? DEFAULT_ACC_MODE/.test(toggleSrc),
+  // U1 (14 ธ.ค.): store ร่วม (useSyncExternalStore) — ลำดับเดิมคงไว้: localStorage > ssrMode > DEFAULT
+  /readStoredMode\(\) \?\? fallback/.test(toggleSrc) && /fallback = ssrMode \?\? DEFAULT_ACC_MODE/.test(toggleSrc) && /useSyncExternalStore/.test(toggleSrc),
 );
 assert(
   "E4b readStoredMode คืน null เมื่อยังไม่เคยเลือก (ห้ามตีเป็น default แล้วกลืนคุกกี้)",

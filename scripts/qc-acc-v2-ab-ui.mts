@@ -266,6 +266,12 @@ if (!up || !E) {
       const recent = await open(`${ACC}/docs/INVOICE?sort=recent`);
       chk("U1.6", "เมนู 'ล่าสุด' (?sort=recent) เปิดได้ ไม่มี error", recent.status === 200 && recent.errs.length === 0);
       await recent.page.close();
+      // U3 (14 ธ.ค.): select "ช่วงวันที่"/"ผู้ติดต่อ" บนเดสก์ท็อปต้องกรองทันที (เดิมไม่มี onChange/ปุ่มใช้)
+      const flt = await open(`${ACC}/docs/INVOICE`);
+      await flt.page.select('[data-testid="filter-preset"]', "this_quarter");
+      await flt.page.waitForNavigation({ waitUntil: "networkidle2", timeout: 30_000 }).catch(() => {});
+      chk("U1.7", "เดสก์ท็อป: เลือก 'ช่วงวันที่' → ส่งตัวกรองเอง (URL preset=this_quarter) (U3)", /[?&]preset=this_quarter/.test(flt.page.url()), flt.page.url());
+      await flt.page.close();
     }
     // U2 พิมพ์ที่เลือก (ร่าง 2 ใบ — ร่างไม่บันทึกประวัติพิมพ์)
     {
@@ -348,6 +354,12 @@ if (!up || !E) {
       const after = await page.evaluate(() => ({ url: location.search, sub: document.body.innerText.includes("(2026-08)"), pdf: !!document.querySelector('[data-testid="report-pdf"]'), csv: !!document.querySelector('[data-testid="pp30-filing-csv"]') }));
       chk("U5.1", "เปลี่ยนเดือน → ?period=2026-08 และหน้าแสดงงวดใหม่ (เดิมค้างเดือนเดิม)", before && after.url.includes("period=2026-08") && !after.url.includes("to=") && after.sub, after);
       chk("U5.2", "ปุ่มพิมพ์/PDF เหลือปุ่มเดียว · CSV ยื่นอยู่ชุดเดียวกับ Excel ในแถบเครื่องมือ", !after.pdf && after.csv, after);
+      // U14 (14 ธ.ค.): "บันทึกเครดิตยกมา" ต้องไม่ทำทั้งหน้าพัง (inline action เคยปิดทับฟังก์ชันในเครื่อง → Functions cannot be passed directly to Client Components)
+      // ส่งช่องว่าง → action ตอบ err ผ่าน redirect (ทางเดียวกับที่เคยพัง) โดยไม่เปลี่ยนข้อมูลของงวด
+      await Promise.all([page.waitForNavigation({ waitUntil: "networkidle2", timeout: 30_000 }).catch(() => {}), page.evaluate(() => (document.querySelector('[data-testid="pp30-carry-save"]') as HTMLButtonElement | null)?.click())]);
+      await sleep(800);
+      const carry = await page.evaluate(() => ({ broke: /couldn.t load/i.test(document.body.innerText), ok: document.body.innerText.includes("กรอกเครดิตยกมาเป็นตัวเลข") }));
+      chk("U5.3", "ภ.พ.30: กด บันทึกเครดิตยกมา แล้วหน้าไม่พัง และแสดงข้อความตอบกลับ (U14)", !carry.broke && carry.ok, carry);
       await page.close();
     }
     // U6 WHT: กรองเดือน · ไทล์เครดิตเฉพาะฝั่งถูกหัก · ปุ่ม ภ.ง.ด. งวด
