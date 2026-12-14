@@ -1653,9 +1653,13 @@ export async function listDocumentsPaged(
     tabCounts[g.status] = g._count._all;
     tabCounts.ALL += g._count._all;
   }
+  // audit 1214 G2 ▸ คอลัมน์ "ค้างชำระ" ของใบแจ้งหนี้หักใบลดหนี้ที่ยังมีผล (คำสั่ง raw เดียวต่อหน้า — นิยามเดียวกับด่าน F-05 ของ recordPayment) ◂
+  //   slim (โปรไฟล์ผู้ติดต่อ — คิดแถวเอง ไม่ใช้คอลัมน์นี้) ข้าม · ใบที่ชำระครบแล้วไม่ต้องหัก (ค้าง = 0 อยู่แล้ว)
+  const liveIv = input.slim ? [] : rows.filter((r) => r.docType === "INVOICE" && r.status !== "DRAFT" && r.status !== "VOIDED" && r.status !== "CANCELLED" && r.grandTotal > r.paidTotal).map((r) => r.id);
+  const cnBy = liveIv.length > 0 ? await familyCreditByInvoice(prisma as unknown as Prisma.TransactionClient, systemId, liveIv) : new Map<string, number>();
 
   return {
-    rows,
+    rows: rows.map((r) => ({ ...r, creditNoteTotal: cnBy.get(r.id) ?? 0 })),
     total,
     page,
     pageSize,
@@ -2619,6 +2623,28 @@ export async function issueDocumentInTx(
         const src = await tx.accountDocument.findFirst({ where: { id: doc.sourceDocId, systemId }, select: { status: true, docNo: true } });
         if (src && (src.status === "VOIDED" || src.status === "CANCELLED"))
           throw new Error(`เอกสารต้นทาง ${src.docNo ?? ""} ถูกยกเลิกแล้ว — ออกใบกำกับภาษีจากเอกสารนี้ไม่ได้`.replace("  ", " "));
+      }
+      // audit 1214 G3 ▸ ใบเสร็จ = หลักฐานรับเงิน: ใบเสร็จที่แปลงจากใบแจ้งหนี้ (ไม่ใช่ใบเสร็จอัตโนมัติของงวดรับเงิน) ออกได้เมื่อใบแจ้งหนี้
+      //   "รับเงินแล้ว" ครอบยอดใบเสร็จทุกใบของมัน (รวมใบนี้) · ยังไม่รับเงิน = บันทึกรับชำระก่อน (ฟอร์มอนุมัติใบเสร็จบันทึกรับเงินให้ในขั้นเดียว)
+      //   ล็อกแถวใบแจ้งหนี้ก่อนอ่าน (ออกใบเสร็จสองใบพร้อมกัน = รอกัน ไม่เกินยอดรับ) ◂
+      if (doc.docType === "RECEIPT" && doc.sourceDocId && !(doc as { sourcePaymentId?: string | null }).sourcePaymentId) {
+        const inv0 = await tx.accountDocument.findFirst({ where: { id: doc.sourceDocId, systemId }, select: { docType: true } });
+        if (inv0?.docType === "INVOICE") {
+          await lockDocumentRow(tx, tenantId, systemId, doc.sourceDocId);
+          const inv = await tx.accountDocument.findFirst({ where: { id: doc.sourceDocId, systemId }, select: { status: true, paidTotal: true, docNo: true } });
+          if (!inv || inv.status === "VOIDED" || inv.status === "CANCELLED") throw new Error("ใบแจ้งหนี้ต้นทางถูกยกเลิกแล้ว — ออกใบเสร็จจากใบนี้ไม่ได้");
+          const other = await tx.accountDocument.aggregate({
+            where: { systemId, docType: "RECEIPT", sourceDocId: doc.sourceDocId, id: { not: id }, status: { notIn: ["DRAFT", "VOIDED", "CANCELLED"] } },
+            _sum: { grandTotal: true },
+          });
+          const covered = inv.paidTotal - (other._sum.grandTotal ?? 0);
+          if (doc.grandTotal > covered)
+            throw new Error(
+              covered <= 0
+                ? `ใบแจ้งหนี้ ${inv.docNo ?? ""} ยังไม่ได้รับเงินสำหรับใบเสร็จนี้ — ใบเสร็จคือหลักฐานการรับเงิน กรุณาบันทึกรับชำระก่อน (ใส่รายการรับเงินในฟอร์มอนุมัติใบเสร็จ)`
+                : `ใบแจ้งหนี้ ${inv.docNo ?? ""} รับเงินที่ยังไม่มีใบเสร็จ ฿${baht(covered)} น้อยกว่ายอดใบเสร็จนี้ ฿${baht(doc.grandTotal)} — บันทึกรับชำระส่วนที่เหลือก่อน`,
+            );
+        }
       }
 
       // ── CN/DN (F4, tax-M3, WO 1.6): สาเหตุไม่ครบ = คำเตือน ADJUST_NOTE_REASON_MISSING (T0.4 · ด่านบน) · อ้างอิงเอกสารเดิมเป็นทางเลือก (§5.2 J
@@ -4688,6 +4714,20 @@ export function paymentOutstandingOf(t: { grandTotal: number; paidTotal: number;
   return Math.max(0, t.grandTotal - t.paidTotal - Math.max(0, t.creditNoteTotal ?? 0));
 }
 
+/** audit 1214 G2 — Σ ใบลดหนี้ที่ยังมีผลของครอบครัวใบแจ้งหนี้ 1 ใบ (หน้ารายละเอียด · คำสั่ง raw เดียว) */
+export async function invoiceCreditNoteTotal(systemId: string, invoiceId: string): Promise<number> {
+  return (await familyCreditByInvoice(prisma as unknown as Prisma.TransactionClient, systemId, [invoiceId])).get(invoiceId) ?? 0;
+}
+
+/**
+ * audit 1214 G2/G6 — "ค้างชำระ" ที่หน้าจอแสดง (หัวเอกสาร · คอลัมน์รายการ): ร่าง/ยกเลิก/ปฏิเสธ = 0 · ที่เหลือ = ยอด − ชำระ − ใบลดหนี้ที่ยังมีผล
+ * (`creditNoteTotal` = Σ ใบลดหนี้ของครอบครัวใบแจ้งหนี้ — familyCreditByInvoice · ไม่ส่ง = 0)
+ */
+export function docOutstandingOf(t: { status: string; grandTotal: number; paidTotal: number; creditNoteTotal?: number }): number {
+  if (t.status === "DRAFT" || t.status === "VOIDED" || t.status === "CANCELLED" || t.status === "REJECTED") return 0;
+  return paymentOutstandingOf(t);
+}
+
 const PAYMENT_DOC_SELECT = {
   id: true,
   docType: true,
@@ -5129,6 +5169,20 @@ export async function voidDocument(
       if (wasIssued && doc.docType === "CREDIT_NOTE" && doc.sourceDocId) {
         await rederiveInvoiceStatusInTx(tx, tenantId, systemId, doc.sourceDocId);
         await syncGroupHeadsOfDocsInTx(tx, tenantId, systemId, await creditNoteGroupChildIdsInTx(tx, systemId, doc.sourceDocId)); // round 11 · R10-10
+      }
+      // audit 1214 G6 ▸ ยกเลิกใบแจ้งหนี้ (การรับเงินถูกยกเลิกหมดแล้ว — ด่านข้างบน) ⇒ ใบเสร็จที่แปลงจากใบนี้ (ไม่ใช่ใบเสร็จอัตโนมัติของงวดรับเงิน
+      //   ซึ่งยกเลิกไปพร้อมการชำระแล้ว) ไม่มีเงินรองรับอีก → ยกเลิกตาม (ใบเสร็จชนิดนี้ไม่มี JV ของตัวเอง) · ร่าง = ยกเลิก (CANCELLED) ◂
+      if (doc.docType === "INVOICE") {
+        const res = await tx.accountDocument.findMany({
+          where: { tenantId, systemId, docType: "RECEIPT", sourceDocId: id, sourcePaymentId: null, status: { notIn: ["VOIDED", "CANCELLED"] } },
+          select: { id: true, docType: true, docNo: true, status: true },
+          orderBy: { id: "asc" },
+        });
+        for (const r of res) {
+          await lockDocumentRow(tx, tenantId, systemId, r.id);
+          await tx.accountDocument.update({ where: { id: r.id }, data: { status: r.status === "DRAFT" ? "CANCELLED" : "VOIDED", voidedAt: new Date(), voidReason: `ยกเลิกตามใบแจ้งหนี้ ${doc.docNo ?? ""}${reason ? ` — ${reason}` : ""}`.trim() } });
+          if (r.status !== "DRAFT") await emitDocumentVoided(tx, { tenantId, systemId }, { id: r.id, docType: r.docType, docNo: r.docNo, reason });
+        }
       }
       // audit 1214 S-M2 ▸ คำขอใบกำกับที่ยังเป็นร่าง (ลูกค้าขอผ่านลิงก์ /r/ หรือแปลงค้างไว้) ของต้นทางที่ยกเลิก ⇒ ยกเลิกตาม (ไม่ค้างให้กดออกทีหลัง) ◂
       await tx.accountDocument.updateMany({

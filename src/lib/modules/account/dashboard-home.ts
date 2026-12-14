@@ -249,3 +249,13 @@ export async function loadDashboardHome(
     snapshotQueryCount: meter.count,
   };
 }
+
+/**
+ * audit 1214 G8b — การ์ด/บล็อกของหน้าหลักที่ผู้ดูเห็นได้ตามสิทธิ์ (หน้าเปิดได้ = มี account.doc.view แล้ว)
+ *   docs (ลูกหนี้ · เจ้าหนี้ · พ้นกำหนด · เอกสารที่ออก · งานรอ) = doc.view · cash (เงินคงเหลือ · เงินอยู่ไหน) = account.finance.manage ·
+ *   pnl (กราฟรายรับ-รายจ่าย/กำไร · โดนัทรายได้/ค่าใช้จ่ายจากสมุด) = account.report.view
+ * `can` = ตัวตรวจสิทธิ์ของผู้ดู (accountCan(auth, …)) — ตัวเลขที่ไม่แสดงก็ไม่ถูกเรนเดอร์ลงหน้า
+ */
+export function dashHomeVisibility(can: (action: string) => boolean): { docs: boolean; cash: boolean; pnl: boolean } {
+  return { docs: true, cash: can("account.finance.manage"), pnl: can("account.report.view") };
+}

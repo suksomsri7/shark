@@ -204,6 +204,10 @@ try {
   if (!ivIssued.ok) throw new Error("P2: ออกใบแจ้งหนี้ไม่สำเร็จ — " + ivIssued.reason);
   const toRe = await acc.convertDocument(tenantId, systemId, toIv.newId, "RECEIPT", owner.id);
   if (!toRe.ok) throw new Error("P2: แปลง IV→RE ไม่สำเร็จ — " + toRe.reason);
+  // ORACLE-EDIT (audit 1214 G3): ใบเสร็จ = หลักฐานรับเงิน — เดิมข้อสอบออกใบเสร็จของใบแจ้งหนี้ที่ยังไม่ได้รับเงิน (ผิด) · ตอนนี้รับเงินที่ใบแจ้งหนี้ก่อน
+  const ivForRe = await prisma.accountDocument.findFirstOrThrow({ where: { id: toIv.newId }, select: { grandTotal: true } });
+  const paidForRe = await acc.recordPayment(tenantId, systemId, toIv.newId, { paidAt: new Date(), channel: "CASH", financeAccountId: (cash as { id: string }).id, amount: ivForRe.grandTotal, createdById: owner.id, skipAutoReceipt: true });
+  if (!paidForRe.ok) throw new Error("P2: รับชำระใบแจ้งหนี้ไม่สำเร็จ — " + paidForRe.reason);
   const reIssued = await acc.issueDocument(tenantId, systemId, toRe.newId);
   if (!reIssued.ok) throw new Error("P2: ออกใบเสร็จไม่สำเร็จ — " + reIssued.reason);
   const toTx = await acc.convertDocument(tenantId, systemId, toRe.newId, "TAX_INVOICE", owner.id);
@@ -253,7 +257,8 @@ try {
   eq("P3.6 IV บางส่วน: โน้ตนับจำนวนครั้งที่รับชำระถูกต้อง (2 ครั้ง)", tlPartial[2].note, "รับชำระ 2");
   eq("P3.7 IV บางส่วน: ก้าว 'ชำระแล้ว' ยังไม่ถึง (date=null)", tlPartial[3].state === "next" && tlPartial[3].date === null, true);
   const tlVoided = dd.timelineStepsFor({ docType: "INVOICE", status: "VOIDED", createdAt: now, issueDate: issue, payments: [] });
-  eq("P3.8 IV ที่ถูกยกเลิก (สถานะไม่อยู่ในลำดับปกติ): ก้าวสุดท้ายกลายเป็นปัจจุบัน (ไม่พังทั้งไทม์ไลน์)", tlVoided.at(-1)?.state, "current");
+  // ORACLE-EDIT (audit 1214 G6): เดิมก้าวสุดท้าย ("ชำระแล้ว") กลายเป็นปัจจุบัน = ติ๊กชำระบนใบที่ยกเลิก · ตอนนี้ก้าวท้าย = "ยกเลิกแล้ว" · ก้าวชำระไม่ถูกติ๊ก
+  eq("P3.8 IV ที่ถูกยกเลิก: ก้าวท้าย = ยกเลิกแล้ว (ปัจจุบัน) · ไม่มีก้าว 'ชำระแล้ว' ที่ถูกติ๊ก", JSON.stringify([tlVoided.at(-1)?.code, tlVoided.at(-1)?.state, tlVoided.some((t) => t.code === "paid" && t.state !== "next")]), JSON.stringify(["voided", "current", false]));
   const tlPayVoided = dd.timelineStepsFor({
     docType: "INVOICE", status: "PARTIAL", createdAt: now, issueDate: issue,
     payments: [{ paidAt: pay1, voidedAt: pay1 }], // ครั้งเดียว ถูกยกเลิกแล้ว → ไม่นับเป็น "รับชำระ"
@@ -298,6 +303,61 @@ try {
   const afterVoid = await dd.getDocDetailData(tenantId, systemId, iv2.id);
   eqAmt("P5.4 หลังยกเลิกการชำระ: ค้างชำระกลับมาเต็มจำนวน", afterVoid!.remain, iv2Row.grandTotal);
   eq("P5.5 หลังยกเลิก: แถวการชำระยังอยู่แต่ voidedAt ถูกตั้ง (ไม่ลบทิ้ง — 'ยกเลิกได้ปลอดภัย')", afterVoid!.payments.find((p) => p.id === paymentId)?.voidedAt !== null, true);
+
+  // ═════════ P7 — audit 1214 G2 · G3 · G6 ═════════
+  console.log("\nP7 ยอดค้างหลังใบลดหนี้ · ใบเสร็จต้องมีเงินรับ · ใบที่ยกเลิก (audit 1214):");
+  {
+    const mkIv = async () => {
+      const d = await acc.createDocument({ tenantId, systemId, docType: "INVOICE", contactId: customer.id, issueDate: new Date(), vatMode: "EXCLUDE", vatTiming: "ON_ISSUE", lines: LINE, createdById: owner.id });
+      await prisma.accountDocument.update({ where: { id: d.id }, data: { autoTaxInvoice: false, autoReceipt: false } });
+      const r = await acc.issueDocument(tenantId, systemId, d.id);
+      if (!r.ok) throw new Error("P7: ออกใบแจ้งหนี้ไม่สำเร็จ — " + r.reason);
+      return prisma.accountDocument.findFirstOrThrow({ where: { id: d.id }, select: { id: true, grandTotal: true } });
+    };
+    // G2 — ใบลดหนี้ที่ออกแล้วลดยอดค้างในหน้ารายละเอียดและรายการ
+    const g2 = await mkIv();
+    const cnD = await acc.createDocument({ tenantId, systemId, docType: "CREDIT_NOTE", contactId: customer.id, sourceDocId: g2.id, issueDate: new Date(), vatMode: "EXCLUDE", lines: [{ description: "ลดราคา", qty: 1, unitPrice: 2_000_00, vatRateBp: 700 }], adjustReason: "ลดราคาให้ลูกค้า", createdById: owner.id } as never);
+    const cnI = await acc.issueDocument(tenantId, systemId, cnD.id);
+    assert("P7.0 ออกใบลดหนี้อ้างใบแจ้งหนี้ได้ (positive control)", cnI.ok, cnI.ok ? "" : cnI.reason);
+    const cnRow = await prisma.accountDocument.findFirstOrThrow({ where: { id: cnD.id }, select: { grandTotal: true } });
+    const g2d = await dd.getDocDetailData(tenantId, systemId, g2.id);
+    eqAmt("P7.1 G2: ค้างชำระในหน้ารายละเอียด = ยอดใบแจ้งหนี้ − ใบลดหนี้", g2d!.remain, g2.grandTotal - cnRow.grandTotal);
+    const listed = await acc.listDocumentsPaged(tenantId, systemId, { docType: "INVOICE", status: "ALL", page: 1, pageSize: 100 } as never);
+    const lrow = (listed.rows as { id: string; status: string; grandTotal: number; paidTotal: number; creditNoteTotal?: number }[]).find((r) => r.id === g2.id);
+    eqAmt("P7.2 G2: ค้างชำระในรายการ (ตัวเดียวกับคอลัมน์) = ยอด − ใบลดหนี้", lrow && typeof (acc as Record<string, unknown>).docOutstandingOf === "function" ? acc.docOutstandingOf(lrow) : -1, g2.grandTotal - cnRow.grandTotal);
+    // G3 — แปลงใบแจ้งหนี้ที่ยังไม่รับเงิน → ใบเสร็จ ออกเป็น "ชำระแล้ว" ไม่ได้
+    const g3 = await mkIv();
+    const re3 = await acc.convertDocument(tenantId, systemId, g3.id, "RECEIPT", owner.id);
+    assert("P7.3 G3: แปลงเป็นร่างใบเสร็จได้ (ยังไม่มีผล)", re3.ok, re3.ok ? "" : re3.reason);
+    const re3Id = re3.ok ? re3.newId : "";
+    const iss3 = await acc.issueDocument(tenantId, systemId, re3Id);
+    assert("P7.4 G3: 🔴 ออกใบเสร็จของใบแจ้งหนี้ที่ยังไม่ได้รับเงิน → ปฏิเสธ (บอกให้รับชำระก่อน)", !iss3.ok && /รับชำระ/.test(iss3.reason), JSON.stringify(iss3));
+    eq("P7.5 G3: ใบเสร็จยังเป็นร่าง · ใบแจ้งหนี้ยังรอชำระ", JSON.stringify((await prisma.accountDocument.findMany({ where: { id: { in: [re3Id, g3.id] } }, select: { id: true, status: true } })).map((r) => (r.id === re3Id ? "RE:" : "IV:") + r.status).sort()), JSON.stringify(["IV:AWAITING_PAYMENT", "RE:DRAFT"]));
+    const ap3 = await pay.approveReceiptWithPayments(tenantId, systemId, re3Id, [], { userId: owner.id, keyBase: null });
+    assert("P7.6 G3: ปุ่มอนุมัติใบเสร็จแบบไม่ใส่รายการรับเงิน → ปฏิเสธเช่นกัน", !ap3.ok, JSON.stringify(ap3));
+    const ap3b = await pay.approveReceiptWithPayments(tenantId, systemId, re3Id, [{ paidAt: new Date().toISOString().slice(0, 10), financeAccountId: (cash as { id: string }).id, amountSatang: g3.grandTotal, note: "", whtIncomeType: null, whtRateBp: null, whtAmountSatang: 0, feeSatang: 0, cheque: null }] as never, { userId: owner.id, keyBase: `qc-g3-${Date.now()}` });
+    assert("P7.7 G3: อนุมัติใบเสร็จพร้อมรายการรับเงินครบยอด → ออกได้ (positive control)", ap3b.ok, JSON.stringify(ap3b));
+    eq("P7.8 G3: หลังรับเงินผ่านใบเสร็จ — ใบแจ้งหนี้ชำระแล้ว · ใบเสร็จชำระแล้ว", JSON.stringify((await prisma.accountDocument.findMany({ where: { id: { in: [re3Id, g3.id] } }, select: { id: true, status: true } })).map((r) => (r.id === re3Id ? "RE:" : "IV:") + r.status).sort()), JSON.stringify(["IV:PAID", "RE:PAID"]));
+    // G6 — ใบแจ้งหนี้ที่ยกเลิก: ค้าง 0 · ไม่ติ๊กชำระ · ใบเสร็จ/ใบกำกับที่แปลงจากใบนั้นไม่ค้างสถานะมีผล
+    const g6 = await mkIv();
+    const re6 = await acc.convertDocument(tenantId, systemId, g6.id, "RECEIPT", owner.id);
+    const re6Id = re6.ok ? re6.newId : "";
+    const ok6 = await pay.approveReceiptWithPayments(tenantId, systemId, re6Id, [{ paidAt: new Date().toISOString().slice(0, 10), financeAccountId: (cash as { id: string }).id, amountSatang: g6.grandTotal, note: "", whtIncomeType: null, whtRateBp: null, whtAmountSatang: 0, feeSatang: 0, cheque: null }] as never, { userId: owner.id, keyBase: `qc-g6-${Date.now()}` });
+    if (!ok6.ok) throw new Error("P7: อนุมัติใบเสร็จ G6 ไม่สำเร็จ — " + ok6.reason);
+    for (const p of await prisma.accountDocumentPayment.findMany({ where: { documentId: g6.id, voidedAt: null }, select: { id: true } })) {
+      const v = await pay.voidPaymentAny(tenantId, systemId, g6.id, p.id, "ทดสอบ G6 ยกเลิกการรับเงิน");
+      if (!v.ok) throw new Error("P7: ยกเลิกการชำระ G6 ไม่สำเร็จ — " + v.reason);
+    }
+    const vd6 = await acc.voidDocument(tenantId, systemId, g6.id, "ทดสอบ G6 ยกเลิกใบแจ้งหนี้");
+    assert("P7.9 G6: ยกเลิกใบแจ้งหนี้หลังยกเลิกการรับเงินได้", vd6.ok, vd6.ok ? "" : vd6.reason);
+    const g6d = await dd.getDocDetailData(tenantId, systemId, g6.id);
+    eqAmt("P7.10 G6: ใบที่ยกเลิก — ค้างชำระ = 0", g6d!.remain, 0);
+    eq("P7.11 G6: ไทม์ไลน์ไม่ติ๊ก 'ชำระแล้ว' · ก้าวท้าย = ยกเลิกแล้ว", JSON.stringify([g6d!.timeline.some((t) => t.code === "paid" && t.state !== "next"), g6d!.timeline.at(-1)?.code]), JSON.stringify([false, "voided"]));
+    const re6Row = await prisma.accountDocument.findFirstOrThrow({ where: { id: re6Id }, select: { status: true } });
+    eq("P7.12 G6: ใบเสร็จที่แปลงจากใบแจ้งหนี้ที่ยกเลิก ถูกยกเลิกตาม (ชิป ✓ หาย)", re6Row.status, "VOIDED");
+    const reChip = g6d!.related.find((sl) => sl.kind === "RE");
+    eq("P7.13 G6: ชิปใบเสร็จของใบที่ยกเลิกไม่ใช่สถานะมีผล", reChip?.doc?.status ?? null, "VOIDED");
+  }
 
   // ═════════ P6 — ไม่มีป้ายภาษาอังกฤษปนในข้อความที่ผู้ใช้เห็น ═════════
   console.log("\nP6 ภาษาไทยทุกที่ (static):");

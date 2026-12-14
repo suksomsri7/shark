@@ -86,3 +86,19 @@ branch `wip/acc-audit-1214` (= session/account-fix + origin/main f81145106) · �
 - S-H1 ✅ 86ddba94b — กฎ autoApprove ตั้ง/แก้/เปิดใช้ต้องมี account.doc.issue (service + REST 403) · "สร้างตอนนี้" ไม่มีสิทธิ์ออก = ร่าง · ข้อสอบ recurring P9 · write-docs C1-W8.6–9
 - S-M1 ✅ 86ddba94b — กลับรายการได้เฉพาะ source MANUAL (+ซ่อนปุ่ม `journal/[entryId]/page.tsx`) · ข้อสอบ journal T9.9–12 · หมายเหตุ: ใบ MANUAL ที่ผูกแถวต้นทาง (โอนเงิน/แถว statement/ตั้งพักรายได้) ยังกลับที่สมุดได้เหมือนเดิม
 - S-M2 ✅ 86ddba94b — ยกเลิกต้นทาง ⇒ ร่างใบกำกับ (คำขอ) ยกเลิกตาม · /r/ context+คำขอปฏิเสธต้นทางยกเลิก/ร่าง · ออกใบกำกับล็อก+ตรวจต้นทาง · ข้อสอบ security S4m2.*
+- S-M3 ✅ a707c4fc2 — แกน undo → `undo-core.ts` · ตัวหาเอกสารอ้างอิง CN/DN → `adjust-candidates.ts` · ข้อสอบ security กวาดทุกไฟล์ "use server" (ไม่มี export รับ tenantId/ctx)
+- S-M4 ✅ a707c4fc2 — QR นิ่งจับคู่อัตโนมัติเฉพาะคู่เดียวชัด (แถว↔คำขอ 1:1) · คีย์ร่วม `pp-req:<คำขอ>` ทั้งยืนยันเอง/statement · recordPayment ชน P2002 = คืนผลเดิม · ข้อสอบ promptpay PP10.8–11 (PP10.2/PP12.2 แก้คีย์ = ORACLE-EDIT)
+- S-M5 ✅ a707c4fc2 — `accountKeyWiderThanCreator` ตอนออก+หมุนคีย์ · ข้อสอบ api-keys AK-12 · ยังไม่ทำ: ตรวจซ้ำทุกคำขอ (คีย์ตายเมื่อผู้ออกถูกลดสิทธิ์ แบบ CRM)
+- S-L1 ✅ a707c4fc2 — submitKey ต่อการเปิดฟอร์ม (`ManualJvModal.tsx` +hidden input) · ข้อสอบ jv-manual D1.15–17
+- S-L2 ✅ a707c4fc2 — transferId ของร้าน/สมุดอื่น = ปฏิเสธ · ข้อสอบ security S-L2.*
+- S-L4 ✅ a707c4fc2 — advisory lock ต่อ (สมุด, งวด): ลงบัญชี=แชร์ · ปิดงวด=เดี่ยว · ข้อสอบ journal T9.13–14
+- S-L6 ✅ a707c4fc2 — 🔴 migration `20270115100000_acc_payment_idem_per_tenant` (สลับ unique index เท่านั้น · ซ้อมบนฐาน QC ผ่าน) · ข้อสอบ security S-L6.*
+
+## พบเพิ่มระหว่างแก้ (ผู้ลงมือ L1 · ยังไม่แก้ — นอกขอบเขต)
+- ยกเลิก "การชำระ" ของใบแจ้งหนี้ ไม่ยกเลิกใบเสร็จที่ "แปลง" จากใบแจ้งหนี้ (ไม่มี sourcePaymentId) — ใบเสร็จค้าง "ชำระแล้ว" ทั้งที่เงินถูกยกเลิก จนกว่าจะยกเลิกใบแจ้งหนี้ (G6 แก้เฉพาะตอนยกเลิกใบแจ้งหนี้) · `service.ts unwindPaymentInTx` ยกเลิกเฉพาะใบเสร็จ sourcePaymentId
+- `AccountEtaxSubmission.idempotencyKey` และ `AccountBadDebtRecovery.idempotencyKey` ยัง `@unique` ทั้งแพลตฟอร์ม (ชนิดเดียวกับ S-L6)
+- กลับรายการที่สมุดรายวัน: ใบ source MANUAL ที่ผูกแถวต้นทาง (โอนระหว่างช่องทาง `AccountFinanceTransfer` · แถว statement · ตั้งพักรายได้ deferral · ปรับ POS) ยังกลับได้ → แถวต้นทางไม่รู้ (S-M1 ปิดเฉพาะ AUTO)
+- หน้า `/accounts/mapping` ผูก AR/AP กับบัญชีเงินสดได้โดยไม่มีคำเตือนหมวดบัญชี (ต้นเหตุที่ทำให้ G1 ดูเหมือนบั๊ก — ตัวกวาดปุ่มเลือก option แรก)
+- `gl.closePeriod` ใช้ $transaction ค่าเริ่ม (5 วิ) — ตอนนี้รอ lock ของรายการที่กำลังลง (S-L4) ถ้ารอเกิน 5 วิจะโยน P2028 แทน `{ok:false}`
+- คีย์ API บัญชี: ยังไม่ตรวจซ้ำทุกคำขอว่าผู้ออกคีย์ยังมีสิทธิ์ครอบ (CRM ทำ — "คีย์ตายตามสิทธิ์ผู้ออก") · S-M5 แก้ตอนออก/หมุนเท่านั้น
+- ระหว่างรันชุดทดสอบ ผู้ลงมือ UI กดหน้าจอบนสมุด QC เดียวกัน (16:39Z "ทดสอบ G5") ⇒ `qc-acc-v2-journal` T1.1–1.3 (นับใบสำคัญของสมุด QC) และ `qc-acc-v2-perf` (หยิบใบแจ้งหนี้ล่าสุดของสมุด QC) เพี้ยนตามข้อมูล — ต้อง reseed ก่อนอ่านผลสองชุดนี้

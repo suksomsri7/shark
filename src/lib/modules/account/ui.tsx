@@ -75,10 +75,13 @@ export async function AccountContent({
   systemId,
   tenantId,
   searchParams,
+  visible = { docs: true, cash: true, pnl: true },
 }: {
   systemId: string;
   tenantId: string;
   searchParams: Record<string, string | string[] | undefined>;
+  /** audit 1214 G8b ▸ การ์ดที่สิทธิ์ของผู้ดูครอบ (dashboard-home dashHomeVisibility) */
+  visible?: { docs: boolean; cash: boolean; pnl: boolean };
 }) {
   const base = `/app/sys/${systemId}/account`;
   const [home, ssrCollapsed, vatTh] = await Promise.all([
@@ -192,11 +195,12 @@ export async function AccountContent({
         <KpiCard testId="kpi-receivable" icon="in" label="ค้างรับ (ลูกหนี้)" amount={s.kpi.receivable.amount} sub={`${s.kpi.receivable.count} ใบ`} />
         <KpiCard testId="kpi-payable" icon="out" label="ค้างจ่าย (เจ้าหนี้)" amount={s.kpi.payable.amount} sub={`${s.kpi.payable.count} ใบ`} />
         <KpiCard testId="kpi-overdue" icon="warn" label="พ้นกำหนดชำระ" amount={s.kpi.overdue.amount} sub={`${s.kpi.overdue.count} ใบ`} danger />
-        <KpiCard testId="kpi-cash" icon="wallet" label="เงินคงเหลือรวม" amount={s.kpi.cashTotal} sub={`${s.cash.accounts.length} บัญชีเงิน`} />
+        {visible.cash && <KpiCard testId="kpi-cash" icon="wallet" label="เงินคงเหลือรวม" amount={s.kpi.cashTotal} sub={`${s.cash.accounts.length} บัญชีเงิน`} />}
       </div>
 
       {/* ── กราฟรายรับ-รายจ่าย + รอรับชำระ/รอชำระ (§4 ข้อ 3–4) ── */}
       <div className="flex flex-col gap-4 lg:flex-row lg:items-start">
+        {visible.pnl && ( /* audit 1214 G8b: กราฟรายรับ-รายจ่าย/กำไร = สิทธิ์รายงาน */
         <details open data-dash-collapsible="1" className="group card flex min-w-0 flex-1 flex-col gap-0 p-0" data-testid="dash-block-chart">
           <summary className="flex cursor-pointer list-none items-start gap-2 px-5 py-4">
             {/* กลุ่มที่ห่อบรรทัดได้ (ปี/toggle/legend) แยกจาก chevron เสมอ — ก่อนหน้านี้ chevron อยู่ในกลุ่มเดียวกัน
@@ -248,6 +252,7 @@ export async function AccountContent({
             <DashChart points={chartPoints} />
           </div>
         </details>
+        )}
 
         <details open data-dash-collapsible="1" className="group card flex w-full flex-col gap-0 p-0 lg:w-[380px] lg:flex-none" data-testid="dash-block-arap">
           <summary className="flex cursor-pointer list-none items-start gap-2 px-5 py-4">
@@ -299,6 +304,7 @@ export async function AccountContent({
 
       {/* ── โดนัทรายได้/ค่าใช้จ่ายเดือนนี้ + เงินคุณอยู่ไหน (§4 ข้อ 5) ── */}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+        {visible.pnl && ( /* audit 1214 G8b: รายได้จากสมุด = สิทธิ์รายงาน */
         <details open data-dash-collapsible="1" className="group card flex flex-col gap-0 p-0" data-testid="dash-block-income">
           <summary className="flex cursor-pointer list-none items-start gap-2 px-5 py-4">
             <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
@@ -335,7 +341,9 @@ export async function AccountContent({
             </div>
           </div>
         </details>
+        )}
 
+        {visible.pnl && ( /* audit 1214 G8b: ค่าใช้จ่ายจากสมุด = สิทธิ์รายงาน */
         <details open data-dash-collapsible="1" className="group card flex flex-col gap-0 p-0" data-testid="dash-block-expense">
           <summary className="flex cursor-pointer list-none items-start gap-2 px-5 py-4">
             <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
@@ -372,7 +380,9 @@ export async function AccountContent({
             </div>
           </div>
         </details>
+        )}
 
+        {visible.cash && ( /* audit 1214 G8b: เงินอยู่ไหน = สิทธิ์การเงิน */
         <details open data-dash-collapsible="1" className="group card flex flex-col gap-0 p-0" data-testid="dash-block-cash">
           <summary className="flex cursor-pointer list-none items-center justify-between px-5 py-4">
             <h2 className="text-sm font-medium">เงินคุณอยู่ไหน</h2>
@@ -397,6 +407,7 @@ export async function AccountContent({
             </ul>
           </div>
         </details>
+        )}
       </div>
 
       {/* ── เอกสารที่ออก (§4 ข้อ 6) ── */}

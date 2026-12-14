@@ -7,7 +7,7 @@ import { MoneyText } from "@/components/ui/MoneyText";
 import { StatusChip } from "@/components/ui/StatusChip";
 import { DateText } from "@/lib/ui/DateText";
 import type { DocColumn } from "@/components/account-v2/DocTable";
-import { STATUS_LABEL, isOverdue } from "./service";
+import { STATUS_LABEL, isOverdue, docOutstandingOf } from "./service";
 import { accountTone } from "./ui";
 import { depositOutcomeLabel } from "./deposit-outcome";
 import { badDebtStatusOf } from "./bad-debt-shared"; // ACC T5c ◂
@@ -29,6 +29,8 @@ export type ListRow = {
   /** ACC T3 (A2) ▸ ใบรับ/จ่ายมัดจำที่คืน/ริบแล้ว — ป้ายตามจริงแทน "หักมัดจำแล้ว" (deposit-outcome.ts) ◂ */
   docType?: string;
   depositOutcome?: unknown;
+  /** audit 1214 G2 ▸ Σ ใบลดหนี้ที่ยังมีผลของครอบครัวใบแจ้งหนี้ (listDocumentsPaged) */
+  creditNoteTotal?: number;
 };
 
 // f3 mockup ใช้ป้ายสั้นกว่า STATUS_LABEL กลาง (ซึ่งหลายที่อื่นในแอปยังใช้ "รอชำระเงิน"/"ชำระเงินแล้ว" อยู่ —
@@ -142,7 +144,8 @@ export const outstandingCol: DocColumn<ListRow> = {
   key: "outstanding",
   header: "ค้างชำระ",
   align: "right",
-  render: (r) => <MoneyText satang={Math.max(r.grandTotal - r.paidTotal, 0)} decimals />,
+  // audit 1214 G2/G6 ▸ หักใบลดหนี้ (listDocumentsPaged เติม creditNoteTotal) · ร่าง/ยกเลิก = 0 ◂
+  render: (r) => <MoneyText satang={docOutstandingOf(r)} decimals />,
 };
 
 export const subTotalCol: DocColumn<ListRow> = {

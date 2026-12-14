@@ -452,13 +452,20 @@ export async function approveReceiptWithPayments(
     };
 
   // ① ใบเสร็จของใบแจ้งหนี้ → ออกเอกสารก่อน (GL ข้ามให้เอง) แล้วรับชำระที่ใบแจ้งหนี้
+  //   audit 1214 G3 ▸ ใบเสร็จ = หลักฐานรับเงิน ⇒ บันทึกรับเงินที่ใบแจ้งหนี้ "ก่อน" แล้วจึงออกใบเสร็จ (issueDocument ปฏิเสธใบเสร็จที่ไม่มีเงินรองรับ)
+  //   เดิมออกใบเสร็จก่อน — ไม่ใส่รายการรับเงิน/รับเงินล้ม = ใบเสร็จ "ชำระแล้ว" ทั้งที่ใบแจ้งหนี้ยังค้าง · รับเงินแล้วแต่ออกใบล้ม = เงินอยู่ที่ใบแจ้งหนี้ กดออกใบเสร็จซ้ำได้ ◂
   if (doc.sourceDocId) {
+    let outstanding = 0;
+    let certNos: string[] = [];
+    if (rows.length > 0) {
+      const res = await recordPayments(tenantId, systemId, docId, rows, opts);
+      if (!res.ok) return { ok: false, reason: res.reason };
+      outstanding = res.outstanding;
+      certNos = res.certNos;
+    }
     const issued = await issueDocument(tenantId, systemId, docId);
-    if (!issued.ok) return { ok: false, reason: issued.reason };
-    if (rows.length === 0) return { ok: true, docNo: issued.docNo, outstanding: 0, certNos: [] };
-    const res = await recordPayments(tenantId, systemId, docId, rows, opts);
-    if (!res.ok) return { ok: false, reason: res.reason };
-    return { ok: true, docNo: issued.docNo, outstanding: res.outstanding, certNos: res.certNos };
+    if (!issued.ok) return { ok: false, reason: rows.length > 0 ? `บันทึกรับเงินที่ใบแจ้งหนี้แล้ว แต่ออกใบเสร็จไม่สำเร็จ: ${issued.reason}` : issued.reason };
+    return { ok: true, docNo: issued.docNo, outstanding, certNos };
   }
 
   // ② ขายสด — ผูกรายการรับเงินกับร่าง แล้วออกเอกสาร (posting อ่านรายการเหล่านี้)

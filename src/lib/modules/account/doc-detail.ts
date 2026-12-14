@@ -10,7 +10,7 @@ import { readSellerSnapshot } from "./seller-snapshot"; // ACC T2.9 ◂
 import { depositSettlementView, type DepositSettlementView } from "./deposit-outcome"; // ACC T3 (A2) ◂
 import { badDebtStatusOf, type BadDebtStatusView } from "./bad-debt-shared"; // ACC T5c ◂
 import { collectionHoldView, type CollectionHoldView } from "./collection-hold"; // ACC T7.9 ◂
-import { DOC_LABEL, STATUS_LABEL, isOverdue, listDocPayments, getDocRef, type DocPaymentRow } from "./service";
+import { DOC_LABEL, STATUS_LABEL, isOverdue, listDocPayments, getDocRef, docOutstandingOf, invoiceCreditNoteTotal, type DocPaymentRow } from "./service";
 import { listJournalEntriesForDocument } from "./gl";
 import { originalPrinted } from "./print-log"; // ACC T2.7 ◂
 import { computeTotals } from "./totals"; // ACC T2.3 ◂
@@ -176,6 +176,13 @@ type TimelineDoc = {
 export function timelineStepsFor(doc: TimelineDoc): TimelineStep[] {
   const tabs = (LIST_TABS[doc.docType] ?? []).filter((t) => !["all", "overdue", "cancelled"].includes(t.key) && !t.hideWhenZero);
   if (tabs.length === 0) return [];
+  // audit 1214 G6 ▸ ใบที่ยกเลิก: ไม่เดินทางหลักต่อ (เดิมตกไป "ก้าวสุดท้าย" = ติ๊กชำระแล้ว) — ร่างเสร็จแล้ว · ก้าวอื่นไม่ติ๊ก · ก้าวท้าย = ยกเลิกแล้ว ◂
+  if (doc.status === "VOIDED" || doc.status === "CANCELLED") {
+    return [
+      ...tabs.map((t, i): TimelineStep => ({ code: t.key, label: t.label, date: i === 0 && t.key === "draft" ? doc.createdAt : null, state: i === 0 && t.key === "draft" ? "done" : "next" })),
+      { code: "voided", label: doc.status === "CANCELLED" ? "ยกเลิกแล้ว (ร่าง)" : "ยกเลิกแล้ว", date: null, state: "current" },
+    ];
+  }
   const activePayments = doc.payments.filter((p) => !p.voidedAt).sort((a, b) => a.paidAt.getTime() - b.paidAt.getTime());
 
   const statusIndex = tabs.findIndex((t) => {
@@ -440,7 +447,19 @@ export async function getDocDetailData(
     tags: doc.tags,
     publicToken: doc.publicToken,
     overdue: isOverdue(doc),
-    remain: Math.max(0, doc.grandTotal - doc.paidTotal),
+    // audit 1214 G2/G6 ▸ หักใบลดหนี้ที่ยังมีผล (ใบแจ้งหนี้) · ร่าง/ยกเลิก = 0 — คำสั่ง raw เดียว (ไม่นับในงบ query ตามโมเดล) ◂
+    remain: docOutstandingOf({
+      status: doc.status,
+      grandTotal: doc.grandTotal,
+      paidTotal: doc.paidTotal,
+      creditNoteTotal:
+        // ใบลดหนี้ของครอบครัวต้องมี "ทางมา" (relation จากใบนี้ หรือใบเสร็จ/ใบกำกับอัตโนมัติจากการรับเงิน) — ไม่มีทั้งคู่ = 0 ไม่ต้องถาม ·
+        // ชำระครบแล้ว = ค้าง 0 อยู่แล้ว (งบ query หน้ารายละเอียด ≤ 19 · qc-acc-v2-perf)
+        doc.docType === "INVOICE" && doc.status !== "DRAFT" && doc.status !== "VOIDED" && doc.status !== "CANCELLED" &&
+        doc.grandTotal > doc.paidTotal && (doc.relationsFrom.length > 0 || payments.length > 0)
+          ? await invoiceCreditNoteTotal(systemId, doc.id)
+          : 0,
+    }),
     payments,
     related,
     // ACC T5c ▸ ใบที่ตัดหนี้สูญทั้งใบ — ขั้นสุดท้ายไม่เรียกว่า "ชำระแล้ว" ◂
