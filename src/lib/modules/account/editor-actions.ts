@@ -24,13 +24,12 @@ import {
   saveDocFavorite,
   searchContactPickerRows,
   getDocRef,
-  listDocumentsPaged,
-  STATUS_LABEL,
   type LineInput,
 } from "./service";
 import { searchProductPickerRows } from "./product";
+import { buildAdjustCandidatePage, type AdjustCandidatePage } from "./adjust-candidates"; // audit 1214 S-M3 ◂
 import { computeDocTotals, type AmountOrPercent, type PriceMode } from "./totals";
-import { createExpenseDoc, updateExpenseDoc, issueExpenseDoc, listExpenseDocsPaged, EXP_ROUTE, WHT_INCOME_LABEL } from "./expense";
+import { createExpenseDoc, updateExpenseDoc, issueExpenseDoc, EXP_ROUTE, WHT_INCOME_LABEL } from "./expense";
 import { createAttachment, deleteAttachment } from "./attachment";
 import { uploadFile, storageEnabled } from "@/lib/storage/service";
 import { editorDetailPath, editorListPath, editorPrintPath, sideOf, isAdjustType, adjustRefDocTypesFor, canPayAfterIssue } from "./doc-editor-config";
@@ -374,76 +373,9 @@ function docTypeEditSuffix(docType: AccountDocType, id: string): string {
 
 // ─────────────────── wizard เอกสารปรับปรุงหนี้ ขั้น ① (WO 1.6 §5.2 J) ───────────────────
 
-export type AdjustCandidateRow = {
-  id: string;
-  docNo: string | null;
-  issueDate: Date;
-  dueDate: Date | null;
-  contactName: string | null;
-  grandTotalSatang: number;
-  outstandingSatang: number;
-  statusLabel: string;
-};
-
-export type AdjustCandidatePage = {
-  rows: AdjustCandidateRow[];
-  total: number;
-  page: number;
-  pageCount: number;
-};
-
-const EMPTY_CANDIDATES: AdjustCandidatePage = { rows: [], total: 0, page: 1, pageCount: 1 };
-
-/**
- * แกนของขั้น ① (ไม่มีด่านสิทธิ์ — เรียกได้ตรง ๆ จากข้อสอบ house harness เพราะไม่แตะ `next/headers`)
- * `searchAdjustCandidatesAction` ด้านล่างคือชั้นห่อที่ผ่านด่าน loadAccountSystem/assertAccountCan ก่อนเรียกตัวนี้
- */
-export async function buildAdjustCandidatePage(
-  tenantId: string,
-  systemId: string,
-  docType: string,
-  refDocType: string,
-  filters: { contactId?: string; from?: string; to?: string; q?: string; page?: number },
-): Promise<AdjustCandidatePage> {
-  const dt = trim(docType, 40) as AccountDocType;
-  const refDt = trim(refDocType, 40) as AccountDocType;
-  if (!isAdjustType(dt) || !adjustRefDocTypesFor(dt).includes(refDt)) return EMPTY_CANDIDATES;
-
-  const input = {
-    docType: refDt,
-    status: "ALL" as const,
-    contactId: filters.contactId ? trim(filters.contactId, 40) : undefined,
-    from: filters.from,
-    to: filters.to,
-    q: filters.q ? trim(filters.q, 80) : undefined,
-    page: filters.page ?? 1,
-    pageSize: 20,
-    sort: "issueDate" as const,
-  };
-  const page =
-    sideOf(dt) === "revenue"
-      ? await listDocumentsPaged(tenantId, systemId, input)
-      : await listExpenseDocsPaged(tenantId, systemId, input);
-
-  return {
-    rows: page.rows
-      // ร่าง/ยกเลิก ไม่ใช่เอกสารที่อ้างอิงได้ (ยังไม่มีผลทางบัญชี หรือถูกยกเลิกไปแล้ว)
-      .filter((r) => r.status !== "DRAFT" && r.status !== "CANCELLED" && r.status !== "VOIDED")
-      .map((r) => ({
-        id: r.id,
-        docNo: r.docNo,
-        issueDate: r.issueDate,
-        dueDate: r.dueDate,
-        contactName: r.contact?.name ?? null,
-        grandTotalSatang: r.grandTotal,
-        outstandingSatang: Math.max(0, r.grandTotal - r.paidTotal),
-        statusLabel: STATUS_LABEL[r.status] ?? r.status,
-      })),
-    total: page.total,
-    page: page.page,
-    pageCount: page.pageCount,
-  };
-}
+// audit 1214 S-M3 ▸ แกนของขั้น ① (`buildAdjustCandidatePage` — รับ tenantId ไม่มีด่านสิทธิ์) ย้ายไป `adjust-candidates.ts`
+//   (ไฟล์ "use server" ทุก export = endpoint ที่ใครก็ยิงได้ ⇒ ห้าม export ฟังก์ชันที่รับ tenantId เอง) ◂
+export type { AdjustCandidateRow, AdjustCandidatePage } from "./adjust-candidates";
 
 /**
  * ขั้น ① ของ wizard CN/DN/CNR/DNR — รายการเอกสารอ้างอิงที่เลือกได้ (ระบบเดียวกัน + สิทธิ์เดียวกับสร้างเอกสาร)

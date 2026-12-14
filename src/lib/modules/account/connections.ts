@@ -14,6 +14,7 @@ import { formatDateTh } from "@/lib/ui/date";
 import { ACCOUNT_SCOPE_KEYS } from "@/lib/api-keys/scopes"; // CRM C5.5-fix8 ▸ กติกาหมุนคีย์ = กติกาออกคีย์ ◂
 import { ensureAccounting, ensureJournalSequences, ensurePayrollLedgersInTx } from "./gl"; // HR H3.7 ▸ เชื่อมสมุดเงินเดือน = ผังบัญชีเงินเดือนพร้อมลง ◂
 import { writeAudit as h37Audit } from "@/lib/core/audit"; // HR H3.7 ▸ fix r1 F2: เชื่อม/ตัดสมุดเงินเดือนลงประวัติทั้งสองฝั่ง ◂
+import { accountKeyWiderThanCreator } from "./access"; // audit 1214 S-M5 ◂
 
 export type Ctx = { tenantId: string; systemId: string };
 
@@ -500,7 +501,7 @@ export async function accountManagedKey(tenantId: string, keyId: string): Promis
 //   (ไม่ตัดสิทธิ์ทิ้งเงียบ ๆ — ระบบปลายทางจะพังโดยไม่รู้ตัว) · r2: คีย์ไม่ผูกระบบ (คีย์กลาง) ไม่ถึงที่นี่แล้ว — accountManagedKey ตอบ "ไม่พบ"
 //   scopesJson เสีย = ข้อความเดียวกับ hotfix/apiv1-scope (`rotateApiKey` ตรวจเงื่อนไขเดียวกันใน tx) ◂
 export const ROTATE_MALFORMED = "ข้อมูลสิทธิ์ของคีย์นี้ในระบบไม่สมบูรณ์ จึงหมุนคีย์ให้ไม่ได้ — เพิกถอนคีย์นี้แล้วสร้างคีย์ใหม่แทน";
-export async function accountKeyRotationProblem(tenantId: string, keyId: string): Promise<string | null> {
+export async function accountKeyRotationProblem(tenantId: string, keyId: string, rotator?: Parameters<typeof accountKeyWiderThanCreator>[0]): Promise<string | null> {
   const k = await tenantDb({ tenantId }).apiKey.findFirst({ where: { id: keyId }, select: { systemId: true, scopesJson: true } });
   if (!k) return null; // "ไม่พบ" เป็นหน้าที่ของ accountManagedKey / rotateApiKey
   const raw = k.scopesJson;
@@ -511,6 +512,11 @@ export async function accountKeyRotationProblem(tenantId: string, keyId: string)
     return `คีย์นี้มีสิทธิ์ "${foreign}" ซึ่งไม่ใช่สิทธิ์ของระบบบัญชี จึงหมุนคีย์ให้ไม่ได้ — เพิกถอนคีย์นี้แล้วสร้างคีย์ใหม่แทน (สิทธิ์ของระบบอื่นออกที่หน้าตั้งค่า API ของระบบนั้น)`;
   }
   if (scopes.length === 0 && k.systemId) return "คีย์นี้ไม่มีสิทธิ์ของระบบบัญชีเลย จึงหมุนคีย์ให้ไม่ได้ — เพิกถอนคีย์นี้แล้วสร้างคีย์ใหม่แทน (เลือกสิทธิ์อย่างน้อย 1 รายการ)";
+  // audit 1214 S-M5 ▸ คีย์ใหม่ที่ได้จากการหมุน = ของคนหมุน (createdById) ⇒ ต้องไม่กว้างกว่าสิทธิ์ของคนหมุน ◂
+  if (rotator) {
+    const wider = accountKeyWiderThanCreator(rotator, scopes);
+    if (wider) return wider;
+  }
   return null;
 }
 

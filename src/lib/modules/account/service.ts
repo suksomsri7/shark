@@ -3256,6 +3256,14 @@ export async function recordPayment(
     });
     return { ok: true, status: r.status, paymentId: r.paymentId, whtCertNo: r.whtCertNo, ...(r.warnings?.length ? { warnings: r.warnings } : {}) };
   } catch (e) {
+    // audit 1214 S-M4/S-L6 ▸ สองคำขอคีย์เดียวกันแข่งกัน: ฝั่งที่แพ้ชน unique (tenantId, idempotencyKey) ⇒ คืนผลของฝั่งที่ชนะ (เหมือนยิงซ้ำ) ไม่ใช่ error ◂
+    if (input.idempotencyKey && (e as { code?: string })?.code === "P2002") {
+      const dup = await prisma.accountDocumentPayment.findFirst({
+        where: { idempotencyKey: input.idempotencyKey, tenantId, systemId },
+        select: { id: true, documentId: true, document: { select: { status: true } } },
+      });
+      if (dup && dup.documentId === id) return { ok: true, status: dup.document.status, paymentId: dup.id };
+    }
     return { ok: false, reason: safeReason(e, "บันทึกชำระไม่สำเร็จ") };
   }
 }

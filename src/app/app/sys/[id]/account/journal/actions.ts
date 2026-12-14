@@ -98,12 +98,13 @@ export async function createJvAction(fd: FormData): Promise<void> {
       postedById: userId,
       attachmentIds: up.ids,
       approvedById: draft ? null : userId,
+      submitKey: str(fd, "submitKey") || null, // audit 1214 S-L1 ▸ กดซ้ำ = ใบเดิม ◂
     }),
   );
 
   if (!res.ok) redirect(`${jvBase(systemId)}?err=${encodeURIComponent(res.reason)}&new=1`);
 
-  if (draft) await toggleNeedsReview(ctx, res.entryId, JV_DRAFT_FLAG_NOTE);
+  if (draft && !res.duplicate) await toggleNeedsReview(ctx, res.entryId, JV_DRAFT_FLAG_NOTE); // S-L1: ใบเดิม = ไม่สลับธงซ้ำ
 
   await writeAudit({
     tenantId,

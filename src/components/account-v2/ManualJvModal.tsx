@@ -92,6 +92,8 @@ export function ManualJvModal({
   const [fileCount, setFileCount] = useState(0);
   // ACC T5 Job 0 ▸ ฟอร์มว่างเพิ่งเปิด = ยังไม่ตะโกนเรื่องคำอธิบาย/เอกสารประกอบ — แสดงเมื่อเริ่มกรอกบรรทัด/คำอธิบาย/แนบไฟล์ หรือกดบันทึกแล้ว ◂
   const [attempted, setAttempted] = useState(false);
+  // audit 1214 S-L1 ▸ คีย์ของการเปิดฟอร์มครั้งนี้ — กดบันทึกซ้ำ/ส่งใหม่ = ได้ใบเดิม (createManualEntry submitKey) ◂
+  const [submitKey] = useState(() => (globalThis.crypto?.randomUUID?.() ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`).replace(/[^A-Za-z0-9_-]/g, ""));
   const started = attempted || !!error || memo !== "" || fileCount > 0 || lines.some((l) => l.accountId || l.debit > 0 || l.credit > 0);
   const bookRules = useMemo(() => {
     const ws = started ? jvContentWarnings({ memo, hasSupportingDoc: fileCount > 0 }) : [];
@@ -119,6 +121,7 @@ export function ManualJvModal({
   return (
     <Modal open onClose={close} title="สร้างสมุดรายวัน" size="xl" testId="jv-modal" sheetOnMobile>
       <form action={submit} onSubmitCapture={() => setAttempted(true)} encType="multipart/form-data" className="flex flex-col gap-4">
+        <input type="hidden" name="submitKey" value={submitKey} />
         <input type="hidden" name="systemId" value={systemId} />
         {lines.map((l) => (
           <input key={`h-${l.key}`} type="hidden" name="lineKey" value={l.key} />

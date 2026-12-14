@@ -79,3 +79,10 @@ branch `wip/acc-audit-1214` (= session/account-fix + origin/main f81145106) · �
 - B09 ตัวกรองรายงาน/ledger รับช่วงวันที่กลับด้านเงียบ ๆ
 - B10 /settings/advanced ล้นแนวนอน (504/412) · B11 /accounts/mapping ข้อความ select ถูกตัด · B12 เมนู ⋯ ค้างหลัง dialog ยกเลิก (= U6 ส่วนหลัง)
 - ยังไม่ได้ทดสอบ (สาย B): ซื้อสินทรัพย์ · CN/DN ฝั่งรับ · จ่ายรวม · เช็ค · 50 ทวิ · เงินสดย่อย · ไฟล์จ่าย · ปิดงวด · แนบไฟล์ · หน้า API key · การคงค่าของฟอร์มตั้งค่า · กล่องเอกสารเข้า · จอใหญ่ทำแค่กวาดอัตโนมัติ
+
+## สถานะผู้ลงมือ L1 (เงิน/สิทธิ์ · branch wip/acc-audit-1214 · ทรี shark-acc)
+- G1 ✅ ปิด — ไม่ใช่บั๊กโค้ด: ตัวกวาดปุ่มสาย B (`click-B/crawl.js:66` เลือก option แรกที่ต่างจากค่าปัจจุบัน แล้วกด "บันทึก" ทุกแถว) แก้ผังผูกบัญชีเอง · หลักฐาน: `updatedAt` แถว AP..DEPOSIT_PAID 14:32:35–14:33:27Z ทีละ ~3.7 วิ ตรงช่วง `click-B/out/m_b3.jsonl` (14:13–14:36Z) · ASSET_DEFAULT..BANK_FEE 15:13:20–38Z ตรง `d_all.jsonl` (เริ่มหลัง 15:10Z) · ฟอร์ม `accounts/mapping/page.tsx:33` ใช้ `defaultValue={m.accountId}` ต่อแถว ไม่ได้ส่ง option แรก · seed ใหม่ 16:02Z: AR→1100 AP→2100 BANK→1010 CASH→1000 createdAt=updatedAt (`/tmp/shark-acc-qc/audit1214/exec1/`)
+- M1 ✅ 86ddba94b — เก็บแทน 2120→2160 · GRNI 2150→2170 · `coa.ledgerAdoptableForKey` ใช้ทั้งผังและ `ensurePayrollLedgersInTx` (ไม่ยึดบัญชีที่ key ความหมายอื่นผูกอยู่/บัญชีร้านตั้งเอง ทั้งสองลำดับ) · DBD 2170→3.2 · 2110–2199→3.10 · ข้อสอบ coa T16 · ⚠️ ก่อนขึ้น prod: ตรวจว่ามีร้านที่มีบัญชีรหัส 2160/2170 ของตัวเองไหม (ตัวกันจะไม่ผูก → ลงพัก 9999) · `qc-hr-h3.7` รันบนฐานนี้ไม่ได้ (ต้องฐาน HR QC4)
+- S-H1 ✅ 86ddba94b — กฎ autoApprove ตั้ง/แก้/เปิดใช้ต้องมี account.doc.issue (service + REST 403) · "สร้างตอนนี้" ไม่มีสิทธิ์ออก = ร่าง · ข้อสอบ recurring P9 · write-docs C1-W8.6–9
+- S-M1 ✅ 86ddba94b — กลับรายการได้เฉพาะ source MANUAL (+ซ่อนปุ่ม `journal/[entryId]/page.tsx`) · ข้อสอบ journal T9.9–12 · หมายเหตุ: ใบ MANUAL ที่ผูกแถวต้นทาง (โอนเงิน/แถว statement/ตั้งพักรายได้) ยังกลับที่สมุดได้เหมือนเดิม
+- S-M2 ✅ 86ddba94b — ยกเลิกต้นทาง ⇒ ร่างใบกำกับ (คำขอ) ยกเลิกตาม · /r/ context+คำขอปฏิเสธต้นทางยกเลิก/ร่าง · ออกใบกำกับล็อก+ตรวจต้นทาง · ข้อสอบ security S4m2.*

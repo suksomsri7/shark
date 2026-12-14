@@ -15,7 +15,7 @@ import { ACCOUNT_SCOPE_KEYS, DEFAULT_KEY_TTL_DAYS, expandBundles, isApiScope } f
 import { createEndpoint, deleteEndpoint, dispatchWebhooks, setEndpointActive } from "@/lib/webhooks/service";
 import { WEBHOOK_EVENTS } from "@/lib/webhooks/labels"; // CRM C5.5 ▸ กรองเหตุการณ์ ◂
 import { loadAccountSystem } from "./guard";
-import { assertAccountCan, mc, writeAudit } from "./access";
+import { accountKeyWiderThanCreator, assertAccountCan, mc, writeAudit } from "./access";
 import { accountKeyRotationProblem, accountManagedKey, connect, disconnect, setLinkOptions, type LinkConfig, type ToggleKey } from "./connections"; // CRM C5.5-fix8 ▸ +accountKeyRotationProblem ◂
 
 const PATH = (systemId: string) => `/app/sys/${systemId}/account/settings/connections`;
@@ -128,6 +128,9 @@ export async function createApiKeyAction(
   if (scopes.length === 0) {
     return { ok: false, reason: "เลือกสิทธิ์ของคีย์อย่างน้อย 1 รายการ (หรือเลือกชุดสิทธิ์) — คีย์จากหน้านี้ต้องมีสิทธิ์ของระบบบัญชี" };
   }
+  // audit 1214 S-M5 ▸ คีย์กว้างกว่าสิทธิ์ของคนออกไม่ได้ ◂
+  const wider = accountKeyWiderThanCreator(auth, scopes);
+  if (wider) return { ok: false, reason: wider };
   const ttlRaw = s(fd, "ttlDays");
   const ttlDays = ttlRaw === "" ? DEFAULT_KEY_TTL_DAYS : Number(ttlRaw);
   if (!Number.isFinite(ttlDays) || ttlDays < 0) return { ok: false, reason: "จำนวนวันหมดอายุไม่ถูกต้อง" };
@@ -179,7 +182,7 @@ export async function rotateApiKeyAction(
   if (!id) return { ok: false, reason: "ไม่รู้ว่าจะหมุนคีย์ไหน" };
   if (!(await accountManagedKey(tenantId, id))) return { ok: false, reason: KEY_NOT_HERE };
   // CRM C5.5-fix8 ▸ (รีวิว authz-sweep F3) สิทธิ์ของคีย์เดิมต้องผ่านกติกาเดียวกับตอนออกคีย์ — ไม่ผ่าน = ไม่หมุน (คีย์เดิมไม่ถูกแตะ) ◂
-  const problem = await accountKeyRotationProblem(tenantId, id);
+  const problem = await accountKeyRotationProblem(tenantId, id, auth); // audit 1214 S-M5 ▸ + คนหมุนต้องมีสิทธิ์ครอบคีย์เดิม ◂
   if (problem) return { ok: false, reason: problem };
   try {
     const { rawKey } = await rotateApiKey({ tenantId }, id, { createdById: userId });

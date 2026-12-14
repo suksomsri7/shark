@@ -183,7 +183,21 @@ type CommitOpts = {
   postedById?: string;
 };
 
+/**
+ * audit 1214 S-L4 — ล็อกงวดระหว่าง "ลงบัญชี" กับ "ปิดงวด" (advisory lock ระดับธุรกรรม ต่อ สมุด+งวด · ไม่ต้องมีแถว AccountPeriod)
+ * ลงบัญชี = ล็อกแบบแชร์ (ลงพร้อมกันได้ไม่รอกัน) · ปิดงวด = ล็อกแบบเดี่ยว ⇒ ปิดงวดรอให้รายการที่กำลังลง commit ก่อนแล้วจึงตรวจ
+ * (บัญชีพัก/ธงต้องตรวจเห็นรายการนั้น) · รายการที่มาหลังปิดรอแล้วเห็น CLOSED → ปฏิเสธ · เดิมปิดงวดได้ทั้งที่มีรายการกำลังลงเข้างวดนั้น
+ */
+const periodLockKey = (systemId: string, periodKey: string) => `acc-period:${systemId}:${periodKey}`;
+async function lockPeriodShared(systemId: string, periodKey: string, db: Db): Promise<void> {
+  await db.$queryRaw`SELECT pg_advisory_xact_lock_shared(hashtextextended(${periodLockKey(systemId, periodKey)}, 0))::text AS l`;
+}
+async function lockPeriodExclusive(systemId: string, periodKey: string, db: Db): Promise<void> {
+  await db.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${periodLockKey(systemId, periodKey)}, 0))::text AS l`;
+}
+
 async function assertPeriodOpen(ctx: GlCtx, periodKey: string, db: Db) {
+  await lockPeriodShared(ctx.systemId, periodKey, db); // S-L4 ◂
   const period = await db.accountPeriod.findFirst({
     where: { systemId: ctx.systemId, periodKey },
     select: { status: true },
@@ -2137,6 +2151,8 @@ export async function closePeriod(
   userId: string | null,
 ): Promise<{ ok: boolean; reason?: string }> {
   return prisma.$transaction(async (db) => {
+    // audit 1214 S-L4 ▸ รอรายการที่กำลังลงเข้างวดนี้ให้ commit ก่อน แล้วจึงตรวจ (ด่านเดียวกับ commitEntry) ◂
+    await lockPeriodExclusive(ctx.systemId, periodKey, db);
     // 1) suspense 9999 ต้องเคลียร์ (net สะสมถึงสิ้นงวด = 0)
     const suspense = await db.accountLedger.findFirst({
       where: { systemId: ctx.systemId, code: "9999" },

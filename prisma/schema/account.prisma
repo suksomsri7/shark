@@ -368,7 +368,8 @@ model AccountDocumentPayment {
   entryId          String? // AccountJournalEntry ของการชำระ (ไม่ unique — ใบวางบิล/รวมจ่าย 1 entry หลาย payment ได้, Gate B-M4)
   // WO 1.4: กันบันทึกรับ/จ่ายซ้ำจากการกดปุ่มซ้ำ/รีทราย (คีย์ที่ฝั่งเรียกสร้าง เช่น "<docId>:<n>:<hash>")
   // null = ไม่คุม (ทางเรียกเดิมทั้งหมด) ⇒ แถวเดิมพฤติกรรมไม่เปลี่ยน
-  idempotencyKey   String?           @unique
+  // audit 1214 S-L6: unique ต่อร้าน (@@unique([tenantId, idempotencyKey]) ด้านล่าง) — เดิม unique ทั้งแพลตฟอร์ม ⇒ ร้านอื่นจองคีย์ได้
+  idempotencyKey   String?
   note             String?
   voidedAt         DateTime?
   voidReason       String?
@@ -394,6 +395,7 @@ model AccountDocumentPayment {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
+  @@unique([tenantId, idempotencyKey]) // audit 1214 S-L6
   @@index([systemId, paidAt])
   @@index([documentId])
   // WO 5.2: หา "รายการที่จ่ายจากกล่องนี้ ยังไม่เบิกชดเชย" เร็ว (เบิกชดเชย modal — เลือกช่องทาง + filter reimbursedAt null)

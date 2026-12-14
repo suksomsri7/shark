@@ -5,7 +5,7 @@ import { DocEditorPage } from "@/lib/modules/account/DocEditorPage";
 import { adjustRefDocTypesFor } from "@/lib/modules/account/doc-editor-config";
 import { listContacts } from "@/lib/modules/account/service";
 import { EXP_DOC_LABEL } from "@/lib/modules/account/expense";
-import { buildAdjustCandidatePage } from "@/lib/modules/account/editor-actions";
+import { buildAdjustCandidatePage } from "@/lib/modules/account/adjust-candidates"; // audit 1214 S-M3 ◂
 import { presetRangeBkk } from "@/lib/modules/account/list-tabs";
 import { AdjustWizardStep1 } from "@/components/account-v2/AdjustWizardStep1";
 import type { AccountDocType } from "@prisma/client";

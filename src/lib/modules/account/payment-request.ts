@@ -547,7 +547,7 @@ export async function handleBeamFailed(input: {
 
 /**
  * คน (staff) กด "ยืนยันรับเงินแล้ว" ที่หน้าเอกสาร — เส้นทางเงินเดียวกับ webhook เป๊ะ
- * คีย์กันซ้ำ `pp-manual:<requestId>` ⇒ กดรัวไม่บันทึกซ้ำ
+ * คีย์กันซ้ำ `pp-req:<requestId>` (audit 1214 S-M4 · เดิม pp-manual:) ⇒ กดรัวไม่บันทึกซ้ำ
  */
 export async function confirmStaticPaymentRequest(
   ctx: PayReqCtx,
@@ -560,7 +560,7 @@ export async function confirmStaticPaymentRequest(
   if (!req) return fail("ไม่พบคำขอชำระเงิน");
   if (req.method !== "PROMPTPAY_STATIC") return fail("คำขอนี้ระบบยืนยันให้อัตโนมัติเมื่อผู้ให้บริการแจ้งผล");
 
-  const key = `pp-manual:${req.id}`;
+  const key = requestPaymentKey(req.id); // audit 1214 S-M4 ▸ คีย์เดียวกับทาง statement — ยืนยันเองพร้อมกับ autoMatch ได้เงินก้อนเดียว ◂
   const done = await tenantDb(ctx).accountDocumentPayment.findFirst({
     where: { idempotencyKey: key, tenantId: ctx.tenantId, systemId: ctx.systemId },
     select: { id: true },
@@ -699,6 +699,12 @@ async function linkPaymentToStatement(ctx: PayReqCtx, paymentId: string, request
   return line.id;
 }
 
+/**
+ * audit 1214 S-M4 — คีย์กันซ้ำของ "รับเงินตามคำขอ QR นิ่ง" ต่อคำขอ (เดิมแยก pp-manual:<คำขอ> / pp-stmt:<แถว> ⇒ กดยืนยันเอง
+ * พร้อมกับ autoMatch ได้เงิน 2 ก้อนของคำขอเดียว) · ทั้งสองทางใช้คีย์นี้ ⇒ unique ของ idempotencyKey ตัดสินให้เหลือก้อนเดียว
+ */
+export const requestPaymentKey = (requestId: string) => `pp-req:${requestId}`;
+
 export type StatementLineForSettle = {
   id: string;
   amountSatang: number;
@@ -715,7 +721,7 @@ export type SettleFromStatementResult = { settled: number; requestIds: string[] 
  * (ตัวจับคู่รอบปกติที่รันต่อจากนี้จะเห็นบรรทัดสมุดรายวันใหม่ วันตรงเป๊ะ แล้วจับคู่ให้เอง)
  *
  * 🔴 ต้องถูกเรียก **ก่อน** `listSystemEntries` ของ autoMatch เสมอ ไม่งั้นบรรทัดที่เพิ่งสร้างจะตกสำรวจรอบนี้
- * idempotent: บันทึกด้วยคีย์ `pp-stmt:<lineId>` ⇒ รัน autoMatch ซ้ำไม่เกิดเงินซ้ำ
+ * idempotent: บันทึกด้วยคีย์ `pp-req:<requestId>` (audit 1214 S-M4 · เดิม pp-stmt:<lineId>) ⇒ รัน autoMatch ซ้ำไม่เกิดเงินซ้ำ
  */
 export async function settleStaticRequestsFromStatement(
   ctx: PayReqCtx,
@@ -737,22 +743,21 @@ export async function settleStaticRequestsFromStatement(
   });
   if (pending.length === 0) return { settled: 0, requestIds: [] };
 
-  const used = new Set<string>();
+  // audit 1214 S-M4 ▸ QR นิ่งไม่มีเลขอ้างอิง — ตัวจับคู่มีแค่ "ยอด + ช่วงวัน" ⇒ บันทึกเงินให้อัตโนมัติเฉพาะคู่ที่ "ชัดเจน":
+  //   แถวนี้เข้าได้กับคำขอเดียว **และ** คำขอนั้นเข้าได้กับแถวเดียว (ยอดซ้ำ = ปล่อยให้คนเลือก/กดยืนยันเอง ไม่เดาใบให้) ◂
+  const fits = (r: (typeof pending)[number], line: StatementLineForSettle) =>
+    // ยอดต้องตรงเป๊ะเสมอ · วันของแถวต้องอยู่ใน "ช่วงที่ลิงก์ใช้ได้" (สร้าง−3 วัน … หมดอายุ+3 วัน)
+    r.amountSatang === line.amountSatang &&
+    line.txDate.getTime() >= r.createdAt.getTime() - MATCH_DAY_WINDOW * DAY_MS &&
+    line.txDate.getTime() <= r.expiresAt.getTime() + MATCH_DAY_WINDOW * DAY_MS;
   const requestIds: string[] = [];
   for (const line of open) {
-    // ยอดต้องตรงเป๊ะเสมอ · วันของแถวต้องอยู่ใน "ช่วงที่ลิงก์ใช้ได้" (สร้าง−3 วัน … หมดอายุ+3 วัน)
-    // 🔴 ไม่ใช้ ±3 วันจากวันสร้างอย่างเดียว: ลิงก์อายุ 7–30 วัน ลูกค้าจ่ายวันที่ 5 ต้องจับได้ด้วย
-    const req = pending.find(
-      (r) =>
-        !used.has(r.id) &&
-        r.amountSatang === line.amountSatang &&
-        line.txDate.getTime() >= r.createdAt.getTime() - MATCH_DAY_WINDOW * DAY_MS &&
-        line.txDate.getTime() <= r.expiresAt.getTime() + MATCH_DAY_WINDOW * DAY_MS,
-    );
-    if (!req) continue;
-    used.add(req.id);
+    const cands = pending.filter((r) => fits(r, line));
+    if (cands.length !== 1) continue;
+    const req = cands[0]!;
+    if (open.filter((l) => fits(req, l)).length !== 1) continue;
 
-    const key = `pp-stmt:${line.id}`;
+    const key = requestPaymentKey(req.id);
     const done = await tenantDb(ctx).accountDocumentPayment.findFirst({
       where: { idempotencyKey: key, tenantId: ctx.tenantId, systemId: ctx.systemId },
       select: { id: true },

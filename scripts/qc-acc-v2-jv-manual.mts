@@ -149,6 +149,18 @@ try {
   await LV.saveBookTax(S.ownerActor, ctx, { entityKind: "INDIVIDUAL" }, "QC T4.1");
   const r7 = await LG.withScreenLegal(screen([]), () => JV.createManualEntry(ctx, { dateKey: "2026-09-01", memo: "ยอดยกมา", lines: lines(5_000), postedById: S.owner.id, approvedById: S.owner.id }));
   eq("D1.14", "บุคคลธรรมดา (สมุดจด VAT) ลงย้อน 1 ก.ย. → ไม่มี JV_LATE_ENTRY", r7.warnings?.map((w: Any) => w.code).filter((c: string) => c.startsWith("JV_LATE")), []);
+
+  // audit 1214 S-L1 ▸ กดบันทึกซ้ำด้วยคีย์ฟอร์มเดิม (ทีละครั้ง + พร้อมกัน) = ใบเดียว ◂
+  const sk = `qcsl1${Date.now().toString(36)}`;
+  const mk = () => LG.withScreenLegal(screen([]), () => JV.createManualEntry(ctx, { dateKey: "2026-10-20", memo: "กดซ้ำ S-L1", lines: lines(4_000), postedById: S.owner.id, submitKey: sk }));
+  const s1 = await mk();
+  const s2 = await mk();
+  eq("D1.15", "S-L1: ส่งซ้ำคีย์เดิม → ใบเดิม (duplicate) · มี 1 ใบ", [s1.ok, s2.ok, s2.entryId === s1.entryId, s2.duplicate === true, await prisma.accountJournalEntry.count({ where: { systemId: S.SYS, memo: "กดซ้ำ S-L1" } })], [true, true, true, true, 1]);
+  const sk2 = `${sk}b`;
+  const both = await Promise.all([0, 1].map(() => LG.withScreenLegal(screen([]), () => JV.createManualEntry(ctx, { dateKey: "2026-10-20", memo: "กดพร้อมกัน S-L1", lines: lines(4_000), postedById: S.owner.id, submitKey: sk2 }))));
+  eq("D1.16", "S-L1: กดพร้อมกัน 2 ครั้ง → ทั้งคู่สำเร็จ ได้ใบเดียวกัน · มี 1 ใบ", [both.every((r: Any) => r.ok), both[0].entryId === both[1].entryId, await prisma.accountJournalEntry.count({ where: { systemId: S.SYS, memo: "กดพร้อมกัน S-L1" } })], [true, true, 1]);
+  const s3 = await LG.withScreenLegal(screen([]), () => JV.createManualEntry(ctx, { dateKey: "2026-10-20", memo: "กดซ้ำ S-L1", lines: lines(4_000), postedById: S.owner.id }));
+  eq("D1.17", "S-L1: ไม่มีคีย์ (REST/ทางเดิม) → ลงใบใหม่ตามเดิม", [s3.ok, s3.entryId !== s1.entryId], [true, true]);
 } catch (e) {
   chk("X", "ไม่มี exception", false, "no error", String((e as Error)?.stack ?? e));
 } finally {

@@ -11,7 +11,7 @@ import {
   adjustRefDocTypesFor,
 } from "@/lib/modules/account/doc-editor-config";
 import { listContacts, DOC_LABEL } from "@/lib/modules/account/service";
-import { buildAdjustCandidatePage } from "@/lib/modules/account/editor-actions";
+import { buildAdjustCandidatePage } from "@/lib/modules/account/adjust-candidates"; // audit 1214 S-M3 ◂
 import { parseAmountQueryToSatang } from "@/lib/modules/account/quick-create-parse";
 import { presetRangeBkk } from "@/lib/modules/account/list-tabs";
 import { GroupNewPage } from "@/lib/modules/account/group-page";

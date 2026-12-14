@@ -56,6 +56,17 @@ export function accountCanMember(ctx: MembershipCtx, action: string): boolean {
   return false;
 }
 
+/**
+ * audit 1214 S-M5 — คีย์ API ของบัญชี "กว้างกว่า" คนออก/คนหมุนคีย์ไม่ได้ (แบบเดียวกับ CRM `crmKeyWiderThanCreator`)
+ * ทุก scope `account.*` ต้องผ่าน `accountCan` ของผู้ทำ (ตาราง IMPLIES เดียวกัน) · คืนข้อความไทย = กว้างกว่า · null = อยู่ในสิทธิ์
+ * (ผู้จัดการที่ติ๊กได้แค่สร้างเอกสาร + ออกคีย์ ⇒ ออกคีย์ที่ยกเลิกเอกสาร/ปิดงวดได้ = ยกระดับสิทธิ์ตัวเองผ่านคีย์)
+ */
+export function accountKeyWiderThanCreator(auth: ActiveAuth, scopes: readonly string[]): string | null {
+  const over = scopes.filter((sc) => sc.startsWith("account.") && !accountCan(auth, sc));
+  if (over.length === 0) return null;
+  return `ชุดสิทธิ์ของคีย์นี้กว้างกว่าสิทธิ์ของบัญชีคุณเอง — ตัดสิทธิ์ที่คุณไม่มีออกก่อน (${over.slice(0, 3).join(", ")}${over.length > 3 ? ` และอีก ${over.length - 3} รายการ` : ""}) หรือให้เจ้าของร้านเป็นผู้ออกคีย์`;
+}
+
 function can(ctx: MembershipCtx, action: string): boolean {
   return evaluate(ctx, { module: "account", action });
 }

@@ -864,6 +864,8 @@ export async function transferBetweenFinance(
   try {
     await prisma.$transaction(async (tx) => {
       const existing = await tx.accountFinanceTransfer.findUnique({ where: { id: transferId } });
+      // audit 1214 S-L2 ▸ transferId มาจาก client — แถวของร้าน/สมุดอื่นต้องไม่ถูกถือเป็น "โอนแล้ว" (เดิมคืนสำเร็จเงียบ ๆ ทั้งที่ไม่ได้โอน) ◂
+      if (existing && (existing.tenantId !== tenantId || existing.systemId !== systemId)) throw new Error("รหัสรายการโอนนี้ใช้ไม่ได้ — ปิดหน้าต่างแล้วเริ่มโอนใหม่");
       if (existing?.entryId) return; // โพสต์แล้ว (retry ซ้ำ) — ไม่ทำอะไรต่อ
 
       const [from, to] = await Promise.all([

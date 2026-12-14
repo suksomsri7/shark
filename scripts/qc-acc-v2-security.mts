@@ -587,6 +587,23 @@ try {
   const rActionSrc = readFileSync(join(ROOT, "src/app/(store)/r/[token]/actions.ts"), "utf8");
   assert("S4 /pay/<token> ต่อ rate limit ต่อ IP", /accountRateGuard\("publicToken"/.test(payPageSrc));
   assert("S4 /r/<token> ต่อ rate limit ต่อ IP", /accountRateGuard\("publicToken"/.test(rPageSrc));
+  // audit 1214 S-M3 ▸ ไฟล์ "use server" = ทุก export เป็น endpoint ที่ client ยิงได้ตรง ⇒ ห้าม export ฟังก์ชันที่รับ tenant/ctx จากผู้เรียก
+  //   (ต้องผูกจาก session ด้วย loadAccountSystem) — กวาดทั้ง src (เดิม: undo-stack createUndoToken/consumeUndoToken · editor-actions buildAdjustCandidatePage) ◂
+  {
+    const { readdirSync, statSync } = await import("node:fs");
+    const walk = (d: string): string[] => readdirSync(d).flatMap((n) => { const f = join(d, n); return statSync(f).isDirectory() ? (n === "node_modules" ? [] : walk(f)) : /\.tsx?$/.test(n) ? [f] : []; });
+    const offenders: string[] = [];
+    let useServerFiles = 0;
+    for (const f of walk(join(ROOT, "src"))) {
+      const t = readFileSync(f, "utf8");
+      if (!/^\s*(\/\/[^\n]*\n\s*)*["']use server["']/.test(t)) continue;
+      useServerFiles++;
+      for (const m of t.matchAll(/export\s+(?:async\s+)?function\s+(\w+)\s*\(\s*(\{[^}]*\}|\w+)/g)) {
+        if (/^(tenantId|tid|ctx|scope|sc)$/.test(m[2]) || /\btenantId\b/.test(m[2])) offenders.push(`${f.slice(ROOT.length + 1)}:${m[1]}`);
+      }
+    }
+    assert(`S-M3 ไฟล์ "use server" (${useServerFiles} ไฟล์) ไม่มี export ที่รับ tenantId/ctx จากผู้เรียก`, useServerFiles > 100 && offenders.length === 0, offenders.join(", "));
+  }
   assert("S4 ฟอร์มขอใบกำกับต่อ rate limit ต่อ IP", /accountRateGuard\("publicSubmit"/.test(rActionSrc));
   assert(
     "S4 หน้า /pay ไม่แสดงชื่อ/ที่อยู่ลูกค้า (ไม่มีการอ้าง contact ในไฟล์)",
@@ -702,6 +719,32 @@ try {
     financeAccountId: finA.id,
   });
   assert("S6 รับชำระยอดติดลบ → ปฏิเสธ", !payNeg.ok);
+  // audit 1214 S-L6 ▸ คีย์กันซ้ำของการรับชำระ = ต่อร้าน · ร้าน B ใช้คีย์เดียวกับร้าน A ต้องบันทึกได้ (เดิม unique ทั้งแพลตฟอร์ม ⇒ ล้ม) ◂
+  {
+    const sharedKey = `qc-l6-${tag}`;
+    const invK = await mkInvoiceA(20_000);
+    const payA = await acc.recordPayment(A.tenantId, A.systemId, invK, { amount: 20_000, channel: "CASH", financeAccountId: finA.id, idempotencyKey: sharedKey });
+    assert("S-L6.1 ร้าน A บันทึกรับชำระด้วยคีย์กันซ้ำได้", payA.ok, JSON.stringify(payA));
+    const contactB = await acc.createContact({ tenantId: B.tenantId, systemId: B.systemId, kind: "CUSTOMER", name: "ลูกค้า B (S-L6)" });
+    const finB = await finance.createFinanceAccount({ tenantId: B.tenantId, systemId: B.systemId, type: "CASH", name: "เงินสด B (S-L6)" } as never);
+    const docB = await acc.createDocument({ tenantId: B.tenantId, systemId: B.systemId, docType: "INVOICE", contactId: contactB.id, lines: [{ description: "บริการ B", qty: 1, unitPrice: 30_000, vatRateBp: 0 }], vatMode: "NONE" });
+    const issB = await acc.issueDocument(B.tenantId, B.systemId, docB.id);
+    assert("S-L6.2 ออกใบแจ้งหนี้ร้าน B ได้ (positive control)", issB.ok, issB.ok ? "" : issB.reason);
+    const finBId = (finB as { id?: string; account?: { id: string } }).id ?? (finB as { account?: { id: string } }).account?.id;
+    const payB = await acc.recordPayment(B.tenantId, B.systemId, docB.id, { amount: 30_000, channel: "CASH", financeAccountId: finBId, idempotencyKey: sharedKey });
+    assert("S-L6.3 🔴 ร้าน B ใช้คีย์เดียวกับร้าน A → บันทึกได้ (คีย์ไม่ข้ามร้าน)", payB.ok, JSON.stringify(payB));
+    const payB2 = await acc.recordPayment(B.tenantId, B.systemId, docB.id, { amount: 30_000, channel: "CASH", financeAccountId: finBId, idempotencyKey: sharedKey });
+    eq("S-L6.4 ยิงซ้ำคีย์เดิมในร้าน B → ได้รายการเดิม (ไม่บันทึกซ้ำ)", await prisma.accountDocumentPayment.count({ where: { documentId: docB.id, voidedAt: null } }), 1);
+    assert("S-L6.5 ยิงซ้ำคืนผลสำเร็จ", payB2.ok, JSON.stringify(payB2));
+    // audit 1214 S-L2 ▸ transferId ของร้าน A ที่ร้าน B ส่งมา (เดา/ได้มา) ต้องไม่ถูกถือว่า "โอนแล้ว" แบบเงียบ ๆ ◂
+    const tA = await finance.transferBetweenFinance(A.tenantId, A.systemId, { fromId: finA.id, toId: finA2.id, amount: 1_000, date: new Date() });
+    assert("S-L2.1 ร้าน A โอนระหว่างช่องทางได้ (positive control)", tA.ok, JSON.stringify(tA));
+    const trA = await prisma.accountFinanceTransfer.findFirst({ where: { tenantId: A.tenantId, systemId: A.systemId }, orderBy: { createdAt: "desc" }, select: { id: true } });
+    const finB2 = await finance.createFinanceAccount({ tenantId: B.tenantId, systemId: B.systemId, type: "BANK", name: "ธนาคาร B (S-L2)" } as never);
+    const finB2Id = (finB2 as { id?: string }).id;
+    const tB = await finance.transferBetweenFinance(B.tenantId, B.systemId, { transferId: trA?.id, fromId: finBId!, toId: finB2Id!, amount: 2_000, date: new Date() });
+    assert("S-L2.2 🔴 ร้าน B ส่ง transferId ของร้าน A → ปฏิเสธ (ไม่ตอบสำเร็จทั้งที่ไม่ได้โอน)", !tB.ok, JSON.stringify(tB));
+  }
 
   // ═══════════════════════════════════════════════════════════
   // S7 — CSV injection

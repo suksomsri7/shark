@@ -356,6 +356,29 @@ try {
     eq(`T9.${11 + i} S-M1: ใบเดิมยัง POSTED`, (await prisma.accountJournalEntry.findUniqueOrThrow({ where: { id: sysE.entryId }, select: { status: true } })).status, "POSTED");
   }
 
+  // audit 1214 S-L4 ▸ ปิดงวดระหว่างที่มีรายการกำลังลงเข้างวดนั้น: ปิดต้องรอรายการ commit แล้วตรวจเห็น (รายการติดธง ⇒ ปิดไม่ได้)
+  //   เดิม: ปิดงวดผ่านทันที (มองไม่เห็นรายการที่ยังไม่ commit) ⇒ งวดปิดแล้วแต่มีรายการติดธงเข้าไปทีหลัง ◂
+  {
+    const d = new Date(`${prevMonth}-10T12:00:00+07:00`);
+    const posting = prisma.$transaction(async (tx) => {
+      const r = await glMod.postManualJV(S, { date: d, memo: "S-L4 แข่งกับปิดงวด", postedById: owner.id, lines: [
+        { accountId: led["6900"], debit: 3_000, credit: 0 },
+        { accountId: led["1000"], debit: 0, credit: 3_000 },
+      ] }, tx);
+      await tx.accountJournalEntry.update({ where: { id: r.entryId }, data: { needsReview: true, flagNote: "S-L4 ตรวจ" } });
+      await new Promise((res) => setTimeout(res, 2_500));
+      return r.entryId;
+    }, { timeout: 30_000 });
+    await new Promise((res) => setTimeout(res, 800));
+    const closing = glMod.closePeriod(S, prevMonth, owner.id).catch((e: unknown) => ({ ok: false, reason: String(e) }));
+    const [raceEntry, closeRes] = await Promise.all([posting, closing]);
+    const per = await prisma.accountPeriod.findFirst({ where: { systemId: S.systemId, periodKey: prevMonth }, select: { status: true } });
+    assert("T9.13 S-L4: ปิดงวดระหว่างรายการ (ติดธง) กำลังลง → ปิดไม่ได้ (รอแล้วเห็นธง)", closeRes.ok === false, JSON.stringify(closeRes));
+    eq("T9.14 S-L4: งวดยังเปิด", per?.status ?? "OPEN", "OPEN");
+    if (per?.status === "CLOSED") await periodClose.reopenPeriodV2(S, prevMonth, "คืนสถานะหลังทดสอบ S-L4", owner.id);
+    await prisma.accountJournalEntry.update({ where: { id: raceEntry }, data: { needsReview: false, flagNote: null } });
+  }
+
   // ═════════ T10 — ธง ⚑ ═════════
   console.log("\nT10 ธง ⚑ ต้องตรวจ:");
   const flagTarget = stillOpen.ok ? stillOpen.entryId : "";

@@ -169,7 +169,7 @@ const fin = await import("@/lib/modules/account/finance");
 const pay = await import("@/lib/modules/account/payment");
 const prod = await import("@/lib/modules/account/product");
 const { assertAccountCan } = await import("@/lib/modules/account/access");
-const { buildAdjustCandidatePage } = await import("@/lib/modules/account/editor-actions");
+const { buildAdjustCandidatePage } = await import("@/lib/modules/account/adjust-candidates"); // audit 1214 S-M3: แกนย้ายออกจากไฟล์ "use server"
 const cfg = await import("@/lib/modules/account/doc-editor-config");
 
 const tag = "QCACC16-" + Date.now();

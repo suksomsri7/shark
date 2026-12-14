@@ -408,6 +408,8 @@ export type ManualJvInput = {
   postedById?: string;
   /** ไฟล์แนบที่อัปโหลดไว้แล้ว (AccountAttachment.id) — ผูกเข้ากับ JV หลังสร้างสำเร็จ */
   attachmentIds?: string[];
+  /** audit 1214 S-L1 ▸ คีย์ของการกดบันทึกครั้งนี้ (ฟอร์มสุ่มให้ตอนเปิด) — ส่งซ้ำ (กดสองครั้ง/เน็ตสะดุดแล้วส่งใหม่) = ได้ใบเดิม ไม่ลงซ้ำ */
+  submitKey?: string | null;
   /** ACC T4.1 ▸ อนุมัติพร้อมบันทึก — ผู้อนุมัติ (ผู้ใช้/คีย์ API) · ไม่ส่ง = ยังไม่อนุมัติ (อนุมัติทีหลังที่ approveJournalEntry) ◂ */
   approvedById?: string | null;
 };
@@ -420,6 +422,8 @@ export type ManualJvResult =
       /** ACC T1.9 ▸ คำเตือนแจ้งให้ทราบ (JV แตะบัญชีภาษี) · T4.1 ▸ ลงช้า · ไม่มีเอกสารประกอบ · ยังไม่อนุมัติ · คำอธิบาย (ยืนยันแล้ว) ◂ */
       warnings: LegalWarning[];
       approved: boolean;
+      /** audit 1214 S-L1 ▸ คีย์กดบันทึกเดิม = ใบเดิม (ไม่ได้ลงใหม่) */
+      duplicate?: boolean;
     }
   | { ok: false; reason: string };
 
@@ -483,6 +487,13 @@ export async function createManualEntry(ctx: JournalCtx, input: ManualJvInput): 
   if (invalid) return { ok: false, reason: invalid };
 
   const db = tenantDb(ctx);
+  // audit 1214 S-L1 ▸ กดบันทึกซ้ำด้วยคีย์เดิม = คืนใบเดิม (คีย์ entry = AccountManualJV#jv-<คีย์>#MANUAL · unique (tenantId, idempotencyKey)) ◂
+  const submitKey = typeof input.submitKey === "string" && /^[A-Za-z0-9_-]{8,64}$/.test(input.submitKey) ? input.submitKey : null;
+  const jvRef = submitKey ? { refType: "AccountManualJV", refId: `jv-${submitKey}`, event: "MANUAL" } : undefined;
+  const existingBySubmit = async () =>
+    jvRef ? await db.accountJournalEntry.findFirst({ where: { idempotencyKey: `${jvRef.refType}#${jvRef.refId}#${jvRef.event}` }, select: { id: true, docNo: true, approvedAt: true } }) : null;
+  const prior = await existingBySubmit();
+  if (prior) return { ok: true, entryId: prior.id, docNo: prior.docNo, warnings: [], approved: !!prior.approvedAt, duplicate: true };
   // §9.3 ล็อกข้อมูลก่อนวันที่ — ตรวจก่อนทำอย่างอื่น (ด่านจริงอยู่ที่ gl.commitEntry แต่ตรงนี้ตอบเร็วกว่า
   // และได้ข้อความเดียวกันเป๊ะ เพราะใช้ฟังก์ชันเดียวกัน)
   const lockCheck = await checkNotLocked(ctx, input.dateKey);
@@ -525,6 +536,7 @@ export async function createManualEntry(ctx: JournalCtx, input: ManualJvInput): 
       memo: input.memo?.trim() || undefined,
       book: input.book ?? "GENERAL",
       postedById: input.postedById,
+      ...(jvRef ? { ref: jvRef } : {}),
       lines: used.map((l) => ({
         accountId: l.accountId,
         debit: l.debit || 0,
@@ -535,6 +547,9 @@ export async function createManualEntry(ctx: JournalCtx, input: ManualJvInput): 
     });
     entryId = r.entryId;
   } catch (e) {
+    // S-L1 ▸ สองคำขอคีย์เดียวกันแข่งกัน: ฝั่งที่ชน unique = คืนใบของฝั่งที่ชนะ
+    const won = (e as { code?: string })?.code === "P2002" ? await existingBySubmit() : null;
+    if (won) return { ok: true, entryId: won.id, docNo: won.docNo, warnings: [], approved: !!won.approvedAt, duplicate: true };
     return { ok: false, reason: safeReason(e, "บันทึกสมุดรายวันไม่สำเร็จ") };
   }
 

@@ -390,7 +390,8 @@ try {
   if (!("matched" in auto2)) throw new Error("autoMatch รอบ 2 ล้ม");
   eq("PP10.1 บันทึกรับชำระให้อัตโนมัติ 1 ใบ", await paymentCount(invStatic.id), 1);
   const payStatic = await prisma.accountDocumentPayment.findFirstOrThrow({ where: { systemId: sSystemId, documentId: invStatic.id } });
-  eq("PP10.2 คีย์กันซ้ำ = pp-stmt:<lineId> · ช่องทาง PROMPTPAY · ผูกกลับคำขอ", [payStatic.idempotencyKey?.startsWith("pp-stmt:"), payStatic.channel, payStatic.paymentRequestId], [true, "PROMPTPAY", reqStatic.request.id]);
+  // ORACLE-EDIT (audit 1214 S-M4): คีย์เดิม pp-stmt:<lineId> แยกจาก pp-manual:<requestId> ⇒ ยืนยันเองพร้อม autoMatch ได้เงิน 2 ก้อน · คีย์ใหม่ต่อคำขอ
+  eq("PP10.2 คีย์กันซ้ำ = pp-req:<requestId> · ช่องทาง PROMPTPAY · ผูกกลับคำขอ", [payStatic.idempotencyKey, payStatic.channel, payStatic.paymentRequestId], [`pp-req:${reqStatic.request.id}`, "PROMPTPAY", reqStatic.request.id]);
   const docStatic = await prisma.accountDocument.findUniqueOrThrow({ where: { id: invStatic.id }, select: { status: true, paidTotal: true } });
   eq("PP10.3 ใบแจ้งหนี้ = ชำระเงินแล้ว", [docStatic.status, docStatic.paidTotal], ["PAID", invStatic.grand]);
   const reqStaticAfter = await prisma.accountPaymentRequest.findUniqueOrThrow({ where: { id: reqStatic.request.id } });
@@ -419,6 +420,37 @@ try {
   await rec.autoMatch(S, impLate.statementId, owner.id);
   const docLate = await prisma.accountDocument.findUniqueOrThrow({ where: { id: invLate.id }, select: { status: true } });
   eq("PP10.7b ลิงก์อายุ 30 วัน ลูกค้าจ่ายหลังสร้าง 10 วัน → ยังจับคู่+บันทึกให้ (ใช้ช่วงอายุลิงก์ ไม่ใช่ ±3 วันจากวันสร้าง)", [docLate.status, await paymentCount(invLate.id)], ["PAID", 1]);
+
+  // audit 1214 S-M4 ▸ (ก) ยอดซ้ำ: คำขอ QR นิ่ง 2 ใบยอดเท่ากัน + แถวเงินเข้า 1 แถว ⇒ ไม่เดาว่าเป็นของใบไหน (ไม่บันทึกเงินให้ใบใด) ◂
+  pr.beamAdapter.enabled = () => false;
+  const invTwinA = await makeInvoice(270_000, today); // 288,900
+  const invTwinB = await makeInvoice(270_000, today);
+  const reqTwinA = await pr.createPaymentRequest(S, invTwinA.id, { financeId: wallet.id, userId: owner.id });
+  const reqTwinB = await pr.createPaymentRequest(S, invTwinB.id, { financeId: wallet.id, userId: owner.id });
+  pr.beamAdapter.enabled = () => true;
+  if (!reqTwinA.ok || !reqTwinB.ok) throw new Error("สร้างคำขอยอดซ้ำไม่สำเร็จ");
+  const csvTwin = genericCsv([{ day: dayKey(today), desc: "รับโอนพร้อมเพย์ (ยอดซ้ำ)", ref: "PP005", amountSatang: invTwinA.grand }]);
+  const impTwin = await rec.importStatement(S, { financeId: wallet.id, periodKey, source: "GENERIC", fileName: "pp5.csv", text: csvTwin, userId: owner.id });
+  if (!("statementId" in impTwin)) throw new Error("นำเข้า statement (ยอดซ้ำ) ล้ม");
+  await rec.autoMatch(S, impTwin.statementId, owner.id);
+  eq("PP10.8 S-M4: ยอดตรงกับคำขอ 2 ใบ → ไม่บันทึกเงินอัตโนมัติให้ใบใด (ปล่อยให้คนเลือก)", JSON.stringify([await paymentCount(invTwinA.id), await paymentCount(invTwinB.id)]), "[0,0]");
+  const twinStatus = (await prisma.accountPaymentRequest.findMany({ where: { id: { in: [reqTwinA.request.id, reqTwinB.request.id] } }, select: { status: true } })).map((r) => r.status).sort();
+  eq("PP10.9 S-M4: คำขอทั้งสองยังรอชำระ", JSON.stringify(twinStatus), JSON.stringify(["PENDING", "PENDING"]));
+  // (ข) ยืนยันเองกับ statement แย่งคำขอเดียวกัน: คำขอยอดบางส่วน (ใบยังค้างหลังรับ) — statement จ่ายแล้ว คนกดยืนยันจากหน้าเก่า (เห็นยังรอ) ต้องไม่ได้เงินก้อนที่ 2
+  const invRace = await makeInvoice(400_000, today); // 428,000
+  pr.beamAdapter.enabled = () => false;
+  const reqRace = await pr.createPaymentRequest(S, invRace.id, { financeId: wallet.id, userId: owner.id });
+  pr.beamAdapter.enabled = () => true;
+  if (!reqRace.ok) throw new Error("สร้างคำขอ (แย่งกัน) ไม่สำเร็จ");
+  await prisma.accountPaymentRequest.update({ where: { id: reqRace.request.id }, data: { amountSatang: 100_000 } }); // คำขอส่วนหนึ่งของใบ
+  const csvRace = genericCsv([{ day: dayKey(today), desc: "รับโอนพร้อมเพย์ (แย่งกัน)", ref: "PP006", amountSatang: 100_000 }]);
+  const impRace = await rec.importStatement(S, { financeId: wallet.id, periodKey, source: "GENERIC", fileName: "pp6.csv", text: csvRace, userId: owner.id });
+  if (!("statementId" in impRace)) throw new Error("นำเข้า statement (แย่งกัน) ล้ม");
+  await rec.autoMatch(S, impRace.statementId, owner.id);
+  eq("PP10.10 statement บันทึกเงินของคำขอแล้ว 1 ก้อน", await paymentCount(invRace.id), 1);
+  await prisma.accountPaymentRequest.update({ where: { id: reqRace.request.id }, data: { status: "PENDING" } }); // จำลองหน้าเก่าที่อ่านสถานะก่อน statement
+  const cmRace = await pr.confirmStaticPaymentRequest(S, reqRace.request.id, { userId: owner.id });
+  eq("PP10.11 S-M4: กดยืนยันเองหลัง statement จ่ายคำขอเดียวกันแล้ว → ไม่เกิดเงินก้อนที่ 2", JSON.stringify([cmRace.ok === true, await paymentCount(invRace.id)]), "[true,1]");
 
   // ═════════ PP11 — statement มาก่อน แล้วค่อยจ่าย ═════════
   console.log("\nPP11 statement นำเข้าก่อน แล้วค่อยจ่าย:");
@@ -451,7 +483,7 @@ try {
   const cm1 = await pr.confirmStaticPaymentRequest(S, reqManual.request.id, { userId: owner.id });
   eq("PP12.1 ยืนยันสำเร็จ", cm1.ok === true, true);
   const payManual = await prisma.accountDocumentPayment.findFirstOrThrow({ where: { systemId: sSystemId, documentId: invManual.id } });
-  eq("PP12.2 คีย์กันซ้ำ = pp-manual:<requestId>", payManual.idempotencyKey, `pp-manual:${reqManual.request.id}`);
+  eq("PP12.2 คีย์กันซ้ำ = pp-req:<requestId> (ORACLE-EDIT audit 1214 S-M4: เดิม pp-manual:)", payManual.idempotencyKey, `pp-req:${reqManual.request.id}`);
   const cm2 = await pr.confirmStaticPaymentRequest(S, reqManual.request.id, { userId: owner.id });
   eq("PP12.3 กดยืนยันซ้ำ → คืนผลเดิม ไม่บันทึกเงินซ้ำ", [cm2.ok === true, (cm2 as { duplicated?: boolean }).duplicated, await paymentCount(invManual.id)], [true, true, 1]);
   await rejected("PP12.4 คำขอโหมด Beam กด 'ยืนยันรับเงินแล้ว' เองไม่ได้", () => pr.confirmStaticPaymentRequest(S, reqBeam.request.id), "ผู้ให้บริการ");
