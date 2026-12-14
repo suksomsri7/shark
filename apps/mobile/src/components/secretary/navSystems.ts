@@ -57,6 +57,8 @@ export const SYS_ICON: Record<string, IconName> = {
   SCHOOL: "award",
   CLINIC: "activity",
   PAGES: "layout",
+  TOUR: "map", // 14 ธ.ค. ป้าย "เร็ว ๆ นี้" (TRIPS)
+  LIVEABOARD: "anchor",
 };
 
 export type NavTile = { key: string; label: string; icon: IconName; fg: string; bg: string; badge: number; href: string; code: string };

@@ -1,6 +1,6 @@
 import type { SystemType, UnitType } from "@prisma/client";
 
-// ทะเบียน "ระบบ" ทั้ง 24 — ทุกอย่างคือระบบ เท่าเทียมกัน สร้างได้หลายชุด เชื่อมถึงกันได้
+// ทะเบียน "ระบบ" ทั้ง 26 — ทุกอย่างคือระบบ เท่าเทียมกัน สร้างได้หลายชุด เชื่อมถึงกันได้
 // ⚠️ จำนวนใน comment นี้ถูกตรวจโดย scripts/fitness.mts (F9.2) — แก้ SYSTEM_DEFS แล้วต้องแก้ที่นี่ด้วย
 // kind "business" = ระบบที่มีหน้างาน/ลูกค้า (เก็บเป็น BusinessUnit — มี slug/storefront)
 // kind "feature"  = ระบบข้อมูล/บริการ (เก็บเป็น AppSystem — เชื่อมเข้าระบบ business ได้)
@@ -28,6 +28,9 @@ export const SYSTEM_DEFS: SystemDef[] = [
   { code: "BOOKING", no: 3, kind: "business", label: "จองคิว / นัดหมาย", hint: "นัดหมายตามเวลา นวด สปา คลินิก ทำเล็บ", icon: "📅", status: "available" },
   { code: "QUEUE", no: 4, kind: "business", label: "บัตรคิว (Q)", hint: "ออกบัตร เรียกคิว", icon: "🎫", status: "available" },
   { code: "TICKET", no: 5, kind: "business", label: "ตั๋ว / อีเวนต์", hint: "ขายตั๋ว เช็คอิน", icon: "🎟️", status: "coming_soon" }, // 14 ธ.ค. (เจ้าของสั่ง): ยังไม่เปิดให้บริการ — "เร็ว ๆ นี้" · เปิดคืน = "available"
+  // 14 ธ.ค. (เจ้าของสั่ง): ป้าย "เร็ว ๆ นี้" ของงาน TRIPS (กิ่ง session/trips · ยังไม่ขึ้น main) — ยังไม่อยู่ใน enum · ตอน TRIPS ขึ้นจริงให้เปลี่ยนรหัส/สถานะให้ตรงโมดูล trips
+  { code: "TOUR", no: 26, kind: "business", label: "ทัวร์ / ทริป", hint: "แพ็กเกจทัวร์ รอบออกเดินทาง ที่นั่ง", icon: "🗺️", status: "coming_soon" },
+  { code: "LIVEABOARD", no: 27, kind: "business", label: "Liveaboard", hint: "เรือค้างคืน ทริปหลายวัน ผังเคบิน", icon: "🛥️", status: "coming_soon" },
   { code: "MEMBER", no: 6, kind: "feature", label: "สมาชิก (Member)", hint: "ฐานลูกค้า/สมาชิก", icon: "👥", status: "available" },
   { code: "REWARD", no: 7, kind: "feature", label: "รางวัล (Reward)", hint: "แลกของด้วยแต้ม", icon: "🎁", status: "available" },
   { code: "COUPON", no: 8, kind: "feature", label: "คูปอง & Voucher", hint: "ส่วนลด โค้ด", icon: "🎟", status: "available" },
