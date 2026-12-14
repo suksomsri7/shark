@@ -781,7 +781,8 @@ const num = (v: unknown): number => (typeof v === "number" ? v : 0);
 const arr = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
 
 /** แดชบอร์ด: ผลดิบใหญ่มาก (≈8 KB) — ย่อเหลือสิ่งที่ตอบคำถามเจ้าของร้านได้จริง */
-function renderDashboard(data: unknown): unknown {
+/** exported for qc-account-api-read-docs B1-D1.8d (audit 1214 R2) */
+export function renderDashboard(data: unknown): unknown {
   const d = rec(data);
   const kpi = rec(d.kpi);
   const receivable = rec(kpi.receivable);
@@ -803,15 +804,21 @@ function renderDashboard(data: unknown): unknown {
       ฝั่งลูกหนี้บาท: baht(num(rec(overdue.receivable).amountSatang)),
       ฝั่งเจ้าหนี้บาท: baht(num(rec(overdue.payable).amountSatang)),
     },
-    เงินสดและเงินฝากรวมบาท: baht(num(kpi.cashTotalSatang)),
-    รายได้งวดนี้บาท: baht(num(income.totalSatang)),
-    รายจ่ายงวดนี้บาท: baht(num(expense.totalSatang)),
-    ช่องทางเงิน: arr(cash.accounts)
-      .slice(0, 10)
-      .map((a) => {
-        const x = rec(a);
-        return { ชื่อ: x.name, ประเภท: x.type, ยอดคงเหลือบาท: baht(num(x.balanceSatang)) };
-      }),
+    // audit 1214 R2 ▸ ก้อนที่ op ซ่อนตามสิทธิ์ (ไม่มีคีย์) = ไม่ใส่ (ไม่แปลงเป็น 0 บาท) + บอกผู้ช่วยว่าผู้ถามไม่มีสิทธิ์ดู ◂
+    ...("cashTotalSatang" in kpi ? { เงินสดและเงินฝากรวมบาท: baht(num(kpi.cashTotalSatang)) } : {}),
+    ...("income" in d ? { รายได้งวดนี้บาท: baht(num(income.totalSatang)) } : {}),
+    ...("expense" in d ? { รายจ่ายงวดนี้บาท: baht(num(expense.totalSatang)) } : {}),
+    ...("cash" in d
+      ? {
+          ช่องทางเงิน: arr(cash.accounts)
+            .slice(0, 10)
+            .map((a) => {
+              const x = rec(a);
+              return { ชื่อ: x.name, ประเภท: x.type, ยอดคงเหลือบาท: baht(num(x.balanceSatang)) };
+            }),
+        }
+      : {}),
+    ...(arr(d.hidden).length ? { ไม่มีสิทธิ์ดู: arr(d.hidden).map((h) => (h === "cash" ? "เงินคงเหลือ" : h === "income" ? "รายได้" : "ค่าใช้จ่าย")) } : {}),
   };
 }
 

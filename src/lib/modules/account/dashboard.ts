@@ -533,8 +533,8 @@ function summaryFromDocs(
       side.overdueCount += 1;
       side.overdueAmount += outstanding;
     }
-    // อายุหนี้ใช้ยอดคงค้างก่อนหักใบลดหนี้ — นิยามเดียวกับ agingReport (grandTotal − paidTotal)
-    const agingAmount = d.grandTotal - d.paidTotal;
+    // audit 1214 R4 ▸ อายุหนี้ = ยอดค้างเดียวกับด้านบน (ฝั่งรับหักใบลดหนี้ของครอบครัว) — นิยามเดียวกับ agingReport ปัจจุบัน (เดิมยอดก่อนหักใบลดหนี้) ◂
+    const agingAmount = d.direction === "IN" ? d.grandTotal - d.paidTotal : outstanding;
     if (agingAmount > 0) {
       const due = d.dueDate ?? d.issueDate;
       const bucket = agingBucket(Math.floor((asOf.getTime() - due.getTime()) / DAY_MS));
@@ -556,8 +556,8 @@ const OPEN_STATUSES: AccountDocStatus[] = ["AWAITING_PAYMENT", "PARTIAL"];
  *    แต่มันคือ "การเรียกเก็บใบแจ้งหนี้ที่นับไปแล้ว" ⇒ ถ้านับด้วยจะเป็นลูกหนี้ซ้ำสองเท่า
  *    (ของเดิม `agingReport(direction OUT)` ไม่ได้กรอง — จดเป็นข้อค้นพบใน ledger/wo-notes/2.1.md)
  */
-async function loadOpenDocs(db: Db): Promise<{ docs: OpenDocRow[]; cn: Map<string, number> }> {
-  const [docs, cns] = await Promise.all([
+async function loadOpenDocs(db: Db, systemId: string, meter?: QueryMeter): Promise<{ docs: OpenDocRow[]; cn: Map<string, number> }> {
+  const [docs] = await Promise.all([
     db.accountDocument.findMany({
       where: {
         direction: { in: ["OUT", "IN"] },
@@ -575,16 +575,15 @@ async function loadOpenDocs(db: Db): Promise<{ docs: OpenDocRow[]; cn: Map<strin
         issueDate: true,
         status: true,
         validUntil: true,
+        docType: true,
       },
     }),
-    db.accountDocument.groupBy({
-      by: ["sourceDocId"],
-      where: { docType: "CREDIT_NOTE", status: { notIn: ["DRAFT", "VOIDED", "CANCELLED"] } },
-      _sum: { grandTotal: true },
-    }),
   ]);
-  const cn = new Map<string, number>();
-  for (const c of cns) if (c.sourceDocId) cn.set(c.sourceDocId, c._sum.grandTotal ?? 0);
+  // audit 1214 R4 ▸ ใบลดหนี้ของ "ครอบครัว" ใบแจ้งหนี้ (อ้างใบเสร็จ/ใบกำกับของมันด้วย) — คำสั่ง raw เดียวแทน groupBy ใบลดหนี้ที่อ้างตรง
+  //   ⇒ KPI ลูกหนี้/พ้นกำหนด/อายุหนี้ ตรงกับค้างชำระต่อแถว (docOutstandingOf) และ agingReport · มิเตอร์บวกเอง (raw) ◂
+  const ivIds = (docs as (OpenDocRow & { docType: string })[]).filter((d) => d.direction === "OUT" && d.docType === "INVOICE").map((d) => d.id);
+  const cn = ivIds.length ? await familyCreditByInvoice(db as unknown as Prisma.TransactionClient, systemId, ivIds) : new Map<string, number>();
+  if (ivIds.length) bump(meter);
   return { docs: docs as OpenDocRow[], cn };
 }
 
@@ -595,7 +594,7 @@ export async function receivablePayableSummary(
   meter?: QueryMeter,
 ): Promise<ReceivablePayableSummary> {
   const db = dbOf(ctx, meter);
-  const { docs, cn } = await loadOpenDocs(db);
+  const { docs, cn } = await loadOpenDocs(db, ctx.systemId, meter);
   return summaryFromDocs(docs, cn, opts.now ?? accountNow());
 }
 
@@ -1082,8 +1081,8 @@ export async function topTrackedContacts(
 ): Promise<TrackedContactRow[]> {
   const db = dbOf(ctx, meter);
   const direction = side === "revenue" ? "OUT" : "IN";
-  const groups = await db.accountDocument.groupBy({
-    by: ["contactId"],
+  // audit 1214 R4 ▸ ฝั่งรับ: ยอดค้างต่อใบหักใบลดหนี้ของครอบครัว (เท่ากับค้างชำระต่อแถว/KPI ลูกหนี้) — อ่านรายใบแทน groupBy + คำสั่ง raw เดียว ◂
+  const open = await db.accountDocument.findMany({
     where: {
       direction,
       status: { in: OPEN_STATUSES },
@@ -1091,14 +1090,23 @@ export async function topTrackedContacts(
       docType: { not: "BILLING_NOTE" },
       contactId: { not: null },
     },
-    _sum: { grandTotal: true, paidTotal: true },
-    _count: { _all: true },
+    select: { id: true, contactId: true, docType: true, grandTotal: true, paidTotal: true },
   });
-  const rows = groups
-    .map((g) => ({
-      contactId: g.contactId as string,
-      outstanding: Math.max(0, (g._sum.grandTotal ?? 0) - (g._sum.paidTotal ?? 0)),
-      count: g._count._all,
+  const ivIds = direction === "OUT" ? open.filter((d) => d.docType === "INVOICE").map((d) => d.id) : [];
+  const cn = ivIds.length ? await familyCreditByInvoice(db as unknown as Prisma.TransactionClient, ctx.systemId, ivIds) : new Map<string, number>();
+  if (ivIds.length) bump(meter);
+  const byContact = new Map<string, { outstanding: number; count: number }>();
+  for (const d of open) {
+    const cur = byContact.get(d.contactId as string) ?? { outstanding: 0, count: 0 };
+    cur.outstanding += direction === "OUT" ? Math.max(0, d.grandTotal - d.paidTotal - (cn.get(d.id) ?? 0)) : d.grandTotal - d.paidTotal;
+    cur.count += 1;
+    byContact.set(d.contactId as string, cur);
+  }
+  const rows = [...byContact.entries()]
+    .map(([contactId, g]) => ({
+      contactId,
+      outstanding: Math.max(0, g.outstanding),
+      count: g.count,
     }))
     .filter((r) => r.outstanding > 0)
     .sort((a, b) => b.outstanding - a.outstanding)
@@ -1497,7 +1505,7 @@ export async function dashboardSnapshot(ctx: DashCtx, opts: SnapshotOpts = {}): 
     await Promise.all([
       glAggregate(db, ctx, `${year - 1}-01`, `${year}-12`),
       financeBalances(ctx.tenantId, ctx.systemId, now), // WO 6.1 รอบ 2: ยอด "ณ วันที่"
-      loadOpenDocs(db),
+      loadOpenDocs(db, ctx.systemId, meter),
       documentsIssued(ctx, issuedDocType, { from: yearRange.from, to: yearRange.to }, meter),
       db.accountDocument.groupBy({
         by: ["docType", "status", "source"],

@@ -1783,6 +1783,12 @@ export async function sumOutstandingForFilter(
         }
       : {}),
   };
+  // audit 1214 R4 ▸ ใบแจ้งหนี้: หักใบลดหนี้ที่ยังมีผลของครอบครัวต่อใบ (นิยามเดียวกับคอลัมน์ "ค้างชำระ" ต่อแถว — docOutstandingOf) · ชนิดอื่นคงเดิม ◂
+  if (docType === "INVOICE") {
+    const rows = await prisma.accountDocument.findMany({ where, select: { id: true, status: true, grandTotal: true, paidTotal: true } });
+    const cn = rows.length ? await familyCreditByInvoice(prisma as unknown as Prisma.TransactionClient, systemId, rows.map((r) => r.id)) : new Map<string, number>();
+    return rows.reduce((t, r) => t + docOutstandingOf({ ...r, creditNoteTotal: cn.get(r.id) ?? 0 }), 0);
+  }
   const agg = await prisma.accountDocument.aggregate({ where, _sum: { grandTotal: true, paidTotal: true } });
   return Math.max((agg._sum.grandTotal ?? 0) - (agg._sum.paidTotal ?? 0), 0);
 }

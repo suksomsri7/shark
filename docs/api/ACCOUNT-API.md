@@ -506,7 +506,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/account/contacts" \
 
 #### `dashboard.series`
 
-**GET /dashboard/series** - Income, expense and profit for the 12 months of one year, plus the previous year and the year on year change. · scope: `account.doc.view` · read
+**GET /dashboard/series** - Income, expense and profit for the 12 months of one year, plus the previous year and the year on year change. · scope: `account.report.view` · read
 
 | Query | Type | Required | Rules |
 | --- | --- | --- | --- |
@@ -519,7 +519,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/account/dashboard/series" \
 
 #### `dashboard.get`
 
-**GET /dashboard** - Everything the accounting home screen shows in one call: KPI, receivable and payable, cash, categories, pending work and recent documents. · scope: `account.doc.view` · read · AI tool: `account_dashboard`
+**GET /dashboard** - Everything the accounting home screen shows in one call: KPI, receivable and payable, cash, categories, pending work and recent documents. Same visibility as the home screen: cash (kpi.cashTotalSatang, cash) needs account.finance.manage and ledger income/expense (income, expense, topExpenseCategories) needs account.report.view - without them those keys are left out and `hidden` lists what was left out. · scope: `account.doc.view` · read · AI tool: `account_dashboard`
 
 | Query | Type | Required | Rules |
 | --- | --- | --- | --- |
@@ -3104,7 +3104,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/account/documents/123/collection-ho
 
 #### `documents.convert`
 
-**POST /documents/{id}/convert** - Create the follow up document of an issued one, for example quotation to invoice or invoice to receipt. The new document starts as a draft. · scope: `account.doc.create` · write · AI tool: `account_convert_document`
+**POST /documents/{id}/convert** - Create the follow up document of an issued one, for example quotation to invoice or invoice to receipt. The new document starts as a draft. Invoice to receipt: a receipt is proof of money received, so record the payment on the invoice first (POST /documents/{invoiceId}/receive) and then issue the receipt - issuing a receipt the invoice's received money does not cover is refused. When the invoice has live credit notes the receipt carries the amount after them (one summary line); a receipt drafted before a credit note must be cancelled and converted again. Voiding a payment later voids the converted receipts it no longer covers (and the tax invoices made from them). · scope: `account.doc.create` · write · AI tool: `account_convert_document`
 
 Path parameters: `id` (required).
 

@@ -15,7 +15,7 @@
 import { AccountDocStatus, AccountDocType } from "@prisma/client";
 import { z } from "zod";
 import { dayKeyBkk, dashboardSnapshot, monthEndExclusive, monthlySeries } from "../../dashboard";
-import { issuableDocTypes } from "../../dashboard-home";
+import { dashHomeVisibility, issuableDocTypes } from "../../dashboard-home";
 import { getDocDetailData } from "../../doc-detail";
 import { whtPanelContextFrom } from "../../wht-context"; // ACC T3 ◂
 import { instalmentWhtBase } from "../../wht-calc";
@@ -45,6 +45,7 @@ import {
   type ListDocumentsInput,
 } from "../../service";
 import { defineOp, type ApiOp } from "../op";
+import { actorCan } from "../actor";
 import { paged } from "../respond";
 import { attachmentView, docDetail, docRow, dashboardView, iso, overviewView, seriesView } from "../serialize";
 
@@ -396,7 +397,7 @@ const dashboardGet = defineOp({
   kind: "read",
   action: "account.doc.view",
   rate: "report",
-  summary: "Everything the accounting home screen shows in one call: KPI, receivable and payable, cash, categories, pending work and recent documents.",
+  summary: "Everything the accounting home screen shows in one call: KPI, receivable and payable, cash, categories, pending work and recent documents. Same visibility as the home screen: cash (kpi.cashTotalSatang, cash) needs account.finance.manage and ledger income/expense (income, expense, topExpenseCategories) needs account.report.view - without them those keys are left out and `hidden` lists what was left out.",
   label: "แดชบอร์ดหน้าหลัก",
   tool: { name: "account_dashboard", hint: "Start here for open questions like \"how is the shop doing\" or \"how much do customers still owe me\"." },
   input: dashboardInput,
@@ -412,7 +413,8 @@ const dashboardGet = defineOp({
         ? new Date(Math.min(Date.now(), monthEndExclusive(input.period).getTime() - 1))
         : bkkNoon(dayKeyBkk(new Date()));
     const snap = await dashboardSnapshot({ tenantId, systemId }, { now, year: input.year });
-    return dashboardView(snap);
+    // audit 1214 R2 ▸ ตัวเลขที่สิทธิ์ของผู้เรียกไม่ครอบ (เงินคงเหลือ · รายได้/ค่าใช้จ่ายจากสมุด) ไม่ออกจากชั้นข้อมูล — REST และเครื่องมือ AI ใช้ op เดียวกัน ◂
+    return dashboardView(snap, dashHomeVisibility((a) => actorCan(actor, a)));
   },
 });
 
@@ -423,7 +425,7 @@ const dashboardSeries = defineOp({
   method: "GET",
   path: "/dashboard/series",
   kind: "read",
-  action: "account.doc.view",
+  action: "account.report.view", // audit 1214 R2 ▸ รายได้/ค่าใช้จ่าย/กำไรจากสมุด = สิทธิ์ดูรายงาน (กราฟเดียวกันบนหน้าหลักซ่อนตาม report.view) ◂
   rate: "report",
   summary: "Income, expense and profit for the 12 months of one year, plus the previous year and the year on year change.",
   label: "รายรับ-รายจ่าย 12 เดือน",

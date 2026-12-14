@@ -416,8 +416,11 @@ function trackedView(t: TrackedContactRow) {
  * `queryCount` (ตัวเลขวัดผลภายใน) · `calendar` (ไม่ได้เปิดในเส้นทางนี้) · `series`
  * (มี `GET /dashboard/series` ของตัวเองแล้ว — ไม่ส่งซ้ำให้ payload บวมทุกครั้งที่เปิดหน้า)
  */
-export function dashboardView(s: DashboardSnapshot) {
-  return {
+export function dashboardView(s: DashboardSnapshot, vis: { cash: boolean; pnl: boolean } = { cash: true, pnl: true }) {
+  // audit 1214 R2 ▸ กติกาเดียวกับหน้าหลัก (dashboard-home dashHomeVisibility): เงินคงเหลือ/เงินอยู่ไหน = account.finance.manage ·
+  //   รายได้-ค่าใช้จ่ายจากสมุด (โดนัท · หมวดค่าใช้จ่าย) = account.report.view — ไม่มีสิทธิ์ = ไม่มีคีย์นั้นในผลเลย (ไม่ใช่ 0) + `hidden` บอกว่าซ่อนอะไร ◂
+  const hidden = [...(vis.cash ? [] : ["cash"]), ...(vis.pnl ? [] : ["income", "expense"])];
+  const full = {
     asOf: s.asOf,
     periodKey: s.periodKey,
     year: s.year,
@@ -446,6 +449,16 @@ export function dashboardView(s: DashboardSnapshot) {
     topProducts: s.topProducts.map(topProductView),
     topVendors: s.topVendors.map(topContactView),
     topExpenseCategories: categoryTotalView(s.topExpenseCategories),
+  };
+  if (hidden.length === 0) return full;
+  const { cash, income, expense, topExpenseCategories, ...rest } = full;
+  const { cashTotalSatang, ...kpi } = full.kpi;
+  return {
+    ...rest,
+    kpi: vis.cash ? { ...kpi, cashTotalSatang } : kpi,
+    ...(vis.cash ? { cash } : {}),
+    ...(vis.pnl ? { income, expense, topExpenseCategories } : {}),
+    hidden,
   };
 }
 

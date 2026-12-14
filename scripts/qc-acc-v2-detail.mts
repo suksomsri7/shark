@@ -442,6 +442,26 @@ try {
     eq("P8.13 R3: ยกเลิกเงินภายหลัง → ใบเสร็จยกเลิกตาม (ไม่ค้าง 'ชำระแล้ว')", reD.ok ? await st(reD.newId) : null, "VOIDED");
   }
 
+  // ═════════ P8b — audit 1214 R4 ยอดรวมค้างชำระ = ผลรวมค้างชำระต่อแถว (หักใบลดหนี้) ═════════
+  console.log("\nP8b ยอดรวมค้างชำระทุกจุดตรงกับต่อแถว (audit 1214 R4):");
+  {
+    const dashMod = await import("@/lib/modules/account/dashboard");
+    const repMod = await import("@/lib/modules/account/reports");
+    const listed = await acc.listDocumentsPaged(tenantId, systemId, { docType: "INVOICE", status: "ALL", page: 1, pageSize: 500 } as never);
+    const rows = listed.rows as { id: string; status: string; grandTotal: number; paidTotal: number; creditNoteTotal?: number; contactId?: string | null }[];
+    const perRow = rows.reduce((t, r) => t + acc.docOutstandingOf(r), 0);
+    const gross = rows.filter((r) => ["AWAITING_PAYMENT", "PARTIAL"].includes(r.status)).reduce((t, r) => t + Math.max(0, r.grandTotal - r.paidTotal), 0);
+    assert("P8b.0 สายทดสอบมีใบลดหนี้ที่ยังมีผลบนใบที่ค้าง (ยอดหลังหัก < ก่อนหัก · positive control)", perRow < gross, `${perRow} vs ${gross}`);
+    eqAmt("P8b.1 🔴 บรรทัดสรุป 'ค้างรับ' ของหน้ารายการ (sumOutstandingForFilter) = Σ ค้างชำระต่อแถว", await acc.sumOutstandingForFilter(tenantId, systemId, "INVOICE"), perRow);
+    const arap = await dashMod.receivablePayableSummary({ tenantId, systemId });
+    eqAmt("P8b.2 KPI ลูกหนี้หน้าหลัก (receivablePayableSummary) = Σ ค้างชำระต่อแถว", arap.receivable.amount, perRow);
+    eqAmt("P8b.3 🔴 อายุหนี้บนหน้าหลัก (รวมทุกช่วง) = Σ ค้างชำระต่อแถว", arap.receivable.aging.totalSatang, perRow);
+    const ag = await repMod.agingReport({ tenantId, systemId }, { direction: "OUT" });
+    eqAmt("P8b.4 รายงานอายุหนี้ (agingReport) = Σ ค้างชำระต่อแถว", ag.grand.totalSatang, perRow);
+    const tracked = await dashMod.topTrackedContacts({ tenantId, systemId }, "revenue", 5);
+    eqAmt("P8b.5 🔴 ลูกหนี้ที่ติดตาม (ผู้ติดต่อ QC) = Σ ค้างชำระต่อแถวของผู้ติดต่อนั้น", tracked.find((t) => t.contactId === customer.id)?.outstanding ?? 0, perRow);
+  }
+
   // ═════════ P9 — audit 1214 R7 ลำดับล็อก (แข่งกันจริง) ═════════
   console.log("\nP9 ลำดับล็อกต้นทาง→ปลายทาง: ออกใบ ∥ ยกเลิกต้นทาง ไม่ deadlock (audit 1214 R7):");
   {
