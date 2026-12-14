@@ -1,29 +1,29 @@
 {
   "_readme": "เฉลยชุดเดียวของงานบัญชี V2 — เขียนโดย scripts/seed-acc-v2-qc.mts ทุกครั้งที่ seed · จำนวนเงินเป็นสตางค์ (integer)",
-  "generatedAt": "2026-11-26T02:27:17.345Z",
+  "generatedAt": "2026-12-14T12:48:15.761Z",
   "today": "2026-09-30",
   "asOf": "2026-09-30T12:00:00+07:00",
-  "tenantId": "cmwwxk5y700006ekzp1n34b1q",
+  "tenantId": "cmxn9o8070000xskzdkbyxprc",
   "tenantName": "SIAM DIVE QC",
   "ownerEmail": "qc-owner@shark.local",
-  "ownerUserId": "cmwwxk5z100016ekzsugxwxx0",
-  "unitId": "cmwwxk5zw00036ekzjfx4wbip",
-  "systemId": "cmwwxk60900046ekz71l1km3g",
+  "ownerUserId": "cmxn9o80k0001xskzfa316ipb",
+  "unitId": "cmxn9o81c0003xskzfvv2i1gy",
+  "systemId": "cmxn9o81o0004xskzb86g0pwp",
   "systems": {
-    "ACCOUNT": "cmwwxk60900046ekz71l1km3g",
-    "POS": "cmwwxk63c00066ekz3nuoxa49",
-    "INVENTORY": "cmwwxk65400086ekzqneuqtzx",
-    "MEMBER": "cmwwxk679000a6ekzynbr3dk9",
-    "CRM": "cmwwxk69d000c6ekzcronntu5",
-    "CHAT": "cmwwxmf370ef76ekz80jftmr3",
-    "HR": "cmwwxmf4v0ef96ekzs1bw3pyw"
+    "ACCOUNT": "cmxn9o81o0004xskzb86g0pwp",
+    "POS": "cmxn9o83m0006xskzbqnqif9i",
+    "INVENTORY": "cmxn9o85e0008xskzvlvxd31e",
+    "MEMBER": "cmxn9o873000axskz2spylld2",
+    "CRM": "cmxn9o88t000cxskzrhi76lj2",
+    "CHAT": "cmxn9qby20ef7xskz8njykbei",
+    "HR": "cmxn9qbzn0ef9xskzglae9zb2"
   },
   "permissions": {
     "memberships": {
-      "sales@siamdive-qc.test": "cmwwxmfdi0eff6ekzjkhfvr2t",
-      "approver@siamdive-qc.test": "cmwwxmfe60efh6ekzuzc48ulv",
-      "manager@siamdive-qc.test": "cmwwxmfes0efj6ekzo28y7m9y",
-      "pos@siamdive-qc.test": "cmwwxmfff0efl6ekz1rpg3crh"
+      "sales@siamdive-qc.test": "cmxn9qc760effxskzdykkxy15",
+      "approver@siamdive-qc.test": "cmxn9qc7r0efhxskz56t7cv3b",
+      "manager@siamdive-qc.test": "cmxn9qc8c0efjxskzzktu66c2",
+      "pos@siamdive-qc.test": "cmxn9qc8y0eflxskz3rff0sm1"
     },
     "roles": [
       {
@@ -83,8 +83,8 @@
       "autoCreateContact",
       "inboxFromChat"
     ],
-    "apiKeyPrefix": "shark_29cc3c",
-    "webhookId": "cmwwxmfpl0efr6ekz6iks7tej",
+    "apiKeyPrefix": "shark_3c421a",
+    "webhookId": "cmxn9qcj40efrxskz223wcn3s",
     "webhookUrl": "http://127.0.0.1:9/shark-acc-v2-qc"
   },
   "receivable": 49430000,
@@ -106,7 +106,7 @@
   "financeAccounts": [
     {
       "code": "CSH001",
-      "id": "cmwwxkf1400ld6ekz8nkcwrfg",
+      "id": "cmxn9og2e00ldxskz0b1n66fr",
       "name": "เงินสด",
       "type": "CASH",
       "opening": 1400000,
@@ -114,7 +114,7 @@
     },
     {
       "code": "BSV001",
-      "id": "cmwwxkfc600s56ekzrzcbi5q9",
+      "id": "cmxn9ogca00s5xskzzws0g9f8",
       "name": "กสิกรไทย ออมทรัพย์",
       "type": "BANK",
       "opening": 40505000,
@@ -122,7 +122,7 @@
     },
     {
       "code": "EWL001",
-      "id": "cmwwxkfta012c6ekzsgf3u1jp",
+      "id": "cmxn9ogrg012cxskzlu3yc8wf",
       "name": "พร้อมเพย์",
       "type": "E_WALLET",
       "opening": 5000000,
@@ -130,7 +130,7 @@
     },
     {
       "code": "PTY001",
-      "id": "cmwwxkg4y01946ekzglh2t7fx",
+      "id": "cmxn9oh140194xskz3r69v0az",
       "name": "เงินสดย่อย",
       "type": "PETTY_CASH",
       "opening": 2000000,
@@ -145,7 +145,7 @@
   },
   "financeOpeningSplit": {
     "code": "BSV001",
-    "financeId": "cmwwxkfc600s56ekzrzcbi5q9",
+    "financeId": "cmxn9ogca00s5xskzzws0g9f8",
     "entries": [
       {
         "seq": 1,
@@ -159,22 +159,22 @@
     "sum": 40505000
   },
   "financeArchived": {
-    "id": "cmwwxkgin01fw6ekzdiv6zx0b",
+    "id": "cmxn9ohap01fwxskz4tpfnf4p",
     "code": "BSV002"
   },
   "pettyCash": {
-    "id": "cmwwxkg4y01946ekzglh2t7fx",
+    "id": "cmxn9oh140194xskz3r69v0az",
     "code": "PTY001",
     "balance": 2970000,
     "topUpAmount": 1000000,
     "topUpDate": "2026-09-10",
     "reimbursed": {
-      "paymentId": "cmwwxll7k0bsz6ekzs0xhkcfz",
+      "paymentId": "cmxn9pkcm0bszxskzxpglpnji",
       "amount": 50000,
       "date": "2026-09-12"
     },
     "pending": {
-      "paymentId": "cmwwxllx50bzx6ekzn115lfeg",
+      "paymentId": "cmxn9pkyj0bzxxskz94cqpc9d",
       "amount": 30000,
       "date": "2026-09-20"
     }
@@ -228,7 +228,7 @@
     "total": 15
   },
   "bundle": {
-    "id": "cmwwxk8wu00586ekz1x352xci",
+    "id": "cmxn9oaq80058xskz9nxd27i7",
     "code": "B00001",
     "sku": "SET-SNK",
     "name": "ชุดดำน้ำตื้นครบเซ็ต (หน้ากาก + ถังอากาศ)",
@@ -236,19 +236,19 @@
     "components": [
       {
         "sku": "MASK-01",
-        "productId": "cmwwxk7cr004l6ekzdq0oiy71",
+        "productId": "cmxn9o9c1004lxskzsy9eundj",
         "qty": 1
       },
       {
         "sku": "TANK-12",
-        "productId": "cmwwxk7jc004t6ekzdwwqqlpp",
+        "productId": "cmxn9o9hr004txskzlyr4qmha",
         "qty": 1
       }
     ]
   },
   "openingLot": {
     "sku": "LOGBK-01",
-    "productId": "cmwwxk7li004v6ekzww5h4ou6",
+    "productId": "cmxn9o9j4004vxskz7l5ybd3m",
     "qty": 50,
     "unitCost": 18000,
     "amount": 900000,
@@ -256,10 +256,10 @@
     "crCode": "3999"
   },
   "costAdjustment": {
-    "docId": "cmwwxk9bg008s6ekzu2x8wb3e",
+    "docId": "cmxn9ob5a008sxskzki9b4fcr",
     "docNo": "CA-202609-0001",
     "sku": "MASK-01",
-    "productId": "cmwwxk7cr004l6ekzdq0oiy71",
+    "productId": "cmxn9o9c1004lxskzsy9eundj",
     "oldCost": 168000,
     "newCost": 175000,
     "qty": 24,
@@ -268,17 +268,17 @@
     "crCode": "5310"
   },
   "inventory": {
-    "systemId": "cmwwxk65400086ekzqneuqtzx",
+    "systemId": "cmxn9o85e0008xskzvlvxd31e",
     "linked": [
       {
         "sku": "MASK-01",
-        "itemId": "cmwwxk7mv004x6ekzqvexpdrj",
+        "itemId": "cmxn9o9kb004xxskzqsdax4gn",
         "onHand": 22,
         "costSatang": 175000
       },
       {
         "sku": "TANK-12",
-        "itemId": "cmwwxk8a500536ekz2z5bkjka",
+        "itemId": "cmxn9oa5f0053xskzmc47k7ka",
         "onHand": 8,
         "costSatang": 520000
       }
@@ -288,8 +288,8 @@
   },
   "posSales": {
     "docType": "TAX_INVOICE_ABB",
-    "posSystemId": "cmwwxk63c00066ekz3nuoxa49",
-    "memberSystemId": "cmwwxk679000a6ekzynbr3dk9",
+    "posSystemId": "cmxn9o83m0006xskzbqnqif9i",
+    "memberSystemId": "cmxn9o873000axskz2spylld2",
     "count": 2,
     "lineCount": 3,
     "grandTotal": 1350000,
@@ -297,50 +297,50 @@
     "sales": [
       {
         "key": "A",
-        "saleId": "cmwwxln8d0cax6ekzjgqa5kx0",
+        "saleId": "cmxn9pm7x0caxxskz6bxxopdx",
         "receiptNo": "202609-0001",
         "grandTotalSatang": 1065000
       },
       {
         "key": "B",
-        "saleId": "cmwwxlo5v0chy6ekzjikm28nq",
+        "saleId": "cmxn9pn0f0chyxskz9tdgyv1q",
         "receiptNo": "202609-0002",
         "grandTotalSatang": 285000
       }
     ],
     "docs": [
       {
-        "id": "cmwwxm2ip0clm6ekznsn63qdb",
+        "id": "cmxn9q0ak0clmxskzvz7wmd71",
         "docNo": "202609-0001",
-        "refId": "cmwwxln8d0cax6ekzjgqa5kx0",
-        "contactId": "cmwwxkav400dr6ekzljsti6bb",
+        "refId": "cmxn9pm7x0caxxskz6bxxopdx",
+        "contactId": "cmxn9ocl400drxskzmncqt267",
         "subTotal": 995327,
         "vatAmount": 69673,
         "grandTotal": 1065000,
         "lines": [
           {
-            "productId": "cmwwxk7cr004l6ekzdq0oiy71",
+            "productId": "cmxn9o9c1004lxskzsy9eundj",
             "qty": 1,
             "amount": 285000
           },
           {
-            "productId": "cmwwxk7jc004t6ekzdwwqqlpp",
+            "productId": "cmxn9o9hr004txskzlyr4qmha",
             "qty": 1,
             "amount": 780000
           }
         ]
       },
       {
-        "id": "cmwwxm3u50clu6ekztjhhkui1",
+        "id": "cmxn9q1i70cluxskzr77z6c2t",
         "docNo": "202609-0002",
-        "refId": "cmwwxlo5v0chy6ekzjikm28nq",
+        "refId": "cmxn9pn0f0chyxskz9tdgyv1q",
         "contactId": null,
         "subTotal": 266355,
         "vatAmount": 18645,
         "grandTotal": 285000,
         "lines": [
           {
-            "productId": "cmwwxk7cr004l6ekzdq0oiy71",
+            "productId": "cmxn9o9c1004lxskzsy9eundj",
             "qty": 1,
             "amount": 285000
           }
@@ -404,15 +404,15 @@
       }
     },
     "fixtures": {
-      "manualJvId": "cmwwxmdxe0eeq6ekze2dtaju6",
-      "flaggedJvId": "cmwwxme170eet6ekzrxyjpefy",
-      "reversedJvId": "cmwwxme5e0eex6ekz4ot0ssu8",
-      "reversalJvId": "cmwwxme980ef06ekzkjwtwnjo",
-      "assetOpeningJvId": "cmwwxmd7h0edy6ekz31cszjlh"
+      "manualJvId": "cmxn9qay20eeqxskzp5t5myf4",
+      "flaggedJvId": "cmxn9qb160eetxskz598o81q8",
+      "reversedJvId": "cmxn9qb4h0eexxskz9qeyl4hr",
+      "reversalJvId": "cmxn9qb7j0ef0xskzywq528j9",
+      "assetOpeningJvId": "cmxn9qab30edyxskzgmq5xx6r"
     },
     "assets": [
       {
-        "id": "cmwwxmd4x0edw6ekztbl2ehmx",
+        "id": "cmxn9qa8s0edwxskzun49nueb",
         "code": "FA-0001",
         "name": "เรือยางท้ายติดเครื่อง Zodiac Pro 5.5",
         "cost": 48000000,
@@ -424,7 +424,7 @@
         "netBookValue": 45600006
       },
       {
-        "id": "cmwwxmd5a0edx6ekzsmj3q30b",
+        "id": "cmxn9qa940edxxskz6bib849x",
         "code": "FA-0002",
         "name": "เครื่องอัดอากาศ Bauer Junior II",
         "cost": 36000000,
@@ -481,11 +481,11 @@
     ]
   },
   "bankReconcile": {
-    "tenantId": "cmwwxk5y700006ekzp1n34b1q",
-    "systemId": "cmwwxk60900046ekz71l1km3g",
-    "financeId": "cmwwxkfc600s56ekzrzcbi5q9",
+    "tenantId": "cmxn9o8070000xskzdkbyxprc",
+    "systemId": "cmxn9o81o0004xskzb86g0pwp",
+    "financeId": "cmxn9ogca00s5xskzzws0g9f8",
     "financeCode": "BSV001",
-    "ledgerAccountId": "cmwwxkfbt00s46ekz714r8cvo",
+    "ledgerAccountId": "cmxn9ogc000s4xskzysp8ecgq",
     "ledgerCode": "1010-01",
     "periodKey": "2026-09",
     "openingSatang": 77055000,
@@ -505,17 +505,17 @@
     "feeSatang": -25000,
     "interestSatang": 1235,
     "fileName": "kbank-2026-09.csv",
-    "statementId": "cmwwxm4os0clw6ekzwlm7xq3l",
+    "statementId": "cmxn9q1z10clwxskzurefimwp",
     "imported": 11,
     "autoMatched": 8,
     "autoSuggested": 1,
     "autoUnmatched": 2,
     "prev": {
-      "tenantId": "cmwwxk5y700006ekzp1n34b1q",
-      "systemId": "cmwwxk60900046ekz71l1km3g",
-      "financeId": "cmwwxkfc600s56ekzrzcbi5q9",
+      "tenantId": "cmxn9o8070000xskzdkbyxprc",
+      "systemId": "cmxn9o81o0004xskzb86g0pwp",
+      "financeId": "cmxn9ogca00s5xskzzws0g9f8",
       "financeCode": "BSV001",
-      "ledgerAccountId": "cmwwxkfbt00s46ekz714r8cvo",
+      "ledgerAccountId": "cmxn9ogc000s4xskzysp8ecgq",
       "ledgerCode": "1010-01",
       "periodKey": "2026-08",
       "openingSatang": 67205000,
@@ -530,21 +530,21 @@
       "feeSatang": 0,
       "interestSatang": 0,
       "fileName": "kbank-2026-08.csv",
-      "statementId": "cmwwxm55q0cma6ekzlabnm0y7",
+      "statementId": "cmxn9q2jz0cmaxskzct03cum9",
       "imported": 6,
       "autoMatched": 6
     }
   },
   "whtV2": {
     "creditCertIds": [
-      "cmwwxm67y0cth6ekztpwrsbbd",
-      "cmwwxm74b0d0j6ekznv0ipw1f",
-      "cmwwxm7zk0d7l6ekzoc83okjg"
+      "cmxn9q3sf0cthxskzbduq12he",
+      "cmxn9q4m10d0jxskzu7vikt1b",
+      "cmxn9q5gw0d7lxskz1insngia"
     ],
     "deductCertIds": [
-      "cmwwxm8u40den6ekz9layzckq",
-      "cmwwxm9rr0dln6ekz4q23svts",
-      "cmwwxmajc0dsn6ekzys38snv5"
+      "cmxn9q68g0denxskzieuyuojt",
+      "cmxn9q6za0dlnxskz4vrrep20",
+      "cmxn9q7qf0dsnxskz8zu7h5tt"
     ],
     "creditCashInSatang": 6240000,
     "creditWhtTotalSatang": 180000,
@@ -557,39 +557,39 @@
     ],
     "filedForm": 53,
     "filedPeriodKey": "2026-09",
-    "filedCertId": "cmwwxmajc0dsn6ekzys38snv5"
+    "filedCertId": "cmxn9q7qf0dsnxskz8zu7h5tt"
   },
   "promptPay": {
-    "financeId": "cmwwxkfta012c6ekzsgf3u1jp",
+    "financeId": "cmxn9ogrg012cxskzlu3yc8wf",
     "financeCode": "EWL001",
     "promptpayId": "0835565001234",
     "beam": {
-      "requestId": "cmwwxmc920ea56ekzefmr8cgw",
-      "token": "jeGOFZYH743hyFn9q4ElOw",
+      "requestId": "cmxn9q9gc0ea5xskzvqpzrkeq",
+      "token": "eilM9C2z4DfPFJn8jx6Kiw",
       "chargeId": "qc_beam_charge_5_5",
-      "documentId": "cmwwxmbsa0e6n6ekz4jgl6hz4",
+      "documentId": "cmxn9q8yw0e6nxskzpwykx5sa",
       "docNo": "IV-2026-09-0023",
       "amountSatang": 749000,
-      "paymentId": "cmwwxmcfc0ea76ekz5d1umid1"
+      "paymentId": "cmxn9q9mq0ea7xskzhjhdjqny"
     },
     "staticPending": {
-      "requestId": "cmwwxmczd0edr6ekzztsyi7bj",
-      "token": "cooYURQFoOm-aKjWa6D2Zg",
-      "documentId": "cmwwxkiye01tx6ekzch2k7wf1",
+      "requestId": "cmxn9qa3q0edrxskzme506bi1",
+      "token": "HJ4Yhpcv-C_BqcUBl1eZ-A",
+      "documentId": "cmxn9ojag01txxskz9hhtr0uj",
       "amountSatang": 2490000,
       "qrPayload": "00020101021229370016A000000677010111021308355650012345303764540824900.005802TH63045112"
     },
     "ewalletDeltaSatang": 749000
   },
   "chequeV2": {
-    "inDueSoonId": "cmwwxmaso0dw26ekzdn9d3qko",
+    "inDueSoonId": "cmxn9q7zo0dw2xskzgw6wfdxv",
     "inDueSoonChequeNo": "1000123",
-    "inDueSoonDate": "2026-12-01T02:27:10.131Z",
-    "inBouncedId": "cmwwxmayz0dzh6ekz7wjriseu",
+    "inDueSoonDate": "2026-12-19T12:48:09.103Z",
+    "inBouncedId": "cmxn9q8660dzhxskz7qyflox6",
     "inBouncedChequeNo": "1000124",
-    "outPendingId": "cmwwxmbba0e306ekzc8o46ro2",
+    "outPendingId": "cmxn9q8ih0e30xskz6nyloxfc",
     "outPendingChequeNo": "5551001",
-    "outVoidedId": "cmwwxmbhv0e6f6ekzkuyo5ajd",
+    "outVoidedId": "cmxn9q8pa0e6fxskz9f9b12bh",
     "outVoidedChequeNo": "5551002"
   },
   "coa": {
@@ -634,27 +634,27 @@
     "samples": [
       {
         "code": "1000-01",
-        "id": "cmwwxkf0s00lc6ekzx8lomom0",
+        "id": "cmxn9og2300lcxskzae78f649",
         "balanceSatang": 12488000,
         "monthDeltaSatang": 3808000
       },
       {
         "code": "1100",
-        "id": "cmwwxk6gn000m6ekzhmwicbyw",
+        "id": "cmxn9o8ea000mxskz8bvayl0b",
         "balanceSatang": 48230000,
         "monthDeltaSatang": 36590000
       },
       {
         "code": "4000",
-        "id": "cmwwxk6go001c6ekzbki7cexi",
+        "id": "cmxn9o8eb001cxskz5u9ixjp6",
         "balanceSatang": 141121497,
         "monthDeltaSatang": 59140188
       }
     ],
     "custom": {
-      "onlineAds": "cmwwxmd0f0edt6ekzdcmk8wsw",
-      "rentalIncome": "cmwwxmd0f0edu6ekzq3b7mf7w",
-      "archived": "cmwwxmd0f0edv6ekzh4ihqo27"
+      "onlineAds": "cmxn9qa4t0edtxskz50sa936v",
+      "rentalIncome": "cmxn9qa4t0eduxskzgfaql6on",
+      "archived": "cmxn9qa4t0edvxskzivlxhas8"
     }
   },
   "attachments": {
@@ -662,19 +662,19 @@
     "unlinked": 3,
     "linked": 2,
     "notAccounting": 1,
-    "staffUploaderId": "cmwwxmfwd0efs6ekzjjlara3q",
+    "staffUploaderId": "cmxn9qcpg0efsxskzous43eaa",
     "staffUploaderName": "นภาพร ใจเย็น",
-    "ownerUploaderId": "cmwwxk5z100016ekzsugxwxx0",
+    "ownerUploaderId": "cmxn9o80k0001xskzfa316ipb",
     "ids": {
-      "unlinked1": "cmwwxmfxr0efv6ekzzcu3gmlk",
-      "unlinked2": "cmwwxmfys0efx6ekzp13en86a",
-      "unlinked3": "cmwwxmfzu0efz6ekz4nrvppid",
-      "linkedExp": "cmwwxmg180eg16ekzteby7ajl",
-      "linkedIv": "cmwwxmg2h0eg36ekzy5l58ofp",
-      "notAccounting": "cmwwxmg3g0eg56ekz1g0g402u"
+      "unlinked1": "cmxn9qcqs0efvxskztug9gjf2",
+      "unlinked2": "cmxn9qcrq0efxxskzyyjsbxc7",
+      "unlinked3": "cmxn9qcso0efzxskzm3nhk7o7",
+      "linkedExp": "cmxn9qcty0eg1xskz0mjob4bj",
+      "linkedIv": "cmxn9qcv40eg3xskz3v6ixchc",
+      "notAccounting": "cmxn9qcw20eg5xskzn1j98p6b"
     },
-    "linkedExpDocumentId": "cmwwxlcok09e76ekzauz938np",
-    "linkedIvDocumentId": "cmwwxkiye01tx6ekzch2k7wf1"
+    "linkedExpDocumentId": "cmxn9pbsr09e7xskzcbc5okxo",
+    "linkedIvDocumentId": "cmxn9ojag01txxskz9hhtr0uj"
   },
   "inbox": {
     "unlinked": 3,
@@ -684,9 +684,9 @@
     "aiUnsupported": 1,
     "docsFromInboxThisMonth": 0,
     "ids": {
-      "done": "cmwwxmfxr0efv6ekzzcu3gmlk",
-      "unread": "cmwwxmfys0efx6ekzp13en86a",
-      "failed": "cmwwxmfzu0efz6ekz4nrvppid"
+      "done": "cmxn9qcqs0efvxskztug9gjf2",
+      "unread": "cmxn9qcrq0efxxskzyyjsbxc7",
+      "failed": "cmxn9qcso0efzxskzm3nhk7o7"
     },
     "sources": {
       "done": "CHAT",
@@ -771,9 +771,9 @@
       "warnOnGap": true
     },
     "channelOrder": [
-      "cmwwxkfta012c6ekzsgf3u1jp",
-      "cmwwxkfc600s56ekzrzcbi5q9",
-      "cmwwxkf1400ld6ekz8nkcwrfg"
+      "cmxn9ogrg012cxskzlu3yc8wf",
+      "cmxn9ogca00s5xskzzws0g9f8",
+      "cmxn9og2e00ldxskz0b1n66fr"
     ],
     "channelCodesInOrder": [
       "EWL001",
@@ -796,10 +796,10 @@
       }
     ],
     "tagIds": {
-      "ทริปสิมิลัน": "cmwwxmezj0ef56ekzyu0ddur2",
-      "ลูกค้าองค์กร": "cmwwxmf0f0ef66ekzyepx73bi"
+      "ทริปสิมิลัน": "cmxn9qbu10ef5xskz3hph9n4f",
+      "ลูกค้าองค์กร": "cmxn9qbux0ef6xskzt7nz0eok"
     },
-    "taggedInvoiceId": "cmwwxkiye01tx6ekzch2k7wf1",
+    "taggedInvoiceId": "cmxn9ojag01txxskz9hhtr0uj",
     "numberedDocTypes": 18
   },
   "policy": {
@@ -863,18 +863,18 @@
     "subSections": 12
   },
   "fixtures": {
-    "invPiyathidaId": "cmwwxkgsy01fx6ekz3ig4afou",
+    "invPiyathidaId": "cmxn9ohgi01fxxskz99w9rv3w",
     "invPiyathidaDocNo": "IV-2026-08-0001",
-    "invNattapholId": "cmwwxkiye01tx6ekzch2k7wf1",
+    "invNattapholId": "cmxn9ojag01txxskz9hhtr0uj",
     "invNattapholDocNo": "IV-2026-09-0001",
-    "invSimilanViewId": "cmwwxkp9r036z6ekz0fehy8v3",
+    "invSimilanViewId": "cmxn9oons036zxskzo5pfcb03",
     "invSimilanViewDocNo": "IV-2026-09-0015",
-    "depositNattapholId": "cmwwxlc4j097d6ekzsarajckh",
+    "depositNattapholId": "cmxn9pb8x097dxskzbnnkmxhg",
     "depositNattapholDocNo": "DR-2026-09-0001",
-    "firstOpenBillId": "cmwwxlcok09e76ekzauz938np",
-    "contactC00019Id": "cmwwxkav400dr6ekzljsti6bb",
-    "contactNattapholId": "cmwwxk9s700ci6ekzp8pnhfh6",
-    "contactSimilanViewId": "cmwwxk9nd00cc6ekzq1ikur3b",
+    "firstOpenBillId": "cmxn9pbsr09e7xskzcbc5okxo",
+    "contactC00019Id": "cmxn9ocl400drxskzmncqt267",
+    "contactNattapholId": "cmxn9obm000cixskztqq0a63o",
+    "contactSimilanViewId": "cmxn9obhc00ccxskzswuam5gn",
     "contactC00019Name": "ปิยธิดา อินสุ่ม",
     "contactC00019Code": "C00019",
     "invPiyathidaGrand": 3840000,
@@ -890,7 +890,7 @@
   },
   "dashboard": {
     "_readme": "เฉลยของ WO 2.1 (หน้าหลัก/ภาพรวม) — เขียนโดย scripts/acc-v2-expected-dashboard.mts ด้วย SQL ดิบที่ไม่พึ่ง dashboard.ts · สตางค์ล้วน · seed ใหม่ต้องรันสคริปต์นี้ซ้ำ",
-    "generatedAt": "2026-11-26T02:27:25.513Z",
+    "generatedAt": "2026-12-14T12:48:18.205Z",
     "now": "2026-09-30T12:00:00+07:00",
     "year": 2026,
     "periodKey": "2026-09",
@@ -959,14 +959,14 @@
         {
           "periodKey": "2026-11",
           "revenue": 0,
-          "expense": 550000,
-          "profit": -550000
+          "expense": 0,
+          "profit": 0
         },
         {
           "periodKey": "2026-12",
           "revenue": 0,
-          "expense": 0,
-          "profit": 0
+          "expense": 550000,
+          "profit": -550000
         }
       ],
       "total": {
@@ -1041,7 +1041,7 @@
       "total": 132973000,
       "accounts": [
         {
-          "id": "cmwwxkf1400ld6ekz8nkcwrfg",
+          "id": "cmxn9og2e00ldxskz0b1n66fr",
           "code": "1000-01",
           "name": "เงินสด",
           "type": "CASH",
@@ -1050,7 +1050,7 @@
           "pinned": true
         },
         {
-          "id": "cmwwxkfc600s56ekzrzcbi5q9",
+          "id": "cmxn9ogca00s5xskzzws0g9f8",
           "code": "1010-01",
           "name": "กสิกรไทย ออมทรัพย์",
           "type": "BANK",
@@ -1059,7 +1059,7 @@
           "pinned": true
         },
         {
-          "id": "cmwwxkfta012c6ekzsgf3u1jp",
+          "id": "cmxn9ogrg012cxskzlu3yc8wf",
           "code": "1020-01",
           "name": "พร้อมเพย์",
           "type": "E_WALLET",
@@ -1068,7 +1068,7 @@
           "pinned": true
         },
         {
-          "id": "cmwwxkg4y01946ekzglh2t7fx",
+          "id": "cmxn9oh140194xskz3r69v0az",
           "code": "1030-01",
           "name": "เงินสดย่อย",
           "type": "PETTY_CASH",
@@ -1141,229 +1141,229 @@
     },
     "topCustomers": [
       {
-        "contactId": "cmwwxk9nd00cc6ekzq1ikur3b",
+        "contactId": "cmxn9obhc00ccxskzswuam5gn",
         "name": "โรงแรมสิมิลันวิว",
         "docCount": 2,
         "amount": 16400000
       },
       {
-        "contactId": "cmwwxk9ps00cf6ekzpkvmjujy",
+        "contactId": "cmxn9objo00cfxskzvgljlc6q",
         "name": "โรงเรียนสอนดำน้ำ บลูโอเชียน",
         "docCount": 2,
         "amount": 11000000
       },
       {
-        "contactId": "cmwwxka9o00d36ekzecpaa6e2",
+        "contactId": "cmxn9oc2300d3xskzsc35d45o",
         "name": "บริษัท ซีสตาร์ รีสอร์ท จำกัด",
         "docCount": 3,
         "amount": 9475000
       },
       {
-        "contactId": "cmwwxk9xa00co6ekzo3rgjgwe",
+        "contactId": "cmxn9obqn00coxskzjqmgsvg8",
         "name": "บริษัท ภูเก็ตดีปซี จำกัด",
         "docCount": 3,
         "amount": 6989000
       },
       {
-        "contactId": "cmwwxkav400dr6ekzljsti6bb",
+        "contactId": "cmxn9ocl400drxskzmncqt267",
         "name": "ปิยธิดา อินสุ่ม",
         "docCount": 3,
         "amount": 6885000
       },
       {
-        "contactId": "cmwwxkbyl00f06ekzgl27k87c",
+        "contactId": "cmxn9odlr00f0xskz26z01tav",
         "name": "บริษัท เจ็ตสกี ภูเก็ต จำกัด",
         "docCount": 1,
         "amount": 6300000
       },
       {
-        "contactId": "cmwwxk9ks00c96ekzf8x0dwoa",
+        "contactId": "cmxn9obey00c9xskzm9cgt70x",
         "name": "บริษัท อันดามัน ทราเวล จำกัด",
         "docCount": 2,
         "amount": 5970000
       },
       {
-        "contactId": "cmwwxkbdp00ec6ekzquc2u2uw",
+        "contactId": "cmxn9od2w00ecxskz348ha2n4",
         "name": "บริษัท พีพี ไอส์แลนด์ ทัวร์ จำกัด",
         "docCount": 1,
         "amount": 5600000
       },
       {
-        "contactId": "cmwwxkbo100eo6ekzpos3os27",
+        "contactId": "cmxn9odce00eoxskzg4lteqqt",
         "name": "บริษัท เดอะเรฟ ไดฟ์วิ่ง จำกัด",
         "docCount": 1,
         "amount": 4750000
       },
       {
-        "contactId": "cmwwxkak700df6ekz5kiwt4q9",
+        "contactId": "cmxn9ocbe00dfxskznftxa52m",
         "name": "บริษัท ไดฟ์มาสเตอร์ เอเชีย จำกัด",
         "docCount": 2,
         "amount": 4600000
       },
       {
-        "contactId": "cmwwxk9um00cl6ekzpwcbi06w",
+        "contactId": "cmxn9oboc00clxskzc9bg2htv",
         "name": "คุณอรทัย พงษ์ไพบูลย์",
         "docCount": 2,
         "amount": 4600000
       },
       {
-        "contactId": "cmwwxkb2q00e06ekzpakdoxfr",
+        "contactId": "cmxn9ocsc00e0xskze874dtx2",
         "name": "บริษัท สยามซีสปอร์ต จำกัด",
         "docCount": 1,
         "amount": 4200000
       },
       {
-        "contactId": "cmwwxkbqk00er6ekzljabiy14",
+        "contactId": "cmxn9odeo00erxskzle4o8z5g",
         "name": "คุณปรีชา หาญกล้า",
         "docCount": 1,
         "amount": 4200000
       },
       {
-        "contactId": "cmwwxk9zs00cr6ekzq4rwvt5r",
+        "contactId": "cmxn9obsz00crxskzmgfxnv6g",
         "name": "บจก. อันดามัน ทราเวล",
         "docCount": 2,
         "amount": 3950000
       },
       {
-        "contactId": "cmwwxkc4c00f66ekzugs5kdzy",
+        "contactId": "cmxn9odqn00f6xskzq902ihsj",
         "name": "บริษัท ซันเซ็ท ครูซ จำกัด",
         "docCount": 1,
         "amount": 3850000
       },
       {
-        "contactId": "cmwwxkaxp00du6ekzh4pd2t3k",
+        "contactId": "cmxn9ocnh00duxskzkstcgdhk",
         "name": "บริษัท โอเชียนบลู ทัวร์ จำกัด",
         "docCount": 1,
         "amount": 3500000
       },
       {
-        "contactId": "cmwwxkc1800f36ekzffad5rdu",
+        "contactId": "cmxn9odoa00f3xskzmaqdkymp",
         "name": "คุณเอกชัย ตั้งใจ",
         "docCount": 1,
         "amount": 3450000
       },
       {
-        "contactId": "cmwwxkbiu00ei6ekzs6b44ru7",
+        "contactId": "cmxn9od7t00eixskz9cqgz5mu",
         "name": "บริษัท ทริปดีดี จำกัด",
         "docCount": 1,
         "amount": 3150000
       },
       {
-        "contactId": "cmwwxkbgf00ef6ekzq0qnt163",
+        "contactId": "cmxn9od5f00efxskzt0byijv2",
         "name": "คุณวิชัย มั่นคง",
         "docCount": 1,
         "amount": 3120000
       },
       {
-        "contactId": "cmwwxkaex00d96ekzuour16pv",
+        "contactId": "cmxn9oc6t00d9xskze42o5pe9",
         "name": "บริษัท เกาะพีพี แอดเวนเจอร์ จำกัด",
         "docCount": 2,
         "amount": 3030000
       },
       {
-        "contactId": "cmwwxkc9b00fc6ekz2441zszb",
+        "contactId": "cmxn9odvh00fcxskzwiaghcce",
         "name": "บริษัท ลันตา ไดฟ์ จำกัด",
         "docCount": 1,
         "amount": 2950000
       },
       {
-        "contactId": "cmwwxka4w00cx6ekzavn0560m",
+        "contactId": "cmxn9obxk00cxxskzmqqp5mgg",
         "name": "คุณสมชาย ใจดี",
         "docCount": 3,
         "amount": 2900000
       },
       {
-        "contactId": "cmwwxkbvt00ex6ekzchwfmq43",
+        "contactId": "cmxn9odjc00exxskzq3xv8oyn",
         "name": "คุณสุดารัตน์ พูนทรัพย์",
         "docCount": 1,
         "amount": 2880000
       },
       {
-        "contactId": "cmwwxkb8d00e66ekzpcw3vhyy",
+        "contactId": "cmxn9ocxn00e6xskzj90q5b8i",
         "name": "โรงแรมกมลาเบย์",
         "docCount": 1,
         "amount": 2800000
       },
       {
-        "contactId": "cmwwxkb0700dx6ekzr5dyy9v1",
+        "contactId": "cmxn9ocpr00dxxskz4aifizwr",
         "name": "คุณศิริพร ทองดี",
         "docCount": 1,
         "amount": 2550000
       },
       {
-        "contactId": "cmwwxk9s700ci6ekzp8pnhfh6",
+        "contactId": "cmxn9obm000cixskztqq0a63o",
         "name": "คุณณัฐพล รุ่งเรือง",
         "docCount": 1,
         "amount": 2490000
       },
       {
-        "contactId": "cmwwxkbb100e96ekzxc4es6qu",
+        "contactId": "cmxn9od0e00e9xskzu9k00qz0",
         "name": "คุณจิราพร สุขสมบูรณ์",
         "docCount": 1,
         "amount": 2450000
       },
       {
-        "contactId": "cmwwxkbsx00eu6ekzx5maah1i",
+        "contactId": "cmxn9odh200euxskzslrj5wsh",
         "name": "โรงแรมในหานวิลล่า",
         "docCount": 1,
         "amount": 2450000
       },
       {
-        "contactId": "cmwwxkc6l00f96ekzdrkf991h",
+        "contactId": "cmxn9odt000f9xskzbfun0yvd",
         "name": "คุณรัตนา แก้วใส",
         "docCount": 1,
         "amount": 2036000
       },
       {
-        "contactId": "cmwwxkahg00dc6ekz42j77mbz",
+        "contactId": "cmxn9oc9200dcxskzsk4nty9j",
         "name": "คุณพิมพ์ชนก วัฒนสุข",
         "docCount": 2,
         "amount": 1920000
       },
       {
-        "contactId": "cmwwxkb5s00e36ekzhq5inb4i",
+        "contactId": "cmxn9ocv000e3xskzmikhvpey",
         "name": "คุณอนุชา รักษ์ทะเล",
         "docCount": 1,
         "amount": 1890000
       },
       {
-        "contactId": "cmwwxka2800cu6ekzf3he9ec9",
+        "contactId": "cmxn9obv600cuxskznjjo2i6k",
         "name": "ห้างหุ้นส่วนจำกัด ป่าตองมารีน",
         "docCount": 1,
         "amount": 1800000
       },
       {
-        "contactId": "cmwwxkapp00dl6ekzbrj87vgf",
+        "contactId": "cmxn9ocgg00dlxskzpfrsd6vg",
         "name": "โรงแรมกะตะบีชรีสอร์ท",
         "docCount": 1,
         "amount": 1650000
       },
       {
-        "contactId": "cmwwxkblf00el6ekzqhasl3h3",
+        "contactId": "cmxn9oda300elxskzxwud82vb",
         "name": "คุณนภัสสร อินทรีย์",
         "docCount": 1,
         "amount": 1560000
       },
       {
-        "contactId": "cmwwxkamo00di6ekznouoo57e",
+        "contactId": "cmxn9ocdu00dixskzeodtpusx",
         "name": "คุณธนกร เจริญพร",
         "docCount": 1,
         "amount": 1250000
       },
       {
-        "contactId": "cmwwxkasc00do6ekzj28kkvf6",
+        "contactId": "cmxn9ociv00doxskzkxvfhh4m",
         "name": "คุณเมธาวี บุญมาก",
         "docCount": 1,
         "amount": 890000
       },
       {
-        "contactId": "cmwwxkacf00d66ekztfj9tvwm",
+        "contactId": "cmxn9oc4e00d6xskz4nod6exw",
         "name": "คุณกิตติพงษ์ แสงทอง",
         "docCount": 1,
         "amount": 750000
       },
       {
-        "contactId": "cmwwxka7b00d06ekzarltnjud",
+        "contactId": "cmxn9obzt00d0xskznckpoxvc",
         "name": "คุณวราภรณ์ ศรีสุวรรณ",
         "docCount": 1,
         "amount": 480000
@@ -1377,79 +1377,79 @@
     ],
     "topVendors": [
       {
-        "contactId": "cmwwxkcns00fo6ekzudr18ov6",
+        "contactId": "cmxn9oe7e00foxskzjf3m0fmt",
         "name": "บริษัท สยามแก๊ส อินดัสทรี จำกัด",
         "docCount": 2,
         "amount": 5900000
       },
       {
-        "contactId": "cmwwxkcw700fx6ekz3oujpgcb",
+        "contactId": "cmxn9oeet00fxxskzjrfnn5um",
         "name": "บริษัท ภูเก็ตปิโตรเลียม จำกัด",
         "docCount": 2,
         "amount": 5675000
       },
       {
-        "contactId": "cmwwxkcyn00g06ekzrhqxy5iq",
+        "contactId": "cmxn9oeh500g0xskzbz9fqd8w",
         "name": "บริษัท ครัวทะเลใต้ เคเทอริ่ง จำกัด",
         "docCount": 2,
         "amount": 4150000
       },
       {
-        "contactId": "cmwwxkctu00fu6ekzjjyq9l79",
+        "contactId": "cmxn9oec400fuxskzykj7ztkh",
         "name": "อู่ต่อเรือ ป่าตองมารีนเซอร์วิส",
         "docCount": 2,
         "amount": 4000000
       },
       {
-        "contactId": "cmwwxkcr600fr6ekz46sgsiir",
+        "contactId": "cmxn9oe9p00frxskzxhre1px7",
         "name": "บริษัท อควาเทค อุปกรณ์ดำน้ำ จำกัด",
         "docCount": 1,
         "amount": 3250000
       },
       {
-        "contactId": "cmwwxkd3x00g66ekzky5h5qei",
+        "contactId": "cmxn9oelo00g6xskz58wo7ybf",
         "name": "บริษัท เซฟตี้เฟิร์ส อุปกรณ์นิรภัย จำกัด",
         "docCount": 3,
         "amount": 2870000
       },
       {
-        "contactId": "cmwwxkd9700gc6ekzmp8u40i2",
+        "contactId": "cmxn9oeqg00gcxskzd9vnajb4",
         "name": "การไฟฟ้าส่วนภูมิภาค จ.ภูเก็ต",
         "docCount": 1,
         "amount": 2850000
       },
       {
-        "contactId": "cmwwxkdz400h06ekzearjivcs",
+        "contactId": "cmxn9of9i00h0xskz8tczycbr",
         "name": "บริษัท ประกันภัยทะเลไทย จำกัด",
         "docCount": 1,
         "amount": 2400000
       },
       {
-        "contactId": "cmwwxkdek00gi6ekzaopu3585",
+        "contactId": "cmxn9oev000gixskzo1xpeqcs",
         "name": "บริษัท ขนส่งภูเก็ตเอ็กซ์เพรส จำกัด",
         "docCount": 1,
         "amount": 2100000
       },
       {
-        "contactId": "cmwwxke1m00h36ekz6mtybxlp",
+        "contactId": "cmxn9ofc500h3xskzohpdnjd7",
         "name": "บริษัท ออกซิเจนพลัส จำกัด",
         "docCount": 1,
         "amount": 2000000
       },
       {
-        "contactId": "cmwwxkd1400g36ekzir1yrhfw",
+        "contactId": "cmxn9oeje00g3xskzqsj911tk",
         "name": "ห้างหุ้นส่วนจำกัด อันดามันซัพพลาย",
         "docCount": 1,
         "amount": 1850000
       },
       {
-        "contactId": "cmwwxkdwl00gx6ekz59p0c94k",
+        "contactId": "cmxn9of6r00gxxskz7h4ekgck",
         "name": "คุณสมบัติ ช่างซ่อมเรือ",
         "docCount": 1,
         "amount": 856000
       },
       {
-        "contactId": "cmwwxkdpa00gr6ekzeoxbaeoy",
+        "contactId": "cmxn9of1z00grxskzaeere4wt",
         "name": "สำนักงานบัญชี ภูเก็ตแอคเคาท์",
         "docCount": 1,
         "amount": 535000
@@ -1697,7 +1697,7 @@
         "amount": 831776
       },
       {
-        "productId": "cmwwxk7jc004t6ekzdwwqqlpp",
+        "productId": "cmxn9o9hr004txskzlyr4qmha",
         "name": "ถังอากาศ 12 ลิตร",
         "qty": 1,
         "amount": 780000
@@ -1715,7 +1715,7 @@
         "amount": 700000
       },
       {
-        "productId": "cmwwxk7cr004l6ekzdq0oiy71",
+        "productId": "cmxn9o9c1004lxskzsy9eundj",
         "name": "หน้ากากดำน้ำ Aqualung",
         "qty": 2,
         "amount": 570000
@@ -1808,44 +1808,44 @@
     },
     "recent": [
       {
-        "id": "cmwwxkiye01tx6ekzch2k7wf1",
+        "id": "cmxn9ojag01txxskz9hhtr0uj",
         "docNo": "IV-2026-09-0001",
-        "updatedAt": "2026-11-26T02:27:15.724Z"
+        "updatedAt": "2026-12-14T12:48:14.230Z"
       },
       {
-        "id": "cmwwxmbsa0e6n6ekz4jgl6hz4",
+        "id": "cmxn9q8yw0e6nxskzpwykx5sa",
         "docNo": "IV-2026-09-0023",
-        "updatedAt": "2026-11-26T02:27:12.497Z"
+        "updatedAt": "2026-12-14T12:48:11.422Z"
       },
       {
-        "id": "cmwwxmajc0dsn6ekzys38snv5",
+        "id": "cmxn9q7qf0dsnxskz8zu7h5tt",
         "docNo": "WHT-2026-09-0002",
-        "updatedAt": "2026-11-26T02:27:10.110Z"
+        "updatedAt": "2026-12-14T12:48:09.081Z"
       },
       {
-        "id": "cmwwxm9wc0dlp6ekzdv6h7l0i",
+        "id": "cmxn9q7400dlpxskzzjrxw23c",
         "docNo": "EX-2026-09-0007",
-        "updatedAt": "2026-11-26T02:27:09.672Z"
+        "updatedAt": "2026-12-14T12:48:08.613Z"
       },
       {
-        "id": "cmwwxm8zc0dep6ekzj0vfz5al",
+        "id": "cmxn9q6cv0depxskz1m7x9qpx",
         "docNo": "EX-2026-09-0006",
-        "updatedAt": "2026-11-26T02:27:08.642Z"
+        "updatedAt": "2026-12-14T12:48:07.657Z"
       },
       {
-        "id": "cmwwxm9rr0dln6ekz4q23svts",
+        "id": "cmxn9q6za0dlnxskz4vrrep20",
         "docNo": "WHT-2026-09-0001",
-        "updatedAt": "2026-11-26T02:27:08.458Z"
+        "updatedAt": "2026-12-14T12:48:07.584Z"
       },
       {
-        "id": "cmwwxm84k0d7p6ekzps0jw3zs",
+        "id": "cmxn9q5ln0d7pxskzctkzbypd",
         "docNo": "EX-2026-08-0004",
-        "updatedAt": "2026-11-26T02:27:07.451Z"
+        "updatedAt": "2026-12-14T12:48:06.678Z"
       },
       {
-        "id": "cmwwxm8u40den6ekz9layzckq",
+        "id": "cmxn9q68g0denxskzieuyuojt",
         "docNo": "WHT-2026-08-0001",
-        "updatedAt": "2026-11-26T02:27:07.357Z"
+        "updatedAt": "2026-12-14T12:48:06.611Z"
       }
     ],
     "calendar": {
@@ -2116,31 +2116,31 @@
       },
       "tracked": [
         {
-          "contactId": "cmwwxk9ps00cf6ekzpkvmjujy",
+          "contactId": "cmxn9objo00cfxskzvgljlc6q",
           "name": "โรงเรียนสอนดำน้ำ บลูโอเชียน",
           "outstanding": 8000000,
           "count": 2
         },
         {
-          "contactId": "cmwwxk9nd00cc6ekzq1ikur3b",
+          "contactId": "cmxn9obhc00ccxskzswuam5gn",
           "name": "โรงแรมสิมิลันวิว",
           "outstanding": 6225000,
           "count": 1
         },
         {
-          "contactId": "cmwwxk9ks00c96ekzf8x0dwoa",
+          "contactId": "cmxn9obey00c9xskzm9cgt70x",
           "name": "บริษัท อันดามัน ทราเวล จำกัด",
           "outstanding": 5970000,
           "count": 2
         },
         {
-          "contactId": "cmwwxkav400dr6ekzljsti6bb",
+          "contactId": "cmxn9ocl400drxskzmncqt267",
           "name": "ปิยธิดา อินสุ่ม",
           "outstanding": 5820000,
           "count": 2
         },
         {
-          "contactId": "cmwwxk9um00cl6ekzpwcbi06w",
+          "contactId": "cmxn9oboc00clxskzc9bg2htv",
           "name": "คุณอรทัย พงษ์ไพบูลย์",
           "outstanding": 4600000,
           "count": 2
@@ -2276,31 +2276,31 @@
       },
       "tracked": [
         {
-          "contactId": "cmwwxkcns00fo6ekzudr18ov6",
+          "contactId": "cmxn9oe7e00foxskzjf3m0fmt",
           "name": "บริษัท สยามแก๊ส อินดัสทรี จำกัด",
           "outstanding": 5900000,
           "count": 2
         },
         {
-          "contactId": "cmwwxkctu00fu6ekzjjyq9l79",
+          "contactId": "cmxn9oec400fuxskzykj7ztkh",
           "name": "อู่ต่อเรือ ป่าตองมารีนเซอร์วิส",
           "outstanding": 4000000,
           "count": 2
         },
         {
-          "contactId": "cmwwxkcr600fr6ekz46sgsiir",
+          "contactId": "cmxn9oe9p00frxskzxhre1px7",
           "name": "บริษัท อควาเทค อุปกรณ์ดำน้ำ จำกัด",
           "outstanding": 3250000,
           "count": 1
         },
         {
-          "contactId": "cmwwxkcw700fx6ekz3oujpgcb",
+          "contactId": "cmxn9oeet00fxxskzjrfnn5um",
           "name": "บริษัท ภูเก็ตปิโตรเลียม จำกัด",
           "outstanding": 2475000,
           "count": 1
         },
         {
-          "contactId": "cmwwxkcyn00g06ekzrhqxy5iq",
+          "contactId": "cmxn9oeh500g0xskzbz9fqd8w",
           "name": "บริษัท ครัวทะเลใต้ เคเทอริ่ง จำกัด",
           "outstanding": 2200000,
           "count": 1
@@ -2313,61 +2313,61 @@
     "returningCustomers": 13,
     "topCustomersByPurchases": [
       {
-        "contactId": "cmwwxk9nd00cc6ekzq1ikur3b",
+        "contactId": "cmxn9obhc00ccxskzswuam5gn",
         "name": "โรงแรมสิมิลันวิว",
         "amountSatang": 16400000,
         "count": 2
       },
       {
-        "contactId": "cmwwxka9o00d36ekzecpaa6e2",
+        "contactId": "cmxn9oc2300d3xskzsc35d45o",
         "name": "บริษัท ซีสตาร์ รีสอร์ท จำกัด",
         "amountSatang": 11975000,
         "count": 4
       },
       {
-        "contactId": "cmwwxk9ps00cf6ekzpkvmjujy",
+        "contactId": "cmxn9objo00cfxskzvgljlc6q",
         "name": "โรงเรียนสอนดำน้ำ บลูโอเชียน",
         "amountSatang": 11000000,
         "count": 2
       },
       {
-        "contactId": "cmwwxk9xa00co6ekzo3rgjgwe",
+        "contactId": "cmxn9obqn00coxskzjqmgsvg8",
         "name": "บริษัท ภูเก็ตดีปซี จำกัด",
         "amountSatang": 8989000,
         "count": 4
       },
       {
-        "contactId": "cmwwxkav400dr6ekzljsti6bb",
+        "contactId": "cmxn9ocl400drxskzmncqt267",
         "name": "ปิยธิดา อินสุ่ม",
         "amountSatang": 6885000,
         "count": 3
       },
       {
-        "contactId": "cmwwxkbyl00f06ekzgl27k87c",
+        "contactId": "cmxn9odlr00f0xskz26z01tav",
         "name": "บริษัท เจ็ตสกี ภูเก็ต จำกัด",
         "amountSatang": 6300000,
         "count": 1
       },
       {
-        "contactId": "cmwwxk9ks00c96ekzf8x0dwoa",
+        "contactId": "cmxn9obey00c9xskzm9cgt70x",
         "name": "บริษัท อันดามัน ทราเวล จำกัด",
         "amountSatang": 5970000,
         "count": 2
       },
       {
-        "contactId": "cmwwxkbdp00ec6ekzquc2u2uw",
+        "contactId": "cmxn9od2w00ecxskz348ha2n4",
         "name": "บริษัท พีพี ไอส์แลนด์ ทัวร์ จำกัด",
         "amountSatang": 5600000,
         "count": 1
       },
       {
-        "contactId": "cmwwxkbo100eo6ekzpos3os27",
+        "contactId": "cmxn9odce00eoxskzg4lteqqt",
         "name": "บริษัท เดอะเรฟ ไดฟ์วิ่ง จำกัด",
         "amountSatang": 4750000,
         "count": 1
       },
       {
-        "contactId": "cmwwxk9um00cl6ekzpwcbi06w",
+        "contactId": "cmxn9oboc00clxskzc9bg2htv",
         "name": "คุณอรทัย พงษ์ไพบูลย์",
         "amountSatang": 4600000,
         "count": 2
@@ -2375,106 +2375,106 @@
     ],
     "topOutstanding": [
       {
-        "contactId": "cmwwxk9ps00cf6ekzpkvmjujy",
+        "contactId": "cmxn9objo00cfxskzvgljlc6q",
         "name": "โรงเรียนสอนดำน้ำ บลูโอเชียน",
         "amountSatang": 8000000
       },
       {
-        "contactId": "cmwwxk9nd00cc6ekzq1ikur3b",
+        "contactId": "cmxn9obhc00ccxskzswuam5gn",
         "name": "โรงแรมสิมิลันวิว",
         "amountSatang": 6225000
       },
       {
-        "contactId": "cmwwxk9ks00c96ekzf8x0dwoa",
+        "contactId": "cmxn9obey00c9xskzm9cgt70x",
         "name": "บริษัท อันดามัน ทราเวล จำกัด",
         "amountSatang": 5970000
       },
       {
-        "contactId": "cmwwxkav400dr6ekzljsti6bb",
+        "contactId": "cmxn9ocl400drxskzmncqt267",
         "name": "ปิยธิดา อินสุ่ม",
         "amountSatang": 5820000
       },
       {
-        "contactId": "cmwwxk9um00cl6ekzpwcbi06w",
+        "contactId": "cmxn9oboc00clxskzc9bg2htv",
         "name": "คุณอรทัย พงษ์ไพบูลย์",
         "amountSatang": 4600000
       },
       {
-        "contactId": "cmwwxka9o00d36ekzecpaa6e2",
+        "contactId": "cmxn9oc2300d3xskzsc35d45o",
         "name": "บริษัท ซีสตาร์ รีสอร์ท จำกัด",
         "amountSatang": 3500000
       },
       {
-        "contactId": "cmwwxkaex00d96ekzuour16pv",
+        "contactId": "cmxn9oc6t00d9xskze42o5pe9",
         "name": "บริษัท เกาะพีพี แอดเวนเจอร์ จำกัด",
         "amountSatang": 3030000
       },
       {
-        "contactId": "cmwwxk9s700ci6ekzp8pnhfh6",
+        "contactId": "cmxn9obm000cixskztqq0a63o",
         "name": "คุณณัฐพล รุ่งเรือง",
         "amountSatang": 2490000
       },
       {
-        "contactId": "cmwwxkak700df6ekz5kiwt4q9",
+        "contactId": "cmxn9ocbe00dfxskznftxa52m",
         "name": "บริษัท ไดฟ์มาสเตอร์ เอเชีย จำกัด",
         "amountSatang": 2200000
       },
       {
-        "contactId": "cmwwxkahg00dc6ekz42j77mbz",
+        "contactId": "cmxn9oc9200dcxskzsk4nty9j",
         "name": "คุณพิมพ์ชนก วัฒนสุข",
         "amountSatang": 1920000
       }
     ],
     "topVendorsByPayments": [
       {
-        "contactId": "cmwwxkcw700fx6ekz3oujpgcb",
+        "contactId": "cmxn9oeet00fxxskzjrfnn5um",
         "name": "บริษัท ภูเก็ตปิโตรเลียม จำกัด",
         "amountSatang": 3200000
       },
       {
-        "contactId": "cmwwxkd9700gc6ekzmp8u40i2",
+        "contactId": "cmxn9oeqg00gcxskzd9vnajb4",
         "name": "การไฟฟ้าส่วนภูมิภาค จ.ภูเก็ต",
         "amountSatang": 2850000
       },
       {
-        "contactId": "cmwwxkdz400h06ekzearjivcs",
+        "contactId": "cmxn9of9i00h0xskz8tczycbr",
         "name": "บริษัท ประกันภัยทะเลไทย จำกัด",
         "amountSatang": 2400000
       },
       {
-        "contactId": "cmwwxkdek00gi6ekzaopu3585",
+        "contactId": "cmxn9oev000gixskzo1xpeqcs",
         "name": "บริษัท ขนส่งภูเก็ตเอ็กซ์เพรส จำกัด",
         "amountSatang": 2100000
       },
       {
-        "contactId": "cmwwxke1m00h36ekz6mtybxlp",
+        "contactId": "cmxn9ofc500h3xskzohpdnjd7",
         "name": "บริษัท ออกซิเจนพลัส จำกัด",
         "amountSatang": 2000000
       },
       {
-        "contactId": "cmwwxkcyn00g06ekzrhqxy5iq",
+        "contactId": "cmxn9oeh500g0xskzbz9fqd8w",
         "name": "บริษัท ครัวทะเลใต้ เคเทอริ่ง จำกัด",
         "amountSatang": 1950000
       },
       {
-        "contactId": "cmwwxkd3x00g66ekzky5h5qei",
+        "contactId": "cmxn9oelo00g6xskz58wo7ybf",
         "name": "บริษัท เซฟตี้เฟิร์ส อุปกรณ์นิรภัย จำกัด",
         "amountSatang": 1040000
       },
       {
-        "contactId": "cmwwxkdwl00gx6ekz59p0c94k",
+        "contactId": "cmxn9of6r00gxxskz7h4ekgck",
         "name": "คุณสมบัติ ช่างซ่อมเรือ",
         "amountSatang": 832000
       },
       {
-        "contactId": "cmwwxkdpa00gr6ekzeoxbaeoy",
+        "contactId": "cmxn9of1z00grxskzaeere4wt",
         "name": "สำนักงานบัญชี ภูเก็ตแอคเคาท์",
         "amountSatang": 520000
       }
     ]
   },
   "contactProfile": {
-    "contactId": "cmwwxkav400dr6ekzljsti6bb",
+    "contactId": "cmxn9ocl400drxskzmncqt267",
     "code": "C00019",
     "name": "ปิยธิดา อินสุ่ม",
     "kind": "CUSTOMER",
@@ -2501,9 +2501,9 @@
     "docsCount": 3,
     "filesCount": 0,
     "recentDocIds": [
-      "cmwwxkno802sz6ekzhp6875vp",
-      "cmwwxm2ip0clm6ekznsn63qdb",
-      "cmwwxkgsy01fx6ekz3ig4afou"
+      "cmxn9on3u02szxskzvcscfkkf",
+      "cmxn9q0ak0clmxskzvz7wmd71",
+      "cmxn9ohgi01fxxskz99w9rv3w"
     ],
     "recentDocNos": [
       "IV-2026-09-0011",
@@ -2514,7 +2514,7 @@
   "mergeDuplicate": {
     "taxId": "3000000000000",
     "primary": {
-      "id": "cmwwxk9ks00c96ekzf8x0dwoa",
+      "id": "cmxn9obey00c9xskzm9cgt70x",
       "code": "C00001",
       "name": "บริษัท อันดามัน ทราเวล จำกัด",
       "branchCode": "00000",
@@ -2525,7 +2525,7 @@
       "recurringRules": 0
     },
     "secondary": {
-      "id": "cmwwxk9zs00cr6ekzq4rwvt5r",
+      "id": "cmxn9obsz00crxskzmgfxnv6g",
       "code": "C00007",
       "name": "บจก. อันดามัน ทราเวล",
       "branchCode": "00002",
