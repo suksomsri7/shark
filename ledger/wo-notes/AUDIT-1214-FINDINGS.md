@@ -93,6 +93,11 @@ branch `wip/acc-audit-1214` (= session/account-fix + origin/main f81145106) · �
 - S-L2 ✅ a707c4fc2 — transferId ของร้าน/สมุดอื่น = ปฏิเสธ · ข้อสอบ security S-L2.*
 - S-L4 ✅ a707c4fc2 — advisory lock ต่อ (สมุด, งวด): ลงบัญชี=แชร์ · ปิดงวด=เดี่ยว · ข้อสอบ journal T9.13–14
 - S-L6 ✅ a707c4fc2 — 🔴 migration `20270115100000_acc_payment_idem_per_tenant` (สลับ unique index เท่านั้น · ซ้อมบนฐาน QC ผ่าน) · ข้อสอบ security S-L6.*
+- G2 ✅ c51c848fc — ค้างชำระ (หัวเอกสาร + คอลัมน์รายการ) หักใบลดหนี้ที่ยังมีผล (`docOutstandingOf` · `creditNoteTotal`) · งบ query เท่าเดิม · ข้อสอบ detail P7.1–2
+- G3 ✅ c51c848fc — ใบเสร็จที่แปลงจากใบแจ้งหนี้ออกได้เมื่อเงินรับครอบยอดใบเสร็จทั้งหมด (ล็อกใบแจ้งหนี้) · อนุมัติใบเสร็จ = บันทึกรับเงินก่อนแล้วออก · ข้อสอบ detail P7.3–8 (P2 แก้ให้รับเงินก่อน = ORACLE-EDIT)
+- G6 ✅ c51c848fc — ใบยกเลิก: ค้าง 0 · ไทม์ไลน์จบ "ยกเลิกแล้ว" ไม่ติ๊กชำระ · ยกเลิกใบแจ้งหนี้ ⇒ ใบเสร็จที่แปลงจากใบนั้นยกเลิกตาม · ข้อสอบ detail P3.8 (ORACLE-EDIT) · P7.9–13
+- B06 ⛔ ไม่แก้ (ตามคำสั่ง) — ไม่ใช่ด่านหาย: `permissions-matrix.ts` ออกแบบให้ "รายจ่าย · ดู" ใช้สิทธิ์ `account.doc.view` ตัวเดียวกับ "รายรับ · ดู" (resolveCells: รายจ่ายยืม "ดู" ของรายรับ) ⇒ บทบาท "พนักงานขาย" ของ seed (รายรับ ดู+สร้าง) ได้ doc.view ⇒ /expense /po /recurring เปิดได้ตามแบบ · ถ้าต้องแยก = ต้องเพิ่มสิทธิ์ดูรายจ่ายใหม่ (เจ้าของตัดสิน)
+- G8b ✅ c51c848fc — `dashHomeVisibility`: เงินคงเหลือ/เงินอยู่ไหน = account.finance.manage · กราฟรายรับ-รายจ่าย/กำไร + โดนัท = account.report.view · ลูกหนี้/เจ้าหนี้ = doc.view · แตะ UI `account/page.tsx` + `ui.tsx` (ห่อเงื่อนไข 5 จุด) · ข้อสอบ home P10.*
 
 ## พบเพิ่มระหว่างแก้ (ผู้ลงมือ L1 · ยังไม่แก้ — นอกขอบเขต)
 - ยกเลิก "การชำระ" ของใบแจ้งหนี้ ไม่ยกเลิกใบเสร็จที่ "แปลง" จากใบแจ้งหนี้ (ไม่มี sourcePaymentId) — ใบเสร็จค้าง "ชำระแล้ว" ทั้งที่เงินถูกยกเลิก จนกว่าจะยกเลิกใบแจ้งหนี้ (G6 แก้เฉพาะตอนยกเลิกใบแจ้งหนี้) · `service.ts unwindPaymentInTx` ยกเลิกเฉพาะใบเสร็จ sourcePaymentId
@@ -102,3 +107,9 @@ branch `wip/acc-audit-1214` (= session/account-fix + origin/main f81145106) · �
 - `gl.closePeriod` ใช้ $transaction ค่าเริ่ม (5 วิ) — ตอนนี้รอ lock ของรายการที่กำลังลง (S-L4) ถ้ารอเกิน 5 วิจะโยน P2028 แทน `{ok:false}`
 - คีย์ API บัญชี: ยังไม่ตรวจซ้ำทุกคำขอว่าผู้ออกคีย์ยังมีสิทธิ์ครอบ (CRM ทำ — "คีย์ตายตามสิทธิ์ผู้ออก") · S-M5 แก้ตอนออก/หมุนเท่านั้น
 - ระหว่างรันชุดทดสอบ ผู้ลงมือ UI กดหน้าจอบนสมุด QC เดียวกัน (16:39Z "ทดสอบ G5") ⇒ `qc-acc-v2-journal` T1.1–1.3 (นับใบสำคัญของสมุด QC) และ `qc-acc-v2-perf` (หยิบใบแจ้งหนี้ล่าสุดของสมุด QC) เพี้ยนตามข้อมูล — ต้อง reseed ก่อนอ่านผลสองชุดนี้
+- ใบกำกับภาษีที่ "แปลงจากใบเสร็จ" (RE→TX · sourceDocId = ใบเสร็จ) ไม่ถูกยกเลิกเมื่อใบเสร็จถูกยกเลิกตามใบแจ้งหนี้ (G6) — `voidDocument` ยกเลิกใบกำกับเฉพาะที่ sourceDocId = ใบแจ้งหนี้
+
+## ผลรอบสุดท้าย ผู้ลงมือ L1 (c51c848fc · 14 ธ.ค. 18:29–19:58Z)
+- typecheck ไม่ใช้แคช 0 error `/tmp/shark-acc-qc/audit1214/exec1/typecheck-final.log` · build `next build --webpack` rc=0 `exec1/build-final.log` · เซิร์ฟเวอร์ 3216 สตาร์ตใหม่ด้วย build นี้
+- ชุดเต็ม (reseed ก่อนรัน · รายชื่อเดียวกับ runall.sh 193 ชุด) `exec1/SUMMARY-final.txt`: 185 rc=0 · ไม่เขียว = attachments · inputvat (F1 G2 G3 ปฏิทิน) · mobile J3 · schema drift (ดัชนีหอพัก) · visual t4b/t5b/t7a/t7b รอบแรก rc=2 (ต้อง KEEP) แล้วผ่านในรอบ vis · qc-ai-actions/analyst/growth ของ main — ตรงฐานเดิมทุกตัว
+- migration ใหม่ 1 ตัว `20270115100000_acc_payment_idem_per_tenant` deploy บนฐาน QC แล้ว
