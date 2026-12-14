@@ -89,3 +89,16 @@ DONE (commit f8907e7ca + commit ถัดมา: HelpTip แตะ/ลิงก�
 - หน้าตัวกรองช่วงเดือนของ /ledger กลับด้าน (from>to) ยังไม่ได้แก้ (แก้เฉพาะแถบรายงาน ReportToolbar)
 - เมนูแอป (NavDrawer/⌘K QuickCreate) ยังไม่กรองตามสิทธิ์ (กรองเฉพาะแถบแท็บของ layout + หน้าหลัก)
 ไม่ทำ: G14 (ไม่พบซ้ำ — ใส่ตัวต่อคิวบันทึกกันซ้ำไว้เฉย ๆ), G17 "เพิ่มเข้ากลุ่มบนมือถือ"
+
+## ผู้ตรวจอิสระ รอบ 1 ของสายหน้าจอ (อ่าน f8907e7ca 84c2c86b5) → รอบแก้เดียว "UR"
+- UR1 (ต้องแก้) `ProductPicker.tsx:77-80` onBlur ปิดรายการก่อน click ถึงตัวเลือกบน Safari/WebKit (iPad/iOS) และ Firefox-mac → เลือกสินค้าไม่ได้ · ใส่ onMouseDown preventDefault ที่ listbox หรือปิดช้าแล้วดู activeElement
+- UR2 (ต้องแก้ · ผู้คุมเห็นในภาพ U2-after-m.png) `globals.css:263` กฎ `html[data-in-app] [data-fab-clear]` ตัดความกว้างทั้งแถบ ~84px → แถวยอดเงิน `DocTotals.tsx:184-195` ไม่มี gap/nowrap ("จำนวนเงินทั้งสิ้น฿0.00") · ปุ่มอนุมัติ `DocEditorV2.tsx:1664-1686` ตัดสองบรรทัด · ปุ่ม L (62px · bottom 18 · right 20) ทับเฉพาะแถบล่างสุด → เว้นเฉพาะแถบปุ่มล่างสุด · แถวยอดเงิน gap + nowrap · ปุ่ม nowrap/truncate
+- UR3 (ต้องแก้) ที่ยังอยู่ใต้ปุ่ม L: ท้าย `Modal.tsx:104` `SlideOver.tsx:92` (รับชำระ · ผู้ติดต่อ · โอนเงิน · JV · แผ่นตัวกรอง) · `ConfirmDialog` แผ่นล่างมือถือ · `ContactProfilePanel.tsx:845` · (`GroupDocEditor.tsx:325` `AdjustWizardStep1.tsx:347` ใช้ pr-20 ตายตัว)
+- UR4 `DocEditorV2.tsx:550-580` setBusyKind ใน async startTransition ไม่แสดงผลบน React 19 (ป้าย "กำลังอนุมัติ…" ไม่ขึ้น · ตัวกัน busyKind เป็นเท็จเสมอ · หลัง router.push ปุ่มกลับมากดได้ระหว่างรอ 3–6 วิ) → ตั้งสถานะก่อน startTransition + ปิดปุ่มจนเปลี่ยนหน้า
+- UR5 `ListFilters.tsx:83-113` + `DocListPage.tsx:230` auto-submit ทิ้ง `docType`/`sort` (`/po?docType=ASSET_PURCHASE_ORDER` · `/asset-buy?docType=…` กลายเป็นรายการผิดชนิด) · ช่อง date ส่งทุกตัวอักษร → ส่งตอน blur
+- UR6 `DocFlashErr.tsx:13` ลิงก์ไปยกเลิกการชำระจับเฉพาะข้อความฝั่งรายรับ (ฝั่งจ่าย "มีการจ่ายค้างอยู่" `expense.ts:1702`) · เป้า `#pay-void-entry` ไม่มีเมื่อชำระบางส่วน (`DocDetailPage.tsx:1051/1056`)
+- UR7 `SendMenu.tsx:121-127` ข้อความคัดลอกลิงก์ยาว whitespace-nowrap หลุดจอซ้ายที่ 412
+- UR8 เมนูที่ยังไม่กรองตามสิทธิ์: `QuickCreate.tsx:75` · `DashCreateMenu` (`ui.tsx`) · ลิงก์ tax/calendar หน้าหลัก · breadcrumb · ตัวสร้างลิงก์เอกสารที่ยังเป็น `/docs/<type>/<id>` สำหรับรายจ่าย/WHT_CERT: `QuickCreate.tsx:166` `audit/page.tsx:23` `calendar/links.ts:93` `journal-v2.ts:338,771` → ใช้ตัวสร้างลิงก์กลางตัวเดียว · ลิงก์ "#" บนหน้าหลักยังกดได้
+- UR9 `RowActions.tsx:200-212` `DocMoreMenu.tsx:116-128` ConfirmDialog ไม่ได้ portal (ติด stacking context ของแถบ sticky z-20) · ไม่มีโฟกัสเริ่มต้น/Escape/กักโฟกัส
+- ค้างจากรอบแรก: U6 แถบขั้นใบเสนอราคายกเลิกยังขึ้น "ปฏิเสธแล้ว" · B07 แถบ "เดบิต ≠ เครดิต" ค้างจน blur · B08 บรรทัดว่างเริ่มต้นกันการบันทึก · B09 /ledger · U13 รายการสินค้า/ผู้ติดต่อ · G14 Enter = submit + ร่างเปล่าเมื่อเลือกผู้ติดต่อ · G16 ไม่เลือกช่องทางยังบันทึกเป็นเงินสด · G17 สินค้าที่เก็บแล้วยังมี เบิก/รับเข้าคลัง + เพิ่มเข้ากลุ่มบนมือถือ · G8 ลิงก์ระบบแชท 500 · การ์ดบรรทัดมือถือไม่รองรับคีย์บอร์ด · U4 ยังไม่ตรวจสิทธิ์เข้าระบบคลัง
+- U12/G12 (ยังไม่มีใครรับ) เลขที่เอกสารหลายรูปแบบ: EXP-0001 · EX-2026-12-0001 · INV-2612-0001 · IV-2026-09-0001 · QO-2026-00001 → หาที่มา (seed หรือค่าเริ่มต้นในโค้ด)
