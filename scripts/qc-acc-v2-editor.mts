@@ -657,6 +657,33 @@ try {
   console.log("\n[cleanup] ลบ test data เรียบร้อย");
 }
 
+// ═════════ audit 1214 รอบแก้ UR — UR4 (React 19 transition) · B08 บรรทัดว่าง · G16 ช่องทางรับเงิน ═════════
+{
+  console.log("\nUR (audit 1214) ปุ่มบันทึก/อนุมัติ · บรรทัดว่าง · ช่องทางรับเงิน:");
+  const src = readFileSync(join(ROOT, "src/components/account-v2/DocEditorV2.tsx"), "utf8");
+  const approveFn = src.slice(src.indexOf("const approve = (next: ApproveNext)"), src.indexOf("const payLabel"));
+  const saveGo = src.slice(src.indexOf("const saveDraftAndGo"), src.indexOf("const saveFavorite"));
+  assert("UR4 อนุมัติ: ตั้ง busy (urgent) ก่อน startTransition — ป้าย 'กำลังอนุมัติ…' ขึ้นทันที", /beginBusy\("approve"\)[\s\S]*startTransition\(/.test(approveFn) && approveFn.indexOf("beginBusy") < approveFn.indexOf("startTransition("));
+  assert("UR4 บันทึกร่าง: ตั้ง busy ก่อน startTransition", saveGo.indexOf('beginBusy("save")') >= 0 && saveGo.indexOf('beginBusy("save")') < saveGo.indexOf("startTransition("));
+  assert("UR4 ตัวกันกดซ้ำเป็น ref (ไม่อ่าน state เก่าใน closure)", src.includes("const busyRef = useRef") && /if \(busyRef\.current\) return false/.test(src) && !/if \(busyKind\) return/.test(src));
+  assert("UR4 router.push หลัง await ห่อ startTransition อีกชั้น (isPending ค้างจนเปลี่ยนหน้าเสร็จ)", /startTransition\(\(\) => \{\s*router\.push/.test(saveGo) && /startTransition\(\(\) => \{\s*router\.push/.test(src.slice(src.indexOf("const approveInner"), src.indexOf("const approve = (next"))));
+  assert("UR4 อนุมัติเรียก server action ในขอบเขต transition (ไม่ใช่ requestSubmit ของฟอร์มแยก)", src.includes("await approveDocAction(fd)") && !/\.requestSubmit\(\)/.test(src) && !src.includes("approveFormRef"));
+  assert("UR4 ไม่ปลด busy ใน finally เมื่อกำลังเปลี่ยนหน้า · ปลดเมื่อ transition จบ", /if \(!navigating\) endBusy\(\)/.test(approveFn) && /sawPendingRef\.current && busyRef\.current\) endBusy\(\)/.test(src));
+  assert("UR4 ระหว่าง busy ปุ่มทั้งแถบ (มือถือ+เดสก์ท็อป) ถูกล็อก (inert)", (src.match(/inert=\{busyKind !== null\}/g) ?? []).length === 2);
+  const types = await import("@/components/account-v2/doc-editor-types");
+  const blank = types.newLineDraft(700);
+  eq("B08 isBlankLine: บรรทัดใหม่ที่ยังไม่แตะ = ว่าง", types.isBlankLine(blank), true);
+  eq("B08 isBlankLine: มีชื่อ = ไม่ว่าง", types.isBlankLine({ ...blank, name: "ค่าบริการ" }), false);
+  eq("B08 isBlankLine: มีราคา = ไม่ว่าง (ยังต้องเตือนให้กรอกชื่อ)", types.isBlankLine({ ...blank, unitPriceSatang: 100 }), false);
+  assert("B08 ตรวจ/ส่งบันทึกเฉพาะบรรทัดที่ไม่ว่าง (ทุกบรรทัดว่าง = ยังบังคับกรอก)", src.includes("const filledLines = useMemo") && src.includes("lines: filledLines.map(") && /f\.length > 0 \? f : value\.lines/.test(src));
+  const panel = readFileSync(join(ROOT, "src/components/account-v2/PaymentPanel.tsx"), "utf8");
+  const section = readFileSync(join(ROOT, "src/components/account-v2/PaymentSection.tsx"), "utf8");
+  assert("G16 แผงรับชำระไม่ตั้งช่องทางให้เอง (newPayBox(..., null, …))", /newPayBox\(today, d\.outstanding, null,/.test(panel) && !/channels\[0\]\?\.id/.test(panel));
+  assert("G16 บันทึกโดยไม่เลือกช่องทาง = ไม่ส่ง + ข้อความข้างปุ่ม", /!b\.financeAccountId\)/.test(panel) && panel.includes("ก่อนบันทึก") && panel.includes('data-testid="pay-error-foot"'));
+  assert("G16 เพิ่มครั้งที่ชำระ ไม่เดาช่องทางแรก", !/channels\[0\]\?\.id/.test(section) && !section.includes("จะบันทึกเป็นเงินสด"));
+  assert("G16 ใบเสร็จ (ฟอร์ม): ไม่ตั้งช่องทางให้เอง + ตรวจก่อนอนุมัติ", !/paymentChannels\[0\]\?\.id/.test(src) && src.includes("ก่อนอนุมัติ`;"));
+}
+
 console.log(`\n===== สรุป: ผ่าน ${passed} · ไม่ผ่าน ${findings.length} =====`);
 if (findings.length > 0) console.log(findings.map((f) => "  • " + f).join("\n"));
 console.log(findings.length === 0 ? "🎉 WO 1.3 ผ่านทั้งหมด\n" : "⚠️ มีข้อไม่ผ่าน\n");

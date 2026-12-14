@@ -29,8 +29,12 @@ export default async function LedgerPage({
 
   // ช่วงเวลา default = เดือนปัจจุบัน (เวลาไทย)
   const now = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Bangkok" }).format(new Date());
-  const from = sp.from || `${now.slice(0, 7)}-01`;
-  const to = sp.to || now;
+  const rawFrom = sp.from || `${now.slice(0, 7)}-01`;
+  const rawTo = sp.to || now;
+  // B09 (audit 1214): ช่วงวันที่กลับด้าน (ตั้งแต่ > ถึง) เดิมรับเงียบ ๆ ได้ตารางว่าง → สลับให้ + บอกผู้ใช้ (เหมือนแถบรายงาน ReportToolbar)
+  const swapped = rawFrom > rawTo;
+  const from = swapped ? rawTo : rawFrom;
+  const to = swapped ? rawFrom : rawTo;
   // WO 6.2 (§11.3 drill-down): รายงานส่งมาเป็น "รหัสบัญชี" (แถวของ reports.ts มีแต่ code ไม่มี id)
   // — แปลงเป็น id ที่นี่ที่เดียว ไม่ต้อง fork ตรรกะรายงานเพื่อยัด id เพิ่ม
   const byCode = sp.code ? ledgers.find((l) => l.code === sp.code) : undefined;
@@ -96,6 +100,11 @@ export default async function LedgerPage({
         </div>
         <button className="btn btn-primary text-sm">แสดง</button>
       </form>
+      {swapped && (
+        <p role="status" className="text-sm text-[color:var(--color-muted)]" data-testid="ledger-range-swapped">
+          ช่วงวันที่กลับด้าน — แสดง {from} ถึง {to} ให้แทน
+        </p>
+      )}
 
       {/* ACC T4.2 ▸ ใบพิมพ์/ส่งออกบัญชีแยกประเภท (บัญชีนี้ หรือทุกบัญชีที่มียอด) · บัญชีย่อยลูกหนี้/เจ้าหนี้รายตัว ◂ */}
       <div className="flex flex-wrap gap-2 text-sm" data-testid="ledger-book-links">

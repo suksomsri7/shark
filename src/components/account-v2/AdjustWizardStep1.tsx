@@ -344,7 +344,8 @@ export function AdjustWizardStep1({
 
       {/* footer: มือถือ = แถวสรุป (บรรทัดเดียว ตัดคำ) เหนือแถวปุ่ม [ยกเลิก][ถัดไป flex-1] · เดสก์ท็อป = แถวเดียวเดิม
           `pr-20` กันปุ่มไปทับ orb AI ที่ลอยมุมขวาล่าง (`fixed bottom-4 right-4`) — เดสก์ท็อปไม่มี orb ทับ จึงคืน pr ปกติ */}
-      <div className="sticky bottom-0 z-20 border-t bg-[color:var(--color-surface)] py-3 pr-20 pl-4 md:px-4">
+      {/* UR3: ในแอป pr ตามปุ่มลอยของแอป (88px) แทน pr-20 ของ orb เว็บ (data-fab-bar · globals.css) */}
+      <div className="sticky bottom-0 z-20 border-t bg-[color:var(--color-surface)] py-3 pr-20 pl-4 md:px-4" data-fab-bar="">
         <div className="mb-2 truncate text-xs text-[color:var(--color-muted)] md:hidden" data-testid="wizard-summary-m">
           {summaryText}
         </div>

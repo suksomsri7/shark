@@ -411,8 +411,19 @@ export function DocLineTable({
           return (
             <div
               key={l.key}
-              className="cursor-pointer rounded-lg border p-3"
+              className="cursor-pointer rounded-lg border p-3 outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--color-accent)]"
               onClick={() => setEditingKey(l.key)} // B08: แตะการ์ด = เปิดแผ่นแก้ไขบรรทัด (เมนู ⋯ หยุด bubble ด้านล่าง)
+              // ค้างจากรอบแรก: การ์ดเปิดด้วยคีย์บอร์ดได้ (Tab ถึง + Enter/Space) — ปุ่มข้างในยังกดแยกได้ (เช็ค target)
+              role="button"
+              tabIndex={0}
+              aria-label={`แก้ไขรายการที่ ${i + 1}${l.name ? ` ${l.name}` : ""}`}
+              onKeyDown={(e) => {
+                if (e.target !== e.currentTarget) return;
+                if (e.key === "Enter" || e.key === " ") {
+                  e.preventDefault();
+                  setEditingKey(l.key);
+                }
+              }}
               style={
                 invalidKeys.has(l.key)
                   ? { background: "color-mix(in srgb, var(--color-danger) 6%, transparent)" }

@@ -55,6 +55,7 @@ export function DepositSettleDialog({
         <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 p-0 sm:items-center sm:p-4" onClick={() => setOpen(false)}>
           <div
             className="max-h-[90vh] w-full max-w-md overflow-y-auto rounded-t-2xl bg-[color:var(--color-surface)] p-5 shadow-lg sm:rounded-2xl"
+            data-fab-pad="" /* UR3: ในแอป ปุ่มท้ายแผ่นอยู่เหนือปุ่มลอย (globals.css) */
             onClick={(e) => e.stopPropagation()}
             data-testid={`${testId}-sheet`}
           >

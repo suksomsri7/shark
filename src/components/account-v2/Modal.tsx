@@ -100,8 +100,9 @@ export function Modal({
             ✕
           </button>
         </div>
-        <div className="flex-1 overflow-y-auto px-5 py-4">{children}</div>
-        {actions && <div className="flex justify-end gap-2 border-t px-5 py-4">{actions}</div>}
+        {/* UR3: ในแอป ท้ายแผงเว้นขวาให้ปุ่มลอย (data-fab-bar) · ไม่มีท้ายแผง = เนื้อหาเว้นล่างให้เลื่อนพ้นปุ่มลอยได้ (globals.css) */}
+        <div className="flex-1 overflow-y-auto px-5 py-4" {...(actions ? {} : { "data-fab-pad": "" })}>{children}</div>
+        {actions && <div className="flex flex-wrap justify-end gap-2 border-t px-5 py-4" data-fab-bar="">{actions}</div>}
       </div>
     </div>
   );

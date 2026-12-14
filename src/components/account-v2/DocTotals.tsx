@@ -179,15 +179,15 @@ export function MobileTotalsBar({ totals, onToggle, open }: { totals: Totals; on
       aria-expanded={open}
       className="flex w-full flex-col gap-0.5 border-t bg-[color:var(--color-surface)] px-4 py-2 text-left md:hidden"
       data-testid="totals-bar-m"
-      data-fab-clear
     >
-      <span className="flex items-center justify-between text-sm">
+      {/* UR2: แถบนี้เต็มความกว้างเสมอ (ปุ่มลอยของแอปอยู่ในแถบปุ่มล่างสุดที่สูงพอ — ไม่บีบแถบนี้) · ป้าย/ยอดมีช่องไฟ + ไม่ตัดบรรทัด */}
+      <span className="flex w-full items-center justify-between gap-3 whitespace-nowrap text-sm">
         <span className="text-[color:var(--color-muted)]">จำนวนเงินทั้งสิ้น</span>
         <span className="tabular-nums" data-testid="tot-grand-m">
           <MoneyText satang={totals.grandTotal} decimals />
         </span>
       </span>
-      <span className="flex items-center justify-between text-base font-semibold">
+      <span className="flex w-full items-center justify-between gap-3 whitespace-nowrap text-base font-semibold">
         <span>ยอดที่ต้องชำระ</span>
         <span className="flex items-center gap-1 tabular-nums" data-testid="tot-due-m">
           <MoneyText satang={totals.dueTotal} decimals />

@@ -3,7 +3,7 @@
 //   🔴 เป็นแค่ผิวหน้า — ด่านจริงยังอยู่ที่ `loadAccountSystem({can})` ของแต่ละหน้า (ไม่ได้แทนด่าน)
 import { ACCOUNT_PAGE_PERMISSIONS } from "./guard";
 import { accountCan } from "./access";
-import type { AccountNavGroup, AccountNavItem } from "./nav";
+import { ACCOUNT_NAV, type AccountNavGroup, type AccountNavItem } from "./nav";
 
 type Auth = Parameters<typeof accountCan>[0];
 
@@ -60,4 +60,34 @@ export function filterNavGroups(auth: Auth, base: string, groups: AccountNavGrou
     out.push({ ...g, items, href: canOpenAccountHref(auth, base, g.href) ? g.href : (first?.href ?? g.href) });
   }
   return out;
+}
+
+/** ลิงก์ที่เปิดได้ หรือ null (ผู้เรียกเรนเดอร์เป็นข้อความธรรมดา — ห้ามใช้ "#" ที่ยังกดได้) */
+export function allowedAccountHref(auth: Auth, base: string, href: string): string | null {
+  return canOpenAccountHref(auth, base, href) ? href : null;
+}
+
+/**
+ * UR8 — แหล่งเมนูกลางตัวเดียวที่รู้สิทธิ์ สำหรับทุกพื้นผิวนำทางของโมดูลบัญชี
+ *   (แถบแท็บ · ⌘K สร้างด่วน · breadcrumb · เมนู "+ สร้างเอกสาร" หน้าหลัก) — ทุกที่อ่านจากก้อนนี้ ไม่สร้าง ACCOUNT_NAV เอง
+ *   `all` = ชุดเต็ม (ใช้หา "ชื่อหน้า" ปัจจุบันเท่านั้น) · `groups` = เฉพาะที่เปิดได้ · `allowedHrefs` = ลิงก์หมวด/รายการที่เปิดได้
+ *   🔴 ผิวหน้าเท่านั้น — ด่านจริงคือ loadAccountSystem({can}) ของแต่ละหน้า
+ */
+export function accountNavFor(auth: Auth, base: string, vatRegistered: boolean) {
+  const all = ACCOUNT_NAV(base, vatRegistered);
+  const groups = filterNavGroups(auth, base, all);
+  const allowedHrefs: string[] = [];
+  for (const g of groups) {
+    allowedHrefs.push(g.href);
+    for (const it of g.items) if (it.status === "ready") allowedHrefs.push(it.href);
+  }
+  return { all, groups, allowedHrefs };
+}
+
+/** เมนู "+ สร้างเอกสาร" (หน้าหลัก) — ตัดชนิดที่ผู้ใช้เปิดฟอร์มสร้างไม่ได้ */
+export function filterCreateMenu<T extends { href: string }>(auth: Auth, base: string, menu: { revenue: T[]; expense: T[] }) {
+  return {
+    revenue: menu.revenue.filter((i) => canOpenAccountHref(auth, base, i.href)),
+    expense: menu.expense.filter((i) => canOpenAccountHref(auth, base, i.href)),
+  };
 }

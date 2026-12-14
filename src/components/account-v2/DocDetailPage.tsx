@@ -1047,7 +1047,8 @@ function PaymentsTab({
           </tbody>
         </table>
         {/* ACCOUNT-FIX B1 — ใบที่ชำระครบแล้วยังยกเลิกรายการชำระได้ (แผงเดียวกันแสดงประวัติ + ปุ่มยกเลิกต่อรายการ) */}
-        {!canPay && perm.voidPayment && data.payments.some((p) => !p.voidedAt && !p.derived) && !isGroupDocType(data.docType) && (
+        {/* UR6: ชำระบางส่วนก็ต้องมีทางยกเลิกรายการชำระ (เดิมแสดงเฉพาะใบที่ชำระครบ) — ลิงก์จากข้อความ ?err= ชี้มาที่นี่ */}
+        {hasVoidablePayment(data, perm) && (
           <div className="mt-3" id="pay-void-entry" data-testid="pay-void-entry">
             <PaymentPanel systemId={systemId} docId={data.id} triggerLabel="ยกเลิกรายการชำระ…" triggerClassName="btn btn-ghost text-sm" />
           </div>
@@ -1164,6 +1165,11 @@ function HeaderStat({ label, testId, danger, children }: { label: string; testId
       </div>
     </div>
   );
+}
+
+/** UR6 — หน้านี้มีปุ่ม "ยกเลิกรายการชำระ…" (#pay-void-entry) ไหม: มีสิทธิ์ยกเลิก + มีรายการชำระที่ยังไม่ยกเลิก (ไม่ใช่เอกสารกลุ่ม) */
+function hasVoidablePayment(data: { docType: AccountDocType; payments: { voidedAt: unknown; derived?: boolean }[] }, perm: { voidPayment?: boolean }): boolean {
+  return !!perm.voidPayment && data.payments.some((p) => !p.voidedAt && !p.derived) && !isGroupDocType(data.docType);
 }
 
 export async function DocDetailPage({
@@ -1321,7 +1327,7 @@ export async function DocDetailPage({
   return (
     <div className="flex max-w-4xl flex-col gap-5">
       {/* ACCOUNT-FIX B2 — searchParams ถอดรหัสมาแล้ว · ถอดซ้ำทำข้อความที่มี % โยน URIError (หน้าแตก) */}
-      {err && <DocFlashErr err={err} payVoidAnchors={["pay-void-entry", "pay-void-entry-pay"]} />}
+      {err && <DocFlashErr err={err} payVoidAnchor={hasVoidablePayment(data, perm) ? "pay-void-entry" : null} />}
       {msg && (
         <p className="text-sm font-medium" data-testid="doc-msg">
           {msg}

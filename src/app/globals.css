@@ -259,5 +259,16 @@ body {
 .cal-slide-l { animation: cal-in-l 0.22s ease-out; }
 @media (prefers-reduced-motion: reduce) { .cal-slide-r, .cal-slide-l { animation: none; } }
 
-/* U2 — ปุ่มลอย L ของแอป Lekaa (native · 62px + 20px ขอบขวา) ลอยทับแถบล่างแบบ sticky ของฟอร์ม → เว้นที่ด้านขวาของแถบ (เฉพาะในแอป) */
-html[data-in-app] [data-fab-clear] { padding-right: calc(1rem + 84px); }
+/* UR2/UR3 — ปุ่มลอยของแอป Lekaa (native · กว้าง 62px · ห่างขอบล่าง 18 · ขอบขวา 20) วาดทับ WebView ที่มุมขวาล่าง
+   กลไกเดียว: AppShell ติด `data-in-app` ที่ <html> เมื่อ UA มี "SharkApp" → ตัวแปรสองตัวมีค่า (นอกแอป = 0 ⇒ ไม่มีอะไรเปลี่ยน)
+     --fab-gutter = ระยะจากขอบขวาจอที่ต้องว่าง (20 + 62 + ช่องไฟ 6) · --fab-zone = ความสูงจากขอบล่างจอที่ปุ่มกินอยู่ (18 + 62 + 8)
+   ส่วนประกอบกลางติดแอตทริบิวต์เอง (ไม่ใส่ padding รายหน้า):
+     [data-fab-bar]          แถบปุ่ม/ท้ายแผงที่ชิดล่างจอ — เว้นขวาเท่าปุ่มลอย (ปุ่มเลื่อนมาซ้าย ไม่โดนบัง)
+     [data-fab-bar="base"]   แถบล่างสุดที่มีของอื่นซ้อนอยู่ด้านบน (เช่นแถบยอดของฟอร์ม) — เว้นขวา + สูงอย่างน้อยเท่าโซนปุ่มลอย
+                             ⇒ ปุ่มลอยอยู่ในแถบนี้ทั้งลูก แถบยอดด้านบนเต็มความกว้างได้ ไม่ต้องบีบ
+     [data-fab-pad]          แผ่น/รายการที่เลื่อนได้และชิดล่างจอ — เว้นล่างเท่าโซนปุ่มลอย ⇒ เลื่อนรายการสุดท้ายพ้นปุ่มได้เสมอ */
+:root { --fab-gutter: 0px; --fab-zone: 0px; }
+html[data-in-app] { --fab-gutter: 88px; --fab-zone: 88px; }
+html[data-in-app] [data-fab-bar] { padding-right: var(--fab-gutter); }
+html[data-in-app] [data-fab-bar="base"] { min-height: calc(var(--fab-zone) + env(safe-area-inset-bottom)); }
+html[data-in-app] [data-fab-pad] { padding-bottom: calc(var(--fab-zone) + env(safe-area-inset-bottom)); }

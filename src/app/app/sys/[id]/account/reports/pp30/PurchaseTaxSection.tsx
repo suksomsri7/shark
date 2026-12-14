@@ -8,11 +8,11 @@ import Link from "next/link";
 import type { AccountDocType } from "@prisma/client";
 import type { PurchaseTaxReport, PurchaseTaxRow } from "@/lib/modules/account/purchase-tax-report";
 import { buyerBranchLabelTh } from "@/lib/modules/account/sales-tax-shared";
-import { editorDetailPath } from "@/lib/modules/account/doc-editor-config";
 import { AccountIcon } from "@/components/account-v2/AccountIcon";
 import { LegalWarnings } from "@/components/account-v2/LegalWarnings";
 import { MoneyText } from "@/components/ui/MoneyText";
 import { TableWrap } from "../_shared";
+import { accountDocHref } from "@/lib/modules/account/doc-links";
 
 const thDate = (ymd: string) => {
   const [y, m, d] = ymd.split("-");
@@ -22,7 +22,7 @@ const cellCls = "px-2 py-1.5 align-top print:px-1 print:py-1";
 const money = (n: number) => (n / 100).toLocaleString("th-TH", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 function docHref(base: string, docType: string | null, docId: string | null): string | null {
-  return docType && docId ? editorDetailPath(base, docType as AccountDocType, docId) : null;
+  return docType && docId ? accountDocHref(base, docType as AccountDocType, docId) : null; // UR8: ตัวสร้างลิงก์เอกสารกลาง
 }
 
 function HeaderBox({ pt }: { pt: PurchaseTaxReport }) {

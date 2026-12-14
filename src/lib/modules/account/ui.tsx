@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { requireTenant } from "@/lib/core/context";
 import { accountCan } from "./access";
-import { canOpenAccountHref } from "./nav-access";
+import { canOpenAccountHref, allowedAccountHref, filterCreateMenu } from "./nav-access";
 import { DailyDigestCard } from "@/components/account-v2/DailyDigestCard"; // ACC T7.5 ◂
 import type { AccountDocStatus } from "@prisma/client";
 import { StatusChip } from "@/components/ui/StatusChip";
@@ -11,7 +11,6 @@ import { MoneyText } from "@/components/ui/MoneyText";
 import { formatBaht } from "@/lib/ui/money";
 import { formatDateTh } from "@/lib/ui/date";
 import { STATUS_LABEL, isOverdue } from "./service";
-import { EXP_ROUTE } from "./expense";
 import { loadDashboardHome, issuableDocTypes } from "./dashboard-home";
 import { pinFinanceWithUndoAction, pinLedgerWithUndoAction } from "./undo-stack";
 import { monthsToChartPoints, monthsToQuarters, prevPeriodKey, THAI_MONTH_SHORT, type ChartPoint } from "./dashboard-format";
@@ -27,6 +26,7 @@ import { DashSegToggle } from "@/components/account-v2/DashSegToggle";
 import { DashQuerySelect } from "@/components/account-v2/DashQuerySelect";
 import { DashPinModal } from "@/components/account-v2/DashPinModal";
 import { AccountIcon } from "@/components/account-v2/AccountIcon";
+import { accountDocHref } from "./doc-links";
 
 // โทนสีสถานะบัญชี: อยู่ระหว่างทาง=muted · สำเร็จ/มีผล=strong · เสีย/ยกเลิก=danger
 export function accountTone(status: string): "muted" | "strong" | "danger" {
@@ -59,14 +59,8 @@ export function StatusBadge({
   return <StatusChip value={status} map={STATUS_LABEL} toneOf={accountTone} />;
 }
 
-// route จริงของเอกสารแต่ละชนิด — ฝั่งรายรับ 8 ชนิดอยู่ใต้ docs/<docType>/<id> (generic list route)
-// ฝั่งรายจ่ายแยก slug ต่อชนิด (purchase/expense/po/asset-buy) — ทะเบียนกลาง EXP_ROUTE (expense.ts)
-const EXP_SLUG: Partial<Record<string, string>> = EXP_ROUTE;
-function docHref(base: string, docType: string, id: string): string {
-  if (docType === "WHT_CERT") return `${base}/wht/${id}/print`; // G7: ใบ 50 ทวิ ไม่มี /docs/WHT_CERT/<id> (เคย 404)
-  const slug = EXP_SLUG[docType];
-  return slug ? `${base}/${slug}/${id}` : `${base}/docs/${docType}/${id}`;
-}
+// UR8: ลิงก์เอกสารใช้ตัวสร้างกลาง accountDocHref (doc-links.ts) ตัวเดียวทั้งระบบ
+const docHref = accountDocHref;
 
 // ─────────────────────────────────────────────────────────────
 // AccountContent — หน้าหลัก V2 (WO 2.2) · อ้าง DESIGN-SPEC-V2 §4 (ลำดับบล็อก) + f1/f2/f11 (mockup)
@@ -88,10 +82,8 @@ export async function AccountContent({
   // U15/G8: ลิงก์บนหน้าหลักที่ผู้ใช้เปิดไม่ได้ (หน้า 404 ตามสิทธิ์) ไม่แสดง — ใช้ทะเบียนสิทธิ์เดียวกับด่านหน้า
   const viewer = await requireTenant();
   const can = (href: string) => canOpenAccountHref(viewer, base, href);
-  const dh = (docType: string, id: string) => {
-    const h = docHref(base, docType, id);
-    return can(h) ? h : "#";
-  };
+  // UR8: เปิดไม่ได้ = null → เรนเดอร์เป็นข้อความ (เดิมได้ "#" ที่ยังกดได้)
+  const dh = (docType: string, id: string) => allowedAccountHref(viewer, base, docHref(base, docType, id));
   const canDigest = accountCan(viewer, "account.report.view");
   const [home, ssrCollapsed, vatTh] = await Promise.all([
     loadDashboardHome({ tenantId, systemId }, searchParams, { base }),
@@ -160,7 +152,9 @@ export async function AccountContent({
       return { value: key, label: `${THAI_MONTH_SHORT[d.getUTCMonth()]} ${d.getUTCFullYear()}` };
     });
 
-  const createMenuBtn = <DashCreateMenu menu={home.createMenu} />;
+  // UR8: เมนูสร้างเอกสารแสดงเฉพาะชนิดที่ผู้ใช้เปิดฟอร์มสร้างได้ (แหล่งสิทธิ์เดียวกับแถบเมนู)
+  const createMenu = filterCreateMenu(viewer, base, home.createMenu);
+  const createMenuBtn = createMenu.revenue.length + createMenu.expense.length > 0 ? <DashCreateMenu menu={createMenu} /> : null;
 
   return (
     <section className="flex flex-col gap-4" data-testid="dash-home">
@@ -176,21 +170,28 @@ export async function AccountContent({
         </div>
       </div>
       <div className="lg:hidden">
-        <DashCreateMenu menu={home.createMenu} fullWidth testId="btn-create-doc-m" menuTestId="create-doc-menu-m" />
+        {createMenuBtn && <DashCreateMenu menu={createMenu} fullWidth testId="btn-create-doc-m" menuTestId="create-doc-menu-m" />}
       </div>
       <div className="lg:hidden">
         <DashCollapseToggle ssrCollapsed={ssrCollapsed} />
       </div>
 
       {/* ── เช็กลิสต์เริ่มต้น 5 ขั้น (§0.3 ข้อ 2) ── */}
-      {showChecklist && <DashChecklist checklist={home.checklist} helpHref={`${base}/help`} />}
+      {showChecklist && (
+        <DashChecklist
+          checklist={{ ...home.checklist, steps: home.checklist.steps.map((st) => ({ ...st, href: can(st.href) ? st.href : "" })) }}
+          helpHref={`${base}/help`}
+        />
+      )}
 
       {/* ── ACC T5.3 (เลน 2) ▸ ยอดขายใกล้/เกินเกณฑ์จด VAT — แสดงเฉพาะเมื่อมีเรื่องต้องบอก (ไม่บล็อก) ── */}
       {vatTh && (vatTh.status === "NEAR" || vatTh.status === "EXCEEDED") && (
         <section className="card flex flex-col gap-2 p-4" data-testid="dash-vat-threshold">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-base font-semibold">ยอดขายเทียบเกณฑ์จดทะเบียน VAT</h2>
-            <Link href={`${base}/tax/calendar`} className="text-sm underline" data-testid="dash-vat-threshold-link">ปฏิทินภาษีของร้าน</Link>
+            {can(`${base}/tax/calendar`) && (
+              <Link href={`${base}/tax/calendar`} className="text-sm underline" data-testid="dash-vat-threshold-link">ปฏิทินภาษีของร้าน</Link>
+            )}
           </div>
           <LegalWarnings warnings={vatTh.warnings.filter((w) => w.code === "VAT_REG_THRESHOLD_NEAR" || w.code === "VAT_REG_THRESHOLD_EXCEEDED")} testId="dash-vat-threshold-warnings" compact />
         </section>
@@ -511,9 +512,9 @@ export async function AccountContent({
                   return (
                     <tr key={r.id} className="border-t" data-testid={`recent-row-${r.id}`}>
                       <td className="py-2">
-                        <Link href={dh(r.docType, r.id)} style={{ color: "var(--color-accent)" }}>
+                        <MaybeLink href={dh(r.docType, r.id)} style={{ color: "var(--color-accent)" }}>
                           {r.docNo ?? "(ร่าง)"}
-                        </Link>
+                        </MaybeLink>
                       </td>
                       <td className="py-2 text-[color:var(--color-muted)]">{r.docTypeLabel}</td>
                       <td className="py-2">{r.contactName}</td>
@@ -533,7 +534,7 @@ export async function AccountContent({
               {s.recent.map((r) => {
                 const overdue = isOverdue({ status: r.status, dueDate: r.dueDate ? new Date(r.dueDate) : null, validUntil: r.validUntil ? new Date(r.validUntil) : null });
                 return (
-                  <Link key={r.id} href={dh(r.docType, r.id)} className="flex flex-col gap-0.5 rounded-lg border px-3 py-2 text-sm" data-testid={`recent-card-${r.id}`}>
+                  <MaybeLink key={r.id} block href={dh(r.docType, r.id)} className="flex flex-col gap-0.5 rounded-lg border px-3 py-2 text-sm" data-testid={`recent-card-${r.id}`}>
                     <div className="flex items-center justify-between gap-2">
                       <span style={{ color: "var(--color-accent)" }}>{r.docNo ?? "(ร่าง)"}</span>
                       <StatusBadge status={r.status} overdue={overdue} label={r.statusLabel !== STATUS_LABEL[r.status] ? r.statusLabel : null} />
@@ -542,7 +543,7 @@ export async function AccountContent({
                     <div className="tabular-nums">
                       <MoneyText satang={r.grandTotal} decimals />
                     </div>
-                  </Link>
+                  </MaybeLink>
                 );
               })}
             </div>
@@ -637,12 +638,12 @@ export async function AccountContent({
           {home.ledgerAccounts
             .filter((l) => l.pinned)
             .map((l) => (
-              <Link key={l.id} href={can(`${base}/ledger`) ? `${base}/ledger?account=${l.id}` : "#"} aria-disabled={!can(`${base}/ledger`)} data-testid={`pinned-ledger-card-${l.id}`} className="flex items-center gap-3 rounded-lg border px-3.5 py-3 hover:bg-[color:var(--color-surface-2)]">
+              <MaybeLink key={l.id} block href={can(`${base}/ledger`) ? `${base}/ledger?account=${l.id}` : null} data-testid={`pinned-ledger-card-${l.id}`} className="flex items-center gap-3 rounded-lg border px-3.5 py-3 hover:bg-[color:var(--color-surface-2)]">
                 <div className="min-w-0 flex-1">
                   <div className="truncate text-sm font-medium">{l.name}</div>
                   <div className="text-xs text-[color:var(--color-muted)]">{l.code}</div>
                 </div>
-              </Link>
+              </MaybeLink>
             ))}
         </div>
       </details>
@@ -760,4 +761,14 @@ export function buildUrl(
   }
   const qs = p.toString();
   return qs ? `${pathname}?${qs}` : pathname;
+}
+
+/** UR8 — ลิงก์ที่ผู้ใช้อาจเปิดไม่ได้: href = null ⇒ เรนเดอร์เป็นกล่องธรรมดา (ไม่มี "#" ที่ยังกดได้) · block = การ์ด (div) */
+function MaybeLink({ href, children, block, ...rest }: { href: string | null; children: React.ReactNode; block?: boolean; className?: string; style?: React.CSSProperties; "data-testid"?: string }) {
+  if (!href) return block ? <div {...rest}>{children}</div> : <span {...rest}>{children}</span>;
+  return (
+    <Link href={href} {...rest}>
+      {children}
+    </Link>
+  );
 }

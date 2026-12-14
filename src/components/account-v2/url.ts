@@ -28,6 +28,22 @@ export function buildHref(pathname: string, current: QueryLike, patch: Record<st
   return qs ? `${pathname}?${qs}` : pathname;
 }
 
+/** UR5 — ชื่อช่องที่ฟอร์มตัวกรอง (ListFilters) ส่งเอง · อยู่ที่นี่ (ไม่ใช่ใน ListFilters ซึ่งเป็น "use client")
+ *  เพราะหน้า server import ค่าคงที่จากไฟล์ client ได้แค่ client reference ไม่ใช่ค่าจริง */
+export const LIST_FILTER_FIELDS = ["preset", "from", "to", "contactId", "q", "tags", "creator", "amountMin", "amountMax"] as const;
+
+/** UR5 — พารามิเตอร์ปัจจุบันที่ "ไม่ใช่" คีย์ใน `drop` (ค่าแรกของคีย์ที่มีหลายค่า) — ใช้ส่งต่อเป็น hidden field ของฟอร์ม GET
+ *  (ฟอร์ม GET ส่งเฉพาะช่องในฟอร์ม ⇒ docType/sort/dir/size หายถ้าไม่ส่งต่อ) */
+export function carryOverParams(current: QueryLike, drop: readonly string[]): Record<string, string> {
+  const p = toParams(current);
+  const out: Record<string, string> = {};
+  for (const [k, v] of p) {
+    if (drop.includes(k) || k in out || v === "") continue;
+    out[k] = v;
+  }
+  return out;
+}
+
 /** ลิงก์แท็บสถานะ — เปลี่ยน ?tab= แล้วรีเซ็ตหน้ากลับ 1 เสมอ (เปลี่ยนแท็บ = ชุดข้อมูลใหม่) */
 export function buildTabHref(pathname: string, current: QueryLike, tabKey: string): string {
   return buildHref(pathname, current, { tab: tabKey, page: undefined });

@@ -8,7 +8,7 @@ import { DocTable, type DocColumn } from "./DocTable";
 import { RowActions, type RowActionItem, type RowActionsDangerItem } from "./RowActions";
 import { CreateSection } from "./CreateSection";
 import { PrintButton } from "./PrintButton";
-import type { QueryLike } from "./url";
+import { buildHref, carryOverParams, LIST_FILTER_FIELDS, type QueryLike } from "./url";
 import type { DocTableSelectionAction } from "./DocTableInteractive";
 
 // หน้ารายการเอกสารมาตรฐาน V2 (DESIGN-SPEC-V2.md §1, §3, §5.1 · mockup f3-invoice-list.png +
@@ -226,8 +226,10 @@ export function DocListPage<T extends { id: string }>({
         action={pathname}
         value={filters}
         contacts={contacts}
-        resetHref={pathname}
-        hiddenFields={{ tab: activeTab }}
+        // UR5: ส่งต่อพารามิเตอร์ที่ไม่ใช่ตัวกรอง (docType/sort/dir/size …) — ฟอร์ม GET ส่งเฉพาะช่องในฟอร์ม
+        //   เดิม /po?docType=ASSET_PURCHASE_ORDER กรองแล้วกลายเป็นรายการชนิดอื่น · คืนค่าเริ่มต้นก็คงชนิดเอกสารไว้
+        resetHref={buildHref(pathname, carryOverParams(searchParams, [...LIST_FILTER_FIELDS, "page"]), {})}
+        hiddenFields={{ ...carryOverParams(searchParams, [...LIST_FILTER_FIELDS, "page", "tab"]), tab: activeTab }}
         testId={`${testId}-filters`}
       />
 
@@ -288,7 +290,8 @@ export function DocListPage<T extends { id: string }>({
       {!createLabel && createForm && <div id="new">{createForm}</div>}
 
       {/* U13: เว้นท้ายหน้าให้ FAB — แถวสุดท้าย (ป้ายสถานะขวา) เลื่อนพ้นปุ่ม + ไม่ถูกทับ */}
-      {createLabel && <div aria-hidden className="h-28 md:hidden" />}
+      {/*   UR/U13: สูงเท่าขอบบนของ FAB (bottom-24 + h-14 = 152px) — h-28 เดิมยังให้แถวท้ายจมใต้ปุ่มได้ */}
+      {createLabel && <div aria-hidden className="h-40 md:hidden" data-testid="fab-spacer" />}
 
       {/* FAB ดำลอยมุมล่างขวา (มือถือเท่านั้น) — เหนือ orb AI (AiDock: fixed bottom-4 right-4 h-10 w-10) */}
       {createLabel &&

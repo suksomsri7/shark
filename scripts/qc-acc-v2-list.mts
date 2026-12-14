@@ -199,6 +199,20 @@ if (existsSync(expectedPath)) {
   bad("L9/L10 ทดสอบ page bounds + sort ด้วยข้อมูลจริง", "ไม่พบเฉลย acc-v2-expected.json — ข้าม (นับเป็นตก ไม่ใช่ข้าม)");
 }
 
+// ═══════════════ UR5 (audit 1214) — ฟอร์มตัวกรองส่งต่อพารามิเตอร์ที่ไม่ใช่ตัวกรอง (docType/sort/dir/size) ═══════════════
+{
+  console.log("\nUR5 ตัวกรองไม่ทิ้ง docType/sort:");
+  const urlMod = await import("@/components/account-v2/url");
+  const lf = readFileSync(join(process.cwd(), "src/components/account-v2/ListFilters.tsx"), "utf8");
+  const dlp = readFileSync(join(process.cwd(), "src/components/account-v2/DocListPage.tsx"), "utf8");
+  const fields = ["preset", "from", "to", "contactId", "q", "tags", "creator", "amountMin", "amountMax"];
+  const carried = urlMod.carryOverParams({ docType: "ASSET_PURCHASE_ORDER", sort: "date", dir: "asc", size: "50", q: "x", preset: "this_year", page: "3", tab: "draft" }, [...fields, "page", "tab"]);
+  eq("UR5 carryOverParams เก็บ docType/sort/dir/size · ตัดช่องตัวกรอง/page/tab", JSON.stringify(carried), JSON.stringify({ docType: "ASSET_PURCHASE_ORDER", sort: "date", dir: "asc", size: "50" }));
+  eq("UR5 carryOverParams รับ URLSearchParams + ค่าว่างไม่ส่ง", JSON.stringify(urlMod.carryOverParams(new URLSearchParams("docType=PURCHASE_TAX_INVOICE&q=&sort="), fields)), JSON.stringify({ docType: "PURCHASE_TAX_INVOICE" }));
+  assert("UR5 DocListPage ส่ง hiddenFields จาก carryOverParams + ใช้ชุดชื่อช่องเดียวกับฟอร์ม (LIST_FILTER_FIELDS)", dlp.includes("carryOverParams(searchParams, [...LIST_FILTER_FIELDS") && JSON.stringify(urlMod.LIST_FILTER_FIELDS) === JSON.stringify(fields) && !lf.includes("export const LIST_FILTER_FIELDS"));
+  assert("UR5 ช่องวันที่ส่งตอน blur (ไม่ใช่ทุกตัวอักษร)", /name="from"[^>]*onBlur=\{autoSubmitIfChanged\}/.test(lf) && /name="to"[^>]*onBlur=\{autoSubmitIfChanged\}/.test(lf) && !/type="date"[^>]*onChange=\{autoSubmit\}/.test(lf));
+}
+
 console.log(`\n===== QC WO 1.1 =====`);
 console.log(`${findings.length === 0 ? "✅ ผ่านทั้งหมด" : `❌ ตก ${findings.length}`} — ${passed + findings.length} เช็ก`);
 process.exit(findings.length === 0 ? 0 : 1);

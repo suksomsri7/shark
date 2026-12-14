@@ -58,7 +58,8 @@ export function PaymentPanel({
         setData(d);
         if (d && focusNew) {
           const today = new Date().toISOString().slice(0, 10);
-          setBoxes([newPayBox(today, d.outstanding, d.channels[0]?.id ?? null, d.whtSuggest, d.wht)]);
+          // G16: ไม่เลือกช่องทางให้เอง — ผู้ใช้ต้องเลือก (เดิมตั้งช่องแรก/ว่าง แล้ว server บันทึกเป็นเงินสดโดยไม่มีใครเลือก)
+          setBoxes([newPayBox(today, d.outstanding, null, d.whtSuggest, d.wht)]);
           keyRef.current = `pay-${docId}-${Date.now()}`;
         }
       }),
@@ -91,6 +92,12 @@ export function PaymentPanel({
       const rows = boxes.filter((b) => boxTieOff(b) > 0);
       if (rows.length === 0) {
         setError("กรุณากรอกจำนวนเงินอย่างน้อย 1 ครั้ง");
+        return;
+      }
+      // G16: ต้องเลือกช่องทางเองทุกครั้งที่มียอด — ข้อความขึ้นข้างปุ่มบันทึก (pay-error-foot) + ที่หัวแผง
+      const noChannel = boxes.findIndex((b) => boxTieOff(b) > 0 && !b.financeAccountId);
+      if (noChannel >= 0) {
+        setError(`เลือกช่องทางรับ/จ่ายเงินของครั้งที่ ${noChannel + 1} ก่อนบันทึก`);
         return;
       }
       const res = await recordPaymentsAction(

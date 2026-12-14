@@ -434,6 +434,86 @@ if (!up || !E) {
       chk("U9.3", "มือถือ: ซอร์สมีตัวเลือกอัตรา WHT ต่อบรรทัด (line-m-edit-wht-rate)", src("src/components/account-v2/DocLineTable.tsx").includes('data-testid="line-m-edit-wht-rate"') && mob.status === 200);
       await mob.page.close();
     }
+
+    // ═════ U10 — audit 1214 รอบแก้ UR (อ่านอย่างเดียว: ไม่ส่งฟอร์มที่บันทึก) ═════
+    {
+      // UR1: ลำดับเหตุการณ์แบบ WebKit (Safari/iPad) — ปุ่มตัวเลือกไม่รับโฟกัส ⇒ ช่องค้นหา blur (relatedTarget=null) ก่อน click
+      const pk = await open(`${ACC}/docs/INVOICE/new`, 1440);
+      const page = pk.page;
+      const inp = '[data-testid="line-0-product-input"], [data-testid^="line-0"] input[placeholder*="สินค้า"]';
+      await page.waitForSelector(inp, { timeout: 15_000 });
+      await page.click(inp);
+      await page.type(inp, "", { delay: 0 });
+      await page.waitForSelector('[role="listbox"] [role="option"]', { timeout: 10_000 }).catch(() => null);
+      const r = await page.evaluate(async (sel: string) => {
+        const input = document.querySelector(sel) as HTMLInputElement | null;
+        const opt = document.querySelector('[role="listbox"] [role="option"]') as HTMLElement | null;
+        if (!input || !opt) return { ok: false, why: "no input/option" };
+        const name = opt.querySelector("span span")?.textContent?.trim() ?? "";
+        opt.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+        opt.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }));
+        // WebKit: ปุ่มไม่รับโฟกัส → input เสียโฟกัสโดยไม่มี relatedTarget
+        input.dispatchEvent(new FocusEvent("blur", { relatedTarget: null }));
+        input.dispatchEvent(new FocusEvent("focusout", { bubbles: true, relatedTarget: null }));
+        await new Promise((res) => setTimeout(res, 50));
+        const stillThere = document.contains(opt);
+        opt.dispatchEvent(new PointerEvent("pointerup", { bubbles: true }));
+        opt.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
+        opt.click();
+        await new Promise((res) => setTimeout(res, 300));
+        return { ok: true, name, stillThere, value: input.value, listOpen: !!document.querySelector('[role="listbox"]') };
+      }, inp);
+      chk("U10.1", "UR1 ProductPicker: ลำดับ WebKit (mousedown → blur ไม่มี relatedTarget → click) เลือกสินค้าได้ + รายการปิดหลังเลือก", !!r.ok && !!r.stillThere && !!r.name && r.value === r.name && !r.listOpen, r);
+      await page.close();
+
+      // UR9: กล่องยืนยันยกเลิกเอกสาร — อยู่ใต้ <body> (ไม่ติดแถบ sticky) · โฟกัสเริ่มที่ช่องเหตุผล · Esc ปิด
+      if (ivOpen) {
+        const dp = await open(`${ACC}/docs/INVOICE/${ivOpen.id}`, 412);
+        await dp.page.click('[data-testid="doc-more-actions"] button');
+        await sleep(400);
+        await dp.page.click('[data-testid="doc-more-actions-danger-trigger"]');
+        await sleep(500);
+        const d = await dp.page.evaluate(() => {
+          const sh = document.querySelector('[data-testid="doc-more-actions-danger-sheet"]');
+          return { open: !!sh, portaled: !!sh && sh.closest("[data-testid='doc-more-actions']") === null && sh.parentElement?.parentElement === document.body, focus: (document.activeElement as HTMLElement | null)?.getAttribute("data-testid") ?? document.activeElement?.tagName };
+        });
+        await dp.page.keyboard.press("Escape");
+        await sleep(300);
+        const closed = await dp.page.evaluate(() => !document.querySelector('[data-testid="doc-more-actions-danger-sheet"]'));
+        chk("U10.2", "UR9 กล่องยืนยันยกเลิก: portal ใต้ body · โฟกัสเริ่มที่ช่องเหตุผล · Esc ปิด", d.open && d.portaled && d.focus === "doc-more-actions-danger-reason" && closed, { ...d, closed });
+        await dp.page.close();
+      }
+
+      // UR5: เปลี่ยนตัวกรองบนหน้าที่มี ?docType= แล้ว docType ไม่หาย
+      const fp = await open(`${ACC}/po?docType=ASSET_PURCHASE_ORDER&sort=date&dir=asc`, 1440);
+      await fp.page.select('[data-testid$="-filters"] select[name="preset"]', "this_quarter").catch(() => null);
+      await sleep(2500);
+      const u = fp.page.url();
+      chk("U10.3", "UR5 ตัวกรองบน /po?docType=ASSET_PURCHASE_ORDER คง docType/sort/dir", /docType=ASSET_PURCHASE_ORDER/.test(u) && /sort=date/.test(u) && /dir=asc/.test(u) && /preset=this_quarter/.test(u), u.replace(/^.*account/, "~"));
+      await fp.page.close();
+
+      // UR2: ในแอป (UA SharkApp) ที่ 412 — แถบปุ่มล่างสุดของฟอร์มไม่มีปุ่ม/ยอดในโซนปุ่มลอย (62px · ล่าง 18 · ขวา 20) · ป้ายไม่ตัดบรรทัด
+      const ap = await browser.newPage();
+      await ap.evaluateOnNewDocument("window.__name = window.__name || ((f) => f);");
+      await ap.setUserAgent("Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/131 Mobile Safari/537.36 SharkApp/1.4.0");
+      await ap.setViewport({ width: 412, height: 915, deviceScaleFactor: 1, isMobile: true, hasTouch: true });
+      await ap.setCookie({ name: "shark_session", value: token, domain: host, path: "/" }, { name: "shark_tenant", value: E.tenantId, domain: host, path: "/" });
+      await ap.goto(`${BASE}${ACC}/expense/new`, { waitUntil: "networkidle2", timeout: 90_000 });
+      await sleep(800);
+      const g = await ap.evaluate(() => {
+        const W = innerWidth, H = innerHeight;
+        const fab = { l: W - 82, t: H - 80 };
+        const under = [...document.querySelectorAll('[data-testid="editor-actions-m"] button, [data-testid="totals-bar-m"], [data-testid="tot-due-m"], [data-testid="tot-grand-m"]')]
+          .map((e) => ({ t: e.getAttribute("data-testid"), r: e.getBoundingClientRect() }))
+          .filter((x) => x.r.right > fab.l && x.r.bottom > fab.t && x.r.width > 0 && !(x.t === "totals-bar-m"))
+          .map((x) => x.t);
+        const tb = document.querySelector('[data-testid="totals-bar-m"]')!.getBoundingClientRect();
+        const lbl = document.querySelector('[data-testid="btn-approve-m-label"]') as HTMLElement | null;
+        return { inApp: document.documentElement.hasAttribute("data-in-app"), under, totalsAboveZone: tb.bottom <= fab.t + 1, approveLabelOneLine: !!lbl && lbl.getBoundingClientRect().height <= 22 };
+      });
+      chk("U10.4", "UR2 ในแอป 412: ปุ่ม/ยอดของฟอร์มไม่อยู่ใต้ปุ่มลอย · แถบยอดอยู่เหนือโซนปุ่ม · ป้ายอนุมัติบรรทัดเดียว", g.inApp && g.under.length === 0 && g.totalsAboveZone && g.approveLabelOneLine, g);
+      await ap.close();
+    }
   } finally {
     await browser.close();
     await prisma.session.deleteMany({ where: { userAgent: "qc-acc-v2-ab-ui" } });

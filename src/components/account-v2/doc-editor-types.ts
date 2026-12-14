@@ -327,6 +327,12 @@ export function newLineDraft(vatRateBp: number): LineDraft {
   };
 }
 
+/** B08 — บรรทัดที่ยังไม่ได้แตะเลย (ไม่มีชื่อ/สินค้า/ราคา/คำอธิบาย) = ไม่นับในการตรวจและไม่ส่งไปบันทึก
+ *  (เดิมบรรทัดว่างเริ่มต้นทำให้ "บันทึกร่าง" ขึ้น "โปรดกรอกช่องที่ไฮไลต์" ทั้งที่กรอกบรรทัดอื่นครบแล้ว) */
+export function isBlankLine(l: Pick<LineDraft, "name" | "productId" | "unitPriceSatang" | "description">): boolean {
+  return !l.name.trim() && !l.productId && (l.unitPriceSatang ?? 0) === 0 && !(l.description ?? "").trim();
+}
+
 /** ชื่อ+คำอธิบาย → `description` ที่เก็บใน DB (บรรทัดแรก = ชื่อ) และแกะกลับได้ */
 export function packDescription(name: string, description: string): string {
   const n = name.trim();

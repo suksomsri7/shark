@@ -236,6 +236,7 @@ export function ManualJvModal({
                         name="debit"
                         value={l.debit}
                         onChangeSatang={(s) => patch(l.key, { debit: s, credit: s > 0 ? 0 : l.credit })}
+                        live // B07: ยอดรวม/แถบ เดบิต=เครดิต อัปเดตทุกตัวอักษร (เดิมค้างจน blur)
                         testId={`jv-debit-${i}`}
                       />
                     </td>
@@ -244,6 +245,7 @@ export function ManualJvModal({
                         name="credit"
                         value={l.credit}
                         onChangeSatang={(s) => patch(l.key, { credit: s, debit: s > 0 ? 0 : l.debit })}
+                        live
                         testId={`jv-credit-${i}`}
                       />
                     </td>

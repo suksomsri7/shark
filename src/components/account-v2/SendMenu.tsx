@@ -120,7 +120,8 @@ export function SendMenu({
       {msg && (
         <span
           role="status"
-          className="absolute right-0 top-full z-10 mt-1 whitespace-nowrap rounded-lg border bg-[color:var(--color-surface)] px-2 py-1 text-xs shadow-[0_8px_24px_rgba(10,10,10,.08)]"
+          // UR7: ข้อความยาว (มีลิงก์) เคย whitespace-nowrap ชิดขวาปุ่ม → หลุดขอบซ้ายจอที่ 412 · ตอนนี้ลอยกลางจอด้านบน กว้างไม่เกินจอ ตัดบรรทัดได้
+          className="fixed inset-x-4 top-4 z-[70] mx-auto w-fit max-w-[min(28rem,calc(100vw-2rem))] break-words rounded-lg border bg-[color:var(--color-surface)] px-3 py-2 text-xs shadow-[0_8px_24px_rgba(10,10,10,.12)] [overflow-wrap:anywhere]"
           data-testid="share-link-msg"
         >
           {msg}

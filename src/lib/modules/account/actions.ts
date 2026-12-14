@@ -49,6 +49,7 @@ import { CANCEL_REASON_REQUIRED_TH } from "./cancel-reason"; // ACC T4.4 ◂
 // ─────────────────── helpers ───────────────────
 
 const str = (fd: FormData, k: string) => String(fd.get(k) ?? "").trim();
+import { accountDocHrefFor } from "./doc-links";
 const num = (fd: FormData, k: string) => {
   const v = String(fd.get(k) ?? "").trim();
   return v === "" ? undefined : Number(v);
@@ -773,7 +774,7 @@ export async function ensurePublicLinkAction(formData: FormData) {
   const { auth, tenantId, userId } = await loadAccountSystem(systemId);
   assertAccountCan(auth, "account.doc.issue");
   const res = await ensurePublicTaxInvoiceLink(tenantId, systemId, id);
-  const path = `/app/sys/${systemId}/account/docs/${docType}/${id}`;
+  const path = accountDocHrefFor(systemId, docType, id); // UR8: ตัวสร้างลิงก์เอกสารกลาง
   if (!res.ok) redirect(`${path}?err=${encodeURIComponent(res.reason)}`);
   await writeAudit({ tenantId, actorId: userId, action: "account.doc.public_link", targetType: "AccountDocument", targetId: id });
   revalidatePath(path);

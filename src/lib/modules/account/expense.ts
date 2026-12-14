@@ -107,34 +107,8 @@ export const EXP_DOC_LABEL: Partial<Record<AccountDocType, string>> = {
 //   · expense-ui.tsx (ลิงก์เอกสารที่เกี่ยวข้อง) · ui.tsx (เอกสารล่าสุดหน้า hub) · guard.ts (ทะเบียนสิทธิ์)
 //   · WO 1.1 (list-tabs.ts / DocListPage) วนลิสต์นี้ได้ตรง ๆ ไม่ต้องพิมพ์ docType ซ้ำ
 // ⚠️ COMBINED_PAYMENT (ใบรวมจ่าย) ยังไม่มี route — เพิ่มเข้าลิสต์นี้ตอน WO 1.7 · WHT_CERT ใช้หน้า /wht (ไม่ใช่ list เอกสาร)
-export type ExpenseListTypeDef = {
-  docType: AccountDocType;
-  /** path ใต้ `/app/sys/<systemId>/account/` (ไม่มี / นำหน้า) */
-  route: string;
-  label: string;
-  prefix: string;
-};
-
-export const EXPENSE_LIST_TYPES: readonly ExpenseListTypeDef[] = [
-  { docType: "PURCHASE_ORDER", route: "po", label: "ใบสั่งซื้อ (PO)", prefix: "PO" },
-  { docType: "ASSET_PURCHASE_ORDER", route: "asset-po", label: "ใบสั่งซื้อสินทรัพย์", prefix: "APO" },
-  { docType: "DEPOSIT_PAYMENT", route: "deposit-payment", label: "ใบจ่ายเงินมัดจำ", prefix: "DP" },
-  { docType: "PURCHASE", route: "purchase", label: "บันทึกซื้อสินค้า", prefix: "PC" },
-  { docType: "EXPENSE", route: "expense", label: "บันทึกค่าใช้จ่าย", prefix: "EX" },
-  { docType: "ASSET_PURCHASE", route: "asset-buy", label: "ซื้อสินทรัพย์", prefix: "AP" },
-  { docType: "PURCHASE_TAX_INVOICE", route: "purchase-tax-invoice", label: "ใบกำกับภาษีซื้อ", prefix: "PTX" },
-  { docType: "CREDIT_NOTE_RECEIVED", route: "credit-note-received", label: "รับใบลดหนี้", prefix: "CNR" },
-  { docType: "DEBIT_NOTE_RECEIVED", route: "debit-note-received", label: "รับใบเพิ่มหนี้", prefix: "DNR" },
-  // WO 1.7 — ใบรวมจ่าย (ฟอร์มพิเศษ §5.2 K: เลือกผู้ขาย → ติ๊กบิลค้างจ่าย → จ่ายครั้งเดียวกระจายให้ใบลูก)
-  { docType: "COMBINED_PAYMENT", route: "combined-payment", label: "ใบรวมจ่าย", prefix: "CP" },
-  // ACC T6.11 — ใบรับสินค้า (สร้างจากใบสั่งซื้อที่อนุมัติแล้วเท่านั้น)
-  { docType: "GOODS_RECEIPT", route: "goods-receipt", label: "ใบรับสินค้า", prefix: "GR" },
-];
-
-/** docType → route (ตัวเดียวกับ EXPENSE_LIST_TYPES · ห้ามพิมพ์แมปซ้ำที่อื่น) */
-export const EXP_ROUTE: Partial<Record<AccountDocType, string>> = Object.fromEntries(
-  EXPENSE_LIST_TYPES.map((t) => [t.docType, t.route]),
-) as Partial<Record<AccountDocType, string>>;
+// UR8: ทะเบียนย้ายไป doc-routes.ts (ไม่มี prisma · ใช้ได้ทั้ง client/server — ตัวสร้างลิงก์เอกสารกลาง doc-links.ts อ่านที่นั่น)
+export { EXPENSE_LIST_TYPES, EXP_ROUTE, type ExpenseListTypeDef } from "./doc-routes";
 
 /** variant ของฟอร์ม/ตัวเลือกบัญชีต่อ docType (ใช้โดย route + expense-page) */
 export type ExpVariant = "purchase" | "expense" | "po" | "asset";

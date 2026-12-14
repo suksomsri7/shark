@@ -32,6 +32,7 @@ export function MoneyInput({
   disabled,
   id,
   testId,
+  live,
 }: {
   /** name ของ hidden input ที่ฟอร์มใช้จริง (ค่า = จำนวนสตางค์) */
   name?: string;
@@ -44,6 +45,8 @@ export function MoneyInput({
   disabled?: boolean;
   id?: string;
   testId?: string;
+  /** B07: แจ้งค่า (สตางค์) ทุกครั้งที่พิมพ์ ไม่ต้องรอออกจากช่อง — ข้อความในช่องยังจัดรูปตอน blur เหมือนเดิม (ผู้เรียกที่ต้องสรุปยอดสด เช่น เดบิต=เครดิต) */
+  live?: boolean;
 }) {
   const controlled = value !== undefined;
   const [internal, setInternal] = useState(defaultValueSatang);
@@ -73,7 +76,14 @@ export function MoneyInput({
           setFocused(true);
           setText(formatSatangForInput(satang));
         }}
-        onChange={(e) => setText(e.target.value)}
+        onChange={(e) => {
+          setText(e.target.value);
+          if (live) {
+            const parsed = parseMoneyInputToSatang(e.target.value);
+            if (!controlled) setInternal(parsed);
+            onChangeSatang?.(parsed);
+          }
+        }}
         onBlur={(e) => {
           setFocused(false);
           commit(e.target.value);

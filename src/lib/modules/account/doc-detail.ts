@@ -184,6 +184,15 @@ export function timelineStepsFor(doc: TimelineDoc): TimelineStep[] {
     if (Array.isArray(s)) return s.includes(doc.status);
     return s === doc.status;
   });
+  // U6 (audit 1214): ยกเลิก/ยกเลิกร่าง ไม่อยู่ในทางเดินหลัก — เดิมตกไป "ก้าวสุดท้าย" (ใบเสนอราคา = "ปฏิเสธแล้ว" · ใบแจ้งหนี้ = ติ๊ก "ชำระแล้ว")
+  //   ⇒ แสดงเฉพาะ ร่าง (เสร็จ) + ก้าวปลาย "ยกเลิกแล้ว" (ปัจจุบัน) — ไม่อ้างขั้นที่ไม่รู้ว่าผ่านจริงหรือไม่
+  if (statusIndex < 0 && (doc.status === "VOIDED" || doc.status === "CANCELLED")) {
+    const draftTab = tabs.find((t) => t.key === "draft");
+    return [
+      ...(draftTab ? [{ code: draftTab.key, label: draftTab.label, date: doc.createdAt, note: undefined, state: "done" as const }] : []),
+      { code: "cancelled", label: "ยกเลิกแล้ว", date: null, note: undefined, state: "current" as const },
+    ];
+  }
   const curIdx = statusIndex >= 0 ? statusIndex : tabs.length - 1;
 
   return tabs.map((t, i) => {

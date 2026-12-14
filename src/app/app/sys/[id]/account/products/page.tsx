@@ -20,6 +20,8 @@ import {
 import { archiveProductFormAction } from "@/lib/modules/account/undo-stack";
 import { systemDef } from "@/lib/systems";
 import { inventorySystemId } from "@/lib/modules/account/inventory-link";
+import { inventoryActor, inventoryCanRead } from "@/lib/modules/inventory/guard";
+import { requireTenant } from "@/lib/core/context";
 import { getAccMode } from "@/components/account-v2/mode";
 import { ProductsPanel, type ProductRow, type ProductTypeTab } from "@/components/account-v2/ProductsPanel";
 import { ProductModal } from "@/components/account-v2/ProductModal";
@@ -62,7 +64,9 @@ export default async function ProductsPage({
   ]);
 
   // U4: ลิงก์ไปคลังสินค้าแสดงเมื่อมีระบบคลังจริง + ระบบ INVENTORY เปิดให้บริการ (ไม่ใช่ coming_soon) — และชี้หน้าที่มีจริง (ไม่มี /inventory เปล่า ๆ → เคย 404)
-  const invHome = invSystemId && systemDef("INVENTORY")?.status === "available" ? `/app/sys/${invSystemId}` : null;
+  //   U4 (ค้างจากรอบแรก): + ผู้ใช้มีสิทธิ์อ่านคลังจริง (ด่านเดียวกับหน้าคลัง requireInventoryPage) — ไม่มีสิทธิ์ = ไม่แสดงลิงก์ (ผิวหน้าเท่านั้น)
+  const invReadable = invSystemId ? inventoryCanRead(inventoryActor(await requireTenant())) : false;
+  const invHome = invSystemId && invReadable && systemDef("INVENTORY")?.status === "available" ? `/app/sys/${invSystemId}` : null;
 
   // ── modal (§8.2 · g8) ──
   const editId = one("edit") ?? "";
@@ -124,7 +128,8 @@ export default async function ProductsPage({
     );
     const rowActions: RowActionItem[] = [
       { label: "แก้ไขสินค้า", href: editHref, icon: "edit" },
-      ...(p.type === "GOODS"
+      // G17: สินค้าที่ปิดใช้งาน (archived) ไม่มีงานคลัง — เหลือแก้ไข/เปิดใช้งาน
+      ...(p.type === "GOODS" && !p.archivedAt
         ? [
             { label: "เบิกสินค้า", href: `${base}/goods-issue/new?product=${p.id}`, icon: "truck" },
             ...(invHome ? [{ label: "รับเข้าคลัง", href: `${invHome}/inventory/movements`, icon: "in" }] : []),

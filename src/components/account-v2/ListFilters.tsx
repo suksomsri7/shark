@@ -81,6 +81,11 @@ export function ListFilters({
 
   // U3: เดสก์ท็อปไม่มีปุ่ม "ใช้ตัวกรอง" → เปลี่ยน select/วันที่ แล้วส่งฟอร์มเลย (มือถือใช้ปุ่มใน sheet)
   const autoSubmit = isMobile ? undefined : () => formRef.current?.requestSubmit();
+  const autoSubmitIfChanged = isMobile
+    ? undefined
+    : (e: React.FocusEvent<HTMLInputElement>) => {
+        if (e.currentTarget.value !== e.currentTarget.defaultValue) formRef.current?.requestSubmit();
+      };
 
   const presetField = (
     <label className="flex items-center gap-1.5 rounded-lg border px-2 text-sm">
@@ -106,11 +111,12 @@ export function ListFilters({
     <>
       <label className="flex items-center gap-1 text-sm">
         <span className="sr-only">วันที่เริ่ม</span>
-        <input type="date" name="from" defaultValue={value.from} onChange={autoSubmit} className="input w-auto" />
+        {/* UR5: ช่องวันที่ส่งตอนออกจากช่อง (blur) — onChange ยิงทุกตัวอักษรที่พิมพ์ (ปี 2 → 20 → 202 …) */}
+        <input type="date" name="from" defaultValue={value.from} onBlur={autoSubmitIfChanged} className="input w-auto" />
       </label>
       <label className="flex items-center gap-1 text-sm">
         <span className="sr-only">ถึงวันที่</span>
-        <input type="date" name="to" defaultValue={value.to} onChange={autoSubmit} className="input w-auto" />
+        <input type="date" name="to" defaultValue={value.to} onBlur={autoSubmitIfChanged} className="input w-auto" />
       </label>
     </>
   );

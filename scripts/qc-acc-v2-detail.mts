@@ -254,6 +254,10 @@ try {
   eq("P3.7 IV บางส่วน: ก้าว 'ชำระแล้ว' ยังไม่ถึง (date=null)", tlPartial[3].state === "next" && tlPartial[3].date === null, true);
   const tlVoided = dd.timelineStepsFor({ docType: "INVOICE", status: "VOIDED", createdAt: now, issueDate: issue, payments: [] });
   eq("P3.8 IV ที่ถูกยกเลิก (สถานะไม่อยู่ในลำดับปกติ): ก้าวสุดท้ายกลายเป็นปัจจุบัน (ไม่พังทั้งไทม์ไลน์)", tlVoided.at(-1)?.state, "current");
+  // U6 (audit 1214): ใบยกเลิก ไม่ขึ้นก้าวที่ไม่จริง (ใบเสนอราคา = "ปฏิเสธแล้ว" · ใบแจ้งหนี้ = ติ๊ก "ชำระแล้ว")
+  const tlQtVoided = dd.timelineStepsFor({ docType: "QUOTATION", status: "VOIDED", createdAt: now, issueDate: issue, payments: [] });
+  eq("P3.8b QT ที่ถูกยกเลิก: ก้าวปัจจุบันคือ 'ยกเลิกแล้ว' ไม่ใช่ 'ปฏิเสธแล้ว'", tlQtVoided.at(-1)?.label === "ยกเลิกแล้ว" && !tlQtVoided.some((t) => t.label === "ปฏิเสธแล้ว"), true);
+  eq("P3.8c IV ที่ถูกยกเลิก: ไม่มีก้าว 'ชำระแล้ว' ที่ติ๊กเสร็จ", tlVoided.some((t) => t.code === "paid" && t.state !== "next"), false);
   const tlPayVoided = dd.timelineStepsFor({
     docType: "INVOICE", status: "PARTIAL", createdAt: now, issueDate: issue,
     payments: [{ paidAt: pay1, voidedAt: pay1 }], // ครั้งเดียว ถูกยกเลิกแล้ว → ไม่นับเป็น "รับชำระ"

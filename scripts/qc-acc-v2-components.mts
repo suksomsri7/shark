@@ -224,6 +224,53 @@ console.log("\nC6 ตัวสร้างลิงก์ tab/sort/pagination �
   eq("ลบคีย์ที่ patch เป็น undefined", cleared, "/x");
 }
 
+// ─────────────────── audit 1214 รอบแก้ UR — ส่วนประกอบกลาง ───────────────────
+{
+  console.log("\nUR (audit 1214) ส่วนประกอบกลาง:");
+  const rd = (p: string) => readFileSync(join(ROOT, p), "utf8");
+  // UR8 ตัวสร้างลิงก์เอกสารกลาง
+  const { accountDocHref } = await import("@/lib/modules/account/doc-links");
+  const b = "/app/sys/S/account";
+  eq("UR8 ลิงก์ใบแจ้งหนี้ = /docs/INVOICE/<id>", accountDocHref(b, "INVOICE", "x1"), `${b}/docs/INVOICE/x1`);
+  eq("UR8 ลิงก์ค่าใช้จ่าย = /expense/<id> (ไม่ใช่ /docs/EXPENSE)", accountDocHref(b, "EXPENSE", "x2"), `${b}/expense/x2`);
+  eq("UR8 ลิงก์ใบสั่งซื้อสินทรัพย์ = /asset-po/<id>", accountDocHref(b, "ASSET_PURCHASE_ORDER", "x3"), `${b}/asset-po/x3`);
+  eq("UR8 ลิงก์ 50 ทวิ = /wht/<id>/print", accountDocHref(b, "WHT_CERT", "x4"), `${b}/wht/x4/print`);
+  eq("UR8 ลิงก์ใบรับสินค้า = /goods-receipt/<id>", accountDocHref(b, "GOODS_RECEIPT", "x5"), `${b}/goods-receipt/x5`);
+  eq("UR8 base ว่าง = path สัมพัทธ์ (สมุดรายวัน)", accountDocHref("", "PURCHASE", "x6"), "purchase/x6");
+  for (const f of ["src/components/account-v2/QuickCreate.tsx", "src/app/app/sys/[id]/account/audit/page.tsx", "src/lib/modules/account/journal-v2.ts", "src/lib/modules/account/ui.tsx"]) {
+    const s = rd(f);
+    assert(`UR8 ${f.split("/").pop()} ใช้ตัวสร้างลิงก์กลาง ไม่ต่อ "docs/\${…docType}" เอง`, /accountDocHref/.test(s) && !/docs\/\$\{[^}]*docType\}\/\$\{/.test(s));
+  }
+  const qc = rd("src/components/account-v2/QuickCreate.tsx");
+  const lay = rd("src/app/app/sys/[id]/account/layout.tsx");
+  assert("UR8 ⌘K ไม่สร้าง ACCOUNT_NAV เอง — รับเมนูที่กรองสิทธิ์แล้วจาก layout (accountNavFor)", !qc.includes("ACCOUNT_NAV(") && lay.includes("accountNavFor(auth") && lay.includes("navGroups={groups}"));
+  assert("UR8 breadcrumb ลิงก์เฉพาะที่เปิดได้ (allowedHrefs)", lay.includes("allowedHrefs={nav.allowedHrefs}") && rd("src/components/account-v2/AccountBreadcrumb.tsx").includes("linkable("));
+  assert("UR8 หน้าหลัก: ไม่มีลิงก์ \"#\" ที่ยังกดได้ · เมนูสร้างกรองสิทธิ์", !/: "#"\}/.test(rd("src/lib/modules/account/ui.tsx")) && rd("src/lib/modules/account/ui.tsx").includes("filterCreateMenu(viewer"));
+  // UR9 กล่องยืนยัน
+  const cd = rd("src/components/ui/ConfirmDialog.tsx");
+  assert("UR9 ConfirmDialog portal ไป body + role=dialog + Esc + กักโฟกัส + โฟกัสเริ่มต้น", cd.includes("createPortal(dialog, document.body)") && cd.includes('role="dialog"') && cd.includes('e.key === "Escape"') && cd.includes('e.key !== "Tab"') && cd.includes("(reasonRef.current ?? cancelRef.current)?.focus()"));
+  // UR2/UR3 กลไกเว้นปุ่มลอยของแอป (ตัวเดียว)
+  const css = rd("src/app/globals.css");
+  assert("UR2 ตัวแปรเว้นปุ่มลอย: นอกแอป = 0 · ในแอป = 88px", /:root \{ --fab-gutter: 0px; --fab-zone: 0px; \}/.test(css) && /html\[data-in-app\] \{ --fab-gutter: 88px; --fab-zone: 88px; \}/.test(css) && !css.includes("data-fab-clear"));
+  for (const [f, attr] of [["src/components/account-v2/StickyBar.tsx", 'data-fab-bar="base"'], ["src/components/account-v2/DocEditorV2.tsx", 'data-fab-bar="base"'], ["src/components/account-v2/Modal.tsx", 'data-fab-bar=""'], ["src/components/account-v2/SlideOver.tsx", 'data-fab-bar=""'], ["src/components/ui/ConfirmDialog.tsx", 'data-fab-pad=""'], ["src/components/account-v2/ContactProfilePanel.tsx", 'data-fab-bar=""'], ["src/components/account-v2/AccountTabBar.tsx", 'data-fab-pad=""']] as const) {
+    assert(`UR3 ${f.split("/").pop()} ใช้กลไกกลาง (${attr})`, rd(f).includes(attr));
+  }
+  assert("UR2 แถบยอดมือถือไม่ถูกบีบ + ป้าย/ยอดมีช่องไฟ ไม่ตัดบรรทัด", !rd("src/components/account-v2/DocTotals.tsx").includes("data-fab") && /w-full items-center justify-between gap-3 whitespace-nowrap/.test(rd("src/components/account-v2/DocTotals.tsx")));
+  // UR1 ProductPicker ไม่ขึ้นกับโฟกัสของปุ่ม
+  const pp = rd("src/components/account-v2/ProductPicker.tsx");
+  assert("UR1 ProductPicker: blur ระหว่างกดในกล่องไม่ปิดรายการ (pressInsideRef) + listbox กันดึงโฟกัส", pp.includes("if (pressInsideRef.current) return;") && pp.includes("onMouseDownCapture={markPressInside}") && /role="listbox"[\s\S]{0,200}onMouseDown=\{\(e\) => e\.preventDefault\(\)\}/.test(pp));
+  // UR7
+  {
+    const sm = rd("src/components/account-v2/SendMenu.tsx");
+    const msgEl = sm.slice(sm.lastIndexOf("<span", sm.indexOf('data-testid="share-link-msg"')), sm.indexOf('data-testid="share-link-msg"'));
+    const cls = /className="([^"]*)"/.exec(msgEl)?.[1] ?? "";
+    assert("UR7 ข้อความคัดลอกลิงก์ไม่ whitespace-nowrap · กว้างไม่เกินจอ", !!cls && !cls.includes("whitespace-nowrap") && cls.includes("max-w-[min(28rem,calc(100vw-2rem))]"), cls);
+  }
+  // UR6
+  const fe = await import("@/components/account-v2/DocFlashErr");
+  assert("UR6 จับข้อความทั้งฝั่งรับ (รับชำระ) และฝั่งจ่าย (จ่าย)", fe.PAYMENT_BLOCKS_VOID_RX.test("มีการรับชำระค้างอยู่ — ยกเลิกการชำระก่อน") && fe.PAYMENT_BLOCKS_VOID_RX.test("มีการจ่ายค้างอยู่ — ยกเลิกการจ่ายก่อน"));
+}
+
 // ─────────────────── สรุป ───────────────────
 console.log("\n===== สรุป =====");
 console.log(`ผ่าน ${passed}/${passed + findings.length}`);
