@@ -179,6 +179,7 @@ export function MobileTotalsBar({ totals, onToggle, open }: { totals: Totals; on
       aria-expanded={open}
       className="flex w-full flex-col gap-0.5 border-t bg-[color:var(--color-surface)] px-4 py-2 text-left md:hidden"
       data-testid="totals-bar-m"
+      data-fab-clear
     >
       <span className="flex items-center justify-between text-sm">
         <span className="text-[color:var(--color-muted)]">จำนวนเงินทั้งสิ้น</span>

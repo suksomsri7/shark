@@ -173,7 +173,16 @@ export function PaymentPanel({
         onClose={() => setOpen(false)}
         title={`${t?.title ?? "รับชำระเงิน"} · ${data?.docNo ?? ""}`}
         testId="payment-slideover"
+        // G4: ใบที่ชำระครบ (canRecord=false) ไม่มีปุ่ม "บันทึกการชำระ" — เหลือแค่ประวัติ + ยกเลิกรายการ
         actions={
+          data && !data.canRecord ? undefined : (
+          <>
+          {/* G16: ข้อความผิดพลาด (เช่น ยอดเกิน) อยู่ที่หัวแผง ไกลจากปุ่มบันทึกบนมือถือ → แสดงซ้ำข้างปุ่มด้วย */}
+          {error && (
+            <span className="mr-auto min-w-0 flex-1 text-xs" style={{ color: "var(--color-danger)" }} role="alert" data-testid="pay-error-foot">
+              {error}
+            </span>
+          )}
           <button
             type="button"
             className="btn btn-primary h-11 text-sm md:h-9"
@@ -183,6 +192,8 @@ export function PaymentPanel({
           >
             {pending ? "กำลังบันทึก…" : "บันทึกการชำระ"}
           </button>
+          </>
+          )
         }
       >
         {error && <p className="mb-2 text-sm text-[color:var(--color-danger)]" data-testid="pay-error">{error}</p>}
@@ -230,7 +241,7 @@ export function PaymentPanel({
                   <div key={p.id} className="flex flex-col gap-1 border-b pb-1 text-sm last:border-0">
                    <div className="flex items-center justify-between gap-2">
                     <span className={p.voidedAt ? "line-through opacity-60" : ""}>
-                      ครั้งที่ {i + 1} · {formatDateTh(p.paidAt.toString().slice(0, 10))} ·{" "}
+                      ครั้งที่ {i + 1} · {formatDateTh(p.paidAt)} ·{" "}
                       {p.financeName ?? payChannelLabel(p.channel)}
                       {p.chequeNo ? ` · เช็ค ${p.chequeNo}` : ""}
                       {p.certNo ? ` · ${p.certNo}` : ""}

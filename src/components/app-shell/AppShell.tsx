@@ -82,6 +82,11 @@ export function AppShell({
   // เปิดจากแอปมือถือ (WebView ส่ง UA "SharkApp") → ซ่อน orb เว็บ (แอปมีปุ่ม AI native ของตัวเอง — กัน orb ซ้อน)
   // + ไม่ปักแถบเมนูซ้าย (แอปมีเมนูของตัวเอง และจอมือถือไม่มีที่พอ)
   const inApp = useInApp();
+  // U2: ปุ่มลอย L (native) ทับแถบล่างของฟอร์ม → บอก CSS ว่าอยู่ในแอป แถบล่างที่ติด data-fab-clear จะเว้นขวา (globals.css)
+  useEffect(() => {
+    if (inApp) document.documentElement.setAttribute("data-in-app", "1");
+    else document.documentElement.removeAttribute("data-in-app");
+  }, [inApp]);
   // แอปรุ่นใหม่มีแถบบน native ของตัวเอง (UA "SharkTopBar") ⇒ ไม่วาด Topbar ของเว็บ + ไม่ดักท่าปัดขอบซ้าย (SwipeEdge)
   //   เปิดระบบจากชีตกิจการของแอป (ตาราง "เปิดระบบ" → ?open=/app/...) · `app:drawer-open` ยังรับไว้ (ปุ่ม ☰ ในหัวรายการแชท)
   const nativeTopBar = useNativeTopBar();

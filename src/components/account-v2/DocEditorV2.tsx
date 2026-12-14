@@ -189,6 +189,9 @@ function EditorBody(props: DocEditorV2Props) {
   const [pending, startTransition] = useTransition();
 
   const [docId, setDocId] = useState<string | undefined>(props.docId);
+  const docIdRef = useRef<string | undefined>(props.docId);
+  // G14: บันทึกทีละคำสั่งเท่านั้น (ต่อคิว) — autosave ซ้อนกันตอนยังไม่มี docId เคยสร้างร่างเปล่าสะสมหลายใบ
+  const saveChain = useRef<Promise<unknown>>(Promise.resolve());
   const [value, setValue] = useState(props.initial);
   const [contacts, setContacts] = useState<ContactOption[]>(props.contacts);
   const [products, setProducts] = useState<ProductOption[]>(props.products);
@@ -281,7 +284,7 @@ function EditorBody(props: DocEditorV2Props) {
     (): DocDraftPayload => ({
       systemId: props.systemId,
       docType: props.docType,
-      docId,
+      docId: docIdRef.current ?? docId, // G14: อ่านจาก ref — บันทึกที่ค้างอยู่เพิ่งได้ docId มา (state ยังไม่ทัน render) ห้ามสร้างร่างซ้ำ
       // WO 1.6 — เอกสารอ้างอิงจาก wizard ขั้น ① (server ใช้เฉพาะตอนสร้างใหม่ — ไม่มีผลถ้า docId มีค่าแล้ว)
       refId: props.refDoc?.id ?? null,
       value: { ...value, lines: value.lines.map(({ key: _key, ...rest }) => rest) },
@@ -289,7 +292,7 @@ function EditorBody(props: DocEditorV2Props) {
     [props.systemId, props.docType, docId, props.refDoc?.id, value],
   );
 
-  const save = useCallback(
+  const saveOnce = useCallback(
     async (opts?: { silent?: boolean }): Promise<string | null> => {
       if (!valid) {
         if (!opts?.silent) {
@@ -302,6 +305,7 @@ function EditorBody(props: DocEditorV2Props) {
       try {
         const res = await saveDraftAction(payload());
         if (res.ok) {
+          docIdRef.current = res.docId;
           setDocId(res.docId);
           setSavedAt(res.savedAt);
           setSaveError("");
@@ -317,6 +321,13 @@ function EditorBody(props: DocEditorV2Props) {
     },
     [valid, payload, toast],
   );
+  const saveOnceRef = useRef(saveOnce);
+  saveOnceRef.current = saveOnce;
+  const save = useCallback((opts?: { silent?: boolean }): Promise<string | null> => {
+    const run = saveChain.current.then(() => saveOnceRef.current(opts));
+    saveChain.current = run.catch(() => null);
+    return run;
+  }, []);
 
   // ── autosave: หยุดพิมพ์ 2 วิ → บันทึกร่าง (ครั้งแรกสร้าง · ครั้งถัดไปทับใบเดิม ไม่กินเลขรัน) ──
   useEffect(() => {
@@ -460,8 +471,10 @@ function EditorBody(props: DocEditorV2Props) {
 
   // ACCOUNT-FIX A2: "อนุมัติและ…" ต้องพาไปขั้นถัดไปจริง — print = หน้าพิมพ์ของใบที่เพิ่งออก · pay = หน้าเอกสาร
   //   เปิดแผงรับชำระเอง (approveDocAction อ่าน `next`) · "ส่งอีเมล" เอาออก (ยังไม่มีระบบส่งเอกสารทางอีเมล)
-  const approve = (next: ApproveNext) =>
-    startTransition(async () => {
+  // U11/B08: ปุ่มไหนถูกกด = ปุ่มนั้นเท่านั้นที่แสดง "กำลัง…" (เดิมใช้ pending ตัวเดียว → บันทึกร่างแล้วปุ่มอนุมัติขึ้น "กำลังอนุมัติ…")
+  const [busyKind, setBusyKind] = useState<"save" | "approve" | null>(null);
+  const approveInner = async (next: ApproveNext) => {
+    {
       if (capExceeded) {
         setShowErrors(true);
         toast.error("ยอดเกินยอดคงเหลือของเอกสารอ้างอิง — แก้ยอดหรือเลือกเอกสารอ้างอิงใหม่");
@@ -532,6 +545,17 @@ function EditorBody(props: DocEditorV2Props) {
       if (approveNextRef.current) approveNextRef.current.value = next;
       if (approveIdRef.current) approveIdRef.current.value = id;
       approveFormRef.current?.requestSubmit();
+    }
+  };
+  const approve = (next: ApproveNext) =>
+    startTransition(async () => {
+      if (busyKind) return; // กันกดซ้ำระหว่างบันทึก/อนุมัติ
+      setBusyKind("approve");
+      try {
+        await approveInner(next);
+      } finally {
+        setBusyKind(null);
+      }
     });
 
   // ตัวเลือกการอนุมัติที่ไปต่อได้จริงของชนิดนี้ (ใช้ร่วมเดสก์ท็อป + มือถือ 2 จุด)
@@ -543,10 +567,16 @@ function EditorBody(props: DocEditorV2Props) {
 
   const saveDraftAndGo = (where: "detail" | "new") =>
     startTransition(async () => {
-      const id = await save();
-      if (!id) return;
-      router.push(where === "new" ? `${props.listPath}/new` : `${props.detailPathFor}/${id}`);
-      router.refresh();
+      if (busyKind) return;
+      setBusyKind("save");
+      try {
+        const id = await save();
+        if (!id) return;
+        router.push(where === "new" ? `${props.listPath}/new` : `${props.detailPathFor}/${id}`);
+        router.refresh();
+      } finally {
+        setBusyKind(null);
+      }
     });
 
   // §5.2 C "รายการโปรด" — บันทึกชุดบรรทัดปัจจุบันไว้ใช้ซ้ำ (เก็บใน AccountSettings.docConfig ผ่าน action)
@@ -1634,6 +1664,7 @@ function EditorBody(props: DocEditorV2Props) {
           className="flex items-center gap-2 border-t bg-[color:var(--color-surface)] px-4 py-3 md:hidden"
           style={{ paddingBottom: "max(0.75rem, env(safe-area-inset-bottom))" }}
           data-testid="editor-actions-m"
+          data-fab-clear
         >
           <button
             type="button"
@@ -1642,7 +1673,7 @@ function EditorBody(props: DocEditorV2Props) {
             onClick={() => saveDraftAndGo("detail")}
             data-testid="btn-save-draft-m"
           >
-            {saving ? "กำลังบันทึก…" : "บันทึกร่าง"}
+            {saving || busyKind === "save" ? "กำลังบันทึก…" : "บันทึกร่าง"}
           </button>
           <button
             type="button"
@@ -1652,7 +1683,7 @@ function EditorBody(props: DocEditorV2Props) {
             onClick={() => approve("")}
             data-testid="btn-approve-m"
           >
-            {pending ? "กำลังอนุมัติ…" : `อนุมัติ${props.docLabel}`}
+            {busyKind === "approve" ? "กำลังอนุมัติ…" : `อนุมัติ${props.docLabel}`}
           </button>
           <RowActions
             testId="editor-more-m"
@@ -1706,7 +1737,7 @@ function EditorBody(props: DocEditorV2Props) {
                   aria-expanded={draftMenuOpen}
                   data-testid="btn-save-draft"
                 >
-                  {saving ? "กำลังบันทึก…" : "บันทึกร่าง"} ▾
+                  {saving || busyKind === "save" ? "กำลังบันทึก…" : "บันทึกร่าง"} ▾
                 </button>
                 {draftMenuOpen && (
                   <span className="absolute bottom-full left-0 z-30 mb-1 flex w-56 flex-col rounded-lg border bg-[color:var(--color-surface)] py-1 shadow-[0_8px_24px_rgba(10,10,10,.12)]">
@@ -1746,7 +1777,7 @@ function EditorBody(props: DocEditorV2Props) {
                 onClick={() => setApproveOpen((v) => !v)}
                 data-testid="btn-approve-menu"
               >
-                {pending ? "กำลังอนุมัติ…" : `อนุมัติ${props.docLabel}`} ▾
+                {busyKind === "approve" ? "กำลังอนุมัติ…" : `อนุมัติ${props.docLabel}`} ▾
               </button>
               {approveOpen && (
                 <span

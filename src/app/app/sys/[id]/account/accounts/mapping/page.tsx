@@ -24,13 +24,14 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
       />
       <Section title="รายการผูกบัญชี">
         {mappings.map((m) => (
-          <form key={m.key} action={setMappingFormAction} className="flex items-center gap-2 text-sm">
+          <form key={m.key} action={setMappingFormAction} className="flex flex-col gap-1 text-sm sm:flex-row sm:items-center sm:gap-2">
             <input type="hidden" name="systemId" value={systemId} />
             <input type="hidden" name="key" value={m.key} />
-            <span className="w-48 shrink-0 text-sm" title={m.key}>
+            <span className="shrink-0 text-sm sm:w-48" title={m.key}>
               {mappingKeyLabel(m.key)}
             </span>
-            <select name="accountId" defaultValue={m.accountId} className="input flex-1" aria-label={`บัญชีของ ${m.key}`}>
+            <div className="flex min-w-0 flex-1 items-center gap-2">
+            <select name="accountId" defaultValue={m.accountId} className="input min-w-0 flex-1" aria-label={`บัญชีของ ${m.key}`}>
               {active.map((l) => (
                 <option key={l.id} value={l.id}>
                   {l.code} {l.name}
@@ -38,6 +39,7 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
               ))}
             </select>
             <SubmitButton variant="ghost">บันทึก</SubmitButton>
+            </div>
           </form>
         ))}
       </Section>

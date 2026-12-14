@@ -69,7 +69,18 @@ export function ProductPicker({
   };
 
   return (
-    <div className="relative" ref={boxRef} data-testid={testId}>
+    <div
+      className="relative"
+      ref={boxRef}
+      data-testid={testId}
+      // G15: โฟกัสออกจากช่อง (เช่น แตะปุ่ม สินค้า/บริการ ใต้ช่อง) หรือกด Esc ⇒ ปิดรายการ ไม่ค้างทับปุ่มข้างล่าง
+      onBlur={(e) => {
+        if (!boxRef.current?.contains(e.relatedTarget as Node | null)) setOpen(false);
+      }}
+      onKeyDown={(e) => {
+        if (e.key === "Escape") setOpen(false);
+      }}
+    >
       <input
         type="text"
         className="input"
@@ -90,7 +101,8 @@ export function ProductPicker({
       />
       {name && <input type="hidden" name={name} value={selectedId} />}
 
-      {open && (
+      {/* พิมพ์อิสระได้ (onQueryChange) + ไม่มีผลค้นหา = ไม่ต้องมีกล่อง "ไม่พบ" ทับ UI — ผู้ใช้ไม่ได้ต้องเลือกอะไร */}
+      {open && !(onQueryChange && !onCreate && !loading && results.length === 0) && (
         <div
           className="absolute z-20 mt-1 w-full min-w-[280px] rounded-lg border bg-[color:var(--color-surface)] py-1 shadow-[0_8px_24px_rgba(10,10,10,.08)]"
           role="listbox"

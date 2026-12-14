@@ -1,4 +1,7 @@
 import Link from "next/link";
+import { requireTenant } from "@/lib/core/context";
+import { accountCan } from "./access";
+import { canOpenAccountHref } from "./nav-access";
 import { DailyDigestCard } from "@/components/account-v2/DailyDigestCard"; // ACC T7.5 ◂
 import type { AccountDocStatus } from "@prisma/client";
 import { StatusChip } from "@/components/ui/StatusChip";
@@ -60,8 +63,9 @@ export function StatusBadge({
 // ฝั่งรายจ่ายแยก slug ต่อชนิด (purchase/expense/po/asset-buy) — ทะเบียนกลาง EXP_ROUTE (expense.ts)
 const EXP_SLUG: Partial<Record<string, string>> = EXP_ROUTE;
 function docHref(base: string, docType: string, id: string): string {
+  if (docType === "WHT_CERT") return `${base}/wht/${id}/print`; // G7: ใบ 50 ทวิ ไม่มี /docs/WHT_CERT/<id> (เคย 404)
   const slug = EXP_SLUG[docType];
-  return slug ? `${base}${slug}/${id}` : `${base}/docs/${docType}/${id}`;
+  return slug ? `${base}/${slug}/${id}` : `${base}/docs/${docType}/${id}`;
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -81,6 +85,14 @@ export async function AccountContent({
   searchParams: Record<string, string | string[] | undefined>;
 }) {
   const base = `/app/sys/${systemId}/account`;
+  // U15/G8: ลิงก์บนหน้าหลักที่ผู้ใช้เปิดไม่ได้ (หน้า 404 ตามสิทธิ์) ไม่แสดง — ใช้ทะเบียนสิทธิ์เดียวกับด่านหน้า
+  const viewer = await requireTenant();
+  const can = (href: string) => canOpenAccountHref(viewer, base, href);
+  const dh = (docType: string, id: string) => {
+    const h = docHref(base, docType, id);
+    return can(h) ? h : "#";
+  };
+  const canDigest = accountCan(viewer, "account.report.view");
   const [home, ssrCollapsed, vatTh] = await Promise.all([
     loadDashboardHome({ tenantId, systemId }, searchParams, { base }),
     getDashCollapsed(),
@@ -185,7 +197,7 @@ export async function AccountContent({
       )}
 
       {/* ── ACC T7.5 ▸ งานวันนี้ของเลขา — โหลดเองหลังหน้าเปิด (ไม่เพิ่มคำสั่งของหน้าหลัก) ── */}
-      <DailyDigestCard systemId={systemId} />
+      {canDigest && <DailyDigestCard systemId={systemId} />}
 
       {/* ── KPI 4 การ์ด (§4 ข้อ 2) ── */}
       <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
@@ -290,9 +302,11 @@ export async function AccountContent({
                 />
               ))}
             </div>
-            <Link href={`${base}/aging`} className="text-xs" style={{ color: "var(--color-accent)" }}>
-              ดูรายงานอายุหนี้ทั้งหมด ›
-            </Link>
+            {can(`${base}/aging`) && (
+              <Link href={`${base}/aging`} className="text-xs" style={{ color: "var(--color-accent)" }}>
+                ดูรายงานอายุหนี้ทั้งหมด ›
+              </Link>
+            )}
           </div>
         </details>
       </div>
@@ -329,9 +343,11 @@ export async function AccountContent({
                 {formatBaht(Math.abs(incomeMomDelta), { decimals: true })} ({incomeMomPct === null ? "—" : `${incomeMomPct >= 0 ? "+" : ""}${incomeMomPct.toFixed(1)}%`})
               </span>
               <span className="flex-1" />
-              <Link href={`${base}/reports/profit-loss`} style={{ color: "var(--color-accent)" }}>
-                ดูรายงาน ›
-              </Link>
+              {can(`${base}/reports/profit-loss`) && (
+                <Link href={`${base}/reports/profit-loss`} style={{ color: "var(--color-accent)" }}>
+                  ดูรายงาน ›
+                </Link>
+              )}
             </div>
           </div>
         </details>
@@ -366,9 +382,11 @@ export async function AccountContent({
                 {formatBaht(Math.abs(expenseMomDelta), { decimals: true })} ({expenseMomPct === null ? "—" : `${expenseMomPct >= 0 ? "+" : ""}${expenseMomPct.toFixed(1)}%`})
               </span>
               <span className="flex-1" />
-              <Link href={`${base}/reports/profit-loss`} style={{ color: "var(--color-accent)" }}>
-                ดูรายงาน ›
-              </Link>
+              {can(`${base}/reports/profit-loss`) && (
+                <Link href={`${base}/reports/profit-loss`} style={{ color: "var(--color-accent)" }}>
+                  ดูรายงาน ›
+                </Link>
+              )}
             </div>
           </div>
         </details>
@@ -437,7 +455,7 @@ export async function AccountContent({
           </summary>
           <div className="flex flex-col gap-1 px-5 pb-5" data-testid="pending-tasks">
             {pendingRows
-              .filter((r) => s.pending[r.key] > 0)
+              .filter((r) => s.pending[r.key] > 0 && can(r.href))
               .map((r) => (
                 <Link key={r.key} href={r.href} className="flex items-center gap-2 rounded-lg px-1.5 py-1.5 text-sm hover:bg-[color:var(--color-surface-2)]" data-testid={`pending-row-${r.key}`}>
                   <AccountIcon
@@ -464,9 +482,11 @@ export async function AccountContent({
           <summary className="flex cursor-pointer list-none items-center gap-2 px-5 py-4">
             <h2 className="text-sm font-medium">เอกสารล่าสุด</h2>
             <span className="flex-1" />
-            <Link href={`${base}/docs/INVOICE?tab=all`} className="text-xs" style={{ color: "var(--color-accent)" }}>
-              ดูทั้งหมด ›
-            </Link>
+            {can(`${base}/docs/INVOICE?tab=all`) && (
+              <Link href={`${base}/docs/INVOICE?tab=all`} className="text-xs" style={{ color: "var(--color-accent)" }}>
+                ดูทั้งหมด ›
+              </Link>
+            )}
             <span aria-hidden className="text-[color:var(--color-muted)] transition-transform group-open:rotate-180">▾</span>
           </summary>
           <div className="px-5 pb-5">
@@ -491,7 +511,7 @@ export async function AccountContent({
                   return (
                     <tr key={r.id} className="border-t" data-testid={`recent-row-${r.id}`}>
                       <td className="py-2">
-                        <Link href={docHref(base, r.docType, r.id)} style={{ color: "var(--color-accent)" }}>
+                        <Link href={dh(r.docType, r.id)} style={{ color: "var(--color-accent)" }}>
                           {r.docNo ?? "(ร่าง)"}
                         </Link>
                       </td>
@@ -513,7 +533,7 @@ export async function AccountContent({
               {s.recent.map((r) => {
                 const overdue = isOverdue({ status: r.status, dueDate: r.dueDate ? new Date(r.dueDate) : null, validUntil: r.validUntil ? new Date(r.validUntil) : null });
                 return (
-                  <Link key={r.id} href={docHref(base, r.docType, r.id)} className="flex flex-col gap-0.5 rounded-lg border px-3 py-2 text-sm" data-testid={`recent-card-${r.id}`}>
+                  <Link key={r.id} href={dh(r.docType, r.id)} className="flex flex-col gap-0.5 rounded-lg border px-3 py-2 text-sm" data-testid={`recent-card-${r.id}`}>
                     <div className="flex items-center justify-between gap-2">
                       <span style={{ color: "var(--color-accent)" }}>{r.docNo ?? "(ร่าง)"}</span>
                       <StatusBadge status={r.status} overdue={overdue} label={r.statusLabel !== STATUS_LABEL[r.status] ? r.statusLabel : null} />
@@ -617,7 +637,7 @@ export async function AccountContent({
           {home.ledgerAccounts
             .filter((l) => l.pinned)
             .map((l) => (
-              <Link key={l.id} href={`${base}/ledger?account=${l.id}`} data-testid={`pinned-ledger-card-${l.id}`} className="flex items-center gap-3 rounded-lg border px-3.5 py-3 hover:bg-[color:var(--color-surface-2)]">
+              <Link key={l.id} href={can(`${base}/ledger`) ? `${base}/ledger?account=${l.id}` : "#"} aria-disabled={!can(`${base}/ledger`)} data-testid={`pinned-ledger-card-${l.id}`} className="flex items-center gap-3 rounded-lg border px-3.5 py-3 hover:bg-[color:var(--color-surface-2)]">
                 <div className="min-w-0 flex-1">
                   <div className="truncate text-sm font-medium">{l.name}</div>
                   <div className="text-xs text-[color:var(--color-muted)]">{l.code}</div>

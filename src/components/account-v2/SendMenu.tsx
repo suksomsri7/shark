@@ -54,7 +54,7 @@ export function SendMenu({
       const url = `${window.location.origin}/r/${res.token}`;
       try {
         await navigator.clipboard.writeText(url);
-        setMsg("คัดลอกลิงก์เอกสารแล้ว");
+        setMsg("คัดลอกลิงก์แล้ว — ลูกค้าเปิดแล้วจะเห็นฟอร์มขอใบกำกับภาษี (ไม่ใช่ตัวเอกสาร)");
       } catch {
         setMsg(url);
       }
@@ -103,7 +103,7 @@ export function SendMenu({
             testId="btn-send-doc"
           />
         )}
-        {showShare && <Item label="คัดลอกลิงก์เอกสาร" reason={shareBlockReason} onClick={share} icon="link" testId="btn-share-link" />}
+        {showShare && <Item label="คัดลอกลิงก์เอกสาร (หน้าให้ลูกค้าขอใบกำกับภาษี)" reason={shareBlockReason} onClick={share} icon="link" testId="btn-share-link" />}
         {showPayLink && (
           <Item
             label="ลิงก์ชำระเงิน / QR พร้อมเพย์"

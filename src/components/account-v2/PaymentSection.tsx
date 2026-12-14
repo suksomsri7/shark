@@ -360,6 +360,11 @@ export function PaymentSection({
                     </option>
                   ))}
                 </select>
+                {!b.financeAccountId && (
+                  <span className="text-xs text-[color:var(--color-muted)]" data-testid={`pay-channel-hint-${i + 1}`}>
+                    ยังไม่เลือกช่องทาง — จะบันทึกเป็นเงินสด
+                  </span>
+                )}
               </Field>
               <Field label={b.whtOn ? t.amountWithWhtLabel : t.amountLabel}>
                 <MoneyInput

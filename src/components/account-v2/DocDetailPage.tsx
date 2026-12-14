@@ -1,3 +1,4 @@
+import { DocFlashErr } from "./DocFlashErr";
 import { legalWarning } from "@/lib/core/settings/legal/warnings";
 import { T6DocPanel } from "./T6DocPanel"; // ACC T6.5–T6.11 (เลน 2) ◂
 import { decideApprovalAction as chainDecideAction, submitApprovalAction as chainSubmitAction } from "@/lib/modules/account/t6-actions"; // ACC T6 Job 0 ข้อ 2 (เลน 2) ◂
@@ -1047,12 +1048,12 @@ function PaymentsTab({
         </table>
         {/* ACCOUNT-FIX B1 — ใบที่ชำระครบแล้วยังยกเลิกรายการชำระได้ (แผงเดียวกันแสดงประวัติ + ปุ่มยกเลิกต่อรายการ) */}
         {!canPay && perm.voidPayment && data.payments.some((p) => !p.voidedAt && !p.derived) && !isGroupDocType(data.docType) && (
-          <div className="mt-3" data-testid="pay-void-entry">
+          <div className="mt-3" id="pay-void-entry" data-testid="pay-void-entry">
             <PaymentPanel systemId={systemId} docId={data.id} triggerLabel="ยกเลิกรายการชำระ…" triggerClassName="btn btn-ghost text-sm" />
           </div>
         )}
         {canPay && (
-          <div className="mt-3">
+          <div className="mt-3" id="pay-void-entry-pay">
             {isGroupDocType(data.docType) ? (
               <GroupPaymentPanel
                 systemId={systemId}
@@ -1320,7 +1321,7 @@ export async function DocDetailPage({
   return (
     <div className="flex max-w-4xl flex-col gap-5">
       {/* ACCOUNT-FIX B2 — searchParams ถอดรหัสมาแล้ว · ถอดซ้ำทำข้อความที่มี % โยน URIError (หน้าแตก) */}
-      {err && <p className="text-sm text-[color:var(--color-danger)]" data-testid="doc-err">{err}</p>}
+      {err && <DocFlashErr err={err} payVoidAnchors={["pay-void-entry", "pay-void-entry-pay"]} />}
       {msg && (
         <p className="text-sm font-medium" data-testid="doc-msg">
           {msg}

@@ -196,22 +196,33 @@ function RuleRow({ rule, base, systemId }: { rule: RecurringRuleRow; base: strin
                   fields: { systemId, id: rule.id, active: rule.active ? "0" : "1" },
                 },
               },
-              rule.active
+              // G9: ปุ่มนี้ "สร้างเฉพาะรอบที่ถึงกำหนดแล้ว" — ถ้ายังไม่ถึงรอบ บอกวันที่ถึงรอบถัดไปบนแถวก่อนกด (ไม่ให้กดแล้วเงียบ)
+              rule.active && new Date(rule.nextRunAt).getTime() <= Date.now()
                 ? {
                     label: "สร้างรอบตอนนี้",
                     submit: { action: runRecurringNowAction, fields: { systemId, id: rule.id } },
+                  }
+                : rule.active
+                ? {
+                    label: "สร้างรอบตอนนี้",
+                    disabled: true,
+                    hint: `ยังไม่ถึงรอบ — รอบถัดไป ${formatDateTh(rule.nextRunAt)} (ระบบสร้างให้เองเมื่อถึงวัน)`,
                   }
                 : {
                     label: "สร้างรอบตอนนี้",
                     disabled: true,
                     hint: "กฎนี้หยุดชั่วคราวอยู่ — เปิดใช้งานก่อน",
                   },
-              {
-                label: "ลบ",
-                danger: true,
-                submit: { action: deleteRecurringRuleAction, fields: { systemId, id: rule.id } },
-              },
             ]}
+            // G17: ลบกฎ = ถามยืนยันก่อน (เดิมกดแล้วลบทันที)
+            danger={{
+              triggerLabel: "ลบ",
+              title: `ลบเอกสารประจำ "${rule.name}"?`,
+              detail: "ลบกฎนี้ทิ้ง — เอกสารที่ออกไปแล้วไม่ถูกแตะ",
+              confirmLabel: "ยืนยันลบ",
+              action: deleteRecurringRuleAction,
+              fields: { systemId, id: rule.id },
+            }}
           />
         </div>
       </td>

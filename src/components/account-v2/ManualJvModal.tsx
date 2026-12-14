@@ -165,6 +165,10 @@ export function ManualJvModal({
         {/* กล่องบรรทัดรายการ */}
         <div className="rounded-xl border p-3" style={{ borderColor: "var(--color-line)" }}>
           <div className="mb-2 text-sm font-semibold">บรรทัดรายการ</div>
+          {/* B07: มือถือ — คอลัมน์เดบิต/เครดิตอยู่ขวาสุดนอกจอ ไม่มีสัญญาณว่าเลื่อนได้ → บอกตรง ๆ + เงาขอบขวา */}
+          <p className="mb-2 text-xs text-[color:var(--color-muted)] md:hidden" data-testid="jv-scroll-hint">
+            เลื่อนตารางไปทางขวา → เพื่อกรอก เดบิต / เครดิต
+          </p>
           <div className="overflow-x-auto">
             <table className="w-full min-w-[560px] border-collapse text-sm">
               <thead>

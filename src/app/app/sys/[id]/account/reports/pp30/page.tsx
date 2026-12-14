@@ -282,6 +282,11 @@ function SalesTaxChecks({ st }: { st: SalesTaxReport }) {
   );
 }
 
+// U14: ต้องเป็นฟังก์ชันระดับโมดูล — inline "use server" action ห้ามปิดทับ (closure) ฟังก์ชันในเครื่อง (Next serialize ไม่ได้)
+function pp30Back(path: string, key: string, q: string) {
+  return `${path}?period=${key}&${q}`;
+}
+
 export default async function Pp30Page({
   params,
   searchParams,
@@ -312,7 +317,6 @@ export default async function Pp30Page({
   ]);
   const histNames = await namesOf({ tenantId, systemId }, filingHist.map((h) => h.actorId));
   const path = `${base}/reports/pp30`;
-  const back = (key: string, q: string) => `${path}?period=${key}&${q}`;
 
   async function markFiledAction(fd: FormData) {
     "use server";
@@ -335,7 +339,7 @@ export default async function Pp30Page({
       after: r.ok ? { ok: true, lines: r.lines, warnings: r.warnings.map((w) => w.code) } : { ok: false },
     });
     revalidatePath(path);
-    redirect(r.ok ? back(key, `ok=${encodeURIComponent(`ทำเครื่องหมายยื่น ภ.พ.30 งวด ${key} แล้ว`)}`) : back(key, `err=${encodeURIComponent(r.reason)}`));
+    redirect(r.ok ? pp30Back(path, key, `ok=${encodeURIComponent(`ทำเครื่องหมายยื่น ภ.พ.30 งวด ${key} แล้ว`)}`) : pp30Back(path, key, `err=${encodeURIComponent(r.reason)}`));
   }
 
   async function additionalAction(fd: FormData) {
@@ -354,7 +358,7 @@ export default async function Pp30Page({
       after: r.ok ? { ok: true, seq: r.seq, diff: r.diff, warnings: r.warnings.map((w) => w.code) } : { ok: false },
     });
     revalidatePath(path);
-    redirect(r.ok ? back(key, `ok=${encodeURIComponent(`บันทึกแบบยื่นเพิ่มเติมครั้งที่ ${r.seq} ของงวด ${key} แล้ว`)}`) : back(key, `err=${encodeURIComponent(r.reason)}`));
+    redirect(r.ok ? pp30Back(path, key, `ok=${encodeURIComponent(`บันทึกแบบยื่นเพิ่มเติมครั้งที่ ${r.seq} ของงวด ${key} แล้ว`)}`) : pp30Back(path, key, `err=${encodeURIComponent(r.reason)}`));
   }
 
   async function carryAction(fd: FormData) {
@@ -365,11 +369,11 @@ export default async function Pp30Page({
     const reset = fd.get("reset") === "1";
     const raw = String(fd.get("amount") ?? "").replace(/,/g, "").trim();
     const amount = reset ? null : Math.round(Number(raw) * 100);
-    if (!reset && (!raw || !Number.isFinite(amount as number))) redirect(back(key, `err=${encodeURIComponent("กรอกเครดิตยกมาเป็นตัวเลข (บาท)")}`));
+    if (!reset && (!raw || !Number.isFinite(amount as number))) redirect(pp30Back(path, key, `err=${encodeURIComponent("กรอกเครดิตยกมาเป็นตัวเลข (บาท)")}`));
     const r = await setVatCreditCarry({ tenantId, systemId: id }, { periodKey: key, amountSatang: amount, reason: String(fd.get("reason") ?? ""), userId: auth.user.id });
     await writeAudit({ tenantId, actorId: auth.user.id, action: "account.vat.credit-carry", targetType: "AccountVatCreditCarry", targetId: key, after: { amountSatang: amount, ok: r.ok } });
     revalidatePath(path);
-    redirect(r.ok ? back(key, `ok=${encodeURIComponent(reset ? "กลับไปใช้เครดิตยกมาที่ระบบคิดแล้ว" : "บันทึกเครดิตยกมาแล้ว")}`) : back(key, `err=${encodeURIComponent(r.reason)}`));
+    redirect(r.ok ? pp30Back(path, key, `ok=${encodeURIComponent(reset ? "กลับไปใช้เครดิตยกมาที่ระบบคิดแล้ว" : "บันทึกเครดิตยกมาแล้ว")}`) : pp30Back(path, key, `err=${encodeURIComponent(r.reason)}`));
   }
 
   async function unmarkFiledAction(fd: FormData) {
@@ -389,7 +393,7 @@ export default async function Pp30Page({
       after: { ok: r.ok },
     });
     revalidatePath(path);
-    redirect(r.ok ? back(key, `ok=${encodeURIComponent("ยกเลิกเครื่องหมายยื่นแล้ว")}`) : back(key, `err=${encodeURIComponent(r.reason)}`));
+    redirect(r.ok ? pp30Back(path, key, `ok=${encodeURIComponent("ยกเลิกเครื่องหมายยื่นแล้ว")}`) : pp30Back(path, key, `err=${encodeURIComponent(r.reason)}`));
   }
 
   // ACC T1.1 ▸ Excel บนจอ: หัวรายงาน + แถวภาษีขายตามกลุ่มอัตรา (วันที่ · สาขา · หมายเหตุ) แล้วตามด้วยภาษีซื้อ ◂

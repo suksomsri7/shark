@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useSyncExternalStore } from "react";
 import { ACC_MODE_COOKIE, type AccMode } from "./mode-shared";
 
 const STORAGE_KEY = "acc.mode";
@@ -30,16 +30,31 @@ function writeMode(mode: AccMode) {
  *    ลำดับความสำคัญ: ผู้ใช้เคยเลือกไว้ (localStorage) > ค่าจากคุกกี้ที่ server อ่าน > ค่าเริ่มต้น
  */
 export function useAccMode(ssrMode?: AccMode): [AccMode, (m: AccMode) => void] {
-  const [mode, setModeState] = useState<AccMode>(ssrMode ?? DEFAULT_ACC_MODE);
-  useEffect(() => {
-    const stored = readStoredMode();
-    setModeState(stored ?? ssrMode ?? DEFAULT_ACC_MODE);
-  }, [ssrMode]);
-  const setMode = (m: AccMode) => {
-    setModeState(m);
+  // U1: store ร่วมระดับโมดูล (useSyncExternalStore) — ทุก consumer ในหน้าเดียวกันอัปเดตพร้อมกันทันที
+  const fallback = ssrMode ?? DEFAULT_ACC_MODE;
+  const mode = useSyncExternalStore(
+    subscribeMode,
+    () => readStoredMode() ?? fallback,
+    () => fallback, // ฝั่ง server + ตอน hydrate = ค่าจากคุกกี้ → ไม่ mismatch แล้วค่อยสลับเป็นค่าที่ผู้ใช้เลือก
+  );
+  const setMode = useCallback((m: AccMode) => {
     writeMode(m);
-  };
+    modeListeners.forEach((l) => l());
+  }, []);
   return [mode, setMode];
+}
+
+const modeListeners = new Set<() => void>();
+function subscribeMode(cb: () => void) {
+  modeListeners.add(cb);
+  const onStorage = (e: StorageEvent) => {
+    if (e.key === STORAGE_KEY) cb();
+  };
+  window.addEventListener("storage", onStorage);
+  return () => {
+    modeListeners.delete(cb);
+    window.removeEventListener("storage", onStorage);
+  };
 }
 
 // สวิตช์ "โหมดง่าย | โหมดนักบัญชี" (BLUEPRINT-ACCOUNT-V2 §0.3-1)

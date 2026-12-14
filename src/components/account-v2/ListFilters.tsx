@@ -79,12 +79,16 @@ export function ListFilters({
     return () => mq.removeEventListener("change", onChange);
   }, []);
 
+  // U3: เดสก์ท็อปไม่มีปุ่ม "ใช้ตัวกรอง" → เปลี่ยน select/วันที่ แล้วส่งฟอร์มเลย (มือถือใช้ปุ่มใน sheet)
+  const autoSubmit = isMobile ? undefined : () => formRef.current?.requestSubmit();
+
   const presetField = (
     <label className="flex items-center gap-1.5 rounded-lg border px-2 text-sm">
       <AccountIcon name="calendar" className="h-4 w-4 text-[color:var(--color-muted)]" />
       <span className="sr-only">ช่วงวันที่</span>
       <select
         name="preset"
+        onChange={autoSubmit}
         defaultValue={preset}
         className="border-0 bg-transparent py-2 pr-1 outline-none"
         data-testid="filter-preset"
@@ -102,11 +106,11 @@ export function ListFilters({
     <>
       <label className="flex items-center gap-1 text-sm">
         <span className="sr-only">วันที่เริ่ม</span>
-        <input type="date" name="from" defaultValue={value.from} className="input w-auto" />
+        <input type="date" name="from" defaultValue={value.from} onChange={autoSubmit} className="input w-auto" />
       </label>
       <label className="flex items-center gap-1 text-sm">
         <span className="sr-only">ถึงวันที่</span>
-        <input type="date" name="to" defaultValue={value.to} className="input w-auto" />
+        <input type="date" name="to" defaultValue={value.to} onChange={autoSubmit} className="input w-auto" />
       </label>
     </>
   );
@@ -115,7 +119,7 @@ export function ListFilters({
     <label className="flex items-center gap-1.5 rounded-lg border px-2 text-sm">
       <AccountIcon name="user" className="h-4 w-4 text-[color:var(--color-muted)]" />
       <span className="sr-only">ผู้ติดต่อ</span>
-      <select name="contactId" defaultValue={value.contactId ?? ""} className="border-0 bg-transparent py-2 pr-1 outline-none">
+      <select name="contactId" onChange={autoSubmit} defaultValue={value.contactId ?? ""} className="border-0 bg-transparent py-2 pr-1 outline-none">
         <option value="">ผู้ติดต่อ: ทั้งหมด</option>
         {contacts.map((c) => (
           <option key={c.id} value={c.id}>

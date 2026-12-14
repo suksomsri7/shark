@@ -18,6 +18,7 @@ import {
 } from "@/lib/modules/account/product";
 // WO 9.4 §0.3 ข้อ 8 — เก็บถาวรสินค้าไม่กินเลขที่/ไม่ลงเงิน ⇒ เลิกทำได้ภายใน 5 นาที (redirect+`?undo=` — server component)
 import { archiveProductFormAction } from "@/lib/modules/account/undo-stack";
+import { systemDef } from "@/lib/systems";
 import { inventorySystemId } from "@/lib/modules/account/inventory-link";
 import { getAccMode } from "@/components/account-v2/mode";
 import { ProductsPanel, type ProductRow, type ProductTypeTab } from "@/components/account-v2/ProductsPanel";
@@ -59,6 +60,9 @@ export default async function ProductsPage({
     inventorySystemId(tenantId),
     getAccMode(),
   ]);
+
+  // U4: ลิงก์ไปคลังสินค้าแสดงเมื่อมีระบบคลังจริง + ระบบ INVENTORY เปิดให้บริการ (ไม่ใช่ coming_soon) — และชี้หน้าที่มีจริง (ไม่มี /inventory เปล่า ๆ → เคย 404)
+  const invHome = invSystemId && systemDef("INVENTORY")?.status === "available" ? `/app/sys/${invSystemId}` : null;
 
   // ── modal (§8.2 · g8) ──
   const editId = one("edit") ?? "";
@@ -123,7 +127,7 @@ export default async function ProductsPage({
       ...(p.type === "GOODS"
         ? [
             { label: "เบิกสินค้า", href: `${base}/goods-issue/new?product=${p.id}`, icon: "truck" },
-            { label: "รับเข้าคลัง", href: invSystemId ? `/app/sys/${invSystemId}/inventory` : `${base}/products`, icon: "in" },
+            ...(invHome ? [{ label: "รับเข้าคลัง", href: `${invHome}/inventory/movements`, icon: "in" }] : []),
             { label: "ปรับต้นทุน", href: `${base}/cost-adjustment/new?product=${p.id}`, icon: "pct" },
             { label: "ดูความเคลื่อนไหว", href: `${base}/goods-issue?q=${encodeURIComponent(p.name)}`, icon: "clock" },
           ]
@@ -185,7 +189,7 @@ export default async function ProductsPage({
           low: c.low,
         }))}
         trackedHref={`${base}/products?type=goods`}
-        inventoryHref={invSystemId ? `/app/sys/${invSystemId}/inventory` : null}
+        inventoryHref={invHome}
         importHref={`${base}/import/products`}
         createHref={buildHref(pathname, sp, { new: "1", edit: undefined, mtab: "basic" })}
         categories={result.categories}

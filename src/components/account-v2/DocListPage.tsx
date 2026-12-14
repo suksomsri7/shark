@@ -287,6 +287,9 @@ export function DocListPage<T extends { id: string }>({
       {createLabel && !createHref && createForm && <CreateSection>{createForm}</CreateSection>}
       {!createLabel && createForm && <div id="new">{createForm}</div>}
 
+      {/* U13: เว้นท้ายหน้าให้ FAB — แถวสุดท้าย (ป้ายสถานะขวา) เลื่อนพ้นปุ่ม + ไม่ถูกทับ */}
+      {createLabel && <div aria-hidden className="h-28 md:hidden" />}
+
       {/* FAB ดำลอยมุมล่างขวา (มือถือเท่านั้น) — เหนือ orb AI (AiDock: fixed bottom-4 right-4 h-10 w-10) */}
       {createLabel &&
         (createHref ? (

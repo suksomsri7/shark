@@ -48,7 +48,11 @@ export function DateInput({
   return (
     <span className="relative block w-full">
       {name && <input type="hidden" name={name} value={iso} />}
+      {/* U9: key ตามโหมด = สร้าง input ใหม่ทั้งตัวตอนสลับ text↔date (type+value เข้าพร้อมกัน) — เดิมสลับ type ทั้งที่ value ยังเป็นข้อความไทย
+          → เบราว์เซอร์เตือน "does not conform to the required format" ใน console */}
       <input
+        key={editing ? "date" : "text"}
+        autoFocus={editing}
         ref={ref}
         id={id}
         type={editing ? "date" : "text"}
