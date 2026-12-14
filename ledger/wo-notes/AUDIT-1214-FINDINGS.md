@@ -113,3 +113,16 @@ branch `wip/acc-audit-1214` (= session/account-fix + origin/main f81145106) · �
 - typecheck ไม่ใช้แคช 0 error `/tmp/shark-acc-qc/audit1214/exec1/typecheck-final.log` · build `next build --webpack` rc=0 `exec1/build-final.log` · เซิร์ฟเวอร์ 3216 สตาร์ตใหม่ด้วย build นี้
 - ชุดเต็ม (reseed ก่อนรัน · รายชื่อเดียวกับ runall.sh 193 ชุด) `exec1/SUMMARY-final.txt`: 185 rc=0 · ไม่เขียว = attachments · inputvat (F1 G2 G3 ปฏิทิน) · mobile J3 · schema drift (ดัชนีหอพัก) · visual t4b/t5b/t7a/t7b รอบแรก rc=2 (ต้อง KEEP) แล้วผ่านในรอบ vis · qc-ai-actions/analyst/growth ของ main — ตรงฐานเดิมทุกตัว
 - migration ใหม่ 1 ตัว `20270115100000_acc_payment_idem_per_tenant` deploy บนฐาน QC แล้ว
+
+## ผู้ตรวจอิสระ รอบ 1 ของสายเงิน (อ่าน 86ddba94b a707c4fc2 c51c848fc) → รอบแก้เดียว "R"
+คำตัดสินผู้คุม: main ไม่มี COLLECTED_ON_BEHALF/GRNI ใน `coa.ts` (ตรวจ `git grep origin/main`) ⇒ ร้านบน prod ไม่มีผัง 2120/2150 ของฝั่งบัญชี — ข้อ M1 เรื่องร้านเดิม (ก–ง) ใช้กับฐาน QC เท่านั้น · เหลือ: ตรวจ prod ว่ามีร้านสร้างบัญชี 2160/2170 เอง
+- R1 (ต้องแก้) G6: cascade ยกเลิกใบเสร็จ ไปโดนใบเสร็จหอพัก (`source: DORM`/`DORM_RECEIPT_REF_TYPE`) แล้ว `dormVoidReceipt` ทำต่อไม่ได้ — `service.ts:5173-5186` · ให้ยกเลิกผ่าน `voidDocument` เอง (ไม่ update ตรง) เพื่อให้ใบกำกับที่ออกจากใบเสร็จ + JV VAT ถูกยกเลิกตาม (ข้อ 5) · ยกเว้น/ปฏิเสธเมื่อใบเสร็จมีเงินหรือ JV ของตัวเอง
+- R2 (ต้องแก้) G8b: `GET /dashboard` (`api/ops/documents-read.ts:~395-416` · `serialize.ts:~420-445`) และเครื่องมือ AI `account_dashboard` (`ai/account-ops.ts:806`) ยังส่งเงินสด/รายได้/ค่าใช้จ่ายให้ผู้มีแค่ doc.view
+- R3 G3: ใบแจ้งหนี้ที่มีใบลดหนี้ ออกใบเสร็จไม่ได้ (เทียบ grandTotal เต็ม) — `service.ts:2627-2647,~2967` · ยกเลิกการรับเงินภายหลังต้องยกเลิก/ติดธงใบเสร็จที่แปลงไว้ (`unwindPaymentInTx`) · อัปเดต `docs/api/ACCOUNT-API.md:3107`
+- R4 G2: ยอดรวมค้างชำระ (`service.ts:1780-1781`) และ KPI ลูกหนี้หน้าหลักยังไม่หักใบลดหนี้
+- R5 S-L6: `attachDraftReceiptPaymentsInTx` (`service.ts:~5012`) ค้นคีย์ไม่กรองร้าน · คีย์ e-Tax / หนี้สูญ ยัง unique ข้ามร้าน
+- R6 S-H1: ค่าเริ่มต้น `RecurringIssuer` = "system" (เปิดกว้าง) → ต้องปิดเป็นค่าเริ่มต้น · cron (`api/cron/account/recurring/route.ts:19`) ต้องตรวจสิทธิ์ปัจจุบันของผู้สร้างกฎ ไม่มีสิทธิ์ = ร่าง
+- R7 ลำดับล็อกสลับกัน: ออกใบกำกับ (TI→ต้นทาง) vs ยกเลิกต้นทาง · ออกใบเสร็จ (RE→INV) vs ยกเลิก INV → จัดลำดับเดียว
+- R8 S-L4: `closePeriod` timeout 5 วิ ขณะรอล็อก → เพิ่ม · R9 S-M1: รายการ MANUAL ที่ผูกแถวต้นทาง (โอนเงิน/statement/deferral) ยังกลับได้ · ค่าเสื่อมไม่มีทางยกเลิกที่ต้นทาง → ต้องยังแก้ไขได้ทางใดทางหนึ่ง
+- R10 S-M4: ถ้า main มีคีย์รูปแบบ `pp-stmt:`/`pp-manual:` อยู่แล้ว ให้ค้นคีย์เก่าก่อนบันทึกใหม่ · เพิ่มข้อสอบแข่งกันจริงของสาขา P2002
+- หมายเหตุปล่อย: migration ดัชนีไม่ CONCURRENT → รันช่วงเงียบ · S-M5 คีย์เดิมที่กว้างเกินไม่ถูกทบทวน · S-L1 ไฟล์แนบกำพร้าเมื่อส่งซ้ำ
