@@ -1,5 +1,5 @@
 // ตารางเปิด/ปิดระบบ 24 รายการ (12 ธ.ค. 2026 · เจ้าของอนุมัติภาพ biz-switch-v2 จอ 3) — ใช้ในแผ่นกิจการ มุมมอง "catalog"
-//   2 กลุ่มตามทะเบียน: ระบบหน้าร้าน / ระบบข้อมูลและบริการ · ป้ายกลุ่มขวา = เปิดอยู่/ทั้งหมด · ตาราง 4 คอลัมน์ หน้าตาเดียวกับตาราง "ระบบของร้าน"
+//   ตารางเดียว 4 คอลัมน์ (14 ธ.ค.: ไม่แยกกลุ่ม · เปิดอยู่ขึ้นก่อน) หน้าตาเดียวกับตาราง "ระบบของร้าน"
 //   เปิด = สีประจำระบบ + ✓ เขียวมุมขวาบน · ปิด = เทาจาง · soon = จาง + ป้าย "เร็ว ๆ นี้" (แตะไม่ได้) · locked (KB) = ✓ + ป้าย "เปิดเสมอ" (แตะไม่ได้)
 //   busy = รหัสที่กำลังส่ง (หมุนแทน ✓) · แตะ = onTap (ผู้เรียกตัดสินว่าต้องยืนยันไหม)
 import { ActivityIndicator, Pressable, StyleSheet, View } from "react-native";
@@ -12,31 +12,14 @@ import { useTheme } from "@/src/theme/index";
 import { type as T } from "@/src/theme/tokens";
 
 export function SystemCatalogGrid({ items, busy, onTap }: { items: CatalogItem[]; busy: string | null; onTap: (x: CatalogItem) => void }) {
-  const t = useT();
-  const { c } = useTheme();
-  const groups = [
-    { kind: "business" as const, label: t("sec.cat.business") },
-    { kind: "feature" as const, label: t("sec.cat.feature") },
-  ];
+  // 14 ธ.ค. (เจ้าของสั่งจากเครื่องจริง): ไม่แยกกลุ่มหน้าร้าน/ข้อมูล · ที่เปิดอยู่ขึ้นบนสุด → ที่เปิดได้ → "เร็ว ๆ นี้" ท้ายสุด (ในกลุ่มเรียงตามทะเบียน)
+  const rank = (x: CatalogItem) => (x.on ? 0 : x.soon ? 2 : 1);
+  const rows = items.map((x, i) => ({ x, i })).sort((a, b) => rank(a.x) - rank(b.x) || a.i - b.i).map((r) => r.x);
   return (
-    <View testID="sec-cat">
-      {groups.map((g) => {
-        const rows = items.filter((x) => x.kind === g.kind);
-        const on = rows.filter((x) => x.on).length;
-        return (
-          <View key={g.kind}>
-            <View style={styles.lb}>
-              <Text style={[styles.lbT, { color: c.text }]}>{g.label}</Text>
-              <Text style={[styles.cnt, { color: c.textMuted }]}>{`${on}/${rows.length}`}</Text>
-            </View>
-            <View style={styles.grid}>
-              {rows.map((x) => (
-                <CatalogTile key={x.code} item={x} busy={busy === x.code} onTap={onTap} />
-              ))}
-            </View>
-          </View>
-        );
-      })}
+    <View testID="sec-cat" style={[styles.grid, styles.top]}>
+      {rows.map((x) => (
+        <CatalogTile key={x.code} item={x} busy={busy === x.code} onTap={onTap} />
+      ))}
     </View>
   );
 }
@@ -82,9 +65,7 @@ function CatalogTile({ item, busy, onTap }: { item: CatalogItem; busy: boolean; 
 
 const ICON = 56;
 const styles = StyleSheet.create({
-  lb: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginTop: 14, marginBottom: 10, marginHorizontal: 4 },
-  lbT: { fontSize: T.cap, fontWeight: "700", lineHeight: 18 },
-  cnt: { fontSize: T.cap, lineHeight: 18 },
+  top: { marginTop: 18 },
   grid: { flexDirection: "row", flexWrap: "wrap", rowGap: 12 },
   tile: { width: "25%", alignItems: "center", gap: 6 },
   ic: { width: ICON, height: ICON, borderRadius: 18, alignItems: "center", justifyContent: "center" },

@@ -859,6 +859,36 @@
     "/root/mockups/biz-switch-v2/reorder.html",
     1
    ]
+  },
+  {
+   "name": "cat-sorted",
+   "route": "/",
+   "steps": [
+    {
+     "gone": "launch-overlay"
+    },
+    {
+     "wait": "sec-top-sys-s-chat"
+    },
+    {
+     "tap": "sec-top-biz"
+    },
+    {
+     "wait": "sec-switch-logout"
+    },
+    {
+     "sleep": 600
+    },
+    {
+     "tap": "sec-switch-systems-t1"
+    },
+    {
+     "wait": "sec-cat-QUEUE"
+    },
+    {
+     "sleep": 900
+    }
+   ]
   }
  ]
 }
