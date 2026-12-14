@@ -359,6 +359,121 @@ try {
     eq("P7.13 G6: ชิปใบเสร็จของใบที่ยกเลิกไม่ใช่สถานะมีผล", reChip?.doc?.status ?? null, "VOIDED");
   }
 
+  // ═════════ P8 — audit 1214 R1 · R3 (รอบแก้หลังผู้ตรวจอิสระ) ═════════
+  console.log("\nP8 ยกเลิกตามผ่านทางปกติ · ใบเสร็จหลังใบลดหนี้ · ยกเลิกการรับเงิน (audit 1214 R1/R3):");
+  {
+    const cashId = (cash as { id: string }).id;
+    const ymd = new Date().toISOString().slice(0, 10);
+    const payRow = (amountSatang: number) => [{ paidAt: ymd, financeAccountId: cashId, amountSatang, note: "", whtIncomeType: null, whtRateBp: null, whtAmountSatang: 0, feeSatang: 0, cheque: null }] as never;
+    const mkIv = async () => {
+      const d = await acc.createDocument({ tenantId, systemId, docType: "INVOICE", contactId: customer.id, issueDate: new Date(), vatMode: "EXCLUDE", vatTiming: "ON_ISSUE", lines: LINE, createdById: owner.id });
+      await prisma.accountDocument.update({ where: { id: d.id }, data: { autoTaxInvoice: false, autoReceipt: false } });
+      const r = await acc.issueDocument(tenantId, systemId, d.id);
+      if (!r.ok) throw new Error("P8: ออกใบแจ้งหนี้ไม่สำเร็จ — " + r.reason);
+      return prisma.accountDocument.findFirstOrThrow({ where: { id: d.id }, select: { id: true, grandTotal: true, docNo: true } });
+    };
+    const st = async (id: string) => (await prisma.accountDocument.findFirstOrThrow({ where: { id }, select: { status: true } })).status;
+    const liveJv = async (id: string) => prisma.accountJournalEntry.count({ where: { refType: "AccountDocument", refId: id, status: "POSTED", reversalOfId: null } });
+    /** ใบแจ้งหนี้ → รับเงินผ่านใบเสร็จที่แปลง → ใบกำกับที่แปลงจากใบเสร็จ (ออกแล้ว · มี JV ภาษีขาย) */
+    const chain = async (tag8: string) => {
+      const iv = await mkIv();
+      const re = await acc.convertDocument(tenantId, systemId, iv.id, "RECEIPT", owner.id);
+      if (!re.ok) throw new Error(`P8 ${tag8}: แปลง IV→RE ไม่สำเร็จ — ${re.reason}`);
+      const ap = await pay.approveReceiptWithPayments(tenantId, systemId, re.newId, payRow(iv.grandTotal), { userId: owner.id, keyBase: `qc-r1-${tag8}-${Date.now()}` });
+      if (!ap.ok) throw new Error(`P8 ${tag8}: อนุมัติใบเสร็จไม่สำเร็จ — ${ap.reason}`);
+      const tx = await acc.convertDocument(tenantId, systemId, re.newId, "TAX_INVOICE", owner.id);
+      if (!tx.ok) throw new Error(`P8 ${tag8}: แปลง RE→TX ไม่สำเร็จ — ${tx.reason}`);
+      const ti = await acc.issueDocument(tenantId, systemId, tx.newId);
+      if (!ti.ok) throw new Error(`P8 ${tag8}: ออกใบกำกับจากใบเสร็จไม่สำเร็จ — ${ti.reason}`);
+      return { iv, reId: re.newId, tiId: tx.newId };
+    };
+
+    // R1 (ก) ยกเลิกใบเสร็จที่แปลงจากใบแจ้งหนี้ ⇒ ใบกำกับที่แปลงจากใบเสร็จนั้นถูกยกเลิก + JV ถูกกลับ (ทางยกเลิกปกติ)
+    const a = await chain("a");
+    // (ใบแจ้งหนี้ VAT ณ วันออก ⇒ ภาษีขายลงที่ใบแจ้งหนี้แล้ว ใบกำกับที่แปลงจากใบเสร็จไม่มี JV ของตัวเอง — ข้อ P8.2 ตรวจว่าไม่เหลือ JV ที่มีผลเผื่อกรณีมี)
+    eq("P8.0 สายทดสอบ: ใบกำกับจากใบเสร็จออกแล้ว (positive control)", await st(a.tiId), "ISSUED");
+    const va = await acc.voidDocument(tenantId, systemId, a.reId, "ทดสอบ R1 ยกเลิกใบเสร็จ");
+    assert("P8.1 R1: ยกเลิกใบเสร็จได้", va.ok, va.ok ? "" : va.reason);
+    eq("P8.2 R1: 🔴 ใบกำกับที่แปลงจากใบเสร็จถูกยกเลิกตาม · JV ภาษีขายของใบกำกับถูกกลับ", JSON.stringify([await st(a.tiId), await liveJv(a.tiId)]), JSON.stringify(["VOIDED", 0]));
+
+    // R1+R3 (ข) ยกเลิกการรับเงินของใบแจ้งหนี้ ⇒ ใบเสร็จที่แปลง (ไม่มีเงินรองรับแล้ว) + ใบกำกับของใบเสร็จ ถูกยกเลิกผ่านทางปกติ
+    const b = await chain("b");
+    const bPays = await prisma.accountDocumentPayment.findMany({ where: { documentId: b.iv.id, voidedAt: null }, select: { id: true } });
+    let bOk = bPays.length > 0;
+    for (const p of bPays) bOk = (await pay.voidPaymentAny(tenantId, systemId, b.iv.id, p.id, "ทดสอบ R3 ยกเลิกการรับเงิน")).ok && bOk;
+    assert("P8.3 R3: ยกเลิกการรับเงินของใบแจ้งหนี้ได้", bOk);
+    eq("P8.4 R3: 🔴 ใบเสร็จที่แปลงไว้ไม่ค้าง 'ชำระแล้ว' — ยกเลิกตาม · ใบกำกับของใบเสร็จยกเลิก + JV กลับ · ใบแจ้งหนี้กลับเป็นรอชำระ",
+      JSON.stringify([await st(b.reId), await st(b.tiId), await liveJv(b.tiId), await st(b.iv.id)]), JSON.stringify(["VOIDED", "VOIDED", 0, "AWAITING_PAYMENT"]));
+    const vb = await acc.voidDocument(tenantId, systemId, b.iv.id, "ทดสอบ R1 ยกเลิกใบแจ้งหนี้หลังเงินถูกยกเลิก");
+    assert("P8.5 R1: ยกเลิกใบแจ้งหนี้ต่อได้ (ไม่มีใบเสร็จค้าง)", vb.ok, vb.ok ? "" : vb.reason);
+
+    // R1 (ค) ใบเสร็จหอพัก (source DORM · refType DormReceipt · ผูก sourceDocId = ใบแจ้งหนี้) — ยกเลิกใบแจ้งหนี้ต้องไม่ยกเลิกใบเสร็จหอทางลัด
+    const c = await mkIv();
+    const dormRc = await prisma.accountDocument.create({
+      data: {
+        tenantId, systemId, docType: "RECEIPT", status: "PAID", direction: "OUT", docNo: `QC-DRC-${Date.now()}`, issueDate: new Date(), contactId: customer.id,
+        vatMode: "NONE", subTotal: 1_000_00, vatAmount: 0, grandTotal: 1_000_00, paidTotal: 1_000_00, sourceDocId: c.id, source: "DORM", tags: [],
+        refType: "DormReceipt", refId: `slip:qc-${Date.now()}`, internalNote: "ใบเสร็จหอพัก ช่องทาง=TRANSFER ยกยอด=0",
+      },
+      select: { id: true },
+    });
+    const vc = await acc.voidDocument(tenantId, systemId, c.id, "ทดสอบ R1 ใบเสร็จหอ");
+    assert("P8.6 R1: 🔴 ยกเลิกใบแจ้งหนี้ที่มีใบเสร็จหอพักผูกอยู่ → ปฏิเสธพร้อมบอกให้ยกเลิกที่ระบบหอพัก", !vc.ok && /หอพัก/.test(vc.reason), JSON.stringify(vc));
+    eq("P8.7 R1: ใบเสร็จหอพักยังมีผล (ระบบหอยังยกเลิกเองได้) · ใบแจ้งหนี้ยังไม่ถูกยกเลิก", JSON.stringify([await st(dormRc.id), await st(c.id)]), JSON.stringify(["PAID", "AWAITING_PAYMENT"]));
+    await prisma.accountDocument.update({ where: { id: dormRc.id }, data: { status: "VOIDED", voidedAt: new Date() } });
+
+    // R3 (ง) ใบแจ้งหนี้ที่มีใบลดหนี้ — ใบเสร็จถือยอดหลังหักใบลดหนี้ · รับเงินส่วนที่เหลือแล้วออกใบเสร็จได้
+    const d = await mkIv();
+    const cnD = await acc.createDocument({ tenantId, systemId, docType: "CREDIT_NOTE", contactId: customer.id, sourceDocId: d.id, issueDate: new Date(), vatMode: "EXCLUDE", lines: [{ description: "ลดราคา", qty: 1, unitPrice: 2_000_00, vatRateBp: 700 }], adjustReason: "ลดราคาให้ลูกค้า", createdById: owner.id } as never);
+    const cnI = await acc.issueDocument(tenantId, systemId, cnD.id);
+    if (!cnI.ok) throw new Error("P8: ออกใบลดหนี้ไม่สำเร็จ — " + cnI.reason);
+    const cnG = (await prisma.accountDocument.findFirstOrThrow({ where: { id: cnD.id }, select: { grandTotal: true } })).grandTotal;
+    const net = d.grandTotal - cnG;
+    const reD = await acc.convertDocument(tenantId, systemId, d.id, "RECEIPT", owner.id);
+    const reDRow = reD.ok ? await prisma.accountDocument.findFirstOrThrow({ where: { id: reD.newId }, select: { grandTotal: true, subTotal: true, vatAmount: true } }) : null;
+    eqAmt("P8.8 R3: 🔴 ร่างใบเสร็จของใบแจ้งหนี้ที่มีใบลดหนี้ = ยอดหลังหักใบลดหนี้", reDRow?.grandTotal ?? -1, net);
+    assert("P8.9 R3: ยอดใบเสร็จแยกฐาน+VAT ครบ (subTotal + vat = ยอด)", !!reDRow && reDRow.subTotal + reDRow.vatAmount === reDRow.grandTotal, JSON.stringify(reDRow));
+    const apD = reD.ok ? await pay.approveReceiptWithPayments(tenantId, systemId, reD.newId, payRow(net), { userId: owner.id, keyBase: `qc-r3-${Date.now()}` }) : { ok: false as const, reason: "แปลงไม่สำเร็จ" };
+    assert("P8.10 R3: 🔴 รับเงินส่วนที่เหลือ (หลังลดหนี้) พร้อมอนุมัติใบเสร็จ → ออกได้", apD.ok, JSON.stringify(apD));
+    eq("P8.11 R3: ใบแจ้งหนี้ชำระครบ (เงิน + ใบลดหนี้) · ใบเสร็จชำระแล้ว", JSON.stringify([await st(d.id), reD.ok ? await st(reD.newId) : null]), JSON.stringify(["PAID", "PAID"]));
+    const relAmt = reD.ok ? (await prisma.accountDocumentRelation.findFirst({ where: { fromId: d.id, toId: reD.newId }, select: { amount: true } }))?.amount : null;
+    eqAmt("P8.12 R3: relation ใบแจ้งหนี้→ใบเสร็จ ถือยอดที่ใบเสร็จถือจริง", relAmt ?? -1, net);
+    for (const p of await prisma.accountDocumentPayment.findMany({ where: { documentId: d.id, voidedAt: null }, select: { id: true } })) await pay.voidPaymentAny(tenantId, systemId, d.id, p.id, "ทดสอบ R3 ยกเลิกเงินหลังลดหนี้");
+    eq("P8.13 R3: ยกเลิกเงินภายหลัง → ใบเสร็จยกเลิกตาม (ไม่ค้าง 'ชำระแล้ว')", reD.ok ? await st(reD.newId) : null, "VOIDED");
+  }
+
+  // ═════════ P9 — audit 1214 R7 ลำดับล็อก (แข่งกันจริง) ═════════
+  console.log("\nP9 ลำดับล็อกต้นทาง→ปลายทาง: ออกใบ ∥ ยกเลิกต้นทาง ไม่ deadlock (audit 1214 R7):");
+  {
+    const FALLBACK = new Set(["ออกเอกสารไม่สำเร็จ", "ยกเลิกเอกสารไม่สำเร็จ"]); // safeReason ของ error ดิบ (40P01/P2034 …) = ไม่ใช่การปฏิเสธทางธุรกิจ
+    const mkIv = async () => {
+      const dd0 = await acc.createDocument({ tenantId, systemId, docType: "INVOICE", contactId: customer.id, issueDate: new Date(), vatMode: "EXCLUDE", vatTiming: "ON_ISSUE", lines: LINE, createdById: owner.id });
+      await prisma.accountDocument.update({ where: { id: dd0.id }, data: { autoTaxInvoice: false, autoReceipt: false } });
+      const r = await acc.issueDocument(tenantId, systemId, dd0.id);
+      if (!r.ok) throw new Error("P9: ออกใบแจ้งหนี้ไม่สำเร็จ — " + r.reason);
+      return dd0.id;
+    };
+    for (const [code, target] of [["P9.1", "TAX_INVOICE"], ["P9.2", "RECEIPT"]] as const) {
+      const raw: string[] = [];
+      let bad = 0;
+      let consistent = true;
+      for (let i = 0; i < 6; i++) {
+        const ivId = await mkIv();
+        const cv = await acc.convertDocument(tenantId, systemId, ivId, target, owner.id);
+        if (!cv.ok) throw new Error(`${code}: แปลงไม่สำเร็จ — ${cv.reason}`);
+        const [iss, vd] = await Promise.all([acc.issueDocument(tenantId, systemId, cv.newId), acc.voidDocument(tenantId, systemId, ivId, `ทดสอบ R7 แข่ง ${i}`)]);
+        for (const r of [iss, vd]) if (!r.ok && FALLBACK.has(r.reason)) bad++;
+        raw.push(`${iss.ok ? "I" : "i"}${vd.ok ? "V" : "v"}`);
+        const ivS = (await prisma.accountDocument.findFirstOrThrow({ where: { id: ivId }, select: { status: true } })).status;
+        const dS = (await prisma.accountDocument.findFirstOrThrow({ where: { id: cv.newId }, select: { status: true } })).status;
+        // ใบแจ้งหนี้ถูกยกเลิก ⇒ ปลายทางต้องไม่มีผล · ใบแจ้งหนี้ยังมีผล ⇒ ยกเลิกล้มด้วยเหตุทางธุรกิจ
+        if (ivS === "VOIDED" && !["VOIDED", "CANCELLED"].includes(dS)) consistent = false;
+      }
+      eq(`${code} ออก${target === "RECEIPT" ? "ใบเสร็จ" : "ใบกำกับ"} ∥ ยกเลิกใบแจ้งหนี้ 6 รอบ: ไม่มีรอบที่ล้มด้วย deadlock/ข้อผิดพลาดดิบ (${raw.join(" ")})`, bad, 0);
+      assert(`${code}b ผลสุดท้ายสอดคล้อง (ใบแจ้งหนี้ยกเลิก ⇒ ปลายทางไม่มีผล)`, consistent);
+    }
+  }
+
   // ═════════ P6 — ไม่มีป้ายภาษาอังกฤษปนในข้อความที่ผู้ใช้เห็น ═════════
   console.log("\nP6 ภาษาไทยทุกที่ (static):");
   {

@@ -39,6 +39,12 @@ import { isLegalAckRequiredError, legalWarning, unacknowledged, type LegalAck, t
 //   count+1 journal numbers — trace: scripts/pending/c54c/trace-r10-2-deadlock.mts).
 //   Rows created inside the transaction (a new cheque, tax invoice, WHT certificate) need no lock; legal documents created inside
 //   a money transaction are inserted with docNo = null and numbered by step 7 (doc-numbering.ts deferDocNo).
+//   DOCUMENTS OF ONE CHAIN (audit 1214 R7) — source before derived, always: invoice → receipt converted from it → tax invoice converted
+//   from that receipt (and invoice → its tax invoices). issueDocumentInTx locks the source of a TAX_INVOICE / converted RECEIPT before
+//   the document itself; voidDocument locks the source, then voids its receipts/tax invoices (voidDocumentInTx, each locks its own
+//   derived rows next); unwindPaymentInTx (invoice held at step 3) voids uncovered converted receipts after its postings. Credit/debit
+//   notes are the one exception: note → its credit chain (lockCreditChainInTx), and no path locks a note after its source.
+//   Concurrency proof: scripts/qc-acc-v2-detail.mts P9 (issue TI ∥ void source · issue receipt ∥ void invoice).
 //   NOT yet at step 7 (C5.4-N phase 2, follow-up): the document's OWN number in issueDocument / issueExpenseDoc (issueDocNo,
 //   taken before postDocument) and inventory goods-doc numbers (product.ts) — they still hold their counter for the whole transaction.
 // ═══════════════════════════════════════════════════════════════════════════════════════════════════════════════
@@ -2586,6 +2592,11 @@ export async function issueDocumentInTx(
   opts: { ack?: LegalAck | null; cashSale?: CashSalePaymentInput } = {},
 ): Promise<string> {
       let docNo = "";
+      // audit 1214 R7 ▸ LOCK ORDER (เอกสารในสายเดียวกัน): ต้นทางก่อนปลายทาง — ใบกำกับ/ใบเสร็จที่แปลงจากเอกสาร ล็อกต้นทางก่อนตัวเอง
+      //   (ลำดับเดียวกับ voidDocument ที่ล็อกต้นทางแล้วจึงยกเลิกใบกำกับ/ใบเสร็จของมัน — เดิมสลับกัน ⇒ ออกใบพร้อมยกเลิกต้นทาง = 40P01) ◂
+      const pre = await tx.accountDocument.findFirst({ where: { id, tenantId, systemId }, select: { docType: true, sourceDocId: true, sourcePaymentId: true } });
+      if (pre?.sourceDocId && (pre.docType === "TAX_INVOICE" || (pre.docType === "RECEIPT" && !pre.sourcePaymentId)))
+        await lockDocumentRow(tx, tenantId, systemId, pre.sourceDocId);
       // WO 9.2 ข้อ 14 — กดปุ่ม "ออกเอกสาร" รัว 2 ครั้ง: ไม่มีล็อก = ผ่านด่าน DRAFT ทั้งคู่
       //                  → กินเลขที่เอกสาร 2 เลข (เลขหาย 1 ตัวโดยไม่มีใบ)
       await lockDocumentRow(tx, tenantId, systemId, id);
@@ -2631,19 +2642,24 @@ export async function issueDocumentInTx(
         const inv0 = await tx.accountDocument.findFirst({ where: { id: doc.sourceDocId, systemId }, select: { docType: true } });
         if (inv0?.docType === "INVOICE") {
           await lockDocumentRow(tx, tenantId, systemId, doc.sourceDocId);
-          const inv = await tx.accountDocument.findFirst({ where: { id: doc.sourceDocId, systemId }, select: { status: true, paidTotal: true, docNo: true } });
+          const inv = await tx.accountDocument.findFirst({ where: { id: doc.sourceDocId, systemId }, select: { status: true, paidTotal: true, docNo: true, grandTotal: true } });
           if (!inv || inv.status === "VOIDED" || inv.status === "CANCELLED") throw new Error("ใบแจ้งหนี้ต้นทางถูกยกเลิกแล้ว — ออกใบเสร็จจากใบนี้ไม่ได้");
           const other = await tx.accountDocument.aggregate({
             where: { systemId, docType: "RECEIPT", sourceDocId: doc.sourceDocId, id: { not: id }, status: { notIn: ["DRAFT", "VOIDED", "CANCELLED"] } },
             _sum: { grandTotal: true },
           });
           const covered = inv.paidTotal - (other._sum.grandTotal ?? 0);
-          if (doc.grandTotal > covered)
+          if (doc.grandTotal > covered) {
+            // audit 1214 R3 ▸ ร่างที่แปลงไว้ก่อนออกใบลดหนี้ยังถือยอดเต็ม — ส่วนที่ลดหนี้รับเงินไม่ได้อีก ⇒ บอกให้แปลงใหม่ (ใบเสร็จใหม่ = ยอดหลังหักใบลดหนี้) ◂
+            const credit = await liveCreditTotalInTx(tx, systemId, doc.sourceDocId);
             throw new Error(
-              covered <= 0
-                ? `ใบแจ้งหนี้ ${inv.docNo ?? ""} ยังไม่ได้รับเงินสำหรับใบเสร็จนี้ — ใบเสร็จคือหลักฐานการรับเงิน กรุณาบันทึกรับชำระก่อน (ใส่รายการรับเงินในฟอร์มอนุมัติใบเสร็จ)`
-                : `ใบแจ้งหนี้ ${inv.docNo ?? ""} รับเงินที่ยังไม่มีใบเสร็จ ฿${baht(covered)} น้อยกว่ายอดใบเสร็จนี้ ฿${baht(doc.grandTotal)} — บันทึกรับชำระส่วนที่เหลือก่อน`,
+              credit > 0 && doc.grandTotal > inv.grandTotal - credit
+                ? `ใบแจ้งหนี้ ${inv.docNo ?? ""} มีใบลดหนี้ ฿${baht(credit)} — ร่างใบเสร็จนี้ยังเป็นยอดก่อนลดหนี้ ฿${baht(doc.grandTotal)} ยกเลิกร่างนี้แล้วแปลงใบแจ้งหนี้เป็นใบเสร็จใหม่ (ยอดหลังหักใบลดหนี้)`
+                : covered <= 0
+                  ? `ใบแจ้งหนี้ ${inv.docNo ?? ""} ยังไม่ได้รับเงินสำหรับใบเสร็จนี้ — ใบเสร็จคือหลักฐานการรับเงิน กรุณาบันทึกรับชำระก่อน (ใส่รายการรับเงินในฟอร์มอนุมัติใบเสร็จ)`
+                  : `ใบแจ้งหนี้ ${inv.docNo ?? ""} รับเงินที่ยังไม่มีใบเสร็จ ฿${baht(covered)} น้อยกว่ายอดใบเสร็จนี้ ฿${baht(doc.grandTotal)} — บันทึกรับชำระส่วนที่เหลือก่อน`,
             );
+          }
         }
       }
 
@@ -2951,6 +2967,24 @@ export async function convertDocument(
       }
     }
 
+    // audit 1214 R3 ▸ ใบเสร็จของใบแจ้งหนี้ที่มีใบลดหนี้ที่ยังมีผล = หลักฐานรับเงินของยอด "หลังหักใบลดหนี้" (ส่วนที่ลดหนี้ไม่มีวันได้รับเงิน)
+    //   ⇒ ร่างใบเสร็จ 1 บรรทัด "รับชำระตามใบแจ้งหนี้ … (หักใบลดหนี้ ฿…)" ยอด = ยอดใบแจ้งหนี้ − ใบลดหนี้ · VAT ตามสัดส่วน (แบบใบเสร็จอัตโนมัติของงวดบางส่วน)
+    //   เดิมยกบรรทัดเต็มใบ ⇒ ด่านออกใบเสร็จ (เงินรับ ≥ ยอดใบเสร็จ) ไม่มีวันผ่าน เพราะรับเงินเกินยอดค้างหลังลดหนี้ไม่ได้ ◂
+    if (toDocType === "RECEIPT" && source.docType === "INVOICE") {
+      const credit = (await familyCreditByInvoice(prisma as unknown as Prisma.TransactionClient, systemId, [source.id])).get(source.id) ?? 0;
+      if (credit > 0) {
+        const net = source.grandTotal - credit;
+        if (net <= 0) return { ok: false, reason: "ใบแจ้งหนี้นี้ถูกลดหนี้เต็มจำนวนแล้ว — ไม่มียอดรับเงินให้ออกใบเสร็จ" };
+        const vat = source.vatMode === "NONE" || source.grandTotal <= 0 ? 0 : Math.round((source.vatAmount * net) / source.grandTotal);
+        const rate = source.lines.find((l) => l.vatRateBp > 0)?.vatRateBp ?? 0;
+        tiSubTotal = net - vat;
+        tiVatAmount = vat;
+        tiDiscount = 0;
+        tiGrand = net;
+        tiLines = [{ description: `รับชำระตามใบแจ้งหนี้ ${source.docNo ?? ""} (หักใบลดหนี้ ฿${baht(credit)})`.replace(/\s+/g, " "), qty: 1, unitName: null, unitPrice: net - vat, discount: 0, vatRateBp: vat > 0 ? rate : 0, amount: net - vat, lineKind: null }];
+      }
+    }
+
     // ACC T2.5 (ภาพจอ) ▸ ใบกำกับเต็มรูปที่ออกจากใบเสร็จขายสด/ใบรับมัดจำ = ลงวันที่บิลเดิม (ภาษีลงบัญชีเดือนนั้นแล้ว · ใบนี้ไม่มี JV)
     //   กติกาเดียวกับคำขอผ่านลิงก์ (skill domain-shark-accounting-cases.md §1.5 [V] — ค่าเริ่มของระบบสำหรับใบเสร็จที่ไม่ใช่ใบย่อ) ◂
     let convDate = new Date();
@@ -2970,7 +3004,7 @@ export async function convertDocument(
           issueDate: convDate,
           dueDate,
           contactId: source.contactId,
-          vatMode: source.vatMode,
+          vatMode: toDocType === "RECEIPT" && tiGrand !== source.grandTotal ? (tiVatAmount > 0 ? "EXCLUDE" : "NONE") : source.vatMode,
           discountAmount: tiDiscount,
           subTotal: tiSubTotal,
           vatAmount: tiVatAmount,
@@ -3007,7 +3041,7 @@ export async function convertDocument(
           fromId: source.id,
           toId: newDoc.id,
           type: RELATION_FOR[toDocType] ?? "CONVERT",
-          amount: source.grandTotal,
+          amount: toDocType === "RECEIPT" ? tiGrand : source.grandTotal, // audit 1214 R3 ▸ ยอดที่ใบเสร็จถือจริง (หลังหักใบลดหนี้) ◂
         },
       });
       await (await import("./doc-carry")).carryDocExtrasInTx(tx, source.id, newDoc.id); // ACC T6.5–T6.7 ▸ สกุลเงิน · มิติ · ภาษาใบพิมพ์ ◂
@@ -4380,6 +4414,8 @@ export async function unwindPaymentInTx(
     where: { systemId, docType: "RECEIPT", sourcePaymentId: paymentId, status: { notIn: ["VOIDED", "CANCELLED"] } },
     data: { status: "VOIDED", voidedAt: new Date(), voidReason: `ยกเลิกตามการยกเลิกรับชำระ: ${reason}` },
   });
+  // ⑥c audit 1214 R3 ▸ ใบเสร็จที่แปลงจากใบแจ้งหนี้ซึ่งเงินไม่พอรองรับแล้ว → ยกเลิกตาม (ทางยกเลิกปกติ · ใบกำกับของใบเสร็จ + JV ถูกกลับด้วย) ◂
+  if (!isPayable && doc.docType === "INVOICE") await voidUncoveredConvertedReceiptsInTx(tx, ctx, doc, newPaid, reason);
   // ⑦ WO C4: webhook — ยอดที่รายงานคือยอดเงินของงวดที่ถูกยกเลิก (ไม่รวม WHT)
   //   round 12 · event symmetry: รายการรับของใบเสร็จขายสดส่ง `account.payment.recorded` ตอนผูก (attachDraftReceiptPaymentsInTx) แล้ว ⇒ voided คู่กันเสมอ
   await emitPaymentVoided(tx, ctx, { paymentId, documentId: doc.id, docNo: doc.docNo, amountSatang: pay.amount, reason });
@@ -5045,6 +5081,28 @@ export async function voidDocument(
 ): Promise<{ ok: true } | { ok: false; reason: string }> {
   try {
     await prisma.$transaction(async (tx) => {
+      await voidDocumentInTx(tx, tenantId, systemId, id, reason);
+    });
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, reason: safeReason(e, "ยกเลิกเอกสารไม่สำเร็จ") };
+  }
+}
+
+/**
+ * audit 1214 R1 — เนื้อในของ voidDocument **ในธุรกรรมของผู้เรียก** (ทางยกเลิกปกติทางเดียว) — ใช้ซ้ำเมื่อระบบต้องยกเลิกใบเสร็จที่แปลงจากใบแจ้งหนี้ตาม
+ *   (ยกเลิกใบแจ้งหนี้ · ยกเลิกการรับเงินจนเงินไม่พอรองรับใบเสร็จ) ⇒ ใบกำกับที่ออกจากใบเสร็จ + JV ของมันถูกกลับครบเหมือนผู้ใช้กดยกเลิกใบเสร็จเอง
+ *   `cascade: true` = ผู้เรียก (ใบแจ้งหนี้/การรับเงิน) ผ่านด่านวันที่ล็อกของตัวเองแล้ว — ไม่ตรวจวันที่ของใบเสร็จซ้ำ
+ *   (ใบเสร็จชนิดนี้ไม่มี JV ของตัวเอง · JV ใบกำกับถูกกลับลงงวดเปิดโดย reverseFor) ◂
+ */
+export async function voidDocumentInTx(
+  tx: Prisma.TransactionClient,
+  tenantId: string,
+  systemId: string,
+  id: string,
+  reason: string,
+  opts: { cascade?: boolean } = {},
+): Promise<void> {
       // round 11 · R10-5 · LOCK ORDER ขั้น 1: ใบเสร็จขายสด — ล็อกเช็คของรายการรับเงินก่อนตัวเอกสาร (ลำดับเดียวกับเช็คเด้ง)
       const head0 = await tx.accountDocument.findFirst({ where: { id, tenantId, systemId }, select: { docType: true } });
       const receiptCheques = head0?.docType === "RECEIPT"
@@ -5061,7 +5119,7 @@ export async function voidDocument(
       if (doc.source === "DORM") await dormVoidGuardInTx(tx, systemId, doc);
       // §9.3: ยกเลิกเอกสารที่ลงวันที่ในช่วงล็อกไม่ได้
       // 🔴 ด่านใน gl.commitEntry จับเคสนี้ไม่ได้ เพราะ reversal เลื่อนวันไปงวดเปิดถัดไปแล้ว
-      await assertNotLockedTx(tx, systemId, doc.issueDate);
+      if (!opts.cascade) await assertNotLockedTx(tx, systemId, doc.issueDate);
       // round 11 · R10-5: ใบเสร็จขายสด — รายการรับเงินที่ผูกตอนออก (เงินอยู่ใน JV ของใบเสร็จ) ถูกยกเลิกไปพร้อมใบเสร็จ
       //   รับเป็นเช็คที่ยังมีผล ⇒ ปฏิเสธ (ให้บันทึกเช็คเด้งก่อน — กติกา B2c)
       // round 12 · R11-1: "เคยมีผล" ของใบเสร็จ = มี JV ของตัวใบเสร็จที่ยังมีผล — ไม่ดูจากสถานะ (ร่างที่ผูกรายการรับ/เช็คแล้วไม่เคยลงบัญชี)
@@ -5123,7 +5181,9 @@ export async function voidDocument(
       }
       // ACC T1.2 ▸ ยกเลิกใบแจ้งหนี้ ⇒ ใบกำกับที่ออกจากใบนั้น (พร้อมกัน/ปล่อย VAT/กดออกเอง — ไม่ใช่ของงวดรับเงินซึ่งยกเลิกตามการชำระ)
       //   ยกเลิกในธุรกรรมเดียวกัน + กลับรายการ JV ⇒ 2205/2210/2200 กลับเป็นศูนย์ (เดิมใบกำกับค้างมีผล VAT ขายลอย) ◂
-      if (wasIssued && doc.docType === "INVOICE") {
+      //   audit 1214 R1 ▸ ใบเสร็จด้วย (ใบกำกับที่ "แปลงจากใบเสร็จ" RE→TX / ออกพร้อมใบเสร็จขายสด) — เดิมค้างมีผลหลังใบเสร็จถูกยกเลิก ◂
+      if (wasIssued && (doc.docType === "INVOICE" || doc.docType === "RECEIPT")) {
+        const srcLabel = doc.docType === "INVOICE" ? "ใบแจ้งหนี้" : "ใบเสร็จรับเงิน";
         const tis = await tx.accountDocument.findMany({
           where: { tenantId, systemId, docType: "TAX_INVOICE", sourceDocId: id, sourcePaymentId: null, status: { notIn: ["DRAFT", "VOIDED", "CANCELLED"] } },
           select: { id: true, docType: true, docNo: true },
@@ -5131,8 +5191,8 @@ export async function voidDocument(
         });
         for (const t of tis) {
           await lockDocumentRow(tx, tenantId, systemId, t.id);
-          await tx.accountDocument.update({ where: { id: t.id }, data: { status: "VOIDED", voidedAt: new Date(), voidReason: `ยกเลิกตามใบแจ้งหนี้ ${doc.docNo ?? ""}${reason ? ` — ${reason}` : ""}`.trim() } });
-          await reverseFor({ tenantId, systemId }, "AccountDocument", t.id, reason || "ยกเลิกตามใบแจ้งหนี้", tx);
+          await tx.accountDocument.update({ where: { id: t.id }, data: { status: "VOIDED", voidedAt: new Date(), voidReason: `ยกเลิกตาม${srcLabel} ${doc.docNo ?? ""}${reason ? ` — ${reason}` : ""}`.trim() } });
+          await reverseFor({ tenantId, systemId }, "AccountDocument", t.id, reason || `ยกเลิกตาม${srcLabel}`, tx);
           await emitDocumentVoided(tx, { tenantId, systemId }, { id: t.id, docType: t.docType, docNo: t.docNo, reason });
         }
       }
@@ -5171,18 +5231,20 @@ export async function voidDocument(
         await syncGroupHeadsOfDocsInTx(tx, tenantId, systemId, await creditNoteGroupChildIdsInTx(tx, systemId, doc.sourceDocId)); // round 11 · R10-10
       }
       // audit 1214 G6 ▸ ยกเลิกใบแจ้งหนี้ (การรับเงินถูกยกเลิกหมดแล้ว — ด่านข้างบน) ⇒ ใบเสร็จที่แปลงจากใบนี้ (ไม่ใช่ใบเสร็จอัตโนมัติของงวดรับเงิน
-      //   ซึ่งยกเลิกไปพร้อมการชำระแล้ว) ไม่มีเงินรองรับอีก → ยกเลิกตาม (ใบเสร็จชนิดนี้ไม่มี JV ของตัวเอง) · ร่าง = ยกเลิก (CANCELLED) ◂
+      //   ซึ่งยกเลิกไปพร้อมการชำระแล้ว) ไม่มีเงินรองรับอีก → ยกเลิกตาม · ร่าง = ยกเลิก (CANCELLED) ◂
+      //   audit 1214 R1 ▸ ยกเลิกผ่านทางปกติ (voidDocumentInTx) ทีละใบ — ใบกำกับที่ออกจากใบเสร็จ + JV ถูกกลับตาม · ใบเสร็จหอพัก/ใบเสร็จที่มีเงิน
+      //   การกระจาย หรือ JV ของตัวเอง ระบบยกเลิกตามไม่ได้ ⇒ ปฏิเสธทั้งครั้งพร้อมบอกให้ยกเลิกใบนั้นที่ต้นทางก่อน (เดิม update สถานะตรง ⇒ หอยกเลิกต่อไม่ได้) ◂
       if (doc.docType === "INVOICE") {
         const res = await tx.accountDocument.findMany({
           where: { tenantId, systemId, docType: "RECEIPT", sourceDocId: id, sourcePaymentId: null, status: { notIn: ["VOIDED", "CANCELLED"] } },
-          select: { id: true, docType: true, docNo: true, status: true },
+          select: { id: true, docNo: true, source: true, refType: true },
           orderBy: { id: "asc" },
         });
         for (const r of res) {
-          await lockDocumentRow(tx, tenantId, systemId, r.id);
-          await tx.accountDocument.update({ where: { id: r.id }, data: { status: r.status === "DRAFT" ? "CANCELLED" : "VOIDED", voidedAt: new Date(), voidReason: `ยกเลิกตามใบแจ้งหนี้ ${doc.docNo ?? ""}${reason ? ` — ${reason}` : ""}`.trim() } });
-          if (r.status !== "DRAFT") await emitDocumentVoided(tx, { tenantId, systemId }, { id: r.id, docType: r.docType, docNo: r.docNo, reason });
+          const why = await convertedReceiptBlockInTx(tx, tenantId, systemId, id, r);
+          if (why) throw new Error(why);
         }
+        for (const r of res) await voidDocumentInTx(tx, tenantId, systemId, r.id, `ยกเลิกตามใบแจ้งหนี้ ${doc.docNo ?? ""}${reason ? ` — ${reason}` : ""}`.trim(), { cascade: true });
       }
       // audit 1214 S-M2 ▸ คำขอใบกำกับที่ยังเป็นร่าง (ลูกค้าขอผ่านลิงก์ /r/ หรือแปลงค้างไว้) ของต้นทางที่ยกเลิก ⇒ ยกเลิกตาม (ไม่ค้างให้กดออกทีหลัง) ◂
       await tx.accountDocument.updateMany({
@@ -5196,10 +5258,60 @@ export async function voidDocument(
         docNo: doc.docNo,
         reason,
       });
-    });
-    return { ok: true };
-  } catch (e) {
-    return { ok: false, reason: safeReason(e, "ยกเลิกเอกสารไม่สำเร็จ") };
+}
+
+/**
+ * audit 1214 R1 — ใบเสร็จที่ระบบ "ยกเลิกตาม" ใบแจ้งหนี้/การรับเงินไม่ได้ (คืนข้อความไทย · null = ยกเลิกตามได้):
+ *   ใบเสร็จหอพัก (กระจายเงินไปหลายบิล + JV ส่วนเกิน — ยกเลิกที่หน้าหอพักเท่านั้น) · มีรายการรับเงินของตัวเอง · มี JV ที่ยังมีผลของตัวเอง ·
+ *   มีการกระจายเงิน (relation CONVERT ที่มียอด) จากเอกสารอื่นที่ไม่ใช่ใบแจ้งหนี้นี้ ◂
+ */
+async function convertedReceiptBlockInTx(
+  tx: Prisma.TransactionClient,
+  tenantId: string,
+  systemId: string,
+  invoiceId: string,
+  r: { id: string; docNo: string | null; source: AccountDocSource | string; refType: string | null },
+): Promise<string | null> {
+  const no = r.docNo ?? "(ร่าง)";
+  if (r.source === "DORM" || r.refType === DORM_RECEIPT_REF_TYPE)
+    return `ใบเสร็จหอพัก ${no} ผูกอยู่กับใบแจ้งหนี้นี้ — ยกเลิกใบเสร็จนั้นที่ระบบหอพักก่อน (ระบบหอจะถอยเงินทุกบิลที่ใบเสร็จนั้นลงไว้) แล้วค่อยยกเลิกใบแจ้งหนี้/การรับเงินนี้`;
+  if ((await tx.accountDocumentPayment.count({ where: { tenantId, systemId, documentId: r.id, voidedAt: null } })) > 0)
+    return `ใบเสร็จ ${no} มีรายการรับเงินของตัวเอง — ยกเลิกใบเสร็จนั้นก่อน แล้วค่อยยกเลิกใบแจ้งหนี้/การรับเงินนี้`;
+  if ((await tx.accountJournalEntry.count({ where: { systemId, refType: "AccountDocument", refId: r.id, status: "POSTED", reversalOfId: null } })) > 0)
+    return `ใบเสร็จ ${no} มีรายการบัญชีของตัวเอง — ยกเลิกใบเสร็จนั้นก่อน แล้วค่อยยกเลิกใบแจ้งหนี้/การรับเงินนี้`;
+  if ((await tx.accountDocumentRelation.count({ where: { systemId, toId: r.id, type: "CONVERT", fromId: { not: invoiceId }, amount: { gt: 0 } } })) > 0)
+    return `ใบเสร็จ ${no} กระจายเงินไปเอกสารอื่นด้วย — ยกเลิกใบเสร็จนั้นก่อน แล้วค่อยยกเลิกใบแจ้งหนี้/การรับเงินนี้`;
+  return null;
+}
+
+/**
+ * audit 1214 R3 — การรับเงินของใบแจ้งหนี้ลดลง (ยกเลิกงวด · เช็คเด้ง) ⇒ ใบเสร็จที่ "แปลง" จากใบแจ้งหนี้ (ไม่ใช่ใบเสร็จอัตโนมัติของงวด · ไม่ใช่ใบเสร็จหอ)
+ *   ที่เงินไม่พอรองรับแล้ว ถูกยกเลิกผ่านทางปกติ (ใบใหม่สุดก่อน จน Σ ใบเสร็จที่มีผล ≤ เงินที่ยังรับอยู่) — กติกาเดียวกับด่านออกใบเสร็จ (issueDocumentInTx G3)
+ *   ใบที่ยกเลิกตามไม่ได้ (convertedReceiptBlockInTx) ⇒ ปฏิเสธการยกเลิกรับเงินทั้งครั้ง · ลำดับล็อก: ใบแจ้งหนี้ (ผู้เรียกถือ) → ใบเสร็จ → ใบกำกับของใบเสร็จ ◂
+ */
+async function voidUncoveredConvertedReceiptsInTx(
+  tx: Prisma.TransactionClient,
+  ctx: { tenantId: string; systemId: string },
+  inv: { id: string; docNo: string | null },
+  paidNow: number,
+  reason: string,
+): Promise<void> {
+  const { tenantId, systemId } = ctx;
+  const live = (
+    await tx.accountDocument.findMany({
+      where: { tenantId, systemId, docType: "RECEIPT", sourceDocId: inv.id, status: { notIn: ["DRAFT", "VOIDED", "CANCELLED"] } },
+      select: { id: true, docNo: true, grandTotal: true, sourcePaymentId: true, source: true, refType: true },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    })
+  ).filter((r) => r.source !== "DORM" && r.refType !== DORM_RECEIPT_REF_TYPE);
+  let total = live.reduce((s, r) => s + r.grandTotal, 0);
+  for (const r of live) {
+    if (total <= paidNow) break;
+    if (r.sourcePaymentId) continue; // ใบเสร็จอัตโนมัติของงวดอื่นที่ยังมีผล = มีเงินของงวดนั้นรองรับอยู่
+    const why = await convertedReceiptBlockInTx(tx, tenantId, systemId, inv.id, r);
+    if (why) throw new Error(why);
+    await voidDocumentInTx(tx, tenantId, systemId, r.id, `ยกเลิกตามการยกเลิกรับชำระของใบแจ้งหนี้ ${inv.docNo ?? ""}${reason ? ` — ${reason}` : ""}`.replace(/\s+/g, " ").trim(), { cascade: true });
+    total -= r.grandTotal;
   }
 }
 

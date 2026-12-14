@@ -622,7 +622,7 @@ const documentsConvert = defineOp({
   path: "/documents/{id}/convert",
   kind: "write",
   action: "account.doc.create",
-  summary: "Create the follow up document of an issued one, for example quotation to invoice or invoice to receipt. The new document starts as a draft.",
+  summary: "Create the follow up document of an issued one, for example quotation to invoice or invoice to receipt. The new document starts as a draft. Invoice to receipt: a receipt is proof of money received, so record the payment on the invoice first (POST /documents/{invoiceId}/receive) and then issue the receipt - issuing a receipt the invoice's received money does not cover is refused. When the invoice has live credit notes the receipt carries the amount after them (one summary line); a receipt drafted before a credit note must be cancelled and converted again. Voiding a payment later voids the converted receipts it no longer covers (and the tax invoices made from them).",
   label: "แปลงเอกสาร",
   tool: { name: "account_convert_document", skill: "account_documents", hint: "Use for \"turn this quotation into an invoice\" or \"issue the receipt for this invoice\". Proposed for confirmation." },
   input: convertInput,
