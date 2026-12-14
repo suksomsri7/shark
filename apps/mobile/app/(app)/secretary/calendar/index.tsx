@@ -16,6 +16,7 @@ import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Text } from "@/src/components/ui/text";
 import { AiryScreen, Icon, LoadError, Loading, Segment } from "@/src/components/airy";
+import { useWideScreen } from "@/src/components/ui/page";
 import { SecTopBar } from "@/src/components/secretary/SecTopBar";
 import { AgendaRow } from "@/src/components/calendar/AgendaRow";
 import { WeekStrip } from "@/src/components/calendar/WeekStrip";
@@ -45,6 +46,7 @@ type DayData = { day: string; res: AgendaResult; device: AgendaItem[] };
 
 export default function CalendarScreen() {
   const { c } = useTheme();
+  const wide = useWideScreen();
   const t = useT();
   const lang = useLang();
   const router = useRouter();
@@ -300,14 +302,15 @@ export default function CalendarScreen() {
       <AgendaRow key={it.id} item={it} testID={`${prefix}-${it.id}`} compact={compact} busy={busy.has(it.id)} onOpen={open} onToggle={(x) => void toggle(x)} />
     ));
 
+  const topBar = <SecTopBar zone="calendar" center="none" />;
   return (
-    <AiryScreen testID="cal-screen">
+    <AiryScreen testID="cal-screen" topBar={wide ? topBar : undefined}>
       <ScrollView
         contentContainerStyle={[styles.page, { paddingBottom: spacing.xxl + insets.bottom }]}
         showsVerticalScrollIndicator={false}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void onRefresh()} tintColor={c.textMuted} />}
       >
-        <SecTopBar zone="calendar" center="none" />
+        {wide ? null : topBar}
         <View style={styles.hdr}>
           <Text testID="cal-title" style={[styles.h, { color: c.text }]} numberOfLines={1}>
             {title}

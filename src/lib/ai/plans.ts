@@ -45,6 +45,9 @@ const PLAN_HUMAN_ONLY: Record<string, string> = {
   // SEC S1.12 ▸ R-S1.12b (K-2): ส่งถึงลูกค้า + คืนเงินมัดจำ = ผู้อนุมัติต้องเห็นข้อความ/ยอดเต็มทีละใบ (summary ของขั้นแผนมาจากโมเดล) ◂
   "chat.send": "ส่งข้อความถึงลูกค้าผ่านแผนงานไม่ได้ — ให้เลขาเสนอทีละข้อความแล้วผู้มีสิทธิ์กดอนุมัติเอง",
   booking_refund_deposit: "คืนมัดจำผ่านแผนงานไม่ได้ — ให้เลขาเสนอทีละรายการแล้วผู้มีสิทธิ์กดอนุมัติเอง",
+  // HR H4.3 ▸ ร่างตารางกะ/บันทึกข้อสังเกตจากผู้ช่วย = คนต้องเห็นรายการและกดยืนยันเองทีละใบ (ด่านก่อนจองของ HR อยู่ใน executeProposal) ◂
+  hr_draft_roster: "ร่างตารางกะผ่านแผนงานอัตโนมัติไม่ได้ — ให้ผู้ช่วยเสนอทีละรายการแล้วผู้มีสิทธิ์กดยืนยันเอง",
+  hr_flag_pattern: "บันทึกข้อสังเกตพนักงานผ่านแผนงานอัตโนมัติไม่ได้ — ให้ผู้ช่วยเสนอทีละรายการแล้วผู้มีสิทธิ์กดยืนยันเอง",
 };
 export const ACCOUNT_PLAN_NOTE = "ทำรายการบัญชีผ่านแผนงานไม่ได้ — ให้เลขาเสนอทีละรายการ (หรือเป็นชุดข้อเสนอของบัญชี) แล้วผู้มีสิทธิ์กดยืนยันเอง";
 const humanOnlyNote = (kind: unknown): string | null =>
@@ -187,6 +190,8 @@ export async function executePlan(
     if (failed) break; // step ที่เหลือคง PENDING (ไม่รันต่อ)
     try {
       const idx = steps.indexOf(st);
+      // HR H0.7 ▸ R7: ส่งผู้กดยืนยันแผน (opts.userId) ให้ทุกขั้น — ใช้ช่อง userId ตัวที่ 6 ของ runKind ที่มีอยู่แล้ว (K3.5 · Q-D) ·
+      //   hr_decide_leave / approval_decide ยังถูกกันไว้ข้างบน (PLAN_HUMAN_ONLY · R5.4) ◂
       const note = await runKind(m, ctx.tenantId, st.kind, st.payload, `plan-${planId}-${idx}`, opts?.userId ?? null, st.summary); // SEC S1.8 §B.3 ผู้กดยืนยันแผน · R-S1.8g สรุปของขั้น ◂
       st.status = "DONE";
       st.note = note;

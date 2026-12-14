@@ -1,11 +1,12 @@
 "use client";
 
-import { useActionState, useEffect, useState } from "react";
+import { useActionState, useEffect, useId, useState } from "react"; // HR VIS-5e · A ◂ + useId
+import { useTranslations } from "next-intl"; // HR VIS-5e · A ◂ L9 ข้อความสองภาษา (hr.legacy.bulk)
 import { bulkDecideLeaveAction, type BulkLeaveState } from "./actions";
 
 // เลือกใบลาหลายใบ (checkbox) แล้วอนุมัติ/ปฏิเสธพร้อมกัน — สรุปผลแสดง inline
 // ฝังในหน้า HR ส่วน "ใบลารออนุมัติ" (เลือก 1 ใบ = ทำรายเดียวได้)
-type Item = { id: string; label: string; meta: string };
+type Item = { id: string; label: string; meta: string; extra?: React.ReactNode }; // VIS-1 E ▸ extra = บรรทัดผลกระทบต่อกะ (server render) ◂
 
 export default function BulkLeaveApprovals({ systemId, items }: { systemId: string; items: Item[] }) {
   const [state, formAction, pending] = useActionState<BulkLeaveState, FormData>(
@@ -14,6 +15,8 @@ export default function BulkLeaveApprovals({ systemId, items }: { systemId: stri
   );
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [confirm, setConfirm] = useState<null | "APPROVED" | "REJECTED">(null);
+  const t = useTranslations("hr.legacy.bulk"); // HR VIS-5e · A ◂
+  const whyId = useId(); // HR VIS-5e · A ◂ B1/B10 เหตุผลของปุ่มที่ปิด (ยังไม่ได้เลือก)
 
   useEffect(() => {
     if (state.status === "done") {
@@ -36,7 +39,7 @@ export default function BulkLeaveApprovals({ systemId, items }: { systemId: stri
     <form action={formAction} className="flex flex-col gap-3">
       <label className="flex min-h-[44px] cursor-pointer items-center gap-2 text-sm font-medium">
         <input type="checkbox" checked={allChecked} onChange={toggleAll} className="h-5 w-5" />
-        เลือกทั้งหมด ({selected.size}/{items.length})
+        {t("selectAll", { n: selected.size, total: items.length }) /* HR VIS-5e · A ◂ */}
       </label>
 
       <div className="flex flex-col gap-2">
@@ -53,12 +56,13 @@ export default function BulkLeaveApprovals({ systemId, items }: { systemId: stri
               onChange={() => toggle(i.id)}
               className="h-5 w-5 shrink-0"
             />
-            <span className="min-w-0">
+            <div className="min-w-0 flex-1">
               <span className="block truncate font-medium">{i.label}</span>
               {i.meta && (
-                <span className="block truncate text-xs text-[color:var(--color-muted)]">{i.meta}</span>
+                <span className="block whitespace-normal break-words text-xs text-[color:var(--color-muted)]">{i.meta}</span>
               )}
-            </span>
+              {i.extra}
+            </div>
           </label>
         ))}
       </div>
@@ -67,20 +71,23 @@ export default function BulkLeaveApprovals({ systemId, items }: { systemId: stri
         <button
           type="button"
           disabled={selected.size === 0 || pending}
+          aria-describedby={selected.size === 0 ? whyId : undefined} /* HR VIS-5e · A ◂ */
           onClick={() => setConfirm("APPROVED")}
           className="btn btn-primary min-h-[44px] text-sm disabled:opacity-50"
         >
-          อนุมัติที่เลือก ({selected.size})
+          {t("approve", { n: selected.size }) /* HR VIS-5e · A ◂ */}
         </button>
         <button
           type="button"
           disabled={selected.size === 0 || pending}
+          aria-describedby={selected.size === 0 ? whyId : undefined} /* HR VIS-5e · A ◂ */
           onClick={() => setConfirm("REJECTED")}
           className="btn min-h-[44px] text-sm text-white disabled:opacity-50"
           style={{ background: "var(--color-danger)" }}
         >
-          ไม่อนุมัติที่เลือก ({selected.size})
+          {t("reject", { n: selected.size }) /* HR VIS-5e · A ◂ */}
         </button>
+        {selected.size === 0 && <span id={whyId} className="self-center text-xs text-[color:var(--color-muted)]">{t("none")}</span> /* HR VIS-5e · A ◂ */}
       </div>
 
       {confirm && (
@@ -93,16 +100,16 @@ export default function BulkLeaveApprovals({ systemId, items }: { systemId: stri
             onClick={(e) => e.stopPropagation()}
           >
             <h2 className="text-lg font-semibold">
-              {confirm === "APPROVED" ? "อนุมัติใบลาที่เลือก?" : "ไม่อนุมัติใบลาที่เลือก?"}
+              {confirm === "APPROVED" ? t("confirmApprove") : t("confirmReject") /* HR VIS-5e · A ◂ */}
             </h2>
-            <p className="mt-1 text-sm text-[color:var(--color-muted)]">เลือกไว้ {selected.size} ใบ</p>
+            <p className="mt-1 text-sm text-[color:var(--color-muted)]">{t("picked", { n: selected.size }) /* HR VIS-5e · A ◂ */}</p>
             <div className="mt-4 flex justify-end gap-2">
               <button
                 type="button"
                 className="btn btn-ghost min-h-[44px] text-sm"
                 onClick={() => setConfirm(null)}
               >
-                ยกเลิก
+                {t("cancel") /* HR VIS-5e · A ◂ */}
               </button>
               <button
                 type="submit"
@@ -112,7 +119,7 @@ export default function BulkLeaveApprovals({ systemId, items }: { systemId: stri
                 className="btn btn-primary min-h-[44px] text-sm disabled:opacity-50"
                 style={confirm === "REJECTED" ? { background: "var(--color-danger)" } : undefined}
               >
-                {pending ? "กำลังทำรายการ…" : "ยืนยัน"}
+                {pending ? t("working") : t("confirm") /* HR VIS-5e · A ◂ */}
               </button>
             </div>
           </div>
@@ -125,8 +132,8 @@ export default function BulkLeaveApprovals({ systemId, items }: { systemId: stri
       {state.status === "done" && (
         <div className="rounded-lg border px-3 py-2 text-sm">
           <div className="font-medium">
-            สำเร็จ {state.done} ใบ
-            {state.failed.length > 0 ? ` · ล้มเหลว ${state.failed.length} ใบ` : ""}
+            {t("done", { n: state.done }) /* HR VIS-5e · A ◂ */}
+            {state.failed.length > 0 ? t("failed", { n: state.failed.length }) : "" /* HR VIS-5e · A ◂ */}
           </div>
           {state.failed.map((f) => (
             <div key={f.id} className="text-xs text-[color:var(--color-danger)]">

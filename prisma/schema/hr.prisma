@@ -17,16 +17,87 @@ enum HrLeaveType {
 enum HrAttendanceKind {
   IN
   OUT
+  // HR H2.4 ▸ พักเบรก (migration แยก 20261228000001_hr_clock_break_kinds — ALTER TYPE … ADD VALUE) · rules.workedMinutes (FREEZE) ไม่นับสองชนิดนี้ ◂
+  BREAK_START
+  BREAK_END
 }
 
 // ผลตัดสินการเข้างาน (13 ส.ค. 2026) — snapshot ณ วินาทีที่กดเข้างาน ไม่คิดสดตอนอ่าน
 // เหตุผล: ตารางแก้ทีหลังต้องไม่ย้อนไปเปลี่ยนคำตัดสินของวันที่ผ่านมาแล้ว (บทเรียนเดียวกับ Appointment.priceSatang)
 // NO_SCHEDULE = ยังไม่ตั้งตาราง → ไม่ใช่ความผิดพนักงาน ห้ามนับเป็นสาย
+// HR H1.2 ▸ ABSENT (ขาดงาน) / EARLY_OUT (ออกก่อนเวลา) เพิ่มด้วย migration แยก 20261205000001_hr_judgement_enums
+//   (ALTER TYPE … ADD VALUE ใช้ในธุรกรรมเดียวกับที่เพิ่มไม่ได้) · H1.2 ยังไม่มีแถวไหนใช้ — ผู้ตัดสิน = H2.5 ◂
 enum HrAttendanceJudgement {
   ON_TIME
   LATE
   DAY_OFF
   NO_SCHEDULE
+  ABSENT
+  EARLY_OUT
+  // HR H2.5 ▸ ลาทั้งวัน (ผลตัดสินรายวันของ HrAttendanceDay) — migration แยก 20261230000001_hr_judgement_leave (ALTER TYPE … ADD VALUE) ◂
+  LEAVE
+}
+
+// ── HR H1.2 ▸ เวลาและการลา (โมเดลอย่างเดียว — เครื่องยนต์ = H2.x) ◂ ──
+// ที่มาของตารางงาน: แม่แบบรายสัปดาห์ / จัดมือ / AI เสนอ
+enum HrRosterSource {
+  TEMPLATE
+  MANUAL
+  AI
+}
+
+// ที่มาของการลงเวลา (null = ก่อน H2.4 — clock() ยังไม่เขียนช่องนี้ · มติ Q7)
+enum HrClockSource {
+  KIOSK
+  MANAGER
+  MOBILE
+  CORRECTION
+  POS
+  IMPORT
+}
+
+// สถานะคำขอทั่วไป (แก้เวลา / OT)
+enum HrRequestStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  CANCELLED
+}
+
+// สถานะคำขอแลกกะ — AWAITING_PEER = รอเพื่อนร่วมงานตอบก่อน แล้วจึง PENDING รอผู้จัดการ
+enum HrSwapStatus {
+  AWAITING_PEER
+  PENDING
+  APPROVED
+  REJECTED
+  CANCELLED
+}
+
+// OT ก่อนเข้างาน / หลังเลิกงาน (HQ10 — ช่วงเวลา N ชม. อยู่ในการตั้งค่า H2.9)
+enum HrOtTiming {
+  BEFORE
+  AFTER
+}
+
+// ชนิดรายการสมุดวันลา — GRANT/CARRY/ADJUST เป็นบวก · USE/EXPIRE เป็นลบ · ยกเลิกใบลาที่อนุมัติแล้ว = ADJUST (use-revert:<leaveId>)
+enum HrLeaveTxnKind {
+  GRANT
+  USE
+  CARRY
+  EXPIRE
+  ADJUST
+}
+
+// วันหยุดราชการ / วันหยุดของร้าน
+enum HrHolidayKind {
+  PUBLIC
+  SHOP
+}
+
+// ลาครึ่งวันเช้า / บ่าย
+enum HrHalfDay {
+  AM
+  PM
 }
 
 // เพศ / สถานะสมรส / ประเภทการจ้าง — ใช้ enum เพื่อให้รายงานนับได้ (ไม่ใช่ข้อความพิมพ์อิสระ)
@@ -44,12 +115,21 @@ enum HrMaritalStatus {
   OTHER
 }
 
+// ⚠️ HR H1.1 ▸ เลิกใช้เป็น "สถานะ" แล้ว (PROBATION ปนกับประเภทการจ้าง) — สถานะการจ้างย้ายไป HrEmploymentStatus ·
+//   คอลัมน์นี้คงไว้ (ข้อมูลเดิม) · backfill แปลง PROBATION → employmentStatus PROBATION ◂
 enum HrEmploymentType {
   FULL_TIME
   PART_TIME
   CONTRACT
   DAILY
   PROBATION
+}
+
+// HR H1.1 ▸ สถานะการจ้าง (แยกจากประเภท) — ทดลองงาน / ประจำ / สิ้นสุด · null = ข้อมูลก่อน H1.1 ที่ยังไม่ backfill ◂
+enum HrEmploymentStatus {
+  PROBATION
+  ACTIVE
+  ENDED
 }
 
 // ชนิดเอกสารแนบของพนักงาน (13 ส.ค. 2026) — สำเนาบัตร/ทะเบียนบ้าน/สัญญาจ้าง ฯลฯ
@@ -70,8 +150,17 @@ model HrEmployee {
   name         String
   phone        String?
   position     String?
-  pinCode      String? // สำหรับ kiosk clock-in
+  pinCode      String? // ⚠️ เลิกใช้ (HR H0.5) — PIN ตัวเปล่าแบบเก่า · backfill แล้วเป็น null · ลบคอลัมน์ใน RUN ถัดไป
+  // HR H0.5 ▸ PIN เก็บเป็น HMAC-SHA256(HR_PIN_PEPPER, tenantId␟pin) เท่านั้น — อ่าน/เขียนได้ที่ hr/pin.ts ที่เดียว (F16.5)
+  //   ไม่ซ้ำ "ทั้งร้าน" ในหมู่คนที่ยังทำงาน = partial unique "HrEmployee_tenantId_pinHash_active_key" (SQL ดิบใน migration
+  //   20261201000000_hr_pin_hash — Prisma schema ประกาศ WHERE ไม่ได้) ◂
+  pinHash      String?
+  pinSetAt     DateTime?
   linkedUserId String? // ผูก User ถ้ามีบัญชี
+  // HR H0.7 ▸ 1 บัญชี ↔ พนักงาน 1 คนต่อร้าน = partial unique "HrEmployee_tenantId_linkedUserId_key" (SQL ดิบใน migration
+  //   20261203000000_hr_link_unique_requester — Prisma ประกาศ WHERE ไม่ได้) · linkApprovedById = user ที่ยืนยันการผูกบัญชี
+  //   (ผูกพนักงานที่มีข้อมูลเงินเดือน = ผู้ดูเงินเดือนเท่านั้น) · ถอนสิทธิ์ (revokeStaffAccess) ล้างทั้งสองช่อง ◂
+  linkApprovedById String?
   active       Boolean  @default(true)
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
@@ -109,14 +198,72 @@ model HrEmployee {
   // WO 3.1 — Party (INTEGRATION-MAP §F.1) — จาก name/phone/email เท่านั้น **ห้ามคัด nationalId/PDPA อื่น**
   partyId           String?
 
+  // HR H1.1 ▸ แกนสาขา (HQ20: สาขา HR = BusinessUnit) — unitId = สาขาประจำ · ไม่มี FK ไป BusinessUnit (ธรรมเนียมรีโป:
+  //   อ้าง unit ข้ามโมดูลเป็น String + index) · null = ยังไม่ระบุสาขา (เห็น/แก้ได้เฉพาะผู้ดูแลทุกสาขา — มติผู้คุมงาน 3)
+  //   employmentStatus = สถานะการจ้าง · probationEndAt / contractEndAt = ข้อมูลอย่างเดียวใน H1.1 (เตือน = H2.x) ◂
+  unitId            String?
+  employmentStatus  HrEmploymentStatus?
+  probationEndAt    DateTime?         @db.Date
+  contractEndAt     DateTime?         @db.Date
+  // HR H4.4 ▸ ประวัติการสิ้นสุดการจ้างล่าสุด (เขียนที่ hr/lifecycle.ts#offboardEmployee เท่านั้น · กู้คืนแล้วคงไว้เป็นประวัติ · สิ้นสุดซ้ำ = เขียนทับ) ·
+  //   offboardNote ≤ 500 ตัวอักษร = CHECK ใน migration 20261231000000_hr_lifecycle · เหตุผล/หมายเหตุไม่ออกไป outbox/audit/การ์ด/AI ◂
+  offboardedAt      DateTime?
+  offboardReason    HrOffboardReason?
+  offboardNote      String?
+  offboardedById    String?
+
   attendances HrAttendance[]
+  // HR H2.5 ▸ ผลตัดสินรายวัน (snapshot) + การเตือนยังไม่เข้างาน/ไม่มา ◂
+  attendanceDays   HrAttendanceDay[]
+  attendanceAlerts HrAttendanceAlert[]
   leaves      HrLeave[]
   schedules   HrWorkSchedule[]
   docs        HrEmployeeDoc[]
+  units       HrEmployeeUnit[] // HR H1.1 ▸ ยืมตัวไปสาขาอื่น ◂
+  // HR H1.2 ▸ ตารางงาน / คำขอแก้เวลา / OT / สมุดวันลา ◂
+  rosterEntries    HrRosterEntry[]
+  timeCorrections  HrTimeCorrection[]
+  otRequests       HrOtRequest[]
+  leaveBalanceTxns HrLeaveBalanceTxn[]
+  // HR H1.3 ▸ นาทีทำงาน (payroll.prisma) · บันทึก/ประเมิน · งานรับเข้า-ออก ◂
+  workEntries      HrWorkEntry[]
+  workDays         HrWorkDay[] // HR H3.1 ◂
+  reviewNotes      HrReviewNote[]
+  onboardingTasks  HrOnboardingTask[]
+  stockCharges     HrStockCharge[] // HR H4.6 ▸ เบิกของ/ค่าเสียหาย (payroll.prisma) — ขาสะท้อนของ FK Restrict ◂
+  filingPerson     HrFilingPerson? // HR H3.6 ▸ ชื่อ/ที่อยู่แยกช่องของแบบยื่น (back-relation) ◂
+  taxCertificates  HrTaxCertificate[] // HR H3.6 ▸ หนังสือรับรอง 50 ทวิ (back-relation) ◂
+  salaryCertificates HrSalaryCertificate[] // HR H3.8 ▸ หนังสือรับรองเงินเดือน (back-relation) ◂
+  lineLinks          HrLineLink[] // HR H4.5 ▸ การผูก LINE (back-relation · FK RESTRICT) ◂
+  openingYtd       HrPayrollOpeningYtd[] // HR H3.4-YTD ▸ ยอดยกมาต้นปี (back-relation) ◂
 
   @@index([systemId, active])
   @@index([tenantId])
   @@index([partyId])
+  @@index([systemId, probationEndAt]) // HR H4.4 ▸ ตัวกวาดเตือนครบทดลองงาน ◂
+  @@index([systemId, contractEndAt]) // HR H4.4 ▸ ตัวกวาดเตือนสัญญาใกล้หมด ◂
+  @@index([systemId, unitId])
+  @@index([systemId, employmentStatus])
+}
+
+// HR H1.1 ▸ ยืมตัว / ช่วยงานสาขาอื่น — 1 แถว = ช่วงวันที่พนักงานคนนี้อยู่สาขา unitId (นอกจากสาขาประจำ)
+//   toDate null = ยังเปิดอยู่ · 🔴 partial unique "HrEmployeeUnit_employeeId_unitId_open_key" ("employeeId","unitId") WHERE "toDate" IS NULL
+//   ประกาศเฉพาะใน migration.sql (20261204000000_hr_org_axis · Prisma schema ไม่รองรับ WHERE) — ห้ามใส่ @@unique ของคู่นี้ที่นี่ ·
+//   FK → HrEmployee (ลบพนักงาน = ลบแถวยืมตัว) · ไม่มี FK ไป BusinessUnit (Q1) ◂
+model HrEmployeeUnit {
+  id         String     @id @default(cuid())
+  tenantId   String
+  systemId   String
+  employeeId String
+  employee   HrEmployee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  unitId     String
+  fromDate   DateTime   @db.Date
+  toDate     DateTime?  @db.Date
+  note       String?
+  createdAt  DateTime   @default(now())
+
+  @@index([systemId, employeeId])
+  @@index([systemId, unitId])
 }
 
 // เอกสารแนบของพนักงาน — เก็บเป็น URL (อัปโหลด Bunny หรือวางลิงก์)
@@ -150,8 +297,29 @@ model HrAttendance {
   judgement  HrAttendanceJudgement?
   dueMin     Int? // ควรเข้ากี่โมง (นาทีจากเที่ยงคืนเวลาไทย) ณ วันนั้น
   lateMin    Int? // สายกี่นาที (นับจาก dueMin ไม่รวมเวลาผ่อนผัน) · 0 = ไม่สาย
+  // HR H1.2 ▸ หลักฐานการลงเวลา — ทุกช่องว่างได้ ไม่มีค่าปริยาย (แถวเดิม = null) · H1.2 ยังไม่มีใครเขียน/อ่าน
+  //   🔒 lat/lng/accuracyM/photoKey/deviceId = ข้อมูลอ่อนไหว (GPS/รูป — HQ27) ห้ามออก DTO/หน้า/AI/outbox · deviceId = สตริงทึบ ไม่มี FK (Q9) ◂
+  rosterEntryId String?
+  rosterEntry   HrRosterEntry?  @relation(fields: [rosterEntryId], references: [id], onDelete: SetNull)
+  source        HrClockSource?
+  lat           Decimal?        @db.Decimal(9, 6)
+  lng           Decimal?        @db.Decimal(9, 6)
+  accuracyM     Int?
+  photoKey      String?
+  deviceId      String?
+  // HR H2.4 ▸ ผลตรวจรัศมีของการลงเวลาด้วยมือถือ (เก็บต่อหลังล้างพิกัดตามกำหนด HQ27 — ไม่ใช่ตำแหน่ง) · null = ไม่ได้ตรวจ ◂
+  distanceM     Int?
+  inRadius      Boolean?
+  corrections   HrTimeCorrection[]
+  // HR H2.6 ▸ ประวัติการแก้เวลา (migration 20270101000000_hr_time_correction) — แถวเดิมไม่ถูกลบ/เขียนทับ: voidedAt = ถูกยกเลิกโดยคำขอแก้เวลา
+  //   (voidedByCorrectionId) · correctionId = แถวที่เกิดจากคำขอแก้เวลาที่อนุมัติ (source CORRECTION) · ผู้เขียนเดียว = hr/correction.ts ·
+  //   🔴 ทุกตัวอ่านการลงเวลาต้องกรอง voidedAt: null ◂
+  voidedAt             DateTime?
+  voidedByCorrectionId String?
+  correctionId         String?
 
   @@index([systemId, employeeId, at])
+  @@index([rosterEntryId])
 }
 
 model HrLeave {
@@ -166,7 +334,18 @@ model HrLeave {
   status      HrLeaveStatus @default(PENDING)
   reason      String?
   decidedById String?
+  // HR H0.7 ▸ user ที่ยื่นแทน (ผู้จัดการ/HR) · null = พนักงานยื่นเอง ◂
+  filedById   String?
   createdAt   DateTime      @default(now())
+  // HR H1.2 ▸ ประเภทการลาของร้าน + จำนวนวัน/ครึ่งวัน/ชั่วโมง + ใบรับรองแพทย์ — ว่างได้ทุกช่อง (ใบลาเดิม days = null → H2.7 ตัดสิน)
+  //   ผู้ยื่น = filedById ?? employee.linkedUserId (มติ Q1 — ไม่มีคอลัมน์ผู้ยื่นแยก) · 🔒 attachmentKey = ข้อมูลสุขภาพ ◂
+  policyId      String?
+  policy        HrLeavePolicy? @relation(fields: [policyId], references: [id], onDelete: SetNull)
+  days          Decimal?       @db.Decimal(4, 1)
+  halfDay       HrHalfDay?
+  hours         Decimal?       @db.Decimal(4, 1)
+  attachmentKey String?
+  balanceTxns   HrLeaveBalanceTxn[]
 
   @@index([systemId, status])
   @@index([systemId, employeeId, fromDate])
@@ -194,3 +373,481 @@ model HrWorkSchedule {
   @@unique([employeeId, weekday])
   @@index([systemId, employeeId])
 }
+
+// ════════ HR H1.2 ▸ เวลาและการลา (8 ตาราง) — unique ที่มีนิพจน์/เงื่อนไข อยู่ใน migration.sql เท่านั้น ◂ ════════
+
+// กะของร้าน — unitId null = ใช้ทุกสาขา · crossesMidnight = เลิกกะวันถัดไป (endMin < startMin)
+//   🔴 unique "ชื่อกะที่ยังใช้อยู่ ไม่ซ้ำต่อระบบ+สาขา" = (systemId, COALESCE(unitId,''), lower(name)) WHERE active (SQL ดิบ)
+//   ปิดใช้ (active false) แทนการลบ — ตารางงานอ้างกะด้วย FK Restrict
+model HrShift {
+  id              String          @id @default(cuid())
+  tenantId        String
+  systemId        String
+  unitId          String?
+  name            String
+  code            String?
+  startMin        Int
+  endMin          Int
+  breakMin        Int             @default(0)
+  graceMin        Int             @default(15)
+  crossesMidnight Boolean         @default(false)
+  colour          String? // คีย์สีของธีม (shift-1…) ไม่ใช่ hex
+  active          Boolean         @default(true)
+  sortOrder       Int             @default(0)
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+  entries         HrRosterEntry[]
+
+  @@index([tenantId])
+  @@index([systemId, unitId, active])
+}
+
+// ตารางงานรายวัน — date = วันตามปฏิทินไทยที่กะ "เริ่ม" · เวลาคัดลอกจากกะตอนเขียน (snapshot — แก้กะทีหลังไม่ย้อนแก้ประวัติ · Q6)
+//   ไม่มีแถว = วันหยุด · unitId = สาขาที่ทำงานวันนั้น (ยืมตัว)
+model HrRosterEntry {
+  id              String               @id @default(cuid())
+  tenantId        String
+  systemId        String
+  employeeId      String
+  employee        HrEmployee           @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  date            DateTime             @db.Date
+  shiftId         String
+  shift           HrShift              @relation(fields: [shiftId], references: [id], onDelete: Restrict)
+  unitId          String?
+  startMin        Int
+  endMin          Int
+  breakMin        Int
+  crossesMidnight Boolean
+  // HR H2.4 ▸ D-F4: เวลาในแถวระบุเอง (ไม่ใช่สำเนาของกะ) — copyWeek คัดลอกเวลาเองเฉพาะแถวที่ธงนี้เป็น true ◂
+  timesOverridden Boolean              @default(false)
+  published       Boolean              @default(false)
+  publishedAt     DateTime?
+  source          HrRosterSource       @default(MANUAL)
+  note            String?
+  createdById     String?
+  createdAt       DateTime             @default(now())
+  updatedAt       DateTime             @updatedAt
+  attendances     HrAttendance[]
+  swapRequests    HrShiftSwapRequest[]
+
+  @@unique([employeeId, date, shiftId])
+  @@index([tenantId])
+  @@index([systemId, date])
+  @@index([systemId, unitId, date])
+}
+
+// คำขอแลก/ยกกะ — toEntryId null = ยกให้ · 🔴 "คำขอที่ยังเปิดได้ 1 ใบต่อแถวตาราง" = partial unique (fromEntryId)
+//   WHERE status IN ('AWAITING_PEER','PENDING') (SQL ดิบ) · requestedByUserId = user ที่กดยื่น (ตัวเอง/ยื่นแทน)
+model HrShiftSwapRequest {
+  id                  String        @id @default(cuid())
+  tenantId            String
+  systemId            String
+  requesterEmployeeId String
+  fromEntryId         String
+  fromEntry           HrRosterEntry @relation(fields: [fromEntryId], references: [id], onDelete: Cascade)
+  targetEmployeeId    String?
+  toEntryId           String?
+  status              HrSwapStatus  @default(AWAITING_PEER)
+  reason              String?
+  requestedByUserId   String?
+  peerDecidedAt       DateTime?
+  decidedById         String?
+  decidedAt           DateTime?
+  createdAt           DateTime      @default(now())
+  updatedAt           DateTime      @updatedAt
+
+  @@index([tenantId])
+  @@index([systemId, status])
+}
+
+// คำขอแก้เวลา — attendanceId null = ลืมกด · 🔴 partial unique 2 ตัว (SQL ดิบ): ใบรอ 1 ใบต่อ attendanceId ·
+//   ใบรอ 1 ใบต่อ (employeeId, rosterEntryId, kind) · evidenceJson = id ปิดกะ POS เท่านั้น (H2.6)
+model HrTimeCorrection {
+  id                 String           @id @default(cuid())
+  tenantId           String
+  systemId           String
+  employeeId         String
+  employee           HrEmployee       @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  attendanceId       String?
+  attendance         HrAttendance?    @relation(fields: [attendanceId], references: [id], onDelete: SetNull)
+  rosterEntryId      String?
+  kind               HrAttendanceKind
+  proposedAt         DateTime
+  originalAt         DateTime?
+  reason             String
+  status             HrRequestStatus  @default(PENDING)
+  requestedByUserId  String?
+  decidedById        String?
+  decidedAt          DateTime?
+  resultAttendanceId String?
+  evidenceJson       Json?
+  createdAt          DateTime         @default(now())
+  updatedAt          DateTime         @updatedAt
+  // HR H2.6 ▸ ADD = เพิ่มแถว · CHANGE = ยกเลิกแถวเดิม + แถวใหม่ชนิดเดิม · VOID = ยกเลิกแถว · day = วันไทยของรอบ (วันของเข้างาน) ·
+  //   partial unique (SQL ดิบ): HrTimeCorrection_attendanceId_pending_key ("attendanceId" — ของ H1.2 · ตัวซ้ำ pending_target_key ลบแล้ว r2) · HrTimeCorrection_pending_add_key ("employeeId","day","kind") ◂
+  action             HrCorrectionAction @default(ADD)
+  day                DateTime?        @db.Date
+  // HR H2.6 r2 ▸ มติ Q4: เจ้าของร้านยื่นแก้แถวพนักงานที่ผูกกับตัวเอง ⇒ ใช้ผลทันทีแต่ติดธงไว้ (migration 20270101000001) ◂
+  selfApplied        Boolean          @default(false)
+
+  @@index([tenantId])
+  @@index([systemId, status])
+}
+
+// HR H2.6 ▸ ชนิดคำขอแก้เวลา ◂
+enum HrCorrectionAction {
+  ADD
+  CHANGE
+  VOID
+}
+
+// คำขอ OT — date = วันไทยที่ OT เริ่ม · multiplierBp = ตัวคูณ ณ ตอนอนุมัติ (ค่าตามกฎหมายมาจาก HrLawTable H1.3 ไม่ใช่โค้ด)
+//   🔴 partial unique "OT ที่ยังมีผล ไม่ซ้ำเวลาเริ่ม" = (employeeId, startAt) WHERE status IN ('PENDING','APPROVED') (SQL ดิบ)
+model HrOtRequest {
+  id                String          @id @default(cuid())
+  tenantId          String
+  systemId          String
+  employeeId        String
+  employee          HrEmployee      @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  rosterEntryId     String?
+  date              DateTime        @db.Date
+  startAt           DateTime
+  endAt             DateTime
+  minutes           Int
+  timing            HrOtTiming
+  reason            String?
+  status            HrRequestStatus @default(PENDING)
+  requestedByUserId String?
+  decidedById       String?
+  decidedAt         DateTime?
+  multiplierBp      Int?
+  createdAt         DateTime        @default(now())
+  updatedAt         DateTime        @updatedAt
+  // HR H2.9 ▸ การจ่าย (20270102000000_hr_ot_settlement · CHECK อยู่ใน migration.sql) — ผลล่าสุด · ฐานตรึง ณ ครั้งแรก · แถวผลลงเวลา+รุ่น ·
+  //   settleGen = รุ่นของรายการปรับเงินล่าสุด (HrPayAdjustment.sourceRef "<id>:<gen>") · settleCode = เหตุที่ยังจ่ายไม่ได้ · revoked* = ยกเลิก OT ที่อนุมัติแล้ว
+  paidMinutes          Int?
+  amountSatang         Int?
+  segmentsJson         Json?
+  basisJson            Json?
+  attendanceDayId      String?
+  attendanceDayVersion Int?
+  lawRowId             String?
+  settleGen            Int       @default(0)
+  settleCode           String?
+  settledAt            DateTime?
+  revokedAt            DateTime?
+  revokedById          String?
+  revokeReason         String?
+
+  @@index([tenantId])
+  @@index([systemId, status])
+  @@index([systemId, employeeId, date])
+  @@index([systemId, status, date]) // HR H2.9 ◂
+}
+
+// ประเภทการลาของร้าน (มติ review #10 — ไม่ใช่โมเดลชื่อ HrLeaveType) · category = enum HrLeaveType เดิม (หมวดตามกฎหมาย)
+//   quotaDays null = ไม่จำกัดโควตา · 🔴 unique (systemId, COALESCE(unitId,''), lower(name)) WHERE active (SQL ดิบ)
+model HrLeavePolicy {
+  id                   String              @id @default(cuid())
+  tenantId             String
+  systemId             String
+  unitId               String?
+  category             HrLeaveType
+  name                 String
+  paid                 Boolean             @default(true)
+  quotaDays            Decimal?            @db.Decimal(4, 1)
+  minServiceDays       Int                 @default(0)
+  firstYearProrata     Boolean             @default(false)
+  carryMaxDays         Decimal             @default(0) @db.Decimal(4, 1)
+  carryExpiresMonthDay String? // "MM-DD"
+  allowHalfDay         Boolean             @default(true)
+  allowHours           Boolean             @default(false)
+  attachmentAfterDays  Int?
+  yearStartMonth       Int                 @default(1)
+  active               Boolean             @default(true)
+  sortOrder            Int                 @default(0)
+  createdAt            DateTime            @default(now())
+  updatedAt            DateTime            @updatedAt
+  leaves               HrLeave[]
+  balanceTxns          HrLeaveBalanceTxn[]
+
+  @@index([tenantId])
+  @@index([systemId, category])
+}
+
+// สมุดวันลา (ledger — เขียนเพิ่มอย่างเดียว ไม่แก้แถว) · ยอดคงเหลือ = ผลรวม days · sourceKey = กันเขียนซ้ำ
+//   (grant:<emp>:<policy>:<ปี> · use:<leaveId> · use-revert:<leaveId>) · H1.2 ไม่มีผู้เขียน (นอกจาก oracle fixture)
+model HrLeaveBalanceTxn {
+  id            String         @id @default(cuid())
+  tenantId      String
+  systemId      String
+  employeeId    String
+  employee      HrEmployee     @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  policyId      String
+  policy        HrLeavePolicy  @relation(fields: [policyId], references: [id], onDelete: Restrict)
+  kind          HrLeaveTxnKind
+  days          Decimal        @db.Decimal(4, 1)
+  leaveYear     Int
+  effectiveDate DateTime       @db.Date
+  leaveId       String?
+  leave         HrLeave?       @relation(fields: [leaveId], references: [id], onDelete: SetNull)
+  sourceKey     String
+  note          String?
+  createdById   String?
+  createdAt     DateTime       @default(now())
+
+  @@unique([systemId, sourceKey])
+  @@index([tenantId])
+  @@index([systemId, employeeId, policyId, leaveYear])
+}
+
+// วันหยุด — unitId null = ทั้งร้าน · แถวทั้งร้าน + แถวสาขาวันเดียวกันมีได้ทั้งคู่ (ลำดับความสำคัญ = H2.8)
+//   presetYear ไม่ว่าง = มาจากชุดวันหยุดของ SHARK (H2.8) · 🔴 unique (systemId, date, COALESCE(unitId,'')) (SQL ดิบ)
+model HrHoliday {
+  id         String        @id @default(cuid())
+  tenantId   String
+  systemId   String
+  unitId     String?
+  date       DateTime      @db.Date
+  name       String
+  kind       HrHolidayKind
+  presetYear Int?
+  shopOpen   Boolean       @default(false)
+  note       String?
+  createdAt  DateTime      @default(now())
+  updatedAt  DateTime      @updatedAt
+
+  @@index([tenantId])
+  @@index([systemId, date])
+}
+
+// HR H4.4 ▸ เหตุผลการสิ้นสุดการจ้าง (CREATE TYPE ใน migration 20261231000000_hr_lifecycle) ◂
+enum HrOffboardReason {
+  RESIGNED
+  CONTRACT_END
+  PROBATION_FAILED
+  TERMINATED
+  OTHER
+}
+
+// HR H1.3 ▸ บันทึก/ตักเตือน/ประเมินพนักงาน (ข้อมูล HR อ่อนไหว — body/score ห้ามออก DTO จนกว่า H4.4 มีกติกา) · H1.3 ยังไม่มีใครเขียน/อ่าน
+//   CHECK score 1..5 (หรือว่าง) อยู่ใน migration.sql ◂
+enum HrReviewNoteKind {
+  NOTE
+  VERBAL_WARNING
+  WRITTEN_WARNING
+  REVIEW
+}
+
+model HrReviewNote {
+  id                String           @id @default(cuid())
+  tenantId          String
+  systemId          String
+  createdAt         DateTime         @default(now())
+  updatedAt         DateTime         @updatedAt
+  employeeId        String
+  // HR H4.4 ▸ Restrict (Q9): บันทึก/ใบเตือนต้องอยู่รอดการลบพนักงาน — ลบแถวพนักงานที่มีบันทึกไม่ได้ (กำหนดลบตามกฎหมาย = เจ้าของ · D5) ◂
+  employee          HrEmployee       @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  kind              HrReviewNoteKind
+  title             String
+  body              String
+  periodLabel       String? // เช่น "2026-Q4"
+  score             Int?
+  authorUserId      String?
+  visibleToEmployee Boolean          @default(false)
+  acknowledgedAt    DateTime?
+
+  @@index([tenantId])
+  @@index([systemId, employeeId, createdAt])
+}
+
+// HR H1.3 ▸ รายการงานรับเข้า/ออกจากงาน (H4.4 ทำหน้าจอ + สะท้อนไปการ์ด kanban ผ่าน kanbanCardId ไม่มี FK)
+//   🔴 partial unique (employeeId, kind, templateKey) WHERE templateKey IS NOT NULL อยู่ใน migration.sql (แม่แบบใช้ได้ครั้งเดียว) ◂
+enum HrOnboardingKind {
+  ONBOARDING
+  OFFBOARDING
+}
+
+model HrOnboardingTask {
+  id           String           @id @default(cuid())
+  tenantId     String
+  systemId     String
+  createdAt    DateTime         @default(now())
+  updatedAt    DateTime         @updatedAt
+  employeeId   String
+  employee     HrEmployee       @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  kind         HrOnboardingKind
+  title        String
+  sortOrder    Int              @default(0)
+  dueDate      DateTime?        @db.Date
+  doneAt       DateTime?
+  doneById     String?
+  templateKey  String?
+  kanbanCardId String?
+
+  @@index([tenantId])
+  @@index([systemId, employeeId, kind])
+}
+
+// HR H2.4 ▸ จุดลงเวลาด้วยมือถือ (geofence) ต่อสาขา — unitId null = ทั้งร้าน · ตำแหน่งร้าน (ไม่ใช่ข้อมูลส่วนบุคคล)
+//   unique บางส่วน (SQL ดิบใน migration 20261228000000_hr_clock_v2): (systemId, unitId) WHERE unitId IS NOT NULL · (systemId) WHERE unitId IS NULL
+//   เปิดครั้งแรก (mobileEnabled) ต้องยืนยันว่าแจ้งพนักงานเรื่องการเก็บตำแหน่งแล้ว (noticeAcceptedAt/ById — PDPA) ◂
+model HrClockSite {
+  id                 String    @id @default(cuid())
+  tenantId           String
+  systemId           String
+  unitId             String?
+  mobileEnabled      Boolean   @default(false)
+  gpsRequired        Boolean   @default(true)
+  centerLat          Decimal?  @db.Decimal(9, 6)
+  centerLng          Decimal?  @db.Decimal(9, 6)
+  radiusM            Int       @default(150)
+  minAccuracyM       Int       @default(100)
+  photoRequired      Boolean   @default(false)
+  noticeAcceptedAt   DateTime?
+  noticeAcceptedById String?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
+  @@index([tenantId])
+  @@index([systemId])
+}
+
+// ════════ HR H2.5 ▸ ผลตัดสินการลงเวลารายวันจากตารางกะ (migration 20261230000000_hr_judgement) ◂ ════════
+// ชนิดการเตือน: ยังไม่เข้างานหลังเริ่มกะ N นาที / ไม่มาทั้งกะ
+enum HrAttendanceAlertKind {
+  NOT_IN
+  ABSENT
+}
+
+// ผลตัดสินของ "ช่อง" (slot) หนึ่งช่องของพนักงานในวันหนึ่ง — 1 แถว = 1 กะที่ประกาศแล้ว (slotKey = id แถวตารางกะ) หรือ "DAY" (ไม่มีกะในวันนั้น)
+//   เขียนโดยตัวปิดวัน (finaliser) เมื่อพ้นเลิกกะ + closeGraceMin เท่านั้น (ON CONFLICT DO NOTHING) และการคิดผลใหม่ (recompute) — ลงเวลา/ตารางกะ/ใบลา/ค่าตั้ง
+//   ไม่แตะตารางนี้ · ตัวเลขเป็นนาที · H3.1 (นาทีทำงาน → เงินเดือน) อ่านตารางนี้ · rosterEntryId/unitId/leaveId/holidayId/in/outAttendanceId = สตริงเฉย ๆ (ไม่มี FK)
+//   leaveFraction = ส่วนของวันที่ลาอนุมัติ (1.0 ทั้งวัน · 0.5 ครึ่งวัน · null ไม่มีใบลา) — มติผู้คุม Q4: ลาครึ่งวันแล้วอีกครึ่งไม่มา = ABSENT แต่หักเงินเดือนแค่ครึ่งวัน ◂
+model HrAttendanceDay {
+  id              String                 @id @default(cuid())
+  tenantId        String
+  systemId        String
+  employeeId      String
+  employee        HrEmployee             @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  date            DateTime               @db.Date
+  slotKey         String
+  rosterEntryId   String?
+  unitId          String?
+  startMin        Int?
+  endMin          Int?
+  crossesMidnight Boolean?
+  graceMin        Int?
+  status          HrAttendanceJudgement
+  lateMin         Int                    @default(0)
+  earlyOutMin     Int                    @default(0)
+  workedMin       Int                    @default(0)
+  breakMin        Int                    @default(0)
+  otMin           Int                    @default(0)
+  missingOut      Boolean                @default(false)
+  leaveId         String?
+  leaveHalf       HrHalfDay?
+  leaveFraction   Decimal?               @db.Decimal(2, 1)
+  holidayId       String?
+  inAttendanceId  String?
+  outAttendanceId String?
+  engineVersion   Int                    @default(1)
+  version         Int                    @default(1)
+  judgedAt        DateTime
+  recomputedAt    DateTime?
+  recomputedById  String?
+  recomputeReason String?
+  createdAt       DateTime               @default(now())
+  updatedAt       DateTime               @updatedAt
+
+  @@unique([employeeId, date, slotKey])
+  @@index([systemId, date])
+  @@index([tenantId])
+}
+
+// การเตือนที่ยิงแล้ว (1 ครั้งต่อกะต่อชนิด — unique) · firedAt = เวลาของรอบที่ยิง · notifiedAt = ตัวรับ outbox ส่งแจ้งเตือนแล้ว
+model HrAttendanceAlert {
+  id            String                @id @default(cuid())
+  tenantId      String
+  systemId      String
+  employeeId    String
+  employee      HrEmployee            @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  rosterEntryId String
+  date          DateTime              @db.Date
+  kind          HrAttendanceAlertKind
+  firedAt       DateTime
+  notifiedAt    DateTime?
+
+  @@unique([employeeId, rosterEntryId, kind])
+  @@index([systemId, firedAt])
+  @@index([systemId, date]) // HR H2.5 r2 ▸ ตัวงานอ่านการเตือนของช่วงวัน D−7…D (migration 20261230000002) ◂
+  @@index([tenantId])
+}
+
+// HR H3.9 ▸ ทะเบียนลูกจ้าง ม.113 [V2]: (3) สัญชาติ · (8) ประโยชน์ตอบแทนอย่างอื่น (ข้อมูลค่าจ้าง ⇒ ชั้นเงินเดือน) — ช่องที่ HrEmployee ไม่มี
+//   1 แถวต่อพนักงาน · ไม่มี relation (บล็อก HrEmployee คงเดิม) · เขียนที่ hr/reports.ts#saveRegisterFields เท่านั้น ·
+//   CHECK ความยาว 1–60 / 1–500 อยู่ใน migration 20270109000000_hr_employee_register_fields ◂
+model HrEmployeeRegister {
+  id            String   @id @default(cuid())
+  tenantId      String
+  systemId      String
+  employeeId    String   @unique
+  nationality   String?
+  otherBenefits String?
+  updatedById   String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@index([systemId])
+  @@index([tenantId])
+}
+
+// HR H4.5 ▸ แจ้งเตือนพนักงานผ่าน LINE (migration 20270111000000_hr_line_link) — id/สถานะเท่านั้น (ไม่มีชื่อ · LINE id · ข้อความ · เงิน)
+//   HrLineLink: รหัสผูกครั้งเดียว (PENDING) → ACTIVE · CHECK สถานะ/เหตุผล/ความครบของ ACTIVE + partial unique 3 ตัวอยู่ใน migration.sql เท่านั้น ·
+//   FK employeeId → HrEmployee ON DELETE RESTRICT (relation + back-relation lineLinks · ตรงกับ migration.sql — pnpm drift สะอาด) ·
+//   HrNotice: 1 แถวต่อ (ร้าน, dedupeKey = hr:<kind>:<refId>:<employeeId>[:<outcome>]) · line = สถานะส่ง LINE · เขียนที่ hr/line-link.ts · hr/line-notify.ts เท่านั้น
+model HrLineLink {
+  id              String    @id @default(cuid())
+  tenantId        String
+  systemId        String
+  employeeId      String
+  employee        HrEmployee @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  issuedForUserId String
+  status          String
+  connectionId    String?
+  chatContactId   String?
+  expiresAt       DateTime
+  linkedAt        DateTime?
+  endedAt         DateTime?
+  endReason       String?
+  createdAt       DateTime  @default(now())
+
+  @@index([systemId, employeeId])
+  @@index([tenantId])
+  @@index([status, expiresAt])
+}
+
+model HrNotice {
+  id            String    @id @default(cuid())
+  tenantId      String
+  systemId      String
+  employeeId    String
+  kind          String
+  refId         String
+  outcome       String?
+  dedupeKey     String
+  appNotified   Boolean   @default(false)
+  line          String    @default("NONE")
+  lineAttempts  Int       @default(0)
+  nextAttemptAt DateTime?
+  sentAt        DateTime?
+  skipCode      String?
+  digestOf      String?
+  createdAt     DateTime  @default(now())
+
+  @@unique([tenantId, dedupeKey])
+  @@index([line, nextAttemptAt])
+  @@index([systemId, employeeId])
+  @@index([tenantId])
+}
+// ◂ HR H4.5

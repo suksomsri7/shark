@@ -47,7 +47,7 @@ export default async function SystemPage({
 }: {
   params: Promise<{ id: string }>;
   // CRM C3.2 ▸ ตัวกรองของหน้าแรก CRM v2 (ภาพ 01): pipeline · owner · period — ส่งต่อให้ CrmHomeV2 (อ่านเป็นสตริงเท่านั้น · บริการตรวจเอง) ◂
-  searchParams: Promise<{ c?: string; err?: string; pipeline?: string | string[]; owner?: string | string[]; period?: string | string[] }>;
+  searchParams: Promise<{ c?: string; err?: string; pipeline?: string | string[]; owner?: string | string[]; period?: string | string[]; day?: string | string[]; unit?: string | string[] }>; // HR VIS-5b ▸ + day · unit (ภาพรวมทีม HR) ◂
 }) {
   const { id } = await params;
   const sp = await searchParams;
@@ -71,6 +71,8 @@ export default async function SystemPage({
   // HF-POS-PAGES: ยอด/บิลของ POS เฉพาะคนที่ขายได้ และเฉพาะสาขาที่เข้าได้ (เดิมสมาชิกทุกคนเห็นทุกสาขา) · null = ไม่แสดงส่วนยอดขาย
   const posScope = sys.type === "POS" ? posSalesScope(posMembership(auth.active)) : null;
 
+  const canLinkHr = sys.type === "HR" && ["systems.link.create", "systems.link.delete"].some((action) => evaluate({ role: auth.active.role, unitAccess: auth.active.unitAccess as string[], permissions: auth.active.permissions as Record<string, unknown> }, { module: "systems", action })); // HR VIS-5e · A ◂ ลิงก์เชื่อมระบบบนหน้า HR = เฉพาะผู้ที่ปลายทางให้ผูกหรือเลิกผูกได้ (คีย์เดียวกับ linkUnitAction / unlinkUnitAction)
+  const tNav = sys.type === "HR" ? await getTranslations("hr.nav") : null; // HR VIS-5e · A ◂ L2/L3 คำอธิบาย + ลิงก์เชื่อมระบบของระบบ HR สองภาษา (ระบบอื่นคงเดิม)
   // เชื่อมระบบย้ายไปจัดการรวมที่ /app/settings/connections แล้ว
   // สาขาเดียว = ซ่อนทั้งหมด (createSystemAutoLink เชื่อมให้แล้ว) · หลายสาขา = โชว์ลิงก์เล็ก ๆ
   const unitCount = await prisma.businessUnit.count({
@@ -81,21 +83,22 @@ export default async function SystemPage({
     // 🔴 WO-CV12: ระบบแชท = "แบบตัด" — ไม่มีชื่อหน้า/คำอธิบาย/แท็บ ทั้งมือถือและเดสก์ท็อป
     //    ⇒ ไม่มีอะไรมาคั่นเหนือกล่องแชท จึงไม่ต้องมี gap ของ stack ด้วย (ระบบอื่นคงเดิม)
     // CRM C3.2 ▸ หน้าแรก CRM v2 = แดชบอร์ดของภาพ 01 (KPI 6 ช่อง + แถบขวา) ⇒ กว้างถึง max-w-7xl · ระบบอื่น/CRM v1 คงความกว้างเดิม ◂
-    <div className={`flex flex-col ${isChat ? (inApp ? "max-w-none gap-0" : "max-w-6xl gap-0") : sys.type === "CRM" && parseCrmSettings(sys.settings).uiVersion === 2 ? "max-w-7xl gap-6" : "max-w-2xl gap-6"}`}>
+    // HR VIS-5b ▸ หน้าภาพรวมทีม HR (ภาพ 01) สองคอลัมน์ ⇒ กว้างถึง max-w-7xl เหมือน CRM v2 · ระบบอื่นคงเดิม ◂
+    <div className={`flex flex-col ${isChat ? (inApp ? "max-w-none gap-0" : "max-w-6xl gap-0") : (sys.type === "CRM" && parseCrmSettings(sys.settings).uiVersion === 2) || sys.type === "HR" ? "max-w-7xl gap-6" : "max-w-2xl gap-6"}`}>
       {!isChat && (
         <PageHeader
           title={`${def?.icon ?? ""} ${sys.name}`.trim()}
-          desc={`ระบบ${def?.label ?? ""}`}
+          desc={sys.type === "HR" && tNav ? tNav("desc") : `ระบบ${def?.label ?? ""}`} /* HR VIS-5e · A ◂ L2 */
         />
       )}
 
       {/* ลิงก์นี้ของสาขา CHAT ไม่ได้หายไป — ย้ายเข้าเมนู ⋮ ของหัวรายการแชท (ส่งผ่าน prop ข้างล่าง) */}
-      {!isChat && unitCount > 1 && (
+      {!isChat && unitCount > 1 && (sys.type !== "HR" || canLinkHr) && ( /* HR VIS-5e · A ◂ */
         <Link
           href="/app/settings/connections"
           className="text-sm text-[color:var(--color-accent)]"
         >
-          จัดการการเชื่อมระบบ →
+          {sys.type === "HR" && tNav ? <span className="inline-flex min-h-11 items-center">{tNav("links")}</span> : "จัดการการเชื่อมระบบ →" /* HR VIS-5e · A ◂ L3 · B8 ลิงก์ของกิ่ง "HR" สูง 44 px */}
         </Link>
       )}
 
@@ -128,7 +131,7 @@ export default async function SystemPage({
       {/* CRM C1.11 ▸ ทางเข้าโมดูลตามรุ่นหน้าจอ (มติ C23): 2 = หน้าแรก CRM ใหม่ · อื่น ๆ = CrmHub เดิม ◂ */}
       {sys.type === "CRM" && (parseCrmSettings(sys.settings).uiVersion === 2 ? <CrmHomeV2 systemId={id} filters={{ pipeline: sp.pipeline, owner: sp.owner, period: sp.period }} /> : <CrmHub systemId={id} />)}
       {sys.type === "INVENTORY" && <InvHub systemId={id} err={err} />}
-      {sys.type === "HR" && <HrHub systemId={id} />}
+      {sys.type === "HR" && <HrHub systemId={id} day={typeof sp.day === "string" ? sp.day : undefined} unit={typeof sp.unit === "string" ? sp.unit : undefined} /> /* HR VIS-5b ▸ วัน/สาขาของบอร์ด (ตัวโหลดตรวจเอง) ◂ */}
       {sys.type === "MARKETING" && <MarketingHub systemId={id} />}
     </div>
   );

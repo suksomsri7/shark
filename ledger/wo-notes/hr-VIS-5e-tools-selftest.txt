@@ -1,0 +1,31 @@
+  ✅ [positive] FIT-CLIP table-as-box wider than its card · ["table 600 > container div[card] 416 (9–609 vs 1–417)","สถานะ: cell 410–607 outside div[card] 1–417 «สถานะ»","สถานะ: cell 410–607 outside div[card] 1–417 «ร่าง»"]
+  ✅ [negative] FIT-CLIP table fits its card · []
+  ✅ [positive] FIT-CLIP wrapper box (old path kept) · ["table 700 > box 416 (9–709 vs 1–417)","?: cell 360–707 outside box 1–417 «b»"]
+  ✅ [positive] ISO-LABEL raw YYYY-MM-DD in text · ["«2030-01-15» in p[lbl]","«2030-01-31» in p[lbl]"]
+  ✅ [negative] ISO-LABEL input value / href / option / hidden / Thai date / longer digit runs · []
+  ✅ [positive] NATIVE-PICKER visible date+time · ["input[type=date][name=from] in f","input[type=time][name=at] in f"]
+  ✅ [negative] NATIVE-PICKER text / transparent 1px / hidden · []
+  ✅ [positive] DISABLED-NO-REASON no reason, nothing to fill → FAIL class · [{"tid":"x-save","untilFilled":false}]
+  ✅ [negative] DISABLED-NO-REASON until-filled form / title / data-disabled-until · [{"tid":"x-add","untilFilled":true},{"tid":"x-mark","untilFilled":true}]
+  ✅ [positive] TAP-44 primary 32 px at 390 · ["button.btn.btn-primary 52×32 \"บันทึก\""]
+  ✅ [negative] TAP-44 primary 48 px · small ghost not primary · []
+  ✅ [negative] TAP-44 primary rule only at mobile sizes · []
+  ✅ [positive] HSCROLL-EL table wrapper at 1440 undeclared → FAIL · [{"el":"div[wrap]","sw":900,"cw":500,"declared":""}]
+  ✅ [negative] HSCROLL-EL declared wrapper → WARN · [{"el":"div[wrap]","sw":900,"cw":500,"declared":"[data-testid=\"wrap\"]"}]
+  ✅ [negative] HSCROLL-EL table wrapper rule not applied < 1024 · []
+  ✅ [negative] HSCROLL-EL no overflow · []
+  ✅ [positive] SCROLL-TOP before full-page shot (control: page was scrolled) · {"before":2000,"after":0}
+  ✅ [positive] PAGE-CRASH after blocked POST → WARN BLOCKED-BY-WALKER · {"sev":"WARN","kind":"BLOCKED-BY-WALKER","detail":"pressed x → \"This page couldn't load\" after the walker blocked a request (not a page defect by itself)"}
+  ✅ [negative] PAGE-CRASH with no request → FAIL PAGE-CRASH · {"sev":"FAIL","kind":"PAGE-CRASH","detail":"pressed x → \"This page couldn't load\" before any request left"}
+  ✅ [negative] no crash → no finding · null
+  ✅ [positive] results.jsonl duplicate key → latest kept · {"lines":["{\"key\":\"b\",\"n\":1}","{\"key\":\"a\",\"n\":2}"],"kept":2,"dropped":2}
+  ✅ [negative] results.jsonl unique keys unchanged · {"lines":["{\"key\":\"a\"}","{\"key\":\"b\"}"],"kept":2,"dropped":0}
+  ✅ [positive] sizes: extraSizesFor prefix 14v-* · ["1440x900","1024x768","390x844","1280x800","1366x768","1536x864"]
+  ✅ [positive] sizes: exact key + explicit sizes kept · ["1440x900","1280x800","1536x864"]
+  ✅ [negative] sizes: other states unchanged · ["1440x900","1024x768","390x844"]
+  ✅ [positive] INV-LEAK hidden row seen by that role · ["hr-people-add hiddenFor staff"]
+  ✅ [negative] INV-LEAK other role / row not seen / no role · []
+  ✅ [positive] REFUSAL-LEAK employee name on refusal page · ["น้ำฝน"]
+  ✅ [negative] REFUSAL-LEAK name inside a Thai word (เจ ⊂ เจ้าของร้าน) · []
+  ✅ [positive] --only refusal,cov- picks refusals + coverage only · []
+SELFTEST_SUMMARY {"suite":"walk-hr","mode":"selftest","checks":30,"positive":15,"negative":15,"failed":[],"fatal":null}

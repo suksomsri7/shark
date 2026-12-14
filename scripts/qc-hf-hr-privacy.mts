@@ -28,6 +28,7 @@
 //
 // รัน (POS lane): bash scripts/iso.sh bash scripts/qc4.sh bash scripts/with-gate-lock.sh pnpm exec tsx scripts/qc-hf-hr-privacy.mts
 import { existsSync, readFileSync } from "node:fs";
+import { v5eBLitOk } from "./qc-hr-vis-5e-b-lib.mjs"; // ORACLE-EDIT (HR VIS-5e · B oracle) 20 Nov R-B2 (controller) ◂
 import { spawn, spawnSync } from "node:child_process";
 import { loadLegacyQcEnv } from "./qc-env-guard.mjs";
 loadLegacyQcEnv("qc-hf-hr-privacy"); // 🔴 กัน prod
@@ -60,6 +61,7 @@ const priv = (await import(privacyPath as string).catch(() => null)) as PrivacyM
 const shared = (await import("@/lib/modules/hr/privacy-shared" as string).catch(() => null)) as {
   EMPLOYEE_PROFILE_FIELDS?: readonly string[];
   EMPLOYEE_SENSITIVE_FIELDS?: readonly string[];
+  EMPLOYEE_PAYROLL_FIELDS?: readonly string[]; // ORACLE-EDIT H1.1 D-2
 } | null;
 
 type Ctx = { tenantId: string; systemId: string };
@@ -188,7 +190,10 @@ try {
   const ctxOther: Ctx = { tenantId: otherTid, systemId: hrSys.id }; // ร้าน B ถือ systemId ของร้าน A มาลอง
 
   const e1 = await hr.createEmployee(ctx, { name: `ตัวเองทดสอบ ${ts}`, position: "ช่าง", pinCode: "1234" });
-  const e2 = await hr.createEmployee(ctx, { name: `เพื่อนร่วมงาน ${ts}`, position: "แคชเชียร์", pinCode: "5678" });
+  // ORACLE-EDIT (HR VIS-5e · controller) 27 Nov ▸ Pr-11: ชื่อของ e2 ไม่มีตัวเลขจากนาฬิกา — เดิม `เพื่อนร่วมงาน ${ts}` ทำให้ JSON ของ DTO มี «5678» เองทุกครั้งที่ Date.now() มีเลขชุดนั้น (26 พ.ย. 1795678xxxxxx แดง 2 รอบ)
+  //   ⇒ ป้ายเดียวกันต่อรอบ แต่เขียนเป็นตัวอักษร a–z (ฐาน 26 ของ ts — ไม่ซ้ำกันข้ามรอบ) · regex ของ Pr-11 ไม่เปลี่ยน ◂
+  const tsTag = ((n: number) => { let o = ""; for (; n > 0; n = Math.floor(n / 26)) o = String.fromCharCode(97 + (n % 26)) + o; return o; })(ts);
+  const e2 = await hr.createEmployee(ctx, { name: `เพื่อนร่วมงาน ${tsTag}`, position: "แคชเชียร์", pinCode: "5678" }); // ORACLE-EDIT (HR VIS-5e · controller) 27 Nov ◂
   await prisma.hrEmployee.update({ where: { id: e1.id }, data: { linkedUserId: U.self } });
   for (const [id, nid, acct] of [
     [e1.id, "1101700000011", "1112223334"],
@@ -257,7 +262,7 @@ try {
     allDtos.length === 4 && allDtos.every((d) => FORBIDDEN_KEYS.every((k) => !(k in d.profile))),
     "ไม่มี", JSON.stringify(allDtos.map((d) => FORBIDDEN_KEYS.filter((k) => k in d.profile))));
   chk("Pr-9", "PIN แสดงเป็น 'ตั้งแล้ว/ยังไม่ตั้ง' (hasPin) เท่านั้น", allDtos.length === 4 && allDtos.every((d) => d.profile.hasPin === true), "hasPin true", JSON.stringify(allDtos.map((d) => d.profile.hasPin)));
-  const wl = new Set([...(shared?.EMPLOYEE_PROFILE_FIELDS ?? []), ...(shared?.EMPLOYEE_SENSITIVE_FIELDS ?? [])]);
+  const wl = new Set([...(shared?.EMPLOYEE_PROFILE_FIELDS ?? []), ...(shared?.EMPLOYEE_SENSITIVE_FIELDS ?? []), ...(shared?.EMPLOYEE_PAYROLL_FIELDS ?? [])]); // ORACLE-EDIT H1.1 D-2: payType for payroll viewers
   chk("Pr-10", "ทุกช่องใน DTO อยู่ใน whitelist", allDtos.length === 4 && wl.size > 0 && allDtos.every((d) => Object.keys(d.profile).every((k) => wl.has(k))), "ครบ", JSON.stringify(allDtos.map((d) => Object.keys(d.profile).filter((k) => !wl.has(k)))));
   chk("Pr-11", "🔴 ข้อมูลดิบของ DTO (JSON) ของผู้ไม่มีสิทธิ์ ไม่มีเลขบัตร/บัญชี/PIN/URL เอกสาร",
     !!pStaff && !/1101700000022|5556667778|5678|secret-/.test(JSON.stringify(pStaff)), "ไม่มี", pStaff ? JSON.stringify(pStaff).slice(0, 120) : "null");
@@ -282,15 +287,18 @@ try {
     {},
   );
   chk("L-4", "🔴 AI pending_leaves ไม่คืนเหตุผลการลา (ไม่รู้ว่าใครถาม ⇒ ปิดไว้)", !ai.includes(REASON) && !ai.includes("เหตุผล"), "ไม่มี", ai.slice(0, 200));
-  chk("L-5", "AI pending_leaves ยังบอกชื่อ/ประเภท/วันได้ตามเดิม", ai.includes(`เพื่อนร่วมงาน ${ts}`) && ai.includes("SICK"), "มีชื่อ+ประเภท", ai.slice(0, 160), "MAJOR");
+  // ORACLE-EDIT SYNC (ผู้คุมอนุมัติล่วงหน้า · main SEC S3a.1 R-Z24): ผลเครื่องมือ AI ปิดตัวเลขติดกัน ≥ 9 หลัก ทุกผู้ดู ⇒ ชื่อทดสอบ
+  //   "เพื่อนร่วมงาน <Date.now()>" ออกมาเป็น "เพื่อนร่วมงาน •••45" — ระบุแถวด้วยรหัสใบลา (คีย์ รหัส* ไม่ถูกปิด) + ชื่อส่วนที่ไม่ใช่ตัวเลข + วัน แทน
+  chk("L-5", "AI pending_leaves ยังบอกชื่อ/ประเภท/วันได้ตามเดิม", ai.includes(lvR.id) && ai.includes("เพื่อนร่วมงาน ") && ai.includes("SICK") && ai.includes("2026-09-10"), "มีชื่อ+ประเภท", ai.slice(0, 160), "MAJOR");
 
   // ═══ [N] D8 PIN ซ้ำ ═══
   console.log("── [N] ตั้ง PIN ซ้ำ (D8) ──");
+  const e2HashBefore = (await prisma.hrEmployee.findUnique({ where: { id: e2.id } }))?.pinHash ?? null; // ORACLE-EDIT H0.5: PIN เก็บเป็น hash
   const dupPin = await hr.setPin(ctx, e2.id, "1234"); // 1234 = PIN ของ e1
   chk("N-1", "PIN ซ้ำ → ไม่บันทึก", dupPin.ok === false, "ok:false", JSON.stringify(dupPin));
   chk("N-2", "🔴 ข้อความไม่บอกชื่อคนที่ใช้ PIN นั้นอยู่", !String(dupPin.reason ?? "").includes(`ตัวเองทดสอบ ${ts}`) && !String(dupPin.reason ?? "").includes("ตัวเองทดสอบ"), "ไม่มีชื่อ", String(dupPin.reason));
   chk("N-3", "ข้อความกลางภาษาไทย 'PIN นี้ใช้ไม่ได้ กรุณาเลือก PIN อื่น'", String(dupPin.reason ?? "").includes("PIN นี้ใช้ไม่ได้ กรุณาเลือก PIN อื่น"), "ข้อความกลาง", String(dupPin.reason), "MAJOR");
-  chk("N-4", "PIN ของ e2 ไม่เปลี่ยน", (await prisma.hrEmployee.findUnique({ where: { id: e2.id } }))?.pinCode === "5678", "5678", "เปลี่ยน");
+  chk("N-4", "PIN ของ e2 ไม่เปลี่ยน", !!e2HashBefore && (await prisma.hrEmployee.findUnique({ where: { id: e2.id } }))?.pinHash === e2HashBefore, "pinHash เดิม", "เปลี่ยน");
   const okPin = await hr.setPin(ctx, e2.id, "9012");
   chk("N-5", "PIN ไม่ซ้ำ → บันทึกได้ตามเดิม", okPin.ok === true, "ok", JSON.stringify(okPin), "MAJOR");
 
@@ -1071,7 +1079,7 @@ try {
   chk("V-2", "🔴 hr.* เปิดโปรไฟล์ได้ แต่ไม่มีช่องอ่อนไหว/เอกสาร", !!pW && SENS.every((k) => !(k in pW.profile)) && pW.docs.length === 0, "ไม่มี", JSON.stringify(pW && SENS.filter((k) => k in pW.profile)));
   chk("V-3", "🔴 MANAGER จำกัดสาขา: สลิป → ไม่พบ", (await slip("mgrUnit", e2.id)) === null, "null", "เปิดได้");
   const pMu = await prof("mgrUnit", e2.id);
-  chk("V-4", "MANAGER จำกัดสาขา: ไม่มีช่องอ่อนไหว (HR ไม่มีแกนสาขา — เปิดโปรไฟล์ได้ · บันทึกเป็นข้อค้นพบ)", !!pMu && SENS.every((k) => !(k in pMu.profile)), "ไม่มีช่องอ่อนไหว", JSON.stringify(pMu && SENS.filter((k) => k in pMu.profile)), "MAJOR");
+  chk("V-4", "MANAGER จำกัดสาขา: พนักงานที่ไม่มีสาขา (null unit) เห็นได้เฉพาะผู้ดูทุกสาขา ⇒ โปรไฟล์ → ไม่พบ (ORACLE-EDIT H1.1 D-3: ข้อค้นพบเดิม \"HR ไม่มีแกนสาขา\" ปิดโดย H1.1)", pMu === null, "null", pMu === null ? "null" : "เปิดได้", "MAJOR");
 
   // ═══ [F] บันทึกโปรไฟล์โดยผู้จัดการที่ไม่ใช่ผู้ดูเงินเดือน — 6 ช่องอ่อนไหวต้องไม่ถูกแตะ ═══
   console.log("── [F] บันทึกโปรไฟล์ ──");
@@ -1227,7 +1235,7 @@ const payForm = rd("src/lib/modules/hr/PayAdjustForm.tsx");
 const hoursInput = /<input name="hours"[^>]*>/.exec(payForm)?.[0] ?? "";
 // รอบ 5b (H4) — ORACLE-EDIT (แจ้งผู้คุมงาน): ข้อเดิม "step 0.25 · min 0.25" บล็อกค่าที่ server รับจากผู้ดูเงินเดือน (0.1 / 1.3 ชม.) ⇒ เปลี่ยนเป็นข้อนี้
 chk("OT-7", "ฟอร์ม OT: ช่องชั่วโมง step any · min 0 · max 744 (ไม่บล็อกค่าที่ server รับจากผู้ดูเงินเดือน — กติกาจริงอยู่ฝั่ง server) + คำแนะนำ 'กรอกทีละ 0.25 ชม.'",
-  /type="number"/.test(hoursInput) && /step="any"/.test(hoursInput) && /min="0"/.test(hoursInput) && /max="744"/.test(hoursInput) && payForm.includes("กรอกทีละ 0.25 ชม."), "มี", hoursInput, "MINOR");
+  /type="number"/.test(hoursInput) && /step="any"/.test(hoursInput) && /min="0"/.test(hoursInput) && /max="744"/.test(hoursInput) && v5eBLitOk(payForm, "กรอกทีละ 0.25 ชม."), "มี", hoursInput, "MINOR"); // ORACLE-EDIT (HR VIS-5e · B oracle) 20 Nov R-B2 (controller): literal in source OR lane-B key with th = literal ◂
 const apSrc = rd("src/lib/modules/approval/service.ts");
 const apDecideBody = apSrc.slice(apSrc.indexOf("export async function decide("), apSrc.indexOf("// ── ตัดสินหลายใบพร้อมกัน"));
 const ownAt = apDecideBody.indexOf("isOwnHrSubject(");
@@ -1249,10 +1257,15 @@ const adjWriters: string[] = [];
 for (const f of srcFiles) {
   const txt = rd(f);
   for (const m of txt.matchAll(/(?<!function )\bdecideAdjustment\(([^;]*?)\);/g)) decAdjCalls.push(`${f}: ${m[0].replace(/\s+/g, " ").slice(0, 160)}`);
-  if (f !== "src/lib/modules/hr/payroll.ts" && /hrPayAdjustment\.(update|updateMany|upsert|create|createMany|createManyAndReturn)\(/.test(txt)) adjWriters.push(f);
+  // ORACLE-EDIT H2.10 r2 (controller ruling 12 Nov): delete/deleteMany are writes too — a self-service path bypassed the single writer with deleteMany ◂
+  if (f !== "src/lib/modules/hr/payroll.ts" && /hrPayAdjustment\.(update|updateMany|upsert|create|createMany|createManyAndReturn|delete|deleteMany)\(/.test(txt)) adjWriters.push(f);
 }
 chk("S-20", "อนุมัติรายการเงินมีทางเดียว: decideAdjustment ถูกเรียกใน src จุดเดียว (decideAdjustmentAction · userId = ผู้ใช้ใน session · isOwner = บทบาท OWNER) · ไม่มีไฟล์อื่นเขียนแถวรายการเงินตรง",
-  decAdjCalls.length === 1 && decAdjCalls[0]!.startsWith("src/lib/modules/hr/payroll-actions.ts") && /userId: auth\.active\.userId/.test(decAdjCalls[0]!) && /isOwner: auth\.active\.role === "OWNER"/.test(decAdjCalls[0]!) && adjWriters.length === 0,
+  // ORACLE-EDIT (builder H2.11 · brief R2 "decideAdjustmentAs = body of decideAdjustmentAction" in payroll.ts): exactly one more call site — the marked
+  //   wrapper in payroll.ts with the viewer's userId (uid from the session viewer) + isOwner from the role · the action stays the only other one ◂
+  ((decAdjCalls.length === 1 && decAdjCalls[0]!.startsWith("src/lib/modules/hr/payroll-actions.ts")) ||
+    (decAdjCalls.length === 2 && decAdjCalls.filter((c) => c.startsWith("src/lib/modules/hr/payroll-actions.ts")).length === 1 && decAdjCalls.some((c) => c === 'src/lib/modules/hr/payroll.ts: decideAdjustment(ctx, id, status, { userId: uid, isOwner: m.role === "OWNER" });'))) &&
+    decAdjCalls.filter((c) => c.startsWith("src/lib/modules/hr/payroll-actions.ts")).every((c) => /userId: auth\.active\.userId/.test(c) && /isOwner: auth\.active\.role === "OWNER"/.test(c)) && adjWriters.length === 0,
   "1 จุด · 0 ไฟล์", JSON.stringify({ decAdjCalls, adjWriters }), "MAJOR");
 // H3: ปุ่มตัดสินรายใบคืนเหตุผลเป็นข้อมูล · หน้า “อนุมัติ” แสดงเหตุผลที่แถวของคำขอนั้น · ไฟล์ "use server" export แค่ async function (+ type เดิม)
 const apActSrc = rd("src/lib/modules/approval/actions.ts");

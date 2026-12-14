@@ -16,6 +16,7 @@ enum HrPayItemKind {
   ALLOWANCE // เบี้ยเลี้ยง/ค่าเดินทาง
   DEDUCTION // หักเงิน (มาสาย/ขาดงาน/ค่าเสียหาย)
   ADVANCE // เบิกล่วงหน้า (หักคืน)
+  REFUND // HR H3.4 ▸ คืนเงินรายการหัก (ไม่ใช่เงินได้ 40(1) · ไม่ใช่ค่าจ้าง ปสส.) — ร้านที่เปิดเครื่องรุ่น 2 เท่านั้น ◂
 }
 
 enum HrPayItemStatus {
@@ -46,10 +47,29 @@ model HrPayAdjustment {
   // 🔴 partial unique ("crmCommissionId") WHERE "crmCommissionId" IS NOT NULL — ประกาศเฉพาะใน migration.sql
   //    (Prisma schema ไม่รองรับ WHERE · ห้ามใส่ @unique ที่นี่ ไม่งั้น migrate diff จะสร้าง unique เต็มซ้ำ)
   crmCommissionId String?
+  // HR H1.3 ▸ แหล่งที่มาของรายการ (ยอดขาย POS · คำขอ OT · กฎมาสาย/ขาดงาน · เบิกของ) — ว่างได้ทั้งคู่ ไม่มีค่าปริยาย ไม่ backfill
+  //   🔴 partial unique "HrPayAdjustment_tenant_source_key" ("tenantId","sourceType","sourceRef") WHERE "sourceRef" IS NOT NULL +
+  //      CHECK sourceRef ⇒ sourceType + CHECK ห้ามมีทั้ง crmCommissionId และ sourceRef — ประกาศเฉพาะใน migration.sql
+  //      (20261206000000_hr_money_law_model · Prisma ไม่รองรับ WHERE/CHECK) · ห้ามใส่ @unique ที่ sourceRef
+  //   1 แหล่ง = 1 แถวตลอดไป (แถว REJECTED ยังจอง sourceRef — ยื่นใหม่ = sourceRef ใหม่) · แถว CRM ยังใช้ crmCommissionId อย่างเดียว
+  //   กติกาผู้อ่าน (H2.9+): แหล่งของรายการ = sourceType ?? (crmCommissionId ? CRM_COMMISSION : MANUAL) ◂
+  sourceType    HrPaySource?
+  sourceRef     String?
+  // HR H3.4 ▸ หนังสือยินยอมให้หัก (ม.77) — มีแล้วจึงหักเกินเพดานตามกฎหมายได้ถึงค่าตั้งของร้าน · เก็บแค่ว่ามี ไม่เก็บไฟล์ (PDPA) ◂
+  consentAt     DateTime?
+  consentById   String?
 
   @@index([systemId, periodKey, status])
   @@index([systemId, employeeId])
   @@index([tenantId])
+  @@index([systemId, sourceType]) // HR H1.3 ◂
+}
+
+// HR H1.1 ▸ รูปแบบค่าจ้าง (รายเดือน / รายวัน / รายชั่วโมง) ◂
+enum HrPayType {
+  MONTHLY
+  DAILY
+  HOURLY
 }
 
 model HrSalaryProfile {
@@ -59,12 +79,18 @@ model HrSalaryProfile {
   employeeId            String
   baseSalarySatang      Int // เงินเดือน (MONTHLY v1)
   otHourlyRateSatang    Int? // อัตรา OT ต่อชั่วโมง (ไม่ตั้ง = คิดจากเงินเดือน ÷30 ÷8 ×1.5)
+  // HR H1.1 ▸ รูปแบบค่าจ้าง — MONTHLY = เดิมทุกอย่าง · DAILY ต้องมี dailyRateSatang > 0 · HOURLY ต้องมี hourlyRateSatang > 0
+  //   (บังคับในโค้ด setSalaryProfile) · รอบจ่ายยังคิดเฉพาะ MONTHLY — มี DAILY/HOURLY ที่ยังทำงาน = สร้างรอบไม่ได้จนถึง H3.4 ◂
+  payType               HrPayType @default(MONTHLY)
+  dailyRateSatang       Int?
+  hourlyRateSatang      Int?
   ssoEligible           Boolean  @default(true)
   taxId                 String? // เลขผู้เสียภาษี 13 หลัก
   personalDeductionJson Json     @default("{}") // {spouse:bool, children:int, ssoPaidYearSatang?...}
   createdAt             DateTime @default(now())
   updatedAt             DateTime @updatedAt
 
+  // HR PRIV-3 ▸ R10: unique ผูกร้าน (tenantId นำหน้า) — แถวของร้านอื่นไม่จองคีย์ของเรา · migration 20270112000000_hr_tenant_scoped_unique_keys ◂
   @@unique([tenantId, systemId, employeeId])
   @@index([tenantId])
 }
@@ -86,10 +112,30 @@ model HrPayrollRun {
   journalEntryId         String? // AccountJournalEntry ที่ลงบัญชี (approve แล้ว)
   note                   String?
   createdAt              DateTime         @default(now())
+  // HR H0.6 ▸ กลับรายการ (reverseRun): เวลา + ผู้กด (null = ทางระบบ/สคริปต์) — รอบที่กลับก่อน H0.6 = null ทั้งคู่ ◂
+  reversedAt             DateTime?
+  reversedById           String?
+  // HR H1.3 ▸ รุ่นเครื่องคิดเงินเดือน (รอบเดิม = 1 = ของที่คิดมันจริง · ห้ามคิดใหม่ด้วยรุ่นอื่น) · สมุดบัญชีที่ลง (H3.7) ·
+  //   ผู้สร้าง/ผู้อนุมัติ + เวลา (maker-checker H3.4) · กุญแจไฟล์ธนาคาร (ที่เก็บส่วนตัว H3.5) · ไฟล์ยื่นภาษี/ประกันสังคม (H3.6)
+  //   H1.3 ยังไม่มีใครเขียน/อ่าน — CHECK "engineVersion" >= 1 อยู่ใน migration.sql ◂
+  engineVersion          Int              @default(1)
+  accountSystemId        String?
+  createdById            String?
+  approvedById           String?
+  approvedAt             DateTime?
+  bankFileKey            String?
+  filingJson             Json?
+  // HR H3.4 ▸ ขั้นยืนยันชั่วโมงของสาขา (ไม่บังคับ) · ลายนิ้วมือข้อมูลตอนสร้าง/สร้างใหม่ของรอบรุ่น 2 (อนุมัติเทียบ — INPUTS_CHANGED) ◂
+  stepsJson              Json?
+  inputDigest            String?
 
   items HrPayrollItem[]
 
-  @@unique([tenantId, systemId, periodKey])
+  // HR H0.6 ▸ 1 งวด = 1 รอบที่ "ยังมีผล" (สถานะ ≠ REVERSED) — รอบที่กลับรายการแล้วไม่จองงวด ⇒ สร้างรอบใหม่ของงวดเดิมได้
+  // 🔴 partial unique "HrPayrollRun_systemId_periodKey_live_key" ("systemId","periodKey") WHERE "status" <> 'REVERSED'
+  //    ประกาศเฉพาะใน migration.sql (20261202000000_hr_payroll_run_live_unique · Prisma schema ไม่รองรับ WHERE) —
+  //    ห้ามใส่ unique เต็มของคู่ systemId+periodKey กลับมา ไม่งั้น migrate diff จะสร้าง unique เต็มซ้ำ (แบบเดียวกับ crm_v2_c / H0.5) ◂
+  @@index([systemId, periodKey])
   @@index([tenantId, status])
 }
 
@@ -109,7 +155,485 @@ model HrPayrollItem {
   addSatang         Int          @default(0) // รวมรายการเพิ่มของคนนี้ในงวด
   deductSatang      Int          @default(0) // รวมรายการหักของคนนี้ในงวด
   snapshotJson      Json         @default("{}") // freeze สูตร/ลดหย่อน/รายการเพิ่ม-หัก ณ วันคำนวณ
+  // HR H1.3 ▸ ยอดสะสมทั้งปี (H3.3) · id แถว HrLawTable ที่ใช้คิด (ว่าง = ค่าคงที่ของเครื่องรุ่น 1) — H1.3 ยังไม่มีใครเขียน/อ่าน ◂
+  ytdJson           Json?
+  lawRowIds         String[]     @default([])
 
   @@unique([runId, employeeId])
   @@index([tenantId, systemId])
 }
+
+// HR H1.3 ▸ ตารางกฎหมายเงินเดือน (ประกันสังคม · ขั้นภาษี · ค่าลดหย่อน · OT · ค่าแรงขั้นต่ำ) — ตารางเดียวของทั้ง SHARK (ไม่ผูกร้าน)
+//   ร้านอ่านอย่างเดียว · เขียนผ่านสคริปต์/หลังบ้านเท่านั้น (scripts/hr-seed-law-draft.mts = 4 แถว DRAFT จากค่าคงที่ของ payroll-rules.ts)
+//   json = จำนวนเต็มล้วน (สตางค์ + basis point) · ห้ามแก้แถวเดิม (เปลี่ยนค่า = แถวใหม่ + supersedesId · แถวเก่า RETIRED)
+//   🔴 raw ใน migration.sql: ACTIVE ได้แถวเดียวต่อ (kind, effectiveFrom) + CHECK ACTIVE ต้องมีผู้รับรอง (approvedAt + id/ชื่อ) ◂
+enum HrLawKind {
+  SSO
+  TAX_BRACKET
+  DEDUCTION
+  OT
+  MIN_WAGE
+}
+
+enum HrLawStatus {
+  DRAFT // รอนักบัญชี/เจ้าของแพลตฟอร์มรับรอง — เครื่องยังไม่ใช้
+  ACTIVE
+  RETIRED // ถูกแทนด้วยแถวใหม่ (ไม่ลบ)
+}
+
+model HrLawTable {
+  id             String      @id @default(cuid())
+  createdAt      DateTime    @default(now())
+  kind           HrLawKind
+  effectiveFrom  DateTime    @db.Date // แถว v1 = 1970-01-01 (ค่าที่เครื่องรุ่น 1 ใช้มาตลอด) · วันจริงตั้งตอนเปิดใช้
+  json           Json
+  status         HrLawStatus @default(DRAFT)
+  sourceKey      String      @unique // กุญแจกันซ้ำของสคริปต์ เช่น "v1:SSO"
+  note           String?
+  approvedById   String? // ผู้รับรอง = เจ้าของแพลตฟอร์ม (ไม่ใช่ผู้ใช้ของร้าน)
+  approvedByName String? // ชื่อนักบัญชีผู้รับรอง (HQ23)
+  approvedAt     DateTime?
+  supersedesId   String? // แถวที่ถูกแทน (ไม่มี FK)
+
+  @@index([kind, effectiveFrom])
+}
+
+// HR H1.3 ▸ ชนิดของนาทีทำงานต่อวัน (H3.1 สร้าง · H3.2 ใช้แยก 1.5/2/3 เท่า) ◂
+enum HrWorkEntryKind {
+  WORK
+  OT_WORKDAY
+  HOLIDAY_WORK
+  OT_HOLIDAY
+  HOLIDAY_PAID
+  LEAVE_PAID
+  LEAVE_UNPAID
+  ABSENT
+  LATE
+  EARLY_OUT
+}
+
+// HR H1.3 ▸ แหล่งที่มาของรายการเพิ่ม/หัก (HrPayAdjustment.sourceType) — ค่าใหม่ทีหลัง = migration ALTER TYPE ของมันเอง ◂
+enum HrPaySource {
+  MANUAL
+  CRM_COMMISSION
+  POS_SALE_LINE
+  OT_REQUEST
+  LATE_RULE
+  ABSENT_RULE
+  INVENTORY_ISSUE
+  CARRY_FORWARD // HR H3.4 ▸ ยอดหักที่ยกจากงวดก่อน (sourceRef "cf:<runId>:<employeeId>:<ADVANCE|DAMAGES|OVERPAY>") ◂
+}
+
+// HR H1.3 ▸ นาทีทำงานต่อวันต่อชนิด (snapshot ที่รอบจ่ายใช้) — H3.1 เขียน · H1.3 ว่าง
+//   id ต้นทาง (ตารางงาน · ลงเวลา · ใบลา · OT · วันหยุด) = สตริงเปล่า ไม่มี FK (แก้/ลบต้นทางแล้ว snapshot ยังอยู่ — Q8)
+//   runId = รอบจ่ายที่ใช้แถวนี้แล้ว (แช่แข็ง) · CHECK minutes 0..1440 อยู่ใน migration.sql ◂
+model HrWorkEntry {
+  id              String          @id @default(cuid())
+  tenantId        String
+  systemId        String
+  createdAt       DateTime        @default(now())
+  employeeId      String
+  employee        HrEmployee      @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  date            DateTime        @db.Date // วันตามเวลาไทย
+  kind            HrWorkEntryKind
+  minutes         Int
+  periodKey       String
+  unitId          String?
+  rosterEntryId   String?
+  attendanceInId  String?
+  attendanceOutId String?
+  leaveId         String?
+  otRequestId     String?
+  holidayId       String?
+  runId           String?
+  computedAt      DateTime
+  note            String?
+  // HR H3.1 ▸ หัววันที่แถวนี้เป็นของ (ลบหัววัน ⇒ ลบแถวชนิด) ◂
+  workDayId       String?
+  workDay         HrWorkDay?      @relation(fields: [workDayId], references: [id], onDelete: Cascade)
+
+  @@unique([employeeId, date, kind])
+  @@index([tenantId])
+  @@index([systemId, periodKey])
+  @@index([systemId, employeeId, date])
+  @@index([runId])
+  @@index([workDayId])
+}
+
+// HR H3.1 ▸ หัววันทำงาน — 1 แถวต่อพนักงานต่อวัน (ตารางกะ + ผลลงเวลาที่บันทึก + ใบลา + วันหยุด) · ที่มาของทุกรายการเงินเดือนรุ่น 2
+//   นาทีจำนวนเต็ม 0..1440 (CHECK ใน migration.sql) · ไม่มีเงิน · inputHash = สถานะของข้อมูลต้นทาง · digest = ผลที่คิดได้ ·
+//   runId = รอบจ่ายที่อนุมัติแล้ว (แช่แข็งตลอดไป) · เขียนที่ hr/work-entries.ts ที่เดียว ◂
+enum HrWorkDayClass {
+  WORKDAY
+  DAY_OFF
+  HOLIDAY
+  UNSCHEDULED
+}
+
+enum HrWorkDayStatus {
+  WORKED
+  LEAVE
+  ABSENT
+  DAY_OFF
+  HOLIDAY
+  UNSCHEDULED
+  PENDING
+}
+
+model HrWorkDay {
+  id              String          @id @default(cuid())
+  tenantId        String
+  systemId        String
+  employeeId      String
+  employee        HrEmployee      @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  date            DateTime        @db.Date
+  periodKey       String
+  unitId          String?
+  dayClass        HrWorkDayClass
+  dayStatus       HrWorkDayStatus
+  plannedMin      Int             @default(0)
+  workMin         Int             @default(0)
+  otWorkdayMin    Int             @default(0)
+  holidayWorkMin  Int             @default(0)
+  otHolidayMin    Int             @default(0)
+  holidayPaidMin  Int             @default(0)
+  paidLeaveMin    Int             @default(0)
+  unpaidLeaveMin  Int             @default(0)
+  absentMin       Int             @default(0)
+  lateMin         Int             @default(0)
+  earlyOutMin     Int             @default(0)
+  unplannedMin    Int             @default(0)
+  breakDeductMin  Int             @default(0)
+  leaveDays       Decimal         @default(0) @db.Decimal(2, 1)
+  review          String[]        @default([])
+  sourcesJson     Json
+  inputHash       String
+  digest          String
+  engineVersion   Int             @default(1)
+  version         Int             @default(1)
+  builtAt         DateTime
+  runId           String?
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+  entries         HrWorkEntry[]
+
+  @@unique([employeeId, date])
+  @@index([systemId, periodKey])
+  @@index([tenantId])
+  @@index([runId])
+}
+
+// HR H4.6 ▸ เบิกของ/ค่าเสียหายของพนักงาน → รายการหักเงินเดือน (HrPayAdjustment DEDUCTION · PENDING · sourceType INVENTORY_ISSUE ·
+//   sourceRef "hrstock:<requestKey>") — ระบบไม่หักเองเด็ดขาด ต้องผ่านการอนุมัติเดิมของ H1.3 · ต้องมีหนังสือยินยอมของพนักงาน (consent*)
+//   adjustmentId = ลิงก์อ่อน ไม่มี FK (ลบรายการที่หน้าเงินเดือนได้ — แถวนี้อยู่ต่อ สถานะ REMOVED) · movementId = InvMovement ลิงก์อ่อน
+//   🔴 partial unique ("tenantId","movementId") WHERE "movementId" IS NOT NULL + CHECK ยอด/จำนวน/ความยาว — ประกาศเฉพาะใน migration.sql
+//   คืนเงิน (มติผู้คุม Q8 ทาง 2): ไม่สร้างแถวเงินได้ · ยังไม่เข้ารอบ = ยกเลิกในที่ · รอบร่าง = ทางลบเดิม · รอบอนุมัติ/จ่ายแล้ว = refundOwedSatang
+//   (ค้างคืนนอกเงินเดือน — บันทึกว่าคืนแล้วด้วย repaid*) · withdrawOutcome: REJECTED · CANCELLING · CANCELLED · REFUND_OWED · NOOP ◂
+// ISSUE = เบิกของ (ยูนิฟอร์ม/อุปกรณ์) · DAMAGE = ค่าเสียหาย
+enum HrStockChargeKind {
+  ISSUE
+  DAMAGE
+}
+
+model HrStockCharge {
+  id                  String            @id @default(cuid())
+  tenantId            String
+  systemId            String // ระบบ HR
+  employeeId          String
+  employee            HrEmployee        @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  kind                HrStockChargeKind
+  requestKey          String // คีย์จากฟอร์ม (กันซ้ำ/ลองใหม่) · unique ต่อร้าน
+  adjustmentId        String // HrPayAdjustment.id (ไม่มี FK)
+  inventorySystemId   String?
+  itemId              String?
+  itemName            String? // snapshot ชื่อสินค้า
+  description         String?
+  qty                 Int?
+  unitCostSatang      Int? // ต้นทุนต่อหน่วย ณ ตอนขอ (InvItem.costSatang)
+  amountSatang        Int
+  movementId          String?
+  consentRef          String // เลขที่/ที่เก็บหนังสือยินยอม
+  consentAt           DateTime          @db.Date // วันที่ลงนาม
+  consentRecordedById String
+  requestedById       String
+  withdrawnAt         DateTime?
+  withdrawnById       String?
+  withdrawOutcome     String?
+  refundOwedSatang    Int? // ยอดค้างคืนพนักงานนอกเงินเดือน (เท่ายอดที่หักไป)
+  refundReason        String?
+  refundRunId         String? // รอบจ่าย (อนุมัติ/จ่ายแล้ว) ที่รายการหักผูกอยู่ตอนบันทึกค้างคืน — ต่างจากปัจจุบัน = กลับเข้ารอบหลังย้อนรายการ
+  repaidAt            DateTime?
+  repaidById          String?
+  repaidRef           String?
+  notifiedAt          DateTime? // แจ้งพนักงานแล้ว (กันแจ้งซ้ำเมื่อ event ถูกส่งซ้ำ)
+  takeStock           Boolean           @default(false) // คำขอนี้ตัดสต็อกด้วยไหม (ส่วนหนึ่งของ "ข้อมูลเดียวกัน" เมื่อส่งคีย์ซ้ำ)
+  claimOpen           Boolean           @default(false) // จองคีย์แล้วแต่ยังไม่จบ (ตัดสต็อกก่อน → เขียนรายการหัก) — ค้างนาน = "ต้องตรวจ" (หนี้ D1)
+  createdAt           DateTime          @default(now())
+
+  @@unique([tenantId, requestKey])
+  @@unique([adjustmentId])
+  @@index([systemId, employeeId])
+  @@index([tenantId])
+}
+
+// HR H3.2 ▸ หัวรายการหักสาย/ออกก่อน/ขาดงาน — 1 แถวต่อ HrPayAdjustment (sourceType LATE_RULE/ABSENT_RULE) · เขียนที่ hr/attendance-pay.ts ที่เดียว
+//   (แถวเงินเขียนที่ payroll.ts#writeAttendanceDeductionInTx) · ภาพนิ่งของที่มา: ฐานค่าจ้าง · N · นโยบาย · บรรทัดรายวัน · ลายนิ้วมือ (digest)
+//   entitledSatang = ยอดที่ควรหักทั้งงวดงานตอนคำนวณ · amountSatang = ยอดของแถวนี้ (ส่วนต่าง) · ALLOWANCE = คืนเงินหักเกิน (refundOfIds = แถวที่เข้ารอบแล้ว)
+//   endCode SUPERSEDED | POLICY_OFF เมื่อแถวเงินถูกปฏิเสธโดยระบบ · CHECK ยอด/รุ่น/ชนิด อยู่ใน migration.sql · ไม่มี FK (ลิงก์อ่อน) ◂
+model HrAttendanceDeduction {
+  id               String        @id @default(cuid())
+  tenantId         String
+  systemId         String
+  employeeId       String
+  adjustmentId     String        @unique
+  workPeriodKey    String
+  rule             HrPaySource
+  gen              Int
+  kind             HrPayItemKind
+  entitledSatang   Int
+  amountSatang     Int
+  baseSalarySatang Int
+  normalDayMin     Int
+  policyJson       Json
+  linesJson        Json
+  digest           String
+  refundOfIds      String[]      @default([])
+  endCode          String?
+  endedAt          DateTime?
+  createdAt        DateTime      @default(now())
+
+  @@unique([tenantId, employeeId, workPeriodKey, rule, gen])
+  @@index([systemId, workPeriodKey])
+  @@index([tenantId])
+}
+
+// HR H3.5 ▸ ไฟล์โอนเงินเดือน (brief hr-brief-H3.5 R1) — 3 ตารางใหม่ล้วน (additive) · ไม่แตะ HrEmployee/HrPayrollRun/HrPayrollItem
+//   HrBankProfile: บัญชีต้นทางของร้าน 1 แถวต่อระบบ HR (เจ้าของร้านเขียนที่ hr/bank-files/service.ts ที่เดียว) · formatsEnabled ว่าง = ปิดทุกรูปแบบธนาคาร
+//   HrBankExportPreset: ชุดคอลัมน์ CSV/XLSX ของร้าน (ชื่อไม่ซ้ำในระบบ) · ชุดในตัว GENERIC/KTB_BUSINESS เป็นค่าคงที่ในโค้ด ไม่มีแถว
+//   HrBankFile: ใบกำกับไฟล์ที่สร้าง (ไม่เก็บไบต์ไฟล์ — Q2): sha256 + จำนวน + ยอด + ตัวเลือกที่ใช้ (ไม่มีเลขบัญชี/ชื่อ) ·
+//     ดาวน์โหลด = สร้างใหม่ด้วยตัวเลือกเดิม + เวลาเดิม แล้วเทียบ sha (ข้อมูลเปลี่ยน = ปฏิเสธ) · หมดอายุ 7 วัน (Q13) · runId ลิงก์อ่อน (ไม่มี FK)
+//   CHECK ทั้งหมดอยู่ใน migration.sql (20270107000000_hr_bank_files) ◂
+model HrBankProfile {
+  id              String   @id @default(cuid())
+  tenantId        String
+  systemId        String   @unique
+  debitBankCode   String
+  debitAccountNo  String
+  debitBranchCode String?
+  companyNameEn   String?
+  ktbCompanyId    String?
+  formatsEnabled  String[] @default([])
+  updatedById     String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@index([tenantId])
+}
+
+model HrBankExportPreset {
+  id             String   @id @default(cuid())
+  tenantId       String
+  systemId       String
+  name           String
+  kind           String
+  columnsJson    Json
+  includeHeader  Boolean  @default(true)
+  includeSummary Boolean  @default(false)
+  amountStyle    String
+  dateStyle      String
+  encoding       String
+  createdById    String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@unique([systemId, name])
+  @@index([tenantId])
+}
+
+model HrBankFile {
+  id            String   @id @default(cuid())
+  tenantId      String
+  systemId      String
+  runId         String
+  format        String
+  optionsJson   Json
+  fileName      String
+  byteLength    Int
+  sha256        String
+  itemCount     Int
+  totalSatang   Int
+  excludedCount Int
+  createdById   String
+  createdAt     DateTime @default(now())
+  expiresAt     DateTime
+  downloads     Int      @default(0)
+
+  @@index([systemId, runId])
+  @@index([tenantId])
+}
+
+// HR H3.6 ▸ แบบยื่นภาษี/ประกันสังคม (brief hr-brief-H3.6 R1) — 4 ตารางใหม่ล้วน (additive) · ไม่แตะ HrEmployee/HrPayrollRun/HrPayrollItem (filingJson ยังไม่มีใครเขียน)
+//   HrFilingProfile: ข้อมูลผู้จ่ายเงิน (เลขผู้เสียภาษี · สาขา · บัญชีนายจ้างประกันสังคม · ตัวเลือกไฟล์) 1 แถวต่อระบบ HR — เจ้าของร้านเขียนที่ hr/filings/service.ts ที่เดียว
+//   HrFilingPerson: ชื่อ/คำนำหน้า/ที่อยู่แยกช่องสำหรับแบบยื่น 1 แถวต่อพนักงาน (ตำบล/อำเภอ/จังหวัด/รหัสไปรษณีย์/เลขประจำตัว อ่านจาก HrEmployee — ไม่คัดลอก)
+//   HrFilingFile: ใบกำกับไฟล์ที่สร้าง (ไม่เก็บไบต์ — sha256 + ตัวเลือก ไม่มีเลขประจำตัว/ชื่อ) · ดาวน์โหลด = สร้างใหม่แล้วเทียบ sha · หมดอายุ 7 วัน · runId ลิงก์อ่อน
+//   HrTaxCertificate: หนังสือรับรอง 50 ทวิ ที่ออกแล้ว (เนื้อหาแช่แข็ง contentJson + sha · เลขที่จากเครื่องออกเลขของบัญชี) — 1 ใบที่ยังไม่ยกเลิกต่อ (พนักงาน, ปีภาษี)
+//   CHECK + partial unique อยู่ใน migration.sql (20270108000000_hr_filings) ◂
+model HrFilingProfile {
+  id              String   @id @default(cuid())
+  tenantId        String
+  systemId        String   @unique
+  taxId           String?
+  branchNo        String   @default("000000")
+  employerName    String?
+  employerAddress String?
+  deptName        String?  @default("สำนักงานใหญ่")
+  lto             Boolean  @default(false)
+  branchType      String   @default("")
+  rdUserId        String?
+  rdFormFlag      Int      @default(2) // HR H3.6 fix r1 ▸ F1: 2 = ยื่นอินเทอร์เน็ต (RD Format 2.0 ช่อง 22) ◂
+  ssoAccountNo    String?
+  ssoBranchNo     String   @default("000000")
+  ssoEncoding     String   @default("TIS620")
+  ssoWageMode     String   @default("CLAMPED")
+  rdSlashMode     String   @default("DASH")
+  signerName      String?
+  certPrefix      String   @default("HR50")
+  updatedById     String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@index([tenantId])
+}
+
+model HrFilingPerson {
+  id          String     @id @default(cuid())
+  tenantId    String
+  systemId    String
+  employeeId  String     @unique
+  employee    HrEmployee @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  title       String?
+  firstName   String?
+  lastName    String?
+  ssoPrefix   String?
+  building    String?
+  room        String?
+  floor       String?
+  village     String?
+  houseNo     String?
+  moo         String?
+  soi         String?
+  street      String?
+  updatedById String?
+  updatedAt   DateTime   @updatedAt
+
+  @@index([systemId])
+  @@index([tenantId])
+}
+
+model HrFilingFile {
+  id            String   @id @default(cuid())
+  tenantId      String
+  systemId      String
+  kind          String
+  period        String
+  runId         String?
+  optionsJson   Json
+  fileName      String
+  byteLength    Int
+  sha256        String
+  lineCount     Int
+  totalSatang   Decimal  @db.Decimal(20, 0) // HR H3.6 ▸ ยอดทั้งปีของ 1ก เกิน Int ได้ (21 ล้านบาท) — Decimal ไม่ใช่ BigInt (JSON.stringify ได้) ◂
+  taxSatang     Decimal  @db.Decimal(20, 0)
+  excludedCount Int
+  createdById   String
+  createdAt     DateTime @default(now())
+  expiresAt     DateTime
+  downloads     Int      @default(0)
+
+  @@index([systemId, kind, period])
+  @@index([tenantId])
+}
+
+model HrTaxCertificate {
+  id            String     @id @default(cuid())
+  tenantId      String
+  systemId      String
+  employeeId    String
+  employee      HrEmployee @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  taxYear       Int
+  kind          String
+  docSeq        Int
+  docNo         String
+  formSeq       Int
+  contentJson   Json
+  contentSha256 String
+  issuedAt      DateTime
+  issuedById    String
+  voidedAt      DateTime?
+  voidedById    String?
+  voidReason    String?
+  downloads     Int        @default(0)
+
+  @@unique([systemId, docNo])
+  @@index([systemId, taxYear])
+  @@index([employeeId])
+  @@index([tenantId])
+}
+
+// HR H3.8 ▸ หนังสือรับรองเงินเดือน (migration 20270110000000_hr_payslip_salary_cert) — คำขอ → ออก (เลขที่ + เนื้อหาแช่แข็ง + sha) · ยกเลิก = voidedAt ·
+//   status ∈ REQUESTED/ISSUED/REJECTED/CANCELLED · purpose ∈ GENERAL/BANK/VISA/RENTAL/OTHER (CHECK ใน migration.sql) ·
+//   🔴 partial unique "HrSalaryCertificate_open_request_key" ("systemId","employeeId") WHERE "status" = 'REQUESTED' ประกาศเฉพาะใน migration.sql ◂
+model HrSalaryCertificate {
+  id            String     @id @default(cuid())
+  tenantId      String
+  systemId      String
+  employeeId    String
+  employee      HrEmployee @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  status        String
+  purpose       String
+  requestedById String?
+  requestedAt   DateTime?
+  decidedById   String?
+  decidedAt     DateTime?
+  docSeq        Int?
+  docNo         String?
+  contentJson   Json?
+  contentSha256 String?
+  issuedAt      DateTime?
+  issuedById    String?
+  voidedAt      DateTime?
+  voidedById    String?
+  voidReason    String?
+  downloads     Int        @default(0)
+  createdAt     DateTime   @default(now())
+
+  @@unique([systemId, docNo])
+  @@index([systemId, employeeId, status])
+  @@index([tenantId])
+}
+// HR H3.4-YTD ▸ ยอดยกมาต้นปีของนายจ้างนี้ (จ่ายก่อนรอบแรกใน SHARK ของปีภาษี) — append-only: แก้ = ปิดแถวเดิม + rev ถัดไป ·
+//   1 แถวที่ยังมีผลต่อ (ระบบ, พนักงาน, ปี) = partial unique ใน migration 20270110000001 · ยอดเงินอยู่ที่แถวเท่านั้น (ประวัติไม่มีบาท) ◂
+model HrPayrollOpeningYtd {
+  id             String     @id @default(cuid())
+  tenantId       String
+  systemId       String
+  employeeId     String
+  employee       HrEmployee @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  taxYear        Int
+  asOfDay        DateTime   @db.Date // วันจ่ายสุดท้ายที่ยอดนี้ครอบคลุม (ปีเดียวกับ taxYear — CHECK)
+  months         Int
+  incomeSatang   Int
+  whtSatang      Int
+  ssoSatang      Int
+  rev            Int
+  createdById    String
+  createdAt      DateTime   @default(now())
+  supersededAt   DateTime?
+  supersededById String?
+
+  @@unique([systemId, employeeId, taxYear, rev])
+  @@index([systemId, taxYear])
+  @@index([employeeId])
+  @@index([tenantId])
+}
+// ◂ HR H3.4-YTD

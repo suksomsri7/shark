@@ -1,13 +1,36 @@
 import { tenantDb } from "@/lib/core/db";
 import { emitOutbox } from "@/lib/core/outbox";
 import { writeAudit } from "@/lib/core/audit"; // HF-HR-0 ▸ ประวัติการตัดสินใบลา ◂
-import type { HrAttendanceKind, HrLeaveType, Prisma } from "@prisma/client";
+import { lockRosterKeysInTx } from "./roster"; // HR H2.7 ▸ R8 ลำดับล็อก hr-leave → พนักงาน → ตารางกะ ◂
+// HR H2.7 ▸ เครื่องยนต์การลา (ประเภทการลา · สมุดวันลา · นับวัน · event hr.leave.decided) — ตัวงาน request/decide/cancel ยังอยู่ไฟล์นี้ (Q2) ◂
+import { LEAVE_TEXT, leaveApprovalCheckInTx, leaveDecidedEvent, leaveLedgerInTx, leaveRefusalText, leaveRosterKeys, leaveRowInTx, lockLeaveEmployeeInTx, planLeaveRequest, reserveLeaveInTx, type LeaveRequestFields } from "./leave"; // HR H2.7 ◂
+import { leaveUnpaidPartRefusalInTx, sickSplitInTx } from "./leave"; // HR PREPROD-1 ▸ R3: ลาป่วยเกินวันที่เหลือ — แบ่งส่วนไม่ได้ค่าจ้าง + ด่านเดือนที่อนุมัติเงินเดือนแล้วรอบที่สอง ◂
+import { leavePaidRunRefusalInTx } from "./leave"; // HR MONEY-2 ▸ R5: ลาไม่รับค่าจ้างในเดือนที่อนุมัติเงินเดือนแล้ว (ข้อความ CORRECTION_TEXT.paid) ◂
+import type { HrAttendanceJudgement, HrLeaveType, Prisma } from "@prisma/client"; // HR H2.4 ▸ HrAttendanceKind ใช้ที่ clock.ts ◂
 import * as approval from "@/lib/modules/approval/service";
 import { thaiDateKey } from "@/lib/ui/date";
+import { HR_NAME_BAD, HR_NAME_BAD_TEXT } from "./privacy-shared"; // HR PRIV-2 ▸ R5 ชุดอักขระต้องห้ามของชื่อพนักงาน (= ชื่อคีย์ H4.8) ◂
+import { evaluate, type MembershipCtx } from "@/lib/core/rbac"; // HR H0.7 R10 ▸ ขอบเขตแถวใบลา ◂
 import { isAvailable as rulesIsAvailable, workedMinutes } from "./rules";
 // WO 3.1 — Party (INTEGRATION-MAP §F.1): จาก name/phone/email เท่านั้น — **ห้ามส่ง nationalId/PDPA อื่น**
 // เรียกผ่าน facade เท่านั้น (F2.2)
 import * as party from "@/lib/modules/party";
+// HR H0.5 ▸ PIN (hash · ไม่ซ้ำทั้งร้าน · ทางเก่า) อยู่ที่ pin.ts ที่เดียว — ไฟล์นี้ไม่แตะคอลัมน์ PIN เอง (F16.5) ◂
+import { activateEmployeeKeepingPinUnique, hasPin, PIN_SELECT, pinOfInput, setPin, type PinInput } from "./pin"; // HR H2.4 ▸ verifyPinForEmployee ย้ายตาม clockWithPin ไป clock.ts ◂
+// HR H1.1 ▸ ขอบเขตสาขา (ตัวกรองของตัวอ่าน — ไม่ส่ง scope = พฤติกรรมเดิม) ◂
+import {
+  employeeUnitsOf,
+  HR_CREATE_NEEDS_UNIT_TEXT,
+  hrScopeOf,
+  leaveTargetOf,
+  scopedAttendanceWhere,
+  scopedLeaveWhere,
+  unitTargetOf,
+  unitWhere,
+  type HrScope,
+} from "./scope";
+export { setPin } from "./pin";
+export { hrScopeOf, scopedLeaveWhere } from "./scope"; // HR H1.1 R12 ▸ ให้ ai/tools (upcoming_schedule) ใช้ตัวเดียวกับ HR ◂ // HR H0.5 ▸ ย้ายไป pin.ts · ผู้เรียกเดิม (actions · seed · oracle) import จากที่นี่ได้ตามเดิม ◂
 
 // HR (ระบบที่ 17) — service ชั้นประกอบ (systemId-scoped)
 // ⚠️ กติกา availability + ชั่วโมงทำงาน มาจาก rules.ts (สมอง FREEZE) — ที่นี่แค่โหลด DB แล้วเรียกใช้
@@ -23,14 +46,25 @@ export type HrTx = Prisma.TransactionClient;
 const toDbDate = (s: string | Date): Date => (s instanceof Date ? s : new Date(`${s}T00:00:00Z`));
 
 // ── พนักงาน ──
+// HR H0.5 ▸ PIN ของพนักงานใหม่ = `pin` (`pinCode` ชื่อเก่ายังรับ — ทั้งสองทางผ่าน setPin = hash เสมอ ไม่เก็บตัวเปล่า) ◂
 export type CreateEmployeeInput = {
   name: string;
   phone?: string | null;
   position?: string | null;
-  pinCode?: string | null;
-};
+  /** HR H1.1 ▸ สาขาประจำ (ผู้เรียกตรวจขอบเขตแล้ว — action: homeUnitTarget) · ไม่ส่ง = ยังไม่ระบุสาขา ◂ */
+  unitId?: string | null;
+} & PinInput;
 
-export async function createEmployee(ctx: Ctx, input: CreateEmployeeInput): Promise<{ id: string }> {
+/**
+ * สร้างพนักงาน แล้วค่อยตั้ง PIN (ถ้ามี) ผ่าน setPin — คนละคำสั่ง (ไม่ต้องอยู่ tx เดียว)
+ * HR H0.5 ▸ PIN ใช้ไม่ได้ (ซ้ำในร้าน / รูปแบบผิด / ยังไม่ตั้งค่า pepper) ⇒ พนักงานยังถูกสร้าง · ผลมี pinSet:false + reason
+ *   ให้หน้าจอบอกได้ว่า "สร้างแล้ว แต่ PIN นี้ใช้ไม่ได้" ◂
+ */
+export async function createEmployee(
+  ctx: Ctx,
+  input: CreateEmployeeInput,
+): Promise<{ id: string; pinSet?: boolean; reason?: string }> {
+  if (HR_NAME_BAD.test(String(input.name ?? ""))) throw new Error(HR_NAME_BAD_TEXT); // HR PRIV-2 ▸ R5: ปฏิเสธก่อนแตะฐาน/Party · ข้อความคงที่ ไม่สะท้อนชื่อ ◂
   const name = input.name.trim();
   // WO 3.1 (MAP §F.1) — เชื่อม Party จาก name/phone เท่านั้น · ล้มเหลว = partyId null (ไม่ throw)
   const partyId = await party.safeFindOrCreate(ctx.tenantId, {
@@ -45,26 +79,32 @@ export async function createEmployee(ctx: Ctx, input: CreateEmployeeInput): Prom
       name,
       phone: input.phone?.trim() || null,
       position: input.position?.trim() || null,
-      pinCode: input.pinCode?.trim() || null,
       partyId,
       // active = true (default ใน schema)
+      // HR H1.1 ▸ สาขาประจำ + สถานะเริ่มต้น "ประจำ" (ACTIVE) ◂
+      unitId: input.unitId?.trim() || null,
+      employmentStatus: "ACTIVE",
     },
   });
-  return { id: e.id };
+  const pin = pinOfInput(input);
+  if (!pin) return { id: e.id };
+  const pr = await setPin(ctx, e.id, pin);
+  return pr.ok ? { id: e.id, pinSet: true } : { id: e.id, pinSet: false, reason: pr.reason };
 }
 
-export async function listEmployees(ctx: Ctx, take = 200) {
+// HR H1.1 ▸ scope (ไม่บังคับ) = ขอบเขตสาขาของผู้ดู (hr/scope.ts hrScopeOf) — ไม่ส่ง = ทุกแถว (ผู้เรียกภายในเดิม) ◂
+export async function listEmployees(ctx: Ctx, take = 200, scope?: HrScope) {
   return tenantDb(ctx).hrEmployee.findMany({
-    where: { active: true },
+    where: { active: true, ...(scope ? unitWhere(scope) : {}) },
     orderBy: { createdAt: "asc" },
     take,
   });
 }
 
 /** พนักงานที่ถูกลบแล้ว (soft delete) — ยังอยู่ในฐานเพื่อให้ประวัติลงเวลา/ลา/เงินเดือนอ่านได้ */
-export async function listRemovedEmployees(ctx: Ctx, take = 200) {
+export async function listRemovedEmployees(ctx: Ctx, take = 200, scope?: HrScope) {
   return tenantDb(ctx).hrEmployee.findMany({
-    where: { active: false },
+    where: { active: false, ...(scope ? unitWhere(scope) : {}) },
     orderBy: { updatedAt: "desc" },
     take,
   });
@@ -80,6 +120,7 @@ export async function updateEmployee(
 ): Promise<{ ok: boolean; reason?: string }> {
   const name = input.name?.trim();
   if (input.name !== undefined && !name) return { ok: false, reason: "ต้องมีชื่อพนักงาน" };
+  if (input.name !== undefined && HR_NAME_BAD.test(String(input.name))) return { ok: false, reason: HR_NAME_BAD_TEXT }; // HR PRIV-2 ▸ R5 ◂
   const emp = await tenantDb(ctx).hrEmployee.findFirst({ where: { id: employeeId } });
   if (!emp) return { ok: false, reason: "ไม่พบพนักงาน" };
   await tenantDb(ctx).hrEmployee.updateMany({
@@ -140,6 +181,11 @@ export type EmployeeProfileInput = {
   bankName?: string | null;
   bankAccountNo?: string | null;
   bankAccountName?: string | null;
+  // HR H1.1 ▸ แกนสาขา + สถานะการจ้าง (ไม่อ่อนไหว · แก้ได้ด้วย hr.employee.create · unitId ผู้เรียกตรวจขอบเขตก่อน — homeUnitTarget) ◂
+  unitId?: string | null;
+  employmentStatus?: "PROBATION" | "ACTIVE" | "ENDED" | null;
+  probationEndAt?: string | null;
+  contractEndAt?: string | null;
 };
 
 /** พนักงาน 1 คนพร้อมเอกสารแนบ (ใช้ในหน้าโปรไฟล์) */
@@ -158,6 +204,7 @@ const dateOrNull = (v: string | null | undefined): Date | null | undefined => {
 };
 const strOrNull = (v: string | null | undefined): string | null | undefined =>
   v === undefined ? undefined : v?.trim() || null;
+const EMPLOYMENT_STATUSES = new Set(["PROBATION", "ACTIVE", "ENDED"]); // HR H1.1 ◂
 
 /**
  * บันทึกโปรไฟล์พนักงาน — ส่งมาช่องไหนแก้ช่องนั้น (ช่องที่ไม่ส่ง = ไม่แตะ)
@@ -172,6 +219,7 @@ export async function saveEmployeeProfile(
   if (!emp) return { ok: false, reason: "ไม่พบพนักงาน" };
   const name = input.name?.trim();
   if (input.name !== undefined && !name) return { ok: false, reason: "ต้องมีชื่อพนักงาน" };
+  if (input.name !== undefined && HR_NAME_BAD.test(String(input.name))) return { ok: false, reason: HR_NAME_BAD_TEXT }; // HR PRIV-2 ▸ R5 ◂
   const nid = strOrNull(input.nationalId);
   if (nid && !/^\d{13}$/.test(nid.replace(/\D/g, "")) ) {
     return { ok: false, reason: "เลขบัตรประชาชนต้องเป็นตัวเลข 13 หลัก" };
@@ -182,6 +230,12 @@ export async function saveEmployeeProfile(
   if (bd === undefined && input.birthDate !== undefined) return { ok: false, reason: "วันเกิดไม่ถูกต้อง" };
   if (sd === undefined && input.startDate !== undefined) return { ok: false, reason: "วันเริ่มงานไม่ถูกต้อง" };
   if (ed === undefined && input.endDate !== undefined) return { ok: false, reason: "วันสิ้นสุดงานไม่ถูกต้อง" };
+  // HR H1.1 ▸ สถานะการจ้าง + วันครบทดลองงาน/สิ้นสุดสัญญา (ข้อมูลอย่างเดียว — เตือน = H2.x) ◂
+  const pd = dateOrNull(input.probationEndAt);
+  const cd = dateOrNull(input.contractEndAt);
+  if (pd === undefined && input.probationEndAt !== undefined) return { ok: false, reason: "วันครบทดลองงานไม่ถูกต้อง" };
+  if (cd === undefined && input.contractEndAt !== undefined) return { ok: false, reason: "วันสิ้นสุดสัญญาไม่ถูกต้อง" };
+  const status = input.employmentStatus === undefined ? undefined : EMPLOYMENT_STATUSES.has(String(input.employmentStatus)) ? input.employmentStatus : null;
   const startCmp = sd ?? emp.startDate;
   const endCmp = ed ?? emp.endDate;
   if (startCmp && endCmp && endCmp < startCmp) {
@@ -235,6 +289,11 @@ export async function saveEmployeeProfile(
       ...(input.bankName !== undefined ? { bankName: strOrNull(input.bankName) } : {}),
       ...(input.bankAccountNo !== undefined ? { bankAccountNo: strOrNull(input.bankAccountNo) } : {}),
       ...(input.bankAccountName !== undefined ? { bankAccountName: strOrNull(input.bankAccountName) } : {}),
+      // HR H1.1 ▸ ◂
+      ...(input.unitId !== undefined ? { unitId: strOrNull(input.unitId) } : {}),
+      ...(status !== undefined ? { employmentStatus: status } : {}),
+      ...(pd !== undefined ? { probationEndAt: pd } : {}),
+      ...(cd !== undefined ? { contractEndAt: cd } : {}),
       ...(partyId ? { partyId } : {}),
     },
   });
@@ -279,108 +338,83 @@ export async function setEmployeeActive(
   ctx: Ctx,
   employeeId: string,
   active: boolean,
-): Promise<{ ok: boolean; reason?: string; name?: string }> {
-  const emp = await tenantDb(ctx).hrEmployee.findFirst({ where: { id: employeeId } });
+): Promise<{ ok: boolean; reason?: string; name?: string; pinCleared?: boolean }> {
+  const emp = await tenantDb(ctx).hrEmployee.findFirst({ where: { id: employeeId }, select: { id: true, name: true, endDate: true } });
   if (!emp) return { ok: false, reason: "ไม่พบพนักงาน" };
-  await tenantDb(ctx).hrEmployee.updateMany({ where: { id: employeeId }, data: { active } });
-  return { ok: true, name: emp.name };
+  if (!active) {
+    // พ้นสภาพ = ออกจากดัชนี PIN (WHERE active) ⇒ PIN ของคนนี้ว่างให้คนอื่นตั้งได้ · hash ยังเก็บไว้ (กลับมาแล้วไม่ชน = ใช้ต่อได้)
+    // HR H1.1 ▸ R7: สถานะ = สิ้นสุด (ENDED) · วันสิ้นสุด = วันนี้ (เวลาไทย) เมื่อยังไม่มี — มีอยู่แล้วคงไว้ ◂
+    await tenantDb(ctx).hrEmployee.updateMany({
+      where: { id: employeeId },
+      data: { active, employmentStatus: "ENDED", ...(emp.endDate ? {} : { endDate: toDbDate(thaiDateKey(new Date())) }) },
+    });
+    return { ok: true, name: emp.name };
+  }
+  // HR H0.5 ▸ R4: กลับมาทำงานแล้ว PIN เดิมชนกับคนที่ตั้งไประหว่างนั้น ⇒ ล้าง PIN ของคนที่กลับมา (ต้องตั้งใหม่) ไม่ล้มทั้งคำสั่ง ◂
+  const r = await activateEmployeeKeepingPinUnique(ctx, employeeId);
+  if (r.count !== 1) return { ok: false, reason: "ไม่พบพนักงาน" };
+  // HR H1.1 ▸ R7: กลับมาทำงาน = สถานะประจำ (ACTIVE) · วันที่ทั้งหมดคงไว้ ◂
+  await tenantDb(ctx).hrEmployee.updateMany({ where: { id: employeeId }, data: { employmentStatus: "ACTIVE" } });
+  return r.pinCleared ? { ok: true, name: emp.name, pinCleared: true } : { ok: true, name: emp.name };
 }
 
-// ── ลงเวลา (IN/OUT) ──
-// เข้างาน = ตัดสินทันทีเทียบกับตารางของวันนั้น แล้ว **เก็บคำตัดสินติดแถวไว้** (snapshot)
-//   ทำไมไม่คิดสดตอนอ่าน: ร้านแก้ตารางเดือนหน้า ไม่ควรย้อนไปเปลี่ยนว่าเมื่อวานใครสาย
-//   (บทเรียนเดียวกับ Appointment.priceSatang — ประวัติต้องนิ่ง)
-// ออกงาน = ไม่ตัดสิน (judgement null) — "ออกก่อนเวลา" ยังไม่ใช่สัญญาที่เจ้าของสั่ง
-export async function clock(
+// ─────────── HR H1.1 ▸ ยืมตัวไปช่วยสาขาอื่น (HrEmployeeUnit) — service เท่านั้นใน H1.1 (หน้าจัดการ = H2.x · Q3) ───────────
+//   ผู้เรียกตรวจสิทธิ์เอง (hr.employee.create + เข้าถึงได้ทั้งสองสาขา หรือทุกสาขา) · สาขาต้องเป็น BusinessUnit ของร้านนี้ ·
+//   ยืมที่ยังเปิดไปสาขาเดียวกันได้แถวเดียว (partial unique ในฐาน = ผู้ตัดสิน · ชนกัน = ข้อความไทยคงที่) ◂
+export const BORROW_TEXT = {
+  notFound: "ไม่พบพนักงาน",
+  unit: "ไม่พบสาขานี้ในร้าน — กรุณาเลือกสาขาใหม่",
+  sameAsHome: "สาขานี้เป็นสาขาประจำของพนักงานอยู่แล้ว",
+  date: "วันที่ยืมตัวไม่ถูกต้อง",
+  open: "พนักงานคนนี้ยืมตัวไปสาขานี้อยู่แล้ว — ปิดรายการเดิมก่อน",
+} as const;
+export async function addEmployeeBorrowing(
   ctx: Ctx,
-  input: { employeeId: string; kind: HrAttendanceKind; note?: string | null },
-  opts: { tx?: HrTx } = {}, // POS P3.5 ▸ fix2 F4: tx ของผู้เรียก (ลงเวลาใต้ล็อกของ POS — ไม่เปิด connection ที่สอง) · ไม่ส่ง = ทางเดิม ◂
-): Promise<{ id: string; judgement: AttendanceJudgement | null; lateMin: number | null }> {
-  const at = new Date();
-  const detail =
-    input.kind === "IN"
-      ? clockInDetail(at, (await getSchedule(ctx, input.employeeId, opts))[bkkParts(at).weekday] ?? null)
-      : null;
-  const writer = opts.tx ? opts.tx.hrAttendance : tenantDb(ctx).hrAttendance; // POS P3.5 ▸ fix2 F4 (tenantId/systemId อยู่ใน data ครบ) ◂
-  const a = await writer.create({
-    data: {
-      tenantId: ctx.tenantId,
-      systemId: ctx.systemId,
-      employeeId: input.employeeId,
-      kind: input.kind,
-      at,
-      note: input.note?.trim() || null,
-      judgement: detail?.judgement ?? null,
-      dueMin: detail?.dueMin ?? null,
-      lateMin: detail?.lateMin ?? null,
-    },
-  });
-  return { id: a.id, judgement: detail?.judgement ?? null, lateMin: detail?.lateMin ?? null };
-}
-
-// ─────────────────── kiosk: พนักงานกดลงเวลาเองด้วย PIN (13 ส.ค. 2026) ───────────────────
-// เดิมมีแต่หน้าที่เจ้าของกดลงเวลา "แทน" พนักงาน (ใครกดก็ได้ ไม่มีการยืนยันตัวตน)
-// kiosk = เปิดหน้านี้ค้างไว้บนแท็บเล็ตหน้าร้าน · พนักงานเลือกชื่อ + ใส่ PIN ของตัวเอง
-// PIN = รหัสหน้าประตู 4-6 หลัก (ไม่ใช่รหัสผ่านบัญชี) เจ้าของตั้ง/ดู/เปลี่ยนได้ → เก็บเป็นข้อความ
-//   ป้องกันการเดาด้วย rate limit ที่ชั้น action (ห้ามยิงรัว) ไม่ใช่ด้วยการซ่อนค่า
-
-/** ตั้ง/ล้าง PIN ให้พนักงาน — ว่าง = ปิดการลงเวลาเองของคนนี้ */
-export async function setPin(ctx: Ctx, employeeId: string, pin: string): Promise<{ ok: boolean; reason?: string }> {
-  const clean = pin.trim();
-  if (clean && !/^\d{4,6}$/.test(clean)) return { ok: false, reason: "PIN ต้องเป็นตัวเลข 4-6 หลัก" };
-  const emp = await tenantDb(ctx).hrEmployee.findFirst({ where: { id: employeeId } });
-  if (!emp) return { ok: false, reason: "ไม่พบพนักงาน" };
-  if (clean) {
-    // PIN ซ้ำกับคนอื่นในร้านได้ (เลือกชื่อก่อนใส่ PIN อยู่แล้ว) แต่เตือนไว้ว่าอย่าซ้ำจะดีกว่า
-    // HF-HR-0 (D8): ห้ามบอกว่าใครถือ PIN นี้ — เดิมตอบชื่อเจ้าของ ⇒ ไล่เดา PIN ได้ว่าเป็นของใคร
-    const dup = await tenantDb(ctx).hrEmployee.findFirst({
-      where: { pinCode: clean, active: true, NOT: { id: employeeId } },
+  input: { employeeId: string; unitId: string; fromDate: string; toDate?: string | null; note?: string | null },
+): Promise<{ ok: true; id: string } | { ok: false; reason: string }> {
+  const emp = await tenantDb(ctx).hrEmployee.findFirst({ where: { id: input.employeeId }, select: { id: true, unitId: true } });
+  if (!emp) return { ok: false, reason: BORROW_TEXT.notFound };
+  const unitId = (input.unitId ?? "").trim();
+  const unit = unitId ? await tenantDb({ tenantId: ctx.tenantId }).businessUnit.findFirst({ where: { id: unitId }, select: { id: true } }) : null;
+  if (!unit) return { ok: false, reason: BORROW_TEXT.unit };
+  if (emp.unitId === unitId) return { ok: false, reason: BORROW_TEXT.sameAsHome };
+  const from = dateOrNull(input.fromDate);
+  const to = input.toDate === undefined ? null : dateOrNull(input.toDate);
+  if (!from || to === undefined || (to && to < from)) return { ok: false, reason: BORROW_TEXT.date };
+  try {
+    const row = await tenantDb(ctx).hrEmployeeUnit.create({
+      data: { tenantId: ctx.tenantId, systemId: ctx.systemId, employeeId: emp.id, unitId, fromDate: from, toDate: to ?? null, note: input.note?.trim() || null },
       select: { id: true },
     });
-    if (dup) return { ok: false, reason: "PIN นี้ใช้ไม่ได้ กรุณาเลือก PIN อื่น" };
+    return { ok: true, id: row.id };
+  } catch (e) {
+    if ((e as { code?: string })?.code === "P2002") return { ok: false, reason: BORROW_TEXT.open };
+    throw e;
   }
-  await tenantDb(ctx).hrEmployee.updateMany({ where: { id: employeeId }, data: { pinCode: clean || null } });
-  return { ok: true };
 }
-
-/** ครั้งถัดไปของวันนี้ (เวลาไทย) ควรเป็นเข้าหรือออก — พนักงานไม่ต้องเลือกเอง */
-export async function nextClockKind(ctx: Ctx, employeeId: string, opts: { tx?: HrTx } = {} /* POS P3.5 ▸ fix2 F4 ◂ */): Promise<HrAttendanceKind> {
-  const { dateStr } = bkkParts(new Date());
-  const dayStart = new Date(`${dateStr}T00:00:00+07:00`);
-  const last = await (opts.tx ? opts.tx.hrAttendance : tenantDb(ctx).hrAttendance).findFirst({
-    where: { employeeId, at: { gte: dayStart }, tenantId: ctx.tenantId, systemId: ctx.systemId }, // POS P3.5 ▸ fix2 F4: ขอบเขตตรง (ทาง tx ไม่มีตัวฉีดของ tenantDb) ◂
-    orderBy: { at: "desc" },
-    select: { kind: true },
-  });
-  return last?.kind === "IN" ? "OUT" : "IN";
+/** ปิดการยืมตัว (toDate = วันที่ระบุ หรือวันนี้ตามเวลาไทย) — เฉพาะแถวที่ยังเปิด */
+export async function endEmployeeBorrowing(ctx: Ctx, borrowingId: string, toDate?: string): Promise<{ ok: boolean; reason?: string }> {
+  const to = toDate === undefined ? toDbDate(thaiDateKey(new Date())) : dateOrNull(toDate);
+  if (!to) return { ok: false, reason: BORROW_TEXT.date };
+  const r = await tenantDb(ctx).hrEmployeeUnit.updateMany({ where: { id: borrowingId, toDate: null, fromDate: { lte: to } }, data: { toDate: to } });
+  return r.count === 1 ? { ok: true } : { ok: false, reason: BORROW_TEXT.date };
 }
+// ◂ HR H1.1
 
-export type KioskClockResult =
-  | { ok: true; employeeName: string; kind: HrAttendanceKind; at: Date; judgement: AttendanceJudgement | null; lateMin: number | null }
-  | { ok: false; reason: string };
-
-/**
- * พนักงานลงเวลาเองด้วย PIN — ไม่บอกว่า "PIN ผิด" หรือ "คนนี้ไม่มี PIN" แยกกันเวลาเดาไม่ได้อยู่แล้ว
- * เพราะเลือกชื่อจากรายชื่อบนจอ (ไม่ใช่ระบบล็อกอิน) แต่ยังบอกให้ชัดว่าเกิดอะไรขึ้นเพื่อไม่ให้คนงง
- */
-export async function clockWithPin(ctx: Ctx, employeeId: string, pin: string): Promise<KioskClockResult> {
-  const emp = await tenantDb(ctx).hrEmployee.findFirst({ where: { id: employeeId, active: true } });
-  if (!emp) return { ok: false, reason: "ไม่พบพนักงาน" };
-  if (!emp.pinCode) return { ok: false, reason: `${emp.name} ยังไม่มี PIN — ให้เจ้าของตั้งที่หน้าพนักงาน` };
-  if (emp.pinCode !== pin.trim()) return { ok: false, reason: "PIN ไม่ถูกต้อง" };
-  const kind = await nextClockKind(ctx, employeeId);
-  const res = await clock(ctx, { employeeId, kind });
-  return { ok: true, employeeName: emp.name, kind, at: new Date(), judgement: res.judgement, lateMin: res.lateMin };
-}
+// HR H2.4 ▸ ตัวลงเวลา (clock · nextClockKind · clockWithPin · ClockOutcome · ClockRefusedError · CLOCK_DEDUPE_SEC) ย้ายไป hr/clock.ts —
+//   re-export ชื่อเดิมที่นี่ (ฟังก์ชันตัวเดียวกัน: service.clock === clock.clock) ⇒ pos-seam.ts · actions.ts · ข้อสอบ import จากที่นี่ได้ตามเดิม
+//   kiosk v2 (PIN อย่างเดียว) = clock.kioskClock · มือถือ = clock.mobileClock · กติการอบ/ผูกกะ = clock-rules.ts ◂
+export { clock, nextClockKind, clockWithPin, ClockRefusedError, CLOCK_DEDUPE_SEC } from "./clock";
+export type { ClockOutcome, KioskClockResult } from "./clock";
 
 /** รายชื่อสำหรับจอ kiosk — บอกด้วยว่าใครยังไม่ได้ตั้ง PIN (เจ้าของจะรู้ว่าต้องไปตั้ง) */
-export async function kioskRoster(ctx: Ctx) {
+export async function kioskRoster(ctx: Ctx, scope?: HrScope) {
   const emps = await tenantDb(ctx).hrEmployee.findMany({
-    where: { active: true },
+    where: { active: true, ...(scope ? unitWhere(scope) : {}) }, // HR H1.1 ▸ จอ kiosk ของสาขา = เฉพาะคนในสาขา (วันนี้) ◂
     orderBy: { createdAt: "asc" },
-    select: { id: true, name: true, position: true, pinCode: true },
+    select: { id: true, name: true, position: true, ...PIN_SELECT },
   });
-  return emps.map((e) => ({ id: e.id, name: e.name, position: e.position, hasPin: !!e.pinCode }));
+  return emps.map((e) => ({ id: e.id, name: e.name, position: e.position, hasPin: hasPin(e) })); // HR H0.5 ▸ hash หรือตัวเปล่า (ช่วง rollout) ◂
 }
 
 // ── ลา ──
@@ -390,12 +424,163 @@ export type RequestLeaveInput = {
   fromDate: string | Date; // "YYYY-MM-DD" หรือ Date สำเร็จรูป
   toDate: string | Date;
   reason?: string | null;
+  // HR H0.7 ▸ R2: user ที่กดยื่น (ทางหน้าจอ/AI ส่ง user id จริงเสมอ) — ผู้ยื่นในสายอนุมัติ = บัญชีที่ผูกกับพนักงาน ?? คนนี้ ·
+  //   ส่งมาแต่ว่าง (null/"") + พนักงานไม่ผูกบัญชี = ไม่มีผู้ยื่น ⇒ ปฏิเสธ · ไม่ส่งช่องนี้เลย (undefined) = งานภายใน/ข้อสอบรุ่นเก่า คงพฤติกรรมเดิม
+  //   (แบบเดียวกับ decidedById ของ decideLeave — HF-HR-0 R4.2) · ผู้กดไม่ใช่บัญชีของพนักงาน ⇒ filedById = ผู้กด ("ยื่นโดย") ◂
+  actorUserId?: string | null;
+  // HR H2.7 ▸ R3: ประเภทการลา (ไม่ส่ง = หาตามหมวด `type`) · ครึ่งวัน AM/PM · ชั่วโมง 1–7 (เฉพาะประเภทที่เปิด) · ไฟล์แนบที่อัปโหลดแล้ว (private)
+  policyId?: LeaveRequestFields["policyId"];
+  halfDay?: LeaveRequestFields["halfDay"];
+  hours?: LeaveRequestFields["hours"];
+  attachmentFileId?: LeaveRequestFields["attachmentFileId"];
+  // ◂ HR H2.7
 };
+
+// HR H0.7 ▸ ข้อความคงที่ของการยื่น/ยกเลิกใบลา (ไม่มีชื่อคนอื่น · ไม่มีข้อความระบบ) — action โยนต่อได้ตรง ๆ (instanceof) ◂
+export class HrLeaveRequestError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "HrLeaveRequestError";
+  }
+}
+export const LEAVE_NO_REQUESTER = "ใบลานี้ยังไม่มีบัญชีผู้ยื่น — ให้ผู้จัดการยื่นแทน";
+export const LEAVE_EMPLOYEE_NOT_FOUND = "ไม่พบพนักงานคนนี้ในระบบพนักงานนี้ — กรุณารีเฟรชหน้าแล้วเลือกใหม่";
+export const LEAVE_EMPLOYEE_ENDED = "พนักงานคนนี้พ้นสภาพแล้ว — ยื่นใบลาใหม่ไม่ได้"; // HR H1.1 R12 ◂
+export const LEAVE_OWNER_AUTO_NOTE = "เจ้าของร้าน — ไม่ต้องผ่านการอนุมัติ";
+export const CANCEL_NOT_FOUND = "ไม่พบใบลา หรืออยู่นอกร้านนี้";
+const CANCEL_NOT_MINE = "ยกเลิกได้เฉพาะใบลาที่คุณยื่นเอง";
+const CANCEL_DECIDED = "ใบลานี้ตัดสินแล้ว — ยกเลิกเองไม่ได้ หากต้องเปลี่ยน กรุณาติดต่อหัวหน้าหรือเจ้าของกิจการ";
+const CANCEL_STARTED = "ใบลานี้ถึงวันลาแล้ว — ยกเลิกย้อนหลังไม่ได้";
+const CANCEL_NO_ACTOR = "ระบบไม่ทราบผู้ยกเลิกใบลานี้ — กรุณาเข้าสู่ระบบใหม่แล้วลองอีกครั้ง";
+
+/** HR H0.7 ▸ R4: บัญชีนี้เป็นเจ้าของร้าน (OWNER ที่ยังใช้งาน) ไหม — Membership เป็นแกน global ⇒ กำกับ tenantId เอง ◂ */
+async function isTenantOwner(tenantId: string, userId: string | null, tx?: Prisma.TransactionClient): Promise<boolean> {
+  if (!userId) return false;
+  const m = await (tx ?? tenantDb({ tenantId })).membership.findFirst({ // HR H0.7 R11 ▸ ใน tx ใช้ tx (ไม่ยืม connection ที่สองใต้ล็อก) ◂
+    where: { tenantId, userId, role: "OWNER", acceptedAt: { not: null } },
+    select: { id: true },
+  });
+  return !!m;
+}
 
 export async function requestLeave(ctx: Ctx, input: RequestLeaveInput): Promise<{ id: string }> {
   // HF-HR-0 ▸ รอบ 5c (F2): ใบลา + event + คำขอในสายอนุมัติ (ถ้ามีสาย) เกิดใน **ธุรกรรมเดียว** — เดิมเป็นคนละคำสั่ง ⇒ ทางตรง (decideLeave)
   //   ที่ตัดสินในช่วงระหว่างนั้นไม่เห็นคำขอ จึงตัดสินได้ แล้วคำขอก็ยังถูกสร้าง (สาย PENDING/REJECTED + ใบลา APPROVED) · ลำดับ event เดิม
   //   (hr.leave.submitted ก่อน approval.request.submitted) · ใช้ tx จาก tenantDb (ไม่ลาก prisma ดิบเข้ามา — fitness F5.1) ◂
+  // HR H0.7 ▸ R2/R3/R4: พนักงานต้องอยู่ในระบบ HR นี้ (ระบบอื่น/ร้านอื่น = ไม่พบ) · หาผู้ยื่น (user id) · ใบลาของเจ้าของร้าน = อนุมัติทันที
+  const emp = await tenantDb(ctx).hrEmployee.findFirst({ where: { id: input.employeeId }, select: { id: true, linkedUserId: true, active: true } });
+  if (!emp) throw new HrLeaveRequestError(LEAVE_EMPLOYEE_NOT_FOUND);
+  // HR H1.1 R12 ▸ R12.4: พนักงานที่พ้นสภาพแล้ว (active=false · เช่นตั้งสถานะ "สิ้นสุด") ยื่นใบลาใหม่ไม่ได้ — ข้อความคงที่ ไม่มีชื่อ ◂
+  if (!emp.active) throw new HrLeaveRequestError(LEAVE_EMPLOYEE_ENDED);
+  const legacyCaller = input.actorUserId === undefined; // งานภายใน/ข้อสอบรุ่นเก่า — ดูหมายเหตุที่ RequestLeaveInput
+  const actor = typeof input.actorUserId === "string" && input.actorUserId.trim() ? input.actorUserId.trim() : null;
+  const requester = emp.linkedUserId ?? actor;
+  if (!requester && !legacyCaller) throw new HrLeaveRequestError(LEAVE_NO_REQUESTER);
+  const filedById = actor && actor !== emp.linkedUserId ? actor : null;
+  // HR H2.7 ▸ R3 (brief H2.7): ตรวจทุกใบก่อนธุรกรรม (ช่วงวัน · ประเภทการลา · ครึ่งวัน/ชั่วโมง · ปีการลา · ช่วงการจ้าง · อายุงาน) — ไม่ผ่าน = ข้อความไทยคงที่ ไม่เขียนอะไร ·
+  //   แล้วธุรกรรมเดียวใต้ hr-leave-emp:<sys>:<emp> (R8): ซ้อนใบเดิม → จำนวนวัน → GRANT → คงเหลือ − ใบรออนุมัติ → ไฟล์แนบ → สร้างใบ ·
+  //   ใบของเจ้าของร้าน (H0.7 R4) = APPROVED + USE + hr.leave.decided ใน tx เดียวกัน (Q12) · ใบอื่น = event submitted + สายอนุมัติ ใน tx เดียวกัน (5c เดิม) ·
+  //   ไม่มีประเภทการลาที่ตรงหมวด (ผู้เรียกรุ่นเก่า) = เก็บจำนวนวัน ไม่ลงสมุด (Q18) · โค้ดเดิมสองทาง (เจ้าของร้านสร้างนอก tx · ไม่มีล็อกพนักงาน)
+  //   ถูกแทนด้วยบล็อกนี้ — คงไว้คำต่อคำเป็นคอมเมนต์ข้างล่าง (ด่าน "ไฟล์ร่วม = ฐาน + บล็อกที่ทำเครื่องหมาย" ของ qc-hr-h2.7 S11.3)
+  const ownerAuto = await isTenantOwner(ctx.tenantId, emp.linkedUserId);
+  const chain = ownerAuto ? null : await approval.resolvePolicy({ tenantId: ctx.tenantId }, { entityType: "HrLeave", systemId: ctx.systemId });
+  try {
+    const plan = await planLeaveRequest(ctx, { ...input, employeeId: emp.id });
+    const madeId = await tenantDb(ctx).$transaction(async (t) => {
+      const tx = t as unknown as Prisma.TransactionClient;
+      await lockLeaveEmployeeInTx(tx, ctx.systemId, emp.id);
+      // r2 (review m1 · มติ D1): ใบของเจ้าของร้านอนุมัติทันที ⇒ นับวันใต้กุญแจตารางกะเหมือนทางอนุมัติ (ลำดับ emp → roster)
+      if (ownerAuto) await lockRosterKeysInTx(tx, ctx.systemId, leaveRosterKeys({ employeeId: emp.id, fromDate: plan.from, toDate: plan.to }));
+      const r = await reserveLeaveInTx(tx, ctx, plan);
+      const l = await tx.hrLeave.create({
+        data: {
+          tenantId: ctx.tenantId,
+          systemId: ctx.systemId,
+          employeeId: emp.id,
+          type: plan.type,
+          fromDate: toDbDate(plan.from),
+          toDate: toDbDate(plan.to),
+          reason: input.reason?.trim() || null,
+          filedById,
+          ...r.fields, // ประเภทการลา · จำนวนวัน · ครึ่งวัน · ชั่วโมง · ไฟล์แนบ (คอลัมน์ H1.2 — สร้างที่ leave.ts ที่เดียว)
+          ...(ownerAuto ? { status: "APPROVED" as const, decidedById: null } : {}),
+        },
+      });
+      if (ownerAuto) {
+        { const paid = await leavePaidRunRefusalInTx(tx, ctx, l.id); if (paid) throw new HrLeaveRequestError(paid); } // HR MONEY-2 ▸ R5/R6: ใบของเจ้าของร้าน (อนุมัติทันที) — ย้อนทั้ง tx ไม่มีแถว ◂
+        const row0 = await leaveRowInTx(tx, l.id); // HR PREPROD-1 ◂
+        const row = row0 ? await sickSplitInTx(tx, ctx, row0) : null; // HR PREPROD-1 ▸ R3: ใบของเจ้าของร้าน (อนุมัติทันที) แบ่งส่วนเหมือนทางอนุมัติ ◂
+        { const paid = row ? await leaveUnpaidPartRefusalInTx(tx, ctx, row) : null; if (paid) throw new HrLeaveRequestError(paid); } // HR PREPROD-1 ▸ R3: ย้อนทั้ง tx ไม่มีแถว ◂
+        if (row) {
+          await leaveLedgerInTx(tx, ctx, row, "PENDING", "APPROVED");
+          await emitOutbox(tx, leaveDecidedEvent(ctx, row, "APPROVED", null));
+        }
+        return l.id;
+      }
+      await emitOutbox(tx, {
+        tenantId: ctx.tenantId,
+        type: "hr.leave.submitted",
+        idempotencyKey: `hr.leave.submitted#${l.id}`,
+        payload: { leaveId: l.id, employeeId: emp.id, fromDate: toDbDate(plan.from).toISOString(), toDate: toDbDate(plan.to).toISOString(), type: plan.type },
+        systemId: ctx.systemId,
+      });
+      if (chain) {
+        await approval.submitForApproval(
+          { tenantId: ctx.tenantId },
+          { entityType: "HrLeave", entityId: l.id, systemId: ctx.systemId, requestedById: requester ?? input.employeeId },
+          { tx },
+        );
+      }
+      return l.id;
+    }, LEAVE_LOCK_TX_OPTS);
+    if (ownerAuto) {
+      await writeAudit({
+        tenantId: ctx.tenantId,
+        actorType: actor ? "USER" : "SYSTEM",
+        actorId: actor,
+        action: "hr.leave.owner_auto",
+        targetType: "HrLeave",
+        targetId: madeId,
+        after: { leaveId: madeId, employeeId: emp.id, status: "APPROVED", filedById, note: LEAVE_OWNER_AUTO_NOTE },
+      });
+    }
+    return { id: madeId };
+  } catch (err) {
+    const refusal = leaveRefusalText(err);
+    if (refusal) throw new HrLeaveRequestError(refusal);
+    throw err;
+  }
+  // ◂ HR H2.7
+  /* HR H2.7 ▸ โค้ดเดิมของสองทางนี้ (ไม่ถูกเรียกแล้ว — คงไว้คำต่อคำ) ◂
+  if (await isTenantOwner(ctx.tenantId, emp.linkedUserId)) {
+    // R4 (HQ18/O16-c): ใบลาของเจ้าของร้าน ไม่เข้าสายอนุมัติ · ไม่มีผู้ตัดสิน (decidedById null) · ไม่มี event ใหม่ (Q-E) · audit 1 แถว
+    //   availability เหมือนใบที่อนุมัติแล้วทุกประการ (rules นับ APPROVED) · ไม่มีทาง "เจ้าของอนุมัติใบของตัวเอง" (R4.1a คงอยู่ใน decideLeave)
+    const l = await tenantDb(ctx).hrLeave.create({
+      data: {
+        tenantId: ctx.tenantId,
+        systemId: ctx.systemId,
+        employeeId: emp.id,
+        type: input.type,
+        fromDate: toDbDate(input.fromDate),
+        toDate: toDbDate(input.toDate),
+        reason: input.reason?.trim() || null,
+        status: "APPROVED",
+        decidedById: null,
+        filedById,
+      },
+    });
+    await writeAudit({
+      tenantId: ctx.tenantId,
+      actorType: actor ? "USER" : "SYSTEM",
+      actorId: actor,
+      action: "hr.leave.owner_auto",
+      targetType: "HrLeave",
+      targetId: l.id,
+      after: { leaveId: l.id, employeeId: emp.id, status: "APPROVED", filedById, note: LEAVE_OWNER_AUTO_NOTE },
+    });
+    return { id: l.id };
+  }
+  // ◂ HR H0.7
   const policy = await approval.resolvePolicy({ tenantId: ctx.tenantId }, { entityType: "HrLeave", systemId: ctx.systemId });
   return tenantDb(ctx).$transaction(async (t) => {
   const tx = t as unknown as Prisma.TransactionClient;
@@ -408,6 +593,7 @@ export async function requestLeave(ctx: Ctx, input: RequestLeaveInput): Promise<
       fromDate: toDbDate(input.fromDate),
       toDate: toDbDate(input.toDate),
       reason: input.reason?.trim() || null,
+      filedById, // HR H0.7 ▸ ผู้ยื่นแทน (null = พนักงานยื่นเอง) ◂
       // status = PENDING (default ใน schema)
     },
   });
@@ -437,12 +623,14 @@ export async function requestLeave(ctx: Ctx, input: RequestLeaveInput): Promise<
   if (policy) {
     await approval.submitForApproval(
       { tenantId: ctx.tenantId },
-      { entityType: "HrLeave", entityId: l.id, systemId: ctx.systemId, requestedById: input.employeeId },
+      // HR H0.7 ▸ R2: ผู้ยื่น = user id (เดิมเป็น id พนักงาน ⇒ ไม่ขึ้นใน "คำขอของฉัน") · ผู้เรียกรุ่นเก่าที่ไม่บอกผู้กด + พนักงานไม่ผูกบัญชี = ค่าเดิม ◂
+      { entityType: "HrLeave", entityId: l.id, systemId: ctx.systemId, requestedById: requester ?? input.employeeId },
       { tx },
     );
   }
   return { id: l.id };
   });
+  HR H2.7 */
 }
 
 // อนุมัติ/ปฏิเสธการลา — availability เปลี่ยนเฉพาะเมื่อ APPROVED (C-2)
@@ -461,6 +649,8 @@ export class HrLeaveDecisionError extends Error {
 }
 const LEAVE_STATUS_TH: Record<string, string> = { APPROVED: "อนุมัติแล้ว", REJECTED: "ไม่อนุมัติแล้ว", CANCELLED: "ยกเลิกแล้ว" };
 const LEAVE_STALE = "สถานะใบลาเปลี่ยนไปแล้ว กรุณาเปิดดูใหม่";
+const LEAVE_CANCELLED_DECIDED = "ใบลานี้เคยผ่านขั้นอนุมัติบางขั้นแล้วก่อนถูกถอนจากสาย — ให้เจ้าของกิจการเป็นผู้ตัดสิน"; // HR LEAVE-3 ▸ R4 (Q5) ◂
+const LEAVE_LOCK_TX_OPTS = { maxWait: 20_000, timeout: 60_000 } as const; // HR H0.7 R11 ▸ ธุรกรรมใต้ล็อกต่อใบลา (decide/cancel) ◂
 
 export async function decideLeave(
   ctx: Ctx,
@@ -478,11 +668,23 @@ export async function decideLeave(
     throw new HrLeaveDecisionError("ระบบไม่ทราบผู้ตัดสินใบลานี้ จึงยังบันทึกผลไม่ได้ — กรุณาอนุมัติใบลาในหน้าระบบพนักงาน");
   }
   const db = tenantDb(ctx);
-  const leave = await db.hrLeave.findFirst({
+  let zeroCancelled = false; // HR H2.7 ▸ r2 มติ D1: นับวันใหม่ตอนอนุมัติได้ 0 ⇒ ใบถูกยกเลิกใน tx แล้วบอกผู้อนุมัติหลัง commit ◂
+  // HR H0.7 R11 ▸ R11.2: อ่าน-ตรวจ-เขียน ใต้ล็อกต่อใบลา (คีย์เดียวกับ cancelLeave) ในธุรกรรมเดียว ⇒ ตัดสินแข่งกับยกเลิกไม่ได้ผลครึ่ง ๆ
+  //   (ใบที่ยกเลิกแล้ว = อ่านซ้ำหลังล็อกเห็น CANCELLED ⇒ ปฏิเสธไทย) · ทุกคำสั่งใน tx ใช้ tx · audit หลัง commit เหมือนเดิม ◂
+  const { leave, from } = await db.$transaction(async (t) => {
+  const tx = t as unknown as Prisma.TransactionClient;
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`hr-leave:${leaveId}`}, 0))`;
+  const leave = await tx.hrLeave.findFirst({
     where: { id: leaveId },
     select: { status: true, decidedById: true, employee: { select: { linkedUserId: true } } },
   });
   if (!leave) throw new HrLeaveDecisionError("ไม่พบใบลา หรืออยู่นอกร้านนี้");
+  // HR H2.7 ▸ R6/R8: ลำดับล็อกเดียวกันทุกทาง — hr-leave:<id> (ข้างบน) → hr-leave-emp:<sys>:<emp> → กุญแจตารางกะ (พนักงาน × ทุกวันลา) · tx เท่านั้น
+  const lx = await leaveRowInTx(tx, leaveId);
+  if (!lx) throw new HrLeaveDecisionError("ไม่พบใบลา หรืออยู่นอกร้านนี้");
+  await lockLeaveEmployeeInTx(tx, ctx.systemId, lx.employeeId);
+  await lockRosterKeysInTx(tx, ctx.systemId, leaveRosterKeys(lx));
+  // ◂ HR H2.7
   const from = opts.from ?? (decidedById ? "PENDING" : leave.status);
   // ข้อเสนอ/หน้าจอที่ค้าง (เห็นสถานะหนึ่ง แต่ตอนนี้เป็นอีกสถานะ) ห้ามเปลี่ยนผลแบบเงียบ ๆ
   if (from !== leave.status) throw new HrLeaveDecisionError(LEAVE_STALE);
@@ -495,11 +697,15 @@ export async function decideLeave(
   // HF-HR-0 ▸ รอบ 5b (H2): ใบลาที่มีคำขอในสายอนุมัติ "สถานะใดก็ได้" (รอ · อนุมัติ · ปฏิเสธ) = สายเป็นเจ้าของการตัดสิน — ทางตรงปฏิเสธทุกกรณี
   //   (เดิมดูแค่ รอ/อนุมัติ ⇒ ช่วงระหว่าง "สายตัดสินแล้ว" กับ "effect เขียนใบลา" ทางตรงตัดสินสวนผลของสายได้) ·
   //   ยกเว้นเดียว: CANCELLED (cancelRequest — สายจะไม่ตัดสินและไม่มี effect เขียนใบลาอีก) ⇒ ปล่อยให้ทางตรง ไม่งั้นใบลาค้างถาวร ◂
-  const chains = await tenantDb({ tenantId: ctx.tenantId }).approvalRequest.findMany({
-    where: { entityType: "HrLeave", entityId: leaveId, status: { in: ["PENDING", "APPROVED", "REJECTED"] } },
+  const chains = await tx.approvalRequest.findMany({
+    where: { tenantId: ctx.tenantId, entityType: "HrLeave", entityId: leaveId, status: { in: ["PENDING", "APPROVED", "REJECTED"] } },
     select: { status: true },
     take: 20,
   });
+  // HR LEAVE-3 ▸ R4 (Q5): สายที่ถูกถอน (CANCELLED) หลังมีผู้อนุมัติบางขั้นแล้ว (แถวเก่าก่อนถอน = ยกเลิกใบลา) — ทางตรงต้องเป็นเจ้าของกิจการ
+  //   (ไม่ข้ามขั้นที่ตัดสินไปแล้ว) · สายที่ถูกถอนโดยยังไม่มีการตัดสิน = ทางตรงเหมือนเดิม (qc-hf-hr-privacy CH-4) ◂
+  const cancelledDecided = await tx.approvalDecision.count({ where: { tenantId: ctx.tenantId, decision: "APPROVED", request: { tenantId: ctx.tenantId, entityType: "HrLeave", entityId: leaveId, status: "CANCELLED" } } });
+  if (cancelledDecided > 0 && !(decidedById && (await isTenantOwner(ctx.tenantId, decidedById, tx)))) throw new HrLeaveDecisionError(LEAVE_CANCELLED_DECIDED);
   const chainHas = (s: string) => chains.some((c) => c.status === s);
   if (chainHas("PENDING")) {
     throw new HrLeaveDecisionError("ใบลานี้อยู่ในสายอนุมัติ — ตัดสินได้ที่หน้า “อนุมัติ” (คำขอรอตัดสิน)");
@@ -510,12 +716,44 @@ export async function decideLeave(
   if (chains.length > 0) {
     throw new HrLeaveDecisionError("ใบลานี้ตัดสินผ่านสายอนุมัติแล้ว — ผลของใบลามาจากหน้า “อนุมัติ” เท่านั้น (ตัดสินซ้ำทางนี้ไม่ได้) หากต้องเปลี่ยนผล กรุณาติดต่อเจ้าของกิจการ");
   }
+  if ((from === "PENDING" && status === "APPROVED") || (from === "APPROVED" && status === "REJECTED")) { const paid = await leavePaidRunRefusalInTx(tx, ctx, leaveId, { revoke: from === "APPROVED" }); if (paid) throw new HrLeaveDecisionError(paid); } // HR MONEY-2 ▸ R5/R6: อนุมัติ/ถอนอนุมัติ ในเดือนที่อนุมัติเงินเดือนแล้ว (ลาไม่รับค่าจ้าง · ถอนใบลาใดก็ได้ · วันที่ถูกหักสาย/ขาดในรอบที่อนุมัติแล้ว) ⇒ ปฏิเสธ (ใบคงสถานะเดิม) ◂
+  // HR H2.7 ▸ R6 + r2 มติ D1/L3: อนุมัติ = นับวันใหม่ใต้กุญแจตารางกะ (วันหยุด/กะที่ประกาศหลังยื่น) → GRANT → ยอดพอ (วันสะสมใช้ได้เฉพาะใบที่จบภายในวันหมดอายุ) ·
+  //   ไม่พอ = ข้อความถึงผู้อนุมัติ ธุรกรรมไม่เขียนอะไร · นับใหม่ได้ 0 วัน = ใบนี้ CANCELLED (ไม่หักวันลา · ไม่มี event) แล้วแจ้งผู้อนุมัติหลัง commit
+  let lxd = lx;
+  if (status === "APPROVED") {
+    const chk = await leaveApprovalCheckInTx(tx, ctx, lx);
+    if (!chk.ok && chk.code === "BALANCE") throw new HrLeaveDecisionError(LEAVE_TEXT.balanceDecide);
+    if (!chk.ok && chk.code === "OUT_OF_EMPLOYMENT") throw new HrLeaveDecisionError(LEAVE_TEXT.outOfEmploymentDecide); // r4 มติ 3a: ไม่เขียนอะไร
+    if (!chk.ok) {
+      const z = await tx.hrLeave.updateMany({ where: { id: leaveId, status: "PENDING" }, data: { status: "CANCELLED" } });
+      if (z.count === 0) throw new HrLeaveDecisionError(LEAVE_STALE);
+      zeroCancelled = true;
+      return { leave, from };
+    }
+    lxd = chk.row;
+    { const paid = await leaveUnpaidPartRefusalInTx(tx, ctx, lxd); if (paid) throw new HrLeaveDecisionError(paid); } // HR PREPROD-1 ▸ R3: ส่วนไม่ได้ค่าจ้างในเดือนที่อนุมัติเงินเดือนแล้ว ⇒ ปฏิเสธ (ใบคง PENDING · ไม่มี USE) ◂
+  }
+  // ◂ HR H2.7
   // เงื่อนไข "สถานะต้นทางที่คาดไว้" ใน SQL เดียว ⇒ กดพร้อมกันสองทางได้ผลเดียว (อีกทางได้ 0 แถว)
-  const res = await db.hrLeave.updateMany({
+  const res = await tx.hrLeave.updateMany({
     where: { id: leaveId, status: from },
     data: { status, decidedById: decidedById ?? null },
   });
   if (res.count === 0) throw new HrLeaveDecisionError(LEAVE_STALE);
+  // HR H2.7 ▸ R5/R6/R12: สมุดวันลา (อนุมัติ = USE · ถอนอนุมัติ = คืนครั้งเดียว · ไม่อนุมัติใบรอ = ไม่เขียน) + hr.leave.decided ใน tx เดียวกับสถานะ ·
+  //   r2 มติ D1: จำนวนวันที่นับใหม่ลงใบลา (ใบเดียวกัน · ใต้ล็อก) และ USE/event ใช้ค่านี้
+  if (lxd.days !== lx.days) await tx.hrLeave.updateMany({ where: { id: leaveId, status }, data: { days: lxd.days } });
+  await leaveLedgerInTx(tx, ctx, lxd, from, status);
+  await emitOutbox(tx, leaveDecidedEvent(ctx, lxd, status, from));
+  // ◂ HR H2.7
+  return { leave, from };
+  }, LEAVE_LOCK_TX_OPTS);
+  // HR H2.7 ▸ r2 มติ D1: ใบที่นับใหม่ได้ 0 วัน — audit ยกเลิก (รหัส ZERO_DAYS) แล้วบอกผู้อนุมัติด้วยข้อความคงที่ (พนักงานเห็นใบเป็น "ยกเลิกแล้ว")
+  if (zeroCancelled) {
+    await writeAudit({ tenantId: ctx.tenantId, actorType: decidedById ? "USER" : "SYSTEM", actorId: decidedById ?? null, action: "hr.leave.decide", targetType: "HrLeave", targetId: leaveId, before: { status: from, decidedById: leave.decidedById }, after: { status: "CANCELLED", code: "ZERO_DAYS" } });
+    throw new HrLeaveDecisionError(LEAVE_TEXT.zeroDaysDecide);
+  }
+  // ◂ HR H2.7
   await writeAudit({
     tenantId: ctx.tenantId,
     actorType: decidedById ? "USER" : "SYSTEM",
@@ -550,6 +788,92 @@ export async function bulkDecideLeave(
   }
   return result;
 }
+
+// HR H0.7 ▸ R5 (HQ18/O16-b): ผู้ยื่นยกเลิกใบลาของตัวเอง
+//   ได้เมื่อ: ใบลายัง PENDING + ผู้กด = ผู้ยื่นในสายอนุมัติ (requestedById · แถวเก่าที่ยังเป็น id พนักงาน = บัญชีที่ผูกกับพนักงานนั้น) ·
+//   ใบที่ไม่มีสาย = บัญชีของพนักงานเอง หรือผู้ยื่นแทน (filedById) · หรือใบลาของเจ้าของร้านที่อนุมัติทันที (R4) ที่ยังไม่ถึงวันลา
+//   (ผู้กด = เจ้าของร้านเจ้าของใบ) · ใบที่สายอนุมัติ/ผู้ตัดสินอนุมัติแล้ว = ยกเลิกเองไม่ได้
+//   คำขอในสาย: ถอนผ่าน approval core (cancelRequest — PENDING→CANCELLED แบบมีเงื่อนไข) + ใบลา →CANCELLED ในธุรกรรมเดียวใต้ล็อกต่อใบลา (R11) · audit hr.leave.cancel 1 แถว (ids เท่านั้น) · ไม่มี event ใหม่ (Q-E)
+export type CancelLeaveResult = { ok: true } | { ok: false; reason: string };
+export async function cancelLeave(ctx: Ctx, leaveId: string, opts: { actorUserId: string; hideForeign?: boolean }): Promise<CancelLeaveResult> { // HR PRIV-3 ▸ R7: hideForeign = ทางฟอร์ม — ผู้ไม่ใช่คู่กรณีได้ข้อความเดียวกับ "ไม่พบใบลา" ◂
+  const actor = typeof opts?.actorUserId === "string" ? opts.actorUserId.trim() : "";
+  if (!actor) return { ok: false, reason: CANCEL_NO_ACTOR };
+  if (!leaveId) return { ok: false, reason: CANCEL_NOT_FOUND };
+  // HR H0.7 R11 ▸ R11.2: ล็อกต่อใบลา (คีย์เดียวกับ decideLeave) ก่อนอ่าน · คำขอในสาย + ใบลา เปลี่ยนเป็น CANCELLED ในธุรกรรมเดียว
+  //   (เดิมสองคำสั่งแยก ⇒ ตัดสินแทรกกลางได้ "คำขอ CANCELLED + ใบลาอนุมัติ") · ไม่ผ่านด่าน = คืนเหตุผล (ธุรกรรมไม่เขียนอะไร) ◂
+  type Out = { ok: true; status: string; requestId: string | null } | { ok: false; reason: string };
+  const out: Out = await tenantDb(ctx).$transaction(async (t): Promise<Out> => {
+    const tx = t as unknown as Prisma.TransactionClient;
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`hr-leave:${leaveId}`}, 0))`;
+    const leave = await tx.hrLeave.findFirst({
+      where: { id: leaveId },
+      select: { id: true, status: true, decidedById: true, filedById: true, fromDate: true, employeeId: true, employee: { select: { linkedUserId: true } } },
+    });
+    if (!leave) return { ok: false, reason: CANCEL_NOT_FOUND };
+    await lockLeaveEmployeeInTx(tx, ctx.systemId, leave.employeeId); // HR H2.7 ▸ R8 hr-leave:<id> → hr-leave-emp:<sys>:<emp> ◂
+    const chains = await tx.approvalRequest.findMany({
+      where: { tenantId: ctx.tenantId, entityType: "HrLeave", entityId: leaveId },
+      select: { id: true, status: true, requestedById: true },
+      take: 20,
+    });
+    const linked = leave.employee.linkedUserId;
+    const ownsAny = linked === actor || chains.some((c) => c.requestedById === actor);
+    const foreign = opts.hideForeign === true && !ownsAny && !(!!leave.filedById && actor === leave.filedById); // HR PRIV-3 ▸ R7: ทางฟอร์ม · ไม่ใช่คู่กรณี ◂
+    const NOT_MINE = foreign ? CANCEL_NOT_FOUND : CANCEL_NOT_MINE; // HR PRIV-3 ▸ R7 ◂
+    if (foreign) return { ok: false, reason: CANCEL_NOT_FOUND }; // HR PRIV-3 ▸ R13: ผู้ไม่ใช่คู่กรณีได้ "ไม่พบ" ก่อนทุกสาขาสถานะ (ไม่บอกว่าสายตัดสินแล้ว) ◂
+    let requestId: string | null = null;
+    if (leave.status === "PENDING") {
+      const pendingReq = chains.find((c) => c.status === "PENDING");
+      if (pendingReq) {
+        const mine = pendingReq.requestedById === actor || (pendingReq.requestedById === leave.employeeId && !!linked && linked === actor);
+        if (!mine) return { ok: false, reason: NOT_MINE }; // HR PRIV-3 ◂
+        requestId = pendingReq.id;
+      } else if (chains.some((c) => c.status === "APPROVED" || c.status === "REJECTED")) {
+        return { ok: false, reason: CANCEL_DECIDED }; // สายตัดสินแล้ว รอ effect เขียนใบลา
+      } else if (!(actor === linked || (!!leave.filedById && actor === leave.filedById))) {
+        return { ok: false, reason: NOT_MINE }; // HR PRIV-3 ◂
+      }
+    } else if (leave.status === "APPROVED") {
+      const ownerAuto = chains.length === 0 && leave.decidedById === null && !!linked && linked === actor && (await isTenantOwner(ctx.tenantId, actor, tx));
+      if (!ownerAuto) return { ok: false, reason: ownsAny ? CANCEL_DECIDED : NOT_MINE }; // HR PRIV-3 ◂
+      const todayTh = toDbDate(thaiDateKey(new Date())); // วันไทยวันนี้ในรูปเดียวกับคอลัมน์ @db.Date
+      if (!(leave.fromDate.getTime() > todayTh.getTime())) return { ok: false, reason: CANCEL_STARTED };
+      { const paid = await leavePaidRunRefusalInTx(tx, ctx, leaveId, { revoke: true }); if (paid) return { ok: false, reason: paid }; } // HR MONEY-2 ▸ R5/R6: ยกเลิกใบที่อนุมัติแล้วในเดือนที่อนุมัติเงินเดือนแล้ว ⇒ ปฏิเสธ ◂
+    } else {
+      return { ok: false, reason: ownsAny ? `ใบลานี้${LEAVE_STATUS_TH[leave.status] ?? "ตัดสินแล้ว"}` : NOT_MINE }; // HR PRIV-3 ◂
+    }
+    // คำขอในสาย: ถอนผ่าน approval core (PENDING→CANCELLED แบบมีเงื่อนไข) ใน tx นี้ — ผู้อนุมัติตัดสินไปก่อนแล้ว ⇒ ไม่เขียนอะไร
+    if (requestId && !(await approval.cancelRequest({ tenantId: ctx.tenantId }, requestId, { tx }))) return { ok: false, reason: CANCEL_DECIDED };
+    const res = await tx.hrLeave.updateMany({ where: { id: leaveId, status: leave.status }, data: { status: "CANCELLED" } });
+    if (res.count === 0) throw new HrLeaveRequestError(LEAVE_STALE); // ย้อนการถอนคำขอด้วย (ไม่ควรเกิดใต้ล็อก)
+    // HR H2.7 ▸ R6/R12: ยกเลิกใบของเจ้าของร้านที่อนุมัติแล้ว = คืนวันลาครั้งเดียว + hr.leave.decided (CANCELLED) ใน tx เดียวกัน · ใบรอ = ไม่เขียนสมุด/ไม่มี event
+    if (leave.status === "APPROVED") {
+      const lx = await leaveRowInTx(tx, leaveId);
+      if (lx) {
+        await leaveLedgerInTx(tx, ctx, lx, "APPROVED", "CANCELLED");
+        await emitOutbox(tx, leaveDecidedEvent(ctx, lx, "CANCELLED", "APPROVED"));
+      }
+    }
+    // ◂ HR H2.7
+    return { ok: true, status: leave.status, requestId };
+  }, LEAVE_LOCK_TX_OPTS).catch((e: unknown) => {
+    if (e instanceof HrLeaveRequestError) return { ok: false as const, reason: e.message };
+    throw e;
+  });
+  if (!out.ok) return { ok: false, reason: out.reason };
+  await writeAudit({
+    tenantId: ctx.tenantId,
+    actorType: "USER",
+    actorId: actor,
+    action: "hr.leave.cancel",
+    targetType: "HrLeave",
+    targetId: leaveId,
+    before: { status: out.status },
+    after: { status: "CANCELLED", requestId: out.requestId, cancelledById: actor },
+  });
+  return { ok: true };
+}
+// ◂ HR H0.7
 
 // ── availability (contract C-2) ──
 // โหลดใบลาของพนักงาน แล้วให้ rules ตัดสิน — rules นับเฉพาะ APPROVED (PENDING ไม่ทำให้ไม่ว่าง)
@@ -592,26 +916,117 @@ export async function employeesUnavailable(ctx: Ctx, employeeIds: string[], date
 }
 
 // ── reads (สำหรับ UI) ──
-export async function listLeaves(ctx: Ctx, take = 100) {
+// HR H0.7 R10 ▸ ขอบเขตแถวของรายการใบลา (privacy hunt F1/F2):
+//   ผู้ดูที่มี hr.leave.read หรือ hr.leave.decide หรือบทบาท OWNER/MANAGER ⇒ ทุกแถวของระบบ (เหมือนเดิม)
+//   คนอื่นทั้งหมด (STAFF ที่มีแค่ hr.leave.request · hr.employee.create · hr.attendance.clock · hr.payroll.read · ไม่มีคีย์) ⇒ เฉพาะแถวของ
+//   พนักงานที่ผูกกับบัญชีตัวเอง · ไม่ผูก/ไม่รู้ userId ⇒ 0 แถว · ตัวกรองอยู่ใน where ของคิวรี (ไม่กรองหลังดึง — take=100 ไม่ตัดแถวของตัวเอง)
+//   ไม่ส่ง scope = พฤติกรรมเดิม (ผู้เรียกภายใน · การ์ดนับบนหน้าภาพรวม) ◂
+export type LeaveRowScope = { all: true } | { linkedUserId: string };
+export function leaveRowScopeOf(m: MembershipCtx | null | undefined, userId: string | null | undefined): LeaveRowScope {
+  if (m) {
+    const wide =
+      m.role === "OWNER" ||
+      m.role === "MANAGER" ||
+      evaluate(m, { module: "hr", action: "hr.leave.read" }) ||
+      evaluate(m, { module: "hr", action: "hr.leave.decide" });
+    if (wide) return { all: true };
+  }
+  return { linkedUserId: typeof userId === "string" ? userId.trim() : "" }; // "" ⇒ 0 แถว
+}
+// HR H1.1 ▸ ขอบเขตของรายการใบลา = ขอบเขตแถว (H0.7) และ/หรือ ขอบเขตสาขา ({ unitIds } จาก hrScopeOf):
+//   แถวของตัวเอง (linkedUserId) ไม่ผ่านตัวกรองสาขา (ใบลาของตัวเองเห็นเสมอ) · ผู้อ่านทุกแถว + สาขา = เฉพาะสาขา (ยืมตัวครอบ fromDate) ◂
+export type LeaveListScope = LeaveRowScope | HrScope | (LeaveRowScope & HrScope);
+/** HR H1.1 ▸ ขอบเขตแถวใบลา (H0.7) + ขอบเขตสาขา ในก้อนเดียว — ตัวเดียวกับหน้าใบลา (leaveItemsForViewer) และ AI pending_leaves ◂ */
+export function leaveListScopeOf(m: MembershipCtx | null | undefined, userId: string | null | undefined): LeaveListScope {
+  const row = leaveRowScopeOf(m, userId);
+  return m ? { ...row, ...hrScopeOf(m) } : row;
+}
+
+/**
+ * HR H1.1 ▸ ด่านสาขาของผู้เรียกที่ไม่ผ่าน hr/actions (AI proposal/plan): ตัดสินใบลาได้เมื่อพนักงานอยู่ในสาขาของผู้กด ณ วันเริ่มลา ·
+ * คืนข้อความไทยคงที่เมื่อไม่ผ่าน · null = ผ่าน (ไม่พบใบลา = null ⇒ service ตอบตามเดิม) ◂
+ */
+export async function leaveBranchRefusal(ctx: Ctx, m: MembershipCtx, leaveId: string): Promise<string | null> {
+  const lt = await leaveTargetOf(ctx, leaveId);
+  if (!lt) return null;
+  const emp = await employeeUnitsOf(ctx, lt.employeeId);
+  if (!emp) return null;
+  const t = unitTargetOf(hrScopeOf(m), emp, lt.fromDate);
+  return t.ok ? null : t.reason;
+}
+/** HR H1.1 ▸ เพิ่มพนักงานโดยไม่ระบุสาขา (AI) = เฉพาะผู้ดูแลทุกสาขา ◂ */
+export function createWithoutUnitRefusal(m: MembershipCtx): string | null {
+  return hrScopeOf(m).unitIds === "*" ? null : HR_CREATE_NEEDS_UNIT_TEXT;
+}
+const leaveScopeWhere = async (ctx: Ctx, scope?: LeaveListScope): Promise<Prisma.HrLeaveWhereInput | null> => {
+  if (!scope) return {};
+  if ("linkedUserId" in scope) {
+    if (!scope.linkedUserId) return null; // ไม่ต้องถาม DB เลย
+    return { employee: { linkedUserId: scope.linkedUserId } };
+  }
+  return "unitIds" in scope ? scopedLeaveWhere(ctx, scope) : {};
+};
+
+// HR H1.2 ▸ R6 — ผู้อ่านเดิมเลือกคอลัมน์ฐานแบบระบุชื่อ (ลำดับเดียวกับที่ Prisma คืนก่อน H1.2) + employee เหมือนเดิม
+//   ⇒ ผลลัพธ์ JSON เท่าเดิมทุกไบต์หลังเพิ่มคอลัมน์ใหม่ (policyId/days/halfDay/hours/attachmentKey · หลักฐานลงเวลา) ·
+//   🔒 ห้ามเติมคอลัมน์ใหม่ (lat/lng/photoKey/attachmentKey …) ลงสองชุดนี้ — ข้อมูลอ่อนไหว (R7) ◂
+const LEAVE_BASE_SELECT = {
+  id: true,
+  tenantId: true,
+  systemId: true,
+  employeeId: true,
+  type: true,
+  fromDate: true,
+  toDate: true,
+  status: true,
+  reason: true,
+  decidedById: true,
+  filedById: true,
+  createdAt: true,
+  employee: true,
+} as const satisfies Prisma.HrLeaveSelect;
+const ATTENDANCE_BASE_SELECT = {
+  id: true,
+  tenantId: true,
+  systemId: true,
+  employeeId: true,
+  kind: true,
+  at: true,
+  note: true,
+  judgement: true,
+  dueMin: true,
+  lateMin: true,
+  employee: true,
+} as const satisfies Prisma.HrAttendanceSelect;
+
+export async function listLeaves(ctx: Ctx, take = 100, scope?: LeaveListScope) {
+  const sw = await leaveScopeWhere(ctx, scope);
+  if (sw === null) return [];
   return tenantDb(ctx).hrLeave.findMany({
-    include: { employee: true },
+    where: { ...sw },
+    select: LEAVE_BASE_SELECT, // HR H1.2 ▸ R6 ◂
     orderBy: [{ createdAt: "desc" }],
     take,
   });
 }
 
-export async function pendingLeaves(ctx: Ctx, take = 100) {
+export async function pendingLeaves(ctx: Ctx, take = 100, scope?: LeaveListScope) {
+  const sw = await leaveScopeWhere(ctx, scope);
+  if (sw === null) return [];
   return tenantDb(ctx).hrLeave.findMany({
-    where: { status: "PENDING" },
-    include: { employee: true },
+    where: { status: "PENDING", ...sw },
+    select: LEAVE_BASE_SELECT, // HR H1.2 ▸ R6 ◂
     orderBy: [{ fromDate: "asc" }, { createdAt: "asc" }],
     take,
   });
 }
 
-export async function listAttendance(ctx: Ctx, take = 50) {
+export async function listAttendance(ctx: Ctx, take = 50, scope?: HrScope) {
+  const sw = await scopedAttendanceWhere(ctx, scope); // HR H1.1 ▸ ขอบเขตสาขา (ยืมตัวครอบวันที่ของแถว) ◂
+  if (sw === null) return [];
   return tenantDb(ctx).hrAttendance.findMany({
-    include: { employee: true },
+    where: { ...sw, voidedAt: null }, // HR H2.6 ▸ แถวที่ถูกยกเลิกโดยคำขอแก้เวลาไม่แสดง ◂
+    select: ATTENDANCE_BASE_SELECT, // HR H1.2 ▸ R6 ◂
     orderBy: { at: "desc" },
     take,
   });
@@ -622,7 +1037,7 @@ export async function monthlyMinutes(ctx: Ctx, employeeId: string, monthStart: D
   const start = new Date(Date.UTC(monthStart.getUTCFullYear(), monthStart.getUTCMonth(), 1));
   const end = new Date(Date.UTC(monthStart.getUTCFullYear(), monthStart.getUTCMonth() + 1, 1));
   const events = await tenantDb(ctx).hrAttendance.findMany({
-    where: { employeeId, at: { gte: start, lt: end } },
+    where: { employeeId, at: { gte: start, lt: end }, voidedAt: null }, // HR H2.6 ▸ voidedAt ◂
     select: { kind: true, at: true },
     orderBy: { at: "asc" },
   });
@@ -676,7 +1091,9 @@ export async function setSchedule(ctx: Ctx, employeeId: string, rows: ScheduleRo
   return { ok: true };
 }
 
-export type AttendanceJudgement = "ON_TIME" | "LATE" | "DAY_OFF" | "NO_SCHEDULE";
+// HR H1.2 ▸ ขยายเป็น enum ของ Prisma (เพิ่ม ABSENT / EARLY_OUT ใน migration 20261205000001) — clock() คืน judgement จากแถว
+//   ซึ่งเป็นชนิด enum · ตัวตัดสินวันนี้ (judgeClockIn) ยังคืนแค่ 4 ค่าเดิม (ไม่เปลี่ยนพฤติกรรม) ◂
+export type AttendanceJudgement = HrAttendanceJudgement;
 
 // เวลาไทยคงที่ +7 (ทั้งโปรเจกต์ใช้ค่านี้ ไม่มี DST) — อ่านค่าด้วย getUTC* บนเวลาที่บวกแล้ว
 const BKK_MS = 7 * 3_600_000;
@@ -757,7 +1174,7 @@ export async function monthlyAttendance(
   const db = tenantDb(ctx);
   const [events, schedRows, leaves] = await Promise.all([
     db.hrAttendance.findMany({
-      where: { employeeId, at: { gte: startUtc, lt: endUtc } },
+      where: { employeeId, at: { gte: startUtc, lt: endUtc }, voidedAt: null }, // HR H2.6 ▸ voidedAt ◂
       select: { kind: true, at: true, judgement: true, lateMin: true },
       orderBy: { at: "asc" },
     }),
@@ -873,3 +1290,11 @@ export async function isOnLeave(tenantId: string, userId: string, at: Date): Pro
   });
   return hit > 0;
 }
+
+// HR H2.10 ▸ ประตูปุ่ม "ยกเลิก" ของพนักงานเองบนหน้า "ของฉัน" — เงื่อนไขเดียวกับ cancelLeave ข้างบน (H0.7 R5) สำหรับผู้กด = เจ้าของใบ:
+//   ใบรออนุมัติ · หรือใบของเจ้าของร้านที่อนุมัติทันที (ไม่มีผู้ตัดสิน) และยังไม่ถึงวันลา — cancelLeave ตัดสินจริงตอนกด (สายที่ตัดสินแล้ว/ข้อความเดิม) ◂
+export function leaveCancelOpen(row: { status: string; decidedById: string | null; fromDate: string }, viewer: { isOwner: boolean; today: string }): boolean {
+  if (row.status === "PENDING") return true;
+  return row.status === "APPROVED" && row.decidedById === null && viewer.isOwner && row.fromDate > viewer.today;
+}
+// ◂ HR H2.10

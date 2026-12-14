@@ -173,7 +173,81 @@ export async function GET(req: Request) {
       detail: e instanceof Error ? (e.stack ?? e.message) : String(e),
     });
   }
+  // HR H2.7 ▸ R9 (Q9): งานรายปีของวันลา (GRANT ปีนี้เมื่อถึงวันมีสิทธิ์ · CARRY วันลาสะสม · EXPIRE หลังวันหมดอายุ) ทุกระบบ HR —
+  //   asOf = วันนี้ตามปฏิทินไทย · แถวแรกชนะ (รันซ้ำ = ไม่เปลี่ยน) · งบ 20 วิ (ระบบที่ไม่ทัน = รอบถัดไป) · พังรายระบบ = ops WARN ·
+  //   best-effort: ล้มห้ามทำให้รอบนี้แดง
+  try {
+    const { prisma } = await import("@/lib/core/db");
+    const { thaiDateKey } = await import("@/lib/ui/date");
+    const hrFacade = await import("@/lib/modules/hr");
+    const asOf = thaiDateKey(new Date());
+    const leaveDeadline = Date.now() + 20_000;
+    const hrSystems = await prisma.appSystem.findMany({ where: { type: "HR" }, select: { id: true, tenantId: true }, orderBy: { id: "asc" }, take: 2000 });
+    // r2 มติ L7: เริ่มคนละระบบทุกชั่วโมง (หมุนตามชั่วโมง) + เพดานธุรกรรมต่อระบบ ⇒ ระบบท้าย ๆ ไม่ถูกรอตลอดไป · งานที่ครบแล้วไม่เปิดธุรกรรม
+    const start = hrSystems.length ? Math.floor(Date.now() / 3_600_000) % hrSystems.length : 0;
+    for (const s of [...hrSystems.slice(start), ...hrSystems.slice(0, start)]) {
+      if (Date.now() > leaveDeadline) break;
+      try {
+        const lr = await hrFacade.runLeaveYearJob({ tenantId: s.tenantId, systemId: s.id, asOf, maxTx: 50 });
+        if (lr.failed > 0) await logOps("WARN", "cron", "runLeaveYearJob: พนักงานบางคนทำไม่สำเร็จ (ข้ามไปก่อน รอบหน้าลองใหม่)", { tenantId: s.tenantId, detail: `${lr.failed} · ${lr.failedError ?? ""}` });
+      } catch (e) {
+        await logOps("WARN", "cron", "runLeaveYearJob (งานรายปีของวันลา) ล้มในระบบหนึ่ง", { tenantId: s.tenantId, detail: e instanceof Error ? e.message : String(e) });
+      }
+    }
+  } catch (e) {
+    await logOps("WARN", "cron", "runLeaveYearJob (งานรายปีของวันลา) ล้ม", {
+      detail: e instanceof Error ? (e.stack ?? e.message) : String(e),
+    });
+  }
+  // ◂ HR H2.7
   // ◂ POS P3.6
+  // HR H2.4 ▸ R11 (HQ27 · Q6): ล้างพิกัดการลงเวลาที่เก่ากว่า 30 วัน + รูปที่เก่ากว่า 90 วัน ทุกร้าน (ครั้งละ ≤ 1 000 แถว · รันซ้ำได้) ·
+  //   best-effort: ล้มห้ามทำให้รอบนี้แดง (ไม่เพิ่มช่องในผลลัพธ์ของ route)
+  try {
+    await (await import("@/lib/modules/hr/clock")).purgeClockPrivacy({ now: new Date() });
+  } catch (e) {
+    await logOps("WARN", "cron", "purgeClockPrivacy (ล้างพิกัด/รูปการลงเวลาตามกำหนด) ล้ม", {
+      detail: e instanceof Error ? (e.stack ?? e.message) : String(e),
+    });
+  }
+  // ◂ HR H2.4
+  // HR H2.5 ▸ R8 ตาข่ายสำรองของงาน "hr.attendance" (ตัวหลัก = งานรายนาทีทุก 5 นาที · Q2): เตือนยังไม่เข้างาน/ไม่มา + ปิดผลการลงเวลา D−7…D ทุกร้าน ·
+  //   งบ 20 วิ · รันซ้ำได้ · best-effort: ล้มห้ามทำให้รอบนี้แดง (ไม่เพิ่มช่องในผลลัพธ์ของ route)
+  try {
+    await (await import("@/lib/modules/hr/judge")).runAttendanceJobs({ now: new Date(), deadline: new Date(Date.now() + 20_000) });
+  } catch (e) {
+    await logOps("WARN", "cron", "runAttendanceJobs (ตัดสินผล/เตือนการลงเวลา) ล้ม", {
+      detail: e instanceof Error ? (e.stack ?? e.message) : String(e),
+    });
+  }
+  // ◂ HR H2.5
+  // HR H2.9 ▸ R6: จ่าย OT ที่อนุมัติแล้ว + คิดใหม่เมื่อผลลงเวลาเปลี่ยนรุ่น ทุกระบบ HR (≤ 100 ธุรกรรม/ระบบ · งบ 20 วิ · รันซ้ำได้) · best-effort
+  try {
+    const ot = await import("@/lib/modules/hr/ot");
+    const otSystems = await (await import("@/lib/core/db")).prisma.appSystem.findMany({ where: { type: "HR" }, select: { id: true, tenantId: true }, orderBy: { id: "asc" }, take: 2000 });
+    const otEnd = Date.now() + 20_000;
+    const k = otSystems.length ? Math.floor(Date.now() / 3_600_000) % otSystems.length : 0; // หมุนจุดเริ่มทุกชั่วโมง
+    for (const s of [...otSystems.slice(k), ...otSystems.slice(0, k)]) {
+      if (Date.now() > otEnd) break;
+      const r = await ot.settleOtRequests({ tenantId: s.tenantId, systemId: s.id, now: new Date(), maxTx: 100 });
+      if (r.failed > 0) await logOps("WARN", "cron", "settleOtRequests: คำขอ OT บางรายการจ่ายไม่สำเร็จ (รอบหน้าลองใหม่)", { tenantId: s.tenantId, detail: `system=${s.id} failed=${r.failed}` });
+    }
+  } catch (e) {
+    await logOps("WARN", "cron", "settleOtRequests (จ่าย OT ที่อนุมัติแล้ว) ล้ม", {
+      detail: e instanceof Error ? (e.stack ?? e.message) : String(e),
+    });
+  }
+  // ◂ HR H2.9
+  // HR H4.4 ▸ R5: เตือนครบทดลองงาน/สัญญาใกล้หมด ทุกร้าน (≤ 50 ต่อระบบ · ≤ 500 ต่อรอบ · ครั้งเดียวต่อวันที่ · ไม่มีอะไรครบ = ไม่เขียนอะไร) ·
+  //   best-effort: ล้มห้ามทำให้รอบนี้แดง (ไม่เพิ่มช่องในผลลัพธ์ของ route) · event ถูกระบายใน drainAll ด้านล่าง
+  try {
+    await (await import("@/lib/modules/hr/lifecycle")).sweepLifecycleAlerts({ now: new Date() });
+  } catch (e) {
+    await logOps("WARN", "cron", "sweepLifecycleAlerts (เตือนครบทดลองงาน/สัญญา) ล้ม", {
+      detail: e instanceof Error ? (e.stack ?? e.message) : String(e),
+    });
+  }
+  // ◂ HR H4.4
   // C5.4 (L3-M1 ส่วนแพลตฟอร์ม) — ระบายคิวจนเงียบด้วยตัวช่วยเดิม (`drainAll` → `drainUntilQuiet`: วนรอบละ 50 จนรอบหนึ่งหยิบไม่ได้เลย
   //   · เพดาน 10 รอบ · งบเวลา 20 วิ เหมือนทุกทางที่ระบาย) · best-effort: ล้มห้ามทำให้รอบนี้แดง · ต้อง await (แลมบ์ดาจบ = งานค้างถูกแช่แข็ง)
   let outboxDrained = -1;

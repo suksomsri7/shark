@@ -187,6 +187,7 @@ type ApprovalDecidePayload = {
   requestSummary?: string;
   decision: "APPROVED" | "REJECTED";
   note?: string;
+  expectedStep?: number; // HR LEAVE-3 ▸ R2: ขั้นที่เห็นตอนเสนอ (ข้อเสนอรุ่นเก่าไม่มี) ◂
 };
 type InventoryConsumePayload = { sku: string; qty: number; note?: string };
 type RewardRedeemPayload = {
@@ -418,6 +419,14 @@ export async function executeProposal(
   if (isAccountKind(row.kind)) {
     const pre = await accountPreConfirm(m, ctx.tenantId, row.payload, opts?.userId ?? null, opts?.ackCodes);
     if (pre) return { ok: false, note: pre.note, ...(pre.needsAck ? { needsAck: true, warnings: pre.warnings } : {}) };
+  }
+
+  // HR H4.3 ▸ มติ Q3: ข้อเสนอของเครื่องมือ HR — คนกดที่ไม่ใช่ผู้มีสิทธิ์ของงานนี้ / มองไม่เห็นสาขาหรือพนักงานของข้อเสนอ ⇒ ปฏิเสธ **ก่อนจอง**
+  //   (ข้อความคงที่ ไม่มีข้อมูล · คง PENDING ให้ผู้มีสิทธิ์กดทีหลัง · audit hr.ai.proposal.refused) — import ตอนเรียก (hr/ai → โมดูล HR ทั้งชุด) ◂
+  if (row.kind === "hr_draft_roster" || row.kind === "hr_flag_pattern") {
+    const { hrAiPreClaim } = await import("@/lib/modules/hr/ai");
+    const hrNote = await hrAiPreClaim(m, ctx.tenantId, row.id, row.kind, row.payload, opts?.userId ?? null);
+    if (hrNote) return { ok: false, note: hrNote };
   }
 
   // ── ยืนยัน 2 ชั้น สำหรับรายการลบ/ยกเลิกถาวร (DESTRUCTIVE) ──
@@ -714,6 +723,13 @@ async function dispatch(
     return dispatchPosKind({ tenantId, ...m, userId: userId ?? "", proposalId }, kind, payload);
   }
 
+  // HR H4.3 ▸ ร่างตารางกะ / บันทึกข้อสังเกต — ลงมือด้วยสิทธิ์ของคนกด (ผู้ดูจากแถว Membership ในฐาน) ผ่าน service ของ HR (stale ⇒ โยน = FAILED ไม่มีแถว) ◂
+  if (kind === "hr_draft_roster" || kind === "hr_flag_pattern") {
+    if (!m) throw new Error("ต้องรู้สิทธิ์ของผู้กดยืนยันก่อนจึงจะทำรายการพนักงานได้");
+    const { dispatchHrAiKind } = await import("@/lib/modules/hr/ai");
+    return dispatchHrAiKind(m, tenantId, proposalId, kind, payload, userId ?? null);
+  }
+
   if (kind === "inventory_receive") {
     const p = payload as ReceivePayload;
     const system = await resolveSystem(tenantId, "INVENTORY");
@@ -748,6 +764,10 @@ async function dispatch(
     const system = await resolveSystem(tenantId, "HR");
     if (!system) throw new Error("ยังไม่ได้เปิดระบบพนักงาน");
     const decision = p.decision === "REJECTED" ? "REJECTED" : "APPROVED";
+    // HR H1.1 ▸ R5: ผู้กดที่จำกัดสาขา ตัดสินได้เฉพาะใบลาของพนักงานในสาขาตัวเอง (ณ วันเริ่มลา) — ไม่รู้สิทธิ์ผู้กด = ไม่ทำ ◂
+    if (!m) throw new Error("ต้องรู้สิทธิ์ของผู้กดยืนยันก่อนจึงจะตัดสินใบลาได้");
+    const branchNo = await hrSvc.leaveBranchRefusal({ tenantId, systemId: system.id }, m, String(p.leaveId ?? ""));
+    if (branchNo) throw new Error(branchNo);
     await hrSvc.decideLeave({ tenantId, systemId: system.id }, String(p.leaveId ?? ""), decision, userId ?? null); // HF-HR-0 ▸ ผู้กดยืนยัน = ผู้ตัดสิน (กันอนุมัติใบลาของตัวเอง) ◂
     return decision === "APPROVED" ? "อนุมัติใบลาเรียบร้อยแล้ว" : "ไม่อนุมัติใบลาเรียบร้อยแล้ว";
   }
@@ -851,6 +871,10 @@ async function dispatch(
     if (!system) throw new Error("ยังไม่ได้เปิดระบบพนักงาน");
     const name = String(p.name ?? "").trim();
     if (!name) throw new Error("ต้องระบุชื่อพนักงาน");
+    // HR H1.1 ▸ R5: ข้อเสนอนี้ไม่มีสาขา ⇒ เฉพาะผู้ดูแลทุกสาขา (ผู้จัดการสาขาเพิ่มที่หน้าระบบพนักงานโดยเลือกสาขา) ◂
+    if (!m) throw new Error("ต้องรู้สิทธิ์ของผู้กดยืนยันก่อนจึงจะเพิ่มพนักงานได้");
+    const branchNo = hrSvc.createWithoutUnitRefusal(m);
+    if (branchNo) throw new Error(branchNo);
     await hrSvc.createEmployee(
       { tenantId, systemId: system.id },
       {
@@ -1333,6 +1357,7 @@ async function dispatch(
     const p = payload as ApprovalDecidePayload;
     const decision = p.decision === "REJECTED" ? "REJECTED" : "APPROVED";
     let requestId = String(p.requestId ?? "").trim();
+    let expectedStep: number | undefined = typeof p.expectedStep === "number" && Number.isInteger(p.expectedStep) ? p.expectedStep : undefined; // HR LEAVE-3 ▸ R2 ◂
     if (!requestId) {
       // ค้นจาก summary → เทียบ entityType/entityId ใน PENDING (ไม่มี field summary ในตาราง)
       const summary = String(p.requestSummary ?? "").trim();
@@ -1347,13 +1372,14 @@ async function dispatch(
         throw new Error(`มีหลายคำขอที่ตรง กรุณาระบุให้ชัด — ${list}`);
       }
       requestId = matched[0].id;
+      expectedStep = matched[0].currentStepOrder; // HR LEAVE-3 ▸ R2: ขั้นที่เพิ่งค้นเจอ ◂
     }
     // decide ตรวจสิทธิ์ตาม step ด้วย (m ต้องมี userId ตอน runtime — คนกดยืนยันจริง)
     const res = await approvalSvc.decide(
       { ...m, userId: uid },
       { tenantId },
       requestId,
-      { decision, note: p.note ? String(p.note).trim() : null },
+      { decision, note: p.note ? String(p.note).trim() : null, ...(expectedStep === undefined ? {} : { expectedStep }) }, // HR LEAVE-3 ▸ R2 ◂
     );
     if (!res.ok) throw new Error(res.reason ?? "ตัดสินคำขอไม่สำเร็จ — คำขออาจถูกปิดไปแล้วหรือคุณไม่มีสิทธิ์ในขั้นนี้"); // HF-HR-0 ▸ R5.1: เหตุผลเฉพาะก่อน ◂
     if (res.status === "APPROVED") return "อนุมัติคำขอเรียบร้อยแล้ว";

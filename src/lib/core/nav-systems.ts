@@ -27,8 +27,12 @@ export function navSystems(
   opts: { chatRead: boolean },
 ): NavSystem[] {
   const { chatRead } = opts;
+  // 14 ธ.ค. (เจ้าของสั่ง): ระบบที่ทะเบียนตั้ง "เร็ว ๆ นี้" (coming_soon) ไม่ขึ้นเมนู/แถบบน แม้ร้านเคยเปิดไว้ — ข้อมูลยังอยู่ · เปิดคืน = ตั้ง available ใน src/lib/systems.ts
+  const open = (code: string) => systemDef(code)?.status === "available";
+  const liveUnits = units.filter((u) => open(u.type));
+  const liveSystems = appSystems.filter((s) => open(s.type));
   return [
-    ...units.map((u) => ({
+    ...liveUnits.map((u) => ({
       key: `u-${u.id}`,
       kind: "unit" as const,
       code: u.type,
@@ -37,7 +41,7 @@ export function navSystems(
       icon: systemDef(u.type)?.icon ?? "•",
       label: u.name,
     })),
-    ...appSystems.map((s) => ({
+    ...liveSystems.map((s) => ({
       key: `s-${s.id}`,
       kind: "system" as const,
       code: s.type,

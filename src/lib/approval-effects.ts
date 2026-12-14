@@ -182,6 +182,44 @@ export async function applyApprovalEffect(evt: ApprovalEffectEvent): Promise<voi
   }
   // ◂ SVC D.11
 
+  // HR H2.3 ▸ คำขอสลับกะ (entityId = HrShiftSwapRequest.id) — systemId จากคำขออนุมัติ (แบบกิ่งสมาชิก) · facade hr (dynamic import)
+  //   applySwapDecision: ล็อกต่อคำขอ → ตรวจซ้ำ → เขียนตารางกะทั้งสองแถวหรือไม่เลย · สถานะ ≠ PENDING = เงียบ (ส่งซ้ำปลอดภัย) ·
+  //   ใช้ผลไม่ได้ = คำขอสลับ CANCELLED + audit รหัส (ไม่ throw) · ข้อผิดพลาดฐานข้อมูล = throw ⇒ event retry
+  if (entityType === "HrShiftSwapRequest") {
+    if (!requestId) return;
+    const req = await prisma.approvalRequest.findFirst({ where: { id: requestId, tenantId: evt.tenantId }, select: { systemId: true } });
+    if (!req?.systemId) return;
+    const hr = await import("@/lib/modules/hr");
+    await hr.applySwapDecision({ tenantId: evt.tenantId, systemId: req.systemId, swapId: entityId, requestId, approved });
+    return;
+  }
+  // ◂ HR H2.3
+
+  // HR H2.7 ▸ ใบลา (entityId = HrLeave.id) — systemId จากแถวใบลา · facade hr (dynamic import) · applyLeaveDecision: ล็อกต่อใบ → พนักงาน → ตารางกะ ·
+  //   สถานะ ≠ PENDING / คำขอไม่ตรงผล = เงียบ (ส่งซ้ำปลอดภัย) · อนุมัติแต่วันลาไม่พอ = ใบลา CANCELLED + audit BALANCE (ไม่ throw — Q4) ·
+  //   อนุมัติ = USE ในสมุด + hr.leave.decided ใน tx เดียวกัน · ข้อผิดพลาดฐานข้อมูล = throw ⇒ event retry ·
+  //   กิ่ง updateMany เดิมด้านล่างไม่ถูกเรียกแล้ว (คงไว้ตามไฟล์ฐาน — ด่าน "ฐาน + บล็อกเดียว" ของ qc-hr-h2.7 S11.3)
+  if (entityType === "HrLeave") {
+    if (!requestId) return;
+    const lv = await prisma.hrLeave.findFirst({ where: { id: entityId, tenantId: evt.tenantId }, select: { systemId: true } });
+    if (!lv) return;
+    const hr = await import("@/lib/modules/hr");
+    await hr.applyLeaveDecision({ tenantId: evt.tenantId, systemId: lv.systemId, leaveId: entityId, requestId, approved });
+    return;
+  }
+  // ◂ HR H2.7
+  // HR H2.6 ▸ คำขอแก้เวลา (entityId = HrTimeCorrection.id) — systemId จากแถวคำขอ · facade hr (dynamic import) · applyCorrectionDecision:
+  //   ล็อกงวด → คำขอ → การลงเวลา · สถานะ ≠ PENDING / คำขออนุมัติไม่ตรงผล = เงียบ (ส่งซ้ำปลอดภัย) · ใช้ผลไม่ได้ = CANCELLED + audit รหัส (ไม่ throw) ·
+  //   ข้อผิดพลาดฐานข้อมูล = throw ⇒ event retry
+  if (entityType === "HrTimeCorrection") {
+    if (!requestId) return;
+    const corr = await prisma.hrTimeCorrection.findFirst({ where: { id: entityId, tenantId: evt.tenantId }, select: { systemId: true } });
+    if (!corr) return;
+    const hr = await import("@/lib/modules/hr");
+    await hr.applyCorrectionDecision({ tenantId: evt.tenantId, systemId: corr.systemId, correctionId: entityId, requestId, approved });
+    return;
+  }
+  // ◂ HR H2.6
   if (entityType === "HrLeave") {
     await prisma.hrLeave.updateMany({
       where: { id: entityId, tenantId: evt.tenantId, status: "PENDING" },
@@ -191,6 +229,23 @@ export async function applyApprovalEffect(evt: ApprovalEffectEvent): Promise<voi
   }
   // entityType อื่น → เงียบ ๆ
 }
+
+// HR LEAVE-3 ▸ R4 (F4 · Q1/Q6): ผู้ยื่นถอนคำขอ HR ในสายอนุมัติ (approval/actions cancelMyRequestAction) = ยกเลิกตัว entity ด้วย ในธุรกรรมเดียวของ HR
+//   (ใบลา → hr.cancelLeave · แก้เวลา → hr.cancelCorrection · สลับกะ → hr.cancelSwap — แต่ละตัวล็อกของตัวเอง → cancelRequest(…,{tx}) + entity CANCELLED + audit ของตัวเอง) ·
+//   facade hr (dynamic import แบบกิ่งผลข้างบน) · systemId จากคำขออนุมัติ — ไม่มี = ไม่เขียนอะไร · ผู้ถอนที่ไม่ใช่เจ้าของ/ตัดสินแล้ว = HR ปฏิเสธเอง (ไม่เขียนอะไร)
+export const HR_WITHDRAW_TYPES: ReadonlySet<string> = new Set(["HrLeave", "HrTimeCorrection", "HrShiftSwapRequest"]);
+export async function withdrawHrRequest(
+  input: { tenantId: string; systemId: string | null; entityType: string; entityId: string },
+  actor: { userId: string; role: string; unitAccess: unknown; permissions?: unknown },
+): Promise<{ ok: boolean; reason?: string }> {
+  if (!input.systemId || !input.entityId || !actor.userId || !HR_WITHDRAW_TYPES.has(input.entityType)) return { ok: false };
+  const ctx = { tenantId: input.tenantId, systemId: input.systemId };
+  const hr = await import("@/lib/modules/hr");
+  if (input.entityType === "HrLeave") return hr.cancelLeave(ctx, input.entityId, { actorUserId: actor.userId });
+  if (input.entityType === "HrTimeCorrection") return hr.cancelCorrection(ctx, actor, input.entityId);
+  return hr.cancelSwap(ctx, actor, input.entityId);
+}
+// ◂ HR LEAVE-3
 
 // CRM C1.8 ▸ ผลของการอนุมัติชนิด `crm.*` — **ขั้นแรกที่ retry ได้** ของ `approval.request.approved|rejected` (มติผู้คุมงาน C1.8 ข้อ 6)
 //   ผู้เรียกวิ่งขั้นนี้ก่อนแจ้งเตือน/automation/บอร์ดงาน: ล้มชั่วคราว ⇒ event ล้ม ⇒ ส่งใหม่ (ยังไม่มีแจ้งเตือน/automation ซ้ำ เพราะยังไม่ได้วิ่ง) ·

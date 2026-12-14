@@ -1,0 +1,118 @@
+diff --git a/src/lib/modules/hr/actions.ts b/src/lib/modules/hr/actions.ts
+index c72cb4dba..a3a639f1f 100644
+--- a/src/lib/modules/hr/actions.ts
++++ b/src/lib/modules/hr/actions.ts
+@@ -141,6 +141,7 @@ export async function clockAction(formData: FormData): Promise<ClockActionResult
+   const employeeId = String(formData.get("employeeId") ?? "");
+   const rawKind = String(formData.get("kind") ?? "");
+   if (!systemId || !employeeId || !KINDS.has(rawKind as HrAttendanceKind)) return { ok: false, reason: "ข้อมูลไม่ครบ" };
++  if (!(await hrTargetOwned({ tenantId: auth.active.tenantId, systemId }, { employeeId }))) return { ok: false, reason: "ข้อมูลไม่ครบ" }; // HR HF-TENANT ▸ merge port (NEEDS-CONTROLLER) — r2 ระบบ HR ของร้านอื่น/ไม่มีอยู่/พนักงานไม่ใช่ของร้านนี้ = ไม่เขียนอะไร ◂
+   const ctx: Ctx = { tenantId: auth.active.tenantId, systemId };
+   // HR H1.1 ▸ R5: แถวลงเวลามีวันที่ = วันนี้ ⇒ สาขาประจำ หรือยืมตัวที่เปิดวันนี้ (มติ 4) · นอกสาขา = ข้อความคงที่ ไม่มีแถว ◂
+   try {
+@@ -248,8 +249,10 @@ export async function saveEmployeeProfileAction(
+   formData: FormData,
+ ): Promise<ProfileState> {
+   const auth = await requireTenant();
++  if (typeof systemId !== "string" || typeof employeeId !== "string") return { status: "error", message: "ไม่พบพนักงาน" }; // HR HF-TENANT ▸ merge port (NEEDS-CONTROLLER) — r3 รหัสจากอาร์กิวเมนต์ตรงที่ไม่ใช่ string = คำตอบเดิมของรหัสที่ไม่มี ◂
+   // ทุกสาขา: ด่านคีย์ระดับร้าน — สาขาประจำของพนักงาน (และสาขาที่จะย้ายไป) ตรวจด้านล่าง
+   assertHrCan(auth, "hr.employee.create");
++  if (!(await hrTargetOwned({ tenantId: auth.active.tenantId, systemId }, { employeeId }))) return { status: "error", message: "ไม่พบพนักงาน" }; // HR HF-TENANT ▸ merge port (NEEDS-CONTROLLER) — r2 ◂
+   const ctx: Ctx = { tenantId: auth.active.tenantId, systemId };
+   const input = employeeProfileInputFromForm(formData, hrViewerOf(auth));
+   // HR H1.1 ▸ R5 · มติ 4: แก้ได้เฉพาะพนักงานที่สาขาประจำอยู่ในสาขาของผู้กด · ย้ายสาขาประจำ = ผู้ดูแลทุกสาขา หรือย้ายเข้าสาขาของผู้กดเท่านั้น ◂
+@@ -299,6 +302,7 @@ export async function addEmployeeDocAction(formData: FormData) {
+   const systemId = String(formData.get("systemId") ?? "");
+   const employeeId = String(formData.get("employeeId") ?? "");
+   if (!systemId || !employeeId) return;
++  if (!(await hrTargetOwned({ tenantId: auth.active.tenantId, systemId }, { employeeId }))) return; // HR HF-TENANT ▸ merge port (NEEDS-CONTROLLER) — r2 ◂
+   const t = await hrTarget(auth, { tenantId: auth.active.tenantId, systemId }, employeeId); // HR H1.1 ▸ สาขาประจำ ◂
+   assertHrCan(auth, "hr.employee.create", t.unitId);
+   await addEmployeeDoc({ tenantId: auth.active.tenantId, systemId }, employeeId, {
+@@ -319,6 +323,7 @@ export async function removeEmployeeDocAction(formData: FormData) {
+   const employeeId = String(formData.get("employeeId") ?? "");
+   const docId = String(formData.get("docId") ?? "");
+   if (!systemId || !docId) return;
++  if (!(await hrTargetOwned({ tenantId: auth.active.tenantId, systemId }))) return; // HR HF-TENANT ▸ merge port (NEEDS-CONTROLLER) — r2 (เอกสารหาด้วย docId ภายในระบบ) ◂
+   const owner = await employeeIdOfDoc({ tenantId: auth.active.tenantId, systemId }, docId); // HR H1.1 ▸ เจ้าของเอกสารจาก DB ◂
+   if (!owner) return;
+   const t = await hrTarget(auth, { tenantId: auth.active.tenantId, systemId }, owner);
+@@ -332,8 +337,10 @@ export async function removeEmployeeDocAction(formData: FormData) {
+ export type PinState = { status: "idle" } | { status: "ok"; message: string } | { status: "error"; message: string };
+ export async function setPinAction(systemId: string, employeeId: string, _prev: PinState, formData: FormData): Promise<PinState> {
+   const auth = await requireTenant();
++  if (typeof systemId !== "string" || typeof employeeId !== "string") return { status: "error", message: "ไม่พบพนักงาน" }; // HR HF-TENANT ▸ merge port (NEEDS-CONTROLLER) — r3 รหัสจากอาร์กิวเมนต์ตรงที่ไม่ใช่ string = คำตอบเดิมของรหัสที่ไม่มี ◂
+   // ทุกสาขา: ด่านคีย์ระดับร้าน — สาขาประจำของพนักงานตรวจด้วย hrTarget ด้านล่าง (ก่อนนับถังตั้ง PIN)
+   assertHrCan(auth, "hr.employee.create");
++  if (!(await hrTargetOwned({ tenantId: auth.active.tenantId, systemId }, { employeeId }))) return { status: "error", message: "ไม่พบพนักงาน" }; // HR HF-TENANT ▸ merge port (NEEDS-CONTROLLER) — r2 ก่อนนับถังตั้ง PIN ◂
+   try {
+     const t = await hrTarget(auth, { tenantId: auth.active.tenantId, systemId }, employeeId); // HR H1.1 ▸ สาขาประจำ ◂
+     assertHrCan(auth, "hr.employee.create", t.unitId);
+@@ -367,6 +374,7 @@ export type KioskState =
+ const KIOSK_KIND_TEXT: Record<string, string> = { IN: "เข้างาน", OUT: "ออกงาน", BREAK_START: "เริ่มพัก", BREAK_END: "กลับจากพัก" };
+ export async function kioskClockAction(systemId: string, _prev: KioskState, formData: FormData): Promise<KioskState> {
+   const auth = await requireTenant();
++  if (typeof systemId !== "string") return { status: "error", message: "ไม่พบพนักงาน" }; // HR HF-TENANT ▸ merge port (NEEDS-CONTROLLER) — r3 รหัสจากอาร์กิวเมนต์ตรงที่ไม่ใช่ string = คำตอบเดิมของรหัสที่ไม่มี ◂
+   // VIS-1 C ▸ ด่านเดียวกับหน้า /hr/kiosk (canRunKiosk) — คนอื่นได้ข้อความคงที่ ไม่แตะ PIN/ตัวจำกัด ◂
+   if (!canRunKiosk(memberOf(auth))) return { status: "error", message: KIOSK_REFUSED_TEXT };
+   // ทุกสาขา: ด่านคีย์ระดับร้าน — สาขาของพนักงานตรวจใน kioskClock (ขอบเขตของบัญชีจอ)
+@@ -375,6 +383,7 @@ export async function kioskClockAction(systemId: string, _prev: KioskState, form
+   const pin = String(formData.get("pin") ?? "");
+   if (!employeeId) return { status: "error", message: "เลือกชื่อของคุณก่อน" };
+   if (!/^\d{4,6}$/.test(pin.trim())) return { status: "error", message: "ใส่ PIN 4-6 หลัก" };
++  if (!(await hrTargetOwned({ tenantId: auth.active.tenantId, systemId }, { employeeId }))) return { status: "error", message: "ไม่พบพนักงาน" }; // HR HF-TENANT ▸ merge port (NEEDS-CONTROLLER) — r2 ก่อนแตะ PIN/ตัวจำกัด ◂
+   const kind = String(formData.get("kind") ?? "") === "BREAK_START" ? "BREAK_START" : "NEXT";
+   const res = await kioskClock(
+     { tenantId: auth.active.tenantId, systemId },
+@@ -425,6 +434,7 @@ export async function requestLeaveAction(formData: FormData) {
+   const fromDate = String(formData.get("fromDate") ?? "").trim();
+   const toDate = String(formData.get("toDate") ?? "").trim();
+   if (!systemId || !fromDate || !toDate) return;
++  if (!(await hrTargetOwned({ tenantId: auth.active.tenantId, systemId }, posted ? { employeeId: posted } : {}))) return; // HR HF-TENANT ▸ merge port (NEEDS-CONTROLLER) — r2 (ทางยื่นเอง: ระบบในฟอร์มต้องเป็นของร้าน — ใบลาลงระบบของแถวพนักงานตัวเอง) ◂
+   let employeeId = posted;
+   if (employeeId) {
+     // HR H1.1 ▸ R5: ยื่นแทน = แถวที่มีวันที่ ⇒ สาขาประจำ หรือยืมตัวที่ครอบวันเริ่มลา ◂
+@@ -499,6 +509,7 @@ export async function decideLeaveAction(formData: FormData) {
+   const leaveId = String(formData.get("leaveId") ?? "");
+   const rawStatus = String(formData.get("status") ?? "");
+   if (!systemId || !leaveId || (rawStatus !== "APPROVED" && rawStatus !== "REJECTED")) return;
++  if (!(await hrTargetOwned({ tenantId: auth.active.tenantId, systemId }))) return; // HR HF-TENANT r2 ▸ ระบบ HR ของร้านอื่น/ไม่มีอยู่ (ใบลาหาด้วย leaveId ภายในระบบ) = คำตอบเดิมของรหัสที่ไม่มี (ไม่เขียนอะไร) ◂
+   const ctx: Ctx = { tenantId: auth.active.tenantId, systemId };
+   // HR H1.1 ▸ R5: ใบลา = แถวที่มีวันที่ ⇒ สาขาประจำ หรือยืมตัวที่ครอบ fromDate (มติ 4/7) · ไม่พบ = service ตอบตามเดิม ◂
+   const lt = await leaveTargetOf(ctx, leaveId);
+@@ -525,6 +536,7 @@ export async function bulkDecideLeaveAction(
+   formData: FormData,
+ ): Promise<BulkLeaveState> {
+   const auth = await requireTenant();
++  if (typeof systemId !== "string") return { status: "error", message: "ไม่พบระบบ" }; // HR HF-TENANT ▸ merge port (NEEDS-CONTROLLER) — r3 รหัสจากอาร์กิวเมนต์ตรงที่ไม่ใช่ string = คำตอบเดิมของรหัสที่ไม่มี ◂
+   // ทุกสาขา: ด่านคีย์ระดับร้าน — สาขาของแต่ละใบตรวจในลูปด้านล่าง
+   assertHrCan(auth, "hr.leave.decide");
+   const postedIds = formData.getAll("leaveIds").map(String).filter(Boolean);
+@@ -534,6 +546,7 @@ export async function bulkDecideLeaveAction(
+     return { status: "error", message: "การตัดสินไม่ถูกต้อง" };
+   }
+   if (postedIds.length === 0) return { status: "error", message: "กรุณาเลือกอย่างน้อย 1 ใบลา" };
++  if (!(await hrTargetOwned({ tenantId: auth.active.tenantId, systemId }))) return { status: "error", message: "ไม่พบระบบ" }; // HR HF-TENANT ▸ merge port (NEEDS-CONTROLLER) — r2 ◂
+   const ctx: Ctx = { tenantId: auth.active.tenantId, systemId };
+   // HR H1.1 ▸ R5: ใบที่อยู่นอกสาขาของผู้กด ⇒ ไม่ตัดสิน · อยู่ในรายการล้มเหลวพร้อมข้อความคงที่ ◂
+   const leaveIds: string[] = [];
+@@ -564,6 +577,7 @@ export async function setWorkScheduleAction(formData: FormData) {
+   const systemId = String(formData.get("systemId") ?? "");
+   const employeeId = String(formData.get("employeeId") ?? "");
+   if (!systemId || !employeeId) return;
++  if (!(await hrTargetOwned({ tenantId: auth.active.tenantId, systemId }, { employeeId }))) return; // HR HF-TENANT ▸ merge port (NEEDS-CONTROLLER) — r2 ◂
+   const t = await hrTarget(auth, { tenantId: auth.active.tenantId, systemId }, employeeId); // HR H1.1 ▸ สาขาประจำ ◂
+   assertHrCan(auth, "hr.employee.create", t.unitId);
+   const toMin = (v: FormDataEntryValue | null): number | null => {
+diff --git a/src/lib/modules/hr/payroll-actions.ts b/src/lib/modules/hr/payroll-actions.ts
+index 5b1daf567..5b30f3d18 100644
+--- a/src/lib/modules/hr/payroll-actions.ts
++++ b/src/lib/modules/hr/payroll-actions.ts
+@@ -295,6 +295,7 @@ export async function requestAdjustmentAction(
+   formData: FormData,
+ ): Promise<AdjustState> {
+   const auth = await requireTenant();
++  if (typeof systemId !== "string") return { status: "error", message: "ไม่พบพนักงาน" }; // HR HF-TENANT r3 ▸ รหัสจากอาร์กิวเมนต์ตรงที่ไม่ใช่ string (ตัวดำเนินการ Prisma) = คำตอบเดิมของรหัสที่ไม่มี ◂
+   assertRequestAdjust(auth);
+   const employeeId = String(formData.get("employeeId") ?? "");
+   const periodKey = String(formData.get("periodKey") ?? "").trim();

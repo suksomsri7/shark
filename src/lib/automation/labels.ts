@@ -58,6 +58,22 @@ export const AUTOMATION_EVENTS: AutomationEventDef[] = [
   //    ขาดไป = event ค้าง PENDING ตลอดกาล แล้วคิวทั้งระบบตันตามไปด้วย (บทเรียน 30 ส.ค. 2026)
   //    รายการนี้ถูก spread ต่อเข้า `WEBHOOK_EVENTS` ⇒ ประกาศที่นี่ที่เดียวได้ทั้งกฎอัตโนมัติและเว็บฮุค
   { value: "hr.leave.submitted", label: "เมื่อพนักงานยื่นใบลา" },
+  // HR H2.1 ▸ ยิงจาก `hr/roster.ts#publishRoster` ใน tx เดียวกับการเผยแพร่ · consumer no-op ใน outbox-consumers.ts · spread เข้า WEBHOOK_EVENTS แล้ว ◂
+  { value: "hr.roster.published", label: "เมื่อเผยแพร่ตารางกะ (HR)" },
+  // HR H2.3 ▸ ยิงจาก hr/swap.ts (ยื่นคำขอ · ใช้ผลอนุมัติ) · consumer no-op ใน outbox-consumers.ts · spread เข้า WEBHOOK_EVENTS แล้ว ◂
+  { value: "hr.shift.swap_requested", label: "เมื่อพนักงานขอสลับกะ (HR)" },
+  { value: "hr.shift.swap_approved", label: "เมื่ออนุมัติสลับกะ (HR)" },
+  // HR H2.5 ▸ การเตือนลงเวลา (hr/judge.ts — ยิงครั้งเดียวต่อกะ) ◂
+  { value: "hr.attendance.late", label: "เมื่อพนักงานยังไม่ลงเวลาเข้างานหลังเริ่มกะ (HR)" },
+  { value: "hr.attendance.absent", label: "เมื่อพนักงานไม่มาทำงานทั้งกะโดยไม่มีใบลา (HR)" },
+  { value: "hr.attendance.corrected", label: "เมื่อแก้เวลาลงงาน (HR)" }, // HR H2.6 ▸ ยิงจาก hr/correction.ts (ใช้ผลคำขอแก้เวลา) · consumer no-op ◂
+  // HR H4.4 ▸ ยิงจาก hr/lifecycle.ts (ตัวกวาดรายชั่วโมง · เริ่มรายการตรวจ · สิ้นสุดการจ้าง) · consumer + สะพานการ์ดใน outbox-consumers.ts · spread เข้า WEBHOOK_EVENTS แล้ว ◂
+  { value: "hr.employee.milestone_due", label: "เมื่อพนักงานใกล้ครบทดลองงาน/สัญญา (HR)" },
+  { value: "hr.employee.checklist_started", label: "เมื่อเริ่มรายการรับเข้า/ออกจากงาน (HR)" },
+  { value: "hr.employee.offboarded", label: "เมื่อพนักงานสิ้นสุดการจ้าง (HR)" },
+  { value: "hr.leave.decided", label: "เมื่อตัดสินใบลา (HR)" }, // HR H2.7 ▸ อนุมัติ · ไม่อนุมัติ/ถอน · ยกเลิกใบที่อนุมัติแล้ว — consumer no-op · spread เข้า WEBHOOK_EVENTS แล้ว ◂
+  { value: "hr.stock_charge.requested", label: "เมื่อยื่นหักเงินค่าของ/ค่าเสียหายของพนักงาน (HR)" }, // HR H4.6 ▸ ยิงจาก hr/stock-charge.ts · consumer แจ้งพนักงาน · spread เข้า WEBHOOK_EVENTS แล้ว ◂
+  { value: "hr.ot.decided", label: "เมื่อตัดสินคำขอ OT (HR)" }, // HR H2.9 ▸ อนุมัติ · ไม่อนุมัติ · ยกเลิก OT ที่อนุมัติแล้ว — consumer แจ้งพนักงาน (hr/ot.ts#notifyOtDecided) · spread เข้า WEBHOOK_EVENTS แล้ว ◂
   // ── ธีมกิจการ (B1 · ledger/BRANDING-RUN.md) ────────────────────────────────
   // ยิงจาก `branding/service.ts#setBranding` ใน tx เดียวกับการบันทึกแถว
   // 🔴 ต้องมี consumer ใน `outbox-consumers.ts` ด้วย (ตัวนั้นล้างแคชธีมของอินสแตนซ์ที่ระบายคิว)

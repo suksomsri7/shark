@@ -39,6 +39,13 @@ export async function currentPushToken(opts?: { ask?: boolean }): Promise<string
   try {
     if (!Device.isDevice) return null; // simulator ไม่มี push token
     if (!PROJECT_ID) return null;
+    // Android 13+: ต้องมี channel ก่อน ระบบถึงจะเด้งขอสิทธิ์แจ้งเตือน
+    if (Platform.OS === "android") {
+      await Notifications.setNotificationChannelAsync("default", {
+        name: "Lekaa",
+        importance: Notifications.AndroidImportance.HIGH,
+      });
+    }
     let status = (await Notifications.getPermissionsAsync()).status;
     if (status !== "granted") {
       if (!opts?.ask) return null;

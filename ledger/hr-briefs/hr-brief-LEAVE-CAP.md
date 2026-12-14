@@ -1,0 +1,10 @@
+# LEAVE-CAP — a leave may not start more than ten years ahead (controller, 8 Dec 2026 · owner: "ทำตามแนะนำเลย")
+Tree `/root/projects/shark-hr-l4` · branch `wip/hr-leave-cap` (oracle head dd91b92b4, base = session/hr bbf9becd1) · lane DB ep-ancient-truth. Survey + first oracle: `ledger/wo-notes/hr-LEAVE-CAP-oracle.md` on the branch. Lean rules: `hr-brief-COMMON.md` §H.
+## Ruling (replaces the 7 Dec "end of the next leave year" cap)
+The tight cap would refuse the fixed 2030–2032 leave days that about twenty behaviour suites file through the product. The owner accepted the loose cap: **a leave's START day may not be later than the same calendar day ten years after today (Asia/Bangkok); that day itself is allowed.** Purpose: stop a Buddhist-era year typed as C.E. (2569) and absurd years (2099). Refusal = `TIME_RULE_TEXT.badDay` «วันที่ไม่ถูกต้อง», no new wording. No lower bound is added. The leave-year month (`yearStartMonth`) plays no part.
+- Contract: pure, clock-injected `leaveStartAllowed(now: Date, from: string | Date): boolean` in `leave-rules.ts`; one call site in `planLeaveRequest` (`leave.ts`), placed where the first oracle put the cap (ahead of the `crossYear` and `outOfEmployment` tests); 29 Feb + 10 years → 28 Feb is the last allowed day (state it in a vector).
+- Group W (process clock moved around two service calls) stays: it is the only check of the Bangkok wiring.
+- Scope judges of merged tickets that refuse `leave.ts` / `leave-rules.ts` / the new oracle file are retired through `scripts/qc-hr-retired.mts` (§H.1), each proven by a run, not by reading. A tight per-leave-year cap is a possible later ticket, not this one.
+- Follow-ups noted, not built: `myLeavePreview` shows a day count for a day past the cap; rows already stored with a far day can still be approved.
+## Order
+Oracle writer adapts `qc-hr-leave-cap` (vectors and live days: 2569 / 2574 / 2099 refused; today+10y accepted, +10y+1d refused; a 2031 day accepted as before) → builder (two files) → the leave suites + the suites the retire entries touch + typecheck → code reviewer on the diff → merge. No build needed (no screen changes).

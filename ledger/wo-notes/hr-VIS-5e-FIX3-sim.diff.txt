@@ -1,0 +1,180 @@
+diff --git a/scripts/hr-ui-inventory.json b/scripts/hr-ui-inventory.json
+index 08de0aeb9..3f318993b 100644
+--- a/scripts/hr-ui-inventory.json
++++ b/scripts/hr-ui-inventory.json
+@@ -3682,6 +3682,28 @@
+    "oracle": "qc-hr-h2.7",
+    "note": "ธงเอกสารประกอบ — ยังไม่มีช่องอัปโหลด (D-H27-attach)"
+   },
++  {
++   "page": "/app/sys/[id]/hr/leave",
++   "testid": "hr-leave-pending-readonly",
++   "kind": "display",
++   "interactive": false,
++   "file": "src/lib/modules/hr/ui.tsx",
++   "conditional": "ผู้ดูตัดสินใบที่แสดงไม่ได้เลย",
++   "roles": [
++    "staff"
++   ],
++   "hiddenFor": [
++    "kiosk",
++    "member",
++    "owner"
++   ],
++   "expect": {
++    "type": "display"
++   },
++   "wo": "VIS-5e",
++   "oracle": "qc-hr-vis-5e",
++   "note": "G7 (sim)"
++  },
+   {
+    "page": "/app/sys/[id]/hr/leave",
+    "testid": "hr-leave-request-flash",
+diff --git a/src/app/app/sys/[id]/hr/settings/page.tsx b/src/app/app/sys/[id]/hr/settings/page.tsx
+index 458097ef8..77a94bb03 100644
+--- a/src/app/app/sys/[id]/hr/settings/page.tsx
++++ b/src/app/app/sys/[id]/hr/settings/page.tsx
+@@ -121,7 +121,8 @@ export default async function HrSettingsPage({ params, searchParams }: { params:
+   const def = systemDef(sys.type);
+   const ctx = { tenantId: auth.active.tenantId, systemId: id };
+   const thisYear = Number(thaiDateKey(new Date()).slice(0, 4));
+-  const year = /^\d{4}$/.test(sp.year ?? "") ? Number(sp.year) : thisYear;
++  const yr = /^\d{4}$/.test(sp.year ?? "") ? Number(sp.year) : thisYear; // HR VIS-5e · A ◂ G4
++  const year = yr >= 2000 && yr <= 2999 ? yr : thisYear; // HR VIS-5e · A ◂
+   const locale = await getLocale(); // HR VIS-5e · A ◂
+   const [shifts, policies, holidays, units] = await Promise.all([listShifts(ctx, { scope }), listLeavePolicies(ctx, { scope }), listHolidays(ctx, { year, scope }), unitsForScope(ctx.tenantId, scope)]);
+   const unitName = new Map(units.map((u) => [u.id, u.name]));
+diff --git a/src/lib/modules/hr/actions.ts b/src/lib/modules/hr/actions.ts
+index 73466d14e..cd6c904de 100644
+--- a/src/lib/modules/hr/actions.ts
++++ b/src/lib/modules/hr/actions.ts
+@@ -429,7 +429,13 @@ export async function requestLeaveAction(formData: FormData): Promise<{ ok: true
+   let employeeId = posted;
+   if (employeeId) {
+     // HR H1.1 ▸ R5: ยื่นแทน = แถวที่มีวันที่ ⇒ สาขาประจำ หรือยืมตัวที่ครอบวันเริ่มลา ◂
+-    const t = await hrTarget(auth, { tenantId: auth.active.tenantId, systemId }, employeeId, /^\d{4}-\d{2}-\d{2}$/.test(fromDate) ? new Date(`${fromDate}T00:00:00Z`) : new Date());
++    let t: { unitId?: string }; // HR VIS-5e · D ◂ G1
++    try {
++      t = await hrTarget(auth, { tenantId: auth.active.tenantId, systemId }, employeeId, /^\d{4}-\d{2}-\d{2}$/.test(fromDate) ? new Date(`${fromDate}T00:00:00Z`) : new Date()); // HR VIS-5e · D ◂
++    } catch (e) {
++      if (branchText(e)) return leaveRefusal("noPermission");
++      throw e;
++    }
+     if (!evaluate(memberOf(auth), { module: "hr", action: "hr.leave.request", ...(t.unitId ? { unitId: t.unitId } : {}) })) return leaveRefusal("noPermission"); // HR VIS-5e · D ◂ F2-3: ด่านเดิม (คีย์ ณ สาขาของเป้าหมาย) — ผลเดียวกับด่านแรก ไม่มีรหัสสาขา
+   }
+   if (!employeeId) {
+diff --git a/src/lib/modules/hr/payroll-opening-actions.ts b/src/lib/modules/hr/payroll-opening-actions.ts
+index b59ea4fbc..4b971533c 100644
+--- a/src/lib/modules/hr/payroll-opening-actions.ts
++++ b/src/lib/modules/hr/payroll-opening-actions.ts
+@@ -79,12 +79,10 @@ export async function zeroOpeningYtdAction(fd: FormData): Promise<void> {
+ // HR VIS-5e · D ▸ D2: ปุ่มรายคน — ผูกรหัสพนักงานกับ action (React เขียนทับ name/value ของปุ่มที่มี formAction เป็นฟังก์ชัน ค่าจึงไม่เคยถึงเซิร์ฟเวอร์)
+ //   รหัสที่ผูกมาจากเบราว์เซอร์ได้ ⇒ ตรวจรูปแบบก่อนทุกอย่าง แล้วผ่านด่านเดิมครบใน one() + service ◂
+ export async function saveOpeningYtdOneAction(employeeId: string, fd: FormData): Promise<void> { // HR VIS-5e · D ◂
+-  if (typeof employeeId !== "string" || !ID_RE.test(employeeId)) redirect(back(s(fd, "systemId"), yearOf(fd), "ymsg=NO")); // HR VIS-5e · D ◂
+-  await one(fd, false, employeeId);
++  await one(fd, false, typeof employeeId === "string" ? employeeId : ""); // HR VIS-5e · D ◂ G3: รูปแบบรหัสตรวจใน one() หลังด่าน
+ }
+ export async function zeroOpeningYtdOneAction(employeeId: string, fd: FormData): Promise<void> { // HR VIS-5e · D ◂
+-  if (typeof employeeId !== "string" || !ID_RE.test(employeeId)) redirect(back(s(fd, "systemId"), yearOf(fd), "ymsg=NO")); // HR VIS-5e · D ◂
+-  await one(fd, true, employeeId);
++  await one(fd, true, typeof employeeId === "string" ? employeeId : ""); // HR VIS-5e · D ◂ G3
+ }
+ /** บันทึกทั้งหมด — แถวที่กรอก (ไม่ว่างทั้งแถว · ไม่ล็อก) ทั้งตาราง ทั้งหมดหรือไม่มีเลย */
+ export async function saveOpeningYtdBulkAction(fd: FormData): Promise<void> {
+diff --git a/src/lib/modules/hr/ui.tsx b/src/lib/modules/hr/ui.tsx
+index d195f266d..d7c6cff9c 100644
+--- a/src/lib/modules/hr/ui.tsx
++++ b/src/lib/modules/hr/ui.tsx
+@@ -272,6 +272,8 @@ export async function HrLeaveSection({ systemId, flash, onRequest }: { systemId:
+     if (d.item.needsAttachment && !d.item.hasAttachment) parts.push(tl("needsAttachment"));
+     pendingMeta.set(it.id, parts.filter(Boolean).join(" · "));
+   }
++  const decidable = await listInbox(ctx, viewer, { type: "LEAVE" }); // HR VIS-5e · A ◂ G7
++  const canDecideAny = !!decidable && decidable.items.some((i) => i.canDecide && pending.some((p) => p.id === i.id)); // HR VIS-5e · A ◂
+   const anyHours = policies.some((p) => p.allowHours);
+   const attachNote = policies.some((p) => p.attachmentAfterDays !== null);
+   // ◂ HR H2.7
+@@ -299,10 +301,20 @@ export async function HrLeaveSection({ systemId, flash, onRequest }: { systemId:
+ 
+   return (
+     <div className="flex flex-col gap-6">
++      {flash && <p role="alert" className="rounded-xl border border-[color:var(--color-danger)] p-3 text-sm font-medium text-[color:var(--color-danger)]" data-testid="hr-leave-request-flash">{tl(`requestMsg.${flash}`)}</p>} {/* HR VIS-5e · A ◂ */}
+       {/* ใบลารออนุมัติ — เลือกหลายใบอนุมัติ/ปฏิเสธพร้อมกันได้ */}
+       <Section title={tg("leave.pendingTitle", { n: pending.length }) /* HR VIS-5e · A ◂ */}>
+         {pending.length === 0 ? (
+           <p className={`text-sm ${muted}`}>{tg("leave.pendingEmpty") /* HR VIS-5e · A ◂ */}</p>
++        ) : !canDecideAny ? ( /* HR VIS-5e · A ◂ G7 */
++          <ul className="flex flex-col gap-2" data-testid="hr-leave-pending-readonly">
++            {pending.map((it) => (
++              <li key={it.id} className="rounded-lg border px-3 py-2 text-sm">
++                <span className="block font-medium">{`${it.employeeName} · ${leaveTypeOf(tg, it.type)}`}</span>
++                <span className={`block text-xs ${muted}`}>{[dateRange(it.fromDate, it.toDate, lc), pendingMeta.get(it.id)].filter(Boolean).join(" · ")}</span>
++              </li>
++            ))}
++          </ul>
+         ) : (
+           <BulkLeaveApprovals
+             systemId={systemId}
+@@ -315,8 +327,6 @@ export async function HrLeaveSection({ systemId, flash, onRequest }: { systemId:
+             }))}
+           />
+         )}
+-        {flash && <p role="alert" className="mt-1 rounded-lg border border-[color:var(--color-line)] px-3 py-2 text-sm text-[color:var(--color-danger)]" data-testid="hr-leave-request-flash">{tl(`requestMsg.${flash}`)}</p>}{/* HR VIS-5e · A ◂ F2-3: ผลการยื่นใบลาที่ไม่ผ่าน */}
+-        {hadLeaveForm && !showLeaveForm && <p className={`mt-1 text-sm ${muted}`} data-testid="hr-leave-request-none">{tl("requestMsg.noPermission")}</p>}{/* HR VIS-5e · A ◂ F2-3: ไม่มีสิทธิ์ยื่นใบลา = บรรทัดแทนฟอร์ม */}
+         {/* ยื่นใบลา */}
+         {showLeaveForm && ( // HR PRIV-3 ◂
+           <form action={onRequest ?? (requestLeaveAction as unknown as (fd: FormData) => Promise<void>)} className="mt-1 flex flex-wrap items-end gap-2">{/* HR VIS-5e · A ◂ F2-3: หน้าใบลาส่ง onRequest เสมอ (พากลับพร้อมรหัสผล) */}
+@@ -402,6 +412,11 @@ export async function HrLeaveSection({ systemId, flash, onRequest }: { systemId:
+         )}
+       </Section>
+ 
++      {hadLeaveForm && !showLeaveForm && flash !== "noPermission" && (
++        <Section title={tg("leave.fileTitle")}> {/* HR VIS-5e · A ◂ */}
++          <p className={`text-sm ${muted}`} data-testid="hr-leave-request-none">{tl("requestMsg.noPermission")}</p>
++        </Section>
++      )}
+       {/* HR H4.1 ▸ R12 (ภาพ 05): "กระทบ: กะ … — ยังมี n คน · ไม่ต้องหาคนแทน" หรือ "— ขาด 1 คน → ระบบเสนอ <คนแรก>" */}
+       {otherImpact.length > 0 && (
+         <Section title={ti("title")}>
+diff --git a/src/messages/en/common.json b/src/messages/en/common.json
+index e8b689d2c..cfdd30d46 100644
+--- a/src/messages/en/common.json
++++ b/src/messages/en/common.json
+@@ -470,6 +470,7 @@
+       "colLeft": "Left",
+       "policyChoose": "Choose a leave type",
+       "requestMsg": {
++        "paid": "Payroll for this month is already approved, so past times cannot be changed",
+         "noPermission": "No access yet — contact the shop owner",
+         "failed": "That didn't work. Please try again",
+         "policyNf": "This leave type was not found or is turned off. Please choose again",
+@@ -2180,6 +2181,7 @@
+         "reasonLabel": "Reason",
+         "reasonPh": "e.g. taking my child to the doctor",
+         "submit": "+ File leave",
++        "fileTitle": "File leave",
+         "history": "Leave history",
+         "paidSplit": "Paid {paid, plural, one {# day} other {# days}} · unpaid {unpaid, plural, one {# day} other {# days}}",
+         "historyEmpty": "No leave history yet"
+diff --git a/src/messages/th/common.json b/src/messages/th/common.json
+index e54c35811..7b7ff6bbf 100644
+--- a/src/messages/th/common.json
++++ b/src/messages/th/common.json
+@@ -470,6 +470,7 @@
+       "colLeft": "คงเหลือ",
+       "policyChoose": "เลือกประเภทการลา",
+       "requestMsg": {
++        "paid": "เดือนนี้อนุมัติเงินเดือนแล้ว — แก้เวลาย้อนหลังไม่ได้",
+         "noPermission": "ยังไม่มีสิทธิ์ — ติดต่อเจ้าของร้าน",
+         "failed": "ทำรายการไม่สำเร็จ — กรุณาลองอีกครั้ง",
+         "policyNf": "ไม่พบประเภทการลานี้ หรือปิดใช้แล้ว — กรุณาเลือกใหม่",
+@@ -2180,6 +2181,7 @@
+         "reasonLabel": "เหตุผล",
+         "reasonPh": "เช่น พาลูกไปหาหมอ",
+         "submit": "+ ยื่นใบลา",
++        "fileTitle": "ยื่นใบลา",
+         "history": "ประวัติการลา",
+         "paidSplit": "ได้ค่าจ้าง {paid} วัน · ไม่ได้ค่าจ้าง {unpaid} วัน",
+         "historyEmpty": "ยังไม่มีประวัติการลา"

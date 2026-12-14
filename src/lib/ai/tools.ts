@@ -12,7 +12,7 @@
 import { prisma, tenantDb } from "@/lib/core/db";
 import type { SystemType } from "@prisma/client";
 import { lowStock as invLowStock } from "@/lib/modules/inventory/service";
-import { pendingLeaves as hrPendingLeaves } from "@/lib/modules/hr/service";
+import { hrScopeOf, leaveListScopeOf, pendingLeaves as hrPendingLeaves, scopedLeaveWhere } from "@/lib/modules/hr/service"; // HR H0.7 R10 ▸ ขอบเขตแถวใบลา ◂ · HR H1.1 ▸ + ขอบเขตสาขา (R12: upcoming_schedule) ◂
 import { listCustomers as memberListCustomers } from "@/lib/modules/member/service";
 import { listRedemptions as rewardListRedemptions } from "@/lib/modules/reward/service";
 import { getCustomerPoints } from "@/lib/modules/point/service";
@@ -27,6 +27,7 @@ import { memberTools } from "./tools-member";
 // CRM C1.10 ▸ สกิล crm (14 tool จากทะเบียน op ของ REST CRM · แทน crm_create_lead รุ่นเขียนมือ) ◂
 import { crmTools } from "./tools-crm";
 import { posTools } from "./tools-pos"; // POS P3.9 ▸ R1 ◂
+import { hrTools } from "./tools-hr"; // HR H4.3 ▸ เครื่องมือ HR 6 ตัว (อ่าน 4 · เสนอ 2) ◂
 import { createProposal, isKnownKind as isKnownKindName, type ProposalKind } from "./proposals";
 import { CHAT_SEND_BODY_MAX } from "./secretary/chat-send"; // SEC S1.12 (pure — ใช้ตอนโหลดโมดูล) ◂
 import { createPlan } from "./plans";
@@ -43,6 +44,7 @@ import { contactWhere, crmApi } from "@/lib/modules/crm";
 import { visibleCustomerIds } from "@/lib/modules/member/service";
 import { toMemberActor } from "@/lib/modules/member/access";
 import { listPending as approvalListPending } from "@/lib/modules/approval/service";
+import { entityLabel as approvalEntityLabel } from "@/lib/modules/approval/labels"; // HR LEAVE-3 ▸ W10: ป้ายชนิดคำขอแบบหน้าอนุมัติ ◂
 import { actorBranches, membershipCan } from "./tool-access";
 import { levelVerdict, moduleOff, skippedSectionNote, type AccessMap } from "./secretary/access-rules";
 
@@ -210,13 +212,18 @@ const pendingLeaves: AiTool = {
     const hr = await findSystem(ctx.tenantId, "HR");
     if (!hr) return JSON.stringify({ error: "ร้านนี้ยังไม่ได้เปิดระบบพนักงาน (HR)" });
 
-    const leaves = await hrPendingLeaves({ tenantId: ctx.tenantId, systemId: hr.id });
+    // HR H0.7 R10 ▸ R10.3: ขอบเขตแถวตามสมาชิกภาพของผู้ถาม (กติกาเดียวกับหน้าใบลา) — คีย์ API/ผู้ถามที่ไม่มีสมาชิกภาพ ⇒ 0 แถว
+    //   (fail closed · ไม่ error) · ผู้ถามที่มีสมาชิกภาพแต่ไม่ใช่ผู้อ่าน/ผู้ตัดสิน ⇒ เฉพาะใบลาของพนักงานที่ผูกกับบัญชีตัวเอง ◂
+    const am = aiActorMembership(ctx.actor);
+    // HR H1.1 ▸ R4: + ขอบเขตสาขาของผู้ถาม (ผู้จัดการสาขาเห็นเฉพาะสาขาตัวเอง + คนที่ยืมตัวเข้ามา) ◂
+    const leaves = am ? await hrPendingLeaves({ tenantId: ctx.tenantId, systemId: hr.id }, 100, leaveListScopeOf(am, aiActorUserId(ctx.actor))) : [];
     return JSON.stringify({
       ใบลารออนุมัติ: leaves.map((l) => ({
         พนักงาน: l.employee?.name ?? "ไม่ทราบชื่อ",
         ประเภท: l.type,
         ตั้งแต่: safeDate(l.fromDate),
         ถึง: safeDate(l.toDate),
+        รหัสใบลา: l.id, // HR H0.3 ▸ D14: ให้ hr_decide_leave ใช้ leaveId จากรายการนี้ได้ (เดิมไม่คืน id ⇒ AI อนุมัติใบลาได้แค่ฟลุ๊ก) ◂
         // HF-HR-0 ▸ ไม่คืนเหตุผลการลา (ลาป่วย = ข้อมูลสุขภาพ · ต้องมี hr.leave.read แต่ ToolCtx ไม่รู้ว่าใครถาม ⇒ ปิดไว้เสมอ) ◂
       })),
     });
@@ -1791,10 +1798,27 @@ const approvalDecide: AiTool = {
     const payload: Record<string, unknown> = { decision };
     if (requestId) payload.requestId = requestId;
     if (requestSummary) payload.requestSummary = requestSummary;
+    // HR LEAVE-3 ▸ R2: จดขั้นปัจจุบันตอนเสนอ (อ่านผูกร้าน) — กดยืนยันหลังคำขอเลื่อนขั้นแล้ว = ไม่ตัดสินขั้นถัดไปแทน ◂
+    if (requestId) {
+      const cur = await tenantDb({ tenantId: ctx.tenantId }).approvalRequest.findFirst({ where: { id: requestId }, select: { currentStepOrder: true } });
+      if (cur) payload.expectedStep = cur.currentStepOrder;
+    }
+    let resolved = ""; // HR LEAVE-3 ▸ W10 ◂
+    if (!requestId) {
+      // HR LEAVE-3 ▸ W2 (r3): ค้นจากคำค้นตอนเสนอ (ชุดเดียวกับหน้าอนุมัติ = listPending ของผู้เสนอ) — เจอใบเดียว ⇒ จด requestId + ขั้นที่เห็นไว้ในข้อเสนอ ·
+      //   กดยืนยันหลังมีคนเลื่อนขั้นไปแล้ว = ไม่ตัดสินอะไร · ไม่เจอ/หลายใบ/ไม่รู้ตัวผู้เสนอ = เหมือนเดิม (ค้นตอนยืนยัน) ◂
+      const am = aiActorMembership(ctx.actor), uid = aiActorUserId(ctx.actor);
+      const hit = am && uid ? (await approvalListPending({ tenantId: ctx.tenantId }, { ...am, userId: uid })).filter((r) => r.entityType.includes(requestSummary) || r.entityId.includes(requestSummary)) : [];
+      if (hit.length === 1) {
+        payload.requestId = hit[0].id;
+        payload.expectedStep = hit[0].currentStepOrder;
+        resolved = `${approvalEntityLabel(hit[0].entityType)} รหัส ${hit[0].entityId} (ขั้นที่ ${hit[0].currentStepOrder})`; // HR LEAVE-3 ▸ W10: ข้อเสนอเอ่ยชื่อคำขอที่ค้นเจอ (ชนิด + รหัสแบบหน้าอนุมัติ) ไม่ใช่คำค้น ◂
+      }
+    }
     const note = String(a.note ?? "").trim();
     if (note) payload.note = note;
     const verb = decision === "APPROVED" ? "อนุมัติ" : "ปฏิเสธ";
-    const which = requestId ? `รหัส ${requestId}` : `"${requestSummary}"`;
+    const which = requestId ? `รหัส ${requestId}` : resolved || `"${requestSummary}"`; // HR LEAVE-3 ▸ W10 ◂
     return propose(ctx, "approval_decide", `${verb}คำขอ ${which}`, payload);
   },
 };
@@ -2191,6 +2215,21 @@ const upcomingSchedule: AiTool = {
     //   ความหมายเดียวกัน (unitWhere) · วันลาต้องมี `hr.leave.read` เพิ่ม (calendar/service ตัวเดียวกัน) — ไม่มี = ไม่ดึงเลย ◂
     const lm = aiActorMembership(ctx.actor);
     const seesLeaves = ctx.actor.kind === "apiKey" || (!!lm && membershipCan(lm, { module: "hr", action: "hr.leave.read" }));
+    // HR H1.1 R12 ▸ R12.2 (M-1): วันลาตามขอบเขตสาขาของผู้ถาม — ต่อระบบ HR: scopedLeaveWhere(hrScopeOf(m)) (ทุกสาขา = ไม่กรอง · คีย์ API = ไม่กรอง) ◂
+    const leaveScope = lm ? hrScopeOf(lm) : null;
+    const leaveBranch =
+      seesLeaves && leaveScope && leaveScope.unitIds !== "*"
+        ? {
+            OR: (
+              await Promise.all(
+                (await prisma.appSystem.findMany({ where: { tenantId: ctx.tenantId, type: "HR" }, select: { id: true }, take: 50 })).map(async (s) => {
+                  const w = await scopedLeaveWhere({ tenantId: ctx.tenantId, systemId: s.id }, leaveScope);
+                  return w ? { AND: [{ systemId: s.id }, w] } : null;
+                }),
+              )
+            ).filter((x) => x !== null),
+          }
+        : {};
     // S1.3b ▸ (รีวิว C1 D2) อ่านข้ามโมดูล: นัดหมาย (booking) · เข้าพัก (hotel) · วันลา (hr) ที่เจ้าของปิด ⇒ ไม่ดึงส่วนนั้น + บอกว่าข้าม
     //   (ไม่ปฏิเสธทั้งเครื่องมือ — ส่วนที่เหลือยังตอบได้) ◂
     const offBooking = moduleOff(ctx.access, "booking");
@@ -2221,7 +2260,7 @@ const upcomingSchedule: AiTool = {
           }),
       seesLeaves && !offHr
         ? prisma.hrLeave.findMany({
-            where: { tenantId: ctx.tenantId, status: { in: ["PENDING", "APPROVED"] }, fromDate: { gte: from, lt: to } },
+            where: { tenantId: ctx.tenantId, status: { in: ["PENDING", "APPROVED"] }, fromDate: { gte: from, lt: to }, ...leaveBranch },
             orderBy: { fromDate: "asc" },
             take: 50,
             include: { employee: { select: { name: true } } },
@@ -2731,6 +2770,8 @@ function registryTools(): AiTool[] {
     ...crmTools(),
     // POS P3.9 ▸ R1 มติ 1: สกิล sales จากทะเบียน op ของ REST POS (11 tool · kind `pos.*`) + pos_draft_po ◂
     ...posTools(),
+    // HR H4.3 ▸ สกิล hr: ใครทำงานวันนี้ · มาสาย · ค่าแรงต่อยอดขาย · วันลาคงเหลือ (อ่านด้วยสิทธิ์ของคนถาม) + ร่างตารางกะ · บันทึกข้อสังเกต (ข้อเสนอ) ◂
+    ...hrTools(),
     // CAL1.7 ▸ ปฏิทินส่วนตัวของผู้ใช้ (เตือนฉัน/นัดส่วนตัว · ไม่มีผู้รับ · ไม่ผ่านด่านอนุมัติ — สัญญา 32 §9) ◂
     ...calendarTools(),
   ];

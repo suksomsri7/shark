@@ -15,6 +15,7 @@ import { useFocusEffect, useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Text, TextInput } from "@/src/components/ui/text";
 import { AiryScreen, Icon, LoadError, Loading, Sheet } from "@/src/components/airy";
+import { useWideScreen } from "@/src/components/ui/page";
 import { SecTopBar } from "@/src/components/secretary/SecTopBar";
 import { ReceivedInvites } from "@/src/components/secretary/InviteRow";
 import { TeamRow } from "@/src/components/team/TeamRow";
@@ -38,6 +39,7 @@ type Row =
 
 export default function TeamListScreen() {
   const { c } = useTheme();
+  const wide = useWideScreen();
   const t = useT();
   const lang = useLang();
   const router = useRouter();
@@ -164,8 +166,9 @@ export default function TeamListScreen() {
 
   const tag = (th: TeamThread) => (th.kind === "GROUP" ? "GROUP" : (th.peer?.tag ?? null));
 
+  const topBar = <SecTopBar zone="team" center="none" showPlus={false} />;
   return (
-    <AiryScreen testID="team">
+    <AiryScreen testID="team" topBar={wide ? topBar : undefined}>
       <ScrollView
         contentContainerStyle={[styles.page, { paddingBottom: TEAM_LIST_FAB_CLEARANCE + insets.bottom }]}
         showsVerticalScrollIndicator={false}
@@ -176,7 +179,7 @@ export default function TeamListScreen() {
         }}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void onRefresh()} tintColor={c.textMuted} />}
       >
-        <SecTopBar zone="team" center="none" showPlus={false} />
+        {wide ? null : topBar}
 
         <View style={styles.searchRow} onLayout={onSearchLayout}>
           <View style={[glassStyle(c, SEARCH_H / 2), styles.search]}>

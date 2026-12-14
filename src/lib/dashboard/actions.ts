@@ -27,7 +27,8 @@ export async function saveDashboardLayoutAction(keys: string[]): Promise<SaveLay
   const auth = await requireTenant();
   assertCan(membershipOf(auth), { module: "dashboard", action: "dashboard.layout.update" });
   try {
-    await saveDashboardLayout({ tenantId: auth.active.tenantId }, keys);
+    // HOME-SALES ▸ ส่งผู้บันทึกไปด้วย: การ์ดที่คนนี้มองไม่เห็นคงอยู่ใน layout · เพิ่มการ์ดที่มองไม่เห็นไม่ได้
+    await saveDashboardLayout({ tenantId: auth.active.tenantId }, keys, { userId: auth.active.userId, membership: membershipOf(auth) });
   } catch (e) {
     return { status: "error", message: e instanceof Error ? e.message : "บันทึกไม่สำเร็จ" };
   }

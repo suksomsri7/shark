@@ -184,6 +184,7 @@ try {
             const b = await center(page, st.pressTo[1]);
             await dragHold(page, a, { x: b.x + st.pressTo[2], y: b.y + st.pressTo[3] }, 500);
           }
+          if (st.up) await page.mouse.up(); // 12 ธ.ค.: ปล่อยนิ้วหลัง press/pressTo (ถ่ายโหมดจัดลำดับที่ไม่ได้ลากค้าง)
           if (st.gone) await page.waitForFunction((id) => !document.querySelector(`[data-testid="${id}"]`), { timeout: 20000 }, st.gone);
           if (st.probe) {
             const a = await center(page, st.probe);

@@ -1,0 +1,26 @@
+[env] qc-hr-home-v2 · ไฟล์ .env.qc-hr · DB ep-nameless-sea-aokjm6d2-pooler.c-2.ap-southeast-1.aws.neon.tech
+[qc-hr-home-v2] DB host = ep-nameless-sea-aokjm6d2-pooler.c-2.ap-southeast-1.aws.neon.tech (QC4 ✓)
+  ✅ [A0] [control] listPending (the approvals page) gives the fixture numbers: owner 28 · manager M1 14 · manager M2 16 · manager@A 17 · named staff X 1 · manager[] 17 · HR-key/payroll/plain/self 0 · other shop's owner 8 (on its own shop)
+  ❌ [A1] manager M1 who decided step 1 of 7 requests now at step 2: home card = countPending = listPending.length = 14 — expected card = countPending = listPending = 14 | actual list 14 · countPending 21 · card 21
+  ❌ [A2] manager M2 who decided step 1 of 5 other requests: home card = countPending = listPending.length = 16 — expected card = countPending = listPending = 16 | actual list 16 · countPending 21 · card 21
+  ❌ [A3] branch manager (unitAccess [A]) who decided step 1 of 4 requests bound to branch A: home card = countPending = listPending.length = 17 — expected card = countPending = listPending = 17 | actual list 17 · countPending 21 · card 21
+  ❌ [A4] STAFF named on both steps of a policy, who decided step 1 of 6 requests: home card = countPending = listPending.length = 1 — expected card = countPending = listPending = 1 | actual list 1 · countPending 7 · card 7
+  ✅ [A5] [control] OWNER who decided step 1 of 2 requests still counts them (W6 is non-OWNER only): card = countPending = listPending.length = 28 (other shop's 8 not included)
+  ✅ [A6] [control] manager with unitAccess [] (decided nothing): card = countPending = listPending.length = 17
+  ✅ [A7] [control] staff with HR keys (hr.leave.read+decide) · payroll viewer (hr.payroll.read) · plain member · the employee themself: card = countPending = listPending.length = 0
+  ✅ [A8] [control] other tenant: its owner's card on its own shop = countPending = listPending.length = 8
+  ✅ [L0] [control] the leave approvals list (pendingLeaves + leaveListScopeOf) gives the fixture numbers: owner 16 · "*" 16 · [] 16 · manager "*" 16 · [A] 7 · [B] 10 · manager [A] 7 · [A,B] 14 · other shop's owner 20
+  ❌ [L1] STAFF hr.leave.read limited to branch A: card "ใบลารออนุมัติ" = list = 7 (home A 4 + borrowed into A over the leave's fromDate 3; not branch B, not unassigned, not the other shop's employee tagged with A's unit id) — expected card = list = 7 | actual list 7 · card 16
+  ❌ [L2] STAFF hr.leave.read limited to branch B: card = list = 10 (home B 6 + home-B employee's 4 incl. the ones while borrowed out) — expected card = list = 10 | actual list 10 · card 16
+  ❌ [L3] MANAGER (no payroll key) limited to branch A: card = list = 7 — expected card = list = 7 | actual list 7 · card 16
+  ❌ [L4] STAFF hr.leave.read listing both branches explicitly [A,B]: card = list = 14 (unassigned employee's 2 not counted) — expected card = list = 14 | actual list 14 · card 16
+  ✅ [L5] [control] OWNER: card = list = 16 (shop-wide · approved leaves and the other shop's 20 not counted)
+  ✅ [L6] [control] unrestricted hr.leave.read holders — STAFF "*" · STAFF [] (HR rule D-1 = all branches) · MANAGER "*": card = list = 16
+  ✅ [L7] [control] no hr.leave.read (plain member · the employee themself with hr.leave.request): no pendingLeaves card at all
+  ✅ [L8] [control] other tenant: its owner's card on its own shop = list = 20 (incl. its employee carrying this shop's branch-A id)
+  ✅ [A9] [static · control] countPending stays light: no listPending call and no approvalRequest.findMany / findFirst without a select (no full request rows)
+RESIDUE none (tenants=2 users=17)
+  ✅ [Z1] residue none in both shops
+BASE-EXPECTATION 20/20 as registered (RED-by-design 8 · GREEN controls 12)
+===== qc-hr-home-v2 ===== passed 12/20 (QC_FORCE)
+JSON_SUMMARY {"suite":"qc-hr-home-v2","total":20,"passed":12,"failed":["A1","A2","A3","A4","L1","L2","L3","L4"],"findings":[{"id":"A1","sev":"CRITICAL"},{"id":"A2","sev":"CRITICAL"},{"id":"A3","sev":"CRITICAL"},{"id":"A4","sev":"CRITICAL"},{"id":"L1","sev":"CRITICAL"},{"id":"L2","sev":"CRITICAL"},{"id":"L3","sev":"CRITICAL"},{"id":"L4","sev":"CRITICAL"}],"skipped":false,"forced":true,"crashed":false,"missing":[],"baseRed":8,"baseGreen":12,"offBase":[]}

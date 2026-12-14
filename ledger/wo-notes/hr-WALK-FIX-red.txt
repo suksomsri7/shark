@@ -1,0 +1,29 @@
+logs: /tmp/qc-hr-walk-fix-red
+server pid 1359849
+===== qc-hr-walk-fix
+exit 1
+❌ A1 keyAll: clockAction ⇒ ข้อความปฏิเสธเดิม (ไม่ throw) · 0 แถว — want R:{"ok":false,"reason":"ไม่มีสิทธิ์ลงเวลาแทนผู้อื่น ให้พนักงานลงเวลาด้วย PIN ของตนเอง"} Δ0 · got X:ForbiddenError: ไม่มีสิทธิ์: hr.attendance.clock Δ0
+✅ A1 kiosk: clockAction ⇒ ข้อความปฏิเสธเดิม (ไม่ throw) · 0 แถว — want R:{"ok":false,"reason":"ไม่มีสิทธิ์ลงเวลาแทนผู้อื่น ให้พนักงานลงเวลาด้วย PIN ของตนเอง"} Δ0
+❌ A1 none: clockAction ⇒ ข้อความปฏิเสธเดิม (ไม่ throw) · 0 แถว — want R:{"ok":false,"reason":"ไม่มีสิทธิ์ลงเวลาแทนผู้อื่น ให้พนักงานลงเวลาด้วย PIN ของตนเอง"} Δ0 · got X:ForbiddenError: ไม่มีสิทธิ์: hr.attendance.clock Δ0
+❌ A1 payroll: clockAction ⇒ ข้อความปฏิเสธเดิม (ไม่ throw) · 0 แถว — want R:{"ok":false,"reason":"ไม่มีสิทธิ์ลงเวลาแทนผู้อื่น ให้พนักงานลงเวลาด้วย PIN ของตนเอง"} Δ0 · got X:ForbiddenError: ไม่มีสิทธิ์: hr.attendance.clock Δ0
+❌ A1 leaveRead: clockAction ⇒ ข้อความปฏิเสธเดิม (ไม่ throw) · 0 แถว — want R:{"ok":false,"reason":"ไม่มีสิทธิ์ลงเวลาแทนผู้อื่น ให้พนักงานลงเวลาด้วย PIN ของตนเอง"} Δ0 · got X:ForbiddenError: ไม่มีสิทธิ์: hr.attendance.clock Δ0
+✅ A2 owner: clockAction ⇒ ok · +1 แถว (เหมือนเดิม) — want ok Δ1
+✅ A2 both: clockAction ⇒ ok · +1 แถว (เหมือนเดิม) — want ok Δ1
+✅ A3 both: แถวที่ลงแทนมี note ลงเวลาแทนโดย <ชื่อ> — want note
+❌ A4 canClockFor = ด่านของ clockAction (owner/both true · keyAll false · kiosk/none ไม่มีหน้า) — want true,true,false,null,null · got {"owner":true,"both":true,"keyAll":true,"kiosk":"null","none":"null"}
+✅ A5 owner A กับพนักงานร้าน B ⇒ ไม่พบพนักงาน · 0 แถว — want ไม่พบพนักงาน Δ0
+✅ H1 none: /app/calendar 200 + การ์ดปฏิเสธ — want 200 denied
+✅ H1 payroll: /app/calendar 200 + การ์ดปฏิเสธ — want 200 denied
+✅ H1 leaveRead: /app/calendar 200 + การ์ดปฏิเสธ — want 200 denied
+✅ H1 keyAll: /app/calendar 200 + การ์ดปฏิเสธ — want 200 denied
+✅ H2 owner: /app/calendar 200 ปฏิทินเต็ม — want 200
+❌ H3 keyAll: หน้าลงเวลา 200 · ไม่มีปุ่ม «+ ลงเวลาแทน» ไม่มีฟอร์ม action — want 200 no button · got 200 btn=true
+✅ H4 both: หน้าลงเวลา 200 · มีปุ่ม «+ ลงเวลาแทน» — want 200 button
+❌ H5 keyAll: POST server action clockAction ⇒ ไม่ใช่ 500 · 0 แถว — want <500 Δ0 · got 500 Δ0
+❌ H5 none: POST server action clockAction ⇒ ไม่ใช่ 500 · 0 แถว — want <500 Δ0 · got 500 Δ0
+✅ H6 both: POST server action clockAction ⇒ ไม่ใช่ 500 · +1 แถว — want <500 Δ1
+✅ A6 ร้าน B ไม่ถูกแตะ (แถวลงเวลาเหมือนเดิมทุกไบต์) — want same
+✅ Z1 ไม่มีข้อมูลค้าง — want none
+JSON_SUMMARY {"suite":"qc-hr-walk-fix","total":22,"passed":14,"findings":["A1 keyAll: clockAction ⇒ ข้อความปฏิเสธเดิม (ไม่ throw) · 0 แถว","A1 none: clockAction ⇒ ข้อความปฏิเสธเดิม (ไม่ throw) · 0 แถว","A1 payroll: clockAction ⇒ ข้อความปฏิเสธเดิม (ไม่ throw) · 0 แถว","A1 leaveRead: clockAction ⇒ ข้อความปฏิเสธเดิม (ไม่ throw) · 0 แถว","A4 canClockFor = ด่านของ clockAction (owner/both true · keyAll false · kiosk/none ไม่มีหน้า)","H3 keyAll: หน้าลงเวลา 200 · ไม่มีปุ่ม «+ ลงเวลาแทน» ไม่มีฟอร์ม action","H5 keyAll: POST server action clockAction ⇒ ไม่ใช่ 500 · 0 แถว","H5 none: POST server action clockAction ⇒ ไม่ใช่ 500 · 0 แถว"]}
+port 3275 closed
+RC 1

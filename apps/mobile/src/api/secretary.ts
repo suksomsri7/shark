@@ -72,6 +72,8 @@ const PATH = {
   "secretary/systems": "/api/mobile/secretary/systems",
   // 17 พ.ย. (topbar2): ลำดับไอคอนระบบบนแถบบน "ต่อคน ต่อร้าน" (PUT {keys}) — GET secretary/systems คืน items เรียงแล้ว + `order` (รวม "home")
   "secretary/systems/order": "/api/mobile/secretary/systems/order",
+  // 12 ธ.ค. (biz-switch-v2 จอ 3–4): เปิด/ปิดระบบของกิจการที่กด ▦ (opts.tenantId) · OWNER/MANAGER · ปิด = OWNER
+  "secretary/systems/catalog": "/api/mobile/secretary/systems/catalog",
 } as const;
 export type SecPath = keyof typeof PATH;
 
@@ -1588,6 +1590,16 @@ export function cancelBusinessDeletion(tenantId: string): Promise<{ deletion: nu
   return api<{ deletion: null }>(PATH["secretary/business/deletion"], { method: "DELETE", tenantId });
 }
 /** ขอลิงก์ดาวน์โหลดข้อมูลร้าน (OWNER · อายุ 5 นาที · แอปเปิดในเบราว์เซอร์ของเครื่อง) */
+/** ระบบทั้ง 24 ของกิจการพร้อมสถานะเปิด/ปิด (12 ธ.ค. · biz-switch-v2) — soon = ยังไม่เปิดให้บริการ · locked = เปิดเสมอ (หน้า fixed) */
+export type CatalogItem = { code: string; kind: "business" | "feature"; label: string; on: boolean; soon: boolean; locked: boolean };
+export type CatalogRes = { items: CatalogItem[]; role: string };
+export function getSystemCatalog(tenantId: string): Promise<CatalogRes> {
+  return api<CatalogRes>(PATH["secretary/systems/catalog"], { tenantId });
+}
+/** เปิด/ปิดระบบ (ปิด = เจ้าของเท่านั้น · ไม่ลบข้อมูล) — ตอบรายการใหม่ทั้งชุด */
+export function setSystemOn(tenantId: string, code: string, on: boolean): Promise<CatalogRes> {
+  return api<CatalogRes>(PATH["secretary/systems/catalog"], { method: "POST", body: { code, on }, tenantId });
+}
 export function businessExportLink(tenantId: string): Promise<{ url: string; expiresAt: string }> {
   return api<{ url: string; expiresAt: string }>(PATH["secretary/business/export"], { method: "POST", tenantId });
 }

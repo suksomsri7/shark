@@ -1,0 +1,31 @@
+logs: /tmp/qc-hr-walk-fix-green2
+server pid 1449414
+===== qc-hr-walk-fix
+exit 0
+✅ A1 keyAll: clockAction ⇒ ข้อความปฏิเสธเดิม (ไม่ throw) · 0 แถว — want R:{"ok":false,"reason":"ไม่มีสิทธิ์ลงเวลาแทนผู้อื่น ให้พนักงานลงเวลาด้วย PIN ของตนเอง"} Δ0
+✅ A1 kiosk: clockAction ⇒ ข้อความปฏิเสธเดิม (ไม่ throw) · 0 แถว — want R:{"ok":false,"reason":"ไม่มีสิทธิ์ลงเวลาแทนผู้อื่น ให้พนักงานลงเวลาด้วย PIN ของตนเอง"} Δ0
+✅ A1 none: clockAction ⇒ ข้อความปฏิเสธเดิม (ไม่ throw) · 0 แถว — want R:{"ok":false,"reason":"ไม่มีสิทธิ์ลงเวลาแทนผู้อื่น ให้พนักงานลงเวลาด้วย PIN ของตนเอง"} Δ0
+✅ A1 payroll: clockAction ⇒ ข้อความปฏิเสธเดิม (ไม่ throw) · 0 แถว — want R:{"ok":false,"reason":"ไม่มีสิทธิ์ลงเวลาแทนผู้อื่น ให้พนักงานลงเวลาด้วย PIN ของตนเอง"} Δ0
+✅ A1 leaveRead: clockAction ⇒ ข้อความปฏิเสธเดิม (ไม่ throw) · 0 แถว — want R:{"ok":false,"reason":"ไม่มีสิทธิ์ลงเวลาแทนผู้อื่น ให้พนักงานลงเวลาด้วย PIN ของตนเอง"} Δ0
+✅ A2 owner: clockAction ⇒ ok · +1 แถว (เหมือนเดิม) — want ok Δ1
+✅ A2 both: clockAction ⇒ ok · +1 แถว (เหมือนเดิม) — want ok Δ1
+✅ A3 both: แถวที่ลงแทนมี note ลงเวลาแทนโดย <ชื่อ> — want note
+✅ A4 canClockFor = ด่านของ clockAction (owner/both true · keyAll false · kiosk/none ไม่มีหน้า) — want true,true,false,null,null
+✅ A5 owner A กับพนักงานร้าน B ⇒ ไม่พบพนักงาน · 0 แถว — want ไม่พบพนักงาน Δ0
+✅ H1 none: /app/calendar 200 + การ์ดปฏิเสธ — want 200 denied
+✅ H1 payroll: /app/calendar 200 + การ์ดปฏิเสธ — want 200 denied
+✅ H1 leaveRead: /app/calendar 200 + การ์ดปฏิเสธ — want 200 denied
+✅ H1 keyAll: /app/calendar 200 + การ์ดปฏิเสธ — want 200 denied
+✅ H2 owner: /app/calendar 200 ปฏิทินเต็ม — want 200
+✅ H3 keyAll: หน้าลงเวลา 200 · ไม่มีปุ่ม «+ ลงเวลาแทน» ไม่มีฟอร์ม action — want 200 no button
+✅ H4 both: หน้าลงเวลา 200 · มีปุ่ม «+ ลงเวลาแทน» — want 200 button
+✅ H5 keyAll: POST server action clockAction ⇒ ไม่ใช่ 500 · 0 แถว — want <500 Δ0
+✅ H5 none: POST server action clockAction ⇒ ไม่ใช่ 500 · 0 แถว — want <500 Δ0
+✅ H6 both: POST server action clockAction ⇒ ไม่ใช่ 500 · +1 แถว — want <500 Δ1
+✅ H7 none (ไม่ผูกพนักงาน): /app/me/hr 200 + การ์ดว่าง + ปุ่มกลับหน้าแรก — want 200 hr-me-empty-home
+✅ H8 none: /app 200 หน้าแรกแบบจำกัด · RSC ของการกดกลับหน้าแรก 200 ไม่มี error digest — want 200 home-limited · rsc 200
+✅ A6 ร้าน B ไม่ถูกแตะ (แถวลงเวลาเหมือนเดิมทุกไบต์) — want same
+✅ Z1 ไม่มีข้อมูลค้าง — want none
+JSON_SUMMARY {"suite":"qc-hr-walk-fix","total":24,"passed":24,"findings":[]}
+port 3275 closed
+RC 0
