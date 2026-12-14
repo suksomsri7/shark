@@ -52,6 +52,7 @@ const ERROR_CODE_DOCS: Record<ApiErrorCode, CodeDoc> = {
   forbidden: { status: 403, meaning: "An HR rule refused it: the key's issuer is no longer the shop owner, or the leave is for the shop owner or the key's issuer.", action: "Stop and tell the user; do not retry. A new key from the owner fixes the first case." },
   unprocessable: { status: 422, meaning: "The HR rules refused the request (leave type closed, half day or hours not allowed, outside employment, balance too low, range too long, report too big).", action: "Show `message_th` to the shop owner as is; it is the app's own wording." },
   upstream_unavailable: { status: 503, meaning: "Temporarily unavailable.", action: "Retry shortly (with the same `Idempotency-Key` for a write)." },
+  legal_ack_required: { status: 409, meaning: NOT_HR, action: "Nothing to do here." }, // merge: ACC T0.4 code (accounting/POS legal warnings)
 };
 
 const GLOSSARY: [string, string, string][] = [
