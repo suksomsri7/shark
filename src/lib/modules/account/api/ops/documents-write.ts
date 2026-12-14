@@ -80,7 +80,7 @@ import {
   replaceTaxInvoice,
   type RecurringRuleInput,
 } from "../../service";
-import { actorDocSource, actorRefId } from "../actor";
+import { actorCan, actorDocSource, actorRefId, type ApiActor } from "../actor";
 import { vatRuleAt, vatRateLabel } from "../../legal-values";
 import { defineOp, type ApiOp } from "../op";
 import { ApiError, legalAckApiError } from "../respond";
@@ -1259,6 +1259,20 @@ function assertRuleValid(input: RecurringRuleInput): void {
   }
 }
 
+/** audit 1214 S-H1 ▸ กฎ autoApprove = ระบบออกเอกสารแทนผู้ตั้ง ⇒ คีย์ต้องมี account.doc.issue (ไม่ใช่แค่ doc.create ของ op) ◂ */
+function assertAutoIssueScope(actor: ApiActor, autoApprove: boolean): void {
+  if (autoApprove && !actorCan(actor, "account.doc.issue")) {
+    throw new ApiError(
+      403,
+      "scope_missing",
+      "คีย์นี้ไม่มีสิทธิ์ออกเอกสาร — ตั้ง แก้ หรือเปิดใช้เอกสารประจำที่ออกอัตโนมัติไม่ได้",
+      "This API key lacks account.doc.issue, so it cannot create, change or resume a recurring rule that issues documents automatically.",
+      "ต้องการสิทธิ์ account.doc.issue",
+    );
+  }
+}
+const issuerOf = (actor: ApiActor) => ({ canIssue: actorCan(actor, "account.doc.issue") });
+
 const recurringCreate = defineOp({
   id: "recurring.create",
   method: "POST",
@@ -1292,7 +1306,8 @@ const recurringCreate = defineOp({
       active: input.active,
     };
     assertRuleValid(ruleInput);
-    const res = await createRecurringRule(tenantId, systemId, ruleInput, null);
+    assertAutoIssueScope(actor, ruleInput.autoApprove);
+    const res = await createRecurringRule(tenantId, systemId, ruleInput, null, issuerOf(actor));
     if (!res.ok) failWith(res.reason);
     return ruleView(tenantId, systemId, res.id);
   },
@@ -1338,7 +1353,8 @@ const recurringUpdate = defineOp({
       ...(input.template === undefined ? {} : { template: await toTemplate(actor, input.template) }),
     };
     assertRuleValid(merged);
-    const res = await updateRecurringRule(tenantId, systemId, id, merged);
+    assertAutoIssueScope(actor, merged.autoApprove);
+    const res = await updateRecurringRule(tenantId, systemId, id, merged, issuerOf(actor));
     if (!res.ok) failWith(res.reason);
     return ruleView(tenantId, systemId, id);
   },
@@ -1358,7 +1374,11 @@ const recurringSetActive = defineOp({
   async handler({ actor, params, input }) {
     const { tenantId, systemId } = actor;
     const id = params.id ?? "";
-    const res = await setRecurringRuleActive(tenantId, systemId, id, input.active);
+    if (input.active) {
+      const cur = await getRecurringRule(tenantId, systemId, id);
+      if (cur) assertAutoIssueScope(actor, cur.autoApprove);
+    }
+    const res = await setRecurringRuleActive(tenantId, systemId, id, input.active, issuerOf(actor));
     if (!res.ok) {
       throw new ApiError(404, "not_found", ERR.RECURRING_RULE_NOT_FOUND, "No such recurring rule in this book.");
     }
@@ -1405,7 +1425,7 @@ const recurringRun = defineOp({
     if (!(await getRecurringRule(tenantId, systemId, id))) {
       throw new ApiError(404, "not_found", ERR.RECURRING_RULE_NOT_FOUND, "No such recurring rule in this book.");
     }
-    const res = await runRecurringRules(new Date(), { tenantId, systemId, ruleId: id });
+    const res = await runRecurringRules(new Date(), { tenantId, systemId, ruleId: id, canIssue: actorCan(actor, "account.doc.issue") }); // S-H1
     return {
       processed: res.processed,
       created: res.created,

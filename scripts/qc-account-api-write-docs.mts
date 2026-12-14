@@ -208,6 +208,24 @@ try {
   chk("C1-W8.4", "POST /recurring/{id}/active {active:false} → 200 active=false", ruleOff.status === 200 && ruleOff.body?.data?.active === false, "false", `${ruleOff.status} ${ruleOff.body?.data?.active}`);
   const ruleDel = await call("DELETE", `/recurring/${ruleId}`, W);
   chk("C1-W8.5", "DELETE /recurring/{id} → 200 แล้ว GET → 404", ruleDel.status === 200 && (await call("GET", `/recurring/${ruleId}/runs`, W)).status === 404, "404", `${ruleDel.status}`);
+  // audit 1214 S-H1 ▸ คีย์ที่สร้างเอกสารได้แต่ "ออก" ไม่ได้ ต้องให้ระบบออกเอกสารแทนผ่านกฎ autoApprove ไม่ได้ ◂
+  const kCreateOnly = await ak.createApiKey({ tenantId: tid }, "C1 create-only", { scopes: issueScopes.filter((s) => s !== "account.doc.issue"), systemId: SYS });
+  const CO = kCreateOnly.rawKey;
+  const ruleBody = { name: "ออกเองอัตโนมัติ", docType: "INVOICE", contactId: customer.id, frequency: "MONTHLY", dayOfMonth: 1, startDate: today, endDate: null, leadDays: 60, autoApprove: true, active: true, template: { priceMode: "EXCL_VAT", lines: [{ name: "บริการ", description: "ค่าบริการ", qty: 1, unitName: null, unitPriceSatang: 100000, vatRateBp: 700, discountSatang: 0, productId: null, accountId: null }], note: "", tags: [], dueDays: null } };
+  const coAuto = await call("POST", "/recurring", CO, ruleBody);
+  chk("C1-W8.6", "S-H1: คีย์ไม่มี account.doc.issue สร้างกฎ autoApprove → 403 ไม่สร้างกฎ", coAuto.status === 403 && (await prisma.accountRecurringRule.count({ where: { systemId: SYS, name: "ออกเองอัตโนมัติ" } })) === 0, "403", `${coAuto.status} ${JSON.stringify(coAuto.body).slice(0, 160)}`);
+  const coDraft = await call("POST", "/recurring", CO, { ...ruleBody, name: "ร่างของคีย์สร้าง", autoApprove: false, active: false });
+  const coId = coDraft.body?.data?.id;
+  const coPatch = await call("PATCH", `/recurring/${coId}`, CO, { autoApprove: true });
+  chk("C1-W8.7", "S-H1: คีย์ไม่มี account.doc.issue PATCH autoApprove:true → 403", coDraft.status === 200 && coPatch.status === 403, "200 · 403", `${coDraft.status} · ${coPatch.status}`);
+  const ownerAuto = await call("PATCH", `/recurring/${coId}`, W, { autoApprove: true });
+  const coActive = await call("POST", `/recurring/${coId}/active`, CO, { active: true });
+  chk("C1-W8.8", "S-H1: เปิดใช้กฎ autoApprove (ที่คีย์มีสิทธิ์ตั้งไว้) ด้วยคีย์ไม่มีสิทธิ์ออก → 403", ownerAuto.status === 200 && coActive.status === 403, "200 · 403", `${ownerAuto.status} · ${coActive.status}`);
+  await call("POST", `/recurring/${coId}/active`, W, { active: true });
+  const coRun = await call("POST", `/recurring/${coId}/run`, CO);
+  const coDocs = await prisma.accountRecurringRun.findMany({ where: { ruleId: coId }, select: { documentId: true } });
+  const coIssued = await prisma.accountDocument.count({ where: { id: { in: coDocs.map((r) => r.documentId) }, docNo: { not: null } } });
+  chk("C1-W8.9", "S-H1: /run ด้วยคีย์ไม่มีสิทธิ์ออก → ได้แค่ร่าง (issued 0 · ไม่มีเลขที่)", coRun.status === 200 && coRun.body?.data?.created >= 1 && coRun.body?.data?.issued === 0 && coIssued === 0, "created ≥1 · issued 0", `${coRun.status} ${JSON.stringify(coRun.body?.data)} docNo=${coIssued}`);
 
   // ═══ W9 ข้ามร้าน + audit นับ ═══
   const crossPatch = await call("PATCH", `/documents/${qtId}`, kB.rawKey, { note: "hack" });

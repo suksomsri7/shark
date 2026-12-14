@@ -3854,7 +3854,7 @@ curl -sS -X PUT "https://shark.in.th/api/v1/account/fx/settings" \
 
 #### `goods-receipts.issue`
 
-**POST /goods-receipts/{id}/issue** - Issue a draft goods receipt: number it, receive linked stock items into inventory at the purchase-order net unit price, and post Dr inventory / Cr goods received not invoiced (2150). Over-receipt returns 409 legal_ack_required (GR_OVER_RECEIPT) until acknowledged. · scope: `account.doc.issue` · write · AI tool: `account_issue_goods_receipt`
+**POST /goods-receipts/{id}/issue** - Issue a draft goods receipt: number it, receive linked stock items into inventory at the purchase-order net unit price, and post Dr inventory / Cr goods received not invoiced (mapping GOODS_RECEIVED_NOT_INVOICED, default 2170). Over-receipt returns 409 legal_ack_required (GR_OVER_RECEIPT) until acknowledged. · scope: `account.doc.issue` · write · AI tool: `account_issue_goods_receipt`
 
 Path parameters: `id` (required).
 
@@ -3872,7 +3872,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/account/goods-receipts/123/issue" \
 
 #### `goods-receipts.to-purchase`
 
-**POST /goods-receipts/{id}/to-purchase** - Create a DRAFT purchase record from an issued goods receipt (received quantities, purchase-order prices and VAT mode; stock lines post to 2150 so stock is not counted twice). Edit it to match the vendor's invoice; differences in quantity or price warn as a 3-way match (PO-GR-invoice) when issued. · scope: `account.doc.create` · write · AI tool: `account_goods_receipt_to_purchase`
+**POST /goods-receipts/{id}/to-purchase** - Create a DRAFT purchase record from an issued goods receipt (received quantities, purchase-order prices and VAT mode; stock lines post to goods received not invoiced (default 2170) so stock is not counted twice). Edit it to match the vendor's invoice; differences in quantity or price warn as a 3-way match (PO-GR-invoice) when issued. · scope: `account.doc.create` · write · AI tool: `account_goods_receipt_to_purchase`
 
 Path parameters: `id` (required).
 

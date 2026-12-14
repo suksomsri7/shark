@@ -305,7 +305,7 @@ export async function applyExternalSale(input: {
     }
     if (tipCr && tipCr.length === 0) tipCr = undefined;
   }
-  // ACC T1.8 ▸ เก็บแทน → Cr บัญชีตาม mapping COLLECTED_ON_BEHALF (ผัง 2120 · ไม่ใช่รายได้ ไม่อยู่ในฐาน VAT — VAT §3) ◂
+  // ACC T1.8 ▸ เก็บแทน → Cr บัญชีตาม mapping COLLECTED_ON_BEHALF (ผัง 2160 · ไม่ใช่รายได้ ไม่อยู่ในฐาน VAT — VAT §3) ◂
   if (onBehalf > 0) {
     await ensureAccounting(ctx);
     tipCr = [...(tipCr ?? []), { accountId: await resolveMapping(ctx, "COLLECTED_ON_BEHALF"), amountSatang: onBehalf, note: "เก็บแทนบุคคลอื่น (นอกฐาน VAT)" }];

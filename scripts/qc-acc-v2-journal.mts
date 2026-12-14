@@ -342,6 +342,19 @@ try {
     _sum: { debit: true, credit: true },
   });
   eq("T9.8 ใบเดิม + ขากลับ = ยอดสุทธิ 0 (ทั้งคู่ยังนับในสมุด)", (netAgg._sum.debit ?? 0) - (netAgg._sum.credit ?? 0), 0);
+  // audit 1214 S-M1 ▸ ใบสำคัญที่ระบบลงให้จากเอกสาร/การรับจ่าย (source AUTO) กลับรายการจากหน้าสมุดรายวันไม่ได้ — ต้องยกเลิกที่ต้นทาง
+  //   (กลับที่สมุดอย่างเดียว = เอกสารยังออกอยู่/ยังรับเงินอยู่ แต่ GL หายไป) · จำลองด้วยใบมือที่ปรับ source/refType เป็นของเอกสาร ◂
+  for (const [i, refType] of (["AccountDocument", "AccountDocumentPayment"] as const).entries()) {
+    const sysE = await jv.createManualEntry(S, { dateKey: today, postedById: owner.id, lines: [
+      { accountId: led["6900"], debit: 10_000, credit: 0 },
+      { accountId: led["1000"], debit: 0, credit: 10_000 },
+    ] });
+    if (!sysE.ok) throw new Error("สร้างใบทดสอบ S-M1 ไม่ได้");
+    await prisma.accountJournalEntry.update({ where: { id: sysE.entryId }, data: { source: "AUTO", refType, refId: `qc-sm1-${i}` } });
+    const r = await jv.reverseJournalEntry(S, sysE.entryId, "พยายามกลับรายการของระบบ");
+    assert(`T9.${9 + i} S-M1: ใบสำคัญของ ${refType} (ระบบลง) กลับรายการจากสมุดไม่ได้ · บอกให้ยกเลิกที่ต้นทาง`, !r.ok && r.reason.includes("ต้นทาง"), r.ok ? "กลับได้" : r.reason);
+    eq(`T9.${11 + i} S-M1: ใบเดิมยัง POSTED`, (await prisma.accountJournalEntry.findUniqueOrThrow({ where: { id: sysE.entryId }, select: { status: true } })).status, "POSTED");
+  }
 
   // ═════════ T10 — ธง ⚑ ═════════
   console.log("\nT10 ธง ⚑ ต้องตรวจ:");

@@ -50,8 +50,10 @@ const CHART: [string, AccountLedgerType, string, string][] = [
   ["2100", "LIABILITY", "เจ้าหนี้การค้า", "Accounts Payable"],
   ["2110", "LIABILITY", "เงินมัดจำรับ/เงินรับล่วงหน้า", "Deposits Received / Unearned"],
   ["2130", "LIABILITY", "ภาษีหัก ณ ที่จ่ายค้างนำส่ง", "Withholding Tax Payable"],
-  ["2120", "LIABILITY", "เงินรับแทนบุคคลอื่น (เก็บแทน)", "Amounts Collected on Behalf of Others"],
-  ["2150", "LIABILITY", "สินค้ารับแล้วรอใบแจ้งหนี้", "Goods Received Not Invoiced"], // ACC T6.11 — ใบรับสินค้า (GR) Dr 1200 / Cr 2150 · ใบซื้อจาก GR Dr 2150 // ACC T1.8 — เก็บแทนนอกฐาน VAT (VAT §3)
+  // audit 1214 M1 ▸ 2120/2150 เป็นของระบบเงินเดือน (HR บน production: เงินเดือนค้างจ่าย/ประกันสังคมค้างนำส่ง · gl.ts PAYROLL_ACCOUNTS)
+  //   ⇒ เก็บแทนย้าย 2120→2160 · สินค้ารับแล้วรอใบแจ้งหนี้ย้าย 2150→2170 · 2140–2149 = เงินประกันผู้เช่าหอพัก ◂
+  ["2160", "LIABILITY", "เงินรับแทนบุคคลอื่น (เก็บแทน)", "Amounts Collected on Behalf of Others"], // ACC T1.8 — เก็บแทนนอกฐาน VAT (VAT §3)
+  ["2170", "LIABILITY", "สินค้ารับแล้วรอใบแจ้งหนี้", "Goods Received Not Invoiced"], // ACC T6.11 — ใบรับสินค้า (GR) Dr 1200 / Cr 2170 · ใบซื้อจาก GR Dr 2170
   ["2200", "LIABILITY", "ภาษีขาย", "Output VAT"],
   ["2205", "LIABILITY", "ภาษีขายรอออกใบกำกับ", "Output VAT (Pending Invoice)"], // QC5-A2
   ["2210", "LIABILITY", "ภาษีขายยังไม่ถึงกำหนด (บริการรอรับเงิน)", "Output VAT (Undue)"],
@@ -125,7 +127,7 @@ const MAPPINGS: [string, string][] = [
   ["WHT_PAYABLE", "2130"],
   ["WHT_BORNE", "6970"], // ACC T3.6 — ออกภาษีให้ (Dr 6970 / Cr 2130)
   ["DEPOSIT_RECEIVED", "2110"],
-  ["COLLECTED_ON_BEHALF", "2120"], // ACC T1.8 (2140 = เงินประกันผู้เช่าของหอพัก · ไฟล์นำเข้าผังทดสอบ) — POS บรรทัด "เก็บแทน" (ไม่ใช่รายได้ ไม่อยู่ในฐาน VAT)
+  ["COLLECTED_ON_BEHALF", "2160"], // audit 1214 M1 (เดิม 2120 = ชน HR) · ACC T1.8 (2140 = เงินประกันผู้เช่าของหอพัก · ไฟล์นำเข้าผังทดสอบ) — POS บรรทัด "เก็บแทน" (ไม่ใช่รายได้ ไม่อยู่ในฐาน VAT)
   ["DEPOSIT_PAID", "1130"],
   ["INCOME_DEFAULT", "4030"],
   ["INCOME_GOODS", "4000"], // F-09: รายได้ขายสินค้า (tax point ON_ISSUE)
@@ -163,7 +165,7 @@ const MAPPINGS: [string, string][] = [
   ["BAD_DEBT_RECOVERED", "4930"], // ACC T5c (เลน 2) · merge: 4920 = CASH_OVER
   ["FX_GAIN", "4950"], // ACC T6.5 (เลน 2)
   ["FX_LOSS", "6915"], // ACC T6.5 (เลน 2)
-  ["GOODS_RECEIVED_NOT_INVOICED", "2150"], // ACC T6.11 (เลน 2)
+  ["GOODS_RECEIVED_NOT_INVOICED", "2170"], // ACC T6.11 (เลน 2) · audit 1214 M1 (เดิม 2150 = ชน HR)
 ];
 
 /** ACC T1.4 — ธง `vatTreatment` ของบัญชีระบบที่เป็นหมวดภาษีซื้อต้องห้าม (common-vat-invoice.md §17 · checklist C2) */
@@ -198,9 +200,18 @@ export async function seedChartOfAccounts(ctx: CoaCtx, tx?: Tx): Promise<void> {
   // code → id (เฉพาะระบบนี้)
   const ledgers = await db.accountLedger.findMany({
     where: { systemId: ctx.systemId },
-    select: { id: true, code: true },
+    select: { id: true, code: true, name: true, type: true, isSystem: true, archivedAt: true },
   });
-  const idByCode = new Map(ledgers.map((l) => [l.code, l.id]));
+  const byCode = new Map(ledgers.map((l) => [l.code, l]));
+  // audit 1214 M1 ▸ รหัสเดียวกันอาจเป็นบัญชีของระบบอื่น (เงินเดือน HR) หรือบัญชีที่ร้านตั้งเอง — ผูก key ได้เฉพาะบัญชีที่ "เป็นของ key นี้" ◂
+  const existingMaps = await db.accountMapping.findMany({ where: { systemId: ctx.systemId }, select: { key: true, accountId: true } });
+  const { PAYROLL_ACCOUNTS } = await import("./gl");
+  const defaults = ledgerKeyDefaults(PAYROLL_ACCOUNTS);
+  const idByCode = new Map<string, string>();
+  for (const [key, code] of MAPPINGS) {
+    const l = byCode.get(code);
+    if (l && ledgerAdoptableForKey(key, l, existingMaps, defaults)) idByCode.set(`${key}@${code}`, l.id);
+  }
 
   // ⚠️ ต้องเป็น batch เดียว ห้ามวน upsert ทีละตัว — เดิม 28 upsert = 28 round-trip ใน tx เดียว
   // เครื่องไกล DB (เช่น CI อเมริกา → Neon สิงคโปร์ ~250ms/query) ทะลุเพดาน interactive tx 5 วิ
@@ -209,11 +220,41 @@ export async function seedChartOfAccounts(ctx: CoaCtx, tx?: Tx): Promise<void> {
   // "สร้างถ้ายังไม่มี ไม่ทับของเดิม" (คงกติกา QC5: ไม่ทับ mapping ที่ผู้ใช้ปรับเอง)
   await db.accountMapping.createMany({
     data: MAPPINGS.flatMap(([key, code]) => {
-      const accountId = idByCode.get(code);
+      const accountId = idByCode.get(`${key}@${code}`);
       return accountId ? [{ tenantId: ctx.tenantId, systemId: ctx.systemId, key, accountId }] : [];
     }),
     skipDuplicates: true, // unique(systemId, key)
   });
+}
+
+/** audit 1214 M1 — ค่าเริ่มต้น (key → รหัส · ชื่อบัญชี · หมวด) ของทุกระบบที่สร้าง/ผูกบัญชีเอง (ผังบัญชี + เงินเดือน HR) */
+export type LedgerKeyDefault = { key: string; code: string; name: string; type: string };
+export function ledgerKeyDefaults(payroll: readonly { key: string; code: string; type: string; ledgerName: string }[]): LedgerKeyDefault[] {
+  const chartBy = new Map(CHART.map(([code, type, name]) => [code, { type: String(type), name }]));
+  return [
+    ...MAPPINGS.flatMap(([key, code]) => { const c = chartBy.get(code); return c ? [{ key, code, name: c.name, type: c.type }] : []; }),
+    ...payroll.map((p) => ({ key: p.key, code: p.code, name: p.ledgerName, type: p.type })),
+  ];
+}
+/**
+ * audit 1214 M1 — ผูก mapping key กับบัญชีที่ "เจอด้วยรหัส" ได้ไหม (ใช้ทั้ง seedChartOfAccounts และ ensurePayrollLedgersInTx ไม่ว่าใครมาก่อน)
+ * ผูกได้เมื่อ: บัญชีเป็นของระบบ (isSystem) ไม่ถูกเก็บ หมวดตรง · ไม่มี key อื่นที่ "ต่างความหมาย" ผูกบัญชีนี้อยู่
+ * (key ร่วมบัญชีได้เฉพาะที่ค่าเริ่มต้นรหัส+ชื่อบัญชีเดียวกัน เช่น WHT_PAYABLE/PAYROLL_WHT_PAYABLE 2130 · คีย์ DOC:<ชนิด> ไม่นับ)
+ * · ถ้ายังไม่มี key ร่วมความหมายผูกอยู่ ชื่อบัญชีต้องตรงค่าเริ่มต้น (กันบัญชีที่ร้านตั้งเอง/ระบบอื่นสร้างไว้ที่รหัสเดียวกัน)
+ * ผูกไม่ได้ ⇒ key ว่าง → ลงพักรายการ 9999 (needsReview) / เงินเดือนปฏิเสธ MAPPING_MISSING ให้เจ้าของผูกเอง — ไม่ลงผิดบัญชีเงียบ ๆ
+ */
+export function ledgerAdoptableForKey(
+  key: string,
+  ledger: { id: string; name: string; type: string; isSystem: boolean; archivedAt: Date | null },
+  mappings: readonly { key: string; accountId: string }[],
+  defaults: readonly LedgerKeyDefault[],
+): boolean {
+  const me = defaults.find((d) => d.key === key);
+  if (!me || !ledger.isSystem || ledger.archivedAt || String(ledger.type) !== me.type) return false;
+  const sharers = new Set(defaults.filter((d) => d.code === me.code && d.name === me.name && d.type === me.type).map((d) => d.key));
+  const on = mappings.filter((m) => m.accountId === ledger.id && !m.key.startsWith("DOC:"));
+  if (on.some((m) => !sharers.has(m.key))) return false;
+  return on.length > 0 || ledger.name === me.name;
 }
 
 export const CHART_CODES = CHART.map((c) => c[0]);

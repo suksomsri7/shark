@@ -98,7 +98,7 @@ export default async function JournalEntryPage({
               }
               confirmLabel="ยืนยัน"
             />
-            {!e.reversed && e.status === "POSTED" && (
+            {!e.reversed && e.status === "POSTED" && e.source === "MANUAL" && ( /* audit 1214 S-M1: ใบที่ระบบลงให้ กลับที่ต้นทางเท่านั้น */
               <ConfirmDialog
                 action={reverseJvAction}
                 fields={{ systemId, entryId: e.id }}

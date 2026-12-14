@@ -85,7 +85,7 @@ try {
   await gl.ensureAccounting(ctx);
   await prisma.accountSystemLink.create({ data: { tenantId: tid, systemId: SYS, linkedKind: "POS", linkedId: POS } });
   const led = async (code: string) => (await prisma.accountLedger.findFirst({ where: { systemId: SYS, code }, select: { id: true } }))!.id;
-  const tipLedger = await led("2120");
+  const tipLedger = await led("2160");
   await prisma.posDevice.create({ data: { tenantId: tid, unitId: unit.id, systemId: POS, name: "แท็บเล็ตหน้าร้าน", deviceCode: `qcdev${stamp}`, registeredByUserId: owner.id } });
   const now = new Date();
   const mkSale = (key: string, gross: number, tip: number) =>
@@ -107,19 +107,19 @@ try {
   await post(b1, 10_700, 0, "CASH");
   await post(b2, 21_400, 1_070, "CASH");
   const j2 = await jvOf(b2);
-  chk("P2.1", "B2 (LIABILITY): Dr เงินสด 22,470 · Cr บัญชีพักทิป 1,070 · VAT 1,400", sumBy(j2, "1000", "debit") === 22_470 && sumBy(j2, "2120", "credit") === 1_070 && sumBy(j2, "2200", "credit") === 1_400, "22470/1070/1400", j2?.lines.map((l: Any) => [l.account.code, l.debit, l.credit]));
+  chk("P2.1", "B2 (LIABILITY): Dr เงินสด 22,470 · Cr บัญชีพักทิป 1,070 · VAT 1,400", sumBy(j2, "1000", "debit") === 22_470 && sumBy(j2, "2160", "credit") === 1_070 && sumBy(j2, "2200", "credit") === 1_400, "22470/1070/1400", j2?.lines.map((l: Any) => [l.account.code, l.debit, l.credit]));
   const s3 = await LV.saveBookTax(actor, ctx, { tipTreatment: "REVENUE_VAT" });
   chk("P2.2", "เปลี่ยนเป็น REVENUE_VAT: บันทึกได้ + คำเตือน POS_TIP_REVENUE_VAT", s3.ok && s3.warnings.some((w: Any) => w.code === "POS_TIP_REVENUE_VAT"), "ok + เตือน", s3);
   const b3 = await mkSale("B3", 10_700, 1_070);
   await post(b3, 10_700, 1_070, "TRANSFER");
   const j3 = await jvOf(b3);
-  chk("P2.3", "B3 (REVENUE_VAT): Dr ธนาคาร 11,770 · Cr 4040 1,000 · ภาษีขาย 700 + 70 = 770 · ไม่มีบัญชีพักทิป", sumBy(j3, "1010", "debit") === 11_770 && sumBy(j3, "4040", "credit") === 1_000 && sumBy(j3, "2200", "credit") === 770 && sumBy(j3, "2120", "credit") === 0, "11770/1000/770/0", j3?.lines.map((l: Any) => [l.account.code, l.debit, l.credit]));
+  chk("P2.3", "B3 (REVENUE_VAT): Dr ธนาคาร 11,770 · Cr 4040 1,000 · ภาษีขาย 700 + 70 = 770 · ไม่มีบัญชีพักทิป", sumBy(j3, "1010", "debit") === 11_770 && sumBy(j3, "4040", "credit") === 1_000 && sumBy(j3, "2200", "credit") === 770 && sumBy(j3, "2160", "credit") === 0, "11770/1000/770/0", j3?.lines.map((l: Any) => [l.account.code, l.debit, l.credit]));
   const s4 = await LV.saveBookTax(actor, ctx, { tipTreatment: "STAFF_DIRECT" });
   chk("P2.4", "เปลี่ยนเป็น STAFF_DIRECT: คำเตือน POS_TIP_STAFF_DIRECT [U]", s4.ok && s4.warnings.some((w: Any) => w.code === "POS_TIP_STAFF_DIRECT"), "เตือน", s4.warnings);
   const b4 = await mkSale("B4", 10_700, 500);
   await post(b4, 10_700, 500, "CASH");
   const j4 = await jvOf(b4);
-  chk("P2.5", "B4 (STAFF_DIRECT): Dr เงินสด 10,700 · ไม่มีขาทิป · VAT 700", sumBy(j4, "1000", "debit") === 10_700 && sumBy(j4, "2120", "credit") === 0 && sumBy(j4, "4040", "credit") === 0 && sumBy(j4, "2200", "credit") === 700, "10700/0/0/700", j4?.lines.map((l: Any) => [l.account.code, l.debit, l.credit]));
+  chk("P2.5", "B4 (STAFF_DIRECT): Dr เงินสด 10,700 · ไม่มีขาทิป · VAT 700", sumBy(j4, "1000", "debit") === 10_700 && sumBy(j4, "2160", "credit") === 0 && sumBy(j4, "4040", "credit") === 0 && sumBy(j4, "2200", "credit") === 700, "10700/0/0/700", j4?.lines.map((l: Any) => [l.account.code, l.debit, l.credit]));
   const bal = (jv: Any) => (jv?.lines ?? []).reduce((n: number, l: Any) => n + l.debit - l.credit, 0);
   chk("P2.6", "ทุก JV สมดุล", [j2, j3, j4].every((j) => j && bal(j) === 0), 0, [j2, j3, j4].map(bal));
   // รายงานภาษีขาย: ทิปที่ลงเป็นรายได้ต้องเข้าฐาน (เดิมฐาน = ยอดบิล − ภาษีรวมทิป ⇒ 9,930 + ธงฐาน×อัตรา + ภาษีบิล POS ไม่ตรง) ◂

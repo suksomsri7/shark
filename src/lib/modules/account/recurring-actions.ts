@@ -6,7 +6,7 @@ import { safeReason } from "./errors";
 import { revalidatePath } from "next/cache";
 import type { AccountDocType, AccountRecurringFrequency } from "@prisma/client";
 import { loadAccountSystem } from "./guard";
-import { assertAccountCan, writeAudit } from "./access";
+import { accountCan, assertAccountCan, writeAudit } from "./access";
 import { publicOrigin } from "@/lib/core/origin";
 // 🔴 ไฟล์นี้ **ไม่ import prisma** โดยเจตนา — ทุกการแตะ DB ผ่าน service.ts (fitness F5 · เหมือน editor-actions.ts)
 import {
@@ -111,7 +111,7 @@ export async function saveRecurringRuleAction(payload: RecurringRulePayload): Pr
 
     const ruleId = trim(payload?.ruleId, 40);
     if (ruleId) {
-      const res = await updateRecurringRule(tenantId, systemId, ruleId, s.input);
+      const res = await updateRecurringRule(tenantId, systemId, ruleId, s.input, { canIssue: accountCan(auth, "account.doc.issue") }); // audit 1214 S-H1
       if (!res.ok) return { ok: false, reason: res.reason };
       await writeAudit({
         tenantId,
@@ -125,7 +125,7 @@ export async function saveRecurringRuleAction(payload: RecurringRulePayload): Pr
       return { ok: true, id: ruleId };
     }
 
-    const res = await createRecurringRule(tenantId, systemId, s.input, userId);
+    const res = await createRecurringRule(tenantId, systemId, s.input, userId, { canIssue: accountCan(auth, "account.doc.issue") }); // audit 1214 S-H1
     if (!res.ok) return { ok: false, reason: res.reason };
     await writeAudit({
       tenantId,
@@ -149,7 +149,7 @@ export async function toggleRecurringRuleAction(formData: FormData) {
   const active = trim(formData.get("active"), 5) === "1";
   const { auth, tenantId, userId } = await loadAccountSystem(systemId);
   assertAccountCan(auth, "account.doc.create");
-  const res = await setRecurringRuleActive(tenantId, systemId, id, active);
+  const res = await setRecurringRuleActive(tenantId, systemId, id, active, { canIssue: accountCan(auth, "account.doc.issue") }); // audit 1214 S-H1
   await writeAudit({
     tenantId,
     actorId: userId,
@@ -173,7 +173,7 @@ export async function runRecurringNowAction(formData: FormData) {
   const ruleId = trim(formData.get("id"), 40);
   const { auth, tenantId, userId } = await loadAccountSystem(systemId);
   assertAccountCan(auth, "account.doc.create");
-  const res = await runRecurringRules(new Date(), { tenantId, systemId, ruleId: ruleId || undefined });
+  const res = await runRecurringRules(new Date(), { tenantId, systemId, ruleId: ruleId || undefined, canIssue: accountCan(auth, "account.doc.issue") }); // audit 1214 S-H1
   await writeAudit({
     tenantId,
     actorId: userId,

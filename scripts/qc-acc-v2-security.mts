@@ -559,6 +559,26 @@ try {
     const expiredSubmit = await acc.issuePublicTaxInvoice(link.token, { name: "y", taxId: "0105561111115" });
     assert("S4 🔴 ลิงก์หมดอายุแล้ว ยิง action ตรงต้องไม่ผ่าน", !expiredSubmit.ok);
     await docSettings.saveDocSettings(A, { publicView: { enabled: true, expiryDays: 0 } } as never);
+
+    // audit 1214 S-M2 ▸ ต้นทางถูกยกเลิก: คำขอที่ค้างต้องยกเลิกตาม · ลิงก์ขอใหม่/ออกใบกำกับจากต้นทางนี้ไม่ได้ ◂
+    const pendingBefore = await prisma.accountDocument.findFirst({ where: { systemId: A.systemId, docType: "TAX_INVOICE", sourceDocId: rcpDoc.id, status: "DRAFT" }, select: { id: true } });
+    assert("S4m2.0 มีคำขอใบกำกับค้าง (ร่าง) จาก positive control ก่อนยกเลิก", !!pendingBefore);
+    const voidRcp = await acc.voidDocument(A.tenantId, A.systemId, rcpDoc.id, "ออกผิด ทดสอบ S-M2");
+    assert("S4m2.1 ยกเลิกใบเสร็จต้นทางได้", voidRcp.ok, voidRcp.ok ? "" : voidRcp.reason);
+    const reqAfter = pendingBefore ? await prisma.accountDocument.findUnique({ where: { id: pendingBefore.id }, select: { status: true } }) : null;
+    eq("S4m2.2 ยกเลิกต้นทาง ⇒ คำขอใบกำกับที่ค้างถูกยกเลิกตาม (CANCELLED)", reqAfter?.status, "CANCELLED");
+    eq("S4m2.3 ลิงก์ของต้นทางที่ยกเลิก → getPublicTaxContext = null", await acc.getPublicTaxContext(link.token), null);
+    const afterVoidSubmit = await acc.issuePublicTaxInvoice(link.token, { name: "บจก. ผู้ซื้อ QC", taxId: "0105561111115" });
+    assert("S4m2.4 🔴 ยิงขอใบกำกับตรงหลังต้นทางยกเลิก → ปฏิเสธ", !afterVoidSubmit.ok, JSON.stringify(afterVoidSubmit));
+    const liveTi = await prisma.accountDocument.count({ where: { systemId: A.systemId, docType: "TAX_INVOICE", sourceDocId: rcpDoc.id, status: { notIn: ["CANCELLED", "VOIDED"] } } });
+    eq("S4m2.5 ไม่มีคำขอ/ใบกำกับที่ยังมีผลจากต้นทางที่ยกเลิก", liveTi, 0);
+    if (pendingBefore) {
+      // ร่างที่หลุดรอด (เช่น ลูกค้ายิงคำขอพร้อมกับการยกเลิก) — ผู้อนุมัติกดออกต้องไม่ได้
+      await prisma.accountDocument.update({ where: { id: pendingBefore.id }, data: { status: "DRAFT", voidedAt: null, voidReason: null } });
+      const late = await acc.issueDocument(A.tenantId, A.systemId, pendingBefore.id);
+      assert("S4m2.6 🔴 กดออกร่างใบกำกับของต้นทางที่ยกเลิกแล้ว → ปฏิเสธ (ไม่ได้เลขที่)", !late.ok && /ยกเลิก/.test(late.reason), JSON.stringify(late));
+      await prisma.accountDocument.update({ where: { id: pendingBefore.id }, data: { status: "CANCELLED" } });
+    }
   }
 
   // เส้นทางสาธารณะต้องต่อ rate limit ไว้จริง (โครงสร้าง — ตัวจำกัดเองทดสอบที่ S11)

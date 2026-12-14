@@ -8,7 +8,7 @@ import type {
   AccountJournalType,
   AccountEntrySource,
 } from "@prisma/client";
-import { seedChartOfAccounts } from "./coa";
+import { seedChartOfAccounts, ledgerAdoptableForKey, ledgerKeyDefaults } from "./coa";
 import { accountNow } from "./clock";
 import { filedPeriodGuardInTx } from "./filed-guard";
 import { isLockedDate, lockedMessage } from "./policy";
@@ -839,7 +839,7 @@ export async function postDocument(
       "WHT_CERT",
       "GOODS_ISSUE",
       "GOODS_ISSUE_RETURN",
-      "GOODS_RECEIPT", // ACC T6.11 ▸ ลงที่ issueGoodsReceipt (Dr สินค้า / Cr 2150) ◂
+      "GOODS_RECEIPT", // ACC T6.11 ▸ ลงที่ issueGoodsReceipt (Dr สินค้า / Cr 2170) ◂
     ]);
     if (NO_GL.has(doc.docType)) return { skipped: true, reason: `docType ${doc.docType} ไม่โพสต์ GL` };
 
@@ -2806,7 +2806,8 @@ async function payrollKeyInTx(ctx: GlCtx, runId: string, event: "accrual" | "pay
 /**
  * Lazy ledgers + mappings of the 8 payroll keys in one book (dorm ensureTenantDepositLedgerInTx pattern) — call after ensureAccounting.
  * Per key: mapping exists ⇒ kept (owner's choice) · seeded/our ledger of that code (expected type · isSystem · not archived) ⇒ mapped ·
- * code free ⇒ ledger created (isSystem · OPERATING) then mapped · code held by the shop's own ledger ⇒ left unmapped (posting refuses MAPPING_MISSING).
+ * code free ⇒ ledger created (isSystem · OPERATING) then mapped · code held by the shop's own ledger, or by a ledger another key of a different
+ * meaning is mapped to (coa ledgerAdoptableForKey · audit 1214 M1) ⇒ left unmapped (posting refuses MAPPING_MISSING).
  * createMany skipDuplicates + re-read ⇒ concurrent callers end with one row each.
  */
 export async function ensurePayrollLedgersInTx(ctx: GlCtx, tx: Tx): Promise<{ mapped: string[]; created: string[]; unmapped: string[] }> {
@@ -2814,9 +2815,10 @@ export async function ensurePayrollLedgersInTx(ctx: GlCtx, tx: Tx): Promise<{ ma
   const have = new Set(
     (await tx.accountMapping.findMany({ where: { tenantId: ctx.tenantId, systemId: ctx.systemId, key: { in: PAYROLL_ACCOUNTS.map((a) => a.key) } }, select: { key: true } })).map((m) => m.key),
   );
+  const defaults = ledgerKeyDefaults(PAYROLL_ACCOUNTS); // audit 1214 M1 ▸ ห้ามยึดบัญชีของผังบัญชี/ร้านที่รหัสชนแต่ความหมายต่าง ◂
   for (const acc of PAYROLL_ACCOUNTS) {
     if (have.has(acc.key)) continue;
-    const read = () => tx.accountLedger.findFirst({ where: { tenantId: ctx.tenantId, systemId: ctx.systemId, code: acc.code }, select: { id: true, type: true, isSystem: true, archivedAt: true } });
+    const read = () => tx.accountLedger.findFirst({ where: { tenantId: ctx.tenantId, systemId: ctx.systemId, code: acc.code }, select: { id: true, name: true, type: true, isSystem: true, archivedAt: true } });
     let l = await read();
     if (!l) {
       const made = await tx.accountLedger.createMany({
@@ -2826,7 +2828,8 @@ export async function ensurePayrollLedgersInTx(ctx: GlCtx, tx: Tx): Promise<{ ma
       if (made.count === 1) out.created.push(acc.code);
       l = await read();
     }
-    if (l && l.type === acc.type && l.isSystem && !l.archivedAt) {
+    const maps = l ? await tx.accountMapping.findMany({ where: { systemId: ctx.systemId, accountId: l.id }, select: { key: true, accountId: true } }) : [];
+    if (l && ledgerAdoptableForKey(acc.key, { ...l, type: String(l.type) }, maps, defaults)) {
       await tx.accountMapping.createMany({ data: [{ tenantId: ctx.tenantId, systemId: ctx.systemId, key: acc.key, accountId: l.id }], skipDuplicates: true });
       have.add(acc.key);
       out.mapped.push(acc.key);

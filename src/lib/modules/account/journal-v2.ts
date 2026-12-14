@@ -628,9 +628,13 @@ export async function reverseJournalEntry(ctx: JournalCtx, entryId: string, reas
   const db = tenantDb(ctx);
   const e = await db.accountJournalEntry.findFirst({
     where: { id: entryId },
-    select: { id: true, status: true, docNo: true, date: true, refType: true },
+    select: { id: true, status: true, docNo: true, date: true, refType: true, source: true },
   });
   if (!e) return { ok: false, reason: "ไม่พบใบสำคัญนี้" };
+  // audit 1214 S-M1 ▸ ใบที่ระบบลงให้ (เอกสาร · การรับ/จ่ายเงิน · POS · ค่าเสื่อม ฯลฯ) ผูกกับแถวต้นทาง — กลับที่สมุดอย่างเดียว
+  //   = เอกสารยังออก/ยังรับเงินอยู่แต่ GL หายไป ⇒ ต้องยกเลิกที่ต้นทาง (ยกเลิกเอกสาร/ยกเลิกการชำระ) ซึ่งกลับใบสำคัญให้เอง ◂
+  if (e.source !== "MANUAL")
+    return { ok: false, reason: `${e.docNo} เป็นใบสำคัญที่ระบบลงให้จากเอกสารหรือการรับ/จ่ายเงิน — กลับรายการที่สมุดรายวันไม่ได้ ให้ยกเลิกที่ต้นทาง (ยกเลิกเอกสารหรือยกเลิกการชำระ) ระบบจะกลับใบสำคัญให้เอง` };
   // HR H3.7 ▸ fix r1 F3 (มติผู้คุมงาน — แบบเดียวกับหอพักด้านล่าง): ใบสำคัญที่ระบบเงินเดือนลง (ตั้งค้างจ่าย/จ่าย/กลับรายการ · JV รุ่น 1 ที่มีคีย์รอบ) กลับที่สมุดรายวันไม่ได้ — ถอยที่หน้าเงินเดือน (กลับรายการรอบจ่าย) ◂
   if (e.refType === "hr-payroll" || (e.refType === "AccountManualJV" && ((await db.accountJournalEntry.findFirst({ where: { id: e.id }, select: { idempotencyKey: true } }))?.idempotencyKey ?? "").includes("#HR_PAYROLL_V1:"))) return { ok: false, reason: `${e.docNo} เป็นรายการบัญชีเงินเดือนที่ระบบเงินเดือนลงไว้ — กลับรายการที่สมุดรายวันไม่ได้ ให้กลับรายการรอบจ่ายที่หน้าเงินเดือน (HR › เงินเดือน) เพื่อให้รอบจ่ายกับบัญชีตรงกัน` }; // HR H3.7 ◂
   if (e.status === "REVERSED") return { ok: false, reason: `${e.docNo} ถูกกลับรายการไปแล้ว` };

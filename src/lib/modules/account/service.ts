@@ -2612,6 +2612,14 @@ export async function issueDocumentInTx(
       // SVC D.3 ▸ (T7) ใบกำกับจากใบแจ้งหนี้หอ (source DORM) ที่มาจากรอบบิล/มีรายการยกเว้น-ไม่มี VAT ⇒ ปฏิเสธ
       //   (ทางแปลงทั่วไปออกใบกำกับยอดเต็มรวมค่าห้องยกเว้น) — ใบกำกับของหอออกได้ทางเดียว = ใบกำกับเฉพาะส่วน VAT ของหอ ◂
       if (doc.docType === "TAX_INVOICE" && doc.sourceDocId) await dormTaxSourceGuardInTx(tx, systemId, doc.sourceDocId);
+      // audit 1214 S-M2 ▸ ใบกำกับจากต้นทางที่ยกเลิกแล้ว (คำขอผ่านลิงก์ /r/ ที่ค้างอยู่ หรือร่างที่แปลงไว้ก่อนยกเลิก) ออกไม่ได้ —
+      //   ล็อกแถวต้นทางก่อนอ่านสถานะ (ยกเลิกพร้อมกัน = รอเรา หรือเราเห็นว่ายกเลิกแล้ว · ชนล็อกกัน = Postgres ตัดหนึ่งฝั่ง ไม่มีใบหลุด) ◂
+      if (doc.docType === "TAX_INVOICE" && doc.sourceDocId) {
+        await lockDocumentRow(tx, tenantId, systemId, doc.sourceDocId);
+        const src = await tx.accountDocument.findFirst({ where: { id: doc.sourceDocId, systemId }, select: { status: true, docNo: true } });
+        if (src && (src.status === "VOIDED" || src.status === "CANCELLED"))
+          throw new Error(`เอกสารต้นทาง ${src.docNo ?? ""} ถูกยกเลิกแล้ว — ออกใบกำกับภาษีจากเอกสารนี้ไม่ได้`.replace("  ", " "));
+      }
 
       // ── CN/DN (F4, tax-M3, WO 1.6): สาเหตุไม่ครบ = คำเตือน ADJUST_NOTE_REASON_MISSING (T0.4 · ด่านบน) · อ้างอิงเอกสารเดิมเป็นทางเลือก (§5.2 J
       //    "ไม่อ้างอิงเอกสารเดิม") · CN cap ≤ คงเหลือของเอกสารเดิม **เฉพาะเมื่อมีการอ้างอิง** (ไม่อ้างอิง = ไม่มีเพดาน)
@@ -5114,6 +5122,11 @@ export async function voidDocument(
         await rederiveInvoiceStatusInTx(tx, tenantId, systemId, doc.sourceDocId);
         await syncGroupHeadsOfDocsInTx(tx, tenantId, systemId, await creditNoteGroupChildIdsInTx(tx, systemId, doc.sourceDocId)); // round 11 · R10-10
       }
+      // audit 1214 S-M2 ▸ คำขอใบกำกับที่ยังเป็นร่าง (ลูกค้าขอผ่านลิงก์ /r/ หรือแปลงค้างไว้) ของต้นทางที่ยกเลิก ⇒ ยกเลิกตาม (ไม่ค้างให้กดออกทีหลัง) ◂
+      await tx.accountDocument.updateMany({
+        where: { tenantId, systemId, docType: "TAX_INVOICE", sourceDocId: id, status: "DRAFT" },
+        data: { status: "CANCELLED", voidedAt: new Date(), voidReason: `ยกเลิกตามเอกสารต้นทาง ${doc.docNo ?? ""}${reason ? ` — ${reason}` : ""}`.replace("  ", " ").trim() },
+      });
       // WO C4: "ยกเลิกเอกสาร" ออก webhook — ใน tx เดียวกับ reversal (ยกเลิกล้ม = ไม่มี event หลอก)
       await emitDocumentVoided(tx, { tenantId, systemId }, {
         id,
@@ -5387,6 +5400,8 @@ export async function getPublicTaxContext(token: string): Promise<{
   });
   if (!doc) return null;
   if (!PUBLIC_TAX_SOURCE.includes(doc.docType)) return null;
+  // audit 1214 S-M2 ▸ ต้นทางยกเลิก/ยังเป็นร่าง = ลิงก์ใช้ไม่ได้ (ไม่มีฟอร์มขอใบกำกับ ไม่มีปุ่มจ่าย) ◂
+  if (doc.status === "VOIDED" || doc.status === "CANCELLED" || doc.status === "DRAFT") return null;
   const settings = await getSettings(doc.tenantId, doc.systemId);
   const pub = settings.doc.publicView;
   // ปิดลิงก์สาธารณะทั้งระบบ = ปฏิบัติเหมือน token ไม่ถูกต้อง (ไม่บอกใบ้ว่ามีเอกสารอยู่จริง)
@@ -5467,6 +5482,9 @@ export async function issuePublicTaxInvoice(
     if (!source) return { ok: false, reason: "ลิงก์ไม่ถูกต้องหรือหมดอายุ" };
     if (!PUBLIC_TAX_SOURCE.includes(source.docType))
       return { ok: false, reason: "เอกสารนี้ขอใบกำกับไม่ได้" };
+    // audit 1214 S-M2 ▸ ด่านเดียวกับ getPublicTaxContext (ยิง action ตรงด้วย token เก่าก็ไม่ผ่าน) ◂
+    if (source.status === "VOIDED" || source.status === "CANCELLED" || source.status === "DRAFT")
+      return { ok: false, reason: "ลิงก์ไม่ถูกต้องหรือหมดอายุ" };
     // SVC D.3 ▸ (T9 ข) ใบแจ้งหนี้หอ (รอบบิล/มีรายการยกเว้น) ขอใบกำกับผ่านลิงก์ไม่ได้ — ร่างคำขอจะขวางใบกำกับเฉพาะส่วน VAT ของหอ ◂
     if (dormTaxSourceBlocked(source)) return { ok: false, reason: "ใบแจ้งหนี้ค่าเช่าหอพักขอใบกำกับภาษีผ่านลิงก์นี้ไม่ได้ — ใบกำกับภาษี (เฉพาะรายการที่มี VAT) ออกให้พร้อมบิลแล้ว ติดต่อผู้ดูแลหอ" };
     const { tenantId, systemId } = source;
@@ -7626,12 +7644,22 @@ async function assertRuleContact(tenantId: string, systemId: string, contactId: 
   return c?.id ?? null;
 }
 
+/**
+ * audit 1214 S-H1 — ใครเป็นผู้สั่ง: หน้าจอ/REST ต้องส่ง `{ canIssue: สิทธิ์ account.doc.issue ของผู้เรียก }` เสมอ
+ * ("system" = สคริปต์ seed/ทดสอบเท่านั้น) · กฎที่ "ออกอัตโนมัติ" ทำให้ระบบออกเอกสารแทนคนตั้ง ⇒ ตั้ง/แก้/เปิดใช้กฎแบบนั้นต้องมีสิทธิ์ออกเอกสาร
+ */
+export type RecurringIssuer = { canIssue: boolean } | "system";
+export const RECURRING_NEEDS_ISSUE_TEXT = "กฎนี้ออกเอกสารให้อัตโนมัติ — ต้องมีสิทธิ์ออกเอกสารจึงตั้ง แก้ หรือเปิดใช้ได้ (ปิด \"ออกอัตโนมัติ\" เพื่อบันทึกเป็นกฎที่สร้างร่างอย่างเดียว)";
+const issuerMayAutoIssue = (who: RecurringIssuer) => who === "system" || who.canIssue === true;
+
 export async function createRecurringRule(
   tenantId: string,
   systemId: string,
   input: RecurringRuleInput,
   createdByUserId: string | null,
+  issuer: RecurringIssuer = "system",
 ): Promise<{ ok: true; id: string } | { ok: false; reason: string }> {
+  if (input.autoApprove && !issuerMayAutoIssue(issuer)) return { ok: false, reason: RECURRING_NEEDS_ISSUE_TEXT };
   if (!isRecurringDocType(input.docType)) return { ok: false, reason: "ชนิดเอกสารนี้ตั้งเป็นเอกสารประจำไม่ได้" };
   if (input.template.lines.length === 0) return { ok: false, reason: "ต้องมีรายการอย่างน้อย 1 รายการ" };
   const contactId = await assertRuleContact(tenantId, systemId, input.contactId);
@@ -7671,7 +7699,9 @@ export async function updateRecurringRule(
   systemId: string,
   id: string,
   input: RecurringRuleInput,
+  issuer: RecurringIssuer = "system",
 ): Promise<{ ok: true } | { ok: false; reason: string }> {
+  if (input.autoApprove && !issuerMayAutoIssue(issuer)) return { ok: false, reason: RECURRING_NEEDS_ISSUE_TEXT }; // S-H1
   const cur = await prisma.accountRecurringRule.findFirst({
     where: { id, tenantId, systemId },
     select: { id: true, nextRunAt: true, frequency: true, dayOfMonth: true, weekday: true, startDate: true },
@@ -7722,11 +7752,17 @@ export async function setRecurringRuleActive(
   systemId: string,
   id: string,
   active: boolean,
+  issuer: RecurringIssuer = "system",
 ): Promise<{ ok: true } | { ok: false; reason: string }> {
+  // S-H1 ▸ หยุดกฎได้เสมอ · เปิดใช้กฎที่ออกอัตโนมัติ = สั่งให้ระบบออกเอกสาร ⇒ ต้องมีสิทธิ์ออก (ตรวจในคำสั่งเดียวกับที่เขียน กันแข่งกับการแก้กฎ) ◂
   const res = await prisma.accountRecurringRule.updateMany({
-    where: { id, tenantId, systemId },
+    where: { id, tenantId, systemId, ...(active && !issuerMayAutoIssue(issuer) ? { autoApprove: false } : {}) },
     data: { active },
   });
+  if (res.count === 0 && active && !issuerMayAutoIssue(issuer)) {
+    const exists = await prisma.accountRecurringRule.count({ where: { id, tenantId, systemId } });
+    if (exists > 0) return { ok: false, reason: RECURRING_NEEDS_ISSUE_TEXT };
+  }
   return res.count > 0 ? { ok: true } : { ok: false, reason: "ไม่พบเอกสารประจำนี้" };
 }
 
@@ -7889,7 +7925,8 @@ const MAX_LEAD_DAYS = 60;
  */
 export async function runRecurringRules(
   now: Date = new Date(),
-  opts?: { tenantId: string; systemId: string; ruleId?: string },
+  /** canIssue (audit 1214 S-H1): ผู้กด "สร้างตอนนี้" ไม่มีสิทธิ์ออกเอกสาร ⇒ กฎ autoApprove ได้แค่ร่าง · ไม่ส่ง = cron/ระบบ (สิทธิ์ตรวจตอนตั้งกฎแล้ว) */
+  opts?: { tenantId: string; systemId: string; ruleId?: string; canIssue?: boolean },
   sweepOpts: { pageSize?: number } = {},
 ): Promise<RecurringRunSummary> {
   const horizon = new Date(now.getTime() + MAX_LEAD_DAYS * REC_DAY_MS);
@@ -7931,7 +7968,7 @@ export async function runRecurringRules(
 
     summary.processed += 1;
     try {
-      const res = await generateOneRecurringDocument(rule, now);
+      const res = await generateOneRecurringDocument(opts?.canIssue === false ? { ...rule, autoApprove: false } : rule, now);
       if (res === "skipped") summary.skipped += 1;
       else {
         summary.created += 1;

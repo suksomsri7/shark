@@ -469,6 +469,46 @@ try {
   const crossDocs = await prisma.accountDocument.count({ where: { tenantId, systemId: otherSystemId } });
   eq("P3.39 ไม่มีเอกสารรั่วไปอีกระบบ", crossDocs, 0);
 
+  // ═════════ P9 — audit 1214 S-H1: ออกเอกสารอัตโนมัติต้องมีสิทธิ์ "ออกเอกสาร" (doc.create อย่างเดียวไม่พอ) ═════════
+  console.log("\nP9 ออกอัตโนมัติต้องมีสิทธิ์ออกเอกสาร (audit 1214 S-H1):");
+  {
+    const createOnly = { canIssue: false } as const;
+    const issuer = { canIssue: true } as const;
+    const autoRule = { ...baseRule, name: "ออกอัตโนมัติ (S-H1)", startDate: d("2026-06-01"), dayOfMonth: 1, autoApprove: true };
+    const h1 = await acc.createRecurringRule(tenantId, systemId, autoRule, staff.id, createOnly);
+    assert("P9.1 สิทธิ์สร้างอย่างเดียว: สร้างกฎออกอัตโนมัติไม่ได้ (เหตุผลไทยบอกสิทธิ์ที่ขาด)", !h1.ok && h1.reason.includes("สิทธิ์ออกเอกสาร"), h1.ok ? "สร้างได้" : h1.reason);
+    const h2 = await acc.createRecurringRule(tenantId, systemId, { ...autoRule, autoApprove: false, active: false }, staff.id, createOnly);
+    assert("P9.2 สิทธิ์สร้างอย่างเดียว: สร้างกฎแบบร่าง (ไม่ออกอัตโนมัติ) ได้ตามปกติ", h2.ok, h2.ok ? "" : h2.reason);
+    const h2Id = h2.ok ? h2.id : "";
+    const h3 = await acc.updateRecurringRule(tenantId, systemId, h2Id, { ...autoRule, active: false }, createOnly);
+    assert("P9.3 สิทธิ์สร้างอย่างเดียว: แก้กฎให้ออกอัตโนมัติไม่ได้", !h3.ok, h3.ok ? "แก้ได้" : "");
+    eq("P9.4 กฎยังไม่ออกอัตโนมัติหลังถูกปฏิเสธ", (await acc.getRecurringRule(tenantId, systemId, h2Id))?.autoApprove, false);
+    const h4 = await acc.updateRecurringRule(tenantId, systemId, h2Id, { ...autoRule, active: false }, issuer);
+    assert("P9.5 ผู้มีสิทธิ์ออกเอกสาร: ตั้งออกอัตโนมัติได้", h4.ok, h4.ok ? "" : h4.reason);
+    const h5 = await acc.updateRecurringRule(tenantId, systemId, h2Id, { ...autoRule, name: "แก้ยอดโดยพนักงาน", active: false }, createOnly);
+    assert("P9.6 สิทธิ์สร้างอย่างเดียว: แก้เนื้อหากฎที่ออกอัตโนมัติไม่ได้ (เนื้อหาจะถูกออกเป็นเอกสารจริง)", !h5.ok, h5.ok ? "แก้ได้" : "");
+    const h6 = await acc.setRecurringRuleActive(tenantId, systemId, h2Id, true, createOnly);
+    assert("P9.7 สิทธิ์สร้างอย่างเดียว: เปิดใช้กฎที่ออกอัตโนมัติไม่ได้", !h6.ok, h6.ok ? "เปิดได้" : "");
+    eq("P9.8 กฎยังปิดอยู่", (await acc.getRecurringRule(tenantId, systemId, h2Id))?.active, false);
+    const h7 = await acc.setRecurringRuleActive(tenantId, systemId, h2Id, true, issuer);
+    assert("P9.9 ผู้มีสิทธิ์ออกเอกสาร: เปิดใช้ได้", h7.ok);
+    const runNoIssue = await acc.runRecurringRules(now, { tenantId, systemId, ruleId: h2Id, canIssue: false });
+    eq("P9.10 สั่ง 'สร้างตอนนี้' โดยคนที่ไม่มีสิทธิ์ออก: ได้ร่าง 1 ใบ ไม่ออกเลข", JSON.stringify([runNoIssue.created, runNoIssue.issued]), "[1,0]");
+    const rowH = await prisma.accountRecurringRun.findFirst({ where: { ruleId: h2Id } });
+    const docH = rowH ? await prisma.accountDocument.findUnique({ where: { id: rowH.documentId }, select: { status: true, docNo: true } }) : null;
+    eq("P9.11 เอกสารคงเป็นร่าง ไม่มีเลขที่", JSON.stringify([docH?.status, docH?.docNo ?? null]), '["DRAFT",null]');
+    const h8 = await acc.setRecurringRuleActive(tenantId, systemId, h2Id, false, createOnly);
+    assert("P9.12 สิทธิ์สร้างอย่างเดียว: หยุดกฎได้เสมอ (ลดผล ไม่เพิ่มผล)", h8.ok);
+    const actSrc = readFileSync(join(process.cwd(), "src/lib/modules/account/recurring-actions.ts"), "utf8");
+    const opSrc = readFileSync(join(process.cwd(), "src/lib/modules/account/api/ops/documents-write.ts"), "utf8");
+    const callsOk = (src: string) => {
+      const calls = [...src.matchAll(/(?:createRecurringRule|updateRecurringRule|setRecurringRuleActive)\(tenantId[^;]*;/g)].map((m) => m[0]);
+      return calls.length === 3 && calls.every((c) => /canIssue|issuerOf\(/.test(c));
+    };
+    assert("P9.13 หน้าจอ + REST ส่งสิทธิ์ออกเอกสารของผู้เรียกทุกจุดที่สร้าง/แก้/เปิดกฎ", callsOk(actSrc) && callsOk(opSrc));
+    assert("P9.14 'สร้างตอนนี้' (หน้าจอ + REST) ส่ง canIssue ของผู้เรียกให้ตัวสร้าง", /runRecurringRules\([^;]*canIssue/.test(actSrc) && /runRecurringRules\([^;]*canIssue/.test(opSrc));
+  }
+
   // ═════════ P4 — ตัวเตือนรายวัน ═════════
   console.log("\nP4 ตัวเตือนอัตโนมัติรายวัน:");
   const today = acc.bkkTodayUtcMidnight(now);

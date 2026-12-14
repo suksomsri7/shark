@@ -1,16 +1,16 @@
-// QC ACC T6.11 — ใบรับสินค้า (GR) ต่อใบสั่งซื้อและคลัง: รับบางส่วน · รับเกิน (คำเตือน + ค่าเผื่อ) · รับเข้าคลัง · บัญชี 1200/2150 · ยกเลิก · ใบซื้อจาก GR · จับคู่ 3 ทาง
+// QC ACC T6.11 — ใบรับสินค้า (GR) ต่อใบสั่งซื้อและคลัง: รับบางส่วน · รับเกิน (คำเตือน + ค่าเผื่อ) · รับเข้าคลัง · บัญชี 1200/2170 · ยกเลิก · ใบซื้อจาก GR · จับคู่ 3 ทาง
 // design note ledger/wo-notes/T6.11.md · ฟิกซ์เจอร์ของตัวเอง (ร้าน "QC T6.11 รับสินค้า" สร้าง/ลบเอง · KEEP=1 = เก็บไว้)
 // รัน: bash scripts/iso.sh bash scripts/with-gate-lock.sh pnpm exec tsx scripts/qc-acc-v2-goods-receipt.mts
 //
 // เฉลยมือ (สตางค์ · VAT 7% แยกนอก):
 //   PO: A (ผูกคลัง) 10 × 10,000 · B (ไม่ผูกคลัง) 5 × 2,000 · S (บริการ) 1 × 50,000 ⇒ ฐาน 160,000 · VAT 11,200 · รวม 171,200
-//   GR1: A 6 + B 5 ⇒ มูลค่า 60,000 + 10,000 = 70,000 · คลัง A +6 · B qtyOnHand 5 · JV Dr 1200 70,000 / Cr 2150 70,000 · ไม่มีภาษีซื้อ
+//   GR1: A 6 + B 5 ⇒ มูลค่า 60,000 + 10,000 = 70,000 · คลัง A +6 · B qtyOnHand 5 · JV Dr 1200 70,000 / Cr 2170 70,000 · ไม่มีภาษีซื้อ
 //   GR2: A 6 (รวม 12 > 10) ⇒ GR_OVER_RECEIPT ต้องยืนยัน · ตั้งค่าเผื่อ 20% (เพดาน 12) ⇒ ออกได้ไม่ต้องยืนยัน · JV 60,000 · คลัง A = 12
 //        ยกเลิก GR2 ⇒ คลัง A = 6 · JV สุทธิ 0 · รับแล้ว A = 6
 //   GR3: A 4 ⇒ 40,000 · คลัง A = 10
-//   ใบซื้อจาก GR1: A 6 × 10,000 · B 5 × 2,000 ลงบัญชี 2150 · ฐาน 70,000 VAT 4,900 รวม 74,900 · GR_UNDER_RECEIPT (S ค้าง)
+//   ใบซื้อจาก GR1: A 6 × 10,000 · B 5 × 2,000 ลงบัญชี 2170 · ฐาน 70,000 VAT 4,900 รวม 74,900 · GR_UNDER_RECEIPT (S ค้าง)
 //     แก้ตามใบแจ้งหนี้: A ราคา 10,500 (+5%) · B จำนวน 4 ⇒ THREE_WAY_PRICE_MISMATCH + THREE_WAY_QTY_MISMATCH (ต้องยืนยัน)
-//     ออกแล้ว: Dr 2150 63,000 + 8,000 = 71,000 · Dr 1150 4,970 · Cr 2100 75,970 · ยอด 2150 คงเหลือ Cr 70,000 + 40,000 − 71,000 = 39,000
+//     ออกแล้ว: Dr 2170 63,000 + 8,000 = 71,000 · Dr 1150 4,970 · Cr 2100 75,970 · ยอด 2170 คงเหลือ Cr 70,000 + 40,000 − 71,000 = 39,000
 import { loadLegacyQcEnv } from "./qc-env-guard.mjs";
 loadLegacyQcEnv("qc-acc-v2-goods-receipt");
 
@@ -109,7 +109,7 @@ try {
   const i1 = await GR.issueGoodsReceipt(ctx, g1.id, { actorId: owner.id });
   const j1 = await jv("AccountDocument", g1.id);
   chk("G1.2", "ออก GR1: เลขที่ขึ้นต้น GR · สถานะรับแล้ว · มูลค่ารับเข้า 70000", i1.ok && /^GR/.test(i1.docNo) && i1.stockValue === 70000 && (await prisma.accountDocument.findUnique({ where: { id: g1.id } })).status === "RECEIVED", "GR…", i1);
-  chk("G1.3", "บัญชี: Dr 1200 70000 / Cr 2150 70000 · ไม่มีภาษีซื้อ (1150/1155)", j1["1200"]?.dr === 70000 && j1["2150"]?.cr === 70000 && !j1["1150"] && !j1["1155"], "1200/2150", j1);
+  chk("G1.3", "บัญชี: Dr 1200 70000 / Cr 2170 70000 · ไม่มีภาษีซื้อ (1150/1155)", j1["1200"]?.dr === 70000 && j1["2170"]?.cr === 70000 && !j1["1150"] && !j1["1155"], "1200/2170", j1);
   const bQty = Number((await prisma.accountProduct.findUnique({ where: { id: B.id } })).qtyOnHand);
   const mvN = await prisma.invMovement.count({ where: { tenantId: tid, refId: g1.id } });
   chk("G1.4", "คลัง: A onHand 6 (มี InvMovement อ้าง GR) · B qtyOnHand 5 · บริการไม่แตะ", (await onHand()) === 6 && bQty === 5 && mvN === 1, "6/5/1", [await onHand(), bQty, mvN]);
@@ -142,7 +142,7 @@ try {
   const cv = await GR.convertGoodsReceipt(ctx, g1.id, owner.id);
   const pd = await prisma.accountDocument.findUnique({ where: { id: cv.id }, include: { lines: { orderBy: { sortOrder: "asc" } } } });
   const grni = await gl.resolveMapping(ctx, "GOODS_RECEIVED_NOT_INVOICED");
-  chk("G4.1", "ใบซื้อร่างจาก GR1: A 6 × 10000 · B 5 × 2000 ลงบัญชี 2150 · ฐาน 70000 · VAT 4900 · รวม 74900 · คำเตือน GR_UNDER_RECEIPT (บริการค้างรับ)", cv.ok && pd.docType === "PURCHASE" && pd.lines.every((l: Any) => l.accountId === grni) && pd.subTotal === 70000 && pd.vatAmount === 4900 && pd.grandTotal === 74900 && cv.warnings[0]?.code === "GR_UNDER_RECEIPT", 74900, [cv.warnings, pd?.grandTotal]);
+  chk("G4.1", "ใบซื้อร่างจาก GR1: A 6 × 10000 · B 5 × 2000 ลงบัญชี 2170 · ฐาน 70000 · VAT 4900 · รวม 74900 · คำเตือน GR_UNDER_RECEIPT (บริการค้างรับ)", cv.ok && pd.docType === "PURCHASE" && pd.lines.every((l: Any) => l.accountId === grni) && pd.subTotal === 70000 && pd.vatAmount === 4900 && pd.grandTotal === 74900 && cv.warnings[0]?.code === "GR_UNDER_RECEIPT", 74900, [cv.warnings, pd?.grandTotal]);
   const cvDup = await GR.convertGoodsReceipt(ctx, g1.id, owner.id);
   chk("G4.2", "GR เดียวทำใบซื้อซ้ำไม่ได้", !cvDup.ok && /มีใบซื้อแล้ว/.test(cvDup.reason), "fail", cvDup);
   const up = await exp.updateExpenseDoc(tid, SYS, cv.id, { lines: [{ description: "สินค้า A", qty: 6, unitPrice: 10_500, vatRateBp: 700, productId: A.id, accountId: grni }, { description: "สินค้า B", qty: 4, unitPrice: 2_000, vatRateBp: 700, productId: B.id, accountId: grni }] });
@@ -157,9 +157,9 @@ try {
   chk("G4.5", "ออกใบซื้อโดยไม่ยืนยัน = ต้องยืนยันคำเตือนจับคู่ 3 ทาง (ไม่บล็อกถาวร)", !is1.ok && /THREE_WAY/.test(JSON.stringify(is1)), "ack", is1);
   const is2 = await exp.issueExpenseDoc(tid, SYS, cv.id, { ack: { codes: ["THREE_WAY_PRICE_MISMATCH", "THREE_WAY_QTY_MISMATCH"], actorId: owner.id, via: "qc" } });
   const jp = await jv("AccountDocument", cv.id);
-  chk("G4.6", "ยืนยันแล้วออก: Dr 2150 71000 · Dr 1150 4970 · Cr 2100 75970 (ภาษีซื้อตามใบซื้อ ไม่ใช่ GR)", is2.ok && jp["2150"]?.dr === 71000 && jp["1150"]?.dr === 4970 && jp["2100"]?.cr === 75970, "71000/4970/75970", [is2, jp]);
+  chk("G4.6", "ยืนยันแล้วออก: Dr 2170 71000 · Dr 1150 4970 · Cr 2100 75970 (ภาษีซื้อตามใบซื้อ ไม่ใช่ GR)", is2.ok && jp["2170"]?.dr === 71000 && jp["1150"]?.dr === 4970 && jp["2100"]?.cr === 75970, "71000/4970/75970", [is2, jp]);
   const bal = await prisma.accountJournalLine.aggregate({ where: { systemId: SYS, accountId: grni }, _sum: { debit: true, credit: true } });
-  chk("G4.7", "ยอด 2150 คงเหลือ Cr 39000 (GR1 70000 + GR3 40000 − ใบซื้อ 71000 · GR2 กลับรายการแล้ว)", (bal._sum.credit ?? 0) - (bal._sum.debit ?? 0) === 39000, 39000, bal._sum);
+  chk("G4.7", "ยอด 2170 คงเหลือ Cr 39000 (GR1 70000 + GR3 40000 − ใบซื้อ 71000 · GR2 กลับรายการแล้ว)", (bal._sum.credit ?? 0) - (bal._sum.debit ?? 0) === 39000, 39000, bal._sum);
   const v1 = await GR.voidGoodsReceipt(ctx, g1.id, "ผิด", owner.id);
   chk("G4.8", "GR ที่ทำใบซื้อแล้ว ยกเลิกไม่ได้ (ยกเลิกใบซื้อก่อน)", !v1.ok && /ใบซื้อ/.test(v1.reason), "fail", v1);
 

@@ -10,17 +10,17 @@
 //   B2 ยกเว้นล้วน: ข้าวสาร 10,000 (สินค้า POS vatRateBp −1 → ชนิดมาจากสินค้า) → VAT 0 · ยกเว้น 10,000 · ใบไม่มีแถว "VAT 7%"
 //   B3 ผสม + ส่วนลดท้ายบิล 3,140: A มาตรฐาน 21,400 · B ยกเว้น 10,000 · C เก็บแทน 5,000 (ลดไม่ได้)
 //        เกลี่ย 3,140 ตาม 21,400:10,000 → A 2,140 · B 1,000 · C 0 ⇒ net A 19,260 · B 9,000 · C 5,000 · ยอดบิล 33,260
-//        VAT = 19,260 → ฐาน 18,000 VAT 1,260 · JV: Dr เงินสด 33,260 / Cr รายได้ 27,000 · Cr 2200 1,260 · Cr 2120 เก็บแทน 5,000
+//        VAT = 19,260 → ฐาน 18,000 VAT 1,260 · JV: Dr เงินสด 33,260 / Cr รายได้ 27,000 · Cr 2200 1,260 · Cr 2160 เก็บแทน 5,000
 //        เอกสาร ABB = มูลค่าขาย 28,260 (ไม่มีบรรทัดเก็บแทน) · บรรทัด A อัตรา 7% · B ยกเว้น
 //   B4 0%: มาตรฐาน 10,700 + 0% 20,000 → VAT 700 · 0% 20,000 → ภายหลังขอใบกำกับเต็มรูป (supersede) → TAX_INVOICE บรรทัด 7%/0% VAT 700
 //   B5 เศษสตางค์: มาตรฐาน 3,330 + ยกเว้น 6,670 ส่วนลด 100 → เกลี่ย 33.3/66.7 → 33 / 67 ⇒ net 3,297 / 6,603 (Σ 9,900) · VAT(3,297) = 216
-//   B6 = รูปเดียวกับ B3 → ยกเลิกบิล (void) ⇒ JV กลับทั้งก้อน (2120 สุทธิ 0)
+//   B6 = รูปเดียวกับ B3 → ยกเลิกบิล (void) ⇒ JV กลับทั้งก้อน (2160 สุทธิ 0)
 //   R1 คืนบรรทัด A ของ B3 (19,260) → VAT ใบคืน 1,260 · ใบลดหนี้ ฐาน −18,000 VAT −1,260
-//   R2 คืนบรรทัด C ของ B3 (เก็บแทน 5,000) → VAT 0 · JV Dr 2120 5,000 / Cr เงินสด · ไม่มีใบลดหนี้ (ไม่มีมูลค่าขาย)
+//   R2 คืนบรรทัด C ของ B3 (เก็บแทน 5,000) → VAT 0 · JV Dr 2160 5,000 / Cr เงินสด · ไม่มีใบลดหนี้ (ไม่มีมูลค่าขาย)
 //   เดือนนี้ (รายงานภาษีขาย T1.1 · ภ.พ.30 T1.3):
 //     7%:   15,000 + 18,000 + 10,000 + 3,081 − 18,000 = 28,081 · VAT 1,050 + 1,260 + 700 + 216 − 1,260 = 1,966 (= GL 2200)
 //     0%:   20,000 · ยกเว้น: 10,000 + 9,000 + 6,603 = 25,603 · เก็บแทน ไม่อยู่ในรายงานใด
-//     บัญชี 2120 เดือนนี้: B3 +5,000 · B6 +5,000 −5,000 (void) · R2 −5,000 ⇒ เครดิตสุทธิ 0 · ยอดเคลื่อนไหว Cr 10,000 / Dr 10,000
+//     บัญชี 2160 เดือนนี้: B3 +5,000 · B6 +5,000 −5,000 (void) · R2 −5,000 ⇒ เครดิตสุทธิ 0 · ยอดเคลื่อนไหว Cr 10,000 / Dr 10,000
 import { loadLegacyQcEnv } from "./qc-env-guard.mjs";
 loadLegacyQcEnv("qc-acc-v2-posvat");
 
@@ -142,9 +142,9 @@ try {
   await devMod.registerDevice(pctx, ownerActor, { name: "เครื่องหน้าร้าน", deviceCode: DEV });
   await shiftMod.openShift({ ...pctx, deviceId: DEV }, ownerActor, { deviceId: DEV, deviceLabel: "เครื่องหน้าร้าน", floatSatang: 0 });
   const shiftId = (await prisma.posShift.findFirst({ where: { tenantId: tid, deviceId: DEV, status: "OPEN" } }))?.id;
-  const ledger2120 = await prisma.accountLedger.findFirst({ where: { systemId: SYS, code: "2120" }, select: { id: true, type: true, name: true } });
-  const map2120 = await prisma.accountMapping.findFirst({ where: { systemId: SYS, key: "COLLECTED_ON_BEHALF" }, select: { accountId: true } });
-  chk("P1.1", "ผังมีบัญชี 2120 เงินรับแทน (หนี้สิน) + mapping COLLECTED_ON_BEHALF ชี้บัญชีนั้น", ledger2120?.type === "LIABILITY" && map2120?.accountId === ledger2120?.id, "2120/LIABILITY", [ledger2120, map2120]);
+  const ledger2160 = await prisma.accountLedger.findFirst({ where: { systemId: SYS, code: "2160" }, select: { id: true, type: true, name: true } });
+  const map2160 = await prisma.accountMapping.findFirst({ where: { systemId: SYS, key: "COLLECTED_ON_BEHALF" }, select: { accountId: true } });
+  chk("P1.1", "ผังมีบัญชี 2160 เงินรับแทน (หนี้สิน) + mapping COLLECTED_ON_BEHALF ชี้บัญชีนั้น", ledger2160?.type === "LIABILITY" && map2160?.accountId === ledger2160?.id, "2160/LIABILITY", [ledger2160, map2160]);
 
   // สินค้า POS: ข้าวสาร (ยกเว้น ผ่านช่องเดิม vatRateBp −1) · ค่าเข้าอุทยาน (เก็บแทน — ต้องกดยืนยันคำเตือน)
   const cctx = { tenantId: tid, systemId: posSys.id, actorUserId: owner.id };
@@ -228,7 +228,7 @@ try {
   };
   eq("P4.1", "B1 JV เดิม: Cr 4000 15,000 · 2200 1,050 · Dr 1000 16,050", await jvOf("B1"), { "1000": -16_050, "4000": 15_000, "2200": 1_050 });
   eq("P4.2", "B2 JV: ไม่มีบรรทัด 2200 · รายได้ 10,000", await jvOf("B2"), { "1000": -10_000, "4000": 10_000 });
-  eq("P4.3", "B3 JV: Cr รายได้ 27,000 · 2200 1,260 · 2120 เก็บแทน 5,000 (ไม่ใช่รายได้)", await jvOf("B3"), { "1000": -33_260, "4000": 27_000, "2200": 1_260, "2120": 5_000 });
+  eq("P4.3", "B3 JV: Cr รายได้ 27,000 · 2200 1,260 · 2160 เก็บแทน 5,000 (ไม่ใช่รายได้)", await jvOf("B3"), { "1000": -33_260, "4000": 27_000, "2200": 1_260, "2160": 5_000 });
   const doc = async (k: string, docType = "TAX_INVOICE_ABB") => prisma.accountDocument.findFirst({ where: { systemId: SYS, refType: "PosSale", refId: sales[k].id, docType }, include: { lines: { orderBy: { sortOrder: "asc" } } } });
   const d3 = await doc("B3");
   eq("P4.4", "B3 เอกสารใบย่อ: มูลค่าขาย 28,260 (ไม่มีบรรทัดเก็บแทน) · VAT 1,260 · อัตราต่อบรรทัด 7% / ยกเว้น · หมายเหตุเก็บแทน", [d3?.grandTotal, d3?.vatAmount, d3?.lines.map((l: Any) => [l.description, l.vatRateBp]), d3?.note?.includes("เก็บแทน ฿50.00")], [28_260, 1_260, [["ชุดดำน้ำ", 700], ["ข้าวสาร 5 กก.", -1]], true]);
@@ -258,7 +258,7 @@ try {
   if (R1) sales.R1 = { id: R1.id, receiptNo: R1.receiptNo };
   if (R2) sales.R2 = { id: R2.id, receiptNo: R2.receiptNo };
   eq("P5.4", "JV ใบคืน R1: Dr รายได้ 18,000 · Dr 2200 1,260 · Cr เงินสด 19,260", await jvOf("R1", "REFUNDED"), { "4000": -18_000, "2200": -1_260, "1000": 19_260 });
-  eq("P5.5", "JV ใบคืน R2: Dr 2120 5,000 · Cr เงินสด 5,000 (ไม่แตะรายได้/VAT)", await jvOf("R2", "REFUNDED"), { "2120": -5_000, "1000": 5_000 });
+  eq("P5.5", "JV ใบคืน R2: Dr 2160 5,000 · Cr เงินสด 5,000 (ไม่แตะรายได้/VAT)", await jvOf("R2", "REFUNDED"), { "2160": -5_000, "1000": 5_000 });
   const cn1 = await doc("R1", "CREDIT_NOTE");
   const cn2 = await doc("R2", "CREDIT_NOTE");
   eq("P5.6", "ใบลดหนี้ R1: 19,260 · VAT 1,260 · บรรทัด 7% · R2 ไม่มีใบลดหนี้ (ไม่มีมูลค่าขาย)", [cn1?.grandTotal, cn1?.vatAmount, cn1?.lines.map((l: Any) => l.vatRateBp), cn2], [19_260, 1_260, [700], null]);
@@ -266,11 +266,11 @@ try {
   await drain();
   const paid6 = await prisma.accountJournalEntry.findFirst({ where: { systemId: SYS, idempotencyKey: `PosSale#${sales.B6.id}#PAID` }, select: { id: true } });
   const rev6 = await prisma.accountJournalEntry.findMany({ where: { systemId: SYS, OR: [{ id: paid6?.id ?? "-" }, { reversalOfId: paid6?.id ?? "-" }] }, include: { lines: { include: { account: { select: { code: true } } } } } });
-  const net2120 = rev6.flatMap((e: Any) => e.lines).filter((l: Any) => l.account.code === "2120").reduce((n: number, l: Any) => n + l.credit - l.debit, 0);
-  chk("P5.7", "ยกเลิกบิลผสม B6: JV กลับทั้งก้อน · 2120 สุทธิ 0 · 2200 สุทธิ 0", rev6.length >= 2 && net2120 === 0 && rev6.flatMap((e: Any) => e.lines).filter((l: Any) => l.account.code === "2200").reduce((n: number, l: Any) => n + l.credit - l.debit, 0) === 0, "0/0", rev6.map((e: Any) => e.memo));
+  const net2160 = rev6.flatMap((e: Any) => e.lines).filter((l: Any) => l.account.code === "2160").reduce((n: number, l: Any) => n + l.credit - l.debit, 0);
+  chk("P5.7", "ยกเลิกบิลผสม B6: JV กลับทั้งก้อน · 2160 สุทธิ 0 · 2200 สุทธิ 0", rev6.length >= 2 && net2160 === 0 && rev6.flatMap((e: Any) => e.lines).filter((l: Any) => l.account.code === "2200").reduce((n: number, l: Any) => n + l.credit - l.debit, 0) === 0, "0/0", rev6.map((e: Any) => e.memo));
 
   // ═══ P6 รายงานภาษีขาย + ภ.พ.30 + บัญชีเก็บแทน ═══
-  console.log(`\n── P6 รายงานภาษีขาย ${M} · ภ.พ.30 · บัญชี 2120 ──`);
+  console.log(`\n── P6 รายงานภาษีขาย ${M} · ภ.พ.30 · บัญชี 2160 ──`);
   const r = await STR.salesTaxReport(ctx, M, { abbMode: "PER_BILL" });
   eq("P6.1", "กลุ่มอัตรา: 7% 28,081/1,966 · 0% 20,000 · ยกเว้น 25,603 (เก็บแทนไม่อยู่ในรายงาน)", r.groups.map((g: Any) => [g.rateBp, g.base, g.vat]), [[700, 28_081, 1_966], [0, 20_000, 0], [-1, 25_603, 0]]);
   const ck = Object.fromEntries(r.checks.map((c: Any) => [c.key, c]));
@@ -280,8 +280,8 @@ try {
   const pp = await REP.pp30(ctx, M);
   eq("P6.4", "ภ.พ.30: ภาษีขาย 1,966 · byRate 7%/0%/ยกเว้น", [pp.output.total, pp.output.byRate], [1_966, [{ rateBp: 700, base: 28_081, vat: 1_966 }, { rateBp: 0, base: 20_000, vat: 0 }, { rateBp: -1, base: 25_603, vat: 0 }]]);
   const tb = await REP.trialBalance(ctx, M, M);
-  const t2120 = tb.rows?.find?.((x: Any) => x.code === "2120");
-  eq("P6.5", "งบทดลองเดือนนี้ บัญชี 2120: เคลื่อนไหว Cr 10,000 / Dr 10,000 (B3 · B6 · void B6 · คืน R2)", [t2120?.movementCredit, t2120?.movementDebit], [10_000, 10_000], "MAJOR");
+  const t2160 = tb.rows?.find?.((x: Any) => x.code === "2160");
+  eq("P6.5", "งบทดลองเดือนนี้ บัญชี 2160: เคลื่อนไหว Cr 10,000 / Dr 10,000 (B3 · B6 · void B6 · คืน R2)", [t2160?.movementCredit, t2160?.movementDebit], [10_000, 10_000], "MAJOR");
 
   // ═══ P8 T1.8b ของค้าง ═══
   console.log("\n── P8 T1.8b: ลิ้นชักบิล · รายการกำหนดเอง · บิลวางบิลผสม · ยอดฟอร์มบัญชี · เดือนที่ยื่นแล้ว ──");
@@ -312,12 +312,12 @@ try {
       ],
     });
     const inv = cr?.docId ? await prisma.accountDocument.findUnique({ where: { id: cr.docId }, include: { lines: { orderBy: { sortOrder: "asc" } } } }) : null;
-    // เฉลยมือ: VAT = ถอดจาก 21,400 = 1,400 · ใบ = ยอดเต็ม 36,400 (ลูกหนี้) · บรรทัด 7% / ยกเว้น / เก็บแทน(−1 + บัญชี 2120)
-    eq("P8.5", "ใบแจ้งหนี้วางบิลผสม: ยอด 36,400 · VAT 1,400 · อัตรา 700/−1/−1 · บรรทัดเก็บแทนผูก 2120 + ป้าย", [cr?.creditInvoice, inv?.grandTotal, inv?.vatAmount, inv?.lines.map((l: Any) => l.vatRateBp), inv?.lines[2]?.accountId === ledger2120?.id, inv?.lines[2]?.description.includes("เก็บแทน")], [true, 36_400, 1_400, [700, -1, -1], true, true]);
+    // เฉลยมือ: VAT = ถอดจาก 21,400 = 1,400 · ใบ = ยอดเต็ม 36,400 (ลูกหนี้) · บรรทัด 7% / ยกเว้น / เก็บแทน(−1 + บัญชี 2160)
+    eq("P8.5", "ใบแจ้งหนี้วางบิลผสม: ยอด 36,400 · VAT 1,400 · อัตรา 700/−1/−1 · บรรทัดเก็บแทนผูก 2160 + ป้าย", [cr?.creditInvoice, inv?.grandTotal, inv?.vatAmount, inv?.lines.map((l: Any) => l.vatRateBp), inv?.lines[2]?.accountId === ledger2160?.id, inv?.lines[2]?.description.includes("เก็บแทน")], [true, 36_400, 1_400, [700, -1, -1], true, true]);
     const jv = await prisma.accountJournalEntry.findFirst({ where: { systemId: SYS, refType: "PosSale", refId }, include: { lines: { include: { account: { select: { code: true } } } } } });
     const jvBy: Record<string, number> = {};
     for (const l of jv?.lines ?? []) jvBy[l.account.code] = (jvBy[l.account.code] ?? 0) + l.credit - l.debit;
-    eq("P8.6", "JV วางบิลผสม: Dr 1100 36,400 · Cr 4000 30,000 · 2200 1,400 · 2120 5,000", jvBy, { "1100": -36_400, "4000": 30_000, "2200": 1_400, "2120": 5_000 });
+    eq("P8.6", "JV วางบิลผสม: Dr 1100 36,400 · Cr 4000 30,000 · 2200 1,400 · 2160 5,000", jvBy, { "1100": -36_400, "4000": 30_000, "2200": 1_400, "2160": 5_000 });
     const st = await STR.salesTaxReport(ctx, M, { abbMode: "PER_BILL" });
     const crRow = st.rows.find((x: Any) => x.docNo === inv?.docNo || x.docNo === "T18B-0001");
     eq("P8.7", "รายงานภาษีขาย แถวบิลวางบิล: 7% 20,000/1,400 + ยกเว้น 10,000 (เก็บแทนไม่นับเป็นยกเว้น)", crRow?.parts, [{ rateBp: 700, base: 20_000, vat: 1_400 }, { rateBp: -1, base: 10_000, vat: 0 }]);

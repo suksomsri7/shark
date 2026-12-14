@@ -515,6 +515,60 @@ try {
         for (const g3 of g2.children)
           if (g3.kind === "group") for (const a of g3.children) if (a.kind === "account") crossCodes.add(a.code);
   eq("T13.4 ต้นไม้ของร้านทดสอบไม่มีบัญชีลูกช่องทางเงินของร้านจริง (1000-01)", crossCodes.has("1000-01"), false);
+
+  // ═════════ T16 — audit 1214 M1: รหัสบัญชีไม่ชนระบบเงินเดือน (HR) · ผูกบัญชีด้วยรหัสต้องไม่ยึดบัญชีต่างความหมาย ═════════
+  console.log("\nT16 รหัสบัญชีชนระบบเงินเดือน (audit 1214 M1):");
+  {
+    const payrollCodes = new Map(glMod.PAYROLL_ACCOUNTS.map((a) => [a.code, a.ledgerName]));
+    const defs = coa.ledgerKeyDefaults(glMod.PAYROLL_ACCOUNTS);
+    const clash = defs.filter((d) => payrollCodes.has(d.code) && payrollCodes.get(d.code) !== d.name);
+    eq("T16.1 ผังบัญชีไม่มี key ที่ใช้รหัสเดียวกับบัญชีเงินเดือนแต่ชื่อบัญชีต่างกัน", clash.map((d) => `${d.key}@${d.code}`), []);
+    eq("T16.2 เก็บแทน = 2160 · สินค้ารับแล้วรอใบแจ้งหนี้ = 2170", ["COLLECTED_ON_BEHALF", "GOODS_RECEIVED_NOT_INVOICED"].map((k) => defs.find((d) => d.key === k)?.code), ["2160", "2170"]);
+    // ทั้งสองลำดับ + บัญชีที่ร้านตั้งเองที่รหัสของผัง — ใน tx เดียวแล้วโยน ROLLBACK (ไม่เหลือแถว)
+    type Row = { sc: string; key: string; code: string; name: string };
+    const rows: Row[] = [];
+    // บังคับรหัสชนแบบเดิม (2120) เพื่อพิสูจน์ว่าตัวกันทำงานแม้วันหน้ามีรหัสชนอีก: ledger เงินเดือนที่รหัส 2160 ชื่อ "เงินเดือนค้างจ่าย"
+    try {
+      await prisma.$transaction(async (tx) => {
+        for (const sc of ["A", "B", "C", "D"]) {
+          const t = await tx.tenant.create({ data: { name: `qc m1 ${sc}`, slug: `qc-m1-${sc.toLowerCase()}-${Date.now().toString(36)}` } });
+          const s = await tx.appSystem.create({ data: { tenantId: t.id, type: "ACCOUNT", name: "m1" } });
+          const c = { tenantId: t.id, systemId: s.id };
+          if (sc === "A") { await coa.seedChartOfAccounts(c, tx); await glMod.ensurePayrollLedgersInTx(c, tx); }
+          if (sc === "B") { await glMod.ensurePayrollLedgersInTx(c, tx); await coa.seedChartOfAccounts(c, tx); }
+          if (sc === "C") {
+            // ระบบอื่น (HR) สร้างบัญชีที่รหัสของผังไว้ก่อน (จำลองรหัสชนในอนาคต) แล้วผูก key ของตัวเอง → ผังต้องไม่ยึด
+            const l = await tx.accountLedger.create({ data: { ...c, code: "2160", name: "เงินเดือนค้างจ่าย", type: "LIABILITY", isSystem: true, cashflowActivity: "OPERATING" } });
+            await tx.accountMapping.create({ data: { ...c, key: "PAYROLL_SALARY_PAYABLE", accountId: l.id } });
+            await coa.seedChartOfAccounts(c, tx);
+          }
+          if (sc === "D") {
+            // ร้านตั้งบัญชีเองที่รหัส 2170 (ก่อนอัปเดตผัง) → ผังต้องไม่ผูก GRNI เข้าบัญชีของร้าน · ผัง 2120 เดิมของร้าน (ชื่อเก็บแทน) → เงินเดือนต้องไม่ยึด
+            await tx.accountLedger.create({ data: { ...c, code: "2170", name: "เงินกู้ยืมกรรมการ", type: "LIABILITY", isSystem: false, cashflowActivity: "FINANCING" } });
+            const old = await tx.accountLedger.create({ data: { ...c, code: "2120", name: "เงินรับแทนบุคคลอื่น (เก็บแทน)", type: "LIABILITY", isSystem: true, cashflowActivity: "OPERATING" } });
+            await tx.accountMapping.create({ data: { ...c, key: "COLLECTED_ON_BEHALF", accountId: old.id } });
+            await coa.seedChartOfAccounts(c, tx);
+            await glMod.ensurePayrollLedgersInTx(c, tx);
+          }
+          const maps = await tx.accountMapping.findMany({ where: { systemId: s.id, key: { in: ["PAYROLL_SALARY_PAYABLE", "PAYROLL_SSO_PAYABLE", "PAYROLL_WHT_PAYABLE", "COLLECTED_ON_BEHALF", "GOODS_RECEIVED_NOT_INVOICED", "WHT_PAYABLE", "AR"] } }, select: { key: true, account: { select: { code: true, name: true } } } });
+          for (const m of maps) rows.push({ sc, key: m.key, code: m.account.code, name: m.account.name });
+        }
+        throw new Error("ROLLBACK");
+      }, { timeout: 120_000 });
+    } catch (e) {
+      if ((e as Error).message !== "ROLLBACK") throw e;
+    }
+    const at = (sc: string, key: string) => rows.find((r) => r.sc === sc && r.key === key);
+    for (const sc of ["A", "B"]) {
+      eq(`T16.3${sc} ลำดับ ${sc === "A" ? "ผังก่อน→เงินเดือน" : "เงินเดือนก่อน→ผัง"}: เงินเดือนค้างจ่าย 2120 · ประกันสังคม 2150 · เก็บแทน 2160 · GRNI 2170 · WHT ร่วม 2130`,
+        ["PAYROLL_SALARY_PAYABLE", "PAYROLL_SSO_PAYABLE", "COLLECTED_ON_BEHALF", "GOODS_RECEIVED_NOT_INVOICED", "PAYROLL_WHT_PAYABLE", "WHT_PAYABLE"].map((k) => `${at(sc, k)?.code}:${at(sc, k)?.name}`),
+        ["2120:เงินเดือนค้างจ่าย", "2150:เงินสมทบประกันสังคมค้างนำส่ง", "2160:เงินรับแทนบุคคลอื่น (เก็บแทน)", "2170:สินค้ารับแล้วรอใบแจ้งหนี้", "2130:ภาษีหัก ณ ที่จ่ายค้างนำส่ง", "2130:ภาษีหัก ณ ที่จ่ายค้างนำส่ง"]);
+    }
+    eq("T16.4 บัญชีที่ระบบอื่นผูกไว้ที่รหัสเดียวกัน: ผังไม่ผูกเก็บแทนเข้าบัญชีเงินเดือน (ว่าง → ลงพักรายการให้ตรวจ)", at("C", "COLLECTED_ON_BEHALF")?.code ?? "(ไม่ผูก)", "(ไม่ผูก)");
+    eq("T16.5 บัญชีที่ร้านตั้งเองที่ 2170: ผังไม่ผูก GRNI เข้าบัญชีของร้าน", at("D", "GOODS_RECEIVED_NOT_INVOICED")?.code ?? "(ไม่ผูก)", "(ไม่ผูก)");
+    eq("T16.6 บัญชี 2120 ที่ผูกเก็บแทนอยู่แล้ว: เงินเดือนไม่ยึด (ว่าง → ลงบัญชีเงินเดือนปฏิเสธ MAPPING_MISSING)", at("D", "PAYROLL_SALARY_PAYABLE")?.code ?? "(ไม่ผูก)", "(ไม่ผูก)");
+    eq("T16.7 key อื่นของผังยังผูกปกติในทุกกรณี (AR 1100)", ["A", "B", "C", "D"].map((sc) => at(sc, "AR")?.code), ["1100", "1100", "1100", "1100"]);
+  }
 } finally {
   if (sTenantId) {
     console.log("\n[cleanup] ลบร้านทดสอบ");
