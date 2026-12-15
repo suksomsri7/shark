@@ -212,6 +212,9 @@ export async function postMarketplaceAction(f: FormData): Promise<void> {
   const back = backOf(f, systemId);
   const { auth, tenantId, userId } = await loadAccountSystem(systemId);
   assertAccountCan(auth, "account.import");
+  // audit 1214 รอบ 2 (C9 · S-L7) ▸ ลง/กลับบัญชีจากไฟล์ตลาดออนไลน์ = เขียนสมุดรายวัน (ขาย · ค่าธรรมเนียม · เงินเข้าธนาคาร) ⇒ ต้องมีสิทธิ์เดียวกับ
+  //   "สร้างรายการจากแถว statement" (account.reconcile — ได้ตาม account.finance.manage) นอกเหนือจาก account.import ◂
+  assertAccountCan(auth, "account.reconcile");
   const d = str(f, "date");
   const r = await postImport({ tenantId, systemId }, str(f, "id").slice(0, 40), { date: /^\d{4}-\d{2}-\d{2}$/.test(d) ? new Date(`${d}T12:00:00+07:00`) : null, acknowledge: f.getAll("ack").map(String) }, userId);
   revalidatePath(back);
@@ -223,6 +226,7 @@ export async function voidMarketplaceAction(f: FormData): Promise<void> {
   const back = backOf(f, systemId);
   const { auth, tenantId, userId } = await loadAccountSystem(systemId);
   assertAccountCan(auth, "account.import");
+  assertAccountCan(auth, "account.reconcile"); // audit 1214 รอบ 2 (S-L7) ▸ กลับรายการสมุด = สิทธิ์เดียวกับตอนลง ◂
   const r = await voidImport({ tenantId, systemId }, str(f, "id").slice(0, 40), str(f, "reason"), userId);
   revalidatePath(back);
   go(back, r.ok, r.ok ? "ยกเลิกการนำเข้าแล้ว" : r.reason);

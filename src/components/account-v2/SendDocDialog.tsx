@@ -27,6 +27,9 @@ export function SendDocDialog({ open, onClose, p }: { open: boolean; onClose: ()
   const [subject, setSubject] = useState("");
   const [body, setBody] = useState("");
   const [err, setErr] = useState<string | null>(null);
+  // audit 1214 รอบ 2 (C9 · S-L3) ▸ อีเมลที่ไม่ใช่ของผู้ติดต่อ = ต้องติ๊กยืนยันที่เห็นชัด (server ตรวจซ้ำ) ◂
+  const [confirmNew, setConfirmNew] = useState(false);
+  const isNewRecipient = channel === "EMAIL" && to.trim() !== "" && to.trim().toLowerCase() !== (p.email.to ?? "").trim().toLowerCase();
   const [done, setDone] = useState<string | null>(null);
   const [pending, start] = useTransition();
   const state = channel === "EMAIL" ? p.email : p.line;
@@ -49,7 +52,7 @@ export function SendDocDialog({ open, onClose, p }: { open: boolean; onClose: ()
   const send = () =>
     start(async () => {
       setErr(null);
-      const r = await sendDocAction({ systemId: p.systemId, docId: p.docId, purpose, language, channel, to: channel === "EMAIL" ? to : undefined, subject, body });
+      const r = await sendDocAction({ systemId: p.systemId, docId: p.docId, purpose, language, channel, to: channel === "EMAIL" ? to : undefined, subject, body, confirmNewRecipient: isNewRecipient && confirmNew });
       if (!r.ok) {
         setErr(r.reason);
         router.refresh();
@@ -110,10 +113,18 @@ export function SendDocDialog({ open, onClose, p }: { open: boolean; onClose: ()
           {channel === "EMAIL" ? (
             <label className="flex flex-col gap-1 text-xs">
               ถึง (อีเมล)
-              <input className="input" type="email" value={to} onChange={(e) => setTo(e.target.value)} maxLength={200} data-testid="send-to" />
+              <input className="input" type="email" value={to} onChange={(e) => { setTo(e.target.value); setConfirmNew(false); }} maxLength={200} data-testid="send-to" />
             </label>
           ) : (
             p.line.available && <p className="text-xs" data-testid="send-line-to">ถึง: {p.line.to ?? "—"} (ผ่าน LINE OA ของร้าน)</p>
+          )}
+          {isNewRecipient && (
+            <label className="flex items-start gap-2 rounded-md border border-[color:var(--color-warn,#b45309)] p-2 text-xs" data-testid="send-confirm-new">
+              <input type="checkbox" className="mt-0.5" checked={confirmNew} onChange={(e) => setConfirmNew(e.target.checked)} data-testid="send-confirm-new-box" />
+              <span>
+                {p.email.to ? `${to.trim()} ไม่ใช่อีเมลที่บันทึกไว้ของผู้ติดต่อ (${p.email.to})` : `ผู้ติดต่อยังไม่มีอีเมลที่บันทึกไว้ — ${to.trim()} เป็นที่อยู่ใหม่`} · ยืนยันว่าจะส่งเอกสารไปที่อยู่นี้
+              </span>
+            </label>
           )}
           {channel === "EMAIL" && (
             <label className="flex flex-col gap-1 text-xs">
@@ -134,7 +145,7 @@ export function SendDocDialog({ open, onClose, p }: { open: boolean; onClose: ()
           )}
           <div className="flex justify-end gap-2">
             <button type="button" className="btn btn-ghost text-sm" onClick={onClose}>ยกเลิก</button>
-            <button type="button" className="btn btn-primary text-sm disabled:cursor-not-allowed disabled:opacity-40" disabled={pending || !state.available || !body.trim()} onClick={send} data-testid="send-doc-submit">
+            <button type="button" className="btn btn-primary text-sm disabled:cursor-not-allowed disabled:opacity-40" disabled={pending || !state.available || !body.trim() || (isNewRecipient && !confirmNew)} onClick={send} data-testid="send-doc-submit">
               {pending ? "กำลังส่ง…" : "ส่ง"}
             </button>
           </div>

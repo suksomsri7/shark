@@ -473,16 +473,80 @@ export async function setPinnedLedgerAccounts(
   return { ok: true };
 }
 
+// ─── audit 1214 รอบ 2 (C5) — เตือนเมื่อผูกบัญชีผิดหมวด (เตือน ไม่บล็อก: ยืนยันแล้วบันทึกได้) ───
+const LEDGER_TYPE_TH: Record<AccountLedgerType, string> = {
+  ASSET: "สินทรัพย์",
+  LIABILITY: "หนี้สิน",
+  EQUITY: "ส่วนของเจ้าของ",
+  INCOME: "รายได้",
+  COGS: "ต้นทุนขาย",
+  EXPENSE: "ค่าใช้จ่าย",
+};
+const TYPE_BY_DIGIT: Record<string, AccountLedgerType> = { "1": "ASSET", "2": "LIABILITY", "3": "EQUITY", "4": "INCOME", "5": "COGS", "6": "EXPENSE" };
+/** คีย์ที่ต้องเป็นบัญชีของช่องทางเงิน (เงินสด/ธนาคาร) — คีย์อื่นต้องไม่ใช่ */
+const MONEY_MAPPING_KEYS = new Set(["CASH", "BANK"]);
+/** รหัสบัญชีเริ่มต้นของแต่ละคีย์ (ผังมาตรฐาน) */
+export function mappingDefaultCode(key: string): string | null {
+  return MAPPINGS.find(([k]) => k === key)?.[1] ?? null;
+}
+
+/**
+ * ข้อความเตือนเมื่อบัญชีที่เลือกไม่เข้ากับคีย์ (null = เข้ากัน) — ตรรกะบริสุทธิ์ (หน้าจอ · REST · ข้อสอบ ใช้ตัวเดียว)
+ *   หมวดคาดหวัง = หมวดของบัญชีรหัสเริ่มต้นของคีย์ในผังร้าน (ส่งมา) หรือจากหลักแรกของรหัสเริ่มต้น · ต้นทุนขาย ≈ ค่าใช้จ่าย (ไม่เตือน)
+ *   + ลูกหนี้/เจ้าหนี้/ภาษี ฯลฯ ชี้ไปบัญชีของช่องทางเงิน = เตือน · เงินสด/ธนาคาร ชี้ไปบัญชีที่ไม่ใช่ช่องทางเงิน = เตือน
+ */
+export function mappingTypeWarning(
+  key: string,
+  chosen: { code: string; name: string; type: AccountLedgerType; isMoney: boolean },
+  expectedType: AccountLedgerType | null,
+  label: string = key,
+): string | null {
+  const dflt = mappingDefaultCode(key);
+  if (!dflt || dflt.startsWith("9")) return null; // บัญชีพัก/คีย์ไม่รู้จัก — ไม่มีหมวดคาดหวัง
+  const want = expectedType ?? TYPE_BY_DIGIT[dflt[0] ?? ""] ?? null;
+  const expenseLike = (t: AccountLedgerType) => t === "COGS" || t === "EXPENSE";
+  if (want && chosen.type !== want && !(expenseLike(want) && expenseLike(chosen.type))) {
+    return `“${label}” ปกติใช้บัญชีหมวด${LEDGER_TYPE_TH[want]} แต่บัญชีที่เลือก ${chosen.code} ${chosen.name} เป็นหมวด${LEDGER_TYPE_TH[chosen.type]} — รายการอัตโนมัติจะลงผิดหมวดในงบ`;
+  }
+  // บัญชีหมวด 10xx (เงินสด · ธนาคาร · เงินสำรองจ่าย · เช็ครับระหว่างทาง) = บัญชีเงิน แม้ยังไม่ผูกช่องทาง (เช่น 1000 หัวหมวดเงินสด — กรณี G1)
+  const moneyLike = chosen.isMoney || /^10\d\d(\D|$)/.test(chosen.code);
+  if (dflt.startsWith("10") && !MONEY_MAPPING_KEYS.has(key)) return null; // เช็ครับระหว่างทาง ฯลฯ — คีย์ของหมวดเงินเอง
+  if (MONEY_MAPPING_KEYS.has(key) && !moneyLike) {
+    return `“${label}” ควรชี้ไปบัญชีของช่องทางเงิน (เงินสด/ธนาคาร) แต่ ${chosen.code} ${chosen.name} ไม่ได้ผูกกับช่องทางเงินใด`;
+  }
+  if (!MONEY_MAPPING_KEYS.has(key) && moneyLike) {
+    return `${chosen.code} ${chosen.name} เป็นบัญชีของช่องทางเงิน (เงินสด/ธนาคาร) — ถ้าผูก “${label}” กับบัญชีนี้ ยอดเงินในช่องทางจะปนกับรายการ${label}`;
+  }
+  return null;
+}
+
+/** คำเตือนของการผูก key → accountId ในสมุดนี้ (อ่าน DB 3 คำสั่ง) · null = ไม่มีคำเตือน/ไม่พบบัญชี */
+export async function mappingWarningFor(ctx: CoaCtx, key: string, accountId: string, label?: string): Promise<string | null> {
+  const acct = await prisma.accountLedger.findFirst({ where: { id: accountId, systemId: ctx.systemId }, select: { id: true, code: true, name: true, type: true } });
+  if (!acct) return null;
+  const dflt = mappingDefaultCode(key);
+  const [expected, money] = await Promise.all([
+    dflt ? prisma.accountLedger.findFirst({ where: { systemId: ctx.systemId, code: dflt }, select: { type: true } }) : Promise.resolve(null),
+    prisma.accountFinance.count({ where: { systemId: ctx.systemId, ledgerAccountId: acct.id } }),
+  ]);
+  return mappingTypeWarning(key, { code: acct.code, name: acct.name, type: acct.type, isMoney: money > 0 }, expected?.type ?? null, label ?? key);
+}
+
 export async function setMapping(
   ctx: CoaCtx,
   key: string,
   accountId: string,
-): Promise<{ ok: boolean; reason?: string }> {
+  /** audit 1214 รอบ 2 (C5) ▸ ผู้ใช้เห็นคำเตือนหมวดบัญชีแล้วกดยืนยัน (ไม่ส่ง = ต้องยืนยันก่อนถ้ามีคำเตือน) ◂ */
+  opts: { acknowledgeTypeMismatch?: boolean; label?: string } = {},
+): Promise<{ ok: boolean; reason?: string; needsAck?: boolean; warning?: string }> {
   const acct = await prisma.accountLedger.findFirst({
     where: { id: accountId, systemId: ctx.systemId },
     select: { id: true },
   });
   if (!acct) return { ok: false, reason: "ไม่พบบัญชีปลายทาง" };
+  // audit 1214 รอบ 2 (C5) ▸ หลัก "เตือน ไม่บล็อก": ผิดหมวด = คืนคำเตือนให้ยืนยัน (ด่านฝั่ง server — ฟอร์ม/REST/AI ทางเดียวกัน) · ยืนยันแล้ว = บันทึก ◂
+  const warning = await mappingWarningFor(ctx, key, accountId, opts.label);
+  if (warning && !opts.acknowledgeTypeMismatch) return { ok: false, reason: warning, needsAck: true, warning };
   if (key.startsWith("PAYROLL_")) { const g = await payrollMappingGuardH37(ctx, key, accountId); if (g) return g; } // HR H3.7 ▸ fix r1 F7: คีย์เงินเดือน = เจ้าของร้าน (DB) + หมวดบัญชีตรงคีย์ ◂
   await prisma.accountMapping.upsert({
     where: { systemId_key: { systemId: ctx.systemId, key } },

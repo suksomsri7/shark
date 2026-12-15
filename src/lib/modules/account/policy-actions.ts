@@ -239,7 +239,8 @@ async function syncDefaultAccountMappings(
     if (!code) continue;
     const id = byCode.get(code);
     if (!id) return { ok: false, reason: `ไม่พบบัญชีรหัส ${code} ในผังบัญชีของร้านนี้` };
-    const r = await setMapping(ctx, key, id);
+    // audit 1214 รอบ 2 (C5) ▸ ช่องบัญชีเริ่มต้นของหน้านโยบายเลือกจากรายการบัญชีรายได้/ค่าใช้จ่ายอยู่แล้ว — ไม่ถามยืนยันหมวดซ้ำ ◂
+    const r = await setMapping(ctx, key, id, { acknowledgeTypeMismatch: true });
     if (!r.ok) return { ok: false, reason: r.reason ?? `ตั้งบัญชีเริ่มต้น ${key} ไม่สำเร็จ` };
   }
   return { ok: true };

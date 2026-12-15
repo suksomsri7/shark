@@ -537,7 +537,7 @@ export async function autoMatch(ctx: ReconcileCtx, statementId: string, userId?:
   //    🔴 ต้องอยู่ **ก่อน** listSystemEntries เสมอ ไม่งั้นบรรทัดที่เพิ่งสร้างตกสำรวจรอบนี้ (idempotent ในตัว)
   const preLines = await tenantDb(ctx).accountBankStatementLine.findMany({
     where: { tenantId: ctx.tenantId, systemId: ctx.systemId, statementId },
-    select: { id: true, amountSatang: true, txDate: true, status: true, matchedLineId: true },
+    select: { id: true, amountSatang: true, txDate: true, status: true, matchedLineId: true, description: true, refNo: true }, // audit 1214 รอบ 2 (C8) ▸ หลักฐานผูกคำขอ ◂
     orderBy: [{ txDate: "asc" }, { seq: "asc" }],
   });
   await settleStaticRequestsFromStatement(ctx, statement.financeId, preLines);

@@ -22,6 +22,7 @@
 //      ผู้ลงมือจริงถูกบันทึกที่ `AuditLog` โดย `dispatch.ts` (actorType API_KEY + keyName + reason)
 //   5) เงินเป็นสตางค์จำนวนเต็มเสมอ · วันที่เป็น `YYYY-MM-DD` (วันไทย) · งวดเป็น `YYYY-MM` · body `.strict()`
 
+import { createHash } from "node:crypto";
 import { ackField } from "../ack-field";
 import type { AccountDocType } from "@prisma/client";
 import { z } from "zod";
@@ -240,9 +241,13 @@ const journalCreate = defineOp({
   tool: { name: "account_post_journal", skill: "account_ledger", hint: "Debit must equal credit; get account ids from account_chart_of_accounts first. Proposed for confirmation." },
   input: journalCreateInput,
   test: "D2-G1.1",
-  async handler({ actor, input }) {
+  async handler({ actor, input, idempotencyKey }) {
     const ctx = ctxOf(actor);
+    // audit 1214 รอบ 2 (C7 · S-L1) ▸ Idempotency-Key ⇒ คีย์ของใบสำคัญในฐาน (unique ต่อร้าน) แบบเดียวกับ op รับ/จ่ายเงิน — ส่งซ้ำหลังการจองหมดอายุ (24 ชม.)
+    //   หรือหลัง "ไม่รู้ผล" ก็ได้ใบเดิม ไม่ลงซ้ำ · ไม่ส่งหัว = เหมือนเดิม ◂
+    const submitKey = idempotencyKey ? createHash("sha256").update(`api:${actor.keyId ?? actorRefId(actor)}:${idempotencyKey}`).digest("hex").slice(0, 40) : null;
     const res = await createManualEntry(ctx, {
+      submitKey,
       dateKey: input.date,
       book: input.book,
       memo: input.memo ?? null,
@@ -488,7 +493,16 @@ const mappingsSet = defineOp({
   summary:
     "Point one posting rule at a different ledger account. The keys are the ones returned by the mappings list, such as AR, VAT_OUTPUT or DEPRECIATION_EXPENSE. Every document posted from now on uses the new account.",
   label: "ตั้งบัญชีของการผูกอัตโนมัติ",
-  input: z.object({ accountId: idField("Ledger account this rule should post to.") }).strict(),
+  input: z
+    .object({
+      accountId: idField("Ledger account this rule should post to."),
+      // audit 1214 รอบ 2 (C5) ▸ เตือน ไม่บล็อก: บัญชีผิดหมวด = 409 พร้อมคำเตือน · ส่งซ้ำพร้อม true เมื่อผู้ใช้ยืนยันแล้ว ◂
+      acknowledgeTypeMismatch: z
+        .boolean()
+        .optional()
+        .describe("Set true only after showing the user the 409 warning that the chosen account is of an unexpected type (for example receivables pointed at a cash account) and the user confirmed."),
+    })
+    .strict(),
   test: "D2-G2.8",
   async handler({ actor, params, input }) {
     const key = params.key ?? "";
@@ -496,7 +510,8 @@ const mappingsSet = defineOp({
       throw invalid(`ไม่รู้จักการผูกบัญชี "${key}"`, [{ path: "key", message: "ไม่อยู่ในรายการที่ระบบรองรับ" }]);
     }
     const ctx = ctxOf(actor);
-    const res = await setMapping(ctx, key, input.accountId);
+    const res = await setMapping(ctx, key, input.accountId, { acknowledgeTypeMismatch: input.acknowledgeTypeMismatch === true, label: mappingKeyLabel(key) });
+    if (!res.ok && res.needsAck) throw stateConflict(`${res.warning} — ส่งซ้ำพร้อม acknowledgeTypeMismatch: true เมื่อผู้ใช้ยืนยันแล้ว`);
     if (!res.ok) failWith(res.reason ?? ERR.GENERIC_ACTION_FAILED);
     const row = (await listMappings(ctx)).find((m) => m.key === key);
     if (!row) throw notFound(`ไม่พบการผูกบัญชี "${key}"`);

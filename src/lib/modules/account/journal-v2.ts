@@ -483,6 +483,15 @@ export function validateManualJv(input: ManualJvInput): string | null {
  * เพิ่มด่านที่ gl ไม่รู้: บัญชีต้องอยู่ในร้านนี้ · ยังไม่ถูกปิดใช้งาน · ผู้ติดต่อต้องอยู่ในร้านนี้ (กัน IDOR)
  * คืน `{ok:false, reason}` เป็นภาษาไทยแทนการโยน — หน้าเรียกเอาไปแสดงในกล่องเดิมได้เลย
  */
+/**
+ * audit 1214 รอบ 2 (C7) — ใบสำคัญมือที่บันทึกด้วยคีย์ส่งฟอร์มนี้แล้ว (null = ยังไม่มี/คีย์ผิดรูป)
+ *   หน้าฟอร์มเรียก **ก่อนอัปโหลดไฟล์แนบ** — กดซ้ำไม่อัปโหลดไฟล์ซ้ำ (ไม่มีไฟล์กำพร้าในคลัง) · คีย์เดียวกับ createManualEntry
+ */
+export async function manualEntryBySubmitKey(ctx: JournalCtx, submitKey: string | null | undefined): Promise<{ id: string; docNo: string } | null> {
+  if (typeof submitKey !== "string" || !/^[A-Za-z0-9_-]{8,64}$/.test(submitKey)) return null;
+  return tenantDb(ctx).accountJournalEntry.findFirst({ where: { idempotencyKey: `AccountManualJV#jv-${submitKey}#MANUAL` }, select: { id: true, docNo: true } });
+}
+
 export async function createManualEntry(ctx: JournalCtx, input: ManualJvInput): Promise<ManualJvResult> {
   const invalid = validateManualJv(input);
   if (invalid) return { ok: false, reason: invalid };

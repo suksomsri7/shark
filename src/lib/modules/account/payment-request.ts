@@ -722,9 +722,28 @@ export type StatementLineForSettle = {
   txDate: Date;
   status: string;
   matchedLineId: string | null;
+  /** audit 1214 รอบ 2 (C8) ▸ ข้อความ/เลขอ้างอิงของแถว — ใช้ตัดสินว่า "ผูก" กับคำขอจริงไหม (ไม่ส่ง = ไม่มีหลักฐานผูก) ◂ */
+  description?: string | null;
+  refNo?: string | null;
 };
 
-export type SettleFromStatementResult = { settled: number; requestIds: string[] };
+export type SettleFromStatementResult = { settled: number; requestIds: string[]; suggested?: number };
+
+/**
+ * audit 1214 รอบ 2 (C8 · S-M4 ส่วนที่เหลือ) — แถว statement "ผูก" กับคำขอนี้ด้วยหลักฐานอื่นนอกจากยอดไหม:
+ *   เลขที่เอกสารของคำขอ (เช่น IV-2026-09-0012) หรือรหัสคำขอ (8 ตัวแรกของ token / id) อยู่ในรายละเอียดหรือเลขอ้างอิงของแถว
+ *   (ตัวเลขยอดอย่างเดียวไม่ผูก — โอนจากคนอื่นยอดเท่ากันก็ตรง)
+ */
+export function statementLineTiesToRequest(
+  line: { description?: string | null; refNo?: string | null },
+  req: { id: string; token: string },
+  docNo: string | null,
+): boolean {
+  const hay = `${line.description ?? ""} ${line.refNo ?? ""}`.toLowerCase().replace(/\s+/g, "");
+  if (!hay) return false;
+  const needles = [docNo, req.token.slice(0, 8), req.id.slice(-8)].filter((x): x is string => !!x && x.length >= 6).map((x) => x.toLowerCase().replace(/\s+/g, ""));
+  return needles.some((n) => hay.includes(n));
+}
 
 /**
  * 🔗 ตะขอสำหรับ `reconcile.autoMatch` (WO 5.3): แถว statement เงินเข้าที่ยอด+วันตรงกับ
@@ -762,6 +781,7 @@ export async function settleStaticRequestsFromStatement(
     line.txDate.getTime() >= r.createdAt.getTime() - MATCH_DAY_WINDOW * DAY_MS &&
     line.txDate.getTime() <= r.expiresAt.getTime() + MATCH_DAY_WINDOW * DAY_MS;
   const requestIds: string[] = [];
+  let suggested = 0;
   for (const line of open) {
     const cands = pending.filter((r) => fits(r, line));
     if (cands.length !== 1) continue;
@@ -777,6 +797,23 @@ export async function settleStaticRequestsFromStatement(
     const outstanding = paymentOutstandingOf(target) /* CRM C5.4-C ▸ − ใบลดหนี้ (F-05) ◂ */;
     if (outstanding <= 0) continue;
     const amount = Math.min(line.amountSatang, outstanding);
+
+    // audit 1214 รอบ 2 (C8) ▸ คู่ที่ตรง "แค่ยอด+ช่วงวัน" ไม่บันทึกเงินเอง — ใครโอนยอดเท่ากันเข้ามาก็ตรง (เงินผิดใบ) ⇒ เป็นข้อเสนอให้คนกดรับ
+    //   (หน้ากระทบยอด › รับข้อเสนอ = บันทึกรับเงินของคำขอนี้ · bank-match acceptProposal) · บันทึกอัตโนมัติเฉพาะเมื่อแถวมีเลขเอกสาร/รหัสคำขอ ◂
+    if (!statementLineTiesToRequest(line, req, target.docNo)) {
+      await tenantDb(ctx).accountBankStatementLine.updateMany({
+        where: { id: line.id, tenantId: ctx.tenantId, systemId: ctx.systemId, status: "UNMATCHED", matchedLineId: null },
+        data: {
+          suggestedKind: "DOCUMENT",
+          suggestedDocumentId: target.id,
+          suggestedFinanceId: null,
+          suggestedConfidence: 60,
+          suggestedHint: `ยอดและวันตรงกับคำขอรับเงินพร้อมเพย์ของ ${target.docNo ?? "เอกสาร"} แต่รายการโอนไม่มีเลขเอกสาร/รหัสคำขอ — ตรวจผู้โอนก่อนกดรับข้อเสนอ`,
+        },
+      });
+      suggested += 1;
+      continue;
+    }
 
     const rec = await recordPayment(ctx.tenantId, ctx.systemId, target.id, {
       // 🔴 วันที่ต้องเป็น "วันที่ในสเตทเมนต์" ไม่ใช่วันนี้ — ตัวจับคู่รอบที่ 1 ต้องเห็นวันตรงเป๊ะ
@@ -817,7 +854,7 @@ export async function settleStaticRequestsFromStatement(
       after: { source: "statement", statementLineId: line.id, amountSatang: amount, docStatus: rec.status },
     });
   }
-  return { settled: requestIds.length, requestIds };
+  return { settled: requestIds.length, requestIds, suggested };
 }
 
 // ─────────────────── ⑥ หมดอายุ (cron) ───────────────────

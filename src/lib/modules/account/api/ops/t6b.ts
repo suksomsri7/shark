@@ -3,7 +3,7 @@
 import { z } from "zod";
 import { defineOp, type ApiOp } from "../op";
 import { ApiError, legalAckApiError } from "../respond";
-import { actorRefId } from "../actor";
+import { actorCan, actorRefId } from "../actor";
 import { setSettings } from "@/lib/core/settings";
 import { ACCOUNT_SETTING_KEYS } from "@/lib/core/settings/defs/account";
 import { LEGAL_WARNING_CODES } from "@/lib/core/settings/legal/warnings";
@@ -83,7 +83,9 @@ const docSend = defineOp({
     channel: z.enum(["EMAIL", "LINE"]),
     purpose: z.enum(["DOCUMENT", "REMINDER"]).default("DOCUMENT"),
     language: z.enum(["TH", "EN"]).default("TH"),
-    to: z.string().email().max(200).optional().describe("Another e-mail address (default: the contact's e-mail)."),
+    to: z.string().email().max(200).optional().describe("Another e-mail address (default: the contact's e-mail). An address that is not the contact's stored e-mail needs confirmNewRecipient true."),
+    // audit 1214 รอบ 2 (C9 · S-L3) ◂
+    confirmNewRecipient: z.boolean().optional().describe("Set true only after the user confirmed sending to an address that is not the contact's stored e-mail."),
     subject: z.string().max(300).optional(),
     body: z.string().max(4000).optional(),
   }).strict(),
@@ -653,6 +655,7 @@ const mktPost = defineOp({
   input: z.object({ date: z.string().regex(YMD).optional().describe("Posting date. Default: the latest order date in the file."), acknowledge: ackIn }).strict(),
   test: "T69-W4",
   async handler({ actor, input, params }) {
+    if (!actorCan(actor, "account.reconcile")) throw new ApiError(403, "scope_missing", actor.denyMessageTh ?? "ไม่มีสิทธิ์ทำรายการนี้", "Posting a marketplace import writes the journal: the key also needs account.reconcile.", "ต้องการสิทธิ์ account.reconcile"); // audit 1214 รอบ 2 (S-L7) ◂
     const r = await postImport(ctxOf(actor), params.id ?? "", { date: input.date ? new Date(`${input.date}T12:00:00+07:00`) : null, acknowledge: input.acknowledge }, actorRefId(actor));
     if (!r.ok) {
       if (r.warnings?.length) throw legalAckApiError(r.warnings);
@@ -674,6 +677,7 @@ const mktVoid = defineOp({
   input: z.object({ reason: z.string().min(1).max(300) }).strict(),
   test: "T69-W5",
   async handler({ actor, input, params }) {
+    if (!actorCan(actor, "account.reconcile")) throw new ApiError(403, "scope_missing", actor.denyMessageTh ?? "ไม่มีสิทธิ์ทำรายการนี้", "Voiding a posted marketplace import reverses journal entries: the key also needs account.reconcile.", "ต้องการสิทธิ์ account.reconcile"); // audit 1214 รอบ 2 (S-L7) ◂
     const r = await voidImport(ctxOf(actor), params.id ?? "", input.reason, actorRefId(actor));
     if (!r.ok) throw failed(r.reason);
     return { ok: true };

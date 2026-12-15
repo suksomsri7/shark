@@ -72,6 +72,45 @@ export function accountKeyWiderThanCreator(auth: ActiveAuth, scopes: readonly st
   return `ชุดสิทธิ์ของคีย์นี้กว้างกว่าสิทธิ์ของบัญชีคุณเอง — ตัดสิทธิ์ที่คุณไม่มีออกก่อน (${over.slice(0, 3).join(", ")}${over.length > 3 ? ` และอีก ${over.length - 3} รายการ` : ""}) หรือให้เจ้าของร้านเป็นผู้ออกคีย์`;
 }
 
+/**
+ * audit 1214 รอบ 2 (C6 · S-M5 ส่วนที่เหลือ) — คีย์ API ของบัญชี "ตายตามสิทธิ์ปัจจุบันของผู้ออก" (แบบ CRM `crmKeyCreatorStillEntitled`)
+ *   ตรวจสดทุกคำขอ: ผู้ออกไม่ใช่สมาชิกที่รับคำเชิญแล้วของร้าน หรือ scope `account.*` ของคีย์กว้างกว่าสิทธิ์บัญชีของผู้ออก "ตอนนี้" ⇒ เหตุผลไทย
+ *   คีย์รุ่นเก่าที่ไม่มีผู้ออก (createdById ว่าง) = ตัดสินไม่ได้ ⇒ ผ่าน (null) — แบบเดียวกับ CRM
+ */
+export async function accountKeyCreatorRefusal(input: { tenantId: string; createdById: string | null | undefined; scopes: readonly string[] }): Promise<string | null> {
+  const uid = input.createdById ?? "";
+  if (!uid) return null;
+  const m = await prisma.membership.findFirst({
+    where: { tenantId: input.tenantId, userId: uid, acceptedAt: { not: null } },
+    select: { role: true, unitAccess: true, permissions: true },
+  });
+  if (!m) return "ผู้ออกคีย์นี้ไม่ได้อยู่ในร้านแล้ว — คีย์ใช้ไม่ได้ ให้เจ้าของร้านออกคีย์ใหม่";
+  const ctx: MembershipCtx = {
+    role: m.role,
+    unitAccess: Array.isArray(m.unitAccess) ? (m.unitAccess as string[]) : [],
+    permissions: (m.permissions && typeof m.permissions === "object" && !Array.isArray(m.permissions) ? m.permissions : {}) as Record<string, unknown>,
+  };
+  const over = input.scopes.filter((sc) => sc.startsWith("account.") && !accountCanMember(ctx, sc));
+  if (over.length === 0) return null;
+  return `สิทธิ์ของคีย์นี้กว้างกว่าสิทธิ์ปัจจุบันของผู้ออกคีย์ (${over.slice(0, 3).join(", ")}${over.length > 3 ? ` และอีก ${over.length - 3} รายการ` : ""}) — คีย์ใช้ไม่ได้จนกว่าจะคืนสิทธิ์ให้ผู้ออก หรือออกคีย์ใหม่ที่แคบลง`;
+}
+
+/** เหตุผลต่อคีย์ที่ใช้ไม่ได้เพราะกว้างกว่าผู้ออก (หน้าตั้งค่า › การเชื่อมต่อ · REST settings) — คีย์ที่ไม่อยู่ใน Map = ใช้ได้ */
+export async function accountKeysWiderThanCreator(
+  tenantId: string,
+  keys: readonly { id: string; scopes: readonly string[]; revokedAt?: Date | null }[],
+): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  const live = keys.filter((k) => !k.revokedAt);
+  if (live.length === 0) return out;
+  const creators = new Map((await prisma.apiKey.findMany({ where: { tenantId, id: { in: live.map((k) => k.id) } }, select: { id: true, createdById: true } })).map((r) => [r.id, r.createdById]));
+  for (const k of live) {
+    const why = await accountKeyCreatorRefusal({ tenantId, createdById: creators.get(k.id) ?? null, scopes: k.scopes });
+    if (why) out.set(k.id, why);
+  }
+  return out;
+}
+
 function can(ctx: MembershipCtx, action: string): boolean {
   return evaluate(ctx, { module: "account", action });
 }

@@ -5,7 +5,9 @@
 
 import { requireApi, API_RATE_LIMITS, type ApiModuleConfig, type RequireResult } from "@/lib/api/require";
 import type { ApiOp } from "@/lib/api/op";
-import { newRequestId } from "@/lib/api/respond";
+import { fail, newRequestId } from "@/lib/api/respond";
+import { tenantDb } from "@/lib/core/db";
+import { accountKeyCreatorRefusal } from "../access";
 import { accountApiKeyActor } from "./actor";
 import { ensureJournalSequences } from "../gl";
 
@@ -13,7 +15,7 @@ export { API_RATE_LIMITS };
 export type { RequireOk, RequireResult } from "@/lib/api/require";
 
 /** บัญชีต่อเข้าแกน REST ของกลาง — ข้อความไทย/อังกฤษเป็นชุดเดิมของ WO A3 (ห้ามเปลี่ยนคำ) */
-export const ACCOUNT_API_CONFIG: ApiModuleConfig = {
+const ACCOUNT_API_BASE: ApiModuleConfig = {
   module: "account",
   systemType: "ACCOUNT",
   scopePrefix: "account.",
@@ -30,6 +32,25 @@ export const ACCOUNT_API_CONFIG: ApiModuleConfig = {
     scopeMissingEn: "This API key does not have the scope required for this operation.",
     notFoundTh: "ไม่พบปลายทางนี้ใน API บัญชี",
     notFoundEn: "No API operation matches this path.",
+  },
+};
+
+export const ACCOUNT_KEY_CREATOR_EN =
+  "This API key is no longer usable: its scopes are wider than the current accounting permissions of the person who created it, or that person left the shop.";
+
+/**
+ * audit 1214 รอบ 2 (C6 · S-M5) — ด่านแกน (คีย์/เพดาน/scope) แล้วตามด้วย "คีย์ตายตามสิทธิ์ปัจจุบันของผู้ออก" ทุกคำขอ (REST + MCP ใช้ config นี้)
+ *   แบบเดียวกับ CRM_API_CONFIG.altAuth (crmKeyCreatorStillEntitled) · เจ้าของร้าน/ผู้จัดการที่ออกคีย์ = ผ่านเสมอ (ถือทุกสิทธิ์บัญชี)
+ */
+export const ACCOUNT_API_CONFIG: ApiModuleConfig = {
+  ...ACCOUNT_API_BASE,
+  altAuth: async (req, op, requestId) => {
+    const auth = await requireApi(req, op, ACCOUNT_API_BASE, requestId);
+    if (!auth.ok || auth.actor.kind !== "apikey" || !auth.actor.keyId) return auth;
+    const key = await tenantDb({ tenantId: auth.actor.tenantId }).apiKey.findFirst({ where: { id: auth.actor.keyId, tenantId: auth.actor.tenantId }, select: { createdById: true } });
+    const why = await accountKeyCreatorRefusal({ tenantId: auth.actor.tenantId, createdById: key?.createdById ?? null, scopes: auth.actor.scopes });
+    if (why) return { ok: false, response: fail(403, "forbidden", why, ACCOUNT_KEY_CREATOR_EN, requestId) };
+    return auth;
   },
 };
 
