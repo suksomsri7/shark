@@ -90,3 +90,15 @@
 - `periods.signoff` ผ่านคีย์ใช้ keyId เป็น userId ของผู้ลงนาม และบทบาท OWNER ลงนามผ่านคีย์ไม่ได้เลย (membership ของคีย์เป็น STAFF) — ควรใช้ `actorHumanId`
 - พนักงานที่ถือ `account.settings.manage` แต่ไม่มี `settings.staff.write` แก้สิทธิ์ผู้ใช้ไม่ได้ทั้งหน้าจอและ REST (ด่าน `updateStaffAccess`) — เท่ากันแล้ว แต่หน้าตั้งค่าสิทธิ์ยังแสดงปุ่มให้
 - `checkApprovalCap` ยื่นคำขออนุมัติเข้าระบบอนุมัติของแพลตฟอร์มทุกครั้งที่เกินเพดาน แต่ไม่มีตัวรับผล (`approval-effects` ไม่มีในทรีนี้) — คำขอค้างไม่มีผล
+
+## ด่านสุดท้าย (15 ธ.ค.)
+- commit: e83444dd0 (แกนสิทธิ์) · 9d1bf871f (อนุมัติ + migration) · 29c8d7ce1 (บรรทัดในไฟล์ร่วม) · 1be5efbe0 (ความเท่ากัน + ของค้าง) · d756be2f6 (ข้อสอบ + ledger) · e76661eea · b19add303 (แก้ตามผลรัน)
+- typecheck ไม่ใช้แคช 0 error (`/tmp/shark-acc-qc/audit1214/s2a/typecheck-final.log`, HEAD e76661eea) · `next build --webpack` rc=0 (`build-final.log`) · 3216 รัน build e76661eea · migration `20270118100000_acc_audit1214_s2a_approval_hash` deploy บนฐาน QC (ep-broad-cell) rc=0
+- ชุดเต็ม 190 + KEEP 9 + vis 4 (`s2a/gate/SUMMARY.txt` 17:17–18:38Z): ไม่เขียวที่เป็นฐานเดิม = attachments · inputvat G2 · mobile J3 · schema (ดัชนีหอพัก) · visual ×4 รอบแรก (รอบ vis เขียว) · qc-ai-actions/analyst/growth (ของ main) · ไม่เขียวที่เกิดจากสายนี้ 5 ชุด (recurring · taxinv-replace · read-docs · t2c · taxpoint) → แก้ข้อสอบ/ถอยโค้ดแล้วรันซ้ำเขียว (`s2a/batch-g6.txt`)
+- หลัง b19add303 (ถอยคีย์คืน/ริบมัดจำเป็น doc.void) ไม่ได้ build ใหม่ — 3216 ยังเป็น build e76661eea (ต่างกันแค่ action ของ 2 op นี้) · reseed สะอาดท้ายสุด rc=0
+
+## ยังไม่ทำ (ตามลำดับความสำคัญที่เหลือ)
+1. มติข้อ 12 ส่วนเงินเดือน: บรรทัด JV/แยกประเภทจาก HR payroll (refType `hr-payroll` · JV มือที่มีคีย์ `#HR_PAYROLL_V1:`) ซ่อน/รวมเป็นบรรทัดเดียวสำหรับผู้ไม่มี `hr.payroll.read` — จุดอ่าน: `listJournalPaged` `journalEntryDetail` `generalLedger` (journal-v2.ts) · `journalBookPage/All` `subsidiaryLedger` (books-report.ts) + หน้า/REST/AI ที่เรียก
+2. H-09b แยก ดู/จัดการ ผู้ติดต่อ+สินค้า: แนวทางที่ไล่ไว้ — คีย์ใหม่ `account.contact.view` `account.product.view` (IMPLIES manage→view ⇒ สมาชิก/คีย์เดิมไม่ต้อง migrate) · ตาราง cellsV 3: contact ดู→view · สร้าง→manage · อนุมัติ→merge ; product ดู→view · สร้าง→manage · อัปเกรดตอนอ่าน v2→v3 (ดู⇒ดู+สร้าง · สร้าง⇒สร้าง+อนุมัติ) + SQL ของบทบาท · แม่แบบบทบาทดูอย่างเดียว · หน้า/REST อ่าน (ตอนนี้ REST อ่านผู้ติดต่อ/สินค้าด้วย doc.view — คงไว้เพื่อไม่ลดสิทธิ์คีย์เดิม)
+3. R2 ต่ำ "วงเงินเลขาต่อบทบาทแทนเพดานของคน" — รอมติ (ขัด T7.6 F3.5)
+4. ไม่มีข้อสอบรันจริงของ: ZIP สมุด/ชุดปิดบัญชี (route ต้องมี session — ตรวจโค้ด S20) · หน้าจอเช็ค/สินทรัพย์ (S9 S10) · financial_summary ตามสาขา · Origin ของอัปโหลด
