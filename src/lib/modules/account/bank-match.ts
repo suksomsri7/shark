@@ -185,7 +185,7 @@ export async function smartMatch(ctx: Ctx, statementId: string, userId: string |
 }
 
 /** กดรับข้อเสนอของแถว (1 คลิก) — จับคู่/สร้างรายการแล้วจับคู่ · เรียนรู้ชื่อผู้โอนเมื่อมีผู้ติดต่อ */
-export async function acceptProposal(ctx: Ctx, lineId: string, userId: string | null): Promise<{ ok: true; action: string } | { ok: false; reason: string }> {
+export async function acceptProposal(ctx: Ctx, lineId: string, userId: string | null, can?: (action: string) => boolean): Promise<{ ok: true; action: string } | { ok: false; reason: string }> {
   const db = dbOf(ctx);
   const l = await db.accountBankStatementLine.findFirst({ where: { id: lineId, systemId: ctx.systemId }, include: { statement: { select: { confirmedAt: true } } } });
   if (!l) return { ok: false, reason: "ไม่พบแถวรายการเดินบัญชี" };
@@ -207,7 +207,13 @@ export async function acceptProposal(ctx: Ctx, lineId: string, userId: string | 
     if (!r.ok) return r;
     action = l.suggestedKind;
   } else if (l.status === "UNMATCHED" && l.suggestedKind === "DOCUMENT" && l.suggestedDocumentId) {
-    const doc = await db.accountDocument.findFirst({ where: { id: l.suggestedDocumentId, systemId: ctx.systemId }, select: { id: true, grandTotal: true, paidTotal: true, contactId: true, status: true } });
+    // audit 1214 S2-A (R3 กลาง 8) ▸ รับข้อเสนอ = บันทึกรับ/จ่ายเงินจริง ⇒ ต้องมีสิทธิ์บันทึกรับ/จ่าย + ดูเอกสารฝั่งนั้น (ไม่ใช่แค่สิทธิ์กระทบยอด) ◂
+    if (can && !can("account.payment.record")) return { ok: false, reason: "ข้อเสนอนี้จะบันทึกรับ/จ่ายเงินของเอกสาร — ต้องมีสิทธิ์ \"บันทึกรับ/จ่ายเงิน\" ด้วย (ให้ผู้มีสิทธิ์เป็นผู้กดรับ หรือจับคู่เอง)" };
+    const doc = await db.accountDocument.findFirst({ where: { id: l.suggestedDocumentId, systemId: ctx.systemId }, select: { id: true, grandTotal: true, paidTotal: true, contactId: true, status: true, docType: true } });
+    if (doc && can) {
+      const { docSideAction } = await import("./doc-side");
+      if (!can(docSideAction("account.doc.view", doc.docType))) return { ok: false, reason: "ไม่พบเอกสารที่เสนอ" };
+    }
     if (!doc || !(OPEN as readonly string[]).includes(doc.status) || doc.grandTotal - doc.paidTotal !== Math.abs(l.amountSatang)) return { ok: false, reason: "เอกสารที่เสนอไม่มียอดค้างเท่าแถวนี้แล้ว — กดจับคู่ใหม่" };
     const { recordPayment } = await import("./service");
     // audit 1214 รอบ 2 (C8) ▸ เอกสารนี้มีคำขอ QR นิ่งที่รอชำระยอดเท่ากันในช่องทางนี้คำขอเดียว = คนยืนยันข้อเสนอของคำขอนั้น
@@ -222,6 +228,8 @@ export async function acceptProposal(ctx: Ctx, lineId: string, userId: string | 
     await autoMatch(ctx, l.statementId, userId);
     action = "PAYMENT";
   } else if (l.status === "UNMATCHED" && l.suggestedKind === "TRANSFER" && l.suggestedFinanceId) {
+    // audit 1214 S2-A (R3 กลาง 8) ▸ โอนระหว่างบัญชีของร้าน = งานของผู้ดูแลช่องทางการเงิน ◂
+    if (can && !can("account.finance.manage")) return { ok: false, reason: "ข้อเสนอนี้จะบันทึกโอนเงินระหว่างบัญชี — ต้องมีสิทธิ์ \"จัดการช่องทางการเงิน\" ด้วย" };
     const { transferBetweenFinance } = await import("./finance");
     const out = l.amountSatang < 0;
     const r = await transferBetweenFinance(ctx.tenantId, ctx.systemId, { transferId: `stmt-${l.id}`, fromId: out ? l.financeId : l.suggestedFinanceId, toId: out ? l.suggestedFinanceId : l.financeId, amount: Math.abs(l.amountSatang), date: l.txDate, note: `โอนระหว่างบัญชี (จากรายการเดินบัญชี)`, createdById: userId });

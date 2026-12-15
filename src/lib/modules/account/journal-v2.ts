@@ -564,8 +564,9 @@ export async function createManualEntry(ctx: JournalCtx, input: ManualJvInput): 
   }
 
   if (input.attachmentIds?.length) {
+    // audit 1214 S2-A (R4 ต่ำ 3) ▸ ยึดได้เฉพาะไฟล์ของสมุดนี้ที่ยังไม่ผูกกับรายการอื่น (เดิมย้ายไฟล์แนบของ JV/เอกสารอื่นมาได้) ◂
     await db.accountAttachment.updateMany({
-      where: { id: { in: input.attachmentIds } },
+      where: { id: { in: input.attachmentIds }, systemId: ctx.systemId, documentId: null, OR: [{ refType: null }, { refId: null }] },
       data: { refType: "AccountJournalEntry", refId: entryId },
     });
   }

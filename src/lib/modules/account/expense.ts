@@ -44,6 +44,8 @@ import {
   whtInstalmentBaseInTx, // ACC T3.2 ◂
   whtPaymentColumns,
   type PaymentWhtExtra,
+  WHT_CERT_VOID_REFUSAL, // audit 1214 S2-A (S2-H2) ◂
+  assertDocRefs, // audit 1214 S2-A (R2 กลาง 2) ◂
 } from "./service";
 // WO 8.1 — เครื่องออกเลขที่เอกสารร่วม (ที่เดียวทั้งรายรับ/รายจ่าย) + ตารางคำนำหน้ากลาง
 import { issueDocNo, peekDocNo, openDocNumbering, deferDocNo, finalizeDocNos } from "./doc-numbering";
@@ -752,6 +754,7 @@ export async function createExpenseDoc(input: {
   refType?: string | null;
   refId?: string | null;
 }) {
+  await assertDocRefs(input.tenantId, input.systemId, input); // audit 1214 S2-A (R2 กลาง 2) ◂
   const settings = await getSettings(input.tenantId, input.systemId);
   const reqVatMode: AccountVatMode = !settings.vatRegistered
     ? "NONE"
@@ -895,6 +898,7 @@ export async function updateExpenseDoc(
 ): Promise<{ ok: true } | { ok: false; reason: string }> {
   const settings = await getSettings(tenantId, systemId);
   try {
+    await assertDocRefs(tenantId, systemId, { contactId: input.contactId, lines: input.lines }); // audit 1214 S2-A (R2 กลาง 2) ◂
     await prisma.$transaction(async (tx) => {
       const doc = await tx.accountDocument.findFirst({ where: { id, tenantId, systemId } });
       if (!doc) throw new Error("ไม่พบเอกสาร");
@@ -1657,6 +1661,7 @@ export async function voidExpenseDoc(
       if (!doc) throw new Error("ไม่พบเอกสาร");
       if (doc.status === "VOIDED" || doc.status === "CANCELLED")
         throw new Error("เอกสารถูกยกเลิกแล้ว");
+      if (doc.docType === "WHT_CERT") throw new Error(WHT_CERT_VOID_REFUSAL); // audit 1214 S2-A (S2-H2) ◂
       // §9.3 ล็อกข้อมูลก่อนวันที่
       await assertNotLockedTx(tx, systemId, doc.issueDate);
       // ACC T1.4 §7 — ยกเลิกใบกำกับภาษีซื้อที่ "รับแล้ว" ของใบซื้อ = ยกเลิกการรับ: กลับรายการ + กลับเป็นรอรับ (VAT กลับไปพัก 1155)

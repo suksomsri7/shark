@@ -2322,6 +2322,7 @@ export async function createDocument(input: {
   // CRM C5.4-C ▸ (round 6 · F6) ทุกทาง (ฟอร์ม · REST · AI · นำเข้า) ผ่านด่านเดียวกัน ◂
   const srcProblem = await sourceDocProblemFor(input.tenantId, input.systemId, input.docType, input.sourceDocId);
   if (srcProblem) throw new Error(srcProblem);
+  await assertDocRefs(input.tenantId, input.systemId, input); // audit 1214 S2-A (R2 กลาง 2) ◂
   const settings = await getSettings(input.tenantId, input.systemId);
   // A3: ไม่จด VAT → บังคับ vatMode NONE (ไม่มีบรรทัด VAT)
   //   T0.4b (เจ้าของตัดสิน 13 พ.ย.): ยกเว้นใบกำกับภาษี — ร้านที่ยืนยันออกใบกำกับเองได้ใบตามโหมด VAT ที่ตั้ง (ระบบไม่เปลี่ยนเป็นไม่มี VAT ให้)
@@ -2464,6 +2465,7 @@ export async function updateDocument(
 ): Promise<{ ok: true } | { ok: false; reason: string }> {
   const settings = await getSettings(tenantId, systemId);
   try {
+    await assertDocRefs(tenantId, systemId, { contactId: input.contactId, lines: input.lines }); // audit 1214 S2-A (R2 กลาง 2) ◂
     await prisma.$transaction(async (tx) => {
       const doc = await tx.accountDocument.findFirst({ where: { id, tenantId, systemId } });
       if (!doc) throw new Error("ไม่พบเอกสาร");
@@ -5082,6 +5084,14 @@ export async function attachDraftReceiptPaymentsInTx(
 }
 
 // ยกเลิกเอกสาร: DRAFT → CANCELLED · มีผลแล้ว → VOIDED
+/**
+ * audit 1214 S2-A (S2-H2) — ข้อความเมื่อมีคนยกเลิก 50 ทวิ ผ่านทางยกเลิกเอกสารทั่วไป (หน้าเอกสาร · REST documents.void · AI)
+ *   ทางที่ถูก: ออกใบแทน (หน้า 50 ทวิ / `wht.replace-cert`) หรือยกเลิกการจ่าย/รับชำระที่ผูกอยู่ (ใบนี้ยกเลิกตาม) —
+ *   ทั้งสองทางผ่านด่านเดือนที่ยื่น ภ.ง.ด. แล้ว และย้าย/ล้างลิงก์ของการชำระในธุรกรรมเดียว
+ */
+export const WHT_CERT_VOID_REFUSAL =
+  "50 ทวิ ยกเลิกด้วยปุ่มยกเลิกเอกสารไม่ได้ — ถ้าข้อมูลบนใบผิด ให้ \"ออกใบแทน\" ที่หน้าหัก ณ ที่จ่าย › 50 ทวิ ใบนั้น · ถ้าการจ่ายไม่เกิดขึ้นจริง ให้ยกเลิกการจ่าย/การรับชำระที่ผูกอยู่ (50 ทวิ จะถูกยกเลิกตามพร้อมตรวจเดือนที่ยื่นแบบแล้ว)";
+
 export async function voidDocument(
   tenantId: string,
   systemId: string,
@@ -5124,6 +5134,8 @@ export async function voidDocumentInTx(
       if (!doc) throw new Error("ไม่พบเอกสาร");
       if (doc.status === "VOIDED" || doc.status === "CANCELLED")
         throw new Error("เอกสารถูกยกเลิกแล้ว");
+      // audit 1214 S2-A (S2-H2) ▸ 50 ทวิ ไม่ใช่เอกสารที่ยกเลิกเดี่ยว ๆ ได้ (ข้ามด่านเดือนที่ยื่น ภ.ง.ด. + การชำระยังชี้ใบที่ยกเลิก) ◂
+      if (doc.docType === "WHT_CERT") throw new Error(WHT_CERT_VOID_REFUSAL);
       // SVC D.3 ▸ (§2.6) ด่านเฉพาะเอกสารหอ (source DORM) — ทางอื่นไม่เปลี่ยน ◂
       if (doc.source === "DORM") await dormVoidGuardInTx(tx, systemId, doc);
       // §9.3: ยกเลิกเอกสารที่ลงวันที่ในช่วงล็อกไม่ได้
@@ -5478,6 +5490,24 @@ export async function markPaymentRequestPaid(
 
 // เอกสารต้นทางที่ลูกค้าขอใบกำกับภาษีได้ (มี VAT รับรู้แล้ว → ออกใบกำกับ GL-neutral)
 const PUBLIC_TAX_SOURCE: readonly AccountDocType[] = ["RECEIPT", "INVOICE", "DEPOSIT_RECEIPT"];
+
+/**
+ * audit 1214 S2-A (R2 ต่ำ) — เพิกถอนลิงก์สาธารณะของเอกสาร 1 ใบ (ลิงก์ที่ส่งไปแล้วเปิดไม่ได้ทันที)
+ *   `rotate` = ออก token ใหม่แทน (ลิงก์เก่าตาย · ลิงก์ใหม่ใช้ได้) · ไม่มีลิงก์อยู่แล้ว = ไม่ทำอะไร (ok)
+ */
+export async function revokePublicLink(
+  tenantId: string,
+  systemId: string,
+  docId: string,
+  opts: { rotate?: boolean } = {},
+): Promise<{ ok: true; token: string | null } | { ok: false; reason: string }> {
+  const doc = await prisma.accountDocument.findFirst({ where: { id: docId, tenantId, systemId }, select: { id: true, publicToken: true } });
+  if (!doc) return { ok: false, reason: "ไม่พบเอกสาร" };
+  if (!doc.publicToken && !opts.rotate) return { ok: true, token: null };
+  const token = opts.rotate ? randomBytes(18).toString("base64url") : null;
+  await prisma.accountDocument.update({ where: { id: doc.id }, data: { publicToken: token } });
+  return { ok: true, token };
+}
 
 /** สร้าง/คืน publicToken ของเอกสาร (สำหรับทำ QR/ลิงก์บนใบเสร็จ) — idempotent */
 export async function ensurePublicTaxInvoiceLink(
@@ -7072,6 +7102,23 @@ export async function assertEditorRefs(
   }
 }
 
+/**
+ * audit 1214 S2-A (R2 กลาง 2) — ด่านอ้างอิงของบรรทัด/หัวเอกสาร **ในชั้น service** (ฟอร์ม · REST · AI · แม่แบบเอกสารประจำ ได้ด่านเดียวกัน)
+ *   ผู้ติดต่อ/สินค้า/ผังบัญชีต้องเป็นของสมุดเล่มนี้ — เดิมตรวจเฉพาะฟอร์ม (editor-actions) ⇒ REST เก็บ accountId ของสมุดอื่นแล้วลงบัญชีนั้นตอนออก
+ */
+export async function assertDocRefs(
+  tenantId: string,
+  systemId: string,
+  input: { contactId?: string | null; lines?: readonly { productId?: string | null; accountId?: string | null }[] | null },
+): Promise<void> {
+  const lines = input.lines ?? [];
+  await assertEditorRefs(tenantId, systemId, {
+    contactId: input.contactId ?? null,
+    productIds: lines.map((l) => l.productId).filter((x): x is string => typeof x === "string" && x.length > 0),
+    accountIds: lines.map((l) => l.accountId).filter((x): x is string => typeof x === "string" && x.length > 0),
+  });
+}
+
 /** สถานะร่างของเอกสาร (ตรวจก่อนแก้ — ผูก tenant/system/docType ครบทุกตัว) */
 export async function getDraftMeta(
   tenantId: string,
@@ -7877,6 +7924,12 @@ export async function createRecurringRule(
   if (input.autoApprove && !issuerMayAutoIssue(issuer)) return { ok: false, reason: RECURRING_NEEDS_ISSUE_TEXT };
   if (!isRecurringDocType(input.docType)) return { ok: false, reason: "ชนิดเอกสารนี้ตั้งเป็นเอกสารประจำไม่ได้" };
   if (input.template.lines.length === 0) return { ok: false, reason: "ต้องมีรายการอย่างน้อย 1 รายการ" };
+  // audit 1214 S2-A (R2 กลาง 2) ▸ สินค้า/ผังบัญชีในแม่แบบต้องเป็นของสมุดนี้ (รอบที่สร้างจากแม่แบบจะลงบัญชีตามนั้น) ◂
+  try {
+    await assertDocRefs(tenantId, systemId, { lines: input.template.lines });
+  } catch (e) {
+    return { ok: false, reason: e instanceof Error ? e.message : "มีรายการที่ไม่อยู่ในระบบบัญชีนี้" };
+  }
   const contactId = await assertRuleContact(tenantId, systemId, input.contactId);
   const nextRunAt = firstRunAt({
     frequency: input.frequency,
@@ -7925,6 +7978,12 @@ export async function updateRecurringRule(
   if (!cur) return { ok: false, reason: "ไม่พบเอกสารประจำนี้" };
   if (!isRecurringDocType(input.docType)) return { ok: false, reason: "ชนิดเอกสารนี้ตั้งเป็นเอกสารประจำไม่ได้" };
   if (input.template.lines.length === 0) return { ok: false, reason: "ต้องมีรายการอย่างน้อย 1 รายการ" };
+  // audit 1214 S2-A (R2 กลาง 2) ▸ สินค้า/ผังบัญชีในแม่แบบต้องเป็นของสมุดนี้ (รอบที่สร้างจากแม่แบบจะลงบัญชีตามนั้น) ◂
+  try {
+    await assertDocRefs(tenantId, systemId, { lines: input.template.lines });
+  } catch (e) {
+    return { ok: false, reason: e instanceof Error ? e.message : "มีรายการที่ไม่อยู่ในระบบบัญชีนี้" };
+  }
   const contactId = await assertRuleContact(tenantId, systemId, input.contactId);
   // ตารางเวลาเปลี่ยน → คิด "รอบถัดไป" ใหม่จากต้น · ตารางเดิม → คงวันนัดเดิมไว้ (ไม่ทำให้งวดหาย/ซ้ำ)
   const scheduleChanged =
