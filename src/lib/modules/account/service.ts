@@ -2643,6 +2643,18 @@ export async function issueDocumentInTx(
         const src = await tx.accountDocument.findFirst({ where: { id: doc.sourceDocId, systemId }, select: { status: true, docNo: true } });
         if (src && (src.status === "VOIDED" || src.status === "CANCELLED"))
           throw new Error(`เอกสารต้นทาง ${src.docNo ?? ""} ถูกยกเลิกแล้ว — ออกใบกำกับภาษีจากเอกสารนี้ไม่ได้`.replace("  ", " "));
+        // audit 1214 R3 กลาง 13 ▸ ด่าน "การขายเดียว ใบกำกับเต็มรูปใบเดียว" ย้ายมาที่การออก (เดิมอยู่แค่ทางแปลงของพนักงาน convertDocument ⇒
+        //   ร่างจากคำขอ /r/<token> ข้ามได้) — ใบกำกับที่ไม่ใช่ของงวดรับเงิน: ต้นทางเดียวกันมีใบที่ออกแล้วและยังมีผล (ไม่ใช่ใบที่ถูกแทน) · หรือ
+        //   ต้นทางเป็นใบเสร็จของใบแจ้งหนี้ที่ออกใบกำกับแล้ว = ปฏิเสธ (CVI §5 §15: ใบกำกับต่อการขาย 1 ครั้ง) ◂
+        if (!(doc as { sourcePaymentId?: string | null }).sourcePaymentId) {
+          const twin = await tx.accountDocument.findFirst({ where: { systemId, docType: "TAX_INVOICE", sourceDocId: doc.sourceDocId, sourcePaymentId: null, replacedById: null, id: { not: id }, status: { notIn: ["DRAFT", "VOIDED", "CANCELLED"] } }, select: { docNo: true } });
+          if (twin) throw new Error(`เอกสารต้นทางนี้ออกใบกำกับภาษีแล้ว (${twin.docNo ?? "-"}) — ไม่ออกซ้ำสำหรับการขายเดียวกัน`);
+          const srcRef = await tx.accountDocument.findFirst({ where: { id: doc.sourceDocId, systemId }, select: { docType: true, sourceDocId: true } });
+          if (srcRef?.docType === "RECEIPT" && srcRef.sourceDocId) {
+            const ivTi = await tx.accountDocument.findFirst({ where: { systemId, docType: "TAX_INVOICE", sourceDocId: srcRef.sourceDocId, replacedById: null, status: { notIn: ["DRAFT", "VOIDED", "CANCELLED"] } }, select: { docNo: true } });
+            if (ivTi) throw new Error(`ใบแจ้งหนี้ต้นทางของใบเสร็จนี้ออกใบกำกับภาษีแล้ว (${ivTi.docNo ?? "-"}) — ไม่ออกซ้ำสำหรับการขายเดียวกัน`);
+          }
+        }
       }
       // audit 1214 G3 ▸ ใบเสร็จ = หลักฐานรับเงิน: ใบเสร็จที่แปลงจากใบแจ้งหนี้ (ไม่ใช่ใบเสร็จอัตโนมัติของงวดรับเงิน) ออกได้เมื่อใบแจ้งหนี้
       //   "รับเงินแล้ว" ครอบยอดใบเสร็จทุกใบของมัน (รวมใบนี้) · ยังไม่รับเงิน = บันทึกรับชำระก่อน (ฟอร์มอนุมัติใบเสร็จบันทึกรับเงินให้ในขั้นเดียว)
@@ -3342,6 +3354,12 @@ export async function recordPayment(
  *   recordGroupPayment บันทึกทุกใบลูก + เช็ค + ผูก + หัวกลุ่ม ในธุรกรรมเดียว · ฟอร์มรับชำระบันทึกงวด + เช็คในธุรกรรมเดียว
  *   คีย์กันซ้ำที่มีอยู่แล้ว (อ่านใน tx) = คืนงวดเดิม `duplicate: true` ไม่เขียนอะไร · ล้ม = throw ข้อความไทย ◂
  */
+/** audit 1214 S3-H1 ▸ ข้อความปฏิเสธการลงเงินตรงที่หัวกลุ่ม (ใช้ทั้งฝั่งรับและฝั่งจ่าย) ◂ */
+export const GROUP_HEAD_PAYMENT_REASON = {
+  BILLING_NOTE: "ใบวางบิลรวมต้องรับชำระผ่านปุ่ม “รับชำระ” ของใบวางบิล (ระบบจะกระจายเข้าใบแจ้งหนี้ลูกให้เอง)",
+  COMBINED_PAYMENT: "ใบรวมจ่ายต้องบันทึกจ่ายผ่านปุ่ม “บันทึกจ่าย” ของใบรวมจ่าย (ระบบจะกระจายให้บิลลูกเอง)",
+} as const;
+
 export async function recordPaymentInTx(
   tx: Prisma.TransactionClient,
   tenantId: string,
@@ -3384,6 +3402,9 @@ export async function recordPaymentInTx(
       await lockGroupHeadsOfDocsInTx(tx, tenantId, systemId, [id]); // round 11 · LOCK ORDER ขั้น 4 (ก่อนลงบัญชี)
       const doc = await tx.accountDocument.findFirst({ where: { id, tenantId, systemId } });
       if (!doc) throw new Error("ไม่พบเอกสาร");
+      // audit 1214 S3-H1 ▸ หัวกลุ่ม (ใบวางบิล/ใบรวมจ่าย) ไม่มี GL ของตัวเอง — ลงเงินตรงที่หัวกลุ่ม = ลูกหนี้/เจ้าหนี้ใน GL ลดแต่ใบลูกยังค้าง
+      //   ด่านเดียวของทุกทาง (ฟอร์ม · กระทบยอด · เช็คผูกเอกสาร · ระบบอื่น) — ต้องรับ/จ่ายผ่านปุ่มของกลุ่ม (recordGroupPayment กระจายเข้าใบลูก) ◂
+      if (doc.docType === "BILLING_NOTE" || doc.docType === "COMBINED_PAYMENT") throw new Error(GROUP_HEAD_PAYMENT_REASON[doc.docType]);
       if (!["AWAITING_PAYMENT", "PARTIAL"].includes(doc.status))
         throw new Error("เอกสารนี้รับชำระไม่ได้ในสถานะปัจจุบัน");
       // §9.3 ล็อกข้อมูลก่อนวันที่ — ตรวจที่ "วันที่รับเงิน" (บอกก่อนสร้างแถว payment จะได้ไม่ต้องม้วนกลับ)
@@ -4341,6 +4362,16 @@ export async function unwindPaymentInTx(
   const doc = await tx.accountDocument.findFirst({ where: { id: pay.documentId, tenantId, systemId } });
   if (!doc) throw new Error("ไม่พบเอกสาร");
   const isPayable = doc.direction === "IN";
+  // audit 1214 R2 กลาง 12 ▸ ยกเลิกการตัดหนี้สูญที่มีการรับคืนแล้ว (AccountBadDebtRecovery · รายได้ 4930) = หนี้กลับมาเต็มทั้งที่ได้เงินคืนไปแล้ว
+  //   ⇒ ลูกหนี้ซ้ำกับรายได้ที่รับคืน · รับคืนที่ยังมีผลต้องไม่เกินยอดตัดที่เหลือหลังยกเลิกงวดนี้ — เกิน = ให้ยกเลิกรายการรับคืนก่อน ◂
+  if (pay.channel === "BAD_DEBT") {
+    const [wo, rec] = await Promise.all([
+      tx.accountDocumentPayment.aggregate({ where: { tenantId, systemId, documentId: doc.id, channel: "BAD_DEBT", voidedAt: null, id: { not: pay.id } }, _sum: { amount: true } }),
+      tx.accountBadDebtRecovery.aggregate({ where: { tenantId, systemId, documentId: doc.id, voidedAt: null }, _sum: { amount: true } }),
+    ]);
+    if ((rec._sum.amount ?? 0) > (wo._sum.amount ?? 0))
+      throw new Error("ใบนี้มีการรับคืนหนี้สูญแล้ว — ยกเลิกรายการรับคืนหนี้สูญก่อน แล้วจึงยกเลิกการตัดหนี้สูญ");
+  }
   const voidedNow = await tx.accountDocumentPayment.updateMany({
     where: { id: paymentId, voidedAt: null },
     data: { voidedAt: new Date(), voidReason: reason || null },
@@ -5388,7 +5419,7 @@ export async function findPaymentRequestByToken(token: string) {
       expiresAt: true,
       paidAt: true,
       paidAmountSatang: true,
-      document: { select: { docType: true, docNo: true } },
+      document: { select: { docType: true, docNo: true, status: true } }, // audit 1214 R3 กลาง 12 ▸ + status ◂
     },
   });
 }

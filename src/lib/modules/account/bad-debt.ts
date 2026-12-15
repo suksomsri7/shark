@@ -19,6 +19,8 @@ import { liveCreditTotalInTx, lockDocumentRow, receivableStatusOf } from "./serv
 const baht = (s: number) => (s / 100).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const OPEN = ["AWAITING_PAYMENT", "PARTIAL"] as const;
 const AR_TYPES = ["INVOICE", "DEBIT_NOTE", "BILLING_NOTE"] as const;
+/** audit 1214 S3-H1 ▸ ชนิดที่ตัดหนี้สูญได้ — ใบวางบิลเป็นหัวกลุ่มไม่มี GL ของตัวเอง (ตัดที่ใบแจ้งหนี้ลูกแทน) · AR_TYPES ยังใช้กับรับคืน/รายการเก่า ◂ */
+const WRITE_OFF_TYPES = ["INVOICE", "DEBIT_NOTE"] as const;
 
 export type BadDebtCandidate = { documentId: string; docType: string; docNo: string | null; contactId: string | null; contactName: string; issueDate: string; dueDate: string | null; daysOverdue: number; outstanding: number };
 export type BadDebtWriteOff = { paymentId: string; documentId: string; docNo: string | null; contactName: string; date: string; amount: number; voided: boolean; note: string | null };
@@ -54,7 +56,7 @@ export async function badDebtSummary(ctx: BookCtx, asOfDate: Date = accountNow()
       m ? db.accountJournalLine.aggregate({ where: { systemId: ctx.systemId, accountId: m.accountId, entry: { date: { lt: bkkDayEndExclusive(asOfDate) } } }, _sum: { debit: true, credit: true } }) : null,
     ),
     db.accountDocument.findMany({
-      where: { systemId: ctx.systemId, direction: "OUT", docType: { in: [...AR_TYPES] }, status: { in: [...OPEN] }, dueDate: { lt: new Date(`${asOf}T00:00:00+07:00`) } },
+      where: { systemId: ctx.systemId, direction: "OUT", docType: { in: [...WRITE_OFF_TYPES] }, status: { in: [...OPEN] }, dueDate: { lt: new Date(`${asOf}T00:00:00+07:00`) } },
       select: { id: true, docType: true, docNo: true, contactId: true, issueDate: true, dueDate: true, grandTotal: true, paidTotal: true, contact: { select: { name: true } } },
       orderBy: [{ dueDate: "asc" }, { id: "asc" }],
       take: 200,
@@ -119,7 +121,8 @@ export async function writeOffWarnings(ctx: BookCtx, documentId: string, amount:
   const db = tenantDb(ctx);
   const d = await db.accountDocument.findFirst({ where: { id: documentId, systemId: ctx.systemId }, select: { id: true, direction: true, docType: true, status: true, grandTotal: true, paidTotal: true, contactId: true, contact: { select: { name: true } } } });
   if (!d) return { reason: "ไม่พบเอกสาร" };
-  if (d.direction !== "OUT" || !(AR_TYPES as readonly string[]).includes(d.docType)) return { reason: "ตัดหนี้สูญได้เฉพาะใบแจ้งหนี้/ใบเพิ่มหนี้/ใบวางบิลฝั่งขาย" };
+  if (d.direction !== "OUT" || !(WRITE_OFF_TYPES as readonly string[]).includes(d.docType))
+    return { reason: d.docType === "BILLING_NOTE" ? "ใบวางบิลตัดหนี้สูญไม่ได้ — ตัดที่ใบแจ้งหนี้แต่ละใบในใบวางบิล" : "ตัดหนี้สูญได้เฉพาะใบแจ้งหนี้/ใบเพิ่มหนี้ฝั่งขาย" };
   if (!(OPEN as readonly string[]).includes(d.status)) return { reason: "เอกสารนี้ไม่มียอดค้างให้ตัด" };
   const outstanding = d.grandTotal - d.paidTotal;
   const amt = amount ?? outstanding;
@@ -155,8 +158,9 @@ export async function writeOffBadDebt(ctx: BookCtx, input: WriteOffInput): Promi
   await ensureAccounting(ctx);
   const res = await runAccountTx(async (tx) => {
     await lockDocumentRow(tx, ctx.tenantId, ctx.systemId, input.documentId);
-    const doc = await tx.accountDocument.findFirst({ where: { id: input.documentId, tenantId: ctx.tenantId, systemId: ctx.systemId }, select: { id: true, status: true, grandTotal: true, paidTotal: true } });
+    const doc = await tx.accountDocument.findFirst({ where: { id: input.documentId, tenantId: ctx.tenantId, systemId: ctx.systemId }, select: { id: true, status: true, grandTotal: true, paidTotal: true, docType: true, direction: true } });
     if (!doc || !(OPEN as readonly string[]).includes(doc.status)) throw new Error("เอกสารนี้ไม่มียอดค้างให้ตัด");
+    if (doc.direction !== "OUT" || !(WRITE_OFF_TYPES as readonly string[]).includes(doc.docType)) throw new Error("ตัดหนี้สูญได้เฉพาะใบแจ้งหนี้/ใบเพิ่มหนี้ฝั่งขาย"); // S3-H1 ใต้ล็อก ◂
     const cn = await liveCreditTotalInTx(tx, ctx.systemId, doc.id);
     const remain = Math.max(0, doc.grandTotal - doc.paidTotal - cn);
     if (pre.amount > remain) throw new Error(`ยอดที่ตัดเกินยอดค้าง ${baht(remain)} บาท`);

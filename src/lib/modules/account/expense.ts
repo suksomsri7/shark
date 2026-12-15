@@ -44,6 +44,7 @@ import {
   whtInstalmentBaseInTx, // ACC T3.2 ◂
   whtPaymentColumns,
   type PaymentWhtExtra,
+  GROUP_HEAD_PAYMENT_REASON, // audit 1214 S3-H1 ◂
 } from "./service";
 // WO 8.1 — เครื่องออกเลขที่เอกสารร่วม (ที่เดียวทั้งรายรับ/รายจ่าย) + ตารางคำนำหน้ากลาง
 import { issueDocNo, peekDocNo, openDocNumbering, deferDocNo, finalizeDocNos } from "./doc-numbering";
@@ -1297,7 +1298,10 @@ export async function receivePurchaseTaxInvoice(
     const res = await prisma.$transaction(async (tx) => {
       const { vat, base } = await loadPendingPtx(tx, tenantId, systemId, id);
       const claimDate = input.claimDate ?? accountNow();
-      const vendorInvoiceDate = input.vendorInvoiceDate ?? claimDate;
+      // audit 1214 R3 ต่ำ ▸ ไม่กรอกวันที่ใบกำกับผู้ขาย = วันที่ของรายการรอรับ (วันซื้อ · ใบกำกับออกไม่ก่อนการซื้อ) — เดิม = วันที่เคลม
+      //   ⇒ ตัวเตือนเคลมเกิน 6 เดือน (CVI §17) ไม่ทำงาน · ใช้วันที่เก่าสุดที่เป็นไปได้ = ไม่ทำให้ภาษีซื้อเกิน ◂
+      const ptxDate = input.vendorInvoiceDate ? null : (await tx.accountDocument.findFirst({ where: { id, tenantId, systemId }, select: { issueDate: true } }))?.issueDate ?? null;
+      const vendorInvoiceDate = input.vendorInvoiceDate ?? (ptxDate && ptxDate < claimDate ? ptxDate : claimDate);
       await assertNotLockedTx(tx, systemId, claimDate);
       const chk = checkLateClaim(vendorInvoiceDate, claimDate);
       await legalGateInTx(tx, tenantId, chk.warnings, input.ack, { op: "account.ptx.receive", targetType: "AccountDocument", targetId: id });
@@ -1459,6 +1463,8 @@ export async function recordVendorPaymentInTx(
       });
       if (!doc) throw new Error("ไม่พบเอกสาร");
       if (doc.direction !== "IN") throw new Error("ไม่ใช่เอกสารฝั่งจ่าย");
+      // audit 1214 S3-H1 ▸ หัวกลุ่มไม่มี GL ของตัวเอง — จ่ายผ่านปุ่มของกลุ่มเท่านั้น (ด่านเดียวกับ recordPaymentInTx) ◂
+      if (doc.docType === "BILLING_NOTE" || doc.docType === "COMBINED_PAYMENT") throw new Error(GROUP_HEAD_PAYMENT_REASON[doc.docType]);
       if (!["AWAITING_PAYMENT", "PARTIAL"].includes(doc.status))
         throw new Error("เอกสารนี้จ่ายชำระไม่ได้ในสถานะปัจจุบัน");
       // §9.3 ล็อกข้อมูลก่อนวันที่ — ตรวจที่ "วันที่จ่าย"
@@ -1653,10 +1659,16 @@ export async function voidExpenseDoc(
 ): Promise<{ ok: true } | { ok: false; reason: string }> {
   try {
     await prisma.$transaction(async (tx) => {
+      await lockDocumentRow(tx, tenantId, systemId, id); // audit 1214 R3 กลาง 7 ▸ ลำดับเดียวกับขึ้นทะเบียนสินทรัพย์ (ล็อกเอกสารก่อนอ่าน) ◂
       const doc = await tx.accountDocument.findFirst({ where: { id, tenantId, systemId } });
       if (!doc) throw new Error("ไม่พบเอกสาร");
       if (doc.status === "VOIDED" || doc.status === "CANCELLED")
         throw new Error("เอกสารถูกยกเลิกแล้ว");
+      // audit 1214 R3 กลาง 7 ▸ เอกสารซื้อสินทรัพย์ที่ขึ้นทะเบียนแล้ว — ยกเลิกเอกสารแล้วทะเบียนยังมีสินทรัพย์ + ค่าเสื่อม (ต้นทุนในสมุดถูกกลับ) ⇒ ปฏิเสธ ◂
+      if (doc.docType === "ASSET_PURCHASE") {
+        const reg = await tx.accountFixedAsset.findFirst({ where: { systemId, sourceDocumentId: id }, select: { code: true } });
+        if (reg) throw new Error(`เอกสารนี้ขึ้นทะเบียนสินทรัพย์ ${reg.code} แล้ว — ตัดจำหน่าย/จัดการทะเบียนสินทรัพย์นั้นก่อน แล้วจึงยกเลิกเอกสาร`);
+      }
       // §9.3 ล็อกข้อมูลก่อนวันที่
       await assertNotLockedTx(tx, systemId, doc.issueDate);
       // ACC T1.4 §7 — ยกเลิกใบกำกับภาษีซื้อที่ "รับแล้ว" ของใบซื้อ = ยกเลิกการรับ: กลับรายการ + กลับเป็นรอรับ (VAT กลับไปพัก 1155)
