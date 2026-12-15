@@ -1136,7 +1136,9 @@ const dupRule = await svc.createRecurringRule(
     name: "ค่าบริการรายเดือน (คู่ซ้ำสาธิต)",
     docType: "INVOICE",
     contactId: dupSecondaryId,
-    template: { priceMode: "EXCLUDE_VAT", lines: docLines(1_200_000, "ค่าบริการรายเดือน").lines, tags: [] },
+    // audit 1214 รอบ 2 (C11) ▸ แม่แบบกฎใช้รูปบรรทัดของ parseRecurringTemplate (name · unitPriceSatang · priceMode EXCL_VAT)
+    //   เดิมส่งรูปบรรทัดเอกสาร (description · unitPrice · "EXCLUDE_VAT") ⇒ กฎมี 0 บรรทัด เปิดแก้แล้วบันทึกไม่ได้ ◂
+    template: { priceMode: "EXCL_VAT", lines: docLines(1_200_000, "ค่าบริการรายเดือน").lines.map((l) => ({ name: l.description, qty: l.qty, unitName: l.unitName, unitPriceSatang: l.unitPrice })), tags: [] },
     frequency: "MONTHLY",
     dayOfMonth: 5,
     startDate: D("2026-10-05"),

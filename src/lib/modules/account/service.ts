@@ -181,6 +181,7 @@ import {
 import {
   DAY_MS as REC_DAY_MS,
   RECURRING_TAG,
+  recurringRuleDue,
   autoApproveBlockReason,
   firstRunAt,
   isRecurringDocType,
@@ -5260,12 +5261,16 @@ export async function voidDocumentInTx(
         data: { status: "CANCELLED", voidedAt: new Date(), voidReason: `ยกเลิกตามเอกสารต้นทาง ${doc.docNo ?? ""}${reason ? ` — ${reason}` : ""}`.replace("  ", " ").trim() },
       });
       // WO C4: "ยกเลิกเอกสาร" ออก webhook — ใน tx เดียวกับ reversal (ยกเลิกล้ม = ไม่มี event หลอก)
-      await emitDocumentVoided(tx, { tenantId, systemId }, {
-        id,
-        docType: doc.docType,
-        docNo: doc.docNo,
-        reason,
-      });
+      // audit 1214 รอบ 2 (C4) ▸ ใบที่ระบบ "ยกเลิกตาม" (cascade) ซึ่งยังเป็นร่าง = ไม่เคยออก/ไม่เคยส่งออก ⇒ ไม่ส่ง event (พฤติกรรมเดิมก่อน R1 ที่อัปเดตร่างตรง)
+      //   ผู้ใช้กดยกเลิกร่างเอง = ส่งเหมือนเดิม ◂
+      if (!(opts.cascade && doc.status === "DRAFT")) {
+        await emitDocumentVoided(tx, { tenantId, systemId }, {
+          id,
+          docType: doc.docType,
+          docNo: doc.docNo,
+          reason,
+        });
+      }
 }
 
 /**
@@ -8173,8 +8178,7 @@ export async function runRecurringRules(
   const summary = { ...EMPTY_RUN_SUMMARY };
   for await (const rules of rulePages()) for (const rule of rules) {
     // "สร้างล่วงหน้า n วัน" — เทียบรายแถวเพราะ leadDays เป็นค่าของกฎแต่ละตัว (SQL เดียวเทียบไม่ได้)
-    const dueAt = new Date(rule.nextRunAt.getTime() - rule.leadDays * REC_DAY_MS);
-    if (dueAt.getTime() > now.getTime()) continue;
+    if (!recurringRuleDue(rule, now)) continue; // audit 1214 รอบ 2 (C10) ▸ ตัวตัดสินเดียวกับปุ่มหน้ารายการ ◂
 
     // เลย "วันที่สิ้นสุด" แล้ว → ปิดกฎ ไม่สร้างอะไรอีก
     if (rule.endDate && rule.nextRunAt.getTime() > rule.endDate.getTime()) {

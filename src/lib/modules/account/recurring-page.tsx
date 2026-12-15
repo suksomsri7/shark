@@ -22,10 +22,12 @@ import {
   RECURRING_DOC_LABEL,
   RECURRING_DOC_TYPES,
   isRecurringDocType,
+  recurringRuleDue,
   scheduleLabel,
   ymd,
   type RecurringTemplate,
 } from "./recurring-shared";
+import { accountNow } from "./clock";
 import { RecurringRuleForm, type RecurringFormInitial } from "@/components/account-v2/RecurringRuleForm";
 import { newLineDraft, type LineDraft } from "@/components/account-v2/doc-editor-types";
 import { PageHeader } from "@/components/ui/PageHeader";
@@ -134,7 +136,7 @@ export async function RecurringListPage({
             </thead>
             <tbody>
               {rules.map((r) => (
-                <RuleRow key={r.id} rule={r} base={base} systemId={systemId} />
+                <RuleRow key={r.id} rule={r} base={base} systemId={systemId} nowAcc={nowAcc} />
               ))}
             </tbody>
           </table>
@@ -149,7 +151,7 @@ export async function RecurringListPage({
   );
 }
 
-function RuleRow({ rule, base, systemId }: { rule: RecurringRuleRow; base: string; systemId: string }) {
+function RuleRow({ rule, base, systemId, nowAcc }: { rule: RecurringRuleRow; base: string; systemId: string; nowAcc: Date }) {
   const total = templateTotalSatang(rule.template);
   return (
     <tr className="border-b last:border-0" data-testid={`rec-row-${rule.id}`}>
@@ -200,7 +202,7 @@ function RuleRow({ rule, base, systemId }: { rule: RecurringRuleRow; base: strin
                 },
               },
               // G9: ปุ่มนี้ "สร้างเฉพาะรอบที่ถึงกำหนดแล้ว" — ถ้ายังไม่ถึงรอบ บอกวันที่ถึงรอบถัดไปบนแถวก่อนกด (ไม่ให้กดแล้วเงียบ)
-              rule.active && new Date(rule.nextRunAt).getTime() <= Date.now()
+              rule.active && recurringRuleDue(rule, nowAcc) // audit 1214 รอบ 2 (C10) ▸ นาฬิกาบัญชี + สร้างล่วงหน้า = ตัวเดียวกับตัวรัน ◂
                 ? {
                     label: "สร้างรอบตอนนี้",
                     submit: { action: runRecurringNowAction, fields: { systemId, id: rule.id } },

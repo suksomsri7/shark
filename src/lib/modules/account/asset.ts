@@ -506,6 +506,9 @@ export async function runDepreciation(
 
 // ─────────────────── ขาย / ตัดจำหน่าย ───────────────────
 
+/** audit 1214 รอบ 2 (C1) — refType ของใบสำคัญขาย/ตัดจำหน่ายสินทรัพย์ (refId = id สินทรัพย์) */
+export const ASSET_DISPOSAL_REF = "AccountFixedAssetDisposal";
+
 export type DisposeInput = {
   assetId: string;
   mode: "SELL" | "WRITE_OFF";
@@ -578,7 +581,10 @@ export async function disposeAsset(ctx: AssetCtx, input: DisposeInput): Promise<
       const memo =
         (input.mode === "SELL" ? "ขายสินทรัพย์ " : "ตัดจำหน่ายสินทรัพย์ ") +
         `${asset.code} ${asset.name}`;
-      const { entryId } = await postManualJV(ctx, { date: input.date, memo, lines }, tx);
+      // audit 1214 รอบ 2 (C1) ▸ ผูกใบสำคัญกับสินทรัพย์ (refType AccountFixedAssetDisposal · refId = สินทรัพย์) — กลับรายการที่สมุด = ถอยการจำหน่ายในทะเบียน
+      //   ในธุรกรรมเดียว (journal-v2 reverseAssetDisposalInTx) · event R<n> = จำหน่ายครั้งที่ n (จำหน่ายใหม่หลังถอยไม่ชนคีย์เดิม) ◂
+      const priorDisposals = await tx.accountJournalEntry.count({ where: { systemId: ctx.systemId, refType: ASSET_DISPOSAL_REF, refId: asset.id, reversalOfId: null } }); // ขากลับไม่นับ
+      const { entryId } = await postManualJV(ctx, { date: input.date, memo, lines, ref: { refType: ASSET_DISPOSAL_REF, refId: asset.id, event: `DISPOSE:R${priorDisposals + 1}` } }, tx);
 
       await tx.accountFixedAsset.update({
         where: { id: asset.id },

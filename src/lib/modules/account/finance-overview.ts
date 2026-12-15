@@ -245,11 +245,19 @@ export async function pettyCashList(
   // เติมล่าสุด = โอนเข้าล่าสุด (toId = กล่องนี้) — ครอบคลุมทั้งเติมเงินและเบิกชดเชย (ทั้งคู่คือเงินไหลเข้ากล่อง)
   const transfers = await db.accountFinanceTransfer.findMany({
     where: { tenantId: ctx.tenantId, systemId: ctx.systemId, toId: { in: ids }, entryId: { not: null } },
-    select: { toId: true, date: true, amountSatang: true },
+    select: { toId: true, date: true, amountSatang: true, entryId: true },
     orderBy: { date: "desc" },
   });
+  // audit 1214 รอบ 2 (C3) ▸ โอนที่ใบสำคัญถูกกลับรายการแล้ว (R9: กลับที่สมุดได้ — ยอดกล่องคิดจาก GL จึงไม่มีเงินเข้าแล้ว) ไม่นับเป็น "เติมล่าสุด" ◂
+  const entryIds = [...new Set(transfers.map((t) => t.entryId).filter((x): x is string => !!x))];
+  const reversed = entryIds.length
+    ? new Set((await db.accountJournalEntry.findMany({ where: { id: { in: entryIds }, status: "REVERSED" }, select: { id: true } })).map((e) => e.id))
+    : new Set<string>();
   const lastByBox = new Map<string, { date: Date; amountSatang: number }>();
-  for (const t of transfers) if (!lastByBox.has(t.toId)) lastByBox.set(t.toId, { date: t.date, amountSatang: t.amountSatang });
+  for (const t of transfers) {
+    if (t.entryId && reversed.has(t.entryId)) continue;
+    if (!lastByBox.has(t.toId)) lastByBox.set(t.toId, { date: t.date, amountSatang: t.amountSatang });
+  }
 
   return boxes.map((b) => ({
     id: b.id,

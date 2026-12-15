@@ -1,5 +1,5 @@
 import { tenantDb } from "@/lib/core/db";
-import type { AccountDocStatus, AccountDocType, AccountLedgerType, Prisma } from "@prisma/client";
+import { Prisma, type AccountDocStatus, type AccountDocType, type AccountLedgerType } from "@prisma/client";
 import { DOC_LABEL, STATUS_LABEL, familyCreditByInvoice, isOverdue } from "./service";
 import { BAD_DEBT_LABEL_TH } from "./bad-debt-shared"; // ACC 19 พ.ย. ◂
 import { accountNow } from "./clock";
@@ -1288,6 +1288,29 @@ export type CashCalendar = {
 const zeroTile = (): CalendarTile => ({ count: 0, amount: 0 });
 
 /**
+ * audit 1214 รอบ 2 (C2) — ชิ้น SQL ต่อท้าย CTE `od` (ต้องมีคอลัมน์ id · dt · dir): ใบลดหนี้ที่ยังมีผลของ "ครอบครัว" ใบแจ้งหนี้ฝั่งขาย
+ *   (ใบลดหนี้อ้างใบแจ้งหนี้เอง หรืออ้างใบเสร็จ/ใบกำกับที่แปลงจากมัน ≤ 3 ชั้น) — สูตรเดียวกับ service.familyCreditByInvoice → CTE `cn(root, total)`
+ */
+function CN_FAMILY_SQL(systemId: string): Prisma.Sql {
+  return Prisma.sql`fam("id", "root", "depth") AS (
+        SELECT o."id", o."id", 0 FROM od o WHERE o."dir" = 'OUT' AND o."dt" = 'INVOICE'
+        UNION
+        SELECT d."id", f."root", f."depth" + 1
+          FROM "AccountDocument" d JOIN fam f ON d."sourceDocId" = f."id"
+         WHERE d."systemId" = ${systemId} AND f."depth" < 3
+           AND d."docType"::text NOT IN ('CREDIT_NOTE', 'DEBIT_NOTE')
+      ), first_root AS (
+        SELECT DISTINCT ON ("id") "id", "root" FROM fam ORDER BY "id", "depth"
+      ), cn AS (
+        SELECT fr."root" AS "root", SUM(c."grandTotal") AS "total"
+          FROM first_root fr JOIN "AccountDocument" c ON c."sourceDocId" = fr."id"
+         WHERE c."systemId" = ${systemId} AND c."docType"::text = 'CREDIT_NOTE'
+           AND c."status"::text NOT IN ('DRAFT', 'VOIDED', 'CANCELLED')
+         GROUP BY fr."root"
+      )`;
+}
+
+/**
  * ตารางเงินเข้า-ออกของเดือน + คาดการณ์จากวันครบกำหนด — 3 query (4 เมื่อ `withItems`)
  * เงินเข้า/ออกจริง = AccountDocumentPayment.paidAt (เฉพาะที่มีช่องทางเงินจริง — DEPOSIT_APPLY/CREDIT_APPLY
  * ไม่ใช่เงินสดเข้าออก) · คาดการณ์ = เอกสารเปิดที่ dueDate อยู่ในเดือนนี้ (ยอดคงค้าง)
@@ -1322,32 +1345,45 @@ export async function cashCalendar(
          AND p."paidAt" >= ${from}
          AND p."paidAt" < ${to}
        GROUP BY 1, 2`,
+    // audit 1214 รอบ 2 (C2) ▸ "คาดว่าจะได้รับ/ต้องจ่าย" และ "พ้นกำหนด" = ยอดค้างจริง: ใบแจ้งหนี้หักใบลดหนี้ที่ยังมีผลของครอบครัว
+    //   (นิยามเดียวกับ docOutstandingOf / familyCreditByInvoice / KPI ลูกหนี้ R4) — คิดใน SQL ก้อนเดิม (ไม่เพิ่มคำสั่ง · P0.3 ตรึง raw 4 ก้อน)
+    //   ใบที่ใบลดหนี้ครอบยอดค้างทั้งหมด = ไม่นับ (ไม่มีเงินจะเข้า) ◂
     db.$queryRaw<Array<{ day: string; dir: string; c: bigint; amt: bigint }>>`
-      SELECT to_char((d."dueDate" AT TIME ZONE 'UTC') AT TIME ZONE 'Asia/Bangkok', 'YYYY-MM-DD') AS "day",
-             d."direction"::text AS "dir",
-             COUNT(*)::bigint    AS "c",
-             SUM(d."grandTotal" - d."paidTotal")::bigint AS "amt"
-        FROM "AccountDocument" d
-       WHERE d."tenantId" = ${ctx.tenantId}
-         AND d."systemId" = ${ctx.systemId}
-         AND d."voidedAt" IS NULL
-         AND d."status" IN ('AWAITING_PAYMENT', 'PARTIAL')
-         AND d."grandTotal" > d."paidTotal"
-         AND d."dueDate" >= ${from}
-         AND d."dueDate" < ${to}
+      WITH RECURSIVE od AS (
+        SELECT d."id", d."docType"::text AS "dt", d."direction"::text AS "dir", d."dueDate", (d."grandTotal" - d."paidTotal") AS "rem"
+          FROM "AccountDocument" d
+         WHERE d."tenantId" = ${ctx.tenantId}
+           AND d."systemId" = ${ctx.systemId}
+           AND d."voidedAt" IS NULL
+           AND d."status" IN ('AWAITING_PAYMENT', 'PARTIAL')
+           AND d."grandTotal" > d."paidTotal"
+           AND d."dueDate" >= ${from}
+           AND d."dueDate" < ${to}
+      ), ${CN_FAMILY_SQL(ctx.systemId)}
+      SELECT to_char((o."dueDate" AT TIME ZONE 'UTC') AT TIME ZONE 'Asia/Bangkok', 'YYYY-MM-DD') AS "day",
+             o."dir" AS "dir",
+             COUNT(*)::bigint AS "c",
+             SUM(o."rem" - COALESCE(cn."total", 0))::bigint AS "amt"
+        FROM od o LEFT JOIN cn ON cn."root" = o."id"
+       WHERE o."rem" - COALESCE(cn."total", 0) > 0
        GROUP BY 1, 2`,
     db.$queryRaw<Array<{ dir: string; c: bigint; amt: bigint }>>`
-      SELECT d."direction"::text AS "dir",
-             COUNT(*)::bigint    AS "c",
-             SUM(d."grandTotal" - d."paidTotal")::bigint AS "amt"
-        FROM "AccountDocument" d
-       WHERE d."tenantId" = ${ctx.tenantId}
-         AND d."systemId" = ${ctx.systemId}
-         AND d."voidedAt" IS NULL
-         AND d."status" IN ('AWAITING_PAYMENT', 'PARTIAL')
-         AND d."grandTotal" > d."paidTotal"
-         AND d."dueDate" IS NOT NULL
-         AND d."dueDate" < ${now}
+      WITH RECURSIVE od AS (
+        SELECT d."id", d."docType"::text AS "dt", d."direction"::text AS "dir", (d."grandTotal" - d."paidTotal") AS "rem"
+          FROM "AccountDocument" d
+         WHERE d."tenantId" = ${ctx.tenantId}
+           AND d."systemId" = ${ctx.systemId}
+           AND d."voidedAt" IS NULL
+           AND d."status" IN ('AWAITING_PAYMENT', 'PARTIAL')
+           AND d."grandTotal" > d."paidTotal"
+           AND d."dueDate" IS NOT NULL
+           AND d."dueDate" < ${now}
+      ), ${CN_FAMILY_SQL(ctx.systemId)}
+      SELECT o."dir" AS "dir",
+             COUNT(*)::bigint AS "c",
+             SUM(o."rem" - COALESCE(cn."total", 0))::bigint AS "amt"
+        FROM od o LEFT JOIN cn ON cn."root" = o."id"
+       WHERE o."rem" - COALESCE(cn."total", 0) > 0
        GROUP BY 1`,
   ]);
 

@@ -28,7 +28,13 @@ const D = (s: string) => new Date(`${s}T05:00:00Z`); // 12:00 เวลาไท
 const OCT = D("2026-10-15");
 const NOV6 = D("2026-11-06");
 const bkkMonth = (d: Date) => { const t = new Date(d.getTime() + 7 * 3_600_000); return `${t.getUTCFullYear()}-${String(t.getUTCMonth() + 1).padStart(2, "0")}`; };
-const NOW_MONTH = bkkMonth(new Date());
+// audit 1214 รอบ 2 (C12) ▸ เดิม NOW_MONTH = เดือนของนาฬิกาเครื่อง แล้ว F1 ยืนยันว่าเครื่องอยู่ พ.ย. 2569 (เฉลยของ "เดือนนี้" ทั้งชุดคิดกับ 2026-11)
+//   ⇒ ตั้งแต่ ธ.ค. F1/G2/G3 ตก · ตอนนี้ตรึงนาฬิกาบัญชี (ตัวเดียวที่ service ใช้เป็น "วันนี้" — วันรับใบกำกับเมื่อไม่ส่งวันที่ = accountNow)
+//   ไว้ที่ 20 พ.ย. 2569 ⇒ ข้อสอบเดิมทุกข้อคงความหมายเดิม (เดือนรับใบ = พ.ย. · ข้อความเดือนภาษี พ.ย.) ไม่ขึ้นกับวันที่รันจริง ◂
+const PINNED_NOW = D("2026-11-20");
+const { pinAccountClockForQc, accountNow } = await import("@/lib/modules/account/clock");
+pinAccountClockForQc(PINNED_NOW);
+const NOW_MONTH = bkkMonth(accountNow());
 
 let tid = "";
 const users: string[] = [];
@@ -107,7 +113,8 @@ try {
   const ptxOf = (id: string) => prisma.accountDocument.findFirst({ where: { systemId: S, docType: "PURCHASE_TAX_INVOICE", sourceDocId: id }, orderBy: { createdAt: "desc" } });
   const docOf = (id: string) => prisma.accountDocument.findFirst({ where: { id }, include: { lines: { orderBy: { sortOrder: "asc" } } } });
   chk("F0", "ผังบัญชี: 6930 ค่ารับรอง (ธงค่ารับรอง) · 6940 รถยนต์นั่ง (ธงรถนั่ง) · 6950/6960 ภาษีซื้อไม่ขอคืน 2 ชนิด · mapping VAT_INPUT_NONCLAIM*", (await L("6930")).vatTreatment === "NON_CLAIMABLE_ENTERTAINMENT" && (await L("6940")).vatTreatment === "NON_CLAIMABLE_PASSENGER_CAR" && !!(await prisma.accountMapping.findFirst({ where: { systemId: S, key: "VAT_INPUT_NONCLAIM", accountId: A.n6950 } })) && !!(await prisma.accountMapping.findFirst({ where: { systemId: S, key: "VAT_INPUT_NONCLAIM_DISALLOWED", accountId: A.n6960 } })), "ครบ", null);
-  chk("F1", "นาฬิกาเครื่อง = พ.ย. 2569 (oracle ของเดือนวันนี้คำนวณไว้กับ 2026-11)", NOW_MONTH === "2026-11", "2026-11", NOW_MONTH, "MAJOR");
+  // ORACLE-EDIT (audit 1214 รอบ 2 · C12): เดิมตรวจ "นาฬิกาเครื่อง = พ.ย." · ตอนนี้ตรวจว่า "วันนี้" ของ service (accountNow) ถูกตรึงไว้ที่ พ.ย. จริง
+  chk("F1", "นาฬิกาบัญชี (accountNow) ตรึงไว้ที่ พ.ย. 2569 — เฉลยของ \"เดือนนี้\" คำนวณกับ 2026-11 ไม่ขึ้นกับวันที่รันจริง", NOW_MONTH === "2026-11" && accountNow().getTime() === PINNED_NOW.getTime(), "2026-11", NOW_MONTH, "MAJOR");
 
   // ═══ B — T1.4 สถานะ ═══
   console.log("\nB สถานะภาษีซื้อ (T1.4):");
