@@ -1347,6 +1347,7 @@ export { docWonBasis, type DocWonBasis, creditMoneyDocOf, docFamilyIds } from ".
 export { postPayrollJV, reverseEntry, type PayrollPostingInput } from "./gl";
 // HR H3.7 ▸ payroll accounting v2 (accrual · pay · strict mapping · posting key hr-payroll#<runId>#accrual|pay) + HR→ACCOUNT book link ◂
 export { PAYROLL_REF_TYPE, PAYROLL_ACCOUNTS, payrollAccrualTemplate, ensurePayrollLedgersInTx, postPayrollAccrualJV, postPayrollPayJV, reversePayrollRunJV, payrollPayAccountsOf, postPayrollV1KeyedJV, type PayrollAccrualAmounts, type PayrollAccountKey, type PayrollPostCode, type PayrollPostResult } from "./gl"; // HR H3.7
+export { inventoryBookOf } from "./connections"; // audit 1214 R2 กลาง 17 ◂
 export { payrollBookOf, linkPayrollBook, setPayrollLinkPosting, payrollOwnerOk, HR_LINK_OWNER, type PayrollBook } from "./connections"; // HR H3.7
 export { payrollEntryStateInTx, payrollMappingTypeOk } from "./gl"; // HR H3.7 ▸ fix r1 F3/F7 ◂
 
@@ -1387,7 +1388,7 @@ export async function handleAccountCharge(input: {
   chargeId: string;
   paidSatang: number;
   status: string;
-}): Promise<{ ok: true; handled: "paid" | "closed" | "ignored" } | { ok: false; reason: string }> {
+}): Promise<{ ok: true; handled: "paid" | "closed" | "ignored" } | { ok: false; reason: string; retry?: true }> {
   const status = String(input.status ?? "").toUpperCase();
   if (["SUCCEEDED", "SUCCESS", "PAID", "COMPLETED"].includes(status)) {
     if (!input.chargeId) return { ok: false, reason: "ไม่มีเลขที่รายการชำระเงิน" };
@@ -1396,7 +1397,7 @@ export async function handleAccountCharge(input: {
       chargeId: input.chargeId,
       paidSatang: input.paidSatang,
     });
-    return res.ok ? { ok: true, handled: "paid" } : { ok: false, reason: res.reason };
+    return res.ok ? { ok: true, handled: "paid" } : { ok: false, reason: res.reason, ...(res.retry ? { retry: true as const } : {}) };
   }
   if (["FAILED", "FAILURE", "EXPIRED", "CANCELLED", "CANCELED"].includes(status)) {
     const next = status === "EXPIRED" ? "EXPIRED" : status.startsWith("CANCEL") ? "CANCELLED" : "FAILED";

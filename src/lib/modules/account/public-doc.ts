@@ -11,6 +11,7 @@
 
 import type { AccountDocType } from "@prisma/client";
 import { buyerBranchLabel } from "./print-shared";
+import { readSellerSnapshot } from "./seller-snapshot"; // audit 1214 R4 ต่ำ 11 ◂
 import { trustedClientIp } from "./rate-limit"; // audit 1214 รอบ 2 (S-L5) ◂
 import { getPublicBranding } from "@/lib/branding/service";
 import { formatThaiDateLong } from "@/lib/ui/date";
@@ -72,9 +73,13 @@ export async function loadPublicDocument(token: string): Promise<PublicDocView |
   const channels = po.show.paymentChannels ? await documentPaymentChannels({ tenantId: ref.tenantId, systemId: ref.systemId }) : [];
   const snap = (doc.contactSnapshot as Record<string, unknown> | null) ?? null;
   const str = (v: unknown) => (typeof v === "string" ? v : "");
-  const buyerBranchCode = str(snap?.branchCode) || doc.contact?.branchCode || "";
-  const buyerBranchName = str(snap?.branchName) || doc.contact?.branchName || "";
+  // audit 1214 R3 กลาง 2 ▸ snapshot เป็นที่สุด (ช่องว่างไม่ตกไปผู้ติดต่อปัจจุบัน) ◂
+  const pick = (k: "branchCode" | "branchName" | "name" | "taxId" | "address") => (snap ? str(snap[k]) : (doc.contact?.[k] ?? "") || "");
+  const buyerBranchCode = pick("branchCode");
+  const buyerBranchName = pick("branchName");
   const sellerBranch = s.branchName || (s.branchCode === "00000" ? "สำนักงานใหญ่" : s.branchCode ? `สาขา ${s.branchCode}` : "");
+  // audit 1214 R4 ต่ำ 11 ▸ ผู้ขาย = ที่ตรึงไว้ตอนออก (sellerSnapshot · แบบเดียวกับหน้าพิมพ์ print-view) — ไม่มี = ค่าตั้งปัจจุบันตามเดิม ◂
+  const frozen = readSellerSnapshot(doc.sellerSnapshot);
   return {
     docType: doc.docType,
     title: DOC_LABEL[doc.docType] ?? "เอกสาร",
@@ -82,12 +87,14 @@ export async function loadPublicDocument(token: string): Promise<PublicDocView |
     issueDate: doc.issueDate,
     validUntil: doc.validUntil ?? null,
     reference: doc.reference ?? null,
-    seller: { name: orgDisplayName(s) || "กิจการ", address: s.address, branch: sellerBranch, taxId: s.taxId, phone: s.phone, logoUrl: s.logoUrl ?? branding.logoUrl ?? null },
+    seller: frozen
+      ? { name: frozen.seller.name, address: frozen.seller.address, branch: frozen.seller.branch, taxId: frozen.seller.taxId, phone: frozen.seller.phone, logoUrl: frozen.seller.logoUrl ?? branding.logoUrl ?? null }
+      : { name: orgDisplayName(s) || "กิจการ", address: s.address, branch: sellerBranch, taxId: s.taxId, phone: s.phone, logoUrl: s.logoUrl ?? branding.logoUrl ?? null },
     buyer: {
-      name: maskLongNumbers(str(snap?.name) || doc.contact?.name || ""),
-      address: maskLongNumbers(str(snap?.address) || doc.contact?.address || ""),
-      taxIdMasked: maskTaxIdPublic(str(snap?.taxId) || doc.contact?.taxId || ""),
-      branch: buyerBranchLabel(str(snap?.taxId) || doc.contact?.taxId || "", buyerBranchCode, buyerBranchName), // ACC T3 (A4) ◂
+      name: maskLongNumbers(pick("name")),
+      address: maskLongNumbers(pick("address")),
+      taxIdMasked: maskTaxIdPublic(pick("taxId")),
+      branch: buyerBranchLabel(pick("taxId"), buyerBranchCode, buyerBranchName), // ACC T3 (A4) ◂
     },
     lines: doc.lines.map((l) => ({ description: l.description, qty: String(Number(l.qty)), unitName: l.unitName ?? "", unitPrice: l.unitPrice, vatRateBp: l.vatRateBp, amount: l.amount })),
     subTotal: doc.subTotal,

@@ -93,13 +93,16 @@ export async function loadPrintView(tenantId: string, systemId: string, docId: s
   const channels = po.show.paymentChannels && !isAdjust && !PURCHASE_SIDE_DOC_TYPES.has(doc.docType) ? await documentPaymentChannels({ tenantId, systemId }) : [];
   const snap = (doc.contactSnapshot as Record<string, unknown> | null) ?? null;
   const str = (v: unknown) => (typeof v === "string" ? v : "");
-  const buyerBranchCode = str(snap?.branchCode) || doc.contact?.branchCode || "";
-  const buyerBranchName = str(snap?.branchName) || doc.contact?.branchName || "";
+  // audit 1214 R3 กลาง 2 ▸ เอกสารที่ตรึงผู้ซื้อไว้ (contactSnapshot) = snapshot เป็นที่สุด รวมช่องที่ว่าง (เดิมช่องว่างตกไปใช้ผู้ติดต่อปัจจุบัน
+  //   ⇒ ใบกำกับที่ออกแล้วพิมพ์ซ้ำได้เลขภาษี/ที่อยู่ใหม่ที่แก้ภายหลัง · ม.86/4 ข้อมูล ณ วันออก) · ไม่มี snapshot (ร่าง/ใบเก่า) = ผู้ติดต่อปัจจุบันตามเดิม ◂
+  const pick = (k: "branchCode" | "branchName" | "name" | "taxId" | "address") => (snap ? str(snap[k]) : (doc.contact?.[k] ?? "") || "");
+  const buyerBranchCode = pick("branchCode");
+  const buyerBranchName = pick("branchName");
   const buyer = {
-    name: str(snap?.name) || doc.contact?.name || "",
-    taxId: str(snap?.taxId) || doc.contact?.taxId || "",
-    address: str(snap?.address) || doc.contact?.address || "",
-    branch: buyerBranchLabel(str(snap?.taxId) || doc.contact?.taxId || "", buyerBranchCode, buyerBranchName), // ACC T3 (A4) ◂
+    name: pick("name"),
+    taxId: pick("taxId"),
+    address: pick("address"),
+    branch: buyerBranchLabel(pick("taxId"), buyerBranchCode, buyerBranchName), // ACC T3 (A4) ◂
   };
   // ACC T2.9 ▸ ผู้ขาย + ข้อความท้ายใบ = ที่ตรึงไว้ตอนออก (sellerSnapshot) · ยังไม่ตรึง (ร่าง/ใบเก่า) = ค่าตั้งปัจจุบัน ◂
   const frozen = doc.status !== "DRAFT" ? readSellerSnapshot(doc.sellerSnapshot) : null;

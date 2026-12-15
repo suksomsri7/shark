@@ -332,6 +332,11 @@ export async function issueWhtCert(
 ): Promise<{ ok: true; certId: string; docNo: string } | { ok: false; reason: string }> {
   try {
     const res = await prisma.$transaction(async (tx) => {
+      // audit 1214 R2 กลาง 15 ▸ ล็อกแถวเอกสารต้นทาง (ลำดับเดียวกับการจ่าย/ยกเลิกการจ่าย: เอกสาร → แถวรับชำระ) แล้วอ่านแถวจ่ายใหม่ใต้ล็อก
+      //   (เดิมอ่านแล้วเขียนโดยไม่ล็อก ⇒ กดพร้อมกันได้ 50 ทวิ สองใบที่ยังมีผลของการจ่ายเดียว) ◂
+      const head = await tx.accountDocumentPayment.findFirst({ where: { id: input.paymentId, tenantId, systemId }, select: { documentId: true } });
+      if (!head) throw new Error("ไม่พบรายการชำระ");
+      await tx.$queryRaw`SELECT "id" FROM "AccountDocument" WHERE "id" = ${head.documentId} AND "tenantId" = ${tenantId} AND "systemId" = ${systemId} FOR UPDATE`;
       const pay = await tx.accountDocumentPayment.findFirst({
         where: { id: input.paymentId, tenantId, systemId },
         include: {
@@ -341,12 +346,18 @@ export async function issueWhtCert(
       if (!pay) throw new Error("ไม่พบรายการชำระ");
       if (pay.voidedAt) throw new Error("รายการชำระถูกยกเลิกแล้ว");
       if (pay.document.direction !== "IN") throw new Error("50 ทวิ ออกได้เฉพาะรายการจ่ายที่หักภาษีไว้");
-      if (pay.whtAmountSatang <= 0) throw new Error("รายการนี้ไม่มีภาษีหัก ณ ที่จ่าย");
+      // audit 1214 R3 กลาง 3 ▸ ออกภาษีให้ (PAY_ALWAYS/PAY_ONCE) ภาษีอยู่ที่ whtBorneSatang — ทางอัตโนมัติออก 50 ทวิ ให้ได้ ทางนี้ต้องได้เหมือนกัน ◂
+      const certTax = pay.whtAmountSatang > 0 ? pay.whtAmountSatang : pay.whtBorneSatang;
+      if (certTax <= 0) throw new Error("รายการนี้ไม่มีภาษีหัก ณ ที่จ่าย");
       if (pay.whtCertDocId) throw new Error("ออก 50 ทวิ ให้รายการนี้แล้ว");
+      const liveCert = await tx.accountDocument.findFirst({ where: { tenantId, systemId, docType: "WHT_CERT", sourcePaymentId: pay.id, status: { notIn: ["VOIDED", "CANCELLED"] } }, select: { id: true } });
+      if (liveCert) throw new Error("ออก 50 ทวิ ให้รายการนี้แล้ว");
 
       const rateBp = pay.whtRateBp ?? input.whtRateBp ?? null;
       if (!rateBp || rateBp <= 0) throw new Error("กรุณาระบุอัตราภาษีหัก ณ ที่จ่าย");
-      const base = baseFromWht(pay.whtAmountSatang, rateBp) ?? 0;
+      // audit 1214 R3 กลาง 3 ▸ ฐานเงินได้ = ฐานที่บันทึกตอนจ่าย (whtBaseSatang · เหมือนทางอัตโนมัติ expense.ts) — ย้อนจากภาษี/อัตรา
+      //   เฉพาะรายการรุ่นเก่าที่ไม่มีฐาน (ปัดเศษเพี้ยนได้) · common-withholding-tax.md §7 ◂
+      const base = pay.whtBaseSatang ?? baseFromWht(certTax, rateBp) ?? 0;
       const issueDate = pay.paidAt; // tax point = วันจ่าย
       openDocNumbering(tx); // CRM C5.4-N ▸ เลข 50 ทวิ จองท้ายธุรกรรม ◂
       const cert = await tx.accountDocument.create({
@@ -363,7 +374,10 @@ export async function issueWhtCert(
           vatMode: "NONE",
           whtIncomeType: input.whtIncomeType,
           whtRateBp: rateBp,
-          whtAmount: pay.whtAmountSatang,
+          whtAmount: certTax,
+          // R3 กลาง 3 ▸ รหัสขยาย + เงื่อนไขที่บันทึกตอนจ่าย (เงื่อนไขพิมพ์เฉพาะออกภาษีให้ — กติกาเดียวกับทางอัตโนมัติ) ◂
+          whtIncomeCode: pay.whtIncomeCode ?? null,
+          whtCondition: pay.whtBorneSatang > 0 ? (pay.whtCondition ?? null) : null,
           subTotal: base, // ฐานเงินได้ที่จ่าย
           grandTotal: base,
           sourceDocId: pay.document.id,
@@ -373,7 +387,7 @@ export async function issueWhtCert(
         select: { id: true },
       });
       // ACC T1.7 ▸ ออก 50 ทวิ ลงเดือนที่ทำเครื่องหมายนำส่ง ภ.ง.ด. แล้ว = คำเตือน+ยืนยัน (ไม่บล็อก) ◂
-      await pndCertGuardInTx(tx, { tenantId, systemId }, { id: cert.id, issueDate, docNo: null, whtAmount: pay.whtAmountSatang }, "ISSUE");
+      await pndCertGuardInTx(tx, { tenantId, systemId }, { id: cert.id, issueDate, docNo: null, whtAmount: certTax }, "ISSUE");
       deferDocNo(tx, {
         docId: cert.id,
         tenantId,
@@ -381,10 +395,11 @@ export async function issueWhtCert(
         date: issueDate,
         series: { kind: "configured", docType: "WHT_CERT", fallbackPrefix: fallbackPrefixOf("WHT_CERT") },
       });
-      await tx.accountDocumentPayment.update({
-        where: { id: pay.id },
+      const linked = await tx.accountDocumentPayment.updateMany({
+        where: { id: pay.id, whtCertDocId: null },
         data: { whtCertDocId: cert.id, whtRateBp: rateBp },
       });
+      if (linked.count !== 1) throw new Error("ออก 50 ทวิ ให้รายการนี้แล้ว");
       const nos = await finalizeDocNos(tx); // CRM C5.4-N ▸ คำสั่งสุดท้าย ◂
       return { certId: cert.id, docNo: nos.get(cert.id) ?? "" };
     });
@@ -990,7 +1005,20 @@ export async function markFiled(
     const key = `${input.form}:${input.periodKey}`;
     await prisma.$transaction(async (tx) => {
       // ACC T1.7 ▸ ทำซ้ำ/ทำใหม่หลังยกเลิก = ใช้แถวเดิม · ภาพเดิมเก็บใน AuditLog ◂
+      // audit 1214 R2 กลาง 16 ▸ ล็อกแถวยื่น (ถ้ามี) แล้วอ่านใหม่ — งวดที่ทำเครื่องหมายยื่นแล้วและยังมีผล = ปฏิเสธ (เดิมทับวันที่ยื่น + ยอด
+      //   ⇒ ผลต่างหลังยื่นหายไป) · กติกาเดียวกับ ภ.พ.30 (pp30-filing.ts) — ยื่นผิดให้ยื่นเพิ่มเติม · ยกเลิกเครื่องหมายแล้ว = ทำใหม่ได้ (แถวเดิม) ◂
+      await tx.$queryRaw`SELECT "id" FROM "AccountWhtFiling" WHERE "systemId" = ${systemId} AND "form" = ${input.form} AND "periodKey" = ${input.periodKey} FOR UPDATE`;
       const prev = await tx.accountWhtFiling.findFirst({ where: { systemId, form: input.form, periodKey: input.periodKey } });
+      if (prev && !prev.unmarkedAt) {
+        // กดซ้ำด้วยยอดเดิม = ผลเดิม (idempotent ไม่เขียนอะไร · ประทับ 50 ทวิ ที่ยังไม่ประทับด้านล่างยังทำ) · ยอดเปลี่ยนหลังยื่น = ปฏิเสธ ไม่ทับวันที่/ยอดที่ยื่น
+        if (prev.totalTaxSatang !== report.grandWht || prev.totalBaseSatang !== report.grandBase || prev.certCount !== report.rows.length)
+          throw new Error(`ภ.ง.ด.${input.form} งวด ${input.periodKey} ทำเครื่องหมายนำส่งไปแล้ว และยอดเปลี่ยนหลังยื่น — บันทึกเป็นแบบยื่นเพิ่มเติมแทน (ไม่ทับวันที่/ยอดที่ยื่น)`);
+        await tx.accountDocument.updateMany({
+          where: { systemId, docType: "WHT_CERT", id: { in: report.rows.map((r) => r.certId).filter((x): x is string => !!x) }, whtFiledPeriodKey: null },
+          data: { whtFiledPeriodKey: key },
+        });
+        return;
+      }
       const saved = await tx.accountWhtFiling.upsert({
         where: { systemId_form_periodKey: { systemId, form: input.form, periodKey: input.periodKey } },
         create: {

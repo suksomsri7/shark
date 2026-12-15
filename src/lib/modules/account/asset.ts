@@ -41,6 +41,18 @@ function periodEndDate(periodKey: string): Date {
   return new Date(Date.UTC(y, m, 0, 12, 0, 0));
 }
 
+/**
+ * audit 1214 R2 กลาง 14 ▸ งวดค่าเสื่อมรูปเดียว "YYYY-MM" — รับ "2026-1" / " 2026-01 " แล้วคืน "2026-01" · เดือนนอก 1–12 / รูปอื่น = null
+ *   (เดิมเก็บตามที่กรอก ⇒ "2026-1" กับ "2026-01" เป็นคนละงวด = คิดค่าเสื่อมเดือนเดียวสองครั้ง · เทียบสตริง "2026-1" > "2026-09") ◂
+ */
+export function normalizePeriodKey(raw: string): string | null {
+  const m = /^\s*(\d{4})-(\d{1,2})\s*$/.exec(raw ?? "");
+  if (!m) return null;
+  const mo = Number(m[2]);
+  if (mo < 1 || mo > 12) return null;
+  return `${m[1]}-${String(mo).padStart(2, "0")}`;
+}
+
 /** periodKey ต้องมาก่อนหรือเท่ากับ periodKey ของ startDepDate หรือไม่ (เริ่มคิดค่าเสื่อมได้) */
 function periodStarted(startDepDate: Date, periodKey: string): boolean {
   const start = currentPeriodKey(startDepDate);
@@ -309,11 +321,14 @@ export async function registerAsset(ctx: AssetCtx, input: RegisterInput): Promis
 
       // ตรวจ source doc (ถ้ามี) เป็น ASSET_PURCHASE ของ system + ยังไม่ถูกใช้
       if (input.sourceDocumentId) {
+        // audit 1214 R3 กลาง 7 ▸ ล็อกเอกสารต้นทาง (ลำดับเดียวกับยกเลิกเอกสาร) + ต้องเป็นเอกสารที่มีผล — ร่าง/ยกเลิกแล้วขึ้นทะเบียนไม่ได้ ◂
+        await tx.$queryRaw`SELECT "id" FROM "AccountDocument" WHERE "id" = ${input.sourceDocumentId} AND "systemId" = ${ctx.systemId} FOR UPDATE`;
         const doc = await tx.accountDocument.findFirst({
           where: { id: input.sourceDocumentId, systemId: ctx.systemId, docType: "ASSET_PURCHASE" },
-          select: { id: true },
+          select: { id: true, status: true },
         });
         if (!doc) throw new Error("ไม่พบเอกสารซื้อสินทรัพย์ต้นทาง");
+        if (doc.status === "DRAFT" || doc.status === "VOIDED" || doc.status === "CANCELLED") throw new Error("เอกสารซื้อสินทรัพย์ยังไม่มีผล (ร่าง/ยกเลิกแล้ว) — ออกเอกสารก่อนจึงขึ้นทะเบียนได้");
         const dup = await tx.accountFixedAsset.findFirst({
           where: { systemId: ctx.systemId, sourceDocumentId: input.sourceDocumentId },
           select: { id: true },
@@ -397,6 +412,8 @@ export type DepreciationRunResult = {
   posted: { assetId: string; code: string; amount: number; entryId: string }[];
   skipped: { assetId: string; code: string; reason: string }[];
   fullyDepreciated: string[]; // asset codes ที่ครบอายุในรอบนี้
+  /** audit 1214 กลาง 14 ▸ งวดใช้ไม่ได้ (รูปผิด / งวดอนาคต) — ไม่คิดอะไรเลย ◂ */
+  error?: string;
 };
 
 /** รันค่าเสื่อมของงวดหนึ่ง (เรียกจาก cron สิ้นเดือน หรือกดปุ่มเอง)
@@ -405,8 +422,12 @@ export type DepreciationRunResult = {
  *  - ครบอายุ/net book ถึง salvage → status FULLY_DEPRECIATED */
 export async function runDepreciation(
   ctx: AssetCtx,
-  periodKey: string = currentPeriodKey(),
+  periodKeyRaw: string = currentPeriodKey(accountNow()),
 ): Promise<DepreciationRunResult> {
+  // audit 1214 กลาง 14 ▸ งวดรูปเดียว + ห้ามงวดอนาคต (ตามนาฬิกาบัญชี) — ค่าเสื่อมเกิดเมื่อเวลาผ่านไปแล้วเท่านั้น ◂
+  const periodKey = normalizePeriodKey(periodKeyRaw);
+  if (!periodKey) return { periodKey: periodKeyRaw, posted: [], skipped: [], fullyDepreciated: [], error: "งวดไม่ถูกต้อง — ใช้รูปแบบ ปี-เดือน เช่น 2026-09" };
+  if (periodKey > currentPeriodKey(accountNow())) return { periodKey, posted: [], skipped: [], fullyDepreciated: [], error: `งวด ${periodKey} ยังไม่ถึง — คิดค่าเสื่อมได้ถึงงวดปัจจุบันเท่านั้น` };
   const out: DepreciationRunResult = { periodKey, posted: [], skipped: [], fullyDepreciated: [] };
   const date = periodEndDate(periodKey);
 
@@ -568,6 +589,14 @@ export async function disposeAsset(ctx: AssetCtx, input: DisposeInput): Promise<
 
   try {
     const result = await prisma.$transaction(async (tx) => {
+      // audit 1214 R2 ต่ำ ▸ ล็อกแถวสินทรัพย์แล้วอ่านสถานะใหม่ (สองคำขอพร้อมกัน = จำหน่ายสองครั้ง) ◂
+      await tx.$queryRaw`SELECT "id" FROM "AccountFixedAsset" WHERE "id" = ${asset.id} AND "systemId" = ${ctx.systemId} FOR UPDATE`;
+      const fresh = await tx.accountFixedAsset.findFirst({ where: { id: asset.id, systemId: ctx.systemId }, select: { status: true } });
+      if (!fresh || fresh.status === "DISPOSED" || fresh.status === "WRITTEN_OFF") throw new Error("สินทรัพย์นี้จำหน่าย/ตัดบัญชีไปแล้ว");
+      // audit 1214 กลาง 14 ▸ ค่าเสื่อมงวดหลังวันจำหน่ายห้ามนำมาหักมูลค่าสุทธิ (เดิมรวมทุกงวด ⇒ กำไร/ขาดทุนผิด + ค่าเสื่อมเกินช่วงที่ถือ) ⇒ ให้กลับรายการงวดนั้นก่อน ◂
+      const disposalPeriod = currentPeriodKey(input.date);
+      const later = await tx.accountDepreciation.findFirst({ where: { assetId: asset.id, periodKey: { gt: disposalPeriod } }, orderBy: { periodKey: "desc" }, select: { periodKey: true } });
+      if (later) throw new Error(`มีค่าเสื่อมงวด ${later.periodKey} ซึ่งหลังวันจำหน่าย — กลับรายการใบค่าเสื่อมงวดนั้นที่สมุดรายวันก่อน แล้วจึงจำหน่าย`);
       const agg = await tx.accountDepreciation.aggregate({
         where: { assetId: asset.id },
         _sum: { amount: true },
@@ -584,9 +613,11 @@ export async function disposeAsset(ctx: AssetCtx, input: DisposeInput): Promise<
             where: { id: input.financeAccountId, systemId: ctx.systemId },
             select: { ledgerAccountId: true, type: true },
           });
+          // audit 1214 R2 ต่ำ ▸ id ของสมุดอื่น/ไม่มีจริง = ปฏิเสธ (เดิมตกไปบัญชีธนาคารค่าเริ่มเงียบ ๆ) ◂
+          if (!fa) throw new Error("ไม่พบบัญชีเงินที่เลือกในสมุดนี้");
           cashLedgerId =
-            fa?.ledgerAccountId ??
-            (await resolveMapping(ctx, fa?.type === "CASH" ? "CASH" : "BANK", undefined, tx));
+            fa.ledgerAccountId ??
+            (await resolveMapping(ctx, fa.type === "CASH" ? "CASH" : "BANK", undefined, tx));
         } else {
           cashLedgerId = await resolveMapping(ctx, "CASH", undefined, tx);
         }

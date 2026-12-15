@@ -50,6 +50,22 @@ export function parseSettlementCsv(text: string, m: MktMapping): { headers: stri
   if (I.orderId < 0 || I.sale < 0) return { headers: t.headers, rows: [], errors: [{ row: 1, reason: "ไม่พบคอลัมน์เลขคำสั่งซื้อหรือยอดขายตามที่จับไว้ — ตรวจชื่อหัวคอลัมน์" }] };
   const rows: MktRow[] = [];
   const seen = new Set<string>();
+  // audit 1214 R2 กลาง 21 ▸ ไม่มีไฟล์ตัวอย่างจริงของแพลตฟอร์มในคลัง (VERIFIED_PRESETS ว่าง) ⇒ ไม่เดาเครื่องหมาย:
+  //   ยอดขาย/ยอดโอนติดลบ = แถวคืนเงิน/ปรับยอด → ปฏิเสธแถว (เดิม abs() ทำให้คืนเงินกลายเป็นยอดขาย + ภาษีขายเกิน) ·
+  //   ช่องหักเงิน (ค่าธรรมเนียม ฯลฯ) ใช้ abs ได้เฉพาะเมื่อทั้งคอลัมน์ในไฟล์มีเครื่องหมายเดียว — คอลัมน์ที่มีทั้งบวกและลบ = ปฏิเสธแถวที่สวนทาง ◂
+  const DEDUCT: MktField[] = ["platformFee", "commission", "shipping", "voucherPlatform", "voucherSeller"];
+  const colSign = new Map<MktField, number>();
+  for (const k of DEDUCT) {
+    if (I[k] < 0) continue;
+    let pos = 0;
+    let neg = 0;
+    for (const r of t.rows) {
+      const n = parseAmountSatang(String(r[I[k]] ?? "").trim());
+      if (n && n > 0) pos++;
+      else if (n && n < 0) neg++;
+    }
+    colSign.set(k, neg > pos ? -1 : 1);
+  }
   t.rows.forEach((r, i) => {
     const line = i + 2;
     const cell = (k: MktField) => (I[k] >= 0 ? String(r[I[k]] ?? "").trim() : "");
@@ -64,6 +80,9 @@ export function parseSettlementCsv(text: string, m: MktMapping): { headers: stri
       if (!v) return 0;
       const n = parseAmountSatang(v);
       if (n === null) throw new Error(`${MKT_FIELD_LABEL[k]} อ่านไม่ออก: "${v}"`);
+      if ((k === "sale" || k === "payout") && n < 0) throw new Error(`${MKT_FIELD_LABEL[k]} ติดลบ (${v}) — น่าจะเป็นการคืนเงิน/ปรับยอด ระบบไม่เดา: ลบแถวนี้ออกจากไฟล์แล้วบันทึกการคืนเงินแยก`);
+      const sg = colSign.get(k);
+      if (sg !== undefined && n !== 0 && Math.sign(n) !== sg) throw new Error(`${MKT_FIELD_LABEL[k]} เครื่องหมายสวนกับแถวอื่นในคอลัมน์เดียวกัน (${v}) — อาจเป็นการคืน/ปรับยอด ระบบไม่เดา: แยกแถวนี้ออก`);
       return abs(n);
     };
     try {

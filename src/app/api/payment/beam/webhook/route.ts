@@ -61,7 +61,9 @@ export async function POST(req: Request): Promise<Response> {
       await logOps("ERROR", "payment", "Beam webhook (บัญชี) บันทึกรับชำระไม่สำเร็จ", {
         detail: `${accRes.reason} · charge ${chargeId} · ref ${referenceId} · status ${status}`,
       });
-      return Response.json({ ok: false, reason: accRes.reason }, { status: 200 });
+      // audit 1214 R2 ต่ำ / R3 กลาง 12 ▸ บันทึกรับเงินล้มชั่วคราว (retry) = ตอบ 500 ให้ผู้ให้บริการส่งซ้ำ (เดิมตอบ 200 ⇒ เงินเข้าแต่ไม่มีบันทึก ไม่มีการลองใหม่)
+      //   ข้อมูลผิด/คำขอไม่มีจริง/เอกสารปิดแล้ว = 200 ตามเดิม (ส่งซ้ำไม่ช่วย — ops log ERROR ข้างบนเป็นสัญญาณให้ร้านบันทึกมือ) ◂
+      return Response.json({ ok: false, reason: accRes.reason }, { status: accRes.retry ? 500 : 200 });
     }
     await logOps("INFO", "payment", "Beam webhook (บัญชี) รับทราบแล้ว", {
       detail: `charge ${chargeId} · ref ${referenceId} · status ${status} · handled ${accRes.handled}`,

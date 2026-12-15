@@ -1264,9 +1264,14 @@ export async function postPayment(
       const rest = p.amount - vatShare;
       if (rest > 0) {
         const allowanceId = await b.id("DOUBTFUL_ALLOWANCE");
+        // audit 1214 R3 กลาง 5 ▸ ล็อกค่าเผื่อของสมุด (advisory ระดับธุรกรรม) — ตัดหนี้สูญสองรายการพร้อมกันอ่านยอดค่าเผื่อเดียวกันแล้วใช้ซ้ำ ◂
+        await db.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`acc-doubtful-allowance:${ctx.systemId}`}))`;
         // ยอดค่าเผื่อ ณ "สิ้นวัน" (เวลาไทย) ของวันที่ตัด — รายการวันเดียวกันนับครบไม่ว่าลงกี่โมง
         const allow = await db.accountJournalLine.aggregate({ where: { systemId: ctx.systemId, accountId: allowanceId, entry: { date: { lt: bkkDayEndExclusive(p.paidAt) } } }, _sum: { debit: true, credit: true } });
-        const useAllow = Math.min(Math.max(0, (allow._sum.credit ?? 0) - (allow._sum.debit ?? 0)), rest);
+        // R3 กลาง 5 ▸ ตัดย้อนวัน: ค่าเผื่อที่รายการวันหลังใช้ไปแล้วห้ามใช้ซ้ำ ⇒ ไม่เกินยอดคงเหลือรวมทุกวันด้วย ◂
+        const allowAll = await db.accountJournalLine.aggregate({ where: { systemId: ctx.systemId, accountId: allowanceId }, _sum: { debit: true, credit: true } });
+        const allowBal = Math.min((allow._sum.credit ?? 0) - (allow._sum.debit ?? 0), (allowAll._sum.credit ?? 0) - (allowAll._sum.debit ?? 0));
+        const useAllow = Math.min(Math.max(0, allowBal), rest);
         if (useAllow > 0) b.dr(allowanceId, useAllow, "ตัดหนี้สูญจากค่าเผื่อ", contactId);
         b.dr(await b.id("BAD_DEBT_EXPENSE"), rest - useAllow, "หนี้สูญ", contactId);
         b.cr(await b.id("AR"), rest, "ตัดหนี้สูญ", contactId);
@@ -1504,7 +1509,10 @@ export async function reverseFor(
     });
     const out: { entryId: string }[] = [];
     // Gate C ledger-M10: void งวดปิด → reversal ลงงวดเปิดถัดไป (memo คงเหตุผลเดิม)
-    const date = await resolveOpenDate(ctx, new Date(), db);
+    // audit 1214 (ค้าง inputvat G2) ▸ "วันนี้" ของใบกลับรายการ = นาฬิกาบัญชี (accountNow) — เดิมเวลาเครื่อง ⇒ ใบกลับตกเดือนต่างจากใบที่บันทึกคู่กัน
+    //   (รับใบกำกับ/ยกเลิกในวันเดียวกันได้คนละเดือนภาษีเมื่อตรึงนาฬิกา) · R2 ต่ำ: ตรวจวันที่ล็อกข้อมูลด้วย (เดิมข้าม) ◂
+    const date = await resolveOpenDate(ctx, accountNow(), db);
+    if (entries.length) await assertNotLockedGl(ctx, date, db);
 
     for (const e of entries) {
       const idempotencyKey = `${refType}#${refId}#REVERSAL:${e.id}`;
@@ -1596,7 +1604,8 @@ export async function reverseEntry(
     }
 
     // Gate C ledger-M10: ถ้างวดของ entry เดิมปิดแล้ว → reversal ลงงวดเปิดถัดไป
-    const date = await resolveOpenDate(ctx, new Date(), db);
+    const date = await resolveOpenDate(ctx, accountNow(), db); // audit 1214 ▸ นาฬิกาบัญชี (ดู reverseFor) ◂
+    await assertNotLockedGl(ctx, date, db); // audit 1214 R2 ต่ำ ▸ ใบกลับรายการเคารพวันที่ล็อกข้อมูล ◂
     const { periodKey } = bkkPeriod(date);
     await assertPeriodOpen(ctx, periodKey, db);
     const docNo = await allocateJournalNo(ctx, e.book, date, db as Tx);

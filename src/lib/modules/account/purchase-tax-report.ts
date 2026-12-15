@@ -268,12 +268,14 @@ export async function purchaseTaxReport(
 
   const vendorOf = (d: Doc | undefined) => {
     const snap = (d?.contactSnapshot ?? null) as { name?: string; taxId?: string; branchCode?: string } | null;
-    const taxId = (snap?.taxId ?? d?.contact?.taxId ?? "").trim();
+    // audit 1214 R3 กลาง 2 ▸ มี snapshot = ที่สุด (ช่องว่างไม่ตกไปผู้ติดต่อปัจจุบัน) ◂
+    const pick = (k: "name" | "taxId" | "branchCode") => (snap ? (snap[k] ?? "") : (d?.contact?.[k] ?? "")) || "";
+    const taxId = pick("taxId").trim();
     return {
-      vendorName: (snap?.name ?? d?.contact?.name ?? "").trim(),
+      vendorName: pick("name").trim(),
       vendorTaxId: taxId,
       // สาขาผู้ขายมีความหมายเมื่อผู้ขายมีเลขผู้เสียภาษี (แบบเดียวกับฝั่งผู้ซื้อ T1.1) · ไม่ระบุ = สำนักงานใหญ่
-      vendorBranchCode: taxId ? (snap?.branchCode ?? d?.contact?.branchCode ?? "00000").trim() || "00000" : "",
+      vendorBranchCode: taxId ? pick("branchCode").trim() || "00000" : "",
     };
   };
   /** ฐานของส่วนนี้ = ฐานเอกสาร × (ภาษีส่วนนี้ ÷ ภาษีทั้งใบ) · ทิศตามภาษี */

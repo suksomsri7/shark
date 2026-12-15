@@ -83,6 +83,7 @@ export async function runDepreciationAction(fd: FormData): Promise<void> {
   const periodKey = str(fd, "periodKey") || undefined;
 
   const res = await runDepreciation(ctx, periodKey);
+  if (res.error) redirect(`${base(systemId)}?err=${encodeURIComponent(res.error)}`); // audit 1214 กลาง 14 ◂
   await writeAudit({
     tenantId,
     actorId: userId,

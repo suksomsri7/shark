@@ -650,7 +650,8 @@ try {
   assert("S5 ลายเซ็นไม่ผ่าน → 401 สั้น ๆ", /verifyWebhook\(raw, sig\)\)\s*\{[\s\S]{0,600}status: 401/.test(webhookSrc));
   assert("S5 🔴 ไม่ทิ้ง body ดิบลง log ตอนลายเซ็นไม่ผ่าน", !/detail: raw\.slice/.test(webhookSrc));
   assert("S5 JSON เพี้ยน → ตอบ 200 (กัน Beam ยิงซ้ำไม่รู้จบ)", /bad_json[\s\S]{0,80}status: 200/.test(webhookSrc));
-  assert("S5 บันทึกไม่สำเร็จก็ยังตอบ 200 พร้อมเหตุผล", /accRes\.reason[\s\S]{0,200}status: 200/.test(webhookSrc));
+  // ORACLE-EDIT audit 1214 R2 ต่ำ/R3 กลาง 12: บันทึกรับเงินล้มชั่วคราว (retry) = 500 ให้ผู้ให้บริการส่งซ้ำ · ข้อมูลผิด/ปิดแล้ว = 200 ตามเดิม (PP7.5/PP8.4) · ops ERROR ทุกกรณี
+  assert("S5 บันทึกไม่สำเร็จ → 500 เมื่อล้มชั่วคราว / 200 เมื่อข้อมูลผิด พร้อมเหตุผล + ops ERROR", /accRes\.reason[\s\S]{0,600}status: accRes\.retry \? 500 : 200/.test(webhookSrc) && /logOps\("ERROR"[\s\S]{0,120}บันทึกรับชำระไม่สำเร็จ/.test(webhookSrc));
   // ตรวจ HMAC จริงจาก lib (ไม่ยิง route — route ต้องมี request context ของ Next)
   const beam = await import("@/lib/payment/beam");
   const prevBeam = {

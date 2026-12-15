@@ -48,7 +48,7 @@ import { writeAudit } from "./access";
 import { accountRateGuard } from "./rate-limit";
 
 export type PayReqCtx = { tenantId: string; systemId: string };
-export type PayReqFail = { ok: false; reason: string };
+export type PayReqFail = { ok: false; reason: string; /** audit 1214 ▸ ล้มชั่วคราว (บันทึกรับเงินไม่สำเร็จ) — ผู้ให้บริการควรส่งซ้ำ · ไม่มี = ข้อมูลผิด/ปิดแล้ว ◂ */ retry?: true };
 const fail = (reason: string): PayReqFail => ({ ok: false, reason });
 
 /** คำนำหน้า referenceId ที่ส่งให้ Beam — webhook ใช้แยกว่ารายการนี้เป็นของโมดูลบัญชี ไม่ใช่เติมเครดิต AI */
@@ -405,7 +405,10 @@ export async function getPublicPaymentPage(token: string): Promise<PublicPayment
   const settings = await getSettings(req.tenantId, req.systemId);
   const now = new Date();
   const expired = req.status === "EXPIRED" || (req.status === "PENDING" && req.expiresAt <= now);
-  const status = expired && req.status === "PENDING" ? "EXPIRED" : req.status;
+  // audit 1214 R3 กลาง 12 ▸ เอกสารที่ยกเลิก/ปิดยอดแล้ว (ยกเลิก · ลดหนี้จนหมด · รับเงินทางอื่นครบ) — คำขอที่ยังรอ = ไม่แสดง QR/ลิงก์จ่ายอีก
+  //   (เดิมหน้า /pay ยังเก็บเงินได้ ⇒ เงินเข้าโดยบันทึกไม่ได้) · ไม่แตะแถวคำขอ (หน้าอ่านอย่างเดียว) ◂
+  const docClosed = req.status === "PENDING" && !["AWAITING_PAYMENT", "PARTIAL"].includes(req.document.status);
+  const status = docClosed ? "CANCELLED" : expired && req.status === "PENDING" ? "EXPIRED" : req.status;
   const isBeam = req.method === "PROMPTPAY_BEAM";
   return {
     token: req.token,
@@ -496,7 +499,7 @@ export async function handleBeamPaid(input: {
     idempotencyKey: key,
     paymentRequestId: req.id,
   });
-  if (!rec.ok) return fail(rec.reason);
+  if (!rec.ok) return { ...fail(rec.reason), retry: true }; // audit 1214 R3 กลาง 12 ▸ บันทึกล้ม (ทาง Beam) = ผู้ให้บริการส่งซ้ำ ◂
 
   // WO C4 — ปิดคำขอ + ยิง `account.payment_request.paid` ใน tx เดียว (ผ่าน service เพราะไฟล์นี้ห้ามแตะ prisma ดิบ)
   await markPaymentRequestPaid(

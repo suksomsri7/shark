@@ -127,6 +127,8 @@ type SourceAgg = {
   zeroOnly?: boolean;
   /** ACC T1.3 / T1.8: เอกสาร (หรือบิล POS — T1.8) 0%/ยกเว้น ที่มีรายการกลับรายการในเดือน */
   zeroReversed?: boolean;
+  /** audit 1214 R3 กลาง 1: ใบสำคัญยอดขายตลาดออนไลน์ (refType AccountMarketplaceImport) — ฐาน = ขารายได้ของใบ (ยอดขาย − ภาษีขาย) */
+  marketplaceEntryId?: string;
   /** ACC T1.9: JV ที่บันทึกเอง (รายการปรับปรุงมือ) */
   manual?: boolean;
 };
@@ -181,6 +183,7 @@ export async function salesTaxReport(
       sources.get(key) ??
       ({ key, refType, refId, vat: 0, reversalVat: 0, hasOriginal: false, firstDate: e.date, reversalDate: null, journalNo: e.docNo, memo: e.memo } as SourceAgg);
     if (refType === "JOURNAL" && e.source === "MANUAL") s.manual = true;
+    if (refType === "JOURNAL" && e.refType === "AccountMarketplaceImport") s.marketplaceEntryId = e.id; // R3 กลาง 1 ◂
     s.vat += v;
     if (e.reversalOfId) {
       s.reversalVat += v;
@@ -190,6 +193,17 @@ export async function salesTaxReport(
       if (e.date < s.firstDate) s.firstDate = e.date;
     }
     sources.set(key, s);
+  }
+
+  // ── 1m) audit 1214 R3 กลาง 1 ▸ ยอดขายผ่านตลาดออนไลน์ลงด้วยใบสำคัญ (ไม่มีเอกสาร) — เดิมเป็นแถว "รายการบัญชี" ฐาน 0 ⇒ ยอดขายหายจากฐาน ภ.พ.30 ขณะภาษีขายอยู่
+  //   ฐาน = ขารายได้ขายสินค้าของใบนั้น (gl.postMarketplaceSettlement: Cr INCOME_GOODS = ยอดขาย − ภาษีขาย · ใบกลับรายการ = ติดลบ) · ภ.พ.30 ฐาน VAT ม.79 / รายงาน ม.87 (common-vat-invoice §18 §19) ◂
+  const mktIds = [...sources.values()].map((x) => x.marketplaceEntryId).filter((x): x is string => !!x);
+  const mktBase = new Map<string, number>();
+  if (mktIds.length) {
+    const incomeId = (await db.accountMapping.findFirst({ where: { key: "INCOME_GOODS" }, select: { accountId: true } }))?.accountId;
+    if (incomeId)
+      for (const l of await db.accountJournalLine.findMany({ where: { entryId: { in: mktIds }, accountId: incomeId }, select: { entryId: true, debit: true, credit: true } }))
+        mktBase.set(l.entryId, (mktBase.get(l.entryId) ?? 0) + l.credit - l.debit);
   }
 
   // ── 1a) ทิปที่ลงเป็นรายได้ (account.pos.tipTreatment = REVENUE_VAT · ค่าเริ่ม) ▸ ภาษีของทิปอยู่ในบรรทัด 2200 ของบิล แต่ยอด/ภาษีบนบิล POS ไม่รวมทิป
@@ -363,12 +377,14 @@ export async function salesTaxReport(
 
   const buyerOf = (d: Doc | undefined) => {
     const snap = (d?.contactSnapshot ?? null) as { name?: string; taxId?: string; branchCode?: string } | null;
-    const taxId = (snap?.taxId ?? d?.contact?.taxId ?? "").trim();
+    // audit 1214 R3 กลาง 2 ▸ มี snapshot = ที่สุด (ช่องว่างไม่ตกไปผู้ติดต่อปัจจุบัน) · §18 รายงาน ม.87 ตามใบกำกับที่ออก ◂
+    const pick = (k: "name" | "taxId" | "branchCode") => (snap ? (snap[k] ?? "") : (d?.contact?.[k] ?? "")) || "";
+    const taxId = pick("taxId").trim();
     return {
-      buyerName: (snap?.name ?? d?.contact?.name ?? "").trim(),
+      buyerName: pick("name").trim(),
       buyerTaxId: taxId,
       // สาขาผู้ซื้อมีความหมายเมื่อผู้ซื้อมีเลขผู้เสียภาษี (ผู้ประกอบการจดทะเบียน) เท่านั้น
-      buyerBranchCode: taxId ? (snap?.branchCode ?? d?.contact?.branchCode ?? "00000").trim() || "00000" : "",
+      buyerBranchCode: taxId ? pick("branchCode").trim() || "00000" : "",
     };
   };
 
@@ -426,7 +442,7 @@ export async function salesTaxReport(
     }
     // ACC T1.9 ▸ รายการบัญชีที่ไม่มีเอกสาร (JV มือ ฯลฯ) = ปรับยอดภาษีอย่างเดียว ไม่มีมูลค่าขาย ⇒ ฐาน 0
     //   (เดิมเดาฐานจากยอดภาษี → ยอดขายใน ภ.พ.30 เพี้ยน + ข้อตรวจฐาน×อัตราแดง — ภาพจอ T1.7: JV −50 ได้ฐาน 50) ◂
-    if (s.refType === "JOURNAL") parts = [{ rateBp: stdRateBp, base: 0, vat: s.vat }];
+    if (s.refType === "JOURNAL") parts = [{ rateBp: stdRateBp, base: s.marketplaceEntryId ? (mktBase.get(s.marketplaceEntryId) ?? 0) : 0, vat: s.vat }];
 
     // หมายเหตุ
     const cancelReason = doc?.voidReason ? ` (${doc.voidReason})` : "";
@@ -449,7 +465,7 @@ export async function salesTaxReport(
     if (s.refType === "PosSale" && !doc) notes.push("บิล POS ไม่มีเอกสารบัญชี — ฐานจากยอดบิล");
     if (tipGross !== 0) notes.push(`รวมทิปที่ลงเป็นรายได้ ${(tipGross / 100).toFixed(2)} บาท (ภาษี ${(tipVat / 100).toFixed(2)})`);
     if (s.refType === "JOURNAL")
-      notes.push(s.manual ? `รายการปรับปรุงมือ ${s.journalNo}${s.memo ? ` · ${s.memo}` : ""} (JV ที่บันทึกเอง — ไม่มีใบกำกับ)` : `รายการบัญชี ${s.journalNo}${s.memo ? ` · ${s.memo}` : ""} (ไม่มีเอกสาร)`);
+      notes.push(s.marketplaceEntryId ? `ยอดขายผ่านตลาดออนไลน์ ${s.journalNo}${s.memo ? ` · ${s.memo}` : ""} (ฐานจากรายได้ในใบสำคัญ)` : s.manual ? `รายการปรับปรุงมือ ${s.journalNo}${s.memo ? ` · ${s.memo}` : ""} (JV ที่บันทึกเอง — ไม่มีใบกำกับ)` : `รายการบัญชี ${s.journalNo}${s.memo ? ` · ${s.memo}` : ""} (ไม่มีเอกสาร)`);
 
     const sum = sumParts(parts);
     const row: SalesTaxRow = {
