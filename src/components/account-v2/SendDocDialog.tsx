@@ -119,7 +119,7 @@ export function SendDocDialog({ open, onClose, p }: { open: boolean; onClose: ()
             p.line.available && <p className="text-xs" data-testid="send-line-to">ถึง: {p.line.to ?? "—"} (ผ่าน LINE OA ของร้าน)</p>
           )}
           {isNewRecipient && (
-            <label className="flex items-start gap-2 rounded-md border border-[color:var(--color-warn,#b45309)] p-2 text-xs" data-testid="send-confirm-new">
+            <label className="flex items-start gap-2 rounded-md border border-[color:var(--color-danger)] p-2 text-xs" data-testid="send-confirm-new">
               <input type="checkbox" className="mt-0.5" checked={confirmNew} onChange={(e) => setConfirmNew(e.target.checked)} data-testid="send-confirm-new-box" />
               <span>
                 {p.email.to ? `${to.trim()} ไม่ใช่อีเมลที่บันทึกไว้ของผู้ติดต่อ (${p.email.to})` : `ผู้ติดต่อยังไม่มีอีเมลที่บันทึกไว้ — ${to.trim()} เป็นที่อยู่ใหม่`} · ยืนยันว่าจะส่งเอกสารไปที่อยู่นี้

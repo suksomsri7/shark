@@ -64,7 +64,7 @@ export default async function Page({
             </p>
           )}
           {warnHere && target && (
-            <div role="alert" className="rounded-lg border border-[color:var(--color-warn,#b45309)] bg-[color:var(--color-surface-2)] p-3 text-sm sm:ml-48" data-testid={`mapping-warn-${m.key}`}>
+            <div role="alert" className="rounded-lg border border-[color:var(--color-danger)] bg-[color:var(--color-surface-2)] p-3 text-sm sm:ml-48" data-testid={`mapping-warn-${m.key}`}>
               <p className="font-medium">ยังไม่ได้บันทึก — บัญชีนี้อาจไม่ใช่หมวดที่ควรใช้</p>
               <p className="mt-1">{sp.warn}</p>
               <div className="mt-2 flex flex-wrap items-center gap-2">

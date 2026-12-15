@@ -282,7 +282,8 @@ console.log("\nP11 nav.ts (ready) + guard.ts (ทะเบียนสิทธ�
   assert("P11.3 EXPENSE_OVERVIEW status=ready", expenseOv?.status === "ready");
   eq("P11.4 EXPENSE_OVERVIEW href", expenseOv?.href, `${base}/overview/expense`);
   eq("P11.5 guard.ts: overview/revenue/page.tsx → account.doc.view", guard.ACCOUNT_PAGE_PERMISSIONS["overview/revenue/page.tsx"], "account.doc.view");
-  eq("P11.6 guard.ts: overview/expense/page.tsx → account.doc.view", guard.ACCOUNT_PAGE_PERMISSIONS["overview/expense/page.tsx"], "account.doc.view");
+  // ORACLE-EDIT (audit 1214 รอบ 2 · A): ภาพรวมรายจ่าย = ฝั่งรายจ่าย
+  eq("P11.6 guard.ts: overview/expense/page.tsx → account.expense.view", guard.ACCOUNT_PAGE_PERMISSIONS["overview/expense/page.tsx"], "account.expense.view");
 }
 
 // ═══════════════ P12 สโคป: ระบบอื่น / ร้านอื่น ═══════════════
