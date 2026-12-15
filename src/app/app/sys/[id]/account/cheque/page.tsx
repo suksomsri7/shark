@@ -1,7 +1,6 @@
 // WO 5.4 — หน้าทะเบียนเช็ครับ/เช็คจ่าย V2 (DESIGN-SPEC-V2 §10.4 — ไม่มีเฟรม g11 เฉพาะ
 // → ใช้ตาราง/สรุปตาม §10.4 ตรง ๆ + convention หน้ารายการ V2 อื่น: DocTable · footer-in-card pagination ·
 // FinanceSubTabsBar · StatusTabs · DocMoreMenu (⋯ + ConfirmDialog สำหรับ เด้ง/ยกเลิก) · การ์ดสร้างซ่อนหลัง #new)
-import { prisma } from "@/lib/core/db";
 import { DateInput } from "@/components/account-v2/DateInput";
 import { loadAccountSystem } from "@/lib/modules/account/guard";
 import { financeSubTabs } from "@/lib/modules/account/finance-ui";
@@ -12,6 +11,7 @@ import {
   chequeSummary,
   chequeStatusCounts,
   chequeStatusLabelFor,
+  chequeLinkableDocs,
   chequeStatusTone,
   type ChequeRowV2,
 } from "@/lib/modules/account/cheque";
@@ -71,12 +71,7 @@ export default async function ChequePage({
   ]);
   const { rows, total, totalSatang } = listRes;
   // H-14: เอกสารค้างรับ/ค้างจ่ายที่ผูกกับเช็คใหม่ได้ (ทิศตรงกับที่ createCheque ตรวจ: เช็ครับ = เอกสารขาย · เช็คจ่าย = เอกสารซื้อ)
-  const openDocs = await prisma.accountDocument.findMany({
-    where: { tenantId, systemId, direction: direction === "IN" ? "OUT" : "IN", status: { in: ["AWAITING_PAYMENT", "PARTIAL"] } },
-    select: { id: true, docNo: true, grandTotal: true, paidTotal: true, contact: { select: { name: true } } },
-    orderBy: { issueDate: "desc" },
-    take: 200,
-  });
+  const openDocs = await chequeLinkableDocs(tenantId, systemId, direction);
 
   const subTabs = financeSubTabs(base, direction === "IN" ? "chq-in" : "chq-out", chq);
   const heading = direction === "IN" ? "เช็ครับ" : "เช็คจ่าย";

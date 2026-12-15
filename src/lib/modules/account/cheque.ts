@@ -347,6 +347,19 @@ export type CreateChequeInput = {
  * CRM C5.4-C ▸ (round 10 · มติ B — R9-5) ด่านของร่างเช็คที่ไม่ต้องอ่านฐานข้อมูล (ตัดช่องว่างแล้วต้องไม่ว่าง · ยอด > 0)
  *   recordGroupPayment / ฟอร์มรับ-จ่ายชำระ ตรวจด้วยตัวนี้ **ก่อนเขียนอะไร** ◂
  */
+/**
+ * audit 1214 H-14 — เอกสารที่ผูกกับเช็คใหม่ได้ (ฟอร์มเพิ่มเช็ค): ทิศตรงกับที่ createChequeInTx ตรวจ
+ * (เช็ครับ = เอกสารขาย direction OUT · เช็คจ่าย = เอกสารซื้อ direction IN) และยังรับ/จ่ายชำระได้
+ */
+export function chequeLinkableDocs(tenantId: string, systemId: string, direction: AccountChequeDirection) {
+  return prisma.accountDocument.findMany({
+    where: { tenantId, systemId, direction: direction === "IN" ? "OUT" : "IN", status: { in: ["AWAITING_PAYMENT", "PARTIAL"] } },
+    select: { id: true, docNo: true, grandTotal: true, paidTotal: true, contact: { select: { name: true } } },
+    orderBy: { issueDate: "desc" },
+    take: 200,
+  });
+}
+
 export function chequeDraftProblem(input: { chequeNo?: string | null; bankName?: string | null; amount?: number }): string | null {
   if (!String(input.chequeNo ?? "").trim()) return "กรุณากรอกเลขที่เช็ค";
   if (!String(input.bankName ?? "").trim()) return "กรุณากรอกชื่อธนาคาร";

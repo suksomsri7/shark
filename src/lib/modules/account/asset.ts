@@ -89,6 +89,11 @@ export async function listFinanceAccounts(ctx: AssetCtx): Promise<
 }
 
 /** เอกสารซื้อสินทรัพย์ (ASSET_PURCHASE) ที่ยังไม่ได้ขึ้นทะเบียน — ใช้เป็น sourceDocumentId */
+/** audit 1214 H-04b — เอกสารซื้อสินทรัพย์ใบนี้ขึ้นทะเบียนแล้วหรือยัง (ปุ่มชวนขึ้นทะเบียนบนหน้าเอกสาร) */
+export async function isAssetDocRegistered(ctx: AssetCtx, documentId: string): Promise<boolean> {
+  return (await prisma.accountFixedAsset.count({ where: { tenantId: ctx.tenantId, systemId: ctx.systemId, sourceDocumentId: documentId } })) > 0;
+}
+
 export async function listAssetSourceDocs(ctx: AssetCtx): Promise<
   {
     id: string;

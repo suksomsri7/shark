@@ -1,5 +1,5 @@
 import { DateInput } from "@/components/account-v2/DateInput";
-import { prisma } from "@/lib/core/db";
+import { isAssetDocRegistered } from "@/lib/modules/account/asset";
 import { DocFlashErr } from "./DocFlashErr";
 import { legalWarning } from "@/lib/core/settings/legal/warnings";
 import { T6DocPanel } from "./T6DocPanel"; // ACC T6.5–T6.11 (เลน 2) ◂
@@ -404,7 +404,7 @@ function ActionRow({
           testId="chain-reject"
         />
       )}
-      {isPO && data.status === "AWAITING_APPROVAL" && perm.approve && !(chainOpen && chain && !chain.rejected) && (
+      {isPO && data.status === "AWAITING_APPROVAL" && !(chainOpen && chain && !chain.rejected) && perm.approve && (
         <ConfirmDialog
           action={rejectPOAction}
           fields={{ systemId, docType: dt, id: data.id }}
@@ -1425,7 +1425,7 @@ export async function DocDetailPage({
       {dt === "ASSET_PURCHASE" &&
         !ACTIVE_STATUSES.has(data.status) &&
         accountCan(viewerAuth, "account.asset.manage") &&
-        (await prisma.accountFixedAsset.count({ where: { tenantId, systemId, sourceDocumentId: data.id } })) === 0 && (
+        !(await isAssetDocRegistered({ tenantId, systemId }, data.id)) && (
           <div className="card flex flex-wrap items-center justify-between gap-2 text-sm" data-testid="asset-register-cta">
             <span>เอกสารนี้ลงบัญชีสินทรัพย์แล้ว แต่ยังไม่ได้ขึ้นทะเบียนสินทรัพย์ — ขึ้นทะเบียนเพื่อให้ระบบคิดค่าเสื่อมให้</span>
             <Link href={`${base}/assets?add=1&from=${data.id}`} className="btn btn-primary text-sm" data-testid="asset-register-cta-link">
