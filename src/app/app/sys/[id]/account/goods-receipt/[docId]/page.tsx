@@ -11,6 +11,6 @@ export default async function Page({
 }) {
   const { id, docId } = await params;
   const sp = await searchParams;
-  await requireAccountPage(id, "account.doc.view"); // WO 0.2/0.3: หน้าอ่านอย่างเดียว = doc.view
+  await requireAccountPage(id, "account.expense.view"); // WO 0.2/0.3: หน้าอ่านอย่างเดียว = doc.view
   return <ExpenseDetailPage systemId={id} docId={docId} slug="goods-receipt" err={sp.err} tab={sp.tab} msg={sp.msg} />;
 }

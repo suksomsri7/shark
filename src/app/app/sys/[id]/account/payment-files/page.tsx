@@ -2,7 +2,7 @@
 //   ต้นทาง: ใบรวมจ่าย (?group=) หรือเลือกบันทึกซื้อที่ค้างจ่าย (?doc=…) → ตัวอย่าง → สร้างไฟล์ → ดาวน์โหลด → ผู้ใช้ส่งให้ธนาคารเอง → ทำเครื่องหมายว่าส่งแล้ว
 //   🔴 ระบบไม่ส่งไฟล์ไปธนาคาร ไม่โอนเงิน ไม่บันทึกการจ่าย
 import Link from "next/link";
-import { requireAccountPage } from "@/lib/modules/account/guard";
+import { accountPageGate, requireAccountPage } from "@/lib/modules/account/guard";
 import { LEGAL_WARNINGS, legalWarningRefTh } from "@/lib/core/settings/legal/warnings";
 import { getPayfile, listPayableDocs, listPayfiles, loadPayfileSettings, payfileContent, previewPayfile } from "@/lib/modules/account/payment-file";
 import { PAYFILE_ACCOUNT_FORMATS, PAYFILE_AMOUNT_FORMATS, PAYFILE_DATE_FORMATS, PAYFILE_FIELD_LABEL_TH, PAYFILE_STATUS_LABEL_TH, PAYFILE_TITLE_TH } from "@/lib/modules/account/payment-file-shared";
@@ -17,7 +17,9 @@ const arr = (v: string | string[] | undefined) => (Array.isArray(v) ? v : v ? [v
 export default async function PaymentFilesPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ group?: string; doc?: string | string[]; template?: string; date?: string; file?: string; msg?: string; err?: string }> }) {
   const { id } = await params;
   const sp = await searchParams;
-  const { tenantId, systemId } = await requireAccountPage(id, "account.payment.record");
+  const { tenantId, systemId, auth } = await requireAccountPage(id, "account.payment.record");
+  // audit 1214 รอบ 2 (A) ▸ ไฟล์รายการโอน = จ่ายผู้ขายจากเอกสารฝั่งจ่าย ⇒ ต้องดูฝั่งรายจ่ายได้ด้วย ◂
+  accountPageGate(auth, "account.expense.view");
   const ctx = { tenantId, systemId };
   const base = `/app/sys/${id}/account`;
   const docIds = arr(sp.doc);

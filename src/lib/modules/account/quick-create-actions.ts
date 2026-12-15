@@ -5,7 +5,7 @@
 // editor-actions.ts WO 1.3/7.2) ไม่ต้องเขียนซ้ำ · เรียกแบบ on-demand ตอนเปิดแผงเท่านั้น (ไม่กระทบงบ query
 // ของหน้าอื่นที่ตรวจอยู่แล้วใน qc-acc-v2-perf — ดู WO 9.3)
 import { loadAccountSystem } from "./guard";
-import { assertAccountCan } from "./access";
+import { assertAccountCan, assertAccountCanViewAnySide, viewableDocTypesFor } from "./access";
 import { recentDocuments } from "./dashboard";
 
 export type QuickCreateRecentDoc = {
@@ -21,8 +21,10 @@ export type QuickCreateRecentDoc = {
 /** เอกสารล่าสุด 5 ใบ (ทั้ง 2 ฝั่ง) — สิทธิ์เดียวกับหน้าหลัก/หน้ารายการ (account.doc.view — อ่านอย่างเดียว) */
 export async function quickCreateRecentDocsAction(systemId: string): Promise<QuickCreateRecentDoc[]> {
   const { auth, tenantId } = await loadAccountSystem(systemId);
-  assertAccountCan(auth, "account.doc.view");
-  const rows = await recentDocuments({ tenantId, systemId }, 5);
+  assertAccountCanViewAnySide(auth);
+  // audit 1214 รอบ 2 (A) ▸ เฉพาะฝั่งที่ผู้ใช้ดูได้ (ดึงเผื่อแล้วตัด — ไม่เพิ่มคำสั่ง) ◂
+  const vt = viewableDocTypesFor(auth);
+  const rows = (await recentDocuments({ tenantId, systemId }, vt ? 20 : 5)).filter((r) => !vt || vt.includes(r.docType)).slice(0, 5);
   return rows.map((r) => ({
     id: r.id,
     docType: r.docType,

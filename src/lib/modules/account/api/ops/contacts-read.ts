@@ -9,6 +9,9 @@
 //   · DBD ไม่มีกุญแจ/ล่ม/timeout **ไม่ใช่** ข้อมูลผิด (422) — เป็นปัญหาที่ปลายทางเรา (503 upstream_unavailable)
 //   · เลขทะเบียนนิติบุคคลต้อง 13 หลักพอดีก่อนยิงออกไปข้างนอกเลย (กันยิง DBD ทิ้งเปล่า ๆ)
 
+import { EXPENSE_VIEW, viewableDocTypes } from "../../doc-side"; // audit 1214 รอบ 2 (A) ◂
+import { sideDenied } from "../side-guard";
+import { actorCan } from "../actor";
 import { z } from "zod";
 import { AccountDocType } from "@prisma/client";
 // 🔴 ห้าม import แบบ static: `contact-profile.ts` ลาก `./ui`/`doc-editor-config` ที่แตะ session/env ตอนโหลด
@@ -103,11 +106,11 @@ const contactsGet = defineOp({
     const id = params.id ?? "";
     // tab "links" คำนวณ header/info/kpi เหมือนทุก tab + เติม linksTab.cards (ต้องใช้ตัดสิน `links.*`)
     // C5.4 (L1-M3): การ์ด CRM ตามสิทธิ์ CRM ของผู้เรียก (คีย์บัญชีไม่มี crm.* ⇒ ไม่เห็นข้อมูล CRM)
-    const profile = await (await loadProfileSvc()).contactProfile(ctx, id, { tab: "links", base: "", crmViewer: crmViewerOfApi(actor) });
+    const profile = await (await loadProfileSvc()).contactProfile(ctx, id, { tab: "links", base: "", crmViewer: crmViewerOfApi(actor), viewableTypes: viewableDocTypes((a) => actorCan(actor, a), Object.values(AccountDocType)) }); // audit 1214 รอบ 2 (A) ◂
     if (!profile) throw new Error(ERR.CONTACT_NOT_FOUND);
     const [groups, docsPage] = await Promise.all([
       loadProfileSvc().then((m) => m.listContactGroupsOf(ctx, id)),
-      listDocumentsPaged(tenantId, systemId, { contactId: id, page: 1, pageSize: 10 }),
+      listDocumentsPaged(tenantId, systemId, { contactId: id, page: 1, pageSize: 10, docType: viewableDocTypes((a) => actorCan(actor, a), Object.values(AccountDocType)) ?? undefined }),
     ]);
     return contactProfileView(profile, groups, docsPage.rows);
   },
@@ -135,9 +138,12 @@ const contactsDocuments = defineOp({
   async handler({ actor, params, input }) {
     const { tenantId, systemId } = actor;
     const id = params.id ?? "";
+    // audit 1214 รอบ 2 (A) ▸ เอกสารของผู้ติดต่อ: เฉพาะฝั่งที่ผู้เรียกดูได้ (ขอชนิดฝั่งจ่ายโดยไม่มีสิทธิ์ = 403) ◂
+    const viewable = viewableDocTypes((a) => actorCan(actor, a), Object.values(AccountDocType));
+    if (viewable && input.type && !viewable.includes(input.type as AccountDocType)) throw sideDenied(actor, EXPENSE_VIEW);
     const res = await listDocumentsPaged(tenantId, systemId, {
       contactId: id,
-      docType: input.type,
+      docType: input.type ?? viewable ?? undefined,
       page: input.page,
       pageSize: input.pageSize,
     });

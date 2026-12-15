@@ -6,7 +6,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import type { AccountDocType } from "@prisma/client";
 import { loadAccountSystem } from "./guard";
-import { assertAccountCan, writeAudit } from "./access";
+import { assertAccountCan, writeAudit, assertAccountCanDoc, assertAccountCanDocId } from "./access";
 // 🔴 ไฟล์นี้ **ไม่ import prisma** — ทุกการแตะ DB ผ่านชั้น payment/service/expense (fitness F5)
 import {
   approveReceiptWithPayments,
@@ -58,7 +58,7 @@ export async function listDepositOptionsAction(
   docId?: string,
 ): Promise<DepositOption[]> {
   const { auth, tenantId } = await loadAccountSystem(trim(systemId, 40));
-  assertAccountCan(auth, "account.doc.create");
+  assertAccountCanDoc(auth, "account.doc.create", trim(docType, 40)); // audit 1214 รอบ 2 (A) ▸ ตามฝั่งของเอกสาร ◂
   const cid = trim(contactId, 40);
   if (!cid) return [];
   const dt = trim(docType, 40) as AccountDocType;
@@ -90,7 +90,7 @@ export async function setDepositsAction(
 ): Promise<{ ok: true; depositDeducted: number; grandTotal: number } | { ok: false; reason: string }> {
   const sys = trim(systemId, 40);
   const { auth, tenantId } = await loadAccountSystem(sys);
-  assertAccountCan(auth, "account.doc.create");
+  await assertAccountCanDocId(auth, "account.doc.create", { tenantId, systemId: sys }, trim(docId, 40)); // audit 1214 รอบ 2 (A) ▸ ตามฝั่งของเอกสาร ◂
   const id = trim(docId, 40);
   const clean = (Array.isArray(picks) ? picks : []).slice(0, 50).map((p) => ({
     depositId: trim(p.depositId, 40),
@@ -110,7 +110,7 @@ export async function setDepositsAction(
 export async function paymentPanelDataAction(systemId: string, docId: string): Promise<PaymentPanelData | null> {
   const sys = trim(systemId, 40);
   const { auth, tenantId } = await loadAccountSystem(sys);
-  assertAccountCan(auth, "account.doc.view");
+  await assertAccountCanDocId(auth, "account.doc.view", { tenantId, systemId: sys }, trim(docId, 40)); // audit 1214 รอบ 2 (A) ▸ ตามฝั่งของเอกสาร ◂
   return paymentPanelData(tenantId, sys, trim(docId, 40));
 }
 

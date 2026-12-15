@@ -2528,12 +2528,16 @@ const expected = {
       "account.doc.approve",
       "account.doc.issue",
       "account.doc.view",
+      // audit 1214 รอบ 2 (A): แถวรายจ่าย (ดู + อนุมัติ) เป็นเจ้าของคีย์ฝั่งรายจ่ายเอง
+      "account.expense.approve",
+      "account.expense.issue",
+      "account.expense.view",
       "account.journal.view",
       "account.report.view",
       "account.tax.view",
     ],
     approverCapSatang: 5_000_000,
-    accountActionKeys: 36,
+    accountActionKeys: 40, // audit 1214 รอบ 2 (A): +4 account.expense.view|create|issue|approve
     /** คนที่ไม่มีสิทธิ์บัญชีเลย (ตัวคุมผลลบของตัวกรองตารางผู้ใช้งาน) */
     noAccountEmail: "pos@siamdive-qc.test",
     /** ผู้ใช้ที่ต้องเห็นในตาราง §9.4 (เจ้าของ · ผู้จัดการ · ขาย · อนุมัติ · ผู้อัปโหลดเอกสารจาก 7.1) */

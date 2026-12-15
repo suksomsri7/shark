@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import type { AccountDocType } from "@prisma/client";
-import { requireAccountPage } from "./guard";
+import { requireAccountPage, requireAccountPageAnySide } from "./guard";
+import { accountCanDoc } from "./access";
 import { legalUiOptionsAt } from "./legal-values";
 // 🔴 หน้านี้ **ไม่ import prisma** — ทุกการอ่าน DB ผ่านชั้น service/product (fitness F5)
 import {
@@ -61,9 +62,11 @@ export async function RecurringListPage({
   msg?: string;
   err?: string;
 }) {
-  const { tenantId } = await requireAccountPage(systemId, "account.doc.view");
+  const { tenantId, auth } = await requireAccountPageAnySide(systemId);
   const base = `/app/sys/${systemId}/account`;
-  const rules = await listRecurringRules(tenantId, systemId);
+  // audit 1214 รอบ 2 (A) ▸ แสดงเฉพาะกฎของฝั่งที่ผู้ดูดูได้ (พนักงานขายไม่เห็นกฎค่าใช้จ่ายประจำ) ◂
+  const rules = (await listRecurringRules(tenantId, systemId)).filter((r) => accountCanDoc(auth, "account.doc.view", r.docType));
+  const nowAcc = accountNow(); // audit 1214 รอบ 2 (C10) ◂
 
   return (
     <div className="flex w-full max-w-5xl flex-col gap-4" data-testid="recurring-list">
@@ -252,11 +255,13 @@ export async function RecurringFormPage({
   fromDocId?: string;
   docTypeHint?: string;
 }) {
-  const { tenantId } = await requireAccountPage(systemId, "account.doc.create");
+  const { tenantId, auth } = await requireAccountPage(systemId, "account.doc.create");
   const base = `/app/sys/${systemId}/account`;
 
   const rule = ruleId ? await getRecurringRule(tenantId, systemId, ruleId) : null;
   if (ruleId && !rule) notFound();
+  // audit 1214 รอบ 2 (A) ▸ กฎฝั่งจ่าย = ต้องสร้างเอกสารฝั่งรายจ่ายได้ (ไม่งั้นไม่พบ — เหมือนหน้าฝั่งจ่ายอื่น) ◂
+  if (rule && !accountCanDoc(auth, "account.doc.create", rule.docType)) notFound();
 
   const prefill = !rule && fromDocId ? await buildRuleDraftFromDocument(tenantId, systemId, fromDocId) : null;
 

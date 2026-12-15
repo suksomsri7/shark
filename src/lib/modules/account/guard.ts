@@ -1,7 +1,7 @@
 import { notFound } from "next/navigation";
 import { requireTenant } from "@/lib/core/context";
 import { prisma } from "@/lib/core/db";
-import { accountCan, assertAccountCan } from "./access";
+import { accountCan, accountCanDoc, accountCanViewAnySide, assertAccountCan } from "./access";
 import { ensureJournalSequences } from "./gl";
 
 // โหลดระบบบัญชี (feature) + ตรวจว่าเป็นของ tenant + ชนิด ACCOUNT
@@ -55,16 +55,29 @@ export type AccountPermFlags = {
   voidPayment?: boolean;
 };
 
-export async function accountPermFlags(systemId: string): Promise<AccountPermFlags> {
+export async function accountPermFlags(systemId: string, docType?: string | null): Promise<AccountPermFlags & { view: boolean }> {
   const { auth } = await loadAccountSystem(systemId);
+  // audit 1214 รอบ 2 (A) ▸ ส่ง docType ⇒ ธงของฝั่งเอกสารนั้น (ฝั่งรายจ่าย = account.expense.*) · ไม่ส่ง = ฝั่งรายรับเหมือนเดิม ◂
   return {
+    view: accountCanDoc(auth, "account.doc.view", docType),
     recordPayment: accountCan(auth, "account.payment.record"),
-    approve: accountCan(auth, "account.doc.approve"),
+    approve: accountCanDoc(auth, "account.doc.approve", docType),
     void: accountCan(auth, "account.doc.void"),
-    issue: accountCan(auth, "account.doc.issue"),
-    create: accountCan(auth, "account.doc.create"),
+    issue: accountCanDoc(auth, "account.doc.issue", docType),
+    create: accountCanDoc(auth, "account.doc.create", docType),
     voidPayment: accountCan(auth, "account.payment.void"),
   };
+}
+
+/**
+ * audit 1214 รอบ 2 (A) — ด่านหน้าที่ใช้ร่วมทั้งสองฝั่ง (หน้าหลัก · คู่มือ · รายการเอกสารประจำ · พิมพ์หลายใบ):
+ * เปิดได้เมื่อดูเอกสารได้อย่างน้อยฝั่งหนึ่ง (`account.doc.view` หรือ `account.expense.view`) · ไม่ผ่าน = ไม่พบ
+ * ทะเบียน ACCOUNT_PAGE_PERMISSIONS เขียนหน้าแบบนี้เป็น "account.doc.view|account.expense.view"
+ */
+export async function requireAccountPageAnySide(systemId: string) {
+  const loaded = await loadAccountSystem(systemId);
+  if (!accountCanViewAnySide(loaded.auth)) notFound();
+  return loaded;
 }
 
 /**
@@ -82,58 +95,61 @@ export async function accountPermFlags(systemId: string): Promise<AccountPermFla
  *   - หน้าอ่านรายงาน → `account.report.view` · สมุดรายวัน/แยกประเภท → `account.journal.view`
  *   - หน้าทะเบียน/ตั้งค่า → action `.manage` ของหมวดนั้น
  */
+/** audit 1214 รอบ 2 (A) — ค่าในทะเบียนของหน้าที่ใช้ร่วมทั้งสองฝั่ง (`requireAccountPageAnySide`) · "a|b" = ผ่านเมื่อมีข้อใดข้อหนึ่ง */
+export const ANY_SIDE_VIEW = "account.doc.view|account.expense.view";
+
 export const ACCOUNT_PAGE_PERMISSIONS: Record<string, string> = {
   // WO 0.4: หน้า hub ราก /account (เดิม 404 เพราะไม่มี page.tsx — ledger/wo-notes/0.1.md ข้อ 8)
-  "asset-buy/[docId]/edit/page.tsx": "account.doc.create",
-  "asset-buy/new/page.tsx": "account.doc.create",
-  "asset-po/[docId]/edit/page.tsx": "account.doc.create",
-  "asset-po/new/page.tsx": "account.doc.create",
+  "asset-buy/[docId]/edit/page.tsx": "account.expense.create",
+  "asset-buy/new/page.tsx": "account.expense.create",
+  "asset-po/[docId]/edit/page.tsx": "account.expense.create",
+  "asset-po/new/page.tsx": "account.expense.create",
   // WO 1.7: ฟอร์มพิเศษเอกสารกลุ่ม (§5.2 K) — เปิดหน้าแล้วสร้างเอกสารได้ทันที ⇒ ต้องมี doc.create ตั้งแต่หน้า
-  "combined-payment/new/page.tsx": "account.doc.create",
-  "credit-note-received/[docId]/edit/page.tsx": "account.doc.create",
-  "credit-note-received/new/page.tsx": "account.doc.create",
-  "debit-note-received/[docId]/edit/page.tsx": "account.doc.create",
-  "debit-note-received/new/page.tsx": "account.doc.create",
-  "deposit-payment/[docId]/edit/page.tsx": "account.doc.create",
-  "deposit-payment/new/page.tsx": "account.doc.create",
+  "combined-payment/new/page.tsx": "account.expense.create",
+  "credit-note-received/[docId]/edit/page.tsx": "account.expense.create",
+  "credit-note-received/new/page.tsx": "account.expense.create",
+  "debit-note-received/[docId]/edit/page.tsx": "account.expense.create",
+  "debit-note-received/new/page.tsx": "account.expense.create",
+  "deposit-payment/[docId]/edit/page.tsx": "account.expense.create",
+  "deposit-payment/new/page.tsx": "account.expense.create",
   "docs/[docType]/[docId]/edit/page.tsx": "account.doc.create",
   "docs/[docType]/new/page.tsx": "account.doc.create",
   // WO 7.2 — กล่องขาเข้า: หน้าอ่านไฟล์ที่ยังไม่ผูกเอกสาร (การสร้างเอกสารตรวจ account.doc.create ที่ action)
   "documents/inbox/page.tsx": "account.document.manage",
-  "expense/[docId]/edit/page.tsx": "account.doc.create",
-  "expense/new/page.tsx": "account.doc.create",
-  "page.tsx": "account.doc.view",
+  "expense/[docId]/edit/page.tsx": "account.expense.create",
+  "expense/new/page.tsx": "account.expense.create",
+  "page.tsx": ANY_SIDE_VIEW,
   // WO 0.5: storybook-lite ส่วนประกอบกลาง V2 — ปิดเองบน production ผ่าน notFound() ในไฟล์ (APP_ENV check)
   // (เดิมชื่อ _dev/components — Next App Router ถือโฟลเดอร์ที่ขึ้นต้น _ เป็น private route ไม่ผูก URL เลย ⇒ 404 ย้ายมาที่นี่)
-  "dev-components/page.tsx": "account.doc.view",
+  "dev-components/page.tsx": ANY_SIDE_VIEW,
   "accounts/page.tsx": "account.chart.manage",
   "accounts/mapping/page.tsx": "account.mapping.manage", // WO 6.1 — ย้ายบล็อกผูกบัญชีอัตโนมัติออกจากหน้าผังบัญชี
   "accounts/print/page.tsx": "account.chart.manage", // WO 6.1 §11.1 — หน้าพิมพ์ผังบัญชี
   "aging/page.tsx": "account.report.view",
-  "asset-buy/[docId]/page.tsx": "account.doc.view",
-  "asset-buy/page.tsx": "account.doc.view",
-  "asset-po/[docId]/page.tsx": "account.doc.view", // WO 1.2 (ASSET_PURCHASE_ORDER)
-  "asset-po/page.tsx": "account.doc.view",
+  "asset-buy/[docId]/page.tsx": "account.expense.view",
+  "asset-buy/page.tsx": "account.expense.view",
+  "asset-po/[docId]/page.tsx": "account.expense.view", // WO 1.2 (ASSET_PURCHASE_ORDER)
+  "asset-po/page.tsx": "account.expense.view",
   "assets/[assetId]/page.tsx": "account.asset.manage", // WO 6.2 §11.5 — หน้าสินทรัพย์ + ตารางค่าเสื่อมรายงวด
   "assets/page.tsx": "account.asset.manage",
   "cheque/page.tsx": "account.cheque.manage",
-  "combined-payment/[docId]/page.tsx": "account.doc.view", // WO 1.7 (COMBINED_PAYMENT)
-  "combined-payment/page.tsx": "account.doc.view",
+  "combined-payment/[docId]/page.tsx": "account.expense.view", // WO 1.7 (COMBINED_PAYMENT)
+  "combined-payment/page.tsx": "account.expense.view",
   "contacts/[contactId]/page.tsx": "account.contact.manage", // WO 3.4 — โปรไฟล์ 360° เต็มหน้าจอ (§7.1 · g6/g19)
   "contacts/merge/page.tsx": "account.contact.merge", // WO 3.4 — รวมผู้ติดต่อซ้ำ (§7.3 · สิทธิ์แยกจาก manage)
   "contacts/overview/page.tsx": "account.contact.manage", // WO 3.2 — ดูภาพรวมผู้ติดต่อ (§7.4)
   "contacts/page.tsx": "account.contact.manage",
-  "credit-note-received/[docId]/page.tsx": "account.doc.view", // WO 1.2 (CREDIT_NOTE_RECEIVED)
-  "credit-note-received/page.tsx": "account.doc.view",
-  "debit-note-received/[docId]/page.tsx": "account.doc.view", // WO 1.2 (DEBIT_NOTE_RECEIVED)
-  "debit-note-received/page.tsx": "account.doc.view",
-  "deposit-payment/[docId]/page.tsx": "account.doc.view", // WO 1.2 (DEPOSIT_PAYMENT)
-  "deposit-payment/page.tsx": "account.doc.view",
+  "credit-note-received/[docId]/page.tsx": "account.expense.view", // WO 1.2 (CREDIT_NOTE_RECEIVED)
+  "credit-note-received/page.tsx": "account.expense.view",
+  "debit-note-received/[docId]/page.tsx": "account.expense.view", // WO 1.2 (DEBIT_NOTE_RECEIVED)
+  "debit-note-received/page.tsx": "account.expense.view",
+  "deposit-payment/[docId]/page.tsx": "account.expense.view", // WO 1.2 (DEPOSIT_PAYMENT)
+  "deposit-payment/page.tsx": "account.expense.view",
   "docs/[docType]/[docId]/page.tsx": "account.doc.view",
   "docs/[docType]/page.tsx": "account.doc.view",
   "documents/page.tsx": "account.document.manage",
-  "expense/[docId]/page.tsx": "account.doc.view",
-  "expense/page.tsx": "account.doc.view",
+  "expense/[docId]/page.tsx": "account.expense.view",
+  "expense/page.tsx": "account.expense.view",
   "finance/[financeId]/statement/page.tsx": "account.finance.manage",
   "finance/page.tsx": "account.finance.manage",
   // WO 5.2 (§10.2–§10.3) — ภาพรวมการเงิน · สำรองรับ/จ่าย · placeholder กระทบยอดธนาคาร (WO 5.3 ทำจริง) — สิทธิ์เดียวกับหน้าการเงินเดิม
@@ -149,7 +165,7 @@ export const ACCOUNT_PAGE_PERMISSIONS: Record<string, string> = {
   // WO 1.6: RPR wizard — เรียก requireAccountPage(id, "account.product.manage") ตรงกับ goods-issue/page.tsx (สิทธิ์เดียวกัน)
   "goods-issue/return/new/page.tsx": "account.product.manage",
   // WO 9.4 §0.3 ข้อ 9 — คู่มือเริ่มต้นในแอป (1 หน้า อ่านอย่างเดียว) สิทธิ์เดียวกับหน้าหลัก/หน้ารายการ
-  "help/page.tsx": "account.doc.view",
+  "help/page.tsx": ANY_SIDE_VIEW,
   // WO 1.8: นำเข้า CSV (§8.5) — action เดียว account.import ครอบทั้งเอกสาร/ผู้ติดต่อ/สินค้า
   "import/chart-of-accounts/page.tsx": "account.import", // WO 6.1 §11.1 — นำเข้าผังบัญชี
   "import/contacts/page.tsx": "account.import",
@@ -170,32 +186,32 @@ export const ACCOUNT_PAGE_PERMISSIONS: Record<string, string> = {
   "aging/bad-debt/page.tsx": "account.report.view",
   "etax-file/[fileId]/route.ts": "account.doc.view", // ACC T5.4 ▸ ดาวน์โหลดไฟล์ e-Tax ที่เก็บไว้ ◂
   // WO 2.3: "ดูภาพรวม" รายรับ/รายจ่าย (§6) — อ่านอย่างเดียว เหมือน page.tsx หลัก
-  "overview/expense/page.tsx": "account.doc.view",
+  "overview/expense/page.tsx": "account.expense.view",
   "overview/revenue/page.tsx": "account.doc.view",
   "periods/page.tsx": "account.period.close",
   "month-close/page.tsx": "account.period.close", // ACC T7.4 — เลขาปิดเดือน
   "audit/page.tsx": "account.report.view", // ACC T7.3 — ตรวจสมุดบัญชี
-  "po/[docId]/edit/page.tsx": "account.doc.create",
-  "po/[docId]/page.tsx": "account.doc.view",
-  "po/new/page.tsx": "account.doc.create",
-  "po/page.tsx": "account.doc.view",
-  "print/[docId]/page.tsx": "account.doc.view",
-  "print/batch/page.tsx": "account.doc.view", // ACCOUNT-FIX A4 — พิมพ์ที่เลือก (หลายใบ)
+  "po/[docId]/edit/page.tsx": "account.expense.create",
+  "po/[docId]/page.tsx": "account.expense.view",
+  "po/new/page.tsx": "account.expense.create",
+  "po/page.tsx": "account.expense.view",
+  "print/[docId]/page.tsx": ANY_SIDE_VIEW,
+  "print/batch/page.tsx": ANY_SIDE_VIEW, // ACCOUNT-FIX A4 — พิมพ์ที่เลือก (หลายใบ)
   "products/page.tsx": "account.product.manage",
-  "purchase-tax-invoice/[docId]/edit/page.tsx": "account.doc.create",
-  "purchase-tax-invoice/[docId]/page.tsx": "account.doc.view", // WO 1.2 (PURCHASE_TAX_INVOICE)
-  "purchase-tax-invoice/new/page.tsx": "account.doc.create",
-  "purchase-tax-invoice/page.tsx": "account.doc.view",
+  "purchase-tax-invoice/[docId]/edit/page.tsx": "account.expense.create",
+  "purchase-tax-invoice/[docId]/page.tsx": "account.expense.view", // WO 1.2 (PURCHASE_TAX_INVOICE)
+  "purchase-tax-invoice/new/page.tsx": "account.expense.create",
+  "purchase-tax-invoice/page.tsx": "account.expense.view",
   // WO 1.9: เอกสารประจำ (§0.3 ข้อ 7) — ดูรายการ = doc.view · สร้าง/แก้กฎ = doc.create
   //   (ไม่เพิ่ม permission key ใหม่: กฎเอกสารประจำ = "เครื่องออกเอกสารแทนคน" ⇒ คุมด้วยสิทธิ์สร้างเอกสาร
   //    ถ้าเพิ่ม key ใหม่ เจ้าของร้านทุกรายต้องไปติ๊กเพิ่มเอง = สิทธิ์หายเงียบ ๆ แบบเดียวกับบทเรียน IMPLIES ของ WO 0.3)
   "recurring/[ruleId]/edit/page.tsx": "account.doc.create",
   "recurring/new/page.tsx": "account.doc.create",
-  "recurring/page.tsx": "account.doc.view",
-  "purchase/[docId]/edit/page.tsx": "account.doc.create",
-  "purchase/[docId]/page.tsx": "account.doc.view",
-  "purchase/new/page.tsx": "account.doc.create",
-  "purchase/page.tsx": "account.doc.view",
+  "recurring/page.tsx": ANY_SIDE_VIEW,
+  "purchase/[docId]/edit/page.tsx": "account.expense.create",
+  "purchase/[docId]/page.tsx": "account.expense.view",
+  "purchase/new/page.tsx": "account.expense.create",
+  "purchase/page.tsx": "account.expense.view",
   "reports/balance-sheet/page.tsx": "account.report.view",
   "reports/cash-flow/page.tsx": "account.report.view",
   "reports/page.tsx": "account.report.view",
@@ -221,8 +237,8 @@ export const ACCOUNT_PAGE_PERMISSIONS: Record<string, string> = {
   "settings/advanced/page.tsx": "account.settings.manage", // สกุลเงิน · แม่แบบ · สายอนุมัติ · มิติ · รับสินค้า
   "reports/dimensions/page.tsx": "account.report.view", // กำไรขาดทุนแยกโครงการ/ศูนย์ต้นทุน (loadReport)
   "reports/fx/page.tsx": "account.report.view", // ยอดค้างสกุลต่างประเทศ (loadReport · ปุ่มบันทึกตรวจสิทธิ์ใน action)
-  "goods-receipt/page.tsx": "account.doc.view", // ใบรับสินค้า (GOODS_RECEIPT)
-  "goods-receipt/[docId]/page.tsx": "account.doc.view",
+  "goods-receipt/page.tsx": "account.expense.view", // ใบรับสินค้า (GOODS_RECEIPT)
+  "goods-receipt/[docId]/page.tsx": "account.expense.view",
   "settings/advanced/upload/route.ts": "account.settings.manage", // อัปโหลดรูปตรา/ลายเซ็น (route handler · ตรวจสิทธิ์ในตัว)
   // ACC T6.1 T6.4 T6.8 T6.9 (เลน 2 · T6b) ◂
   "accountant/page.tsx": "account.journal.view", // พื้นที่นักบัญชี (เชิญ/ถอนตรวจ account.settings.manage ใน action · ลงนามตรวจ account.period.close)

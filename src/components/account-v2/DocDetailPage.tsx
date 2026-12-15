@@ -1192,14 +1192,13 @@ export async function DocDetailPage({
   /** WO 1.9 — ข้อความสำเร็จ (เช่น "ส่งอีเมลเตือนชำระถึง … แล้ว") */
   msg?: string;
 }) {
-  const [data, settings, perm] = await Promise.all([
-    getDocDetailData(tenantId, systemId, docId),
-    getSettings(tenantId, systemId),
-    // WO 8.3 (§9.4): ธงสิทธิ์จริงของผู้ใช้ที่เปิดหน้านี้ — ใช้ซ่อนปุ่มที่เขากดไม่ได้
-    accountPermFlags(systemId),
-  ]);
+  const [data, settings] = await Promise.all([getDocDetailData(tenantId, systemId, docId), getSettings(tenantId, systemId)]);
   if (!data) notFound();
   if (expectDocType && data.docType !== expectDocType) notFound();
+  // WO 8.3 (§9.4): ธงสิทธิ์จริงของผู้ใช้ที่เปิดหน้านี้ — ใช้ซ่อนปุ่มที่เขากดไม่ได้
+  // audit 1214 รอบ 2 (A) ▸ ธงตามฝั่งของเอกสาร + ดูฝั่งนั้นไม่ได้ = ไม่พบ (route ใดก็ตามที่พาเอกสารอีกฝั่งมาเปิด) ◂
+  const perm = await accountPermFlags(systemId, data.docType);
+  if (!perm.view) notFound();
 
   const base = `/app/sys/${systemId}/account`;
   const dt = data.docType;

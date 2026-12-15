@@ -80,7 +80,8 @@ try {
   created.push(kDoc.id);
   const dDoc = await call("GET", `/dashboard?asOf=${E.today}`, { key: kDoc.rawKey });
   const dd8 = dDoc.body?.data ?? {};
-  chk("B1-D1.8", "คีย์ doc.view อย่างเดียว: /dashboard 200 · ลูกหนี้ตรงเฉลย · ไม่มี cash/income/expense/topExpenseCategories/kpi.cashTotalSatang · hidden บอกก้อนที่ซ่อน", dDoc.status === 200 && dd8.kpi?.receivable?.amountSatang === E.receivable && !["cash", "income", "expense", "topExpenseCategories"].some((k) => k in dd8) && !("cashTotalSatang" in (dd8.kpi ?? {})) && JSON.stringify(dd8.hidden) === JSON.stringify(["cash", "income", "expense"]), "ซ่อนครบ", `${dDoc.status} ${JSON.stringify(Object.keys(dd8))} kpi=${JSON.stringify(Object.keys(dd8.kpi ?? {}))} hidden=${JSON.stringify(dd8.hidden)}`, "MAJOR");
+  // ORACLE-EDIT (audit 1214 รอบ 2 · A): doc.view อย่างเดียว = ไม่มีสิทธิ์ฝั่งรายจ่าย ⇒ ก้อนเจ้าหนี้ (kpi.payable · topVendors …) ซ่อนด้วย · hidden มี "payable"
+  chk("B1-D1.8", "คีย์ doc.view อย่างเดียว: /dashboard 200 · ลูกหนี้ตรงเฉลย · ไม่มี cash/income/expense/topExpenseCategories/kpi.cashTotalSatang · hidden บอกก้อนที่ซ่อน", dDoc.status === 200 && dd8.kpi?.receivable?.amountSatang === E.receivable && !["cash", "income", "expense", "topExpenseCategories"].some((k) => k in dd8) && !("cashTotalSatang" in (dd8.kpi ?? {})) && JSON.stringify(dd8.hidden) === JSON.stringify(["cash", "income", "expense", "payable"]) && !("payable" in (dd8.kpi ?? {})) && !("topVendors" in dd8), "ซ่อนครบ", `${dDoc.status} ${JSON.stringify(Object.keys(dd8))} kpi=${JSON.stringify(Object.keys(dd8.kpi ?? {}))} hidden=${JSON.stringify(dd8.hidden)}`, "MAJOR");
   const sDoc = await call("GET", "/dashboard/series?year=2026", { key: kDoc.rawKey });
   chk("B1-D1.8b", "คีย์ doc.view อย่างเดียว: /dashboard/series (รายได้-ค่าใช้จ่าย-กำไร 12 เดือน) → 403", sDoc.status === 403, "403", `${sDoc.status}`, "MAJOR");
   const dFin = await call("GET", `/dashboard?asOf=${E.today}`, { key: kFin.rawKey });

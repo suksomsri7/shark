@@ -37,7 +37,7 @@ export async function createExpenseFromAttachmentAction(
   overrides: CreateExpenseOverrides,
 ) {
   const { auth, tenantId, userId } = await loadAccountSystem(systemId);
-  assertAccountCan(auth, "account.doc.create");
+  assertAccountCan(auth, "account.expense.create"); // audit 1214 รอบ 2 (A) ▸ สร้างบันทึกค่าใช้จ่าย = ฝั่งรายจ่าย ◂
   const res = await createExpenseFromAttachment({ tenantId, systemId }, attachmentId, overrides, userId);
   if (res.ok) {
     revalidatePath(inboxPath(systemId));

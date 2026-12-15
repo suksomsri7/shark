@@ -1,5 +1,6 @@
 import { notFound } from "next/navigation";
-import { loadAccountSystem } from "@/lib/modules/account/guard";
+import { requireAccountPageAnySide } from "@/lib/modules/account/guard";
+import { accountCanDoc } from "@/lib/modules/account/access";
 import { loadPrintView } from "@/lib/modules/account/print-view";
 import { printEntry, recordDocPrint } from "@/lib/modules/account/print-log";
 import { printStateOf } from "@/lib/modules/account/print-shared";
@@ -21,7 +22,8 @@ export default async function PrintBatchPage({
 }) {
   const { id } = await params;
   const sp = await searchParams;
-  const { tenantId, systemId, userId } = await loadAccountSystem(id, { can: "account.doc.view" });
+  // audit 1214 รอบ 2 (A) ▸ ใช้ร่วมทั้งสองฝั่ง — ใบที่ผู้ใช้ดูฝั่งนั้นไม่ได้ถูกข้าม (เหมือนไม่มีใบนั้น) ◂
+  const { tenantId, systemId, userId, auth } = await requireAccountPageAnySide(id); // ทะเบียน: "account.doc.view|account.expense.view"
   const ids = [...new Set((sp.ids ?? "").split(",").map((x) => x.trim()).filter(Boolean))].slice(0, MAX);
   if (ids.length === 0) notFound();
   const ctx = { tenantId, systemId };
@@ -31,6 +33,7 @@ export default async function PrintBatchPage({
     const loaded = await loadPrintView(tenantId, systemId, docId);
     if (!loaded) continue;
     const { doc, view } = loaded;
+    if (!accountCanDoc(auth, "account.doc.view", doc.docType)) continue;
     const state = printStateOf(doc.status);
     let mark: PrintMark;
     if (state === "DRAFT") mark = { state: "DRAFT" };

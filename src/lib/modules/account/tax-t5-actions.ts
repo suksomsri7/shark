@@ -5,7 +5,7 @@
 import { revalidatePath } from "next/cache";
 import type { LegalWarning } from "@/lib/core/settings/legal/warnings";
 import { loadAccountSystem } from "./guard";
-import { assertAccountCan } from "./access";
+import { assertAccountCan, assertAccountCanDocId } from "./access";
 import { safeReason } from "./errors";
 import { RECOVERY_CHANNELS, recoverBadDebt, setDoubtfulAllowance, voidBadDebtRecovery, writeOffBadDebt, writeOffWarnings, type RecoveryChannel } from "./bad-debt";
 import { mc } from "./access";
@@ -20,7 +20,7 @@ const bkkNoon = (ymd: unknown) => (typeof ymd === "string" && /^\d{4}-\d{2}-\d{2
 export async function setStampDutyRefAction(systemId: string, documentId: string, ref: string | null): Promise<Res> {
   try {
     const { auth, tenantId } = await loadAccountSystem(sid(systemId));
-    assertAccountCan(auth, "account.doc.create");
+    await assertAccountCanDocId(auth, "account.doc.create", { tenantId, systemId: sid(systemId) }, sid(documentId)); // audit 1214 รอบ 2 (A) ◂
     const r = await setStampDutyRef({ tenantId, systemId: sid(systemId) }, sid(documentId), typeof ref === "string" ? ref.slice(0, 80) : null);
     if (!r.ok) return r;
     revalidatePath(`/app/sys/${sid(systemId)}/account/tax/calendar`);

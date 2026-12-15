@@ -27,6 +27,6 @@ export default async function Page({
 }) {
   const { id } = await params;
   const sp = await searchParams;
-  await requireAccountPage(id, "account.doc.view");
+  await requireAccountPage(id, "account.expense.view");
   return <ExpenseListPage systemId={id} docType={DOC_TYPE} variant={variantFor(DOC_TYPE)} searchParams={sp} err={sp.err} />;
 }

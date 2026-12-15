@@ -18,6 +18,7 @@ import {
   type StepView,
 } from "@/components/account-v2/doc-editor-types";
 import { requireAccountPage } from "./guard";
+import { docSideAction } from "./doc-side";
 // 🔴 หน้านี้ **ไม่ import prisma** — ทุกการอ่าน DB ผ่านชั้น service/product (fitness F5)
 import {
   docChainMap,
@@ -98,7 +99,7 @@ export async function DocEditorPage({
 }) {
   const def = editorDefOf(docType);
   if (!def) notFound();
-  const { tenantId } = await requireAccountPage(systemId, "account.doc.create");
+  const { tenantId } = await requireAccountPage(systemId, docSideAction("account.doc.create", docType)); // audit 1214 รอบ 2 (A) ▸ ฝั่งจ่าย = account.expense.create ◂
   const base = `/app/sys/${systemId}/account`;
   const listPath = editorListPath(base, docType);
   const adjustMode = isAdjustType(docType);

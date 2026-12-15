@@ -7,7 +7,7 @@ import { safeReason } from "./errors";
 import { revalidatePath } from "next/cache";
 import type { AccountDocType, AccountVatTiming, AccountWhtIncomeType } from "@prisma/client";
 import { loadAccountSystem } from "./guard";
-import { assertAccountCan, writeAudit } from "./access";
+import { assertAccountCan, assertAccountCanAttachmentId, assertAccountCanCreateAnySide, assertAccountCanDoc, assertAccountCanDocId, writeAudit } from "./access";
 import { screenAck, withScreenLegal } from "./legal-gate";
 import { setDocumentBranch } from "./branches"; // ACC 19 พ.ย. (ของค้าง T5.11) ◂
 // 🔴 ไฟล์นี้ **ไม่ import prisma** โดยเจตนา — ทุกการแตะ DB ผ่าน service/product/expense (fitness F5)
@@ -146,7 +146,7 @@ export async function saveDraftAction(payload: DocDraftPayload): Promise<SaveDra
   const docType = trim(payload?.docType, 40) as AccountDocType;
   try {
     const { auth, tenantId, userId } = await loadAccountSystem(systemId);
-    assertAccountCan(auth, "account.doc.create");
+    assertAccountCanDoc(auth, "account.doc.create", docType); // audit 1214 รอบ 2 (A) ◂
     const side = sideOf(docType);
     if (side === "revenue" ? !isVisibleDocType(docType) : !EXP_ROUTE[docType]) {
       return { ok: false, reason: "ยังไม่เปิดใช้เอกสารชนิดนี้" };
@@ -338,7 +338,7 @@ export async function approveDocAction(formData: FormData) {
   const nextRaw = trim(formData.get("next"), 10);
   const next = nextRaw === "pay" || nextRaw === "print" ? nextRaw : "";
   const { auth, tenantId, userId } = await loadAccountSystem(systemId);
-  assertAccountCan(auth, "account.doc.issue");
+  await assertAccountCanDocId(auth, "account.doc.issue", { tenantId, systemId }, id); // audit 1214 รอบ 2 (A) ◂
 
   const base = `/app/sys/${systemId}/account`;
   const detail = editorDetailPath(base, docType, id);
@@ -388,7 +388,7 @@ export async function searchAdjustCandidatesAction(
   filters: { contactId?: string; from?: string; to?: string; q?: string; page?: number },
 ): Promise<AdjustCandidatePage> {
   const { auth, tenantId } = await loadAccountSystem(trim(systemId, 40));
-  assertAccountCan(auth, "account.doc.create");
+  assertAccountCanDoc(auth, "account.doc.create", docType); // audit 1214 รอบ 2 (A) ◂
   return buildAdjustCandidatePage(tenantId, systemId, docType, refDocType, filters);
 }
 
@@ -396,7 +396,7 @@ export async function searchAdjustCandidatesAction(
 
 export async function searchContactsAction(systemId: string, q: string): Promise<ContactOption[]> {
   const { auth, tenantId } = await loadAccountSystem(trim(systemId, 40));
-  assertAccountCan(auth, "account.doc.create");
+  assertAccountCanCreateAnySide(auth); // audit 1214 รอบ 2 (A) ◂
   const rows = await searchContactPickerRows(tenantId, systemId, trim(q, 80));
   return rows.map((r) => ({
     id: r.id,
@@ -412,7 +412,7 @@ export async function searchContactsAction(systemId: string, q: string): Promise
 
 export async function searchProductsAction(systemId: string, q: string): Promise<ProductOption[]> {
   const { auth, tenantId } = await loadAccountSystem(trim(systemId, 40));
-  assertAccountCan(auth, "account.doc.create");
+  assertAccountCanCreateAnySide(auth); // audit 1214 รอบ 2 (A) ◂
   const rows = await searchProductPickerRows(tenantId, systemId, trim(q, 80));
   return rows.map((r) => ({
     id: r.id,
@@ -436,7 +436,7 @@ export async function uploadDocAttachmentAction(
   const documentId = trim(formData.get("documentId"), 40);
   try {
     const { auth, tenantId, userId } = await loadAccountSystem(systemId);
-    assertAccountCan(auth, "account.doc.create");
+    await assertAccountCanDocId(auth, "account.doc.create", { tenantId, systemId }, documentId); // audit 1214 รอบ 2 (A) ◂
     if (!storageEnabled()) return { ok: false, reason: "ยังไม่ได้ตั้งค่าที่เก็บไฟล์ (storage) — ติดต่อผู้ดูแลระบบ" };
     if (!documentId) return { ok: false, reason: "กรุณาบันทึกร่างก่อนแนบไฟล์" };
     // ไม่ต้องเช็คเอกสารเองที่นี่ — createAttachment ตรวจว่า documentId เป็นของ tenant+system นี้จริง
@@ -482,7 +482,7 @@ export async function deleteDocAttachmentAction(
 ): Promise<{ ok: true } | { ok: false; reason: string }> {
   try {
     const { auth, tenantId } = await loadAccountSystem(trim(systemId, 40));
-    assertAccountCan(auth, "account.doc.create");
+    await assertAccountCanAttachmentId(auth, "account.doc.create", { tenantId, systemId: trim(systemId, 40) }, trim(attachmentId, 40)); // audit 1214 รอบ 2 (A) ◂
     return await deleteAttachment(tenantId, systemId, trim(attachmentId, 40));
   } catch (e) {
     return { ok: false, reason: safeReason(e, "ลบไฟล์ไม่สำเร็จ") };
@@ -499,7 +499,7 @@ export async function saveFavoriteLinesAction(
 ): Promise<{ ok: true } | { ok: false; reason: string }> {
   try {
     const { auth, tenantId } = await loadAccountSystem(trim(systemId, 40));
-    assertAccountCan(auth, "account.doc.create");
+    assertAccountCanCreateAnySide(auth); // audit 1214 รอบ 2 (A) ◂
     const label = trim(name, 60);
     if (!label) return { ok: false, reason: "กรุณาตั้งชื่อชุดรายการ" };
     const clean = sanitize({ systemId, docType: "INVOICE", value: { lines } as DocDraftPayload["value"] }, await vatRuleAt({ tenantId, systemId }, accountNow())).lines;
@@ -516,7 +516,7 @@ export async function discardDraftAction(formData: FormData) {
   const docType = trim(formData.get("docType"), 40) as AccountDocType;
   const id = trim(formData.get("id"), 40);
   const { auth, tenantId, userId } = await loadAccountSystem(systemId);
-  assertAccountCan(auth, "account.doc.create");
+  await assertAccountCanDocId(auth, "account.doc.create", { tenantId, systemId }, id); // audit 1214 รอบ 2 (A) ◂
   const base = `/app/sys/${systemId}/account`;
   if (id) {
     const cancelled = await cancelDraft(tenantId, systemId, id);

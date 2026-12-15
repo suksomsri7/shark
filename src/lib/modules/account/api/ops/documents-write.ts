@@ -15,6 +15,8 @@ import { createHash } from "node:crypto";
 //        (ห้ามไปแก้ข้อความใน service — ข้อความนั้นมีคนอ่านบนหน้าจออยู่)
 //   4) เงินเป็นสตางค์จำนวนเต็มเสมอ · วันที่เป็น `YYYY-MM-DD` (วันไทย) · body ทุกตัว `.strict()`
 
+import { docSideAction } from "../../doc-side"; // audit 1214 รอบ 2 (A) ◂
+import { assertActorDocSide } from "../side-guard";
 import { ackField, ackOnlyInput } from "../ack-field";
 import { accountNow } from "@/lib/modules/account/clock";
 import type { AccountDocType, AccountVatMode, AccountVatTiming } from "@prisma/client";
@@ -395,6 +397,7 @@ const documentsCreate = defineOp({
   async handler({ actor, input }) {
     const { tenantId, systemId } = actor;
     const type = input.type as DirectDocType;
+    assertActorDocSide(actor, "account.doc.create", type); // audit 1214 รอบ 2 (A) ▸ สร้างเอกสารฝั่งจ่าย = account.expense.create ◂
     if (!canCreateDirect(type) && type !== "PURCHASE_TAX_INVOICE") {
       // ตาข่ายชั้นสอง (สคีมาปิดไว้แล้ว) — เผื่อวันหนึ่งมีชนิดใหม่ที่ "แปลงเท่านั้น" เพิ่มเข้ามา
       throw new ApiError(
@@ -1261,8 +1264,8 @@ function assertRuleValid(input: RecurringRuleInput): void {
 }
 
 /** audit 1214 S-H1 ▸ กฎ autoApprove = ระบบออกเอกสารแทนผู้ตั้ง ⇒ คีย์ต้องมี account.doc.issue (ไม่ใช่แค่ doc.create ของ op) ◂ */
-function assertAutoIssueScope(actor: ApiActor, autoApprove: boolean): void {
-  if (autoApprove && !actorCan(actor, "account.doc.issue")) {
+function assertAutoIssueScope(actor: ApiActor, autoApprove: boolean, docType?: string | null): void {
+  if (autoApprove && !actorCan(actor, docSideAction("account.doc.issue", docType))) {
     throw new ApiError(
       403,
       "scope_missing",
@@ -1276,10 +1279,17 @@ function assertAutoIssueScope(actor: ApiActor, autoApprove: boolean): void {
  * audit 1214 R6 ▸ ผู้สั่งของ REST/ผู้ช่วย: สิทธิ์ออกของคีย์ + "คนที่รับผิดชอบ" การออกอัตโนมัติ (cron ตรวจสิทธิ์ของคนนี้ทุกรอบ):
  *   คนกดยืนยันข้อเสนอ AI = userId ของเขา · คีย์ API = ผู้ออกคีย์ (คีย์กว้างกว่าผู้ออกไม่ได้ — S-M5) · หาไม่ได้ = null (cron ใช้ผู้สร้างกฎ → ไม่มี = ร่าง)
  */
-async function issuerOf(actor: ApiActor): Promise<{ canIssue: boolean; userId: string | null }> {
+async function issuerOf(actor: ApiActor, docType?: string | null): Promise<{ canIssue: boolean; userId: string | null }> {
   let userId = actor.userId ?? null;
   if (!userId && actor.keyId) userId = await apiKeyCreatorOf(actor.tenantId, actor.keyId);
-  return { canIssue: actorCan(actor, "account.doc.issue"), userId };
+  return { canIssue: actorCan(actor, docSideAction("account.doc.issue", docType)), userId }; // audit 1214 รอบ 2 (A) ▸ ตามฝั่งของกฎ ◂
+}
+/** audit 1214 รอบ 2 (A) ▸ กฎเอกสารประจำฝั่งไหน = ต้องสร้างเอกสารฝั่งนั้นได้ (กฎฝั่งจ่ายที่ผู้เรียกดูไม่ได้ = ไม่พบ) ◂ */
+function assertRuleSide(actor: ApiActor, docType: string): void {
+  if (!actorCan(actor, docSideAction("account.doc.view", docType))) {
+    throw new ApiError(404, "not_found", ERR.RECURRING_RULE_NOT_FOUND, "No such recurring rule in this book.");
+  }
+  assertActorDocSide(actor, "account.doc.create", docType);
 }
 
 const recurringCreate = defineOp({
@@ -1315,8 +1325,9 @@ const recurringCreate = defineOp({
       active: input.active,
     };
     assertRuleValid(ruleInput);
-    assertAutoIssueScope(actor, ruleInput.autoApprove);
-    const res = await createRecurringRule(tenantId, systemId, ruleInput, null, await issuerOf(actor));
+    assertRuleSide(actor, ruleInput.docType); // audit 1214 รอบ 2 (A) ◂
+    assertAutoIssueScope(actor, ruleInput.autoApprove, ruleInput.docType);
+    const res = await createRecurringRule(tenantId, systemId, ruleInput, null, await issuerOf(actor, ruleInput.docType));
     if (!res.ok) failWith(res.reason);
     return ruleView(tenantId, systemId, res.id);
   },
@@ -1362,8 +1373,10 @@ const recurringUpdate = defineOp({
       ...(input.template === undefined ? {} : { template: await toTemplate(actor, input.template) }),
     };
     assertRuleValid(merged);
-    assertAutoIssueScope(actor, merged.autoApprove);
-    const res = await updateRecurringRule(tenantId, systemId, id, merged, await issuerOf(actor));
+    assertRuleSide(actor, current.docType); // audit 1214 รอบ 2 (A) ▸ ฝั่งเดิม + ฝั่งใหม่ ◂
+    assertRuleSide(actor, merged.docType);
+    assertAutoIssueScope(actor, merged.autoApprove, merged.docType);
+    const res = await updateRecurringRule(tenantId, systemId, id, merged, await issuerOf(actor, merged.docType));
     if (!res.ok) failWith(res.reason);
     return ruleView(tenantId, systemId, id);
   },
@@ -1383,11 +1396,10 @@ const recurringSetActive = defineOp({
   async handler({ actor, params, input }) {
     const { tenantId, systemId } = actor;
     const id = params.id ?? "";
-    if (input.active) {
-      const cur = await getRecurringRule(tenantId, systemId, id);
-      if (cur) assertAutoIssueScope(actor, cur.autoApprove);
-    }
-    const res = await setRecurringRuleActive(tenantId, systemId, id, input.active, await issuerOf(actor));
+    const cur = await getRecurringRule(tenantId, systemId, id);
+    if (cur) assertRuleSide(actor, cur.docType);
+    if (input.active && cur) assertAutoIssueScope(actor, cur.autoApprove, cur.docType);
+    const res = await setRecurringRuleActive(tenantId, systemId, id, input.active, await issuerOf(actor, cur?.docType));
     if (!res.ok) {
       throw new ApiError(404, "not_found", ERR.RECURRING_RULE_NOT_FOUND, "No such recurring rule in this book.");
     }
@@ -1409,6 +1421,8 @@ const recurringDelete = defineOp({
   async handler({ actor, params }) {
     const { tenantId, systemId } = actor;
     const id = params.id ?? "";
+    const cur = await getRecurringRule(tenantId, systemId, id);
+    if (cur) assertRuleSide(actor, cur.docType); // audit 1214 รอบ 2 (A) ◂
     const res = await deleteRecurringRule(tenantId, systemId, id);
     if (!res.ok) {
       throw new ApiError(404, "not_found", ERR.RECURRING_RULE_NOT_FOUND, "No such recurring rule in this book.");
@@ -1431,10 +1445,12 @@ const recurringRun = defineOp({
   async handler({ actor, params }) {
     const { tenantId, systemId } = actor;
     const id = params.id ?? "";
-    if (!(await getRecurringRule(tenantId, systemId, id))) {
+    const ruleNow = await getRecurringRule(tenantId, systemId, id);
+    if (ruleNow) assertRuleSide(actor, ruleNow.docType); // audit 1214 รอบ 2 (A) ◂
+    if (!ruleNow) {
       throw new ApiError(404, "not_found", ERR.RECURRING_RULE_NOT_FOUND, "No such recurring rule in this book.");
     }
-    const res = await runRecurringRules(new Date(), { tenantId, systemId, ruleId: id, canIssue: actorCan(actor, "account.doc.issue") }); // S-H1
+    const res = await runRecurringRules(new Date(), { tenantId, systemId, ruleId: id, canIssue: (dt) => actorCan(actor, docSideAction("account.doc.issue", dt)) }); // S-H1 · audit 1214 รอบ 2 (A)
     return {
       processed: res.processed,
       created: res.created,

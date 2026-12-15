@@ -69,7 +69,8 @@ console.log("P0 สายไฟ payment-actions.ts (ด่านสิทธิ�
   for (const b of bodies) {
     const fn = b.slice(0, b.indexOf("("));
     const hasLoad = b.includes("loadAccountSystem(");
-    const hasCan = b.includes("assertAccountCan(");
+    // ORACLE-EDIT (audit 1214 รอบ 2 · A): ด่านตามฝั่งของเอกสาร (assertAccountCanDoc / assertAccountCanDocId) นับเป็นด่านสิทธิ์ด้วย
+    const hasCan = /assertAccountCan(Doc|DocId)?\(/.test(b);
     // ตัวที่ห่อ action อื่น (FormAction) ไม่ต้องตรวจซ้ำ — มันเรียกตัวที่ตรวจแล้ว
     const wrapper = /await (recordPaymentsAction|refundDepositAction|voidPaymentV2Action)\(/.test(b);
     assert(`P0.3 ${fn}: ผ่าน loadAccountSystem + assertAccountCan`, wrapper || (hasLoad && hasCan));
@@ -203,6 +204,8 @@ try {
     assert("P1.9 ใบเสร็จได้เลขที่ขึ้นต้น RE-", g2.docNo.startsWith("RE-"), g2.docNo);
     eq("P1.10 ออกเอกสารภาษีถูกหัก ณ ที่จ่าย 1 ใบ", g2.certNos.length, 1);
     assert("P1.11 เลขเอกสารภาษีถูกหักขึ้นต้น WTI- (ตามภาพ g2)", (g2.certNos[0] ?? "").startsWith("WTI-"), g2.certNos[0]);
+    // audit 1214 รอบ 2 (B) ▸ รูปแบบเริ่มต้นเดียวของระบบ WTI-{ปี}-{เดือน}-{0000} (เดิม WTI-YYYYMM-0001) ◂
+    assert("P1.11b เลขเอกสารภาษีถูกหัก = WTI-ปปปป-ดด-NNNN", /^WTI-\d{4}-\d{2}-\d{4}$/.test(g2.certNos[0] ?? ""), g2.certNos[0]);
   }
 
   const iv1 = await prisma.accountDocument.findFirstOrThrow({ where: { id: ivId } });
