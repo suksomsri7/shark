@@ -580,11 +580,14 @@ export async function finalizeDocNos(tx: NumberingDb): Promise<Map<string, strin
     const { year, month } = bkkParts(p.date);
     if (p.series.kind === "wti") {
       // เอกสารภาษีถูกหัก ณ ที่จ่าย (ฝั่งขาย) — ตารางเลขรันร่วม คนละ periodKey ("WTI:YYYY-MM") ⇒ ไม่กินเลข 50 ทวิ (WHT-) · เดือนไทย
+      // audit 1214 รอบ 2 (B) ▸ รูปแบบเริ่มต้นเดียวของระบบ (defaultPattern MONTH) = WTI-2026-09-0001 (เดิม WTI-202609-0001)
+      //   ตัวนับเดิม (periodKey "WTI:YYYY-MM") ใช้ต่อ ⇒ เลขไม่ซ้ำ/ไม่เริ่มใหม่กลางเดือน · seriesRe อ่านได้ทั้งเลขเก่าและใหม่ (หาเลขสูงสุดเดิม) ◂
       const ym = `${year}${month}`;
+      const pattern = defaultPattern("WTI", "MONTH");
       resolved.push({
         ...p, docType: "WHT_CERT", periodKey: `WTI:${year}-${month}`, prefix: "WTI",
-        format: (n) => `WTI-${ym}-${String(n).padStart(4, "0")}`,
-        seriesRe: new RegExp(`^WTI-${ym}-(\\d+)\\s*$`), reset: "MONTH", year, month,
+        format: (n) => formatDocNo(pattern, { prefix: "WTI", date: p.date, seq: n }),
+        seriesRe: new RegExp(`^WTI-(?:${ym}|${year}-${month})-(\\d+)\\s*$`), reset: "MONTH", year, month,
       });
       continue;
     }

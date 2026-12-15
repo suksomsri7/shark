@@ -1875,11 +1875,12 @@ console.log(
 const docSet = await import("@/lib/modules/account/doc-settings");
 const SETTINGS_CTX = { tenantId, systemId };
 
-// 3 ชนิดที่ตั้งค่า "ไม่ใช่ค่าเริ่มต้น" ครบทั้ง 3 นโยบายรีเซ็ต
+// audit 1214 รอบ 2 (B) ▸ เดิมตั้ง 3 ชนิดเป็น 3 รูปแบบคนละแบบ (INV-{ปีสั้น}{เดือน} · QO-{ปี}-{00000} · EXP-{0000}) ⇒ ผู้ทดสอบเห็นเลขผสม
+//   (U12/G12) ทั้งที่ค่าเริ่มต้นจริงของระบบเป็นแบบเดียว · ตอนนี้ทุกชนิดใช้ค่าเริ่มต้น <คำนำหน้า>-{ปี}-{เดือน}-{0000}
+//   **ยกเว้น 1 ตัวอย่างที่ตั้งใจ**: ใบเสนอราคา = "ร้านตั้งรูปแบบเอง" (รายปี) — ข้อสอบ seed-check S14/S15 · doc-settings T17 ·
+//   visual 8.1 พิสูจน์ว่ารูปแบบของร้านใช้กับใบถัดไปเท่านั้น (ใบที่ seed ออกไปก่อนคงเลขเดิม) · นโยบายรีเซ็ตอื่นทดสอบในร้านทิ้งของ doc-settings
 const SEED_SEQ = {
-  INVOICE: { prefix: "INV", pattern: "INV-{ปีสั้น}{เดือน}-{0000}", reset: "MONTH" as const },
-  QUOTATION: { prefix: "QO", pattern: "QO-{ปี}-{00000}", reset: "YEAR" as const },
-  EXPENSE: { prefix: "EXP", pattern: "EXP-{0000}", reset: "NONE" as const },
+  QUOTATION: { prefix: "QO", pattern: "QO-{ปี}-{00000}", reset: "YEAR" as const }, // ⚑ ตัวอย่าง "รูปแบบที่ร้านตั้งเอง"
 };
 {
   const r = await docSet.saveDocSettings(SETTINGS_CTX, { sequences: SEED_SEQ });

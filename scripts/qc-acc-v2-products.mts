@@ -435,7 +435,8 @@ try {
     const approved = await prod.approveGoodsMovement(shop.tenantId, shop.accSystemId, draftId);
     assert("PR11.5 อนุมัติร่างได้", approved.ok, JSON.stringify(approved));
     const docNo = approved.ok ? approved.docNo : "";
-    assert("PR11.6 เลขที่รูปแบบ PRR-YYYYMM####", /^PRR-\d{6}-\d{4}$/.test(docNo), docNo);
+    // ORACLE-EDIT (audit 1214 รอบ 2 · B): รูปแบบเริ่มต้นเดียวของระบบ — เดิม PRR-YYYYMM-####
+    assert("PR11.6 เลขที่รูปแบบ PRR-YYYY-MM-####", /^PRR-\d{4}-\d{2}-\d{4}$/.test(docNo), docNo);
 
     const onHandAfter = await prisma.$queryRaw<{ onHand: number }[]>`SELECT "onHand" FROM "InvItem" WHERE "id" = ${item.id}`;
     eq("PR9.1 อนุมัติแล้วตัดสต็อก 2", onHandAfter[0].onHand, 8);
@@ -482,7 +483,8 @@ try {
       sourceDocId: draftId,
     });
     assert("PR10.1 สร้างใบส่งคืนได้", ret.ok, JSON.stringify(ret));
-    assert("PR10.2 เลขที่ใบส่งคืน RPR-YYYYMM####", /^RPR-\d{6}-\d{4}$/.test(ret.ok ? ret.docNo : ""), JSON.stringify(ret));
+    // ORACLE-EDIT (audit 1214 รอบ 2 · B): เดิม RPR-YYYYMM-####
+    assert("PR10.2 เลขที่ใบส่งคืน RPR-YYYY-MM-####", /^RPR-\d{4}-\d{2}-\d{4}$/.test(ret.ok ? ret.docNo : ""), JSON.stringify(ret));
     const jvRet = await jvOf(shop.accSystemId, ret.ok ? ret.id : "");
     eq("PR10.3 JV ใบส่งคืนกลับด้าน (Dr 1200 / Cr 5300)", jvRet, [
       { code: "1200", debit: 500_000, credit: 0 },
@@ -533,7 +535,8 @@ try {
       select: { unitCost: true, unitPrice: true, qty: true },
     });
     eq("PR12.4 บรรทัดเก็บต้นทุนเดิม/ใหม่/จำนวน", { old: caDoc?.unitCost, neu: caDoc?.unitPrice, qty: Number(caDoc?.qty) }, { old: E.costAdjustment.oldCost, neu: E.costAdjustment.newCost, qty: E.costAdjustment.qty });
-    assert("PR12.5 เลขที่ CA-YYYYMM####", /^CA-\d{6}-\d{4}$/.test(E.costAdjustment.docNo), E.costAdjustment.docNo);
+    // ORACLE-EDIT (audit 1214 รอบ 2 · B): เดิม CA-YYYYMM-#### (เลขที่ seed ออกด้วยโค้ดใหม่)
+    assert("PR12.5 เลขที่ CA-YYYY-MM-####", /^CA-\d{4}-\d{2}-\d{4}$/.test(E.costAdjustment.docNo), E.costAdjustment.docNo);
 
     // (ข) ขาดทุนจากการปรับ (ทิศกลับด้าน) — ในร้านทิ้ง
     const shop = await makeShop("QC43 CA");

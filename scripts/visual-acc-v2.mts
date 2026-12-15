@@ -2860,9 +2860,10 @@ const ASSERT_MAP: Record<string, Record<string, Record<string, number | string>>
   // WO 8.1 — ตัวอย่างเลขถัดไปบนตาราง ต้องเป็นเลขที่ระบบจะออกจริง (รูปแบบที่ seed ตั้งไว้)
   "8.1": {
     "settings-numbering": {
-      "numbering-example-INVOICE": "INV-",
+      // ORACLE-EDIT (audit 1214 รอบ 2 · B): ใบแจ้งหนี้/ค่าใช้จ่ายใช้รูปแบบเริ่มต้นแล้ว · ใบเสนอราคา = ตัวอย่างร้านตั้งเอง
+      "numbering-example-INVOICE": "IV-2026-",
       "numbering-example-QUOTATION": "QO-2026-",
-      "numbering-example-EXPENSE": "EXP-",
+      "numbering-example-EXPENSE": "EX-2026-",
     },
   },
   "6.1": {
