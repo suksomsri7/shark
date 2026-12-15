@@ -91,7 +91,9 @@ try {
   if (!iss.ok) throw new Error(iss.reason);
 
   console.log("\n── T5.4 ค่าตั้ง ──");
-  const g0 = await call("GET", "/etax/settings", kR.rawKey);
+  // ORACLE-EDIT (audit 1214 S2-A · ความเท่ากัน): ค่าตั้ง e-Tax = ช่อง "ตั้งค่า" ⇒ อ่านด้วยคีย์ที่มี settings.manage · คีย์อ่านอย่างเดียว = 403 (E1.0)
+  eq("E1.0", "คีย์อ่านอย่างเดียว (ไม่มี settings.manage) อ่านค่าตั้ง e-Tax ไม่ได้ → 403", (await call("GET", "/etax/settings", kR.rawKey)).status, 403);
+  const g0 = await call("GET", "/etax/settings", kW.rawKey);
   eq("E1.1", "GET settings: ปิด · CAPTURE · แถวตาราง 7 แถว [V] · จุดต่อผู้ให้บริการปิด", [g0.status, g0.body?.data?.enabled, g0.body?.data?.transport, g0.body?.data?.legalRows?.length, (g0.body?.data?.legalRows ?? []).every((r: Any) => r.tag === "V"), g0.body?.data?.provider?.available], [200, false, "CAPTURE", 7, true, false]);
   const pR = await call("PATCH", "/etax/settings", kR.rawKey, { enabled: true });
   eq("E1.2", "คีย์อ่านอย่างเดียวแก้ค่าตั้งไม่ได้ → 403", pR.status, 403);

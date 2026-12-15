@@ -73,7 +73,9 @@ try {
   chk("T613-W1", "PUT /reports/dbd-mapping: คีย์อ่าน = 403 · บรรทัดผิดแบบ = 422 · บันทึก ⇒ 1010 ไป 1.9 (มีผล)", w1r.status === 403 && w1bad.status === 422 && ok2(w1.status) && r1b.body?.data?.bs.find((l: Any) => l.key === "BS:1.9")?.current === 50_000_00, "403/422/200", `${w1r.status} ${w1bad.status} ${w1.status} ${j(w1bad.body)}`);
 
   // ═══ T6.10 ═══
-  const t1 = await call("GET", "/payment-files/templates", kR.rawKey);
+  // ORACLE-EDIT (audit 1214 S2-A · R2 กลาง 7): อ่านไฟล์รายการโอน (เลขบัญชีผู้ขาย) = payment.record + expense.view เท่าหน้าจอ ⇒ อ่านด้วย kO · คีย์อ่านอย่างเดียว = 403 (T610-R0)
+  chk("T610-R0", "คีย์อ่านอย่างเดียวอ่านแม่แบบ/รายการไฟล์โอนไม่ได้ → 403", (await call("GET", "/payment-files/templates", kR.rawKey)).status === 403 && (await call("GET", "/payment-files", kR.rawKey)).status === 403, "403", "?");
+  const t1 = await call("GET", "/payment-files/templates", kO.rawKey);
   chk("T610-R1", "GET /payment-files/templates: แม่แบบตั้งต้น generic-csv · ไม่มีรูปแบบธนาคารที่ยืนยัน", t1.status === 200 && t1.body?.data?.templates[0]?.id === "generic-csv" && t1.body.data.bankFormatVerified === false, "200", `${t1.status} ${j(t1.body)}`);
   const tw = await call("PUT", "/payment-files/templates", kO.rawKey, { templates: [{ id: "my", name: "ของร้าน", layout: "DELIMITED", delimiter: ";", columns: [{ field: "accountNo" }, { field: "amount", format: "0.00_NODOT" }] }], debitAccount: "123-4" });
   const twBad = await call("PUT", "/payment-files/templates", kO.rawKey, { templates: [{ id: "fx", name: "x", layout: "FIXED", columns: [{ field: "amount" }] }] });
@@ -85,7 +87,7 @@ try {
   chk("T610-W2", "PUT /contacts/{id}/payee-bank: ครบ · เลขบัญชีมีตัวอักษร = 422 · ไม่พบ = 404", ok2(pb.status) && pb.body?.data?.complete === true && pbBad.status === 422 && pb404.status === 404, "200/422/404", `${pb.status} ${pbBad.status} ${pb404.status} ${j(pb.body)}`);
   const r = await exp.createExpenseDoc({ tenantId: tid, systemId: SYS, docType: "EXPENSE", contactId: v.id, vatMode: "NONE", issueDate: new Date("2026-11-01T05:00:00Z"), dueDate: new Date("2026-11-30T05:00:00Z"), discountAmount: 0, lines: [{ description: "ของ", qty: 1, unitPrice: 4_000_00, vatRateBp: 0 }], createdById: owner.id });
   await exp.issueExpenseDoc(tid, SYS, r.id, { ack: { codes: ["INPUT_VAT_VENDOR_NO_TAX_ID", "INPUT_VAT_CLAIM_WITHOUT_VENDOR_TAX_ID", "EXPENSE_PAYEE_MISSING"], actorId: owner.id, via: "qc" } });
-  const pv = await call("POST", "/payment-files/preview", kR.rawKey, { docIds: [r.id], templateId: "my", payDate: "2026-11-26" });
+  const pv = await call("POST", "/payment-files/preview", kO.rawKey, { docIds: [r.id], templateId: "my", payDate: "2026-11-26" });
   chk("T610-R2", "POST /payment-files/preview (คีย์อ่าน): 1 รายการ 4,000 · เนื้อไฟล์ตามแม่แบบของร้าน (; · สตางค์ไม่มีจุด) · คำเตือน PAYFILE_CUSTOM_FORMAT · ไม่บันทึกอะไร",
     pv.status === 200 && pv.body?.data?.count === 1 && pv.body.data.totalSatang === 4_000_00 && pv.body.data.content.split("\r\n")[1] === '"1234567890";"400000"' && pv.body.data.warnings[0]?.code === "PAYFILE_CUSTOM_FORMAT" && (await prisma.accountPaymentFile.count({ where: { tenantId: tid } })) === 0, "200", `${pv.status} ${j(pv.body?.data && { c: pv.body.data.count, l: pv.body.data.content })}`);
   const prR = await call("POST", "/payment-files", kR.rawKey, { docIds: [r.id] });
@@ -94,10 +96,10 @@ try {
   const prDupOk = await call("POST", "/payment-files", kO.rawKey, { docIds: [r.id], payDate: "2026-11-26", acknowledge: ["PAYFILE_DUPLICATE"] });
   chk("T610-W3", "POST /payment-files: คีย์อ่าน = 403 · สร้าง PF202611-0001 · ซ้ำ = 409 legal_ack_required (PAYFILE_DUPLICATE) · ยืนยันแล้วได้", prR.status === 403 && ok2(pr.status) && pr.body?.data?.batchNo === "PF202611-0001" && pr.body.data.status === "PREPARED" && prDup.status === 409 && JSON.stringify(prDup.body).includes("PAYFILE_DUPLICATE") && ok2(prDupOk.status), "403/201/409/201", `${prR.status} ${pr.status} ${prDup.status} ${prDupOk.status} ${j(prDup.body)}`);
   const fid = pr.body?.data?.id;
-  const ls = await call("GET", "/payment-files", kR.rawKey);
-  const one = await call("GET", `/payment-files?id=${fid}`, kR.rawKey);
+  const ls = await call("GET", "/payment-files", kO.rawKey);
+  const one = await call("GET", `/payment-files?id=${fid}`, kO.rawKey);
   chk("T610-R3", "GET /payment-files: 2 ไฟล์ · ?id= ได้ไฟล์เดียวพร้อมรายการ", ls.status === 200 && ls.body?.data?.files.length === 2 && one.body?.data?.files.length === 1 && one.body.data.files[0].items.length === 1, "2/1", `${ls.status} ${j(ls.body?.data?.files?.map((f: Any) => f.batchNo))}`);
-  const ct = await call("GET", `/payment-files/${fid}/content`, kR.rawKey);
+  const ct = await call("GET", `/payment-files/${fid}/content`, kO.rawKey);
   chk("T610-R4", "GET /payment-files/{id}/content: เนื้อไฟล์ + sha256 + ชื่อไฟล์ .csv", ct.status === 200 && /^﻿/.test(ct.body?.data?.content ?? "") && ct.body.data.sha256.length === 64 && ct.body.data.fileName === "payment-PF202611-0001.csv", "200", `${ct.status} ${j(ct.body)}`);
   const snt = await call("POST", `/payment-files/${fid}/sent`, kO.rawKey, { note: "ref 1" });
   const snt2 = await call("POST", `/payment-files/${fid}/sent`, kO.rawKey, {});

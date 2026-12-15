@@ -220,7 +220,7 @@ export async function issueGoodsReceiptAction(f: FormData): Promise<void> {
   const systemId = str(f, "systemId").slice(0, 40);
   const back = backOf(f, systemId);
   const { auth, tenantId, userId } = await loadAccountSystem(systemId);
-  assertAccountCan(auth, "account.expense.issue"); // audit 1214 S2-A ▸ ออกใบรับสินค้า = expense.issue (เท่า REST · ช่องเดียวกันในตารางสิทธิ์) ◂
+  assertAccountCan(auth, "account.expense.approve");
   const r = await issueGoodsReceipt({ tenantId, systemId }, str(f, "docId").slice(0, 40), { ack: { codes: f.getAll("ack").map(String), actorId: userId, actorType: "USER", via: "screen" }, actorId: userId });
   revalidatePath(back);
   if (!r.ok) go(back, false, r.reason === "LEGAL_ACK_REQUIRED" ? `ต้องติ๊กยืนยันก่อน: ${legalWarningsText(r.warnings ?? [])}` : r.reason);

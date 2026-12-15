@@ -74,7 +74,8 @@ try {
   await call("DELETE", `/documents/${iv.id}/collection-hold`, kO.rawKey, {});
   const w3 = await call("PUT", `/contacts/${cust.id}/reminder-opt-out`, kO.rawKey, { optOut: true });
   chk("T61-W3", "PUT /contacts/{id}/reminder-opt-out", ok2(w3.status) && (await prisma.accountContact.findFirst({ where: { id: cust.id } }))?.reminderOptOut === true, "true", `${w3.status}`);
-  const r3 = await call("GET", "/reminders/settings", kR.rawKey);
+  // ORACLE-EDIT (audit 1214 S2-A): ค่าตั้งการทวงถาม = ช่อง "ตั้งค่า" ⇒ อ่านด้วย settings.manage (kO)
+  const r3 = await call("GET", "/reminders/settings", kO.rawKey);
   chk("T61-R3", "GET /reminders/settings: ปิด · -3,1,7 · แม่แบบ 4", r3.status === 200 && r3.body?.data?.enabled === false && JSON.stringify(r3.body.data.offsets) === "[-3,1,7]" && r3.body.data.templates.length === 4, "off", `${r3.status} ${j(r3.body)}`);
   const w4 = await call("PUT", "/reminders/settings", kO.rawKey, { enabled: true, offsets: [7, -1], maxCount: 4 });
   const w4b = await call("PUT", "/reminders/settings", kO.rawKey, { quietStart: "25:00" });

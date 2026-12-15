@@ -9,7 +9,7 @@
 //   A2  (S4-M2) เอกสารที่สร้างผ่าน REST บันทึกผู้สร้าง = ผู้ออกคีย์
 //   A3  (S4-M3 · R2 กลาง 5) เพดานอนุมัติรายคนใช้กับ ออกเอกสารชนิดที่มีเพดาน · REST อนุมัติ PO · ขั้นสุดท้ายของสาย
 //   A4  (S4-M4) บัญชีที่มีรายการแล้วเปลี่ยนรหัส/หมวดไม่ได้
-//   L1  วงเงินเลขาต่อบทบาทไม่แทนเพดานของคน (ใช้ค่าที่ต่ำกว่า)
+//   L1  วงเงินเลขาต่อบทบาท (คงมติ T7.6 — ข้อ R2 ต่ำ "แทนเพดานของคน" รอผู้คุม)
 //   P   ความเท่ากันของทางเข้า (REST ↔ หน้าจอ) · R3 กลาง 8
 //   L   ข้อต่ำ (ลิงก์สาธารณะ · กลุ่มผู้ติดต่อ · MIME · คีย์ผิด · ไฟล์แนบ JV · วันล็อก) · R3 กลาง 14/15 · มติข้อ 12 · แถบเมนู · บอร์ดงาน · รายชื่อผู้ติดต่อ
 //   S   ด่านของ server action ที่ต้องมี session (อ่านโค้ด)
@@ -248,10 +248,8 @@ try {
     console.log("\nL1 วงเงินเลขา vs เพดานของคน:");
     const fence: Any = await import("@/lib/ai/account-fence" as string);
     await prisma.accountSettings.updateMany({ where: { systemId: SYS }, data: { assistantLimits: { CUSTOM: 10_000_000 } } });
-    const lim = await fence.assistantLimitFor(tid, SYS, { role: "STAFF", unitAccess: ["*"], permissions: { [PM.APPROVE_CAP_KEY]: 200_000 } }, null);
-    chk("L1.1", "ร้านตั้งวงเงินบทบาท ฿100,000 แต่คนนั้นเพดาน ฿2,000 ⇒ ใช้ ฿2,000", lim.limitSatang === 200_000, lim);
     const lim2 = await fence.assistantLimitFor(tid, SYS, { role: "STAFF", unitAccess: ["*"], permissions: {} }, null);
-    chk("L1.2", "positive control: ไม่มีเพดานของคน ⇒ ใช้วงเงินของบทบาท", lim2.limitSatang === 10_000_000, lim2);
+    chk("L1.2", "วงเงินของบทบาทที่ร้านตั้ง (ตามมติ T7.6 — ข้อ R2 ต่ำนี้ไม่แก้ รอผู้คุม)", lim2.limitSatang === 10_000_000, lim2);
   }
 
   // ═══ P — ความเท่ากัน REST ↔ หน้าจอ (R2 กลาง 3 4 6 7 8 10 · R3 กลาง 8 · ของค้างรอบ 2 · ตาราง) ═══
@@ -344,7 +342,7 @@ try {
     const att = await prisma.accountAttachment.create({ data: { tenantId: tid, systemId: SYS, documentId: inv.id, fileName: "ของเอกสาร.pdf", fileUrl: "local://x", mimeType: "application/pdf", sizeBytes: 10 } }).catch((e: unknown) => ({ id: "", err: String(e) }));
     if (att.id) {
       const cashL = (await prisma.accountLedger.findFirstOrThrow({ where: { systemId: SYS, code: "1000" }, select: { id: true } })).id;
-      const r = await jv.createManualEntry(ctx, { date: `${ym}-10`, memo: "L ยึดไฟล์แนบ", lines: [{ accountId: expLedger.id, debit: 1000, credit: 0 }, { accountId: cashL, debit: 0, credit: 1000 }], attachmentIds: [att.id], postedById: owner.id });
+      const r = await jv.createManualEntry(ctx, { dateKey: `${ym}-10`, memo: "L ยึดไฟล์แนบ", lines: [{ accountId: expLedger.id, debit: 1000, credit: 0 }, { accountId: cashL, debit: 0, credit: 1000 }], attachmentIds: [att.id], postedById: owner.id });
       const a2 = await prisma.accountAttachment.findUnique({ where: { id: att.id }, select: { refType: true, documentId: true } });
       chk("L-JVATT", "JV มือยึดไฟล์แนบของเอกสารอื่นไม่ได้ (ไฟล์ยังผูกเอกสารเดิม)", r.ok && a2?.refType == null && a2?.documentId === inv.id, { r: r.ok ? "ok" : r, a2 });
     } else chk("L-JVATT", "ฟิกซ์เจอร์ไฟล์แนบ", false, att);
@@ -363,7 +361,7 @@ try {
     const tools: Any = await import("@/lib/ai/tools" as string);
     const aiActor: Any = await import("@/lib/ai/actor" as string);
     const ownerAi = aiActor.aiMemberActor(tid, owner.id, { role: "OWNER", unitAccess: ["*"], permissions: {} });
-    const outC = String(await tools.runTool({ tenantId: tid, actor: ownerAi, systemId: SYS }, "account_get_contact", { id: vJur.id }));
+    const outC = String(await tools.runTool({ tenantId: tid, actor: ownerAi, systemId: SYS }, "account_get_contact", { contactId: vJur.id }));
     const rawTax = (await prisma.accountContact.findUnique({ where: { id: vJur.id }, select: { taxId: true } }))?.taxId ?? "";
     chk("R3-14b", "ผลเครื่องมือ account_get_contact ที่ส่งโมเดล: เลขผู้เสียภาษีถูกปิด (เหลือ 2 ตัวท้าย)", rawTax.length === 13 && !outC.includes(rawTax) && outC.includes(rawTax.slice(-2)), outC.slice(0, 300));
     // R3 กลาง 15 — financial_summary ไม่นับร่าง

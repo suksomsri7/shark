@@ -182,14 +182,9 @@ export async function assistantLimitFor(tenantId: string, systemId: string, m: M
   }
   const roleName = roleKey === "CUSTOM" ? "สิทธิ์กำหนดเอง" : (allRoles(st?.accountRoles).find((r) => r.key === roleKey)?.name ?? roleKey);
   const limits = parseAssistantLimits(st?.assistantLimits);
+  // audit 1214 S2-A ▸ R2 ต่ำ "วงเงินบทบาทแทนเพดานของคน" ไม่แก้: ขัดกับมติ T7.6 ที่ข้อสอบ qc-account-api-ai-fence F3.5 ยืนยัน ("วงเงินของร้านชนะเพดานอนุมัติ") — รอผู้คุมตัดสิน ◂
+  if (Object.prototype.hasOwnProperty.call(limits, roleKey)) return { roleKey, roleName, limitSatang: limits[roleKey] ?? null, origin: "SHOP" };
   const cap = permissionValue(m, APPROVE_CAP_KEY);
-  if (Object.prototype.hasOwnProperty.call(limits, roleKey)) {
-    // audit 1214 S2-A (R2 ต่ำ) ▸ วงเงินของบทบาทที่ร้านตั้งให้เลขา "ไม่แทน" วงเงินอนุมัติของคนคนนั้น — ใช้ค่าที่ต่ำกว่า ◂
-    const shop = limits[roleKey] ?? null;
-    const own = cap === undefined ? null : Math.max(0, Math.trunc(cap));
-    if (own !== null && (shop === null || own < shop)) return { roleKey, roleName, limitSatang: own, origin: "APPROVE_CAP" };
-    return { roleKey, roleName, limitSatang: shop, origin: "SHOP" };
-  }
   return cap === undefined ? { roleKey, roleName, limitSatang: null, origin: "NONE" } : { roleKey, roleName, limitSatang: Math.max(0, Math.trunc(cap)), origin: "APPROVE_CAP" };
 }
 

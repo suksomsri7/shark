@@ -97,7 +97,9 @@ try {
   chk("T66-W3", "PUT /print/images: อัปโหลดตรา (PNG) → stampSet true · ลบ → false", ok2(t4.status) && t4b.body?.data?.stampSet === true && ok2(t4c.status) && (await call("GET", "/print/templates", kR.rawKey)).body?.data?.stampSet === false, "true/false", `${t4.status} ${t4c.status}`);
 
   // ═══ T6.7 ═══
-  const a1 = await call("GET", "/approval/settings", kR.rawKey);
+  // ORACLE-EDIT (audit 1214 S2-A): ค่าตั้งสายอนุมัติ = ช่อง "ตั้งค่า" ⇒ อ่านด้วย settings.manage (kO) · คีย์อ่านอย่างเดียว = 403
+  chk("T67-R1b", "GET /approval/settings ด้วยคีย์อ่านอย่างเดียว → 403", (await call("GET", "/approval/settings", kR.rawKey)).status === 403, "403", "?");
+  const a1 = await call("GET", "/approval/settings", kO.rawKey);
   chk("T67-R1", "GET /approval/settings: ค่าเริ่มปิด · ไม่มีกฎ", a1.status === 200 && a1.body?.data?.enabled === false && a1.body.data.rules.length === 0, "off", `${a1.status} ${JSON.stringify(a1.body).slice(0, 200)}`);
   const aw1 = await call("PUT", "/approval/settings", kO.rawKey, { enabled: true, rules: [{ id: "QT1", docTypes: ["QUOTATION"], minSatang: 0, steps: [{ roleKey: "MANAGER" }] }] });
   const aw1bad = await call("PUT", "/approval/settings", kO.rawKey, { rules: [{ id: "X", docTypes: ["QUOTATION"], minSatang: 0, steps: [{ roleKey: "ghost" }] }] });
@@ -147,7 +149,8 @@ try {
   chk("T611-W4", "POST /goods-receipts/{id}/to-purchase: ร่างใบซื้อ 5 ชิ้น · ซ้ำ = 422", ok2(g4.status) && !!g4.body?.data?.id && (await call("POST", `/goods-receipts/${grId}/to-purchase`, kO.rawKey, {})).status === 422, "200/422", `${g4.status} ${JSON.stringify(g4.body).slice(0, 200)}`);
   const g3 = await call("POST", `/goods-receipts/${grId}/void`, kO.rawKey, { reason: "ผิด" });
   chk("T611-W3", "POST /goods-receipts/{id}/void: มีใบซื้อแล้ว = 422 (ยกเลิกใบซื้อก่อน)", g3.status === 422, "422", `${g3.status} ${JSON.stringify(g3.body).slice(0, 200)}`);
-  const gs = await call("GET", "/goods-receipts/settings", kR.rawKey);
+  // ORACLE-EDIT (audit 1214 S2-A): อ่านค่าตั้งใบรับสินค้า = settings.manage
+  const gs = await call("GET", "/goods-receipts/settings", kO.rawKey);
   const gw = await call("PUT", "/goods-receipts/settings", kO.rawKey, { overTolerancePct: 25, priceTolerancePct: 5 });
   chk("T611-R2", "GET /goods-receipts/settings: ค่าเริ่ม 0/0", gs.status === 200 && gs.body?.data?.overTolerancePct === 0 && gs.body.data.priceTolerancePct === 0, "0/0", `${gs.status} ${JSON.stringify(gs.body)}`);
   chk("T611-W5", "PUT /goods-receipts/settings: 25/5 · เกิน 100 = 422", ok2(gw.status) && gw.body?.data?.overTolerancePct === 25 && gw.body.data.priceTolerancePct === 5 && (await call("PUT", "/goods-receipts/settings", kO.rawKey, { overTolerancePct: 101 })).status === 422, "25/5", `${gw.status} ${JSON.stringify(gw.body)}`);

@@ -34,7 +34,8 @@
 | R2 ต่ำ: เพิกถอนลิงก์สาธารณะ | ✅ service + REST `documents.public-link.revoke` + เมนูส่ง "เพิกถอนลิงก์" | `service.ts` · `actions.ts` · `SendMenu.tsx` · `ops/documents-write.ts` | L-PL |
 | R2 ต่ำ: books.retention | ✅ เฉพาะเล่มของคีย์ | `ops/compliance.ts` | — (อ่านโค้ด) |
 | R2 ต่ำ: add-members | ✅ กลุ่ม/ผู้ติดต่อต้องเป็นของสมุด | `contacts-list.ts` | L-GRP |
-| R2 ต่ำ: batch นอก scope · วงเงินตอนยืนยัน · วงเงินบทบาทแทนคน | ✅ (batch ผ่าน viewer = scope คีย์ · ยอดตอนยืนยัน = max(ตอนเสนอ, ตอนนี้) · min(บทบาท, เพดานคน)) | `tools-account.ts` · `account-ops.ts` · `account-fence.ts` | L1.1–L1.2 |
+| R2 ต่ำ: batch นอก scope · วงเงินตอนยืนยัน | ✅ (batch ผ่าน viewer = scope คีย์ · ยอดตอนยืนยัน = max(ตอนเสนอ, ตอนนี้)) | `tools-account.ts` · `account-ops.ts` | M1 (viewer) |
+| R2 ต่ำ: วงเงินบทบาทแทนเพดานของคน | ⏸ ไม่แก้ — ขัดมติ T7.6 ที่ `qc-account-api-ai-fence` F3.5 ยืนยัน ("วงเงินของร้านชนะเพดานอนุมัติ") · ลองแก้แล้ว F3.5/F4 ตก ⇒ ถอยกลับ · รอผู้คุมตัดสิน | — | L1.2 (คงพฤติกรรม) |
 | R2 ต่ำ: upload Origin + MIME | ✅ | `upload/route.ts` · `print-assets.ts` | L-MIME · S-ORIGIN |
 | R2 ต่ำ: print.images.update | ✅ ทางเดียวของ API ที่ตั้งรูป (ไฟล์ตรวจไบต์ ไม่รับ URL) · ผู้ตั้ง = คนจริง · คอมเมนต์ settings-write ตรงกัน | `ops/t6a.ts` · `ops/settings-write.ts` | L-MIME |
 | R4 ต่ำ 2 ตัดสินอนุมัติ UI | ✅ doc.approve (ตามฝั่ง) | `t6-actions.ts` | S-R4L2 |
@@ -59,10 +60,10 @@
 **แก้แล้ว (ฝั่งที่อ่อนกว่าถูกยกขึ้น)**
 - REST อ่อนกว่า → ยก: documents.remind (payment.record) · documents.replace-tax-invoice (+doc.void) · reconcile.reopen (period.reopen) · payment-files.templates/preview/list/content (payment.record + expense.view) · webhooks.* (account.* ล้วน) · cheques.create (+payment.record + ฝั่งเอกสาร) · documents.create กลุ่ม (+issue ตามฝั่ง) · assets.register (ฝั่งเอกสารต้นทาง) · etax.settings / reminders.settings / approval.settings / goods-receipts.settings (settings.manage) · periods.closing-pack (+tax.view) · documents.approve (เพดาน)
 - UI อ่อนกว่า → ยก: assets.dispose (asset.dispose/writeoff) · documents.approval.decide (doc.approve ตามฝั่ง) · goods-receipts.void (+expense.view) · voidExpenseDoc / receivePtx / notClaimablePtx (+expense.view) · cheque ฝาก/ผ่าน/เด้ง/ยกเลิก (คีย์เฉพาะ) · หน้า accountant สรุปเช็กลิสต์ปิดเดือน (period.close)
-- คีย์ต่าง → ตัดสินตามตารางสิทธิ์: documents.public-link (UI → doc.public_link = ช่อง "สร้าง" รายรับ) · คืน/ริบมัดจำ (REST → payment.void · ช่องเดียวกัน) · goods-receipts.issue (UI → expense.issue · ช่องเดียวกัน) · doc-type-accounts.set (UI → mapping.manage) · mappings.set ทางนโยบาย (เปลี่ยนบัญชีที่ผูก = mapping.manage)
+- คีย์ต่าง → ตัดสินตามตารางสิทธิ์: documents.public-link (UI → doc.public_link = ช่อง "สร้าง" รายรับ) · คืน/ริบมัดจำ (REST → payment.void · ช่องเดียวกัน) · doc-type-accounts.set (UI → mapping.manage) · mappings.set ทางนโยบาย (เปลี่ยนบัญชีที่ผูก = mapping.manage)
 
 **คงไว้ (เหตุผล)**
-- ช่องเดียวกันในตารางสิทธิ์ (ไม่มีบทบาทใดได้ต่างกัน): deferrals.list · audit.changes · reports.vat-pp30 / purchase-tax / revenue-without-vat · periods.list · periods.filed-differences (บัญชี "ดู" = journal.view+report.view+tax.view)
+- ช่องเดียวกันในตารางสิทธิ์ (ไม่มีบทบาทใดได้ต่างกัน): goods-receipts.issue (REST expense.issue · หน้าจอ expense.approve — ช่อง "อนุมัติ" ฝั่งจ่ายเดียวกัน · คงไว้ตามข้อสอบ X5.2) · deferrals.list · audit.changes · reports.vat-pp30 / purchase-tax / revenue-without-vat · periods.list · periods.filed-differences (บัญชี "ดู" = journal.view+report.view+tax.view)
 - หน้าจอเข้มกว่าโดยออกแบบ ไม่ใช่ช่องรั่ว: chart.list/get (ดูผัง = ดูบัญชี) · wht.list/cert/credits-owed (tax.view = ดูภาษี) · reconcile.channels/get (reconcile ⇒ ตารางบังคับ "ดู" การเงินก่อน) · documents.issue ของ PO (ส่งอนุมัติ = สร้าง) · documents.group-candidates / deposits / tags.list / favorites.list (อ่านอย่างเดียว ข้อมูลที่ผู้ดูเอกสารเห็นอยู่แล้ว)
 - ข้อมูลอ้างอิงที่ผู้สร้างเอกสารต้องใช้: settings.tax / settings.tax.deadlines / settings.compliance / print.templates / fx.settings (อัตราภาษี/แม่แบบ/ค่าเงิน — ไม่มีข้อมูลลับ)
 - documents.delete-attachment (REST ลบไฟล์ของเอกสารตัวเอง = สร้างตามฝั่ง · หน้าคลังเอกสาร = document.manage — คนละความสามารถ) · audit.list (REST settings.manage · หน้าจอบทบาท OWNER/MANAGER นอกโมดูล)

@@ -77,6 +77,8 @@ const ASSISTANT_READ_SCOPES = [
   "account.document.manage",
   "account.contact.merge",
   "account.contact.manage",
+  // audit 1214 S2-A (R2 กลาง 7) ▸ op อ่านไฟล์รายการโอนย้ายไปใต้ payment.record (เท่าหน้าจอ) — ยังอ่านอย่างเดียว + ตัดด้วยสิทธิ์ของผู้ถาม ◂
+  "account.payment.record",
 ] as const;
 
 // CRM C5.5-G1 ▸ `viewer` = Membership ของ "คนที่ถาม" (ส่งมา = ชุดอ่านของผู้ช่วย ∩ สิทธิ์บัญชีของคนนั้น · ตัดสินด้วย

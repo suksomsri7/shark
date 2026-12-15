@@ -45,7 +45,8 @@ try {
   await gl.ensureAccounting(ctx);
   const customer = await acc.createContact({ tenantId: tid, systemId: SYS, kind: "CUSTOMER", name: "ลูกค้า ดีสาม" });
   const bank = await fin.createFinanceAccount({ tenantId: tid, systemId: SYS, type: "BANK", name: "กสิกร", bankName: "KBANK", accountNo: "111", openingBalance: 500_000, openingDate: new Date() });
-  const acct = scopes.expandBundles(["accountant", "settings"]) as string[];
+  // ORACLE-EDIT (audit 1214 S2-A · R2 กลาง 6): เปิดเดือนกระทบยอด = period.reopen ⇒ คีย์ของชุดนี้ถือเพิ่ม
+  const acct = [...(scopes.expandBundles(["accountant", "settings"]) as string[]), "account.period.reopen"];
   const kA = await ak.createApiKey({ tenantId: tid }, "D3 accountant", { scopes: acct, systemId: SYS });
   const kR = await ak.createApiKey({ tenantId: tid }, "D3 read", { scopes: scopes.expandBundles(["read-only"]), systemId: SYS });
 
