@@ -136,12 +136,20 @@ export function ContactsPanel({
   emptyText: string;
 }) {
   const [selected, setSelected] = useState<Set<string>>(new Set());
+  // audit 1214 รอบ 2 (D1) ▸ โหมดเลือกหลายรายการบนมือถือ (เดิมติ๊กได้เฉพาะจอกว้าง ⇒ เพิ่มเข้ากลุ่มบนมือถือไม่ได้) ◂
+  const [selectMode, setSelectMode] = useState(false);
   // WO 3.4 — ผู้ติดต่อที่เปิดแผงโปรไฟล์อยู่ (null = ปิด) · โหลดข้อมูลตอนเปิดเท่านั้น
   const [openContactId, setOpenContactId] = useState<string | null>(null);
   // คลิกแถวแล้วเปิดแผง — ยกเว้นตอนกดลิงก์/ปุ่ม/ช่องติ๊ก (ปล่อยให้ทำงานตามปกติ)
   const rowClick = (id: string) => (e: React.MouseEvent) => {
     if ((e.target as HTMLElement).closest("a,button,input,select,label,details,summary")) return;
     setOpenContactId(id);
+  };
+  // การ์ดมือถือ: โหมดเลือก = แตะการ์ด = ติ๊ก/เอาติ๊กออก (ไม่เปิดแผงโปรไฟล์)
+  const mobileCardClick = (id: string) => (e: React.MouseEvent) => {
+    if (!selectMode) return rowClick(id)(e);
+    if ((e.target as HTMLElement).closest("a,button,input,select,label,details,summary")) return;
+    toggleOne(id);
   };
   const allIds = useMemo(() => rows.map((r) => r.id), [rows]);
   const allChecked = selected.size > 0 && allIds.every((id) => selected.has(id));
@@ -164,10 +172,15 @@ export function ContactsPanel({
       label: "เพิ่มเข้ากลุ่ม",
       icon: "tag",
       disabled: selected.size === 0,
-      hint: selected.size === 0 ? "ยังไม่ได้เลือกผู้ติดต่อ (ติ๊กบนจอกว้างก่อน)" : undefined,
+      hint: selected.size === 0 ? "ยังไม่ได้เลือกผู้ติดต่อ — กด “เลือกหลายรายการ” แล้วแตะการ์ด" : undefined,
       href: selected.size > 0 ? bulkGroupHref : undefined,
     },
+    { label: selectMode ? "เลิกเลือก" : "เลือกหลายรายการ", icon: "check", onClick: () => (selectMode ? exitSelect() : setSelectMode(true)) },
   ];
+  const exitSelect = () => {
+    setSelectMode(false);
+    setSelected(new Set());
+  };
 
   return (
     <div className="flex flex-col gap-4 pb-24">
@@ -377,11 +390,22 @@ export function ContactsPanel({
                   <div
                     key={r.id}
                     data-testid={`contact-row-${r.code}-m`}
-                    onClick={rowClick(r.id)}
-                    className="flex cursor-pointer flex-col gap-1 rounded-lg border px-3 py-3 text-sm"
+                    onClick={mobileCardClick(r.id)}
+                    aria-selected={selectMode ? selected.has(r.id) : undefined}
+                    className={`flex cursor-pointer flex-col gap-1 rounded-lg border px-3 py-3 text-sm ${selectMode && selected.has(r.id) ? "border-[color:var(--color-ink)] bg-[color:var(--color-surface-2)]" : ""}`}
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <span className="truncate font-semibold">{r.mobile.title}</span>
+                      {selectMode && (
+                        <input
+                          type="checkbox"
+                          aria-label={`เลือก ${r.mobile.title}`}
+                          className="h-5 w-5 shrink-0"
+                          checked={selected.has(r.id)}
+                          onChange={() => toggleOne(r.id)}
+                          data-testid={`contact-select-${r.code}-m`}
+                        />
+                      )}
+                      <span className="min-w-0 flex-1 truncate font-semibold">{r.mobile.title}</span>
                     </div>
                     <div className="flex items-center justify-between gap-2">
                       <span className="min-w-0 truncate text-[color:var(--color-muted)]">{r.mobile.subtitle}</span>
@@ -405,7 +429,37 @@ export function ContactsPanel({
 
       {/* U13 (ค้างจากรอบแรก): เว้นท้ายรายการเท่าขอบบนของ FAB (bottom-24 + h-14 = 152px) — แถวท้าย/ป้ายสถานะเลื่อนพ้นปุ่มได้ */}
       <div aria-hidden className="h-40 md:hidden" data-testid="fab-spacer" />
+      {/* audit 1214 รอบ 2 (D1) ▸ แถบเลือกหลายรายการ (มือถือ) — การกระทำเดียวกับแถบบนจอกว้าง ("เพิ่มเข้ากลุ่ม") · ชิดล่างจอ ⇒ data-fab-bar="base"
+          (ในแอปเว้นขวา/สูงพ้นปุ่มลอย L ตามกลไก globals.css) · ระหว่างโหมดนี้ซ่อนปุ่ม + เพิ่มผู้ติดต่อ ◂ */}
+      {selectMode && (
+        <div
+          data-fab-bar="base"
+          className="fixed inset-x-0 bottom-0 z-40 flex flex-wrap items-center gap-2 border-t px-3 py-2 text-sm md:hidden"
+          style={{ background: "var(--color-surface)", borderColor: "var(--color-line)", paddingBottom: "calc(0.5rem + env(safe-area-inset-bottom))" }}
+          data-testid="contacts-select-bar"
+        >
+          <span className="font-medium" data-testid="contacts-select-count">
+            เลือกอยู่ {selected.size} รายการ
+          </span>
+          <button type="button" className="btn-sm" onClick={() => setSelected(allChecked ? new Set() : new Set(allIds))} data-testid="contacts-select-all">
+            {allChecked ? "ไม่เลือกทั้งหน้า" : "เลือกทั้งหน้า"}
+          </button>
+          <span className="flex-1" />
+          <button type="button" className="btn-sm" onClick={exitSelect} data-testid="contacts-select-cancel">
+            ยกเลิก
+          </button>
+          <a
+            href={selected.size > 0 ? bulkGroupHref : undefined}
+            aria-disabled={selected.size === 0}
+            className={`btn btn-primary btn-sm ${selected.size === 0 ? "pointer-events-none opacity-40" : ""}`}
+            data-testid="contacts-select-add-group"
+          >
+            เพิ่มเข้ากลุ่ม
+          </a>
+        </div>
+      )}
       {/* FAB มือถือ */}
+      {!selectMode && (
       <a
         href={createContactHref}
         aria-label="เพิ่มผู้ติดต่อ"
@@ -415,6 +469,7 @@ export function ContactsPanel({
       >
         +
       </a>
+      )}
 
       {/* WO 3.4 — แผงโปรไฟล์ 360° (§7.1 · f5-contacts-menu.png) */}
       <ContactProfileSlideOver systemId={systemId} contactId={openContactId} onClose={() => setOpenContactId(null)} />

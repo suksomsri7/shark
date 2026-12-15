@@ -41,6 +41,7 @@ import { cancelDraftFormAction } from "@/lib/modules/account/undo-stack";
 import { readPageSize, readSortDir } from "@/components/account-v2/url";
 import { DocListPage } from "@/components/account-v2/DocListPage";
 import { MoneyText } from "@/components/ui/MoneyText";
+import { docOutstandingOf } from "@/lib/modules/account/service";
 import type { RowActionItem, RowActionsDangerItem } from "@/components/account-v2/RowActions";
 import type { DocColumn } from "@/components/account-v2/DocTable";
 import type { DateRangePreset } from "@/components/account-v2/ListFilters";
@@ -323,6 +324,7 @@ export default async function DocTypeListPage({
   );
   const mobileDocNo = docNoCol((r) => `${base}/docs/${dt}/${r.id}`);
 
+  const showOutstanding = columnsFor(dt, base, refDocNo).some((c) => c.key === "outstanding"); // audit 1214 รอบ 2 (D3) ◂
   return (
     <DocListPage<ListRow>
       testId="list-docs"
@@ -348,7 +350,23 @@ export default async function DocTypeListPage({
       mobileTitle={(r) => mobileDocNo.render(r)}
       mobileStatus={(r) => <StatusCell row={r} />}
       mobileSubtitle={(r) => r.contact?.name ?? "—"}
-      mobileTrailing={(r) => <MoneyText satang={r.grandTotal} decimals />}
+      // audit 1214 รอบ 2 (D3) ▸ การ์ดมือถือ = คอลัมน์ "ค้างชำระ" ของจอใหญ่ (หักใบลดหนี้ · docOutstandingOf) สำหรับชนิดที่จอใหญ่แสดงคอลัมน์นั้น
+      //   ยอดเต็มเป็นบรรทัดรองเมื่อไม่เท่ากัน · ชนิดอื่น (ใบเสนอราคา/ใบเสร็จ …) = ยอดเต็มเหมือนเดิม ◂
+      mobileTrailing={(r) => {
+        if (!showOutstanding) return <MoneyText satang={r.grandTotal} decimals />;
+        const left = docOutstandingOf(r);
+        return (
+          <span className="flex flex-col items-end leading-tight" data-testid={`mobile-outstanding-${r.docNo ?? r.id}`}>
+            <span className="text-[11px] text-[color:var(--color-muted)]">ค้างชำระ</span>
+            <MoneyText satang={left} decimals />
+            {left !== r.grandTotal && (
+              <span className="text-[11px] text-[color:var(--color-muted)]">
+                จาก <MoneyText satang={r.grandTotal} decimals />
+              </span>
+            )}
+          </span>
+        );
+      }}
       mobileDateLine={(r) => dateLineNode(r)}
       rowTestId={(r) => `row-${r.docNo ?? r.id}`}
       footerTotalSatang={result.rows.reduce((s, r) => s + r.grandTotal, 0)}
