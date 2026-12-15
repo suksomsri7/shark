@@ -14,6 +14,7 @@
 // 🔴 ห้าม import `../service` / `./rooms` (วงกลม) · ข้อความถึงผู้ใช้เป็นไทย
 
 import type { CalLinkType, Prisma } from "@prisma/client";
+import { EXPENSE_LIST_TYPES } from "@/lib/modules/account/doc-routes"; // audit 1214 UR8 ▸ ทะเบียน route เอกสารกลาง (pure) ◂
 import { prisma, tenantDb } from "@/lib/core/db";
 import { canAccessUnit } from "@/lib/core/rbac";
 import { publicNameOf } from "@/lib/core/phone-auth";
@@ -147,9 +148,18 @@ async function resolveEntity(tenantId: string, actor: AiMemberActor, type: PageE
   return null;
 }
 
-/** ป้ายชนิดเอกสารบัญชีจาก deepLink `/account/docs/<docType>/<id>` */
+/** ป้ายชนิดเอกสารบัญชีจาก deepLink ของตัวสร้างลิงก์กลาง (`accountDocHref`): `/account/docs/<docType>/<id>` (ฝั่งรายรับ)
+ *  · `/account/<route>/<id>` (ฝั่งจ่าย — route จากทะเบียนกลาง `EXPENSE_LIST_TYPES`) · `/account/wht/<id>/print` (50 ทวิ)
+ *  audit 1214 UR8 ▸ เดิมมีรายการ route ของตัวเอง (EXPENSE/"PO" ใต้ /docs ซึ่งไม่ใช่ลิงก์จริง) ⇒ ใช้ทะเบียน route กลางแทน ◂ */
 function docTypeLabel(path: string): string {
-  const t = /\/account\/docs\/([^/]+)\//.exec(path)?.[1] ?? "";
+  const docsType = /\/account\/docs\/([^/]+)\//.exec(path)?.[1];
+  const seg = /\/account\/([^/]+)\/[^/]+/.exec(path)?.[1] ?? "";
+  if (!docsType) {
+    if (seg === "wht") return "หนังสือรับรองหัก ณ ที่จ่าย ";
+    const exp = EXPENSE_LIST_TYPES.find((x) => x.route === seg);
+    return exp ? `${exp.label} ` : "เอกสาร ";
+  }
+  const t = docsType;
   const map: Record<string, string> = {
     INVOICE: "ใบแจ้งหนี้ ",
     QUOTATION: "ใบเสนอราคา ",
@@ -158,8 +168,6 @@ function docTypeLabel(path: string): string {
     BILLING_NOTE: "ใบวางบิล ",
     CREDIT_NOTE: "ใบลดหนี้ ",
     DEBIT_NOTE: "ใบเพิ่มหนี้ ",
-    EXPENSE: "ค่าใช้จ่าย ",
-    PO: "ใบสั่งซื้อ ",
   };
   return map[t.toUpperCase()] ?? "เอกสาร ";
 }

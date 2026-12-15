@@ -34,6 +34,7 @@ export const JOURNAL_TABS = [
   { key: "RECEIPTS", label: "รับ", book: "RECEIPTS" },
   { key: "GENERAL", label: "ทั่วไป", book: "GENERAL" },
 ] as const satisfies readonly { key: string; label: string; book: AccountJournalBook | null }[];
+import { accountDocHref } from "./doc-links";
 
 export type JournalTabKey = (typeof JOURNAL_TABS)[number]["key"];
 
@@ -335,7 +336,7 @@ export async function listJournalPaged(ctx: JournalCtx, input: JournalListInput 
   const rows: JournalListRow[] = entries.map((e) => {
     const doc = e.refId ? docById.get(e.refId) : undefined;
     const ref: JournalRefLink | null = doc
-      ? { label: doc.docNo ?? "(ยังไม่มีเลขที่)", href: `docs/${doc.docType}/${doc.id}` }
+      ? { label: doc.docNo ?? "(ยังไม่มีเลขที่)", href: accountDocHref("", doc.docType, doc.id) } // UR8: path สัมพัทธ์จากตัวสร้างกลาง
       : e.refType === "PosSale" && e.refId
         ? { label: `PosSale-${e.refId.slice(-8)}`, href: null }
         : null;
@@ -841,7 +842,7 @@ export async function journalEntryDetail(ctx: JournalCtx, entryId: string): Prom
     source: e.source,
     postedByName: user?.name ?? null,
     postedById: e.postedById,
-    ref: doc ? { label: doc.docNo ?? "(ยังไม่มีเลขที่)", href: `docs/${doc.docType}/${doc.id}` } : null,
+    ref: doc ? { label: doc.docNo ?? "(ยังไม่มีเลขที่)", href: accountDocHref("", doc.docType, doc.id) } : null, // UR8
     refType: e.refType,
     refId: e.refId,
     refDocNo: doc?.docNo ?? null,

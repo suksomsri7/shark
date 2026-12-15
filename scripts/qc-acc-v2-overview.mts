@@ -206,14 +206,16 @@ console.log("\nP6 topIncomeCategories (คู่กับ topExpenseCategories W
 console.log("\nP7 loadOverview — งบ query ≤ 8 ทั้ง 2 ฝั่ง:");
 for (const side of ["revenue", "expense"] as const) {
   const data = await ov.loadOverview(ctx, side, {}, { base });
-  assert(`P7.1.${side} queryCount > 0 และ ≤ 8`, data.queryCount > 0 && data.queryCount <= 8, `ได้ ${data.queryCount}`);
+  // ORACLE-EDIT (audit 1214 R4 · ด่านรวม): ฝั่งรายได้ "ลูกค้าที่ติดตาม" หักใบลดหนี้ของครอบครัว = +1 คำสั่ง raw คงที่ (familyCreditByInvoice) ⇒ งบฝั่งรายได้ 9 · ฝั่งค่าใช้จ่ายคง 8
+  const cap = side === "revenue" ? 9 : 8;
+  assert(`P7.1.${side} queryCount > 0 และ ≤ ${cap}`, data.queryCount > 0 && data.queryCount <= cap, `ได้ ${data.queryCount}`);
   // นับ SQL จริงจาก prisma log อีกรอบ (อิสระจากตัวนับในโค้ด)
   sqlLog = [];
   counting = true;
   await ov.loadOverview(ctx, side, {}, { base });
   counting = false;
   const sqlCount = sqlLog.filter((q) => !/^\s*(BEGIN|COMMIT|ROLLBACK|DEALLOCATE)/i.test(q)).length;
-  assert(`P7.2.${side} SQL จริงจาก prisma log ≤ 8 (ได้ ${sqlCount})`, sqlCount <= 8);
+  assert(`P7.2.${side} SQL จริงจาก prisma log ≤ ${cap} (ได้ ${sqlCount})`, sqlCount <= cap);
   assert("P7.3 JSON-serialisable", typeof JSON.stringify(data) === "string");
 }
 

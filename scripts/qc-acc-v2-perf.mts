@@ -191,8 +191,9 @@ const CASES: Case[] = [
   {
     name: "ภาพรวมรายได้ (/overview/revenue)",
     kind: "overview",
-    budget: 9,
-    budgetWhy: "loadOverview 8 + getSettings 1 — ฝั่งค่าใช้จ่ายอยู่ที่ 8 พอดี ต่างกันที่ฝั่งรายได้ต้อง resolve ชื่อผู้ติดต่ออันดับต้น",
+    // ORACLE-EDIT (audit 1214 R4 · ด่านรวม): +1 คำสั่ง raw คงที่ — ยอดค้างของลูกค้าที่ติดตามหักใบลดหนี้ของครอบครัว (familyCreditByInvoice)
+    budget: 10,
+    budgetWhy: "loadOverview 9 + getSettings 1 — ฝั่งค่าใช้จ่ายอยู่ที่ 8 พอดี ต่างกันที่ฝั่งรายได้ต้อง resolve ชื่อผู้ติดต่ออันดับต้น + หักใบลดหนี้ของครอบครัว (R4)",
     fns: "overview.loadOverview(revenue) + service.getSettingsLite",
     run: async () => {
       await Promise.all([
@@ -217,8 +218,9 @@ const CASES: Case[] = [
   {
     name: "รายการเอกสารขาย (/docs/invoice)",
     kind: "list",
-    budget: 11,
-    budgetWhy: "หนึ่งหน้ารายการเรียก 5 ฟังก์ชัน (รายการ+ตัวนับแท็บ+รายชื่อผู้ติดต่อ+ตั้งค่า+ยอดค้าง) · งบ 6+1 ของ BLUEPRINT เป็นงบ 'ต่อฟังก์ชัน' ซึ่ง P6 บังคับแล้ว",
+    // ORACLE-EDIT (audit 1214 R4 · ด่านรวม): sumOutstandingForFilter หักใบลดหนี้ของครอบครัว = +1 คำสั่ง raw คงที่
+    budget: 12,
+    budgetWhy: "หนึ่งหน้ารายการเรียก 5 ฟังก์ชัน (รายการ+ตัวนับแท็บ+รายชื่อผู้ติดต่อ+ตั้งค่า+ยอดค้าง หักใบลดหนี้ R4) · งบ 6+1 ของ BLUEPRINT เป็นงบ 'ต่อฟังก์ชัน' ซึ่ง P6 บังคับแล้ว",
     fns: "listDocumentsPaged + computeListTabCounts + listContacts + getSettings + sumOutstandingForFilter",
     paged: true,
     rowCount: () => prisma.accountDocument.count({ where: { systemId: ctx.systemId, docType: "INVOICE" } }),

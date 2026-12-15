@@ -1,3 +1,4 @@
+import { DocFlashErr } from "./DocFlashErr";
 import { legalWarning } from "@/lib/core/settings/legal/warnings";
 import { T6DocPanel } from "./T6DocPanel"; // ACC T6.5–T6.11 (เลน 2) ◂
 import { decideApprovalAction as chainDecideAction, submitApprovalAction as chainSubmitAction } from "@/lib/modules/account/t6-actions"; // ACC T6 Job 0 ข้อ 2 (เลน 2) ◂
@@ -1046,13 +1047,14 @@ function PaymentsTab({
           </tbody>
         </table>
         {/* ACCOUNT-FIX B1 — ใบที่ชำระครบแล้วยังยกเลิกรายการชำระได้ (แผงเดียวกันแสดงประวัติ + ปุ่มยกเลิกต่อรายการ) */}
-        {!canPay && perm.voidPayment && data.payments.some((p) => !p.voidedAt && !p.derived) && !isGroupDocType(data.docType) && (
-          <div className="mt-3" data-testid="pay-void-entry">
+        {/* UR6: ชำระบางส่วนก็ต้องมีทางยกเลิกรายการชำระ (เดิมแสดงเฉพาะใบที่ชำระครบ) — ลิงก์จากข้อความ ?err= ชี้มาที่นี่ */}
+        {hasVoidablePayment(data, perm) && (
+          <div className="mt-3" id="pay-void-entry" data-testid="pay-void-entry">
             <PaymentPanel systemId={systemId} docId={data.id} triggerLabel="ยกเลิกรายการชำระ…" triggerClassName="btn btn-ghost text-sm" />
           </div>
         )}
         {canPay && (
-          <div className="mt-3">
+          <div className="mt-3" id="pay-void-entry-pay">
             {isGroupDocType(data.docType) ? (
               <GroupPaymentPanel
                 systemId={systemId}
@@ -1163,6 +1165,11 @@ function HeaderStat({ label, testId, danger, children }: { label: string; testId
       </div>
     </div>
   );
+}
+
+/** UR6 — หน้านี้มีปุ่ม "ยกเลิกรายการชำระ…" (#pay-void-entry) ไหม: มีสิทธิ์ยกเลิก + มีรายการชำระที่ยังไม่ยกเลิก (ไม่ใช่เอกสารกลุ่ม) */
+function hasVoidablePayment(data: { docType: AccountDocType; payments: { voidedAt: unknown; derived?: boolean }[] }, perm: { voidPayment?: boolean }): boolean {
+  return !!perm.voidPayment && data.payments.some((p) => !p.voidedAt && !p.derived) && !isGroupDocType(data.docType);
 }
 
 export async function DocDetailPage({
@@ -1320,7 +1327,7 @@ export async function DocDetailPage({
   return (
     <div className="flex max-w-4xl flex-col gap-5">
       {/* ACCOUNT-FIX B2 — searchParams ถอดรหัสมาแล้ว · ถอดซ้ำทำข้อความที่มี % โยน URIError (หน้าแตก) */}
-      {err && <p className="text-sm text-[color:var(--color-danger)]" data-testid="doc-err">{err}</p>}
+      {err && <DocFlashErr err={err} payVoidAnchor={hasVoidablePayment(data, perm) ? "pay-void-entry" : null} />}
       {msg && (
         <p className="text-sm font-medium" data-testid="doc-msg">
           {msg}

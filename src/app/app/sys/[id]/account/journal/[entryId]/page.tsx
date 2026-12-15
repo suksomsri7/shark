@@ -114,6 +114,12 @@ export default async function JournalEntryPage({
           </div>
         )}
       </div>
+      {/* audit 1214 S-M1 · R9 ▸ ใบที่กลับที่สมุดไม่ได้ — บอกว่าต้องไปยกเลิกที่ไหน (เดิมแค่ซ่อนปุ่ม ผู้ใช้ไม่รู้ทางถอย) ◂ */}
+      {!e.reversed && e.status === "POSTED" && journalReverseBlockOf(e) && (
+        <p className="text-sm text-[color:var(--color-muted)]" data-testid="jv-reverse-blocked">
+          {journalReverseBlockOf(e)}
+        </p>
+      )}
 
       {sp.err && <p className="text-sm text-[color:var(--color-danger)]">{sp.err}</p>}
       {sp.ok && <p className="text-sm font-medium">{sp.ok}</p>}

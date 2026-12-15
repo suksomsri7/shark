@@ -44,6 +44,7 @@ import {
   reasonOptionsFor,
   WHT_TYPE_OPTIONS,
   newLineDraft,
+  isBlankLine,
   type ContactOption,
   type DocDraftPayload,
   type DocEditorV2Props,
@@ -189,6 +190,9 @@ function EditorBody(props: DocEditorV2Props) {
   const [pending, startTransition] = useTransition();
 
   const [docId, setDocId] = useState<string | undefined>(props.docId);
+  const docIdRef = useRef<string | undefined>(props.docId);
+  // G14: บันทึกทีละคำสั่งเท่านั้น (ต่อคิว) — autosave ซ้อนกันตอนยังไม่มี docId เคยสร้างร่างเปล่าสะสมหลายใบ
+  const saveChain = useRef<Promise<unknown>>(Promise.resolve());
   const [value, setValue] = useState(props.initial);
   const [contacts, setContacts] = useState<ContactOption[]>(props.contacts);
   const [products, setProducts] = useState<ProductOption[]>(props.products);
@@ -228,9 +232,6 @@ function EditorBody(props: DocEditorV2Props) {
     Object.fromEntries(attachedPays.filter((p) => p.whtAmountSatang > 0).map((p) => [p.id, p.suggestedWhtIncomeType ?? "M40_8"])),
   );
   const payKeyRef = useRef(`pay-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`);
-  const approveFormRef = useRef<HTMLFormElement>(null);
-  const approveNextRef = useRef<HTMLInputElement>(null);
-  const approveIdRef = useRef<HTMLInputElement>(null);
   const firstRender = useRef(true);
   const lastSavedRef = useRef("");
 
@@ -255,14 +256,19 @@ function EditorBody(props: DocEditorV2Props) {
   );
 
   // ── validation (inline + toast รวม) ──
+  // B08: บรรทัดว่างล้วน (ยังไม่แตะ) ไม่นับ — เว้นแต่ทุกบรรทัดว่าง (ต้องมีอย่างน้อยหนึ่งรายการ)
+  const filledLines = useMemo(() => {
+    const f = value.lines.filter((l) => !isBlankLine(l));
+    return f.length > 0 ? f : value.lines;
+  }, [value.lines]);
   const invalidLineKeys = useMemo(() => {
     const s = new Set<string>();
-    for (const l of value.lines) {
+    for (const l of filledLines) {
       if (!l.name.trim() || l.qty <= 0) s.add(l.key);
       else if (props.requireLineAccount && !l.accountId) s.add(l.key);
     }
     return s;
-  }, [value.lines, props.requireLineAccount]);
+  }, [filledLines, props.requireLineAccount]);
   // ACC T1.4 (จอข้อ 13 · checklist C6): เอกสารซื้อไม่มีผู้รับ = คำเตือน ไม่บล็อก (ม.65 ตรี (18) — ข้อมูลไม่เสีย) · ฝั่งขายยังต้องเลือก
   const payeeMissing = props.side === "expense" && !value.contactId;
   const missingContact = !value.contactId && props.side !== "expense";
@@ -281,15 +287,15 @@ function EditorBody(props: DocEditorV2Props) {
     (): DocDraftPayload => ({
       systemId: props.systemId,
       docType: props.docType,
-      docId,
+      docId: docIdRef.current ?? docId, // G14: อ่านจาก ref — บันทึกที่ค้างอยู่เพิ่งได้ docId มา (state ยังไม่ทัน render) ห้ามสร้างร่างซ้ำ
       // WO 1.6 — เอกสารอ้างอิงจาก wizard ขั้น ① (server ใช้เฉพาะตอนสร้างใหม่ — ไม่มีผลถ้า docId มีค่าแล้ว)
       refId: props.refDoc?.id ?? null,
-      value: { ...value, lines: value.lines.map(({ key: _key, ...rest }) => rest) },
+      value: { ...value, lines: filledLines.map(({ key: _key, ...rest }) => rest) }, // B08: ไม่ส่งบรรทัดว่างล้วน
     }),
-    [props.systemId, props.docType, docId, props.refDoc?.id, value],
+    [props.systemId, props.docType, docId, props.refDoc?.id, value, filledLines],
   );
 
-  const save = useCallback(
+  const saveOnce = useCallback(
     async (opts?: { silent?: boolean }): Promise<string | null> => {
       if (!valid) {
         if (!opts?.silent) {
@@ -302,6 +308,7 @@ function EditorBody(props: DocEditorV2Props) {
       try {
         const res = await saveDraftAction(payload());
         if (res.ok) {
+          docIdRef.current = res.docId;
           setDocId(res.docId);
           setSavedAt(res.savedAt);
           setSaveError("");
@@ -317,6 +324,13 @@ function EditorBody(props: DocEditorV2Props) {
     },
     [valid, payload, toast],
   );
+  const saveOnceRef = useRef(saveOnce);
+  saveOnceRef.current = saveOnce;
+  const save = useCallback((opts?: { silent?: boolean }): Promise<string | null> => {
+    const run = saveChain.current.then(() => saveOnceRef.current(opts));
+    saveChain.current = run.catch(() => null);
+    return run;
+  }, []);
 
   // ── autosave: หยุดพิมพ์ 2 วิ → บันทึกร่าง (ครั้งแรกสร้าง · ครั้งถัดไปทับใบเดิม ไม่กินเลขรัน) ──
   useEffect(() => {
@@ -454,14 +468,43 @@ function EditorBody(props: DocEditorV2Props) {
     setPayBoxes((prev) =>
       prev.length > 0
         ? prev
-        : [newPayBox(value.issueDate, totals.grandTotal, props.paymentChannels[0]?.id ?? null, props.legal.whtSuggest)],
+        : [newPayBox(value.issueDate, totals.grandTotal, null, props.legal.whtSuggest)], // G16: ผู้ใช้เลือกช่องทางเอง
     );
   }, [props.paymentEnabled, props.paymentChannels, value.issueDate, totals.grandTotal, attachedPays.length]);
 
   // ACCOUNT-FIX A2: "อนุมัติและ…" ต้องพาไปขั้นถัดไปจริง — print = หน้าพิมพ์ของใบที่เพิ่งออก · pay = หน้าเอกสาร
   //   เปิดแผงรับชำระเอง (approveDocAction อ่าน `next`) · "ส่งอีเมล" เอาออก (ยังไม่มีระบบส่งเอกสารทางอีเมล)
-  const approve = (next: ApproveNext) =>
-    startTransition(async () => {
+  // U11/B08: ปุ่มไหนถูกกด = ปุ่มนั้นเท่านั้นที่แสดง "กำลัง…" (เดิมใช้ pending ตัวเดียว → บันทึกร่างแล้วปุ่มอนุมัติขึ้น "กำลังอนุมัติ…")
+  // UR4 (React 19): setState ภายใน async startTransition = อัปเดตแบบ transition — ไม่ขึ้นจอจนการกระทำทั้งก้อนจบ และ isPending
+  //   ไม่นับ router.push ที่เรียกหลัง await (หลุดขอบเขต transition) ⇒ เดิมป้าย "กำลัง…" ไม่ขึ้น · ตัวกันกดซ้ำอ่าน state เก่า (เท็จเสมอ)
+  //   · ปุ่มกลับมากดได้ระหว่างรอเปลี่ยนหน้า 3–6 วิ  แก้ตามความหมายของ React 19:
+  //   (1) ตั้ง busyKind แบบปกติ (urgent) "ก่อน" startTransition → ป้ายขึ้นทันที · ตัวกันกดซ้ำเป็น ref (อ่านค่าปัจจุบันเสมอ)
+  //   (2) งานหลัง await ที่ต้องนับรวม (router.push/refresh · server action อนุมัติที่ redirect) ห่อ startTransition อีกชั้น
+  //       ⇒ isPending ค้างจนการเปลี่ยนหน้าเสร็จ/ล้มจริง  (3) ปลด busy เมื่อ transition ทั้งหมดจบแล้ว (ล้มหรือหน้าเดิม) — ไม่ใช่ใน finally
+  const [busyKind, setBusyKind] = useState<"save" | "approve" | null>(null);
+  const busyRef = useRef<"save" | "approve" | null>(null);
+  const beginBusy = (kind: "save" | "approve"): boolean => {
+    if (busyRef.current) return false;
+    busyRef.current = kind;
+    setBusyKind(kind);
+    return true;
+  };
+  const endBusy = () => {
+    busyRef.current = null;
+    setBusyKind(null);
+  };
+  // transition จบ (pending → false) แต่ busy ยังค้าง = ล้ม/อยู่หน้าเดิม (เช่น redirect กลับมาพร้อม ?err) → ปลดให้กดใหม่ได้
+  const sawPendingRef = useRef(false);
+  useEffect(() => {
+    if (pending) {
+      sawPendingRef.current = true;
+      return;
+    }
+    if (sawPendingRef.current && busyRef.current) endBusy();
+    sawPendingRef.current = false;
+  }, [pending]);
+  const approveInner = async (next: ApproveNext) => {
+    {
       if (capExceeded) {
         setShowErrors(true);
         toast.error("ยอดเกินยอดคงเหลือของเอกสารอ้างอิง — แก้ยอดหรือเลือกเอกสารอ้างอิงใหม่");
@@ -475,6 +518,14 @@ function EditorBody(props: DocEditorV2Props) {
         // round 13 · R12-2: รายการรับเดิมถูกยกเลิก/เช็คเด้งหมด และไม่ได้กรอกการรับเงินใหม่ ⇒ ต้องยืนยันก่อน (ระบบจะบันทึกเป็นรับเงินสด)
         if (props.attachedAllVoided && attachedPays.length === 0 && !payBoxes.some((b) => boxTieOff(b) > 0) && !cashConfirmed) {
           const msg = "รายการรับชำระเดิมถูกยกเลิก/เช็คเด้ง — ถ้าออกใบเสร็จตอนนี้จะบันทึกเป็นรับเงินสด ติ๊กยืนยันก่อน หรือกรอกการรับเงินใหม่";
+          setPayError(msg);
+          toast.error(msg);
+          return;
+        }
+        // G16: การรับเงินที่กรอกไว้ต้องมีช่องทางที่ผู้ใช้เลือกเอง (เดิมไม่เลือก = บันทึกเป็นเงินสดเงียบ ๆ)
+        const noChannel = attachedPays.length === 0 ? payBoxes.findIndex((b) => boxTieOff(b) > 0 && !b.financeAccountId) : -1;
+        if (noChannel >= 0) {
+          const msg = `เลือกช่องทางรับเงินของครั้งที่ ${noChannel + 1} ก่อนอนุมัติ`;
           setPayError(msg);
           toast.error(msg);
           return;
@@ -525,14 +576,38 @@ function EditorBody(props: DocEditorV2Props) {
         }
         toast.success(`อนุมัติ${props.docLabel} ${res.docNo} แล้ว`);
         // ใบเสร็จ: การรับเงินบันทึกพร้อมการออกแล้ว ⇒ ตัวเลือกที่มีความหมายคือ "พิมพ์" เท่านั้น
-        router.push(next === "print" ? `${props.basePath}/print/${id}` : res.href);
-        router.refresh();
-        return;
+        // UR4: หลัง await ต้องห่อ startTransition อีกชั้น ไม่งั้นการเปลี่ยนหน้าไม่อยู่ใน isPending (ปุ่มกลับมากดได้ระหว่างรอ)
+        startTransition(() => {
+          router.push(next === "print" ? `${props.basePath}/print/${id}` : res.href);
+          router.refresh();
+        });
+        return true;
       }
-      if (approveNextRef.current) approveNextRef.current.value = next;
-      if (approveIdRef.current) approveIdRef.current.value = id;
-      approveFormRef.current?.requestSubmit();
+      // UR4: เรียก server action อนุมัติ (redirect ไปหน้าเอกสาร) ในขอบเขต transition เดียวกัน — เดิม requestSubmit()
+      //   แยกเป็น action ของฟอร์มอีกตัว ⇒ ฝั่งนี้จบทันที ปุ่มปลดล็อกทั้งที่ server ยังทำงานอยู่ 3–6 วิ
+      const fd = new FormData();
+      fd.set("systemId", props.systemId);
+      fd.set("docType", props.docType);
+      fd.set("id", id);
+      fd.set("next", next);
+      startTransition(async () => {
+        await approveDocAction(fd);
+      });
+      return true;
+    }
+  };
+  // UR4: ป้าย "กำลังอนุมัติ…" ขึ้นทันที (busy ตั้งนอก transition) · ปุ่มอื่นทั้งหมดถูกล็อกจนเปลี่ยนหน้าเสร็จ/ล้ม
+  const approve = (next: ApproveNext) => {
+    if (!beginBusy("approve")) return;
+    startTransition(async () => {
+      let navigating = false;
+      try {
+        navigating = (await approveInner(next)) === true;
+      } finally {
+        if (!navigating) endBusy();
+      }
     });
+  };
 
   // ตัวเลือกการอนุมัติที่ไปต่อได้จริงของชนิดนี้ (ใช้ร่วมเดสก์ท็อป + มือถือ 2 จุด)
   const payLabel = props.side === "expense" ? "อนุมัติและบันทึกจ่าย" : "อนุมัติและรับชำระ";
@@ -541,13 +616,24 @@ function EditorBody(props: DocEditorV2Props) {
     ...(props.payAfterIssue && !props.paymentEnabled ? [{ next: "pay" as const, icon: "cash", label: payLabel }] : []),
   ];
 
-  const saveDraftAndGo = (where: "detail" | "new") =>
+  const saveDraftAndGo = (where: "detail" | "new") => {
+    if (!beginBusy("save")) return;
     startTransition(async () => {
-      const id = await save();
-      if (!id) return;
-      router.push(where === "new" ? `${props.listPath}/new` : `${props.detailPathFor}/${id}`);
-      router.refresh();
+      let navigating = false;
+      try {
+        const id = await save();
+        if (!id) return;
+        navigating = true;
+        // UR4: ห่อ transition อีกชั้นหลัง await — isPending ค้างจนหน้าใหม่ขึ้น
+        startTransition(() => {
+          router.push(where === "new" ? `${props.listPath}/new` : `${props.detailPathFor}/${id}`);
+          router.refresh();
+        });
+      } finally {
+        if (!navigating) endBusy();
+      }
     });
+  };
 
   // §5.2 C "รายการโปรด" — บันทึกชุดบรรทัดปัจจุบันไว้ใช้ซ้ำ (เก็บใน AccountSettings.docConfig ผ่าน action)
   const saveFavorite = () =>
@@ -1634,25 +1720,38 @@ function EditorBody(props: DocEditorV2Props) {
           className="flex items-center gap-2 border-t bg-[color:var(--color-surface)] px-4 py-3 md:hidden"
           style={{ paddingBottom: "max(0.75rem, env(safe-area-inset-bottom))" }}
           data-testid="editor-actions-m"
+          // UR4: ระหว่างบันทึก/อนุมัติ (จนเปลี่ยนหน้าเสร็จ) ทุกปุ่มในแถบนี้กดไม่ได้ รวม ⋯
+          inert={busyKind !== null}
+          aria-busy={busyKind !== null}
+          // UR2: แถบล่างสุดเท่านั้นที่เว้นที่ให้ปุ่มลอยของแอป (ขวา + สูงพอ) — แถบยอดด้านบนไม่ถูกบีบ
+          data-fab-bar="base"
         >
           <button
             type="button"
-            className="btn btn-ghost h-11 text-sm"
-            disabled={pending || saving}
+            className="btn btn-ghost h-11 shrink-0 whitespace-nowrap text-sm"
+            disabled={pending || saving || busyKind !== null}
             onClick={() => saveDraftAndGo("detail")}
             data-testid="btn-save-draft-m"
           >
-            {saving ? "กำลังบันทึก…" : "บันทึกร่าง"}
+            {saving || busyKind === "save" ? "กำลังบันทึก…" : "บันทึกร่าง"}
           </button>
           <button
             type="button"
-            className="btn btn-primary h-11 flex-1 text-sm disabled:opacity-40"
-            disabled={pending || saving || capExceeded}
-            title={capExceeded ? "ยอดเกินยอดคงเหลือของเอกสารอ้างอิง — แก้ยอดหรือเลือกเอกสารอ้างอิงใหม่ก่อนอนุมัติ" : undefined}
+            className="btn btn-primary h-11 min-w-0 flex-1 text-sm disabled:opacity-40"
+            disabled={pending || saving || busyKind !== null || capExceeded}
+            title={capExceeded ? "ยอดเกินยอดคงเหลือของเอกสารอ้างอิง — แก้ยอดหรือเลือกเอกสารอ้างอิงใหม่ก่อนอนุมัติ" : `อนุมัติ${props.docLabel}`}
             onClick={() => approve("")}
             data-testid="btn-approve-m"
           >
-            {pending ? "กำลังอนุมัติ…" : `อนุมัติ${props.docLabel}`}
+            {busyKind === "approve" ? (
+              <span className="whitespace-nowrap">กำลังอนุมัติ…</span>
+            ) : (
+              // UR2: ป้ายไม่ตัดสองบรรทัด — ชื่อชนิดเอกสารที่ไม่พอที่ (จอแคบ/ในแอปที่เว้นที่ให้ปุ่มลอย) ตกไปบรรทัดที่ถูกซ่อน เหลือ "อนุมัติ"
+              <span className="flex h-5 flex-wrap justify-center overflow-hidden leading-5" data-testid="btn-approve-m-label">
+                <span className="whitespace-nowrap">อนุมัติ</span>
+                <span className="whitespace-nowrap">{props.docLabel}</span>
+              </span>
+            )}
           </button>
           <RowActions
             testId="editor-more-m"
@@ -1678,7 +1777,7 @@ function EditorBody(props: DocEditorV2Props) {
           />
         </div>
 
-        <div className="hidden md:block">
+        <div className="hidden md:block" inert={busyKind !== null} aria-busy={busyKind !== null}>
         <StickyBar
           testId="editor-actions"
           secondary={
@@ -1702,11 +1801,11 @@ function EditorBody(props: DocEditorV2Props) {
                   type="button"
                   className="btn btn-ghost h-11 text-sm md:h-9"
                   onClick={() => setDraftMenuOpen((v) => !v)}
-                  disabled={pending || saving}
+                  disabled={pending || saving || busyKind !== null}
                   aria-expanded={draftMenuOpen}
                   data-testid="btn-save-draft"
                 >
-                  {saving ? "กำลังบันทึก…" : "บันทึกร่าง"} ▾
+                  {saving || busyKind === "save" ? "กำลังบันทึก…" : "บันทึกร่าง"} ▾
                 </button>
                 {draftMenuOpen && (
                   <span className="absolute bottom-full left-0 z-30 mb-1 flex w-56 flex-col rounded-lg border bg-[color:var(--color-surface)] py-1 shadow-[0_8px_24px_rgba(10,10,10,.12)]">
@@ -1740,13 +1839,13 @@ function EditorBody(props: DocEditorV2Props) {
               <button
                 type="button"
                 className="btn btn-primary h-11 text-sm disabled:opacity-40 md:h-9"
-                disabled={pending || saving || capExceeded}
+                disabled={pending || saving || busyKind !== null || capExceeded}
                 title={capExceeded ? "ยอดเกินยอดคงเหลือของเอกสารอ้างอิง — แก้ยอดหรือเลือกเอกสารอ้างอิงใหม่ก่อนอนุมัติ" : undefined}
                 aria-expanded={approveOpen}
                 onClick={() => setApproveOpen((v) => !v)}
                 data-testid="btn-approve-menu"
               >
-                {pending ? "กำลังอนุมัติ…" : `อนุมัติ${props.docLabel}`} ▾
+                {busyKind === "approve" ? "กำลังอนุมัติ…" : `อนุมัติ${props.docLabel}`} ▾
               </button>
               {approveOpen && (
                 <span
@@ -1777,13 +1876,6 @@ function EditorBody(props: DocEditorV2Props) {
         </div>
       </div>
 
-      {/* ฟอร์มจริงของการอนุมัติ — ยิง server action (redirect ไปหน้าเอกสาร) */}
-      <form ref={approveFormRef} action={approveDocAction} className="hidden">
-        <input type="hidden" name="systemId" value={props.systemId} />
-        <input type="hidden" name="docType" value={props.docType} />
-        <input type="hidden" name="id" ref={approveIdRef} defaultValue={docId ?? ""} />
-        <input type="hidden" name="next" ref={approveNextRef} defaultValue="" />
-      </form>
     </div>
   );
 }

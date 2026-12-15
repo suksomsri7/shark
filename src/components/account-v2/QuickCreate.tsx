@@ -13,12 +13,13 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Modal } from "./Modal";
 import { AccountIcon } from "./AccountIcon";
-import { ACCOUNT_NAV, type AccountNavGroup } from "@/lib/modules/account/nav";
+import type { AccountNavGroup } from "@/lib/modules/account/nav";
 import { parseQuickCreateQuery, type QuickCreateDocTypeDef } from "@/lib/modules/account/quick-create-parse";
 import { searchContactsAction } from "@/lib/modules/account/editor-actions";
 import { quickCreateRecentDocsAction, type QuickCreateRecentDoc } from "@/lib/modules/account/quick-create-actions";
 import type { ContactOption } from "./doc-editor-types";
 import { formatBaht } from "@/lib/ui/money";
+import { accountDocHref } from "@/lib/modules/account/doc-links";
 
 /** ทริกเกอร์เปิดแผงจากที่อื่น (ปุ่ม "+" มือถือ · หน้า /account/help) — ไม่ต้องส่ง props ข้าม tree */
 export const QUICK_CREATE_OPEN_EVENT = "acc:quickcreate-open";
@@ -56,12 +57,13 @@ function fuzzyMatch(query: string, haystack: string): boolean {
 export function QuickCreate({
   base,
   systemId,
-  vatRegistered,
+  navGroups,
   createDocTypes,
 }: {
   base: string;
   systemId: string;
-  vatRegistered: boolean;
+  /** UR8: เมนูที่กรองตามสิทธิ์แล้ว จากแหล่งกลาง (accountNavFor ใน layout) — ไม่สร้าง ACCOUNT_NAV เองฝั่ง client */
+  navGroups: AccountNavGroup[];
   /** ชนิดเอกสารที่สร้างตรงได้ (canCreateDirect && ไม่ใช่เอกสารกลุ่ม) — คำนวณฝั่ง server จาก doc-editor-config.ts */
   createDocTypes: QuickCreateDocTypeDef[];
 }) {
@@ -72,7 +74,6 @@ export function QuickCreate({
   const [contactMatches, setContactMatches] = useState<ContactOption[]>([]);
   const [recentDocs, setRecentDocs] = useState<QuickCreateRecentDoc[] | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
-  const navGroups = useMemo(() => ACCOUNT_NAV(base, vatRegistered), [base, vatRegistered]);
   const navFlat = useMemo(() => flattenNav(navGroups, base), [navGroups, base]);
 
   const close = () => {
@@ -163,7 +164,7 @@ export function QuickCreate({
           kind: "recent",
           label: `${d.docTypeLabel} ${d.docNo ?? "(ร่าง)"}`,
           sub: `${d.contactName} · ${formatBaht(d.grandTotal, { decimals: true })} · ${d.statusLabel}`,
-          href: `${base}/docs/${d.docType}/${d.id}`,
+          href: accountDocHref(base, d.docType, d.id), // UR8: ตัวสร้างลิงก์เอกสารกลาง (ฝั่งจ่ายเคยได้ /docs/<type> = 404)
         });
       }
     }

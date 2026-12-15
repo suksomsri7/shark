@@ -6,6 +6,7 @@ import { loadAccountSystem, accountPageGate } from "@/lib/modules/account/guard"
 import { accountCan, assertAccountCan } from "@/lib/modules/account/access";
 import { AUDIT_SEVERITIES, SEVERITY_TH, dismissFinding, reopenFinding, runAudit, type AuditFinding, type AuditRef, type AuditSeverity } from "@/lib/modules/account/audit-checks";
 import { AuditFixButton } from "@/components/account-v2/AssistantActions";
+import { accountDocHref } from "@/lib/modules/account/doc-links";
 
 // ACC T7.3 — ตรวจสมุดบัญชี: ชุดตรวจ deterministic (audit-checks) · ข้อค้นพบตามระดับ · ลิงก์ไปของที่ชี้ · ปิดพร้อมเหตุผล · เปิดคืน · ตรวจใหม่
 //   "ให้เลขาแก้" = ข้อเสนอผ่านเครื่องมือของเลขา (รั้ว T7.6) → คนยืนยันที่แผงผู้ช่วย · ตัวคิดเดียวกับ REST GET /audit/run และเครื่องมือ account_audit_run
@@ -20,9 +21,9 @@ const STATUS_TH: Record<string, string> = { OK: "ไม่พบ", FOUND: "พ�
 function hrefOf(base: string, r: AuditRef): string | null {
   switch (r.kind) {
     case "document":
-      return `${base}/docs/${r.docType}/${r.id}`;
+      return accountDocHref(base, r.docType, r.id); // UR8: ตัวสร้างลิงก์เอกสารกลาง
     case "payment":
-      return `${base}/docs/${r.docType}/${r.documentId}`;
+      return accountDocHref(base, r.docType, r.documentId);
     case "entry":
       return `${base}/journal/${r.id}`;
     case "statementLine":

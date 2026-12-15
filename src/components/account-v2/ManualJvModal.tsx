@@ -168,6 +168,10 @@ export function ManualJvModal({
         {/* กล่องบรรทัดรายการ */}
         <div className="rounded-xl border p-3" style={{ borderColor: "var(--color-line)" }}>
           <div className="mb-2 text-sm font-semibold">บรรทัดรายการ</div>
+          {/* B07: มือถือ — คอลัมน์เดบิต/เครดิตอยู่ขวาสุดนอกจอ ไม่มีสัญญาณว่าเลื่อนได้ → บอกตรง ๆ + เงาขอบขวา */}
+          <p className="mb-2 text-xs text-[color:var(--color-muted)] md:hidden" data-testid="jv-scroll-hint">
+            เลื่อนตารางไปทางขวา → เพื่อกรอก เดบิต / เครดิต
+          </p>
           <div className="overflow-x-auto">
             <table className="w-full min-w-[560px] border-collapse text-sm">
               <thead>
@@ -235,6 +239,7 @@ export function ManualJvModal({
                         name="debit"
                         value={l.debit}
                         onChangeSatang={(s) => patch(l.key, { debit: s, credit: s > 0 ? 0 : l.credit })}
+                        live // B07: ยอดรวม/แถบ เดบิต=เครดิต อัปเดตทุกตัวอักษร (เดิมค้างจน blur)
                         testId={`jv-debit-${i}`}
                       />
                     </td>
@@ -243,6 +248,7 @@ export function ManualJvModal({
                         name="credit"
                         value={l.credit}
                         onChangeSatang={(s) => patch(l.key, { credit: s, debit: s > 0 ? 0 : l.debit })}
+                        live
                         testId={`jv-credit-${i}`}
                       />
                     </td>

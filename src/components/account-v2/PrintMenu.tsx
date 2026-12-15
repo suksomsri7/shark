@@ -120,7 +120,7 @@ export function PrintMenu({
           พิมพ์
         </button>
         {open && (
-          <div className="absolute right-0 z-30 mt-1 flex w-64 flex-col rounded-lg border bg-[color:var(--color-surface)] p-1 text-sm shadow-lg" role="menu" data-testid="doc-print-menu-items">
+          <div className="fixed inset-x-3 z-30 mt-1 flex flex-col sm:absolute sm:inset-x-auto sm:right-0 sm:w-64 rounded-lg border bg-[color:var(--color-surface)] p-1 text-sm shadow-lg" role="menu" data-testid="doc-print-menu-items">
             <a href={`${base}/print/${docId}`} target="_blank" rel="noreferrer" role="menuitem" className="rounded px-3 py-2 text-left hover:bg-[color:var(--color-surface-2)]" data-testid="doc-print-draft">
               พิมพ์ร่าง
             </a>
@@ -137,12 +137,12 @@ export function PrintMenu({
         พิมพ์ / PDF
       </button>
       {open && (
-        <div className="absolute right-0 z-30 mt-1 flex w-64 flex-col rounded-lg border bg-[color:var(--color-surface)] p-1 text-sm shadow-lg" role="menu" data-testid="doc-print-menu-items">
+        <div className="fixed inset-x-3 z-30 mt-1 flex flex-col sm:absolute sm:inset-x-auto sm:right-0 sm:w-64 rounded-lg border bg-[color:var(--color-surface)] p-1 text-sm shadow-lg" role="menu" data-testid="doc-print-menu-items">
           <button type="button" role="menuitem" className="rounded px-3 py-2 text-left hover:bg-[color:var(--color-surface-2)]" onClick={() => run("PRINT", "SCREEN")} data-testid="doc-print-print">
             พิมพ์{isTaxInvoice ? (originalPrinted ? " (สำเนา)" : " (ต้นฉบับ)") : ""}
           </button>
           <button type="button" role="menuitem" className="rounded px-3 py-2 text-left hover:bg-[color:var(--color-surface-2)]" onClick={() => run("PRINT", "PDF")} data-testid="doc-print-pdf">
-            ดาวน์โหลด PDF{isTaxInvoice ? (originalPrinted ? " (สำเนา)" : " (ต้นฉบับ)") : ""}
+            บันทึกเป็น PDF (ผ่านหน้าพิมพ์){isTaxInvoice ? (originalPrinted ? " (สำเนา)" : " (ต้นฉบับ)") : ""}
           </button>
           {isTaxInvoice && (
             <>

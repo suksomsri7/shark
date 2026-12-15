@@ -325,6 +325,8 @@ export function ProductsPanel({
         </div>
       )}
 
+      {/* U13 (ค้างจากรอบแรก): เว้นท้ายรายการเท่าขอบบนของ FAB (bottom-24 + h-14 = 152px) — แถวท้าย/ป้ายสถานะเลื่อนพ้นปุ่มได้ */}
+      <div aria-hidden className="h-40 md:hidden" data-testid="fab-spacer" />
       {/* FAB มือถือ */}
       <a
         href={createHref}

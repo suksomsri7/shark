@@ -58,7 +58,8 @@ export function PaymentPanel({
         setData(d);
         if (d && focusNew) {
           const today = new Date().toISOString().slice(0, 10);
-          setBoxes([newPayBox(today, d.outstanding, d.channels[0]?.id ?? null, d.whtSuggest, d.wht)]);
+          // G16: ไม่เลือกช่องทางให้เอง — ผู้ใช้ต้องเลือก (เดิมตั้งช่องแรก/ว่าง แล้ว server บันทึกเป็นเงินสดโดยไม่มีใครเลือก)
+          setBoxes([newPayBox(today, d.outstanding, null, d.whtSuggest, d.wht)]);
           keyRef.current = `pay-${docId}-${Date.now()}`;
         }
       }),
@@ -91,6 +92,12 @@ export function PaymentPanel({
       const rows = boxes.filter((b) => boxTieOff(b) > 0);
       if (rows.length === 0) {
         setError("กรุณากรอกจำนวนเงินอย่างน้อย 1 ครั้ง");
+        return;
+      }
+      // G16: ต้องเลือกช่องทางเองทุกครั้งที่มียอด — ข้อความขึ้นข้างปุ่มบันทึก (pay-error-foot) + ที่หัวแผง
+      const noChannel = boxes.findIndex((b) => boxTieOff(b) > 0 && !b.financeAccountId);
+      if (noChannel >= 0) {
+        setError(`เลือกช่องทางรับ/จ่ายเงินของครั้งที่ ${noChannel + 1} ก่อนบันทึก`);
         return;
       }
       const res = await recordPaymentsAction(
@@ -173,7 +180,16 @@ export function PaymentPanel({
         onClose={() => setOpen(false)}
         title={`${t?.title ?? "รับชำระเงิน"} · ${data?.docNo ?? ""}`}
         testId="payment-slideover"
+        // G4: ใบที่ชำระครบ (canRecord=false) ไม่มีปุ่ม "บันทึกการชำระ" — เหลือแค่ประวัติ + ยกเลิกรายการ
         actions={
+          data && !data.canRecord ? undefined : (
+          <>
+          {/* G16: ข้อความผิดพลาด (เช่น ยอดเกิน) อยู่ที่หัวแผง ไกลจากปุ่มบันทึกบนมือถือ → แสดงซ้ำข้างปุ่มด้วย */}
+          {error && (
+            <span className="mr-auto min-w-0 flex-1 text-xs" style={{ color: "var(--color-danger)" }} role="alert" data-testid="pay-error-foot">
+              {error}
+            </span>
+          )}
           <button
             type="button"
             className="btn btn-primary h-11 text-sm md:h-9"
@@ -183,6 +199,8 @@ export function PaymentPanel({
           >
             {pending ? "กำลังบันทึก…" : "บันทึกการชำระ"}
           </button>
+          </>
+          )
         }
       >
         {error && <p className="mb-2 text-sm text-[color:var(--color-danger)]" data-testid="pay-error">{error}</p>}
@@ -230,7 +248,7 @@ export function PaymentPanel({
                   <div key={p.id} className="flex flex-col gap-1 border-b pb-1 text-sm last:border-0">
                    <div className="flex items-center justify-between gap-2">
                     <span className={p.voidedAt ? "line-through opacity-60" : ""}>
-                      ครั้งที่ {i + 1} · {formatDateTh(p.paidAt.toString().slice(0, 10))} ·{" "}
+                      ครั้งที่ {i + 1} · {formatDateTh(p.paidAt)} ·{" "}
                       {p.financeName ?? payChannelLabel(p.channel)}
                       {p.chequeNo ? ` · เช็ค ${p.chequeNo}` : ""}
                       {p.certNo ? ` · ${p.certNo}` : ""}

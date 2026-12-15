@@ -121,6 +121,7 @@ import { docWhtBase, instalmentWhtBase, type WhtBaseLine } from "./wht-calc"; //
 import { chequeIdsHoldingPayments, groupBatchPayments } from "./group-batch";
 // WO 1.1: แหล่งเดียวของแมป flyout tab → สถานะ (ร่วมกับ LIST_TABS ของหน้ารายการ V2)
 import { NAV_FLYOUT_TABS } from "./list-tabs";
+import { accountDocHref, accountDocHrefFor } from "./doc-links"; // audit 1214 UR8 ◂
 // WO 3.1 — Party (INTEGRATION-MAP §F.1/§F.4): ตัวตนกลางระดับ tenant · เรียกผ่าน facade เท่านั้น (F2.2)
 // `safeFindOrCreate` ไม่มีวันทำให้ที่นี่ throw (BLUEPRINT §1: ไม่เชื่อม/ล้มเหลว = partyId null ไม่ใช่พัง)
 import * as party from "@/lib/modules/party";
@@ -5868,7 +5869,7 @@ export async function listDocsByParty(tenantId: string, partyId: string, opts: {
     createdAt: r.createdAt,
     refType: r.refType,
     refId: r.refId,
-    href: isVisibleDocType(r.docType) ? `/app/sys/${r.systemId}/account/docs/${r.docType}/${r.id}` : null,
+    href: isVisibleDocType(r.docType) ? accountDocHrefFor(r.systemId, r.docType, r.id) : null, // audit 1214 UR8 ▸ ตัวสร้างลิงก์กลาง ◂
   }));
 }
 /**
@@ -8339,7 +8340,7 @@ async function generateOneRecurringDocument(
 
   const base = `/app/sys/${systemId}/account`;
   const label = DOC_LABEL[rule.docType] ?? rule.docType;
-  const link = isRevenue ? `${base}/docs/${rule.docType}/${doc.id}` : `${base}/${rule.docType === "PURCHASE" ? "purchase" : "expense"}/${doc.id}`;
+  const link = accountDocHref(base, rule.docType, doc.id); // audit 1214 UR8 ▸ ตัวสร้างลิงก์กลาง (เดิมรู้แค่ purchase/expense ฝั่งจ่าย) ◂
   const recipients = await recurringRecipients(rule);
 
   // WO D4: account.recurring.ran — "กฎนี้ทำงานแล้ว" (ยิงครั้งเดียวต่องวด ตรงจุดที่รู้ผลสุดท้ายของรอบนี้แล้ว

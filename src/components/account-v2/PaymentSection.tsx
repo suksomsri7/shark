@@ -293,7 +293,7 @@ export function PaymentSection({
     const date = last?.paidAt ?? new Date().toISOString().slice(0, 10);
     let used = alreadyPaidSatang;
     for (const b of value) used += boxTieOff(b);
-    onChange([...value, newPayBox(date, Math.max(0, docTotalSatang - used), last?.financeAccountId ?? channels[0]?.id ?? null, whtSuggest, ctx)]);
+    onChange([...value, newPayBox(date, Math.max(0, docTotalSatang - used), last?.financeAccountId ?? null, whtSuggest, ctx)]); // G16: ไม่เดาช่องทางให้
   };
 
   return (
@@ -360,6 +360,11 @@ export function PaymentSection({
                     </option>
                   ))}
                 </select>
+                {!b.financeAccountId && (
+                  <span className="text-xs text-[color:var(--color-danger)]" data-testid={`pay-channel-hint-${i + 1}`}>
+                    ยังไม่เลือกช่องทาง — ต้องเลือกก่อนบันทึก
+                  </span>
+                )}
               </Field>
               <Field label={b.whtOn ? t.amountWithWhtLabel : t.amountLabel}>
                 <MoneyInput

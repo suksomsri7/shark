@@ -93,7 +93,7 @@ export default async function AdvancedSettingsPage({ params, searchParams }: { p
             </p>
             <form action={A.saveFxSettingsAction} className="flex flex-wrap items-end gap-2" data-testid="adv-fx-form">
               {hidden("fx")}
-              <label className="flex flex-col text-xs">
+              <label className="flex min-w-0 max-w-full flex-col text-xs">
                 แหล่งอัตราที่ร้านใช้
                 <select name="rateSource" defaultValue={fx.rateSource} className={input} data-testid="adv-fx-source">
                   <option value="BOT_REF">{FX_RATE_SOURCE_LABEL_TH.BOT_REF}</option>
@@ -147,7 +147,7 @@ export default async function AdvancedSettingsPage({ params, searchParams }: { p
                   </label>
                 ))}
               </fieldset>
-              <table className="text-xs" data-testid="adv-tpl-bytype">
+              <div className="max-w-full overflow-x-auto"><table className="text-xs" data-testid="adv-tpl-bytype">
                 <thead>
                   <tr className="text-left text-neutral-600">
                     <th className="pr-3">ชนิดเอกสาร</th>
@@ -177,7 +177,7 @@ export default async function AdvancedSettingsPage({ params, searchParams }: { p
                     </tr>
                   ))}
                 </tbody>
-              </table>
+              </table></div>
               <div><button type="submit" className={btn} data-testid="adv-tpl-save">บันทึกแม่แบบ</button></div>
               <p className="text-xs text-neutral-600">ใบกำกับภาษีพิมพ์เป็นภาษาไทยหรืออังกฤษได้ แต่จำนวนเงินเป็นบาทเสมอ · เปลี่ยนแม่แบบไม่เปลี่ยนเนื้อหาของใบที่ออกแล้ว (ผู้ขาย ข้อความท้ายใบ ตรา/ลายเซ็นตรึงไว้ตอนออก)</p>
             </form>

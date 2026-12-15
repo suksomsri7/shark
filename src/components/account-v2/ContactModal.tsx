@@ -9,7 +9,7 @@
 //   2) เตือนซ้ำต้อง **ไม่ทำให้สิ่งที่พิมพ์หาย** ⇒ บันทึกผ่าน server action ที่คืนค่า ไม่ใช่ form redirect
 //   3) มือถือ 390 = แผ่นเต็มจอ (Modal sheetOnMobile)
 
-import { useCallback, useMemo, useRef, useState, useTransition } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Modal } from "./Modal";
 import { AccountIcon } from "./AccountIcon";
@@ -393,12 +393,28 @@ export function ContactModal({
     [f, tags, groupIds, contact?.id],
   );
 
+  // U7/G10: มือถือ — ช่องที่ผิด/แถบเตือนซ้ำอยู่นอกจอ กดซ้ำแล้วเงียบ → เลื่อนไปหาเอง
+  const contentRef = useRef<HTMLDivElement>(null);
+  const dupRef = useRef<HTMLDivElement>(null);
+  const scrollToFirstError = () =>
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => {
+        const lab = contentRef.current?.querySelector("[data-field-error]")?.closest("label");
+        lab?.scrollIntoView({ block: "center", behavior: "smooth" });
+        (lab?.querySelector("input,select,textarea") as HTMLElement | null)?.focus({ preventScroll: true });
+      }),
+    );
+  useEffect(() => {
+    if (dup) dupRef.current?.scrollIntoView({ block: "center", behavior: "smooth" });
+  }, [dup]);
+
   const submit = (confirmDuplicate: boolean) => {
     const e = validate(f);
     setServerErrors({});
     setShowErrors(true);
     if (Object.keys(e).length > 0) {
       flash("โปรดกรอกช่องที่ไฮไลต์", "error");
+      scrollToFirstError();
       return;
     }
     setSaveError("");
@@ -426,6 +442,7 @@ export function ContactModal({
       if (res.error === "validation") {
         setServerErrors(res.fields);
         flash("โปรดกรอกช่องที่ไฮไลต์", "error");
+        scrollToFirstError();
         return;
       }
       setSaveError(res.reason);
@@ -540,13 +557,14 @@ export function ContactModal({
         ))}
       </div>
 
-      <div className="flex flex-col gap-4">
+      <div className="flex flex-col gap-4" ref={contentRef}>
         {/* แถบเตือนซ้ำ (§7.2 "มีอยู่แล้ว: C00012 — เปิด/รวม") */}
         {dup && (
           <div
             className="flex flex-wrap items-center gap-2 rounded-lg border px-3 py-2 text-sm"
             style={{ borderColor: "var(--color-danger)", background: "color-mix(in srgb, var(--color-danger) 8%, transparent)" }}
             data-testid="contact-dup-banner"
+            ref={dupRef}
           >
             <AccountIcon name="warn" className="h-4 w-4 shrink-0" />
             <span>

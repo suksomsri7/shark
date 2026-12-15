@@ -259,6 +259,10 @@ try {
   const tlVoided = dd.timelineStepsFor({ docType: "INVOICE", status: "VOIDED", createdAt: now, issueDate: issue, payments: [] });
   // ORACLE-EDIT (audit 1214 G6): เดิมก้าวสุดท้าย ("ชำระแล้ว") กลายเป็นปัจจุบัน = ติ๊กชำระบนใบที่ยกเลิก · ตอนนี้ก้าวท้าย = "ยกเลิกแล้ว" · ก้าวชำระไม่ถูกติ๊ก
   eq("P3.8 IV ที่ถูกยกเลิก: ก้าวท้าย = ยกเลิกแล้ว (ปัจจุบัน) · ไม่มีก้าว 'ชำระแล้ว' ที่ถูกติ๊ก", JSON.stringify([tlVoided.at(-1)?.code, tlVoided.at(-1)?.state, tlVoided.some((t) => t.code === "paid" && t.state !== "next")]), JSON.stringify(["voided", "current", false]));
+  // U6 (audit 1214): ใบยกเลิก ไม่ขึ้นก้าวที่ไม่จริง (ใบเสนอราคา = "ปฏิเสธแล้ว" · ใบแจ้งหนี้ = ติ๊ก "ชำระแล้ว")
+  const tlQtVoided = dd.timelineStepsFor({ docType: "QUOTATION", status: "VOIDED", createdAt: now, issueDate: issue, payments: [] });
+  eq("P3.8b QT ที่ถูกยกเลิก: ก้าวปัจจุบันคือ 'ยกเลิกแล้ว' ไม่ใช่ 'ปฏิเสธแล้ว'", tlQtVoided.at(-1)?.label === "ยกเลิกแล้ว" && !tlQtVoided.some((t) => t.label === "ปฏิเสธแล้ว"), true);
+  eq("P3.8c IV ที่ถูกยกเลิก: ไม่มีก้าว 'ชำระแล้ว' ที่ติ๊กเสร็จ", tlVoided.some((t) => t.code === "paid" && t.state !== "next"), false);
   const tlPayVoided = dd.timelineStepsFor({
     docType: "INVOICE", status: "PARTIAL", createdAt: now, issueDate: issue,
     payments: [{ paidAt: pay1, voidedAt: pay1 }], // ครั้งเดียว ถูกยกเลิกแล้ว → ไม่นับเป็น "รับชำระ"

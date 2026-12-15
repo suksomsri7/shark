@@ -512,6 +512,11 @@ const ALLOWED_EDGES = new Set([
   //   `hr/index.employeeOfUser` (อ่านอย่างเดียว · dynamic import) — ใช้หา "นัดบัตรคิวของฉัน" (BookingStaff.employeeId) + "ใบลาของฉัน"
   //   ไม่เขียนกฎผูกพนักงานซ้ำ · ทิศเดียว (hr ไม่รู้จัก calendar ส่วนตัว — เส้น hr→calendar ไม่มี) ◂
   "calendar→hr",
+  // audit 1214 UR8 ▸ ลิงก์ "หน้าเอกสารบัญชี" จากปฏิทิน (`calendar/links.ts`) และการ์ดบอร์ดงาน (`kanban/link-resolvers.ts` ตัวแปลผล ACCOUNT_DOC)
+  //   ใช้ตัวสร้างลิงก์กลาง `accountDocHref`/`accountDocHrefFor` ผ่าน facade `@/lib/modules/account` (index · dynamic import เท่านั้น — F2.2 ยังเฝ้า)
+  //   อ่านอย่างเดียว (ฟังก์ชัน pure) · ทิศเดียว (บัญชีไม่รู้จักปฏิทิน/บอร์ดงาน) — เดิมต่อ `/docs/<type>/<id>` เอง ⇒ เอกสารฝั่งจ่าย/50 ทวิ = 404 ◂
+  "calendar→account",
+  "kanban→account",
 ]);
 const crossEdges = new Set<string>();
 for (const f of moduleFiles) {

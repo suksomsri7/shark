@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import { useRouter, useSearchParams, usePathname } from "next/navigation";
 import { AccountIcon } from "@/components/account-v2/AccountIcon";
 import { csvRow } from "@/lib/core/csv";
@@ -61,6 +62,7 @@ export default function ReportToolbar({
   const router = useRouter();
   const pathname = usePathname() ?? "";
   const params = useSearchParams();
+  const [swapNote, setSwapNote] = useState<string | null>(null);
 
   const go = (patch: Record<string, string | undefined>) => {
     const next = new URLSearchParams(params?.toString() ?? "");
@@ -68,8 +70,17 @@ export default function ReportToolbar({
       if (v === undefined || v === "") next.delete(k);
       else next.set(k, v);
     }
+    // B09: ช่วงเดือนกลับด้าน (ตั้งแต่ > ถึง) — เดิมรับเงียบ ๆ แล้วหัวรายงานโชว์ "2026-12 ถึง 2026-03" → สลับให้ + บอกผู้ใช้
+    const f = next.get("from");
+    const t = next.get("to");
+    if (mode === "range" && f && t && f > t) {
+      next.set("from", t);
+      next.set("to", f);
+      setSwapNote(`ช่วงเดือนกลับด้าน — สลับเป็น ${t} ถึง ${f} ให้แล้ว`);
+    } else setSwapNote(null);
     router.push(`${pathname}?${next.toString()}`);
   };
+  const reversedNow = mode === "range" && !!from && !!to && from > to;
 
   const download = () => {
     const blob = new Blob(["﻿" + toCsv(csv)], { type: "text/csv;charset=utf-8" });
@@ -83,6 +94,11 @@ export default function ReportToolbar({
 
   return (
     <div className="flex flex-wrap items-end gap-2 print:hidden" data-testid="report-toolbar">
+      {(swapNote || reversedNow) && (
+        <p className="w-full text-xs" role="alert" style={{ color: "var(--color-danger)" }} data-testid="report-range-warning">
+          {swapNote ?? "ช่วงเดือนกลับด้าน (ตั้งแต่ อยู่หลัง ถึง) — เลือกช่วงใหม่"}
+        </p>
+      )}
       {mode === "range" && (
         <>
           <label className="flex flex-col gap-1 text-xs text-[color:var(--color-muted)]">

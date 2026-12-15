@@ -6,7 +6,9 @@ import { findActiveNav, type AccountNavGroup } from "@/lib/modules/account/nav";
 import { useBreadcrumbTail } from "./breadcrumb-tail";
 
 // breadcrumb ใต้แถบเมนูบัญชี — "บัญชี › รายรับ › ใบแจ้งหนี้" (SPEC §1) — ลิงก์ทุกระดับยกเว้นตัวสุดท้าย
-export function AccountBreadcrumb({ groups, base }: { groups: AccountNavGroup[]; base: string }) {
+export function AccountBreadcrumb({ groups, base, allowedHrefs }: { groups: AccountNavGroup[]; base: string; allowedHrefs?: string[] }) {
+  // UR8: ชื่อหน้าหาจากชุดเต็ม แต่ "ลิงก์" ของหมวด/รายการแสดงเฉพาะที่ผู้ใช้เปิดได้ (แหล่งกลาง accountNavFor) — ไม่ได้ = ข้อความเฉย ๆ
+  const linkable = (href: string) => (allowedHrefs ? (allowedHrefs.includes(href) ? href : undefined) : href);
   const pathname = usePathname();
   const active = findActiveNav(pathname, base, groups);
   // WO 3.4: หน้ารายละเอียดเติมชื่อของแถวที่เปิดอยู่ต่อท้าย (g6: "บัญชี › ผู้ติดต่อ › ปิยธิดา อินสุ่ม")
@@ -21,10 +23,10 @@ export function AccountBreadcrumb({ groups, base }: { groups: AccountNavGroup[];
     crumbs.push({ label: "หน้าหลัก" });
   } else {
     // WO 6.1: หมวด "บัญชี" ชื่อซ้ำกับรากพอดี ("บัญชี › บัญชี › ผังบัญชี") — f8 เขียน "บัญชี › ผังบัญชี"
-    if (active.group.label !== crumbs[0].label) crumbs.push({ label: active.group.label, href: active.group.href });
+    if (active.group.label !== crumbs[0].label) crumbs.push({ label: active.group.label, href: linkable(active.group.href) });
     // WO 3.4: ชื่อหมวดกับชื่อเมนูซ้ำกัน (เช่น "ผู้ติดต่อ › ผู้ติดต่อ") = ไม่ต้องซ้ำ — f5/g6 วาดไว้ระดับเดียว
     if (active.item && active.item.label !== active.group.label)
-      crumbs.push({ label: active.item.label, href: active.item.href });
+      crumbs.push({ label: active.item.label, href: linkable(active.item.href) });
   }
   if (tail) crumbs.push({ label: tail });
 

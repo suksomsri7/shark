@@ -40,6 +40,7 @@ import { CANCEL_REASON_REQUIRED_TH } from "./cancel-reason"; // ACC T4.4 ◂
 // ─────────────────────────────────────────────────────────────
 
 const trim = (v: unknown, max: number) => String(v ?? "").trim().slice(0, max);
+import { accountDocHrefFor } from "./doc-links";
 
 export type DepositOption = {
   id: string;
@@ -326,7 +327,7 @@ export async function confirmPaymentRequestAction(formData: FormData): Promise<v
   assertAccountCan(auth, "account.payment.record");
   const res = await confirmStaticPaymentRequest({ tenantId, systemId }, requestId, { userId });
   // encode ค่าที่มาจากฟอร์ม — กันคนแก้ hidden field ให้ redirect ออกนอกเส้นทางที่ตั้งใจ
-  const path = `/app/sys/${systemId}/account/docs/${encodeURIComponent(docType)}/${encodeURIComponent(docId)}`;
+  const path = accountDocHrefFor(systemId, encodeURIComponent(docType), encodeURIComponent(docId)); // UR8
   if (res.ok) revalidatePath(`/app/sys/${systemId}/account`, "layout");
   redirect(res.ok ? `${path}?msg=${encodeURIComponent("บันทึกรับเงินแล้ว")}` : `${path}?err=${encodeURIComponent(res.reason)}`);
 }
@@ -340,7 +341,7 @@ export async function cancelPaymentRequestAction(formData: FormData): Promise<vo
   const { auth, tenantId, userId } = await loadAccountSystem(systemId);
   assertAccountCan(auth, "account.payment.record");
   const res = await cancelPaymentRequest({ tenantId, systemId }, requestId, userId);
-  const path = `/app/sys/${systemId}/account/docs/${encodeURIComponent(docType)}/${encodeURIComponent(docId)}`;
+  const path = accountDocHrefFor(systemId, encodeURIComponent(docType), encodeURIComponent(docId)); // UR8
   if (res.ok) revalidatePath(`/app/sys/${systemId}/account`, "layout");
   redirect(res.ok ? `${path}?msg=${encodeURIComponent("ยกเลิกลิงก์แล้ว")}` : `${path}?err=${encodeURIComponent(res.reason)}`);
 }

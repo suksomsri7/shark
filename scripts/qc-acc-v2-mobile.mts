@@ -312,9 +312,26 @@ try {
   assert("[J2] แผ่นรับชำระเต็มจอเปิดจริง", await waitFor(page, '[data-testid="payment-slideover"]', 5000));
   await probeOverflowAndTouch(page, "J2 แผ่นรับชำระมือถือ", '[data-testid="btn-record-payments"]');
 
-  // กล่องรับชำระตั้งยอดเต็ม+ช่องทางเริ่มต้นให้อัตโนมัติแล้ว (newPayBox) — กดบันทึกได้ทันที
+  // กล่องรับชำระตั้งยอดเต็มให้อัตโนมัติ (newPayBox) · G16 (audit 1214): ช่องทาง "ไม่" ตั้งให้ — ต้องเลือกเอง
   const canRecord = await waitFor(page, '[data-testid="btn-record-payments"]:not([disabled])', 5000);
   assert("[J2] ปุ่มบันทึกการชำระใช้งานได้ (ไม่ disabled)", canRecord);
+  await waitFor(page, '[data-testid="pay-channel-1"]', 5000);
+  assert("[J2·G16] ช่องทางเริ่มต้นว่าง (ไม่เดาเป็นเงินสด)", (await page.evaluate(() => (document.querySelector('[data-testid="pay-channel-1"]') as HTMLSelectElement | null)?.value ?? "x")) === "");
+  await clickDom(page, '[data-testid="btn-record-payments"]');
+  const footErr = (await waitFor(page, '[data-testid="pay-error-foot"]', 4000))
+    ? await page.evaluate(() => document.querySelector('[data-testid="pay-error-foot"]')?.textContent ?? "")
+    : "";
+  assert("[J2·G16] ไม่เลือกช่องทาง → ไม่บันทึก + ข้อความข้างปุ่มบอกให้เลือกช่องทาง", footErr.includes("ช่องทาง"), footErr);
+  await page.evaluate(() => {
+    const sel = document.querySelector('[data-testid="pay-channel-1"]') as HTMLSelectElement | null;
+    if (!sel) return;
+    const opt = [...sel.options].find((o) => o.value);
+    if (!opt) return;
+    // ตั้งค่าแบบที่ React เห็น (setter ของ prototype + event change)
+    Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")!.set!.call(sel, opt.value);
+    sel.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  await new Promise((r) => setTimeout(r, 300));
   assert("[J2] กดบันทึกการชำระ", await clickDom(page, '[data-testid="btn-record-payments"]'));
 
   const gotOk = await waitFor(page, '[data-testid="pay-ok"]', 6000);

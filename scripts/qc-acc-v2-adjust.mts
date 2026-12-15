@@ -140,7 +140,8 @@ console.log("AJ0 สายไฟ static:");
   }
   // AJ0.23–25 (Fable QC ภาพจริง 1.6 รอบ 2 — กันบั๊กเดิมย้อนกลับ):
   assert("AJ0.23 cap-line ไม่มี ฿ ซ้อนสอง (MoneyText ใส่ ฿ ให้แล้ว)", !/ยอดคงเหลือของเอกสารอ้างอิง ฿</.test(editorV2Src));
-  assert("AJ0.24 ปุ่มอนุมัติถูก disabled เมื่อเกินเพดาน (capExceeded)", /disabled=\{pending \|\| saving \|\| capExceeded\}/.test(editorV2Src));
+  // ORACLE-EDIT (audit 1214 UR4 · ด่านรวม): ปุ่มอนุมัติล็อกเพิ่มระหว่างบันทึก/อนุมัติ (busyKind) — เงื่อนไข capExceeded ยังต้องอยู่ครบ
+  assert("AJ0.24 ปุ่มอนุมัติถูก disabled เมื่อเกินเพดาน (capExceeded)", /disabled=\{pending \|\| saving \|\|(?: busyKind !== null \|\|)? capExceeded\}/.test(editorV2Src));
   assert("AJ0.25 ปุ่มบันทึกร่างไม่ถูกผูกกับ capExceeded (ยังบันทึกร่างเกินเพดานได้)", !/btn-save-draft[\s\S]{0,200}capExceeded/.test(editorV2Src));
   assert("AJ0.26 ผู้ติดต่อถูกล็อกเป็น readOnly เมื่ออยู่ในโหมด adjust ที่มีเอกสารอ้างอิง", /props\.adjustMode && props\.refDoc/.test(editorV2Src) && /readOnly value=\{value\.contactLabel/.test(editorV2Src));
   const wizardStep1Src2 = readFileSync(join(ROOT, "src/components/account-v2/AdjustWizardStep1.tsx"), "utf8");

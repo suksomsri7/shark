@@ -176,11 +176,13 @@ type TimelineDoc = {
 export function timelineStepsFor(doc: TimelineDoc): TimelineStep[] {
   const tabs = (LIST_TABS[doc.docType] ?? []).filter((t) => !["all", "overdue", "cancelled"].includes(t.key) && !t.hideWhenZero);
   if (tabs.length === 0) return [];
-  // audit 1214 G6 ▸ ใบที่ยกเลิก: ไม่เดินทางหลักต่อ (เดิมตกไป "ก้าวสุดท้าย" = ติ๊กชำระแล้ว) — ร่างเสร็จแล้ว · ก้าวอื่นไม่ติ๊ก · ก้าวท้าย = ยกเลิกแล้ว ◂
+  // audit 1214 G6 + U6 ▸ ใบที่ยกเลิก/ยกเลิกร่าง ไม่เดินทางหลักต่อ (เดิมตกไป "ก้าวสุดท้าย" = ใบแจ้งหนี้ติ๊ก "ชำระแล้ว" · ใบเสนอราคา "ปฏิเสธแล้ว")
+  //   ⇒ แสดงเฉพาะ ร่าง (เสร็จ) + ก้าวปลาย "ยกเลิกแล้ว" (ปัจจุบัน) — ไม่อ้างขั้นที่ไม่รู้ว่าผ่านจริงหรือไม่ · ไม่มีก้าวชำระที่ถูกติ๊ก ◂
   if (doc.status === "VOIDED" || doc.status === "CANCELLED") {
+    const draftTab = tabs.find((t) => t.key === "draft");
     return [
-      ...tabs.map((t, i): TimelineStep => ({ code: t.key, label: t.label, date: i === 0 && t.key === "draft" ? doc.createdAt : null, state: i === 0 && t.key === "draft" ? "done" : "next" })),
-      { code: "voided", label: doc.status === "CANCELLED" ? "ยกเลิกแล้ว (ร่าง)" : "ยกเลิกแล้ว", date: null, state: "current" },
+      ...(draftTab ? [{ code: draftTab.key, label: draftTab.label, date: doc.createdAt, note: undefined, state: "done" as const }] : []),
+      { code: "voided", label: doc.status === "CANCELLED" ? "ยกเลิกแล้ว (ร่าง)" : "ยกเลิกแล้ว", date: null, note: undefined, state: "current" as const },
     ];
   }
   const activePayments = doc.payments.filter((p) => !p.voidedAt).sort((a, b) => a.paidAt.getTime() - b.paidAt.getTime());

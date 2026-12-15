@@ -78,6 +78,8 @@ export async function resolveLinks(who: Who, refs: LinkRef[]): Promise<Map<strin
   if (docIds.length) {
     try {
       if (membershipCan(who.membership, { module: "account", action: "account.doc.view" }, who.userId)) {
+        // audit 1214 UR8 ▸ ลิงก์เอกสารจากตัวสร้างกลางของบัญชี (facade · dynamic import) — เดิมต่อ /docs/<type> เอง ⇒ ฝั่งจ่าย/50 ทวิ = 404 ◂
+        const { accountDocHrefFor } = await import("@/lib/modules/account");
         for (const systemId of await systemsOf(tenantId, "ACCOUNT")) {
           const rows = await tenantDb({ tenantId, systemId }).accountDocument.findMany({
             where: { tenantId, systemId, id: { in: docIds } },
@@ -90,7 +92,7 @@ export async function resolveLinks(who: Who, refs: LinkRef[]): Promise<Map<strin
             const owe = d.grandTotal - d.paidTotal;
             const dd = d.dueDate ? new Date(+d.dueDate + 7 * 3_600_000) : null;
             const due = dd ? `ครบ ${dd.getUTCDate()}/${dd.getUTCMonth() + 1}` : "";
-            put({ type: "ACCOUNT_DOC", id: d.id, systemId, label: whoName ? `${whoName} · ${no}` : no, phone: null, body: [no, owe > 0 ? `ค้าง ${satang(owe)}` : "", due].filter(Boolean).join(" · "), deepLink: { kind: "web", path: `/app/sys/${systemId}/account/docs/${d.docType}/${d.id}` } });
+            put({ type: "ACCOUNT_DOC", id: d.id, systemId, label: whoName ? `${whoName} · ${no}` : no, phone: null, body: [no, owe > 0 ? `ค้าง ${satang(owe)}` : "", due].filter(Boolean).join(" · "), deepLink: { kind: "web", path: accountDocHrefFor(systemId, d.docType, d.id) } });
           }
         }
       }

@@ -411,7 +411,19 @@ export function DocLineTable({
           return (
             <div
               key={l.key}
-              className="rounded-lg border p-3"
+              className="cursor-pointer rounded-lg border p-3 outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--color-accent)]"
+              onClick={() => setEditingKey(l.key)} // B08: แตะการ์ด = เปิดแผ่นแก้ไขบรรทัด (เมนู ⋯ หยุด bubble ด้านล่าง)
+              // ค้างจากรอบแรก: การ์ดเปิดด้วยคีย์บอร์ดได้ (Tab ถึง + Enter/Space) — ปุ่มข้างในยังกดแยกได้ (เช็ค target)
+              role="button"
+              tabIndex={0}
+              aria-label={`แก้ไขรายการที่ ${i + 1}${l.name ? ` ${l.name}` : ""}`}
+              onKeyDown={(e) => {
+                if (e.target !== e.currentTarget) return;
+                if (e.key === "Enter" || e.key === " ") {
+                  e.preventDefault();
+                  setEditingKey(l.key);
+                }
+              }}
               style={
                 invalidKeys.has(l.key)
                   ? { background: "color-mix(in srgb, var(--color-danger) 6%, transparent)" }
@@ -423,6 +435,7 @@ export function DocLineTable({
                 <span className="min-w-0 flex-1 text-sm font-medium">
                   {l.name.trim() || <span className="text-[color:var(--color-muted)]">(ยังไม่มีชื่อสินค้า)</span>}
                 </span>
+                <span onClick={(e) => e.stopPropagation()}>
                 <RowActions
                   testId={`line-m-${i}-actions`}
                   label="ทำรายการ"
@@ -433,6 +446,7 @@ export function DocLineTable({
                     { label: "ลบ", onClick: () => onRemove(l.key), danger: true },
                   ]}
                 />
+                </span>
               </div>
               <div className="mt-1 text-xs text-[color:var(--color-muted)]">
                 {l.qty} {l.unitName} × <MoneyText satang={l.unitPriceSatang} decimals />
@@ -490,6 +504,11 @@ export function DocLineTable({
                 testId={`line-m-edit-product`}
               />
             </label>
+            {kindDefault && (
+              <div>
+                <LineKindSelect value={editingLine.lineKind ?? kindDefault} onChange={(k) => onChange(editingLine.key, { lineKind: k })} testId="line-m-edit-kind" />
+              </div>
+            )}
             {inputVatDoc !== undefined && (
               <InputVatLineSelect
                 value={editingLine.inputVatStatus ?? null}
@@ -516,6 +535,25 @@ export function DocLineTable({
                   testId="line-m-edit-price"
                 />
               </label>
+            </div>
+            {/* G15: มือถือมีช่องส่วนลดต่อบรรทัดเหมือนเดสก์ท็อป (฿/%) */}
+            <div className="flex flex-col gap-1 text-xs text-[color:var(--color-muted)]">
+              ส่วนลด
+              <PercentOrAmountInput
+                key={editingLine.key}
+                namePrefix={`lineDiscountM_${editingLine.key}`}
+                defaultValue={{
+                  mode: editingLine.discount.mode,
+                  amountSatang: editingLine.discount.satang,
+                  percentBp: editingLine.discount.percentBp,
+                }}
+                onChange={(d) =>
+                  onChange(editingLine.key, {
+                    discount: { mode: d.mode, satang: d.amountSatang, percentBp: d.percentBp },
+                  })
+                }
+                testId="line-m-edit-discount"
+              />
             </div>
             {!easy && (
               <label className="flex flex-col gap-1 text-xs text-[color:var(--color-muted)]">

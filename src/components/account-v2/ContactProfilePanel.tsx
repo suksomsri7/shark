@@ -842,13 +842,14 @@ export function ContactProfileFull({ systemId, initial }: { systemId: string; in
       {/* แถบปุ่มล่างบนมือถือ (g19) — `sticky` ตามแบบ StickyBar ของ WO 1.3 (ไม่ใช่ `fixed`:
           fixed จะทับเนื้อหาและชนปุ่มผู้ช่วย AI ที่ `fixed bottom-4 right-4`) */}
       <div
-        className="sticky bottom-0 z-30 -mx-4 flex gap-2 border-t px-4 py-3 md:hidden"
+        className="sticky bottom-0 z-30 -mx-4 flex flex-wrap gap-2 border-t px-4 py-3 md:hidden"
+        data-fab-bar="" /* UR3: ในแอป เว้นขวาให้ปุ่มลอย (globals.css) · ที่ไม่พอ (360 ในแอป) ปุ่มขึ้นแถวใหม่ ไม่ตัดป้ายสองบรรทัด */
         style={{ borderColor: "var(--color-line)", background: "var(--color-surface)", paddingBottom: "max(0.75rem, env(safe-area-inset-bottom))" }}
       >
-        <Link href={profile.links.newInvoiceHref} className="btn btn-primary flex-1 justify-center">
+        <Link href={profile.links.newInvoiceHref} className="btn btn-primary min-w-[9rem] flex-1 justify-center whitespace-nowrap">
           + สร้างใบแจ้งหนี้
         </Link>
-        <Link href={profile.links.remindHref} className="btn-sm flex-1 justify-center">
+        <Link href={profile.links.remindHref} className="btn-sm min-w-[9rem] flex-1 justify-center whitespace-nowrap">
           ส่งใบแจ้งเตือน
         </Link>
       </div>
