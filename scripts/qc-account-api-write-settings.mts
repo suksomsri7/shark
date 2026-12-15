@@ -45,7 +45,8 @@ try {
   const pos = await sys.createSystem(tid, "POS", "POS D4");
   await acc.saveSettings(tid, SYS, { orgName: "ร้าน D4", taxId: "0105561000012", vatRegistered: true, vatRateBp: 700, taxPointBasis: "ON_ISSUE" });
   await gl.ensureAccounting({ tenantId: tid, systemId: SYS });
-  const kS = await ak.createApiKey({ tenantId: tid }, "D4 settings", { scopes: scopes.expandBundles(["accountant", "settings"]), systemId: SYS });
+  // audit 1214 S2-A (S2-H1) ▸ op สิทธิ์ผู้ใช้ทำในนามผู้ออกคีย์ ⇒ คีย์ของชุดนี้ออกโดยเจ้าของร้าน (คีย์ไม่มีผู้ออก = 403 · ดู qc-acc-v2-audit1214-s2a H1.5) ◂
+  const kS = await ak.createApiKey({ tenantId: tid }, "D4 settings", { scopes: scopes.expandBundles(["accountant", "settings"]), systemId: SYS, createdById: owner.id });
   const kR = await ak.createApiKey({ tenantId: tid }, "D4 read", { scopes: scopes.expandBundles(["read-only"]), systemId: SYS });
 
   const call = async (method: string, path: string, key: string, body?: unknown, extra: Record<string, string> = {}) => {
