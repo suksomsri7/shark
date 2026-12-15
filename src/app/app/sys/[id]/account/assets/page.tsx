@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { loadAccountSystem } from "@/lib/modules/account/guard";
+import { accountCan } from "@/lib/modules/account/access";
 import {
   listAssets,
   listAssetAccounts,
@@ -42,7 +43,9 @@ export default async function AssetsPage({
 }) {
   const { id } = await params;
   const sp = await searchParams;
-  const { tenantId, systemId } = await loadAccountSystem(id, { can: "account.asset.manage" });
+  const { tenantId, systemId, auth } = await loadAccountSystem(id, { can: "account.asset.manage" });
+  // รวม m2 ▸ เอกสารซื้อสินทรัพย์เป็นเอกสารฝั่งรายจ่าย — ดูฝั่งรายจ่ายไม่ได้ = ไม่แสดงรายการ/ลิงก์เอกสาร (ขึ้นทะเบียนแบบคีย์ยกมาได้ตามเดิม) ◂
+  const sourceDocsOk = accountCan(auth, "account.expense.view");
   const ctx = { tenantId, systemId };
   const base = `/app/sys/${id}/account`;
   const path = `${base}/assets`;
@@ -55,7 +58,7 @@ export default async function AssetsPage({
     listAssetAccounts(ctx),
     listAccumAccounts(ctx),
     listExpenseAccounts(ctx),
-    listAssetSourceDocs(ctx),
+    sourceDocsOk ? listAssetSourceDocs(ctx) : Promise.resolve([] as Awaited<ReturnType<typeof listAssetSourceDocs>>),
     previewDepreciation(ctx, period),
   ]);
 

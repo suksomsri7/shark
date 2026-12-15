@@ -1,7 +1,7 @@
 import { prisma } from "@/lib/core/db";
 import { safeReason } from "./errors";
 import { accountNow } from "./clock";
-import type { AccountChequeDirection, AccountChequeStatus, Prisma } from "@prisma/client";
+import type { AccountChequeDirection, AccountChequeStatus, AccountDocType, Prisma } from "@prisma/client";
 // posting engine (owner = GL-Core) — subagent แค่ import + เรียกตามลายเซ็น
 import { ensureAccounting, postChequeEntry, resolveMapping } from "./gl";
 import { emitChequeChanged } from "./events";
@@ -351,9 +351,21 @@ export type CreateChequeInput = {
  * audit 1214 H-14 — เอกสารที่ผูกกับเช็คใหม่ได้ (ฟอร์มเพิ่มเช็ค): ทิศตรงกับที่ createChequeInTx ตรวจ
  * (เช็ครับ = เอกสารขาย direction OUT · เช็คจ่าย = เอกสารซื้อ direction IN) และยังรับ/จ่ายชำระได้
  */
-export function chequeLinkableDocs(tenantId: string, systemId: string, direction: AccountChequeDirection) {
+export function chequeLinkableDocs(
+  tenantId: string,
+  systemId: string,
+  direction: AccountChequeDirection,
+  /** รวม m2 — ชนิดเอกสารที่ผู้ดูอ่านได้ (`viewableDocTypesFor(auth)`) · null = ทุกชนิด · [] = ไม่มีให้เลือก */
+  docTypes: readonly AccountDocType[] | null = null,
+) {
   return prisma.accountDocument.findMany({
-    where: { tenantId, systemId, direction: direction === "IN" ? "OUT" : "IN", status: { in: ["AWAITING_PAYMENT", "PARTIAL"] } },
+    where: {
+      tenantId,
+      systemId,
+      direction: direction === "IN" ? "OUT" : "IN",
+      status: { in: ["AWAITING_PAYMENT", "PARTIAL"] },
+      ...(docTypes ? { docType: { in: [...docTypes] } } : {}),
+    },
     select: { id: true, docNo: true, grandTotal: true, paidTotal: true, contact: { select: { name: true } } },
     orderBy: { issueDate: "desc" },
     take: 200,

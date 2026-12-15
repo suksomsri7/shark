@@ -4,7 +4,7 @@ import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import type { AccountChequeDirection } from "@prisma/client";
 import { loadAccountSystem } from "@/lib/modules/account/guard";
-import { assertAccountCan, writeAudit } from "@/lib/modules/account/access";
+import { assertAccountCan, assertAccountCanDocId, writeAudit } from "@/lib/modules/account/access";
 import {
   createCheque,
   depositCheque,
@@ -25,6 +25,8 @@ export async function createChequeAction(fd: FormData) {
   const systemId = str(fd, "systemId");
   const { auth, tenantId, userId } = await loadAccountSystem(systemId);
   assertAccountCan(auth, "account.cheque.manage");
+  // รวม m2 ▸ ผูกเอกสาร = ต้องดูฝั่งของเอกสารนั้นได้ (ฝั่งรายจ่าย = account.expense.view) — เหมือนตัวเลือกในฟอร์ม ◂
+  if (str(fd, "documentId")) await assertAccountCanDocId(auth, "account.doc.view", { tenantId, systemId }, str(fd, "documentId"));
   const direction = (str(fd, "direction") as AccountChequeDirection) || "IN";
   const res = await createCheque({
     tenantId,

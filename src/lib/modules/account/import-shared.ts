@@ -12,6 +12,16 @@ export function importKindOf(base: "documents" | "contacts" | "products", side?:
   return base;
 }
 
+/**
+ * รวม m2 (audit 1214) — นำเข้าเอกสารต้องดูฝั่งของเอกสารนั้นได้ (แยกสิทธิ์ฝั่งรายจ่าย · doc-side.ts):
+ * documents_expense = `account.expense.view` · documents_revenue = `account.doc.view` · ชนิดอื่น = null (account.import อย่างเดียว)
+ */
+export function importKindSideViewAction(kind: string): string | null {
+  if (kind === "documents_expense") return "account.expense.view";
+  if (kind === "documents_revenue") return "account.doc.view";
+  return null;
+}
+
 export type ImportFieldDef = {
   key: string;
   label: string;

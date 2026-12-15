@@ -3,6 +3,7 @@
 // FinanceSubTabsBar · StatusTabs · DocMoreMenu (⋯ + ConfirmDialog สำหรับ เด้ง/ยกเลิก) · การ์ดสร้างซ่อนหลัง #new)
 import { DateInput } from "@/components/account-v2/DateInput";
 import { loadAccountSystem } from "@/lib/modules/account/guard";
+import { viewableDocTypesFor } from "@/lib/modules/account/access";
 import { financeSubTabs } from "@/lib/modules/account/finance-ui";
 import { listFinanceAccounts } from "@/lib/modules/account/finance";
 import {
@@ -49,7 +50,7 @@ export default async function ChequePage({
 }) {
   const { id } = await params;
   const sp = await searchParams;
-  const { tenantId, systemId } = await loadAccountSystem(id, { can: "account.cheque.manage" });
+  const { tenantId, systemId, auth } = await loadAccountSystem(id, { can: "account.cheque.manage" });
   const base = `/app/sys/${id}/account`;
   const pathname = `${base}/cheque`;
 
@@ -71,7 +72,8 @@ export default async function ChequePage({
   ]);
   const { rows, total, totalSatang } = listRes;
   // H-14: เอกสารค้างรับ/ค้างจ่ายที่ผูกกับเช็คใหม่ได้ (ทิศตรงกับที่ createCheque ตรวจ: เช็ครับ = เอกสารขาย · เช็คจ่าย = เอกสารซื้อ)
-  const openDocs = await chequeLinkableDocs(tenantId, systemId, direction);
+  //   รวม m2 ▸ เฉพาะชนิดเอกสารที่ผู้ดูอ่านได้ (ฝั่งรายจ่าย = account.expense.view) — ไม่ให้เห็นเลขเอกสาร/ผู้ขายของฝั่งที่ดูไม่ได้ ◂
+  const openDocs = await chequeLinkableDocs(tenantId, systemId, direction, viewableDocTypesFor(auth));
 
   const subTabs = financeSubTabs(base, direction === "IN" ? "chq-in" : "chq-out", chq);
   const heading = direction === "IN" ? "เช็ครับ" : "เช็คจ่าย";

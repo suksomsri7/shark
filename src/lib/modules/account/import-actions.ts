@@ -22,6 +22,7 @@ import { safeReason } from "./errors";
 import { loadAccountSystem } from "./guard";
 import { assertAccountCan } from "./access";
 import { accountRateGuard } from "./rate-limit";
+import { importKindSideViewAction } from "./import-shared";
 import type { ColumnMapping } from "./import-shared";
 import { previewImportCore, runImportCore, type ImportRunResult, type PreviewResult } from "./import-core";
 
@@ -39,6 +40,8 @@ export async function previewImportAction(
   try {
     const { auth, tenantId } = await loadAccountSystem(systemId);
     assertAccountCan(auth, "account.import");
+    const sideView = importKindSideViewAction(kindRaw); // รวม m2 ▸ นำเข้าเอกสารฝั่งที่ดูไม่ได้ = ไม่มีสิทธิ์ ◂
+    if (sideView) assertAccountCan(auth, sideView);
     return await previewImportCore(tenantId, systemId, kindRaw, csvText, mappingOverride);
   } catch (e) {
     return { ok: false, reason: safeReason(e, "อ่านไฟล์ไม่สำเร็จ") };
@@ -55,6 +58,8 @@ export async function runImportAction(
   try {
     const { auth, tenantId, userId } = await loadAccountSystem(systemId);
     assertAccountCan(auth, "account.import");
+    const sideView = importKindSideViewAction(kindRaw); // รวม m2 ▸ ◂
+    if (sideView) assertAccountCan(auth, sideView);
     // WO 9.2 ข้อ 11 — นำเข้า 1 ไฟล์ = สร้างได้ถึง IMPORT_MAX_ROWS แถว ⇒ ต้องมีเพดานต่อระบบ
     const rate = await accountRateGuard("import", systemId);
     if (!rate.ok) return { ok: false, reason: rate.reason };

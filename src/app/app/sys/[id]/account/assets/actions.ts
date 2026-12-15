@@ -3,7 +3,7 @@
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { loadAccountSystem } from "@/lib/modules/account/guard";
-import { assertAccountCan, writeAudit } from "@/lib/modules/account/access";
+import { assertAccountCan, assertAccountCanDocId, writeAudit } from "@/lib/modules/account/access";
 import { registerAsset, runDepreciation, disposeAsset, setAssetTaxClass } from "@/lib/modules/account/asset";
 import { isAssetTaxClass } from "@/lib/modules/account/asset-tax";
 
@@ -28,6 +28,8 @@ export async function registerAssetAction(fd: FormData): Promise<void> {
   const { auth, tenantId, userId } = await loadAccountSystem(systemId);
   assertAccountCan(auth, "account.asset.manage");
   const ctx = { tenantId, systemId };
+  // รวม m2 ▸ อ้างเอกสารซื้อสินทรัพย์ (ฝั่งรายจ่าย) = ต้องดูเอกสารนั้นได้ — ตรงกับรายการในฟอร์ม ◂
+  if (str(fd, "sourceDocumentId")) await assertAccountCanDocId(auth, "account.doc.view", ctx, str(fd, "sourceDocumentId"));
 
   const res = await registerAsset(ctx, {
     name: str(fd, "name"),
