@@ -8,7 +8,8 @@
 import { z } from "zod";
 import { tenantDb } from "@/lib/core/db";
 import { emitOutboxOutsideTx } from "@/lib/core/outbox";
-import { reverseRoomChargePosting } from "@/lib/modules/account";
+import { posAccountSystemId, reverseRoomChargePosting } from "@/lib/modules/account";
+import { systemForUnit } from "@/lib/modules/system/service"; // audit 1214 R4 S4-M6 ◂
 import {
   FolioAbort,
   R,
@@ -112,6 +113,15 @@ export async function chargeToRoom(input: unknown): Promise<{ ok: true; folioIte
   const hit = await resolveGuest(d.tenantId, units.map((u) => u.id), d.folioRef);
   if ("ok" in hit) return hit;
   const c: UnitCtx = { tenantId: d.tenantId, unitId: hit.unitId };
+  // audit 1214 R4 S4-M6 ▸ บิลร้านลงห้องได้เฉพาะเมื่อ POS ของร้านกับ POS ของโรงแรมลงสมุดบัญชีเล่มเดียวกัน — ข้ามสมุด = ลูกหนี้ 1100 อยู่สมุดร้าน
+  //   แต่เงินเช็กเอาต์เข้าสมุดโรงแรม (ลูกหนี้ค้างถาวรเล่มหนึ่ง · เงินเกินอีกเล่ม) ⇒ ปฏิเสธ (ทั้งสองไม่ผูกสมุด = ทางเดิม) ◂
+  {
+    const shopPos = (await db.$queryRaw<{ s: string }[]>`SELECT "systemId" AS "s" FROM "PosSale" WHERE "id" = ${d.sourceSaleId} AND "tenantId" = ${d.tenantId}`)[0]?.s ?? null;
+    const hotelPos = await systemForUnit(d.tenantId, hit.unitId, "POS");
+    const [shopBook, hotelBook] = await Promise.all([shopPos ? posAccountSystemId(d.tenantId, shopPos) : null, hotelPos ? posAccountSystemId(d.tenantId, hotelPos) : null]);
+    if (shopPos && hotelPos && shopPos !== hotelPos && (shopBook ?? null) !== (hotelBook ?? null))
+      return rfail("FORBIDDEN", "ร้านนี้กับโรงแรมลงบัญชีคนละสมุด — ลงห้องไม่ได้ ให้รับเงินที่ร้าน หรือผูก POS ทั้งสองกับสมุดบัญชีเล่มเดียวกัน");
+  }
   const prior = await db.$queryRaw<{ n: bigint }[]>`
     SELECT count(*)::bigint AS n FROM "HotelFolioItem" WHERE "tenantId" = ${d.tenantId} AND type = 'POS_CHARGE' AND "refType" = 'PosSale' AND "refId" = ${d.sourceSaleId}`;
   if (Number(prior[0]?.n ?? 0) > 0) return rfail("DUPLICATE", "บิลนี้ลงห้องไปแล้ว");

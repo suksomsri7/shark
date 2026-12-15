@@ -551,6 +551,28 @@ export async function payrollLinkAudit(tenantId: string, hrSystemId: string, act
 /** the payroll book of one HR system: enabled + not archived HR link rows of this tenant whose linkedId is an HR system of this tenant ·
  *  0 rows ⇒ NONE · > 1 ⇒ MANY · 1 row: book missing / not an ACCOUNT system of the tenant ⇒ MISSING · book inactive ⇒ INACTIVE ·
  *  posting switch off ⇒ OFF · else ONE. Raw SQL bound to tenantId (the rows live in several books) · `tx` = read inside the caller's tx */
+/**
+ * audit 1214 R2 กลาง 17 ▸ สมุดบัญชีที่รับต้นทุนสินค้าจากคลัง (`inventory` AppSystem) — เดิม `findFirst` ระบบ ACCOUNT ตัวแรกของร้าน
+ *   ⇒ ใช้การเชื่อม INVENTORY ที่เปิดอยู่ก่อน (1 เล่ม = เล่มนั้น · หลายเล่ม = ไม่ลง) · ไม่มีการเชื่อม = ทางเดิมเฉพาะร้านที่มีสมุดเปิดอยู่เล่มเดียว
+ *   (ร้านเดิมลงที่เดิมต่อ · หลายเล่มไม่มีการเชื่อม = ไม่ลง แทนการเดา) · การเชื่อมที่ "ตัดแล้ว" (enabled false) = ไม่ลง ◂
+ */
+export async function inventoryBookOf(tenantId: string, inventorySystemId: string): Promise<{ systemId: string | null; why: string | null }> {
+  const db = tenantDb({ tenantId }) as unknown as Prisma.TransactionClient;
+  // AccountSystemLink เป็นตารางระดับสมุด (tenantDb ต้องมี systemId) ⇒ อ่านด้วย SQL ที่ผูก tenantId เอง (แบบเดียวกับ payrollBookOf)
+  const links = await db.$queryRaw<{ s: string; on: boolean; bt: string | null; ba: boolean | null }[]>`
+    SELECT l."systemId" AS "s", l."enabled" AS "on", b."type"::text AS "bt", b."active" AS "ba"
+    FROM "AccountSystemLink" l LEFT JOIN "AppSystem" b ON b."id" = l."systemId" AND b."tenantId" = l."tenantId"
+    WHERE l."tenantId" = ${tenantId} AND l."linkedKind"::text = 'INVENTORY' AND l."linkedId" = ${inventorySystemId} AND l."archivedAt" IS NULL
+    ORDER BY 1`;
+  if (links.length) {
+    const on = links.filter((l) => l.on);
+    if (on.length === 1) return on[0]!.bt === "ACCOUNT" && on[0]!.ba === true ? { systemId: on[0]!.s, why: null } : { systemId: null, why: "book-inactive" };
+    return { systemId: null, why: on.length ? "many-books" : "link-off" };
+  }
+  const books = await db.appSystem.findMany({ where: { tenantId, type: "ACCOUNT", active: true }, select: { id: true }, take: 2 });
+  return books.length === 1 ? { systemId: books[0]!.id, why: null } : { systemId: null, why: books.length ? "many-books-no-link" : "no-account-system" };
+}
+
 export async function payrollBookOf(tenantId: string, hrSystemId: string, tx?: Prisma.TransactionClient): Promise<PayrollBook> {
   if (typeof tenantId !== "string" || !tenantId || typeof hrSystemId !== "string" || !hrSystemId) return { kind: "NONE" };
   const db = (tx ?? tenantDb({ tenantId })) as unknown as Prisma.TransactionClient;
