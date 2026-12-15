@@ -171,11 +171,43 @@ try {
     matrix.resolveCells({ finance: { view: true, pay: true } }),
     { finance: { view: true, pay: true } },
   );
+  // ORACLE-EDIT (audit 1214 รอบ 2 · A): เดิม M2.3 = แถวรายจ่ายยืม "ดู" ของรายรับ · ตอนนี้แถวรายจ่ายมี "ดู" ของตัวเอง
   eq(
-    "M2.3 แถวรายจ่าย 'ยืม' ดู ของรายรับ (ติ๊กที่รายรับ แถวรายจ่ายใช้ได้)",
+    "M2.3 แถวรายจ่ายต้องติ๊ก 'ดู' ของตัวเอง (ติ๊กดูรายรับอย่างเดียว ⇒ แถวรายจ่ายถูกล้าง)",
     matrix.resolveCells({ revenue: { view: true }, expense: { approve: true } }).expense,
-    { view: true, approve: true },
+    undefined,
   );
+  eq(
+    "M2.3b แถวรายจ่ายติ๊ก 'ดู' เอง ⇒ ช่องอนุมัติของรายจ่ายอยู่",
+    matrix.resolveCells({ expense: { view: true, approve: true } }),
+    { expense: { view: true, approve: true } },
+  );
+  eq(
+    "M2.3c ดูรายรับอย่างเดียว ⇒ ได้ doc.view ไม่ได้ expense.view",
+    matrix.cellsToPermissionKeys({ revenue: { view: true } }),
+    ["account.doc.view"],
+  );
+  eq(
+    "M2.3d ดูรายจ่ายอย่างเดียว ⇒ ได้ expense.view ไม่ได้ doc.view",
+    matrix.cellsToPermissionKeys({ expense: { view: true } }),
+    ["account.expense.view"],
+  );
+  // บทบาทรุ่นเดิม (ไม่มี cellsV) อ่านแล้วต้องได้สิทธิ์ "ที่ได้จริงเดิม" ครบทั้งสองฝั่ง (ไม่มีใครเสียสิทธิ์ตอน deploy)
+  const legacy = matrix.parseRoles([
+    { key: "r1", name: "ขายเดิม", capSatang: null, cells: { revenue: { view: true, create: true }, contact: { view: true } } },
+    { key: "r2", name: "อนุมัติจ่ายเดิม", capSatang: null, cells: { expense: { view: true, approve: true } } },
+    { key: "r3", name: "รุ่นใหม่", capSatang: null, cellsV: 2, cells: { revenue: { view: true, create: true } } },
+    { key: "r4", name: "ไม่มีดู", capSatang: null, cells: { expense: { create: true }, finance: { view: true } } },
+  ]);
+  eq("M2.5 บทบาทรุ่นเดิม (รายรับ ดู+สร้าง) ⇒ ทั้งสองแถว ดู+สร้าง", [legacy[0]?.cells.revenue, legacy[0]?.cells.expense], [{ view: true, create: true }, { view: true, create: true }]);
+  eq(
+    "M2.6 บทบาทรุ่นเดิม (รายจ่าย ดู+อนุมัติ) ⇒ คีย์รายรับเดิมยังอยู่ครบ + คีย์ฝั่งจ่าย",
+    matrix.cellsToPermissionKeys(legacy[1]!.cells),
+    ["account.approve.limit", "account.doc.approve", "account.doc.issue", "account.doc.view", "account.expense.approve", "account.expense.issue", "account.expense.view"],
+  );
+  eq("M2.7 บทบาทรุ่น 2 อ่านตามที่เก็บ (ไม่ขยาย)", legacy[2]?.cells, { revenue: { view: true, create: true } });
+  eq("M2.8 บทบาทรุ่นเดิมที่ไม่มี 'ดู' ไม่ได้อะไรเพิ่ม", matrix.cellsToPermissionKeys(legacy[3]!.cells), ["account.finance.manage"]);
+  assert("M2.9 ทุกบทบาทที่อ่านผ่าน parseRoles เป็นรุ่น 2 (เขียนกลับแล้วไม่ขยายซ้ำ)", legacy.every((r) => r.cellsV === matrix.ROLE_CELLS_VERSION));
   eq(
     "M2.4 ช่องที่หมวดนั้นไม่มี ถูกตัดทิ้ง (สินค้า ไม่มี 'ปิดงวด')",
     matrix.resolveCells({ product: { view: true, close: true } }),
@@ -187,11 +219,8 @@ try {
   eq("M3.1 ตาราง → คีย์สิทธิ์ (พนักงานขาย)", matrix.cellsToPermissionKeys(salesCells), P.salesKeys);
   const salesMap: Record<string, boolean> = {};
   for (const k of P.salesKeys) salesMap[k] = true;
-  // แถว "รายจ่าย" ยืมคีย์ชุดเดียวกับ "รายรับ" ⇒ อ่านกลับมาแล้วต้องติ๊กทั้ง 2 แถว (พฤติกรรมที่ตั้งใจ)
-  eq("M3.2 คีย์สิทธิ์ → ตาราง: แถวรายจ่ายติ๊กตามเพราะยืมคีย์เดียวกัน", matrix.permissionKeysToCells(salesMap).expense, {
-    view: true,
-    create: true,
-  });
+  // ORACLE-EDIT (audit 1214 รอบ 2 · A): เดิม M3.2 = แถวรายจ่ายติ๊กตามเพราะยืมคีย์เดียวกัน · ตอนนี้ฝั่งจ่ายมีคีย์ของตัวเอง
+  eq("M3.2 คีย์สิทธิ์ → ตาราง: พนักงานขาย (รายรับ) ไม่มีแถวรายจ่าย", matrix.permissionKeysToCells(salesMap).expense, undefined);
   eq(
     "M3.2b แปลงไป-กลับแล้วได้คีย์ชุดเดิมเป๊ะ (ไม่งอกไม่หาย)",
     matrix.cellsToPermissionKeys(matrix.permissionKeysToCells(salesMap)),
@@ -204,7 +233,7 @@ try {
   };
   eq("M3.3 ตาราง → คีย์สิทธิ์ (ผู้อนุมัติ)", matrix.cellsToPermissionKeys(approverCells), P.approverKeys);
   assert(
-    "M3.4 บทบาทเต็ม (fullCells) ให้คีย์ครบทั้ง 36",
+    "M3.4 บทบาทเต็ม (fullCells) ให้คีย์ครบทุกคีย์ account.*",
     matrix.cellsToPermissionKeys(matrix.fullCells()).length === accountKeys.length,
     `ได้ ${matrix.cellsToPermissionKeys(matrix.fullCells()).length}`,
   );

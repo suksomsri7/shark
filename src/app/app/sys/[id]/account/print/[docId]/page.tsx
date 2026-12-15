@@ -1,5 +1,6 @@
 import { notFound, redirect } from "next/navigation";
-import { loadAccountSystem } from "@/lib/modules/account/guard";
+import { requireAccountPageAnySide } from "@/lib/modules/account/guard";
+import { accountCanDoc } from "@/lib/modules/account/access";
 import { loadPrintView } from "@/lib/modules/account/print-view";
 import { printEntry, recordDocPrint } from "@/lib/modules/account/print-log";
 import { PRINT_CHANNEL_LABEL_TH, PRINT_KIND_LABEL_TH, printStateOf } from "@/lib/modules/account/print-shared";
@@ -21,11 +22,13 @@ export default async function PrintPage({
 }) {
   const { id, docId } = await params;
   const sp = await searchParams;
-  const { tenantId, systemId, userId } = await loadAccountSystem(id, { can: "account.doc.view" });
+  // audit 1214 รอบ 2 (A) ▸ หน้าพิมพ์ใช้ร่วมทั้งสองฝั่ง: เปิดได้เมื่อดูได้อย่างน้อยฝั่งหนึ่ง แล้วตรวจฝั่งของเอกสารจริงด้านล่าง ◂
+  const { tenantId, systemId, userId, auth } = await requireAccountPageAnySide(id); // ทะเบียน: "account.doc.view|account.expense.view"
   // ACC T6.6 ▸ ตัวอย่างสดในหน้าตั้งค่า: ?preview=1&tpl=&lang= (เฉพาะโหมดตัวอย่าง — ไม่บันทึก/ไม่เปลี่ยนเอกสาร) ◂
   const loaded = await loadPrintView(tenantId, systemId, docId, sp.preview === "1" ? { template: sp.tpl ?? null, language: sp.lang ?? null } : null);
   if (!loaded) notFound();
   const { doc, view } = loaded;
+  if (!accountCanDoc(auth, "account.doc.view", doc.docType)) notFound();
   const state = printStateOf(doc.status);
 
   let mark: PrintMark;

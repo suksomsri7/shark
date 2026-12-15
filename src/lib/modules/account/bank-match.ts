@@ -210,8 +210,14 @@ export async function acceptProposal(ctx: Ctx, lineId: string, userId: string | 
     const doc = await db.accountDocument.findFirst({ where: { id: l.suggestedDocumentId, systemId: ctx.systemId }, select: { id: true, grandTotal: true, paidTotal: true, contactId: true, status: true } });
     if (!doc || !(OPEN as readonly string[]).includes(doc.status) || doc.grandTotal - doc.paidTotal !== Math.abs(l.amountSatang)) return { ok: false, reason: "เอกสารที่เสนอไม่มียอดค้างเท่าแถวนี้แล้ว — กดจับคู่ใหม่" };
     const { recordPayment } = await import("./service");
-    const r = await recordPayment(ctx.tenantId, ctx.systemId, doc.id, { amount: Math.abs(l.amountSatang), paidAt: l.txDate, financeAccountId: l.financeId, createdById: userId, idempotencyKey: `stmt-line:${l.id}`, note: `จากรายการเดินบัญชี ${l.description}`.slice(0, 200) });
+    // audit 1214 รอบ 2 (C8) ▸ เอกสารนี้มีคำขอ QR นิ่งที่รอชำระยอดเท่ากันในช่องทางนี้คำขอเดียว = คนยืนยันข้อเสนอของคำขอนั้น
+    //   ⇒ บันทึกด้วยคีย์ของคำขอ (pp-req · กันซ้ำกับปุ่มยืนยันรับเงินของคำขอ) แล้วปิดคำขอ ◂
+    const reqs = await db.accountPaymentRequest.findMany({ where: { systemId: ctx.systemId, documentId: doc.id, financeId: l.financeId, status: "PENDING", method: "PROMPTPAY_STATIC", amountSatang: Math.abs(l.amountSatang) }, select: { id: true } });
+    const ppReq = reqs.length === 1 ? reqs[0]! : null;
+    const { requestPaymentKey } = await import("./payment-request");
+    const r = await recordPayment(ctx.tenantId, ctx.systemId, doc.id, { amount: Math.abs(l.amountSatang), paidAt: l.txDate, financeAccountId: l.financeId, createdById: userId, idempotencyKey: ppReq ? requestPaymentKey(ppReq.id) : `stmt-line:${l.id}`, note: `จากรายการเดินบัญชี ${l.description}`.slice(0, 200), ...(ppReq ? { channel: "PROMPTPAY" as const, paymentRequestId: ppReq.id } : {}) });
     if (!r.ok) return r;
+    if (ppReq) await db.accountPaymentRequest.updateMany({ where: { id: ppReq.id, status: "PENDING" }, data: { status: "PAID", paidAt: l.txDate, paidAmountSatang: Math.abs(l.amountSatang), paymentId: r.paymentId ?? null, statementLineId: l.id } });
     contactId = doc.contactId;
     await autoMatch(ctx, l.statementId, userId);
     action = "PAYMENT";

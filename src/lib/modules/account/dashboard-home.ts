@@ -256,6 +256,14 @@ export async function loadDashboardHome(
  *   pnl (กราฟรายรับ-รายจ่าย/กำไร · โดนัทรายได้/ค่าใช้จ่ายจากสมุด) = account.report.view
  * `can` = ตัวตรวจสิทธิ์ของผู้ดู (accountCan(auth, …)) — ตัวเลขที่ไม่แสดงก็ไม่ถูกเรนเดอร์ลงหน้า
  */
-export function dashHomeVisibility(can: (action: string) => boolean): { docs: boolean; cash: boolean; pnl: boolean } {
-  return { docs: true, cash: can("account.finance.manage"), pnl: can("account.report.view") };
+export function dashHomeVisibility(can: (action: string) => boolean): DashHomeVisibility {
+  return {
+    docs: true,
+    cash: can("account.finance.manage"),
+    pnl: can("account.report.view"),
+    // audit 1214 รอบ 2 (A) ▸ ลูกหนี้/งานฝั่งขาย = account.doc.view · เจ้าหนี้/บิลรอจ่าย/ใบสั่งซื้อ/เอกสารฝั่งจ่าย = account.expense.view ◂
+    receivables: can("account.doc.view"),
+    payables: can("account.expense.view"),
+  };
 }
+export type DashHomeVisibility = { docs: boolean; cash: boolean; pnl: boolean; receivables: boolean; payables: boolean };

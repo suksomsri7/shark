@@ -26,6 +26,7 @@ import {
   parseCells,
   parseRoleMembers,
   parseRoles,
+  ROLE_CELLS_VERSION,
   permissionKeysToCells,
   summarizeCells,
   type AccountRole,
@@ -212,7 +213,7 @@ export async function saveRole(ctx: Ctx, actorUserId: string, input: SaveRoleInp
   const custom = settings.roles.filter((r) => !r.system);
   const idx = custom.findIndex((r) => r.key === key);
   const cells = parseCells(input.cells as unknown);
-  const nextRole: AccountRole = { key, name, capSatang: input.capSatang, cells };
+  const nextRole: AccountRole = { key, name, capSatang: input.capSatang, cells, cellsV: ROLE_CELLS_VERSION };
   if (idx >= 0) custom[idx] = nextRole;
   else custom.push(nextRole);
 
@@ -252,7 +253,7 @@ export async function addRole(
   if (settings.roles.some((r) => r.name === clean))
     return { ok: false, reason: `มีบทบาทชื่อ “${clean}” อยู่แล้ว — ใช้ชื่ออื่นหรือแก้บทบาทเดิมแทน` };
   const key = nextRoleKey(settings.roles);
-  const custom = [...settings.roles.filter((r) => !r.system), { key, name: clean, capSatang, cells: parseCells(cells) }];
+  const custom = [...settings.roles.filter((r) => !r.system), { key, name: clean, capSatang, cells: parseCells(cells), cellsV: ROLE_CELLS_VERSION }];
   await writeSettings(ctx, { accountRoles: custom as unknown as Prisma.InputJsonValue });
   return { ok: true, key };
 }

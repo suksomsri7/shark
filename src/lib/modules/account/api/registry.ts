@@ -34,6 +34,7 @@ import { ASSISTANT_T7_OPS } from "./ops/assistant-t7"; // ACC T7.3 T7.4 T7.6 T7.
 import { ASSISTANT_DAILY_OPS } from "./ops/assistant-daily"; // ACC T7.5 (เลน 1) ◂
 import { T6B_OPS } from "./ops/t6b"; // ACC T6.1 T6.3 T6.4 T6.8 T6.9 (เลน 2) ◂
 import { T6C_OPS } from "./ops/t6c"; // ACC T6.13 T6.10 (งานปิดท้าย RUN ภาษี) ◂
+import { withDocSideGuard } from "./side-guard";
 
 export * from "./op";
 
@@ -66,7 +67,7 @@ export const ACCOUNT_OPS: ApiOp[] = [
   ...ASSISTANT_DAILY_OPS,
   ...T6B_OPS,
   ...T6C_OPS,
-];
+].map(withDocSideGuard); // audit 1214 รอบ 2 (A) ▸ op ที่ทำกับเอกสารใบเดียว: เอกสารฝั่งจ่ายต้องมีคีย์ฝั่งรายจ่าย (side-guard.ts) ◂
 
 // ── การจับคู่ path (ตรรกะจริงอยู่แกนกลาง `src/lib/api/dispatch.ts` ตั้งแต่ K1.15) ──────────
 

@@ -61,6 +61,7 @@ import { isLegalWarningCode } from "@/lib/core/settings/legal/warnings";
  */
 const ASSISTANT_READ_SCOPES = [
   "account.doc.view",
+  "account.expense.view", // audit 1214 รอบ 2 (A) ▸ เอกสารฝั่งรายจ่าย (ตัดด้วยสิทธิ์ของคนถามเหมือนตัวอื่น) ◂
   "account.report.view",
   "account.journal.view",
   "account.tax.view",

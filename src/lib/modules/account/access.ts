@@ -1,10 +1,11 @@
 // Account — helper สิทธิ์ (can) + audit สำหรับทุก action ที่แตะเงิน/เอกสารมีผล/ผัง/ตั้งค่า
 // ใช้ร่วมทุกไฟล์ในโมดูล account (QC5 Gate A-A5: can() + AuditLog ทุกจุดเงิน)
-import type { ActorType, Membership, Tenant } from "@prisma/client";
+import { AccountDocType as AccountDocTypeEnum, type AccountDocType, type ActorType, type Membership, type Tenant } from "@prisma/client";
 import { prisma } from "@/lib/core/db";
 import { assertCan, evaluate, type MembershipCtx } from "@/lib/core/rbac";
 import { ACCOUNT_FORBIDDEN_DIGEST } from "./forbidden-shared";
 import { likeStartsWith } from "@/lib/core/ci-equals"; // CRM C5.5-fix8 ▸ คำค้นไม่มี wildcard รั่ว ◂
+import { docSideAction, EXPENSE_VIEW, viewableDocTypes } from "./doc-side";
 
 type ActiveAuth = { user: { id: string }; active: Membership & { tenant: Tenant } };
 
@@ -35,6 +36,10 @@ export const IMPLIES: Readonly<Record<string, readonly string[]>> = {
   // WO 5.3: `account.reconcile` เป็น action ใหม่ที่เพิ่งมีหน้าใช้จริง — คนที่เจ้าของติ๊ก
   // `account.finance.manage` ไว้แล้ว (ผู้ดูแลบัญชีธนาคาร) ต้องกระทบยอดได้ทันทีโดยไม่ต้องไล่ติ๊กใหม่
   "account.finance.manage": ["account.reconcile"],
+  // audit 1214 รอบ 2 (A) ▸ ฝั่งรายจ่ายแยกคีย์ — กติกาเดียวกับฝั่งรายรับ: สร้าง/ออก/อนุมัติได้ ⇒ ดูได้ ◂
+  "account.expense.create": ["account.expense.view"],
+  "account.expense.issue": ["account.expense.view"],
+  "account.expense.approve": ["account.expense.view"],
 };
 
 /**
@@ -68,6 +73,45 @@ export function accountKeyWiderThanCreator(auth: ActiveAuth, scopes: readonly st
   return `ชุดสิทธิ์ของคีย์นี้กว้างกว่าสิทธิ์ของบัญชีคุณเอง — ตัดสิทธิ์ที่คุณไม่มีออกก่อน (${over.slice(0, 3).join(", ")}${over.length > 3 ? ` และอีก ${over.length - 3} รายการ` : ""}) หรือให้เจ้าของร้านเป็นผู้ออกคีย์`;
 }
 
+/**
+ * audit 1214 รอบ 2 (C6 · S-M5 ส่วนที่เหลือ) — คีย์ API ของบัญชี "ตายตามสิทธิ์ปัจจุบันของผู้ออก" (แบบ CRM `crmKeyCreatorStillEntitled`)
+ *   ตรวจสดทุกคำขอ: ผู้ออกไม่ใช่สมาชิกที่รับคำเชิญแล้วของร้าน หรือ scope `account.*` ของคีย์กว้างกว่าสิทธิ์บัญชีของผู้ออก "ตอนนี้" ⇒ เหตุผลไทย
+ *   คีย์รุ่นเก่าที่ไม่มีผู้ออก (createdById ว่าง) = ตัดสินไม่ได้ ⇒ ผ่าน (null) — แบบเดียวกับ CRM
+ */
+export async function accountKeyCreatorRefusal(input: { tenantId: string; createdById: string | null | undefined; scopes: readonly string[] }): Promise<string | null> {
+  const uid = input.createdById ?? "";
+  if (!uid) return null;
+  const m = await prisma.membership.findFirst({
+    where: { tenantId: input.tenantId, userId: uid, acceptedAt: { not: null } },
+    select: { role: true, unitAccess: true, permissions: true },
+  });
+  if (!m) return "ผู้ออกคีย์นี้ไม่ได้อยู่ในร้านแล้ว — คีย์ใช้ไม่ได้ ให้เจ้าของร้านออกคีย์ใหม่";
+  const ctx: MembershipCtx = {
+    role: m.role,
+    unitAccess: Array.isArray(m.unitAccess) ? (m.unitAccess as string[]) : [],
+    permissions: (m.permissions && typeof m.permissions === "object" && !Array.isArray(m.permissions) ? m.permissions : {}) as Record<string, unknown>,
+  };
+  const over = input.scopes.filter((sc) => sc.startsWith("account.") && !accountCanMember(ctx, sc));
+  if (over.length === 0) return null;
+  return `สิทธิ์ของคีย์นี้กว้างกว่าสิทธิ์ปัจจุบันของผู้ออกคีย์ (${over.slice(0, 3).join(", ")}${over.length > 3 ? ` และอีก ${over.length - 3} รายการ` : ""}) — คีย์ใช้ไม่ได้จนกว่าจะคืนสิทธิ์ให้ผู้ออก หรือออกคีย์ใหม่ที่แคบลง`;
+}
+
+/** เหตุผลต่อคีย์ที่ใช้ไม่ได้เพราะกว้างกว่าผู้ออก (หน้าตั้งค่า › การเชื่อมต่อ · REST settings) — คีย์ที่ไม่อยู่ใน Map = ใช้ได้ */
+export async function accountKeysWiderThanCreator(
+  tenantId: string,
+  keys: readonly { id: string; scopes: readonly string[]; revokedAt?: Date | null }[],
+): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  const live = keys.filter((k) => !k.revokedAt);
+  if (live.length === 0) return out;
+  const creators = new Map((await prisma.apiKey.findMany({ where: { tenantId, id: { in: live.map((k) => k.id) } }, select: { id: true, createdById: true } })).map((r) => [r.id, r.createdById]));
+  for (const k of live) {
+    const why = await accountKeyCreatorRefusal({ tenantId, createdById: creators.get(k.id) ?? null, scopes: k.scopes });
+    if (why) out.set(k.id, why);
+  }
+  return out;
+}
+
 function can(ctx: MembershipCtx, action: string): boolean {
   return evaluate(ctx, { module: "account", action });
 }
@@ -84,6 +128,68 @@ export function assertAccountCan(auth: ActiveAuth, action: string): void {
     if (e instanceof Error) Object.assign(e, { digest: `${ACCOUNT_FORBIDDEN_DIGEST};${action}` });
     throw e;
   }
+}
+
+/**
+ * audit 1214 รอบ 2 (A) — สิทธิ์เอกสาร "ตามฝั่งของชนิดเอกสาร": ส่งคำถามฝั่งรายรับ (`account.doc.view|create|issue|approve`)
+ * + ชนิดเอกสาร ⇒ ฝั่งรายจ่ายถาม `account.expense.*` แทน (doc-side.ts) · action อื่น (void/payment) = ตัวเดิม
+ */
+export function accountCanDoc(auth: ActiveAuth, action: string, docType: string | null | undefined): boolean {
+  return accountCan(auth, docSideAction(action, docType));
+}
+export function assertAccountCanDoc(auth: ActiveAuth, action: string, docType: string | null | undefined): void {
+  assertAccountCan(auth, docSideAction(action, docType));
+}
+/**
+ * ด่านตามฝั่งของ "เอกสารใบนี้" (action ที่รับ docId ของเอกสารชนิดใดก็ได้: สกุลเงิน แม่แบบพิมพ์ มิติ ส่งเอกสาร อนุมัติ ฯลฯ)
+ * เอกสารไม่พบในสมุดนี้ = ใช้ action เดิม (service ตอบ "ไม่พบ" เหมือนเดิม) · คืน docType ที่อ่านได้
+ */
+export async function assertAccountCanDocId(
+  auth: ActiveAuth,
+  action: string,
+  scope: { tenantId: string; systemId: string },
+  docId: string | null | undefined,
+): Promise<string | null> {
+  const id = typeof docId === "string" ? docId.trim() : "";
+  const row = id
+    ? await prisma.accountDocument.findFirst({ where: { id, tenantId: scope.tenantId, systemId: scope.systemId }, select: { docType: true } })
+    : null;
+  assertAccountCanDoc(auth, action, row?.docType ?? null);
+  return row?.docType ?? null;
+}
+
+/** สร้างเอกสารได้อย่างน้อยฝั่งหนึ่ง (ค้นผู้ติดต่อ/สินค้าในฟอร์ม · แม่แบบบรรทัด) — ไม่ได้ทั้งคู่ = ForbiddenError ของ account.doc.create */
+export function assertAccountCanCreateAnySide(auth: ActiveAuth): void {
+  if (accountCan(auth, "account.expense.create")) return;
+  assertAccountCan(auth, "account.doc.create");
+}
+
+/** ด่านของไฟล์แนบ 1 ไฟล์ = ด่านของเอกสารที่ไฟล์นั้นแนบอยู่ (ไฟล์ที่ยังไม่ผูกเอกสาร = คำถามฝั่งรายรับเดิม) */
+export async function assertAccountCanAttachmentId(
+  auth: ActiveAuth,
+  action: string,
+  scope: { tenantId: string; systemId: string },
+  attachmentId: string,
+): Promise<void> {
+  const att = attachmentId
+    ? await prisma.accountAttachment.findFirst({ where: { id: attachmentId, tenantId: scope.tenantId, systemId: scope.systemId }, select: { document: { select: { docType: true } } } })
+    : null;
+  assertAccountCanDoc(auth, action, att?.document?.docType ?? null);
+}
+
+/** ชนิดเอกสารที่ผู้ใช้นี้ดูได้ · null = ทุกชนิด (ใช้กรองรายการ/ค้นหา/โปรไฟล์ผู้ติดต่อที่ไม่ได้ระบุชนิด) */
+export function viewableDocTypesFor(auth: ActiveAuth): AccountDocType[] | null {
+  return viewableDocTypes((a) => accountCan(auth, a), Object.values(AccountDocTypeEnum));
+}
+
+/** ดูเอกสารได้อย่างน้อยฝั่งหนึ่ง (หน้าที่ใช้ร่วม: หน้าหลัก · คู่มือ · ⌘K) */
+export function accountCanViewAnySide(auth: ActiveAuth): boolean {
+  return accountCan(auth, "account.doc.view") || accountCan(auth, EXPENSE_VIEW);
+}
+/** โยน ForbiddenError ถ้าดูไม่ได้ทั้งสองฝั่ง (ข้อความ/รูปแบบเดียวกับ assertAccountCan ของ doc.view) */
+export function assertAccountCanViewAnySide(auth: ActiveAuth): void {
+  if (accountCanViewAnySide(auth)) return;
+  assertAccountCan(auth, "account.doc.view");
 }
 
 // 🔴 `writeAudit` ย้ายไป `src/lib/core/audit.ts` (K1.3) — ของกลางของแพลตฟอร์ม ไม่ใช่ของโมดูลบัญชี

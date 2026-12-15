@@ -74,8 +74,11 @@ console.log("P0 สายไฟ/ทะเบียน (อ่านจากซ�
     ["sendPaymentReminderAction", "account.payment.record"],
   ] as const) {
     const seg = actionsSrc.split(`export async function ${fn}`)[1]?.split("\nexport ")[0] ?? "";
+    // ORACLE-EDIT (audit 1214 รอบ 2 · A): กฎเอกสารประจำตรวจสิทธิ์ตามฝั่งของชนิดเอกสาร — doc.create ถามผ่าน assertAccountCanAnyCreate
+    //   (สร้างได้อย่างน้อยฝั่งหนึ่ง) + assertAccountCanDoc/assertRuleSide (ฝั่งของกฎ) แทนการเรียก assertAccountCan ตรง
+    const sideAware = action === "account.doc.create" && seg.includes("assertAccountCanAnyCreate(auth)") && /assertAccountCanDoc\(|assertRuleSide\(|docTypes:/.test(seg);
     assert(`P0.4 ${fn} ผ่าน loadAccountSystem + assertAccountCan("${action}")`,
-      /loadAccountSystem\(/.test(seg) && seg.includes(`assertAccountCan(auth, "${action}")`),
+      /loadAccountSystem\(/.test(seg) && (seg.includes(`assertAccountCan(auth, "${action}")`) || sideAware),
       "ไม่พบด่านสิทธิ์ในตัว action");
   }
   assert("P0.5 sendPaymentReminderAction กัน open redirect (ปลายทางต้องขึ้นต้น /app/)",
@@ -88,10 +91,12 @@ console.log("P0 สายไฟ/ทะเบียน (อ่านจากซ�
     ["recurring/new/page.tsx", "account.doc.create"],
     ["recurring/[ruleId]/edit/page.tsx", "account.doc.create"],
   ] as const) {
-    eq(`P0.6 ทะเบียนสิทธิ์ ${rel} = ${action}`, ACCOUNT_PAGE_PERMISSIONS[rel], action);
+    // ORACLE-EDIT (audit 1214 รอบ 2 · A): หน้ารายการกฎใช้ร่วมสองฝั่ง ⇒ ทะเบียน "account.doc.view|account.expense.view" + requireAccountPageAnySide
+    const anySide = rel === "recurring/page.tsx";
+    eq(`P0.6 ทะเบียนสิทธิ์ ${rel} = ${anySide ? `${action}|account.expense.view` : action}`, ACCOUNT_PAGE_PERMISSIONS[rel], anySide ? `${action}|account.expense.view` : action);
     const p = join(ROOT, "src/app/app/sys/[id]/account", rel);
     assert(`P0.7 ไฟล์ route ${rel} มีจริงและบังคับ action ในไฟล์`,
-      existsSync(p) && readFileSync(p, "utf8").includes(`"${action}"`));
+      existsSync(p) && (anySide ? readFileSync(p, "utf8").includes("requireAccountPageAnySide(") : readFileSync(p, "utf8").includes(`"${action}"`)));
     assert(`P0.8 action ของ ${rel} มีอยู่จริงใน permissions.ts`, PERMISSION_KEYS.has(action));
   }
 

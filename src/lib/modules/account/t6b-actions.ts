@@ -4,7 +4,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { loadAccountSystem } from "./guard";
-import { assertAccountCan } from "./access";
+import { assertAccountCan, assertAccountCanDocId } from "./access";
 import { publicOrigin } from "@/lib/core/origin";
 import { setSettings } from "@/lib/core/settings";
 import { ACCOUNT_SETTING_KEYS } from "@/lib/core/settings/defs/account";
@@ -32,24 +32,24 @@ const puOf = (v: unknown): SendPurpose => (v === "REMINDER" ? "REMINDER" : "DOCU
 export async function previewDocSendAction(input: { systemId: string; docId: string; purpose: string; language: string; channel: string }): Promise<{ ok: true; preview: SendPreview } | { ok: false; reason: string }> {
   const systemId = String(input.systemId).slice(0, 40);
   const { auth, tenantId } = await loadAccountSystem(systemId);
-  assertAccountCan(auth, "account.doc.view");
+  await assertAccountCanDocId(auth, "account.doc.view", { tenantId, systemId }, String(input.docId).slice(0, 40)); // audit 1214 รอบ 2 (A) ▸ ตามฝั่งของเอกสาร ◂
   const p = await previewDocSend({ tenantId, systemId }, String(input.docId).slice(0, 40), { purpose: puOf(input.purpose), language: input.language === "EN" ? "EN" : "TH", channel: chOf(input.channel) }, await publicOrigin());
   return p ? { ok: true, preview: p } : { ok: false, reason: "ไม่พบเอกสาร" };
 }
 
-export async function sendDocAction(input: { systemId: string; docId: string; purpose: string; language: string; channel: string; to?: string; subject?: string; body?: string }): Promise<{ ok: true; message: string } | { ok: false; reason: string }> {
+export async function sendDocAction(input: { systemId: string; docId: string; purpose: string; language: string; channel: string; to?: string; subject?: string; body?: string; confirmNewRecipient?: boolean }): Promise<{ ok: true; message: string } | { ok: false; reason: string; needsRecipientConfirm?: boolean }> {
   const systemId = String(input.systemId).slice(0, 40);
   const { auth, tenantId, userId } = await loadAccountSystem(systemId);
-  assertAccountCan(auth, "account.doc.create");
+  await assertAccountCanDocId(auth, "account.doc.create", { tenantId, systemId }, String(input.docId).slice(0, 40)); // audit 1214 รอบ 2 (A) ▸ ตามฝั่งของเอกสาร ◂
   const channel = chOf(input.channel);
   const r = await sendDocToCustomer(
     { tenantId, systemId },
     String(input.docId).slice(0, 40),
-    { channel, purpose: puOf(input.purpose), language: input.language === "EN" ? "EN" : "TH", to: input.to?.slice(0, 200) ?? null, subject: input.subject?.slice(0, 300) ?? null, body: input.body?.slice(0, 4000) ?? null, actorId: userId },
+    { channel, purpose: puOf(input.purpose), language: input.language === "EN" ? "EN" : "TH", to: input.to?.slice(0, 200) ?? null, subject: input.subject?.slice(0, 300) ?? null, body: input.body?.slice(0, 4000) ?? null, actorId: userId, confirmNewRecipient: input.confirmNewRecipient === true },
     await publicOrigin(),
   );
   revalidatePath(`/app/sys/${systemId}/account`, "layout");
-  if (!r.ok) return { ok: false, reason: r.reason };
+  if (!r.ok) return { ok: false, reason: r.reason, ...(r.needsRecipientConfirm ? { needsRecipientConfirm: true } : {}) };
   const capture = r.send.transport === "CAPTURE" ? " (โหมดทดสอบ: ระบบเก็บข้อความไว้ ไม่ได้ส่งออกจริง)" : "";
   return { ok: true, message: `${channel === "EMAIL" ? `ส่งอีเมลถึง ${r.send.recipient}` : `ส่ง LINE ถึง ${r.send.recipient}`} แล้ว${capture}` };
 }
@@ -212,6 +212,9 @@ export async function postMarketplaceAction(f: FormData): Promise<void> {
   const back = backOf(f, systemId);
   const { auth, tenantId, userId } = await loadAccountSystem(systemId);
   assertAccountCan(auth, "account.import");
+  // audit 1214 รอบ 2 (C9 · S-L7) ▸ ลง/กลับบัญชีจากไฟล์ตลาดออนไลน์ = เขียนสมุดรายวัน (ขาย · ค่าธรรมเนียม · เงินเข้าธนาคาร) ⇒ ต้องมีสิทธิ์เดียวกับ
+  //   "สร้างรายการจากแถว statement" (account.reconcile — ได้ตาม account.finance.manage) นอกเหนือจาก account.import ◂
+  assertAccountCan(auth, "account.reconcile");
   const d = str(f, "date");
   const r = await postImport({ tenantId, systemId }, str(f, "id").slice(0, 40), { date: /^\d{4}-\d{2}-\d{2}$/.test(d) ? new Date(`${d}T12:00:00+07:00`) : null, acknowledge: f.getAll("ack").map(String) }, userId);
   revalidatePath(back);
@@ -223,6 +226,7 @@ export async function voidMarketplaceAction(f: FormData): Promise<void> {
   const back = backOf(f, systemId);
   const { auth, tenantId, userId } = await loadAccountSystem(systemId);
   assertAccountCan(auth, "account.import");
+  assertAccountCan(auth, "account.reconcile"); // audit 1214 รอบ 2 (S-L7) ▸ กลับรายการสมุด = สิทธิ์เดียวกับตอนลง ◂
   const r = await voidImport({ tenantId, systemId }, str(f, "id").slice(0, 40), str(f, "reason"), userId);
   revalidatePath(back);
   go(back, r.ok, r.ok ? "ยกเลิกการนำเข้าแล้ว" : r.reason);

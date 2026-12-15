@@ -1,4 +1,4 @@
-import { requireAccountPage } from "@/lib/modules/account/guard";
+import { requireAccountPageAnySide } from "@/lib/modules/account/guard";
 import { AccountContent } from "@/lib/modules/account/ui";
 import { accountCan } from "@/lib/modules/account/access";
 import { dashHomeVisibility } from "@/lib/modules/account/dashboard-home";
@@ -18,7 +18,7 @@ export default async function AccountHubPage({
 }) {
   const { id } = await params;
   const sp = await searchParams;
-  const { auth, tenantId, systemId } = await requireAccountPage(id, "account.doc.view");
+  const { auth, tenantId, systemId } = await requireAccountPageAnySide(id); // ทะเบียน: "account.doc.view|account.expense.view" (audit 1214 รอบ 2 · A)
   // audit 1214 G8b ▸ ตัวเลขทั้งกิจการ (เงินคงเหลือ · กำไร/ขาดทุน) เฉพาะผู้มีสิทธิ์การเงิน/รายงาน ◂
   const visible = dashHomeVisibility((a) => accountCan(auth, a));
   return <AccountContent systemId={systemId} tenantId={tenantId} searchParams={sp} visible={visible} />;

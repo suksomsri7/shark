@@ -49,7 +49,9 @@ try {
   const accB = await sys.createSystem(tidB, "ACCOUNT", "บัญชี B");
   const issueScopes = scopes.expandBundles(["issue-and-collect"]) as string[];
   const kWrite = await ak.createApiKey({ tenantId: tid }, "C1 write", { scopes: issueScopes, systemId: SYS });
-  const kDanger = await ak.createApiKey({ tenantId: tid }, "C1 danger", { scopes: [...issueScopes, "account.doc.void", "account.doc.approve"], systemId: SYS });
+  // ORACLE-EDIT (audit 1214 รอบ 2 · A): อนุมัติใบสั่งซื้อ (ฝั่งรายจ่าย) ต้องมี account.expense.approve ด้วย — คีย์ "อันตราย" ของชุดนี้ถือคู่ทั้งสองฝั่ง
+  const kDanger = await ak.createApiKey({ tenantId: tid }, "C1 danger", { scopes: [...issueScopes, "account.doc.void", "account.doc.approve", "account.expense.approve"], systemId: SYS });
+  const kDocApproveOnly = await ak.createApiKey({ tenantId: tid }, "C1 doc.approve only", { scopes: [...issueScopes, "account.doc.approve"], systemId: SYS });
   const kRead = await ak.createApiKey({ tenantId: tid }, "C1 read", { scopes: scopes.expandBundles(["read-only"]), systemId: SYS });
   const kB = await ak.createApiKey({ tenantId: tidB }, "C1 B", { scopes: issueScopes, systemId: accB.id });
 
@@ -161,6 +163,8 @@ try {
   chk("C1-W5.2", "issue PO = ส่งอนุมัติ → docNo PO… status AWAITING_APPROVAL", poSubmit.status === 200 && poSubmit.body?.data?.status === "AWAITING_APPROVAL" && /^PO/.test(poSubmit.body?.data?.docNo ?? ""), "AWAITING_APPROVAL", `${poSubmit.status} ${JSON.stringify(poSubmit.body?.data)}`);
   const apprDenied = await call("POST", `/documents/${poId}/approve`, W);
   chk("C1-W5.3", "approve ด้วยคีย์ไม่มี doc.approve → 403 scope_missing", apprDenied.status === 403 && code(apprDenied) === "scope_missing", "403", `${apprDenied.status}`);
+  const apprRevOnly = await call("POST", `/documents/${poId}/approve`, kDocApproveOnly.rawKey);
+  chk("C1-W5.3b", "audit 1214 รอบ 2: approve ใบสั่งซื้อด้วยคีย์ที่มีแค่ doc.approve (ฝั่งรายรับ) → 403 ต้องการ account.expense.approve", apprRevOnly.status === 403 && code(apprRevOnly) === "scope_missing", "403", `${apprRevOnly.status}`);
   const appr = await call("POST", `/documents/${poId}/approve`, D);
   chk("C1-W5.4", "approve ด้วยคีย์มี doc.approve → 200 status APPROVED", appr.status === 200 && appr.body?.data?.status === "APPROVED", "APPROVED", `${appr.status} ${appr.body?.data?.status}`);
   const poConv = await call("POST", `/documents/${poId}/convert`, W, {});

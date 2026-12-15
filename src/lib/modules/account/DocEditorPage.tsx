@@ -18,9 +18,10 @@ import {
   type StepView,
 } from "@/components/account-v2/doc-editor-types";
 import { requireAccountPage } from "./guard";
-import { accountCan } from "./access";
+import { accountCanDoc } from "./access";
 import { listAssetAccounts as listFixedAssetLedgers } from "./asset";
 import { resolveMapping } from "./gl";
+import { docSideAction } from "./doc-side";
 // 🔴 หน้านี้ **ไม่ import prisma** — ทุกการอ่าน DB ผ่านชั้น service/product (fitness F5)
 import {
   docChainMap,
@@ -101,10 +102,12 @@ export async function DocEditorPage({
 }) {
   const def = editorDefOf(docType);
   if (!def) notFound();
-  const { tenantId, auth } = await requireAccountPage(systemId, "account.doc.create");
+  const { tenantId, auth } = await requireAccountPage(systemId, docSideAction("account.doc.create", docType)); // audit 1214 รอบ 2 (A) ▸ ฝั่งจ่าย = account.expense.create ◂
   // audit 1214 H-10 — ปุ่มอนุมัติ/ออกเอกสารของฟอร์มต้องตรงสิทธิ์จริง (approveDocAction = account.doc.issue ·
   //   ใบเสร็จ = + account.payment.record) — ไม่มีสิทธิ์ = ไม่แสดงปุ่ม (ด่านจริงยังอยู่ที่ action)
-  const canIssue = accountCan(auth, "account.doc.issue") && (docType !== "RECEIPT" || accountCan(auth, "account.payment.record"));
+  // รวม m2 ▸ ถามตามฝั่งของเอกสาร (ฝั่งจ่าย = account.expense.issue) ให้ตรงด่าน assertAccountCanDocId ของ approveDocAction ◂
+  const canIssue =
+    accountCanDoc(auth, "account.doc.issue", docType) && (docType !== "RECEIPT" || accountCanDoc(auth, "account.payment.record", docType));
   const base = `/app/sys/${systemId}/account`;
   const listPath = editorListPath(base, docType);
   const adjustMode = isAdjustType(docType);

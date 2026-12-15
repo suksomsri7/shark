@@ -14,7 +14,7 @@ export default async function Page({
 }) {
   const { id } = await params;
   const sp = await searchParams;
-  await requireAccountPage(id, "account.doc.create");
+  await requireAccountPage(id, "account.expense.create");
   const amountSatang = parseAmountQueryToSatang(sp.amount);
   const prefill = sp.contactId || amountSatang != null ? { contactId: sp.contactId, amountSatang } : undefined;
   return <DocEditorPage systemId={id} docType="DEPOSIT_PAYMENT" prefill={prefill} copyFromId={sp.copy} />;

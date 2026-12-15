@@ -4,6 +4,9 @@
 // เงิน Int สตางค์ล้วน · ค่าเสื่อม = $transaction คู่กับ gl.postDepreciation · idempotent ต่อ (assetId, periodKey)
 // double-entry ยืนยันฝั่ง gl (Σdebit == Σcredit)
 
+import { bkkParts, defaultPattern, formatDocNo } from "./doc-numbering"; // audit 1214 รอบ 2 (B) ◂
+import { accountNow } from "./clock";
+import { likeStartsWith } from "@/lib/core/ci-equals";
 import { prisma } from "@/lib/core/db";
 import { safeReason } from "./errors";
 import type { Prisma, AccountAssetStatus } from "@prisma/client";
@@ -358,9 +361,17 @@ export async function registerAsset(ctx: AssetCtx, input: RegisterInput): Promis
   }
 }
 
-async function nextAssetCode(ctx: AssetCtx, db: Db): Promise<string> {
-  const count = await db.accountFixedAsset.count({ where: { systemId: ctx.systemId } });
-  return `FA-${String(count + 1).padStart(4, "0")}`;
+/**
+ * รหัสทะเบียนสินทรัพย์ใหม่ — audit 1214 รอบ 2 (B): รูปแบบเริ่มต้นเดียวของระบบ `FA-{ปี}-{เดือน}-{0000}` (เดือนที่ขึ้นทะเบียน · เวลาไทย)
+ *   เดิม `FA-<จำนวนทั้งเล่ม+1>` (FA-0001) — สินทรัพย์เดิมคงรหัสเดิม (ไม่แตะ) · รหัสใหม่คนละรูปแบบจึงไม่ชนรหัสเก่า (unique systemId+code)
+ *   ลำดับ = เลขสูงสุดของเดือนนั้น + 1 (ไม่ใช่ count — ลบ/ย้ายแล้วไม่ชน)
+ */
+async function nextAssetCode(ctx: AssetCtx, db: Db, at: Date = accountNow()): Promise<string> {
+  const { year, month } = bkkParts(at);
+  const head = `FA-${year}-${month}-`;
+  const rows = await db.accountFixedAsset.findMany({ where: { systemId: ctx.systemId, code: likeStartsWith(head) }, select: { code: true } });
+  const max = rows.reduce((m, r) => Math.max(m, Number(/-(\d+)\s*$/.exec(r.code)?.[1] ?? 0)), 0);
+  return formatDocNo(defaultPattern("FA", "MONTH"), { prefix: "FA", date: at, seq: max + 1 });
 }
 
 // ─────────────────── ค่าเสื่อมรายเดือน (เส้นตรง) ───────────────────
@@ -516,6 +527,9 @@ export async function runDepreciation(
 
 // ─────────────────── ขาย / ตัดจำหน่าย ───────────────────
 
+/** audit 1214 รอบ 2 (C1) — refType ของใบสำคัญขาย/ตัดจำหน่ายสินทรัพย์ (refId = id สินทรัพย์) */
+export const ASSET_DISPOSAL_REF = "AccountFixedAssetDisposal";
+
 export type DisposeInput = {
   assetId: string;
   mode: "SELL" | "WRITE_OFF";
@@ -594,7 +608,10 @@ export async function disposeAsset(ctx: AssetCtx, input: DisposeInput): Promise<
       const memo =
         (input.mode === "SELL" ? "ขายสินทรัพย์ " : "ตัดจำหน่ายสินทรัพย์ ") +
         `${asset.code} ${asset.name}`;
-      const { entryId } = await postManualJV(ctx, { date: input.date, memo, lines }, tx);
+      // audit 1214 รอบ 2 (C1) ▸ ผูกใบสำคัญกับสินทรัพย์ (refType AccountFixedAssetDisposal · refId = สินทรัพย์) — กลับรายการที่สมุด = ถอยการจำหน่ายในทะเบียน
+      //   ในธุรกรรมเดียว (journal-v2 reverseAssetDisposalInTx) · event R<n> = จำหน่ายครั้งที่ n (จำหน่ายใหม่หลังถอยไม่ชนคีย์เดิม) ◂
+      const priorDisposals = await tx.accountJournalEntry.count({ where: { systemId: ctx.systemId, refType: ASSET_DISPOSAL_REF, refId: asset.id, reversalOfId: null } }); // ขากลับไม่นับ
+      const { entryId } = await postManualJV(ctx, { date: input.date, memo, lines, ref: { refType: ASSET_DISPOSAL_REF, refId: asset.id, event: `DISPOSE:R${priorDisposals + 1}` } }, tx);
 
       await tx.accountFixedAsset.update({
         where: { id: asset.id },

@@ -9,7 +9,8 @@
 import { revalidatePath } from "next/cache";
 import { loadAccountSystem } from "@/lib/modules/account/guard";
 import { assertAccountCan, writeAudit } from "@/lib/modules/account/access";
-import { createLedgerV2, updateLedgerV2, setLedgerActive, setMapping } from "@/lib/modules/account/coa";
+import { createLedgerV2, mappingKeyLabel, updateLedgerV2, setLedgerActive, setMapping } from "@/lib/modules/account/coa";
+import { redirect } from "next/navigation";
 import type { SaveLedgerInput, SaveLedgerResult } from "@/lib/modules/account/coa-v2";
 
 export type LedgerFormPayload = SaveLedgerInput & {
@@ -74,13 +75,21 @@ export async function setMappingFormAction(formData: FormData): Promise<void> {
   const { auth, tenantId } = await loadAccountSystem(systemId);
   assertAccountCan(auth, "account.mapping.manage");
   const key = String(formData.get("key") ?? "");
-  await setMapping({ tenantId, systemId }, key, String(formData.get("accountId") ?? ""));
+  const accountId = String(formData.get("accountId") ?? "");
+  const ack = formData.get("ackTypeMismatch") === "1";
+  // audit 1214 รอบ 2 (C5) ▸ ผิดหมวด = ยังไม่บันทึก · กลับไปหน้าเดิมพร้อมคำเตือนและปุ่ม "ยืนยันใช้บัญชีนี้" (ส่ง ackTypeMismatch=1) ◂
+  const res = await setMapping({ tenantId, systemId }, key, accountId, { acknowledgeTypeMismatch: ack, label: mappingKeyLabel(key) });
+  const page = `/app/sys/${systemId}/account/accounts/mapping`;
+  if (!res.ok && res.needsAck) redirect(`${page}?warnKey=${encodeURIComponent(key)}&warnTo=${encodeURIComponent(accountId)}&warn=${encodeURIComponent(res.warning ?? "")}#map-${encodeURIComponent(key)}`);
+  if (!res.ok) redirect(`${page}?err=${encodeURIComponent(res.reason ?? "บันทึกไม่สำเร็จ")}`);
   await writeAudit({
     tenantId,
     actorId: auth.user.id,
     action: "account.mapping.manage",
     targetType: "AccountMapping",
     targetId: key,
+    ...(ack ? { after: { accountId, acknowledgedTypeMismatch: true } } : {}),
   });
-  revalidatePath(`/app/sys/${systemId}/account/accounts/mapping`);
+  revalidatePath(page);
+  redirect(`${page}?saved=${encodeURIComponent(key)}#map-${encodeURIComponent(key)}`);
 }

@@ -384,10 +384,8 @@ function MatrixCard(p: PermissionsPanelProps) {
   const [cells, setCells] = useState<MatrixCells>(active?.cells ?? {});
   const [capBaht, setCapBaht] = useState(capInputValue(active?.capSatang ?? null));
 
-  const viewOnOf = (g: MatrixGroupKey): boolean => {
-    if (g === "revenue" || g === "expense") return cells.revenue?.view === true || cells.expense?.view === true;
-    return cells[g]?.view === true;
-  };
+  // audit 1214 รอบ 2 (A): แถวรายรับ/รายจ่ายมี "ดู" ของตัวเอง (เดิมผูกกัน) — กติกาเดียวกับ resolveCells ฝั่ง server
+  const viewOnOf = (g: MatrixGroupKey): boolean => cells[g]?.view === true;
 
   const toggle = (g: MatrixGroupKey, c: MatrixColKey) => {
     if (readOnly) return;
@@ -399,14 +397,6 @@ function MatrixCard(p: PermissionsPanelProps) {
       const next: MatrixCells = { ...prev, [g]: row };
       // ปิด "ดู" = ปิดทั้งแถว (กติกาเดียวกับ resolveCells ฝั่ง server)
       if (c === "view" && on) next[g] = {};
-      if (c === "view" && on && (g === "revenue" || g === "expense")) {
-        next.revenue = {};
-        next.expense = {};
-      }
-      if (c === "view" && !on && (g === "revenue" || g === "expense")) {
-        next.revenue = { ...(next.revenue ?? {}), view: true };
-        next.expense = { ...(next.expense ?? {}), view: true };
-      }
       return next;
     });
   };

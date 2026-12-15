@@ -10,6 +10,7 @@
 //   3) **วันที่คือ "วันไทย" `YYYY-MM-DD"` · เวลาจริงคือ ISO** — วันที่ออกเอกสาร/ครบกำหนดเป็น "วัน"
 //      ไม่ใช่ instant (ใช้ `dayKeyBkk` ตัวเดียวกับที่หน้าจอใช้ ⇒ ตัวเลขบนจอกับใน API ตรงกันเสมอ)
 
+import { isExpenseDocType } from "../doc-side"; // audit 1214 รอบ 2 (A) ◂
 import { depositSettlementView, type DepositSettlementView } from "../deposit-outcome"; // ACC T3 (A2) ◂
 import { badDebtStatusOf, type BadDebtStatusView } from "../bad-debt-shared"; // ACC T5c ◂
 import type { AccountDocStatus, AccountDocType } from "@prisma/client";
@@ -416,7 +417,10 @@ function trackedView(t: TrackedContactRow) {
  * `queryCount` (ตัวเลขวัดผลภายใน) · `calendar` (ไม่ได้เปิดในเส้นทางนี้) · `series`
  * (มี `GET /dashboard/series` ของตัวเองแล้ว — ไม่ส่งซ้ำให้ payload บวมทุกครั้งที่เปิดหน้า)
  */
-export function dashboardView(s: DashboardSnapshot, vis: { cash: boolean; pnl: boolean } = { cash: true, pnl: true }) {
+export function dashboardView(
+  s: DashboardSnapshot,
+  vis: { cash: boolean; pnl: boolean; receivables?: boolean; payables?: boolean } = { cash: true, pnl: true },
+) {
   // audit 1214 R2 ▸ กติกาเดียวกับหน้าหลัก (dashboard-home dashHomeVisibility): เงินคงเหลือ/เงินอยู่ไหน = account.finance.manage ·
   //   รายได้-ค่าใช้จ่ายจากสมุด (โดนัท · หมวดค่าใช้จ่าย) = account.report.view — ไม่มีสิทธิ์ = ไม่มีคีย์นั้นในผลเลย (ไม่ใช่ 0) + `hidden` บอกว่าซ่อนอะไร ◂
   const hidden = [...(vis.cash ? [] : ["cash"]), ...(vis.pnl ? [] : ["income", "expense"])];
@@ -450,12 +454,45 @@ export function dashboardView(s: DashboardSnapshot, vis: { cash: boolean; pnl: b
     topVendors: s.topVendors.map(topContactView),
     topExpenseCategories: categoryTotalView(s.topExpenseCategories),
   };
+  // audit 1214 รอบ 2 (A) ▸ ฝั่งที่ผู้เรียกดูไม่ได้: เจ้าหนี้ (kpi.payable · overdue.payable · arap.payable · topVendors · เอกสารฝั่งจ่ายใน recent ·
+  //   งานรอฝั่งจ่าย) ต้องมี account.expense.view · ลูกหนี้ (ฝั่งตรงข้าม) ต้องมี account.doc.view — ไม่มี = ไม่มีคีย์นั้น + `hidden` บอก ◂
+  const seeRev = vis.receivables !== false;
+  const seePay = vis.payables !== false;
+  if (!seePay) hidden.push("payable");
+  if (!seeRev) hidden.push("receivable");
   if (hidden.length === 0) return full;
-  const { cash, income, expense, topExpenseCategories, ...rest } = full;
-  const { cashTotalSatang, ...kpi } = full.kpi;
+  const { cash, income, expense, topExpenseCategories, topVendors, topCustomers, ...rest } = full;
+  const { cashTotalSatang, receivable, payable, overdue, ...kpiRest } = full.kpi;
+  const kpi = {
+    ...(seeRev ? { receivable } : {}),
+    ...(seePay ? { payable } : {}),
+    overdue:
+      seeRev && seePay
+        ? overdue
+        : seeRev
+          ? { count: overdue.receivable.count, amountSatang: overdue.receivable.amountSatang, receivable: overdue.receivable }
+          : { count: overdue.payable.count, amountSatang: overdue.payable.amountSatang, payable: overdue.payable },
+    ...kpiRest,
+  };
+  const pending = { ...full.pending };
+  if (!seePay) {
+    delete (pending as Partial<typeof pending>).poAwaitingApproval;
+    delete (pending as Partial<typeof pending>).purchaseTaxAwaiting;
+  }
+  if (!seeRev) {
+    delete (pending as Partial<typeof pending>).quotationAwaitingAccept;
+    delete (pending as Partial<typeof pending>).depositAwaitingDeduct;
+  }
+  const { total: _t, ...pendingCounts } = pending;
+  void _t;
   return {
     ...rest,
     kpi: vis.cash ? { ...kpi, cashTotalSatang } : kpi,
+    arap: { asOf: full.arap.asOf, ...(seeRev ? { receivable: full.arap.receivable } : {}), ...(seePay ? { payable: full.arap.payable } : {}) },
+    pending: seeRev && seePay ? full.pending : { ...pendingCounts, total: Object.values(pendingCounts).reduce((n, v) => n + (typeof v === "number" ? v : 0), 0) },
+    recent: full.recent.filter((r) => (isExpenseDocType(r.type) ? seePay : seeRev)),
+    ...(seeRev ? { topCustomers } : {}),
+    ...(seePay ? { topVendors } : {}),
     ...(vis.cash ? { cash } : {}),
     ...(vis.pnl ? { income, expense, topExpenseCategories } : {}),
     hidden,

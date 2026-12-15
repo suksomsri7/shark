@@ -142,6 +142,12 @@ function emailOf(d: DocRow): string | null {
   const e = (d.contact?.email ?? (typeof snap?.email === "string" ? snap.email : null) ?? "").trim();
   return e || null;
 }
+/** อีเมลนี้เป็นของผู้ติดต่อที่บันทึกไว้ไหม (ข้อมูลผู้ติดต่อปัจจุบัน หรือที่ประทับบนเอกสาร) — ไม่สนตัวพิมพ์ */
+function isStoredRecipient(d: DocRow, email: string): boolean {
+  const snap = (d.contactSnapshot ?? null) as Record<string, unknown> | null;
+  const stored = [d.contact?.email, typeof snap?.email === "string" ? snap.email : null].filter((x): x is string => !!x && !!x.trim()).map((x) => x.trim().toLowerCase());
+  return stored.includes(email.trim().toLowerCase());
+}
 function nameOf(d: DocRow): string {
   const snap = (d.contactSnapshot ?? null) as Record<string, unknown> | null;
   return d.contact?.name ?? (typeof snap?.name === "string" ? snap.name : "") ?? "";
@@ -277,13 +283,21 @@ export type SendInput = {
   actorId: string | null;
   actorType?: "USER" | "API_KEY" | "SYSTEM";
   ruleKey?: string | null;
+  /** audit 1214 รอบ 2 (C9 · S-L3) ▸ ผู้ส่งยืนยันแล้วว่าจะส่งไปอีเมลที่ "ไม่ใช่" อีเมลของผู้ติดต่อ (ช่องยืนยันบนจอ / REST confirmNewRecipient) ◂ */
+  confirmNewRecipient?: boolean;
 };
+
+/**
+ * audit 1214 รอบ 2 (C9 · S-L3) — เพดานการส่งเอกสาร (ก่อนเปิดช่องทางส่งอีเมลจริง): ต่อผู้ส่ง 30 ครั้ง/ชม. · ต่อร้าน 200 ครั้ง/ชม.
+ *   (ระบบส่งเตือนอัตโนมัติ = นับเฉพาะของร้าน) · เกิน = ปฏิเสธพร้อมบอกให้รอ (ไม่มีอะไรถูกบันทึก)
+ */
+export const DOC_SEND_LIMITS = { perUser: { limit: 30, windowMs: 60 * 60_000 }, perTenant: { limit: 200, windowMs: 60 * 60_000 } } as const;
 export type SendRow = { id: string; channel: string; purpose: string; status: string; recipient: string | null; error: string | null; sentAt: Date | null; openedAt: Date | null; ruleKey: string | null; transport: string | null; createdAt: Date };
 
 const EMAIL_RE = /^[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>"]+$/;
 
 /** ส่งเอกสาร/เตือนชำระ 1 ครั้ง — สร้างแถวก่อนส่ง (QUEUED) แล้วอัปเดตผล · ไม่ throw (คืนเหตุผลไทย) */
-export async function sendDocToCustomer(ctx: Ctx, docId: string, input: SendInput, origin: string): Promise<{ ok: true; send: SendRow } | { ok: false; reason: string; send?: SendRow }> {
+export async function sendDocToCustomer(ctx: Ctx, docId: string, input: SendInput, origin: string): Promise<{ ok: true; send: SendRow } | { ok: false; reason: string; send?: SendRow; needsRecipientConfirm?: boolean }> {
   const d = await docOf(ctx, docId);
   if (!d) return { ok: false, reason: "ไม่พบเอกสาร" };
   const block = sendBlockReason(d, input.purpose);
@@ -296,10 +310,22 @@ export async function sendDocToCustomer(ctx: Ctx, docId: string, input: SendInpu
     recipient = (input.to ?? "").trim() || emailOf(d);
     if (!recipient) return { ok: false, reason: "ผู้ติดต่อยังไม่มีอีเมล — เพิ่มอีเมลในข้อมูลผู้ติดต่อก่อน" };
     if (!EMAIL_RE.test(recipient) || recipient.length > 200) return { ok: false, reason: "อีเมลปลายทางไม่ถูกต้อง" };
+    // audit 1214 รอบ 2 (C9 · S-L3) ▸ ผู้รับ = อีเมลที่เก็บไว้ของผู้ติดต่อ · อีเมลอื่นต้องยืนยันชัดเจน (กันส่งเอกสารการเงินไปที่อยู่ที่พิมพ์ผิด/ไม่รู้จัก) ◂
+    if (!isStoredRecipient(d, recipient) && !input.confirmNewRecipient) {
+      return { ok: false, reason: `${recipient} ไม่ใช่อีเมลที่บันทึกไว้ของผู้ติดต่อนี้ — ติ๊กยืนยันว่าจะส่งไปที่อยู่นี้ก่อน (หรือเพิ่มอีเมลในข้อมูลผู้ติดต่อ)`, needsRecipientConfirm: true };
+    }
   } else {
     if (!d.contact?.partyId) return { ok: false, reason: "ผู้ติดต่อนี้ยังไม่ได้เชื่อมกับลูกค้าในระบบสมาชิก/แชท จึงไม่รู้บัญชีไลน์" };
     if (!(await shopHasChat(ctx.tenantId))) return { ok: false, reason: "ร้านยังไม่ได้เชื่อม LINE OA (ระบบแชท)" };
     recipient = nameOf(d) || "LINE";
+  }
+  // audit 1214 รอบ 2 (C9 · S-L3) ▸ เพดานต่อผู้ส่ง/ต่อร้าน — ตรวจก่อนสร้างแถว/ส่ง (ไม่ผ่าน = ไม่มีอะไรถูกบันทึก) ◂
+  const { checkRateLimitDb } = await import("@/lib/core/rate-limit-db");
+  const tenantRl = await checkRateLimitDb(`docsend:t:${ctx.tenantId}`, DOC_SEND_LIMITS.perTenant);
+  if (!tenantRl.ok) return { ok: false, reason: `ร้านนี้ส่งเอกสารครบเพดาน ${DOC_SEND_LIMITS.perTenant.limit} ครั้งต่อชั่วโมงแล้ว — ลองใหม่ในอีก ${Math.ceil((tenantRl.retryAfterSec ?? 60) / 60)} นาที` };
+  if (input.actorId) {
+    const userRl = await checkRateLimitDb(`docsend:u:${ctx.tenantId}:${input.actorId}`, DOC_SEND_LIMITS.perUser);
+    if (!userRl.ok) return { ok: false, reason: `คุณส่งเอกสารครบเพดาน ${DOC_SEND_LIMITS.perUser.limit} ครั้งต่อชั่วโมงแล้ว — ลองใหม่ในอีก ${Math.ceil((userRl.retryAfterSec ?? 60) / 60)} นาที` };
   }
   const mail = docMailTransport();
   const line = docLineTransport();

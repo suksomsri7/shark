@@ -12,7 +12,7 @@ export default async function Page({
 }) {
   const { id, docId } = await params;
   const sp = await searchParams;
-  await requireAccountPage(id, "account.doc.view");
+  await requireAccountPage(id, "account.expense.view");
   return (
     <>
       {/* ACC T6.10 ▸ ไฟล์รายการโอนจากใบลูกที่ยังค้างของใบรวมจ่ายนี้ (ระบบไม่ส่งไปธนาคาร) ◂ */}

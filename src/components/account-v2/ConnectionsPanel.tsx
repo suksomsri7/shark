@@ -37,6 +37,8 @@ export type ApiKeyRow = {
   expiresLabel: string;
   /** "ยังไม่เคยใช้" หรือวันที่ไทยที่ format แล้ว */
   lastUsedLabel: string;
+  /** audit 1214 รอบ 2 (C6) ▸ คีย์กว้างกว่าสิทธิ์ปัจจุบันของผู้ออก (ใช้ไม่ได้ทุกคำขอ) — เหตุผลไทย · ไม่มี = ใช้ได้ ◂ */
+  widerThanCreator?: string | null;
 };
 export type WebhookRow = { id: string; url: string; active: boolean; events: string[]; secret: string };
 export type DeliveryRow = { id: string; url: string; event: string; status: string; at: string };
@@ -503,6 +505,11 @@ function ApiSection(p: ConnectionsPanelProps) {
                 <div className="truncate font-medium">{k.name}</div>
                 <div className={`truncate font-mono text-xs ${helpCls}`}>ตัวขึ้นต้น {k.prefix}…</div>
               </div>
+              {k.widerThanCreator && !k.revoked && (
+                <div role="alert" className="w-full rounded-md border border-[color:var(--color-danger)] px-2 py-1 text-xs text-[color:var(--color-danger)] sm:order-last" data-testid={`api-key-row-wider-${k.id}`}>
+                  ใช้ไม่ได้ — {k.widerThanCreator}
+                </div>
+              )}
               <div className="sm:w-44 sm:shrink-0">
                 <div className={`sm:hidden ${helpCls}`}>ขอบเขต</div>
                 <div data-testid={`api-key-row-bundle-${k.id}`}>{bundleLabelForScopes(k.scopes)}</div>

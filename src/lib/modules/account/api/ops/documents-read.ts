@@ -23,6 +23,8 @@ import { loadBookLegal } from "../../legal-values";
 import { accountNow } from "../../clock";
 import { issueLegalWarnings, saleWithoutVatWarnings } from "../../legal-gate"; // ACC T2.1 ◂
 import { sideOf } from "../../doc-editor-config";
+import { docSideAction, EXPENSE_VIEW, viewableDocTypes } from "../../doc-side"; // audit 1214 รอบ 2 (A) ◂
+import { sideDenied } from "../side-guard";
 import { ERR } from "../../errors";
 import { LIST_TABS, tabToFilter } from "../../list-tabs";
 import { listDocumentAttachmentFiles } from "../../attachment";
@@ -136,7 +138,11 @@ const documentsList = defineOp({
   test: "B1-D2.1",
   async handler({ actor, input }) {
     const { tenantId, systemId } = actor;
-    const types = splitTypes(input.type);
+    // audit 1214 รอบ 2 (A) ▸ ชนิดที่ผู้เรียกดูได้: ขอชนิดฝั่งจ่ายโดยไม่มี account.expense.view = 403 · ไม่ระบุชนิด = เฉพาะฝั่งที่ดูได้ ◂
+    const viewable = viewableDocTypes((a) => actorCan(actor, a), Object.values(AccountDocType));
+    const asked = splitTypes(input.type);
+    if (viewable && asked.some((t) => !viewable.includes(t))) throw sideDenied(actor, EXPENSE_VIEW);
+    const types = asked.length === 0 && viewable ? viewable : asked;
     const single = types.length === 1 ? types[0]! : undefined;
     const tab = single && input.tab ? tabToFilter(single, input.tab) : undefined;
     const filters = { q: input.q, contactId: input.contactId, from: input.from, to: input.to };
@@ -306,7 +312,8 @@ const recurringList = defineOp({
   label: "เอกสารประจำ (กฎทั้งหมด)",
   test: "B1-D6.1",
   async handler({ actor }) {
-    const rows = await listRecurringRules(actor.tenantId, actor.systemId);
+    // audit 1214 รอบ 2 (A) ▸ กฎของฝั่งที่ผู้เรียกดูไม่ได้ไม่อยู่ในผล ◂
+    const rows = (await listRecurringRules(actor.tenantId, actor.systemId)).filter((r) => actorCan(actor, docSideAction("account.doc.view", r.docType)));
     return rows.map((r) => ({
       id: r.id,
       name: r.name,
@@ -351,7 +358,8 @@ const recurringRuns = defineOp({
   async handler({ actor, params }) {
     const { tenantId, systemId } = actor;
     const id = params.id ?? "";
-    if (!(await getRecurringRule(tenantId, systemId, id))) throw new Error(ERR.RECURRING_RULE_NOT_FOUND);
+    const rule = await getRecurringRule(tenantId, systemId, id);
+    if (!rule || !actorCan(actor, docSideAction("account.doc.view", rule.docType))) throw new Error(ERR.RECURRING_RULE_NOT_FOUND); // audit 1214 รอบ 2 (A) ◂
     const runs = await listRecurringRuns(tenantId, systemId, id);
     return runs.map((r) => ({
       id: r.id,
@@ -457,6 +465,7 @@ const overviewGet = defineOp({
   input: overviewInput,
   test: "B1-D1.9",
   async handler({ actor, input }) {
+    if (input.side === "expense" && !actorCan(actor, EXPENSE_VIEW)) throw sideDenied(actor, EXPENSE_VIEW); // audit 1214 รอบ 2 (A) ◂
     const data = await loadOverview(
       { tenantId: actor.tenantId, systemId: actor.systemId },
       input.side,

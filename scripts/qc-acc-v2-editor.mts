@@ -286,7 +286,8 @@ for (const a of ACTIONS) {
   const i = actionsSrc.indexOf(`export async function ${a}(`);
   const body = i < 0 ? "" : actionsSrc.slice(i, actionsSrc.indexOf("\nexport ", i + 10) < 0 ? undefined : actionsSrc.indexOf("\nexport ", i + 10));
   assert(`E4 ${a} เรียก loadAccountSystem (ผูก tenant + ชนิดระบบ)`, body.includes("loadAccountSystem("), i < 0 ? "ไม่พบ action" : "ไม่เจอในตัว action");
-  assert(`E4 ${a} เรียก assertAccountCan (ไม่พึ่ง 'หน้าไม่โชว์ปุ่ม')`, body.includes("assertAccountCan("), i < 0 ? "ไม่พบ action" : "ไม่เจอในตัว action");
+  // ORACLE-EDIT (audit 1214 รอบ 2 · A): ด่านตามฝั่งของเอกสาร (assertAccountCanDoc/DocId/AttachmentId/CreateAnySide) นับเป็นด่านสิทธิ์
+  assert(`E4 ${a} เรียก assertAccountCan (ไม่พึ่ง 'หน้าไม่โชว์ปุ่ม')`, /assertAccountCan(Doc|DocId|AttachmentId|CreateAnySide)?\(/.test(body), i < 0 ? "ไม่พบ action" : "ไม่เจอในตัว action");
 }
 assert("E4 ไฟล์ action ไม่ import prisma ตรง ๆ (ต้องผ่าน service — fitness F5)", !/from "@\/lib\/core\/db"/.test(actionsSrc));
 // ตัดที่หัวข้อ section ถัดไป — ไม่ใช่ที่ approveDocAction เพราะ JSDoc ของ approve พูดถึง issueDocument (จะ false positive)

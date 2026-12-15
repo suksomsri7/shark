@@ -20,6 +20,7 @@ import {
 import { pendingExternalProposals } from "@/lib/modules/account/mcp-pending"; // ACC T6.12 ◂
 import { McpCard } from "@/components/account-v2/McpCard"; // ACC T6.12 ◂
 import { listApiKeys } from "@/lib/api-keys/service";
+import { accountKeysWiderThanCreator } from "@/lib/modules/account/access";
 import { ACCOUNT_SCOPE_KEYS } from "@/lib/api-keys/scopes"; // CRM C5.5-fix8 r2 ◂
 import { listDeliveries, listEndpoints } from "@/lib/webhooks/service";
 import { WEBHOOK_EVENTS, webhookEventLabel } from "@/lib/webhooks/labels";
@@ -85,6 +86,8 @@ export default async function AccountConnectionsSettingsPage({
   // CRM C5.5-fix8 r2 ▸ (RV-5 · Q2) กติกาเดียวกับ accountManagedKey: ผูกระบบบัญชี และทุกสิทธิ์อยู่ใน ACCOUNT_SCOPE_KEYS — คีย์กลางของร้าน
   //   (ไม่ผูกระบบ) และคีย์ที่ถือสิทธิ์ของระบบอื่นไม่แสดงที่นี่แล้ว (ปุ่มหมุน/เพิกถอนจะถูกปฏิเสธอยู่ดี) ◂
   const keys = keysAll.filter((k) => !!k.systemId && accountSystemIds.has(k.systemId) && k.scopes.every((sc) => ACCOUNT_SCOPE_KEYS.includes(sc)));
+  // audit 1214 รอบ 2 (C6) ▸ ป้าย "ใช้ไม่ได้" ของคีย์ที่กว้างกว่าสิทธิ์ปัจจุบันของผู้ออก (ด่านเดียวกับ REST ทุกคำขอ) ◂
+  const widerKeys = sub === "api" && keys.length ? await accountKeysWiderThanCreator(tenantId, keys) : new Map<string, string>();
 
   // ป้ายชื่อสมุดบัญชีต่อคีย์ (WO A2) — คีย์ของทั้ง tenant อาจผูกสมุดอื่นนอกจากเล่มนี้ด้วย
   const otherSystemIds = Array.from(
@@ -123,6 +126,7 @@ export default async function AccountConnectionsSettingsPage({
         systemLabel: k.systemId ? (systemNameById.get(k.systemId) ?? "สมุดอื่น") : "ทั้งร้าน",
         expiresLabel: k.expiresAt ? formatDateTh(k.expiresAt) : "ไม่หมดอายุ",
         lastUsedLabel: k.lastUsedAt ? formatDateTh(k.lastUsedAt) : "ยังไม่เคยใช้",
+        widerThanCreator: widerKeys.get(k.id) ?? null,
       }))}
       webhooks={endpoints.map((e) => ({
         id: e.id,

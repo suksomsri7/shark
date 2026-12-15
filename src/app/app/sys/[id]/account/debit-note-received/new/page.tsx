@@ -33,7 +33,7 @@ export default async function Page({
 }) {
   const { id } = await params;
   const sp = await searchParams;
-  const { tenantId, systemId } = await requireAccountPage(id, "account.doc.create");
+  const { tenantId, systemId } = await requireAccountPage(id, "account.expense.create");
 
   const showStep1 = !sp.ref && !sp.noref;
   if (showStep1) {

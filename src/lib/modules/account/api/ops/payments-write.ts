@@ -17,6 +17,7 @@
 //      ⇒ retry ที่มาหลังแถวกันซ้ำหมดอายุ ยังไม่สร้างเงินซ้ำ เพราะชั้นบริการยังจำได้
 //   4) เงินเป็นสตางค์จำนวนเต็ม · วันที่เป็น `YYYY-MM-DD` (วันไทย) · body ทุกตัว `.strict()`
 
+import { assertActorDocSide } from "../side-guard";
 import { ackField } from "../ack-field";
 import { createHash } from "node:crypto";
 import type { AccountDocType } from "@prisma/client";
@@ -496,6 +497,7 @@ const documentsGroupCandidates = defineOp({
   input: candidatesInput,
   test: "C2-P7.1",
   async handler({ actor, input }) {
+    assertActorDocSide(actor, "account.doc.view", input.type); // audit 1214 รอบ 2 (A) ▸ ใบรวมจ่าย = ฝั่งรายจ่าย ◂
     const rows = await listGroupCandidates(
       actor.tenantId,
       actor.systemId,

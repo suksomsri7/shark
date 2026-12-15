@@ -20,7 +20,7 @@ import { toMemberActor } from "@/lib/modules/member/access";
 // CRM uiVersion gate ▸ ตัวอ่าน settings.crm แบบบริสุทธิ์ (แปลงค่าจาก JSON · ค่าเริ่มต้น uiVersion 1) ◂
 import { crmCan, parseCrmSettings } from "@/lib/modules/crm";
 // เมนูของระบบแชทซ่อนตามสิทธิ์จริง — ใช้ทะเบียน/ตัวช่วยชุดเดียวกับด่านของโมดูล (ไม่พิมพ์คีย์ซ้ำ)
-import { evaluate } from "@/lib/core/rbac";
+import { canReadInventory, evaluate } from "@/lib/core/rbac";
 import { membershipOf, CHAT_READ_ACTION } from "@/lib/modules/chat/guard";
 // POS P1.3 B2.1 ▸ ตัวอ่านธงหน้าขายใหม่ (บริสุทธิ์ · ตัวเดียวกับ register/page.tsx) ◂
 import { posRegisterV2On } from "@/lib/modules/pos/register-shared";
@@ -357,6 +357,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     ...(hrLinkedSystem ? [{ key: "me-hr", href: "/app/me/hr", icon: "🙋", label: "ของฉัน" }] : []), // HR H2.10 ▸ หน้าบริการตัวเองของพนักงาน (เฉพาะบัญชีที่ผูก) ◂
     ...navSystems(units, appSystems, {
       chatRead: evaluate(membershipOf(auth), { module: "chat", action: CHAT_READ_ACTION }),
+      inventoryRead: canReadInventory(membershipOf(auth)), // audit 1214 รอบ 2 (D2) ▸ คลังที่อ่านไม่ได้ (หน้า 404) ไม่ขึ้นเมนู ◂
     }).map((n) => {
       const children =
         n.kind === "unit"

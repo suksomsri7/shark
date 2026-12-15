@@ -401,8 +401,8 @@ console.log("\nP10 หน้าหลักตามสิทธิ์ผู้�
   assert("P10.0 dashboard-home export dashHomeVisibility", typeof vis === "function");
   if (typeof vis === "function") {
     const salesKeys = new Set(["account.doc.view", "account.doc.create", "account.contact.manage", "account.product.manage"]); // บทบาท "พนักงานขาย" ของ seed (cellsToPermissionKeys)
-    eq("P10.1 พนักงานขาย: ไม่เห็นเงินคงเหลือ · กราฟ/กำไร · โดนัทรายได้/ค่าใช้จ่าย", vis((a) => salesKeys.has(a)), { docs: true, cash: false, pnl: false });
-    eq("P10.2 ผู้มีสิทธิ์การเงิน+รายงาน: เห็นครบ", vis(() => true), { docs: true, cash: true, pnl: true });
+    eq("P10.1 พนักงานขาย: ไม่เห็นเงินคงเหลือ · กราฟ/กำไร · โดนัทรายได้/ค่าใช้จ่าย", vis((a) => salesKeys.has(a)), { docs: true, cash: false, pnl: false, receivables: true, payables: false }); // ORACLE-EDIT (รอบ 2 · A): + ฝั่งลูกหนี้/เจ้าหนี้
+    eq("P10.2 ผู้มีสิทธิ์การเงิน+รายงาน: เห็นครบ", vis(() => true), { docs: true, cash: true, pnl: true, receivables: true, payables: true }); // ORACLE-EDIT (รอบ 2 · A)
   }
   const pageSrc = (await import("node:fs")).readFileSync("src/app/app/sys/[id]/account/page.tsx", "utf8");
   const uiSrc = (await import("node:fs")).readFileSync("src/lib/modules/account/ui.tsx", "utf8");

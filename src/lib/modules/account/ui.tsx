@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { requireTenant } from "@/lib/core/context";
 import { accountCan } from "./access";
+import { isExpenseDocType } from "./doc-side"; // audit 1214 รอบ 2 (A) ◂
 import { canOpenAccountHref, allowedAccountHref, filterCreateMenu } from "./nav-access";
 import { DailyDigestCard } from "@/components/account-v2/DailyDigestCard"; // ACC T7.5 ◂
 import type { AccountDocStatus } from "@prisma/client";
@@ -79,7 +80,7 @@ export async function AccountContent({
   tenantId: string;
   searchParams: Record<string, string | string[] | undefined>;
   /** audit 1214 G8b ▸ การ์ดที่สิทธิ์ของผู้ดูครอบ (dashboard-home dashHomeVisibility) */
-  visible?: { docs: boolean; cash: boolean; pnl: boolean };
+  visible?: { docs: boolean; cash: boolean; pnl: boolean; receivables?: boolean; payables?: boolean };
 }) {
   const base = `/app/sys/${systemId}/account`;
   // U15/G8: ลิงก์บนหน้าหลักที่ผู้ใช้เปิดไม่ได้ (หน้า 404 ตามสิทธิ์) ไม่แสดง — ใช้ทะเบียนสิทธิ์เดียวกับด่านหน้า
@@ -101,7 +102,18 @@ export async function AccountContent({
   const chartPoints = home.params.chartPeriod === "quarter" ? monthsToQuarters(s.series.months) : monthPoints;
   const currentQuery = searchParams;
 
-  const arap = home.params.side === "payable" ? s.arap.payable : s.arap.receivable;
+  // audit 1214 รอบ 2 (A) ▸ ฝั่งที่ผู้ดูดูไม่ได้ไม่ถูกเรนเดอร์ (ลูกหนี้ = doc.view · เจ้าหนี้ = expense.view) ◂
+  const seeRev = visible.receivables !== false;
+  const seePay = visible.payables !== false;
+  const arapSide: "receivable" | "payable" = !seeRev ? "payable" : !seePay ? "receivable" : home.params.side === "payable" ? "payable" : "receivable";
+  const arap = arapSide === "payable" ? s.arap.payable : s.arap.receivable;
+  const overdueTile =
+    seeRev && seePay
+      ? { amount: s.kpi.overdue.amount, count: s.kpi.overdue.count }
+      : seeRev
+        ? { amount: s.arap.receivable.overdueAmount, count: s.arap.receivable.overdueCount }
+        : { amount: s.arap.payable.overdueAmount, count: s.arap.payable.overdueCount };
+  const recentRowsSeen = s.recent.filter((r) => (isExpenseDocType(r.docType) ? seePay : seeRev));
   const agingRows: { key: keyof typeof arap.aging; label: string; danger?: boolean }[] = [
     { key: "notDueSatang", label: "ยังไม่ครบกำหนด" },
     { key: "d1_30Satang", label: "1–30 วัน" },
@@ -140,12 +152,15 @@ export async function AccountContent({
     { key: "purchaseTaxAwaiting", label: "ใบกำกับภาษีซื้อรอรับจากผู้ขาย", icon: "file", href: `${base}/asset-buy?docType=PURCHASE_TAX_INVOICE&tab=awaiting_receive` },
     { key: "recurringDraftsAwaiting", label: "เอกสารประจำรอตรวจ", icon: "clock", href: `${base}/recurring` },
   ] as const;
+  // งานที่เปิดหน้าปลายทางไม่ได้ (เช่น ใบสั่งซื้อรออนุมัติของผู้ไม่มีสิทธิ์ฝั่งจ่าย) ไม่แสดง และไม่นับในป้ายจำนวน
+  const pendingSeen = pendingRows.filter((r) => s.pending[r.key] > 0 && can(r.href));
 
   const financeMax = s.cash.accounts.map((a) => Math.max(a.balance, 1));
   const financeMeterTotal = s.cash.accounts.reduce((sum, a) => sum + a.balance, 0) || 1;
   const financeGrays = ["#0a0a0a", "#737373", "#a3a3a3", "#d4d4d4"];
 
-  const docTypeOptions = issuableDocTypes(base, home.vatRegistered);
+  const docTypeOptions = issuableDocTypes(base, home.vatRegistered).filter((o) => (isExpenseDocType(o.value) ? seePay : seeRev));
+  const issuedSeen = isExpenseDocType(home.params.issuedDocType) ? seePay : seeRev;
   const yearOptions = Array.from({ length: 3 }, (_, i) => s.year - 1 + i).map((y) => ({ value: String(y), label: `ปี ${y}` }));
   const monthOptions = (yearBase: number) =>
     Array.from({ length: 24 }, (_, i) => {
@@ -205,9 +220,9 @@ export async function AccountContent({
 
       {/* ── KPI 4 การ์ด (§4 ข้อ 2) ── */}
       <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
-        <KpiCard testId="kpi-receivable" icon="in" label="ค้างรับ (ลูกหนี้)" amount={s.kpi.receivable.amount} sub={`${s.kpi.receivable.count} ใบ`} />
-        <KpiCard testId="kpi-payable" icon="out" label="ค้างจ่าย (เจ้าหนี้)" amount={s.kpi.payable.amount} sub={`${s.kpi.payable.count} ใบ`} />
-        <KpiCard testId="kpi-overdue" icon="warn" label="พ้นกำหนดชำระ" amount={s.kpi.overdue.amount} sub={`${s.kpi.overdue.count} ใบ`} danger />
+        {seeRev && <KpiCard testId="kpi-receivable" icon="in" label="ค้างรับ (ลูกหนี้)" amount={s.kpi.receivable.amount} sub={`${s.kpi.receivable.count} ใบ`} />}
+        {seePay && <KpiCard testId="kpi-payable" icon="out" label="ค้างจ่าย (เจ้าหนี้)" amount={s.kpi.payable.amount} sub={`${s.kpi.payable.count} ใบ`} />}
+        <KpiCard testId="kpi-overdue" icon="warn" label="พ้นกำหนดชำระ" amount={overdueTile.amount} sub={`${overdueTile.count} ใบ`} danger />
         {visible.cash && <KpiCard testId="kpi-cash" icon="wallet" label="เงินคงเหลือรวม" amount={s.kpi.cashTotal} sub={`${s.cash.accounts.length} บัญชีเงิน`} />}
       </div>
 
@@ -275,10 +290,10 @@ export async function AccountContent({
               <DashSegToggle
                 ariaLabel="ลูกหนี้หรือเจ้าหนี้"
                 testIdPrefix="arap-side"
-                current={home.params.side}
+                current={arapSide}
                 options={[
-                  { value: "receivable", label: "ลูกหนี้", href: buildUrl(base, currentQuery, { side: undefined }) },
-                  { value: "payable", label: "เจ้าหนี้", href: buildUrl(base, currentQuery, { side: "payable" }) },
+                  ...(seeRev ? [{ value: "receivable", label: "ลูกหนี้", href: buildUrl(base, currentQuery, { side: undefined }) }] : []),
+                  ...(seePay ? [{ value: "payable", label: "เจ้าหนี้", href: buildUrl(base, currentQuery, { side: "payable" }) }] : []),
                 ]}
               />
             </div>
@@ -287,7 +302,7 @@ export async function AccountContent({
           <div className="flex flex-col gap-3 px-5 pb-5">
             <div className="grid grid-cols-3 gap-3 text-sm">
               <StatBlock label="ใบรอชำระ" value={null} display={`${arap.count} ใบ`} />
-              <StatBlock label={home.params.side === "payable" ? "ยอดค้างจ่าย" : "ยอดค้างรับ"} value={arap.amount} />
+              <StatBlock label={arapSide === "payable" ? "ยอดค้างจ่าย" : "ยอดค้างรับ"} value={arap.amount} />
               <StatBlock label="พ้นกำหนด" value={arap.overdueAmount} danger note={`${arap.overdueCount} ใบ`} />
             </div>
             <div className="hr border-t" />
@@ -430,6 +445,7 @@ export async function AccountContent({
       </div>
 
       {/* ── เอกสารที่ออก (§4 ข้อ 6) ── */}
+      {issuedSeen && (
       <details open data-dash-collapsible="1" className="group card flex flex-col gap-0 p-0" data-testid="dash-block-issued">
         <summary className="flex cursor-pointer list-none items-start gap-2 px-5 py-4">
           <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
@@ -453,6 +469,7 @@ export async function AccountContent({
           ))}
         </div>
       </details>
+      )}
 
       {/* ── งานที่รอคุณ + เอกสารล่าสุด (§4 ข้อ 7) ── */}
       <div className="flex flex-col gap-4 lg:flex-row lg:items-start">
@@ -460,14 +477,13 @@ export async function AccountContent({
           <summary className="flex cursor-pointer list-none items-center gap-2 px-5 py-4">
             <h2 className="text-sm font-medium">งานที่รอคุณ</h2>
             <span className="flex h-5 min-w-5 items-center justify-center rounded-full px-1.5 text-xs" style={{ background: "var(--color-ink)", color: "var(--color-surface)" }}>
-              {s.pending.total}
+              {pendingSeen.reduce((n, r) => n + s.pending[r.key], 0)}
             </span>
             <span className="flex-1" />
             <span aria-hidden className="text-[color:var(--color-muted)] transition-transform group-open:rotate-180">▾</span>
           </summary>
           <div className="flex flex-col gap-1 px-5 pb-5" data-testid="pending-tasks">
-            {pendingRows
-              .filter((r) => s.pending[r.key] > 0 && can(r.href))
+            {pendingSeen
               .map((r) => (
                 <Link key={r.key} href={r.href} className="flex items-center gap-2 rounded-lg px-1.5 py-1.5 text-sm hover:bg-[color:var(--color-surface-2)]" data-testid={`pending-row-${r.key}`}>
                   <AccountIcon
@@ -486,7 +502,7 @@ export async function AccountContent({
                   <span aria-hidden className="text-[color:var(--color-muted)]">›</span>
                 </Link>
               ))}
-            {s.pending.total === 0 && <p className="px-1.5 py-2 text-sm text-[color:var(--color-muted)]">ไม่มีงานค้างตอนนี้</p>}
+            {pendingSeen.length === 0 && <p className="px-1.5 py-2 text-sm text-[color:var(--color-muted)]">ไม่มีงานค้างตอนนี้</p>}
           </div>
         </details>
 
@@ -514,7 +530,7 @@ export async function AccountContent({
                 </tr>
               </thead>
               <tbody>
-                {s.recent.map((r) => {
+                {recentRowsSeen.map((r) => {
                   const overdue = isOverdue({
                     status: r.status,
                     dueDate: r.dueDate ? new Date(r.dueDate) : null,
@@ -542,7 +558,7 @@ export async function AccountContent({
             </table>
             {/* มือถือ: การ์ดแถว (f11) */}
             <div className="flex flex-col gap-2 sm:hidden">
-              {s.recent.map((r) => {
+              {recentRowsSeen.map((r) => {
                 const overdue = isOverdue({ status: r.status, dueDate: r.dueDate ? new Date(r.dueDate) : null, validUntil: r.validUntil ? new Date(r.validUntil) : null });
                 return (
                   <MaybeLink key={r.id} block href={dh(r.docType, r.id)} className="flex flex-col gap-0.5 rounded-lg border px-3 py-2 text-sm" data-testid={`recent-card-${r.id}`}>
@@ -558,7 +574,7 @@ export async function AccountContent({
                 );
               })}
             </div>
-            {s.recent.length === 0 && <p className="py-4 text-sm text-[color:var(--color-muted)]">ยังไม่มีเอกสาร</p>}
+            {recentRowsSeen.length === 0 && <p className="py-4 text-sm text-[color:var(--color-muted)]">ยังไม่มีเอกสาร</p>}
           </div>
         </details>
       </div>

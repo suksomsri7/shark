@@ -316,3 +316,13 @@ export type RecurringRulePayload = {
 };
 
 export type SaveRuleResult = { ok: true; id: string } | { ok: false; reason: string };
+
+/**
+ * audit 1214 รอบ 2 (C10 · G9) — กฎนี้ "ถึงรอบสร้าง" แล้วหรือยัง: รอบถัดไป − สร้างล่วงหน้า n วัน ≤ ตอนนี้
+ *   ตัวเดียวทั้งหน้ารายการ (ปุ่ม "สร้างรอบตอนนี้") และตัวรัน (runRecurringRules) · `now` = นาฬิกาบัญชี (accountNow) ของฝั่ง server เสมอ
+ *   (เดิมหน้าใช้ Date.now() และไม่หัก leadDays ⇒ ปุ่มเปิด/ปิดไม่ตรงกับที่ตัวรันทำจริง)
+ */
+export function recurringRuleDue(rule: { nextRunAt: Date | string; leadDays: number }, now: Date): boolean {
+  const next = new Date(rule.nextRunAt).getTime();
+  return next - Math.max(0, rule.leadDays) * 86_400_000 <= now.getTime();
+}

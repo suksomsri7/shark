@@ -13,6 +13,7 @@ import { ciContains, ciEquals } from "@/lib/core/ci-equals"; // CRM C5.5-fix4 �
 import { safeReason } from "./errors";
 import { vatRateBpAt } from "./legal-values";
 import { accountNow } from "./clock";
+import { defaultPattern, formatDocNo } from "./doc-numbering"; // audit 1214 รอบ 2 (B) ◂
 import type {
   AccountDocType,
   AccountProductType,
@@ -695,8 +696,9 @@ async function nextGoodsDocNo(
     create: { tenantId, systemId, docType, prefix, periodKey, lastNo: 1 },
     update: { lastNo: { increment: 1 } },
   });
-  // §8.4 / ภาพ g12: "PRR-202609-0004"
-  return `${prefix}-${year}${month}-${String(seq.lastNo).padStart(4, "0")}`;
+  // §8.4 / ภาพ g12 เดิม "PRR-202609-0004" → audit 1214 รอบ 2 (B): รูปแบบเริ่มต้นเดียวของระบบ "PRR-2026-09-0004"
+  //   (defaultPattern MONTH ตัวเดียวกับเอกสารทุกชนิด · ตัวนับงวดเดิมใช้ต่อ ⇒ เลขเดิมไม่เปลี่ยน ใบถัดไปไม่ซ้ำ) ◂
+  return formatDocNo(defaultPattern(prefix, "MONTH"), { prefix, date, seq: seq.lastNo });
 }
 
 // ─────────────────── เบิก/คืนสินค้า (GOODS_ISSUE / GOODS_ISSUE_RETURN) ───────────────────

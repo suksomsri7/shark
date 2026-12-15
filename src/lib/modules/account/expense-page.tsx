@@ -29,7 +29,7 @@ import {
 import ExpenseEditor from "./ExpenseEditor";
 import { canCreateDirect, editorDetailPath, editorEditPath, editorNewPath, isAdjustType } from "./doc-editor-config";
 import { isGroupDocType } from "./group";
-import { accountCan } from "./access";
+import { accountCan, accountCanDoc } from "./access";
 import type { AccountPermFlags } from "./guard";
 import { issueExpenseDocAction, voidExpenseDocAction, submitApprovalAction, approvePOAction, convertPOAction } from "./expense-actions";
 import { cancelDraftFormAction } from "./undo-stack";
@@ -184,10 +184,11 @@ export async function ExpenseListPage(props: {
   const { tenantId, auth } = await loadAccountSystem(systemId);
   const perm: AccountPermFlags = {
     recordPayment: accountCan(auth, "account.payment.record"),
-    approve: accountCan(auth, "account.doc.approve"),
+    // audit 1214 รอบ 2 (A) ▸ หน้ารายการฝั่งจ่าย = ธงของฝั่งรายจ่าย (account.expense.*) ◂
+    approve: accountCanDoc(auth, "account.doc.approve", docType),
     void: accountCan(auth, "account.doc.void"),
-    issue: accountCan(auth, "account.doc.issue"),
-    create: accountCan(auth, "account.doc.create"),
+    issue: accountCanDoc(auth, "account.doc.issue", docType),
+    create: accountCanDoc(auth, "account.doc.create", docType),
   };
   const base = `/app/sys/${systemId}/account`;
 

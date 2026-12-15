@@ -90,7 +90,7 @@ export async function createExpenseDocAction(formData: FormData) {
   const systemId = str(formData, "systemId");
   const docType = str(formData, "docType") as AccountDocType;
   const { auth, tenantId, userId } = await loadAccountSystem(systemId);
-  assertAccountCan(auth, "account.doc.create");
+  assertAccountCan(auth, "account.expense.create");
   if (!(docType in EXP_DOC_PREFIX)) redirect(`/app/sys/${systemId}/account/purchases`);
   const lines = parseLines(formData);
   const base = pathFor(systemId, docType);
@@ -138,7 +138,7 @@ export async function updateExpenseDocAction(formData: FormData) {
   const docType = str(formData, "docType") as AccountDocType;
   const id = str(formData, "id");
   const { auth, tenantId, userId } = await loadAccountSystem(systemId);
-  assertAccountCan(auth, "account.doc.create");
+  assertAccountCan(auth, "account.expense.create");
   await updateExpenseDoc(tenantId, systemId, id, {
     contactId: str(formData, "contactId") || null,
     issueDate: date(formData, "issueDate"),
@@ -168,7 +168,7 @@ export async function issueExpenseDocAction(formData: FormData) {
   const docType = str(formData, "docType") as AccountDocType;
   const id = str(formData, "id");
   const { auth, tenantId, userId } = await loadAccountSystem(systemId);
-  assertAccountCan(auth, "account.doc.issue");
+  assertAccountCan(auth, "account.expense.issue");
   // T0.4 — รหัสคำเตือนกฎหมายที่ผู้ใช้ติ๊กยืนยันในฟอร์ม
   const ack = screenAck(formData.getAll("ack"), userId);
   // ACC T1.7 ▸ บริบทการยืนยันรอบงาน (ด่านเดือนที่ยื่นแล้วในชั้นลงบัญชี) ◂
@@ -329,7 +329,7 @@ export async function markAssetReceivedAction(formData: FormData) {
   const systemId = str(formData, "systemId");
   const id = str(formData, "id");
   const { auth, tenantId, userId } = await loadAccountSystem(systemId);
-  assertAccountCan(auth, "account.doc.issue");
+  assertAccountCan(auth, "account.expense.issue");
   const res = await markAssetReceived(tenantId, systemId, id);
   await writeAudit({
     tenantId,
@@ -351,7 +351,7 @@ export async function submitApprovalAction(formData: FormData) {
   const docType = str(formData, "docType") as AccountDocType;
   const id = str(formData, "id");
   const { auth, tenantId, userId } = await loadAccountSystem(systemId);
-  assertAccountCan(auth, "account.doc.create");
+  assertAccountCan(auth, "account.expense.create");
   const res = await submitForApproval(tenantId, systemId, id);
   await writeAudit({
     tenantId,
@@ -371,7 +371,7 @@ export async function approvePOAction(formData: FormData) {
   const docType = str(formData, "docType") as AccountDocType;
   const id = str(formData, "id");
   const { auth, tenantId, userId } = await loadAccountSystem(systemId);
-  assertAccountCan(auth, "account.doc.approve");
+  assertAccountCan(auth, "account.expense.approve");
   // วงเงินอนุมัติ (permissionValue) — ไม่มีค่า = ไม่จำกัด (OWNER/MANAGER)
   const maxSatang = permissionValue(mc(auth), "_maxApproveSatang");
   // WO 8.3 (§9.4): เกินเพดาน → **ยื่นเข้าสายอนุมัติ** ให้คนที่มีเพดานสูงกว่ากดแทน (ไม่ใช่แค่ปฏิเสธ)
@@ -431,7 +431,7 @@ export async function rejectPOAction(formData: FormData) {
   const docType = str(formData, "docType") as AccountDocType;
   const id = str(formData, "id");
   const { auth, tenantId, userId } = await loadAccountSystem(systemId);
-  assertAccountCan(auth, "account.doc.approve");
+  assertAccountCan(auth, "account.expense.approve");
   const res = await rejectPurchaseOrder(tenantId, systemId, id, str(formData, "reason"));
   await writeAudit({
     tenantId,
@@ -451,7 +451,7 @@ export async function convertPOAction(formData: FormData) {
   const docType = str(formData, "docType") as AccountDocType;
   const id = str(formData, "id");
   const { auth, tenantId, userId } = await loadAccountSystem(systemId);
-  assertAccountCan(auth, "account.doc.create");
+  assertAccountCan(auth, "account.expense.create");
   const res = await convertPurchaseOrder(tenantId, systemId, id, userId);
   if (!res.ok) {
     const path = `${pathFor(systemId, docType)}/${id}`;

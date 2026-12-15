@@ -104,17 +104,18 @@ try {
     const detailFile = join(ROUTE_DIR, t.route, "[docId]", "page.tsx");
     assert(`${t.route}/page.tsx มีอยู่จริง`, existsSync(listFile));
     assert(`${t.route}/[docId]/page.tsx มีอยู่จริง`, existsSync(detailFile));
-    eq(`guard: ${t.route}/page.tsx → account.doc.view`, ACCOUNT_PAGE_PERMISSIONS[`${t.route}/page.tsx`], "account.doc.view");
+    // ORACLE-EDIT (audit 1214 รอบ 2 · A): หน้าฝั่งจ่ายใช้คีย์ฝั่งรายจ่ายของตัวเอง (เดิม account.doc.view ร่วมกับรายรับ)
+    eq(`guard: ${t.route}/page.tsx → account.expense.view`, ACCOUNT_PAGE_PERMISSIONS[`${t.route}/page.tsx`], "account.expense.view");
     eq(
-      `guard: ${t.route}/[docId]/page.tsx → account.doc.view`,
+      `guard: ${t.route}/[docId]/page.tsx → account.expense.view`,
       ACCOUNT_PAGE_PERMISSIONS[`${t.route}/[docId]/page.tsx`],
-      "account.doc.view",
+      "account.expense.view",
     );
     if (existsSync(listFile)) {
       const src = readFileSync(listFile, "utf8");
       assert(
         `${t.route}/page.tsx บังคับด่านสิทธิ์ + ผูก docType ${t.docType}`,
-        src.includes('requireAccountPage(id, "account.doc.view")') && src.includes(`"${t.docType}"`),
+        src.includes('requireAccountPage(id, "account.expense.view")') && src.includes(`"${t.docType}"`), // ORACLE-EDIT (รอบ 2 · A)
         "ไม่พบ requireAccountPage หรือ docType ในไฟล์",
       );
     }
@@ -128,7 +129,7 @@ try {
       (t) =>
         exp.EXP_DOC_PREFIX[t.docType] === t.prefix &&
         existsSync(join(ROUTE_DIR, t.route, "page.tsx")) &&
-        ACCOUNT_PAGE_PERMISSIONS[`${t.route}/page.tsx`] === "account.doc.view",
+        ACCOUNT_PAGE_PERMISSIONS[`${t.route}/page.tsx`] === "account.expense.view", // ORACLE-EDIT (รอบ 2 · A)
     ),
     exp.EXPENSE_LIST_TYPES.filter((t) => !existsSync(join(ROUTE_DIR, t.route, "page.tsx"))).map((t) => t.route).join(","),
   );

@@ -17,7 +17,7 @@ import { redirect } from "next/navigation";
 import { tenantDb } from "@/lib/core/db";
 import type { AccountDocType } from "@prisma/client";
 import { loadAccountSystem } from "./guard";
-import { assertAccountCan } from "./access";
+import { assertAccountCan, assertAccountCanCreateAnySide, assertAccountCanDoc } from "./access";
 import { writeAudit } from "./access";
 import { archiveContact } from "./service";
 import { archiveProduct } from "./product";
@@ -112,9 +112,10 @@ export async function archiveAttachmentWithUndoAction(systemId: string, id: stri
 /** ลบแท็กออกจากเอกสาร 1 ใบ (ยังไม่เคยมี UI/action ก่อน WO 9.4 — `AccountDocument.tags` เป็น String[] อยู่แล้ว) */
 export async function removeDocTagWithUndoAction(systemId: string, docId: string, tag: string): Promise<UndoResult> {
   const { auth, tenantId, userId } = await loadAccountSystem(systemId);
-  assertAccountCan(auth, "account.doc.create");
+  assertAccountCanCreateAnySide(auth);
   const doc = await tenantDb({ tenantId, systemId }).accountDocument.findFirst({ where: { id: docId }, select: { tags: true, docType: true } });
   if (!doc) return { ok: false, reason: ERR.DOC_NOT_FOUND };
+  assertAccountCanDoc(auth, "account.doc.create", doc.docType); // audit 1214 รอบ 2 (A) ◂
   if (!doc.tags.includes(tag)) return { ok: false, reason: "เอกสารนี้ไม่มีแท็กนี้อยู่แล้ว" };
   await tenantDb({ tenantId, systemId }).accountDocument.update({ where: { id: docId }, data: { tags: doc.tags.filter((t) => t !== tag) } });
   await writeAudit({ tenantId, actorId: userId, action: "account.doc.create", targetType: "AccountDocument", targetId: docId, after: { removedTag: tag } });

@@ -483,6 +483,15 @@ export function validateManualJv(input: ManualJvInput): string | null {
  * เพิ่มด่านที่ gl ไม่รู้: บัญชีต้องอยู่ในร้านนี้ · ยังไม่ถูกปิดใช้งาน · ผู้ติดต่อต้องอยู่ในร้านนี้ (กัน IDOR)
  * คืน `{ok:false, reason}` เป็นภาษาไทยแทนการโยน — หน้าเรียกเอาไปแสดงในกล่องเดิมได้เลย
  */
+/**
+ * audit 1214 รอบ 2 (C7) — ใบสำคัญมือที่บันทึกด้วยคีย์ส่งฟอร์มนี้แล้ว (null = ยังไม่มี/คีย์ผิดรูป)
+ *   หน้าฟอร์มเรียก **ก่อนอัปโหลดไฟล์แนบ** — กดซ้ำไม่อัปโหลดไฟล์ซ้ำ (ไม่มีไฟล์กำพร้าในคลัง) · คีย์เดียวกับ createManualEntry
+ */
+export async function manualEntryBySubmitKey(ctx: JournalCtx, submitKey: string | null | undefined): Promise<{ id: string; docNo: string } | null> {
+  if (typeof submitKey !== "string" || !/^[A-Za-z0-9_-]{8,64}$/.test(submitKey)) return null;
+  return tenantDb(ctx).accountJournalEntry.findFirst({ where: { idempotencyKey: `AccountManualJV#jv-${submitKey}#MANUAL` }, select: { id: true, docNo: true } });
+}
+
 export async function createManualEntry(ctx: JournalCtx, input: ManualJvInput): Promise<ManualJvResult> {
   const invalid = validateManualJv(input);
   if (invalid) return { ok: false, reason: invalid };
@@ -672,6 +681,7 @@ export async function reverseJournalEntry(ctx: JournalCtx, entryId: string, reas
     const r = await db.$transaction(async (txRaw) => {
       const tx = txRaw as unknown as Prisma.TransactionClient;
       if (e.refType === DEPRECIATION_REF) await reverseDepreciationEntryInTx(ctx, tx, e);
+      await reverseAssetDisposalInTx(ctx, tx, e); // audit 1214 รอบ 2 (C1) ▸ ใบขาย/ตัดจำหน่ายสินทรัพย์ ⇒ ถอยการจำหน่ายในทะเบียน ◂
       if (e.refType === "AccountBankStatementLine") await releaseStatementLineInTx(ctx, tx, e);
       return reverseEntry(ctx, entryId, note, tx as never);
     });
@@ -685,6 +695,7 @@ export async function reverseJournalEntry(ctx: JournalCtx, entryId: string, reas
 }
 
 const DEPRECIATION_REF = "AccountDepreciation";
+const ASSET_DISPOSAL_REF_TYPE = "AccountFixedAssetDisposal"; // = asset.ts ASSET_DISPOSAL_REF (ไม่ import กันวงจร)
 
 /**
  * audit 1214 R9 — ใบสำคัญนี้ "กลับรายการที่สมุดรายวัน" ได้ไหม (ตามที่มา) — คืนเหตุผลไทย (ขึ้นต้นหลังเลขที่ใบ) · null = ได้
@@ -717,6 +728,39 @@ async function reverseDepreciationEntryInTx(ctx: JournalCtx, tx: Prisma.Transact
   if (later > 0) throw new Error(`ค่าเสื่อมงวด ${dep.periodKey} ของ ${asset.code} มีงวดหลังจากนี้แล้ว — กลับได้เฉพาะงวดล่าสุด (กลับงวดหลังก่อน)`);
   await tx.accountDepreciation.delete({ where: { id: dep.id } });
   if (asset.status === "FULLY_DEPRECIATED") await tx.accountFixedAsset.update({ where: { id: dep.assetId }, data: { status: "ACTIVE" } });
+}
+
+/**
+ * audit 1214 รอบ 2 (C1) — กลับใบสำคัญขาย/ตัดจำหน่ายสินทรัพย์ที่สมุด ⇒ สินทรัพย์กลับเป็น "ใช้งาน"/"ค่าเสื่อมครบ" (ล้างวันที่/วิธี/เงินที่จำหน่าย) ในธุรกรรมเดียว
+ *   ทะเบียนกับสมุดตรงกันเสมอ (เดิม: สมุดกลับแล้วแต่ทะเบียนยัง "ขายแล้ว" และขายซ้ำ/คิดค่าเสื่อมต่อไม่ได้)
+ *   ใบใหม่ผูก refType AccountFixedAssetDisposal (refId = สินทรัพย์) · ใบเก่า (ก่อนรอบ 2) เป็น JV มือ refId สุ่ม ⇒ จับจากบันทึก "ขายสินทรัพย์ <รหัส> " /
+ *   "ตัดจำหน่ายสินทรัพย์ <รหัส> " + สินทรัพย์รหัสนั้นจำหน่ายในวันเดียวกับใบ — ไม่ตรงทั้งหมด = ไม่แตะทะเบียน (JV มือทั่วไป)
+ *   ปฏิเสธ: สินทรัพย์ไม่ได้อยู่ในสถานะจำหน่ายแล้ว (ถอยไปแล้ว) · ใบนี้ไม่ใช่การจำหน่ายครั้งล่าสุดของสินทรัพย์
+ */
+async function reverseAssetDisposalInTx(ctx: JournalCtx, tx: Prisma.TransactionClient, e: { id: string; docNo: string; refType: string | null; refId: string | null; source: string; date: Date }): Promise<void> {
+  if (e.source !== "MANUAL") return;
+  let assetId: string | null = null;
+  if (e.refType === ASSET_DISPOSAL_REF_TYPE) assetId = e.refId;
+  else if (e.refType === "AccountManualJV") {
+    const row = await tx.accountJournalEntry.findFirst({ where: { id: e.id, tenantId: ctx.tenantId, systemId: ctx.systemId }, select: { memo: true } });
+    const m = /^(?:ขายสินทรัพย์|ตัดจำหน่ายสินทรัพย์) (\S+) /.exec(row?.memo ?? "");
+    if (m) {
+      const a = await tx.accountFixedAsset.findFirst({ where: { systemId: ctx.systemId, code: m[1], status: { in: ["DISPOSED", "WRITTEN_OFF"] } }, select: { id: true, disposedAt: true } });
+      if (a?.disposedAt && bkkYmdOf(a.disposedAt) === bkkYmdOf(e.date)) assetId = a.id;
+    }
+  }
+  if (!assetId) return;
+  await tx.$queryRaw`SELECT "id" FROM "AccountFixedAsset" WHERE "id" = ${assetId} AND "tenantId" = ${ctx.tenantId} AND "systemId" = ${ctx.systemId} FOR UPDATE`;
+  const asset = await tx.accountFixedAsset.findFirst({ where: { id: assetId, systemId: ctx.systemId }, select: { id: true, code: true, status: true, cost: true, salvageValue: true } });
+  if (!asset) throw new Error(`${e.docNo}: ไม่พบสินทรัพย์ของใบจำหน่ายนี้`);
+  if (asset.status !== "DISPOSED" && asset.status !== "WRITTEN_OFF") throw new Error(`สินทรัพย์ ${asset.code} ไม่ได้อยู่ในสถานะจำหน่ายแล้ว — ใบนี้ถูกถอยไปแล้วหรือไม่ใช่การจำหน่ายล่าสุด`);
+  if (e.refType === ASSET_DISPOSAL_REF_TYPE) {
+    const newer = await tx.accountJournalEntry.findFirst({ where: { tenantId: ctx.tenantId, systemId: ctx.systemId, refType: ASSET_DISPOSAL_REF_TYPE, refId: asset.id, status: "POSTED", reversalOfId: null, id: { not: e.id }, createdAt: { gt: (await tx.accountJournalEntry.findFirst({ where: { id: e.id }, select: { createdAt: true } }))?.createdAt ?? new Date(0) } }, select: { docNo: true } });
+    if (newer) throw new Error(`${e.docNo} ไม่ใช่การจำหน่ายครั้งล่าสุดของ ${asset.code} (ล่าสุดคือ ${newer.docNo})`);
+  }
+  const dep = await tx.accountDepreciation.aggregate({ where: { assetId: asset.id }, _sum: { amount: true } });
+  const full = asset.cost - (dep._sum.amount ?? 0) <= asset.salvageValue;
+  await tx.accountFixedAsset.update({ where: { id: asset.id }, data: { status: full ? "FULLY_DEPRECIATED" : "ACTIVE", disposedAt: null, disposalMethod: null, disposalAmount: null } });
 }
 
 /** audit 1214 R9 — กลับใบสำคัญที่สร้างจากแถว statement ⇒ แถวกลับเป็น "ยังไม่จับคู่" (จับคู่/ข้าม/สร้างใหม่ได้) · เดือนที่ยืนยันกระทบยอดแล้ว = ปฏิเสธ */

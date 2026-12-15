@@ -1,9 +1,10 @@
 // t6a.ts — op ของใบงาน T6.5 T6.6 T6.7 T6.11 (เลน 2): สกุลเงินต่างประเทศ · แม่แบบใบพิมพ์ · สายอนุมัติ/โครงการ/ศูนย์ต้นทุน · ใบรับสินค้า
 //   รูปแบบเดียวกับไฟล์ op อื่น · `tool` = เครื่องมือของเลขา (บ้านหลัง merge 19 พ.ย.: account_advanced / account_approvals — ลงทะเบียนชื่อใน src/lib/ai/skills.ts · T7.9-token-cost.md §7)
+import { docSideAction } from "../../doc-side"; // audit 1214 รอบ 2 (A) ◂
 import { z } from "zod";
 import { defineOp, type ApiOp } from "../op";
 import { ApiError, legalAckApiError } from "../respond";
-import { actorAuditId, actorAuditType, actorRefId } from "../actor";
+import { actorAuditId, actorAuditType, actorCan, actorRefId } from "../actor";
 import { accountNow } from "../../clock";
 import { LEGAL_WARNING_CODES } from "@/lib/core/settings/legal/warnings";
 import { resolveBookSettings, setSettings } from "@/lib/core/settings";
@@ -334,7 +335,9 @@ const approvalPending = defineOp({
   input: z.object({}).strict(),
   test: "T67-R3",
   async handler({ actor }) {
-    return { items: actor.userId ? await pendingForUser(ctxOf(actor), actor.userId) : [] };
+    // audit 1214 รอบ 2 (A) ▸ เอกสารรออนุมัติ: เฉพาะฝั่งที่ผู้เรียกดูได้ ◂
+    const items = actor.userId ? await pendingForUser(ctxOf(actor), actor.userId) : [];
+    return { items: items.filter((d) => actorCan(actor, docSideAction("account.doc.view", d.docType))) };
   },
 });
 
@@ -419,7 +422,7 @@ const poStatus = defineOp({
   method: "GET",
   path: "/purchase-orders/{id}/receipt-status",
   kind: "read",
-  action: "account.doc.view",
+  action: "account.expense.view",
   summary: "Ordered, received (issued goods receipts) and remaining quantity per purchase-order line, and the goods receipts of the order.",
   label: "สถานะรับสินค้าของใบสั่งซื้อ",
   tool: { name: "account_po_receipt_status", skill: "account_approvals", hint: "Use for 'what is still to be delivered on this PO'." },
@@ -437,7 +440,7 @@ const grCreate = defineOp({
   method: "POST",
   path: "/purchase-orders/{id}/goods-receipts",
   kind: "write",
-  action: "account.doc.create",
+  action: "account.expense.create",
   summary: "Create a DRAFT goods receipt from an approved purchase order. Lines omitted = receive everything still outstanding; partial receipts allowed. Receiving more than ordered (beyond the shop's tolerance) returns warning GR_OVER_RECEIPT (acknowledged when issuing). A goods receipt is not a tax document: input VAT still comes from the vendor's tax invoice.",
   label: "สร้างใบรับสินค้า",
   tool: { name: "account_create_goods_receipt", skill: "account_approvals", hint: "Use when goods of a purchase order arrive. Proposed for confirmation." },
@@ -455,7 +458,7 @@ const grIssue = defineOp({
   method: "POST",
   path: "/goods-receipts/{id}/issue",
   kind: "write",
-  action: "account.doc.issue",
+  action: "account.expense.issue",
   summary: "Issue a draft goods receipt: number it, receive linked stock items into inventory at the purchase-order net unit price, and post Dr inventory / Cr goods received not invoiced (mapping GOODS_RECEIVED_NOT_INVOICED, default 2170). Over-receipt returns 409 legal_ack_required (GR_OVER_RECEIPT) until acknowledged.",
   label: "ออกใบรับสินค้า (รับเข้าคลัง)",
   tool: { name: "account_issue_goods_receipt", skill: "account_approvals", hint: "Use after the goods were counted. Proposed for confirmation." },
@@ -494,7 +497,7 @@ const grToPurchase = defineOp({
   method: "POST",
   path: "/goods-receipts/{id}/to-purchase",
   kind: "write",
-  action: "account.doc.create",
+  action: "account.expense.create",
   summary: "Create a DRAFT purchase record from an issued goods receipt (received quantities, purchase-order prices and VAT mode; stock lines post to goods received not invoiced (default 2170) so stock is not counted twice). Edit it to match the vendor's invoice; differences in quantity or price warn as a 3-way match (PO-GR-invoice) when issued.",
   label: "ทำใบซื้อจากใบรับสินค้า",
   tool: { name: "account_goods_receipt_to_purchase", skill: "account_approvals", hint: "Use when the vendor's invoice for received goods arrives. Proposed for confirmation." },

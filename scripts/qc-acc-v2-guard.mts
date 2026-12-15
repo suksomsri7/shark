@@ -81,7 +81,8 @@ try {
   //    ตอนนี้ต้องครบ 2 อย่าง: (1) มีการ **เรียกฟังก์ชันด่านจริง** (2) action ที่บังคับตรงกับทะเบียน
   //    ฟังก์ชันด่านที่ยอมรับ: requireAccountPage / loadAccountSystem({can}) / assertAccountCan
   //    หรือเรียกผ่านตัวช่วยของหน้ารายงานใน _shared.tsx (ซึ่งถูกตรวจแยกไว้ข้างบนแล้วว่ามีด่านครบ)
-  const GUARD_CALL = /\b(requireAccountPage|loadAccountSystem|assertAccountCan)\s*\(/;
+  // audit 1214 รอบ 2 (A): หน้าที่ใช้ร่วมสองฝั่งลงทะเบียนเป็น "a|b" และต้องเรียก requireAccountPageAnySide (ด่าน "ดูได้อย่างน้อยฝั่งหนึ่ง")
+  const GUARD_CALL = /\b(requireAccountPage|requireAccountPageAnySide|loadAccountSystem|assertAccountCan)\s*\(/;
   const noGuardCall: string[] = [];
   const wrongAction: string[] = [];
   for (const [rel, action] of routeEntries) {
@@ -95,7 +96,9 @@ try {
     const code = src.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
     const viaShared = sharedHelpers.some((h) => new RegExp(`\\b${h}\\(`).test(code));
     const hasGuardCall = GUARD_CALL.test(code) || viaShared;
-    const enforces = code.includes(`"${action}"`) || (viaShared && sharedAction === action);
+    const enforces = action.includes("|")
+      ? /\brequireAccountPageAnySide\s*\(/.test(code)
+      : code.includes(`"${action}"`) || (viaShared && sharedAction === action);
     if (!hasGuardCall) noGuardCall.push(rel);
     if (!enforces) wrongAction.push(`${rel} (ควรบังคับ ${action})`);
     assert(`G1 ${rel} → ${action}`, hasGuardCall && enforces, "ไฟล์ไม่ได้บังคับ action นี้ก่อนโหลดข้อมูล");
@@ -107,7 +110,7 @@ try {
   const orphanRoutes = listRouteFiles().filter((f) => !registered.has(f));
   assert("G1 ไม่มีไฟล์ route ที่ยังไม่ได้ลงทะเบียนสิทธิ์", orphanRoutes.length === 0, orphanRoutes.join(" | "));
   // ทุก action ที่ใช้ ต้องมีจริงในทะเบียนสิทธิ์กลาง (กันพิมพ์ผิดแล้วด่านเปิดโล่งเงียบ ๆ)
-  const unknown = [...new Set(routeEntries.map(([, a]) => a))].filter((a) => !PERMISSION_KEYS.has(a));
+  const unknown = [...new Set(routeEntries.flatMap(([, a]) => a.split("|")))].filter((a) => !PERMISSION_KEYS.has(a));
   assert("ทุก action ที่ route ใช้มีอยู่จริงใน permissions.ts §account", unknown.length === 0, unknown.join(", "));
 
   // ─── seed tenant ทิ้ง ───
@@ -149,11 +152,26 @@ try {
       return true;
     }
   };
+  // "a|b" = ปฏิเสธเมื่อทุกข้อปฏิเสธ (requireAccountPageAnySide)
+  const deniesAny = (m: typeof mOwner, action: string) => action.split("|").every((a) => denies(m, a));
   const distinctActions = [...new Set(routeEntries.map(([, a]) => a))].sort();
   for (const action of distinctActions) {
-    assert(`G1 STAFF ไม่มีสิทธิ์ → ถูกปฏิเสธ: ${action}`, denies(mStaff, action));
+    assert(`G1 STAFF ไม่มีสิทธิ์ → ถูกปฏิเสธ: ${action}`, deniesAny(mStaff, action));
   }
-  assert("G1 positive control: OWNER ผ่านทุก action", distinctActions.every((a) => !denies(mOwner, a)));
+  assert("G1 positive control: OWNER ผ่านทุก action", distinctActions.every((a) => !deniesAny(mOwner, a)));
+  // audit 1214 รอบ 2 (A) ▸ ทุกหน้าใต้ route ฝั่งจ่าย (ทะเบียน EXPENSE_LIST_TYPES) + ภาพรวมรายจ่าย ลงทะเบียนด้วยคีย์ฝั่งรายจ่าย
+  //   และ STAFF ที่ได้ doc.view+doc.create (รายรับ) ถูกปฏิเสธทุกหน้าเหล่านั้น ◂
+  const { EXPENSE_LIST_TYPES } = await import("@/lib/modules/account/doc-routes");
+  const expRoutes = new Set(EXPENSE_LIST_TYPES.map((t) => t.route));
+  const expPages = routeEntries.filter(([rel]) => expRoutes.has(rel.split("/")[0]!) || rel === "overview/expense/page.tsx");
+  assert(
+    "G1x หน้าฝั่งจ่ายทุกหน้าใช้คีย์ account.expense.view|create",
+    expPages.length >= 40 && expPages.every(([, a]) => a === "account.expense.view" || a === "account.expense.create"),
+    expPages.filter(([, a]) => !a.startsWith("account.expense.")).map(([r, a]) => `${r}=${a}`).join(" | ") || `${expPages.length} หน้า`,
+  );
+  const mRevenueOnly = { ...mStaffDocs, permissions: { "account.doc.view": true, "account.doc.create": true } };
+  const leak = expPages.filter(([, a]) => !denies(mRevenueOnly as typeof mOwner, a)).map(([r]) => r);
+  assert("G1x STAFF รายรับ (doc.view+doc.create) ถูกปฏิเสธทุกหน้าฝั่งจ่าย", leak.length === 0, leak.join(" | "));
   assert(
     "G1 positive control: STAFF ที่ได้ account.doc.create เข้าหน้าเอกสารได้ แต่ยังเข้าหน้าตั้งค่าไม่ได้",
     !denies(mStaffDocs, "account.doc.create") && denies(mStaffDocs, "account.settings.manage"),

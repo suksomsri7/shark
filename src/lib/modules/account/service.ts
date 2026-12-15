@@ -128,6 +128,7 @@ import * as party from "@/lib/modules/party";
 // WO 1.9 (เอกสารประจำ + เตือน) — ดูหัวข้อท้ายไฟล์ว่าทำไมโค้ดก้อนนั้นอยู่ในไฟล์นี้ (fitness F5)
 import { evaluate } from "@/lib/core/rbac";
 import { writeAudit } from "./access";
+import { docSideAction } from "./doc-side"; // audit 1214 รอบ 2 (A) ◂
 // 🔴 `sendEmail` **ต้อง import แบบ lazy เท่านั้น** (ดูใน runAccountEmailReports)
 //    `@/lib/core/email` → `@/lib/env` ที่ตรวจ schema ตอน "โหลดโมดูล" (ต้องมี SESSION_SECRET/RESEND_*)
 //    ถ้า import ไว้หัวไฟล์ การ import โมดูลบัญชีเฉย ๆ จะพังในสภาพแวดล้อมที่ไม่มี .env (CI · fitness F10.1)
@@ -180,6 +181,7 @@ import {
 import {
   DAY_MS as REC_DAY_MS,
   RECURRING_TAG,
+  recurringRuleDue,
   autoApproveBlockReason,
   firstRunAt,
   isRecurringDocType,
@@ -5259,12 +5261,16 @@ export async function voidDocumentInTx(
         data: { status: "CANCELLED", voidedAt: new Date(), voidReason: `ยกเลิกตามเอกสารต้นทาง ${doc.docNo ?? ""}${reason ? ` — ${reason}` : ""}`.replace("  ", " ").trim() },
       });
       // WO C4: "ยกเลิกเอกสาร" ออก webhook — ใน tx เดียวกับ reversal (ยกเลิกล้ม = ไม่มี event หลอก)
-      await emitDocumentVoided(tx, { tenantId, systemId }, {
-        id,
-        docType: doc.docType,
-        docNo: doc.docNo,
-        reason,
-      });
+      // audit 1214 รอบ 2 (C4) ▸ ใบที่ระบบ "ยกเลิกตาม" (cascade) ซึ่งยังเป็นร่าง = ไม่เคยออก/ไม่เคยส่งออก ⇒ ไม่ส่ง event (พฤติกรรมเดิมก่อน R1 ที่อัปเดตร่างตรง)
+      //   ผู้ใช้กดยกเลิกร่างเอง = ส่งเหมือนเดิม ◂
+      if (!(opts.cascade && doc.status === "DRAFT")) {
+        await emitDocumentVoided(tx, { tenantId, systemId }, {
+          id,
+          docType: doc.docType,
+          docNo: doc.docNo,
+          reason,
+        });
+      }
 }
 
 /**
@@ -8140,7 +8146,8 @@ const MAX_LEAD_DAYS = 60;
 export async function runRecurringRules(
   now: Date = new Date(),
   /** canIssue (audit 1214 S-H1): ผู้กด "สร้างตอนนี้" ไม่มีสิทธิ์ออกเอกสาร ⇒ กฎ autoApprove ได้แค่ร่าง · ไม่ส่ง = cron/ระบบ (สิทธิ์ตรวจตอนตั้งกฎแล้ว) */
-  opts?: { tenantId: string; systemId: string; ruleId?: string; canIssue?: boolean },
+  //   audit 1214 รอบ 2 (A) ▸ canIssue เป็นฟังก์ชันตามชนิดเอกสารได้ (สิทธิ์ออกแยกฝั่งรายรับ/รายจ่าย) · docTypes = รันเฉพาะกฎของชนิดเหล่านี้ (ผู้กดเห็น/สร้างได้แค่ฝั่งเดียว) ◂
+  opts?: { tenantId: string; systemId: string; ruleId?: string; canIssue?: boolean | ((docType: AccountDocType) => boolean); docTypes?: readonly AccountDocType[] },
   sweepOpts: { pageSize?: number } = {},
 ): Promise<RecurringRunSummary> {
   const horizon = new Date(now.getTime() + MAX_LEAD_DAYS * REC_DAY_MS);
@@ -8156,6 +8163,7 @@ export async function runRecurringRules(
           nextRunAt: { lte: horizon },
           ...(opts ? { tenantId: opts.tenantId, systemId: opts.systemId } : {}),
           ...(opts?.ruleId || cursor ? { id: { ...(opts?.ruleId ? { equals: opts.ruleId } : {}), ...(cursor ? { gt: cursor } : {}) } } : {}),
+          ...(opts?.docTypes ? { docType: { in: [...opts.docTypes] } } : {}),
         },
         orderBy: { id: "asc" },
         take: pageSize,
@@ -8170,8 +8178,7 @@ export async function runRecurringRules(
   const summary = { ...EMPTY_RUN_SUMMARY };
   for await (const rules of rulePages()) for (const rule of rules) {
     // "สร้างล่วงหน้า n วัน" — เทียบรายแถวเพราะ leadDays เป็นค่าของกฎแต่ละตัว (SQL เดียวเทียบไม่ได้)
-    const dueAt = new Date(rule.nextRunAt.getTime() - rule.leadDays * REC_DAY_MS);
-    if (dueAt.getTime() > now.getTime()) continue;
+    if (!recurringRuleDue(rule, now)) continue; // audit 1214 รอบ 2 (C10) ▸ ตัวตัดสินเดียวกับปุ่มหน้ารายการ ◂
 
     // เลย "วันที่สิ้นสุด" แล้ว → ปิดกฎ ไม่สร้างอะไรอีก
     if (rule.endDate && rule.nextRunAt.getTime() > rule.endDate.getTime()) {
@@ -8184,11 +8191,12 @@ export async function runRecurringRules(
     try {
       // R6 ▸ ไม่มีผู้สั่งที่หน้าจอ (cron · ชุดทดสอบ) ⇒ กฎออกอัตโนมัติออกได้เฉพาะเมื่อผู้เปิดออกอัตโนมัติ (หรือผู้สร้างกฎ) "ตอนนี้" ยังมีสิทธิ์ออกเอกสาร —
       //   ไม่มีแล้ว = ร่าง + แจ้งเตือน "ออกอัตโนมัติไม่ได้" (ทางเดียวกับข้อมูลไม่ครบ) · ผู้กด "สร้างตอนนี้" ไม่มีสิทธิ์ออก = ร่างเงียบ (S-H1 เดิม) ◂
+      const canIssueRule = typeof opts?.canIssue === "function" ? opts.canIssue(rule.docType) : opts?.canIssue;
       const blocked =
-        rule.autoApprove && opts?.canIssue === undefined && !(await userHoldsAccountRight(rule.tenantId, rule.autoApproveById ?? rule.createdByUserId, "account.doc.issue"))
+        rule.autoApprove && canIssueRule === undefined && !(await userHoldsAccountRight(rule.tenantId, rule.autoApproveById ?? rule.createdByUserId, docSideAction("account.doc.issue", rule.docType)))
           ? RECURRING_ISSUER_LOST_TEXT
           : null;
-      const res = await generateOneRecurringDocument(opts?.canIssue === false ? { ...rule, autoApprove: false } : rule, now, blocked);
+      const res = await generateOneRecurringDocument(canIssueRule === false ? { ...rule, autoApprove: false } : rule, now, blocked);
       if (res === "skipped") summary.skipped += 1;
       else {
         summary.created += 1;
@@ -8401,15 +8409,15 @@ async function generateOneRecurringDocument(
 }
 
 /** ผู้รับแจ้งเตือนของกฎ: ผู้สร้างกฎมาก่อน (ถ้ายังมีสิทธิ์อยู่) แล้วจึงคนอื่นที่สร้างเอกสารได้ */
-async function recurringRecipients(rule: { tenantId: string; createdByUserId: string | null }): Promise<string[]> {
-  const eligible = await selectAccountNotifyRecipients(rule.tenantId, "account.doc.create");
+async function recurringRecipients(rule: { tenantId: string; createdByUserId: string | null; docType: AccountDocType }): Promise<string[]> {
+  const eligible = await selectAccountNotifyRecipients(rule.tenantId, docSideAction("account.doc.create", rule.docType)); // audit 1214 รอบ 2 (A) ▸ แจ้งเฉพาะคนที่สร้างฝั่งนั้นได้ ◂
   const owner = rule.createdByUserId;
   if (owner && eligible.includes(owner)) return [owner, ...eligible.filter((u) => u !== owner)];
   return eligible;
 }
 
 async function notifyRecurringFailure(
-  rule: { id: string; tenantId: string; name: string; createdByUserId: string | null },
+  rule: { id: string; tenantId: string; name: string; createdByUserId: string | null; docType: AccountDocType },
   reason: string,
   now: Date,
 ): Promise<void> {

@@ -288,14 +288,18 @@ try {
   for (const key of ["account.doc.view", "account.reconcile", "account.contact.merge", "account.import", "account.approve.limit"])
     assert(`permissions.ts มีคีย์ ${key}`, PERMISSION_KEYS.has(key));
   assert("ทุก action ในทะเบียนหน้า (ACCOUNT_PAGE_PERMISSIONS) มีจริงใน permissions.ts",
-    Object.values(ACCOUNT_PAGE_PERMISSIONS).every((a) => PERMISSION_KEYS.has(a)),
-    Object.values(ACCOUNT_PAGE_PERMISSIONS).filter((a) => !PERMISSION_KEYS.has(a)).join(", "));
+    // ORACLE-EDIT (audit 1214 รอบ 2 · A): ค่า "a|b" = หน้าที่ใช้ร่วมสองฝั่ง — ทุกคีย์ในนั้นต้องมีจริง
+    Object.values(ACCOUNT_PAGE_PERMISSIONS).every((a) => a.split("|").every((k) => PERMISSION_KEYS.has(k))),
+    Object.values(ACCOUNT_PAGE_PERMISSIONS).filter((a) => !a.split("|").every((k) => PERMISSION_KEYS.has(k))).join(", "));
   const readOnlyPages = ["docs/[docType]/page.tsx", "docs/[docType]/[docId]/page.tsx", "print/[docId]/page.tsx",
     "expense/page.tsx", "expense/[docId]/page.tsx", "purchase/page.tsx", "purchase/[docId]/page.tsx",
     "po/page.tsx", "po/[docId]/page.tsx", "asset-buy/page.tsx", "asset-buy/[docId]/page.tsx"];
-  assert(`หน้าอ่านอย่างเดียวทั้ง ${readOnlyPages.length} หน้า ใช้ account.doc.view`,
-    readOnlyPages.every((p) => ACCOUNT_PAGE_PERMISSIONS[p] === "account.doc.view"),
-    readOnlyPages.filter((p) => ACCOUNT_PAGE_PERMISSIONS[p] !== "account.doc.view").join(", "));
+  // ORACLE-EDIT (audit 1214 รอบ 2 · A): หน้าอ่านอย่างเดียวใช้คีย์ "ดู" ของฝั่งตัวเอง — docs/* = รายรับ · route ฝั่งจ่าย = account.expense.view ·
+  //   หน้าพิมพ์ใช้ร่วม = "account.doc.view|account.expense.view" (ตรวจฝั่งของเอกสารจริงในหน้า)
+  const viewKeyOf = (p: string) => (p.startsWith("docs/") ? "account.doc.view" : p.startsWith("print/") ? "account.doc.view|account.expense.view" : "account.expense.view");
+  assert(`หน้าอ่านอย่างเดียวทั้ง ${readOnlyPages.length} หน้า ใช้คีย์ "ดู" ของฝั่งตัวเอง`,
+    readOnlyPages.every((p) => ACCOUNT_PAGE_PERMISSIONS[p] === viewKeyOf(p)),
+    readOnlyPages.filter((p) => ACCOUNT_PAGE_PERMISSIONS[p] !== viewKeyOf(p)).join(", "));
   assert("ตาราง IMPLIES ประกาศ account.doc.create → account.doc.view (ที่เดียวใน access.ts)",
     (IMPLIES["account.doc.create"] ?? []).includes("account.doc.view"));
 

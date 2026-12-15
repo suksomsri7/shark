@@ -242,14 +242,15 @@ export async function filedMonthsAmong(tenantId: string, systemId: string, month
 export type FenceWarning = { code: string; messageTh: string; lawTh: string | null; needsAck: boolean };
 
 function readActor(tenantId: string, systemId: string): ApiActor {
-  const membership = membershipFromScopes(["account.doc.view"]);
+  // audit 1214 รอบ 2 (A) ▸ ตัวอ่านคำเตือนภายใน (ไม่ใช่สิทธิ์ของผู้ใช้) ต้องอ่านเอกสารฝั่งจ่ายได้ด้วย — ด่านของผู้กดอยู่ที่การรัน op จริง ◂
+  const membership = membershipFromScopes(["account.doc.view", "account.expense.view"]);
   return {
     kind: "assistant",
     module: "account",
     tenantId,
     systemId,
     keyName: "ผู้ช่วย AI (รั้ว)",
-    scopes: ["account.doc.view"],
+    scopes: ["account.doc.view", "account.expense.view"],
     membership,
     can: (a) => membershipCanAccount(membership, a),
     denyMessageTh: ACCOUNT_DENY_TH,

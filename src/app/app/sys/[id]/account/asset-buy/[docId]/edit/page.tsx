@@ -5,6 +5,6 @@ import { DocEditorPage } from "@/lib/modules/account/DocEditorPage";
 
 export default async function Page({ params }: { params: Promise<{ id: string; docId: string }> }) {
   const { id, docId } = await params;
-  await requireAccountPage(id, "account.doc.create");
+  await requireAccountPage(id, "account.expense.create");
   return <DocEditorPage systemId={id} docType="ASSET_PURCHASE" docId={docId} />;
 }

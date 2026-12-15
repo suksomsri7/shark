@@ -4,7 +4,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { loadAccountSystem } from "./guard";
-import { assertAccountCan, mc } from "./access";
+import { assertAccountCan, mc, assertAccountCanDocId } from "./access";
 import { setSettings } from "@/lib/core/settings";
 import { ACCOUNT_SETTING_KEYS, FX_RATE_SOURCES } from "@/lib/core/settings/defs/account";
 import { applyDocFx, postFxRevaluation } from "./fx";
@@ -34,7 +34,7 @@ export async function setDocCurrencyAction(f: FormData): Promise<void> {
   const systemId = str(f, "systemId").slice(0, 40);
   const back = backOf(f, systemId);
   const { auth, tenantId } = await loadAccountSystem(systemId);
-  assertAccountCan(auth, "account.doc.create");
+  await assertAccountCanDocId(auth, "account.doc.create", { tenantId, systemId }, str(f, "docId").slice(0, 40)); // audit 1214 รอบ 2 (A) ▸ ตามฝั่งของเอกสาร ◂
   const cur = str(f, "currency").toUpperCase();
   const src = str(f, "rateSource");
   const r = await applyDocFx({ tenantId, systemId }, str(f, "docId").slice(0, 40), cur && cur !== "THB" ? { currency: cur, rate: str(f, "rate"), rateDate: str(f, "rateDate") || null, rateSource: (FX_RATE_SOURCES as readonly string[]).includes(src) ? (src as "BANK_BUY" | "BOT_REF") : null, rateBank: str(f, "rateBank") || null } : null);
@@ -107,7 +107,7 @@ export async function setDocPrintTemplateAction(f: FormData): Promise<void> {
   const systemId = str(f, "systemId").slice(0, 40);
   const back = backOf(f, systemId);
   const { auth, tenantId, userId } = await loadAccountSystem(systemId);
-  assertAccountCan(auth, "account.doc.create");
+  await assertAccountCanDocId(auth, "account.doc.create", { tenantId, systemId }, str(f, "docId").slice(0, 40)); // audit 1214 รอบ 2 (A) ▸ ตามฝั่งของเอกสาร ◂
   const r = await setDocumentPrintTemplate({ tenantId, systemId }, str(f, "docId").slice(0, 40), { template: str(f, "template") || null, language: str(f, "language") || null }, userId);
   revalidatePath(back);
   go(back, r.ok, r.ok ? "บันทึกแม่แบบของเอกสารนี้แล้ว" : r.reason);
@@ -136,7 +136,7 @@ export async function decideApprovalAction(f: FormData): Promise<void> {
   const systemId = str(f, "systemId").slice(0, 40);
   const back = backOf(f, systemId);
   const { auth, tenantId, userId } = await loadAccountSystem(systemId);
-  assertAccountCan(auth, "account.doc.view");
+  await assertAccountCanDocId(auth, "account.doc.view", { tenantId, systemId }, str(f, "docId").slice(0, 40)); // audit 1214 รอบ 2 (A) ▸ ตามฝั่งของเอกสาร ◂
   const decision = str(f, "decision") === "REJECT" ? "REJECT" : "APPROVE";
   const r = await decideApproval({ tenantId, systemId }, str(f, "docId").slice(0, 40), { userId }, decision, str(f, "note") || null);
   revalidatePath(back);
@@ -147,7 +147,7 @@ export async function submitApprovalAction(f: FormData): Promise<void> {
   const systemId = str(f, "systemId").slice(0, 40);
   const back = backOf(f, systemId);
   const { auth, tenantId, userId } = await loadAccountSystem(systemId);
-  assertAccountCan(auth, "account.doc.create");
+  await assertAccountCanDocId(auth, "account.doc.create", { tenantId, systemId }, str(f, "docId").slice(0, 40)); // audit 1214 รอบ 2 (A) ▸ ตามฝั่งของเอกสาร ◂
   const r = await submitApproval({ tenantId, systemId }, str(f, "docId").slice(0, 40), { userId });
   revalidatePath(back);
   go(back, r.ok, r.ok ? "ส่งอนุมัติแล้ว" : r.reason);
@@ -173,7 +173,7 @@ export async function setDocDimensionsAction(f: FormData): Promise<void> {
   const systemId = str(f, "systemId").slice(0, 40);
   const back = backOf(f, systemId);
   const { auth, tenantId, userId } = await loadAccountSystem(systemId);
-  assertAccountCan(auth, "account.doc.create");
+  await assertAccountCanDocId(auth, "account.doc.create", { tenantId, systemId }, str(f, "docId").slice(0, 40)); // audit 1214 รอบ 2 (A) ▸ ตามฝั่งของเอกสาร ◂
   const lines: { lineId: string; projectCode: string | null; costCentreCode: string | null }[] = [];
   for (const [k] of f.entries()) {
     const m = /^lp_(.+)$/.exec(k);
@@ -203,7 +203,7 @@ export async function createGoodsReceiptAction(f: FormData): Promise<void> {
   const systemId = str(f, "systemId").slice(0, 40);
   const back = backOf(f, systemId);
   const { auth, tenantId, userId } = await loadAccountSystem(systemId);
-  assertAccountCan(auth, "account.doc.create");
+  assertAccountCan(auth, "account.expense.create"); // audit 1214 รอบ 2 (A) ▸ ใบรับสินค้า = ฝั่งจ่าย ◂
   const lines: { poLineId: string; qty: number }[] = [];
   for (const [k, v] of f.entries()) {
     const m = /^qty_(.+)$/.exec(k);
@@ -220,7 +220,7 @@ export async function issueGoodsReceiptAction(f: FormData): Promise<void> {
   const systemId = str(f, "systemId").slice(0, 40);
   const back = backOf(f, systemId);
   const { auth, tenantId, userId } = await loadAccountSystem(systemId);
-  assertAccountCan(auth, "account.doc.approve");
+  assertAccountCan(auth, "account.expense.approve");
   const r = await issueGoodsReceipt({ tenantId, systemId }, str(f, "docId").slice(0, 40), { ack: { codes: f.getAll("ack").map(String), actorId: userId, actorType: "USER", via: "screen" }, actorId: userId });
   revalidatePath(back);
   if (!r.ok) go(back, false, r.reason === "LEGAL_ACK_REQUIRED" ? `ต้องติ๊กยืนยันก่อน: ${legalWarningsText(r.warnings ?? [])}` : r.reason);
@@ -242,7 +242,7 @@ export async function goodsReceiptToPurchaseAction(f: FormData): Promise<void> {
   const systemId = str(f, "systemId").slice(0, 40);
   const back = backOf(f, systemId);
   const { auth, tenantId, userId } = await loadAccountSystem(systemId);
-  assertAccountCan(auth, "account.doc.create");
+  assertAccountCan(auth, "account.expense.create");
   const r = await convertGoodsReceipt({ tenantId, systemId }, str(f, "docId").slice(0, 40), userId);
   if (!r.ok) go(back, false, r.reason);
   const ok = r as { ok: true; id: string; warnings: { messageTh: string }[] };

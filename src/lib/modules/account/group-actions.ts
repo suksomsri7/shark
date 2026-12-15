@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import type { AccountDocType } from "@prisma/client";
 import { loadAccountSystem } from "./guard";
-import { assertAccountCan, writeAudit } from "./access";
+import { assertAccountCan, writeAudit, assertAccountCanDoc, assertAccountCanDocId } from "./access";
 // 🔴 ไม่ import prisma — ทุกการแตะ DB ผ่านชั้น group/service/expense (fitness F5)
 import {
   createGroupDoc,
@@ -73,8 +73,8 @@ export async function listGroupCandidatesAction(
 ): Promise<GroupCandidateRow[]> {
   const sys = trim(systemId, 40);
   const { auth, tenantId } = await loadAccountSystem(sys);
-  assertAccountCan(auth, "account.doc.create");
   const dt = trim(docType, 40) as AccountDocType;
+  assertAccountCanDoc(auth, "account.doc.create", dt); // audit 1214 รอบ 2 (A) ▸ ตามฝั่งของเอกสาร ◂
   if (!isGroupDocType(dt)) return [];
   const cid = trim(contactId, 40);
   if (!cid) return [];
@@ -101,9 +101,9 @@ export async function createGroupDocAction(
 ): Promise<CreateGroupActionResult> {
   const sys = trim(systemId, 40);
   const { auth, tenantId, userId } = await loadAccountSystem(sys);
-  assertAccountCan(auth, "account.doc.create");
-  assertAccountCan(auth, "account.doc.issue");
   const dt = trim(input.docType, 40) as AccountDocType;
+  assertAccountCanDoc(auth, "account.doc.create", dt); // audit 1214 รอบ 2 (A) ▸ ตามฝั่งของเอกสาร ◂ (ใบวางบิล = รายรับ · ใบรวมจ่าย = รายจ่าย)
+  assertAccountCanDoc(auth, "account.doc.issue", dt);
   if (!isGroupDocType(dt)) return { ok: false, reason: "ชนิดเอกสารไม่ถูกต้อง" };
 
   const res = await createGroupDoc(tenantId, sys, {
@@ -138,7 +138,7 @@ export async function createGroupDocAction(
 export async function groupPanelDataAction(systemId: string, docId: string): Promise<GroupPanelData | null> {
   const sys = trim(systemId, 40);
   const { auth, tenantId } = await loadAccountSystem(sys);
-  assertAccountCan(auth, "account.doc.view");
+  await assertAccountCanDocId(auth, "account.doc.view", { tenantId, systemId: sys }, trim(docId, 40)); // audit 1214 รอบ 2 (A) ▸ ตามฝั่งของเอกสาร ◂
   return groupPanelData(tenantId, sys, trim(docId, 40));
 }
 
@@ -238,7 +238,7 @@ export async function openGroupFormAction(formData: FormData) {
   const docType = trim(formData.get("docType"), 40) as AccountDocType;
   const ids = trim(formData.get("ids"), 4000);
   const { auth } = await loadAccountSystem(systemId);
-  assertAccountCan(auth, "account.doc.create");
+  assertAccountCanDoc(auth, "account.doc.create", docType); // audit 1214 รอบ 2 (A) ▸ ตามฝั่งของเอกสาร ◂
   const base = `/app/sys/${systemId}/account`;
   if (!isGroupDocType(docType)) redirect(base);
   redirect(`${groupRoute(base, docType)}/new?ids=${encodeURIComponent(ids)}`);

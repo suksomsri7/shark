@@ -10,7 +10,7 @@ import type {
   AccountLegalType,
 } from "@prisma/client";
 import { loadAccountSystem } from "./guard";
-import { assertAccountCan, mc, writeAudit } from "./access";
+import { assertAccountCan, assertAccountCanDoc, assertAccountCanDocId, mc, viewableDocTypesFor, writeAudit } from "./access";
 import { screenAck, withScreenLegal } from "./legal-gate";
 import { releaseParkedVat } from "./tax-point";
 import { isEntityKind, loadBookLegal, saveBookTax } from "./legal-values";
@@ -93,7 +93,7 @@ export async function createDocumentAction(formData: FormData) {
   const systemId = str(formData, "systemId");
   const docType = str(formData, "docType") as AccountDocType;
   const { auth, tenantId, userId } = await loadAccountSystem(systemId);
-  assertAccountCan(auth, "account.doc.create");
+  assertAccountCanDoc(auth, "account.doc.create", docType); // audit 1214 รอบ 2 (A) ▸ ตามฝั่งของเอกสารจริง ◂
   // A5: บล็อกสร้าง docType ที่ยังซ่อน (flow ไม่ครบ)
   if (!isVisibleDocType(docType)) redirect(`/app/sys/${systemId}/account`);
   const lines = parseLines(formData);
@@ -131,7 +131,7 @@ export async function updateDocumentAction(formData: FormData) {
   const docType = str(formData, "docType");
   const id = str(formData, "id");
   const { auth, tenantId, userId } = await loadAccountSystem(systemId);
-  assertAccountCan(auth, "account.doc.create");
+  await assertAccountCanDocId(auth, "account.doc.create", { tenantId, systemId }, id); // audit 1214 รอบ 2 (A) ▸ ตามฝั่งของเอกสารจริง ◂
   await updateDocument(tenantId, systemId, id, {
     contactId: str(formData, "contactId") || null,
     issueDate: date(formData, "issueDate"),
@@ -159,7 +159,7 @@ export async function issueDocumentAction(formData: FormData) {
   const docType = str(formData, "docType");
   const id = str(formData, "id");
   const { auth, tenantId, userId } = await loadAccountSystem(systemId);
-  assertAccountCan(auth, "account.doc.issue");
+  await assertAccountCanDocId(auth, "account.doc.issue", { tenantId, systemId }, id); // audit 1214 รอบ 2 (A) ▸ ตามฝั่งของเอกสารจริง ◂
   // T0.4 — รหัสคำเตือนกฎหมายที่ผู้ใช้ติ๊กยืนยันในฟอร์ม (LegalWarnings ackName="ack")
   const ack = screenAck(formData.getAll("ack"), userId);
   // ACC T1.7 ▸ บริบทการยืนยันรอบงาน — ด่านเดือนที่ยื่นแล้ว (ชั้นลงบัญชี) อ่านรหัสเดียวกัน ◂
@@ -242,7 +242,7 @@ export async function convertDocumentAction(formData: FormData) {
   const id = str(formData, "id");
   const toDocType = str(formData, "toDocType") as AccountDocType;
   const { auth, tenantId, userId } = await loadAccountSystem(systemId);
-  assertAccountCan(auth, "account.doc.create");
+  await assertAccountCanDocId(auth, "account.doc.create", { tenantId, systemId }, id); // audit 1214 รอบ 2 (A) ▸ ตามฝั่งของเอกสารจริง ◂
   // A5: ห้ามแปลงไป docType ที่ซ่อน
   if (!isVisibleDocType(toDocType)) {
     redirect(`${docPath(systemId, docType)}/${id}?err=${encodeURIComponent("ยังไม่เปิดใช้เอกสารชนิดนี้")}`);
@@ -883,6 +883,7 @@ export async function loadContactProfileAction(
   const { crmViewerOfSession } = await import("./contact-links");
   return contactProfile({ tenantId, systemId }, contactId, {
     crmViewer: crmViewerOfSession(userId, auth.active),
+    viewableTypes: viewableDocTypesFor(auth), // audit 1214 รอบ 2 (A) ◂
     base: `/app/sys/${systemId}/account`,
     tab: opts?.tab,
     docType: opts?.docType ?? null,

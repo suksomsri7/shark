@@ -289,7 +289,7 @@ const inboxCreateExpense = defineOp({
   method: "POST",
   path: "/inbox/{fileId}/create-expense",
   kind: "write",
-  action: "account.doc.create",
+  action: "account.expense.create",
   summary:
     "Confirm the AI proposal (or your own numbers) and issue a draft expense document from one inbox file. The file is linked to the document it creates and cannot be used to create a second one.",
   label: "สร้างบันทึกค่าใช้จ่ายจากกล่องขาเข้า",

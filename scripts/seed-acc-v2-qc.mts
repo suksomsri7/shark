@@ -1136,7 +1136,9 @@ const dupRule = await svc.createRecurringRule(
     name: "ค่าบริการรายเดือน (คู่ซ้ำสาธิต)",
     docType: "INVOICE",
     contactId: dupSecondaryId,
-    template: { priceMode: "EXCLUDE_VAT", lines: docLines(1_200_000, "ค่าบริการรายเดือน").lines, tags: [] },
+    // audit 1214 รอบ 2 (C11) ▸ แม่แบบกฎใช้รูปบรรทัดของ parseRecurringTemplate (name · unitPriceSatang · priceMode EXCL_VAT)
+    //   เดิมส่งรูปบรรทัดเอกสาร (description · unitPrice · "EXCLUDE_VAT") ⇒ กฎมี 0 บรรทัด เปิดแก้แล้วบันทึกไม่ได้ ◂
+    template: { priceMode: "EXCL_VAT", lines: docLines(1_200_000, "ค่าบริการรายเดือน").lines.map((l) => ({ name: l.description, qty: l.qty, unitName: l.unitName, unitPriceSatang: l.unitPrice })), tags: [] },
     frequency: "MONTHLY",
     dayOfMonth: 5,
     startDate: D("2026-10-05"),
@@ -1875,11 +1877,12 @@ console.log(
 const docSet = await import("@/lib/modules/account/doc-settings");
 const SETTINGS_CTX = { tenantId, systemId };
 
-// 3 ชนิดที่ตั้งค่า "ไม่ใช่ค่าเริ่มต้น" ครบทั้ง 3 นโยบายรีเซ็ต
+// audit 1214 รอบ 2 (B) ▸ เดิมตั้ง 3 ชนิดเป็น 3 รูปแบบคนละแบบ (INV-{ปีสั้น}{เดือน} · QO-{ปี}-{00000} · EXP-{0000}) ⇒ ผู้ทดสอบเห็นเลขผสม
+//   (U12/G12) ทั้งที่ค่าเริ่มต้นจริงของระบบเป็นแบบเดียว · ตอนนี้ทุกชนิดใช้ค่าเริ่มต้น <คำนำหน้า>-{ปี}-{เดือน}-{0000}
+//   **ยกเว้น 1 ตัวอย่างที่ตั้งใจ**: ใบเสนอราคา = "ร้านตั้งรูปแบบเอง" (รายปี) — ข้อสอบ seed-check S14/S15 · doc-settings T17 ·
+//   visual 8.1 พิสูจน์ว่ารูปแบบของร้านใช้กับใบถัดไปเท่านั้น (ใบที่ seed ออกไปก่อนคงเลขเดิม) · นโยบายรีเซ็ตอื่นทดสอบในร้านทิ้งของ doc-settings
 const SEED_SEQ = {
-  INVOICE: { prefix: "INV", pattern: "INV-{ปีสั้น}{เดือน}-{0000}", reset: "MONTH" as const },
-  QUOTATION: { prefix: "QO", pattern: "QO-{ปี}-{00000}", reset: "YEAR" as const },
-  EXPENSE: { prefix: "EXP", pattern: "EXP-{0000}", reset: "NONE" as const },
+  QUOTATION: { prefix: "QO", pattern: "QO-{ปี}-{00000}", reset: "YEAR" as const }, // ⚑ ตัวอย่าง "รูปแบบที่ร้านตั้งเอง"
 };
 {
   const r = await docSet.saveDocSettings(SETTINGS_CTX, { sequences: SEED_SEQ });
@@ -2528,12 +2531,16 @@ const expected = {
       "account.doc.approve",
       "account.doc.issue",
       "account.doc.view",
+      // audit 1214 รอบ 2 (A): แถวรายจ่าย (ดู + อนุมัติ) เป็นเจ้าของคีย์ฝั่งรายจ่ายเอง
+      "account.expense.approve",
+      "account.expense.issue",
+      "account.expense.view",
       "account.journal.view",
       "account.report.view",
       "account.tax.view",
     ],
     approverCapSatang: 5_000_000,
-    accountActionKeys: 36,
+    accountActionKeys: 40, // audit 1214 รอบ 2 (A): +4 account.expense.view|create|issue|approve
     /** คนที่ไม่มีสิทธิ์บัญชีเลย (ตัวคุมผลลบของตัวกรองตารางผู้ใช้งาน) */
     noAccountEmail: "pos@siamdive-qc.test",
     /** ผู้ใช้ที่ต้องเห็นในตาราง §9.4 (เจ้าของ · ผู้จัดการ · ขาย · อนุมัติ · ผู้อัปโหลดเอกสารจาก 7.1) */

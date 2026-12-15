@@ -123,6 +123,10 @@ try {
   const dbLand = await prisma.accountFixedAsset.findUniqueOrThrow({ where: { id: land.id }, select: { taxClass: true } });
   const dbA = await prisma.accountFixedAsset.findUniqueOrThrow({ where: { id: a.id }, select: { taxClass: true } });
   eq("D1.3", "คอลัมน์ taxClass: ที่ดิน = LAND · ทรัพย์สินอื่น = null", [dbLand.taxClass, dbA.taxClass], ["LAND", null]);
+  // audit 1214 รอบ 2 (B) ▸ รหัสทะเบียนใหม่ = รูปแบบเริ่มต้นเดียวของระบบ FA-{ปี}-{เดือน}-{0000} (เดือนที่ขึ้นทะเบียน · นาฬิกาบัญชี) เรียงต่อกัน ◂
+  const codesNew = (await prisma.accountFixedAsset.findMany({ where: { id: { in: [a.id, land.id, car.id] } }, select: { id: true, code: true } })).sort((x: { id: string }, y: { id: string }) => [a.id, land.id, car.id].indexOf(x.id) - [a.id, land.id, car.id].indexOf(y.id)).map((x: { code: string }) => x.code);
+  const ymNow = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Bangkok", year: "numeric", month: "2-digit" }).format((await import("@/lib/modules/account/clock")).accountNow()).slice(0, 7);
+  eq("D1.3b", "รหัสสินทรัพย์ใหม่ = FA-ปปปป-ดด-0001..0003 (รูปแบบเริ่มต้นเดียว)", codesNew, [1, 2, 3].map((n) => `FA-${ymNow}-${String(n).padStart(4, "0")}`));
 
   const pv = await AV2.previewDepreciation(ctx, "2026-03");
   const pr = (id: string) => pv.rows.find((r: Any) => r.assetId === id);

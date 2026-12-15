@@ -9,6 +9,7 @@ import {
   approveJournalEntry,
   createManualEntry,
   JV_DRAFT_FLAG_NOTE,
+  manualEntryBySubmitKey,
   reverseJournalEntry,
   toggleNeedsReview,
   type ManualJvLineInput,
@@ -98,6 +99,9 @@ export async function createJvActionResult(fd: FormData): Promise<CreateJvResult
   }));
 
   const draft = str(fd, "mode") === "DRAFT";
+  // audit 1214 รอบ 2 (C7) ▸ กดบันทึกซ้ำ (คีย์ส่งฟอร์มเดิม) = ไปใบเดิมทันที — ตรวจ **ก่อน** อัปโหลดไฟล์แนบ (เดิมอัปโหลดก่อน ⇒ ไฟล์กำพร้า) ◂
+  const priorSubmit = await manualEntryBySubmitKey(ctx, str(fd, "submitKey") || null);
+  if (priorSubmit) redirect(`${jvBase(systemId)}/${priorSubmit.id}?ok=${encodeURIComponent(`บันทึก ${priorSubmit.docNo} แล้ว`)}`);
   // ACC T4.1 ▸ ไฟล์แนบ (เอกสารประกอบ ข้อ 13) — อัปโหลดก่อนลงบัญชี ◂
   const up = await uploadJvFiles(fd, tenantId, sid, userId);
   if (!up.ok) return { ok: false, reason: up.reason };

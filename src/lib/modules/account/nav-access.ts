@@ -3,6 +3,7 @@
 //   🔴 เป็นแค่ผิวหน้า — ด่านจริงยังอยู่ที่ `loadAccountSystem({can})` ของแต่ละหน้า (ไม่ได้แทนด่าน)
 import { ACCOUNT_PAGE_PERMISSIONS } from "./guard";
 import { accountCan } from "./access";
+import { docSideAction } from "./doc-side";
 import { ACCOUNT_NAV, type AccountNavGroup, type AccountNavItem } from "./nav";
 
 type Auth = Parameters<typeof accountCan>[0];
@@ -37,7 +38,10 @@ export function canOpenAccountHref(auth: Auth, base: string, href: string): bool
   if (!href.startsWith(`${base}/`) && href !== base) return true;
   const sub = href.slice(base.length).split(/[?#]/)[0];
   const perm = accountPagePermission(sub);
-  return perm ? accountCan(auth, perm) : true;
+  if (!perm) return true;
+  // audit 1214 รอบ 2 (A) ▸ "a|b" = หน้าที่ใช้ร่วมสองฝั่ง (ผ่านเมื่อข้อใดข้อหนึ่งผ่าน) · docs/<ชนิดฝั่งจ่าย> = คีย์ฝั่งรายจ่าย ◂
+  const docsType = sub.split("/").filter(Boolean)[0] === "docs" ? sub.split("/").filter(Boolean)[1] : null;
+  return perm.split("|").some((p) => accountCan(auth, docSideAction(p, docsType)));
 }
 
 /** กรองเมนูหมวดตามสิทธิ์ — หมวดที่ไม่เหลือรายการเปิดได้ถูกตัดทิ้ง · href ของหมวดย้ายไปรายการแรกที่เปิดได้ */

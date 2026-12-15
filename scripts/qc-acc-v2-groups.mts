@@ -69,7 +69,7 @@ console.log("G0 สายไฟ/ทะเบียน (อ่านจากซ�
     const fn = b.slice(0, b.indexOf("("));
     assert(
       `G0.3 ${fn}: ผ่าน loadAccountSystem + assertAccountCan`,
-      b.includes("loadAccountSystem(") && b.includes("assertAccountCan("),
+      b.includes("loadAccountSystem(") && /assertAccountCan(Doc|DocId)?\(/.test(b), // ORACLE-EDIT (รอบ 2 · A): ด่านตามฝั่งของเอกสารนับด้วย
     );
   }
   assert(
@@ -114,9 +114,10 @@ const { LIST_TABS, NAV_FLYOUT_TABS } = await import("@/lib/modules/account/list-
 const { ACCOUNT_NAV } = await import("@/lib/modules/account/nav");
 const grp = await import("@/lib/modules/account/group");
 {
-  eq("G0.13 ทะเบียนสิทธิ์: หน้ารายการใบรวมจ่าย = account.doc.view", ACCOUNT_PAGE_PERMISSIONS["combined-payment/page.tsx"], "account.doc.view");
-  eq("G0.14 ทะเบียนสิทธิ์: ฟอร์มใบรวมจ่าย = account.doc.create", ACCOUNT_PAGE_PERMISSIONS["combined-payment/new/page.tsx"], "account.doc.create");
-  eq("G0.15 ทะเบียนสิทธิ์: หน้าเอกสารใบรวมจ่าย = account.doc.view", ACCOUNT_PAGE_PERMISSIONS["combined-payment/[docId]/page.tsx"], "account.doc.view");
+  // ORACLE-EDIT (audit 1214 รอบ 2 · A): ใบรวมจ่าย = ฝั่งรายจ่าย ⇒ คีย์ account.expense.* (เดิม account.doc.*)
+  eq("G0.13 ทะเบียนสิทธิ์: หน้ารายการใบรวมจ่าย = account.expense.view", ACCOUNT_PAGE_PERMISSIONS["combined-payment/page.tsx"], "account.expense.view");
+  eq("G0.14 ทะเบียนสิทธิ์: ฟอร์มใบรวมจ่าย = account.expense.create", ACCOUNT_PAGE_PERMISSIONS["combined-payment/new/page.tsx"], "account.expense.create");
+  eq("G0.15 ทะเบียนสิทธิ์: หน้าเอกสารใบรวมจ่าย = account.expense.view", ACCOUNT_PAGE_PERMISSIONS["combined-payment/[docId]/page.tsx"], "account.expense.view");
   const cpTabs = (LIST_TABS.COMBINED_PAYMENT ?? []).map((t) => t.label);
   assert("G0.16 แท็บใบรวมจ่ายตาม §3 (ทั้งหมด/ร่าง/รออนุมัติ/รอชำระ/พ้นกำหนด/ชำระแล้ว/ยกเลิก)", cpTabs.join("·") === "ทั้งหมด·ร่าง·รออนุมัติ·รอชำระ·พ้นกำหนด·ชำระแล้ว·ยกเลิก", cpTabs.join("·"));
   const bnTabs = (LIST_TABS.BILLING_NOTE ?? []).map((t) => t.label);
