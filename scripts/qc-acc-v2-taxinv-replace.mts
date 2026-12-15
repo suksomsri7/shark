@@ -146,7 +146,8 @@ try {
     const g = await acc.createDocument({ tenantId: tid, systemId: S, docType: "INVOICE", contactId: cust.id, vatMode: "EXCLUDE", issueDate: D(8, 20), dueDate: D(9, 20), lines: [{ description: "ฟิน", qty: 1, unitPrice: 300_000, vatRateBp: 700, lineKind: "GOODS" }], createdById: owner.id });
     await acc.issueDocument(tid, S, g.id);
     const ti = (await tisOf(g.id))[0];
-    const k = await ak.createApiKey({ tenantId: tid }, "T22", { scopes: scopes.expandBundles(["accountant"]), systemId: S });
+    // ORACLE-EDIT (audit 1214 S2-A · R2 กลาง 4): ออกใบแทน = ยกเลิกใบเดิมด้วย ⇒ คีย์ต้องมี doc.void (เท่าหน้าจอ)
+    const k = await ak.createApiKey({ tenantId: tid }, "T22", { scopes: [...scopes.expandBundles(["accountant"]), "account.doc.void"], systemId: S });
     keys.push(k.id ?? k.key?.id ?? "");
     const call = async (path: string, body: unknown) => {
       const req = new Request(`http://x/api/v1/account${path}`, { method: "POST", headers: { authorization: `Bearer ${k.rawKey}`, "content-type": "application/json", "idempotency-key": `t22-${stamp}-${path}-${JSON.stringify(body).length}` }, body: JSON.stringify(body) });

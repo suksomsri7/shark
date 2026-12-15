@@ -5909,7 +5909,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/account/danger-echo" \
 
 #### `documents.forfeit-deposit`
 
-**POST /documents/{id}/forfeit-deposit** - Keep a fully received sales deposit as damages (customer cancelled). The part not yet deducted moves from the deposit liability to other income. Book setting `depositForfeit`: KEEP_VAT (default) issues no credit note and output VAT stays; CREDIT_NOTE issues a credit note citing the deposit's tax invoice. Returns the unsettled-rule warning DEPOSIT_FORFEIT_VAT (no acknowledgement needed). · scope: `account.payment.void` · danger · AI tool: `account_forfeit_deposit`
+**POST /documents/{id}/forfeit-deposit** - Keep a fully received sales deposit as damages (customer cancelled). The part not yet deducted moves from the deposit liability to other income. Book setting `depositForfeit`: KEEP_VAT (default) issues no credit note and output VAT stays; CREDIT_NOTE issues a credit note citing the deposit's tax invoice. Returns the unsettled-rule warning DEPOSIT_FORFEIT_VAT (no acknowledgement needed). · scope: `account.doc.void` · danger · AI tool: `account_forfeit_deposit`
 
 Path parameters: `id` (required).
 
@@ -5930,7 +5930,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/account/documents/123/forfeit-depos
 
 #### `documents.refund-deposit`
 
-**POST /documents/{id}/refund-deposit** - Give a paid deposit back. A sales deposit that already has its tax invoice keeps the deposit receipt and the tax invoice and issues a credit note citing that tax invoice (reason CN_DEPOSIT_REFUND), dated `date`; only the part not yet deducted in an invoice is refunded. Any other deposit (no tax invoice, purchase deposit) is voided and its ledger entry reversed. · scope: `account.payment.void` · danger · AI tool: `account_refund_deposit`
+**POST /documents/{id}/refund-deposit** - Give a paid deposit back. A sales deposit that already has its tax invoice keeps the deposit receipt and the tax invoice and issues a credit note citing that tax invoice (reason CN_DEPOSIT_REFUND), dated `date`; only the part not yet deducted in an invoice is refunded. Any other deposit (no tax invoice, purchase deposit) is voided and its ledger entry reversed. · scope: `account.doc.void` · danger · AI tool: `account_refund_deposit`
 
 Path parameters: `id` (required).
 
@@ -6248,7 +6248,7 @@ Read tools run straight away. Write and danger tools never run by themselves: th
 | `account_finance_overview` | `account_money` | `finance.overview` | read | `account.finance.manage` |
 | `account_finance_statement` | `account_money` | `finance-accounts.statement` | read | `account.finance.manage` |
 | `account_flag_journal` | `account_ledger` | `journal.flag` | write | `account.journal.adjust` |
-| `account_forfeit_deposit` | `account_payments` | `documents.forfeit-deposit` | danger | `account.payment.void` |
+| `account_forfeit_deposit` | `account_payments` | `documents.forfeit-deposit` | danger | `account.doc.void` |
 | `account_fx_open_items` | `account_advanced` | `fx.open-items` | read | `account.report.view` |
 | `account_fx_revalue` | `account_advanced` | `fx.revaluation` | write | `account.journal.adjust` |
 | `account_fx_settings` | `account_advanced` | `fx.settings` | read | `account.report.view` |
@@ -6336,7 +6336,7 @@ Read tools run straight away. Write and danger tools never run by themselves: th
 | `account_record_payment` | `account_payments` | `payments.record` | write | `account.payment.record` |
 | `account_recover_bad_debt` | `account_tax` | `bad-debt.recover` | write | `account.payment.record` |
 | `account_recurring_runs` | `account_records` | `recurring.runs` | read | `account.doc.view` |
-| `account_refund_deposit` | `account_payments` | `documents.refund-deposit` | danger | `account.payment.void` |
+| `account_refund_deposit` | `account_payments` | `documents.refund-deposit` | danger | `account.doc.void` |
 | `account_register_asset` | `account_ledger` | `assets.register` | write | `account.asset.register` |
 | `account_reject_document` | `account_documents` | `documents.reject` | write | `account.doc.approve` |
 | `account_release_parked_vat` | `account_vat` | `documents.release-vat` | write | `account.doc.issue` |

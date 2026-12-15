@@ -92,8 +92,10 @@ console.log("P0 สายไฟ/ทะเบียน (อ่านจากซ�
     ["recurring/[ruleId]/edit/page.tsx", "account.doc.create"],
   ] as const) {
     // ORACLE-EDIT (audit 1214 รอบ 2 · A): หน้ารายการกฎใช้ร่วมสองฝั่ง ⇒ ทะเบียน "account.doc.view|account.expense.view" + requireAccountPageAnySide
-    const anySide = rel === "recurring/page.tsx";
-    eq(`P0.6 ทะเบียนสิทธิ์ ${rel} = ${anySide ? `${action}|account.expense.view` : action}`, ACCOUNT_PAGE_PERMISSIONS[rel], anySide ? `${action}|account.expense.view` : action);
+    // ORACLE-EDIT (audit 1214 S2-A · ของค้างรอบ 2): ฟอร์มกฎ (new/edit) = "สร้างได้อย่างน้อยฝั่งหนึ่ง" ⇒ "account.doc.create|account.expense.create" + requireAccountPageAnySide(…, "create")
+    const anySide = true;
+    const want = rel === "recurring/page.tsx" ? `${action}|account.expense.view` : `${action}|account.expense.create`;
+    eq(`P0.6 ทะเบียนสิทธิ์ ${rel} = ${want}`, ACCOUNT_PAGE_PERMISSIONS[rel], want);
     const p = join(ROOT, "src/app/app/sys/[id]/account", rel);
     assert(`P0.7 ไฟล์ route ${rel} มีจริงและบังคับ action ในไฟล์`,
       existsSync(p) && (anySide ? readFileSync(p, "utf8").includes("requireAccountPageAnySide(") : readFileSync(p, "utf8").includes(`"${action}"`)));

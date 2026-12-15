@@ -318,7 +318,7 @@ const documentsRefundDeposit = defineOp({
   method: "POST",
   path: "/documents/{id}/refund-deposit",
   kind: "danger",
-  action: "account.payment.void", // audit 1214 S2-A (ความเท่ากัน) ▸ คืน/ริบมัดจำ = การเงินออก/กลับรายการรับ ⇒ payment.void เท่าหน้าจอ (ช่องเดียวกันในตารางสิทธิ์) ◂
+  action: "account.doc.void",
   summary:
     "Give a paid deposit back. A sales deposit that already has its tax invoice keeps the deposit receipt and the tax invoice and issues a credit note citing that tax invoice (reason CN_DEPOSIT_REFUND), dated `date`; only the part not yet deducted in an invoice is refunded. Any other deposit (no tax invoice, purchase deposit) is voided and its ledger entry reversed.",
   label: "คืนมัดจำ",
@@ -356,7 +356,7 @@ const documentsForfeitDeposit = defineOp({
   method: "POST",
   path: "/documents/{id}/forfeit-deposit",
   kind: "danger",
-  action: "account.payment.void", // audit 1214 S2-A (ความเท่ากัน) ▸ คืน/ริบมัดจำ = การเงินออก/กลับรายการรับ ⇒ payment.void เท่าหน้าจอ (ช่องเดียวกันในตารางสิทธิ์) ◂
+  action: "account.doc.void",
   summary:
     "Keep a fully received sales deposit as damages (customer cancelled). The part not yet deducted moves from the deposit liability to other income. Book setting `depositForfeit`: KEEP_VAT (default) issues no credit note and output VAT stays; CREDIT_NOTE issues a credit note citing the deposit's tax invoice. Returns the unsettled-rule warning DEPOSIT_FORFEIT_VAT (no acknowledgement needed).",
   label: "ริบเงินมัดจำ",

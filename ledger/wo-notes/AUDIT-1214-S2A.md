@@ -60,10 +60,10 @@
 **แก้แล้ว (ฝั่งที่อ่อนกว่าถูกยกขึ้น)**
 - REST อ่อนกว่า → ยก: documents.remind (payment.record) · documents.replace-tax-invoice (+doc.void) · reconcile.reopen (period.reopen) · payment-files.templates/preview/list/content (payment.record + expense.view) · webhooks.* (account.* ล้วน) · cheques.create (+payment.record + ฝั่งเอกสาร) · documents.create กลุ่ม (+issue ตามฝั่ง) · assets.register (ฝั่งเอกสารต้นทาง) · etax.settings / reminders.settings / approval.settings / goods-receipts.settings (settings.manage) · periods.closing-pack (+tax.view) · documents.approve (เพดาน)
 - UI อ่อนกว่า → ยก: assets.dispose (asset.dispose/writeoff) · documents.approval.decide (doc.approve ตามฝั่ง) · goods-receipts.void (+expense.view) · voidExpenseDoc / receivePtx / notClaimablePtx (+expense.view) · cheque ฝาก/ผ่าน/เด้ง/ยกเลิก (คีย์เฉพาะ) · หน้า accountant สรุปเช็กลิสต์ปิดเดือน (period.close)
-- คีย์ต่าง → ตัดสินตามตารางสิทธิ์: documents.public-link (UI → doc.public_link = ช่อง "สร้าง" รายรับ) · คืน/ริบมัดจำ (REST → payment.void · ช่องเดียวกัน) · doc-type-accounts.set (UI → mapping.manage) · mappings.set ทางนโยบาย (เปลี่ยนบัญชีที่ผูก = mapping.manage)
+- คีย์ต่าง → ตัดสินตามตารางสิทธิ์: documents.public-link (UI → doc.public_link = ช่อง "สร้าง" รายรับ) · doc-type-accounts.set (UI → mapping.manage) · mappings.set ทางนโยบาย (เปลี่ยนบัญชีที่ผูก = mapping.manage)
 
 **คงไว้ (เหตุผล)**
-- ช่องเดียวกันในตารางสิทธิ์ (ไม่มีบทบาทใดได้ต่างกัน): goods-receipts.issue (REST expense.issue · หน้าจอ expense.approve — ช่อง "อนุมัติ" ฝั่งจ่ายเดียวกัน · คงไว้ตามข้อสอบ X5.2) · deferrals.list · audit.changes · reports.vat-pp30 / purchase-tax / revenue-without-vat · periods.list · periods.filed-differences (บัญชี "ดู" = journal.view+report.view+tax.view)
+- ช่องเดียวกันในตารางสิทธิ์ (ไม่มีบทบาทใดได้ต่างกัน): คืน/ริบมัดจำ (REST doc.void · หน้าจอ payment.void — ช่อง "ยกเลิก" รายรับเดียวกัน · ลองย้าย REST เป็น payment.void แล้ว qc-account-api-t2c ตก ⇒ ถอย) · goods-receipts.issue (REST expense.issue · หน้าจอ expense.approve — ช่อง "อนุมัติ" ฝั่งจ่ายเดียวกัน · คงไว้ตามข้อสอบ X5.2) · deferrals.list · audit.changes · reports.vat-pp30 / purchase-tax / revenue-without-vat · periods.list · periods.filed-differences (บัญชี "ดู" = journal.view+report.view+tax.view)
 - หน้าจอเข้มกว่าโดยออกแบบ ไม่ใช่ช่องรั่ว: chart.list/get (ดูผัง = ดูบัญชี) · wht.list/cert/credits-owed (tax.view = ดูภาษี) · reconcile.channels/get (reconcile ⇒ ตารางบังคับ "ดู" การเงินก่อน) · documents.issue ของ PO (ส่งอนุมัติ = สร้าง) · documents.group-candidates / deposits / tags.list / favorites.list (อ่านอย่างเดียว ข้อมูลที่ผู้ดูเอกสารเห็นอยู่แล้ว)
 - ข้อมูลอ้างอิงที่ผู้สร้างเอกสารต้องใช้: settings.tax / settings.tax.deadlines / settings.compliance / print.templates / fx.settings (อัตราภาษี/แม่แบบ/ค่าเงิน — ไม่มีข้อมูลลับ)
 - documents.delete-attachment (REST ลบไฟล์ของเอกสารตัวเอง = สร้างตามฝั่ง · หน้าคลังเอกสาร = document.manage — คนละความสามารถ) · audit.list (REST settings.manage · หน้าจอบทบาท OWNER/MANAGER นอกโมดูล)
@@ -72,8 +72,13 @@
 ## ข้อสอบเดิมที่เปลี่ยน (ORACLE-EDIT)
 - `qc-account-api-write-settings` คีย์ `kS` ออกโดยเจ้าของ (`createdById: owner.id`) — เดิมไม่มีผู้ออก ⇒ หลัง S2-H1 op สิทธิ์ตอบ 403 (พฤติกรรมใหม่ที่ตั้งใจ · H1.5) · ข้อยืนยันไม่เปลี่ยน
 - `qc-account-api-write-docs` C1-W10.1 สัญญา `documents.remind` → `account.payment.record`
-- `qc-account-api-write-payments` C2-P8.2 สัญญา `documents.refund-deposit` → `account.payment.void`
 - `qc-account-api-write-ops` สัญญา `reconcile.reopen` → `account.period.reopen`
+
+- `qc-acc-v2-recurring` P0.6/P0.7 ทะเบียนฟอร์มกฎ new/edit = `account.doc.create|account.expense.create` + `requireAccountPageAnySide` (ของค้างรอบ 2 — เดิมบังคับคีย์ฝั่งรายรับ)
+- `qc-acc-v2-taxinv-replace` คีย์ T22 · `qc-account-api-taxpoint` คีย์ kW ถือ `account.doc.void` เพิ่ม (R2 กลาง 4)
+- `qc-account-api-read-docs` B1-D1.5 คีย์ read-only (มี report.view) **เห็น** ก้อนเงินคงเหลือตามมติข้อ 12 (เดิมยืนยันว่าไม่เห็น) · ด้านที่ไม่เห็นยังตรวจที่ B1-D1.8
+- `qc-account-api-etax` E1.1 / `qc-account-api-t6a` T67-R1 T611-R2 / `qc-account-api-t6b` T61-R3 / `qc-account-api-t6c` T610-R1 R2 ฯลฯ: อ่านด้วยคีย์ที่ถือคีย์ใหม่ + ข้อใหม่ยืนยันว่าคีย์อ่านอย่างเดียวได้ 403 (E1.0 · T67-R1b · T610-R0)
+- `qc-account-api-write-settings` / `write-ops`: คีย์ถือ `account.period.reopen` เพิ่ม
 
 ## บรรทัดในไฟล์ของ S2-B
 - `bank-match.ts acceptProposal` — พารามิเตอร์ `can?` + 2 ด่าน (DOCUMENT / TRANSFER) ไม่แตะตรรกะจับคู่
