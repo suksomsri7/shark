@@ -1,3 +1,4 @@
+import { contentDisposition } from "@/lib/core/content-disposition";
 import { loadAccountSystem } from "@/lib/modules/account/guard";
 import { assertAccountCan } from "@/lib/modules/account/access";
 import { buildTemplateCsv, templateFilename, IMPORT_FIELDS, type ImportKind } from "@/lib/modules/account/import-shared";
@@ -17,7 +18,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
   return new Response(csv, {
     headers: {
       "Content-Type": "text/csv; charset=utf-8",
-      "Content-Disposition": `attachment; filename="${templateFilename(kind)}"`,
+      "Content-Disposition": contentDisposition(templateFilename(kind), { fallback: `import-template-${kind}.csv` }),
       "Cache-Control": "no-store",
     },
   });

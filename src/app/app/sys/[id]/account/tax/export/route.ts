@@ -1,3 +1,4 @@
+import { contentDisposition } from "@/lib/core/content-disposition";
 import { loadAccountSystem } from "@/lib/modules/account/guard";
 import { assertAccountCan } from "@/lib/modules/account/access";
 import { pnd1kCsv, pndCsv, whtCreditsCsv } from "@/lib/modules/account/wht";
@@ -50,7 +51,7 @@ export async function GET(
   return new Response(csv, {
     headers: {
       "Content-Type": "text/csv; charset=utf-8",
-      "Content-Disposition": `attachment; filename="${filename}"`,
+      "Content-Disposition": contentDisposition(filename),
       "Cache-Control": "no-store",
     },
   });

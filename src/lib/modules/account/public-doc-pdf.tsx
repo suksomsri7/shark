@@ -4,6 +4,7 @@
 //   react-pdf ฝังเฉพาะตัวอักษรที่ใช้ (subset) ⇒ ไฟล์เล็ก · ไม่มีรูป (โลโก้/ตรา/ลายเซ็นเป็น URL ภายนอก — ไม่ดึงเครือข่ายตอนสร้างไฟล์)
 // 🔴 ใช้ได้เฉพาะ Node runtime (route ตั้ง `runtime = "nodejs"`) · `@react-pdf/renderer` อยู่ในรายการ serverExternalPackages ของ Next อยู่แล้ว
 // 🔴 โหลดด้วย `import()` ตอนใช้: แพ็กเกจเป็น ESM ล้วน (exports มีแต่เงื่อนไข "import") — require() ของตัวรันสคริปต์ QC แก้ subpath ไม่ได้
+import { contentDisposition } from "@/lib/core/content-disposition";
 import { join } from "node:path";
 import type * as React from "react";
 import type { Styles } from "@react-pdf/renderer";
@@ -209,6 +210,5 @@ export async function renderPublicDocumentPdf(v: PublicDocView): Promise<Buffer>
 /** ชื่อไฟล์: ASCII สำหรับ `filename` (อักขระอื่น ⇒ "_") + RFC 5987 `filename*` (UTF-8 ตรงตัว) */
 export function pdfContentDisposition(docNo: string): string {
   const base = (docNo || "quotation").trim();
-  const ascii = base.replace(/[^A-Za-z0-9._-]/g, "_").slice(0, 80) || "quotation";
-  return `attachment; filename="${ascii}.pdf"; filename*=UTF-8''${encodeURIComponent(`${base}.pdf`)}`;
+  return contentDisposition(`${base}.pdf`, { fallback: "quotation.pdf" });
 }

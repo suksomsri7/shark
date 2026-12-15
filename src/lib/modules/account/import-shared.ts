@@ -206,7 +206,33 @@ function parseAmount(s: string): number | null {
   return Number.isFinite(n) ? n : NaN;
 }
 
-export function validateDocRowFormat(side: "revenue" | "expense", r: Record<string, string>): RowCheck {
+// ─────────────────── audit 1214 H-07/H-08 — ตัวตรวจร่วม (UI นำเข้า + REST import ใช้ core เดียวกัน) ───────────────────
+/** อัตรา VAT ที่ยอมรับในไฟล์นำเข้า (%) — 0 = ไม่มี VAT/อัตราศูนย์ · 7 = อัตรามาตรฐานปัจจุบัน
+ *  ผู้เรียกที่รู้อัตราของสมุด (settings.vatRateBp จากตารางค่ากฎหมาย) ส่ง `vatRatesPct` มาแทนได้ */
+export const DEFAULT_IMPORT_VAT_RATES_PCT: readonly number[] = [0, 7];
+export type ImportRowOpts = { vatRatesPct?: readonly number[] };
+
+function checkVatRate(raw: string | undefined, opts: ImportRowOpts | undefined, err: (m: string) => void): void {
+  const v = parseAmount(raw ?? "");
+  if (v === null) return; // ว่าง = ใช้อัตรามาตรฐานของสมุด
+  const allowed = opts?.vatRatesPct?.length ? opts.vatRatesPct : DEFAULT_IMPORT_VAT_RATES_PCT;
+  if (Number.isNaN(v)) err("อัตราภาษีต้องเป็นตัวเลข (เช่น 7 หรือ 0)");
+  else if (!allowed.some((a) => Math.abs(a - v) < 1e-9)) err(`อัตราภาษี ${v}% ใช้ไม่ได้ — ใส่ ${allowed.join(" หรือ ")} (หรือเว้นว่าง = อัตรามาตรฐาน)`);
+}
+
+/** ประเภทสินค้าที่รู้จัก → ชนิด · ว่าง = สินค้า · ไม่รู้จัก = null */
+export function resolveProductTypeWord(raw: string): "GOODS" | "SERVICE" | null {
+  const t = raw.trim().toLowerCase();
+  if (!t) return "GOODS";
+  if (["บริการ", "service", "services"].includes(t)) return "SERVICE";
+  if (["สินค้า", "goods", "product", "ของ"].includes(t)) return "GOODS";
+  return null;
+}
+
+/** อีเมลรูปแบบพื้นฐาน (มีชื่อ @ โดเมนที่มีจุด · ไม่มีช่องว่าง) */
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+export function validateDocRowFormat(side: "revenue" | "expense", r: Record<string, string>, opts?: ImportRowOpts): RowCheck {
   const reasons: string[] = [];
   let status: RowStatus = "ok";
   const err = (msg: string) => { reasons.push(msg); status = "err"; };
@@ -230,10 +256,8 @@ export function validateDocRowFormat(side: "revenue" | "expense", r: Record<stri
     else if (discount < 0) err("ยอดติดลบ");
   }
 
-  const vatRate = parseAmount(r.vatRate ?? "");
-  if (vatRate !== null && (Number.isNaN(vatRate) || vatRate < 0 || vatRate > 100)) {
-    warn("อัตราภาษีไม่ถูกต้อง (ใช้อัตรามาตรฐานของสมุด)");
-  }
+  // H-07: อัตรา 0–100 ใด ๆ เดิมผ่าน (99% ถูกสร้างจริง) ⇒ ต้องเป็นอัตราที่ใช้ได้เท่านั้น
+  checkVatRate(r.vatRate, opts, err);
 
   const dt = resolveDocType(side, r.docType ?? "");
   if (!dt.recognized) warn("ไม่รู้จักประเภทเอกสาร (ใช้ค่าเริ่มต้น)");
@@ -253,12 +277,20 @@ export function validateContactRowFormat(r: Record<string, string>): RowCheck {
   if (taxId && taxId.length !== 13) warn("เลขผู้เสียภาษีไม่ครบ 13 หลัก (จะบันทึกแบบไม่ตรวจ)");
 
   const credit = parseAmount(r.creditTermDays ?? "");
-  if (credit !== null && (Number.isNaN(credit) || credit < 0)) err("ยอดติดลบ");
+  // H-08: "abc" เดิมได้เหตุผล "ยอดติดลบ" ⇒ แยกกรณีไม่ใช่ตัวเลขออกมา
+  if (credit !== null) {
+    if (Number.isNaN(credit)) err("วันเครดิตต้องเป็นตัวเลข (จำนวนวัน)");
+    else if (credit < 0) err("ยอดติดลบ");
+  }
+
+  // H-08: อีเมลผิดรูปแบบเดิมผ่าน (บันทึกจริง แล้วส่งเอกสารไม่ถึง)
+  const email = (r.email ?? "").trim();
+  if (email && !EMAIL_RE.test(email)) err(`อีเมลผิดรูปแบบ (${email.slice(0, 60)})`);
 
   return { status, reasons };
 }
 
-export function validateProductRowFormat(r: Record<string, string>): RowCheck {
+export function validateProductRowFormat(r: Record<string, string>, opts?: ImportRowOpts): RowCheck {
   const reasons: string[] = [];
   let status: RowStatus = "ok";
   const err = (msg: string) => { reasons.push(msg); status = "err"; };
@@ -273,10 +305,10 @@ export function validateProductRowFormat(r: Record<string, string>): RowCheck {
       else if (v < 0) err("ยอดติดลบ");
     }
   }
-  const vatRate = parseAmount(r.vatRate ?? "");
-  if (vatRate !== null && (Number.isNaN(vatRate) || vatRate < 0 || vatRate > 100)) {
-    warn("อัตราภาษีไม่ถูกต้อง (ใช้อัตรามาตรฐานของสมุด)");
-  }
+  // H-07: อัตรา VAT 99 / ประเภท "ของแปลก" เดิมผ่านเป็น "พร้อมนำเข้า" และถูกสร้าง
+  checkVatRate(r.vatRate, opts, err);
+  if (resolveProductTypeWord(r.type ?? "") === null) err(`ไม่รู้จักประเภท "${(r.type ?? "").trim().slice(0, 30)}" — ใส่ สินค้า หรือ บริการ`);
+  void warn;
   return { status, reasons };
 }
 

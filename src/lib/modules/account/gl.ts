@@ -28,6 +28,13 @@ import { DOC_SETTINGS_KEY } from "./settings-schema";
 
 type Tx = Prisma.TransactionClient;
 type Db = Tx | typeof prisma;
+
+/** audit 1214 H-03 — ข้อความ JV ไม่สมดุลที่ผู้ใช้อ่านได้ (บาท ไม่ใช่สตางค์ดิบ · ไม่มี Σ) — ข้อความนี้ไหลถึงจอผ่าน safeReason */
+export function jvUnbalancedMessage(drSatang: number, crSatang: number): string {
+  const baht = (v: number) => (Number.isFinite(v) ? (v / 100).toLocaleString("th-TH", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : "ไม่ทราบ");
+  return `รายการบัญชีไม่สมดุล — เดบิตรวม ${baht(drSatang)} บาท ไม่เท่ากับเครดิตรวม ${baht(crSatang)} บาท`;
+}
+
 export type GlCtx = { tenantId: string; systemId: string };
 
 // เล่มบัญชี → prefix เลขที่ใบสำคัญ (docNo ต้อง unique ต่อ systemId)
@@ -264,10 +271,11 @@ async function commitEntry(ctx: GlCtx, o: CommitOpts, book: Book, db: Db): Promi
     cr += l.credit;
   }
   // ⚠️ หัวใจ double-entry — Σdebit ต้องเท่ากับ Σcredit เป๊ะ
-  if (dr !== cr)
-    throw new Error(
-      `ลงบัญชีไม่สมดุล: Σdebit ${dr} ≠ Σcredit ${cr} (${o.refType}/${o.refId}/${o.event})`,
-    );
+  if (dr !== cr) {
+    // audit 1214 H-03 — ข้อความไหลถึงจอ (safeReason ผ่านเพราะเป็นไทย) ⇒ ตัวเลขเป็นบาท ไม่มี Σ/สตางค์ดิบ/ref ภายใน · รายละเอียดลง log
+    console.error(`[gl] unbalanced entry Σdebit ${dr} ≠ Σcredit ${cr} (${o.refType}/${o.refId}/${o.event})`);
+    throw new Error(`ลง${jvUnbalancedMessage(dr, cr)}`);
+  }
 
   const { periodKey } = bkkPeriod(o.date);
   await assertPeriodOpen(ctx, periodKey, db);
@@ -1665,7 +1673,7 @@ export async function postManualJV(
       dr += l.debit;
       cr += l.credit;
     }
-    if (dr !== cr) throw new Error(`JV ไม่สมดุล: Σdebit ${dr} ≠ Σcredit ${cr}`);
+    if (dr !== cr) throw new Error(jvUnbalancedMessage(dr, cr));
 
     const b = new Book(ctx, db);
     for (const l of lines) {
@@ -3016,7 +3024,7 @@ export async function postPayrollV1KeyedJV(ctx: GlCtx, runId: string, input: Pay
       dr += l.debit;
       cr += l.credit;
     }
-    if (dr !== cr) throw new Error(`JV ไม่สมดุล: Σdebit ${dr} ≠ Σcredit ${cr}`);
+    if (dr !== cr) throw new Error(jvUnbalancedMessage(dr, cr));
     const figures = `${input.periodKey}:${Number.isFinite(input.payDate?.getTime?.()) ? input.payDate.toISOString().slice(0, 10) : "-"}:${input.grossSatang}:${input.ssoEmployeeSatang}:${input.ssoEmployerSatang}:${input.whtSatang}:${input.netSatang}`;
     const prefix = `AccountManualJV#${runId}#HR_PAYROLL_V1:`;
     const mine = await db.accountJournalEntry.findMany({

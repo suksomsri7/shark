@@ -1,4 +1,5 @@
 "use client";
+import { DateInput } from "@/components/account-v2/DateInput";
 
 // TaxT5Forms — ตัวควบคุมบนจอของใบงาน ACC T5 (เลน 2): รหัสอากรแสตมป์ · ธงบวกกลับ · ตัดหนี้สูญ · ค่าเผื่อหนี้สงสัยจะสูญ
 //   เรียก server action (tax-t5-actions.ts) · คำเตือนจากทะเบียนกลาง ผ่าน LegalWarnings (กดยืนยันได้ ไม่บล็อก)
@@ -156,7 +157,7 @@ export function WriteOffForm({
         </label>
         <label className="flex flex-col gap-1 text-xs text-[color:var(--color-muted)]">
           วันที่
-          <input type="date" className="input text-sm" value={date} onChange={(e) => setDate(e.target.value)} onBlur={load} data-testid="writeoff-date" />
+          <DateInput value={date} onChange={setDate} onCommit={() => load()} testId="writeoff-date" />
         </label>
         <label className="flex min-w-[12rem] flex-1 flex-col gap-1 text-xs text-[color:var(--color-muted)]">
           หมายเหตุ (หลักฐานการทวงถาม/เหตุผล)
@@ -233,7 +234,7 @@ export function AllowanceForm({ systemId, current, today, save }: { systemId: st
         </label>
         <label className="flex flex-col gap-1 text-xs text-[color:var(--color-muted)]">
           ณ วันที่
-          <input type="date" className="input text-sm" value={date} onChange={(e) => setDate(e.target.value)} data-testid="allowance-date" />
+          <DateInput value={date} onChange={setDate} testId="allowance-date" />
         </label>
         <label className="flex min-w-[12rem] flex-1 flex-col gap-1 text-xs text-[color:var(--color-muted)]">
           วิธีคำนวณ/หมายเหตุ
@@ -318,7 +319,7 @@ export function RecoveryForm({
         </label>
         <label className="flex flex-col gap-1 text-xs text-[color:var(--color-muted)]">
           วันที่ได้รับ
-          <input type="date" className="input text-sm" value={date} onChange={(e) => setDate(e.target.value)} data-testid={`${tid}-date`} />
+          <DateInput value={date} onChange={setDate} testId={`${tid}-date`} />
         </label>
         <label className="flex flex-col gap-1 text-xs text-[color:var(--color-muted)]">
           ช่องทาง
@@ -398,7 +399,7 @@ export function StatementMeetingForm({ systemId, fyEnd, initial, save }: { syste
     >
       <label className="flex flex-col gap-1 text-xs text-[color:var(--color-muted)]">
         วันประชุมใหญ่ที่อนุมัติงบรอบนี้
-        <input type="date" className="input text-sm" value={v} onChange={(e) => setV(e.target.value)} data-testid="meeting-date" />
+        <DateInput value={v} onChange={setV} testId="meeting-date" />
       </label>
       <button className="btn btn-ghost btn-sm" disabled={pending} data-testid="meeting-save">{pending ? "กำลังบันทึก…" : "บันทึก"}</button>
       <Msg err={err} ok={ok} testId="meeting" />

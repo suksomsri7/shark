@@ -1,4 +1,5 @@
 "use client";
+import { DateInput } from "@/components/account-v2/DateInput";
 
 // DepositSettleDialog — ACC T2.4 · กล่องยืนยัน "คืนมัดจำ" / "ริบมัดจำ" ของใบรับเงินมัดจำ
 //   เหมือน ConfirmDialog (แผ่นล่างบนมือถือ / กลางจอเดสก์ท็อป) + วันที่ (ปริยายวันนี้) + คำเตือนทะเบียนกลาง (ใบลดหนี้ · ริบมัดจำ [U])
@@ -68,7 +69,7 @@ export function DepositSettleDialog({
               <LegalWarnings warnings={warnings} ackName="ack" testId={`${testId}-warnings`} compact />
               <label className="flex flex-col gap-1 text-xs text-[color:var(--color-muted)]">
                 วันที่
-                <input type="date" name="date" defaultValue={todayIso} required className="rounded-lg border px-3 py-2 text-sm" data-testid={`${testId}-date`} />
+                <DateInput name="date" defaultValue={todayIso} required testId={`${testId}-date`} />
               </label>
               <label className="flex flex-col gap-1 text-xs text-[color:var(--color-muted)]">
                 {reasonLabel}

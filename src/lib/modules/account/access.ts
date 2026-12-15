@@ -3,6 +3,7 @@
 import type { ActorType, Membership, Tenant } from "@prisma/client";
 import { prisma } from "@/lib/core/db";
 import { assertCan, evaluate, type MembershipCtx } from "@/lib/core/rbac";
+import { ACCOUNT_FORBIDDEN_DIGEST } from "./forbidden-shared";
 import { likeStartsWith } from "@/lib/core/ci-equals"; // CRM C5.5-fix8 ▸ คำค้นไม่มี wildcard รั่ว ◂
 
 type ActiveAuth = { user: { id: string }; active: Membership & { tenant: Tenant } };
@@ -75,7 +76,14 @@ function can(ctx: MembershipCtx, action: string): boolean {
 export function assertAccountCan(auth: ActiveAuth, action: string): void {
   // ผ่านทาง IMPLIES ก็ถือว่าผ่าน · ไม่ผ่านเลย → ให้ assertCan โยน ForbiddenError รูปแบบเดิม
   if (accountCan(auth, action)) return;
-  assertCan(mc(auth), { module: "account", action });
+  try {
+    assertCan(mc(auth), { module: "account", action });
+  } catch (e) {
+    // audit 1214 H-10 — digest คงที่ ⇒ หน้าบัญชี (error.tsx) แยก "ไม่มีสิทธิ์" ออกจาก error อื่นได้ แล้วแสดงข้อความไทยในหน้า
+    //   (production ซ่อน message · digest ที่ตั้งไว้แล้ว Next ส่งต่อตามเดิม) · ชนิด/ข้อความของ ForbiddenError ไม่เปลี่ยน
+    if (e instanceof Error) Object.assign(e, { digest: `${ACCOUNT_FORBIDDEN_DIGEST};${action}` });
+    throw e;
+  }
 }
 
 // 🔴 `writeAudit` ย้ายไป `src/lib/core/audit.ts` (K1.3) — ของกลางของแพลตฟอร์ม ไม่ใช่ของโมดูลบัญชี

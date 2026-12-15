@@ -1,3 +1,4 @@
+import { DateInput } from "@/components/account-v2/DateInput";
 import Link from "next/link";
 import { MoneyText } from "@/components/ui/MoneyText";
 import { LegalWarnings } from "@/components/account-v2/LegalWarnings";
@@ -37,7 +38,7 @@ export default async function TaxAddBackPage({ params, searchParams }: { params:
       <form className="flex flex-wrap items-end gap-2 print:hidden" data-testid="addback-filter">
         <label className="flex flex-col gap-1 text-xs text-[color:var(--color-muted)]">
           รอบบัญชีที่ครอบวันที่
-          <input type="date" name="asOf" defaultValue={sp.asOf ?? r.to} className="input text-sm" />
+          <DateInput name="asOf" defaultValue={sp.asOf ?? r.to} testId="tax-add-back-asof" />
         </label>
         <label className="flex flex-col gap-1 text-xs text-[color:var(--color-muted)]">
           ทุนชำระแล้ว ณ สิ้นรอบ (บาท · ว่าง = ยอดบัญชีทุน 3000)

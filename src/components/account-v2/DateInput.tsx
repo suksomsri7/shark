@@ -19,7 +19,10 @@ export function DateInput({
   disabled,
   id,
   testId,
+  onCommit,
 }: {
+  /** audit 1214 H-16 — เรียกตอนออกจากช่อง (blur) เมื่อค่าเปลี่ยนจากตอนเข้าช่อง — ใช้ส่งฟอร์มตัวกรองอัตโนมัติ (UR5: ไม่ส่งทุกตัวอักษร) */
+  onCommit?: (iso: string) => void;
   name?: string;
   value?: string; // ISO yyyy-mm-dd (controlled)
   defaultValue?: string;
@@ -34,6 +37,7 @@ export function DateInput({
   const iso = controlled ? value! : internal;
   const [editing, setEditing] = useState(false);
   const ref = useRef<HTMLInputElement>(null);
+  const atFocusRef = useRef<string>(iso);
 
   useEffect(() => {
     if (!editing) return;
@@ -62,8 +66,14 @@ export function DateInput({
         placeholder="เลือกวันที่"
         readOnly={!editing}
         value={editing ? iso : iso ? formatDateTh(iso) : ""}
-        onFocus={() => setEditing(true)}
-        onBlur={() => setEditing(false)}
+        onFocus={() => {
+          if (!editing) atFocusRef.current = iso;
+          setEditing(true);
+        }}
+        onBlur={() => {
+          setEditing(false);
+          if (onCommit && iso !== atFocusRef.current) onCommit(iso);
+        }}
         onChange={(e) => {
           if (!controlled) setInternal(e.target.value);
           onChange?.(e.target.value);

@@ -210,7 +210,12 @@ if (existsSync(expectedPath)) {
   eq("UR5 carryOverParams เก็บ docType/sort/dir/size · ตัดช่องตัวกรอง/page/tab", JSON.stringify(carried), JSON.stringify({ docType: "ASSET_PURCHASE_ORDER", sort: "date", dir: "asc", size: "50" }));
   eq("UR5 carryOverParams รับ URLSearchParams + ค่าว่างไม่ส่ง", JSON.stringify(urlMod.carryOverParams(new URLSearchParams("docType=PURCHASE_TAX_INVOICE&q=&sort="), fields)), JSON.stringify({ docType: "PURCHASE_TAX_INVOICE" }));
   assert("UR5 DocListPage ส่ง hiddenFields จาก carryOverParams + ใช้ชุดชื่อช่องเดียวกับฟอร์ม (LIST_FILTER_FIELDS)", dlp.includes("carryOverParams(searchParams, [...LIST_FILTER_FIELDS") && JSON.stringify(urlMod.LIST_FILTER_FIELDS) === JSON.stringify(fields) && !lf.includes("export const LIST_FILTER_FIELDS"));
-  assert("UR5 ช่องวันที่ส่งตอน blur (ไม่ใช่ทุกตัวอักษร)", /name="from"[^>]*onBlur=\{autoSubmitIfChanged\}/.test(lf) && /name="to"[^>]*onBlur=\{autoSubmitIfChanged\}/.test(lf) && !/type="date"[^>]*onChange=\{autoSubmit\}/.test(lf));
+  // audit 1214 H-16: ช่องวันที่เป็น DateInput (ไทย) แล้ว — กติกา UR5 เดิมคงอยู่: ส่งตอนออกจากช่องเมื่อค่าเปลี่ยน (onCommit ของ DateInput
+  //   เรียกใน onBlur และเฉพาะเมื่อค่าต่างจากตอนเข้าช่อง) · ไม่ส่งระหว่างพิมพ์ (ไม่มี onChange → submit)
+  const di = readFileSync(join(process.cwd(), "src/components/account-v2/DateInput.tsx"), "utf8");
+  assert("UR5 ช่องวันที่ส่งตอน blur (ไม่ใช่ทุกตัวอักษร)",
+    /<DateInput name="from"[^>]*onCommit=\{autoCommit\}/.test(lf) && /<DateInput name="to"[^>]*onCommit=\{autoCommit\}/.test(lf) && !/type="date"/.test(lf) &&
+      /onBlur=\{\(\) => \{[^}]*if \(onCommit && iso !== atFocusRef\.current\) onCommit\(iso\)/.test(di) && !/onChange=\{autoSubmit\}[^>]*name="(from|to)"/.test(lf));
 }
 
 console.log(`\n===== QC WO 1.1 =====`);

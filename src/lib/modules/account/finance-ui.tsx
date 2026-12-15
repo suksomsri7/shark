@@ -106,14 +106,17 @@ export async function FinancePage({
         { label: "ดูความเคลื่อนไหว", icon: "list", href: `${financePath}/${a.id}/statement` },
         { label: "โอน", icon: "swap", href: `${financePath}?transfer=1&from=${a.id}` },
         { label: "แก้ไข", icon: "edit", href: `${financePath}?edit=${a.id}` },
-        {
-          label: "ปิดใช้งาน",
-          icon: "x",
-          danger: true,
-          sepBefore: true,
-          submit: { action: archiveFinanceFormAction, fields: { systemId, id: a.id } },
-        },
       ];
+      // audit 1214 (R2 "อื่น") — ปิดใช้งานต้องถามยืนยัน (เดิมเป็นรายการเมนูที่ส่งฟอร์มทันที)
+      const rowDanger = {
+        triggerLabel: "ปิดใช้งาน",
+        icon: "x",
+        title: `ปิดใช้งาน ${a.name}?`,
+        detail: "ช่องทางนี้จะไม่ขึ้นให้เลือกรับ/จ่ายเงินอีก (ประวัติเดิมยังอยู่) — ปิดได้เมื่อยอดคงเหลือเป็นศูนย์และไม่มีรายการชำระเดือนนี้",
+        confirmLabel: "ยืนยันปิดใช้งาน",
+        action: archiveFinanceFormAction,
+        fields: { systemId, id: a.id },
+      };
       return {
         id: a.id,
         code: a.code,
@@ -123,6 +126,7 @@ export async function FinancePage({
         monthText,
         monthNegative: a.type !== "PETTY_CASH" && mc.delta < 0,
         rowActions,
+        rowDanger,
       };
     }),
   }));

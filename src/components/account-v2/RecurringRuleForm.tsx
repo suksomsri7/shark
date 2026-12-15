@@ -1,7 +1,7 @@
 "use client";
 
-import { useMemo, useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
+import { useSaveNavigate } from "./use-save-navigate";
+import { useMemo, useState } from "react";
 import Link from "next/link";
 import { SectionCard } from "./SectionCard";
 import { DateInput } from "./DateInput";
@@ -83,8 +83,8 @@ export function RecurringRuleForm({
   /** ACC T0.2 ▸ ตัวเลือก VAT/หัก ณ ที่จ่ายจากตารางค่ากฎหมายของสมุด ◂ */
   legal: LegalUiOptions;
 }) {
-  const router = useRouter();
-  const [pending, startTransition] = useTransition();
+  const saveNav = useSaveNavigate();
+  const pending = saveNav.busy;
 
   const [name, setName] = useState(initial.name);
   const [docType, setDocType] = useState(initial.docType);
@@ -193,14 +193,14 @@ export function RecurringRuleForm({
           })),
       },
     };
-    startTransition(async () => {
+    // H-01: รูปแบบกลาง — push อย่างเดียว (refresh ติดกันยกเลิกการเปลี่ยนหน้า) · กันกดซ้ำจนหน้ารายการขึ้น
+    saveNav.run(async () => {
       const res: SaveRuleResult = await saveRecurringRuleAction(payload);
       if (!res.ok) {
         setError(res.reason);
-        return;
+        return null;
       }
-      router.push(`${base}/recurring?msg=${encodeURIComponent("บันทึกเอกสารประจำแล้ว")}`);
-      router.refresh();
+      return `${base}/recurring?msg=${encodeURIComponent("บันทึกเอกสารประจำแล้ว")}`;
     });
   };
 

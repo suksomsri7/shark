@@ -259,10 +259,19 @@ export async function testWebhookAction(fd: FormData): Promise<ConnResult> {
   const ev = WEBHOOK_EVENTS.find((w) => w.value.startsWith("account.") && (w.value === asked || w.label === asked));
   if (!ev) return { ok: false, reason: "ยิงทดสอบได้เฉพาะเหตุการณ์ของระบบบัญชี" };
   const type = ev.value;
+  // audit 1214 H-11 — แยก "ไม่มีปลายทางรับ" กับ "ส่งแล้วปลายทางไม่ตอบ" (dispatchWebhooks คืนจำนวนที่ส่งสำเร็จเท่านั้น —
+  //   เดิมปลายทางล่ม/ปฏิเสธ ก็ขึ้นว่า "ยังไม่มีปลายทาง" ทั้งที่มีอยู่)
+  const { prisma } = await import("@/lib/core/db");
+  const subscribed = (await prisma.webhookEndpoint.findMany({ where: { tenantId, active: true }, select: { eventsJson: true } })).filter((ep) => {
+    const ev = Array.isArray(ep.eventsJson) ? (ep.eventsJson as unknown[]).map(String) : [];
+    return ev.length === 0 || ev.includes(type);
+  }).length;
   const n = await dispatchWebhooks({ tenantId, type, payload: { test: true, at: new Date().toISOString() } });
-  await writeAudit({ tenantId, actorId: userId, action: "account.settings.manage", targetType: "WebhookEndpoint", after: { test: type, sent: n } });
+  await writeAudit({ tenantId, actorId: userId, action: "account.settings.manage", targetType: "WebhookEndpoint", after: { test: type, sent: n, subscribed } });
   revalidatePath(PATH(systemId));
-  return n > 0 ? { ok: true } : { ok: false, reason: "ยังไม่มีปลายทางที่สมัครรับเหตุการณ์นี้ — เพิ่มปลายทางก่อน" };
+  if (n > 0) return { ok: true };
+  if (subscribed === 0) return { ok: false, reason: "ยังไม่มีปลายทางที่เปิดอยู่และสมัครรับเหตุการณ์นี้ — เพิ่มหรือเปิดปลายทางก่อน" };
+  return { ok: false, reason: `ส่งเหตุการณ์ทดสอบแล้ว แต่ปลายทางไม่ตอบรับ (${subscribed} ปลายทาง) — ดูสาเหตุในประวัติการส่งด้านล่าง แล้วตรวจที่อยู่ปลายทาง` };
 }
 
 /**

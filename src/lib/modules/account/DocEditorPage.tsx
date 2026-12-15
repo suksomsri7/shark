@@ -18,6 +18,9 @@ import {
   type StepView,
 } from "@/components/account-v2/doc-editor-types";
 import { requireAccountPage } from "./guard";
+import { accountCan } from "./access";
+import { listAssetAccounts as listFixedAssetLedgers } from "./asset";
+import { resolveMapping } from "./gl";
 // 🔴 หน้านี้ **ไม่ import prisma** — ทุกการอ่าน DB ผ่านชั้น service/product (fitness F5)
 import {
   docChainMap,
@@ -98,7 +101,10 @@ export async function DocEditorPage({
 }) {
   const def = editorDefOf(docType);
   if (!def) notFound();
-  const { tenantId } = await requireAccountPage(systemId, "account.doc.create");
+  const { tenantId, auth } = await requireAccountPage(systemId, "account.doc.create");
+  // audit 1214 H-10 — ปุ่มอนุมัติ/ออกเอกสารของฟอร์มต้องตรงสิทธิ์จริง (approveDocAction = account.doc.issue ·
+  //   ใบเสร็จ = + account.payment.record) — ไม่มีสิทธิ์ = ไม่แสดงปุ่ม (ด่านจริงยังอยู่ที่ action)
+  const canIssue = accountCan(auth, "account.doc.issue") && (docType !== "RECEIPT" || accountCan(auth, "account.payment.record"));
   const base = `/app/sys/${systemId}/account`;
   const listPath = editorListPath(base, docType);
   const adjustMode = isAdjustType(docType);
@@ -171,8 +177,16 @@ export async function DocEditorPage({
       : await previewNextExpenseDocNo(systemId, docType, new Date(`${issueDate}T00:00:00.000Z`)));
 
   const unitName = new Map(units.map((u) => [u.id, u.name]));
+  // audit 1214 H-04 — ซื้อสินทรัพย์: บรรทัดต้องลงบัญชีสินทรัพย์ถาวร (16xx ไม่รวมค่าเสื่อมสะสม 16x9) ไม่ใช่ค่าใช้จ่าย 5xxx/6xxx
+  //   (gl ลง Dr บัญชีของบรรทัดแรก ⇒ เดิมเลือกได้แต่ค่าใช้จ่าย = ซื้อสินทรัพย์กลายเป็นค่าใช้จ่าย) · ค่าเริ่มต้น = ผังจับคู่
+  //   ASSET_DEFAULT (1610) — ตัวเดียวกับที่ gl ใช้เมื่อบรรทัดไม่ระบุ (ทางแปลงใบสั่งซื้อสินทรัพย์)
+  const assetPurchase = docType === "ASSET_PURCHASE";
+  const assetLedgers = assetPurchase ? await listFixedAssetLedgers({ tenantId, systemId }) : [];
+  const defaultAssetAccountId = assetPurchase
+    ? await resolveMapping({ tenantId, systemId }, "ASSET_DEFAULT", docType).catch(() => null)
+    : null;
   // §9.3: ติด "หัก ณ ที่จ่ายเริ่มต้น" ของนโยบายมากับตัวเลือกบัญชี → เลือกบัญชีแล้วฟอร์มเติมให้เอง
-  const accounts = (side === "revenue" ? incomeAccounts : expenseAccounts).map((a) => {
+  const accounts = (assetPurchase ? assetLedgers : side === "revenue" ? incomeAccounts : expenseAccounts).map((a) => {
     const w = side === "expense" ? whtDefaultForAccountCode(settings.policy, a.code) : null;
     return {
       id: a.id,
@@ -234,7 +248,7 @@ export async function DocEditorPage({
           name,
           description,
           descriptionOpen: description.length > 0,
-          accountId: l.accountId,
+          accountId: l.accountId ?? (assetPurchase ? defaultAssetAccountId : null),
           qty,
           unitName: l.unitName ?? "",
           // ACC T6.5 ▸ ร่างสกุลต่างประเทศ: ฟอร์มแสดง/บันทึกราคาเป็นสกุลเอกสาร (บาทคิดใหม่จากอัตราหลังบันทึก) ◂
@@ -249,7 +263,7 @@ export async function DocEditorPage({
           inputVatReason: side === "expense" && doc ? (l.inputVatReason ?? null) : null,
         };
       })
-    : [newLineDraft(settings.vatRateBp)];
+    : [{ ...newLineDraft(settings.vatRateBp), accountId: assetPurchase ? defaultAssetAccountId : null }];
 
   // WO 9.4 — เติมยอดเงินจาก ⌘K ลงบรรทัดว่างบรรทัดแรก (เฉพาะตอนสร้างใหม่ไม่มีรายการมาก่อนเลย — กันไปทับรายการจริง)
   if (prefillActive && prefill?.amountSatang != null && lines.length === 1 && !lineSourceDoc?.lines.length) {
@@ -387,7 +401,7 @@ export async function DocEditorPage({
           priceSatang: (side === "revenue" ? p.salePrice : p.buyPrice) ?? p.salePrice ?? 0,
           unitName: p.unitId ? (unitName.get(p.unitId) ?? null) : null,
           vatRateBp: p.vatRateBp,
-          accountId: (side === "revenue" ? p.incomeAccountId : p.expenseAccountId) ?? null,
+          accountId: assetPurchase ? defaultAssetAccountId : ((side === "revenue" ? p.incomeAccountId : p.expenseAccountId) ?? null),
           kind: kindFromProductType(p.type),
         }))}
         accounts={accounts}
@@ -398,6 +412,8 @@ export async function DocEditorPage({
         attachments={attachmentViews}
         storageEnabled={storageEnabled()}
         requireLineAccount={requiresLineAccount(docType)}
+        defaultLineAccountId={defaultAssetAccountId}
+        canIssue={canIssue}
         initial={initial}
         depositDeductedSatang={doc?.depositDeducted ?? 0}
         depositEnabled={depositEnabled}

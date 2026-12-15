@@ -9,6 +9,7 @@
 //   2) เตือนซ้ำต้อง **ไม่ทำให้สิ่งที่พิมพ์หาย** ⇒ บันทึกผ่าน server action ที่คืนค่า ไม่ใช่ form redirect
 //   3) มือถือ 390 = แผ่นเต็มจอ (Modal sheetOnMobile)
 
+import { useSaveNavigate } from "./use-save-navigate";
 import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Modal } from "./Modal";
@@ -329,7 +330,9 @@ export function ContactModal({
   const [toast, setToast] = useState<{ text: string; tone: "error" | "success" } | null>(null);
   const [dup, setDup] = useState<{ id: string; code: string | null; name: string; reason: string; blocked: boolean } | null>(null);
   const [saveError, setSaveError] = useState("");
-  const [pending, start] = useTransition();
+  const [otherPending, start] = useTransition();
+  const saveNav = useSaveNavigate();
+  const pending = otherPending || saveNav.busy;
 
   // DBD
   const [dbdPending, setDbdPending] = useState(false);
@@ -418,16 +421,15 @@ export function ContactModal({
       return;
     }
     setSaveError("");
-    start(async () => {
+    // H-01: รูปแบบกลาง — push อย่างเดียว (refresh ติดกันยกเลิกการเปลี่ยนหน้า) · กันกดซ้ำจนหน้ารายการขึ้น
+    saveNav.run(async () => {
       const res = await saveContactAction(systemId, { ...buildPayload(), confirmDuplicate });
       if (res.ok) {
         if (onSaved) {
           onSaved({ id: res.id, name: buildPayload().name });
-          return;
+          return null;
         }
-        router.push(contactsPath);
-        router.refresh();
-        return;
+        return contactsPath;
       }
       if (res.error === "duplicate") {
         setDup({ ...res.duplicate, blocked: res.blocked });
@@ -437,16 +439,17 @@ export function ContactModal({
             : "ระบบพบผู้ติดต่อที่คล้ายกัน — ตรวจก่อนบันทึก",
           "error",
         );
-        return;
+        return null;
       }
       if (res.error === "validation") {
         setServerErrors(res.fields);
         flash("โปรดกรอกช่องที่ไฮไลต์", "error");
         scrollToFirstError();
-        return;
+        return null;
       }
       setSaveError(res.reason);
       flash(res.reason, "error");
+      return null;
     });
   };
 

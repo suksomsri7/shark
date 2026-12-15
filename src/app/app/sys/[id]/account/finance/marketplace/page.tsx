@@ -1,3 +1,4 @@
+import { DateInput } from "@/components/account-v2/DateInput";
 // ACC T6.9 (เลน 2 · T6b) — ตลาดออนไลน์ (Shopee / Lazada / TikTok Shop): นำเข้าไฟล์รายงานยอดโอน → ร่าง → ลงบัญชี · ยกเลิก = กลับรายการ
 import Link from "next/link";
 import { requireAccountPage } from "@/lib/modules/account/guard";
@@ -68,7 +69,7 @@ export default async function MarketplacePage({ params, searchParams }: { params
                         <input type="hidden" name="systemId" value={systemId} />
                         <input type="hidden" name="back" value={back} />
                         <input type="hidden" name="id" value={im.id} />
-                        <label className="flex flex-col text-xs">วันที่ลงบัญชี<input type="date" name="date" className={input} /></label>
+                        <label className="flex flex-col text-xs">วันที่ลงบัญชี<DateInput name="date" testId="marketplace-post-date" /></label>
                         {ws.map((w) => (
                           <label key={w.code} className="flex items-center gap-1 text-xs">
                             <input type="checkbox" name="ack" value={w.code} /> {w.messageTh}

@@ -1,4 +1,5 @@
 "use client";
+import { FileInputTh } from "./FileInputTh";
 
 // MarketplaceImportPanel.tsx — ACC T6.9 (เลน 2 · T6b) ▸ นำเข้าไฟล์รายงานยอดโอนของแพลตฟอร์ม: เลือกแพลตฟอร์ม → ไฟล์ → จับคอลัมน์ (บันทึกต่อแพลตฟอร์ม) → ตรวจ → นำเข้าเป็นร่าง
 import { useState, useTransition } from "react";
@@ -72,7 +73,7 @@ export function MarketplaceImportPanel({ systemId, saved, banks }: { systemId: s
         ))}
       </div>
       <p className="text-xs text-[color:var(--color-muted)]" data-testid="mkt-preset-note">ยังไม่มีรูปแบบไฟล์สำเร็จรูปของแพลตฟอร์มใด (ยังไม่มีไฟล์ตัวอย่างจริงให้เทียบ) — จับคอลัมน์เองครั้งแรก ระบบจำไว้ต่อแพลตฟอร์ม · เชื่อมต่อ API ของแพลตฟอร์ม: ยังไม่เปิด</p>
-      <input type="file" accept=".csv,.txt,text/csv" className="input" onChange={(e) => void onFile(e.target.files?.[0] ?? null)} data-testid="mkt-file" />
+      <FileInputTh accept=".csv,.txt,text/csv" label="เลือกไฟล์ CSV" onChange={(e) => void onFile(e.target.files?.[0] ?? null)} testId="mkt-file" />
       {headers.length > 0 && (
         <div className="grid gap-2 sm:grid-cols-3" data-testid="mkt-mapper">
           {MKT_FIELDS.map((k) => (

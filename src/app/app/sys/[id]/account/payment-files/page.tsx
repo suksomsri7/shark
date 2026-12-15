@@ -1,3 +1,4 @@
+import { DateInput } from "@/components/account-v2/DateInput";
 // ACC T6.10 — ไฟล์รายการโอน (รูปแบบที่ร้านตั้งเอง) · design note ledger/wo-notes/T6.10.md
 //   ต้นทาง: ใบรวมจ่าย (?group=) หรือเลือกบันทึกซื้อที่ค้างจ่าย (?doc=…) → ตัวอย่าง → สร้างไฟล์ → ดาวน์โหลด → ผู้ใช้ส่งให้ธนาคารเอง → ทำเครื่องหมายว่าส่งแล้ว
 //   🔴 ระบบไม่ส่งไฟล์ไปธนาคาร ไม่โอนเงิน ไม่บันทึกการจ่าย
@@ -120,7 +121,7 @@ export default async function PaymentFilesPage({ params, searchParams }: { param
               <label className="flex flex-col text-xs">แม่แบบ
                 <select name="template" className={inputCls} data-testid="payfile-template">{settings.templates.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select>
               </label>
-              <label className="flex flex-col text-xs">วันที่โอน<input type="date" name="date" className={inputCls} data-testid="payfile-date" /></label>
+              <label className="flex flex-col text-xs">วันที่โอน<DateInput name="date" testId="payfile-date" /></label>
               <button type="submit" className="btn btn-primary btn-sm h-9" data-testid="payfile-preview">ดูตัวอย่าง</button>
             </div>
           </form>

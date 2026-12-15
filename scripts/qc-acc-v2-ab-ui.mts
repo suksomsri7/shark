@@ -366,7 +366,8 @@ if (!up || !E) {
     {
       const { page } = await open(`${ACC}/wht?tab=deduct&range=month&month=2026-09`);
       const w = await page.evaluate(() => ({
-        month: (document.querySelector('[data-testid="wht-month"]') as HTMLInputElement | null)?.value ?? "",
+        // audit 1214 H-16: ช่องเดือนเป็น MonthInput (ช่องที่มองเห็นแสดง "กันยายน 2026") — ค่าที่ส่งกับฟอร์มอยู่ที่ hidden "wht-month-value"
+        month: (document.querySelector('[data-testid="wht-month-value"]') as HTMLInputElement | null)?.value ?? "",
         tile: !!document.querySelector('[data-testid="wht-credit-year-tile"]'),
         pnd: document.querySelector('[data-testid="wht-export-pnd"]')?.getAttribute("href") ?? "",
         soon: document.body.innerText.includes("เร็ว ๆ นี้"),

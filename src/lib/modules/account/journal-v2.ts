@@ -924,11 +924,14 @@ export async function generalLedger(
 
 /** บัญชีที่เลือกได้ในบรรทัด JV (ไม่รวมบัญชีที่ปิดใช้งาน) */
 export async function jvAccountOptions(ctx: JournalCtx): Promise<{ id: string; code: string; name: string }[]> {
-  return tenantDb(ctx).accountLedger.findMany({
-    where: { archivedAt: null },
-    orderBy: { code: "asc" },
-    select: { id: true, code: true, name: true },
-  });
+  const db = tenantDb(ctx);
+  const [rows, archivedChannels] = await Promise.all([
+    db.accountLedger.findMany({ where: { archivedAt: null }, orderBy: { code: "asc" }, select: { id: true, code: true, name: true } }),
+    // audit 1214 (R2 "อื่น") — บัญชีย่อยของช่องทางการเงินที่ปิดใช้งานแล้ว ยังเลือกได้ (ปรับปรุงย้อนหลัง) แต่ต้องมีป้ายบอก
+    db.accountFinance.findMany({ where: { archivedAt: { not: null }, ledgerAccountId: { not: null } }, select: { ledgerAccountId: true } }),
+  ]);
+  const retired = new Set(archivedChannels.map((f) => f.ledgerAccountId));
+  return rows.map((r) => (retired.has(r.id) && !r.name.includes("เลิกใช้") ? { ...r, name: `${r.name} (เลิกใช้)` } : r));
 }
 
 /** ผู้ติดต่อสำหรับช่อง "ผู้ติดต่อ" ในบรรทัด JV (ไม่บังคับเลือก — g16 แสดง "—") */

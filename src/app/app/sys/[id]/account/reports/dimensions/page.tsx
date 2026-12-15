@@ -1,3 +1,4 @@
+import { MonthInput } from "@/components/account-v2/MonthInput";
 import { MoneyText } from "@/components/ui/MoneyText";
 import { profitLossByDimension, type PLCore } from "@/lib/modules/account/reports";
 import { loadDimensions } from "@/lib/modules/account/dimensions";
@@ -32,8 +33,8 @@ export default async function PlByDimensionPage({ params, searchParams }: { para
       <ReportHeader base={base} title={dimension === "project" ? "กำไรขาดทุนแยกโครงการ" : "กำไรขาดทุนแยกศูนย์ต้นทุน"} subtitle={`${from} ถึง ${to} · จากบรรทัดสมุดรายวันที่ติดมิติตอนลงบัญชี`} />
       <ReportToolbar filename={`กำไรขาดทุนแยก${dimension === "project" ? "โครงการ" : "ศูนย์ต้นทุน"}-${from}-${to}`} csv={csv} mode="none" showCompare={false} />
       <form method="get" className="flex flex-wrap items-end gap-3 print:hidden">
-        <label className="flex flex-col gap-1 text-xs">ตั้งแต่เดือน<input name="from" type="month" defaultValue={from} className="rounded border px-2 py-1" data-testid="pl-dim-from" /></label>
-        <label className="flex flex-col gap-1 text-xs">ถึงเดือน<input name="to" type="month" defaultValue={to} className="rounded border px-2 py-1" data-testid="pl-dim-to" /></label>
+        <label className="flex flex-col gap-1 text-xs">ตั้งแต่เดือน<MonthInput name="from" defaultValue={from} testId="pl-dim-from" /></label>
+        <label className="flex flex-col gap-1 text-xs">ถึงเดือน<MonthInput name="to" defaultValue={to} testId="pl-dim-to" /></label>
         <label className="flex flex-col gap-1 text-xs">
           แยกตาม
           <select name="dim" defaultValue={dimension} className="rounded border px-2 py-1" data-testid="pl-dim-kind">

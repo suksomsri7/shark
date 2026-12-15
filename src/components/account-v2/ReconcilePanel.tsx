@@ -477,7 +477,8 @@ export function ReconcilePanel({
                     </span>
                     {!locked && (
                       <button type="button" className="btn btn-primary text-xs" disabled={pending} onClick={() => run(() => acceptProposalAction(systemId, l.id))} data-testid={`reconcile-accept-${l.seq}`}>
-                        รับ
+                        {/* H-05: ป้ายบอกผลจริงของปุ่ม (เดิม "รับ" เฉย ๆ) */}
+                        {l.status === "SUGGESTED" ? "รับข้อเสนอ · จับคู่" : "ทำตามข้อเสนอนี้"}
                       </button>
                     )}
                   </li>
@@ -576,42 +577,80 @@ export function ReconcilePanel({
         <SlideOver open onClose={() => setSheetLineId(null)} title={`${dayLabel(sheetLine.txDate)} · ${signed(sheetLine.amountSatang)}`} testId="reconcile-sheet">
           <div className="flex flex-col gap-3">
             <p className="text-sm">{sheetLine.description}</p>
-            <p className="text-xs text-[color:var(--color-muted)]">รายการในระบบที่เข้าคู่ได้ (ยอดตรงกัน)</p>
-            <ul className="flex flex-col gap-2" data-testid="reconcile-sheet-candidates">
-              {data.systemRows
-                .filter((r) => r.amountSatang === sheetLine.amountSatang)
-                .map((r) => (
-                  <li key={r.lineId} className="flex items-center gap-2 rounded-lg border px-3 py-2" style={{ borderColor: "var(--color-line)" }}>
-                    <div className="min-w-0 flex-1">
-                      <div className="truncate text-sm">{r.documentNo ?? r.docNo}</div>
-                      <div className="truncate text-xs text-[color:var(--color-muted)]">{r.label} · {dayLabel(r.date)}</div>
+            {sheetLine.status === "MATCHED" || sheetLine.status === "CREATED" ? (
+              // audit 1214 H-05 — แถวที่จับคู่แล้ว: บอกว่าคู่กับรายการไหน + ยกเลิกการจับคู่ (เหมือนแผงจอใหญ่) · ห้ามชวนสร้างรายการซ้ำ
+              (() => {
+                const m =
+                  data.reconciledRows.find((r) => r.lineId === sheetLine.matchedLineId) ??
+                  data.systemRows.find((r) => r.lineId === sheetLine.matchedLineId) ??
+                  null;
+                return (
+                  <div className="flex flex-col gap-2" data-testid="reconcile-sheet-matched">
+                    <p className="text-xs text-[color:var(--color-muted)]">
+                      {sheetLine.status === "CREATED" ? "สร้างรายการจากแถวนี้แล้ว" : "จับคู่แล้วกับรายการในระบบ"}
+                    </p>
+                    <div className="rounded-lg border px-3 py-2" style={{ borderColor: "var(--color-line)" }}>
+                      <div className="truncate text-sm" style={{ color: "var(--color-accent)" }}>{m ? (m.documentNo ?? m.docNo) : "รายการในระบบ"}</div>
+                      {m && <div className="truncate text-xs text-[color:var(--color-muted)]">{m.label} · {dayLabel(m.date)} · {signed(m.amountSatang)}</div>}
                     </div>
-                    <button
-                      type="button"
-                      className="btn btn-primary"
-                      disabled={pending || locked}
-                      onClick={() => {
-                        doMatch(sheetLine.id, r.lineId);
-                        setSheetLineId(null);
-                      }}
-                      data-testid={`reconcile-sheet-match-${r.docNo}`}
-                    >
-                      จับคู่
-                    </button>
-                  </li>
-                ))}
-              {data.systemRows.filter((r) => r.amountSatang === sheetLine.amountSatang).length === 0 && (
-                <li className="text-sm text-[color:var(--color-muted)]">ไม่พบรายการในระบบที่ยอดตรงกัน — สร้างรายการจากแถวนี้ หรือข้าม</li>
-              )}
-            </ul>
-            <div className="flex gap-2">
-              <button type="button" className="btn btn-ghost flex-1 justify-center" disabled={pending || locked} onClick={() => setCreateFor(sheetLine)} data-testid="reconcile-sheet-create">
-                สร้างรายการจากแถวนี้
-              </button>
-              <button type="button" className="btn btn-ghost flex-1 justify-center" disabled={pending || locked} onClick={() => { doSkip(sheetLine.id); setSheetLineId(null); }} data-testid="reconcile-sheet-skip">
-                ข้าม
-              </button>
-            </div>
+                    {sheetLine.status === "MATCHED" && (
+                      <button
+                        type="button"
+                        className="btn btn-ghost justify-center"
+                        disabled={pending || locked}
+                        onClick={() => {
+                          doUnmatch(sheetLine.id);
+                          setSheetLineId(null);
+                        }}
+                        data-testid="reconcile-sheet-unmatch"
+                      >
+                        ยกเลิกการจับคู่
+                      </button>
+                    )}
+                    {locked && <p className="text-xs text-[color:var(--color-muted)]">เดือนนี้ยืนยันกระทบยอดแล้ว — แก้การจับคู่ไม่ได้</p>}
+                  </div>
+                );
+              })()
+            ) : (
+            <>
+            <p className="text-xs text-[color:var(--color-muted)]">รายการในระบบที่เข้าคู่ได้ (ยอดตรงกัน)</p>
+              <ul className="flex flex-col gap-2" data-testid="reconcile-sheet-candidates">
+                {data.systemRows
+                  .filter((r) => r.amountSatang === sheetLine.amountSatang)
+                  .map((r) => (
+                    <li key={r.lineId} className="flex items-center gap-2 rounded-lg border px-3 py-2" style={{ borderColor: "var(--color-line)" }}>
+                      <div className="min-w-0 flex-1">
+                        <div className="truncate text-sm">{r.documentNo ?? r.docNo}</div>
+                        <div className="truncate text-xs text-[color:var(--color-muted)]">{r.label} · {dayLabel(r.date)}</div>
+                      </div>
+                      <button
+                        type="button"
+                        className="btn btn-primary"
+                        disabled={pending || locked}
+                        onClick={() => {
+                          doMatch(sheetLine.id, r.lineId);
+                          setSheetLineId(null);
+                        }}
+                        data-testid={`reconcile-sheet-match-${r.docNo}`}
+                      >
+                        จับคู่
+                      </button>
+                    </li>
+                  ))}
+                {data.systemRows.filter((r) => r.amountSatang === sheetLine.amountSatang).length === 0 && (
+                  <li className="text-sm text-[color:var(--color-muted)]">ไม่พบรายการในระบบที่ยอดตรงกัน — สร้างรายการจากแถวนี้ หรือข้าม</li>
+                )}
+              </ul>
+              <div className="flex gap-2">
+                <button type="button" className="btn btn-ghost flex-1 justify-center" disabled={pending || locked} onClick={() => setCreateFor(sheetLine)} data-testid="reconcile-sheet-create">
+                  สร้างรายการจากแถวนี้
+                </button>
+                <button type="button" className="btn btn-ghost flex-1 justify-center" disabled={pending || locked} onClick={() => { doSkip(sheetLine.id); setSheetLineId(null); }} data-testid="reconcile-sheet-skip">
+                  ข้าม
+                </button>
+              </div>
+              </>
+            )}
           </div>
         </SlideOver>
       )}

@@ -1,3 +1,5 @@
+import { DateInput } from "@/components/account-v2/DateInput";
+import { prisma } from "@/lib/core/db";
 import { DocFlashErr } from "./DocFlashErr";
 import { legalWarning } from "@/lib/core/settings/legal/warnings";
 import { T6DocPanel } from "./T6DocPanel"; // ACC T6.5–T6.11 (เลน 2) ◂
@@ -49,7 +51,8 @@ import {
 import { refundDepositFormAction, forfeitDepositFormAction } from "@/lib/modules/account/payment-actions";
 import { depositSettlePreview } from "@/lib/modules/account/service"; // ACC T2.4 ◂
 import { DepositSettleDialog } from "./DepositSettleDialog"; // ACC T2.4 ◂
-import { accountPermFlags, type AccountPermFlags } from "@/lib/modules/account/guard";
+import { accountPermFlags, loadAccountSystem, type AccountPermFlags } from "@/lib/modules/account/guard";
+import { accountCan } from "@/lib/modules/account/access";
 // WO 1.9 — ⋯ "เตือนชำระ" (ส่งอีเมลจริง) + "ตั้งเป็นเอกสารประจำ"
 import { isRecurringDocType } from "@/lib/modules/account/recurring-shared";
 import { isGroupDocType, groupDefOf } from "@/lib/modules/account/group";
@@ -174,6 +177,13 @@ function ActionRow({
     // ACC merge ▸ ใบรับสินค้าออกได้ทางเดียว = ปุ่ม "ออกใบรับสินค้า (รับเข้าคลัง)" ในบล็อกใบรับสินค้า (ลงสต็อก + Dr สินค้า/Cr 2150)
     //   เดิมหัวเอกสารแสดง "บันทึก/ตั้งเจ้าหนี้" ของฝั่งรายจ่าย ⇒ ออกผ่านทางค่าใช้จ่าย (ตั้งเจ้าหนี้ผิด) ◂
     primary = null;
+  } else if (data.status === "DRAFT" && !isPO && !perm.issue) {
+    // audit 1214 H-10 — ไม่มีสิทธิ์ออกเอกสาร: ไม่แสดงปุ่มที่กดแล้วถูกปฏิเสธ · บอกเหตุผลแทน (BLUEPRINT §0.3 ข้อ 9 ห้ามซ่อนเงียบ)
+    primary = (
+      <p className="text-sm text-[color:var(--color-muted)]" data-testid="doc-no-issue">
+        ร่างนี้รอผู้มีสิทธิ์อนุมัติออกเอกสาร — บัญชีของคุณแก้ไขร่างได้ แต่ออกเอกสารไม่ได้
+      </p>
+    );
   } else if (data.status === "DRAFT") {
     primary = isPO ? (
       <form action={submitApprovalAction}>
@@ -196,7 +206,7 @@ function ActionRow({
             <div className="flex flex-wrap items-center gap-2">
               <label className="flex items-center gap-2">
                 <span className="whitespace-nowrap text-xs text-[color:var(--color-muted)]">วันที่รับเงิน</span>
-                <input type="date" name="payPaidAt" defaultValue={cashSale.paidAt} className="input h-9" data-testid="cash-sale-date" />
+                <span className="w-40"><DateInput name="payPaidAt" defaultValue={cashSale.paidAt} testId="cash-sale-date" /></span>
               </label>
               <label className="flex items-center gap-2">
                 <span className="whitespace-nowrap text-xs text-[color:var(--color-muted)]">รับเข้าบัญชี</span>
@@ -221,6 +231,12 @@ function ActionRow({
         <input type="hidden" name="accepted" value="1" />
         <SubmitButton className="w-full h-11 md:h-9 md:w-auto">ลูกค้ายอมรับ</SubmitButton>
       </form>
+    );
+  } else if (isPO && data.status === "AWAITING_APPROVAL" && !perm.approve) {
+    primary = (
+      <p className="text-sm text-[color:var(--color-muted)]" data-testid="doc-no-approve">
+        ใบสั่งซื้อนี้รอผู้มีสิทธิ์อนุมัติ
+      </p>
     );
   } else if (isPO && data.status === "AWAITING_APPROVAL") {
     primary = (
@@ -388,7 +404,7 @@ function ActionRow({
           testId="chain-reject"
         />
       )}
-      {isPO && data.status === "AWAITING_APPROVAL" && !(chainOpen && chain && !chain.rejected) && (
+      {isPO && data.status === "AWAITING_APPROVAL" && perm.approve && !(chainOpen && chain && !chain.rejected) && (
         <ConfirmDialog
           action={rejectPOAction}
           fields={{ systemId, docType: dt, id: data.id }}
@@ -974,7 +990,9 @@ function PaymentsTab({
   side,
   perm,
   base,
+  journalOk = true,
 }: {
+  journalOk?: boolean;
   data: DocDetailData;
   base: string;
   systemId: string;
@@ -1080,7 +1098,7 @@ function PaymentsTab({
       <div className="card">
         <div className="mb-2 flex items-center justify-between">
           <h3 className="text-sm font-semibold">บัญชี (ตัวอย่างสมุดรายวัน)</h3>
-          {data.jv[0] ? (
+          {data.jv[0] && journalOk ? (
             <Link href={journalHref(base, data.jv[0])} className="text-xs underline" data-testid="pay-journal-link">
               ดูสมุดรายวัน ›
             </Link>
@@ -1098,12 +1116,12 @@ function journalHref(base: string, e: JvEntryView): string {
   return `${base}/journal?q=${encodeURIComponent(e.docNo ?? "")}&from=${day}&to=${day}`;
 }
 
-function GlTab({ data, base }: { data: DocDetailData; base: string }) {
+function GlTab({ data, base, journalOk = true }: { data: DocDetailData; base: string; journalOk?: boolean }) {
   return (
     <div className="card flex flex-col gap-2">
       <div className="flex items-center justify-between">
         <h3 className="text-sm font-semibold">รายการบัญชี (Dr/Cr)</h3>
-        {data.jv[0] && (
+        {data.jv[0] && journalOk && (
           <Link href={journalHref(base, data.jv[0])} className="text-xs underline" data-testid="gl-journal-link">
             ดูสมุดรายวัน ›
           </Link>
@@ -1198,6 +1216,9 @@ export async function DocDetailPage({
     // WO 8.3 (§9.4): ธงสิทธิ์จริงของผู้ใช้ที่เปิดหน้านี้ — ใช้ซ่อนปุ่มที่เขากดไม่ได้
     accountPermFlags(systemId),
   ]);
+  // audit 1214 H-10 — "ดูสมุดรายวัน ›" แสดงเฉพาะคนที่เปิดสมุดรายวันได้ (เดิมพนักงานขายกดแล้ว 404)
+  const viewerAuth = (await loadAccountSystem(systemId)).auth;
+  const journalOk = accountCan(viewerAuth, "account.journal.view");
   if (!data) notFound();
   if (expectDocType && data.docType !== expectDocType) notFound();
 
@@ -1400,6 +1421,19 @@ export async function DocDetailPage({
         <ActionRow data={data} systemId={systemId} side={side} base={base} editPath={editPath} vatRegistered={settings.vatRegistered} targets={targets} perm={perm} legalWarnings={legalWarnings} cashSale={cashSale} depositSettle={depositSettle} chain={chainView} selfPath={selfPath} />
       </div>
 
+      {/* audit 1214 H-04b — ซื้อสินทรัพย์ลงบัญชีแล้วแต่ยังไม่ขึ้นทะเบียน: ชวนขึ้นทะเบียน (ค่าเริ่มจากเอกสารนี้) ไม่ให้สมุดกับทะเบียนห่างกันเงียบ ๆ */}
+      {dt === "ASSET_PURCHASE" &&
+        !ACTIVE_STATUSES.has(data.status) &&
+        accountCan(viewerAuth, "account.asset.manage") &&
+        (await prisma.accountFixedAsset.count({ where: { tenantId, systemId, sourceDocumentId: data.id } })) === 0 && (
+          <div className="card flex flex-wrap items-center justify-between gap-2 text-sm" data-testid="asset-register-cta">
+            <span>เอกสารนี้ลงบัญชีสินทรัพย์แล้ว แต่ยังไม่ได้ขึ้นทะเบียนสินทรัพย์ — ขึ้นทะเบียนเพื่อให้ระบบคิดค่าเสื่อมให้</span>
+            <Link href={`${base}/assets?add=1&from=${data.id}`} className="btn btn-primary text-sm" data-testid="asset-register-cta-link">
+              ขึ้นทะเบียนสินทรัพย์
+            </Link>
+          </div>
+        )}
+
       {taxPoint?.parked && (
         <ParkedVatInvoicePanel
           systemId={systemId}
@@ -1460,6 +1494,7 @@ export async function DocDetailPage({
         vatRegistered={settings.vatRegistered}
         activeTab={TABS.some((t) => t.key === tab) ? (tab as TabKey) : "detail"}
         perm={perm}
+        journalOk={journalOk}
       />
       {/* ACC T6.5–T6.11 (เลน 2) ▸ สกุลเงิน · มิติ · สายอนุมัติ · ใบรับสินค้า · แม่แบบพิมพ์ — แท็บรายละเอียดเท่านั้น ◂ */}
       {(!tab || tab === "detail") && <T6DocPanel tenantId={tenantId} systemId={systemId} docId={data.id} backPath={data.docType === ("GOODS_RECEIPT" as AccountDocType) ? `${base}/goods-receipt/${data.id}` : editorDetailPath(base, data.docType, data.id)} />}
@@ -1475,6 +1510,7 @@ function DocDetailTabsPanel({
   vatRegistered,
   activeTab,
   perm,
+  journalOk = true,
 }: {
   data: DocDetailData;
   systemId: string;
@@ -1483,6 +1519,7 @@ function DocDetailTabsPanel({
   vatRegistered: boolean;
   activeTab: TabKey;
   perm: AccountPermFlags;
+  journalOk?: boolean;
 }) {
   const active = activeTab;
   const counts: Record<TabKey, number> = {
@@ -1510,8 +1547,8 @@ function DocDetailTabsPanel({
         ))}
       </div>
       {active === "detail" && <DetailTab data={data} vatRegistered={vatRegistered} base={base} />}
-      {active === "payments" && <PaymentsTab data={data} systemId={systemId} side={side} perm={perm} base={base} />}
-      {active === "gl" && <GlTab data={data} base={base} />}
+      {active === "payments" && <PaymentsTab data={data} systemId={systemId} side={side} perm={perm} base={base} journalOk={journalOk} />}
+      {active === "gl" && <GlTab data={data} base={base} journalOk={journalOk} />}
       {active === "attachments" && <AttachmentsTab data={data} systemId={systemId} />}
       {active === "history" && <HistoryTab data={data} />}
     </div>

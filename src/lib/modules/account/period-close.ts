@@ -178,6 +178,35 @@ export function currentPeriodKey(now: Date = new Date()): string {
   return now.toLocaleDateString("en-CA", { timeZone: "Asia/Bangkok" }).slice(0, 7);
 }
 
+// ─────────────────── audit 1214 H-13 — แหล่งเดียวของ "รายการงวด" และ "งวดเริ่มต้น" ───────────────────
+// ผู้ใช้: /periods · /month-close · /accountant · /finance/reconcile (เดิมแต่ละหน้าคิดเอง: ชุดเดือนไม่ตรงกัน
+// และค่าเริ่มต้นต่างกัน 2026-11 กับ 2026-09)
+//   รายการ  = ทุกเดือนต่อเนื่อง ตั้งแต่เดือนปัจจุบัน (เวลาไทย) ย้อนไปถึงเดือนเก่าสุดที่มีข้อมูล (แถวงวด/ใบสำคัญ)
+//             และอย่างน้อย 12 เดือน · ใหม่ → เก่า · ไม่มีเดือนหาย (เดือนที่ไม่มีรายการ = เปิดอยู่ตามนิยาม gl)
+//   ค่าเริ่ม = งวดที่ "ถึงคิวทำงาน": งวดเปิดล่าสุดก่อนเดือนปัจจุบันที่มีใบสำคัญ · ไม่มี ⇒ เดือนก่อนหน้า
+
+function shiftPeriodKey(pk: string, delta: number): string {
+  const [y, m] = pk.split("-").map(Number);
+  const d = new Date(Date.UTC(y!, m! - 1 + delta, 1));
+  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`;
+}
+
+/** เดือนต่อเนื่อง ใหม่→เก่า จาก max(ปัจจุบัน, เดือนข้อมูลล่าสุด) ถึง min(ข้อมูลเก่าสุด, ปัจจุบัน−(minMonths−1)) */
+export function periodOptionKeys(dataKeys: readonly string[], cur: string, minMonths = 12): string[] {
+  const valid = [...new Set([...dataKeys.filter(isPeriodKey), cur])].sort();
+  const floor = shiftPeriodKey(cur, -(Math.max(1, minMonths) - 1));
+  const start = valid[0]! < floor ? valid[0]! : floor;
+  const end = valid[valid.length - 1]!;
+  const out: string[] = [];
+  for (let k = end; k >= start && out.length < 600; k = shiftPeriodKey(k, -1)) out.push(k);
+  return out;
+}
+
+/** งวดเริ่มต้นของหน้าที่ทำงานรายงวด — `rows` จาก listPeriods (ใหม่→เก่า) */
+export function defaultWorkPeriodKey(rows: readonly { periodKey: string; status: string; entryCount: number }[], cur: string): string {
+  return rows.find((p) => p.periodKey < cur && p.status === "OPEN" && p.entryCount > 0)?.periodKey ?? shiftPeriodKey(cur, -1);
+}
+
 /**
  * ตารางงวดของหน้า §11.4 — งวดที่มีแถวใน AccountPeriod **บวก** งวดที่มีใบสำคัญแต่ยังไม่เคยสร้างแถว
  * (งวดที่ยังไม่มีแถว = เปิดอยู่ตามนิยามของ gl.assertPeriodOpen — ต้องเห็นในตารางด้วย ไม่งั้นปิดไม่ได้)
@@ -192,7 +221,9 @@ export async function listPeriods(ctx: PeriodCtx, now: Date = new Date()): Promi
   const byKey = new Map(rows.map((r) => [r.periodKey, r]));
   const cur = currentPeriodKey(now);
 
-  const keys = [...new Set([...byKey.keys(), ...countByKey.keys(), cur])].sort().reverse();
+  // audit 1214 H-13 — รายการงวด "ต่อเนื่อง" ไม่มีเดือนหาย (เดิมเฉพาะเดือนที่มีแถว/ใบสำคัญ ⇒ /periods ไม่มี ต.ค.–พ.ย.
+  //   ขณะที่ /finance/reconcile มี) · แหล่งเดียวของทั้ง 4 หน้า: periodOptionKeys
+  const keys = periodOptionKeys([...byKey.keys(), ...countByKey.keys()], cur);
 
   const userIds = [...new Set(rows.map((r) => r.closedById).filter((x): x is string => !!x))];
   const users = userIds.length

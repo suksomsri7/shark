@@ -1,3 +1,4 @@
+import { DateInput } from "@/components/account-v2/DateInput";
 import Link from "next/link";
 import { loadAccountSystem, accountPageGate } from "@/lib/modules/account/guard";
 import { assertAccountCan } from "@/lib/modules/account/access";
@@ -90,12 +91,12 @@ export default async function LedgerPage({
         </div>
         <div className="sm:w-40">
           <FormField label="ตั้งแต่">
-            <input type="date" name="from" defaultValue={from} className="input" />
+            <DateInput name="from" defaultValue={from} testId="ledger-from" />
           </FormField>
         </div>
         <div className="sm:w-40">
           <FormField label="ถึง">
-            <input type="date" name="to" defaultValue={to} className="input" />
+            <DateInput name="to" defaultValue={to} testId="ledger-to" />
           </FormField>
         </div>
         <button className="btn btn-primary text-sm">แสดง</button>

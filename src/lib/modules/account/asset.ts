@@ -90,7 +90,17 @@ export async function listFinanceAccounts(ctx: AssetCtx): Promise<
 
 /** เอกสารซื้อสินทรัพย์ (ASSET_PURCHASE) ที่ยังไม่ได้ขึ้นทะเบียน — ใช้เป็น sourceDocumentId */
 export async function listAssetSourceDocs(ctx: AssetCtx): Promise<
-  { id: string; docNo: string | null; issueDate: Date; base: number; contactName: string | null }[]
+  {
+    id: string;
+    docNo: string | null;
+    issueDate: Date;
+    base: number;
+    contactName: string | null;
+    /** audit 1214 H-04b — ค่าเริ่มของฟอร์มขึ้นทะเบียน: ชื่อรายการแรก + บัญชีสินทรัพย์ที่เอกสารลงจริง (บรรทัดแรกที่ระบุ) */
+    firstLineName: string | null;
+    lineAccountId: string | null;
+    issued: boolean;
+  }[]
 > {
   const registered = await prisma.accountFixedAsset.findMany({
     where: { systemId: ctx.systemId, sourceDocumentId: { not: null } },
@@ -106,6 +116,8 @@ export async function listAssetSourceDocs(ctx: AssetCtx): Promise<
       subTotal: true,
       discountAmount: true,
       contact: { select: { name: true } },
+      status: true,
+      lines: { select: { description: true, accountId: true }, orderBy: { sortOrder: "asc" } },
     },
     orderBy: { issueDate: "desc" },
   });
@@ -117,6 +129,10 @@ export async function listAssetSourceDocs(ctx: AssetCtx): Promise<
       issueDate: d.issueDate,
       base: d.subTotal - d.discountAmount, // ยอดที่ลง 16xx (ไม่รวม VAT ซื้อ)
       contactName: d.contact?.name ?? null,
+      // ชื่อในบรรทัดเก็บแบบ "ชื่อ\nคำอธิบาย" (packDescription) — ใช้บรรทัดแรกเป็นชื่อสินทรัพย์
+      firstLineName: d.lines[0]?.description.split("\n")[0]?.trim() || null,
+      lineAccountId: d.lines.find((l) => l.accountId)?.accountId ?? null,
+      issued: d.status !== "DRAFT",
     }));
 }
 
@@ -521,7 +537,13 @@ export async function disposeAsset(ctx: AssetCtx, input: DisposeInput): Promise<
   if (isNaN(input.date.getTime())) return { ok: false, reason: "วันที่ไม่ถูกต้อง" };
 
   const proceeds = input.mode === "SELL" ? Math.round(input.proceeds ?? 0) : 0;
-  if (input.mode === "SELL" && proceeds < 0) return { ok: false, reason: "จำนวนเงินขายต้องไม่ติดลบ" };
+  // audit 1214 H-03 — "ขาย (มีเงินรับ)" ต้องมีเงินที่ได้รับ > 0 · ช่องว่างจากฟอร์ม = NaN เดิมไหลไปถึง postManualJV
+  //   (ไม่มีบรรทัดกำไร/ขาดทุน) ⇒ "JV ไม่สมดุล" ตัวเลขสตางค์ดิบ — ไม่มีเงินรับให้ใช้โหมดตัดจำหน่าย (ขาดทุนเท่ามูลค่าสุทธิ)
+  if (input.mode === "SELL" && (!Number.isFinite(proceeds) || proceeds <= 0))
+    return {
+      ok: false,
+      reason: "กรอกเงินที่ได้รับจากการขาย (มากกว่า 0 บาท) — ถ้าไม่ได้รับเงิน ให้เลือกวิธี «ตัดจำหน่าย (ไม่มีเงินรับ)» ระบบจะบันทึกขาดทุนเท่ามูลค่าสุทธิ",
+    };
   if (input.mode === "SELL" && proceeds > 0 && !input.financeAccountId)
     return { ok: false, reason: "กรุณาเลือกบัญชีเงินที่รับเงินขาย" };
 

@@ -6,6 +6,7 @@
 // pattern เดียวกับ ContactModal.tsx (WO 3.3): เรียก server action ตรง (ไม่ผ่าน <form action>) —
 // validation inline ใต้ช่อง + toast รวมท้ายจอ + modal ปิดไม่ได้ถ้ายังไม่บันทึก (ข้อมูลไม่หาย)
 
+import { useSaveNavigate } from "./use-save-navigate";
 import { useCallback, useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Modal } from "./Modal";
@@ -73,7 +74,9 @@ export function FinanceModal({
 }) {
   const router = useRouter();
   const [tab, setTab] = useState<"basic" | "advanced">("basic");
-  const [pending, start] = useTransition();
+  const [entryPending, start] = useTransition();
+  const saveNav = useSaveNavigate();
+  const pending = entryPending || saveNav.busy;
   const [showErrors, setShowErrors] = useState(false);
   const [serverErrors, setServerErrors] = useState<Record<string, string>>({});
   const [saveError, setSaveError] = useState("");
@@ -176,21 +179,21 @@ export function FinanceModal({
         ? undefined
         : entries.filter((e) => e.amount).map((e) => ({ date: e.date, amount: bahtToSatang(e.amount), note: e.note })),
     };
-    start(async () => {
+    // H-01: บันทึกแล้วพาไปหน้ารายการด้วยรูปแบบกลาง (ไม่มี router.refresh ที่ยกเลิกการเปลี่ยนหน้า) · กันกดซ้ำระหว่างรอ
+    saveNav.run(async () => {
       const res = await saveFinanceAction(systemId, payload);
       if (res.ok) {
         flash(account ? "บันทึกช่องทางการเงินแล้ว" : "เพิ่มช่องทางการเงินแล้ว", "success");
-        router.push(financePath);
-        router.refresh();
-        return;
+        return `${financePath}?ok=${encodeURIComponent(account ? `บันทึกช่องทาง ${res.code} แล้ว` : `เพิ่มช่องทาง ${res.code} แล้ว`)}`;
       }
       if (res.error === "validation") {
         setServerErrors(res.fields);
         flash("โปรดกรอกช่องที่ไฮไลต์", "error");
-        return;
+        return null;
       }
       setSaveError(res.reason);
       flash(res.reason, "error");
+      return null;
     });
   };
 
@@ -421,7 +424,8 @@ export function FinanceModal({
             style={{ background: toast.tone === "error" ? "var(--color-ink)" : "var(--color-accent)", color: "var(--color-surface)" }}
             data-testid="finance-modal-toast"
           >
-            <AccountIcon name="warn" className="h-4 w-4" /> {toast.text}
+            {/* H-01: ไอคอนตามผล — สำเร็จ = เครื่องหมายถูก (เดิมไอคอนเตือนทั้งสองแบบ) */}
+            <AccountIcon name={toast.tone === "error" ? "warn" : "check"} className="h-4 w-4" /> {toast.text}
           </div>
         </div>
       )}

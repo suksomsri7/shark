@@ -1,4 +1,5 @@
 // ACC T5.4 (เลน 2) ▸ ดาวน์โหลดไฟล์ e-Tax ที่เก็บไว้ (PDF ที่ส่ง / ไฟล์ประทับเวลา) — สิทธิ์ account.doc.view · ไบต์ตรงตามที่เก็บ (hash ตรวจทุกครั้ง)
+import { contentDisposition } from "@/lib/core/content-disposition";
 import { NextResponse } from "next/server";
 import { loadAccountSystem } from "@/lib/modules/account/guard";
 import { etaxFile } from "@/lib/modules/account/etax-ts";
@@ -15,7 +16,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
     status: 200,
     headers: {
       "Content-Type": "application/pdf",
-      "Content-Disposition": `attachment; filename*=UTF-8''${encodeURIComponent(f.fileName)}`,
+      "Content-Disposition": contentDisposition(f.fileName, { fallback: "etax.pdf" }),
       "X-Content-SHA256": f.sha256,
       "X-Content-Intact": f.intact ? "1" : "0",
       "Cache-Control": "private, no-store",

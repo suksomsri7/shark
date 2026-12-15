@@ -1,4 +1,5 @@
 import { pp30 } from "@/lib/modules/account/reports";
+import { publicCitationTh } from "@/lib/core/settings/legal/warnings";
 import type { SalesTaxReport } from "@/lib/modules/account/sales-tax-report";
 import {
   buyerBranchLabelTh,
@@ -126,7 +127,11 @@ function Pp30DeadlineBox({ ret }: { ret: Pp30Return }) {
         <li data-testid="pp30-deadline-paper">ยื่นแบบกระดาษ: {d.paper ? thDate(d.paper.date) : "ไม่มีค่าในตารางค่ากฎหมาย"}</li>
         <li data-testid="pp30-deadline-online">ยื่นทางอินเทอร์เน็ต: {d.online ? thDate(d.online.date) : "ไม่มีแถวที่มีผลสำหรับเดือนนี้"}</li>
       </ul>
-      <p className="mt-1 text-xs text-[color:var(--color-muted)]">จากตารางค่ากฎหมาย (ตั้งค่า › ตารางค่ากฎหมาย) · {d.online?.source ?? d.paper?.source ?? ""}</p>
+      <p className="mt-1 text-xs text-[color:var(--color-muted)]">จากตารางค่ากฎหมาย (ตั้งค่า › ตารางค่ากฎหมาย){(() => {
+        // audit 1214 H-16 — ที่มาของแถวอาจเป็น path ภายใน ("references/common-vat-invoice.md §19") ⇒ แสดงเฉพาะชื่อกฎหมาย/ประกาศ
+        const law = publicCitationTh(d.online?.source ?? d.paper?.source ?? "");
+        return law ? ` · ${law}` : "";
+      })()}</p>
     </section>
   );
 }
@@ -568,7 +573,7 @@ export default async function Pp30Page({
               triggerLabel="ทำเครื่องหมายยื่นแล้ว"
               triggerClassName="btn btn-ghost text-sm"
               title={`ทำเครื่องหมายยื่น ภ.พ.30 งวด ${period}?`}
-              detail={`ระบบจะเก็บทุกช่องของแบบจากสมุดตอนนี้เป็นยอดที่ยื่น (ภาษีสุทธิ ${L.netPayable > 0 ? `ต้องชำระ ${bahtTh(L.netPayable)}` : `ชำระเกิน ${bahtTh(L.netExcess)} — ${PP30_EXCESS_CHOICE_LABEL_TH[L.excessChoice]}`} บาท) และเช็กลิสต์ก่อนปิดงวดจะผ่านข้อนี้`}
+              detail={`ระบบจะเก็บทุกช่องของแบบจากสมุดตอนนี้เป็นยอดที่ยื่น (ภาษีสุทธิ ${L.netPayable > 0 ? `ต้องชำระ ${bahtTh(L.netPayable)} บาท` : `ชำระเกิน ${bahtTh(L.netExcess)} บาท — ${PP30_EXCESS_CHOICE_LABEL_TH[L.excessChoice]}`}) และเช็กลิสต์ก่อนปิดงวดจะผ่านข้อนี้`}
               confirmLabel="ยืนยัน"
             />
           </div>

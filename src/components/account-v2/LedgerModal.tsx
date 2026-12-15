@@ -5,7 +5,8 @@
 //              อัตราหัก ณ ที่จ่ายเริ่มต้น · ประเภทภาษี · คำอธิบาย
 // pattern เดียวกับ FinanceModal/ContactModal: เรียก server action ตรง · error ใต้ช่อง · ข้อมูลที่กรอกไม่หาย
 
-import { useMemo, useState, useTransition } from "react";
+import { useSaveNavigate } from "./use-save-navigate";
+import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Modal } from "./Modal";
 import { FormField } from "@/components/ui/FormField";
@@ -47,7 +48,8 @@ export function LedgerModal({
   whtRates: number[];
 }) {
   const router = useRouter();
-  const [pending, start] = useTransition();
+  const saveNav = useSaveNavigate();
+  const pending = saveNav.busy;
   const [errors, setErrors] = useState<Record<string, string>>({});
 
   const [groupPrefix, setGroupPrefix] = useState(account?.groupPrefix ?? groups[0]?.prefix ?? "");
@@ -76,7 +78,8 @@ export function LedgerModal({
 
   function save() {
     setErrors({});
-    start(async () => {
+    // H-01: รูปแบบกลาง — push อย่างเดียว · กันกดซ้ำจนหน้ารายการขึ้น
+    saveNav.run(async () => {
       const res = await saveLedgerAction(systemId, {
         id: account?.id,
         code: code.trim(),
@@ -88,12 +91,9 @@ export function LedgerModal({
         defaultWhtType: whtRate ? whtType || null : null,
         vatTreatment: vat || null,
       });
-      if (res.ok) {
-        router.push(`${accountsPath}?a=${res.id}`);
-        router.refresh();
-      } else {
-        setErrors(res.fields);
-      }
+      if (res.ok) return `${accountsPath}?a=${res.id}`;
+      setErrors(res.fields);
+      return null;
     });
   }
 

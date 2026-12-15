@@ -1,4 +1,5 @@
 "use client";
+import { DateInput } from "@/components/account-v2/DateInput";
 
 // ProductModal — modal เพิ่ม/แก้ไขสินค้า พื้นฐาน|ขั้นสูง (WO 4.3 · DESIGN-SPEC-V2 §8.2)
 // เฟรมอ้างอิง: docs/design/account-v2/g8-product-modal.png (วาดสถานะแท็บ "ขั้นสูง › การเชื่อมต่อ")
@@ -8,6 +9,7 @@
 //   2) บันทึกผ่าน server action ที่ **คืนค่า** ไม่ใช่ form redirect ⇒ พลาดแล้วสิ่งที่พิมพ์ไม่หาย
 //   3) มือถือ 390 = แผ่นเต็มจอ (Modal sheetOnMobile)
 //   4) โหมดง่ายซ่อนช่องบัญชี/WHT (§0.3 ข้อ 1) — โหมดนักบัญชีเห็นครบตามภาพ
+import { useSaveNavigate } from "./use-save-navigate";
 import { useCallback, useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Modal } from "./Modal";
@@ -286,7 +288,9 @@ export function ProductModal({
   // WO 8.2 (§9.3) — แถบเตือน "ชื่อ/รหัสสินค้าซ้ำ" (คู่ขนานกับ ContactModal)
   const [dup, setDup] = useState<{ id: string; code: string | null; name: string; reason: "name" | "sku"; blocked: boolean } | null>(null);
   const [toast, setToast] = useState<{ text: string; tone: "error" | "success" } | null>(null);
-  const [pending, start] = useTransition();
+  const [otherPending, start] = useTransition();
+  const saveNav = useSaveNavigate();
+  const pending = otherPending || saveNav.busy;
   // ยอดยกมา (เพิ่มได้เฉพาะตอนแก้ไข — ต้องมีสินค้าจริงก่อนจึงรับเข้าคลังได้)
   const [lots, setLots] = useState<ProductModalOpeningLot[]>(product?.openingLots ?? []);
   const [lotForm, setLotForm] = useState({ lotDate: new Date().toISOString().slice(0, 10), qty: "", unitCostBaht: "", warehouseId: "" });
@@ -343,17 +347,14 @@ export function ProductModal({
       bundleItems: f.type === "BUNDLE" ? bundleItems.map((b) => ({ componentProductId: b.componentProductId, qty: b.qty })) : undefined,
       confirmDuplicate,
     };
-    start(async () => {
+    // H-01: รูปแบบกลาง — push อย่างเดียว · กันกดซ้ำจนหน้ารายการขึ้น
+    saveNav.run(async () => {
       const res = await saveProductAction(systemId, payload);
-      if (res.ok) {
-        router.push(productsPath);
-        router.refresh();
-        return;
-      }
+      if (res.ok) return productsPath;
       if (res.error === "validation" && res.fields) {
         setServerErrors(res.fields);
         setToast({ text: "กรอกข้อมูลไม่ครบ — ดูช่องที่มีข้อความสีแดง", tone: "error" });
-        return;
+        return null;
       }
       if (res.error === "duplicate" && "duplicate" in res) {
         setDup({ ...res.duplicate, blocked: res.blocked });
@@ -363,10 +364,11 @@ export function ProductModal({
             : "มีสินค้าชื่อนี้อยู่แล้ว — ตรวจก่อนบันทึก",
           tone: "error",
         });
-        return;
+        return null;
       }
       setSaveError(res.error);
       setToast({ text: res.error, tone: "error" });
+      return null;
     });
   };
 
@@ -858,7 +860,7 @@ export function ProductModal({
                       </tbody>
                     </table>
                     <div className="grid gap-2 sm:grid-cols-4">
-                      <input type="date" value={lotForm.lotDate} onChange={(e) => setLotForm({ ...lotForm, lotDate: e.target.value })} className="input" data-testid="opening-date" />
+                      <DateInput value={lotForm.lotDate} onChange={(v) => setLotForm({ ...lotForm, lotDate: v })} testId="opening-date" />
                       <input inputMode="decimal" placeholder="จำนวน" value={lotForm.qty} onChange={(e) => setLotForm({ ...lotForm, qty: e.target.value })} className="input text-right" data-testid="opening-qty" />
                       <input inputMode="decimal" placeholder="ราคา/หน่วย" value={lotForm.unitCostBaht} onChange={(e) => setLotForm({ ...lotForm, unitCostBaht: e.target.value })} className="input text-right" data-testid="opening-cost" />
                       <select value={lotForm.warehouseId} onChange={(e) => setLotForm({ ...lotForm, warehouseId: e.target.value })} className="input" data-testid="opening-warehouse">

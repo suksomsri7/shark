@@ -1,3 +1,4 @@
+import { contentDisposition } from "@/lib/core/content-disposition";
 import { loadAccountSystem } from "@/lib/modules/account/guard";
 import { assertAccountCan } from "@/lib/modules/account/access";
 import { buildBooksArchive } from "@/lib/modules/account/books-export";
@@ -16,7 +17,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
   return new Response(new Uint8Array(zip), {
     headers: {
       "content-type": "application/zip",
-      "content-disposition": `attachment; filename="books.zip"; filename*=UTF-8''${encodeURIComponent(filename)}`,
+      "content-disposition": contentDisposition(filename, { fallback: "books.zip" }),
       "cache-control": "no-store",
     },
   });

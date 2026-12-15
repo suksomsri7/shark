@@ -433,6 +433,37 @@ try {
       denies(mStaffPay, "account.period.close") &&
       denies(mStaffPay, "account.settings.manage"),
   );
+  // audit 1214 H-09b — สร้าง/แก้/เก็บผู้ติดต่อและสินค้า ต้องผ่านสิทธิ์ "จัดการ" ที่ฝั่งเซิร์ฟเวอร์ (ทั้ง server action และ REST op)
+  //   และพิสูจน์คำถามของผู้ทดสอบ: ตารางสิทธิ์ให้คีย์จัดการ (contact.manage / product.manage) กับช่อง "ดู" ของหมวดนั้น
+  //   ⇒ บทบาท "พนักงานขาย" ที่ติ๊ก ผู้ติดต่อ·ดู + สินค้า·ดู ถือคีย์จัดการจริง (ตามแบบตาราง ไม่ใช่ช่องโหว่ฝั่งเซิร์ฟเวอร์)
+  {
+    const actSrc = readFileSync(join(MODULE_DIR, "actions.ts"), "utf8");
+    const prodSrc = readFileSync(join(MODULE_DIR, "product-actions.ts"), "utf8");
+    const restContacts = readFileSync(join(MODULE_DIR, "api/ops/contacts-write.ts"), "utf8");
+    const restProducts = readFileSync(join(MODULE_DIR, "api/ops/products-write.ts"), "utf8");
+    assert("S3 H-09b saveContactAction ตรวจ account.contact.manage ก่อนบันทึก", /export async function saveContactAction[\s\S]{0,200}?assertAccountCan\(auth, "account\.contact\.manage"\)/.test(actSrc));
+    const prodFns = ["createProductAction", "updateProductAction", "archiveProductAction", "saveProductAction"];
+    assert("S3 H-09b สินค้า สร้าง/แก้/เก็บ ตรวจ account.product.manage ทุกตัว", prodFns.every((f) => new RegExp(`export async function ${f}[\\s\\S]{0,260}?assertAccountCan\\(auth, "account\\.product\\.manage"\\)`).test(prodSrc)), prodFns.filter((f) => !new RegExp(`export async function ${f}[\\s\\S]{0,260}?assertAccountCan\\(auth, "account\\.product\\.manage"\\)`).test(prodSrc)).join(","));
+    assert("S3 H-09b REST เขียนผู้ติดต่อ/สินค้า ใช้คีย์จัดการ (ไม่มี op เขียนที่ใช้แค่ doc.view)", !/action: "account\.doc\.view"/.test(restContacts) && !/action: "account\.doc\.view"/.test(restProducts) && /action: "account\.contact\.manage"/.test(restContacts) && /action: "account\.product\.manage"/.test(restProducts));
+    assert("S3 H-09b STAFF ที่ไม่มี contact.manage/product.manage ถูกปฏิเสธ", denies(mStaffA, "account.contact.manage") && denies(mStaffA, "account.product.manage") && denies(mStaffPay, "account.contact.manage"));
+    const mx = await import("@/lib/modules/account/permissions-matrix");
+    const viewOnly = mx.cellsToPermissionKeys({ contact: { view: true }, product: { view: true } } as never);
+    assert("S3 H-09b (ข้อเท็จจริงของตาราง) ช่อง ผู้ติดต่อ·ดู/สินค้า·ดู = คีย์จัดการ — พนักงานขายจึงสร้างผู้ติดต่อได้ตามแบบ", viewOnly.includes("account.contact.manage") && viewOnly.includes("account.product.manage") && !viewOnly.includes("account.contact.merge"), JSON.stringify(viewOnly));
+  }
+  // audit 1214 H-10 — ไม่มีสิทธิ์ใน server action = ข้อความไทยในหน้า (ขอบเขต error ของ /account + digest คงที่จาก assertAccountCan) ไม่ใช่หน้า 500
+  {
+    let digest = "";
+    try {
+      assertAccountCan(authOf(mStaffA) as never, "account.doc.issue");
+    } catch (e) {
+      digest = String((e as { digest?: unknown }).digest ?? "");
+    }
+    const fs = await import("@/lib/modules/account/forbidden-shared");
+    assert("S3 H-10 ForbiddenError จาก assertAccountCan มี digest คงที่ที่หน้าแยกได้", digest.startsWith(fs.ACCOUNT_FORBIDDEN_DIGEST) && fs.isAccountForbiddenError({ digest }), digest);
+    const boundary = readFileSync(join(process.cwd(), "src/app/app/sys/[id]/account/error.tsx"), "utf8");
+    assert("S3 H-10 /account มีขอบเขต error (client) ที่แสดงข้อความปฏิเสธไทยเมื่อเป็น ForbiddenError", /^"use client"/.test(boundary) && /isAccountForbiddenError\(error\)/.test(boundary) && /ACCOUNT_FORBIDDEN_MESSAGE/.test(boundary));
+    assert("S3 H-10 positive control: error อื่น (ไม่มี digest ของเรา) ไม่ถูกจัดเป็นไม่มีสิทธิ์", !fs.isAccountForbiddenError(new Error("x")) && !fs.isAccountForbiddenError({ digest: "NEXT_REDIRECT;x" }));
+  }
   // สร้าง API key / แก้สิทธิ์ = ต้องใช้ account.settings.manage (ตรงกับหน้า settings/connections + permissions)
   const connSrc = readFileSync(join(MODULE_DIR, "connections-actions.ts"), "utf8");
   const permSrc = readFileSync(join(MODULE_DIR, "permissions-actions.ts"), "utf8");

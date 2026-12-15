@@ -275,6 +275,10 @@ export type DocEditorV2Props = {
   storageEnabled: boolean;
   /** เอกสารนี้ต้องเลือกบัญชีต่อบรรทัด (บันทึกค่าใช้จ่าย/ซื้อสินทรัพย์) */
   requireLineAccount: boolean;
+  /** audit 1214 H-04 — บัญชีเริ่มต้นของบรรทัดใหม่ (ซื้อสินทรัพย์ = ASSET_DEFAULT 1610) · null/ไม่ส่ง = ไม่เติม */
+  defaultLineAccountId?: string | null;
+  /** audit 1214 H-10 — ผู้ใช้มีสิทธิ์อนุมัติ/ออกเอกสาร (account.doc.issue) · false = ไม่แสดงปุ่มอนุมัติ เหลือบันทึกร่าง · ไม่ส่ง = true */
+  canIssue?: boolean;
   initial: DocDraftValue;
   /** ยอดหักมัดจำที่มีอยู่แล้วบนร่างนี้ (ส่วน D — ผู้ใช้แก้ผ่าน `DepositSection` ได้ตั้งแต่ WO 1.4) */
   depositDeductedSatang: number;

@@ -1,4 +1,5 @@
 "use client";
+import { DateInput } from "@/components/account-v2/DateInput";
 // ─────────────────────────────────────────────────────────────
 // PtxReceiveForm — บันทึกรับใบกำกับภาษีซื้อ (ACC T1.5) + "เคลมไม่ได้" (ACC T1.4 §7)
 //   วันที่ในใบ · เลขที่ใบของผู้ขาย · วันที่ลงภาษีซื้อ (ค่าเริ่ม วันนี้ = เดือนที่รับจริง)
@@ -85,7 +86,7 @@ export function PtxReceiveForm({
           <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
             <label className="flex flex-col gap-1 text-xs text-[color:var(--color-muted)]">
               วันที่ในใบกำกับภาษี
-              <input type="date" name="vendorInvoiceDate" className="input" value={invoiceDate} onChange={(e) => setInvoiceDate(e.target.value)} required data-testid={`${testId}-invoice-date`} />
+              <DateInput name="vendorInvoiceDate" value={invoiceDate} onChange={setInvoiceDate} required testId={`${testId}-invoice-date`} />
             </label>
             <label className="flex flex-col gap-1 text-xs text-[color:var(--color-muted)]">
               เลขที่ใบกำกับของผู้ขาย
@@ -93,7 +94,7 @@ export function PtxReceiveForm({
             </label>
             <label className="flex flex-col gap-1 text-xs text-[color:var(--color-muted)]">
               วันที่ลงภาษีซื้อ (เดือนภาษีที่เคลม)
-              <input type="date" name="claimDate" className="input" value={claimDate} onChange={(e) => setClaimDate(e.target.value)} required data-testid={`${testId}-claim-date`} />
+              <DateInput name="claimDate" value={claimDate} onChange={setClaimDate} required testId={`${testId}-claim-date`} />
             </label>
           </div>
           {chk?.note && (

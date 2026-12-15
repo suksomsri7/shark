@@ -1,3 +1,4 @@
+import { MonthInput } from "@/components/account-v2/MonthInput";
 import { MoneyText } from "@/components/ui/MoneyText";
 import { LegalWarnings } from "@/components/account-v2/LegalWarnings";
 import { DEFAULT_DEFERRED_CODE, deferralWarnings, listDeferrals } from "@/lib/modules/account/deferral";
@@ -33,7 +34,7 @@ export default async function DeferralsPage({ params, searchParams }: { params: 
         <input type="hidden" name="systemId" value={id} />
         <label className="flex flex-col gap-1 text-xs text-[color:var(--color-muted)] sm:col-span-3">รายการ (เช่น ค่าสมาชิกรายปี ลูกค้า ก)<input name="description" required maxLength={200} className="rounded-lg border px-2 py-1.5 text-sm" data-testid="def-desc" /></label>
         <label className="flex flex-col gap-1 text-xs text-[color:var(--color-muted)]">ยอด (บาท)<input name="amount" required inputMode="decimal" className="rounded-lg border px-2 py-1.5 text-sm" data-testid="def-amount" /></label>
-        <label className="flex flex-col gap-1 text-xs text-[color:var(--color-muted)]">เดือนเริ่ม<input name="startMonth" type="month" required defaultValue={now} className="rounded-lg border px-2 py-1.5 text-sm" data-testid="def-start" /></label>
+        <label className="flex flex-col gap-1 text-xs text-[color:var(--color-muted)]">เดือนเริ่ม<MonthInput name="startMonth" required defaultValue={now} testId="def-start" /></label>
         <label className="flex flex-col gap-1 text-xs text-[color:var(--color-muted)]">จำนวนเดือน<input name="months" type="number" min={1} max={120} required defaultValue={12} className="rounded-lg border px-2 py-1.5 text-sm" data-testid="def-months" /></label>
         <label className="flex flex-col gap-1 text-xs text-[color:var(--color-muted)]">บัญชีรายได้ที่ขายลงไว้
           <select name="incomeAccountCode" defaultValue={incomes.some((l) => l.code === "4030") ? "4030" : incomes[0]?.code} className="rounded-lg border px-2 py-1.5 text-sm" data-testid="def-income">
@@ -48,7 +49,7 @@ export default async function DeferralsPage({ params, searchParams }: { params: 
 
       <form action={recognizeDeferralsAction} className="flex flex-wrap items-end gap-2 print:hidden">
         <input type="hidden" name="systemId" value={id} />
-        <label className="flex flex-col gap-1 text-xs text-[color:var(--color-muted)]">รับรู้รายได้ถึงเดือน<input name="upTo" type="month" defaultValue={now} className="rounded-lg border px-2 py-1.5 text-sm" data-testid="def-upto" /></label>
+        <label className="flex flex-col gap-1 text-xs text-[color:var(--color-muted)]">รับรู้รายได้ถึงเดือน<MonthInput name="upTo" defaultValue={now} testId="def-upto" /></label>
         <button type="submit" className="btn btn-secondary btn-sm h-9" data-testid="def-recognize">ลงรายการรับรู้</button>
       </form>
 

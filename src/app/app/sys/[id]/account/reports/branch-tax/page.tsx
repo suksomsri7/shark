@@ -1,3 +1,4 @@
+import { MonthInput } from "@/components/account-v2/MonthInput";
 import { MoneyText } from "@/components/ui/MoneyText";
 import { LegalWarnings } from "@/components/account-v2/LegalWarnings";
 import { VAT_FILING_MODE_LABEL_TH } from "@/lib/core/settings/defs/account";
@@ -40,7 +41,7 @@ export default async function BranchTaxPage({ params, searchParams }: { params: 
             ))}
           </select>
         </label>
-        <label className="flex flex-col gap-1 text-xs text-[color:var(--color-muted)]">เดือนภาษี<input type="month" name="month" defaultValue={month} className="rounded-lg border px-2 py-1.5 text-sm" data-testid="br-month" /></label>
+        <label className="flex flex-col gap-1 text-xs text-[color:var(--color-muted)]">เดือนภาษี<MonthInput name="month" defaultValue={month} testId="br-month" /></label>
         <button type="submit" className="btn btn-primary btn-sm h-9" data-testid="br-apply">แสดง</button>
       </form>
       <ReportToolbar filename={`ภาษีแยกสาขา-${branch.code}-${month}`} csv={csv} mode="none" showCompare={false} hideBranch />

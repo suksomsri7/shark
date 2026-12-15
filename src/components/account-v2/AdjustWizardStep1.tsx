@@ -1,4 +1,5 @@
 "use client";
+import { DateInput } from "@/components/account-v2/DateInput";
 
 import Link from "next/link";
 import { useState } from "react";
@@ -139,8 +140,9 @@ export function AdjustWizardStep1({
               </label>
               {preset === "custom" && (
                 <>
-                  <input type="date" name="from" defaultValue={filters.from} className="input w-auto" />
-                  <input type="date" name="to" defaultValue={filters.to} className="input w-auto" />
+                  {/* H-16: ช่องวันที่ไทย */}
+                  <span className="w-40"><DateInput name="from" defaultValue={filters.from} testId="adjust-from" /></span>
+                  <span className="w-40"><DateInput name="to" defaultValue={filters.to} testId="adjust-to" /></span>
                 </>
               )}
               <label className="flex items-center gap-1.5 rounded-lg border px-2 text-sm">

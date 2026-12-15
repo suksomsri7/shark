@@ -1,3 +1,4 @@
+import { DateInput } from "@/components/account-v2/DateInput";
 import Link from "next/link";
 import { loadAccountSystem, accountPageGate } from "@/lib/modules/account/guard";
 import { assertAccountCan } from "@/lib/modules/account/access";
@@ -86,11 +87,11 @@ export default async function SubsidiaryLedgerPage({
         </label>
         <label className="flex flex-col gap-1 text-xs text-[color:var(--color-muted)]">
           ตั้งแต่
-          <input type="date" name="from" defaultValue={from} className="input" />
+          <DateInput name="from" defaultValue={from} testId="sub-ledger-from" />
         </label>
         <label className="flex flex-col gap-1 text-xs text-[color:var(--color-muted)]">
           ถึง
-          <input type="date" name="to" defaultValue={to} className="input" />
+          <DateInput name="to" defaultValue={to} testId="sub-ledger-to" />
         </label>
         <button className="btn btn-primary text-sm" data-testid="sub-apply">
           แสดง

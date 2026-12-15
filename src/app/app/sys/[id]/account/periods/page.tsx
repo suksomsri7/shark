@@ -9,6 +9,7 @@ import {
   closePeriodWithChecklist,
   reopenPeriodV2,
   currentPeriodKey,
+  defaultWorkPeriodKey,
   isPeriodKey,
 } from "@/lib/modules/account/period-close";
 import { formatDateTh } from "@/lib/ui/date";
@@ -45,11 +46,8 @@ export default async function PeriodsPage({
   const fyLabelOf = (periodKey: string) => fiscalYearOf(`${periodKey}-01`, policy.fiscalYearStartMonth).label;
   const lockedPeriod = (periodKey: string) => isLockedPeriod(policy.lockBeforeDate, periodKey);
   // งวดที่เลือกดูเช็กลิสต์ = จาก URL · ไม่ระบุ = งวดเปิดล่าสุดที่ไม่ใช่งวดปัจจุบัน (งวดที่ "ถึงคิวปิด")
-  const selected =
-    (sp.p && isPeriodKey(sp.p) ? sp.p : null) ??
-    periods.find((p) => p.status === "OPEN" && p.periodKey !== cur)?.periodKey ??
-    periods[0]?.periodKey ??
-    cur;
+  //   H-13: กติกาเดียวกับ /month-close /accountant /finance/reconcile (period-close.defaultWorkPeriodKey)
+  const selected = (sp.p && isPeriodKey(sp.p) ? sp.p : null) ?? defaultWorkPeriodKey(periods, cur);
   const checklist = await periodChecklist(ctx, selected);
   const selectedRow = periods.find((p) => p.periodKey === selected);
 

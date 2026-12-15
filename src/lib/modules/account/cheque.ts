@@ -62,6 +62,15 @@ export const CHEQUE_STATUS_LABEL: Record<AccountChequeStatus, string> = {
   VOIDED: "ยกเลิก",
 };
 
+/**
+ * audit 1214 H-14 — ป้ายสถานะตามทิศของเช็ค: CLEARED ของเช็คจ่าย = ผู้รับขึ้นเงินแล้ว (ตัดบัญชี) ไม่ใช่ "เรียกเก็บได้"
+ * (CHEQUE_STATUS_LABEL ใช้เมื่อไม่รู้ทิศ เช่น แท็บรวม · REST statusLabel)
+ */
+export function chequeStatusLabelFor(status: AccountChequeStatus, direction: AccountChequeDirection): string {
+  if (direction === "OUT" && status === "CLEARED") return "ตัดบัญชีแล้ว";
+  return CHEQUE_STATUS_LABEL[status];
+}
+
 export function chequeStatusTone(s: AccountChequeStatus): "muted" | "strong" | "danger" {
   if (s === "CLEARED") return "strong";
   if (s === "BOUNCED" || s === "VOIDED") return "danger";
@@ -725,13 +734,15 @@ async function chequeUnwindLines(
   counterId: string,
   counterNote: string,
   restored: Restored,
+  /** audit 1214 H-14 — เหตุของการกลับรายการเช็ครับ (ใช้ในหมายเหตุบรรทัด) · ค่าเดิม = เช็คเด้ง */
+  inWhy = "เช็คเด้ง",
 ): Promise<JvLine[]> {
   const IN = cq.direction === "IN";
   const raw: JvLine[] = [];
   const dr = (accountId: string, v: number, note?: string, contactId?: string | null) => { if (v) raw.push({ accountId, debit: v, credit: 0, note, contactId }); };
   const cr = (accountId: string, v: number, note?: string, contactId?: string | null) => { if (v) raw.push({ accountId, debit: 0, credit: v, note, contactId }); };
   const ctlKey = IN ? "AR" : "AP";
-  const ctlNote = IN ? "ตั้งลูกหนี้กลับ (เช็คเด้ง)" : "ตั้งเจ้าหนี้กลับ (ยกเลิกเช็ค)";
+  const ctlNote = IN ? `ตั้งลูกหนี้กลับ (${inWhy})` : "ตั้งเจ้าหนี้กลับ (ยกเลิกเช็ค)";
   if (await chequeRegistered(tx, ctx.systemId, cq.id)) {
     const ctl = await resolveMapping(ctx, ctlKey, undefined, tx);
     if (IN) { dr(ctl, cq.amount, ctlNote, restored.contactId); cr(counterId, cq.amount, counterNote); }
@@ -745,8 +756,8 @@ async function chequeUnwindLines(
         const feeId = g.fee > 0 ? await resolveMapping(ctx, "PAYMENT_FEE", undefined, tx) : "";
         if (IN) {
           dr(ctl, g.amount + g.wht, ctlNote, g.contactId);
-          if (g.wht) cr(whtId, g.wht, "กลับภาษีถูกหัก ณ ที่จ่าย (เช็คเด้ง)", g.contactId);
-          if (g.fee) cr(feeId, g.fee, "กลับค่าธรรมเนียม (เช็คเด้ง)");
+          if (g.wht) cr(whtId, g.wht, `กลับภาษีถูกหัก ณ ที่จ่าย (${inWhy})`, g.contactId);
+          if (g.fee) cr(feeId, g.fee, `กลับค่าธรรมเนียม (${inWhy})`);
           cr(counterId, g.amount - g.fee, counterNote);
         } else {
           cr(ctl, g.amount + g.wht, ctlNote, g.contactId);
@@ -755,7 +766,7 @@ async function chequeUnwindLines(
           dr(counterId, g.amount + g.fee, counterNote);
         }
       } else if (g.kind === "DEPOSIT") {
-        if (IN) { dr(g.cashAccountId, g.amount, "คืนขาเงินของใบรับมัดจำ (เช็คเด้ง)"); cr(counterId, g.amount, counterNote); }
+        if (IN) { dr(g.cashAccountId, g.amount, `คืนขาเงินของใบรับมัดจำ (${inWhy})`); cr(counterId, g.amount, counterNote); }
         else { cr(g.cashAccountId, g.amount, "คืนขาเงินของใบจ่ายมัดจำ (ยกเลิกเช็ค)"); dr(counterId, g.amount, counterNote); }
       } else if (g.amount > 0) {
         // round 12 · R11-1/R11-4: งวดที่ไม่เคยลงบัญชี (ร่างใบเสร็จ · ใบมัดจำที่ยังรับไม่ครบ) — ไม่มีขาอื่นให้กลับ แต่ถ้าเช็คเคลียร์แล้ว
@@ -921,7 +932,13 @@ export async function bounceCheque(
   }
 }
 
-/** ยกเลิกเช็คจ่าย (VOIDED) — reverse + ตั้งเจ้าหนี้กลับ (เฉพาะยังไม่เรียกเก็บ) */
+/**
+ * ยกเลิกเช็ค (VOIDED) — reverse + ตั้งเจ้าหนี้/ลูกหนี้กลับ
+ *   เช็คจ่าย: เฉพาะที่ยังไม่ถูกเรียกเก็บ (ISSUED) · กลับ 2300 เช็คจ่ายรอเรียกเก็บ
+ *   audit 1214 H-14 — เช็ครับ: เฉพาะที่ "ยังอยู่ในมือ" (ON_HAND · บันทึกผิด/คืนเช็คให้ลูกค้า) · ผลบัญชีเดียวกับเช็คเด้งก่อนนำฝาก
+ *   (chequeUnwindLines + restoreDocForCheque ตัวเดียวกับ bounceCheque · Cr 1040 เช็ครับรอนำฝาก) ต่างกันแค่สถานะ = ยกเลิก
+ *   นำฝาก/เรียกเก็บแล้ว = ยกเลิกไม่ได้ (ใช้ "เช็คเด้ง" ตามจริง)
+ */
 export async function voidCheque(
   tenantId: string,
   systemId: string,
@@ -933,18 +950,23 @@ export async function voidCheque(
     await prisma.$transaction(async (tx) => {
       const cq = await lockChequeRow(tx, tenantId, systemId, id); // round 7 · N1
       if (!cq) throw new Error("ไม่พบเช็ค");
-      if (cq.direction !== "OUT") throw new Error("ยกเลิกได้เฉพาะเช็คจ่าย");
       const again = alreadyMsg(cq.status, "ยกเลิก", cq.direction);
       if (again) throw new Error(again);
-      if (cq.status !== "ISSUED") throw new Error("ยกเลิกได้เฉพาะเช็คจ่ายที่ยังไม่ถูกเรียกเก็บ");
-      const pay = await resolveMapping(ctx, "CHEQUE_PAYABLE", undefined, tx);
-      // คืนหนี้เอกสารที่ผูก (ถ้ามี) — round 10 · มติ A: ถอยทุกงวดด้วยตัวเดียวกับ voidVendorPayment (50 ทวิ · JV ใบจ่ายมัดจำ · WHT)
+      const IN = cq.direction === "IN";
+      if (IN ? cq.status !== "ON_HAND" : cq.status !== "ISSUED")
+        throw new Error(
+          IN
+            ? "ยกเลิกได้เฉพาะเช็คจ่ายที่ยังไม่ถูกเรียกเก็บ หรือเช็ครับที่ยังอยู่ในมือ — เช็ครับที่นำฝาก/เรียกเก็บแล้วใช้ «เช็คเด้ง»"
+            : "ยกเลิกได้เฉพาะเช็คจ่ายที่ยังไม่ถูกเรียกเก็บ",
+        );
+      const counter = await resolveMapping(ctx, IN ? "CHEQUE_IN_TRANSIT" : "CHEQUE_PAYABLE", undefined, tx);
+      // คืนหนี้เอกสารที่ผูก (ถ้ามี) — round 10 · มติ A: ถอยทุกงวดด้วยตัวเดียวกับ voidPayment/voidVendorPayment (50 ทวิ · JV มัดจำ · WHT)
       const restored = await restoreDocForCheque(tx, tenantId, systemId, id);
-      const lines = await chequeUnwindLines(ctx, tx, cq, pay, "ล้างเช็คจ่ายรอเรียกเก็บ", restored);
+      const lines = await chequeUnwindLines(ctx, tx, cq, counter, IN ? "ล้างเช็ครับรอนำฝาก (ยกเลิกเช็ค)" : "ล้างเช็คจ่ายรอเรียกเก็บ", restored, "ยกเลิกเช็ครับ");
       if (lines.length > 0)
         await postChequeEntry(
           ctx,
-          { chequeId: cq.id, event: "VOID", book: "PAYMENTS", date: new Date(), memo: `ยกเลิกเช็คจ่าย ${cq.chequeNo}${reason ? ` — ${reason}` : ""}`, lines },
+          { chequeId: cq.id, event: "VOID", book: IN ? "RECEIPTS" : "PAYMENTS", date: new Date(), memo: `ยกเลิก${IN ? "เช็ครับ" : "เช็คจ่าย"} ${cq.chequeNo}${reason ? ` — ${reason}` : ""}`, lines },
           tx,
         );
       await casChequeStatus(tx, id, cq.status, { status: "VOIDED", note: reason?.trim() || cq.note });

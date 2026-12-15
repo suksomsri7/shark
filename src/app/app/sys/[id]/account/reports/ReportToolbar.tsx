@@ -1,4 +1,5 @@
 "use client";
+import { MonthInput } from "@/components/account-v2/MonthInput";
 
 import { useState } from "react";
 import { useRouter, useSearchParams, usePathname } from "next/navigation";
@@ -103,24 +104,22 @@ export default function ReportToolbar({
         <>
           <label className="flex flex-col gap-1 text-xs text-[color:var(--color-muted)]">
             ตั้งแต่
-            <input
-              type="month"
+            <MonthInput
               value={from ?? ""}
-              onChange={(e) => go({ from: e.target.value })}
+              onChange={(v) => go({ from: v })}
               className="rounded-lg border px-2 py-1.5 text-sm"
               style={{ borderColor: "var(--color-line)" }}
-              data-testid="report-from"
+              testId="report-from"
             />
           </label>
           <label className="flex flex-col gap-1 text-xs text-[color:var(--color-muted)]">
             ถึง
-            <input
-              type="month"
+            <MonthInput
               value={to ?? ""}
-              onChange={(e) => go({ to: e.target.value })}
+              onChange={(v) => go({ to: v })}
               className="rounded-lg border px-2 py-1.5 text-sm"
               style={{ borderColor: "var(--color-line)" }}
-              data-testid="report-to"
+              testId="report-to"
             />
           </label>
         </>
@@ -128,19 +127,18 @@ export default function ReportToolbar({
       {mode === "asof" && (
         <label className="flex flex-col gap-1 text-xs text-[color:var(--color-muted)]">
           ณ สิ้นเดือน
-          <input
-            type="month"
+          <MonthInput
             value={to ?? ""}
-            onChange={(e) =>
+            onChange={(v) =>
               go(
                 asOfParam
-                  ? { [asOfParam]: e.target.value, asOf: undefined, to: undefined, ...Object.fromEntries(resetOnPeriodChange.map((k) => [k, undefined])) }
-                  : { asOf: e.target.value, to: e.target.value },
+                  ? { [asOfParam]: v, asOf: undefined, to: undefined, ...Object.fromEntries(resetOnPeriodChange.map((k) => [k, undefined])) }
+                  : { asOf: v, to: v },
               )
             }
             className="rounded-lg border px-2 py-1.5 text-sm"
             style={{ borderColor: "var(--color-line)" }}
-            data-testid="report-asof"
+            testId="report-asof"
           />
         </label>
       )}

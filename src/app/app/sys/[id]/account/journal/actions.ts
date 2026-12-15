@@ -64,6 +64,20 @@ async function uploadJvFiles(fd: FormData, tenantId: string, systemId: string, u
  *    ติดธงต้องตรวจ ซึ่ง **บล็อกการปิดงวด** จนกว่าจะมีคนตรวจแล้วปลดธง (ดู closePeriod ข้อ 2)
  */
 export async function createJvAction(fd: FormData): Promise<void> {
+  const { auth } = await loadAccountSystem(str(fd, "systemId"));
+  assertAccountCan(auth, "account.journal.adjust");
+  const res = await createJvActionResult(fd);
+  if (!res.ok) redirect(`${jvBase(str(fd, "systemId"))}?err=${encodeURIComponent(res.reason)}&new=1`);
+  redirect(res.href);
+}
+
+export type CreateJvResult = { ok: true; href: string } | { ok: false; reason: string };
+
+/**
+ * audit 1214 H-12 — ตัวเดียวกับ createJvAction แต่ "คืนผล" แทน redirect ⇒ ฟอร์มในแผ่นแสดงเหตุผลที่ถูกปฏิเสธ (เช่น งวดปิดแล้ว)
+ * โดยไม่ล้างสิ่งที่กรอก (เดิม redirect `?err=&new=1` = โหลดแผ่นใหม่ บรรทัด/วันที่/คำอธิบายหาย) · สำเร็จ = href ใบที่บันทึก
+ */
+export async function createJvActionResult(fd: FormData): Promise<CreateJvResult> {
   const systemId = str(fd, "systemId");
   const { auth, tenantId, systemId: sid, userId } = await loadAccountSystem(systemId);
   assertAccountCan(auth, "account.journal.adjust");
@@ -86,7 +100,7 @@ export async function createJvAction(fd: FormData): Promise<void> {
   const draft = str(fd, "mode") === "DRAFT";
   // ACC T4.1 ▸ ไฟล์แนบ (เอกสารประกอบ ข้อ 13) — อัปโหลดก่อนลงบัญชี ◂
   const up = await uploadJvFiles(fd, tenantId, sid, userId);
-  if (!up.ok) redirect(`${jvBase(systemId)}?err=${encodeURIComponent(up.reason)}&new=1`);
+  if (!up.ok) return { ok: false, reason: up.reason };
   // ACC T1.7 ▸ บริบทการยืนยัน: ลงเดือนที่ยื่นแล้ว = ต้องติ๊กยืนยันในฟอร์ม (ack) · ไม่ติ๊ก = กลับมาพร้อมคำเตือน ◂
   // ACC T4.1 ▸ คำอธิบายว่าง = ต้องติ๊กยืนยัน · ปุ่ม "อนุมัติ" = บันทึกผู้กดเป็นผู้อนุมัติ · "บันทึกร่าง" = ยังไม่อนุมัติ + ธงร่าง ◂
   const res = await withScreenLegal(screenAck(fd.getAll("ack"), userId), () =>
@@ -102,7 +116,7 @@ export async function createJvAction(fd: FormData): Promise<void> {
     }),
   );
 
-  if (!res.ok) redirect(`${jvBase(systemId)}?err=${encodeURIComponent(res.reason)}&new=1`);
+  if (!res.ok) return { ok: false, reason: res.reason };
 
   if (draft && !res.duplicate) await toggleNeedsReview(ctx, res.entryId, JV_DRAFT_FLAG_NOTE); // S-L1: ใบเดิม = ไม่สลับธงซ้ำ
 
@@ -116,7 +130,7 @@ export async function createJvAction(fd: FormData): Promise<void> {
   });
   revalidatePath(jvBase(systemId));
   // ACC T4.1 ▸ ไปหน้ารายการใบที่เพิ่งบันทึก — คำเตือนแจ้งให้ทราบ (ลงช้า · ไม่มีเอกสารประกอบ · ยังไม่อนุมัติ) แสดงที่นั่น ◂
-  redirect(`${jvBase(systemId)}/${res.entryId}?ok=${encodeURIComponent(`บันทึก ${res.docNo} แล้ว`)}`);
+  return { ok: true, href: `${jvBase(systemId)}/${res.entryId}?ok=${encodeURIComponent(`บันทึก ${res.docNo} แล้ว`)}` };
 }
 
 /** ACC T4.1 ▸ อนุมัติ JV มือ — ผู้กด = ผู้อนุมัติ (ข้อ 11) · สิทธิ์เดียวกับแก้สมุด ◂ */

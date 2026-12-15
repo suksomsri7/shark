@@ -1,4 +1,5 @@
 "use client";
+import { ACCOUNT_FORBIDDEN_MESSAGE, isAccountForbiddenError } from "@/lib/modules/account/forbidden-shared";
 import type { LegalWarning } from "@/lib/core/settings/legal/warnings";
 import { LegalWarnings } from "./LegalWarnings";
 import { effectiveIssueToggle, taxPointHintTh } from "@/lib/modules/account/tax-point-shared";
@@ -374,11 +375,13 @@ function EditorBody(props: DocEditorV2Props) {
   const autoTaxHint = props.docType === "INVOICE" && props.vatRegistered ? taxPointHintTh(value.autoTaxInvoice, taxSettings, kindsPresent) : "";
   const patchLine = (key: string, patch: Partial<LineDraft>) =>
     setValue((p) => ({ ...p, lines: p.lines.map((l) => (l.key === key ? { ...l, ...patch } : l)) }));
-  const addLine = () => setValue((p) => ({ ...p, lines: [...p.lines, newLineDraft(props.vatRateBp)] }));
+  // audit 1214 H-04 — บรรทัดใหม่ได้บัญชีเริ่มต้นของชนิดนี้ (ซื้อสินทรัพย์ = 1610) แทนช่องว่าง
+  const freshLine = () => ({ ...newLineDraft(props.vatRateBp), accountId: props.defaultLineAccountId ?? null });
+  const addLine = () => setValue((p) => ({ ...p, lines: [...p.lines, freshLine()] }));
   // WO 9.1 รอบ 2 (§13 · g17): มือถือกด "+ เพิ่มรายการ" แล้วเปิดแผ่นแก้ไขของบรรทัดใหม่ทันที (การ์ดอ่านอย่างเดียว
   // ต้องมีทางเข้าไปกรอกทันที ไม่ใช่โผล่การ์ดว่างแล้วต้องกด ⋯→แก้ไขเองอีกที)
   const addLineMobile = () => {
-    const draft = newLineDraft(props.vatRateBp);
+    const draft = freshLine();
     setValue((p) => ({ ...p, lines: [...p.lines, draft] }));
     setAutoEditLineKey(draft.key);
   };
@@ -591,18 +594,28 @@ function EditorBody(props: DocEditorV2Props) {
       fd.set("id", id);
       fd.set("next", next);
       startTransition(async () => {
-        await approveDocAction(fd);
+        try {
+          await approveDocAction(fd);
+        } catch (e) {
+          // H-10: ไม่มีสิทธิ์ = ข้อความไทยบนหน้าเดิม (ข้อมูลที่กรอกยังอยู่) · error อื่นไปขอบเขต error ของหน้าตามเดิม
+          if (!isAccountForbiddenError(e)) throw e;
+          toast.error(ACCOUNT_FORBIDDEN_MESSAGE);
+        }
       });
       return true;
     }
   };
   // UR4: ป้าย "กำลังอนุมัติ…" ขึ้นทันที (busy ตั้งนอก transition) · ปุ่มอื่นทั้งหมดถูกล็อกจนเปลี่ยนหน้าเสร็จ/ล้ม
   const approve = (next: ApproveNext) => {
+    if (props.canIssue === false) return; // H-10: ปุ่มถูกซ่อนแล้ว — กันทางลัดอื่นด้วย
     if (!beginBusy("approve")) return;
     startTransition(async () => {
       let navigating = false;
       try {
         navigating = (await approveInner(next)) === true;
+      } catch (e) {
+        if (!isAccountForbiddenError(e)) throw e;
+        toast.error(ACCOUNT_FORBIDDEN_MESSAGE); // H-10
       } finally {
         if (!navigating) endBusy();
       }
@@ -611,10 +624,14 @@ function EditorBody(props: DocEditorV2Props) {
 
   // ตัวเลือกการอนุมัติที่ไปต่อได้จริงของชนิดนี้ (ใช้ร่วมเดสก์ท็อป + มือถือ 2 จุด)
   const payLabel = props.side === "expense" ? "อนุมัติและบันทึกจ่าย" : "อนุมัติและรับชำระ";
-  const approveFollowUps: { next: Exclude<ApproveNext, "">; icon: string; label: string }[] = [
-    { next: "print", icon: "printer", label: "อนุมัติและพิมพ์" },
-    ...(props.payAfterIssue && !props.paymentEnabled ? [{ next: "pay" as const, icon: "cash", label: payLabel }] : []),
-  ];
+  // audit 1214 H-10 — ไม่มีสิทธิ์ออกเอกสาร ⇒ ไม่มีตัวเลือกอนุมัติเลย (เดิมกดแล้ว server โยน ForbiddenError → หน้า error 500)
+  const canIssue = props.canIssue !== false;
+  const approveFollowUps: { next: Exclude<ApproveNext, "">; icon: string; label: string }[] = !canIssue
+    ? []
+    : [
+        { next: "print", icon: "printer", label: "อนุมัติและพิมพ์" },
+        ...(props.payAfterIssue && !props.paymentEnabled ? [{ next: "pay" as const, icon: "cash", label: payLabel }] : []),
+      ];
 
   const saveDraftAndGo = (where: "detail" | "new") => {
     if (!beginBusy("save")) return;
@@ -629,6 +646,9 @@ function EditorBody(props: DocEditorV2Props) {
           router.push(where === "new" ? `${props.listPath}/new` : `${props.detailPathFor}/${id}`);
           router.refresh();
         });
+      } catch (e) {
+        if (!isAccountForbiddenError(e)) throw e;
+        toast.error(ACCOUNT_FORBIDDEN_MESSAGE); // H-10
       } finally {
         if (!navigating) endBusy();
       }
@@ -1735,6 +1755,12 @@ function EditorBody(props: DocEditorV2Props) {
           >
             {saving || busyKind === "save" ? "กำลังบันทึก…" : "บันทึกร่าง"}
           </button>
+          {!canIssue && (
+            <span className="min-w-0 flex-1 text-xs leading-tight text-[color:var(--color-muted)]" data-testid="editor-no-issue-m">
+              ไม่มีสิทธิ์อนุมัติ — บันทึกร่างไว้ให้ผู้มีสิทธิ์ออกเอกสาร
+            </span>
+          )}
+          {canIssue && (
           <button
             type="button"
             className="btn btn-primary h-11 min-w-0 flex-1 text-sm disabled:opacity-40"
@@ -1753,6 +1779,7 @@ function EditorBody(props: DocEditorV2Props) {
               </span>
             )}
           </button>
+          )}
           <RowActions
             testId="editor-more-m"
             label="ตัวเลือกเพิ่มเติม"
@@ -1835,6 +1862,11 @@ function EditorBody(props: DocEditorV2Props) {
             </>
           }
           primary={
+            !canIssue ? (
+              <span className="text-sm text-[color:var(--color-muted)]" data-testid="editor-no-issue">
+                ไม่มีสิทธิ์อนุมัติ{props.docLabel} — บันทึกร่างไว้ให้ผู้มีสิทธิ์ออกเอกสาร
+              </span>
+            ) : (
             <span className="relative flex justify-end">
               <button
                 type="button"
@@ -1871,6 +1903,7 @@ function EditorBody(props: DocEditorV2Props) {
                 </span>
               )}
             </span>
+            )
           }
         />
         </div>

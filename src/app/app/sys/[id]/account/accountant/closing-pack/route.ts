@@ -1,4 +1,5 @@
 // GET /app/sys/<id>/account/accountant/closing-pack?p=YYYY-MM — ACC T6.4 (เลน 2) ▸ ชุดปิดบัญชี (ZIP) · ตรวจสิทธิ์ในตัว (account.report.view)
+import { contentDisposition } from "@/lib/core/content-disposition";
 import { loadAccountSystem } from "@/lib/modules/account/guard";
 import { accountCan } from "@/lib/modules/account/access";
 import { buildClosingPack } from "@/lib/modules/account/accountant";
@@ -15,6 +16,6 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
   const pack = await buildClosingPack({ tenantId, systemId }, p);
   return new Response(new Uint8Array(pack.zip), {
     status: 200,
-    headers: { "Content-Type": "application/zip", "Content-Disposition": `attachment; filename*=UTF-8''${encodeURIComponent(pack.filename)}`, "Cache-Control": "no-store" },
+    headers: { "Content-Type": "application/zip", "Content-Disposition": contentDisposition(pack.filename, { fallback: `closing-pack-${p}.zip` }), "Cache-Control": "no-store" },
   });
 }

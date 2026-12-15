@@ -129,3 +129,12 @@ export function formatThaiPeriodBE(periodKey: string): string {
   return `${THAI_MONTH_LONG[month - 1]} ${Number(m[1]) + 543}`;
 }
 export const THAI_MONTH_LONG = ["มกราคม", "กุมภาพันธ์", "มีนาคม", "เมษายน", "พฤษภาคม", "มิถุนายน", "กรกฎาคม", "สิงหาคม", "กันยายน", "ตุลาคม", "พฤศจิกายน", "ธันวาคม"];
+
+/** audit 1214 H-16 — เดือน "YYYY-MM" → "สิงหาคม 2026" (เดือนเต็ม · ค.ศ. ตามแบบของโมดูลบัญชี V2) · รูปแบบอื่น = คืนค่าเดิม */
+export function formatMonthTh(ym: string): string {
+  const m = /^(\d{4})-(\d{2})$/.exec(ym);
+  if (!m) return ym;
+  const month = Number(m[2]);
+  if (month < 1 || month > 12) return ym;
+  return `${THAI_MONTH_LONG[month - 1]} ${m[1]}`;
+}

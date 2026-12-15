@@ -207,6 +207,7 @@ export async function previewPayfile(ctx: Ctx, input: PayfileInput, batchNo?: st
   const included: PayfileItem[] = [];
   const excluded: PayfilePreview["excluded"] = [];
   const warnings: LegalWarning[] = [legalWarning("PAYFILE_CUSTOM_FORMAT", { template: t.name })];
+  const incompletePayees = new Set<string>();
   for (const x of c.candidates) {
     if (x.problem) {
       excluded.push({ documentId: x.documentId, docNo: x.docNo, reason: x.problem });
@@ -214,7 +215,12 @@ export async function previewPayfile(ctx: Ctx, input: PayfileInput, batchNo?: st
     }
     if (!x.payee.complete) {
       excluded.push({ documentId: x.documentId, docNo: x.docNo, reason: `ข้อมูลบัญชีผู้รับไม่ครบ: ${x.payee.missing.join(" · ")}` });
-      warnings.push(legalWarning("PAYFILE_PAYEE_INCOMPLETE", { payee: x.contactName, missing: x.payee.missing.join(" · ") }));
+      // audit 1214 H-17 — ผู้รับรายเดียวหลายใบ = แบนเนอร์เดียว (เดิมซ้ำทีละใบ) · รายการที่ถูกตัดยังแยกทีละใบใน excluded
+      const payeeKey = `${x.contactId ?? x.contactName}|${x.payee.missing.join(" · ")}`;
+      if (!incompletePayees.has(payeeKey)) {
+        incompletePayees.add(payeeKey);
+        warnings.push(legalWarning("PAYFILE_PAYEE_INCOMPLETE", { payee: x.contactName, missing: x.payee.missing.join(" · ") }));
+      }
       continue;
     }
     if (x.amountSatang <= 0) {

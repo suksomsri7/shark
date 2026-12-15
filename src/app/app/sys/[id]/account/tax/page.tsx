@@ -1,3 +1,4 @@
+import { MonthInput } from "@/components/account-v2/MonthInput";
 import Link from "next/link";
 import type { AccountWhtIncomeType } from "@prisma/client";
 import { loadAccountSystem } from "@/lib/modules/account/guard";
@@ -149,7 +150,7 @@ export default async function TaxPage({
           </select>
         </FormField>
         <FormField label={annual ? "ปี (เลือกเดือนใดก็ได้ของปี)" : "งวด (เดือนที่จ่าย)"}>
-          <input name="period" type="month" defaultValue={period} className="input" />
+          <MonthInput name="period" defaultValue={period} testId="tax-period" />
         </FormField>
         <button className="btn btn-primary text-sm">ดู</button>
         {/* ACCOUNT-FIX B5 — CSV ใช้ "แบบ + งวด ที่เลือกในฟอร์มตอนนี้" (ส่งฟอร์มไปตัวส่งออก) ไม่ใช่งวดที่โหลดหน้าไว้ก่อนเปลี่ยน */}

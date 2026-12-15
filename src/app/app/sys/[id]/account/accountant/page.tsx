@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { loadAccountSystem, accountPageGate } from "@/lib/modules/account/guard";
 import { accountCan } from "@/lib/modules/account/access";
-import { currentPeriodKey, isPeriodKey, listPeriods } from "@/lib/modules/account/period-close";
+import { currentPeriodKey, defaultWorkPeriodKey, isPeriodKey, listPeriods } from "@/lib/modules/account/period-close";
 import { monthCloseStatus } from "@/lib/modules/account/month-close";
 import { ACCOUNTANT_ROLE_NAME, CLOSING_PACK_DRAFT_TH, listAccountants, periodSignoffs, reviewQueue, syncAccountantInvites } from "@/lib/modules/account/accountant";
 import { getPermissionSettings } from "@/lib/modules/account/permissions-service";
@@ -14,10 +14,6 @@ export const dynamic = "force-dynamic";
 const input = "max-w-full rounded border px-2 py-1 text-sm";
 const btn = "rounded border px-3 py-1 text-sm font-medium";
 const ymd = (d: Date | null) => (d ? new Date(d.getTime() + 7 * 3600_000).toISOString().slice(0, 10) : "—");
-const prevKey = (pk: string) => {
-  const [y, m] = pk.split("-").map(Number) as [number, number];
-  return m === 1 ? `${y - 1}-12` : `${y}-${String(m - 1).padStart(2, "0")}`;
-};
 const STATUS_TH = { PENDING: "รอรับคำเชิญ", ACTIVE: "ใช้งานอยู่", REVOKED: "ถอนสิทธิ์แล้ว", EXPIRED: "คำเชิญหมดอายุ" } as const;
 const KIND_TH = { FLAGGED_JV: "ติดธง", UNAPPROVED_JV: "JV รออนุมัติ", AUDIT_FINDING: "ข้อค้นพบตรวจสมุด", REVIEW_NOTE: "ความเห็นรอตรวจ" } as const;
 
@@ -41,16 +37,17 @@ export default async function AccountantPage({ params, searchParams }: { params:
   const canManage = accountCan(auth, "account.settings.manage");
   const canClose = accountCan(auth, "account.period.close");
   if (canManage) await syncAccountantInvites(ctx, userId);
-  const period = sp.p && isPeriodKey(sp.p) ? sp.p : prevKey(currentPeriodKey());
-  const [accountants, perms, queue, mc, sig, periods] = await Promise.all([
+  // H-13: รายการ/ค่าเริ่มต้นจากแหล่งเดียว (period-close.periodOptionKeys/defaultWorkPeriodKey) — เดิม "เดือนก่อนหน้า" ตายตัว
+  const periods = await listPeriods(ctx);
+  const period = sp.p && isPeriodKey(sp.p) ? sp.p : defaultWorkPeriodKey(periods, currentPeriodKey());
+  const [accountants, perms, queue, mc, sig] = await Promise.all([
     canManage ? listAccountants(ctx) : Promise.resolve([]),
     getPermissionSettings(ctx),
     reviewQueue(ctx, base, { perSource: 30 }),
     monthCloseStatus(ctx, period, { base }),
     periodSignoffs(ctx, period),
-    listPeriods(ctx),
   ]);
-  const options = [...new Set([period, ...periods.map((p) => p.periodKey)])].sort().reverse().slice(0, 18);
+  const options = [...new Set([period, ...periods.map((p) => p.periodKey)])].sort().reverse();
   const hidden = (sub: string) => (
     <>
       <input type="hidden" name="systemId" value={systemId} />

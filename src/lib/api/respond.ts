@@ -8,6 +8,7 @@
 // 🔴 ห้ามให้ข้อความดิบจากภายใน (Prisma / SDK / stack) หลุดถึงผู้เรียก — `mapError` กรองด้วย
 //    `isSafeUserMessage` ของ errors.ts (ข้อความที่เราเขียนเองเป็นภาษาไทยเสมอ ⇒ ไม่มีไทย = ของนอก)
 
+import { contentDisposition } from "@/lib/core/content-disposition";
 import { randomBytes } from "node:crypto";
 import { GENERIC_ACTION_FAILED, isSafeUserMessage, safeReason } from "@/lib/core/errors";
 import { isLegalAckRequiredError, legalWarningsText, LEGAL_ACK_REASON_TH, type LegalWarning } from "@/lib/core/settings/legal/warnings";
@@ -172,7 +173,7 @@ export function csvResponse(body: string, filename: string, requestId: string): 
     status: 200,
     headers: {
       "content-type": "text/csv; charset=utf-8",
-      "content-disposition": `attachment; filename="${filename.replace(/["\r\n]/g, "")}"`,
+      "content-disposition": contentDisposition(filename, { fallback: "export.csv" }),
       "X-Request-Id": requestId,
     },
   });

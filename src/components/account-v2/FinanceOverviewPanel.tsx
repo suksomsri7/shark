@@ -262,7 +262,7 @@ export function FinanceOverviewPanel({
                   <div className="flex justify-between">
                     <span className="text-[color:var(--color-muted)]">ยอดตาม statement</span>
                     <span className="tabular-nums" data-testid="fov-reconcile-statement">
-                      {data.reconcile.statementBalanceSatang != null ? formatBaht(data.reconcile.statementBalanceSatang, { decimals: true }) : "ยังไม่นำเข้า statement"}
+                      {data.reconcile.statementBalanceSatang != null ? formatBaht(data.reconcile.statementBalanceSatang, { decimals: true }) : "ยังไม่นำเข้ารายการเดินบัญชี"}
                     </span>
                   </div>
                   <div className="flex justify-between"><span className="text-[color:var(--color-muted)]">ยอดในระบบ</span><span className="tabular-nums" data-testid="fov-reconcile-system">{formatBaht(data.reconcile.systemBalanceSatang ?? 0, { decimals: true })}</span></div>
@@ -294,7 +294,7 @@ export function FinanceOverviewPanel({
               className="btn btn-primary w-full justify-center"
               data-testid="fov-reconcile-import"
             >
-              {data.reconcile.statementBalanceSatang != null ? "จับคู่รายการ" : "นำเข้า statement"}
+              {data.reconcile.statementBalanceSatang != null ? "จับคู่รายการ" : "นำเข้ารายการเดินบัญชี"}
             </Link>
           </section>
 

@@ -8,6 +8,7 @@
 // มือถือ (f13): แถวเดียว [ช่องค้นหา][ปุ่มกรวยเปิด sheet] — ช่วงวันที่/ผู้ติดต่อ/ตัวกรองเพิ่มเติมย้ายเข้า bottom sheet
 // "use client" เพราะต้องสลับ layout ตามความกว้างจอ (isMobile) + เปิด/ปิด sheet — ฟอร์มยังเป็น GET ธรรมดา
 // (ค่าที่กรอกในทั้งสอง layout ไม่ชนกัน เพราะ render แค่ชุดเดียวต่อครั้ง ไม่ใช่ซ่อนด้วย CSS — กัน input ชื่อซ้ำส่งค่าซ้อนกัน)
+import { DateInput } from "./DateInput";
 import { useEffect, useRef, useState } from "react";
 import { AccountIcon } from "./AccountIcon";
 import { SlideOver } from "./SlideOver";
@@ -81,11 +82,7 @@ export function ListFilters({
 
   // U3: เดสก์ท็อปไม่มีปุ่ม "ใช้ตัวกรอง" → เปลี่ยน select/วันที่ แล้วส่งฟอร์มเลย (มือถือใช้ปุ่มใน sheet)
   const autoSubmit = isMobile ? undefined : () => formRef.current?.requestSubmit();
-  const autoSubmitIfChanged = isMobile
-    ? undefined
-    : (e: React.FocusEvent<HTMLInputElement>) => {
-        if (e.currentTarget.value !== e.currentTarget.defaultValue) formRef.current?.requestSubmit();
-      };
+  const autoCommit = isMobile ? undefined : () => window.setTimeout(() => formRef.current?.requestSubmit(), 0);
 
   const presetField = (
     <label className="flex items-center gap-1.5 rounded-lg border px-2 text-sm">
@@ -112,11 +109,12 @@ export function ListFilters({
       <label className="flex items-center gap-1 text-sm">
         <span className="sr-only">วันที่เริ่ม</span>
         {/* UR5: ช่องวันที่ส่งตอนออกจากช่อง (blur) — onChange ยิงทุกตัวอักษรที่พิมพ์ (ปี 2 → 20 → 202 …) */}
-        <input type="date" name="from" defaultValue={value.from} onBlur={autoSubmitIfChanged} className="input w-auto" />
+        {/* H-16: ช่องวันที่ไทย (DateInput) แทน native mm/dd/yyyy · ส่งตอนออกจากช่องเมื่อค่าเปลี่ยน (onCommit) */}
+        <span className="w-40"><DateInput name="from" defaultValue={value.from} onCommit={autoCommit} testId="filter-from" /></span>
       </label>
       <label className="flex items-center gap-1 text-sm">
         <span className="sr-only">ถึงวันที่</span>
-        <input type="date" name="to" defaultValue={value.to} onBlur={autoSubmitIfChanged} className="input w-auto" />
+        <span className="w-40"><DateInput name="to" defaultValue={value.to} onCommit={autoCommit} testId="filter-to" /></span>
       </label>
     </>
   );

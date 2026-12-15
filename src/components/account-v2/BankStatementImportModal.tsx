@@ -1,8 +1,9 @@
 "use client";
+import { FileInputTh } from "./FileInputTh";
 
 // BankStatementImportModal — "นำเข้ารายการเดินบัญชี (CSV)" (WO 5.3 · §10.2 · g10 ปุ่มหัวขวา)
 // ขั้นตอนเดียวกับตัวนำเข้า CSV ของ WO 1.8: เลือกรูปแบบธนาคาร → เลือกไฟล์ → ตรวจสอบ (20 แถวแรก + error ต่อแถว) → นำเข้า
-import { useRef, useState, useTransition } from "react";
+import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Modal } from "./Modal";
 import { FormField } from "@/components/ui/FormField";
@@ -27,7 +28,6 @@ export function BankStatementImportModal({
   onClose: () => void;
 }) {
   const router = useRouter();
-  const fileRef = useRef<HTMLInputElement>(null);
   const [source, setSource] = useState<BankSource>("KBANK");
   const [fileName, setFileName] = useState("");
   const [text, setText] = useState("");
@@ -141,14 +141,8 @@ export function BankStatementImportModal({
             </select>
           </FormField>
           <FormField label="ไฟล์ CSV ที่ดาวน์โหลดจากธนาคาร">
-            <input
-              ref={fileRef}
-              type="file"
-              accept=".csv,.txt,text/csv"
-              className="input"
-              onChange={(e) => void onPick(e.target.files?.[0] ?? null)}
-              data-testid="reconcile-import-file"
-            />
+            {/* H-16: ปุ่มเลือกไฟล์ภาษาไทย (เดิม "Choose File") */}
+            <FileInputTh accept=".csv,.txt,text/csv" label="เลือกไฟล์ CSV" onChange={(e) => void onPick(e.target.files?.[0] ?? null)} testId="reconcile-import-file" />
           </FormField>
         </div>
 

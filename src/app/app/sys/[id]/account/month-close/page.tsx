@@ -1,17 +1,13 @@
 import Link from "next/link";
 import { loadAccountSystem, accountPageGate } from "@/lib/modules/account/guard";
 import { accountCan, assertAccountCan } from "@/lib/modules/account/access";
-import { currentPeriodKey, isPeriodKey, listPeriods } from "@/lib/modules/account/period-close";
+import { currentPeriodKey, defaultWorkPeriodKey, isPeriodKey, listPeriods } from "@/lib/modules/account/period-close";
 import { monthCloseStatus, type StepState } from "@/lib/modules/account/month-close";
 import { MonthClosePack } from "@/components/account-v2/AssistantActions";
 
 // ACC T7.4 — ปิดเดือน: เช็กลิสต์ลำดับขั้น (กระทบยอด · ตรวจสมุด · ค่าเสื่อม · รายได้ล่วงหน้า · เอกสารประจำ · POS · ปรับปรุง · ภ.พ.30 · ภ.ง.ด. · ปิดงวด)
 //   ชุดข้อเสนอให้เลขา (ยืนยันทีละใบ/ทั้งชุด · ปิดงวดสองชั้น) · ต่อจากหน้าเช็กลิสต์ปิดงวดเดิม (/periods) — ตัวตัดสินปิดได้ไหมยังเป็น periodChecklist + gl.closePeriod
 const STATE_STYLE: Record<StepState, string> = { DONE: "var(--color-tag-green)", NEEDS_ACTION: "var(--color-tag-amber)", BLOCKED: "var(--color-danger)", NOT_APPLICABLE: "var(--color-muted)" };
-const prevKey = (pk: string) => {
-  const [y, m] = pk.split("-").map(Number) as [number, number];
-  return m === 1 ? `${y - 1}-12` : `${y}-${String(m - 1).padStart(2, "0")}`;
-};
 const NUM_TH: Record<string, string> = {
   channels: "ช่องทาง", confirmed: "ยืนยันแล้ว", notImported: "ยังไม่นำเข้า", pendingLines: "รายการค้างจับคู่", high: "ข้อสำคัญมาก", checks: "ข้อที่ตรวจ",
   postable: "รายการที่ยังไม่ลง", posted: "ลงแล้ว", dueMonths: "งวดค้าง", due: "ถึงกำหนด", unposted: "บิลค้าง", unapprovedJv: "JV รออนุมัติ",
@@ -30,10 +26,11 @@ export default async function MonthClosePage({ params, searchParams }: { params:
   assertAccountCan(auth, "account.period.close");
   const base = `/app/sys/${id}/account`;
   const periods = await listPeriods({ tenantId, systemId });
-  const period = sp.p && isPeriodKey(sp.p) ? sp.p : prevKey(currentPeriodKey());
+  // H-13: รายการ/ค่าเริ่มต้นจากแหล่งเดียว (period-close.periodOptionKeys/defaultWorkPeriodKey)
+  const period = sp.p && isPeriodKey(sp.p) ? sp.p : defaultWorkPeriodKey(periods, currentPeriodKey());
   const mc = await monthCloseStatus({ tenantId, systemId }, period, { base });
   const canClose = accountCan(auth, "account.period.close") && mc.periodStatus === "OPEN";
-  const options = [...new Set([period, ...periods.map((p) => p.periodKey)])].sort().reverse().slice(0, 18);
+  const options = [...new Set([period, ...periods.map((p) => p.periodKey)])].sort().reverse();
 
   return (
     <div className="flex max-w-5xl flex-col gap-5" data-testid="month-close-page">

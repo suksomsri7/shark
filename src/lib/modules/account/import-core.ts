@@ -41,6 +41,7 @@ import {
   validateDocRowFormat,
   validateContactRowFormat,
   validateProductRowFormat,
+  resolveProductTypeWord,
   validateChartRowFormat,
   resolveDocType,
   resolveLedgerType,
@@ -122,7 +123,7 @@ export async function previewImportCore(
     if (kind === "documents_revenue" || kind === "documents_expense") {
       const side = sideOfKind(kind);
       // ตรวจรูปแบบก่อน (บริสุทธิ์)
-      const formatChecks = mapped.map((r) => validateDocRowFormat(side, r));
+      const formatChecks = mapped.map((r) => validateDocRowFormat(side, r, { vatRatesPct: [0, settings.vatRateBp / 100] }));
       // ผู้ติดต่อไม่พบ → เตือน (จะสร้างใหม่ตอนนำเข้าจริง) — dedupe เป็นคู่ชื่อ+เลขภาษีก่อนยิง query (กัน 2000 query ต่อไฟล์)
       const contactKeyOf = (r: Record<string, string>) => `${r.contactName.trim().toLowerCase()}|${normalizeTaxId(r.contactTaxId)}`;
       const uniqueContacts = new Map<string, { name: string; taxId: string }>();
@@ -201,7 +202,7 @@ export async function previewImportCore(
       });
     } else {
       // products
-      const formatChecks = mapped.map((r) => validateProductRowFormat(r));
+      const formatChecks = mapped.map((r) => validateProductRowFormat(r, { vatRatesPct: [0, settings.vatRateBp / 100] }));
       const seenSku = new Set<string>();
       mapped.forEach((r, i) => {
         const fc = formatChecks[i];
@@ -288,7 +289,7 @@ export async function runImportCore(
       const side = sideOfKind(kind);
       const groups = groupDocRows(mapped);
       // ประเมินสถานะทั้งหมดก่อน (แบบเดียวกับ preview) — กัน mapping ที่ client ส่งมาไม่ตรงพรีวิวจริง
-      const rowStatuses = mapped.map((r) => validateDocRowFormat(side, r));
+      const rowStatuses = mapped.map((r) => validateDocRowFormat(side, r, { vatRatesPct: [0, settings.vatRateBp / 100] }));
 
       // idempotency: กันไฟล์เดิมอัปโหลดซ้ำ
       const refKeys = groups.map((g) => `${fileHash}:${g.key}`);
@@ -487,7 +488,7 @@ export async function runImportCore(
       }
     } else {
       // products
-      const rowStatuses = mapped.map((r) => validateProductRowFormat(r));
+      const rowStatuses = mapped.map((r) => validateProductRowFormat(r, { vatRatesPct: [0, settings.vatRateBp / 100] }));
       const seenSku = new Set<string>();
       const unitList = await listUnits(tenantId, systemId);
       for (const batch of chunk(mapped.map((r, i) => ({ r, i })), 100)) {
@@ -505,8 +506,7 @@ export async function runImportCore(
             continue;
           }
           if (sku) seenSku.add(sku.toLowerCase());
-          const typeWord = r.type.trim();
-          const type: AccountProductType = typeWord.includes("บริการ") ? "SERVICE" : "GOODS";
+          const type: AccountProductType = resolveProductTypeWord(r.type) ?? "GOODS"; // H-07: ไม่รู้จัก = err ตั้งแต่ตรวจแถว
           const unit = r.unit.trim();
           const unitId = unit ? units_findId(unitList, unit) : null;
           const res = await createProduct(tenantId, systemId, {

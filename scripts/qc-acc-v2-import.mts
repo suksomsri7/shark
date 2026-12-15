@@ -176,6 +176,25 @@ console.log("\nP4 ตรวจแถว (เหตุผลไทยต่อก
   assert("P4.12 สินค้า: ไม่มีชื่อ = err", IS.validateProductRowFormat({ name: "", sku: "", type: "", unit: "", salePrice: "", buyPrice: "", vatRate: "" }).status === "err");
   assert("P4.13 สินค้า: ราคาขายติดลบ = err ยอดติดลบ", IS.validateProductRowFormat({ name: "A", sku: "", type: "", unit: "", salePrice: "-1", buyPrice: "", vatRate: "" }).reasons.includes("ยอดติดลบ"));
 
+  // audit 1214 H-07/H-08 — แถวที่เดิมผ่านเป็น "พร้อมนำเข้า" ทั้งที่ข้อมูลผิด
+  const prod = { name: "A", sku: "", type: "", unit: "", salePrice: "100", buyPrice: "", vatRate: "" };
+  const p99 = IS.validateProductRowFormat({ ...prod, vatRate: "99" });
+  assert("P4.19 สินค้า: อัตรา VAT 99 = err (อัตราที่ใช้ได้ 0 หรืออัตรามาตรฐาน)", p99.status === "err" && p99.reasons.some((r) => r.includes("อัตราภาษี")), JSON.stringify(p99));
+  eq("P4.20 สินค้า: อัตรา VAT 7 และ 0 ผ่าน", JSON.stringify([IS.validateProductRowFormat({ ...prod, vatRate: "7" }).status, IS.validateProductRowFormat({ ...prod, vatRate: "0" }).status]), JSON.stringify(["ok", "ok"]));
+  const pOdd = IS.validateProductRowFormat({ ...prod, type: "ของแปลก" });
+  assert("P4.21 สินค้า: ประเภท 'ของแปลก' = err ไม่รู้จักประเภท", pOdd.status === "err" && pOdd.reasons.some((r) => r.includes("ประเภท")), JSON.stringify(pOdd));
+  eq("P4.22 สินค้า: ประเภท สินค้า/บริการ/ว่าง ผ่าน", JSON.stringify(["สินค้า", "บริการ", "", "GOODS", "service"].map((t) => IS.validateProductRowFormat({ ...prod, type: t }).status)), JSON.stringify(["ok", "ok", "ok", "ok", "ok"]));
+  const cBase = { name: "A", kind: "", taxId: "", branchCode: "", phone: "", email: "", address: "", creditTermDays: "" };
+  const cMail = IS.validateContactRowFormat({ ...cBase, email: "not-an-email@" });
+  assert("P4.23 ผู้ติดต่อ: อีเมลผิดรูปแบบ = err บอกอีเมล", cMail.status === "err" && cMail.reasons.some((r) => r.includes("อีเมล")), JSON.stringify(cMail));
+  eq("P4.24 ผู้ติดต่อ: อีเมลถูกรูปแบบผ่าน", IS.validateContactRowFormat({ ...cBase, email: "a.b@example.co.th" }).status, "ok");
+  const cAbc = IS.validateContactRowFormat({ ...cBase, creditTermDays: "abc" });
+  assert("P4.25 ผู้ติดต่อ: วันเครดิต 'abc' = err เหตุผล 'ต้องเป็นตัวเลข' ไม่ใช่ 'ยอดติดลบ'", cAbc.status === "err" && cAbc.reasons.some((r) => r.includes("ตัวเลข")) && !cAbc.reasons.includes("ยอดติดลบ"), JSON.stringify(cAbc));
+  const pAbc = IS.validateProductRowFormat({ ...prod, vatRate: "เจ็ด" });
+  assert("P4.26 สินค้า: อัตรา VAT ไม่ใช่ตัวเลข = err", pAbc.status === "err", JSON.stringify(pAbc));
+  const d99 = IS.validateDocRowFormat("revenue", { ...base, vatRate: "99" });
+  assert("P4.27 เอกสาร: อัตรา VAT 99 = err", d99.status === "err" && d99.reasons.some((r) => r.includes("อัตราภาษี")), JSON.stringify(d99));
+
   eq("P4.14 resolveDocType: IV → INVOICE", IS.resolveDocType("revenue", "IV").docType, "INVOICE");
   eq("P4.15 resolveDocType: ว่าง → INVOICE (ไม่เตือน)", IS.resolveDocType("revenue", "").recognized, true);
   eq("P4.16 resolveDocType: PUR → PURCHASE (ฝั่งจ่าย)", IS.resolveDocType("expense", "PUR").docType, "PURCHASE");

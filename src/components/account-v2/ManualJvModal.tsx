@@ -4,7 +4,8 @@ import { legalWarning } from "@/lib/core/settings/legal/warnings";
 import { jvContentWarnings, jvLateWarnings, type JvEntityKind, type JvLateRules } from "@/lib/modules/account/jv-rules";
 import { LegalWarnings } from "./LegalWarnings";
 import { useRouter } from "next/navigation";
-import { useMemo, useState, useTransition } from "react";
+import { useMemo, useRef, useState, useTransition } from "react";
+import { useSaveNavigate } from "./use-save-navigate";
 import { Modal } from "./Modal";
 import { DateInput } from "./DateInput";
 import { MoneyInput } from "./MoneyInput";
@@ -44,6 +45,7 @@ export function ManualJvModal({
   defaultDate,
   nextDocNo,
   action,
+  submitAction,
   error,
   taxAccounts = [],
   filedVatMonths = [],
@@ -60,6 +62,8 @@ export function ManualJvModal({
   /** เลขที่ JV ที่ระบบจะออกให้ (พรีวิวอย่างเดียว — เลขจริงออกตอนบันทึก) */
   nextDocNo: string;
   action: (fd: FormData) => void;
+  /** audit 1214 H-12 — ส่งแบบคืนผล: ถูกปฏิเสธ = แสดงเหตุผลในแผ่นโดยไม่ล้างฟอร์ม · ไม่ส่ง = ใช้ `action` (redirect) แบบเดิม */
+  submitAction?: (fd: FormData) => Promise<{ ok: true; href: string } | { ok: false; reason: string }>;
   error?: string;
   /** ACC T1.7/T1.9 — บัญชีภาษีของสมุดตาม mapping (id → key) · เดือนที่ยื่น ภ.พ.30 / ภ.ง.ด. แล้ว (YYYY-MM) */
   taxAccounts?: { id: string; key: string; code: string; name: string }[];
@@ -70,7 +74,11 @@ export function ManualJvModal({
 }) {
   const router = useRouter();
   const [lines, setLines] = useState<LineState[]>(() => [blank(), blank()]);
-  const [pending, start] = useTransition();
+  const [actionPending, start] = useTransition();
+  const saveNav = useSaveNavigate();
+  const pending = actionPending || saveNav.busy;
+  const [localError, setLocalError] = useState("");
+  const modeRef = useRef<"POST" | "DRAFT">("POST");
   const close = () => router.push(journalPath);
 
   const totals = useMemo(() => {
@@ -84,6 +92,26 @@ export function ManualJvModal({
     setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...p } : l)));
 
   const submit = (fd: FormData) => start(() => action(fd));
+  // H-12: ส่งด้วย onSubmit (ไม่ใช่ <form action>) — React 19 ล้างช่องแบบ uncontrolled หลัง form action และ redirect `?err=`
+  //   โหลดแผ่นใหม่ทั้งแผ่น ⇒ ปฏิเสธ (งวดปิด ฯลฯ) แล้วบรรทัด/วันที่/คำอธิบายหาย · สำเร็จ = ไปหน้าใบที่บันทึก (กันกดซ้ำจนเปลี่ยนหน้า)
+  const onSubmitResult = (e: React.FormEvent<HTMLFormElement>) => {
+    if (!submitAction) return;
+    e.preventDefault();
+    const fd = new FormData(e.currentTarget);
+    fd.set("mode", modeRef.current);
+    setLocalError("");
+    saveNav.run(async () => {
+      try {
+        const r = await submitAction(fd);
+        if (r.ok) return r.href;
+        setLocalError(r.reason);
+      } catch {
+        setLocalError("บันทึกไม่สำเร็จ — ลองใหม่อีกครั้ง");
+      }
+      return null;
+    });
+  };
+  const shownError = localError || error;
 
   // ACC T1.7/T1.9 — คำเตือนล่วงหน้า (ทะเบียนกลาง · ด่านจริงอยู่ชั้นลงบัญชี): แตะบัญชีภาษี = รายการปรับปรุงมือ · ลงเดือนที่ยื่นแล้ว = ต้องติ๊กยืนยัน
   const [dateKey, setDateKey] = useState(defaultDate);
@@ -94,7 +122,7 @@ export function ManualJvModal({
   const [attempted, setAttempted] = useState(false);
   // audit 1214 S-L1 ▸ คีย์ของการเปิดฟอร์มครั้งนี้ — กดบันทึกซ้ำ/ส่งใหม่ = ได้ใบเดิม (createManualEntry submitKey) ◂
   const [submitKey] = useState(() => (globalThis.crypto?.randomUUID?.() ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`).replace(/[^A-Za-z0-9_-]/g, ""));
-  const started = attempted || !!error || memo !== "" || fileCount > 0 || lines.some((l) => l.accountId || l.debit > 0 || l.credit > 0);
+  const started = attempted || !!error || !!localError || memo !== "" || fileCount > 0 || lines.some((l) => l.accountId || l.debit > 0 || l.credit > 0);
   const bookRules = useMemo(() => {
     const ws = started ? jvContentWarnings({ memo, hasSupportingDoc: fileCount > 0 }) : [];
     if (lateCtx) ws.push(...jvLateWarnings({ dateYmd: dateKey, recordedYmd: lateCtx.todayYmd, entityKind: lateCtx.entityKind, vatRegistered: lateCtx.vatRegistered, rules: lateCtx.rules }));
@@ -120,20 +148,25 @@ export function ManualJvModal({
   // size xl (896px) ไม่ใช่ lg — g16-journal-modal.png กว้าง ~940/1440 · lg (672px) ทำให้ชื่อบัญชีในบรรทัดถูกตัด
   return (
     <Modal open onClose={close} title="สร้างสมุดรายวัน" size="xl" testId="jv-modal" sheetOnMobile>
-      <form action={submit} onSubmitCapture={() => setAttempted(true)} encType="multipart/form-data" className="flex flex-col gap-4">
+      <form
+        {...(submitAction ? { onSubmit: onSubmitResult } : { action: submit })}
+        onSubmitCapture={() => setAttempted(true)}
+        encType="multipart/form-data"
+        className="flex flex-col gap-4"
+      >
         <input type="hidden" name="submitKey" value={submitKey} />
         <input type="hidden" name="systemId" value={systemId} />
         {lines.map((l) => (
           <input key={`h-${l.key}`} type="hidden" name="lineKey" value={l.key} />
         ))}
 
-        {error && (
+        {shownError && (
           <p
             className="rounded-lg border px-3 py-2 text-sm text-[color:var(--color-danger)]"
             style={{ borderColor: "var(--color-danger)" }}
             data-testid="jv-error"
           >
-            {error}
+            {shownError}
           </p>
         )}
 
@@ -339,6 +372,7 @@ export function ManualJvModal({
               type="submit"
               name="mode"
               value="DRAFT"
+              onClick={() => (modeRef.current = "DRAFT")}
               className="btn btn-ghost text-sm"
               disabled={pending || !totals.balanced}
               title={totals.balanced ? undefined : "ต้องสมดุลก่อนจึงบันทึกได้"}
@@ -350,6 +384,7 @@ export function ManualJvModal({
               type="submit"
               name="mode"
               value="POST"
+              onClick={() => (modeRef.current = "POST")}
               className="btn btn-primary text-sm"
               disabled={pending || !totals.balanced}
               title={totals.balanced ? undefined : "เดบิตรวมต้องเท่ากับเครดิตรวม"}

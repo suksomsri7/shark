@@ -1,4 +1,5 @@
 "use client";
+import { MonthInput } from "@/components/account-v2/MonthInput";
 
 // WhtFilterBar — แถวตัวกรองของหน้า WHT V2 (WO 5.4 · g11 ตรง ๆ)
 // g11: [ปฏิทิน + วันที่ชำระ: ปีนี้ ▾] [🔍 ค้นหา…] [คืนค่าเริ่มต้น] — ไม่มีปุ่ม "ค้นหา" แยก
@@ -47,15 +48,15 @@ export function WhtFilterBar({
         </select>
       </label>
       {range === "month" && (
-        <input
-          type="month"
-          name="month"
-          defaultValue={month}
-          className="input w-40"
-          aria-label="เดือนที่ชำระ"
-          data-testid="wht-month"
-          onChange={(e) => e.currentTarget.form?.requestSubmit()}
-        />
+        // H-16: เดือนแบบไทย (เดิม native แสดง "August 2026") · เลือกแล้วส่งฟอร์มเหมือนเดิม
+        <span className="w-44" aria-label="เดือนที่ชำระ">
+          <MonthInput
+            name="month"
+            defaultValue={month}
+            testId="wht-month"
+            onChange={() => window.setTimeout(() => (document.querySelector('[data-testid="wht-month-value"]') as HTMLInputElement | null)?.form?.requestSubmit(), 0)}
+          />
+        </span>
       )}
       <div className="relative w-[390px] max-w-full">
         <AccountIcon

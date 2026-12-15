@@ -1,3 +1,4 @@
+import { MonthInput } from "@/components/account-v2/MonthInput";
 import Link from "next/link";
 import { MoneyText } from "@/components/ui/MoneyText";
 import { LegalWarnings } from "@/components/account-v2/LegalWarnings";
@@ -116,7 +117,7 @@ export default async function TaxCalendarPage({ params, searchParams }: { params
           <form className="flex items-end gap-2" data-testid="tax-checks-period">
             <label className="flex flex-col gap-1 text-xs text-[color:var(--color-muted)]">
               เดือนภาษี
-              <input type="month" name="period" defaultValue={period} className="input text-sm" />
+              <MonthInput name="period" defaultValue={period} testId="tax-calendar-period" />
             </label>
             <button className="btn btn-ghost btn-sm" data-testid="tax-checks-apply">แสดง</button>
           </form>

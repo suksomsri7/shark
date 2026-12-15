@@ -1,3 +1,4 @@
+import { MonthInput } from "@/components/account-v2/MonthInput";
 import Link from "next/link";
 import { MoneyText } from "@/components/ui/MoneyText";
 import { CsvSheetButtons, type CsvSheet } from "@/components/account-v2/TextDownloads";
@@ -80,7 +81,7 @@ export default async function DbdExportPage({ params, searchParams }: { params: 
       </ul>
 
       <form method="get" className="flex flex-wrap items-end gap-2 print:hidden" data-testid="dbd-filter">
-        <label className="flex flex-col text-xs">สิ้นเดือน<input type="month" name="asOf" defaultValue={asOf} className={inputCls} data-testid="dbd-asof" /></label>
+        <label className="flex flex-col text-xs">สิ้นเดือน<MonthInput name="asOf" defaultValue={asOf} testId="dbd-asof" /></label>
         <label className="flex flex-col text-xs">แบบ
           <select name="form" defaultValue={reqForm ?? ""} className={inputCls} data-testid="dbd-form">
             <option value="">ตามประเภทผู้ประกอบการ ({DBD_FORM_LABEL_TH[r.formChosen === "ENTITY" ? r.form : "2"]})</option>

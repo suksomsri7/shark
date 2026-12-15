@@ -344,7 +344,18 @@ export default async function WhtPage({
               ]
             : undefined
         }
-        mobileTitle={(r) => r.certNo ?? "—"}
+        // audit 1214 H-02 — การ์ดมือถือต้องเปิดหนังสือรับรองได้เหมือนลิงก์ในตารางจอใหญ่ (เดิมเป็นข้อความเฉย ๆ แตะแล้วไม่เกิดอะไร)
+        mobileTitle={(r) => (
+          <Link
+            href={`${base}/wht/${r.certId}/print`}
+            className="inline-flex min-h-11 items-center gap-1 underline-offset-2"
+            style={{ color: "var(--color-accent)" }}
+            data-testid={`wht-cert-m-${r.certId}`}
+          >
+            {r.certNo ?? "—"} <span aria-hidden>›</span>
+            <span className="sr-only">เปิดหนังสือรับรองการหักภาษี ณ ที่จ่าย</span>
+          </Link>
+        )}
         mobileSubtitle={(r) => r.contactName}
         mobileTrailing={(r) => formatBaht(r.whtAmount, { decimals: true })}
         mobileStatus={(r) =>

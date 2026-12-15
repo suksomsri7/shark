@@ -162,12 +162,14 @@ try {
     chk("V3.1", "เปิดได้ · 2 ตาราง (DONE + ยกเลิก) · คำเตือนจุดรับผิดภาษี", status === 200 && (await page.$$("[data-testid=def-row]")).length === 2 && /ไม่เลื่อนตาม/.test(t) && !FORBID.test(t) && errs.length === 0, { status, errs, bad: t.match(FORBID)?.[0] });
     await page.type("[data-testid=def-desc]", "ค่าสมาชิกบนจอ");
     await page.type("[data-testid=def-amount]", "1200");
-    await page.$eval("[data-testid=def-start]", (e: Element) => ((e as HTMLInputElement).value = "2026-01"));
+    // audit 1214 H-16: ช่องเดือนเป็น MonthInput — ค่าที่ส่งกับฟอร์มอยู่ที่ hidden "def-start-value"
+    await page.$eval("[data-testid=def-start-value]", (e: Element) => ((e as HTMLInputElement).value = "2026-01"));
     await submit(page, "[data-testid=def-submit]");
     const t2 = await text(page);
     await shot(page, "v3-deferrals-created-d");
     chk("V3.2", "ตั้งรายได้รับล่วงหน้า 1,200 บาท 12 เดือน → 3 แถว", /ตั้งรายได้รับล่วงหน้าแล้ว/.test(t2) && (await page.$$("[data-testid=def-row]")).length === 3, t2.slice(0, 300));
-    await page.$eval("[data-testid=def-upto]", (e: Element) => ((e as HTMLInputElement).value = "2026-03"));
+    // audit 1214 H-16: ช่องเดือนเป็น MonthInput — ค่าที่ส่งกับฟอร์มอยู่ที่ hidden "def-upto-value"
+    await page.$eval("[data-testid=def-upto-value]", (e: Element) => ((e as HTMLInputElement).value = "2026-03"));
     await submit(page, "[data-testid=def-recognize]");
     const t3 = await text(page);
     const rec = await page.$$eval("[data-testid=def-recognized]", (els: Element[]) => els.map((e) => (e as HTMLElement).innerText));

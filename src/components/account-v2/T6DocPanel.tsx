@@ -1,3 +1,4 @@
+import { DateInput } from "@/components/account-v2/DateInput";
 // T6DocPanel.tsx — ACC T6.5 T6.6 T6.7 T6.11 (เลน 2): บล็อกของหน้าเอกสาร (แท็บรายละเอียด) แยกจากหัวฟอร์ม/หัวเอกสารของเลน 1
 //   สกุลเงินต่างประเทศ (+ รับ/จ่ายชำระสกุลต่างประเทศ) · โครงการ/ศูนย์ต้นทุน · สายอนุมัติ · ใบรับสินค้า (ใบสั่งซื้อ/GR)
 //   Job 0 ข้อ 1–2: แสดงเมื่อเกี่ยวข้องเท่านั้น · พับไว้เป็นค่าเริ่มพร้อมสรุปหนึ่งบรรทัด · แม่แบบพิมพ์ย้ายไปเมนู "พิมพ์" · ปุ่มอนุมัติอยู่หัวเอกสาร
@@ -107,7 +108,7 @@ export async function T6DocPanel({ tenantId, systemId, docId, backPath }: { tena
               </label>
               <label className="flex flex-col text-xs">
                 วันที่ของอัตรา
-                <input type="date" name="rateDate" defaultValue={ymd(doc.fxRateDate ?? doc.issueDate)} className={input} data-testid="t6-fx-date" />
+                <DateInput name="rateDate" defaultValue={ymd(doc.fxRateDate ?? doc.issueDate)} testId="t6-fx-date" />
               </label>
               <label className="flex flex-col text-xs">
                 แหล่งอัตรา
@@ -139,7 +140,7 @@ export async function T6DocPanel({ tenantId, systemId, docId, backPath }: { tena
               </label>
               <label className="flex flex-col text-xs">
                 วันที่
-                <input type="date" name="paidAt" defaultValue={ymd(new Date())} className={input} />
+                <DateInput name="paidAt" defaultValue={ymd(new Date())} testId="t6-fx-paid-at" />
               </label>
               <label className="flex flex-col text-xs">
                 ช่องทาง

@@ -5,6 +5,7 @@
 // ตอน retry เดิม ⇒ กดซ้ำ/network retry ไม่โพสต์ JV ซ้ำ (gl.postFinanceTransfer idempotent ต่อ transferId นี้)
 import { useCallback, useState } from "react";
 import { useRouter } from "next/navigation";
+import { useSaveNavigate } from "./use-save-navigate";
 import { Modal } from "./Modal";
 import { FormField } from "@/components/ui/FormField";
 import { DateInput } from "./DateInput";
@@ -34,9 +35,10 @@ export function FinanceTransferModal({
   const [date, setDate] = useState(todayIso());
   const [note, setNote] = useState("");
   const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [done, setDone] = useState(false);
-  const pending = busy;
+  // H-01 (ต่อจาก B05): เดิม push แล้ว refresh ทันที — refresh ยกเลิกการเปลี่ยนหน้า ⇒ แผ่นค้างปุ่ม "โอนแล้ว" ไม่ปิด
+  //   ใช้รูปแบบกลาง useSaveNavigate: กันกดซ้ำ (ref) + ป้าย "กำลังโอน…" จนหน้ารายการขึ้นจริง · ล้ม = ปลดให้แก้แล้วกดใหม่ (transferId เดิม)
+  const saveNav = useSaveNavigate();
+  const pending = saveNav.busy;
 
   const close = useCallback(() => router.push(financePath), [router, financePath]);
 
@@ -45,25 +47,19 @@ export function FinanceTransferModal({
     if (fromId === toId) return setError("บัญชีต้นทางและปลายทางต้องต่างกัน");
     const amt = bahtToSatang(amount);
     if (amt <= 0) return setError("จำนวนเงินต้องมากกว่า 0");
-    // B05: ไม่ใช้ useTransition ครอบ router.push/refresh — ค้าง "กำลังโอน…" จนหน้ารายการโหลดเสร็จ (≥12 วิ) ทั้งที่บันทึกสำเร็จแล้ว
-    //   ⇒ รู้ผลบันทึกเมื่อไหร่ ปลดสถานะรอเมื่อนั้น แล้วค่อยพาไปหน้ารายการ (ปุ่มเปลี่ยนเป็น "โอนแล้ว" กันกดซ้ำ)
-    setBusy(true);
-    void (async () => {
+    saveNav.run(async () => {
       try {
         const res = await transferFinanceActionDirect(systemId, { transferId, fromId, toId, amount: amt, date, note });
         if (!res.ok) {
           setError(res.reason);
-          return;
+          return null;
         }
-        setDone(true);
-        router.push(`${financePath}?ok=transfer`);
-        router.refresh();
+        return `${financePath}?ok=transfer`;
       } catch {
         setError("โอนไม่สำเร็จ ลองใหม่อีกครั้ง");
-      } finally {
-        setBusy(false);
+        return null;
       }
-    })();
+    });
   };
 
   return (
@@ -71,8 +67,8 @@ export function FinanceTransferModal({
       actions={
         <>
           <button type="button" className="btn-sm" onClick={close} data-testid="finance-transfer-cancel">ยกเลิก</button>
-          <button type="button" className="btn btn-primary" onClick={submit} disabled={pending || done} data-testid="finance-transfer-submit">
-            {pending ? "กำลังโอน…" : done ? "โอนแล้ว" : "โอนเงิน"}
+          <button type="button" className="btn btn-primary" onClick={submit} disabled={pending} data-testid="finance-transfer-submit">
+            {pending ? "กำลังโอน…" : "โอนเงิน"}
           </button>
         </>
       }

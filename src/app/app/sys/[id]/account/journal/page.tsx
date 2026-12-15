@@ -20,7 +20,7 @@ import { Pagination } from "@/components/account-v2/Pagination";
 import { JournalFilterBar } from "@/components/account-v2/JournalFilterBar";
 import { JournalTable } from "@/components/account-v2/JournalTable";
 import { ManualJvModal } from "@/components/account-v2/ManualJvModal";
-import { createJvAction } from "./actions";
+import { createJvAction, createJvActionResult } from "./actions";
 import { filedMarksForUi } from "@/lib/modules/account/filed-differences";
 
 // บัญชีรายวัน V2 — DESIGN-SPEC-V2 §11.2 · เฟรม g16-journal.png
@@ -189,6 +189,7 @@ export default async function JournalPage({
           lateCtx={lateRules ? { ...lateRules, todayYmd } : undefined}
           nextDocNo={nextDocNo}
           action={createJvAction}
+          submitAction={createJvActionResult}
           error={sp.err}
           {...(await filedMarksForUi({ tenantId, systemId }))}
         />
