@@ -13,7 +13,7 @@ import type { SystemType } from "@prisma/client";
 import { verifyApiKeyDetailed } from "@/lib/api-keys/service";
 import { tenantDb } from "@/lib/core/db";
 import { checkRateLimitDb } from "@/lib/core/rate-limit-db";
-import { actorCan, type ApiActor } from "./actor";
+import { actorCanOp, type ApiActor } from "./actor";
 import { rateKindOf, type ApiOp, type ApiRateKind } from "./op";
 import { fail, newRequestId } from "./respond";
 
@@ -99,6 +99,12 @@ export type RequireResult = RequireOk | { ok: false; response: Response };
 
 const HEADER_SYSTEM = "x-shark-system";
 
+/** IP ของผู้เรียก — ลำดับเดียวกับ `account/rate-limit.ts trustedClientIp` (หัวที่ proxy ตั้งเองก่อน · XFF ที่ผู้เรียกปลอมได้ไว้ท้าย) */
+function requestIpOf(req: Request): string {
+  const h = req.headers;
+  return h.get("x-real-ip")?.trim() || h.get("x-vercel-forwarded-for")?.split(",")[0]?.trim() || h.get("x-forwarded-for")?.split(",")[0]?.trim() || "unknown";
+}
+
 function bearer(req: Request): string | null {
   const m = /^Bearer\s+(.+)$/i.exec((req.headers.get("authorization") ?? "").trim());
   return m?.[1]?.trim() || null;
@@ -132,6 +138,17 @@ export async function requireApi(
     };
   }
   if (verdict.status !== "ok") {
+    // audit 1214 S2-A (R2 ต่ำ) ▸ คีย์ผิดถี่ ๆ จาก IP เดียว = เดาคีย์ ⇒ เพดาน 30 ครั้ง/นาที/IP (นับเฉพาะคำขอที่คีย์ผิด · ไม่แตะคีย์ที่ถูก) ◂
+    //   ไม่รู้ IP ("unknown" = ไม่ผ่าน proxy เช่นเรียกในโปรเซสเดียวกัน) ไม่นับ — กันผู้เรียกทุกคนตกถังเดียวกัน
+    const ip = requestIpOf(req);
+    const bad = ip === "unknown" ? { ok: true as const } : await checkRateLimitDb(`api:badkey:${ip}`, { limit: 30, windowMs: 60_000 });
+    if (!bad.ok) {
+      const retryAfter = bad.retryAfterSec ?? 60;
+      return {
+        ok: false,
+        response: fail(429, "rate_limited", `ส่งคีย์ API ที่ไม่ถูกต้องถี่เกินไป — กรุณารออีก ${retryAfter} วินาที`, "Too many requests with an invalid API key from this address.", requestId, { headers: { "Retry-After": String(retryAfter) } }),
+      };
+    }
     return {
       ok: false,
       response: fail(
@@ -214,7 +231,7 @@ export async function requireApi(
     scopes: key.scopes,
     createdById: key.createdById ?? null,
   });
-  if (!actorCan(actor, op.action)) {
+  if (!actorCanOp(actor, op)) {
     return {
       ok: false,
       response: fail(

@@ -17,9 +17,9 @@ import { z } from "zod";
 import { tenantDb } from "@/lib/core/db";
 import type { MembershipCtx } from "@/lib/core/rbac";
 import { docTypeLabel } from "@/lib/modules/account/dashboard";
+import { actorCanOp } from "@/lib/api/actor"; // audit 1214 S2-A ◂
 import {
   ACCOUNT_DENY_TH,
-  actorCan,
   membershipCanAccount,
   membershipFromScopes,
   scopesCanAccount,
@@ -537,9 +537,10 @@ export function accountToolScope(toolName: string): string | null {
 
 /** คีย์ที่มี scope ชุดนี้ เรียก tool บัญชีตัวนี้ได้ไหม (tool นอกสกิลบัญชี = ไม่เกี่ยว คืน true) */
 export function accountToolAllowedForScopes(toolName: string, scopes: string[]): boolean {
-  const action = accountToolScope(toolName);
-  if (action === null) return true;
-  return scopesCanAccount(scopes, action);
+  const op = accountToolOps().find((o) => o.tool?.name === toolName);
+  if (!op) return true;
+  // audit 1214 S2-A ▸ คีย์ทางเลือกฝั่งรายจ่าย (altActions) เท่าด่าน REST ◂
+  return scopesCanAccount(scopes, op.action) || (op.altActions ?? []).some((a) => scopesCanAccount(scopes, a));
 }
 
 
@@ -1000,7 +1001,7 @@ export async function runAccountTool(
   }
 
   const actor = assistantActor(tenantId, system.id, opts.viewer, opts.asker);
-  if (!actorCan(actor, prepared.op.action)) {
+  if (!actorCanOp(actor, prepared.op)) { // audit 1214 S2-A ▸ คีย์ทางเลือกฝั่งรายจ่าย (altActions) เท่า REST ◂
     return { mode: "error", error: "ผู้ช่วยไม่มีสิทธิ์อ่านข้อมูลส่วนนี้" };
   }
   try {
@@ -1032,7 +1033,7 @@ async function fenceProposal(
   opts: { viewer?: MembershipCtx | null; askerUserId?: string | null; external?: ProposalFence["external"] },
 ): Promise<{ error: string } | { fence: ProposalFence; twoStep: boolean }> {
   const op = prepared.op;
-  if (opts.viewer && !membershipCanAccount(opts.viewer, op.action)) {
+  if (opts.viewer && !membershipCanAccount(opts.viewer, op.action) && !(op.altActions ?? []).some((a) => membershipCanAccount(opts.viewer!, a))) {
     return { error: `คุณไม่มีสิทธิ์ "${op.label}" ในระบบบัญชีเอง — เลขาจึงเสนอรายการนี้แทนคุณไม่ได้ (ต้องมีสิทธิ์ ${op.action}) ขอให้เจ้าของร้านเปิดสิทธิ์ หรือให้ผู้มีสิทธิ์เป็นผู้สั่ง` };
   }
   const modelAckIgnored: string[] = [];
@@ -1100,7 +1101,9 @@ export async function accountPreConfirm(
     return { note: "รายการนี้มีคำเตือนที่ต้องกดรับทราบก่อน — อ่านคำเตือนบนการ์ด ติ๊กรับทราบ แล้วกดยืนยันอีกครั้ง", needsAck: true, warnings: fence?.warnings ?? [] };
   }
   if (systemId && POSTING_OPS.has(op.id)) {
-    const amount = fence?.amountSatang ?? (await fenceAmountOf(op.id, payload.input, rec(payload.params) as Record<string, string>, tenantId, systemId));
+    // audit 1214 S2-A (R2 ต่ำ) ▸ ยอด ณ ตอนยืนยัน (เอกสารอาจถูกแก้หลังเสนอ) — ใช้ค่าที่สูงกว่าระหว่างยอดตอนเสนอกับยอดตอนนี้ ◂
+    const now = await fenceAmountOf(op.id, payload.input, rec(payload.params) as Record<string, string>, tenantId, systemId);
+    const amount = Math.max(fence?.amountSatang ?? 0, now);
     if (amount > 0) {
       const lim = await assistantLimitFor(tenantId, systemId, m, userId);
       if (lim.limitSatang !== null && amount > lim.limitSatang) return { note: overLimitMessage("confirmer", amount, lim) };
@@ -1204,7 +1207,7 @@ function opAcceptsAck(op: ApiOp): boolean {
 /** ผู้กดออกเอกสารบัญชีในเล่มนี้ได้ไหม (ตัวตัดสินเดียวกับ op `documents.issue`) — ใช้ก่อน claim ข้อเสนอ (ไม่ได้ = คง PENDING) */
 export function approverCanIssueDocument(m: MembershipCtx, tenantId: string, systemId: string, userId?: string | null): boolean {
   const op = ACCOUNT_OPS.find((o) => o.id === "documents.issue");
-  return !!op && actorCan(userActor(tenantId, systemId, m, userId), op.action);
+  return !!op && actorCanOp(userActor(tenantId, systemId, m, userId), op);
 }
 
 /** ออกเอกสาร DRAFT ด้วยสิทธิ์ผู้กด (op `documents.issue`) · คีย์กันซ้ำผูกข้อเสนอ · ล้ม = throw ข้อความไทย */

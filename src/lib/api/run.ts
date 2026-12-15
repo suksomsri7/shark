@@ -12,7 +12,7 @@
 import type { ZodType } from "zod";
 import { writeAudit } from "@/lib/core/audit";
 import { withLegalAck } from "@/lib/core/legal-ambient";
-import { actorAuditId, actorAuditType, actorCan, type ApiActor } from "./actor";
+import { actorAuditId, actorAuditType, actorCanOp, type ApiActor } from "./actor";
 import type { ApiOp } from "./op";
 import { ApiError, unwrapEnvelope, type ApiErrorDetail, type PagedInfo } from "./respond";
 
@@ -71,7 +71,7 @@ export type RunOpResult = { data: unknown; page?: PagedInfo; extra?: Record<stri
  */
 export async function runOpAsActor(op: ApiOp, actor: ApiActor, args: RunOpArgs): Promise<RunOpResult> {
   const assertScope = (): void => {
-    if (!actorCan(actor, op.action)) {
+    if (!actorCanOp(actor, op)) {
       throw new ApiError(
         403,
         "scope_missing",

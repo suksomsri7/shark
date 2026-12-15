@@ -12,6 +12,7 @@ import type { AiTool, ToolCtx } from "./tools";
 import { actorProblem, aiActorMembership, aiActorUserId, keyPermissions, type AiActor } from "./actor";
 import { toMemberActor } from "@/lib/modules/member/access";
 import { createHash } from "node:crypto";
+import { membershipFromScopes } from "@/lib/api/actor";
 
 /**
  * CRM C5.5-fix14 r3 (รีวิว RV14-2) ▸ ผู้ถามในสายตาโมดูลสมาชิก/CRM — รูปเดียวกับประตูเว็บ/REST:
@@ -40,7 +41,8 @@ export function accountTools(): AiTool[] {
       const runOpts = {
         ...(ctx.systemId ? { systemId: ctx.systemId } : {}),
         // CRM C5.5-G1 ▸ อ่านด้วยสิทธิ์บัญชีของผู้ถาม (คีย์ API = ผ่านด่าน scope มาแล้ว → ชุดอ่านของผู้ช่วยตามเดิม) ◂
-        viewer: aiActorMembership(ctx.actor),
+        // audit 1214 S2-A (R2 กลาง 1) ▸ คีย์ API = scope ของคีย์ใบนั้น (เดิม null ⇒ ชุดอ่านเต็มของผู้ช่วย · ข้ามการซ่อนยอดหน้าหลัก/รั้วข้อเสนอ) ◂
+        viewer: ctx.actor.kind === "apiKey" ? membershipFromScopes(ctx.actor.scopes) : aiActorMembership(ctx.actor),
         asker: askerOf(ctx.actor),
         askerUserId: aiActorUserId(ctx.actor) ?? null, // ACC T7.6 ▸ วงเงินตามบทบาทบัญชีของผู้ถาม ◂
         ...(ctx.external ? { external: ctx.external } : {}), // ACC T6.12 ▸ ผู้ช่วยภายนอก (MCP) ◂

@@ -56,6 +56,11 @@ export type ApiOp = {
   kind: ApiOpKind;
   /** permission key ของ RBAC ที่คีย์ต้องมี (ผ่าน IMPLIES ได้) */
   action: string;
+  /**
+   * audit 1214 S2-A — คีย์ทางเลือกที่ผ่านด่านแรกได้เช่นกัน (มีตัวใดตัวหนึ่ง = ผ่านด่านแรก) · op ต้องตรวจคีย์ที่ถูกต้องเองในตัว
+   *   ใช้กับ op เอกสารของบัญชีที่รับได้ทั้งสองฝั่ง: action = คีย์ฝั่งรายรับ · altActions = คีย์ฝั่งรายจ่าย (side-guard ตัดสินตามชนิดเอกสารจริง)
+   */
+  altActions?: readonly string[];
   rate?: ApiRateKind;
   /** คำอธิบายภาษาอังกฤษ (คู่มือหลัก + OpenAPI) — ASCII ล้วน */
   summary: string;

@@ -8,6 +8,7 @@
 //      อยาก PATCH บางฟิลด์ **ต้องอ่านค่าเดิมมาก่อน** (`getSettings`) แล้วค่อยทับด้วยฟิลด์ที่ผู้เรียกส่งมา
 //      ไม่งั้นฟิลด์ที่ไม่ได้ส่ง (เช่น taxId ที่ตั้งไว้ก่อนหน้า) จะถูกล้างเป็นค่าว่างเงียบ ๆ
 //   2) `settings.update` **ห้าม** รับ stampUrl/signatureUrl/logoUrl — ไม่ประกาศไว้ใน schema + `.strict()`
+//      (audit 1214 S2-A: รูปตราประทับ/ลายเซ็นตั้งผ่าน `print.images.update` เท่านั้น — รับไฟล์ที่ตรวจไบต์ PNG/JPEG จริง ไม่รับ URL ภายนอก)
 //      ⇒ zod ปฏิเสธเป็น 422 เองโดยอัตโนมัติ (ไม่ต้องเขียนด่านเพิ่ม)
 //   3) `formatDocNo()` (ตัวออกเลขจริง) จำเฉพาะ token ตัวพิมพ์ใหญ่/ไทย (`{YYYY}`/`{ปี}`/`{0000}`) —
 //      ผู้เรียก REST ไม่รู้อนุสัญญานี้ ⇒ `normalizePattern()` แปลง token ตัวพิมพ์เล็กที่เข้าใจง่ายกว่า
@@ -17,11 +18,9 @@
 //   5) `PATCH`/`DELETE /links/{kind}` ไม่มี linkedId ในเส้นทาง ⇒ คลี่จาก `linkedIdOfKind()` ก่อน
 //   6) permissions-service (`saveRole`/`assignRole`/`setApprovalCap`/`revokeAccountAccess`) เขียนผ่าน
 //      `staff/service.updateStaffAccess` ซึ่ง**ต้องมี `actorUserId` ที่เป็น Membership จริงของร้านนี้**
-//      (เช็คการยกระดับสิทธิ์ `checkNoEscalation` + ลำดับชั้นบทบาท) — คีย์ API ไม่ใช่ผู้ใช้ ⇒ ใช้ userId
-//      ของ OWNER คนแรกของร้าน (`ownerActorId()`) แทน: ปลอดภัยเพราะ OWNER มีสิทธิ์ทุกอย่างอยู่แล้ว
-//      (ผ่าน `canGrantPermission`/`canAssignRole` ทุกกรณี) และการเรียกมาถึงตรงนี้ได้ต้องมี scope
-//      `account.settings.manage` อยู่แล้ว · `addRole()` ไม่ต้องใช้ actorUserId (แค่เพิ่มนิยามบทบาท ยังไม่
-//      เขียนสิทธิ์ให้ใคร)
+//      (เช็คการยกระดับสิทธิ์ `checkNoEscalation` + ลำดับชั้นบทบาท) — audit 1214 S2-H1: ใช้ "คนจริงเบื้องหลัง"
+//      (`actorHumanId` = ผู้ออกคีย์ / ผู้ยืนยันข้อเสนอ) เสมอ ห้ามแทนด้วยเจ้าของร้าน (เดิมทำ ⇒ ยกสิทธิ์ตัวเองได้)
+//      + คีย์ให้สิทธิ์เกิน scope ของตัวเองไม่ได้ · `addRole()` ไม่ต้องใช้ actorUserId (แค่เพิ่มนิยามบทบาท)
 
 import { accountNow } from "@/lib/modules/account/clock";
 import type { AccountDocType, AccountLinkedKind, AccountVatTiming } from "@prisma/client";
@@ -32,6 +31,7 @@ import { NUMBERED_DOC_TYPES, TAG_COLORS, toSeqReset, type DocSettingsPatch } fro
 import { getPolicy, savePolicy, type PolicyPatch } from "../../policy";
 import { getSettings, saveSettings, type AccountSettingsView } from "../../service";
 import {
+  accountKeysOf,
   addRole,
   assignRole,
   getPermissionSettings,
@@ -53,7 +53,7 @@ import {
 } from "../../connections";
 import { listApiKeys } from "@/lib/api-keys/service";
 import { bundleLabelForScopes } from "@/lib/api-keys/scopes";
-import { actorAuditId, actorAuditType, actorRefId, type ApiActor } from "../actor";
+import { actorAuditId, actorAuditType, actorCan, actorHumanId, actorRefId, type ApiActor } from "../actor";
 import { ackField } from "../ack-field"; // ACC T2c ◂
 import { legalAckApiError } from "../respond"; // ACC T2c ◂
 import { bookTaxView, ENTITY_KINDS, saveBookTax, type BookTaxPatch } from "../../legal-values";
@@ -472,6 +472,13 @@ const settingsPolicyUpdate = defineOp({
       ...(input.whtDefaults !== undefined ? { whtDefaults: input.whtDefaults } : {}),
       ...(input.regularCustomer !== undefined ? { regularCustomer: input.regularCustomer } : {}),
     };
+    // audit 1214 S2-A (R4 ต่ำ 9) ▸ เลื่อนวันล็อกถอยหลัง/ล้าง = เปิดข้อมูลที่ล็อก ⇒ ต้องมี period.reopen (เท่าหน้าจอ) ◂
+    if (patch.lockBeforeDate !== undefined) {
+      const cur = (await getPolicy(ctx)).lockBeforeDate;
+      if (cur && (!patch.lockBeforeDate || patch.lockBeforeDate.getTime() < cur.getTime() - 12 * 3_600_000) && !actorCan(actor, "account.period.reopen")) {
+        throw new ApiError(403, "scope_missing", actor.denyMessageTh ?? "ไม่มีสิทธิ์ทำรายการนี้", "Moving the lock date back or clearing it reopens locked data: the caller also needs account.period.reopen.", "ต้องการสิทธิ์ account.period.reopen");
+      }
+    }
     const res = await savePolicy(ctx, patch);
     if (!res.ok) throw invalid(res.reason);
     const fresh = await getPolicy(ctx);
@@ -481,14 +488,31 @@ const settingsPolicyUpdate = defineOp({
 
 // ═══════════════════════════ S4 สิทธิ์ผู้ใช้งาน ═══════════════════════════
 
-/** ผู้เรียกเป็นคีย์ API ไม่ใช่ผู้ใช้ — `updateStaffAccess` (ที่ permissions-service เรียกภายใน) ต้องมี
- *  Membership จริงของร้านนี้เป็น actor เพื่อผ่านด่านยกระดับสิทธิ์ ⇒ ใช้ OWNER คนแรกของร้านแทน
- *  (ปลอดภัย: OWNER มีสิทธิ์ทุกอย่างอยู่แล้ว และ scope `account.settings.manage` ผ่านมาแล้วก่อนถึงตรงนี้) */
-async function ownerActorId(ctx: PermCtx): Promise<string> {
-  const users = await listAccountUsers(ctx);
-  const owner = users.find((u) => u.role === "OWNER");
-  if (!owner) failWith("ไม่พบเจ้าของกิจการของร้านนี้ในระบบ");
-  return owner.userId;
+/**
+ * audit 1214 S2-A (S2-H1) — ผู้สั่งแก้สิทธิ์ = "คนจริงเบื้องหลัง" ของคำขอ ไม่ใช่เจ้าของร้าน
+ *   คีย์ API = ผู้ออกคีย์ (`ApiKey.createdById`) · ผู้ยืนยันข้อเสนอ AI = คนกด · ไม่รู้ตัวคน (คีย์รุ่นเดิม) = ปฏิเสธ
+ *   ⇒ `updateStaffAccess` ตรวจกติกา "ห้ามแก้สิทธิ์ตัวเอง" + ด่านยกระดับสิทธิ์ (`checkNoEscalation`) กับคนคนนั้นจริง
+ *   (เดิม: OWNER คนแรกของร้าน ⇒ พนักงานที่ถือ account.settings.manage ยกสิทธิ์ตัวเองผ่านคีย์ได้)
+ */
+function forbiddenPerm(message_th: string): ApiError {
+  return new ApiError(403, "forbidden", message_th, "This caller cannot change staff permissions this way.");
+}
+
+function permissionActorId(actor: ApiActor): string {
+  const uid = actorHumanId(actor);
+  if (!uid) {
+    throw forbiddenPerm("คีย์นี้ไม่มีผู้ออกคีย์ที่ระบุตัวได้ จึงแก้สิทธิ์ผู้ใช้งานผ่าน API ไม่ได้ — ให้เจ้าของร้านแก้ที่หน้าตั้งค่า › สิทธิ์ผู้ใช้งาน หรือออกคีย์ใหม่จากบัญชีของผู้มีสิทธิ์");
+  }
+  return uid;
+}
+
+/** คีย์ API ให้สิทธิ์ที่ตัวคีย์เองไม่มีไม่ได้ (นอกจากผู้ออกคีย์ต้องมีเองแล้ว) — ชั้นที่สองของ S2-H1 */
+function assertKeyHoldsGrants(actor: ApiActor, keys: readonly string[]): void {
+  if (actor.kind !== "apikey") return;
+  const missing = keys.filter((k) => !actorCan(actor, k));
+  if (missing.length > 0) {
+    throw forbiddenPerm(`คีย์นี้ให้สิทธิ์ที่ตัวคีย์เองไม่มีไม่ได้ (${missing.slice(0, 3).join(", ")}${missing.length > 3 ? ` และอีก ${missing.length - 3} รายการ` : ""})`);
+  }
 }
 
 const settingsPermissionsGet = defineOp({
@@ -558,7 +582,8 @@ const settingsPermissionsSaveRole = defineOp({
   test: "D4-S4.4",
   async handler({ actor, params, input }) {
     const ctx = ctxOf(actor);
-    const actorUserId = await ownerActorId(ctx);
+    const actorUserId = permissionActorId(actor);
+    assertKeyHoldsGrants(actor, accountKeysOf(input.cells as never));
     const res = await saveRole(ctx, actorUserId, { key: params.key ?? "", name: input.name, cells: input.cells, capSatang: input.capSatang ?? null });
     if (!res.ok) throw invalid(res.reason);
     return { key: params.key ?? "", name: input.name.trim(), cells: input.cells, capSatang: input.capSatang ?? null };
@@ -579,7 +604,9 @@ const settingsPermissionsAssign = defineOp({
   test: "D4-S4.3",
   async handler({ actor, input }) {
     const ctx = ctxOf(actor);
-    const actorUserId = await ownerActorId(ctx);
+    const actorUserId = permissionActorId(actor);
+    const role = (await getPermissionSettings(ctx)).roles.find((r) => r.key === input.roleKey && !r.system);
+    if (role) assertKeyHoldsGrants(actor, accountKeysOf(role.cells));
     const res = await assignRole(ctx, actorUserId, input.membershipId, input.roleKey);
     if (!res.ok) throw invalid(res.reason);
     return { ok: true };
@@ -600,7 +627,7 @@ const settingsPermissionsSetCap = defineOp({
   test: "D4-S4.6",
   async handler({ actor, params, input }) {
     const ctx = ctxOf(actor);
-    const actorUserId = await ownerActorId(ctx);
+    const actorUserId = permissionActorId(actor);
     const res = await setApprovalCap(ctx, actorUserId, params.membershipId ?? "", input.capSatang);
     if (!res.ok) throw invalid(res.reason);
     return { ok: true };
@@ -621,7 +648,7 @@ const settingsPermissionsRevoke = defineOp({
   test: "D4-S4.7",
   async handler({ actor, params }) {
     const ctx = ctxOf(actor);
-    const actorUserId = await ownerActorId(ctx);
+    const actorUserId = permissionActorId(actor);
     const res = await revokeAccountAccess(ctx, actorUserId, params.membershipId ?? "");
     if (!res.ok) throw invalid(res.reason);
     return { ok: true };

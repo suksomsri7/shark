@@ -9,6 +9,7 @@
 //   แล้วเปิด tenantDb({ tenantId, systemId }) ให้ guard inject ตัวกรองให้ (ดู pattern marketing/service.ts)
 // - action tool ต้องมี conversationId (proposal ผูกบทสนทนา) — ไม่มี → คืน error JSON
 
+import { isPiiKey } from "./pii-keys"; // audit 1214 S2-A (R3 กลาง 14) ◂
 import { prisma, tenantDb } from "@/lib/core/db";
 import type { SystemType } from "@prisma/client";
 import { lowStock as invLowStock } from "@/lib/modules/inventory/service";
@@ -2034,7 +2035,7 @@ const ticketEventSales: AiTool = {
 
 // ── W5-R3) financial_summary — สรุปการเงินเดือนนี้ (ประมาณการ ไม่ใช่งบบัญชีทางการ) ──
 // conservative: รายได้ = ยอดขาย POS ที่ชำระแล้ว · รายจ่าย = เอกสารค่าใช้จ่าย/บันทึกซื้อที่บันทึกไว้
-// (รวมร่าง ตัด VOIDED/CANCELLED) — เป็นตัวเลข "คร่าว ๆ" ให้เจ้าของเห็นภาพ ไม่ใช่ P&L จาก GL
+// (ไม่รวมร่าง ตัด VOIDED/CANCELLED · ยอดขายเฉพาะสาขาที่ผู้ถามเข้าถึง — audit 1214 S2-A) — เป็นตัวเลข "คร่าว ๆ" ให้เจ้าของเห็นภาพ ไม่ใช่ P&L จาก GL
 const financialSummary: AiTool = {
   def: {
     name: "financial_summary",
@@ -2046,18 +2047,22 @@ const financialSummary: AiTool = {
     const start = monthStartBkk();
     // S1.3b ▸ (รีวิว C4) รายได้มาจากบิล POS — pos OFF ⇒ ไม่อ่านยอดขาย · ไม่คืนรายได้/กำไร (กำไรเผยรายได้) · บอกว่าข้าม ◂
     const posOff = moduleOff(ctx.access, "pos");
+    // audit 1214 S2-A (R3 กลาง 15) ▸ ยอดขายเฉพาะสาขาที่ผู้ถามเข้าถึง (เจ้าของ/สิทธิ์ทุกสาขา = ทั้งร้าน · คีย์ API = ไม่มีสาขา) ◂
+    const viewer = aiActorMembership(ctx.actor);
+    const allUnits = viewer?.role === "OWNER" || (Array.isArray(viewer?.unitAccess) && viewer.unitAccess.includes("*"));
+    const units = allUnits ? null : Array.isArray(viewer?.unitAccess) ? viewer.unitAccess.filter((u): u is string => typeof u === "string") : [];
     const [revAgg, expAgg] = await Promise.all([
       posOff
         ? Promise.resolve(null)
         : prisma.posSale.aggregate({
-            where: { tenantId: ctx.tenantId, status: "PAID", docType: "SALE", createdAt: { gte: start } },
+            where: { tenantId: ctx.tenantId, status: "PAID", docType: "SALE", createdAt: { gte: start }, ...(units ? { unitId: { in: units } } : {}) },
             _sum: { grandTotalSatang: true },
           }),
       prisma.accountDocument.aggregate({
         where: {
           tenantId: ctx.tenantId,
           docType: { in: ["EXPENSE", "PURCHASE"] },
-          status: { notIn: ["VOIDED", "CANCELLED"] },
+          status: { notIn: ["VOIDED", "CANCELLED", "DRAFT"] }, // audit 1214 S2-A (R3 กลาง 15) ▸ ร่างยังไม่ใช่รายจ่าย ◂
           issueDate: { gte: start },
         },
         _sum: { grandTotal: true },
@@ -2647,7 +2652,9 @@ const maskLongDigits = (v: string) =>
     return `${"•".repeat(Math.max(0, d.length - 2))}${d.slice(-2)}`;
   });
 function maskDeep(v: unknown, key = ""): unknown {
-  if (typeof v === "string") return ID_KEY.test(key) ? v : maskLongDigits(v);
+  // audit 1214 S2-A (R3 กลาง 14) ▸ คีย์ข้อมูลส่วนบุคคล (เลขผู้เสียภาษี · เลขบัญชีธนาคาร · พร้อมเพย์ …) ปิดเสมอ แม้ชื่อคีย์จะดูเป็นรหัสอ้างอิง (…Id/…No) ◂
+  if (typeof v === "string") return ID_KEY.test(key) && !isPiiKey(key) ? v : maskLongDigits(v);
+  if (typeof v === "number" && isPiiKey(key)) return maskLongDigits(String(v));
   if (Array.isArray(v)) return v.map((x) => maskDeep(x, key));
   if (v && typeof v === "object") return Object.fromEntries(Object.entries(v as Record<string, unknown>).map(([k, x]) => [k, maskDeep(x, k)]));
   return v;

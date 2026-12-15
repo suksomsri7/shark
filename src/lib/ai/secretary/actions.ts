@@ -10,6 +10,7 @@
 // - `listLog` OWNER เห็นทุกแถว · คนอื่น = แถวของห้องที่ตัวเองเห็น (ผู้เปิด/สมาชิก) หรือที่ตัวเองเป็นผู้สั่ง/ผู้อนุมัติ
 // 🔴 proposals.ts import ไฟล์นี้แบบ dynamic เท่านั้น (ไฟล์นี้ import proposals.ts)
 
+import { isPiiKey } from "../pii-keys"; // audit 1214 S2-A (R3 กลาง 14) ◂
 import type { AiActionLog, Prisma } from "@prisma/client";
 import { prisma, tenantDb } from "@/lib/core/db";
 import { assertCan, ForbiddenError, type MembershipCtx } from "@/lib/core/rbac";
@@ -51,10 +52,8 @@ const isRec = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 
 const ID_RE = /^[A-Za-z0-9_~:.-]{1,80}$/;
 const isIdKey = (k: string) => k === "id" || k.endsWith("Id");
 /** R-S1.8e — คีย์ที่เป็นข้อมูลส่วนบุคคลแม้ลงท้าย Id (เลขผู้เสียภาษี · LINE · พร้อมเพย์ · เบอร์ · อีเมล · บัตรประชาชน · พาสปอร์ต) */
-const PII_KEY_RE = /taxId|lineId|lineUserId|promptpayId|phone|mobile|email|citizen|passport/i;
-export function isPiiKey(k: string): boolean {
-  return typeof k === "string" && PII_KEY_RE.test(k);
-}
+//   audit 1214 S2-A (R3 กลาง 14) ▸ รายการเดียวกับตัวปิดบังผลเครื่องมือ (`ai/pii-keys.ts`) ◂
+export { isPiiKey } from "../pii-keys";
 /** R-S1.8e — ค่าที่หน้าตาเป็นข้อมูลส่วนบุคคล: ตัวเลขล้วน ≥ 9 หลัก (เบอร์/เลขบัตร/เลขภาษี) หรือมี `@` */
 const looksPii = (v: string | number): boolean => {
   const t = String(v);
