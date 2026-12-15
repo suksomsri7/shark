@@ -18,6 +18,7 @@
 import type { Prisma, PosPayType, GiftCard as GiftCardRow, GiftCardStatus, GiftCardKind } from "@prisma/client";
 import { randomCode, safeEqualHex, sha256 } from "@/lib/core/hash";
 import { emitOutbox } from "@/lib/core/outbox";
+import { logOps } from "@/lib/core/ops"; // audit 1214 R2 กลาง 19 ◂
 import { callerTx } from "@/lib/core/caller-tx"; // HF-TX ▸ createSale ในธุรกรรมของเรา (ซ่อน $transaction · ไม่มี savepoint ซ้อน) ◂
 import * as account from "@/lib/modules/account";
 import * as pos from "@/lib/modules/pos";
@@ -126,6 +127,17 @@ function toDate(v: Date | string | null | undefined): Date | null {
   if (!v) return null;
   const d = v instanceof Date ? v : new Date(v);
   return Number.isNaN(d.getTime()) ? null : d;
+}
+
+/**
+ * audit 1214 S3-H3 ▸ ช่องทางที่ขาย/เติมบัตรได้ = เงินจริงเท่านั้น (เงินสด · โอน · พร้อมเพย์ · บัตร)
+ *   DEPOSIT (ไม่อ้างใบรับมัดจำ) = Dr 2110 / Cr 2110 ⇒ ยอดในบัตรเกิดโดยไม่มีเงิน · ROOM_CHARGE = Dr ลูกหนี้ไม่มีคู่ค้า
+ *   (บัตรที่ลงห้องพักไม่มีใครตามเก็บ) ⇒ ปฏิเสธที่ service (REST/จอ/AI ผ่านตัวนี้ทั้งหมด) ◂
+ */
+export const GIFT_CARD_SALE_PAY_TYPES: readonly PosPayType[] = ["CASH", "TRANSFER", "PROMPTPAY", "CARD"];
+function assertSalePayTypes(payMethods: { type: PosPayType }[]): void {
+  const bad = payMethods.find((p) => !GIFT_CARD_SALE_PAY_TYPES.includes(p.type));
+  if (bad) throw new GiftCardInputError("ขาย/เติมบัตรกำนัลรับได้เฉพาะเงินสด โอน พร้อมเพย์ หรือบัตร — มัดจำ/ลงห้องพักใช้ซื้อบัตรกำนัลไม่ได้");
 }
 
 /** ช่องทางเงินของ POS → ช่องทางที่ facade บัญชีเข้าใจ (โมดูลนี้ไม่รู้เลขบัญชี) */
@@ -468,6 +480,7 @@ export async function sell(ctx: GiftCardCtx, actor: MemberActor, input: SellInpu
 
   const satang = positiveSatang(input.satang, "มูลค่าบัตร");
   const payMethods = input.payMethods ?? [];
+  assertSalePayTypes(payMethods); // S3-H3 ◂
   const paid = payMethods.reduce((n, p) => n + (Number(p.amountSatang) || 0), 0);
   if (paid !== satang) {
     throw new GiftCardInputError(
@@ -780,6 +793,7 @@ export async function reload(
 
   const satang = positiveSatang(input.satang, "ยอดที่เติมเข้าบัตร");
   const payMethods = input.payMethods ?? [];
+  assertSalePayTypes(payMethods); // S3-H3 ◂
   const paid = payMethods.reduce((n, p) => n + (Number(p.amountSatang) || 0), 0);
   if (paid !== satang) {
     throw new GiftCardInputError(
@@ -990,12 +1004,29 @@ export async function refundUse(
     throw new GiftCardInputError("คืนยอดได้เฉพาะรายการที่ตัดยอดจากบัตร — รายการนี้เป็นรายการชนิดอื่น");
   }
   const key = `giftcard-refund-${src.id}`;
+  const card = src.giftCard;
+  // audit 1214 R2 กลาง 19 ▸ กลับรายการบัญชีของการใช้ครั้งนั้น — idempotent (ไม่มี JV/กลับแล้ว = ไม่ทำอะไร) · เรียกทั้งตอนคืนครั้งแรกและตอนเรียกซ้ำ
+  //   (เดิมคืนยอดสำเร็จแล้วการกลับรายการล้มครั้งเดียว ⇒ เรียกซ้ำเจอแถว REFUND แล้วคืนเร็ว ⇒ รายได้ไม่ถูกกลับตลอดไป) ◂
+  const reverseUsePosting = async () => {
+    if (!card.accountingDocId) return;
+    const posSystemId = await posSystemIdOf(ctx, card);
+    if (!posSystemId) return;
+    await account.reverseGiftCardPosting({
+      tenantId: ctx.tenantId,
+      sourceSystemId: posSystemId,
+      refType: "GiftCardTxn",
+      refId: src.id,
+      reason: "คืนยอดบัตรกำนัล (ยกเลิกบิล)",
+    });
+  };
   const done = await prisma.giftCardTxn.findUnique({
     where: { tenantId_idempotencyKey: { tenantId: ctx.tenantId, idempotencyKey: key } },
   });
-  if (done) return { refunded: false, txnId: done.id, balanceAfter: done.balanceAfter };
+  if (done) {
+    await reverseUsePosting();
+    return { refunded: false, txnId: done.id, balanceAfter: done.balanceAfter };
+  }
 
-  const card = src.giftCard;
   const res = await prisma.$transaction(async (tx) => {
     // POS HF-GC ▸ H1: ยอด/สถานะหลังคืน = แถวที่ธุรกรรมนี้ล็อก (ผลของ increment) — เดิมอ่านก่อนธุรกรรม ⇒ คืนพร้อมการใช้/คืนอีกใบ
     //   ได้ balanceAfter ผิด และบัตรที่เพิ่งถูกใช้จนหมดระหว่างนั้นค้าง DEPLETED ทั้งที่มียอด ◂
@@ -1024,18 +1055,7 @@ export async function refundUse(
   });
 
   // บัญชี: กลับรายการ "รับรู้รายได้" ของการใช้ครั้งนั้น (ไม่มี JV = ไม่มีอะไรกลับ · เรียกซ้ำได้)
-  if (card.accountingDocId) {
-    const posSystemId = await posSystemIdOf(ctx, card);
-    if (posSystemId) {
-      await account.reverseGiftCardPosting({
-        tenantId: ctx.tenantId,
-        sourceSystemId: posSystemId,
-        refType: "GiftCardTxn",
-        refId: src.id,
-        reason: "คืนยอดบัตรกำนัล (ยกเลิกบิล)",
-      });
-    }
-  }
+  await reverseUsePosting();
   return { refunded: true, ...res };
 }
 
@@ -1122,8 +1142,27 @@ export async function expireDue(now: Date = new Date()): Promise<{ expired: numb
           satang: leftover,
         });
       }
-    } catch {
+    } catch (e) {
       // บัตรใบเดียวพังต้องไม่ล้มทั้งรอบ (cron รายวัน — รอบพรุ่งนี้ได้ใหม่ · เงื่อนไข ACTIVE ยังคุมอยู่)
+      await logOps("WARN", "giftcard-expire", "บัตรกำนัลหมดอายุ: ทำรายการไม่สำเร็จ (รอบหน้าทำต่อ)", { tenantId: card.tenantId, detail: `giftCardId=${card.id} error=${e instanceof Error ? e.message.slice(0, 160) : "unknown"}` });
+    }
+  }
+  // audit 1214 R2 กลาง 19 ▸ บัตรที่ตั้ง EXPIRED แล้วแต่ลงบัญชีล้ม (เงื่อนไข ACTIVE ไม่เลือกมาอีก) — ลงซ้ำทุกรอบจนสำเร็จ (คีย์ JV ต่อรายการ EXPIRE กันซ้ำ) ◂
+  const since = new Date(now.getTime() - 90 * 86_400_000);
+  const pending = await prisma.giftCardTxn.findMany({
+    where: { type: "EXPIRE", satang: { gt: 0 }, createdAt: { gte: since }, giftCard: { accountingDocId: { not: null } } },
+    include: { giftCard: true },
+    orderBy: { createdAt: "asc" },
+    take: 500,
+  });
+  for (const t of pending) {
+    try {
+      const settings = await getSettings({ tenantId: t.giftCard.tenantId, systemId: t.giftCard.systemId });
+      const posSystemId = await posSystemIdOf(null, t.giftCard);
+      if (!settings.accountingLink || !posSystemId) continue;
+      await account.postGiftCardExpire({ tenantId: t.tenantId, sourceSystemId: posSystemId, refId: t.id, occurredAt: t.createdAt, satang: t.satang });
+    } catch (e) {
+      await logOps("WARN", "giftcard-expire", "บัตรกำนัลหมดอายุ: ลงบัญชีไม่สำเร็จ (รอบหน้าลองใหม่)", { tenantId: t.tenantId, detail: `txnId=${t.id} error=${e instanceof Error ? e.message.slice(0, 160) : "unknown"}` });
     }
   }
   return { expired };

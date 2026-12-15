@@ -362,6 +362,10 @@ function validateTenderRows(input: CreateSaleInput): void {
     if (input.memberChoices?.giftCard) throw bad("ใช้บัตรกำนัลเป็นส่วนลดพร้อมกับจ่ายด้วยบัตร/เครดิตร้านในบิลเดียวกันไม่ได้");
     for (const p of [...gift, ...credit]) if (!(isNonNegInt(p.amountSatang) && p.amountSatang >= 1)) throw bad("ยอดที่จ่ายด้วยบัตร/เครดิตต้องเป็นจำนวนเต็มสตางค์ตั้งแต่ 1");
   }
+  // audit 1214 S3-H3 ▸ บิลขาย/เติมบัตรกำนัล (MEMBER) รับเฉพาะเงินจริง — DEPOSIT ไม่อ้างใบ (Dr 2110/Cr 2110) และ ROOM_CHARGE (ลูกหนี้ไม่มีคู่ค้า)
+  //   สร้างยอดในบัตรโดยไม่มีเงิน · ตรวจซ้ำที่ชั้นบิล (ผู้เรียกอื่นที่ส่ง sourceModule MEMBER) ◂
+  if (input.sourceModule === "MEMBER" && input.payMethods.some((p) => !["CASH", "TRANSFER", "PROMPTPAY", "CARD"].includes(p.type)))
+    throw bad("บิลขาย/เติมบัตรกำนัลรับได้เฉพาะเงินสด โอน พร้อมเพย์ หรือบัตร");
   // POS P2.9b ▸ R4 มติ 2 4: แถว DEPOSIT ที่อ้างใบรับมัดจำ (refSaleId) — ≤ 3 ใบไม่ซ้ำ · ยอด ≥ 1 · ห้ามบนบิลขายบัตร (MEMBER) / ใบรับมัดจำ (POS_DEPOSIT) ·
   //   แถว DEPOSIT ที่ไม่อ้างใบ = ทางเดิมของผู้เรียกเดิม (จอง/โรงแรม/เช่า) ไม่ถูกตรวจเพิ่ม ◂
   const deps = input.payMethods.filter((p) => p.type === "DEPOSIT" && p.refSaleId !== undefined && p.refSaleId !== null);

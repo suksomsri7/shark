@@ -99,25 +99,31 @@ try {
 
   // ═══ S1 บิลครบทุกสิทธิ์ ═══
   const spent0 = (await prisma.customer.findUnique({ where: { id: X } }))!.totalSpentSatang;
-  const s1 = await mkSale({ memberId: X, idempotencyKey: key("s1"), memberChoices: { voucherIds: [v1.id], points: 1000, giftCard: { number: gc.number, pin: gc.pin, satang: 100_000 } }, payMethods: [{ type: "CASH", amountSatang: 269_500 }] });
+  // ORACLE-EDIT audit 1214 S2-H3: บัตรกำนัลเป็นส่วนลดผ่าน memberChoices ไม่ได้แล้ว (ส่วนนั้นเคยไม่มี VAT ขาย + ลงรายได้ค่าบริการ) —
+  //   สั่งใช้ = createSale ปฏิเสธ ไม่มีบิล ไม่มีอะไรถูกตัด (S1.0g) · บิล s1 ใช้ voucher + แต้ม (ส่วน gift ออกจากทุกข้อของ S1/S2 · บัตรไม่ถูกแตะ)
+  const sG = await fails(() => mkSale({ memberId: X, idempotencyKey: key("s1g"), memberChoices: { voucherIds: [v1.id], points: 1000, giftCard: { number: gc.number, pin: gc.pin, satang: 100_000 } }, payMethods: [{ type: "CASH", amountSatang: 269_500 }] }));
+  chk("M2.8-S1.0g", "createSale + memberChoices.giftCard (S2-H3) → ปฏิเสธ (ข้อความชี้แถวชำระบัตรของขวัญ) · ไม่มีบิล · voucher ยัง ACTIVE · แต้มยัง 1,000 · บัตรยัง 100,000",
+    /บัตรของขวัญ/.test(sG?.message ?? "") && (await P.posSale.count({ where: { tenantId: tid, idempotencyKey: key("s1g") } })) === 0 && (await vrow(v1.id))?.status === "ACTIVE" && (await bal(X)) === 1000 && (await G.balance(gctx, { number: gc.number }))?.balanceSatang === 100_000,
+    "ปฏิเสธ ไม่เขียน", `e=${sG?.message?.slice(0, 60)} v=${(await vrow(v1.id))?.status} bal=${await bal(X)}`);
+  const s1 = await mkSale({ memberId: X, idempotencyKey: key("s1"), memberChoices: { voucherIds: [v1.id], points: 1000 }, payMethods: [{ type: "CASH", amountSatang: 369_500 }] });
   made.sales.push(s1.saleId);
   const r1 = await saleRow(s1.saleId);
   const earnBefore = await prisma.pointLedger.count({ where: { customerId: X, refType: "PosSale" as Any, refId: s1.saleId, delta: { gt: 0 } } });
-  chk("M2.8-S1.1", "createSale + memberChoices (voucher ฿300 · 1,000 แต้ม · gift ฿1,000): grandTotal 269,500 (455,000 − ระดับ 45,500 − 30,000 − 10,000 − 100,000) · discountSatang 185,500 · tierDiscountSatang 45,500 · voucherUseIds [v1] · giftCardTxnId · payment CASH 269,500 · pointEarned 0 ตอน commit · ยังไม่มี ledger EARN (ก่อน drain)",
-    s1?.grandTotalSatang === 269_500 && r1?.discountSatang === 185_500 && r1.tierDiscountSatang === 45_500 && JSON.stringify(r1.voucherUseIds) === JSON.stringify([v1.id]) && !!r1.giftCardTxnId && r1.payments?.[0]?.amountSatang === 269_500 && r1.pointEarned === 0 && s1.pointEarned === 0 && earnBefore === 0,
-    "ยอดสุทธิ 269,500", `res=${JSON.stringify(s1)} row=${JSON.stringify({ disc: r1?.discountSatang, tier: r1?.tierDiscountSatang, v: r1?.voucherUseIds, g: !!r1?.giftCardTxnId, pay: r1?.payments?.[0]?.amountSatang, pe: r1?.pointEarned })} earnBefore=${earnBefore}`);
+  chk("M2.8-S1.1", "createSale + memberChoices (voucher ฿300 · 1,000 แต้ม): grandTotal 369,500 (455,000 − ระดับ 45,500 − 30,000 − 10,000) · discountSatang 85,500 · tierDiscountSatang 45,500 · voucherUseIds [v1] · giftCardTxnId null · payment CASH 369,500 · pointEarned 0 ตอน commit · ยังไม่มี ledger EARN (ก่อน drain)",
+    s1?.grandTotalSatang === 369_500 && r1?.discountSatang === 85_500 && r1.tierDiscountSatang === 45_500 && JSON.stringify(r1.voucherUseIds) === JSON.stringify([v1.id]) && !r1.giftCardTxnId && r1.payments?.[0]?.amountSatang === 369_500 && r1.pointEarned === 0 && s1.pointEarned === 0 && earnBefore === 0,
+    "ยอดสุทธิ 369,500", `res=${JSON.stringify(s1)} row=${JSON.stringify({ disc: r1?.discountSatang, tier: r1?.tierDiscountSatang, v: r1?.voucherUseIds, g: !!r1?.giftCardTxnId, pay: r1?.payments?.[0]?.amountSatang, pe: r1?.pointEarned })} earnBefore=${earnBefore}`);
 
   const v1r = await vrow(v1.id);
   const burn = await prisma.pointLedger.findFirst({ where: { customerId: X, refType: "PosSale" as Any, refId: s1.saleId, delta: { lt: 0 } } });
   const gcb = await G.balance(gctx, { number: gc.number });
-  chk("M2.8-S1.2", "ใน tx เดียวกัน: voucher USED usedRef.saleId · ledger BURN −1000 refType PosSale refId saleId (balance 0) · gift card balance 0 (DEPLETED) · GiftCardTxn = PosSale.giftCardTxnId",
-    v1r?.status === "USED" && v1r.usedRef?.saleId === s1.saleId && burn?.delta === -1000 && (await bal(X)) === 0 && gcb?.balanceSatang === 0 && (await P.giftCardTxn.findUnique({ where: { id: r1.giftCardTxnId } }))?.refId === s1.saleId,
+  chk("M2.8-S1.2", "ใน tx เดียวกัน: voucher USED usedRef.saleId · ledger BURN −1000 refType PosSale refId saleId (balance 0) · gift card ไม่ถูกแตะ (100,000 · ไม่มี GiftCardTxn USE ของบิล)",
+    v1r?.status === "USED" && v1r.usedRef?.saleId === s1.saleId && burn?.delta === -1000 && (await bal(X)) === 0 && gcb?.balanceSatang === 100_000 && (await P.giftCardTxn.count({ where: { giftCardId: gc.giftCardId, type: "USE", refId: s1.saleId } })) === 0,
     "ตัดครบ", `v=${v1r?.status} burn=${burn?.delta} bal=${await bal(X)} gc=${JSON.stringify(gcb)}`);
 
   await drain();
   const r1b = await saleRow(s1.saleId);
   const earn = await prisma.pointLedger.findFirst({ where: { customerId: X, refType: "PosSale" as Any, refId: s1.saleId, delta: { gt: 0 } } });
-  const expEarn = await earnExpect(X, 269_500, { voucherSatang: 30_000, pointsSatang: 10_000, giftCardSatang: 100_000 });
+  const expEarn = await earnExpect(X, 369_500, { voucherSatang: 30_000, pointsSatang: 10_000, giftCardSatang: 0 });
   const lot = earn ? await P.pointLot.findFirst({ where: { ledgerId: earn.id } }) : null;
   chk("M2.8-S1.3", "หลัง drain (consumer member-bridges): ledger EARN refType PosSale refId saleId idempotencyKey pos-earn-<saleId> = computeEarn(net 269,500 · ไม่นับส่วนที่จ่ายด้วย voucher/แต้ม/gift) · PointLot สร้าง · PosSale.pointEarned = แต้มนั้น · balance = แต้มที่ได้",
     !!earn && earn.delta === expEarn && expEarn > 0 && earn.idempotencyKey === `pos-earn-${s1.saleId}` && !!lot && r1b?.pointEarned === expEarn && (await bal(X)) === expEarn,
@@ -130,7 +136,7 @@ try {
   const spent1 = (await prisma.customer.findUnique({ where: { id: X } }))!.totalSpentSatang;
   const custX = await prisma.customer.findUnique({ where: { id: X } }) as Any;
   chk("M2.8-S1.4", "consumer: สแตมป์ +1 (StampEvent refType SALE refId saleId · PosSale.stampEventIds) · MemberActivity PURCHASE 1 แถว (module pos · refId saleId · summary ไทย) · recordSpend: totalSpentSatang +269,500 · attribution first purchase (sourceDetail.firstPurchaseSaleId = saleId)",
-    prog?.stamps === 1 && !!stEv && (r1c.stampEventIds as string[]).includes(stEv.id) && act.length === 1 && act[0].refId === s1.saleId && /[ก-๙]/.test(act[0].summary) && spent1 - spent0 === 269_500 && custX?.sourceDetail?.firstPurchaseSaleId === s1.saleId,
+    prog?.stamps === 1 && !!stEv && (r1c.stampEventIds as string[]).includes(stEv.id) && act.length === 1 && act[0].refId === s1.saleId && /[ก-๙]/.test(act[0].summary) && spent1 - spent0 === 369_500 && custX?.sourceDetail?.firstPurchaseSaleId === s1.saleId,
     "สแตมป์/กิจกรรม/ยอดสะสม", `stamps=${prog?.stamps} ev=${!!stEv} ids=${JSON.stringify(r1c?.stampEventIds)} act=${act.length} spent=${spent1 - spent0} first=${custX?.sourceDetail?.firstPurchaseSaleId === s1.saleId}`);
 
   const Y = await mkCust("เลื่อน");
@@ -179,8 +185,8 @@ try {
   const r1v = await saleRow(s1.saleId);
   const v1v = await vrow(v1.id);
   const gcv = await G.balance(gctx, { number: gc.number });
-  chk("M2.8-S2.1", "voidSale บิล s1: status VOIDED · voucher v1 กลับ ACTIVE · gift card คืน 100,000 ACTIVE (Txn REFUND) · แต้มที่เผา 1,000 คืน (ledger REVERSE ของ BURN)",
-    r1v?.status === "VOIDED" && v1v?.status === "ACTIVE" && gcv?.balanceSatang === 100_000 && gcv.status === "ACTIVE" && (await P.giftCardTxn.count({ where: { giftCardId: gc.giftCardId, type: "REFUND" } })) === 1 && (await prisma.pointLedger.count({ where: { customerId: X, refType: "PosSale" as Any, refId: s1.saleId, delta: 1000 } })) >= 1,
+  chk("M2.8-S2.1", "voidSale บิล s1: status VOIDED · voucher v1 กลับ ACTIVE · gift card ยัง 100,000 ACTIVE (ไม่ได้ใช้ ⇒ ไม่มี REFUND) · แต้มที่เผา 1,000 คืน (ledger REVERSE ของ BURN)",
+    r1v?.status === "VOIDED" && v1v?.status === "ACTIVE" && gcv?.balanceSatang === 100_000 && gcv.status === "ACTIVE" && (await P.giftCardTxn.count({ where: { giftCardId: gc.giftCardId, type: "REFUND" } })) === 0 && (await prisma.pointLedger.count({ where: { customerId: X, refType: "PosSale" as Any, refId: s1.saleId, delta: 1000 } })) >= 1,
     "ย้อน voucher/gift/แต้มเผา", `st=${r1v?.status} v=${v1v?.status} gc=${JSON.stringify(gcv)} refund=${await P.giftCardTxn.count({ where: { giftCardId: gc.giftCardId, type: "REFUND" } })} rev=${await prisma.pointLedger.count({ where: { customerId: X, refType: "PosSale" as Any, refId: s1.saleId, delta: 1000 } })}`);
 
   const lotAfter = earn ? await P.pointLot.findFirst({ where: { ledgerId: earn.id } }) : null;
@@ -192,13 +198,13 @@ try {
   const progV = await P.stampCardProgress.findFirst({ where: { cardId: card.id, customerId: X } });
   const spentAfterVoid = (await prisma.customer.findUnique({ where: { id: X } }))!.totalSpentSatang;
   const actV = await activities(X, "VOID");
-  chk("M2.8-S2.3", "void ย้อนสแตมป์ (VOID event · progress 2 → 1 — X มีบิลเข้าเกณฑ์ 2 ใบ s1+sC · void s1 เหลือ 1) · recordSpend −269,500 · MemberActivity VOID 1 แถว refId saleId",
-    progV?.stamps === 1 && (await P.stampEvent.count({ where: { progressId: progV?.id ?? "-", type: "VOID" } })) === 1 && spentBeforeVoid - spentAfterVoid === 269_500 && actV.length === 1 && actV[0].refId === s1.saleId,
+  chk("M2.8-S2.3", "void ย้อนสแตมป์ (VOID event · progress 2 → 1 — X มีบิลเข้าเกณฑ์ 2 ใบ s1+sC · void s1 เหลือ 1) · recordSpend −369,500 · MemberActivity VOID 1 แถว refId saleId",
+    progV?.stamps === 1 && (await P.stampEvent.count({ where: { progressId: progV?.id ?? "-", type: "VOID" } })) === 1 && spentBeforeVoid - spentAfterVoid === 369_500 && actV.length === 1 && actV[0].refId === s1.saleId,
     "ย้อนสแตมป์/ยอด", `stamps=${progV?.stamps} void=${await P.stampEvent.count({ where: { progressId: progV?.id ?? "-", type: "VOID" } })} spent=${spentBeforeVoid - spentAfterVoid} act=${actV.length}`);
 
   await drain(3);
-  chk("M2.8-S2.4", "void idempotent: drain ซ้ำ 3 รอบ → ยัง REVERSE 1 · REFUND 1 · VOID activity 1 · balance เท่าเดิม",
-    (await prisma.pointLedger.count({ where: { customerId: X, refType: "PosSale" as Any, refId: s1.saleId, delta: -expEarn } })) === 1 && (await P.giftCardTxn.count({ where: { giftCardId: gc.giftCardId, type: "REFUND" } })) === 1 && (await activities(X, "VOID")).length === 1 && (await bal(X)) === balAfterVoid,
+  chk("M2.8-S2.4", "void idempotent: drain ซ้ำ 3 รอบ → ยัง REVERSE 1 · REFUND 0 (บัตรไม่ได้ใช้) · VOID activity 1 · balance เท่าเดิม",
+    (await prisma.pointLedger.count({ where: { customerId: X, refType: "PosSale" as Any, refId: s1.saleId, delta: -expEarn } })) === 1 && (await P.giftCardTxn.count({ where: { giftCardId: gc.giftCardId, type: "REFUND" } })) === 0 && (await activities(X, "VOID")).length === 1 && (await bal(X)) === balAfterVoid,
     "ไม่ย้อนซ้ำ", `rev=${await prisma.pointLedger.count({ where: { customerId: X, refType: "PosSale" as Any, refId: s1.saleId, delta: -expEarn } })} refund=${await P.giftCardTxn.count({ where: { giftCardId: gc.giftCardId, type: "REFUND" } })} act=${(await activities(X, "VOID")).length} bal=${await bal(X)}`);
 
   await pos.voidSale(tid, E.units.patong, sN.saleId);

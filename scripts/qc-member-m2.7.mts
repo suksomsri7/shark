@@ -185,14 +185,16 @@ try {
   const q6b = await M.quoteApply(ctx, owner, X, cart, { giftCard: { number: gc.number, satang: 150_000 } });
   const q6c = await M.quoteApply(ctx, owner, X, small, { giftCard: { number: gc.number, satang: 100_000 } });
   const q6d = await M.quoteApply(ctx, owner, X, cart, { giftCard: { number: "GC-00000000", satang: 1_000 } });
-  chk("M2.7-S2.7", "gift card ฿1,000: ใช้ 100,000 → line GIFTCARD 100000 net 309,500 · ขอ 150,000 > balance → ใช้ 100,000 + conflict GIFTCARD · บิลเล็ก (เหลือ 18,000) → ใช้แค่ 18,000 net 0 · เลขไม่มี → conflict ไม่ใช้ · quote ไม่แตะยอดบัตร (ยัง 100000)",
-    lineOf(q6, "GIFTCARD")?.discountSatang === 100_000 && q6.netSatang === 309_500 && lineOf(q6b, "GIFTCARD")?.discountSatang === 100_000 && !!conf(q6b, "GIFTCARD") && lineOf(q6c, "GIFTCARD")?.discountSatang === 18_000 && q6c.netSatang === 0 && !lineOf(q6d, "GIFTCARD") && !!conf(q6d, "GIFTCARD") && (await G.balance(gctx, { number: gc.number }))?.balanceSatang === 100_000,
+  // ORACLE-EDIT audit 1214 S2-H3: บัตรกำนัลไม่ใช่ส่วนลดของกระเป๋าอีกต่อไป (ส่วนที่จ่ายด้วยบัตรเคยไม่มี VAT ขาย) — ทุกกรณี = conflict GIFTCARD ไม่มี line · net ไม่ลด
+  chk("M2.7-S2.7", "gift card ในกระเป๋า (S2-H3): ทุกกรณี (ใช้ 100,000 · ขอเกินยอด · บิลเล็ก · เลขไม่มี) → ไม่มี line GIFTCARD + conflict GIFTCARD ชี้ไปแถวชำระบัตรของขวัญ · net = ไม่ใช้บัตร (409,500 / 18,000) · quote ไม่แตะยอดบัตร (ยัง 100000)",
+    [q6, q6b, q6c, q6d].every((q: Any) => !lineOf(q, "GIFTCARD") && /บัตรของขวัญ/.test(conf(q, "GIFTCARD")?.message ?? "")) && q6.netSatang === 409_500 && q6c.netSatang === 18_000 && (await G.balance(gctx, { number: gc.number }))?.balanceSatang === 100_000,
     "clamp + conflict", `q6=${JSON.stringify(lineOf(q6, "GIFTCARD"))} q6b=${JSON.stringify({ g: lineOf(q6b, "GIFTCARD"), conf: q6b?.conflicts })} q6c=${JSON.stringify({ g: lineOf(q6c, "GIFTCARD"), net: q6c?.netSatang })} q6d=${JSON.stringify(q6d?.conflicts)} bal=${(await G.balance(gctx, { number: gc.number }))?.balanceSatang}`);
 
   const qAll = await M.quoteApply(ctx, owner, X, cart, { voucherIds: [v1.id], points: 1000, giftCard: { number: gc.number, satang: 100_000 } });
-  const eAll = await earnExpect(269_500, { voucherSatang: 30_000, pointsSatang: 10_000, giftCardSatang: 100_000 });
-  chk("M2.7-S2.8", "ครบทุกขั้น: 455,000 − ระดับ 45,500 − voucher 30,000 − แต้ม 10,000 − gift 100,000 = net 269,500 · totalDiscount 185,500 · lines เรียง TIER VOUCHER POINTS GIFTCARD · pointsToEarn = computeEarn(net, paidBy{voucher 30000, points 10000, giftCard 100000}) (ไม่ให้แต้มกับส่วนที่จ่ายด้วย voucher/แต้ม/gift ตาม settings)",
-    qAll.netSatang === 269_500 && qAll.totalDiscountSatang === 185_500 && JSON.stringify(qAll.lines.map((l: Any) => l.kind)) === JSON.stringify(["TIER", "VOUCHER", "POINTS", "GIFTCARD"]) && qAll.pointsToEarn === eAll && qAll.conflicts.length === 0,
+  const eAll = await earnExpect(369_500, { voucherSatang: 30_000, pointsSatang: 10_000, giftCardSatang: 0 });
+  // ORACLE-EDIT audit 1214 S2-H3: ขั้น gift ไม่หักแล้ว (conflict แทน) — ขั้นอื่นเหมือนเดิม
+  chk("M2.7-S2.8", "ครบทุกขั้น: 455,000 − ระดับ 45,500 − voucher 30,000 − แต้ม 10,000 = net 369,500 · totalDiscount 85,500 · lines เรียง TIER VOUCHER POINTS (gift = conflict 1 ข้อ S2-H3) · pointsToEarn = computeEarn(net, paidBy{voucher 30000, points 10000, giftCard 0})",
+    qAll.netSatang === 369_500 && qAll.totalDiscountSatang === 85_500 && JSON.stringify(qAll.lines.map((l: Any) => l.kind)) === JSON.stringify(["TIER", "VOUCHER", "POINTS"]) && qAll.pointsToEarn === eAll && qAll.conflicts.length === 1 && !!conf(qAll, "GIFTCARD"),
     "net 269500", `q=${JSON.stringify({ net: qAll?.netSatang, td: qAll?.totalDiscountSatang, kinds: qAll?.lines?.map((l: Any) => l.kind), pte: qAll?.pointsToEarn, exp: eAll, conf: qAll?.conflicts })}`);
 
   const q7 = await M.quoteApply(ctx, owner, X, cart, { voucherIds: [vExp.id] });
@@ -213,19 +215,24 @@ try {
 
   // ═══ S3 applyOnSale / releaseOnVoid ═══
   const saleId = `qc27-sale-${tag}`;
-  const ap = (await prisma.$transaction((tx) => M.applyOnSale(ctx, { saleId, customerId: X, unitId: E.units.patong, cart, choices: { voucherIds: [v1.id], points: 1000, giftCard: { number: gc.number, pin: gc.pin, satang: 100_000 } } }, tx))) as Any;
+  // ORACLE-EDIT audit 1214 S2-H3: applyOnSale ที่สั่งใช้บัตรกำนัล = throw ไม่เขียนอะไร (S3.1g) · ชุดหลักไม่สั่งบัตร
+  const apGift = await fails(() => prisma.$transaction((tx) => M.applyOnSale(ctx, { saleId: `${saleId}-g`, customerId: X, unitId: E.units.patong, cart, choices: { voucherIds: [v1.id], points: 1000, giftCard: { number: gc.number, pin: gc.pin, satang: 100_000 } } }, tx)));
+  chk("M2.7-S3.1g", "applyOnSale สั่งใช้บัตรกำนัล (S2-H3) → throw ไทยชี้แถวชำระบัตรของขวัญ · v1 ยัง ACTIVE · แต้มยัง 1000 · บัตรยัง 100000 · ไม่มี GiftCardTxn",
+    /บัตรของขวัญ/.test(apGift?.message ?? "") && (await vrow(v1.id))?.status === "ACTIVE" && (await bal(X)) === 1000 && (await G.balance(gctx, { number: gc.number }))?.balanceSatang === 100_000 && (await P.giftCardTxn.count({ where: { refId: `${saleId}-g` } })) === 0,
+    "throw ไม่เขียน", `e=${apGift?.message?.slice(0, 60)} v1=${(await vrow(v1.id))?.status} bal=${await bal(X)}`);
+  const ap = (await prisma.$transaction((tx) => M.applyOnSale(ctx, { saleId, customerId: X, unitId: E.units.patong, cart, choices: { voucherIds: [v1.id], points: 1000 } }, tx))) as Any;
   const v1a = await vrow(v1.id);
   const led = await prisma.pointLedger.findFirst({ where: { customerId: X, refType: "PosSale" as Any, refId: saleId } });
   const gcb = await G.balance(gctx, { number: gc.number });
   const gtx = await P.giftCardTxn.findFirst({ where: { giftCardId: gc.giftCardId, type: "USE", refId: saleId } });
-  chk("M2.7-S3.1", "applyOnSale ใน tx: {tierDiscountSatang 45500, voucherUseIds [v1], pointsBurned 1000, pointsLedgerId, giftCardTxnId, giftCardSatang 100000, totalDiscountSatang 185500} · หลัง commit: v1 USED usedRef.saleId · ledger BURN −1000 refType PosSale refId saleId (balance 0) · gift card balance 0 DEPLETED · GiftCardTxn USE refId saleId",
-    ap?.tierDiscountSatang === 45_500 && JSON.stringify(ap.voucherUseIds) === JSON.stringify([v1.id]) && ap.pointsBurned === 1000 && !!ap.pointsLedgerId && !!ap.giftCardTxnId && ap.giftCardSatang === 100_000 && ap.totalDiscountSatang === 185_500 && v1a?.status === "USED" && v1a.usedRef?.saleId === saleId && led?.delta === -1000 && (await bal(X)) === 0 && gcb?.balanceSatang === 0 && gcb.status === "DEPLETED" && gtx?.id === ap.giftCardTxnId,
+  chk("M2.7-S3.1", "applyOnSale ใน tx: {tierDiscountSatang 45500, voucherUseIds [v1], pointsBurned 1000, pointsLedgerId, giftCardTxnId null, giftCardSatang 0, totalDiscountSatang 85500} · หลัง commit: v1 USED usedRef.saleId · ledger BURN −1000 refType PosSale refId saleId (balance 0) · gift card ไม่ถูกแตะ (100000 ACTIVE · ไม่มี GiftCardTxn USE)",
+    ap?.tierDiscountSatang === 45_500 && JSON.stringify(ap.voucherUseIds) === JSON.stringify([v1.id]) && ap.pointsBurned === 1000 && !!ap.pointsLedgerId && ap.giftCardTxnId === null && ap.giftCardSatang === 0 && ap.totalDiscountSatang === 85_500 && v1a?.status === "USED" && v1a.usedRef?.saleId === saleId && led?.delta === -1000 && (await bal(X)) === 0 && gcb?.balanceSatang === 100_000 && gcb.status === "ACTIVE" && !gtx,
     "ใช้ครบทุกชนิด", `ap=${JSON.stringify(ap)} v1=${v1a?.status}/${v1a?.usedRef?.saleId === saleId} led=${led?.delta} bal=${await bal(X)} gc=${JSON.stringify(gcb)} gtx=${gtx?.id === ap?.giftCardTxnId}`);
 
   await give(X, 500, "p3");
   const gc2 = await G.sell(gctx, owner, { satang: 50_000, payMethods: [{ type: "CASH", amountSatang: 50_000 }], unitId: E.units.patong, buyerCustomerId: X, recipient: { customerId: X }, idempotencyKey: key("gc2") });
   if (gc2?.saleId) made.sales.push(gc2.saleId);
-  const rb = await fails(() => prisma.$transaction(async (tx) => { await M.applyOnSale(ctx, { saleId: `${saleId}-rb`, customerId: X, unitId: E.units.patong, cart, choices: { voucherIds: [v2.id], points: 500, giftCard: { number: gc2.number, pin: gc2.pin, satang: 50_000 } } }, tx); throw new Error("ROLLBACK-QC"); }));
+  const rb = await fails(() => prisma.$transaction(async (tx) => { await M.applyOnSale(ctx, { saleId: `${saleId}-rb`, customerId: X, unitId: E.units.patong, cart, choices: { voucherIds: [v2.id], points: 500 } }, tx); throw new Error("ROLLBACK-QC"); })); // ORACLE-EDIT S2-H3: ไม่สั่งบัตร (สั่ง = throw ก่อนเขียน — S3.1g)
   chk("M2.7-S3.2", "rollback: applyOnSale แล้ว tx โยน error → ไม่มีอะไรเขียน (v2 ยัง ACTIVE · แต้มยัง 500 · gift card 2 ยัง 50000 ACTIVE · ไม่มี ledger/txn ของ saleId-rb)",
     /ROLLBACK-QC/.test(rb?.message ?? "") && (await vrow(v2.id))?.status === "ACTIVE" && (await bal(X)) === 500 && (await G.balance(gctx, { number: gc2.number }))?.balanceSatang === 50_000 && (await prisma.pointLedger.count({ where: { refId: `${saleId}-rb` } })) === 0 && (await P.giftCardTxn.count({ where: { refId: `${saleId}-rb` } })) === 0,
     "ไม่เขียน", `rb=${rb?.message?.slice(0, 30)} v2=${(await vrow(v2.id))?.status} bal=${await bal(X)} gc2=${(await G.balance(gctx, { number: gc2.number }))?.balanceSatang} led=${await prisma.pointLedger.count({ where: { refId: `${saleId}-rb` } })}`);
@@ -239,8 +246,9 @@ try {
 
   const rv = await M.releaseOnVoid(ctx, { saleId });
   const rv2 = await M.releaseOnVoid(ctx, { saleId });
-  chk("M2.7-S3.4", "releaseOnVoid(saleId): {vouchersReleased 1, pointsReversed 1, giftCardRefunded 1} · v1 กลับ ACTIVE · แต้มคืน +1000 (1,500) · gift card 1 กลับ 100000 ACTIVE (Txn REFUND) · ซ้ำ → ทั้งหมด 0 ไม่คืนซ้ำ",
-    rv?.vouchersReleased === 1 && rv.pointsReversed === 1 && rv.giftCardRefunded === 1 && (await vrow(v1.id))?.status === "ACTIVE" && (await bal(X)) === 1500 && (await G.balance(gctx, { number: gc.number }))?.balanceSatang === 100_000 && (await G.balance(gctx, { number: gc.number }))?.status === "ACTIVE" && rv2?.vouchersReleased === 0 && rv2.pointsReversed === 0 && rv2.giftCardRefunded === 0 && (await bal(X)) === 1500,
+  // ORACLE-EDIT audit 1214 S2-H3: บิลนี้ไม่ได้ใช้บัตรกำนัลแล้ว ⇒ giftCardRefunded 0 (บัตรยัง 100000 ACTIVE)
+  chk("M2.7-S3.4", "releaseOnVoid(saleId): {vouchersReleased 1, pointsReversed 1, giftCardRefunded 0} · v1 กลับ ACTIVE · แต้มคืน +1000 (1,500) · gift card 1 ยัง 100000 ACTIVE · ซ้ำ → ทั้งหมด 0 ไม่คืนซ้ำ",
+    rv?.vouchersReleased === 1 && rv.pointsReversed === 1 && rv.giftCardRefunded === 0 && (await vrow(v1.id))?.status === "ACTIVE" && (await bal(X)) === 1500 && (await G.balance(gctx, { number: gc.number }))?.balanceSatang === 100_000 && (await G.balance(gctx, { number: gc.number }))?.status === "ACTIVE" && rv2?.vouchersReleased === 0 && rv2.pointsReversed === 0 && rv2.giftCardRefunded === 0 && (await bal(X)) === 1500,
     "ย้อนครบ ครั้งเดียว", `rv=${JSON.stringify(rv)} v1=${(await vrow(v1.id))?.status} bal=${await bal(X)} gc=${JSON.stringify(await G.balance(gctx, { number: gc.number }))} rv2=${JSON.stringify(rv2)}`);
 
   const qSelf = await M.quoteApply(ctx, custX, X, cart, { voucherIds: [v1.id] });
