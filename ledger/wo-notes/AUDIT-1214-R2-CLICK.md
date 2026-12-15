@@ -45,7 +45,11 @@ CN/DN ฝั่งรับ (สร้าง) · ใบรับสินค้�
 - H-18 DONE — หมุน/เพิกถอนผ่าน ConfirmDialog · ชุดสิทธิ์เริ่มต้นของฟอร์มบัญชี = อ่านอย่างเดียว
 - อื่น DONE — ตัวเลือกบัญชี JV ติด "(เลิกใช้)" ให้บัญชีของช่องทางที่ปิดแล้ว · ปิดใช้งานช่องทางถามยืนยัน
 
+- ด่านสุดท้าย (15 ธ.ค.): typecheck ไม่ใช้แคช 0 error · build #3 (078b8fdee + 117ddf11b) · 3216 restart · ชุดเต็ม `/tmp/shark-acc-qc/audit1214/fix-H/gate/SUMMARY.txt` (207 แถว) ไม่เขียวเฉพาะฐานเดิม (attachments · mobile J3 · schema drift หอพัก · inputvat F1/G2/G3 · visual 4 ตัวในรอบแรก ผ่านในรอบ vis) + 3 ชุดที่สาย H ทำให้แดง (detail P0.6 · t6b-ux J2.2 · api-settings H-18) → แก้แล้วรันซ้ำบน build #3 เขียว (`suites-post.txt`) · เบราว์เซอร์ `results.jsonl` ผ่านทุกข้อ · reseed สะอาดหลังจบ (systemId cmxomjs3s0004gnkzk4sskfw1)
+- ข้อสอบที่เปลี่ยน: qc-acc-v2-list UR5 (ช่องวันที่เป็น DateInput+onCommit แทน onBlur ของ input ดิบ — กติกาเดิมคงอยู่) · qc-acc-v2-ab-ui U6.1 (อ่านค่าเดือนจาก hidden `wht-month-value`) · visual-acc-v2-t5b V3 (ตั้งค่าเดือนที่ `def-start-value`/`def-upto-value`) · qc-account-api-settings S1.3/S1.6 (ค่าเริ่ม read-only) + S3.4 (testid ปุ่มหมุนใหม่) · เพิ่ม S1.7b S3.0 S5.0
+
 ## พบเพิ่มระหว่างแก้ (สาย H ไม่ได้แก้)
+- หน้าเอกสารร่าง: เมนู ⋯ แสดง "ยกเลิกร่าง" ให้ผู้ไม่มี `account.doc.void` (กดแล้วได้ข้อความปฏิเสธไทยของ H-10 แต่ควรซ่อน — `dangerMenuItemFor` ไม่ดู perm)
 - `docs/[docType]/page.tsx` ยังเรนเดอร์ `DocEditor` รุ่นเก่า (และ `ExpenseEditor`) ที่มี `<input type="date">` native
 - `cheque/actions.ts` ทุก transition ตรวจ `account.cheque.manage` ไม่ใช่คีย์ต่อการกระทำ (`cheque.deposit/clear/bounce/void` ที่ตารางผูกไว้กับช่อง "รับ/จ่ายเงิน")
 - REST `cheques.void` ยังรับเฉพาะเช็คจ่าย (UI รับเช็ครับในมือได้แล้ว)
