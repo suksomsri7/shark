@@ -49,7 +49,9 @@ import {
 } from "../../finance";
 import { reimbursePettyCash, topUpPettyCash } from "../../finance-overview";
 import { issueWhtCert, markFiled, unmarkFiled } from "../../wht";
-import { actorAuditId, actorAuditType, actorRefId, type ApiActor } from "../actor";
+import { actorAuditId, actorAuditType, actorCan, actorHumanId, actorRefId, type ApiActor } from "../actor";
+import { tenantDb } from "@/lib/core/db";
+import { assertActorDocSide } from "../side-guard"; // audit 1214 S2-A ◂
 import { defineOp, type ApiOp } from "../op";
 import { ApiError, legalAckApiError } from "../respond";
 import { markWhtCreditReceived, replaceWhtCert } from "../../wht-cert"; // ACC T3.3 T3.5 ◂
@@ -356,7 +358,7 @@ const financeTransfer = defineOp({
       date: dayOf(input.date),
       note: input.note ?? null,
       // คีย์ API ไม่ใช่ "คน" — คอลัมน์นี้ชี้ไปที่ผู้ใช้จริงเท่านั้น (ผู้ลงมือถูกบันทึกใน audit log แทน)
-      createdById: null,
+      createdById: actorHumanId(actor), // audit 1214 S2-A (S4-M2) ◂
     });
     if (!res.ok) failWith(res.reason);
     return { transferId };
@@ -475,6 +477,12 @@ const chequesCreate = defineOp({
   input: chequeCreateInput,
   test: "D1-F2.1",
   async handler({ actor, input }) {
+    // audit 1214 S2-A (R2 กลาง 10 · ความเท่ากัน) ▸ ผูกเอกสาร = บันทึกรับ/จ่ายของเอกสาร ⇒ payment.record + ดูเอกสารฝั่งนั้นได้ (เท่าหน้าจอ) ◂
+    if (input.documentId) {
+      if (!actorCan(actor, "account.payment.record")) throw new ApiError(403, "scope_missing", actor.denyMessageTh ?? "ไม่มีสิทธิ์ทำรายการนี้", "A cheque linked to a document records its payment: the caller also needs account.payment.record.", "ต้องการสิทธิ์ account.payment.record");
+      const linked = await tenantDb({ tenantId: actor.tenantId, systemId: actor.systemId }).accountDocument.findFirst({ where: { id: input.documentId, systemId: actor.systemId }, select: { docType: true } });
+      if (linked) assertActorDocSide(actor, "account.doc.view", linked.docType);
+    }
     const res = await createCheque({
       tenantId: actor.tenantId,
       systemId: actor.systemId,
@@ -661,7 +669,7 @@ const whtIssueCert = defineOp({
       paymentId: input.paymentId,
       whtIncomeType: toWhtIncomeType(input.whtIncomeType),
       whtRateBp: input.whtRateBp ?? null,
-      createdById: null,
+      createdById: actorHumanId(actor),
     });
     if (!res.ok) {
       // "ออก 50 ทวิ ให้รายการนี้แล้ว" = มีใบอยู่แล้ว (ไม่ใช่คำขอผิดรูป) ⇒ 409 duplicate

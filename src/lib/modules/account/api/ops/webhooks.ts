@@ -46,6 +46,20 @@ function notAccountEvent(event: string): ApiError {
   ]);
 }
 
+/**
+ * audit 1214 S2-A (R2 กลาง 8) — REST บัญชี (คีย์/AI ที่ถือ account.settings.manage) จัดการได้เฉพาะปลายทางที่รับ "เหตุการณ์บัญชีล้วน"
+ *   ปลายทางเป็นของทั้งร้าน (CRM · HR เงินเดือน · แชท · สมาชิก) — เดิมคีย์บัญชีสร้าง/แก้/ลบ/ดูปลายทางของระบบอื่น และสมัคร `hr.payroll.*` ได้
+ *   รายการว่าง (= ทุกเหตุการณ์) ไม่ใช่ "บัญชีล้วน" · ปลายทางของระบบอื่น = 404 (เหมือนไม่มี) · หน้าตั้งค่าของร้าน (UI) ยังจัดการทุกปลายทางด้วยสิทธิ์ webhook.endpoint.*
+ */
+function accountOnly(events: readonly string[]): boolean {
+  return events.length > 0 && events.every((e) => e.startsWith("account."));
+}
+function notAccountOnly(): ApiError {
+  return new ApiError(422, "validation", "API บัญชีสมัครรับได้เฉพาะเหตุการณ์ของระบบบัญชี (account.*) และต้องระบุอย่างน้อย 1 เหตุการณ์ — ปลายทางที่รับเหตุการณ์ของระบบอื่นจัดการที่หน้าตั้งค่า › การเชื่อมต่อ", "The accounting API can only manage endpoints that receive account.* events, listed explicitly.", undefined, [
+    { path: "events", message: "เฉพาะเหตุการณ์ account.* และต้องระบุอย่างน้อย 1 เหตุการณ์" },
+  ]);
+}
+
 function eventsOf(eventsJson: unknown): string[] {
   return Array.isArray(eventsJson) ? eventsJson.filter((x): x is string => typeof x === "string") : [];
 }
@@ -62,6 +76,7 @@ function deliveryView(d: { id: string; eventType: string; status: string; attemp
 async function requireEndpoint(tenantId: string, id: string) {
   const ep = await getEndpoint({ tenantId }, id);
   if (!ep) throw notFound("ไม่พบปลายทาง webhook นี้");
+  if (!accountOnly(eventsOf((ep as { eventsJson?: unknown }).eventsJson))) throw notFound("ไม่พบปลายทาง webhook นี้"); // audit 1214 S2-A ▸ ปลายทางของระบบอื่น ◂
   return ep;
 }
 
@@ -78,7 +93,7 @@ const webhooksList = defineOp({
   test: "D4-S6.4",
   async handler({ actor }) {
     const rows = await listEndpoints({ tenantId: actor.tenantId });
-    return rows.map(endpointView);
+    return rows.filter((r) => accountOnly(eventsOf(r.eventsJson))).map(endpointView); // audit 1214 S2-A ▸ เฉพาะปลายทางบัญชีล้วน ◂
   },
 });
 
@@ -89,7 +104,7 @@ const webhooksCreateInput = z
       .array(z.string())
       .max(50)
       .default([])
-      .describe("Event types to receive. Must each be one of the values in GET /help/glossary's webhook list. Empty means every event."),
+      .describe("Event types to receive. Must each be one of the values in GET /help/glossary's webhook list. Account events only (account.*), at least one."),
   })
   .strict()
   .superRefine((v, ctx) => {
@@ -112,6 +127,7 @@ const webhooksCreate = defineOp({
   input: webhooksCreateInput,
   test: "D4-S6.1",
   async handler({ actor, input }) {
+    if (!accountOnly(input.events)) throw notAccountOnly(); // audit 1214 S2-A (R2 กลาง 8) ◂
     const res = await createEndpoint({ tenantId: actor.tenantId }, { url: input.url.trim(), events: input.events, by: webhookAuthorOfApi(actor) }); // CRM C5.5 ▸ by: ตัวกันเหตุการณ์กลาง (เหตุการณ์ CRM/ทุกเหตุการณ์) ◂
     return { id: res.id, url: input.url.trim(), events: input.events, active: true, secret: res.secret };
   },
@@ -121,7 +137,7 @@ const webhooksCreate = defineOp({
 
 const webhooksUpdateInput = z
   .object({
-    events: z.array(z.string()).max(50).optional().describe("Replace the subscribed events. Empty array means every event."),
+    events: z.array(z.string()).max(50).optional().describe("Replace the subscribed events. Account events only (account.*), at least one."),
     active: z.boolean().optional(),
   })
   .strict();
@@ -141,6 +157,7 @@ const webhooksUpdate = defineOp({
     await requireEndpoint(actor.tenantId, id);
     if (input.events !== undefined) {
       for (const e of input.events) if (!EVENT_VALUES.has(e)) throw unknownEvent(e);
+      if (!accountOnly(input.events)) throw notAccountOnly(); // audit 1214 S2-A (R2 กลาง 8) ◂
       await setEndpointEvents({ tenantId: actor.tenantId }, id, input.events, webhookAuthorOfApi(actor)); // CRM C5.5 ▸ by ◂
     }
     if (input.active !== undefined) await setEndpointActive({ tenantId: actor.tenantId }, id, input.active, webhookAuthorOfApi(actor)); // CRM C5.5 ▸ by ◂

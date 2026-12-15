@@ -40,6 +40,7 @@ import {
 } from "../../product";
 import { linkProductToItem, productStockMap, unlinkProductFromItem, type LinkOptions } from "../../inventory-link";
 import { defineOp, type ApiOp } from "../op";
+import { actorHumanId } from "../actor";
 import { ApiError } from "../respond";
 import { legalAckApiError } from "@/lib/api/respond"; // ACC T4.8 ◂
 import { ackField } from "../ack-field"; // ACC T4.8 ◂
@@ -687,7 +688,7 @@ const stockDocumentsCreate = defineOp({
       reference: input.reference ?? null,
       asDraft: input.asDraft,
       tags: input.tags ?? [],
-      createdById: actor.kind === "user" ? actor.userId ?? null : null,
+      createdById: actorHumanId(actor), // audit 1214 S2-A (R4 ต่ำ 6) ◂
       ack: input.acknowledge ?? [],
     });
     if (!res.ok) {
@@ -714,7 +715,7 @@ const stockDocumentsApprove = defineOp({
   async handler({ actor, params, input }) {
     const { tenantId, systemId } = actor;
     const id = params.id ?? "";
-    const res = await approveGoodsMovement(tenantId, systemId, id, { allowNegative: input.allowNegative, approverId: actor.kind === "user" ? actor.userId ?? null : null, ack: input.acknowledge ?? [] });
+    const res = await approveGoodsMovement(tenantId, systemId, id, { allowNegative: input.allowNegative, approverId: actorHumanId(actor), ack: input.acknowledge ?? [] });
     if (!res.ok) {
       if (res.legal) throw legalAckApiError(res.legal.warnings); // ACC T4.8 ◂
       if (res.reason.startsWith("ไม่พบ")) throw notFoundStockDoc();

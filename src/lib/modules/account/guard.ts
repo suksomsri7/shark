@@ -74,11 +74,16 @@ export async function accountPermFlags(systemId: string, docType?: string | null
  * เปิดได้เมื่อดูเอกสารได้อย่างน้อยฝั่งหนึ่ง (`account.doc.view` หรือ `account.expense.view`) · ไม่ผ่าน = ไม่พบ
  * ทะเบียน ACCOUNT_PAGE_PERMISSIONS เขียนหน้าแบบนี้เป็น "account.doc.view|account.expense.view"
  */
-export async function requireAccountPageAnySide(systemId: string) {
+export async function requireAccountPageAnySide(systemId: string, mode: "view" | "create" = "view") {
   const loaded = await loadAccountSystem(systemId);
-  if (!accountCanViewAnySide(loaded.auth)) notFound();
+  // audit 1214 S2-A (ของค้างรอบ 2) ▸ "create" = สร้างได้อย่างน้อยฝั่งหนึ่ง (ฟอร์มกฎเอกสารประจำ — ฝั่งจริงตรวจที่ชนิดเอกสารของกฎ) ◂
+  const ok = mode === "create" ? accountCan(loaded.auth, "account.doc.create") || accountCan(loaded.auth, "account.expense.create") : accountCanViewAnySide(loaded.auth);
+  if (!ok) notFound();
   return loaded;
 }
+
+/** audit 1214 S2-A — ทะเบียนของหน้าที่ "สร้างได้อย่างน้อยฝั่งหนึ่ง" */
+export const ANY_SIDE_CREATE = "account.doc.create|account.expense.create";
 
 /**
  * ทะเบียนสิทธิ์ต่อ route ของโมดูลบัญชี — **แหล่งเดียว** ที่บอกว่าแต่ละหน้าต้องมีสิทธิ์อะไร
@@ -205,8 +210,8 @@ export const ACCOUNT_PAGE_PERMISSIONS: Record<string, string> = {
   // WO 1.9: เอกสารประจำ (§0.3 ข้อ 7) — ดูรายการ = doc.view · สร้าง/แก้กฎ = doc.create
   //   (ไม่เพิ่ม permission key ใหม่: กฎเอกสารประจำ = "เครื่องออกเอกสารแทนคน" ⇒ คุมด้วยสิทธิ์สร้างเอกสาร
   //    ถ้าเพิ่ม key ใหม่ เจ้าของร้านทุกรายต้องไปติ๊กเพิ่มเอง = สิทธิ์หายเงียบ ๆ แบบเดียวกับบทเรียน IMPLIES ของ WO 0.3)
-  "recurring/[ruleId]/edit/page.tsx": "account.doc.create",
-  "recurring/new/page.tsx": "account.doc.create",
+  "recurring/[ruleId]/edit/page.tsx": ANY_SIDE_CREATE, // audit 1214 S2-A ▸ กฎฝั่งจ่ายไม่ต้องมีคีย์ฝั่งรายรับ ◂
+  "recurring/new/page.tsx": ANY_SIDE_CREATE,
   "recurring/page.tsx": ANY_SIDE_VIEW,
   "purchase/[docId]/edit/page.tsx": "account.expense.create",
   "purchase/[docId]/page.tsx": "account.expense.view",

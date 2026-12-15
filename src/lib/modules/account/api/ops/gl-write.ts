@@ -64,7 +64,9 @@ import { NUMBERED_DOC_TYPES } from "../../settings-schema";
 import { fileVatAdditional, setVatCreditCarry } from "../../pp30-filing";
 import { PP30_EXCESS_CHOICES } from "../../pp30-shared";
 import { actorAuditId, actorAuditType, actorCan, actorRefId, type ApiActor } from "../actor";
+import { tenantDb } from "@/lib/core/db";
 import { defineOp, type ApiOp } from "../op";
+import { assertActorDocSide } from "../side-guard"; // audit 1214 S2-A ◂
 import { ApiError, type ApiErrorDetail } from "../respond";
 import {
   assetDetailView,
@@ -765,6 +767,11 @@ const assetsRegister = defineOp({
   input: assetsRegisterInput,
   test: "D2-G3.1",
   async handler({ actor, input }) {
+    // audit 1214 S2-A (ความเท่ากัน) ▸ ขึ้นทะเบียนจากเอกสารซื้อ = ต้องดูเอกสารฝั่งนั้นได้ (เท่าหน้าจอ) ◂
+    if (input.sourceDocumentId) {
+      const src = await tenantDb({ tenantId: actor.tenantId, systemId: actor.systemId }).accountDocument.findFirst({ where: { id: input.sourceDocumentId, systemId: actor.systemId }, select: { docType: true } });
+      if (src) assertActorDocSide(actor, "account.doc.view", src.docType);
+    }
     const ctx = ctxOf(actor);
     const res = await registerAsset(ctx, {
       name: input.name,

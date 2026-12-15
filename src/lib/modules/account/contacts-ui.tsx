@@ -76,6 +76,7 @@ export async function ContactsPage({
   systemId,
   id,
   searchParams,
+  sides,
   crmViewer,
 }: {
   tenantId: string;
@@ -84,6 +85,8 @@ export async function ContactsPage({
   crmViewer?: import("@/lib/modules/member").MemberActor | null;
   id: string; // systemId ของ URL (`/app/sys/<id>/...`)
   searchParams: SP;
+  /** audit 1214 S2-A ▸ ฝั่งเอกสารที่ผู้ดูเห็นได้ (ยอดค้าง/เอกสารล่าสุด) — ไม่ส่ง = ทั้งสองฝั่ง ◂ */
+  sides?: { revenue: boolean; expense: boolean };
 }) {
   const base = `/app/sys/${id}/account`;
   const pathname = `${base}/contacts`;
@@ -96,6 +99,8 @@ export async function ContactsPage({
     ctx,
     { q: searchParams.q, group, legalType, page: Number(searchParams.page) || 1, pageSize: Number(searchParams.size ?? searchParams.pageSize) || 8 },
     sidebar,
+    undefined,
+    sides, // audit 1214 S2-A ▸ ยอดค้างผู้ขายไม่รั่วให้คนที่ดูฝั่งจ่ายไม่ได้ ◂
   );
 
   // ── WO 3.3: ข้อมูลที่ modal §7.2 ต้องใช้ (โหลดเฉพาะตอนเปิด modal — หน้ารายการปกติไม่เสีย query เพิ่ม) ──

@@ -44,7 +44,7 @@ export default async function AccountantPage({ params, searchParams }: { params:
     canManage ? listAccountants(ctx) : Promise.resolve([]),
     getPermissionSettings(ctx),
     reviewQueue(ctx, base, { perSource: 30 }),
-    monthCloseStatus(ctx, period, { base }),
+    canClose ? monthCloseStatus(ctx, period, { base }) : Promise.resolve(null), // audit 1214 S2-A ▸ เช็กลิสต์ปิดเดือน = period.close (เท่าหน้าปิดเดือน/REST) ◂
     periodSignoffs(ctx, period),
   ]);
   const options = [...new Set([period, ...periods.map((p) => p.periodKey)])].sort().reverse();
@@ -76,8 +76,14 @@ export default async function AccountantPage({ params, searchParams }: { params:
 
       <Card id="close" title={`ปิดงวดร่วม · ${period}`}>
         <div className="text-sm" data-testid="acct-close-summary">
-          งวด{mc.periodStatus === "CLOSED" ? "ปิดแล้ว" : "ยังเปิด"} · ขั้นปิดเดือนเรียบร้อย {mc.summary.done} · ต้องทำ {mc.summary.needsAction} · ติดขั้นอื่น {mc.summary.blocked} ·{" "}
-          <Link className="underline" href={`${base}/month-close?p=${period}`}>ดูเช็กลิสต์ปิดเดือน</Link>
+          {mc ? (
+            <>
+              งวด{mc.periodStatus === "CLOSED" ? "ปิดแล้ว" : "ยังเปิด"} · ขั้นปิดเดือนเรียบร้อย {mc.summary.done} · ต้องทำ {mc.summary.needsAction} · ติดขั้นอื่น {mc.summary.blocked} ·{" "}
+              <Link className="underline" href={`${base}/month-close?p=${period}`}>ดูเช็กลิสต์ปิดเดือน</Link>
+            </>
+          ) : (
+            <>งวด{periods.find((x) => x.periodKey === period)?.status === "CLOSED" ? "ปิดแล้ว" : "ยังเปิด"}</>
+          )}
         </div>
         <ul className="text-sm" data-testid="acct-signoffs">
           <li>นักบัญชีอนุมัติ: {sig.accountant ? `${ymd(sig.accountant.createdAt)}${sig.accountant.note ? ` · ${sig.accountant.note}` : ""}` : "ยังไม่อนุมัติ"}</li>

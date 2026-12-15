@@ -259,7 +259,8 @@ export async function loadDashboardHome(
 export function dashHomeVisibility(can: (action: string) => boolean): DashHomeVisibility {
   return {
     docs: true,
-    cash: can("account.finance.manage"),
+    // audit 1214 S2-A (มติผู้คุม ข้อ 12) ▸ ผู้ดูงบการเงินเห็นเงินสดในงบอยู่แล้ว ⇒ การ์ดเงินสด = finance.manage หรือ report.view ◂
+    cash: can("account.finance.manage") || can("account.report.view"),
     pnl: can("account.report.view"),
     // audit 1214 รอบ 2 (A) ▸ ลูกหนี้/งานฝั่งขาย = account.doc.view · เจ้าหนี้/บิลรอจ่าย/ใบสั่งซื้อ/เอกสารฝั่งจ่าย = account.expense.view ◂
     receivables: can("account.doc.view"),

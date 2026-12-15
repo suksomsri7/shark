@@ -11,6 +11,8 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
   const { id } = await params;
   const { auth, tenantId, systemId } = await loadAccountSystem(id);
   if (!accountCan(auth, "account.report.view")) return new Response("forbidden", { status: 403 });
+  // audit 1214 S2-A (R2 กลาง 20) ▸ ชุดปิดบัญชีมีตัวเลข ภ.พ.30 / ภาษี ⇒ ต้องดูภาษีได้ด้วย ◂
+  if (!accountCan(auth, "account.tax.view")) return new Response("forbidden", { status: 403 });
   const p = new URL(req.url).searchParams.get("p") ?? "";
   if (!isPeriodKey(p)) return new Response("รูปแบบงวดไม่ถูกต้อง", { status: 400 });
   const pack = await buildClosingPack({ tenantId, systemId }, p);

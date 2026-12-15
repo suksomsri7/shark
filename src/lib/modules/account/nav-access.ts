@@ -48,6 +48,10 @@ export function canOpenAccountHref(auth: Auth, base: string, href: string): bool
 export function filterNavGroups(auth: Auth, base: string, groups: AccountNavGroup[]): AccountNavGroup[] {
   const out: AccountNavGroup[] = [];
   for (const g of groups) {
+    // audit 1214 S2-A (ของค้างรอบ 2) ▸ แท็บฝั่งรายรับ/รายจ่ายแสดงเมื่อดูฝั่งนั้นได้เท่านั้น — รายการที่ใช้ร่วม (เอกสารประจำ · นำเข้า)
+    //   มีอยู่ในทั้งสองแท็บ ⇒ ยังเข้าถึงได้จากแท็บของฝั่งที่ผู้ใช้ดูได้ (เดิมพนักงานขายเห็นแท็บ "รายจ่าย" ที่มีแต่เอกสารประจำ) ◂
+    if (g.key === "expense" && !accountCan(auth, "account.expense.view")) continue;
+    if (g.key === "revenue" && !accountCan(auth, "account.doc.view")) continue;
     const items: AccountNavItem[] = [];
     for (const it of g.items) {
       if (it.status === "ready" && !canOpenAccountHref(auth, base, it.href)) continue;

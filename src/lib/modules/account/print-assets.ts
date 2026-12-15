@@ -20,6 +20,11 @@ export async function saveSignatureImage(ctx: Ctx, kind: "stamp" | "signature", 
   let url: string | null = null;
   if (file) {
     if (!TYPES.has(file.contentType)) return { ok: false, reason: "รับเฉพาะไฟล์ PNG หรือ JPEG" };
+    // audit 1214 S2-A (R2 ต่ำ) ▸ ตรวจไบต์จริง (ไม่เชื่อชนิดที่ประกาศ) — PNG \x89PNG · JPEG FF D8 FF ◂
+    const d = file.data;
+    const isPng = d.length > 8 && d[0] === 0x89 && d[1] === 0x50 && d[2] === 0x4e && d[3] === 0x47;
+    const isJpeg = d.length > 3 && d[0] === 0xff && d[1] === 0xd8 && d[2] === 0xff;
+    if ((file.contentType === "image/png" && !isPng) || (file.contentType === "image/jpeg" && !isJpeg)) return { ok: false, reason: "ไฟล์ไม่ใช่รูป PNG/JPEG จริง" };
     if (file.data.length > MAX_BYTES) return { ok: false, reason: "ไฟล์ใหญ่เกิน 1 MB" };
     if (storageEnabled()) {
       const r = await uploadFile({ tenantId: ctx.tenantId }, { kind: "LOGO", filename: file.filename || `${kind}.png`, contentType: file.contentType, data: file.data, maxBytes: MAX_BYTES });

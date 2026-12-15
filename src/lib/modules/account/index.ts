@@ -70,6 +70,7 @@ export { listDocsByParty, type PartyDocRow } from "./service";
 // audit 1214 UR8 ▸ ตัวสร้างลิงก์ "หน้าเอกสาร" กลาง (pure) — ปฏิทิน (`calendar/links.ts`) และการ์ดบอร์ดงาน (`kanban/link-resolvers.ts`)
 //   ใช้ผ่าน facade นี้ (dynamic import) แทนการต่อ `/docs/<type>/<id>` เอง (เอกสารฝั่งจ่าย/50 ทวิ เปิดแล้ว 404) ◂
 export { accountDocHref, accountDocHrefFor } from "./doc-links";
+export { isExpenseDocType } from "./doc-side"; // audit 1214 S2-A ▸ บอร์ดงานตัดสินด่านดูเอกสารตามฝั่ง ◂
 
 // WO 4.1 (MAP §F.11) — คลังเรียกกลับเข้ามาเมื่อ item เปลี่ยน (ชื่อ/sku/หน่วย/ต้นทุน)
 //   chokepoint inventory→account · ไม่ throw · ไม่ผูก/ไม่มีระบบ = { synced:false, reason }

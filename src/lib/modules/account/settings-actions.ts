@@ -295,6 +295,8 @@ export async function archiveDocTagAction(formData: FormData): Promise<ActionRes
 export async function saveDocTypeAccountAction(formData: FormData): Promise<ActionResult> {
   const systemId = s(formData, "systemId");
   const { tenantId, userId } = await gate(systemId);
+  // audit 1214 S2-A (R4 ต่ำ 5) ▸ บัญชีรายวันต่อชนิดเอกสาร = การผูกบัญชีอัตโนมัติ (mapping.manage) เท่า REST ◂
+  assertAccountCan((await loadAccountSystem(systemId)).auth, "account.mapping.manage");
   for (const dt of NUMBERED_DOC_TYPES) {
     const raw = formData.get(`acct_${dt}`);
     if (raw === null) continue;

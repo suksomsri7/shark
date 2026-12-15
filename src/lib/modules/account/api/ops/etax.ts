@@ -47,7 +47,7 @@ const etaxSettingsGet = defineOp({
   method: "GET",
   path: "/etax/settings",
   kind: "read",
-  action: "account.doc.view",
+  action: "account.settings.manage", // audit 1214 S2-A (ความเท่ากัน) ▸ ค่าตั้งของร้าน = ช่อง "ตั้งค่า" ของตารางสิทธิ์ (เท่าหน้าตั้งค่า) ◂
   summary:
     "e-Tax Invoice by Time Stamp settings of this book (no service provider): on/off, send automatically on issue, the sender address the shop registered with the Revenue Department, the time-stamp system address in cc, subject date format, the shop's own declaration that it is listed, the transport the system would use (CAPTURE outside production = nothing is really sent), and the legal value rows of the scheme with source, tag and check date. Also the disabled provider extension point (e-Tax Invoice signed with a digital certificate through a service provider).",
   label: "ค่าตั้ง e-Tax แบบประทับเวลา",

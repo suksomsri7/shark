@@ -99,9 +99,11 @@ export async function runDepreciationAction(fd: FormData): Promise<void> {
 export async function disposeAssetAction(fd: FormData): Promise<void> {
   const systemId = str(fd, "systemId");
   const { auth, tenantId, userId } = await loadAccountSystem(systemId);
-  assertAccountCan(auth, "account.asset.manage");
   const ctx = { tenantId, systemId };
   const mode = str(fd, "mode") === "WRITE_OFF" ? "WRITE_OFF" : "SELL";
+  // audit 1214 S2-A (R2 กลาง 9) ▸ จำหน่าย = account.asset.dispose · ตัดจำหน่าย = + account.asset.writeoff (ช่อง "อนุมัติ" ของงานบัญชี) เท่ากับ REST — เดิม asset.manage ◂
+  assertAccountCan(auth, "account.asset.dispose");
+  if (mode === "WRITE_OFF") assertAccountCan(auth, "account.asset.writeoff");
 
   const res = await disposeAsset(ctx, {
     assetId: str(fd, "assetId"),

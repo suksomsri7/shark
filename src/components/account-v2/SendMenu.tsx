@@ -4,7 +4,7 @@
 //   รายการที่ใช้ไม่ได้ยังอยู่ในเมนูพร้อมเหตุผลจริง (ไม่ใช่ "เร็ว ๆ นี้") · ไม่มีรายการใดรองรับชนิดเอกสารนี้เลย = ไม่วาดเมนู (ผู้เรียกตัดสิน)
 //   ACC T6.1 (เลน 2) ▸ "ส่งถึงลูกค้า (อีเมล / LINE)…" = กล่อง SendDocDialog (ส่งเอกสาร/เตือนชำระ) — แทนรายการ "เตือนชำระ" เดิมในเมนู ⋯ ◂
 import { useRef, useState, useTransition } from "react";
-import { getOrCreatePublicLinkAction } from "@/lib/modules/account/actions";
+import { getOrCreatePublicLinkAction, revokePublicLinkAction } from "@/lib/modules/account/actions";
 import { PortalMenu } from "./PortalMenu";
 import { AccountIcon } from "./AccountIcon";
 import { PayLinkButton, type PayLinkView } from "./PayLinkButton";
@@ -61,6 +61,15 @@ export function SendMenu({
       window.setTimeout(() => setMsg(""), 4000);
     });
 
+  const revoke = () =>
+    start(async () => {
+      setOpen(false);
+      if (!window.confirm("เพิกถอนลิงก์ของเอกสารนี้? ลิงก์ที่ส่งให้ลูกค้าไปแล้วจะเปิดไม่ได้ (คัดลอกลิงก์อีกครั้ง = ได้ลิงก์ใหม่)")) return;
+      const res = await revokePublicLinkAction(systemId, docId, true);
+      setMsg(res.ok ? "เพิกถอนลิงก์เดิมแล้ว — ลิงก์ที่ส่งไปก่อนหน้าเปิดไม่ได้อีก" : res.reason);
+      window.setTimeout(() => setMsg(""), 4000);
+    });
+
   const Item = ({ label, reason, onClick, icon, testId }: { label: string; reason: string | null; onClick: () => void; icon: string; testId: string }) =>
     reason ? (
       <div className={`${itemCls} cursor-not-allowed opacity-60`} role="menuitem" aria-disabled title={reason} data-testid={testId}>
@@ -104,6 +113,8 @@ export function SendMenu({
           />
         )}
         {showShare && <Item label="คัดลอกลิงก์เอกสาร (หน้าให้ลูกค้าขอใบกำกับภาษี)" reason={shareBlockReason} onClick={share} icon="link" testId="btn-share-link" />}
+        {/* audit 1214 S2-A (R2 ต่ำ) ▸ เพิกถอนลิงก์ที่ส่งไปแล้ว (ลิงก์เก่าเปิดไม่ได้ทันที · คัดลอกใหม่ = ได้ลิงก์ใหม่) ◂ */}
+        {showShare && !shareBlockReason && <Item label="เพิกถอนลิงก์เอกสารที่ส่งไปแล้ว" reason={null} onClick={revoke} icon="link" testId="btn-revoke-link" />}
         {showPayLink && (
           <Item
             label="ลิงก์ชำระเงิน / QR พร้อมเพย์"

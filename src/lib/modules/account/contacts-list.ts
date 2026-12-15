@@ -9,6 +9,7 @@
 //   4) ข้าม module ผ่าน facade/export ที่อนุมัติแล้วเท่านั้น (account→member, account→crm — fitness.mts)
 //      ห้ามแตะ src/lib/modules/chat/** เด็ดขาด (ดูเหตุผลที่ "แชท"/"POS"/"นำเข้า" คงที่ 0 ใน wo-notes/3.2.md)
 
+import { EXPENSE_DOC_TYPES } from "./doc-side"; // audit 1214 S2-A ◂
 import { tenantDb } from "@/lib/core/db";
 import type { AccountContactKind, AccountLegalType, AccountDocType, Prisma } from "@prisma/client";
 import { normalizeTaxId, normalizePhoneTh, contactWriteFields, findLinkedSystemIds } from "./service";
@@ -329,6 +330,8 @@ export async function listContactsPage(
   input: ContactListInput,
   sidebar: ContactsSidebar,
   meter?: QueryMeter,
+  /** audit 1214 S2-A (ของค้างรอบ 2) ▸ ฝั่งที่ผู้ดูเห็นได้ — ไม่ส่ง = ทั้งสองฝั่ง (ผู้เรียกเดิม) · ฝั่งที่ดูไม่ได้ = ยอดค้าง 0 + ไม่แสดงเอกสารล่าสุดของฝั่งนั้น ◂ */
+  sides: { revenue: boolean; expense: boolean } = { revenue: true, expense: true },
 ): Promise<ContactListResult> {
   const sourceSets = sidebar.sourceSets;
   const db = dbOf(ctx, meter);
@@ -377,7 +380,7 @@ export async function listContactsPage(
 
   const [receivablePayable, lastDocs] = await Promise.all([
     outstandingBothByContacts(ctx, ids, meter),
-    lastDocumentByContacts(ctx, ids, meter),
+    lastDocumentByContacts(ctx, ids, meter, sides),
   ]);
 
   const GROUP_LABEL: Record<string, string> = {
@@ -399,8 +402,8 @@ export async function listContactsPage(
       email: r.email,
       archivedAt: r.archivedAt,
       partyId: r.partyId,
-      receivableSatang: receivablePayable.receivable.get(r.id) ?? 0,
-      payableSatang: receivablePayable.payable.get(r.id) ?? 0,
+      receivableSatang: sides.revenue ? (receivablePayable.receivable.get(r.id) ?? 0) : 0,
+      payableSatang: sides.expense ? (receivablePayable.payable.get(r.id) ?? 0) : 0,
       lastDoc: lastDocs.get(r.id) ?? null,
       badges: {
         member: !!r.partyId && sourceSets.member.has(r.partyId),
@@ -438,10 +441,12 @@ export async function lastDocumentByContacts(
   ctx: Ctx,
   contactIds: string[],
   meter?: QueryMeter,
+  sides: { revenue: boolean; expense: boolean } = { revenue: true, expense: true },
 ): Promise<Map<string, { docId: string; docType: AccountDocType; docNo: string | null; issueDate: Date }>> {
-  if (contactIds.length === 0) return new Map();
+  if (contactIds.length === 0 || (!sides.revenue && !sides.expense)) return new Map();
+  const sideWhere = sides.revenue && sides.expense ? {} : { docType: sides.expense ? { in: [...EXPENSE_DOC_TYPES] } : { notIn: [...EXPENSE_DOC_TYPES] } };
   const rows = await dbOf(ctx, meter).accountDocument.findMany({
-    where: { contactId: { in: contactIds } },
+    where: { contactId: { in: contactIds }, ...sideWhere },
     orderBy: [{ contactId: "asc" }, { issueDate: "desc" }],
     distinct: ["contactId"],
     select: { id: true, contactId: true, docType: true, docNo: true, issueDate: true },
@@ -465,7 +470,11 @@ export async function createContactGroup(ctx: Ctx, input: { name: string; color?
 
 /** เพิ่มผู้ติดต่อหลายรายเข้ากลุ่ม — idempotent (ซ้ำ = ข้าม ไม่ throw ไม่สร้างซ้ำ) */
 export async function addContactsToGroup(ctx: Ctx, groupId: string, contactIds: string[]): Promise<{ added: number }> {
-  const ids = [...new Set(contactIds)].filter(Boolean);
+  const asked = [...new Set(contactIds)].filter(Boolean);
+  if (asked.length === 0) return { added: 0 };
+  // audit 1214 S2-A (R2 ต่ำ) ▸ กลุ่มและผู้ติดต่อต้องเป็นของสมุดเล่มนี้ — id ของสมุด/ร้านอื่นถูกตัดทิ้ง (เดิมเขียนแถวสมาชิกให้ได้) ◂
+  if (!(await dbOf(ctx).accountContactGroup.findFirst({ where: { id: groupId, systemId: ctx.systemId }, select: { id: true } }))) return { added: 0 };
+  const ids = (await dbOf(ctx).accountContact.findMany({ where: { id: { in: asked }, systemId: ctx.systemId }, select: { id: true } })).map((c) => c.id);
   if (ids.length === 0) return { added: 0 };
   const existing = await dbOf(ctx).accountContactGroupMember.findMany({
     where: { groupId, contactId: { in: ids } },

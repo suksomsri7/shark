@@ -288,7 +288,7 @@ const reconcileReopen = defineOp({
   method: "POST",
   path: "/reconcile/{period}/reopen",
   kind: "write",
-  action: "account.reconcile",
+  action: "account.period.reopen", // audit 1214 S2-A (R2 กลาง 6) ▸ เปิดเดือนที่ยืนยันกระทบยอดแล้ว = สิทธิ์เดียวกับหน้าจอ (เปิดงวดที่ปิด) ◂
   summary: "Reopen a month that was already confirmed, so its lines can be matched or fixed again.",
   label: "เปิดกลับเดือนที่ยืนยันแล้ว",
   input: reopenInput,

@@ -100,10 +100,10 @@ export default async function PrivacyPage({ searchParams }: { searchParams?: Pro
                     {b.keepUntil ? ` · ต้องเก็บถึงอย่างน้อย ${fmtThaiDate(new Date(`${b.keepUntil}T12:00:00+07:00`))} (${b.retentionYears} ปีนับแต่วันปิดบัญชี)` : ""}
                   </div>
                   <div className="mt-2 flex flex-wrap items-center gap-2">
-                    <a href={`/app/sys/${b.systemId}/account/export/books`} className="btn btn-primary btn-sm" data-testid={`privacy-export-${b.systemId}`}>
+                    <a href={`/app/sys/${b.systemId}/account/export/books?download=1`} className="btn btn-primary btn-sm" data-testid={`privacy-export-${b.systemId}`}>
                       ดาวน์โหลดสมุดบัญชี + ไฟล์แนบ (ZIP)
                     </a>
-                    <a href={`/app/sys/${b.systemId}/account/export/books?attachments=0`} className="btn btn-ghost btn-sm" data-testid={`privacy-export-noattach-${b.systemId}`}>
+                    <a href={`/app/sys/${b.systemId}/account/export/books?attachments=0&download=1`} className="btn btn-ghost btn-sm" data-testid={`privacy-export-noattach-${b.systemId}`}>
                       ไม่รวมไฟล์แนบ
                     </a>
                     <span className="text-xs text-[color:var(--color-muted)]" data-testid={`privacy-exported-${b.systemId}`}>

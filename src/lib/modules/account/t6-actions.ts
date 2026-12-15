@@ -136,7 +136,7 @@ export async function decideApprovalAction(f: FormData): Promise<void> {
   const systemId = str(f, "systemId").slice(0, 40);
   const back = backOf(f, systemId);
   const { auth, tenantId, userId } = await loadAccountSystem(systemId);
-  await assertAccountCanDocId(auth, "account.doc.view", { tenantId, systemId }, str(f, "docId").slice(0, 40)); // audit 1214 รอบ 2 (A) ▸ ตามฝั่งของเอกสาร ◂
+  await assertAccountCanDocId(auth, "account.doc.approve", { tenantId, systemId }, str(f, "docId").slice(0, 40)); // audit 1214 รอบ 2 (A) ▸ ตามฝั่งของเอกสาร ◂ · S2-A (R4 ต่ำ 2) ▸ ตัดสินการอนุมัติ = สิทธิ์อนุมัติ (เท่า REST) ไม่ใช่แค่ดู ◂
   const decision = str(f, "decision") === "REJECT" ? "REJECT" : "APPROVE";
   const r = await decideApproval({ tenantId, systemId }, str(f, "docId").slice(0, 40), { userId }, decision, str(f, "note") || null);
   revalidatePath(back);
@@ -220,7 +220,7 @@ export async function issueGoodsReceiptAction(f: FormData): Promise<void> {
   const systemId = str(f, "systemId").slice(0, 40);
   const back = backOf(f, systemId);
   const { auth, tenantId, userId } = await loadAccountSystem(systemId);
-  assertAccountCan(auth, "account.expense.approve");
+  assertAccountCan(auth, "account.expense.issue"); // audit 1214 S2-A ▸ ออกใบรับสินค้า = expense.issue (เท่า REST · ช่องเดียวกันในตารางสิทธิ์) ◂
   const r = await issueGoodsReceipt({ tenantId, systemId }, str(f, "docId").slice(0, 40), { ack: { codes: f.getAll("ack").map(String), actorId: userId, actorType: "USER", via: "screen" }, actorId: userId });
   revalidatePath(back);
   if (!r.ok) go(back, false, r.reason === "LEGAL_ACK_REQUIRED" ? `ต้องติ๊กยืนยันก่อน: ${legalWarningsText(r.warnings ?? [])}` : r.reason);
@@ -233,6 +233,7 @@ export async function voidGoodsReceiptAction(f: FormData): Promise<void> {
   const back = backOf(f, systemId);
   const { auth, tenantId, userId } = await loadAccountSystem(systemId);
   assertAccountCan(auth, "account.doc.void");
+  assertAccountCan(auth, "account.expense.view"); // audit 1214 S2-A ▸ ใบรับสินค้าเป็นเอกสารฝั่งจ่าย (เท่า REST) ◂
   const r = await voidGoodsReceipt({ tenantId, systemId }, str(f, "docId").slice(0, 40), str(f, "reason"), userId);
   revalidatePath(back);
   go(back, r.ok, r.ok ? "ยกเลิกใบรับสินค้าแล้ว (ตัดของออกจากคลังและกลับรายการบัญชีแล้ว)" : r.reason);

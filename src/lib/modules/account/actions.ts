@@ -31,6 +31,7 @@ import {
   saveSettings,
   isVisibleDocType,
   ensurePublicTaxInvoiceLink,
+  revokePublicLink,
   CONFIGURABLE_DOC_TYPES,
   ORG_PREFIXES,
   type LineInput,
@@ -772,7 +773,7 @@ export async function ensurePublicLinkAction(formData: FormData) {
   const docType = str(formData, "docType");
   const id = str(formData, "id");
   const { auth, tenantId, userId } = await loadAccountSystem(systemId);
-  assertAccountCan(auth, "account.doc.issue");
+  assertAccountCan(auth, "account.doc.public_link"); // audit 1214 S2-A ▸ ตารางสิทธิ์: ลิงก์สาธารณะ = doc.public_link (ช่อง "สร้าง" ของรายรับ) เท่า REST ◂
   const res = await ensurePublicTaxInvoiceLink(tenantId, systemId, id);
   const path = accountDocHrefFor(systemId, docType, id); // UR8: ตัวสร้างลิงก์เอกสารกลาง
   if (!res.ok) redirect(`${path}?err=${encodeURIComponent(res.reason)}`);
@@ -788,11 +789,24 @@ export async function getOrCreatePublicLinkAction(
   docId: string,
 ): Promise<{ ok: true; token: string } | { ok: false; reason: string }> {
   const { auth, tenantId, userId } = await loadAccountSystem(systemId);
-  assertAccountCan(auth, "account.doc.issue");
+  assertAccountCan(auth, "account.doc.public_link"); // audit 1214 S2-A ▸ ตารางสิทธิ์: ลิงก์สาธารณะ = doc.public_link (ช่อง "สร้าง" ของรายรับ) เท่า REST ◂
   const res = await ensurePublicTaxInvoiceLink(tenantId, systemId, docId);
   if (res.ok) {
     await writeAudit({ tenantId, actorId: userId, action: "account.doc.public_link", targetType: "AccountDocument", targetId: docId });
   }
+  return res;
+}
+
+/** audit 1214 S2-A (R2 ต่ำ) — เพิกถอนลิงก์สาธารณะของเอกสาร (ลิงก์ที่ส่งไปแล้วเปิดไม่ได้) · rotate = ออกลิงก์ใหม่แทน */
+export async function revokePublicLinkAction(
+  systemId: string,
+  docId: string,
+  rotate = false,
+): Promise<{ ok: true; token: string | null } | { ok: false; reason: string }> {
+  const { auth, tenantId, userId } = await loadAccountSystem(systemId);
+  assertAccountCan(auth, "account.doc.public_link");
+  const res = await revokePublicLink(tenantId, systemId, docId, { rotate });
+  if (res.ok) await writeAudit({ tenantId, actorId: userId, action: "account.doc.public_link.revoke", targetType: "AccountDocument", targetId: docId, after: { rotate } });
   return res;
 }
 

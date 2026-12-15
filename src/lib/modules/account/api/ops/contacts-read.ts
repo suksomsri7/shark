@@ -75,6 +75,8 @@ const contactsList = defineOp({
       ctx,
       { q: input.q, group, legalType: input.legalType, page: input.page, pageSize: input.pageSize },
       sidebar,
+      undefined,
+      { revenue: actorCan(actor, "account.doc.view"), expense: actorCan(actor, "account.expense.view") }, // audit 1214 S2-A ▸ ยอดค้าง/เอกสารล่าสุดตามฝั่งที่ดูได้ ◂
     );
     return paged(result.rows.map(contactRow), pageInfoOf(result), {
       summary: {

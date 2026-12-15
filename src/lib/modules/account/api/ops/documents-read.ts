@@ -405,7 +405,7 @@ const dashboardGet = defineOp({
   kind: "read",
   action: "account.doc.view",
   rate: "report",
-  summary: "Everything the accounting home screen shows in one call: KPI, receivable and payable, cash, categories, pending work and recent documents. Same visibility as the home screen: cash (kpi.cashTotalSatang, cash) needs account.finance.manage and ledger income/expense (income, expense, topExpenseCategories) needs account.report.view - without them those keys are left out and `hidden` lists what was left out.",
+  summary: "Everything the accounting home screen shows in one call: KPI, receivable and payable, cash, categories, pending work and recent documents. Same visibility as the home screen: cash (kpi.cashTotalSatang, cash) needs account.finance.manage or account.report.view and ledger income/expense (income, expense, topExpenseCategories) needs account.report.view - without them those keys are left out and `hidden` lists what was left out.",
   label: "แดชบอร์ดหน้าหลัก",
   tool: { name: "account_dashboard", hint: "Start here for open questions like \"how is the shop doing\" or \"how much do customers still owe me\"." },
   input: dashboardInput,

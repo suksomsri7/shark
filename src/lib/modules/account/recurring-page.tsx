@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import type { AccountDocType } from "@prisma/client";
-import { requireAccountPage, requireAccountPageAnySide } from "./guard";
+import { requireAccountPageAnySide } from "./guard";
 import { accountCanDoc } from "./access";
 import { legalUiOptionsAt } from "./legal-values";
 // 🔴 หน้านี้ **ไม่ import prisma** — ทุกการอ่าน DB ผ่านชั้น service/product (fitness F5)
@@ -257,7 +257,7 @@ export async function RecurringFormPage({
   fromDocId?: string;
   docTypeHint?: string;
 }) {
-  const { tenantId, auth } = await requireAccountPage(systemId, "account.doc.create");
+  const { tenantId, auth } = await requireAccountPageAnySide(systemId, "create"); // audit 1214 S2-A ◂
   const base = `/app/sys/${systemId}/account`;
 
   const rule = ruleId ? await getRecurringRule(tenantId, systemId, ruleId) : null;

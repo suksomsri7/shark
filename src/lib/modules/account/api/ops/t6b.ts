@@ -121,7 +121,7 @@ const remindersGet = defineOp({
   method: "GET",
   path: "/reminders/settings",
   kind: "read",
-  action: "account.doc.view",
+  action: "account.settings.manage", // audit 1214 S2-A (ความเท่ากัน) ▸ ค่าตั้งของร้าน = ช่อง "ตั้งค่า" ของตารางสิทธิ์ (เท่าหน้าตั้งค่า) ◂
   summary: "Automatic payment reminder rules of the book (off by default): days relative to the due date, maximum automatic reminders per document, quiet hours (Thai time), channel, and the four message templates (TH/EN x document/reminder).",
   label: "ค่าตั้งเตือนชำระอัตโนมัติ",
   tool: { name: "account_reminder_settings", skill: "account_sending", hint: "Use for 'do we remind customers automatically'." },
@@ -271,7 +271,7 @@ const acceptOp = defineOp({
   input: z.object({}).strict(),
   test: "T63-W3",
   async handler({ actor, params }) {
-    const r = await acceptProposal(ctxOf(actor), params.id ?? "", actorRefId(actor));
+    const r = await acceptProposal(ctxOf(actor), params.id ?? "", actorRefId(actor), (a) => actorCan(actor, a)); // audit 1214 S2-A (R3 กลาง 8) ◂
     if (!r.ok) throw failed(r.reason);
     return r;
   },
@@ -506,6 +506,8 @@ const closingPack = defineOp({
   test: "T64-R4",
   async handler({ actor, params }) {
     if (!KEY.test(params.key ?? "")) throw failed("รูปแบบงวดไม่ถูกต้อง");
+    // audit 1214 S2-A (R2 กลาง 20) ▸ ชุดปิดบัญชีมีร่าง ภ.พ.30 + รายงานภาษีซื้อ ⇒ ต้องดูภาษีได้ด้วย (เท่าหน้าจอ) ◂
+    if (!actorCan(actor, "account.tax.view")) throw new ApiError(403, "scope_missing", actor.denyMessageTh ?? "ไม่มีสิทธิ์ทำรายการนี้", "The closing pack contains the VAT return draft: the caller also needs account.tax.view.", "ต้องการสิทธิ์ account.tax.view");
     const p = await buildClosingPack(ctxOf(actor), params.key!);
     return { filename: p.filename, files: p.files, bytes: p.zip.length, zipBase64: p.zip.toString("base64") };
   },

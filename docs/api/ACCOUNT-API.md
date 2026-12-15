@@ -1,7 +1,7 @@
 # Lekaa Accounting API
 
 Machine readable contract: `/api/v1/account/openapi.json` (OpenAPI 3.1.0, no API key needed).
-Base URL: `https://shark.in.th/api/v1/account` - contract version 1.0.0 - 360 operations.
+Base URL: `https://shark.in.th/api/v1/account` - contract version 1.0.0 - 361 operations.
 Generated from the operation registry by `scripts/gen-account-api-docs.mts`. Do not edit by hand: run the script.
 
 ## Who this is for
@@ -110,7 +110,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/account/approval/pending" \
 
 #### `approval.settings`
 
-**GET /approval/settings** - Multi-step approval workflow of the book (off by default): rules per document type with a minimum amount (satang) and 1-5 approval steps by accounting role or user. A shop rule, not a legal requirement. · scope: `account.report.view` · read · AI tool: `account_approval_settings`
+**GET /approval/settings** - Multi-step approval workflow of the book (off by default): rules per document type with a minimum amount (satang) and 1-5 approval steps by accounting role or user. A shop rule, not a legal requirement. · scope: `account.settings.manage` · read · AI tool: `account_approval_settings`
 
 No query parameters.
 
@@ -519,7 +519,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/account/dashboard/series" \
 
 #### `dashboard.get`
 
-**GET /dashboard** - Everything the accounting home screen shows in one call: KPI, receivable and payable, cash, categories, pending work and recent documents. Same visibility as the home screen: cash (kpi.cashTotalSatang, cash) needs account.finance.manage and ledger income/expense (income, expense, topExpenseCategories) needs account.report.view - without them those keys are left out and `hidden` lists what was left out. · scope: `account.doc.view` · read · AI tool: `account_dashboard`
+**GET /dashboard** - Everything the accounting home screen shows in one call: KPI, receivable and payable, cash, categories, pending work and recent documents. Same visibility as the home screen: cash (kpi.cashTotalSatang, cash) needs account.finance.manage or account.report.view and ledger income/expense (income, expense, topExpenseCategories) needs account.report.view - without them those keys are left out and `hidden` lists what was left out. · scope: `account.doc.view` · read · AI tool: `account_dashboard`
 
 | Query | Type | Required | Rules |
 | --- | --- | --- | --- |
@@ -808,7 +808,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/account/etax/files/123" \
 
 #### `etax.settings`
 
-**GET /etax/settings** - e-Tax Invoice by Time Stamp settings of this book (no service provider): on/off, send automatically on issue, the sender address the shop registered with the Revenue Department, the time-stamp system address in cc, subject date format, the shop's own declaration that it is listed, the transport the system would use (CAPTURE outside production = nothing is really sent), and the legal value rows of the scheme with source, tag and check date. Also the disabled provider extension point (e-Tax Invoice signed with a digital certificate through a service provider). · scope: `account.doc.view` · read · AI tool: `account_etax_settings`
+**GET /etax/settings** - e-Tax Invoice by Time Stamp settings of this book (no service provider): on/off, send automatically on issue, the sender address the shop registered with the Revenue Department, the time-stamp system address in cc, subject date format, the shop's own declaration that it is listed, the transport the system would use (CAPTURE outside production = nothing is really sent), and the legal value rows of the scheme with source, tag and check date. Also the disabled provider extension point (e-Tax Invoice signed with a digital certificate through a service provider). · scope: `account.settings.manage` · read · AI tool: `account_etax_settings`
 
 No query parameters.
 
@@ -956,7 +956,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/account/fx/settings" \
 
 #### `goods-receipts.settings`
 
-**GET /goods-receipts/settings** - Over-receipt tolerance and invoice price tolerance (%) of the 3-way match warnings (0 = warn on any difference). · scope: `account.report.view` · read · AI tool: `account_gr_settings`
+**GET /goods-receipts/settings** - Over-receipt tolerance and invoice price tolerance (%) of the 3-way match warnings (0 = warn on any difference). · scope: `account.settings.manage` · read · AI tool: `account_gr_settings`
 
 No query parameters.
 
@@ -1193,7 +1193,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/account/overview?side=revenue" \
 
 #### `payment-files.content`
 
-**GET /payment-files/{id}/content** - The saved file text of a payment-list file (exactly as created, with its sha256) for download. · scope: `account.expense.view` · read
+**GET /payment-files/{id}/content** - The saved file text of a payment-list file (exactly as created, with its sha256) for download. · scope: `account.payment.record` · read
 
 Path parameters: `id` (required).
 
@@ -1206,7 +1206,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/account/payment-files/123/content" \
 
 #### `payment-files.preview`
 
-**POST /payment-files/preview** - Preview a payment-list file (the shop's own format) without saving: per bill the outstanding amount, expected withholding tax (same default as the payment panel), transfer amount = outstanding - WHT, payee bank details and what is missing, bills already in another active file, the batch total and count, validation errors, and the file text. Nothing is sent to any bank. · scope: `account.expense.view` · read · AI tool: `account_preview_payment_file`
+**POST /payment-files/preview** - Preview a payment-list file (the shop's own format) without saving: per bill the outstanding amount, expected withholding tax (same default as the payment panel), transfer amount = outstanding - WHT, payee bank details and what is missing, bills already in another active file, the batch total and count, validation errors, and the file text. Nothing is sent to any bank. · scope: `account.payment.record` · read · AI tool: `account_preview_payment_file`
 
 | Field | Type | Required | Rules |
 | --- | --- | --- | --- |
@@ -1224,7 +1224,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/account/payment-files/preview" \
 
 #### `payment-files.templates`
 
-**GET /payment-files/templates** - Payment-list file templates of the shop (delimited or fixed-width columns, header/trailer rows) and the debit account placed in the header. Templates are defined by the shop; none is a bank's verified format. · scope: `account.expense.view` · read
+**GET /payment-files/templates** - Payment-list file templates of the shop (delimited or fixed-width columns, header/trailer rows) and the debit account placed in the header. Templates are defined by the shop; none is a bank's verified format. · scope: `account.payment.record` · read
 
 No query parameters.
 
@@ -1235,7 +1235,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/account/payment-files/templates" \
 
 #### `payment-files.list`
 
-**GET /payment-files** - Payment-list files of the book with status: PREPARED (file made), SENT (the user marked it as given to the bank), PAID (every bill's payment is recorded and matched to the bank statement), VOIDED. Pass id for one file with its rows. · scope: `account.expense.view` · read · AI tool: `account_payment_files`
+**GET /payment-files** - Payment-list files of the book with status: PREPARED (file made), SENT (the user marked it as given to the bank), PAID (every bill's payment is recorded and matched to the bank statement), VOIDED. Pass id for one file with its rows. · scope: `account.payment.record` · read · AI tool: `account_payment_files`
 
 | Query | Type | Required | Rules |
 | --- | --- | --- | --- |
@@ -1572,7 +1572,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/account/recurring" \
 
 #### `reminders.settings`
 
-**GET /reminders/settings** - Automatic payment reminder rules of the book (off by default): days relative to the due date, maximum automatic reminders per document, quiet hours (Thai time), channel, and the four message templates (TH/EN x document/reminder). · scope: `account.doc.view` · read · AI tool: `account_reminder_settings`
+**GET /reminders/settings** - Automatic payment reminder rules of the book (off by default): days relative to the due date, maximum automatic reminders per document, quiet hours (Thai time), channel, and the four message templates (TH/EN x document/reminder). · scope: `account.settings.manage` · read · AI tool: `account_reminder_settings`
 
 No query parameters.
 
@@ -3296,6 +3296,24 @@ curl -sS -X PUT "https://shark.in.th/api/v1/account/documents/123/print-template
   -d '{}'
 ```
 
+#### `documents.public-link.revoke`
+
+**POST /documents/{id}/public-link/revoke** - Revoke the public link of one document so links already sent stop working. With rotate=true a new link is issued and returned. · scope: `account.doc.public_link` · write
+
+Path parameters: `id` (required).
+
+| Field | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `rotate` | boolean | no | Issue a new link right away (the old one stops working). |
+
+```bash
+curl -sS -X POST "https://shark.in.th/api/v1/account/documents/123/public-link/revoke" \
+  -H "Authorization: Bearer $SHARK_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{}'
+```
+
 #### `documents.public-link`
 
 **POST /documents/{id}/public-link** - Create (or reuse) the public link where the customer can see the document and ask for a tax invoice. · scope: `account.doc.public_link` · write · AI tool: `account_create_payment_link`
@@ -3372,7 +3390,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/account/documents/123/release-vat" 
 
 #### `documents.remind`
 
-**POST /documents/{id}/remind** - Email the contact a payment reminder for this document, with a link to it. · scope: `account.doc.view` · write · AI tool: `account_email_document`
+**POST /documents/{id}/remind** - Email the contact a payment reminder for this document, with a link to it. · scope: `account.payment.record` · write · AI tool: `account_email_document`
 
 Path parameters: `id` (required).
 
@@ -4815,7 +4833,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/account/reconcile/123/confirm" \
 
 #### `reconcile.reopen`
 
-**POST /reconcile/{period}/reopen** - Reopen a month that was already confirmed, so its lines can be matched or fixed again. · scope: `account.reconcile` · write · AI tool: `account_reopen_reconciliation`
+**POST /reconcile/{period}/reopen** - Reopen a month that was already confirmed, so its lines can be matched or fixed again. · scope: `account.period.reopen` · write · AI tool: `account_reopen_reconciliation`
 
 Path parameters: `period` (required).
 
@@ -5643,7 +5661,7 @@ Path parameters: `id` (required).
 
 | Field | Type | Required | Rules |
 | --- | --- | --- | --- |
-| `events` | array of string | no | Replace the subscribed events. Empty array means every event. |
+| `events` | array of string | no | Replace the subscribed events. Account events only (account.*), at least one. |
 | `active` | boolean | no | - |
 
 ```bash
@@ -5661,7 +5679,7 @@ curl -sS -X PATCH "https://shark.in.th/api/v1/account/webhooks/123" \
 | Field | Type | Required | Rules |
 | --- | --- | --- | --- |
 | `url` | string | yes | Destination URL. Must start with http:// or https://. · max length 500 |
-| `events` | array of string | no | Event types to receive. Must each be one of the values in GET /help/glossary's webhook list. Empty means every event. |
+| `events` | array of string | no | Event types to receive. Must each be one of the values in GET /help/glossary's webhook list. Account events only (account.*), at least one. |
 
 ```bash
 curl -sS -X POST "https://shark.in.th/api/v1/account/webhooks" \
@@ -5891,7 +5909,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/account/danger-echo" \
 
 #### `documents.forfeit-deposit`
 
-**POST /documents/{id}/forfeit-deposit** - Keep a fully received sales deposit as damages (customer cancelled). The part not yet deducted moves from the deposit liability to other income. Book setting `depositForfeit`: KEEP_VAT (default) issues no credit note and output VAT stays; CREDIT_NOTE issues a credit note citing the deposit's tax invoice. Returns the unsettled-rule warning DEPOSIT_FORFEIT_VAT (no acknowledgement needed). · scope: `account.doc.void` · danger · AI tool: `account_forfeit_deposit`
+**POST /documents/{id}/forfeit-deposit** - Keep a fully received sales deposit as damages (customer cancelled). The part not yet deducted moves from the deposit liability to other income. Book setting `depositForfeit`: KEEP_VAT (default) issues no credit note and output VAT stays; CREDIT_NOTE issues a credit note citing the deposit's tax invoice. Returns the unsettled-rule warning DEPOSIT_FORFEIT_VAT (no acknowledgement needed). · scope: `account.payment.void` · danger · AI tool: `account_forfeit_deposit`
 
 Path parameters: `id` (required).
 
@@ -5912,7 +5930,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/account/documents/123/forfeit-depos
 
 #### `documents.refund-deposit`
 
-**POST /documents/{id}/refund-deposit** - Give a paid deposit back. A sales deposit that already has its tax invoice keeps the deposit receipt and the tax invoice and issues a credit note citing that tax invoice (reason CN_DEPOSIT_REFUND), dated `date`; only the part not yet deducted in an invoice is refunded. Any other deposit (no tax invoice, purchase deposit) is voided and its ledger entry reversed. · scope: `account.doc.void` · danger · AI tool: `account_refund_deposit`
+**POST /documents/{id}/refund-deposit** - Give a paid deposit back. A sales deposit that already has its tax invoice keeps the deposit receipt and the tax invoice and issues a credit note citing that tax invoice (reason CN_DEPOSIT_REFUND), dated `date`; only the part not yet deducted in an invoice is refunded. Any other deposit (no tax invoice, purchase deposit) is voided and its ledger entry reversed. · scope: `account.payment.void` · danger · AI tool: `account_refund_deposit`
 
 Path parameters: `id` (required).
 
@@ -6142,7 +6160,7 @@ Read tools run straight away. Write and danger tools never run by themselves: th
 | `account_add_opening_stock` | `account_stock` | `products.add-opening-lot` | write | `account.product.manage` |
 | `account_add_review_note` | `account_accountant` | `review.add` | write | `account.journal.view` |
 | `account_apply_deposits` | `account_payments` | `documents.set-deposits` | write | `account.doc.create` |
-| `account_approval_settings` | `account_advanced` | `approval.settings` | read | `account.report.view` |
+| `account_approval_settings` | `account_advanced` | `approval.settings` | read | `account.settings.manage` |
 | `account_approve_document` | `account_documents` | `documents.approve` | write | `account.doc.approve` |
 | `account_approve_journal` | `account_ledger` | `journal.approve` | write | `account.journal.adjust` |
 | `account_approve_stock_document` | `account_stock` | `stock-documents.approve` | write | `account.product.manage` |
@@ -6216,12 +6234,12 @@ Read tools run straight away. Write and danger tools never run by themselves: th
 | `account_document_send_status` | `account_sending` | `documents.send-status` | read | `account.doc.view` |
 | `account_document_settings` | `account_settings` | `settings.documents` | read | `account.settings.manage` |
 | `account_dorm_deposit_check` | `account_tax` | `dorm.deposit-check` | read | `account.report.view` |
-| `account_email_document` | `account_documents` | `documents.remind` | write | `account.doc.view` |
+| `account_email_document` | `account_documents` | `documents.remind` | write | `account.payment.record` |
 | `account_email_report` | `account_close` | `reports.email` | write | `account.report.view` |
 | `account_equity_statement` | `account_close` | `reports.equity` | read | `account.report.view` |
 | `account_etax_record_stamped` | `account_vat` | `etax.stamped` | write | `account.doc.issue` |
 | `account_etax_send` | `account_vat` | `etax.send` | write | `account.doc.issue` |
-| `account_etax_settings` | `account_vat` | `etax.settings` | read | `account.doc.view` |
+| `account_etax_settings` | `account_vat` | `etax.settings` | read | `account.settings.manage` |
 | `account_etax_status` | `account_vat` | `etax.document` | read | `account.doc.view` |
 | `account_file_vat_additional` | `account_vat` | `periods.vat-additional` | write | `account.period.close` |
 | `account_file_vat_return` | `account_vat` | `periods.vat-filed` | write | `account.period.close` |
@@ -6230,7 +6248,7 @@ Read tools run straight away. Write and danger tools never run by themselves: th
 | `account_finance_overview` | `account_money` | `finance.overview` | read | `account.finance.manage` |
 | `account_finance_statement` | `account_money` | `finance-accounts.statement` | read | `account.finance.manage` |
 | `account_flag_journal` | `account_ledger` | `journal.flag` | write | `account.journal.adjust` |
-| `account_forfeit_deposit` | `account_payments` | `documents.forfeit-deposit` | danger | `account.doc.void` |
+| `account_forfeit_deposit` | `account_payments` | `documents.forfeit-deposit` | danger | `account.payment.void` |
 | `account_fx_open_items` | `account_advanced` | `fx.open-items` | read | `account.report.view` |
 | `account_fx_revalue` | `account_advanced` | `fx.revaluation` | write | `account.journal.adjust` |
 | `account_fx_settings` | `account_advanced` | `fx.settings` | read | `account.report.view` |
@@ -6244,7 +6262,7 @@ Read tools run straight away. Write and danger tools never run by themselves: th
 | `account_get_wht_cert` | `account_wht` | `wht.cert` | read | `account.tax.view` |
 | `account_goods_receipt_to_purchase` | `account_approvals` | `goods-receipts.to-purchase` | write | `account.expense.create` |
 | `account_goods_report` | `account_stock` | `stock.goods-report` | read | `account.report.view` |
-| `account_gr_settings` | `account_advanced` | `goods-receipts.settings` | read | `account.report.view` |
+| `account_gr_settings` | `account_advanced` | `goods-receipts.settings` | read | `account.settings.manage` |
 | `account_group_payment_candidates` | `account_payments` | `documents.group-candidates` | read | `account.doc.view` |
 | `account_import_bank_statement` | `account_reconcile` | `reconcile.import-statement` | write | `account.reconcile` |
 | `account_import_csv` | `account_records` | `import.run` | write | `account.import` |
@@ -6283,7 +6301,7 @@ Read tools run straight away. Write and danger tools never run by themselves: th
 | `account_parked_vat` | `account_vat` | `reports.parked-vat` | read | `account.tax.view` |
 | `account_parse_quick_create` | `account_documents` | `documents.parse` | read | `account.doc.view` |
 | `account_pause_recurring` | `account_records` | `recurring.set-active` | write | `account.doc.create` |
-| `account_payment_files` | `account_payments` | `payment-files.list` | read | `account.expense.view` |
+| `account_payment_files` | `account_payments` | `payment-files.list` | read | `account.payment.record` |
 | `account_pending_approvals` | `account_approvals` | `approval.pending` | read | `account.doc.view` |
 | `account_pending_input_vat` | `account_vat` | `reports.pending-input-vat` | read | `account.tax.view` |
 | `account_period_checklist` | `account_close` | `periods.checklist` | read | `account.period.close` |
@@ -6304,7 +6322,7 @@ Read tools run straight away. Write and danger tools never run by themselves: th
 | `account_prepare_payment_file` | `account_payments` | `payment-files.prepare` | write | `account.payment.record` |
 | `account_preview_document_message` | `account_sending` | `documents.send-preview` | read | `account.doc.view` |
 | `account_preview_marketplace_file` | `account_marketplace` | `marketplace.preview` | read | `account.import` |
-| `account_preview_payment_file` | `account_payments` | `payment-files.preview` | read | `account.expense.view` |
+| `account_preview_payment_file` | `account_payments` | `payment-files.preview` | read | `account.payment.record` |
 | `account_print_templates` | `account_advanced` | `print.templates` | read | `account.doc.view` |
 | `account_product_bundle` | `account_stock` | `products.bundle` | read | `account.doc.view` |
 | `account_product_movements` | `account_stock` | `products.movements` | read | `account.doc.view` |
@@ -6318,15 +6336,15 @@ Read tools run straight away. Write and danger tools never run by themselves: th
 | `account_record_payment` | `account_payments` | `payments.record` | write | `account.payment.record` |
 | `account_recover_bad_debt` | `account_tax` | `bad-debt.recover` | write | `account.payment.record` |
 | `account_recurring_runs` | `account_records` | `recurring.runs` | read | `account.doc.view` |
-| `account_refund_deposit` | `account_payments` | `documents.refund-deposit` | danger | `account.doc.void` |
+| `account_refund_deposit` | `account_payments` | `documents.refund-deposit` | danger | `account.payment.void` |
 | `account_register_asset` | `account_ledger` | `assets.register` | write | `account.asset.register` |
 | `account_reject_document` | `account_documents` | `documents.reject` | write | `account.doc.approve` |
 | `account_release_parked_vat` | `account_vat` | `documents.release-vat` | write | `account.doc.issue` |
-| `account_reminder_settings` | `account_sending` | `reminders.settings` | read | `account.doc.view` |
+| `account_reminder_settings` | `account_sending` | `reminders.settings` | read | `account.settings.manage` |
 | `account_remove_bank_alias` | `account_reconcile` | `reconcile.aliases.remove` | write | `account.reconcile` |
 | `account_remove_document_file` | `account_documents` | `documents.delete-attachment` | write | `account.doc.create` |
 | `account_reopen_period` | `account_close` | `periods.reopen` | danger | `account.period.reopen` |
-| `account_reopen_reconciliation` | `account_reconcile` | `reconcile.reopen` | write | `account.reconcile` |
+| `account_reopen_reconciliation` | `account_reconcile` | `reconcile.reopen` | write | `account.period.reopen` |
 | `account_replace_tax_invoice` | `account_documents` | `documents.replace-tax-invoice` | write | `account.doc.issue` |
 | `account_report` | `account` | `reports.profit-loss` | read | `account.report.view` |
 | `account_resolve_review_note` | `account_accountant` | `review.resolve` | write | `account.journal.view` |

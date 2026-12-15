@@ -9,7 +9,7 @@
 
 import { revalidatePath } from "next/cache";
 import { loadAccountSystem } from "@/lib/modules/account/guard";
-import { assertAccountCan } from "@/lib/modules/account/access";
+import { accountCan, assertAccountCan } from "@/lib/modules/account/access";
 import {
   previewStatementImport,
   importStatement,
@@ -93,7 +93,7 @@ export async function autoMatchAction(systemId: string, statementId: string): Pr
 export async function acceptProposalAction(systemId: string, lineId: string): Promise<SimpleResult> {
   const { auth, tenantId, userId } = await loadAccountSystem(systemId);
   assertAccountCan(auth, "account.reconcile");
-  const res = await acceptProposal({ tenantId, systemId }, lineId, userId);
+  const res = await acceptProposal({ tenantId, systemId }, lineId, userId, (a) => accountCan(auth, a)); // audit 1214 S2-A (R3 กลาง 8) ◂
   revalidate(systemId);
   return res.ok ? { ok: true } : res;
 }

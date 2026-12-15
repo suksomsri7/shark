@@ -4,7 +4,7 @@ import { docSideAction } from "../../doc-side"; // audit 1214 รอบ 2 (A) �
 import { z } from "zod";
 import { defineOp, type ApiOp } from "../op";
 import { ApiError, legalAckApiError } from "../respond";
-import { actorAuditId, actorAuditType, actorCan, actorRefId } from "../actor";
+import { actorAuditId, actorAuditType, actorCan, actorHumanId, actorRefId } from "../actor";
 import { accountNow } from "../../clock";
 import { LEGAL_WARNING_CODES } from "@/lib/core/settings/legal/warnings";
 import { resolveBookSettings, setSettings } from "@/lib/core/settings";
@@ -220,7 +220,9 @@ const printImages = defineOp({
   test: "T66-W3",
   async handler({ actor, input }) {
     const file = input.dataBase64 ? { data: new Uint8Array(Buffer.from(input.dataBase64, "base64")), contentType: input.contentType ?? "image/png", filename: `${input.kind}.${input.contentType === "image/jpeg" ? "jpg" : "png"}` } : null;
-    const r = await saveSignatureImage(ctxOf(actor), input.kind, file, actor.userId ?? null);
+    // audit 1214 S2-A (R2 ต่ำ) ▸ ทางเดียวของ API ที่ตั้งรูปตราประทับ/ลายเซ็น (settings.update ปิดช่อง URL ไว้ — รับเฉพาะไฟล์ที่ตรวจไบต์จริง ไม่รับ URL ภายนอก) ·
+    //   ผู้ตั้ง = คนจริงเบื้องหลัง (ผู้ออกคีย์/ผู้ยืนยัน) ไม่ใช่ null ◂
+    const r = await saveSignatureImage(ctxOf(actor), input.kind, file, actorHumanId(actor));
     if (!r.ok) throw failed(r.reason);
     return { ok: true, set: !!r.url };
   },
@@ -240,7 +242,7 @@ const approvalGet = defineOp({
   method: "GET",
   path: "/approval/settings",
   kind: "read",
-  action: "account.report.view",
+  action: "account.settings.manage", // audit 1214 S2-A (ความเท่ากัน) ▸ ค่าตั้งของร้าน = ช่อง "ตั้งค่า" ของตารางสิทธิ์ (เท่าหน้าตั้งค่า) ◂
   summary: "Multi-step approval workflow of the book (off by default): rules per document type with a minimum amount (satang) and 1-5 approval steps by accounting role or user. A shop rule, not a legal requirement.",
   label: "สายอนุมัติหลายขั้น",
   tool: { name: "account_approval_settings", skill: "account_advanced", hint: "Use for 'who must approve purchase orders over X'." },
@@ -515,7 +517,7 @@ const grSettingsGet = defineOp({
   method: "GET",
   path: "/goods-receipts/settings",
   kind: "read",
-  action: "account.report.view",
+  action: "account.settings.manage", // audit 1214 S2-A (ความเท่ากัน) ▸ ค่าตั้งของร้าน = ช่อง "ตั้งค่า" ของตารางสิทธิ์ (เท่าหน้าตั้งค่า) ◂
   summary: "Over-receipt tolerance and invoice price tolerance (%) of the 3-way match warnings (0 = warn on any difference).",
   label: "ค่าตั้งการรับสินค้า",
   tool: { name: "account_gr_settings", skill: "account_advanced", hint: "Use before explaining a 3-way match warning." },

@@ -8,6 +8,10 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   const { id } = await params;
   const back = new URL(`/app/sys/${id}/account/settings/advanced`, req.url);
   back.searchParams.set("s", "templates");
+  // audit 1214 S2-A (R2 ต่ำ) ▸ ฟอร์มนี้ส่งจากหน้าของเราเท่านั้น — Origin ต่างโดเมน = ปฏิเสธ (กัน CSRF ผ่านฟอร์ม multipart ข้ามเว็บ) ◂
+  const origin = req.headers.get("origin");
+  const host = req.headers.get("x-forwarded-host") ?? req.headers.get("host");
+  if (origin && host && new URL(origin).host !== host) return new Response("forbidden", { status: 403 });
   const { auth, tenantId, systemId, userId } = await loadAccountSystem(id);
   assertAccountCan(auth, "account.settings.manage");
   const f = await req.formData();

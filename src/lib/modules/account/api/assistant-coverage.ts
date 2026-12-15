@@ -28,6 +28,8 @@ export const NOT_EXPOSED_REASON_TH = {
   binary_pack: "ชุดปิดบัญชีเป็นไฟล์ ZIP (ไบต์) — คนดาวน์โหลดจากหน้าพื้นที่นักบัญชี · สถานะการปิดงวดดูด้วย account_period_signoffs / account_month_close_status", // ACC T6.4 (เลน 2) ◂
   // ACC T6.10 ▸ ไฟล์รายการโอน (รูปแบบที่ร้านตั้งเอง) ◂
   bank_layout: "ผังไฟล์ของธนาคาร (คอลัมน์ · ความกว้าง · แถวหัว/ท้าย) ร้านตั้งเองบนจอจากคู่มือของธนาคาร — เลขาไม่เดารูปแบบไฟล์ธนาคาร",
+  // audit 1214 S2-A ▸ เพิกถอนลิงก์สาธารณะ = งานกู้สถานการณ์ (ลิงก์หลุด) ที่คนทำเองบนจอ/ผ่าน API ◂
+  link_revoke: "เพิกถอนลิงก์สาธารณะของเอกสาร (ลิงก์ที่ส่งให้ลูกค้าแล้วหลุด) — คนกดเองที่เมนูส่งของหน้าเอกสาร",
   file_download: "ดาวน์โหลดเนื้อไฟล์รายการโอนที่สร้างแล้ว (คนเอาไปอัปโหลดที่ธนาคารเอง) — เลขาดูรายการ/ยอดได้จาก account_payment_files",
 } as const;
 export type NotExposedReason = keyof typeof NOT_EXPOSED_REASON_TH;
@@ -75,6 +77,7 @@ export const ACCOUNT_OPS_NOT_EXPOSED: Readonly<Record<string, NotExposedReason>>
   "api-keys.list": "credentials",
   "webhooks.list": "developer",
   "webhooks.create": "developer",
+  "documents.public-link.revoke": "link_revoke",
   "webhooks.update": "developer",
   "webhooks.delete": "developer",
   "webhooks.test": "developer",

@@ -3,7 +3,7 @@
 import { z } from "zod";
 import { defineOp, type ApiOp } from "../op";
 import { ApiError, legalAckApiError } from "../respond";
-import { actorRefId } from "../actor";
+import { actorCan, actorRefId } from "../actor";
 import { accountNow } from "../../clock";
 import { csvRow } from "@/lib/core/csv";
 import { LEGAL_WARNING_CODES } from "@/lib/core/settings/legal/warnings";
@@ -101,12 +101,13 @@ const payfileTemplatesGet = defineOp({
   method: "GET",
   path: "/payment-files/templates",
   kind: "read",
-  action: "account.expense.view",
+  action: "account.payment.record", // audit 1214 S2-A (R2 กลาง 7) ▸ เลขบัญชีธนาคารผู้ขาย = เท่าหน้าไฟล์รายการโอน (payment.record + expense.view) ◂
   summary: "Payment-list file templates of the shop (delimited or fixed-width columns, header/trailer rows) and the debit account placed in the header. Templates are defined by the shop; none is a bank's verified format.",
   label: "แม่แบบไฟล์รายการโอน",
   input: z.object({}).strict(),
   test: "T610-R1",
   async handler({ actor }) {
+    if (!actorCan(actor, "account.expense.view")) throw new ApiError(403, "scope_missing", actor.denyMessageTh ?? "ไม่มีสิทธิ์ทำรายการนี้", "Payment files list vendor payments: the caller also needs account.expense.view.", "ต้องการสิทธิ์ account.expense.view"); // audit 1214 S2-A (R2 กลาง 7) ◂
     return { ...(await loadPayfileSettings(ctxOf(actor))), bankFormatVerified: false };
   },
 });
@@ -151,13 +152,14 @@ const payfilePreview = defineOp({
   method: "POST",
   path: "/payment-files/preview",
   kind: "read",
-  action: "account.expense.view",
+  action: "account.payment.record", // audit 1214 S2-A (R2 กลาง 7) ▸ เลขบัญชีธนาคารผู้ขาย = เท่าหน้าไฟล์รายการโอน (payment.record + expense.view) ◂
   summary: "Preview a payment-list file (the shop's own format) without saving: per bill the outstanding amount, expected withholding tax (same default as the payment panel), transfer amount = outstanding - WHT, payee bank details and what is missing, bills already in another active file, the batch total and count, validation errors, and the file text. Nothing is sent to any bank.",
   label: "ตัวอย่างไฟล์รายการโอน",
   tool: { name: "account_preview_payment_file", skill: "account_payments", hint: "Use first when the user wants a bulk transfer file for vendor bills or a combined payment. Say the format is the shop's own and must be checked with the bank." },
   input: z.object(payfileSource).strict(),
   test: "T610-R2",
   async handler({ actor, input }) {
+    if (!actorCan(actor, "account.expense.view")) throw new ApiError(403, "scope_missing", actor.denyMessageTh ?? "ไม่มีสิทธิ์ทำรายการนี้", "Payment files list vendor payments: the caller also needs account.expense.view.", "ต้องการสิทธิ์ account.expense.view"); // audit 1214 S2-A (R2 กลาง 7) ◂
     const r = await previewPayfile(ctxOf(actor), input);
     if (!r.ok) throw failed(r.reason);
     return r.preview;
@@ -190,13 +192,14 @@ const payfileList = defineOp({
   method: "GET",
   path: "/payment-files",
   kind: "read",
-  action: "account.expense.view",
+  action: "account.payment.record", // audit 1214 S2-A (R2 กลาง 7) ▸ เลขบัญชีธนาคารผู้ขาย = เท่าหน้าไฟล์รายการโอน (payment.record + expense.view) ◂
   summary: "Payment-list files of the book with status: PREPARED (file made), SENT (the user marked it as given to the bank), PAID (every bill's payment is recorded and matched to the bank statement), VOIDED. Pass id for one file with its rows.",
   label: "ไฟล์รายการโอน",
   tool: { name: "account_payment_files", skill: "account_payments", hint: "Use for 'which transfer files are not paid yet'." },
   input: z.object({ id: z.string().max(40).optional() }).strict(),
   test: "T610-R3",
   async handler({ actor, input }) {
+    if (!actorCan(actor, "account.expense.view")) throw new ApiError(403, "scope_missing", actor.denyMessageTh ?? "ไม่มีสิทธิ์ทำรายการนี้", "Payment files list vendor payments: the caller also needs account.expense.view.", "ต้องการสิทธิ์ account.expense.view"); // audit 1214 S2-A (R2 กลาง 7) ◂
     if (input.id) {
       const f = await getPayfile(ctxOf(actor), input.id);
       if (!f) throw notFound("ไฟล์รายการโอน");
@@ -211,12 +214,13 @@ const payfileDownload = defineOp({
   method: "GET",
   path: "/payment-files/{id}/content",
   kind: "read",
-  action: "account.expense.view",
+  action: "account.payment.record", // audit 1214 S2-A (R2 กลาง 7) ▸ เลขบัญชีธนาคารผู้ขาย = เท่าหน้าไฟล์รายการโอน (payment.record + expense.view) ◂
   summary: "The saved file text of a payment-list file (exactly as created, with its sha256) for download.",
   label: "ดาวน์โหลดไฟล์รายการโอน",
   input: z.object({}).strict(),
   test: "T610-R4",
   async handler({ actor, params }) {
+    if (!actorCan(actor, "account.expense.view")) throw new ApiError(403, "scope_missing", actor.denyMessageTh ?? "ไม่มีสิทธิ์ทำรายการนี้", "Payment files list vendor payments: the caller also needs account.expense.view.", "ต้องการสิทธิ์ account.expense.view"); // audit 1214 S2-A (R2 กลาง 7) ◂
     const f = await payfileContent(ctxOf(actor), params.id ?? "");
     if (!f) throw notFound("ไฟล์รายการโอน");
     return f;

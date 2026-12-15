@@ -61,6 +61,7 @@ import {
   createRecurringRule,
   deleteRecurringRule,
   ensurePublicTaxInvoiceLink,
+  revokePublicLink,
   findDocByRef,
   getContact,
   getDocRef,
@@ -83,10 +84,13 @@ import {
   replaceTaxInvoice,
   type RecurringRuleInput,
 } from "../../service";
-import { actorCan, actorDocSource, actorRefId, type ApiActor } from "../actor";
+import { actorCan, actorDocSource, actorHumanId, actorRefId, type ApiActor } from "../actor";
 import { vatRuleAt, vatRateLabel } from "../../legal-values";
 import { defineOp, type ApiOp } from "../op";
 import { ApiError, legalAckApiError } from "../respond";
+import { permissionValue, type MembershipCtx } from "@/lib/core/rbac";
+import { APPROVE_CAP_KEY } from "../../permissions-matrix";
+import { checkPersonCapForDoc, membershipCtxOfUser } from "../../approval-cap"; // audit 1214 S2-A (S4-M3) ◂
 import { actorAuditId, actorAuditType } from "@/lib/api/actor";
 import { LEGAL_WARNING_CODES, type LegalAckRequired } from "@/lib/core/settings/legal/warnings";
 import { ADJUST_NOTE_REASONS, INPUT_VAT_NONCLAIM_REASONS } from "@/lib/core/settings/legal/th-tax-2569";
@@ -451,12 +455,14 @@ const documentsCreate = defineOp({
       tags: input.tags ?? [],
       refType: input.refType ?? null,
       refId: input.refId ?? null,
-      createdById: null,
+      createdById: actorHumanId(actor), // audit 1214 S2-A (S4-M2) ▸ คนจริงเบื้องหลัง (ผู้ออกคีย์ / ผู้ยืนยันข้อเสนอ) — กติกาห้ามอนุมัติของตัวเองใช้ค่านี้ ◂
     };
 
     let id: string;
     if (isGroupDocType(type)) {
       // เอกสารกลุ่มไม่มีขั้น "ร่าง" — service ออกเลขให้ทันที (บรรทัด = ใบลูกที่เลือก)
+      // audit 1214 S2-A (ความเท่ากัน) ▸ สร้าง = ออกทันที ⇒ ต้องมีสิทธิ์ออกเอกสารฝั่งนั้นด้วย (เท่าหน้าจอ) ◂
+      assertActorDocSide(actor, "account.doc.issue", type);
       const res = await createGroupDoc(tenantId, systemId, {
         docType: type,
         contactId: input.contactId as string,
@@ -464,7 +470,7 @@ const documentsCreate = defineOp({
         dueDate: input.dueDate ?? null,
         note: input.note ?? null,
         childIds: input.childIds ?? [],
-        createdById: null,
+        createdById: actorHumanId(actor),
         source: actorDocSource(actor),
         tags: input.tags ?? [],
       });
@@ -576,6 +582,20 @@ const documentsDelete = defineOp({
 
 // ── 3. ออกเอกสาร / แปลง / ตอบรับ ───────────────────────────────────────────
 
+/** audit 1214 S2-A (S4-M3) — สิทธิ์ (เพดาน) ของคนจริงเบื้องหลังคำขอ: ผู้ยืนยันข้อเสนอ = Membership ของคนกด · คีย์ = Membership ของผู้ออกคีย์ · ไม่รู้ตัวคน = null */
+async function personCapMembership(actor: ApiActor): Promise<MembershipCtx | null> {
+  if (actor.kind === "user") return actor.membership;
+  if (actor.kind === "apikey") return membershipCtxOfUser(actor.tenantId, actor.createdById ?? null);
+  return null;
+}
+
+/** เกินเพดาน = 403 พร้อมข้อความไทยของด่านเดียวกับหน้าจอ (ยื่นเข้าสายอนุมัติให้คนที่เพดานสูงกว่าแล้ว) */
+async function assertPersonCap(actor: ApiActor, docId: string, m?: MembershipCtx | null): Promise<void> {
+  const cm = m === undefined ? await personCapMembership(actor) : m;
+  const r = await checkPersonCapForDoc({ tenantId: actor.tenantId, systemId: actor.systemId, docId, m: cm, userId: actorHumanId(actor) });
+  if (!r.ok) throw new ApiError(403, "forbidden", r.reason, "The amount is above the approval ceiling of the person behind this request.");
+}
+
 const documentsIssue = defineOp({
   id: "documents.issue",
   method: "POST",
@@ -598,6 +618,8 @@ const documentsIssue = defineOp({
     // T0.4 — คำเตือนกฎหมาย (ไม่จด VAT · ไม่มีเลขผู้ขาย · ใบลด/เพิ่มหนี้ไม่มีสาเหตุ) = 409 legal_ack_required + warnings
     //   ผู้เรียกส่งซ้ำพร้อม `acknowledge` ⇒ ออกได้ + บันทึกผู้ยืนยัน (API key / ผู้ใช้ที่กดยืนยันข้อเสนอของเลขา) ◂
     const ack = { codes: input.acknowledge ?? [], actorId: actorAuditId(actor), actorType: actorAuditType(actor), via: actor.kind === "apikey" ? "rest" : "ai-proposal" };
+    // audit 1214 S2-A (S4-M3) ▸ เพดานอนุมัติของคนจริงเบื้องหลัง (ผู้ออกคีย์ / ผู้ยืนยัน) ก่อนออกเอกสารชนิดที่มีเพดาน ◂
+    if (!PURCHASE_ORDER_TYPES.includes(current.docType)) await assertPersonCap(actor, id);
     const res = PURCHASE_ORDER_TYPES.includes(current.docType)
       ? await submitForApproval(tenantId, systemId, id)
       : sideOf(current.docType) === "expense"
@@ -708,9 +730,12 @@ const documentsApprove = defineOp({
     const id = params.id ?? "";
     const current = await getDocRef(tenantId, systemId, id);
     if (!current) throw notFound();
-    // ผู้อนุมัติ = คีย์ (หน้าจอแสดง "แอปภายนอก (API key)") · ไม่มีเพดานวงเงิน:
-    // เจ้าของร้านมอบสิทธิ์ไปแล้วตอนติ๊ก scope `account.doc.approve` ให้คีย์นี้
-    const res = await approvePurchaseOrder(tenantId, systemId, id, actorRefId(actor));
+    // ผู้อนุมัติ = คีย์ (หน้าจอแสดง "แอปภายนอก (API key)")
+    // audit 1214 S2-A (R2 กลาง 5 · S4-M3) ▸ เพดานวงเงินของคนจริงเบื้องหลัง (ผู้ออกคีย์ / ผู้ยืนยันข้อเสนอ) ใช้เหมือนหน้าจอ
+    //   (เดิม "ไม่มีเพดาน" ⇒ คีย์ที่พนักงานเพดาน ฿50,000 ออก อนุมัติ PO ฿1 ล้านได้) ◂
+    const capM = await personCapMembership(actor);
+    await assertPersonCap(actor, id, capM);
+    const res = await approvePurchaseOrder(tenantId, systemId, id, actorRefId(actor), { maxSatang: capM ? permissionValue(capM, APPROVE_CAP_KEY) : undefined });
     if (!res.ok) failWith(res.reason);
     return docStateRow(tenantId, systemId, id);
   },
@@ -963,6 +988,27 @@ const documentsPublicLink = defineOp({
   },
 });
 
+// audit 1214 S2-A (R2 ต่ำ) ▸ เพิกถอน/หมุนลิงก์สาธารณะของเอกสาร 1 ใบ ◂
+const documentsPublicLinkRevoke = defineOp({
+  id: "documents.public-link.revoke",
+  method: "POST",
+  path: "/documents/{id}/public-link/revoke",
+  kind: "write",
+  action: "account.doc.public_link",
+  summary: "Revoke the public link of one document so links already sent stop working. With rotate=true a new link is issued and returned.",
+  label: "เพิกถอนลิงก์สาธารณะของเอกสาร",
+  input: z.object({ rotate: z.boolean().optional().describe("Issue a new link right away (the old one stops working).") }).strict(),
+  test: "S2A-PL",
+  async handler({ actor, params, input }) {
+    const { tenantId, systemId } = actor;
+    const id = params.id ?? "";
+    if (!(await getDocRef(tenantId, systemId, id))) throw notFound();
+    const res = await revokePublicLink(tenantId, systemId, id, { rotate: input.rotate === true });
+    if (!res.ok) failWith(res.reason);
+    return { revoked: true, url: res.token ? `${await appOrigin()}/r/${res.token}` : null };
+  },
+});
+
 const setTagsInput = z.object({ tags: tagsField }).strict();
 
 const documentsSetTags = defineOp({
@@ -1077,7 +1123,7 @@ const documentsRemind = defineOp({
   method: "POST",
   path: "/documents/{id}/remind",
   kind: "write",
-  action: "account.doc.view",
+  action: "account.payment.record", // audit 1214 S2-A (R2 กลาง 3) ▸ ส่งอีเมล + สร้างลิงก์ /r/ = เท่าปุ่มทวงถามบนหน้าจอ (เดิม doc.view) ◂
   summary: "Email the contact a payment reminder for this document, with a link to it.",
   label: "ส่งเตือนชำระเงิน",
   tool: { name: "account_email_document", skill: "account_documents", hint: "Emails the contact a reminder with a link to the document. Proposed for confirmation." },
@@ -1549,12 +1595,13 @@ const documentsReplaceTaxInvoice = defineOp({
   test: "T2.2-X7",
   async handler({ actor, params, input, idempotencyKey, requestId }) {
     const { tenantId, systemId } = actor;
+    if (!actorCan(actor, "account.doc.void")) throw new ApiError(403, "scope_missing", actor.denyMessageTh ?? "ไม่มีสิทธิ์ทำรายการนี้", "Replacing a tax invoice cancels the original: the caller also needs account.doc.void.", "ต้องการสิทธิ์ account.doc.void"); // audit 1214 S2-A (R2 กลาง 4) ▸ เท่าหน้าจอ (ออก + ยกเลิก) ◂
     const id = params.id ?? "";
     const current = await getDocRef(tenantId, systemId, id);
     if (!current || current.docType !== "TAX_INVOICE") throw notFound();
     const ack = { codes: input.acknowledge ?? [], actorId: actorAuditId(actor), actorType: actorAuditType(actor), via: actor.kind === "apikey" ? "rest" : "ai-proposal" };
     const key = createHash("sha256").update(`api:${actorRefId(actor)}:${idempotencyKey ?? requestId}`).digest("hex").slice(0, 40);
-    const res = await replaceTaxInvoice({ tenantId, systemId }, id, { reason: input.reason, buyer: input.buyer ?? null, lines: input.lines ?? null, key, ack, createdById: null });
+    const res = await replaceTaxInvoice({ tenantId, systemId }, id, { reason: input.reason, buyer: input.buyer ?? null, lines: input.lines ?? null, key, ack, createdById: actorHumanId(actor) });
     if (!res.ok && res.legal) throw legalAckApiError(res.legal.warnings);
     if (!res.ok) failWith(res.reason);
     return { taxInvoiceId: res.newId, taxInvoiceNo: res.newDocNo, replacedTaxInvoiceId: res.oldId, replacedTaxInvoiceNo: res.oldDocNo, date: ymd(res.date) };
@@ -1578,6 +1625,7 @@ export const DOCUMENTS_WRITE_OPS: ApiOp[] = [
   documentsDeposits,
   documentsSetDeposits,
   documentsPublicLink,
+  documentsPublicLinkRevoke,
   documentsSetTags,
   documentsAddAttachment,
   documentsDeleteAttachment,

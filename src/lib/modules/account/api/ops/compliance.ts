@@ -93,8 +93,9 @@ const booksRetention = defineOp({
   input: z.object({}).strict(),
   test: "T45-R1",
   async handler({ actor }) {
-    const books = await retentionNotice(actor.tenantId);
-    const mine = books.find((b) => b.systemId === actor.systemId) ?? null;
+    // audit 1214 S2-A (R2 ต่ำ) ▸ คีย์/ผู้ช่วยผูกสมุดเล่มเดียว ⇒ เห็นเฉพาะเล่มนี้ (เดิมคืนทุกเล่มของร้าน) ◂
+    const books = (await retentionNotice(actor.tenantId)).filter((b) => b.systemId === actor.systemId);
+    const mine = books[0] ?? null;
     const preview = await buildBooksArchive({ tenantId: actor.tenantId, systemId: actor.systemId }, { includeAttachments: false });
     const years = Math.max(5, ...books.map((b) => b.retentionYears));
     const deletions = await tenantDb({ tenantId: actor.tenantId }).tenantDeletionLog.findMany({ where: { tenantId: actor.tenantId }, orderBy: { createdAt: "asc" }, select: { event: true, createdAt: true, actorUserId: true } });
