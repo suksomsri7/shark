@@ -595,7 +595,8 @@ export async function autoMatch(ctx: ReconcileCtx, statementId: string, userId?:
       .filter((c) => c.d <= MATCH_DAY_WINDOW)
       .sort((a, b) => a.d - b.d || a.s.date.getTime() - b.s.date.getTime());
     if (cands.length === 0) {
-      updates.push({ id: l.id, status: "UNMATCHED", matchedLineId: null, matchedEntryId: null, suggestedLineId: null, suggestedEntryId: null, suggestedHint: null });
+      // audit 1214 รอบ 2 (C8) ▸ แถวที่มีข้อเสนอสร้าง/รับเงินอยู่แล้ว (เช่นคำขอ QR นิ่งยอดตรงแต่ไม่มีเลขอ้างอิง) คงเหตุผลไว้ให้คนอ่านก่อนกดรับ ◂
+      updates.push({ id: l.id, status: "UNMATCHED", matchedLineId: null, matchedEntryId: null, suggestedLineId: null, suggestedEntryId: null, suggestedHint: l.suggestedKind ? l.suggestedHint : null });
       continue;
     }
     const best = cands[0];

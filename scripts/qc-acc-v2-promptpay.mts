@@ -467,7 +467,7 @@ try {
   await rec.autoMatch(S, impSug.statementId, owner.id);
   eq("PP10.12 ยอดตรงคำขอเดียวแต่ไม่มีเลขอ้างอิง → ไม่บันทึกเงินอัตโนมัติ", await paymentCount(invSug.id), 0);
   eq("PP10.13 คำขอยังรอชำระ", (await prisma.accountPaymentRequest.findUniqueOrThrow({ where: { id: reqSug.request.id } })).status, "PENDING");
-  const lineSug = await prisma.accountBankStatementLine.findFirstOrThrow({ where: { systemId: sSystemId, statementId: impSug.statementId } });
+  const lineSug = await prisma.accountBankStatementLine.findFirstOrThrow({ where: { systemId: sSystemId, statementId: impSug.statementId, amountSatang: invSug.grand } }); // statement รายเดือนเดียวกัน — เลือกแถวด้วยยอด
   eq("PP10.14 แถว statement ยังไม่จับคู่ + ข้อเสนอ DOCUMENT ชี้ใบนั้น พร้อมเหตุผล", [lineSug.status, lineSug.suggestedKind, lineSug.suggestedDocumentId, /ไม่มีเลขเอกสาร/.test(lineSug.suggestedHint ?? "") || /ยอดตรง/.test(lineSug.suggestedHint ?? "")], ["UNMATCHED", "DOCUMENT", invSug.id, true]);
   const bm = await import("@/lib/modules/account/bank-match");
   const acc1 = await bm.acceptProposal(S, lineSug.id, owner.id);

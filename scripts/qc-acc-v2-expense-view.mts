@@ -152,7 +152,7 @@ try {
   check("X3.9", "positive control: คีย์ที่มี expense.view อ่านเอกสารค่าใช้จ่ายได้ (200) · รายรับของพนักงานขายยังอ่านได้", rOk.status === 200 && (await call("GET", `/documents/${inv.id}`, S)).status === 200, `${rOk.status}`);
   const rPatch = await call("PATCH", `/documents/${expDoc.id}`, S, { note: "x" });
   check("X3.10", "PATCH เอกสารค่าใช้จ่าย → 404 (ไม่ถึง handler)", rPatch.status === 404, `${rPatch.status}`);
-  const rCreate = await call("POST", "/documents", S, { type: "EXPENSE", contactId: vendor.contactId, issueDate: "2026-09-15", lines: [{ name: "x", qty: 1, unitPriceSatang: 100 }] });
+  const rCreate = await call("POST", "/documents", S, { type: "EXPENSE", contactId: vendor.contactId, issueDate: "2026-09-15", vatMode: "EXCLUDE", lines: [{ description: "x", qty: 1, unitPriceSatang: 10_000, vatRateBp: 700 }] });
   check("X3.11", "POST /documents type=EXPENSE → 403 scope_missing", rCreate.status === 403, `${rCreate.status} ${JSON.stringify(rCreate.body.error ?? rCreate.body).slice(0, 120)}`);
   for (const [id, path] of [
     ["X3.12", "/payment-files"],
@@ -174,7 +174,9 @@ try {
   const rec = await call("GET", "/recurring", S);
   const recFull = await call("GET", "/recurring", F);
   const recRows = (rec.body.data ?? []) as { docType: string }[];
-  check("X3.19", "GET /recurring → ไม่มีกฎฝั่งจ่าย (คีย์เต็มมี)", rec.status === 200 && !recRows.some((r) => isExpenseDocType(r.docType)) && ((recFull.body.data ?? []) as { docType: string }[]).some((r) => isExpenseDocType(r.docType)), `${rec.status} ${recRows.map((r) => r.docType).join(",")}`);
+  const expRules = await prisma.accountRecurringRule.count({ where: { tenantId: TID, systemId: SYS, docType: { in: EXPENSE_LIST_TYPES.map((t) => t.docType) } } });
+  const fullRows = (recFull.body.data ?? []) as { docType: string }[];
+  check("X3.19", `GET /recurring → ไม่มีกฎฝั่งจ่าย (ร้านมีกฎฝั่งจ่าย ${expRules} กฎ · คีย์ที่มี expense.view เห็นครบ)`, rec.status === 200 && !recRows.some((r) => isExpenseDocType(r.docType)) && fullRows.filter((r) => isExpenseDocType(r.docType)).length === expRules && fullRows.length === recRows.length + expRules, `${rec.status} ${recRows.map((r) => r.docType).join(",")} | full ${fullRows.map((r) => r.docType).join(",")}`);
   const dash = await call("GET", "/dashboard", S);
   const dd = (dash.body.data ?? {}) as Record<string, unknown> & { kpi?: Record<string, unknown>; arap?: Record<string, unknown>; recent?: { type: string }[]; hidden?: string[]; pending?: Record<string, unknown> };
   check(
@@ -273,10 +275,14 @@ try {
     return has(`account.doc.${verb}`) || (verb === "view" && ["create", "issue", "approve"].some((v) => has(`account.doc.${v}`)));
   };
   const sqlText = readFileSync("prisma/migrations/20270117100000_acc_expense_side_perms/migration.sql", "utf8");
+  // 🔴 ไฟล์ migration แปลงทั้งฐาน — ในข้อสอบจำกัดเฉพาะร้านทิ้ง (เติมเงื่อนไข tenantId ที่ WHERE ชั้นนอกของแต่ละคำสั่ง)
+  //    ไม่งั้นสิทธิ์ของผู้ใช้ใน seed (พนักงานขาย) จะถูกเติมคีย์ฝั่งจ่ายไปด้วย (ข้อสอบอื่น/ผู้ทดสอบเพี้ยน) ◂
   const statements = sqlText
     .split(/;\s*\n/)
     .map((x) => x.replace(/^\s*--.*$/gm, "").trim())
-    .filter(Boolean);
+    .filter(Boolean)
+    .map((st) => st.replace(/\nWHERE jsonb_typeof\((\w+)\./, (_m, alias: string) => `\nWHERE ${alias}."tenantId" = '${t.id}' AND jsonb_typeof(${alias}.`));
+  if (statements.length !== 4 || !statements.every((st) => st.includes(`"tenantId" = '${t.id}'`))) throw new Error("จำกัดคำสั่ง migration ให้อยู่ในร้านทิ้งไม่ได้ — หยุดก่อนแตะข้อมูลร้านอื่น");
   const runMigration = async () => {
     for (const st of statements) await prisma.$executeRawUnsafe(st);
   };
