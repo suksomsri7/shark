@@ -7,7 +7,8 @@ import { safeReason } from "./errors";
 import { revalidatePath } from "next/cache";
 import type { AccountDocType, AccountVatTiming, AccountWhtIncomeType } from "@prisma/client";
 import { loadAccountSystem } from "./guard";
-import { assertAccountCan, assertAccountCanAttachmentId, assertAccountCanCreateAnySide, assertAccountCanDoc, assertAccountCanDocId, writeAudit } from "./access";
+import { assertAccountCan, assertAccountCanAttachmentId, assertAccountCanCreateAnySide, assertAccountCanDoc, assertAccountCanDocId, mc, writeAudit } from "./access";
+import { checkPersonCapForDoc } from "./approval-cap"; // audit 1214 S2-A (S4-M3) ◂
 import { screenAck, withScreenLegal } from "./legal-gate";
 import { setDocumentBranch } from "./branches"; // ACC 19 พ.ย. (ของค้าง T5.11) ◂
 // 🔴 ไฟล์นี้ **ไม่ import prisma** โดยเจตนา — ทุกการแตะ DB ผ่าน service/product/expense (fitness F5)
@@ -345,6 +346,9 @@ export async function approveDocAction(formData: FormData) {
   const doc = await getDraftMeta(tenantId, systemId, id, docType);
   if (!doc) redirect(`${editorListPath(base, docType)}?err=${encodeURIComponent("ไม่พบเอกสาร")}`);
 
+  // audit 1214 S2-A (S4-M3) ▸ เพดานอนุมัติรายคน (ชนิดที่มีเพดาน) ก่อนออก ◂
+  const capRes = await checkPersonCapForDoc({ tenantId, systemId, docId: id, m: mc(auth), userId });
+  if (!capRes.ok) redirect(`${detail}?err=${encodeURIComponent(capRes.reason)}`);
   // T0.4 — ปุ่มอนุมัติของหน้าแก้ไขไม่มีช่องยืนยันคำเตือน: มีคำเตือนต้องยืนยัน ⇒ ไปหน้าเอกสาร (แสดงคำเตือน + ช่องติ๊กยืนยัน)
   const ack = screenAck(formData.getAll("ack"), userId);
   const res = await withScreenLegal(ack, () =>

@@ -4,6 +4,7 @@
 // - ค่าตั้ง account.approval.enabled + account.approval.rules (ชนิดเอกสาร × ยอดตั้งแต่ → ผู้อนุมัติทีละขั้น)
 // - แถว AccountDocApproval = append-only (SUBMIT / APPROVE / REJECT) · สถานะของสายคำนวณจากแถว
 // - การอนุมัติผูกกับยอด ณ ตอนกด: แก้ร่างจนยอดเปลี่ยน = เริ่มสายใหม่ (แถวเก่ายังอยู่เป็นร่องรอย)
+//   audit 1214 S2-A (S4-M1): + ผูกกับเนื้อหา (contentHash) — แก้ผู้ขาย/บรรทัด/บัญชีโดยคงยอด = การอนุมัติเดิมไม่นับ
 // - ผู้อนุมัติขั้น = สมาชิกในบทบาทบัญชี roleKey (accountRoleMembers) หรือผู้ใช้ที่ระบุ · เจ้าของร้านอนุมัติได้ทุกขั้น · ผู้สร้างอนุมัติของตัวเองไม่ได้ (เว้น allowSelf)
 import { tenantDb } from "@/lib/core/db";
 import type { Prisma } from "@prisma/client";
@@ -11,6 +12,7 @@ import { writeAudit } from "@/lib/core/audit";
 import { resolveBookSettings, setSettings, type SettingsActor } from "@/lib/core/settings";
 import { ACCOUNT_SETTING_KEYS, APPROVAL_RULE_SCHEMA, type ApprovalRule } from "@/lib/core/settings/defs/account";
 import { getPermissionSettings } from "./permissions-service";
+import { createHash } from "node:crypto";
 const dbOf = (c: { tenantId: string; systemId?: string }) => tenantDb(c) as unknown as Prisma.TransactionClient; // fitness F5.1 ▸ ไม่ใช้ prisma ดิบในโมดูล ◂
 
 type Ctx = { tenantId: string; systemId: string };
@@ -54,7 +56,28 @@ export function pickRule(rules: readonly ApprovalRule[], docType: string, amount
   return best;
 }
 
-export type ChainRow = { ruleId: string; step: number; action: string; amountSatang: number; actorId: string | null; note: string | null; createdAt: Date };
+export type ChainRow = { ruleId: string; step: number; action: string; amountSatang: number; actorId: string | null; note: string | null; createdAt: Date; contentHash?: string | null };
+
+/**
+ * audit 1214 S2-A (S4-M1) — ลายนิ้วมือของเนื้อหาเอกสารที่ผู้อนุมัติเห็น ณ ตอนกด
+ *   ผู้ติดต่อ · ชนิด · วันที่/ครบกำหนด · โหมด VAT · ส่วนลด · ยอด · ทุกบรรทัด (คำอธิบาย จำนวน ราคา ส่วนลด VAT บัญชี สินค้า หัก ณ ที่จ่าย ภาษีซื้อ มิติ)
+ *   แก้ร่างจุดใดจุดหนึ่งหลังอนุมัติ = ค่าเปลี่ยน ⇒ แถวอนุมัติเดิมไม่นับ (ยอดเท่าเดิมก็ตาม)
+ */
+export async function approvalContentHash(db: Db, ctx: Ctx, docId: string): Promise<string | null> {
+  const d = await db.accountDocument.findFirst({
+    where: { id: docId, tenantId: ctx.tenantId, systemId: ctx.systemId },
+    select: {
+      docType: true, contactId: true, issueDate: true, dueDate: true, vatMode: true, discountAmount: true, grandTotal: true, subTotal: true, vatAmount: true, whtAmount: true,
+      lines: {
+        orderBy: [{ sortOrder: "asc" }, { id: "asc" }],
+        select: { description: true, qty: true, unitPrice: true, discount: true, vatRateBp: true, accountId: true, productId: true, whtIncomeType: true, whtRateBp: true, inputVatStatus: true, inputVatReason: true, projectCode: true, costCentreCode: true },
+      },
+    },
+  });
+  if (!d) return null;
+  const body = JSON.stringify({ ...d, issueDate: d.issueDate?.toISOString() ?? null, dueDate: d.dueDate?.toISOString() ?? null, lines: d.lines.map((l) => ({ ...l, qty: String(l.qty) })) });
+  return createHash("sha256").update(body).digest("hex");
+}
 export type ChainStepView = { step: number; roleKey: string | null; userId: string | null; label: string; approvedById: string | null; approvedAt: Date | null; ownerOverride?: boolean };
 
 /** ข้อความบนแถวอนุมัติเมื่อเจ้าของอนุมัติแทน (Job 0 ข้อ 3 · ร้านที่มีผู้อนุมัติไม่พอจำนวนขั้น) */
@@ -72,7 +95,7 @@ export type ChainState = {
 };
 
 /** pure — สถานะของสายจากแถว (เฉพาะแถวของกฎนี้และยอดนี้) */
-export function chainStateOf(rule: ApprovalRule | null, amountSatang: number, rows: readonly ChainRow[], roleNames: Record<string, string> = {}, enabled = true): ChainState {
+export function chainStateOf(rule: ApprovalRule | null, amountSatang: number, rows: readonly ChainRow[], roleNames: Record<string, string> = {}, enabled = true, currentHash?: string | null): ChainState {
   if (!enabled || !rule) return { required: false, enabled, rule: null, amountSatang, steps: [], nextStep: null, complete: true, rejected: null };
   const approved = new Map<number, { by: string | null; at: Date; override: boolean }>();
   let rejected: ChainState["rejected"] = null;
@@ -84,6 +107,8 @@ export function chainStateOf(rule: ApprovalRule | null, amountSatang: number, ro
     } else if (r.action === "REJECT") {
       approved.clear();
       rejected = { byId: r.actorId, at: r.createdAt, note: r.note };
+    } else if (r.action === "APPROVE" && currentHash != null && r.contentHash != null && r.contentHash !== currentHash) {
+      continue; // audit 1214 S2-A (S4-M1) ▸ อนุมัติเนื้อหาอื่น (แก้ร่างหลังกด) = ไม่นับ ◂
     } else if (r.action === "APPROVE" && !rejected && r.step === approved.size + 1) approved.set(r.step, { by: r.actorId, at: r.createdAt, override: !!r.note?.startsWith(OWNER_OVERRIDE_PREFIX) });
   }
   const steps = rule.steps.map((s, i) => ({ step: i + 1, roleKey: s.roleKey ?? null, userId: s.userId ?? null, label: s.roleKey ? `บทบาท ${roleNames[s.roleKey] ?? s.roleKey}` : "ผู้ใช้ที่ระบุ", approvedById: approved.get(i + 1)?.by ?? null, approvedAt: approved.get(i + 1)?.at ?? null, ...(approved.get(i + 1)?.override ? { ownerOverride: true } : {}) }));
@@ -95,11 +120,12 @@ export async function chainState(ctx: Ctx, doc: { id: string; docType: string; g
   const cfg = config ?? (await loadApprovalConfig(ctx));
   const rule = cfg.enabled ? pickRule(cfg.rules, doc.docType, doc.grandTotal) : null;
   if (!rule) return chainStateOf(null, doc.grandTotal, [], {}, cfg.enabled);
-  const [rows, perms] = await Promise.all([
-    db.accountDocApproval.findMany({ where: { documentId: doc.id, systemId: ctx.systemId }, select: { ruleId: true, step: true, action: true, amountSatang: true, actorId: true, note: true, createdAt: true }, orderBy: { createdAt: "asc" } }),
+  const [rows, perms, hash] = await Promise.all([
+    db.accountDocApproval.findMany({ where: { documentId: doc.id, systemId: ctx.systemId }, select: { ruleId: true, step: true, action: true, amountSatang: true, actorId: true, note: true, createdAt: true, contentHash: true }, orderBy: { createdAt: "asc" } }),
     getPermissionSettings(ctx),
+    approvalContentHash(db, ctx, doc.id),
   ]);
-  return chainStateOf(rule, doc.grandTotal, rows, Object.fromEntries(perms.roles.map((r) => [r.key, r.name])), cfg.enabled);
+  return chainStateOf(rule, doc.grandTotal, rows, Object.fromEntries(perms.roles.map((r) => [r.key, r.name])), cfg.enabled, hash);
 }
 
 /** ข้อความรอขั้นถัดไป (ข้อความระบบ — กติกาของร้าน) */
@@ -192,9 +218,15 @@ export async function decideApproval(ctx: Ctx, docId: string, actor: Actor, deci
   const st = await chainState(ctx, doc);
   const can = await canDecide(ctx, st, actor, doc, decision);
   if (!can.ok) return can;
+  // audit 1214 S2-A (S4-M3) ▸ ขั้นสุดท้ายของสาย = การอนุมัติที่มีผลจริง ⇒ ผู้กดต้องอยู่ในเพดานอนุมัติรายคนของตัวเอง (ชนิดที่มีเพดาน) ◂
+  if (decision === "APPROVE" && st.nextStep === st.steps.length) {
+    const { checkPersonCapForDoc, membershipCtxOfUser } = await import("./approval-cap");
+    const cap = await checkPersonCapForDoc({ tenantId: ctx.tenantId, systemId: ctx.systemId, docId: doc.id, m: await membershipCtxOfUser(ctx.tenantId, actor.userId), userId: actor.userId });
+    if (!cap.ok) return { ok: false, reason: cap.reason };
+  }
   const override = "ownerOverride" in can && can.ownerOverride === true;
   const rowNote = override ? `${OWNER_OVERRIDE_PREFIX} ${st.nextStep}${note?.trim() ? ` · ${note.trim()}` : ""}` : note?.trim() || null;
-  await dbOf(ctx).accountDocApproval.create({ data: { tenantId: ctx.tenantId, systemId: ctx.systemId, documentId: doc.id, ruleId: st.rule!.id, step: st.nextStep!, totalSteps: st.steps.length, action: decision, amountSatang: doc.grandTotal, actorId: actor.userId, note: rowNote } });
+  await dbOf(ctx).accountDocApproval.create({ data: { tenantId: ctx.tenantId, systemId: ctx.systemId, documentId: doc.id, ruleId: st.rule!.id, step: st.nextStep!, totalSteps: st.steps.length, action: decision, amountSatang: doc.grandTotal, actorId: actor.userId, note: rowNote, contentHash: await approvalContentHash(dbOf(ctx), ctx, doc.id) } });
   await writeAudit({ tenantId: ctx.tenantId, actorId: actor.userId, actorType: actor.actorType ?? "USER", action: `account.doc.approval.${decision === "APPROVE" ? "approve" : "reject"}`, targetType: "AccountDocument", targetId: doc.id, after: { rule: st.rule!.id, step: st.nextStep, of: st.steps.length, amountSatang: doc.grandTotal, note: rowNote, ...(override ? { ownerOverride: true } : {}) } });
   const after = await chainState(ctx, doc);
   let poApproved: boolean | undefined;
@@ -213,7 +245,7 @@ export async function submitApproval(ctx: Ctx, docId: string, actor: Actor): Pro
   if (!OPEN.has(doc.status)) return { ok: false, reason: "ส่งอนุมัติได้เฉพาะเอกสารร่าง/รออนุมัติ" };
   const st = await chainState(ctx, doc);
   if (!st.required) return { ok: false, reason: "เอกสารนี้ไม่ต้องผ่านสายอนุมัติ (ไม่มีกฎที่ตรงชนิด/ยอด หรือปิดค่าตั้งอยู่)" };
-  await dbOf(ctx).accountDocApproval.create({ data: { tenantId: ctx.tenantId, systemId: ctx.systemId, documentId: doc.id, ruleId: st.rule!.id, step: 0, totalSteps: st.steps.length, action: "SUBMIT", amountSatang: doc.grandTotal, actorId: actor.userId } });
+  await dbOf(ctx).accountDocApproval.create({ data: { tenantId: ctx.tenantId, systemId: ctx.systemId, documentId: doc.id, ruleId: st.rule!.id, step: 0, totalSteps: st.steps.length, action: "SUBMIT", amountSatang: doc.grandTotal, actorId: actor.userId, contentHash: await approvalContentHash(dbOf(ctx), ctx, doc.id) } });
   await writeAudit({ tenantId: ctx.tenantId, actorId: actor.userId, actorType: actor.actorType ?? "USER", action: "account.doc.approval.submit", targetType: "AccountDocument", targetId: doc.id, after: { rule: st.rule!.id, amountSatang: doc.grandTotal } });
   return { ok: true, state: await chainState(ctx, doc) };
 }

@@ -13,7 +13,7 @@ import { assertAccountCan, writeAudit, mc } from "./access";
 import { screenAck, withScreenLegal } from "./legal-gate";
 import { permissionValue } from "@/lib/core/rbac";
 // WO 8.3 (§9.4): เพดานอนุมัติ + ส่งต่อให้ผู้มีอำนาจสูงกว่า
-import { checkApprovalCap } from "./approval-cap";
+import { checkApprovalCap, checkPersonCapForDoc } from "./approval-cap";
 import { emitAccountEvent } from "./service";
 import {
   createExpenseDoc,
@@ -169,6 +169,9 @@ export async function issueExpenseDocAction(formData: FormData) {
   const id = str(formData, "id");
   const { auth, tenantId, userId } = await loadAccountSystem(systemId);
   assertAccountCan(auth, "account.expense.issue");
+  // audit 1214 S2-A (S4-M3) ▸ เพดานอนุมัติรายคนใช้กับการออกเอกสารชนิดที่มีเพดาน (ซื้อ/ค่าใช้จ่าย/ซื้อสินทรัพย์) ด้วย — ไม่ใช่เฉพาะอนุมัติ PO ◂
+  const capRes = await checkPersonCapForDoc({ tenantId, systemId, docId: id, m: mc(auth), userId });
+  if (!capRes.ok) redirect(`${pathFor(systemId, docType)}/${id}?err=${encodeURIComponent(capRes.reason)}`);
   // T0.4 — รหัสคำเตือนกฎหมายที่ผู้ใช้ติ๊กยืนยันในฟอร์ม
   const ack = screenAck(formData.getAll("ack"), userId);
   // ACC T1.7 ▸ บริบทการยืนยันรอบงาน (ด่านเดือนที่ยื่นแล้วในชั้นลงบัญชี) ◂
@@ -247,6 +250,7 @@ export async function voidExpenseDocAction(formData: FormData) {
   const id = str(formData, "id");
   const { auth, tenantId, userId } = await loadAccountSystem(systemId);
   assertAccountCan(auth, "account.doc.void");
+  assertAccountCan(auth, "account.expense.view"); // audit 1214 S2-A ▸ เอกสารฝั่งจ่าย ⇒ ต้องดูฝั่งจ่ายได้ (เท่า REST) ◂
   // ACC T4.4 (G2) ▸ เหตุผลการยกเลิกต้องมี · เก็บใน AuditLog ◂
   const reason = str(formData, "reason").trim();
   if (!reason) redirect(`${pathFor(systemId, docType)}/${id}?err=${encodeURIComponent(CANCEL_REASON_REQUIRED_TH)}`);
@@ -271,6 +275,7 @@ export async function receivePtxAction(formData: FormData) {
   const id = str(formData, "id");
   const { auth, tenantId, userId } = await loadAccountSystem(systemId);
   assertAccountCan(auth, "account.payment.record");
+  assertAccountCan(auth, "account.expense.view"); // audit 1214 S2-A ▸ เอกสารฝั่งจ่าย ⇒ ต้องดูฝั่งจ่ายได้ (เท่า REST) ◂
   // ACC T1.5 — วันที่ในใบ · เลขที่ใบของผู้ขาย · วันที่ลงภาษีซื้อ (ค่าเริ่ม วันนี้) · รหัสคำเตือนที่ยืนยัน
   // ACC T1.7 — ห่อบริบทยืนยัน: รับใบกำกับเข้าเดือนที่ยื่น ภ.พ.30 แล้ว ⇒ เตือน + ยืนยัน (รหัสชุดเดียวกัน)
   const ack = screenAck(formData.getAll("ack"), userId);
@@ -307,6 +312,7 @@ export async function notClaimablePtxAction(formData: FormData) {
   const id = str(formData, "id");
   const { auth, tenantId, userId } = await loadAccountSystem(systemId);
   assertAccountCan(auth, "account.payment.record");
+  assertAccountCan(auth, "account.expense.view"); // audit 1214 S2-A ▸ เอกสารฝั่งจ่าย ⇒ ต้องดูฝั่งจ่ายได้ (เท่า REST) ◂
   // ACC T1.7 — กลับรายการรอใบกำกับเข้าเดือนที่ยื่น ภ.พ.30 แล้ว ⇒ เตือน + ยืนยัน
   const res = await withScreenLegal(screenAck(formData.getAll("ack"), userId), () =>
     markPurchaseTaxInvoiceNotClaimable(tenantId, systemId, id, { reason: str(formData, "reason") || null }),

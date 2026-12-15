@@ -93,3 +93,52 @@ export async function checkApprovalCap(input: {
     : " — ให้ผู้ที่มีเพดานสูงกว่าเป็นผู้อนุมัติแทน";
   return { ok: false, reason: head + tail, routed, capSatang: cap };
 }
+
+// ─────────────────── audit 1214 S2-A (S4-M3 · R2 กลาง 5) — เพดานรายคนทุกทางเข้า ───────────────────
+
+/** Membership ของผู้ใช้ในร้าน (ใช้หาเพดานของ "คนจริงเบื้องหลัง" คีย์ API / ผู้อนุมัติขั้นสุดท้ายของสาย) — ไม่อยู่ในร้าน = null */
+export async function membershipCtxOfUser(tenantId: string, userId: string | null | undefined): Promise<MembershipCtx | null> {
+  if (!userId) return null;
+  const { tenantDb } = await import("@/lib/core/db");
+  const m = await tenantDb({ tenantId }).membership.findFirst({
+    where: { tenantId, userId, acceptedAt: { not: null } },
+    select: { role: true, unitAccess: true, permissions: true },
+  });
+  if (!m) return null;
+  return {
+    role: m.role,
+    unitAccess: Array.isArray(m.unitAccess) ? (m.unitAccess as string[]) : [],
+    permissions: (m.permissions && typeof m.permissions === "object" && !Array.isArray(m.permissions) ? m.permissions : {}) as Record<string, unknown>,
+  };
+}
+
+/**
+ * ตรวจเพดานอนุมัติของ "คน" ก่อนออก/อนุมัติเอกสารชนิดที่มีเพดาน (CAPPED_DOC_TYPES) — ทางเดียวของหน้าจอ · REST · AI · ขั้นสุดท้ายของสายอนุมัติ
+ *   `m` = สิทธิ์ของคนนั้น (null = ไม่รู้ตัวคน เช่นคีย์รุ่นเดิมที่ไม่มีผู้ออก ⇒ ไม่มีเพดานให้ตรวจ — ตามพฤติกรรมเดิม)
+ *   ชนิดที่ไม่มีเพดาน/ไม่พบเอกสาร = ผ่าน (ด่านอื่นจัดการ)
+ */
+export async function checkPersonCapForDoc(input: {
+  tenantId: string;
+  systemId: string;
+  docId: string;
+  m: MembershipCtx | null;
+  userId: string | null;
+}): Promise<CapDecision> {
+  if (!input.m) return { ok: true };
+  const { tenantDb } = await import("@/lib/core/db");
+  const doc = await tenantDb({ tenantId: input.tenantId, systemId: input.systemId }).accountDocument.findFirst({
+    where: { id: input.docId, tenantId: input.tenantId, systemId: input.systemId },
+    select: { docType: true, grandTotal: true, createdById: true },
+  });
+  if (!doc || !isCappedDocType(doc.docType)) return { ok: true };
+  return checkApprovalCap({
+    m: input.m,
+    ctx: { tenantId: input.tenantId },
+    systemId: input.systemId,
+    docId: input.docId,
+    docType: doc.docType,
+    amountSatang: doc.grandTotal,
+    approverUserId: input.userId ?? "",
+    createdById: doc.createdById,
+  });
+}

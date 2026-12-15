@@ -398,10 +398,13 @@ export async function updateLedger(
 ): Promise<{ ok: boolean; reason?: string }> {
   const l = await prisma.accountLedger.findFirst({
     where: { id, systemId: ctx.systemId },
-    select: { id: true, isSystem: true },
+    select: { id: true, isSystem: true, type: true },
   });
   if (!l) return { ok: false, reason: "ไม่พบบัญชี" };
   if (input.type !== undefined && input.type !== "LIABILITY" && (await usedAsPosTipLedger(ctx, id))) return { ok: false, reason: POS_TIP_LEDGER_MSG }; // POS P2.9 ▸ fix1 H5 ◂
+  // audit 1214 S2-A (S4-M4) ▸ หมวดของบัญชีที่มีรายการแล้วเปลี่ยนไม่ได้ (งวดที่ปิด/ยื่นแล้วเปลี่ยนตาม) ◂
+  if (!l.isSystem && input.type !== undefined && input.type !== l.type && (await prisma.accountJournalLine.count({ where: { systemId: ctx.systemId, accountId: id } })) > 0)
+    return { ok: false, reason: "บัญชีนี้มีรายการในสมุดรายวันแล้ว — เปลี่ยนหมวดไม่ได้ (เปิดบัญชีใหม่แล้วลงรายการปรับปรุงโอนยอด)" };
   // บัญชี system: แก้ชื่อได้ แต่ห้ามเปลี่ยน type/กระแสเงินสด (งบพึ่งพา code เดิม)
   await prisma.accountLedger.update({
     where: { id },
@@ -783,7 +786,7 @@ export async function createLedgerV2(ctx: CoaCtx, input: SaveLedgerInput): Promi
 export async function updateLedgerV2(ctx: CoaCtx, id: string, input: SaveLedgerInput): Promise<SaveLedgerResult> {
   const led = await prisma.accountLedger.findFirst({
     where: { id, tenantId: ctx.tenantId, systemId: ctx.systemId },
-    select: { id: true, code: true, isSystem: true },
+    select: { id: true, code: true, isSystem: true, type: true },
   });
   if (!led) return { ok: false, fields: { code: "ไม่พบบัญชีนี้" } };
 
@@ -791,6 +794,13 @@ export async function updateLedgerV2(ctx: CoaCtx, id: string, input: SaveLedgerI
   const code = input.code.trim();
   // บัญชีระบบ: แก้ชื่อ/คำอธิบาย/WHT/ภาษีได้ แต่ห้ามย้ายรหัส (งบ/mapping อ้างรหัสเดิม)
   if (led.isSystem && code !== led.code) fields.code = "บัญชีระบบเปลี่ยนรหัสไม่ได้";
+  // audit 1214 S2-A (S4-M4) ▸ บัญชีที่มีรายการในสมุดแล้ว เปลี่ยนรหัส/หมวดไม่ได้ — งบและรายงานอ่านรหัส/หมวดปัจจุบัน
+  //   ⇒ เปลี่ยน = งวดที่ปิด/ยื่นแล้วถูกเขียนใหม่เงียบ ๆ (กติกาเดียวกับ "ปิดใช้งานได้เฉพาะบัญชีที่ยังไม่ถูกใช้") · ทางออก: เปิดบัญชีใหม่แล้วลงปรับปรุงโอนยอด ◂
+  const nextType = led.isSystem ? led.type : (typeFromCode(input.groupPrefix) ?? typeFromCode(code) ?? led.type);
+  if (!led.isSystem && (code !== led.code || nextType !== led.type)) {
+    const posted = await prisma.accountJournalLine.count({ where: { systemId: ctx.systemId, accountId: id } });
+    if (posted > 0) fields.code = `บัญชีนี้มีรายการในสมุดรายวันแล้ว ${posted} บรรทัด — เปลี่ยนรหัส/หมวดไม่ได้ (งวดที่ปิดหรือยื่นแบบแล้วจะเปลี่ยนตาม) · แก้ได้เฉพาะชื่อ/คำอธิบาย · ถ้าต้องการย้ายหมวด ให้เปิดบัญชีใหม่แล้วลงรายการปรับปรุงโอนยอด`;
+  }
   if (Object.keys(fields).length) return { ok: false, fields };
 
   if (code !== led.code) {

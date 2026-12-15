@@ -985,6 +985,9 @@ model AccountDocApproval {
   amountSatang Int
   actorId     String?
   note        String?
+  /// audit 1214 S2-A (S4-M1) — sha256 ของเนื้อหาเอกสาร ณ ตอนกด (ผู้ติดต่อ · บรรทัด · บัญชี · ยอด · วันที่) · null = แถวรุ่นก่อน
+  ///   การอนุมัติผูกกับเนื้อหานี้: แก้ร่างหลังอนุมัติ (แม้ยอดเท่าเดิม) = แถวอนุมัติเดิมไม่นับ
+  contentHash String?
   createdAt   DateTime        @default(now())
 
   @@index([documentId, createdAt])
