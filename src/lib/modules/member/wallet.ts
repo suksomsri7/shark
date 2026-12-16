@@ -777,6 +777,12 @@ export async function applyOnSale(ctx: MemberCtx, input: ApplyOnSaleInput, tx: T
   // audit 1214 RV2 (MF4) ▸ บัตรเป็นการชำระ: เอาออกจากการคิดส่วนลด แล้วตัดทีหลัง (ไม่เกินยอดสุทธิ) ◂
   const tenderCard = input.giftCardAsTender && asked.giftCard && Math.floor(Number(asked.giftCard.satang ?? 0)) > 0 ? asked.giftCard : null;
   const choices = tenderCard ? { ...asked, giftCard: undefined } : asked;
+  // audit 1214 RV3 (S2) ▸ บิลของ SHARK POS (PosSale ของร้านนี้) ลงบัญชีขายเต็มยอดตามแถวชำระของบิลเอง ⇒ ตัดบัตรที่นี่ (giftcard.use ลง Dr 2110 / Cr รายได้ + ภาษีขาย)
+  //   = รายได้/ภาษีขายซ้ำ · บัตรบนบิล SHARK ต้องเป็นแถวชำระ GIFT_CARD ตอนขาย (หน้าขาย / POS API — ตัดใน tx ของบิล · ไม่ลงบัญชีซ้ำ — แบบจุดขายรุ่นใหม่/รุ่นเดิม MF4)
+  //   ⇒ ปฏิเสธก่อนตัดอะไร · บิลของระบบภายนอก (ไม่ใช่ PosSale) ใช้ได้ตามเดิม ◂
+  if (tenderCard && (await tx.posSale.findFirst({ where: { id: saleId, tenantId: ctx.tenantId }, select: { id: true } }))) {
+    throw new MemberInputError("บิลนี้เป็นบิลของระบบขายหน้าร้าน SHARK — ใช้บัตรกำนัลเป็นแถวชำระตอนรับเงินที่หน้าขาย (บัตรถูกตัดพร้อมบิลและลงบัญชีครั้งเดียว) · ตัดบัตรผ่าน wallet.apply ได้เฉพาะบิลของระบบภายนอก");
+  }
 
   const { result, applied } = await computeQuote(ctx, customer, sys, { ...cart, unitId }, choices);
 

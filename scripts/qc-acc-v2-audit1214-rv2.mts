@@ -278,10 +278,17 @@ try {
       const gc2 = await sellCard("b", 25_000);
       const s2 = await pos.createSale({ tenantId: mtid, unitId: E.units.patong, systemId: POS, pointSystemId: PT, memberSystemId: MSYS, memberId: c.customerId, sourceModule: "POS", idempotencyKey: `pos1:rv2-wallet-${stamp}`, lines, payMethods: [{ type: "CASH", amountSatang: 60_000 }] });
       made.sales.push(s2.saleId);
-      await tryChk("MF4.5", "REST wallet.apply + giftCard ⇒ ตัดบัตรเป็นการชำระ (ไม่ใช่ส่วนลด) · บัตรลด ฿250 · มีรายการ USE ของบิลนั้น", async () => {
-        const r = await W.applyOnSaleStandalone(mctx, { saleId: s2.saleId, customerId: c.customerId, unitId: E.units.patong, cart: { unitId: E.units.patong, lines: [{ name: "เช่าอุปกรณ์ RV2", qty: 1, unitPriceSatang: 60_000 }] }, choices: { giftCard: { number: gc2.number, pin: gc2.pin, satang: 25_000 } }, giftCardAsTender: true });
+      // ORACLE-EDIT (audit 1214 RV3 · S2): บิล s2 เป็น PosSale ของ SHARK ที่ลงบัญชีขายเต็มยอดด้วยแถวเงินสดแล้ว — ตัดบัตรผ่าน wallet.apply ที่นี่
+      //   (giftcard.use ลงรายได้+ภาษีขายอีกรอบ) = นับซ้ำ ⇒ ปฏิเสธ · บัตรบนบิล SHARK = แถวชำระ GIFT_CARD (MF4.1/4.2) · บิลภายนอกตัดได้ (rv3 S2.2) ◂
+      await tryChk("MF4.5", "REST wallet.apply + giftCard บนบิล SHARK POS ⇒ ปฏิเสธ (ไม่ลงรายได้ซ้ำ) · บัตรไม่ถูกตัด · ไม่มีรายการ USE ของบิลนั้น", async () => {
+        let err = "";
+        try {
+          await W.applyOnSaleStandalone(mctx, { saleId: s2.saleId, customerId: c.customerId, unitId: E.units.patong, cart: { unitId: E.units.patong, lines: [{ name: "เช่าอุปกรณ์ RV2", qty: 1, unitPriceSatang: 60_000 }] }, choices: { giftCard: { number: gc2.number, pin: gc2.pin, satang: 25_000 } }, giftCardAsTender: true });
+        } catch (e) {
+          err = (e as Error).message;
+        }
         const used = await P.giftCardTxn.count({ where: { giftCardId: gc2.giftCardId, type: "USE", refId: s2.saleId } });
-        return [r.giftCardSatang === 25_000 && !r.lines.some((l: Any) => l.kind === "GIFTCARD") && (await bal(gc2.giftCardId)) === 0 && used === 1, { r: { g: r.giftCardSatang, lines: r.lines, disc: r.totalDiscountSatang }, used }];
+        return [/แถวชำระ/.test(err) && (await bal(gc2.giftCardId)) === 25_000 && used === 0, { err, used }];
       });
       const wop = src("src/lib/modules/member/api/ops/wallet.ts");
       chk("MF4.6", "REST wallet.apply ส่ง giftCardAsTender: true", /giftCardAsTender: true/.test(wop), null);
