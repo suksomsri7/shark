@@ -22,7 +22,7 @@
 //
 // 🔴 ห้าม import บริการที่ลาก `@/lib/env` (fitness F10 โหลดทะเบียนนี้ในโหมดไร้ env)
 
-import { evaluate, type MembershipCtx } from "@/lib/core/rbac";
+import { canReadInventory, evaluate, type MembershipCtx } from "@/lib/core/rbac";
 import { crmCan, crmApi } from "@/lib/modules/crm";
 import { canReadMember, hasMemberPerm, isUnitScoped, toMemberActor } from "@/lib/modules/member/access";
 import { membershipCanAccount } from "@/lib/modules/account/api/actor";
@@ -63,6 +63,9 @@ type HandRule = {
 const BRANCH: HandRule = { needs: [], branchScoped: true };
 
 const OPEN: HandRule = { needs: [] };
+
+/** MCP batch A ▸ ประตูอ่านของหน้าคลัง (inventory/guard.ts INVENTORY_READ_ACTION) — ตัดสินด้วย `canReadInventory` ใน membershipCan */
+const INVENTORY_READ: AccessQuery = { module: "inventory", action: "inventory.item.read" };
 
 /**
  * เครื่องมือเขียนมือที่ไม่ใช่ "เสนอ" (tools.ts) — ชื่อที่ไม่อยู่ที่นี่ / HAND_ACTION_KIND / ทะเบียนโมดูล = ปฏิเสธ (ปิดไว้ก่อน)
@@ -115,6 +118,43 @@ export const HAND_TOOL_ACCESS: Readonly<Record<string, HandRule>> = {
   hr_late_report: { needs: [], needsPerson: true, scopedData: true },
   hr_labor_percent: { needs: [], needsPerson: true, scopedData: true },
   hr_leave_balance: { needs: [], needsPerson: true, scopedData: true },
+  // ── MCP batch A (16 ธ.ค.) ▸ เครื่องมืออ่านของระบบบาง — คีย์/ขอบเขต = ประตูเว็บของหน้าที่แสดงข้อมูลเดียวกัน (หัวไฟล์ tools-<โมดูล>.ts) ──
+  // นัดหมาย: แท็บ /app/u/[unit]/booking/** = requireUnit (ไม่มีคีย์อ่าน) ⇒ BRANCH แบบ today_appointments · นัดของกิจการคิวแถวเดียวตรวจ lineAccess ในเครื่องมือ
+  booking_list_services: BRANCH,
+  booking_list_staff: BRANCH,
+  booking_available_slots: BRANCH,
+  booking_appointments: BRANCH,
+  booking_get_appointment: BRANCH,
+  booking_opening_hours: BRANCH,
+  booking_closures: BRANCH,
+  // บัตรคิว: /app/u/[unit]/queue = requireUnit ⇒ BRANCH แบบ queue_waiting
+  queue_board: BRANCH,
+  queue_setup: BRANCH,
+  queue_ticket_status: BRANCH,
+  queue_day_stats: BRANCH,
+  // แชทลูกค้า: chat/guard requireChatRead (กล่องแชท · ห้อง · หน้าเชื่อมช่องทาง) + unitAccessWhere/canAccessConvUnit ในเครื่องมือ
+  chat_list_conversations: { needs: [{ module: "chat", action: "chat.conversation.read" }] },
+  chat_get_thread: { needs: [{ module: "chat", action: "chat.conversation.read" }] },
+  chat_channels: { needs: [{ module: "chat", action: "chat.conversation.read" }] },
+  chat_business_hours: { needs: [{ module: "chat", action: "chat.conversation.read" }] },
+  // แชทภายใน: หน้า /app/sys/[id]/meeting ไม่มีคีย์อ่าน · เห็นห้อง/ข้อความตาม "ตัวคน" (listVisibleChannels · isChannelMember) ⇒ คนในร้านเท่านั้น
+  meeting_list_channels: { needs: [], memberOnly: true },
+  meeting_channel_messages: { needs: [], memberOnly: true },
+  meeting_thread: { needs: [], memberOnly: true },
+  meeting_channel_members: { needs: [], memberOnly: true },
+  // คลังความรู้: /app/kb · /app/kb/[id] = requireTenant ⇒ OPEN แบบ kb_search
+  kb_list_articles: OPEN,
+  kb_list_categories: OPEN,
+  kb_get_article: OPEN,
+  // คูปอง: /app/sys/[id]/coupon/list + testValidateAction = requireTenant ⇒ OPEN แบบ reward_list_redemptions
+  coupon_list: OPEN,
+  coupon_get: OPEN,
+  coupon_validate: OPEN,
+  // สินค้า/สต็อก: requireInventoryPage = canReadInventory (HF-INV-0) — membershipCan ตัดสินคีย์นี้ด้วยตัวเดียวกัน (ด้านล่าง)
+  inventory_search_items: { needs: [INVENTORY_READ] },
+  inventory_get_item: { needs: [INVENTORY_READ] },
+  inventory_item_movements: { needs: [INVENTORY_READ] },
+  inventory_stock_summary: { needs: [INVENTORY_READ] },
 };
 
 /** เครื่องมือเสนอการกระทำที่เขียนมือ → kind ของข้อเสนอ (ชื่อไม่ตรงกันเฉพาะ schedule_task) */
@@ -180,6 +220,28 @@ export const HAND_TOOL_MODULE: Readonly<Record<string, string>> = {
   hr_leave_balance: "hr",
   hr_draft_roster: "hr",
   hr_flag_pattern: "hr",
+  // MCP batch A ▸ เครื่องมืออ่านของระบบบาง (needs ว่าง ⇒ ต้องประกาศโมดูลที่นี่ · แชท/คลังได้โมดูลจาก needs อยู่แล้ว) ◂
+  booking_list_services: "booking",
+  booking_list_staff: "booking",
+  booking_available_slots: "booking",
+  booking_appointments: "booking",
+  booking_get_appointment: "booking",
+  booking_opening_hours: "booking",
+  booking_closures: "booking",
+  queue_board: "queue",
+  queue_setup: "queue",
+  queue_ticket_status: "queue",
+  queue_day_stats: "queue",
+  meeting_list_channels: "meeting",
+  meeting_channel_messages: "meeting",
+  meeting_thread: "meeting",
+  meeting_channel_members: "meeting",
+  kb_list_articles: "kb",
+  kb_list_categories: "kb",
+  kb_get_article: "kb",
+  coupon_list: "coupon",
+  coupon_get: "coupon",
+  coupon_validate: "coupon",
 };
 
 /**
@@ -247,6 +309,10 @@ export function membershipCan(m: MembershipCtx, q: AccessQuery, userId = ""): bo
       return membershipCanAccount(m, q.action);
     case "kanban":
       return kanbanMembershipCan(m, q.action);
+    case "inventory":
+      // MCP batch A ▸ คีย์อ่านของคลัง = ตัวตัดสินเดียวกับหน้าเว็บ (`canReadInventory` · HF-INV-0: สิทธิ์เขียนคลังใด ๆ ⇒ อ่านได้) ·
+      //   คีย์อื่นของคลัง (ข้อเสนอ receive/adjust/consume/create/po) = evaluate ตามเดิมทุกไบต์ ◂
+      return q.action === INVENTORY_READ.action ? canReadInventory(m) : evaluate(m, q);
     default:
       return evaluate(m, q);
   }
