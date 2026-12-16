@@ -2654,6 +2654,13 @@ async function shiftRoomChargeTransfer(ctx: GlCtx, input: RoomChargePostingInput
   });
   return { posted: true, changed: 1 };
 }
+/** audit 1214 RV3 (S1) ▸ บิลเช็กเอาต์ (settleSaleId) ลงสมุดเล่มนี้ไหม (ไม่ส่ง settleSaleId = ถือว่าเล่มเดียว — ผู้เรียกเดิม) */
+async function settleInSameBook(ctx: GlCtx, settleSaleId: string | undefined | null): Promise<boolean> {
+  if (!settleSaleId) return true;
+  const s = (await crmTenantDb({ tenantId: ctx.tenantId }).$queryRaw<{ systemId: string }[]>`SELECT "systemId" FROM "PosSale" WHERE "tenantId" = ${ctx.tenantId} AND "id" = ${settleSaleId}`)[0];
+  if (!s) return false;
+  return (await posAccountSystemId(ctx.tenantId, s.systemId)) === ctx.systemId;
+}
 async function shiftRoomChargePosting(input: RoomChargePostingInput, want: "REVERSED" | "RESTORED"): Promise<{ posted: boolean; changed: number }> {
   const link = await findAccountLinkForPos(input.tenantId, input.posSystemId);
   if (!link) return { posted: false, changed: 0 };
@@ -2670,7 +2677,9 @@ async function shiftRoomChargePosting(input: RoomChargePostingInput, want: "REVE
     const settleOnBehalf = input.settleSaleId
       ? Number((await crmTenantDb({ tenantId: ctx.tenantId }).$queryRaw<{ n: bigint }[]>`SELECT count(*)::bigint AS n FROM "PosSaleLine" WHERE "tenantId" = ${ctx.tenantId} AND "saleId" = ${input.settleSaleId} AND "vatTreatment" = 'ON_BEHALF'`)[0]?.n ?? 0) > 0
       : true;
-    if (settleOnBehalf) return shiftRoomChargeTransfer(ctx, input, want, memo);
+    // audit 1214 RV3 (S1) ▸ โอนได้เฉพาะเมื่อบิลเช็กเอาต์ลงสมุดเล่มเดียวกับบิลร้าน (ON_BEHALF เครดิต 2160 อยู่ในเล่มของบิลเช็กเอาต์) —
+    //   ต่างเล่ม = ทางเดิม (กลับรายการบิลร้านในเล่มร้าน · บิลเช็กเอาต์ส่งบรรทัดนี้เป็น STANDARD — hotel/checkout roomChargesInBookOf) ◂
+    if (settleOnBehalf && (await settleInSameBook(ctx, input.settleSaleId))) return shiftRoomChargeTransfer(ctx, input, want, memo);
   }
   if (input.roomChargeSatang !== undefined && input.grossSatang !== undefined && input.roomChargeSatang < input.grossSatang) return shiftPartialRoomCharge(ctx, input, want, memo);
   // ใบที่ยังมีผล (POSTED) — ความลึกคู่ = ผลแบบต้นฉบับ · คี่ = ผลแบบกลับรายการ

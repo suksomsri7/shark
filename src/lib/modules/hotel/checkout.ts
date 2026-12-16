@@ -117,8 +117,23 @@ async function targetsOf(actorIn: unknown, ctx: unknown, input: unknown, need: r
   return { g, rows: [g.rv], head: head ?? null, keyBase: `hotel-sale-${g.rv.id}`, sourceId: g.rv.id, groupId: g.rv.groupId ?? null };
 }
 
+/** audit 1214 RV3 (S1) ▸ บิลร้านที่ลงห้อง (id) ที่ลงสมุดเล่มเดียวกับระบบขายของโรงแรม — เล่มต่างกัน/ไม่ได้เชื่อม = ไม่อยู่ในชุด */
+async function roomChargesInBookOf(tenantId: string, hotelPosSystemId: string, saleIds: string[]): Promise<Set<string>> {
+  const ids = [...new Set(saleIds.filter(Boolean))];
+  const hotelBook = ids.length ? await posAccountSystemId(tenantId, hotelPosSystemId) : null;
+  if (!hotelBook) return new Set();
+  const rows = await tenantDb({ tenantId }).$queryRaw<{ id: string; systemId: string }[]>`SELECT "id", "systemId" FROM "PosSale" WHERE "tenantId" = ${tenantId} AND "id" = ANY(${ids}::text[])`;
+  const bookOf = new Map<string, string | null>();
+  const out = new Set<string>();
+  for (const r of rows) {
+    if (!bookOf.has(r.systemId)) bookOf.set(r.systemId, await posAccountSystemId(tenantId, r.systemId));
+    if (bookOf.get(r.systemId) === hotelBook) out.add(r.id);
+  }
+  return out;
+}
+
 // ───────────────────────── แผนบิล (pure จากรายการ folio) ─────────────────────────
-export type PosLine = { name: string; qty: number; unitPriceSatang: number; discountSatang?: number; kind: string };
+export type PosLine = { name: string; qty: number; unitPriceSatang: number; discountSatang?: number; kind: string; /** audit 1214 RV3 (S1) ▸ POS_CHARGE: บิลร้านต้นทาง */ refId?: string | null };
 type PlanItem = { type: string; description: string; qty: number; unitAmountSatang: number; amountSatang: number; voidedAt: Date | null; refType?: string | null; refId?: string | null };
 type FolioPlanIn = { folioId: string; reservationId: string; roomTypeName: string; items: PlanItem[] };
 export type CheckoutPlan = { lines: PosLine[]; billDiscountSatang: number; serviceChargeSatang: number; grandTotalSatang: number; perFolio: { folioId: string; reservationId: string; totalSatang: number }[] };
@@ -152,7 +167,7 @@ function buildPlan(folios: FolioPlanIn[], st: FolioSettings): CheckoutPlan | Che
       else if (ITEMIZED.includes(i.type) && (i.amountSatang !== 0 || i.unitAmountSatang !== 0)) {
         const lineDisc = i.qty * i.unitAmountSatang - i.amountSatang;
         const g2 = i.type === "POS_CHARGE" ? (x: number) => x : gross; // ยอดรวม VAT แล้ว
-        lines.push({ name: i.description.slice(0, 200), qty: i.qty, unitPriceSatang: g2(i.unitAmountSatang), ...(lineDisc > 0 ? { discountSatang: g2(lineDisc) } : {}), kind: i.type });
+        lines.push({ name: i.description.slice(0, 200), qty: i.qty, unitPriceSatang: g2(i.unitAmountSatang), ...(lineDisc > 0 ? { discountSatang: g2(lineDisc) } : {}), kind: i.type, ...(i.type === "POS_CHARGE" && i.refType === "PosSale" && i.refId ? { refId: i.refId } : {}) });
       }
     }
   }
@@ -169,7 +184,17 @@ function buildPlan(folios: FolioPlanIn[], st: FolioSettings): CheckoutPlan | Che
     else if (diff < 0) billDiscount += -diff;
     else if (billDiscount >= diff) billDiscount -= diff;
     else {
-      const one = all.find((l) => l.qty === 1);
+      // audit 1214 RV3 (S1) ▸ ไม่ปัดลงบรรทัดบิลร้านที่ลงห้อง (POS_CHARGE · ON_BEHALF = ต้องเท่ายอดลูกหนี้ที่โอนจากบิลร้านพอดี) ◂
+      let one = all.find((l) => l.qty === 1 && l.kind !== "POS_CHARGE");
+      if (!one) {
+        //   ไม่มีบรรทัดจำนวน 1 ของโรงแรม ⇒ แยก 1 หน่วยออกจากบรรทัดของโรงแรมที่จำนวน > 1 (ยอดรวมเท่าเดิม) แล้วปัดที่หน่วยนั้น
+        const many = all.find((l) => l.qty > 1 && Number.isInteger(l.qty) && l.kind !== "POS_CHARGE" && !l.discountSatang);
+        if (many) {
+          many.qty -= 1;
+          one = { ...many, qty: 1 };
+          all.splice(all.indexOf(many) + 1, 0, one);
+        }
+      }
       if (!one) return cfail("TAX_ROUNDING_MISMATCH", "ยอดรวมภาษีของบิลไม่ตรงกับบิลห้อง (ปัดเศษต่อบรรทัด) — ตรวจค่าตั้งภาษี/การปัดเศษ");
       one.unitPriceSatang += diff;
     }
@@ -395,6 +420,7 @@ export async function settleAndCheckOut(actorIn: unknown, ctx: unknown, input: u
       if (paid !== payable) return cfail("PAY_MISMATCH", `ยอดที่รับ ฿${baht(paid)} ไม่เท่ากับยอดที่ต้องชำระ ฿${baht(payable)} — ตรวจยอดแต่ละวิธีจ่าย`);
       changeSatang = pays.reduce((s, x) => s + ("cashTenderedSatang" in x && x.cashTenderedSatang != null ? x.cashTenderedSatang - x.amountSatang : 0), 0);
       const memberId = t.head?.customerId ?? t.rows[0]?.customerId ?? null;
+      const sameBookCharges = await roomChargesInBookOf(c.tenantId, posSystemId, plan.lines.filter((l) => l.kind === "POS_CHARGE").map((l) => l.refId ?? "")); // audit 1214 RV3 (S1) ◂
       const saleInput: CreateSaleInput = {
         tenantId: c.tenantId,
         unitId: c.unitId,
@@ -405,7 +431,8 @@ export async function settleAndCheckOut(actorIn: unknown, ctx: unknown, input: u
         // audit 1214 B2 (R4 S4-M5) ▸ บรรทัดบิลร้านที่ลงห้อง (POS_CHARGE) = ON_BEHALF: ใบกำกับอย่างย่อ + ภาษีขายของรายการนี้ออกที่บิลร้านแล้ว
         //   (จุดความรับผิด = ตอนแขกรับสินค้า/ใช้บริการที่ร้าน — CVI §4 §13) ⇒ ไม่อยู่ในใบกำกับ/ฐานภาษีของบิลเช็กเอาต์ (ไม่ออกใบที่สองของการขายเดียว)
         //   ฝั่งบัญชี: Cr COLLECTED_ON_BEHALF แล้ว reverseRoomCharges โอน Dr COLLECTED_ON_BEHALF / Cr ลูกหนี้ของบิลร้าน (ไม่กลับรายได้/ภาษีขายด้วย JV) ◂
-        lines: plan.lines.map((l) => ({ name: l.name, qty: l.qty, unitPriceSatang: l.unitPriceSatang, ...(l.discountSatang ? { discountSatang: l.discountSatang } : {}), ...(l.kind === "POS_CHARGE" ? { vatTreatment: "ON_BEHALF" as const } : {}) })),
+        //   audit 1214 RV3 (S1) ▸ เฉพาะบิลร้านที่ลงสมุดเล่มเดียวกับบิลเช็กเอาต์ — ต่างเล่ม (หรือไม่รู้เล่ม) = STANDARD แบบเดิม (สมุดร้านกลับรายการบิลร้านเอง · สองเล่มสมดุลในตัว) ◂
+        lines: plan.lines.map((l) => ({ name: l.name, qty: l.qty, unitPriceSatang: l.unitPriceSatang, ...(l.discountSatang ? { discountSatang: l.discountSatang } : {}), ...(l.kind === "POS_CHARGE" && sameBookCharges.has(l.refId ?? "") ? { vatTreatment: "ON_BEHALF" as const } : {}) })),
         ...(plan.billDiscountSatang > 0 ? { billDiscountSatang: plan.billDiscountSatang } : {}),
         ...(plan.serviceChargeSatang > 0 ? { serviceChargeSatang: plan.serviceChargeSatang } : {}),
         payMethods: [
