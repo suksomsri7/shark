@@ -135,7 +135,8 @@ try {
   const all = await call("GET", "/documents?pageSize=100", S);
   const allRows = (all.body.data ?? []) as { type: string }[];
   const fullAll = await call("GET", "/documents?pageSize=100", F);
-  const revTotal = await prisma.accountDocument.count({ where: { tenantId: TID, systemId: SYS, docType: { notIn: EXPENSE_LIST_TYPES.map((t) => t.docType) } } });
+  // ORACLE-EDIT audit 1214 RV2 (SF1): 50 ทวิ มีสองทิศ (IN = ฝั่งจ่าย) — รายการรวมของผู้ดูได้ฝั่งเดียวไม่รวม WHT_CERT (กรองด้วยชนิดแยกทิศไม่ได้) ⇒ นับฝั่งรายรับไม่รวม WHT_CERT
+  const revTotal = await prisma.accountDocument.count({ where: { tenantId: TID, systemId: SYS, docType: { notIn: [...EXPENSE_LIST_TYPES.map((t) => t.docType), "WHT_CERT" as never] } } });
   check("X3.3", "GET /documents (ไม่ระบุชนิด) → 200 · ไม่มีเอกสารฝั่งจ่ายสักแถว · total = จำนวนเอกสารฝั่งรายรับ", all.status === 200 && allRows.length > 0 && !allRows.some((r) => isExpenseDocType(r.type)) && all.body.page?.total === revTotal, `${all.status} rows=${allRows.length} total=${all.body.page?.total} rev=${revTotal}`);
   check("X3.3b", "positive control: คีย์ที่มี expense.view เห็นทั้งสองฝั่ง (total มากกว่า)", fullAll.status === 200 && (fullAll.body.page?.total ?? 0) > revTotal, `${fullAll.status} ${fullAll.body.page?.total}`);
   for (const [id, path] of [
@@ -221,7 +222,7 @@ try {
   console.log("\nX5 server action ฝั่งจ่าย:");
   const code = (p: string) => readFileSync(p, "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
   const expAct = code("src/lib/modules/account/expense-actions.ts");
-  check("X5.1", "expense-actions.ts: ไม่มีด่าน account.doc.view|create|issue|approve (ใช้ account.expense.*)", !/assertAccountCan\(auth, "account\.doc\.(view|create|issue|approve)"\)/.test(expAct) && (expAct.match(/assertAccountCan\(auth, "account\.expense\.(create|issue|approve)"\)/g) ?? []).length >= 8);
+  check("X5.1", "expense-actions.ts: ไม่มีด่าน account.doc.view|create|issue|approve (ใช้ account.expense.*)", !/assertAccountCan\(auth, "account\.doc\.(view|create|issue|approve)"\)/.test(expAct) && (expAct.match(/(assertAccountCan\(auth|assertExpenseDocId\(auth), "account\.expense\.(create|issue|approve)"/g) ?? []).length >= 8); // ORACLE-EDIT audit 1214 RV2 (MF1): action ใบเดียวใช้ assertExpenseDocId (คีย์ฝั่งจ่าย + เอกสารฝั่งจ่ายจริง) แทน assertAccountCan
   const t6 = code("src/lib/modules/account/t6-actions.ts");
   check("X5.2", "t6-actions.ts: ใบรับสินค้า = คีย์ฝั่งจ่าย · action ตามเอกสาร = assertAccountCanDocId", /createGoodsReceiptAction[\s\S]*?account\.expense\.create/.test(t6) && /issueGoodsReceiptAction[\s\S]*?account\.expense\.approve/.test(t6) && (t6.match(/assertAccountCanDocId\(/g) ?? []).length >= 5);
   check("X5.3", "กล่องขาเข้า: สร้างบันทึกค่าใช้จ่ายจากไฟล์ = account.expense.create", code("src/app/app/sys/[id]/account/documents/inbox/actions.ts").includes('assertAccountCan(auth, "account.expense.create")'));

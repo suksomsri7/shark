@@ -25,6 +25,7 @@ const idem = () => ({ "idempotency-key": `c1-${Date.now()}-${Math.random().toStr
 
 let tid = "";
 let tidB = "";
+let ownerUserId = "";
 try {
   const acc = (await import("@/lib/modules/account/service" as string)) as Record<string, (...a: Any[]) => Promise<Any>>;
   const gl = (await import("@/lib/modules/account/gl" as string)) as Record<string, (...a: Any[]) => Promise<Any>>;
@@ -48,10 +49,15 @@ try {
   tidB = tB.id;
   const accB = await sys.createSystem(tidB, "ACCOUNT", "บัญชี B");
   const issueScopes = scopes.expandBundles(["issue-and-collect"]) as string[];
-  const kWrite = await ak.createApiKey({ tenantId: tid }, "C1 write", { scopes: issueScopes, systemId: SYS });
+  // ORACLE-EDIT audit 1214 RV2 (SF5): คีย์ที่ไม่รู้ผู้ออก (ไม่มี createdById) ออก/อนุมัติเอกสารชนิดที่มีวงเงิน (ค่าใช้จ่าย · PO) ไม่ได้แล้ว
+  //   ⇒ คีย์ที่ข้อสอบใช้ออก/อนุมัติ = คีย์ที่เจ้าของร้านออก (สิทธิ์/ผลที่ตรวจเท่าเดิม) · การปฏิเสธคีย์ไม่มีผู้ออกตรวจใน qc-acc-v2-audit1214-rv2 SF5
+  const c1Owner = await prisma.user.create({ data: { email: `qc-api-c1-owner-${Date.now()}@qc.local`, name: "เจ้าของ C1" } });
+  ownerUserId = c1Owner.id;
+  await prisma.membership.create({ data: { userId: c1Owner.id, tenantId: tid, role: "OWNER", unitAccess: ["*"], permissions: {}, acceptedAt: new Date() } });
+  const kWrite = await ak.createApiKey({ tenantId: tid }, "C1 write", { scopes: issueScopes, systemId: SYS, createdById: c1Owner.id });
   // ORACLE-EDIT (audit 1214 รอบ 2 · A): อนุมัติใบสั่งซื้อ (ฝั่งรายจ่าย) ต้องมี account.expense.approve ด้วย — คีย์ "อันตราย" ของชุดนี้ถือคู่ทั้งสองฝั่ง
-  const kDanger = await ak.createApiKey({ tenantId: tid }, "C1 danger", { scopes: [...issueScopes, "account.doc.void", "account.doc.approve", "account.expense.approve"], systemId: SYS });
-  const kDocApproveOnly = await ak.createApiKey({ tenantId: tid }, "C1 doc.approve only", { scopes: [...issueScopes, "account.doc.approve"], systemId: SYS });
+  const kDanger = await ak.createApiKey({ tenantId: tid }, "C1 danger", { scopes: [...issueScopes, "account.doc.void", "account.doc.approve", "account.expense.approve"], systemId: SYS, createdById: c1Owner.id });
+  const kDocApproveOnly = await ak.createApiKey({ tenantId: tid }, "C1 doc.approve only", { scopes: [...issueScopes, "account.doc.approve"], systemId: SYS, createdById: c1Owner.id });
   const kRead = await ak.createApiKey({ tenantId: tid }, "C1 read", { scopes: scopes.expandBundles(["read-only"]), systemId: SYS });
   const kB = await ak.createApiKey({ tenantId: tidB }, "C1 B", { scopes: issueScopes, systemId: accB.id });
 
@@ -213,7 +219,7 @@ try {
   const ruleDel = await call("DELETE", `/recurring/${ruleId}`, W);
   chk("C1-W8.5", "DELETE /recurring/{id} → 200 แล้ว GET → 404", ruleDel.status === 200 && (await call("GET", `/recurring/${ruleId}/runs`, W)).status === 404, "404", `${ruleDel.status}`);
   // audit 1214 S-H1 ▸ คีย์ที่สร้างเอกสารได้แต่ "ออก" ไม่ได้ ต้องให้ระบบออกเอกสารแทนผ่านกฎ autoApprove ไม่ได้ ◂
-  const kCreateOnly = await ak.createApiKey({ tenantId: tid }, "C1 create-only", { scopes: issueScopes.filter((s) => s !== "account.doc.issue"), systemId: SYS });
+  const kCreateOnly = await ak.createApiKey({ tenantId: tid }, "C1 create-only", { scopes: issueScopes.filter((s) => s !== "account.doc.issue"), systemId: SYS, createdById: c1Owner.id });
   const CO = kCreateOnly.rawKey;
   const ruleBody = { name: "ออกเองอัตโนมัติ", docType: "INVOICE", contactId: customer.id, frequency: "MONTHLY", dayOfMonth: 1, startDate: today, endDate: null, leadDays: 60, autoApprove: true, active: true, template: { priceMode: "EXCL_VAT", lines: [{ name: "บริการ", description: "ค่าบริการ", qty: 1, unitName: null, unitPriceSatang: 100000, vatRateBp: 700, discountSatang: 0, productId: null, accountId: null }], note: "", tags: [], dueDays: null } };
   const coAuto = await call("POST", "/recurring", CO, ruleBody);
@@ -255,6 +261,7 @@ try {
   chk("CRASH", "จบ", false, "จบ", e instanceof Error ? e.message.slice(0, 260) : String(e));
 } finally {
   const d = async (f: () => Promise<unknown>) => { try { await f(); } catch {} };
+  if (ownerUserId) await d(() => prisma.membership.deleteMany({ where: { userId: ownerUserId } }));
   for (const id of [tid, tidB]) {
     if (!id) continue;
     // ลบตามลำดับ FK: บรรทัด/การชำระ/JV → เอกสาร → อื่น ๆ → tenant (ตาราง account* เป็น tenant-scoped ทั้งหมด)
@@ -265,6 +272,7 @@ try {
     await d(() => prisma.tenant.delete({ where: { id } }));
   }
   await d(() => prisma.$executeRawUnsafe(`DELETE FROM "ChatRateBucket" WHERE key LIKE 'acct:api:%'`));
+  if (ownerUserId) await d(() => prisma.user.delete({ where: { id: ownerUserId } }));
   await prisma.$disconnect();
 }
 const f = cks.filter((c) => !c.ok);

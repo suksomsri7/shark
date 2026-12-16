@@ -31,7 +31,8 @@ try {
   const SYS = (await sys.createSystem(tid, "ACCOUNT", "บัญชี API T14")).id;
   await acc.saveSettings(tid, SYS, { orgName: "ร้าน API T14", vatRegistered: true, vatRateBp: 700, taxId: "0105561000000" });
   await gl.ensureAccounting({ tenantId: tid, systemId: SYS });
-  const kW = await ak.createApiKey({ tenantId: tid }, "T14 write", { scopes: scopes.expandBundles(["accountant"]), systemId: SYS });
+  // ORACLE-EDIT audit 1214 RV2 (SF5): คีย์ที่ออก/บันทึกซื้อต้องรู้ผู้ออก (คีย์ไม่มีผู้ออก = ออกชนิดที่มีวงเงินไม่ได้) ⇒ คีย์เขียน = ที่เจ้าของร้านออก
+  const kW = await ak.createApiKey({ tenantId: tid }, "T14 write", { scopes: scopes.expandBundles(["accountant"]), systemId: SYS, createdById: owner.id });
   const kR = await ak.createApiKey({ tenantId: tid }, "T14 read", { scopes: scopes.expandBundles(["read-only"]), systemId: SYS });
   const call = async (method: string, path: string, key: string, body?: unknown) => {
     const headers: Record<string, string> = { authorization: `Bearer ${key}`, ...(method === "GET" ? {} : idem()) };
