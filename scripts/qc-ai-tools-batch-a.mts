@@ -462,9 +462,21 @@ if (lag.length > 0) {
     chk("R7.4", "โค้ดเฉพาะคน: ไม่มี member.promo.manage/คีย์กลาง = ซ่อน (นับ 1) · มี = เห็น · coupon_get = ปฏิเสธพร้อมเหตุผล/เห็น",
       !JSON.stringify(lNo).includes(personalCode) && lNo.โค้ดเฉพาะคนที่ซ่อนไว้ === 1 && lYes.includes(personalCode) && !JSON.stringify(lKey).includes(personalCode) && isErr(gNo) && gNo.includes("member.promo.manage") && !isErr(gYes) && gYes.includes(personalCode),
       "ตามนั้น", `${JSON.stringify(lNo).slice(0, 100)} | ${lYes.slice(0, 80)} | ${gNo.slice(0, 100)} | ${gYes.slice(0, 80)}`);
+    // R7.4b (fix M1) q กรองหลังตัดโค้ดเฉพาะคน: ตัวนับที่ซ่อนไม่ขึ้นกับ q (เดาโค้ดทีละตัวอักษรจากตัวนับไม่ได้) · q ที่ตรงโค้ดเฉพาะคนไม่คืนแถว
+    const probes = [personalCode.slice(0, 3), personalCode.slice(0, 6), personalCode, "QQ-NO-MATCH-ZZ"].map((q) => q.toLowerCase());
+    const qOut = await Promise.all(probes.map(async (q) => p(await run(staffNo, A.tid, "coupon_list", { q, includePersonal: true }))));
+    const counts = qOut.map((o) => o.โค้ดเฉพาะคนที่ซ่อนไว้ ?? 0);
+    const qAll = p(await run(staffNo, A.tid, "coupon_list", {}));
+    chk("R7.4b", "coupon_list: q ไม่เปลี่ยนตัวนับโค้ดเฉพาะคนที่ซ่อน (= ยอดรวมไม่กรอง) · q ที่ตรงโค้ดเฉพาะคนไม่คืนแถวโค้ดนั้น",
+      counts.every((n) => n === qAll.โค้ดเฉพาะคนที่ซ่อนไว้) && counts[0] === 1 && qOut.every((o) => !JSON.stringify(o).includes(personalCode)),
+      "เท่ากันทุก q", JSON.stringify({ counts, all: qAll.โค้ดเฉพาะคนที่ซ่อนไว้ }));
+    // R7.5c (fix 9) คำตอบที่ชี้ต้นเธรดนี้แต่อยู่ห้องอื่น (เขียนตรงในฐาน — ทางปกติสร้างไม่ได้) ไม่หลุดเข้าเธรด
+    await prisma.meetingMessage.create({ data: { tenantId: A.tid, systemId: A.meetSys, channelId: A.pubCh, authorUserId: "u-in-A", body: "XCHAN-REPLY", threadParentId: A.privMsg } });
     // R7.5 เธรด Meeting มีเพดาน 50 + บอกจำนวนทั้งหมด
     await prisma.meetingMessage.createMany({ data: Array.from({ length: 60 }, (_, i) => ({ tenantId: A.tid, systemId: A.meetSys, channelId: A.privCh, authorUserId: "u-in-A", body: `R${i}`, threadParentId: A.privMsg, createdAt: new Date(Date.now() + 100_000 + i * 1000) })) });
     const th = p(await run(inRoom, A.tid, "meeting_thread", { messageId: A.privMsg }));
+    const thAll = JSON.stringify(th);
+    chk("R7.5c", "meeting_thread: คำตอบจากห้องอื่นที่ชี้ต้นเธรดนี้ = ไม่แสดงและไม่นับ", !thAll.includes("XCHAN-REPLY") && th.ทั้งหมด === 61, "ไม่หลุด", JSON.stringify({ all: th.ทั้งหมด, leak: thAll.includes("XCHAN-REPLY") }));
     chk("R7.5", "meeting_thread: ตอบกลับ 61 ⇒ แสดง 50 + truncated + ทั้งหมด 61", (th.ตอบกลับ as unknown[]).length === 50 && th.truncated === true && th.ทั้งหมด === 61, "50/61", JSON.stringify({ n: (th.ตอบกลับ as unknown[]).length, t: th.truncated, all: th.ทั้งหมด }));
     // R7.6 สถิติคิวด้วย groupBy: นับตรงกับฐาน + เวลารอเฉลี่ย
     const t0 = new Date(Date.now() - 20 * 60_000);

@@ -10,7 +10,7 @@
 
 import { prisma } from "@/lib/core/db";
 import { evaluate } from "@/lib/core/rbac";
-import { apptUnitVisible, BOOKING_STATUS_FROM, BOOKING_STATUS_TH, QUEUE_FROM, QUEUE_STATUS_TH } from "./proposals-batch-b";
+import { apptUnitVisible, BOOKING_STATUS_FROM, BOOKING_STATUS_TH, closureStateOf, QUEUE_FROM, QUEUE_STATUS_TH, RESCHEDULE_NOTIFY_NOTE } from "./proposals-batch-b";
 import type { BatchBKind } from "./kind-tables";
 import type { AiTool, ToolCtx } from "./tools";
 import { bkkDateTime, hhmm, isDay, json, str, todayBkk, visibleUnitsOf } from "./tools-read-kit";
@@ -80,7 +80,7 @@ const setStatus = writeTool(
 const reschedule = writeTool(
   {
     name: "booking_reschedule_appointment",
-    description: `Propose moving an appointment to another day/time and optionally another provider (เลื่อนนัด), exactly like dragging it on the shop calendar: opening hours, leave, clashes and resources are checked when confirmed. The system does NOT notify the customer — tell the user to inform them. Check free times with booking_available_slots first. ${PROPOSAL_NOTE}`,
+    description: `Propose moving an appointment to another day/time and optionally another provider (เลื่อนนัด), exactly like dragging it on the shop calendar: opening hours, leave, clashes and resources are checked when confirmed. The system does not message the customer directly (the shop's own automation rules for rescheduled bookings, if any, still run) — tell the user to inform the customer. Check free times with booking_available_slots first. ${PROPOSAL_NOTE}`,
     parameters: {
       type: "object",
       properties: {
@@ -113,7 +113,7 @@ const reschedule = writeTool(
       if (!st) return json({ error: "ไม่พบผู้ให้บริการนี้ในสาขาของนัด" });
       staffName = st.name;
     }
-    const summary = `เลื่อนนัดของ ${appt.customerName} (${appt.service?.name ?? "บริการ"} · ${appt.unit.name}) จาก ${bkkDateTime(appt.startAt)}${appt.staff?.name ? ` กับ ${appt.staff.name}` : ""} เป็น ${date} ${hhmm(startMin)}${staffName ? ` กับ ${staffName}` : ""} · ระบบไม่ส่งข้อความแจ้งลูกค้าอัตโนมัติ`;
+    const summary = `เลื่อนนัดของ ${appt.customerName} (${appt.service?.name ?? "บริการ"} · ${appt.unit.name}) จาก ${bkkDateTime(appt.startAt)}${appt.staff?.name ? ` กับ ${appt.staff.name}` : ""} เป็น ${date} ${hhmm(startMin)}${staffName ? ` กับ ${staffName}` : ""} · ${RESCHEDULE_NOTIFY_NOTE}`;
     return proposeB(ctx, "booking_reschedule", summary, {
       appointmentId: appt.id, unitId: appt.unitId, dateStr: date, startMin, ...(staffId ? { staffId } : {}), expectStartAt: appt.startAt.toISOString(), expectStaffId: appt.staffId,
     });
@@ -151,13 +151,14 @@ const addClosure = writeTool(
     const { canBookingAction } = await bookingAccess();
     if (!proposerPasses(ctx, (m) => canBookingAction(m, unit.id, "addClosureAction"))) return NOT_ALLOWED;
     const [existing, appts] = await Promise.all([
-      prisma.bookingClosure.findFirst({ where: { tenantId: ctx.tenantId, unitId: unit.id, date }, select: { closed: true } }),
+      closureStateOf(ctx.tenantId, unit.id, date),
       prisma.appointment.count({ where: { tenantId: ctx.tenantId, unitId: unit.id, startAt: { gte: new Date(`${date}T00:00:00+07:00`), lt: new Date(new Date(`${date}T00:00:00+07:00`).getTime() + 86_400_000) }, status: { notIn: ["CANCELLED", "NO_SHOW"] } } }),
     ]);
     const note = str(a.note, 200);
     const what = closed ? "ปิดทั้งวัน" : `เปิดพิเศษ ${hhmm(openMin!)}–${hhmm(closeMin!)}`;
     const summary = `ตั้งวันพิเศษ ${date} ของ ${unit.name}: ${what}${note ? ` (หมายเหตุ: "${note}")` : ""}${existing ? " · แทนค่าเดิมของวันนั้น" : ""}${appts > 0 ? ` · ⚠ วันนั้นมีนัดอยู่ ${appts} รายการ — ระบบไม่ยกเลิกและไม่แจ้งลูกค้าให้` : ""}`;
-    return proposeB(ctx, "booking_add_closure", summary, { unitId: unit.id, date, closed, ...(closed ? {} : { openMin, closeMin }), ...(note ? { note } : {}) });
+    // expectClosure = วันพิเศษของวันนั้นตอนเสนอ (null = ไม่มี) — ตอนกดต้องยังเหมือนเดิม ไม่งั้นการ์ด ("แทนค่าเดิม" หรือไม่) ไม่ตรงความจริง
+    return proposeB(ctx, "booking_add_closure", summary, { unitId: unit.id, date, closed, ...(closed ? {} : { openMin, closeMin }), ...(note ? { note } : {}), expectClosure: existing });
   },
 );
 
@@ -181,6 +182,8 @@ const removeClosure = writeTool(
   },
 );
 
+const NO_SERVICE = json({ error: "ไม่พบบริการนี้ในแคตตาล็อกสินค้า/บริการของร้านรับจองที่คุณดูได้ (ต้องเป็นรายการชนิดบริการที่ยังไม่เก็บถาวร · บริการที่ไม่ได้มาจากแคตตาล็อกเปิด/ปิดได้ที่หน้าตั้งค่าบริการของร้านรับจอง)" });
+
 const serviceOffered = writeTool(
   {
     name: "booking_set_service_offered",
@@ -198,20 +201,20 @@ const serviceOffered = writeTool(
     const serviceId = str(a.serviceId, 60);
     let unitId = str(a.unitId, 60);
     let itemId = str(a.itemId, 60);
+    // ไม่พบ / ไม่ได้มาจากแคตตาล็อก / อยู่สาขาที่มองไม่เห็น = ข้อความเดียวกัน (ไม่บอกว่ามีบริการ id นี้ในสาขาอื่น)
     if (serviceId) {
       const svc = await prisma.bookingService.findFirst({ where: { tenantId: ctx.tenantId, id: serviceId }, select: { unitId: true, itemId: true } });
-      if (!svc) return json({ error: "ไม่พบบริการนี้" });
-      if (!svc.itemId) return json({ error: "บริการนี้ไม่ได้มาจากแคตตาล็อกสินค้า/บริการ — เปิด/ปิดได้ที่หน้าตั้งค่าบริการของร้านรับจอง" });
+      if (!svc || !svc.itemId) return NO_SERVICE;
       unitId = svc.unitId;
       itemId = svc.itemId;
     }
     if (!itemId) return json({ error: "ต้องระบุ serviceId หรือ itemId" });
     const unit = await pickUnit(ctx, "BOOKING", unitId);
-    if (typeof unit === "string") return unit;
+    if (typeof unit === "string") return serviceId ? NO_SERVICE : unit;
     const { canBookingAction } = await bookingAccess();
     if (!proposerPasses(ctx, (m) => canBookingAction(m, unit.id, "setServiceOfferedAction"))) return NOT_ALLOWED;
     const item = await prisma.invItem.findFirst({ where: { tenantId: ctx.tenantId, id: itemId, kind: "SERVICE", archivedAt: null }, select: { name: true, priceSatang: true, durationMin: true } });
-    if (!item) return json({ error: "ไม่พบบริการนี้ในแคตตาล็อก (ต้องเป็นรายการชนิดบริการที่ยังไม่เก็บถาวร)" });
+    if (!item) return NO_SERVICE;
     const cur = await prisma.bookingService.findFirst({ where: { tenantId: ctx.tenantId, unitId: unit.id, itemId }, select: { active: true } });
     if ((cur?.active ?? false) === offered) return json({ error: `บริการ "${item.name}" ${offered ? "เปิดรับจอง" : "ปิดรับจอง"}ที่ ${unit.name} อยู่แล้ว` });
     const summary = `${offered ? "เปิด" : "ปิด"}รับจองบริการ "${item.name}" (${(item.priceSatang / 100).toLocaleString("th-TH")} บาท · ${item.durationMin ?? 30} นาที) ที่ ${unit.name}`;

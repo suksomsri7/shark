@@ -501,6 +501,188 @@ try {
     chk("W6.9", "กดข้อเสนอที่ทำไปแล้วซ้ำ = ไม่ทำซ้ำ", again.ok === false, "ปฏิเสธ", JSON.stringify(again));
   }
 
+  // ─────────────────────────── [W8] รอบแก้ (16 ธ.ค.): การ์ด = สิ่งที่เขียน · payload ปลอมตอนกด · กดพร้อมกัน · คีย์ API · สถานะเก่า ───────────────────────────
+  console.log("── W8: รอบแก้ ──");
+  {
+    const bs = await import("@/lib/ai/proposals-batch-b");
+    const MAX = bs.CARD_BODY_MAX;
+    // M2 meeting_post: ยาวเกิน = ปฏิเสธตอนเสนอ · ยาวเต็มเพดาน = การ์ดมีข้อความทั้งหมด และข้อความที่โพสต์ = ข้อความบนการ์ด
+    const longPost = await run(ownerA, "meeting_post_message", { channelId: A.pub, body: "L".repeat(MAX + 1) });
+    const fullBody = `FULLPOST-${"m".repeat(MAX - 20)}-ENDPOST`;
+    const okPost = await run(ownerA, "meeting_post_message", { channelId: A.pub, body: fullBody });
+    const okPostX = await exec(OWNER_M, A.ownerId, P(okPost));
+    const posted = await prisma.meetingMessage.findFirst({ where: { channelId: A.pub, body: { startsWith: "FULLPOST-" } }, select: { body: true } });
+    chk("W8.1", `meeting_post_message: เกิน ${MAX} ตัวอักษร = ปฏิเสธ · เต็มเพดาน = การ์ดมีข้อความครบ และที่โพสต์ = บนการ์ด`,
+      isErr(longPost) && [...fullBody].length <= MAX && String(J(okPost).summary ?? "").includes(fullBody) && okPostX.ok && posted?.body === fullBody,
+      "ตามนั้น", `${longPost.slice(0, 100)} | ${okPost.slice(0, 80)} | ${JSON.stringify(okPostX).slice(0, 100)}`);
+    const xLong = await craft(ownerA, "meeting_post", { systemId: A.meetSys, channelId: A.pub, body: `CRAFTLONG${"k".repeat(MAX)}` });
+    const xLongX = await exec(OWNER_M, A.ownerId, xLong);
+    chk("W8.2", "meeting_post: payload ที่ยาวเกินการ์ด (เขียนตรงในฐาน) = กดไม่ผ่าน คง PENDING ไม่โพสต์", !xLongX.ok && (await status(xLong)) === "PENDING" && (await prisma.meetingMessage.count({ where: { body: { startsWith: "CRAFTLONG" } } })) === 0, "ปฏิเสธ", JSON.stringify(xLongX));
+    // M2 kb_update_article: ยาวเกิน = ปฏิเสธ · การ์ดมีเนื้อหาใหม่ทั้งหมด · ข้อมูลติดต่อ = ปฏิเสธ (ตอนเสนอและตอนกด)
+    const art = await prisma.kbArticle.create({ data: { tenantId: T, title: "AKB-W8", body: "old body" } });
+    const kbLong = await run(ownerA, "kb_update_article", { articleId: art.id, body: "B".repeat(MAX + 1) });
+    const kbBody = `KBFULL-${"y".repeat(MAX - 20)}-TAILKB`;
+    const kbOk = await run(ownerA, "kb_update_article", { articleId: art.id, body: kbBody });
+    const kbOkX = await exec(OWNER_M, A.ownerId, P(kbOk));
+    chk("W8.3", `kb_update_article: เกิน ${MAX} = ปฏิเสธ · การ์ดมีเนื้อหาใหม่ครบ = ที่เขียนลงบทความ`,
+      isErr(kbLong) && String(J(kbOk).summary ?? "").includes(kbBody) && kbOkX.ok && (await prisma.kbArticle.findUnique({ where: { id: art.id } }))?.body === kbBody,
+      "ตามนั้น", `${kbLong.slice(0, 100)} | ${kbOk.slice(0, 80)} | ${JSON.stringify(kbOkX).slice(0, 100)}`);
+    const kbPhone = await run(ownerA, "kb_update_article", { articleId: art.id, body: "ติดต่อคุณสมชาย โทร 081-234-5678" });
+    const kbMail = await run(ownerA, "kb_update_article", { articleId: art.id, title: "ส่งไปที่ somchai@example.com" });
+    const kbCat = await run(ownerA, "kb_update_article", { articleId: art.id, category: "0812345678" });
+    const artNow = (await prisma.kbArticle.findUnique({ where: { id: art.id } }))!;
+    const xc = await craft(ownerA, "kb_update_article", { articleId: art.id, patch: { body: "โทร 081-234-5678 ได้เลย" }, expectUpdatedAt: artNow.updatedAt.toISOString() });
+    const xcX = await exec(OWNER_M, A.ownerId, xc);
+    const xl = await craft(ownerA, "kb_update_article", { articleId: art.id, patch: { body: "Z".repeat(MAX + 1) }, expectUpdatedAt: artNow.updatedAt.toISOString() });
+    const xlX = await exec(OWNER_M, A.ownerId, xl);
+    chk("W8.4", "kb_update_article: เบอร์/อีเมลในเนื้อหา/หัวข้อ/หมวด = ปฏิเสธตอนเสนอ · payload มีเบอร์หรือยาวเกิน (เขียนตรง) = กดไม่ผ่าน คง PENDING · บทความไม่เปลี่ยน",
+      isErr(kbPhone) && isErr(kbMail) && isErr(kbCat) && !xcX.ok && !xlX.ok && (await status(xc)) === "PENDING" && (await status(xl)) === "PENDING" && (await prisma.kbArticle.findUnique({ where: { id: art.id } }))?.body === kbBody,
+      "ปฏิเสธ", `${kbPhone.slice(0, 60)} | ${kbMail.slice(0, 60)} | ${kbCat.slice(0, 60)} | ${JSON.stringify(xcX).slice(0, 80)} | ${JSON.stringify(xlX).slice(0, 80)}`);
+
+    // payload ปลอมตอนกด (เขียนแถวข้อเสนอเองในฐาน — โมเดลทำแบบนี้ไม่ได้ ⇒ พิสูจน์ด่านตอนกด)
+    const cQ2 = await prisma.queueCounter.create({ data: { tenantId: T, unitId: A.q2, name: "ACTR-Q2", code: "9", status: "OPEN" } });
+    const tyQ1 = (await prisma.queueTicket.findUnique({ where: { id: A.tCalled } }))!;
+    const tW8 = await prisma.queueTicket.create({ data: { tenantId: T, unitId: A.q1, typeId: tyQ1.typeId, businessDate: tyQ1.businessDate, seq: 40, number: "A040", priority: 0, channel: "STAFF", status: "CALLED", counterId: A.c1, calledAt: new Date() } });
+    const inv2 = await prisma.appSystem.create({ data: { tenantId: T, type: "INVENTORY", name: "A คลัง 2" } });
+    const loc2 = await prisma.invLocation.create({ data: { tenantId: T, systemId: inv2.id, name: "AOTHER-SYS-LOC" } });
+    const k2Before = (await prisma.chatContact.findFirst({ where: { tenantId: T, id: (await prisma.chatConversation.findUnique({ where: { id: A.conv2 } }))!.contactId } }))!;
+    const k1Before = (await prisma.chatContact.findUnique({ where: { id: A.k1 } }))!;
+    const forged: [string, string, Record<string, unknown>, () => Promise<boolean>][] = [
+      ["counterId ของจุดคิวอื่น (เรียกคิวถัดไป)", "queue_call_next", { unitId: A.q1, counterId: cQ2.id }, async () => (await prisma.queueTicket.count({ where: { counterId: cQ2.id } })) === 0],
+      ["counterId ของจุดคิวอื่น (โอนคิว)", "queue_transfer", { unitId: A.q1, ticketId: tW8.id, expectStatus: "CALLED", counterId: cQ2.id }, async () => (await prisma.queueTicket.findUnique({ where: { id: tW8.id } }))?.status === "CALLED"],
+      ["threadParentId ของห้องอื่น", "meeting_post", { systemId: A.meetSys, channelId: A.pub, body: "XPARENT-FORGED", threadParentId: A.privMsg }, async () => (await prisma.meetingMessage.count({ where: { body: "XPARENT-FORGED" } })) === 0],
+      ["contactId ไม่ตรงห้อง", "chat_link_customer", { conversationId: A.conv2, systemId: A.chatSys, contactId: A.k1, phone: "0811112222" }, async () => (await prisma.chatContact.findUnique({ where: { id: k2Before.id } }))?.customerId === k2Before.customerId && (await prisma.chatContact.findUnique({ where: { id: A.k1 } }))?.customerId === k1Before.customerId],
+      ["toLocationId ของระบบคลังอื่น", "inventory_transfer", { systemId: A.inv, itemId: A.prod, fromLocationId: A.locMain, toLocationId: loc2.id, qty: 1 }, async () => (await prisma.invLocationStock.count({ where: { locationId: loc2.id } })) === 0 && (await prisma.invMovement.count({ where: { itemId: A.prod, locationId: loc2.id } as never })) === 0],
+    ];
+    const fbad: string[] = [];
+    for (const [label, kind, payload, still] of forged) {
+      const id = await craft(ownerA, kind, payload);
+      const x = await exec(OWNER_M, A.ownerId, id);
+      if (x.ok || (await status(id)) !== "PENDING" || !(await still())) fbad.push(`${label}: ${JSON.stringify(x).slice(0, 100)} ${await status(id)}`);
+    }
+    chk("W8.5", "payload ปลอม 5 แบบ (counterId จุดคิวอื่น ×2 · threadParentId ห้องอื่น · contactId ไม่ตรง · toLocationId ระบบอื่น) = กดไม่ผ่าน คง PENDING ไม่มีอะไรถูกเขียน", fbad.length === 0, "0", fbad.join(" | "));
+
+    // กดพร้อมกัน 2 ครั้ง = เขียนครั้งเดียว
+    const race = await run(ownerA, "meeting_post_message", { channelId: A.pub, body: "RACE-ONCE" });
+    const [r1, r2] = await Promise.all([exec(OWNER_M, A.ownerId, P(race)), exec(OWNER_M, A.ownerId, P(race))]);
+    chk("W8.6", "กดยืนยันข้อเสนอเดียวพร้อมกัน 2 ครั้ง = สำเร็จ 1 ครั้ง · ข้อความถูกโพสต์ 1 ข้อความ", [r1, r2].filter((x) => x.ok).length === 1 && (await prisma.meetingMessage.count({ where: { channelId: A.pub, body: "RACE-ONCE" } })) === 1, "1", `${JSON.stringify(r1).slice(0, 80)} | ${JSON.stringify(r2).slice(0, 80)}`);
+
+    // คีย์ API: คีย์กลาง = เท่าเครื่องมือเสนอเขียนมือเดิม (นอก meeting) · คีย์มี scope = ปฏิเสธทั้ง 26 · meeting = ปฏิเสธคีย์ทุกแบบ
+    const gk = actorMod.aiApiKeyActor({ tenantId: T, keyId: "k-gen-w8", scopes: [], systemId: null });
+    const sk = actorMod.aiApiKeyActor({ tenantId: T, keyId: "k-scoped-w8", scopes: ["member.customer.read"], systemId: null });
+    const gConv = owner.newConversationId({ tenantId: T, actor: gk });
+    const sConv = owner.newConversationId({ tenantId: T, actor: sk });
+    await prisma.aiConversation.create({ data: { id: gConv, tenantId: T, title: "qc-b w8 gk" } });
+    await prisma.aiConversation.create({ data: { id: sConv, tenantId: T, title: "qc-b w8 sk" } });
+    const hand = ta.toolVerdict(gk, "kb_create_article").ok;
+    const vMismatch = NEW.filter((n) => (n.startsWith("meeting_") ? ta.toolVerdict(gk, n).ok : ta.toolVerdict(gk, n).ok !== hand) || ta.toolVerdict(sk, n).ok);
+    const sBefore = await prisma.aiProposal.count({ where: { tenantId: T, conversationId: sConv } });
+    const sOuts = await Promise.all(NEW.map((n) => run(sk, n, {}, sConv)));
+    const mOuts = await Promise.all(NEW.filter((n) => n.startsWith("meeting_")).map((n) => run(gk, n, { channelId: A.pub, body: "gk-meeting", name: "gk-room", member: "x" }, gConv)));
+    const cpG = await prisma.coupon.create({ data: { tenantId: T, systemId: A.cSys, code: `AGK${stamp}`.toUpperCase(), name: "gk", type: "PERCENT", percent: 5 } });
+    const gOuts = [
+      await run(gk, "coupon_set_active", { couponId: cpG.id, active: false }, gConv),
+      await run(gk, "kb_update_article", { articleId: art.id, title: "AKB-W8-GK" }, gConv),
+      await run(gk, "inventory_update_item", { itemId: A.prod, reorderPoint: 3 }, gConv),
+      await run(gk, "chat_tag_conversation", { conversationId: A.conv2, tag: "GKTAG" }, gConv),
+    ];
+    const gkX = await exec(OWNER_M, A.ownerId, P(gOuts[0]!));
+    chk("W8.7", "คีย์กลาง: ด่านเครื่องมือ = เท่า kb_create_article (เขียนมือเดิม) นอก meeting · meeting = ปฏิเสธ · ข้อเสนอจริง 4 ระบบสร้างได้และเจ้าของกดได้ · คีย์มี scope = ปฏิเสธทั้ง 26 ไม่มีข้อเสนอ",
+      hand && vMismatch.length === 0 && sOuts.every(isErr) && (await prisma.aiProposal.count({ where: { tenantId: T, conversationId: sConv } })) === sBefore && mOuts.every(isErr) && gOuts.every((o) => P(o) !== "") && gkX.ok && (await prisma.coupon.findUnique({ where: { id: cpG.id } }))?.active === false,
+      "ตามนั้น", `${vMismatch.join(",")} | ${sOuts.filter((o) => !isErr(o)).length} | ${mOuts.filter((o) => !isErr(o)).length} | ${gOuts.map((o) => o.slice(0, 60)).join(" ; ")} | ${JSON.stringify(gkX).slice(0, 80)}`);
+
+    // fix 3: วันพิเศษถูกตั้ง/แก้ระหว่างเสนอกับกด = ปฏิเสธ คง PENDING · ค่าที่คนตั้งไม่ถูกทับ
+    const cl1 = await run(ownerA, "booking_add_closure", { unitId: A.bk1, date: day(30), closed: true, note: "AI" });
+    await prisma.bookingClosure.create({ data: { tenantId: T, unitId: A.bk1, date: day(30), closed: false, openMin: 600, closeMin: 700, note: "HUMAN" } });
+    const cl1X = await exec(OWNER_M, A.ownerId, P(cl1));
+    await prisma.bookingClosure.create({ data: { tenantId: T, unitId: A.bk1, date: day(31), closed: true, note: "H1" } });
+    const cl2 = await run(ownerA, "booking_add_closure", { unitId: A.bk1, date: day(31), closed: false, open: "09:00", close: "12:00" });
+    await prisma.bookingClosure.updateMany({ where: { tenantId: T, unitId: A.bk1, date: day(31) }, data: { note: "H2" } });
+    const cl2X = await exec(OWNER_M, A.ownerId, P(cl2));
+    const c30 = await prisma.bookingClosure.findFirst({ where: { tenantId: T, unitId: A.bk1, date: day(30) } });
+    const c31 = await prisma.bookingClosure.findFirst({ where: { tenantId: T, unitId: A.bk1, date: day(31) } });
+    chk("W8.8", "booking_add_closure: มีคนตั้งวันพิเศษ (หรือแก้ของเดิม) หลังเสนอ = ปฏิเสธไทย คง PENDING · ค่าของคนไม่ถูกทับ",
+      !!P(cl1) && !cl1X.ok && /[฀-๿]/.test(cl1X.note) && (await status(P(cl1))) === "PENDING" && c30?.note === "HUMAN" && !cl2X.ok && (await status(P(cl2))) === "PENDING" && c31?.note === "H2" && c31.closed === true,
+      "ปฏิเสธ", `${JSON.stringify(cl1X).slice(0, 100)} | ${JSON.stringify(cl2X).slice(0, 100)}`);
+
+    // fix 13: ความเคลื่อนไหวสต็อกระหว่างเสนอกับกด ไม่ทำให้ข้อเสนอแก้ข้อมูลเก่า · แต่คนแก้ฟิลด์เดียวกัน = เก่า
+    const invSvc = await import("@/lib/modules/inventory/service");
+    const mv = await prisma.invItem.create({ data: { tenantId: T, systemId: A.inv, sku: "AMOVE", name: "AITEM-MOVE", onHand: 0 } });
+    const u1 = await run(ownerA, "inventory_update_item", { itemId: mv.id, name: "AITEM-MOVE-RENAMED" });
+    const upd0 = (await prisma.invItem.findUnique({ where: { id: mv.id } }))!.updatedAt.getTime();
+    await invSvc.receive({ tenantId: T, systemId: A.inv }, { itemId: mv.id, qty: 3, costSatang: 100, idempotencyKey: `qc-w8-rcv-${stamp}` });
+    const afterMv = (await prisma.invItem.findUnique({ where: { id: mv.id } }))!;
+    const u1X = await exec(OWNER_M, A.ownerId, P(u1));
+    const u2 = await run(ownerA, "inventory_update_item", { itemId: mv.id, name: "AITEM-MOVE-AI2" });
+    await prisma.invItem.update({ where: { id: mv.id }, data: { name: "AITEM-MOVE-HUMAN" } });
+    const u2X = await exec(OWNER_M, A.ownerId, P(u2));
+    chk("W8.9", "inventory_update_item: รับสต็อกเข้า (แถวสินค้าถูกแตะ — positive control: updatedAt เปลี่ยน) ระหว่างรอ = ยังกดได้ · คนแก้ชื่อระหว่างรอ = เก่า ไม่ทับ",
+      afterMv.onHand === 3 && afterMv.updatedAt.getTime() !== upd0 && u1X.ok && !u2X.ok && (await status(P(u2))) === "PENDING" && (await prisma.invItem.findUnique({ where: { id: mv.id } }))?.name === "AITEM-MOVE-HUMAN",
+      "ตามนั้น", `${JSON.stringify({ onHand: afterMv.onHand, touched: afterMv.updatedAt.getTime() !== upd0 })} | ${JSON.stringify(u1X).slice(0, 100)} | ${JSON.stringify(u2X).slice(0, 100)}`);
+
+    // fix 4: คีย์ติดป้ายอย่างเดียว (ไม่มี chat.conversation.read) = เสนอไม่ได้ (ไม่พบ ไม่เห็นชื่อ) · กดไม่ได้ · มีคีย์อ่านด้วย = ได้
+    const tagOnly = await staff("tagonly", { role: "STAFF", unitAccess: ["*"], permissions: { "chat.conversation.tag": true } });
+    const tagRead = await staff("tagread", { role: "STAFF", unitAccess: ["*"], permissions: { "chat.conversation.tag": true, "chat.conversation.read": true } });
+    const tp = await run(tagOnly.actor, "chat_tag_conversation", { conversationId: A.conv2, tag: "NOREAD" });
+    const tid1 = await craft(tagOnly.actor, "chat_tag", { conversationId: A.conv2, systemId: A.chatSys, tag: "NOREAD", on: true });
+    const tx1 = await exec(tagOnly.m, tagOnly.id, tid1);
+    const tid2 = await craft(tagRead.actor, "chat_tag", { conversationId: A.conv2, systemId: A.chatSys, tag: "READOK", on: true });
+    const tx2 = await exec(tagRead.m, tagRead.id, tid2);
+    const tags2 = JSON.stringify((await prisma.chatConversation.findUnique({ where: { id: A.conv2 } }))?.tags ?? []);
+    chk("W8.10", "แชท: คีย์ติดป้ายแต่ไม่มี chat.conversation.read = เสนอ 'ไม่พบ' (ไม่มีชื่อลูกค้า) · กด = ปฏิเสธ คง PENDING · มีคีย์อ่าน = กดได้ (positive control)",
+      isErr(tp) && !tp.includes("ACHAT-TWO") && !tx1.ok && (await status(tid1)) === "PENDING" && !tags2.includes("NOREAD") && tx2.ok && tags2.includes("READOK"),
+      "ตามนั้น", `${tp.slice(0, 80)} | ${JSON.stringify(tx1).slice(0, 80)} | ${JSON.stringify(tx2).slice(0, 80)}`);
+
+    // fix 12: onlyFrom ของ service — สถานะที่ service อ่านไม่ตรง = ไม่เปลี่ยน (ไม่ปลุกนัดที่ถูกยกเลิก) · ไม่ส่ง = พฤติกรรมเดิม (positive control)
+    const bkSvc = await import("@/lib/modules/booking/service");
+    const qSvc = await import("@/lib/modules/queue/service");
+    const apC1 = await prisma.appointment.create({ data: { tenantId: T, unitId: A.bk1, staffId: A.staff1b, serviceId: A.svc1, startAt: at(day(7), "09:00"), endAt: at(day(7), "09:30"), customerName: "ACUST-RACE", customerPhone: "0812345673", status: "CANCELLED" } });
+    const rA = await bkSvc.setAppointmentStatus(T, A.bk1, apC1.id, "CONFIRMED", { onlyFrom: ["PENDING"] });
+    const stA = (await prisma.appointment.findUnique({ where: { id: apC1.id } }))?.status;
+    const rB = await bkSvc.setAppointmentStatus(T, A.bk1, apC1.id, "CONFIRMED");
+    const stB = (await prisma.appointment.findUnique({ where: { id: apC1.id } }))?.status;
+    const tR = await prisma.queueTicket.create({ data: { tenantId: T, unitId: A.q1, typeId: tyQ1.typeId, businessDate: tyQ1.businessDate, seq: 41, number: "A041", priority: 0, channel: "STAFF", status: "SERVING", counterId: A.c1, calledAt: new Date() } });
+    const qA = await qSvc.markDone({ tenantId: T, unitId: A.q1 }, tR.id, undefined, { onlyFrom: ["CALLED"] });
+    const qStA = (await prisma.queueTicket.findUnique({ where: { id: tR.id } }))?.status;
+    const qC = await qSvc.cancel({ tenantId: T, unitId: A.q1 }, tR.id, "STAFF", undefined, { onlyFrom: ["WAITING"] });
+    const qT = await qSvc.transfer({ tenantId: T, unitId: A.q1 }, tR.id, { toCounterId: A.c1b }, undefined, { onlyFrom: ["CALLED"] });
+    const qStC = (await prisma.queueTicket.findUnique({ where: { id: tR.id } }))?.status;
+    const qB = await qSvc.markDone({ tenantId: T, unitId: A.q1 }, tR.id);
+    const qStB = (await prisma.queueTicket.findUnique({ where: { id: tR.id } }))?.status;
+    chk("W8.11", "service onlyFrom: นัด CANCELLED + onlyFrom PENDING = ไม่ปลุก · ไม่ส่ง = ปลุกได้แบบเดิม · บัตร SERVING + onlyFrom CALLED (done/cancel/transfer) = BAD_STATE ไม่เปลี่ยน · ไม่ส่ง = DONE แบบเดิม",
+      rA.ok === false && stA === "CANCELLED" && rB.ok !== false && stB === "CONFIRMED" && !qA.ok && qStA === "SERVING" && !qC.ok && !qT.ok && qStC === "SERVING" && qB.ok && qStB === "DONE",
+      "ตามนั้น", JSON.stringify({ rA, stA, rB: rB.ok, stB, qA: qA.ok, qStA, qC: qC.ok, qT: qT.ok, qStC, qB: qB.ok, qStB }).slice(0, 400));
+
+    // fix 5: บริการไม่พบ / ไม่ได้มาจากแคตตาล็อก / อยู่สาขาที่มองไม่เห็น = ข้อความเดียวกัน
+    const svcNoItem = await prisma.bookingService.create({ data: { tenantId: T, unitId: A.bk1, name: "ASVC-NOCAT", durationMin: 30 } });
+    const svcBk2 = await prisma.bookingService.create({ data: { tenantId: T, unitId: A.bk2, name: "ASVC-BK2CAT", durationMin: 30, itemId: A.svcItem } });
+    const svcStaff = await staff("svcbk1", { role: "STAFF", unitAccess: [A.bk1], permissions: { "booking.service.update": true } });
+    const o1 = await run(svcStaff.actor, "booking_set_service_offered", { serviceId: "no-such-service-id", offered: false });
+    const o2 = await run(svcStaff.actor, "booking_set_service_offered", { serviceId: svcNoItem.id, offered: false });
+    const o3 = await run(svcStaff.actor, "booking_set_service_offered", { serviceId: svcBk2.id, offered: false });
+    const o4 = await run(ownerA, "booking_set_service_offered", { serviceId: svcBk2.id, offered: false });
+    chk("W8.12", "booking_set_service_offered: ไม่พบ / ไม่ใช่แคตตาล็อก / สาขาที่มองไม่เห็น = ข้อความเดียวกันทุกไบต์ · เจ้าของ (เห็นสาขา) = เสนอได้ (positive control)",
+      isErr(o1) && o1 === o2 && o2 === o3 && !o3.includes("BK2") && P(o4) !== "", "เหมือนกัน", `${o1.slice(0, 80)} | ${o2.slice(0, 80)} | ${o3.slice(0, 80)} | ${o4.slice(0, 60)}`);
+
+    // fix 6: โค้ดเฉพาะคนบนการ์ด/ผลลัพธ์ = 2 ตัวแรก + ***
+    const pc = await prisma.coupon.create({ data: { tenantId: T, systemId: A.cSys, code: `APMASK${stamp}`.toUpperCase(), name: "mask", type: "FIXED", valueSatang: 1000, perMemberCode: true } });
+    const promo = await staff("promo", { role: "STAFF", unitAccess: ["*"], permissions: { "coupon.coupon.toggle": true, "member.promo.manage": true } });
+    const pcOut = await run(promo.actor, "coupon_set_active", { couponId: pc.id, active: false });
+    const pcX = await exec(promo.m, promo.id, P(pcOut));
+    const pcRow = await prisma.aiProposal.findFirst({ where: { id: P(pcOut) }, select: { summary: true, resultNote: true } });
+    chk("W8.13", "coupon_set_active โค้ดเฉพาะคน: การ์ด + ผลลัพธ์ไม่มีโค้ดเต็ม (แสดง AP***) · ปิดได้จริง",
+      pcX.ok && !!pcRow && !pcRow.summary.includes(pc.code) && pcRow.summary.includes("AP***") && !(pcRow.resultNote ?? "").includes(pc.code) && !pcX.note.includes(pc.code) && (await prisma.coupon.findUnique({ where: { id: pc.id } }))?.active === false,
+      "ปิดโค้ด", `${pcRow?.summary.slice(0, 100)} | ${pcX.note}`);
+
+    // fix 15: บันทึกการกระทำมี entity ของแถวที่แตะ
+    const logQ = await prisma.aiActionLog.findFirst({ where: { tenantId: T, proposalId: proposalOf.queue_call_next }, select: { entityType: true, entityId: true } });
+    const logK = await prisma.aiActionLog.findFirst({ where: { tenantId: T, proposalId: P(kbOk) }, select: { entityType: true, entityId: true } });
+    chk("W8.14", "บันทึกการกระทำของชุด B มี entity (เรียกคิว = บัตรที่ถูกเรียก · แก้บทความ = บทความ)", logQ?.entityType === "queue.ticket" && logQ.entityId === A.tWait && logK?.entityType === "kb.article" && logK.entityId === art.id, "มี entity", JSON.stringify({ logQ, logK }), "MINOR");
+
+    // fix 14: สรุปการเลื่อนนัดไม่อ้างว่าไม่มีการแจ้งเลย (กฎอัตโนมัติของร้านยังทำงาน)
+    chk("W8.15", "ข้อความเลื่อนนัดบอกว่ากฎอัตโนมัติของร้านยังทำงาน", bs.RESCHEDULE_NOTIFY_NOTE.includes("กฎอัตโนมัติ"), "มี", bs.RESCHEDULE_NOTIFY_NOTE, "MINOR");
+  }
+
   // ─────────────────────────── [W7] กันซ้ำ + ระดับเลขาตอนกด + คีย์ API ───────────────────────────
   console.log("── W7: กันซ้ำ · ระดับเลขา · คีย์ API ──");
   {

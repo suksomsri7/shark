@@ -81,11 +81,13 @@ const list = readTool(
     const showPersonal = a.includePersonal === true && (await canSeePersonalCodes(ctx));
     for (const s of systems) {
       for (const c of await listCoupons(ctx.tenantId, s.id, a.activeOnly === true)) {
-        if (q && !c.code.toLowerCase().includes(q) && !c.name.toLowerCase().includes(q)) continue;
+        // MCP batch B fix (M1) ▸ ตัดโค้ดเฉพาะคนออก **ก่อน** กรองด้วย q และนับจำนวนที่ซ่อนแบบไม่ผ่าน q —
+        //   ไม่งั้นคนที่ไม่มี member.promo.manage เดาโค้ดทีละตัวอักษรจากตัวนับได้ (q ไม่มีผลต่อตัวนับเลย) ◂
         if (c.perMemberCode && !showPersonal) {
           personal += 1;
           continue;
         }
+        if (q && !c.code.toLowerCase().includes(q) && !c.name.toLowerCase().includes(q)) continue;
         rows.push(c);
       }
     }
@@ -141,6 +143,8 @@ const validate = readTool(
       additionalProperties: false,
     },
   },
+  // โค้ดเฉพาะคน: ไม่ตัดเพิ่ม — เท่าปุ่ม "ทดลองเช็ค" (testValidateAction: requireTenant อย่างเดียว · คืน ใช้ได้/ส่วนลด/ชื่อ/โค้ด หรือเหตุผล
+  //   ให้ทุกคนในร้านที่พิมพ์โค้ดเต็มมา) · ต้องรู้โค้ดเต็มก่อน ไม่มีการค้นบางส่วน ⇒ ไม่เปิดโค้ดที่ผู้ถามไม่รู้อยู่แล้ว
   async (ctx, a) => {
     const code = str(a.code, 60);
     const amount = Number(a.amountBaht);

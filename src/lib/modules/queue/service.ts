@@ -453,12 +453,17 @@ export function serve(ctx: Ctx, ticketId: string, actorId?: string) {
   });
 }
 
+// MCP batch B ▸ `opts.onlyFrom` (ตัวเลือกท้ายสุด) ของปุ่มที่รับหลายสถานะ = ตัดรายการสถานะที่ยอมให้เหลือเฉพาะที่ระบุ (ข้อเสนอ AI: สถานะตอนเสนอ)
+//   ⇒ ตรวจในจุดเดียวกับ `allowed` ของ transition · ไม่ส่ง = รายการเดิมทุกไบต์ ◂
+type OnlyFrom = { onlyFrom?: readonly QueueTicketStatus[] };
+const narrow = (allowed: QueueTicketStatus[], opts?: OnlyFrom): QueueTicketStatus[] => (opts?.onlyFrom ? allowed.filter((x) => opts.onlyFrom!.includes(x)) : allowed);
+
 // จบบริการ — CALLED/SERVING → DONE
-export function markDone(ctx: Ctx, ticketId: string, actorId?: string) {
+export function markDone(ctx: Ctx, ticketId: string, actorId?: string, opts?: OnlyFrom) {
   return transition(
     ctx,
     ticketId,
-    ["CALLED", "SERVING"],
+    narrow(["CALLED", "SERVING"], opts),
     { status: "DONE", doneAt: new Date() },
     { action: "DONE", actorId },
     // CRM C2.9 ▸ (มติ C11 · ใบ C2.9) "คิวได้รับบริการเสร็จแล้ว" — ยิงตอน **DONE** (ไม่ใช่ตอนเรียก/ตอนเริ่มบริการ:
@@ -484,11 +489,12 @@ export function cancel(
   ticketId: string,
   reason: "CUSTOMER" | "STAFF" | "END_OF_DAY" = "STAFF",
   actorId?: string,
+  opts?: OnlyFrom,
 ) {
   return transition(
     ctx,
     ticketId,
-    ["WAITING", "CALLED", "SERVING", "SKIPPED"],
+    narrow(["WAITING", "CALLED", "SERVING", "SKIPPED"], opts),
     { status: "CANCELLED", cancelledAt: new Date(), cancelReason: reason },
     { action: "CANCELLED", actorId, detail: { reason } },
   );
@@ -500,13 +506,14 @@ export async function transfer(
   ticketId: string,
   target: { toCounterId?: string; toTypeId?: string },
   actorId?: string,
+  opts?: OnlyFrom,
 ) {
   const cur = await prisma.queueTicket.findFirst({ where: { ...ctx, id: ticketId } });
   const fromCounterId = cur?.counterId ?? null;
   return transition(
     ctx,
     ticketId,
-    ["CALLED", "SERVING"],
+    narrow(["CALLED", "SERVING"], opts),
     {
       status: "WAITING",
       counterId: null,

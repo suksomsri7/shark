@@ -11,9 +11,11 @@
 //   inventory_archive_item  = archiveItemAction (inventory.item.update) → archiveItem (ไม่มีปุ่มคืนบนเว็บ ⇒ ยืนยัน 2 ชั้น)
 
 import { prisma, tenantDb } from "@/lib/core/db";
+import { contactDataRefusal, findContactData } from "./contact-data";
+import { CARD_BODY_MAX, INV_EDIT_FIELDS, maskPersonalCode } from "./proposals-batch-b";
 import { canSeePersonalCodes, PERSONAL_HIDDEN } from "./tools-coupon";
 import type { AiTool, ToolCtx } from "./tools";
-import { cut, json, str } from "./tools-read-kit";
+import { json, str } from "./tools-read-kit";
 import { PROPOSAL_NOTE, proposeB, writeTool } from "./tools-write-kit";
 
 // ─────────────────────────── คลังความรู้ ───────────────────────────
@@ -21,13 +23,13 @@ import { PROPOSAL_NOTE, proposeB, writeTool } from "./tools-write-kit";
 const kbUpdate = writeTool(
   {
     name: "kb_update_article",
-    description: `Propose editing a knowledge base article (แก้บทความคลังความรู้): new title, new full body, category (empty string = none) and/or switch it on/off (active). Only the fields you pass change. Applied only if nobody edited the article in between. ${PROPOSAL_NOTE}`,
+    description: `Propose editing a knowledge base article (แก้บทความคลังความรู้): new title, new full body (at most ${CARD_BODY_MAX.toLocaleString("en-US")} characters, shown in full on the confirmation card), category (empty string = none) and/or switch it on/off (active). Only the fields you pass change. No personal contact data (phone, e-mail, ID numbers). Applied only if nobody edited the article in between. ${PROPOSAL_NOTE}`,
     parameters: {
       type: "object",
       properties: {
         articleId: { type: "string" },
         title: { type: "string" },
-        body: { type: "string", description: "The complete new body (replaces the old one)." },
+        body: { type: "string", description: `The complete new body (replaces the old one), max ${CARD_BODY_MAX} characters.` },
         category: { type: "string" },
         active: { type: "boolean" },
       },
@@ -48,8 +50,9 @@ const kbUpdate = writeTool(
     if (typeof a.body === "string") {
       const b = a.body.trim();
       if (!b) return json({ error: "เนื้อหาบทความต้องไม่ว่าง" });
-      if (b.length > 50_000) return json({ error: "เนื้อหายาวเกิน 50,000 ตัวอักษร" });
-      if (b !== art.body) { patch.body = b; lines.push(`เนื้อหาใหม่ (${[...art.body].length} → ${[...b].length} ตัวอักษร):\n${cut(b, 1500)[0]}`); }
+      // การ์ดยืนยันต้องแสดงเนื้อหาใหม่ทั้งหมดที่จะถูกเขียน ⇒ เพดาน = ที่การ์ดแสดงเต็ม (ไม่ตัด)
+      if ([...b].length > CARD_BODY_MAX) return json({ error: `เนื้อหาใหม่ยาวเกิน ${CARD_BODY_MAX.toLocaleString("th-TH")} ตัวอักษร (การ์ดยืนยันต้องแสดงเนื้อหาทั้งหมด) — ย่อให้สั้นลง หรือแยกเป็นหลายบทความ` });
+      if (b !== art.body) { patch.body = b; lines.push(`เนื้อหาใหม่ (${[...art.body].length} → ${[...b].length} ตัวอักษร):\n${b}`); }
     }
     if (typeof a.category === "string") {
       const c = a.category.trim().slice(0, 80) || null;
@@ -57,6 +60,9 @@ const kbUpdate = writeTool(
     }
     if (typeof a.active === "boolean" && a.active !== art.active) { patch.active = a.active; lines.push(a.active ? "เปิดใช้บทความ" : "ปิดใช้บทความ (ผู้ช่วยจะไม่ค้นเจอ)"); }
     if (lines.length === 0) return json({ error: "ไม่มีอะไรเปลี่ยนจากบทความเดิม" });
+    // ด่านเดียวกับ kb_auto_save (tools.ts): คลังความรู้ทุกคนในร้านอ่าน ⇒ ห้ามข้อมูลติดต่อของบุคคลในหัวข้อ/เนื้อหา/หมวดที่จะเขียน
+    const contact = findContactData(`${(patch.title as string | undefined) ?? ""}\n${(patch.body as string | undefined) ?? ""}\n${(patch.category as string | null | undefined) ?? ""}`);
+    if (contact.length > 0) return json({ error: contactDataRefusal(contact, "ลงคลังความรู้") });
     return proposeB(ctx, "kb_update_article", `แก้บทความ "${art.title}"\n${lines.join("\n")}`, { articleId: art.id, patch, expectUpdatedAt: art.updatedAt.toISOString() });
   },
 );
@@ -86,8 +92,9 @@ const couponActive = writeTool(
     if (rows.length > 1) return json({ error: "โค้ดนี้มีมากกว่าหนึ่งระบบคูปอง — ระบุ couponId" });
     const c = rows[0]!;
     if (c.perMemberCode && !(await canSeePersonalCodes(ctx))) return json({ error: PERSONAL_HIDDEN });
-    if (c.active === a.active) return json({ error: `คูปอง ${c.code} ${a.active ? "เปิดใช้" : "ปิดใช้"}อยู่แล้ว` });
-    const summary = `${a.active ? "เปิด" : "ปิด"}ใช้คูปอง ${c.code} "${c.name}"${c.perMemberCode ? " (โค้ดเฉพาะคน)" : ""} · ใช้ไปแล้ว ${c.usedCount} ครั้ง`;
+    if (c.active === a.active) return json({ error: `คูปอง ${maskPersonalCode(c.code, c.perMemberCode)} ${a.active ? "เปิดใช้" : "ปิดใช้"}อยู่แล้ว` });
+    // การ์ดอาจถูกเห็นในห้องรวมโดยคนที่ไม่มี member.promo.manage ⇒ โค้ดเฉพาะคนแสดงแค่ 2 ตัวแรก
+    const summary = `${a.active ? "เปิด" : "ปิด"}ใช้คูปอง ${maskPersonalCode(c.code, c.perMemberCode)} "${c.name}"${c.perMemberCode ? " (โค้ดเฉพาะคน)" : ""} · ใช้ไปแล้ว ${c.usedCount} ครั้ง`;
     return proposeB(ctx, "coupon_set_active", summary, { systemId: c.systemId, couponId: c.id, active: a.active });
   },
 );
@@ -176,7 +183,10 @@ const invUpdate = writeTool(
       return json({ error: "มีสินค้ารหัส (SKU) นี้อยู่แล้ว" });
     }
     const summary = `แก้${service ? "บริการ" : "สินค้า"} "${item.name}" (${item.sku})${lines.length ? `\n${lines.join("\n")}` : ""}${price.length ? `\n⚠ เปลี่ยนราคา — ${price.join(" · ")}` : ""}`;
-    return proposeB(ctx, "inventory_update_item", summary, { systemId: got.sys, itemId: item.id, patch, expectUpdatedAt: item.updatedAt.toISOString(), ...(price.length ? { priceChange: true } : {}) });
+    // expect = ค่าตอนเสนอของฟิลด์ที่แก้ (ตอนกดเทียบรายฟิลด์ — การขาย/รับ/ปรับสต็อกไม่ทำให้ข้อเสนอเก่า)
+    const cur = item as unknown as Record<string, unknown>;
+    const expect = Object.fromEntries(Object.keys(patch).filter((k) => (INV_EDIT_FIELDS as readonly string[]).includes(k)).map((k) => [k, cur[k] ?? null]));
+    return proposeB(ctx, "inventory_update_item", summary, { systemId: got.sys, itemId: item.id, patch, expect, expectUpdatedAt: item.updatedAt.toISOString(), ...(price.length ? { priceChange: true } : {}) });
   },
 );
 

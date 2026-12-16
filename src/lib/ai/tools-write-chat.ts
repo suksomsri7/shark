@@ -8,9 +8,9 @@
 
 import { prisma } from "@/lib/core/db";
 import { aiActorUserId } from "./actor";
-import { meetingChannelOf, systemOf, visibleConversation } from "./proposals-batch-b";
+import { CARD_BODY_MAX, meetingChannelOf, systemOf, visibleConversation } from "./proposals-batch-b";
 import type { AiTool, ToolCtx } from "./tools";
-import { cut, json, str } from "./tools-read-kit";
+import { json, str } from "./tools-read-kit";
 import { PROPOSAL_NOTE, proposeB, proposerMembership, writeTool } from "./tools-write-kit";
 
 const STATUS_TH: Record<string, string> = { OPEN: "เปิด", PENDING: "รอลูกค้า", RESOLVED: "ปิดแล้ว" };
@@ -145,7 +145,7 @@ const NOT_MEMBER = json({ error: "ไม่พบห้องนี้ หรื
 const post = writeTool(
   {
     name: "meeting_post_message",
-    description: `Propose posting a message, or a reply in a thread, in an internal team room you belong to (โพสต์ในห้องแชทภายใน). It is posted under the name of the person who confirms, who must also be a member of the room. threadParentId = a top-level message id from meeting_channel_messages. Max 8,000 characters. ${PROPOSAL_NOTE}`,
+    description: `Propose posting a message, or a reply in a thread, in an internal team room you belong to (โพสต์ในห้องแชทภายใน). It is posted under the name of the person who confirms, who must also be a member of the room. threadParentId = a top-level message id from meeting_channel_messages. Max ${CARD_BODY_MAX.toLocaleString("en-US")} characters (the confirmation card shows the whole message); split longer text into several posts. ${PROPOSAL_NOTE}`,
     parameters: {
       type: "object",
       properties: { channelId: { type: "string" }, body: { type: "string" }, threadParentId: { type: "string" } },
@@ -157,7 +157,8 @@ const post = writeTool(
     const me = aiActorUserId(ctx.actor);
     const body = typeof a.body === "string" ? a.body.trim() : "";
     if (!body) return json({ error: "ข้อความว่าง" });
-    if (body.length > 8000) return json({ error: "ข้อความยาวเกิน 8,000 ตัวอักษร" });
+    // การ์ดยืนยันต้องแสดงข้อความทั้งหมดที่จะโพสต์ ⇒ เพดาน = ที่การ์ดแสดงเต็ม (ไม่ตัด)
+    if ([...body].length > CARD_BODY_MAX) return json({ error: `ข้อความยาวเกิน ${CARD_BODY_MAX.toLocaleString("th-TH")} ตัวอักษร (การ์ดยืนยันต้องแสดงข้อความทั้งหมด) — ย่อให้สั้นลง หรือแบ่งเป็นหลายโพสต์` });
     const ch = await meetingChannelOf(ctx.tenantId, str(a.channelId, 60));
     if (!me || !ch || !(await (await meSvc()).isChannelMember(ch.id, me))) return NOT_MEMBER;
     const parentId = str(a.threadParentId, 60);
@@ -165,7 +166,7 @@ const post = writeTool(
       const parent = await prisma.meetingMessage.findFirst({ where: { id: parentId, tenantId: ctx.tenantId, channelId: ch.id, systemId: ch.systemId, threadParentId: null, deletedAt: null }, select: { id: true } });
       if (!parent) return json({ error: "ไม่พบข้อความต้นเธรดนี้ในห้อง" });
     }
-    const summary = `${parentId ? "ตอบเธรด" : "โพสต์"}ในห้อง #${ch.name} ในนามผู้กดยืนยัน:\n${cut(body, 1500)[0]}`;
+    const summary = `${parentId ? "ตอบเธรด" : "โพสต์"}ในห้อง #${ch.name} ในนามผู้กดยืนยัน:\n${body}`;
     return proposeB(ctx, "meeting_post", summary, { systemId: ch.systemId, channelId: ch.id, body, ...(parentId ? { threadParentId: parentId } : {}) });
   },
 );

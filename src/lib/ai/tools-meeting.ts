@@ -128,8 +128,9 @@ const thread = readTool(
     const MAX = 50;
     const [p, replies, total] = await Promise.all([
       prisma.meetingMessage.findFirst({ where: { id, systemId: ch.systemId } }),
-      prisma.meetingMessage.findMany({ where: { systemId: ch.systemId, threadParentId: id }, orderBy: [{ createdAt: "asc" }, { id: "asc" }], take: MAX }),
-      prisma.meetingMessage.count({ where: { systemId: ch.systemId, threadParentId: id } }),
+      // คำตอบผูกห้องของต้นเธรดด้วย (channelId) — คำตอบที่ชี้ต้นเธรดนี้จากห้องอื่นไม่หลุดมา
+      prisma.meetingMessage.findMany({ where: { systemId: ch.systemId, channelId: ch.id, threadParentId: id }, orderBy: [{ createdAt: "asc" }, { id: "asc" }], take: MAX }),
+      prisma.meetingMessage.count({ where: { systemId: ch.systemId, channelId: ch.id, threadParentId: id } }),
     ]);
     if (!p || p.channelId !== ch.id) return NOT_MEMBER;
     const nameOf = await namer(ctx.tenantId);

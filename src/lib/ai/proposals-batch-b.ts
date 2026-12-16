@@ -12,9 +12,13 @@
 import { prisma, tenantDb } from "@/lib/core/db";
 import { canAccessUnit, evaluate, type MembershipCtx } from "@/lib/core/rbac";
 import type { BatchBKind } from "./kind-tables";
+import type { AppointmentStatus } from "@prisma/client";
+import { contactDataRefusal, findContactData } from "./contact-data";
 
 export type BConf = { tenantId: string; m: MembershipCtx; userId: string | null; proposalId: string };
-type Prepared = { note: string } | { run: () => Promise<string> };
+type Ent = { type: string; id: string; unitId?: string | null };
+/** run(out) — ตั้ง out.entity เมื่อรู้ id ของแถวที่แตะ (บันทึกการกระทำของเลขา แบบ kind เดิม · SEC S1.8) */
+type Prepared = { note: string } | { run: (out: { entity?: Ent | null }) => Promise<string> };
 type P = Record<string, unknown>;
 
 const s = (v: unknown, max = 200): string => (typeof v === "string" ? v.trim().slice(0, max) : "");
@@ -25,6 +29,16 @@ const STALE = (what: string) => `${what} — ข้อเสนอนี้จ�
 export const BOOKING_STATUS_TH: Record<string, string> = {
   PENDING: "รอยืนยัน", CONFIRMED: "ยืนยันแล้ว", ARRIVED: "มาถึงแล้ว", DONE: "เสร็จแล้ว", NO_SHOW: "ไม่มา", CANCELLED: "ยกเลิก", QUEUED: "รอคิว", IN_SERVICE: "กำลังให้บริการ", LATE: "มาสาย",
 };
+/**
+ * การแจ้งลูกค้าเมื่อเลื่อนนัด — service ไม่ส่งข้อความถึงลูกค้าเอง แต่ event `booking.rescheduled` ผ่าน `withAutomation`
+ *   (กฎอัตโนมัติของร้านที่ตั้ง "เมื่อร้านเลื่อนนัด" ส่งข้อความได้) และ waitlist (ช่องเดิมอาจถูกเสนอให้ลูกค้าในรายชื่อรอ) — outbox-consumers.ts
+ */
+/**
+ * เพดานข้อความเต็มบนการ์ดยืนยัน (meeting_post_message · kb_update_article) — สิ่งที่คนเห็นก่อนกด = ทั้งหมดที่จะถูกเขียน
+ *   (การ์ดแชท AiChat · การ์ดอนุมัติของห้องเลขา/แอป แสดง summary เต็ม · กล่องรออนุมัติตัดที่ 200 ตัวอักษร — ดูรายงาน)
+ */
+export const CARD_BODY_MAX = 1500;
+export const RESCHEDULE_NOTIFY_NOTE = "ระบบไม่ส่งข้อความแจ้งลูกค้าโดยตรง · กฎอัตโนมัติของร้าน (ถ้ามี) ยังทำงานตามปกติ และช่องเวลาเดิมอาจถูกเสนอให้ลูกค้าในรายชื่อรอ";
 export const QUEUE_STATUS_TH: Record<string, string> = { WAITING: "รอเรียก", CALLED: "กำลังเรียก", SERVING: "กำลังให้บริการ", DONE: "เสร็จแล้ว", SKIPPED: "ข้ามไว้", CANCELLED: "ยกเลิก", NO_SHOW: "ไม่มา" };
 
 // ─────────────────────────── ด่านการมองเห็น (ใช้ทั้งผู้เสนอ — tools-write-* — และคนกด) ───────────────────────────
@@ -53,9 +67,17 @@ export async function unitOfType(m: MembershipCtx | null, tenantId: string, unit
 /** unitAccess ที่ส่งให้ service ของแชท — undefined = ทั้งร้าน (OWNER) · ตัวเดียวกับ chatUnitAccess ของเครื่องมืออ่าน */
 export const chatUnitAccessOf = (m: MembershipCtx | null): string[] | undefined => (!m || m.role === "OWNER" ? undefined : m.unitAccess);
 
-/** ห้องแชทลูกค้าของร้านนี้ที่ m มองเห็น (ไม่ซ่อน · สาขาตาม canAccessConvUnit) */
+/**
+ * ห้องแชทลูกค้าของร้านนี้ที่ m มองเห็น (ไม่ซ่อน · สาขาตาม canAccessConvUnit) ·
+ *   m ต้องอ่านแชทได้ด้วย (`chat.conversation.read` — ตัวตัดสินเดียวกับเครื่องมืออ่าน chat_get_thread) ไม่งั้นคนที่ถือแค่คีย์ติดป้าย/มอบหมาย
+ *   จะรู้ชื่อลูกค้าจาก id ได้ · ใช้ทั้งผู้เสนอ (tools-write-chat) และคนกด (prepChat) · m = null (คีย์ API กลาง) = ระดับร้าน
+ */
 export async function visibleConversation(m: MembershipCtx | null, tenantId: string, conversationId: string) {
   if (!conversationId) return null;
+  if (m) {
+    const { membershipCan } = await import("./tool-access");
+    if (!membershipCan(m, { module: "chat", action: "chat.conversation.read" })) return null;
+  }
   const conv = await prisma.chatConversation.findFirst({
     where: { id: conversationId, tenantId, hiddenAt: null },
     select: { id: true, systemId: true, unitId: true, status: true, assigneeUserId: true, contactId: true, tags: true, contact: { select: { displayName: true, customerId: true } } },
@@ -85,6 +107,24 @@ async function canManagePersonalCodes(m: MembershipCtx, userId: string | null): 
   const { membershipCan } = await import("./tool-access");
   return membershipCan(m, { module: "member", action: "member.promo.manage" }, userId ?? "");
 }
+
+/** โค้ดเฉพาะคนบนการ์ด/ผลลัพธ์ (การ์ดอาจถูกเห็นในห้องรวมโดยคนที่ไม่มี member.promo.manage) — 2 ตัวแรก + *** */
+export const maskPersonalCode = (code: string, personal: boolean): string => (personal ? `${[...code].slice(0, 2).join("")}***` : code);
+
+/** สภาพวันพิเศษของวันนั้นตอนเสนอ (booking_add_closure) — null = ยังไม่มี · เทียบตอนกดว่าไม่มีใครตั้ง/แก้ในระหว่างนั้น */
+export type ClosureState = { id: string; closed: boolean; openMin: number | null; closeMin: number | null; note: string | null } | null;
+export async function closureStateOf(tenantId: string, unitId: string, date: string): Promise<ClosureState> {
+  const r = await prisma.bookingClosure.findFirst({ where: { tenantId, unitId, date }, select: { id: true, closed: true, openMin: true, closeMin: true, note: true } });
+  return r ? { id: r.id, closed: r.closed, openMin: r.openMin, closeMin: r.closeMin, note: r.note } : null;
+}
+function sameClosure(a: ClosureState, b: unknown): boolean {
+  if (a === null || b === null || b === undefined || typeof b !== "object") return a === null && (b === null || b === undefined);
+  const x = b as Record<string, unknown>;
+  return a.id === x.id && a.closed === x.closed && a.openMin === (x.openMin ?? null) && a.closeMin === (x.closeMin ?? null) && a.note === (x.note ?? null);
+}
+
+/** ฟิลด์ของสินค้าที่ inventory_update_item แก้ได้ — เทียบรายฟิลด์ (ไม่ใช้ updatedAt: ขาย/รับ/ปรับสต็อกแตะแถว InvItem ทุกครั้ง) */
+export const INV_EDIT_FIELDS = ["name", "sku", "unitLabel", "barcode", "category", "reorderPoint", "priceSatang", "depositSatang", "durationMin"] as const;
 
 // ─────────────────────────── ตัวเตรียมต่อ kind ───────────────────────────
 
@@ -125,11 +165,14 @@ async function prepBooking(c: BConf, kind: BatchBKind, p: P): Promise<Prepared> 
       if (appt.status !== s(p.fromStatus, 20) || !BOOKING_STATUS_FROM[to].includes(appt.status)) {
         return { note: STALE(`สถานะนัดเปลี่ยนไปแล้ว (ตอนนี้: ${BOOKING_STATUS_TH[appt.status] ?? appt.status})`) };
       }
+      const from: AppointmentStatus = appt.status;
       return {
-        run: async () => {
+        run: async (out) => {
           const { setAppointmentStatus } = await bookingSvc();
-          const st = await setAppointmentStatus(c.tenantId, appt.unitId, appt.id, to, { actorUserId: c.userId });
+          // onlyFrom = service ตัดสินจากสถานะที่มันอ่านเองว่ายังเป็นสถานะตอนเสนอ (CAS ของ service ⇒ ไม่มีช่องที่นัดถูกยกเลิกแล้วโดนปลุก)
+          const st = await setAppointmentStatus(c.tenantId, appt.unitId, appt.id, to, { actorUserId: c.userId, onlyFrom: [from] });
           if (st.ok === false) throw new Error(st.reason);
+          out.entity = { type: "booking.appointment", id: appt.id, unitId: appt.unitId };
           return `เปลี่ยนนัดของ ${appt.customerName} เป็น "${BOOKING_STATUS_TH[to]}" เรียบร้อยแล้ว`;
         },
       };
@@ -142,7 +185,7 @@ async function prepBooking(c: BConf, kind: BatchBKind, p: P): Promise<Prepared> 
     }
     const userId = c.userId;
     return {
-      run: async () => {
+      run: async (out) => {
         const { moveAppointment } = await import("@/lib/modules/booking/calendar");
         const staffId = s(p.staffId, 60);
         const r = await moveAppointment(
@@ -153,7 +196,8 @@ async function prepBooking(c: BConf, kind: BatchBKind, p: P): Promise<Prepared> 
           { expect: { startAt: s(p.expectStartAt, 40), staffId: s(p.expectStaffId, 60) } },
         );
         if (!r.ok) throw new Error(r.reason || "เลื่อนนัดไม่สำเร็จ");
-        return `เลื่อนนัดของ ${appt.customerName} เรียบร้อยแล้ว (ระบบไม่ได้ส่งข้อความแจ้งลูกค้า)`;
+        out.entity = { type: "booking.appointment", id: appt.id, unitId: appt.unitId };
+        return `เลื่อนนัดของ ${appt.customerName} เรียบร้อยแล้ว (${RESCHEDULE_NOTIFY_NOTE})`;
       },
     };
   }
@@ -161,15 +205,18 @@ async function prepBooking(c: BConf, kind: BatchBKind, p: P): Promise<Prepared> 
   if (!unit) return { note: "ไม่พบร้านรับจองนี้ในสาขาที่คุณดูได้" };
   if (kind === "booking_add_closure") {
     if (!canBookingAction(c.m, unit.id, "addClosureAction")) return { note: NO_PERM };
+    // วันพิเศษของวันนั้นต้องเหมือนตอนเสนอ (expectClosure: null = ยังไม่มี) — มีคนตั้ง/แก้ระหว่างรอ = ข้อเสนอใช้ไม่ได้ (การ์ดบอก "แทนค่าเดิม" ตามที่เห็นตอนเสนอ)
+    const date = s(p.date, 10);
+    if (!sameClosure(await closureStateOf(c.tenantId, unit.id, date), p.expectClosure)) return { note: STALE(`วันพิเศษของวันที่ ${date} ถูกตั้งหรือแก้ไขหลังจากเสนอ`) };
     return {
       run: async () => {
         const { setClosure } = await bookingSvc();
         const closed = p.closed !== false;
         const r = await setClosure({ tenantId: c.tenantId, unitId: unit.id }, {
-          date: s(p.date, 10), closed, openMin: closed ? null : Number(p.openMin), closeMin: closed ? null : Number(p.closeMin), note: s(p.note, 200) || null,
+          date, closed, openMin: closed ? null : Number(p.openMin), closeMin: closed ? null : Number(p.closeMin), note: s(p.note, 200) || null,
         });
         if (!r.ok) throw new Error(r.reason ?? "บันทึกวันพิเศษไม่สำเร็จ");
-        return `บันทึกวันพิเศษ ${s(p.date, 10)} ของ ${unit.name} เรียบร้อยแล้ว`;
+        return `บันทึกวันพิเศษ ${date} ของ ${unit.name} เรียบร้อยแล้ว`;
       },
     };
   }
@@ -178,8 +225,9 @@ async function prepBooking(c: BConf, kind: BatchBKind, p: P): Promise<Prepared> 
     const row = await prisma.bookingClosure.findFirst({ where: { tenantId: c.tenantId, unitId: unit.id, id: s(p.closureId, 60) }, select: { id: true, date: true } });
     if (!row) return { note: STALE("วันพิเศษนี้ถูกลบหรือเปลี่ยนไปแล้ว") };
     return {
-      run: async () => {
+      run: async (out) => {
         const { removeClosure } = await bookingSvc();
+        out.entity = { type: "booking.closure", id: row.id, unitId: unit.id };
         await removeClosure({ tenantId: c.tenantId, unitId: unit.id }, row.id);
         return `ลบวันพิเศษ ${row.date} ของ ${unit.name} เรียบร้อยแล้ว`;
       },
@@ -217,10 +265,11 @@ async function prepQueue(c: BConf, kind: BatchBKind, p: P): Promise<Prepared> {
     const counter = await counterOf(s(p.counterId, 60));
     if (!counter) return { note: STALE("ไม่พบเคาน์เตอร์นี้แล้ว") };
     return {
-      run: async () => {
+      run: async (out) => {
         const { callNext } = await queueSvc();
         const r = await callNext(qctx, counter.id, actor);
         if (!r.ok) throw new Error(QUEUE_FAIL[r.code] ?? "เรียกคิวไม่สำเร็จ");
+        out.entity = { type: "queue.ticket", id: r.ticket.id, unitId: unit.id };
         return `เรียกคิว ${r.ticket.number} ที่ ${counter.name} แล้ว`;
       },
     };
@@ -238,18 +287,21 @@ async function prepQueue(c: BConf, kind: BatchBKind, p: P): Promise<Prepared> {
   const label: Record<string, string> = {
     queue_recall: "เรียกซ้ำ", queue_skip: "ข้าม", queue_serve: "เริ่มให้บริการ", queue_mark_done: "ปิดว่าเสร็จ", queue_cancel_ticket: "ยกเลิก", queue_recall_skipped: "เรียกกลับ", queue_transfer: "โอน",
   };
+  // onlyFrom = service ยอมเฉพาะสถานะตอนเสนอ (ปุ่มที่รับหลายสถานะ: done · cancel · transfer — ปุ่มสถานะเดียว service ตรวจสถานะเดียวกันอยู่แล้ว)
+  const only = { onlyFrom: [t.status] };
   return {
-    run: async () => {
+    run: async (out) => {
       const q = await queueSvc();
       const r =
         kind === "queue_recall" ? await q.recall(qctx, t.id, actor)
         : kind === "queue_skip" ? await q.skip(qctx, t.id, actor)
         : kind === "queue_serve" ? await q.serve(qctx, t.id, actor)
-        : kind === "queue_mark_done" ? await q.markDone(qctx, t.id, actor)
-        : kind === "queue_cancel_ticket" ? await q.cancel(qctx, t.id, "STAFF", actor)
+        : kind === "queue_mark_done" ? await q.markDone(qctx, t.id, actor, only)
+        : kind === "queue_cancel_ticket" ? await q.cancel(qctx, t.id, "STAFF", actor, only)
         : kind === "queue_recall_skipped" ? await q.recallSkipped(qctx, t.id, counter!.id, actor)
-        : await q.transfer(qctx, t.id, { toCounterId: counter!.id }, actor);
+        : await q.transfer(qctx, t.id, { toCounterId: counter!.id }, actor, only);
       if (!r.ok) throw new Error(QUEUE_FAIL[r.code] ?? "ทำรายการคิวไม่สำเร็จ");
+      out.entity = { type: "queue.ticket", id: t.id, unitId: unit.id };
       return `${label[kind]}บัตรคิว ${t.number}${counter ? ` (${counter.name})` : ""} เรียบร้อยแล้ว`;
     },
   };
@@ -268,7 +320,8 @@ async function prepChat(c: BConf, kind: BatchBKind, p: P): Promise<Prepared> {
     if ((conv.assigneeUserId ?? null) !== expect) return { note: STALE("ผู้ดูแลห้องนี้เปลี่ยนไปแล้ว") };
     const assigneeUserId = p.assigneeUserId === null ? null : s(p.assigneeUserId, 60) || null;
     return {
-      run: async () => {
+      run: async (out) => {
+        out.entity = { type: "chat.conversation", id: conv.id };
         const { assign } = await chatSvc();
         // onlyIfAssignee = เปลี่ยนเฉพาะเมื่อผู้ดูแลยังเป็นคนเดิม (compare-and-swap ของ service — กันชนกับคนที่กดรับห้องพร้อมกัน)
         const r = await assign({ ...base, assigneeUserId }, { onlyIfAssignee: expect });
@@ -282,7 +335,8 @@ async function prepChat(c: BConf, kind: BatchBKind, p: P): Promise<Prepared> {
     if (!["OPEN", "PENDING", "RESOLVED"].includes(to)) return { note: "ข้อเสนอนี้ระบุสถานะที่ไม่รองรับ" };
     if (conv.status !== s(p.expectStatus, 20)) return { note: STALE("สถานะห้องแชทเปลี่ยนไปแล้ว") };
     return {
-      run: async () => {
+      run: async (out) => {
+        out.entity = { type: "chat.conversation", id: conv.id };
         const { setStatus } = await chatSvc();
         const r = await setStatus({ ...base, status: to });
         if (!r.ok) throw new Error(r.reason ?? "เปลี่ยนสถานะห้องแชทไม่สำเร็จ");
@@ -295,7 +349,8 @@ async function prepChat(c: BConf, kind: BatchBKind, p: P): Promise<Prepared> {
     if (conv.contact.customerId) return { note: STALE("ผู้ติดต่อนี้ผูกกับสมาชิกไปแล้ว") };
     const phone = s(p.phone, 30);
     return {
-      run: async () => {
+      run: async (out) => {
+        out.entity = { type: "chat.conversation", id: conv.id };
         const { linkCustomer } = await chatSvc();
         const r = await linkCustomer({ tenantId: c.tenantId, systemId: conv.systemId, contactId: conv.contactId, actorUserId: c.userId!, phone, unitAccess: chatUnitAccessOf(c.m) });
         if (!r.ok) throw new Error(r.reason ?? "ผูกสมาชิกไม่สำเร็จ");
@@ -309,7 +364,8 @@ async function prepChat(c: BConf, kind: BatchBKind, p: P): Promise<Prepared> {
   const has = (Array.isArray(conv.tags) ? (conv.tags as unknown[]) : []).some((x) => typeof x === "string" && x.toLocaleLowerCase() === tag.toLocaleLowerCase());
   if (has === on) return { note: STALE(on ? `ห้องนี้มีป้าย "${tag}" อยู่แล้ว` : `ห้องนี้ไม่มีป้าย "${tag}" แล้ว`) };
   return {
-    run: async () => {
+    run: async (out) => {
+      out.entity = { type: "chat.conversation", id: conv.id };
       const labels = await import("@/lib/modules/chat/labels");
       const args = { tenantId: c.tenantId, systemId: conv.systemId, conversationId: conv.id, tag };
       const r = on ? await labels.addConversationTag(args) : await labels.removeConversationTag(args);
@@ -329,9 +385,10 @@ async function prepMeeting(c: BConf, kind: BatchBKind, p: P): Promise<Prepared> 
     const sys = await systemOf(c.tenantId, s(p.systemId, 60), "MEETING");
     if (!sys) return { note: STALE("ไม่พบระบบแชทภายในนี้แล้ว") };
     return {
-      run: async () => {
+      run: async (out) => {
         const r = await svc.createChannel({ tenantId: c.tenantId, systemId: sys.id, name: s(p.name, 80), kind: p.kind === "PRIVATE" ? "PRIVATE" : "PUBLIC", topic: s(p.topic, 200) || null, createdByUserId: userId });
         if (!r.ok) throw new Error(r.reason);
+        out.entity = { type: "meeting.channel", id: r.id };
         return `สร้างห้อง #${s(p.name, 80).replace(/^#/, "")} เรียบร้อยแล้ว (ผู้กดยืนยันเป็นแอดมินห้อง)`;
       },
     };
@@ -352,15 +409,19 @@ async function prepMeeting(c: BConf, kind: BatchBKind, p: P): Promise<Prepared> 
   // post / invite ต้องเป็นสมาชิกห้อง (ปุ่มเว็บ isChannelMember · addChannelMember ตรวจซ้ำ)
   if (!member) return { note: "ผู้กดยืนยันไม่ได้อยู่ในห้องนี้ — ให้สมาชิกของห้องเป็นผู้กดยืนยัน" };
   if (kind === "meeting_post") {
+    // ข้อความที่โพสต์ต้องเป็นข้อความเต็มที่อยู่บนการ์ด (เพดานเดียวกับตอนเสนอ) — payload ที่ยาวกว่านั้น = ไม่โพสต์
+    const body = typeof p.body === "string" ? p.body.trim() : "";
+    if (!body || [...body].length > CARD_BODY_MAX) return { note: `ข้อความยาวเกิน ${CARD_BODY_MAX.toLocaleString("th-TH")} ตัวอักษร (เกินที่การ์ดแสดงเต็ม) — ให้ผู้ช่วยเสนอใหม่แบบสั้นลง` };
     const parentId = s(p.threadParentId, 60) || null;
     if (parentId) {
       const parent = await prisma.meetingMessage.findFirst({ where: { id: parentId, tenantId: c.tenantId, systemId: ch.systemId, channelId: ch.id, threadParentId: null, deletedAt: null }, select: { id: true } });
       if (!parent) return { note: STALE("ข้อความต้นเธรดถูกลบหรือไม่อยู่ในห้องนี้แล้ว") };
     }
     return {
-      run: async () => {
-        const r = await svc.postMessage({ tenantId: c.tenantId, systemId: ch.systemId, channelId: ch.id, authorUserId: userId, body: typeof p.body === "string" ? p.body : "", threadParentId: parentId });
+      run: async (out) => {
+        const r = await svc.postMessage({ tenantId: c.tenantId, systemId: ch.systemId, channelId: ch.id, authorUserId: userId, body, threadParentId: parentId });
         if (!r.ok) throw new Error(r.reason);
+        out.entity = { type: "meeting.message", id: r.id };
         return `โพสต์ในห้อง #${ch.name} เรียบร้อยแล้ว (ในนามผู้กดยืนยัน)`;
       },
     };
@@ -390,10 +451,15 @@ async function prepKb(c: BConf, p: P): Promise<Prepared> {
   if (typeof raw.active === "boolean") patch.active = raw.active;
   if ((patch.title !== undefined && !patch.title.trim()) || (patch.body !== undefined && !patch.body.trim())) return { note: "ชื่อและเนื้อหาบทความต้องไม่ว่าง" }; // ด่านเดียวกับ updateArticleAction
   if (Object.keys(patch).length === 0) return { note: "ข้อเสนอนี้ไม่มีอะไรให้แก้" };
+  // เนื้อหาใหม่ต้องอยู่บนการ์ดเต็ม (เพดานเดียวกับตอนเสนอ) · ห้ามข้อมูลติดต่อของบุคคล (ด่านเดียวกับ kb_auto_save — คลังความรู้ทุกคนในร้านอ่าน)
+  if (patch.body !== undefined && [...patch.body.trim()].length > CARD_BODY_MAX) return { note: `เนื้อหาใหม่ยาวเกิน ${CARD_BODY_MAX.toLocaleString("th-TH")} ตัวอักษร (เกินที่การ์ดแสดงเต็ม) — ให้ผู้ช่วยเสนอใหม่แบบสั้นลง` };
+  const contact = findContactData(`${patch.title ?? ""}\n${patch.body ?? ""}\n${patch.category ?? ""}`);
+  if (contact.length > 0) return { note: contactDataRefusal(contact, "ลงคลังความรู้") };
   return {
-    run: async () => {
+    run: async (out) => {
       const { updateArticle } = await import("@/lib/modules/kb/service");
       await updateArticle({ tenantId: c.tenantId }, a.id, patch);
+      out.entity = { type: "kb.article", id: a.id };
       return `แก้บทความ "${patch.title?.trim() || a.title}" เรียบร้อยแล้ว`;
     },
   };
@@ -406,13 +472,15 @@ async function prepCoupon(c: BConf, p: P): Promise<Prepared> {
   if (!sys || !cp) return { note: STALE("ไม่พบคูปองนี้แล้ว (อาจถูกลบ)") };
   if (cp.perMemberCode && !(await canManagePersonalCodes(c.m, c.userId))) return { note: "คูปองนี้เป็นโค้ดเฉพาะคน — ต้องมีสิทธิ์จัดการโปรโมชันของระบบสมาชิก (member.promo.manage) จึงจะกดยืนยันได้" };
   const active = p.active === true;
-  if (cp.active === active) return { note: STALE(`คูปอง ${cp.code} ${active ? "เปิดใช้" : "ปิดใช้"}อยู่แล้ว`) };
+  const shown = maskPersonalCode(cp.code, cp.perMemberCode); // ผลลัพธ์ขึ้นการ์ด/ห้องรวม — โค้ดเฉพาะคนปิดไว้
+  if (cp.active === active) return { note: STALE(`คูปอง ${shown} ${active ? "เปิดใช้" : "ปิดใช้"}อยู่แล้ว`) };
   return {
-    run: async () => {
+    run: async (out) => {
       const { setCouponActive } = await import("@/lib/modules/coupon/service");
       const r = await setCouponActive(c.tenantId, sys.id, cp.id, active);
       if (!r.ok) throw new Error(r.reason);
-      return `${active ? "เปิด" : "ปิด"}ใช้คูปอง ${cp.code} เรียบร้อยแล้ว`;
+      out.entity = { type: "coupon.coupon", id: cp.id };
+      return `${active ? "เปิด" : "ปิด"}ใช้คูปอง ${shown} เรียบร้อยแล้ว`;
     },
   };
 }
@@ -423,21 +491,21 @@ async function prepInventory(c: BConf, kind: BatchBKind, p: P): Promise<Prepared
   const sys = await systemOf(c.tenantId, s(p.systemId, 60), "INVENTORY");
   if (!sys) return { note: STALE("ไม่พบระบบสินค้า/บริการนี้แล้ว") };
   const ictx = { tenantId: c.tenantId, systemId: sys.id, ...(c.userId ? { actorUserId: c.userId } : {}) };
-  const item = await tenantDb({ tenantId: c.tenantId, systemId: sys.id }).invItem.findFirst({ where: { id: s(p.itemId, 60) }, select: { id: true, name: true, kind: true, archivedAt: true, updatedAt: true } });
+  const item = await tenantDb({ tenantId: c.tenantId, systemId: sys.id }).invItem.findFirst({ where: { id: s(p.itemId, 60) }, select: { id: true, name: true, kind: true, archivedAt: true, updatedAt: true, sku: true, unitLabel: true, barcode: true, category: true, reorderPoint: true, priceSatang: true, depositSatang: true, durationMin: true } });
   if (!item) return { note: STALE("ไม่พบสินค้านี้แล้ว") };
   const inv = await import("@/lib/modules/inventory/service");
   if (kind === "inventory_archive_item") {
     if (item.archivedAt) return { note: STALE(`"${item.name}" ถูกเก็บถาวรไปแล้ว`) };
     return {
-      run: async () => {
+      run: async (out) => {
         await inv.archiveItem(ictx, item.id);
+        out.entity = { type: "inventory.item", id: item.id };
         return `เก็บ "${item.name}" ถาวรเรียบร้อยแล้ว (ไม่แสดงในรายการขาย/สต็อกอีก)`;
       },
     };
   }
   if (item.archivedAt) return { note: STALE(`"${item.name}" ถูกเก็บถาวรแล้ว`) };
   if (kind === "inventory_update_item") {
-    if (item.updatedAt.toISOString() !== s(p.expectUpdatedAt, 40)) return { note: STALE(`"${item.name}" ถูกแก้ไขหลังจากเสนอ`) };
     const raw = (p.patch && typeof p.patch === "object" ? p.patch : {}) as P;
     const patch: Record<string, unknown> = {};
     for (const k of ["name", "sku", "unitLabel"] as const) if (typeof raw[k] === "string") patch[k] = raw[k];
@@ -445,9 +513,18 @@ async function prepInventory(c: BConf, kind: BatchBKind, p: P): Promise<Prepared
     for (const k of ["reorderPoint", "priceSatang", "depositSatang", "durationMin"] as const) if (typeof raw[k] === "number" && Number.isFinite(raw[k])) patch[k] = Math.round(raw[k] as number);
     if (item.kind !== "SERVICE" && ("priceSatang" in patch || "depositSatang" in patch || "durationMin" in patch)) return { note: "ราคา/มัดจำ/เวลาแก้ได้เฉพาะรายการชนิดบริการ" };
     if (Object.keys(patch).length === 0) return { note: "ข้อเสนอนี้ไม่มีอะไรให้แก้" };
+    // สถานะเก่า: เทียบเฉพาะฟิลด์ที่แก้กับค่าตอนเสนอ (expect) — ไม่ใช้ updatedAt เพราะขาย/รับ/ปรับสต็อกอัปเดตแถว InvItem (onHand/ต้นทุน) ทุกครั้ง
+    //   ข้อเสนอที่ไม่มี expect (รุ่นก่อน) = เทียบ updatedAt แบบเดิม
+    const expect = p.expect && typeof p.expect === "object" ? (p.expect as P) : null;
+    const cur = item as unknown as Record<string, unknown>;
+    const changed = expect
+      ? Object.keys(patch).some((k) => !(INV_EDIT_FIELDS as readonly string[]).includes(k) || !(k in expect) || (cur[k] ?? null) !== (expect[k] ?? null))
+      : item.updatedAt.toISOString() !== s(p.expectUpdatedAt, 40);
+    if (changed) return { note: STALE(`"${item.name}" ถูกแก้ไขหลังจากเสนอ`) };
     return {
-      run: async () => {
+      run: async (out) => {
         await inv.updateItem(ictx, item.id, patch as Parameters<typeof inv.updateItem>[2]);
+        out.entity = { type: "inventory.item", id: item.id };
         return `แก้ข้อมูล "${(patch.name as string | undefined)?.trim() || item.name}" เรียบร้อยแล้ว`;
       },
     };
@@ -459,9 +536,10 @@ async function prepInventory(c: BConf, kind: BatchBKind, p: P): Promise<Prepared
   if (!from || !to) return { note: STALE("คลังต้นทางหรือปลายทางถูกเก็บหรือลบไปแล้ว") };
   const qty = Math.round(Number(p.qty));
   return {
-    run: async () => {
+    run: async (out) => {
       const r = await inv.transfer(ictx, { itemId: item.id, fromLocationId: from.id, toLocationId: to.id, qty, idempotencyKey: `ai-tf-${c.proposalId}`, note: "โอนย้ายโดยผู้ช่วย AI" });
       if (!r.ok) throw new Error("รายการโอนนี้ทำไปแล้ว");
+      out.entity = { type: "inventory.item", id: item.id };
       return `โอน "${item.name}" ${qty} หน่วย จาก ${from.name} ไป ${to.name} เรียบร้อยแล้ว`;
     },
   };
@@ -488,10 +566,9 @@ export async function batchBPreClaim(c: BConf, kind: BatchBKind, payload: P): Pr
 }
 
 /** ลงมือ (หลังจองแล้ว) — ตรวจซ้ำทุกข้อ (ช่องว่างระหว่างด่านก่อนจองกับตอนนี้) · ไม่ผ่าน = โยน (ข้อเสนอเป็น FAILED พร้อมเหตุผล) */
-export async function dispatchBatchB(c: BConf, kind: BatchBKind, payload: P, out?: { entity?: unknown }): Promise<string> {
+export async function dispatchBatchB(c: BConf, kind: BatchBKind, payload: P, out?: { entity?: Ent | null }): Promise<string> {
   const r = await prepare(c, kind, payload);
   if ("note" in r) throw new Error(r.note);
-  const note = await r.run();
-  void out;
-  return note;
+  // entity ของแถวที่แตะ → บันทึกการกระทำของเลขา (entityType/entityId) แบบ kind เดิม · ไม่มี out (เช่นถูกเรียกตรง) = ทิ้ง
+  return r.run(out ?? {});
 }
