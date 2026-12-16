@@ -499,7 +499,7 @@ try {
     const lay = src("src/app/app/sys/[id]/account/layout.tsx");
     const css = src("src/app/globals.css");
     const reg = src("src/lib/modules/pos/register-ui.tsx");
-    chk("F1.1", "layout ของ /account ครอบทุกหน้าด้วย data-fab-pad · CSS เว้นล่างเท่าโซนปุ่มลอยเฉพาะในแอป · จอชำระ POS รุ่นเดิมมี data-fab-pad", /<div className="flex flex-col gap-4" data-fab-pad="">/.test(lay) && /html\[data-in-app\] \[data-fab-pad\] \{ padding-bottom: calc\(var\(--fab-zone\)/.test(css) && /data-fab-pad="">\{\/\* audit 1214 RV3 \(Found 1\)/.test(reg), null);
+    chk("F1.1", "layout ของ /account ครอบทุกหน้าด้วย data-fab-pad · CSS เว้นล่างเท่าโซนปุ่มลอยเฉพาะในแอป · หน้าขาย POS รุ่นเดิม (ตะกร้า + จอชำระ) มี data-fab-pad", /<div className="flex flex-col gap-4" data-fab-pad="">/.test(lay) && /html\[data-in-app\] \[data-fab-pad\] \{ padding-bottom: calc\(var\(--fab-zone\)/.test(css) && /data-fab-pad="">\{\/\* audit 1214 RV3 \(Found 1\)/.test(reg) && /data-testid="pos-register"[^>]*data-fab-pad=""/.test(reg), null);
   }
 } catch (e) {
   findings.push(`CRASH ${e instanceof Error ? e.stack : String(e)}`);

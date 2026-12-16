@@ -711,7 +711,8 @@ export function PosRegister({
     <>
     {/* SVC B.10 ▸ แผง "บิลจากคิว" (บิลพักที่ผูกงานจองคิว) — ไม่มีบิล = ไม่แสดงอะไร (หน้าขายเดิมทุกตัวอักษร) ◂ */}
     <ServiceBillsPanel systemId={systemId} unitId={unitId} />
-    <div data-testid="pos-register" className="flex flex-col gap-4 lg:flex-row lg:items-start lg:gap-5">
+    {/* audit 1214 RV3 (Found 1) ▸ หน้าขายรุ่นเดิม (ตะกร้า + แผงสิทธิ์): เว้นล่างเท่าโซนปุ่มลอยในแอป — ปุ่ม "ใช้สิทธิ์และรับชำระ" ท้ายแผงเลื่อนพ้นปุ่มได้ ◂ */}
+    <div data-testid="pos-register" className="flex flex-col gap-4 lg:flex-row lg:items-start lg:gap-5" data-fab-pad="">
       <div className={`flex min-w-0 flex-1 flex-col gap-4 ${panelOpen ? "" : "mx-auto w-full max-w-2xl"}`}>
         {/* เลือกสมาชิกอยู่บนสุด — สิทธิ์ต้องขึ้นก่อนเริ่มหยิบของ ไม่ใช่ตอนจะจ่ายเงินแล้ว */}
         {members.length > 0 && (
