@@ -39,6 +39,8 @@ export type ApiKeyRow = {
   lastUsedLabel: string;
   /** audit 1214 รอบ 2 (C6) ▸ คีย์กว้างกว่าสิทธิ์ปัจจุบันของผู้ออก (ใช้ไม่ได้ทุกคำขอ) — เหตุผลไทย · ไม่มี = ใช้ได้ ◂ */
   widerThanCreator?: string | null;
+  /** audit 1214 RV2 (SF5) ▸ คีย์รุ่นเดิมไม่รู้ผู้ออก — ควรออกคีย์ใหม่ (ยังใช้อย่างอื่นได้) */
+  reissue?: string | null;
 };
 export type WebhookRow = { id: string; url: string; active: boolean; events: string[]; secret: string };
 export type DeliveryRow = { id: string; url: string; event: string; status: string; at: string };
@@ -508,6 +510,11 @@ function ApiSection(p: ConnectionsPanelProps) {
               {k.widerThanCreator && !k.revoked && (
                 <div role="alert" className="w-full rounded-md border border-[color:var(--color-danger)] px-2 py-1 text-xs text-[color:var(--color-danger)] sm:order-last" data-testid={`api-key-row-wider-${k.id}`}>
                   ใช้ไม่ได้ — {k.widerThanCreator}
+                </div>
+              )}
+              {k.reissue && !k.revoked && !k.widerThanCreator && (
+                <div role="status" className="w-full rounded-md border px-2 py-1 text-xs sm:order-last" data-testid={`api-key-row-reissue-${k.id}`}>
+                  ควรออกคีย์ใหม่ — {k.reissue}
                 </div>
               )}
               <div className="sm:w-44 sm:shrink-0">

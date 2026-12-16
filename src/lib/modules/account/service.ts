@@ -8240,7 +8240,9 @@ export async function runRecurringRules(
   now: Date = new Date(),
   /** canIssue (audit 1214 S-H1): ผู้กด "สร้างตอนนี้" ไม่มีสิทธิ์ออกเอกสาร ⇒ กฎ autoApprove ได้แค่ร่าง · ไม่ส่ง = cron/ระบบ (สิทธิ์ตรวจตอนตั้งกฎแล้ว) */
   //   audit 1214 รอบ 2 (A) ▸ canIssue เป็นฟังก์ชันตามชนิดเอกสารได้ (สิทธิ์ออกแยกฝั่งรายรับ/รายจ่าย) · docTypes = รันเฉพาะกฎของชนิดเหล่านี้ (ผู้กดเห็น/สร้างได้แค่ฝั่งเดียว) ◂
-  opts?: { tenantId: string; systemId: string; ruleId?: string; canIssue?: boolean | ((docType: AccountDocType) => boolean); docTypes?: readonly AccountDocType[] },
+  //   audit 1214 RV2 (MF2) ▸ issuerUserId = ผู้กด (คนจริงเบื้องหลังคำสั่ง) — วงเงินรายคนของคนนี้ใช้กับการออกอัตโนมัติชนิดที่มีวงเงิน ·
+  //     ไม่ส่ง = cron/ระบบ ⇒ วงเงินของผู้เปิดออกอัตโนมัติ (autoApproveById ?? ผู้สร้างกฎ) · ส่ง null = ไม่รู้ตัวคน ⇒ ชนิดที่มีวงเงินเป็นร่าง ◂
+  opts?: { tenantId: string; systemId: string; ruleId?: string; canIssue?: boolean | ((docType: AccountDocType) => boolean); docTypes?: readonly AccountDocType[]; issuerUserId?: string | null },
   sweepOpts: { pageSize?: number } = {},
 ): Promise<RecurringRunSummary> {
   const horizon = new Date(now.getTime() + MAX_LEAD_DAYS * REC_DAY_MS);
@@ -8289,7 +8291,8 @@ export async function runRecurringRules(
         rule.autoApprove && canIssueRule === undefined && !(await userHoldsAccountRight(rule.tenantId, rule.autoApproveById ?? rule.createdByUserId, docSideAction("account.doc.issue", rule.docType)))
           ? RECURRING_ISSUER_LOST_TEXT
           : null;
-      const res = await generateOneRecurringDocument(canIssueRule === false ? { ...rule, autoApprove: false } : rule, now, blocked);
+      const capUserId = opts && opts.issuerUserId !== undefined ? opts.issuerUserId : (rule.autoApproveById ?? rule.createdByUserId); // audit 1214 RV2 (MF2) ◂
+      const res = await generateOneRecurringDocument(canIssueRule === false ? { ...rule, autoApprove: false } : rule, now, blocked, capUserId);
       if (res === "skipped") summary.skipped += 1;
       else {
         summary.created += 1;
@@ -8328,6 +8331,8 @@ async function generateOneRecurringDocument(
   now: Date,
   /** audit 1214 R6 ▸ เหตุที่ห้ามออกอัตโนมัติรอบนี้ (ผู้เปิดออกอัตโนมัติไม่มีสิทธิ์แล้ว) — ร่าง + แจ้งเตือนทางเดียวกับข้อมูลไม่ครบ */
   autoIssueBlocked: string | null = null,
+  /** audit 1214 RV2 (MF2) ▸ คนที่วงเงินอนุมัติรายคนใช้กับการออกอัตโนมัติ (ผู้กด หรือ cron = ผู้เปิดออกอัตโนมัติ) · null = ไม่รู้ตัวคน */
+  capUserId: string | null = null,
 ): Promise<"created" | "issued" | "skipped"> {
   const { tenantId, systemId } = rule;
   const periodKey = periodKeyOf(rule.frequency, rule.nextRunAt);
@@ -8456,7 +8461,18 @@ async function generateOneRecurringDocument(
 
   // ออกให้อัตโนมัติเมื่อสั่งไว้ **และข้อมูลครบเท่านั้น** — ไม่ครบ = ปล่อยเป็นร่างให้คนตรวจ (ไม่ใช่ปล่อยเลยตามใจ)
   if (rule.autoApprove) {
-    const block = autoIssueBlocked ?? autoApproveBlockReason({ contactId: rule.contactId, template });
+    let block = autoIssueBlocked ?? autoApproveBlockReason({ contactId: rule.contactId, template });
+    // audit 1214 RV2 (MF2) ▸ วงเงินรายคน (ชนิดที่มีวงเงิน: ซื้อ/ค่าใช้จ่าย/…) — เดิมออกตรงโดยไม่ดูวงเงิน ⇒ เกินวงเงิน = ร่าง + แจ้ง "รอตรวจ"
+    //   (ไม่ยื่นสายอนุมัติจาก cron · คนตรวจร่างแล้วให้ผู้มีวงเงินสูงกว่าออก) · ตรวจซ้ำใต้ล็อกแถวตอนออกอีกชั้น (personCap) ◂
+    let capM: import("@/lib/core/rbac").MembershipCtx | null | undefined;
+    if (!block && !isRevenue) {
+      const { isCappedDocType, membershipCtxOfUser, personCapRefusal } = await import("./approval-cap");
+      if (isCappedDocType(rule.docType)) {
+        capM = await membershipCtxOfUser(tenantId, capUserId);
+        const gt = (await prisma.accountDocument.findFirst({ where: { id: doc.id, tenantId, systemId }, select: { grandTotal: true } }))?.grandTotal ?? 0;
+        block = personCapRefusal(capM, rule.docType, gt);
+      }
+    }
     if (block) {
       await notifyUsersOncePerDay(
         tenantId,
@@ -8470,7 +8486,7 @@ async function generateOneRecurringDocument(
     const exp = await import("./expense");
     const res = isRevenue
       ? await issueDocument(tenantId, systemId, doc.id)
-      : await exp.issueExpenseDoc(tenantId, systemId, doc.id);
+      : await exp.issueExpenseDoc(tenantId, systemId, doc.id, capM !== undefined ? { personCap: { m: capM } } : {});
     if (!res.ok) {
       await notifyUsersOncePerDay(
         tenantId,

@@ -31,6 +31,7 @@ import { readBill } from "../../inbox-ai";
 import { INPUT_VAT_NONCLAIM_REASONS } from "@/lib/core/settings/legal/th-tax-2569"; // ACC T7.5 ◂
 import { getDocRef } from "../../service";
 import { defineOp, type ApiOp } from "../op";
+import { actorHumanId } from "../actor"; // audit 1214 RV2 (MF3) ◂
 import { ApiError } from "../respond";
 import { fileRowView } from "../serialize-gl";
 
@@ -314,8 +315,8 @@ const inboxCreateExpense = defineOp({
         inputVatStatus: input.inputVatStatus ?? null,
         inputVatReason: input.inputVatReason ?? null,
       },
-      null,
-    );
+      actorHumanId(actor),
+    ); // audit 1214 RV2 (MF3) ▸ ผู้สร้าง = คนจริงเบื้องหลังคีย์ (เดิม null ⇒ อนุมัติของตัวเองได้) ◂
     if (!res.ok) failFile(res.reason);
     const doc = await getDocRef(actor.tenantId, actor.systemId, res.docId);
     if (!doc) throw notFound("ไม่พบเอกสารที่เพิ่งสร้าง");

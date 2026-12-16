@@ -90,7 +90,7 @@ import { defineOp, type ApiOp } from "../op";
 import { ApiError, legalAckApiError } from "../respond";
 import { permissionValue, type MembershipCtx } from "@/lib/core/rbac";
 import { APPROVE_CAP_KEY } from "../../permissions-matrix";
-import { checkPersonCapForDoc, membershipCtxOfUser } from "../../approval-cap"; // audit 1214 S2-A (S4-M3) ◂
+import { checkPersonCapForDoc, isCappedDocType, LEGACY_KEY_CAP_TEXT, membershipCtxOfUser } from "../../approval-cap"; // audit 1214 S2-A (S4-M3) · RV2 (SF5) ◂
 import { actorAuditId, actorAuditType } from "@/lib/api/actor";
 import { LEGAL_WARNING_CODES, type LegalAckRequired } from "@/lib/core/settings/legal/warnings";
 import { ADJUST_NOTE_REASONS, INPUT_VAT_NONCLAIM_REASONS } from "@/lib/core/settings/legal/th-tax-2569";
@@ -592,6 +592,11 @@ async function personCapMembership(actor: ApiActor): Promise<MembershipCtx | nul
 /** เกินเพดาน = 403 พร้อมข้อความไทยของด่านเดียวกับหน้าจอ (ยื่นเข้าสายอนุมัติให้คนที่เพดานสูงกว่าแล้ว) */
 async function assertPersonCap(actor: ApiActor, docId: string, m?: MembershipCtx | null): Promise<void> {
   const cm = m === undefined ? await personCapMembership(actor) : m;
+  // audit 1214 RV2 (SF5) ▸ คีย์รุ่นเดิมที่ไม่รู้ผู้ออก (createdById ว่าง) = ไม่มีคนให้ตรวจวงเงิน ⇒ ออก/อนุมัติชนิดที่มีเพดานไม่ได้ (เดิมผ่านโดยไม่มีเพดาน) ◂
+  if (!cm && actor.kind === "apikey") {
+    const d = await getDocRef(actor.tenantId, actor.systemId, docId);
+    if (d && isCappedDocType(d.docType)) throw new ApiError(403, "forbidden", LEGACY_KEY_CAP_TEXT, "This API key has no known creator, so no approval ceiling can be checked. Issue a new key.");
+  }
   const r = await checkPersonCapForDoc({ tenantId: actor.tenantId, systemId: actor.systemId, docId, m: cm, userId: actorHumanId(actor) });
   if (!r.ok) throw new ApiError(403, "forbidden", r.reason, "The amount is above the approval ceiling of the person behind this request.");
 }
@@ -623,7 +628,7 @@ const documentsIssue = defineOp({
     const res = PURCHASE_ORDER_TYPES.includes(current.docType)
       ? await submitForApproval(tenantId, systemId, id)
       : sideOf(current.docType) === "expense"
-        ? await issueExpenseDoc(tenantId, systemId, id, { ack })
+        ? await issueExpenseDoc(tenantId, systemId, id, { ack, personCap: { m: await personCapMembership(actor) } }) // audit 1214 RV2 (SF4) ▸ ตรวจซ้ำใต้ล็อกแถว ◂
         : await issueDocument(tenantId, systemId, id, { ack });
     if (!res.ok && "legal" in res && res.legal) throw legalAckApiError((res.legal as LegalAckRequired).warnings);
     if (!res.ok) failWith(res.reason);
@@ -661,7 +666,7 @@ const documentsConvert = defineOp({
 
     let newId: string;
     if (PURCHASE_ORDER_TYPES.includes(source.docType)) {
-      const res = await convertPurchaseOrder(tenantId, systemId, id, null);
+      const res = await convertPurchaseOrder(tenantId, systemId, id, actorHumanId(actor)); // audit 1214 RV2 (MF3) ◂
       if (!res.ok) failWith(res.reason);
       newId = res.newId;
     } else {
@@ -673,7 +678,7 @@ const documentsConvert = defineOp({
           "Send `toType` with the document type to convert into.",
         );
       }
-      const res = await convertDocument(tenantId, systemId, id, input.toType as AccountDocType, null);
+      const res = await convertDocument(tenantId, systemId, id, input.toType as AccountDocType, actorHumanId(actor)); // audit 1214 RV2 (MF3) ◂
       if (!res.ok) failWith(res.reason);
       newId = res.newId;
     }
@@ -1496,7 +1501,7 @@ const recurringRun = defineOp({
     if (!ruleNow) {
       throw new ApiError(404, "not_found", ERR.RECURRING_RULE_NOT_FOUND, "No such recurring rule in this book.");
     }
-    const res = await runRecurringRules(new Date(), { tenantId, systemId, ruleId: id, canIssue: (dt) => actorCan(actor, docSideAction("account.doc.issue", dt)) }); // S-H1 · audit 1214 รอบ 2 (A)
+    const res = await runRecurringRules(new Date(), { tenantId, systemId, ruleId: id, canIssue: (dt) => actorCan(actor, docSideAction("account.doc.issue", dt)), issuerUserId: (await issuerOf(actor)).userId }); // S-H1 · audit 1214 รอบ 2 (A) · RV2 (MF2) ▸ วงเงินของคนจริงเบื้องหลัง ◂
     return {
       processed: res.processed,
       created: res.created,

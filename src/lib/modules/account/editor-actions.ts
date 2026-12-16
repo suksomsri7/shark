@@ -352,7 +352,7 @@ export async function approveDocAction(formData: FormData) {
   // T0.4 — ปุ่มอนุมัติของหน้าแก้ไขไม่มีช่องยืนยันคำเตือน: มีคำเตือนต้องยืนยัน ⇒ ไปหน้าเอกสาร (แสดงคำเตือน + ช่องติ๊กยืนยัน)
   const ack = screenAck(formData.getAll("ack"), userId);
   const res = await withScreenLegal(ack, () =>
-    sideOf(docType) === "revenue" ? issueDocument(tenantId, systemId, id, { ack }) : issueExpenseDoc(tenantId, systemId, id, { ack }),
+    sideOf(docType) === "revenue" ? issueDocument(tenantId, systemId, id, { ack }) : issueExpenseDoc(tenantId, systemId, id, { ack, personCap: { m: mc(auth) } }), // audit 1214 RV2 (SF4) ▸ วงเงินตรวจซ้ำใต้ล็อกแถว ◂
   );
   await writeAudit({
     tenantId,

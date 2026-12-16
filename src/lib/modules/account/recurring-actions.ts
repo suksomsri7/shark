@@ -210,6 +210,7 @@ export async function runRecurringNowAction(formData: FormData) {
     systemId,
     ruleId: ruleId || undefined,
     canIssue: (dt) => accountCanDoc(auth, "account.doc.issue", dt), // audit 1214 S-H1
+    issuerUserId: userId, // audit 1214 RV2 (MF2) ▸ วงเงินรายคนของผู้กด ◂
     docTypes: sides === "both" ? undefined : sides === "expense" ? EXPENSE_DOC_TYPES : REVENUE_RULE_TYPES,
   });
   await writeAudit({
