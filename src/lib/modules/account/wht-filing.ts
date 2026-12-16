@@ -10,7 +10,7 @@ import { isLegalAckRequiredError, legalWarning, type LegalAck, type LegalAckRequ
 import { safeReason } from "./errors";
 import { legalAckResult, legalGateInTx } from "./legal-gate";
 import { pndFiledDifferences, type PndDiffRow } from "./filed-differences";
-import { pnd } from "./wht";
+import { pndFilingTotals } from "./wht";
 import { PND_FORM_LABEL_TH, type PndFormNumber } from "./wht-forms";
 
 type Ctx = { tenantId: string; systemId: string };
@@ -41,7 +41,7 @@ export async function whtFilingState(ctx: Ctx, form: PndFormNumber, periodKey: s
   const [filing, additional, report, diffs] = await Promise.all([
     tenantDb(ctx).accountWhtFiling.findFirst({ where: { tenantId: ctx.tenantId, systemId: ctx.systemId, form, periodKey, unmarkedAt: null }, select: { filedAt: true, filedById: true, totalTaxSatang: true, certCount: true } }),
     tenantDb(ctx).accountWhtAdditionalFiling.findMany({ where: { tenantId: ctx.tenantId, systemId: ctx.systemId, form, periodKey }, orderBy: { seq: "asc" } }),
-    pnd(ctx.tenantId, ctx.systemId, { type: form, period: periodKey }),
+    pndFilingTotals(ctx.tenantId, ctx.systemId, form, periodKey), // audit 1214 B2 ▸ แบบ 1 รวมส่วนเงินเดือน (ตรงกับยอดที่ markFiled บันทึก) ◂
     pndFiledDifferences(ctx, periodKey),
   ]);
   const add = filing ? additional.filter((a) => a.filedAt >= filing.filedAt) : [];
@@ -82,7 +82,7 @@ export async function recordWhtAdditionalFiling(
     let st = await whtFilingState(ctx, input.form, input.periodKey);
     if (!st.filed) return { ok: false, code: "NOT_FILED", reason: `${PND_FORM_LABEL_TH[input.form]} เดือนนี้ยังไม่ได้ทำเครื่องหมายนำส่ง — ทำเครื่องหมายนำส่งต้นฉบับก่อน` };
     if (st.pending.length === 0 && st.deltaTaxSatang === 0) return { ok: false, code: "NO_CHANGE", reason: "ไม่มีรายการเปลี่ยนหลังยื่นครั้งล่าสุด — ไม่ต้องยื่นเพิ่มเติม" };
-    const report = await pnd(ctx.tenantId, ctx.systemId, { type: input.form, period: input.periodKey });
+    const report = await pndFilingTotals(ctx.tenantId, ctx.systemId, input.form, input.periodKey); // audit 1214 B2 ◂
     return await tenantDb(ctx).$transaction(async (etx) => {
       const tx = etx as unknown as Prisma.TransactionClient;
       await tx.$queryRaw`SELECT 1 AS x FROM (SELECT pg_advisory_xact_lock(hashtext(${`acc:wht-add:${ctx.systemId}:${input.form}:${input.periodKey}`}))) l`;
@@ -101,7 +101,7 @@ export async function recordWhtAdditionalFiling(
           filedById: input.actorId ?? ack?.actorId ?? null,
           totalBaseSatang: report.grandBase,
           totalTaxSatang: report.grandWht,
-          rowCount: report.rows.length,
+          rowCount: report.rowCount,
           deltaTaxSatang: st.deltaTaxSatang,
           changes: st.pending.map((r) => ({ certId: r.certId, certNo: r.certNo, change: r.change, at: r.at.toISOString(), whtDelta: r.whtDelta })) as object,
           note: (input.note ?? "").trim().slice(0, 200) || null,

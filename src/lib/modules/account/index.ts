@@ -2693,3 +2693,7 @@ export async function restoreRoomChargePosting(input: RoomChargePostingInput): P
   return shiftRoomChargePosting(input, "RESTORED");
 }
 // ◂ SVC H.5
+// audit 1214 B2 (R4 S4-M7) ▸ ภ.ง.ด.1 สองส่วน — จอแบบยื่นของ HR อ่านส่วน 40(1) ที่จ่ายผ่านเอกสารของสมุดที่เชื่อม (import แบบ lazy: wht ลาก service) ◂
+export async function pnd1DocumentPartForHr(tenantId: string, hrSystemId: string, period: string) {
+  return (await import("./wht")).pnd1DocumentPartForHr(tenantId, hrSystemId, period);
+}

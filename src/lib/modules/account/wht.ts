@@ -994,14 +994,68 @@ export async function whtCreditYearTotal(tenantId: string, systemId: string, yea
  * ⇒ idempotent ต่อ (systemId, form, periodKey): เรียกซ้ำได้ผลเดิมเป๊ะ ไม่นับซ้ำ
  * stamp `whtFiledPeriodKey = "<form>:<periodKey>"` เฉพาะ cert ที่ยังไม่ stamp (cert เก่าที่ stamp ไปแล้วข้ามเงียบ)
  */
+/**
+ * audit 1214 B2 (R4 S4-M7 · R3 กลาง 4) ▸ ส่วนเงินเดือนของ ภ.ง.ด.1 เดือนหนึ่ง — จากระบบ HR ที่เชื่อมกับสมุดนี้ (AccountSystemLink HR · ทุกตัวที่ไม่เก็บ)
+ *   ตัวเลขคิดที่ HR (`hr.payrollPnd1Part`: รอบที่จ่ายจริงแล้ว ตามวันจ่ายจริง) · ส่วนของบัญชี = 40(1) ที่จ่ายผ่านเอกสารรายจ่าย/50 ทวิ (`pnd` แบบ 1)
+ *   จอ ภ.ง.ด.1 ของทั้งสองระบบแสดงยอดรวม + สองส่วนติดป้าย · `markFiled` แบบ 1 บันทึกยอดรวม · กฎ: CWT §8 §15 (ยื่นแบบเดียวต่อเดือนที่จ่าย — รวมทุกการจ่ายเงินได้ 40(1))
+ *   HR ใช้ไม่ได้/ไม่ได้เชื่อม = ส่วนเงินเดือน 0 พร้อมรายชื่อระบบที่อ่านไม่สำเร็จ (ไม่เงียบ)
+ */
+export async function pnd1PayrollPart(tenantId: string, systemId: string, period: string): Promise<{ incomeSatang: number; taxSatang: number; lineCount: number; hrSystems: { id: string; name: string }[]; failed: string[]; notFinal: string[] }> {
+  const links = await prisma.accountSystemLink.findMany({ where: { tenantId, systemId, linkedKind: "HR", archivedAt: null }, select: { linkedId: true } });
+  const out = { incomeSatang: 0, taxSatang: 0, lineCount: 0, hrSystems: [] as { id: string; name: string }[], failed: [] as string[], notFinal: [] as string[] };
+  if (!links.length) return out;
+  const syss = await prisma.appSystem.findMany({ where: { tenantId, id: { in: links.map((l) => l.linkedId) }, type: "HR" }, select: { id: true, name: true } });
+  const hr = await import("@/lib/modules/hr");
+  for (const sys of syss) {
+    out.hrSystems.push({ id: sys.id, name: sys.name });
+    try {
+      const r = await hr.payrollPnd1Part({ tenantId, systemId: sys.id }, period);
+      out.incomeSatang += r.incomeSatang;
+      out.taxSatang += r.taxSatang;
+      out.lineCount += r.lineCount;
+      out.notFinal.push(...r.notFinal);
+    } catch {
+      out.failed.push(sys.name);
+    }
+  }
+  return out;
+}
+
+/** audit 1214 B2 (R4 S4-M7) ▸ ส่วน 40(1) ที่จ่ายผ่านเอกสาร/50 ทวิ ของ ภ.ง.ด.1 ในสมุดที่เชื่อมกับระบบ HR หนึ่ง — ให้จอแบบยื่นของ HR แสดงคู่กับส่วนเงินเดือน */
+export async function pnd1DocumentPartForHr(tenantId: string, hrSystemId: string, period: string): Promise<{ books: { systemId: string; name: string; baseSatang: number; taxSatang: number; rows: number; filed: boolean }[] }> {
+  const links = await prisma.accountSystemLink.findMany({ where: { tenantId, linkedKind: "HR", linkedId: hrSystemId, archivedAt: null }, select: { systemId: true } });
+  const books: { systemId: string; name: string; baseSatang: number; taxSatang: number; rows: number; filed: boolean }[] = [];
+  for (const l of links) {
+    const sys = await prisma.appSystem.findFirst({ where: { tenantId, id: l.systemId, type: "ACCOUNT" }, select: { id: true, name: true } });
+    if (!sys) continue;
+    const r = await pnd(tenantId, sys.id, { type: 1, period });
+    const f = await prisma.accountWhtFiling.findFirst({ where: { systemId: sys.id, form: 1, periodKey: period, unmarkedAt: null }, select: { id: true } });
+    books.push({ systemId: sys.id, name: sys.name, baseSatang: r.grandBase, taxSatang: r.grandWht, rows: r.rows.length, filed: !!f });
+  }
+  return { books };
+}
+
+/** audit 1214 B2 ▸ ยอดที่ใช้ยื่น/เทียบหลังยื่นของแบบหนึ่ง — แบบ 1 = ส่วนเอกสาร + ส่วนเงินเดือน (HR) · แบบอื่น = รายงานเดิม */
+export async function pndFilingTotals(tenantId: string, systemId: string, form: PndFormNumber, period: string): Promise<{ grandBase: number; grandWht: number; rowCount: number }> {
+  const r = await pnd(tenantId, systemId, { type: form, period });
+  if (form !== 1) return { grandBase: r.grandBase, grandWht: r.grandWht, rowCount: r.rows.length };
+  const p = await pnd1PayrollPart(tenantId, systemId, period);
+  return { grandBase: r.grandBase + p.incomeSatang, grandWht: r.grandWht + p.taxSatang, rowCount: r.rows.length + p.lineCount };
+}
+
 export async function markFiled(
   tenantId: string,
   systemId: string,
   input: { form: PndFormNumber; periodKey: string; filedById?: string | null; note?: string | null },
 ): Promise<{ ok: true; certCount: number; totalBaseSatang: number; totalTaxSatang: number } | { ok: false; reason: string }> {
   try {
-    const report = await pnd(tenantId, systemId, { type: input.form, period: input.periodKey });
-    if (report.rows.length === 0) return { ok: false, reason: "ไม่มี 50 ทวิ ที่ต้องนำส่งในงวดนี้" };
+    const report0 = await pnd(tenantId, systemId, { type: input.form, period: input.periodKey });
+    // audit 1214 B2 (R4 S4-M7) ▸ แบบ 1 = ยอดรวมของสองส่วน (40(1) ผ่านเอกสาร + เงินเดือนจาก HR ตามวันจ่ายจริง) — certCount = แถวของบัญชี + จำนวนคนในส่วนเงินเดือน ◂
+    const pay = input.form === 1 ? await pnd1PayrollPart(tenantId, systemId, input.periodKey) : null;
+    if (pay && pay.failed.length) return { ok: false, reason: `อ่านยอดเงินเดือนจากระบบ ${pay.failed.join(", ")} ไม่สำเร็จ — ยังทำเครื่องหมายยื่น ภ.ง.ด.1 ไม่ได้ (ยอดจะขาดส่วนเงินเดือน)` };
+    const report = pay ? { ...report0, grandBase: report0.grandBase + pay.incomeSatang, grandWht: report0.grandWht + pay.taxSatang } : report0;
+    const lineCount = report0.rows.length + (pay?.lineCount ?? 0);
+    if (lineCount === 0) return { ok: false, reason: "ไม่มี 50 ทวิ ที่ต้องนำส่งในงวดนี้" };
     const key = `${input.form}:${input.periodKey}`;
     await prisma.$transaction(async (tx) => {
       // ACC T1.7 ▸ ทำซ้ำ/ทำใหม่หลังยกเลิก = ใช้แถวเดิม · ภาพเดิมเก็บใน AuditLog ◂
@@ -1011,7 +1065,7 @@ export async function markFiled(
       const prev = await tx.accountWhtFiling.findFirst({ where: { systemId, form: input.form, periodKey: input.periodKey } });
       if (prev && !prev.unmarkedAt) {
         // กดซ้ำด้วยยอดเดิม = ผลเดิม (idempotent ไม่เขียนอะไร · ประทับ 50 ทวิ ที่ยังไม่ประทับด้านล่างยังทำ) · ยอดเปลี่ยนหลังยื่น = ปฏิเสธ ไม่ทับวันที่/ยอดที่ยื่น
-        if (prev.totalTaxSatang !== report.grandWht || prev.totalBaseSatang !== report.grandBase || prev.certCount !== report.rows.length)
+        if (prev.totalTaxSatang !== report.grandWht || prev.totalBaseSatang !== report.grandBase || prev.certCount !== lineCount)
           throw new Error(`ภ.ง.ด.${input.form} งวด ${input.periodKey} ทำเครื่องหมายนำส่งไปแล้ว และยอดเปลี่ยนหลังยื่น — บันทึกเป็นแบบยื่นเพิ่มเติมแทน (ไม่ทับวันที่/ยอดที่ยื่น)`);
         await tx.accountDocument.updateMany({
           where: { systemId, docType: "WHT_CERT", id: { in: report.rows.map((r) => r.certId).filter((x): x is string => !!x) }, whtFiledPeriodKey: null },
@@ -1029,7 +1083,7 @@ export async function markFiled(
           filedById: input.filedById ?? null,
           totalBaseSatang: report.grandBase,
           totalTaxSatang: report.grandWht,
-          certCount: report.rows.length,
+          certCount: lineCount,
           note: input.note ?? null,
         },
         update: {
@@ -1037,7 +1091,7 @@ export async function markFiled(
           filedById: input.filedById ?? null,
           totalBaseSatang: report.grandBase,
           totalTaxSatang: report.grandWht,
-          certCount: report.rows.length,
+          certCount: lineCount,
           note: input.note ?? null,
           unmarkedAt: null,
           unmarkedById: null,
@@ -1054,7 +1108,7 @@ export async function markFiled(
           targetType: "AccountWhtFiling",
           targetId: saved.id,
           before: prev ? (filingSnapshot(prev) as object) : undefined,
-          after: { periodKey: input.periodKey, form: input.form, totalBaseSatang: report.grandBase, totalTaxSatang: report.grandWht, certCount: report.rows.length, certIds: report.rows.map((r) => r.certId).filter(Boolean), uncertifiedPaymentIds: report.rows.filter((r) => !r.certId).map((r) => r.paymentId) } as object,
+          after: { periodKey: input.periodKey, form: input.form, totalBaseSatang: report.grandBase, totalTaxSatang: report.grandWht, certCount: lineCount, ...(pay ? { payrollPart: { incomeSatang: pay.incomeSatang, taxSatang: pay.taxSatang, lineCount: pay.lineCount, hrSystemIds: pay.hrSystems.map((h) => h.id) }, documentPart: { baseSatang: report0.grandBase, taxSatang: report0.grandWht, rows: report0.rows.length } } : {}), certIds: report.rows.map((r) => r.certId).filter(Boolean), uncertifiedPaymentIds: report.rows.filter((r) => !r.certId).map((r) => r.paymentId) } as object,
         },
       });
       await tx.accountDocument.updateMany({
@@ -1062,7 +1116,7 @@ export async function markFiled(
         data: { whtFiledPeriodKey: key },
       });
     });
-    return { ok: true, certCount: report.rows.length, totalBaseSatang: report.grandBase, totalTaxSatang: report.grandWht };
+    return { ok: true, certCount: lineCount, totalBaseSatang: report.grandBase, totalTaxSatang: report.grandWht };
   } catch (e) {
     return { ok: false, reason: safeReason(e, "ทำเครื่องหมายนำส่งแล้วไม่สำเร็จ") };
   }
