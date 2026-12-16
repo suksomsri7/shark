@@ -2966,6 +2966,7 @@ Path parameters: `id` (required).
 | --- | --- | --- | --- |
 | `decision` | enum("APPROVE", "REJECT") | yes | - |
 | `note` | string | no | max length 500 |
+| `contentHash` | string | no | The `contentHash` from GET /documents/{id}/approval that the approver reviewed. When sent, an approval is refused if the document changed since. · max length 80 |
 
 ```bash
 curl -sS -X POST "https://shark.in.th/api/v1/account/documents/123/approval" \

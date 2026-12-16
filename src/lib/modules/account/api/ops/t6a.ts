@@ -297,11 +297,18 @@ const docApprovalDecide = defineOp({
   summary: "Approve or reject the current step of a document's approval chain as the calling user. Rejecting needs a note and restarts the chain after resubmission. The last approval of a purchase order also approves the purchase order.",
   label: "อนุมัติ/ตีกลับขั้นอนุมัติ",
   tool: { name: "account_decide_approval", skill: "account_approvals", hint: "Use when the user approves or rejects a document waiting for them. Proposed for confirmation." },
-  input: z.object({ decision: z.enum(["APPROVE", "REJECT"]), note: z.string().max(500).optional() }).strict(),
+  input: z
+    .object({
+      decision: z.enum(["APPROVE", "REJECT"]),
+      note: z.string().max(500).optional(),
+      contentHash: z.string().max(80).optional().describe("The `contentHash` from GET /documents/{id}/approval that the approver reviewed. When sent, an approval is refused if the document changed since."),
+    })
+    .strict(),
   test: "T67-W2",
   async handler({ actor, input, params }) {
     if (!actor.userId) throw new ApiError(403, "forbidden", "การอนุมัติต้องทำโดยผู้ใช้ในร้าน (คีย์ API อนุมัติแทนคนไม่ได้)", "Approvals must be made by a signed-in user.");
-    const r = await decideApproval(ctxOf(actor), params.id ?? "", { userId: actor.userId, actorType: "USER" }, input.decision, input.note ?? null);
+    // audit 1214 RV2 (SF3) ▸ hash ที่ผู้อนุมัติเห็น (ส่งมา = เทียบใต้ล็อกแถว) ◂
+    const r = await decideApproval(ctxOf(actor), params.id ?? "", { userId: actor.userId, actorType: "USER" }, input.decision, input.note ?? null, input.contentHash !== undefined ? { expectedHash: input.contentHash } : {});
     if (!r.ok) throw failed(r.reason);
     return r;
   },
@@ -449,7 +456,7 @@ const grCreate = defineOp({
   input: z.object({ lines: z.array(z.object({ poLineId: z.string().max(40), qty: z.number().positive() }).strict()).max(200).optional(), issueDate: z.string().regex(YMD).optional(), note: z.string().max(500).optional() }).strict(),
   test: "T611-W1",
   async handler({ actor, input, params }) {
-    const r = await createGoodsReceiptFromPo(ctxOf(actor), params.id ?? "", { lines: input.lines, issueDate: input.issueDate ? new Date(`${input.issueDate}T12:00:00+07:00`) : undefined, note: input.note ?? null, createdById: actor.userId ?? null });
+    const r = await createGoodsReceiptFromPo(ctxOf(actor), params.id ?? "", { lines: input.lines, issueDate: input.issueDate ? new Date(`${input.issueDate}T12:00:00+07:00`) : undefined, note: input.note ?? null, createdById: actorHumanId(actor) }); // audit 1214 RV2 (MF3) ▸ คนจริงเบื้องหลังคีย์ ◂
     if (!r.ok) throw failed(r.reason);
     return r;
   },
@@ -506,7 +513,7 @@ const grToPurchase = defineOp({
   input: z.object({}).strict(),
   test: "T611-W4",
   async handler({ actor, params }) {
-    const r = await convertGoodsReceipt(ctxOf(actor), params.id ?? "", actor.userId ?? null);
+    const r = await convertGoodsReceipt(ctxOf(actor), params.id ?? "", actorHumanId(actor)); // audit 1214 RV2 (MF3) ◂
     if (!r.ok) throw failed(r.reason);
     return r;
   },

@@ -133,7 +133,7 @@ function ActionRow({
   selfPath = "",
 }: {
   /** ACC T6 Job 0 ข้อ 2 (เลน 2) ▸ สายอนุมัติของร้านที่ยังไม่ครบ — ปุ่มหัวเอกสารชุดเดียวทำงานกับขั้นปัจจุบัน (ไม่มีแถวปุ่มที่สอง) */
-  chain?: { nextStep: number | null; total: number; label: string; rejected: boolean } | null;
+  chain?: { nextStep: number | null; total: number; label: string; rejected: boolean; contentHash?: string | null } | null;
   selfPath?: string;
   /** ACC T2.4 — ใบรับมัดจำ: ข้อมูลก่อนคืน/ริบ (null = ไม่ใช่/ยังรับไม่ครบ) */
   depositSettle?: (NonNullable<Awaited<ReturnType<typeof depositSettlePreview>>> & { todayIso: string }) | null;
@@ -161,6 +161,8 @@ function ActionRow({
       <input type="hidden" name="systemId" value={systemId} />
       <input type="hidden" name="docId" value={data.id} />
       <input type="hidden" name="back" value={selfPath} />
+      {/* audit 1214 RV2 (SF3) ▸ ลายนิ้วมือของเนื้อหาที่ผู้อนุมัติเห็นบนหน้านี้ — ถูกแก้หลังเปิดหน้า = ปฏิเสธการกด ◂ */}
+      <input type="hidden" name="contentHash" value={chain?.contentHash ?? ""} />
     </>
   );
   const canPay =
@@ -393,7 +395,7 @@ function ActionRow({
       {chainOpen && chain && !chain.rejected && (
         <ConfirmDialog
           action={chainDecideAction}
-          fields={{ systemId, docId: data.id, back: selfPath, decision: "REJECT" }}
+          fields={{ systemId, docId: data.id, back: selfPath, decision: "REJECT", contentHash: chain.contentHash ?? "" }}
           reasonField={{ name: "note", label: "เหตุผลที่ไม่อนุมัติ (ผู้สร้างแก้แล้วส่งอนุมัติใหม่ได้)" }}
           triggerLabel={`ไม่อนุมัติขั้นที่ ${chain.nextStep}`}
           triggerClassName="btn btn-ghost text-sm text-[color:var(--color-danger)]"
@@ -1334,7 +1336,7 @@ export async function DocDetailPage({
   // ACC T6 Job 0 ข้อ 2 (เลน 2) ▸ สายอนุมัติของร้าน (ยังไม่ครบ) → ปุ่มหัวเอกสารชุดเดียว ◂
   const chainView = ["DRAFT", "AWAITING_APPROVAL"].includes(data.status)
     ? await chainState({ tenantId, systemId }, { id: data.id, docType: dt, grandTotal: data.grandTotal }).then((c) =>
-        c.required && !c.complete ? { nextStep: c.nextStep, total: c.steps.length, label: c.steps[(c.nextStep ?? 1) - 1]?.label ?? "", rejected: !!c.rejected } : null,
+        c.required && !c.complete ? { nextStep: c.nextStep, total: c.steps.length, label: c.steps[(c.nextStep ?? 1) - 1]?.label ?? "", rejected: !!c.rejected, contentHash: c.contentHash } : null,
       )
     : null;
   const steps: StepDef[] = data.timeline.map((s) => ({

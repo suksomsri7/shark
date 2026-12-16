@@ -138,7 +138,8 @@ export async function decideApprovalAction(f: FormData): Promise<void> {
   const { auth, tenantId, userId } = await loadAccountSystem(systemId);
   await assertAccountCanDocId(auth, "account.doc.approve", { tenantId, systemId }, str(f, "docId").slice(0, 40)); // audit 1214 รอบ 2 (A) ▸ ตามฝั่งของเอกสาร ◂ · S2-A (R4 ต่ำ 2) ▸ ตัดสินการอนุมัติ = สิทธิ์อนุมัติ (เท่า REST) ไม่ใช่แค่ดู ◂
   const decision = str(f, "decision") === "REJECT" ? "REJECT" : "APPROVE";
-  const r = await decideApproval({ tenantId, systemId }, str(f, "docId").slice(0, 40), { userId }, decision, str(f, "note") || null);
+  // audit 1214 RV2 (SF3) ▸ hash ของเนื้อหาที่ผู้อนุมัติเห็นตอนเปิดหน้า (ว่าง = หน้าเก่าก่อนแก้ ⇒ ปฏิเสธ ให้โหลดหน้าใหม่) ◂
+  const r = await decideApproval({ tenantId, systemId }, str(f, "docId").slice(0, 40), { userId }, decision, str(f, "note") || null, { expectedHash: str(f, "contentHash").slice(0, 80) });
   revalidatePath(back);
   go(back, r.ok, r.ok ? (decision === "APPROVE" ? (r.state.complete ? "อนุมัติครบทุกขั้นแล้ว" : `อนุมัติขั้นนี้แล้ว — รอขั้นที่ ${r.state.nextStep}`) : "ไม่อนุมัติ (ตีกลับ) แล้ว — แก้แล้วส่งอนุมัติใหม่") : r.reason);
 }
