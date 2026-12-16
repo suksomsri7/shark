@@ -71,7 +71,6 @@
 - `qc-acc-v2-contact-profile` Q10.3 (โปรไฟล์ = contact.view) · `qc-acc-v2-products` PR14 (products/page = product.view · หน้าสต็อกคง manage) · `qc-acc-v2-shop-delete` D3.10 (ด่าน route ZIP เป็น accountCan + 403 แทน assertAccountCan)
 - `seed-acc-v2-qc.mts` เฉลย salesKeys · accountActionKeys
 - `docs/api/ACCOUNT-API.md` + skill endpoints.md สร้างใหม่จาก generator (OA-4.2/4.5)
-- (หลังด่านสุดท้าย) `qc-acc-v2-contact-profile` Q10.3 = contact.view · `qc-acc-v2-products` PR14 `products/page.tsx` = product.view (หน้าสต็อก/ปรับต้นทุนคง product.manage) · `qc-acc-v2-shop-delete` D3.10 ด่าน route ส่งออกเป็น `accountCan(...)`+403 (ข้อ 3) แทนรูป `assertAccountCan` — ยังตรวจคีย์ report.view + log EXPORTED เหมือนเดิม
 
 ## พบเพิ่มระหว่างแก้ (ไม่ได้ไล่)
 - `financial_summary` รายจ่ายรวมเอกสาร EXPENSE/PURCHASE ทุกฝั่งโดยไม่ถาม `account.expense.view` ของผู้ถาม (ด่านเครื่องมือ = report.view) — ผู้มี report.view เห็นรายจ่ายรวมอยู่แล้วในงบ จึงไม่ใช่รั่วใหม่ แต่ไม่ตามสาขา
