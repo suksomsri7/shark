@@ -388,6 +388,7 @@ export const AUTOMATION_EVENTS: AutomationEventDef[] = [
   { value: "hotel.folio.settled", label: "เมื่อปิดบิลห้องพักตอนเช็กเอาต์ (บิล POS ใบเดียว)" },
   { value: "hotel.folio.charge_unmatched", label: "เมื่อบิลร้านค้าที่จ่ายแบบลงห้องหาห้องไม่เจอ (รอพนักงานผูกห้อง)" },
   { value: "hotel.folio.posting_warn", label: "เมื่อปรับบัญชีบิลร้านที่ลงห้องไม่สำเร็จ (ให้ฝ่ายบัญชีตรวจ)" },
+  { value: "hotel.deposit.refund_due", label: "เมื่อคืนมัดจำส่วนเกินหลังเช็กเอาต์ไม่สำเร็จ (ต้องคืนที่หน้าขาย)" },
   { value: "hotel.security_deposit.taken", label: "เมื่อรับเงินประกันห้อง" },
   { value: "hotel.security_deposit.refunded", label: "เมื่อคืนเงินประกันห้อง" },
   { value: "hotel.security_deposit.forfeited", label: "เมื่อริบเงินประกันห้อง (ค่าเสียหาย)" },

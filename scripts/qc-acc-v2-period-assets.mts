@@ -87,8 +87,9 @@ try {
   // ═════════ T1 — เช็กลิสต์งวดที่ปิดแล้ว ═════════
   console.log(`T1 เช็กลิสต์ของงวด ${CLOSED} (งวดที่ seed ปิดไว้):`);
   const cAug = await pc.periodChecklist(ctx, CLOSED);
-  eq("T1.1 เช็กลิสต์มี 4 ข้อ ตาม §11.4", cAug.items.map((i) => i.key), ["SUSPENSE", "NEEDS_REVIEW", "RECONCILE", "VAT"]);
-  eq("T1.2 ข้อบังคับ = บัญชีพัก + ธง ⚑ (อีก 2 ข้อเป็นเตือน)", cAug.items.filter((i) => i.blocking).map((i) => i.key), ["SUSPENSE", "NEEDS_REVIEW"]);
+  // ORACLE-EDIT audit 1214 B2 (R3 กลาง 9/10): เพิ่มข้อบังคับ POSTINGS (รายการจากระบบอื่นที่ค้าง/ล้ม) — พฤติกรรมที่ตั้งใจเปลี่ยน ◂
+  eq("T1.1 เช็กลิสต์มี 5 ข้อ ตาม §11.4 + POSTINGS (audit 1214 B2)", cAug.items.map((i) => i.key), ["SUSPENSE", "NEEDS_REVIEW", "POSTINGS", "RECONCILE", "VAT"]);
+  eq("T1.2 ข้อบังคับ = บัญชีพัก + ธง ⚑ + รายการค้าง (อีก 2 ข้อเป็นเตือน)", cAug.items.filter((i) => i.blocking).map((i) => i.key), ["SUSPENSE", "NEEDS_REVIEW", "POSTINGS"]);
   eq("T1.3 บัญชีพัก 9999 ถึงสิ้นงวดนี้ = 0 → ผ่าน", cAug.items.find((i) => i.key === "SUSPENSE")?.state, "PASS");
   eq("T1.4 ไม่มีใบติดธง ⚑ ในงวดนี้ → ผ่าน", cAug.items.find((i) => i.key === "NEEDS_REVIEW")?.state, "PASS");
   eq("T1.5 ทำเครื่องหมายยื่น ภ.พ.30 แล้ว → ผ่าน", cAug.items.find((i) => i.key === "VAT")?.state, "PASS");

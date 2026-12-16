@@ -10,7 +10,7 @@ import { MonthClosePack } from "@/components/account-v2/AssistantActions";
 const STATE_STYLE: Record<StepState, string> = { DONE: "var(--color-tag-green)", NEEDS_ACTION: "var(--color-tag-amber)", BLOCKED: "var(--color-danger)", NOT_APPLICABLE: "var(--color-muted)" };
 const NUM_TH: Record<string, string> = {
   channels: "ช่องทาง", confirmed: "ยืนยันแล้ว", notImported: "ยังไม่นำเข้า", pendingLines: "รายการค้างจับคู่", high: "ข้อสำคัญมาก", checks: "ข้อที่ตรวจ",
-  postable: "รายการที่ยังไม่ลง", posted: "ลงแล้ว", dueMonths: "งวดค้าง", due: "ถึงกำหนด", unposted: "บิลค้าง", unapprovedJv: "JV รออนุมัติ",
+  postable: "รายการที่ยังไม่ลง", posted: "ลงแล้ว", dueMonths: "งวดค้าง", due: "ถึงกำหนด", unposted: "บิลค้าง", stuckPostings: "รายการค้าง/ล้ม", unapprovedJv: "JV รออนุมัติ",
   suspenseOpen: "บัญชีพักค้าง", flagged: "ติดธง", payments: "การจ่ายที่หัก", missingCerts: "50 ทวิ ที่ขาด",
   openItems: "ใบค้างสกุลต่างประเทศ", accountantSigned: "นักบัญชีลงนาม", ownerSigned: "เจ้าของลงนาม", // ACC merge ◂
 };

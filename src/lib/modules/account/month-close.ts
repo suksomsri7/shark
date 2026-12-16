@@ -21,7 +21,7 @@ export const STEP_STATE_TH: Record<StepState, string> = { DONE: "เรียบ
 export type CloseProposal = { tool: string; args: Record<string, unknown>; title: string };
 
 export type CloseStep = {
-  key: "BANK_RECON" | "AUDIT" | "DEPRECIATION" | "DEFERRED_REVENUE" | "RECURRING" | "POS" | "ADJUSTMENTS" | "FX_REVALUE" | "PP30" | "PND" | "SIGNOFF" | "PERIOD_LOCK";
+  key: "BANK_RECON" | "AUDIT" | "DEPRECIATION" | "DEFERRED_REVENUE" | "RECURRING" | "POS" | "POSTINGS" | "ADJUSTMENTS" | "FX_REVALUE" | "PP30" | "PND" | "SIGNOFF" | "PERIOD_LOCK";
   /** ลำดับขั้น — ขั้นของเลน 2 (FX_REVALUE 7.5 · SIGNOFF 9.5) แทรกเฉพาะสมุดที่ใช้ (มีรายการสกุลต่างประเทศ / มีนักบัญชี) · หน้าจอแสดงเลขตามตำแหน่ง */
   order: number;
   titleTh: string;
@@ -137,6 +137,20 @@ export async function monthCloseStatus(ctx: { tenantId: string; systemId: string
 
   // 7) รายการปรับปรุง (บัญชีพัก · ธงต้องตรวจ · JV มือที่ยังไม่อนุมัติ)
   const checklist = await periodChecklist(ctx, periodKey);
+
+  // 6.5) audit 1214 B2 (R3 กลาง 9) ▸ รายการลงบัญชีจากระบบอื่นที่ค้าง/ล้ม (ข้อบังคับ POSTINGS ของเช็กลิสต์ปิดงวด — ที่นี่สะท้อน ไม่ตัดสินแทน) ◂
+  {
+    //   แสดงเฉพาะสมุดที่เชื่อมระบบอื่นอยู่ หรือมีรายการค้างจริง (แบบเดียวกับขั้น FX ที่แทรกเฉพาะสมุดที่ใช้)
+    const it = checklist.items.find((i) => i.key === "POSTINGS");
+    const linked = it && it.state === "PASS" ? await db.accountSystemLink.count({ where: { archivedAt: null } }) : 1;
+    if (it && linked > 0)
+      steps.push(
+        step("POSTINGS", 6.5, "รายการจากระบบอื่นลงบัญชีครบ", it.state === "PASS" ? "DONE" : "NEEDS_ACTION", it.detail, {
+          numbers: { stuckPostings: it.state === "PASS" ? 0 : Number(it.detail.match(/ยังค้าง (\d+)/)?.[1] ?? 1) },
+          href: base ? `${base}/reports/postings` : null,
+        }),
+      );
+  }
   {
     const unapproved = await db.accountJournalEntry.findMany({ where: { source: "MANUAL", OR: [{ refType: null }, { refType: "AccountManualJV" }], status: "POSTED", approvedAt: null, reversalOfId: null, periodKey }, select: { id: true, docNo: true }, orderBy: { docNo: "asc" }, take: 50 });
     const suspense = checklist.items.find((i) => i.key === "SUSPENSE");
@@ -221,7 +235,7 @@ export async function monthCloseStatus(ctx: { tenantId: string; systemId: string
     const blocking = checklist.items.filter((i) => i.blocking && i.state !== "PASS");
     const open = steps.filter((s) => s.state === "NEEDS_ACTION").map((s) => s.titleTh);
     if (closed) steps.push(step("PERIOD_LOCK", 10, "ปิดงวด", "DONE", "งวดนี้ปิดแล้ว"));
-    else if (blocking.length > 0) steps.push(step("PERIOD_LOCK", 10, "ปิดงวด", "BLOCKED", `ปิดไม่ได้จนกว่า: ${blocking.map((i) => `${i.label} (${i.detail})`).join(" · ")}`, { blockedBy: ["ADJUSTMENTS"] }));
+    else if (blocking.length > 0) steps.push(step("PERIOD_LOCK", 10, "ปิดงวด", "BLOCKED", `ปิดไม่ได้จนกว่า: ${blocking.map((i) => `${i.label} (${i.detail})`).join(" · ")}`, { blockedBy: [...new Set(blocking.map((i) => (i.key === "POSTINGS" ? "POSTINGS" : "ADJUSTMENTS")))] }));
     else
       steps.push(
         step("PERIOD_LOCK", 10, "ปิดงวด", "NEEDS_ACTION", open.length ? `ปิดได้ — แต่ยังมีขั้นที่ควรทำก่อน: ${open.join(" · ")} (ข้อเสนอในชุดเรียงให้ทำก่อนปิด)` : "ทุกขั้นเรียบร้อย — ปิดงวดได้", {

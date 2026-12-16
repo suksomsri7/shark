@@ -1,7 +1,7 @@
 // SVC H.5 ▸ เช็กเอาต์ = ปิดบิล POS ใบเดียว (ใบสั่ง ledger/svc-briefs/svc-brief-h.5.md §0 §2.4–2.7 §3.4–3.5 · สเปก S §7.7 §8.2)
 //   เส้นเงิน: tx A (ล็อก folio · post คืนค้าง · คำนวณใหม่) → ตรวจ (ภาษี · ยอด) → pos.createSale **นอก tx** (ใบเดียว · คีย์ hotel-sale-<id|groupId>)
 //            → ประกัน (คืน/ริบผ่าน POS · นอก tx) → tx B (PAYMENT ต่อ folio · ใช้มัดจำ · SETTLED · CHECKED_OUT · ห้อง DIRTY · ปล่อยห้อง · audit · outbox)
-//            → หลัง tx B: คืนมัดจำส่วนเกิน (moduleRefundDeposit) · กันรายได้ซ้ำของบิลร้านที่ลงห้อง (account.reverseRoomChargePosting)
+//            → หลัง tx B: คืนมัดจำส่วนเกิน (moduleRefundDeposit) · โอนลูกหนี้ของบิลร้านที่ลงห้องไปบิลเช็กเอาต์ (account.reverseRoomChargePosting · audit 1214 B2: ไม่กลับรายได้/ภาษีขายแล้ว)
 //   ซ้ำ/พร้อมกัน: คีย์บิลเดิม = บิลเดิม (createSale idempotent) · tx B ใช้ CAS CHECKED_IN → CHECKED_OUT ⇒ สถานะ/PAYMENT/event ครั้งเดียว ·
 //   ล้มหลังมีบิล (tx B ล้ม) ⇒ เรียกซ้ำ = ใช้บิลเดิมแล้วทำ tx B ต่อ
 //   ภาษี: POS ถือราคาบรรทัดรวม VAT เสมอ · INCLUSIVE ส่งตามที่โพสต์ · EXCLUSIVE ส่งบรรทัด "รวม VAT แล้ว" + ค่าบริการ (ยอดต้องเท่า taxLines)
@@ -402,7 +402,10 @@ export async function settleAndCheckOut(actorIn: unknown, ctx: unknown, input: u
         sourceModule: "HOTEL",
         sourceId: t.sourceId,
         idempotencyKey: key.key,
-        lines: plan.lines.map((l) => ({ name: l.name, qty: l.qty, unitPriceSatang: l.unitPriceSatang, ...(l.discountSatang ? { discountSatang: l.discountSatang } : {}) })),
+        // audit 1214 B2 (R4 S4-M5) ▸ บรรทัดบิลร้านที่ลงห้อง (POS_CHARGE) = ON_BEHALF: ใบกำกับอย่างย่อ + ภาษีขายของรายการนี้ออกที่บิลร้านแล้ว
+        //   (จุดความรับผิด = ตอนแขกรับสินค้า/ใช้บริการที่ร้าน — CVI §4 §13) ⇒ ไม่อยู่ในใบกำกับ/ฐานภาษีของบิลเช็กเอาต์ (ไม่ออกใบที่สองของการขายเดียว)
+        //   ฝั่งบัญชี: Cr COLLECTED_ON_BEHALF แล้ว reverseRoomCharges โอน Dr COLLECTED_ON_BEHALF / Cr ลูกหนี้ของบิลร้าน (ไม่กลับรายได้/ภาษีขายด้วย JV) ◂
+        lines: plan.lines.map((l) => ({ name: l.name, qty: l.qty, unitPriceSatang: l.unitPriceSatang, ...(l.discountSatang ? { discountSatang: l.discountSatang } : {}), ...(l.kind === "POS_CHARGE" ? { vatTreatment: "ON_BEHALF" as const } : {}) })),
         ...(plan.billDiscountSatang > 0 ? { billDiscountSatang: plan.billDiscountSatang } : {}),
         ...(plan.serviceChargeSatang > 0 ? { serviceChargeSatang: plan.serviceChargeSatang } : {}),
         payMethods: [
@@ -595,6 +598,7 @@ async function refundExcessDeposit(c: UnitCtx, t: Targets, sale: SaleRow, warnin
     const r = await moduleRefundDeposit({ tenantId: c.tenantId, unitId: c.unitId, receiptSaleId: head.depositSaleId, reason: `คืนมัดจำส่วนเกินหลังเช็กเอาต์ ${head.code}`, actorId: SYSTEM_ID });
     if (!r.ok || !r.refundSaleId) {
       warnings.push(`คืนมัดจำส่วนเกิน ฿${baht(left.satang)} ไม่สำเร็จ (${r.ok ? "ไม่พบใบรับ" : r.message}) — คืนที่หน้าขาย`);
+      await recordRefundDue(c, head.depositSaleId, sale.id, left.satang, r.ok ? "ไม่พบใบรับ" : r.message);
       return;
     }
     const refundId = r.refundSaleId;
@@ -614,7 +618,30 @@ async function refundExcessDeposit(c: UnitCtx, t: Targets, sale: SaleRow, warnin
     });
   } catch (e) {
     warnings.push(`คืนมัดจำส่วนเกินไม่สำเร็จ — คืนที่หน้าขาย (${e instanceof Error ? e.message.slice(0, 80) : "error"})`);
+    await recordRefundDue(c, head.depositSaleId, sale.id, null, e instanceof Error ? e.message.slice(0, 120) : "error");
   }
+}
+
+/**
+ * audit 1214 B2 (R3 ต่ำ) ▸ คืนมัดจำส่วนเกินไม่สำเร็จ — เดิมเป็นแค่คำเตือนในคำตอบ (ปิดหน้าแล้วหาย) ⇒ บันทึกเป็น event "hotel.deposit.refund_due"
+ *   ตัวรับตรวจว่ามัดจำยังเหลือไหม: เหลือ = ล้ม (ข้อความบอกให้คืนที่หน้าขาย) ⇒ ขึ้นในหน้า "รายการลงบัญชีที่ค้าง" ของบัญชี · คืนแล้ว = สำเร็จเอง (กดลองใหม่หลังคืน)
+ *   ไม่ atomic กับงานหลักโดยตั้งใจ (เช็กเอาต์ commit แล้ว) — ล้มที่นี่ = log เท่านั้น
+ */
+async function recordRefundDue(c: UnitCtx, depositSaleId: string, settleSaleId: string, satang: number | null, reason: string): Promise<void> {
+  try {
+    await emitOutboxOutsideTx({ tenantId: c.tenantId, unitId: c.unitId, type: "hotel.deposit.refund_due", idempotencyKey: `hotel.deposit.refund_due#${depositSaleId}#${settleSaleId}`, payload: { unitId: c.unitId, depositSaleId, settleSaleId, satang, reason: reason.slice(0, 160) } });
+  } catch (e) {
+    console.warn(`[hotel.checkout] refund_due record failed tenant=${c.tenantId} deposit=${depositSaleId}: ${e instanceof Error ? e.message.slice(0, 120) : "error"}`);
+  }
+}
+
+/** ตัวรับของ "hotel.deposit.refund_due" — มัดจำของใบรับยังเหลือ = โยน (คิวลองใหม่/ล้มให้เห็น) · หมดแล้ว = จบ */
+export async function onDepositRefundDue(evt: { tenantId: string; unitId: string | null; payload: unknown }): Promise<void> {
+  const p = (evt.payload ?? {}) as { depositSaleId?: unknown; unitId?: unknown };
+  const unitId = typeof p.unitId === "string" ? p.unitId : evt.unitId;
+  if (typeof p.depositSaleId !== "string" || !unitId) return;
+  const left = await moduleDepositForBill(evt.tenantId, unitId, p.depositSaleId, Number.MAX_SAFE_INTEGER);
+  if (left && left.satang > 0) throw new Error(`ยังมีมัดจำส่วนเกิน ฿${baht(left.satang)} ที่ต้องคืนแขกหลังเช็กเอาต์ — คืนที่หน้าขาย (คืนมัดจำของใบรับมัดจำ) แล้วกด "ลองใหม่"`);
 }
 
 /** บิลร้านที่จ่ายแบบลงห้อง (ROOM_CHARGE) ซึ่งรวมเข้าบิลเช็กเอาต์แล้ว ⇒ กลับรายการบัญชีของบิลร้าน (รายได้รับรู้ครั้งเดียวที่บิลโรงแรม · ลูกหนี้ 1100 ล้าง) */

@@ -97,6 +97,7 @@ export default async function PosLinkPage({ params, searchParams }: { params: Pr
 
       <section className="flex flex-col gap-2" data-testid="pos-unposted">
         <h2 className="text-sm font-medium">บิลที่ยังไม่ลงบัญชี ({unposted.count} บิล · <MoneyText satang={unposted.totalSatang} decimals />)</h2>
+        {unposted.count > 0 ? <p className="text-xs text-[color:var(--color-muted)]">สาเหตุที่ลงไม่สำเร็จและปุ่มลองใหม่ อยู่ที่ <a href={`${base}/reports/postings`} className="underline" data-testid="pos-unposted-postings-link">รายการลงบัญชีที่ค้าง</a></p> : null}
         {unposted.bills.length > 0 && (
           <TableWrap>
             <thead>

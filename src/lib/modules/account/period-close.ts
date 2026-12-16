@@ -29,7 +29,7 @@ export type PeriodCtx = { tenantId: string; systemId: string };
 export type ChecklistState = "PASS" | "FAIL" | "UNKNOWN";
 
 export type ChecklistItem = {
-  key: "SUSPENSE" | "NEEDS_REVIEW" | "RECONCILE" | "VAT";
+  key: "SUSPENSE" | "NEEDS_REVIEW" | "POSTINGS" | "RECONCILE" | "VAT";
   label: string;
   /** true = ไม่ผ่านแล้วปิดงวดไม่ได้ · false = แค่เตือน */
   blocking: boolean;
@@ -86,6 +86,11 @@ export async function periodChecklist(ctx: PeriodCtx, periodKey: string): Promis
   const confirmed = withStatement.filter((b) => b!.confirmed).length;
   const notImported = channels.length - withStatement.length;
 
+  // ── ข้อ 2.5 (audit 1214 B2 · R3 กลาง 9/10): รายการลงบัญชีจากระบบอื่นที่ค้าง/ล้ม ซึ่งเกิดก่อนสิ้นงวด — **บังคับ**
+  //   ปิดงวดทั้งที่ยังค้าง = รายการนั้นตายเมื่อถูกประมวลผล (gl ปฏิเสธงวดที่ปิดแล้ว) และสมุดขาดรายการขายโดยไม่มีใครเห็น
+  const { countBlockingPostings } = await import("./posting-queue");
+  const postings = await countBlockingPostings(ctx, periodKey);
+
   // ── ข้อ 4: ยื่น ภ.พ.30 ของงวดแล้ว
   const vat = await db.accountVatFiling.findFirst({ where: { periodKey, unmarkedAt: null }, select: { filedAt: true } });
 
@@ -107,6 +112,13 @@ export async function periodChecklist(ctx: PeriodCtx, periodKey: string): Promis
       blocking: true,
       state: flagged === 0 ? "PASS" : "FAIL",
       detail: flagged === 0 ? "ไม่มีรายการค้างตรวจ" : `ยังมี ${flagged} รายการรอตรวจ`,
+    },
+    {
+      key: "POSTINGS",
+      label: "รายการจากระบบอื่นลงบัญชีครบ (ไม่มีค้าง/ล้ม)",
+      blocking: true,
+      state: postings.count === 0 ? "PASS" : "FAIL",
+      detail: postings.count === 0 ? "ไม่มีรายการค้าง" : `ยังค้าง ${postings.count} รายการ${postings.failed ? ` (ล้มถาวร ${postings.failed})` : ""} — ดู "รายการลงบัญชีที่ค้าง" แล้วกดลองใหม่`,
     },
     {
       key: "RECONCILE",
