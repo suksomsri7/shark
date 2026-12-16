@@ -566,6 +566,16 @@ function opOf(opId: string): ApiOp | undefined {
  *   (ค่าที่ผู้ใช้/โมเดลระบุเองชนะเสมอ) · ใช้ทั้งตอนเสนอ (สรุปยอดรวม VAT ถูก) และก่อนลงมือ (ข้อเสนอรุ่นเก่าที่ยังไม่มีค่า)
  *   ไม่มีแถวตั้งค่า = ค่าปริยายของ schema (จด VAT) · op อื่น = คืน input เดิม
  */
+/** audit 1214 RV3 (SF3) ▸ ข้อเสนออนุมัติ/ตีกลับของผู้ช่วย ผูกกับเนื้อหาเอกสาร "ตอนเสนอ" (contentHash) — แก้เอกสารระหว่างรอคนกดยืนยัน = ยืนยันแล้วถูกปฏิเสธ */
+export async function fillApprovalHash(opId: string, tenantId: string, systemId: string, input: unknown, params: Record<string, string | undefined> | undefined): Promise<unknown> {
+  if (opId !== "documents.approval.decide" || !isRecord(input) || typeof input.contentHash === "string") return input;
+  const docId = params?.id;
+  if (!docId) return input;
+  const { approvalContentHash } = await import("@/lib/modules/account/approval-chain");
+  const h = await approvalContentHash(tenantDb({ tenantId, systemId }) as never, { tenantId, systemId }, docId);
+  return h ? { ...input, contentHash: h } : input;
+}
+
 export async function fillDocVatDefaults(opId: string, tenantId: string, systemId: string, input: unknown): Promise<unknown> {
   if (opId !== "documents.create" || !isRecord(input)) return input;
   const lines = Array.isArray(input.lines) ? input.lines : null;
@@ -988,6 +998,7 @@ export async function runAccountTool(
   if (!prep.ok) return { mode: "error", error: prep.error };
   const prepared = prep.prepared;
   prepared.input = await fillDocVatDefaults(prepared.op.id, tenantId, system.id, prepared.input); // R-Z49 ◂
+  prepared.input = await fillApprovalHash(prepared.op.id, tenantId, system.id, prepared.input, prepared.params); // audit 1214 RV3 (SF3) ◂
 
   if (prepared.op.kind !== "read") {
     // 🔴 ผู้ช่วยไม่เคยเขียนเอง — สร้างข้อเสนอให้คนกดยืนยัน (สิทธิ์ของคนกดตรวจซ้ำตอนกด)

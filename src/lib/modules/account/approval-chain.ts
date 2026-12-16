@@ -257,6 +257,10 @@ export async function decideApproval(
     if (decision === "APPROVE" && opts.expectedHash !== undefined && (!opts.expectedHash || opts.expectedHash !== st.contentHash)) {
       return { ok: false as const, reason: "เอกสารถูกแก้ไขหลังจากที่คุณเปิดหน้านี้ — โหลดหน้าใหม่ ตรวจเนื้อหาล่าสุด แล้วจึงอนุมัติ" };
     }
+    // audit 1214 RV3 (SF3) ▸ ตีกลับก็เทียบเมื่อส่ง hash มา (ไม่ว่าง) — ตีกลับเนื้อหาที่ไม่ได้เห็นจริงไม่ได้ · ฟอร์มเก่าที่ไม่มีช่อง (ค่าว่าง) ตีกลับได้ตามเดิม ◂
+    if (decision === "REJECT" && opts.expectedHash && opts.expectedHash !== st.contentHash) {
+      return { ok: false as const, reason: "เอกสารถูกแก้ไขหลังจากที่คุณเปิดหน้านี้ — โหลดหน้าใหม่ ตรวจเนื้อหาล่าสุด แล้วจึงตีกลับ" };
+    }
     const can = await canDecide(ctx, st, actor, doc, decision);
     if (!can.ok) return can;
     // audit 1214 S2-A (S4-M3) ▸ ขั้นสุดท้ายของสาย = การอนุมัติที่มีผลจริง ⇒ ผู้กดต้องอยู่ในเพดานอนุมัติรายคนของตัวเอง (ชนิดที่มีเพดาน) ◂
