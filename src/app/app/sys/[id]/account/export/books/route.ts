@@ -1,6 +1,7 @@
 import { contentDisposition } from "@/lib/core/content-disposition";
 import { loadAccountSystem } from "@/lib/modules/account/guard";
-import { assertAccountCan } from "@/lib/modules/account/access";
+import { accountCan, mc } from "@/lib/modules/account/access";
+import { canSeePayroll } from "@/lib/modules/account/payroll-mask";
 import { buildBooksArchive } from "@/lib/modules/account/books-export";
 import { checkRateLimitDb } from "@/lib/core/rate-limit-db";
 import { logTenantDeletion } from "@/lib/platform/pdpa";
@@ -11,18 +12,17 @@ import { logTenantDeletion } from "@/lib/platform/pdpa";
 export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const { auth, tenantId, systemId, userId } = await loadAccountSystem(id);
-  assertAccountCan(auth, "account.report.view");
   // audit 1214 S2-A (R2 กลาง 20) ▸ ZIP มีสมุดรายวัน + เอกสารทั้งสองฝั่ง (+ ไฟล์แนบ) ⇒ ต้องดูได้ครบทุกส่วนที่อยู่ในไฟล์ ◂
-  assertAccountCan(auth, "account.journal.view");
-  assertAccountCan(auth, "account.doc.view");
-  assertAccountCan(auth, "account.expense.view");
+  // audit 1214 A2 (ข้อ 3 · RT1.1/RT1.2) ▸ ไม่มีสิทธิ์ = 403 (เดิมโยน ForbiddenError ใน route ⇒ 500) — แบบเดียวกับ closing-pack ◂
+  const forbidden = () => new Response("forbidden", { status: 403 });
+  if (!["account.report.view", "account.journal.view", "account.doc.view", "account.expense.view"].every((a) => accountCan(auth, a))) return forbidden();
   const url = new URL(req.url);
   const includeAttachments = url.searchParams.get("attachments") !== "0";
-  if (includeAttachments) assertAccountCan(auth, "account.document.manage");
+  if (includeAttachments && !accountCan(auth, "account.document.manage")) return forbidden();
   // audit 1214 S2-A (R2 กลาง 20) ▸ สร้างไฟล์ได้ถึง 200MB ต่อครั้ง ⇒ เพดาน 5 ครั้ง/ชม. ต่อคนต่อสมุด ◂
   const rl = await checkRateLimitDb(`acct:books-export:${systemId}:${userId ?? "?"}`, { limit: 5, windowMs: 60 * 60_000 });
   if (!rl.ok) return new Response(`ส่งออกถี่เกินไป — ลองใหม่ในอีก ${rl.retryAfterSec ?? 60} วินาที`, { status: 429, headers: { "Retry-After": String(rl.retryAfterSec ?? 60) } });
-  const { zip, summary, filename } = await buildBooksArchive({ tenantId, systemId }, { includeAttachments });
+  const { zip, summary, filename } = await buildBooksArchive({ tenantId, systemId }, { includeAttachments, showPayroll: canSeePayroll(mc(auth)) }); // audit 1214 A2 (มติข้อ 12) ◂
   // audit 1214 S2-A (R2 กลาง 20) ▸ บันทึก "ส่งออกแล้ว" ของการลบร้านเฉพาะการกดดาวน์โหลดจากหน้าความเป็นส่วนตัว (?download=1) — ไม่ใช่ทุก GET ◂
   if (url.searchParams.get("download") === "1") await logTenantDeletion(tenantId, "EXPORTED", userId ?? null, { systemId, ...summary });
   return new Response(new Uint8Array(zip), {
