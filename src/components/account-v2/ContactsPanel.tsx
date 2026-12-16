@@ -108,7 +108,13 @@ export function ContactsPanel({
   pageCount,
   total,
   emptyText,
+  canManage = true,
+  canMerge = true,
 }: {
+  /** audit 1214 A2 ▸ จัดการผู้ติดต่อได้ (account.contact.manage) — false = ดูอย่างเดียว: ไม่มีปุ่มเพิ่ม/นำเข้า/กลุ่ม/เลือกหลายรายการ ◂ */
+  canManage?: boolean;
+  /** audit 1214 A2 ▸ รวมผู้ติดต่อซ้ำได้ (account.contact.merge) — false = ซ่อนทางเข้า ◂ */
+  canMerge?: boolean;
   systemId: string;
   /** WO 3.4 — ลิงก์ + ตัวนับคู่ซ้ำที่ยังไม่จัดการ (badge ในแถบซ้าย) */
   mergeHref: string;
@@ -165,7 +171,9 @@ export function ContactsPanel({
 
   const bulkGroupHref = buildHref(pathname, searchParams, { bulkIds: [...selected].join(",") }) + "#bulk-group";
 
-  const mobileOverflowItems: RowActionItem[] = [
+  const mobileOverflowItems: RowActionItem[] = !canManage
+    ? [{ label: "พิมพ์รายงาน", icon: "report", onClick: () => window.print() }]
+    : [
     { label: "นำเข้า", href: importHref, icon: "import" },
     { label: "พิมพ์รายงาน", icon: "report", onClick: () => window.print() },
     {
@@ -176,7 +184,7 @@ export function ContactsPanel({
       href: selected.size > 0 ? bulkGroupHref : undefined,
     },
     { label: selectMode ? "เลิกเลือก" : "เลือกหลายรายการ", icon: "check", onClick: () => (selectMode ? exitSelect() : setSelectMode(true)) },
-  ];
+      ];
   const exitSelect = () => {
     setSelectMode(false);
     setSelected(new Set());
@@ -189,6 +197,7 @@ export function ContactsPanel({
         title="ผู้ติดต่อ"
         actions={
           <>
+            {canManage && (
             <button
               type="button"
               disabled={selected.size === 0}
@@ -201,15 +210,20 @@ export function ContactsPanel({
             >
               เพิ่มเข้ากลุ่ม
             </button>
+            )}
+            {canManage && (
             <Link href={importHref} className="btn-sm hidden items-center gap-1.5 md:inline-flex">
               <AccountIcon name="import" className="h-4 w-4" /> นำเข้า
             </Link>
+            )}
             <button type="button" className="btn-sm hidden items-center gap-1.5 md:inline-flex" onClick={() => window.print()} data-testid="btn-print-report">
               <AccountIcon name="report" className="h-4 w-4" /> พิมพ์รายงาน
             </button>
+            {canManage && (
             <a href={createContactHref} className="btn btn-primary" data-testid="contacts-create-btn">
               + เพิ่มผู้ติดต่อ
             </a>
+            )}
             {/* มือถือ: เหลือแค่ปุ่มดำ + เมนู "⋯" รวม นำเข้า/พิมพ์รายงาน/เพิ่มเข้ากลุ่ม (เหมือน WO 1.1 mobile overflow) */}
             <span className="md:hidden">
               <RowActions items={mobileOverflowItems} label="เพิ่มเติม" testId="contacts-mobile-overflow" />
@@ -232,23 +246,28 @@ export function ContactsPanel({
           <div>
             <div className="mb-1 flex items-center justify-between px-2">
               <h2 className="text-sm font-semibold">กลุ่มกำหนดเอง</h2>
+              {canManage && (
               <a href={newGroupHref} className="text-xs font-medium" style={{ color: "var(--color-accent)" }}>
                 + เพิ่ม
               </a>
+              )}
             </div>
             {sidebarCustom.length === 0 ? (
               <p className="px-2 text-xs text-[color:var(--color-muted)]">ยังไม่มีกลุ่ม</p>
             ) : (
               <GroupNav items={sidebarCustom} />
             )}
+            {canManage && (
             <a href={popularVendorsHref} className="mt-1 block px-2 text-xs font-medium" style={{ color: "var(--color-accent)" }} data-testid="btn-popular-vendors">
               + เพิ่มผู้ติดต่อยอดนิยม
             </a>
+            )}
           </div>
           <div>
             <h2 className="mb-1 px-2 text-sm font-semibold">ที่มา</h2>
             <GroupNav items={sidebarSource} />
             {/* WO 3.4 — ทางเข้าหน้า "รวมผู้ติดต่อซ้ำ" (§7.3) + ตัวนับคู่ที่ยังไม่จัดการ */}
+            {canMerge && (
             <Link
               href={mergeHref}
               data-testid="link-contact-merge"
@@ -266,6 +285,7 @@ export function ContactsPanel({
                 </span>
               )}
             </Link>
+            )}
           </div>
         </aside>
 
@@ -332,7 +352,7 @@ export function ContactsPanel({
           </form>
 
           {rows.length === 0 ? (
-            <EmptyState text={emptyText} action={{ href: createContactHref, label: "+ เพิ่มผู้ติดต่อ" }} />
+            <EmptyState text={emptyText} action={canManage ? { href: createContactHref, label: "+ เพิ่มผู้ติดต่อ" } : undefined} />
           ) : (
             <div className="flex flex-col">
               {/* เดสก์ท็อป: ตารางจริง */}
@@ -341,7 +361,7 @@ export function ContactsPanel({
                   <thead>
                     <tr>
                       <th className="w-10 border-b px-3 py-3">
-                        <input type="checkbox" aria-label="เลือกทั้งหมด" className="h-4 w-4" checked={allChecked} onChange={toggleAll} />
+                        {canManage && <input type="checkbox" aria-label="เลือกทั้งหมด" className="h-4 w-4" checked={allChecked} onChange={toggleAll} />}
                       </th>
                       {TABLE_HEADERS.map((h) => (
                         <th key={h.label} className="border-b px-3 pb-3 pt-3 text-left text-xs font-medium text-[color:var(--color-muted)]">
@@ -361,7 +381,7 @@ export function ContactsPanel({
                         className="cursor-pointer"
                       >
                         <td className="border-b px-3 py-3" style={{ borderColor: "var(--color-line)" }}>
-                          <input type="checkbox" aria-label="เลือกแถวนี้" className="h-4 w-4" checked={selected.has(r.id)} onChange={() => toggleOne(r.id)} />
+                          {canManage && <input type="checkbox" aria-label="เลือกแถวนี้" className="h-4 w-4" checked={selected.has(r.id)} onChange={() => toggleOne(r.id)} />}
                         </td>
                         {r.cells.map((cell, i) => (
                           <td key={i} className="border-b px-3 py-3 text-sm" style={{ borderColor: "var(--color-line)" }}>
@@ -459,7 +479,7 @@ export function ContactsPanel({
         </div>
       )}
       {/* FAB มือถือ */}
-      {!selectMode && (
+      {!selectMode && canManage && (
       <a
         href={createContactHref}
         aria-label="เพิ่มผู้ติดต่อ"

@@ -17,9 +17,9 @@ A key carries a list of scopes. Scopes are the same permission keys the human ro
 
 | Bundle | What it can do | Scopes |
 | --- | --- | --- |
-| `read-only` | Read documents, journals, tax and financial reports. No writes at all. | `account.doc.view` `account.expense.view` `account.report.view` `account.journal.view` `account.tax.view` |
-| `issue-and-collect` | Everything in read-only plus creating/issuing documents, recording payments, managing contacts and products. | `account.doc.view` `account.expense.view` `account.report.view` `account.journal.view` `account.tax.view` `account.doc.create` `account.doc.issue` `account.expense.create` `account.expense.issue` `account.doc.public_link` `account.payment.record` `account.contact.manage` `account.product.manage` `account.document.manage` |
-| `accountant` | Everything in issue-and-collect plus journal adjustments, period close, chart of accounts, assets, cheques, bank accounts and reconciliation. | `account.doc.view` `account.expense.view` `account.report.view` `account.journal.view` `account.tax.view` `account.doc.create` `account.doc.issue` `account.expense.create` `account.expense.issue` `account.doc.public_link` `account.payment.record` `account.contact.manage` `account.product.manage` `account.document.manage` `account.journal.adjust` `account.period.close` `account.chart.manage` `account.mapping.manage` `account.wht.manage` `account.asset.manage` `account.asset.register` `account.asset.dispose` `account.cheque.manage` `account.cheque.deposit` `account.cheque.clear` `account.cheque.bounce` `account.finance.manage` `account.reconcile` |
+| `read-only` | Read documents, journals, tax and financial reports. No writes at all. | `account.doc.view` `account.expense.view` `account.contact.view` `account.product.view` `account.report.view` `account.journal.view` `account.tax.view` |
+| `issue-and-collect` | Everything in read-only plus creating/issuing documents, recording payments, managing contacts and products. | `account.doc.view` `account.expense.view` `account.contact.view` `account.product.view` `account.report.view` `account.journal.view` `account.tax.view` `account.doc.create` `account.doc.issue` `account.expense.create` `account.expense.issue` `account.doc.public_link` `account.payment.record` `account.contact.manage` `account.product.manage` `account.document.manage` |
+| `accountant` | Everything in issue-and-collect plus journal adjustments, period close, chart of accounts, assets, cheques, bank accounts and reconciliation. | `account.doc.view` `account.expense.view` `account.contact.view` `account.product.view` `account.report.view` `account.journal.view` `account.tax.view` `account.doc.create` `account.doc.issue` `account.expense.create` `account.expense.issue` `account.doc.public_link` `account.payment.record` `account.contact.manage` `account.product.manage` `account.document.manage` `account.journal.adjust` `account.period.close` `account.chart.manage` `account.mapping.manage` `account.wht.manage` `account.asset.manage` `account.asset.register` `account.asset.dispose` `account.cheque.manage` `account.cheque.deposit` `account.cheque.clear` `account.cheque.bounce` `account.finance.manage` `account.reconcile` |
 | `danger` | Irreversible operations: voiding documents and payments, reopening periods, un-marking WHT, merging contacts, writing assets off, approving documents. | `account.doc.void` `account.doc.approve` `account.expense.approve` `account.payment.void` `account.period.reopen` `account.wht.unmark` `account.contact.merge` `account.cheque.void` `account.asset.writeoff` |
 | `settings` | Change accounting settings, approval ceilings and import data into the books. | `account.settings.manage` `account.import` |
 
@@ -323,7 +323,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/account/branches" \
 
 #### `categories.list`
 
-**GET /categories** - Product/document categories of this accounting book. · scope: `account.doc.view` · read
+**GET /categories** - Product/document categories of this accounting book. · scope: `account.product.view` · read
 
 | Query | Type | Required | Rules |
 | --- | --- | --- | --- |
@@ -411,7 +411,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/account/collections/due" \
 
 #### `contact-groups.list`
 
-**GET /contact-groups** - Custom contact groups of this accounting book, with member counts. · scope: `account.doc.view` · read
+**GET /contact-groups** - Custom contact groups of this accounting book, with member counts. · scope: `account.contact.view` · read
 
 No query parameters.
 
@@ -422,7 +422,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/account/contact-groups" \
 
 #### `contacts.documents`
 
-**GET /contacts/{id}/documents** - Documents of one contact, any type, newest first. · scope: `account.doc.view` · read
+**GET /contacts/{id}/documents** - Documents of one contact, any type, newest first. · scope: `account.contact.view` · read
 
 Path parameters: `id` (required).
 
@@ -452,7 +452,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/account/contacts/123/link-suggestion
 
 #### `contacts.get`
 
-**GET /contacts/{id}** - One contact profile: header, info, KPI, latest documents, custom groups and links to member/CRM/chat. · scope: `account.doc.view` · read · AI tool: `account_get_contact`
+**GET /contacts/{id}** - One contact profile: header, info, KPI, latest documents, custom groups and links to member/CRM/chat. · scope: `account.contact.view` · read · AI tool: `account_get_contact`
 
 Path parameters: `id` (required).
 
@@ -489,7 +489,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/account/contacts/merge-candidates" \
 
 #### `contacts.list`
 
-**GET /contacts** - List contacts (customers and vendors) with the sidebar filters, search and paging. · scope: `account.doc.view` · read · AI tool: `account_search_contacts`
+**GET /contacts** - List contacts (customers and vendors) with the sidebar filters, search and paging. · scope: `account.contact.view` · read · AI tool: `account_search_contacts`
 
 | Query | Type | Required | Rules |
 | --- | --- | --- | --- |
@@ -1414,7 +1414,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/account/print/templates" \
 
 #### `products.bundle`
 
-**GET /products/{id}/bundle** - Recipe of one bundle product: its components and quantities. · scope: `account.doc.view` · read · AI tool: `account_product_bundle`
+**GET /products/{id}/bundle** - Recipe of one bundle product: its components and quantities. · scope: `account.product.view` · read · AI tool: `account_product_bundle`
 
 Path parameters: `id` (required).
 
@@ -1427,7 +1427,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/account/products/123/bundle" \
 
 #### `products.movements`
 
-**GET /products/{id}/movements** - Stock movements (issue/return) of one product, newest first. · scope: `account.doc.view` · read · AI tool: `account_product_movements`
+**GET /products/{id}/movements** - Stock movements (issue/return) of one product, newest first. · scope: `account.product.view` · read · AI tool: `account_product_movements`
 
 Path parameters: `id` (required).
 
@@ -1442,7 +1442,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/account/products/123/movements" \
 
 #### `products.opening-lots`
 
-**GET /products/{id}/opening-lots** - Opening balance lots of one product (quantity and unit cost per lot). · scope: `account.doc.view` · read · AI tool: `account_opening_stock`
+**GET /products/{id}/opening-lots** - Opening balance lots of one product (quantity and unit cost per lot). · scope: `account.product.view` · read · AI tool: `account_opening_stock`
 
 Path parameters: `id` (required).
 
@@ -1455,7 +1455,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/account/products/123/opening-lots" \
 
 #### `products.get`
 
-**GET /products/{id}** - One product/service/bundle in full: accounts, bundle recipe, opening lots and inventory link. · scope: `account.doc.view` · read · AI tool: `account_get_product`
+**GET /products/{id}** - One product/service/bundle in full: accounts, bundle recipe, opening lots and inventory link. · scope: `account.product.view` · read · AI tool: `account_get_product`
 
 Path parameters: `id` (required).
 
@@ -1468,7 +1468,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/account/products/123" \
 
 #### `products.list`
 
-**GET /products** - List goods, services and bundles with type/sub-tab filters, search, category and paging. · scope: `account.doc.view` · read · AI tool: `account_search_products`
+**GET /products** - List goods, services and bundles with type/sub-tab filters, search, category and paging. · scope: `account.product.view` · read · AI tool: `account_search_products`
 
 | Query | Type | Required | Rules |
 | --- | --- | --- | --- |
@@ -2070,7 +2070,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/account/tax/vat-threshold" \
 
 #### `units.list`
 
-**GET /units** - Units of measure for products and services. · scope: `account.doc.view` · read
+**GET /units** - Units of measure for products and services. · scope: `account.product.view` · read
 
 | Query | Type | Required | Rules |
 | --- | --- | --- | --- |
@@ -2083,7 +2083,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/account/units" \
 
 #### `warehouses.list`
 
-**GET /warehouses** - Warehouses (stock locations) of this shop, when the inventory module is enabled. · scope: `account.doc.view` · read
+**GET /warehouses** - Warehouses (stock locations) of this shop, when the inventory module is enabled. · scope: `account.product.view` · read
 
 No query parameters.
 
@@ -6254,11 +6254,11 @@ Read tools run straight away. Write and danger tools never run by themselves: th
 | `account_fx_settings` | `account_advanced` | `fx.settings` | read | `account.report.view` |
 | `account_get_asset` | `account_ledger` | `assets.get` | read | `account.asset.manage` |
 | `account_get_cheque` | `account_money` | `cheques.get` | read | `account.cheque.manage` |
-| `account_get_contact` | `account` | `contacts.get` | read | `account.doc.view` |
+| `account_get_contact` | `account` | `contacts.get` | read | `account.contact.view` |
 | `account_get_document` | `account` | `documents.get` | read | `account.doc.view` |
 | `account_get_finance_account` | `account_money` | `finance-accounts.get` | read | `account.finance.manage` |
 | `account_get_journal` | `account_ledger` | `journal.get` | read | `account.journal.view` |
-| `account_get_product` | `account_stock` | `products.get` | read | `account.doc.view` |
+| `account_get_product` | `account_stock` | `products.get` | read | `account.product.view` |
 | `account_get_wht_cert` | `account_wht` | `wht.cert` | read | `account.tax.view` |
 | `account_goods_receipt_to_purchase` | `account_approvals` | `goods-receipts.to-purchase` | write | `account.expense.create` |
 | `account_goods_report` | `account_stock` | `stock.goods-report` | read | `account.report.view` |
@@ -6297,7 +6297,7 @@ Read tools run straight away. Write and danger tools never run by themselves: th
 | `account_merge_contacts` | `account_records` | `contacts.merge` | danger | `account.contact.merge` |
 | `account_month_close_prepare` | `account_close` | `month-close.prepare` | read | `account.period.close` |
 | `account_month_close_status` | `account_close` | `month-close.status` | read | `account.period.close` |
-| `account_opening_stock` | `account_stock` | `products.opening-lots` | read | `account.doc.view` |
+| `account_opening_stock` | `account_stock` | `products.opening-lots` | read | `account.product.view` |
 | `account_parked_vat` | `account_vat` | `reports.parked-vat` | read | `account.tax.view` |
 | `account_parse_quick_create` | `account_documents` | `documents.parse` | read | `account.doc.view` |
 | `account_pause_recurring` | `account_records` | `recurring.set-active` | write | `account.doc.create` |
@@ -6324,8 +6324,8 @@ Read tools run straight away. Write and danger tools never run by themselves: th
 | `account_preview_marketplace_file` | `account_marketplace` | `marketplace.preview` | read | `account.import` |
 | `account_preview_payment_file` | `account_payments` | `payment-files.preview` | read | `account.payment.record` |
 | `account_print_templates` | `account_advanced` | `print.templates` | read | `account.doc.view` |
-| `account_product_bundle` | `account_stock` | `products.bundle` | read | `account.doc.view` |
-| `account_product_movements` | `account_stock` | `products.movements` | read | `account.doc.view` |
+| `account_product_bundle` | `account_stock` | `products.bundle` | read | `account.product.view` |
+| `account_product_movements` | `account_stock` | `products.movements` | read | `account.product.view` |
 | `account_purchase_tax_report` | `account_vat` | `reports.purchase-tax` | read | `account.tax.view` |
 | `account_read_bill_image` | `account_daily` | `inbox.read` | write | `account.document.manage` |
 | `account_receive_tax_invoice` | `account_documents` | `documents.receive` | write | `account.payment.record` |
@@ -6357,8 +6357,8 @@ Read tools run straight away. Write and danger tools never run by themselves: th
 | `account_run_depreciation` | `account_ledger` | `assets.depreciation-run` | write | `account.asset.manage` |
 | `account_run_recurring_now` | `account_records` | `recurring.run` | write | `account.doc.create` |
 | `account_sales_draft` | `account_daily` | `assistant.sales-draft` | read | `account.doc.view` |
-| `account_search_contacts` | `account` | `contacts.list` | read | `account.doc.view` |
-| `account_search_products` | `account` | `products.list` | read | `account.doc.view` |
+| `account_search_contacts` | `account` | `contacts.list` | read | `account.contact.view` |
+| `account_search_products` | `account` | `products.list` | read | `account.product.view` |
 | `account_send_document` | `account_sending` | `documents.send` | write | `account.doc.create` |
 | `account_set_asset_tax_class` | `account_ledger` | `assets.set-tax-class` | write | `account.asset.manage` |
 | `account_set_assistant_limits` | `account_settings` | `settings.assistant-limits.update` | write | `account.settings.manage` |

@@ -78,7 +78,10 @@ export async function ContactsPage({
   searchParams,
   sides,
   crmViewer,
+  perms,
 }: {
+  /** audit 1214 A2 ▸ สิทธิ์ของผู้ดู: จัดการ (เพิ่ม/แก้/กลุ่ม/ปิดใช้งาน) · รวมซ้ำ · สร้างเอกสารฝั่งรายรับ/รายจ่าย — ไม่ส่ง = ได้ทั้งหมด (ทางเดิม) ◂ */
+  perms?: { manage: boolean; merge: boolean; createRevenue: boolean; createExpense: boolean };
   tenantId: string;
   systemId: string;
   /** C5.4 (L1-M3): ผู้ดูในสายตาของ CRM (ป้าย "CRM" ตามสิทธิ์) */
@@ -91,6 +94,7 @@ export async function ContactsPage({
   const base = `/app/sys/${id}/account`;
   const pathname = `${base}/contacts`;
   const ctx = { tenantId, systemId };
+  const can = perms ?? { manage: true, merge: true, createRevenue: true, createExpense: true };
 
   const [sidebar, mergeCount] = await Promise.all([loadContactsSidebar(ctx, undefined, crmViewer), countOpenMergeCandidates(ctx)]);
   const group = (searchParams.group as ContactGroupKey | undefined) ?? "all";
@@ -104,7 +108,7 @@ export async function ContactsPage({
   );
 
   // ── WO 3.3: ข้อมูลที่ modal §7.2 ต้องใช้ (โหลดเฉพาะตอนเปิด modal — หน้ารายการปกติไม่เสีย query เพิ่ม) ──
-  const modalOpen = searchParams.new === "1" || !!searchParams.edit;
+  const modalOpen = can.manage && (searchParams.new === "1" || !!searchParams.edit); // audit 1214 A2 ▸ ดูอย่างเดียว = ไม่เปิดฟอร์ม ◂
   const editingContact = searchParams.edit ? await getContact(tenantId, systemId, searchParams.edit) : null;
   const [modalNextCode, modalOwners, editingGroupIds, accMode] = modalOpen
     ? await Promise.all([
@@ -170,24 +174,33 @@ export async function ContactsPage({
     ),
   ];
 
+  // audit 1214 A2 ▸ เมนูแถวตามสิทธิ์: สร้างเอกสาร = สิทธิ์สร้างฝั่งนั้น · แก้/กลุ่ม/ปิดใช้งาน = จัดการผู้ติดต่อ (ด่านจริงอยู่ที่หน้า/action) ◂
   const rowActionsFor = (r: ContactRow): RowActionItem[] => [
-    { label: "สร้างใบเสนอราคา", href: `${editorNewPath(base, "QUOTATION")}?contactId=${r.id}`, icon: "doc" },
-    { label: "สร้างใบแจ้งหนี้", href: `${editorNewPath(base, "INVOICE")}?contactId=${r.id}`, icon: "file" },
-    { label: "สร้างใบเสร็จรับเงิน", href: `${editorNewPath(base, "RECEIPT")}?contactId=${r.id}`, icon: "check" },
-    { label: "บันทึกค่าใช้จ่าย", href: `${editorNewPath(base, "EXPENSE")}?contactId=${r.id}`, icon: "upload" },
-    { label: "ดูประวัติการซื้อขาย", href: `${pathname}/${r.id}`, icon: "clock", sepBefore: true },
-    { label: "แก้ไขข้อมูล", href: `${pathname}?edit=${r.id}`, icon: "edit" },
-    { label: "เพิ่มเข้ากลุ่ม", href: `${pathname}?bulkIds=${r.id}#bulk-group`, icon: "tag" },
-    {
-      label: "ปิดใช้งาน",
-      danger: true,
-      icon: "x",
-      sepBefore: true,
-      submit: { action: archiveContactFormAction, fields: { systemId, id: r.id } },
-    },
+    ...(can.createRevenue
+      ? [
+          { label: "สร้างใบเสนอราคา", href: `${editorNewPath(base, "QUOTATION")}?contactId=${r.id}`, icon: "doc" },
+          { label: "สร้างใบแจ้งหนี้", href: `${editorNewPath(base, "INVOICE")}?contactId=${r.id}`, icon: "file" },
+          { label: "สร้างใบเสร็จรับเงิน", href: `${editorNewPath(base, "RECEIPT")}?contactId=${r.id}`, icon: "check" },
+        ]
+      : []),
+    ...(can.createExpense ? [{ label: "บันทึกค่าใช้จ่าย", href: `${editorNewPath(base, "EXPENSE")}?contactId=${r.id}`, icon: "upload" }] : []),
+    { label: "ดูประวัติการซื้อขาย", href: `${pathname}/${r.id}`, icon: "clock", sepBefore: can.createRevenue || can.createExpense },
+    ...(can.manage
+      ? [
+          { label: "แก้ไขข้อมูล", href: `${pathname}?edit=${r.id}`, icon: "edit" },
+          { label: "เพิ่มเข้ากลุ่ม", href: `${pathname}?bulkIds=${r.id}#bulk-group`, icon: "tag" },
+          {
+            label: "ปิดใช้งาน",
+            danger: true,
+            icon: "x",
+            sepBefore: true,
+            submit: { action: archiveContactFormAction, fields: { systemId, id: r.id } },
+          },
+        ]
+      : []),
   ];
 
-  const bulkIds = (searchParams.bulkIds ?? "").split(",").map((s) => s.trim()).filter(Boolean);
+  const bulkIds = can.manage ? (searchParams.bulkIds ?? "").split(",").map((s) => s.trim()).filter(Boolean) : [];
   const spCurrent = { q: searchParams.q, legalType: searchParams.legalType };
 
   const std: ContactsPanelGroupItem[] = [
@@ -277,7 +290,9 @@ export async function ContactsPage({
         pageSize={result.pageSize}
         pageCount={result.pageCount}
         total={result.total}
-        emptyText="ไม่พบผู้ติดต่อ — ลองค้นหาด้วยคำอื่น หรือเพิ่มผู้ติดต่อใหม่"
+        emptyText={can.manage ? "ไม่พบผู้ติดต่อ — ลองค้นหาด้วยคำอื่น หรือเพิ่มผู้ติดต่อใหม่" : "ไม่พบผู้ติดต่อ — ลองค้นหาด้วยคำอื่น"}
+        canManage={can.manage}
+        canMerge={can.merge}
       />
 
       {/* modal เพิ่ม/แก้ไขผู้ติดต่อ §7.2 (ภาพ g5) — เปิดจาก "+ เพิ่มผู้ติดต่อ" (?new=1) หรือ "แก้ไขข้อมูล" (?edit=<id>) */}
@@ -324,6 +339,8 @@ export async function ContactsPage({
       )}
 
       {/* + เพิ่มกลุ่มใหม่ */}
+      {can.manage && (
+      <>
       <HashSection hash="new-group">
         <div className="card flex flex-col gap-3">
           <h2 className="text-sm font-medium">เพิ่มกลุ่มกำหนดเอง</h2>
@@ -361,6 +378,8 @@ export async function ContactsPage({
           </form>
         </div>
       </HashSection>
+      </>
+      )}
     </div>
   );
 }

@@ -178,8 +178,9 @@ try {
       ["account.doc.void", "account.payment.void", "account.period.reopen", "account.wht.unmark", "account.contact.merge", "account.cheque.void", "account.asset.writeoff", "account.doc.approve"].every((s) => dg.scopes.includes(s)),
       "ครบ", dg.scopes.join(","));
     // ORACLE-EDIT (audit 1214 รอบ 2 · A): ชุดอ่านอย่างเดียวครอบทั้งสองฝั่งเหมือนเดิม ⇒ + account.expense.view
-    chk("AK-7.6", "read-only = doc.view expense.view report.view journal.view tax.view",
-      JSON.stringify([...ro.scopes].sort()) === JSON.stringify(["account.doc.view", "account.expense.view", "account.journal.view", "account.report.view", "account.tax.view"]), "5 ตัว", ro.scopes.join(","));
+    // ORACLE-EDIT (audit 1214 A2): อ่านผู้ติดต่อ/สินค้าแยกคีย์จาก doc.view ⇒ ชุดอ่านอย่างเดียว + account.contact.view + account.product.view (ยังอ่านได้เท่าเดิม)
+    chk("AK-7.6", "read-only = doc.view expense.view contact.view product.view report.view journal.view tax.view",
+      JSON.stringify([...ro.scopes].sort()) === JSON.stringify(["account.contact.view", "account.doc.view", "account.expense.view", "account.journal.view", "account.product.view", "account.report.view", "account.tax.view"]), "7 ตัว", ro.scopes.join(","));
     chk("AK-7.7", "DEFAULT_BUNDLE_ID = issue-and-collect · DEFAULT_KEY_TTL_DAYS = 365",
       scopesMod.DEFAULT_BUNDLE_ID === "issue-and-collect" && scopesMod.DEFAULT_KEY_TTL_DAYS === 365, "ตรง", `${scopesMod.DEFAULT_BUNDLE_ID}/${scopesMod.DEFAULT_KEY_TTL_DAYS}`);
     const expanded = scopesMod.expandBundles(["read-only", "danger", "read-only"]) as string[];

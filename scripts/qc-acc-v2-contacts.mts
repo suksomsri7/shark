@@ -258,8 +258,9 @@ const NAV_BASE = "/app/sys/x/account";
 const contactsGroup = nav.ACCOUNT_NAV(NAV_BASE, true).find((g) => g.key === "contacts");
 const ovItem = contactsGroup?.items.find((i) => i.testId === "CONTACTS_OVERVIEW");
 assert("P13.1 CONTACTS_OVERVIEW status=ready href ถูกต้อง", ovItem?.status === "ready" && ovItem?.href === `${NAV_BASE}/contacts/overview`, JSON.stringify(ovItem));
-eq("P13.2 guard.ts มี contacts/overview/page.tsx", guard.ACCOUNT_PAGE_PERMISSIONS["contacts/overview/page.tsx"], "account.contact.manage");
-eq("P13.3 guard.ts มี contacts/[contactId]/page.tsx", guard.ACCOUNT_PAGE_PERMISSIONS["contacts/[contactId]/page.tsx"], "account.contact.manage");
+// ORACLE-EDIT (audit 1214 A2 · H-09b): หน้าอ่านของผู้ติดต่อเปิดด้วยสิทธิ์ "ดู" (account.contact.view · manage/merge ⇒ view) — ปุ่มแก้ตามสิทธิ์จัดการ
+eq("P13.2 guard.ts มี contacts/overview/page.tsx", guard.ACCOUNT_PAGE_PERMISSIONS["contacts/overview/page.tsx"], "account.contact.view");
+eq("P13.3 guard.ts มี contacts/[contactId]/page.tsx", guard.ACCOUNT_PAGE_PERMISSIONS["contacts/[contactId]/page.tsx"], "account.contact.view");
 
 console.log(`\n===== QC WO 3.2 สรุป =====`);
 console.log(`ผ่าน ${passed} · ตก ${findings.length}`);

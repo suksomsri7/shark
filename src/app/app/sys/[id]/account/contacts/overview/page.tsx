@@ -4,6 +4,6 @@ import { ContactsOverviewPage } from "@/lib/modules/account/contacts-overview-ui
 
 export default async function Page({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const { tenantId, systemId } = await loadAccountSystem(id, { can: "account.contact.manage" });
+  const { tenantId, systemId } = await loadAccountSystem(id, { can: "account.contact.view" });
   return <ContactsOverviewPage tenantId={tenantId} systemId={systemId} id={id} />;
 }

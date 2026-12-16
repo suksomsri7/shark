@@ -3,6 +3,7 @@
 // modal เปิดด้วย query: ?new=1 (เพิ่ม) · ?edit=<id> (แก้ไข) · &mtab=basic|advanced · &atab=info|price|accounting|opening|links
 import Link from "next/link";
 import { requireAccountPage } from "@/lib/modules/account/guard";
+import { accountCan } from "@/lib/modules/account/access";
 import {
   listProductsPaged,
   trackedProductCards,
@@ -44,7 +45,9 @@ export default async function ProductsPage({
 }) {
   const { id } = await params;
   const sp = await searchParams;
-  const { tenantId, systemId } = await requireAccountPage(id, "account.product.manage");
+  // audit 1214 A2 ▸ ดูอย่างเดียว (product.view) เปิดได้ · เพิ่ม/แก้/ปิดใช้งาน/เบิก/ปรับต้นทุน = product.manage (ด่านจริงอยู่ที่ action/หน้าฟอร์ม) ◂
+  const { tenantId, systemId, auth } = await requireAccountPage(id, "account.product.view");
+  const canManage = accountCan(auth, "account.product.manage");
   const base = `/app/sys/${id}/account`;
   const pathname = `${base}/products`;
 
@@ -70,7 +73,7 @@ export default async function ProductsPage({
 
   // ── modal (§8.2 · g8) ──
   const editId = one("edit") ?? "";
-  const wantModal = one("new") === "1" || !!editId;
+  const wantModal = (canManage && one("new") === "1") || !!editId;
   const modalData = editId ? await productModalData(tenantId, systemId, editId) : null;
   const [units, incomeAccounts, expenseAccounts, warehouses, nextCode, pickPage] = wantModal
     ? await Promise.all([
@@ -126,7 +129,7 @@ export default async function ProductsPage({
         )}
       </span>
     );
-    const rowActions: RowActionItem[] = [
+    const rowActions: RowActionItem[] = !canManage ? [{ label: "ดูข้อมูลสินค้า", href: editHref, icon: "eye" }] : [
       { label: "แก้ไขสินค้า", href: editHref, icon: "edit" },
       // G17: สินค้าที่ปิดใช้งาน (archived) ไม่มีงานคลัง — เหลือแก้ไข/เปิดใช้งาน
       ...(p.type === "GOODS" && !p.archivedAt
@@ -196,6 +199,7 @@ export default async function ProductsPage({
         trackedHref={`${base}/products?type=goods`}
         inventoryHref={invHome}
         importHref={`${base}/import/products`}
+        canManage={canManage}
         createHref={buildHref(pathname, sp, { new: "1", edit: undefined, mtab: "basic" })}
         categories={result.categories}
         activeCategory={category || undefined}
@@ -208,8 +212,8 @@ export default async function ProductsPage({
         stockValueText={type === "GOODS" ? `฿${baht(result.stockValue)}` : null}
         emptyText={
           q
-            ? `ไม่พบสินค้าที่ตรงกับ “${q}” — ลองคำอื่น หรือเพิ่มสินค้าใหม่`
-            : "ยังไม่มีรายการในหมวดนี้ — กด “+ เพิ่มสินค้า” เพื่อเริ่ม"
+            ? `ไม่พบสินค้าที่ตรงกับ “${q}” — ลองคำอื่น${canManage ? " หรือเพิ่มสินค้าใหม่" : ""}`
+            : canManage ? "ยังไม่มีรายการในหมวดนี้ — กด “+ เพิ่มสินค้า” เพื่อเริ่ม" : "ยังไม่มีรายการในหมวดนี้"
         }
         errorText={one("err")}
       />
@@ -287,6 +291,7 @@ export default async function ProductsPage({
           hasInventorySystem={!!invSystemId}
           vatOptions={(legal?.vatOptions ?? []).map((o) => o.value)}
           defaultVatBp={legal?.defaultVatBp ?? 0}
+          readOnly={!canManage}
         />
       )}
     </>

@@ -1,6 +1,6 @@
 // ops/products-read.ts — READ ของสินค้า/บริการ/หน่วย/กลุ่มจัดประเภท/คลัง (WO B2)
 //
-// ทุก op ที่นี่ `kind: "read"` · action `account.doc.view` — ห้ามแตะ prisma ตรง ๆ (fitness F5)
+// ทุก op ที่นี่ `kind: "read"` · action `account.product.view` (audit 1214 A2 · เดิม doc.view) — รายการ/หน่วย/หมวด/คลัง รับผู้สร้างเอกสารด้วย (altActions) — ห้ามแตะ prisma ตรง ๆ (fitness F5)
 // ทุกก้อนผ่าน `../serialize-master.ts` เสมอ
 //
 // เรื่องที่พลาดง่ายและถูกดักไว้ตรงนี้:
@@ -72,7 +72,8 @@ const productsList = defineOp({
   method: "GET",
   path: "/products",
   kind: "read",
-  action: "account.doc.view",
+  action: "account.product.view", // audit 1214 A2 ▸ เดิม account.doc.view — ตามหน้าจอ (ดูผู้ติดต่อ/สินค้า) ◂
+  altActions: ["account.doc.create", "account.expense.create"], // audit 1214 A2 ▸ ผู้สร้างเอกสารค้น/เลือกสินค้าได้ (เท่าตัวเลือกในฟอร์ม) ◂
   paged: true,
   summary: "List goods, services and bundles with type/sub-tab filters, search, category and paging.",
   label: "รายการสินค้า/บริการ",
@@ -128,7 +129,7 @@ const productsGet = defineOp({
   method: "GET",
   path: "/products/{id}",
   kind: "read",
-  action: "account.doc.view",
+  action: "account.product.view", // audit 1214 A2 ▸ เดิม account.doc.view — ตามหน้าจอ (ดูผู้ติดต่อ/สินค้า) ◂
   summary: "One product/service/bundle in full: accounts, bundle recipe, opening lots and inventory link.",
   label: "รายละเอียดสินค้า",
   input: noQuery,
@@ -156,7 +157,7 @@ const productsMovements = defineOp({
   method: "GET",
   path: "/products/{id}/movements",
   kind: "read",
-  action: "account.doc.view",
+  action: "account.product.view", // audit 1214 A2 ▸ เดิม account.doc.view — ตามหน้าจอ (ดูผู้ติดต่อ/สินค้า) ◂
   summary: "Stock movements (issue/return) of one product, newest first.",
   label: "ประวัติการเคลื่อนไหวของสินค้า",
   input: movementsInput,
@@ -173,7 +174,7 @@ const productsBundle = defineOp({
   method: "GET",
   path: "/products/{id}/bundle",
   kind: "read",
-  action: "account.doc.view",
+  action: "account.product.view", // audit 1214 A2 ▸ เดิม account.doc.view — ตามหน้าจอ (ดูผู้ติดต่อ/สินค้า) ◂
   summary: "Recipe of one bundle product: its components and quantities.",
   label: "สูตรรายการจัดชุด",
   input: noQuery,
@@ -190,7 +191,7 @@ const productsOpeningLots = defineOp({
   method: "GET",
   path: "/products/{id}/opening-lots",
   kind: "read",
-  action: "account.doc.view",
+  action: "account.product.view", // audit 1214 A2 ▸ เดิม account.doc.view — ตามหน้าจอ (ดูผู้ติดต่อ/สินค้า) ◂
   summary: "Opening balance lots of one product (quantity and unit cost per lot).",
   label: "ยอดยกมาของสินค้า",
   input: noQuery,
@@ -208,7 +209,8 @@ const unitsList = defineOp({
   method: "GET",
   path: "/units",
   kind: "read",
-  action: "account.doc.view",
+  action: "account.product.view", // audit 1214 A2 ▸ เดิม account.doc.view — ตามหน้าจอ (ดูผู้ติดต่อ/สินค้า) ◂
+  altActions: ["account.doc.create", "account.expense.create"], // audit 1214 A2 ▸ ผู้สร้างเอกสารค้น/เลือกสินค้าได้ (เท่าตัวเลือกในฟอร์ม) ◂
   summary: "Units of measure for products and services.",
   label: "หน่วยนับ",
   input: unitsListInput,
@@ -226,7 +228,8 @@ const categoriesList = defineOp({
   method: "GET",
   path: "/categories",
   kind: "read",
-  action: "account.doc.view",
+  action: "account.product.view", // audit 1214 A2 ▸ เดิม account.doc.view — ตามหน้าจอ (ดูผู้ติดต่อ/สินค้า) ◂
+  altActions: ["account.doc.create", "account.expense.create"], // audit 1214 A2 ▸ ผู้สร้างเอกสารค้น/เลือกสินค้าได้ (เท่าตัวเลือกในฟอร์ม) ◂
   summary: "Product/document categories of this accounting book.",
   label: "หมวดหมู่",
   input: categoriesListInput,
@@ -242,7 +245,8 @@ const warehousesList = defineOp({
   method: "GET",
   path: "/warehouses",
   kind: "read",
-  action: "account.doc.view",
+  action: "account.product.view", // audit 1214 A2 ▸ เดิม account.doc.view — ตามหน้าจอ (ดูผู้ติดต่อ/สินค้า) ◂
+  altActions: ["account.doc.create", "account.expense.create"], // audit 1214 A2 ▸ ผู้สร้างเอกสารค้น/เลือกสินค้าได้ (เท่าตัวเลือกในฟอร์ม) ◂
   summary: "Warehouses (stock locations) of this shop, when the inventory module is enabled.",
   label: "คลังสินค้า",
   input: noQuery,

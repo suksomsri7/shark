@@ -6,6 +6,7 @@ import { assertCan, evaluate, type MembershipCtx } from "@/lib/core/rbac";
 import { ACCOUNT_FORBIDDEN_DIGEST } from "./forbidden-shared";
 import { likeStartsWith } from "@/lib/core/ci-equals"; // CRM C5.5-fix8 ▸ คำค้นไม่มี wildcard รั่ว ◂
 import { docSideAction, EXPENSE_VIEW, viewableDocTypes } from "./doc-side";
+import { IMPLIES } from "./implies";
 
 type ActiveAuth = { user: { id: string }; active: Membership & { tenant: Tenant } };
 
@@ -29,18 +30,8 @@ export function mc(auth: ActiveAuth): MembershipCtx {
  * กติกา: ใส่ได้เฉพาะทิศ **กว้าง → แคบ** เท่านั้น (ห้ามให้สิทธิ์แคบเปิดสิทธิ์กว้าง = ยกระดับสิทธิ์)
  * ไม่ไล่ต่อเป็นทอด ๆ (1 ชั้นพอ) — ถ้าวันหนึ่งต้องหลายชั้น ให้เขียน closure ที่นี่ที่เดียว
  */
-export const IMPLIES: Readonly<Record<string, readonly string[]>> = {
-  "account.doc.create": ["account.doc.view"],
-  "account.doc.issue": ["account.doc.view"],
-  "account.doc.approve": ["account.doc.view"],
-  // WO 5.3: `account.reconcile` เป็น action ใหม่ที่เพิ่งมีหน้าใช้จริง — คนที่เจ้าของติ๊ก
-  // `account.finance.manage` ไว้แล้ว (ผู้ดูแลบัญชีธนาคาร) ต้องกระทบยอดได้ทันทีโดยไม่ต้องไล่ติ๊กใหม่
-  "account.finance.manage": ["account.reconcile"],
-  // audit 1214 รอบ 2 (A) ▸ ฝั่งรายจ่ายแยกคีย์ — กติกาเดียวกับฝั่งรายรับ: สร้าง/ออก/อนุมัติได้ ⇒ ดูได้ ◂
-  "account.expense.create": ["account.expense.view"],
-  "account.expense.issue": ["account.expense.view"],
-  "account.expense.approve": ["account.expense.view"],
-};
+// audit 1214 A2 ▸ ตารางย้ายไป implies.ts (ไฟล์บริสุทธิ์ — ตารางสิทธิ์ฝั่งหน้าจอใช้ร่วม) · ชื่อเดิม re-export ที่นี่ ◂
+export { IMPLIES } from "./implies";
 
 /**
  * ตรวจสิทธิ์ action ของโมดูลบัญชี (คืน boolean) — **จุดเดียว** ที่รู้เรื่อง IMPLIES

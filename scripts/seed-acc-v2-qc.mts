@@ -2524,7 +2524,8 @@ const expected = {
       { key: "role2", name: "ผู้อนุมัติ", capSatang: 5_000_000 },
     ],
     /** คีย์สิทธิ์ที่ "พนักงานขาย" ต้องได้จริงบน Membership.permissions */
-    salesKeys: ["account.contact.manage", "account.doc.create", "account.doc.public_link", "account.doc.view", "account.product.manage"],
+    // audit 1214 A2 ▸ ORACLE-EDIT: SALES_CELLS ติ๊กผู้ติดต่อ/สินค้าแค่ "ดู" ⇒ รุ่น 3 = คีย์ดู (เดิมช่องดูถือคีย์จัดการ = ดูอย่างเดียวแต่แก้ได้)
+    salesKeys: ["account.contact.view", "account.doc.create", "account.doc.public_link", "account.doc.view", "account.product.view"],
     /** คีย์สิทธิ์ที่ "ผู้อนุมัติ" ต้องได้จริง (+ เพดาน 5,000,000 สตางค์) */
     approverKeys: [
       "account.approve.limit",
@@ -2540,7 +2541,7 @@ const expected = {
       "account.tax.view",
     ],
     approverCapSatang: 5_000_000,
-    accountActionKeys: 40, // audit 1214 รอบ 2 (A): +4 account.expense.view|create|issue|approve
+    accountActionKeys: 42, // audit 1214 รอบ 2 (A): +4 account.expense.view|create|issue|approve · A2: +2 account.contact.view · account.product.view (ORACLE-EDIT)
     /** คนที่ไม่มีสิทธิ์บัญชีเลย (ตัวคุมผลลบของตัวกรองตารางผู้ใช้งาน) */
     noAccountEmail: "pos@siamdive-qc.test",
     /** ผู้ใช้ที่ต้องเห็นในตาราง §9.4 (เจ้าของ · ผู้จัดการ · ขาย · อนุมัติ · ผู้อัปโหลดเอกสารจาก 7.1) */

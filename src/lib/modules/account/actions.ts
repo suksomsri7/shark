@@ -10,7 +10,7 @@ import type {
   AccountLegalType,
 } from "@prisma/client";
 import { loadAccountSystem } from "./guard";
-import { assertAccountCan, assertAccountCanDoc, assertAccountCanDocId, mc, viewableDocTypesFor, writeAudit } from "./access";
+import { accountCan, assertAccountCan, assertAccountCanDoc, assertAccountCanDocId, mc, viewableDocTypesFor, writeAudit } from "./access";
 import { screenAck, withScreenLegal } from "./legal-gate";
 import { releaseParkedVat } from "./tax-point";
 import { isEntityKind, loadBookLegal, saveBookTax } from "./legal-values";
@@ -892,12 +892,13 @@ export async function loadContactProfileAction(
   opts?: { tab?: ProfileTab; docType?: AccountDocType | null; status?: AccountDocStatus | null; page?: number },
 ): Promise<ContactProfile | null> {
   const { auth, tenantId, userId } = await loadAccountSystem(systemId);
-  assertAccountCan(auth, "account.contact.manage");
+  assertAccountCan(auth, "account.contact.view"); // audit 1214 A2 ▸ แท็บโปรไฟล์ = ดู (manage/merge ⇒ view) ◂
   const { contactProfile } = await import("./contact-profile");
   const { crmViewerOfSession } = await import("./contact-links");
   return contactProfile({ tenantId, systemId }, contactId, {
     crmViewer: crmViewerOfSession(userId, auth.active),
     viewableTypes: viewableDocTypesFor(auth), // audit 1214 รอบ 2 (A) ◂
+    canManage: accountCan(auth, "account.contact.manage"),
     base: `/app/sys/${systemId}/account`,
     tab: opts?.tab,
     docType: opts?.docType ?? null,

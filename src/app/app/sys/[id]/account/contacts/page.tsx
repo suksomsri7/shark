@@ -21,6 +21,8 @@ export default async function Page({
 }) {
   const { id } = await params;
   const sp = await searchParams;
-  const { tenantId, systemId, userId, auth } = await loadAccountSystem(id, { can: "account.contact.manage" });
-  return <ContactsPage tenantId={tenantId} systemId={systemId} id={id} searchParams={sp} crmViewer={crmViewerOfSession(userId, auth.active)} sides={{ revenue: accountCan(auth, "account.doc.view"), expense: accountCan(auth, "account.expense.view") }} />;
+  const { tenantId, systemId, userId, auth } = await loadAccountSystem(id, { can: "account.contact.view" });
+  return <ContactsPage tenantId={tenantId} systemId={systemId} id={id} searchParams={sp} crmViewer={crmViewerOfSession(userId, auth.active)} sides={{ revenue: accountCan(auth, "account.doc.view"), expense: accountCan(auth, "account.expense.view") }}
+      perms={{ manage: accountCan(auth, "account.contact.manage"), merge: accountCan(auth, "account.contact.merge"), createRevenue: accountCan(auth, "account.doc.create"), createExpense: accountCan(auth, "account.expense.create") }} /* audit 1214 A2 ◂ */
+    />;
 }

@@ -336,8 +336,11 @@ try {
     for (const [col, keyRev, keyExp] of [["view", "account.doc.view", "account.expense.view"], ["create", "account.doc.create", "account.expense.create"], ["approve", "account.doc.issue", "account.expense.issue"]] as const) {
       if (keys.includes(keyRev) !== eff[col] || keys.includes(keyExp) !== eff[col]) rd.push(`${r.key}.${col}`);
     }
+    // ORACLE-EDIT (audit 1214 A2): ตัวอ่านในโค้ดเป็นรุ่น 3 แล้ว (ผู้ติดต่อ/สินค้า) — เทียบ "แถวรุ่น 1 อ่านด้วยโค้ด" กับ "แถวที่ SQL นี้แปลงเป็นรุ่น 2 แล้วอ่านด้วยโค้ด"
+    //   (ความหมายเดิม: SQL รุ่น 1→2 = upgradeLegacyCells) · ข้อยืนยันฝั่งเอกสารด้านบน (keys ของ a.cells) ไม่เปลี่ยน
     const viaCode = matrix.cellsToPermissionKeys(matrix.parseRoles([r])[0]!.cells);
-    if (JSON.stringify(viaCode) !== JSON.stringify(keys)) rd.push(`${r.key}: SQL ≠ upgradeLegacyCells (${viaCode.join(",")} vs ${keys.join(",")})`);
+    const viaSql = matrix.cellsToPermissionKeys(matrix.parseRoles([a])[0]!.cells);
+    if (JSON.stringify(viaCode) !== JSON.stringify(viaSql)) rd.push(`${r.key}: SQL ≠ upgradeLegacyCells (${viaCode.join(",")} vs ${viaSql.join(",")})`);
   }
   check("X6.5", "บทบาทรุ่นเดิม (AccountSettings.accountRoles): รุ่น 2 · คีย์ที่ได้ = ที่ได้จริงเดิมทั้งสองฝั่ง · SQL ตรงกับตัวอ่านในโค้ด", rd.length === 0, rd.join(" | "));
   const snap = JSON.stringify([await prisma.membership.findMany({ where: { tenantId: t.id }, select: { id: true, permissions: true }, orderBy: { id: "asc" } }), await prisma.apiKey.findMany({ where: { tenantId: t.id }, select: { id: true, scopesJson: true }, orderBy: { id: "asc" } }), rolesAfter]);

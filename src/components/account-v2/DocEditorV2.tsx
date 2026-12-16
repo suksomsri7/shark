@@ -979,7 +979,7 @@ function EditorBody(props: DocEditorV2Props) {
                     defaultLabel={value.contactLabel}
                     search={searchContacts}
                     onSelect={(r) => pickContact(r.id, r.name)}
-                    onCreate={openContactModal}
+                    onCreate={props.canManageContacts === false ? undefined : openContactModal}
                     testId="contact-picker"
                   />
                 )}
@@ -1226,7 +1226,7 @@ function EditorBody(props: DocEditorV2Props) {
               pickContact(r.id, r.name);
               setMobileFieldSheet(null);
             }}
-            onCreate={openContactModal}
+            onCreate={props.canManageContacts === false ? undefined : openContactModal}
             testId="contact-picker-m"
           />
         )}

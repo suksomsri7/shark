@@ -18,7 +18,7 @@ import {
   type StepView,
 } from "@/components/account-v2/doc-editor-types";
 import { requireAccountPage } from "./guard";
-import { accountCanDoc } from "./access";
+import { accountCan, accountCanDoc } from "./access";
 import { listAssetAccounts as listFixedAssetLedgers } from "./asset";
 import { resolveMapping } from "./gl";
 import { docSideAction } from "./doc-side";
@@ -417,6 +417,7 @@ export async function DocEditorPage({
         requireLineAccount={requiresLineAccount(docType)}
         defaultLineAccountId={defaultAssetAccountId}
         canIssue={canIssue}
+        canManageContacts={accountCan(auth, "account.contact.manage")}
         initial={initial}
         depositDeductedSatang={doc?.depositDeducted ?? 0}
         depositEnabled={depositEnabled}

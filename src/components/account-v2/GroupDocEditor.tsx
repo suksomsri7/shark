@@ -47,7 +47,10 @@ export function GroupDocEditor({
   initialContact,
   initialRows,
   initialSelectedIds,
+  canManageContacts = true,
 }: {
+  /** audit 1214 A2 ▸ false = ไม่มีทาง "+ สร้างผู้ติดต่อ" ในตัวเลือก */
+  canManageContacts?: boolean;
   systemId: string;
   docType: string;
   basePath: string;
@@ -173,7 +176,7 @@ export function GroupDocEditor({
               defaultLabel={contact?.name}
               search={searchContacts}
               onSelect={(r) => setContact({ id: r.id, name: r.name })}
-              onCreate={() => router.push(`${basePath}/contacts`)}
+              onCreate={canManageContacts ? () => router.push(`${basePath}/contacts`) : undefined}
               testId="group-contact"
             />
           </label>

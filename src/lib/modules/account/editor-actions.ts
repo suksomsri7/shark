@@ -7,7 +7,7 @@ import { safeReason } from "./errors";
 import { revalidatePath } from "next/cache";
 import type { AccountDocType, AccountVatTiming, AccountWhtIncomeType } from "@prisma/client";
 import { loadAccountSystem } from "./guard";
-import { assertAccountCan, assertAccountCanAttachmentId, assertAccountCanCreateAnySide, assertAccountCanDoc, assertAccountCanDocId, mc, writeAudit } from "./access";
+import { accountCan, assertAccountCan, assertAccountCanAttachmentId, assertAccountCanCreateAnySide, assertAccountCanDoc, assertAccountCanDocId, mc, writeAudit } from "./access";
 import { checkPersonCapForDoc } from "./approval-cap"; // audit 1214 S2-A (S4-M3) ◂
 import { screenAck, withScreenLegal } from "./legal-gate";
 import { setDocumentBranch } from "./branches"; // ACC 19 พ.ย. (ของค้าง T5.11) ◂
@@ -400,7 +400,7 @@ export async function searchAdjustCandidatesAction(
 
 export async function searchContactsAction(systemId: string, q: string): Promise<ContactOption[]> {
   const { auth, tenantId } = await loadAccountSystem(trim(systemId, 40));
-  assertAccountCanCreateAnySide(auth); // audit 1214 รอบ 2 (A) ◂
+  if (!accountCan(auth, "account.contact.view")) assertAccountCanCreateAnySide(auth); // audit 1214 รอบ 2 (A) · A2 ▸ ผู้ดูผู้ติดต่อค้นได้ด้วย ◂
   const rows = await searchContactPickerRows(tenantId, systemId, trim(q, 80));
   return rows.map((r) => ({
     id: r.id,
@@ -416,7 +416,7 @@ export async function searchContactsAction(systemId: string, q: string): Promise
 
 export async function searchProductsAction(systemId: string, q: string): Promise<ProductOption[]> {
   const { auth, tenantId } = await loadAccountSystem(trim(systemId, 40));
-  assertAccountCanCreateAnySide(auth); // audit 1214 รอบ 2 (A) ◂
+  if (!accountCan(auth, "account.product.view")) assertAccountCanCreateAnySide(auth); // audit 1214 รอบ 2 (A) · A2 ▸ ผู้ดูสินค้าค้นได้ด้วย ◂
   const rows = await searchProductPickerRows(tenantId, systemId, trim(q, 80));
   return rows.map((r) => ({
     id: r.id,

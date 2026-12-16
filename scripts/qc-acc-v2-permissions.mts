@@ -196,14 +196,16 @@ try {
   const legacy = matrix.parseRoles([
     { key: "r1", name: "ขายเดิม", capSatang: null, cells: { revenue: { view: true, create: true }, contact: { view: true } } },
     { key: "r2", name: "อนุมัติจ่ายเดิม", capSatang: null, cells: { expense: { view: true, approve: true } } },
-    { key: "r3", name: "รุ่นใหม่", capSatang: null, cellsV: 2, cells: { revenue: { view: true, create: true } } },
+    // ORACLE-EDIT (audit 1214 A2): "รุ่นปัจจุบัน" = ROLE_CELLS_VERSION (เดิมเขียนตายตัว 2 — รุ่น 2 ตอนนี้ถูกอัปเกรดเป็น 3) · ข้อยืนยัน M2.7 เดิม
+    { key: "r3", name: "รุ่นใหม่", capSatang: null, cellsV: matrix.ROLE_CELLS_VERSION, cells: { revenue: { view: true, create: true } } },
     { key: "r4", name: "ไม่มีดู", capSatang: null, cells: { expense: { create: true }, finance: { view: true } } },
   ]);
   eq("M2.5 บทบาทรุ่นเดิม (รายรับ ดู+สร้าง) ⇒ ทั้งสองแถว ดู+สร้าง", [legacy[0]?.cells.revenue, legacy[0]?.cells.expense], [{ view: true, create: true }, { view: true, create: true }]);
   eq(
     "M2.6 บทบาทรุ่นเดิม (รายจ่าย ดู+อนุมัติ) ⇒ คีย์รายรับเดิมยังอยู่ครบ + คีย์ฝั่งจ่าย",
     matrix.cellsToPermissionKeys(legacy[1]!.cells),
-    ["account.approve.limit", "account.doc.approve", "account.doc.issue", "account.doc.view", "account.expense.approve", "account.expense.issue", "account.expense.view"],
+    // ORACLE-EDIT (audit 1214 A2): + contact.view/product.view — ผู้ที่ดูรายรับได้เดิมอ่านผู้ติดต่อ/สินค้าทาง REST/AI ได้ (doc.view) ⇒ อัปเกรดรุ่น 3 คงการอ่านนั้น
+    ["account.approve.limit", "account.contact.view", "account.doc.approve", "account.doc.issue", "account.doc.view", "account.expense.approve", "account.expense.issue", "account.expense.view", "account.product.view"],
   );
   eq("M2.7 บทบาทรุ่น 2 อ่านตามที่เก็บ (ไม่ขยาย)", legacy[2]?.cells, { revenue: { view: true, create: true } });
   eq("M2.8 บทบาทรุ่นเดิมที่ไม่มี 'ดู' ไม่ได้อะไรเพิ่ม", matrix.cellsToPermissionKeys(legacy[3]!.cells), ["account.finance.manage"]);

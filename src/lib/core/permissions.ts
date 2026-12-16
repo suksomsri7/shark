@@ -637,8 +637,12 @@ const MODULE_DEFS: readonly ModuleDef[] = [
       "account.doc.public_link": "สร้างลิงก์ให้ลูกค้าขอใบกำกับภาษี",
       "account.payment.record": "บันทึกรับ/จ่ายเงิน",
       "account.payment.void": "ยกเลิกการชำระเงิน",
-      "account.contact.manage": "จัดการผู้ติดต่อทางบัญชี",
-      "account.product.manage": "จัดการสินค้า/บริการทางบัญชี",
+      // audit 1214 A2 (H-09b) ▸ แยก "ดู" ออกจาก "จัดการ" ของผู้ติดต่อ/สินค้า — view = รายการ/เปิด/ค้นหา/เลือกในฟอร์ม · manage = สร้าง/แก้/ปิดใช้งาน/กลุ่ม/บัญชีธนาคาร/ยอดยกมา ·
+      //   manage/merge ⇒ view อัตโนมัติ (IMPLIES ใน account/implies.ts) · migration 20270119100000 เติม view ให้ผู้ที่ดูเอกสารรายรับได้อยู่เดิม (REST อ่านผู้ติดต่อ/สินค้าเคยใช้ doc.view)
+      "account.contact.view": "ดูผู้ติดต่อทางบัญชี (รายการ · โปรไฟล์ · ค้นหา)",
+      "account.contact.manage": "จัดการผู้ติดต่อทางบัญชี (สร้าง/แก้/ปิดใช้งาน/กลุ่ม)",
+      "account.product.view": "ดูสินค้า/บริการทางบัญชี (รายการ · รายละเอียด · ค้นหา)",
+      "account.product.manage": "จัดการสินค้า/บริการทางบัญชี (สร้าง/แก้/ปิดใช้งาน/ยอดยกมา/สต็อก)",
       "account.document.manage": "จัดการแฟ้มเอกสารบัญชี",
       "account.settings.manage": "แก้ตั้งค่าระบบบัญชี",
       "account.chart.manage": "จัดการผังบัญชี",

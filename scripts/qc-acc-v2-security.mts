@@ -448,7 +448,8 @@ try {
     assert("S3 H-09b STAFF ที่ไม่มี contact.manage/product.manage ถูกปฏิเสธ", denies(mStaffA, "account.contact.manage") && denies(mStaffA, "account.product.manage") && denies(mStaffPay, "account.contact.manage"));
     const mx = await import("@/lib/modules/account/permissions-matrix");
     const viewOnly = mx.cellsToPermissionKeys({ contact: { view: true }, product: { view: true } } as never);
-    assert("S3 H-09b (ข้อเท็จจริงของตาราง) ช่อง ผู้ติดต่อ·ดู/สินค้า·ดู = คีย์จัดการ — พนักงานขายจึงสร้างผู้ติดต่อได้ตามแบบ", viewOnly.includes("account.contact.manage") && viewOnly.includes("account.product.manage") && !viewOnly.includes("account.contact.merge"), JSON.stringify(viewOnly));
+    // ORACLE-EDIT (audit 1214 A2): ข้อนี้เดิมบันทึก "ข้อเท็จจริงของช่องโหว่" (ช่องดู = คีย์จัดการ) — แก้แล้ว ⇒ ยืนยันด้านกลับ: ช่องดู = คีย์ดูเท่านั้น
+    assert("S3 H-09b ช่อง ผู้ติดต่อ·ดู/สินค้า·ดู = คีย์ดูเท่านั้น (ไม่มีคีย์จัดการ/รวม)", JSON.stringify(viewOnly) === '["account.contact.view","account.product.view"]', JSON.stringify(viewOnly));
   }
   // audit 1214 H-10 — ไม่มีสิทธิ์ใน server action = ข้อความไทยในหน้า (ขอบเขต error ของ /account + digest คงที่จาก assertAccountCan) ไม่ใช่หน้า 500
   {

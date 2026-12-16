@@ -140,10 +140,10 @@ export const ACCOUNT_PAGE_PERMISSIONS: Record<string, string> = {
   "cheque/page.tsx": "account.cheque.manage",
   "combined-payment/[docId]/page.tsx": "account.expense.view", // WO 1.7 (COMBINED_PAYMENT)
   "combined-payment/page.tsx": "account.expense.view",
-  "contacts/[contactId]/page.tsx": "account.contact.manage", // WO 3.4 — โปรไฟล์ 360° เต็มหน้าจอ (§7.1 · g6/g19)
+  "contacts/[contactId]/page.tsx": "account.contact.view", // audit 1214 A2 ▸ ดูอย่างเดียวเปิดได้ (ปุ่มแก้ตามสิทธิ์จัดการ) ◂ // WO 3.4 — โปรไฟล์ 360° เต็มหน้าจอ (§7.1 · g6/g19)
   "contacts/merge/page.tsx": "account.contact.merge", // WO 3.4 — รวมผู้ติดต่อซ้ำ (§7.3 · สิทธิ์แยกจาก manage)
-  "contacts/overview/page.tsx": "account.contact.manage", // WO 3.2 — ดูภาพรวมผู้ติดต่อ (§7.4)
-  "contacts/page.tsx": "account.contact.manage",
+  "contacts/overview/page.tsx": "account.contact.view", // WO 3.2 — ดูภาพรวมผู้ติดต่อ (§7.4)
+  "contacts/page.tsx": "account.contact.view",
   "credit-note-received/[docId]/page.tsx": "account.expense.view", // WO 1.2 (CREDIT_NOTE_RECEIVED)
   "credit-note-received/page.tsx": "account.expense.view",
   "debit-note-received/[docId]/page.tsx": "account.expense.view", // WO 1.2 (DEBIT_NOTE_RECEIVED)
@@ -202,7 +202,7 @@ export const ACCOUNT_PAGE_PERMISSIONS: Record<string, string> = {
   "po/page.tsx": "account.expense.view",
   "print/[docId]/page.tsx": ANY_SIDE_VIEW,
   "print/batch/page.tsx": ANY_SIDE_VIEW, // ACCOUNT-FIX A4 — พิมพ์ที่เลือก (หลายใบ)
-  "products/page.tsx": "account.product.manage",
+  "products/page.tsx": "account.product.view", // audit 1214 A2 ▸ ดูอย่างเดียวเปิดได้ (เพิ่ม/แก้/ปิดใช้งาน/สต็อก = product.manage) ◂
   "purchase-tax-invoice/[docId]/edit/page.tsx": "account.expense.create",
   "purchase-tax-invoice/[docId]/page.tsx": "account.expense.view", // WO 1.2 (PURCHASE_TAX_INVOICE)
   "purchase-tax-invoice/new/page.tsx": "account.expense.create",

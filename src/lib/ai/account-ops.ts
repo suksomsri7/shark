@@ -77,6 +77,9 @@ const ASSISTANT_READ_SCOPES = [
   "account.document.manage",
   "account.contact.merge",
   "account.contact.manage",
+  // audit 1214 A2 ▸ op อ่านผู้ติดต่อ/สินค้าย้ายจาก doc.view ไปคีย์ดูของตัวเอง — ยังอ่านอย่างเดียว + ตัดด้วยสิทธิ์ของผู้ถาม ◂
+  "account.contact.view",
+  "account.product.view",
   // audit 1214 S2-A (R2 กลาง 7) ▸ op อ่านไฟล์รายการโอนย้ายไปใต้ payment.record (เท่าหน้าจอ) — ยังอ่านอย่างเดียว + ตัดด้วยสิทธิ์ของผู้ถาม ◂
   "account.payment.record",
 ] as const;

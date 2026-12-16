@@ -249,7 +249,10 @@ export function ProductModal({
   hasInventorySystem,
   vatOptions,
   defaultVatBp,
+  readOnly = false,
 }: {
+  /** audit 1214 A2 ▸ ผู้ดูอย่างเดียว (account.product.view ไม่มี manage): เปิดดูได้ทุกแท็บ · ทุกช่อง/ปุ่มบันทึกปิด (ด่านจริงอยู่ที่ action) ◂ */
+  readOnly?: boolean;
   systemId: string;
   productsPath: string;
   product: ProductModalProduct | null;
@@ -419,8 +422,13 @@ export function ProductModal({
       size="xl"
       sheetOnMobile
       testId="product-modal"
-      title={isEdit ? "แก้ไขสินค้า" : "เพิ่มสินค้า"}
+      title={readOnly ? "ข้อมูลสินค้า" : isEdit ? "แก้ไขสินค้า" : "เพิ่มสินค้า"}
       actions={
+        readOnly ? (
+          <button type="button" className="btn btn-ghost" onClick={close} data-testid="product-modal-cancel">
+            ปิด
+          </button>
+        ) : (
         <>
           <button type="button" className="btn btn-ghost" onClick={close} data-testid="product-modal-cancel">
             ยกเลิก
@@ -429,6 +437,7 @@ export function ProductModal({
             {pending ? "กำลังบันทึก…" : "✓ บันทึก"}
           </button>
         </>
+        )
       }
     >
       {/* แท็บ พื้นฐาน | ขั้นสูง (g8) */}
@@ -491,7 +500,14 @@ export function ProductModal({
         </p>
       )}
 
+      {readOnly && (
+        <p className="mb-3 rounded-lg border px-3 py-2 text-sm text-[color:var(--color-muted)]" style={{ borderColor: "var(--color-line)" }} data-testid="product-readonly-note">
+          คุณดูข้อมูลสินค้าได้อย่างเดียว — การเพิ่ม/แก้ไขต้องมีสิทธิ์ “สินค้า · สร้าง/แก้ไข”
+        </p>
+      )}
+
       {tab === "basic" ? (
+        <fieldset disabled={readOnly} className="m-0 min-w-0 border-0 p-0">
         <div className="flex flex-col gap-4" data-testid="product-basic">
           <div className="grid gap-3 sm:grid-cols-2">
             <FormField label="รหัส" hint={codeEditable ? "แก้ได้ · ห้ามซ้ำกับรายการที่ใช้งานอยู่" : undefined}>
@@ -580,6 +596,7 @@ export function ProductModal({
             <textarea value={f.imageUrls} onChange={(e) => set("imageUrls", e.target.value)} className="input min-h-[3rem]" data-testid="product-images" />
           </FormField>
         </div>
+        </fieldset>
       ) : (
         // ══════════ ขั้นสูง — แท็บซ้าย 5 อัน (g8) ══════════
         <div className="flex flex-col gap-4 md:flex-row" data-testid="product-advanced">
@@ -604,7 +621,7 @@ export function ProductModal({
             ))}
           </nav>
 
-          <div className="flex min-w-0 flex-1 flex-col gap-4">
+          <fieldset disabled={readOnly} className="m-0 flex min-w-0 flex-1 flex-col gap-4 border-0 p-0">
             {/* การ์ดสรุป "ข้อมูลสินค้า (ย่อ)" (g8) */}
             <section className="rounded-xl border p-3" style={{ borderColor: "var(--color-line)" }} data-testid="product-summary">
               <div className="mb-2 flex items-center gap-2">
@@ -974,7 +991,7 @@ export function ProductModal({
                 </div>
               </div>
             )}
-          </div>
+          </fieldset>
         </div>
       )}
 

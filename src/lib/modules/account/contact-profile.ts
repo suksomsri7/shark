@@ -144,6 +144,8 @@ export type ContactProfile = {
   } | null;
   /** เติมเมื่อ tab = "links" เท่านั้น */
   linksTab: { cards: ProfileConnection[] } | null;
+  /** audit 1214 A2 ▸ ผู้ดูจัดการผู้ติดต่อได้ (account.contact.manage) — false = ซ่อนปุ่มแก้/ปิดใช้งาน/เชื่อมระบบ (ด่านจริงอยู่ที่ action) */
+  canManage: boolean;
   links: {
     contactsHref: string;
     fullPageHref: string;
@@ -239,6 +241,8 @@ export type ContactProfileInput = {
    * ฝั่งที่ดูไม่ได้: ไม่อยู่ในตัวนับ/ตัวกรอง/เอกสารล่าสุด/แท็บเอกสาร/ไฟล์แนบ และอายุหนี้/ยอดชำระของฝั่งนั้นเป็นศูนย์
    */
   viewableTypes?: readonly AccountDocType[] | null;
+  /** audit 1214 A2 ▸ ผู้ดูจัดการผู้ติดต่อได้ไหม (ปุ่มบนหน้า) · ไม่ส่ง = ได้ (ทางเดิม) */
+  canManage?: boolean;
 };
 
 const RECENT_DOCS_TAKE = 5;
@@ -378,6 +382,7 @@ export async function contactProfile(
     docsTab: null,
     filesTab: null,
     linksTab: null,
+    canManage: input.canManage !== false,
     links: {
       contactsHref: `${base}/contacts`,
       fullPageHref: `${base}/contacts/${c.id}`,

@@ -59,7 +59,8 @@ const contactsList = defineOp({
   method: "GET",
   path: "/contacts",
   kind: "read",
-  action: "account.doc.view",
+  action: "account.contact.view", // audit 1214 A2 ▸ เดิม account.doc.view — ตามหน้าจอ (ดูผู้ติดต่อ/สินค้า) ◂
+  altActions: ["account.doc.create", "account.expense.create"], // audit 1214 A2 ▸ ผู้สร้างเอกสารค้น/เลือกผู้ติดต่อได้ (เท่าตัวเลือกในฟอร์ม) ◂
   paged: true,
   summary: "List contacts (customers and vendors) with the sidebar filters, search and paging.",
   label: "รายการผู้ติดต่อ",
@@ -96,7 +97,7 @@ const contactsGet = defineOp({
   method: "GET",
   path: "/contacts/{id}",
   kind: "read",
-  action: "account.doc.view",
+  action: "account.contact.view", // audit 1214 A2 ▸ เดิม account.doc.view — ตามหน้าจอ (ดูผู้ติดต่อ/สินค้า) ◂
   summary: "One contact profile: header, info, KPI, latest documents, custom groups and links to member/CRM/chat.",
   label: "โปรไฟล์ผู้ติดต่อ",
   tool: { name: "account_get_contact", hint: "Use for \"how much does this customer owe\" and for the profile of one contact." },
@@ -131,7 +132,7 @@ const contactsDocuments = defineOp({
   method: "GET",
   path: "/contacts/{id}/documents",
   kind: "read",
-  action: "account.doc.view",
+  action: "account.contact.view", // audit 1214 A2 ▸ เดิม account.doc.view — ตามหน้าจอ (ดูผู้ติดต่อ/สินค้า) ◂
   paged: true,
   summary: "Documents of one contact, any type, newest first.",
   label: "เอกสารของผู้ติดต่อรายนี้",
@@ -158,7 +159,7 @@ const contactGroupsList = defineOp({
   method: "GET",
   path: "/contact-groups",
   kind: "read",
-  action: "account.doc.view",
+  action: "account.contact.view", // audit 1214 A2 ▸ เดิม account.doc.view — ตามหน้าจอ (ดูผู้ติดต่อ/สินค้า) ◂
   summary: "Custom contact groups of this accounting book, with member counts.",
   label: "กลุ่มผู้ติดต่อที่กำหนดเอง",
   input: noQuery,

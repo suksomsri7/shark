@@ -5,6 +5,8 @@ import { groupDefOf, groupRoute, groupSeedFromIds, listGroupCandidates } from ".
 import type { GroupCandidateRow } from "./group-actions";
 import { DOC_LABEL } from "./service";
 import { EXP_DOC_LABEL } from "./expense";
+import { requireTenant } from "@/lib/core/context";
+import { accountCan } from "./access";
 
 // ─────────────────────────────────────────────────────────────
 // group-page.tsx — server component ของหน้า "สร้างเอกสารกลุ่ม" (§5.2 K) · WO 1.7
@@ -37,6 +39,8 @@ export async function GroupNewPage({
   const def = groupDefOf(docType);
   if (!def) throw new Error("ชนิดเอกสารไม่ถูกต้อง");
   const base = `/app/sys/${systemId}/account`;
+  // audit 1214 A2 ▸ ลิงก์ "+ สร้างผู้ติดต่อ" ในตัวเลือก = จัดการผู้ติดต่อได้เท่านั้น ◂
+  const canManageContacts = accountCan(await requireTenant(), "account.contact.manage");
   const listPath = groupRoute(base, docType);
 
   const seedIds = (ids ?? "")
@@ -68,6 +72,7 @@ export async function GroupNewPage({
       systemId={systemId}
       docType={docType}
       basePath={base}
+      canManageContacts={canManageContacts}
       listPath={listPath}
       today={thaiDateKey(new Date())}
       defaultDueDate={bkkDayPlus(7)}

@@ -355,6 +355,7 @@ const CONNECTION_ICON = { member: "user", crm: "flag", chat: "mail", pos: "shop"
 function LinksTab({ profile }: { profile: ContactProfile }) {
   const t = profile.linksTab;
   if (!t) return <p className="py-6 text-sm text-[color:var(--color-muted)]">กำลังโหลด…</p>;
+  const canManage = profile.canManage; // audit 1214 A2 ▸ ปุ่มเชื่อมระบบ = จัดการผู้ติดต่อ ◂
   return (
     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2" data-testid="profile-links">
       {t.cards.map((c) => (
@@ -369,7 +370,7 @@ function LinksTab({ profile }: { profile: ContactProfile }) {
           <p className="text-sm text-[color:var(--color-muted)]">
             {c.detail ?? (c.available ? "ยังไม่ได้เชื่อมกับรายการในระบบนี้" : "ร้านนี้ยังไม่ได้เปิดใช้ระบบนี้")}
           </p>
-          {c.actionLabel &&
+          {c.actionLabel && canManage &&
             (c.actionHref ? (
               <Link href={c.actionHref} className="btn-sm w-fit">
                 {c.actionLabel}
@@ -706,7 +707,7 @@ export function ContactProfileSlideOver({
         )
       }
       headerExtra={
-        profile ? (
+        profile?.canManage ? (
           <Link
             href={profile.links.editHref}
             aria-label="แก้ไขข้อมูลผู้ติดต่อ"
@@ -774,9 +775,11 @@ export function ContactProfileFull({ systemId, initial }: { systemId: string; in
         <Link href={profile.links.contactsHref} className="flex items-center gap-2 text-sm font-medium">
           ‹ ผู้ติดต่อ
         </Link>
-        <Link href={profile.links.editHref} aria-label="แก้ไขข้อมูลผู้ติดต่อ" className="p-1">
-          <AccountIcon name="edit" />
-        </Link>
+        {profile.canManage && (
+          <Link href={profile.links.editHref} aria-label="แก้ไขข้อมูลผู้ติดต่อ" className="p-1">
+            <AccountIcon name="edit" />
+          </Link>
+        )}
       </div>
 
       <div className="flex flex-wrap items-start justify-between gap-3">
@@ -799,10 +802,13 @@ export function ContactProfileFull({ systemId, initial }: { systemId: string; in
           </div>
         </div>
         <div className="hidden flex-wrap items-center gap-2 md:flex">
-          <Link href={profile.links.editHref} className="btn-sm inline-flex items-center gap-1.5" data-testid="profile-edit">
-            <AccountIcon name="edit" /> แก้ไข
-          </Link>
-          {!profile.header.archived && (
+          {/* audit 1214 A2 ▸ ดูอย่างเดียว = ไม่มีปุ่มแก้/ปิดใช้งาน (ด่านจริงอยู่ที่ action) ◂ */}
+          {profile.canManage && (
+            <Link href={profile.links.editHref} className="btn-sm inline-flex items-center gap-1.5" data-testid="profile-edit">
+              <AccountIcon name="edit" /> แก้ไข
+            </Link>
+          )}
+          {profile.canManage && !profile.header.archived && (
             <button
               type="button"
               onClick={archiveNow}
