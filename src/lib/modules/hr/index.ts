@@ -131,4 +131,7 @@ export type { ClaimedNotice } from "./line-notify";
 export { auditLineCapReached, auditLineQuota, buildLineDigests, claimLineNotices, finishLineNotice, LINE_CLAIM_BATCH, planHrNotices, renewLineClaim, reserveLineCap, skipPendingNotices, skipRunSlipNotices } from "./line-notify";
 // ◂ HR H4.5
 // audit 1214 B2 (R4 S4-M7) ▸ ส่วนเงินเดือนของ ภ.ง.ด.1 (ตามวันจ่ายจริง) — จอบัญชีแสดงคู่กับส่วน 40(1) ที่จ่ายผ่านเอกสารรายจ่าย ◂
-export { payrollPnd1Part } from "./filings/service";
+//   รวม m4 ▸ lazy (เดิม re-export ตรง ⇒ ดัชนี hr ลาก filings/service → self → session ตอน import · fitness F10.1 แดง) ◂
+export async function payrollPnd1Part(...args: Parameters<typeof import("./filings/service").payrollPnd1Part>): ReturnType<typeof import("./filings/service").payrollPnd1Part> {
+  return (await import("./filings/service")).payrollPnd1Part(...args);
+}
