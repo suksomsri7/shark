@@ -149,7 +149,7 @@ try {
     const arId = await (await import("@/lib/modules/account/coa" as string) as Any).resolveMapping?.(ctx, "AR").catch(() => null);
     const ar = arId ? { id: arId } : await P.accountLedger.findFirst({ where: { systemId: SYS, code: "1100" }, select: { id: true } });
     const sal = await P.accountLedger.findFirst({ where: { systemId: SYS, code: "6000" }, select: { id: true } });
-    const adv = (await gl.postManualJV(ctx, { date: payDay, memo: "หักเงินทดรองพนักงาน", lines: [{ accountId: sal.id, debit: 20_000, credit: 0, note: "เงินเดือน" }, { accountId: ar.id, debit: 0, credit: 20_000, contactId: cust.id, note: "หักคืนเงินทดรอง นาย ก" }] })).entryId as string;
+    const adv = (await gl.postManualJV(ctx, { date: payDay, book: "PAYMENTS", memo: "หักเงินทดรองพนักงาน", lines: [{ accountId: sal.id, debit: 20_000, credit: 0, note: "เงินเดือน" }, { accountId: ar.id, debit: 0, credit: 20_000, contactId: cust.id, note: "หักคืนเงินทดรอง นาย ก" }] })).entryId as string;
     await P.hrPayrollRun.create({ data: { tenantId: tid, systemId: hr.id, periodKey: "2026-07", payDate: payDay, status: "APPROVED", totalGrossSatang: 20_000, totalNetSatang: 20_000, journalEntryId: adv } });
     const sM = await BR.subsidiaryLedger(ctx, { side: "AR", from, to, contactId: cust.id });
     const sF = await BR.subsidiaryLedger(ctx, { side: "AR", from, to, contactId: cust.id, showPayroll: true });
@@ -157,6 +157,10 @@ try {
     const lineF = sF.detail?.lines.find((l: Any) => l.credit === 20_000);
     chk("S5.1", "บัญชีย่อย (ค่าเริ่ม = ปิดบัง): บรรทัดจากใบเงินเดือน คำอธิบาย = ป้าย · ยอดคงไว้", lineM?.memo === LABEL && sM.detail?.closing === sF.detail?.closing, { m: lineM?.memo, c: [sM.detail?.closing, sF.detail?.closing] });
     chk("S5.2", "positive control: showPayroll เห็นคำอธิบายจริง", /เงินทดรอง/.test(lineF?.memo ?? ""), lineF);
+    // ของจริงของ JV รุ่น 1: Cr 2100 ประกันสังคมค้างนำส่ง (บัญชีคุมเจ้าหนี้) ไม่มีผู้ติดต่อ ⇒ บัญชีย่อยเจ้าหนี้ แถว "ไม่ระบุผู้ติดต่อ"
+    const apM = await BR.subsidiaryLedger(ctx, { side: "AP", from, to, contactId: "none" });
+    const apL = (apM.detail?.lines ?? []).filter((l: Any) => l.docNo === legRow.docNo);
+    chk("S5.4", "บัญชีย่อยเจ้าหนี้ (ไม่ระบุผู้ติดต่อ): บรรทัด 2100 ของ JV รุ่น 1 ที่รอบผูก = ป้าย (ไม่ใช่ 'ประกันสังคมค้างนำส่ง')", apL.length >= 1 && apL.every((l: Any) => l.memo === LABEL), { n: apL.length, m: apL.map((l: Any) => l.memo), acct: apM.account?.code });
     chk("S5.3", "ทุกผู้เรียก subsidiaryLedger ส่ง showPayroll (หน้า · ชุดปิดบัญชี · REST)", /showPayroll: canSeePayroll\(mc\(auth\)\)/.test(src("src/app/app/sys/[id]/account/ledger/subsidiary/page.tsx")) && (src("src/lib/modules/account/accountant.ts").match(/subsidiaryLedger\(ctx, \{ side: "A[RP]", from, to, showPayroll: opts\.showPayroll \}\)/g) ?? []).length === 2 && /subsidiaryLedger\(ctx, \{[^}]*showPayroll: actorCanSeePayroll\(actor\)/.test(src("src/lib/modules/account/api/ops/gl-read.ts")), null);
   }
 

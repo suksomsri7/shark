@@ -184,7 +184,7 @@ export async function ledgerBookAll(ctx: Ctx, range: { from: Date; to: Date; /**
     db.accountJournalLine.groupBy({ by: ["accountId"], where: { systemId: ctx.systemId, ...accWhere, entry: { date: { lt: range.from } } }, _sum: { debit: true, credit: true } }),
   ]);
   const opening = new Map(openings.map((o) => [o.accountId, (o._sum.debit ?? 0) - (o._sum.credit ?? 0)]));
-  const lines: { accountId: string; debit: number; credit: number; note: string | null; entry: { id: string; date: Date; docNo: string; memo: string | null; refType: string | null; idempotencyKey: string | null; reversalOfId: string | null } }[] = [];
+  const lines: { accountId: string; debit: number; credit: number; note: string | null; entry: { id: string; date: Date; docNo: string; memo: string | null; refType: string | null; idempotencyKey: string | null; reversalOfId: string | null; book: string } }[] = [];
   let cursor: string | undefined;
   const CH = JOURNAL_BOOK_CHUNK * 4;
   for (;;) {
@@ -193,7 +193,7 @@ export async function ledgerBookAll(ctx: Ctx, range: { from: Date; to: Date; /**
       orderBy: [{ id: "asc" }],
       take: CH,
       ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
-      select: { id: true, accountId: true, debit: true, credit: true, note: true, entry: { select: { id: true, date: true, docNo: true, memo: true, createdAt: true, refType: true, idempotencyKey: true, reversalOfId: true } } },
+      select: { id: true, accountId: true, debit: true, credit: true, note: true, entry: { select: { id: true, date: true, docNo: true, memo: true, createdAt: true, refType: true, idempotencyKey: true, reversalOfId: true, book: true } } },
     });
     lines.push(...part);
     if (part.length < CH) break;
@@ -294,7 +294,7 @@ export async function subsidiaryLedger(ctx: Ctx, input: { side: SubsidiarySide; 
     db.accountJournalLine.findMany({
       where: { systemId: ctx.systemId, accountId: account.id, contactId: null, entry: { date: { lte: input.to } } },
       orderBy: [{ entry: { date: "asc" } }, { entry: { createdAt: "asc" } }, { id: "asc" }],
-      select: { debit: true, credit: true, note: true, entry: { select: { id: true, date: true, docNo: true, memo: true, refType: true, refId: true, idempotencyKey: true, reversalOfId: true, reversalOf: { select: { refType: true, refId: true } } } } },
+      select: { debit: true, credit: true, note: true, entry: { select: { id: true, date: true, docNo: true, memo: true, refType: true, refId: true, idempotencyKey: true, reversalOfId: true, book: true, reversalOf: { select: { refType: true, refId: true } } } } },
     }),
   ]);
   const derived = await deriveRefContacts(ctx, orphans.map((l) => l.entry));
@@ -339,7 +339,7 @@ export async function subsidiaryLedger(ctx: Ctx, input: { side: SubsidiarySide; 
         : await db.accountJournalLine.findMany({
             where: { systemId: ctx.systemId, accountId: account.id, contactId: cid, entry: { date: { gte: input.from, lte: input.to } } },
             orderBy: [{ entry: { date: "asc" } }, { entry: { createdAt: "asc" } }, { id: "asc" }],
-            select: { debit: true, credit: true, note: true, entry: { select: { id: true, date: true, docNo: true, memo: true, createdAt: true, refType: true, idempotencyKey: true, reversalOfId: true } } },
+            select: { debit: true, credit: true, note: true, entry: { select: { id: true, date: true, docNo: true, memo: true, createdAt: true, refType: true, idempotencyKey: true, reversalOfId: true, book: true } } },
           });
     const fromOrphans = orphanLines.filter((l) => l.contactId === cid && l.entry.date >= input.from);
     // audit 1214 RV3 (S5) ▸ บรรทัดจากใบเงินเดือน (เงินทดรอง/หักพนักงานที่ลง AR/AP) + ผู้ดูไม่มี hr.payroll.read = คำอธิบายเป็นป้าย ยอดคงไว้ ◂

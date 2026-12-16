@@ -24,16 +24,17 @@ export function isPayrollEntry(e: { refType: string | null; idempotencyKey?: str
 }
 
 /** audit 1214 RV3 (M1) ▸ ข้อมูลใบสำคัญที่ตัวระบุเงินเดือนต้องใช้ */
-export type PayrollProbe = { id: string; refType: string | null; idempotencyKey?: string | null; reversalOfId?: string | null };
+export type PayrollProbe = { id: string; refType: string | null; idempotencyKey?: string | null; reversalOfId?: string | null; book?: string | null };
 
 /**
  * audit 1214 RV3 (M1) ▸ ตัวระบุเงินเดือนแบบ fail-closed สำหรับชุดใบสำคัญที่ผู้อ่านถืออยู่ — เครื่องหมาย (refType/คีย์) **หรือ**
  *   ใบที่รอบจ่ายเงินเดือนผูกไว้ (`HrPayrollRun.journalEntryId` ผ่าน facade ของ HR — JV รุ่น 1 แบบไม่มีคีย์ทั้งหมดก่อน H3.7)
  *   **หรือ** ใบกลับรายการของใบเงินเดือน (reversalOfId ชี้ใบที่ผูก/มีเครื่องหมาย — คีย์ใบกลับ `…#REVERSAL:` ไม่มีเครื่องหมายเอง)
- *   ถามเฉพาะใบ refType `AccountManualJV` ที่ยังไม่มีเครื่องหมาย (ตัวลงรุ่น 1 ทั้งสองแบบใช้ refType นี้) ⇒ หน้าที่ไม่มี JV มือ = ไม่มีคิวรีเพิ่ม
+ *   ถามเฉพาะใบ refType `AccountManualJV` เล่ม PAYMENTS ที่ยังไม่มีเครื่องหมาย (ตัวลงรุ่น 1 ทั้งสองแบบ) ⇒ หน้าที่ไม่มีใบแบบนี้ = ไม่มีคิวรีเพิ่ม
  */
 export async function payrollMatcher(tenantId: string, entries: PayrollProbe[]): Promise<(e: PayrollProbe) => boolean> {
-  const cand = entries.filter((e) => e.refType === "AccountManualJV" && !isPayrollEntry(e));
+  // ตัวลงรุ่น 1 ทั้งสองแบบลงเล่ม PAYMENTS เสมอ (ใบกลับคงเล่มเดิม) ⇒ ใบมือเล่มอื่นไม่ต้องถาม · ไม่รู้เล่ม = ถาม (fail-closed)
+  const cand = entries.filter((e) => e.refType === "AccountManualJV" && !isPayrollEntry(e) && (e.book == null || e.book === "PAYMENTS"));
   if (cand.length === 0) return (e) => isPayrollEntry(e);
   const revIds = [...new Set(cand.map((e) => e.reversalOfId).filter((x): x is string => !!x))];
   const origs = revIds.length

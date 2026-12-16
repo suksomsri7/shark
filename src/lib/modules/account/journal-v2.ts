@@ -682,7 +682,7 @@ export async function reverseJournalEntry(ctx: JournalCtx, entryId: string, reas
   if (block) return { ok: false, reason: `${e.docNo} ${block}` };
   // HR H3.7 ▸ fix r1 F3 (มติผู้คุมงาน — แบบเดียวกับหอพักด้านล่าง): ใบสำคัญที่ระบบเงินเดือนลง (ตั้งค้างจ่าย/จ่าย/กลับรายการ · JV รุ่น 1 ที่มีคีย์รอบ) กลับที่สมุดรายวันไม่ได้ — ถอยที่หน้าเงินเดือน (กลับรายการรอบจ่าย) ◂
   // audit 1214 RV3 (M1) ▸ JV รุ่น 1 ไม่มีคีย์ที่รอบจ่ายผูกไว้ + ใบกลับรายการของใบเงินเดือน = ใบเงินเดือนเช่นกัน ◂
-  const eKey = e.refType === "AccountManualJV" ? await db.accountJournalEntry.findFirst({ where: { id: e.id }, select: { idempotencyKey: true, reversalOfId: true } }) : null;
+  const eKey = e.refType === "AccountManualJV" ? await db.accountJournalEntry.findFirst({ where: { id: e.id }, select: { idempotencyKey: true, reversalOfId: true, book: true } }) : null;
   if (e.refType === "hr-payroll" || (e.refType === "AccountManualJV" && (await payrollMatcher(ctx.tenantId, [{ ...e, ...eKey }]))({ ...e, ...eKey }))) return { ok: false, reason: `${e.docNo} เป็นรายการบัญชีเงินเดือนที่ระบบเงินเดือนลงไว้ — กลับรายการที่สมุดรายวันไม่ได้ ให้กลับรายการรอบจ่ายที่หน้าเงินเดือน (HR › เงินเดือน) เพื่อให้รอบจ่ายกับบัญชีตรงกัน` }; // HR H3.7 ◂
   if (e.status === "REVERSED") return { ok: false, reason: `${e.docNo} ถูกกลับรายการไปแล้ว` };
   // SVC D.2 F7 ▸ ใบสำคัญของหอพัก (เงินประกันผู้เช่า · รับเงินเกินบิล) ผูกกับแถวรับชำระ/ยอดถือของสัญญา — กลับรายการตรงนี้จะทำให้เอกสารกับบัญชีไม่ตรงกัน
@@ -993,7 +993,7 @@ export async function generalLedger(
   // audit 1214 A2 ▸ บรรทัดจากใบสำคัญเงินเดือน: ยอดคงไว้ (ยอดสะสม = งบทดลอง) · คำอธิบาย = ป้ายจำกัดสิทธิ์ (ผู้ดูไม่มี hr.payroll.read) ◂
   if (!input.showPayroll) {
     const jvIds = [...new Set(run.rows.filter((r) => r.refType === "AccountManualJV").map((r) => r.entryId))];
-    const keyed = jvIds.length ? await tenantDb(ctx).accountJournalEntry.findMany({ where: { id: { in: jvIds } }, select: { id: true, refType: true, idempotencyKey: true, reversalOfId: true } }) : [];
+    const keyed = jvIds.length ? await tenantDb(ctx).accountJournalEntry.findMany({ where: { id: { in: jvIds } }, select: { id: true, refType: true, idempotencyKey: true, reversalOfId: true, book: true } }) : [];
     const keyOf = new Map(keyed.map((k) => [k.id, k]));
     const isPay = await payrollMatcher(ctx.tenantId, keyed); // audit 1214 RV3 (M1) ▸ + รอบจ่ายที่ผูกใบ/ใบกลับรายการ ◂
     run.rows = run.rows.map((r) => {

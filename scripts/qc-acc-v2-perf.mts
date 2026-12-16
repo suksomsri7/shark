@@ -316,8 +316,9 @@ const CASES: Case[] = [
   {
     name: "สมุดรายวัน (/journal)",
     kind: "list",
-    budget: 9,
-    budgetWhy: "contactId / postedById / refId ในสคีมาไม่มี relation (ไม่มี FK) ⇒ ต้องยิงหาชื่อแยก 3 คำสั่ง · ลดต่อได้ด้วยการ denormalise ชื่อ/เลขที่ลงตาราง (งานสคีมา → 10.x)",
+    // ORACLE-EDIT (audit 1214 RV3 · M1): +1 = ตัวปิดบังเงินเดือนถาม HR ว่าใบมือเล่ม PAYMENTS ที่ไม่มีเครื่องหมายในหน้านี้ใบไหนรอบจ่ายผูกไว้ (คิวรีเดียวต่อหน้า · ไม่ขึ้นกับจำนวนแถว — P3 ยังจับ N+1) ◂
+    budget: 10,
+    budgetWhy: "contactId / postedById / refId ในสคีมาไม่มี relation (ไม่มี FK) ⇒ ต้องยิงหาชื่อแยก 3 คำสั่ง · ลดต่อได้ด้วยการ denormalise ชื่อ/เลขที่ลงตาราง (งานสคีมา → 10.x) · +1 ตัวปิดบังเงินเดือน (RV3 M1 · ใบมือเล่ม PAYMENTS ที่ไม่มีเครื่องหมาย)",
     fns: "journal-v2.listJournalPaged",
     paged: true,
     rowCount: () => prisma.accountJournalEntry.count({ where: { systemId: ctx.systemId } }),
@@ -630,12 +631,12 @@ console.log("\nP6 กติกา BLUEPRINT ต่อ 'ฟังก์ชัน�
   );
   await one(
     "journal-v2.listJournalPaged",
-    9,
+    10, // ORACLE-EDIT (audit 1214 RV3 · M1): +1 คิวรีของตัวปิดบังเงินเดือน (รอบจ่ายผูกใบ — คิวรีเดียวต่อหน้า) ◂
     () => journal.listJournalPaged(ctx, { page: 1, pageSize: 20 }),
     "9 คำสั่ง = groupBy เล่ม + หน้าใบสำคัญ + aggregate ยอดรวมทั้งชุด + บรรทัด + ผังบัญชีของบรรทัด + ใบกลับรายการ " +
       "+ หาชื่อ 3 ตาราง (เอกสาร/ผู้ใช้/ผู้ติดต่อ) · 3 ตัวหลังเลี่ยงไม่ได้เพราะ refId/postedById/contactId " +
       "ในสคีมาเป็น scalar ไม่มี relation ⇒ ลงถึง 7 ต้อง denormalise ชื่อ/เลขที่ลงตาราง (งานสคีมา → เสนอ 10.x) · " +
-      "9.3 ลดมาจาก 10 แล้ว (ตัด count ที่ groupBy ตอบได้อยู่แล้ว)",
+      "9.3 ลดมาจาก 10 แล้ว (ตัด count ที่ groupBy ตอบได้อยู่แล้ว) · RV3 +1 = ตัวปิดบังเงินเดือนถาม HR (ใบมือเล่ม PAYMENTS ที่ไม่มีเครื่องหมาย)",
   );
   await one("wht.listWhtCertsV2", 7, () =>
     wht.listWhtCertsV2(ctx.tenantId, ctx.systemId, { direction: "IN", page: 1, pageSize: 20 }),
