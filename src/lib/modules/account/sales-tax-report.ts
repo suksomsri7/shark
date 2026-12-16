@@ -129,6 +129,8 @@ type SourceAgg = {
   zeroReversed?: boolean;
   /** audit 1214 R3 กลาง 1: ใบสำคัญยอดขายตลาดออนไลน์ (refType AccountMarketplaceImport) — ฐาน = ขารายได้ของใบ (ยอดขาย − ภาษีขาย) */
   marketplaceEntryId?: string;
+  /** audit 1214 B2 ▸ ใบสำคัญ "ใช้บัตรกำนัลนอก POS" (refType GiftCardTxn · gl.postGiftCardUse) — ฐาน = ขารายได้ค่าบริการของใบ */
+  giftCardEntryId?: string;
   /** ACC T1.9: JV ที่บันทึกเอง (รายการปรับปรุงมือ) */
   manual?: boolean;
 };
@@ -184,6 +186,7 @@ export async function salesTaxReport(
       ({ key, refType, refId, vat: 0, reversalVat: 0, hasOriginal: false, firstDate: e.date, reversalDate: null, journalNo: e.docNo, memo: e.memo } as SourceAgg);
     if (refType === "JOURNAL" && e.source === "MANUAL") s.manual = true;
     if (refType === "JOURNAL" && e.refType === "AccountMarketplaceImport") s.marketplaceEntryId = e.id; // R3 กลาง 1 ◂
+    if (refType === "JOURNAL" && e.refType === "GiftCardTxn") s.giftCardEntryId = e.id; // audit 1214 B2 ◂
     s.vat += v;
     if (e.reversalOfId) {
       s.reversalVat += v;
@@ -203,6 +206,15 @@ export async function salesTaxReport(
     const incomeId = (await db.accountMapping.findFirst({ where: { key: "INCOME_GOODS" }, select: { accountId: true } }))?.accountId;
     if (incomeId)
       for (const l of await db.accountJournalLine.findMany({ where: { entryId: { in: mktIds }, accountId: incomeId }, select: { entryId: true, debit: true, credit: true } }))
+        mktBase.set(l.entryId, (mktBase.get(l.entryId) ?? 0) + l.credit - l.debit);
+  }
+
+  // ── 1g) audit 1214 B2 ▸ ใช้บัตรกำนัลนอก POS (REST giftcards.use) ลง VAT ตอนใช้ — ฐาน = ขารายได้ค่าบริการ (INCOME_SERVICE) ของใบ · ใบกลับรายการ = ติดลบ ◂
+  const gcIds = [...sources.values()].map((x) => x.giftCardEntryId).filter((x): x is string => !!x);
+  if (gcIds.length) {
+    const svcId = (await db.accountMapping.findFirst({ where: { key: "INCOME_SERVICE" }, select: { accountId: true } }))?.accountId;
+    if (svcId)
+      for (const l of await db.accountJournalLine.findMany({ where: { entryId: { in: gcIds }, accountId: svcId }, select: { entryId: true, debit: true, credit: true } }))
         mktBase.set(l.entryId, (mktBase.get(l.entryId) ?? 0) + l.credit - l.debit);
   }
 
@@ -442,7 +454,7 @@ export async function salesTaxReport(
     }
     // ACC T1.9 ▸ รายการบัญชีที่ไม่มีเอกสาร (JV มือ ฯลฯ) = ปรับยอดภาษีอย่างเดียว ไม่มีมูลค่าขาย ⇒ ฐาน 0
     //   (เดิมเดาฐานจากยอดภาษี → ยอดขายใน ภ.พ.30 เพี้ยน + ข้อตรวจฐาน×อัตราแดง — ภาพจอ T1.7: JV −50 ได้ฐาน 50) ◂
-    if (s.refType === "JOURNAL") parts = [{ rateBp: stdRateBp, base: s.marketplaceEntryId ? (mktBase.get(s.marketplaceEntryId) ?? 0) : 0, vat: s.vat }];
+    if (s.refType === "JOURNAL") parts = [{ rateBp: stdRateBp, base: s.marketplaceEntryId ? (mktBase.get(s.marketplaceEntryId) ?? 0) : s.giftCardEntryId ? (mktBase.get(s.giftCardEntryId) ?? 0) : 0, vat: s.vat }];
 
     // หมายเหตุ
     const cancelReason = doc?.voidReason ? ` (${doc.voidReason})` : "";
@@ -465,7 +477,7 @@ export async function salesTaxReport(
     if (s.refType === "PosSale" && !doc) notes.push("บิล POS ไม่มีเอกสารบัญชี — ฐานจากยอดบิล");
     if (tipGross !== 0) notes.push(`รวมทิปที่ลงเป็นรายได้ ${(tipGross / 100).toFixed(2)} บาท (ภาษี ${(tipVat / 100).toFixed(2)})`);
     if (s.refType === "JOURNAL")
-      notes.push(s.marketplaceEntryId ? `ยอดขายผ่านตลาดออนไลน์ ${s.journalNo}${s.memo ? ` · ${s.memo}` : ""} (ฐานจากรายได้ในใบสำคัญ)` : s.manual ? `รายการปรับปรุงมือ ${s.journalNo}${s.memo ? ` · ${s.memo}` : ""} (JV ที่บันทึกเอง — ไม่มีใบกำกับ)` : `รายการบัญชี ${s.journalNo}${s.memo ? ` · ${s.memo}` : ""} (ไม่มีเอกสาร)`);
+      notes.push(s.giftCardEntryId ? `ใช้บัตรกำนัลนอกหน้าขาย ${s.journalNo} (ภาษีขายตอนใช้บัตร · ฐานจากรายได้ในใบสำคัญ — ใบกำกับภาษีต้องออกจากระบบที่ขาย)` : s.marketplaceEntryId ? `ยอดขายผ่านตลาดออนไลน์ ${s.journalNo}${s.memo ? ` · ${s.memo}` : ""} (ฐานจากรายได้ในใบสำคัญ)` : s.manual ? `รายการปรับปรุงมือ ${s.journalNo}${s.memo ? ` · ${s.memo}` : ""} (JV ที่บันทึกเอง — ไม่มีใบกำกับ)` : `รายการบัญชี ${s.journalNo}${s.memo ? ` · ${s.memo}` : ""} (ไม่มีเอกสาร)`);
 
     const sum = sumParts(parts);
     const row: SalesTaxRow = {

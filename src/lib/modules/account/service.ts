@@ -5680,6 +5680,9 @@ export async function getPublicTaxContext(token: string): Promise<{
         })
       : null;
   const payToken = payReq?.token ?? null;
+  // audit 1214 B2 (R3 ต่ำ) ▸ ยอดค้างบนหน้า /r หักใบลดหนี้ที่ยังมีผลของเอกสารนี้ (บวกใบเพิ่มหนี้) — เดิม grandTotal − paidTotal ⇒ ลูกค้าเห็นยอดค้างเกินจริงหลังลดหนี้ ◂
+  //   ใช้ตัวคิดเดียวกับการรับชำระ (familyCreditInTx · ยอดใบลดหนี้ทั้งสายของเอกสาร) ◂
+  const noteAdj = pub.showOutstanding ? -(await familyCreditInTx(prisma as unknown as Prisma.TransactionClient, doc.systemId, doc.id)).grand : 0;
   return {
     systemId: doc.systemId,
     tenantId: doc.tenantId,
@@ -5692,7 +5695,7 @@ export async function getPublicTaxContext(token: string): Promise<{
     vatRegistered: settings.vatRegistered,
     existingTaxInvoiceNo: existing?.docNo ?? null,
     pendingRequest: !!pending,
-    outstandingSatang: pub.showOutstanding ? Math.max(0, doc.grandTotal - doc.paidTotal) : null,
+    outstandingSatang: pub.showOutstanding ? Math.max(0, doc.grandTotal + noteAdj - doc.paidTotal) : null,
     payToken: payToken,
     // ACCOUNT-FIX A6 — "ยอดขั้นต่ำที่ขอได้" มีผลจริง: ต่ำกว่าเกณฑ์ = ไม่มีฟอร์มขอ (ด่านจริงอยู่ issuePublicTaxInvoice)
     taxRequestEnabled: settings.doc.taxRequest.enabled && !publicTaxRequestBelowMin(doc.grandTotal, settings.doc.taxRequest.minAmountSatang),

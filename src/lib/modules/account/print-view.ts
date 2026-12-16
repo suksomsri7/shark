@@ -78,7 +78,8 @@ export async function adjustBlockOf(doc: Doc, lang: "TH" | "EN" = "TH"): Promise
 export type LoadedPrint = { doc: Doc; view: PrintView; section864Missing: string[] };
 
 export async function loadPrintView(tenantId: string, systemId: string, docId: string, previewOverride?: { template?: string | null; language?: string | null } | null): Promise<LoadedPrint | null> {
-  const [doc, s, branding] = await Promise.all([getDocument(tenantId, systemId, docId), getSettings(tenantId, systemId), getPublicBranding(tenantId)]);
+  const [doc, s0, branding] = await Promise.all([getDocument(tenantId, systemId, docId), getSettings(tenantId, systemId), getPublicBranding(tenantId)]);
+  let s = s0; // audit 1214 B2 ▸ ค่าตั้งที่ใช้พิมพ์ — ใบที่ออกแล้วแทนด้วยค่าที่ตรึงไว้ (ด้านล่าง) ◂
   if (!doc) return null;
   // ACC T6.6 ▸ แม่แบบ/ภาษา: เอกสาร > ชนิด > ทั้งสมุด ◂
   const po = buildPrintOptions(s.doc, doc.docType, s.footerNote, { template: previewOverride?.template || doc.printTemplate, language: previewOverride?.language || doc.printLanguage });
@@ -119,6 +120,9 @@ export async function loadPrintView(tenantId: string, systemId: string, docId: s
     seller.branch = brEn(seller.branch);
     buyer.branch = brEn(buyer.branch);
   }
+  // audit 1214 B2 (R3 ต่ำ · R3 กลาง 2) ▸ สถานะ VAT/อัตรา/อีเมล ของใบที่ออกแล้ว = ที่ตรึงไว้ตอนออก (ไม่ตามค่าตั้งปัจจุบัน) · ใบที่ตรึงก่อนมีช่องนี้ = ค่าตั้งปัจจุบันตามเดิม ◂
+  if (frozen?.vat) s = { ...s, vatRegistered: frozen.vat.registered, vatRateBp: frozen.vat.rateBp };
+  if (frozen?.contact) s = { ...s, email: frozen.contact.email, website: frozen.contact.website };
   const sellerBranch = seller.branch;
   const sellerName = seller.name;
 

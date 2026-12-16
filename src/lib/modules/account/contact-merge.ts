@@ -14,7 +14,7 @@
 //   4) **idempotent** — เรียกซ้ำด้วยคู่เดิม = ปฏิเสธพร้อมเหตุผลไทย (ไม่ใช่ทำซ้ำเงียบ ๆ)
 //   5) ทุก query ผ่าน `tenantDb` (auto-scope tenant+system · fail-closed) ⇒ id ของร้าน/ระบบอื่น = ไม่พบ ไม่ใช่ข้อมูลรั่ว
 
-import type { Prisma } from "@prisma/client";
+import { Prisma } from "@prisma/client";
 import { tenantDb } from "@/lib/core/db";
 import * as party from "@/lib/modules/party";
 import * as memberSvc from "@/lib/modules/member/service";
@@ -399,6 +399,20 @@ export async function mergeContacts(ctx: Ctx, input: MergeContactsInput): Promis
 
   try {
     await db.$transaction(async (tx) => {
+      // 0) audit 1214 B2 (R3 กลาง 2) ▸ เอกสารที่ออกแล้วของตัวรองที่ยัง **ไม่มี** snapshot (ใบเก่าก่อนมีการตรึง) — ตรึงด้วยข้อมูลของตัวรอง ณ ตอนนี้ก่อนย้าย
+      //   ไม่งั้นหลังย้าย ใบพิมพ์ซ้ำ/รายงานภาษี/PDF e-Tax ตกไปใช้ชื่อ/เลขภาษี/ที่อยู่ของตัวหลัก = เอกสารที่ออกแล้วเปลี่ยนผู้ซื้อ (CVI §14 §18) · ใบที่มี snapshot แล้วไม่แตะ ◂
+      {
+        const sc = await tx.accountContact.findFirst({ where: { id: secondaryId, systemId: ctx.systemId }, select: { name: true, taxId: true, legalType: true, branchCode: true, branchName: true, address: true, phone: true, email: true, taxIdCountry: true, country: true, legalEntityType: true } });
+        if (sc) {
+          const snap = {
+            name: sc.name, taxId: sc.taxId, legalType: sc.legalType, branchCode: sc.branchCode, branchName: sc.branchName, address: sc.address, phone: sc.phone, email: sc.email,
+            ...(sc.taxIdCountry && sc.taxIdCountry !== "TH" ? { taxIdCountry: sc.taxIdCountry } : {}),
+            ...(sc.country && sc.country !== "TH" ? { country: sc.country } : {}),
+            ...(sc.legalEntityType && /มูลนิธิ|สมาคม/.test(sc.legalEntityType) ? { legalEntityType: sc.legalEntityType } : {}),
+          };
+          await tx.accountDocument.updateMany({ where: { contactId: secondaryId, status: { notIn: ["DRAFT", "CANCELLED"] }, contactSnapshot: { equals: Prisma.DbNull } }, data: { contactSnapshot: snap } });
+        }
+      }
       // 1) เอกสารทุกชนิด (contactSnapshot = ภาพนิ่ง ณ วันออกเอกสาร — **ไม่แตะ** ตามเจตนาเดิมของฟิลด์)
       moved.documents = (await tx.accountDocument.updateMany({ where: { contactId: secondaryId }, data: { contactId: primaryId } })).count;
       if (input.failAfter === "documents") throw new Error("TEST_INJECTED_FAILURE");

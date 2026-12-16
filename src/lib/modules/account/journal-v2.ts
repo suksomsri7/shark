@@ -684,8 +684,12 @@ export async function reverseJournalEntry(ctx: JournalCtx, entryId: string, reas
       if (e.refType === DEPRECIATION_REF) await reverseDepreciationEntryInTx(ctx, tx, e);
       await reverseAssetDisposalInTx(ctx, tx, e); // audit 1214 รอบ 2 (C1) ▸ ใบขาย/ตัดจำหน่ายสินทรัพย์ ⇒ ถอยการจำหน่ายในทะเบียน ◂
       if (e.refType === "AccountBankStatementLine") await releaseStatementLineInTx(ctx, tx, e);
-      return reverseEntry(ctx, entryId, note, tx as never);
-    });
+      const rr = await reverseEntry(ctx, entryId, note, tx as never);
+      // audit 1214 B2 (R2 ต่ำ) ▸ ข้ามการกลับรายการ (แข่งกัน/สถานะเปลี่ยน) ⇒ โยนเพื่อย้อนทั้งธุรกรรม — เดิมคืน skipped แล้ว commit
+      //   การลบแถวค่าเสื่อม/ถอยการจำหน่าย/ปล่อยแถว statement ไปแล้วทั้งที่ใบสำคัญยังมีผล (ทะเบียนกับ GL ไม่ตรงกัน) ◂
+      if ("skipped" in rr) throw new JournalReverseSkipped();
+      return rr;
+    }).catch((x: unknown) => (x instanceof JournalReverseSkipped ? ({ skipped: true } as const) : Promise.reject(x)));
     if ("skipped" in r) return { ok: false, reason: "ใบสำคัญนี้กลับรายการไม่ได้ (สถานะไม่ใช่บันทึกแล้ว)" };
     const created = await db.accountJournalEntry.findFirst({ where: { id: r.entryId }, select: { docNo: true } });
     return { ok: true, entryId: r.entryId, docNo: created?.docNo ?? "" };
@@ -696,6 +700,7 @@ export async function reverseJournalEntry(ctx: JournalCtx, entryId: string, reas
 }
 
 const DEPRECIATION_REF = "AccountDepreciation";
+class JournalReverseSkipped extends Error {}
 const ASSET_DISPOSAL_REF_TYPE = "AccountFixedAssetDisposal"; // = asset.ts ASSET_DISPOSAL_REF (ไม่ import กันวงจร)
 
 /**

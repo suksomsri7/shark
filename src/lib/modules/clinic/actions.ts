@@ -113,11 +113,17 @@ export async function dispenseAction(unitSlug: string, formData: FormData) {
 }
 
 // ───────────────────────── เก็บเงิน ─────────────────────────
-export async function billVisitAction(unitSlug: string, visitId: string) {
+const PAY_TYPES = ["CASH", "TRANSFER", "PROMPTPAY", "CARD"] as const;
+/** audit 1214 B2 (R3 กลาง 11) ▸ ช่องทางรับเงินจากฟอร์ม (ไม่ส่ง = เงินสด เดิม · ค่าแปลก = ปฏิเสธที่ service) ◂ */
+const payTypeOf = (fd?: FormData | null) => {
+  const v = fd ? String(fd.get("payType") ?? "") : "";
+  return v === "" ? undefined : ((PAY_TYPES as readonly string[]).includes(v) ? (v as (typeof PAY_TYPES)[number]) : undefined);
+};
+export async function billVisitAction(unitSlug: string, visitId: string, formData?: FormData) {
   const { auth, unit } = await requireUnit(unitSlug);
   assertClinicCan(auth, unit.id, "clinic.bill");
   try {
-    await clinic.billVisit(ctxOf(auth, unit.id), visitId);
+    await clinic.billVisit(ctxOf(auth, unit.id), visitId, { payType: payTypeOf(formData) });
   } catch {
     // ไม่มี POS → กลับหน้าเดิม
   }

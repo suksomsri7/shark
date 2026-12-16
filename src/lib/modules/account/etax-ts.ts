@@ -32,6 +32,8 @@ import { loadPrintView } from "./print-view";
 import { runAccountTx } from "./gl";
 import { lockDocumentRow } from "./service";
 
+class EtaxRecheck extends Error {}
+
 // ═══════════════════ ชนิดเอกสาร · หัวเรื่อง · ชื่อไฟล์ (pure) ═══════════════════
 
 /** ประกาศ ข้อ 5 ข้อ 8 [V]: ใบกำกับภาษีเต็มรูป · ใบเพิ่มหนี้ · ใบลดหนี้ — ไม่รวมใบรับ */
@@ -397,6 +399,13 @@ export async function sendEtaxTs(ctx: BookCtx, input: EtaxSendInput): Promise<Et
   const transport = etaxTransport();
   const row = await runAccountTx(async (tx) => {
     await lockDocumentRow(tx, ctx.tenantId, ctx.systemId, input.documentId);
+    // audit 1214 B2 (R2 ต่ำ) ▸ ตรวจสถานะใหม่หลังได้ล็อก — ระหว่างตรวจก่อนหน้า (นอกล็อก) กับตอนนี้ เอกสารอาจถูกยกเลิก/ได้ไฟล์ประทับเวลาแล้ว
+    //   หรืออีกคำขอเพิ่งส่ง (ส่งซ้ำพร้อมกัน = ใบกำกับสองฉบับในระบบประทับเวลา) ◂
+    const cur = await tx.accountDocument.findFirst({ where: { id: input.documentId, systemId: ctx.systemId }, select: { status: true } });
+    if (!cur || cur.status === "VOIDED" || cur.status === "CANCELLED" || cur.status === "DRAFT") throw new EtaxRecheck("ใบนี้ไม่อยู่ในสถานะที่ส่งได้แล้ว (ถูกยกเลิกระหว่างเตรียมส่ง)");
+    const latest = await tx.accountEtaxSubmission.findFirst({ where: { documentId: input.documentId }, orderBy: { attemptNo: "desc" }, select: { status: true, createdAt: true } });
+    if (mode === "SEND" && latest?.status === "STAMPED") throw new EtaxRecheck("ใบนี้ได้ไฟล์ประทับเวลาแล้ว");
+    if (mode === "SEND" && latest && (latest.status === "QUEUED" || latest.status === "SENT") && st.state !== latest.status) throw new EtaxRecheck("มีการส่งใบนี้เข้ามาพร้อมกัน — รีเฟรชแล้วตรวจสถานะก่อนส่งซ้ำ");
     const n = await tx.accountEtaxSubmission.aggregate({ where: { documentId: input.documentId }, _max: { attemptNo: true } });
     const attemptNo = (n._max.attemptNo ?? 0) + 1;
     const sub = await tx.accountEtaxSubmission.create({
@@ -416,7 +425,8 @@ export async function sendEtaxTs(ctx: BookCtx, input: EtaxSendInput): Promise<Et
     await tx.accountEtaxSubmission.update({ where: { id: sub.id }, data: { pdfFileId: fileId } });
     if (input.ack && pre.warnings.some((w) => w.ack)) await recordLegalAckInTx(tx, { tenantId: ctx.tenantId, ack: input.ack, op: "account.etax.ts.send", targetType: "AccountDocument", targetId: input.documentId, warnings: pre.warnings.filter((w) => w.ack) });
     return sub;
-  });
+  }).catch((e: unknown) => (e instanceof EtaxRecheck ? e : Promise.reject(e)));
+  if (row instanceof EtaxRecheck) return { ok: false, code: "NOT_ELIGIBLE", reason: row.message };
   const sent = await transport.send({ from: settings.senderEmail, to, cc, subject, text, attachment: { filename: attachmentName, content: bytes, contentType: "application/pdf" } });
   const status: EtaxState = sent.ok ? "SENT" : "FAILED";
   await db.accountEtaxSubmission.update({ where: { id: row.id }, data: sent.ok ? { status, sentAt: accountNow(), providerMessageId: sent.providerId } : { status, error: sent.error.slice(0, 500) } });

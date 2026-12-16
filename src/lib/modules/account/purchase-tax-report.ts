@@ -6,6 +6,7 @@
 //   รายการปรับปรุงมือ (T1.9) แยกส่วน · ส่วนที่หักไม่ได้ (บัญชีภาษีซื้อไม่ขอคืน ตามเหตุ T1.4) + รอใบกำกับ (T1.5) แสดงต่อท้าย ไม่รวมยอด
 // design note: ledger/wo-notes/T1.6.md
 // ─────────────────────────────────────────────────────────────
+import { docVatRateGroups } from "./totals";
 import { tenantDb } from "@/lib/core/db";
 import { DOC_SETTINGS_KEY } from "./settings-schema";
 import { pendingInputVat } from "./input-vat";
@@ -162,6 +163,9 @@ type Agg = {
   journalNo: string;
   memo: string | null;
   manual: boolean;
+  /** audit 1214 B2 (R3 กลาง 1 ฝั่งซื้อ) ▸ refType ของใบสำคัญ (ต้นทางที่ไม่ใช่เอกสาร) + id ของใบทั้งหมดในกลุ่ม */
+  entryRefType?: string | null;
+  entryIds?: string[];
 };
 
 /** บรรทัดของบัญชีในเดือน → รวมต่อต้นทาง (เอกสาร / รายการบัญชี) · ทิศ: เดบิตสุทธิ = + */
@@ -179,7 +183,8 @@ async function aggregate(ctx: Ctx, ledgerIds: string[], periodKey: string): Prom
     const e = l.entry;
     const isDoc = e.refType === "AccountDocument" && !!e.refId;
     const key = isDoc ? `doc:${e.refId}` : `jv:${e.id}`;
-    const a = m.get(key) ?? { key, refId: isDoc ? e.refId : null, vat: 0, reversalVat: 0, hasOriginal: false, firstDate: e.date, reversalDate: null, journalNo: e.docNo, memo: e.memo, manual: false };
+    const a = m.get(key) ?? { key, refId: isDoc ? e.refId : null, vat: 0, reversalVat: 0, hasOriginal: false, firstDate: e.date, reversalDate: null, journalNo: e.docNo, memo: e.memo, manual: false, entryRefType: e.refType, entryIds: [] };
+    if (!a.entryIds?.includes(e.id)) (a.entryIds ??= []).push(e.id);
     if (!isDoc && e.source === "MANUAL") a.manual = true;
     a.vat += v;
     if (e.reversalOfId) {
@@ -281,7 +286,11 @@ export async function purchaseTaxReport(
   /** ฐานของส่วนนี้ = ฐานเอกสาร × (ภาษีส่วนนี้ ÷ ภาษีทั้งใบ) · ทิศตามภาษี */
   const baseOf = (d: Doc | undefined, vat: number) => {
     if (!d) return 0;
-    const docBase = Math.abs(d.subTotal - d.discountAmount);
+    // audit 1214 B2 (R3 ต่ำ) ▸ ฐานของใบ = มูลค่าบรรทัดที่มีภาษี (อัตรา > 0) หลังเกลี่ยส่วนลด — เดิม subTotal − ส่วนลด รวมบรรทัด 0%/ยกเว้น
+    //   (ฐานในรายงานภาษีซื้อ/ภ.พ.30 ช่องซื้อที่มีภาษีเกินจริง · CVI §17 §19) · ใบไม่มีบรรทัด/ไม่มีกลุ่มอัตรา = ทางเดิม ◂
+    const groups = d.lines.length && d.vatMode !== "NONE" ? docVatRateGroups({ lines: d.lines.map((l) => ({ amount: l.amount, vatRateBp: l.vatRateBp })), discountAmount: d.discountAmount, vatMode: d.vatMode, vatRegistered: true, vatRateBp: stdRateBp }) : [];
+    const taxable = groups.filter((g) => g.rateBp > 0).reduce((t, g) => t + g.base, 0);
+    const docBase = groups.length && taxable > 0 ? Math.abs(taxable) : Math.abs(d.subTotal - d.discountAmount);
     const docVat = Math.abs(d.vatAmount);
     const b = docVat > 0 ? Math.round((docBase * Math.abs(vat)) / docVat) : docBase;
     return vat < 0 ? -b : b;
@@ -310,7 +319,41 @@ export async function purchaseTaxReport(
   // ── 1) ตัวรายงาน: รายใบ + ปรับปรุง ──
   const rows: PurchaseTaxRow[] = [];
   const adjustments: PurchaseTaxRow[] = [];
+  // audit 1214 B2 (R3 กลาง 1 ฝั่งซื้อ) ▸ ภาษีซื้อค่าธรรมเนียม/ค่าขนส่งของตลาดออนไลน์ (gl.postMarketplaceSettlement · refType AccountMarketplaceImport)
+  //   เดิมเป็นแถวปรับปรุงฐาน 0 ⇒ ฐานซื้อของรายงาน/ภ.พ.30 ขาด · ตอนนี้เป็นแถวของรายงาน ฐาน = ขาค่าธรรมเนียม/ค่าขนส่งของใบนั้นที่มีภาษีซื้อคู่
+  //   (ขาที่ไม่มีใบกำกับ = ไม่มีภาษีซื้อ ไม่อยู่ในฐาน) · ใบกลับรายการ (ยกเลิกการนำเข้า) = ติดลบ · CVI §17 §18 §19 ◂
+  const mktBase = new Map<string, number>();
+  {
+    const mkt = claim.aggs.filter((a) => !a.refId && a.entryRefType === "AccountMarketplaceImport" && a.vat !== 0);
+    const ids = mkt.flatMap((a) => a.entryIds ?? []);
+    if (ids.length) {
+      const maps = await tenantDb(ctx).accountMapping.findMany({ where: { key: { in: ["MKT_FEE", "MKT_SHIPPING", "VAT_INPUT"] } }, select: { key: true, accountId: true } });
+      const acc = new Map(maps.map((x) => [x.key, x.accountId]));
+      const ls = await tenantDb(ctx).accountJournalLine.findMany({ where: { entryId: { in: ids } }, select: { entryId: true, accountId: true, debit: true, credit: true, note: true } });
+      for (const a of mkt) {
+        let b = 0;
+        for (const id of a.entryIds ?? []) {
+          const el = ls.filter((l) => l.entryId === id);
+          const vatNotes = el.filter((l) => l.accountId === acc.get("VAT_INPUT")).map((l) => l.note ?? "");
+          const net = (k: string) => el.filter((l) => l.accountId === acc.get(k)).reduce((t, l) => t + l.debit - l.credit, 0);
+          if (vatNotes.some((n) => n.includes("ค่าธรรมเนียม"))) b += net("MKT_FEE");
+          if (vatNotes.some((n) => n.includes("ค่าขนส่ง"))) b += net("MKT_SHIPPING");
+        }
+        mktBase.set(a.key, b);
+      }
+    }
+  }
   for (const a of claim.aggs) {
+    if (!a.refId && mktBase.has(a.key)) {
+      const base = mktBase.get(a.key)!;
+      rows.push({
+        key: a.key, kind: "JOURNAL", seq: null, receivedDate: bkkYmd(a.firstDate), invoiceDate: bkkYmd(a.firstDate), invoiceNo: a.journalNo, docNo: a.journalNo, docId: null, docType: null,
+        vendorName: "ค่าธรรมเนียม/ค่าขนส่งตลาดออนไลน์ (ใบกำกับของแพลตฟอร์ม)", vendorTaxId: "", vendorBranchCode: "", rateBp: base !== 0 ? Math.round((a.vat / base) * 10000) : stdRateBp, base, vat: a.vat,
+        notes: [`ภาษีซื้อจากการนำเข้ายอดตลาดออนไลน์ ${a.journalNo}${a.memo ? ` · ${a.memo}` : ""} (ฐานจากขาค่าธรรมเนียม/ค่าขนส่งในใบสำคัญ — ผู้ขาย/เลขที่ใบกำกับดูจากใบกำกับของแพลตฟอร์ม)`],
+        cancelled: a.reversalVat !== 0 && !a.hasOriginal,
+      });
+      continue;
+    }
     if (!a.refId) {
       if (a.vat === 0) continue;
       adjustments.push({
