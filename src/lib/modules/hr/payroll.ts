@@ -3,7 +3,7 @@ import { lockHrSettings, writeHrSettingsKeys } from "./settings-lock"; // HR-SET
 import { Prisma } from "@prisma/client"; // HR H0.6 r3 ▸ ค่า (Prisma.join) ไม่ใช่แค่ type ◂
 // CRM C3.3 ▸ `hr.payroll.paid` ยิงใน tx เดียวกับการปิดรอบ (markPaid) ◂
 import { emitOutbox } from "@/lib/core/outbox";
-import { postPayrollJV, reverseEntry } from "@/lib/modules/account";
+import { reverseEntry } from "@/lib/modules/account"; // audit 1214 RV3 (M1) ▸ postPayrollJV (ไม่มีคีย์) ไม่มีผู้เรียกแล้ว ◂
 import { payrollBookOf, payrollLinkRemoved as payrollLinkRemovedOf, linkPayrollBook, postPayrollAccrualJV, postPayrollPayJV, reversePayrollRunJV, payrollPayAccountsOf, postPayrollV1KeyedJV } from "@/lib/modules/account";
 import { payrollEntryStateInTx, payrollOwnerOk, setPayrollLinkPosting } from "@/lib/modules/account"; // HR H3.7 ▸ fix r1 F1–F7 ◂ // HR H3.7 ▸ บัญชีเงินเดือนรุ่น 2 (ตั้งค้างจ่าย · จ่าย · กลับรายการ) ผ่าน facade บัญชีเท่านั้น ◂
 import { accrualAmountsV2, payrollAccrualDay, paidOnOk, REFUND_OF_PREFIX, refundClaimIdOf, type AccrualBound, type AccrualItem, type RefundClaim } from "./payroll-journal-rules"; // HR H3.7 ◂
@@ -3059,8 +3059,9 @@ async function approveRunV2(ctx: Ctx, runId: string, expect: ApproveExpect | und
       await lockRunPeriod(tx, ctx, run.periodKey);
       if (hooks.__failJournal) throw new Error("test: journal post failed");
       const posted = acct
-        ? (await postPayrollJV(
+        ? (await postPayrollV1KeyedJV( // audit 1214 RV3 (M1) ▸ เดิม postPayrollJV ไม่มีคีย์ ⇒ ไม่มีเครื่องหมายเงินเดือน · คีย์รอบ = ผูกไม่สำเร็จแล้วกดใหม่ใช้ใบเดิม (แบบ :1225) ◂
             { tenantId: ctx.tenantId, systemId: acct.id },
+            runId,
             { payDate: run.payDate, periodKey: run.periodKey, grossSatang: run.totalGrossSatang, ssoEmployeeSatang: run.totalSsoEmployeeSatang, ssoEmployerSatang: run.totalSsoEmployerSatang, whtSatang: run.totalWhtSatang, netSatang: run.totalNetSatang },
             tx as never,
           )).entryId
@@ -4027,3 +4028,69 @@ async function money2VoidAudits(ctx: Ctx, actorId: string | null, list: Money2Vo
   for (const v of list) await writeAudit({ tenantId: ctx.tenantId, actorType: actorId ? "USER" : "SYSTEM", actorId, action: "hr.payadjust.refund_void", targetType: "HrPayAdjustment", targetId: v.id, after: { code, claimId: v.claimId, runId } });
 }
 // ◂ HR MONEY-2
+
+// audit 1214 RV3 (M1) ▸ จาก id ใบสำคัญที่ผู้อ่านของบัญชีถืออยู่ คืนตัวที่รอบจ่ายเงินเดือน (ทุกสถานะ รวม REVERSED) ของร้านนี้ผูกไว้
+//   ใช้กับ JV รุ่น 1 ที่ลงแบบไม่มีคีย์ (`postPayrollJV` — ข้อมูลเก่าทั้งหมดก่อน H3.7) ซึ่งไม่มีเครื่องหมายใน refType/idempotencyKey ◂
+export async function payrollJournalEntryIds(tenantId: string, entryIds: string[]): Promise<string[]> {
+  const ids = [...new Set(entryIds.filter(Boolean))];
+  if (!tenantId || ids.length === 0) return [];
+  // ข้ามระบบ HR ของร้าน (ไม่รู้ systemId ของรอบ) ⇒ SQL ตรงที่มี tenantId ใน WHERE (ไม่ import prisma ดิบ — ratchet F5.1)
+  const rows = await tenantDb({ tenantId }).$queryRaw<{ j: string }[]>`
+    SELECT "journalEntryId" AS "j" FROM "HrPayrollRun" WHERE "tenantId" = ${tenantId} AND "journalEntryId" = ANY(${ids}::text[])`;
+  return rows.map((r) => r.j);
+}
+
+// ═══ audit 1214 RV3 (SF7 ส่วนที่เหลือ) ▸ รอบจ่ายที่อนุมัติแล้วแต่ไม่ได้ลงบัญชี (ไม่มีสมุด / ปิดการลง / ยกเลิกการเชื่อม / หลายเล่ม) ═══
+//   หน้า บัญชี › รายงาน › รายการลงบัญชีที่ค้าง แสดงพร้อมเหตุผล + ปุ่ม "ลงบัญชีตอนนี้" เมื่อการเชื่อมชี้มาที่สมุดเล่มนั้นแล้ว
+//   ลงได้เฉพาะรอบรุ่น 1 (JV ใบเดียวแบบรุ่น 1 · คีย์รอบ — กดซ้ำ/พร้อมกัน = ใบเดียว) · รอบรุ่น 2 (ตั้งค้างจ่าย + จ่าย สองขั้น) แสดงเหตุผลอย่างเดียว ◂
+export type UnpostedPayrollRun = { hrSystemId: string; hrSystemName: string; runId: string; periodKey: string; payDate: Date; status: string; engineVersion: number; note: string | null; totalNetSatang: number; postable: boolean; why: string };
+const LATE_V2_WHY = "รอบรุ่น 2 (ตั้งค้างจ่าย + จ่าย) — ลงบัญชีย้อนหลังจากหน้านี้ยังไม่รองรับ ให้กลับรายการรอบที่หน้าเงินเดือนแล้วอนุมัติใหม่หลังเชื่อมสมุด";
+export async function unpostedPayrollRunsForBook(tenantId: string, bookId: string): Promise<UnpostedPayrollRun[]> {
+  const hrs = await tenantDb({ tenantId }).appSystem.findMany({ where: { type: "HR" }, select: { id: true, name: true }, orderBy: { createdAt: "asc" } });
+  const out: UnpostedPayrollRun[] = [];
+  for (const h of hrs) {
+    const ctx = { tenantId, systemId: h.id };
+    const book = await payrollV1BookOf(ctx);
+    if (book.id && book.id !== bookId) continue; // ลงสมุดเล่มอื่นของร้าน
+    const runs = await tenantDb(ctx).hrPayrollRun.findMany({
+      where: { status: { in: ["APPROVED", "PAID"] }, journalEntryId: null, totalNetSatang: { gt: 0 } },
+      select: { id: true, periodKey: true, payDate: true, status: true, engineVersion: true, note: true, totalNetSatang: true },
+      orderBy: [{ periodKey: "asc" }, { createdAt: "asc" }],
+      take: 100,
+    });
+    for (const r of runs) {
+      const v1 = r.engineVersion === 1;
+      const postable = v1 && book.id === bookId;
+      const why = !v1 ? LATE_V2_WHY : book.id === bookId ? (r.note ?? "อนุมัติแล้วแต่ยังไม่ได้ลงบัญชี") + " — สมุดเล่มนี้เชื่อมแล้ว ลงบัญชีได้" : (book.why ?? r.note ?? "ยังไม่ได้เชื่อมสมุดบัญชีเงินเดือน");
+      out.push({ hrSystemId: h.id, hrSystemName: h.name, runId: r.id, periodKey: r.periodKey, payDate: r.payDate, status: String(r.status), engineVersion: r.engineVersion, note: r.note, totalNetSatang: r.totalNetSatang, postable, why });
+    }
+  }
+  return out;
+}
+
+/** ลงบัญชีรอบรุ่น 1 ที่อนุมัติแล้วแต่ไม่ได้ลง (ไปยังสมุดที่การเชื่อมชี้ ซึ่งต้องเป็น bookId) — ธุรกรรมเดียวบนขอบเขตสมุด: ลง JV (คีย์รอบ) → ผูก journalEntryId */
+export async function postUnpostedPayrollRun(ctx: Ctx, runId: string, bookId: string): Promise<{ ok: true; entryId: string } | { ok: false; reason: string }> {
+  const book = await payrollV1BookOf(ctx);
+  if (book.id !== bookId) return { ok: false, reason: book.why ?? "การเชื่อมสมุดบัญชีเงินเดือนไม่ได้ชี้มาที่สมุดเล่มนี้" };
+  const run = await tenantDb(ctx).hrPayrollRun.findFirst({ where: { id: runId }, select: { id: true, periodKey: true, payDate: true, status: true, engineVersion: true, journalEntryId: true, totalGrossSatang: true, totalSsoEmployeeSatang: true, totalSsoEmployerSatang: true, totalWhtSatang: true, totalNetSatang: true } });
+  if (!run) return { ok: false, reason: RUN_NOT_FOUND };
+  if (run.journalEntryId) return { ok: false, reason: "รอบนี้ลงบัญชีแล้ว" };
+  if (run.status !== "APPROVED" && run.status !== "PAID") return { ok: false, reason: "ลงบัญชีได้เฉพาะรอบที่อนุมัติแล้ว" };
+  if (run.engineVersion !== 1) return { ok: false, reason: LATE_V2_WHY };
+  try {
+    const entryId = await tenantDb({ tenantId: ctx.tenantId, systemId: bookId }).$transaction(async (t) => {
+      const tx = t as unknown as Prisma.TransactionClient;
+      await lockRunPeriod(tx, ctx, run.periodKey);
+      const posted = (await postPayrollV1KeyedJV({ tenantId: ctx.tenantId, systemId: bookId }, run.id, { payDate: run.payDate, periodKey: run.periodKey, grossSatang: run.totalGrossSatang, ssoEmployeeSatang: run.totalSsoEmployeeSatang, ssoEmployerSatang: run.totalSsoEmployerSatang, whtSatang: run.totalWhtSatang, netSatang: run.totalNetSatang }, tx as never)).entryId;
+      const linked = await tx.$executeRaw`
+        UPDATE "HrPayrollRun" SET "journalEntryId" = ${posted}, "note" = ${"อนุมัติแล้ว · ลงบัญชีภายหลังจากหน้าบัญชี"}
+        WHERE "id" = ${run.id} AND "tenantId" = ${ctx.tenantId} AND "systemId" = ${ctx.systemId}
+          AND "status" IN ('APPROVED'::"PayrollRunStatus", 'PAID'::"PayrollRunStatus") AND "journalEntryId" IS NULL`;
+      if (linked !== 1) throw new Error("รอบนี้ถูกลงบัญชี/เปลี่ยนสถานะไปแล้ว — โหลดหน้าใหม่");
+      return posted;
+    }, H34_TX);
+    return { ok: true, entryId };
+  } catch (e) {
+    return { ok: false, reason: e instanceof Error ? e.message.slice(0, 300) : "ลงบัญชีไม่สำเร็จ" };
+  }
+}

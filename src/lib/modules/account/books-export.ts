@@ -11,7 +11,7 @@ import { buildZip, type ZipEntry } from "@/lib/core/zip";
 import { legalWarning, legalWarningRefTh } from "@/lib/core/settings/legal/warnings";
 import { complianceValueAt } from "./legal-values";
 import { accountNow } from "./clock";
-import { isPayrollEntry, PAYROLL_MASK_LABEL } from "./payroll-mask"; // audit 1214 A2 (มติข้อ 12) ◂
+import { PAYROLL_MASK_LABEL, payrollMatcher } from "./payroll-mask"; // audit 1214 A2 (มติข้อ 12) ◂
 
 export type BooksArchiveSummary = {
   entries: number;
@@ -59,7 +59,7 @@ export async function buildBooksArchive(
     bdb.accountJournalEntry.findMany({
       where: {},
       orderBy: [{ date: "asc" }, { docNo: "asc" }],
-      select: { id: true, docNo: true, date: true, periodKey: true, book: true, memo: true, status: true, source: true, refType: true, idempotencyKey: true, reversalOf: { select: { docNo: true } }, lines: { select: { accountId: true, debit: true, credit: true, note: true }, orderBy: { id: "asc" } } },
+      select: { id: true, docNo: true, date: true, periodKey: true, book: true, memo: true, status: true, source: true, refType: true, idempotencyKey: true, reversalOfId: true, reversalOf: { select: { docNo: true } }, lines: { select: { accountId: true, debit: true, credit: true, note: true }, orderBy: { id: "asc" } } },
     }),
     bdb.accountDocument.findMany({
       where: {},
@@ -73,7 +73,8 @@ export async function buildBooksArchive(
   // audit 1214 A2 ▸ ผู้ส่งออกไม่มี hr.payroll.read: สมุดรายวัน (HTML/CSV) ใบเงินเดือน = บรรทัดเดียว ยอดรวมใบ · แยกประเภท = ยอดคงไว้ คำอธิบายเป็นป้าย ◂
   const PAYROLL_ACC = "__payroll__";
   acc.set(PAYROLL_ACC, { id: PAYROLL_ACC, code: "", name: PAYROLL_MASK_LABEL, type: "EXPENSE" } as (typeof ledgers)[number]);
-  const payrollMasked = (e: (typeof entries)[number]) => !opts.showPayroll && isPayrollEntry(e);
+  const isPay = opts.showPayroll ? () => false : await payrollMatcher(ctx.tenantId, entries); // audit 1214 RV3 (M1) ▸ + รอบจ่ายที่ผูกใบ/ใบกลับรายการ ◂
+  const payrollMasked = (e: (typeof entries)[number]) => isPay(e);
   const journalEntries = entries.map((e) =>
     payrollMasked(e)
       ? { ...e, memo: PAYROLL_MASK_LABEL, lines: [{ accountId: PAYROLL_ACC, debit: e.lines.reduce((n, l) => n + l.debit, 0), credit: e.lines.reduce((n, l) => n + l.credit, 0), note: null }] }

@@ -245,8 +245,8 @@ export async function buildClosingPack(ctx: Ctx, periodKey: string, opts: { /** 
     reports.trialBalance(ctx, fromKey, toKey),
     books.ledgerBookAll(ctx, { from, to, showPayroll: opts.showPayroll }),
     books.journalBookAll(ctx, { from, to, showPayroll: opts.showPayroll }),
-    books.subsidiaryLedger(ctx, { side: "AR", from, to }),
-    books.subsidiaryLedger(ctx, { side: "AP", from, to }),
+    books.subsidiaryLedger(ctx, { side: "AR", from, to, showPayroll: opts.showPayroll }), // audit 1214 RV3 (S5) ◂
+    books.subsidiaryLedger(ctx, { side: "AP", from, to, showPayroll: opts.showPayroll }),
     reports.pp30Csv(ctx, periodKey).catch(() => null),
     purchaseTaxReport(ctx, periodKey).catch(() => null),
     monthCloseStatus(ctx, periodKey),

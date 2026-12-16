@@ -135,3 +135,5 @@ export { auditLineCapReached, auditLineQuota, buildLineDigests, claimLineNotices
 export async function payrollPnd1Part(...args: Parameters<typeof import("./filings/service").payrollPnd1Part>): ReturnType<typeof import("./filings/service").payrollPnd1Part> {
   return (await import("./filings/service")).payrollPnd1Part(...args);
 }
+// audit 1214 RV3 (M1) ▸ ใบสำคัญที่รอบจ่ายเงินเดือนผูกไว้ (`HrPayrollRun.journalEntryId`) — ตัวปิดบังเงินเดือนของบัญชีระบุ JV รุ่น 1 แบบไม่มีคีย์ (ข้อมูลเก่า) ได้ · อ่านอย่างเดียว ◂
+export { payrollJournalEntryIds, unpostedPayrollRunsForBook, postUnpostedPayrollRun, type UnpostedPayrollRun } from "./payroll"; // + RV3 (SF7) รอบที่อนุมัติแล้วแต่ไม่ได้ลงบัญชี ◂

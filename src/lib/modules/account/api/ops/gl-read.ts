@@ -991,7 +991,7 @@ const reportsSubsidiaryLedger = defineOp({
     const title = SUBSIDIARY_TITLE_TH[input.side];
     const [header, r] = await Promise.all([
       bookHeaderOf(ctx, title),
-      subsidiaryLedger(ctx, { side: input.side, from: dayStart(input.from), to: dayEnd(input.to), contactId: input.contactId }),
+      subsidiaryLedger(ctx, { side: input.side, from: dayStart(input.from), to: dayEnd(input.to), contactId: input.contactId, showPayroll: actorCanSeePayroll(actor) }), // audit 1214 RV3 (S5) ◂
     ]);
     return {
       header: { orgName: header.orgName, taxId: header.taxId, branch: header.branchLabel, bookTitle: title, from: input.from, to: input.to },

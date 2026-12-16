@@ -502,6 +502,7 @@ const ALLOWED_EDGES = new Set([
   "account→chat",
   // ORACLE-EDIT (audit 1214 B2 · R4 S4-M7 / R3 กลาง 4 — ต้องให้ผู้คุมยืนยัน): account→hr — จอ ภ.ง.ด.1 ของบัญชีแสดง/ยื่นยอดรวมกับส่วนเงินเดือน
   //   ผ่าน facade `hr.payrollPnd1Part` (อ่านอย่างเดียว · lazy import ใน account/wht.ts เท่านั้น) · ทิศกลับ hr→account (`pnd1DocumentPartForHr`) ใช้ facade เดิม
+  //   + audit 1214 RV3 (M1): `hr.payrollJournalEntryIds` (อ่านอย่างเดียว · lazy import ใน account/payroll-mask.ts) — ตัวปิดบังเงินเดือนระบุ JV รุ่น 1 ที่รอบจ่ายผูก
   "account→hr",
   // ◂ POS P1.1b
   // CAL1.2 ▸ ปฏิทินส่วนตัวของเลขา (docs/modules/32-secretary-calendar.md §4.5 · R-CAL-23): `calendar/links.ts` ตรวจว่าผู้ใช้ "อ่าน"
@@ -967,6 +968,8 @@ console.log("\n── F15: equals แบบ insensitive ต้องผ่าน
     { file: "src/lib/modules/account/index.ts", snippet: 'const xs = await db.accountJournalEntry.findMany({ where: { refType: "PosSale", refId: input.saleId, idempotencyKey: { startsWith: keyBase } }, select: { id: true, status: true } });', count: 1 },
     { file: "src/lib/modules/account/index.ts", snippet: 'const legacyLive = chain.some((e) => e.status === "POSTED" && e.depth % 2 === 1) || (await crmTenantDb({ tenantId: ctx.tenantId, systemId: ctx.systemId }).accountJournalEntry.count({ where: { refType: "PosSale", refId: input.saleId, status: "POSTED", idempotencyKey: { startsWith: `PosSale#${input.saleId}${RC_ADJ}` } } })) > 0;', count: 1 },
     { file: "src/lib/modules/account/service.ts", snippet: "where: { tenantId: row.tenantId, title: REPORT_MARKER_TITLE, body: { contains: key } },", count: 1 },
+    // ORACLE-EDIT (audit 1214 RV3 · M2): ข้อความ "ไม่มี consumer" ของ core/outbox (ค่าคงที่ในโค้ด — ผู้ใช้ส่งค่าเข้ามาไม่ได้) — event ที่ไม่มีตัวรับไม่กันปิดงวด
+    { file: "src/lib/modules/account/posting-queue.ts", snippet: "const notNoConsumer = { OR: [{ lastError: null }, { NOT: { lastError: { startsWith: NO_CONSUMER_PREFIX } } }] };", count: 1 },
     // ORACLE-EDIT (ผู้คุม 7 พ.ย. · h5-rcadj-key): SVC H.5 คีย์ JV ปรับบิลร้านลงห้อง `PosSale#<sale>#RCADJ#` ประกอบในเซิร์ฟเวอร์ (keyBase จาก saleId ของระบบ) — ผู้ใช้ส่งค่าเข้ามาไม่ได้
     { file: "src/lib/modules/account/index.ts", snippet: 'const adjs = await db.accountJournalEntry.findMany({ where: { refType: "PosSale", refId: input.saleId, idempotencyKey: { startsWith: keyBase } }, select: { id: true, status: true } });', count: 1 },
     { file: "src/lib/modules/account/index.ts", snippet: 'where: { refType: "PosSale", refId: input.saleId, status: "POSTED", reversalOfId: null, NOT: { idempotencyKey: { startsWith: keyBase } } },', count: 1 },

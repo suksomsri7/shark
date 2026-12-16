@@ -12,7 +12,7 @@ import { legalWarning, type LegalWarning } from "@/lib/core/settings/legal/warni
 import { BOOK_LABEL } from "./journal-v2";
 import { resolveMapping } from "./gl";
 import { sellerBranchLabelTh } from "./sales-tax-shared";
-import { isPayrollEntry, PAYROLL_MASK_LABEL } from "./payroll-mask"; // audit 1214 A2 (มติข้อ 12) ◂
+import { PAYROLL_MASK_LABEL, payrollMatcher } from "./payroll-mask"; // audit 1214 A2 (มติข้อ 12) ◂
 
 type Ctx = { tenantId: string; systemId: string };
 
@@ -94,6 +94,7 @@ async function readEntries(ctx: Ctx, where: Prisma.AccountJournalEntryWhereInput
       refType: true,
       refId: true,
       idempotencyKey: true, // audit 1214 A2 ◂
+      reversalOfId: true, // audit 1214 RV3 (M1) ◂
       lines: { select: { debit: true, credit: true, note: true, contactId: true, account: { select: { code: true, name: true } } }, orderBy: [{ debit: "desc" }, { id: "asc" }] },
     },
   });
@@ -105,10 +106,11 @@ async function readEntries(ctx: Ctx, where: Prisma.AccountJournalEntryWhereInput
   ]);
   const cName = new Map(contacts.map((c) => [c.id, c.name]));
   const dNo = new Map(docs.map((d) => [d.id, d.docNo]));
+  const isPay = showPayroll ? () => false : await payrollMatcher(ctx.tenantId, rows); // audit 1214 RV3 (M1) ◂
   return rows.map((r) => {
     const full = r.lines.map((l) => ({ accountCode: l.account.code, accountName: l.account.name, contactName: l.contactId ? (cName.get(l.contactId) ?? null) : null, note: l.note, debit: l.debit, credit: l.credit }));
     // audit 1214 A2 ▸ ใบสำคัญเงินเดือน + ผู้ดูไม่มี hr.payroll.read = บรรทัดเดียว ยอดรวมใบเท่าเดิม ◂
-    const masked = !showPayroll && isPayrollEntry(r);
+    const masked = isPay(r);
     const lines = masked
       ? [{ accountCode: "", accountName: PAYROLL_MASK_LABEL, contactName: null, note: null, debit: full.reduce((n, l) => n + l.debit, 0), credit: full.reduce((n, l) => n + l.credit, 0) }]
       : full;
@@ -182,7 +184,7 @@ export async function ledgerBookAll(ctx: Ctx, range: { from: Date; to: Date; /**
     db.accountJournalLine.groupBy({ by: ["accountId"], where: { systemId: ctx.systemId, ...accWhere, entry: { date: { lt: range.from } } }, _sum: { debit: true, credit: true } }),
   ]);
   const opening = new Map(openings.map((o) => [o.accountId, (o._sum.debit ?? 0) - (o._sum.credit ?? 0)]));
-  const lines: { accountId: string; debit: number; credit: number; note: string | null; entry: { date: Date; docNo: string; memo: string | null; refType: string | null; idempotencyKey: string | null } }[] = [];
+  const lines: { accountId: string; debit: number; credit: number; note: string | null; entry: { id: string; date: Date; docNo: string; memo: string | null; refType: string | null; idempotencyKey: string | null; reversalOfId: string | null } }[] = [];
   let cursor: string | undefined;
   const CH = JOURNAL_BOOK_CHUNK * 4;
   for (;;) {
@@ -191,7 +193,7 @@ export async function ledgerBookAll(ctx: Ctx, range: { from: Date; to: Date; /**
       orderBy: [{ id: "asc" }],
       take: CH,
       ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
-      select: { id: true, accountId: true, debit: true, credit: true, note: true, entry: { select: { date: true, docNo: true, memo: true, createdAt: true, refType: true, idempotencyKey: true } } },
+      select: { id: true, accountId: true, debit: true, credit: true, note: true, entry: { select: { id: true, date: true, docNo: true, memo: true, createdAt: true, refType: true, idempotencyKey: true, reversalOfId: true } } },
     });
     lines.push(...part);
     if (part.length < CH) break;
@@ -203,6 +205,7 @@ export async function ledgerBookAll(ctx: Ctx, range: { from: Date; to: Date; /**
     a.push(l);
     byAcc.set(l.accountId, a);
   }
+  const isPay = range.showPayroll ? () => false : await payrollMatcher(ctx.tenantId, [...new Map(lines.map((l) => [l.entry.id, l.entry])).values()]); // audit 1214 RV3 (M1) ◂
   const out: LedgerBookAccount[] = [];
   for (const led of ledgers) {
     const ls = (byAcc.get(led.id) ?? []).sort((x, y) => x.entry.date.getTime() - y.entry.date.getTime() || x.entry.docNo.localeCompare(y.entry.docNo));
@@ -211,7 +214,7 @@ export async function ledgerBookAll(ctx: Ctx, range: { from: Date; to: Date; /**
     let run = op;
     const rows = ls.map((l) => {
       run += l.debit - l.credit;
-      const memo = !range.showPayroll && isPayrollEntry(l.entry) ? PAYROLL_MASK_LABEL : (l.note ?? l.entry.memo); // audit 1214 A2 ◂
+      const memo = isPay(l.entry) ? PAYROLL_MASK_LABEL : (l.note ?? l.entry.memo); // audit 1214 A2 ◂
       return { date: l.entry.date, docNo: l.entry.docNo, memo, debit: l.debit, credit: l.credit, balance: run };
     });
     const debit = rows.reduce((s, r) => s + r.debit, 0);
@@ -277,7 +280,7 @@ export async function deriveRefContacts(
  *   บรรทัดที่ไม่มีผู้ติดต่อ (ลงก่อน T4.2) = อนุมานจากเอกสารต้นทาง (deriveRefContacts) ตอนอ่าน
  *   ผลรวมทุกแถว = ยอดบัญชีคุมใน GL (ข้อสอบ T4.2 ตรวจ)
  */
-export async function subsidiaryLedger(ctx: Ctx, input: { side: SubsidiarySide; from: Date; to: Date; contactId?: string | null }): Promise<SubsidiaryLedger> {
+export async function subsidiaryLedger(ctx: Ctx, input: { side: SubsidiarySide; from: Date; to: Date; contactId?: string | null; /** audit 1214 RV3 (S5) ▸ ผู้ดูมี hr.payroll.read · ไม่ส่ง = คำอธิบายบรรทัดจากใบเงินเดือนเป็นป้าย (ยอดคงไว้) */ showPayroll?: boolean }): Promise<SubsidiaryLedger> {
   const db = tenantDb(ctx);
   const accountId = await resolveMapping(ctx, input.side).catch(() => "");
   const account = accountId ? await db.accountLedger.findFirst({ where: { id: accountId }, select: { id: true, code: true, name: true } }) : null;
@@ -291,7 +294,7 @@ export async function subsidiaryLedger(ctx: Ctx, input: { side: SubsidiarySide; 
     db.accountJournalLine.findMany({
       where: { systemId: ctx.systemId, accountId: account.id, contactId: null, entry: { date: { lte: input.to } } },
       orderBy: [{ entry: { date: "asc" } }, { entry: { createdAt: "asc" } }, { id: "asc" }],
-      select: { debit: true, credit: true, note: true, entry: { select: { date: true, docNo: true, memo: true, refType: true, refId: true, reversalOf: { select: { refType: true, refId: true } } } } },
+      select: { debit: true, credit: true, note: true, entry: { select: { id: true, date: true, docNo: true, memo: true, refType: true, refId: true, idempotencyKey: true, reversalOfId: true, reversalOf: { select: { refType: true, refId: true } } } } },
     }),
   ]);
   const derived = await deriveRefContacts(ctx, orphans.map((l) => l.entry));
@@ -336,12 +339,15 @@ export async function subsidiaryLedger(ctx: Ctx, input: { side: SubsidiarySide; 
         : await db.accountJournalLine.findMany({
             where: { systemId: ctx.systemId, accountId: account.id, contactId: cid, entry: { date: { gte: input.from, lte: input.to } } },
             orderBy: [{ entry: { date: "asc" } }, { entry: { createdAt: "asc" } }, { id: "asc" }],
-            select: { debit: true, credit: true, note: true, entry: { select: { date: true, docNo: true, memo: true, createdAt: true } } },
+            select: { debit: true, credit: true, note: true, entry: { select: { id: true, date: true, docNo: true, memo: true, createdAt: true, refType: true, idempotencyKey: true, reversalOfId: true } } },
           });
     const fromOrphans = orphanLines.filter((l) => l.contactId === cid && l.entry.date >= input.from);
+    // audit 1214 RV3 (S5) ▸ บรรทัดจากใบเงินเดือน (เงินทดรอง/หักพนักงานที่ลง AR/AP) + ผู้ดูไม่มี hr.payroll.read = คำอธิบายเป็นป้าย ยอดคงไว้ ◂
+    const isPay = input.showPayroll ? () => false : await payrollMatcher(ctx.tenantId, [...direct.map((l) => l.entry), ...fromOrphans.map((l) => l.entry)]);
+    const masked = (e: Parameters<typeof isPay>[0], note: string | null) => (isPay(e) ? PAYROLL_MASK_LABEL : note);
     const merged = [
-      ...direct.map((l) => ({ debit: l.debit, credit: l.credit, note: l.note, date: l.entry.date, docNo: l.entry.docNo, memo: l.entry.memo })),
-      ...fromOrphans.map((l) => ({ debit: l.debit, credit: l.credit, note: l.note, date: l.entry.date, docNo: l.entry.docNo, memo: l.entry.memo })),
+      ...direct.map((l) => ({ debit: l.debit, credit: l.credit, note: masked(l.entry, l.note), date: l.entry.date, docNo: l.entry.docNo, memo: isPay(l.entry) ? PAYROLL_MASK_LABEL : l.entry.memo })),
+      ...fromOrphans.map((l) => ({ debit: l.debit, credit: l.credit, note: masked(l.entry, l.note), date: l.entry.date, docNo: l.entry.docNo, memo: isPay(l.entry) ? PAYROLL_MASK_LABEL : l.entry.memo })),
     ].sort((a, b) => a.date.getTime() - b.date.getTime() || (a.docNo ?? "").localeCompare(b.docNo ?? ""));
     let run = row?.opening ?? 0;
     const lines = merged.map((l) => {

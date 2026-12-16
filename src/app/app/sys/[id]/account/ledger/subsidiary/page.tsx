@@ -1,7 +1,8 @@
 import { DateInput } from "@/components/account-v2/DateInput";
 import Link from "next/link";
 import { loadAccountSystem, accountPageGate } from "@/lib/modules/account/guard";
-import { assertAccountCan } from "@/lib/modules/account/access";
+import { assertAccountCan, mc } from "@/lib/modules/account/access";
+import { canSeePayroll } from "@/lib/modules/account/payroll-mask"; // audit 1214 RV3 (S5) ◂
 import { bookHeaderOf, paginateBookRows, subsidiaryLedger, SUBSIDIARY_TITLE_TH, type BookRow, type SubsidiarySide } from "@/lib/modules/account/books-report";
 import { formatDateTh } from "@/lib/ui/date";
 import { BookPrintPages } from "@/components/account-v2/BookPrintPages";
@@ -34,7 +35,7 @@ export default async function SubsidiaryLedgerPage({
 
   const [header, data] = await Promise.all([
     bookHeaderOf(ctx, title),
-    subsidiaryLedger(ctx, { side, from: new Date(`${from}T00:00:00.000+07:00`), to: new Date(`${to}T23:59:59.999+07:00`), contactId: sp.contact ?? undefined }),
+    subsidiaryLedger(ctx, { side, from: new Date(`${from}T00:00:00.000+07:00`), to: new Date(`${to}T23:59:59.999+07:00`), contactId: sp.contact ?? undefined, showPayroll: canSeePayroll(mc(auth)) }),
   ]);
   const periodLabel = `${formatDateTh(from)} ถึง ${formatDateTh(to)}${data.account ? ` · บัญชีคุม ${data.account.code} ${data.account.name}` : ""}`;
   const q = (extra: string) => `${base}/ledger/subsidiary?side=${side}&from=${from}&to=${to}${extra}`;

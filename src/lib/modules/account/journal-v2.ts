@@ -35,7 +35,7 @@ export const JOURNAL_TABS = [
   { key: "GENERAL", label: "ทั่วไป", book: "GENERAL" },
 ] as const satisfies readonly { key: string; label: string; book: AccountJournalBook | null }[];
 import { accountDocHref } from "./doc-links";
-import { isPayrollEntry, maskedJournalLine, PAYROLL_MASK_LABEL } from "./payroll-mask"; // audit 1214 A2 (มติข้อ 12) ◂
+import { isPayrollEntry, maskedJournalLine, PAYROLL_MASK_LABEL, payrollMatcher } from "./payroll-mask"; // audit 1214 A2 (มติข้อ 12) ◂
 
 export type JournalTabKey = (typeof JOURNAL_TABS)[number]["key"];
 
@@ -344,9 +344,10 @@ export async function listJournalPaged(ctx: JournalCtx, input: JournalListInput 
   const userById = new Map(users.map((u) => [u.id, u.name]));
   const contactById = new Map(contacts.map((c) => [c.id, c.name]));
 
+  const isPay = input.showPayroll ? () => false : await payrollMatcher(ctx.tenantId, entries); // audit 1214 RV3 (M1) ▸ + รอบจ่ายที่ผูกใบ/ใบกลับรายการ ◂
   const rows: JournalListRow[] = entries.map((e) => {
     const row = listRowOf(e);
-    return !input.showPayroll && isPayrollEntry(e) ? maskPayrollRow(row) : row;
+    return isPay(e) ? maskPayrollRow(row) : row;
   });
   function listRowOf(e: (typeof entries)[number]): JournalListRow {
     const doc = e.refId ? docById.get(e.refId) : undefined;
@@ -680,7 +681,9 @@ export async function reverseJournalEntry(ctx: JournalCtx, entryId: string, reas
   const block = journalReverseBlockOf(e);
   if (block) return { ok: false, reason: `${e.docNo} ${block}` };
   // HR H3.7 ▸ fix r1 F3 (มติผู้คุมงาน — แบบเดียวกับหอพักด้านล่าง): ใบสำคัญที่ระบบเงินเดือนลง (ตั้งค้างจ่าย/จ่าย/กลับรายการ · JV รุ่น 1 ที่มีคีย์รอบ) กลับที่สมุดรายวันไม่ได้ — ถอยที่หน้าเงินเดือน (กลับรายการรอบจ่าย) ◂
-  if (e.refType === "hr-payroll" || (e.refType === "AccountManualJV" && ((await db.accountJournalEntry.findFirst({ where: { id: e.id }, select: { idempotencyKey: true } }))?.idempotencyKey ?? "").includes("#HR_PAYROLL_V1:"))) return { ok: false, reason: `${e.docNo} เป็นรายการบัญชีเงินเดือนที่ระบบเงินเดือนลงไว้ — กลับรายการที่สมุดรายวันไม่ได้ ให้กลับรายการรอบจ่ายที่หน้าเงินเดือน (HR › เงินเดือน) เพื่อให้รอบจ่ายกับบัญชีตรงกัน` }; // HR H3.7 ◂
+  // audit 1214 RV3 (M1) ▸ JV รุ่น 1 ไม่มีคีย์ที่รอบจ่ายผูกไว้ + ใบกลับรายการของใบเงินเดือน = ใบเงินเดือนเช่นกัน ◂
+  const eKey = e.refType === "AccountManualJV" ? await db.accountJournalEntry.findFirst({ where: { id: e.id }, select: { idempotencyKey: true, reversalOfId: true } }) : null;
+  if (e.refType === "hr-payroll" || (e.refType === "AccountManualJV" && (await payrollMatcher(ctx.tenantId, [{ ...e, ...eKey }]))({ ...e, ...eKey }))) return { ok: false, reason: `${e.docNo} เป็นรายการบัญชีเงินเดือนที่ระบบเงินเดือนลงไว้ — กลับรายการที่สมุดรายวันไม่ได้ ให้กลับรายการรอบจ่ายที่หน้าเงินเดือน (HR › เงินเดือน) เพื่อให้รอบจ่ายกับบัญชีตรงกัน` }; // HR H3.7 ◂
   if (e.status === "REVERSED") return { ok: false, reason: `${e.docNo} ถูกกลับรายการไปแล้ว` };
   // SVC D.2 F7 ▸ ใบสำคัญของหอพัก (เงินประกันผู้เช่า · รับเงินเกินบิล) ผูกกับแถวรับชำระ/ยอดถือของสัญญา — กลับรายการตรงนี้จะทำให้เอกสารกับบัญชีไม่ตรงกัน
   //   ⇒ ปฏิเสธ ให้ถอยที่ระบบหอ (reverseSecurityDepositSettlement) · refType อื่นทั้งหมดเหมือนเดิม ◂
@@ -936,7 +939,7 @@ export async function journalEntryDetail(ctx: JournalCtx, entryId: string, opts:
     approvedByName: e.approvedById ? (approver?.name ?? "คีย์ API / ผู้ช่วย AI") : null,
   };
   // audit 1214 A2 ▸ ใบสำคัญเงินเดือน + ผู้ดูไม่มี hr.payroll.read = บรรทัดเดียว · ไม่มีไฟล์แนบ (อาจเป็นสลิป) ◂
-  return !opts.showPayroll && isPayrollEntry(e) ? { ...maskPayrollRow(detail), attachments: [] } : detail;
+  return !opts.showPayroll && (await payrollMatcher(ctx.tenantId, [e]))(e) ? { ...maskPayrollRow(detail), attachments: [] } : detail; // audit 1214 RV3 (M1) ◂
 }
 
 // ─────────────────── 6) บัญชีแยกประเภท (General Ledger) ───────────────────
@@ -990,9 +993,13 @@ export async function generalLedger(
   // audit 1214 A2 ▸ บรรทัดจากใบสำคัญเงินเดือน: ยอดคงไว้ (ยอดสะสม = งบทดลอง) · คำอธิบาย = ป้ายจำกัดสิทธิ์ (ผู้ดูไม่มี hr.payroll.read) ◂
   if (!input.showPayroll) {
     const jvIds = [...new Set(run.rows.filter((r) => r.refType === "AccountManualJV").map((r) => r.entryId))];
-    const keyed = jvIds.length ? await tenantDb(ctx).accountJournalEntry.findMany({ where: { id: { in: jvIds } }, select: { id: true, idempotencyKey: true } }) : [];
-    const keyOf = new Map(keyed.map((k) => [k.id, k.idempotencyKey]));
-    run.rows = run.rows.map((r) => (isPayrollEntry({ refType: r.refType, idempotencyKey: keyOf.get(r.entryId) ?? null }) ? { ...r, memo: PAYROLL_MASK_LABEL } : r));
+    const keyed = jvIds.length ? await tenantDb(ctx).accountJournalEntry.findMany({ where: { id: { in: jvIds } }, select: { id: true, refType: true, idempotencyKey: true, reversalOfId: true } }) : [];
+    const keyOf = new Map(keyed.map((k) => [k.id, k]));
+    const isPay = await payrollMatcher(ctx.tenantId, keyed); // audit 1214 RV3 (M1) ▸ + รอบจ่ายที่ผูกใบ/ใบกลับรายการ ◂
+    run.rows = run.rows.map((r) => {
+      const k = keyOf.get(r.entryId);
+      return (k ? isPay(k) : isPayrollEntry({ refType: r.refType })) ? { ...r, memo: PAYROLL_MASK_LABEL } : r;
+    });
   }
   return { account, from: input.from, to: input.to, ...run };
 }

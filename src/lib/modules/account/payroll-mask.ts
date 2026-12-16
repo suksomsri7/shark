@@ -8,6 +8,7 @@
 //   ฟังก์ชันอ่านของสมุด "ปิดไว้ก่อน" (ไม่ส่ง showPayroll = ปิด) — ผู้เรียกที่มีสิทธิ์ต้องส่ง true เอง (fail-closed)
 import { evaluate, type MembershipCtx } from "@/lib/core/rbac";
 import type { ApiActor } from "@/lib/api/actor";
+import { tenantDb } from "@/lib/core/db";
 
 export const PAYROLL_MASK_LABEL = "เงินเดือน (รายละเอียดจำกัดสิทธิ์)";
 /** refType ของใบสำคัญที่ระบบเงินเดือนลง (gl.ts PAYROLL_REF_TYPE) */
@@ -20,6 +21,30 @@ export const HR_PAYROLL_READ = "hr.payroll.read";
 export function isPayrollEntry(e: { refType: string | null; idempotencyKey?: string | null }): boolean {
   if (e.refType === PAYROLL_REF) return true;
   return e.refType === "AccountManualJV" && (e.idempotencyKey ?? "").includes(PAYROLL_JV_MARK);
+}
+
+/** audit 1214 RV3 (M1) ▸ ข้อมูลใบสำคัญที่ตัวระบุเงินเดือนต้องใช้ */
+export type PayrollProbe = { id: string; refType: string | null; idempotencyKey?: string | null; reversalOfId?: string | null };
+
+/**
+ * audit 1214 RV3 (M1) ▸ ตัวระบุเงินเดือนแบบ fail-closed สำหรับชุดใบสำคัญที่ผู้อ่านถืออยู่ — เครื่องหมาย (refType/คีย์) **หรือ**
+ *   ใบที่รอบจ่ายเงินเดือนผูกไว้ (`HrPayrollRun.journalEntryId` ผ่าน facade ของ HR — JV รุ่น 1 แบบไม่มีคีย์ทั้งหมดก่อน H3.7)
+ *   **หรือ** ใบกลับรายการของใบเงินเดือน (reversalOfId ชี้ใบที่ผูก/มีเครื่องหมาย — คีย์ใบกลับ `…#REVERSAL:` ไม่มีเครื่องหมายเอง)
+ *   ถามเฉพาะใบ refType `AccountManualJV` ที่ยังไม่มีเครื่องหมาย (ตัวลงรุ่น 1 ทั้งสองแบบใช้ refType นี้) ⇒ หน้าที่ไม่มี JV มือ = ไม่มีคิวรีเพิ่ม
+ */
+export async function payrollMatcher(tenantId: string, entries: PayrollProbe[]): Promise<(e: PayrollProbe) => boolean> {
+  const cand = entries.filter((e) => e.refType === "AccountManualJV" && !isPayrollEntry(e));
+  if (cand.length === 0) return (e) => isPayrollEntry(e);
+  const revIds = [...new Set(cand.map((e) => e.reversalOfId).filter((x): x is string => !!x))];
+  const origs = revIds.length
+    ? await tenantDb({ tenantId }).$queryRaw<{ id: string; refType: string | null; idempotencyKey: string | null }[]>`
+        SELECT "id", "refType", "idempotencyKey" FROM "AccountJournalEntry" WHERE "tenantId" = ${tenantId} AND "id" = ANY(${revIds}::text[])`
+    : [];
+  const hr = await import("@/lib/modules/hr");
+  const linked = new Set(await hr.payrollJournalEntryIds(tenantId, [...cand.map((e) => e.id), ...revIds]));
+  const origMarked = new Set(origs.filter((o) => isPayrollEntry(o)).map((o) => o.id));
+  return (e) =>
+    isPayrollEntry(e) || linked.has(e.id) || (!!e.reversalOfId && (linked.has(e.reversalOfId) || origMarked.has(e.reversalOfId)));
 }
 
 /** สมาชิก/บทบาทนี้ดูรายละเอียดเงินเดือนได้ไหม (สิทธิ์ของระบบ HR — เจ้าของ/ผู้จัดการผ่านตามกติกาเดิมของแพลตฟอร์ม) */
