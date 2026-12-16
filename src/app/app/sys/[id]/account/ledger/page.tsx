@@ -1,7 +1,8 @@
 import { DateInput } from "@/components/account-v2/DateInput";
 import Link from "next/link";
+import { canSeePayroll } from "@/lib/modules/account/payroll-mask"; // audit 1214 A2 (มติข้อ 12) ◂
 import { loadAccountSystem, accountPageGate } from "@/lib/modules/account/guard";
-import { assertAccountCan } from "@/lib/modules/account/access";
+import { assertAccountCan, mc } from "@/lib/modules/account/access";
 import { listLedgers } from "@/lib/modules/account/coa";
 import { generalLedger } from "@/lib/modules/account/journal-v2";
 import { PageHeader } from "@/components/ui/PageHeader";
@@ -48,7 +49,7 @@ export default async function LedgerPage({
   // เหลือแต่ขากลับ ยอดเพี้ยนคนละทางกับผังบัญชี/งบทดลอง) · ข้อสอบ qc-acc-v2-coa T15 คุมไว้
   // WO B4: หน้านี้กับ `GET /reports/general-ledger` เรียก service ตัวเดียวกัน (journal-v2.generalLedger)
   // ⇒ ตัวเลขบนจอกับใน API มาจากสูตรเดียวกันเสมอ (ไม่เลือกบัญชี = ก้อนว่าง เหมือนเดิม)
-  const ledgerData = await generalLedger({ tenantId, systemId }, { accountId, from: fromDate, to: toDate });
+  const ledgerData = await generalLedger({ tenantId, systemId }, { accountId, from: fromDate, to: toDate, showPayroll: canSeePayroll(mc(auth)) });
   const opening = ledgerData.opening;
   const rows = ledgerData.rows;
 

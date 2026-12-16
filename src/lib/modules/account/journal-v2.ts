@@ -35,6 +35,7 @@ export const JOURNAL_TABS = [
   { key: "GENERAL", label: "ทั่วไป", book: "GENERAL" },
 ] as const satisfies readonly { key: string; label: string; book: AccountJournalBook | null }[];
 import { accountDocHref } from "./doc-links";
+import { isPayrollEntry, maskedJournalLine, PAYROLL_MASK_LABEL } from "./payroll-mask"; // audit 1214 A2 (มติข้อ 12) ◂
 
 export type JournalTabKey = (typeof JOURNAL_TABS)[number]["key"];
 
@@ -103,7 +104,14 @@ export type JournalListRow = {
   totalDebit: number;
   totalCredit: number;
   lines: JournalLineRow[];
+  /** audit 1214 A2 ▸ ใบสำคัญเงินเดือนที่ผู้ดูไม่มีสิทธิ์ดูรายละเอียด — บรรทัดรวมเป็นบรรทัดเดียว · คำอธิบายเป็นป้ายจำกัดสิทธิ์ */
+  payrollMasked?: boolean;
 };
+
+/** audit 1214 A2 ▸ ใบสำคัญเงินเดือน → บรรทัดเดียว (ยอดรวมใบเท่าเดิม) · คำอธิบาย/ธงหมายเหตุ = ป้าย */
+function maskPayrollRow<R extends JournalListRow>(r: R): R {
+  return { ...r, memo: PAYROLL_MASK_LABEL, flagNote: r.flagNote ? PAYROLL_MASK_LABEL : null, lines: [maskedJournalLine(r.id, r.totalDebit, r.totalCredit)], payrollMasked: true };
+}
 
 export type JournalLineRow = {
   id: string;
@@ -144,6 +152,8 @@ export type JournalListInput = {
   needsReview?: boolean;
   page?: number;
   pageSize?: number;
+  /** audit 1214 A2 ▸ ผู้ดูมี hr.payroll.read — ไม่ส่ง/false = ใบสำคัญเงินเดือนเหลือบรรทัดเดียว (payroll-mask.ts) */
+  showPayroll?: boolean;
 };
 
 const TZ = "Asia/Bangkok";
@@ -281,6 +291,7 @@ export async function listJournalPaged(ctx: JournalCtx, input: JournalListInput 
         postedById: true,
         refType: true,
         refId: true,
+        idempotencyKey: true, // audit 1214 A2 ▸ จับ JV มือของระบบเงินเดือน ◂
         reversalOfId: true,
         reversedBy: { select: { id: true } },
         lines: {
@@ -334,6 +345,10 @@ export async function listJournalPaged(ctx: JournalCtx, input: JournalListInput 
   const contactById = new Map(contacts.map((c) => [c.id, c.name]));
 
   const rows: JournalListRow[] = entries.map((e) => {
+    const row = listRowOf(e);
+    return !input.showPayroll && isPayrollEntry(e) ? maskPayrollRow(row) : row;
+  });
+  function listRowOf(e: (typeof entries)[number]): JournalListRow {
     const doc = e.refId ? docById.get(e.refId) : undefined;
     const ref: JournalRefLink | null = doc
       ? { label: doc.docNo ?? "(ยังไม่มีเลขที่)", href: accountDocHref("", doc.docType, doc.id) } // UR8: path สัมพัทธ์จากตัวสร้างกลาง
@@ -375,7 +390,7 @@ export async function listJournalPaged(ctx: JournalCtx, input: JournalListInput 
         suspense: l.account.code === "9999",
       })),
     };
-  });
+  }
 
   return {
     rows,
@@ -810,7 +825,7 @@ export type JournalEntryDetail = JournalListRow & {
   approvedByName: string | null;
 };
 
-export async function journalEntryDetail(ctx: JournalCtx, entryId: string): Promise<JournalEntryDetail | null> {
+export async function journalEntryDetail(ctx: JournalCtx, entryId: string, opts: { showPayroll?: boolean } = {}): Promise<JournalEntryDetail | null> {
   const db = tenantDb(ctx);
   const e = await db.accountJournalEntry.findFirst({
     where: { id: entryId },
@@ -832,6 +847,7 @@ export async function journalEntryDetail(ctx: JournalCtx, entryId: string): Prom
       createdAt: true,
       refType: true,
       refId: true,
+      idempotencyKey: true, // audit 1214 A2 ◂
       reversalOfId: true,
       reversalOf: { select: { id: true, docNo: true } },
       reversedBy: { select: { id: true, docNo: true } },
@@ -872,7 +888,7 @@ export async function journalEntryDetail(ctx: JournalCtx, entryId: string): Prom
   const user = e.postedById ? (users.find((u) => u.id === e.postedById) ?? null) : null;
   const approver = e.approvedById ? (users.find((u) => u.id === e.approvedById) ?? null) : null;
 
-  return {
+  const detail: JournalEntryDetail = {
     id: e.id,
     docNo: e.docNo,
     date: e.date,
@@ -914,6 +930,8 @@ export async function journalEntryDetail(ctx: JournalCtx, entryId: string): Prom
     approvedById: e.approvedById,
     approvedByName: e.approvedById ? (approver?.name ?? "คีย์ API / ผู้ช่วย AI") : null,
   };
+  // audit 1214 A2 ▸ ใบสำคัญเงินเดือน + ผู้ดูไม่มี hr.payroll.read = บรรทัดเดียว · ไม่มีไฟล์แนบ (อาจเป็นสลิป) ◂
+  return !opts.showPayroll && isPayrollEntry(e) ? { ...maskPayrollRow(detail), attachments: [] } : detail;
 }
 
 // ─────────────────── 6) บัญชีแยกประเภท (General Ledger) ───────────────────
@@ -942,7 +960,7 @@ export type GeneralLedger = {
 
 export async function generalLedger(
   ctx: JournalCtx,
-  input: { accountId: string; from: Date; to: Date },
+  input: { accountId: string; from: Date; to: Date; showPayroll?: boolean },
 ): Promise<GeneralLedger> {
   const empty = {
     account: null,
@@ -964,6 +982,13 @@ export async function generalLedger(
   if (!account) return empty;
 
   const run = await ledgerRunning(ctx, account.id, { from: input.from, to: input.to });
+  // audit 1214 A2 ▸ บรรทัดจากใบสำคัญเงินเดือน: ยอดคงไว้ (ยอดสะสม = งบทดลอง) · คำอธิบาย = ป้ายจำกัดสิทธิ์ (ผู้ดูไม่มี hr.payroll.read) ◂
+  if (!input.showPayroll) {
+    const jvIds = [...new Set(run.rows.filter((r) => r.refType === "AccountManualJV").map((r) => r.entryId))];
+    const keyed = jvIds.length ? await tenantDb(ctx).accountJournalEntry.findMany({ where: { id: { in: jvIds } }, select: { id: true, idempotencyKey: true } }) : [];
+    const keyOf = new Map(keyed.map((k) => [k.id, k.idempotencyKey]));
+    run.rows = run.rows.map((r) => (isPayrollEntry({ refType: r.refType, idempotencyKey: keyOf.get(r.entryId) ?? null }) ? { ...r, memo: PAYROLL_MASK_LABEL } : r));
+  }
   return { account, from: input.from, to: input.to, ...run };
 }
 

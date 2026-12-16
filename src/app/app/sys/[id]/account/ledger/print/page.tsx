@@ -1,6 +1,7 @@
 import Link from "next/link";
+import { canSeePayroll } from "@/lib/modules/account/payroll-mask"; // audit 1214 A2 (มติข้อ 12) ◂
 import { loadAccountSystem, accountPageGate } from "@/lib/modules/account/guard";
-import { assertAccountCan } from "@/lib/modules/account/access";
+import { assertAccountCan, mc } from "@/lib/modules/account/access";
 import { bookHeaderOf, ledgerBookAll, paginateBookRows, type BookRow } from "@/lib/modules/account/books-report";
 import { formatDateTh } from "@/lib/ui/date";
 import { BookPrintPages } from "@/components/account-v2/BookPrintPages";
@@ -33,7 +34,7 @@ export default async function LedgerPrintPage({
 
   const [header, accounts] = await Promise.all([
     bookHeaderOf(ctx, title),
-    ledgerBookAll(ctx, { from: new Date(`${from}T00:00:00.000+07:00`), to: new Date(`${to}T23:59:59.999+07:00`) }, sp.account || null),
+    ledgerBookAll(ctx, { from: new Date(`${from}T00:00:00.000+07:00`), to: new Date(`${to}T23:59:59.999+07:00`), showPayroll: canSeePayroll(mc(auth)) }, sp.account || null),
   ]);
 
   const rows: BookRow[] = [];

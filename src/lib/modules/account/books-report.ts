@@ -12,6 +12,7 @@ import { legalWarning, type LegalWarning } from "@/lib/core/settings/legal/warni
 import { BOOK_LABEL } from "./journal-v2";
 import { resolveMapping } from "./gl";
 import { sellerBranchLabelTh } from "./sales-tax-shared";
+import { isPayrollEntry, PAYROLL_MASK_LABEL } from "./payroll-mask"; // audit 1214 A2 (มติข้อ 12) ◂
 
 type Ctx = { tenantId: string; systemId: string };
 
@@ -66,7 +67,7 @@ export type JournalBookEntry = {
   totalCredit: number;
 };
 
-export type JournalBookQuery = { book?: AccountJournalBook | null; from: Date; to: Date };
+export type JournalBookQuery = { book?: AccountJournalBook | null; from: Date; to: Date; /** audit 1214 A2 ▸ ผู้ดูมี hr.payroll.read · ไม่ส่ง = ใบเงินเดือนบรรทัดเดียว */ showPayroll?: boolean };
 
 const whereOf = (ctx: Ctx, q: JournalBookQuery): Prisma.AccountJournalEntryWhereInput => ({
   systemId: ctx.systemId,
@@ -76,7 +77,7 @@ const whereOf = (ctx: Ctx, q: JournalBookQuery): Prisma.AccountJournalEntryWhere
 
 const ORDER: Prisma.AccountJournalEntryOrderByWithRelationInput[] = [{ date: "asc" }, { docNo: "asc" }, { id: "asc" }];
 
-async function readEntries(ctx: Ctx, where: Prisma.AccountJournalEntryWhereInput, page: { skip?: number; take: number; cursor?: string }): Promise<JournalBookEntry[]> {
+async function readEntries(ctx: Ctx, where: Prisma.AccountJournalEntryWhereInput, page: { skip?: number; take: number; cursor?: string }, showPayroll = false): Promise<JournalBookEntry[]> {
   const db = tenantDb(ctx);
   const rows = await db.accountJournalEntry.findMany({
     where,
@@ -92,6 +93,7 @@ async function readEntries(ctx: Ctx, where: Prisma.AccountJournalEntryWhereInput
       status: true,
       refType: true,
       refId: true,
+      idempotencyKey: true, // audit 1214 A2 ◂
       lines: { select: { debit: true, credit: true, note: true, contactId: true, account: { select: { code: true, name: true } } }, orderBy: [{ debit: "desc" }, { id: "asc" }] },
     },
   });
@@ -104,14 +106,19 @@ async function readEntries(ctx: Ctx, where: Prisma.AccountJournalEntryWhereInput
   const cName = new Map(contacts.map((c) => [c.id, c.name]));
   const dNo = new Map(docs.map((d) => [d.id, d.docNo]));
   return rows.map((r) => {
-    const lines = r.lines.map((l) => ({ accountCode: l.account.code, accountName: l.account.name, contactName: l.contactId ? (cName.get(l.contactId) ?? null) : null, note: l.note, debit: l.debit, credit: l.credit }));
+    const full = r.lines.map((l) => ({ accountCode: l.account.code, accountName: l.account.name, contactName: l.contactId ? (cName.get(l.contactId) ?? null) : null, note: l.note, debit: l.debit, credit: l.credit }));
+    // audit 1214 A2 ▸ ใบสำคัญเงินเดือน + ผู้ดูไม่มี hr.payroll.read = บรรทัดเดียว ยอดรวมใบเท่าเดิม ◂
+    const masked = !showPayroll && isPayrollEntry(r);
+    const lines = masked
+      ? [{ accountCode: "", accountName: PAYROLL_MASK_LABEL, contactName: null, note: null, debit: full.reduce((n, l) => n + l.debit, 0), credit: full.reduce((n, l) => n + l.credit, 0) }]
+      : full;
     return {
       id: r.id,
       docNo: r.docNo,
       date: r.date,
       book: r.book,
       bookLabel: BOOK_LABEL[r.book],
-      memo: r.memo,
+      memo: masked ? PAYROLL_MASK_LABEL : r.memo,
       refDocNo: r.refType === "AccountDocument" && r.refId ? (dNo.get(r.refId) ?? null) : null,
       status: r.status as "POSTED" | "REVERSED",
       lines,
@@ -129,7 +136,7 @@ export async function journalBookPage(ctx: Ctx, q: JournalBookQuery & { page: nu
   const [total, sums, entries] = await Promise.all([
     tenantDb(ctx).accountJournalEntry.count({ where }),
     tenantDb(ctx).accountJournalLine.aggregate({ where: { systemId: ctx.systemId, entry: where }, _sum: { debit: true, credit: true } }),
-    readEntries(ctx, where, { skip: (page - 1) * pageSize, take: pageSize }),
+    readEntries(ctx, where, { skip: (page - 1) * pageSize, take: pageSize }, q.showPayroll),
   ]);
   return { entries, total, page, pageSize, pageCount: Math.max(1, Math.ceil(total / pageSize)), sumDebit: sums._sum.debit ?? 0, sumCredit: sums._sum.credit ?? 0 };
 }
@@ -146,7 +153,7 @@ export async function journalBookAll(ctx: Ctx, q: JournalBookQuery, max = JOURNA
   for (;;) {
     const take = Math.min(chunk, max - out.length);
     if (take <= 0) return { entries: out, truncated: true, chunks };
-    const part = await readEntries(ctx, where, { take, cursor });
+    const part = await readEntries(ctx, where, { take, cursor }, q.showPayroll);
     chunks++;
     out.push(...part);
     if (part.length < take) return { entries: out, truncated: false, chunks };
@@ -167,7 +174,7 @@ export type LedgerBookAccount = { id: string; code: string; name: string; openin
  * บัญชีแยกประเภททุกบัญชีที่มียอดยกมาหรือเคลื่อนไหวในช่วง (ใบพิมพ์/ส่งออกทั้งเล่ม) — 3 คิวรี + ก้อนละ JOURNAL_BOOK_CHUNK×4 บรรทัด
  *   เรียงตามรหัสบัญชี · ยอดคงเหลือ = เดบิต − เครดิต (สูตรเดียวกับ coa.ledgerRunning)
  */
-export async function ledgerBookAll(ctx: Ctx, range: { from: Date; to: Date }, accountId?: string | null): Promise<LedgerBookAccount[]> {
+export async function ledgerBookAll(ctx: Ctx, range: { from: Date; to: Date; /** audit 1214 A2 ▸ ไม่ส่ง = คำอธิบายบรรทัดเงินเดือนเป็นป้าย (ยอดคงไว้) */ showPayroll?: boolean }, accountId?: string | null): Promise<LedgerBookAccount[]> {
   const db = tenantDb(ctx);
   const accWhere = accountId ? { accountId } : {};
   const [ledgers, openings] = await Promise.all([
@@ -175,7 +182,7 @@ export async function ledgerBookAll(ctx: Ctx, range: { from: Date; to: Date }, a
     db.accountJournalLine.groupBy({ by: ["accountId"], where: { systemId: ctx.systemId, ...accWhere, entry: { date: { lt: range.from } } }, _sum: { debit: true, credit: true } }),
   ]);
   const opening = new Map(openings.map((o) => [o.accountId, (o._sum.debit ?? 0) - (o._sum.credit ?? 0)]));
-  const lines: { accountId: string; debit: number; credit: number; note: string | null; entry: { date: Date; docNo: string; memo: string | null } }[] = [];
+  const lines: { accountId: string; debit: number; credit: number; note: string | null; entry: { date: Date; docNo: string; memo: string | null; refType: string | null; idempotencyKey: string | null } }[] = [];
   let cursor: string | undefined;
   const CH = JOURNAL_BOOK_CHUNK * 4;
   for (;;) {
@@ -184,7 +191,7 @@ export async function ledgerBookAll(ctx: Ctx, range: { from: Date; to: Date }, a
       orderBy: [{ id: "asc" }],
       take: CH,
       ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
-      select: { id: true, accountId: true, debit: true, credit: true, note: true, entry: { select: { date: true, docNo: true, memo: true, createdAt: true } } },
+      select: { id: true, accountId: true, debit: true, credit: true, note: true, entry: { select: { date: true, docNo: true, memo: true, createdAt: true, refType: true, idempotencyKey: true } } },
     });
     lines.push(...part);
     if (part.length < CH) break;
@@ -204,7 +211,8 @@ export async function ledgerBookAll(ctx: Ctx, range: { from: Date; to: Date }, a
     let run = op;
     const rows = ls.map((l) => {
       run += l.debit - l.credit;
-      return { date: l.entry.date, docNo: l.entry.docNo, memo: l.note ?? l.entry.memo, debit: l.debit, credit: l.credit, balance: run };
+      const memo = !range.showPayroll && isPayrollEntry(l.entry) ? PAYROLL_MASK_LABEL : (l.note ?? l.entry.memo); // audit 1214 A2 ◂
+      return { date: l.entry.date, docNo: l.entry.docNo, memo, debit: l.debit, credit: l.credit, balance: run };
     });
     const debit = rows.reduce((s, r) => s + r.debit, 0);
     const credit = rows.reduce((s, r) => s + r.credit, 0);

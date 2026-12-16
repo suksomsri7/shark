@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { canSeePayroll } from "@/lib/modules/account/payroll-mask"; // audit 1214 A2 (มติข้อ 12) ◂
 import { loadAccountSystem, accountPageGate } from "@/lib/modules/account/guard";
-import { assertAccountCan, accountCan } from "@/lib/modules/account/access";
+import { assertAccountCan, accountCan, mc } from "@/lib/modules/account/access";
 import { journalEntryDetail, journalEntryLegal, journalReverseBlockOf, JOURNAL_TYPE_LABEL } from "@/lib/modules/account/journal-v2";
 import { LegalWarnings } from "@/components/account-v2/LegalWarnings";
 import { formatDateTh } from "@/lib/ui/date";
@@ -26,7 +27,7 @@ export default async function JournalEntryPage({
   assertAccountCan(auth, "account.journal.view");
   const canAdjust = accountCan(auth, "account.journal.adjust");
 
-  const e = await journalEntryDetail({ tenantId, systemId }, entryId);
+  const e = await journalEntryDetail({ tenantId, systemId }, entryId, { showPayroll: canSeePayroll(mc(auth)) });
   if (!e) notFound();
   const base = `/app/sys/${id}/account`;
   // ACC T4.1 ▸ คำเตือนของ JV มือ: คำอธิบาย · เอกสารประกอบ · ผู้อนุมัติ · ลงช้า (วันที่รายการ เทียบ วันที่บันทึกจริง) ◂

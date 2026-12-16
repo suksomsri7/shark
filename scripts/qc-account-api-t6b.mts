@@ -126,10 +126,13 @@ try {
   chk("T64-W4", "POST /review-items/{id}/resolve: ปิด · ซ้ำ 422", ok2(rr.status) && (await call("POST", `/review-items/${rn.body.data.id}/resolve`, kO.rawKey, {})).status === 422, "200/422", `${rr.status}`);
   const sg0 = await call("GET", `/periods/${pk}/signoffs`, kO.rawKey);
   chk("T64-R3", "GET /periods/{key}/signoffs: ว่าง", sg0.status === 200 && sg0.body?.data?.accountant === null && sg0.body.data.owner === null, "null", `${sg0.status} ${j(sg0.body)}`);
-  const sg1 = await call("POST", `/periods/${pk}/signoff`, kO.rawKey, { role: "ACCOUNTANT", note: "ok" });
+  // ORACLE-EDIT (audit 1214 A2 ข้อ 4): ผู้ลงนามผ่านคีย์ = ผู้ออกคีย์ ⇒ คีย์รุ่นเดิมที่ไม่รู้ผู้ออก (kO) ลงนามไม่ได้ทุกบทบาท ·
+  //   การอนุมัติของนักบัญชีจึงใช้คีย์ที่เจ้าของออก (kSign) · ข้อยืนยันเดิม "OWNER ด้วยคีย์ (ที่ไม่ใช่ของเจ้าของ) = 422" คงไว้ด้วย kO
+  const kSign = await ak.createApiKey({ tenantId: tid }, "T6b signer", { scopes: ["account.period.close", "account.journal.view"], systemId: SYS, createdById: owner.id });
+  const sg1 = await call("POST", `/periods/${pk}/signoff`, kSign.rawKey, { role: "ACCOUNTANT", note: "ok" });
   const sgOwner = await call("POST", `/periods/${pk}/signoff`, kO.rawKey, { role: "OWNER" });
   chk("T64-W5", "POST signoff: นักบัญชีอนุมัติ · OWNER ด้วยคีย์ = 422 (เจ้าของเท่านั้น)", ok2(sg1.status) && !!sg1.body?.data?.accountant && sgOwner.status === 422, "200/422", `${sg1.status} ${j(sg1.body)} ${sgOwner.status}`);
-  const sgR = await call("POST", `/periods/${pk}/signoff/revoke`, kO.rawKey, { role: "ACCOUNTANT", reason: "แก้" });
+  const sgR = await call("POST", `/periods/${pk}/signoff/revoke`, kSign.rawKey, { role: "ACCOUNTANT", reason: "แก้" });
   chk("T64-W6", "POST signoff/revoke: ถอน", ok2(sgR.status) && sgR.body?.data?.accountant === null, "null", `${sgR.status} ${j(sgR.body)}`);
   const cp = await call("GET", `/periods/${pk}/closing-pack`, kO.rawKey);
   chk("T64-R4", "GET closing-pack: ZIP base64 (PK) + รายชื่อไฟล์", cp.status === 200 && Buffer.from(cp.body?.data?.zipBase64 ?? "", "base64").toString("latin1").startsWith("PK") && cp.body.data.files.includes("อ่านก่อน.txt"), "PK", `${cp.status} ${j({ ...cp.body?.data, zipBase64: undefined })}`);

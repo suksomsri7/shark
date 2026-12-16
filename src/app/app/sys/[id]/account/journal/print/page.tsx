@@ -1,6 +1,7 @@
 import Link from "next/link";
+import { canSeePayroll } from "@/lib/modules/account/payroll-mask"; // audit 1214 A2 (มติข้อ 12) ◂
 import { loadAccountSystem, accountPageGate } from "@/lib/modules/account/guard";
-import { assertAccountCan } from "@/lib/modules/account/access";
+import { assertAccountCan, mc } from "@/lib/modules/account/access";
 import { journalRangeOf, JOURNAL_TABS } from "@/lib/modules/account/journal-v2";
 import { bookHeaderOf, journalBookAll, journalBookTitleTh, paginateBookRows, JOURNAL_BOOK_PRINT_MAX, type BookRow } from "@/lib/modules/account/books-report";
 import { formatDateTh } from "@/lib/ui/date";
@@ -37,7 +38,7 @@ export default async function JournalPrintPage({
 
   const [header, data] = await Promise.all([
     bookHeaderOf(ctx, title),
-    journalBookAll(ctx, { book: tab.book, from: new Date(`${from}T00:00:00.000+07:00`), to: new Date(`${to}T23:59:59.999+07:00`) }),
+    journalBookAll(ctx, { book: tab.book, from: new Date(`${from}T00:00:00.000+07:00`), to: new Date(`${to}T23:59:59.999+07:00`), showPayroll: canSeePayroll(mc(auth)) }),
   ]);
 
   const rows: BookRow[] = [];

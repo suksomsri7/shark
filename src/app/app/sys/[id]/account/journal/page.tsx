@@ -1,6 +1,7 @@
 import Link from "next/link";
+import { canSeePayroll } from "@/lib/modules/account/payroll-mask"; // audit 1214 A2 (มติข้อ 12) ◂
 import { loadAccountSystem, accountPageGate } from "@/lib/modules/account/guard";
-import { assertAccountCan, accountCan } from "@/lib/modules/account/access";
+import { assertAccountCan, accountCan, mc } from "@/lib/modules/account/access";
 import {
   listJournalPaged,
   jvAccountOptions,
@@ -71,7 +72,7 @@ export default async function JournalPage({
   const page = Math.max(1, Number(sp.page ?? "1") || 1);
   const pageSize = Number(sp.size ?? "") || JOURNAL_PAGE_SIZE;
 
-  const list = await listJournalPaged(ctx, { book: tab, from, to, q, needsReview: review, page, pageSize });
+  const list = await listJournalPaged(ctx, { book: tab, from, to, q, needsReview: review, page, pageSize, showPayroll: canSeePayroll(mc(auth)) });
 
   // แถวแรกที่มีบัญชีพัก 9999 กางไว้ตั้งแต่โหลด — สถานะเดียวกับ g16 (ผู้ใช้เห็นทันทีว่าทำไมถึงติดธง)
   const expandedFirst = list.rows.find((r) => r.lines.some((l) => l.suspense))?.id;

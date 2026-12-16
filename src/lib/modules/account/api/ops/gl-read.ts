@@ -40,6 +40,7 @@ import { filingHistory } from "../../filing-history";
 import { revenueWithoutVat } from "../../revenue-novat";
 import { ymd } from "../serialize";
 import { STATEMENT_DRAFT_LABEL_TH, statementDraft } from "../../fiscal-rules";
+import { actorCanSeePayroll } from "../../payroll-mask"; // audit 1214 A2 (มติข้อ 12) ◂
 import { bookHeaderOf, journalBookPage, journalBookTitleTh, subsidiaryLedger, SUBSIDIARY_TITLE_TH } from "../../books-report";
 import { parkedOutputVat } from "../../tax-point";
 import { pendingInputVat } from "../../input-vat";
@@ -261,7 +262,7 @@ const journalList = defineOp({
     }
     const res = await listJournalPaged(
       { tenantId: actor.tenantId, systemId: actor.systemId },
-      { book: input.book, from, to, q: input.q, needsReview: input.needsReview, page, pageSize },
+      { book: input.book, from, to, q: input.q, needsReview: input.needsReview, page, pageSize, showPayroll: actorCanSeePayroll(actor) },
     );
     const byBook = Object.fromEntries(BOOKS.map((b) => [b, res.tabCounts[b] ?? 0]));
     return paged(res.rows.map(journalRow), pageInfoFrom(res.total, res.page, res.pageSize), {
@@ -283,7 +284,7 @@ const journalGet = defineOp({
   input: noQuery,
   test: "B4-G2.6",
   async handler({ actor, params }) {
-    const d = await journalEntryDetail({ tenantId: actor.tenantId, systemId: actor.systemId }, params.id ?? "");
+    const d = await journalEntryDetail({ tenantId: actor.tenantId, systemId: actor.systemId }, params.id ?? "", { showPayroll: actorCanSeePayroll(actor) });
     if (!d) throw new Error(ERR.JOURNAL_ENTRY_NOT_FOUND);
     return journalDetail(d);
   },
@@ -313,7 +314,7 @@ const reportsGeneralLedger = defineOp({
   async handler({ actor, input }) {
     const g = await generalLedger(
       { tenantId: actor.tenantId, systemId: actor.systemId },
-      { accountId: input.accountId, from: dayStart(input.from), to: dayEnd(input.to) },
+      { accountId: input.accountId, from: dayStart(input.from), to: dayEnd(input.to), showPayroll: actorCanSeePayroll(actor) },
     );
     if (!g.account) throw new Error(ERR.LEDGER_NOT_FOUND);
     return generalLedgerView(g);
@@ -935,7 +936,7 @@ const reportsJournalBook = defineOp({
     const title = journalBookTitleTh(input.book ?? null);
     const [header, r] = await Promise.all([
       bookHeaderOf(ctx, title),
-      journalBookPage(ctx, { book: input.book ?? null, from: dayStart(input.from), to: dayEnd(input.to), page: input.page ?? 1, pageSize: input.pageSize ?? 200 }),
+      journalBookPage(ctx, { book: input.book ?? null, from: dayStart(input.from), to: dayEnd(input.to), page: input.page ?? 1, pageSize: input.pageSize ?? 200, showPayroll: actorCanSeePayroll(actor) }),
     ]);
     const rows = r.entries.map((e) => ({
       id: e.id,

@@ -11,6 +11,7 @@ import { buildZip, type ZipEntry } from "@/lib/core/zip";
 import { legalWarning, legalWarningRefTh } from "@/lib/core/settings/legal/warnings";
 import { complianceValueAt } from "./legal-values";
 import { accountNow } from "./clock";
+import { isPayrollEntry, PAYROLL_MASK_LABEL } from "./payroll-mask"; // audit 1214 A2 (มติข้อ 12) ◂
 
 export type BooksArchiveSummary = {
   entries: number;
@@ -47,7 +48,7 @@ table{border-collapse:collapse;width:100%;margin-bottom:12px}th,td{border:1px so
 
 export async function buildBooksArchive(
   ctx: { tenantId: string; systemId: string },
-  opts: { includeAttachments?: boolean; fetchFile?: (url: string) => Promise<Uint8Array | null> } = {},
+  opts: { includeAttachments?: boolean; fetchFile?: (url: string) => Promise<Uint8Array | null>; /** audit 1214 A2 ▸ ผู้ส่งออกมี hr.payroll.read · ไม่ส่ง = ใบเงินเดือนบรรทัดเดียว (payroll-mask.ts) */ showPayroll?: boolean } = {},
 ): Promise<{ zip: Buffer; summary: BooksArchiveSummary; filename: string }> {
   const bdb = tenantDb({ tenantId: ctx.tenantId, systemId: ctx.systemId });
   const tdb = tenantDb({ tenantId: ctx.tenantId });
@@ -58,7 +59,7 @@ export async function buildBooksArchive(
     bdb.accountJournalEntry.findMany({
       where: {},
       orderBy: [{ date: "asc" }, { docNo: "asc" }],
-      select: { id: true, docNo: true, date: true, periodKey: true, book: true, memo: true, status: true, source: true, refType: true, reversalOf: { select: { docNo: true } }, lines: { select: { accountId: true, debit: true, credit: true, note: true }, orderBy: { id: "asc" } } },
+      select: { id: true, docNo: true, date: true, periodKey: true, book: true, memo: true, status: true, source: true, refType: true, idempotencyKey: true, reversalOf: { select: { docNo: true } }, lines: { select: { accountId: true, debit: true, credit: true, note: true }, orderBy: { id: "asc" } } },
     }),
     bdb.accountDocument.findMany({
       where: {},
@@ -69,6 +70,15 @@ export async function buildBooksArchive(
     complianceValueAt(ctx, "BOOKS_RETENTION_YEARS", accountNow()),
   ]);
   const acc = new Map(ledgers.map((l) => [l.id, l]));
+  // audit 1214 A2 ▸ ผู้ส่งออกไม่มี hr.payroll.read: สมุดรายวัน (HTML/CSV) ใบเงินเดือน = บรรทัดเดียว ยอดรวมใบ · แยกประเภท = ยอดคงไว้ คำอธิบายเป็นป้าย ◂
+  const PAYROLL_ACC = "__payroll__";
+  acc.set(PAYROLL_ACC, { id: PAYROLL_ACC, code: "", name: PAYROLL_MASK_LABEL, type: "EXPENSE" } as (typeof ledgers)[number]);
+  const payrollMasked = (e: (typeof entries)[number]) => !opts.showPayroll && isPayrollEntry(e);
+  const journalEntries = entries.map((e) =>
+    payrollMasked(e)
+      ? { ...e, memo: PAYROLL_MASK_LABEL, lines: [{ accountId: PAYROLL_ACC, debit: e.lines.reduce((n, l) => n + l.debit, 0), credit: e.lines.reduce((n, l) => n + l.credit, 0), note: null }] }
+      : e,
+  );
   const org = settings?.orgName || sys?.name || "สมุดบัญชี";
   const years = retention.value ?? 5;
   const docNoOf = new Map(docs.map((d) => [d.id, d.docNo ?? d.id]));
@@ -76,7 +86,7 @@ export async function buildBooksArchive(
 
   // สมุดรายวัน (พิมพ์ได้)
   let lineCount = 0;
-  const journalHtml = entries
+  const journalHtml = journalEntries
     .map((e) => {
       lineCount += e.lines.length;
       const rows = e.lines
@@ -96,7 +106,7 @@ export async function buildBooksArchive(
   const byAcc = new Map<string, { date: Date; docNo: string; memo: string | null; debit: number; credit: number }[]>();
   for (const e of entries) for (const l of e.lines) {
     const arr = byAcc.get(l.accountId) ?? [];
-    arr.push({ date: e.date, docNo: e.docNo, memo: l.note ?? e.memo, debit: l.debit, credit: l.credit });
+    arr.push({ date: e.date, docNo: e.docNo, memo: payrollMasked(e) ? PAYROLL_MASK_LABEL : (l.note ?? e.memo), debit: l.debit, credit: l.credit });
     byAcc.set(l.accountId, arr);
   }
   const ledgerHtml = ledgers
@@ -172,7 +182,7 @@ export async function buildBooksArchive(
       name: "สมุดรายวัน.csv",
       data: csv(
         ["วันที่", "เลขที่", "สมุด", "สถานะ", "คำอธิบาย", "รหัสบัญชี", "ชื่อบัญชี", "เดบิต", "เครดิต"],
-        entries.flatMap((e) => e.lines.map((l) => [ymd(e.date), e.docNo, e.book, e.status, e.memo ?? "", acc.get(l.accountId)?.code ?? "", acc.get(l.accountId)?.name ?? "", (l.debit / 100).toFixed(2), (l.credit / 100).toFixed(2)])),
+        journalEntries.flatMap((e) => e.lines.map((l) => [ymd(e.date), e.docNo, e.book, e.status, e.memo ?? "", acc.get(l.accountId)?.code ?? "", acc.get(l.accountId)?.name ?? "", (l.debit / 100).toFixed(2), (l.credit / 100).toFixed(2)])),
       ),
     },
     { name: "ผังบัญชี.csv", data: csv(["รหัส", "ชื่อบัญชี", "ประเภท"], ledgers.map((l) => [l.code, l.name, l.type])) },

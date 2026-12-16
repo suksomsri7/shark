@@ -207,6 +207,8 @@ export function journalRow(r: JournalListRow) {
     debitSatang: r.totalDebit,
     creditSatang: r.totalCredit,
     ref: refView(r.refType, r.refId, r.refDocNo),
+    // audit 1214 A2 (มติข้อ 12) ▸ true = ใบสำคัญเงินเดือนที่ผู้เรียกไม่มี hr.payroll.read — บรรทัดเหลือบรรทัดเดียว (ยอดรวมใบ) ◂
+    payrollMasked: r.payrollMasked === true,
   };
 }
 

@@ -3,7 +3,8 @@
 import { z } from "zod";
 import { defineOp, type ApiOp } from "../op";
 import { ApiError, legalAckApiError } from "../respond";
-import { actorCan, actorRefId } from "../actor";
+import { actorCan, actorHumanId, actorRefId } from "../actor";
+import { actorCanSeePayroll } from "../../payroll-mask";
 import { setSettings } from "@/lib/core/settings";
 import { ACCOUNT_SETTING_KEYS } from "@/lib/core/settings/defs/account";
 import { LEGAL_WARNING_CODES } from "@/lib/core/settings/legal/warnings";
@@ -11,7 +12,7 @@ import { collectionCandidates, listDocSends, loadReminderSettings, loadTemplates
 import { acceptProposal, learnAlias, listAliases, removeAlias, smartMatch, BANK_FEED_PROVIDERS } from "../../bank-match";
 import { saveMapping as saveBankMapping, savedMappingOf } from "../../reconcile";
 import { BANK_PRESET_INFO, BANK_SOURCES, BANK_SOURCE_LABEL, MAPPING_FIELDS } from "../../bank-statement-csv";
-import { addReviewItem, buildClosingPack, inviteAccountant, listAccountants, periodSignoffs, resolveReviewItem, reviewQueue, revokeAccountant, revokeSignoff, signoffPeriod } from "../../accountant";
+import { addReviewItem, buildClosingPack, inviteAccountant, isTenantOwner, listAccountants, periodSignoffs, resolveReviewItem, reviewQueue, revokeAccountant, revokeSignoff, signoffPeriod } from "../../accountant";
 import { integrationOverview } from "../../integration-overview";
 import { importSettlement, listImports, loadMapping, MARKETPLACE_API_PROVIDERS, MKT_FIELDS, PLATFORMS, PLATFORM_LABEL, postImport, previewSettlement, saveMapping as saveMktMapping, setImportFeeInvoice, VERIFIED_PRESETS, voidImport, type Platform } from "../../marketplace";
 
@@ -468,9 +469,12 @@ const signoffPost = defineOp({
   input: z.object({ role: z.enum(["ACCOUNTANT", "OWNER"]), note: z.string().max(500).optional() }).strict(),
   test: "T64-W5",
   async handler({ actor, input, params }) {
-    const uid = actorRefId(actor);
-    if (!uid) throw failed("ต้องมีผู้ใช้ที่ลงนาม");
-    const r = await signoffPeriod(ctxOf(actor), params.key ?? "", input.role, { userId: uid, isOwner: actor.membership.role === "OWNER" }, input.note ?? null);
+    // audit 1214 A2 (ข้อ 4) ▸ ผู้ลงนาม = คนจริงเบื้องหลัง (คีย์ = ผู้ออกคีย์ · ยืนยันข้อเสนอ AI = คนกด) ไม่ใช่ id ของคีย์ ·
+    //   บทบาท OWNER ผ่านคีย์ได้เฉพาะเมื่อคนนั้นเป็นเจ้าของร้านตอนนี้ (membership ของคีย์เป็น STAFF เสมอ) · คีย์รุ่นเดิมไม่รู้ผู้ออก = ลงนามไม่ได้ ◂
+    const uid = actorHumanId(actor);
+    if (!uid) throw failed("ต้องมีผู้ใช้ที่ลงนาม — คีย์นี้ไม่ระบุผู้ออกคีย์ ให้เจ้าของร้านออกคีย์ใหม่ หรือลงนามจากหน้าจอ");
+    const isOwner = await isTenantOwner(actor.tenantId, uid);
+    const r = await signoffPeriod(ctxOf(actor), params.key ?? "", input.role, { userId: uid, isOwner }, input.note ?? null);
     if (!r.ok) throw failed(r.reason);
     return periodSignoffs(ctxOf(actor), params.key!);
   },
@@ -488,7 +492,7 @@ const signoffRevoke = defineOp({
   input: z.object({ role: z.enum(["ACCOUNTANT", "OWNER"]), reason: z.string().min(1).max(300) }).strict(),
   test: "T64-W6",
   async handler({ actor, input, params }) {
-    const r = await revokeSignoff(ctxOf(actor), params.key ?? "", input.role, actorRefId(actor) ?? "", input.reason);
+    const r = await revokeSignoff(ctxOf(actor), params.key ?? "", input.role, actorHumanId(actor) ?? actorRefId(actor), input.reason); // audit 1214 A2 ▸ ผู้ถอน = คนจริง (คีย์รุ่นเดิมไม่รู้ผู้ออก = id คีย์ตามเดิม) ◂
     if (!r.ok) throw failed(r.reason);
     return periodSignoffs(ctxOf(actor), params.key!);
   },
@@ -508,7 +512,7 @@ const closingPack = defineOp({
     if (!KEY.test(params.key ?? "")) throw failed("รูปแบบงวดไม่ถูกต้อง");
     // audit 1214 S2-A (R2 กลาง 20) ▸ ชุดปิดบัญชีมีร่าง ภ.พ.30 + รายงานภาษีซื้อ ⇒ ต้องดูภาษีได้ด้วย (เท่าหน้าจอ) ◂
     if (!actorCan(actor, "account.tax.view")) throw new ApiError(403, "scope_missing", actor.denyMessageTh ?? "ไม่มีสิทธิ์ทำรายการนี้", "The closing pack contains the VAT return draft: the caller also needs account.tax.view.", "ต้องการสิทธิ์ account.tax.view");
-    const p = await buildClosingPack(ctxOf(actor), params.key!);
+    const p = await buildClosingPack(ctxOf(actor), params.key!, { showPayroll: actorCanSeePayroll(actor) }); // audit 1214 A2 (มติข้อ 12) ◂
     return { filename: p.filename, files: p.files, bytes: p.zip.length, zipBase64: p.zip.toString("base64") };
   },
 });

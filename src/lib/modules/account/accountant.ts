@@ -184,6 +184,16 @@ export async function reviewQueue(ctx: Ctx, base: string, opts: { perSource?: nu
 // ─────────────────────────────── ปิดงวดร่วม ───────────────────────────────
 
 export type SignoffRole = "ACCOUNTANT" | "OWNER";
+
+/**
+ * audit 1214 A2 (ข้อ 4) — ผู้ลงนามเป็นเจ้าของร้าน "ตอนนี้" ไหม (สมาชิกที่รับคำเชิญแล้ว บทบาท OWNER)
+ *   ใช้กับทาง REST/AI ที่ผู้ลงนามคือคนเบื้องหลังคีย์ (ผู้ออกคีย์) — membership ของคีย์เป็น STAFF เสมอ จึงตัดสินจากตัวคนแทน
+ */
+export async function isTenantOwner(tenantId: string, userId: string | null | undefined): Promise<boolean> {
+  if (!userId) return false;
+  const m = await tenantDb({ tenantId }).membership.findFirst({ where: { tenantId, userId, acceptedAt: { not: null } }, select: { role: true } });
+  return m?.role === "OWNER";
+}
 export async function signoffPeriod(ctx: Ctx, periodKey: string, role: SignoffRole, user: { userId: string; isOwner: boolean }, note: string | null): Promise<{ ok: true } | { ok: false; reason: string }> {
   if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(periodKey)) return { ok: false, reason: "รูปแบบงวดไม่ถูกต้อง" };
   if (role === "OWNER" && !user.isOwner) return { ok: false, reason: "เฉพาะเจ้าของร้านรับทราบการปิดงวดได้" };
@@ -219,7 +229,7 @@ const money = (s: number) => (s / 100).toFixed(2);
 const ymd = (d: Date) => new Date(d.getTime() + 7 * 3600_000).toISOString().slice(0, 10);
 export const CLOSING_PACK_DRAFT_TH = "ร่าง — งบและรายงานในชุดนี้ยังไม่ได้รับการตรวจสอบและรับรองโดยผู้สอบบัญชี และไม่ใช่การยื่นแบบต่อหน่วยงานใด";
 
-export async function buildClosingPack(ctx: Ctx, periodKey: string): Promise<{ zip: Buffer; filename: string; files: string[] }> {
+export async function buildClosingPack(ctx: Ctx, periodKey: string, opts: { /** audit 1214 A2 ▸ ผู้ขอมี hr.payroll.read · ไม่ส่ง = ใบเงินเดือนบรรทัดเดียว */ showPayroll?: boolean } = {}): Promise<{ zip: Buffer; filename: string; files: string[] }> {
   if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(periodKey)) throw new Error("รูปแบบงวดไม่ถูกต้อง");
   const [y, m] = periodKey.split("-").map(Number) as [number, number];
   const fromKey = `${periodKey}-01`;
@@ -233,8 +243,8 @@ export async function buildClosingPack(ctx: Ctx, periodKey: string): Promise<{ z
   const { monthCloseStatus, DRAFT_NOTICE_TH } = await import("./month-close");
   const [tb, gl, jb, ar, ap, pp30, pt, mc, sig] = await Promise.all([
     reports.trialBalance(ctx, fromKey, toKey),
-    books.ledgerBookAll(ctx, { from, to }),
-    books.journalBookAll(ctx, { from, to }),
+    books.ledgerBookAll(ctx, { from, to, showPayroll: opts.showPayroll }),
+    books.journalBookAll(ctx, { from, to, showPayroll: opts.showPayroll }),
     books.subsidiaryLedger(ctx, { side: "AR", from, to }),
     books.subsidiaryLedger(ctx, { side: "AP", from, to }),
     reports.pp30Csv(ctx, periodKey).catch(() => null),

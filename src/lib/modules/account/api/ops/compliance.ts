@@ -96,7 +96,7 @@ const booksRetention = defineOp({
     // audit 1214 S2-A (R2 ต่ำ) ▸ คีย์/ผู้ช่วยผูกสมุดเล่มเดียว ⇒ เห็นเฉพาะเล่มนี้ (เดิมคืนทุกเล่มของร้าน) ◂
     const books = (await retentionNotice(actor.tenantId)).filter((b) => b.systemId === actor.systemId);
     const mine = books[0] ?? null;
-    const preview = await buildBooksArchive({ tenantId: actor.tenantId, systemId: actor.systemId }, { includeAttachments: false });
+    const preview = await buildBooksArchive({ tenantId: actor.tenantId, systemId: actor.systemId }, { includeAttachments: false }); // audit 1214 A2 ▸ ใช้แค่ตัวนับ (ไม่ส่งเนื้อหาออก) — ปิดบังเงินเดือนตามค่าเริ่ม ◂
     const years = Math.max(5, ...books.map((b) => b.retentionYears));
     const deletions = await tenantDb({ tenantId: actor.tenantId }).tenantDeletionLog.findMany({ where: { tenantId: actor.tenantId }, orderBy: { createdAt: "asc" }, select: { event: true, createdAt: true, actorUserId: true } });
     return {
