@@ -430,7 +430,9 @@ try {
       chk("SO3", "คีย์ที่พนักงาน (ไม่ใช่เจ้าของ) ออก: รับทราบในฐานะเจ้าของไม่ได้ (422)", own1.status === 422, { s: own1.status });
       const own2 = await fcall("POST", `/periods/${pk}/signoff`, kOwner, { role: "OWNER" });
       const ownRow = await prisma.accountPeriodSignoff.findFirst({ where: { systemId: FS, periodKey: pk, role: "OWNER", revokedAt: null }, select: { userId: true } });
-      chk("SO4", "คีย์ที่เจ้าของออก: รับทราบในฐานะเจ้าของได้ · ผู้ลงนาม = เจ้าของ", [200, 201].includes(own2.status) && ownRow?.userId === fOwner.id, { s: own2.status, signer: ownRow?.userId, b: own2.body?.error?.message_th });
+      // ORACLE-EDIT (audit 1214 RV3 · S6 — ผู้ตรวจรอบ 3): การรับทราบของเจ้าของ (OWNER) ผ่านคีย์ API ไม่รับแล้ว แม้ผู้ออกคีย์เป็นเจ้าของ
+      //   (ผู้ถือคีย์ ≠ ผู้ออก) — เดิมคาดว่าได้ ⇒ คาดว่าปฏิเสธ 422 และไม่มีแถว OWNER · เจ้าของรับทราบจากหน้าจอได้ (rv3 S6.3) ◂
+      chk("SO4", "คีย์ที่เจ้าของออก: รับทราบในฐานะเจ้าของไม่ได้ (OWNER เฉพาะหน้าจอ/ยืนยันข้อเสนอ — RV3 S6) · ไม่มีแถว OWNER", own2.status === 422 && !ownRow && /หน้าจอ/.test(own2.body?.error?.message_th ?? ""), { s: own2.status, signer: ownRow?.userId, b: own2.body?.error?.message_th });
       const rv = await fcall("POST", `/periods/${pk}/signoff/revoke`, kStaff, { role: "ACCOUNTANT", reason: "ทดสอบ" });
       const audit = await prisma.auditLog.findFirst({ where: { tenantId: shop.tid, action: "account.period.signoff.revoke" }, orderBy: { createdAt: "desc" }, select: { actorId: true } });
       chk("SO5", "ถอนการลงนามผ่านคีย์: ผู้ถอนใน log = คนเบื้องหลังคีย์", [200, 201].includes(rv.status) && audit?.actorId === staffU.id, { s: rv.status, actor: audit?.actorId });
