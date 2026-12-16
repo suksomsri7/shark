@@ -151,6 +151,12 @@ export type ApplyOnSaleInput = {
    * ทางสำรองเดียวที่เหลือ: บรรทัดว่าง → อ่านจากแถว `PosSale` ของ `saleId` (POS เขียนบิลก่อนเรียกที่นี่)
    */
   cart: WalletCart;
+  /**
+   * audit 1214 RV2 (MF4) — บัตรกำนัลใน `choices.giftCard` = "จ่ายด้วยบัตร" (ไม่ใช่ส่วนลด): ตัดบัตรด้วย giftcard.use ตัวเดียวกับ REST giftcards.use
+   *   (VAT ตอนใช้ · audit 1214 B2 5e) ไม่เกินยอดสุทธิหลังส่วนลด · ไม่นับในบรรทัดส่วนลด/ยอดส่วนลด · REST wallet.apply ส่ง true เสมอ
+   *   ไม่ส่ง = ทางเดิม (บัตรเป็นส่วนลด ⇒ ปฏิเสธตั้งแต่ S2-H3 · POS ส่งบัตรเป็นแถวชำระ GIFT_CARD แทน)
+   */
+  giftCardAsTender?: boolean;
 };
 
 export type ApplyOnSaleResult = {
@@ -767,7 +773,10 @@ export async function applyOnSale(ctx: MemberCtx, input: ApplyOnSaleInput, tx: T
       : ((await cartFromSale(ctx, saleId, tx)) ?? { unitId: input.unitId ?? null, lines: [] });
   const unitId = input.unitId ?? cart.unitId ?? customer.homeUnitId ?? null;
   const sys = await resolveSystems(ctx, unitId);
-  const choices = input.choices ?? {};
+  const asked = input.choices ?? {};
+  // audit 1214 RV2 (MF4) ▸ บัตรเป็นการชำระ: เอาออกจากการคิดส่วนลด แล้วตัดทีหลัง (ไม่เกินยอดสุทธิ) ◂
+  const tenderCard = input.giftCardAsTender && asked.giftCard && Math.floor(Number(asked.giftCard.satang ?? 0)) > 0 ? asked.giftCard : null;
+  const choices = tenderCard ? { ...asked, giftCard: undefined } : asked;
 
   const { result, applied } = await computeQuote(ctx, customer, sys, { ...cart, unitId }, choices);
 
@@ -828,6 +837,17 @@ export async function applyOnSale(ctx: MemberCtx, input: ApplyOnSaleInput, tx: T
       tx,
     );
     giftCardSatang = applied.giftCard.satang;
+    giftCardTxnId = used.txnId;
+  }
+  if (tenderCard) {
+    const satang = Math.min(Math.floor(Number(tenderCard.satang)), result.netSatang);
+    if (satang <= 0) throw new MemberInputError("ยอดบิลหลังใช้สิทธิ์เป็นศูนย์แล้ว — ไม่ต้องตัดบัตรกำนัล");
+    const used = await giftcard.use(
+      giftCtxOf(ctx, sys),
+      { number: String(tenderCard.number ?? ""), pin: String(tenderCard.pin ?? ""), satang, saleId, idempotencyKey: `pos-gift-${saleId}` },
+      tx,
+    );
+    giftCardSatang = satang;
     giftCardTxnId = used.txnId;
   }
 

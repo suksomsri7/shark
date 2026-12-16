@@ -336,7 +336,7 @@ export function PosRegister({
     idemRef.current = newKey();
   }
 
-  const changeSatang = quote ? bahtToSatang(cashReceived) - quote.grandTotalSatang : 0;
+  const changeSatang = quote ? bahtToSatang(cashReceived) - quote.dueSatang : 0; // audit 1214 RV2 (MF4) ▸ ยอดที่ต้องเก็บ = หลังหักบัตรของขวัญ ◂
 
   // ═══════════ หน้าสรุปหลังขายสำเร็จ ═══════════
   if (phase === "done" && result) {
@@ -395,6 +395,19 @@ export function PosRegister({
             <span>ยอดสุทธิ</span>
             <span className="tabular-nums">{formatBaht(quote.grandTotalSatang, { decimals: true })}</span>
           </div>
+          {/* audit 1214 RV2 (MF4) ▸ บัตรของขวัญ = จ่ายด้วยบัตร (แถวชำระ) แล้วเก็บส่วนที่เหลือ ◂ */}
+          {quote.giftCardSatang > 0 && (
+            <>
+              <div className="flex justify-between text-sm" data-testid="pos-pay-giftcard">
+                <span>จ่ายด้วยบัตรของขวัญ</span>
+                <span className="tabular-nums">−{formatBaht(quote.giftCardSatang, { decimals: true })}</span>
+              </div>
+              <div className="flex justify-between text-base font-semibold" data-testid="pos-pay-due">
+                <span>ต้องเก็บเพิ่ม</span>
+                <span className="tabular-nums">{formatBaht(quote.dueSatang, { decimals: true })}</span>
+              </div>
+            </>
+          )}
         </div>
 
         {/* เลือกวิธีชำระ */}
@@ -438,7 +451,7 @@ export function PosRegister({
         ) : (
           <div className="flex flex-col items-center gap-2">
             {quote.promptpayPayload ? (
-              <PromptPayQr payload={quote.promptpayPayload} caption={formatBaht(quote.grandTotalSatang, { decimals: true })} />
+              <PromptPayQr payload={quote.promptpayPayload} caption={formatBaht(quote.dueSatang, { decimals: true })} />
             ) : (
               <p className="text-sm text-[color:var(--color-danger)]">สร้าง QR ไม่สำเร็จ — ตรวจ PromptPay ID ของร้าน</p>
             )}
@@ -450,7 +463,7 @@ export function PosRegister({
 
         <button
           onClick={confirmSale}
-          disabled={busy || (payMethod === "PROMPTPAY" && !quote.promptpayPayload)}
+          disabled={busy || (payMethod === "PROMPTPAY" && quote.dueSatang > 0 && !quote.promptpayPayload)}
           className="btn btn-primary min-h-[52px] text-base disabled:opacity-50"
         >
           {busy ? "กำลังบันทึก…" : payMethod === "CASH" ? "ยืนยันขาย" : "ยืนยันรับเงินแล้ว"}
@@ -610,9 +623,11 @@ export function PosRegister({
         <div className="flex items-start justify-between gap-2">
           <div className="text-sm font-medium">Gift Card</div>
           <span className="shrink-0 text-sm font-semibold tabular-nums">
-            {lineOf("GIFTCARD") ? `−${formatBaht(lineOf("GIFTCARD")!.discountSatang)}` : "—"}
+            {(live?.giftCardSatang ?? 0) > 0 ? `จ่าย ${formatBaht(live!.giftCardSatang)}` : "—"}
           </span>
         </div>
+        {/* audit 1214 RV2 (MF4) ▸ บัตรเป็นวิธีชำระ (แถว GIFT_CARD ของบิล · บิลคิดภาษีเต็ม) ไม่ใช่ส่วนลด ◂ */}
+        <p className="mt-0.5 text-[11px] text-[color:var(--color-muted)]" data-testid="pos-panel-giftcard-note">ใช้จ่ายค่าบิล (ไม่ใช่ส่วนลด) — ส่วนที่เหลือเก็บเป็นเงินสด/พร้อมเพย์</p>
         {rights.giftCards.length > 0 && (
           <ul className="mt-1 flex flex-col gap-0.5">
             {rights.giftCards.map((g) => (

@@ -115,6 +115,7 @@ const apply = defineMemberOp({
         ...(input.unitId === undefined ? {} : { unitId: input.unitId }),
         cart: input.cart,
         choices: input.choices,
+        giftCardAsTender: true, // audit 1214 RV2 (MF4) ▸ บัตรกำนัล = จ่ายด้วยบัตร (giftcard.use · VAT ตอนใช้ เท่า giftcards.use) ไม่ใช่ส่วนลด ◂
       }),
     );
   },
