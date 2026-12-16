@@ -114,7 +114,7 @@ try {
   chk("D3.8", "ไฟล์แนบ.csv ระบุสถานะไฟล์ที่ไม่ได้รวม", /ไฟล์ส่วนตัว/.test(txt("ไฟล์แนบ.csv")) && /ดึงไฟล์ไม่ได้/.test(txt("ไฟล์แนบ.csv")), "มี", txt("ไฟล์แนบ.csv"));
   const def = await BE.buildBooksArchive(ctx, {});
   chk("D3.9", "ตัวดึงจริง: URL ภายนอก/ที่ไม่ใช่คลังของ SHARK ไม่ถูกดึง (กัน SSRF)", def.summary.attachmentsIncluded === 0, 0, def.summary);
-  chk("D3.10", "route ส่งออก: สิทธิ์ account.report.view + ลง log EXPORTED", /assertAccountCan\(auth, "account\.report\.view"\)/.test(src("src/app/app/sys/[id]/account/export/books/route.ts")) && /logTenantDeletion\(tenantId, "EXPORTED"/.test(src("src/app/app/sys/[id]/account/export/books/route.ts")), "มี", "ไม่มี");
+  chk("D3.10", "route ส่งออก: สิทธิ์ account.report.view + ลง log EXPORTED", /* ORACLE-EDIT (audit 1214 A2 ข้อ 3): ด่านเป็น accountCan + 403 (เดิม assertAccountCan ⇒ 500 ใน route) */ /"account\.report\.view"[\s\S]{0,160}accountCan\(auth, a\)\)\) return forbidden\(\)/.test(src("src/app/app/sys/[id]/account/export/books/route.ts")) && /logTenantDeletion\(tenantId, "EXPORTED"/.test(src("src/app/app/sys/[id]/account/export/books/route.ts")), "มี", "ไม่มี");
   await PD.logTenantDeletion(tid, "EXPORTED", owner.id, { systemId: SYS, entries: out.summary.entries });
   const n3 = (await BE.retentionNotice(tid, now)).find((b: Any) => b.systemId === SYS);
   chk("D3.11", "หน้าขอลบเห็น 'ดาวน์โหลดล่าสุด' ของสมุดนี้", !!n3?.exportedAt, "มี", n3);

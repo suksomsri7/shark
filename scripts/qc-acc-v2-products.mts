@@ -632,7 +632,9 @@ try {
       "cost-adjustment/page.tsx",
       "cost-adjustment/new/page.tsx",
     ]) {
-      assert(`PR14 ${route} มีด่านสิทธิ์`, reg[route] === "account.product.manage", `ได้ ${reg[route] ?? "(ไม่มี)"}`);
+      // ORACLE-EDIT (audit 1214 A2 · H-09b): หน้ารายการสินค้าเปิดด้วยสิทธิ์ "ดู" (product.manage ⇒ view) · หน้าสต็อกคง product.manage
+      const want = route === "products/page.tsx" ? "account.product.view" : "account.product.manage";
+      assert(`PR14 ${route} มีด่านสิทธิ์`, reg[route] === want, `ได้ ${reg[route] ?? "(ไม่มี)"}`);
     }
   }
 

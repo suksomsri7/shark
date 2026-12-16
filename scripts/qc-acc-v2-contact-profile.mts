@@ -260,7 +260,8 @@ const cross = otherSystem ? await cp.contactProfile({ tenantId: ctx.tenantId, sy
 assert("Q10.1 contactId ของระบบบัญชี เปิดจากระบบอื่นไม่ได้ (คืน null)", cross === null, JSON.stringify(cross === "skip" ? "ไม่มีระบบอื่นให้ทดสอบ" : "ได้ข้อมูลกลับมา"));
 const fake = await cp.contactProfile(ctx, "cxxxxxxxxxxxxxxxxxxxxxxxx", { base: BASE });
 assert("Q10.2 id ที่ไม่มีจริง = null (ไม่ throw)", fake === null);
-eq("Q10.3 guard.ts มี contacts/[contactId]/page.tsx", guard.ACCOUNT_PAGE_PERMISSIONS["contacts/[contactId]/page.tsx"], "account.contact.manage");
+// ORACLE-EDIT (audit 1214 A2 · H-09b): หน้าโปรไฟล์เปิดด้วยสิทธิ์ "ดู" (manage/merge ⇒ view) · ปุ่มแก้ตามสิทธิ์จัดการ
+eq("Q10.3 guard.ts มี contacts/[contactId]/page.tsx", guard.ACCOUNT_PAGE_PERMISSIONS["contacts/[contactId]/page.tsx"], "account.contact.view");
 assert(
   "Q10.4 ลิงก์ปุ่มท้ายชี้ปลายทางจริงทั้ง 3 ปุ่ม",
   p.links.newInvoiceHref.includes("contactId=") && p.links.remindHref.includes("contactId=") && p.links.ledgerHref.includes("contactId="),
