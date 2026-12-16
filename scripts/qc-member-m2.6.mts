@@ -269,9 +269,15 @@ try {
   const jU2 = uL ? await jv("GiftCardTxn", uL.txnId) : [];
   const dr2110u = jU[0]?.lines?.filter((l: Any) => codeOf(l) === "2110").reduce((n: number, l: Any) => n + l.debit, 0) ?? 0;
   const cr4030u = jU[0]?.lines?.filter((l: Any) => codeOf(l) === "4030").reduce((n: number, l: Any) => n + l.credit, 0) ?? 0;
-  chk("M2.6-S4.2", "use ฿500 บนบัตรที่ผูกบัญชี → JV refType GiftCardTxn refId txnId (Dr 2110 50000 · Cr 4030 รายได้ค่าบริการ 50000) · idempotencyKey ซ้ำ → JV ยัง 1",
-    uL?.balanceAfter === 150_000 && jU.length === 1 && dr2110u === 50_000 && cr4030u === 50_000 && uLb?.txnId === uL.txnId && jU2.length === 1,
-    "รับรู้รายได้", `u=${JSON.stringify(uL)} jv=${jU.length} dr=${dr2110u} cr=${cr4030u} again=${uLb?.txnId === uL?.txnId}/${jU2.length}`);
+  // ORACLE-EDIT audit 1214 B2 (REST giftcards.use = VAT ตอนใช้ ฐานเต็ม · กติกาเดียวกับแถว GIFT_CARD ของหน้าขาย · CVI §8 [U]):
+  //   สมุดจด VAT ⇒ Cr 4030 = 50000 − VAT · Cr 2200 = VAT (7/107) · ไม่จด = เดิม (Cr 4030 50000) ◂
+  const accSt = await prisma.accountSettings.findFirst({ where: { systemId: ACC }, select: { vatRegistered: true, vatRateBp: true } });
+  const rateU = accSt?.vatRegistered && (accSt.vatRateBp ?? 0) > 0 ? accSt.vatRateBp! : 0;
+  const vatU = rateU ? Math.round((50_000 * rateU) / (10_000 + rateU)) : 0;
+  const cr2200u = jU[0]?.lines?.filter((l: Any) => codeOf(l) === "2200").reduce((n: number, l: Any) => n + l.credit, 0) ?? 0;
+  chk("M2.6-S4.2", "use ฿500 บนบัตรที่ผูกบัญชี → JV refType GiftCardTxn refId txnId (Dr 2110 50000 · Cr 4030 รายได้ค่าบริการ + Cr 2200 ภาษีขายตอนใช้ ถ้าจด VAT) · idempotencyKey ซ้ำ → JV ยัง 1",
+    uL?.balanceAfter === 150_000 && jU.length === 1 && dr2110u === 50_000 && cr4030u === 50_000 - vatU && cr2200u === vatU && uLb?.txnId === uL.txnId && jU2.length === 1,
+    "รับรู้รายได้", `u=${JSON.stringify(uL)} jv=${jU.length} dr=${dr2110u} cr=${cr4030u} vat=${cr2200u}/${vatU} again=${uLb?.txnId === uL?.txnId}/${jU2.length}`);
 
   await P.giftCard.update({ where: { id: cL.giftCardId }, data: { expiresAt: new Date(Date.now() - 60_000) } });
   const ex = await G.expireDue();
