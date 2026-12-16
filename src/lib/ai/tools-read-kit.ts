@@ -66,18 +66,28 @@ export const json = (v: unknown): string => JSON.stringify(v);
  * กิจการ (BusinessUnit) ชนิดนี้ (undefined = ทุกชนิด) ที่ผู้ถามเปิดได้ — ความหมายเดียวกับ `requireUnit` (canAccessUnit) ของหน้าเว็บ
  * `unitId` = ตัวกรอง (ต้องเป็นกิจการที่ผู้ถามเห็นอยู่แล้ว) · คีย์ API/OWNER/"*" = ทุกกิจการของร้าน (แบบ today_appointments)
  */
-export async function visibleUnitsOf(ctx: ToolCtx, type: UnitType | undefined, unitId?: string): Promise<{ id: string; name: string }[]> {
+export const UNIT_CAP = 50;
+/** รายการกิจการที่เห็น — `partial` = ร้านมีกิจการที่เห็นมากกว่า UNIT_CAP (คำตอบครอบคลุมแค่ UNIT_CAP แรก) */
+export type VisibleUnits = { id: string; name: string }[] & { partial?: boolean };
+
+export async function visibleUnitsOf(ctx: ToolCtx, type: UnitType | undefined, unitId?: string): Promise<VisibleUnits> {
   const branches = actorBranches(ctx.actor);
   const and: object[] = [{ tenantId: ctx.tenantId, ...(type ? { type } : {}) }];
   if (branches !== null) and.push({ id: { in: branches } });
   if (unitId) and.push({ id: unitId });
-  return prisma.businessUnit.findMany({
+  const rows = await prisma.businessUnit.findMany({
     where: { AND: and },
     orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
     select: { id: true, name: true },
-    take: 50,
+    take: UNIT_CAP + 1,
   });
+  // MCP batch A fix ▸ เกินเพดาน = บอกว่าคำตอบไม่ครบ (ไม่ตัดเงียบ) — ผู้เรียกใส่ `unitsPartialNote` ในคำตอบ ◂
+  return Object.assign(rows.slice(0, UNIT_CAP), rows.length > UNIT_CAP ? { partial: true } : {});
 }
+
+/** ส่วนเสริมของคำตอบเมื่อรายการกิจการถูกตัดที่เพดาน (ว่าง = ครบ) */
+export const unitsPartialNote = (units: { partial?: boolean }): Record<string, unknown> =>
+  units.partial ? { สาขาไม่ครบ: true, หมายเหตุสาขา: `ร้านนี้มีสาขาที่คุณดูได้มากกว่า ${UNIT_CAP} แห่ง — คำตอบนี้ครอบคลุม ${UNIT_CAP} แห่งแรกเท่านั้น ระบุ unitId เพื่อดูสาขาอื่น` } : {};
 
 /** ข้อความเมื่อไม่มีกิจการที่เห็น — แยก "ระบุสาขาที่ไม่เห็น" จาก "ร้านไม่มีกิจการชนิดนี้" */
 export const noUnitMessage = (label: string, unitId?: string): string =>

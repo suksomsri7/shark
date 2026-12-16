@@ -332,7 +332,8 @@ if (lag.length > 0) {
       const w = await run(viewer, A.tid, "booking_appointments", {});
       chk("R3.12", "กิจการคิวแถวเดียว: ไม่มีคีย์ดูจอ = ไม่เห็นนัดของกิจการนั้น (กิจการแบบเดิมยังเห็น) · booking.queue.operate = เห็น", p.includes("ACUST-ONE") && !p.includes("ACUST-TWO") && w.includes("ACUST-TWO") && isErr(await run(plain, A.tid, "booking_get_appointment", { appointmentId: A.appt2 })), "ตามนั้น", `${p.slice(0, 120)} | ${w.slice(0, 120)}`);
     } else {
-      chk("R3.12", "ตั้ง booking.queue.singleLine ในฐาน QC ไม่สำเร็จ — ข้อนี้ไม่ได้พิสูจน์ (MINOR)", false, "ok", JSON.stringify(set).slice(0, 200), "MINOR");
+      // MCP batch A fix-round ▸ (รีวิว) ข้อนี้คือด่านการมองเห็นจริง — ตั้งค่าไม่ได้ = ไม่ได้พิสูจน์ = MAJOR (ไม่ใช่ MINOR ที่ผ่านเงียบ) ◂
+      chk("R3.12", "ตั้ง booking.queue.singleLine ในฐาน QC ไม่สำเร็จ — ด่าน lineAccess ไม่ได้พิสูจน์", false, "ok", JSON.stringify(set).slice(0, 200), "MAJOR");
     }
   }
 
@@ -430,6 +431,63 @@ if (lag.length > 0) {
     const sum = JSON.parse(outs.inventory_stock_summary) as Record<string, unknown>;
     chk("R6.6", "สรุปสต็อก: สินค้า 1 · หน่วย 7 · มูลค่า 105 บาท · ถึงจุดสั่งซื้อ 1", sum.สินค้า === 1 && sum.หน่วยรวม === 7 && sum.มูลค่าสต็อกบาท === 105 && sum.ถึงจุดสั่งซื้อ === 1, "1/7/105/1", JSON.stringify(sum).slice(0, 200));
   }
+
+  // ─────────────────────────── [R7] รอบแก้ตามรีวิว (fix round) ───────────────────────────
+  console.log("── R7: รอบแก้ตามรีวิว ──");
+  {
+    const p = (s: string) => JSON.parse(s) as Record<string, unknown>;
+    // R7.1 แชท q: ตัวเลข ≥ 3 หลัก = ปฏิเสธ · ห้องที่ตรงเพราะเบอร์อย่างเดียวไม่ถูกคืน · ชื่อยังค้นได้ (positive control)
+    const byDigits = await run(ownerA, A.tid, "chat_list_conversations", { q: "0898" });
+    const byTwo = p(await run(ownerA, A.tid, "chat_list_conversations", { q: "89" }));
+    const byName = await run(ownerA, A.tid, "chat_list_conversations", { q: "achatcust-one" });
+    chk("R7.1", "chat_list_conversations: q ที่มีตัวเลข ≥ 3 หลัก = ปฏิเสธ · q 2 หลักที่ตรงแค่เบอร์ = ไม่มีห้อง · ชื่อ = เจอ", isErr(byDigits) && (byTwo.ห้องแชท as unknown[]).length === 0 && byName.includes("ACHATCUST-ONE") && !byName.includes("ACHATCUST-TWO"), "ตามนั้น", `${byDigits.slice(0, 80)} | ${JSON.stringify(byTwo).slice(0, 120)} | ${byName.slice(0, 80)}`);
+    // R7.2 บัตรคิวไม่คืนโทเค็นสาธารณะ
+    const tok = await prisma.queueTicket.findFirst({ where: { tenantId: A.tid, number: A.ticketA1 }, select: { publicToken: true } });
+    const qs = await run(ownerA, A.tid, "queue_ticket_status", { number: A.ticketA1 });
+    chk("R7.2", "queue_ticket_status ไม่คืน publicToken (ค่าจริงไม่อยู่ในคำตอบ)", !!tok?.publicToken && !qs.includes(tok.publicToken) && !/publicToken/i.test(qs) && qs.includes("AQNAME-ONE"), "ไม่มี", qs.slice(0, 160));
+    // R7.3 นัดที่มีมัดจำ = ทางมัดจำของ booking_get_appointment ถูกใช้จริง
+    const dep = await prisma.appointment.create({ data: { tenantId: A.tid, unitId: A.uA1, staffId: A.staff1, serviceId: A.svc1, startAt: at(bkkToday, "15:00"), endAt: at(bkkToday, "15:30"), customerName: "ADEPOSIT-CUST", customerPhone: "0812345679", priceSatang: 50000, depositSatang: 10000 } });
+    const ga = p(await run(ownerA, A.tid, "booking_get_appointment", { appointmentId: dep.id }));
+    const md = ga.มัดจำ as Record<string, unknown> | undefined;
+    chk("R7.3", "booking_get_appointment นัดมีมัดจำ 100 บาท = คืนก้อนมัดจำ (สถานะ + ยอดต้องจ่าย 100)", !!md && (md.ต้องจ่ายบาท === 100 || md.ยอดบาท === 100) && typeof (md.สถานะ ?? md.ยอดบาท) !== "undefined", "มัดจำ 100", JSON.stringify(ga).slice(0, 300));
+    // R7.4 โค้ดเฉพาะคน: ไม่มี member.promo.manage = ซ่อน (นับอย่างเดียว) · มี = เห็น · คีย์กลาง = ซ่อน · coupon_get โค้ดเฉพาะคน = ปฏิเสธพร้อมเหตุผล
+    const personalCode = `APERSONAL${stamp}`.toUpperCase();
+    const staffNo = member(A.tid, "u-promo-no", { role: "STAFF", unitAccess: ["*"], permissions: {} });
+    const staffYes = member(A.tid, "u-promo-yes", { role: "STAFF", unitAccess: ["*"], permissions: { "member.promo.manage": true } });
+    const lNo = p(await run(staffNo, A.tid, "coupon_list", { includePersonal: true }));
+    const lYes = await run(staffYes, A.tid, "coupon_list", { includePersonal: true });
+    const lKey = p(await run(generalKey, A.tid, "coupon_list", { includePersonal: true }));
+    const gNo = await run(staffNo, A.tid, "coupon_get", { code: personalCode });
+    const gYes = await run(staffYes, A.tid, "coupon_get", { code: personalCode });
+    chk("R7.4", "โค้ดเฉพาะคน: ไม่มี member.promo.manage/คีย์กลาง = ซ่อน (นับ 1) · มี = เห็น · coupon_get = ปฏิเสธพร้อมเหตุผล/เห็น",
+      !JSON.stringify(lNo).includes(personalCode) && lNo.โค้ดเฉพาะคนที่ซ่อนไว้ === 1 && lYes.includes(personalCode) && !JSON.stringify(lKey).includes(personalCode) && isErr(gNo) && gNo.includes("member.promo.manage") && !isErr(gYes) && gYes.includes(personalCode),
+      "ตามนั้น", `${JSON.stringify(lNo).slice(0, 100)} | ${lYes.slice(0, 80)} | ${gNo.slice(0, 100)} | ${gYes.slice(0, 80)}`);
+    // R7.5 เธรด Meeting มีเพดาน 50 + บอกจำนวนทั้งหมด
+    await prisma.meetingMessage.createMany({ data: Array.from({ length: 60 }, (_, i) => ({ tenantId: A.tid, systemId: A.meetSys, channelId: A.privCh, authorUserId: "u-in-A", body: `R${i}`, threadParentId: A.privMsg, createdAt: new Date(Date.now() + 100_000 + i * 1000) })) });
+    const th = p(await run(inRoom, A.tid, "meeting_thread", { messageId: A.privMsg }));
+    chk("R7.5", "meeting_thread: ตอบกลับ 61 ⇒ แสดง 50 + truncated + ทั้งหมด 61", (th.ตอบกลับ as unknown[]).length === 50 && th.truncated === true && th.ทั้งหมด === 61, "50/61", JSON.stringify({ n: (th.ตอบกลับ as unknown[]).length, t: th.truncated, all: th.ทั้งหมด }));
+    // R7.6 สถิติคิวด้วย groupBy: นับตรงกับฐาน + เวลารอเฉลี่ย
+    const t0 = new Date(Date.now() - 20 * 60_000);
+    await prisma.queueTicket.updateMany({ where: { tenantId: A.tid, unitId: A.qA1, number: A.ticketA1 }, data: { createdAt: t0, calledAt: new Date(t0.getTime() + 10 * 60_000), status: "CALLED" } });
+    const qsOut = p(await run(ownerA, A.tid, "queue_day_stats", { unitId: A.qA1 }));
+    const row = (qsOut.สถิติคิว as Record<string, unknown>[])[0];
+    chk("R7.6", "queue_day_stats (groupBy): ทั้งหมด 1 · ตามประเภท ATYPE-Q1=1 · รอเฉลี่ย 10 นาที", row?.ทั้งหมด === 1 && (row.ตามประเภท as Record<string, number>)["ATYPE-Q1"] === 1 && row.รอเฉลี่ยนาที === 10, "1/1/10", JSON.stringify(row));
+    // R7.7 ประตูจริง POST /api/v1/ai/tools/<name>: คีย์กลาง = 200 · คีย์มี scope = ปฏิเสธ · เครื่องมือ meeting = ปฏิเสธ
+    const ak = (await import("@/lib/api-keys/service" as string)) as { createApiKey: (c: { tenantId: string }, n: string, o?: Record<string, unknown>) => Promise<{ id: string; rawKey: string }> };
+    const route = (await import("@/app/api/v1/ai/tools/[name]/route" as string)) as { POST: (r: Request, c: { params: Promise<{ name: string }> }) => Promise<Response> };
+    const call = async (key: string, name: string, args: unknown) => {
+      const r = await route.POST(new Request(`http://x/api/v1/ai/tools/${name}`, { method: "POST", headers: { authorization: `Bearer ${key}`, "content-type": "application/json" }, body: JSON.stringify({ args }) }), { params: Promise.resolve({ name }) });
+      return { status: r.status, text: await r.text() };
+    };
+    const gkRow = await ak.createApiKey({ tenantId: A.tid }, "qc-batch-a general");
+    const skRow = await ak.createApiKey({ tenantId: A.tid }, "qc-batch-a scoped", { scopes: ["member.customer.read"] });
+    const okR = await call(gkRow.rawKey, "booking_appointments", {});
+    const scR = await call(skRow.rawKey, "booking_appointments", {});
+    const mtR = await call(gkRow.rawKey, "meeting_list_channels", {});
+    chk("R7.7", "route POST /api/v1/ai/tools: คีย์กลาง booking_appointments = 200 + ข้อมูล · คีย์มี scope = 403 · meeting_list_channels (คีย์กลาง) = 403",
+      okR.status === 200 && okR.text.includes("ACUST-ONE") && scR.status === 403 && !scR.text.includes("ACUST") && mtR.status === 403 && !mtR.text.includes("Apub-room"),
+      "200/403/403", `${okR.status} ${okR.text.slice(0, 80)} | ${scR.status} ${scR.text.slice(0, 80)} | ${mtR.status} ${mtR.text.slice(0, 80)}`);
+  }
 } catch (e) {
   chk("CRASH", "ข้อสอบรันจบ", false, "จบ", e instanceof Error ? `${e.message}\n${e.stack?.slice(0, 600)}` : String(e));
 } finally {
@@ -443,7 +501,7 @@ if (lag.length > 0) {
     "invMovement", "invLot", "invLocationStock", "invLocation", "invItem", "invSettings",
     "queueTicketEvent", "queueTicket", "queueDailySequence", "queueCounterType", "queueCounter", "queueType", "queuePolicy",
     "appointment", "bookingStaffService", "bookingStaff", "bookingService", "bookingHours", "bookingClosure",
-    "appSystemUnit", "appSystem", "businessUnit", "auditLog", "outboxEvent", "appNotification",
+    "appSystemUnit", "appSystem", "businessUnit", "auditLog", "outboxEvent", "appNotification", "apiKey",
   ];
   const P = prisma as unknown as Record<string, { deleteMany?: (a: unknown) => Promise<unknown> }>;
   for (let round = 0; round < 2; round++) {

@@ -8,7 +8,7 @@
 import { prisma } from "@/lib/core/db";
 import { QUEUE_STATUS_LABEL } from "@/lib/ui/status-labels";
 import type { AiTool, ToolCtx } from "./tools";
-import { bkkDateTime, isDay, json, noUnitMessage, readTool, str, visibleUnitsOf } from "./tools-read-kit";
+import { bkkDateTime, isDay, json, noUnitMessage, readTool, str, unitsPartialNote, visibleUnitsOf } from "./tools-read-kit";
 
 const svc = () => import("@/lib/modules/queue/service");
 const UNIT_ARG = { type: "string", description: "Queue point (BusinessUnit id) filter. Absent = every queue point you can see." } as const;
@@ -44,7 +44,7 @@ const board = readTool(
         ข้ามไว้: b.skipped.slice(0, MAX).map((t) => t.number),
       });
     }
-    return json({ กระดานคิว: out });
+    return json({ กระดานคิว: out, ...unitsPartialNote(units) });
   },
 );
 
@@ -69,7 +69,7 @@ const setup = readTool(
         เคาน์เตอร์: counters.map((c) => ({ ชื่อ: c.name, รหัส: c.code, สถานะ: c.status === "OPEN" ? "เปิด" : "ปิด", รับประเภท: c.types.map((x) => x.type.name) })),
       });
     }
-    return json({ ตั้งค่าคิว: out });
+    return json({ ตั้งค่าคิว: out, ...unitsPartialNote(units) });
   },
 );
 
@@ -111,7 +111,7 @@ const ticketStatus = readTool(
         ...(t.contactName ? { ชื่อ: t.contactName } : {}),
       });
     }
-    return json({ วันที่: day, บัตรคิว: out });
+    return json({ วันที่: day, บัตรคิว: out, ...unitsPartialNote(units) });
   },
 );
 
@@ -126,31 +126,35 @@ const todayStats = readTool(
     if (units.length === 0) return noUnitMessage("จุดออกบัตรคิว", str(a.unitId, 60));
     const { businessDateOf } = await svc();
     const day = isDay(a.date) ? a.date : businessDateOf();
+    // MCP batch A fix ▸ นับในฐาน (groupBy/aggregate) แทนการอ่านทีละแถว — อ่านอย่างเดียว · ไม่มีเพดานแถว ◂
     const out = [];
     for (const u of units) {
-      const rows = await prisma.queueTicket.findMany({
-        where: { tenantId: ctx.tenantId, unitId: u.id, businessDate: day },
-        select: { status: true, channel: true, createdAt: true, calledAt: true, type: { select: { name: true } } },
-        take: 5000,
-      });
+      const where = { tenantId: ctx.tenantId, unitId: u.id, businessDate: day };
+      const [byS, byT, byC, avg] = await Promise.all([
+        prisma.queueTicket.groupBy({ by: ["status"], where, _count: { _all: true } }),
+        prisma.queueTicket.groupBy({ by: ["typeId"], where, _count: { _all: true } }),
+        prisma.queueTicket.groupBy({ by: ["channel"], where, _count: { _all: true } }),
+        prisma.$queryRaw<{ avg_min: number | null }[]>`SELECT AVG(EXTRACT(EPOCH FROM ("calledAt" - "createdAt")) / 60.0)::float8 AS avg_min FROM "QueueTicket" WHERE "tenantId" = ${ctx.tenantId} AND "unitId" = ${u.id} AND "businessDate" = ${day} AND "calledAt" IS NOT NULL`,
+      ]);
+      const typeIds = byT.map((r) => r.typeId);
+      const typeName = new Map((typeIds.length ? await prisma.queueType.findMany({ where: { tenantId: ctx.tenantId, id: { in: typeIds } }, select: { id: true, name: true } }) : []).map((t) => [t.id, t.name]));
       const byStatus: Record<string, number> = {};
       const byType: Record<string, number> = {};
       const byChannel: Record<string, number> = {};
-      let waitSum = 0;
-      let waitN = 0;
-      for (const r of rows) {
-        byStatus[st(r.status)] = (byStatus[st(r.status)] ?? 0) + 1;
-        const tn = r.type?.name ?? "ไม่ระบุ";
-        byType[tn] = (byType[tn] ?? 0) + 1;
-        byChannel[r.channel] = (byChannel[r.channel] ?? 0) + 1;
-        if (r.calledAt) {
-          waitSum += (r.calledAt.getTime() - r.createdAt.getTime()) / 60_000;
-          waitN += 1;
-        }
+      let total = 0;
+      for (const r of byS) {
+        byStatus[st(r.status)] = (byStatus[st(r.status)] ?? 0) + r._count._all;
+        total += r._count._all;
       }
-      out.push({ unitId: u.id, จุดคิว: u.name, ทั้งหมด: rows.length, ตามสถานะ: byStatus, ตามประเภท: byType, ตามช่องทาง: byChannel, รอเฉลี่ยนาที: waitN ? Math.round((waitSum / waitN) * 10) / 10 : null, ...(rows.length >= 5000 ? { truncated: true } : {}) });
+      for (const r of byT) {
+        const tn = typeName.get(r.typeId) ?? "ไม่ระบุ";
+        byType[tn] = (byType[tn] ?? 0) + r._count._all;
+      }
+      for (const r of byC) byChannel[r.channel] = (byChannel[r.channel] ?? 0) + r._count._all;
+      const avgMin = avg[0]?.avg_min;
+      out.push({ unitId: u.id, จุดคิว: u.name, ทั้งหมด: total, ตามสถานะ: byStatus, ตามประเภท: byType, ตามช่องทาง: byChannel, รอเฉลี่ยนาที: typeof avgMin === "number" && Number.isFinite(avgMin) ? Math.round(avgMin * 10) / 10 : null });
     }
-    return json({ วันที่: day, สถิติคิว: out });
+    return json({ วันที่: day, สถิติคิว: out, ...unitsPartialNote(units) });
   },
 );
 

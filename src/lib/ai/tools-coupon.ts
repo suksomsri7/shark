@@ -7,13 +7,30 @@
 //   โค้ดเฉพาะคน (perMemberCode) = สิทธิ์ของลูกค้ารายคน ⇒ ไม่แสดงในรายการเว้นแต่ขอ (includePersonal) — หน้าเว็บแสดงอยู่แล้ว
 
 import { prisma } from "@/lib/core/db";
+import { aiActorMembership, aiActorUserId } from "./actor";
+import { membershipCan } from "./tool-access";
 import type { AiTool, ToolCtx } from "./tools";
 import { baht, bkkDateTime, clampInt, json, readTool, str } from "./tools-read-kit";
 
 const svc = () => import("@/lib/modules/coupon/service");
 const SYSTEM_ARG = { type: "string", description: "Coupon system id, only when the shop has more than one. Absent = all." } as const;
 
-async function couponSystems(ctx: ToolCtx, systemId: string) {
+// MCP batch A fix ▸ โค้ดเฉพาะคน (perMemberCode) = สิทธิ์ของลูกค้ารายคน ⇒ แสดงเฉพาะผู้ที่จัดการโปรโมชันของระบบสมาชิกได้ —
+//   คีย์เดียวกับ REST `coupons.*` ของระบบสมาชิก (`member.promo.manage`) ตัดสินด้วยตัวเดียวกับประตูนั้น:
+//   คน/งานภายใน = `membershipCan` (module member ⇒ `hasMemberPerm`) · คีย์ API = `memberScopesCan(scopes)` (ตัวตัดสินของคีย์ใน REST สมาชิก —
+//   คีย์กลาง scope ว่าง ⇒ ไม่ผ่าน · ต้องมี scope member.promo.manage / member.* หรือ scope ผู้ดูแลของสมาชิก) ◂
+export const PERSONAL_CODE_KEY = "member.promo.manage";
+export async function canSeePersonalCodes(ctx: ToolCtx): Promise<boolean> {
+  if (ctx.actor.kind === "apiKey") {
+    const { memberScopesCan } = await import("@/lib/modules/member/api/actor");
+    return memberScopesCan(ctx.actor.scopes, PERSONAL_CODE_KEY);
+  }
+  const m = aiActorMembership(ctx.actor);
+  return !!m && membershipCan(m, { module: "member", action: PERSONAL_CODE_KEY }, aiActorUserId(ctx.actor) ?? "");
+}
+export const PERSONAL_HIDDEN = `โค้ดนี้เป็นโค้ดเฉพาะคน (ออกให้สมาชิกรายคน) — ดูได้เฉพาะผู้มีสิทธิ์จัดการโปรโมชันของระบบสมาชิก (${PERSONAL_CODE_KEY})`;
+
+export async function couponSystems(ctx: ToolCtx, systemId: string) {
   return prisma.appSystem.findMany({ where: { tenantId: ctx.tenantId, type: "COUPON", ...(systemId ? { id: systemId } : {}) }, orderBy: { createdAt: "asc" }, select: { id: true, name: true }, take: 10 });
 }
 
@@ -39,7 +56,7 @@ function couponOut(c: CouponRow, now: Date) {
 const list = readTool(
   {
     name: "coupon_list",
-    description: "Discount coupons (รายการคูปอง): code, name, discount, status (usable / off / expired / not started / used up), uses and limits, validity window. Personal one-person codes are left out unless includePersonal. Default 30, max 50.",
+    description: "Discount coupons (รายการคูปอง): code, name, discount, status (usable / off / expired / not started / used up), uses and limits, validity window. Personal one-person codes are left out unless includePersonal and you may manage member promotions (otherwise only their count is given). Default 30, max 50.",
     parameters: {
       type: "object",
       properties: {
@@ -61,10 +78,11 @@ const list = readTool(
     const now = new Date();
     let rows: CouponRow[] = [];
     let personal = 0;
+    const showPersonal = a.includePersonal === true && (await canSeePersonalCodes(ctx));
     for (const s of systems) {
       for (const c of await listCoupons(ctx.tenantId, s.id, a.activeOnly === true)) {
         if (q && !c.code.toLowerCase().includes(q) && !c.name.toLowerCase().includes(q)) continue;
-        if (c.perMemberCode && a.includePersonal !== true) {
+        if (c.perMemberCode && !showPersonal) {
           personal += 1;
           continue;
         }
@@ -73,8 +91,8 @@ const list = readTool(
     }
     const total = rows.length;
     rows = rows.slice(0, limit);
-    if (total === 0) return json({ คูปอง: [], ข้อความ: "ไม่พบคูปองตามเงื่อนไขนี้", ...(personal ? { โค้ดเฉพาะคนที่ซ่อนไว้: personal } : {}) });
-    return json({ คูปอง: rows.map((c) => couponOut(c, now)), ...(total > limit ? { truncated: true, ทั้งหมด: total } : {}), ...(personal ? { โค้ดเฉพาะคนที่ซ่อนไว้: personal } : {}) });
+    if (total === 0) return json({ คูปอง: [], ข้อความ: "ไม่พบคูปองตามเงื่อนไขนี้", ...(personal ? { โค้ดเฉพาะคนที่ซ่อนไว้: personal, ...(a.includePersonal === true ? { หมายเหตุ: PERSONAL_HIDDEN } : {}) } : {}) });
+    return json({ คูปอง: rows.map((c) => couponOut(c, now)), ...(total > limit ? { truncated: true, ทั้งหมด: total } : {}), ...(personal ? { โค้ดเฉพาะคนที่ซ่อนไว้: personal, ...(a.includePersonal === true ? { หมายเหตุ: PERSONAL_HIDDEN } : {}) } : {}) });
   },
 );
 
@@ -92,6 +110,7 @@ const get = readTool(
     if (systems.length === 0) return json({ error: "ร้านนี้ยังไม่ได้เปิดระบบคูปอง" });
     const c = await prisma.coupon.findFirst({ where: { tenantId: ctx.tenantId, systemId: { in: systems.map((s) => s.id) }, ...(id ? { id } : { code }) } });
     if (!c) return json({ error: "ไม่พบคูปองนี้" });
+    if (c.perMemberCode && !(await canSeePersonalCodes(ctx))) return json({ error: PERSONAL_HIDDEN });
     const units = c.applicableUnitIds.length
       ? await prisma.businessUnit.findMany({ where: { tenantId: ctx.tenantId, id: { in: c.applicableUnitIds } }, select: { name: true } })
       : [];
