@@ -9,7 +9,7 @@
 // - AiProposal เป็น tenant-scoped → tenantDb({ tenantId }) inject tenantId ให้ทุก query (กันข้ามร้าน)
 
 import { prisma, tenantDb } from "@/lib/core/db";
-import { assertCan, ForbiddenError, type MembershipCtx } from "@/lib/core/rbac";
+import { assertCan, evaluate, ForbiddenError, type MembershipCtx } from "@/lib/core/rbac";
 import { Prisma as PrismaNs, type Prisma, type SystemType, type UnitType, type PosPayType } from "@prisma/client";
 import { currentToolCallKey, toolCallRowId } from "./tool-call-key"; // SEC S3a.1-S1 R-Z7
 import * as invSvc from "@/lib/modules/inventory/service";
@@ -70,7 +70,7 @@ import {
 import { assertLegacySaleAllowed, dispatchPosKind, isPosKind, posDestructiveKinds, posKindAccess } from "@/lib/modules/pos/api/tools";
 import * as scheduledSvc from "./scheduled";
 import { AVAILABLE_FEATURE, systemDef } from "@/lib/systems";
-import { DESTRUCTIVE_KINDS, KIND_ACCESS, isKnownKind as ktIsKnownKind, kindAccessOf as ktKindAccessOf, registerDerivedKinds, type StaticProposalKind } from "./kind-tables"; // SEC S1.7 R-S1.7d ◂
+import { DESTRUCTIVE_KINDS, KIND_ACCESS, isBatchBKind, kindAccessKeysOf, isKnownKind as ktIsKnownKind, kindAccessOf as ktKindAccessOf, registerDerivedKinds, type StaticProposalKind } from "./kind-tables"; // SEC S1.7 R-S1.7d ◂
 
 // SEC S1.7 ▸ R-S1.7d: ชนิดคงที่ (StaticProposalKind) · ตารางสิทธิ์ · ชุดยืนยัน 2 ชั้น ย้ายไป `./kind-tables` (pure ล้วน) —
 //   ไฟล์นี้เติมส่วนที่ derive จากทะเบียน op ด้วย `registerDerivedKinds` ข้างล่าง แล้ว re-export ชื่อเดิม (ผู้เรียกเดิมไม่แตะ) ◂
@@ -369,7 +369,7 @@ export async function executeProposal(
   const access = KIND_ACCESS[row.kind as ProposalKind];
   if (!access) return { ok: false, note: "ไม่รู้จักประเภทข้อเสนอนี้" };
   try {
-    assertCan(m, access);
+    assertKindAccess(m, row.kind, access);
   } catch (e) {
     if (e instanceof ForbiddenError) {
       return { ok: false, note: "คุณยังไม่มีสิทธิ์ทำรายการนี้ ให้ผู้มีสิทธิ์เป็นผู้กดยืนยัน" };
@@ -409,6 +409,14 @@ export async function executeProposal(
     const { hrAiPreClaim } = await import("@/lib/modules/hr/ai");
     const hrNote = await hrAiPreClaim(m, ctx.tenantId, row.id, row.kind, row.payload, opts?.userId ?? null);
     if (hrNote) return { ok: false, note: hrNote };
+  }
+
+  // MCP batch B ▸ ด่านก่อนจองของ kind ชุด B: แถวยังอยู่ในร้าน · คนกดมองเห็นแถว (สาขา/ห้อง/สมาชิกห้อง) · คีย์รายสาขา/รายสถานะของปุ่มเว็บ ·
+  //   สถานะไม่เปลี่ยนตั้งแต่เสนอ — ไม่ผ่าน = ข้อความไทย คง PENDING (คนที่มีสิทธิ์กดทีหลังได้) · dispatch ตรวจซ้ำทุกข้อก่อนลงมือ ◂
+  if (isBatchBKind(row.kind)) {
+    const { batchBPreClaim } = await import("./proposals-batch-b");
+    const bNote = await batchBPreClaim({ tenantId: ctx.tenantId, m, userId: opts?.userId ?? null, proposalId: row.id }, row.kind, payloadObj);
+    if (bNote) return { ok: false, note: bNote };
   }
 
   // ── ยืนยัน 2 ชั้น สำหรับรายการลบ/ยกเลิกถาวร (DESTRUCTIVE) ──
@@ -477,7 +485,7 @@ export async function runKind(
   const access = KIND_ACCESS[kind];
   if (!access) throw new Error("ไม่รู้จักประเภทงานนี้");
   try {
-    assertCan(m, access);
+    assertKindAccess(m, kind, access);
   } catch (e) {
     if (e instanceof ForbiddenError) throw new Error("คุณยังไม่มีสิทธิ์ทำรายการนี้ ให้ผู้มีสิทธิ์เป็นผู้กดยืนยัน");
     throw e;
@@ -495,6 +503,16 @@ export async function runKind(
     await secRecordAction({ tenantId, conversationId: plan?.conversationId ?? null, kind, summary: stepSummary ?? plan?.title ?? kind, approverId: userId ?? null, planId, payload, out, before });
   }
   return note;
+}
+
+/**
+ * MCP batch B ▸ ด่านคีย์ของคนกด — kind ที่ปุ่มเว็บยอมคีย์ใดคีย์หนึ่ง (KIND_ACCESS_ANY_OF) ผ่านเมื่อถือคีย์ใดก็ได้ ·
+ *   kind อื่น = `assertCan(m, access)` เดิมทุกไบต์ · ไม่ผ่าน = ForbiddenError ของคีย์แรก ◂
+ */
+function assertKindAccess(m: MembershipCtx, kind: string, access: { module: string; action: string }): void {
+  const keys = kindAccessKeysOf(kind);
+  if (keys.length > 1 && keys.some((q) => evaluate(m, q))) return;
+  assertCan(m, access);
 }
 
 // SEC S1.7/S1.8 ▸ hook ของเลขา — import ตอนเรียก (secretary/* import ไฟล์นี้ = วงโหลดถ้า import บนหัวไฟล์) ◂
@@ -561,6 +579,13 @@ async function dispatch(
   out?: DispatchOut,
 ): Promise<string> {
   const payload = (rawPayload ?? {}) as Record<string, unknown>;
+
+  // MCP batch B ▸ kind ชุด B ลงมือที่ proposals-batch-b.ts (ด่านเดียวกับก่อนจองซ้ำอีกรอบ แล้วเรียก service ของปุ่มเว็บ) ◂
+  if (isBatchBKind(kind)) {
+    if (!m) throw new Error("ต้องรู้สิทธิ์ของผู้กดยืนยันก่อนจึงจะทำรายการนี้ได้");
+    const { dispatchBatchB } = await import("./proposals-batch-b");
+    return dispatchBatchB({ tenantId, m, userId: userId ?? null, proposalId }, kind, payload, out);
+  }
 
   // ── บัญชี (WO E1) ──────────────────────────────────────────────────────────
   // kind `account.*` ไม่มีสาขา if ของตัวเอง: เดินผ่านทะเบียน op เดียวกับ REST

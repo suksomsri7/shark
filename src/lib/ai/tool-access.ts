@@ -32,6 +32,7 @@ import { accountToolInfos, accountToolScope } from "./account-ops";
 import { kanbanMembershipCan, kanbanToolInfos, kanbanToolScope } from "./kanban-ops";
 import { aiActorMembership, isGeneralKeyActor, type AiActor, type AiApiKeyActor } from "./actor";
 import { kindAccessOf } from "./proposals";
+import { kindAccessKeysOf, PERSON_ONLY_KIND_MODULES } from "./kind-tables";
 import { toolAllowedForApiKey } from "./skills";
 import { levelVerdict, type AccessMap } from "./secretary/access-rules"; // SEC S1.3 ▸ ระดับต่อระบบ (ไฟล์ pure ไม่ import อะไร) ◂
 
@@ -194,6 +195,33 @@ export const HAND_ACTION_KIND: Readonly<Record<string, string>> = {
   send_customer_message: "chat.send", // SEC S1.12 ▸ R-K14 chat.message.send ของคนกดอนุมัติ · ระดับ chat ต้อง DRAFT (ค่าเริ่มต้น READ ⇒ ไม่ยื่น) ◂
   hr_draft_roster: "hr_draft_roster", // HR H4.3 ▸ ร่างตารางกะ (คนกด = hr.employee.create + สาขาของทุกช่อง) ◂
   hr_flag_pattern: "hr_flag_pattern", // HR H4.3 ▸ บันทึกข้อสังเกตส่วนตัว (คนกด = ผู้ดูข้อมูลบันทึก) ◂
+  // MCP batch B ▸ ข้อเสนอเขียนของ 8 ระบบ — คีย์ของผู้เสนอ = คีย์ของคนกด (kindAccessOf · KIND_ACCESS_ANY_OF) · รายสาขา/รายแถวตรวจในเครื่องมือ ◂
+  booking_set_appointment_status: "booking_set_status",
+  booking_reschedule_appointment: "booking_reschedule",
+  booking_add_closure: "booking_add_closure",
+  booking_remove_closure: "booking_remove_closure",
+  booking_set_service_offered: "booking_set_service_offered",
+  queue_call_next: "queue_call_next",
+  queue_recall_ticket: "queue_recall",
+  queue_skip_ticket: "queue_skip",
+  queue_serve_ticket: "queue_serve",
+  queue_mark_done: "queue_mark_done",
+  queue_cancel_ticket: "queue_cancel_ticket",
+  queue_recall_skipped: "queue_recall_skipped",
+  queue_transfer_ticket: "queue_transfer",
+  chat_assign_conversation: "chat_assign",
+  chat_set_conversation_status: "chat_set_status",
+  chat_link_customer: "chat_link_customer",
+  chat_tag_conversation: "chat_tag",
+  meeting_post_message: "meeting_post",
+  meeting_create_channel: "meeting_create_channel",
+  meeting_join_channel: "meeting_join_channel",
+  meeting_invite_member: "meeting_invite",
+  kb_update_article: "kb_update_article",
+  coupon_set_active: "coupon_set_active",
+  inventory_update_item: "inventory_update_item",
+  inventory_transfer_stock: "inventory_transfer",
+  inventory_archive_item: "inventory_archive_item",
 };
 
 /**
@@ -376,6 +404,7 @@ function membershipToolVerdict(actor: AiActor, name: string, opts: { crmLegacyLe
     }
     if (hand?.memberOnly) return DENY_KEY; // calendar_b ▸ review b m2 ◂
     if (hand) return apiKeyHandOk(actor, hand) ? OK : DENY_KEY;
+    if (kind && kindNeedsPerson(kind)) return DENY_KEY; // MCP batch B ▸ แชทภายใน = คนในร้านเท่านั้น (แบบเครื่องมืออ่าน memberOnly) ◂
     if (kind) return actorCanConfirmKind(actor, kind) ? OK : DENY_KEY;
     return isGeneralKeyActor(actor) ? OK : DENY_KEY; // propose_plan
   }
@@ -387,6 +416,13 @@ function membershipToolVerdict(actor: AiActor, name: string, opts: { crmLegacyLe
     return { ok: false, reason: "คุณไม่มีสิทธิ์ดูข้อมูลส่วนนี้: ข้อมูลแยกตามสาขา และบัญชีนี้ยังไม่ได้รับสิทธิ์สาขาใดเลย (ไม่ได้แปลว่าไม่มีข้อมูล) — ขอให้เจ้าของร้านกำหนดสาขาให้ก่อน" };
   }
   if (hand?.memberOnly && actor.kind !== "member") return { ok: false, reason: "ปฏิทินส่วนตัวใช้ได้เฉพาะสมาชิกในแอป" }; // calendar_b ◂
+  if (kind && kindNeedsPerson(kind) && actor.kind !== "member") return { ok: false, reason: "รายการนี้ทำในนามคนในร้านเท่านั้น งานอัตโนมัติจึงเสนอไม่ได้" }; // MCP batch B ◂
+  // MCP batch B ▸ kind ที่ปุ่มเว็บยอมคีย์ใดคีย์หนึ่ง (KIND_ACCESS_ANY_OF) — ผ่านเมื่อถือคีย์ใดก็ได้ (ตัวเดียวคือ KIND_ACCESS เดิมทุกไบต์) ◂
+  if (kind && !hand) {
+    const keys = kindAccessKeysOf(kind);
+    if (keys.length === 0) return denyMember({ module: "ai", action: "__unknown_kind__" });
+    return membershipCanKind(m, kind, userId) ? OK : denyMember(keys[0]!);
+  }
   if (hand?.needsPerson && actor.kind !== "member") {
     return { ok: false, reason: "งานอัตโนมัติไม่มีสิทธิ์ดูรายการนี้: รายการรออนุมัติขึ้นกับว่าใครเป็นผู้อนุมัติ (ไม่ได้แปลว่าไม่มีรายการรออนุมัติ)" };
   }
@@ -406,16 +442,28 @@ function membershipToolVerdict(actor: AiActor, name: string, opts: { crmLegacyLe
   return OK;
 }
 
+/** MCP batch B ▸ kind นี้ลงมือ "ในนามคน" (แชทภายใน) — คีย์ API/งานภายในเสนอ/กดไม่ได้ ◂ */
+export function kindNeedsPerson(kind: string): boolean {
+  const q = kindAccessOf(kind);
+  return !!q && PERSON_ONLY_KIND_MODULES.has(q.module);
+}
+
+/** MCP batch B ▸ คน/งานภายในถือคีย์ของ kind นี้ไหม (คีย์ใดคีย์หนึ่งของ KIND_ACCESS_ANY_OF · ไม่มีชุด = คีย์เดียวเดิม) — ตัวตัดสินของโมดูลเดิม (membershipCan) ◂ */
+export function membershipCanKind(m: MembershipCtx, kind: string, userId = ""): boolean {
+  return kindAccessKeysOf(kind).some((q) => membershipCan(m, q, userId));
+}
+
 /** ผู้ถามกดยืนยันข้อเสนอ kind นี้เองได้ไหม — ด่านของเครื่องมือเสนอ + แต่ละขั้นของแผน */
 export function actorCanConfirmKind(actor: AiActor, kind: string): boolean {
   const q = kindAccessOf(kind);
   if (!q) return false;
+  if (kindNeedsPerson(kind) && actor.kind !== "member") return false; // MCP batch B ◂
   if (actor.kind === "apiKey") {
     // คีย์: kind ของโมดูลที่มีทะเบียน = เครื่องมือของทะเบียน (route + toolVerdict ตรวจ scope แล้ว) · kind เขียนมือ = คีย์กลางเท่านั้น
     return SCOPED_MODULES.has(q.module) ? false : isGeneralKeyActor(actor);
   }
   const m = aiActorMembership(actor);
-  return !!m && membershipCan(m, q, actor.kind === "member" ? actor.userId : "");
+  return !!m && membershipCanKind(m, kind, actor.kind === "member" ? actor.userId : "");
 }
 
 /**

@@ -65,7 +65,27 @@ export type StaticProposalKind =
   | "support.open"
   // HR H4.3 ▸ ร่างตารางกะ · บันทึกข้อสังเกตส่วนตัว (ข้อเสนอของเครื่องมือ HR — ไม่ใช่ DESTRUCTIVE) ◂
   | "hr_draft_roster"
-  | "hr_flag_pattern";
+  | "hr_flag_pattern"
+  // MCP batch B ▸ ข้อเสนอเขียนของ 8 ระบบ (เครื่องมือ tools-write-*.ts · ลงมือที่ proposals-batch-b.ts) ◂
+  | BatchBKind;
+
+/**
+ * MCP batch B (16 ธ.ค.) ▸ kind ใหม่ — ทุกตัวลงมือผ่าน `proposals-batch-b.ts` (ด่านก่อนจอง + service เดิมของปุ่มเว็บ)
+ *   คีย์ใน STATIC_KIND_ACCESS = คีย์ของปุ่มจริง · ปุ่มที่ยอม "คีย์ใดคีย์หนึ่ง" (เปลี่ยนสถานะนัด) ประกาศชุดใน KIND_ACCESS_ANY_OF ·
+ *   ด่านรายสาขา/รายแถว/สถานะ ตรวจด้วยตัวตัดสินของโมดูลใน proposals-batch-b.ts (ด้วยสิทธิ์ของ "คนกด") ◂
+ */
+export const BATCH_B_KINDS = [
+  "booking_set_status", "booking_reschedule", "booking_add_closure", "booking_remove_closure", "booking_set_service_offered",
+  "queue_call_next", "queue_recall", "queue_skip", "queue_serve", "queue_mark_done", "queue_cancel_ticket", "queue_recall_skipped", "queue_transfer",
+  "chat_assign", "chat_set_status", "chat_link_customer", "chat_tag",
+  "meeting_post", "meeting_create_channel", "meeting_join_channel", "meeting_invite",
+  "kb_update_article",
+  "coupon_set_active",
+  "inventory_update_item", "inventory_transfer", "inventory_archive_item",
+] as const;
+export type BatchBKind = (typeof BATCH_B_KINDS)[number];
+const BATCH_B_SET: ReadonlySet<string> = new Set(BATCH_B_KINDS);
+export const isBatchBKind = (kind: string): kind is BatchBKind => BATCH_B_SET.has(kind);
 
 // action string ต่อ kind — ต้องตรงกับ assertCan ของปุ่มจริงในแต่ละโมดูล (ดู */actions.ts)
 export const STATIC_KIND_ACCESS: Record<StaticProposalKind, { module: string; action: string }> = {
@@ -123,7 +143,55 @@ export const STATIC_KIND_ACCESS: Record<StaticProposalKind, { module: string; ac
   // HR H4.3 ▸ คีย์ของปุ่มจริง (ตารางกะ/บันทึก = hr.employee.create) · ด่านละเอียด (สาขาของทุกช่อง · canSeeLifecycle) ตรวจซ้ำก่อนจองใน hr/ai.ts ◂
   hr_draft_roster: { module: "hr", action: "hr.employee.create" },
   hr_flag_pattern: { module: "hr", action: "hr.employee.create" },
+  // MCP batch B ▸ คีย์ของปุ่มเว็บจริง (booking/access.ts BOOKING_ACTIONS · queue/actions.ts · chat/actions.ts · meeting/actions.ts ·
+  //   app/kb/actions.ts · coupon/actions.ts · inventory/actions.ts) — ด่านรายสาขา/รายแถวอยู่ใน proposals-batch-b.ts ◂
+  booking_set_status: { module: "booking", action: "booking.appointment.setStatus" }, // + ชุด any-of ข้างล่าง (STATUS_KEYS ของ CONFIRMED/ARRIVED)
+  booking_reschedule: { module: "booking", action: "booking.appointment.reschedule" },
+  booking_add_closure: { module: "booking", action: "booking.hours.set" },
+  booking_remove_closure: { module: "booking", action: "booking.hours.set" },
+  booking_set_service_offered: { module: "booking", action: "booking.service.update" },
+  queue_call_next: { module: "queue", action: "queue.ticket.callNext" },
+  queue_recall: { module: "queue", action: "queue.ticket.recall" },
+  queue_skip: { module: "queue", action: "queue.ticket.skip" },
+  queue_serve: { module: "queue", action: "queue.ticket.serve" },
+  queue_mark_done: { module: "queue", action: "queue.ticket.done" },
+  queue_cancel_ticket: { module: "queue", action: "queue.ticket.cancel" },
+  queue_recall_skipped: { module: "queue", action: "queue.ticket.recallSkipped" },
+  queue_transfer: { module: "queue", action: "queue.ticket.transfer" },
+  chat_assign: { module: "chat", action: "chat.conversation.assign" },
+  chat_set_status: { module: "chat", action: "chat.conversation.setStatus" },
+  chat_link_customer: { module: "chat", action: "chat.customer.link" },
+  chat_tag: { module: "chat", action: "chat.conversation.tag" },
+  meeting_post: { module: "meeting", action: "meeting.message.post" },
+  meeting_create_channel: { module: "meeting", action: "meeting.channel.create" },
+  meeting_join_channel: { module: "meeting", action: "meeting.channel.join" },
+  meeting_invite: { module: "meeting", action: "meeting.channel.invite" },
+  kb_update_article: { module: "kb", action: "kb.article.update" },
+  coupon_set_active: { module: "coupon", action: "coupon.coupon.toggle" },
+  inventory_update_item: { module: "inventory", action: "inventory.item.update" },
+  inventory_transfer: { module: "inventory", action: "inventory.movement.transfer" },
+  inventory_archive_item: { module: "inventory", action: "inventory.item.update" },
 };
+
+/**
+ * MCP batch B ▸ kind ที่ปุ่มเว็บยอม "คีย์ใดคีย์หนึ่ง" (booking/access.ts `bookingActionKeys`) — คนกด/ผู้เสนอผ่านเมื่อถือคีย์ใดก็ได้ในชุด
+ *   (ชุดนี้ = ด่านหยาบระดับร้าน · ด่านจริงรายสถานะ/รายสาขา = `canBookingAction` ใน proposals-batch-b.ts) · kind ที่ไม่อยู่ที่นี่ = คีย์เดียวตาม KIND_ACCESS ◂
+ */
+export const KIND_ACCESS_ANY_OF: Readonly<Record<string, readonly string[]>> = {
+  // setStatusAction → CONFIRMED [setStatus | reschedule] · ARRIVED [setStatus | checkin] (เครื่องมือเสนอได้เฉพาะ 2 สถานะนี้)
+  booking_set_status: ["booking.appointment.setStatus", "booking.appointment.reschedule", "booking.checkin"],
+};
+
+/** คีย์ทุกตัวที่ kind นี้ยอม (ตัวแรก = KIND_ACCESS) · ไม่รู้จัก = [] */
+export function kindAccessKeysOf(kind: string): KindAccess[] {
+  const q = kindAccessOf(kind);
+  if (!q) return [];
+  const any = Object.prototype.hasOwnProperty.call(KIND_ACCESS_ANY_OF, kind) ? KIND_ACCESS_ANY_OF[kind]! : [q.action];
+  return any.map((action) => ({ module: q.module, action }));
+}
+
+/** MCP batch B ▸ kind ที่ต้องมี "ตัวคน" เป็นผู้กดและผู้เสนอ (ลงมือในนามคนกด · คีย์ API/งานภายใน = ไม่ยื่น + ปฏิเสธ) ◂ */
+export const PERSON_ONLY_KIND_MODULES: ReadonlySet<string> = new Set(["meeting"]);
 
 export type KindAccess = { module: string; action: string };
 
@@ -137,6 +205,10 @@ export const DESTRUCTIVE_KINDS = new Set<string>([
   "shop_refund_order",
   // ปิดบิลโต๊ะ = สร้างธุรกรรมเงิน + ปิดโต๊ะถาวร → ยืนยัน 2 ชั้น
   "restaurant_close_bill",
+  // MCP batch B ▸ ยกเลิกบัตรคิว · ลบวันพิเศษ · เก็บสินค้าถาวร (ไม่มีปุ่มคืนสภาพบนเว็บ) = ยืนยัน 2 ชั้น ◂
+  "queue_cancel_ticket",
+  "booking_remove_closure",
+  "inventory_archive_item",
 ]);
 
 /**

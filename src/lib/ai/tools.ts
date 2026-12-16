@@ -36,6 +36,9 @@ import { meetingReadTools } from "./tools-meeting";
 import { kbReadTools } from "./tools-kb";
 import { couponReadTools } from "./tools-coupon";
 import { inventoryReadTools } from "./tools-inventory";
+import { bookingWriteTools } from "./tools-write-booking"; // MCP batch B ▸ เสนอ (ข้อเสนอให้คนกด) ◂
+import { chatWriteTools, meetingWriteTools } from "./tools-write-chat";
+import { miscWriteTools } from "./tools-write-misc";
 import { createProposal, isKnownKind as isKnownKindName, type ProposalKind } from "./proposals";
 import { CHAT_SEND_BODY_MAX } from "./secretary/chat-send"; // SEC S1.12 (pure — ใช้ตอนโหลดโมดูล) ◂
 import { createPlan } from "./plans";
@@ -2788,6 +2791,11 @@ function registryTools(): AiTool[] {
     ...kbReadTools(),
     ...couponReadTools(),
     ...inventoryReadTools(),
+    // MCP batch B ▸ เสนอ 26 ตัว (action) — kind ชุด B (kind-tables BATCH_B_KINDS) · ลงมือที่ proposals-batch-b.ts ด้วยสิทธิ์ของคนกด ◂
+    ...bookingWriteTools(),
+    ...chatWriteTools(),
+    ...meetingWriteTools(),
+    ...miscWriteTools(),
   ];
 }
 

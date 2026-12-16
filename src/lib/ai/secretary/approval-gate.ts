@@ -9,7 +9,7 @@
 import { prisma, tenantDb } from "@/lib/core/db";
 import { ForbiddenError, type MembershipCtx } from "@/lib/core/rbac";
 import { kindAccessOf } from "../proposals";
-import { membershipCan } from "../tool-access";
+import { membershipCanKind } from "../tool-access";
 import { RULE_KEYS, isRuleKey, whyApproval, type RuleKey, type RuleMap } from "./kind-class";
 
 export { RULE_KEYS, type RuleKey, type RuleMap } from "./kind-class";
@@ -85,7 +85,7 @@ export type GateResult = { ok: true; why?: string } | { ok: false; note: string 
 function approverVerdict(m: MembershipCtx, kind: string, userId: string | null | undefined): string | null {
   if (!APPROVER_ROLES.has(String(m?.role ?? ""))) return APPROVER_NOTE;
   const access = kindAccessOf(kind);
-  if (!access || !membershipCan(m, access, userId ?? "")) return NO_PERM_NOTE;
+  if (!access || !membershipCanKind(m, kind, userId ?? "")) return NO_PERM_NOTE; // MCP batch B ▸ คีย์ใดคีย์หนึ่งของ kind (ชุดเดียว = เดิม) ◂
   return null;
 }
 

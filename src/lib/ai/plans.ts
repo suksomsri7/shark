@@ -11,6 +11,7 @@ import { tenantDb } from "@/lib/core/db";
 import { type MembershipCtx } from "@/lib/core/rbac";
 import type { Prisma } from "@prisma/client";
 import { closedRoomNote, DESTRUCTIVE_KINDS, isKnownKind, runKind, type ProposalKind } from "./proposals";
+import { isBatchBKind } from "./kind-tables";
 import type { ConvCtx } from "./conversation-owner";
 import { currentToolCallKey, toolCallRowId } from "./tool-call-key"; // SEC S3a.1-S2 R-Z34 ◂
 import { canActOnApproval, canConfirmerSeeConversation, canSeeConversationById, findVisibleConversation } from "./conversations";
@@ -54,7 +55,9 @@ const humanOnlyNote = (kind: unknown): string | null =>
     ? PLAN_HUMAN_ONLY[kind]!
     : typeof kind === "string" && kind.startsWith("pos.") // POS P3.9 ▸ fix1 F2 ◂
       ? PLAN_HUMAN_ONLY.void_sale!
-      : null;
+      : typeof kind === "string" && isBatchBKind(kind) // MCP batch B ▸ สรุปของข้อเสนอสร้างจากฐานตอนเสนอ (ขั้นของแผน = ข้อความโมเดล) ⇒ ทีละใบเท่านั้น ◂
+        ? "ทำรายการนี้ผ่านแผนงานอัตโนมัติไม่ได้ — ให้ผู้ช่วยเสนอทีละรายการแล้วผู้มีสิทธิ์กดยืนยันเอง"
+        : null;
 // ◂ HF-HR-0
 /** SEC S1.12 ▸ R-S1.12b: kind นี้ต้องให้คนกดยืนยันเองทีละใบ (เสนอเป็นขั้นของแผนไม่ได้) ◂ */
 export function isPlanHumanOnly(kind: string): boolean {
