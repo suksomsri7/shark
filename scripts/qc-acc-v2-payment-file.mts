@@ -60,6 +60,10 @@ try {
   chk("P3.4", "ยาวเกินความกว้าง = ข้อผิดพลาด (ไม่ตัดเงียบ)", over.errors.some((e: Any) => e.seq === 1 && e.field === "payeeName" && /เกินความกว้าง 12/.test(e.reason)) && over.lines[1]!.includes("ชื่อยาวเกินสิบสองตัวอักษรแน่นอน"), "error", over.errors);
   const badVar = PS.buildPayfile({ ...fx, trailerTemplate: "T{nope}{count:2}" }, Array.from({ length: 100 }, (_, i) => it(i + 1)), meta);
   chk("P3.5", "ตัวแปรไม่รู้จัก = ข้อผิดพลาด · {count:2} กับ 100 รายการ = ยาวเกิน", badVar.errors.some((e: Any) => /ไม่รู้จักตัวแปร \{nope\}/.test(e.reason)) && badVar.errors.some((e: Any) => /\{count\} ยาว 3 เกินความกว้าง 2/.test(e.reason)), "2 errors", badVar.errors.filter((e: Any) => e.seq === null));
+  // audit 1214 R4 ต่ำ 1 ▸ อักขระควบคุมในข้อมูล = ข้อผิดพลาดทั้งแบบความกว้างคงที่และแบบมีตัวคั่น
+  const ctlF = PS.buildPayfile(fx, [it(1, { payeeName: "AA\nD999" })], meta);
+  const ctlD = PS.buildPayfile(PS.PAYFILE_DEFAULT_TEMPLATE, [it(1, { payeeName: "A\tB" })], meta);
+  chk("P3.4b", "ชื่อมีขึ้นบรรทัดใหม่ (แบบคงที่) / แท็บ (แบบมีตัวคั่น) = ข้อผิดพลาด 'อักขระควบคุม'", ctlF.errors.some((e: Any) => e.seq === 1 && /อักขระควบคุม/.test(e.reason)) && ctlD.errors.some((e: Any) => e.seq === 1 && /อักขระควบคุม/.test(e.reason)), "error", [ctlF.errors, ctlD.errors]);
   const zero = PS.buildPayfile(PS.PAYFILE_DEFAULT_TEMPLATE, [it(1, { amountSatang: 0 })], meta);
   chk("P3.6", "ยอดโอน 0 = ข้อผิดพลาด", zero.errors.some((e: Any) => e.field === "amount"), "error", zero.errors);
 

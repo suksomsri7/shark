@@ -79,13 +79,16 @@ export async function recordWhtAdditionalFiling(
 ): Promise<AdditionalResult> {
   const ack = input.ack ?? legalAmbient()?.ack ?? null;
   try {
-    const st = await whtFilingState(ctx, input.form, input.periodKey);
+    let st = await whtFilingState(ctx, input.form, input.periodKey);
     if (!st.filed) return { ok: false, code: "NOT_FILED", reason: `${PND_FORM_LABEL_TH[input.form]} เดือนนี้ยังไม่ได้ทำเครื่องหมายนำส่ง — ทำเครื่องหมายนำส่งต้นฉบับก่อน` };
     if (st.pending.length === 0 && st.deltaTaxSatang === 0) return { ok: false, code: "NO_CHANGE", reason: "ไม่มีรายการเปลี่ยนหลังยื่นครั้งล่าสุด — ไม่ต้องยื่นเพิ่มเติม" };
     const report = await pnd(ctx.tenantId, ctx.systemId, { type: input.form, period: input.periodKey });
     return await tenantDb(ctx).$transaction(async (etx) => {
       const tx = etx as unknown as Prisma.TransactionClient;
       await tx.$queryRaw`SELECT 1 AS x FROM (SELECT pg_advisory_xact_lock(hashtext(${`acc:wht-add:${ctx.systemId}:${input.form}:${input.periodKey}`}))) l`;
+      // audit 1214 R3 ต่ำ ▸ อ่านสถานะใหม่หลังได้ล็อก (เดิมอ่านก่อนล็อก ⇒ กดซ้ำได้ครั้งที่ 2 ด้วยผลต่างเดิม = ยื่นเพิ่มเติมซ้ำ) ◂
+      st = await whtFilingState(ctx, input.form, input.periodKey);
+      if (st.pending.length === 0 && st.deltaTaxSatang === 0) throw new Error("ไม่มีรายการเปลี่ยนหลังยื่นครั้งล่าสุด — ไม่ต้องยื่นเพิ่มเติม (อาจเพิ่งบันทึกไปแล้ว)");
       const prev = await tx.accountWhtAdditionalFiling.aggregate({ where: { systemId: ctx.systemId, form: input.form, periodKey: input.periodKey }, _max: { seq: true } });
       const seq = (prev._max.seq ?? 0) + 1;
       const created = await tx.accountWhtAdditionalFiling.create({

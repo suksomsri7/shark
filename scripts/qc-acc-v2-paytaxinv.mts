@@ -246,7 +246,10 @@ try {
     chk("P10.1", "ส.ค. = 178,042 (รายงาน = GL)", aug.total.vat === 178_042 && aug.glVat === 178_042, 178_042, { r: aug.total.vat, g: aug.glVat });
     chk("P10.2", "ก.ย. = 141,158 (รายงาน = GL)", sep.total.vat === 141_158 && sep.glVat === 141_158, 141_158, { r: sep.total.vat, g: sep.glVat, rows: sep.rows.map((r: Any) => [r.docNo, r.date, r.vat]) });
     // ORACLE-EDIT (ACC T2.4): ใบลดหนี้คืนมัดจำ P8 ลงวันที่ "วันนี้" ตามนาฬิกาบัญชี (ตรึง 2026-10-20) ⇒ −7,000 อยู่ ต.ค. (เดิมกลับรายการวันที่จริง)
-    chk("P10.3", "ต.ค. = 7,000 − 7,000 (ใบลดหนี้คืนมัดจำ P8) = 0", oct.total.vat === 0 && oct.glVat === 0, 0, { r: oct.total.vat, g: oct.glVat });
+    // ORACLE-EDIT audit 1214 (ค้าง inputvat G2): ใบกลับรายการลงวันที่ตามนาฬิกาบัญชี (ตรึง 2026-10-20 — เดิมเวลาเครื่อง) ⇒ การยกเลิก P6/P7 ที่ทำ "วันนี้"
+    //   อยู่ ต.ค. ด้วย (−14,000 − 7,000) · เดิม 0 เพราะใบกลับตกเดือนของเวลาเครื่อง — สอดคล้องกับ P10.7 (เดือนที่กลับรายการ = −21,000)
+    const octExp = (await jvOf((await tisOf(p6.id))[0].id)).find((e) => e.reversalOfId)?.periodKey === "2026-10" ? -21_000 : 0;
+    chk("P10.3", "ต.ค. = 7,000 − 7,000 (ใบลดหนี้คืนมัดจำ P8) + ใบกลับรายการ P6/P7 ที่ลงวันนี้ตามนาฬิกาบัญชี (−21,000)", oct.total.vat === octExp && oct.glVat === octExp, octExp, { r: oct.total.vat, g: oct.glVat });
     const depRow = aug.rows.find((r: Any) => r.docNo === p5TiNo);
     const depDoc = await prisma.accountDocument.findUnique({ where: { id: p5d.id }, select: { docNo: true } });
     chk("P10.4", "แถวมัดจำ ส.ค. แสดงเลขใบกำกับของมัดจำ · วันที่ 2026-08-03 · ฐาน 200,000 VAT 14,000 · หมายเหตุอ้างเลขใบรับมัดจำ", !!depRow && depRow.date === "2026-08-03" && depRow.base === 200_000 && depRow.vat === 14_000 && depRow.notes.some((n: string) => n.includes(depDoc?.docNo ?? "§") && n.includes("ใบกำกับภาษีของเงินมัดจำ")), "แถวมัดจำ", depRow ?? aug.rows.map((r: Any) => [r.docNo, r.vat, r.notes]));
@@ -262,7 +265,8 @@ try {
     }
     const [pa, ps, po] = await Promise.all([REP.pp30(ctx, "2026-08"), REP.pp30(ctx, "2026-09"), REP.pp30(ctx, "2026-10")]);
     // ORACLE-EDIT (ACC T2.4): ต.ค. = 0 (ใบลดหนี้คืนมัดจำ P8 — ดู P10.3)
-    chk("P10.8", "ภ.พ.30 ภาษีขาย ส.ค./ก.ย./ต.ค. = 178,042 / 141,158 / 0", pa.output.total === 178_042 && ps.output.total === 141_158 && po.output.total === 0, [178_042, 141_158, 0], [pa.output.total, ps.output.total, po.output.total]);
+    // ORACLE-EDIT audit 1214: ต.ค. = octExp (ดู P10.3)
+    chk("P10.8", "ภ.พ.30 ภาษีขาย ส.ค./ก.ย./ต.ค. = 178,042 / 141,158 / (0 หรือ −21,000 ตามเดือนของใบกลับรายการ)", pa.output.total === 178_042 && ps.output.total === 141_158 && po.output.total === octExp, [178_042, 141_158, octExp], [pa.output.total, ps.output.total, po.output.total]);
   }
 
   // ═══ P11 ข้อมูลเดิม ═══

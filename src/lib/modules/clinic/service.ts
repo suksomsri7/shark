@@ -238,10 +238,21 @@ export async function dispense(
 }
 
 // ── เก็บเงิน (billVisit) — OPEN→BILLED + เส้นเงิน C-2 ผ่าน pos.createSale ──
+// audit 1214 R3 กลาง 11 ▸ ช่องทางรับเงินจริงของบิล (เดิมบังคับ CASH ⇒ เงินโอน/พร้อมเพย์/บัตรลงเป็นเงินสดในสมุด) ·
+//   ผู้เรียกที่ไม่ส่ง = CASH (เหมือนเดิม) · ช่องทางนอกชุดนี้ = ปฏิเสธ — หน้าจอของโมดูลนี้ยังไม่ส่งช่องทาง (แจ้งเลนเจ้าของ) ◂
+const SALE_PAY_TYPES = ["CASH", "TRANSFER", "PROMPTPAY", "CARD"] as const;
+type SalePayType = (typeof SALE_PAY_TYPES)[number];
+const salePayTypeOf = (v: unknown): SalePayType => {
+  if (v === undefined || v === null || v === "") return "CASH";
+  if (!(SALE_PAY_TYPES as readonly unknown[]).includes(v)) throw new Error("ช่องทางรับเงินต้องเป็น เงินสด โอน พร้อมเพย์ หรือบัตร");
+  return v as SalePayType;
+};
 export async function billVisit(
   ctx: ClinicCtx,
   visitId: string,
+  opts: { payType?: SalePayType } = {},
 ): Promise<{ ok: boolean; posSaleId?: string }> {
+  const payType = salePayTypeOf(opts.payType);
   const db = tenantDb(ctx);
   const visit = await db.clinicVisit.findFirst({ where: { id: visitId } });
   if (!visit || visit.status !== "OPEN") return { ok: false };
@@ -298,7 +309,7 @@ export async function billVisit(
       sourceId: visitId,
       idempotencyKey: `clinic-${visitId}`,
       lines: [{ name: `ค่าบริการคลินิก (${visit.symptom})`, qty: 1, unitPriceSatang: feeSatang }],
-      payMethods: [{ type: "CASH", amountSatang: feeSatang }],
+      payMethods: [{ type: payType, amountSatang: feeSatang }],
     });
   } catch (e) {
     if ((await pos.saleStatusByKey(ctx.tenantId, `clinic-${visitId}`)) === null) {

@@ -11,7 +11,7 @@ import { ACCOUNT_SETTING_KEYS } from "@/lib/core/settings/defs/account";
 import { legalWarning, type LegalWarning } from "@/lib/core/settings/legal/warnings";
 import { computeTotals, lineAmount } from "./totals";
 import { bkkYmd, loadBookLegal, legalValueFrom } from "./legal-values";
-import { getSettings, vatRegisteredForDoc } from "./service";
+import { getSettings, liveCreditTotalInTx, vatRegisteredForDoc } from "./service";
 import {
   FX_RATE_SOURCES,
   FX_RATE_SOURCE_LABEL_TH,
@@ -21,6 +21,7 @@ import {
   rateMicro,
   rateText,
   satangToFc,
+  fcText,
   type FxRateSource,
 } from "./fx-shared";
 const dbOf = (c: { tenantId: string; systemId?: string }) => tenantDb(c) as unknown as Prisma.TransactionClient; // fitness F5.1 ▸ ไม่ใช้ prisma ดิบในโมดูล ◂
@@ -225,10 +226,16 @@ export async function fxPaymentPlan(
   if (!payMicro) return { ok: false, reason: "กรุณาใส่อัตราแลกเปลี่ยนของวันรับ/จ่ายเงิน" };
   if (!(p.fcAmount > 0)) return { ok: false, reason: `กรุณาใส่ยอด ${fx.currency} ที่ได้รับ/จ่าย` };
   const wht = Math.max(0, p.whtAmountSatang ?? 0);
+  // audit 1214 R3 กลาง 6 ▸ ใบลดหนี้ที่ยังมีผลของครอบครัวลดหนี้ทั้งบาท (อัตราเอกสาร) และสกุลต่างประเทศ — เดิมไม่หัก ⇒ ยอดค้างเกินจริง ◂
+  const cn = await liveCreditTotalInTx(db, ctx.systemId, docId);
   // ยอดต่างประเทศที่ชำระแล้ว = Σ fcAmount ของรายการก่อน + ส่วน WHT (แปลงด้วยอัตราเอกสาร) · รายการบาทล้วน (ไม่มี fcAmount) แปลงกลับด้วยอัตราเอกสาร
   const fcPaid = doc.payments.reduce((a, r) => a + (r.fcAmount ?? satangToFc(r.amount, fx.micro)) + satangToFc(r.whtAmountSatang, fx.micro), 0);
-  const fcOutstanding = Math.max(0, (doc.fcGrandTotal ?? satangToFc(doc.grandTotal, fx.micro)) - fcPaid - satangToFc(wht, fx.micro));
-  const bahtOutstanding = doc.grandTotal - doc.paidTotal - wht;
+  const fcOutstanding = Math.max(0, (doc.fcGrandTotal ?? satangToFc(doc.grandTotal, fx.micro)) - fcPaid - satangToFc(wht, fx.micro) - satangToFc(cn, fx.micro));
+  const bahtOutstanding = doc.grandTotal - doc.paidTotal - wht - cn;
+  // audit 1214 R3 กลาง 6 ▸ รับ/จ่ายเกินยอดค้าง = ปฏิเสธ (เดิมส่วนเกินทั้งก้อนกลายเป็นกำไร/ขาดทุนจากอัตราแลกเปลี่ยน — ไม่ใช่ผลต่างอัตรา) ·
+  //   เผื่อ 1 หน่วยย่อยจากการแปลงกลับไปมา ◂
+  if (p.fcAmount > fcOutstanding + 1)
+    return { ok: false, reason: `ยอด ${fcText(p.fcAmount, fx.currency)} เกินยอดคงเหลือ ${fcText(fcOutstanding, fx.currency)} — ส่วนเกินให้บันทึกเป็นรายการแยก (เงินรับล่วงหน้า/คืนเงิน)` };
   const r = fxSettlement({ fcAmount: p.fcAmount, docMicro: fx.micro, payMicro, bahtOutstanding, fcOutstanding, payable: doc.direction === "IN" });
   return { ok: true, amount: r.carrying, gainLoss: r.gainLoss, settled: r.settled, fxRate: rateText(payMicro), closes: r.closes };
 }
@@ -277,14 +284,45 @@ export async function fxTaxMonthWarnings(ctx: Ctx, periodKey: string): Promise<L
 }
 
 /**
+ * audit 1214 กลาง 13 ▸ ผลต่างที่ลงไว้แล้วต่อเอกสาร (คีย์ `AR|<เลขที่>` / `AP|<เลขที่>` · ทิศเดียวกับ diff: บวก = กำไร = เดบิตลูกหนี้/เจ้าหนี้)
+ *   จากใบ FxRevaluation ก่อนวันนี้ที่ยังมีผล (ไม่ถูกกลับ ไม่ใช่ใบกลับ) — บรรทัดลูกหนี้/เจ้าหนี้ของใบเหล่านี้มีบันทึก "ปรับมูลค่า <เลขที่> …" (รุ่นเดิมด้วย) ◂
+ */
+async function fxPostedDiffByDocNo(ctx: Ctx, asOfYmd: string): Promise<Map<string, number>> {
+  const { resolveMapping } = await import("./gl");
+  const [ar, ap] = await Promise.all([resolveMapping(ctx, "AR"), resolveMapping(ctx, "AP")]);
+  const db = dbOf(ctx);
+  const entries = await db.accountJournalEntry.findMany({
+    where: { systemId: ctx.systemId, refType: "FxRevaluation", reversalOfId: null, date: { lt: new Date(`${asOfYmd}T00:00:00+07:00`) } },
+    select: { id: true, lines: { where: { accountId: { in: [ar, ap] } }, select: { accountId: true, debit: true, credit: true, note: true } } },
+  });
+  const reversed = new Set((await db.accountJournalEntry.findMany({ where: { systemId: ctx.systemId, reversalOfId: { in: entries.map((e) => e.id) } }, select: { reversalOfId: true } })).map((e) => e.reversalOfId));
+  const out = new Map<string, number>();
+  for (const e of entries) {
+    if (reversed.has(e.id)) continue;
+    for (const l of e.lines) {
+      const m = /^ปรับมูลค่า (\S+) /.exec(l.note ?? "");
+      if (!m) continue;
+      const k = `${l.accountId === ar ? "AR" : "AP"}|${m[1]}`;
+      out.set(k, (out.get(k) ?? 0) + l.debit - l.credit);
+    }
+  }
+  return out;
+}
+
+/**
  * บันทึกรายการปรับปรุงผลต่างจากอัตราแลกเปลี่ยนที่ยังไม่เกิดขึ้น ณ วันสิ้นงวด (ผู้ใช้กดเอง · NPAEs 21.8 21.11)
  * 1 JV ต่อวันที่ (idempotent `FxRevaluation#<วันที่>#REVALUE`) · ลูกหนี้/เจ้าหนี้รายผู้ติดต่อ · ร้านกลับรายการต้นงวดถัดไปเองถ้าต้องการ
  */
 export async function postFxRevaluation(ctx: Ctx, asOfYmd: string, closingRates: Record<string, string | number>, postedById?: string): Promise<{ ok: true; entryId: string; totalDiff: number; lines: number } | { ok: false; reason: string }> {
   const { postManualJV, resolveMapping } = await import("./gl");
   const open = await fxOpenItems(ctx, asOfYmd, closingRates);
-  const priced = open.items.filter((i) => i.diff !== null && i.diff !== 0);
-  if (!priced.length) return { ok: false, reason: "ไม่มีผลต่างให้บันทึก (ใส่อัตราปิดของทุกสกุลที่มียอดค้าง)" };
+  // audit 1214 R3/R2 กลาง 13 ▸ ผลต่างที่ "ลงไปแล้ว" ด้วยใบปรับมูลค่าวันก่อนหน้า (ยังไม่ถูกกลับรายการ) ของแต่ละเอกสาร — ลงเฉพาะส่วนเพิ่ม
+  //   (เดิมคิดจากอัตราเอกสารทุกครั้ง ⇒ ไม่กลับรายการต้นงวด = ลงผลต่างเต็มซ้ำทุกเดือน) ◂
+  const prior = await fxPostedDiffByDocNo(ctx, asOfYmd);
+  const priced = open.items
+    .map((i) => (i.diff === null ? i : { ...i, diff: i.diff - (prior.get(`${i.side}|${i.docNo ?? ""}`) ?? 0) }))
+    .filter((i) => i.diff !== null && i.diff !== 0);
+  if (!priced.length) return { ok: false, reason: "ไม่มีผลต่างให้บันทึก (ใส่อัตราปิดของทุกสกุลที่มียอดค้าง หรือผลต่างลงไว้ครบแล้ว)" };
   const docs = await dbOf(ctx).accountDocument.findMany({ where: { id: { in: priced.map((i) => i.documentId) } }, select: { id: true, contactId: true } });
   const contactOf = new Map(docs.map((d) => [d.id, d.contactId ?? undefined]));
   const [ar, ap, gain, loss] = await Promise.all([resolveMapping(ctx, "AR"), resolveMapping(ctx, "AP"), resolveMapping(ctx, "FX_GAIN"), resolveMapping(ctx, "FX_LOSS")]);

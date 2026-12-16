@@ -1209,14 +1209,16 @@ export async function approveRun(
   const run = await db.hrPayrollRun.findFirst({ where: { id: runId } });
   if (!run) return { ok: false, note: "ไม่พบรอบจ่าย", code: "NOT_FOUND" };
 
-  // ระบบบัญชีของกิจการ (type ACCOUNT) — ไม่มี = อนุมัติเฉย ๆ ไม่ลงบัญชี
-  const acct = await db.appSystem.findFirst({ where: { type: "ACCOUNT" }, select: { id: true } });
+  // สมุดบัญชีที่ลงเงินเดือน (audit 1214 กลาง 18 — ตามการเชื่อม/สวิตช์) — ไม่มี = อนุมัติเฉย ๆ ไม่ลงบัญชี
+  const v1book = await payrollV1BookOf(ctx);
+  const acct = v1book.id ? { id: v1book.id } : null;
   if (!acct) {
+    const why = v1book.why ?? "อนุมัติแล้ว (ยังไม่ได้เปิดระบบบัญชี — ไม่ได้ลงบัญชี)";
     await db.hrPayrollRun.update({
       where: { id: runId },
-      data: { note: "อนุมัติแล้ว (ยังไม่ได้เปิดระบบบัญชี — ไม่ได้ลงบัญชี)" },
+      data: { note: why },
     });
-    return { ok: true, note: "อนุมัติแล้ว — ยังไม่ได้เปิดระบบบัญชี จึงไม่ได้ลงบัญชี" };
+    return { ok: true, note: why === "อนุมัติแล้ว (ยังไม่ได้เปิดระบบบัญชี — ไม่ได้ลงบัญชี)" ? "อนุมัติแล้ว — ยังไม่ได้เปิดระบบบัญชี จึงไม่ได้ลงบัญชี" : why };
   }
 
   try {
@@ -1249,6 +1251,21 @@ export async function approveRun(
   }
 }
 
+/**
+ * audit 1214 R2 กลาง 18 ▸ สมุดบัญชีที่รอบรุ่น 1 (และรุ่น 2 ที่ปิดงานโดยระบบ) ลงเงินเดือน — เดิม `findFirst` ระบบ ACCOUNT ตัวแรกของร้าน
+ *   (ไม่ดูการเชื่อม HR↔สมุด และสวิตช์ปิดการลงบัญชี) ⇒ ใช้การเชื่อมก่อน: เชื่อม 1 เล่ม = เล่มนั้น · ปิดการลง / เชื่อมหลายเล่ม / เล่มที่เชื่อมปิดหรือหาย = ไม่ลง ·
+ *   ไม่มีการเชื่อมเลย = ทางเดิมเฉพาะเมื่อร้านมีสมุดเปิดอยู่เล่มเดียว (ไม่กำกวม — ร้านเดิมบน production ลงที่เดิมต่อ) · หลายเล่มไม่มีการเชื่อม = ไม่ลง ◂
+ */
+export async function payrollV1BookOf(ctx: Ctx): Promise<{ id: string | null; why: string | null }> {
+  const b = await payrollBookOf(ctx.tenantId, ctx.systemId);
+  if (b.kind === "ONE") return { id: b.systemId, why: null };
+  if (b.kind === "OFF") return { id: null, why: "อนุมัติแล้ว (ปิดการลงบัญชีเงินเดือนไว้ — ไม่ได้ลงบัญชี)" };
+  if (b.kind !== "NONE") return { id: null, why: "อนุมัติแล้ว (การเชื่อมสมุดบัญชีเงินเดือนไม่พร้อม — ไม่ได้ลงบัญชี · ตรวจที่หน้าตั้งค่า HR)" };
+  const books = await tenantDb({ tenantId: ctx.tenantId }).appSystem.findMany({ where: { type: "ACCOUNT", active: true }, select: { id: true }, take: 2 });
+  if (books.length === 1) return { id: books[0]!.id, why: null };
+  return { id: null, why: books.length === 0 ? "อนุมัติแล้ว (ยังไม่ได้เปิดระบบบัญชี — ไม่ได้ลงบัญชี)" : "อนุมัติแล้ว (ร้านมีสมุดบัญชีหลายเล่ม — เชื่อมสมุดที่ลงเงินเดือนที่หน้าตั้งค่า HR แล้วจึงลงบัญชีได้ · ไม่ได้ลงบัญชี)" };
+}
+
 // ── กลับรายการเงินเดือน (APPROVED/PAID → REVERSED) + กลับ JV — WO Wave2-K ──
 // immutable ledger: กลับ JV ด้วย reversal เท่านั้น (reverseEntry สร้าง entry ตรงข้าม + mark เดิม REVERSED)
 // DRAFT/ไม่มี JV → ok:false (ไม่มีอะไรกลับ) · H0.1 CR8: รอบร่างบอกชื่อปุ่มจริง "ลบร่าง" (deleteDraftRun)
@@ -1269,11 +1286,15 @@ export async function reverseRun(
   const id = typeof runId === "string" ? runId.trim() : "";
   { const h37 = id ? await reverseRunH37(ctx, id, reason, actor) : null; if (h37) return h37; } // HR H3.7 ▸ รอบที่ลงบัญชีแบบ 2 ขั้น (สมุดที่บันทึกไว้) · รอบรุ่น 2 ที่ไม่ได้ลงบัญชี (Q1) ◂
   const db = tenantDb(ctx);
-  const pre = id ? await db.hrPayrollRun.findFirst({ where: { id, systemId: ctx.systemId }, select: { periodKey: true } }) : null;
+  const pre = id ? await db.hrPayrollRun.findFirst({ where: { id, systemId: ctx.systemId }, select: { periodKey: true, journalEntryId: true } }) : null;
   if (!pre) return reverseRefused(ctx, actor, id, "NOT_FOUND");
   const periodKey = pre.periodKey;
-  // ระบบบัญชีของกิจการ (type ACCOUNT) — ตัวค้นเดียวกับ approveRun (ระบบที่ลง JV) · ตรวจซ้ำใน tx ก่อนกลับ JV
-  const acct = await db.appSystem.findFirst({ where: { type: "ACCOUNT" }, select: { id: true } });
+  // audit 1214 กลาง 18 ▸ สมุดที่ถือ JV ของรอบนี้จริง (เดิม = ระบบ ACCOUNT ตัวแรก — JV ที่ลงในสมุดที่เชื่อมเล่มอื่นกลับไม่ได้/กลับผิดเล่ม)
+  //   ไม่มี JV = ทางเดิม (ระบบบัญชีตัวแรก · ด่านใน tx ตอบ NO_JV) · ตรวจซ้ำใน tx ก่อนกลับ JV ◂
+  const jvBook = pre.journalEntryId
+    ? (await db.$queryRaw<{ s: string }[]>`SELECT "systemId" AS "s" FROM "AccountJournalEntry" WHERE "id" = ${pre.journalEntryId} AND "tenantId" = ${ctx.tenantId}`)[0]?.s ?? null
+    : null;
+  const acct = jvBook ? { id: jvBook } : await db.appSystem.findFirst({ where: { type: "ACCOUNT" }, select: { id: true } });
   const why = reason?.trim() || `กลับรายการเงินเดือนงวด ${periodKey}`;
   let m2Void: Money2Void[] = []; // HR MONEY-2 ▸ R1: การคืนเงินที่ถูกยกเลิกใน tx นี้ (ลงประวัติหลัง commit) ◂
   const work = async (t: unknown): Promise<ReverseOutcome> => {
@@ -3022,7 +3043,8 @@ async function approveRunV2(ctx: Ctx, runId: string, expect: ApproveExpect | und
   const db = tenantDb(ctx);
   const run = await db.hrPayrollRun.findFirst({ where: { id: runId } });
   if (!run) return { ok: false, note: RUN_NOT_FOUND, code: "NOT_FOUND" };
-  const acct = await db.appSystem.findFirst({ where: { type: "ACCOUNT" }, select: { id: true } });
+  const v1book = await payrollV1BookOf(ctx); // audit 1214 กลาง 18 ▸ ตามการเชื่อม/สวิตช์ (เดิมระบบ ACCOUNT ตัวแรก) ◂
+  const acct = v1book.id ? { id: v1book.id } : null;
   const plan = await planCarryRows(ctx, runId);
   // fix r2 G5: ธุรกรรมสุดท้ายเดียว (บนขอบเขตระบบบัญชีเมื่อมี — เหมือน reverseRun): ล็อก P → ลงบัญชี (tx เดียวกัน) → ผูก journalEntryId
   //   (รอบต้อง APPROVED/PAID และยังไม่มี JV — idempotent) → ยอดยกไป (SQL ผูก HR) · ล้มตรงไหน = ย้อนทั้งหมด (ไม่มี JV กำพร้า · ไม่มียอดยกไปครึ่งทาง)
@@ -3041,7 +3063,7 @@ async function approveRunV2(ctx: Ctx, runId: string, expect: ApproveExpect | und
             tx as never,
           )).entryId
         : null;
-      const note = posted ? "อนุมัติและลงบัญชีแล้ว" : "อนุมัติแล้ว (ยังไม่ได้เปิดระบบบัญชี — ไม่ได้ลงบัญชี)";
+      const note = posted ? "อนุมัติและลงบัญชีแล้ว" : (v1book.why ?? "อนุมัติแล้ว (ยังไม่ได้เปิดระบบบัญชี — ไม่ได้ลงบัญชี)");
       const linked = await tx.$executeRaw`
         UPDATE "HrPayrollRun" SET "journalEntryId" = ${posted}, "note" = ${note}, "stepsJson" = COALESCE("stepsJson", '{}'::jsonb) || jsonb_build_object('finalized', true)
         WHERE "id" = ${runId} AND "tenantId" = ${ctx.tenantId} AND "systemId" = ${ctx.systemId}

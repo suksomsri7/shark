@@ -180,6 +180,19 @@ try {
     uAll?.balanceAfter === 0 && c1d?.status === "DEPLETED" && thai(eDepleted) && rl?.balanceAfter === 50_000 && c1rl?.status === "ACTIVE" && c1rl.balanceSatang === 50_000 && saleRl?.giftCardId === c1.giftCardId && (await txns(c1.giftCardId)).some((t: Any) => t.type === "RELOAD" && t.satang === 50_000) && thai(eReload),
     "หมด → เติม", `all=${uAll?.balanceAfter} st=${c1d?.status} depleted=${eDepleted?.message?.slice(0, 40)} rl=${JSON.stringify(rl)} card=${c1rl?.status}/${c1rl?.balanceSatang} sale=${saleRl?.giftCardId === c1?.giftCardId} reload=${eReload?.message?.slice(0, 40)}`);
 
+  // audit 1214 S3-H3 ▸ ขาย/เติมบัตรด้วยมัดจำ (ไม่อ้างใบ) / ลงห้องพัก = ยอดในบัตรโดยไม่มีเงิน → ปฏิเสธที่ service ไม่มีบัตร/บิล/รายการ
+  const cardsBefore = await P.giftCard.count({ where: { tenantId: tid } });
+  const salesBefore = await P.posSale.count({ where: { tenantId: tid } });
+  const eDep = await fails(() => G.sell(ctx, owner, { satang: 100_000, payMethods: [{ type: "DEPOSIT", amountSatang: 100_000 }], unitId: E.units.patong, recipient: { print: true }, idempotencyKey: key("h3a") }));
+  const eRoom = await fails(() => G.sell(ctx, owner, { satang: 100_000, payMethods: [{ type: "CASH", amountSatang: 50_000 }, { type: "ROOM_CHARGE", amountSatang: 50_000 }], unitId: E.units.patong, recipient: { print: true }, idempotencyKey: key("h3b") }));
+  const eRlDep = await fails(() => G.reload(ctx, owner, { number: c1.number, satang: 10_000, payMethods: [{ type: "DEPOSIT", amountSatang: 10_000 }], unitId: E.units.patong, idempotencyKey: key("h3c") }));
+  const c1h3 = await card(c1.giftCardId);
+  const cTransfer = await G.sell(ctx, owner, { satang: 30_000, payMethods: [{ type: "TRANSFER", amountSatang: 20_000 }, { type: "PROMPTPAY", amountSatang: 10_000 }], unitId: E.units.patong, recipient: { print: true }, idempotencyKey: key("h3d") });
+  if (cTransfer?.saleId) made.sales.push(cTransfer.saleId);
+  chk("M2.6-S3H3", "S3-H3: ขายด้วย DEPOSIT / มี ROOM_CHARGE · เติมด้วย DEPOSIT → throw ไทย ไม่มีบัตร/บิลใหม่ ยอด c1 ไม่เปลี่ยน · positive: โอน+พร้อมเพย์ ขายได้",
+    thai(eDep) && thai(eRoom) && thai(eRlDep) && c1h3?.balanceSatang === 50_000 && (await P.giftCard.count({ where: { tenantId: tid } })) === cardsBefore + 1 && (await P.posSale.count({ where: { tenantId: tid } })) === salesBefore + 1 && !!cTransfer?.giftCardId,
+    "ปฏิเสธ 3 · ขายเงินจริงได้", `dep=${eDep?.message?.slice(0, 50)} room=${eRoom?.message?.slice(0, 50)} rl=${eRlDep?.message?.slice(0, 50)} c1=${c1h3?.balanceSatang} ok=${!!cTransfer?.giftCardId}`);
+
   const eTrOther = await fails(() => G.transfer(ctx, cust3, { number: c1.number, pin: c1.pin, toCustomerId: m(4).id }));
   const eTrGhost = await fails(() => G.transfer(ctx, cust2, { number: c1.number, pin: c1.pin, toCustomerId: "no-such" }));
   const eTrPin = await fails(() => G.transfer(ctx, cust2, { number: c1.number, pin: "111111", toCustomerId: m(4).id }));

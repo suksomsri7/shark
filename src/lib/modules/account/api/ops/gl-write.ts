@@ -54,7 +54,6 @@ import {
 } from "../../journal-v2";
 import {
   closePeriodWithChecklist,
-  currentPeriodKey,
   isPeriodKey,
   markVatFiled,
   reopenPeriodV2,
@@ -849,7 +848,8 @@ const assetsDepreciationRun = defineOp({
   test: "D2-G3.4",
   async handler({ actor, input }) {
     const ctx = ctxOf(actor);
-    const res = await runDepreciation(ctx, input.period ?? currentPeriodKey());
+    const res = await runDepreciation(ctx, input.period ?? undefined); // audit 1214 กลาง 14 ▸ ค่าเริ่ม = เดือนของนาฬิกาบัญชี ◂
+    if (res.error) failWith(res.error);
     const numbers = await journalNumbersOf(
       ctx,
       res.posted.map((p) => p.entryId),

@@ -181,6 +181,10 @@ export function buildPayfile(t: PayfileTemplate, items: PayfileItem[], meta: Pay
     const cells: string[] = [];
     for (const c of t.columns) {
       const v = cellValue(c, it, meta);
+      // audit 1214 R4 ต่ำ 1 ▸ อักขระควบคุมทุกชนิด (ขึ้นบรรทัด แท็บ NUL ฯลฯ) ในข้อมูล = ข้อผิดพลาดทุกรูปแบบไฟล์ (เดิมตรวจแค่ CR/LF และเฉพาะแบบมีตัวคั่น
+      //   ⇒ แบบความกว้างคงที่ขึ้นบรรทัดใหม่ได้ = แถวโอนเงินปลอมในไฟล์ธนาคาร) ◂
+      // eslint-disable-next-line no-control-regex
+      if (/[\u0000-\u001f\u007f]/.test(v)) errors.push({ seq: it.seq, field: c.field, reason: "มีอักขระควบคุม (ขึ้นบรรทัดใหม่/แท็บ) ในข้อมูล" });
       if (t.layout === "FIXED") {
         const w = c.width ?? 0;
         if (w <= 0) {
@@ -193,7 +197,6 @@ export function buildPayfile(t: PayfileTemplate, items: PayfileItem[], meta: Pay
         const p = (c.pad || " ").slice(0, 1);
         cells.push(v.length >= w ? v : c.align === "RIGHT" ? v.padStart(w, p) : v.padEnd(w, p));
       } else {
-        if (v.includes("\n") || v.includes("\r")) errors.push({ seq: it.seq, field: c.field, reason: "มีขึ้นบรรทัดใหม่ในข้อมูล" });
         cells.push(quoteCell(v, t));
       }
     }

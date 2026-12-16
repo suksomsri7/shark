@@ -144,7 +144,8 @@ export async function smartMatch(ctx: Ctx, statementId: string, userId: string |
     let why = "";
     const abs = Math.abs(l.amountSatang);
     const docs = await db.accountDocument.findMany({
-      where: { systemId: ctx.systemId, tenantId: ctx.tenantId, direction: l.amountSatang > 0 ? "OUT" : "IN", status: { in: [...OPEN] } },
+      // audit 1214 S3-H1 ▸ หัวกลุ่ม (ใบวางบิล/ใบรวมจ่าย) ไม่ใช่ตัวเลือก — รับ/จ่ายผ่านปุ่มของกลุ่ม ◂
+      where: { systemId: ctx.systemId, tenantId: ctx.tenantId, direction: l.amountSatang > 0 ? "OUT" : "IN", status: { in: [...OPEN] }, docType: { notIn: ["BILLING_NOTE", "COMBINED_PAYMENT"] } },
       select: { id: true, docNo: true, grandTotal: true, paidTotal: true, contactId: true },
       orderBy: { issueDate: "desc" },
       take: 300,
@@ -214,6 +215,7 @@ export async function acceptProposal(ctx: Ctx, lineId: string, userId: string | 
       const { docSideAction } = await import("./doc-side");
       if (!can(docSideAction("account.doc.view", doc.docType))) return { ok: false, reason: "ไม่พบเอกสารที่เสนอ" };
     }
+    if (doc && (doc.docType === "BILLING_NOTE" || doc.docType === "COMBINED_PAYMENT")) return { ok: false, reason: "ข้อเสนอนี้ชี้ไปที่ใบวางบิล/ใบรวมจ่าย — รับ/จ่ายชำระผ่านปุ่มของกลุ่ม แล้วจับคู่รายการใหม่" }; // S3-H1 ◂
     if (!doc || !(OPEN as readonly string[]).includes(doc.status) || doc.grandTotal - doc.paidTotal !== Math.abs(l.amountSatang)) return { ok: false, reason: "เอกสารที่เสนอไม่มียอดค้างเท่าแถวนี้แล้ว — กดจับคู่ใหม่" };
     const { recordPayment } = await import("./service");
     // audit 1214 รอบ 2 (C8) ▸ เอกสารนี้มีคำขอ QR นิ่งที่รอชำระยอดเท่ากันในช่องทางนี้คำขอเดียว = คนยืนยันข้อเสนอของคำขอนั้น
