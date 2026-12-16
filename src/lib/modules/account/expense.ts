@@ -1,3 +1,4 @@
+import { isExpenseDocType } from "./doc-side"; // audit 1214 RV2 (MF1) ◂
 import { prisma } from "@/lib/core/db";
 import { adjustReasonOf } from "@/lib/core/settings/legal/th-tax-2569"; // ACC T2.3 ◂
 import { safeReason } from "./errors";
@@ -901,8 +902,12 @@ export async function updateExpenseDoc(
   try {
     await assertDocRefs(tenantId, systemId, { contactId: input.contactId, lines: input.lines }); // audit 1214 S2-A (R2 กลาง 2) ◂
     await prisma.$transaction(async (tx) => {
+      // audit 1214 RV2 (MF1 · SF4) ▸ ล็อกแถวก่อนอ่าน (แก้ ∥ ออก ไม่เขียนทับใบที่เพิ่งออก) + ต้องเป็นเอกสารฝั่งจ่ายจริง
+      //   (เดิมโหลดด้วย id อย่างเดียว ⇒ ผู้มีแต่สิทธิ์ฝั่งจ่ายเขียนทับร่างใบเสนอราคา/ใบแจ้งหนี้ได้) ◂
+      await lockDocumentRow(tx, tenantId, systemId, id);
       const doc = await tx.accountDocument.findFirst({ where: { id, tenantId, systemId } });
       if (!doc) throw new Error("ไม่พบเอกสาร");
+      if (!isExpenseDocType(doc.docType)) throw new Error("ไม่ใช่เอกสารฝั่งจ่าย");
       if (doc.status !== "DRAFT") throw new Error("เอกสารที่ออกแล้วแก้ไขไม่ได้ — ใช้ยกเลิก/ออกใบใหม่");
       // §9.3: ล็อกทั้งวันที่เดิมและวันที่ใหม่ (กันย้ายเอกสารเข้า/ออกจากช่วงที่ล็อก)
       assertNotLockedWith(settings.policy.lockBeforeDate, doc.issueDate);
@@ -1082,12 +1087,21 @@ export async function issueExpenseDoc(
   tenantId: string,
   systemId: string,
   id: string,
-  opts: { ack?: LegalAck | null } = {},
+  opts: {
+    ack?: LegalAck | null;
+    /**
+     * audit 1214 RV2 (SF4 · MF2) — วงเงินรายคนของ "คนที่ออก" ตรวจซ้ำ **ใต้ล็อกแถว** (ยอดที่ออกจริง ไม่ใช่ยอดตอนตรวจนอกธุรกรรม)
+     *   m = สิทธิ์ของคนนั้น (เพดาน `_maxApproveSatang`) · ไม่ส่ง = ไม่ตรวจ (ผู้เรียกภายในที่ตรวจเองแล้ว/ไม่มีเพดาน)
+     *   m = null = ไม่รู้ตัวคน ⇒ ชนิดที่มีเพดานออกไม่ได้ (fail-closed)
+     */
+    personCap?: { m: import("@/lib/core/rbac").MembershipCtx | null };
+  } = {},
 ): Promise<{ ok: true; docNo: string } | { ok: false; reason: string; legal?: LegalAckRequired }> {
   try {
     let docNo = "";
     await prisma.$transaction(async (tx) => {
       openDocNumbering(tx); // CRM C5.4-N ▸ ใบกำกับภาษีซื้อรอรับ จองเลขท้ายธุรกรรม (เลขของตัวเอกสารเอง = phase 2 · ยังจองที่เดิม) ◂
+      await lockDocumentRow(tx, tenantId, systemId, id); // audit 1214 RV2 (SF4) ▸ ยอดที่ตรวจวงเงิน = ยอดที่ออก (แก้ร่างพร้อมกันรอจนออกเสร็จ) ◂
       const doc = await tx.accountDocument.findFirst({
         where: { id, tenantId, systemId },
         include: { lines: true, contact: true },
@@ -1095,6 +1109,11 @@ export async function issueExpenseDoc(
       if (!doc) throw new Error("ไม่พบเอกสาร");
       if (doc.direction !== "IN") throw new Error("ไม่ใช่เอกสารฝั่งจ่าย");
       if (doc.status !== "DRAFT") throw new Error("เอกสารนี้ออกแล้ว");
+      if (opts.personCap) {
+        const { personCapRefusal } = await import("./approval-cap");
+        const why = personCapRefusal(opts.personCap.m, doc.docType, doc.grandTotal);
+        if (why) throw new Error(why);
+      }
       if (doc.lines.length === 0) throw new Error("ต้องมีรายการอย่างน้อย 1 รายการ");
       // ACC merge ▸ ใบรับสินค้าออกผ่าน goods-receipt.issueGoodsReceipt เท่านั้น (รับเข้าคลัง · ไม่ตั้งเจ้าหนี้) ◂
       if ((doc.docType as string) === "GOODS_RECEIPT") throw new Error("ใบรับสินค้าออกได้จากปุ่ม \"ออกใบรับสินค้า (รับเข้าคลัง)\" เท่านั้น — ไม่ตั้งเจ้าหนี้");
@@ -1669,6 +1688,7 @@ export async function voidExpenseDoc(
       if (doc.status === "VOIDED" || doc.status === "CANCELLED")
         throw new Error("เอกสารถูกยกเลิกแล้ว");
       if (doc.docType === "WHT_CERT") throw new Error(WHT_CERT_VOID_REFUSAL); // audit 1214 S2-A (S2-H2) ◂
+      if (!isExpenseDocType(doc.docType)) throw new Error("ไม่ใช่เอกสารฝั่งจ่าย"); // audit 1214 RV2 (MF1) ▸ ยกเลิกเอกสารฝั่งรายรับผ่านทางฝั่งจ่ายไม่ได้ ◂
       // audit 1214 R3 กลาง 7 ▸ เอกสารซื้อสินทรัพย์ที่ขึ้นทะเบียนแล้ว — ยกเลิกเอกสารแล้วทะเบียนยังมีสินทรัพย์ + ค่าเสื่อม (ต้นทุนในสมุดถูกกลับ) ⇒ ปฏิเสธ ◂
       if (doc.docType === "ASSET_PURCHASE") {
         const reg = await tx.accountFixedAsset.findFirst({ where: { systemId, sourceDocumentId: id }, select: { code: true } });
@@ -1867,10 +1887,12 @@ export async function rejectPurchaseOrder(
 ): Promise<{ ok: true } | { ok: false; reason: string }> {
   const doc = await prisma.accountDocument.findFirst({ where: { id, tenantId, systemId } });
   if (!doc) return { ok: false, reason: "ไม่พบเอกสาร" };
+  // audit 1214 RV2 (MF1) ▸ ตีกลับได้เฉพาะใบสั่งซื้อ (เดิมไม่ตรวจชนิด — ผู้อนุมัติฝั่งจ่ายตีกลับเอกสารรายรับที่รออนุมัติได้) ◂
+  if (doc.docType !== "PURCHASE_ORDER" && doc.docType !== "ASSET_PURCHASE_ORDER") return { ok: false, reason: "ไม่ใช่ใบสั่งซื้อ" };
   if (doc.status !== "AWAITING_APPROVAL") return { ok: false, reason: "สถานะไม่ถูกต้อง" };
   // WO 9.2 ข้อ 14 — เหตุผลเดียวกับ approvePurchaseOrder (ผู้ชนะคนเดียวในคำสั่งเดียว)
   const res = await prisma.accountDocument.updateMany({
-    where: { id, tenantId, systemId, status: "AWAITING_APPROVAL" },
+    where: { id, tenantId, systemId, status: "AWAITING_APPROVAL", docType: doc.docType },
     data: { status: "REJECTED", voidReason: reason || null },
   });
   if (res.count === 0) return { ok: false, reason: "สถานะไม่ถูกต้อง" };

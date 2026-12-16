@@ -345,6 +345,7 @@ export async function voidDocumentAction(formData: FormData) {
   const id = str(formData, "id");
   const { auth, tenantId, userId } = await loadAccountSystem(systemId);
   assertAccountCan(auth, "account.doc.void");
+  await assertAccountCanDocId(auth, "account.doc.view", { tenantId, systemId }, id); // audit 1214 RV2 (SF2) ▸ ยกเลิกได้เฉพาะเอกสารที่ดูได้ (ตามฝั่งของเอกสาร) ◂
   // ACC T4.4 (G2) ▸ เหตุผลการยกเลิกต้องมี · เก็บใน AuditLog (รายงานการแก้ไขของบัญชี) ◂
   const reason = str(formData, "reason").trim();
   if (!reason) redirect(`${docPath(systemId, docType)}/${id}?err=${encodeURIComponent(CANCEL_REASON_REQUIRED_TH)}`);

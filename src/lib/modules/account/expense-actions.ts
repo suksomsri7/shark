@@ -9,7 +9,7 @@ import type {
   AccountWhtIncomeType,
 } from "@prisma/client";
 import { loadAccountSystem } from "./guard";
-import { assertAccountCan, writeAudit, mc } from "./access";
+import { assertAccountCan, assertExpenseDocId, writeAudit, mc } from "./access";
 import { screenAck, withScreenLegal } from "./legal-gate";
 import { permissionValue } from "@/lib/core/rbac";
 // WO 8.3 (§9.4): เพดานอนุมัติ + ส่งต่อให้ผู้มีอำนาจสูงกว่า
@@ -138,8 +138,9 @@ export async function updateExpenseDocAction(formData: FormData) {
   const docType = str(formData, "docType") as AccountDocType;
   const id = str(formData, "id");
   const { auth, tenantId, userId } = await loadAccountSystem(systemId);
-  assertAccountCan(auth, "account.expense.create");
-  await updateExpenseDoc(tenantId, systemId, id, {
+  // audit 1214 RV2 (MF1) ▸ ต้องเป็นเอกสารฝั่งจ่ายจริง (เดิมตรวจแค่คีย์ฝั่งจ่าย — แก้ร่างฝั่งรายรับได้) ◂
+  await assertExpenseDocId(auth, "account.expense.create", { tenantId, systemId }, id);
+  const upd = await updateExpenseDoc(tenantId, systemId, id, {
     contactId: str(formData, "contactId") || null,
     issueDate: date(formData, "issueDate"),
     dueDate: date(formData, "dueDate") ?? null,
@@ -155,10 +156,11 @@ export async function updateExpenseDocAction(formData: FormData) {
     action: "account.doc.create",
     targetType: "AccountDocument",
     targetId: id,
+    ...(upd.ok ? {} : { after: { error: upd.reason } }),
   });
   const base = pathFor(systemId, docType);
   revalidatePath(`${base}/${id}`);
-  redirect(`${base}/${id}`);
+  redirect(upd.ok ? `${base}/${id}` : `${base}/${id}?err=${encodeURIComponent(upd.reason)}`);
 }
 
 // ─────────────────── บันทึก/ออกเอกสาร ───────────────────
@@ -168,14 +170,14 @@ export async function issueExpenseDocAction(formData: FormData) {
   const docType = str(formData, "docType") as AccountDocType;
   const id = str(formData, "id");
   const { auth, tenantId, userId } = await loadAccountSystem(systemId);
-  assertAccountCan(auth, "account.expense.issue");
+  await assertExpenseDocId(auth, "account.expense.issue", { tenantId, systemId }, id); // audit 1214 RV2 (MF1) ▸ เอกสารฝั่งจ่ายจริงเท่านั้น ◂
   // audit 1214 S2-A (S4-M3) ▸ เพดานอนุมัติรายคนใช้กับการออกเอกสารชนิดที่มีเพดาน (ซื้อ/ค่าใช้จ่าย/ซื้อสินทรัพย์) ด้วย — ไม่ใช่เฉพาะอนุมัติ PO ◂
   const capRes = await checkPersonCapForDoc({ tenantId, systemId, docId: id, m: mc(auth), userId });
   if (!capRes.ok) redirect(`${pathFor(systemId, docType)}/${id}?err=${encodeURIComponent(capRes.reason)}`);
   // T0.4 — รหัสคำเตือนกฎหมายที่ผู้ใช้ติ๊กยืนยันในฟอร์ม
   const ack = screenAck(formData.getAll("ack"), userId);
   // ACC T1.7 ▸ บริบทการยืนยันรอบงาน (ด่านเดือนที่ยื่นแล้วในชั้นลงบัญชี) ◂
-  const res = await withScreenLegal(ack, () => issueExpenseDoc(tenantId, systemId, id, { ack }));
+  const res = await withScreenLegal(ack, () => issueExpenseDoc(tenantId, systemId, id, { ack, personCap: { m: mc(auth) } })); // audit 1214 RV2 (SF4) ▸ วงเงินตรวจซ้ำใต้ล็อกแถว ◂
   await writeAudit({
     tenantId,
     actorId: userId,
@@ -226,7 +228,7 @@ export async function voidVendorPaymentAction(formData: FormData) {
   const id = str(formData, "id");
   const paymentId = str(formData, "paymentId");
   const { auth, tenantId, userId } = await loadAccountSystem(systemId);
-  assertAccountCan(auth, "account.payment.void");
+  await assertExpenseDocId(auth, "account.payment.void", { tenantId, systemId }, id); // audit 1214 RV2 (MF1) ▸ การจ่ายของเอกสารฝั่งจ่ายจริงเท่านั้น ◂
   // ACC T4.4 (G2) ▸ เหตุผลการยกเลิกต้องมี · เก็บใน AuditLog ◂
   const reason = str(formData, "reason").trim();
   if (!reason) redirect(`${pathFor(systemId, docType)}/${id}?err=${encodeURIComponent(CANCEL_REASON_REQUIRED_TH)}`);
@@ -251,6 +253,7 @@ export async function voidExpenseDocAction(formData: FormData) {
   const { auth, tenantId, userId } = await loadAccountSystem(systemId);
   assertAccountCan(auth, "account.doc.void");
   assertAccountCan(auth, "account.expense.view"); // audit 1214 S2-A ▸ เอกสารฝั่งจ่าย ⇒ ต้องดูฝั่งจ่ายได้ (เท่า REST) ◂
+  await assertExpenseDocId(auth, "account.expense.view", { tenantId, systemId }, id); // audit 1214 RV2 (MF1) ▸ เอกสารฝั่งจ่ายจริงเท่านั้น ◂
   // ACC T4.4 (G2) ▸ เหตุผลการยกเลิกต้องมี · เก็บใน AuditLog ◂
   const reason = str(formData, "reason").trim();
   if (!reason) redirect(`${pathFor(systemId, docType)}/${id}?err=${encodeURIComponent(CANCEL_REASON_REQUIRED_TH)}`);
@@ -335,7 +338,7 @@ export async function markAssetReceivedAction(formData: FormData) {
   const systemId = str(formData, "systemId");
   const id = str(formData, "id");
   const { auth, tenantId, userId } = await loadAccountSystem(systemId);
-  assertAccountCan(auth, "account.expense.issue");
+  await assertExpenseDocId(auth, "account.expense.issue", { tenantId, systemId }, id); // audit 1214 RV2 (MF1) ◂
   const res = await markAssetReceived(tenantId, systemId, id);
   await writeAudit({
     tenantId,
@@ -357,7 +360,7 @@ export async function submitApprovalAction(formData: FormData) {
   const docType = str(formData, "docType") as AccountDocType;
   const id = str(formData, "id");
   const { auth, tenantId, userId } = await loadAccountSystem(systemId);
-  assertAccountCan(auth, "account.expense.create");
+  await assertExpenseDocId(auth, "account.expense.create", { tenantId, systemId }, id); // audit 1214 RV2 (MF1) ◂
   const res = await submitForApproval(tenantId, systemId, id);
   await writeAudit({
     tenantId,
@@ -377,7 +380,7 @@ export async function approvePOAction(formData: FormData) {
   const docType = str(formData, "docType") as AccountDocType;
   const id = str(formData, "id");
   const { auth, tenantId, userId } = await loadAccountSystem(systemId);
-  assertAccountCan(auth, "account.expense.approve");
+  await assertExpenseDocId(auth, "account.expense.approve", { tenantId, systemId }, id); // audit 1214 RV2 (MF1) ◂
   // วงเงินอนุมัติ (permissionValue) — ไม่มีค่า = ไม่จำกัด (OWNER/MANAGER)
   const maxSatang = permissionValue(mc(auth), "_maxApproveSatang");
   // WO 8.3 (§9.4): เกินเพดาน → **ยื่นเข้าสายอนุมัติ** ให้คนที่มีเพดานสูงกว่ากดแทน (ไม่ใช่แค่ปฏิเสธ)
@@ -437,7 +440,7 @@ export async function rejectPOAction(formData: FormData) {
   const docType = str(formData, "docType") as AccountDocType;
   const id = str(formData, "id");
   const { auth, tenantId, userId } = await loadAccountSystem(systemId);
-  assertAccountCan(auth, "account.expense.approve");
+  await assertExpenseDocId(auth, "account.expense.approve", { tenantId, systemId }, id); // audit 1214 RV2 (MF1) ◂
   const res = await rejectPurchaseOrder(tenantId, systemId, id, str(formData, "reason"));
   await writeAudit({
     tenantId,
@@ -457,7 +460,7 @@ export async function convertPOAction(formData: FormData) {
   const docType = str(formData, "docType") as AccountDocType;
   const id = str(formData, "id");
   const { auth, tenantId, userId } = await loadAccountSystem(systemId);
-  assertAccountCan(auth, "account.expense.create");
+  await assertExpenseDocId(auth, "account.expense.create", { tenantId, systemId }, id); // audit 1214 RV2 (MF1) ◂
   const res = await convertPurchaseOrder(tenantId, systemId, id, userId);
   if (!res.ok) {
     const path = `${pathFor(systemId, docType)}/${id}`;

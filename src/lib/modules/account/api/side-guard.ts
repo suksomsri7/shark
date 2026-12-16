@@ -12,7 +12,7 @@ import { tenantDb } from "@/lib/core/db";
 import { ApiError } from "@/lib/api/respond";
 import type { ApiOp } from "./op";
 import { actorCan } from "./actor";
-import { docSideAction, EXPENSE_SIDE_KEY, EXPENSE_VIEW, isExpenseDocType } from "../doc-side";
+import { docSideAction, docSideActionOf, EXPENSE_SIDE_KEY, EXPENSE_VIEW, isExpenseSideDoc } from "../doc-side";
 
 const DOC_SCOPED = /^\/(documents|goods-receipts|purchase-orders)\/\{id\}(\/|$)/;
 
@@ -35,13 +35,17 @@ export function withDocSideGuard(op: ApiOp): ApiOp {
       if (id) {
         const row = await tenantDb({ tenantId: ctx.actor.tenantId, systemId: ctx.actor.systemId }).accountDocument.findFirst({
           where: { id, tenantId: ctx.actor.tenantId, systemId: ctx.actor.systemId },
-          select: { docType: true },
+          select: { docType: true, direction: true },
         });
+        // audit 1214 RV2 (SF1) ▸ ฝั่งตามเอกสารจริง — 50 ทวิ ทิศ IN (ออกให้ผู้ขาย) = ฝั่งรายจ่าย ◂
+        const expenseSide = !!row && isExpenseSideDoc(row.docType, row.direction);
         // ผ่านด่านแรกมาด้วยคีย์ฝั่งรายจ่ายอย่างเดียว ⇒ เอกสารฝั่งรายรับ (หรือไม่พบ) = เหมือนไม่มี (ไม่ยืนยันว่ามี id นี้)
-        if (alt && !actorCan(ctx.actor, op.action) && (!row || !isExpenseDocType(row.docType))) throw new ApiError(404, "not_found", "ไม่พบเอกสาร", "Document not found.");
-        if (row && isExpenseDocType(row.docType)) {
+        if (alt && !actorCan(ctx.actor, op.action) && (!row || !expenseSide)) throw new ApiError(404, "not_found", "ไม่พบเอกสาร", "Document not found.");
+        // audit 1214 RV2 (SF2) ▸ ยกเลิกเอกสารฝั่งรายรับต้องดูฝั่งรายรับได้ด้วย (เดิมผู้ถือ doc.void อย่างเดียวยกเลิกใบที่ตัวเองมองไม่เห็นได้ · ฝั่งจ่ายมีด่าน expense.view อยู่แล้ว) ◂
+        if (row && !expenseSide && op.action === "account.doc.void" && !actorCan(ctx.actor, "account.doc.view")) throw new ApiError(404, "not_found", "ไม่พบเอกสาร", "Document not found.");
+        if (row && expenseSide) {
           if (!actorCan(ctx.actor, EXPENSE_VIEW)) throw new ApiError(404, "not_found", "ไม่พบเอกสาร", "Document not found.");
-          const need = docSideAction(op.action, row.docType);
+          const need = docSideActionOf(op.action, row);
           if (need !== op.action && !actorCan(ctx.actor, need)) {
             throw new ApiError(403, "scope_missing", ctx.actor.denyMessageTh ?? "ไม่มีสิทธิ์ทำรายการนี้", "The actor does not have the permission required for this operation.", `ต้องการสิทธิ์ ${need}`);
           }

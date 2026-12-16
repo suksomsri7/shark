@@ -2,10 +2,10 @@
 // ใช้ร่วมทุกไฟล์ในโมดูล account (QC5 Gate A-A5: can() + AuditLog ทุกจุดเงิน)
 import { AccountDocType as AccountDocTypeEnum, type AccountDocType, type ActorType, type Membership, type Tenant } from "@prisma/client";
 import { prisma } from "@/lib/core/db";
-import { assertCan, evaluate, type MembershipCtx } from "@/lib/core/rbac";
+import { assertCan, evaluate, ForbiddenError, type MembershipCtx } from "@/lib/core/rbac";
 import { ACCOUNT_FORBIDDEN_DIGEST } from "./forbidden-shared";
 import { likeStartsWith } from "@/lib/core/ci-equals"; // CRM C5.5-fix8 ▸ คำค้นไม่มี wildcard รั่ว ◂
-import { docSideAction, EXPENSE_VIEW, viewableDocTypes } from "./doc-side";
+import { docSideAction, docSideActionOf, EXPENSE_VIEW, isExpenseSideDoc, viewableDocTypes } from "./doc-side";
 import { IMPLIES } from "./implies";
 
 type ActiveAuth = { user: { id: string }; active: Membership & { tenant: Tenant } };
@@ -103,6 +103,25 @@ export async function accountKeysWiderThanCreator(
   return out;
 }
 
+/**
+ * audit 1214 RV2 (SF5) — ธง "ควรออกคีย์ใหม่": คีย์รุ่นเดิมที่ไม่รู้ผู้ออก (createdById ว่าง) และมี scope ออก/อนุมัติฝั่งรายจ่าย —
+ *   ตรวจวงเงินอนุมัติรายคนไม่ได้ ⇒ ออก/อนุมัติเอกสารชนิดที่มีวงเงิน (ซื้อ ค่าใช้จ่าย ใบสั่งซื้อ ซื้อสินทรัพย์) ด้วยคีย์นี้ถูกปฏิเสธ
+ *   (คีย์ยังใช้อย่างอื่นได้ — ไม่ใช่ "ใช้ไม่ได้") · คีย์ที่ไม่อยู่ใน Map = ไม่มีปัญหานี้
+ */
+export const LEGACY_KEY_REISSUE_TEXT = "คีย์นี้ไม่รู้ว่าใครเป็นผู้ออก — ออก/อนุมัติเอกสารซื้อ ค่าใช้จ่าย ใบสั่งซื้อ หรือซื้อสินทรัพย์ด้วยคีย์นี้ไม่ได้ (ตรวจวงเงินอนุมัติไม่ได้) · ควรออกคีย์ใหม่แล้วยกเลิกคีย์นี้";
+export async function accountKeysNeedReissue(
+  tenantId: string,
+  keys: readonly { id: string; scopes: readonly string[]; revokedAt?: Date | null }[],
+): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  const capped = ["account.expense.issue", "account.expense.approve", "account.doc.issue", "account.doc.approve", "account.*"];
+  const cand = keys.filter((k) => !k.revokedAt && k.scopes.some((sc) => capped.includes(sc)));
+  if (cand.length === 0) return out;
+  const rows = await prisma.apiKey.findMany({ where: { tenantId, id: { in: cand.map((k) => k.id) }, createdById: null }, select: { id: true } });
+  for (const r of rows) out.set(r.id, LEGACY_KEY_REISSUE_TEXT);
+  return out;
+}
+
 function can(ctx: MembershipCtx, action: string): boolean {
   return evaluate(ctx, { module: "account", action });
 }
@@ -143,10 +162,33 @@ export async function assertAccountCanDocId(
 ): Promise<string | null> {
   const id = typeof docId === "string" ? docId.trim() : "";
   const row = id
-    ? await prisma.accountDocument.findFirst({ where: { id, tenantId: scope.tenantId, systemId: scope.systemId }, select: { docType: true } })
+    ? await prisma.accountDocument.findFirst({ where: { id, tenantId: scope.tenantId, systemId: scope.systemId }, select: { docType: true, direction: true } })
     : null;
-  assertAccountCanDoc(auth, action, row?.docType ?? null);
+  // audit 1214 RV2 (SF1) ▸ ฝั่งตามเอกสารจริง (50 ทวิ ทิศ IN = ฝั่งจ่าย) ◂
+  assertAccountCan(auth, row ? docSideActionOf(action, row) : action);
   return row?.docType ?? null;
+}
+
+/**
+ * audit 1214 RV2 (MF1) — action ของหน้าจอฝั่งรายจ่าย (expense-actions) ที่ทำกับเอกสารใบเดียว:
+ *   ต้องเป็นเอกสารฝั่งรายจ่ายจริง (ฝั่งรายรับ/ไม่พบ = ปฏิเสธ — เดิมตรวจแค่คีย์ฝั่งจ่ายตายตัว แล้ว service โหลดด้วย id อย่างเดียว ⇒
+ *   ผู้มีแต่สิทธิ์ฝั่งจ่ายเขียนทับร่างใบเสนอราคา/ใบแจ้งหนี้ได้) + คีย์ฝั่งจ่ายของ action (account.expense.*)
+ */
+export async function assertExpenseDocId(
+  auth: ActiveAuth,
+  expenseAction: string,
+  scope: { tenantId: string; systemId: string },
+  docId: string | null | undefined,
+): Promise<{ docType: AccountDocType }> {
+  assertAccountCan(auth, expenseAction);
+  const id = typeof docId === "string" ? docId.trim() : "";
+  const row = id
+    ? await prisma.accountDocument.findFirst({ where: { id, tenantId: scope.tenantId, systemId: scope.systemId }, select: { docType: true, direction: true } })
+    : null;
+  if (!row || !isExpenseSideDoc(row.docType, row.direction)) {
+    throw Object.assign(new ForbiddenError({ module: "account", action: expenseAction }), { digest: `${ACCOUNT_FORBIDDEN_DIGEST};${expenseAction}` });
+  }
+  return { docType: row.docType };
 }
 
 /** สร้างเอกสารได้อย่างน้อยฝั่งหนึ่ง (ค้นผู้ติดต่อ/สินค้าในฟอร์ม · แม่แบบบรรทัด) — ไม่ได้ทั้งคู่ = ForbiddenError ของ account.doc.create */

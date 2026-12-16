@@ -27,6 +27,23 @@ export function isExpenseDocType(docType: string | null | undefined): boolean {
   return !!docType && !!EXP_ROUTE[docType as AccountDocType];
 }
 
+/**
+ * audit 1214 RV2 (SF1) — ฝั่งของ "เอกสารใบหนึ่ง" (รู้ทิศ): 50 ทวิ (WHT_CERT) มีสองทิศ —
+ *   IN = เราหักภาษีผู้ขายแล้วออกหนังสือรับรองให้ผู้ขาย (เกิดจากการจ่ายเงินฝั่งรายจ่าย · ชื่อ/เลขภาษี/ฐานของผู้ขาย) ⇒ ฝั่งรายจ่าย
+ *   OUT = ลูกค้าหักเราแล้วให้หนังสือรับรองมา ⇒ ฝั่งรายรับ
+ *   ชนิดอื่นตัดสินตามชนิด (isExpenseDocType) เท่าเดิม
+ */
+export function isExpenseSideDoc(docType: string | null | undefined, direction: string | null | undefined): boolean {
+  if (docType === "WHT_CERT") return direction === "IN";
+  return isExpenseDocType(docType);
+}
+
+/** docSideAction ที่รู้ทิศของเอกสาร (ใช้กับเอกสารใบเดียวที่อ่านแถวมาแล้ว) */
+export function docSideActionOf(action: string, doc: { docType: string | null | undefined; direction?: string | null }): string {
+  if (!isExpenseSideDoc(doc.docType, doc.direction ?? null)) return action;
+  return EXPENSE_SIDE_KEY[action] ?? action;
+}
+
 /** ชนิดเอกสารฝั่งรายจ่ายทั้งหมด */
 export const EXPENSE_DOC_TYPES: readonly AccountDocType[] = Object.keys(EXP_ROUTE) as AccountDocType[];
 
@@ -50,5 +67,7 @@ export function viewableDocTypes(
   const rev = can("account.doc.view");
   const exp = can(EXPENSE_VIEW);
   if (rev && exp) return null;
-  return allTypes.filter((t) => (isExpenseDocType(t) ? exp : rev));
+  // audit 1214 RV2 (SF1) ▸ 50 ทวิ มีทั้งสองทิศ (IN = ฝั่งจ่าย · OUT = ฝั่งรับ) — กรองด้วยชนิดอย่างเดียวแยกทิศไม่ได้ ⇒
+  //   ผู้ที่ดูได้ฝั่งเดียวไม่เห็น 50 ทวิในรายการรวม (เปิดรายใบได้ตามทิศ · หน้า 50 ทวิ/ภ.ง.ด. ใช้ wht.manage/tax.view ของตัวเอง) ◂
+  return allTypes.filter((t) => (t === "WHT_CERT" ? false : isExpenseDocType(t) ? exp : rev));
 }
