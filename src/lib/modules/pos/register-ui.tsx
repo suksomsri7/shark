@@ -363,7 +363,7 @@ export function PosRegister({
   // ═══════════ หน้าชำระเงิน ═══════════
   if (phase === "pay" && quote) {
     return (
-      <div className="flex flex-col gap-4">
+      <div className="flex flex-col gap-4" data-fab-pad="">{/* audit 1214 RV3 (Found 1) ▸ จอชำระ: เว้นล่างเท่าโซนปุ่มลอยในแอป — ปุ่ม "ใช้สิทธิ์และรับชำระ" เลื่อนพ้นปุ่มได้ ◂ */}
         <button onClick={() => { setPhase("cart"); setError(""); }} className="self-start text-sm text-[color:var(--color-muted)]">
           กลับไปแก้ตะกร้า
         </button>

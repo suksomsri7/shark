@@ -41,7 +41,8 @@ export default async function AccountLayout({
   return (
     // WO 9.4 — UndoToast ครอบทั้งต้นไม้ (provider ของ useUndoToast) ให้ทุกปุ่ม/แผงในหน้าเรียก toast "เลิกทำ" ได้
     <UndoToast base={base} systemId={id}>
-      <div className="flex flex-col gap-4">
+      {/* audit 1214 RV3 (Found 1) ▸ ทุกหน้าใต้ /account: เว้นล่างเท่าโซนปุ่มลอย "L" ในแอป (globals.css [data-fab-pad] · นอกแอป = 0) ⇒ ปุ่ม/ลิงก์ตัวสุดท้ายของหน้าเลื่อนพ้นปุ่มได้เสมอ ◂ */}
+      <div className="flex flex-col gap-4" data-fab-pad="">
         {/* ACC T1.1 ▸ แถบเมนูบัญชี + เบรดครัมบ์ ไม่ขึ้นบนกระดาษ (ทุกหน้าพิมพ์ของ /account) ◂ */}
         <div className="contents print:hidden">
           <AccountTabBar groups={groups} base={base} counts={counts} />
