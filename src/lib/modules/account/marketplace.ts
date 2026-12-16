@@ -241,22 +241,26 @@ export async function postImport(ctx: Ctx, importId: string, input: { date?: Dat
 /** ยกเลิก: ร่าง = ลบแถวทิ้ง (ยังไม่มีผลบัญชี) · ลงแล้ว = กลับรายการใบสำคัญ + ปล่อยเลขคำสั่งซื้อให้นำเข้าใหม่ได้ */
 export async function voidImport(ctx: Ctx, importId: string, reason: string, actorId: string | null): Promise<{ ok: true } | { ok: false; reason: string }> {
   if (!reason.trim()) return { ok: false, reason: "กรุณาระบุเหตุผล" };
-  const db = dbOf(ctx);
-  const imp = await db.accountMarketplaceImport.findFirst({ where: { id: importId, systemId: ctx.systemId } });
-  if (!imp) return { ok: false, reason: "ไม่พบการนำเข้า" };
-  if (imp.status === "VOIDED") return { ok: false, reason: "ยกเลิกแล้ว" };
-  if (imp.status === "POSTED") {
-    const { reverseFor } = await import("./gl");
-    try {
-      await reverseFor(ctx, "AccountMarketplaceImport", importId, reason.trim().slice(0, 300));
-    } catch (e) {
-      return { ok: false, reason: e instanceof Error ? e.message : "กลับรายการไม่สำเร็จ" };
-    }
+  // audit 1214 B2 (R2 ต่ำ) ▸ ทั้งก้อนในธุรกรรมเดียว + ล็อกแถวการนำเข้าแล้วอ่านใหม่ — เดิมกลับรายการแล้วจึงลบแถว/ตั้งสถานะนอกธุรกรรม
+  //   (ล้มกลางทาง = ใบสำคัญถูกกลับแต่การนำเข้ายัง POSTED · กดพร้อมกันสองครั้ง = กลับรายการสองรอบ) ◂
+  const { reverseFor } = await import("./gl");
+  try {
+    const out = await (tenantDb(ctx) as unknown as { $transaction: <R>(fn: (tx: Prisma.TransactionClient) => Promise<R>) => Promise<R> }).$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT "id" FROM "AccountMarketplaceImport" WHERE "id" = ${importId} AND "systemId" = ${ctx.systemId} FOR UPDATE`;
+      const imp = await tx.accountMarketplaceImport.findFirst({ where: { id: importId, systemId: ctx.systemId } });
+      if (!imp) return { ok: false as const, reason: "ไม่พบการนำเข้า" };
+      if (imp.status === "VOIDED") return { ok: false as const, reason: "ยกเลิกแล้ว" };
+      if (imp.status === "POSTED") await reverseFor(ctx, "AccountMarketplaceImport", importId, reason.trim().slice(0, 300), tx);
+      await tx.accountMarketplaceRow.deleteMany({ where: { importId, systemId: ctx.systemId } });
+      await tx.accountMarketplaceImport.update({ where: { id: importId }, data: { status: "VOIDED", voidedAt: new Date(), fileHash: `${imp.fileHash}#void-${Date.now()}` } });
+      return { ok: true as const, wasPosted: imp.status === "POSTED" };
+    });
+    if (!out.ok) return out;
+    await writeAudit({ tenantId: ctx.tenantId, actorId, action: "account.marketplace.void", targetType: "AccountMarketplaceImport", targetId: importId, after: { reason, wasPosted: out.wasPosted } });
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, reason: e instanceof Error ? e.message : "กลับรายการไม่สำเร็จ" };
   }
-  await db.accountMarketplaceRow.deleteMany({ where: { importId, systemId: ctx.systemId } });
-  await db.accountMarketplaceImport.update({ where: { id: importId }, data: { status: "VOIDED", voidedAt: new Date(), fileHash: `${imp.fileHash}#void-${Date.now()}` } });
-  await writeAudit({ tenantId: ctx.tenantId, actorId, action: "account.marketplace.void", targetType: "AccountMarketplaceImport", targetId: importId, after: { reason, wasPosted: imp.status === "POSTED" } });
-  return { ok: true };
 }
 
 export async function listImports(ctx: Ctx, take = 50) {

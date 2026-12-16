@@ -256,8 +256,9 @@ export async function createExpenseFromAttachment(
     refId: att.id,
   });
 
-  await db.accountAttachment.update({
-    where: { id: att.id },
+  // audit 1214 B2 (R4 ต่ำ 7) ▸ ผูกไฟล์แบบมีเงื่อนไข (ยังไม่ผูกเอกสาร) — กดสองครั้งพร้อมกัน: คนที่ผูกไม่ทัน ลบร่างของตัวเองทิ้ง (ร่างเพิ่งสร้าง ยังไม่มีเลข/บัญชี) แทนการได้สองร่าง ◂
+  const linked = await db.accountAttachment.updateMany({
+    where: { id: att.id, expenseDocId: null, documentId: null },
     data: {
       documentId: doc.id,
       expenseDocId: doc.id,
@@ -265,6 +266,10 @@ export async function createExpenseFromAttachment(
       docTypeHint: "EXPENSE",
     },
   });
+  if (linked.count === 0) {
+    await db.accountDocument.deleteMany({ where: { id: doc.id, status: "DRAFT", docNo: null } });
+    return { ok: false, reason: "ไฟล์นี้ผูกกับเอกสารอยู่แล้ว — เปิดเอกสารเดิมเพื่อแก้ไข" };
+  }
 
   await writeAudit({
     tenantId: ctx.tenantId,

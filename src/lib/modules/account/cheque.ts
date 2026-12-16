@@ -317,6 +317,8 @@ async function bankLedgerId(ctx: Ctx, financeAccountId: string | null, db: Tx): 
       select: { ledgerAccountId: true },
     });
     if (fa?.ledgerAccountId) return fa.ledgerAccountId;
+    // audit 1214 B2 (R2 ต่ำ) ▸ ระบุบัญชีเงินมาแต่ไม่ใช่ของสมุดนี้ (หรือไม่มีบัญชีแยกประเภท) = ปฏิเสธ — เดิมตกไปบัญชีธนาคารค่าเริ่มเงียบ ๆ (เงินลงผิดบัญชี) ◂
+    throw new Error("บัญชีเงินของเช็คไม่ใช่ของสมุดบัญชีนี้ — เลือกบัญชีธนาคารของสมุดนี้");
   }
   return resolveMapping(ctx, "BANK", undefined, db);
 }

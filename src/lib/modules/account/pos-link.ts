@@ -36,7 +36,8 @@ async function salesOf(ctx: PosCtx, posIds: string[], r: DateRange): Promise<Sal
   for (const posId of posIds) {
     out.push(
       ...(await tenantDb({ tenantId: ctx.tenantId, systemId: posId }).posSale.findMany({
-        where: { docType: "SALE", status: { in: ["PAID", "REFUNDED"] }, OR: [{ paidAt: { gte: r.from, lte: r.to } }, { paidAt: null, createdAt: { gte: r.from, lte: r.to } }] },
+        // audit 1214 B2 (R3 ต่ำ) ▸ บิลขาย/เติมบัตรกำนัล (giftCardId) ไม่ลงบัญชีขายโดยตั้งใจ (ตัวรับ pos.sale.paid ข้าม · บัญชีลง 2110 ผ่านโมดูลบัตร) ⇒ ไม่ใช่ "บิลค้างลง" ◂
+        where: { docType: "SALE", giftCardId: null, status: { in: ["PAID", "REFUNDED"] }, OR: [{ paidAt: { gte: r.from, lte: r.to } }, { paidAt: null, createdAt: { gte: r.from, lte: r.to } }] },
         select: { id: true, systemId: true, unitId: true, receiptNo: true, status: true, grandTotalSatang: true, tipSatang: true, vatSatang: true, paidAt: true, createdAt: true },
         orderBy: [{ createdAt: "asc" }, { id: "asc" }],
       })),

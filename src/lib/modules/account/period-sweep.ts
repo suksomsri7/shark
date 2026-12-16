@@ -4,10 +4,12 @@
 // สำเร็จ → AppNotification "ปิดงวดบัญชีอัตโนมัติ" + นับ
 // Gate C ไม่ผ่าน → ข้าม (ไม่ throw) + AppNotification "ปิดงวดอัตโนมัติไม่สำเร็จ" ครั้งเดียวต่องวด (กันสแปม)
 // CLOSED แล้ว → ข้ามเงียบ · userId ที่ใช้ปิด = "system-auto"
+// audit 1214 B2 (R3 กลาง 10): ปิดผ่าน `closePeriodWithChecklist` (เดิม `gl.closePeriod` ตรง) ⇒ ข้อบังคับของเช็กลิสต์ปิดงวดทุกข้อ
+//   รวม POSTINGS (รายการจากระบบอื่นที่ค้าง/ล้ม · posting-queue.ts) ต้องผ่านก่อน · ไม่ผ่าน = ข้าม + แจ้งเจ้าของพร้อมเหตุผล
+//   (แจ้งซ้ำเมื่อเหตุผลเปลี่ยน — เหตุผลเดิมแจ้งครั้งเดียว) · cron รายวันลองใหม่ทุกวันจนผ่าน (งวดก่อนหน้าเดิมจนสิ้นเดือน)
 
 import { prisma } from "@/lib/core/db";
 import { logOps } from "@/lib/core/ops";
-import { closePeriod } from "./gl";
 
 // ── ตัวแบ่งหน้าสมุดทั้งแพลตฟอร์ม (ACC step-1 · 19 พ.ย.) ──
 // 🔴 เดิมตัวกวาดใช้ `take: 100/200` ไม่มี orderBy → สมุดเล่มที่ 101+ ไม่เคยถูกปิดงวด/เตือนเลย (บั๊ก production)
@@ -108,6 +110,12 @@ async function sweepPage(systems: AccountBookRef[], periodKey: string, now: Date
   return closed;
 }
 
+/** audit 1214 B2 — ตัวกวาดของสมุดเล่มเดียว (ทางเดียวกับรอบทั้งแพลตฟอร์ม · ข้อสอบใช้เพื่อไม่ไปปิดงวดของร้านอื่นในฐาน QC) · คืนจำนวนงวดที่ปิด */
+export async function sweepAutoCloseOne(sys: AccountBookRef, now: Date = new Date()): Promise<number> {
+  const pol = await prisma.accountSettings.findFirst({ where: { systemId: sys.id }, select: { autoClosePeriods: true, autoCloseNotify: true, periodCloseDay: true } });
+  return sweepOne(sys, pol ?? undefined, prevPeriodKey(now), now);
+}
+
 type SweepPolicy = { autoClosePeriods: boolean; autoCloseNotify: boolean; periodCloseDay: number | null } | undefined;
 
 async function sweepOne(sys: AccountBookRef, pol: SweepPolicy, periodKey: string, now: Date): Promise<number> {
@@ -129,7 +137,9 @@ async function sweepOne(sys: AccountBookRef, pol: SweepPolicy, periodKey: string
     });
     if (existing?.status === "CLOSED") return 0;
 
-    const res = await closePeriod(ctx, periodKey, AUTO_USER);
+    // import แบบ lazy: period-close ลากสายโหลด service/reconcile — import หัวไฟล์ทำให้วงโหลดของ service (VISIBLE_DOC_TYPES) แตก
+    const { closePeriodWithChecklist } = await import("./period-close");
+    const res = await closePeriodWithChecklist(ctx, periodKey, AUTO_USER);
 
     if (res.ok) {
       if (notify) {
@@ -143,20 +153,22 @@ async function sweepOne(sys: AccountBookRef, pol: SweepPolicy, periodKey: string
       }
       closed += 1;
     } else if (notify) {
-      // กันสแปม: มี noti เตือนของงวดนี้ (ระบบนี้) แล้ว → ไม่ส่งซ้ำ
-      const already = await prisma.appNotification.count({
-        where: {
-          tenantId: sys.tenantId,
-          title: FAIL_TITLE,
-          body: { contains: `[${sys.id}] ${periodKey}` },
-        },
+      // กันสแปม: มี noti เตือนของงวดนี้ (ระบบนี้) **ด้วยเหตุผลเดียวกัน** แล้ว → ไม่ส่งซ้ำ (เหตุผลเปลี่ยน = แจ้งใหม่ · audit 1214 B2)
+      //   ตัดตัวเลขออกจากกุญแจเทียบ — "ยังค้าง 3 รายการ" กับ "ยังค้าง 2 รายการ" = เหตุผลเดียวกัน (ไม่แจ้งทุกวัน)
+      const reason = `${res.reason ?? "ไม่ผ่านเงื่อนไขปิดงวด"} — ระบบจะลองปิดอีกครั้งในรอบถัดไป (ทุกวัน)`;
+      const head = `[${sys.id}] ${periodKey} — `;
+      const keyOf = (b: string) => b.replace(/[\d,.]+/g, "#");
+      const prior = await prisma.appNotification.findMany({
+        where: { tenantId: sys.tenantId, title: FAIL_TITLE, body: { startsWith: head } },
+        select: { body: true },
+        take: 50,
       });
-      if (already === 0) {
+      if (!prior.some((p) => keyOf(p.body) === keyOf(head + reason))) {
         await prisma.appNotification.create({
           data: {
             tenantId: sys.tenantId,
             title: FAIL_TITLE,
-            body: `[${sys.id}] ${periodKey} — ${res.reason ?? "ไม่ผ่านเงื่อนไขปิดงวด"}`,
+            body: head + reason,
           },
         });
       }

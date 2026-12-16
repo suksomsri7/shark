@@ -2638,9 +2638,16 @@ export async function postGiftCardUse(
     const event = "GIFTCARD_USED";
     if (await alreadyPosted(ctx, `GiftCardTxn#${o.refId}#${event}`, db)) return { skipped: true };
 
+    // audit 1214 B2 ▸ ใช้บัตรนอก POS (REST giftcards.use) = VAT ตอนใช้ ฐานเต็มยอดที่ใช้ — กติกาเดียวกับแถวชำระ GIFT_CARD ของหน้าขาย (S2-B · P2.9 มติ 1)
+    //   CVI §8 แถวสุดท้าย [U] ไม่มีข้อหารือ ⇒ เลือกทางที่ไม่ทำให้ภาษีขาด + DSC §3.5 (ขาย = หนี้สิน 2110 · ใช้ = รายได้) · เดิม Cr 4030 ทั้งก้อนไม่มี VAT
+    //   สมุดไม่จด VAT = เดิม (ไม่มีภาษี) · ⚠️ ไม่มีเอกสารใบกำกับคู่ (ผู้เรียก REST ต้องออกจากระบบที่ขาย) — แจ้งเจ้าของ ◂
+    const st = await db.accountSettings.findFirst({ where: { systemId: ctx.systemId }, select: { vatRegistered: true, vatRateBp: true } });
+    const rate = st?.vatRegistered ? (st.vatRateBp ?? 0) : 0;
+    const vat = rate > 0 ? Math.round((o.satang * rate) / (10_000 + rate)) : 0;
     const b = new Book(ctx, db);
     b.dr(await b.id("DEPOSIT_RECEIVED"), o.satang);
-    b.cr(await b.id("INCOME_SERVICE"), o.satang);
+    b.cr(await b.id("INCOME_SERVICE"), o.satang - vat);
+    if (vat > 0) b.cr(await b.id("VAT_OUTPUT"), vat);
 
     const entry = await commitEntry(
       ctx,

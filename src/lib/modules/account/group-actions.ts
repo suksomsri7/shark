@@ -164,6 +164,9 @@ export async function recordGroupPaymentAction(
   const { auth, tenantId, userId } = await loadAccountSystem(sys);
   assertAccountCan(auth, "account.payment.record");
   const id = trim(docId, 40);
+  // audit 1214 B2 (R3 ต่ำ) ▸ เดิมไม่มีคีย์ = `grp-${Date.now()}` (ไม่ซ้ำทุกครั้ง ⇒ กันกดซ้ำไม่ได้) · หน้าจอส่งคีย์เสมอ ⇒ ไม่มีคีย์ = ปฏิเสธ ◂
+  const clientKey = trim(idempotencyKey, 60);
+  if (!clientKey) return { ok: false, reason: "ไม่มีรหัสกันกดซ้ำของรายการ — รีเฟรชหน้าแล้วบันทึกอีกครั้ง" };
   // CRM C5.4-C ▸ round 10 · มติ B (R9-5): เลขเช็ค/ธนาคารที่ตัดช่องว่างแล้วว่าง ⇒ ปฏิเสธก่อนแตะอะไร (หน้าจอส่งเช็คมาเมื่อกรอกเลขเช็ค แม้ธนาคารว่าง) ◂
   if (draft?.cheque) {
     const bad = chequeDraftProblem({ chequeNo: draft.cheque.chequeNo, bankName: draft.cheque.bankName });
@@ -182,7 +185,7 @@ export async function recordGroupPaymentAction(
       wht: (Array.isArray(draft?.wht) ? draft.wht : []).slice(0, 200),
       cheque: draft?.cheque ?? null,
     },
-    { userId, clientKey: trim(idempotencyKey, 60) || `grp-${Date.now()}` },
+    { userId, clientKey },
   );
   await writeAudit({
     tenantId,

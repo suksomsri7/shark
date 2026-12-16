@@ -2,7 +2,7 @@ import { MonthInput } from "@/components/account-v2/MonthInput";
 import Link from "next/link";
 import type { AccountWhtIncomeType } from "@prisma/client";
 import { loadAccountSystem } from "@/lib/modules/account/guard";
-import { pnd, pnd1kAnnual, pndFormCounts, listWhtCredits, markFiled } from "@/lib/modules/account/wht";
+import { pnd, pnd1kAnnual, pndFormCounts, listWhtCredits, markFiled, pnd1PayrollPart } from "@/lib/modules/account/wht";
 import PageHeader from "@/components/ui/PageHeader";
 import Section from "@/components/ui/Section";
 import FormField from "@/components/ui/FormField";
@@ -73,6 +73,8 @@ export default async function TaxPage({
     whtFilingState(ctx, type, period),
     filingHistory(ctx, type, period),
   ]);
+  // audit 1214 B2 (R4 S4-M7) ▸ ภ.ง.ด.1 = ส่วนเอกสาร (หน้านี้) + ส่วนเงินเดือน (HR · ตามวันจ่ายจริง) ◂
+  const payPart = !annual && type === 1 ? await pnd1PayrollPart(tenantId, systemId, period) : null;
   const filing = st.filed;
   const names = await namesOf(ctx, [...hist.map((h) => h.actorId), filing?.filedById ?? null, ...st.additional.map((a) => a.filedById)]);
   const canUnmark = accountCan(auth, "account.wht.unmark");
@@ -187,6 +189,27 @@ export default async function TaxPage({
       ) : (
         <>
           {report.warnings.length > 0 && <LegalWarnings warnings={report.warnings} testId="pnd-warnings" />}
+
+          {payPart ? (
+            <section className="flex flex-col gap-1 rounded-lg border px-3 py-2 text-sm" data-testid="pnd1-combined">
+              <span className="font-medium">ภ.ง.ด.1 ของเดือน = เงินได้ 40(1) ที่จ่ายผ่านเอกสาร (หน้านี้) + เงินเดือนจากระบบพนักงาน</span>
+              <span data-testid="pnd1-docpart">ส่วนเอกสาร/50 ทวิ: <MoneyText satang={report.grandBase} decimals /> · ภาษี <MoneyText satang={report.grandWht} decimals /> ({report.rows.length} รายการ)</span>
+              {payPart.hrSystems.length === 0 ? (
+                <span className="text-[color:var(--color-muted)]" data-testid="pnd1-payroll-none">ส่วนเงินเดือน: สมุดนี้ยังไม่ได้เชื่อมระบบพนักงาน — ถ้าจ่ายเงินเดือนนอกระบบ ให้รวมยอดเองก่อนยื่น</span>
+              ) : (
+                <span data-testid="pnd1-payroll">
+                  ส่วนเงินเดือน (ตามวันจ่ายจริง): <MoneyText satang={payPart.incomeSatang} decimals /> · ภาษี <MoneyText satang={payPart.taxSatang} decimals /> ({payPart.lineCount} คน) ·{" "}
+                  {payPart.hrSystems.map((h, i) => (
+                    <span key={h.id}>{i ? " · " : ""}<Link href={`/app/sys/${h.id}/hr/payroll?fk=PND1&fp=${period}#hr-filing`} className="underline">แบบยื่นของ {h.name}</Link></span>
+                  ))}
+                  {payPart.failed.length ? <span className="text-[color:var(--color-danger)]"> · อ่านไม่สำเร็จ: {payPart.failed.join(", ")}</span> : null}
+                  {payPart.notFinal.length ? <span className="text-[color:var(--color-muted)]"> · รอบที่ยังปิดงานไม่เสร็จ (ยังไม่นับ): {payPart.notFinal.join(", ")}</span> : null}
+                </span>
+              )}
+              <span className="font-semibold" data-testid="pnd1-total">รวมที่ต้องยื่น: <MoneyText satang={report.grandBase + payPart.incomeSatang} decimals /> · ภาษี <MoneyText satang={report.grandWht + payPart.taxSatang} decimals /></span>
+              <span className="text-xs text-[color:var(--color-muted)]">ทำเครื่องหมายนำส่งที่หน้านี้ = บันทึกยอดรวมทั้งสองส่วน (ยื่นแบบเดียวต่อเดือนที่จ่าย)</span>
+            </section>
+          ) : null}
 
           {/* ACC T1.7 + T3.4 — สถานะนำส่ง · รายการปรับหลังยื่น · แบบยื่นเพิ่มเติม */}
           <section className="flex flex-col gap-2 rounded-lg border px-3 py-2 text-sm" data-testid="pnd-filed">

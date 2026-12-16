@@ -2358,6 +2358,8 @@ const ticketMarkPaid: AiTool = {
         eventName: { type: "string", description: "ชื่องานอีเวนต์ (จับคู่บางส่วนได้)" },
         buyerName: { type: "string", description: "ชื่อผู้ซื้อ (จับคู่บางส่วนได้)" },
         buyerPhone: { type: "string", description: "เบอร์โทรผู้ซื้อ" },
+        // audit 1214 B2 (R3 กลาง 11) ▸ ช่องทางที่รับเงินจริง — ไม่ระบุ = เงินสด (เดิมลงเงินสดเสมอ) ◂
+        payType: { type: "string", enum: ["CASH", "TRANSFER", "PROMPTPAY", "CARD"], description: "ช่องทางที่ลูกค้าจ่าย: CASH เงินสด · TRANSFER โอน · PROMPTPAY พร้อมเพย์ · CARD บัตร (ไม่ระบุ = เงินสด — ถามผู้ใช้ถ้าไม่แน่ใจ)" },
       },
       required: [],
       additionalProperties: false,
@@ -2377,8 +2379,12 @@ const ticketMarkPaid: AiTool = {
     if (eventName) payload.eventName = eventName;
     if (buyerName) payload.buyerName = buyerName;
     if (buyerPhone) payload.buyerPhone = buyerPhone;
+    const PAY_TH: Record<string, string> = { CASH: "เงินสด", TRANSFER: "โอน", PROMPTPAY: "พร้อมเพย์", CARD: "บัตร" };
+    const payType = typeof a.payType === "string" && a.payType in PAY_TH ? a.payType : null;
+    if (a.payType !== undefined && a.payType !== null && a.payType !== "" && !payType) return JSON.stringify({ error: "ช่องทางรับเงินต้องเป็น CASH TRANSFER PROMPTPAY หรือ CARD" });
+    if (payType) payload.payType = payType;
     const which = orderNo ? `ออเดอร์ ${orderNo}` : `${eventName || ""}${buyerName ? ` ของ ${buyerName}` : buyerPhone ? ` (เบอร์ ${buyerPhone})` : ""}`.trim();
-    return propose(ctx, "ticket_mark_paid", `รับชำระเงินตั๋ว ${which}`, payload);
+    return propose(ctx, "ticket_mark_paid", `รับชำระเงินตั๋ว ${which} · ${PAY_TH[payType ?? "CASH"]}`, payload);
   },
 };
 

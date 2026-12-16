@@ -500,6 +500,9 @@ const ALLOWED_EDGES = new Set([
   // ORACLE-EDIT (เลน 2 · ACC T6.1): account→chat — ส่งเอกสาร/เตือนชำระทาง LINE OA ของร้านผ่าน facade `sendLineToParty` (lazy import ใน
   //   account/doc-send-transport.ts เท่านั้น · production เท่านั้น — นอก production เป็นตัวจับ ไม่ยิงจริง) · แบบเดียวกับ crm→chat / marketing→chat
   "account→chat",
+  // ORACLE-EDIT (audit 1214 B2 · R4 S4-M7 / R3 กลาง 4 — ต้องให้ผู้คุมยืนยัน): account→hr — จอ ภ.ง.ด.1 ของบัญชีแสดง/ยื่นยอดรวมกับส่วนเงินเดือน
+  //   ผ่าน facade `hr.payrollPnd1Part` (อ่านอย่างเดียว · lazy import ใน account/wht.ts เท่านั้น) · ทิศกลับ hr→account (`pnd1DocumentPartForHr`) ใช้ facade เดิม
+  "account→hr",
   // ◂ POS P1.1b
   // CAL1.2 ▸ ปฏิทินส่วนตัวของเลขา (docs/modules/32-secretary-calendar.md §4.5 · R-CAL-23): `calendar/links.ts` ตรวจว่าผู้ใช้ "อ่าน"
   //   สิ่งที่เตือนผูกไว้ได้ ด้วยตัวกรองสิทธิ์เดิมของแหล่งนั้น (ไม่เขียนกฎซ้ำ) — อ่านอย่างเดียว · dynamic import ตอนใช้ ·
@@ -958,7 +961,11 @@ console.log("\n── F15: equals แบบ insensitive ต้องผ่าน
     { file: "src/lib/modules/account/finance.ts", snippet: "const siblings = await prisma.accountLedger.count({ where: { systemId, code: { startsWith: `${parentCode}-` } } });", count: 1 }, // PARENT_CODE[...]
     { file: "src/lib/modules/account/finance.ts", snippet: "where: { systemId: ctx.systemId, code: { startsWith: `${parentCode}-` } },", count: 1 },
     // เครื่องหมายกันซ้ำที่ระบบประกอบเอง (id ของระบบ + งวด/ชนิดรายงาน)
-    { file: "src/lib/modules/account/period-sweep.ts", snippet: "body: { contains: `[${sys.id}] ${periodKey}` },", count: 1 },
+    // ORACLE-EDIT (audit 1214 B2 · R3 กลาง 10): แจ้งปิดงวดอัตโนมัติไม่สำเร็จ — หัวข้อความ `[<systemId>] <งวด> — ` ประกอบในเซิร์ฟเวอร์ (ไม่มีค่าจากผู้ใช้) · แทนรายการ contains เดิมของบรรทัดเดียวกัน
+    { file: "src/lib/modules/account/period-sweep.ts", snippet: "where: { tenantId: sys.tenantId, title: FAIL_TITLE, body: { startsWith: head } },", count: 1 },
+    // ORACLE-EDIT (audit 1214 B2 · R4 S4-M5): คีย์ JV โอนลูกหนี้บิลร้านลงห้อง `PosSale#<sale>#RCXFER#` และคีย์ #RCADJ# เดิม — ประกอบจาก saleId ของระบบ (ผู้ใช้ส่งค่าเข้ามาไม่ได้)
+    { file: "src/lib/modules/account/index.ts", snippet: 'const xs = await db.accountJournalEntry.findMany({ where: { refType: "PosSale", refId: input.saleId, idempotencyKey: { startsWith: keyBase } }, select: { id: true, status: true } });', count: 1 },
+    { file: "src/lib/modules/account/index.ts", snippet: 'const legacyLive = chain.some((e) => e.status === "POSTED" && e.depth % 2 === 1) || (await crmTenantDb({ tenantId: ctx.tenantId, systemId: ctx.systemId }).accountJournalEntry.count({ where: { refType: "PosSale", refId: input.saleId, status: "POSTED", idempotencyKey: { startsWith: `PosSale#${input.saleId}${RC_ADJ}` } } })) > 0;', count: 1 },
     { file: "src/lib/modules/account/service.ts", snippet: "where: { tenantId: row.tenantId, title: REPORT_MARKER_TITLE, body: { contains: key } },", count: 1 },
     // ORACLE-EDIT (ผู้คุม 7 พ.ย. · h5-rcadj-key): SVC H.5 คีย์ JV ปรับบิลร้านลงห้อง `PosSale#<sale>#RCADJ#` ประกอบในเซิร์ฟเวอร์ (keyBase จาก saleId ของระบบ) — ผู้ใช้ส่งค่าเข้ามาไม่ได้
     { file: "src/lib/modules/account/index.ts", snippet: 'const adjs = await db.accountJournalEntry.findMany({ where: { refType: "PosSale", refId: input.saleId, idempotencyKey: { startsWith: keyBase } }, select: { id: true, status: true } });', count: 1 },

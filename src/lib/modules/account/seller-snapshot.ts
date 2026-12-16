@@ -32,6 +32,10 @@ export type SellerSnapshot = {
   en?: { name: string | null };
   /** ACC T6.6 ▸ ตราประทับ/ลายเซ็น/ผู้ลงนาม ณ วันออก — เปลี่ยนรูปภายหลังไม่เปลี่ยนใบที่ออกแล้ว (T-SIGN-01) ◂ */
   images?: { stampUrl: string | null; signatureUrl: string | null; signerName: string; signerTitle: string };
+  /** audit 1214 B2 (R3 ต่ำ · R3 กลาง 2) ▸ สถานะ VAT + อัตรา ณ วันออก — พิมพ์ซ้ำ/สร้าง PDF e-Tax ภายหลังไม่เปลี่ยนตามค่าตั้งปัจจุบัน · ใบที่ตรึงก่อนนี้ไม่มีช่อง = ใช้ค่าตั้งปัจจุบัน (เดิม) */
+  vat?: { registered: boolean; rateBp: number };
+  /** audit 1214 B2 ▸ อีเมล/เว็บไซต์ของผู้ขาย ณ วันออก */
+  contact?: { email: string | null; website: string | null };
 };
 
 export type SnapshotSettings = {
@@ -48,6 +52,11 @@ export type SnapshotSettings = {
   orgNameEn?: string | null;
   stampUrl?: string | null;
   signatureUrl?: string | null;
+  /** audit 1214 B2 ◂ */
+  vatRegistered?: boolean | null;
+  vatRateBp?: number | null;
+  email?: string | null;
+  website?: string | null;
   doc: DocSettings;
 };
 
@@ -85,6 +94,8 @@ export function sellerSnapshotOf(s: SnapshotSettings, docType: string, via: Sell
     text: textOf(s, docType),
     en: { name: s.orgNameEn?.trim() || null },
     images: { stampUrl: s.stampUrl ?? null, signatureUrl: s.signatureUrl ?? null, signerName: s.doc.print.signerName ?? "", signerTitle: s.doc.print.signerTitle ?? "" },
+    ...(typeof s.vatRegistered === "boolean" && typeof s.vatRateBp === "number" ? { vat: { registered: s.vatRegistered, rateBp: s.vatRateBp } } : {}),
+    contact: { email: s.email?.trim() || null, website: s.website?.trim() || null },
   };
 }
 

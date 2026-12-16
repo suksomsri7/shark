@@ -182,7 +182,8 @@ export default async function EventDetailPage({
                 {o.status !== "CANCELLED" && (
                   <div className="mt-2 flex flex-wrap gap-1.5">
                     {o.status === "PENDING" && (
-                      <form action={markPaidAction.bind(null, unitSlug)}>
+                      <form action={markPaidAction.bind(null, unitSlug)} className="flex items-center gap-1.5">
+                        <select name="payType" defaultValue="CASH" aria-label="ช่องทางรับเงิน" className="input h-8 w-auto py-0 text-xs" data-testid="ticket-paytype"><option value="CASH">เงินสด</option><option value="TRANSFER">โอน</option><option value="PROMPTPAY">พร้อมเพย์</option><option value="CARD">บัตร</option></select>
                         <input type="hidden" name="id" value={o.id} />
                         <input type="hidden" name="eventId" value={event.id} />
                         <SubmitButton variant="ghost" pendingText="กำลังบันทึก…">

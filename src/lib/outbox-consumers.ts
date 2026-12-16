@@ -4,7 +4,7 @@
 
 import { scheduleCoalescedDrain } from "@/lib/core/after-drain";
 import { prisma } from "@/lib/core/db";
-import { drainOutbox, type OutboxHandler } from "@/lib/core/outbox";
+import { dispatchOutboxEvents, drainOutbox, type OutboxHandler } from "@/lib/core/outbox";
 import { bridgePosSaleCommission, bridgePosSalePaid, bridgePosSaleVoided } from "@/lib/modules/pos/account-bridge";
 // 🔴 import ตรง (ไม่ผ่าน account/index) — index อยู่ในวงจร service↔inventory↔account/index อยู่แล้ว
 //    การดึง inbox เข้าไปใน index ทำให้โมดูลบัญชีโหลดไม่ขึ้นทั้งชุด (ดูคอมเมนต์ใน account/index.ts)
@@ -1225,6 +1225,8 @@ const baseConsumers: Record<string, OutboxHandler> = {
   "rental.returned": withAutomation(compose(async () => {}, crmBridge("onBusinessEvent"))),
   "school.enrolled": withAutomation(compose(async () => {}, crmBridge("onBusinessEvent"))),
   "hotel.checked_out": withAutomation(compose(async () => {}, crmBridge("onBusinessEvent"))),
+  // audit 1214 B2 (R3 ต่ำ) ▸ คืนมัดจำส่วนเกินหลังเช็กเอาต์ไม่สำเร็จ — ตรวจซ้ำจนคืนแล้ว (ล้ม = ขึ้นหน้า "รายการลงบัญชีที่ค้าง" ของบัญชี) ◂
+  "hotel.deposit.refund_due": async (evt) => (await import("@/lib/modules/hotel")).onDepositRefundDue(evt),
   "clinic.visit.done": withAutomation(compose(async () => {}, crmBridge("onBusinessEvent"))),
   "queue.served": withAutomation(compose(async () => {}, crmBridge("onBusinessEvent"))),
   // ◂ CRM C2.9
@@ -1650,6 +1652,12 @@ export const consumers: Record<string, OutboxHandler> = Object.fromEntries(
 export async function drainAll() {
   registerMemberHooks();
   return drainOutbox(consumers);
+}
+
+/** audit 1214 B2 (R3 กลาง 9) — ลองใหม่ event ที่ผู้ใช้สั่งทันที (หลังรีเซ็ตแถวแล้ว) ผ่านทางเดียวกับ drain · ไม่ระบายคิวทั้งแพลตฟอร์มในคำขอของผู้ใช้ */
+export async function dispatchOutboxNow(ids: string[]) {
+  registerMemberHooks();
+  return dispatchOutboxEvents(consumers, ids);
 }
 
 /**

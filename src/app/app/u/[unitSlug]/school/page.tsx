@@ -172,7 +172,8 @@ export default async function SchoolManagePage({
                 <span className={`text-xs font-medium ${st.cls}`}>{st.text}</span>
                 {e.status === "ENROLLED" && (
                   <>
-                    <form action={markPaidAction.bind(null, unitSlug, e.id)}>
+                    <form action={markPaidAction.bind(null, unitSlug, e.id)} className="flex items-center gap-1">
+                      <select name="payType" defaultValue="CASH" aria-label="ช่องทางรับเงิน" className="input h-8 w-auto py-0 text-xs" data-testid="school-paytype"><option value="CASH">เงินสด</option><option value="TRANSFER">โอน</option><option value="PROMPTPAY">พร้อมเพย์</option><option value="CARD">บัตร</option></select>
                       <button className="rounded-full border px-3 py-1 text-xs hover:bg-[color:var(--color-surface-2)]">รับชำระ</button>
                     </form>
                     <form action={cancelEnrollmentAction.bind(null, unitSlug, e.id)}>

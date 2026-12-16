@@ -68,6 +68,7 @@
 - `qc-acc-v2-security` S3 "ข้อเท็จจริงของตาราง" (เดิมยืนยันช่องโหว่ ช่องดู = คีย์จัดการ) → ยืนยันด้านกลับ ช่องดู = คีย์ดูเท่านั้น
 - `qc-account-api-read-master` B2-C6.1 action ของ 12 op อ่าน · `qc-account-api-keys` AK-7.6 ชุด read-only + 2 คีย์
 - `qc-account-api-t6b` T64-W5/W6: อนุมัตินักบัญชี/ถอน ใช้คีย์ที่เจ้าของออก · "OWNER ด้วยคีย์ (รุ่นเดิม) = 422" คงไว้
+- `qc-acc-v2-contact-profile` Q10.3 (โปรไฟล์ = contact.view) · `qc-acc-v2-products` PR14 (products/page = product.view · หน้าสต็อกคง manage) · `qc-acc-v2-shop-delete` D3.10 (ด่าน route ZIP เป็น accountCan + 403 แทน assertAccountCan)
 - `seed-acc-v2-qc.mts` เฉลย salesKeys · accountActionKeys
 - `docs/api/ACCOUNT-API.md` + skill endpoints.md สร้างใหม่จาก generator (OA-4.2/4.5)
 - (หลังด่านสุดท้าย) `qc-acc-v2-contact-profile` Q10.3 = contact.view · `qc-acc-v2-products` PR14 `products/page.tsx` = product.view (หน้าสต็อก/ปรับต้นทุนคง product.manage) · `qc-acc-v2-shop-delete` D3.10 ด่าน route ส่งออกเป็น `accountCan(...)`+403 (ข้อ 3) แทนรูป `assertAccountCan` — ยังตรวจคีย์ report.view + log EXPORTED เหมือนเดิม

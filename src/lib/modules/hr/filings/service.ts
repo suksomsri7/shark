@@ -258,6 +258,44 @@ async function runsIn(tx: Db, ctx: Ctx, from: Date, to: Date): Promise<RunRow[]>
     ORDER BY "payDate", "id"
     FOR SHARE`;
 }
+/**
+ * audit 1214 B2 (R4 S4-M7 · R3 กลาง 4) ▸ รอบของ ภ.ง.ด.1/1ก = **จ่ายจริงแล้ว (PAID)** จัดกลุ่มตาม **วันที่จ่ายจริง**
+ *   วันจ่ายจริง = วันที่ของใบสำคัญจ่ายเงินเดือน (AccountJournalEntry refType "hr-payroll" · คีย์ …#pay · POSTED) · ไม่มีใบจ่าย (รุ่นเก่า/ไม่ผูกสมุด) = payDate ของรอบ
+ *   เดิม: APPROVED + PAID ตาม payDate ที่วางแผน ⇒ นับรอบที่ยังไม่จ่าย และจัดผิดเดือนเมื่อจ่ายจริงคนละเดือน
+ *   กฎ: ภาษีหัก ณ ที่จ่ายต้องหัก "ทุกครั้งที่จ่าย" และนำส่งภายใน 7 วันของเดือนถัดจากเดือนที่จ่าย — `common-withholding-tax.md` §8 §15 ([V] ตามคลัง)
+ *   SSO110 ยังใช้ runsIn เดิม (รายรอบ)
+ */
+async function pndRunsIn(tx: Db, ctx: Ctx, from: Date, to: Date): Promise<RunRow[]> {
+  return tx.$queryRaw<RunRow[]>`
+    SELECT r."id", r."periodKey", COALESCE(j."date", r."payDate") AS "payDate", r."status"::text AS "status", r."engineVersion",
+           COALESCE((r."stepsJson"->>'finalized')::boolean, false) AS "finalized"
+    FROM "HrPayrollRun" r
+    LEFT JOIN LATERAL (
+      SELECT e."date" FROM "AccountJournalEntry" e
+      WHERE e."tenantId" = r."tenantId" AND e."refType" = 'hr-payroll' AND e."refId" = r."id" AND e."status"::text = 'POSTED' AND e."idempotencyKey" LIKE '%#pay'
+      ORDER BY e."createdAt" DESC LIMIT 1
+    ) j ON true
+    WHERE r."tenantId" = ${ctx.tenantId} AND r."systemId" = ${ctx.systemId}
+      AND r."status" = 'PAID'::"PayrollRunStatus"
+      AND COALESCE(j."date", r."payDate") >= ${from} AND COALESCE(j."date", r."payDate") < ${to}
+    ORDER BY 3, r."id"
+    FOR SHARE OF r`;
+}
+
+/** audit 1214 B2 ▸ ส่วนเงินเดือนของ ภ.ง.ด.1 เดือนหนึ่ง (อ่านอย่างเดียว · ไม่มีด่านผู้ใช้ — ผู้เรียกตรวจสิทธิ์ของจอตัวเอง) · ใช้บนจอบัญชีคู่กับส่วน 40(1) ที่จ่ายผ่านเอกสารรายจ่าย */
+export async function payrollPnd1Part(ctx: Ctx, period: string): Promise<{ incomeSatang: number; taxSatang: number; lineCount: number; notFinal: string[] }> {
+  const m = /^(\d{4})-(0[1-9]|1[0-2])$/.exec(period);
+  if (!m) return { incomeSatang: 0, taxSatang: 0, lineCount: 0, notFinal: [] };
+  const y = Number(m[1]);
+  const mo = Number(m[2]);
+  return runTx(ctx, async (tx) => {
+    const runs = await pndRunsIn(tx, ctx, bkkStart(y, mo - 1), bkkStart(y, mo));
+    const L = await loadItems(tx, ctx, runs);
+    const people = new Set(L.items.map((i) => i.employeeId));
+    return { incomeSatang: L.items.reduce((t, i) => t + i.incomeSatang, 0), taxSatang: L.items.reduce((t, i) => t + i.taxSatang, 0), lineCount: people.size, notFinal: L.notFinal };
+  });
+}
+
 /** รอบรุ่น 2 นับเมื่อปิดงานแล้วเท่านั้น (H3.4) */
 const counts = (r: RunRow) => r.engineVersion !== 2 || r.finalized === true;
 
@@ -400,7 +438,7 @@ async function prepare(ctx: Ctx, req: FilingRequest, after?: (tx: Db, b: Built) 
   return runTx(ctx, async (tx) => {
     const from = month === null ? bkkStart(year, 0) : bkkStart(year, month - 1);
     const to = month === null ? bkkStart(year + 1, 0) : bkkStart(year, month);
-    const runs = await runsIn(tx, ctx, from, to);
+    const runs = await pndRunsIn(tx, ctx, from, to); // audit 1214 B2 ▸ จ่ายจริงแล้ว · ตามวันจ่ายจริง ◂
     const L0 = await loadItems(tx, ctx, runs); // HR H3.4-YTD ▸ ภ.ง.ด.1ก รวมยอดยกมา (รายเดือนไม่รวม) ◂
     const L = kind === "PND1A" ? await withOpeningsInTx(tx, ctx, year, L0) : L0; // HR H3.4-YTD ◂
     const certs =

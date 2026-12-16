@@ -236,74 +236,104 @@ async function drainOnce(
   let failed = 0;
 
   for (const evt of candidates) {
-    // ── claim (lease) — atomic กัน drainer ซ้อน ──
-    // 🔴 C5.4 (L3-M3): lease นับจาก **เวลาที่ claim ใบนี้** ไม่ใช่เวลาเริ่มรอบ — รอบหนึ่งทำได้ถึง 50 ใบทีละใบ
-    //    (webhook ที่ timeout 5 วิ × หลายใบ = เกิน 60 วิได้จริง) ⇒ แบบเดิมใบท้าย ๆ ได้ lease ที่ "หมดอายุตั้งแต่เกิด"
-    //    แล้ว drainer อีกตัว (after() ของแลมบ์ดาอื่น / cron) หยิบซ้ำทันที = ฮุคยิงซ้ำ · กฎ v1 ทำงานซ้ำ
-    //    `lease` เก็บค่าที่เขียนจริงไว้ ⇒ ขาปิดงานด้านล่างเขียนได้เฉพาะเมื่อ "ยังเป็นเจ้าของ lease นี้อยู่"
-    const claimAt = new Date();
-    const lease = new Date(claimAt.getTime() + LEASE_MS);
-    const claim = await prisma.outboxEvent.updateMany({
-      where: { id: evt.id, status: "PENDING", availableAt: { lte: claimAt } },
-      data: { availableAt: lease },
-    });
-    if (claim.count === 0) continue; // คนอื่นคว้าไปแล้ว
-
-    const handler = consumers[evt.type];
-    if (!handler) {
-      // ไม่มี consumer สำหรับ type นี้ → พักไว้ (ไม่นับ fail) รอ deploy handler ใหม่
-      // 🔴 ต้อง **ส่งเสียง** ด้วย — 30 ส.ค. 2026 มี type ใหม่ที่ลืมลงทะเบียน แล้ว event
-      //    นอนค้างเงียบ ๆ อยู่หลายชั่วโมงโดยไม่มีใครรู้ (ปลายทางเห็นเป็น "ระบบไม่ทำงาน")
-      //    logOps มี throttle 60 นาที/source อยู่แล้ว จึงไม่ท่วมแม้ drain จะวนบ่อย
-      await prisma.outboxEvent.update({
-        where: { id: evt.id },
-        data: { lastError: `ไม่มี consumer สำหรับ type "${evt.type}"` },
-      });
-      try {
-        const { logOps } = await import("@/lib/core/ops");
-        await logOps("ERROR", "outbox", `ไม่มี consumer สำหรับ event "${evt.type}" — ค้างคิวจนกว่าจะลงทะเบียน`, {
-          detail: `eventId=${evt.id} tenantId=${evt.tenantId}`,
-          tenantId: evt.tenantId,
-        });
-      } catch { /* ห้ามให้การ log ทำ drain พัง */ }
-      continue;
-    }
-
-    try {
-      await handler({
-        id: evt.id,
-        tenantId: evt.tenantId,
-        type: evt.type,
-        payload: evt.payload,
-        systemId: evt.systemId,
-        unitId: evt.unitId,
-      });
-      // 🔴 C5.4 (L3-M3): ปิดงานแบบมีเงื่อนไข — แถวต้องยัง PENDING (ไม่มีใครปิดไปก่อน) · สำเร็จ = DONE ได้เสมอ
-      //    แม้ lease จะหลุดไปเป็นของ drainer อื่นแล้ว (งานเสร็จจริง · ตัวที่ถือ lease อยู่จะปิดไม่ได้เพราะไม่ใช่ PENDING แล้ว)
-      await prisma.outboxEvent.updateMany({
-        where: { id: evt.id, status: "PENDING" },
-        data: { status: "DONE", processedAt: new Date(), lastError: null },
-      });
-      processed++;
-    } catch (err) {
-      const attempts = evt.attempts + 1;
-      const backoffMin = Math.pow(2, attempts); // 2,4,8,16,32 นาที
-      const dead = attempts >= MAX_ATTEMPTS;
-      // 🔴 C5.4 (L3-M3): ขาล้มเขียนได้เฉพาะเมื่อ **ยังถือ lease ของตัวเองอยู่** (status PENDING + availableAt = lease ที่เขียนไว้)
-      //    เดิมเขียนทับไม่มีเงื่อนไข ⇒ ตัวซ้ำที่ล้มหลังอีกตัวทำสำเร็จแล้ว พลิก DONE กลับเป็น PENDING (attempts+1) = รอบที่สาม
-      //    lease หลุดไปแล้ว = คนอื่นรับช่วงไปแล้ว ⇒ ความล้มของรอบนี้ไม่มีสิทธิ์ตัดสินสถานะของแถว (นับ failed ในสถิติของรอบเท่านั้น)
-      await prisma.outboxEvent.updateMany({
-        where: { id: evt.id, status: "PENDING", availableAt: lease },
-        data: {
-          attempts,
-          status: dead ? "FAILED" : "PENDING",
-          lastError: err instanceof Error ? err.message.slice(0, 500) : String(err),
-          availableAt: new Date(Date.now() + backoffMin * 60_000),
-        },
-      });
-      failed++;
-    }
+    const r = await processOne(consumers, evt);
+    if (r === "DONE") processed++;
+    else if (r === "FAILED") failed++;
   }
 
   return { processed, failed, picked: candidates.length };
+}
+
+type OutboxRow = { id: string; tenantId: string; type: string; payload: unknown; systemId: string | null; unitId: string | null; attempts: number };
+type ProcessResult = "DONE" | "FAILED" | "SKIPPED" | "NO_CONSUMER";
+
+/** ประมวลผล event หนึ่งใบ (claim lease → handler → DONE / backoff / FAILED) — ตัวเดียวกับที่ drain ใช้ (audit 1214 B2: ใช้ซ้ำโดย dispatchOutboxEvents) */
+async function processOne(consumers: Record<string, OutboxHandler>, evt: OutboxRow): Promise<ProcessResult> {
+  // ── claim (lease) — atomic กัน drainer ซ้อน ──
+  // 🔴 C5.4 (L3-M3): lease นับจาก **เวลาที่ claim ใบนี้** ไม่ใช่เวลาเริ่มรอบ — รอบหนึ่งทำได้ถึง 50 ใบทีละใบ
+  //    (webhook ที่ timeout 5 วิ × หลายใบ = เกิน 60 วิได้จริง) ⇒ แบบเดิมใบท้าย ๆ ได้ lease ที่ "หมดอายุตั้งแต่เกิด"
+  //    แล้ว drainer อีกตัว (after() ของแลมบ์ดาอื่น / cron) หยิบซ้ำทันที = ฮุคยิงซ้ำ · กฎ v1 ทำงานซ้ำ
+  //    `lease` เก็บค่าที่เขียนจริงไว้ ⇒ ขาปิดงานด้านล่างเขียนได้เฉพาะเมื่อ "ยังเป็นเจ้าของ lease นี้อยู่"
+  const claimAt = new Date();
+  const lease = new Date(claimAt.getTime() + LEASE_MS);
+  const claim = await prisma.outboxEvent.updateMany({
+    where: { id: evt.id, status: "PENDING", availableAt: { lte: claimAt } },
+    data: { availableAt: lease },
+  });
+  if (claim.count === 0) return "SKIPPED"; // คนอื่นคว้าไปแล้ว
+
+  const handler = consumers[evt.type];
+  if (!handler) {
+    // ไม่มี consumer สำหรับ type นี้ → พักไว้ (ไม่นับ fail) รอ deploy handler ใหม่
+    // 🔴 ต้อง **ส่งเสียง** ด้วย — 30 ส.ค. 2026 มี type ใหม่ที่ลืมลงทะเบียน แล้ว event
+    //    นอนค้างเงียบ ๆ อยู่หลายชั่วโมงโดยไม่มีใครรู้ (ปลายทางเห็นเป็น "ระบบไม่ทำงาน")
+    //    logOps มี throttle 60 นาที/source อยู่แล้ว จึงไม่ท่วมแม้ drain จะวนบ่อย
+    await prisma.outboxEvent.update({
+      where: { id: evt.id },
+      data: { lastError: `ไม่มี consumer สำหรับ type "${evt.type}"` },
+    });
+    try {
+      const { logOps } = await import("@/lib/core/ops");
+      await logOps("ERROR", "outbox", `ไม่มี consumer สำหรับ event "${evt.type}" — ค้างคิวจนกว่าจะลงทะเบียน`, {
+        detail: `eventId=${evt.id} tenantId=${evt.tenantId}`,
+        tenantId: evt.tenantId,
+      });
+    } catch { /* ห้ามให้การ log ทำ drain พัง */ }
+    return "NO_CONSUMER";
+  }
+
+  try {
+    await handler({
+      id: evt.id,
+      tenantId: evt.tenantId,
+      type: evt.type,
+      payload: evt.payload,
+      systemId: evt.systemId,
+      unitId: evt.unitId,
+    });
+    // 🔴 C5.4 (L3-M3): ปิดงานแบบมีเงื่อนไข — แถวต้องยัง PENDING (ไม่มีใครปิดไปก่อน) · สำเร็จ = DONE ได้เสมอ
+    //    แม้ lease จะหลุดไปเป็นของ drainer อื่นแล้ว (งานเสร็จจริง · ตัวที่ถือ lease อยู่จะปิดไม่ได้เพราะไม่ใช่ PENDING แล้ว)
+    await prisma.outboxEvent.updateMany({
+      where: { id: evt.id, status: "PENDING" },
+      data: { status: "DONE", processedAt: new Date(), lastError: null },
+    });
+    return "DONE";
+  } catch (err) {
+    const attempts = evt.attempts + 1;
+    const backoffMin = Math.pow(2, attempts); // 2,4,8,16,32 นาที
+    const dead = attempts >= MAX_ATTEMPTS;
+    // 🔴 C5.4 (L3-M3): ขาล้มเขียนได้เฉพาะเมื่อ **ยังถือ lease ของตัวเองอยู่** (status PENDING + availableAt = lease ที่เขียนไว้)
+    //    เดิมเขียนทับไม่มีเงื่อนไข ⇒ ตัวซ้ำที่ล้มหลังอีกตัวทำสำเร็จแล้ว พลิก DONE กลับเป็น PENDING (attempts+1) = รอบที่สาม
+    //    lease หลุดไปแล้ว = คนอื่นรับช่วงไปแล้ว ⇒ ความล้มของรอบนี้ไม่มีสิทธิ์ตัดสินสถานะของแถว (นับ failed ในสถิติของรอบเท่านั้น)
+    await prisma.outboxEvent.updateMany({
+      where: { id: evt.id, status: "PENDING", availableAt: lease },
+      data: {
+        attempts,
+        status: dead ? "FAILED" : "PENDING",
+        lastError: err instanceof Error ? err.message.slice(0, 500) : String(err),
+        availableAt: new Date(Date.now() + backoffMin * 60_000),
+      },
+    });
+    return "FAILED";
+  }
+}
+
+/**
+ * audit 1214 B2 (R3 กลาง 9) — ประมวลผล event ที่ระบุ id **ทันที** (ไม่รอคิวทั้งแพลตฟอร์ม) ผ่านทางเดียวกับ drain ทุกประการ:
+ * claim ด้วย lease (คนอื่นถืออยู่ = ข้าม) · สำเร็จ = DONE · ล้ม = attempts++/backoff/FAILED
+ * ⇒ ปลอดภัยเมื่อเรียกซ้อนกับ drain/การลองใหม่อีกครั้ง · ความถูกต้องเรื่อง "ไม่ลงซ้ำ" ยังพึ่งด่าน idempotent ของ handler (ชั้นที่สองของไฟล์นี้)
+ * ใช้หลังผู้ใช้กด "ลองใหม่" (แถวถูกรีเซ็ตเป็น PENDING attempts 0 แล้ว) · id ที่ไม่ PENDING/ยังไม่ถึงเวลา = ไม่ทำอะไร
+ */
+export async function dispatchOutboxEvents(
+  consumers: Record<string, OutboxHandler>,
+  ids: string[],
+): Promise<Record<string, ProcessResult>> {
+  const out: Record<string, ProcessResult> = {};
+  if (ids.length === 0) return out;
+  const rows = await prisma.outboxEvent.findMany({ where: { id: { in: ids }, status: "PENDING", availableAt: { lte: new Date() } }, orderBy: [{ createdAt: "asc" }, { id: "asc" }] });
+  for (const id of ids) out[id] = "SKIPPED";
+  await outsideLegalAck(async () => {
+    for (const evt of rows) out[evt.id] = await processOne(consumers, evt);
+  });
+  return out;
 }

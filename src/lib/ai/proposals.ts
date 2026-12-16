@@ -204,6 +204,8 @@ type PointAdjustPayload = {
   customerName?: string;
 };
 type TicketMarkPaidPayload = {
+  /** audit 1214 B2 (R3 กลาง 11) ▸ ช่องทางรับเงิน · ไม่มี = เงินสด (ข้อเสนอเก่า) ◂ */
+  payType?: "CASH" | "TRANSFER" | "PROMPTPAY" | "CARD";
   orderNo?: string;
   eventName?: string;
   buyerName?: string;
@@ -1518,7 +1520,7 @@ async function dispatch(
     }
     const order = rows[0];
     // markPaid: PENDING→PAID + post เส้นเงินถ้าผูก POS (idempotent — PAID แล้วไม่ post ซ้ำ)
-    await ticketSvc.markPaid({ tenantId, unitId: order.unitId }, order.id);
+    await ticketSvc.markPaid({ tenantId, unitId: order.unitId }, order.id, p.payType ? { payType: p.payType } : {});
     const baht = (order.totalSatang / 100).toLocaleString("th-TH");
     return `รับชำระออเดอร์ตั๋ว ${order.orderNo} (${order.event.name}) ${baht} บาท เรียบร้อยแล้ว`;
   }

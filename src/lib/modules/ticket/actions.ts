@@ -153,12 +153,18 @@ export async function createOrderAction(unitSlug: string, formData: FormData) {
   return res;
 }
 
+const PAY_TYPES = ["CASH", "TRANSFER", "PROMPTPAY", "CARD"] as const;
+/** audit 1214 B2 (R3 กลาง 11) ▸ ช่องทางรับเงินจากฟอร์ม (ไม่ส่ง = เงินสด เดิม · ค่าแปลก = ปฏิเสธที่ service) ◂ */
+const payTypeOf = (fd?: FormData | null) => {
+  const v = fd ? String(fd.get("payType") ?? "") : "";
+  return v === "" ? undefined : ((PAY_TYPES as readonly string[]).includes(v) ? (v as (typeof PAY_TYPES)[number]) : undefined);
+};
 export async function markPaidAction(unitSlug: string, formData: FormData) {
   const ctx = await ctxOf(unitSlug, "ticket.order.markPaid");
   const id = String(formData.get("id") ?? "");
   const eventId = String(formData.get("eventId") ?? "");
   if (!id) return;
-  await ticket.markPaid(ctx, id);
+  await ticket.markPaid(ctx, id, { payType: payTypeOf(formData) });
   revalidatePath(`/app/u/${unitSlug}/ticket/event/${eventId}`);
 }
 

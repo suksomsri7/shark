@@ -2612,6 +2612,48 @@ async function shiftPartialRoomCharge(ctx: GlCtx, input: RoomChargePostingInput,
   });
   return { posted: true, changed: 1 };
 }
+// audit 1214 B2 (R4 S4-M5) ▸ แบบใหม่: บิลร้านที่ลงห้อง **คงใบกำกับอย่างย่อ + รายได้ + ภาษีขายไว้ที่บิลร้าน** (จุดความรับผิดเกิดเมื่อแขกรับสินค้า/ใช้บริการ
+//   ที่ร้าน — CVI §4 ม.78/1(1)(ข) · §13 ม.78(1) · ม.86 "ออกใบกำกับในทันทีที่ความรับผิดเกิด") · บิลเช็กเอาต์ส่งบรรทัด POS_CHARGE เป็น ON_BEHALF
+//   (ไม่อยู่ในใบกำกับ/ฐานภาษีของบิลโรงแรม · Cr COLLECTED_ON_BEHALF) ⇒ ที่นี่ = JV โอน Dr COLLECTED_ON_BEHALF / Cr ลูกหนี้ของบิลร้าน (ยอดลงห้อง)
+//   ไม่ใช่การกลับรายได้/ภาษีขายด้วย JV อีกต่อไป (ลดภาษีขายต้องมีใบลดหนี้ — CVI §16 · และเหตุ "ออกบิลซ้ำที่อื่น" ไม่อยู่ในประกาศ ฉ.82 — §7)
+//   ข้อมูลเดิม: บิลที่ถูกกลับแบบเก่าแล้ว (มีตัวกลับรายการ/ JV #RCADJ# ที่ยังมีผล) = ใช้ทางเดิมต่อทั้งการกลับซ้ำ (ไม่ทำอะไร) และการคืนสภาพ ◂
+const RC_XFER = "#RCXFER#";
+async function shiftRoomChargeTransfer(ctx: GlCtx, input: RoomChargePostingInput, want: "REVERSED" | "RESTORED", memo: string): Promise<{ posted: boolean; changed: number }> {
+  const db = crmTenantDb({ tenantId: ctx.tenantId, systemId: ctx.systemId });
+  const keyBase = `PosSale#${input.saleId}${RC_XFER}`;
+  const xs = await db.accountJournalEntry.findMany({ where: { refType: "PosSale", refId: input.saleId, idempotencyKey: { startsWith: keyBase } }, select: { id: true, status: true } });
+  const live = xs.filter((a) => String(a.status) === "POSTED");
+  const gl = await import("./gl");
+  if (want === "RESTORED") {
+    let changed = 0;
+    for (const a of live) {
+      const r = await gl.reverseEntry(ctx, a.id, memo);
+      if (!("skipped" in r)) changed++;
+    }
+    return { posted: true, changed };
+  }
+  if (live.length) return { posted: true, changed: 0 };
+  const orig = await db.accountJournalEntry.findFirst({
+    where: { refType: "PosSale", refId: input.saleId, status: "POSTED", reversalOfId: null, idempotencyKey: `PosSale#${input.saleId}#PAID` },
+    include: { lines: { include: { account: { select: { code: true } } } } },
+  });
+  if (!orig) return { posted: false, changed: 0 };
+  const arAll = orig.lines.filter((l) => l.debit > 0 && l.account.code === "1100");
+  const rc = input.roomChargeSatang ?? arAll.reduce((t, l) => t + l.debit, 0);
+  const ar = arAll.find((l) => l.debit >= rc);
+  if (!ar || !(rc > 0)) throw new Error("ไม่พบขาลูกหนี้ของบิลร้านที่ลงห้อง — โอนยอดลงห้องไปบิลเช็กเอาต์ไม่ได้");
+  await gl.postManualJV(ctx, {
+    date: new Date(),
+    memo: `โอนลูกหนี้บิลร้านที่ลงห้องไปบิลเช็กเอาต์ (ใบกำกับของบิลร้านคงเดิม): ${memo}`.slice(0, 250),
+    book: orig.book,
+    lines: [
+      { accountId: await resolveMapping(ctx, "COLLECTED_ON_BEHALF"), debit: rc, credit: 0 },
+      { accountId: ar.accountId, debit: 0, credit: rc, ...(ar.contactId ? { contactId: ar.contactId } : {}) },
+    ],
+    ref: { refType: "PosSale", refId: input.saleId, event: `${RC_XFER.slice(1)}${xs.length + 1}` },
+  });
+  return { posted: true, changed: 1 };
+}
 async function shiftRoomChargePosting(input: RoomChargePostingInput, want: "REVERSED" | "RESTORED"): Promise<{ posted: boolean; changed: number }> {
   const link = await findAccountLinkForPos(input.tenantId, input.posSystemId);
   if (!link) return { posted: false, changed: 0 };
@@ -2619,6 +2661,17 @@ async function shiftRoomChargePosting(input: RoomChargePostingInput, want: "REVE
   const chain = await roomChargeChain(ctx, input.saleId);
   if (!chain.length) return { posted: false, changed: 0 };
   const memo = `${input.reason}${input.settleSaleId ? ` (บิลเช็กเอาต์ ${input.settleSaleId})` : ""}`.slice(0, 200);
+  // audit 1214 B2 ▸ แบบเก่ามีผลอยู่ (กลับทั้งใบ = ใบความลึกคี่ยังมีผล · หรือ JV ปรับ #RCADJ# ยังมีผล) ⇒ ทางเดิม · ไม่งั้น = แบบโอน ◂
+  const legacyLive = chain.some((e) => e.status === "POSTED" && e.depth % 2 === 1) || (await crmTenantDb({ tenantId: ctx.tenantId, systemId: ctx.systemId }).accountJournalEntry.count({ where: { refType: "PosSale", refId: input.saleId, status: "POSTED", idempotencyKey: { startsWith: `PosSale#${input.saleId}${RC_ADJ}` } } })) > 0;
+  if (want === "REVERSED" && legacyLive) return { posted: true, changed: 0 }; // กลับแบบเก่าไว้แล้ว — ไม่ซ้อนแบบใหม่
+  if (want === "RESTORED" && !legacyLive) return shiftRoomChargeTransfer(ctx, input, want, memo);
+  if (want === "REVERSED") {
+    // บิลเช็กเอาต์ที่ออกก่อนการแก้ (บรรทัด POS_CHARGE เป็น STANDARD = รายได้+ภาษีขายซ้ำที่บิลโรงแรม) ⇒ ยังต้องกลับแบบเก่า (กันรายได้ซ้ำ)
+    const settleOnBehalf = input.settleSaleId
+      ? Number((await crmTenantDb({ tenantId: ctx.tenantId }).$queryRaw<{ n: bigint }[]>`SELECT count(*)::bigint AS n FROM "PosSaleLine" WHERE "tenantId" = ${ctx.tenantId} AND "saleId" = ${input.settleSaleId} AND "vatTreatment" = 'ON_BEHALF'`)[0]?.n ?? 0) > 0
+      : true;
+    if (settleOnBehalf) return shiftRoomChargeTransfer(ctx, input, want, memo);
+  }
   if (input.roomChargeSatang !== undefined && input.grossSatang !== undefined && input.roomChargeSatang < input.grossSatang) return shiftPartialRoomCharge(ctx, input, want, memo);
   // ใบที่ยังมีผล (POSTED) — ความลึกคู่ = ผลแบบต้นฉบับ · คี่ = ผลแบบกลับรายการ
   const live = chain.filter((e) => e.status === "POSTED");
@@ -2640,3 +2693,7 @@ export async function restoreRoomChargePosting(input: RoomChargePostingInput): P
   return shiftRoomChargePosting(input, "RESTORED");
 }
 // ◂ SVC H.5
+// audit 1214 B2 (R4 S4-M7) ▸ ภ.ง.ด.1 สองส่วน — จอแบบยื่นของ HR อ่านส่วน 40(1) ที่จ่ายผ่านเอกสารของสมุดที่เชื่อม (import แบบ lazy: wht ลาก service) ◂
+export async function pnd1DocumentPartForHr(tenantId: string, hrSystemId: string, period: string) {
+  return (await import("./wht")).pnd1DocumentPartForHr(tenantId, hrSystemId, period);
+}

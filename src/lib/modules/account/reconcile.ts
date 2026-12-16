@@ -747,13 +747,14 @@ export async function unmatch(ctx: ReconcileCtx, input: { lineId: string; userId
 
   await tenantDb(ctx).$transaction(async (tx) => {
     if (line.matchedLineId) {
+      // audit 1214 B2 (R3 ต่ำ) ▸ ปลดเฉพาะเมื่อบรรทัดบัญชีถูกกระทบกับ "แถวนี้" จริง — เดิมล้าง reconciledAt ไม่ดูเจ้าของ (บรรทัดที่ย้ายไปกระทบแถวอื่นแล้วถูกปลดผิด) ◂
       await tx.accountJournalLine.updateMany({
-        where: { id: line.matchedLineId, tenantId: ctx.tenantId, systemId: ctx.systemId },
+        where: { id: line.matchedLineId, tenantId: ctx.tenantId, systemId: ctx.systemId, reconciledStatementLineId: line.id },
         data: { reconciledAt: null, reconciledStatementLineId: null },
       });
     }
     await tx.accountBankStatementLine.updateMany({
-      where: { id: line.id, tenantId: ctx.tenantId, systemId: ctx.systemId },
+      where: { id: line.id, tenantId: ctx.tenantId, systemId: ctx.systemId, status: "MATCHED" },
       data: { status: "UNMATCHED", matchedLineId: null, matchedEntryId: null, matchedAt: null, matchedById: null },
     });
   });
