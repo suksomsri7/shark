@@ -130,7 +130,7 @@ try {
     const readZip = (buf: Buffer) => Object.fromEntries((ZIP.readZipStore(buf) as Any[]).map((f) => [f.name, f.data.toString("utf8")]));
     const z = readZip((await BX.buildBooksArchive(ctx, { includeAttachments: false })).zip);
     const csv = z["สมุดรายวัน.csv"] ?? "";
-    chk("M1.8", "ZIP สมุด: JV รุ่น 1 บรรทัดเดียว (ไม่มี 'เงินเดือนสุทธิ (จ่ายผ่านธนาคาร)')", csv.split("\r\n").filter((l) => l.includes(legRow.docNo)).length === 1 && !Object.values(z).some((t) => (t as string).includes("ภาษีหัก ณ ที่จ่ายค้างนำส่ง (ภงด.1)")), { lines: csv.split("\r\n").filter((l) => l.includes(legRow.docNo)).length });
+    chk("M1.8", "ZIP สมุด: JV รุ่น 1 บรรทัดเดียว (ไม่มี 'เงินเดือนสุทธิ (จ่ายผ่านธนาคาร)')", csv.split("\r\n").filter((l: string) => l.includes(legRow.docNo)).length === 1 && !Object.values(z).some((t) => (t as string).includes("ภาษีหัก ณ ที่จ่ายค้างนำส่ง (ภงด.1)")), { lines: csv.split("\r\n").filter((l: string) => l.includes(legRow.docNo)).length });
     const pk = readZip((await AC.buildClosingPack(ctx, "2026-09")).zip);
     chk("M1.9", "ชุดปิดบัญชี: ไม่มีรายละเอียดบรรทัดเงินเดือนของ JV รุ่น 1", Object.values(pk).some((t) => (t as string).includes(LABEL)) && !Object.values(pk).some((t) => (t as string).includes("ภาษีหัก ณ ที่จ่ายค้างนำส่ง (ภงด.1)")), Object.keys(pk));
     const kJ = await mkKey("journal", ["account.journal.view"]);
