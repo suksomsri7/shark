@@ -42,3 +42,11 @@
 ## พบเพิ่ม (ไม่ได้ไล่)
 - 50 ทวิ รายปีของ HR ยังนับรอบ APPROVED ตาม payDate (`runsIn` ที่ `issueTaxCertificate`) — ควรใช้ `pndRunsIn` เดียวกัน (เลน HR ตัดสิน)
 - ไฟล์ยื่น ภ.ง.ด.1 ของ HR มีเฉพาะรายการเงินเดือน — รายการ 40(1) ผ่านเอกสารต้องเพิ่มเอง (หน้าจอบอกแล้ว)
+
+## ด่านสุดท้าย (HEAD bd305914d · `/tmp/shark-acc-qc/audit1214/b2/gates.txt` · `gate/SUMMARY.txt` · `gate/logs/` · `logs/tc-final.log` `logs/build-final.log`)
+- typecheck ไม่ใช้แคช rc=0 (13:24Z) · `next build --webpack` rc=0 (13:39Z) · 3217 restart (/login 200) · reseed rc=0
+- ชุดบัญชีเต็ม (qc-acc-v2-* · qc-account-* · qc-ai-* + visual) — ไม่เขียว: attachments · mobile J3 · schema (ฐานเดิม) · qc-acc-v2-guard (หน้าใหม่ไม่อยู่ในทะเบียนสิทธิ์ของ route → เพิ่มใน `guard.ts` แล้ว รันซ้ำ) · qc-account-api-docs F2.4 + qc-account-api-openapi OA-4.5 (`documents.public-link.revoke` ของ S2-A ไม่อยู่ใน endpoints.md ที่สร้างไว้ — มีมาก่อน B2 · เลน S2-A/A2) · visual t4b/t5b/t7a/t7b รอบแรก rc=2 → รอบ vis หลัง KEEP ผ่านหมด · qc-ai-actions/analyst/growth (ของ main)
+- KEEP 9 ชุดเขียว · b2 30/30 · s2b 39/39 · period-assets 129 · month-close 20 · policy 150
+- โมดูลอื่น: hotel-money 5/5 · hotel-refund 15/15 · hotel-public 15/15 · inventory-account 23/23 · ticket-money 6/6 · ticket-cancel 10/10 · clinic 8/8 · clinic-refund 13/13 · school 7/7 · school-refund 11/11 · สมาชิก m2.6 23/25 (S1.1 S7.2 ฐานเดิม · S4.2 ที่แก้ผ่าน) · m2.7 22/23 · m2.8 22/31 · m2.10 19/20 (ฐานเดิมทั้งหมด)
+- ภาพหน้าจอ `/tmp/shark-acc-qc/audit1214/b2/shots/` (postings-m/d · month-close-m/d · ไม่มีเลื่อนแนวนอน · ไม่มี pageerror)
+- ต้องรันในเลนอื่น (ฐาน QC4/qc-svc): `qc-svc-h.5` (คาดว่า GL-1/GL-2/GL-3 ต้องปรับตามหัวข้อโรงแรม) · `qc-hr-h3.6*` · `qc-pos-p2.9` · `qc-hf-tx` · `qc-pos-p1.12`

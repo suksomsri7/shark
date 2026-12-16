@@ -225,6 +225,7 @@ export const ACCOUNT_PAGE_PERMISSIONS: Record<string, string> = {
   "reports/revenue-novat/page.tsx": "account.report.view", // ACC T1.9 — รายได้ที่ไม่มี VAT (loadReport)
   "reports/audit-trail/page.tsx": "account.report.view", // ACC T4.4 — รายงานการแก้ไขของบัญชี (loadReport)
   "reports/pos-link/page.tsx": "account.report.view", // ACC T4.7 — POS กับสมุดบัญชี (loadReport · ปุ่มลงบัญชีตรวจ journal.adjust ที่ action)
+  "reports/postings/page.tsx": "account.report.view", // audit 1214 B2 — รายการลงบัญชีจากระบบอื่นที่ค้าง (loadReport · ปุ่มลองใหม่ตรวจ journal.adjust ที่ action — คีย์เดียวกับหน้า POS)
   "reports/dorm-deposits/page.tsx": "account.report.view", // ACC T4.8 — ตรวจเงินประกันหอพัก (loadReport)
   "reports/points-outstanding/page.tsx": "account.report.view", // ACC T4.8 — แต้มคงค้าง ณ วันสิ้นงวด (loadReport)
   "reports/equity/page.tsx": "account.report.view", // ACC T5.8 — งบแสดงการเปลี่ยนแปลงส่วนของเจ้าของ (loadReportWithPolicy)
