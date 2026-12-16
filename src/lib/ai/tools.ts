@@ -45,6 +45,7 @@ import { contactWhere, crmApi } from "@/lib/modules/crm";
 import { visibleCustomerIds } from "@/lib/modules/member/service";
 import { toMemberActor } from "@/lib/modules/member/access";
 import { listPending as approvalListPending } from "@/lib/modules/approval/service";
+import { accountCanMember } from "@/lib/modules/account"; // audit 1214 RV2 (A2 พบเพิ่ม) ▸ financial_summary ดูรายจ่ายตามสิทธิ์ฝั่งจ่าย ◂
 import { entityLabel as approvalEntityLabel } from "@/lib/modules/approval/labels"; // HR LEAVE-3 ▸ W10: ป้ายชนิดคำขอแบบหน้าอนุมัติ ◂
 import { actorBranches, membershipCan } from "./tool-access";
 import { levelVerdict, moduleOff, skippedSectionNote, type AccessMap } from "./secretary/access-rules";
@@ -2051,6 +2052,9 @@ const financialSummary: AiTool = {
     const viewer = aiActorMembership(ctx.actor);
     const allUnits = viewer?.role === "OWNER" || (Array.isArray(viewer?.unitAccess) && viewer.unitAccess.includes("*"));
     const units = allUnits ? null : Array.isArray(viewer?.unitAccess) ? viewer.unitAccess.filter((u): u is string => typeof u === "string") : [];
+    // audit 1214 RV2 (A2 พบเพิ่ม) ▸ รายจ่าย = เอกสารฝั่งจ่ายของทั้งร้าน (ไม่มีสาขาของ POS ผูกกับเอกสารซื้อ/ค่าใช้จ่าย) ⇒
+    //   ตอบเฉพาะผู้ที่ดูฝั่งรายจ่ายได้ (account.expense.view) และเข้าถึงทุกสาขา · ไม่งั้นข้ามรายจ่าย (และกำไรที่เผยรายจ่าย) พร้อมบอกเหตุ ◂
+    const expOk = !!viewer && units === null && accountCanMember(viewer, "account.expense.view");
     const [revAgg, expAgg] = await Promise.all([
       posOff
         ? Promise.resolve(null)
@@ -2058,16 +2062,27 @@ const financialSummary: AiTool = {
             where: { tenantId: ctx.tenantId, status: "PAID", docType: "SALE", createdAt: { gte: start }, ...(units ? { unitId: { in: units } } : {}) },
             _sum: { grandTotalSatang: true },
           }),
-      prisma.accountDocument.aggregate({
-        where: {
-          tenantId: ctx.tenantId,
-          docType: { in: ["EXPENSE", "PURCHASE"] },
-          status: { notIn: ["VOIDED", "CANCELLED", "DRAFT"] }, // audit 1214 S2-A (R3 กลาง 15) ▸ ร่างยังไม่ใช่รายจ่าย ◂
-          issueDate: { gte: start },
-        },
-        _sum: { grandTotal: true },
-      }),
+      expOk
+        ? prisma.accountDocument.aggregate({
+            where: {
+              tenantId: ctx.tenantId,
+              docType: { in: ["EXPENSE", "PURCHASE"] },
+              status: { notIn: ["VOIDED", "CANCELLED", "DRAFT"] }, // audit 1214 S2-A (R3 กลาง 15) ▸ ร่างยังไม่ใช่รายจ่าย ◂
+              issueDate: { gte: start },
+            },
+            _sum: { grandTotal: true },
+          })
+        : Promise.resolve(null),
     ]);
+    if (!expAgg) {
+      const revenueOnly = revAgg ? Math.round(revAgg._sum.grandTotalSatang ?? 0) / 100 : null;
+      return JSON.stringify({
+        เดือน: dayKeyBangkok(start).slice(0, 7),
+        ...(revenueOnly === null ? {} : { รายได้บาท: revenueOnly }),
+        ข้าม: [...(revAgg ? [] : [skippedSectionNote("pos")]), "รายจ่าย (ต้องมีสิทธิ์ดูเอกสารฝั่งรายจ่ายและเข้าถึงทุกสาขา — รายจ่ายเป็นยอดของทั้งร้าน)"],
+        หมายเหตุ: "ไม่ได้ดูรายจ่าย จึงสรุปกำไรไม่ได้ · ตัวเลขเป็นประมาณการ ไม่ใช่งบการเงินทางบัญชี",
+      });
+    }
     const expense = Math.round(expAgg._sum.grandTotal ?? 0) / 100;
     if (!revAgg) {
       return JSON.stringify({

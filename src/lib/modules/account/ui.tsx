@@ -579,24 +579,34 @@ export async function AccountContent({
         </details>
       </div>
 
-      {/* ── ขายอะไรดีสุด / ขายใครได้มากที่สุด / รายได้อะไรมากที่สุด (§4 ข้อ 8) ── */}
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
-        <TopListCard testId="top-products" title="ขายอะไรดีสุด" empty="ยังไม่มีข้อมูลการขาย">
-          {home.snapshot.topProducts.map((p) => (
-            <TopRow key={p.productId ?? p.name} name={p.name} sub={`${p.qty} หน่วย`} amount={p.amount} max={home.snapshot.topProducts[0]?.amount ?? 1} />
-          ))}
-        </TopListCard>
-        <TopListCard testId="top-customers" title="ขายใครได้มากที่สุด" empty="ยังไม่มีข้อมูลลูกค้า">
-          {home.snapshot.topCustomers.map((c) => (
-            <TopRow key={c.contactId ?? c.name} name={c.name} sub={`${c.docCount} ใบ`} amount={c.amount} max={home.snapshot.topCustomers[0]?.amount ?? 1} />
-          ))}
-        </TopListCard>
-        <TopListCard testId="top-income" title="รายได้อะไรมากที่สุด" empty="ยังไม่มีข้อมูลรายได้">
-          {home.topIncomeCategories.rows.map((r) => (
-            <TopRow key={r.accountCode || r.name} name={r.name} amount={r.amount} max={home.topIncomeCategories.rows[0]?.amount ?? 1} />
-          ))}
-        </TopListCard>
-      </div>
+      {/* ── ขายอะไรดีสุด / ขายใครได้มากที่สุด / รายได้อะไรมากที่สุด (§4 ข้อ 8) ──
+           audit 1214 RV2 (SF8) ▸ ยอดขายรายสินค้า/รายลูกค้า = ข้อมูลฝั่งรายรับ (ต้องดูฝั่งรายรับได้) · รายได้ตามหมวดจากสมุด = สิทธิ์รายงาน (เท่ากราฟรายได้)
+           เดิมแสดงทุกคน ⇒ ผู้ดูฝั่งรายจ่ายอย่างเดียวเห็นตัวเลขรายรับ ◂ */}
+      {(seeRev || visible.pnl) && (
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-3" data-testid="dash-top-lists">
+          {seeRev && (
+            <TopListCard testId="top-products" title="ขายอะไรดีสุด" empty="ยังไม่มีข้อมูลการขาย">
+              {home.snapshot.topProducts.map((p) => (
+                <TopRow key={p.productId ?? p.name} name={p.name} sub={`${p.qty} หน่วย`} amount={p.amount} max={home.snapshot.topProducts[0]?.amount ?? 1} />
+              ))}
+            </TopListCard>
+          )}
+          {seeRev && (
+            <TopListCard testId="top-customers" title="ขายใครได้มากที่สุด" empty="ยังไม่มีข้อมูลลูกค้า">
+              {home.snapshot.topCustomers.map((c) => (
+                <TopRow key={c.contactId ?? c.name} name={c.name} sub={`${c.docCount} ใบ`} amount={c.amount} max={home.snapshot.topCustomers[0]?.amount ?? 1} />
+              ))}
+            </TopListCard>
+          )}
+          {visible.pnl && (
+            <TopListCard testId="top-income" title="รายได้อะไรมากที่สุด" empty="ยังไม่มีข้อมูลรายได้">
+              {home.topIncomeCategories.rows.map((r) => (
+                <TopRow key={r.accountCode || r.name} name={r.name} amount={r.amount} max={home.topIncomeCategories.rows[0]?.amount ?? 1} />
+              ))}
+            </TopListCard>
+          )}
+        </div>
+      )}
 
       {/* ── บัญชีเงินที่ติดตาม + บัญชีที่ติดตาม (§4 ข้อ 9) ── */}
       <details open data-dash-collapsible="1" className="group card flex flex-col gap-0 p-0" data-testid="dash-block-pinned-finance">

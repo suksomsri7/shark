@@ -77,15 +77,19 @@ export async function resolveLinks(who: Who, refs: LinkRef[]): Promise<Map<strin
   const docIds = ids("ACCOUNT_DOC");
   if (docIds.length) {
     try {
-      if (membershipCan(who.membership, { module: "account", action: "account.doc.view" }, who.userId)) {
-        // audit 1214 UR8 ▸ ลิงก์เอกสารจากตัวสร้างกลางของบัญชี (facade · dynamic import) — เดิมต่อ /docs/<type> เอง ⇒ ฝั่งจ่าย/50 ทวิ = 404 ◂
-        const { accountDocHrefFor } = await import("@/lib/modules/account");
+      // audit 1214 RV2 (SF9) ▸ ตามฝั่งของเอกสาร: ฝั่งรายรับ = account.doc.view · ฝั่งรายจ่าย (รวม 50 ทวิ ทิศ IN) = account.expense.view
+      //   (เดิมถามแค่ doc.view ⇒ ผู้ดูฝั่งรายรับเห็นชื่อผู้ขาย/ยอดค้างจ่ายในลิงก์ปฏิทิน/เลขา · ผู้ดูฝั่งจ่ายอย่างเดียวไม่ได้ลิงก์เลย) ◂
+      const seeRev = membershipCan(who.membership, { module: "account", action: "account.doc.view" }, who.userId);
+      const seeExp = membershipCan(who.membership, { module: "account", action: "account.expense.view" }, who.userId);
+      const { accountDocHrefFor, isExpenseSideDoc } = await import("@/lib/modules/account");
+      if (seeRev || seeExp) {
         for (const systemId of await systemsOf(tenantId, "ACCOUNT")) {
           const rows = await tenantDb({ tenantId, systemId }).accountDocument.findMany({
             where: { tenantId, systemId, id: { in: docIds } },
-            select: { id: true, docType: true, docNo: true, grandTotal: true, paidTotal: true, dueDate: true, contactSnapshot: true, contact: { select: { name: true } } },
+            select: { id: true, docType: true, direction: true, docNo: true, grandTotal: true, paidTotal: true, dueDate: true, contactSnapshot: true, contact: { select: { name: true } } },
           });
           for (const d of rows) {
+            if (!(isExpenseSideDoc(d.docType, d.direction) ? seeExp : seeRev)) continue;
             const snap = (d.contactSnapshot as Record<string, unknown> | null) ?? null;
             const whoName = (typeof snap?.name === "string" ? snap.name : null) ?? d.contact?.name ?? "";
             const no = d.docNo ?? "ฉบับร่าง";

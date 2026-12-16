@@ -4,7 +4,7 @@ import { Prisma } from "@prisma/client"; // HR H0.6 r3 ▸ ค่า (Prisma.joi
 // CRM C3.3 ▸ `hr.payroll.paid` ยิงใน tx เดียวกับการปิดรอบ (markPaid) ◂
 import { emitOutbox } from "@/lib/core/outbox";
 import { postPayrollJV, reverseEntry } from "@/lib/modules/account";
-import { payrollBookOf, linkPayrollBook, postPayrollAccrualJV, postPayrollPayJV, reversePayrollRunJV, payrollPayAccountsOf, postPayrollV1KeyedJV } from "@/lib/modules/account";
+import { payrollBookOf, payrollLinkRemoved as payrollLinkRemovedOf, linkPayrollBook, postPayrollAccrualJV, postPayrollPayJV, reversePayrollRunJV, payrollPayAccountsOf, postPayrollV1KeyedJV } from "@/lib/modules/account";
 import { payrollEntryStateInTx, payrollOwnerOk, setPayrollLinkPosting } from "@/lib/modules/account"; // HR H3.7 ▸ fix r1 F1–F7 ◂ // HR H3.7 ▸ บัญชีเงินเดือนรุ่น 2 (ตั้งค้างจ่าย · จ่าย · กลับรายการ) ผ่าน facade บัญชีเท่านั้น ◂
 import { accrualAmountsV2, payrollAccrualDay, paidOnOk, REFUND_OF_PREFIX, refundClaimIdOf, type AccrualBound, type AccrualItem, type RefundClaim } from "./payroll-journal-rules"; // HR H3.7 ◂
 import { logOps } from "@/lib/core/ops"; // HR H0.6 ▸ OQ-8: กลับ JV ล้ม = WARN id + รหัสเท่านั้น ◂
@@ -1261,6 +1261,8 @@ export async function payrollV1BookOf(ctx: Ctx): Promise<{ id: string | null; wh
   if (b.kind === "ONE") return { id: b.systemId, why: null };
   if (b.kind === "OFF") return { id: null, why: "อนุมัติแล้ว (ปิดการลงบัญชีเงินเดือนไว้ — ไม่ได้ลงบัญชี)" };
   if (b.kind !== "NONE") return { id: null, why: "อนุมัติแล้ว (การเชื่อมสมุดบัญชีเงินเดือนไม่พร้อม — ไม่ได้ลงบัญชี · ตรวจที่หน้าตั้งค่า HR)" };
+  // audit 1214 RV2 (SF7) ▸ เจ้าของปิด/ยกเลิกการเชื่อมสมุดเงินเดือนแล้ว = ไม่ลง (เดิมอ่านเป็น "ไม่มีการเชื่อม" แล้วตกไปสมุดเล่มเดียวของร้าน = ลงในสมุดที่เพิ่งยกเลิก) ◂
+  if (await payrollLinkRemovedOf(ctx.tenantId, ctx.systemId)) return { id: null, why: "อนุมัติแล้ว (เจ้าของยกเลิกการเชื่อมสมุดบัญชีเงินเดือนไว้ — ไม่ได้ลงบัญชี · เชื่อมสมุดที่หน้าตั้งค่า HR แล้วจึงลงบัญชีได้)" };
   const books = await tenantDb({ tenantId: ctx.tenantId }).appSystem.findMany({ where: { type: "ACCOUNT", active: true }, select: { id: true }, take: 2 });
   if (books.length === 1) return { id: books[0]!.id, why: null };
   return { id: null, why: books.length === 0 ? "อนุมัติแล้ว (ยังไม่ได้เปิดระบบบัญชี — ไม่ได้ลงบัญชี)" : "อนุมัติแล้ว (ร้านมีสมุดบัญชีหลายเล่ม — เชื่อมสมุดที่ลงเงินเดือนที่หน้าตั้งค่า HR แล้วจึงลงบัญชีได้ · ไม่ได้ลงบัญชี)" };

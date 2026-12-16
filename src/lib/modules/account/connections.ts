@@ -592,6 +592,22 @@ export async function payrollBookOf(tenantId: string, hrSystemId: string, tx?: P
   return { kind: "ONE", systemId: r.s };
 }
 
+/**
+ * audit 1214 RV2 (SF7) — HR system whose payroll link the owner switched off / removed (a link row with enabled = false that is not archived,
+ *   or an unlink in the audit log). `payrollBookOf` reads only enabled links, so such a system reads as NONE — and NONE used to fall back to
+ *   "the shop's only book" (payrollV1BookOf), i.e. payroll kept posting into the book the owner had just unlinked.
+ */
+export async function payrollLinkRemoved(tenantId: string, hrSystemId: string): Promise<boolean> {
+  if (!tenantId || !hrSystemId) return false;
+  const db = tenantDb({ tenantId }) as unknown as Prisma.TransactionClient;
+  const off = await db.$queryRaw<{ n: number }[]>`
+    SELECT COUNT(*)::int AS "n" FROM "AccountSystemLink"
+    WHERE "tenantId" = ${tenantId} AND "linkedKind"::text = 'HR' AND "linkedId" = ${hrSystemId} AND "enabled" = false AND "archivedAt" IS NULL`;
+  if ((off[0]?.n ?? 0) > 0) return true;
+  const un = await db.auditLog.findFirst({ where: { tenantId, action: "hr.payroll.book.unlink", targetId: hrSystemId }, select: { id: true } });
+  return !!un;
+}
+
 /** link of an HR system to THIS book made from the account side: posting switch on + chart ready (autocommit) + audit */
 async function payrollBookReady(ctx: Ctx, hrSystemId: string, actorUserId: string | null): Promise<void> {
   await dbOf(ctx).$transaction(async (t) => {

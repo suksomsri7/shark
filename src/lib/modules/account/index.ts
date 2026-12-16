@@ -70,7 +70,7 @@ export { listDocsByParty, type PartyDocRow } from "./service";
 // audit 1214 UR8 ▸ ตัวสร้างลิงก์ "หน้าเอกสาร" กลาง (pure) — ปฏิทิน (`calendar/links.ts`) และการ์ดบอร์ดงาน (`kanban/link-resolvers.ts`)
 //   ใช้ผ่าน facade นี้ (dynamic import) แทนการต่อ `/docs/<type>/<id>` เอง (เอกสารฝั่งจ่าย/50 ทวิ เปิดแล้ว 404) ◂
 export { accountDocHref, accountDocHrefFor } from "./doc-links";
-export { isExpenseDocType } from "./doc-side"; // audit 1214 S2-A ▸ บอร์ดงานตัดสินด่านดูเอกสารตามฝั่ง ◂
+export { isExpenseDocType, isExpenseSideDoc } from "./doc-side"; // audit 1214 S2-A ▸ บอร์ดงานตัดสินด่านดูเอกสารตามฝั่ง ◂ · RV2 (SF9) ▸ + ตามทิศ (50 ทวิ) ◂
 
 // WO 4.1 (MAP §F.11) — คลังเรียกกลับเข้ามาเมื่อ item เปลี่ยน (ชื่อ/sku/หน่วย/ต้นทุน)
 //   chokepoint inventory→account · ไม่ throw · ไม่ผูก/ไม่มีระบบ = { synced:false, reason }
@@ -1349,7 +1349,7 @@ export { postPayrollJV, reverseEntry, type PayrollPostingInput } from "./gl";
 // HR H3.7 ▸ payroll accounting v2 (accrual · pay · strict mapping · posting key hr-payroll#<runId>#accrual|pay) + HR→ACCOUNT book link ◂
 export { PAYROLL_REF_TYPE, PAYROLL_ACCOUNTS, payrollAccrualTemplate, ensurePayrollLedgersInTx, postPayrollAccrualJV, postPayrollPayJV, reversePayrollRunJV, payrollPayAccountsOf, postPayrollV1KeyedJV, type PayrollAccrualAmounts, type PayrollAccountKey, type PayrollPostCode, type PayrollPostResult } from "./gl"; // HR H3.7
 export { inventoryBookOf } from "./connections"; // audit 1214 R2 กลาง 17 ◂
-export { payrollBookOf, linkPayrollBook, setPayrollLinkPosting, payrollOwnerOk, HR_LINK_OWNER, type PayrollBook } from "./connections"; // HR H3.7
+export { payrollBookOf, payrollLinkRemoved, linkPayrollBook, setPayrollLinkPosting, payrollOwnerOk, HR_LINK_OWNER, type PayrollBook } from "./connections"; // HR H3.7
 export { payrollEntryStateInTx, payrollMappingTypeOk } from "./gl"; // HR H3.7 ▸ fix r1 F3/F7 ◂
 
 // Perpetual inventory (WO Inventory→Account) — จุดเดียวที่ inventory เรียกลงบัญชีต้นทุนสต็อก

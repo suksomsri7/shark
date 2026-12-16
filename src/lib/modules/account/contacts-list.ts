@@ -593,13 +593,19 @@ export type ContactDetail = ContactRow & {
   recentDocs: { id: string; docType: AccountDocType; docNo: string | null; issueDate: Date; grandTotal: number; status: string }[];
 };
 
-export async function getContactDetail(ctx: Ctx, id: string): Promise<ContactDetail | null> {
+export async function getContactDetail(
+  ctx: Ctx,
+  id: string,
+  /** audit 1214 RV2 (SF9) ▸ ฝั่งที่ผู้ขอดูได้ (เหมือน listContactsPage) — ยอดค้าง/เอกสารล่าสุดของฝั่งที่ดูไม่ได้ = 0/ไม่แสดง · ไม่ส่ง = ทั้งสองฝั่ง (เดิม) */
+  sides: { revenue: boolean; expense: boolean } = { revenue: true, expense: true },
+): Promise<ContactDetail | null> {
   const c = await dbOf(ctx).accountContact.findFirst({ where: { id } });
   if (!c) return null;
+  const sideWhere = sides.revenue && sides.expense ? {} : !sides.revenue && !sides.expense ? { id: { in: [] as string[] } } : { docType: sides.expense ? { in: [...EXPENSE_DOC_TYPES] } : { notIn: [...EXPENSE_DOC_TYPES, "WHT_CERT" as AccountDocType] } };
   const [receivablePayable, recentDocs, sidebar] = await Promise.all([
     outstandingBothByContacts(ctx, [id]),
     dbOf(ctx).accountDocument.findMany({
-      where: { contactId: id },
+      where: { contactId: id, ...sideWhere },
       orderBy: { issueDate: "desc" },
       take: 20,
       select: { id: true, docType: true, docNo: true, issueDate: true, grandTotal: true, status: true },
@@ -618,8 +624,8 @@ export async function getContactDetail(ctx: Ctx, id: string): Promise<ContactDet
     email: c.email,
     archivedAt: c.archivedAt,
     partyId: c.partyId,
-    receivableSatang: receivablePayable.receivable.get(id) ?? 0,
-    payableSatang: receivablePayable.payable.get(id) ?? 0,
+    receivableSatang: sides.revenue ? (receivablePayable.receivable.get(id) ?? 0) : 0,
+    payableSatang: sides.expense ? (receivablePayable.payable.get(id) ?? 0) : 0,
     lastDoc,
     badges: { member: false, crm: false }, // หน้านี้เป็นหน้าย่อชั่วคราว (TODO WO 3.4) ไม่ต้องคำนวณ badge ซ้ำ
     address: c.address,

@@ -244,6 +244,15 @@ export function checkNoEscalation(actor: MembershipCtx, current: PermissionMap, 
       }
     }
   }
+  // audit 1214 RV2 (SF6) ▸ "เอาเพดานออก" (ค่าตัวเลขเดิมหายไปจากชุดใหม่) = ไม่จำกัด = ยกระดับ — ทำได้เฉพาะผู้ที่เพดานของตัวเองไม่จำกัด
+  //   (เดิมตรวจเฉพาะค่าที่ส่งมา ⇒ ผู้มีเพดาน ฿50,000 ล้างเพดานของเพื่อนร่วมงานให้ไม่จำกัดได้) ◂
+  for (const [key, cur] of Object.entries(current)) {
+    if (typeof cur !== "number" || !isPermissionParamKey(key)) continue;
+    if (typeof next[key] === "number") continue;
+    if (!canGrantPermissionValue(actor, key, Number.POSITIVE_INFINITY)) {
+      return fail(`การเอา “${permissionLabel(key)}” ออก (= ไม่จำกัด) เกินเพดานของคุณเอง — ให้เจ้าของร้านเป็นผู้ตั้งค่านี้แทน`);
+    }
+  }
   return null;
 }
 

@@ -37,6 +37,7 @@ import {
   updateContact,
   type ContactDuplicateHit,
 } from "../../service";
+import { actorCan } from "../actor"; // audit 1214 RV2 (SF9) ◂
 import { defineOp, type ApiOp } from "../op";
 import { ApiError } from "../respond";
 import { contactRow } from "../serialize-master";
@@ -49,6 +50,11 @@ function normalizePhoneInput(phone: string | null | undefined): string | null | 
 }
 
 /** แถวผู้ติดต่อของ REST write ops — B2 row + ฟิลด์ที่ modal เขียนได้แต่ B2 (รายการ) ไม่ต้องแสดง */
+/** audit 1214 RV2 (SF9) ▸ ยอดค้าง/เอกสารล่าสุดในผลของการสร้าง/แก้ผู้ติดต่อ = ฝั่งที่ผู้เรียกดูได้ (เท่า contacts.list) */
+function sidesOf(actor: Parameters<typeof actorCan>[0]): { revenue: boolean; expense: boolean } {
+  return { revenue: actorCan(actor, "account.doc.view"), expense: actorCan(actor, "account.expense.view") };
+}
+
 function contactWriteRow(d: ContactDetail) {
   return { ...contactRow(d), address: d.address, creditTermDays: d.creditTermDays, note: d.note, whtRecipient: d.whtRecipient ?? null, whtAgent: d.whtAgent ?? false };
 }
@@ -190,7 +196,7 @@ const contactsCreate = defineOp({
     if (input.groupIds && input.groupIds.length > 0) {
       await setContactGroups({ tenantId, systemId } satisfies Ctx, created.id, input.groupIds);
     }
-    const detail = await getContactDetail({ tenantId, systemId } satisfies Ctx, created.id);
+    const detail = await getContactDetail({ tenantId, systemId } satisfies Ctx, created.id, sidesOf(actor)); // audit 1214 RV2 (SF9) ◂
     if (!detail) throw notFoundContact();
     const warnings = dup.warnings.map((w) => DUP_REASON_TH[w.reason](w));
     return { ...contactWriteRow(detail), warnings };
@@ -247,7 +253,7 @@ const contactsUpdate = defineOp({
       ...addressFieldsOf(input.address),
     });
     if (input.groupIds) await setContactGroups({ tenantId, systemId } satisfies Ctx, id, input.groupIds);
-    const detail = await getContactDetail({ tenantId, systemId } satisfies Ctx, id);
+    const detail = await getContactDetail({ tenantId, systemId } satisfies Ctx, id, sidesOf(actor)); // audit 1214 RV2 (SF9) ◂
     if (!detail) throw notFoundContact();
     return contactWriteRow(detail);
   },

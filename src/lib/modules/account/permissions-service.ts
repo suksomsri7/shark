@@ -15,7 +15,8 @@
 
 import type { Prisma, Role } from "@prisma/client";
 import { tenantDb } from "@/lib/core/db";
-import { ROLE_LABELS, listStaffAccess, updateStaffAccess } from "@/lib/staff/service";
+import { ROLE_LABELS, STAFF_ADMIN_ACTION, checkNoEscalation, listStaffAccess, updateStaffAccess } from "@/lib/staff/service";
+import { evaluate } from "@/lib/core/rbac"; // audit 1214 RV2 (A2 saveRole) ◂
 import {
   ACCOUNT_PERMISSION_KEYS,
   APPROVE_CAP_KEY,
@@ -217,14 +218,32 @@ export async function saveRole(ctx: Ctx, actorUserId: string, input: SaveRoleInp
   if (idx >= 0) custom[idx] = nextRole;
   else custom.push(nextRole);
 
-  await writeSettings(ctx, { accountRoles: custom as unknown as Prisma.InputJsonValue });
-
   // ลงมือเขียนสิทธิ์จริงให้ทุกคนในบทบาทนี้ (STAFF เท่านั้น — OWNER/MANAGER ไม่ได้ใช้ permissions)
   const memberIds = Object.entries(settings.members)
     .filter(([, v]) => v === key)
     .map(([k]) => k);
   const members = await membershipsOf(ctx, memberIds);
   const accountKeys = accountKeysOf(cells);
+  // audit 1214 A2 (พบเพิ่ม) · RV2 ▸ ตรวจทุกด่านของการเขียนสิทธิ์สมาชิก "ก่อน" เขียนบทบาทลงตั้งค่า — เดิมเขียนบทบาทก่อนแล้วสมาชิกคนแรกถูกปฏิเสธ
+  //   ⇒ ตารางบทบาทเปลี่ยนแต่สิทธิ์จริงของสมาชิกไม่เปลี่ยน (บันทึก "ครึ่งเดียว") · บทบาทที่ยังไม่มีพนักงาน = เขียนได้ตามเดิม ◂
+  const staffMembers = members.filter((m) => m.role === "STAFF");
+  if (staffMembers.length) {
+    const am = await tenantDb({ tenantId: ctx.tenantId }).membership.findFirst({ where: { tenantId: ctx.tenantId, userId: actorUserId, acceptedAt: { not: null } }, select: { id: true, role: true, unitAccess: true, permissions: true } });
+    const actor = am ? { role: am.role, unitAccess: Array.isArray(am.unitAccess) ? (am.unitAccess as string[]) : [], permissions: (am.permissions ?? {}) as Record<string, unknown> } : null;
+    if (!actor || !evaluate(actor, { module: "settings", action: STAFF_ADMIN_ACTION })) {
+      return { ok: false, reason: "บทบาทนี้มีพนักงานอยู่ — การแก้บทบาทจะแก้สิทธิ์ของพนักงานเหล่านั้นด้วย ต้องมีสิทธิ์ “จัดการผู้ใช้งาน” (ให้เจ้าของร้านหรือผู้จัดการทำแทน)" };
+    }
+    if (am && am.role !== "OWNER" && staffMembers.some((m) => m.id === am.id)) {
+      return { ok: false, reason: "บทบาทนี้มีคุณเป็นสมาชิกอยู่ — แก้บทบาทของตัวเองไม่ได้ ให้เจ้าของร้านเป็นผู้แก้ให้" };
+    }
+    for (const m of staffMembers) {
+      const cur = (m.permissions ?? {}) as Record<string, unknown>;
+      const esc = checkNoEscalation(actor, cur as never, buildPermissionMap(cur, accountKeys, input.capSatang) as never);
+      if (esc) return { ok: false, reason: esc.reason };
+    }
+  }
+
+  await writeSettings(ctx, { accountRoles: custom as unknown as Prisma.InputJsonValue });
   for (const m of members) {
     if (m.role !== "STAFF") continue;
     const res = await applyToMembership(
@@ -324,7 +343,9 @@ export async function revokeAccountAccess(
   if (!m) return { ok: false, reason: "ไม่พบผู้ใช้งานคนนี้ในกิจการนี้" };
   if (m.role !== "STAFF")
     return { ok: false, reason: "ถอดสิทธิ์บัญชีของเจ้าของ/ผู้จัดการไม่ได้ — ให้เปลี่ยนบทบาทที่หน้าผู้ใช้งานของร้านแทน" };
-  const res = await applyToMembership(ctx, actorUserId, membershipId, (m.permissions ?? {}) as Record<string, unknown>, [], null);
+  // audit 1214 RV2 (SF6) ▸ ถอดสิทธิ์บัญชีไม่ใช่การ "เอาเพดานออก" (เอาเพดานออก = ไม่จำกัด = ยกระดับ) ⇒ คงค่าเพดานเดิมไว้ (ไม่มีคีย์บัญชีแล้ว ค่านี้ไม่มีผล) ◂
+  const curPerms = (m.permissions ?? {}) as Record<string, unknown>;
+  const res = await applyToMembership(ctx, actorUserId, membershipId, curPerms, [], approvalCapOf(curPerms) ?? null);
   if (!res.ok) return res;
   const settings = await getPermissionSettings(ctx);
   const members = { ...settings.members };

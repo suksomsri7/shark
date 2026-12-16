@@ -1,7 +1,7 @@
 // ACC T6.6 (เลน 2) — อัปโหลดรูปตราประทับ/ลายเซ็น: ฟอร์ม HTML ธรรมดา (multipart) → route handler → 303 กลับหน้าตั้งค่า
 //   (ไม่ใช้ server action กับไฟล์: การ redirect หลัง action แบบ multipart ทำให้หน้าโหลดไม่ขึ้นบนเซิร์ฟเวอร์ http — พบตอนดูจอจริง)
 import { loadAccountSystem } from "@/lib/modules/account/guard";
-import { assertAccountCan } from "@/lib/modules/account/access";
+import { accountCan } from "@/lib/modules/account/access";
 import { saveSignatureImage } from "@/lib/modules/account/print-assets";
 
 export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
@@ -13,7 +13,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   const host = req.headers.get("x-forwarded-host") ?? req.headers.get("host");
   if (origin && host && new URL(origin).host !== host) return new Response("forbidden", { status: 403 });
   const { auth, tenantId, systemId, userId } = await loadAccountSystem(id);
-  assertAccountCan(auth, "account.settings.manage");
+  // audit 1214 RV2 (A2 พบเพิ่ม) ▸ ไม่มีสิทธิ์ = 403 (เดิม ForbiddenError ใน route handler ⇒ 500) — แบบเดียวกับ ZIP สมุด/ชุดปิดบัญชี ◂
+  if (!accountCan(auth, "account.settings.manage")) return new Response("forbidden", { status: 403 });
   const f = await req.formData();
   const kind = f.get("kind") === "stamp" ? "stamp" : "signature";
   const label = kind === "stamp" ? "ตราประทับ" : "ลายเซ็น";

@@ -1,6 +1,6 @@
 import { contentDisposition } from "@/lib/core/content-disposition";
 import { loadAccountSystem } from "@/lib/modules/account/guard";
-import { assertAccountCan } from "@/lib/modules/account/access";
+import { accountCan } from "@/lib/modules/account/access";
 import { pnd1kCsv, pndCsv, whtCreditsCsv } from "@/lib/modules/account/wht";
 import { isPndFormNumber } from "@/lib/modules/account/wht-forms";
 import { pp30Csv } from "@/lib/modules/account/reports";
@@ -16,7 +16,8 @@ export async function GET(
 ) {
   const { id } = await params;
   const { auth, tenantId, systemId } = await loadAccountSystem(id);
-  assertAccountCan(auth, "account.tax.view");
+  // audit 1214 RV2 (A2 พบเพิ่ม) ▸ ไม่มีสิทธิ์ = 403 (เดิม ForbiddenError ใน route handler ⇒ 500) — แบบเดียวกับ ZIP สมุด/ชุดปิดบัญชี ◂
+  if (!accountCan(auth, "account.tax.view")) return new Response("forbidden", { status: 403 });
 
   const url = new URL(req.url);
   const kind = url.searchParams.get("kind") ?? "pnd";

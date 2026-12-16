@@ -461,7 +461,7 @@ export function dashboardView(
   if (!seePay) hidden.push("payable");
   if (!seeRev) hidden.push("receivable");
   if (hidden.length === 0) return full;
-  const { cash, income, expense, topExpenseCategories, topVendors, topCustomers, ...rest } = full;
+  const { cash, income, expense, topExpenseCategories, topVendors, topCustomers, topProducts, ...rest } = full;
   const { cashTotalSatang, receivable, payable, overdue, ...kpiRest } = full.kpi;
   const kpi = {
     ...(seeRev ? { receivable } : {}),
@@ -491,7 +491,7 @@ export function dashboardView(
     arap: { asOf: full.arap.asOf, ...(seeRev ? { receivable: full.arap.receivable } : {}), ...(seePay ? { payable: full.arap.payable } : {}) },
     pending: seeRev && seePay ? full.pending : { ...pendingCounts, total: Object.values(pendingCounts).reduce((n, v) => n + (typeof v === "number" ? v : 0), 0) },
     recent: full.recent.filter((r) => (isExpenseDocType(r.type) ? seePay : seeRev)),
-    ...(seeRev ? { topCustomers } : {}),
+    ...(seeRev ? { topCustomers, topProducts } : {}), // audit 1214 RV2 (SF8) ▸ ยอดขายรายสินค้า = ฝั่งรายรับ (เดิมส่งให้ทุกคน) ◂
     ...(seePay ? { topVendors } : {}),
     ...(vis.cash ? { cash } : {}),
     ...(vis.pnl ? { income, expense, topExpenseCategories } : {}),
