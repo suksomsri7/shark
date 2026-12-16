@@ -1,4 +1,7 @@
 import { requireAccountPage } from "@/lib/modules/account/guard";
+import { evaluate } from "@/lib/core/rbac";
+import { mc } from "@/lib/modules/account/access";
+import { STAFF_ADMIN_ACTION } from "@/lib/staff/service";
 import {
   DEFAULT_PERMISSION_SUB,
   PERMISSION_SETTINGS_SUBS,
@@ -32,7 +35,9 @@ export default async function AccountPermissionsSettingsPage({
 }) {
   const { id } = await params;
   const { s: subRaw, r: roleRaw } = await searchParams;
-  const { tenantId, systemId } = await requireAccountPage(id, "account.settings.manage");
+  const { tenantId, systemId, auth } = await requireAccountPage(id, "account.settings.manage");
+  // audit 1214 A2 (ข้อ 4) ▸ แก้สิทธิ์ผู้ใช้/บทบาท = ต้องผ่านด่าน staff/service (settings.staff.write) ด้วย — ไม่มี = หน้านี้ดูได้อย่างเดียว พร้อมคำอธิบาย ◂
+  const canEditStaff = evaluate(mc(auth), { module: "settings", action: STAFF_ADMIN_ACTION });
   const base = `/app/sys/${id}/account`;
   const ctx = { tenantId, systemId };
 
@@ -84,6 +89,7 @@ export default async function AccountPermissionsSettingsPage({
       roles={rolesForView}
       activeRoleKey={activeRoleKey}
       staffHref="/app/settings/staff"
+      canEditStaff={canEditStaff}
       saveRole={saveRoleAction}
       addRole={addRoleAction}
       assignRole={assignRoleAction}
