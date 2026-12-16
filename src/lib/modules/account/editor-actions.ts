@@ -8,7 +8,7 @@ import { revalidatePath } from "next/cache";
 import type { AccountDocType, AccountVatTiming, AccountWhtIncomeType } from "@prisma/client";
 import { loadAccountSystem } from "./guard";
 import { accountCan, assertAccountCan, assertAccountCanAttachmentId, assertAccountCanCreateAnySide, assertAccountCanDoc, assertAccountCanDocId, mc, writeAudit } from "./access";
-import { checkPersonCapForDoc } from "./approval-cap"; // audit 1214 S2-A (S4-M3) ◂
+import { checkApprovalCap, checkPersonCapForDoc } from "./approval-cap"; // audit 1214 S2-A (S4-M3) ◂ · RV3 (Found 2) checkApprovalCap ◂
 import { screenAck, withScreenLegal } from "./legal-gate";
 import { setDocumentBranch } from "./branches"; // ACC 19 พ.ย. (ของค้าง T5.11) ◂
 // 🔴 ไฟล์นี้ **ไม่ import prisma** โดยเจตนา — ทุกการแตะ DB ผ่าน service/product/expense (fitness F5)
@@ -30,7 +30,8 @@ import {
 import { searchProductPickerRows } from "./product";
 import { buildAdjustCandidatePage, type AdjustCandidatePage } from "./adjust-candidates"; // audit 1214 S-M3 ◂
 import { computeDocTotals, type AmountOrPercent, type PriceMode } from "./totals";
-import { createExpenseDoc, updateExpenseDoc, issueExpenseDoc, EXP_ROUTE, WHT_INCOME_LABEL } from "./expense";
+import { createExpenseDoc, updateExpenseDoc, issueExpenseDoc, EXP_ROUTE, WHT_INCOME_LABEL, submitForApproval, approvePurchaseOrder, docForApproval } from "./expense";
+import { permissionValue } from "@/lib/core/rbac"; // audit 1214 RV3 (Found 2) ◂
 import { createAttachment, deleteAttachment } from "./attachment";
 import { uploadFile, storageEnabled } from "@/lib/storage/service";
 import { editorDetailPath, editorListPath, editorPrintPath, sideOf, isAdjustType, adjustRefDocTypesFor, canPayAfterIssue } from "./doc-editor-config";
@@ -346,6 +347,10 @@ export async function approveDocAction(formData: FormData) {
   const doc = await getDraftMeta(tenantId, systemId, id, docType);
   if (!doc) redirect(`${editorListPath(base, docType)}?err=${encodeURIComponent("ไม่พบเอกสาร")}`);
 
+  // audit 1214 RV3 (Found 2) ▸ ใบสั่งซื้อ (PO/APO) ไม่ "ออก" (issueExpenseDoc = รอชำระเงิน · แผงรับสินค้าต้องการ "อนุมัติแล้ว") —
+  //   ทางเดียวกับหน้ารายการ/REST: ส่งอนุมัติ (ได้เลขที่) → อนุมัติ (ผู้มีสิทธิ์อนุมัติฝั่งจ่าย · วงเงิน/สายอนุมัติเดิม) ⇒ APPROVED ◂
+  if (docType === "PURCHASE_ORDER" || docType === "ASSET_PURCHASE_ORDER") redirect(await submitAndApprovePo({ auth, tenantId, systemId, userId, id, docType, detail }));
+
   // audit 1214 S2-A (S4-M3) ▸ เพดานอนุมัติรายคน (ชนิดที่มีเพดาน) ก่อนออก ◂
   const capRes = await checkPersonCapForDoc({ tenantId, systemId, docId: id, m: mc(auth), userId });
   if (!capRes.ok) redirect(`${detail}?err=${encodeURIComponent(capRes.reason)}`);
@@ -368,6 +373,32 @@ export async function approveDocAction(formData: FormData) {
   if (next === "print") redirect(editorPrintPath(base, id));
   if (next === "pay" && canPayAfterIssue(docType)) redirect(`${detail}?pay=1`);
   redirect(detail);
+}
+
+/** audit 1214 RV3 (Found 2) — ส่งอนุมัติ + อนุมัติใบสั่งซื้อจากฟอร์ม (ตรรกะเดียวกับ expense-actions.submitApprovalAction + approvePOAction) · คืนปลายทาง redirect */
+async function submitAndApprovePo(a: { auth: Parameters<typeof mc>[0]; tenantId: string; systemId: string; userId: string; id: string; docType: AccountDocType; detail: string }): Promise<string> {
+  const { auth, tenantId, systemId, userId, id, detail } = a;
+  const errTo = (m: string) => `${detail}?err=${encodeURIComponent(m)}`;
+  const cur = await docForApproval(tenantId, systemId, id);
+  if (!cur) return errTo("ไม่พบเอกสาร");
+  if (cur.status === "DRAFT") {
+    const sub = await submitForApproval(tenantId, systemId, id);
+    await writeAudit({ tenantId, actorId: userId, action: "account.doc.issue", targetType: "AccountDocument", targetId: id, after: sub.ok ? { docNo: sub.docNo, via: "editor" } : { error: sub.reason } });
+    if (!sub.ok) return errTo(sub.reason);
+  } else if (cur.status !== "AWAITING_APPROVAL") return errTo("สถานะไม่ถูกต้อง (ต้องเป็นร่างหรือรออนุมัติ)");
+  if (!accountCan(auth, "account.expense.approve")) return `${detail}?msg=${encodeURIComponent("ส่งอนุมัติแล้ว — รอผู้มีสิทธิ์อนุมัติใบสั่งซื้อ")}`;
+  const maxSatang = permissionValue(mc(auth), "_maxApproveSatang");
+  if (maxSatang !== undefined) {
+    const cap = await checkApprovalCap({ m: mc(auth), ctx: { tenantId }, systemId, docId: id, docType: cur.docType, amountSatang: cur.grandTotal, approverUserId: userId, createdById: cur.createdById });
+    if (!cap.ok) {
+      await writeAudit({ tenantId, actorId: userId, action: "account.doc.approve", targetType: "AccountDocument", targetId: id, after: { refusedOverCap: true, capSatang: cap.capSatang, amount: cur.grandTotal, routed: cap.routed } });
+      return errTo(`ส่งอนุมัติแล้ว · ${cap.reason}`);
+    }
+  }
+  const res = await approvePurchaseOrder(tenantId, systemId, id, userId, { maxSatang });
+  await writeAudit({ tenantId, actorId: userId, action: "account.doc.approve", targetType: "AccountDocument", targetId: id, after: res.ok ? { approved: true, via: "editor" } : { error: res.reason } });
+  revalidatePath(detail);
+  return res.ok ? detail : errTo(`ส่งอนุมัติแล้ว · ${res.reason}`);
 }
 
 function docTypeEditSuffix(docType: AccountDocType, id: string): string {
