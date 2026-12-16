@@ -197,6 +197,7 @@ export async function recordVendorPaymentAction(formData: FormData) {
   const id = str(formData, "id");
   const { auth, tenantId, userId } = await loadAccountSystem(systemId);
   assertAccountCan(auth, "account.payment.record");
+  await assertExpenseDocId(auth, "account.expense.view", { tenantId, systemId }, id); // audit 1214 RV3 (S7) ▸ เอกสารฝั่งจ่ายจริง + ต้องดูฝั่งจ่ายได้ ◂
   const res = await withScreenLegal(screenAck(formData.getAll("ack"), userId), () => recordVendorPayment(tenantId, systemId, id, {
     paidAt: date(formData, "paidAt"),
     channel: (str(formData, "channel") as AccountPayChannel) || "TRANSFER",
@@ -279,6 +280,7 @@ export async function receivePtxAction(formData: FormData) {
   const { auth, tenantId, userId } = await loadAccountSystem(systemId);
   assertAccountCan(auth, "account.payment.record");
   assertAccountCan(auth, "account.expense.view"); // audit 1214 S2-A ▸ เอกสารฝั่งจ่าย ⇒ ต้องดูฝั่งจ่ายได้ (เท่า REST) ◂
+  await assertExpenseDocId(auth, "account.expense.view", { tenantId, systemId }, id); // audit 1214 RV3 (S7) ▸ เอกสารฝั่งจ่ายจริงเท่านั้น ◂
   // ACC T1.5 — วันที่ในใบ · เลขที่ใบของผู้ขาย · วันที่ลงภาษีซื้อ (ค่าเริ่ม วันนี้) · รหัสคำเตือนที่ยืนยัน
   // ACC T1.7 — ห่อบริบทยืนยัน: รับใบกำกับเข้าเดือนที่ยื่น ภ.พ.30 แล้ว ⇒ เตือน + ยืนยัน (รหัสชุดเดียวกัน)
   const ack = screenAck(formData.getAll("ack"), userId);
@@ -316,6 +318,7 @@ export async function notClaimablePtxAction(formData: FormData) {
   const { auth, tenantId, userId } = await loadAccountSystem(systemId);
   assertAccountCan(auth, "account.payment.record");
   assertAccountCan(auth, "account.expense.view"); // audit 1214 S2-A ▸ เอกสารฝั่งจ่าย ⇒ ต้องดูฝั่งจ่ายได้ (เท่า REST) ◂
+  await assertExpenseDocId(auth, "account.expense.view", { tenantId, systemId }, id); // audit 1214 RV3 (S7) ▸ เอกสารฝั่งจ่ายจริงเท่านั้น ◂
   // ACC T1.7 — กลับรายการรอใบกำกับเข้าเดือนที่ยื่น ภ.พ.30 แล้ว ⇒ เตือน + ยืนยัน
   const res = await withScreenLegal(screenAck(formData.getAll("ack"), userId), () =>
     markPurchaseTaxInvoiceNotClaimable(tenantId, systemId, id, { reason: str(formData, "reason") || null }),
