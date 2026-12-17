@@ -15,15 +15,18 @@
 
 BEGIN;
 
+-- psql ไม่แทนค่าตัวแปรในบล็อก $…$ → ส่งค่าเข้าไปทาง set_config (เฉพาะ transaction นี้)
+SELECT set_config('audit1214.switched_at', :'switched_at', true) IS NOT NULL AS switched_at_set;
+
 DO $guard$
 DECLARE fin timestamptz;
 BEGIN
-  IF :'switched_at'::timestamptz > now() THEN RAISE EXCEPTION 'switched_at อยู่ในอนาคต — ใส่เวลาที่โค้ดใหม่เริ่มรับคำขอจริง'; END IF;
+  IF current_setting('audit1214.switched_at')::timestamptz > now() THEN RAISE EXCEPTION 'switched_at อยู่ในอนาคต — ใส่เวลาที่โค้ดใหม่เริ่มรับคำขอจริง'; END IF;
   SELECT max(finished_at) INTO fin FROM "_prisma_migrations"
     WHERE migration_name IN ('20270117100000_acc_expense_side_perms', '20270119100000_acc_contact_product_view') AND rolled_back_at IS NULL;
   IF fin IS NULL OR (SELECT count(*) FROM "_prisma_migrations" WHERE migration_name IN ('20270117100000_acc_expense_side_perms', '20270119100000_acc_contact_product_view') AND finished_at IS NOT NULL AND rolled_back_at IS NULL) < 2
     THEN RAISE EXCEPTION 'migration 20270117100000 / 20270119100000 ยังไม่รันครบ — รัน migrate deploy ก่อน'; END IF;
-  IF :'switched_at'::timestamptz < fin THEN RAISE EXCEPTION 'switched_at ก่อนเวลาที่ migration รันเสร็จ (%) — ไม่ใช่เวลาสลับโค้ด', fin; END IF;
+  IF current_setting('audit1214.switched_at')::timestamptz < fin THEN RAISE EXCEPTION 'switched_at ก่อนเวลาที่ migration รันเสร็จ (%) — ไม่ใช่เวลาสลับโค้ด', fin; END IF;
 END
 $guard$;
 
