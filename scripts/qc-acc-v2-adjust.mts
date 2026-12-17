@@ -86,9 +86,10 @@ console.log("AJ0 สายไฟ static:");
     "INVOICE,RECEIPT,TAX_INVOICE",
   );
   eq(
-    "AJ0.7 adjustRefDocTypesFor(CREDIT_NOTE_RECEIVED) = [PUR, EXP]",
-    cfg.adjustRefDocTypesFor("CREDIT_NOTE_RECEIVED").join(","),
-    "PURCHASE,EXPENSE",
+    // ORACLE-EDIT audit 1214 FIN (B2 5c): รับใบลดหนี้อ้างเอกสารซื้อสินทรัพย์ได้ (ปรับทะเบียนสินทรัพย์) · ใบเพิ่มหนี้ที่รับคงเดิม
+    "AJ0.7 adjustRefDocTypesFor(CREDIT_NOTE_RECEIVED) = [PUR, EXP, ASSET_PURCHASE] · DEBIT_NOTE_RECEIVED = [PUR, EXP]",
+    cfg.adjustRefDocTypesFor("CREDIT_NOTE_RECEIVED").join(",") + "|" + cfg.adjustRefDocTypesFor("DEBIT_NOTE_RECEIVED").join(","),
+    "PURCHASE,EXPENSE,ASSET_PURCHASE|PURCHASE,EXPENSE",
   );
 
   const editorActionsSrc = readFileSync(join(ROOT, "src/lib/modules/account/editor-actions.ts"), "utf8");

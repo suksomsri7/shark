@@ -156,7 +156,9 @@ export function isAdjustType(docType: AccountDocType): boolean {
 /** ชนิดเอกสารอ้างอิงที่เลือกได้ในขั้น ① ต่อชนิด adjust (§5.2 J ตัวกรอง "ประเภทเอกสาร") */
 export function adjustRefDocTypesFor(docType: AccountDocType): AccountDocType[] {
   if (docType === "CREDIT_NOTE" || docType === "DEBIT_NOTE") return ["INVOICE", "RECEIPT", "TAX_INVOICE"];
-  if (docType === "CREDIT_NOTE_RECEIVED" || docType === "DEBIT_NOTE_RECEIVED") return ["PURCHASE", "EXPENSE"];
+  // audit 1214 FIN (B2 5c) ▸ รับใบลดหนี้อ้างเอกสารซื้อสินทรัพย์ได้ (ลงบัญชีสินทรัพย์ + ปรับทะเบียน — gl.postAssetCreditNote) · ใบเพิ่มหนี้ยังไม่รองรับสินทรัพย์ ◂
+  if (docType === "CREDIT_NOTE_RECEIVED") return ["PURCHASE", "EXPENSE", "ASSET_PURCHASE"];
+  if (docType === "DEBIT_NOTE_RECEIVED") return ["PURCHASE", "EXPENSE"];
   return [];
 }
 
