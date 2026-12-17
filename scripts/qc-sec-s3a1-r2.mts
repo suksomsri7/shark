@@ -321,7 +321,9 @@ try {
     const reg = await create({});
     chk("T6-1", "ร้านจด VAT · ไม่ระบุ VAT ⇒ บรรทัด vatRateBp 700 · vatMode EXCLUDE · สรุปยอดรวม VAT = 9,630.00 บาท", reg.line0?.vatRateBp === 700 && reg.input.vatMode === "EXCLUDE" && /9,630\.00/.test(reg.summary), JSON.stringify({ out: reg.out.proposalId ? "proposal" : reg.out, line: reg.line0, mode: reg.input.vatMode, summary: reg.summary }).slice(0, 260));
     await setVat(false);
-    const non = await create({});
+    // ORACLE-EDIT (ACC T7.8 · REL §5): เครื่องมือเดิม + อาร์กิวเมนต์เดิมที่ยังรอยืนยันในบทสนทนาเดียวกัน = คืนใบเดิม (ไม่สร้างซ้ำ — pendingItemProposal)
+    //   ⇒ ใบของ T6-1 (จด VAT) ถูกคืนมา · ข้อนี้ทดสอบค่าปริยาย VAT จึงต้องเป็นคำขอใหม่ (รายการต่างจาก T6-1 หนึ่งคำ) ◂
+    const non = await create({ description: "เครื่องชงกาแฟ (ร้านไม่จด VAT)" });
     chk("T6-2", "ร้านไม่จด VAT · ไม่ระบุ ⇒ บรรทัด 0 · vatMode NONE · สรุปยอด 9,000.00 บาท", non.line0?.vatRateBp === 0 && non.input.vatMode === "NONE" && /9,000\.00/.test(non.summary), JSON.stringify({ line: non.line0, mode: non.input.vatMode, summary: non.summary }).slice(0, 260));
     await setVat(true);
     const own = await create({ vatRateBp: 0 });

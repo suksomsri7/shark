@@ -91,6 +91,15 @@ async function cleanup(): Promise<number> {
 }
 
 const OWNER_M = { role: "OWNER", unitAccess: ["*"], permissions: {} };
+// ORACLE-EDIT (ACC T7.6 · audit 1214 · ACCOUNT-HANDOFF "ก่อนขึ้น main"): ออกเลขที่ใบเสนอราคาจากแชท = งานกลับไม่ได้ ⇒ ยืนยันสองชั้น
+//   (ชั้นแรกคืน needsSecondConfirm · คง PENDING · ชั้นสองส่ง confirm2x) — เจ้าของกดยืนยันครบสองชั้นเหมือนบนการ์ด · จดว่าชั้นแรกขอยืนยันซ้ำจริง (Q2-2) ◂
+const first2x = new Set<string>();
+const exec2 = async (id: string): Promise<AnyMod> => {
+  const a = (await proposals.executeProposal(OWNER_M, { tenantId: tid }, id, { userId: U.owner })) as AnyMod;
+  if (!a?.needsSecondConfirm) return a;
+  first2x.add(id);
+  return (await proposals.executeProposal(OWNER_M, { tenantId: tid }, id, { userId: U.owner, confirm2x: true })) as AnyMod;
+};
 const STAFF_PERM = { "ai.chat.send": true, "chat.conversation.read": true, "chat.message.send": true };
 const STAFF_M = { role: "STAFF", unitAccess: ["*"], permissions: STAFF_PERM };
 const actor = () => ({ kind: "member" as const, tenantId: tid, userId: U.owner, membership: OWNER_M });
@@ -178,26 +187,26 @@ try {
     chk("Q2-1", "ผู้กดไม่มีสิทธิ์ออกเอกสาร (STAFF ไม่มี account.doc.issue) ⇒ ok:false ไทย · ข้อเสนอคง PENDING · ใบยัง DRAFT · ไม่มีข้อความออก · ตัวตัดสินออกเอกสาร STAFF=false OWNER/MANAGER=true", eS?.ok === false && thai(eS?.note) && sS?.status === "PENDING" && afterS?.status === "DRAFT" && !afterS?.docNo && !(await outFor(pS.id)) && canStaff === false && canOwner === true && canMgr === true, JSON.stringify({ eS, sS, st: afterS?.status, canStaff, canOwner, canMgr }).slice(0, 300));
     // (ข) OWNER อนุมัติในห้องเลขา (ใบ DRAFT ที่ห้องอ้าง · ไม่ระบุ documentId) ⇒ ออกเอกสาร + ข้อความมีเลขที่/ยอด/ลิงก์
     const p1 = await quoteProposal(room.conversationId);
-    const e1 = await proposals.executeProposal(OWNER_M, { tenantId: tid }, p1.id, { userId: U.owner });
+    const e1 = await exec2(p1.id);
     const d1 = await docRow(qid);
     const body1 = String((await outFor(p1.id))?.body ?? "");
     if (d1?.publicToken) tokensMade.push(d1.publicToken);
     const total = d1 ? (d1.grandTotal / 100).toLocaleString("th-TH", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : "?";
     const audit = await prisma.auditLog.count({ where: { tenantId: tid, action: "account.doc.issue" } as never });
-    chk("Q2-2", "OWNER อนุมัติ ⇒ ok · ใบ DRAFT → AWAITING_ACCEPT + docNo · audit account.doc.issue · ข้อความ OUT มี 'เลขที่ <docNo>' + 'ยอด <บาท> บาท' + '/doc/<token>'", e1?.ok === true && before?.status === "DRAFT" && d1?.status === "AWAITING_ACCEPT" && !!d1?.docNo && audit >= 1 && body1.includes(`เลขที่ ${d1.docNo}`) && body1.includes(`ยอด ${total} บาท`) && !!d1.publicToken && body1.includes(`/doc/${d1.publicToken}`), JSON.stringify({ e1, st: d1?.status, no: d1?.docNo, audit, body: body1.slice(0, 220) }).slice(0, 400));
+    chk("Q2-2", "OWNER อนุมัติ ⇒ ok · ใบ DRAFT → AWAITING_ACCEPT + docNo · audit account.doc.issue · ข้อความ OUT มี 'เลขที่ <docNo>' + 'ยอด <บาท> บาท' + '/doc/<token>' · ORACLE-EDIT: ชั้นแรกขอยืนยันสองชั้น", e1?.ok === true && first2x.has(p1.id) && before?.status === "DRAFT" && d1?.status === "AWAITING_ACCEPT" && !!d1?.docNo && audit >= 1 && body1.includes(`เลขที่ ${d1.docNo}`) && body1.includes(`ยอด ${total} บาท`) && !!d1.publicToken && body1.includes(`/doc/${d1.publicToken}`), JSON.stringify({ e1, st: d1?.status, no: d1?.docNo, audit, body: body1.slice(0, 220) }).slice(0, 400));
     // (ค) ใบออกแล้ว ⇒ ข้อเสนอที่สองไม่ออกซ้ำ (เลขที่เดิม · token เดิม · audit ไม่เพิ่ม)
     const p2 = await quoteProposal(room.conversationId);
-    const e2 = await proposals.executeProposal(OWNER_M, { tenantId: tid }, p2.id, { userId: U.owner });
+    const e2 = await exec2(p2.id);
     const d2 = await docRow(qid);
     const body2 = String((await outFor(p2.id))?.body ?? "");
     const audit2 = await prisma.auditLog.count({ where: { tenantId: tid, action: "account.doc.issue" } as never });
     chk("Q2-3", "ใบออกแล้ว ⇒ ไม่ออกซ้ำ: docNo/token เดิม · audit ออกเอกสารไม่เพิ่ม · ข้อความยังมีเลขที่+ยอด+ลิงก์เดิม", e2?.ok === true && d2?.docNo === d1?.docNo && d2?.publicToken === d1?.publicToken && audit2 === audit && body2.includes(`เลขที่ ${d1?.docNo}`) && body2.includes(`/doc/${d1?.publicToken}`), JSON.stringify({ e2, no: [d1?.docNo, d2?.docNo], audit: [audit, audit2] }).slice(0, 260));
     // (ง) R-Z62 M2: documentId ที่มีบันทึกในห้องนี้ ⇒ ok (token เดิม) · documentId ที่ไม่ได้สร้างในห้องนี้ (ใบ Q1) ⇒ ปฏิเสธไทย คง PENDING
     const p3 = await quoteProposal(room.conversationId, qid);
-    const e3 = await proposals.executeProposal(OWNER_M, { tenantId: tid }, p3.id, { userId: U.owner });
+    const e3 = await exec2(p3.id);
     const body3 = String((await outFor(p3.id))?.body ?? "");
     const p3b = await quoteProposal(room.conversationId, issuedQuote);
-    const e3b = await proposals.executeProposal(OWNER_M, { tenantId: tid }, p3b.id, { userId: U.owner });
+    const e3b = await exec2(p3b.id);
     const s3b = await prisma.aiProposal.findUnique({ where: { id: p3b.id }, select: { status: true } });
     chk("Q2-4", "documentId ที่สร้างในห้องนี้ ⇒ ok + ลิงก์ token เดิม · documentId ที่ไม่ได้สร้างในห้องนี้ ⇒ ok:false ไทย · คง PENDING · ไม่มีข้อความออก (R-Z62 M2)", e3?.ok === true && body3.includes(`/doc/${d1?.publicToken}`) && e3b?.ok === false && thai(e3b?.note) && /งานนี้|ห้อง/.test(String(e3b?.note)) && s3b?.status === "PENDING" && !(await outFor(p3b.id)), JSON.stringify({ e3: e3?.ok, e3b, s3b }).slice(0, 300));
     Q2DOC = qid;
@@ -217,7 +226,7 @@ try {
     const inv = await acc.createDocument({ tenantId: tid, systemId: A, docType: "INVOICE", contactId: contact.id, lines: [{ description: "ค่าบริการ", qty: 1, unitPrice: 100000 }] });
     await linkDocToRoom(rInv, String(inv.id));
     const pInv = await quoteProposal(rInv.conversationId);
-    const eInv = await proposals.executeProposal(OWNER_M, { tenantId: tid }, pInv.id, { userId: U.owner });
+    const eInv = await exec2(pInv.id);
     const sInv = await prisma.aiProposal.findUnique({ where: { id: pInv.id }, select: { status: true } });
     const dInv = await docRow(String(inv.id));
     chk("Q6-1", "ห้องอ้างใบแจ้งหนี้ร่าง (INVOICE DRAFT) ⇒ ok:false ไทย 'เฉพาะใบเสนอราคา' · คง PENDING · ใบยัง DRAFT ไม่มีเลข · ไม่มีข้อความออก (M1)", eInv?.ok === false && /ใบเสนอราคา/.test(String(eInv?.note)) && sInv?.status === "PENDING" && dInv?.status === "DRAFT" && !dInv?.docNo && !(await outFor(pInv.id)), JSON.stringify({ eInv, sInv, d: [dInv?.status, dInv?.docNo] }).slice(0, 300));
@@ -226,7 +235,7 @@ try {
     const qA = await mkQuote(61);
     await linkDocToRoom(rA, qA);
     const pB = await quoteProposal(rB.conversationId, qA);
-    const eB = await proposals.executeProposal(OWNER_M, { tenantId: tid }, pB.id, { userId: U.owner });
+    const eB = await exec2(pB.id);
     const sB = await prisma.aiProposal.findUnique({ where: { id: pB.id }, select: { status: true } });
     const dA = await docRow(qA);
     chk("Q6-2", "documentId ของห้องอื่น ⇒ ok:false ไทย · คง PENDING · ใบนั้นยัง DRAFT (ไม่ถูกออกจากห้องอื่น) (M2)", eB?.ok === false && thai(eB?.note) && sB?.status === "PENDING" && dA?.status === "DRAFT" && !(await outFor(pB.id)), JSON.stringify({ eB, sB, st: dA?.status }).slice(0, 260));
@@ -248,7 +257,7 @@ try {
     const qOff = await mkQuote(62);
     await linkDocToRoom(rOff, qOff);
     const pOff = await quoteProposal(rOff.conversationId);
-    const eOff = await proposals.executeProposal(OWNER_M, { tenantId: tid }, pOff.id, { userId: U.owner });
+    const eOff = await exec2(pOff.id);
     await docSettings.saveDocSettings({ tenantId: tid, systemId: A }, { publicView: { enabled: true, showOutstanding: true, promptPayButton: true, expiryDays: 0 } });
     const bOff = String((await outFor(pOff.id))?.body ?? "");
     const dOff = await docRow(qOff);
@@ -264,7 +273,7 @@ try {
       await linkDocToRoom(r, q);
       const page = lk?.ok ? await get(docRoute, String(lk.token)) : { status: 0 };
       const pq = await quoteProposal(r.conversationId);
-      const eq = await proposals.executeProposal(OWNER_M, { tenantId: tid }, pq.id, { userId: U.owner });
+      const eq = await exec2(pq.id);
       const sq = await prisma.aiProposal.findUnique({ where: { id: pq.id }, select: { status: true } });
       out.push(`${st}:${page.status}:${eq?.ok}:${sq?.status}:${thai(eq?.note)}`);
     }
@@ -276,7 +285,7 @@ try {
     const qF = await mkQuote(65);
     await linkDocToRoom(rF, qF);
     const pF = await prisma.aiProposal.create({ data: { tenantId: tid, conversationId: rF.conversationId, kind: "chat.send", risk: "NORMAL", summary: "ส่งใบ", payload: { systemId: chatSys.id, conversationId: lineConv.id, contactId: lineContact.id, body: "ส่งใบเสนอราคาครับ", kind: "quote" }, status: "PENDING", expiresAt: new Date(Date.now() + 3_600_000) } as never });
-    const eF = await proposals.executeProposal(OWNER_M, { tenantId: tid }, pF.id, { userId: U.owner });
+    const eF = await exec2(pF.id);
     const dF = await docRow(qF);
     const sF = await prisma.aiProposal.findUnique({ where: { id: pF.id }, select: { status: true, resultNote: true } as never }) as AnyMod;
     const logF = await prisma.aiActionLog.count({ where: { tenantId: tid, kind: "account.documents.issue", entityId: qF } });

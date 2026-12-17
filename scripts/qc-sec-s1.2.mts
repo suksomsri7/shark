@@ -22,7 +22,9 @@ const SEC_HOST = "ep-calm-flower-aosbmxhm";
 const SEC_FILE = join(ROOT, "src/lib/ai/secretary/secretary.ts");
 const ACC_FILE = join(ROOT, "src/lib/ai/secretary/access.ts");
 // snapshot ของ buildSystemPrompt @5973db2e (ผู้คุมคำนวณ 4 พ.ย.) — ctx A มีทุกบล็อก · ctx B ว่าง
-const SNAP_A = "da1e5f6986e5f850fe1ec73d48dec1fb159275b0b6c67c6e87433cc01d94de49";
+// ORACLE-EDIT (audit 1214 REL §5 · ACCOUNT-HANDOFF "ก่อนขึ้น main"): บล็อกนักบัญชีของ persona เปลี่ยนโดยงานบัญชี (ACC T7.6 รั้วรับทราบคำเตือน · T7.7 ค่ากฎหมาย ·
+//   T7.8 กติกาเครื่องมือ/วันที่ ค.ศ.→พ.ศ.) ⇒ ctx A (มีระบบ ACCOUNT) ได้ sha ใหม่ · ctx B (ไม่มีระบบ) เท่าเดิม · เดิม da1e5f69… (origin/main eb282901d ยังได้ค่านี้)
+const SNAP_A = "274e46a6dbb2d9f83e740e30d66be26598be38fdf1838c32f366c4cac653d0b1";
 const SNAP_B = "a5fab6d7ae96ce77906aeed061f3b895f9f0fb9f36432a28c321e03ea3f26f62";
 
 if (!FORCED && !existsSync(SEC_FILE)) {
