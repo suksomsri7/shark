@@ -17,7 +17,7 @@ import type {
   Prisma,
 } from "@prisma/client";
 // posting engine (owner = GL-P2P3, ไฟล์ gl.ts) — subagent P2 แค่ import + เรียกตามลายเซ็น
-import { ensureAccounting, pendingInputVatOf, postDocument, postPayment, reverseFor } from "./gl";
+import { ensureAccounting, pendingInputVatOf, postDocument, postPayment, reverseFor, reverseAssetCreditNoteInTx } from "./gl";
 import { depositSettledWhere } from "./deposit-outcome-db"; // ACC T3 merge ▸ แท็บ "หักมัดจำครบแล้ว" ◂
 // reuse (read-only) helper จาก service P1 — ห้ามแก้ service.ts
 import {
@@ -1727,6 +1727,8 @@ export async function voidExpenseDoc(
         },
       });
       if (posted) {
+        // audit 1214 FIN (B2 5c) ▸ ใบลดหนี้ที่ปรับทะเบียนสินทรัพย์ ⇒ ถอยทะเบียนในธุรกรรมเดียวกับการกลับรายการ (ปฏิเสธเมื่อสินทรัพย์ถูกจำหน่าย/คืนไปแล้ว) ◂
+        if (doc.docType === "CREDIT_NOTE_RECEIVED") await reverseAssetCreditNoteInTx({ tenantId, systemId }, tx, id);
         await reverseFor({ tenantId, systemId }, "AccountDocument", id, reason, tx);
       }
       // ACC T1.4 §7 — ใบซื้อที่มีใบกำกับภาษีซื้อ: ยกเลิก/กลับรายการ PTX ด้วย (เดิม 1155 ติดลบเมื่อ PTX รับแล้ว · PTX รอรับค้างในทะเบียน)

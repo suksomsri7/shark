@@ -791,25 +791,136 @@ export async function pendingInputVatOf(ctx: GlCtx, sourceIds: readonly string[]
 }
 
 /** ใบลด/เพิ่มหนี้รับ: ขาต้นทุน + ขา VAT ตามสถานะของใบเดิม (side CR = ใบลดหนี้ · DR = ใบเพิ่มหนี้) */
-async function adjustPurchaseVat(ctx: GlCtx, db: Db, b: Book, doc: SaleDoc, rate: number, afterDiscount: number, side: "CR" | "DR"): Promise<void> {
+async function adjustPurchaseVat(
+  ctx: GlCtx,
+  db: Db,
+  b: Book,
+  doc: SaleDoc,
+  rate: number,
+  afterDiscount: number,
+  side: "CR" | "DR",
+  /** audit 1214 FIN (B2 5c) ▸ ใบลดหนี้ของเอกสารซื้อสินทรัพย์: ไม่ลงขาต้นทุนที่นี่ (ผู้เรียกลงที่บัญชีสินทรัพย์/ทะเบียน) ·
+   *  ภาษีซื้อที่ขอคืนไม่ได้เข้าราคาทุนเสมอ (กระจกของ ASSET_PURCHASE — TFRS for NPAEs 10.5) · คืน = ยอดขาต้นทุน ◂ */
+  asset?: { skipCost: true },
+): Promise<number> {
   const post = (id: string, amt: number, note?: string) => (side === "CR" ? b.cr(id, amt, note) : b.dr(id, amt, note));
-  const costAcct = await b.id("PURCHASE_DEFAULT", doc.docType);
   const vat = rate > 0 ? doc.vatAmount : 0;
   const w = vat > 0 && doc.sourceDocId ? await sourcePurchaseVatWeights(ctx, doc.sourceDocId, db) : null;
   if (!w || BUCKETS.every((k) => w[k] <= 0)) {
-    post(costAcct, afterDiscount);
+    if (!asset) post(await b.id("PURCHASE_DEFAULT", doc.docType), afterDiscount);
     if (vat > 0) post(await b.id("VAT_INPUT"), vat);
-    return;
+    return afterDiscount;
   }
   const parts = splitBuckets(vat, w);
   const ivs = await inputVatSettingsOf(ctx, db);
   let cost = afterDiscount;
   for (const k of BUCKETS) {
     if (parts[k] === 0) continue;
-    if ((k === "NC_DEDUCTIBLE" || k === "NC_DISALLOWED") && ivs.nonClaimPosting === "INTO_COST") cost += parts[k];
+    if ((k === "NC_DEDUCTIBLE" || k === "NC_DISALLOWED") && (asset || ivs.nonClaimPosting === "INTO_COST")) cost += parts[k];
     else post(await bucketLedger(b, k, doc.docType), parts[k], k === "CLAIM" || k === "PENDING" ? undefined : "ภาษีซื้อไม่ขอคืน");
   }
-  post(costAcct, cost);
+  if (!asset) post(await b.id("PURCHASE_DEFAULT", doc.docType), cost);
+  return cost;
+}
+
+/** audit 1214 FIN (B2 5c) ▸ ทะเบียนสินทรัพย์: ชนิดการปรับจากใบลดหนี้ที่รับ ◂ */
+export const ASSET_CN_RETURN = "RETURN";
+export const ASSET_CN_REDUCTION = "COST_REDUCTION";
+
+/**
+ * audit 1214 FIN (B2 5c) ▸ ใบลดหนี้ที่รับ (CREDIT_NOTE_RECEIVED) อ้างเอกสารซื้อสินทรัพย์ — ขาต้นทุนลงที่ "บัญชีสินทรัพย์" ไม่ใช่ซื้อ/ค่าใช้จ่าย
+ *   (เดิม Cr 5000 ซื้อสินค้า ⇒ 16xx ค้างราคาเต็ม · ค่าเสื่อมคิดจากราคาเดิม) และปรับทะเบียนในธุรกรรมเดียวกับใบสำคัญ:
+ *   - ยังไม่ขึ้นทะเบียน: Cr บัญชีสินทรัพย์ของเอกสารต้นทาง (ขึ้นทะเบียนทีหลังด้วยราคาสุทธิ — listAssetSourceDocs หักใบลดหนี้ให้)
+ *   - ขึ้นทะเบียนแล้ว · ลดบางส่วน: Cr บัญชีสินทรัพย์ของทะเบียน · ราคาทุนลด · ค่าเสื่อมงวดต่อไป = มูลค่าคงเหลือ ÷ งวดที่เหลือ
+ *     (TFRS for NPAEs 10.29/10.35 "ทันทีเป็นต้นไป" โดยเทียบเคียง — ไม่ย้อนแก้ค่าเสื่อมที่ลงแล้ว) · มูลค่าตามบัญชีหลังลดต่ำกว่าซาก = ปฏิเสธ
+ *   - ขึ้นทะเบียนแล้ว · ลดเต็มราคาทุน (คืนสินทรัพย์ทั้งหมด): เลิกรับรู้ (10.30 หยุดค่าเสื่อม · 10.41 กำไร/ขาดทุน = สิ่งตอบแทน − มูลค่าตามบัญชี)
+ *     Dr ค่าเสื่อมสะสม · Cr ราคาทุน · ส่วนต่างเข้า 4900 · สถานะ DISPOSED วิธี RETURN
+ *   - สินทรัพย์จำหน่าย/ตัดบัญชีไปแล้ว หรือมีค่าเสื่อมงวดหลังวันที่ใบลดหนี้ = ปฏิเสธ (ให้จัดการทะเบียนก่อน)
+ *   ภาษีซื้อ = ทางเดิมของใบลดหนี้ (adjustPurchaseVat) · ยกเลิกใบลดหนี้ = `reverseAssetCreditNoteInTx` ◂
+ */
+async function postAssetCreditNote(ctx: GlCtx, db: Db, b: Book, doc: SaleDoc, srcId: string, rate: number, afterDiscount: number): Promise<void> {
+  const reduce = await adjustPurchaseVat(ctx, db, b, doc, rate, afterDiscount, "CR", { skipCost: true });
+  const asset = await db.accountFixedAsset.findFirst({ where: { systemId: ctx.systemId, sourceDocumentId: srcId }, select: { id: true } });
+  if (!asset) {
+    const srcLine = await db.accountDocumentLine.findFirst({ where: { documentId: srcId, systemId: ctx.systemId, accountId: { not: null } }, orderBy: { sortOrder: "asc" }, select: { accountId: true } });
+    if (reduce > 0) b.cr(srcLine?.accountId ?? (await b.id("ASSET_DEFAULT", "ASSET_PURCHASE")), reduce, "ลดราคาทุนสินทรัพย์ (ใบลดหนี้)");
+    return;
+  }
+  await db.$queryRaw`SELECT "id" FROM "AccountFixedAsset" WHERE "id" = ${asset.id} AND "systemId" = ${ctx.systemId} FOR UPDATE`;
+  const a = await db.accountFixedAsset.findFirst({ where: { id: asset.id, systemId: ctx.systemId } });
+  if (!a) throw new Error("ไม่พบสินทรัพย์ในทะเบียน");
+  if (a.status === "DISPOSED" || a.status === "WRITTEN_OFF")
+    throw new Error(`สินทรัพย์ ${a.code} จำหน่าย/ตัดบัญชีไปแล้ว — ใบลดหนี้ของสินทรัพย์ที่ออกจากทะเบียนแล้วปรับราคาทุนไม่ได้ (ถอยการจำหน่ายก่อน หรือบันทึกผลต่างด้วยรายการปรับปรุงที่สมุดรายวัน)`);
+  const prior = await db.accountFixedAssetAdjustment.findUnique({ where: { documentId: doc.id }, select: { id: true, reversedAt: true } });
+  if (prior && !prior.reversedAt) throw new Error("ใบลดหนี้นี้ปรับทะเบียนสินทรัพย์ไปแล้ว");
+  const bkk = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Bangkok", year: "numeric", month: "2-digit", day: "2-digit" }).format(doc.issueDate).slice(0, 7);
+  const later = await db.accountDepreciation.findFirst({ where: { assetId: a.id, periodKey: { gt: bkk } }, orderBy: { periodKey: "desc" }, select: { periodKey: true } });
+  if (later) throw new Error(`สินทรัพย์ ${a.code} มีค่าเสื่อมงวด ${later.periodKey} ซึ่งหลังวันที่ใบลดหนี้ — กลับรายการใบค่าเสื่อมงวดนั้นที่สมุดรายวันก่อน หรือลงวันที่ใบลดหนี้ในงวดล่าสุด`);
+  const agg = await db.accountDepreciation.aggregate({ where: { assetId: a.id }, _sum: { amount: true } });
+  const accum = agg._sum.amount ?? 0;
+  if (reduce >= a.cost) {
+    // คืนสินทรัพย์ทั้งหมด ⇒ เลิกรับรู้
+    if (accum > 0) b.dr(a.accumAccountId, accum, "ล้างค่าเสื่อมสะสม (คืนสินทรัพย์)");
+    b.cr(a.assetAccountId, a.cost, "ตัดราคาทุนสินทรัพย์ (คืนผู้ขาย)");
+    const gain = reduce - (a.cost - accum);
+    const gainId = await b.id("ASSET_DISPOSAL_GAIN");
+    if (gain > 0) b.cr(gainId, gain, "กำไรจากการคืนสินทรัพย์");
+    else if (gain < 0) b.dr(gainId, -gain, "ขาดทุนจากการคืนสินทรัพย์");
+    await db.accountFixedAsset.update({ where: { id: a.id }, data: { status: "DISPOSED", disposedAt: doc.issueDate, disposalMethod: ASSET_CN_RETURN, disposalAmount: reduce } });
+  } else {
+    const newCost = a.cost - reduce;
+    if (newCost - accum < a.salvageValue)
+      throw new Error(`ยอดลดหนี้ ฿${(reduce / 100).toFixed(2)} ทำให้มูลค่าตามบัญชีของ ${a.code} ต่ำกว่ามูลค่าซาก — ตรวจยอด หรือปรับมูลค่าซากในทะเบียนก่อน`);
+    if (reduce > 0) b.cr(a.assetAccountId, reduce, `ลดราคาทุนสินทรัพย์ ${a.code} (ใบลดหนี้)`);
+    await db.accountFixedAsset.update({ where: { id: a.id }, data: { cost: newCost, originalCost: a.originalCost ?? a.cost } });
+  }
+  const data = { tenantId: ctx.tenantId, systemId: ctx.systemId, assetId: a.id, documentId: doc.id, kind: reduce >= a.cost ? ASSET_CN_RETURN : ASSET_CN_REDUCTION, amount: reduce, costBefore: a.cost, statusBefore: a.status, reversedAt: null };
+  if (prior) await db.accountFixedAssetAdjustment.update({ where: { id: prior.id }, data });
+  else await db.accountFixedAssetAdjustment.create({ data });
+}
+
+/**
+ * audit 1214 FIN (B2 5c) ▸ ยกเลิกใบลดหนี้ที่รับซึ่งปรับทะเบียนสินทรัพย์ — ถอยทะเบียนในธุรกรรมเดียวกับการกลับรายการ (เรียกก่อน reverseFor)
+ *   ลดบางส่วน: คืนราคาทุน (ค่าเสื่อมงวดต่อไปคิดตามมูลค่าคงเหลือ ÷ งวดที่เหลือ) · คืนทั้งหมด: กลับสถานะเดิม ล้างข้อมูลจำหน่าย
+ *   สินทรัพย์ถูกจำหน่าย/คืนด้วยใบอื่นหลังจากนั้น = ปฏิเสธ (ถอยรายการหลังก่อน) ◂
+ */
+export async function reverseAssetCreditNoteInTx(ctx: GlCtx, db: Tx, documentId: string): Promise<void> {
+  const adj = await db.accountFixedAssetAdjustment.findUnique({ where: { documentId } });
+  if (!adj) {
+    // ใบลดหนี้ที่ออกก่อนขึ้นทะเบียน (ทะเบียนตั้งราคาทุนสุทธิแล้ว) — ยกเลิกแล้ว 16xx กลับขึ้นแต่ทะเบียนไม่รู้ยอด ⇒ ปฏิเสธ
+    const cn = await db.accountDocument.findFirst({ where: { id: documentId, systemId: ctx.systemId }, select: { sourceDocId: true } });
+    const reg = cn?.sourceDocId ? await db.accountFixedAsset.findFirst({ where: { systemId: ctx.systemId, sourceDocumentId: cn.sourceDocId }, select: { code: true, assetAccountId: true } }) : null;
+    // ใบลดหนี้ก่อน FIN (ขาต้นทุนลง 5000) ไม่แตะ 16xx ⇒ ยกเลิกได้ตามเดิม — ปฏิเสธเฉพาะใบที่ลดบัญชีสินทรัพย์ของทะเบียนจริง
+    const hitsAsset = reg
+      ? (await db.accountJournalLine.count({ where: { systemId: ctx.systemId, accountId: reg.assetAccountId, credit: { gt: 0 }, entry: { refType: "AccountDocument", refId: documentId, reversalOfId: null } } })) > 0
+      : false;
+    if (reg && hitsAsset) throw new Error(`ใบลดหนี้นี้ออกก่อนขึ้นทะเบียนสินทรัพย์ ${reg.code} (ทะเบียนใช้ราคาทุนสุทธิแล้ว) — ยกเลิกไม่ได้ ให้บันทึกใบเพิ่มหนี้ที่รับหรือปรับทะเบียนแทน`);
+    return;
+  }
+  if (adj.reversedAt || adj.systemId !== ctx.systemId) return;
+  await db.$queryRaw`SELECT "id" FROM "AccountFixedAsset" WHERE "id" = ${adj.assetId} AND "systemId" = ${ctx.systemId} FOR UPDATE`;
+  const a = await db.accountFixedAsset.findFirst({ where: { id: adj.assetId, systemId: ctx.systemId } });
+  if (!a) throw new Error("ไม่พบสินทรัพย์ในทะเบียนที่ใบลดหนี้นี้ปรับไว้");
+  if (adj.kind === ASSET_CN_RETURN) {
+    if (a.status !== "DISPOSED" || a.disposalMethod !== ASSET_CN_RETURN) throw new Error(`สถานะสินทรัพย์ ${a.code} เปลี่ยนไปแล้ว — ยกเลิกใบลดหนี้ที่คืนสินทรัพย์นี้ไม่ได้`);
+    await db.accountFixedAsset.update({ where: { id: a.id }, data: { status: adj.statusBefore, disposedAt: null, disposalMethod: null, disposalAmount: null } });
+  } else {
+    if (a.status === "DISPOSED" || a.status === "WRITTEN_OFF") throw new Error(`สินทรัพย์ ${a.code} จำหน่าย/ตัดบัญชี/คืนไปแล้ว — ถอยรายการนั้นก่อน แล้วจึงยกเลิกใบลดหนี้`);
+    const cost = a.cost + adj.amount;
+    const deps = await db.accountDepreciation.count({ where: { assetId: a.id, createdAt: { gt: adj.createdAt } } });
+    const agg = await db.accountDepreciation.aggregate({ where: { assetId: a.id }, _sum: { amount: true } });
+    const full = (agg._sum.amount ?? 0) >= cost - a.salvageValue;
+    await db.accountFixedAsset.update({
+      where: { id: a.id },
+      data: {
+        cost,
+        // กลับราคาเดิมและยังไม่เคยคิดค่าเสื่อมด้วยฐานใหม่ = เหมือนไม่เคยปรับ (สูตรเดิม) · ไม่งั้นคงทางเฉลี่ยตามงวดที่เหลือ
+        originalCost: a.originalCost === cost && deps === 0 ? null : a.originalCost,
+        status: a.status === "FULLY_DEPRECIATED" && !full ? "ACTIVE" : a.status,
+      },
+    });
+  }
+  await db.accountFixedAssetAdjustment.update({ where: { id: adj.id }, data: { reversedAt: new Date() } });
 }
 
 // ─────────────────── postDocument ───────────────────
@@ -1156,7 +1267,10 @@ export async function postDocument(
         // รับใบลดหนี้จากผู้ขาย: Dr 2100 เจ้าหนี้ · Cr ต้นทุน/ค่าใช้จ่าย + Cr 1150 (กลับภาษีซื้อ)
         b.dr(await b.id("AP"), doc.grandTotal, undefined, doc.contactId ?? undefined); // ACC T4.2 ▸ ผู้ติดต่อบนบรรทัดลูกหนี้/เจ้าหนี้ ◂
         // ACC T1.5 §5: VAT ตามสถานะปัจจุบันของใบเดิม (เคลม 1150 · รอ 1155 · ไม่ขอคืน 6950/6960 หรือต้นทุน) · ไม่อ้างใบเดิม = 1150 (เดิม)
-        await adjustPurchaseVat(ctx, db, b, doc, rate, afterDiscount, "CR");
+        // audit 1214 FIN (B2 5c) ▸ ใบเดิมเป็นเอกสารซื้อสินทรัพย์ ⇒ ขาต้นทุนลงบัญชีสินทรัพย์ + ปรับทะเบียน (postAssetCreditNote) ◂
+        const cnSrc = doc.sourceDocId ? await db.accountDocument.findFirst({ where: { id: doc.sourceDocId, systemId: ctx.systemId }, select: { id: true, docType: true } }) : null;
+        if (cnSrc?.docType === "ASSET_PURCHASE") await postAssetCreditNote(ctx, db, b, doc, cnSrc.id, rate, afterDiscount);
+        else await adjustPurchaseVat(ctx, db, b, doc, rate, afterDiscount, "CR");
         book = "PURCHASES";
         opts = { book, journal: "DOC", date: doc.issueDate, refType: "AccountDocument", refId: docId, event, memo: "รับใบลดหนี้" };
         break;

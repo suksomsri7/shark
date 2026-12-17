@@ -24,6 +24,7 @@ export const ASSET_STATUS_LABEL: Record<string, string> = {
 export const DISPOSAL_METHOD_LABEL: Record<string, string> = {
   SELL: "ขาย",
   WRITE_OFF: "ตัดบัญชี",
+  RETURN: "คืนผู้ขาย (ใบลดหนี้)", // audit 1214 FIN (B2 5c) ◂
 };
 
 // ─────────────────── 1) ตารางค่าเสื่อมรายงวด (§11.5) ───────────────────
@@ -150,6 +151,7 @@ export async function assetDetail(ctx: AssetCtx, assetId: string): Promise<Asset
             accumDepreciation: accum,
             startDepDate: a.startDepDate,
             taxClass: a.taxClass,
+            originalCost: a.originalCost, // audit 1214 FIN (B2 5c) ◂
           })
         : 0,
     rows,
@@ -225,6 +227,7 @@ export async function previewDepreciation(
       accumDepreciation: accum,
       startDepDate: a.startDepDate,
       taxClass: a.taxClass,
+      originalCost: a.originalCost, // audit 1214 FIN (B2 5c) ◂
     });
     const land = assetTaxClassOf(a.taxClass) === "LAND";
     const skipReason = alreadyPosted

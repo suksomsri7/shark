@@ -565,6 +565,7 @@ const MODULE_SCOPES: Record<string, ScopeDescriptor> = {
   AccountPeriod: sys(),
   AccountFixedAsset: sys(),
   AccountDepreciation: sys(),
+  AccountFixedAssetAdjustment: sys(), // audit 1214 FIN (B2 5c) ▸ ใบลดหนี้ที่รับปรับทะเบียนสินทรัพย์ ◂
   AccountAttachment: sys(),
   AccountSystemLink: sys(),
   // Account — เอกสารประจำ (V2 · WO 1.9)

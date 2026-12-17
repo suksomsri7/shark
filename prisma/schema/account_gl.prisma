@@ -662,6 +662,8 @@ model AccountFixedAsset {
   // ACC T4.3 (เลน 2) ▸ ประเภททางภาษี: LAND (ไม่คิดค่าเสื่อม) · BUILDING · TEMP_BUILDING · COMPUTER · PASSENGER_CAR · INTANGIBLE · OTHER (null = OTHER) ◂
   taxClass         String?
   note             String?
+  // audit 1214 FIN (B2 5c) ▸ ราคาทุนก่อนปรับครั้งแรกด้วยใบลดหนี้ที่รับ (null = ไม่เคยปรับ) — มีค่า ⇒ ค่าเสื่อมงวดต่อไปเฉลี่ยมูลค่าที่เหลือตามงวดที่เหลือ (ทันทีเป็นต้นไป) ◂
+  originalCost     Int?
   createdAt        DateTime           @default(now())
   updatedAt        DateTime           @updatedAt
 
@@ -669,6 +671,26 @@ model AccountFixedAsset {
 
   @@unique([systemId, code])
   @@index([systemId, status])
+}
+
+// audit 1214 FIN (B2 5c) ▸ ใบลดหนี้ที่รับ (CREDIT_NOTE_RECEIVED) อ้างเอกสารซื้อสินทรัพย์ที่ขึ้นทะเบียนแล้ว ⇒ ปรับทะเบียน 1 แถวต่อใบ
+//   kind COST_REDUCTION = ลดราคาทุน (ค่าเสื่อมงวดต่อไปคิดจากฐานใหม่) · RETURN = คืนสินทรัพย์ทั้งหมด (เลิกรับรู้)
+//   ยกเลิกใบลดหนี้ = ถอยทะเบียนจาก costBefore/statusBefore (reversedAt) ◂
+model AccountFixedAssetAdjustment {
+  id           String             @id @default(cuid())
+  tenantId     String
+  systemId     String
+  assetId      String
+  documentId   String
+  kind         String
+  amount       Int
+  costBefore   Int
+  statusBefore AccountAssetStatus
+  reversedAt   DateTime?
+  createdAt    DateTime           @default(now())
+
+  @@unique([documentId])
+  @@index([systemId, assetId])
 }
 
 model AccountDepreciation {

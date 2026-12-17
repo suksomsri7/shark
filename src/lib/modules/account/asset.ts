@@ -141,13 +141,22 @@ export async function listAssetSourceDocs(ctx: AssetCtx): Promise<
     },
     orderBy: { issueDate: "desc" },
   });
+  // audit 1214 FIN (B2 5c) ▸ ใบลดหนี้ที่รับซึ่งออกแล้วก่อนขึ้นทะเบียน ลด 16xx ไปแล้ว ⇒ ค่าเริ่มของราคาทุน = ฐานสุทธิหลังหักใบลดหนี้ ◂
+  const cns = docs.length
+    ? await prisma.accountDocument.findMany({
+        where: { systemId: ctx.systemId, docType: "CREDIT_NOTE_RECEIVED", sourceDocId: { in: docs.map((d) => d.id) }, status: { notIn: ["DRAFT", "VOIDED", "CANCELLED"] } },
+        select: { sourceDocId: true, subTotal: true, discountAmount: true },
+      })
+    : [];
+  const credited = new Map<string, number>();
+  for (const c of cns) credited.set(c.sourceDocId!, (credited.get(c.sourceDocId!) ?? 0) + c.subTotal - c.discountAmount);
   return docs
     .filter((d) => !used.has(d.id))
     .map((d) => ({
       id: d.id,
       docNo: d.docNo,
       issueDate: d.issueDate,
-      base: d.subTotal - d.discountAmount, // ยอดที่ลง 16xx (ไม่รวม VAT ซื้อ)
+      base: d.subTotal - d.discountAmount - (credited.get(d.id) ?? 0), // ยอดที่ลง 16xx (ไม่รวม VAT ซื้อ) หลังหักใบลดหนี้ที่รับ
       contactName: d.contact?.name ?? null,
       // ชื่อในบรรทัดเก็บแบบ "ชื่อ\nคำอธิบาย" (packDescription) — ใช้บรรทัดแรกเป็นชื่อสินทรัพย์
       firstLineName: d.lines[0]?.description.split("\n")[0]?.trim() || null,
@@ -176,6 +185,8 @@ export type AssetRow = {
   disposedAt: Date | null;
   /** ACC T4.3 ▸ ประเภททางภาษี (LAND = ไม่คิดค่าเสื่อม) ◂ */
   taxClass: AssetTaxClass;
+  /** audit 1214 FIN (B2 5c) ▸ ราคาทุนก่อนปรับด้วยใบลดหนี้ (null = ไม่เคยปรับ) ◂ */
+  originalCost: number | null;
   /** WO B4 additive — บัญชีที่ผูก (สินทรัพย์ · ค่าเสื่อมสะสม · ค่าใช้จ่าย) ชุดเดียวกับ `assetDetail` */
   accounts: { asset: LedgerOption | null; accum: LedgerOption | null; expense: LedgerOption | null };
 };
@@ -223,6 +234,7 @@ export async function listAssets(ctx: AssetCtx): Promise<AssetRow[]> {
       disposalAmount: a.disposalAmount,
       disposedAt: a.disposedAt,
       taxClass: assetTaxClassOf(a.taxClass),
+      originalCost: a.originalCost,
       accounts: {
         asset: ledgerById.get(a.assetAccountId) ?? null,
         accum: ledgerById.get(a.accumAccountId) ?? null,
@@ -403,6 +415,7 @@ export function nextDepreciationAmount(a: {
   accumDepreciation: number;
   startDepDate?: Date | string | null;
   taxClass?: string | null;
+  originalCost?: number | null; // audit 1214 FIN (B2 5c) ◂
 }): number {
   return depreciationAmountFor(a);
 }
@@ -473,6 +486,7 @@ export async function runDepreciation(
           accumDepreciation,
           startDepDate: a.startDepDate,
           taxClass: a.taxClass,
+          originalCost: a.originalCost, // audit 1214 FIN (B2 5c) ◂
         });
         if (amount <= 0) {
           // ไม่มีค่าเสื่อมเหลือ → mark FULLY_DEPRECIATED

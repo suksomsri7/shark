@@ -555,6 +555,7 @@ export function assetRowView(a: AssetRow) {
       accumDepreciation: a.accumDepreciation,
       startDepDate: a.startDepDate,
       taxClass: a.taxClass,
+      originalCost: a.originalCost, // audit 1214 FIN (B2 5c) ◂
     }),
     taxClass: a.taxClass,
     periodsPosted: a.monthsDepreciated,

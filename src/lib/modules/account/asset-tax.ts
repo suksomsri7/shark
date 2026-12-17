@@ -52,6 +52,8 @@ export function depreciationAmountFor(a: {
   accumDepreciation: number;
   startDepDate?: Date | string | null;
   taxClass?: string | null;
+  /** audit 1214 FIN (B2 5c) ▸ ราคาทุนก่อนปรับด้วยใบลดหนี้ที่รับ — มีค่า (ไม่ null) ⇒ งวดปกติ = มูลค่าที่เหลือ ÷ งวดที่เหลือ (ทันทีเป็นต้นไป · ไม่แก้งวดที่ลงแล้ว) ◂ */
+  originalCost?: number | null;
 }): number {
   if (assetTaxClassOf(a.taxClass) === "LAND") return 0;
   const base = a.cost - a.salvageValue;
@@ -64,6 +66,12 @@ export function depreciationAmountFor(a: {
   if (a.monthsDepreciated === 0 && p.prorated) {
     const first = Math.round((base * p.daysUsed) / (a.usefulLifeMonths * p.daysInMonth));
     return Math.max(0, Math.min(first, remaining));
+  }
+  // audit 1214 FIN (B2 5c) ▸ ราคาทุนถูกปรับหลังเริ่มคิดค่าเสื่อม ⇒ เฉลี่ยมูลค่าคงเหลือที่ยังคิดได้ตามงวดที่เหลือ
+  //   (TFRS for NPAEs 10.29/10.35 การเปลี่ยนประมาณการ "ทันทีเป็นต้นไป" — ใช้โดยเทียบเคียง · ไม่ย้อนแก้งวดที่ลงแล้ว) ◂
+  if (a.originalCost != null && a.monthsDepreciated > 0) {
+    const even = Math.round(remaining / (totalPeriods - a.monthsDepreciated));
+    return Math.max(0, Math.min(even, remaining));
   }
   const monthly = Math.round(base / a.usefulLifeMonths);
   return Math.max(0, Math.min(monthly, remaining));
