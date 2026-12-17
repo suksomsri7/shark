@@ -889,6 +889,95 @@
      "sleep": 900
     }
    ]
+  },
+  {
+   "name": "fab-1-default",
+   "route": "/",
+   "steps": [
+    {
+     "gone": "launch-overlay"
+    },
+    {
+     "wait": "lekaa-fab"
+    },
+    {
+     "sleep": 800
+    }
+   ]
+  },
+  {
+   "name": "fab-2-dragging",
+   "route": "/",
+   "steps": [
+    {
+     "gone": "launch-overlay"
+    },
+    {
+     "wait": "lekaa-fab"
+    },
+    {
+     "sleep": 800
+    },
+    {
+     "press": [
+      "lekaa-fab",
+      -170,
+      -260
+     ]
+    }
+   ]
+  },
+  {
+   "name": "fab-3-snapped",
+   "route": "/",
+   "steps": [
+    {
+     "gone": "launch-overlay"
+    },
+    {
+     "wait": "lekaa-fab"
+    },
+    {
+     "sleep": 800
+    },
+    {
+     "press": [
+      "lekaa-fab",
+      -170,
+      -260
+     ]
+    },
+    {
+     "up": true
+    },
+    {
+     "sleep": 900
+    }
+   ]
+  },
+  {
+   "name": "fab-4-tap-opens",
+   "route": "/",
+   "steps": [
+    {
+     "gone": "launch-overlay"
+    },
+    {
+     "wait": "lekaa-fab"
+    },
+    {
+     "sleep": 800
+    },
+    {
+     "tap": "lekaa-fab"
+    },
+    {
+     "wait": "lekaa-card"
+    },
+    {
+     "sleep": 500
+    }
+   ]
   }
  ]
 }
