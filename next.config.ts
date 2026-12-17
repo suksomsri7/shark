@@ -11,9 +11,10 @@ const nextConfig: NextConfig = {
   // SEC S3a.5 ส่วน B ▸ PDF ใบเสนอราคาสาธารณะอ่านฟอนต์ Sarabun จากไฟล์ (fs · path จาก process.cwd()) — บังคับรวมไฟล์ฟอนต์ในฟังก์ชันของ route นี้ ◂
   outputFileTracingIncludes: {
     "/doc/\\[token\\]/pdf": ["./public/fonts/sarabun/**/*"],
+    // (ชี้ path จริงใต้ .pnpm — node_modules/pdfkit เป็น symlink ⇒ Vercel ปฏิเสธแพ็กเกจ "files in symlinked directories" · deploy f8811041f ล้ม 17 ธ.ค.)
     // ACC T5.4 ▸ PDF e-Tax ประทับเวลา (pdfkit อ่านฟอนต์ Sarabun + โปรไฟล์สี sRGB ของ pdfkit จากไฟล์) — ทาง REST และหน้าเอกสาร ◂
-    "/api/v1/account/\\[\\.\\.\\.path\\]": ["./public/fonts/sarabun/**/*", "./node_modules/pdfkit/js/data/**/*"],
-    "/app/sys/\\[id\\]/account/docs/\\[docType\\]/\\[docId\\]": ["./public/fonts/sarabun/**/*", "./node_modules/pdfkit/js/data/**/*"],
+    "/api/v1/account/\\[\\.\\.\\.path\\]": ["./public/fonts/sarabun/**/*", "./node_modules/.pnpm/pdfkit@*/node_modules/pdfkit/js/data/**/*"],
+    "/app/sys/\\[id\\]/account/docs/\\[docType\\]/\\[docId\\]": ["./public/fonts/sarabun/**/*", "./node_modules/.pnpm/pdfkit@*/node_modules/pdfkit/js/data/**/*"],
   },
   // ACC T5.4 ▸ pdfkit อ่านไฟล์ข้อมูลของตัวเอง (AFM/ICC) ด้วย fs + __dirname — ห้ามรวมเข้า bundle ◂
   serverExternalPackages: ["pdfkit"],
