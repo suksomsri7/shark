@@ -1,6 +1,8 @@
 # ผู้ตรวจอิสระ รอบ 3 — diff `03ac30184..db53d296f` (A2 + B2 + RV2 · อ่านจาก git objects · 17 ธ.ค. 2569)
 
-สถานะ: OPEN → รอบแก้ "RV3" หลังด่านรวม · เลขบรรทัดที่ db53d296f · path ใต้ `src/lib/modules/` เว้นแต่ระบุ
+สถานะ: **แก้ในรอบ RV3** (`wip/acc-audit-1214-rv3` · รายละเอียด/ข้อสอบ `AUDIT-1214-RV3.md`) — M1 ✅ M2 ✅ S1 ✅ S2 ✅ S3 ⏸ เจ้าของตัดสิน S4 ✅ S5 ✅ S6 ✅ S7 ✅ · หมายเหตุ: SF3 ✅ (AI ส่ง hash · ตีกลับเทียบ) · หลายสมุด ✅ · m2.6 S4.2 ยังไม่แก้ (ผ่านเปล่าเมื่อสมุดสมาชิกไม่จด VAT — ไม่ได้แตะ) · SF6 SF9 HR-50ทวิ ไม่อยู่ในขอบเขต RV3
+
+เดิม: OPEN → รอบแก้ "RV3" หลังด่านรวม · เลขบรรทัดที่ db53d296f · path ใต้ `src/lib/modules/` เว้นแต่ระบุ
 
 ## ต้องแก้
 - **M1** ตัวปิดบังเงินเดือนไม่ fail-closed: `account/payroll-mask.ts:20 isPayrollEntry` รู้จักแค่ `refType "hr-payroll"` กับ `AccountManualJV` ที่ idempotencyKey มี `#HR_PAYROLL_V1:` · `hr/payroll.ts:3062` (กิ่งไม่ใช่ H3.7 ของ `approveRunV2` เมื่อไม่มี `actor.userId`) ยังเรียก `postPayrollJV` แบบไม่มีคีย์ (`gl.ts:2718`) → ไม่มี marker · JV เงินเดือน V1 เก่าบน prod ทั้งหมดก็รูปนี้ → ผู้ไม่มี `hr.payroll.read` เห็นบรรทัดเต็ม · แก้: ระบุด้วย `HrPayrollRun.journalEntryId` (join/ชุด prefetch) + เปลี่ยน :3062 เป็น `postPayrollV1KeyedJV` · ไม่มีข้อสอบ
