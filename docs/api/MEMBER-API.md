@@ -1913,7 +1913,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/member/giftcards/123/transfer" \
 
 #### `giftcards.use`
 
-**POST /giftcards/{number}/use** - Charge a sale to a gift card. The PIN is required and too many wrong tries lock the card for a while. · scope: `member.giftcard.sell` · write
+**POST /giftcards/{number}/use** - Charge a sale to a gift card. The PIN is required and too many wrong tries lock the card for a while. When the shop's book is VAT registered the charge is booked with output VAT at use, but no tax invoice is issued by this call: the calling system must issue the tax invoice for the sale itself. For a sale made in SHARK POS, pay with the gift card as a tender at the register instead. · scope: `member.giftcard.sell` · write
 
 Path parameters: `number` (required).
 

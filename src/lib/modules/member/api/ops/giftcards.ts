@@ -128,7 +128,7 @@ const use = defineMemberOp({
   path: "/giftcards/{number}/use",
   kind: "write",
   action: "member.giftcard.sell",
-  summary: "Charge a sale to a gift card. The PIN is required and too many wrong tries lock the card for a while.",
+  summary: "Charge a sale to a gift card. The PIN is required and too many wrong tries lock the card for a while. When the shop's book is VAT registered the charge is booked with output VAT at use, but no tax invoice is issued by this call: the calling system must issue the tax invoice for the sale itself. For a sale made in SHARK POS, pay with the gift card as a tender at the register instead.",
   label: "ตัดยอดจากบัตรกำนัล",
   input: z
     .object({
