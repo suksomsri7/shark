@@ -301,10 +301,13 @@ async function runStatic(): Promise<void> {
     }
     for (const f of files) {
       const stmts = rd(f).replace(/--.*$/gm, "").split(";").map((s) => s.trim()).filter(Boolean);
+      // ORACLE-EDIT (ACC T2.11 20261231000200_acc_t211_buyer_taxid_optional · REL §5): ผ่อน NOT NULL ของ taxId — ยอมเฉพาะคำสั่งนี้ตรงตัว
+      const okRelax = (s: string) => /^ALTER\s+TABLE\s+"(PosTaxInvoiceRequest|PosBuyerProfile)"\s+ALTER\s+COLUMN\s+"taxId"\s+DROP\s+NOT\s+NULL$/i.test(s);
       const bad = stmts.filter(
         (s) =>
-          (!/^CREATE\s+(TYPE|TABLE|UNIQUE\s+INDEX|INDEX)\b/i.test(s) && !/^ALTER\s+TABLE\s+"[A-Za-z]+"\s+ADD\s+(COLUMN|CONSTRAINT)\b/i.test(s)) ||
-          /\b(DROP|RENAME|TRUNCATE|DELETE\s+FROM|UPDATE\s+"|ALTER\s+COLUMN|SET\s+NOT\s+NULL)\b/i.test(s),
+          !okRelax(s) &&
+          ((!/^CREATE\s+(TYPE|TABLE|UNIQUE\s+INDEX|INDEX)\b/i.test(s) && !/^ALTER\s+TABLE\s+"[A-Za-z]+"\s+ADD\s+(COLUMN|CONSTRAINT)\b/i.test(s)) ||
+            /\b(DROP|RENAME|TRUNCATE|DELETE\s+FROM|UPDATE\s+"|ALTER\s+COLUMN|SET\s+NOT\s+NULL)\b/i.test(s)),
       );
       if (bad.length) p.push(`${f.split("/").slice(-2, -1)[0]}: คำสั่งที่ไม่ใช่การเพิ่ม (${short(bad[0], 70)})`);
     }
