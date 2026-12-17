@@ -3104,6 +3104,27 @@ export async function reversePayrollRunJV(ctx: GlCtx, runId: string, reason: str
   return out;
 }
 
+// audit 1214 REL §5 ▸ hr/** อ่านตารางบัญชีผ่านฟังก์ชันของบัญชีเท่านั้น (สัญญา HR H3.7 S1.4) — เดิม SQL ตรงใน hr/payroll.ts + hr/filings/service.ts ◂
+type RawReader = { $queryRaw: Tx["$queryRaw"] };
+/** สมุด (systemId) ที่ถือใบสำคัญนี้ของร้าน · ไม่พบ = null — reverseRun รุ่น 1 กลับ JV ที่สมุดที่ลงจริง (audit 1214 กลาง 18) */
+export async function journalEntryBookOf(tenantId: string, entryId: string): Promise<string | null> {
+  if (!tenantId || !entryId) return null;
+  return (await prisma.$queryRaw<{ s: string }[]>`SELECT "systemId" AS "s" FROM "AccountJournalEntry" WHERE "id" = ${entryId} AND "tenantId" = ${tenantId}`)[0]?.s ?? null;
+}
+/** วันจ่ายจริงของรอบเงินเดือน = วันที่ของใบสำคัญจ่าย (refType hr-payroll · คีย์ …#pay · POSTED · ใบที่สร้างล่าสุด) ต่อ runId — ใน tx ของผู้เรียก
+ *  (audit 1214 B2: ภ.ง.ด.1/1ก ตามวันจ่ายจริง) · รอบที่ไม่มีใบจ่าย = ไม่อยู่ใน Map */
+export async function payrollPayDatesInTx(tenantId: string, runIds: string[], tx: RawReader): Promise<Map<string, Date>> {
+  const ids = [...new Set(runIds.filter(Boolean))];
+  if (!tenantId || ids.length === 0) return new Map();
+  const rows = await tx.$queryRaw<{ r: string; d: Date }[]>`
+    SELECT DISTINCT ON (e."refId") e."refId" AS "r", e."date" AS "d"
+    FROM "AccountJournalEntry" e
+    WHERE e."tenantId" = ${tenantId} AND e."refType" = ${PAYROLL_REF_TYPE} AND e."refId" = ANY(${ids}::text[])
+      AND e."status"::text = 'POSTED' AND e."idempotencyKey" LIKE '%#pay'
+    ORDER BY e."refId", e."createdAt" DESC`;
+  return new Map(rows.map((x) => [x.r, x.d]));
+}
+
 /** fix r1 F3 — state of a run's accrual / pay entry in its book (pay refuses unless the accrual is still POSTED) */
 export async function payrollEntryStateInTx(ctx: GlCtx, runId: string, tx: Tx): Promise<{ accrual: string | null; pay: string | null }> {
   const st = async (ev: "accrual" | "pay") => (await tx.accountJournalEntry.findFirst({ where: { tenantId: ctx.tenantId, systemId: ctx.systemId, idempotencyKey: `${PAYROLL_REF_TYPE}#${runId}#${ev}` }, select: { status: true } }))?.status ?? null;

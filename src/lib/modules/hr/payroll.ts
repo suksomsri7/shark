@@ -5,7 +5,7 @@ import { Prisma } from "@prisma/client"; // HR H0.6 r3 ▸ ค่า (Prisma.joi
 import { emitOutbox } from "@/lib/core/outbox";
 import { reverseEntry } from "@/lib/modules/account"; // audit 1214 RV3 (M1) ▸ postPayrollJV (ไม่มีคีย์) ไม่มีผู้เรียกแล้ว ◂
 import { payrollBookOf, payrollLinkRemoved as payrollLinkRemovedOf, linkPayrollBook, postPayrollAccrualJV, postPayrollPayJV, reversePayrollRunJV, payrollPayAccountsOf, postPayrollV1KeyedJV } from "@/lib/modules/account";
-import { payrollEntryStateInTx, payrollOwnerOk, setPayrollLinkPosting } from "@/lib/modules/account"; // HR H3.7 ▸ fix r1 F1–F7 ◂ // HR H3.7 ▸ บัญชีเงินเดือนรุ่น 2 (ตั้งค้างจ่าย · จ่าย · กลับรายการ) ผ่าน facade บัญชีเท่านั้น ◂
+import { journalEntryBookOf, payrollEntryStateInTx, payrollOwnerOk, setPayrollLinkPosting } from "@/lib/modules/account"; // HR H3.7 ▸ fix r1 F1–F7 ◂ // HR H3.7 ▸ บัญชีเงินเดือนรุ่น 2 (ตั้งค้างจ่าย · จ่าย · กลับรายการ) ผ่าน facade บัญชีเท่านั้น ◂
 import { accrualAmountsV2, payrollAccrualDay, paidOnOk, REFUND_OF_PREFIX, refundClaimIdOf, type AccrualBound, type AccrualItem, type RefundClaim } from "./payroll-journal-rules"; // HR H3.7 ◂
 import { logOps } from "@/lib/core/ops"; // HR H0.6 ▸ OQ-8: กลับ JV ล้ม = WARN id + รหัสเท่านั้น ◂
 import { writeAudit } from "@/lib/core/audit"; // HF-HR-0 ▸ รอบ 5c (F1): ประวัติการลบรายการเงิน (ตัวเดียวกับ hr/service.ts) ◂
@@ -1294,7 +1294,7 @@ export async function reverseRun(
   // audit 1214 กลาง 18 ▸ สมุดที่ถือ JV ของรอบนี้จริง (เดิม = ระบบ ACCOUNT ตัวแรก — JV ที่ลงในสมุดที่เชื่อมเล่มอื่นกลับไม่ได้/กลับผิดเล่ม)
   //   ไม่มี JV = ทางเดิม (ระบบบัญชีตัวแรก · ด่านใน tx ตอบ NO_JV) · ตรวจซ้ำใน tx ก่อนกลับ JV ◂
   const jvBook = pre.journalEntryId
-    ? (await db.$queryRaw<{ s: string }[]>`SELECT "systemId" AS "s" FROM "AccountJournalEntry" WHERE "id" = ${pre.journalEntryId} AND "tenantId" = ${ctx.tenantId}`)[0]?.s ?? null
+    ? await journalEntryBookOf(ctx.tenantId, pre.journalEntryId) // audit 1214 REL §5 ▸ ผ่าน facade บัญชี (เดิม SQL ตรง — H3.7 S1.4) ◂
     : null;
   const acct = jvBook ? { id: jvBook } : await db.appSystem.findFirst({ where: { type: "ACCOUNT" }, select: { id: true } });
   const why = reason?.trim() || `กลับรายการเงินเดือนงวด ${periodKey}`;

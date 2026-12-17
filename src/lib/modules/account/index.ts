@@ -1364,6 +1364,7 @@ export { PAYROLL_REF_TYPE, PAYROLL_ACCOUNTS, payrollAccrualTemplate, ensurePayro
 export { inventoryBookOf } from "./connections"; // audit 1214 R2 กลาง 17 ◂
 export { payrollBookOf, payrollLinkRemoved, linkPayrollBook, setPayrollLinkPosting, payrollOwnerOk, HR_LINK_OWNER, type PayrollBook } from "./connections"; // HR H3.7
 export { payrollEntryStateInTx, payrollMappingTypeOk } from "./gl"; // HR H3.7 ▸ fix r1 F3/F7 ◂
+export { journalEntryBookOf, payrollPayDatesInTx } from "./gl"; // audit 1214 REL §5 ▸ hr อ่านใบสำคัญผ่าน facade (H3.7 S1.4) ◂
 
 // Perpetual inventory (WO Inventory→Account) — จุดเดียวที่ inventory เรียกลงบัญชีต้นทุนสต็อก
 // (idempotent ต่อ movementId · Dr=Cr เสมอ · ไม่มีระบบ ACCOUNT → inventory ข้ามก่อนถึงที่นี่)

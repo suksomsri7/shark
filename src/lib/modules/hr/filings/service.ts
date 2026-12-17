@@ -12,6 +12,7 @@ import type { Prisma } from "@prisma/client";
 import { tenantDb } from "@/lib/core/db";
 import { writeAudit } from "@/lib/core/audit";
 import { reserveSeq } from "@/lib/modules/account/doc-numbering";
+import { payrollPayDatesInTx } from "@/lib/modules/account"; // audit 1214 REL §5 ▸ วันจ่ายจริงผ่าน facade (H3.7 S1.4) ◂
 import { bankGateOf, type BankViewer } from "../bank-files/service";
 import { resolveSelf, type SelfActor } from "../self";
 import {
@@ -266,20 +267,21 @@ async function runsIn(tx: Db, ctx: Ctx, from: Date, to: Date): Promise<RunRow[]>
  *   SSO110 ยังใช้ runsIn เดิม (รายรอบ)
  */
 async function pndRunsIn(tx: Db, ctx: Ctx, from: Date, to: Date): Promise<RunRow[]> {
-  return tx.$queryRaw<RunRow[]>`
-    SELECT r."id", r."periodKey", COALESCE(j."date", r."payDate") AS "payDate", r."status"::text AS "status", r."engineVersion",
-           COALESCE((r."stepsJson"->>'finalized')::boolean, false) AS "finalized"
-    FROM "HrPayrollRun" r
-    LEFT JOIN LATERAL (
-      SELECT e."date" FROM "AccountJournalEntry" e
-      WHERE e."tenantId" = r."tenantId" AND e."refType" = 'hr-payroll' AND e."refId" = r."id" AND e."status"::text = 'POSTED' AND e."idempotencyKey" LIKE '%#pay'
-      ORDER BY e."createdAt" DESC LIMIT 1
-    ) j ON true
-    WHERE r."tenantId" = ${ctx.tenantId} AND r."systemId" = ${ctx.systemId}
-      AND r."status" = 'PAID'::"PayrollRunStatus"
-      AND COALESCE(j."date", r."payDate") >= ${from} AND COALESCE(j."date", r."payDate") < ${to}
-    ORDER BY 3, r."id"
-    FOR SHARE OF r`;
+  // audit 1214 REL §5 ▸ วันจ่ายจริงอ่านผ่าน facade บัญชี (เดิม LEFT JOIN "AccountJournalEntry" ตรงใน hr — สัญญา H3.7 S1.4) ·
+  //   ถือ FOR SHARE ทุกรอบ PAID ของระบบ (วันจ่ายจริงอาจอยู่คนละเดือนกับ payDate ที่วางแผน) แล้วกรองช่วงตามวันจ่ายจริง · ลำดับเดิม (วันจ่าย, id) ◂
+  const paid = await tx.$queryRaw<RunRow[]>`
+    SELECT "id", "periodKey", "payDate", "status"::text AS "status", "engineVersion",
+           COALESCE(("stepsJson"->>'finalized')::boolean, false) AS "finalized"
+    FROM "HrPayrollRun"
+    WHERE "tenantId" = ${ctx.tenantId} AND "systemId" = ${ctx.systemId}
+      AND "status" = 'PAID'::"PayrollRunStatus"
+    ORDER BY "id"
+    FOR SHARE`;
+  const actual = await payrollPayDatesInTx(ctx.tenantId, paid.map((r) => r.id), tx);
+  return paid
+    .map((r) => ({ ...r, payDate: actual.get(r.id) ?? r.payDate }))
+    .filter((r) => r.payDate >= from && r.payDate < to)
+    .sort((a, b) => a.payDate.getTime() - b.payDate.getTime() || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
 }
 
 /** audit 1214 B2 ▸ ส่วนเงินเดือนของ ภ.ง.ด.1 เดือนหนึ่ง (อ่านอย่างเดียว · ไม่มีด่านผู้ใช้ — ผู้เรียกตรวจสิทธิ์ของจอตัวเอง) · ใช้บนจอบัญชีคู่กับส่วน 40(1) ที่จ่ายผ่านเอกสารรายจ่าย */
