@@ -108,25 +108,40 @@ export async function recognizeDeferrals(ctx: DefCtx, upTo: string, opts: { defe
   const rows = await tenantDb(ctx).accountDeferral.findMany({ where: { tenantId: ctx.tenantId, systemId: ctx.systemId, status: "ACTIVE", ...(opts.deferralId ? { id: opts.deferralId } : {}) } });
   const posted: { deferralId: string; month: string; amountSatang: number; entryId: string }[] = [];
   for (const r of rows) {
-    const sched = deferralSchedule(r.totalSatang, r.startMonth, r.months);
-    for (const s of sched) {
-      if (s.month > upTo) break;
-      const key = `${DEFERRAL_REF}#${r.id}#M:${s.month}`;
-      const exists = await tenantDb(ctx).accountJournalEntry.findFirst({ where: { tenantId: ctx.tenantId, idempotencyKey: key }, select: { id: true } });
-      if (exists) continue;
-      const out = await postManualJV(ctx, {
-        date: monthDate(s.month),
-        memo: `รับรู้รายได้ ${s.month}: ${r.description}`,
-        postedById: opts.postedById ?? undefined,
-        lines: [
-          { accountId: r.deferredAccountId, debit: s.amountSatang, credit: 0 },
-          { accountId: r.incomeAccountId, debit: 0, credit: s.amountSatang },
-        ],
-        ref: { refType: DEFERRAL_REF, refId: r.id, event: `M:${s.month}` },
-      });
-      posted.push({ deferralId: r.id, month: s.month, amountSatang: s.amountSatang, entryId: out.entryId });
-    }
-    if (sched[sched.length - 1]!.month <= upTo) await tenantDb(ctx).accountDeferral.updateMany({ where: { id: r.id, tenantId: ctx.tenantId, status: "ACTIVE" }, data: { status: "DONE" } });
+    // audit 1214 FIN (B2 ต่ำ) ▸ ต่อตาราง: ล็อกแถว + อ่านสถานะใหม่ในธุรกรรมเดียวกับการลง JV — ยกเลิกพร้อมกัน (cancelDeferral ล็อกแถวเดียวกัน)
+    //   ไม่ได้ JV รับรู้ที่ลงหลังการกลับรายการอีกต่อไป (เดิมอ่านนอก tx: รับรู้งวดใหม่หลังยกเลิกแล้ว = รายได้ค้างไม่ถูกกลับ) ◂
+    const got = await tenantDb(ctx).$transaction(async (txRaw) => {
+      const tx = txRaw as unknown as Prisma.TransactionClient;
+      await tx.$queryRaw`SELECT "id" FROM "AccountDeferral" WHERE "id" = ${r.id} AND "tenantId" = ${ctx.tenantId} FOR UPDATE`;
+      const cur = await tx.accountDeferral.findFirst({ where: { id: r.id, tenantId: ctx.tenantId, systemId: ctx.systemId }, select: { status: true } });
+      if (cur?.status !== "ACTIVE") return [];
+      const out: { deferralId: string; month: string; amountSatang: number; entryId: string }[] = [];
+      const sched = deferralSchedule(r.totalSatang, r.startMonth, r.months);
+      for (const s of sched) {
+        if (s.month > upTo) break;
+        const key = `${DEFERRAL_REF}#${r.id}#M:${s.month}`;
+        const exists = await tx.accountJournalEntry.findFirst({ where: { tenantId: ctx.tenantId, idempotencyKey: key }, select: { id: true } });
+        if (exists) continue;
+        const jv = await postManualJV(
+          ctx,
+          {
+            date: monthDate(s.month),
+            memo: `รับรู้รายได้ ${s.month}: ${r.description}`,
+            postedById: opts.postedById ?? undefined,
+            lines: [
+              { accountId: r.deferredAccountId, debit: s.amountSatang, credit: 0 },
+              { accountId: r.incomeAccountId, debit: 0, credit: s.amountSatang },
+            ],
+            ref: { refType: DEFERRAL_REF, refId: r.id, event: `M:${s.month}` },
+          },
+          tx,
+        );
+        out.push({ deferralId: r.id, month: s.month, amountSatang: s.amountSatang, entryId: jv.entryId });
+      }
+      if (sched[sched.length - 1]!.month <= upTo) await tx.accountDeferral.updateMany({ where: { id: r.id, tenantId: ctx.tenantId, status: "ACTIVE" }, data: { status: "DONE" } });
+      return out;
+    });
+    posted.push(...got);
   }
   return { posted };
 }
@@ -138,11 +153,16 @@ export async function cancelDeferral(ctx: DefCtx, id: string, reason: string): P
   const r = await tenantDb(ctx).accountDeferral.findFirst({ where: { id, tenantId: ctx.tenantId, systemId: ctx.systemId } });
   if (!r) return { ok: false, reason: "ไม่พบตารางนี้" };
   if (r.status === "CANCELLED") return { ok: false, reason: "ยกเลิกไปแล้ว" };
-  const n = await tenantDb(ctx).$transaction(async (tx) => {
-    const rev = await reverseFor(ctx, DEFERRAL_REF, id, `ยกเลิกรายได้รับล่วงหน้า: ${why}`, tx as unknown as Prisma.TransactionClient);
-    await tx.accountDeferral.updateMany({ where: { id, tenantId: ctx.tenantId }, data: { status: "CANCELLED", cancelReason: why, cancelledAt: new Date() } });
+  // audit 1214 FIN (B2 ต่ำ) ▸ ล็อกแถวก่อน (ลำดับเดียวกับ recognizeDeferrals) + เปลี่ยนสถานะแบบมีเงื่อนไข — ยกเลิกซ้อน/รับรู้ซ้อนไม่ได้ ◂
+  const n = await tenantDb(ctx).$transaction(async (txRaw) => {
+    const tx = txRaw as unknown as Prisma.TransactionClient;
+    await tx.$queryRaw`SELECT "id" FROM "AccountDeferral" WHERE "id" = ${id} AND "tenantId" = ${ctx.tenantId} FOR UPDATE`;
+    const flipped = await tx.accountDeferral.updateMany({ where: { id, tenantId: ctx.tenantId, systemId: ctx.systemId, status: { not: "CANCELLED" } }, data: { status: "CANCELLED", cancelReason: why, cancelledAt: new Date() } });
+    if (flipped.count === 0) return null;
+    const rev = await reverseFor(ctx, DEFERRAL_REF, id, `ยกเลิกรายได้รับล่วงหน้า: ${why}`, tx);
     return rev.length;
   });
+  if (n === null) return { ok: false, reason: "ยกเลิกไปแล้ว" };
   return { ok: true, reversed: n };
 }
 

@@ -6114,6 +6114,21 @@ export async function setDocExternalRef(docId: string, ref: { refSystemId: strin
   await prisma.accountDocument.update({ where: { id: docId }, data: ref });
 }
 
+/**
+ * audit 1214 FIN (B2 ต่ำ) ▸ ใบแจ้งหนี้จากระบบภายนอก (CRM) ที่อ้างกุญแจเดียวกันเกิดสองใบพร้อมกัน — ใบแรกตามเวลาสร้างชนะ
+ *   ใบ `mine` ที่แพ้ (ร่างไม่มีเลข) ถูกลบ · คืน id ใบที่ชนะ ◂
+ */
+export async function externalInvoiceWinner(systemId: string, refType: string, refId: string, mine: string): Promise<string> {
+  const twins = await prisma.accountDocument.findMany({
+    where: { systemId, docType: "INVOICE", refType, refId, status: { notIn: ["VOIDED", "CANCELLED"] } },
+    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+    select: { id: true },
+  });
+  const winner = twins[0]?.id ?? mine;
+  if (winner !== mine) await prisma.accountDocument.deleteMany({ where: { id: mine, systemId, status: "DRAFT", docNo: null } });
+  return winner;
+}
+
 // ═══════════════════════════════════════════════════════════════
 // CRM v2 · C0.3-A — สิ่งที่โมดูลอื่น (CRM) ต้องใช้แต่ยังไม่มีในโมดูลบัญชี
 //   เรียกผ่าน facade `account/index.ts` เท่านั้น (F2.2) · additive ล้วน — ไม่มีผู้เรียกเดิมรายไหนพฤติกรรมเปลี่ยน

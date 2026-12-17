@@ -612,10 +612,26 @@ export async function autoMatch(ctx: ReconcileCtx, statementId: string, userId?:
     });
   }
 
-  await tenantDb(ctx).$transaction(async (tx) => {
-    for (const u of updates) {
-      await tx.accountBankStatementLine.updateMany({
-        where: { id: u.id, tenantId: ctx.tenantId, systemId: ctx.systemId },
+  // audit 1214 FIN (B2 ต่ำ) ▸ เขียนผลในธุรกรรมเดียวที่ล็อกหัวรายการเดินบัญชี (autoMatch ซ้อนกันเรียงคิว · ยืนยันเดือนระหว่างทาง = หยุด)
+  //   แถวที่ถูกจับคู่/สร้าง/ข้ามด้วยมือระหว่างคำนวณ = ไม่ทับ (CAS สถานะเดิม) · บรรทัดบัญชีที่ถูกแถวอื่นจองไปแล้ว = แถวนี้กลับเป็นรอจับคู่ ◂
+  const raced = await tenantDb(ctx).$transaction(async (txRaw) => {
+    const tx = txRaw as unknown as Prisma.TransactionClient;
+    await tx.$queryRaw`SELECT "id" FROM "AccountBankStatement" WHERE "id" = ${statementId} AND "tenantId" = ${ctx.tenantId} FOR UPDATE`;
+    const head = await tx.accountBankStatement.findFirst({ where: { id: statementId, tenantId: ctx.tenantId, systemId: ctx.systemId }, select: { confirmedAt: true } });
+    if (!head || head.confirmedAt) return true;
+    for (const u0 of updates) {
+      let u = u0;
+      const before = open.find((l) => l.id === u.id);
+      // จองบรรทัดบัญชีก่อน (CAS ลำดับเดียวกับ manualMatch) — ถูกแถวอื่นจองไปแล้วระหว่างคำนวณ = แถวนี้รอจับคู่ (ไม่ชน unique financeId+matchedLineId)
+      if (u.status === "MATCHED" && u.matchedLineId) {
+        const claimed = await tx.accountJournalLine.updateMany({
+          where: { id: u.matchedLineId, tenantId: ctx.tenantId, systemId: ctx.systemId, reconciledAt: null },
+          data: { reconciledAt: new Date(), reconciledStatementLineId: u.id },
+        });
+        if (claimed.count === 0) u = { ...u, status: "UNMATCHED", matchedLineId: null, matchedEntryId: null };
+      }
+      const res = await tx.accountBankStatementLine.updateMany({
+        where: { id: u.id, tenantId: ctx.tenantId, systemId: ctx.systemId, status: before?.status ?? "UNMATCHED", matchedLineId: null },
         data: {
           status: u.status,
           matchedLineId: u.matchedLineId,
@@ -627,14 +643,13 @@ export async function autoMatch(ctx: ReconcileCtx, statementId: string, userId?:
           matchedById: u.status === "MATCHED" ? userId ?? null : null,
         },
       });
-      if (u.status === "MATCHED" && u.matchedLineId) {
-        await tx.accountJournalLine.updateMany({
-          where: { id: u.matchedLineId, tenantId: ctx.tenantId, systemId: ctx.systemId, reconciledAt: null },
-          data: { reconciledAt: new Date(), reconciledStatementLineId: u.id },
-        });
-      }
+      // แถวเปลี่ยนสถานะด้วยมือระหว่างคำนวณ ⇒ ไม่ทับ · ปล่อยบรรทัดบัญชีที่เพิ่งจองให้แถวนี้
+      if (res.count === 0 && u.status === "MATCHED" && u.matchedLineId)
+        await tx.accountJournalLine.updateMany({ where: { id: u.matchedLineId, tenantId: ctx.tenantId, systemId: ctx.systemId, reconciledStatementLineId: u.id }, data: { reconciledAt: null, reconciledStatementLineId: null } });
     }
+    return false;
   });
+  if (raced) return fail("เดือนนี้ยืนยันกระทบยอดแล้ว — เปิดกลับก่อนจึงจะจับคู่ใหม่ได้");
 
   const counts = await countByStatus(ctx, statementId);
   await writeAudit({

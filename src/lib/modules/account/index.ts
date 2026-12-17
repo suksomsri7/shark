@@ -18,6 +18,7 @@ import {
   ensureNamedCustomerContact, // POS P2.1 ▸ ผู้ติดต่อของช่องทาง = ชื่อเดียวกัน 1 รายต่อสมุด (CD6 · ล็อกต่อสมุด+ชื่อ · รีวิว F2) ◂
   resolveProductIdsForExternalSale,
   setDocExternalRef,
+  externalInvoiceWinner,
   setQuotationResponse,
   upsertExternalSaleDocument,
   supersedeExternalSaleAbb,
@@ -1169,8 +1170,14 @@ export async function createExternalQuotation(input: {
     validUntil: input.validUntil ?? undefined,
     note: input.note ?? undefined,
     createdById: input.createdById ?? undefined,
+    // audit 1214 FIN (B2 ต่ำ) ▸ กุญแจอ้างอิงเขียนพร้อมการสร้าง (เดิมเขียนแยกขั้นหลังสร้าง — ล้มระหว่างทาง/เรียกซ้อน = ร่างที่หา findDocByRef ไม่เจอ ⇒ ร่างซ้ำ) ◂
+    refType: input.refType,
+    refId: input.refId,
   });
   await setDocExternalRef(doc.id, { refSystemId: input.sourceSystemId, refType: input.refType, refId: input.refId });
+  // audit 1214 FIN (B2 ต่ำ) ▸ สองคำขอสร้างพร้อมกัน (ทางที่ไม่ผ่านล็อกของดีล) — ใบแรกตามเวลาสร้างชนะ · ใบที่แพ้ (ร่างไม่มีเลข) ลบทิ้งแล้วคืนใบที่ชนะ ◂
+  const winner = await externalInvoiceWinner(ctx.systemId, input.refType, input.refId, doc.id);
+  if (winner !== doc.id) return { ok: true, docId: winner, created: false };
   return { ok: true, docId: doc.id, created: true };
 }
 
@@ -1243,8 +1250,14 @@ export async function createExternalInvoice(input: CrmExternalInvoiceInput | Dor
     discountAmount: input.discountAmount ?? undefined,
     note: input.note ?? undefined,
     createdById: input.createdById ?? undefined,
+    // audit 1214 FIN (B2 ต่ำ) ▸ กุญแจอ้างอิงเขียนพร้อมการสร้าง (เดิมเขียนแยกขั้นหลังสร้าง — ล้มระหว่างทาง/เรียกซ้อน = ร่างที่หา findDocByRef ไม่เจอ ⇒ ร่างซ้ำ) ◂
+    refType: input.refType,
+    refId: input.refId,
   });
   await setDocExternalRef(doc.id, { refSystemId: input.sourceSystemId, refType: input.refType, refId: input.refId });
+  // audit 1214 FIN (B2 ต่ำ) ▸ สองคำขอสร้างพร้อมกัน (ทางที่ไม่ผ่านล็อกของดีล) — ใบแรกตามเวลาสร้างชนะ · ใบที่แพ้ (ร่างไม่มีเลข) ลบทิ้งแล้วคืนใบที่ชนะ ◂
+  const winner = await externalInvoiceWinner(ctx.systemId, input.refType, input.refId, doc.id);
+  if (winner !== doc.id) return { ok: true, docId: winner, created: false };
   return { ok: true, docId: doc.id, created: true };
 }
 
