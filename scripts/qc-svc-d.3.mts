@@ -561,10 +561,13 @@ try {
   {
     const inv = await ACC.createExternalInvoice({ tenantId: A, sourceKind: "DORM", unitId: DPC, refType: "QcD3Pc", refId: "pc6", customer: { name: "ผู้เช่า PC6" },
       lines: [{ description: "ค่าไฟฟ้า", qty: 1, unitPriceSatang: 10_700, taxKind: "VAT7" }], vat: { registered: true, pricesIncludeVat: true }, issueDate: ISSUE });
+    // ORACLE-EDIT (ACC T2.11 · REL §5): ใบกำกับเต็มรูปที่ผู้ซื้อไม่มีเลขผู้เสียภาษี = คำเตือน BUYER_TAX_ID_MISSING ที่ต้องติ๊กรับทราบ (เดิมออกได้เลย)
+    //   ⇒ ส่งการรับทราบนั้นทั้งสองครั้ง — ข้อนี้ตรวจด่านใบที่ 2 จากต้นทางเดิม (pipeline-M2) ไม่ใช่ด่านเลขผู้ซื้อ ◂
+    const ACK6 = { ack: { codes: ["BUYER_TAX_ID_MISSING"], actorType: "SYSTEM" as const, via: "qc-svc-d.3" } };
     const c1 = inv?.ok ? await ASV.convertDocument(A, BOOK_PC, inv.docId, "TAX_INVOICE") : null;
-    const i1 = c1?.ok ? await ASV.issueDocument(A, BOOK_PC, c1.newId) : null;
+    const i1 = c1?.ok ? await ASV.issueDocument(A, BOOK_PC, c1.newId, ACK6) : null;
     const c2 = inv?.ok ? await ASV.convertDocument(A, BOOK_PC, inv.docId, "TAX_INVOICE") : null;
-    const i2 = c2?.ok ? await ASV.issueDocument(A, BOOK_PC, c2.newId) : null;
+    const i2 = c2?.ok ? await ASV.issueDocument(A, BOOK_PC, c2.newId, ACK6) : null;
     if (c2?.ok) await ASV.cancelDraft(A, BOOK_PC, c2.newId);
     chk("PC-6", "ด่านเดิม pipeline-M2: ใบกำกับจากต้นทางเดิมใบที่ 2 ถูกปฏิเสธ (ทางแปลงเอกสารทั่วไป)", i1?.ok === true && (c2?.ok === false || i2?.ok === false), J({ i1, c2, i2 }), "CRITICAL");
   }

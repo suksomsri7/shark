@@ -2568,7 +2568,7 @@ type ChainEntry = { id: string; status: string; reversalOfId: string | null; dep
 async function roomChargeChain(ctx: GlCtx, saleId: string): Promise<ChainEntry[]> {
   const rows = await crmTenantDb({ tenantId: ctx.tenantId, systemId: ctx.systemId }).accountJournalEntry.findMany({
     where: { refType: "PosSale", refId: saleId },
-    select: { id: true, status: true, reversalOfId: true },
+    select: { id: true, status: true, reversalOfId: true, idempotencyKey: true },
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
   });
   const byId = new Map(rows.map((r) => [r.id, r]));
@@ -2577,7 +2577,11 @@ async function roomChargeChain(ctx: GlCtx, saleId: string): Promise<ChainEntry[]
     if (!r || !r.reversalOfId || seen > 50) return r?.reversalOfId ? 1 : 0;
     return depthOf(r.reversalOfId, seen + 1) + 1;
   };
-  return rows.map((r) => ({ id: r.id, status: String(r.status), reversalOfId: r.reversalOfId, depth: depthOf(r.id) }));
+  // audit 1214 REL §5 (SVC h.5 GL-6) ▸ JV โอนแบบใหม่ (#RCXFER#) และตัวกลับรายการของมันไม่ใช่ห่วงโซ่แบบเก่า — เดิมตัวกลับของ JV โอน (ความลึก 1 · POSTED)
+  //   ถูกนับเป็น "กลับแบบเก่ามีผล" ⇒ คืนสภาพซ้ำ = กลับตัวกลับ (โอนลูกหนี้ซ้ำ) และเช็กเอาต์ใหม่หลังคืนสภาพ = ไม่โอน (2160 ค้าง) · ตัดทั้งสายออกจากห่วงโซ่
+  const rootOf = (id: string, seen = 0): string => { const r = byId.get(id); return r?.reversalOfId && byId.has(r.reversalOfId) && seen < 50 ? rootOf(r.reversalOfId, seen + 1) : id; };
+  const isXfer = (id: string) => String(byId.get(rootOf(id))?.idempotencyKey ?? "").startsWith(`PosSale#${saleId}#RCXFER#`);
+  return rows.filter((r) => !isXfer(r.id)).map((r) => ({ id: r.id, status: String(r.status), reversalOfId: r.reversalOfId, depth: depthOf(r.id) }));
 }
 const RC_ADJ = "#RCADJ#";
 /** บิลผสม: JV ปรับเฉพาะส่วนลงห้อง (สถานะ = มี JV ปรับที่ยัง POSTED หรือไม่) */
@@ -2630,7 +2634,7 @@ async function shiftPartialRoomCharge(ctx: GlCtx, input: RoomChargePostingInput,
 //   ที่ร้าน — CVI §4 ม.78/1(1)(ข) · §13 ม.78(1) · ม.86 "ออกใบกำกับในทันทีที่ความรับผิดเกิด") · บิลเช็กเอาต์ส่งบรรทัด POS_CHARGE เป็น ON_BEHALF
 //   (ไม่อยู่ในใบกำกับ/ฐานภาษีของบิลโรงแรม · Cr COLLECTED_ON_BEHALF) ⇒ ที่นี่ = JV โอน Dr COLLECTED_ON_BEHALF / Cr ลูกหนี้ของบิลร้าน (ยอดลงห้อง)
 //   ไม่ใช่การกลับรายได้/ภาษีขายด้วย JV อีกต่อไป (ลดภาษีขายต้องมีใบลดหนี้ — CVI §16 · และเหตุ "ออกบิลซ้ำที่อื่น" ไม่อยู่ในประกาศ ฉ.82 — §7)
-//   ข้อมูลเดิม: บิลที่ถูกกลับแบบเก่าแล้ว (มีตัวกลับรายการ/ JV #RCADJ# ที่ยังมีผล) = ใช้ทางเดิมต่อทั้งการกลับซ้ำ (ไม่ทำอะไร) และการคืนสภาพ ◂
+//   ข้อมูลเดิม: บิลที่ถูกกลับแบบเก่าแล้ว (มีตัวกลับรายการ/ JV #RCADJ# ที่ยังมีผล) = ใช้ทางเดิมต่อทั้งการกลับซ้ำ (ไม่ทำอะไร) และการคืนสภาพ · (REL §5: ไม่ใส่เครื่องหมายปิดบล็อกในบล็อก SVC H.5 — ข้อสอบเลนอ่านบล็อกถึงเครื่องหมายปิดตัวแรก)
 const RC_XFER = "#RCXFER#";
 async function shiftRoomChargeTransfer(ctx: GlCtx, input: RoomChargePostingInput, want: "REVERSED" | "RESTORED", memo: string): Promise<{ posted: boolean; changed: number }> {
   const db = crmTenantDb({ tenantId: ctx.tenantId, systemId: ctx.systemId });
@@ -2682,7 +2686,7 @@ async function shiftRoomChargePosting(input: RoomChargePostingInput, want: "REVE
   const chain = await roomChargeChain(ctx, input.saleId);
   if (!chain.length) return { posted: false, changed: 0 };
   const memo = `${input.reason}${input.settleSaleId ? ` (บิลเช็กเอาต์ ${input.settleSaleId})` : ""}`.slice(0, 200);
-  // audit 1214 B2 ▸ แบบเก่ามีผลอยู่ (กลับทั้งใบ = ใบความลึกคี่ยังมีผล · หรือ JV ปรับ #RCADJ# ยังมีผล) ⇒ ทางเดิม · ไม่งั้น = แบบโอน ◂
+  // audit 1214 B2 ▸ แบบเก่ามีผลอยู่ (กลับทั้งใบ = ใบความลึกคี่ยังมีผล · หรือ JV ปรับ #RCADJ# ยังมีผล) ⇒ ทางเดิม · ไม่งั้น = แบบโอน
   const legacyLive = chain.some((e) => e.status === "POSTED" && e.depth % 2 === 1) || (await crmTenantDb({ tenantId: ctx.tenantId, systemId: ctx.systemId }).accountJournalEntry.count({ where: { refType: "PosSale", refId: input.saleId, status: "POSTED", idempotencyKey: { startsWith: `PosSale#${input.saleId}${RC_ADJ}` } } })) > 0;
   if (want === "REVERSED" && legacyLive) return { posted: true, changed: 0 }; // กลับแบบเก่าไว้แล้ว — ไม่ซ้อนแบบใหม่
   if (want === "RESTORED" && !legacyLive) return shiftRoomChargeTransfer(ctx, input, want, memo);
@@ -2692,7 +2696,7 @@ async function shiftRoomChargePosting(input: RoomChargePostingInput, want: "REVE
       ? Number((await crmTenantDb({ tenantId: ctx.tenantId }).$queryRaw<{ n: bigint }[]>`SELECT count(*)::bigint AS n FROM "PosSaleLine" WHERE "tenantId" = ${ctx.tenantId} AND "saleId" = ${input.settleSaleId} AND "vatTreatment" = 'ON_BEHALF'`)[0]?.n ?? 0) > 0
       : true;
     // audit 1214 RV3 (S1) ▸ โอนได้เฉพาะเมื่อบิลเช็กเอาต์ลงสมุดเล่มเดียวกับบิลร้าน (ON_BEHALF เครดิต 2160 อยู่ในเล่มของบิลเช็กเอาต์) —
-    //   ต่างเล่ม = ทางเดิม (กลับรายการบิลร้านในเล่มร้าน · บิลเช็กเอาต์ส่งบรรทัดนี้เป็น STANDARD — hotel/checkout roomChargesInBookOf) ◂
+    //   ต่างเล่ม = ทางเดิม (กลับรายการบิลร้านในเล่มร้าน · บิลเช็กเอาต์ส่งบรรทัดนี้เป็น STANDARD — hotel/checkout roomChargesInBookOf)
     if (settleOnBehalf && (await settleInSameBook(ctx, input.settleSaleId))) return shiftRoomChargeTransfer(ctx, input, want, memo);
   }
   if (input.roomChargeSatang !== undefined && input.grossSatang !== undefined && input.roomChargeSatang < input.grossSatang) return shiftPartialRoomCharge(ctx, input, want, memo);

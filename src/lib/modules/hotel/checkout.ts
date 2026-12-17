@@ -122,7 +122,10 @@ async function roomChargesInBookOf(tenantId: string, hotelPosSystemId: string, s
   const ids = [...new Set(saleIds.filter(Boolean))];
   const hotelBook = ids.length ? await posAccountSystemId(tenantId, hotelPosSystemId) : null;
   if (!hotelBook) return new Set();
-  const rows = await tenantDb({ tenantId }).$queryRaw<{ id: string; systemId: string }[]>`SELECT "id", "systemId" FROM "PosSale" WHERE "tenantId" = ${tenantId} AND "id" = ANY(${ids}::text[])`;
+  // audit 1214 REL §5 (SVC h.5 GL-2) ▸ เฉพาะบิลที่จ่ายแบบลงห้องจริง (มีแถวชำระ ROOM_CHARGE = มีลูกหนี้ให้โอน) — บิลที่ผูกด้วย chargeToRoom ตรง
+  //   (เช่นบิลเงินสด) ไม่มีลูกหนี้ ⇒ reverseRoomCharges ไม่โอนให้ ⇒ ถ้าเป็น ON_BEHALF จะค้าง Cr 2160 ตลอดไป · บรรทัดนั้นคง STANDARD (ทางเดิม) ◂
+  const rows = await tenantDb({ tenantId }).$queryRaw<{ id: string; systemId: string }[]>`SELECT s."id", s."systemId" FROM "PosSale" s WHERE s."tenantId" = ${tenantId} AND s."id" = ANY(${ids}::text[])
+    AND EXISTS (SELECT 1 FROM "PosPayment" p WHERE p."tenantId" = ${tenantId} AND p."saleId" = s."id" AND p.type = 'ROOM_CHARGE')`;
   const bookOf = new Map<string, string | null>();
   const out = new Set<string>();
   for (const r of rows) {
