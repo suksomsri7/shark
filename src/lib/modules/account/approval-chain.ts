@@ -20,8 +20,10 @@ type Db = Prisma.TransactionClient;
 
 export type ApprovalConfig = { enabled: boolean; rules: ApprovalRule[] };
 
-export async function loadApprovalConfig(ctx: Ctx): Promise<ApprovalConfig> {
-  const r = await resolveBookSettings({ tenantId: ctx.tenantId }, [ACCOUNT_SETTING_KEYS.approvalEnabled, ACCOUNT_SETTING_KEYS.approvalRules], ctx.systemId);
+/** audit 1214 REL §5 ▸ inTx = tx ของผู้เรียกที่อยู่ในธุรกรรม (ออกเอกสาร) — อ่านค่าตั้งด้วยการเชื่อมต่อเดียวกัน ไม่ยืมการเชื่อมต่อที่สองจาก pool ระหว่างถือล็อก
+ *  (เดิม: ออกเอกสารพร้อมกันเท่าขนาด pool บนแถวที่ล็อกเดียวกัน = ทุกธุรกรรมรอจนหมดเวลา — SVC qc-svc-d.8 A-2) ◂ */
+export async function loadApprovalConfig(ctx: Ctx, inTx?: Db): Promise<ApprovalConfig> {
+  const r = await resolveBookSettings({ tenantId: ctx.tenantId }, [ACCOUNT_SETTING_KEYS.approvalEnabled, ACCOUNT_SETTING_KEYS.approvalRules], ctx.systemId, undefined, inTx);
   const raw = r[ACCOUNT_SETTING_KEYS.approvalRules]?.value;
   const rules = Array.isArray(raw) ? raw.map((x) => APPROVAL_RULE_SCHEMA.safeParse(x)).filter((p) => p.success).map((p) => p.data!) : [];
   return { enabled: r[ACCOUNT_SETTING_KEYS.approvalEnabled]?.value === true, rules };
@@ -163,7 +165,7 @@ export function chainPendingText(st: ChainState): string {
 
 /** ด่านตอนออกเอกสาร/อนุมัติใบสั่งซื้อ — ไม่ครบ = throw ข้อความไทย */
 export async function assertApprovalCompleteInTx(tx: Db, ctx: Ctx, doc: { id: string; docType: string; grandTotal: number }): Promise<void> {
-  const st = await chainState(ctx, doc, tx);
+  const st = await chainState(ctx, doc, tx, await loadApprovalConfig(ctx, tx)); // audit 1214 REL §5 ▸ ค่าตั้งอ่านใน tx ◂
   if (st.required && !st.complete) throw new Error(chainPendingText(st));
 }
 

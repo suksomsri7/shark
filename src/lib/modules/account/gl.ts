@@ -538,7 +538,7 @@ async function settingsOf(ctx: GlCtx, db: Db, at: Date): Promise<{ vatRegistered
     where: { systemId: ctx.systemId },
     select: { vatRegistered: true },
   });
-  return { vatRegistered: s?.vatRegistered ?? true, vatRateBp: await vatRateBpAt(ctx, at) };
+  return { vatRegistered: s?.vatRegistered ?? true, vatRateBp: await vatRateBpAt(ctx, at, db as never) }; // audit 1214 REL §5 ▸ อ่านค่ากฎหมายใน tx เดียวกัน (d.8 A-2) ◂
 }
 
 // อัตรา VAT ที่ใช้จริงกับเอกสาร (0 เมื่อไม่จด VAT / vatMode NONE)

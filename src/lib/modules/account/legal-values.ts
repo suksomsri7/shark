@@ -106,9 +106,10 @@ const arr = <T,>(v: unknown): T[] => (Array.isArray(v) ? (v as T[]) : []);
 export const EMPTY_BOOK_LEGAL: BookLegal = { entityKind: "UNSET", shop: { vat: [], wht: [], deadline: [], book: [] } };
 
 /** อ่านค่าตั้งทั้ง 4 คีย์ของสมุดในคิวรีเดียว */
-export async function loadBookLegal(ctx: BookCtx): Promise<BookLegal> {
+/** audit 1214 REL §5 ▸ db = tx ของผู้เรียกที่อยู่ในธุรกรรม (ไม่ส่ง = prisma ตัวหลัก · เหมือนเดิม) */
+export async function loadBookLegal(ctx: BookCtx, db?: Parameters<typeof resolveBookSettings>[4]): Promise<BookLegal> {
   const K = ACCOUNT_SETTING_KEYS;
-  const r = await resolveBookSettings({ tenantId: ctx.tenantId }, [K.entityKind, KEY_OF.vat, KEY_OF.wht, KEY_OF.deadline, KEY_OF.book, K.ewhtEnabled, K.grossUpAlways, K.grossUpOnce, K.compliance, K.tipTreatment], ctx.systemId);
+  const r = await resolveBookSettings({ tenantId: ctx.tenantId }, [K.entityKind, KEY_OF.vat, KEY_OF.wht, KEY_OF.deadline, KEY_OF.book, K.ewhtEnabled, K.grossUpAlways, K.grossUpOnce, K.compliance, K.tipTreatment], ctx.systemId, undefined, db);
   const tip = r[K.tipTreatment]?.value;
   const ga = r[K.grossUpAlways]?.value;
   const go = r[K.grossUpOnce]?.value;
@@ -267,8 +268,8 @@ export function vatRateBpFrom(legal: BookLegal, date: Date): number {
   return legalValueFrom(legal, "vat.rate", date).value ?? 0;
 }
 
-export async function vatRateBpAt(ctx: BookCtx, date: Date): Promise<number> {
-  return vatRateBpFrom(await loadBookLegal(ctx), date);
+export async function vatRateBpAt(ctx: BookCtx, date: Date, db?: Parameters<typeof resolveBookSettings>[4]): Promise<number> {
+  return vatRateBpFrom(await loadBookLegal(ctx, db), date);
 }
 
 /** ค่าพิเศษของบรรทัดเอกสาร (ไม่ใช่ค่ากฎหมาย): 0 = อัตรา 0% · −1 = ยกเว้น */

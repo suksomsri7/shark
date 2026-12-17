@@ -401,8 +401,10 @@ export async function resolveSettings(ctx: SettingsCtx, keys: string[], refs: Sc
  * ACC T0.1 ▸ ค่าของสมุดบัญชี (ชั้น ACCOUNT_BOOK) — สมุดไม่ผูกสาขา ⇒ ไม่มีแม่แบบ (ค่าเริ่ม = `_fallback`)
  *   ผลเท่ากับ resolveSettings ที่ refs มีแต่ accountBookId (unitId ว่าง = ไม่อ่าน SettingProfile) ◂
  */
-export async function resolveBookSettings(ctx: SettingsCtx, keys: string[], accountBookId: string, at: Date = new Date()): Promise<Record<string, Resolved>> {
-  return (await resolveBatch(prisma, ctx, keys, [{ unitId: "", accountBookId }], at)).outs[0];
+// audit 1214 REL §5 ▸ db (ไม่บังคับ): ผู้เรียกที่อยู่ในธุรกรรมส่ง tx ของตัวเอง — อ่านด้วยการเชื่อมต่อเดียวกัน (เดิมอ่านด้วย prisma ตัวหลักเสมอ
+//   ⇒ ในธุรกรรมต้องยืมการเชื่อมต่อที่สอง: พร้อมกันเท่าขนาด pool = ธุรกรรมรอกันจนหมดเวลา · SVC qc-svc-d.8 A-2) ◂
+export async function resolveBookSettings(ctx: SettingsCtx, keys: string[], accountBookId: string, at: Date = new Date(), db: Tx = prisma as unknown as Tx): Promise<Record<string, Resolved>> {
+  return (await resolveBatch(db, ctx, keys, [{ unitId: "", accountBookId }], at)).outs[0];
 }
 
 /**

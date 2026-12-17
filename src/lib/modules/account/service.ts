@@ -3635,7 +3635,7 @@ export async function issueReleaseTaxInvoiceInTx(
   const vat = rel.goods + rel.service;
   if (vat <= 0) return null;
   const timing = inv.taxPointBasis ?? inv.vatTiming;
-  const vatRateBp = await vatRateBpAt({ tenantId, systemId }, inv.issueDate);
+  const vatRateBp = await vatRateBpAt({ tenantId, systemId }, inv.issueDate, tx); // audit 1214 REL §5 ▸ ใน tx ◂
   const raw = rawVatByKindOf(inv.lines, inv.vatMode, inv.discountAmount, vatRateBp, timing);
   const baseOf = (k: LineKind, v: number) => {
     const rv = k === "GOODS" ? raw.goods : raw.service;
@@ -3771,7 +3771,7 @@ async function issueServiceTaxInvoice(
   const timing = full?.taxPointBasis ?? full?.vatTiming ?? "ON_PAYMENT";
   let base = Math.max(0, tieOff - vatPortion);
   if (!pureService) {
-    const rate = await vatRateBpAt({ tenantId, systemId }, full?.issueDate ?? accountNow());
+    const rate = await vatRateBpAt({ tenantId, systemId }, full?.issueDate ?? accountNow(), tx); // audit 1214 REL §5 ▸ ใน tx ◂
     const raw = rawVatByKindOf(full?.lines ?? [], invoice.vatMode, full?.discountAmount ?? 0, rate, timing);
     base = raw.service > 0 ? Math.round((vatPortion * raw.serviceNet) / raw.service) : 0;
   }
@@ -3779,7 +3779,7 @@ async function issueServiceTaxInvoice(
   // ACC T2.6 ▸ วันที่ใบกำกับ = วันที่รับเงิน (ม.78/1(1) ความรับผิดเกิดเมื่อได้รับชำระ · ม.86 ออกใบกำกับในทันทีที่ความรับผิดเกิด) ◂
   const issueDate = paidAt;
   // ACC T0.2 / T2.6 ▸ อัตราบนบรรทัด = อัตรามาตรฐานจากตารางค่ากฎหมาย ณ วันรับเงิน (เดิมฝัง 700 · ต่อมา = วันที่กดบันทึก) ◂
-  const lineVatBp = invoice.vatMode === "NONE" ? 0 : await vatRateBpAt({ tenantId, systemId }, issueDate);
+  const lineVatBp = invoice.vatMode === "NONE" ? 0 : await vatRateBpAt({ tenantId, systemId }, issueDate, tx); // audit 1214 REL §5 ▸ ใน tx ◂
   // ACC T2.6 ▸ บรรทัด = บรรทัดบริการของใบแจ้งหนี้ (ไม่ใช่บรรทัดเดียวแบบกลาง) · สินค้าที่ออกใบกำกับไปพร้อมใบแจ้งหนี้แล้ว (T1.2) ไม่ซ้ำ
   //   ฐานงวดนี้แบ่งตามน้ำหนักบรรทัด **แบบสะสม**: ยอดสะสมของบรรทัด i หลังงวดนี้ = ส่วนแบ่งของ (ฐานงวดก่อน ๆ + ฐานงวดนี้) ตามน้ำหนัก
   //   (เศษเหลือมากสุด) ลบที่ใบก่อน ๆ ได้ไปแล้ว ⇒ Σ บรรทัด = ฐานงวดนี้เป๊ะ และงวดสุดท้ายได้เศษที่เหลือของทุกบรรทัด ◂
@@ -3883,7 +3883,7 @@ async function issueDepositTaxInvoiceInTx(tx: Prisma.TransactionClient, tenantId
   if (!dep || dep.docType !== "DEPOSIT_RECEIPT") return 0;
   const exists = await tx.accountDocument.count({ where: { systemId, docType: "TAX_INVOICE", sourceDocId: dep.id, status: { notIn: ["VOIDED", "CANCELLED"] } } });
   if (exists > 0) return 0;
-  const lineVatBp = await vatRateBpAt({ tenantId, systemId }, paidAt);
+  const lineVatBp = await vatRateBpAt({ tenantId, systemId }, paidAt, tx); // audit 1214 REL §5 ▸ ใน tx ◂
   const ti = await tx.accountDocument.create({
     data: {
       tenantId, systemId, docType: "TAX_INVOICE", status: "ISSUED", direction: "OUT", docNo: null,
