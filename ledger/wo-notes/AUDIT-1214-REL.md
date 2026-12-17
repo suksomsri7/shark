@@ -135,3 +135,14 @@ Final gate on 0ba249dcc: **no-cache typecheck rc 0 · 0 errors** · `next build 
 
 ### 5.9 Final state
 3216 active on **nhatV7XAogvsZsqArczzT** (normal start script, this tree's QC DB ep-broad-cell) · clean reseed after all runs (15:38Z · seed rc 0 + seed-member rc 0) · ledger guard `qc` on ep-broad-cell, QC4, qc-svc, qc-sec (shadow tables dropped) · second server unit `shark-acc-lane-3218` stopped · no `.next/cache` · temporary worktree `shark-acc-relbase2` removed + `git worktree prune` · seed-rewritten oracle files not committed · lane worktrees untouched.
+
+## §6 ขึ้น production — 17 ธ.ค. 2569 (เจ้าของ: "ทดสอบสายอื่นต่อ และขึ้นจริงได้" · "อนุญาตอัปเดตฐานทดสอบ")
+- ก่อน push: ชุดเต็มบัญชีบน build `nhatV7XAogvsZsqArczzT` (ba7baf979) = baseline เท่านั้น (`/tmp/shark-acc-qc/audit1214/rel2/SUMMARY.txt`) · ซ้อมบนสำเนา prod (Neon branch `wo-acc-rehearse-1217` สร้าง-ลบ 2 รอบ · `prod/rehearse.out`): migrate deploy 44 ตัว exit 0
+- ซ้อมพบ: `rerun-perm-splits.sql` รันด้วย psql ไม่ได้ (ตัวแปร psql ไม่ถูกแทนในบล็อก `$guard$`) → f8811041f ส่งค่าทาง `set_config` · ซ้อมซ้ำ exit 0 · rv2 62/62
+- 17:04Z push `f8811041f` → main (ff จาก eb282901d) → Vercel: migrate deploy บน prod สำเร็จ (282 migration · 17:07Z) · tsc + build ผ่าน · **ล้มตอนแพ็ก** "invalid deployment package … symlinked directories" ⇒ โค้ดเดิมยังเสิร์ฟบนฐานใหม่ 17:07–18:06Z (/login · openapi 200)
+- สาเหตุ: `next.config.ts outputFileTracingIncludes` ของ T5.4 ชี้ `./node_modules/pdfkit/js/data/**` (symlink ของ pnpm) → d5d44ae11 ชี้ `./node_modules/.pnpm/pdfkit@*/node_modules/pdfkit/js/data/**`
+- 17:56Z push `d5d44ae11` → **READY + PROMOTED 18:06:35Z**
+- 18:34Z `rerun-perm-splits.sql -v switched_at='2026-12-17T18:07:00Z'` บน prod: UPDATE 0 ×6 (migration ครอบครบแล้ว) · exit 0 (`prod/rerun-prod.out`)
+- ตรวจหลังขึ้น: /login 200 · openapi บัญชีมี op/ฟิลด์ใหม่ · คู่มือสมาชิกมีข้อความใบกำกับ · ยังไม่ได้ล็อกอินไล่หน้าบน prod (ไม่มีบัญชีผู้ใช้) · ยังไม่ได้ทดสอบสร้าง PDF e-Tax บน prod (เส้นที่แก้ tracing)
+- ไม่ต้อง OTA: `git diff origin/main(eb282901d)...rel -- apps/mobile` ว่าง
+- ค้าง: เลน HR ทำ fixture/golden ใหม่ของ h3.6 + h3.4-ytd (13 ข้อ · กติกา PAID ตามวันจ่าย) · main: qc-pdpa BigInt · สคริปต์ตรวจข้อมูลเดิม 01–03 ต่อร้าน · นักบัญชียืนยัน VAT บัตรของขวัญ/ปัดเศษ
