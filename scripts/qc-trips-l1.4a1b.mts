@@ -913,9 +913,19 @@ try {
     failR(rb, "PRICE_CHANGED", "bookNow หลังเปลี่ยนประเภท", "CABIN_CHANGED"); eq(await nBookings(), nb, "ไม่มีการจอง"); await binv(d);
   });
   await st2("H-5", "holdBerthsForBasketInTx expectCabinTypeId ไม่ตรงประเภทของเตียง ⇒ PRICE_CHANGED CABIN_CHANGED · เตียงไม่เปลี่ยน · ตรง ⇒ ok", async () => {
+    // ORACLE-EDIT 18 ธ.ค. 2569 (ผู้เขียนข้อสอบ · L1.4a2 A2-M1 ใบ §4.4): holdBerthsForBasketInTx บังคับ policy ของรอบ (ไม่มี ⇒ VALIDATION POLICIES_REQUIRED · ตรึงที่ H-6)
+    //   เดิมไม่ส่ง policy ⇒ ล้มด้วย POLICIES_REQUIRED ก่อนถึงด่านประเภทเคบิน · ส่ง policy จาก loadCapacityPolicies ให้ข้อนี้ยังตรวจ CABIN_CHANGED + ทางตรง ok ตามชื่อข้อ
     const { v, p } = await fx(); const d = await mkBerthDep(v, p, nextDate()); const s5 = await ids(d, ["S5"]); const fp = await fpUnits(d);
-    const r = await inTx((tx) => (CAP?.holdBerthsForBasketInTx as AnyFn)(tx, SC(), { departureId: d, unitIds: s5, holdId: rid("th"), expectCabinTypeId: v.types.D }) as Promise<unknown>);
+    const pol = R(R(R(await trf("loadCapacityPolicies")(SC(), { departureIds: [d] })).value).departures)[d]; ok(asRec(pol), "โหลด policy ของรอบไม่ได้");
+    const r = await inTx((tx) => (CAP?.holdBerthsForBasketInTx as AnyFn)(tx, SC(), { departureId: d, unitIds: s5, holdId: rid("th"), expectCabinTypeId: v.types.D, policy: pol }) as Promise<unknown>);
     failR(r, "PRICE_CHANGED", "ประเภทไม่ตรง", "CABIN_CHANGED"); eq(await fpUnits(d), fp, "ไม่เปลี่ยน");
+    const r2 = await inTx(async (tx) => { const x = R(await (CAP?.holdBerthsForBasketInTx as AnyFn)(tx, SC(), { departureId: d, unitIds: s5, holdId: rid("th"), expectCabinTypeId: v.types.S, policy: pol })); throw Object.assign(new Error("qc-rollback"), { code: "QC_ROLLBACK", details: x }); });
+    eq([r2.code, R(r2.details).ok, R(R(r2.details).value).cabinTypeId], ["QC_ROLLBACK", true, v.types.S], "ตรง ⇒ ok (ย้อนธุรกรรมแล้ว)"); eq(await fpUnits(d), fp, "ย้อนแล้วไม่เปลี่ยน");
+  });
+  await st2("H-6", "A2-M1 (ORACLE-EDIT 18 ธ.ค. 2569): holdBerthsForBasketInTx ไม่ส่ง policy ⇒ VALIDATION POLICIES_REQUIRED · เตียงไม่เปลี่ยน", async () => {
+    const { v, p } = await fx(); const d = await mkBerthDep(v, p, nextDate()); const s5 = await ids(d, ["S5"]); const fp = await fpUnits(d);
+    failR(await inTx((tx) => (CAP?.holdBerthsForBasketInTx as AnyFn)(tx, SC(), { departureId: d, unitIds: s5, holdId: rid("th"), expectCabinTypeId: v.types.S }) as Promise<unknown>), "VALIDATION", "ไม่ส่ง policy", "POLICIES_REQUIRED");
+    eq(await fpUnits(d), fp, "ไม่เปลี่ยน");
   });
   groupLine("H");
 

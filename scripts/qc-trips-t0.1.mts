@@ -138,6 +138,8 @@ const EXPECT: Exp[] = [
   E("X31", "trips.public.unpaidHoldMaxPct", "percent", [U, P]),
   // ORACLE-EDIT T1.5a1 R-1 R-2 R-3 R-4 F-2 (ผู้เขียนข้อสอบ T1.5a1 รอบตรวจซ้ำ · ใบ T1.5 §2 "ค่าตั้งใหม่ 1 คีย์" · OQ188): อายุลิงก์ทีมงานหลังจบรอบ — ตรง ledger/TRIPS-DEFAULTS.md แถว X32 (int · ชั้น SHOP · PRODUCT) · คีย์อื่นที่ไม่อยู่ในรายการยังแดง
   E("X32", "trips.ops.crewLinkHours", "int", [U, P]),
+  // ORACLE-EDIT 18 ธ.ค. 2569 (ผู้เขียนข้อสอบ L1.4a2 · ใบ L1.4 §4.2 + §4.11): สวิตช์ ⚖️ จับคู่เพศ — ตรง ledger/TRIPS-DEFAULTS.md แถว X33 (bool · ชั้น SHOP · VESSEL · DEPARTURE · ค่าเริ่มปิดทุกแม่แบบ)
+  E("X33", "trips.pax.cabinShareBySex", "bool", [U, V, D]),
 ];
 const TPLS = ["DIVE_SHOP", "DAY_TOUR", "LIVEABOARD", "ATTRACTION"] as const;
 type Tpl = (typeof TPLS)[number];
@@ -175,6 +177,7 @@ const DEF: Record<string, { v: [unknown, unknown, unknown]; at?: unknown }> = {
   "trips.pax.childPricePct": { v: [70, 70, null] },
   "trips.pax.passportCutoffDays": { v: [0, 1, 2].map(() => ({ domestic: 3, crossBorder: 21 })) as [unknown, unknown, unknown] },
   "trips.pax.cabinSharing": { v: ["SAME_GENDER", "SAME_GENDER", "SAME_GENDER"] },
+  "trips.pax.cabinShareBySex": { v: [false, false, false] }, // ORACLE-EDIT 18 ธ.ค. 2569 (L1.4a2 · X33)
   "trips.tax.vatRegistered": { v: [0, 1, 2].map(() => ({ registered: null, thresholdSatang: 180_000_000, warnAtPct: 90 })) as [unknown, unknown, unknown] },
   "trips.tax.priceIncludesVat": { v: [true, true, true] },
   "trips.tax.vatRate": { v: [0, 1, 2].map(() => ({ mode: "STANDARD", rateBp: 700 })) as [unknown, unknown, unknown] },
@@ -355,6 +358,7 @@ const checkValues = async (table: string, col: string): Promise<string[] | null>
   for (const d of await checksOf(table)) {
     if (!colRe(col).test(d)) continue;
     if (table === "TripDeparture" && /"cancelKind"/.test(d) && !/^(cancelKind|cancelDecideBy|cancelOptions)$/.test(col)) continue; // ORACLE-EDIT T1.6 (C9 · ถดถอยเลน 30 พ.ย.): CHECK รวม TripDeparture_cancelWithBookings_check ของ T1.6a1 (§3 · N2) อ้าง status = 'CANCELLED' ด้วย — ไม่ใช่ชุดค่าของคอลัมน์ status · CHECK เดิมของ status ยังต้องตรง
+    if (table === "TripUnit" && /"shareSex"/.test(d) && col !== "shareSex") continue; // ORACLE-EDIT 18 ธ.ค. 2569 (ผู้เขียนข้อสอบ L1.4a2 · ใบ §4.1): TripUnit_share_state_check อ้าง status IN ('HELD','SOLD') — ไม่ใช่ชุดค่าของคอลัมน์ status · CHECK เดิมของ status ยังต้องตรง
     if (table === "TripHold" && /"agentAccountId" IS NOT NULL/.test(d)) continue; // ORACLE-EDIT A1.4a1 รอบ 1 (มติ §11 · ใบ §2.3): TripHold_agent_check ของ A1.4 อ้าง "purpose" NOT IN ('AGENT_HOLD','AGENT_REQUEST') — ไม่ใช่ชุดค่าของคอลัมน์ purpose · CHECK เดิมของ purpose ยังต้องตรง
     const lits = literalsOf(d);
     if (lits.length) return [...new Set(lits)].sort();

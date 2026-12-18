@@ -14,8 +14,8 @@
 // SN-3 เหตุ: SLOT_CLOSED {SHARE_NOT_READY | SHARE_GENDER | SHARE_NEEDS_SHOP + details.why UNKNOWN_SEX|SHOP_CONFIRM|UNSPECIFIED} · VALIDATION {SEX_REQUIRED SEX_NOT_NEEDED SHARE_INFANT CABIN_WHOLE_ONLY EXTRA_PAX_INVALID}
 // SN-4 audit trips.berth.share_confirmed after {departureId, cabinId, holdId, why} · ไม่มีค่าเพศ
 // SN-5 loadBerthMapVM opts.canViewPassengers ⇒ berth.shareSex · cabin.share {mode, allowedSex, needsShop, why?, unknownSexOccupants, switchOn}
-// OC-1 "ผู้ขอเป็น X" (§4.4) อ่านว่าใช้เมื่อเคบินมีผู้อื่น (S-5 ตรึง X กับผู้อยู่ F) · X เป็นคนแรกยืนยันได้ (ไม่ตรึงว่าต้องยืนยัน)
-// OC-2 เคบินมีคนแล้ว + ตะกร้าเหมา: รับ BERTH_TAKEN หรือ VALIDATION (ใบไม่ระบุรหัสของทางตะกร้า)
+// OC-1 (มติผู้คุม 18 ธ.ค. 2569 · ORACLE-EDIT ผู้เขียนข้อสอบ): ผู้ขอเพศ X เป็นคนแรกของเคบินว่าง = ถือได้โดยไม่ต้อง confirmShare · คนถัดไป (M/F/X) ที่เข้าเคบินที่มีผู้อยู่ X ⇒ SHARE_NEEDS_SHOP why UNSPECIFIED จนส่ง confirmShare (S-14)
+// OC-2 (มติผู้คุม 18 ธ.ค. 2569 · ORACLE-EDIT): เคบินมีคนแล้ว + ตะกร้าเหมา ⇒ BERTH_TAKEN เท่านั้น (ไม่รับ VALIDATION · S-10)
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -813,9 +813,10 @@ try {
     failR(await qt(SC(), [ln]), "VALIDATION", "ใบเสนอ", "SHARE_INFANT"); failR((await holdB(SC(), [ln], { q: { quoteId: "0".repeat(64), expiresAt: at(15 * MIN).toISOString() } })).r, "VALIDATION", "ถือ", "SHARE_INFANT");
     okR(await qt(SC(), [bl(p, d, [await cab(d, "S5")], { a: 2, i: 1 })]), "เหมาเคบินกับทารก");
   });
-  await st2("S-10", "เคบินมีคนแล้วขายเหมาไม่ได้: ANY ถือครึ่ง S4 → ตะกร้าเหมา S4 ⇒ ปฏิเสธ (BERTH_TAKEN|CABIN_WHOLE_ONLY) · placeHold เหมา S4 ⇒ BERTH_TAKEN · ข้อคงที่", async () => {
-    const { p, d } = await shareDep("ANY"); okR(await holdS(d, [await berthOf(d, "S4", "ล่าง")]), "ครึ่ง");
-    const r = (await holdB(SC(), [bl(p, d, [await cab(d, "S4")])])).r; ok(r.ok === false && ["BERTH_TAKEN", "VALIDATION"].includes(String(r.code)), `ตะกร้าเหมา ${fmt(r)}`);
+  // ORACLE-EDIT 18 ธ.ค. 2569 (มติผู้คุม OC-2): ตะกร้าเหมาเคบินที่มีคนแล้ว ⇒ BERTH_TAKEN เท่านั้น (เดิมรับ BERTH_TAKEN|VALIDATION) · ไม่มีการเขียน
+  await st2("S-10", "เคบินมีคนแล้วขายเหมาไม่ได้ (OC-2): ANY ถือครึ่ง S4 → ตะกร้าเหมา S4 ⇒ BERTH_TAKEN (เท่านั้น) · ไม่มีการเขียน · placeHold เหมา S4 ⇒ BERTH_TAKEN · ข้อคงที่", async () => {
+    const { p, d } = await shareDep("ANY"); okR(await holdS(d, [await berthOf(d, "S4", "ล่าง")]), "ครึ่ง"); const s0 = await snap([d]);
+    taken((await holdB(SC(), [bl(p, d, [await cab(d, "S4")])])).r, "ตะกร้าเหมา"); await sameSnap(s0, [d], "ตะกร้าเหมา");
     taken(await hold(SC(), d, await ids(d, ["S4"])), "placeHold เหมา"); await binv(d);
   });
   await st2("S-11", "ตะกร้าแยกเตียง (สวิตช์เปิด): holdTrips บรรทัด BERTH ไม่ส่งเพศ ⇒ SEX_REQUIRED · ส่ง F ⇒ ok shareSex F · ยืนยัน PAY_LATER ⇒ เตียง SOLD คง F · ข้อคงที่", async () => {
@@ -838,6 +839,20 @@ try {
     const h = await holdBOk(SC(), [sl(p, d, [u])]); sweepOk(await sweep(at(16 * MIN)), "กวาด"); await t31(d, "SAME_GENDER");
     failR(await confirmB(h, { ctx: SC({ now: at(20 * MIN) }), onExpired: "REHOLD" }), "SLOT_CLOSED", "REHOLD", "SHARE_NOT_READY");
     failR(await bookNowB(SC(), [sl(p, d, [await berthOf(d, "S5", "บน")])], { q: { quoteId: "0".repeat(64), expiresAt: at(15 * MIN).toISOString() } }), "SLOT_CLOSED", "bookTripsNow", "SHARE_NOT_READY"); await binv(d);
+  });
+  await st2("S-14", "OC-1 (มติผู้คุม 18 ธ.ค. 2569): SAME_GENDER + สวิตช์เปิด · X เป็นคนแรกของเคบินว่าง ⇒ ถือได้โดยไม่ส่ง confirmShare (placeHold + ตะกร้า) shareSex X · คนถัดไป M/F/X ไม่ส่ง confirmShare ⇒ SHARE_NEEDS_SHOP why UNSPECIFIED ไม่มีการเขียน (placeHold + ตะกร้า) · ส่ง ⇒ ok · audit ยืนยันแชร์เฉพาะ hold ที่ต้องยืนยัน (why UNSPECIFIED · ไม่มีค่าเพศ) · ข้อคงที่", async () => {
+    const { p, d } = await shareDep("SAME_GENDER", true);
+    const lo = await berthOf(d, "S1", "ล่าง"), up = await berthOf(d, "S1", "บน"), lo2 = await berthOf(d, "S2", "ล่าง"), up2 = await berthOf(d, "S2", "บน");
+    okR(await holdS(d, [lo], { sex: "X" }), "X คนแรก placeHold (ไม่ยืนยัน)"); okR(await holdB(SC(), [sl(p, d, [lo2], { a: 1 }, { sex: "X" })]).then((h) => h.r), "X คนแรก ตะกร้า (ไม่ยืนยัน)");
+    eq([(await unitCols(lo)).shareSex, (await unitCols(lo2)).shareSex], ["X", "X"], "เก็บ X");
+    const s0 = await snap([d]);
+    for (const sx of ["M", "F", "X"] as const) {
+      eq(R(failR(await holdS(d, [up], { sex: sx }), "SLOT_CLOSED", `placeHold คนถัดไป ${sx}`, "SHARE_NEEDS_SHOP").details).why, "UNSPECIFIED", `placeHold why ${sx}`);
+      eq(R(failR((await holdB(SC(), [sl(p, d, [up2], { a: 1 }, { sex: sx })])).r, "SLOT_CLOSED", `ตะกร้าคนถัดไป ${sx}`, "SHARE_NEEDS_SHOP").details).why, "UNSPECIFIED", `ตะกร้า why ${sx}`);
+    }
+    await sameSnap(s0, [d], "คนถัดไปไม่ยืนยัน");
+    const h2 = String(V(await holdS(d, [up], { sex: "M", confirm: true }), "M ยืนยัน").holdId);
+    const a = (await shareAudits(d)).map((x) => R(x.after)); eq(a.map((x) => [x.holdId, x.why]), [[h2, "UNSPECIFIED"]], "audit"); ok(!SEXRE.test(JSON.stringify(a)), "audit มีค่าเพศ"); await binv(d);
   });
   groupLine("S");
 
@@ -874,6 +889,25 @@ try {
     okR(a.r, "F"); eq([b.r.ok, R(b.r.value).basketId], [true, R(a.r.value).basketId], "คีย์เดิมเพศต่าง = ผลเดิม (เพศไม่อยู่ในแฮช)"); void u2;
     eq(SEXRE.test(String((await q<{ r: string }>(`SELECT "requestHash" AS r FROM "SellBasket" WHERE id = $1`, [R(a.r.value).basketId]))[0]?.r ?? "")), false, "แฮช");
     eq(await leaks(), [], "เพศรั่ว");
+  });
+  await st2("P-3", "เพศไม่อยู่ในแฮชของ bookTripsNow (A2-M2 · ORACLE-EDIT 18 ธ.ค. 2569): คีย์เดิม + เพศต่าง (F→M) ⇒ ผลเดิม (bookingId เดิม · ไม่ใช่ IDEMPOTENCY_CONFLICT) · เพศบนเตียงคง F · ตัวควบคุมบวก: bookTripsNow คีย์เดิม + confirmShare (อยู่ในแฮช) ⇒ IDEMPOTENCY_CONFLICT", async () => {
+    const { p, d } = await shareDep("SAME_GENDER", true); const u1 = await berthOf(d, "S1", "ล่าง");
+    const lF = sl(p, d, [u1], { a: 1 }, { sex: "F" }); const qv = V(await qt(SC(), [lF]), "q"); const bk = booker(); const k = `n${hex(6)}`;
+    const body = (line: Rec) => ({ quote: { lines: [line] }, quoteId: qv.quoteId, quoteExpiresAt: qv.expiresAt, idempotencyKey: k, booker: bk, pay: { method: "PAY_LATER" } });
+    const a = refs(okR(await tsoft("bookTripsNow", SC(), body(lF), {}), "bookTripsNow F"))[0] ?? {};
+    const b = await tsoft("bookTripsNow", SC(), body({ ...lF, berthSex: sexMap([u1], "M") }), {});
+    eq([b.ok, (refs(b)[0] ?? {}).bookingId], [true, a.bookingId], `bookTripsNow คีย์เดิมเพศต่าง ${fmt(b).slice(0, 160)}`);
+    failR(await tsoft("bookTripsNow", SC(), body({ ...lF, confirmShare: true }), {}), "IDEMPOTENCY_CONFLICT", "ตัวควบคุม: confirmShare อยู่ในแฮช");
+    eq((await unitCols(u1)).shareSex, "F", "เพศบนเตียง"); await binv(d);
+  });
+  await st2("P-4", "เพศไม่อยู่ในแฮชของ confirmTrips (A2-M2 · ORACLE-EDIT 18 ธ.ค. 2569): ตะกร้าแยกเตียง F → confirmTrips คีย์ k → คีย์ k เดิม + เพศ M ⇒ ผลเดิม (bookingId เดิม · ไม่ใช่ IDEMPOTENCY_CONFLICT) · เพศบนเตียงคง F", async () => {
+    const { p, d } = await shareDep("SAME_GENDER", true); const u2 = await berthOf(d, "S2", "ล่าง");
+    const lc = sl(p, d, [u2], { a: 1 }, { sex: "F" }); const h = await holdBOk(SC(), [lc]); const qc = V(await qt(SC(), [lc]), "qc"); const kc = `c${hex(6)}`, bk2 = booker();
+    const cbody = (line: Rec) => ({ basketId: h.v.basketId, holdIds: h.v.holdIds, idempotencyKey: kc, quoteId: qc.quoteId, quote: { lines: [line] }, booker: bk2, pay: { method: "PAY_LATER" } });
+    const c1 = refs(okR(await tsoft("confirmTrips", SC(), cbody(lc), {}), "confirmTrips F"))[0] ?? {};
+    const c2 = await tsoft("confirmTrips", SC(), cbody({ ...lc, berthSex: sexMap([u2], "M") }), {});
+    eq([c2.ok, (refs(c2)[0] ?? {}).bookingId], [true, c1.bookingId], `confirmTrips คีย์เดิมเพศต่าง ${fmt(c2).slice(0, 160)}`);
+    eq((await unitCols(u2)).shareSex, "F", "เพศบนเตียง"); await binv(d);
   });
   groupLine("P");
 
@@ -929,7 +963,7 @@ try {
     eq(V(await refundFlow({ id: f.bookingId, holdId: "", dep: f.d, payable: pay } as Bk), "โอนคืน").status, "DONE", "DONE");
     eq(Object.values(await sexOf(f.d)).filter((x) => x !== null), [], "ล้าง"); await binv(f.d);
   });
-  await st2("D-3", "คำขอลบข้อมูลผู้เดินทาง (A2-B1 · OQ-A4): ERASE ผู้เดินทางของการจองแยกเตียง F (2 เตียง SOLD) → resolve DONE ⇒ ทุกเตียงของการจองนั้น shareSex NULL (เตียงยัง SOLD) · การจองอื่นในเคบินอื่นไม่ถูกแตะ · ทำซ้ำได้ผลเดียว · ต่อจากนั้นผู้ขอเพศ F ถือเตียงที่เหลือของเคบินที่ไม่ทราบเพศ ⇒ SHARE_NEEDS_SHOP UNKNOWN_SEX", async () => {
+  await st2("D-3", "คำขอลบข้อมูลผู้เดินทาง (A2-B1 · OQ-A4): ERASE ผู้เดินทางของการจองแยกเตียง F (2 เตียง SOLD) → resolve DONE ⇒ ทุกเตียงของการจองนั้น shareSex NULL (เตียงยัง SOLD) · การจองอื่นในเคบินอื่นไม่ถูกแตะ · ทำซ้ำได้ผลเดียว (ORACLE-EDIT 18 ธ.ค. 2569: ชื่อข้อเดิมอ้างว่าตรวจ «ผู้ขอเพศ F ถือเตียงที่เหลือ ⇒ UNKNOWN_SEX» แต่ S1 ขายครบสองเตียง ไม่มีเตียงเหลือ — ส่วนนั้นตรวจที่ X-3 · เพิ่มตรวจทำซ้ำจริง)", async () => {
     const f = await femaleSold({ cabin: "S1", passengers: true }); const other = await femaleSold({ cabin: "S2" });
     const pax = (await q<{ id: string }>(`SELECT id FROM "TripPassenger" WHERE "bookingId" = $1 ORDER BY id`, [f.bookingId]))[0]?.id; ok(pax, "ไม่มีผู้เดินทาง");
     const ctxP = SC(); const DEPS = { del: async () => undefined };
@@ -938,6 +972,7 @@ try {
     V(await tsoft("resolvePdpaRequest", ctxP, { requestId: rq.requestId, expectedStatus: "IN_PROGRESS", decision: "DONE" }, DEPS), "DONE");
     const us = await q<Rec>(`SELECT id, status, "shareSex" FROM "TripUnit" WHERE id = ANY($1::text[])`, [f.us]);
     eq(us.map((u) => [u.status, u.shareSex]), [["SOLD", null], ["SOLD", null]], "ล้างทุกเตียงของการจอง");
+    const fp = await fpUnits(f.d); const r2 = await tsoft("resolvePdpaRequest", ctxP, { requestId: rq.requestId, expectedStatus: "IN_PROGRESS", decision: "DONE" }, DEPS); ok(r2.ok !== "THROW", `ทำซ้ำ ${fmt(r2)}`); eq(await fpUnits(f.d), fp, "ทำซ้ำไม่แตะเตียง");
     eq(Object.entries(await sexOf(other.d)).filter(([id]) => other.us.includes(id)).map(([, s]) => s), ["F", "F"], "การจองอื่นไม่ถูกแตะ"); await binv(f.d);
   });
   await st2("D-4", "งานลบผู้จองที่ทิ้ง (runPdpaPurge · การจอง EXPIRED ไม่จ่าย) ไม่แตะเตียง: ลายนิ้วมือ TripUnit ของรอบเท่าเดิม · การจองหมดเวลาไม่มีเตียงเพศค้าง", async () => {
@@ -973,7 +1008,7 @@ try {
     const vm = async (opts: Rec) => { const r = R(await (BMF as AnyFn)(SC(), { unitId: uA, departureId: f.d }, opts)); return asRec(r.value) ?? r; };
     const cabS1 = (v: Rec) => asArr(v.decks).flatMap((x) => asArr(x.cabins)).find((c) => c.code === "S1") ?? {};
     const a = await vm({ canViewBookings: true, canViewPassengers: true }), b = await vm({ canViewBookings: true, canViewPassengers: false });
-    eq(asArr(cabS1(a).berths).map((x) => x.shareSex), ["F", "F"], "มีสิทธิ์"); ok(asArr(cabS1(b).berths).every((x) => x.shareSex === undefined || x.shareSex === null), "ไม่มีสิทธิ์เห็นเพศ");
+    eq(asArr(cabS1(a).berths).map((x) => x.shareSex), ["F", "F"], "มีสิทธิ์"); ok(asArr(cabS1(b).berths).length === 2 && asArr(cabS1(b).berths).every((x) => x.shareSex === undefined || x.shareSex === null), "ไม่มีสิทธิ์เห็นเพศ"); // ORACLE-EDIT 18 ธ.ค. 2569: กัน every บนชุดว่าง
     eq([R(cabS1(b).share).allowedSex, R(cabS1(b).share).switchOn], ["F", true], "cabin.share");
     if (typeof BMAP?.berthAvailability === "function") ok(!/shareSex|allowedSex/.test(JSON.stringify(await (BMAP.berthAvailability as AnyFn)(SC(), { departureId: f.d }))), "รูปสาธารณะ");
   });
@@ -1004,7 +1039,8 @@ try {
   await st2("L-2", "เผยแพร่ v2 ที่ลบเตียงว่างในเคบินอื่น (rm S5/บน) + ตรึงไม่ต้อง ⇒ ok · เผยแพร่ v2 ที่เพิ่มเตียงใน S1 (มีเพศ) พร้อมตรึง ⇒ เตียงเพศคงเดิม · เลิกใช้ v2 (เปิดคืน) ⇒ ok · ไม่มี 23514 · ข้อคงที่", async () => {
     const v = await mkVes("L2", { muts: [{ op: "rm", path: "S5/บน" }] }); const p = await mkProd(v); const d = await mkBerthDep(v, p, nextDate()); await t31(d, "SAME_GENDER"); await sw(d, true);
     okR(await holdS(d, [await berthOf(d, "S1", "ล่าง")], { sex: "F" }), "F"); okR(await publishV(v2of(v)), "ลบเตียงว่าง"); await binv(d, "ลบ");
-    const w = await mkVes("L2b", { muts: [{ op: "add", cabin: "S1", code: "x", kind: "EXTRA" }] }); const pw = await mkProd(w); const e = await mkBerthDep(w, pw, nextDate()); await t31(e, "SAME_GENDER"); await sw(e, true);
+    // ORACLE-EDIT 18 ธ.ค. 2569 (ผู้เขียนข้อสอบ · L-2): รหัสเรือ "L2b" ขัด Vessel_code_check ^[A-Z0-9-]{1,12}$ (20270210000000_liveaboard/migration.sql:223) ⇒ ล้มที่ฟิกซ์เจอร์ก่อนถึงโค้ด · แก้เป็นตัวพิมพ์ใหญ่
+    const w = await mkVes("L2B", { muts: [{ op: "add", cabin: "S1", code: "x", kind: "EXTRA" }] }); const pw = await mkProd(w); const e = await mkBerthDep(w, pw, nextDate()); await t31(e, "SAME_GENDER"); await sw(e, true);
     const u = await berthOf(e, "S1", "ล่าง"); okR(await holdS(e, [u], { sex: "M" }), "M");
     const pv = okR(await preview(v2of(w)), "preview"); okR(await publishV(v2of(w), { pin: [e], token: String(pv.impactToken) }), "ตรึง"); eq((await unitCols(u)).shareSex, "M", "หลังตรึง");
     okR(await retireV(v2of(w)), "เลิกใช้"); eq((await unitCols(u)).shareSex, "M", "หลังเลิกใช้"); await binv(e);
