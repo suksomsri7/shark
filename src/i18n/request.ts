@@ -15,5 +15,6 @@ export default getRequestConfig(async () => {
   const trips = (await import(`../messages/${locale}/trips.json`)).default;
   // TRIPS A1.2b ▸ พอร์ทัลเอเจนซี่ (/agent/**) — messages/<locale>/agent.json ใต้ namespace "agent" ◂
   const agent = (await import(`../messages/${locale}/agent.json`)).default;
-  return { locale, messages: { ...messages, pos, trips, agent } };
+  const ticket = (await import(`../messages/${locale}/ticket.json`)).default; // TRIPS K1.2 b1a ▸ จอตั๋วฝั่งร้าน (namespace "ticket") ◂
+  return { locale, messages: { ...messages, pos, trips, agent, ticket } };
 });
