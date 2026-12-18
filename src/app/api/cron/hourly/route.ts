@@ -186,6 +186,17 @@ export async function GET(req: Request) {
     });
   }
   // ◂ TRIPS T1.10d
+  // TRIPS A2.3c ▸ ส่งซ้ำอีเมลแจ้งเอเจนซี่ที่ค้าง (ตัวส่งล้ม · ถังเต็ม · ตายหลัง claim — แถว ServiceMessageLog domain agency · มติรอบ 4 ข้อ 1) — ข้ามร้าน · งบ 20 วิ ·
+  //   best-effort: ล้มห้ามทำให้รอบนี้แดง ◂
+  let agencyNotifyResent = -1;
+  try {
+    agencyNotifyResent = (await (await import("@/lib/modules/agency")).runAgentNotifyRetry({ now: new Date(), deadline: Date.now() + 20_000 })).sent;
+  } catch (e) {
+    await logOps("WARN", "cron", "runAgentNotifyRetry (ส่งซ้ำอีเมลแจ้งเอเจนซี่) ล้ม", {
+      detail: e instanceof Error ? (e.stack ?? e.message) : String(e),
+    });
+  }
+  // ◂ TRIPS A2.3c
   // C5.4 (L3-M1 ส่วนแพลตฟอร์ม) — ระบายคิวจนเงียบด้วยตัวช่วยเดิม (`drainAll` → `drainUntilQuiet`: วนรอบละ 50 จนรอบหนึ่งหยิบไม่ได้เลย
   //   · เพดาน 10 รอบ · งบเวลา 20 วิ เหมือนทุกทางที่ระบาย) · best-effort: ล้มห้ามทำให้รอบนี้แดง · ต้อง await (แลมบ์ดาจบ = งานค้างถูกแช่แข็ง)
   let outboxDrained = -1;
@@ -213,6 +224,7 @@ export async function GET(req: Request) {
     posPreordersExpired, // POS P2.7 ◂
     posBriefsSent, // POS P3.9 ◂
     tripsImportPurged, // TRIPS T1.10d ◂
+    agencyNotifyResent, // TRIPS A2.3c ◂
     outboxDrained,
     at: new Date().toISOString(),
   });

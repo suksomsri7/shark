@@ -766,3 +766,40 @@ async function reportMaterializeFailures(failed: MaterializeAllotmentsResult["fa
   }
 }
 // ── /A1.4 quota ──
+
+// TRIPS A2.3c ▸ อีเมลแจ้งเอเจนซี่ (ใบ A2.3 §4.2 §4.3 · มติรอบ 4 · เพิ่มอย่างเดียว) — ตัวอ่านสองตัวของ agency/agent-notify.ts
+//   agentMemberEmailsOf: สมาชิก active ของบัญชี (บัญชี ACTIVE ของร้านนี้) ∧ AgentUser ACTIVE ∧ ล็อกอิน EMAIL (verifiedAt มีค่า) — 1 แถวต่อสมาชิก (อีเมลแรกตามเวลาสร้าง)
+//     บัญชีถูกถอนหน่วย (unitIds) ไม่ตัด (มติรอบ 4 ข้อ 5) · LINE อย่างเดียว ⇒ ไม่มีแถว · ไม่ข้ามร้าน (tenantId ผูกทั้งสมาชิกและบัญชี)
+//   agentNotifyPendingOf: แถว ServiceMessageLog domain agency ที่ลองใหม่ได้ ข้ามร้าน (งานรายชั่วโมง) — ร้านที่มีบัญชีเอเจนซี่เท่านั้น · อ่านอย่างเดียว
+//   🔴 ผลไม่ถูก log · ที่อยู่อีเมลใช้เป็นผู้รับเท่านั้น
+export type AgentMemberEmail = { memberId: string; agentAccountId: string; agentUserId: string; role: string; email: string };
+export async function agentMemberEmailsOf(q: { tenantId: string; agentAccountId?: string | null; memberIds?: readonly string[] | null }): Promise<AgentMemberEmail[]> {
+  const tenantId = typeof q?.tenantId === "string" ? q.tenantId : "";
+  const acc = typeof q?.agentAccountId === "string" && q.agentAccountId ? q.agentAccountId : null;
+  const mids = Array.isArray(q?.memberIds) ? [...new Set(q.memberIds.filter((x): x is string => typeof x === "string" && x.length > 0 && x.length <= 128))].slice(0, 500) : null;
+  if (!tenantId || (!acc && !mids?.length)) return [];
+  const accF = acc ? Prisma.sql`AND m."agentAccountId" = ${acc}` : Prisma.empty;
+  const memF = mids ? Prisma.sql`AND m."id" = ANY(${mids}::text[])` : Prisma.empty;
+  return prisma.$queryRaw<AgentMemberEmail[]>`
+    SELECT DISTINCT ON (m."id") m."id" AS "memberId", m."agentAccountId", m."agentUserId", m."role", l."subject" AS "email"
+    FROM "AgentAccountMember" m
+    JOIN "AgentAccount" a ON a."id" = m."agentAccountId" AND a."tenantId" = m."tenantId" AND a."status" = 'ACTIVE'
+    JOIN "AgentUser" u ON u."id" = m."agentUserId" AND u."status" = 'ACTIVE'
+    JOIN "AgentLogin" l ON l."agentUserId" = u."id" AND l."kind" = 'EMAIL' AND l."verifiedAt" IS NOT NULL
+    WHERE m."tenantId" = ${tenantId} AND m."active" = true ${accF} ${memF}
+    ORDER BY m."id", l."createdAt", l."id"
+    LIMIT 500`;
+}
+export type AgentNotifyPendingRow = { tenantId: string; unitId: string; dedupeKey: string; status: string; at: Date };
+export async function agentNotifyPendingOf(q: { tenantIds?: readonly string[] | null; failedBefore: Date; staleBefore: Date; statuses: { failed: readonly string[]; held: string; sending: readonly string[] }; limit: number }): Promise<AgentNotifyPendingRow[]> {
+  const tf = q.tenantIds ? Prisma.sql`"tenantId" = ANY(${[...q.tenantIds]}::text[])` : Prisma.sql`"tenantId" IN (SELECT DISTINCT "tenantId" FROM "AgentAccount")`;
+  return prisma.$queryRaw<AgentNotifyPendingRow[]>`
+    SELECT "tenantId", "unitId", "dedupeKey", "status", "at" FROM "ServiceMessageLog"
+    WHERE ${tf} AND "domain" = 'agency' AND "channel" = 'EMAIL' AND "dedupeKey" LIKE 'agency:%'
+      AND (("status" = ANY(${[...q.statuses.failed]}::text[]) AND "at" <= ${q.failedBefore})
+        OR "status" = ${q.statuses.held}
+        OR ("status" = ANY(${[...q.statuses.sending]}::text[]) AND "at" < ${q.staleBefore}))
+    ORDER BY "at", "tenantId", "dedupeKey"
+    LIMIT ${Math.max(1, Math.min(q.limit, 1000))}`;
+}
+// ◂ TRIPS A2.3c
