@@ -1054,6 +1054,59 @@ try {
     eq(bad, [], "ไฟล์");
   });
 
+  // ═══════════════ r1 (เพิ่มโดยผู้สร้าง รอบแก้ r1 ตามคำสั่งผู้คุม 18 ธ.ค.): BLOCKER-1 · MINOR-1 · MINOR-2 · tz/ชื่อเอเจนซี่สำหรับจอ b ═══════════════
+  section("R1", "รอบแก้ r1: โควตาบนรอบยกเลิกเท่านั้น · LIMIT หลังกรองวัน · ส่งออกตรวจช่วงก่อนถัง · tz ของ pay/quota · ชื่อเอเจนซี่ของใบ");
+  /** โควตาชั่วคราวของ KQ บนรอบที่มีอยู่ (ลบใน finally ของแต่ละข้อ) */
+  const allotR1 = async (acc: string, dep: string, o: Rec = {}) => {
+    const d = (await q<Rec>(`SELECT to_char("localDate", 'YYYY-MM-DD') AS ld, "startsAt", "unitId", "productId" FROM "TripDeparture" WHERE id = $1`, [dep]))[0]; ok(d, `ไม่มีรอบ ${dep}`);
+    return insertRow("AgentAllotment", { id: rid("al"), tenantId: tA, agentAccountId: acc, productKind: "TRIP", slotId: dep, unitId: d.unitId, productId: d.productId, slotDate: d.ld, qty: 3, used: 0, held: 0, returnedToPublic: 0, releaseAt: new Date(new Date(d.startsAt as Date).getTime() - HOUR), updatedAt: new Date(), ...o });
+  };
+  const dropKqAllot = () => q(`DELETE FROM "AgentAllotment" WHERE "agentAccountId" = $1`, [AGY.KQ.acc]);
+  await st("Q-4", "[service] r1 BLOCKER-1: บัญชี KQ มีโควตาในช่วงเฉพาะบนรอบ CANCELLED (Q3) ⇒ portalDesk ok + quota [] · portalQuota ok + items [] (ไม่ใช่ NOT_FOUND)", async () => {
+    needP("portalDesk", "portalQuota"); needFx();
+    try {
+      await dropKqAllot(); await allotR1(AGY.KQ.acc, D.Q3);
+      const d = await pin("portalDesk", "KQ"), r = await pin("portalQuota", "KQ");
+      eq([d.ok, quotaOf(d).length, r.ok, asArr(r.items).length], [true, 0, true, 0], `desk ${fmt(d).slice(0, 80)} · quota ${fmt(r).slice(0, 80)}`);
+    } finally { await dropKqAllot(); }
+  });
+  await st("Q-5", "[service] r1 BLOCKER-1: KQ มีโควตาทั้งรอบยกเลิก (Q3) และรอบปกติ (Q2) ⇒ portalQuota/desk.quota เห็นเฉพาะ Q2 (วัน +2 · qty 7)", async () => {
+    needP("portalDesk", "portalQuota"); needFx();
+    try {
+      await dropKqAllot(); await allotR1(AGY.KQ.acc, D.Q3); await allotR1(AGY.KQ.acc, D.Q2, { qty: 7 });
+      const want = [[addDays(TODAY, 2), 7]]; const pick = (xs: Rec[]) => xs.map((x) => [x.localDate, num(x.qty)]);
+      eq([pick(asArr((await pin("portalQuota", "KQ")).items)), pick(quotaOf(await pin("portalDesk", "KQ")))], [want, want], "เฉพาะรอบปกติ");
+    } finally { await dropKqAllot(); }
+  });
+  await st("Q-6", "[service] r1 MINOR-1: KQ มีโควตาเก่า 201 แถว (วัน UTC −2 · รอบเปิด) + โควตาในช่วง 1 แถว (Q2) ⇒ portalQuota ยังเห็นแถว Q2 (LIMIT ไม่ตัดแถวในช่วงทิ้ง)", async () => {
+    needP("portalQuota"); needFx(); const pre = rid("r1d"); const old = addDays(new Date().toISOString().slice(0, 10), -2);
+    try {
+      await dropKqAllot(); const tpl = await allotR1(AGY.KQ.acc, D.Q2, { qty: 7 });
+      await q(`INSERT INTO "TripDeparture" SELECT (jsonb_populate_record(NULL::"TripDeparture", to_jsonb(d) || jsonb_build_object('id', $2::text || g, 'localDate', $3::text, 'startsAt', d."startsAt" - interval '3 days' + g * interval '1 second'))).* FROM "TripDeparture" d, generate_series(1, 201) g WHERE d.id = $1`, [D.Q2, pre, old]);
+      await q(`INSERT INTO "AgentAllotment" SELECT (jsonb_populate_record(NULL::"AgentAllotment", to_jsonb(a) || jsonb_build_object('id', 'al' || d.id, 'slotId', d.id, 'slotDate', d."localDate", 'qty', 1))).* FROM "AgentAllotment" a, "TripDeparture" d WHERE a.id = $1 AND d.id LIKE $2`, [tpl, `${pre}%`]);
+      eq(await countOf(`SELECT count(*)::int AS n FROM "AgentAllotment" WHERE "agentAccountId" = $1`, [AGY.KQ.acc]), 202, "ฟิกซ์เจอร์");
+      eq(asArr((await pin("portalQuota", "KQ")).items).map((x) => [x.localDate, num(x.qty)]), [[addDays(TODAY, 2), 7]], "แถวในช่วง");
+    } finally { await dropKqAllot(); await q(`DELETE FROM "TripDeparture" WHERE id LIKE $1`, [`${pre}%`]); }
+  });
+  await st("X-12", "[service] r1 MINOR-2: ส่งออกช่วงผิด (ข้างเดียวย้อน 200 วัน / ถึงก่อนค่าเริ่ม) 22 ครั้ง (> ถังสมาชิก 20) ⇒ VALIDATION ทุกครั้ง (ไม่ใช่ RATE_LIMITED) · ส่งออกที่ถูกครั้งถัดไปยังผ่าน", async () => {
+    needP("portalExport"); needFx(); await q(`DELETE FROM "ChatRateBucket" WHERE key LIKE $1`, [`agency:portal:export:${tA}:${AGY.KA.acc}%`]); const got: string[] = [];
+    await keep(async () => {
+      for (let i = 0; i < 22; i++) { const r = await pin("portalExport", "KA", i % 2 ? { to: addDays(TODAY, -100) } : { from: addDays(TODAY, -200) }); got.push(r.ok === true ? "OK" : String(r.code)); }
+      const v = await pin("portalExport", "KA", RANGE); got.push(v.ok === true ? "OK" : String(v.code));
+    });
+    eq(got, [...Array(22).fill("VALIDATION"), "OK"], "ผล");
+  });
+  await st("TZ-1", "[service] r1 ข้อมูลจอ b: portalPay ({} และ {code}) และ portalQuota คืน tz = desk.tz (ร้าน A ไทย · ร้าน F เขตเวลาไกล รวมผล block) · portalStatement คืน agentName = desk.head.agentName (ไม่ว่าง)", async () => {
+    needP("portalDesk", "portalPay", "portalQuota", "portalStatement"); needFx(); ok(STC.KF2, `ไม่มีใบ KF (${FXW.join(" · ")})`);
+    const dA = await pin("portalDesk", "KA"), dF = await pin("portalDesk", "KF", {}, "own", SF);
+    const pA = await pin("portalPay", "KA"), pC = await pin("portalPay", "KA", { code: BC.pn }), pF = await pin("portalPay", "KF", {}, "own", SF);
+    const qA = await pin("portalQuota", "KA"), qF = await pin("portalQuota", "KF", {}, "own", SF);
+    eq([dA.tz, dF.tz, pA.tz, pC.tz, pF.tz, qA.tz, qF.tz], [BKK_TZ, FAR_TZ, BKK_TZ, BKK_TZ, FAR_TZ, BKK_TZ, FAR_TZ], `tz (pay ${fmt([pA.block, pC.block, pF.block])})`);
+    const sA = stFlat(await pin("portalStatement", "KA", { code: STC.KA2 })), sF = stFlat(await pin("portalStatement", "KF", { code: STC.KF2 }, "own", SF));
+    eq([sA.agentName, sF.agentName], [R(dA.head).agentName, R(dF.head).agentName], "agentName = desk.head");
+    eq([sA.agentName, sF.agentName], [AGY.KA.idnName, AGY.KF.idnName], "agentName = ชื่อตัวตน");
+  });
+
   // ═══════════════ R. ถัง/คิวรี/ภาระ/ไม่เขียนฐาน ═══════════════
   section("R", "ถังอ่านครั้งเดียว · งบคิวรี · คงที่ตามขนาด · ไม่เขียนฐาน · 20,000 การจอง (MINOR 3 10)");
   await st("R-1", "[service] MINOR 3 portalDesk เรียกถังอ่านครั้งเดียว: ถังสมาชิก +1 และถังบัญชี +1 ต่อคำขอ (ไม่ใช่ +2/+3 จากแกน home/alerts)", async () => {

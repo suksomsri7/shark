@@ -548,24 +548,27 @@ async function agentBookingsMoneyOf(q: AgentBookingsQuery & AgentBookingsMoneyOp
 export type AgentQuotaRow = { title: { th: string; en: string }; localDate: string; startTime: string | null; qty: number; taken: number; left: number; releaseAt: Date | null; released: boolean };
 /**
  * โควตาของบัญชี (AgentAllotment · TRIP) ที่วันรอบอยู่ในวันนี้..+days ตามเขตเวลาร้าน · หน่วยของบัญชี · รอบไม่ CANCELLED · เรียงวัน → เวลา · ≤ 50 แถว
- * 🔴 คิวรีเดียว (บัญชี/หน่วย/เขตเวลาอยู่ในคิวรีเดียวกัน) — วันของร้านคิดในโค้ดจากช่วงกว้างกว่า 1 วันทั้งสองฝั่ง
+ * 🔴 คิวรีเดียว (บัญชี/หน่วย/เขตเวลาอยู่ในคิวรีเดียวกัน) — วันของร้านคิดในโค้ด · ช่วงในคิวรี = วันนี้ UTC −1..+days+1 (วันท้องถิ่นทุกเขตเวลาอยู่ใน UTC ±1 วัน)
+ * 🔴 r1 BLOCKER-1: เงื่อนไขรอบ (มีจริง ∧ ไม่ CANCELLED) อยู่ใน join ฝั่งขวาเป็นก้อนเดียว ⇒ บัญชีมีจริงได้อย่างน้อย 1 แถวเสมอ (แถวว่าง = ไม่มีโควตา) ·
+ *    ผลว่าง (0 แถว) = ไม่มีบัญชีในร้านเท่านั้น
+ * 🔴 r1 MINOR-1: กรองช่วงวันใน SQL ก่อน LIMIT (ขอบล่าง UTC −1 แทน −2) — หนี้ที่เหลือ: แถวของวัน UTC −1 ที่เลยวันร้านแล้ว > 150 แถวในวันเดียวยังดันแถวในช่วงได้
  */
 export async function agentQuotaOf(q: AgentPortalReadQuery & { days: number; limit: number }): Promise<{ rows: AgentQuotaRow[]; tz: string } | null> {
   if (!okQuery(q) || !Number.isInteger(q.days) || q.days < 1 || q.days > 14) return null;
-  const lo = addYmd(q.now.toISOString().slice(0, 10), -2), hi = addYmd(q.now.toISOString().slice(0, 10), q.days + 2);
+  const lo = addYmd(q.now.toISOString().slice(0, 10), -1), hi = addYmd(q.now.toISOString().slice(0, 10), q.days + 1);
   const rows = await tenantDb({ tenantId: q.tenantId }).$queryRaw<Record<string, unknown>[]>`
     WITH acc AS (SELECT "unitIds" FROM "AgentAccount" WHERE "id" = ${q.agentAccountId} AND "tenantId" = ${q.tenantId}),
       unit AS (SELECT u."settings" FROM "BusinessUnit" u, acc WHERE u."tenantId" = ${q.tenantId} AND u."type" = 'TRIPS'
         AND (cardinality(acc."unitIds") = 0 OR u."id" = ANY(acc."unitIds")) ORDER BY u."id" LIMIT 1)
-    SELECT (SELECT count(*) FROM acc)::int AS "hasAcc", (SELECT "settings" FROM unit) AS "settings", a."qty", a."used", a."held", a."returnedToPublic", a."releaseAt", a."releasedAt",
+    SELECT (SELECT "settings" FROM unit) AS "settings", a."qty", a."used", a."held", a."returnedToPublic", a."releaseAt", a."releasedAt",
       to_char(a."slotDate", 'YYYY-MM-DD') AS "slotDate", d."startsAt", pr."title"
-    FROM acc LEFT JOIN "AgentAllotment" a ON a."tenantId" = ${q.tenantId} AND a."agentAccountId" = ${q.agentAccountId} AND a."productKind" = 'TRIP'
+    FROM acc LEFT JOIN ("AgentAllotment" a
+        JOIN "TripDeparture" d ON d."id" = a."slotId" AND d."tenantId" = a."tenantId" AND d."status"::text <> 'CANCELLED'
+        LEFT JOIN "TripProduct" pr ON pr."id" = d."productId" AND pr."tenantId" = d."tenantId")
+      ON a."tenantId" = ${q.tenantId} AND a."agentAccountId" = ${q.agentAccountId} AND a."productKind" = 'TRIP'
         AND a."slotDate" BETWEEN ${lo}::date AND ${hi}::date AND (cardinality(acc."unitIds") = 0 OR a."unitId" = ANY(acc."unitIds"))
-      LEFT JOIN "TripDeparture" d ON d."id" = a."slotId" AND d."tenantId" = a."tenantId"
-      LEFT JOIN "TripProduct" pr ON pr."id" = d."productId" AND pr."tenantId" = d."tenantId"
-    WHERE a."id" IS NULL OR (d."id" IS NOT NULL AND d."status"::text <> 'CANCELLED')
     ORDER BY a."slotDate", d."startsAt", a."id" LIMIT 200`;
-  if (!rows.length) return null; // ไม่มีบัญชีในร้าน
+  if (!rows.length) return null; // ไม่มีบัญชีในร้าน (บัญชีมีจริง ⇒ ≥ 1 แถวเสมอ)
   const tz = normalizeTimezone(isRec(rows[0]!.settings) ? (rows[0]!.settings as Record<string, unknown>).timezone : null);
   const today = utcToLocal(tz, q.now).ymd;
   const until = addYmd(today, q.days);

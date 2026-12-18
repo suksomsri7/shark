@@ -325,19 +325,23 @@ export type MyStatementDetail = MyStatementRow & {
 export type MyOpenStatement = { code: string; dueAt: Date; periodTo: string; outstandingSatang: number; receiveUnitId: string };
 const MY_PAGE_MAX = 10;
 const VISIBLE_ST = (r: { status: string; issuedAt: Date | null }) => r.status !== "DRAFT" && !(r.status === "VOID" && r.issuedAt === null);
-type MyScope = { unitId: string | null; tz: string | undefined; unitIds: string[]; stId: string | null };
+/** r1: portalTz = เขตเวลาร้านกติกาเดียวกับ portalDesk (หน่วย TRIPS แรกของ unitIds · ว่าง = หน่วย TRIPS แรกของร้าน · normalize) · agent = ชื่อของบัญชี (หัวใบพิมพ์) — คิวรีเดิม */
+type MyScope = { unitId: string | null; tz: string | undefined; unitIds: string[]; stId: string | null; portalTz: string; agent: { legalName: string; identityId: string | null } };
 /** บัญชี + หน่วยอ้างอิง (unitIds ก่อน · ไม่มี ⇒ หน่วย TRIPS แรก · แบบ refUnitOf) + ใบที่ระบุด้วยรหัส (มองเห็นเท่านั้น) — คิวรีเดียว · บัญชีไม่มี ⇒ null */
 async function myScopeOf(q: { tenantId: string; agentAccountId: string }, code: string | null): Promise<MyScope | null> {
-  const r = (await tenantDb({ tenantId: q.tenantId }).$queryRaw<{ unitIds: string[] | null; unitId: string | null; settings: unknown; stId: string | null }[]>`
-    SELECT a."unitIds", u."id" AS "unitId", u."settings",
+  const r = (await tenantDb({ tenantId: q.tenantId }).$queryRaw<{ unitIds: string[] | null; unitId: string | null; settings: unknown; stId: string | null; pSettings: unknown; legalName: string; identityId: string | null }[]>`
+    SELECT a."unitIds", u."id" AS "unitId", u."settings", pu."settings" AS "pSettings", a."legalName", a."identityId",
       (SELECT s."id" FROM "AgentStatement" s WHERE s."tenantId" = a."tenantId" AND s."agentAccountId" = a."id" AND s."code" = ${code ?? ""}
         AND (s."status"::text IN ('ISSUED', 'PARTIAL', 'PAID') OR (s."status"::text = 'VOID' AND s."issuedAt" IS NOT NULL)) LIMIT 1) AS "stId"
     FROM "AgentAccount" a
       LEFT JOIN LATERAL (SELECT bu."id", bu."settings" FROM "BusinessUnit" bu WHERE bu."tenantId" = a."tenantId" AND (bu."id" = ANY(a."unitIds") OR bu."type"::text = 'TRIPS')
         ORDER BY (bu."id" = ANY(a."unitIds")) DESC, bu."id" ASC LIMIT 1) u ON true
+      LEFT JOIN LATERAL (SELECT bu."settings" FROM "BusinessUnit" bu WHERE bu."tenantId" = a."tenantId" AND bu."type"::text = 'TRIPS'
+        AND (cardinality(a."unitIds") = 0 OR bu."id" = ANY(a."unitIds")) ORDER BY bu."id" LIMIT 1) pu ON true
     WHERE a."id" = ${q.agentAccountId} AND a."tenantId" = ${q.tenantId}`)[0];
   if (!r) return null;
-  return { unitId: r.unitId, tz: isRec(r.settings) && typeof r.settings.timezone === "string" ? r.settings.timezone : undefined, unitIds: r.unitIds ?? [], stId: code ? r.stId : null };
+  const portalTz = (await trips()).normalizeTimezone(isRec(r.pSettings) ? r.pSettings.timezone : null);
+  return { unitId: r.unitId, tz: isRec(r.settings) && typeof r.settings.timezone === "string" ? r.settings.timezone : undefined, unitIds: r.unitIds ?? [], stId: code ? r.stId : null, portalTz, agent: { legalName: r.legalName, identityId: r.identityId } };
 }
 const okQ = (q: unknown): q is { tenantId: string; agentAccountId: string } =>
   isRec(q) && typeof q.tenantId === "string" && typeof q.agentAccountId === "string" && AGENCY_ID_RE.test(q.tenantId) && AGENCY_ID_RE.test(q.agentAccountId);
@@ -377,13 +381,13 @@ export async function myStatementsOf(q: { tenantId: string; agentAccountId: stri
 }
 
 /** รายละเอียดใบที่มองเห็นตามรหัส — ไม่มี/มองไม่เห็น ⇒ NOT_FOUND · แถวที่ผูก: bookingId ⇒ รหัสการจองของบัญชีนี้ (ไม่ใช่ของบัญชี/ลิงก์ ⇒ null) */
-export async function myStatementOf(q: { tenantId: string; agentAccountId: string }, code: string, opts?: StatementOpts): Promise<({ ok: true; tz: string | undefined } & MyStatementDetail) | AgencyFail> {
+export async function myStatementOf(q: { tenantId: string; agentAccountId: string }, code: string, opts?: StatementOpts): Promise<({ ok: true; tz: string | undefined; agent: MyScope["agent"] } & MyStatementDetail) | AgencyFail> {
   return safely("myStatementOf", q, async () => {
     if (!okQ(q)) return stop("NOT_FOUND");
     const sc = await myScopeOf(q, code);
     if (!sc || !sc.stId || !sc.unitId) return stop("NOT_FOUND");
     const d = await detailOf(q, sc, sc.stId, opts);
-    return { ok: true as const, tz: sc.tz, ...d };
+    return { ok: true as const, tz: sc.tz, agent: sc.agent, ...d };
   });
 }
 async function detailOf(q: { tenantId: string; agentAccountId: string }, sc: MyScope, statementId: string, opts?: StatementOpts): Promise<MyStatementDetail> {
@@ -415,12 +419,12 @@ export async function myOpenStatementsOf(
   q: { tenantId: string; agentAccountId: string },
   o: { withDetail?: boolean },
   opts?: StatementOpts,
-): Promise<{ ok: true; rows: MyOpenStatement[]; outstandingSatang: number; dueDate: string | null; complete: boolean; tz: string | undefined; first: MyStatementDetail | null } | AgencyFail> {
+): Promise<{ ok: true; rows: MyOpenStatement[]; outstandingSatang: number; dueDate: string | null; complete: boolean; tz: string | undefined; portalTz: string; first: MyStatementDetail | null } | AgencyFail> {
   return safely("myOpenStatementsOf", q, async () => {
     if (!okQ(q)) return stop("NOT_FOUND");
     const sc = await myScopeOf(q, null);
     if (!sc) return stop("NOT_FOUND");
-    if (!sc.unitId) return { ok: true as const, rows: [], outstandingSatang: 0, dueDate: null, complete: true, tz: sc.tz, first: null };
+    if (!sc.unitId) return { ok: true as const, rows: [], outstandingSatang: 0, dueDate: null, complete: true, tz: sc.tz, portalTz: sc.portalTz, first: null };
     const t = await trips();
     const ctx = sysCtx(q, sc.unitId, nowOf(opts));
     const open: (StatementListRow & { id: string })[] = [];
@@ -449,6 +453,7 @@ export async function myOpenStatementsOf(
       dueDate: due ? t.utcToLocal(sc.tz, new Date(due.getTime() - 1)).ymd : null,
       complete,
       tz: sc.tz,
+      portalTz: sc.portalTz,
       first,
     };
   });

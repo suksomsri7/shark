@@ -956,10 +956,14 @@ async function payNowPendingOf(s: PortalScope, now: Date): Promise<{ count: numb
       AND EXISTS (SELECT 1 FROM "TripHold" h WHERE h."bookingId" = b."id" AND h."tenantId" = b."tenantId" AND h."status" = 'ACTIVE' AND h."expiresAt" > ${now})`)[0];
   return { count: Number(r?.n ?? 0), remitSatang: Number(r?.s ?? 0) };
 }
+/** ชื่อเอเจนซี่ที่แสดง = ชื่อตัวตน (identityPublicByIds) ?? ชื่อตามกฎหมาย — ใช้ทั้ง desk.head และหัวใบพิมพ์ (r1) */
+async function agentNameOf(f: { identityId: string | null; legalName: string }): Promise<string> {
+  const idn = f.identityId ? (await identityPublicByIds([f.identityId])).get(f.identityId) : undefined;
+  return idn?.displayName ?? f.legalName;
+}
 /** หัวจอ: ชื่อตัวตนเอเจนซี่ (identityPublicByIds) · ชื่อร้าน */
 async function headOf(f: DeskFacts): Promise<{ agentName: string; shopName: string }> {
-  const idn = f.identityId ? (await identityPublicByIds([f.identityId])).get(f.identityId) : undefined;
-  return { agentName: idn?.displayName ?? f.legalName, shopName: f.shopName };
+  return { agentName: await agentNameOf(f), shopName: f.shopName };
 }
 /**
  * แผงหน้าแรกจอใหญ่: ถังอ่านครั้งเดียว (MINOR 3) + แกน home/alerts เดิม + ช่องเพิ่ม · SALES: ช่องเงินระดับบัญชี/การ์ดใบแจ้งยอด = null (M1) ·
@@ -1100,9 +1104,9 @@ export async function portalExportOf(s: PortalScope, input: unknown, opts?: Port
   return guarded("portalExport", s.tenantId, async (): Promise<{ ok: true; filename: string; csv: string; rows: number; truncated: boolean } | AgencyFail> => {
     const now = nowOf(opts);
     const i = parseIn(EXPORT_IN, input ?? {});
-    if (i.from !== undefined && i.to !== undefined && !portalRangeOk(i.from, i.to)) return halt("VALIDATION", "BAD_INPUT");
-    await exportGate(s, now);
+    // r1 MINOR-2: ตรวจช่วง (รวมช่วงข้างเดียว) ก่อนหักถัง — คำขอ VALIDATION ไม่กินโควตาส่งออก · rangeOf อ่านแค่เขตเวลา ไม่แตะแถวการจอง
     const rg = await rangeOf(s, i, now);
+    await exportGate(s, now);
     const t = await trips();
     const status = i.status ?? "ALL";
     const r = await t.agentBookingsOf({
@@ -1174,6 +1178,7 @@ export async function portalStatementOf(s: PortalScope, input: unknown, opts?: P
       entriesMore: r.entriesMore,
       whtNote: "CHECK_WITH_ACCOUNTANT" as const,
       payAccount: (r.status === "ISSUED" || r.status === "PARTIAL") && r.outstandingSatang > 0,
+      agentName: await agentNameOf(r.agent), // r1: หัวใบพิมพ์ A4 (ค่าเดียวกับ portalDesk.head.agentName)
     };
   });
 }
@@ -1187,15 +1192,18 @@ export type PortalPay = { payload: string; receiverName: string; promptpayIdMask
  * ไอดีพร้อมเพย์ในผลแบบปิดบังเท่านั้น (payload มีไอดีโดยธรรมชาติของ QR) · ไม่เขียนฐาน
  */
 export async function portalPayOf(s: PortalScope, input: unknown, opts?: PortalOpts) {
-  return guarded("portalPay", s.tenantId, async (): Promise<{ ok: true; pay: PortalPay | null; block?: PortalPayBlock } | AgencyFail> => {
+  return guarded("portalPay", s.tenantId, async (): Promise<{ ok: true; pay: PortalPay | null; block?: PortalPayBlock; tz: string } | AgencyFail> => {
     const i = parseIn(PAY_IN, input ?? {});
     if (i.code === undefined) notSales(s);
     const now = nowOf(opts);
     await readGate(s, now);
-    const blocked = (block: PortalPayBlock) => ({ ok: true as const, pay: null, block });
+    // r1: tz = เขตเวลาร้านกติกาเดียวกับ portalDesk (ผลทุกแบบรวม block) — มาจากตัวอ่านเดิม ไม่มีคิวรีเพิ่ม
+    let tz = "";
+    const blocked = (block: PortalPayBlock) => ({ ok: true as const, pay: null, block, tz });
     let amount: number, unitId: string, ref: string;
     if (i.code !== undefined) {
       const b = await myBookingOf(s, i.code, now);
+      tz = b.tz;
       if (!(b.status === "HOLD" && b.payMethod === "PAY_NOW" && b.holdExpiresAt && b.holdExpiresAt.getTime() > now.getTime())) return blocked("NOT_PAY_NOW");
       amount = b.netToShopSatang;
       unitId = b.unitId;
@@ -1203,6 +1211,7 @@ export async function portalPayOf(s: PortalScope, input: unknown, opts?: PortalO
     } else {
       const o = await myOpenStatementsOf({ tenantId: s.tenantId, agentAccountId: s.agentAccountId }, {}, { now });
       if (!o.ok) return o;
+      tz = o.portalTz;
       if (!o.rows.length || o.outstandingSatang <= 0) return blocked("NOTHING_DUE");
       if (!o.complete) return blocked("INCOMPLETE");
       if (new Set(o.rows.map((r) => r.receiveUnitId)).size > 1) return blocked("MULTI_RECEIVER");
@@ -1218,6 +1227,7 @@ export async function portalPayOf(s: PortalScope, input: unknown, opts?: PortalO
     return {
       ok: true as const,
       pay: { payload: promptpayPayload({ id: rc.promptpayId, amountSatang: amount }), receiverName: rc.displayName, promptpayIdMasked: maskPromptPayId(rc.promptpayId), amountSatang: amount, refText: ref, generatedAt: now.toISOString() },
+      tz,
     };
   });
 }
@@ -1232,7 +1242,7 @@ export async function portalQuotaOf(s: PortalScope, input: unknown, opts?: Porta
     const i = parseIn(QUOTA_IN, input ?? {});
     const r = await (await trips()).agentQuotaOf({ tenantId: s.tenantId, agentAccountId: s.agentAccountId, agentUserId: null, now, days: i.days ?? 7, limit: PORTAL_QUOTA_MAX_ROWS });
     if (!r) return halt("NOT_FOUND");
-    return { ok: true as const, items: r.rows.map(quotaRowOf) };
+    return { ok: true as const, items: r.rows.map(quotaRowOf), tz: r.tz }; // r1: tz สำหรับ releaseAt/วันร้าน (กติกาเดียวกับ desk.tz)
   });
 }
 // ◂ TRIPS A2.3a
