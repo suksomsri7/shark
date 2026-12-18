@@ -86,8 +86,11 @@ const K = {
   SR: "trips.supplier.respondHours",
   SD: "trips.supplier.shopDecisionHours",
   SA: "trips.supplier.autoCancelOnTimeout",
+  T31: "trips.pax.cabinSharing", // TRIPS L1.4a2 ▸ กติกาแชร์เคบิน (U_V_D) ◂
+  SBS: "trips.pax.cabinShareBySex", // TRIPS L1.4a2 ▸ สวิตช์ ⚖️ จับคู่เพศ (U_V_D · ค่าเริ่มปิด) ◂
 } as const;
-const DEP_KEYS = [K.T5, K.T6, K.T9, K.X2, K.X6, K.X31, K.SR, K.SD, K.SA];
+const DEP_KEYS = [K.T5, K.T6, K.T9, K.X2, K.X6, K.X31, K.SR, K.SD, K.SA, K.T31, K.SBS];
+const T31S = z.enum(["SAME_GENDER", "ANY", "SHOP_CONFIRM"]);
 const PCT_1_100 = z.number().int().min(1).max(100);
 const INT = z.number().int().min(0);
 const POS = z.number().int().min(1);
@@ -110,7 +113,7 @@ function settingOf<T>(schema: z.ZodType<T>, key: string, v: unknown): T {
 const settingsInvalid = (e: CapacitySettingsInvalid): Failure => sellFail("VALIDATION", { reason: "SETTINGS_INVALID", key: e.key });
 
 type Resolved = Record<string, { value: unknown } | undefined>;
-function departurePolicyFrom(d: { id: string; productId: string }, r: Resolved): DeparturePolicy {
+function departurePolicyFrom(d: { id: string; productId: string; vesselId?: string | null }, r: Resolved): DeparturePolicy {
   const durations: HoldDurations = {
     holdMinutes: settingOf(POS, K.T5, r[K.T5]?.value),
     waitlistHoldMinutes: settingOf(POS, K.T9, r[K.T9]?.value),
@@ -118,18 +121,19 @@ function departurePolicyFrom(d: { id: string; productId: string }, r: Resolved):
     supplierHours: settingOf(POS, K.SR, r[K.SR]?.value) + (settingOf(z.boolean(), K.SA, r[K.SA]?.value) ? 0 : settingOf(POS, K.SD, r[K.SD]?.value)),
   };
   return { departureId: d.id, productId: d.productId, t6: settingOf(T6S, K.T6, r[K.T6]?.value) as T6Value, durations, showLeftAtOrBelow: settingOf(INT, K.X6, r[K.X6]?.value),
-    unpaidHoldMaxPct: settingOf(PCT_1_100, K.X31, r[K.X31]?.value) };
+    unpaidHoldMaxPct: settingOf(PCT_1_100, K.X31, r[K.X31]?.value),
+    cabinSharing: settingOf(T31S, K.T31, r[K.T31]?.value), shareBySex: settingOf(z.boolean(), K.SBS, r[K.SBS]?.value) }; // TRIPS L1.4a2 ◂
 }
 /**
  * ค่าตั้งของรอบชุดหนึ่ง (ชุดละ 200 refs) + เพดานถือ X10 ที่ชั้นหน่วย (ค่าเดียวต่อหน่วย · ไม่ขึ้นกับรอบที่โหลดก่อน — X10 มี chain U
  * ใน TRIPS-DEFAULTS จึงไม่มีการทับชั้นสินค้า/รอบ · r3 N1) — โยน CapacitySettingsInvalid เมื่อค่าตั้งเสีย
  * `remember` = เติมแคชสำรองของกระบวนการ (loadCapacityPolicies · capacityRowsOf เท่านั้น)
  */
-export async function policiesFor(g: Gate, deps: readonly { id: string; productId: string }[], now: Date, opts: { remember: boolean } = { remember: false }): Promise<CapacityPolicies> {
+export async function policiesFor(g: Gate, deps: readonly { id: string; productId: string; vesselId?: string | null }[], now: Date, opts: { remember: boolean } = { remember: false }): Promise<CapacityPolicies> {
   const departures: Record<string, DeparturePolicy> = {};
   for (let i = 0; i < deps.length; i += 200) {
     const part = deps.slice(i, i + 200);
-    const rs = await resolveSettingsMany({ tenantId: g.tenantId }, DEP_KEYS, part.map((d) => ({ unitId: g.unitId, productId: d.productId, departureId: d.id })), now);
+    const rs = await resolveSettingsMany({ tenantId: g.tenantId }, DEP_KEYS, part.map((d) => ({ unitId: g.unitId, productId: d.productId, departureId: d.id, ...(d.vesselId ? { vesselId: d.vesselId } : {}) })), now); // L1.4a2: ชั้น VESSEL ของ T31/สวิตช์ (รอบเรือ · ไม่มีคำสั่งเพิ่ม)
     part.forEach((d, j) => {
       departures[d.id] = departurePolicyFrom(d, rs[j]);
     });
@@ -148,10 +152,10 @@ function looksLikeTx(v: unknown): boolean {
 }
 const inTransactionArg = (...args: unknown[]) => args.some(looksLikeTx);
 
-async function depRefs(g: Gate, ids: readonly string[]): Promise<{ id: string; productId: string }[]> {
+async function depRefs(g: Gate, ids: readonly string[]): Promise<{ id: string; productId: string; vesselId: string | null }[]> {
   if (!ids.length) return [];
-  return unitClient(g).$queryRaw<{ id: string; productId: string }[]>`
-    SELECT "id", "productId" FROM "TripDeparture" WHERE "id" = ANY(${[...new Set(ids)]}::text[]) AND "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId}`;
+  return unitClient(g).$queryRaw<{ id: string; productId: string; vesselId: string | null }[]>`
+    SELECT "id", "productId", "vesselId" FROM "TripDeparture" WHERE "id" = ANY(${[...new Set(ids)]}::text[]) AND "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId}`;
 }
 const loadInput = z.strictObject({ departureIds: z.array(ID).max(200) });
 /**
@@ -416,8 +420,8 @@ export async function agentSlotsOf(ctx: unknown, input: unknown): Promise<AgentS
 }
 
 // ═══════════════════════ ถือที่ (ใบสั่ง §3.3) ═══════════════════════
-async function readDep(g: Gate, id: string): Promise<DepRow | null> {
-  const rows = await unitClient(g).$queryRaw<DepRow[]>`SELECT ${DEP_COLS} FROM "TripDeparture" d WHERE d."id" = ${id} AND d."tenantId" = ${g.tenantId} AND d."unitId" = ${g.unitId}`;
+async function readDep(g: Gate, id: string): Promise<(DepRow & { vesselId: string | null }) | null> {
+  const rows = await unitClient(g).$queryRaw<(DepRow & { vesselId: string | null })[]>`SELECT ${DEP_COLS}, d."vesselId" FROM "TripDeparture" d WHERE d."id" = ${id} AND d."tenantId" = ${g.tenantId} AND d."unitId" = ${g.unitId}`;
   return rows[0] ?? null;
 }
 async function duplicateValue(g: Gate, h: HoldRow): Promise<PlaceHoldValue> {

@@ -79,6 +79,10 @@ const LINE = z.strictObject({
   pax: z.array(z.strictObject({ paxTypeId: ID, qty: NN.max(100_000) })).min(1).max(50),
   unitIds: z.array(ID).max(200).optional(),
   wholeCabinIds: z.array(ID).max(200).optional(),
+  // TRIPS L1.4a2 ▸ แยกเตียง/แชร์ (§4.3) — ตัวโหลดไม่ส่งต่อทั้งสามเข้า TripPricingInput ⇒ ลายนิ้วมือ/quoteId ไม่มีเพศ ◂
+  berthSex: z.array(z.strictObject({ unitId: ID, sex: z.enum(["M", "F", "X"]) })).max(200).optional(),
+  confirmShare: z.literal(true).optional(),
+  extraBerthPaxTypeId: ID.optional(),
   extras: z.array(z.strictObject({ extraId: ID, qty: NN.max(100_000) })).max(200).optional(),
   pickupZoneId: ID.optional(),
   promoCode: z.string().max(64).optional(),
@@ -109,6 +113,9 @@ const BERTH_TH: Record<string, string> = {
   BERTH_CHANNEL_CLOSED: "ทริปที่ขายเป็นเตียงเปิดจองได้เฉพาะพนักงานที่หน้าร้านในตอนนี้",
   BERTH_REQUIRED: "ทริปนี้ขายเป็นเตียงตามผังเรือ — เลือกห้องที่จะจองก่อน",
   BERTH_PAX_MISMATCH: "จำนวนผู้เดินทาง (ไม่นับทารก) ต้องเท่ากับจำนวนเตียงของห้องที่เลือก — ขายพักเดี่ยวใช้การแก้ราคา",
+  SHARE_INFANT: "เด็กเล็กเข้าพักห้องแชร์กับผู้อื่นไม่ได้ — จองทั้งห้อง", // TRIPS L1.4a2 ◂
+  SEX_NOT_NEEDED: "ห้องนี้ไม่ต้องใช้ข้อมูลเพศ",
+  EXTRA_PAX_INVALID: "ประเภทผู้เดินทางของเตียงเสริมไม่อยู่ในรายการ",
   MULTI_CABIN_SEPARATE_BOOKINGS: "ห้องต่างประเภทในทริปเดียวกันจะแยกเป็นการจองละประเภท — ค่าธรรมเนียมต่อการจองคิดซ้ำและส่วนลดกลุ่มอาจไม่ได้",
 };
 
@@ -209,6 +216,18 @@ async function loadAll(ctx: SellCtx, line: LineRequest, opts?: QuoteLineOpts): P
   ]);
   if (L.pickupZoneId && !zone) return fail("NOT_FOUND", NOT_FOUND_TH);
   // TRIPS L1.4a1b ▸ nPax (ประเภทคน countsCapacity ของสินค้า · ทารกไม่กินเตียง) ต้อง = nBeds (ไม่มีพักเดี่ยว · มติ 2) ◂
+  // TRIPS L1.4a2 ▸ รูปฟิลด์แชร์ของบรรทัด (§4.3 §4.5 · ไม่อ่านฐานเพิ่ม): เพศเฉพาะบรรทัดแยกเตียง (เตียงของบรรทัด) · ทารกในบรรทัดแยกเตียง ⇒ SHARE_INFANT (มติรอบ 6) ·
+  //   extraBerthPaxTypeId = ประเภทนับที่ที่อยู่ใน pax ของบรรทัดเหมาเคบินที่มีเตียงเสริม · กติกาแชร์/เพศตัดสินใต้ 1c ตอนถือ ◂
+  if (L.berthSex?.length && berths?.mode !== "BERTH") return fail("VALIDATION", BERTH_TH.SEX_NOT_NEEDED, { reason: "SEX_NOT_NEEDED" });
+  if (L.berthSex?.length && berths && (new Set(L.berthSex.map((x) => x.unitId)).size !== L.berthSex.length || L.berthSex.some((x) => !berths?.tripUnitIds.includes(x.unitId)))) return fail("VALIDATION", "ข้อมูลเพศของเตียงไม่ตรงกับเตียงที่เลือก", { fields: ["berthSex"] });
+  if (L.extraBerthPaxTypeId) {
+    const pt = paxTypes.find((p) => p.id === L.extraBerthPaxTypeId);
+    if (!berths || berths.mode !== "WHOLE" || !berths.extraUnitIds.length || !pt?.countsCapacity || !L.pax.some((x) => x.paxTypeId === pt.id && x.qty > 0)) return fail("VALIDATION", BERTH_TH.EXTRA_PAX_INVALID, { reason: "EXTRA_PAX_INVALID" });
+  }
+  if (berths?.mode === "BERTH") {
+    const nonCounting = new Set(paxTypes.filter((p) => !p.countsCapacity).map((p) => p.id));
+    if (L.pax.some((x) => nonCounting.has(x.paxTypeId) && x.qty > 0)) return fail("VALIDATION", BERTH_TH.SHARE_INFANT, { reason: "SHARE_INFANT" });
+  }
   if (berths) {
     const counts = new Set(paxTypes.filter((p) => p.countsCapacity).map((p) => p.id));
     const nPax = L.pax.reduce((n, x) => n + (counts.has(x.paxTypeId) ? x.qty : 0), 0);

@@ -47,6 +47,7 @@ import {
   CapacityAbort,
   acquireHoldCapInTx,
   assertDeparturesSellableInTx,
+  berthSharePrecheck,
   convertHoldForBookingInTx,
   holdBerthsForBasketInTx,
   holdRequestHash,
@@ -68,13 +69,14 @@ import {
   type Failure,
   type Gate,
   type HoldPre,
+  type ShareSex,
   type Tx,
 } from "./capacity";
 import { LOCK_RETRIES, QTY_MAX, holdExpiresAt, idemKeyFor } from "./capacity-core";
 import { capacityRowsOf, gateOf, loadCapacityPolicies, runTx } from "./capacity-service";
 import { bookingPeriodOf, nextBookingCodeInTx } from "./numbering";
 import { buildTripBookingSnapshot, quoteTripLine, quoteTrips, quoteTripsDetailed, splitNeedsAck, type DetailedQuote, type TripQuoteLine, type TripQuoteOpts } from "./pricing";
-import { berthChannelOpen, hasBerthFields, resolveLineBerths } from "./liveaboard/berths"; // TRIPS L1.4a1b ◂
+import { berthChannelOpen, hasBerthFields, resolveLineBerths, stripBerthSex } from "./liveaboard/berths"; // TRIPS L1.4a1b ◂ · L1.4a2 stripBerthSex (A2-M2)
 import { PricingAbort } from "./pricing-core";
 import { TripProductNotSellableError, assertProductSellableInTx } from "./products";
 import { redeemPromosInTx, releasePromoInTx } from "./promo";
@@ -158,7 +160,8 @@ export function tripsUnexpectedCount(): number {
  */
 const isDbError = (e: Error, o: Record<string, unknown>) =>
   /^Prisma|DriverAdapterError|DatabaseError/.test(e.name) || (typeof o.code === "string" && /^P\d{4}$|^[0-9A-Z]{5}$/.test(o.code)) || "clientVersion" in o;
-const redactQuoted = (s: string) => s.replace(/(["'`])(?:\\.|(?!\1)[^\\])*\1/g, "$1…$1");
+// TRIPS L1.4a2 ▸ A2-M4: ข้อผิด CHECK (23514) มีแถวดิบ "Failing row contains (…)" นอกเครื่องหมายคำพูด (อาจมีเพศของเตียง) ⇒ ตัดตั้งแต่วงเล็บถึงท้ายบรรทัด (ค่าในแถวอาจมี ")" เอง) ◂
+const redactQuoted = (s: string) => s.replace(/(["'`])(?:\\.|(?!\1)[^\\])*\1/g, "$1…$1").replace(/Failing row contains \([^\n]*/g, "Failing row contains (…)");
 async function logUnexpected(where: string, e: unknown, tenantId: string | null): Promise<void> {
   const err = e instanceof Error ? e : null;
   const o = err ? (err as unknown as Record<string, unknown>) : {};
@@ -436,12 +439,14 @@ const unitDb = (g: Gate) => tenantDb({ tenantId: g.tenantId, unitId: g.unitId })
 
 /** Hold ของตะกร้า (holdIds เรียงตามบรรทัดจากส่วนท้ายคีย์ `_<i>`) */
 async function holdValueOf(g: Gate, b: BasketRow): Promise<Hold> {
-  const rows = await unitDb(g).$queryRaw<{ id: string; idempotencyKey: string; expiresAt: Date }[]>`
-    SELECT "id", "idempotencyKey", "expiresAt" FROM "TripHold" WHERE "basketId" = ${b.id} AND "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId}`;
+  const rows = await unitDb(g).$queryRaw<{ id: string; idempotencyKey: string; expiresAt: Date; status: string }[]>`
+    SELECT "id", "idempotencyKey", "expiresAt", "status" FROM "TripHold" WHERE "basketId" = ${b.id} AND "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId}`;
   const idx = (k: string) => Number(/_(\d+)@[^@]*$/.exec(k)?.[1] ?? "9999");
   const holdIds = rows.sort((a, z) => idx(a.idempotencyKey) - idx(z.idempotencyKey) || byStr(a.id, z.id)).map((r) => r.id);
   // TRIPS L1.4a1b ▸ SN-5 · A1B-M4: เวลาหมด = min ของ hold ในตะกร้า (ไม่ใช่ SellBasket.expiresAt ที่เป็นค่าแสดงผล · ต่ออายุแล้วเห็นค่าใหม่) ◂
-  const exp = rows.length ? Math.min(...rows.map((r) => new Date(r.expiresAt).getTime())) : new Date(b.expiresAt).getTime();
+  // TRIPS L1.4a2 ▸ m-1 (code review a1b): นับเฉพาะ hold ACTIVE (ที่ปล่อย/หมดแล้วไม่ใช่เวลาของตะกร้า) · ไม่มี ACTIVE ⇒ ค่าของตะกร้า ◂
+  const live = rows.filter((r) => r.status === "ACTIVE");
+  const exp = live.length ? Math.min(...live.map((r) => new Date(r.expiresAt).getTime())) : new Date(b.expiresAt).getTime();
   return { holdIds, basketId: b.id, expiresAt: new Date(exp).toISOString() };
 }
 
@@ -503,10 +508,40 @@ async function insertHoldsInTx(
   return ids;
 }
 /** TRIPS L1.4a1b ▸ เตียงของบรรทัดตะกร้า (จากตัวแก้เตียงของใบเสนอที่คิดราคาจริง · A1B-B1) + ข้อมูล audit (A1B-M2) ◂ */
-export type BerthPick = { readonly unitIds: readonly string[]; readonly cabinTypeId: string; readonly pax: readonly (readonly [string, number])[]; readonly payableSatang: number };
+export type BerthPick = {
+  readonly unitIds: readonly string[]; readonly cabinTypeId: string; readonly pax: readonly (readonly [string, number])[]; readonly payableSatang: number;
+  /** TRIPS L1.4a2 ▸ รูปบรรทัด + ข้อมูลแชร์ของคำขอ (ตัดสินใต้ 1c · เพศไม่ลง audit/แฮช) ◂ */
+  readonly mode: "WHOLE" | "BERTH"; readonly berthSex?: readonly { unitId: string; sex: ShareSex }[]; readonly confirmShare?: true; readonly extraPaxTypeId?: string;
+};
 function berthPickOf(dl: DetailedQuote["lines"][number] | undefined, line: LineInput): BerthPick | undefined {
   if (!dl?.berths) return undefined;
-  return { unitIds: [...dl.berths.tripUnitIds], cabinTypeId: dl.berths.cabinTypeId, pax: line.pax.map((p) => [p.paxTypeId, p.qty] as const), payableSatang: dl.payableSatang };
+  return {
+    unitIds: [...dl.berths.tripUnitIds], cabinTypeId: dl.berths.cabinTypeId, pax: line.pax.map((p) => [p.paxTypeId, p.qty] as const), payableSatang: dl.payableSatang, mode: dl.berths.mode,
+    ...(line.berthSex ? { berthSex: line.berthSex.map((x) => ({ unitId: x.unitId, sex: x.sex })) } : {}), ...(line.confirmShare ? { confirmShare: true as const } : {}), ...(line.extraBerthPaxTypeId ? { extraPaxTypeId: line.extraBerthPaxTypeId } : {}),
+  };
+}
+/** TRIPS L1.4a2 ▸ ข้อมูลแชร์ของบรรทัดเตียงที่ส่งเข้า holdBerthsForBasketInTx (A2-M1) ◂ */
+const shareOf = (b: BerthPick) => ({ mode: b.mode, ...(b.berthSex ? { berthSex: b.berthSex } : {}), ...(b.confirmShare ? { confirmShare: true } : {}), ...(b.extraPaxTypeId ? { extraPaxTypeId: b.extraPaxTypeId } : {}) });
+/**
+ * TRIPS L1.4a2 ▸ ด่านแชร์ของบรรทัดแยกเตียงก่อนเปิดธุรกรรม (อ่านไม่ล็อก · ไม่มีการเขียน · ตัดสินซ้ำใต้ 1c ตอนถือเสมอ) —
+ * คำขอที่แชร์ไม่ได้ได้เหตุแชร์ก่อนเหตุใบเสนอ · ไม่มีบรรทัด BERTH ⇒ ไม่มีคำสั่งเพิ่ม · policies ไม่ส่ง ⇒ โหลดเฉพาะรอบของบรรทัด BERTH ◂
+ */
+async function berthShareGate(g: Gate, sc: SellCtx, picks: readonly (BerthPick | undefined)[], lines: readonly LineInput[], policies?: CapacityPolicies): Promise<Failure | null> {
+  const idx = picks.flatMap((b, i) => (b?.mode === "BERTH" ? [{ b, i }] : []));
+  if (!idx.length) return null;
+  let pol = policies;
+  if (!pol) {
+    const r = await loadCapacityPolicies(sc, { departureIds: [...new Set(idx.map((x) => lines[x.i].slotId))] });
+    if (!r.ok) return r;
+    pol = r.value;
+  }
+  for (const { b, i } of idx) {
+    const dp = pol.departures[lines[i].slotId];
+    if (!dp) return NF();
+    const f = await berthSharePrecheck(unitDb(g), g, lines[i].slotId, b.unitIds, dp, shareOf(b));
+    if (f) return f;
+  }
+  return null;
 }
 /** เตียงเดียวกันในสองบรรทัดของตะกร้า ⇒ VALIDATION (ก่อน tx · ไม่มีการเขียน) */
 function berthOverlap(picks: readonly (BerthPick | undefined)[], lines: readonly LineInput[]): Failure | null {
@@ -540,7 +575,7 @@ async function reserveBasketInTx(tx: Tx, sc: SellCtx, lines: readonly { departur
   for (const { l, i } of order) {
     const b = l.berth as BerthPick;
     const holdId = newId("th_");
-    const r = await holdBerthsForBasketInTx(tx, sc, { departureId: l.departureId, unitIds: b.unitIds, holdId, expectCabinTypeId: b.cabinTypeId });
+    const r = await holdBerthsForBasketInTx(tx, sc, { departureId: l.departureId, unitIds: b.unitIds, holdId, expectCabinTypeId: b.cabinTypeId, policy: policies.departures[l.departureId], ...shareOf(b) }); // L1.4a2 A2-M1
     if (!r.ok) throw new BookingAbort(r.code, r.details);
     pre.set(i, { holdId, unitIds: [...b.unitIds], cabinTypeId: r.value.cabinTypeId, pax: b.pax, payableSatang: b.payableSatang });
   }
@@ -611,7 +646,7 @@ async function holdTripsImpl(ctx: unknown, input: unknown, opts?: BookingOpts): 
   const key = nsKey(c, req.idempotencyKey, tokenHash);
   const requestHash = holdRequestHash({
     op: "trips.hold.v1",
-    quote: req.quote,
+    quote: stripBerthSex(req.quote), // TRIPS L1.4a2 ▸ A2-M2 ◂
     quoteId: req.quoteId,
     priceOverrides: req.priceOverrides ?? null,
     overrideApprovals: req.overrideApprovals ?? null,
@@ -630,9 +665,11 @@ async function holdTripsImpl(ctx: unknown, input: unknown, opts?: BookingOpts): 
   const fresh = { ok: true as const, value: det.value.quote };
   // TRIPS L1.4a1b ▸ §3.8: หลายประเภทเคบินในรอบเดียวที่มีผลกระทบ ⇒ ต้อง acceptSplit (ก่อนเปิด tx · ไม่มีการเขียน) ◂
   if (splitNeedsAck(det.value.splitImpacts) && !req.acceptSplit) return sellFail("VALIDATION", { reason: "MULTI_CABIN_SPLIT_REQUIRED", impacts: det.value.splitImpacts });
+  const picks = req.quote.lines.map((l, i) => berthPickOf(det.value.lines[i], l));
+  const sg = await berthShareGate(g, sc, picks, req.quote.lines); // TRIPS L1.4a2 ▸ เหตุแชร์ก่อนเหตุใบเสนอ ◂
+  if (sg) return sg;
   if (c.clock.now.getTime() > Date.parse(req.quoteExpiresAt)) return priceChanged(fresh.value, "QUOTE_EXPIRED");
   if (fresh.value.quoteId !== req.quoteId) return priceChanged(fresh.value);
-  const picks = req.quote.lines.map((l, i) => berthPickOf(det.value.lines[i], l));
   const ov = berthOverlap(picks, req.quote.lines);
   if (ov) return ov;
   const ag = await approvalsGate(c, sc, req, req.quote.lines);
@@ -909,7 +946,7 @@ async function prepareTripConfirmImpl(ctx: unknown, input: unknown, opts?: Booki
     basketId: req.basketId,
     holdIds: req.holdIds,
     quoteId: req.quoteId,
-    quote: req.quote,
+    quote: stripBerthSex(req.quote), // TRIPS L1.4a2 ▸ A2-M2 ◂
     booker: req.booker,
     passengers: req.passengers ?? null,
     pay: req.pay,
@@ -1061,7 +1098,8 @@ async function confirmTx(tx: Tx, c: Ctx, sc: SellCtx, P: PreparedConfirm, mode: 
     for (const l of P.lines.filter(isBerth).sort((a, b) => byStr(a.departureId, b.departureId))) {
       const unitIds = berthOf.get(l.holdId ?? "") ?? [];
       const hid = newId("th_");
-      const r = await holdBerthsForBasketInTx(tx, sc, { departureId: l.departureId, unitIds, holdId: hid, expectCabinTypeId: l.berth?.cabinTypeId ?? null }); // L1.4a1b A1B-B1
+      // L1.4a1b A1B-B1 · L1.4a2 A2-M1: ค่าตั้งของรอบ + เพศ/ยืนยันแชร์จากคำขอยืนยัน (P.lines) ⇒ ตัดสินแชร์ใหม่ใต้ 1c (คนเพศอื่นเข้าห้องแล้ว ⇒ SHARE_GENDER)
+      const r = await holdBerthsForBasketInTx(tx, sc, { departureId: l.departureId, unitIds, holdId: hid, expectCabinTypeId: l.berth?.cabinTypeId ?? null, policy: P.policies.departures[l.departureId], ...(l.berth ? shareOf(l.berth) : {}) });
       if (!r.ok) throw new BookingAbort(r.code, r.details);
       pre.set(l.holdId ?? "", { holdId: hid, unitIds, cabinTypeId: r.value.cabinTypeId });
     }
@@ -1413,7 +1451,7 @@ async function bookTripsNowImpl(ctx: unknown, input: unknown, opts?: BookingOpts
   const key = nsKey(c, req.idempotencyKey, null);
   const requestHash = holdRequestHash({
     op: "trips.booknow.v1",
-    quote: req.quote,
+    quote: stripBerthSex(req.quote), // TRIPS L1.4a2 ▸ A2-M2 ◂
     quoteId: req.quoteId,
     booker: req.booker,
     passengers: req.passengers ?? null,
@@ -1439,6 +1477,10 @@ async function bookTripsNowImpl(ctx: unknown, input: unknown, opts?: BookingOpts
   if (!Array.isArray(refs)) return refs;
   const policies = await policiesOfLines(sc, req.quote.lines);
   if ("ok" in policies) return policies;
+  if (fresh) {
+    const sg = await berthShareGate(g, sc, req.quote.lines.map((l, i) => berthPickOf(fresh?.lines[i], l)), req.quote.lines, policies); // TRIPS L1.4a2 ▸ เหตุแชร์ก่อนเหตุใบเสนอ ◂
+    if (sg) return sg;
+  }
   const core = await prepareCore(c, sc, g, req, opts, { quoteExpiresAt: req.quoteExpiresAt, policies, refs, ...(fresh ? { fresh } : {}) });
   if (!core.ok) return core;
   for (const l of core.lines) if (l.seats !== seats[l.index]) return sellFail("VALIDATION", { fields: ["pax"] });

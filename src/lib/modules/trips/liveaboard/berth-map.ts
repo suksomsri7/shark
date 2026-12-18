@@ -6,6 +6,8 @@
 // 🔴 อ่านอย่างเดียว · ไม่ล็อก · ไม่เขียน · tenantDb + "tenantId"/"unitId" ทุกคำสั่ง · งบ ≤ 10 คำสั่งต่อการเรียก ไม่วนต่อเคบิน/เตียง (a1b-m7)
 // 🔴 ไม่มีข้อมูลบุคคลของลูกค้า (ชื่อ/เบอร์/อีเมล) — ผู้ถือ = ชื่อพนักงานจาก audit trips.hold.place · เลขจองเฉพาะ opts.canViewBookings (action คิดจาก trips.booking.view)
 // 🔴 เวลาหมดของ hold = TripHold.expiresAt เท่านั้น (มติผู้คุมรอบ 3 · ไม่ใช่เวลาของตะกร้า)
+// 🔴 L1.4a2 (§4.7 · OQ-A6): เพศต่อเตียง (berth.shareSex) เฉพาะ opts.canViewPassengers (trips.passenger.view) · ผู้ขายอื่นได้อนุพันธ์ระดับเคบิน cabin.share
+//    berthAvailability (สาธารณะ) ไม่มีทั้งสองจน L1.5
 // ─────────────────────────────────────────────────────────────
 import { tenantDb } from "@/lib/core/db";
 import { resolveSettings } from "@/lib/core/settings";
@@ -16,6 +18,8 @@ const isRec = (v: unknown): v is Record<string, unknown> => typeof v === "object
 const str = (v: unknown, max = 200): string | null => (typeof v === "string" && v.length > 0 && v.length <= max ? v : null);
 const K_HOLD = "trips.sell.holdMinutes";
 const K_SHOP = "trips.sell.shopConfirmHours";
+const K_T31 = "trips.pax.cabinSharing"; // TRIPS L1.4a2 ◂
+const K_SBS = "trips.pax.cabinShareBySex";
 const DEFAULT_TZ = "Asia/Bangkok";
 
 export type BerthSale = { canWhole: boolean; reason: null | "MAIN_BERTH_BLOCKED" | "TAKEN" | "PARTLY_HELD"; blockedBy?: "PLAN" | "PINNED" };
@@ -30,6 +34,8 @@ export type BerthHoldVM = {
   heldBy: { userId: string; displayName: string } | null;
   quoted?: { pax: unknown; payableSatang: number };
 };
+/** TRIPS L1.4a2 ▸ อนุพันธ์การแชร์ระดับเคบิน (OQ-A6 · ไม่มีเพศรายเตียง) — allowedSex = เพศเดียวที่รับได้ (SAME_GENDER + สวิตช์เปิด + ผู้อยู่ทุกคนรู้เพศเดียวกัน) ◂ */
+export type CabinShareVM = { mode: string; allowedSex: "M" | "F" | null; needsShop: boolean; why?: "UNKNOWN_SEX" | "SHOP_CONFIRM" | "UNSPECIFIED"; unknownSexOccupants: number; switchOn: boolean };
 export type BerthVM = {
   unitId: string;
   code: string;
@@ -38,6 +44,8 @@ export type BerthVM = {
   blockedReason?: "PLAN" | "PINNED";
   hold?: BerthHoldVM;
   booking?: { bookingId: string; code: string; status: string };
+  /** L1.4a2: เฉพาะ opts.canViewPassengers */
+  shareSex?: string | null;
 };
 export type CabinVM = {
   cabinId: string;
@@ -50,6 +58,7 @@ export type CabinVM = {
   nMain: number;
   nExtra: number;
   sale: BerthSale;
+  share: CabinShareVM;
   berths: BerthVM[];
 };
 export type BerthMapVM = {
@@ -74,7 +83,7 @@ type DepRow = {
   productTitle: unknown; productStatus: string; vesselCode: string | null; vesselName: unknown; version: number | null; settings: unknown; paxTypes: unknown;
 };
 type CabinRow = { id: string; code: string; cabinTypeId: string; typeName: unknown; bedType: string; sellPerBerth: boolean; layout: unknown; sortOrder: number; deckId: string; deckName: unknown; deckSort: number };
-type UnitRow = { id: string; cabinId: string; status: string; holdId: string | null; bookingItemId: string | null; code: string; bedKind: string; sellable: boolean };
+type UnitRow = { id: string; cabinId: string; status: string; holdId: string | null; bookingItemId: string | null; code: string; bedKind: string; sellable: boolean; shareSex: string | null };
 
 /** คำสั่ง 1: รอบ + สินค้า + เรือ + ผัง + หน่วย (โซนเวลา) + ประเภทคน (json) */
 async function depOf(c: ReaderCtx, departureId: string): Promise<DepRow | null> {
@@ -106,7 +115,7 @@ async function cabinsOf(c: ReaderCtx, versionId: string): Promise<CabinRow[]> {
 /** คำสั่ง 3: แถวเตียงของรอบ + ชนิดเตียง/ปิดขายจากผัง */
 async function unitsOf(c: ReaderCtx, departureId: string, versionId: string): Promise<UnitRow[]> {
   return tenantDb({ tenantId: c.tenantId, unitId: c.unitId }).$queryRaw<UnitRow[]>`
-    SELECT u."id", u."cabinId", u."status", u."holdId", u."bookingItemId", b."code", b."bedKind", b."sellable"
+    SELECT u."id", u."cabinId", u."status", u."holdId", u."bookingItemId", b."code", b."bedKind", b."sellable", u."shareSex"
     FROM "TripUnit" u
     JOIN "VesselBerth" b ON b."id" = u."berthId" AND b."tenantId" = u."tenantId" AND b."unitId" = u."unitId" AND b."versionId" = ${versionId}
     WHERE u."tenantId" = ${c.tenantId} AND u."unitId" = ${c.unitId} AND u."departureId" = ${departureId}
@@ -122,12 +131,25 @@ function saleOf(units: readonly UnitRow[]): BerthSale {
   if (!busy.length) return { canWhole: true, reason: null };
   return { canWhole: false, reason: busy.length === mains.length || busy.some((u) => u.status === "SOLD") ? "TAKEN" : "PARTLY_HELD" };
 }
+/** TRIPS L1.4a2 ▸ อนุพันธ์การแชร์ของเคบิน (ตาราง §4.4 ระดับผู้ขาย · ไม่ใช่ผลตัดสินตอนถือ — ตัดสินจริงใต้ 1c) ◂ */
+function shareOfCabin(units: readonly UnitRow[], mode: string, switchOn: boolean): CabinShareVM {
+  const occ = units.filter((u) => u.status === "HELD" || u.status === "SOLD");
+  const unknown = occ.filter((u) => u.shareSex === null).length;
+  if (!occ.length) return { mode, allowedSex: null, needsShop: false, unknownSexOccupants: 0, switchOn };
+  if (mode === "SHOP_CONFIRM") return { mode, allowedSex: null, needsShop: true, why: "SHOP_CONFIRM", unknownSexOccupants: unknown, switchOn };
+  if (mode !== "SAME_GENDER") return { mode, allowedSex: null, needsShop: false, unknownSexOccupants: unknown, switchOn };
+  if (!switchOn) return { mode, allowedSex: null, needsShop: true, why: "UNKNOWN_SEX", unknownSexOccupants: unknown, switchOn };
+  const known = new Set(occ.map((u) => u.shareSex).filter((x): x is string => x !== null));
+  const allowedSex = unknown === 0 && known.size === 1 && (known.has("M") || known.has("F")) ? (known.has("M") ? "M" : "F") : null;
+  const why = unknown > 0 ? ("UNKNOWN_SEX" as const) : known.has("X") ? ("UNSPECIFIED" as const) : undefined;
+  return { mode, allowedSex, needsShop: why !== undefined, ...(why ? { why } : {}), unknownSexOccupants: unknown, switchOn };
+}
 
 /**
  * ผังเตียงของรอบสำหรับจอร้าน (SN-1/SN-2 ของ qc-trips-l1.4a1c) — ctx = SellCtx ของพนักงาน (action ตรวจสิทธิ์ดูแล้ว) · input { unitId, departureId } ·
  * opts.canViewBookings = ผูกเลขจอง (trips.booking.view) · opts.can = ธงปุ่มที่ action คิด · รอบไม่ใช่เตียง/ไม่พบ/ไม่ใช่หน่วยของ ctx ⇒ NOT_FOUND
  */
-export async function loadBerthMapVM(ctx: unknown, input: unknown, opts?: { canViewBookings?: boolean; can?: BerthMapVM["can"] }): Promise<{ ok: true; value: BerthMapVM } | Fail> {
+export async function loadBerthMapVM(ctx: unknown, input: unknown, opts?: { canViewBookings?: boolean; canViewPassengers?: boolean; can?: BerthMapVM["can"] }): Promise<{ ok: true; value: BerthMapVM } | Fail> {
   const c = ctxOf(ctx);
   if (!c) return NF;
   if (c.actorKind !== "STAFF") return { ok: false, code: "FORBIDDEN", messageTh: "ดูผังเตียงได้เฉพาะพนักงานของร้าน" };
@@ -138,6 +160,7 @@ export async function loadBerthMapVM(ctx: unknown, input: unknown, opts?: { canV
   if (!d || !d.deckPlanVersionId || !d.vesselId) return NF;
   const versionId = d.deckPlanVersionId;
   const canView = opts?.canViewBookings === true;
+  const canPax = opts?.canViewPassengers === true; // L1.4a2: เพศต่อเตียง
   const db = tenantDb({ tenantId: c.tenantId, unitId: c.unitId });
   const now = new Date();
   const [cabins, units, holds, settings] = await Promise.all([
@@ -153,8 +176,8 @@ export async function loadBerthMapVM(ctx: unknown, input: unknown, opts?: { canV
       ) a ON true
       LEFT JOIN "User" usr ON usr."id" = a."actorId"
       WHERE h."tenantId" = ${c.tenantId} AND h."unitId" = ${c.unitId} AND h."departureId" = ${departureId} AND h."status" = 'ACTIVE'`,
-    // คำสั่ง 5–7: เวลาถือ T5 / X2 (ชั้นรอบ → สินค้า → หน่วย)
-    resolveSettings({ tenantId: c.tenantId }, [K_HOLD, K_SHOP], { unitId: c.unitId, productId: d.productId, departureId }, now),
+    // คำสั่ง 5–7: เวลาถือ T5 / X2 (ชั้นรอบ → สินค้า → หน่วย) + L1.4a2 T31/สวิตช์ (ชั้นรอบ → เรือ → หน่วย · คำสั่งเดิม)
+    resolveSettings({ tenantId: c.tenantId }, [K_HOLD, K_SHOP, K_T31, K_SBS], { unitId: c.unitId, productId: d.productId, departureId, ...(d.vesselId ? { vesselId: d.vesselId } : {}) }, now),
   ]);
   // คำสั่ง 8: การจองของเตียงที่ขาย (เฉพาะผู้มีสิทธิ์ดูการจอง · รันทุกครั้งที่มีสิทธิ์ ⇒ จำนวนคำสั่งไม่ขึ้นกับข้อมูล)
   const itemIds = [...new Set(units.map((u) => u.bookingItemId).filter((x): x is string => !!x))];
@@ -187,6 +210,8 @@ export async function loadBerthMapVM(ctx: unknown, input: unknown, opts?: { canV
   for (const u of units) unitsByCabin.set(u.cabinId, [...(unitsByCabin.get(u.cabinId) ?? []), u]);
   const decks = new Map<string, BerthMapVM["decks"][number]>();
   let freeCabins = 0;
+  const shareMode = typeof settings[K_T31]?.value === "string" ? String(settings[K_T31]?.value) : "SAME_GENDER";
+  const switchOn = settings[K_SBS]?.value === true;
   for (const cb of cabins) {
     const us = unitsByCabin.get(cb.id) ?? [];
     const sale = saleOf(us);
@@ -202,6 +227,7 @@ export async function loadBerthMapVM(ctx: unknown, input: unknown, opts?: { canV
         ...(u.status === "BLOCKED" ? { blockedReason: u.sellable ? ("PINNED" as const) : ("PLAN" as const) } : {}),
         ...(h ? { hold: h } : {}),
         ...(bk ? { booking: { bookingId: bk.bookingId, code: bk.code, status: bk.status } } : {}),
+        ...(canPax ? { shareSex: u.shareSex } : {}),
       };
     });
     const deck = decks.get(cb.deckId) ?? { deckId: cb.deckId, name: cb.deckName, sortOrder: cb.deckSort, cabins: [] };
@@ -216,6 +242,7 @@ export async function loadBerthMapVM(ctx: unknown, input: unknown, opts?: { canV
       nMain: us.filter((u) => u.bedKind !== "EXTRA").length,
       nExtra: us.filter((u) => u.bedKind === "EXTRA").length,
       sale,
+      share: shareOfCabin(us, shareMode, switchOn),
       berths,
     });
     decks.set(cb.deckId, deck);

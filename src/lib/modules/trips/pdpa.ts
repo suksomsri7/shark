@@ -19,6 +19,7 @@ import { evaluate } from "@/lib/core/rbac";
 import type { SellResult } from "@/lib/core/sellable";
 import { resolveSettings } from "@/lib/core/settings";
 import type { DeleteDeps } from "@/lib/storage/service";
+import { clearBookingShareSexInTx } from "./capacity"; // TRIPS L1.4a2 ▸ ล้างเพศของเตียง (A2-B1 · A2-B2) ◂
 import { normalizeTimezone } from "./departures-core";
 import { scrubPickupStopsOfBookingInTx } from "./vehicle-plan"; // TRIPS T1.4b ▸ MJ-8 ◂
 import {
@@ -344,6 +345,19 @@ export async function resolvePdpaRequest(ctx: unknown, input: unknown, deps?: { 
     const who: Who = { kind: "USER", userId: s.userId };
     if (erase && q.passengerId) {
       const pid = q.passengerId;
+      // TRIPS L1.4a2 ▸ A2-B1 · OQ-A4: ล้างเพศทุกเตียงของการจองใน "ธุรกรรมแยกก่อนธุรกรรมลบ" — อ่านไม่ล็อก → advisory erase ของการจอง (ชั้น 0 · รูปเดียวกับ
+      //   erasePassengerInTx) → 1a → 1c → UPDATE (capacity.clearBookingShareSexInTx) → commit · ซ้ำได้ ผลเดียว · ธุรกรรมลบ (r1) ไม่เปลี่ยนลำดับล็อก ◂
+      const own = await db.$queryRaw<{ bookingId: string; departureId: string }[]>`
+        SELECT p."bookingId", b."departureId" FROM "TripPassenger" p JOIN "TripBooking" b ON b."id" = p."bookingId" AND b."tenantId" = p."tenantId"
+        WHERE p."id" = ${pid} AND p."tenantId" = ${s.tenantId} AND p."unitId" = ${s.unitId}`;
+      if (own[0]) {
+        const o = own[0];
+        const r0 = await inTx(s, async (tx) => {
+          await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('trips.pdpa.erase'), hashtext(${o.bookingId}))`;
+          return clearBookingShareSexInTx(tx, { tenantId: s.tenantId, unitId: s.unitId, tz: s.tz }, { bookingId: o.bookingId, departureId: o.departureId });
+        });
+        if (!r0.ok) return r0;
+      }
       const r1 = await inTx(s, async (tx) => {
         const cas = await tx.$queryRaw<{ id: string }[]>`
           UPDATE "TripPdpaRequest" SET "status" = 'IN_PROGRESS', "updatedAt" = ${iso(s.now)}::timestamp
@@ -679,6 +693,34 @@ export async function purgeTripPersonalDataForUnit(i: { tenantId: string; unitId
     },
   );
   out.more = out.more || m5;
+
+  // ── (6) TRIPS L1.4a2 ▸ A2-B2 · OQ-A2: เพศของเตียงแชร์ของรอบที่ทริปจบแล้ว (endsAt ≤ now) — ธุรกรรมของตัวเองต่อชุด ≤ 200 รอบ:
+  //   1a รอบ (FOR UPDATE เรียง id · ทุกเส้นอื่นที่แตะเตียงถือ 1a ก่อน ⇒ ไม่มีวง) → UPDATE "shareSex" = NULL ของรอบที่ล็อก · ไม่อยู่ในธุรกรรมเดียวกับขั้นอื่น ◂
+  for (let n = 0, skip: string[] = []; n < cap; ) {
+    if (typeof i.deadline === "number" && Date.now() >= i.deadline) {
+      out.more = true;
+      break;
+    }
+    const deps = await db.$queryRaw<{ id: string }[]>`
+      SELECT DISTINCT d."id" FROM "TripDeparture" d JOIN "TripUnit" x ON x."departureId" = d."id" AND x."tenantId" = d."tenantId" AND x."unitId" = d."unitId"
+      WHERE d."tenantId" = ${u.tenantId} AND d."unitId" = ${u.unitId} AND d."endsAt" <= ${nowIso}::timestamp AND x."shareSex" IS NOT NULL ${skipSql(`d."id"`, skip)}
+      ORDER BY d."id" LIMIT ${BATCH}`;
+    if (!deps.length) break;
+    const ids = deps.map((d) => d.id);
+    skip.push(...ids);
+    n += ids.length;
+    const r = await inTx(u, async (tx) => {
+      const locked = await tx.$queryRaw<{ id: string }[]>`
+        SELECT "id" FROM "TripDeparture" WHERE "tenantId" = ${u.tenantId} AND "unitId" = ${u.unitId} AND "id" = ANY(${ids}::text[]) AND "endsAt" <= ${nowIso}::timestamp ORDER BY "id" FOR UPDATE`;
+      if (!locked.length) return 0;
+      return tx.$executeRaw`
+        UPDATE "TripUnit" SET "shareSex" = NULL, "updatedAt" = now()
+        WHERE "tenantId" = ${u.tenantId} AND "unitId" = ${u.unitId} AND "departureId" = ANY(${locked.map((d) => d.id)}::text[]) AND "shareSex" IS NOT NULL`;
+    });
+    if (!r.ok) failAdd("SHARE_SEX_PURGE_FAILED");
+    if (deps.length < BATCH) break;
+    if (n >= cap) out.more = true;
+  }
   // ปิดงานของผู้เดินทางที่รวบรวมไว้ — ตรวจ deadline ทุกคน (ที่เหลือ ⇒ more · ค้นพบใหม่รอบหน้าด้วยขั้น 5) · ล้ม ⇒ failed + นับ
   let finishFailed = 0;
   for (const pid of finishSet) {

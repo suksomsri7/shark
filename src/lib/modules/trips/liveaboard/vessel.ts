@@ -108,6 +108,7 @@ export async function vtx<T>(g: Gate, fn: (tx: Tx) => Promise<T | VesselFail>): 
         return vesselFail("BUSY");
       }
       if (pc === "TX_TIMEOUT") return vesselFail("BUSY");
+      if (pc === "23514") return vesselFail("BUSY"); // TRIPS L1.4a2 ▸ A2-M4: CHECK ของ TripUnit (แถวดิบอาจมีเพศของเตียง) ⇒ ไม่โยนข้อความดิบต่อ ◂
       const m = mapDbError(e);
       if (m === "DRAFT_EXISTS") return vesselFail("BUSY");
       if (m && isCode(m)) return vesselFail(m);

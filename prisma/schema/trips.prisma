@@ -770,6 +770,10 @@ model TripUnit {
   holdId        String?
   bookingItemId String?
   allotmentId   String?
+  // TRIPS L1.4a2 ▸ migration 20270213000000_liveaboard_l14a2 · SQL มือ: CHECK "TripUnit_shareSex_check" (NULL | M | F | X) ·
+  //   "TripUnit_share_state_check" (shareSex/paxTypeId มีค่าได้เฉพาะ status HELD/SOLD) — ล้างในคำสั่งปล่อย/คืนเดิม (capacity.ts) ◂
+  shareSex      String? // เพศของเตียงแชร์ (สวิตช์ trips.pax.cabinShareBySex + T31 SAME_GENDER เท่านั้น) · ข้อมูลส่วนบุคคล — ไม่ออก audit/log/hash
+  paxTypeId     String? // ประเภทคนของเตียงเสริม (extraBerthPaxTypeId) · id หลวมไป TripPaxType
   version       Int      @default(0)
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt

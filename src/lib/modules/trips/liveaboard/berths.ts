@@ -5,7 +5,9 @@
 //   ⇒ ชุดเตียง (TripUnit) ที่บรรทัดจะถือ + ประเภทเคบินที่ใช้คิดราคา
 // 🔴 อ่านอย่างเดียว · ไม่ล็อก · นอก tx (ผู้เรียกตรวจซ้ำใต้ล็อก 1a/1c ตอนถือ — holdBerthsCoreTx) · tenantDb + "tenantId"/"unitId" ทุกคำสั่ง
 // 🔴 เรียกเฉพาะบรรทัดที่มีฟิลด์เตียง — บรรทัดทัวร์ไม่ผ่านที่นี่ (ไม่มีคำสั่งเพิ่มบนทางทัวร์ · a1b-m1)
-// 🔴 ขายเหมาเคบินเท่านั้น (MJ-6): ชุดของเคบิน = เตียงหลัก (bedKind ≠ EXTRA) ที่ sellable ในผัง · เตียงเสริมเลือกเพิ่มได้เฉพาะของเคบินที่เหมาในบรรทัดเดียวกัน (m-5 · §3.7)
+// 🔴 ขายเหมาเคบิน (MJ-6): ชุดของเคบิน = เตียงหลัก (bedKind ≠ EXTRA) ที่ sellable ในผัง · เตียงเสริมเลือกเพิ่มได้เฉพาะของเคบินที่เหมาในบรรทัดเดียวกัน (m-5 · §3.7)
+// 🔴 L1.4a2 ขายแยกเตียง (§4.3): unitIds = เตียงหลักขายได้ของเคบิน sellPerBerth=true (mode BERTH) · กติกาแชร์/เพศตัดสินใต้ 1c ตอนถือ (capacity.ts) ไม่ใช่ที่นี่
+// 🔴 L1.4a2 stripBerthSex: ที่เดียวที่ตัดเพศออกจากใบเสนอก่อนแฮชคำขอ (A2-M2 · OQ-A3)
 // ─────────────────────────────────────────────────────────────
 import { tenantDb } from "@/lib/core/db";
 
@@ -17,6 +19,10 @@ export type LineBerths = {
   /** ประเภทเคบินที่คิดราคา (เดียวเสมอ — หลายประเภท ⇒ MIXED_CABIN_TYPES) */
   cabinTypeId: string;
   nBeds: number;
+  /** TRIPS L1.4a2 ▸ WHOLE = เหมาเคบิน (wholeCabinIds) · BERTH = แยกเตียง (unitIds เตียงหลักของเคบิน sellPerBerth) ◂ */
+  mode: "WHOLE" | "BERTH";
+  /** เตียงเสริมที่เลือก (WHOLE เท่านั้น · เรียง id) */
+  extraUnitIds: string[];
 };
 export type BerthLineFail = { ok: false; code: "VALIDATION" | "NOT_FOUND"; messageTh: string; details?: Record<string, unknown> };
 export type BerthLineResult = { ok: true; value: LineBerths } | BerthLineFail;
@@ -27,6 +33,7 @@ export const BERTH_LINE_TH: Record<string, string> = {
   EXTRA_WITHOUT_CABIN: "เลือกเตียงเสริมได้เฉพาะห้องที่จองทั้งห้องในรายการเดียวกัน",
   MIXED_CABIN_TYPES: "หนึ่งรายการเลือกห้องได้ประเภทเดียว — แยกรายการต่อประเภทห้อง",
   BERTH_DUPLICATE_ID: "เลือกห้องหรือเตียงเดียวกันซ้ำ",
+  CABIN_WHOLE_ONLY: "ห้องนี้ขายเฉพาะทั้งห้อง", // TRIPS L1.4a2 ▸ บรรทัดแยกเตียงบนเคบิน sellPerBerth=false ◂
   NOT_FOUND: "ไม่พบห้องหรือเตียงนี้ในทริปที่เลือก",
 };
 const vfail = (reason: string, extra?: Record<string, unknown>): BerthLineFail => ({ ok: false, code: "VALIDATION", messageTh: BERTH_LINE_TH[reason] ?? BERTH_LINE_TH.BERTH_LINE_SHAPE, details: { reason, ...(extra ?? {}) } });
@@ -44,7 +51,7 @@ export function berthChannelOpen(actorKind: string, channel: string): boolean {
 }
 
 type CabinRow = { id: string; cabinTypeId: string };
-type UnitRow = { id: string; cabinId: string; bedKind: string; sellable: boolean };
+type UnitRow = { id: string; cabinId: string; bedKind: string; sellable: boolean; cabinTypeId: string; sellPerBerth: boolean };
 
 /**
  * ตัวแก้เตียงของบรรทัด (§3.2): รอบไม่ใช่เตียง ⇒ NOT_BERTH_MODE · id ซ้ำ ⇒ BERTH_DUPLICATE_ID · เคบิน/เตียงไม่ใช่ของรอบ/ร้าน/หน่วย ⇒ NOT_FOUND ·
@@ -69,10 +76,15 @@ export async function resolveLineBerths(
   const extra = [...(line.unitIds ?? [])];
   if (new Set(whole).size !== whole.length || new Set(extra).size !== extra.length) return vfail("BERTH_DUPLICATE_ID");
   if (!whole.length) {
-    // ไม่เหมาเคบิน: unitIds ทั้งหมดต้องเป็นเตียงเสริม (ซึ่งเลือกเดี่ยวไม่ได้) · เตียงหลักรายเตียง = ขายแยกเตียง (a2)
+    // ไม่เหมาเคบิน: เตียงเสริมเลือกเดี่ยวไม่ได้ · TRIPS L1.4a2 ▸ เตียงหลักทั้งหมด = ขายแยกเตียง (mode BERTH · §4.3) ◂
     const rows = await unitsOf(db, g, departure.id, versionId, [], extra);
     if (rows.length !== extra.length) return nf();
-    return rows.every((r) => r.bedKind === "EXTRA") ? vfail("EXTRA_WITHOUT_CABIN") : vfail("BERTH_LINE_SHAPE");
+    if (rows.some((r) => r.bedKind === "EXTRA")) return rows.every((r) => r.bedKind === "EXTRA") ? vfail("EXTRA_WITHOUT_CABIN") : vfail("BERTH_LINE_SHAPE");
+    const btypes = [...new Set(rows.map((r) => r.cabinTypeId))];
+    if (btypes.length !== 1) return vfail("MIXED_CABIN_TYPES");
+    if (rows.some((r) => !r.sellPerBerth)) return vfail("CABIN_WHOLE_ONLY");
+    const ids = rows.map((r) => r.id).sort();
+    return { ok: true, value: { tripUnitIds: ids, cabinIds: [...new Set(rows.map((r) => r.cabinId))].sort(), cabinTypeId: btypes[0], nBeds: ids.length, mode: "BERTH", extraUnitIds: [] } };
   }
   const cabins = await db.$queryRaw<CabinRow[]>`
     SELECT "id", "cabinTypeId" FROM "VesselCabin" WHERE "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId} AND "versionId" = ${versionId} AND "id" = ANY(${whole}::text[])`;
@@ -90,14 +102,24 @@ export async function resolveLineBerths(
   }
   const main = rows.filter((r) => wholeSet.has(r.cabinId) && r.bedKind !== "EXTRA" && r.sellable).map((r) => r.id);
   const tripUnitIds = [...new Set([...main, ...extra])].sort();
-  return { ok: true, value: { tripUnitIds, cabinIds: [...whole].sort(), cabinTypeId: types[0], nBeds: tripUnitIds.length } };
+  return { ok: true, value: { tripUnitIds, cabinIds: [...whole].sort(), cabinTypeId: types[0], nBeds: tripUnitIds.length, mode: "WHOLE", extraUnitIds: [...extra].sort() } };
 }
 
 /** TripUnit ของรอบ (ผังที่รอบชี้) ของเคบินที่เหมา + เตียงที่ระบุ พร้อมชนิดเตียงจากผัง (คำสั่งเดียว · ไม่ล็อก) */
 async function unitsOf(db: ReturnType<typeof tenantDb>, g: { tenantId: string; unitId: string }, departureId: string, versionId: string, cabins: readonly string[], ids: readonly string[]): Promise<UnitRow[]> {
   return db.$queryRaw<UnitRow[]>`
-    SELECT u."id", u."cabinId", b."bedKind", b."sellable" FROM "TripUnit" u
+    SELECT u."id", u."cabinId", b."bedKind", b."sellable", c."cabinTypeId", c."sellPerBerth" FROM "TripUnit" u
     JOIN "VesselBerth" b ON b."id" = u."berthId" AND b."tenantId" = u."tenantId" AND b."unitId" = u."unitId" AND b."versionId" = ${versionId}
+    JOIN "VesselCabin" c ON c."id" = b."cabinId" AND c."tenantId" = b."tenantId" AND c."unitId" = b."unitId"
     WHERE u."tenantId" = ${g.tenantId} AND u."unitId" = ${g.unitId} AND u."departureId" = ${departureId}
       AND (u."cabinId" = ANY(${[...cabins]}::text[]) OR u."id" = ANY(${[...ids]}::text[]))`;
+}
+
+/**
+ * TRIPS L1.4a2 ▸ A2-M2 · OQ-A3: ใบเสนอที่ตัด `berthSex` ออกจากทุกบรรทัด — ใช้ก่อนแฮชคำขอทั้งสามจุด (holdTrips · confirmTrips · bookTripsNow)
+ * confirmShare / extraBerthPaxTypeId คงอยู่ · บรรทัดที่ไม่มีฟิลด์ (ทัวร์) = วัตถุเดิม ⇒ แฮชทัวร์ทุกไบต์เท่าเดิม ◂
+ */
+export function stripBerthSex<Q extends { lines: readonly object[] }>(quote: Q): Q {
+  if (!quote.lines.some((l) => "berthSex" in l)) return quote;
+  return { ...quote, lines: quote.lines.map((l) => { if (!("berthSex" in l)) return l; const { berthSex: _drop, ...rest } = l as { berthSex?: unknown }; return rest; }) };
 }

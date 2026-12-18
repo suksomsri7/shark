@@ -669,6 +669,7 @@ export async function runPdpaPurge(
         WHERE doc."deletedAt" IS NULL AND (doc."consent"->>'retE') > ((((d."endsAt") AT TIME ZONE 'UTC') AT TIME ZONE tz."tz")::date)::text ${tf(`doc."tenantId"`)}
       UNION SELECT "tenantId", "unitId" FROM "TripPdpaRequest" WHERE "kind" = 'ERASE' AND "status" = 'IN_PROGRESS' ${tf(`"tenantId"`)}
       UNION SELECT "tenantId", "unitId" FROM "TripPdpaRequest" WHERE "kind" = 'ERASE' AND "status" IN ('RECEIVED', 'IN_PROGRESS') AND "dueAt" < ${iso}::timestamp ${tf(`"tenantId"`)}
+      UNION SELECT u."tenantId", u."unitId" FROM "TripUnit" u JOIN "TripDeparture" d ON d."id" = u."departureId" AND d."tenantId" = u."tenantId" WHERE u."shareSex" IS NOT NULL AND d."endsAt" <= ${iso}::timestamp ${tf(`u."tenantId"`)}
       UNION SELECT b."tenantId", b."unitId" FROM "TripBooking" b WHERE b."status" = 'EXPIRED' AND b."piiPurgedAt" IS NOT NULL ${tf(`b."tenantId"`)}
         AND NOT EXISTS (SELECT 1 FROM "OutboxEvent" o WHERE o."tenantId" = b."tenantId" AND o."idempotencyKey" = 'trips.document.purged:booking:' || b."id")
     ) x ORDER BY md5(x."unitId" || ${bucket}), x."tenantId", x."unitId"`;
