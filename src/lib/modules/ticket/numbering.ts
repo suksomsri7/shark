@@ -51,7 +51,7 @@ export function admissionCode(): string {
 export async function insertAdmissionsTx(
   tx: Tx,
   base: { tenantId: string; unitId: string; eventId: string; orderId: string; sessionId: string },
-  items: readonly { ticketTypeId: string; priceSatang: number }[],
+  items: readonly { ticketTypeId: string; priceSatang: number; validFrom?: Date | null; validTo?: Date | null; maxEntries?: number }[], // K1.2 a3-1 ▸ ฟิลด์เสริมของตั๋วไม่ระบุวัน ◂
 ): Promise<number> {
   let n = 0;
   for (const it of items) {
@@ -60,7 +60,12 @@ export async function insertAdmissionsTx(
       const code = admissionCode();
       const clash = await tx.ticketAdmission.findFirst({ where: { unitId: base.unitId, code }, select: { id: true } });
       if (clash) continue;
-      await tx.ticketAdmission.create({ data: { ...base, ticketTypeId: it.ticketTypeId, priceSatang: it.priceSatang, code } });
+      await tx.ticketAdmission.create({
+        data: {
+          ...base, ticketTypeId: it.ticketTypeId, priceSatang: it.priceSatang, code,
+          ...(it.validFrom ? { validFrom: it.validFrom } : {}), ...(it.validTo ? { validTo: it.validTo } : {}), ...(it.maxEntries !== undefined ? { maxEntries: it.maxEntries } : {}),
+        },
+      });
       done = true;
     }
     if (!done) throw new Error("CODE_GEN_FAILED");

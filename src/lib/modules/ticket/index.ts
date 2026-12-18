@@ -16,6 +16,7 @@ export { createSessions, updateSession, setSessionStatus, setSessionCapacity, se
 export type { TicketCmdFail } from "./sessions";
 export { createOrderAs, updateTicketTypeAs } from "./service"; // TRIPS K1.2 a2 ◂
 export { createEventAs, updateEventAs, setEventStatusAs, archiveEventAs, addTicketTypeAs, sellAtCounterAs, markPaidAs, cancelOrderAs, checkInAs } from "./service"; // TRIPS K1.2 a3-0 ◂
+export type { CheckInAsResult } from "./service"; // TRIPS K1.2 a3-2 ◂
 export type { ExpireHoldsOpts, ExpireHoldsResult } from "./jobs";
 export { loadTicketListVM, loadTicketEventVM, listSessionOrders, previewTypeDefaultQuota } from "./screens"; // TRIPS K1.2 a2v ◂
 export type { ScreenOpts } from "./screens";

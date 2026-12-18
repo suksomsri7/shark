@@ -393,12 +393,18 @@ try {
     const r = await a2("createSessions", as(), { unitId: uA, eventId: ev.id, mode: "SLOTS", slots: [{ startsAt: START.toISOString() }], capacity: null }); ok(r.ok === true, fmt(r));
     const sid = String(asArr(r.created)[0]?.sessionId); eq([(await star(sid, ev.types[0]))?.sold, (await sess(sid)).sold], [3, 3], "ยอด = I-1"); eq(await balance(ev.id), [], "สมดุล");
   });
-  await st("S-6", "อีเวนต์ปิด/โหมด: ENDED ⇒ createSessions EVENT_CLOSED · archived ⇒ EVENT_CLOSED · saleMode OPEN_DATED ⇒ createSessions/updateSession MODE_OPEN_DATED", async () => {
+  await st("S-6", "อีเวนต์ปิด/โหมด: ENDED ⇒ createSessions EVENT_CLOSED · archived ⇒ EVENT_CLOSED · saleMode OPEN_DATED (ORACLE-EDIT a3) ⇒ createSessions FORBIDDEN OPEN_DATED_NOT_ENABLED · updateSession cutoff นอกช่วง CUTOFF_OUTSIDE_WINDOW / ในช่วงผ่าน / endsAt null VALIDATION", async () => {
     needSetup(); needA2(); const sl = { mode: "SLOTS", slots: [{ startsAt: addMin(START, 1440).toISOString() }], capacity: null };
     const e1 = await mkEvent(ctxA, "S6a", []); await svcFn("setEventStatus")(ctxA, e1.id, "ENDED"); codeR(await a2("createSessions", as(), { unitId: uA, eventId: e1.id, ...sl }), "EVENT_CLOSED", "ENDED");
     const e2 = await mkEvent(ctxA, "S6b", []); await svcFn("archiveEvent")(ctxA, e2.id); codeR(await a2("createSessions", as(), { unitId: uA, eventId: e2.id, ...sl }), "EVENT_CLOSED", "archived");
     const e3 = await mkEvent(ctxA, "S6c", []); await pool.query(`UPDATE "TicketEvent" SET "saleMode" = 'OPEN_DATED' WHERE id = $1`, [e3.id]);
-    vr(await a2("createSessions", as(), { unitId: uA, eventId: e3.id, ...sl }), "MODE_OPEN_DATED", "สร้าง"); vr(await a2("updateSession", as(), { unitId: uA, sessionId: e3.s, cutoffAt: addMin(START, -10).toISOString() }), "MODE_OPEN_DATED", "แก้");
+    // ORACLE-EDIT (ผู้เขียนข้อสอบ 19 ธ.ค. 2569 · ใบ K1.2 §8.2.6 "ORACLE-EDIT ที่คาด" · a3-1 ลงแล้ว): เดิม MODE_OPEN_DATED "จน a3-1" ⇒
+    //   createSessions SLOTS บนอีเวนต์ OPEN_DATED (หน่วย uA สวิตช์ค่าเริ่มปิด) ⇒ FORBIDDEN reason OPEN_DATED_NOT_ENABLED · updateSession ไม่อ่านสวิตช์ (QA3-5):
+    //   cutoffAt นอก (startsAt, endsAt] (START−10) ⇒ CUTOFF_OUTSIDE_WINDOW · ใน (START+60 · endsAt = START+120 ของรอบเริ่มต้น) ⇒ ผ่าน · endsAt null ⇒ VALIDATION (MINOR-7)
+    const cs = await a2("createSessions", as(), { unitId: uA, eventId: e3.id, ...sl }); ok(cs.ok === false && cs.code === "FORBIDDEN" && (cs.reason ?? asRec(cs.details)?.reason) === "OPEN_DATED_NOT_ENABLED", `สร้าง: ต้อง FORBIDDEN OPEN_DATED_NOT_ENABLED ได้ ${fmt(cs)}`);
+    vr(await a2("updateSession", as(), { unitId: uA, sessionId: e3.s, cutoffAt: addMin(START, -10).toISOString() }), "CUTOFF_OUTSIDE_WINDOW", "แก้ cutoff นอกช่วง");
+    ok((await a2("updateSession", as(), { unitId: uA, sessionId: e3.s, cutoffAt: addMin(START, 60).toISOString() })).ok === true, "แก้ cutoff ในช่วง");
+    codeR(await a2("updateSession", as(), { unitId: uA, sessionId: e3.s, endsAt: null }), "VALIDATION", "endsAt null");
   });
   await st("S-7", "updateSession: ชนรอบเดิม ⇒ SESSION_DUPLICATE {sessionId, startsAt, status} ของรอบเดิม · ยอด > 0 แก้เวลา ⇒ SESSION_HAS_ORDERS {sold,held,reserved} แต่แก้ cutoffAt ได้ · อดีต ⇒ PAST_SLOT · endsAt ≤ startsAt ⇒ END_BEFORE_START · cutoffAt > startsAt ⇒ CUTOFF_AFTER_START · รอบ CANCELLED ⇒ SESSION_CANCELLED", async () => {
     needSetup(); needA2(); const ev = await mkEvent(ctxA, "S7", [{ name: "S7", quota: 20 }]); const [s2, s3] = await addSessions(ev, [addMin(START, 1440), addMin(START, 2880)]);

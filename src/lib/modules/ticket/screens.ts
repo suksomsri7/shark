@@ -16,7 +16,8 @@ import { z } from "zod";
 import { tenantDb } from "@/lib/core/db";
 import { resolveSettingsMany } from "@/lib/core/settings";
 import { isGateFail, ticketUnitGate, type TicketScreenCtx, type TicketUnitGate } from "./gate";
-import { QUOTA_GROUPS } from "./quota";
+import { OPEN_DATED_KEY, QUOTA_GROUPS, SALE_MODE_OPEN_DATED, effectiveCutoffOf, openDatedOf, windowLastDayOf } from "./quota";
+import { validityOf } from "./validity"; // K1.2 a3-1 ▸ validityPreview (สูตรที่เดียว) ◂
 
 /** ตัวอ่านรับ opts ให้ข้อสอบนับคำสั่ง (db) และตรึงเวลา (now) */
 export type ScreenOpts = { now?: Date; db?: unknown };
@@ -86,12 +87,12 @@ function pctOf(v: unknown): Record<string, number | null> {
 }
 
 // ── นิยามกลาง (§8.1.4) ──
-type SessionCore = { id: string; startsAt: Date; status: string; cutoffAt: Date | null };
-const effectiveCutoffOf = (s: SessionCore, k2: number) => s.cutoffAt ?? new Date(s.startsAt.getTime() - k2 * 60_000);
-function effectiveStatusOf(s: SessionCore, k2: number, now: Date): "CANCELLED" | "CLOSED" | "CUTOFF" | "OPEN" {
+// K1.2 a3-1 ▸ เวลาปิดขาย = ตัวช่วยกลาง q.effectiveCutoffOf (SESSION: cutoffAt ?? startsAt − K2 · OPEN_DATED: cutoffAt ?? endsAt) ◂
+type SessionCore = { id: string; startsAt: Date; endsAt: Date | null; status: string; cutoffAt: Date | null };
+function effectiveStatusOf(s: SessionCore, saleMode: string, k2: number, now: Date): "CANCELLED" | "CLOSED" | "CUTOFF" | "OPEN" {
   if (s.status === "CANCELLED") return "CANCELLED";
   if (s.status !== "OPEN") return "CLOSED";
-  return now.getTime() >= effectiveCutoffOf(s, k2).getTime() ? "CUTOFF" : "OPEN";
+  return now.getTime() >= effectiveCutoffOf(s, saleMode, k2).getTime() ? "CUTOFF" : "OPEN";
 }
 const eventOpen = (status: string) => status !== "ENDED" && status !== "CANCELLED";
 
@@ -180,7 +181,7 @@ export async function loadTicketListVM(ctx: TicketScreenCtx, input: unknown, opt
   if (hasMore) events.length = LIST_MAX;
   const ids = events.map((e) => e.id);
   const [settings, sessions] = await Promise.all([
-    resolveSettingsMany({ tenantId: g.tenantId }, [K2, K3], [{ unitId: g.unitId }, ...ids.map((id) => ({ unitId: g.unitId, productId: id }))], now),
+    resolveSettingsMany({ tenantId: g.tenantId }, [K2, K3, OPEN_DATED_KEY], [{ unitId: g.unitId }, ...ids.map((id) => ({ unitId: g.unitId, productId: id }))], now), // a3-1: สวิตช์ในชุดเดิม
     ids.length ? sessionsWithLeft(db, g, Prisma.sql`s."eventId" = ANY(${ids}::text[]) AND s."status" <> 'CANCELLED'`, ["*"]) : Promise.resolve([] as SessRow[]),
   ]);
   const byEvent = new Map<string, SessRow[]>();
@@ -196,7 +197,7 @@ export async function loadTicketListVM(ctx: TicketScreenCtx, input: unknown, opt
       for (const s of ss) {
         sold += num(s.sold);
         held += num(s.held);
-        if (effectiveStatusOf(s, k2, now) === "OPEN" && eventOpen(e.status)) {
+        if (effectiveStatusOf(s, e.saleMode, k2, now) === "OPEN" && eventOpen(e.status)) {
           openSessions++;
           stillForSale += leftOf(s);
         }
@@ -204,13 +205,13 @@ export async function loadTicketListVM(ctx: TicketScreenCtx, input: unknown, opt
       }
       return {
         id: e.id, name: e.name, nameEn: e.nameEn, saleMode: e.saleMode, status: e.status, venue: e.venue, startAt: iso(e.startAt), endAt: iso(e.endAt),
-        nextSession: next ? { id: next.id, startsAt: iso(next.startsAt), effectiveStatus: effectiveStatusOf(next, k2, now) } : null,
+        nextSession: next ? { id: next.id, startsAt: iso(next.startsAt), effectiveStatus: effectiveStatusOf(next, e.saleMode, k2, now) } : null,
         openSessions, sold, held, stillForSale, typeCount: num(e.typeCount), minPriceSatang: e.minPriceSatang === null ? null : num(e.minPriceSatang),
       };
     }),
     defaultTypesFromK3: k3.filter(isRec).map((r) => ({ code: String(r.code ?? ""), labelTh: String(r.labelTh ?? ""), ageFrom: intOrNull(r.ageFrom), ageTo: intOrNull(r.ageTo) })),
     hasMore,
-    openDatedEnabled: false, // จน a3 (คีย์ ticket.sell.openDatedEnabled)
+    openDatedEnabled: openDatedOf(settings[0] ?? {}), // K1.2 a3-1 ▸ ค่าสวิตช์ OQ261 ของหน่วย ◂
     perms: permsOf(gate),
   };
 }
@@ -221,7 +222,6 @@ const EVENT_IN = z.object({ unitId: ID, eventId: ID, from: YMD.optional(), to: Y
 const REASON = {
   noPermSession: "ไม่มีสิทธิ์แก้รอบ",
   cancelled: "รอบนี้ถูกยกเลิกแล้ว",
-  openDated: "ตั๋วไม่ระบุวันยังแก้ช่วงเวลาไม่ได้",
   hasOrders: "รอบนี้มีคนซื้อหรือถือตั๋วไว้แล้ว",
 } as const;
 
@@ -251,7 +251,7 @@ export async function loadTicketEventVM(ctx: TicketScreenCtx, input: unknown, op
   if (!ev) return { ok: false as const, code: "NOT_FOUND" as const, reason: "NOT_FOUND" };
 
   const [settingsArr, types, sessions, orderCounts, summaryRows] = await Promise.all([
-    resolveSettingsMany({ tenantId: g.tenantId }, [K2, K11], [{ unitId: g.unitId, productId: ev.id }], now),
+    resolveSettingsMany({ tenantId: g.tenantId }, [K2, K11, OPEN_DATED_KEY], [{ unitId: g.unitId, productId: ev.id }], now), // a3 r1 (MAJOR-1): สวิตช์ในชุดเดิม
     // 2) ประเภท (active + ปิด) + ขายรวมทุกรอบ (ตั๋วไม่ VOID ของออเดอร์ PENDING|PAID)
     db.$queryRaw<
       { id: string; name: string; nameEn: string | null; description: string | null; priceSatang: number; quota: number; active: boolean; sortOrder: number; validDays: number | null; maxEntries: number; soldAllSessions: number }[]
@@ -294,7 +294,7 @@ export async function loadTicketEventVM(ctx: TicketScreenCtx, input: unknown, op
     totalSessions++;
     sold += num(s.sold);
     held += num(s.held);
-    if (evOpen && effectiveStatusOf(s, k2, now) === "OPEN") {
+    if (evOpen && effectiveStatusOf(s, ev.saleMode, k2, now) === "OPEN") {
       openSessions++;
       stillForSale += leftOf(s);
     }
@@ -303,16 +303,20 @@ export async function loadTicketEventVM(ctx: TicketScreenCtx, input: unknown, op
 
   // ── รอบในช่วง + วัน ──
   const fromYmd = ymdOf(fromDay), toYmd = ymdOf(toDay);
-  const inRange = sessions.filter((s) => s.localDate >= fromYmd && s.localDate <= toYmd);
+  // K1.2 a3-1 ▸ OPEN_DATED: ช่วงที่ [localDate, วันสุดท้าย] ทับ [from, to] · SESSION เดิม ◂
+  const od = ev.saleMode === SALE_MODE_OPEN_DATED;
+  const lastDayOf = (s: SessRow) => (od ? windowLastDayOf(s) : s.localDate);
+  const inRange = sessions.filter((s) => (od ? s.localDate <= toYmd && lastDayOf(s) >= fromYmd : s.localDate >= fromYmd && s.localDate <= toYmd));
   const sessionsOut = inRange.map((s) => ({
     id: s.id,
     startsAt: iso(s.startsAt),
     endsAt: iso(s.endsAt),
     localDate: s.localDate,
+    lastDay: lastDayOf(s), // K1.2 a3-1 (SN-7) ▸ วันสุดท้ายของช่วง (SESSION = localDate) ◂
     status: s.status,
-    effectiveStatus: effectiveStatusOf(s, k2, now),
+    effectiveStatus: effectiveStatusOf(s, ev.saleMode, k2, now),
     cutoffAt: iso(s.cutoffAt),
-    effectiveCutoff: iso(effectiveCutoffOf(s, k2)),
+    effectiveCutoff: iso(effectiveCutoffOf(s, ev.saleMode, k2)),
     cutoffFromSetting: s.cutoffAt === null,
     capacity: s.capacity === null ? null : num(s.capacity),
     sold: num(s.sold),
@@ -346,6 +350,13 @@ export async function loadTicketEventVM(ctx: TicketScreenCtx, input: unknown, op
     panel = await loadPanel(db, g, gate, ev, s, types, k11);
   }
 
+  // K1.2 a3-1 (SN-7) ▸ validityPreview ต่อประเภท = ตั๋วที่ขายตอน now ได้ช่วงไหน — ช่วงอ้างอิง = ช่วงไม่ยกเลิกที่ยังไม่จบ เริ่มก่อนสุด (OC-9: ทดสอบช่วงเดียว) · SESSION = null ◂
+  const refWin = od ? sessions.filter((s) => s.status !== "CANCELLED" && s.endsAt !== null && s.endsAt.getTime() > now.getTime())[0] ?? null : null;
+  const previewOf = (validDays: number | null) => {
+    if (!refWin) return null;
+    const v = validityOf({ now, startsAt: refWin.startsAt, endsAt: refWin.endsAt, validDays });
+    return v ? { validFrom: iso(v.validFrom), validTo: iso(v.validTo), lastDay: v.lastDay } : null;
+  };
   const perms = permsOf(gate);
   return {
     ok: true as const,
@@ -364,9 +375,11 @@ export async function loadTicketEventVM(ctx: TicketScreenCtx, input: unknown, op
     types: types.map((t) => ({
       id: t.id, name: t.name, nameEn: t.nameEn, description: t.description, priceSatang: num(t.priceSatang), quota: num(t.quota), active: t.active,
       sortOrder: num(t.sortOrder), validDays: t.validDays === null ? null : num(t.validDays), maxEntries: num(t.maxEntries), soldAllSessions: num(t.soldAllSessions),
+      validityPreview: previewOf(t.validDays === null ? null : num(t.validDays)),
     })),
     k11,
     k2Minutes: k2,
+    openDatedEnabled: openDatedOf(settings), // K1.2 a3 r1 (MAJOR-1) ▸ ค่าสวิตช์ OQ261 ของหน่วย (ชื่อเดียวกับ loadTicketListVM) ◂
     perms,
     panel,
   };
@@ -375,7 +388,7 @@ export async function loadTicketEventVM(ctx: TicketScreenCtx, input: unknown, op
 /** แผงรอบ (≤ 3 คำสั่ง): typeRows + leftForCounter · groupRows (ไม่มีแถว ⇒ i1c 4 กลุ่มคำสั่งเดียว) · cancelledAt (เฉพาะรอบยกเลิก) */
 async function loadPanel(
   db: Db, g: G, gate: TicketUnitGate,
-  ev: { saleMode: string },
+  _ev: { saleMode: string }, // a3 r1: ไม่ใช้แล้ว (editTimeReason ไม่แยกโหมด) · คงลายเซ็น
   s: SessRow,
   types: readonly { id: string; active: boolean; quota: number }[],
   k11: Record<string, number | null>,
@@ -398,7 +411,8 @@ async function loadPanel(
   const active = new Set(types.filter((t) => t.active).map((t) => t.id));
   const used = num(s.sold) + num(s.held) + num(s.reserved);
   const canSessions = gate.can("ticket.session.edit");
-  const editTimeReason = !canSessions ? REASON.noPermSession : s.status === "CANCELLED" ? REASON.cancelled : ev.saleMode === "OPEN_DATED" ? REASON.openDated : used > 0 ? REASON.hasOrders : null;
+  // K1.2 a3 r1 (MAJOR-1 · ผู้คุมอนุญาตบรรทัดนี้) ▸ ช่วง OPEN_DATED ใช้กติกาเดียวกับรอบเวลา (= updateSession: ยอด > 0 แก้ได้เฉพาะ cutoffAt) ◂
+  const editTimeReason = !canSessions ? REASON.noPermSession : s.status === "CANCELLED" ? REASON.cancelled : used > 0 ? REASON.hasOrders : null;
   const cancelReason = !canSessions ? REASON.noPermSession : s.status === "CANCELLED" ? REASON.cancelled : used > 0 ? REASON.hasOrders : null;
   let cancelledAt: string | null = null;
   if (s.status === "CANCELLED") {

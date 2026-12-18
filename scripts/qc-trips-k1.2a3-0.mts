@@ -396,7 +396,7 @@ try {
       }
     eq(bad, [], "NOT_FOUND"); eq(await snapT(), before, "ไม่เขียน");
   });
-  await st("G-3", "createEventAs ทั้งหมดหรือไม่ทำ: 3 ประเภท สำเร็จ ⇒ {eventId, typeIds×3} · อีเวนต์ + รอบเริ่มต้น 1 + แถว (type,\"*\") quota ตรง + audit ticket.event.create USER 1 แถว · ประเภทแถวที่ 2 ล้มกลางธุรกรรม (ตัวกระตุ้น) ⇒ ไม่มีอีเวนต์/รอบ/ประเภท/audit ค้าง · ผิดรูป ⇒ VALIDATION · OPEN_DATED ⇒ MODE_OPEN_DATED · มี types แต่ไม่มี ticket.type.create ⇒ FORBIDDEN", async () => {
+  await st("G-3", "createEventAs ทั้งหมดหรือไม่ทำ: 3 ประเภท สำเร็จ ⇒ {eventId, typeIds×3} · อีเวนต์ + รอบเริ่มต้น 1 + แถว (type,\"*\") quota ตรง + audit ticket.event.create USER 1 แถว · ประเภทแถวที่ 2 ล้มกลางธุรกรรม (ตัวกระตุ้น) ⇒ ไม่มีอีเวนต์/รอบ/ประเภท/audit ค้าง · ผิดรูป ⇒ VALIDATION · OPEN_DATED (สวิตช์ปิด · ORACLE-EDIT a3) ⇒ FORBIDDEN OPEN_DATED_NOT_ENABLED · มี types แต่ไม่มี ticket.type.create ⇒ FORBIDDEN", async () => {
     needSetup(); needA3(); const t0 = new Date(); const nm = `G3-${hex(3)}`;
     const types = [{ name: "ผู้ใหญ่", priceSatang: 30000, quota: 40 }, { name: "เด็ก", priceSatang: 15000, quota: 20, sortOrder: 2 }, { name: "ผู้สูงอายุ", priceSatang: 10000, quota: 5 }];
     const base = { unitId: uA, name: nm, venue: "ลาน", saleMode: "SESSION", startAt: addMin(START, 2 * 1440).toISOString(), endAt: addMin(START, 2 * 1440 + 120).toISOString() };
@@ -413,7 +413,9 @@ try {
     let r2: Rec = {}; try { r2 = await a3("createEventAs", as("evct"), { ...base, name: nm2, types: [types[0], { name: "QC_FAIL_TYPE_G3", priceSatang: 100, quota: 1 }, types[2]] }); } finally { await drop(); }
     ok(r2.ok !== true, `ต้องไม่สำเร็จ ${fmt(r2)}`); eq([(await q<{ n: number }>(`SELECT count(*)::int n FROM "TicketEvent" WHERE "tenantId" = $1 AND name = $2`, [tA, nm2]))[0].n, await snapT() === before], [0, true], "ไม่มีอะไรค้าง");
     const b2 = await snapT();
-    vr(await a3("createEventAs", as("evct"), { ...base, saleMode: "OPEN_DATED" }), "MODE_OPEN_DATED", "OPEN_DATED");
+    // ORACLE-EDIT (ผู้เขียนข้อสอบ 19 ธ.ค. 2569 · K1.2 a3 SN-2 · มติผู้คุม OC-1..13): เดิมตรึง VALIDATION MODE_OPEN_DATED "จน a3-1" (ใบ §8.2.1) — a3-1 ลงแล้ว
+    //   หน่วย uA ไม่ได้เปิดสวิตช์ ticket.sell.openDatedEnabled (ค่าเริ่ม false) ⇒ FORBIDDEN reason OPEN_DATED_NOT_ENABLED · ปฏิเสธไม่เขียน (snapT ท้ายข้อ) · เส้นสวิตช์เปิดอยู่ใน qc-trips-k1.2a3 O-3
+    { const od = await a3("createEventAs", as("evct"), { ...base, saleMode: "OPEN_DATED" }); ok(od.ok === false && od.code === "FORBIDDEN" && (od.reason ?? asRec(od.details)?.reason) === "OPEN_DATED_NOT_ENABLED", `OPEN_DATED (สวิตช์ปิด): ต้อง FORBIDDEN OPEN_DATED_NOT_ENABLED ได้ ${fmt(od)}`); }
     codeR(await a3("createEventAs", as("evct"), { ...base, types: [{ name: "x", priceSatang: -1, quota: 1 }] }), "VALIDATION", "ราคาติดลบ");
     codeR(await a3("createEventAs", as("evct"), { ...base, foo: 1 }), "VALIDATION", "คีย์เกิน");
     const fb = await a3("createEventAs", as("evc"), { ...base, types }); ok(fb.ok === false && fb.code === "FORBIDDEN" && asRec(fb.details)?.action === "ticket.type.create", `ไม่มี type.create ${fmt(fb)}`);
@@ -488,7 +490,7 @@ try {
     if ((await sell("op", sellIn(uPos, e3, 1))).ok !== true) bad.push("ก่อน cutoff ต้องขายได้");
     eq(bad, [], "CUTOFF");
   });
-  await st("G-10", "ตัวห่อสำเร็จ = แกน: updateEventAs (ชื่อ/เวลา = updateEvent · audit ticket.event.update · SESSION_HAS_ORDERS / SESSION_DUPLICATE / NOT_FOUND เป็นรหัส) · archiveEventAs (archivedAt + audit ticket.event.archive) · addTicketTypeAs (= addTicketType: ประเภท + แถว (type,\"*\") ทุกรอบ + audit ticket.type.create) · checkInAs (รูปผล = checkIn ทุกไบต์ ยกเว้นข้อมูลตั๋ว) · cancelOrderAs {wasPaid:false, saleVoided:false}", async () => {
+  await st("G-10", "ตัวห่อสำเร็จ = แกน: updateEventAs (ชื่อ/เวลา = updateEvent · audit ticket.event.update · SESSION_HAS_ORDERS / SESSION_DUPLICATE / NOT_FOUND เป็นรหัส) · archiveEventAs (archivedAt + audit ticket.event.archive) · addTicketTypeAs (= addTicketType: ประเภท + แถว (type,\"*\") ทุกรอบ + audit ticket.type.create) · checkInAs (รูปผล = checkIn ทุกไบต์ ยกเว้นข้อมูลตั๋ว · ล้มมี admission D10 · ORACLE-EDIT a3) · cancelOrderAs {wasPaid:false, saleVoided:false}", async () => {
     needSetup(); needA3(); const t0 = new Date();
     const e1 = await fx(uA, "G10a"); const r1 = await a3("updateEventAs", as("evc"), { unitId: uA, eventId: e1.id, name: "G10 ใหม่", startAt: addMin(START, 45).toISOString(), endAt: addMin(START, 165).toISOString() }); ok(r1.ok === true, fmt(r1));
     eq([(await q<{ n: string; s: Date }>(`SELECT name n, "startAt" s FROM "TicketEvent" WHERE id = $1`, [e1.id]))[0].n, (await sess(e1.s)).startsAt.toISOString()], ["G10 ใหม่", addMin(START, 45).toISOString()], "updateEventAs ซิงก์");
@@ -509,7 +511,10 @@ try {
     // checkInAs = checkIn
     const g = await gfx(uA, "G10e"); const d2 = await order(ctxA, g.ev.id, [[g.ev.types[0], 1]], { markPaid: true }); const code2 = (await q<{ code: string }>(`SELECT code FROM "TicketAdmission" WHERE "orderId" = $1`, [d2.orderId]))[0].code;
     const ca = await a3("checkInAs", as("ci"), { unitId: uA, code: g.code }); const cb = await svc("checkIn", ctxA, code2);
-    eq([Object.keys(ca), ca.ok], [Object.keys(cb), true], "รูปผลเช็กอิน"); const again = await a3("checkInAs", as("ci"), { unitId: uA, code: g.code }); const againB = await svc("checkIn", ctxA, code2); eq([again.ok, again.code, Object.keys(again)], [againB.ok, againB.code, Object.keys(againB)], "เช็กอินซ้ำ");
+    eq([Object.keys(ca), ca.ok], [Object.keys(cb), true], "รูปผลเช็กอิน"); const again = await a3("checkInAs", as("ci"), { unitId: uA, code: g.code }); const againB = await svc("checkIn", ctxA, code2); // ORACLE-EDIT (ผู้เขียนข้อสอบ 19 ธ.ค. 2569 · K1.2 a3-2 D10 · ใบ §8.2.5 · a3 SN-9): ผลล้มของ checkInAs ที่มีตั๋ว = คีย์ของ checkIn + admission {validFrom validTo entries maxEntries firstCheckedInAt}
+    //   (เดิมตรึงคีย์ = checkIn ทุกตัว "จน a3-2") · รหัส/ข้อความ = checkIn ทุกไบต์
+    eq([again.ok, again.code, /^ตั๋วนี้เช็คอินไปแล้ว/.test(String(again.reason)), Object.keys(again)], [againB.ok, againB.code, /^ตั๋วนี้เช็คอินไปแล้ว/.test(String(againB.reason)), [...Object.keys(againB), "admission"]], "เช็กอินซ้ำ");
+    eq(Object.keys(asRec(again.admission) ?? {}).sort(), ["entries", "firstCheckedInAt", "maxEntries", "validFrom", "validTo"], "เช็กอินซ้ำ admission (D10)");
     const cx = await a3("cancelOrderAs", as("cn"), { unitId: uA, orderId: g.pending }); eq([cx.ok, cx.wasPaid, cx.saleVoided, (await ord(g.pending)).status], [true, false, false, "CANCELLED"], "cancelOrderAs");
     eq(await balance(g.ev.id), [], "สมดุล");
   });

@@ -41,9 +41,14 @@ import {
   CapacityAbort,
   applySaleTx,
   cancelOrderInTx,
+  OPEN_DATED_KEY,
+  SALE_MODE_OPEN_DATED,
+  effectiveCutoffOf,
   eventSaleStateTx,
   eventSellableBySellable,
   isLockTimeoutError,
+  openDatedOf,
+  windowLastDayOf,
   groupOfHoldChannel,
   holdLinesOf,
   lockForSaleTx,
@@ -66,6 +71,7 @@ import {
   type TypeRow,
 } from "./quota";
 import { insertAdmissionsTx, nextTicketCodeInTx } from "./numbering";
+import { validityOf } from "./validity"; // K1.2 a3-1 ▸ สูตรวันที่เดียว ◂
 import { K5_KEY, K7_KEY, TICKET_SNAPSHOT_KIND, buildTicketSnapshot, cancelComputed, taxKindOf, type SnapshotLine } from "./snapshot";
 
 // ═══════════════════════ ผลพลาด ═══════════════════════
@@ -106,6 +112,7 @@ const REASON_TH: Record<string, string> = {
   ONE_LINE_ONLY: "ถือที่ได้ครั้งละหนึ่งรอบ",
   EVENT_CLOSED: "อีเวนต์นี้ปิดการขายแล้ว",
   EVENT_NOT_PUBLISHED: "อีเวนต์นี้ยังไม่เปิดขาย",
+  OPEN_DATED_NOT_ENABLED: "ร้านยังไม่เปิดขายตั๋วไม่ระบุวัน", // K1.2 a3-1 ⚖️ OQ261
 };
 const RETRYABLE: ReadonlySet<SellErrorCode> = new Set<SellErrorCode>(["RATE_LIMITED", "BUSY"]);
 type Fail = { ok: false; code: SellErrorCode; messageTh: string; retryable: boolean; details?: Record<string, unknown> };
@@ -177,14 +184,14 @@ const hashOf = (v: unknown) => createHash("sha256").update(JSON.stringify(canoni
 const addMin = (d: Date, m: number) => new Date(d.getTime() + m * 60_000);
 
 // ═══════════════════════ หน่วย · อีเวนต์ · รอบ ═══════════════════════
-type EventRow = { id: string; name: string; nameEn: string | null; venue: string | null; coverImageUrl: string | null; status: string; archivedAt: Date | null; startAt: Date };
+type EventRow = { id: string; name: string; nameEn: string | null; venue: string | null; coverImageUrl: string | null; status: string; archivedAt: Date | null; startAt: Date; saleMode: string };
 async function unitIsTicket(g: Gate): Promise<boolean> {
   const rows = await raw(g).$queryRaw<{ type: string }[]>`SELECT "type"::text AS "type" FROM "BusinessUnit" WHERE "id" = ${g.unitId} AND "tenantId" = ${g.tenantId}`;
   return rows[0]?.type === "TICKET";
 }
 async function readEvent(g: Gate, eventId: string): Promise<EventRow | null> {
   const rows = await raw(g).$queryRaw<EventRow[]>`
-    SELECT "id", "name", "nameEn", "venue", "coverImageUrl", "status"::text AS "status", "archivedAt", "startAt"
+    SELECT "id", "name", "nameEn", "venue", "coverImageUrl", "status"::text AS "status", "archivedAt", "startAt", "saleMode"
       FROM "TicketEvent" WHERE "id" = ${eventId} AND "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId}`;
   return rows[0] ?? null;
 }
@@ -201,19 +208,22 @@ async function visibleEvent(c: C, eventId: string): Promise<EventRow | null> {
 const K1 = "ticket.sell.holdMinutes";
 const K2 = "ticket.sell.cutoffMinutes";
 const X4 = "ticket.sell.orderPrefix";
-type Policy = { holdMinutes: number; cutoffMinutes: number; refund: string; vatMode: string; prefix: string };
+type Policy = { holdMinutes: number; cutoffMinutes: number; refund: string; vatMode: string; prefix: string; openDated: boolean };
+/** ค่าตั้งของบรรทัด (คำสั่งชุดเดียว · K1.2 a3-1: สวิตช์ OQ261 ขอร่วมในชุดเดิม ไม่เพิ่ม SQL · อ่านก่อนขอ 1a) */
 async function policyOf(g: Gate, eventId: string, sessionId: string, at: Date): Promise<Policy> {
-  const r = await resolveSettings({ tenantId: g.tenantId }, [K1, K2, K5_KEY, K7_KEY, X4], { unitId: g.unitId, productId: eventId, departureId: sessionId }, at);
+  const r = await resolveSettings({ tenantId: g.tenantId }, [K1, K2, K5_KEY, K7_KEY, X4, OPEN_DATED_KEY], { unitId: g.unitId, productId: eventId, departureId: sessionId }, at);
   const num = (k: string, d: number) => (typeof r[k]?.value === "number" ? (r[k].value as number) : d);
   const str = (k: string, d: string) => (typeof r[k]?.value === "string" ? (r[k].value as string) : d);
-  return { holdMinutes: num(K1, 10), cutoffMinutes: num(K2, 0), refund: str(K5_KEY, "NO_REFUND"), vatMode: str(K7_KEY, "STANDARD"), prefix: str(X4, "TK") };
+  return { holdMinutes: num(K1, 10), cutoffMinutes: num(K2, 0), refund: str(K5_KEY, "NO_REFUND"), vatMode: str(K7_KEY, "STANDARD"), prefix: str(X4, "TK"), openDated: openDatedOf(r) };
 }
-/** เวลาปิดขายของรอบ: cutoffAt ที่ร้านตั้ง หรือ startsAt − K2 */
-const cutoffOf = (s: Pick<SessionRow, "startsAt" | "cutoffAt">, pol: Policy) => s.cutoffAt ?? addMin(s.startsAt, -pol.cutoffMinutes);
-function slotStatus(s: SessionRow, pol: Policy, now: Date): string {
+/** เวลาปิดขายของรอบ (ตัวช่วยกลาง q.effectiveCutoffOf): SESSION = cutoffAt ?? startsAt − K2 · OPEN_DATED = cutoffAt ?? endsAt */
+const cutoffOf = (s: Pick<SessionRow, "startsAt" | "endsAt" | "cutoffAt">, pol: Policy, saleMode: string) => effectiveCutoffOf(s, saleMode, pol.cutoffMinutes);
+function slotStatus(s: SessionRow, pol: Policy, now: Date, saleMode: string): string {
   if (s.status !== "OPEN") return s.status;
-  return cutoffOf(s, pol).getTime() <= now.getTime() ? "CUTOFF" : "OPEN";
+  return cutoffOf(s, pol, saleMode).getTime() <= now.getTime() ? "CUTOFF" : "OPEN";
 }
+/** วันไทย YYYY-MM-DD ของเวลา (งวดเลขออเดอร์ OPEN_DATED = เดือนที่ขาย · CC §K) */
+const thaiYmdOf = (d: Date) => new Date(d.getTime() + 7 * 3_600_000).toISOString().slice(0, 10);
 
 // ═══════════════════════ quote ═══════════════════════
 const PAX = z.object({ paxTypeId: ID, qty: z.number().int().min(1).max(100) }).strict();
@@ -266,6 +276,8 @@ async function buildQuote(c: C, rawReq: unknown): Promise<Built | Fail> {
       if (!t.active) return fail("VALIDATION", { reason: "TYPE_INACTIVE", line: i });
     }
     const pol = await policyOf(c.g, event.id, session.id, c.now);
+    // K1.2 a3-1 ⚖️ OQ261: สวิตช์ปิด ⇒ ไม่เสนอราคา/ถือ/ยืนยันบนอีเวนต์ OPEN_DATED (OC-10 · ค่าตั้งมาในชุดเดิม ไม่เพิ่ม SQL บนเส้น SESSION)
+    if (event.saleMode === SALE_MODE_OPEN_DATED && !pol.openDated) return fail("FORBIDDEN", { reason: "OPEN_DATED_NOT_ENABLED", line: i });
     const activeTypes = (await typesOfEventTx(raw(c.g), c.g, event.id)).filter((t) => t.active);
     const rows = await quotaRowsOfSessionsTx(raw(c.g), c.g, [session.id]);
     const { publicLeft } = await sessionLeftTx(raw(c.g), c.g, session, rows, activeTypes, quotaChannelOf(c.channel)); // K1.2 a1: ที่ว่างตามกลุ่ม = ที่ตัดจริง
@@ -305,7 +317,7 @@ async function buildQuote(c: C, rawReq: unknown): Promise<Built | Fail> {
         priceSource: "RETAIL",
       })),
       available: { publicLeft: l.publicLeft },
-      cutoffAt: cutoffOf(l.session, l.pol).toISOString(),
+      cutoffAt: cutoffOf(l.session, l.pol, l.event.saleMode).toISOString(),
     })),
     totals: { gross: money(gross), discount: money(0), passThrough: money(0), payable: money(gross) },
     cancelLadder: [], // NO_REFUND = [] · LADDER ยังไม่รองรับ ⇒ [] + คำเตือน (มติ 2.6)
@@ -342,11 +354,11 @@ function dupOrConflict(h: HoldRowLite, requestHash: string): SellResult<Hold> {
 const isUniqueViolation = (e: unknown) => !!e && typeof e === "object" && ((e as { code?: unknown }).code === "P2002" || /23505|Unique constraint/i.test(String((e as { message?: unknown }).message ?? "")));
 
 /** ตรวจสถานะรอบ/อีเวนต์/ปิดขาย/ประเภท หลังได้ล็อก (D.0 ข้อ 3 · K1.2 a1 §5.2: สถานะอีเวนต์อ่านซ้ำด้วย SELECT ธรรมดาหลัง 1a) */
-function assertSellable(locked: LockedSale, pl: PricedLine, now: Date, blocked: "EVENT_CLOSED" | "EVENT_NOT_PUBLISHED" | null): void {
+function assertSellable(locked: LockedSale, pl: PricedLine, now: Date, blocked: "EVENT_CLOSED" | "EVENT_NOT_PUBLISHED" | null, saleMode: string): void {
   // K1.2 a2: เหตุระดับอีเวนต์มาก่อน (ENDED/CANCELLED ปิดรอบตาม ⇒ ยังรายงาน EVENT_CLOSED · ไม่ PUBLISHED/เก็บถาวร ⇒ EVENT_NOT_PUBLISHED)
   if (blocked) throw new CapacityAbort("SLOT_CLOSED", "SESSION", null, { reason: blocked });
   if (locked.session.status !== "OPEN") throw new CapacityAbort("SLOT_CLOSED", "SESSION");
-  if (cutoffOf(locked.session, pl.pol).getTime() <= now.getTime()) throw new CapacityAbort("CUTOFF_PASSED", "SESSION");
+  if (cutoffOf(locked.session, pl.pol, saleMode).getTime() <= now.getTime()) throw new CapacityAbort("CUTOFF_PASSED", "SESSION");
   for (const it of pl.items) {
     const t = locked.types.get(it.ticketTypeId);
     if (!t || !t.active) throw new CapacityAbort("VALIDATION", "COPY", it.ticketTypeId, { reason: "TYPE_INACTIVE" });
@@ -402,7 +414,8 @@ async function hold(ctx: unknown, req: HoldRequest): Promise<SellResult<Hold>> {
       const group = quotaChannelOf(c.channel);
       const locked = await lockForSaleTx(tx, c.g, pl.session.id, pl.items.map((i) => i.ticketTypeId), group);
       if (!locked) throw new CapacityAbort("NOT_FOUND", "SESSION");
-      assertSellable(locked, pl, c.now, eventSellableBySellable(await eventSaleStateTx(tx, c.g, locked.session.eventId)));
+      const st = await eventSaleStateTx(tx, c.g, locked.session.eventId);
+      assertSellable(locked, pl, c.now, eventSellableBySellable(st), st?.saleMode ?? pl.event.saleMode);
       const lr = await applySaleTx(tx, c.g, locked, saleLinesOf(pl), group, "HOLD");
       await insertHoldTx(tx, c, { id, sessionId: locked.session.id, basketId: null, lines: lr, requestHash, key, expiresAt });
     });
@@ -489,8 +502,10 @@ async function confirm(ctx: unknown, req: ConfirmRequest): Promise<SellResult<Bo
       // 1a → อ่านอีเวนต์ซ้ำ (SELECT ธรรมดา) → 1b (กลุ่มของ hold · ล็อกอย่างเดียว · ที่อยู่ใน held แล้ว) → 2a CAS hold → 2c เลข → 2b ออเดอร์ + ตั๋ว
       const [s] = await lockSessionsTx(tx, c.g, [h.sessionId]);
       if (!s) throw new CapacityAbort("HOLD_NOT_FOUND", "SESSION");
-      const blocked = eventSellableBySellable(await eventSaleStateTx(tx, c.g, s.eventId)); // K1.2 a2 (หนี้ a1 ก · เหตุระดับอีเวนต์มาก่อน)
+      const st = await eventSaleStateTx(tx, c.g, s.eventId);
+      const blocked = eventSellableBySellable(st); // K1.2 a2 (หนี้ a1 ก · เหตุระดับอีเวนต์มาก่อน)
       if (blocked) throw new CapacityAbort("SLOT_CLOSED", "SESSION", null, { reason: blocked });
+      const openDated = st?.saleMode === SALE_MODE_OPEN_DATED;
       if (s.status !== "OPEN") throw new CapacityAbort("SLOT_CLOSED", "SESSION");
       await lockQuotaRowsTx(tx, c.g, s.id, lines.map((l) => l.ticketTypeId), [groupOfHoldChannel(h.channel)]);
       const iso = c.now.toISOString();
@@ -499,7 +514,16 @@ async function confirm(ctx: unknown, req: ConfirmRequest): Promise<SellResult<Bo
          WHERE "id" = ${h.id} AND "tenantId" = ${c.g.tenantId} AND "unitId" = ${c.g.unitId} AND "status" = 'ACTIVE' AND "orderId" IS NULL AND "expiresAt" > ${iso}::timestamp
         RETURNING "id"`;
       if (!cas.length) throw new CapacityAbort("HOLD_EXPIRED", "HOLD");
-      const no = await nextTicketCodeInTx(tx, { tenantId: c.g.tenantId, prefix: pl.pol.prefix, localDate: s.localDate });
+      // K1.2 a3-1 ▸ OPEN_DATED: ตั๋วได้ช่วงใช้ได้จาก validityOf (ctx.now · OC-4) · ขายหลังช่วงจบ ⇒ CUTOFF_PASSED · งวดเลข = เดือนไทยที่ขาย (CC §K) ◂
+      const extraOf = new Map<string, { validFrom: Date; validTo: Date; maxEntries: number }>();
+      if (openDated) {
+        for (const t of pl.types) {
+          const v = validityOf({ now: c.now, startsAt: s.startsAt, endsAt: s.endsAt, validDays: t.validDays });
+          if (!v) throw new CapacityAbort("CUTOFF_PASSED", "SESSION");
+          extraOf.set(t.id, { validFrom: v.validFrom, validTo: v.validTo, maxEntries: t.maxEntries });
+        }
+      }
+      const no = await nextTicketCodeInTx(tx, { tenantId: c.g.tenantId, prefix: pl.pol.prefix, localDate: openDated ? thaiYmdOf(c.now) : s.localDate });
       await tx.ticketOrder.create({
         data: {
           id: orderId,
@@ -524,7 +548,7 @@ async function confirm(ctx: unknown, req: ConfirmRequest): Promise<SellResult<Bo
       await insertAdmissionsTx(
         tx,
         { tenantId: c.g.tenantId, unitId: c.g.unitId, eventId: pl.event.id, orderId, sessionId: s.id },
-        pl.items.flatMap((it) => Array.from({ length: it.qty }, () => ({ ticketTypeId: it.ticketTypeId, priceSatang: it.unitSatang }))),
+        pl.items.flatMap((it) => Array.from({ length: it.qty }, () => ({ ticketTypeId: it.ticketTypeId, priceSatang: it.unitSatang, ...(extraOf.get(it.ticketTypeId) ?? {}) }))),
       );
       return no;
     });
@@ -609,13 +633,15 @@ async function sessionsView(c: C, eventId: string, from: string, to: string): Pr
   const event = await visibleEvent(c, eventId);
   if (!event) return null;
   const types = (await typesOfEventTx(raw(c.g), c.g, event.id)).filter((t) => t.active);
-  const all = (await sessionsOfEventTx(raw(c.g), c.g, event.id)).filter((s) => s.localDate >= from && s.localDate <= to);
+  // K1.2 a3-1 ▸ OPEN_DATED: ช่วงที่ [localDate(startsAt), วันสุดท้าย] ทับ [from, to] · SESSION เดิม (localDate อยู่ในช่วง) ◂
+  const od = event.saleMode === SALE_MODE_OPEN_DATED;
+  const all = (await sessionsOfEventTx(raw(c.g), c.g, event.id)).filter((s) => (od ? s.localDate <= to && windowLastDayOf(s) >= from : s.localDate >= from && s.localDate <= to));
   const rows = await quotaRowsOfSessionsTx(raw(c.g), c.g, all.map((s) => s.id));
   const sessions: ViewSession[] = [];
   for (const s of all) {
     const pol = await policyOf(c.g, event.id, s.id, c.now);
     const v = await sessionLeftTx(raw(c.g), c.g, s, rows, types, quotaChannelOf(c.channel));
-    sessions.push({ slotId: s.id, startsAt: s.startsAt.toISOString(), localDate: s.localDate, status: slotStatus(s, pol, c.now), publicLeft: v.publicLeft, left: v.left });
+    sessions.push({ slotId: s.id, startsAt: s.startsAt.toISOString(), localDate: s.localDate, status: slotStatus(s, pol, c.now, event.saleMode), publicLeft: v.publicLeft, left: v.left });
   }
   return { event, types, sessions };
 }
@@ -703,17 +729,22 @@ async function reserveInTx(txIn: unknown, ctx: unknown, rows: CapacityRowRef[], 
     return okv(reservation);
   }
   if (!n) return fail("VALIDATION", { fields: ["qtyPublic"] });
-  const [head] = await raw(c.g).$queryRaw<{ eventId: string }[]>`SELECT "eventId" FROM "TicketSession" WHERE "id" = ${sessionId} AND "tenantId" = ${c.g.tenantId} AND "unitId" = ${c.g.unitId}`;
+  // K1.2 a3-1 ▸ saleMode มาในคำสั่งเดิม (JOIN) · สวิตช์มากับ policyOf ชุดเดิม — ทั้งคู่ก่อนขอล็อกชั้นแรก (ลำดับล็อกเดิม · ไม่มีชั้นใหม่ · มติผู้คุม 19 ธ.ค. ต่อ OC-10) ◂
+  const [head] = await raw(c.g).$queryRaw<{ eventId: string; saleMode: string }[]>`
+    SELECT s."eventId", e."saleMode" FROM "TicketSession" s JOIN "TicketEvent" e ON e."id" = s."eventId" AND e."tenantId" = s."tenantId"
+     WHERE s."id" = ${sessionId} AND s."tenantId" = ${c.g.tenantId} AND s."unitId" = ${c.g.unitId}`;
   if (!head) return fail("NOT_FOUND");
   const pol = await policyOf(c.g, head.eventId, sessionId, c.now);
+  if (head.saleMode === SALE_MODE_OPEN_DATED && !pol.openDated) return fail("FORBIDDEN", { reason: "OPEN_DATED_NOT_ENABLED" });
   const group = quotaChannelOf(c.channel);
   const locked = await lockForSaleTx(tx, c.g, sessionId, typeIds, group);
   if (!locked) return fail("NOT_FOUND");
   if (r1b.some((r) => !locked.rows.some((x) => x.id === r.id))) return fail("VALIDATION", { fields: ["rows"] });
-  const blocked = eventSellableBySellable(await eventSaleStateTx(tx, c.g, locked.session.eventId)); // K1.2 a1 §5.2 · a2 (ไม่เผยแพร่ · เหตุระดับอีเวนต์มาก่อน)
+  const st = await eventSaleStateTx(tx, c.g, locked.session.eventId);
+  const blocked = eventSellableBySellable(st); // K1.2 a1 §5.2 · a2 (ไม่เผยแพร่ · เหตุระดับอีเวนต์มาก่อน)
   if (blocked) return fail("SLOT_CLOSED", { reason: blocked });
   if (locked.session.status !== "OPEN") return fail("SLOT_CLOSED");
-  if (cutoffOf(locked.session, pol).getTime() <= c.now.getTime()) return fail("CUTOFF_PASSED");
+  if (cutoffOf(locked.session, pol, st?.saleMode ?? head.saleMode).getTime() <= c.now.getTime()) return fail("CUTOFF_PASSED");
   for (const t of typeIds) {
     const ty = locked.types.get(t);
     if (!ty || ty.eventId !== locked.session.eventId || !ty.active) return fail("VALIDATION", { reason: "TYPE_INACTIVE" });

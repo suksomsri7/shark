@@ -144,6 +144,9 @@ try {
     (SELECT md5(coalesce(string_agg(id || sold || held || quota, ',' ORDER BY id), '')) FROM "TicketChannelQuota" WHERE "tenantId" = $1) b, (SELECT md5(coalesce(string_agg(id || sold || quota, ',' ORDER BY id), '')) FROM "TicketType" WHERE "tenantId" = $1) c,
     (SELECT count(*) FROM "AuditLog" WHERE "tenantId" = $1) d, (SELECT count(*) FROM "TicketOrder" WHERE "tenantId" = $1) e`, [tA]));
   const A30 = typeof (FAC.mod?.sellAtCounterAs ?? SVC.mod?.sellAtCounterAs) === "function"; // K1.2 a3-0 สร้างแล้ว (ORACLE-EDIT มีเงื่อนไข V-2 V-4)
+  // ORACLE-EDIT (ผู้เขียนข้อสอบ 19 ธ.ค. 2569 · K1.2 a3-1 SN-7 · ใบ §8.2.6 "แตะได้ sc … lastDay/validityPreview" · มีเงื่อนไข): เมื่อมีคีย์สวิตช์ OQ261 แล้ว (a3-1)
+  //   รอบมีคีย์ lastDay และประเภทมีคีย์ validityPreview เพิ่ม (V-2 V-5) · ค่าตรวจใน qc-trips-k1.2a3 O-11
+  const A31 = !!(SET.mod?.getDef as ((k: string) => unknown) | undefined)?.("ticket.sell.openDatedEnabled");
   const needR = () => { ok(!setupErr, setupErr); R("loadTicketEventVM"); };
 
   // ═══════════════ ฟิกซ์เจอร์หลัก ═══════════════
@@ -192,7 +195,7 @@ try {
   await st("V-2", "รอบ: คีย์ครบ (SN-4) · effectiveCutoff = cutoffAt ?? startsAt − K2(60) · cutoffFromSetting · effectiveStatus CANCELLED/CLOSED/CUTOFF/OPEN (opts.now หลัง cutoff ⇒ CUTOFF) · sold/held/orderCount จริง", async () => {
     needR(); const f = fx(); const vm = await evVM(); const by = new Map(asArr(vm.sessions).map((s) => [String(s.id), s]));
     // ORACLE-EDIT (K1.2 a3-0 §8.2.1 A3-M1 · มีเงื่อนไข): เมื่อมี sellAtCounterAs แล้ว รอบมีคีย์ pendingOrders เพิ่ม
-    eq(keysOf(by.get(f.ev.s)), ["capacity", "cutoffAt", "cutoffFromSetting", "effectiveCutoff", "effectiveStatus", "endsAt", "held", "id", "left", "leftByGroup", "localDate", "orderCount", ...(A30 ? ["pendingOrders"] : []), "reserved", "sold", "startsAt", "status"], "คีย์");
+    eq(keysOf(by.get(f.ev.s)), ["capacity", "cutoffAt", "cutoffFromSetting", "effectiveCutoff", "effectiveStatus", "endsAt", "held", "id", ...(A31 ? ["lastDay"] : []), "left", "leftByGroup", "localDate", "orderCount", ...(A30 ? ["pendingOrders"] : []), "reserved", "sold", "startsAt", "status"], A31 ? "คีย์ (ORACLE-EDIT a3-1: +lastDay)" : "คีย์");
     const c = (id: string) => new Date(String(by.get(id)?.effectiveCutoff)).toISOString();
     eq([c(f.ev.s), by.get(f.ev.s)?.cutoffFromSetting, c(f.s1), by.get(f.s1)?.cutoffFromSetting], [addMin(START, -60).toISOString(), true, addMin(START, 1440 - 30).toISOString(), false], "cutoff");
     eq([f.s4, f.s5, f.ev.s].map((x) => by.get(x)?.effectiveStatus), ["CANCELLED", "CLOSED", "OPEN"], "สถานะ");
@@ -216,7 +219,7 @@ try {
   await st("V-5", "types[] (active+inactive · เรียง sortOrder · soldAllSessions) · k11 {กลุ่ม:pct|null} · k2Minutes 60 · event · canMarkPaid · perms (OWNER ทั้งหมด true · STAFF order.create ⇒ canSell เท่านั้น)", async () => {
     needR(); const f = fx(); const vm = await evVM();
     eq(asArr(vm.types).map((t) => [t.id, t.active, t.soldAllSessions]), [[f.ev.types[0], true, 3], [f.ev.types[1], true, 1], [f.inactive, false, 0]], "types");
-    eq(keysOf(asArr(vm.types)[0]), ["active", "description", "id", "maxEntries", "name", "nameEn", "priceSatang", "quota", "soldAllSessions", "sortOrder", "validDays"], "คีย์ type");
+    eq(keysOf(asArr(vm.types)[0]), ["active", "description", "id", "maxEntries", "name", "nameEn", "priceSatang", "quota", "soldAllSessions", "sortOrder", "validDays", ...(A31 ? ["validityPreview"] : [])], A31 ? "คีย์ type (ORACLE-EDIT a3-1: +validityPreview)" : "คีย์ type");
     eq([vm.k11, vm.k2Minutes, vm.canMarkPaid], [{ WEB: 25, COUNTER: null, AGENT_PORTAL: 10, OTA: null }, 60, true], "k11/k2");
     const pk = ["canCancel", "canCheckin", "canCreate", "canMarkPaid", "canQuota", "canSell", "canSessions", "canSettings", "canSettingsMoney", "canTypes"].filter((k) => k !== "canCancel");
     eq(keysOf(vm.perms), pk, "คีย์ perms"); ok(pk.every((k) => asRec(vm.perms)?.[k] === true), `OWNER ${fmt(vm.perms)}`);

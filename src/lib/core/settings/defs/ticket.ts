@@ -82,11 +82,11 @@ const QUOTA_PCT_SCHEMA = z.object({ WEB: PCT_OR_NULL, COUNTER: PCT_OR_NULL, AGEN
 const QUOTA_PCT_NONE = { WEB: null, COUNTER: null, AGENT_PORTAL: null, OTA: null };
 const MSG_SCHEMA = z.object({ confirmation: BOOL, reminder: BOOL, sessionCancelled: BOOL }).strict();
 /** X4: อักษรนำเลขออเดอร์ — ห้ามชนชุดอื่นของ CC §K (TR LB ST CR · มติ 2.13) */
-const RESERVED_PREFIXES = new Set(["TR", "LB", "ST", "CR"]);
+const RESERVED_PREFIXES = new Set(["TR", "LB", "ST", "CR", "TO"]); // K1.2 a3-1 ▸ "TO" = เลขออเดอร์เส้นเดิม TO-YYMMDD-NNNN ◂
 const PREFIX_SCHEMA = z
   .string()
   .regex(/^[A-Z]{1,4}$/, { message: "ใช้ตัวอักษรภาษาอังกฤษพิมพ์ใหญ่ 1–4 ตัว" })
-  .refine((v) => !RESERVED_PREFIXES.has(v), { message: "อักษรนี้ใช้กับเลขเอกสารชนิดอื่นแล้ว (TR LB ST CR)" });
+  .refine((v) => !RESERVED_PREFIXES.has(v), { message: "อักษรนี้ใช้กับเลขเอกสารชนิดอื่นแล้ว (TR LB ST CR TO)" });
 
 const TH_TABLE: Record<string, TableSpecTh> = {
   "ticket.types": {
@@ -175,6 +175,8 @@ const DEFS: SettingDef[] = [
     extra: { reviewHint: "AUTHORITY", reviewAuthorityTh: "สำนักงานคณะกรรมการคุ้มครองผู้บริโภค (สคบ.)" },
   }),
   row({ key: "ticket.sell.orderPrefix", type: "text", labelTh: "อักษรนำเลขออเดอร์ตั๋ว", helpTh: "เช่น TK → TK-6911-0318", chain: U, schema: PREFIX_SCHEMA, d: all("TK") }),
+  // K1.2 a3-1 ▸ ⚖️ OQ261 สวิตช์ขายตั๋วไม่ระบุวัน (ค่าเริ่มปิดทุกแม่แบบ) ◂
+  row({ key: "ticket.sell.openDatedEnabled", type: "bool", labelTh: "ขายตั๋วแบบไม่ระบุวัน", helpTh: "ข้อกฎหมายยังไม่ยืนยัน: บัตรหมดอายุแล้วไม่คืนเงิน และนับวันจากวันซื้อ (OQ261)", chain: U, schema: BOOL, d: all(false) }),
 ];
 
 const TEMPLATES: TemplateDef[] = [

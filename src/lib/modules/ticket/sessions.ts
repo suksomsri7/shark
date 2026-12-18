@@ -17,7 +17,9 @@ import { tenantDb } from "@/lib/core/db";
 import { resolveSettings } from "@/lib/core/settings";
 import { isGateFail, ticketUnitGate, type TicketScreenCtx } from "./gate";
 import {
+  OPEN_DATED_KEY,
   QUOTA_GROUPS,
+  SALE_MODE_OPEN_DATED,
   copyResyncTx,
   ensureStarRowsManyTx,
   ensureStarRowsTx,
@@ -27,6 +29,7 @@ import {
   lockStarRowsTx,
   lockTypesTx,
   newId,
+  openDatedOf,
   readTypesTx,
   sessionsOfEventTx,
   type Gate,
@@ -239,6 +242,27 @@ const YMD = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const HHMM = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
 const CAP = z.number().int().min(0).max(1_000_000).nullable();
 
+// ═══════════════════════ ช่วงใช้ได้ OPEN_DATED (K1.2 a3-1 · ใบ §8.2.4 · A3-M3) ═══════════════════════
+type Win = { startsAt: Date; endsAt: Date | null };
+/** [a, b) ทับกันไหม (ชนขอบไม่ทับ) · endsAt null (ข้อมูลเก่า) = จุดเดียว */
+const winOverlap = (x: Win, y: Win) => {
+  const xe = (x.endsAt ?? new Date(x.startsAt.getTime() + 1)).getTime(), ye = (y.endsAt ?? new Date(y.startsAt.getTime() + 1)).getTime();
+  return x.startsAt.getTime() < ye && y.startsAt.getTime() < xe;
+};
+/** ใต้ E: ช่วงไม่ CANCELLED ของอีเวนต์ (อ่านไม่ล็อก · ผู้สร้าง/แก้ช่วงถือ E · ensureDefaultSessionTx สร้างได้เฉพาะเมื่อไม่มีรอบ) ที่ทับช่วงใดใน wins ⇒ SESSION_OVERLAP */
+async function assertNoOverlapTx(tx: Tx, g: Gate, eventId: string, wins: readonly Win[], exceptId: string | null): Promise<void> {
+  for (let i = 0; i < wins.length; i++) for (let j = i + 1; j < wins.length; j++) {
+    if (winOverlap(wins[i], wins[j])) stop("SESSION_OVERLAP", "SESSION_OVERLAP", { sessionId: null, startsAt: iso(wins[j].startsAt), endsAt: iso(wins[j].endsAt) });
+  }
+  const live = await tx.$queryRaw<{ id: string; startsAt: Date; endsAt: Date | null }[]>`
+    SELECT "id", "startsAt", "endsAt" FROM "TicketSession"
+     WHERE "eventId" = ${eventId} AND "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId} AND "status" <> 'CANCELLED' ORDER BY "startsAt", "id"`;
+  for (const s of live) {
+    if (s.id === exceptId) continue;
+    if (wins.some((w) => winOverlap(w, s))) stop("SESSION_OVERLAP", "SESSION_OVERLAP", { sessionId: s.id, startsAt: iso(s.startsAt), endsAt: iso(s.endsAt) });
+  }
+}
+
 // ═══════════════════════ createSessions ═══════════════════════
 const CREATE = z.discriminatedUnion("mode", [
   z.object({ unitId: ID, eventId: ID, mode: z.literal("SLOTS"), slots: z.array(z.object({ startsAt: DT, endsAt: DT.nullable().optional() }).strict()).min(1).max(100_000), capacity: CAP }).strict(), // เกิน 500 ⇒ TOO_MANY {n} (รอบแก้ MINOR-11) · เพดานรูปข้อมูลกันอินพุตยักษ์เท่านั้น
@@ -293,18 +317,45 @@ export async function createSessions(ctx: TicketScreenCtx, input: unknown) {
   if (raw.length > MAX_SLOTS || slots.length > MAX_SLOTS) return { ok: false as const, code: "VALIDATION", reason: "TOO_MANY", details: { n: Math.max(raw.length, slots.length), max: MAX_SLOTS } };
   const now = Date.now();
   const past = slots.find((x) => x.startsAt.getTime() <= now);
-  if (past) return { ok: false as const, code: "VALIDATION", reason: "PAST_SLOT", details: { startsAt: past.startsAt.toISOString() } };
-  if (slots.some((x) => x.endsAt && x.endsAt.getTime() <= x.startsAt.getTime())) return { ok: false as const, code: "VALIDATION", reason: "END_BEFORE_START" };
-  // ค่าตั้งอ่านก่อนเปิดธุรกรรม (ห้ามเรียก resolveSettings ขณะถือล็อก)
-  const k11 = (await resolveSettings({ tenantId: cmd.g.tenantId }, [K11], { unitId: cmd.g.unitId, productId: inp.eventId }))[K11]?.value;
+  // K1.2 a3-1 (A3-M3) ▸ ช่องที่เริ่มแล้วแต่ยังไม่จบ = ช่วง OPEN_DATED ที่สร้างได้ — ยังไม่รู้โหมด ⇒ เลื่อนด่านอดีต/ปลายก่อนต้นไปตัดสินใต้ E (SESSION ได้ผลเดิมทุกไบต์) ·
+  //   ไม่มีช่องแบบนั้น ⇒ ด่านเดิมก่อนเปิดธุรกรรม (ช่องอดีตทั้งช่อง = PAST_SLOT ทั้งสองโหมด) ◂
+  const deferPast = slots.some((x) => x.startsAt.getTime() <= now && x.endsAt !== null && x.endsAt.getTime() > now);
+  const preCheck = () => {
+    if (past) return { ok: false as const, code: "VALIDATION", reason: "PAST_SLOT", details: { startsAt: past.startsAt.toISOString() } };
+    if (slots.some((x) => x.endsAt && x.endsAt.getTime() <= x.startsAt.getTime())) return { ok: false as const, code: "VALIDATION", reason: "END_BEFORE_START" };
+    return null;
+  };
+  if (!deferPast) {
+    const f = preCheck();
+    if (f) return f;
+  }
+  // ค่าตั้งอ่านก่อนเปิดธุรกรรม (ห้ามเรียก resolveSettings ขณะถือล็อก) · K1.2 a3-1: สวิตช์ OQ261 ขอในชุดเดียวกับ K11 (ไม่เพิ่ม SQL)
+  const sets = await resolveSettings({ tenantId: cmd.g.tenantId }, [K11, OPEN_DATED_KEY], { unitId: cmd.g.unitId, productId: inp.eventId });
+  const k11 = sets[K11]?.value;
+  const openDatedOn = openDatedOf(sets);
   const pcts = Object.entries(k11 && typeof k11 === "object" ? (k11 as Record<string, unknown>) : {}).filter(
     (e): e is [string, number] => (QUOTA_GROUPS as readonly string[]).includes(e[0]) && typeof e[1] === "number",
   );
   const g = cmd.g;
   return run(g, async (tx) => {
     const ev = await lockEvent(tx, g, inp.eventId);
-    if (eventIsClosed(ev)) stop("EVENT_CLOSED", "EVENT_CLOSED", { status: ev.archivedAt ? "ARCHIVED" : ev.status });
-    if (ev.saleMode === "OPEN_DATED") stop("VALIDATION", "MODE_OPEN_DATED");
+    if (ev.saleMode === SALE_MODE_OPEN_DATED) {
+      // K1.2 a3-1 ▸ ช่วงใช้ได้ (CC L-39): สวิตช์ปิด ⇒ FORBIDDEN · RULE ⇒ MODE_OPEN_DATED · endsAt บังคับ · อดีต = endsAt ≤ now · ห้ามทับ (ใต้ E) ◂
+      if (!openDatedOn) stop("FORBIDDEN", "OPEN_DATED_NOT_ENABLED", { reason: "OPEN_DATED_NOT_ENABLED" });
+      if (eventIsClosed(ev)) stop("EVENT_CLOSED", "EVENT_CLOSED", { status: ev.archivedAt ? "ARCHIVED" : ev.status });
+      if (inp.mode === "RULE") stop("VALIDATION", "MODE_OPEN_DATED");
+      if (slots.some((x) => x.endsAt === null)) stop("VALIDATION", "END_REQUIRED", { fields: ["slots.endsAt"] });
+      if (slots.some((x) => x.endsAt && x.endsAt.getTime() <= x.startsAt.getTime())) stop("VALIDATION", "END_BEFORE_START");
+      const ended = slots.find((x) => x.endsAt && x.endsAt.getTime() <= now);
+      if (ended) stop("VALIDATION", "PAST_SLOT", { startsAt: ended.startsAt.toISOString(), endsAt: iso(ended.endsAt) });
+      await assertNoOverlapTx(tx, g, ev.id, slots, null);
+    } else {
+      if (deferPast) {
+        const f = preCheck();
+        if (f) stop(f.code, f.reason, "details" in f ? f.details : undefined);
+      }
+      if (eventIsClosed(ev)) stop("EVENT_CLOSED", "EVENT_CLOSED", { status: ev.archivedAt ? "ARCHIVED" : ev.status });
+    }
     const ids = slots.map(() => newId("tks_"));
     const ats = slots.map((x) => x.startsAt.toISOString());
     const ens = slots.map((x) => (x.endsAt ? x.endsAt.toISOString() : null));
@@ -363,7 +414,7 @@ export async function createSessions(ctx: TicketScreenCtx, input: unknown) {
 const UPDATE = z.object({ unitId: ID, sessionId: ID, startsAt: DT.optional(), endsAt: DT.nullable().optional(), cutoffAt: DT.nullable().optional() }).strict();
 
 /**
- * แก้เวลา/เวลาปิดขายของรอบ (ticket.session.edit) — E → 1a · CANCELLED ⇒ SESSION_CANCELLED · OPEN_DATED ⇒ MODE_OPEN_DATED (จน a3) ·
+ * แก้เวลา/เวลาปิดขายของรอบ (ticket.session.edit) — E → 1a · CANCELLED ⇒ SESSION_CANCELLED · OPEN_DATED (K1.2 a3-1) ⇒ กติกาช่วงใช้ได้ (endsAt · CUTOFF_OUTSIDE_WINDOW · SESSION_OVERLAP) ·
  * เปลี่ยนเวลาเริ่ม/จบขณะยอด > 0 ⇒ SESSION_HAS_ORDERS (แก้ได้เฉพาะ cutoffAt) · ชนรอบเดิม ⇒ SESSION_DUPLICATE ·
  * รอบเริ่มต้นของอีเวนต์รอบเดียว ⇒ TicketEvent.startAt/endAt ตามในธุรกรรมเดียว (QA2-5)
  */
@@ -376,7 +427,7 @@ export async function updateSession(ctx: TicketScreenCtx, input: unknown) {
     const head = (await sessionHead(tx, g, inp.sessionId)) ?? stop("NOT_FOUND", "NOT_FOUND");
     const ev = await lockEvent(tx, g, head.eventId);
     if (eventIsClosed(ev)) stop("EVENT_CLOSED", "EVENT_CLOSED", { status: ev.archivedAt ? "ARCHIVED" : ev.status }); // K1.2 a3-0 (MINOR-11) ด่านอีเวนต์ปิด ใต้ E
-    if (ev.saleMode === "OPEN_DATED") stop("VALIDATION", "MODE_OPEN_DATED");
+    const od = ev.saleMode === SALE_MODE_OPEN_DATED; // K1.2 a3-1 ▸ ไม่อ่านสวิตช์ (QA3-5) · กติกาช่วงใช้ได้ (A3-M3) ◂
     const [s] = await lockSessionsTx(tx, g, [head.id]);
     if (!s) return stop("NOT_FOUND", "NOT_FOUND");
     if (s.status === "CANCELLED") stop("VALIDATION", "SESSION_CANCELLED");
@@ -386,9 +437,19 @@ export async function updateSession(ctx: TicketScreenCtx, input: unknown) {
     const startChanged = nextStart.getTime() !== s.startsAt.getTime();
     const endChanged = (nextEnd?.getTime() ?? null) !== (s.endsAt?.getTime() ?? null);
     if ((startChanged || endChanged) && used(s) > 0) stop("SESSION_HAS_ORDERS", "SESSION_HAS_ORDERS", counts(s)); // M-4 (เลื่อนรอบที่มีคนซื้อ = K1.4)
-    if (startChanged && nextStart.getTime() <= Date.now()) stop("VALIDATION", "PAST_SLOT", { startsAt: nextStart.toISOString() });
-    if (nextEnd && nextEnd.getTime() <= nextStart.getTime()) stop("VALIDATION", "END_BEFORE_START");
-    if (nextCut && nextCut.getTime() > nextStart.getTime()) stop("VALIDATION", "CUTOFF_AFTER_START");
+    if (od) {
+      // OPEN_DATED: endsAt ห้าม null · อดีต = endsAt ≤ now (เริ่มแล้วได้) · startsAt < cutoffAt ≤ endsAt · ห้ามทับช่วงอื่น (ใต้ E)
+      if (nextEnd === null) stop("VALIDATION", "END_REQUIRED", { fields: ["endsAt"] });
+      const end = nextEnd as Date;
+      if ((startChanged || endChanged) && end.getTime() <= Date.now()) stop("VALIDATION", "PAST_SLOT", { startsAt: nextStart.toISOString(), endsAt: end.toISOString() });
+      if (end.getTime() <= nextStart.getTime()) stop("VALIDATION", "END_BEFORE_START");
+      if (nextCut && !(nextCut.getTime() > nextStart.getTime() && nextCut.getTime() <= end.getTime())) stop("VALIDATION", "CUTOFF_OUTSIDE_WINDOW");
+      if (startChanged || endChanged) await assertNoOverlapTx(tx, g, ev.id, [{ startsAt: nextStart, endsAt: end }], s.id);
+    } else {
+      if (startChanged && nextStart.getTime() <= Date.now()) stop("VALIDATION", "PAST_SLOT", { startsAt: nextStart.toISOString() });
+      if (nextEnd && nextEnd.getTime() <= nextStart.getTime()) stop("VALIDATION", "END_BEFORE_START");
+      if (nextCut && nextCut.getTime() > nextStart.getTime()) stop("VALIDATION", "CUTOFF_AFTER_START");
+    }
     if (startChanged) {
       const dup = await tx.$queryRaw<{ id: string; startsAt: Date; status: string }[]>`
         SELECT "id", "startsAt", "status" FROM "TicketSession"

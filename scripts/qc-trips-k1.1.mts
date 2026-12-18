@@ -36,7 +36,7 @@
 //      ช่องทาง (มติ 2.4): hold/confirm/cancel EXECUTE เฉพาะ STAFF · PUBLIC ⇒ FORBIDDEN (ข้อความ/รายละเอียดมี PUBLIC_NOT_ENABLED) · AGENT/SYSTEM ⇒ FORBIDDEN
 //      PUBLIC อ่านได้ (availability/quote/sellView) เฉพาะ PUBLISHED + archivedAt NULL · อื่น ⇒ NOT_FOUND / null · confirm รับเฉพาะ pay.method PAY_NOW (อื่น ⇒ VALIDATION · มติ 2.12)
 //      TicketHold ของ STAFF: idempotencyKey = `st:<userId>:<key>` ตรงตัว · capKey `st:<userId>` (capKeyHash hex64) · K1.1 ไม่ปล่อย outbox `ticket.*` ใหม่ (มติ 2.3)
-// SN-6 ค่าตั้ง: โดเมน "ticket" 16 คีย์ (K1–K15 + X4 ticket.sell.orderPrefix) · แม่แบบ DIVE_SHOP DAY_TOUR LIVEABOARD ATTRACTION · SNAPSHOT_KEYS["ticket.order"] = K4 K5 K6 K7 K8 K9 K15
+// SN-6 ค่าตั้ง: โดเมน "ticket" 16 คีย์ (K1–K15 + X4 ticket.sell.orderPrefix) — ORACLE-EDIT K1.2a3 (ใบ §8.2.6): +ticket.sell.openDatedEnabled (a3-1 · OQ261) ⇒ 17 คีย์ เมื่อ defs/ticket.ts มีคีย์นี้ · แม่แบบ DIVE_SHOP DAY_TOUR LIVEABOARD ATTRACTION · SNAPSHOT_KEYS["ticket.order"] = K4 K5 K6 K7 K8 K9 K15
 //      สิทธิ์ ticket.settings.edit · ticket.settings.money ใน permissions.ts
 //
 // ═══ ค่าที่ผู้เขียนข้อสอบเลือกเมื่อใบไม่ชัด (OC) ═══
@@ -124,6 +124,10 @@ const beYYMM = (ymd: string) => `${String((Number(ymd.slice(0, 4)) + 543) % 100)
 const BASE_SHA = "6a1320a9e"; // HEAD ตอนเขียนข้อสอบรอบ 0 (ใบ + มติรอบ 1)
 // ORACLE-EDIT K1.2a1 (ผู้เขียนข้อสอบ · ใบ K1.2-current §5.3 §5.4 §5.5 §7): ทรีที่มี migration ticket_k12 = โค้ด a1 ลงแล้ว ⇒ ข้อที่ "ความจริงเปลี่ยนตามเจตนา" ใช้ค่าหลัง a1 (S-10 · R2-4 · R2-9 · R2-12) · ข้ออื่นต้องเขียวเหมือนเดิม
 const K12_A1 = existsSync(join(ROOT, "prisma/migrations/20270212000000_ticket_k12/migration.sql"));
+// ORACLE-EDIT K1.2a3 (ผู้เขียนข้อสอบ 19 ธ.ค. 2569 · ใบ K1.2-current §8.2.6 "ORACLE-EDIT ที่คาด" E-1 R2-13): a3-1 เพิ่มคีย์สวิตช์ OQ261 ในทะเบียน ticket (16 ⇒ 17) ·
+//   ข้อที่วนตาม K (ชนิด/chain/ความไว ฯลฯ) ไม่เปลี่ยน · คีย์ใหม่ตรวจนิยามเต็มใน qc-trips-k1.2a3 R-1
+const K12_A3_OD = "ticket.sell.openDatedEnabled";
+const K12_A3 = /["']ticket\.sell\.openDatedEnabled["']/.test(existsSync(join(ROOT, "src/lib/core/settings/defs/ticket.ts")) ? readFileSync(join(ROOT, "src/lib/core/settings/defs/ticket.ts"), "utf8") : "");
 
 // ═══════════════ สเปก ═══════════════
 const MIG_RE = /^(\d{14})_ticket_v2$/;
@@ -1633,8 +1637,8 @@ try {
   const defs = (): Rec[] => { const l = asArr(S("listDefs")("ticket")); if (!l.length) nb("ยังไม่ลงทะเบียนโดเมน ticket"); return l; };
   const def = (k: keyof typeof K): Rec => { const d = defs().find((x) => x.key === K[k]); if (!d) throw new AssertFail(`ไม่มี ${K[k]}`); return d; };
   const dv = (k: keyof typeof K, tpl: string): unknown => { const d = asRec(def(k).defaults) ?? {}; return Object.prototype.hasOwnProperty.call(d, tpl) ? d[tpl] : d._fallback; };
-  await st("E-1", "listDefs(\"ticket\") = 16 คีย์พอดี (K1–K15 + X4) · domain ticket · unitTypes [\"TICKET\"] ทุกคีย์ · defs/ticket.ts import ใน settings/index.ts", () => {
-    eq(defs().map((d) => d.key).sort(), Object.values(K).sort(), "คีย์");
+  await st("E-1", "listDefs(\"ticket\") = 16 คีย์พอดี (K1–K15 + X4 · ORACLE-EDIT K1.2a3: +openDatedEnabled = 17) · domain ticket · unitTypes [\"TICKET\"] ทุกคีย์ · defs/ticket.ts import ใน settings/index.ts", () => {
+    eq(defs().map((d) => d.key).sort(), [...Object.values(K), ...(K12_A3 ? [K12_A3_OD] : [])].sort(), K12_A3 ? "คีย์ (ORACLE-EDIT K1.2a3: 17 คีย์ +openDatedEnabled)" : "คีย์");
     eq(defs().filter((d) => d.domain !== "ticket" || !isDeepStrictEqual(d.unitTypes, ["TICKET"])).map((d) => d.key), [], "domain/unitTypes");
     ok(/import\s+["']\.\/defs\/ticket["']/.test(read("src/lib/core/settings/index.ts")), "index.ts ไม่ import defs/ticket");
   });
@@ -1942,7 +1946,7 @@ try {
     const blk = /module:\s*"ticket"[\s\S]*?actions:\s*\{([\s\S]*?)\}/.exec(read("src/lib/core/permissions.ts"))?.[1] ?? "";
     eq([...blk.matchAll(/"(ticket\.[\w.]+)"\s*:/g)].map((m) => m[1]).sort(), ["ticket.checkin.scan", "ticket.event.archive", "ticket.event.create", "ticket.event.setStatus", "ticket.order.cancel", "ticket.order.create", "ticket.order.markPaid", ...(K12_A1 ? ["ticket.quota.edit"] : []), ...(K12_A1 ? ["ticket.session.edit"] : []), "ticket.settings.edit", "ticket.settings.money", "ticket.type.create", "ticket.type.delete"], K12_A1 ? "สิทธิ์ (ORACLE-EDIT K1.2a1 เปลี่ยนตามเจตนา · ใบ §5.5 +2)" : "สิทธิ์");
   });
-  await st("R2-13", "ค่าตั้ง 16 คีย์อ่านได้ทุกชั้นตาม chain: ตั้งค่าที่ชั้นทั่วไป→เจาะจง (UNIT · PRODUCT · AGENT_TIER · AGENT · ค่าต่างจากค่าสืบทุกชั้น) ⇒ resolveSetting คืน source = ชั้นนั้น · scopeId ตรง · ค่าตรง (K12 ค่าเดียว ข้าม)", async () => {
+  await st("R2-13", "ค่าตั้ง 16 คีย์ (ORACLE-EDIT K1.2a3: 17 เมื่อมีสวิตช์ OQ261)อ่านได้ทุกชั้นตาม chain: ตั้งค่าที่ชั้นทั่วไป→เจาะจง (UNIT · PRODUCT · AGENT_TIER · AGENT · ค่าต่างจากค่าสืบทุกชั้น) ⇒ resolveSetting คืน source = ชั้นนั้น · scopeId ตรง · ค่าตรง (K12 ค่าเดียว ข้าม)", async () => {
     await needR2(); defs();
     const uE = rid("uE"); await insertRow("BusinessUnit", { id: uE, tenantId: tA, type: "TICKET", name: "หน่วยค่าตั้ง", slug: `${SLUG}set-${STAMP}`, settings: "{}", updatedAt: new Date() });
     const ev = await mkEvent({ tenantId: tA, unitId: uE }, "R213");
@@ -1959,6 +1963,7 @@ try {
       [K.K5]: ["LADDER", "NO_REFUND"], [K.K6]: [50], [K.K7]: ["EXEMPT_81_1", "STANDARD"], [K.K8]: ["FULL_ONLY"], [K.K9]: ["FULL_PRICE", "COMMISSION_ONLY"],
       [K.K10]: [{ minQty: 20, validityDays: 30 }, { minQty: 30, validityDays: 60 }, { minQty: 40, validityDays: 120 }], [K.K11]: [k11(50), k11(40)],
       [K.K13]: [{ confirmation: false, reminder: true, sessionCancelled: false }], [K.K14]: [100], [K.K15]: [true], [K.X4]: ["TT"],
+      [K12_A3_OD]: [true], // ORACLE-EDIT K1.2a3: สวิตช์ OQ261 (bool · chain UNIT · ค่าเริ่ม false ⇒ true ต่างจากค่าสืบ)
     }; // K12 มีค่าเดียว (FIRST_WINS_WARN_LATER) ⇒ ตั้งค่าที่ต่างจากค่าสืบไม่ได้ — ข้าม (ระบบไม่เก็บแถวที่เท่าค่าสืบ · settings/service.ts:1096)
     for (const d of defs()) for (const [i, sc] of (d.chain as string[]).entries()) {
       if (d.key === K.K12) continue;

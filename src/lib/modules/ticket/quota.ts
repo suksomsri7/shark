@@ -16,6 +16,8 @@ import { randomUUID } from "node:crypto";
 import { Prisma } from "@prisma/client";
 import { logOps } from "@/lib/core/ops";
 import type { SellChannel, SellErrorCode } from "@/lib/core/sellable";
+import { resolveSettings } from "@/lib/core/settings"; // K1.2 a3-1 ▸ สวิตช์ OQ261 (อ่านก่อนขอ 1a เสมอ · ไม่ใช่ฟังก์ชัน *Tx) ◂
+import { validityOf } from "./validity";
 
 export type Tx = Prisma.TransactionClient;
 export type Gate = { tenantId: string; unitId: string };
@@ -144,9 +146,13 @@ export async function lockSessionsTx(tx: Tx, g: Gate, ids: readonly string[]): P
  * ขอก่อน 1a เสมอ (setEventStatus · updateEvent(เวลา) · addTicketType) · เส้นขาย/ยกเลิก/ตัวกวาดไม่ขอ E · คืน false = ไม่พบในร้าน/หน่วยนี้
  */
 export async function lockEventTx(tx: Tx, g: Gate, eventId: string): Promise<boolean> {
-  const rows = await tx.$queryRaw<{ id: string }[]>`
-    SELECT "id" FROM "TicketEvent" WHERE "id" = ${eventId} AND "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId} FOR NO KEY UPDATE`;
-  return rows.length > 0;
+  return (await lockEventModeTx(tx, g, eventId)) !== null;
+}
+/** ชั้น E เดียวกัน (คำสั่งเดิม · คอลัมน์ saleMode เพิ่ม · K1.2 a3 r1) · ไม่พบ ⇒ null */
+export async function lockEventModeTx(tx: Tx, g: Gate, eventId: string): Promise<{ saleMode: string } | null> {
+  const rows = await tx.$queryRaw<{ id: string; saleMode: string }[]>`
+    SELECT "id", "saleMode" FROM "TicketEvent" WHERE "id" = ${eventId} AND "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId} FOR NO KEY UPDATE`;
+  return rows[0] ? { saleMode: rows[0].saleMode } : null;
 }
 /** สถานะอีเวนต์ — SELECT ธรรมดา (ไม่มี FOR …) ใช้อ่านซ้ำหลังได้ 1a ในเส้นขาย (ถ้าล็อก = ขอ E หลังชั้นสูงกว่า ⇒ deadlock) · ไม่พบ ⇒ null */
 export async function eventStatusTx(tx: Tx, g: Gate, eventId: string): Promise<string | null> {
@@ -156,11 +162,35 @@ export async function eventStatusTx(tx: Tx, g: Gate, eventId: string): Promise<s
 }
 /** อีเวนต์ปิดการขาย (ยกเลิก/จบ ⇒ ทุกรอบปิด โดยไม่ต้องเปลี่ยนสถานะรอบ) */
 export const eventClosed = (status: string | null) => status === "ENDED" || status === "CANCELLED";
-/** สถานะ + เก็บถาวรของอีเวนต์ — SELECT ธรรมดา (ใช้หลังได้ 1a ในเส้น sellable · K1.2 a2) */
-export async function eventSaleStateTx(tx: Tx, g: Gate, eventId: string): Promise<{ status: string; archivedAt: Date | null } | null> {
-  const rows = await tx.$queryRaw<{ status: string; archivedAt: Date | null }[]>`
-    SELECT "status"::text AS "status", "archivedAt" FROM "TicketEvent" WHERE "id" = ${eventId} AND "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId}`;
+/** สถานะ + เก็บถาวร (+ saleMode · K1.2 a3-1) ของอีเวนต์ — SELECT ธรรมดา (ใช้หลังได้ 1a ในเส้น sellable · K1.2 a2) · คำสั่งเดียวเดิม */
+export async function eventSaleStateTx(tx: Tx, g: Gate, eventId: string): Promise<{ status: string; archivedAt: Date | null; saleMode: string } | null> {
+  const rows = await tx.$queryRaw<{ status: string; archivedAt: Date | null; saleMode: string }[]>`
+    SELECT "status"::text AS "status", "archivedAt", "saleMode" FROM "TicketEvent" WHERE "id" = ${eventId} AND "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId}`;
   return rows[0] ?? null;
+}
+
+// ═══════════════════════ โหมด OPEN_DATED (K1.2 a3-1 · ใบ §8.2.4) ═══════════════════════
+export const SALE_MODE_OPEN_DATED = "OPEN_DATED";
+/** ⚖️ OQ261 สวิตช์ขายตั๋วไม่ระบุวัน (ชั้น UNIT · ค่าเริ่ม false ทุกแม่แบบ) */
+export const OPEN_DATED_KEY = "ticket.sell.openDatedEnabled";
+/** ค่าสวิตช์จากผลของ resolveSettings ที่ขอคีย์นี้ร่วมกับคีย์อื่น (ไม่เพิ่มคำสั่ง SQL) · ไม่ใช่ true = ปิด */
+export const openDatedOf = (resolved: Record<string, { value: unknown } | undefined>): boolean => resolved[OPEN_DATED_KEY]?.value === true;
+/** อ่านสวิตช์ของหน่วย (เฉพาะเมื่อรู้แล้วว่าอีเวนต์เป็น OPEN_DATED · ห้ามเรียกขณะถือล็อกชั้นใด) */
+export async function openDatedEnabledOf(g: Gate): Promise<boolean> {
+  return openDatedOf(await resolveSettings({ tenantId: g.tenantId }, [OPEN_DATED_KEY], { unitId: g.unitId }));
+}
+/**
+ * ตัวช่วยกลางของเวลาปิดขาย (ที่เดียว · si cutoffOf/slotStatus · sc · แกน createOrder/ตัวห่อ):
+ *   SESSION = cutoffAt ?? startsAt − K2 (เดิม) · OPEN_DATED = cutoffAt ?? endsAt (ไม่ใช้ K2 · A3-M3)
+ */
+export function effectiveCutoffOf(s: { startsAt: Date; endsAt: Date | null; cutoffAt: Date | null }, saleMode: string | null | undefined, k2Minutes: number): Date {
+  if (saleMode === SALE_MODE_OPEN_DATED) return s.cutoffAt ?? s.endsAt ?? s.startsAt;
+  return s.cutoffAt ?? new Date(s.startsAt.getTime() - k2Minutes * 60_000);
+}
+/** วันสุดท้าย (YYYY-MM-DD ไทย) ของช่วง [startsAt, endsAt) — สูตรเดียวกับ validityOf (L) · endsAt null ⇒ วันของ startsAt */
+export function windowLastDayOf(s: { startsAt: Date; endsAt: Date | null }): string {
+  const v = validityOf({ now: s.startsAt, startsAt: s.startsAt, endsAt: s.endsAt, validDays: null });
+  return v ? v.lastDay : new Date(Math.floor((s.startsAt.getTime() + 7 * 3_600_000) / 86_400_000) * 86_400_000).toISOString().slice(0, 10);
 }
 /**
  * เส้น sellable ขายได้บนอีเวนต์นี้ไหม (K1.2 a2 · มติรอบ 4 QA2-1): ENDED/CANCELLED ⇒ "EVENT_CLOSED" · ไม่ PUBLISHED หรือเก็บถาวร ⇒ "EVENT_NOT_PUBLISHED" · ได้ ⇒ null
@@ -306,8 +336,11 @@ export async function i1CountsTx(tx: Tx, g: Gate, sessionId: string, typeId: str
 }
 
 // ═══════════════════════ ประเภท (ชั้น 1b′ · สำเนา) ═══════════════════════
-export type TypeRow = { id: string; eventId: string; name: string; nameEn: string | null; description: string | null; priceSatang: number; quota: number; sold: number; active: boolean; sortOrder: number };
-const TYPE_COLS = Prisma.raw(`"id", "eventId", "name", "nameEn", "description", "priceSatang", "quota", "sold", "active", "sortOrder"`);
+export type TypeRow = {
+  id: string; eventId: string; name: string; nameEn: string | null; description: string | null; priceSatang: number; quota: number; sold: number; active: boolean; sortOrder: number;
+  validDays: number | null; maxEntries: number; // K1.2 a3-1 ▸ ตั๋วไม่ระบุวัน (คำสั่งเดิม · เพิ่มคอลัมน์) ◂
+};
+const TYPE_COLS = Prisma.raw(`"id", "eventId", "name", "nameEn", "description", "priceSatang", "quota", "sold", "active", "sortOrder", "validDays", "maxEntries"`);
 
 /** ชั้น 1b′: ล็อกประเภท (เรียง id) — ต้องถือ 1a แล้ว */
 export async function lockTypesTx(tx: Tx, g: Gate, typeIds: readonly string[]): Promise<Map<string, TypeRow>> {
