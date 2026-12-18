@@ -2,10 +2,12 @@
 // oracle ของผู้เขียนข้อสอบรอบ 0 — ผู้สร้างห้ามแก้ไฟล์นี้ (แย้ง = wo-notes · ผู้คุมตัดสิน · ORACLE-EDIT เฉพาะผู้คุม/ผู้เขียนข้อสอบ)
 // สัญญา: ledger/trips-briefs/K1.2-current.md §1 (ข้อบังคับข้อสอบการแข่ง) · §5.5 · §8.1.1 · §8.2.4 · §8.2.5 · §8.2.6 · §8.4.5 (QA3-3 QA3-5 QA3-8) · มติผู้คุมรอบ 6–7 (รอบ 7 ชนะ)
 //        reviews/K1.2-brief-review.md "รอบ a3 + b1" (A3-M3 · MINOR 3 4 5 7 · คำตอบ 4 5)
+// ตรวจซ้ำข้อสอบ 19 ธ.ค. 2569 (หลังผู้สร้างส่ง @ff890db59): ORACLE-EDIT R-2 (รหัสแทนข้อความ) · M-2 (เทียบเฉพาะอีเวนต์ตัวเอง + ตัวควบคุมบวกตัวกวาด) · O-1 (OC-10 quote = FORBIDDEN) ·
+//   เพิ่ม C-10 (PAID ใน WHERE ด้วยการแข่งจริง) · C-11 (entries < maxEntries ใน WHERE) · O-2 hold quoteId จริง · O-12 รหัส SOLD_OUT — ตัวกลายพันธุ์ 30 ตัวมีข้อแดงตรงเรื่องทุกตัว
 //
 // ═══ สัญญาที่ข้อสอบอ่าน (SN) — ผู้สร้างสร้างตามนี้ ═══
 // SN-1 ค่าตั้ง `ticket.sell.openDatedEnabled` (core/settings getDef): type "bool" · chain ["UNIT"] · ค่าเริ่ม false ทุกแม่แบบ (defaults ทุกค่า === false) · group "sell" ⇒ editPermission "ticket.settings.money" · sensitivity "MONEY"
-//      helpTh มี "OQ261" · ทะเบียน ticket = 17 คีย์ (listDefs("ticket")) · RESERVED_PREFIXES มี "TO" ⇒ setSettings ticket.sell.orderPrefix "TO" ไม่สำเร็จ (ข้อความมี "TO")
+//      helpTh มี "OQ261" · ทะเบียน ticket = 17 คีย์ (listDefs("ticket")) · RESERVED_PREFIXES มี "TO" ⇒ setSettings ticket.sell.orderPrefix "TO" ไม่สำเร็จ (INVALID_VALUE · อ่านกลับไม่ใช่ TO — ORACLE-EDIT 19 ธ.ค.: ข้อความของ setSettings คงที่ ไม่มี "TO")
 // SN-2 สวิตช์อ่านชั้น UNIT (resolveSettings refs {unitId}) ก่อนขอ 1a · ปิด ⇒
 //      ตัวห่อ/คำสั่ง: {ok:false, code:"FORBIDDEN", reason:"OPEN_DATED_NOT_ENABLED"} (หรือ details.reason) — createEventAs{saleMode:OPEN_DATED} · createSessions บนอีเวนต์ OPEN_DATED · createOrderAs · sellAtCounterAs
 //      sellable hold/confirm/reserveInTx: {ok:false, code:"FORBIDDEN", details:{reason:"OPEN_DATED_NOT_ENABLED"}} · createOrder เดิม: {ok:false, reason:"ร้านยังไม่เปิดขายตั๋วไม่ระบุวัน"} (สองคีย์ทุกไบต์)
@@ -42,7 +44,7 @@
 // OC-7 ใบไม่มี audit/outbox ของเช็กอิน ⇒ ข้อสอบตรึง "ไม่มีแถว AuditLog/OutboxEvent ใหม่จากเช็กอิน" · ร่องรอย = checkedInBy/checkedInAt ครั้งแรก [อื่น: บังคับ audit ticket.admission.checkIn ต่อครั้ง — ขยายขอบเขต]
 // OC-8 ส่ง maxEntries:1 / validDays:null บนอีเวนต์ SESSION (= ค่าเริ่ม) — ใบไม่ชัด ⇒ ไม่ทดสอบ · ข้อสอบส่งเฉพาะค่า ≠ ค่าเริ่ม ⇒ MODE_SESSION
 // OC-9 validityPreview ต่อประเภทเมื่ออีเวนต์มีหลายช่วง — ใบไม่ชัดว่าเทียบช่วงไหน ⇒ ทดสอบเฉพาะอีเวนต์ช่วงเดียว
-// OC-10 sellable quote ไม่ถูกด่านสวิตช์ (อ่านอย่างเดียว) — ถ้าผู้สร้างกั้น quote ด้วย FORBIDDEN ก็ยอม (ข้อ O-1 ยอมทั้งสองแบบ) · hold/confirm/reserveInTx ต้อง FORBIDDEN
+// OC-10 (มติผู้คุม 19 ธ.ค. · ORACLE-EDIT) sellable quote ตอนสวิตช์ปิด = FORBIDDEN details.reason OPEN_DATED_NOT_ENABLED (ตรึง · ไม่รับ "ผ่าน" อีก) · hold/confirm/reserveInTx ต้อง FORBIDDEN ด้วยตัวเอง
 // OC-11 "คืนเงิน" ในรอบนี้ = ยกเลิกออเดอร์ PAID ด้วย cancelOrderAs (wasPaid) — จำนวนเงินคืนเป็นของ K6 ไม่ทดสอบ · "หมดอายุไม่คืนเงิน" = หลัง validTo ไม่มีอะไรเปลี่ยนเอง (ออเดอร์ PAID · ยอดเท่าเดิม · ไม่มี outbox/บิล void) แม้รันตัวกวาด
 // OC-12 จังหวะผู้รอ: ตัวกระตุ้นฝั่งข้อสอบ (AFTER UPDATE/INSERT เฉพาะแถวฟิกซ์เจอร์) เรียก pg_advisory_xact_lock(คีย์ของข้อสอบ) ที่ตัวขวางถือ ⇒ A ค้าง "หลังได้ล็อก" · B ต้องเห็น wait_event_type='Lock' ที่ถูก A ขวาง
 //      ลำดับ commit ที่สอง = A ล้มหลังได้ล็อก (ตัวกระตุ้นใช้ sequence ชั่วคราวให้ล้มเฉพาะครั้งแรก) · ไม่ใช้การหน่วงเวลาตัดสิน
@@ -326,6 +328,18 @@ try {
       (SELECT count(*) FROM "OutboxEvent" WHERE "tenantId" = $1) ob,
       (SELECT count(*) FROM "AuditLog" WHERE "tenantId" = $1) au,
       (SELECT md5(coalesce(string_agg(series || period || seq, ',' ORDER BY series, period), '')) FROM "SellCounter" WHERE "tenantId" = $1) sc`, [tenantId]));
+  /** ภาพรวมเฉพาะอีเวนต์เดียว (ORACLE-EDIT 19 ธ.ค. · M-2): อีเวนต์/ประเภท/รอบ/แถว/ออเดอร์/ตั๋ว/hold ของอีเวนต์ + บิล/outbox/audit ที่อ้างออเดอร์หรืออีเวนต์นี้ — ไม่ขึ้นกับข้ออื่นในร้าน */
+  const snapE = async (eventId: string) => JSON.stringify(await q(`WITH o AS (SELECT id FROM "TicketOrder" WHERE "eventId" = $1), s AS (SELECT id FROM "TicketSession" WHERE "eventId" = $1) SELECT
+      (SELECT md5(coalesce(string_agg(id || status || name || "saleMode" || coalesce("archivedAt"::text, '-'), ',' ORDER BY id), '')) FROM "TicketEvent" WHERE id = $1) ev,
+      (SELECT md5(coalesce(string_agg(id || quota || sold || active || "priceSatang", ',' ORDER BY id), '')) FROM "TicketType" WHERE "eventId" = $1) ty,
+      (SELECT md5(coalesce(string_agg(id || status || sold || held || coalesce("endsAt"::text, '-') || coalesce("cutoffAt"::text, '-'), ',' ORDER BY id), '')) FROM "TicketSession" WHERE "eventId" = $1) se,
+      (SELECT md5(coalesce(string_agg(id || channel || quota || sold || held, ',' ORDER BY id), '')) FROM "TicketChannelQuota" WHERE "sessionId" IN (SELECT id FROM s)) qu,
+      (SELECT md5(coalesce(string_agg(id || status || "totalSatang" || coalesce("paidAt"::text, '-'), ',' ORDER BY id), '')) FROM "TicketOrder" WHERE "eventId" = $1) od,
+      (SELECT md5(coalesce(string_agg(id || status || entries || "maxEntries" || coalesce("validTo"::text, '-') || coalesce("checkedInBy", '-'), ',' ORDER BY id), '')) FROM "TicketAdmission" WHERE "eventId" = $1) ad,
+      (SELECT md5(coalesce(string_agg(id || status, ',' ORDER BY id), '')) FROM "TicketHold" WHERE "sessionId" IN (SELECT id FROM s)) ho,
+      (SELECT count(*) FROM "PosSale" WHERE "idempotencyKey" IN (SELECT 'ticket-sale-' || id FROM o)) ps,
+      (SELECT count(*) FROM "OutboxEvent" WHERE EXISTS (SELECT 1 FROM o WHERE "OutboxEvent"."idempotencyKey" LIKE '%' || o.id || '%' OR "OutboxEvent".payload::text LIKE '%' || o.id || '%')) ob,
+      (SELECT count(*) FROM "AuditLog" WHERE "targetId" = $1 OR "targetId" IN (SELECT id FROM o) OR EXISTS (SELECT 1 FROM o WHERE "AuditLog".after::text LIKE '%' || o.id || '%')) au`, [eventId]));
   /** ตัวกระตุ้นชั่วคราวฝั่งข้อสอบ (OC-12) · คืนตัวลบ */
   const trig = async (tag: string, table: string, timing: string, when: string, body: string) => {
     const fn = `_qc_k12a3_f${tag}_${STAMP}`, tg = `_qc_k12a3_t${tag}_${STAMP}`;
@@ -400,10 +414,19 @@ try {
     const r1 = await w("sedit", { "ticket.settings.edit": true }); ok(r1.ok !== true && /NO_PERMISSION/.test(fmt(r1)), `settings.edit ต้องไม่ผ่าน ${fmt(r1)}`);
     const r2 = await w("smoney", { "ticket.settings.money": true }); ok(r2.ok === true, `settings.money ${fmt(r2)}`); await setSw(uOD2, false);
   });
-  await st("R-2", "SN-1: RESERVED_PREFIXES มี \"TO\" — ตั้ง ticket.sell.orderPrefix = TO ไม่สำเร็จ (ข้อความมี TO) · TK ยังได้", async () => {
+  await st("R-2", "SN-1: RESERVED_PREFIXES มี \"TO\" — ตั้ง ticket.sell.orderPrefix = TO ⇒ VALIDATION issues[0] {key, code INVALID_VALUE} · ค่าที่อ่านกลับไม่ใช่ TO (ไม่มีแถวค่าตั้ง) · รูปเดียวกันแต่ไม่สงวน (TQ) ตั้งได้ · TK ยังได้ (อ่านกลับ TK)", async () => {
+    // ORACLE-EDIT (ผู้เขียนข้อสอบ 19 ธ.ค. 2569 · ตรวจซ้ำ a3): เดิมหา "TO" ในข้อความปฏิเสธ — แต่ setSettings คืน messageTh คงที่ของ INVALID_VALUE
+    //   ("ค่าของ «…» อยู่นอกช่วงที่รับได้ …" · core/settings/service.ts:729–730 · ไม่ส่งข้อความ refine ออก) และไฟล์นั้นต้องห้ามในใบ a3 ⇒ ตรวจรหัส + ตั้งไม่ได้จริง (อ่านค่ากลับ)
+    //   + ตัวควบคุมบวก TQ (รูป [A-Z]{1,4} เดียวกัน ไม่สงวน) ⇒ ที่ถูกปฏิเสธเพราะ refine "TO" จริง ไม่ใช่เพราะรูปแบบ
     needSetup(); needA31();
-    const w = (v: string) => call(SET.mod?.setSettings as AnyFn, { role: "OWNER", unitAccess: ["*"], permissions: {}, userId: U.oa }, { tenantId: tA }, [{ key: "ticket.sell.orderPrefix", scope: "UNIT", scopeId: uOD2, value: v }], { ackLegalWarn: true });
-    const r = await w("TO"); ok(r.ok !== true && /TO/.test(fmt(r)), `TO ต้องถูกปฏิเสธ ${fmt(r)}`); ok((await w("TK")).ok === true, "TK");
+    const K = "ticket.sell.orderPrefix";
+    const w = (v: string) => call(SET.mod?.setSettings as AnyFn, { role: "OWNER", unitAccess: ["*"], permissions: {}, userId: U.oa }, { tenantId: tA }, [{ key: K, scope: "UNIT", scopeId: uOD2, value: v }], { ackLegalWarn: true });
+    const back = async () => { const r = asRec(await (SET.mod?.resolveSetting as AnyFn)({ tenantId: tA }, K, { unitId: uOD2 })) ?? {}; return [r.value, r.source]; };
+    const d0 = await back(); ok(d0[0] !== "TO", `ค่าเริ่มต้องไม่ใช่ TO ${fmt(d0)}`);
+    const r = await w("TO"); const is0 = asArr(r.issues)[0] ?? {};
+    eq([r.ok, r.code, is0.key, is0.code], [false, "VALIDATION", K, "INVALID_VALUE"], "TO ถูกปฏิเสธ"); eq(await back(), d0, "TO ตั้งไม่ได้จริง (อ่านกลับ = ค่าเดิม)");
+    ok((await w("TQ")).ok === true, "TQ (ตัวควบคุมบวก)"); eq((await back())[0], "TQ", "อ่านกลับ TQ");
+    ok((await w("TK")).ok === true, "TK"); eq((await back())[0], "TK", "อ่านกลับ TK");
   });
   await st("R-3", "ตรึง: loadTicketListVM.openDatedEnabled = false บนหน่วยที่ไม่ได้ตั้งสวิตช์ (ค่าเริ่ม · a2v V-8)", async () => {
     needSetup(); await fx(uA, "R3"); const vm = await svc("loadTicketListVM", as(), { unitId: uA }); ok(vm.ok === true, fmt(vm)); eq(vm.openDatedEnabled, false, "ค่าเริ่ม");
@@ -419,19 +442,25 @@ try {
     eq(await order(C(uA), ev.id, [[ev.types[0], 1]]), { ok: false, reason: OD_TH }, "createOrder เดิม");
     fbd(await orderAs("oa", uA, ev.id, [[ev.types[0], 1]]), "createOrderAs"); fbd(await sell("oa", uA, ev, 1), "sellAtCounterAs");
     const L = [line(uA, ev.id, ev.s, [[ev.types[0], 1]])]; const h = await holdOf(sctx(uA), L);
-    const qf = h.qq.ok === false && h.qq.code === "FORBIDDEN" && asRec(h.qq.details)?.reason === "OPEN_DATED_NOT_ENABLED"; // OC-10
-    ok(qf || (h.h.ok === false && h.h.code === "FORBIDDEN" && asRec(h.h.details)?.reason === "OPEN_DATED_NOT_ENABLED"), `hold ${fmt([h.qq, h.h])}`);
+    // ORACLE-EDIT (ผู้เขียนข้อสอบ 19 ธ.ค. 2569 · มติผู้คุม OC-10): quote ตอนสวิตช์ปิด = FORBIDDEN (ทำได้โดยไม่เพิ่ม SQL) ⇒ ตรึง · เดิมยอม quote ผ่านแล้วตรวจ hold แทน
+    //   hold ตรวจแยก (ส่ง quote.lines ตรง · quoteId ว่าง) — ต้อง FORBIDDEN ด้วยตัวเอง ไม่พึ่งว่า quote ล้ม
+    const fd = (r: Rec) => r.ok === false && r.code === "FORBIDDEN" && asRec(r.details)?.reason === "OPEN_DATED_NOT_ENABLED";
+    ok(fd(h.qq), `quote (OC-10) ${fmt(h.qq)}`);
+    const h2 = await sm("hold", sctx(uA), { quote: { lines: L }, quoteId: h.quoteId || "qcq_k12a3_x", idempotencyKey: ikey() }); ok(fd(h2), `hold ${fmt(h2)}`);
     const rows = asArr(await (sellable().capacityRowsOf as AnyFn).call(sellable(), sctx(uA), L[0])); const db = asRec((DBI.mod?.tenantDb as AnyFn)(C(uA))) ?? {}; let rv: Rec = {};
     try { await (db.$transaction as AnyFn).call(db, async (tx: unknown) => { rv = asRec(await (sellable().reserveInTx as AnyFn).call(sellable(), tx, sctx(uA), rows, { op: "HOLD", qtyPublic: 1, qtyAllot: 0, pax: [{ paxTypeId: ev.types[0], qty: 1 }] })) ?? {}; if (rv.ok === true) throw new Error("QC_ROLLBACK"); }, { timeout: 30_000 }); } catch (e) { if (!/QC_ROLLBACK/.test(errMsg(e))) rv = { ok: "THROW", e: errMsg(e) }; }
     ok(rv.ok === false && rv.code === "FORBIDDEN" && asRec(rv.details)?.reason === "OPEN_DATED_NOT_ENABLED", `reserveInTx ${fmt(rv)}`);
     eq(await snapT(), before, "ไม่เขียน"); eq(await balance(ev.id), [], "สมดุล");
   });
-  await st("O-2", "QA3-5: เปิดสวิตช์ ขาย + ถือ (hold) แล้วปิดสวิตช์ ⇒ confirm hold เดิม FORBIDDEN (hold ยัง ACTIVE ไม่มีออเดอร์) · ขายใหม่/สร้างช่วงใหม่ FORBIDDEN · ตั๋วที่ขายแล้วเช็กอินได้ (checkInAs) · แก้ชื่อ/ปิดอีเวนต์ยังได้ · สมดุล", async () => {
+  await st("O-2", "QA3-5: เปิดสวิตช์ ขาย + ถือ (hold) แล้วปิดสวิตช์ ⇒ confirm hold เดิม FORBIDDEN (hold ยัง ACTIVE ไม่มีออเดอร์) · hold ใหม่ด้วย quoteId จริง FORBIDDEN · ขายใหม่/สร้างช่วงใหม่ FORBIDDEN · ตั๋วที่ขายแล้วเช็กอินได้ (checkInAs) · แก้ชื่อ/ปิดอีเวนต์ยังได้ · สมดุล", async () => {
     needSetup(); needA31(); await setSw(uOD2, true); const ev = await mkOD(uOD2, "O2", [WR], [{ name: "O2", quota: 9 }]);
     const t = await paidTicket(uOD2, ev); const L = [line(uOD2, ev.id, ev.s, [[ev.types[0], 1]])]; const h = await holdOf(sctx(uOD2, new Date()), L); ok(h.h.ok === true, `hold ${fmt(h.h)}`);
     await setSw(uOD2, false); const n0 = await ordersOf(ev.id);
     const c = await confirmOf(sctx(uOD2, new Date()), h.holdId, h.quoteId); ok(c.ok === false && c.code === "FORBIDDEN" && asRec(c.details)?.reason === "OPEN_DATED_NOT_ENABLED", `confirm ${fmt(c)}`);
     eq([(await q<{ s: string }>(`SELECT status s FROM "TicketHold" WHERE id = $1`, [h.holdId]))[0]?.s, await ordersOf(ev.id)], ["ACTIVE", n0], "hold คง/ไม่มีออเดอร์");
+    // ตรวจซ้ำ 19 ธ.ค.: hold ใหม่ด้วย quoteId ที่ได้ตอนสวิตช์เปิด (ราคาเดิม) ⇒ FORBIDDEN ด้วยด่านของ hold เอง (O-1 ส่ง quoteId ปลอม — ตัวกลายพันธุ์ "hold ข้ามด่าน" ล้มที่ PRICE_CHANGED แทน)
+    const h3 = await sm("hold", sctx(uOD2, new Date()), { quote: { lines: L }, quoteId: h.quoteId, idempotencyKey: ikey() }); ok(h3.ok === false && h3.code === "FORBIDDEN" && asRec(h3.details)?.reason === "OPEN_DATED_NOT_ENABLED", `hold ใหม่ quoteId จริง ${fmt(h3)}`);
+    eq([(await sess(ev.s)).held, await ordersOf(ev.id)], [1, n0], "hold ใหม่ไม่เขียน");
     eq(await order(C(uOD2), ev.id, [[ev.types[0], 1]]), { ok: false, reason: OD_TH }, "ขายใหม่"); fbd(await sell("oa", uOD2, ev, 1), "sellAtCounterAs");
     fbd(await svc("createSessions", as(), { unitId: uOD2, eventId: ev.id, mode: "SLOTS", slots: [{ startsAt: thMid(TDAY + 300).toISOString(), endsAt: thMid(TDAY + 310).toISOString() }], capacity: null }), "สร้างช่วง");
     const r = await svc("checkInAs", as("ci"), { unitId: uOD2, code: t.a[0].code }); ok(r.ok === true, `เช็กอินตั๋วเดิม ${fmt(r)}`);
@@ -563,7 +592,7 @@ try {
     ok((await orderAs("oa", uOD, ev.id, [[ev.types[0], 2]], { sessionId: sA })).ok === true, "As 2"); await bal("2");
     codeR(await orderAs("oa", uOD, ev.id, [[ev.types[0], 1]], { sessionId: sA }), "SOLD_OUT", "ใบที่ 6"); await bal("3");
     ok((await svc("setSessionCapacity", as(), { unitId: uOD, sessionId: sB, capacity: 1 })).ok === true, "ความจุ B");
-    ok((await order(C(uOD), ev.id, [[ev.types[0], 1]], { sessionId: sB })).ok === true, "B 1"); ok((await orderAs("oa", uOD, ev.id, [[ev.types[0], 1]], { sessionId: sB })).ok === false, "B ใบที่ 2"); await bal("4");
+    ok((await order(C(uOD), ev.id, [[ev.types[0], 1]], { sessionId: sB })).ok === true, "B 1"); codeR(await orderAs("oa", uOD, ev.id, [[ev.types[0], 1]], { sessionId: sB }), "SOLD_OUT", "B ใบที่ 2 (ตรวจซ้ำ 19 ธ.ค.: เดิมรับ ok:false ทุกแบบ)"); await bal("4");
     eq([(await sess(sA)).sold, (await sess(sB)).sold], [5, 1], "ยอดแยกช่วง");
     const a = (await adms(o1.orderId))[0]; ok((await ci(uOD, a.code)).ok === true, "เช็กอิน");
     const c = await svc("cancelOrderAs", as(), { unitId: uOD, orderId: o1.orderId }); ok(c.ok === true, fmt(c)); eq((await sess(sA)).sold, 2, "คืนที่ (รวมใบที่เข้าแล้ว)"); await bal("5");
@@ -675,6 +704,29 @@ try {
     needSetup(); const ev = await fx(uA, "C9"); const t = await paidTicket(uA, ev); const n = async () => (await q<{ a: number; o: number }>(`SELECT (SELECT count(*)::int FROM "AuditLog" WHERE "tenantId" = $1) a, (SELECT count(*)::int FROM "OutboxEvent" WHERE "tenantId" = $1) o`, [tA]))[0];
     const before = await n(); ok((await svc("checkInAs", as("ci2"), { unitId: uA, code: t.a[0].code })).ok === true, "เช็กอิน"); eq([await n(), (await adm(t.a[0].id)).checkedInBy], [before, U.ci2], "ผลข้างเคียง");
   });
+  await st("C-10", "MINOR-5 แข่งจริง (เพิ่ม 19 ธ.ค. · ตรวจซ้ำ a3): เช็กอินผ่านทางอ่านก่อนแล้ว (ออเดอร์ PAID) ค้างที่ UPDATE (ผู้รอ Lock · ตัวขวางถือ SHARE บน TicketAdmission) · ระหว่างนั้นออเดอร์กลับ PENDING (commit) ⇒ ปล่อย ⇒ UNPAID entries 0 (PAID ต้องอยู่ใน WHERE ของ UPDATE) · ตัวควบคุม (ไม่เปลี่ยนออเดอร์) ⇒ สำเร็จ entries 1", async () => {
+    // C-3 ฉีดสถานะก่อนเรียก ⇒ ทางอ่านก่อน (svc ตรวจ order.status ก่อน UPDATE) ก็ตอบ UNPAID ได้ — แยกไม่ออกว่า EXISTS … PAID อยู่ใน WHERE จริง
+    //   ข้อนี้ให้ทางอ่านก่อนเห็น PAID แล้วเปลี่ยนสถานะก่อน UPDATE ได้ snapshot (READ COMMITTED: คำสั่งที่รอล็อกตารางได้ snapshot ใหม่หลังได้ล็อก)
+    needSetup(); needA32(); const got: unknown[] = [];
+    for (const variant of ["flip", "control"] as const) {
+      const ev = await fx(uA, `C10${variant}`); const t = await paidTicket(uA, ev); const a = t.a[0];
+      const b = await blocker(`LOCK TABLE "TicketAdmission" IN SHARE MODE`, []); let w: number[] = [], r: Rec = {};
+      try {
+        const p = ci(uA, a.code); w = await blockedBy(b.pid, 1, 10_000);
+        if (variant === "flip" && w.length) await pool.query(`UPDATE "TicketOrder" SET status = 'PENDING' WHERE id = $1`, [t.orderId]);
+        await b.release(); r = await withTimer(p, 30_000, `C-10 ${variant}`);
+      } finally { await b.release(); }
+      got.push([variant, w.length >= 1, r.ok === true ? "OK" : r.code, (await adm(a.id)).entries, r.ok === true ? null : r.reason]);
+    }
+    eq(got, [["flip", true, "UNPAID", 0, "ออเดอร์นี้ยังไม่ชำระเงิน"], ["control", true, "OK", 1, null]], "แข่ง PAID");
+  });
+  await st("C-11", "SN-8 entries < maxEntries อยู่ใน WHERE เอง (เพิ่ม 19 ธ.ค. · ตรวจซ้ำ a3): แถวไม่คงที่ที่ฉีด (status VALID แต่ entries = maxEntries 3) ⇒ ALREADY \"ใช้ครบ 3 ครั้งแล้ว\" · entries คง 3 · สถานะ VALID (ไม่พึ่งสถานะ CHECKED_IN อย่างเดียว)", async () => {
+    // ตัวกลายพันธุ์ "ตัด entries < maxEntries ออกจาก WHERE แต่คง status = 'VALID'" ไม่มีข้ออื่นจับ (สถานะ CHECKED_IN ตั้งพร้อม entries ครบ) — ข้อนี้ปิดช่องนั้น
+    needSetup(); needA32(); const ev = await fx(uA, "C11"); const t = await paidTicket(uA, ev); const a = t.a[0];
+    await pool.query(`UPDATE "TicketAdmission" SET "maxEntries" = 3, entries = 3, "checkedInAt" = now(), "checkedInBy" = $2 WHERE id = $1`, [a.id, U.oa]);
+    const r = await ci(uA, a.code); const x = await adm(a.id);
+    eq([r, x.entries, x.status, x.checkedInBy], [{ ok: false, reason: "ใช้ครบ 3 ครั้งแล้ว", code: "ALREADY" }, 3, "VALID", U.oa], "ไม่เกิน maxEntries");
+  });
   groupLine("C");
 
   // ═══════════════ X. ผู้รอล็อกจริง / ยิงพร้อมกัน ═══════════════
@@ -767,11 +819,17 @@ try {
     const au = await q(`SELECT 1 FROM "AuditLog" WHERE "tenantId" = $1 AND action = 'ticket.order.create' AND after->>'requestId' = $2`, [tA, rq]);
     eq([ob, au.length, (await adms(r.orderId)).every((a) => a.validTo !== null), asRec(await svcFn("eventSummary")(tA, uOD, ev.id))?.paidRevenueSatang], [1, 1, true, 70_100], "รับเงิน");
   });
-  await st("M-2", "OC-11 หมดอายุไม่คืนเงิน: ตั๋ว PAID ที่ validTo ผ่านแล้ว ⇒ เช็กอิน EXPIRED · ออเดอร์คง PAID ยอดเท่าเดิม · ไม่มี outbox/บิล/ยกเลิก · รันตัวกวาด expireHolds แล้วร้านไม่เปลี่ยน", async () => {
+  await st("M-2", "OC-11 หมดอายุไม่คืนเงิน: ตั๋ว PAID ที่ validTo ผ่านแล้ว ⇒ เช็กอิน EXPIRED · ออเดอร์คง PAID ยอดเท่าเดิม · ไม่มี outbox/บิล/audit/ยกเลิก ของอีเวนต์/ออเดอร์นี้ · รันตัวกวาด expireHolds (ตัวควบคุมบวก: hold หมดเวลาของข้อนี้ถูกกวาดจริง) แล้วอีเวนต์/ออเดอร์นี้ไม่เปลี่ยน", async () => {
+    // ORACLE-EDIT (ผู้เขียนข้อสอบ 19 ธ.ค. 2569 · ตรวจซ้ำ a3): เดิมเทียบ snapT() ทั้งร้าน A หลังเรียกตัวกวาดทั้งระบบ ⇒ แดงเมื่อรันต่อจาก O-10 (O-10 ใช้ ctx.now อดีต
+    //   ทิ้ง hold หมดเวลา + ออเดอร์ PENDING ในร้าน A · ตัวกวาดยกเลิกตามสัญญา K1.1 — ถูกต้อง) · ยืนยันแล้ว: K12_ONLY=M-2 เขียว · K12_ONLY=O-10,M-2 แดง
+    //   ⇒ เทียบเฉพาะแถวของอีเวนต์/ออเดอร์ของข้อนี้ (snapE) + ตัวควบคุมบวกว่าตัวกวาดทำงานจริงในรันนี้ (hold หมดเวลาบนอีเวนต์อื่นของข้อนี้ถูกปล่อย)
     needSetup(); needA32(); const ev = await fx(uA, "M2"); const t = await paidTicket(uA, ev, 2); await pool.query(`UPDATE "TicketAdmission" SET "validFrom" = now() - interval '5 days', "validTo" = now() - interval '1 minute' WHERE "orderId" = $1`, [t.orderId]);
-    const before = await snapT(); const r = await ci(uA, t.a[0].code); codeR(r, "EXPIRED", "เช็กอิน");
+    const pcEv = await fx(uA, "M2pc"); const pc = await holdOf(sctx(uA, addMin(new Date(), -24 * 60)), [line(uA, pcEv.id, pcEv.s, [[pcEv.types[0], 1]])]); ok(pc.h.ok === true, `hold ตัวควบคุม ${fmt(pc.h)}`);
+    eq([(await q<{ s: string }>(`SELECT status s FROM "TicketHold" WHERE id = $1`, [pc.holdId]))[0]?.s, (await sess(pcEv.s)).held], ["ACTIVE", 1], "hold ตัวควบคุมก่อนกวาด");
+    const before = await snapE(ev.id); const r = await ci(uA, t.a[0].code); codeR(r, "EXPIRED", "เช็กอิน");
     const ex = await call(JOBS.mod?.expireHolds as AnyFn, asRec(DBI.mod)?.prisma, new Date()); ok(ex.ok !== "THROW", `ตัวกวาด ${fmt(ex)}`);
-    eq([await snapT(), (await ord(t.orderId))?.status, (await ord(t.orderId))?.totalSatang], [before, "PAID", 20_000], "ไม่มีอะไรเปลี่ยน");
+    eq([(await q<{ s: string }>(`SELECT status s FROM "TicketHold" WHERE id = $1`, [pc.holdId]))[0]?.s !== "ACTIVE", (await sess(pcEv.s)).held], [true, 0], "ตัวควบคุมบวก: ตัวกวาดปล่อย hold หมดเวลา");
+    eq([await snapE(ev.id), (await ord(t.orderId))?.status, (await ord(t.orderId))?.totalSatang, (await adms(t.orderId)).map((a) => [a.status, a.entries])], [before, "PAID", 20_000, [["VALID", 0], ["VALID", 0]]], "ไม่มีอะไรเปลี่ยน");
   });
   await st("M-3", "คืนเงิน = ยกเลิกออเดอร์ PAID (cancelOrderAs) บน OPEN_DATED ⇒ wasPaid true · ตั๋ว VOID · ที่คืนช่วง · เช็กอินไม่ได้ · ยอด totalSatang ไม่ถูกแก้ · สมดุล", async () => {
     needSetup(); await odOn(); const ev = await mkOD(uOD, "M3", [WR], [{ name: "M3", quota: 5, price: 15_075 }]); const t = await paidTicket(uOD, ev, 2);
