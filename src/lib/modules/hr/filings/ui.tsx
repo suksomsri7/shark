@@ -60,17 +60,20 @@ const fieldsText = (fields: string[], lang: Lang) =>
 const MSG_KEY: Record<string, FilingTextKey> = {
   NO: "no", PROFILE_OWNER: "profileOwner", PROFILE: "profile", PERSON: "person", OPTIONS: "options", STATUS: "status", NOT_FINAL: "notFinal", RUN_DATA: "runData", EMPTY: "empty",
   CERT_EXISTS: "certExists", CERT_NONE: "certNone", CERT_INCOMPLETE: "certIncomplete", CERT_NOT_LEFT: "certNotLeft", CERT_TOO_EARLY: "certTooEarly", VOID_OWNER: "certVoidOwner", VOID_REASON: "voidReason", VOIDED: "voided", CHANGED: "changed",
+  NOT_PAID: "notPaid", // audit 1214 POST2 ▸ 50 ทวิ ที่มีแต่รอบยังไม่จ่าย ◂
 };
-export type FilingParams = { fstop?: string; fk?: string; fp?: string; frun?: string; fmsg?: string; fflds?: string; fdoc?: string; fbi?: string; fbs?: string; ffile?: string; ty?: string; fperson?: string };
+export type FilingParams = { fstop?: string; fk?: string; fp?: string; frun?: string; fmsg?: string; fflds?: string; fdoc?: string; fbi?: string; fbs?: string; ffile?: string; ty?: string; fperson?: string; fnp?: string }; // audit 1214 POST2 ▸ fnp = จำนวนใบที่ออกแล้วแต่คนนั้นยังมีรอบยังไม่จ่าย ◂
 async function flashOf(sp: FilingParams): Promise<{ text: string; ok: boolean } | null> {
   const t = await getTranslations("hr.filing");
   const lang = langOf(await getLocale());
   const tx = filingTextFor(lang);
   const code = sp.fmsg ?? "";
-  if (code === "saved" || code === "issued" || code === "voided" || code === "made") return { text: t(`done_${code}`), ok: true };
+  const np = /^[1-9]\d{0,3}$/.test(sp.fnp ?? "") ? ` · ${tx.notPaid}` : ""; // audit 1214 POST2 ▸ ออกแล้ว + มีรอบยังไม่จ่าย (ไม่อยู่ในใบ) ⇒ ต่อท้ายข้อความ ◂
+  if (code === "issued") return { text: `${t("done_issued")}${np}`, ok: true }; // audit 1214 POST2 ◂
+  if (code === "saved" || code === "voided" || code === "made") return { text: t(`done_${code}`), ok: true };
   // fix r1 F4: ออกทั้งปีแล้วหยุดกลางทาง — แสดงจำนวนที่ออกไปแล้ว + เหตุที่หยุด (ไม่ใช่ "ไม่สำเร็จ" เปล่า)
   if (code === "bulk" && MSG_KEY[sp.fstop ?? ""]) return { text: t("stopped", { issued: Number(/^\d{1,4}$/.test(sp.fbi ?? "") ? sp.fbi : 0), skipped: Number(/^\d{1,4}$/.test(sp.fbs ?? "") ? sp.fbs : 0), reason: tx[MSG_KEY[sp.fstop!]!].replace("{fields}", "").replace("{docNo}", "").replace("{runs}", "") }), ok: false };
-  if (code === "bulk") return { text: t("done_bulk", { issued: Number(/^\d{1,4}$/.test(sp.fbi ?? "") ? sp.fbi : 0), skipped: Number(/^\d{1,4}$/.test(sp.fbs ?? "") ? sp.fbs : 0) }), ok: true };
+  if (code === "bulk") return { text: `${t("done_bulk", { issued: Number(/^\d{1,4}$/.test(sp.fbi ?? "") ? sp.fbi : 0), skipped: Number(/^\d{1,4}$/.test(sp.fbs ?? "") ? sp.fbs : 0) })}${np}`, ok: true }; // audit 1214 POST2 ▸ + np ◂
   const key = MSG_KEY[code];
   if (!key) return null;
   const known = Object.keys(FIELD_LABEL.th);
@@ -381,7 +384,10 @@ export async function FilingSection({ systemId, sp }: { systemId: string; sp: Fi
             .filter((x) => !x.certified)
             .map((x) => (
               <li key={x.employeeId} className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-sm">{x.name}</span>
+                <span className="text-sm">
+                  {x.name}
+                  {x.notPaid ? <span className={`${muted} ml-2`} data-testid={`hr-taxcert-notpaid-${x.employeeId}`}>{filingTextFor(lang).notPaid}</span> : null}{/* audit 1214 POST2 ◂ */}
+                </span>
                 <form action={issueTaxCertAction} className="flex flex-wrap gap-2">
                   {hidden}
                   <input type="hidden" name="employeeId" value={x.employeeId} />

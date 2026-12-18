@@ -11964,6 +11964,32 @@
   },
   {
    "page": "/app/sys/[id]/hr/payroll",
+   "testid": "hr-taxcert-notpaid-*",
+   "kind": "display",
+   "interactive": false,
+   "file": "src/lib/modules/hr/filings/ui.tsx",
+   "conditional": "คนในรายชื่อออก 50 ทวิ ที่มีรอบอนุมัติแล้วแต่ยังไม่จ่าย (วันจ่ายตามแผนอยู่ในปีภาษี)",
+   "roles": [
+    "owner",
+    "payroll",
+    "payrollSelf"
+   ],
+   "hiddenFor": [
+    "manager",
+    "manager-branch",
+    "staff",
+    "kiosk",
+    "member"
+   ],
+   "expect": {
+    "type": "display"
+   },
+   "wo": "H3.6",
+   "oracle": "qc-hr-h3.6",
+   "note": "audit 1214 POST2 — ข้อความ notPaid ข้างชื่อ — 50 ทวิ รายปีนับเฉพาะรอบที่จ่ายแล้ว ตามวันจ่ายจริง (แบบเดียวกับ ภ.ง.ด.1ก) — * = employeeId"
+  },
+  {
+   "page": "/app/sys/[id]/hr/payroll",
    "testid": "hr-filing-person-*",
    "kind": "link",
    "interactive": true,

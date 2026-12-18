@@ -102,7 +102,7 @@ export async function issueTaxCertAction(fd: FormData): Promise<void> {
   if (!keyGate(auth)) redirect(payroll(systemId, fd, "fmsg=NO"));
   const r = await issueTaxCertificate({ tenantId: auth.active.tenantId, systemId }, hrViewerOf(auth), { employeeId: s(fd, "employeeId"), taxYear: s(fd, "ty"), kind: s(fd, "kind") });
   revalidatePath(`/app/sys/${systemId}/hr/payroll`);
-  redirect(payroll(systemId, fd, r.ok ? "fmsg=issued" : failQuery(r)));
+  redirect(payroll(systemId, fd, r.ok ? `fmsg=issued${r.warnings.length ? "&fnp=1" : ""}` : failQuery(r))); // audit 1214 POST2 ▸ fnp ◂
 }
 
 /** ออกหนังสือรับรองสิ้นปีให้ทุกคนที่มีเงินได้ในปี (ทีละคน · ข้ามคนที่มีใบแล้ว/ข้อมูลไม่ครบ/ไม่มีเงินได้) */
@@ -113,7 +113,7 @@ export async function issueTaxCertsBulkAction(fd: FormData): Promise<void> {
   if (!keyGate(auth)) redirect(payroll(systemId, fd, "fmsg=NO"));
   const r = await issueTaxCertificatesBulk({ tenantId: auth.active.tenantId, systemId }, hrViewerOf(auth), { taxYear: s(fd, "ty") });
   revalidatePath(`/app/sys/${systemId}/hr/payroll`);
-  redirect(payroll(systemId, fd, r.ok ? `fmsg=bulk&fbi=${r.issued.length}&fbs=${r.skipped.length}${r.stopped ? `&fstop=${encodeURIComponent(r.stopped.code)}` : ""}` : failQuery(r)));
+  redirect(payroll(systemId, fd, r.ok ? `fmsg=bulk&fbi=${r.issued.length}&fbs=${r.skipped.length}${r.notPaid.length ? `&fnp=${r.notPaid.length}` : ""}${r.stopped ? `&fstop=${encodeURIComponent(r.stopped.code)}` : ""}` : failQuery(r)));
 }
 
 /** ยกเลิกหนังสือรับรอง (เจ้าของร้าน · เหตุผล 1–200 ตัวอักษร — ไม่ลงประวัติ) */
