@@ -1181,6 +1181,33 @@ try {
   });
   groupLine("N");
 
+  // ═══════════════ R1 รอบแก้ r1 (ผู้สร้างเพิ่ม · มติผู้คุม 18 ธ.ค. 2569 · MINOR 1 · MINOR 2 ของ reviews/L1.4a2-code-review.md) ═══════════════
+  section("R1", "รอบแก้ r1: ฟิลด์แชร์บนบรรทัดทัวร์ ⇒ VALIDATION (แฮชทัวร์เดิม) · cabin.share ตามสิทธิ์ดูผู้เดินทาง");
+  await st2("R1-1", "(ก) MINOR 1: บรรทัดทัวร์ + confirmShare ⇒ quoteTrips/holdTrips VALIDATION fields confirmShare (ไม่มีการเขียน) · berthSex/extraBerthPaxTypeId บนบรรทัดทัวร์ ⇒ VALIDATION · ตะกร้าทัวร์ปกติ: SellBasket.requestHash = holdRequestHash สูตรเดิม (ไม่มีฟิลด์แชร์) ทุกไบต์", async () => {
+    const { p } = await fx(); const d = await mkSeatDep(p, nextDate()); const s0 = await snap([d]);
+    const tc = { ...tl(p, d, 1), confirmShare: true };
+    const r1 = failR(await qt(SC(), [tc]), "VALIDATION", "quote ทัวร์ + confirmShare"); ok(strs(R(r1.details).fields).includes("confirmShare"), `fields ${fmt(r1)}`);
+    const r2 = (await holdB(SC(), [tc], { q: { quoteId: "0".repeat(64), expiresAt: at(15 * MIN).toISOString() } })).r; failR(r2, "VALIDATION", "holdTrips ทัวร์ + confirmShare"); ok(strs(R(r2.details).fields).includes("confirmShare"), `fields ${fmt(r2)}`);
+    failR(await qt(SC(), [{ ...tl(p, d, 1), berthSex: [{ unitId: "u1", sex: "F" }] }]), "VALIDATION", "quote ทัวร์ + berthSex");
+    failR(await qt(SC(), [{ ...tl(p, d, 1), extraBerthPaxTypeId: p.adult }]), "VALIDATION", "quote ทัวร์ + extraBerthPaxTypeId");
+    await sameSnap(s0, [d], "ปฏิเสธ");
+    const lines = [tl(p, d, 1)]; const h = await holdBOk(SC(), lines);
+    const hf = CAP?.holdRequestHash; if (typeof hf !== "function") throw new AssertFail("ไม่มี holdRequestHash");
+    const want = (hf as AnyFn)({ op: "trips.hold.v1", quote: { lines }, quoteId: h.q.quoteId, priceOverrides: null, overrideApprovals: null });
+    eq((await q<{ r: string }>(`SELECT "requestHash" AS r FROM "SellBasket" WHERE id = $1`, [h.v.basketId]))[0]?.r, want, "แฮชตะกร้าทัวร์");
+  });
+  await st2("R1-2", "(ค) MINOR 2: เคบิน S2 ผู้อยู่คนเดียวเพศ F (สวิตช์เปิด) · loadBerthMapVM ผู้ไม่มี canViewPassengers ⇒ cabin.share ไม่มี allowedSex/why/unknownSexOccupants (null/ไม่ใส่) แต่มี mode switchOn needsShop · ผู้มีสิทธิ์ได้ครบ (allowedSex F · unknownSexOccupants 0) · berth.shareSex ตามสิทธิ์", async () => {
+    const { d } = await shareDep("SAME_GENDER", true); okR(await holdS(d, [await berthOf(d, "S2", "ล่าง")], { sex: "F" }), "F คนเดียว");
+    const BMF = BMAP?.loadBerthMapVM; if (typeof BMF !== "function") throw new AssertFail("ไม่มี loadBerthMapVM");
+    const vm = async (pax: boolean) => { const r = R(await (BMF as AnyFn)(SC(), { unitId: uA, departureId: d }, { canViewBookings: true, canViewPassengers: pax })); const v = asRec(r.value) ?? r; return asArr(v.decks).flatMap((x) => asArr(x.cabins)).find((c) => c.code === "S2") ?? {}; };
+    const no = await vm(false), yes = await vm(true); const sn = R(no.share), sy = R(yes.share);
+    eq([sn.allowedSex ?? null, sn.why ?? null, sn.unknownSexOccupants ?? null], [null, null, null], `ไม่มีสิทธิ์ ${fmt(sn)}`);
+    eq([sn.mode, sn.switchOn, sn.needsShop], ["SAME_GENDER", true, false], "ไม่มีสิทธิ์: mode/switchOn/needsShop");
+    eq([sy.allowedSex, sy.unknownSexOccupants, sy.needsShop, sy.switchOn], ["F", 0, false, true], `มีสิทธิ์ ${fmt(sy)}`);
+    ok(asArr(no.berths).every((b) => b.shareSex === undefined) && asArr(yes.berths).some((b) => b.shareSex === "F"), "berth.shareSex ตามสิทธิ์");
+  });
+  groupLine("R1");
+
   // ═══════════════ E ปิดท้าย ═══════════════
   section("E", "ปิดท้าย: ไม่มี 40P01 · เครือข่าย · ผลไม่รั่ว · ลบร้านชั่วคราว");
   await st("E-1", "[net] ไม่มีการยิงเครือข่ายออก · ไม่มี 40P01 ในกลุ่ม X", () => { eq([NET, DEAD], [[], []], "กับดัก/40P01"); });

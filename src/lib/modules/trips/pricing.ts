@@ -218,6 +218,11 @@ async function loadAll(ctx: SellCtx, line: LineRequest, opts?: QuoteLineOpts): P
   // TRIPS L1.4a1b ▸ nPax (ประเภทคน countsCapacity ของสินค้า · ทารกไม่กินเตียง) ต้อง = nBeds (ไม่มีพักเดี่ยว · มติ 2) ◂
   // TRIPS L1.4a2 ▸ รูปฟิลด์แชร์ของบรรทัด (§4.3 §4.5 · ไม่อ่านฐานเพิ่ม): เพศเฉพาะบรรทัดแยกเตียง (เตียงของบรรทัด) · ทารกในบรรทัดแยกเตียง ⇒ SHARE_INFANT (มติรอบ 6) ·
   //   extraBerthPaxTypeId = ประเภทนับที่ที่อยู่ใน pax ของบรรทัดเหมาเคบินที่มีเตียงเสริม · กติกาแชร์/เพศตัดสินใต้ 1c ตอนถือ ◂
+  // r1 MINOR 1: บรรทัดที่ไม่มีเตียง (ทัวร์) ส่งฟิลด์แชร์ใด ๆ ⇒ VALIDATION fields (แบบ holdShapeError) · confirmShare บนบรรทัดที่ไม่ใช่ BERTH ⇒ VALIDATION fields
+  if (!berths && (L.berthSex !== undefined || L.confirmShare !== undefined || L.extraBerthPaxTypeId !== undefined)) {
+    return fail("VALIDATION", "บรรทัดนี้ไม่ได้เลือกเตียง — ไม่รับข้อมูลแชร์ห้อง/เพศ/เตียงเสริม", { fields: (["berthSex", "confirmShare", "extraBerthPaxTypeId"] as const).filter((k) => L[k] !== undefined) });
+  }
+  if (L.confirmShare && berths?.mode !== "BERTH") return fail("VALIDATION", "ยืนยันการแชร์ห้องใช้ได้เฉพาะรายการแยกเตียง", { fields: ["confirmShare"] });
   if (L.berthSex?.length && berths?.mode !== "BERTH") return fail("VALIDATION", BERTH_TH.SEX_NOT_NEEDED, { reason: "SEX_NOT_NEEDED" });
   if (L.berthSex?.length && berths && (new Set(L.berthSex.map((x) => x.unitId)).size !== L.berthSex.length || L.berthSex.some((x) => !berths?.tripUnitIds.includes(x.unitId)))) return fail("VALIDATION", "ข้อมูลเพศของเตียงไม่ตรงกับเตียงที่เลือก", { fields: ["berthSex"] });
   if (L.extraBerthPaxTypeId) {

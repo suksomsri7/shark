@@ -35,7 +35,7 @@ export type BerthHoldVM = {
   quoted?: { pax: unknown; payableSatang: number };
 };
 /** TRIPS L1.4a2 ▸ อนุพันธ์การแชร์ระดับเคบิน (OQ-A6 · ไม่มีเพศรายเตียง) — allowedSex = เพศเดียวที่รับได้ (SAME_GENDER + สวิตช์เปิด + ผู้อยู่ทุกคนรู้เพศเดียวกัน) ◂ */
-export type CabinShareVM = { mode: string; allowedSex: "M" | "F" | null; needsShop: boolean; why?: "UNKNOWN_SEX" | "SHOP_CONFIRM" | "UNSPECIFIED"; unknownSexOccupants: number; switchOn: boolean };
+export type CabinShareVM = { mode: string; allowedSex: "M" | "F" | null; needsShop: boolean; why?: "UNKNOWN_SEX" | "SHOP_CONFIRM" | "UNSPECIFIED"; unknownSexOccupants: number | null; switchOn: boolean }; // r1: allowedSex/why/unknownSexOccupants เฉพาะ canViewPassengers
 export type BerthVM = {
   unitId: string;
   code: string;
@@ -132,7 +132,12 @@ function saleOf(units: readonly UnitRow[]): BerthSale {
   return { canWhole: false, reason: busy.length === mains.length || busy.some((u) => u.status === "SOLD") ? "TAKEN" : "PARTLY_HELD" };
 }
 /** TRIPS L1.4a2 ▸ อนุพันธ์การแชร์ของเคบิน (ตาราง §4.4 ระดับผู้ขาย · ไม่ใช่ผลตัดสินตอนถือ — ตัดสินจริงใต้ 1c) ◂ */
-function shareOfCabin(units: readonly UnitRow[], mode: string, switchOn: boolean): CabinShareVM {
+function shareOfCabin(units: readonly UnitRow[], mode: string, switchOn: boolean, canPax: boolean): CabinShareVM {
+  const full = shareFullOf(units, mode, switchOn);
+  // r1 MINOR 2 (มติผู้คุม 18 ธ.ค.): ผู้ไม่มี trips.passenger.view ได้เฉพาะ mode · switchOn · needsShop (allowedSex/why/จำนวนผู้ไม่ทราบเพศ = อนุพันธ์ของเพศรายคน)
+  return canPax ? full : { mode: full.mode, allowedSex: null, needsShop: full.needsShop, unknownSexOccupants: null, switchOn: full.switchOn };
+}
+function shareFullOf(units: readonly UnitRow[], mode: string, switchOn: boolean): CabinShareVM {
   const occ = units.filter((u) => u.status === "HELD" || u.status === "SOLD");
   const unknown = occ.filter((u) => u.shareSex === null).length;
   if (!occ.length) return { mode, allowedSex: null, needsShop: false, unknownSexOccupants: 0, switchOn };
@@ -242,7 +247,7 @@ export async function loadBerthMapVM(ctx: unknown, input: unknown, opts?: { canV
       nMain: us.filter((u) => u.bedKind !== "EXTRA").length,
       nExtra: us.filter((u) => u.bedKind === "EXTRA").length,
       sale,
-      share: shareOfCabin(us, shareMode, switchOn),
+      share: shareOfCabin(us, shareMode, switchOn, canPax),
       berths,
     });
     decks.set(cb.deckId, deck);
