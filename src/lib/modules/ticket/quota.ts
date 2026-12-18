@@ -146,9 +146,13 @@ export async function lockSessionsTx(tx: Tx, g: Gate, ids: readonly string[]): P
  * ขอก่อน 1a เสมอ (setEventStatus · updateEvent(เวลา) · addTicketType) · เส้นขาย/ยกเลิก/ตัวกวาดไม่ขอ E · คืน false = ไม่พบในร้าน/หน่วยนี้
  */
 export async function lockEventTx(tx: Tx, g: Gate, eventId: string): Promise<boolean> {
-  const rows = await tx.$queryRaw<{ id: string }[]>`
-    SELECT "id" FROM "TicketEvent" WHERE "id" = ${eventId} AND "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId} FOR NO KEY UPDATE`;
-  return rows.length > 0;
+  return (await lockEventModeTx(tx, g, eventId)) !== null;
+}
+/** ชั้น E เดียวกัน (คำสั่งเดิม · คอลัมน์ saleMode เพิ่ม · K1.2 a3 r1) · ไม่พบ ⇒ null */
+export async function lockEventModeTx(tx: Tx, g: Gate, eventId: string): Promise<{ saleMode: string } | null> {
+  const rows = await tx.$queryRaw<{ id: string; saleMode: string }[]>`
+    SELECT "id", "saleMode" FROM "TicketEvent" WHERE "id" = ${eventId} AND "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId} FOR NO KEY UPDATE`;
+  return rows[0] ? { saleMode: rows[0].saleMode } : null;
 }
 /** สถานะอีเวนต์ — SELECT ธรรมดา (ไม่มี FOR …) ใช้อ่านซ้ำหลังได้ 1a ในเส้นขาย (ถ้าล็อก = ขอ E หลังชั้นสูงกว่า ⇒ deadlock) · ไม่พบ ⇒ null */
 export async function eventStatusTx(tx: Tx, g: Gate, eventId: string): Promise<string | null> {

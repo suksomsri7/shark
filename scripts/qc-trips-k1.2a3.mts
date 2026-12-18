@@ -875,6 +875,49 @@ try {
   });
   groupLine("T");
 
+  // ═══════════════ V. รอบแก้ r1 (ผู้สร้างเพิ่ม · มติผู้คุม r1 · ข้อเดิมไม่แตะ) ═══════════════
+  console.log("\n── V: รอบแก้ r1 — ตัวอ่านจอ openDatedEnabled/editTimeReason · updateEventAs กติกาช่วง · audit before ของประเภท ──");
+  const HAS_ORDERS_TH = "รอบนี้มีคนซื้อหรือถือตั๋วไว้แล้ว";
+  await st("V-1", "MAJOR-1 (ก): loadTicketEventVM.openDatedEnabled = ค่าสวิตช์ของหน่วย (uA ปิด ⇒ false · uOD เปิด ⇒ true) · คำสั่งของตัวอ่าน (opts.db) เท่ากันทั้งสองค่าสวิตช์และเท่ากับอีเวนต์ SESSION · ≤ 18", async () => {
+    needSetup(); await odOn();
+    const PC = await tryImport("@prisma/client"), PA = await tryImport("@prisma/adapter-pg");
+    const cl = new (PC.mod?.PrismaClient as new (o: Rec) => Rec)({ adapter: new (PA.mod?.PrismaPg as new (o: Rec) => unknown)({ connectionString: process.env.DATABASE_URL }), log: [{ emit: "event", level: "query" }] });
+    let n = 0; (cl.$on as AnyFn).call(cl, "query", () => { n++; });
+    try {
+      const off = await mkOD(uA, "V1off", [WF], [{ name: "V1off", quota: 5 }]); const on = await mkOD(uOD, "V1on", [WF], [{ name: "V1on", quota: 5 }]); const ses = await fx(uOD, "V1s");
+      const rd = async (unitId: string, eventId: string, sessionId: string) => { n = 0; const vm = await svc("loadTicketEventVM", as(), { unitId, eventId, sessionId }, { db: cl }); ok(vm.ok === true, fmt(vm).slice(0, 200)); return [vm.openDatedEnabled, n] as const; };
+      const a = await rd(uA, off.id, off.s), b = await rd(uOD, on.id, on.s), c = await rd(uOD, ses.id, ses.s);
+      ok(a[1] > 0 && a[1] <= 18, `งบ ${a[1]}`); eq([a[0], b[0], c[0], b[1], c[1]], [false, true, true, a[1], a[1]], "ค่าสวิตช์/จำนวนคำสั่ง");
+    } finally { try { await (cl.$disconnect as AnyFn).call(cl); } catch { /* */ } }
+  });
+  await st("V-2", "MAJOR-1 (ข): แผงช่วง OPEN_DATED ยอด 0 ⇒ canEditTime true · editTimeReason null · updateSession แก้ endsAt ได้จริง · ขายแล้ว ⇒ editTimeReason = เหตุเดียวกับรอบเวลา (มีคนซื้อ) · updateSession แก้ endsAt ⇒ SESSION_HAS_ORDERS", async () => {
+    needSetup(); await odOn(); const ev = await mkOD(uOD, "V2", [WF], [{ name: "V2", quota: 5 }]); const se = await fx(uOD, "V2s");
+    const panel = async (e: Ev) => asRec((await svc("loadTicketEventVM", as(), { unitId: uOD, eventId: e.id, sessionId: e.s })).panel) ?? {};
+    const p0 = await panel(ev); const u0 = await svc("updateSession", as(), { unitId: uOD, sessionId: ev.s, endsAt: thMid(TDAY + 135).toISOString() });
+    ok((await order(C(uOD), ev.id, [[ev.types[0], 1]])).ok === true, "ขาย OD"); ok((await order(C(uOD), se.id, [[se.types[0], 1]])).ok === true, "ขาย SESSION");
+    const p1 = await panel(ev), ps = await panel(se); const u1 = await svc("updateSession", as(), { unitId: uOD, sessionId: ev.s, endsAt: thMid(TDAY + 140).toISOString() });
+    eq([p0.canEditTime, p0.editTimeReason, u0.ok, (await sess(ev.s)).endsAt?.toISOString(), p1.canEditTime, p1.editTimeReason, ps.editTimeReason, u1.code],
+      [true, null, true, thMid(TDAY + 135).toISOString(), false, HAS_ORDERS_TH, HAS_ORDERS_TH, "SESSION_HAS_ORDERS"], "แผง = updateSession");
+  });
+  await st("V-3", "MINOR-1 (ค): updateEventAs บน OPEN_DATED ช่วงเดียว ยอด 0: endAt null ⇒ VALIDATION END_REQUIRED · endAt ก่อน cutoffAt ของช่วง ⇒ CUTOFF_OUTSIDE_WINDOW · startAt อย่างเดียวเลย endAt ⇒ END_BEFORE_START · ไม่เขียน · endAt ที่ถูก ⇒ ได้ + ช่วงตาม · updateEvent เดิม endAt null ⇒ throw ไม่เขียน · SESSION: endAt null ⇒ ok (ผลเดิม)", async () => {
+    needSetup(); await odOn(); const ev = await mkOD(uOD, "V3", [WF], [{ name: "V3", quota: 5 }]); const up = (x: Rec) => svc("updateEventAs", as(), { unitId: uOD, eventId: ev.id, ...x });
+    ok((await svc("updateSession", as(), { unitId: uOD, sessionId: ev.s, cutoffAt: thMid(TDAY + 60).toISOString() })).ok === true, "ตั้ง cutoff");
+    const before = await snapT();
+    const r1 = await up({ endAt: null }), r2 = await up({ endAt: thMid(TDAY + 50).toISOString() }), r3 = await up({ startAt: thMid(TDAY + 200).toISOString() });
+    let legacy = ""; try { await svcFn("updateEvent")(C(uOD), ev.id, { endAt: null }); legacy = "NO_THROW"; } catch (e) { legacy = errMsg(e); }
+    eq([[r1.code, reasonOf(r1)], [r2.code, reasonOf(r2)], [r3.code, reasonOf(r3)], legacy], [["VALIDATION", "END_REQUIRED"], ["VALIDATION", "CUTOFF_OUTSIDE_WINDOW"], ["VALIDATION", "END_BEFORE_START"], "END_REQUIRED"], "ปฏิเสธ");
+    eq(await snapT(), before, "ไม่เขียน");
+    ok((await up({ endAt: thMid(TDAY + 140).toISOString() })).ok === true, "endAt ถูก"); eq((await sess(ev.s)).endsAt?.toISOString(), thMid(TDAY + 140).toISOString(), "ช่วงตาม");
+    const se = await fx(uOD, "V3s"); const rs = await svc("updateEventAs", as(), { unitId: uOD, eventId: se.id, endAt: null }); eq([rs.ok, (await sess(se.s)).endsAt], [true, null], "SESSION ผลเดิม");
+  });
+  await st("V-4", "MINOR-3 (ง): updateTicketTypeAs แก้ validDays 3→7 · maxEntries 2→4 ⇒ audit ticket.type.update before {validDays:3, maxEntries:2} after {validDays:7, maxEntries:4}", async () => {
+    needSetup(); await odOn(); const ev = await mkOD(uOD, "V4", [WF], [{ name: "V4", quota: 5, validDays: 3, maxEntries: 2 }]); const t0 = new Date();
+    ok((await svc("updateTicketTypeAs", as("tc"), { unitId: uOD, ticketTypeId: ev.types[0], validDays: 7, maxEntries: 4 })).ok === true, "แก้");
+    const a = await q<{ before: Rec; after: Rec }>(`SELECT before, after FROM "AuditLog" WHERE "tenantId" = $1 AND action = 'ticket.type.update' AND "targetId" = $2 AND "createdAt" >= $3`, [tA, ev.types[0], t0]);
+    eq(a.map((x) => [x.before, x.after]), [[{ validDays: 3, maxEntries: 2 }, { validDays: 7, maxEntries: 4 }]], "audit");
+  });
+  groupLine("V");
+
   exitCode = cks.some((c) => c.res === "FAIL") ? 1 : cks.some((c) => c.res === "NOTBUILT") ? 2 : 0;
 } catch (e) { record("FATAL", "ชุดตรวจล้มกลางทาง", "FAIL", errMsg(e)); exitCode = 1; }
 finally {

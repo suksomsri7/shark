@@ -222,7 +222,6 @@ const EVENT_IN = z.object({ unitId: ID, eventId: ID, from: YMD.optional(), to: Y
 const REASON = {
   noPermSession: "ไม่มีสิทธิ์แก้รอบ",
   cancelled: "รอบนี้ถูกยกเลิกแล้ว",
-  openDated: "ตั๋วไม่ระบุวันยังแก้ช่วงเวลาไม่ได้",
   hasOrders: "รอบนี้มีคนซื้อหรือถือตั๋วไว้แล้ว",
 } as const;
 
@@ -252,7 +251,7 @@ export async function loadTicketEventVM(ctx: TicketScreenCtx, input: unknown, op
   if (!ev) return { ok: false as const, code: "NOT_FOUND" as const, reason: "NOT_FOUND" };
 
   const [settingsArr, types, sessions, orderCounts, summaryRows] = await Promise.all([
-    resolveSettingsMany({ tenantId: g.tenantId }, [K2, K11], [{ unitId: g.unitId, productId: ev.id }], now),
+    resolveSettingsMany({ tenantId: g.tenantId }, [K2, K11, OPEN_DATED_KEY], [{ unitId: g.unitId, productId: ev.id }], now), // a3 r1 (MAJOR-1): สวิตช์ในชุดเดิม
     // 2) ประเภท (active + ปิด) + ขายรวมทุกรอบ (ตั๋วไม่ VOID ของออเดอร์ PENDING|PAID)
     db.$queryRaw<
       { id: string; name: string; nameEn: string | null; description: string | null; priceSatang: number; quota: number; active: boolean; sortOrder: number; validDays: number | null; maxEntries: number; soldAllSessions: number }[]
@@ -380,6 +379,7 @@ export async function loadTicketEventVM(ctx: TicketScreenCtx, input: unknown, op
     })),
     k11,
     k2Minutes: k2,
+    openDatedEnabled: openDatedOf(settings), // K1.2 a3 r1 (MAJOR-1) ▸ ค่าสวิตช์ OQ261 ของหน่วย (ชื่อเดียวกับ loadTicketListVM) ◂
     perms,
     panel,
   };
@@ -388,7 +388,7 @@ export async function loadTicketEventVM(ctx: TicketScreenCtx, input: unknown, op
 /** แผงรอบ (≤ 3 คำสั่ง): typeRows + leftForCounter · groupRows (ไม่มีแถว ⇒ i1c 4 กลุ่มคำสั่งเดียว) · cancelledAt (เฉพาะรอบยกเลิก) */
 async function loadPanel(
   db: Db, g: G, gate: TicketUnitGate,
-  ev: { saleMode: string },
+  _ev: { saleMode: string }, // a3 r1: ไม่ใช้แล้ว (editTimeReason ไม่แยกโหมด) · คงลายเซ็น
   s: SessRow,
   types: readonly { id: string; active: boolean; quota: number }[],
   k11: Record<string, number | null>,
@@ -411,7 +411,8 @@ async function loadPanel(
   const active = new Set(types.filter((t) => t.active).map((t) => t.id));
   const used = num(s.sold) + num(s.held) + num(s.reserved);
   const canSessions = gate.can("ticket.session.edit");
-  const editTimeReason = !canSessions ? REASON.noPermSession : s.status === "CANCELLED" ? REASON.cancelled : ev.saleMode === "OPEN_DATED" ? REASON.openDated : used > 0 ? REASON.hasOrders : null;
+  // K1.2 a3 r1 (MAJOR-1 · ผู้คุมอนุญาตบรรทัดนี้) ▸ ช่วง OPEN_DATED ใช้กติกาเดียวกับรอบเวลา (= updateSession: ยอด > 0 แก้ได้เฉพาะ cutoffAt) ◂
+  const editTimeReason = !canSessions ? REASON.noPermSession : s.status === "CANCELLED" ? REASON.cancelled : used > 0 ? REASON.hasOrders : null;
   const cancelReason = !canSessions ? REASON.noPermSession : s.status === "CANCELLED" ? REASON.cancelled : used > 0 ? REASON.hasOrders : null;
   let cancelledAt: string | null = null;
   if (s.status === "CANCELLED") {

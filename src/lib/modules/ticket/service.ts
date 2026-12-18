@@ -35,6 +35,7 @@ import {
   lockStarRowsTx,
   legacyChannelOf,
   lockEventTx,
+  lockEventModeTx,
   lockForSaleTx,
   lockSessionsTx,
   lockTypesTx,
@@ -164,13 +165,14 @@ function sessionStatusOf(status: TicketEventStatus): string {
 
 /** TRIPS K1.2 a1 ▸ ธุรกรรมที่ถือชั้น E: lock_timeout 5 วิ (ผลตรวจ MINOR-11) · 55P03 ⇒ Error("BUSY") (b1 แปลงเป็นข้อความ) ◂ */
 const E_TX_OPTS = { maxWait: 20_000, timeout: 60_000 } as const;
-async function withEventLock<T>(ctx: Ctx, eventId: string, fn: (tx: QuotaTx) => Promise<T>): Promise<T> {
+async function withEventLock<T>(ctx: Ctx, eventId: string, fn: (tx: QuotaTx, ev: { saleMode: string }) => Promise<T>): Promise<T> {
   try {
     return await prisma.$transaction(async (raw) => {
       const tx = raw as unknown as QuotaTx;
       await tx.$executeRaw`SET LOCAL lock_timeout = '5s'`;
-      if (!(await lockEventTx(tx, ctx, eventId))) throw new Error("EVENT_NOT_FOUND"); // ชั้น E (FOR NO KEY UPDATE) ก่อน 1a เสมอ
-      return fn(tx);
+      const ev = await lockEventModeTx(tx, ctx, eventId); // ชั้น E (FOR NO KEY UPDATE) ก่อน 1a เสมอ · K1.2 a3 r1: saleMode ในคำสั่งเดิม
+      if (!ev) throw new Error("EVENT_NOT_FOUND");
+      return fn(tx, ev);
     }, E_TX_OPTS);
   } catch (e) {
     if (isLockTimeoutError(e)) throw new Error("BUSY");
@@ -265,7 +267,12 @@ export async function updateEvent(
     return;
   }
   // TRIPS K1.1 ▸ เปลี่ยนเวลา ⇒ ซิงก์รอบเริ่มต้น (อีเวนต์รอบเดียว) ในธุรกรรมเดียว ◂ · K1.2 a1 ▸ E → อ่านรอบหลังได้ E → 1a → UPDATE → ซิงก์ ◂
-  await withEventLock(ctx, eventId, async (tx) => updateEventTimeInTx(tx, ctx, eventId, data, actorUserId));
+  try {
+    await withEventLock(ctx, eventId, async (tx, ev) => updateEventTimeInTx(tx, ctx, eventId, data, actorUserId, ev.saleMode));
+  } catch (e) {
+    if (e instanceof AsStop) throw new Error(e.result.reason); // K1.2 a3 r1 ▸ กติกาช่วง OPEN_DATED (เส้น SESSION ไม่เกิด) ◂
+    throw e;
+  }
 }
 
 /** K1.2 a3-0 ▸ แกนแก้อีเวนต์ที่เปลี่ยนเวลา (ผู้เรียกถือ E): 1a ทุกรอบ → รอบที่ซิงก์มียอด ⇒ SESSION_HAS_ORDERS → UPDATE → ซิงก์รอบ ◂ */
@@ -275,12 +282,26 @@ async function updateEventTimeInTx(
   eventId: string,
   data: { name?: string; nameEn?: string | null; venue?: string | null; startAt?: Date; endAt?: Date | null; description?: string | null },
   actorUserId?: string,
+  saleMode?: string, // K1.2 a3 r1 (MINOR-1) ▸ จากชั้น E (คำสั่งเดิม) ◂
 ) {
   const ss = await sessionsOfEventTx(tx, ctx, eventId);
   const locked = await lockSessionsTx(tx, ctx, ss.map((x) => x.id));
   // K1.2 a2 (มติรอบ 5 · ปิด M-4): รอบที่จะซิงก์มีคนซื้อ/ถือแล้ว ⇒ ห้ามเลื่อนเวลา (ตรวจหลังได้ E + 1a)
   const target = syncTargetOf(locked);
   if (target && target.sold + target.held + target.reserved > 0) throw new Error("SESSION_HAS_ORDERS");
+  if (saleMode === SALE_MODE_OPEN_DATED) {
+    // K1.2 a3 r1 (MINOR-1) ▸ อีเวนต์ OPEN_DATED: ช่วงที่ซิงก์ต้องผ่านกติกาเดียวกับ updateSession (A3-M3) — endsAt บังคับ · ปลายหลังต้น · อดีต = endsAt ≤ now · startsAt < cutoffAt ≤ endsAt ◂
+    if (data.endAt === null) asStop("VALIDATION", "END_REQUIRED", { fields: ["endAt"] });
+    if (target) {
+      const nextStart = data.startAt ?? target.startsAt;
+      const nextEnd = data.endAt !== undefined ? data.endAt : target.endsAt;
+      if (!nextEnd) return asStop("VALIDATION", "END_REQUIRED", { fields: ["endAt"] });
+      if (nextEnd.getTime() <= nextStart.getTime()) asStop("VALIDATION", "END_BEFORE_START");
+      if (nextEnd.getTime() <= Date.now()) asStop("VALIDATION", "PAST_SLOT", { startsAt: nextStart.toISOString(), endsAt: nextEnd.toISOString() });
+      const cut = target.cutoffAt;
+      if (cut && !(cut.getTime() > nextStart.getTime() && cut.getTime() <= nextEnd.getTime())) asStop("VALIDATION", "CUTOFF_OUTSIDE_WINDOW");
+    }
+  }
   const u = await tx.ticketEvent.updateMany({ where: { id: eventId, tenantId: ctx.tenantId, unitId: ctx.unitId }, data });
   if (u.count === 0) throw new Error("EVENT_NOT_FOUND");
   await syncSingleSessionTx(tx, ctx, eventId, { startAt: data.startAt, endAt: data.endAt }, actorUserId);
@@ -433,7 +454,7 @@ export async function updateTicketTypeAs(ctx: TicketScreenCtx, input: unknown): 
   if (!head) return { ok: false, code: "NOT_FOUND", reason: "NOT_FOUND" };
   try {
     await withEventLock(c, head.eventId, async (tx) => {
-      const before = await tx.ticketType.findFirst({ where: { id: ticketTypeId, tenantId: c.tenantId, unitId: c.unitId }, select: { name: true, nameEn: true, priceSatang: true, description: true, sortOrder: true, active: true } });
+      const before = await tx.ticketType.findFirst({ where: { id: ticketTypeId, tenantId: c.tenantId, unitId: c.unitId }, select: { name: true, nameEn: true, priceSatang: true, description: true, sortOrder: true, active: true, validDays: true, maxEntries: true } }); // a3 r1 (MINOR-3) ▸ before ของ audit ครบ ◂
       if (!before) throw new Error("TYPE_NOT_FOUND");
       if (needsOpenDated(patch) && (await saleModeTx(tx, c, head.eventId)) !== SALE_MODE_OPEN_DATED) throw new Error("MODE_SESSION"); // K1.2 a3-1
       await tx.ticketType.updateMany({ where: { id: ticketTypeId, tenantId: c.tenantId, unitId: c.unitId }, data: patch });
@@ -897,14 +918,15 @@ export async function updateEventAs(ctx: TicketScreenCtx, input: unknown): Promi
   if (endAt !== undefined) data.endAt = endAt === null ? null : new Date(endAt);
   if (data.startAt && data.endAt && data.endAt.getTime() <= data.startAt.getTime()) return { ok: false, code: "VALIDATION", reason: "END_BEFORE_START" };
   return asRun(() =>
-    withEventLock(g.c, eventId, async (tx) => {
+    withEventLock(g.c, eventId, async (tx, evLock) => {
       const keys = Object.keys(data) as (keyof typeof data)[];
       const before = await tx.ticketEvent.findFirst({ where: { id: eventId, tenantId: g.c.tenantId, unitId: g.c.unitId }, select: { name: true, nameEn: true, venue: true, description: true, startAt: true, endAt: true } });
+      const saleMode = evLock.saleMode;
       if (!before) throw new Error("EVENT_NOT_FOUND");
       // W-11: ส่ง endAt มา ⇒ ต้องหลัง startAt (ค่าใหม่หรือค่าเดิมใต้ E) ไม่งั้น VALIDATION ไม่เขียน · ส่ง startAt อย่างเดียวไม่เทียบ endAt เดิม (พฤติกรรม updateEvent เดิม)
       const effStart = data.startAt ?? before.startAt;
       if (data.endAt && data.endAt.getTime() <= effStart.getTime()) asStop("VALIDATION", "END_BEFORE_START");
-      if (data.startAt !== undefined || data.endAt !== undefined) await updateEventTimeInTx(tx, g.c, eventId, data, g.actorUserId);
+      if (data.startAt !== undefined || data.endAt !== undefined) await updateEventTimeInTx(tx, g.c, eventId, data, g.actorUserId, saleMode);
       else if (keys.length) await tx.ticketEvent.updateMany({ where: { id: eventId, tenantId: g.c.tenantId, unitId: g.c.unitId }, data });
       const val = (v: unknown) => (v instanceof Date ? v.toISOString() : (v ?? null));
       const b = before as Record<string, unknown>;

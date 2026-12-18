@@ -729,7 +729,7 @@ async function reserveInTx(txIn: unknown, ctx: unknown, rows: CapacityRowRef[], 
     return okv(reservation);
   }
   if (!n) return fail("VALIDATION", { fields: ["qtyPublic"] });
-  // K1.2 a3-1 ▸ saleMode มาในคำสั่งเดิม (JOIN) · สวิตช์มากับ policyOf ชุดเดิม — ทั้งคู่ก่อนขอล็อกชั้นแรก (ลำดับล็อกเดิม · ไม่มีชั้นใหม่ · มติผู้คุม 19 ธ.ค.) ◂
+  // K1.2 a3-1 ▸ saleMode มาในคำสั่งเดิม (JOIN) · สวิตช์มากับ policyOf ชุดเดิม — ทั้งคู่ก่อนขอล็อกชั้นแรก (ลำดับล็อกเดิม · ไม่มีชั้นใหม่ · มติผู้คุม 19 ธ.ค. ต่อ OC-10) ◂
   const [head] = await raw(c.g).$queryRaw<{ eventId: string; saleMode: string }[]>`
     SELECT s."eventId", e."saleMode" FROM "TicketSession" s JOIN "TicketEvent" e ON e."id" = s."eventId" AND e."tenantId" = s."tenantId"
      WHERE s."id" = ${sessionId} AND s."tenantId" = ${c.g.tenantId} AND s."unitId" = ${c.g.unitId}`;

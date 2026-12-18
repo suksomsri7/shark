@@ -57,3 +57,43 @@
 - K1.5: ตั๋วรอบเวลาไม่ตรวจวัน/รอบ (Q9) · วันละครั้ง · ออฟไลน์ · TicketScan · เช็กอินไม่มี audit ต่อครั้ง (OC-7)
 - K6: จำนวนเงินคืน (OC-11) · ⚖️ OQ261 สวิตช์ค่าเริ่มปิด ห้ามเปิดขายจริงจนเจ้าของ/ที่ปรึกษายืนยัน
 - `finalizeInTx` (ตะกร้า) เรียก `buildQuote` → `resolveSettings` ขณะตะกร้าถือล็อก (มีมาก่อน a3 · a3 ไม่เพิ่มคำสั่ง)
+
+---
+
+## รอบแก้ r1 (รอบเดียว · ผลตรวจโค้ด `reviews/K1.2a3-code-review.md` "รวมได้หลังแก้" MAJOR 1 · ฐาน dc7a4bbb9)
+| ข้อ | ไฟล์ | สิ่งที่ทำ |
+|---|---|---|
+| MAJOR-1 (ก) | `screens.ts` `loadTicketEventVM` | คีย์สวิตช์ในชุด `resolveSettingsMany` เดิม (ไม่เพิ่มคิวรี) · ผลมี `openDatedEnabled` (ชื่อเดียวกับ `loadTicketListVM`) |
+| MAJOR-1 (ข) | `screens.ts` `loadPanel` (ผู้คุมอนุญาตบรรทัดนี้) | ตัดเหตุ "ตั๋วไม่ระบุวันยังแก้ช่วงเวลาไม่ได้" (ลบค่า `REASON.openDated`) · OPEN_DATED ใช้กติกาเดียวกับรอบเวลา (ยอด > 0 ⇒ "รอบนี้มีคนซื้อหรือถือตั๋วไว้แล้ว") = ที่ `updateSession` ยอมจริง · พารามิเตอร์ `ev` เหลือ `_ev` (ไม่ใช้แล้ว · คงลายเซ็น) |
+| MINOR-1 | `quota.ts` + `service.ts` | `lockEventModeTx` = คำสั่ง E เดิม + คอลัมน์ `saleMode` (`lockEventTx` เรียกตัวนี้) · `withEventLock` ส่ง `{saleMode}` ให้ fn · `updateEventTimeInTx(…, saleMode)`: OPEN_DATED (หลังด่าน SESSION_HAS_ORDERS เดิม) ⇒ endAt null ⇒ `END_REQUIRED` · ช่วงที่ซิงก์ (target) ปลาย ≤ ต้น ⇒ `END_BEFORE_START` · ปลาย ≤ now ⇒ `PAST_SLOT` · cutoffAt ของช่วงนอก `(startsAt, endsAt]` ⇒ `CUTOFF_OUTSIDE_WINDOW` · ทั้งหมดก่อน UPDATE (ย้อนทั้งธุรกรรม) · `updateEvent` เดิมได้ Error(reason) · เส้น SESSION ไม่เข้าเงื่อนไข (ผลเดิม · ไม่เพิ่มคำสั่ง · ลำดับล็อกเดิม) |
+| MINOR-3 | `service.ts` `updateTicketTypeAs` | select ของคำสั่งอ่านเดิมเพิ่ม `validDays` `maxEntries` ⇒ audit `before` ถูก |
+| MINOR-7 | `sellable-impl.ts` คอมเมนต์ | เติม "ต่อ OC-10" |
+
+### ข้อสอบเพิ่ม (ข้อเดิมไม่แตะ) — กลุ่ม V ใน `scripts/qc-trips-k1.2a3.mts`
+- V-1 (ก) `openDatedEnabled` ปิด/เปิด + จำนวนคำสั่งของตัวอ่าน (opts.db) เท่ากันทั้งสองค่าและเท่ากับอีเวนต์ SESSION ≤ 18
+- V-2 (ข) แผง OPEN_DATED ยอด 0 ⇒ แก้ได้ + `updateSession` แก้ได้จริง · ขายแล้ว ⇒ เหตุเดียวกับรอบเวลา + `updateSession` SESSION_HAS_ORDERS
+- V-3 (ค) `updateEventAs` OPEN_DATED endAt null / endAt ก่อน cutoff / startAt เลย endAt ⇒ ปฏิเสธ ไม่เขียน · ค่าถูกได้ · `updateEvent` เดิม throw · SESSION endAt null ผลเดิม
+- V-4 (ง) audit before/after ของ validDays/maxEntries
+
+### พิสูจน์กัด (ถอนการแก้ทีละข้อ → `K12_ONLY=V` → คืนไฟล์ · log `/root/trips-runs/k11/builder-a3r1-bite-M*.log`)
+| ตัวกลายพันธุ์ | ข้อที่แดง | อื่น |
+|---|---|---|
+| M1 `openDatedEnabled` ใน event VM = false ตายตัว | V-1 (ได้ [false,false,false,7,7]) | V-2..V-4 เขียว |
+| M2 คืนเหตุ "ตั๋วไม่ระบุวันยังแก้ช่วงเวลาไม่ได้" | V-2 | อื่นเขียว |
+| M3 ปิดด่าน OPEN_DATED ใน `updateEventTimeInTx` | V-3 (ทั้งสามคำขอผ่าน · updateEvent ไม่ throw) | อื่นเขียว |
+| M4 ถอด `validDays`/`maxEntries` จาก select | V-4 (before = null) | อื่นเขียว |
+- คืนไฟล์ทุกครั้ง (`cmp` กับสำเนาก่อนกลายพันธุ์ = ตรง)
+
+### ผลรันหลังแก้ครั้งสุดท้าย (log `/root/trips-runs/k11/builder-a3r1-final-*.log`)
+- `qc-trips-k1.2a3` **55/55** (51 เดิม + V 4) · `k1.2a3-0` 48/48 · `k1.2a2` 57/57 · `k1.2a2v` 20/20 · `k1.1` 129/129 · SKIP 0 ทุกชุด
+- typecheck ในเครื่อง 0 error
+- ข้อเดิมที่ต้อง ORACLE-EDIT: ไม่มี
+
+### จดหนี้ (ไม่แก้ตามมติ r1)
+- MINOR-2 createSessions OPEN_DATED ยุบช่อง startsAt ซ้ำก่อนตรวจทับ (ต้องตรวจบน raw ก่อนยุบ)
+- MINOR-4 createSessions SESSION เส้นเลื่อนด่าน: อีเวนต์ไม่พบ ⇒ NOT_FOUND แทน PAST_SLOT · E ถูกถือ > 5 วิ ⇒ BUSY (ควรจดในใบ)
+- MINOR-5 confirm ใช้ validDays/maxEntries จากการอ่านไม่ล็อก (หน้าต่างมิลลิวินาที) — อ่านใต้ล็อกหรือรวมใน quoteId
+- MINOR-6 AI `ai/tools.ts:1989` นับเช็กอินแบบเก่า (K1.5/AI)
+- ข้อสงสัย EPQ: เช็กอินที่รอแถวตั๋วแล้วตรวจซ้ำ EXISTS ด้วย snapshot เดิม ⇒ ออเดอร์ที่ markPaid ย้อน PAID→PENDING ในจังหวะนั้นยังเข้าได้ (เทียบเท่า "เช็กอินก่อนย้อน" · มีมาก่อน a3) ⇒ OQ267/K6
+- ใบ §8.4.3 (รอบจอ) ต้องมีคีย์ข้อความ `END_REQUIRED` `NOT_YET` `EXPIRED`
+- (หนี้ b1b เดิมเรื่อง editTimeReason ปิดแล้วในรอบนี้)
