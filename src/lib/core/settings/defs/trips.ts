@@ -579,6 +579,7 @@ const DEFS: SettingDef[] = [
   }),
   row({ key: "trips.pax.passportCutoffDays", type: "table", labelTh: "ปิดรับข้อมูลพาสปอร์ตก่อนออกเรือ (วัน)", chain: U_P, schema: z.object({ domestic: INT(0, 365), crossBorder: INT(0, 365) }).strict(), d: all({ domestic: 3, crossBorder: 21 }) }),
   row({ key: "trips.pax.cabinSharing", type: "enum", labelTh: "แชร์เคบินกับคนแปลกหน้า", chain: U_V_D, schema: z.enum(["SAME_GENDER", "ANY", "SHOP_CONFIRM"]), d: all("SAME_GENDER"), extra: { enumLabelsTh: { SAME_GENDER: "เพศเดียวกันเท่านั้น", ANY: "ไม่จำกัดเพศ", SHOP_CONFIRM: "ร้านยืนยันทีละคน" } } }),
+  row({ key: "trips.pax.cabinShareBySex", type: "bool", labelTh: "เปิดขายแยกเตียงแบบจับคู่เพศ", helpTh: "เก็บเพศเฉพาะเตียงแชร์ในห้องเพศเดียวกัน · ประกาศความเป็นส่วนตัวต้องระบุก่อนเปิด", chain: U_V_D, schema: BOOL, d: all(false) }),
   row({ key: "trips.pax.proofNotice", type: "template", labelTh: "ข้อความให้แสดงหลักฐานสิทธิ์ราคา", chain: U, schema: TEXT, d: all({ th: "โปรดแสดงหลักฐานอายุ/สัญชาติที่จุดบริการ", en: "Please show proof of age/nationality at the service point." }), extra: { templateVars: [] } }),
 
   // ── 1.5 ภาษีและเอกสารเงิน (LEGAL) ──

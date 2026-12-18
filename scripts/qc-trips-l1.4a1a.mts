@@ -263,6 +263,9 @@ try {
   console.log(`  ℹ️ สถานะ a1a: holdInput.unitIds ${"unitIds" in holdShape ? "มี" : "ไม่มี"} · REASON_TH.CABIN_WHOLE_ONLY ${"CABIN_WHOLE_ONLY" in reasonTh ? "มี" : "ไม่มี"} · ตาราง ${DBOK ? "มี" : "ไม่มี"}`);
   // ORACLE-EDIT L1.4 §3.12 (a1b · ผู้เขียนข้อสอบ): ข้อที่ผลเปลี่ยนเมื่อ a1b ปิดช่องทาง/ใส่ BERTH_REQUIRED ตัดสินตามการมี liveaboard/berths.ts — ไม่แดงย้อนหลังบนฐานก่อน a1b
   const A1B = existsSync(join(ROOT, "src/lib/modules/trips/liveaboard/berths.ts"));
+  // ORACLE-EDIT L1.4a2 §4.11: เคบิน S (sellPerBerth=true) ครึ่งเคบิน · T31 ค่าเริ่ม SAME_GENDER + สวิตช์ปิด ⇒ SLOT_CLOSED SHARE_NOT_READY แทน CABIN_WHOLE_ONLY — เมื่อมี a2 (ไม่แดงย้อนหลัง)
+  const A2 = "SHARE_NOT_READY" in reasonTh;
+  const halfS = (r: Rec, what: string) => (A2 ? failR(r, "SLOT_CLOSED", `${what} (a2)`, "SHARE_NOT_READY") : failR(r, "VALIDATION", what, "CABIN_WHOLE_ONLY"));
   const needDb = () => { if (!DBOK) throw new AssertFail("ไม่มีตาราง Vessel/TripUnit"); };
 
   type Ctx = { tenantId: string; actorUserId: string };
@@ -431,6 +434,7 @@ try {
    * ข้อคงที่ §1.1 I-1…I-5 ของรอบเตียง (ตัวช่วยเดียว · เรียกหลังทุกคำสั่ง) — คืนรายการที่ผิด (ว่าง = ผ่าน)
    * I-3 ใช้ departureIntegrity ของ L1.2 กับผังที่รอบชี้ ณ ตอนตรวจ
    */
+  let I6COL: boolean | null = null;
   const invOf = async (depId: string): Promise<string[]> => {
     const d = await depRow(depId); const bad: string[] = [];
     if (!d.id) return [`ไม่พบรอบ ${depId}`];
@@ -443,6 +447,9 @@ try {
     const stale = us.filter((u) => (u.status === "FREE" || u.status === "BLOCKED") && (u.holdId !== null || u.bookingItemId !== null));
     if (stale.length) bad.push(`I-2 เตียง FREE/BLOCKED ยังผูก holdId/bookingItemId ${stale.length} แถว`);
     if (us.some((u) => u.status === "HELD" && u.bookingItemId !== null)) bad.push("I-2 เตียง HELD มี bookingItemId");
+    // ORACLE-EDIT L1.4a2 (a2-m6 · §4.11): I-6 เตียงที่ไม่ใช่ HELD/SOLD ไม่มี shareSex/paxTypeId — ตรวจเมื่อคอลัมน์มี (ไม่แดงย้อนหลัง)
+    if (I6COL === null) I6COL = (await cols("TripUnit")).some((c) => c.column_name === "shareSex");
+    if (I6COL) { const n6 = await n1(`SELECT count(*)::int AS n FROM "TripUnit" WHERE "departureId" = $1 AND status NOT IN ('HELD', 'SOLD') AND ("shareSex" IS NOT NULL OR "paxTypeId" IS NOT NULL)`, [depId]); if (n6) bad.push(`I-6 เตียงที่ไม่ใช่ HELD/SOLD มีเพศ/ประเภทคน ${n6} แถว`); }
     const hids = [...new Set(us.filter((u) => u.holdId).map((u) => String(u.holdId)))];
     const holds = new Map((await q<Rec>(`SELECT h.id, h.status, h."unitIds", h."qtyPublic", h."qtyAllot", h."bookingId", b.status AS bst FROM "TripHold" h LEFT JOIN "TripBooking" b ON b.id = h."bookingId" WHERE h.id = ANY($1::text[])`, [hids])).map((h) => [String(h.id), h] as [string, Rec]));
     const items = new Map((await q<Rec>(`SELECT id, "bookingId", active FROM "TripBookingItem" WHERE id = ANY($1::text[])`, [us.filter((u) => u.bookingItemId).map((u) => String(u.bookingItemId))])).map((i) => [String(i.id), i] as [string, Rec]));
@@ -773,8 +780,8 @@ try {
   await st2("W-5", "เหมาเคบินเท่านั้น (MJ-6): ครึ่งเคบิน D1 (sellPerBerth=false) ⇒ CABIN_WHOLE_ONLY · ครึ่งเคบิน S1 (sellPerBerth=true) ⇒ CABIN_WHOLE_ONLY · เต็ม D1 + ครึ่ง S1 ⇒ CABIN_WHOLE_ONLY · ไม่เขียน", async () => {
     const { v, p } = await fx(); const d = await mkBerthDep(v, p, nextDate()); const fp = await fpUnits(d), c0 = await counters(d);
     failR(await hold(SC(), d, (await ids(d, ["D1"])).slice(0, 1)), "VALIDATION", "ครึ่ง D1", "CABIN_WHOLE_ONLY");
-    failR(await hold(SC(), d, (await ids(d, ["S1"])).slice(1)), "VALIDATION", "ครึ่ง S1", "CABIN_WHOLE_ONLY");
-    failR(await hold(SC(), d, [...(await ids(d, ["D1"])), ...(await ids(d, ["S1"])).slice(0, 1)]), "VALIDATION", "D1 + ครึ่ง S1", "CABIN_WHOLE_ONLY"); await noWrite(d, fp, c0, "W-5");
+    halfS(await hold(SC(), d, (await ids(d, ["S1"])).slice(1)), "ครึ่ง S1");
+    { const r = await hold(SC(), d, [...(await ids(d, ["D1"])), ...(await ids(d, ["S1"])).slice(0, 1)]); ok(r.ok === false && (reasonOf(r) === "CABIN_WHOLE_ONLY" || (A2 && reasonOf(r) === "SHARE_NOT_READY")), `D1 + ครึ่ง S1 ${fmt(r)}`); } await noWrite(d, fp, c0, "W-5");
   });
   await st2("W-6", "เตียงเสริมอย่างเดียว (F1/x) ⇒ CABIN_WHOLE_ONLY · F1 เตียงหลัก 1 + เสริม ⇒ CABIN_WHOLE_ONLY · ไม่เขียน", async () => {
     const { v, p } = await fx(); const d = await mkBerthDep(v, p, nextDate()); const fp = await fpUnits(d), c0 = await counters(d);
@@ -824,7 +831,7 @@ try {
     await pool.query(`UPDATE "TripUnit" SET status = 'BLOCKED' WHERE id = $1`, [u("S4", "บน")]); await pool.query(`UPDATE "TripDeparture" SET capacity = capacity - 1 WHERE id = $1`, [d]);
     await binv(d, "หลังปิด S4/บน");
     const fp = await fpUnits(d), c0 = await counters(d);
-    failR(await hold(SC(), d, [u("S4", "ล่าง")]), "VALIDATION", "S4/ล่าง เดี่ยว", "CABIN_WHOLE_ONLY");
+    halfS(await hold(SC(), d, [u("S4", "ล่าง")]), "S4/ล่าง เดี่ยว");
     taken(await hold(SC(), d, [u("S4", "ล่าง"), u("S4", "บน")]), "S4 ทั้งคู่ (บนถูกปิด)");
     failR(await hold(SC(), d, [u("D1", "1"), u("D1", "2"), u("F1", "x")]), "VALIDATION", "D1 + F1/x", "CABIN_WHOLE_ONLY");
     eq([await fpUnits(d), await counters(d)], [fp, c0], "ไม่เขียน"); await binv(d);

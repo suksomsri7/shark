@@ -429,6 +429,7 @@ try {
    * ข้อคงที่ §1.1 I-1…I-5 ของรอบเตียง (ตัวช่วยเดียว · เรียกหลังทุกคำสั่ง) — คืนรายการที่ผิด (ว่าง = ผ่าน)
    * I-3 ใช้ departureIntegrity ของ L1.2 กับผังที่รอบชี้ ณ ตอนตรวจ
    */
+  let I6COL: boolean | null = null;
   const invOf = async (depId: string): Promise<string[]> => {
     const d = await depRow(depId); const bad: string[] = [];
     if (!d.id) return [`ไม่พบรอบ ${depId}`];
@@ -441,6 +442,9 @@ try {
     const stale = us.filter((u) => (u.status === "FREE" || u.status === "BLOCKED") && (u.holdId !== null || u.bookingItemId !== null));
     if (stale.length) bad.push(`I-2 เตียง FREE/BLOCKED ยังผูก holdId/bookingItemId ${stale.length} แถว`);
     if (us.some((u) => u.status === "HELD" && u.bookingItemId !== null)) bad.push("I-2 เตียง HELD มี bookingItemId");
+    // ORACLE-EDIT L1.4a2 (a2-m6 · §4.11): I-6 เตียงที่ไม่ใช่ HELD/SOLD ไม่มี shareSex/paxTypeId — ตรวจเมื่อคอลัมน์มี (ไม่แดงย้อนหลัง)
+    if (I6COL === null) I6COL = (await cols("TripUnit")).some((c) => c.column_name === "shareSex");
+    if (I6COL) { const n6 = await n1(`SELECT count(*)::int AS n FROM "TripUnit" WHERE "departureId" = $1 AND status NOT IN ('HELD', 'SOLD') AND ("shareSex" IS NOT NULL OR "paxTypeId" IS NOT NULL)`, [depId]); if (n6) bad.push(`I-6 เตียงที่ไม่ใช่ HELD/SOLD มีเพศ/ประเภทคน ${n6} แถว`); }
     const hids = [...new Set(us.filter((u) => u.holdId).map((u) => String(u.holdId)))];
     const holds = new Map((await q<Rec>(`SELECT h.id, h.status, h."unitIds", h."qtyPublic", h."qtyAllot", h."bookingId", b.status AS bst FROM "TripHold" h LEFT JOIN "TripBooking" b ON b.id = h."bookingId" WHERE h.id = ANY($1::text[])`, [hids])).map((h) => [String(h.id), h] as [string, Rec]));
     const items = new Map((await q<Rec>(`SELECT id, "bookingId", active FROM "TripBookingItem" WHERE id = ANY($1::text[])`, [us.filter((u) => u.bookingItemId).map((u) => String(u.bookingItemId))])).map((i) => [String(i.id), i] as [string, Rec]));
@@ -909,9 +913,19 @@ try {
     failR(rb, "PRICE_CHANGED", "bookNow หลังเปลี่ยนประเภท", "CABIN_CHANGED"); eq(await nBookings(), nb, "ไม่มีการจอง"); await binv(d);
   });
   await st2("H-5", "holdBerthsForBasketInTx expectCabinTypeId ไม่ตรงประเภทของเตียง ⇒ PRICE_CHANGED CABIN_CHANGED · เตียงไม่เปลี่ยน · ตรง ⇒ ok", async () => {
+    // ORACLE-EDIT 18 ธ.ค. 2569 (ผู้เขียนข้อสอบ · L1.4a2 A2-M1 ใบ §4.4): holdBerthsForBasketInTx บังคับ policy ของรอบ (ไม่มี ⇒ VALIDATION POLICIES_REQUIRED · ตรึงที่ H-6)
+    //   เดิมไม่ส่ง policy ⇒ ล้มด้วย POLICIES_REQUIRED ก่อนถึงด่านประเภทเคบิน · ส่ง policy จาก loadCapacityPolicies ให้ข้อนี้ยังตรวจ CABIN_CHANGED + ทางตรง ok ตามชื่อข้อ
     const { v, p } = await fx(); const d = await mkBerthDep(v, p, nextDate()); const s5 = await ids(d, ["S5"]); const fp = await fpUnits(d);
-    const r = await inTx((tx) => (CAP?.holdBerthsForBasketInTx as AnyFn)(tx, SC(), { departureId: d, unitIds: s5, holdId: rid("th"), expectCabinTypeId: v.types.D }) as Promise<unknown>);
+    const pol = R(R(R(await trf("loadCapacityPolicies")(SC(), { departureIds: [d] })).value).departures)[d]; ok(asRec(pol), "โหลด policy ของรอบไม่ได้");
+    const r = await inTx((tx) => (CAP?.holdBerthsForBasketInTx as AnyFn)(tx, SC(), { departureId: d, unitIds: s5, holdId: rid("th"), expectCabinTypeId: v.types.D, policy: pol }) as Promise<unknown>);
     failR(r, "PRICE_CHANGED", "ประเภทไม่ตรง", "CABIN_CHANGED"); eq(await fpUnits(d), fp, "ไม่เปลี่ยน");
+    const r2 = await inTx(async (tx) => { const x = R(await (CAP?.holdBerthsForBasketInTx as AnyFn)(tx, SC(), { departureId: d, unitIds: s5, holdId: rid("th"), expectCabinTypeId: v.types.S, policy: pol })); throw Object.assign(new Error("qc-rollback"), { code: "QC_ROLLBACK", details: x }); });
+    eq([r2.code, R(r2.details).ok, R(R(r2.details).value).cabinTypeId], ["QC_ROLLBACK", true, v.types.S], "ตรง ⇒ ok (ย้อนธุรกรรมแล้ว)"); eq(await fpUnits(d), fp, "ย้อนแล้วไม่เปลี่ยน");
+  });
+  await st2("H-6", "A2-M1 (ORACLE-EDIT 18 ธ.ค. 2569): holdBerthsForBasketInTx ไม่ส่ง policy ⇒ VALIDATION POLICIES_REQUIRED · เตียงไม่เปลี่ยน", async () => {
+    const { v, p } = await fx(); const d = await mkBerthDep(v, p, nextDate()); const s5 = await ids(d, ["S5"]); const fp = await fpUnits(d);
+    failR(await inTx((tx) => (CAP?.holdBerthsForBasketInTx as AnyFn)(tx, SC(), { departureId: d, unitIds: s5, holdId: rid("th"), expectCabinTypeId: v.types.S }) as Promise<unknown>), "VALIDATION", "ไม่ส่ง policy", "POLICIES_REQUIRED");
+    eq(await fpUnits(d), fp, "ไม่เปลี่ยน");
   });
   groupLine("H");
 

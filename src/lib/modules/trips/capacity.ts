@@ -131,11 +131,20 @@ export const REASON_TH: Record<string, string> = {
   MULTI_CABIN_SPLIT_REQUIRED: "ห้องต่างประเภทในทริปเดียวกันจะแยกเป็นหลายการจอง — ตรวจค่าที่คิดซ้ำ/ส่วนลดที่หาย แล้วยืนยันการแยก",
   CABIN_CHANGED: "ประเภทห้องเปลี่ยนตั้งแต่เสนอราคา — เสนอราคาใหม่ก่อนจอง",
   LOCK_ORDER: "ลำดับการล็อกเตียงไม่ถูกต้อง — แจ้งผู้ดูแลระบบ",
+  // TRIPS L1.4a2 ▸ ขายแยกเตียง + แชร์เคบิน + จับคู่เพศ (ใบ L1.4 §4.8) · ข้อความไม่มีค่าเพศ ◂
+  SHARE_NOT_READY: "ห้องนี้ยังขายแยกเตียงไม่ได้ — จองทั้งห้อง",
+  SHARE_GENDER: "ห้องนี้รับผู้เข้าพักเพศอื่น — เลือกห้องอื่นหรือจองทั้งห้อง",
+  SHARE_NEEDS_SHOP: "ต้องให้พนักงานยืนยันการแชร์ห้องนี้",
+  SHARE_NEEDS_SHOP_UNKNOWN_SEX: "ต้องให้พนักงานยืนยันการแชร์ห้องนี้ · ห้องนี้มีผู้เข้าพักที่ไม่ทราบเพศ — ตรวจรายชื่อก่อนยืนยัน",
+  SEX_REQUIRED: "ระบุเพศของผู้เข้าพักทุกเตียงที่แชร์",
+  SEX_NOT_NEEDED: "ห้องนี้ไม่ต้องใช้ข้อมูลเพศ",
+  SHARE_INFANT: "เด็กเล็กเข้าพักห้องแชร์กับผู้อื่นไม่ได้ — จองทั้งห้อง",
+  EXTRA_PAX_INVALID: "ประเภทผู้เดินทางของเตียงเสริมไม่อยู่ในรายการ",
 };
 
 export type Failure = { ok: false; code: SellErrorCode; messageTh: string; retryable: boolean; details?: Record<string, unknown> };
 export function sellFail(code: SellErrorCode, details?: Record<string, unknown>, messageTh?: string): Failure {
-  const reason = typeof details?.reason === "string" ? REASON_TH[details.reason] : undefined;
+  const reason = typeof details?.reason === "string" ? (typeof details.why === "string" ? REASON_TH[`${details.reason}_${details.why}`] : undefined) ?? REASON_TH[details.reason] : undefined; // L1.4a2: ข้อความตาม why (UNKNOWN_SEX)
   return { ok: false, code, messageTh: messageTh ?? reason ?? MESSAGES[code], retryable: RETRYABLE.has(code), ...(details ? { details } : {}) };
 }
 
@@ -247,7 +256,12 @@ export function asTx(tx: unknown): Tx {
 
 // ═══════════════════════ ค่าตั้งที่ส่งเข้ามา (r2 ข้อ 1 · แหล่งเดียวของระยะถือ/เพดาน §4 ข้อ 10) ═══════════════════════
 /** ค่าตั้งของรอบ (T5 T6 T9 X2 X6 X31 + ผู้ให้บริการ) ณ {unitId, productId, departureId} */
-export type DeparturePolicy = { departureId: string; productId: string; t6: T6Value; durations: HoldDurations; showLeftAtOrBelow: number; unpaidHoldMaxPct: number };
+export type DeparturePolicy = {
+  departureId: string; productId: string; t6: T6Value; durations: HoldDurations; showLeftAtOrBelow: number; unpaidHoldMaxPct: number;
+  /** TRIPS L1.4a2 ▸ T31 กติกาแชร์เคบิน + สวิตช์ ⚖️ trips.pax.cabinShareBySex (ชั้น U_V_D · โหลดพร้อมค่าตั้งอื่นคำสั่งเดียว) ◂ */
+  cabinSharing: CabinSharing; shareBySex: boolean;
+};
+export type CabinSharing = "SAME_GENDER" | "ANY" | "SHOP_CONFIRM";
 /** ผลของ loadCapacityPolicies — ส่งให้ *InTx ทุกตัวที่ต้องใช้ค่าตั้ง (อ่านก่อนเปิด tx) */
 export type CapacityPolicies = { tenantId: string; unitId: string; holdCap: number; departures: Readonly<Record<string, DeparturePolicy>> };
 
@@ -466,22 +480,24 @@ async function holdFailure(tx: Tx, g: Gate, id: string, clock: Clock): Promise<C
 }
 
 // ═══════════════════════ TRIPS L1.4a1a ▸ แกนตัวนับเตียง (ใบ L1.4-current §2.2 · ทุกเส้นถือ 1a ของรอบก่อน 1c เสมอ · หลัก 1.4) ◂ ═══════════════════════
-export type BerthRow = { id: string; cabinId: string; berthId: string; status: string; holdId: string | null; bookingItemId: string | null };
+export type BerthRow = { id: string; cabinId: string; berthId: string; status: string; holdId: string | null; bookingItemId: string | null; shareSex: string | null };
 /** 1c: ล็อกแถวเตียงของรอบ (ผู้เรียกถือ 1a ของรอบนี้แล้ว) เรียง sortKey,id ใน SQL · ชุด = ทุกเตียงของเคบิน (ถือ) หรือเตียงของ hold (แปลง/ปล่อย/คืน) */
 export async function lockBerthsTx(tx: Tx, g: Gate, departureId: string, by: { cabins: readonly string[] } | { holds: readonly string[] }): Promise<BerthRow[]> {
   const set = "cabins" in by ? Prisma.sql`"cabinId" = ANY(${[...by.cabins]}::text[])` : Prisma.sql`"holdId" = ANY(${[...by.holds]}::text[])`;
   if (("cabins" in by ? by.cabins : by.holds).length === 0) return [];
   return tx.$queryRaw<BerthRow[]>`
-    SELECT "id", "cabinId", "berthId", "status", "holdId", "bookingItemId" FROM "TripUnit"
+    SELECT "id", "cabinId", "berthId", "status", "holdId", "bookingItemId", "shareSex" FROM "TripUnit"
     WHERE "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId} AND "departureId" = ${departureId} AND ${set}
     ORDER BY "sortKey", "id" FOR UPDATE`;
 }
-/** FREE → HELD ผูก hold · ไม่ครบ ⇒ BERTH_TAKEN */
-async function holdBerthsSql(tx: Tx, g: Gate, departureId: string, unitIds: readonly string[], holdId: string): Promise<void> {
+/** FREE → HELD ผูก hold + (L1.4a2) เพศของเตียงแชร์/ประเภทคนของเตียงเสริมต่อเตียงด้วย unnest ในคำสั่งเดียวกัน · ไม่ครบ ⇒ BERTH_TAKEN */
+async function holdBerthsSql(tx: Tx, g: Gate, departureId: string, unitIds: readonly string[], holdId: string, sexOf?: ReadonlyMap<string, string>, paxOf?: ReadonlyMap<string, string>): Promise<void> {
+  const ids = [...unitIds];
   const rows = await tx.$queryRaw<{ id: string }[]>`
-    UPDATE "TripUnit" SET "status" = 'HELD', "holdId" = ${holdId}, "version" = "version" + 1, "updatedAt" = now()
-    WHERE "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId} AND "departureId" = ${departureId} AND "id" = ANY(${[...unitIds]}::text[]) AND "status" = 'FREE'
-    RETURNING "id"`;
+    UPDATE "TripUnit" AS u SET "status" = 'HELD', "holdId" = ${holdId}, "shareSex" = x."s", "paxTypeId" = x."p", "version" = u."version" + 1, "updatedAt" = now()
+    FROM unnest(${ids}::text[], ${ids.map((id) => sexOf?.get(id) ?? null)}::text[], ${ids.map((id) => paxOf?.get(id) ?? null)}::text[]) AS x("uid", "s", "p")
+    WHERE u."tenantId" = ${g.tenantId} AND u."unitId" = ${g.unitId} AND u."departureId" = ${departureId} AND u."id" = x."uid" AND u."status" = 'FREE'
+    RETURNING u."id"`;
   if (rows.length !== unitIds.length) throw new CapacityAbort("BERTH_TAKEN");
 }
 /** ตัวนับของการถือเตียง: held + n (รอบเตียงเท่านั้น) · 0 แถว ⇒ แยกเหตุแบบ holdFailure โดยไม่มีสาขา BERTH_MODE */
@@ -508,19 +524,19 @@ async function convertBerthsSql(tx: Tx, g: Gate, departureId: string, holdId: st
     RETURNING "id"`;
   if (rows.length !== q) throw new CapacityAbort("STATE_CONFLICT", { reason: "BERTH_HELD_MISMATCH" }, "BERTH_HELD_MISMATCH");
 }
-/** HELD → FREE ของหลาย hold (ล้าง holdId และ bookingItemId · B-1) · ≠ Σq ⇒ STATE_CONFLICT incident */
+/** HELD → FREE ของหลาย hold (ล้าง holdId และ bookingItemId · B-1 · L1.4a2 ล้างเพศ/ประเภทคนในคำสั่งเดียวกัน) · ≠ Σq ⇒ STATE_CONFLICT incident */
 async function releaseBerthsSql(tx: Tx, g: Gate, departureId: string, holdIds: readonly string[], q: number): Promise<void> {
   if (!holdIds.length) return;
   const rows = await tx.$queryRaw<{ id: string }[]>`
-    UPDATE "TripUnit" SET "status" = 'FREE', "holdId" = NULL, "bookingItemId" = NULL, "version" = "version" + 1, "updatedAt" = now()
+    UPDATE "TripUnit" SET "status" = 'FREE', "holdId" = NULL, "bookingItemId" = NULL, "shareSex" = NULL, "paxTypeId" = NULL, "version" = "version" + 1, "updatedAt" = now()
     WHERE "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId} AND "departureId" = ${departureId} AND "holdId" = ANY(${[...holdIds]}::text[]) AND "status" = 'HELD'
     RETURNING "id"`;
   if (rows.length !== q) throw new CapacityAbort("STATE_CONFLICT", { reason: "BERTH_HELD_MISMATCH" }, "BERTH_HELD_MISMATCH");
 }
-/** SOLD → FREE ของแถวที่ล็อกแล้ว (คืนหลังขาย · ล้าง holdId/bookingItemId) · ≠ n ⇒ STATE_CONFLICT */
+/** SOLD → FREE ของแถวที่ล็อกแล้ว (คืนหลังขาย · ล้าง holdId/bookingItemId · L1.4a2 ล้างเพศ/ประเภทคน) · ≠ n ⇒ STATE_CONFLICT */
 async function returnBerthsSql(tx: Tx, g: Gate, departureId: string, unitIds: readonly string[]): Promise<void> {
   const rows = await tx.$queryRaw<{ id: string }[]>`
-    UPDATE "TripUnit" SET "status" = 'FREE', "holdId" = NULL, "bookingItemId" = NULL, "version" = "version" + 1, "updatedAt" = now()
+    UPDATE "TripUnit" SET "status" = 'FREE', "holdId" = NULL, "bookingItemId" = NULL, "shareSex" = NULL, "paxTypeId" = NULL, "version" = "version" + 1, "updatedAt" = now()
     WHERE "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId} AND "departureId" = ${departureId} AND "id" = ANY(${[...unitIds]}::text[]) AND "status" = 'SOLD'
     RETURNING "id"`;
   if (rows.length !== unitIds.length) throw new CapacityAbort("STATE_CONFLICT", { reason: "BERTH_HELD_MISMATCH" }, "BERTH_HELD_MISMATCH");
@@ -530,19 +546,28 @@ async function returnBerthsSql(tx: Tx, g: Gate, departureId: string, unitIds: re
  * เตียงเกินจำนวนคน (เตียงเสริม) ⇒ บรรทัดสุดท้าย · ไม่มีบรรทัด ⇒ ไม่ผูก (ผูกตอนแปลงภายหลัง) · ไม่ขอล็อกใหม่ (1c ถือแล้วในการแปลง)
  */
 export async function linkBerthItemsTx(tx: Tx, g: Gate, departureId: string, holdId: string, bookingId: string): Promise<number> {
-  const units = await tx.$queryRaw<{ id: string }[]>`
-    SELECT "id" FROM "TripUnit" WHERE "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId} AND "departureId" = ${departureId} AND "holdId" = ${holdId} AND "status" = 'SOLD'
+  const units = await tx.$queryRaw<{ id: string; paxTypeId: string | null }[]>`
+    SELECT "id", "paxTypeId" FROM "TripUnit" WHERE "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId} AND "departureId" = ${departureId} AND "holdId" = ${holdId} AND "status" = 'SOLD'
     ORDER BY "sortKey", "id"`;
   if (!units.length) return 0;
-  const items = await tx.$queryRaw<{ id: string; qty: number }[]>`
-    SELECT i."id", i."qty" FROM "TripBookingItem" i
+  const items = await tx.$queryRaw<{ id: string; qty: number; paxTypeId: string | null }[]>`
+    SELECT i."id", i."qty", i."paxTypeId" FROM "TripBookingItem" i
     LEFT JOIN "TripPaxType" p ON p."id" = i."paxTypeId" AND p."tenantId" = i."tenantId"
     WHERE i."tenantId" = ${g.tenantId} AND i."bookingId" = ${bookingId} AND i."active" AND i."kind" = 'SEAT' AND COALESCE(p."countsCapacity", true)
     ORDER BY p."code" NULLS LAST, i."id"`;
   if (!items.length) return 0;
-  const itemOf: string[] = [];
-  for (const it of items) for (let j = 0; j < it.qty && itemOf.length < units.length; j++) itemOf.push(it.id);
-  while (itemOf.length < units.length) itemOf.push(items[items.length - 1].id);
+  // TRIPS L1.4a2 ▸ §4.5: เตียงเสริมที่มี paxTypeId (extraBerthPaxTypeId) ⇒ บรรทัด SEAT ของประเภทนั้นก่อน (กินจำนวนของบรรทัดนั้น) · ที่เหลือ = ลำดับเดิม/บรรทัดสุดท้าย ◂
+  const left = new Map(items.map((it) => [it.id, it.qty] as [string, number]));
+  const fixed = new Map<string, string>();
+  for (const u of units) {
+    const it = u.paxTypeId ? items.find((x) => x.paxTypeId === u.paxTypeId) : undefined;
+    if (!it) continue;
+    fixed.set(u.id, it.id);
+    left.set(it.id, Math.max(0, (left.get(it.id) ?? 0) - 1));
+  }
+  const pool: string[] = [];
+  for (const it of items) for (let j = 0; j < (left.get(it.id) ?? 0); j++) pool.push(it.id);
+  const itemOf: string[] = units.map((u) => fixed.get(u.id) ?? pool.shift() ?? items[items.length - 1].id);
   const rows = await tx.$queryRaw<{ id: string }[]>`
     UPDATE "TripUnit" AS u SET "bookingItemId" = x."i", "version" = u."version" + 1, "updatedAt" = now()
     FROM unnest(${units.map((u) => u.id)}::text[], ${itemOf}::text[]) AS x("uid", "i")
@@ -570,19 +595,86 @@ async function returnSoldToReservedSeatSql(tx: Tx, g: Gate, id: string, n: numbe
   if (!rows.length && (await isBerthModeTx(tx, g, id))) throw new CapacityAbort("VALIDATION", { reason: "BERTH_TO_RESERVED" });
   return expectRows(rows, "STATE_CONFLICT");
 }
-type PlanBerth = { berthId: string; cabinId: string; bedKind: string; sellable: boolean; cabinTypeId: string };
+type PlanBerth = { berthId: string; cabinId: string; bedKind: string; sellable: boolean; cabinTypeId: string; sellPerBerth: boolean };
 /** เตียงของผังที่รอบชี้ (ไม่ล็อก · ผู้เรียกถือ 1a) เฉพาะเคบินที่แตะ */
 async function planBerthsOf(tx: Tx, g: Gate, versionId: string, cabins: readonly string[]): Promise<PlanBerth[]> {
   return tx.$queryRaw<PlanBerth[]>`
-    SELECT b."id" AS "berthId", b."cabinId", b."bedKind", b."sellable", c."cabinTypeId" FROM "VesselBerth" b
+    SELECT b."id" AS "berthId", b."cabinId", b."bedKind", b."sellable", c."cabinTypeId", c."sellPerBerth" FROM "VesselBerth" b
     JOIN "VesselCabin" c ON c."id" = b."cabinId" AND c."tenantId" = b."tenantId" AND c."unitId" = b."unitId"
     WHERE b."tenantId" = ${g.tenantId} AND b."unitId" = ${g.unitId} AND b."versionId" = ${versionId} AND b."cabinId" = ANY(${[...cabins]}::text[])`;
 }
+// ═══════════════════════ TRIPS L1.4a2 ▸ กติกาแชร์เคบิน + จับคู่เพศ (ใบ L1.4 §4.4 · ตัดสินจากแถว 1c ที่ล็อกแล้ว) ◂ ═══════════════════════
+export type ShareSex = "M" | "F" | "X";
+export type BerthLineMode = "WHOLE" | "BERTH";
+/** ข้อมูลแชร์ของคำขอถือเตียง (บรรทัด BERTH/holdInput) — berthSex เป็นข้อมูลส่วนบุคคล: ไม่ลง audit/log/hash · ใช้ตัดสินแล้วเขียนลง TripUnit.shareSex เท่านั้น */
+export type BerthShareInput = { mode?: BerthLineMode; berthSex?: readonly { unitId: string; sex: ShareSex }[]; confirmShare?: boolean; extraPaxTypeId?: string };
+export type ShareWhy = "UNKNOWN_SEX" | "SHOP_CONFIRM" | "UNSPECIFIED";
+type ShareCabin = { cabinId: string; mine: readonly string[]; others: readonly (string | null)[] };
+type ShareVerdict = { ok: true; sexOf: Map<string, ShareSex>; confirms: { cabinId: string; why: ShareWhy }[] } | { ok: false; code: SellErrorCode; details: Record<string, unknown> };
 /**
- * ใต้ 1a ของรอบเตียง: 1c ทุกเตียงของเคบินที่แตะ → ตรวจ §2.1 (ของรอบ · FREE · เหมาเคบินเท่านั้น MJ-6 · เตียงเสริมเลือกเพิ่มได้) → FREE→HELD → held + n
+ * ตาราง §4.4 (ฟังก์ชันบริสุทธิ์ · ใช้ทั้งใต้ 1c และด่านก่อนเปิดธุรกรรม) — "ผู้อื่น" (others) = เพศของแถว HELD/SOLD ของ hold อื่นในเคบิน (null = ไม่ทราบ)
+ * ไม่เก็บเพศ ⇒ sexOf ว่าง · เก็บเฉพาะ SAME_GENDER + สวิตช์เปิด · OC-1: คนแรกของเคบินว่างเป็น X ถือได้โดยไม่ต้อง confirmShare
+ */
+export function berthShareVerdict(pol: { cabinSharing: CabinSharing; shareBySex: boolean }, cabins: readonly ShareCabin[], s: BerthShareInput): ShareVerdict {
+  const no = (code: SellErrorCode, details: Record<string, unknown>): ShareVerdict => ({ ok: false, code, details });
+  const mine = new Set(cabins.flatMap((c) => c.mine));
+  const sexIn = new Map<string, ShareSex>();
+  for (const x of s.berthSex ?? []) {
+    if (sexIn.has(x.unitId) || !mine.has(x.unitId)) return no("VALIDATION", { fields: ["berthSex"] });
+    sexIn.set(x.unitId, x.sex);
+  }
+  const busy = cabins.filter((c) => c.others.length > 0);
+  if (!(pol.cabinSharing === "SAME_GENDER" && pol.shareBySex)) {
+    if (pol.cabinSharing === "SAME_GENDER" && busy.length < cabins.length) return no("SLOT_CLOSED", { reason: "SHARE_NOT_READY" });
+    if (sexIn.size) return no("VALIDATION", { reason: "SEX_NOT_NEEDED" });
+    const why: ShareWhy | null = pol.cabinSharing === "SAME_GENDER" ? "UNKNOWN_SEX" : pol.cabinSharing === "SHOP_CONFIRM" ? "SHOP_CONFIRM" : null;
+    const confirms = why ? busy.map((c) => ({ cabinId: c.cabinId, why })) : [];
+    if (confirms.length && !s.confirmShare) return no("SLOT_CLOSED", { reason: "SHARE_NEEDS_SHOP", why: confirms[0].why });
+    return { ok: true, sexOf: new Map(), confirms };
+  }
+  if ([...mine].some((u) => !sexIn.has(u))) return no("VALIDATION", { reason: "SEX_REQUIRED" });
+  const sexes = new Set(sexIn.values());
+  if (sexes.size !== 1) return no("SLOT_CLOSED", { reason: "SHARE_GENDER" }); // OQ-A5: ต่างเพศในบรรทัดเดียว ⇒ จองทั้งห้อง
+  const me = [...sexes][0];
+  for (const c of busy) if (me !== "X" && c.others.some((o) => (o === "M" || o === "F") && o !== me)) return no("SLOT_CLOSED", { reason: "SHARE_GENDER" });
+  const confirms: { cabinId: string; why: ShareWhy }[] = [];
+  for (const c of busy) {
+    if (c.others.some((o) => o === null)) confirms.push({ cabinId: c.cabinId, why: "UNKNOWN_SEX" });
+    else if (me === "X" || c.others.includes("X")) confirms.push({ cabinId: c.cabinId, why: "UNSPECIFIED" });
+  }
+  if (confirms.length && !s.confirmShare) return no("SLOT_CLOSED", { reason: "SHARE_NEEDS_SHOP", why: confirms[0].why });
+  return { ok: true, sexOf: sexIn, confirms };
+}
+/** เคบินที่แตะ ⇒ {ของฉัน · เพศของผู้อื่น} จากแถวเตียงของเคบินเหล่านั้น (HELD/SOLD ที่ไม่ใช่เตียงที่ขอ) */
+function shareCabinsOf(rows: readonly { id: string; cabinId: string; status: string; shareSex: string | null }[], want: ReadonlySet<string>): ShareCabin[] {
+  const by = new Map<string, { mine: string[]; others: (string | null)[] }>();
+  for (const r of rows) {
+    const c = by.get(r.cabinId) ?? { mine: [], others: [] };
+    if (want.has(r.id)) c.mine.push(r.id);
+    else if (r.status === "HELD" || r.status === "SOLD") c.others.push(r.shareSex);
+    by.set(r.cabinId, c);
+  }
+  return [...by.entries()].filter(([, c]) => c.mine.length > 0).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([cabinId, c]) => ({ cabinId, ...c }));
+}
+/**
+ * TRIPS L1.4a2 ▸ ด่านแชร์ก่อนเปิดธุรกรรมของตะกร้า (อ่านไม่ล็อก · คำสั่งเดียว · เฉพาะบรรทัด BERTH) — ตัดสินซ้ำใต้ 1c ตอนถือเสมอ
+ * ใช้ให้คำขอที่แชร์ไม่ได้ได้เหตุแชร์ก่อนเหตุราคา (ไม่มีการเขียน) · ผ่าน ⇒ null ◂
+ */
+export async function berthSharePrecheck(db: Tx, g: { tenantId: string; unitId: string }, departureId: string, unitIds: readonly string[], pol: DeparturePolicy, s: BerthShareInput): Promise<Failure | null> {
+  const rows = await db.$queryRaw<{ id: string; cabinId: string; status: string; shareSex: string | null }[]>`
+    SELECT u."id", u."cabinId", u."status", u."shareSex" FROM "TripUnit" u
+    WHERE u."tenantId" = ${g.tenantId} AND u."unitId" = ${g.unitId} AND u."departureId" = ${departureId}
+      AND u."cabinId" IN (SELECT x."cabinId" FROM "TripUnit" x WHERE x."tenantId" = ${g.tenantId} AND x."unitId" = ${g.unitId} AND x."departureId" = ${departureId} AND x."id" = ANY(${[...unitIds]}::text[]))`;
+  const v = berthShareVerdict(pol, shareCabinsOf(rows, new Set(unitIds)), s);
+  return v.ok ? null : sellFail(v.code, v.details);
+}
+/**
+ * ใต้ 1a ของรอบเตียง: 1c ทุกเตียงของเคบินที่แตะ → ตรวจ §2.1 (ของรอบ · FREE) → รูป WHOLE (เหมาเคบิน MJ-6 · เตียงเสริมเลือกเพิ่มได้) / BERTH (L1.4a2 แยกเตียง · เคบิน sellPerBerth)
+ * → กติกาแชร์ §4.4 จากแถวที่ล็อก (BERTH) → FREE→HELD (+เพศ/ประเภทคน) → held + n → audit ยืนยันแชร์ (ไม่มีค่าเพศ)
+ * mode ไม่ส่ง (placeHold) ⇒ ทุกเคบินที่แตะขอครบเตียงหลัก = WHOLE ไม่งั้น BERTH · `policy` = ค่าตั้งของรอบ (กติกาแชร์) · publicShare = ตรวจส่วนแบ่งสาธารณะ
  * คืน cabinTypeId (เดียว ⇒ id · หลายประเภท ⇒ เรียงคั่นจุลภาค) · ไม่เขียน TripHold (ผู้เรียก INSERT ด้วย holdId เดียวกัน)
  */
-async function holdBerthsCoreTx(tx: Tx, g: Gate, c: Ctx, d: BerthDepRow, unitIds: readonly string[], holdId: string, sharePolicy: DeparturePolicy | null): Promise<{ counters: Counters; cabinTypeId: string | null }> {
+async function holdBerthsCoreTx(tx: Tx, g: Gate, c: Ctx, d: BerthDepRow, unitIds: readonly string[], holdId: string, policy: DeparturePolicy, publicShare: boolean, share: BerthShareInput = {}): Promise<{ counters: Counters; cabinTypeId: string | null }> {
   if (!d.deckPlanVersionId) throw new CapacityAbort("VALIDATION", { reason: "NOT_BERTH_MODE" });
   const want = new Set(unitIds);
   const req = await tx.$queryRaw<{ id: string; cabinId: string }[]>`
@@ -601,16 +693,62 @@ async function holdBerthsCoreTx(tx: Tx, g: Gate, c: Ctx, d: BerthDepRow, unitIds
     throw new CapacityAbort("STATE_CONFLICT", { reason: "INTEGRITY" }, "BERTH_PLAN_MISMATCH");
   }
   const unitOfBerth = new Map(locked.map((u) => [u.berthId, u.id] as [string, string]));
-  for (const b of plan) {
-    if (!b.sellable || b.bedKind === "EXTRA") continue;
-    const u = unitOfBerth.get(b.berthId);
-    if (!u || !want.has(u)) throw new CapacityAbort("VALIDATION", { reason: "CABIN_WHOLE_ONLY" });
+  const planOfUnit = new Map(locked.map((u) => [u.id, plan.find((b) => b.berthId === u.berthId)] as [string, PlanBerth | undefined]));
+  const isMain = (b: PlanBerth) => b.sellable && b.bedKind !== "EXTRA";
+  const covers = plan.filter(isMain).every((b) => want.has(unitOfBerth.get(b.berthId) ?? ""));
+  const mode: BerthLineMode = share.mode ?? (covers ? "WHOLE" : "BERTH");
+  let sexOf = new Map<string, ShareSex>();
+  const paxOf = new Map<string, string>();
+  let confirms: { cabinId: string; why: ShareWhy }[] = [];
+  if (mode === "WHOLE") {
+    for (const b of plan) {
+      if (!isMain(b)) continue;
+      const u = unitOfBerth.get(b.berthId);
+      if (!u || !want.has(u)) throw new CapacityAbort("VALIDATION", { reason: "CABIN_WHOLE_ONLY" });
+    }
+    if (share.berthSex?.length) throw new CapacityAbort("VALIDATION", { reason: "SEX_NOT_NEEDED" }); // เหมาเคบินไม่เก็บเพศ
+    if (share.extraPaxTypeId) {
+      // §4.5: เตียงเสริมที่เลือก ⇒ ประเภทคนนั้น (ต้องเป็นประเภทนับที่ของสินค้าของรอบ · ไม่มีเตียงเสริม ⇒ EXTRA_PAX_INVALID)
+      const extras = mine.filter((u) => planOfUnit.get(u.id)?.bedKind === "EXTRA").map((u) => u.id);
+      const pt = extras.length
+        ? await tx.$queryRaw<{ id: string }[]>`
+            SELECT "id" FROM "TripPaxType" WHERE "id" = ${share.extraPaxTypeId} AND "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId} AND "productId" = ${d.productId} AND "countsCapacity" AND "active"`
+        : [];
+      if (!pt.length) throw new CapacityAbort("VALIDATION", { reason: "EXTRA_PAX_INVALID" });
+      for (const u of extras) paxOf.set(u, share.extraPaxTypeId);
+    }
+  } else {
+    // L1.4a2 §4.3: แยกเตียง = เตียงหลักขายได้ของเคบิน sellPerBerth เท่านั้น · เตียงเสริม/เคบินขายทั้งห้อง ⇒ CABIN_WHOLE_ONLY
+    if (mine.some((u) => { const b = planOfUnit.get(u.id); return !b || !isMain(b) || !b.sellPerBerth; })) throw new CapacityAbort("VALIDATION", { reason: "CABIN_WHOLE_ONLY" });
+    if (share.extraPaxTypeId) throw new CapacityAbort("VALIDATION", { reason: "EXTRA_PAX_INVALID" });
+    const v = berthShareVerdict(policy, shareCabinsOf(locked, want), share);
+    if (!v.ok) throw new CapacityAbort(v.code, v.details);
+    sexOf = v.sexOf;
+    confirms = v.confirms;
   }
-  if (isPublic(c) && sharePolicy) await assertPublicShareInTx(tx, g, c, d, unitIds.length, sharePolicy, 0);
-  await holdBerthsSql(tx, g, d.id, unitIds, holdId);
+  if (isPublic(c) && publicShare) await assertPublicShareInTx(tx, g, c, d, unitIds.length, policy, 0);
+  await holdBerthsSql(tx, g, d.id, unitIds, holdId, sexOf, paxOf);
   const counters = await holdBerthCountersSql(tx, g, d.id, unitIds.length, c.clock);
+  // §4.4: พนักงานยืนยันแชร์ ⇒ audit ต่อเคบิน (ไม่มีค่าเพศ · A2-M3)
+  for (const x of confirms) await berthAudit(tx, g, c, "trips.berth.share_confirmed", holdId, { departureId: d.id, cabinId: x.cabinId, holdId, why: x.why });
   const types = [...new Set(plan.filter((b) => cabins.includes(b.cabinId)).map((b) => b.cabinTypeId))].sort();
   return { counters, cabinTypeId: types.length ? types.join(",") : null };
+}
+/**
+ * TRIPS L1.4a2 ▸ คำขอลบข้อมูลผู้เดินทาง (A2-B1 · OQ-A4): ล้างเพศทุกเตียงของการจอง — ธุรกรรมแยกของผู้เรียก (pdpa.ts) หลัง advisory erase:
+ * 1a lockDepartureWithPlan → 1c เตียงของ hold ที่ผูกการจอง → UPDATE "shareSex" = NULL (ซ้ำได้ ผลเดียว) · รอบไม่ใช่เตียง ⇒ 0 ◂
+ */
+export async function clearBookingShareSexInTx(tx: Tx, g: Gate, input: { bookingId: string; departureId: string }): Promise<number> {
+  const d = await lockDepartureWithPlan(tx, g, input.departureId); // 1a
+  if (!d || !d.deckPlanVersionId) return 0;
+  const holds = await tx.$queryRaw<{ id: string }[]>`
+    SELECT "id" FROM "TripHold" WHERE "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId} AND "departureId" = ${d.id} AND "bookingId" = ${input.bookingId} ORDER BY "id"`;
+  const locked = await lockBerthsTx(tx, g, d.id, { holds: holds.map((h) => h.id) }); // 1c
+  const ids = locked.filter((u) => u.shareSex !== null).map((u) => u.id);
+  if (!ids.length) return 0;
+  return tx.$executeRaw`
+    UPDATE "TripUnit" SET "shareSex" = NULL, "updatedAt" = now()
+    WHERE "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId} AND "departureId" = ${d.id} AND "id" = ANY(${ids}::text[]) AND "shareSex" IS NOT NULL`;
 }
 async function berthAudit(tx: Tx, g: Gate, c: Ctx, action: string, holdId: string, after: Record<string, unknown>, targetType = "TripHold"): Promise<void> {
   if (c.actor.kind !== "STAFF" && c.actor.kind !== "SYSTEM") return;
@@ -947,6 +1085,10 @@ export const holdInput = z.strictObject({
   bookingId: ID.optional(),
   basketId: ID.optional(),
   unitIds: z.array(ID).min(1).max(QTY_MAX).optional(), // TRIPS L1.4a1a ▸ มี ⇒ ทางเตียง (เหมาเคบิน) · ไม่มี ⇒ ทางนับที่นั่งเดิมทุกบิต ◂
+  // TRIPS L1.4a2 ▸ แยกเตียง/แชร์ (§4.3): เพศต่อเตียง (ไม่เข้าแฮช) · พนักงานยืนยันแชร์ · ประเภทคนของเตียงเสริม — ใช้ได้เฉพาะทางเตียง ◂
+  berthSex: z.array(z.strictObject({ unitId: ID, sex: z.enum(["M", "F", "X"]) })).min(1).max(QTY_MAX).optional(),
+  confirmShare: z.literal(true).optional(),
+  extraBerthPaxTypeId: ID.optional(),
 });
 export type HoldInput = z.infer<typeof holdInput>;
 /** ข้อมูลแถว hold ที่ตรวจแล้ว (purpose ตามผู้กระทำ · capKey · คีย์กันซ้ำ · แฮชคำขอ · เวลาหมดจากค่าตั้งของรอบ — แหล่งเดียว M-3) */
@@ -956,7 +1098,10 @@ export function holdShapeError(c: Ctx, v: HoldInput, opts: { trustRefs: boolean 
   const purpose: HoldPurpose = v.purpose ?? "PAYMENT";
   const kind = c.actor.kind;
   if (kind === "AGENT") return sellFail("FORBIDDEN", { reason: "AGENCY_NOT_ENABLED" });
+  // TRIPS L1.4a2 ▸ ทางเตียงเปิดเฉพาะ STAFF + COUNTER (มติรอบ 3 ข้อ 5) — ด่านช่องทางก่อนด่านรูปคำขออื่น (แบบด่านราคา: ช่องทางก่อนตัวแก้เตียง) · ไม่มีคำสั่ง ◂
+  if (v.unitIds && !(kind === "STAFF" && c.channel === "COUNTER")) return sellFail("SLOT_CLOSED", { reason: "BERTH_CHANNEL_CLOSED" });
   if (!PURPOSES_BY_ACTOR[kind].includes(purpose)) return sellFail("VALIDATION", { fields: ["purpose"] });
+  if (!v.unitIds && (v.berthSex || v.confirmShare || v.extraBerthPaxTypeId)) return sellFail("VALIDATION", { fields: ["berthSex", "confirmShare", "extraBerthPaxTypeId"].filter((k) => (v as Record<string, unknown>)[k] !== undefined) }); // L1.4a2
   if (v.unitIds) {
     if (new Set(v.unitIds).size !== v.unitIds.length) return sellFail("VALIDATION", { reason: "BERTH_DUPLICATE_ID" });
     if (v.qty !== v.unitIds.length) return sellFail("VALIDATION", { reason: "BERTH_QTY_MISMATCH" });
@@ -983,7 +1128,8 @@ export function planHold(g: Gate, c: Ctx, v: HoldInput, policy: DeparturePolicy,
     capKeyHash: holdCapKeyHash(capKey),
     counted: c.actor.kind === "PUBLIC",
     idemKey: storedIdemKey(g, c.actor, v.idempotencyKey, basketHash),
-    requestHash: holdRequestHash({ departureId: v.departureId, qty: v.qty, purpose, bookingId, basketId, ...(v.unitIds ? { unitIds: [...v.unitIds].sort() } : {}) }), // L1.4a1a: unitIds เฉพาะเมื่อมี (MJ-3(6))
+    requestHash: holdRequestHash({ departureId: v.departureId, qty: v.qty, purpose, bookingId, basketId, ...(v.unitIds ? { unitIds: [...v.unitIds].sort() } : {}),
+      ...(v.confirmShare ? { confirmShare: true } : {}), ...(v.extraBerthPaxTypeId ? { extraBerthPaxTypeId: v.extraBerthPaxTypeId } : {}) }), // L1.4a1a: unitIds เฉพาะเมื่อมี (MJ-3(6)) · L1.4a2: berthSex ไม่เข้าแฮช (A2-M2 · OQ-A3)
     expiresAt,
     bookingId,
     basketId,
@@ -1065,7 +1211,7 @@ async function placeBerthHoldTx(tx: Tx, g: Gate, c: Ctx, v: HoldInput, unitIds: 
   const b = blockOf(d, policy, g.tz, c.channel, c.clock.now, false);
   if (b) throw blockAbort(d, b);
   const holdId = newId("th_");
-  const r = await holdBerthsCoreTx(tx, g, c, d, unitIds, holdId, policy);
+  const r = await holdBerthsCoreTx(tx, g, c, d, unitIds, holdId, policy, true, { ...(v.berthSex ? { berthSex: v.berthSex } : {}), ...(v.confirmShare ? { confirmShare: true } : {}), ...(v.extraBerthPaxTypeId ? { extraPaxTypeId: v.extraBerthPaxTypeId } : {}) });
   const ids = [...unitIds];
   const ok = await insertHoldRow(tx, g, {
     id: holdId, departureId: d.id, channel: c.channel, qty: ids.length, purpose: plan.purpose, capKeyHash: plan.capKeyHash, requestHash: plan.requestHash,
@@ -1083,16 +1229,24 @@ async function placeBerthHoldTx(tx: Tx, g: Gate, c: Ctx, v: HoldInput, unitIds: 
  * TRIPS L1.4a1a ▸ REHOLD ของตะกร้า (MJ-2 · booking.ts confirmTx): ถือ "ชุดเตียงเดิม" ใต้ 1a ที่ผู้เรียกถือแล้ว — ไม่ครบ ⇒ BERTH_TAKEN (ไม่เลือกเตียงใหม่)
  * ไม่เขียน TripHold (ผู้เรียก INSERT ภายหลังด้วย holdId นี้ผ่าน insertHoldInTx + unitIds) · ไม่นับเพดาน/ส่วนแบ่ง (ชั้น 0 ของตะกร้า)
  */
-export async function holdBerthsForBasketInTx(tx: unknown, ctx: unknown, input: { departureId: string; unitIds: readonly string[]; holdId: string; expectCabinTypeId?: string | null }): Promise<SellResult<{ holdId: string; qty: number; cabinTypeId: string | null }>> {
+export async function holdBerthsForBasketInTx(
+  tx: unknown,
+  ctx: unknown,
+  input: { departureId: string; unitIds: readonly string[]; holdId: string; expectCabinTypeId?: string | null; policy?: DeparturePolicy } & BerthShareInput,
+): Promise<SellResult<{ holdId: string; qty: number; cabinTypeId: string | null }>> {
   const t = asTx(tx);
   const pc = parseCtx(ctx);
   if (!pc.ok) abortOf(pc);
   assertBerthChannel(pc.c); // TRIPS L1.4a1b ▸ a1b-m2 เข็มขัด (ส่งออก · ไม่เพิ่มคำสั่ง) ◂
   const g = await gateOfTx(t, pc.c);
   if (!g) throw new CapacityAbort("NOT_FOUND");
+  // TRIPS L1.4a2 ▸ A2-M1: ค่าตั้งของรอบบังคับ (กติกาแชร์ตัดสินใต้ 1c) · ไม่มี ⇒ POLICIES_REQUIRED ◂
+  if (!input.policy || input.policy.departureId !== input.departureId) throw new CapacityAbort("VALIDATION", { reason: "POLICIES_REQUIRED", retryable: true, departureId: input.departureId });
   const d = await lockDepartureWithPlan(t, g, input.departureId); // 1a (ผู้เรียกถือแล้ว · ไม่รอ)
   if (!d) throw new CapacityAbort("NOT_FOUND");
-  const r = await holdBerthsCoreTx(t, g, pc.c, d, input.unitIds, input.holdId, null);
+  const r = await holdBerthsCoreTx(t, g, pc.c, d, input.unitIds, input.holdId, input.policy, false, {
+    ...(input.mode ? { mode: input.mode } : {}), ...(input.berthSex ? { berthSex: input.berthSex } : {}), ...(input.confirmShare ? { confirmShare: true } : {}), ...(input.extraPaxTypeId ? { extraPaxTypeId: input.extraPaxTypeId } : {}),
+  });
   // TRIPS L1.4a1b ▸ A1B-B1: ประเภทเคบินของเตียงใต้ล็อก ≠ ประเภทที่คิดราคา ⇒ PRICE_CHANGED CABIN_CHANGED (โยน ⇒ ผู้เรียก rollback ทั้งตะกร้า) ◂
   if (input.expectCabinTypeId !== undefined && input.expectCabinTypeId !== null && r.cabinTypeId !== input.expectCabinTypeId) throw new CapacityAbort("PRICE_CHANGED", { reason: "CABIN_CHANGED" });
   return { ok: true, value: { holdId: input.holdId, qty: input.unitIds.length, cabinTypeId: r.cabinTypeId } };

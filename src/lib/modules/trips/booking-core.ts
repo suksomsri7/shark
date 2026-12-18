@@ -51,6 +51,10 @@ export const lineSchema = z.strictObject({
   pax: z.array(z.strictObject({ paxTypeId: ID, qty: NN })).min(1).max(50),
   unitIds: z.array(ID).max(200).optional(),
   wholeCabinIds: z.array(ID).max(200).optional(),
+  // TRIPS L1.4a2 ▸ แยกเตียง/แชร์ (§4.3 · SN-1): เพศต่อเตียง (ไม่เข้าแฮชคำขอ · stripBerthSex) · พนักงานยืนยันแชร์ · ประเภทคนของเตียงเสริม ◂
+  berthSex: z.array(z.strictObject({ unitId: ID, sex: z.enum(["M", "F", "X"]) })).min(1).max(200).optional(),
+  confirmShare: z.literal(true).optional(),
+  extraBerthPaxTypeId: ID.optional(),
   extras: z.array(z.strictObject({ extraId: ID, qty: NN })).max(200).optional(),
   pickupZoneId: ID.optional(),
   promoCode: text(64).optional(),
