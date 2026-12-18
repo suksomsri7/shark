@@ -454,9 +454,14 @@ async function prepare(ctx: Ctx, req: FilingRequest, after?: (tx: Db, b: Built) 
       return { st: "fail" as const, fail: failOf("RUN_DATA", "runData", { runs: L.badRuns }) };
     }
     const r = buildPnd1({ ...input, items: L.items });
+    // audit 1214 POST ▸ B2 ส่งแต่รอบ PAID เข้า buildPnd1 ⇒ คำเตือน NOT_PAID ของ rd.ts ไม่เคยขึ้นอีก (รอบที่อนุมัติแล้วแต่ยังไม่จ่ายหายจากไฟล์เงียบ ๆ) ·
+    //   คืนคำเตือน: มีรอบ APPROVED (ยังไม่จ่าย) ที่วันจ่ายตามแผนอยู่ในงวดนี้ ⇒ NOT_PAID · ไฟล์ว่างเพราะเหตุนี้ ⇒ EMPTY พร้อมเหตุ notPaid · ตัวเลขในไฟล์ไม่เปลี่ยน ◂
+    const unpaid = (await runsIn(tx, ctx, from, to)).some((x) => x.status === "APPROVED");
     // fix r1 F7: ว่างเพราะรอบของงวดยังลงบัญชีไม่เสร็จ ⇒ EMPTY พร้อมเหตุ notFinal + งวด (ผู้ใช้รู้ว่าต้องปิดรอบก่อน)
     if (!r.ok && r.code === "EMPTY" && L.notFinal.length) return { st: "fail" as const, fail: { ...refusalOf(L, r), reason: `${T.notFinal} (${L.notFinal.join(", ")})`, periods: [...L.notFinal] } };
+    if (!r.ok && r.code === "EMPTY" && unpaid) return { st: "fail" as const, fail: { ...refusalOf(L, r), reason: T.notPaid } }; // audit 1214 POST ◂
     if (!r.ok) return { st: "fail" as const, fail: refusalOf(L, r) };
+    if (unpaid && !r.warnings.some((w) => w.code === "NOT_PAID")) r.warnings = [{ employeeId: null, code: "NOT_PAID", fields: [] }, ...r.warnings]; // audit 1214 POST ◂
     if (L.notFinal.length) r.warnings = [{ employeeId: null, code: "NOT_FINAL", fields: L.notFinal }, ...r.warnings];
     const b: Built = { kind, period, runId: null, r, L, options: { ...r.resolved } };
     return after ? { st: "ok" as const, ...b, fileId: await after(tx, b) } : { st: "ok" as const, ...b };
