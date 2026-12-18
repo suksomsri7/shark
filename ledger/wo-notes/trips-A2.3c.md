@@ -37,3 +37,24 @@
 - รหัสในข่าวรอบ ≤ 50 ต่อฉบับ (+ "และอีก N") · อ่าน ณ ตอนส่ง
 - เทสชุดอื่นที่ระบายคิวจริงกับฟิกซ์เจอร์เอเจนซี่ที่มีล็อกอิน EMAIL จะเรียกตัวส่งจริงถ้าฐาน QC มีกุญแจผู้ให้บริการ — ตรวจแล้ววันนี้ไม่มีชุด TRIPS ใดเรียก drainOutbox/consumers ของสองเหตุนี้นอก a2.3c
 - ไฟล์ร่วมกับรอบ a: `agency-portal-read.ts` `trips/index.ts` (ต่อท้ายไฟล์) · `fitness.mts` F18.5 บรรทัดเดียวกับที่รอบ a เพิ่ม `agentQuotaOf` ⇒ ชนตอนรวม (แก้มือ: รวมสองชื่อ)
+
+## รอบแก้ r1 (18 ธ.ค. 2569 · ผลตรวจ `reviews/A2.3c-code-review.md` M1 + หนี้ 1 + หนี้ 5)
+ไม่มี migration · ไม่แตะ `prisma/**` `core/email.ts` `core/outbox.ts` POS `notify-customer.ts` `trips/notify.ts` `.env*` · `entry.ts` ไม่ต้องแก้ (`agentNotifyPendingOf` กรอง `dedupeKey LIKE 'agency:%'` + domain agency + channel EMAIL + FAILED* ⇒ คืนแถวพักอยู่แล้ว · ข้อสอบ M-13 ยืนยัน)
+- **M1 (`agent-notify.ts`)**: เส้นทางเดียว `runEvent` (facts → ชนิด → ผู้รับ → ค่าตั้ง → ส่งต่อผู้รับ) โยนเมื่อไม่ผ่าน รวมกรณีผู้รับบางรายโยน (แถวของผู้รายนั้นอาจไม่มี) · `onAgencyNotifyEvent` catch นอก: WARN + `parkEvent` เมื่อรู้ bookingId — แถว `agency:evt:<bookingId>:<OFFERED|CANCELLED>` สถานะ `FAILED` · messageKey `agency.notify.event` · unitId = `evt.unitId` → `payload.unitId` → `f.unitId` ถ้าอ่าน facts ได้แล้ว · ชน P2002 = เงียบ · เขียนไม่ได้ (หรือไม่รู้ unitId) ⇒ `logOps ERROR` "อีเมลแจ้งเอเจนซี่ตกค้าง — ล้มก่อนส่งครบผู้รับ และพักเหตุไว้ส่งซ้ำไม่ได้"
+  - ตัวส่งซ้ำ: `KEY_EVT` ก่อน `KEY_DEP/KEY_BK` → `retryParked`: นับครั้งในสถานะแบบเดียวกับแถวผู้รับ (ครั้งแรก = FAILED ตอนพัก) · CAS (status+at) เป็น `SENDING_k` → `runEvent` ชนิดเหตุเดิม → `SENT` | `FAILED_k` + WARN | ครั้งที่ 5 ⇒ `STUCK` + ERROR "ตกค้าง" · `SENDING_5` ค้าง ⇒ STUCK + ERROR · ผลส่งของผู้รับนับเข้าผลรวม
+  - offered ที่พักไว้: ไม่มี payload ⇒ ใช้ `{ recipient: AGENT, agentAccountId: ของการจอง }` (เหตุผ่านด่าน recipient AGENT แล้วก่อนพัก)
+  - `checkRateLimitDb` โยน ⇒ ถือว่าถังเต็ม ⇒ แถว `HELD_RATE` (ถ้ายังไม่มี) + WARN "ตรวจถังส่งไม่ได้ ถือว่าเต็ม"
+- **หนี้ 1 (`agency-portal-read.ts` `agentNotifyFactsOf`)**: `cancelledAt >= d.cancelledAt` ตรง ๆ ทั้ง `withDeparture` และ `depBookings` · ยืนยันนาฬิกาเดียวกัน: `cancel-departure.ts` `iso = now.toISOString()` → UPDATE รอบ `${iso}::timestamp` · การจอง HOLD/PENDING ในธุรกรรมเดียวกัน `transitionBookingInTx(tx, staffCtx(g, userId, now))` → `parseCtx` `clock.iso = now.toISOString()` → `casStatus(..., c.clock.iso)` `${nowIso}::timestamp` (สตริงเดียวกัน) · `departures.ts cancelDeparture` ยกเลิกได้เฉพาะรอบที่ไม่มีการจอง
+- **หนี้ 5**: `sendEmailRich(..., { fetch: timedFetchOf(deps) })` — `AbortSignal.timeout(60 วิ)` (< `STALE_CLAIM_MS` 2 นาที) · ฐาน = `deps.fetch ?? globalThis.fetch` ณ ตอนส่ง · หมดเวลา ⇒ fetch โยน ⇒ `TRANSPORT_ERROR` ⇒ `FAILED` ลองใหม่ได้
+- ช่องฉีด `AgentNotifyDeps` (อาร์กิวเมนต์ที่ 2 ของ `onAgencyNotifyEvent` · `opts.deps` ของ `runAgentNotifyRetry`): `factsOf membersOf rateLimit park fetch sendTimeoutMs(≤ 60 วิ)` — ไม่ส่ง = ของจริง (outbox/cron ไม่ส่ง)
+
+### ข้อสอบ (`qc-trips-a2.3c.mts` · ผู้คุมสั่งให้เพิ่ม)
+M-13 สมาชิกล้ม 1 ครั้ง ⇒ แถวพัก → ส่งซ้ำได้คนละ 1 · แถวพัก SENT · ไม่มีฉบับเพิ่ม · `agentNotifyPendingOf` คืนแถวพัก · M-14 facts ล้ม 1 ครั้ง · M-15 เพดาน 5 ครั้ง ⇒ STUCK + ERROR แล้วหยุด · M-16 ถังล้ม ⇒ HELD_RATE · M-17 พักไม่ได้ ⇒ ERROR "ตกค้าง" · M-18 ผู้ให้บริการค้าง (timeout 300 ms) ⇒ FAILED แล้วส่งซ้ำได้ · **Z-1 เปลี่ยนคำตอบ**: z1 (ยกเลิก 30 วิก่อนรอบ) ได้ "ร้านยกเลิกการจอง" ของตัวเอง ไม่อยู่ในฉบับรอบ (เดิมคาดว่าอยู่ในฉบับรอบ — ขึ้นกับช่วงเผื่อ 1 นาทีที่ถูกเอาออก) · ตัวจำลองเพิ่มโหมด `hang` (รอสัญญาณยกเลิกของผู้เรียก)
+
+ผล: 53/53 (47 เดิม + 6 ใหม่) · พิสูจน์กัด (ถอนการแก้ชั่วคราว แล้วคืนไฟล์ด้วย `git checkout`): ไม่พัก ⇒ M-13 M-14 M-15 M-17 แดง (49/53) · ถังโยนต่อ + ไม่มี timeout + ไม่มี STUCK ของแถวพัก ⇒ M-16 M-18 M-15 แดง (50/53) · คืนช่วงเผื่อ 1 นาที ⇒ Z-1 แดง (52/53)
+
+### จุดเบี่ยง / หนี้ที่เหลือ
+1. "เส้นทางไม่ผ่าน" รวมกรณีผู้รับบางรายโยนด้วย (ไม่ใช่แค่ล้มก่อนรู้ผู้รับ) — ช่องเดียวกับ M1 (ผู้รับที่โยนก่อนมีแถว = หายถาวร) · ผู้รับที่ส่งแล้วกันซ้ำด้วยคีย์ต่อผู้รับ
+2. ช่องฉีด `park` มีไว้ให้ข้อสอบจำลอง "เขียนแถวพักไม่ได้" (ไม่มีทางทำให้ฐานล้มเฉพาะคำสั่งนี้จากข้อสอบ) · ทางจริงไม่ส่ง
+3. แถวพักที่มีอยู่แล้ว (ชน P2002) ไม่ถูกตั้งใหม่ แม้เป็น SENT/STUCK — ตามคำสั่ง "เงียบเมื่อชน P2002"
+4. ค่า 60 วิเป็นค่าเริ่มที่ข้อสอบไม่วัดตรง (ข้อสอบฉีด 300 ms เพื่อพิสูจน์การต่อสาย)
