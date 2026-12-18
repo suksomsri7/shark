@@ -82,6 +82,13 @@ import {
   portalLogoOf,
   portalSetLogoOf,
   portalAlertsOf,
+  portalDeskOf,
+  portalTableOf,
+  portalExportOf,
+  portalStatementsOf,
+  portalStatementOf,
+  portalPayOf,
+  portalQuotaOf,
   type PortalOpts,
   type PortalScope,
   type AccountWriteResult,
@@ -798,3 +805,36 @@ export async function portalAlerts(token: string, input: { shopSlug: string }, m
   return portalCall("portalAlerts", token, input, meta, portalAlertsOf);
 }
 // ◂ TRIPS A2.2a
+
+// ═══════════════ TRIPS A2.3a ▸ ตัวห่อพอร์ทัลจอใหญ่ (ใบ A2.3 §2.1 · SN-1) ═══════════════
+// 🔴 ต่อท้ายบล็อก A2.2a · ทุกตัว (token, { shopSlug, … }, meta?) → portalCall เดิม (ประตูไม่ผ่าน = NOT_FOUND ทุกไบต์) · meta.now = นาฬิกาของข้อสอบเท่านั้น
+type TableStatus = "ALL" | "HOLD" | "ACTIVE" | "NAMES_MISSING" | "CANCELLED";
+/** แผงหน้าแรกจอใหญ่ (ถังอ่านครั้งเดียว · SALES ไม่มีช่องเงินระดับบัญชี) */
+export async function portalDesk(token: string, input: { shopSlug: string; period?: "MONTH" | "YEAR" }, meta?: { now?: Date }) {
+  return portalCall("portalDesk", token, input, meta, portalDeskOf);
+}
+/** ตารางการจอง + เงินต่อแถว + counts (หน้าละ 20) */
+export async function portalTable(token: string, input: { shopSlug: string; status?: TableStatus; from?: string; to?: string; q?: string; cursor?: string }, meta?: { now?: Date }) {
+  return portalCall("portalTable", token, input, meta, portalTableOf);
+}
+/** ไฟล์ CSV ของตาราง (≤ 2,000 แถว · AuditLog 1 แถว) */
+export async function portalExport(token: string, input: { shopSlug: string; status?: TableStatus; from?: string; to?: string; q?: string; lang?: "th" | "en" }, meta?: { now?: Date }) {
+  return portalCall("portalExport", token, input, meta, portalExportOf);
+}
+/** ใบแจ้งยอดของบัญชี (cursor = รหัสใบ · SALES = FORBIDDEN) */
+export async function portalStatements(token: string, input: { shopSlug: string; cursor?: string }, meta?: { now?: Date }) {
+  return portalCall("portalStatements", token, input, meta, portalStatementsOf);
+}
+/** รายละเอียดใบแจ้งยอดตามรหัส (SALES = FORBIDDEN) */
+export async function portalStatement(token: string, input: { shopSlug: string; code: string }, meta?: { now?: Date }) {
+  return portalCall("portalStatement", token, input, meta, portalStatementOf);
+}
+/** QR พร้อมเพย์ยอดล็อก: {} ระดับบัญชี (SALES = FORBIDDEN) · { code } การจอง PAY_NOW */
+export async function portalPay(token: string, input: { shopSlug: string; code?: string }, meta?: { now?: Date }) {
+  return portalCall("portalPay", token, input, meta, portalPayOf);
+}
+/** โควตาของบัญชี (1–14 วัน · ค่าเริ่ม 7) */
+export async function portalQuota(token: string, input: { shopSlug: string; days?: number }, meta?: { now?: Date }) {
+  return portalCall("portalQuota", token, input, meta, portalQuotaOf);
+}
+// ◂ TRIPS A2.3a
