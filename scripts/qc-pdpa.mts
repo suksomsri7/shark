@@ -40,11 +40,23 @@ try {
       await prisma.appNotification.create({ data: { tenantId: tid, title: "n", body: "b" } });
     }
 
+    // ORACLE-EDIT (audit 1214 POST · qc-pdpa crashed "Do not know how to serialize a BigInt" — Customer.spent12mSatang is BigInt since f3c0f49da):
+    //   a non-zero BigInt above 2^53 must round-trip exactly (decimal string, as CRM's PDPA export) ◂
+    const BIG = BigInt("9007199254740993");
+    await prisma.customer.updateMany({ where: { tenantId: tidA }, data: { spent12mSatang: BIG } });
     // 1) export
     const exp = await pdpa.exportTenantData(tidA);
     const parsed = JSON.parse(exp) as { tenantId: string; data: Record<string, unknown[]> };
     chk("PD-1.1", "export มีโครง + ข้อมูล ≥3 model", parsed.tenantId === tidA && (parsed.data.Customer?.length ?? 0) >= 1 && (parsed.data.AppSystem?.length ?? 0) >= 1 && (parsed.data.AppNotification?.length ?? 0) >= 1, "ครบ", Object.keys(parsed.data ?? {}).length + " models");
     chk("PD-1.2", "export ไม่มีข้อมูลร้าน B ปน", !exp.includes(tidB), "สะอาด", "?");
+    { // ORACLE-EDIT (audit 1214 POST) ▸ PD-1.3 BigInt round-trip · PD-1.4 log detail with a BigInt is kept (not swallowed) ◂
+      const row = (parsed.data.Customer ?? [])[0] as { spent12mSatang?: unknown } | undefined;
+      chk("PD-1.3", "BigInt (spent12mSatang 9007199254740993) ส่งออกเป็นสตริงทศนิยมตรงทุกหลัก", row?.spent12mSatang === BIG.toString() && BigInt(String(row?.spent12mSatang)) === BIG, BIG.toString(), String(row?.spent12mSatang));
+      const pl = (await import("@/lib/platform/pdpa" as string)) as { logTenantDeletion?: (t: string, e: string, a: string | null, d?: Record<string, unknown>) => Promise<void>; listTenantDeletionLog?: (t: string) => Promise<{ event: string; detail: unknown }[]> };
+      await pl.logTenantDeletion?.(tidA, "EXPORTED", null, { qcBig: BIG });
+      const lg = ((await pl.listTenantDeletionLog?.(tidA)) ?? []).filter((x) => x.event === "EXPORTED");
+      chk("PD-1.4", "log การลบ: detail มี BigInt ⇒ บันทึกเป็นสตริง (ไม่หายเงียบ)", lg.length === 1 && (lg[0]?.detail as { qcBig?: unknown } | null)?.qcBig === BIG.toString(), "1 แถว qcBig=" + BIG.toString(), JSON.stringify(lg.map((x) => x.detail)).slice(0, 120), "MAJOR");
+    }
 
     // 2) request/cancel
     chk("PD-2.1", "requestDeletion → PENDING_DELETE + timestamp", (await pdpa.requestTenantDeletion(tidA)) === true && (await prisma.tenant.findUnique({ where: { id: tidA } }))?.status === "PENDING_DELETE", "PENDING_DELETE", "?");

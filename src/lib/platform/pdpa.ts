@@ -36,6 +36,11 @@ const DAY_MS = 86_400_000;
 //   (purge ร้านยังลบตามปกติ · ลบบัญชี = deleteUserTraces) · CalLink/CalExternalEvent เป็นแกน global อยู่แล้ว (ไม่ถูกวน) ◂
 export const PERSONAL_MODELS: readonly string[] = ["CalItem", "CalPref", "CalRoomCard", "CalTravelRule", "CalTravelDismissal"];
 
+// audit 1214 POST ▸ แถวของร้านมีคอลัมน์ BigInt (เช่น Customer.spent12mSatang · f3c0f49da) ⇒ JSON.stringify เดิมโยน "Do not know how to serialize a BigInt"
+//   ทั้ง export ล้ม · แปลงทุก BigInt เป็นสตริงทศนิยม (ไม่เสียความแม่นยำ — แบบเดียวกับ export ของ CRM `crm/privacy.ts` jsonClean/cell) ·
+//   ใช้กับทุกที่ในไฟล์นี้ที่แปลงแถวเป็น JSON ⇒ คอลัมน์ BigInt ที่เพิ่มในอนาคตไม่ทำให้ล้มอีก ◂
+export const pdpaJsonReplacer = (_key: string, v: unknown): unknown => (typeof v === "bigint" ? v.toString() : v);
+
 export async function exportTenantData(tenantId: string): Promise<string> {
   const data: Record<string, unknown[]> = {};
   for (const model of tenantScopedModels().filter((m) => !PERSONAL_MODELS.includes(m))) {
@@ -46,7 +51,7 @@ export async function exportTenantData(tenantId: string): Promise<string> {
       // ตารางที่ query ไม่ได้ (เช่นยังไม่ migrate) → ข้าม ไม่ให้ทั้ง export ล้ม
     }
   }
-  return JSON.stringify({ exportedAt: new Date().toISOString(), tenantId, data }, null, 2);
+  return JSON.stringify({ exportedAt: new Date().toISOString(), tenantId, data }, pdpaJsonReplacer, 2); // audit 1214 POST ◂
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -63,7 +68,8 @@ export async function logTenantDeletion(tenantId: string, event: TenantDeletionE
   try {
     const t = await prisma.tenant.findUnique({ where: { id: tenantId }, select: { name: true, slug: true } });
     await prisma.tenantDeletionLog.create({
-      data: { tenantId, tenantName: t?.name ?? String(detail?.tenantName ?? ""), tenantSlug: t?.slug ?? String(detail?.tenantSlug ?? ""), event, actorUserId, detail: (detail ?? undefined) as never },
+      // audit 1214 POST ▸ detail ผ่าน pdpaJsonReplacer ก่อนลง Json (BigInt ในสรุปการส่งออก/สมุด จะไม่ทำให้ log หายเงียบ) ◂
+      data: { tenantId, tenantName: t?.name ?? String(detail?.tenantName ?? ""), tenantSlug: t?.slug ?? String(detail?.tenantSlug ?? ""), event, actorUserId, detail: (detail ? JSON.parse(JSON.stringify(detail, pdpaJsonReplacer)) : undefined) as never },
     });
   } catch {
     /* log ล้มห้ามทำให้การลบ/ยกเลิกล้ม */
