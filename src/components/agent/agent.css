@@ -484,3 +484,199 @@ html:has(.agp .pg.pb) { scroll-padding-bottom: 150px; }
   .agp .vch{border:0;padding:0}
   @page{size:A5 portrait;margin:10mm}
 }
+
+/* ═══ TRIPS A2.3 รอบ b1 · พอร์ทัลจอใหญ่ (ที่มา ledger/design-trips/05b-new.css · ตัดคลาสพรีวิวกระดาษ .paper) ═══
+   🔴 ซ่อน .agtop/.tabs/.mh ที่ ≥ 1024 เฉพาะหน้าที่มีหัวจอใหญ่ .dtop (:has) — หน้าอื่นของพอร์ทัลยังไม่มีหัวจอใหญ่ จึงคงหัว/แถบล่างเดิม */
+/* ── 05b · คลาสใหม่ของรอบ A2.3 b (ต่อท้าย src/components/agent/agent.css · ใต้ .agp · ไม่มีสีใหม่ · โทเคน --ag-* เดิม) ──
+   < 1024 px = จอมือถือเดิม (.agtop + .tabs ล่าง · .pg กว้าง ≤ 420) · ≥ 1024 px = หัวจอใหญ่ .dtop + .pg.wd กว้าง ≤ 1280 · ≥ 1200 px = สองคอลัมน์ */
+.agp .dtop{display:none}
+.agp .dtop .lg{width:36px;height:36px;border-radius:10px;flex:none;overflow:hidden;display:grid;place-items:center;background:var(--ag-ink);color:var(--ag-sf);font-size:12px;font-weight:700}
+.agp .dtop .lg svg,.agp .dtop .lg img{width:100%;height:100%;display:block}
+.agp .dtop .nm{min-width:0;max-width:240px}
+.agp .dtop .nm b{display:block;font-size:15px;line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.agp .dtop .nm small{display:block;font-size:12px;color:var(--ag-mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.agp .dtop nav{display:flex;gap:2px;min-width:0;margin-left:12px;align-self:stretch}
+.agp .dtop nav a{display:flex;align-items:center;padding:0 12px;font-size:14px;color:var(--ag-mut);border-bottom:2px solid transparent;margin-bottom:-1px;white-space:nowrap}
+.agp .dtop nav a[aria-current="page"]{color:var(--ag-ink);font-weight:700;border-bottom-color:var(--ag-ink)}
+.agp .dtop .sp{flex:1}
+.agp .dtop .who{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--ag-ink2);white-space:nowrap}
+/* หัวหน้า: ชื่อช่วง + ช่วงวัน + สลับเดือน/ปี + ปุ่ม */
+.agp .dh{display:flex;align-items:center;gap:10px;flex-wrap:wrap;min-width:0}
+.agp .dh .t{flex:1 1 220px;min-width:0}
+.agp .dh .t h1{font-size:20px;line-height:1.3}
+.agp .dh .t small{display:block;font-size:12.5px;color:var(--ag-mut)}
+.agp .dh .inbtn{width:auto;min-height:40px;font-size:14px;padding:0 16px}
+/* KPI 4 ช่อง (มือถือ 2×2 · จอใหญ่ 4) */
+.agp .dk4{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}
+.agp .dk4 .kc{gap:3px}
+.agp .kc .tg{font-style:normal;margin-left:4px;vertical-align:1px;display:inline-flex;align-items:center;min-height:20px;padding:0 7px;border-radius:999px;font-size:11px;font-weight:600;color:var(--ag-ink2);background:var(--ag-sf2);border:1px solid var(--ag-line)}
+.agp .kc .kf{margin-top:auto;padding-top:8px;display:flex;gap:6px 10px;flex-wrap:wrap;align-items:center}
+.agp .kc .kf .btn{min-height:34px;font-size:13px}
+.agp .kc meter.pbar{margin:6px 0 2px}
+.agp .kc .dg{color:var(--ag-dg)}
+.agp .kc .kl.mu b{color:var(--ag-mut)}
+/* เนื้อหาสองคอลัมน์ */
+.agp .dcols{display:flex;flex-direction:column;gap:14px;min-width:0}
+.agp .dmain,.agp .dside{display:flex;flex-direction:column;gap:14px;min-width:0}
+.agp .cdh{display:flex;align-items:center;gap:8px;min-width:0;flex-wrap:wrap}
+.agp .cdh h2{font-size:15px;line-height:1.4;flex:1;min-width:0}
+.agp .cdh small{font-size:12px;color:var(--ag-mut);font-weight:400}
+/* ใบแจ้งยอด · โควตา · คอมฯ ลิงก์ — แถวในการ์ด */
+.agp .qr1{display:flex;gap:10px;align-items:flex-start;padding:9px 0;border-top:1px solid var(--ag-line);font-size:13.5px;min-width:0}
+.agp .qr1:first-of-type{border-top:0}
+.agp .qr1 .tx{flex:1;min-width:0;overflow-wrap:anywhere}
+.agp .qr1 .tx small{display:block;font-size:12px;color:var(--ag-mut)}
+.agp .qr1 .v{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+.agp .qr1 .v small{display:block;font-size:12px;color:var(--ag-mut)}
+.agp .qbar{display:block;width:84px;height:6px;margin:5px 0 0 auto}
+.agp .bigv{font-size:22px;font-weight:700;font-variant-numeric:tabular-nums;line-height:1.25;white-space:nowrap}
+/* แถบเครื่องมือของตาราง */
+.agp .tbar{display:flex;flex-direction:column;gap:10px;min-width:0}
+.agp .tbar .srch{flex:1}
+.agp .tbar .row2{display:flex;gap:8px;align-items:center;flex-wrap:wrap;min-width:0}
+.agp .tbar .row2 .rng{flex:1}
+.agp .exb{display:inline-flex;align-items:center;gap:6px}
+.agp .exb svg{width:16px;height:16px}
+.agp .spin{width:14px;height:14px;border-radius:50%;border:2px solid var(--ag-line2);border-top-color:var(--ag-ink);display:inline-block;flex:none}
+/* ตาราง: จอใหญ่ = ตารางจริง · < 1024 = แถวละการ์ด (ไม่มีเลื่อนแนวนอน) */
+.agp .xtw{min-width:0}
+.agp table.xt{width:100%;border-collapse:collapse;font-size:13.5px}
+.agp .xt thead{display:none}
+.agp .xt tbody,.agp .xt tr,.agp .xt td{display:block}
+.agp .xt tr{border:1px solid var(--ag-line);border-radius:14px;padding:11px 12px;margin-bottom:10px;background:var(--ag-sf)}
+.agp .xt tr.off{background:var(--ag-sf2)}
+.agp .xt td{padding:0;min-width:0;overflow-wrap:anywhere}
+.agp .xt .c1{display:flex;gap:6px 10px;flex-wrap:wrap;align-items:baseline;font-size:12.5px;color:var(--ag-mut)}
+.agp .xt .c1 b{font-family:ui-monospace,'DejaVu Sans Mono',Menlo,monospace;font-size:13px;color:var(--ag-ink)}
+.agp .xt .c2{font-weight:700;font-size:14px;margin:4px 0 2px}
+.agp .xt .c2 small{display:block;font-weight:400;font-size:12.5px;color:var(--ag-mut)}
+.agp .xt .cp,.agp .xt .cs{font-size:12.5px;color:var(--ag-ink2)}
+.agp .xt .cp::before,.agp .xt .cs::before,.agp .xt .cm::before{content:attr(data-l) " · ";color:var(--ag-mut)}
+.agp .xt .cm{display:flex;justify-content:space-between;gap:8px;font-size:13px;border-top:1px dotted var(--ag-line2);padding-top:4px;margin-top:4px;font-variant-numeric:tabular-nums}
+.agp .xt .cm + .cm{border-top:0;margin-top:0;padding-top:0}
+.agp .xt .cm::before{content:attr(data-l)}
+.agp .xt .cst{margin-top:8px}
+.agp .xt .chs{display:flex;gap:6px;flex-wrap:wrap}
+.agp .xt .chip{min-height:24px;font-size:12px;padding:0 8px}
+.agp .xt .na{color:var(--ag-mut)}
+.agp .xt .na small{display:block;font-size:11.5px}
+.agp .xt .me{font-weight:700}
+.agp .whm{color:var(--ag-acc);font-weight:700;margin-left:1px}
+.agp .tnote{font-size:12px;color:var(--ag-mut);display:flex;gap:6px;align-items:flex-start}
+.agp .pgr{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:12.5px;color:var(--ag-mut)}
+.agp .pgr .sp{flex:1}
+/* ใบแจ้งยอด */
+.agp .stl{display:flex;flex-direction:column}
+.agp .stl .ln{min-height:30px;padding:2px 0}
+.agp .xt tr.cut{border:0;padding:0;background:none;margin:0 0 10px}
+.agp .stl .ln .k small{display:block;font-size:11.5px;color:var(--ag-mut);font-weight:400}
+.agp .stl .ln .v.ng{color:var(--ag-ink2)}
+.agp .chk2{display:inline-flex;align-items:center;min-height:20px;padding:0 7px;border-radius:999px;font-size:11px;font-weight:700;color:var(--ag-acc);background:var(--ag-acc-bg);margin-left:6px;white-space:nowrap;vertical-align:middle}
+.agp .stv{text-decoration:line-through;color:var(--ag-mut)}
+/* แผงจ่าย QR */
+.agp .payc{display:flex;flex-direction:column;gap:12px;align-items:stretch;min-width:0}
+.agp .payq{display:flex;flex-direction:column;align-items:center;gap:8px;border:1px solid var(--ag-line);border-radius:16px;padding:16px;min-width:0}
+.agp .payq svg{width:220px;height:220px;max-width:100%}
+.agp .payq .amt{font-size:26px;font-weight:700;font-variant-numeric:tabular-nums}
+.agp .payq .to{font-size:13px;color:var(--ag-ink2);text-align:center}
+.agp .payq .to small{display:block;color:var(--ag-mut);font-family:ui-monospace,'DejaVu Sans Mono',Menlo,monospace}
+.agp .payx{display:flex;flex-direction:column;gap:12px;min-width:0}
+.agp .refb > .mu2{flex:1 1 100%}
+.agp .refb{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;border:1.5px dashed var(--ag-ink);border-radius:12px;padding:8px 12px;min-width:0}
+.agp .refb b{font:700 16px/1.3 ui-monospace,'DejaVu Sans Mono',Menlo,monospace;flex:1;min-width:0;white-space:nowrap}
+.agp ol.steps3{list-style:decimal;padding-left:20px;display:flex;flex-direction:column;gap:6px;font-size:13.5px;color:var(--ag-ink2)}
+@media (min-width:1024px){
+  .agp:has(.dtop) .agtop,.agp:has(.dtop) .tabs{display:none}
+  .agp .dtop{display:flex;align-items:center;gap:10px;padding:0 32px;min-height:64px;border-bottom:1px solid var(--ag-line);background:var(--ag-sf)}
+  .agp .pg.wd{max-width:1280px;padding:24px 32px 40px;gap:20px}
+  .agp .dh .t h1{font-size:22px}
+  .agp .dk4{grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}
+  .agp .dk4 .kc{padding:14px 16px;border-radius:16px}
+  .agp .dside{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start}
+  .agp .tbar{flex-direction:row;align-items:center;flex-wrap:wrap}
+  .agp .tbar .srch{flex:0 1 340px}
+  .agp .tbar .row2{flex:1}
+  .agp .xt thead{display:table-header-group}
+  .agp .xt tbody{display:table-row-group}
+  .agp .xt tr{display:table-row;border:0;border-radius:0;padding:0;margin:0;background:none}
+  .agp .xt tr.off td{background:var(--ag-sf2)}
+  .agp .xt th{font-size:12px;font-weight:600;color:var(--ag-mut);text-align:left;padding:8px 10px;border-bottom:1px solid var(--ag-line2);white-space:nowrap}
+  .agp .xt td{display:table-cell;padding:10px 8px;border-bottom:1px solid var(--ag-line);vertical-align:top}
+  .agp .xt td.c1 b,.agp .xt td.cs{white-space:nowrap}
+  .agp .xt th{padding:8px}
+  .agp .xt th.n,.agp .xt td.cm{text-align:right}
+  .agp .xt td.c1{display:table-cell;font-size:12px}
+  .agp .xt .c1 b{display:block}
+  .agp .xt .c2{margin:0;font-size:13.5px}
+  .agp .xt .cp::before,.agp .xt .cs::before,.agp .xt .cm::before{content:none}
+  .agp .xt td.cm{display:table-cell;border-top:0;margin:0;padding:10px;font-size:13.5px;white-space:nowrap}
+  .agp .xt .cm + .cm{padding:10px}
+  .agp .xt td.cst{margin:0}
+  .agp .xt .chs{flex-direction:column;align-items:flex-start;gap:4px}
+  .agp .payc{flex-direction:row;align-items:flex-start;gap:20px}
+  .agp .payc > .payq{flex:0 0 340px}
+  .agp .payc > .payx{flex:1;min-width:0;display:flex;flex-direction:column;gap:12px}
+  .agp .stg{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:20px;align-items:start}
+}
+@media (min-width:1200px){
+  .agp .dcols{display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:20px;align-items:start}
+  .agp .dside{display:flex;align-items:stretch}
+}
+/* พิมพ์ใบแจ้งยอด (A4 · ชื่อหน้า stA4 — ไม่ชน @page A5 ของวอเชอร์) */
+@media print{
+  .agp .dtop,.agp .noprint{display:none}
+  .agp .stprint{page:stA4}
+  @page stA4{size:A4 portrait;margin:12mm}
+}
+/* (ต่อ) ตาราง/ส่วนตาราง */
+.agp .dk4.k3{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+.agp .tsec{display:flex;flex-direction:column;gap:12px;min-width:0}
+.agp .xt td.hx{display:none}
+.agp .mback{display:none}
+@media (min-width:1024px){
+  .agp .dk4.k3{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .agp .tsec{border:1px solid var(--ag-line);border-radius:16px;padding:16px 18px}
+  .agp .tsec .fch{margin:0;padding:1px 0 3px;flex-wrap:wrap;overflow:visible}
+  .agp .xt td.hx{display:table-cell}
+  .agp:has(.dtop) .mh{display:none}
+  .agp .mback{display:inline-flex;align-items:center;gap:4px;font-size:13px;color:var(--ag-mut);margin-bottom:-8px}
+}
+.agp .dside{order:-1}
+@media (min-width:1200px){.agp .dside{order:0}}
+/* หน้าสรุปหน้าเดียว สองโครง: < 1024 = โครงมือถือเดิม (PortalHome) · ≥ 1024 = โครงจอใหญ่ — ข้อมูลชุดเดียว (portalDesk) */
+.agp .dk-only{display:none}
+@media (min-width:1024px){.agp .dk-only{display:flex}.agp .mb-only{display:none}}
+.agp .stg{display:flex;flex-direction:column;gap:14px;min-width:0}
+.agp .scol{display:flex;flex-direction:column;gap:14px;min-width:0}
+@media (min-width:1024px){.agp .stg{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:20px;align-items:start}}
+.agp .dh .t.dkt{display:none}
+@media (min-width:1024px){.agp .dh .t.dkt{display:block}}
+/* รายการผูกใบ: มือถือ = แถวกะทัดรัด (ซ้ายข้อความ · ขวายอด) */
+@media (max-width:1023px){
+  .agp .xt.xe tr{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:0 12px;padding:8px 2px;border:0;border-bottom:1px solid var(--ag-line);border-radius:0;margin:0}
+  .agp .xt.xe tr.cut{display:block;border:0}
+  .agp .xt.xe td.c1,.agp .xt.xe td.c2,.agp .xt.xe td.cp{grid-column:1;font-size:12.5px;margin:0}
+  .agp .xt.xe td.c2{font-weight:400}
+  .agp .xt.xe td.cm{grid-column:2;grid-row:1 / span 3;align-self:center;border:0;margin:0;padding:0;font-size:14px;font-weight:600}
+  .agp .xt.xe .cp::before,.agp .xt.xe .cm::before{content:none}
+}
+
+/* b1: แถวแจ้งเตือนบนจอใหญ่ (.dal = รูปเดียวกับ .al ของมือถือ — แยกชื่อเพื่อให้หน้ามีแถว .al ชุดเดียว) */
+.agp .dal{display:flex;align-items:flex-start;gap:10px;min-height:52px;padding:10px 0;border-top:1px solid var(--ag-line);font-size:14px;min-width:0;color:inherit}
+.agp .dal:first-of-type{border-top:0}
+.agp .dal .ic{width:26px;height:26px;border-radius:50%;flex:none;display:grid;place-items:center;font-size:12px;font-weight:700;border:1.5px solid var(--ag-line2);color:var(--ag-ink2);margin-top:1px}
+.agp .dal .ic.dg{border-color:var(--ag-dg);color:var(--ag-dg)}
+.agp .dal .ic.acc{border-color:var(--ag-acc);color:var(--ag-acc);background:var(--ag-acc-bg)}
+.agp .dal .tx{flex:1;min-width:0;overflow-wrap:anywhere}
+.agp .dal .tx b{display:block;font-weight:700}
+.agp .dal .tx small{display:block;font-size:12.5px;color:var(--ag-mut)}
+.agp .dal .ar{color:var(--ag-mut);font-size:18px;flex:none;align-self:center}
+/* b1: เมนูที่ยังไม่เปิด (ใบแจ้งยอด = b2) · ลิงก์ในตาราง · กล่องช่วงวัน */
+.agp .dtop nav span[aria-disabled]{display:flex;align-items:center;padding:0 12px;font-size:14px;color:var(--ag-mut2);white-space:nowrap;cursor:not-allowed}
+.agp .dtop .who .av{text-decoration:none}
+.agp .xt a{color:inherit;text-decoration:none}
+.agp .xt .c1 a b{text-decoration:underline;text-decoration-color:var(--ag-line2);text-underline-offset:3px}
+.agp .drng{gap:10px;max-width:520px}
+.agp .drng .g2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px}
+.agp .dk-only{flex-direction:column}
+.agp .lnk:disabled{color:var(--ag-mut2);text-decoration-color:var(--ag-line);cursor:not-allowed}
