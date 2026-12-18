@@ -16,6 +16,11 @@
 //   → ไม่มีผู้ให้บริการ ⇒ SKIPPED_NO_PROVIDER (จบ · WARN) → ส่ง sendEmailRich → SENT | FAILED (ลองใหม่ได้ · WARN)
 //   ครั้งที่ลองถึงผู้ให้บริการนับในสถานะ: ครั้งที่ k (k ≥ 2) = SENDING_k / FAILED_k · ครบ 5 ครั้งยังล้ม ⇒ STUCK (จบ) + logOps ERROR "…ตกค้าง"
 //   ตายหลังส่งก่อนบันทึก ⇒ ยึดคืนหลัง 2 นาทีแล้วส่งซ้ำได้ ≤ 1 ฉบับ (ข้อจำกัดที่ใบยอมรับ)
+// ▸ ล้มก่อนรู้ผู้รับ (รอบ r1 · M1): ตัวรับเหตุล้มก่อน/ระหว่างไล่ผู้รับ (อ่าน facts/ผู้รับ/ค่าตั้ง หรือผู้รับรายใดโยน) ⇒ แถวพัก 1 แถวต่อเหตุ
+//   dedupeKey agency:evt:<bookingId>:<OFFERED|CANCELLED> สถานะ FAILED (ชน P2002 = เงียบ) · ตัวส่งซ้ำเรียกเส้นทางเดิมด้วยชนิดเหตุเดิม (คีย์ต่อผู้รับกันซ้ำ)
+//   ผ่าน ⇒ แถวพัก SENT · ไม่ผ่าน ⇒ FAILED_k · ครบ 5 ครั้ง ⇒ STUCK + ERROR · เขียนแถวพักไม่ได้ ⇒ logOps ERROR "…ตกค้าง"
+//   ตรวจถัง (checkRateLimitDb) ล้ม ⇒ ถือว่าถังเต็ม ⇒ แถว HELD_RATE
+// ▸ ตัวส่งมีเวลาจำกัด (หนี้ 5): deps.fetch ของ sendEmailRich ห่อ AbortSignal.timeout(60 วิ < STALE_CLAIM_MS) ⇒ หมดเวลา = FAILED ลองใหม่ได้
 // ▸ เนื้อหา (§4.4 · มติรอบ 4 ข้อ 4 ข้อ 6): ฉบับเดียวสองภาษา ไทยก่อนอังกฤษ (หัวเรื่อง · text · html) · แม่แบบ agency.msg.* ชั้นร้าน + รายละเอียดที่ตัวแจ้งเติมเสมอ
 //   (ทริป · วันเดินทาง · รหัส · ลิงก์จาก APP_URL · "ติดต่อร้านโดยตรง" + เบอร์จาก trips.public.shopContact) · ไม่มีชื่อผู้เดินทาง/ผู้จอง · เงิน · เหตุยกเลิกภายใน ·
 //   ชื่อแพลตฟอร์ม · ผู้ส่ง = EMAIL_FROM ของเซิร์ฟเวอร์ (ชื่อแสดง = ชื่อร้าน · OQ-A23c-2)
@@ -48,6 +53,10 @@ const RETRY_GAP_MS = 30 * 60_000;
 /** แถวถังเต็มค้างนานเกินนี้ ⇒ ตกค้าง (จบ + ERROR) */
 const HELD_GIVE_UP_MS = 24 * 3_600_000;
 const MAX_CODES = 50;
+/** เวลาสูงสุดที่รอผู้ให้บริการอีเมลต่อฉบับ — ต้องน้อยกว่า STALE_CLAIM_MS (ไม่ให้ตัวอื่นยึดแถวคืนขณะยังส่งอยู่) */
+const SEND_TIMEOUT_MS = 60_000;
+const EVT_KEY_OF = { [T_OFFERED]: "OFFERED", [T_CANCELLED]: "CANCELLED" } as const;
+const EVT_MESSAGE_KEY = "agency.notify.event";
 
 const S_SENT = "SENT";
 const S_HELD = "HELD_RATE";
@@ -72,7 +81,31 @@ const isId = (v: unknown): v is string => typeof v === "string" && ID_RE.test(v)
 const errName = (e: unknown) => (e instanceof Error ? e.name : "Error").slice(0, 60);
 
 type Facts = NonNullable<Awaited<ReturnType<typeof import("@/lib/modules/trips").agentNotifyFactsOf>>>;
+type FactsQuery = { tenantId: string; bookingId?: string; departureId?: string; agentAccountId?: string };
 const tripsFacade = () => import("@/lib/modules/trips");
+export type AgentNotifyParkRow = { tenantId: string; unitId: string; domain: string; messageKey: string; dedupeKey: string; channel: string; status: string; at: Date };
+/**
+ * ช่องฉีดของผู้เรียก/ข้อสอบ — ไม่ส่ง = ของจริงทั้งหมด (consumer ของ outbox · cron เรียกโดยไม่มี deps)
+ * factsOf/membersOf/rateLimit/park แทนตัวอ่าน/ตัวเขียนฐาน · fetch ฐานของตัวส่ง (ค่าเริ่ม globalThis.fetch ณ ตอนส่ง) · sendTimeoutMs ≤ 60 วิ
+ */
+export type AgentNotifyDeps = {
+  factsOf?: (q: FactsQuery) => Promise<Facts | null>;
+  membersOf?: typeof agentMemberEmailsOf;
+  rateLimit?: typeof checkRateLimitDb;
+  park?: (row: AgentNotifyParkRow) => Promise<unknown>;
+  fetch?: typeof fetch;
+  sendTimeoutMs?: number;
+};
+const factsOfDeps = (d: AgentNotifyDeps) => d.factsOf ?? (async (q: FactsQuery) => (await tripsFacade()).agentNotifyFactsOf(q));
+const membersOfDeps = (d: AgentNotifyDeps) => d.membersOf ?? agentMemberEmailsOf;
+/** fetch ที่มีเวลาจำกัด (AbortSignal.timeout) — หมดเวลา ⇒ fetch โยน ⇒ sendEmailRich คืน ok:false (TRANSPORT_ERROR) ⇒ FAILED ลองใหม่ได้ */
+function timedFetchOf(d: AgentNotifyDeps): typeof fetch {
+  const ms = typeof d.sendTimeoutMs === "number" && Number.isFinite(d.sendTimeoutMs) ? Math.max(1, Math.min(d.sendTimeoutMs, SEND_TIMEOUT_MS)) : SEND_TIMEOUT_MS;
+  return ((input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+    const t = AbortSignal.timeout(ms);
+    return (d.fetch ?? globalThis.fetch)(input, { ...init, signal: init?.signal ? AbortSignal.any([init.signal, t]) : t });
+  }) as typeof fetch;
+}
 
 // ───────────────────────── ผู้รับ · รหัส ─────────────────────────
 const ADMIN_ROLES: ReadonlySet<string> = new Set(["OWNER", "ADMIN"]);
@@ -181,7 +214,7 @@ type Row = { id: string; status: string; at: Date };
 export type AgentNotifyOutcome = "SENT" | "FAILED" | "STUCK" | "HELD" | "NO_PROVIDER" | "DONE" | "BUSY" | "WAIT";
 const P2002 = (e: unknown) => e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002";
 
-async function deliver(job: Job, opts: { failedBefore: Date }): Promise<AgentNotifyOutcome> {
+async function deliver(job: Job, opts: { failedBefore: Date; deps: AgentNotifyDeps }): Promise<AgentNotifyOutcome> {
   const db = tenantDb({ tenantId: job.tenantId, unitId: job.unitId });
   const detail = `key=${job.dedupeKey}`;
   const row = (await db.serviceMessageLog.findUnique({ where: { tenantId_dedupeKey: { tenantId: job.tenantId, dedupeKey: job.dedupeKey } }, select: { id: true, status: true, at: true } })) as Row | null;
@@ -207,7 +240,15 @@ async function deliver(job: Job, opts: { failedBefore: Date }): Promise<AgentNot
     return "STUCK";
   }
   // ถัง (ค่าป้องกันระบบ) — ตรวจก่อน claim · เต็ม ⇒ ไม่ claim แต่เก็บงานค้างไว้ในแถว (ลองใหม่ได้)
-  const rate = await checkRateLimitDb(`agency:notify:${job.tenantId}:${job.member.memberId}`, RATE, wall);
+  //   ตรวจถังล้ม (ฐานล้ม) ⇒ ถือว่าเต็ม (รอบ r1 · M1) — ไม่ส่งแบบไม่มีถัง และไม่ทิ้งงาน
+  let rate: { ok: boolean };
+  let rateErr = "";
+  try {
+    rate = await (opts.deps.rateLimit ?? checkRateLimitDb)(`agency:notify:${job.tenantId}:${job.member.memberId}`, RATE, wall);
+  } catch (e) {
+    rate = { ok: false };
+    rateErr = errName(e);
+  }
   if (!rate.ok) {
     if (!row) {
       try {
@@ -216,7 +257,7 @@ async function deliver(job: Job, opts: { failedBefore: Date }): Promise<AgentNot
         if (!P2002(e)) throw e;
       }
     }
-    await logOps("WARN", SRC, "อีเมลแจ้งเอเจนซี่รอส่ง — ถังส่งของผู้รับเต็ม (ส่งซ้ำรอบถัดไป)", { tenantId: job.tenantId, detail });
+    await logOps("WARN", SRC, rateErr ? "อีเมลแจ้งเอเจนซี่รอส่ง — ตรวจถังส่งไม่ได้ ถือว่าเต็ม (ส่งซ้ำรอบถัดไป)" : "อีเมลแจ้งเอเจนซี่รอส่ง — ถังส่งของผู้รับเต็ม (ส่งซ้ำรอบถัดไป)", { tenantId: job.tenantId, detail: rateErr ? `${detail} err=${rateErr}` : detail });
     return "HELD";
   }
   // claim
@@ -246,7 +287,7 @@ async function deliver(job: Job, opts: { failedBefore: Date }): Promise<AgentNot
   try {
     const m = job.mail();
     const { sendEmailRich } = await import("@/lib/core/email");
-    const r = await sendEmailRich({ to: [job.member.email], subject: m.subject, text: m.text, html: m.html, ...(m.fromName ? { fromName: m.fromName } : {}) });
+    const r = await sendEmailRich({ to: [job.member.email], subject: m.subject, text: m.text, html: m.html, ...(m.fromName ? { fromName: m.fromName } : {}) }, { fetch: timedFetchOf(opts.deps) });
     ok = r.ok === true;
     why = ok ? "" : String(r.error ?? "").slice(0, 40);
   } catch (e) {
@@ -277,45 +318,87 @@ function jobsOf(tenantId: string, kind: AgentNotifyKind, f: Facts, members: Agen
 }
 
 // ───────────────────────── ตัวรับเหตุ ─────────────────────────
+/** ข้อผิดพลาดของเส้นทาง: ผู้รับบางรายโยน (แถวของผู้รับนั้นอาจไม่มี) ⇒ ทั้งเหตุถือว่าไม่ผ่าน (พัก/ลองใหม่ · คีย์ต่อผู้รับกันซ้ำ) */
+class AgentNotifyPathError extends Error {
+  constructor(n: number) {
+    super(`ผู้รับล้ม ${n} ราย`);
+    this.name = "AgentNotifyPathError";
+  }
+}
+/**
+ * เส้นทางเดียวของเหตุ (ตัวรับเหตุ + ตัวส่งซ้ำของแถวพัก): facts → ชนิดข่าว → ผู้รับ → ค่าตั้ง → ส่งต่อผู้รับ · โยนเมื่อไม่ผ่าน
+ * payload null = เหตุ offered ที่พักไว้ (ผ่านด่าน recipient AGENT แล้วตอนรับเหตุ · บัญชี = ของการจอง)
+ */
+async function runEvent(a: { tenantId: string; type: string; bookingId: string; payload: Record<string, unknown> | null; onUnit?: (unitId: string) => void }, deps: AgentNotifyDeps, failedBefore: Date): Promise<AgentNotifyOutcome[]> {
+  const f = await factsOfDeps(deps)({ tenantId: a.tenantId, bookingId: a.bookingId });
+  if (!f) return [];
+  a.onUnit?.(f.unitId);
+  const kind = kindOf(a.type, a.payload ?? { recipient: "AGENT", agentAccountId: f.agentAccountId }, f);
+  if (!kind || !f.agentAccountId) return [];
+  const members = await membersOfDeps(deps)({ tenantId: a.tenantId, agentAccountId: f.agentAccountId });
+  if (!members.length) return [];
+  const c = await contentOf(a.tenantId, f.unitId);
+  const outs: AgentNotifyOutcome[] = [];
+  let failed = 0;
+  for (const j of jobsOf(a.tenantId, kind, f, members, c)) {
+    try {
+      outs.push(await deliver(j, { failedBefore, deps }));
+    } catch (e) {
+      // ผู้รับรายนี้ล้มก่อน/ระหว่างบันทึก (ฐาน) — ผู้รับอื่นไปต่อ · ทั้งเหตุนับว่าไม่ผ่าน ⇒ พัก/ลองใหม่
+      failed++;
+      await logOps("WARN", SRC, "อีเมลแจ้งเอเจนซี่ล้มระหว่างทาง — ส่งซ้ำรอบถัดไป", { tenantId: a.tenantId, detail: `key=${j.dedupeKey} err=${errName(e)}` });
+    }
+  }
+  if (failed) throw new AgentNotifyPathError(failed);
+  return outs;
+}
+const evtKeyOf = (type: string, bookingId: string) => `agency:evt:${bookingId}:${type === T_OFFERED ? EVT_KEY_OF[T_OFFERED] : EVT_KEY_OF[T_CANCELLED]}`;
+/** แถวพักของเหตุที่ล้มก่อนรู้/ส่งครบผู้รับ (FAILED · ชน P2002 = มีแล้ว เงียบ) · เขียนไม่ได้ ⇒ ERROR "ตกค้าง" */
+async function parkEvent(a: { tenantId: string; unitId: string | null; type: string; bookingId: string; eventId: string }, deps: AgentNotifyDeps): Promise<void> {
+  const dedupeKey = evtKeyOf(a.type, a.bookingId);
+  try {
+    if (!a.unitId) throw new Error("NoUnit");
+    const row: AgentNotifyParkRow = { tenantId: a.tenantId, unitId: a.unitId, domain: "agency", messageKey: EVT_MESSAGE_KEY, dedupeKey, channel: "EMAIL", status: failedOf(1), at: new Date() };
+    if (deps.park) await deps.park(row);
+    else await tenantDb({ tenantId: a.tenantId, unitId: a.unitId }).serviceMessageLog.create({ data: row, select: { id: true } });
+  } catch (e) {
+    if (P2002(e)) return;
+    await logOps("ERROR", SRC, "อีเมลแจ้งเอเจนซี่ตกค้าง — ล้มก่อนส่งครบผู้รับ และพักเหตุไว้ส่งซ้ำไม่ได้", { tenantId: a.tenantId, detail: `key=${dedupeKey} event=${a.eventId} err=${errName(e)}` });
+  }
+}
+
 /** consumer ของ trips.booking.cancel_choice_offered · trips.booking.cancelled (ผ่าน compose ใน outbox-consumers) — ไม่ throw · ไม่ใช่เอเจนซี่ ⇒ จบเงียบ */
-export async function onAgencyNotifyEvent(evt: { id?: string; tenantId: string; type: string; payload: unknown; systemId?: string | null; unitId?: string | null }): Promise<void> {
+export async function onAgencyNotifyEvent(evt: { id?: string; tenantId: string; type: string; payload: unknown; systemId?: string | null; unitId?: string | null }, deps: AgentNotifyDeps = {}): Promise<void> {
+  let bookingId = "";
+  let unitId: string | null = null;
   try {
     if (!evt || (evt.type !== T_OFFERED && evt.type !== T_CANCELLED) || !isId(evt.tenantId)) return;
     const p = isRec(evt.payload) ? evt.payload : {};
-    const bookingId = isId(p.bookingId) ? p.bookingId : isId(p.id) ? p.id : "";
-    if (!bookingId) return;
+    const bid = isId(p.bookingId) ? p.bookingId : isId(p.id) ? p.id : "";
+    if (!bid) return;
     if (evt.type === T_OFFERED && (p.recipient !== "AGENT" || !isId(p.agentAccountId))) return;
-    const f = await (await tripsFacade()).agentNotifyFactsOf({ tenantId: evt.tenantId, bookingId });
-    if (!f) return;
-    const kind = kindOf(evt.type, p, f);
-    if (!kind || !f.agentAccountId) return;
-    const members = await agentMemberEmailsOf({ tenantId: evt.tenantId, agentAccountId: f.agentAccountId });
-    if (!members.length) return;
-    const c = await contentOf(evt.tenantId, f.unitId);
-    const failedBefore = new Date(Date.now() - RETRY_GAP_MS);
-    for (const j of jobsOf(evt.tenantId, kind, f, members, c)) {
-      try {
-        await deliver(j, { failedBefore });
-      } catch (e) {
-        // ผู้รับรายนี้ล้มก่อน/ระหว่างบันทึก (ฐาน) — แถวที่ claim แล้วจะถูกยึดคืนโดยตัวส่งซ้ำ · ผู้รับอื่นไปต่อ
-        await logOps("WARN", SRC, "อีเมลแจ้งเอเจนซี่ล้มระหว่างทาง — ส่งซ้ำรอบถัดไป", { tenantId: evt.tenantId, detail: `key=${j.dedupeKey} err=${errName(e)}` });
-      }
-    }
+    bookingId = bid;
+    unitId = isId(evt.unitId) ? evt.unitId : isId(p.unitId) ? p.unitId : null;
+    await runEvent({ tenantId: evt.tenantId, type: evt.type, bookingId, payload: p, onUnit: (u) => { unitId = u; } }, deps, new Date(Date.now() - RETRY_GAP_MS));
   } catch (e) {
-    // ล้มก่อนรู้ผู้รับ (ยังไม่มีแถว log) ⇒ ops ให้เห็น · ไม่โยน (มติรอบ 4 ข้อ 1: ห้ามให้ outbox เรียกตัวรับเหตุอื่นซ้ำ)
-    await logOps("WARN", SRC, "อีเมลแจ้งเอเจนซี่ล้มก่อนบันทึก — ไม่ได้ส่ง", { tenantId: isId(evt?.tenantId) ? evt.tenantId : undefined, detail: `event=${String(evt?.id ?? "").slice(0, 60)} type=${String(evt?.type ?? "").slice(0, 60)} err=${errName(e)}` });
+    // ล้มก่อน/ระหว่างไล่ผู้รับ ⇒ ops ให้เห็น + พักเหตุไว้ให้ตัวส่งซ้ำ (รอบ r1 · M1) · ไม่โยน (มติรอบ 4 ข้อ 1: ห้ามให้ outbox เรียกตัวรับเหตุอื่นซ้ำ)
+    const tenantId = isId(evt?.tenantId) ? evt.tenantId : undefined;
+    const eventId = String(evt?.id ?? "").slice(0, 60);
+    await logOps("WARN", SRC, bookingId ? "อีเมลแจ้งเอเจนซี่ล้มระหว่างทาง — พักเหตุไว้ส่งซ้ำรอบถัดไป" : "อีเมลแจ้งเอเจนซี่ล้มก่อนบันทึก — ไม่ได้ส่ง", { tenantId, detail: `event=${eventId} type=${String(evt?.type ?? "").slice(0, 60)} err=${errName(e)}` });
+    if (bookingId && tenantId) await parkEvent({ tenantId, unitId, type: evt.type, bookingId, eventId }, deps);
   }
 }
 
 // ───────────────────────── ตัวส่งซ้ำ (งานรายชั่วโมง) ─────────────────────────
 export type AgentNotifyRetryResult = { scanned: number; sent: number; failed: number; held: number; stuck: number; skipped: number; more: boolean };
+const KEY_EVT = /^agency:evt:([A-Za-z0-9_-]{1,128}):(OFFERED|CANCELLED)$/;
 const KEY_DEP = /^agency:dep:([A-Za-z0-9_-]{1,128}):([A-Za-z0-9_-]{1,128})$/;
 const KEY_BK = /^agency:([A-Za-z0-9_-]{1,128}):(BOOKING_CANCELLED|REQUEST_REJECTED):([A-Za-z0-9_-]{1,128})$/;
 /**
  * ส่งแถวที่ค้าง (FAILED* ห่าง ≥ 30 นาทีจาก now · HELD_RATE · SENDING* ค้าง > 2 นาทีตามเวลาจริง) — tenantIds ว่าง/ไม่ส่ง = ทุกร้านที่มีบัญชีเอเจนซี่ ·
  * ผู้รับ/การจองไม่เข้าเงื่อนไขแล้ว (สมาชิกถูกปิด · บัญชีถูกปิด · ไม่มีอีเมล) ⇒ SKIPPED_GONE (จบ) · ไม่ throw (ล้มทั้งรอบ = ops WARN)
  */
-export async function runAgentNotifyRetry(opts: { tenantIds?: readonly string[] | null; now?: Date; deadline?: number; limit?: number } = {}): Promise<AgentNotifyRetryResult> {
+export async function runAgentNotifyRetry(opts: { tenantIds?: readonly string[] | null; now?: Date; deadline?: number; limit?: number; deps?: AgentNotifyDeps } = {}): Promise<AgentNotifyRetryResult> {
   const out: AgentNotifyRetryResult = { scanned: 0, sent: 0, failed: 0, held: 0, stuck: 0, skipped: 0, more: false };
   try {
     const now = opts.now instanceof Date && Number.isFinite(opts.now.getTime()) ? opts.now : new Date();
@@ -328,11 +411,19 @@ export async function runAgentNotifyRetry(opts: { tenantIds?: readonly string[] 
       statuses: { failed: FAILED_RETRYABLE, held: S_HELD, sending: SENDING_ALL },
     });
     if (rows.length > limit) out.more = true;
+    const deps: AgentNotifyDeps = opts.deps ?? {};
+    const count = (res: AgentNotifyOutcome) => {
+      if (res === "SENT") out.sent++;
+      else if (res === "FAILED") out.failed++;
+      else if (res === "HELD") out.held++;
+      else if (res === "STUCK") out.stuck++;
+      else if (res === "NO_PROVIDER") out.skipped++;
+    };
     const factsCache = new Map<string, Facts | null>();
     const contentCache = new Map<string, Content>();
     const facts = async (tenantId: string, q: { bookingId?: string; departureId?: string; agentAccountId?: string }) => {
       const ck = `${tenantId}|${q.bookingId ?? ""}|${q.departureId ?? ""}|${q.agentAccountId ?? ""}`;
-      if (!factsCache.has(ck)) factsCache.set(ck, await (await tripsFacade()).agentNotifyFactsOf({ tenantId, ...q }));
+      if (!factsCache.has(ck)) factsCache.set(ck, await factsOfDeps(deps)({ tenantId, ...q }));
       return factsCache.get(ck) ?? null;
     };
     for (const r of rows.slice(0, limit)) {
@@ -342,11 +433,16 @@ export async function runAgentNotifyRetry(opts: { tenantIds?: readonly string[] 
       }
       out.scanned++;
       try {
+        const ev = KEY_EVT.exec(r.dedupeKey);
+        if (ev) {
+          for (const res of await retryParked(r, ev[1], ev[2] === EVT_KEY_OF[T_OFFERED] ? T_OFFERED : T_CANCELLED, deps, failedBefore)) count(res);
+          continue;
+        }
         const dep = KEY_DEP.exec(r.dedupeKey), bk = dep ? null : KEY_BK.exec(r.dedupeKey);
         if (!dep && !bk) continue;
         const memberId = dep ? dep[2] : (bk as RegExpExecArray)[3];
         const kind: AgentNotifyKind = dep ? "DEP_CANCELLED" : ((bk as RegExpExecArray)[2] as AgentNotifyKind);
-        const m = (await agentMemberEmailsOf({ tenantId: r.tenantId, memberIds: [memberId] }))[0];
+        const m = (await membersOfDeps(deps)({ tenantId: r.tenantId, memberIds: [memberId] }))[0];
         const f = m ? (dep ? await facts(r.tenantId, { departureId: dep[1], agentAccountId: m.agentAccountId }) : await facts(r.tenantId, { bookingId: (bk as RegExpExecArray)[1] })) : null;
         const codes = m && f && !f.linkId ? codesFor(kind, f, m) : null;
         if (!m || !f || !codes) {
@@ -358,12 +454,7 @@ export async function runAgentNotifyRetry(opts: { tenantIds?: readonly string[] 
         const ck = `${r.tenantId}|${f.unitId}`;
         if (!contentCache.has(ck)) contentCache.set(ck, await contentOf(r.tenantId, f.unitId));
         const c = contentCache.get(ck) as Content;
-        const res = await deliver({ tenantId: r.tenantId, unitId: f.unitId, kind, dedupeKey: r.dedupeKey, member: m, mail: () => mailOf(kind, f, codes, c) }, { failedBefore });
-        if (res === "SENT") out.sent++;
-        else if (res === "FAILED") out.failed++;
-        else if (res === "HELD") out.held++;
-        else if (res === "STUCK") out.stuck++;
-        else if (res === "NO_PROVIDER") out.skipped++;
+        count(await deliver({ tenantId: r.tenantId, unitId: f.unitId, kind, dedupeKey: r.dedupeKey, member: m, mail: () => mailOf(kind, f, codes, c) }, { failedBefore, deps }));
       } catch (e) {
         await logOps("WARN", SRC, "ตัวส่งซ้ำอีเมลแจ้งเอเจนซี่ล้มที่แถวหนึ่ง — ลองรอบถัดไป", { tenantId: r.tenantId, detail: `key=${r.dedupeKey} err=${errName(e)}` });
       }
@@ -372,4 +463,35 @@ export async function runAgentNotifyRetry(opts: { tenantIds?: readonly string[] 
     await logOps("WARN", SRC, "ตัวส่งซ้ำอีเมลแจ้งเอเจนซี่ล้ม — ลองรอบถัดไป", { detail: `err=${errName(e)}` });
   }
   return out;
+}
+
+/**
+ * แถวพัก agency:evt:<bookingId>:<OFFERED|CANCELLED> — claim (CAS status+at) → เส้นทางเดิมด้วยชนิดเหตุเดิม → SENT | FAILED_k | STUCK (ครบ 5 ครั้ง + ERROR)
+ * นับครั้งในสถานะเหมือนแถวผู้รับ (ครั้งแรก = FAILED ตอนพัก) · SENDING_k ค้าง (ตายกลางทาง) = นับว่าลองแล้ว
+ */
+async function retryParked(r: { tenantId: string; unitId: string; dedupeKey: string; status: string; at: Date }, bookingId: string, type: string, deps: AgentNotifyDeps, failedBefore: Date): Promise<AgentNotifyOutcome[]> {
+  const db = tenantDb({ tenantId: r.tenantId, unitId: r.unitId });
+  const detail = `key=${r.dedupeKey}`;
+  const k = attemptsOf(r.status) + 1;
+  const cas = (status: string) => db.serviceMessageLog.updateMany({ where: { tenantId: r.tenantId, dedupeKey: r.dedupeKey, status: r.status, at: r.at }, data: { status, at: new Date() } });
+  if (k > AGENT_NOTIFY_MAX_TRIES) {
+    if ((await cas(S_STUCK)).count === 1) await logOps("ERROR", SRC, "อีเมลแจ้งเอเจนซี่ตกค้าง — เหตุที่พักไว้ลองครบแล้วไม่สำเร็จ", { tenantId: r.tenantId, detail });
+    return ["STUCK"];
+  }
+  if ((await cas(sendingOf(k))).count !== 1) return ["BUSY"];
+  const finish = (status: string) => db.serviceMessageLog.updateMany({ where: { tenantId: r.tenantId, dedupeKey: r.dedupeKey, status: sendingOf(k) }, data: { status, at: new Date() } });
+  try {
+    const outs = await runEvent({ tenantId: r.tenantId, type, bookingId, payload: null }, deps, failedBefore);
+    await finish(S_SENT);
+    return outs;
+  } catch (e) {
+    if (k >= AGENT_NOTIFY_MAX_TRIES) {
+      await finish(S_STUCK);
+      await logOps("ERROR", SRC, `อีเมลแจ้งเอเจนซี่ตกค้าง — เหตุที่พักไว้ลองครบ ${AGENT_NOTIFY_MAX_TRIES} ครั้งแล้วไม่สำเร็จ`, { tenantId: r.tenantId, detail: `${detail} err=${errName(e)}` });
+      return ["STUCK"];
+    }
+    await finish(failedOf(k));
+    await logOps("WARN", SRC, `อีเมลแจ้งเอเจนซี่ (เหตุที่พักไว้) ล้มอีก (ครั้งที่ ${k}/${AGENT_NOTIFY_MAX_TRIES}) — ส่งซ้ำรอบถัดไป`, { tenantId: r.tenantId, detail: `${detail} err=${errName(e)}` });
+    return ["FAILED"];
+  }
 }

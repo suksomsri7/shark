@@ -10,6 +10,7 @@
 //    ผู้รับทุกคนเป็น @example.test · APP_URL = https://qc-a23c-portal.invalid · EMAIL_FROM = qc-from@qc-a23c.invalid (ค่าตั้งเซิร์ฟเวอร์ · ใช้ตรวจว่าไม่ฝังโดเมน)
 // 🔴 ร้านชั่วคราว slug `trips-a23c-*` · ตัวตน/ผู้ใช้เอเจนซี่ `a23cqc*` · อีเมล `trips-a23c-*` · ถัง agency:notify ของร้านชั่วคราว — ลบใน finally + กวาดค้างตอนเริ่ม
 // 🔴 ไม่เรียก drainOutbox (ฐาน QC ใช้ร่วม): ข้อสอบอ่านแถว OutboxEvent ของร้านชั่วคราวเองแล้วส่งเข้า consumers[type] (ทางจริงของคิว) หรือ onAgencyNotifyEvent ตรง
+// รอบแก้ r1 (ผู้คุมสั่งผู้สร้างเพิ่มในไฟล์นี้ · reviews/A2.3c-code-review.md M1 + หนี้ 1 + หนี้ 5): M-13..M-18 ใหม่ · Z-1 เปลี่ยนคำตอบตามหนี้ 1 (ไม่มีช่วงเผื่อ 1 นาที)
 // รัน: bash scripts/iso.sh bash scripts/qc-trips.sh bash scripts/with-gate-lock.sh pnpm exec tsx scripts/qc-trips-a2.3c.mts
 //
 // ═══════════════ สัญญาชื่อ (SN) — จากใบ §4 ═══════════════
@@ -125,7 +126,7 @@ const q = async <T extends pg.QueryResultRow = Rec>(sql: string, params: unknown
 type Mail = { seq: number; to: string[]; cc: string[]; bcc: string[]; from: string; replyTo: string; subject: string; html: string; text: string; all: string; snap: { k: string; s: string }[]; status: number };
 const MAILS: Mail[] = []; // ส่งสำเร็จ (ตอบ 200)
 const ATTEMPTS: Mail[] = []; // ทุกคำขอถึง api.resend.com (รวมที่ตอบผิดพลาด)
-let MAIL_MODE: "ok" | "500" | "throw" = "ok";
+let MAIL_MODE: "ok" | "500" | "throw" | "hang" = "ok";
 let SNAP_TENANTS: string[] = [];
 const BLOCKED: string[] = [];
 const REAL_FETCH = globalThis.fetch;
@@ -143,6 +144,10 @@ globalThis.fetch = (async (input: unknown, init?: RequestInit): Promise<Response
     const m: Mail = { seq: ATTEMPTS.length + 1, to: strArr(b.to), cc: strArr(b.cc), bcc: strArr(b.bcc), from: String(b.from ?? ""), replyTo: String(b.reply_to ?? b.replyTo ?? ""), subject, html, text, all: `${subject}\n${html}\n${text}`, snap, status: 0 };
     ATTEMPTS.push(m);
     if (MAIL_MODE === "throw") { m.status = -1; throw new TypeError("qc: transport down"); }
+    if (MAIL_MODE === "hang") { // ผู้ให้บริการค้าง: ไม่ตอบจนกว่าสัญญาณยกเลิกของผู้เรียกจะทำงาน (ไม่มีสัญญาณ = ค้างตลอดไป · แบบ fetch จริง)
+      m.status = -2; const sig = init?.signal;
+      await new Promise<never>((_, rej) => { if (!sig) return; if (sig.aborted) rej(sig.reason); else sig.addEventListener("abort", () => rej(sig.reason ?? new Error("aborted")), { once: true }); });
+    }
     if (MAIL_MODE === "500") { m.status = 500; return new Response(JSON.stringify({ message: "qc provider error" }), { status: 500, headers: { "content-type": "application/json" } }); }
     m.status = 200; MAILS.push(m);
     return new Response(JSON.stringify({ id: `qcmail_${m.seq}` }), { status: 200, headers: { "content-type": "application/json" } });
@@ -240,6 +245,7 @@ try {
   const ENVI = await tryImport("@/lib/env");
   const RLI = await tryImport("@/lib/core/rate-limit-db");
   const OCI = await tryImport("@/lib/outbox-consumers");
+  const ENTRY = await tryImport("@/lib/modules/agency/entry");
   const fnOf = (m: { mod: Rec | null; err: string }, n: string, where: string): AnyFn => { const f = m.mod?.[n]; if (typeof f !== "function") throw new AssertFail(`${where} ไม่มี ${n}${m.err ? ` (${m.err.slice(0, 100)})` : ""}`); return f as AnyFn; };
   const T = (n: string) => fnOf(TRI, n, "facade trips");
   const PX = (n: string) => fnOf(PAXM, n, "trips/passengers");
@@ -636,10 +642,10 @@ try {
   });
   /** ตัวส่งซ้ำ (SN-7) · now ล่วงหน้า (OC-10) */
   let RETRY_SHIFT = 0;
-  const retry = async (o: { now?: Date } = {}) => {
+  const retry = async (o: { now?: Date; deps?: Rec } = {}) => {
     const f = AGI.mod?.runAgentNotifyRetry; if (typeof f !== "function") throw new NotBuilt("@/lib/modules/agency ไม่ส่งออก runAgentNotifyRetry");
     const now = o.now ?? new Date(Date.now() + (RETRY_SHIFT += 2) * HOUR);
-    return withTimer(Promise.resolve((f as AnyFn)({ tenantIds: [tA, tB], now })), 180_000, "runAgentNotifyRetry");
+    return withTimer(Promise.resolve((f as AnyFn)({ tenantIds: [tA, tB], now, ...(o.deps ? { deps: o.deps } : {}) })), 180_000, "runAgentNotifyRetry");
   };
   const needRetry = () => { if (typeof AGI.mod?.runAgentNotifyRetry !== "function") throw new NotBuilt("@/lib/modules/agency ไม่ส่งออก runAgentNotifyRetry"); };
   const withCode = (ms: Mail[], code: string) => ms.filter((m) => m.all.includes(code));
@@ -723,6 +729,69 @@ try {
     const sts = await Promise.all(keys.map(async (k0) => String((await logRow(k0))?.status ?? "-"))); const warns = await opsSince(t0, "WARN");
     const m0 = mark(); await pump([B.m9]); await retry();
     eq([out.threw, out.resend, sts, warns.length > 0, agMails(m0).length], ["", 0, ["SKIPPED_NO_PROVIDER", "SKIPPED_NO_PROVIDER"], true, 0], `ลูก ${fmt(out)}`);
+  });
+
+  // ── รอบแก้ r1: M1 (ล้มก่อนมีแถว log) · หนี้ 5 (ตัวส่งมีเวลาจำกัด) — การจอง KM ใหม่ต่อข้อ (n*) · ฉีดผ่าน deps ของ onAgencyNotifyEvent/runAgentNotifyRetry ──
+  const evKey = (bid: string, t: "OFFERED" | "CANCELLED" = "CANCELLED") => `agency:evt:${bid}:${t}`;
+  /** ตัวห่อที่โยนเฉพาะเรียกครั้งแรก (ฐานล้มชั่วคราว) แล้วส่งต่อของจริง */
+  const failOnce = (real: AnyFn) => { const o = { n: 0, fn: async (...a: unknown[]) => { o.n++; if (o.n === 1) throw new Error("qc: db down once"); return real(...a); } }; return o; };
+  const newKm = async (tag: string): Promise<Evt> => {
+    await book(tag, () => agBook("KM", "own", D.DO)); const r = await shopCancelUnpaid(B[tag]); ok(r.ok === true, `cancel ${tag}: ${fmt(r)}`);
+    const e = (await evRows([B[tag]]))[0]; ok(e, `ไม่มีเหตุ ${tag}`); return e;
+  };
+  const rcptRows = async (bid: string) => (await logs()).filter((r) => r.dedupeKey.includes(bid) && !r.dedupeKey.startsWith("agency:evt:")).length;
+  await st("M-13", "[service] r1 M1 (ก): agentMemberEmailsOf ล้ม 1 ครั้งตอนรับเหตุ (n1) ⇒ ไม่โยน · ไม่มีฉบับ/แถวผู้รับ · แถวพัก agency:evt:<n1>:CANCELLED = FAILED · agentNotifyPendingOf คืนแถวพัก · ตัวส่งซ้ำ ⇒ own/adm คนละ 1 ฉบับพอดี + แถวพัก SENT · ตัวส่งซ้ำอีก 2 รอบ + outbox ส่งเหตุซ้ำ ⇒ ไม่มีฉบับเพิ่ม", async () => {
+    needBuilt(); needRetry(); needFx(); const e = await newKm("n1"); const mem = failOnce(fnOf(ENTRY, "agentMemberEmailsOf", "agency/entry"));
+    const m0 = mark(); let threw = "";
+    try { await notifier()(e, { membersOf: mem.fn }); } catch (x) { threw = errMsg(x); }
+    const s0 = [agMails(m0).length, await rcptRows(B.n1), await statusOf(evKey(B.n1))];
+    const pend = asArr(await fnOf(ENTRY, "agentNotifyPendingOf", "agency/entry")({ tenantIds: [tA], failedBefore: new Date(Date.now() + 3 * HOUR), staleBefore: new Date(Date.now() - 2 * MIN), statuses: { failed: ["FAILED"], held: "HELD_RATE", sending: ["SENDING"] }, limit: 1000 })).map((r) => String(r.dedupeKey));
+    await retry(); const first = rcpts(withCode(agMails(m0), BC.n1)); const st1 = await statusOf(evKey(B.n1));
+    const m1 = mark(); await retry(); await retry(); await pump([B.n1]);
+    eq([threw, mem.n, s0, pend.includes(evKey(B.n1)), first, st1, withCode(agMails(m1), BC.n1).length], ["", 1, [0, 0, "FAILED"], true, KMR(), "SENT", 0], "พักแล้วส่งซ้ำ");
+  });
+  await st("M-14", "[service] r1 M1 (ก): อ่าน facts ล้ม 1 ครั้งตอนรับเหตุ (n2) ⇒ ไม่โยน · แถวพัก FAILED · ตัวส่งซ้ำ ⇒ own/adm คนละ 1 ฉบับ + แถวพัก SENT · รอบถัดไปไม่มีฉบับเพิ่ม", async () => {
+    needBuilt(); needRetry(); needFx(); const e = await newKm("n2"); const fx = failOnce(T("agentNotifyFactsOf"));
+    const m0 = mark(); let threw = "";
+    try { await notifier()(e, { factsOf: fx.fn }); } catch (x) { threw = errMsg(x); }
+    const s0 = [agMails(m0).length, await rcptRows(B.n2), await statusOf(evKey(B.n2))];
+    await retry(); const first = rcpts(withCode(agMails(m0), BC.n2)); const st1 = await statusOf(evKey(B.n2)); const m1 = mark(); await retry();
+    eq([threw, fx.n, s0, first, st1, withCode(agMails(m1), BC.n2).length], ["", 1, [0, 0, "FAILED"], KMR(), "SENT", 0], "พักแล้วส่งซ้ำ");
+  });
+  await st("M-15", "[service] r1 M1: แถวพักอยู่ใต้เพดาน 5 ครั้ง — facts ล้มตลอด (n3) ⇒ ตัวรับเหตุ 1 + ตัวส่งซ้ำ 4 ⇒ แถวพัก STUCK + logOps ERROR 'ตกค้าง' (คีย์แถวพัก · ไม่มีที่อยู่อีเมล) · ตัวส่งซ้ำอีก 3 รอบไม่เรียกเส้นทางอีก (ไม่วนไม่จบ)", async () => {
+    needBuilt(); needRetry(); needFx(); const e = await newKm("n3"); const real = T("agentNotifyFactsOf");
+    const bad = { n: 0, fn: async (qq: unknown) => { if (R(qq).bookingId !== B.n3) return real(qq); bad.n++; throw new Error("qc: db down"); } };
+    const t0 = new Date(Date.now() - 2_000); let threw = "";
+    try { await notifier()(e, { factsOf: bad.fn }); } catch (x) { threw = errMsg(x); }
+    const trail: string[] = [await statusOf(evKey(B.n3))];
+    for (let i = 0; i < 4; i++) { await retry({ deps: { factsOf: bad.fn } }); trail.push(await statusOf(evKey(B.n3))); }
+    const n5 = bad.n; for (let i = 0; i < 3; i++) await retry({ deps: { factsOf: bad.fn } });
+    const errs = (await opsSince(t0, "ERROR")).filter((x) => /ตกค้าง/.test(String(x.message)) && String(x.detail ?? "").includes(evKey(B.n3)));
+    eq([threw, trail, n5, bad.n, errs.length, errs.filter((x) => `${x.message} ${x.detail ?? ""}`.includes("@")).length, await rcptRows(B.n3)], ["", ["FAILED", "FAILED_2", "FAILED_3", "FAILED_4", "STUCK"], 5, 5, 1, 0, 0], "เพดาน");
+  });
+  await st("M-16", "[service] r1 M1 (ข): checkRateLimitDb ล้มก่อน claim (ถังของ own · n4) ⇒ ไม่โยน · ถือว่าถังเต็ม: แถวของ own = HELD_RATE (ไม่ส่ง) · adm ได้ 1 (SENT) · ตัวส่งซ้ำ ⇒ own ได้ 1 · adm รวม 1", async () => {
+    needBuilt(); needRetry(); needFx(); const e = await newKm("n4"); const rl = fnOf(RLI, "checkRateLimitDb", "core/rate-limit-db");
+    const rate = async (k0: unknown, o: unknown, now: unknown) => { if (String(k0).endsWith(`:${KM().own.memberId}`)) throw new Error("qc: rate db down"); return rl(k0, o, now); };
+    const [ko, ka] = keysOf(B.n4); const m0 = mark(); let threw = "";
+    try { await notifier()(e, { rateLimit: rate }); } catch (x) { threw = errMsg(x); }
+    const first = withCode(agMails(m0), BC.n4); const s1 = [await statusOf(ko), await statusOf(ka)];
+    await retry(); const all = withCode(agMails(m0), BC.n4);
+    eq([threw, countTo(first, KM().own.email), countTo(first, KM().adm.email), s1, countTo(all, KM().own.email), countTo(all, KM().adm.email), await statusOf(ko)], ["", 0, 1, ["HELD_RATE", "SENT"], 1, 1, "SENT"], "ถังล้ม");
+  });
+  await st("M-17", "[service] r1 M1 (ค): facts ล้ม + เขียนแถวพักไม่ได้ (n5) ⇒ ไม่โยน · logOps ERROR ที่มีคำว่า 'ตกค้าง' + คีย์แถวพัก (ไม่มีที่อยู่อีเมล) · ไม่มีแถวพัก", async () => {
+    needBuilt(); needFx(); const e = await newKm("n5"); const fx = failOnce(T("agentNotifyFactsOf"));
+    const t0 = new Date(Date.now() - 2_000); let threw = ""; let parks = 0;
+    try { await notifier()(e, { factsOf: fx.fn, park: async () => { parks++; throw new Error("qc: park down"); } }); } catch (x) { threw = errMsg(x); }
+    const errs = (await opsSince(t0, "ERROR")).filter((x) => /ตกค้าง/.test(String(x.message)) && String(x.detail ?? "").includes(evKey(B.n5)));
+    eq([threw, parks, errs.length, errs.filter((x) => `${x.message} ${x.detail ?? ""}`.includes("@")).length, await statusOf(evKey(B.n5))], ["", 1, 1, 0, "-"], "พักไม่ได้");
+  });
+  await st("M-18", "[service] r1 หนี้ 5 (จ): ผู้ให้บริการค้างไม่ตอบ (n6 · timeout ที่ฉีด 300 มิลลิวินาที) ⇒ ตัวรับเหตุจบเองภายใน 20 วิ ไม่โยน · ตัวส่งถูกเรียก 2 ครั้ง · แถว own/adm = FAILED (ลองใหม่ได้) · ผู้ให้บริการกลับมา ⇒ ตัวส่งซ้ำส่งคนละ 1", async () => {
+    needBuilt(); needRetry(); needFx(); const e = await newKm("n6"); const a0 = ATTEMPTS.length; let threw = "";
+    MAIL_MODE = "hang";
+    try { await withTimer(Promise.resolve(notifier()(e, { sendTimeoutMs: 300 })), 20_000, "ตัวรับเหตุ (ผู้ให้บริการค้าง)"); } catch (x) { threw = errMsg(x); } finally { MAIL_MODE = "ok"; }
+    const tried = withCode(ATTEMPTS.slice(a0), BC.n6).length; const s1 = await Promise.all(keysOf(B.n6).map(statusOf));
+    const m0 = mark(); await retry();
+    eq([threw, tried, s1, rcpts(withCode(agMails(m0), BC.n6))], ["", 2, ["FAILED", "FAILED"], KMR()], "หมดเวลา");
   });
 
   // ═══════════════ S เนื้อหา (S17 · §4.4) ═══════════════
@@ -814,7 +883,7 @@ try {
   // ═══════════════ W ไม่ถดถอย ═══════════════
   // ═══════════════ Z จุดเบี่ยงของผู้สร้าง (ตรวจซ้ำ · wo-notes/trips-A2.3c.md "จุดเบี่ยง") ═══════════════
   section("Z", "จุดเบี่ยง: ยกเลิกการจองก่อนยกเลิกรอบไม่นาน · ตัวส่งซ้ำเคารพ tenantIds/deadline");
-  await st("Z-1", "[service] ร้านยกเลิกการจองเดี่ยว z1 '30 วินาทีก่อน' ยกเลิกรอบ DZ (z2 ขายแล้ว · z3 ยกเลิก 5 นาทีก่อน) ⇒ ไม่มีสองฉบับเรื่องเดียวกัน: own/adm ได้ฉบับที่มีรหัส z1 คนละ 1 ฉบับพอดี (= ฉบับร้านยกเลิกรอบ · ไม่มีแถว BOOKING_CANCELLED ของ z1) · พฤติกรรมของ z3 จดเป็นข้อมูล", async () => {
+  await st("Z-1", "[service] r1 หนี้ 1 (ง): ร้านยกเลิกการจองเดี่ยว z1 '30 วินาทีก่อน' ยกเลิกรอบ DZ (z2 ขายแล้ว · z3 ยกเลิก 5 นาทีก่อน) ⇒ z1 ได้ข่าวชนิดของตัวเอง: own/adm ได้ฉบับที่มีรหัส z1 คนละ 1 ฉบับพอดี = ฉบับ 'ร้านยกเลิกการจอง' (แถว BOOKING_CANCELLED ของ z1 ต่อ own/adm) · ฉบับรอบ DZ ไม่มีรหัส z1 · พฤติกรรมของ z3 จดเป็นข้อมูล", async () => {
     needBuilt(); needFx();
     for (const t of ["z1", "z3"]) { const r = await shopCancelUnpaid(B[t]); ok(r.ok === true, `cancel ${t}: ${fmt(r)}`); }
     const r = await cancelDep(D.DZ); ok(r.ok === true, `cancelDep DZ: ${fmt(r)}`);
@@ -826,7 +895,9 @@ try {
     const z3m = ms.filter((m) => m.all.includes(BC.z3)).map((m) => `${to1(m).split("-")[3]}:${m.subject.slice(0, 40)}`);
     INFO.push(`Z-1 z3 (ยกเลิก 5 นาทีก่อนยกเลิกรอบ): แถว log ${fmt(z3log)} · ฉบับที่มีรหัส z3 ${fmt(z3m)}`);
     const z1to = (e: string) => ms.filter((m) => to1(m) === e && m.all.includes(BC.z1)).length;
-    eq([p.errors, z1to(KA().own.email), z1to(KA().adm.email), (await logs()).filter((x) => x.dedupeKey.includes(B.z1)).length, !!(await logRow(kDep(D.DZ, KA().own.memberId)))], [[], 1, 1, 0, true], "z1");
+    const depMails = ms.filter((m) => m.all.includes(BC.z2));
+    eq([p.errors, z1to(KA().own.email), z1to(KA().adm.email), (await logs()).filter((x) => x.dedupeKey.includes(B.z1)).map((x) => x.dedupeKey).sort(), depMails.length > 0, depMails.filter((m) => m.all.includes(BC.z1)).length, !!(await logRow(kDep(D.DZ, KA().own.memberId)))],
+      [[], 1, 1, [KA().own, KA().adm].map((u) => kBk(B.z1, "BOOKING_CANCELLED", u.memberId)).sort(), true, 0, true], "z1");
   });
   await st("Z-2", "[service] ตัวส่งซ้ำเคารพ tenantIds และ deadline: แถว FAILED ค้างของร้าน A ⇒ เรียกด้วย tenantIds [ร้าน B] ไม่แตะแถวร้าน A · deadline ผ่านไปแล้ว ⇒ ไม่แตะ/ไม่ส่ง · ตัวควบคุม: เรียกปกติ ⇒ แถวเปลี่ยน", async () => {
     needBuilt(); needRetry(); needFx(); const f = AGI.mod?.runAgentNotifyRetry as AnyFn;

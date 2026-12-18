@@ -420,6 +420,8 @@ export async function agentAlertsOf(q: AgentPortalReadQuery & { limit: number })
 // TRIPS A2.3c ▸ ข้อเท็จจริงของอีเมลแจ้งเอเจนซี่ (ใบ A2.3 §4.1 · มติรอบ 4) — ผู้เรียก = agency/agent-notify.ts เท่านั้น (fitness F18.5)
 //   คิวรีเดียว: การจอง (ด้วย id หรือ "การจองแรกของบัญชีในรอบ") · รอบ · สินค้า · ร้าน · มี audit ปฏิเสธคำขอหรือไม่ · การจองของบัญชีเดียวกันในรอบ (ขอบเขตลิงก์ไม่นับ)
 //   withDeparture = รอบ CANCELLED ∧ (การจองยังไม่ยกเลิก ∨ ถูกยกเลิกพร้อม/หลังรอบ) — การจองที่ร้านยกเลิกก่อนยกเลิกรอบไม่นับเป็นข่าวรอบ
+//     "พร้อม/หลังรอบ" เทียบตรง (ไม่มีช่วงเผื่อ · รอบ r1 หนี้ 1): การจองที่ยกเลิกในธุรกรรมยกเลิกรอบใช้นาฬิกาเดียวกับรอบ
+//     (cancel-departure.ts iso = now.toISOString() · transitionBookingInTx → parseCtx clock.iso จาก now เดียวกัน → casStatus) ⇒ cancelledAt เท่ากันทุกไบต์
 //   🔴 ไม่มีข้อมูลผู้จอง/ผู้เดินทาง/เงิน · tenantId ผูกทุกตาราง
 export type AgentNotifyFacts = {
   bookingId: string; code: string; status: string; agentAccountId: string | null; agentUserId: string | null; linkId: string | null; unitId: string; departureId: string;
@@ -442,14 +444,14 @@ export async function agentNotifyFactsOf(q: { tenantId: string; bookingId?: stri
     )
     SELECT b."id" AS "bookingId", b."code", b."status", b."agentAccountId", b."agentUserId", b."linkId", b."unitId", b."departureId", b."createdAt",
       d."status" AS "depStatus",
-      (d."status" = 'CANCELLED' AND (b."status" <> 'CANCELLED' OR (b."cancelledAt" IS NOT NULL AND d."cancelledAt" IS NOT NULL AND b."cancelledAt" >= d."cancelledAt" - interval '1 minute'))) AS "withDeparture",
+      (d."status" = 'CANCELLED' AND (b."status" <> 'CANCELLED' OR (b."cancelledAt" IS NOT NULL AND d."cancelledAt" IS NOT NULL AND b."cancelledAt" >= d."cancelledAt"))) AS "withDeparture",
       to_char(d."localDate", 'YYYY-MM-DD') AS "localDate", p."title", t."name" AS "shopName", t."slug" AS "shopSlug",
       EXISTS (SELECT 1 FROM "AuditLog" a WHERE a."tenantId" = b."tenantId" AND a."createdAt" >= b."createdAt" AND a."targetId" = b."id" AND a."action" = 'trips.booking.reject') AS "rejected",
       (SELECT COALESCE(json_agg(json_build_object('code', x."code", 'agentUserId', x."agentUserId") ORDER BY x."code"), '[]'::json) FROM (
         SELECT b2."code", b2."agentUserId" FROM "TripBooking" b2
         WHERE b2."tenantId" = b."tenantId" AND b2."departureId" = b."departureId" AND b2."agentAccountId" = b."agentAccountId" AND b2."linkId" IS NULL
           AND (b2."status" IN ('HOLD', 'PENDING', 'CONFIRMED', 'PART_PAID', 'PAID')
-            OR (b2."status" = 'CANCELLED' AND b2."cancelledAt" IS NOT NULL AND d."cancelledAt" IS NOT NULL AND b2."cancelledAt" >= d."cancelledAt" - interval '1 minute'))
+            OR (b2."status" = 'CANCELLED' AND b2."cancelledAt" IS NOT NULL AND d."cancelledAt" IS NOT NULL AND b2."cancelledAt" >= d."cancelledAt"))
         ORDER BY b2."code" LIMIT 200) x) AS "depBookings"
     FROM base b
     JOIN "TripDeparture" d ON d."id" = b."departureId" AND d."tenantId" = b."tenantId"
