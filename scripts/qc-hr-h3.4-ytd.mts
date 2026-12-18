@@ -52,9 +52,9 @@ S3.8|A8|C|R|[db] BKK boundary in DB: payDate 2031-12-31T16:59:59Z uses the 2031 
 S3.9|A9|C|R|[db] FIELDS (negative · non-int · string) · WHT_OVER · months > month(asOf) ⇒ FIELDS · year ⇒ YEAR · nothing written · SSO 1,000,000 saved + SSO_HIGH
 S3.10|A10 Q10|C|R|[db] rev history: edit ⇒ rev 2, rev 1 intact + superseded · stale expectRev ⇒ REV_CHANGED · clear ⇒ no live row + audit · DB partial unique + CHECK hold
 S3.11|A11 Q4|C|R|[db] 50 ทวิ = items + opening (36,000,000 / 205,000 / SSO) · not stale · candidate · live cert ⇒ save CERT_ISSUED + locked · void ⇒ save ok ⇒ re-issue 36,000,100
-S3.12|A12 Q6|C|R|[db] ภ.ง.ด.1ก 2031 includes the opening · opening-only leaver listed (1ก + candidates) · ภ.ง.ด.1 2031-08 / 2031-09 and สปส.1-10 bytes identical with and without openings
+S3.12|A12 Q6|C|R|[db] ภ.ง.ด.1ก 2031 includes the opening · opening-only leaver listed (1ก + candidates) · ภ.ง.ด.1 2031-08 / 2031-09 and สปส.1-10 bytes identical with and without openings — ORACLE-EDIT (audit 1214 POST · B2 PND1/1ก = PAID runs by actual pay date): the four system-B runs are marked paid (markPaidRun · no book ⇒ pay date = planned) before the snapshots · while still APPROVED: 1ก = opening only + ภ.ง.ด.1 2031-09 EMPTY with notPaid
 S3.13|A13 Q7|C|R|[db] tax-year = items + opening (income · wht · SSO · months 12) + one extra note · without ⇒ items only · tax-month / payroll-year identical with and without
-S3.14|A14 Q2|C|R|[db] engine-v1 shop: save ok · v1 WHT 15,833 (golden · HF-SSO ORACLE-EDIT, was 17,083) · 50 ทวิ and 1ก include the opening (27,000,000 / 152,497 · was 153,747)
+S3.14|A14 Q2|C|R|[db] engine-v1 shop: save ok · v1 WHT 15,833 (golden · HF-SSO ORACLE-EDIT, was 17,083) · 50 ทวิ and 1ก include the opening (27,000,000 / 152,497 · was 153,747) — ORACLE-EDIT (audit 1214 POST · B2): the v1 run is marked paid (markPaid) before the certificate · while APPROVED the 1ก holds the opening only
 S3.15|A15 R8|C|R|[db] viewer matrix list/save/bulk/clear: owner + gate holder ([] read+pay) ok · unit list · no pay · manager · staff HR key · member · the employee · other tenant · role claim ≠ DB ⇒ NO identical, nothing written · own row ⇒ OWN
 S3.16|A16 R9|C|R|[db] DTO keys exact · no sensitive keys · manager preview without YTD_OPENING / opening amounts · no outbox event
 S3.17|A17 R10|C|R|[db] audits save {employeeId, taxYear, rev, by ONE|BULK} · clear {employeeId, taxYear, rev} · refused {code} · no ฿ in any opening audit · refused bulk writes none
@@ -110,6 +110,7 @@ const OPM = await loadOpt(F.svc, "@/lib/modules/hr/payroll-opening");
 const V2 = (await import("@/lib/modules/hr/payroll-rules-v2")) as Any;
 const PAY = (await import("@/lib/modules/hr/payroll")) as Any;
 const FS = (await import("@/lib/modules/hr/filings/service")) as Any;
+const FT = ((await import("@/lib/modules/hr/filings/texts")) as Any).FILING_TEXT ?? {}; // ORACLE-EDIT (audit 1214 POST · B2): notPaid text for S3.12 ◂
 const REP = (await import("@/lib/modules/hr/reports")) as Any;
 const RR = (await import("@/lib/modules/hr/reports-rules")) as Any;
 const SYS = (await import("@/lib/modules/system/service")) as Any;
@@ -290,6 +291,12 @@ async function runDb(): Promise<void> {
     }
     // S3.12 / S3.13 — with openings, then without (void live certs, clear every live opening of system B)
     const svL = await save("B", V.owner, E.eL, { asOfDay: "2031-05-31", months: 5, incomeSatang: 15_000_000, whtSatang: 0, ssoSatang: 437_500 }, N.jan5);
+    // ORACLE-EDIT (audit 1214 POST · B2 "ภ.ง.ด.1/1ก = PAID runs by actual pay date") ▸ the runs above are APPROVED only: first prove they are NOT in the
+    //   PND files (1ก = opening only · ภ.ง.ด.1 2031-09 EMPTY + notPaid), then mark them paid (no book ⇒ pay date = planned payDate) so W/O have content ◂
+    const unpaidP1a = await FS.previewFiling(c("B"), V.owner, { kind: "PND1A", period: "2031" });
+    const unpaid9 = await FS.previewFiling(c("B"), V.owner, { kind: "PND1", period: "2031-09" });
+    const paidB: Any[] = [];
+    for (const pk of ["2031-09", "2031-10", "2031-11", "2031-12"]) paidB.push(await PAY.markPaidRun(c("B"), runB[pk]).catch((e: unknown) => ({ ok: false, note: errText(e) })));
     const snap = async () => {
       const bytes = async (req: Any) => {
         const g = await FS.generateFiling(c("B"), V.owner, req, NOWC);
@@ -330,7 +337,9 @@ async function runDb(): Promise<void> {
     const hO = await hist(V.owner, E.eB); // ORACLE-EDIT (H3.4-YTD · controller ruling Q12) ▸ after clear: no opening line, items only ◂
     ck("S3.19", { ...q12, cleared: hO?.ok === true && !("opening" in (hO?.year ?? {})) && hO?.year?.incomeSatang === 12 * M - OPEN.incomeSatang }, "slip history = 50 ทวิ · one opening line · gated", short({ y: { ...yB, slips: undefined }, cert: [liveCert?.totalSatang, liveCert?.totalTaxSatang] }, 300)); // ORACLE-EDIT (H3.4-YTD · controller ruling Q12) ◂
     const sumOf = (p: Any, e: string, k: string) => ((p?.rows ?? []) as Any[]).filter((r) => r.employeeId === e).reduce((t, r) => t + Number(r[k] ?? 0), 0);
+    const sumU = ((unpaidP1a?.rows ?? []) as Any[]).filter((r) => r.employeeId === E.eB).reduce((t, r) => t + Number(r.amountSatang ?? 0), 0); // ORACLE-EDIT (audit 1214 POST · B2) ◂
     ck("S3.12", {
+      unpaid: sumU === OPEN.incomeSatang + 100 && unpaid9?.ok === false && unpaid9?.code === "EMPTY" && unpaid9?.reason === FT.notPaid, paid: paidB.length === 4 && paidB.every((x) => x?.ok === true), // ORACLE-EDIT (audit 1214 POST · B2) ◂
       leaverSaved: svL?.ok === true, p1a: sumOf(W.p1a, E.eB, "amountSatang") === 12 * M + 100 && sumOf(W.p1a, E.eB, "taxSatang") === LIT.annual, leaver: sumOf(W.p1a, E.eL, "amountSatang") === 15_000_000,
       leaverCand: (W.cand?.items ?? []).some((x: Any) => x.employeeId === E.eL), cleared: liveBefore >= 2 && clr.length === liveBefore && clr.every((x) => x?.ok === true) /* ORACLE-EDIT (H3.4-YTD · controller ruling OE-1) ◂ */, without: sumOf(O.p1a, E.eB, "amountSatang") === 12 * M - OPEN.incomeSatang,
       pnd8: W.pnd8 === O.pnd8, pnd9: !W.pnd9.startsWith("✗") && W.pnd9 === O.pnd9, sso9: !W.sso9.startsWith("✗") && W.sso9 === O.sso9,
@@ -512,12 +521,16 @@ async function runDb(): Promise<void> {
     const it = await item(r?.id, E.eV);
     const ap = await PAY.approveRun(c("V"), r?.id);
     await filingSetup("V", [[E.eV, "วีหนึ่ง"]]);
+    // ORACLE-EDIT (audit 1214 POST · B2) ▸ APPROVED v1 run is not in the 1ก yet (opening only) · then paid (markPaidRun ⇒ v1 markPaid) ◂
+    const p1aU = ((await FS.previewFiling(c("V"), V.owner, { kind: "PND1A", period: "2031" }))?.rows ?? []) as Any[];
+    const pd = await PAY.markPaidRun(c("V"), r?.id).catch((e: unknown) => ({ ok: false, note: errText(e) }));
     const is = await issue("V", E.eV);
     const ct = await certOf(is?.certId);
     const p1a = await FS.previewFiling(c("V"), V.owner, { kind: "PND1A", period: "2031" });
     const row = ((p1a?.rows ?? []) as Any[]).filter((x) => x.employeeId === E.eV);
     const want = [OPEN.incomeSatang + M, OPEN.whtSatang + V1_2031]; // HF-SSO ORACLE-EDIT
     ck("S3.14", {
+      unpaid: p1aU.filter((x) => x.employeeId === E.eV).reduce((t, x) => t + x.amountSatang, 0) === OPEN.incomeSatang, paid: pd?.ok === true, // ORACLE-EDIT (audit 1214 POST · B2) ◂
       saved: sv?.ok === true, v1: it?.whtSatang === V1_2031, approved: ap?.ok === true, cert: ct?.totalSatang === want[0] && ct?.totalTaxSatang === want[1], // HF-SSO ORACLE-EDIT
       pnd1a: row.reduce((t, x) => t + x.amountSatang, 0) === want[0] && row.reduce((t, x) => t + x.taxSatang, 0) === want[1],
     }, "15,833 · 27,000,000 / 152,497", short({ sv, w: it?.whtSatang, is, t: [ct?.totalSatang, ct?.totalTaxSatang] }, 300)); // HF-SSO ORACLE-EDIT
