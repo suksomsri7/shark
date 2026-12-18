@@ -1009,7 +1009,8 @@ try {
     const cabS1 = (v: Rec) => asArr(v.decks).flatMap((x) => asArr(x.cabins)).find((c) => c.code === "S1") ?? {};
     const a = await vm({ canViewBookings: true, canViewPassengers: true }), b = await vm({ canViewBookings: true, canViewPassengers: false });
     eq(asArr(cabS1(a).berths).map((x) => x.shareSex), ["F", "F"], "มีสิทธิ์"); ok(asArr(cabS1(b).berths).length === 2 && asArr(cabS1(b).berths).every((x) => x.shareSex === undefined || x.shareSex === null), "ไม่มีสิทธิ์เห็นเพศ"); // ORACLE-EDIT 18 ธ.ค. 2569: กัน every บนชุดว่าง
-    eq([R(cabS1(b).share).allowedSex, R(cabS1(b).share).switchOn], ["F", true], "cabin.share");
+    // ORACLE-EDIT 18 ธ.ค. 2569 (ผู้คุม · มติ r1 MINOR 2): allowedSex เห็นเฉพาะผู้มีสิทธิ์ดูผู้เดินทาง — ผู้ไม่มีสิทธิ์ได้ null (switchOn คงเดิม) · เดิมคาด "F" ทั้งสองแบบ
+    eq([R(cabS1(a).share).allowedSex, R(cabS1(a).share).switchOn], ["F", true], "cabin.share มีสิทธิ์"); eq([R(cabS1(b).share).allowedSex ?? null, R(cabS1(b).share).switchOn], [null, true], "cabin.share ไม่มีสิทธิ์");
     if (typeof BMAP?.berthAvailability === "function") ok(!/shareSex|allowedSex/.test(JSON.stringify(await (BMAP.berthAvailability as AnyFn)(SC(), { departureId: f.d }))), "รูปสาธารณะ");
   });
   await st2("D-9", "exportPassengerData ของผู้เดินทางในการจองแยกเตียง F ไม่มีค่าเพศของเตียง (OQ-A4 · ไม่รวม shareSex/berthSex)", async () => {
@@ -1022,9 +1023,11 @@ try {
     const rq = V(await tsoft("recordPdpaRequest", SC(), { kind: "ERASE", passengerId: pax, idempotencyKey: `pq${hex(5)}` }), "record");
     V(await tsoft("resolvePdpaRequest", SC(), { requestId: rq.requestId, expectedStatus: "RECEIVED", decision: "IN_PROGRESS" }, DEPS), "IN_PROGRESS"); V(await tsoft("resolvePdpaRequest", SC(), { requestId: rq.requestId, expectedStatus: "IN_PROGRESS", decision: "DONE" }, DEPS), "DONE");
     const BMF = BMAP?.loadBerthMapVM; if (typeof BMF !== "function") throw new AssertFail("ไม่มี loadBerthMapVM");
-    const vv = R(await (BMF as AnyFn)(SC(), { unitId: uA, departureId: f.d }, { canViewBookings: true, canViewPassengers: false })); const v2 = asRec(vv.value) ?? vv;
-    const c = asArr(v2.decks).flatMap((x) => asArr(x.cabins)).find((x) => x.code === "S4") ?? {}; const sh = R(c.share);
-    eq([num(sh.unknownSexOccupants), sh.needsShop, sh.why], [2, true, "UNKNOWN_SEX"], `share ${fmt(sh)}`);
+    // ORACLE-EDIT 18 ธ.ค. 2569 (ผู้คุม · มติ r1 MINOR 2): unknownSexOccupants/why เห็นเฉพาะผู้มีสิทธิ์ดูผู้เดินทาง — ผู้ไม่มีสิทธิ์ได้ needsShop อย่างเดียว · เดิมอ่านด้วย canViewPassengers:false แล้วคาด 2 + UNKNOWN_SEX
+    const shOf = async (canViewPassengers: boolean) => { const vv = R(await (BMF as AnyFn)(SC(), { unitId: uA, departureId: f.d }, { canViewBookings: true, canViewPassengers })); const v2 = asRec(vv.value) ?? vv; return R((asArr(v2.decks).flatMap((x) => asArr(x.cabins)).find((x) => x.code === "S4") ?? {}).share); };
+    const sh = await shOf(true), shNo = await shOf(false);
+    eq([num(sh.unknownSexOccupants), sh.needsShop, sh.why], [2, true, "UNKNOWN_SEX"], `share มีสิทธิ์ ${fmt(sh)}`);
+    eq([shNo.unknownSexOccupants ?? null, shNo.needsShop, shNo.why ?? null, shNo.allowedSex ?? null], [null, true, null, null], `share ไม่มีสิทธิ์ ${fmt(shNo)}`);
   });
   groupLine("D");
 
