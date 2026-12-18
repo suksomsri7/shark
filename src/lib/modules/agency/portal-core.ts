@@ -10,6 +10,7 @@
 import type { PricedQuote } from "@/lib/modules/trips";
 import type { AgencyErrorCode, AgencyFail } from "./accounts-core";
 import type { AgentRole } from "./identity-core";
+import { csvCell } from "@/lib/core/csv"; // TRIPS A2.3a ▸ ตัวครอบเซลล์ตัวเดียวของระบบ (ไม่แก้ core/csv.ts · M5) ◂
 
 /** ขอบเขตของคำขอพอร์ทัล: ร้านใน URL × บัญชีของตัวตนผู้ใช้ที่ร้านนั้น × สมาชิก active (agent-auth สร้างจาก session + agentScope เท่านั้น) */
 export type PortalScope = { readonly agentUserId: string; readonly tenantId: string; readonly agentAccountId: string; readonly memberId: string; readonly role: AgentRole };
@@ -345,3 +346,83 @@ export function paxLabelOf(label: unknown, code: string): PortalText {
   return t.th ? t : { th: code, en: code };
 }
 // ◂ TRIPS A2.2a
+
+
+// ═══════════════ TRIPS A2.3a ▸ VM บริสุทธิ์ของพอร์ทัลจอใหญ่ (ใบ A2.3 §2.2–§2.7 · M3 M5 M6 MINOR 5 7 8) ═══════════════
+// 🔴 อ็อบเจ็กต์ใหม่จากรายการช่องอนุญาต · เงิน = ค่าจาก snapshot/คอลัมน์ของการจองตรงตัว (จัดรูปแบบเท่านั้น) · ไม่มี id ภายใน
+/** เงินต่อแถวของตาราง/ไฟล์ (§2.3) — ยอดเก็บลูกค้าใช้ชื่อ collectSatang เท่านั้น */
+export type PortalRowMoney = { collectSatang: number | null; remitSatang: number | null; earnSatang: number | null; remitIncludesWht: boolean };
+const NO_MONEY_STATUSES: ReadonlySet<string> = new Set(["CANCELLED", "EXPIRED"]);
+const NET_MODES: ReadonlySet<string> = new Set(["NET", "MARKUP"]);
+/**
+ * §2.3: แถวถือที่ · collectMode ≠ AGENT (MINOR 8) · CANCELLED/EXPIRED ⇒ null · NET/MARKUP ⇒ ส่งร้านอย่างเดียว ·
+ * อื่น ⇒ สามช่องจาก snapshot ชุดเดียวกัน (MINOR 7) · remitIncludesWht = snapshot wht.grossUp (M3)
+ */
+export function portalRowMoneyOf(r: { k: 0 | 1; status: string; collectMode: string | null; mode: string | null; grossUp: boolean; collect: number | null; remit: number | null; earn: number | null }): PortalRowMoney | null {
+  if (r.k !== 1 || r.collectMode !== "AGENT" || NO_MONEY_STATUSES.has(r.status) || r.remit === null) return null;
+  if (r.mode !== null && NET_MODES.has(r.mode)) return { collectSatang: null, remitSatang: r.remit, earnSatang: null, remitIncludesWht: r.grossUp };
+  return { collectSatang: r.collect, remitSatang: r.remit, earnSatang: r.earn, remitIncludesWht: r.grossUp };
+}
+/** MINOR 5: สัดส่วนวงเงินที่ใช้เป็น basis point (CREDIT ∧ วงเงิน > 0 · ปัดลง · clamp 0–10,000) · อื่น ⇒ null */
+export function portalUsedBpOf(method: string, balanceSatang: number | null | undefined, limitSatang: number | null | undefined): number | null {
+  if (method !== "CREDIT" || typeof balanceSatang !== "number" || typeof limitSatang !== "number" || !(limitSatang > 0)) return null;
+  return Math.min(10_000, Math.max(0, Math.floor((balanceSatang * 10_000) / limitSatang)));
+}
+/** จำนวนวันจาก a ถึง b ("YYYY-MM-DD" · ติดลบได้) */
+export const portalDaysBetween = (a: string, b: string): number => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86_400_000);
+/** D11: แถวฟีดของ portalDesk = แถว portalAlerts เดิม + holdId (HOLD_EXPIRING · REQUEST_DECIDED) + decision (REQUEST_DECIDED) */
+export type PortalDeskAlert = PortalAlert & { holdId?: string; decision?: "APPROVED" | "REJECTED" };
+export function portalDeskAlertOf(a: { kind: string; code: string | null; at: Date; title: unknown; travelDate: string; holdId: string | null; decision: string | null }): PortalDeskAlert {
+  const base: PortalDeskAlert = portalAlertOf(a);
+  if ((a.kind === "HOLD_EXPIRING" || a.kind === "REQUEST_DECIDED") && a.holdId) base.holdId = a.holdId;
+  if (a.kind === "REQUEST_DECIDED" && (a.decision === "APPROVED" || a.decision === "REJECTED")) base.decision = a.decision;
+  return base;
+}
+
+// ── ส่งออก CSV (§2.4 · M5 M6) ──
+/** ชั้นกรองของใบ (M5): อักขระควบคุม/ขึ้นบรรทัด/ตัวสลับทิศ ⇒ ช่องว่าง แล้ว trim · ขึ้นต้น = + - @ (รวมตัวเลขติดลบที่เป็นข้อความ) ⇒ เติม ' */
+export function portalCsvText(v: string | null | undefined): string {
+  const s = String(v ?? "").replace(/[\x00-\x1f\x7f\u2028\u2029\u202a-\u202e\u2066-\u2069]/g, " ").trim();
+  return /^[=+\-@]/.test(s) ? `'${s}` : s;
+}
+/** ยอดบาทของไฟล์: "7181.50" (ทศนิยม 2 ตำแหน่ง · ไม่มีจุลภาค · null/ติดลบ/ไม่ใช่จำนวนเต็ม ⇒ ว่าง) — จัดรูปแบบเท่านั้น */
+export function portalBahtText(satang: number | null | undefined): string {
+  if (typeof satang !== "number" || !Number.isSafeInteger(satang) || satang < 0) return "";
+  return `${Math.floor(satang / 100)}.${String(satang % 100).padStart(2, "0")}`;
+}
+export const PORTAL_EXPORT_MAX_ROWS = 2_000;
+const CSV_TEXT: Record<PortalLang, { head: string[]; name: string; yes: string; cut: string; st: Record<string, string> }> = {
+  th: {
+    head: ["รหัสการจอง", "เลขอ้างอิงเอเจนซี่", "ทริป", "วันเดินทาง", "เวลา", "คน", "สถานะ", "ร้านยกเลิกรอบ", "ผู้ขาย", "@NAME", "เก็บลูกค้า", "ส่งร้าน", "รวมภาษีหักในยอดส่ง", "ฉันได้"],
+    name: "ชื่อผู้เดินทางคนแรก",
+    yes: "ใช่",
+    cut: "ไฟล์ถูกตัดที่ 2,000 แถว — แคบช่วงวันแล้วส่งออกใหม่",
+    st: { CONFIRMED: "ยืนยัน", PAID: "จ่ายแล้ว", PART_PAID: "จ่ายบางส่วน", HOLD: "รอร้านรับยอด", PENDING: "รอร้านอนุมัติ", TRAVELLED: "เดินทางแล้ว", NO_SHOW: "ไม่มา", CANCELLED: "ยกเลิกแล้ว", EXPIRED: "หมดอายุ" },
+  },
+  en: {
+    head: ["Booking code", "Agency reference", "Trip", "Travel date", "Time", "Guests", "Status", "Departure cancelled by shop", "Seller", "@NAME", "Collect from customer", "Remit to shop", "Remit includes withholding", "You earn"],
+    name: "First guest name",
+    yes: "Yes",
+    cut: "File cut at 2,000 rows — narrow the date range and export again",
+    st: { CONFIRMED: "Confirmed", PAID: "Paid", PART_PAID: "Part paid", HOLD: "Awaiting remittance", PENDING: "Awaiting approval", TRAVELLED: "Travelled", NO_SHOW: "No-show", CANCELLED: "Cancelled", EXPIRED: "Expired" },
+  },
+};
+export type PortalExportRow = { code: string; agentRef: string | null; title: unknown; travelDate: string; timeText: string | null; pax: number; status: string; depCancelled: boolean; seller: string | null; lead: string | null; money: PortalRowMoney | null };
+/** ไฟล์ CSV: BOM UTF-8 + CRLF · หัวตามภาษา · ฝ่ายบัญชีไม่มีคอลัมน์ชื่อผู้เดินทาง (OQ268) · ทุกเซลล์ผ่าน portalCsvText → csvCell · ตัด ⇒ บรรทัดแจ้งท้ายไฟล์ */
+export function portalExportCsvOf(rows: readonly PortalExportRow[], o: { lang: PortalLang; withNames: boolean; truncated: boolean }): string {
+  const T = CSV_TEXT[o.lang];
+  const keep = (i: number) => o.withNames || T.head[i] !== "@NAME";
+  const head = T.head.map((h) => (h === "@NAME" ? T.name : h)).filter((_, i) => keep(i));
+  const line = (cells: readonly string[]) => cells.map((c) => csvCell(portalCsvText(c))).join(",");
+  const out: string[] = [line(head)];
+  for (const r of rows) {
+    const cells = [
+      r.code, r.agentRef ?? "", portalTitleOf(r.title, o.lang), r.travelDate, r.timeText ?? "", String(r.pax), T.st[r.status] ?? r.status, r.depCancelled ? T.yes : "", r.seller ?? "", r.lead ?? "",
+      portalBahtText(r.money?.collectSatang), portalBahtText(r.money?.remitSatang), r.money?.remitIncludesWht ? T.yes : "", portalBahtText(r.money?.earnSatang),
+    ].filter((_, i) => keep(i));
+    out.push(line(cells));
+  }
+  if (o.truncated) out.push(line([T.cut]));
+  return `\uFEFF${out.join("\r\n")}\r\n`;
+}
+// ◂ TRIPS A2.3a

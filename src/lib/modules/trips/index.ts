@@ -753,6 +753,9 @@ export type { AgentPortalReadQuery, AgentSalesValue, AgentUpcomingRow } from "./
 // TRIPS A2.2a ▸ การจองของฉัน · รายละเอียด · ฟีด · ผู้เดินทางทาง AGENT (ผู้เรียก = agency/agent-portal.ts เท่านั้น · fitness F18.5) ◂
 export { agentBookingsOf, agentBookingOf, agentAlertsOf, agentPortalTzOf, agentTodayYmd, agentTimeText, AGENT_ALERT_WINDOWS } from "./agency-portal-read";
 export type { AgentBookingsStatus, AgentBookingsCursor, AgentBookingsQuery, AgentBookingRaw, AgentBookingFacts, AgentAlertKind, AgentAlertRaw } from "./agency-portal-read";
+// TRIPS A2.3a ▸ ตาราง/ส่งออก (money · holds · counts ของ agentBookingsOf) · โควตาของบัญชี (ผู้เรียก = agency/agent-portal.ts เท่านั้น · fitness F18.5) ◂
+export { agentQuotaOf } from "./agency-portal-read";
+export type { AgentBookingsMoneyOpts, AgentBookingMoneyRaw, AgentBookingsCounts, AgentBookingsMoneyValue, AgentQuotaRow } from "./agency-portal-read";
 export { agentPassengersOf, agentEnsurePassengerSlots, agentSavePassenger } from "./passengers";
 export type { AgentPax, AgentPaxFull, AgentPaxLimited, AgentPaxEditable, AgentPaxQuery } from "./passengers";
 // TRIPS T1.5a1 ▸ เช็กอินหน้างาน + ลิงก์ทีมงาน + บันทึกไกด์ (ใบ ledger/trips-briefs/T1.5.md §2 §4 §5 · มติผู้คุม รอบ 1–3 · SN-3 SN-5):
@@ -818,3 +821,6 @@ export type { LiveaboardProductVM, LiveaboardProductVMResult, LvbVessel, LvbVers
 export { loadBerthMapVM, berthAvailability } from "./liveaboard/berth-map";
 export type { BerthMapVM, BerthAvailability, BerthSale } from "./liveaboard/berth-map";
 // ◂ TRIPS L1.4
+// TRIPS A2.3c ▸ ข้อเท็จจริงของอีเมลแจ้งเอเจนซี่ (ผู้เรียก = agency/agent-notify.ts เท่านั้น · fitness F18.5) ◂
+export { agentNotifyFactsOf } from "./agency-portal-read";
+export type { AgentNotifyFacts } from "./agency-portal-read";

@@ -302,6 +302,8 @@ const EXPECT: Exp[] = [
   E("X24", "agency.quota.requestFirst", "bool", [U, AT, A, P]), E("X25", "agency.quota.returnCancelledToQuota", "bool", [U, AT, A]), E("X26", "agency.comm.vatMode", "enum", [U, AT, A]),
 ];
 const KEY = (code: string) => EXPECT.find((e) => e.code === code)?.key ?? "";
+/** ORACLE-EDIT A2.3c (ใบ A2.3-current §4.4–§4.5 · SN-4 · MINOR 14): แม่แบบ X27 สามตัว (type template · chain UNIT) ของรอบ c — ไม่อยู่ใน EXPECT (R-1 doc-sync ยกเว้น agency.msg อยู่แล้ว) · นับใน R-2 F-1 F-2 เท่านั้น */
+const MSG_KEYS = ["agency.msg.departureCancelled", "agency.msg.bookingCancelled", "agency.msg.requestRejected"];
 const TPLS = ["DIVE_SHOP", "DAY_TOUR", "LIVEABOARD", "ATTRACTION"] as const;
 const W = (mode: string, rateBp: number, form: string, cert: string) => ({ mode, rateBp, form, cert });
 const NONE4 = W("NONE", 0, "NONE", "NONE");
@@ -1228,10 +1230,11 @@ try {
     const diff = [...new Set([...Object.keys(got), ...Object.keys(want)])].filter((k) => !isDeepStrictEqual(got[k], want[k])).map((k) => `${k}: doc ${fmt(got[k])} ข้อสอบ ${fmt(want[k])}`);
     ok(diff.length === 0, `ไม่ตรง ${diff.length}: ${diff.slice(0, 3).join(" · ")}`);
   });
-  await st("R-2", `ทุกคีย์ที่คาด (${EXPECT.length}) ลงทะเบียน domain agency · ไม่มีคีย์ agency เกิน (ไม่มี agency.msg.* ในใบนี้)`, () => {
+  await st("R-2", `ทุกคีย์ที่คาด (${EXPECT.length}) ลงทะเบียน domain agency · ไม่มีคีย์ agency เกิน (นอกจาก agency.msg.* 3 ตัวของ A2.3c · ORACLE-EDIT A2.3c)`, () => {
     const regs = ((fnOf(needSet(), "listDefs", "settings")("agency") as unknown[]) ?? []).map((d) => String(asRec(d)?.key));
     const miss = EXPECT.filter((e) => !regs.includes(e.key)).map((e) => e.key);
-    const extra = regs.filter((k) => !EXPECT.some((e) => e.key === k));
+    const extra = regs.filter((k) => !EXPECT.some((e) => e.key === k) && !MSG_KEYS.includes(k)); // ORACLE-EDIT A2.3c: agency.msg.* 3 ตัว (ใบ A2.3 §4.5) ไม่นับเกิน
+    ok(MSG_KEYS.every((k) => regs.includes(k)), `ขาดแม่แบบ A2.3c: ${MSG_KEYS.filter((k) => !regs.includes(k)).join(", ")}`); // ORACLE-EDIT A2.3c
     ok(miss.length === 0, `ขาด ${miss.length}/${EXPECT.length}: ${miss.slice(0, 4).join(", ")}`);
     ok(extra.length === 0, `เกิน: ${extra.join(", ")}`);
   });
@@ -1714,7 +1717,7 @@ try {
     if (!m) return null;
     return ((m.groups ?? []) as Rec[]).flatMap((g) => (g.fields ?? []) as Rec[]);
   };
-  const UNIT_KEYS = EXPECT.filter((e) => e.chain.includes(U) && !HIDDEN.includes(e.key)).map((e) => e.key).sort();
+  const UNIT_KEYS = [...EXPECT.filter((e) => e.chain.includes(U) && !HIDDEN.includes(e.key)).map((e) => e.key), ...MSG_KEYS].sort(); // ORACLE-EDIT A2.3c: + agency.msg.* 3 ตัว (chain UNIT · ใบ A2.3 §4.5) ⇒ F-1 31→34 · F-2 TICKET 31→34
   await st("F-1", `ฟอร์มหน่วย TRIPS ชั้นร้าน: คีย์ agency = ${UNIT_KEYS.length} ตัวที่ chain มี UNIT (ไม่มี A3) · ตัวเลือก enum ป้ายไทยไม่ใช่ค่าดิบ · A5 ไม่มี AGENT_RESELLS · ตารางมี tableSpec · A37 ป้ายหน่วยงาน`, async () => {
     needOwnerA(); needDef(KEY("A1"));
     const f = await formFields({ domains: ["agency"], unitId: uA, unitType: "TRIPS" });

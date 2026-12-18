@@ -8,14 +8,18 @@
 // 🔴 หน่วย = AgentAccount.unitIds ของบัญชี (ว่าง = ทุกหน่วย) · ไม่มีสูตรเงินใหม่ (ยอดจาก snapshot · คอมฯ จากแถว AgentCommission / effectiveLinkCommission)
 // 🔴 อ่านอย่างเดียว · tenantDb เท่านั้น
 // ─────────────────────────────────────────────────────────────
+import { Prisma } from "@prisma/client";
 import { tenantDb } from "@/lib/core/db";
 import { effectiveLinkCommission } from "./agency-link-core";
 import { localToUtc, normalizeTimezone, utcToLocal } from "./departures-core";
+import { allotLeftOf } from "./quota"; // TRIPS A2.3a ▸ โควตาที่เหลือ (ตัวเดียวกับทางขาย) ◂
 
 const ID_RE = /^[A-Za-z0-9_-]{1,128}$/;
 /** สถานะ "ขายแล้ว" (§G.1) — ไม่นับ HOLD (รอรับยอดส่ง) PENDING EXPIRED CANCELLED */
 const SOLD: ReadonlySet<string> = new Set(["CONFIRMED", "PART_PAID", "PAID", "TRAVELLED", "NO_SHOW"]);
 const AFTER_TRAVEL: ReadonlySet<string> = new Set(["TRAVELLED", "NO_SHOW"]);
+/** TRIPS A2.3a M2 ▸ คอมฯ "รอเดินทาง" = netted ของการจองที่ยืนยันแล้วและยังไม่เดินทาง (ชุดเดียวกับ ACTIVE_SQL) ◂ */
+const AWAITING: ReadonlySet<string> = new Set(["CONFIRMED", "PART_PAID", "PAID"]);
 const num = (v: unknown): number => (typeof v === "bigint" ? Number(v) : typeof v === "number" ? v : typeof v === "string" && /^-?\d+$/.test(v) ? Number(v) : 0);
 const isRec = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 /** ชื่อทริปสองภาษา (en ว่าง ⇒ th · กติกาเดียวกับแค็ตตาล็อกพอร์ทัล) */
@@ -25,7 +29,11 @@ const titleOf = (v: Record<string, unknown>): { th: string; en: string } => {
 };
 
 export type AgentPortalReadQuery = { tenantId: string; agentAccountId: string; agentUserId: string | null; now: Date };
-export type AgentSalesValue = { bookings: number; pax: number; saleSatang: number; nettedSatang: number; linkSatang: number; travelledSatang: number; fromYmd: string; toYmd: string };
+export type AgentSalesValue = {
+  bookings: number; pax: number; saleSatang: number; nettedSatang: number; linkSatang: number; travelledSatang: number; fromYmd: string; toYmd: string;
+  /** TRIPS A2.3a M2: Σ netted ของ CONFIRMED/PART_PAID/PAID (ลูปเดิม · ไม่เพิ่มคิวรี) — portalHome ไม่ส่งช่องนี้ */
+  awaitingSatang: number;
+};
 /** งานเสริมหลังจอ b (A2.1): title {th,en} ของทริป · localDate ของรอบ · startsAt (ISO) · startTime "HH:mm" เวลาของหน่วยของการจอง — join ในคิวรีเดิม (ไม่เพิ่มคิวรี) */
 export type AgentUpcomingRow = { code: string; travelDate: string; pax: number; status: string; title: { th: string; en: string } | null; localDate: string | null; startsAt: string | null; startTime: string | null };
 
@@ -86,7 +94,7 @@ export async function agentSalesOf(q: AgentPortalReadQuery & { period?: "MONTH" 
       AND (b."agentAccountId" = ${s.agentAccountId} OR (b."agentAccountId" IS NULL AND l."agentAccountId" = ${s.agentAccountId}))
       AND (${sales === null}::boolean OR b."agentUserId" = ${sales ?? ""})
       AND (cardinality(${s.units}::text[]) = 0 OR b."unitId" = ANY(${s.units}::text[]))`;
-  const out: AgentSalesValue = { bookings: 0, pax: 0, saleSatang: 0, nettedSatang: 0, linkSatang: 0, travelledSatang: 0, fromYmd: p.fromYmd, toYmd: p.toYmd };
+  const out: AgentSalesValue = { bookings: 0, pax: 0, saleSatang: 0, nettedSatang: 0, linkSatang: 0, travelledSatang: 0, fromYmd: p.fromYmd, toYmd: p.toYmd, awaitingSatang: 0 };
   for (const r of rows) {
     if (SOLD.has(r.status)) {
       out.bookings += 1;
@@ -96,6 +104,7 @@ export async function agentSalesOf(q: AgentPortalReadQuery & { period?: "MONTH" 
     const netted = num(r.netted);
     out.nettedSatang += netted;
     if (AFTER_TRAVEL.has(r.status)) out.travelledSatang += netted;
+    if (AWAITING.has(r.status)) out.awaitingSatang += netted; // TRIPS A2.3a M2 ◂
     if (r.isLink) {
       out.linkSatang += effectiveLinkCommission({
         status: r.status,
@@ -202,8 +211,12 @@ const likeOf = (q: string): string => `%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}
  * หน้าเดียวของ "การจองของฉัน" (≤ limit+1 แถว · เรียง travelDate ↑ → hold ที่ยังถือ (k 0) ก่อนการจอง (k 1) → รหัส ↑) ·
  * hold ที่ยังถือ (ACTIVE ยังไม่หมด ไม่มีการจอง) แสดงเป็นแถว "ถือที่" ในมุมมอง ALL/HOLD (ไม่มีรหัส) · q ค้นรหัส/agentRef แบบไม่สนตัวพิมพ์ (% _ \ เป็นตัวอักษร)
  */
-export async function agentBookingsOf(q: AgentBookingsQuery): Promise<{ rows: AgentBookingRaw[]; tz: string; from: string; to: string } | null> {
+export async function agentBookingsOf(q: AgentBookingsQuery): Promise<{ rows: AgentBookingRaw[]; tz: string; from: string; to: string } | null>;
+export async function agentBookingsOf(q: AgentBookingsQuery & AgentBookingsMoneyOpts): Promise<AgentBookingsMoneyValue | null>;
+export async function agentBookingsOf(q: AgentBookingsQuery & Partial<AgentBookingsMoneyOpts>): Promise<{ rows: AgentBookingRaw[]; tz: string; from: string; to: string } | AgentBookingsMoneyValue | null> {
   if (!okQuery(q)) return null;
+  // TRIPS A2.3a ▸ money:true = ทางตาราง/ส่งออก (คอลัมน์เงิน + ผู้ขาย + รอบยกเลิก · holds · counts) — money:false = SELECT เดิมทุกไบต์ (portalBookings) ◂
+  if (q.money === true) return agentBookingsMoneyOf(q as AgentBookingsQuery & AgentBookingsMoneyOpts);
   const s = await scopeOf(q);
   if (!s) return null;
   // A2.2b D1: ค่าเริ่มช่วงวันคิดจากวันนี้ตามเขตเวลาร้าน (เลิกฝัง Asia/Bangkok)
@@ -359,7 +372,11 @@ export async function agentBookingOf(q: AgentPortalReadQuery & { code: string })
 /** ช่วงเวลาของฟีด (มติรอบ 1 ข้อ 10 · OQ-A22-6: ค่าคงที่ป้องกันระบบ · หนี้ = ค่าตั้ง agency.alert.*) */
 export const AGENT_ALERT_WINDOWS = { holdExpiringMs: 6 * 3_600_000, namesMissingDays: 3, requestDecidedMs: 72 * 3_600_000, cancelledByShopMs: 7 * 86_400_000 } as const;
 export type AgentAlertKind = "HOLD_EXPIRING" | "REQUEST_DECIDED" | "NAMES_MISSING" | "DEPARTURE_CANCELLED" | "BOOKING_CANCELLED_BY_SHOP";
-export type AgentAlertRaw = { kind: AgentAlertKind; code: string | null; at: Date; title: unknown; travelDate: string };
+export type AgentAlertRaw = {
+  kind: AgentAlertKind; code: string | null; at: Date; title: unknown; travelDate: string;
+  /** TRIPS A2.3a D11: hold ของรายการ (HOLD_EXPIRING = hold นั้น · REQUEST_DECIDED = hold ของคำขอ) · ผลของคำขอ — ใช้เฉพาะ portalDesk (portalAlerts ไม่ส่ง) */
+  holdId: string | null; decision: string | null;
+};
 /**
  * ฟีดแจ้งเตือน (คิดจากสถานะตอนอ่าน · ไม่มีตาราง/อ่านแล้ว) ≤ limit — hold ใกล้หมด (ทั้งบัญชี) · คำขอที่ร้านตัดสิน (SALES = ที่ตัวเองขอ) ·
  * ขาดรายชื่อ (เดินทางวันนี้..+3 วัน) · รอบถูกยกเลิก (แถวผล PENDING/AGENCY_MONEY_HELD ของรอบปัจจุบัน) · ร้านยกเลิกการจอง (7 วัน)
@@ -376,21 +393,21 @@ export async function agentAlertsOf(q: AgentPortalReadQuery & { limit: number })
   const reqSince = new Date(q.now.getTime() - W.requestDecidedMs);
   const cancelSince = new Date(q.now.getTime() - W.cancelledByShopMs);
   const units = s.units;
-  const rows = await tenantDb({ tenantId: s.tenantId }).$queryRaw<{ kind: AgentAlertKind; code: string | null; at: Date; title: unknown; travelDate: unknown }[]>`
+  const rows = await tenantDb({ tenantId: s.tenantId }).$queryRaw<{ kind: AgentAlertKind; code: string | null; at: Date; title: unknown; travelDate: unknown; holdId: string | null; decision: string | null }[]>`
     SELECT * FROM (
-      SELECT 'HOLD_EXPIRING'::text AS "kind", NULL::text AS "code", h."expiresAt" AS "at", pr."title", d."localDate" AS "travelDate"
+      SELECT 'HOLD_EXPIRING'::text AS "kind", NULL::text AS "code", h."expiresAt" AS "at", pr."title", d."localDate" AS "travelDate", h."id" AS "holdId", NULL::text AS "decision"
       FROM "TripHold" h JOIN "TripDeparture" d ON d."id" = h."departureId" AND d."tenantId" = h."tenantId" JOIN "TripProduct" pr ON pr."id" = d."productId" AND pr."tenantId" = d."tenantId"
       WHERE h."tenantId" = ${s.tenantId} AND h."agentAccountId" = ${s.agentAccountId} AND h."status" = 'ACTIVE' AND h."bookingId" IS NULL AND h."expiresAt" > ${q.now} AND h."expiresAt" <= ${holdUntil}
         AND (cardinality(${units}::text[]) = 0 OR h."unitId" = ANY(${units}::text[]))
       UNION ALL
-      SELECT 'REQUEST_DECIDED'::text, NULL::text, r."decidedAt", pr."title", d."localDate"
+      SELECT 'REQUEST_DECIDED'::text, NULL::text, r."decidedAt", pr."title", d."localDate", r."holdId", r."status"::text
       FROM "AgentRequest" r JOIN "TripDeparture" d ON d."id" = r."slotId" AND d."tenantId" = r."tenantId" JOIN "TripProduct" pr ON pr."id" = d."productId" AND pr."tenantId" = d."tenantId"
       WHERE r."tenantId" = ${s.tenantId} AND r."agentAccountId" = ${s.agentAccountId} AND r."kind" = 'BOOKING' AND r."productKind" = 'TRIP' AND r."decidedAt" IS NOT NULL AND r."decidedAt" >= ${reqSince}
         AND (r."status" = 'REJECTED' OR (r."status" = 'APPROVED' AND r."bookingId" IS NULL))
         AND (${sales === null}::boolean OR r."requestedByAgentUserId" = ${sales ?? ""})
         AND (cardinality(${units}::text[]) = 0 OR d."unitId" = ANY(${units}::text[]))
       UNION ALL
-      SELECT 'NAMES_MISSING'::text, b."code", d."startsAt", pr."title", b."travelDate"
+      SELECT 'NAMES_MISSING'::text, b."code", d."startsAt", pr."title", b."travelDate", NULL::text, NULL::text
       FROM "TripBooking" b JOIN "TripDeparture" d ON d."id" = b."departureId" AND d."tenantId" = b."tenantId" JOIN "TripProduct" pr ON pr."id" = b."productId" AND pr."tenantId" = b."tenantId"
       WHERE b."tenantId" = ${s.tenantId} AND b."agentAccountId" = ${s.agentAccountId} AND b."linkId" IS NULL AND b."status" = ANY(${OPEN_SQL}::text[]) AND b."piiPurgedAt" IS NULL
         AND b."travelDate" BETWEEN ${today}::date AND ${until}::date AND d."endsAt" > ${q.now}
@@ -400,19 +417,232 @@ export async function agentAlertsOf(q: AgentPortalReadQuery & { limit: number })
           OR (SELECT count(*) FROM "TripPassenger" p WHERE p."bookingId" = b."id" AND p."tenantId" = b."tenantId")
             < (SELECT COALESCE(sum(i."qty"), 0) FROM "TripBookingItem" i WHERE i."bookingId" = b."id" AND i."tenantId" = b."tenantId" AND i."kind" = 'SEAT' AND i."active"))
       UNION ALL
-      SELECT 'DEPARTURE_CANCELLED'::text, b."code", o."at", pr."title", b."travelDate"
+      SELECT 'DEPARTURE_CANCELLED'::text, b."code", o."at", pr."title", b."travelDate", NULL::text, NULL::text
       FROM "TripDepartureCancelOutcome" o JOIN "TripBooking" b ON b."id" = o."bookingId" AND b."tenantId" = o."tenantId" AND b."departureId" = o."departureId"
         JOIN "TripProduct" pr ON pr."id" = b."productId" AND pr."tenantId" = b."tenantId"
       WHERE o."tenantId" = ${s.tenantId} AND o."choice" IN ('PENDING', 'AGENCY_MONEY_HELD') AND b."agentAccountId" = ${s.agentAccountId} AND b."linkId" IS NULL
         AND (${sales === null}::boolean OR b."agentUserId" = ${sales ?? ""})
         AND (cardinality(${units}::text[]) = 0 OR b."unitId" = ANY(${units}::text[]))
       UNION ALL
-      SELECT 'BOOKING_CANCELLED_BY_SHOP'::text, b."code", b."cancelledAt", pr."title", b."travelDate"
+      SELECT 'BOOKING_CANCELLED_BY_SHOP'::text, b."code", b."cancelledAt", pr."title", b."travelDate", NULL::text, NULL::text
       FROM "TripBooking" b JOIN "TripProduct" pr ON pr."id" = b."productId" AND pr."tenantId" = b."tenantId"
       WHERE b."tenantId" = ${s.tenantId} AND b."agentAccountId" = ${s.agentAccountId} AND b."linkId" IS NULL AND b."status" = 'CANCELLED' AND b."cancelledAt" >= ${cancelSince}
         AND (${sales === null}::boolean OR b."agentUserId" = ${sales ?? ""})
         AND (cardinality(${units}::text[]) = 0 OR b."unitId" = ANY(${units}::text[]))
     ) a ORDER BY a."at", a."kind", a."code" NULLS FIRST LIMIT ${Math.max(1, Math.min(q.limit, 100))}`;
-  return { tz: s.tz, items: rows.map((r) => ({ kind: r.kind, code: r.code, at: new Date(r.at), title: r.title, travelDate: ymdText(r.travelDate) })) };
+  return { tz: s.tz, items: rows.map((r) => ({ kind: r.kind, code: r.code, at: new Date(r.at), title: r.title, travelDate: ymdText(r.travelDate), holdId: typeof r.holdId === "string" ? r.holdId : null, decision: typeof r.decision === "string" ? r.decision : null })) };
 }
 // ◂ TRIPS A2.2a
+
+
+// ═══════════════ TRIPS A2.3a ▸ ตาราง/ส่งออกของพอร์ทัลจอใหญ่ · โควตา (ใบ A2.3 §2.3 §2.4 §2.7 · M6 M8 MINOR 7 8 9) ═══════════════
+// 🔴 ผู้เรียก = agency/agent-portal.ts หลังประตูพอร์ทัลเท่านั้น (fitness F18.5) · ขอบเขตเดียวกับ agentBookingsOf (บัญชี ∧ linkId IS NULL ∧ หน่วย ∧ SALES ⇒ ของตัวเอง)
+// 🔴 เงิน = คอลัมน์/snapshot ของการจอง (collectFromCustomerSatang/remitToShopSatang/agentEarnsSatang ชุดเดียวกัน · MINOR 7) — ไม่มีสูตรใหม่ · VM อยู่ที่ portal-core
+// 🔴 คิวรี: แถว 1 + counts 1 (เมื่อขอ) หลัง scopeOf — ไม่มีคิวรีต่อแถวจากโค้ด
+export type AgentBookingsMoneyOpts = { money: true; holds?: boolean; counts?: boolean };
+export type AgentBookingMoneyRaw = AgentBookingRaw & {
+  collectMode: string | null; mode: string | null; grossUp: boolean; collect: number | null; remit: number | null; earn: number | null; netToShop: number | null; seller: string | null; depCancelled: boolean;
+};
+export type AgentBookingsCounts = { ALL: number; HOLD: number; ACTIVE: number; NAMES_MISSING: number; CANCELLED: number };
+export type AgentBookingsMoneyValue = { rows: AgentBookingMoneyRaw[]; tz: string; from: string; to: string; counts: AgentBookingsCounts | null };
+const numOrNull = (v: unknown): number | null => (v === null || v === undefined || v === "" ? null : typeof v === "bigint" ? Number(v) : typeof v === "number" ? v : typeof v === "string" && /^-?\d+$/.test(v) ? Number(v) : null);
+async function agentBookingsMoneyOf(q: AgentBookingsQuery & AgentBookingsMoneyOpts): Promise<AgentBookingsMoneyValue | null> {
+  const s = await scopeOf(q);
+  if (!s) return null;
+  const today = utcToLocal(s.tz, q.now).ymd;
+  const from = q.from ?? addYmd(today, -AGENT_BOOKINGS_DEFAULT_DAYS.before);
+  const to = q.to ?? addYmd(today, AGENT_BOOKINGS_DEFAULT_DAYS.after);
+  const sales = s.agentUserId;
+  const st = q.status;
+  const term = q.q === null ? null : likeOf(q.q);
+  const holdsOk = q.holds !== false && term === null; // M6: ส่งออกไม่มีแถวถือที่ · ระหว่างค้นไม่มีแถวถือที่ (กติกาเดิม)
+  const withHolds = (st === "ALL" || st === "HOLD") && holdsOk;
+  const c = q.cursor;
+  const db = tenantDb({ tenantId: s.tenantId });
+  // แกนร่วมของแถวและ counts (ไม่กรองชิป · ไม่มี cursor) — ชิปกรองที่ชั้นนอก
+  const base = (holdArm: boolean) => Prisma.sql`
+      SELECT 1 AS "k", b."code" AS "key", b."code", b."agentRef", b."status"::text AS "status", b."travelDate", pr."title", d."startsAt", b."createdAt" AS "bookedAt", b."payMethod"::text AS "payMethod",
+        (SELECT COALESCE(sum(i."qty"), 0)::int FROM "TripBookingItem" i WHERE i."bookingId" = b."id" AND i."tenantId" = b."tenantId" AND i."kind" = 'SEAT' AND i."active") AS "pax",
+        (SELECT count(*)::int FROM "TripPassenger" p WHERE p."bookingId" = b."id" AND p."tenantId" = b."tenantId") AS "slots",
+        (SELECT count(*)::int FROM "TripPassenger" p WHERE p."bookingId" = b."id" AND p."tenantId" = b."tenantId" AND p."formStatus" IN ('PENDING', 'NEEDS_FIX')) AS "pending",
+        (SELECT NULLIF(p."fullName", '') FROM "TripPassenger" p WHERE p."bookingId" = b."id" AND p."tenantId" = b."tenantId" ORDER BY p."createdAt", p."id" LIMIT 1) AS "lead",
+        (SELECT min(h."expiresAt") FROM "TripHold" h WHERE h."bookingId" = b."id" AND h."tenantId" = b."tenantId" AND h."status" = 'ACTIVE') AS "holdExpiresAt",
+        b."collectMode"::text AS "collectMode", b."netToShopSatang"::text AS "netToShop", b."agentUserId" AS "seller",
+        b."policySnapshot"->'commission'->>'mode' AS "mode", (b."policySnapshot"->'commission'->'wht'->>'grossUp') = 'true' AS "grossUp",
+        b."policySnapshot"->'commission'->>'collectFromCustomerSatang' AS "collect", b."policySnapshot"->'commission'->>'remitToShopSatang' AS "remit",
+        b."policySnapshot"->'commission'->>'agentEarnsSatang' AS "earn",
+        (d."status"::text = 'CANCELLED' OR EXISTS (SELECT 1 FROM "TripDepartureCancelOutcome" o WHERE o."bookingId" = b."id" AND o."departureId" = b."departureId" AND o."tenantId" = b."tenantId")) AS "depCancelled"
+      FROM "TripBooking" b
+        JOIN "TripProduct" pr ON pr."id" = b."productId" AND pr."tenantId" = b."tenantId"
+        JOIN "TripDeparture" d ON d."id" = b."departureId" AND d."tenantId" = b."tenantId"
+      WHERE b."tenantId" = ${s.tenantId} AND b."agentAccountId" = ${s.agentAccountId} AND b."linkId" IS NULL
+        AND b."travelDate" BETWEEN ${from}::date AND ${to}::date
+        AND (${sales === null}::boolean OR b."agentUserId" = ${sales ?? ""})
+        AND (cardinality(${s.units}::text[]) = 0 OR b."unitId" = ANY(${s.units}::text[]))
+        AND (${term === null}::boolean OR b."code" ILIKE ${term ?? ""} ESCAPE '\\' OR COALESCE(b."agentRef", '') ILIKE ${term ?? ""} ESCAPE '\\')
+      UNION ALL
+      SELECT 0 AS "k", h."id" AS "key", NULL::text AS "code", NULL::text AS "agentRef", 'HOLD'::text AS "status", d."localDate" AS "travelDate", pr."title", d."startsAt", NULL::timestamp AS "bookedAt", NULL::text AS "payMethod",
+        (h."qtyPublic" + h."qtyAllot")::int AS "pax", 0 AS "slots", 0 AS "pending", NULL::text AS "lead", h."expiresAt" AS "holdExpiresAt",
+        NULL::text AS "collectMode", NULL::text AS "netToShop", NULL::text AS "seller", NULL::text AS "mode", false AS "grossUp", NULL::text AS "collect", NULL::text AS "remit", NULL::text AS "earn",
+        (d."status"::text = 'CANCELLED') AS "depCancelled"
+      FROM "TripHold" h
+        JOIN "TripDeparture" d ON d."id" = h."departureId" AND d."tenantId" = h."tenantId"
+        JOIN "TripProduct" pr ON pr."id" = d."productId" AND pr."tenantId" = d."tenantId"
+      WHERE ${holdArm}::boolean AND h."tenantId" = ${s.tenantId} AND h."agentAccountId" = ${s.agentAccountId} AND h."status" = 'ACTIVE' AND h."bookingId" IS NULL
+        AND h."expiresAt" > ${q.now} AND d."localDate" BETWEEN ${from}::date AND ${to}::date
+        AND (cardinality(${s.units}::text[]) = 0 OR h."unitId" = ANY(${s.units}::text[]))`;
+  const rows = await db.$queryRaw<Record<string, unknown>[]>`
+    SELECT x.* FROM (${base(withHolds)}) x
+    WHERE (${st}::text <> 'HOLD' OR x."status" = 'HOLD')
+      AND (${st}::text <> 'ACTIVE' OR (x."k" = 1 AND x."status" = ANY(${ACTIVE_SQL}::text[])))
+      AND (${st}::text <> 'CANCELLED' OR (x."k" = 1 AND x."status" = 'CANCELLED'))
+      AND (${st}::text <> 'NAMES_MISSING' OR (x."k" = 1 AND x."status" = ANY(${OPEN_SQL}::text[]) AND (x."slots" < x."pax" OR x."pending" > 0)))
+      AND (${c === null}::boolean OR (x."travelDate", x."k", x."key") > (${c?.td ?? "1970-01-01"}::date, ${c?.k ?? 0}::int, ${c?.key ?? ""}::text))
+    ORDER BY x."travelDate", x."k", x."key" LIMIT ${q.limit + 1}`;
+  let counts: AgentBookingsCounts | null = null;
+  if (q.counts === true) {
+    // M8: คิวรีเดียว · ไม่ขึ้นกับชิปที่เลือก · ช่วง/คำค้น/ขอบเขตเดียวกับแถว · แถวถือที่นับเฉพาะชิป ALL/HOLD (กติกาเดียวกับแถว)
+    const n = (await db.$queryRaw<Record<string, unknown>[]>`
+      SELECT count(*) AS "ALL", count(*) FILTER (WHERE x."status" = 'HOLD') AS "HOLD",
+        count(*) FILTER (WHERE x."k" = 1 AND x."status" = ANY(${ACTIVE_SQL}::text[])) AS "ACTIVE",
+        count(*) FILTER (WHERE x."k" = 1 AND x."status" = ANY(${OPEN_SQL}::text[]) AND (x."slots" < x."pax" OR x."pending" > 0)) AS "NAMES_MISSING",
+        count(*) FILTER (WHERE x."k" = 1 AND x."status" = 'CANCELLED') AS "CANCELLED"
+      FROM (${base(holdsOk)}) x`)[0] ?? {};
+    counts = { ALL: num(n.ALL), HOLD: num(n.HOLD), ACTIVE: num(n.ACTIVE), NAMES_MISSING: num(n.NAMES_MISSING), CANCELLED: num(n.CANCELLED) };
+  }
+  return {
+    tz: s.tz,
+    from,
+    to,
+    counts,
+    rows: rows.map((r) => ({
+      k: num(r.k) === 0 ? 0 : 1,
+      key: String(r.key),
+      code: typeof r.code === "string" ? r.code : null,
+      agentRef: typeof r.agentRef === "string" ? r.agentRef : null,
+      status: String(r.status),
+      travelDate: ymdText(r.travelDate),
+      title: r.title,
+      startsAt: new Date(r.startsAt as Date),
+      pax: num(r.pax),
+      slots: num(r.slots),
+      pending: num(r.pending),
+      lead: typeof r.lead === "string" ? r.lead : null,
+      holdExpiresAt: r.holdExpiresAt instanceof Date ? r.holdExpiresAt : null,
+      bookedAt: r.bookedAt instanceof Date && Number.isFinite(r.bookedAt.getTime()) ? r.bookedAt : null,
+      payMethod: typeof r.payMethod === "string" ? r.payMethod : null,
+      collectMode: typeof r.collectMode === "string" ? r.collectMode : null,
+      mode: typeof r.mode === "string" ? r.mode : null,
+      grossUp: r.grossUp === true,
+      collect: numOrNull(r.collect),
+      remit: numOrNull(r.remit),
+      earn: numOrNull(r.earn),
+      netToShop: numOrNull(r.netToShop),
+      seller: typeof r.seller === "string" ? r.seller : null,
+      depCancelled: r.depCancelled === true,
+    })),
+  };
+}
+
+/** แถวโควตา (MINOR 9): taken = used + held (บวกในตัวอ่าน) · left = allotLeftOf (คืนแล้ว/เลย releaseAt ⇒ 0) */
+export type AgentQuotaRow = { title: { th: string; en: string }; localDate: string; startTime: string | null; qty: number; taken: number; left: number; releaseAt: Date | null; released: boolean };
+/**
+ * โควตาของบัญชี (AgentAllotment · TRIP) ที่วันรอบอยู่ในวันนี้..+days ตามเขตเวลาร้าน · หน่วยของบัญชี · รอบไม่ CANCELLED · เรียงวัน → เวลา · ≤ 50 แถว
+ * 🔴 คิวรีเดียว (บัญชี/หน่วย/เขตเวลาอยู่ในคิวรีเดียวกัน) — วันของร้านคิดในโค้ด · ช่วงในคิวรี = วันนี้ UTC −1..+days+1 (วันท้องถิ่นทุกเขตเวลาอยู่ใน UTC ±1 วัน)
+ * 🔴 r1 BLOCKER-1: เงื่อนไขรอบ (มีจริง ∧ ไม่ CANCELLED) อยู่ใน join ฝั่งขวาเป็นก้อนเดียว ⇒ บัญชีมีจริงได้อย่างน้อย 1 แถวเสมอ (แถวว่าง = ไม่มีโควตา) ·
+ *    ผลว่าง (0 แถว) = ไม่มีบัญชีในร้านเท่านั้น
+ * 🔴 r1 MINOR-1: กรองช่วงวันใน SQL ก่อน LIMIT (ขอบล่าง UTC −1 แทน −2) — หนี้ที่เหลือ: แถวของวัน UTC −1 ที่เลยวันร้านแล้ว > 150 แถวในวันเดียวยังดันแถวในช่วงได้
+ */
+export async function agentQuotaOf(q: AgentPortalReadQuery & { days: number; limit: number }): Promise<{ rows: AgentQuotaRow[]; tz: string } | null> {
+  if (!okQuery(q) || !Number.isInteger(q.days) || q.days < 1 || q.days > 14) return null;
+  const lo = addYmd(q.now.toISOString().slice(0, 10), -1), hi = addYmd(q.now.toISOString().slice(0, 10), q.days + 1);
+  const rows = await tenantDb({ tenantId: q.tenantId }).$queryRaw<Record<string, unknown>[]>`
+    WITH acc AS (SELECT "unitIds" FROM "AgentAccount" WHERE "id" = ${q.agentAccountId} AND "tenantId" = ${q.tenantId}),
+      unit AS (SELECT u."settings" FROM "BusinessUnit" u, acc WHERE u."tenantId" = ${q.tenantId} AND u."type" = 'TRIPS'
+        AND (cardinality(acc."unitIds") = 0 OR u."id" = ANY(acc."unitIds")) ORDER BY u."id" LIMIT 1)
+    SELECT (SELECT "settings" FROM unit) AS "settings", a."qty", a."used", a."held", a."returnedToPublic", a."releaseAt", a."releasedAt",
+      to_char(a."slotDate", 'YYYY-MM-DD') AS "slotDate", d."startsAt", pr."title"
+    FROM acc LEFT JOIN ("AgentAllotment" a
+        JOIN "TripDeparture" d ON d."id" = a."slotId" AND d."tenantId" = a."tenantId" AND d."status"::text <> 'CANCELLED'
+        LEFT JOIN "TripProduct" pr ON pr."id" = d."productId" AND pr."tenantId" = d."tenantId")
+      ON a."tenantId" = ${q.tenantId} AND a."agentAccountId" = ${q.agentAccountId} AND a."productKind" = 'TRIP'
+        AND a."slotDate" BETWEEN ${lo}::date AND ${hi}::date AND (cardinality(acc."unitIds") = 0 OR a."unitId" = ANY(acc."unitIds"))
+    ORDER BY a."slotDate", d."startsAt", a."id" LIMIT 200`;
+  if (!rows.length) return null; // ไม่มีบัญชีในร้าน (บัญชีมีจริง ⇒ ≥ 1 แถวเสมอ)
+  const tz = normalizeTimezone(isRec(rows[0]!.settings) ? (rows[0]!.settings as Record<string, unknown>).timezone : null);
+  const today = utcToLocal(tz, q.now).ymd;
+  const until = addYmd(today, q.days);
+  const out: AgentQuotaRow[] = [];
+  for (const r of rows) {
+    const day = typeof r.slotDate === "string" ? r.slotDate : "";
+    if (!day || day < today || day > until) continue;
+    const at = r.startsAt instanceof Date && Number.isFinite(r.startsAt.getTime()) ? r.startsAt : null;
+    const releaseAt = r.releaseAt instanceof Date ? r.releaseAt : null;
+    const releasedAt = r.releasedAt instanceof Date ? r.releasedAt : null;
+    const a = { qty: num(r.qty), used: num(r.used), held: num(r.held), returnedToPublic: num(r.returnedToPublic), releaseAt, releasedAt };
+    out.push({
+      title: isRec(r.title) ? titleOf(r.title) : { th: "", en: "" },
+      localDate: day,
+      startTime: at ? agentTimeText(tz, at) : null,
+      qty: a.qty,
+      taken: a.used + a.held,
+      left: allotLeftOf(a, q.now),
+      releaseAt,
+      released: releasedAt !== null,
+    });
+    if (out.length >= Math.max(1, Math.min(q.limit, 50))) break;
+  }
+  return { rows: out, tz }; // tz = เขตเวลาร้านของบัญชี (หน่วยแรก · กติกาเดียวกับ scopeOf) — portalDesk ใช้แทนคิวรี tz แยก
+}
+// ◂ TRIPS A2.3a
+// TRIPS A2.3c ▸ ข้อเท็จจริงของอีเมลแจ้งเอเจนซี่ (ใบ A2.3 §4.1 · มติรอบ 4) — ผู้เรียก = agency/agent-notify.ts เท่านั้น (fitness F18.5)
+//   คิวรีเดียว: การจอง (ด้วย id หรือ "การจองแรกของบัญชีในรอบ") · รอบ · สินค้า · ร้าน · มี audit ปฏิเสธคำขอหรือไม่ · การจองของบัญชีเดียวกันในรอบ (ขอบเขตลิงก์ไม่นับ)
+//   withDeparture = รอบ CANCELLED ∧ (การจองยังไม่ยกเลิก ∨ ถูกยกเลิกพร้อม/หลังรอบ) — การจองที่ร้านยกเลิกก่อนยกเลิกรอบไม่นับเป็นข่าวรอบ
+//     "พร้อม/หลังรอบ" เทียบตรง (ไม่มีช่วงเผื่อ · รอบ r1 หนี้ 1): การจองที่ยกเลิกในธุรกรรมยกเลิกรอบใช้นาฬิกาเดียวกับรอบ
+//     (cancel-departure.ts iso = now.toISOString() · transitionBookingInTx → parseCtx clock.iso จาก now เดียวกัน → casStatus) ⇒ cancelledAt เท่ากันทุกไบต์
+//   🔴 ไม่มีข้อมูลผู้จอง/ผู้เดินทาง/เงิน · tenantId ผูกทุกตาราง
+export type AgentNotifyFacts = {
+  bookingId: string; code: string; status: string; agentAccountId: string | null; agentUserId: string | null; linkId: string | null; unitId: string; departureId: string;
+  depStatus: string; withDeparture: boolean; localDate: string; title: { th: string; en: string }; shopName: string; shopSlug: string; rejected: boolean;
+  /** การจองของบัญชีนี้ในรอบ (≤ 200 · เรียงรหัส) — เปิดอยู่ หรือยกเลิกพร้อม/หลังรอบ */
+  depBookings: { code: string; agentUserId: string | null }[];
+};
+export async function agentNotifyFactsOf(q: { tenantId: string; bookingId?: string | null; departureId?: string | null; agentAccountId?: string | null }): Promise<AgentNotifyFacts | null> {
+  if (!isRec(q) || typeof q.tenantId !== "string" || !ID_RE.test(q.tenantId)) return null;
+  const bid = typeof q.bookingId === "string" && ID_RE.test(q.bookingId) ? q.bookingId : "";
+  const dep = typeof q.departureId === "string" && ID_RE.test(q.departureId) ? q.departureId : "";
+  const acc = typeof q.agentAccountId === "string" && ID_RE.test(q.agentAccountId) ? q.agentAccountId : "";
+  if (!bid && !(dep && acc)) return null;
+  const rows = await tenantDb({ tenantId: q.tenantId }).$queryRaw<(Omit<AgentNotifyFacts, "title" | "depBookings"> & { title: unknown; depBookings: unknown; createdAt: Date })[]>`
+    WITH base AS (
+      SELECT * FROM "TripBooking" b0
+      WHERE b0."tenantId" = ${q.tenantId}
+        AND ((${bid} <> '' AND b0."id" = ${bid}) OR (${bid} = '' AND b0."departureId" = ${dep} AND b0."agentAccountId" = ${acc} AND b0."linkId" IS NULL))
+      ORDER BY b0."code" LIMIT 1
+    )
+    SELECT b."id" AS "bookingId", b."code", b."status", b."agentAccountId", b."agentUserId", b."linkId", b."unitId", b."departureId", b."createdAt",
+      d."status" AS "depStatus",
+      (d."status" = 'CANCELLED' AND (b."status" <> 'CANCELLED' OR (b."cancelledAt" IS NOT NULL AND d."cancelledAt" IS NOT NULL AND b."cancelledAt" >= d."cancelledAt"))) AS "withDeparture",
+      to_char(d."localDate", 'YYYY-MM-DD') AS "localDate", p."title", t."name" AS "shopName", t."slug" AS "shopSlug",
+      EXISTS (SELECT 1 FROM "AuditLog" a WHERE a."tenantId" = b."tenantId" AND a."createdAt" >= b."createdAt" AND a."targetId" = b."id" AND a."action" = 'trips.booking.reject') AS "rejected",
+      (SELECT COALESCE(json_agg(json_build_object('code', x."code", 'agentUserId', x."agentUserId") ORDER BY x."code"), '[]'::json) FROM (
+        SELECT b2."code", b2."agentUserId" FROM "TripBooking" b2
+        WHERE b2."tenantId" = b."tenantId" AND b2."departureId" = b."departureId" AND b2."agentAccountId" = b."agentAccountId" AND b2."linkId" IS NULL
+          AND (b2."status" IN ('HOLD', 'PENDING', 'CONFIRMED', 'PART_PAID', 'PAID')
+            OR (b2."status" = 'CANCELLED' AND b2."cancelledAt" IS NOT NULL AND d."cancelledAt" IS NOT NULL AND b2."cancelledAt" >= d."cancelledAt"))
+        ORDER BY b2."code" LIMIT 200) x) AS "depBookings"
+    FROM base b
+    JOIN "TripDeparture" d ON d."id" = b."departureId" AND d."tenantId" = b."tenantId"
+    JOIN "TripProduct" p ON p."id" = b."productId" AND p."tenantId" = b."tenantId"
+    JOIN "Tenant" t ON t."id" = b."tenantId"`;
+  const r = rows[0];
+  if (!r) return null;
+  const deps = Array.isArray(r.depBookings) ? r.depBookings : [];
+  return {
+    bookingId: r.bookingId, code: r.code, status: r.status, agentAccountId: r.agentAccountId ?? null, agentUserId: r.agentUserId ?? null, linkId: r.linkId ?? null,
+    unitId: r.unitId, departureId: r.departureId, depStatus: r.depStatus, withDeparture: r.withDeparture === true, localDate: String(r.localDate ?? ""),
+    title: titleOf(isRec(r.title) ? r.title : {}), shopName: String(r.shopName ?? ""), shopSlug: String(r.shopSlug ?? ""), rejected: r.rejected === true,
+    depBookings: deps.filter(isRec).map((x) => ({ code: String(x.code ?? ""), agentUserId: typeof x.agentUserId === "string" ? x.agentUserId : null })).filter((x) => x.code),
+  };
+}
+// ◂ TRIPS A2.3c

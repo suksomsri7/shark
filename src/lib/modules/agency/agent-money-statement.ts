@@ -308,3 +308,154 @@ export async function myOpenStatementDue(q: { tenantId: string; agentAccountId: 
     return { ok: true as const, dueDate, outstandingSatang: open.reduce((s, r) => s + r.outstandingSatang, 0), openStatements: open.length, complete };
   });
 }
+
+// ═══════════════ TRIPS A2.3a ▸ ใบแจ้งยอดของบัญชีสำหรับพอร์ทัลจอใหญ่ (ใบ A2.3 §2.5 §2.6 · MINOR 6 · มติเพิ่ม: cursor มองไม่เห็น ⇒ VALIDATION) ═══════════════
+// 🔴 ผู้เรียก = agency/agent-portal.ts หลังประตูพอร์ทัล + ตรวจบทบาทแล้ว (SALES ไม่ถึงที่นี่) — tenantId/agentAccountId จากขอบเขต · ctx SYSTEM ของชั้น trips แบบ myOpenStatementDue
+// 🔴 มองเห็น = ใบของบัญชีนี้ ∧ (ISSUED/PARTIAL/PAID ∨ VOID ที่เคยออก) — DRAFT/VOID ไม่เคยออก = ไม่มี · cursor/รหัสคือ code ของใบ (ไม่มี id ในผล)
+// 🔴 สถานะ/คงเหลือ/จ่ายแล้ว = statementsPageOf/statementDetailOf ตัวเดิม (คิดตอนอ่าน · ไม่ล็อก) · อ่านอย่างเดียว · ไม่มีสูตรเงินใหม่
+export type MyStatementRow = { code: string; periodFrom: string; periodTo: string; status: string; dueAt: Date; totalSatang: number; chargeSatang: number; outstandingSatang: number };
+export type MyStatementDetail = MyStatementRow & {
+  lines: Record<string, number>;
+  overdue: boolean;
+  receivedSatang: number;
+  receipts: { amountSatang: number; receivedAt: Date | null }[];
+  entries: { bookingCode: string | null; kind: string; amountSatang: number; at: Date }[];
+  entriesMore: boolean;
+};
+export type MyOpenStatement = { code: string; dueAt: Date; periodTo: string; outstandingSatang: number; receiveUnitId: string };
+const MY_PAGE_MAX = 10;
+const VISIBLE_ST = (r: { status: string; issuedAt: Date | null }) => r.status !== "DRAFT" && !(r.status === "VOID" && r.issuedAt === null);
+/** r1: portalTz = เขตเวลาร้านกติกาเดียวกับ portalDesk (หน่วย TRIPS แรกของ unitIds · ว่าง = หน่วย TRIPS แรกของร้าน · normalize) · agent = ชื่อของบัญชี (หัวใบพิมพ์) — คิวรีเดิม */
+type MyScope = { unitId: string | null; tz: string | undefined; unitIds: string[]; stId: string | null; portalTz: string; agent: { legalName: string; identityId: string | null } };
+/** บัญชี + หน่วยอ้างอิง (unitIds ก่อน · ไม่มี ⇒ หน่วย TRIPS แรก · แบบ refUnitOf) + ใบที่ระบุด้วยรหัส (มองเห็นเท่านั้น) — คิวรีเดียว · บัญชีไม่มี ⇒ null */
+async function myScopeOf(q: { tenantId: string; agentAccountId: string }, code: string | null): Promise<MyScope | null> {
+  const r = (await tenantDb({ tenantId: q.tenantId }).$queryRaw<{ unitIds: string[] | null; unitId: string | null; settings: unknown; stId: string | null; pSettings: unknown; legalName: string; identityId: string | null }[]>`
+    SELECT a."unitIds", u."id" AS "unitId", u."settings", pu."settings" AS "pSettings", a."legalName", a."identityId",
+      (SELECT s."id" FROM "AgentStatement" s WHERE s."tenantId" = a."tenantId" AND s."agentAccountId" = a."id" AND s."code" = ${code ?? ""}
+        AND (s."status"::text IN ('ISSUED', 'PARTIAL', 'PAID') OR (s."status"::text = 'VOID' AND s."issuedAt" IS NOT NULL)) LIMIT 1) AS "stId"
+    FROM "AgentAccount" a
+      LEFT JOIN LATERAL (SELECT bu."id", bu."settings" FROM "BusinessUnit" bu WHERE bu."tenantId" = a."tenantId" AND (bu."id" = ANY(a."unitIds") OR bu."type"::text = 'TRIPS')
+        ORDER BY (bu."id" = ANY(a."unitIds")) DESC, bu."id" ASC LIMIT 1) u ON true
+      LEFT JOIN LATERAL (SELECT bu."settings" FROM "BusinessUnit" bu WHERE bu."tenantId" = a."tenantId" AND bu."type"::text = 'TRIPS'
+        AND (cardinality(a."unitIds") = 0 OR bu."id" = ANY(a."unitIds")) ORDER BY bu."id" LIMIT 1) pu ON true
+    WHERE a."id" = ${q.agentAccountId} AND a."tenantId" = ${q.tenantId}`)[0];
+  if (!r) return null;
+  const portalTz = (await trips()).normalizeTimezone(isRec(r.pSettings) ? r.pSettings.timezone : null);
+  return { unitId: r.unitId, tz: isRec(r.settings) && typeof r.settings.timezone === "string" ? r.settings.timezone : undefined, unitIds: r.unitIds ?? [], stId: code ? r.stId : null, portalTz, agent: { legalName: r.legalName, identityId: r.identityId } };
+}
+const okQ = (q: unknown): q is { tenantId: string; agentAccountId: string } =>
+  isRec(q) && typeof q.tenantId === "string" && typeof q.agentAccountId === "string" && AGENCY_ID_RE.test(q.tenantId) && AGENCY_ID_RE.test(q.agentAccountId);
+const sysCtx = (q: { tenantId: string }, unitId: string, now: Date) => ({ tenantId: q.tenantId, unitId, channel: "COUNTER", actor: { kind: "SYSTEM" as const, job: "agency.portal" }, now, locale: "th" });
+const myRowOf = (r: StatementListRow): MyStatementRow => ({
+  code: r.code, periodFrom: r.periodFrom, periodTo: r.periodTo, status: r.status, dueAt: r.dueAt, totalSatang: r.totalSatang, chargeSatang: r.chargeSatang, outstandingSatang: r.outstandingSatang,
+});
+/** วันครบกำหนดของใบ = วันท้องถิ่นของ (dueAt − 1 มิลลิวิ) แบบ myOpenStatementDue (m3) */
+export async function statementDueDateOf(tz: string | undefined, dueAt: Date): Promise<string> {
+  return (await trips()).utcToLocal(tz, new Date(dueAt.getTime() - 1)).ymd;
+}
+
+/** รายการใบที่มองเห็นของบัญชี (ใหม่→เก่า · หน้าละ limit) — cursor = รหัสใบสุดท้ายของหน้าก่อน · ใบที่มองไม่เห็น/ไม่มี ⇒ VALIDATION */
+export async function myStatementsOf(q: { tenantId: string; agentAccountId: string }, input: { cursor: string | null; limit: number }, opts?: StatementOpts): Promise<{ ok: true; rows: MyStatementRow[]; nextCursor: string | null; tz: string | undefined } | AgencyFail> {
+  return safely("myStatementsOf", q, async () => {
+    if (!okQ(q)) return stop("NOT_FOUND");
+    const sc = await myScopeOf(q, input.cursor);
+    if (!sc) return stop("NOT_FOUND");
+    if (input.cursor !== null && !sc.stId) return stop("VALIDATION", "BAD_INPUT");
+    if (!sc.unitId) return { ok: true as const, rows: [], nextCursor: null, tz: sc.tz };
+    const t = await trips();
+    const ctx = sysCtx(q, sc.unitId, nowOf(opts));
+    const out: MyStatementRow[] = [];
+    let cursor: string | null = sc.stId;
+    let more = false;
+    for (let page = 0; page < MY_PAGE_MAX; page++) {
+      const v: { rows: StatementListRow[]; nextCursor: string | null } = unwrap(await t.statementsPageOf(ctx, { agentAccountIds: [q.agentAccountId], limit: 200, ...(cursor ? { cursor } : {}) }));
+      for (const r of v.rows) if (VISIBLE_ST(r)) out.push(myRowOf(r));
+      if (out.length > input.limit) { more = true; break; }
+      if (!v.nextCursor) break;
+      cursor = v.nextCursor;
+      if (page === MY_PAGE_MAX - 1) more = true;
+    }
+    const rows = out.slice(0, input.limit);
+    return { ok: true as const, rows, nextCursor: more && rows.length ? rows[rows.length - 1]!.code : null, tz: sc.tz };
+  });
+}
+
+/** รายละเอียดใบที่มองเห็นตามรหัส — ไม่มี/มองไม่เห็น ⇒ NOT_FOUND · แถวที่ผูก: bookingId ⇒ รหัสการจองของบัญชีนี้ (ไม่ใช่ของบัญชี/ลิงก์ ⇒ null) */
+export async function myStatementOf(q: { tenantId: string; agentAccountId: string }, code: string, opts?: StatementOpts): Promise<({ ok: true; tz: string | undefined; agent: MyScope["agent"] } & MyStatementDetail) | AgencyFail> {
+  return safely("myStatementOf", q, async () => {
+    if (!okQ(q)) return stop("NOT_FOUND");
+    const sc = await myScopeOf(q, code);
+    if (!sc || !sc.stId || !sc.unitId) return stop("NOT_FOUND");
+    const d = await detailOf(q, sc, sc.stId, opts);
+    return { ok: true as const, tz: sc.tz, agent: sc.agent, ...d };
+  });
+}
+async function detailOf(q: { tenantId: string; agentAccountId: string }, sc: MyScope, statementId: string, opts?: StatementOpts): Promise<MyStatementDetail> {
+  const v: StatementDetail = unwrap(await (await trips()).statementDetailOf(sysCtx(q, sc.unitId as string, nowOf(opts)), { statementId }));
+  const ids = [...new Set(v.entries.map((e) => e.bookingId).filter((x): x is string => typeof x === "string"))];
+  const codeOf = new Map<string, string>();
+  if (ids.length) {
+    const rows = await tenantDb({ tenantId: q.tenantId }).$queryRaw<{ id: string; code: string }[]>`
+      SELECT "id", "code" FROM "TripBooking" WHERE "tenantId" = ${q.tenantId} AND "id" = ANY(${ids}::text[]) AND "agentAccountId" = ${q.agentAccountId} AND "linkId" IS NULL
+        AND (cardinality(${sc.unitIds}::text[]) = 0 OR "unitId" = ANY(${sc.unitIds}::text[]))`;
+    for (const r of rows) codeOf.set(r.id, r.code);
+  }
+  return {
+    ...myRowOf(v.statement),
+    lines: { ...v.statement.lines },
+    overdue: v.statement.overdue,
+    receivedSatang: v.statement.receivedSatang,
+    receipts: v.receipts.map((x) => ({ amountSatang: x.amountSatang, receivedAt: x.receivedAt })),
+    entries: v.entries.map((e) => ({ bookingCode: e.bookingId ? (codeOf.get(e.bookingId) ?? null) : null, kind: e.kind, amountSatang: e.amountSatang, at: e.createdAt })),
+    entriesMore: v.entries.length >= 100,
+  };
+}
+
+/**
+ * ใบเปิดของบัญชี (ISSUED/PARTIAL ตอนอ่าน ∧ คงเหลือ > 0 · ชุดเดียวกับ myOpenStatementDue) เรียงครบกำหนดเร็ว→ช้า + หน่วยรับเงินของแต่ละใบ ·
+ * withDetail ⇒ รายละเอียด (บรรทัด/ค้างเกินกำหนด) ของใบที่ครบกำหนดเร็วสุด (การ์ดพอร์ทัล) · complete=false ⇒ อ่านไม่ครบเพดาน
+ */
+export async function myOpenStatementsOf(
+  q: { tenantId: string; agentAccountId: string },
+  o: { withDetail?: boolean },
+  opts?: StatementOpts,
+): Promise<{ ok: true; rows: MyOpenStatement[]; outstandingSatang: number; dueDate: string | null; complete: boolean; tz: string | undefined; portalTz: string; first: MyStatementDetail | null } | AgencyFail> {
+  return safely("myOpenStatementsOf", q, async () => {
+    if (!okQ(q)) return stop("NOT_FOUND");
+    const sc = await myScopeOf(q, null);
+    if (!sc) return stop("NOT_FOUND");
+    if (!sc.unitId) return { ok: true as const, rows: [], outstandingSatang: 0, dueDate: null, complete: true, tz: sc.tz, portalTz: sc.portalTz, first: null };
+    const t = await trips();
+    const ctx = sysCtx(q, sc.unitId, nowOf(opts));
+    const open: (StatementListRow & { id: string })[] = [];
+    let complete = true;
+    let cursor: string | null = null;
+    for (let page = 0; ; page++) {
+      if (page >= MY_PAGE_MAX) { complete = false; break; }
+      const v: { rows: StatementListRow[]; nextCursor: string | null } = unwrap(await t.statementsPageOf(ctx, { agentAccountIds: [q.agentAccountId], limit: 200, ...(cursor ? { cursor } : {}) }));
+      for (const r of v.rows) if ((r.status === "ISSUED" || r.status === "PARTIAL") && r.outstandingSatang > 0) open.push(r);
+      if (!v.nextCursor) break;
+      cursor = v.nextCursor;
+    }
+    open.sort((x, y) => x.dueAt.getTime() - y.dueAt.getTime() || (x.periodTo < y.periodTo ? -1 : x.periodTo > y.periodTo ? 1 : x.code < y.code ? -1 : 1));
+    const recv = new Map<string, string>();
+    if (open.length) {
+      const rows = await tenantDb({ tenantId: q.tenantId }).$queryRaw<{ id: string; receiveUnitId: string }[]>`
+        SELECT "id", "receiveUnitId" FROM "AgentStatement" WHERE "tenantId" = ${q.tenantId} AND "agentAccountId" = ${q.agentAccountId} AND "id" = ANY(${open.map((r) => r.id)}::text[])`;
+      for (const r of rows) recv.set(r.id, r.receiveUnitId);
+    }
+    const first = o.withDetail && open[0] ? await detailOf(q, sc, open[0].id, opts) : null;
+    const due = open[0]?.dueAt;
+    return {
+      ok: true as const,
+      rows: open.map((r) => ({ code: r.code, dueAt: r.dueAt, periodTo: r.periodTo, outstandingSatang: r.outstandingSatang, receiveUnitId: recv.get(r.id) ?? "" })),
+      outstandingSatang: open.reduce((s, r) => s + r.outstandingSatang, 0),
+      dueDate: due ? t.utcToLocal(sc.tz, new Date(due.getTime() - 1)).ymd : null,
+      complete,
+      tz: sc.tz,
+      portalTz: sc.portalTz,
+      first,
+    };
+  });
+}
+// ◂ TRIPS A2.3a

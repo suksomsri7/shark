@@ -81,3 +81,7 @@ export type { PortalPaxType, PortalText, PortalFail, PortalFailCode, PortalTrips
 export { portalBookingsOf, portalBookingOf, portalPaxPrepareOf, portalPaxSaveOf, portalVoucherOf, portalLogoOf, portalSetLogoOf, portalAlertsOf } from "./agent-portal";
 export type { PortalPaxFail, PortalBookingDetail, PortalPaxSaveResult, PortalStorageOpts, PortalVoucherOpts } from "./agent-portal";
 export type { PortalBookingRow, PortalVoucherVM, PortalAlert } from "./portal-core";
+// TRIPS A2.3a ▸ พอร์ทัลจอใหญ่ (บริการอ่าน · ใบ A2.3 §2) — ผู้เรียก = platform/agent-auth.ts ◂
+export { portalDeskOf, portalTableOf, portalExportOf, portalStatementsOf, portalStatementOf, portalPayOf, portalQuotaOf, PORTAL_EXPORT_LIMITS } from "./agent-portal";
+export type { PortalQuotaRow, PortalTableRow, PortalPay, PortalPayBlock } from "./agent-portal";
+export type { PortalRowMoney, PortalDeskAlert } from "./portal-core";

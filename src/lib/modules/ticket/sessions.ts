@@ -21,6 +21,7 @@ import {
   copyResyncTx,
   ensureStarRowsManyTx,
   ensureStarRowsTx,
+  eventSaleStateTx,
   isLockTimeoutError,
   lockSessionsTx,
   lockStarRowsTx,
@@ -72,12 +73,19 @@ const iso = (d: Date | string | null | undefined) => (d === null || d === undefi
 
 // ═══════════════════════ setChannelQuota (a1) · แกน setChannelQuotaInTx (a2 · MINOR-9) ═══════════════════════
 /** แกน: 1a รอบ → (สร้าง (type,"*")) → 1b แถว → 1b′ (เมื่อเพิ่งสร้างแถว) → เขียน · ผลปฏิเสธ = throw Stop */
-async function setChannelQuotaInTx(tx: Tx, g: Gate, input: z.infer<typeof INPUT>): Promise<{ row: ChannelQuotaRow | null; session: SessionRow }> {
+async function setChannelQuotaInTx(tx: Tx, g: Gate, input: z.infer<typeof INPUT>, opts: { eventOpenGate?: boolean } = {}): Promise<{ row: ChannelQuotaRow | null; session: SessionRow }> {
   const { sessionId, ticketTypeId, channel, quota } = input;
   // ── 1a ──
   const [s] = await lockSessionsTx(tx, g, [sessionId]);
   if (!s) return stop("NOT_FOUND", "NOT_FOUND");
   if (s.status === "CANCELLED") return stop("VALIDATION", "SESSION_CANCELLED");
+  if (opts.eventOpenGate) {
+    // K1.2 a3-0 (MINOR-11 · setChannelQuotaAs เท่านั้น · a1 คงเดิม): อ่านสถานะอีเวนต์ด้วย SELECT ธรรมดาหลัง 1a (ไม่ขอ E)
+    const st = await eventSaleStateTx(tx, g, s.eventId);
+    if (!st || st.status === "ENDED" || st.status === "CANCELLED" || st.archivedAt !== null) {
+      return stop("EVENT_CLOSED", "EVENT_CLOSED", { status: st?.archivedAt ? "ARCHIVED" : (st?.status ?? null) });
+    }
+  }
   let created = new Set<string>();
   if (ticketTypeId !== null) {
     const t = (await readTypesTx(tx, g, [ticketTypeId])).get(ticketTypeId);
@@ -367,6 +375,7 @@ export async function updateSession(ctx: TicketScreenCtx, input: unknown) {
   const r = await run(g, async (tx) => {
     const head = (await sessionHead(tx, g, inp.sessionId)) ?? stop("NOT_FOUND", "NOT_FOUND");
     const ev = await lockEvent(tx, g, head.eventId);
+    if (eventIsClosed(ev)) stop("EVENT_CLOSED", "EVENT_CLOSED", { status: ev.archivedAt ? "ARCHIVED" : ev.status }); // K1.2 a3-0 (MINOR-11) ด่านอีเวนต์ปิด ใต้ E
     if (ev.saleMode === "OPEN_DATED") stop("VALIDATION", "MODE_OPEN_DATED");
     const [s] = await lockSessionsTx(tx, g, [head.id]);
     if (!s) return stop("NOT_FOUND", "NOT_FOUND");
@@ -449,7 +458,8 @@ export async function setSessionCapacity(ctx: TicketScreenCtx, input: unknown) {
   const g = cmd.g;
   return run(g, async (tx) => {
     const head = (await sessionHead(tx, g, inp.sessionId)) ?? stop("NOT_FOUND", "NOT_FOUND");
-    await lockEvent(tx, g, head.eventId);
+    const ev = await lockEvent(tx, g, head.eventId);
+    if (eventIsClosed(ev)) stop("EVENT_CLOSED", "EVENT_CLOSED", { status: ev.archivedAt ? "ARCHIVED" : ev.status }); // K1.2 a3-0 (MINOR-11) ด่านอีเวนต์ปิด ใต้ E
     const [s] = await lockSessionsTx(tx, g, [head.id]);
     if (!s) return stop("NOT_FOUND", "NOT_FOUND");
     const upd = await tx.$queryRaw<{ id: string }[]>`
@@ -488,7 +498,8 @@ export async function setTypeQuota(ctx: TicketScreenCtx, input: unknown) {
   const g = cmd.g;
   return run(g, async (tx) => {
     const t = (await typeHead(tx, g, inp.ticketTypeId)) ?? stop("NOT_FOUND", "NOT_FOUND");
-    await lockEvent(tx, g, t.eventId);
+    const ev = await lockEvent(tx, g, t.eventId);
+    if (eventIsClosed(ev)) stop("EVENT_CLOSED", "EVENT_CLOSED", { status: ev.archivedAt ? "ARCHIVED" : ev.status }); // K1.2 a3-0 (MINOR-11) ด่านอีเวนต์ปิด ใต้ E
     const ids = [...new Set(inp.sessionIds)].sort();
     const ss = await lockSessionsTx(tx, g, ids);
     if (ss.length !== ids.length || ss.some((s) => s.eventId !== t.eventId)) stop("NOT_FOUND", "NOT_FOUND");
@@ -558,7 +569,7 @@ export async function setChannelQuotaAs(ctx: TicketScreenCtx, input: unknown) {
   const { unitId: _u, ...core } = inp;
   const r = await run(cmd.g, async (tx) => {
     try {
-      const out = await setChannelQuotaInTx(tx, cmd.g, core);
+      const out = await setChannelQuotaInTx(tx, cmd.g, core, { eventOpenGate: true });
       await audit(tx, cmd, "ticket.quota.channel", "TicketSession", out.session.id, { ticketTypeId: core.ticketTypeId, group: core.channel, quota: core.quota });
       return { row: out.row };
     } catch (e) {
