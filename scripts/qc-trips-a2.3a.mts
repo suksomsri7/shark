@@ -907,8 +907,13 @@ try {
     eq(await countOf(`SELECT count(*)::int AS n FROM "AuditLog" WHERE "tenantId" = $1 AND action = 'agency.portal.export' AND "createdAt" >= $2`, [tA, t0]), 0, "audit");
   });
   await st("X-8", "[service] MINOR 14 AuditLog: 1 แถวต่อการส่งออก · action agency.portal.export · actorType SYSTEM · unitId null · มี memberId ผู้ส่ง + rows/from/to/status/truncated ถูกค่า · ไม่มี PII (ชื่อผู้เดินทาง · เบอร์ · อีเมล · agentUserId · รหัสการจอง)", async () => {
-    needP("portalExport"); needFx(); const t0 = new Date(Date.now() - 1000); const ex = await pin("portalExport", "KA", { ...RANGE, status: "ACTIVE" }); ok(ex.ok === true, fmt(ex));
-    const rows = await q<{ j: string; action: string; at: string; unitId: string | null; after: unknown }>(`SELECT row_to_json(a)::text AS j, a.action, a."actorType"::text AS at, a."unitId", a.after FROM "AuditLog" a WHERE a."tenantId" = $1 AND a.action = 'agency.portal.export' AND a."createdAt" >= $2`, [tA, t0]);
+    // ORACLE-EDIT 18 ธ.ค. 2569: เดิมนับทั้งร้านในช่วง now − 1 วิ ⇒ การส่งออกของ KX (X-5/X-6) และของ KA เอง (X-1..X-4) ใน 1 วิก่อนหน้าปน
+    // ⇒ กรองเฉพาะ KA (actorId = สมาชิก own หรือ targetId = บัญชี KA) + นับเฉพาะแถวที่เกิดใหม่ (ส่วนต่างจากชุด id ก่อนส่งออก) · ยังพิสูจน์ 1 แถวต่อการส่งออก
+    needP("portalExport"); needFx(); const t0 = new Date(Date.now() - 60_000);
+    const AQ = `FROM "AuditLog" a WHERE a."tenantId" = $1 AND a.action = 'agency.portal.export' AND a."createdAt" >= $2 AND (a."actorId" = $3 OR a."targetId" = $4)`, AP = [tA, t0, AGY.KA.u.own.memberId, AGY.KA.acc];
+    const before = new Set((await q<{ id: string }>(`SELECT a.id ${AQ}`, AP)).map((x) => x.id));
+    const ex = await pin("portalExport", "KA", { ...RANGE, status: "ACTIVE" }); ok(ex.ok === true, fmt(ex));
+    const rows = (await q<{ id: string; j: string; action: string; at: string; unitId: string | null; after: unknown }>(`SELECT a.id, row_to_json(a)::text AS j, a.action, a."actorType"::text AS at, a."unitId", a.after ${AQ}`, AP)).filter((x) => !before.has(x.id));
     eq(rows.length, 1, "จำนวน audit"); const a = rows[0]!; const af = R(a.after);
     eq([a.at, a.unitId, num(af.rows), af.from, af.to, af.status, af.truncated, a.j.includes(AGY.KA.u.own.memberId)], ["SYSTEM", null, num(ex.rows), RANGE.from, RANGE.to, "ACTIVE", false, true], "audit");
     const pii = [LEAD, LEAD_PHONE, "Sal Lead", AGY.KA.u.own.userId, AGY.KA.u.own.email, BC.main, BOOKER.phone, BOOKER.email].filter((s) => a.j.includes(s)); eq(pii, [], "PII ใน audit");
@@ -923,7 +928,7 @@ try {
     } finally { await q(`DELETE FROM "ChatRateBucket" WHERE key = ANY($1::text[])`, [[mk, ak]]); }
   });
   /** เรียก route ในขอบเขตคำขอของ Next (แบบ w1.4b) */
-  const routeGet = async (slug: string, query: string, token: string, hdr: Record<string, string> = {}, handler?: AnyFn): Promise<{ status: number; headers: Headers; text: string }> => {
+  const routeGet = async (slug: string, query: string, token: string, hdr: Record<string, string> = {}, handler?: AnyFn): Promise<{ status: number; headers: Headers; text: string; bytes: Uint8Array }> => {
     const W = (await tryImport("next/dist/server/app-render/work-async-storage.external.js")).mod, WU = (await tryImport("next/dist/server/app-render/work-unit-async-storage.external.js")).mod, CK = (await tryImport("next/dist/server/web/spec-extension/cookies.js")).mod;
     const ENV = await tryImport("@/lib/env"); const appUrl = String(R(ENV.mod?.env).APP_URL ?? "http://localhost:3000"); const host = new URL(appUrl).host;
     ok(asRec(W?.workAsyncStorage) && asRec(WU?.workUnitAsyncStorage) && typeof CK?.RequestCookies === "function", "ตั้งขอบเขตคำขอของ Next ไม่ได้");
@@ -934,7 +939,9 @@ try {
     const unitStore = { type: "request", phase: "action", implicitTags: [], cookies: jar, mutableCookies: jar, userspaceMutableCookies: jar, headers: req.headers, draftMode: undefined, rootParams: {}, url: { pathname: path, search: `?${query}` } };
     const run = (s: Rec | null, store: unknown, h: () => unknown) => (s?.run as (st1: unknown, h1: () => unknown) => unknown).call(s, store, h);
     const res = (await run(asRec(W?.workAsyncStorage), workStore, () => run(asRec(WU?.workUnitAsyncStorage), unitStore, () => ((handler ?? ROUTE.mod?.GET) as AnyFn)(req, { params: Promise.resolve({ shop: slug }) })))) as Response;
-    return { status: res.status, headers: res.headers, text: await res.text() };
+    // ORACLE-EDIT 18 ธ.ค. 2569: อ่านไบต์ดิบ — res.text() (UTF-8 decode ตาม Fetch spec) ตัด BOM ทิ้งเสมอ ⇒ X-10 เช็ก BOM ด้วย bytes
+    const bytes = new Uint8Array(await res.arrayBuffer());
+    return { status: res.status, headers: res.headers, text: new TextDecoder("utf-8").decode(bytes), bytes };
   };
   const fingerprint = async () => (await q<{ f: string }>(`SELECT concat_ws('|',
       (SELECT md5(string_agg(id || ':' || version || ':' || status || ':' || "updatedAt"::text, ',' ORDER BY id)) FROM "TripBooking" WHERE "tenantId" = ANY($1::text[]) AND id NOT LIKE '${IDN_MARK}cl%'),
@@ -963,7 +970,7 @@ try {
     needP("portalExport"); needFx(); if (!existsSync(join(ROOT, ROUTE_FILE))) throw new NotBuilt(`ไม่มี ${ROUTE_FILE}`); if (!ROUTE.mod) ROUTE = await tryImport("@/app/agent/[shop]/bookings/export/route"); ok(typeof ROUTE.mod?.GET === "function", `route: ${ROUTE.err}`);
     const qs = `from=${RANGE.from}&to=${RANGE.to}`; const a = await routeGet(SA, qs, tok("KA"), { "sec-fetch-site": "same-origin" });
     const cd = a.headers.get("content-disposition") ?? ""; const svc = parseCsv(String((await pin("portalExport", "KA", RANGE)).csv));
-    eq([a.status, (a.headers.get("content-type") ?? "").toLowerCase().replace(/\s/g, ""), /^attachment;\s*filename="[\x20-\x7e]+"$/.test(cd), a.text.charCodeAt(0), parseCsv(a.text).headers], [200, "text/csv;charset=utf-8", true, 0xfeff, svc.headers], `route ${cd}`);
+    eq([a.status, (a.headers.get("content-type") ?? "").toLowerCase().replace(/\s/g, ""), /^attachment;\s*filename="[\x20-\x7e]+"$/.test(cd), [...a.bytes.slice(0, 3)], parseCsv(a.text).headers], [200, "text/csv;charset=utf-8", true, [0xef, 0xbb, 0xbf], svc.headers], `route ${cd}`);
     const x = await routeGet(SA, qs, tok("KX")); eq([x.status, x.headers.get("x-export-truncated")], [200, "1"], "ตัด");
     const t0 = new Date(); const c = await routeGet(SA, qs, tok("KA"), { "sec-fetch-site": "cross-site" });
     eq([c.status, await countOf(`SELECT count(*)::int AS n FROM "AuditLog" WHERE "tenantId" = $1 AND action = 'agency.portal.export' AND "createdAt" >= $2`, [tA, t0])], [403, 0], "cross-site");
@@ -1022,7 +1029,9 @@ try {
     needP(...NEW_FNS); needFx(); const bad: string[] = [];
     const ids = [...Object.values(AGY).flatMap((a) => [a.acc, a.idn, ...Object.values(a.u).flatMap((u) => [u.userId, u.memberId])]), ...Object.values(B), ...Object.values(STID), tA, tB, uA, uA2, uB].filter(Boolean);
     for (const tag of ["own", "adm", "sal", "acct"]) for (const [fn, inp] of [...ALL_IN(), ["portalStatement", { code: STC.KA2 }], ["portalPay", { code: BC.pn }], ["portalTable", { ...RANGE, status: "HOLD" }]] as [NewFn, Rec][]) {
-      const r = await pin(fn, "KA", inp, tag); if (r.ok !== true) continue; const f = forbiddenIn(fn === "portalDesk" ? { ...r, todo: null } : r); // todo = แกน portalHome เดิม (A2.1 · มี departureId/requestId · S-2 ตรึงว่าเท่า portalHome) if (f.length) bad.push(`${tag} ${fn}: ${f.join(",")}`);
+      const r = await pin(fn, "KA", inp, tag); if (r.ok !== true) continue; const f = forbiddenIn(fn === "portalDesk" ? { ...r, todo: null } : r); // todo = แกน portalHome เดิม (A2.1 · มี departureId/requestId · S-2 ตรึงว่าเท่า portalHome)
+      // ORACLE-EDIT 18 ธ.ค. 2569: เดิม if(...) อยู่ท้ายความเห็นบรรทัดเดียวกัน ⇒ ไม่เคยสแกนคีย์ · แยกบรรทัดให้ตรวจจริง
+      if (f.length) bad.push(`${tag} ${fn}: ${f.join(",")}`);
       const lv = new Set(deepLeaves(r)); const leak = ids.filter((x) => lv.has(x)); if (leak.length) bad.push(`${tag} ${fn}: ค่า id ${leak.length}`);
     }
     eq([bad.slice(0, 8), OUT.filter((o) => o.r.ok === true).length > 20], [[], true], "ปิดบัง");

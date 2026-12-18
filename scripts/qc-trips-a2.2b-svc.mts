@@ -409,7 +409,9 @@ try {
       [BC.main, dbb.agentRef, String(dbb.travelDate instanceof Date ? dbb.travelDate.toISOString().slice(0, 10) : dbb.travelDate).slice(0, 10), 3, "CONFIRMED", "boolean", num(dbb.netToShopSatang), "string", "VALID", "string", true], "ค่าเดิม");
   });
   await st("PC-4", "[code] [ตัวควบคุม] ไม่เพิ่มเส้นเขียน: agent-auth ไม่ส่งออกชื่อใหม่ที่ขึ้นต้น portal นอกชุดเดิมของ A2.1/A2.2 (portalClearLogo ฯลฯ ไม่มีในรอบนี้)", () => {
-    const known = new Set(["portalHome", "portalCatalog", "portalAvailability", "portalQuote", "portalHold", "portalBook", "portalConfirm", "portalRelease", "portalCancelRequest", "portalLinkResults", "portalBookings", "portalBooking", "portalPaxPrepare", "portalPaxSave", "portalVoucher", "portalLogo", "portalSetLogo", "portalAlerts"]);
+    const known = new Set(["portalHome", "portalCatalog", "portalAvailability", "portalQuote", "portalHold", "portalBook", "portalConfirm", "portalRelease", "portalCancelRequest", "portalLinkResults", "portalBookings", "portalBooking", "portalPaxPrepare", "portalPaxSave", "portalVoucher", "portalLogo", "portalSetLogo", "portalAlerts",
+      // ORACLE-EDIT 18 ธ.ค. 2569 (A2.3a): ใบ A2.3 กำหนดตัวห่ออ่านใหม่ 7 ตัวของพอร์ทัลจอใหญ่ ⇒ ขยายชุดด้วย 7 ตัวนี้เท่านั้น · ตัวห่อ portal* อื่นนอกชุดยังแดง
+      "portalDesk", "portalTable", "portalExport", "portalStatements", "portalStatement", "portalPay", "portalQuota"]);
     eq(Object.keys(AU).filter((k) => /^portal[A-Z]/.test(k) && typeof AU[k] === "function" && !known.has(k)), [], "ตัวห่อใหม่");
   });
 
