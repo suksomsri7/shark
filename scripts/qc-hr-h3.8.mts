@@ -87,7 +87,7 @@ S3.3|R5|C|R|[db] states: gate in-app DRAFT / NOT_FINAL / WITHDRAWN shown with st
 S3.4|R6 R8|C|R|[db] mySlips (self e4): own ISSUED slips only grouped by tax year · 2031 count 2 · gross 31,400 · income 31,600 · SSO 1,500 · net 29,900 · rows newest first · href /app/me/hr/pay/<runId>
 S3.5|R6|C|R|[db] mySlip: own RA1/RA2 ok (= V7 / V1) · RA3 (not in run) · RA4 reversed · RA6 unfinalized · unknown id · unlinked member ⇒ NO (identical bytes)
 S3.6|R8|C|R|[db] slipHistory e1: 2031 = 4 slips · gross 105,150 · income 107,650 · tax 1,750 · SSO 3,125 · net 100,275 · 2032 = Dec run paid 5 Jan 2032 (1 slip · 18,000)
-S3.7|R8|C|R|[db] reconcile with H3.6: issueTaxCertificate ANNUAL 2031 for e1 (real H3.6 service) ⇒ contentJson total 107,650 · tax 1,750 · SSO fund 3,125 = slipHistory 2031 income/tax/SSO
+S3.7|R8|C|R|[db] reconcile with H3.6: issueTaxCertificate ANNUAL 2031 for e1 (real H3.6 service) ⇒ contentJson total 90,000 · tax 1,750 · SSO fund 2,375 = slipHistory 2031 income/tax/SSO minus the APPROVED-unpaid RA2 slip (V2 17,650 / 0 / 750) · warns NOT_PAID — ORACLE-EDIT (audit 1214 POST2 · 50 ทวิ = PAID runs by actual pay date): was 107,650 / 1,750 / 3,125 = slipHistory
 S3.8|R9 R11|C|R|[db] gate PDF: %PDF bytes · fileName payslip-<period>[-code].pdf without name/ID · audit hr.payslip.download after keys exact {runId, employeeId, periodKey, by:GATE} · no outbox · no stored bytes
 S3.9|R6 R11|C|R|[db] self PDF: own RA2 ok + audit by SELF · RA3 / RA6 / unknown / member ⇒ NO (identical) · nothing audited on refusal
 S3.10|R7|C|R|[db] matrix 12 viewers × (in-app · PDF · history) for e1: owner / payroll all-branch / read-only payroll / branch payroll ok · managers · HR staff · member · self · other tenant · 2 forged ⇒ NO · branch payroll ⇒ NO for e5 (home u2) and e6 (borrowed into u1)
@@ -665,7 +665,11 @@ async function runDb(): Promise<void> {
     const c = row?.contentJson ?? {};
     const y = h31.value?.year ?? {};
     // ORACLE-EDIT (H3.4-YTD · controller ruling): year totals include the opening YTD (Q12) — this fixture has none ⇒ the year carries no "opening" key and the totals are the slips only (with-opening case: qc-hr-h3.4-ytd S3.19) ◂
-    ck("S3.7", { h36: r.ok, total: c.totalSatang === 10_765_000, tax: c.totalTaxSatang === 175_000, sso: c.funds?.ssoSatang === 312_500, slipInc: y.incomeSatang === c.totalSatang, slipTax: y.taxSatang === c.totalTaxSatang, slipSso: y.ssoSatang === c.funds?.ssoSatang, noOpening: !!h31.value?.year && !("opening" in h31.value.year) }, "slips = 50 ทวิ", `h36=${shown(r)} cert=${c.totalSatang}/${c.totalTaxSatang}/${c.funds?.ssoSatang} slip=${y.incomeSatang}/${y.taxSatang}/${y.ssoSatang}`); // ORACLE-EDIT (H3.4-YTD · controller ruling): + noOpening ◂
+    // ORACLE-EDIT (audit 1214 POST2 · owner: annual 50 ทวิ = the 1ก's runs — PAID only, year by actual pay date; CWT §7 §15 · ม.50(1)) ▸ RA2 (2031-02) is APPROVED,
+    //   not paid ⇒ its e1 slip (V2: income 17,650 · WHT 0 · SSO 750) is in the slip history (slips are issued on approval — kept) but not in the certificate:
+    //   cert = 107,650 − 17,650 = 90,000 / 1,750 − 0 = 1,750 / 3,125 − 750 = 2,375 · slips − cert = exactly V2 · issue warns NOT_PAID. Was: slips = cert (10,765,000 / 175,000 / 312,500) ◂
+    const V2u = { inc: VEC.V2!.income, tax: 0, sso: 75_000 };
+    ck("S3.7", { h36: r.ok, total: c.totalSatang === 9_000_000, tax: c.totalTaxSatang === 175_000, sso: c.funds?.ssoSatang === 237_500, slipInc: y.incomeSatang - V2u.inc === c.totalSatang, slipTax: y.taxSatang - V2u.tax === c.totalTaxSatang, slipSso: y.ssoSatang - V2u.sso === c.funds?.ssoSatang, warn: canon(r.value?.warnings ?? null) === canon(["NOT_PAID"]), noOpening: !!h31.value?.year && !("opening" in h31.value.year) }, "slips − unpaid RA2 = 50 ทวิ", `h36=${shown(r)} cert=${c.totalSatang}/${c.totalTaxSatang}/${c.funds?.ssoSatang} slip=${y.incomeSatang}/${y.taxSatang}/${y.ssoSatang} w=${short(r.value?.warnings, 40)}`); // ORACLE-EDIT (H3.4-YTD · controller ruling): + noOpening ◂ · ORACLE-EDIT (audit 1214 POST2) ◂
   }
   // S3.8
   {

@@ -120,6 +120,7 @@ S2.19|fix r1 F5|C|R|[pure] ORACLE-EDIT (H3.6 fix r1): U+2028/U+2029 refused/list
 S3.17|fix r1 F4 F6 F7|C|R|[db] ORACLE-EDIT (H3.6 fix r1): ANNUAL before 1 Jan of the next year (BKK) ⇒ certTooEarly (single + bulk) · LEAVER with a future end date ⇒ certNotLeft · PND of a period whose only run is unfinalized ⇒ EMPTY with notFinal + period · bulk stopped mid-run by a profile change ⇒ ok with issued + stopped PROFILE, no wasted number
 S6.2|fix r1 F9|C|R|[db] ORACLE-EDIT (H3.6 fix r1): HEAD to the 3 helpers ⇒ 405, no build/audit/download count · routes export HEAD and refuse non-GET first
 S3.18|B2|C|R|[db] ORACLE-EDIT (audit 1214 POST · B2 PND1/1ก = PAID runs by actual pay date) — new check: system in a tenant with a book · pay entries (hr-payroll#<run>#pay, POSTED) decide month + line date: run planned 2031-07-31 paid 2031-08-02 ⇒ not in 2031-07 (EMPTY · notPaid absent) · in 2031-08 byte-exact DB4 (date 02082574) · APPROVED unpaid 2031-08 run excluded + NOT_PAID · month with only an unpaid run ⇒ EMPTY + notPaid · paid 2031-09-25 (planned 09-30) ⇒ date 25092574 · planned 2031-12-30 paid 2032-01-05 ⇒ 1ก 2031 excludes / 1ก 2032 + ภ.ง.ด.1 2032-01 include
+S3.19|POST2|C|R|[db] ORACLE-EDIT (audit 1214 POST2 · annual 50 ทวิ = the 1ก's runs: PAID by actual pay date) — new check on system E (S3.18 data): x2 (only in APPROVED unpaid RB) ⇒ issue refused NOT_PAID (text notPaid), not issued · x1 ANNUAL 2031 = 82,000 / 2,200 = x1's 1ก 2031 line (RB/RN unpaid excluded, RD paid 2032-01-05 excluded) + warnings [NOT_PAID] · formSeq 1 = x1's row seq in 1ก 2031 · bulk 2031 ⇒ x1 ALREADY · x2 NOT_PAID · candidates notPaid x1+x2 · not stale · x1 ANNUAL 2032 = 43,000 / 1,300 = 1ก 2032 line, formSeq = its row seq
 X12.1|X12|M|G|[run] fitness + fitness-hr without env ⇒ exit 0
 Z1|house|C|G|no residue (4 new tables + AccountDocSequence rows of the QC tenants)
 `.trim().split("\n").map((l) => {
@@ -923,7 +924,40 @@ async function runDb(): Promise<void> {
       y31: y31.value?.lineCount === 1 && y31.value?.totalSatang === 8_200_000 && y31.value?.taxSatang === 220_000 && ((y31.value?.rows ?? []) as Any[]).every((r) => r.employeeId === x1) && codes(y31) === canon(["NOT_PAID"]),
       y32: y32.value?.lineCount === 1 && y32.value?.totalSatang === 4_300_000 && y32.value?.taxSatang === 130_000,
     }, "month + date = pay entry · unpaid excluded + NOT_PAID", `${firstDiff(aug.value?.bytes, want)} jul ${shown(jul)} aug ${short(rowsOf(augPv), 90)} ${codes(augPv)} sep ${short(rowsOf(sep), 80)} nov ${shown(nov)} dec ${shown(dec)} jan ${short(rowsOf(jan32), 80)} y31 ${y31.value?.lineCount}/${y31.value?.totalSatang}/${y31.value?.taxSatang} ${codes(y31)} y32 ${y32.value?.totalSatang}/${y32.value?.taxSatang}`);
+    // ORACLE-EDIT (audit 1214 POST2 · owner: annual 50 ทวิ follows the actual pay date like 1ก — CWT §7 §8 §15 · ม.50(1)) ▸ S3.19 — same system E.
+    //   Old rule (yearFigures → runsIn: APPROVED+PAID by planned payDate): x2 gets a 2031 certificate of 15,000 (formSeq 1, no 1ก line of its own) ·
+    //   x1 2031 = RA+RB+RC+RN+RD = 210,000 / 6,000 with formSeq 2 (the 1ก 2031 has 1 line) · x1 2032 has nothing ⇒ CERT_NONE. Every key below fails under it.
+    const N31 = { now: new Date("2032-01-10T03:00:00Z") };
+    const N32 = { now: new Date("2033-01-10T03:00:00Z") };
+    const iss = (e: string, y: number, n: Any) => callMod(SV, "issueTaxCertificate", [cE, vB, { employeeId: e, taxYear: y, kind: "ANNUAL" }, n]);
+    const content = async (certId: unknown) => (typeof certId === "string" ? ((await P.hrTaxCertificate.findUnique({ where: { id: certId }, select: { contentJson: true } }))?.contentJson as Any) : null);
+    const c2 = await iss(x2, 2031, N31); // first, so that under the old rule x2 would take formSeq 1
+    const c1 = await iss(x1, 2031, N31);
+    const k1 = await content(c1.value?.certId);
+    const bulk31 = await callMod(SV, "issueTaxCertificatesBulk", [cE, vB, { taxYear: 2031 }, N31]);
+    const cand31 = await callMod(SV, "listCertCandidates", [cE, vB, { taxYear: 2031 }]);
+    const list31 = await callMod(SV, "listTaxCertificates", [cE, vB, { taxYear: 2031 }]);
+    const p31 = await pv("PND1A", "2031");
+    const c32 = await iss(x1, 2032, N32);
+    const k32 = await content(c32.value?.certId);
+    const p32 = await pv("PND1A", "2032");
+    const lineOf = (r: RO, e: string) => ((r.value?.rows ?? []) as Any[]).find((x) => x.employeeId === e);
+    const l31 = lineOf(p31, x1);
+    const l32 = lineOf(p32, x1);
+    const nX2 = await P.hrTaxCertificate.count({ where: { systemId: sE, employeeId: x2 } });
+    ck("S3.19", {
+      x2NotPaid: c2.value?.ok === false && c2.value?.code === "NOT_PAID" && c2.text === T.notPaid && nX2 === 0,
+      x1Fig31: c1.value?.ok === true && k1?.totalSatang === 8_200_000 && k1?.totalTaxSatang === 220_000,
+      x1Eq1ก: !!l31 && k1?.totalSatang === l31.amountSatang && k1?.totalTaxSatang === l31.taxSatang && p31.value?.lineCount === 1,
+      x1Warn: canon(c1.value?.warnings ?? null) === canon(["NOT_PAID"]),
+      seq31: c1.value?.formSeq === 1 && l31?.seq === c1.value?.formSeq,
+      bulk: bulk31.value?.ok === true && canon(((bulk31.value?.skipped ?? []) as Any[]).map((x) => [x.employeeId === x1 ? "x1" : x.employeeId === x2 ? "x2" : "?", x.cause])) === canon([["x1", "ALREADY"], ["x2", "NOT_PAID"]]) && (bulk31.value?.issued ?? []).length === 0,
+      cand: canon(((cand31.value?.items ?? []) as Any[]).map((x) => [x.employeeId === x1 ? "x1" : x.employeeId === x2 ? "x2" : "?", x.certified, x.notPaid])) === canon([["x1", true, true], ["x2", false, true]]),
+      notStale: ((list31.value?.items ?? []) as Any[]).length === 1 && ((list31.value?.items ?? []) as Any[]).every((x) => x.stale === false),
+      x1Year32: c32.value?.ok === true && k32?.totalSatang === 4_300_000 && k32?.totalTaxSatang === 130_000 && !!l32 && k32?.totalSatang === l32.amountSatang && k32?.totalTaxSatang === l32.taxSatang && l32.seq === c32.value?.formSeq && canon(c32.value?.warnings ?? null) === canon([]),
+    }, "50 ทวิ = 1ก line · unpaid ⇒ NOT_PAID · Dec paid Jan ⇒ next year", `x2 ${shown(c2)} n=${nX2} · x1 ${short(c1.value, 120)} ${k1?.totalSatang}/${k1?.totalTaxSatang} line ${short(l31, 120)} · bulk ${short(bulk31.value, 160)} · cand ${short(cand31.value, 200)} · 32 ${short(c32.value, 100)} ${k32?.totalSatang}/${k32?.totalTaxSatang} line ${short(l32, 100)}`);
   }
+  // ◂ ORACLE-EDIT (audit 1214 POST2) S3.19
   // ◂ ORACLE-EDIT (audit 1214 POST · B2) S3.18
   // S4.3 privacy sweep (after everything)
   {
