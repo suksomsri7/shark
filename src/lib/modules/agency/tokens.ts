@@ -6,7 +6,7 @@
 // 🔴 ไม่ import prisma · ไม่บันทึกอะไร · ค่าลับ (รหัส/token/อีเมล) ไม่ขึ้นข้อความ error
 // 🔴 เทียบค่าลับด้วย timingSafeEqual เสมอ (ความยาวต่าง ⇒ false ก่อนเทียบ)
 // ─────────────────────────────────────────────────────────────
-import { createHmac, randomBytes, randomInt, timingSafeEqual } from "node:crypto";
+import { createCipheriv, createDecipheriv, createHmac, randomBytes, randomInt, timingSafeEqual } from "node:crypto";
 import { AGENT_ROLES, type AgentRole } from "./identity-core";
 import { AGENT_LOGIN_CODE_RE, AGENT_SESSION_TOKEN_RE } from "./accounts-core";
 
@@ -16,7 +16,7 @@ const KEY_PREFIX = "shark:agent-auth:v1:";
 /** ป้ายของ agentAuthHash (ตาราง §4) */
 export type AgentHashLabel = "login-target" | "login-code" | "session" | "invite" | "ip" | "ua" | "rate" | "email-tag" | "tm-jti" | "idem" | "applicant-tag";
 /** ป้ายของ token ที่ได้จาก HMAC โดยตรง (§4) */
-type AgentTokenLabel = "invite-token" | "teammate-token";
+type AgentTokenLabel = "invite-token" | "teammate-token" | "api-cursor"; // TRIPS A2.4b ▸ + api-cursor (cursor ทึบของ REST เอเจนซี่) ◂
 
 /** โยนเมื่อไม่มีกุญแจเซิร์ฟเวอร์ — ข้อความคงที่ (ไม่มีค่าใด ๆ) */
 export class AgentKeyMissing extends Error {
@@ -126,3 +126,29 @@ export function openTeammateToken(token: unknown, emailNorm: string, now: Date):
   if (!safeEqualStr(r.m, teammateEmailTag(emailNorm))) return null;
   return { v: 1, i: r.i, r: r.r as AgentRole, b: r.b, m: r.m, e: r.e, n: r.n };
 }
+
+// ═══════════════ TRIPS A2.4b ▸ cursor ทึบของ REST เอเจนซี่ (AES-256-GCM · กุญแจ = K_api-cursor จาก SESSION_SECRET · ไม่เพิ่ม env) ═══════════════
+// aad = ขอบเขตที่ cursor ผูก (ร้าน · บัญชี · จุดอ่าน) — ถอดด้วยขอบเขตอื่น/แก้ไบต์ใด ⇒ null · ไม่มีกุญแจ ⇒ โยน AgentKeyMissing
+const CURSOR_MAX = 1_024;
+export function sealAgentApiCursor(aad: string, payload: string): string {
+  const iv = randomBytes(12);
+  const c = createCipheriv("aes-256-gcm", labelKey("api-cursor"), iv);
+  c.setAAD(Buffer.from(aad, "utf8"));
+  const ct = Buffer.concat([c.update(payload, "utf8"), c.final()]);
+  return Buffer.concat([iv, c.getAuthTag(), ct]).toString("base64url");
+}
+export function openAgentApiCursor(aad: string, token: unknown): string | null {
+  if (typeof token !== "string" || token.length < 40 || token.length > CURSOR_MAX || !/^[A-Za-z0-9_-]+$/.test(token)) return null;
+  const buf = Buffer.from(token, "base64url");
+  if (buf.length < 29) return null;
+  try {
+    const d = createDecipheriv("aes-256-gcm", labelKey("api-cursor"), buf.subarray(0, 12));
+    d.setAAD(Buffer.from(aad, "utf8"));
+    d.setAuthTag(buf.subarray(12, 28));
+    return Buffer.concat([d.update(buf.subarray(28)), d.final()]).toString("utf8");
+  } catch (e) {
+    if (e instanceof AgentKeyMissing) throw e;
+    return null;
+  }
+}
+// ◂ TRIPS A2.4b

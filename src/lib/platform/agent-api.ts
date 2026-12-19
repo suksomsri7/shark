@@ -9,6 +9,7 @@
 // ─────────────────────────────────────────────────────────────
 import { fail, newRequestId, ok } from "@/lib/api/respond";
 import { agentApiGate, agentApiRead, type AgentApiOp } from "@/lib/platform/agent-auth";
+import { clientIpFromHeaders } from "@/lib/platform/trips-public-core";
 
 export type AgentApiParams = { shop: string; path: string[] };
 type Route = { op: AgentApiOp; allowed: readonly string[]; fixed: Record<string, string>; paged: boolean };
@@ -51,6 +52,15 @@ export function agentApiMethodNotAllowed(): Response {
   return fail(405, "method_not_allowed", "รองรับเฉพาะ GET", "Only GET is supported", newRequestId(), { headers: { ...NO_STORE, Allow: "GET" } });
 }
 
+/** HEAD ⇒ 405 (ไม่รันประตู · ไม่กินถัง · ไม่แตะ lastUsedAt) */
+export function agentApiHead(): Response {
+  return new Response(null, { status: 405, headers: { ...NO_STORE, Allow: "GET" } });
+}
+/** OPTIONS ⇒ 204 + Allow: GET เท่านั้น (ไม่มีหัว CORS · ไม่รันประตู) */
+export function agentApiOptions(): Response {
+  return new Response(null, { status: 204, headers: { ...NO_STORE, Allow: "GET" } });
+}
+
 /** GET /api/v1/agent/{shop}/… */
 export async function agentApiGet(req: Request, params: Promise<AgentApiParams>): Promise<Response> {
   const rid = newRequestId();
@@ -58,7 +68,9 @@ export async function agentApiGet(req: Request, params: Promise<AgentApiParams>)
     const p = await params;
     const shop = typeof p?.shop === "string" ? p.shop : "";
     const path = Array.isArray(p?.path) ? p.path.filter((x): x is string => typeof x === "string") : [];
-    const g = await agentApiGate(req.headers.get("authorization"), shop);
+    // IP: ลำดับหัว/รูปมาตรฐานเดียวกับหน้าจองสาธารณะ (trips-public-core · ไม่เชื่อหัวที่อ่านไม่ได้) · ที่อยู่ของเครื่องเองนับได้นอก production เท่านั้น
+    const ip = clientIpFromHeaders((n) => req.headers.get(n), { allowLoopback: process.env.NODE_ENV !== "production" });
+    const g = await agentApiGate(req.headers.get("authorization"), shop, ip);
     if (!g.ok) return g.kind === "RATE_LIMITED" ? limited(rid, g.retryAfterSec) : g.kind === "BUSY" ? busy(rid) : unauthorized(rid);
     const r = routeOf(path);
     if (!r) return notFound(rid);

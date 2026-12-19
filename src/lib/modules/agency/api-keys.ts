@@ -18,10 +18,12 @@ import { tenantDb } from "@/lib/core/db";
 import { checkRateLimitDb } from "@/lib/core/rate-limit-db";
 import { resolveSettings } from "@/lib/core/settings";
 import { agencyFail, cleanAgencyText, type AgencyFail } from "./accounts-core";
-import { PORTAL_READ_LIMITS, PORTAL_WRITE_LIMITS, portalAvailabilityOf, portalBookingOf, portalBookingsOf, portalCatalogOf, portalMediaOf } from "./agent-portal";
-import { PORTAL_FORM_KEY_RE, type PortalScope } from "./portal-core";
-import { SellAbort, agencyTx, guarded, halt, nowOf, parseIn, trips } from "./requests";
-import { safeEqualStr } from "./tokens";
+import { PORTAL_READ_LIMITS, PORTAL_WRITE_LIMITS, accountOf, availRangeOk, myBookingOf, portalBookingsOf, productMetaOf, quoteOf, requestFirstOf, startTimeOf } from "./agent-portal";
+import { agentAvailabilityInScope } from "./agent-sell";
+import { agentMediaListOf } from "./media";
+import { PORTAL_FORM_KEY_RE, portalBookingRowOf, threeNumbersOf, type Numbers, type PortalScope } from "./portal-core";
+import { SellAbort, agencyTx, guarded, halt, nowOf, parseIn, trips, type SlotFacts } from "./requests";
+import { openAgentApiCursor, safeEqualStr, sealAgentApiCursor } from "./tokens";
 
 // ═══════════════ ค่าคงที่ ═══════════════
 /** รูปคีย์ดิบ (ประตูตรวจรูปก่อนแตะฐาน) */
@@ -32,6 +34,10 @@ export const AGENT_API_KEY_MAX = 5;
 export const AGENT_API_SETTING = "agency.api.enabled";
 /** เพดานต่อคีย์ (ถัง agency:api:<keyId>) */
 export const AGENT_API_RATE = { limit: 60, windowMs: 60_000 } as const;
+/** เพดานต่อบัญชีของ API (ถัง agency:api:read:<t>:<acc>) — แยกจากถังอ่านพอร์ทัล */
+export const AGENT_API_ACCOUNT_RATE = { limit: 3_000, windowMs: 3_600_000 } as const;
+/** เพดานต่อ IP ก่อนยืนยันตัวตน (ถัง agency:api:ip:<hash>) */
+export const AGENT_API_IP_RATE = { limit: 120, windowMs: 60_000 } as const;
 /** lastUsedAt เขียนไม่เกิน 1 ครั้ง/5 นาที */
 const TOUCH_EVERY_MS = 5 * 60_000;
 const DAY_MS = 86_400_000;
@@ -226,9 +232,17 @@ export async function apiKeyGateOf(tenantId: string, rawKey: string): Promise<Ag
   if (!m || (m.role !== "OWNER" && m.role !== "ADMIN")) return null;
   return { keyId: k.id, agentAccountId: k.agentAccountId, identityId: acc.identityId, creatorUserId: k.createdByAgentUserId, memberId: m.id, role: m.role, lastUsedAt: k.lastUsedAt };
 }
-/** ถังต่อคีย์ 60/60 วิ (ก่อนบริการ) */
-export async function apiKeyRateOf(keyId: string): Promise<{ ok: true } | { ok: false; retryAfterSec: number }> {
-  const v = await checkRateLimitDb(`agency:api:${keyId}`, AGENT_API_RATE, Date.now());
+/** ถังของ API (ก่อนบริการ · แยกจากถังพอร์ทัล — มติ r1 ข้อ 1): ต่อคีย์ 60/60 วิ แล้วต่อบัญชี agency:api:read:<t>:<acc> 3,000/ชม. */
+export async function apiKeyRateOf(keyId: string, tenantId: string, agentAccountId: string): Promise<{ ok: true } | { ok: false; retryAfterSec: number }> {
+  for (const [key, o] of [[`agency:api:${keyId}`, AGENT_API_RATE], [`agency:api:read:${tenantId}:${agentAccountId}`, AGENT_API_ACCOUNT_RATE]] as const) {
+    const v = await checkRateLimitDb(key, o, Date.now());
+    if (!v.ok) return { ok: false, retryAfterSec: Math.min(3600, Math.max(1, Math.ceil(v.retryAfterSec ?? 60))) };
+  }
+  return { ok: true };
+}
+/** ถังต่อ IP ของคำขอที่ยังไม่ยืนยันตัวตน (120/นาที · ก่อนหาร้าน) — คีย์ถัง = agentAuthHash ของ IP รูปมาตรฐาน (ไม่มี IP ดิบในฐาน) */
+export async function apiIpRateOf(ipBucketKey: string): Promise<{ ok: true } | { ok: false; retryAfterSec: number }> {
+  const v = await checkRateLimitDb(`agency:api:ip:${ipBucketKey}`, AGENT_API_IP_RATE, Date.now());
   return v.ok ? { ok: true } : { ok: false, retryAfterSec: Math.min(60, Math.max(1, Math.ceil(v.retryAfterSec ?? 60))) };
 }
 /** lastUsedAt ≤ 1 ครั้ง/5 นาที (null หรือเก่ากว่า 5 นาทีเท่านั้น · เงื่อนไขซ้ำใน WHERE กันแข่ง) */
@@ -242,7 +256,11 @@ export async function apiKeyTouchOf(tenantId: string, pass: AgentApiKeyPass): Pr
   });
 }
 
-// ═══════════════ จุดอ่าน 5 จุด (ฉายผลใหม่ · รายการช่องอนุญาต) ═══════════════
+// ═══════════════ จุดอ่าน 5 จุด (ฉายผลใหม่ · รายการช่องอนุญาต · ไม่นับถังอ่านพอร์ทัล) ═══════════════
+// 🔴 มติผู้คุม (รอบแก้ r1 ข้อ 1): คำขอ API ไม่นับเข้าถังอ่านพอร์ทัลของสมาชิก/บัญชี — ใช้ถังของ API เอง (ต่อคีย์ + ต่อบัญชี ที่ประตู) ·
+//    ตัวอ่านประกอบจากชั้นในของพอร์ทัล (accountOf requestFirstOf productMetaOf quoteOf startTimeOf myBookingOf — export อย่างเดียว ไม่แก้ตรรกะ)
+//    ⚠️ /bookings (รายการ) ยังเรียก portalBookingsOf (มีถังอ่านพอร์ทัลในตัว) — ตัวอ่านชั้นใน (trips.agentBookingsOf) อ้างได้เฉพาะ agent-portal.ts (fitness F18.5) ⇒ รอคำตัดสิน
+// 🔴 cursor ทึบ: AES-256-GCM ผูก (ร้าน · บัญชี · จุดอ่าน) — ถอดไม่ได้/แก้ไบต์/ของบัญชีอื่น ⇒ VALIDATION
 export type AgentApiText = { th: string; en: string };
 export type AgentApiProduct = { id: string; type: string; title: AgentApiText; requestFirst: boolean };
 export type AgentApiSlot = {
@@ -254,56 +272,114 @@ export type AgentApiBookingDetail = AgentApiBooking & { lines: { paxType: string
 export type AgentApiMedia = { id: string; title: AgentApiText; caption: AgentApiText; kind: string; url: string; bytes: number; product: { id: string; title: AgentApiText } | null };
 export type AgentApiOk<T> = { ok: true; data: T; nextCursor?: string | null };
 const textOf = (v: unknown): AgentApiText => ({ th: isRec(v) && typeof v.th === "string" ? v.th : "", en: isRec(v) && typeof v.en === "string" ? v.en : "" });
+const CATALOG_PAGE = 20;
+const PRICED_SLOTS_MAX = 20;
+const BOOKINGS_REFILL_MAX = 5;
 
-/** สินค้าอยู่ในแค็ตตาล็อกของบัญชี — กติกาเดียวกับ portalCatalogOf: ACTIVE · ไม่ใช่ Liveaboard · THB · หน่วย TRIPS ACTIVE · หน่วยที่บัญชีรับ */
+const cursorAad = (s: PortalScope, op: "products" | "bookings"): string => `agency-api-cursor|v1|${s.tenantId}|${s.agentAccountId}|${op}`;
+const sealCursor = (s: PortalScope, op: "products" | "bookings", inner: string): string => sealAgentApiCursor(cursorAad(s, op), inner);
+/** cursor ของคำขอ → ค่าภายใน (ไม่มี ⇒ null · เสีย ⇒ VALIDATION) */
+function openCursor(s: PortalScope, op: "products" | "bookings", raw: string | undefined): string | null {
+  if (raw === undefined) return null;
+  const v = openAgentApiCursor(cursorAad(s, op), raw);
+  return v ?? halt("VALIDATION", "CURSOR");
+}
+
+/** เงื่อนไขแค็ตตาล็อก (ชุดเดียวกับ portalCatalogOf): ACTIVE · ไม่ใช่ Liveaboard · THB · หน่วย TRIPS ACTIVE · หน่วยที่บัญชีรับ */
+async function catalogRowsOf(s: PortalScope, unitIds: string[], o: { productId?: string; after?: string | null; limit: number }) {
+  const one = o.productId ?? null;
+  const after = o.after ?? null;
+  const rows = await tenantDb({ tenantId: s.tenantId }).$queryRaw<{ id: string; unitId: string; title: unknown; productType: string }[]>`
+    SELECT p."id", p."unitId", p."title", p."productType"::text AS "productType" FROM "TripProduct" p
+      JOIN "BusinessUnit" u ON u."id" = p."unitId" AND u."tenantId" = p."tenantId" AND u."type" = 'TRIPS' AND u."status" = 'ACTIVE'
+    WHERE p."tenantId" = ${s.tenantId} AND p."status" = 'ACTIVE' AND p."productType" <> 'LIVEABOARD' AND p."currency" = 'THB'
+      AND (cardinality(${unitIds}::text[]) = 0 OR p."unitId" = ANY(${unitIds}::text[]))
+      AND (${one === null}::boolean OR p."id" = ${one ?? ""})
+      AND (${after === null}::boolean OR p."id" > ${after ?? ""})
+    ORDER BY p."id" LIMIT ${o.limit}`;
+  const t = await trips();
+  return { rows: rows.filter((r) => t.agentAccountAdmits({ status: "ACTIVE", unitIds }, r.unitId)), raw: rows.length };
+}
+/** สินค้าอยู่ในแค็ตตาล็อกของบัญชี */
 async function inCatalog(s: PortalScope, productId: string): Promise<boolean> {
   if (!ID_RE.test(productId)) return false;
-  const db = tenantDb({ tenantId: s.tenantId });
-  const acc = await db.agentAccount.findFirst({ where: { id: s.agentAccountId, tenantId: s.tenantId }, select: { unitIds: true } });
-  if (!acc) return false;
-  const rows = await db.$queryRaw<{ unitId: string }[]>`
-    SELECT p."unitId" FROM "TripProduct" p
-      JOIN "BusinessUnit" u ON u."id" = p."unitId" AND u."tenantId" = p."tenantId" AND u."type" = 'TRIPS' AND u."status" = 'ACTIVE'
-    WHERE p."tenantId" = ${s.tenantId} AND p."id" = ${productId} AND p."status" = 'ACTIVE' AND p."productType" <> 'LIVEABOARD' AND p."currency" = 'THB'
-      AND (cardinality(${acc.unitIds}::text[]) = 0 OR p."unitId" = ANY(${acc.unitIds}::text[]))`;
-  const r = rows[0];
-  return !!r && (await trips()).agentAccountAdmits({ status: "ACTIVE", unitIds: acc.unitIds }, r.unitId);
+  const acc = await accountOf(s);
+  return (await catalogRowsOf(s, acc.unitIds, { productId, limit: 1 })).rows.length === 1;
 }
 
 const PRODUCTS_IN = z.strictObject({ cursor: z.string().optional() });
-/** GET /products — แค็ตตาล็อกพอร์ทัล ฉาย { id type title requestFirst } */
+/** GET /products — แค็ตตาล็อก (ลำดับ/หน้า/ป้ายเดียวกับ portalCatalogOf) ฉาย { id type title requestFirst } */
 export async function apiProductsOf(s: PortalScope, input: unknown) {
   return guarded("apiProducts", s.tenantId, async (): Promise<AgentApiOk<AgentApiProduct[]> | AgencyFail> => {
     const i = parseIn(PRODUCTS_IN, input ?? {});
-    const r = await portalCatalogOf(s, i.cursor !== undefined ? { cursor: i.cursor } : {});
-    if (!r.ok) return r;
-    const data = r.items.map((x): AgentApiProduct => ({ id: x.productId, type: x.productType, title: textOf(x.title), requestFirst: x.requestFirst === true }));
-    return { ok: true as const, data, nextCursor: typeof r.nextCursor === "string" ? r.nextCursor : null };
+    const after = openCursor(s, "products", i.cursor);
+    if (after !== null && !ID_RE.test(after)) return halt("VALIDATION", "CURSOR");
+    const acc = await accountOf(s);
+    const r = await catalogRowsOf(s, acc.unitIds, { after, limit: CATALOG_PAGE + 1 });
+    const page = r.rows.slice(0, CATALOG_PAGE);
+    const last = page[page.length - 1];
+    const nextCursor = r.raw > CATALOG_PAGE && last ? sealCursor(s, "products", last.id) : null;
+    const rf = await requestFirstOf(s, acc, page, new Date());
+    const label = (v: unknown, k: "th" | "en"): string => (isRec(v) && typeof v[k] === "string" ? (v[k] as string) : isRec(v) && typeof v.th === "string" ? (v.th as string) : "");
+    const data = page.map((x): AgentApiProduct => ({ id: x.id, type: x.productType, title: { th: label(x.title, "th"), en: label(x.title, "en") }, requestFirst: rf.get(x.id) === true }));
+    return { ok: true as const, data, nextCursor };
   });
 }
 
 const AVAIL_API_IN = z.strictObject({ productId: z.string(), from: z.string(), to: z.string(), date: z.string().optional() });
-/** GET /products/{id}/availability — ตรวจแค็ตตาล็อกก่อน (นอกแค็ตตาล็อก = NOT_FOUND) · ≤ 14 วัน · date ค่าเริ่ม from */
+const YMD_RE = /^\d{4}-\d{2}-\d{2}$/;
+/** GET /products/{id}/availability — ตรวจแค็ตตาล็อกก่อน (นอก = NOT_FOUND) · ≤ 14 วัน · date ค่าเริ่ม from · ราคา 1 ผู้ใหญ่เฉพาะรอบของ date (กติกาเดียวกับ portalAvailabilityOf) */
 export async function apiAvailabilityOf(s: PortalScope, input: unknown) {
   return guarded("apiAvailability", s.tenantId, async (): Promise<AgentApiOk<{ tz: string; slots: AgentApiSlot[] }> | AgencyFail> => {
     const i = parseIn(AVAIL_API_IN, input);
     if (!(await inCatalog(s, i.productId))) return halt("NOT_FOUND");
-    const r = await portalAvailabilityOf(s, { productId: i.productId, from: i.from, to: i.to, date: i.date ?? i.from });
-    if (!r.ok) return r;
-    const slots = r.items.map((x): AgentApiSlot => ({
-      departureId: x.slotId,
-      date: x.localDate,
-      time: x.startTime,
-      status: x.saleBlock ?? "OPEN",
-      seatsLeft: x.agentLeft,
-      requestFirst: x.requestFirst,
-      price: x.perAdult ? { collectFromCustomerSatang: x.perAdult.collectFromCustomerSatang, remitToShopSatang: x.perAdult.remitToShopSatang, agentEarnsSatang: x.perAdult.agentEarnsSatang } : null,
-    }));
-    return { ok: true as const, data: { tz: r.tz, slots } };
+    const q = { from: i.from, to: i.to, date: i.date ?? i.from };
+    if (!YMD_RE.test(q.from) || !YMD_RE.test(q.to) || !YMD_RE.test(q.date) || !availRangeOk(q)) return halt("VALIDATION", "BAD_INPUT");
+    const now = new Date();
+    const av = await agentAvailabilityInScope(s, { productId: i.productId, from: q.from, to: q.to }, { now });
+    if (!av.ok) return av;
+    const meta = await productMetaOf(s, i.productId);
+    const ymd = (v: unknown) => (typeof v === "string" ? v.slice(0, 10) : v instanceof Date ? v.toISOString().slice(0, 10) : "");
+    const pick = av.items.filter((x) => ymd(x.localDate) === q.date && !x.saleBlock).slice(0, PRICED_SLOTS_MAX);
+    const per = new Map<string, Numbers>();
+    const starts = new Map<string, unknown>();
+    if (av.items.length) {
+      const all = await tenantDb({ tenantId: s.tenantId }).$queryRaw<(SlotFacts & { startsAt: unknown })[]>`
+        SELECT d."id", d."unitId", d."productId", d."optionId", d."localDate", d."startsAt", p."productType"::text AS "productType"
+        FROM "TripDeparture" d JOIN "TripProduct" p ON p."id" = d."productId" AND p."tenantId" = d."tenantId"
+        WHERE d."tenantId" = ${s.tenantId} AND d."productId" = ${i.productId} AND d."id" = ANY(${av.items.map((x) => x.slotId)}::text[])`;
+      for (const d of all) starts.set(d.id, d.startsAt);
+      const picked = new Set(pick.map((x) => x.slotId));
+      const deps = all.filter((d) => picked.has(d.id));
+      const adult = deps[0] ? (meta.paxTypes.find((x) => x.countsCapacity)?.paxTypeId ?? null) : null;
+      if (adult) {
+        for (const d of deps) {
+          try {
+            per.set(d.id, threeNumbersOf(await quoteOf(s, d, [{ paxTypeId: adult, qty: 1 }], now), null));
+          } catch (e) {
+            if (!(e instanceof SellAbort)) throw e;
+          }
+        }
+      }
+    }
+    const slots: AgentApiSlot[] = [];
+    for (const x of av.items) {
+      const n = per.get(x.slotId);
+      slots.push({
+        departureId: x.slotId,
+        date: ymd(x.localDate),
+        time: await startTimeOf(meta.tz, starts.get(x.slotId)),
+        status: x.saleBlock ?? "OPEN",
+        seatsLeft: x.agentLeft,
+        requestFirst: x.requestFirst,
+        price: n ? { collectFromCustomerSatang: n.collectFromCustomerSatang, remitToShopSatang: n.remitToShopSatang, agentEarnsSatang: n.agentEarnsSatang } : null,
+      });
+    }
+    return { ok: true as const, data: { tz: meta.tz, slots } };
   });
 }
 
-/** การจอง/แถวถือที่ของสินค้า Liveaboard ของบัญชีนี้ (ซ่อนจากทางเอเจนซี่จนถึง L1.12) */
+/** การจองของสินค้า Liveaboard ของบัญชีนี้ (ซ่อนจากทางเอเจนซี่จนถึง L1.12) */
 async function liveaboardCodesOf(s: PortalScope, codes: string[]): Promise<Set<string>> {
   if (!codes.length) return new Set();
   const rows = await tenantDb({ tenantId: s.tenantId }).$queryRaw<{ code: string }[]>`
@@ -311,7 +387,7 @@ async function liveaboardCodesOf(s: PortalScope, codes: string[]): Promise<Set<s
     WHERE b."tenantId" = ${s.tenantId} AND b."agentAccountId" = ${s.agentAccountId} AND b."code" = ANY(${codes}::text[]) AND p."productType" = 'LIVEABOARD'`;
   return new Set(rows.map((r) => r.code));
 }
-/** แถวถือที่ (ไม่มีรหัส) ของ Liveaboard: เทียบ (วันเดินทาง · หมดเวลาถือ · จำนวน) — คีย์ของแถวถือที่ไม่ออกจากบริการพอร์ทัล */
+/** แถวถือที่ (ไม่มีรหัส) ของ Liveaboard: ลายเซ็น (วันเดินทาง · หมดเวลาถือ · จำนวน) — บริการพอร์ทัลไม่ส่ง id ของ hold */
 async function liveaboardHoldSigsOf(s: PortalScope): Promise<Set<string>> {
   const rows = await tenantDb({ tenantId: s.tenantId }).$queryRaw<{ localDate: unknown; expiresAt: Date; pax: number }[]>`
     SELECT d."localDate", h."expiresAt", (h."qtyPublic" + h."qtyAllot")::int AS "pax" FROM "TripHold" h
@@ -327,54 +403,76 @@ const bookingOf = (x: PortalRowLike): AgentApiBooking => ({
 });
 
 const BOOKINGS_API_IN = z.strictObject({ status: z.string().optional(), from: z.string().optional(), to: z.string().optional(), cursor: z.string().optional() });
-/** GET /bookings — รายการพอร์ทัล (ไม่มี q) ฉาย 8 ช่อง · ไม่มีชื่อคน · Liveaboard ไม่ออก (หน้าอาจสั้นกว่า 20 · nextCursor ของพอร์ทัลยังใช้ต่อได้) */
+/**
+ * GET /bookings — รายการพอร์ทัล (ไม่มี q) ฉาย 8 ช่อง · ไม่มีชื่อคน · Liveaboard ไม่ออก ·
+ * หน้าว่างหลังกรอง ⇒ ดึงหน้าถัดไปฝั่งเซิร์ฟเวอร์ ≤ 5 รอบ (ครบแล้วยังว่าง ⇒ หน้าว่าง + nextCursor) · cursor ทึบ
+ */
 export async function apiBookingsOf(s: PortalScope, input: unknown) {
   return guarded("apiBookings", s.tenantId, async (): Promise<AgentApiOk<AgentApiBooking[]> | AgencyFail> => {
     const i = parseIn(BOOKINGS_API_IN, input ?? {});
-    const pass: Record<string, string> = {};
-    for (const k of ["status", "from", "to", "cursor"] as const) if (i[k] !== undefined) pass[k] = i[k] as string;
-    const r = await portalBookingsOf(s, pass);
-    if (!r.ok) return r;
-    const lvb = await liveaboardCodesOf(s, r.items.flatMap((x) => (x.code ? [x.code] : [])));
-    const holdSigs = r.items.some((x) => x.code === null) ? await liveaboardHoldSigsOf(s) : new Set<string>();
-    const data = r.items
-      .filter((x) => (x.code !== null ? !lvb.has(x.code) : !holdSigs.has(`${x.travelDate}|${x.holdExpiresAt ?? ""}|${x.pax}`)))
-      .map(bookingOf);
-    return { ok: true as const, data, nextCursor: r.nextCursor };
+    const base: Record<string, string> = {};
+    for (const k of ["status", "from", "to"] as const) if (i[k] !== undefined) base[k] = i[k] as string;
+    let inner = openCursor(s, "bookings", i.cursor);
+    let holdSigs: Set<string> | null = null;
+    for (let round = 0; ; round++) {
+      const r = await portalBookingsOf(s, inner === null ? base : { ...base, cursor: inner });
+      if (!r.ok) return r;
+      const lvb = await liveaboardCodesOf(s, r.items.flatMap((x) => (x.code ? [x.code] : [])));
+      if (holdSigs === null && r.items.some((x) => x.code === null)) holdSigs = await liveaboardHoldSigsOf(s);
+      const sigs = holdSigs ?? new Set<string>();
+      const data = r.items.filter((x) => (x.code !== null ? !lvb.has(x.code) : !sigs.has(`${x.travelDate}|${x.holdExpiresAt ?? ""}|${x.pax}`))).map(bookingOf);
+      const next = r.nextCursor;
+      if (data.length > 0 || next === null || round + 1 >= BOOKINGS_REFILL_MAX) return { ok: true as const, data, nextCursor: next === null ? null : sealCursor(s, "bookings", next) };
+      inner = next;
+    }
   });
 }
 
 const BOOKING_API_IN = z.strictObject({ code: z.string() });
-/** GET /bookings/{code} — 8 ช่อง + lines{paxType qty} + remitSatang commissionSatang payMethod · ไม่มี passengers/shopContact · Liveaboard = NOT_FOUND */
+const CODE_RE = /^[A-Za-z0-9_-]{1,40}$/;
+/**
+ * GET /bookings/{code} — 8 ช่อง + lines{paxType qty} + remitSatang commissionSatang payMethod · ตัวอ่านรายใบที่ไม่โหลดรายชื่อผู้เดินทาง (myBookingOf) ·
+ * Liveaboard / ไม่พบ / รหัสผิดรูป / รหัสพลาดอื่นของบริการ ⇒ NOT_FOUND (throw จริงเท่านั้น ⇒ BUSY)
+ */
 export async function apiBookingOf(s: PortalScope, input: unknown) {
   return guarded("apiBooking", s.tenantId, async (): Promise<AgentApiOk<AgentApiBookingDetail> | AgencyFail> => {
     const i = parseIn(BOOKING_API_IN, input);
-    if ((await liveaboardCodesOf(s, [i.code])).size > 0) return halt("NOT_FOUND");
-    const d = await portalBookingOf(s, { code: i.code });
-    if (!d.ok) {
-      // ทางผู้เดินทาง (PortalPaxFail) ไม่ใช่ของจุดอ่านนี้ ⇒ รหัสที่ API รู้จักเท่านั้น (ไม่ส่งข้อความ/รายละเอียดของพอร์ทัลต่อ)
-      if (d.code === "RATE_LIMITED") { const ra = "retryAfterSec" in d ? d.retryAfterSec : undefined; return agencyFail("RATE_LIMITED", { retryAfterSec: typeof ra === "number" ? ra : 60 }); }
-      return halt(d.code === "NOT_FOUND" ? "NOT_FOUND" : d.code === "VALIDATION" ? "VALIDATION" : "BUSY");
+    if (!CODE_RE.test(i.code)) return halt("NOT_FOUND");
+    let b: Awaited<ReturnType<typeof myBookingOf>>;
+    try {
+      b = await myBookingOf(s, i.code, new Date());
+    } catch (e) {
+      if (e instanceof SellAbort) return halt("NOT_FOUND");
+      throw e;
     }
+    const pt = (await tenantDb({ tenantId: s.tenantId }).$queryRaw<{ productType: string }[]>`
+      SELECT p."productType"::text AS "productType" FROM "TripProduct" p WHERE p."tenantId" = ${s.tenantId} AND p."id" = ${b.productId}`)[0];
+    if (!pt || pt.productType === "LIVEABOARD") return halt("NOT_FOUND");
+    const t = await trips();
+    const row = portalBookingRowOf({
+      code: b.code, agentRef: b.agentRef, title: b.title, travelDate: b.travelDate, timeText: t.agentTimeText(b.tz, b.startsAt), pax: b.pax, slots: b.slots, pending: b.pending, status: b.status, holdExpiresAt: b.holdExpiresAt, lead: null,
+      bookedAt: b.createdAt, payMethod: b.payMethod,
+    });
+    const closedMoney = b.status === "CANCELLED" || b.status === "EXPIRED";
     const data: AgentApiBookingDetail = {
-      ...bookingOf(d),
-      lines: d.lines.map((l) => ({ paxType: l.paxType, qty: l.qty })),
-      remitSatang: d.remitSatang,
-      commissionSatang: d.commissionSatang,
-      payMethod: d.payMethod,
+      ...bookingOf(row),
+      lines: b.lines.map((l) => ({ paxType: l.paxType, qty: l.qty })),
+      remitSatang: b.netToShopSatang,
+      commissionSatang: closedMoney ? null : b.commissionSatang,
+      payMethod: b.payMethod,
     };
     return { ok: true as const, data };
   });
 }
 
 const MEDIA_API_IN = z.strictObject({ productId: z.string().optional() });
-/** GET /media — สื่อที่บัญชีเห็น · productId นอกแค็ตตาล็อก ⇒ [] (ไม่เรียกบริการพอร์ทัล) */
+/** GET /media — สื่อที่บัญชีเห็น (agentMediaListOf · ชุดเดียวกับ portalMediaOf) · productId นอกแค็ตตาล็อก ⇒ [] */
 export async function apiMediaOf(s: PortalScope, input: unknown) {
   return guarded("apiMedia", s.tenantId, async (): Promise<AgentApiOk<AgentApiMedia[]> | AgencyFail> => {
     const i = parseIn(MEDIA_API_IN, input ?? {});
     if (i.productId !== undefined && !(await inCatalog(s, i.productId))) return { ok: true as const, data: [] };
-    const r = await portalMediaOf(s, i.productId !== undefined ? { productId: i.productId } : {});
-    if (!r.ok) return r;
+    const acc = await accountOf(s);
+    const r = await agentMediaListOf({ tenantId: s.tenantId, status: "ACTIVE", unitIds: acc.unitIds }, i.productId ?? null);
     const data = r.items.map((x): AgentApiMedia => ({
       id: x.id, title: textOf(x.title), caption: textOf(x.caption), kind: x.kind, url: x.url, bytes: x.bytes, product: x.product ? { id: x.product.id, title: textOf(x.product.title) } : null,
     }));

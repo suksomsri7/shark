@@ -95,6 +95,7 @@ import {
   apiBookingsOf,
   apiKeyGateOf,
   apiKeyRateOf,
+  apiIpRateOf,
   apiKeyTouchOf,
   apiMediaOf,
   apiProductsOf,
@@ -889,10 +890,16 @@ const AGENT_API_BEARER_RE = /^Bearer (shark_ag_[A-Za-z0-9_-]{43})$/;
 const AGENT_API_GATES = new WeakMap<object, PortalScope>();
 const AGENT_API_DENY: AgentApiGateResult = Object.freeze({ ok: false as const, kind: "UNAUTHORIZED" as const });
 /** ประตูคีย์ของ /api/v1/agent/{shop}/… (ไม่ throw) */
-export async function agentApiGate(authorization: string | null, shopSlug: unknown): Promise<AgentApiGateResult> {
+export async function agentApiGate(authorization: string | null, shopSlug: unknown, clientIp: string | null): Promise<AgentApiGateResult> {
   const m = typeof authorization === "string" ? AGENT_API_BEARER_RE.exec(authorization) : null;
   if (!m) return AGENT_API_DENY; // ข้อ 1: ไม่แตะฐาน
   try {
+    // r1 ข้อ 3: ถังต่อ IP ก่อนหาร้าน (IP รูปมาตรฐานจากผู้เรียก · ไม่มี IP นอก production ⇒ ข้าม · บน production ⇒ ถังร่วม "none" — ไม่ปล่อยไร้เพดาน)
+    const ipKey = clientIp ? agentAuthHash("rate", `api-ip:${clientIp}`) : process.env.NODE_ENV === "production" ? "none" : null;
+    if (ipKey) {
+      const ip = await apiIpRateOf(ipKey);
+      if (!ip.ok) return { ok: false, kind: "RATE_LIMITED", retryAfterSec: ip.retryAfterSec };
+    }
     const shop = await shopBySlug(shopSlug);
     if (!shop) return AGENT_API_DENY;
     const k = await apiKeyGateOf(shop.tenantId, m[1]);
@@ -901,7 +908,7 @@ export async function agentApiGate(authorization: string | null, shopSlug: unkno
       SELECT u.id FROM "AgentUser" u JOIN "AgentIdentity" i ON i.id = u."identityId"
       WHERE u.id = ${k.creatorUserId} AND u."identityId" = ${k.identityId} AND u.status = 'ACTIVE' AND i.status = 'ACTIVE'`;
     if (!live[0]) return AGENT_API_DENY;
-    const rl = await apiKeyRateOf(k.keyId);
+    const rl = await apiKeyRateOf(k.keyId, shop.tenantId, k.agentAccountId);
     if (!rl.ok) return { ok: false, kind: "RATE_LIMITED", retryAfterSec: rl.retryAfterSec };
     await apiKeyTouchOf(shop.tenantId, k);
     const scope: PortalScope = Object.freeze({ agentUserId: k.creatorUserId, tenantId: shop.tenantId, agentAccountId: k.agentAccountId, memberId: k.memberId, role: k.role });

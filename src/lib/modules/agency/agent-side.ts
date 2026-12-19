@@ -98,6 +98,7 @@ export {
   apiBookingsOf,
   apiKeyGateOf,
   apiKeyRateOf,
+  apiIpRateOf,
   apiKeyTouchOf,
   apiMediaOf,
   apiProductsOf,
