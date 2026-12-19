@@ -80,3 +80,60 @@
 | MU-5 | nonce ไม่ผูกวัตถุประสงค์ | จับได้ | N-4 |
 | MU-15 | ไม่เทียบ seen กับยอด hold | จับได้ | N-6 |
 - 8/8 จับได้ · รอบรันแรก (MU-5) ถูกตัดเพราะเวลาของงานเบื้องหลังหมดกลางชุด ⇒ คืนไฟล์แล้วรัน MU-5 MU-15 ใหม่ · แถวถัง `ticket:%` ของรอบที่ถูกตัดอาจค้างในฐาน QC (finally ไม่ได้ทำงาน · ร้านทดสอบรอบถัดไปกวาดแล้ว)
+
+## รอบแก้ r1 (ผู้ตรวจโค้ดอิสระ "ไม่ผ่าน — แก้รอบเดียวผ่านได้" · MAJOR 4 · ผู้คุมสั่ง 19 ธ.ค.)
+### ไฟล์ที่แตะเพิ่ม
+| ไฟล์ | อะไร |
+|---|---|
+| `src/lib/platform/ticket-buy.ts` | M-1 M-2 M-3 M-4 m-2 m-4 m-6 m-7 |
+| «`src/lib/platform/client-ip.ts`» | ทางเข้าร่วมของตัวอ่าน IP: ส่งออกซ้ำ `canonicalClientIp` `clientIpFromHeaders` `isLoopbackClientIp` `CLIENT_IP_HEADERS` จาก trips-public-core |
+| `src/lib/modules/ticket/sellable-impl.ts` | M-3 (ผู้คุมอนุมัติ): `CONFIRM_REQ.publicToken` (PUBLIC เท่านั้น · STAFF ส่งมา ⇒ VALIDATION) · `token = publicToken ?? สุ่มเดิม` · เก็บ hash เหมือนเดิม |
+| `src/lib/modules/ticket/public-buy.ts` | m-1 (`publicEventsOf` กรองใน SQL ก่อน LIMIT) · m-9 (`ticketPaymentIntent`: ไม่ PUBLISHED/เก็บถาวร ⇒ EVENT_CLOSED · `orderByToken` +คอลัมน์ `eventArchivedAt`) |
+| `scripts/qc-trips-k1.3a2.mts` | ORACLE-EDIT K1.3 a2 r1: S-2 (+2 ไฟล์) · Y-1..Y-8 ใหม่ |
+| `ledger/trips-briefs/K1.3.md` | §4.1 เงื่อนไข b1 จากผู้ตรวจ a2 |
+
+### ทำอย่างไร
+- **M-1** nonce ยืนยัน = `<สุ่ม>.<วินาที>.<bind16>.<MAC22>` · bind = HMAC(`ticket.public.nonce-hold.v1:` + sha256(holdId)) · MAC อยู่ท้ายและครอบ bind (แก้ไบต์ใด ⇒ INVALID) · confirm: ลายเซ็น/อายุ → tk_hold → bind ≠ hold ปัจจุบัน ⇒ `STALE_FORM` · รูป nonce ถือ (3 ส่วน) ใช้ยืนยันไม่ได้และกลับกัน
+- **M-2** ไม่ย้ายตัวจริง: `trips-public-core` ต้อง pure ไม่มี import ค่า (W1.1 S-3) ⇒ ย้ายแล้ว w1.1 แดง · ทำกลับทาง: `platform/client-ip.ts` ส่งออกซ้ำตัวจริงของทัวร์ (ตัวเดียว · ทัวร์ไม่แตะเลย ผลเดิมทุกบิต) · ticket-buy import จาก `./client-ip` (กติกา S-1 ห้าม `./trips-*` ยังจริง)
+- **M-3** token = base64url(HMAC(`ticket.public.order.v1:` tenantId : holdId : รหัสเครื่อง)) ส่งเข้า si · ตอบ ok ⇒ ออก tk_ord เสมอ (ครั้งแรก/replay ค่าเดียวกัน) · replay (si คืน token ว่าง) ⇒ ลบ tk_hold · ครั้งแรกคง tk_hold ไว้ (N-2 ยืนยันซ้ำได้ผลเดิม) · หน้ายืนยัน: hold มีออเดอร์แล้ว (publicOrderOf(token) พบ) ⇒ `{ok:true, orderCode}` + tk_ord + ลบ tk_hold (ก่อนตรวจเวลาหมด เพราะ hold ถูกยืด +30 นาทีหลังยืนยัน)
+- **M-4** quote ยอด ≤ 0 ⇒ `UNAVAILABLE` ก่อนเรียก hold · ไม่ซ่อนอีเวนต์
+- **m-1** เงื่อนไขจำเป็นใน SQL: มีประเภท active · มีรอบ OPEN ในช่วง (OPEN_DATED: localDate ≤ to) และ `COALESCE(cutoffAt, startsAt)` (OPEN_DATED: `cutoffAt, endsAt, startsAt`) > now — K2 ≥ 0 จึงเป็นเงื่อนไขจำเป็น · ตัดสินละเอียดใน JS เดิม · จำนวน SQL ไม่เปลี่ยน (E-2 เขียว)
+- **m-2** si คืน hold เดิมที่หมดเวลาแล้ว ⇒ `HOLD_EXPIRED` (ไม่ออก tk_hold)
+- **m-4** รายการใน tk_ord = `[code, token, สถานะที่เห็น p|d|x]` · บันทึกสถานะเมื่อเปิดออเดอร์ (เปลี่ยนเท่านั้น ⇒ ออกคุกกี้) และเมื่อยกเลิกสำเร็จ · เต็ม 8 ⇒ ดันออก x เก่าสุด → p เก่าสุด → เก่าสุด (ไม่เรียกบริการเพิ่ม) · 8 รายการ ≈ 1KB (Y-5 ≤ 4KB)
+- **m-6** อีเวนต์ไม่อยู่ในรายการขายได้ ⇒ `sellView` วันของ hold: รอบสถานะ ≠ OPEN (CUTOFF/CLOSED/…) ⇒ `SLOT_CLOSED` · อื่น ⇒ NOT_FOUND
+- **m-7** กุญแจ = `"ticket-cookie:v1:" + SESSION_SECRET` (แบบ core/signed-link) · ทุก HMAC/กุญแจเข้ารหัสแตกจากตัวนี้ด้วยข้อความโดเมน (คุกกี้/nonce/ref เดิมใช้ไม่ได้หลังเปลี่ยน — ยังไม่ขึ้นจริง)
+- **m-9** ตาม MINOR
+
+### ORACLE-EDIT K1.3 a2 r1 (ทุกข้อมีคอมเมนต์ `// ORACLE-EDIT K1.3 a2 r1`)
+- **S-2** (ข้อเดิม): ไฟล์ที่อนุญาต + `src/lib/platform/client-ip.ts` + `src/lib/modules/ticket/sellable-impl.ts` — ข้อเดิมข้อเดียวที่ปรับ · N-2 N-3 T-2 K-1 ไม่ต้องปรับ
+- **Y-1** (1) ฟอร์มยืนยันของ hold X หลังถือ Y ⇒ STALE_FORM ไม่มีออเดอร์ · ยืนยัน Y ด้วยหน้ายืนยัน Y ได้
+- **Y-2** (2) IPv6 สองที่อยู่ใน /64 เดียว = ถังเดียว · `x::/64` นับถังเดียวกัน (ไม่ NO_CLIENT) · `::ffff:a.b.c.d` = `a.b.c.d` · /64 อื่นไม่ติด
+- **Y-3** (3) ทิ้งคำตอบยืนยันแรก ⇒ คำตอบที่สองเปิดออเดอร์ได้ · ออเดอร์เดียว · tk_hold ถูกลบ · หน้ายืนยันด้วย tk_hold เดิม ⇒ `orderCode`
+- **Y-4** (4) ราคา 0 ⇒ UNAVAILABLE ไม่มี hold/ออเดอร์
+- **Y-5** (5) 9 ออเดอร์ (ยกเลิกที่ 3 ก่อนซื้อที่ 9) ⇒ ≤ 4KB · ที่ 3 ถูกดันออก ที่เหลือเปิดได้ (ครอบ mutant "ไม่ดันออก/ไม่ตัด" ด้วย)
+- **Y-6** (6) คุกกี้หน่วย A ที่หน่วย B ร้านเดียว ⇒ HOLD_EXPIRED / NOT_FOUND
+- **Y-7** (7) หน้ายืนยันหลัง hold หมดเวลา ⇒ HOLD_EXPIRED
+- **Y-8** (8) ถังยืนยัน 10 ครั้ง ⇒ ครั้งที่ 11 RATE_LIMITED LIMIT
+
+### หนี้เพิ่ม (r1)
+- **m-5** `tk_ord` ไม่ผูกเครื่อง อายุ 180 วัน — เครื่องสาธารณะ/ใช้ร่วม: คนถัดไปเปิด/ยกเลิกออเดอร์ค้างจ่ายได้ (b1 มีปุ่ม "ลบออเดอร์ออกจากเครื่องนี้" ลดความเสี่ยง)
+- **m-8** ถัง 10/ชม./IP/ร้าน กับ CGNAT (ผู้ใช้มือถือหลายคนหลัง IP เดียว) — ตาม OQ279 · IPv6 ยุบ /64 ช่วยกรณีบ้าน/มือถือ IPv6
+- `tk_ord` ไม่มีเวลาหมดในข้อมูล (อาศัย Max-Age ของคุกกี้)
+- ถังล่ม ⇒ หน้า QR/ออเดอร์ปิดด้วย (ถังอ่านครอบทุกฟังก์ชัน · ปิดเมื่อพัง)
+- ยังไม่มีตั๋วฟรีออนไลน์ (ยอด 0 ⇒ UNAVAILABLE)
+- สถานะใน tk_ord เป็นค่าที่ชั้นนี้เคยเห็น (ออเดอร์หมดเวลาโดยตัวกวาดที่ลูกค้าไม่เคยเปิดดู ยังเป็น p จนกว่าจะเปิด)
+
+### ผลตรวจ r1 (รันจริง · ฐาน QC trips)
+- typecheck ไฟล์ที่แตะ (tsconfig ชั่วคราว: ticket-buy · -core · client-ip · public-buy · sellable-impl · index) 0 error · typecheck เต็ม rc=0 errors=0
+- `qc-trips-k1.3a2` สองรอบติด 60/60 NOTBUILT 0 (รอบ 1 ก่อน commit ข้อสอบ · รอบ 2 บน HEAD)
+- k1.3a1 71/71 (golden STAFF ของ si เขียว) · k1.2h 10/11 (H-6 SKIP เดิม) · k1.2a3 55/55 · k1.1 129/129 · qc-ticket-public 24/24 · w1.3 120/120 · w1.4 89/89 · fitness 73/73
+- ตัวกลายพันธุ์ r1 (ใส่ทีละตัวบน a7438f23c+6f6923330 · คืนด้วย git checkout · `scratchpad/mutate2.py`) 7/7 จับได้:
+  | ตัวกลายพันธุ์ | แดง |
+  |---|---|
+  | AAD ตัด unitId (ผู้ตรวจ) | Y-6 |
+  | ลบการตรวจ `hk.x <= now` ในหน้ายืนยัน (ผู้ตรวจ) | Y-7 |
+  | รับ IPv6 เดี่ยวไม่ยุบ /64 (ผู้ตรวจ) | Y-2 |
+  | M-1 ไม่เทียบ bind ของ nonce กับ hold | Y-1 |
+  | M-3 replay ไม่ออก tk_ord (พฤติกรรมเดิม) | Y-3 |
+  | M-4 ยอด 0 ยังสร้าง hold | Y-4 |
+  | m-4 ดันออกเก่าสุดเสมอ (ไม่เลือกตัวยกเลิก) | Y-5 |
