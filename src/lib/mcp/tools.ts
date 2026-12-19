@@ -7,8 +7,8 @@
 //   และตัวกรองของ URL `?skills=` / `?mode=read` ที่เจ้าของใช้ส่ง "พื้นผิวที่เล็กลง" ให้ AI
 // รูปเครื่องมือ (annotations) มาจากทะเบียน: `AiTool.action` · `toolIsWrite` · op.kind ของทะเบียน 5 โมดูล (danger/batch) · kind ของเครื่องมือเขียนมือ × DESTRUCTIVE_KINDS
 import { toolRegistry, type AiTool } from "@/lib/ai/tools";
-import { CORE_TOOLS, estimateTokens, expandSkillIds, skillById, skillOfTool, skillsForTenant, toolAllowedForApiKey } from "@/lib/ai/skills";
-import { HAND_ACTION_KIND, toolIsWrite, toolVerdict } from "@/lib/ai/tool-access";
+import { CORE_TOOLS, SKILLS, estimateTokens, expandSkillIds, skillOfTool, skillsForTenant, toolAllowedForApiKey } from "@/lib/ai/skills";
+import { HAND_ACTION_KIND, HAND_TOOL_ACCESS, toolIsWrite, toolVerdict } from "@/lib/ai/tool-access";
 import { DESTRUCTIVE_KINDS } from "@/lib/ai/kind-tables";
 import { aiApiKeyActor } from "@/lib/ai/actor";
 import type { AccessMap } from "@/lib/ai/secretary/access-rules";
@@ -18,6 +18,7 @@ import { memberToolInfos } from "@/lib/modules/member/api/tools";
 import { posToolInfos } from "@/lib/modules/pos/api/tools";
 import { crmApi } from "@/lib/modules/crm";
 import { generalToolGate, posToolNeedsPosKey } from "@/app/api/v1/ai/general-key-gate";
+import { isGeneralApiKey } from "@/lib/api-keys/route-auth";
 import type { McpToolAnnotations, McpToolDef } from "./protocol";
 
 /** คีย์ที่ผ่านการยืนยันตัวตนแล้ว + บริบทของร้านที่ด่านต้องใช้ (คำนวณครั้งเดียวต่อคำขอ) */
@@ -53,15 +54,52 @@ function registryByName(): Map<string, AiTool> {
   return registryCache;
 }
 
-/** ด่านของประตู REST `/api/v1/ai/tools/<name>` — ฟังก์ชันเดียวกัน ลำดับเดียวกัน (ไม่รวมด่านคีย์/หัวระบบระดับคำขอ ซึ่งตรวจก่อนถึงนี่) */
+/**
+ * รอบแก้ MCP (19 ธ.ค. · A4) ▸ เครื่องมือของแชทในแอปที่ไม่มีความหมายนอกแอป — ไม่อยู่ในรายการ และเรียกไม่ได้ทาง MCP (ประตู REST ไม่เปลี่ยน)
+ *   ask_clarify (ปุ่มตัวเลือกในแผงแชท) · propose_plan (การ์ดแผนในแชท) · open_system (ลิงก์เปิดหน้าในแอป) · list_memories (ความจำของผู้ช่วยในแอป)
+ *   load_skill ไม่อยู่ในทะเบียน (เป็นเครื่องมือเทียมของแชทในแอป) จึงไม่ต้องตัด · list_systems คงไว้ (อ่านว่าร้านเปิดระบบอะไร — มีประโยชน์กับผู้ช่วยภายนอก)
+ */
+export const MCP_EXCLUDED_TOOLS: ReadonlySet<string> = new Set(["ask_clarify", "propose_plan", "open_system", "list_memories"]);
+
+/** ชื่อระบบ (ไทย) ของเครื่องมือที่ต้องใช้คีย์ของระบบนั้น — null = ไม่ใช่เครื่องมือของ 5 โมดูลที่มีคีย์ของตัวเอง */
+const MODULE_LABEL: [() => { name: string }[], string][] = [
+  [accountToolInfos, "บัญชี"],
+  [kanbanToolInfos, "บอร์ดงาน"],
+  [memberToolInfos, "สมาชิก"],
+  [() => crmApi.crmToolInfos(), "CRM"],
+  [posToolInfos, "ขายหน้าร้าน (POS)"],
+];
+let moduleOfCache: Map<string, string> | null = null;
+export function moduleLabelOf(name: string): string | null {
+  if (!moduleOfCache) {
+    moduleOfCache = new Map();
+    for (const [list, label] of MODULE_LABEL) for (const t of list()) if (!moduleOfCache.has(t.name)) moduleOfCache.set(t.name, label);
+  }
+  return moduleOfCache.get(name) ?? null;
+}
+/** ข้อความของ MCP เมื่อคีย์กลางเรียกเครื่องมือของระบบที่มีคีย์ของตัวเอง (C1) */
+export const moduleKeyMessage = (label: string) => `เครื่องมือนี้ต้องใช้คีย์ของระบบ${label} — สร้างที่หน้า API ของระบบนั้น`;
+/** ข้อความของ MCP เมื่อเครื่องมือเป็นของคนในแอปเท่านั้น (ห้องประชุม · ปฏิทินส่วนตัว · งานที่เขียนทันที ฯลฯ) */
+export const IN_APP_ONLY_MESSAGE = "เครื่องมือนี้ใช้ได้เฉพาะคนในแอป เลขา ไม่เปิดให้ผู้ช่วยภายนอก";
+
+/** ด่านของประตู REST `/api/v1/ai/tools/<name>` — ฟังก์ชันเดียวกัน ลำดับเดียวกัน (ไม่รวมด่านคีย์/หัวระบบระดับคำขอ ซึ่งตรวจก่อนถึงนี่)
+ *  ผล allow/deny ตรงกับ REST ทุกตัว · ข้อความปฏิเสธถูกแปลงเป็นของ MCP (ไม่แตะ body ของ REST) */
 export function gatewayVerdict(name: string, k: McpKeyCtx): Verdict {
   if (!registryByName().has(name)) return { ok: false, code: "unknown_tool", message: `ไม่รู้จักเครื่องมือ "${name}"` };
-  if (posToolNeedsPosKey(name, k)) return { ok: false, code: "pos_scope_required", message: "เครื่องมือของระบบขายหน้าร้าน (POS) ใช้กับคีย์กลางไม่ได้ — ต้องใช้คีย์ API ของระบบ POS ที่มีสิทธิ์ของเครื่องมือนี้" };
-  if (!generalToolGate(name, k)) return { ok: false, code: "key_not_general", message: "คีย์นี้ออกให้ใช้กับระบบที่กำหนดไว้ตอนสร้างคีย์เท่านั้น จึงใช้เครื่องมือนี้ไม่ได้ — ใช้คีย์ API กลางของร้าน" };
-  if (!toolAllowedForApiKey(name, k.scopes, { crmLegacyLead: k.crmLegacyLead })) return { ok: false, code: "scope_missing", message: "คีย์นี้ไม่มีสิทธิ์ใช้เครื่องมือนี้" };
+  const general = isGeneralApiKey(k);
+  if (posToolNeedsPosKey(name, k)) return { ok: false, code: "pos_scope_required", message: moduleKeyMessage("ขายหน้าร้าน (POS)") };
+  if (!generalToolGate(name, k)) return { ok: false, code: "key_not_general", message: "คีย์นี้ออกให้ใช้กับระบบที่กำหนดไว้ตอนสร้างคีย์เท่านั้น จึงใช้เครื่องมือนี้ไม่ได้ — ใช้คีย์ API กลางของร้าน (สร้างที่ ตั้งค่า › API สำหรับนักพัฒนา)" };
+  if (!toolAllowedForApiKey(name, k.scopes, { crmLegacyLead: k.crmLegacyLead })) {
+    const label = general ? moduleLabelOf(name) : null;
+    return { ok: false, code: "scope_missing", message: label ? moduleKeyMessage(label) : "คีย์นี้ไม่มีสิทธิ์ใช้เครื่องมือนี้" };
+  }
   const actor = aiApiKeyActor({ tenantId: k.tenantId, keyId: k.keyId, scopes: k.scopes, systemId: k.systemId, scopesMalformed: k.scopesMalformed });
   const v = toolVerdict(actor, name, { crmLegacyLead: k.crmLegacyLead, access: k.access });
-  if (!v.ok) return { ok: false, code: "not_allowed", message: v.reason };
+  if (!v.ok) {
+    const hand = Object.prototype.hasOwnProperty.call(HAND_TOOL_ACCESS, name) ? HAND_TOOL_ACCESS[name] : null;
+    const personOnly = name.startsWith("meeting_") || !!hand?.memberOnly || !!hand?.writesNow;
+    return { ok: false, code: "not_allowed", message: personOnly && general ? IN_APP_ONLY_MESSAGE : v.reason };
+  }
   return { ok: true };
 }
 
@@ -81,6 +119,7 @@ function systemOpen(name: string, k: McpKeyCtx): boolean {
 
 /** ด่านเต็มของ MCP = ประตู REST ∩ ระบบที่เปิด ∩ ตัวกรอง URL (แคบลงเท่านั้น) */
 export function surfaceVerdict(name: string, k: McpKeyCtx, filter: McpSurfaceFilter = NO_FILTER): Verdict {
+  if (MCP_EXCLUDED_TOOLS.has(name) && registryByName().has(name)) return { ok: false, code: "not_for_mcp", message: "เครื่องมือนี้ใช้ได้เฉพาะในแชทของแอป เลขา ไม่เปิดให้ผู้ช่วยภายนอก" };
   const g = gatewayVerdict(name, k);
   if (!g.ok) return g;
   if (!systemOpen(name, k)) return { ok: false, code: "system_not_enabled", message: "ร้านนี้ยังไม่ได้เปิดระบบที่ใช้เครื่องมือนี้" };
@@ -151,19 +190,46 @@ export function listSurface(k: McpKeyCtx, filter: McpSurfaceFilter = NO_FILTER):
     .map(mcpToolDefOf);
 }
 
-/** อ่านตัวกรองจาก URL: `?skills=booking,chat` (รวมสกิลที่ติดมา · "core" = แกนกลาง) · `?mode=read` */
-export function filterFromUrl(url: string): { filter: McpSurfaceFilter; unknownSkills: string[] } {
+/** พารามิเตอร์ของ URL ที่ตัวกรองรู้จัก (ตรงตัวพิมพ์) */
+export const FILTER_PARAMS = ["skills", "mode"] as const;
+export const MODE_VALUES = ["read"] as const;
+/** รหัสสกิลที่ใช้ใน `?skills=` ได้ ("core" + ทะเบียนสกิล) */
+export function validSkillIds(): string[] {
+  return [CORE_SKILL_ID, ...SKILLS.map((s) => s.id)];
+}
+
+/**
+ * อ่านตัวกรองจาก URL: `?skills=booking,chat` (รวมสกิลที่ติดมา · "core" = แกนกลาง) · `?mode=read`
+ * รอบแก้ MCP (B5) ▸ เข้มงวด: ค่า mode ที่ไม่รู้จัก · พารามิเตอร์ซ้ำ · ตัวพิมพ์ผิด (Mode/Skills) · skills ว่างหรือมีรหัสที่ไม่รู้จัก ⇒ error (ผู้เรียกตอบ 400)
+ *   ไม่ขยายหรือหดพื้นผิวเงียบ ๆ · ตัวกรองเป็นความสะดวกในการทำให้ AI เห็นน้อยลง ไม่ใช่ขอบเขตความปลอดภัย (ผู้ถือคีย์ละไว้ได้)
+ */
+export function filterFromUrl(url: string): { ok: true; filter: McpSurfaceFilter } | { ok: false; message: string } {
   let u: URL;
   try {
     u = new URL(url);
   } catch {
-    return { filter: NO_FILTER, unknownSkills: [] };
+    return { ok: true, filter: NO_FILTER };
   }
-  const raw = (u.searchParams.get("skills") ?? "").split(",").map((s) => s.trim()).filter(Boolean);
-  const known = raw.filter((s) => s === CORE_SKILL_ID || !!skillById(s));
-  const unknownSkills = raw.filter((s) => !known.includes(s));
-  const skills = raw.length > 0 ? new Set<string>([...expandSkillIds(known.filter((s) => s !== CORE_SKILL_ID)), ...(known.includes(CORE_SKILL_ID) ? [CORE_SKILL_ID] : [])]) : null;
-  return { filter: { skills, readOnly: (u.searchParams.get("mode") ?? "").toLowerCase() === "read" }, unknownSkills };
+  const keys = [...u.searchParams.keys()];
+  for (const k of keys) {
+    const canon = FILTER_PARAMS.find((p) => p.toLowerCase() === k.toLowerCase());
+    if (canon && canon !== k) return { ok: false, message: `พารามิเตอร์ "${k}" ต้องเขียนเป็น "${canon}" (ตัวพิมพ์เล็ก) — ใช้ได้: ${FILTER_PARAMS.join(", ")}` };
+  }
+  for (const p of FILTER_PARAMS) if (u.searchParams.getAll(p).length > 1) return { ok: false, message: `ระบุ "${p}" ได้ครั้งเดียว — รวมค่าด้วยจุลภาค เช่น ?skills=booking,chat` };
+  const mode = u.searchParams.get("mode");
+  if (mode !== null && !(MODE_VALUES as readonly string[]).includes(mode)) return { ok: false, message: `mode "${mode}" ใช้ไม่ได้ — ค่าที่ใช้ได้: ${MODE_VALUES.join(", ")}` };
+  const rawSkills = u.searchParams.get("skills");
+  let skills: Set<string> | null = null;
+  if (rawSkills !== null) {
+    const raw = rawSkills.split(",").map((s) => s.trim()).filter(Boolean);
+    const valid = validSkillIds();
+    const unknown = raw.filter((s) => !valid.includes(s));
+    if (raw.length === 0 || unknown.length > 0) {
+      return { ok: false, message: `${raw.length === 0 ? "skills ว่าง" : `ไม่รู้จักสกิล: ${unknown.join(", ")}`} — รหัสที่ใช้ได้: ${valid.join(", ")}` };
+    }
+    skills = new Set<string>([...expandSkillIds(raw.filter((s) => s !== CORE_SKILL_ID)), ...(raw.includes(CORE_SKILL_ID) ? [CORE_SKILL_ID] : [])]);
+  }
+  return { ok: true, filter: { skills, readOnly: mode === "read" } };
 }
 
 /** token โดยประมาณของรายการเครื่องมือ (ตัวประมาณเดียวกับเพดานสกิลบัญชี) */

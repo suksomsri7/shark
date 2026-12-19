@@ -4,7 +4,8 @@
 //   • `anonymize` (ai/dataset.ts) — อีเมล → <EMAIL> · เบอร์ 0xxxxxxxxx → <PHONE>
 //   • `crmApi.maskPiiDeep` — เบอร์/อีเมลในรูปอื่น ๆ (ตัวเดียวกับผลเครื่องมือของผู้ช่วย)
 //   • ตัวเลขติดกัน ≥ 9 หลัก (มีขีด/เว้นวรรคคั่นได้) → เหลือ 2 ตัวท้าย (กติกาเดียวกับ maskToolOutput ใน ai/tools.ts · เลขบัตร 13 หลัก · เลขบัญชี)
-//   • `isPiiKey` (ai/pii-keys.ts) + ชื่อ/ที่อยู่/วันเกิด/หมายเหตุ — ค่าในฟิลด์เหล่านี้ถูกแทนด้วย "[ปิดบัง]" ทั้งก้อน
+//   • `isPiiKey` (ai/pii-keys.ts) + ชื่อ/ที่อยู่/วันเกิด/หมายเหตุ (ตัดสินจากท้ายชื่อฟิลด์) — ค่าในฟิลด์เหล่านี้ถูกแทนด้วย "[ปิดบัง]" ทั้งก้อน
+//   • ฟิลด์ข้อความอิสระ (q · query · body · message · title …) — เก็บแค่ "[ข้อความ N ตัว]" (รอบแก้ MCP 19 ธ.ค. · B2)
 //   • `findContactData` (ai/contact-data.ts) — ด่านสุดท้าย: ยังเจอข้อมูลติดต่อ = ตัดตัวเลขทิ้งทั้งหมด
 import { anonymize } from "@/lib/ai/dataset";
 import { isPiiKey } from "@/lib/ai/pii-keys";
@@ -20,11 +21,36 @@ export function maskLongDigits(v: string): string {
   });
 }
 
-/** ชื่อฟิลด์ที่ถือว่าเป็นข้อมูลของบุคคล (ทั้งก้อนถูกแทน) */
-const PERSONAL_KEY_RE = /(^|_)(name|firstName|lastName|fullName|displayName|customerName|contactName|address|addr|birth|birthday|dob|note|notes|ชื่อ|ที่อยู่|วันเกิด)$/i;
+/**
+ * ชื่อฟิลด์ที่ถือว่าเป็นข้อมูลของบุคคล (ค่าทั้งก้อนถูกแทนด้วย "[ปิดบัง]") — ตัดสินจาก "ท้ายชื่อ" แบบไม่สนตัวพิมพ์ (studentName · guestName · shippingAddress · billingAddr …)
+ *   ชื่อที่ลงท้ายด้วย name แต่ไม่ใช่ชื่อคน = NON_PERSONAL_NAME_KEYS (ไล่จากชื่อพารามิเตอร์จริงของทะเบียนเครื่องมือ 19 ธ.ค. — ดูรายงานรอบแก้ MCP)
+ *   ชื่อที่ไม่แน่ใจ (name เปล่า · accountName/payAccountName = ชื่อเจ้าของบัญชีธนาคาร · vendorName/legalName = อาจเป็นบุคคลธรรมดา) = ปิดบังไว้ก่อน
+ */
+const PERSONAL_SUFFIX_RE = /(name|address|addr|addressline|notes?|ชื่อ|ที่อยู่|วันเกิด|หมายเหตุ)$/i;
+const PERSONAL_PREFIX_RE = /^(birth|dob)/i;
+const PERSONAL_EXACT = new Set(["customer", "buyer", "payer", "recipient", "contactperson", "guest", "student", "allergies", "dob"]);
+export const NON_PERSONAL_NAME_KEYS = new Set(
+  [
+    "unitName", "serviceName", "productName", "itemName", "boardName", "columnName", "channelName", "categoryName", "skillName", "fileName",
+    "assetName", "bankName", "payBankName", "branchName", "className", "courseName", "eventName", "orgName", "rewardName", "roomTypeName",
+    "systemName", "tableName", "typeName",
+  ].map((k) => k.toLowerCase()),
+);
 export function isPersonalKey(k: string): boolean {
-  return isPiiKey(k) || PERSONAL_KEY_RE.test(k);
+  if (isPiiKey(k)) return true;
+  const low = String(k ?? "").toLowerCase();
+  if (NON_PERSONAL_NAME_KEYS.has(low)) return false;
+  return PERSONAL_EXACT.has(low) || PERSONAL_PREFIX_RE.test(k) || PERSONAL_SUFFIX_RE.test(k);
 }
+/** ฟิลด์ข้อความอิสระ (คำค้น · เนื้อความ · หัวเรื่อง) — เก็บแค่ความยาว ไม่เก็บเนื้อ (ชื่อคนมักปนอยู่ในข้อความ) */
+export const FREE_TEXT_KEYS = new Set(
+  ["q", "query", "search", "keyword", "keywords", "body", "bodyHtml", "content", "contentContains", "message", "text", "details", "detail", "summary", "title", "subject", "description", "memo", "comment", "question", "instruction"].map((k) => k.toLowerCase()),
+);
+export function isFreeTextKey(k: string): boolean {
+  return FREE_TEXT_KEYS.has(String(k ?? "").toLowerCase());
+}
+/** ป้ายแทนเนื้อข้อความอิสระ */
+export const textMarker = (s: string) => `[ข้อความ ${[...s].length} ตัว]`;
 export const REDACTED = "[ปิดบัง]";
 
 /** ข้อความอิสระ → ปิดอีเมล/เบอร์/ตัวเลขยาว · ยังเจอข้อมูลติดต่อ = ตัดตัวเลขทั้งหมด */
@@ -38,7 +64,7 @@ export function maskText(s: string): string {
 export function maskDeep(v: unknown, key = "", depth = 0): unknown {
   if (depth > 8) return "[…]";
   if (key && isPersonalKey(key) && v !== null && v !== undefined && v !== "") return REDACTED;
-  if (typeof v === "string") return maskText(v);
+  if (typeof v === "string") return key && isFreeTextKey(key) ? textMarker(v) : maskText(v);
   if (typeof v === "number") return Math.abs(v) >= 1e8 ? maskLongDigits(String(v)) : v;
   if (Array.isArray(v)) return v.slice(0, 50).map((x) => maskDeep(x, key, depth + 1));
   if (v && typeof v === "object") {
