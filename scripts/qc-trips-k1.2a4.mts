@@ -404,6 +404,33 @@ try {
     await setCopy([ty], 9); eq(await read(), [10, 2, 8, [8]], "สำเนาเพี้ยน ⇒ ต้องใช้ I-1");
     eq((await q<{ n: number }>(`SELECT count(*)::int n FROM "TicketSession" WHERE "eventId" = $1`, [ev]))[0].n, 0, "ตัวอ่านไม่สร้างรอบ");
   });
+  // ── รอบแก้ผู้ตรวจโค้ด a4 (ข้อ 2 ก–ค): ทางสำรองของ starTotalsTx (ไม่มีรอบเริ่มต้น + ประเภทไม่มีแถว (type,"*")) ──
+  /** อีเวนต์ PUBLISHED + ประเภท quota 10 ไม่มีแถว (type,"*") + รอบเดียวที่ startsAt ≠ TicketEvent.startAt (ไม่มีรอบเริ่มต้น) */
+  const mkFallback = async (tag: string) => {
+    const ev = await insertRow("TicketEvent", { id: rid("e"), tenantId: tA, unitId: uA, name: `${tag} ไม่มีรอบเริ่มต้น`, startAt: START, status: "PUBLISHED", updatedAt: new Date() });
+    const ty = await insertRow("TicketType", { id: rid("ty"), tenantId: tA, unitId: uA, eventId: ev, name: tag, priceSatang: 100, quota: 10, sold: 0, sortOrder: 0, active: true, updatedAt: new Date() });
+    const ss = await insertRow("TicketSession", { id: rid("s"), tenantId: tA, unitId: uA, eventId: ev, startsAt: addMin(START, 1440), endsAt: addMin(START, 1500), localDate: thaiDate(addMin(START, 1440)), status: "OPEN", sold: 0, held: 0, reserved: 0, version: 0, updatedAt: new Date() });
+    const ord = async (stt: string, adm: string[], unitId = uA) => { const o = await insertRow("TicketOrder", { id: rid("o"), tenantId: tA, unitId, eventId: ev, orderNo: `TO-${tag}-${hex(3)}`, buyerName: "เดิม", status: stt, totalSatang: 100 * adm.length, channel: "STAFF", updatedAt: new Date() });
+      for (const a of adm) await insertRow("TicketAdmission", { id: rid("a"), tenantId: tA, unitId, eventId: ev, orderId: o, ticketTypeId: ty, sessionId: ss, code: `TK-${tag}${hex(4)}`, priceSatang: 100, status: a, updatedAt: new Date() }); return o; };
+    const hold = async (qty: number, status = "ACTIVE", unitId = uA) => insertRow("TicketHold", { id: rid("h"), tenantId: tA, unitId, sessionId: ss, channel: "LIFF", lines: JSON.stringify([{ ticketTypeId: ty, qty }]), qty, purpose: "PAYMENT", capKeyHash: hex(8), requestHash: hex(8), idempotencyKey: ikey(), status, expiresAt: addMin(new Date(), 60), updatedAt: new Date() });
+    eq((await q<{ n: number }>(`SELECT count(*)::int n FROM "TicketChannelQuota" WHERE "ticketTypeId" = $1`, [ty]))[0].n, 0, "ฟิกซ์เจอร์ไม่มีแถว (type,\"*\")");
+    return { ev, ty, ss, ord, hold };
+  };
+  const sumOf = async (ev: string) => { const s = await svc("eventSummary", tA, uA, ev); return [s.quota, s.sold, s.remaining]; };
+  await st("C-7", "ทางสำรอง starTotalsTx (มีรอบแต่ไม่มีรอบเริ่มต้น · ประเภทไม่มีแถว (type,\"*\")): hold ACTIVE ถูกนับเป็น held — ขาย PAID 2 + ถือ 3 ⇒ eventSummary sold 5 remaining 5 (เดิม held 0 ⇒ remaining 8)", async () => {
+    needSetup(); const f = await mkFallback("C7"); await f.ord("PAID", ["VALID", "VALID"]); await f.hold(3);
+    eq(await sumOf(f.ev), [10, 5, 5], "[quota, sold+held, remaining]");
+  });
+  await st("C-8", "ทางสำรอง: ตั๋ว VALID ในออเดอร์ CANCELLED ไม่ถูกนับ (กัน mutant ตัดเงื่อนไข PENDING|PAID) · PENDING นับ · VOID ไม่นับ", async () => {
+    needSetup(); const f = await mkFallback("C8"); await f.ord("CANCELLED", ["VALID", "VALID", "CHECKED_IN"]); await f.ord("PENDING", ["VALID", "VOID"]); await f.ord("PAID", ["CHECKED_IN"]);
+    eq(await sumOf(f.ev), [10, 2, 8], "[quota, sold+held, remaining]");
+  });
+  await st("C-9", "ทางสำรอง: ตั๋ว/hold ของหน่วยอื่น และ hold ไม่ ACTIVE (EXPIRED/RELEASED/CONVERTED) ไม่ถูกนับ (กัน mutant ตัด unitId / ACTIVE) — ขาย PAID 1 ของหน่วยนี้ ⇒ sold 1 remaining 9", async () => {
+    needSetup(); const f = await mkFallback("C9"); await f.ord("PAID", ["VALID"]);
+    await f.ord("PAID", ["VALID", "VALID", "VALID"], uBig); await f.hold(4, "ACTIVE", uBig);
+    for (const stt of ["EXPIRED", "RELEASED", "CONVERTED"]) await f.hold(1, stt);
+    eq(await sumOf(f.ev), [10, 1, 9], "[quota, sold+held, remaining]");
+  });
   groupLine("C");
 
   // ═══════════════ L. ล็อก 1b′ FOR SHARE · ผู้รอจริง · ไม่มี 40P01 ═══════════════
@@ -425,20 +452,21 @@ try {
     }
     eq(got, [["commit", true, 0, true, true, false, true, []], ["abort", true, 0, true, true, false, true, []]], "[ลำดับ, A ค้าง, B ถูก A ขวาง, B จบก่อนปล่อย, B สำเร็จ, 40P01, A, สมดุล]");
   });
-  await st("L-2", "ชนิดล็อก 1b′ ของเส้นขาย/ถือ/ยกเลิก (SN-3 · OC-2): ณ จุดค้างหลัง 1b′ ตัวตรวจอื่น FOR SHARE NOWAIT = FREE (SHARE) แต่ FOR UPDATE NOWAIT = LOCKED (ยังถือ) — createOrder · sellable hold · cancelOrder", async () => {
+  await st("L-2", "ชนิดล็อก 1b′ ของเส้นขาย/ถือ/ยกเลิก/ตัวกวาด (SN-3 · OC-2): ณ จุดค้างหลัง 1b′ ตัวตรวจอื่น FOR SHARE NOWAIT = FREE (SHARE) แต่ FOR UPDATE NOWAIT = LOCKED (ยังถือ) — createOrder · sellable hold · cancelOrder · expireHolds (รอบแก้ a4)", async () => {
     needSetup(); const got: unknown[] = [];
-    for (const path of ["createOrder", "hold", "cancelOrder"] as const) {
+    for (const path of ["createOrder", "hold", "cancelOrder", "expire"] as const) {
       const ev = await mkEvent(`L2${path}`); const t = ev.types[0]; const pre = path === "cancelOrder" ? String(okR(await order(ev.id, [[t, 2]]), "ตั้งต้น").orderId) : "";
+      if (path === "expire") okR((await holdOf(sctx(T0, "COUNTER"), [line(ev.id, ev.s, [[t, 1]])])).h, "hold ตั้งต้น (รอหมดเวลา)"); // รอบแก้ a4 (ข้อ 2 จ): expireSessionHoldsTx
       const K = advKey(); const drop = await stallSession(`l2${path}`, ev.s, K); let p: string[] = []; let r: Rec = {}; let aPid = 0;
       let x = null as Awaited<ReturnType<typeof startStalled>> | null;
       try {
-        x = await startStalled(K, () => path === "createOrder" ? order(ev.id, [[t, 1]]) : path === "hold" ? holdOf(sctx(T0, "LIFF"), [line(ev.id, ev.s, [[t, 1]])]).then((h) => h.h) : svc("cancelOrder", C(), pre)); aPid = x.aPid;
+        x = await startStalled(K, () => path === "createOrder" ? order(ev.id, [[t, 1]]) : path === "hold" ? holdOf(sctx(T0, "LIFF"), [line(ev.id, ev.s, [[t, 1]])]).then((h) => h.h) : path === "cancelOrder" ? svc("cancelOrder", C(), pre) : expire(addMin(T0, 11))); aPid = x.aPid;
         p = [await probe("TicketType", t, "FOR SHARE"), await probe("TicketType", t, "FOR UPDATE")];
         await x.b.release(); r = await withTimer(x.pa, 30_000, "L-2");
       } finally { if (x) await x.b.release(); await drop(); }
-      got.push([path, aPid > 0, ...p, r.ok !== "THROW" && r.ok !== false]);
+      got.push([path, aPid > 0, ...p, path === "expire" ? Number(r.expired ?? 0) >= 1 : r.ok !== "THROW" && r.ok !== false]);
     }
-    eq(got, [["createOrder", true, "FREE", "LOCKED", true], ["hold", true, "FREE", "LOCKED", true], ["cancelOrder", true, "FREE", "LOCKED", true]], "[เส้น, ค้าง, FOR SHARE, FOR UPDATE, สำเร็จ]");
+    eq(got, [["createOrder", true, "FREE", "LOCKED", true], ["hold", true, "FREE", "LOCKED", true], ["cancelOrder", true, "FREE", "LOCKED", true], ["expire", true, "FREE", "LOCKED", true]], "[เส้น, ค้าง, FOR SHARE, FOR UPDATE, สำเร็จ]");
   });
   await st("L-3", "updateTicketType{quota} (FOR UPDATE) ∥ ขาย (FOR SHARE) ทั้งสองลำดับ: ผู้มาทีหลังรอล็อกจริง (ถูกผู้ค้างขวาง) · updateTicketType ค้างอยู่ ⇒ KEY SHARE NOWAIT บน TicketType = LOCKED (คง FOR UPDATE) · ไม่มี 40P01 · quota ทุกรอบตาม · ขายสำเร็จ · I-1 ถูก", async () => {
     needSetup(); const got: unknown[] = [];
@@ -495,8 +523,15 @@ try {
 
   // ═══════════════ S. โครงสร้าง ═══════════════
   console.log("\n── S: โครงสร้างโค้ด ──");
-  await st("S-1", "grep `copyAddTx|copyResyncTx` ใน src/ = 0 · lockTypesTx ใช้ FOR SHARE (ไม่มี FOR UPDATE) · ticket/index.ts ไม่ส่งออก setChannelQuota (MINOR-12) · setChannelQuotaAs ยังส่งออก · sessions.setChannelQuota ยังมี (ชุด a1 import ตรง)", async () => {
+  await st("S-1", "grep `copyAddTx|copyResyncTx` ใน src/ = 0 · ไม่มีการเขียน TicketType.sold แบบ inline (SQL SET \"sold\" · prisma ticketType.update*/upsert มี sold) · lockTypesTx ใช้ FOR SHARE (ไม่มี FOR UPDATE) · ticket/index.ts ไม่ส่งออก setChannelQuota (MINOR-12) · setChannelQuotaAs ยังส่งออก · sessions.setChannelQuota ยังมี (ชุด a1 import ตรง)", async () => {
     const hits = walk(join(ROOT, "src")).filter((f) => /copyAddTx|copyResyncTx/.test(readFileSync(f, "utf8"))).map((f) => f.slice(ROOT.length + 1));
+    // รอบแก้ a4 (ข้อ 2 ง): การเขียนสำเนาแบบ inline — SQL UPDATE "TicketType" … SET … "sold" = · prisma ticketType.update*/upsert ที่มี sold ในอาร์กิวเมนต์
+    const sqlW = /UPDATE\s+"TicketType"[^`;]*?\bSET\b[^`;]*?"?\bsold"?\s*=/;
+    const prismaW = (src: string) => [...src.matchAll(/\.ticketType\.(?:update|updateMany|upsert)\s*\(([\s\S]*?)\)\s*;/g)].some((m) => /\bsold\b/.test(m[1]));
+    eq([sqlW.test(`UPDATE "TicketType" t SET "sold" = c."n"`), sqlW.test(`UPDATE "TicketType" SET "quota" = 1`), prismaW(`await db.ticketType.update({ where: { id }, data: { sold: { increment: 1 } } });`), prismaW(`await db.ticketType.update({ where: { id }, data: { quota: 1 } });`)],
+      [true, false, true, false], "ตัวควบคุมของ regex การเขียน inline");
+    const inline = walk(join(ROOT, "src")).filter((f) => { const t = readFileSync(f, "utf8"); return sqlW.test(t) || prismaW(t); }).map((f) => f.slice(ROOT.length + 1));
+    eq(inline, [], "ไฟล์ที่เขียน TicketType.sold แบบ inline");
     const lt = fnBody(srcOf("src/lib/modules/ticket/quota.ts"), "lockTypesTx");
     const idx = srcOf("src/lib/modules/ticket/index.ts").replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, "");
     const facExports = /export\s*\{[^}]*\bsetChannelQuota\b(?!As)[^}]*\}/.test(idx);

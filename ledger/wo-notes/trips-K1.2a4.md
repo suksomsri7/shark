@@ -18,5 +18,17 @@
 ## ขอเพิ่ม (ไม่ได้แก้เอง)
 - `qc-trips-k1.1.mts` BF-14 (:914) แดงโดยชอบ: บล็อก backfill ของ migration `ticket_v2` ข้อ (6) (`migration.sql:230–236`) ยัง `UPDATE "TicketType" SET sold = Σ` และ `snapOf` (:738) ใส่ `TicketType.sold` ใน json เทียบ ⇒ หลัง a4 ฐานเลนมีสำเนาค้าง (ไม่มีผู้เขียน) บล็อกจึงเปลี่ยนสำเนา (จำนวนแถวรอบ/โควตาเท่าเดิม 60/15) · เสนอ: `snapOf` types เลือก `id, quota` (ตัด `sold`) หรือเทียบ json ไม่รวม types.sold
 
+## รอบแก้เดียว (ผู้ตรวจโค้ดอิสระ · ผ่านมีเงื่อนไข · ไม่มี BLOCKER)
+- BF-14 ORACLE-EDIT (ผู้คุมอนุมัติ): `snapOf` คง `sold` (BF-10/BF-12 ใช้) แต่ `json` ที่ BF-14 เทียบตัด `sold` ของ types · k1.1 129/129 (ทางแรก "เลือก id, quota" ทำ BF-10/12 แดง ⇒ ย้อน)
+- `starTotalsTx` ทางสำรอง (ไม่มีรอบเริ่มต้น — ไม่มีรอบเลย หรือมีรอบแต่ไม่มีรอบใดเริ่มตรง startAt — และประเภทไม่มีแถว (type,"*")): held = Σ qty ของ TicketHold ACTIVE (ร้าน/หน่วยเดียวกัน) · เดิม held 0 ⇒ remaining เกิน
+- ข้อสอบเพิ่มในชุด a4: C-7 (held ในทางสำรอง · แดงก่อนแก้ [10,2,8] ≠ [10,5,5]) · C-8 (ออเดอร์ CANCELLED/ตั๋ว VOID) · C-9 (หน่วยอื่น/hold ไม่ ACTIVE) · S-1 จับการเขียนสำเนาแบบ inline (SQL + prisma · มีตัวควบคุม regex) · L-2 เพิ่มเส้นตัวกวาด expireHolds (FOR SHARE FREE · FOR UPDATE LOCKED)
+- คอมเมนต์: `ticket.prisma` `/// @deprecated` (ไม่เปลี่ยน schema) · `ticket/actions.ts:11`
+
+## หนี้ (ยังไม่ทำ)
+- (ก) ผู้คืน object TicketType เต็มแถวที่ยังมี `sold` ค้าง (`service.ts` listEvents / getEvent / listAdmissions / eventSummary — findMany/include ไม่ระบุ select) ⇒ เปลี่ยนเป็น select ระบุคอลัมน์ แล้ว DROP COLUMN `sold` ภายหลัง
+- (ข) มีมาก่อน a4: `ensureStarRowsTx` อ่าน `TicketType.quota` ก่อนได้ 1b′ · `setTypeDefaultQuota(NONE)` ไม่ขอ 1a
+- (ค) MultiXact จาก FOR SHARE (ผู้ถือ SHARE หลายรายบนแถวประเภทเดียว) ยังไม่วัด
+- (ง) mutant ลำดับล็อก `updateTicketType` (lockTypesForUpdateTx ก่อน lockSessionsTx) ยังไม่มีข้อสอบจับ
+
 ## ผล
 - ดูรายงานผู้สร้างในรอบนี้ (ชุด a4 16/16 · เพื่อนบ้าน · typecheck)

@@ -695,8 +695,9 @@ export async function expireSessionHoldsTx(tx: Tx, g: Gate, sessionId: string, h
 export type StarTotal = { quota: number; sold: number; held: number };
 /**
  * ยอดรวมทุกรอบของแถว (type,"*") ต่อประเภท (OC-5) · ประเภทที่ยังไม่มีแถว ⇒ quota = TicketType.quota + ตัวนับ I-1 ของรอบเริ่มต้น (ไม่เขียน)
- * อีเวนต์ที่ไม่มีรอบเลย (ข้อมูลแทรกตรงก่อน K1.1) ⇒ I-1 แบบไม่มีรอบ (K1.2 a4 · OC-3): sold = ตั๋วไม่ VOID ของออเดอร์ PENDING|PAID ที่ไม่ผูก hold ACTIVE · held 0 · quota = TicketType.quota
- *   (ไม่อ่านสำเนา TicketType.sold อีก)
+ * ทางสำรอง — ประเภทไม่มีแถว (type,"*") และอีเวนต์ไม่มีรอบเริ่มต้น (ไม่มีรอบเลย หรือมีรอบแต่ไม่มีรอบใดเริ่มตรง TicketEvent.startAt) ⇒ นับทั้งประเภท (K1.2 a4 · OC-3 + รอบแก้ผู้ตรวจ):
+ *   sold = ตั๋วไม่ VOID ของออเดอร์ PENDING|PAID ที่ไม่ผูก hold ACTIVE · held = Σ qty บรรทัดของประเภทใน TicketHold ACTIVE · quota = TicketType.quota
+ *   (ร้าน/หน่วยเดียวกันเท่านั้น · ไม่อ่านสำเนา TicketType.sold อีก)
  */
 export async function starTotalsTx(tx: Tx, g: Gate, types: readonly Pick<TypeRow, "id" | "eventId" | "quota">[]): Promise<Map<string, StarTotal>> {
   const out = new Map<string, StarTotal>();
@@ -709,7 +710,7 @@ export async function starTotalsTx(tx: Tx, g: Gate, types: readonly Pick<TypeRow
      GROUP BY q."ticketTypeId"`;
   const byId = new Map(sums.map((r) => [r.id, r]));
   const defaults = new Map<string, string | null>();
-  const noSession: string[] = [];
+  const fallback: string[] = [];
   for (const t of types) {
     const s = byId.get(t.id);
     if (s) {
@@ -720,24 +721,35 @@ export async function starTotalsTx(tx: Tx, g: Gate, types: readonly Pick<TypeRow
     const sid = defaults.get(t.eventId) ?? null;
     if (!sid) {
       out.set(t.id, { quota: t.quota, sold: 0, held: 0 });
-      noSession.push(t.id);
+      fallback.push(t.id);
       continue;
     }
     const c = await i1CountsTx(tx, g, sid, t.id);
     out.set(t.id, { quota: t.quota, sold: c.sold, held: c.held });
   }
-  if (noSession.length) {
+  if (fallback.length) {
+    const fids = [...new Set(fallback)];
     const cs = await tx.$queryRaw<{ id: string; n: number }[]>`
       SELECT a."ticketTypeId" AS "id", count(*)::int AS "n"
         FROM "TicketAdmission" a
         JOIN "TicketOrder" o ON o."id" = a."orderId" AND o."tenantId" = a."tenantId"
         LEFT JOIN "TicketHold" h ON h."id" = o."holdId" AND h."tenantId" = o."tenantId"
-       WHERE a."ticketTypeId" = ANY(${[...new Set(noSession)]}::text[]) AND a."tenantId" = ${g.tenantId} AND a."unitId" = ${g.unitId}
+       WHERE a."ticketTypeId" = ANY(${fids}::text[]) AND a."tenantId" = ${g.tenantId} AND a."unitId" = ${g.unitId}
          AND a."status"::text <> 'VOID' AND o."status"::text IN ('PENDING', 'PAID') AND (h."id" IS NULL OR h."status" <> 'ACTIVE')
        GROUP BY a."ticketTypeId"`;
     for (const c of cs) {
       const cur = out.get(c.id);
       if (cur) out.set(c.id, { ...cur, sold: Number(c.n) });
+    }
+    const hs = await tx.$queryRaw<{ id: string; n: number }[]>`
+      SELECT COALESCE(l ->> 'ticketTypeId', l ->> 'paxTypeId') AS "id", COALESCE(sum((l ->> 'qty')::int), 0)::int AS "n"
+        FROM "TicketHold" h CROSS JOIN LATERAL jsonb_array_elements(h."lines") l
+       WHERE h."tenantId" = ${g.tenantId} AND h."unitId" = ${g.unitId} AND h."status" = 'ACTIVE'
+         AND COALESCE(l ->> 'ticketTypeId', l ->> 'paxTypeId') = ANY(${fids}::text[])
+       GROUP BY 1`;
+    for (const h of hs) {
+      const cur = out.get(h.id);
+      if (cur) out.set(h.id, { ...cur, held: Number(h.n) });
     }
   }
   return out;
