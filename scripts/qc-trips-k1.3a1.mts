@@ -383,6 +383,14 @@ try {
     await expireHold(h.holdId); await expire(); eq(await star(ev.s, ev.types[0]), { sold: 0, held: 0 }, "หลังกวาด"); await bal(ev);
     await onlineOn(uA, true);
   });
+  // ORACLE-EDIT K1.3 a1 r1 (ผู้คุมอนุมัติ · รอบแก้ข้อ 10): productId มีช่องว่างรอบ ⇒ buildQuote trim แล้วได้อีเวนต์จริง · สวิตช์ชั้น PRODUCT ต้องตัดสินด้วยอีเวนต์จริง
+  await st("S-6", "productId เว้นวรรครอบ (\" id \") บนอีเวนต์ที่ปิดชั้น PRODUCT ⇒ FORBIDDEN PUBLIC_NOT_ENABLED · ไม่มี hold (เลี่ยงสวิตช์ไม่ได้)", async () => { // ORACLE-EDIT K1.3 a1 r1
+    needSetup(); await onlineOn(uA); const ev = await mkEvent("S6 ปิด");
+    const w = await setSwitch("ticket.sell.onlineEnabled", "PRODUCT", ev.id, false); ok(w.ok === true, `ตั้งชั้นอีเวนต์ ${fmt(w)}`);
+    const lines = [{ ...line(ev, ev.s, [[ev.types[0], 1]]), productId: ` ${ev.id} ` }]; const ctx = pctx(`ck-${hex(3)}`);
+    const qq = await sm("quote", ctx, { lines }); const h = await sm("hold", ctx, { quote: { lines }, quoteId: String(asRec(qq.value)?.quoteId ?? ""), idempotencyKey: ikey() });
+    eq([h.ok, h.code, asRec(h.details)?.reason, (await q(`SELECT 1 FROM "TicketHold" WHERE "sessionId" = $1`, [ev.s])).length], [false, "FORBIDDEN", "PUBLIC_NOT_ENABLED", 0], "ผล");
+  });
   groupLine("S");
 
   // ═══════════════ P PUBLIC hold/confirm ═══════════════
@@ -596,6 +604,23 @@ try {
     const rb = await pb("cancelPublicOrder", G(), { token: b.token }), rc = await pb("cancelPublicOrder", G(), { token: "y".repeat(32) });
     eq([ra.ok, (await ordRow(a.orderId)).status, await admSt(a.orderId), rb.code, (await ordRow(b.orderId)).status, rc.code], [true, "CANCELLED", ["VOID", "VOID"], "STATE_CONFLICT", "PAID", "NOT_FOUND"], "ผล"); await bal(ev);
   });
+  // ORACLE-EDIT K1.3 a1 r1 (ผู้คุมอนุมัติ · รอบแก้ m-5 m-10 m-8)
+  await st("O-13", "PAID แต่ hold ยัง ACTIVE (แปลงล้ม) ⇒ publicOrderOf.holdExpiresAt === null (m-5)", async () => { // ORACLE-EDIT K1.3 a1 r1
+    needSetup(); needBuilt(); const ev = await mkEvent("O13"); const o = await pubOrder(ev, 1);
+    const off = await trig("o13", "TicketHold", `NEW.status = 'CONVERTED' AND OLD.id = '${o.holdId}'`, `RAISE EXCEPTION 'qc_k13a1_block_convert'`);
+    try { await markPaid(uA, o.orderId); } finally { await off(); }
+    const v = await pb("publicOrderOf", G(), o.token);
+    eq([(await ordRow(o.orderId)).status, (await holdRow(o.holdId)).status, asRec(v.order)?.status, asRec(v.order)?.holdExpiresAt], ["PAID", "ACTIVE", "PAID", null], "ผล");
+  });
+  await st("O-14", "cancelPublicOrder กับ token ของออเดอร์ STAFF ⇒ NOT_FOUND · ออเดอร์ยัง PENDING (m-10)", async () => { // ORACLE-EDIT K1.3 a1 r1
+    needSetup(); needBuilt(); const ev = await mkEvent("O14"); const o = await siOrder(sctx(uA, "WEB"), ev, 1); ok(o.token.length > 0, "token");
+    const r = await pb("cancelPublicOrder", G(), { token: o.token });
+    eq([r.code, (await ordRow(o.orderId)).status], ["NOT_FOUND", "PENDING"], "ผล"); await bal(ev);
+  });
+  await st("O-15", "ออเดอร์ยอด 0 ⇒ ticketPaymentIntent NO_PAYMENT_NEEDED (m-8)", async () => { // ORACLE-EDIT K1.3 a1 r1
+    needSetup(); const ev = await mkEvent("O15", { price: 0 }); const o = await pubOrder(ev, 1);
+    eq((await pb("ticketPaymentIntent", G(), o.token)).code, "NO_PAYMENT_NEEDED", "ผล");
+  });
   groupLine("O");
 
   // ═══════════════ M เงิน/แปลง hold ═══════════════
@@ -676,6 +701,50 @@ try {
     const a: Rec = { claimed: false }, b: Rec = { claimed: false };
     await markPaid(uPos, o.orderId, a, { tender: "PROMPTPAY" }); await markPaid(uPos, o.orderId, b, { tender: "PROMPTPAY" });
     eq([a.claimed, b.claimed, (await payTypes(o.orderId)).length], [true, false, 1], "ผล");
+  });
+  // ORACLE-EDIT K1.3 a1 r1 (ผู้คุมอนุมัติ · รอบแก้ M-1 m-2 m-4 D-1)
+  //   M-12 = ข้อ (ก) แบบพิสูจน์ลำดับตรง: ตัวกระตุ้น BEFORE INSERT บน PosSale ของออเดอร์นี้ RAISE ถ้า TicketOrder.partyId ยังว่าง
+  //   (ตัวรับ CRM อ่าน partyId จากแถวตอนระบายคิวหลัง commit ของ createSale · crm-bridges/business.ts:51 — การตั้งระบบ CRM+ผู้ติดต่อเกิน ~40 บรรทัด)
+  const insTrig = async (tag: string, oid: string, body: string) => {
+    const fn = `_qc_k13a1_f${tag}_${STAMP}`, tg = `_qc_k13a1_t${tag}_${STAMP}`;
+    await pool.query(`CREATE OR REPLACE FUNCTION "${fn}"() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW."sourceId" = '${oid}' THEN ${body}; END IF; RETURN NEW; END $$`);
+    await pool.query(`CREATE TRIGGER "${tg}" BEFORE INSERT ON "PosSale" FOR EACH ROW EXECUTE FUNCTION "${fn}"()`);
+    const drop = [`DROP TRIGGER IF EXISTS "${tg}" ON "PosSale"`, `DROP FUNCTION IF EXISTS "${fn}"()`]; dropSql.push(...drop);
+    return async () => { for (const x of drop) await pool.query(x).catch(() => undefined); };
+  };
+  await st("M-12", "หน่วยผูก POS: ตอน POS บันทึกบิล ออเดอร์ PUBLIC มี partyId แล้ว (ผูกหลัง claim ก่อน createSale · M-1) ⇒ markPaidAs สำเร็จ PROMPTPAY", async () => { // ORACLE-EDIT K1.3 a1 r1
+    needSetup(); needBuilt(); const ev = await mkEvent("M12", { unitId: uPos }); const o = await pubOrder(ev, 1);
+    const off = await insTrig("m12", o.orderId, `IF (SELECT "partyId" FROM "TicketOrder" WHERE id = NEW."sourceId") IS NULL THEN RAISE EXCEPTION 'qc_k13a1_party_late'; END IF`);
+    let r: Rec = {}; try { r = await markPaidAs(uPos, o.orderId); } finally { await off(); }
+    eq([r.ok, (await ordRow(o.orderId)).status, (await payTypes(o.orderId)).map((x) => x.type), (await ordRow(o.orderId)).partyId !== null], [true, "PAID", ["PROMPTPAY"], true], `ผล ${fmt(r).slice(0, 160)}`);
+  });
+  await st("M-13", "ยกเลิกแทรกระหว่าง claim กับบิล POS ⇒ CANCELLED + partyId ว่าง (ไม่ทิ้ง Party กับออเดอร์ที่ยกเลิก · m-2)", async () => { // ORACLE-EDIT K1.3 a1 r1
+    needSetup(); needBuilt(); const ev = await mkEvent("M13", { unitId: uPos }); const o = await pubOrder(ev, 1);
+    const off = await insTrig("m13", o.orderId, `PERFORM pg_sleep(3)`);
+    try { await Promise.all([markPaid(uPos, o.orderId, undefined, { tender: "PROMPTPAY" }), (async () => { await sleep(1200); return svc("cancelOrderAs", as(), { unitId: uPos, orderId: o.orderId }); })()]); } finally { await off(); }
+    const r = await ordRow(o.orderId);
+    eq([r.status, r.partyId, (await payTypes(o.orderId)).map((x) => x.status).filter((x) => x !== "VOIDED")], ["CANCELLED", null, []], "ผล"); await bal(ev);
+  });
+  await st("M-14", "markPaid CASH หน่วยบังคับกะ ค้างที่ PosShift · ระหว่างนั้นตัวกวาดแปลง hold ⇒ POS ล้มแล้วไม่ถอยเป็น PENDING (ไม่เกิด PENDING+CONVERTED · m-4)", async () => { // ORACLE-EDIT K1.3 a1 r1
+    needSetup(); const ev = await mkEvent("M14", { unitId: uSh }); const o = await siOrder(sctx(uSh, "WEB"), ev, 2);
+    const cl = await pool.connect(); let m: Rec = {};
+    try {
+      await cl.query("BEGIN"); await cl.query(`LOCK TABLE "PosShift" IN EXCLUSIVE MODE`);
+      const p = markPaid(uSh, o.orderId); await sleep(800);
+      eq((await ordRow(o.orderId)).status, "PAID", "ระหว่างค้าง");
+      await expireHold(o.holdId); await expire(); await cl.query("COMMIT"); m = await p;
+    } finally { await cl.query("ROLLBACK").catch(() => undefined); cl.release(); }
+    eq([m.ok, (await ordRow(o.orderId)).status, (await holdRow(o.holdId)).status, await star(ev.s, ev.types[0])], ["THROW", "PAID", "CONVERTED", { sold: 2, held: 0 }], "ผล"); await bal(ev);
+  });
+  await st("M-15", "D-1: PUBLIC confirm ⇒ hold ยืดเป็น confirm + 30 นาที · STAFF ไม่ยืด · ตัวกวาด +15 นาทีไม่ยกเลิก PUBLIC (STAFF ยกเลิก) · +31 นาทียกเลิก", async () => { // ORACLE-EDIT K1.3 a1 r1
+    needSetup(); const ev = await mkEvent("M15", { quota: 20 }); const t0 = Date.now();
+    const p = await pubOrder(ev, 1); const s = await siOrder(sctx(uA, "WEB"), ev, 1);
+    const dp = (await holdRow(p.holdId)).expiresAt.getTime() - (t0 + 30 * 60_000), ds = (await holdRow(s.holdId)).expiresAt.getTime() - (t0 + 10 * 60_000);
+    ok(dp > -1_000 && dp < 15_000 && ds > -1_000 && ds < 15_000, `expiresAt PUBLIC ห่าง +30 = ${dp} ms · STAFF ห่าง +10 = ${ds} ms`);
+    await expire(new Date(Date.now() + 15 * 60_000));
+    eq([(await ordRow(p.orderId)).status, (await holdRow(p.holdId)).status, (await ordRow(s.orderId)).status], ["PENDING", "ACTIVE", "CANCELLED"], "+15 นาที");
+    await expire(new Date(Date.now() + 31 * 60_000));
+    eq([(await ordRow(p.orderId)).status, (await holdRow(p.holdId)).status], ["CANCELLED", "EXPIRED"], "+31 นาที"); await bal(ev);
   });
   groupLine("M");
 
