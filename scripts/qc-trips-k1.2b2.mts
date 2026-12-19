@@ -118,7 +118,7 @@ try {
   // ═══════════════ N: ไม่ใช้เบราว์เซอร์ ═══════════════
   console.log("\n── N: ทะเบียน · ไฟล์ · บริการ ──");
   await st("N-1", "ทุกคีย์ของทะเบียนตั๋ว (17) แสดงที่ชั้นทั้งร้าน: chain มี UNIT · ไม่ซ่อน · unitTypes มี TICKET · หมวดอยู่ใน GROUP_ORDER ของจอ · ป้าย \"ยังไม่มีผล\"/กล่องคำเตือนอ้างคีย์ที่มีจริง", () => {
-    eq(KEYS.length, 17, "จำนวนคีย์ทะเบียน"); ok(KEYS.includes("ticket.sell.openDatedEnabled"), "สวิตช์ ⚖️");
+    eq(KEYS.length, 19, "จำนวนคีย์ทะเบียน"); // ORACLE-EDIT K1.3 a1 (ผู้คุมอนุมัติ): 17 → 19 (+ticket.sell.onlineEnabled +ticket.sell.slipEnabled) ok(KEYS.includes("ticket.sell.openDatedEnabled"), "สวิตช์ ⚖️");
     const listDefs = SET.listDefs as AnyFn; ok(typeof listDefs === "function", "ไม่มี listDefs");
     const defs = A(listDefs("ticket")); eq(defs.map((d) => d.key).sort(), [...KEYS].sort(), "listDefs");
     const order = NOTES.GROUP_ORDER as string[]; const bad: string[] = [];
@@ -129,7 +129,9 @@ try {
   await st("N-2", "D11 รายการคงที่ยังจริง: คีย์ที่ติดป้าย \"ยังไม่มีผล\" ไม่มีผู้อ่านใน src/lib/modules/** (นอกทะเบียน/snapshot) · K7 vatMode มีกล่อง \"ยังไม่มีผลกับใบเสร็จ\" · K12 ไม่ติดป้าย", () => {
     const files = walk("src/lib/modules").filter((f) => /\.tsx?$/.test(f) && !/snapshot\.ts$/.test(f));
     const hits: string[] = [];
-    for (const k of Object.keys(R(NOTES.NOT_IN_EFFECT))) for (const f of files) if (read(f).includes(`"${k}"`)) hits.push(`${k}@${f}`);
+    // ORACLE-EDIT K1.3 a1 (ผู้คุมอนุมัติ · ทางเลือก ก): ยกเว้นเฉพาะคู่ (public-buy.ts, ticket.change.session) — อ่านเพื่อแสดงนโยบายให้ลูกค้าเท่านั้น · ป้าย "ยังไม่มีผล" ยังจริง (เปลี่ยนรอบทำไม่ได้จน K1.4)
+    const DISPLAY_ONLY = new Set(["ticket.change.session@src/lib/modules/ticket/public-buy.ts"]); // ORACLE-EDIT K1.3 a1
+    for (const k of Object.keys(R(NOTES.NOT_IN_EFFECT))) for (const f of files) if (read(f).includes(`"${k}"`) && !DISPLAY_ONLY.has(`${k}@${f}`)) hits.push(`${k}@${f}`);
     eq(hits, [], "มีผู้อ่านแล้ว (ถอดป้ายออก)");
     ok(R(R(NOTES.FIELD_NOTES)["ticket.tax.vatMode"]).title === "ยังไม่มีผลกับใบเสร็จ", "กล่อง K7");
     ok(!("ticket.scan.duplicate" in R(NOTES.NOT_IN_EFFECT)) && !("ticket.channel.quotaPct" in R(NOTES.NOT_IN_EFFECT)), "K11/K12 ไม่ติดป้าย");
