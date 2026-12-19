@@ -3,6 +3,8 @@
 // ใบ ledger/trips-briefs/K1.1-current.md §3.1 §3.3 + มติผู้คุม รอบ 2 (ข้อ 3 4 6 7 12 13 ชนะเนื้อใบ)
 //
 // 🔴 ช่องทาง (มติ 2.4): hold/confirm/cancel เฉพาะผู้กระทำ STAFF · PUBLIC ⇒ FORBIDDEN (PUBLIC_NOT_ENABLED · K1.3 รับช่วง) · AGENT/SYSTEM ⇒ FORBIDDEN
+//    K1.3 a1 ▸ PUBLIC hold/confirm ได้เมื่อช่องทาง WEB/LIFF/EMBED + สวิตช์ ticket.sell.onlineEnabled (sellerGate + onlineGate) · cancel/ตะกร้า PUBLIC ยัง FORBIDDEN ·
+//    PUBLIC ใช้เวลาเซิร์ฟเวอร์ · คีย์ pu:<sha(clientKey)>: · เพดาน 20 ใบ/hold + hold ACTIVE 1 ต่อ (เครื่อง, รอบ) · ไม่ผูก Party ตอน confirm ◂
 //    PUBLIC อ่านได้ (availability/quote/sellView) เฉพาะอีเวนต์ PUBLISHED + archivedAt NULL — อื่น ⇒ NOT_FOUND / null
 // 🔴 confirm รับเฉพาะ pay.method PAY_NOW (มติ 2.12) · ออเดอร์ PENDING ถือที่ไว้ใน held (hold ACTIVE ผูก orderId) จนรับเงิน (OQ-K5)
 // 🔴 ไม่ปล่อย outbox ticket.* ใหม่ (มติ 2.3 · K1.3 เป็นเจ้าของ) · ไม่มีเพดานถือ (capKey STAFF = st:<userId> ไม่นับ)
@@ -39,7 +41,10 @@ import { resolveSettings, snapshotPolicy } from "@/lib/core/settings";
 import { normalizePartyPhone, safeFindOrCreate } from "@/lib/modules/party";
 import {
   CapacityAbort,
+  applyHoldLinesTx,
   applySaleTx,
+  ensureStarRowsTx,
+  lockTypesTx,
   cancelOrderInTx,
   OPEN_DATED_KEY,
   SALE_MODE_OPEN_DATED,
@@ -139,7 +144,8 @@ type C = { g: Gate; channel: SellChannel; actor: SellActor; now: Date };
 function parseCtx(raw: unknown): C | Fail {
   const p = CTX.safeParse(raw);
   if (!p.success) return fail("VALIDATION", { fields: ["ctx"] });
-  const now = p.data.now ?? new Date();
+  // K1.3 a1 (M3) ▸ PUBLIC ใช้เวลาเซิร์ฟเวอร์เสมอ (ไม่สน ctx.now ของผู้เรียก) · STAFF/อื่นเดิม ◂
+  const now = p.data.actor.kind === "PUBLIC" ? new Date() : (p.data.now ?? new Date());
   if (!Number.isFinite(now.getTime())) return fail("VALIDATION", { fields: ["ctx.now"] });
   return { g: { tenantId: p.data.tenantId, unitId: p.data.unitId }, channel: p.data.channel, actor: p.data.actor, now };
 }
@@ -150,6 +156,34 @@ function staffOnly(c: C): Fail | null {
   return fail("FORBIDDEN", { reason: "STAFF_ONLY" });
 }
 const isPublic = (c: C) => c.actor.kind === "PUBLIC";
+
+// ═══════════════════════ K1.3 a1: PUBLIC ถือ/ยืนยันเอง (ใบ K1.3-current §2 · K1.3.md §3.2) ═══════════════════════
+/** ⚖️ OQ279 Q7 สวิตช์ขายออนไลน์ (UNIT + PRODUCT · ค่าเริ่มปิด) */
+export const ONLINE_KEY = "ticket.sell.onlineEnabled";
+/** ช่องทางที่ PUBLIC ถือ/ยืนยันได้ */
+export const PUBLIC_SELL_CHANNELS: readonly SellChannel[] = ["WEB", "LIFF", "EMBED"];
+/** เพดานตั๋วต่อ hold ของ PUBLIC (Q8) */
+export const PUBLIC_MAX_QTY = 20;
+/** ชื่อแทนเมื่อ PUBLIC ไม่กรอกชื่อ (M2) */
+export const PUBLIC_DEFAULT_NAME = "ผู้ซื้อออนไลน์";
+const sha256 = (s: string) => createHash("sha256").update(s).digest("hex");
+/** capKeyHash ของเครื่อง PUBLIC (B3 · clientKey ทึบจากผู้เรียก ไม่ใช่ IP) — ตัวเดียวกับ public-buy.releasePublicHold */
+export const publicCapKeyHash = (clientKey: string) => sha256(`ticket-holdcap:pu:${clientKey}`);
+/**
+ * ด่านงานเขียนของ hold/confirm (แทน staffOnly ที่สองเส้นนี้): STAFF เดิม · PUBLIC ผ่านเฉพาะ op ∈ {hold, confirm} ∧ ช่องทาง ∈ {WEB, LIFF, EMBED}
+ * (สวิตช์ตรวจต่อด้วย onlineGate เมื่อรู้อีเวนต์ — อ่านก่อนเปิดธุรกรรม) · อื่น ⇒ ผลเดิมของ staffOnly
+ */
+function sellerGate(c: C, op: "hold" | "confirm"): Fail | null {
+  if (c.actor.kind !== "PUBLIC") return staffOnly(c);
+  if ((op === "hold" || op === "confirm") && PUBLIC_SELL_CHANNELS.includes(c.channel)) return null;
+  return fail("FORBIDDEN", { reason: "PUBLIC_NOT_ENABLED" });
+}
+/** สวิตช์ ticket.sell.onlineEnabled ของ (หน่วย, อีเวนต์) — ไม่ใช่ true ⇒ FORBIDDEN PUBLIC_NOT_ENABLED · STAFF ไม่อ่าน */
+async function onlineGate(c: C, eventId: string | undefined): Promise<Fail | null> {
+  if (!isPublic(c)) return null;
+  const r = await resolveSettings({ tenantId: c.g.tenantId }, [ONLINE_KEY], { unitId: c.g.unitId, ...(eventId ? { productId: eventId } : {}) });
+  return r[ONLINE_KEY]?.value === true ? null : fail("FORBIDDEN", { reason: "PUBLIC_NOT_ENABLED" });
+}
 const db = (g: Gate) => tenantDb(g);
 const raw = (g: Gate) => db(g) as unknown as Tx;
 const TX_OPTS = { maxWait: 20_000, timeout: 60_000 } as const;
@@ -332,18 +366,21 @@ async function buildQuote(c: C, rawReq: unknown): Promise<Built | Fail> {
 
 // ═══════════════════════ hold ═══════════════════════
 const HOLD_REQ = z.object({ quote: z.unknown(), quoteId: z.string().min(1).max(200), idempotencyKey: z.string(), basketId: z.string().optional(), holdMinutes: z.number().optional() }).strict();
-const storedKey = (c: C, key: string) => `st:${(c.actor as { userId: string }).userId}:${key}`;
-const capKeyHash = (c: C) => createHash("sha256").update(`ticket-holdcap:st:${(c.actor as { userId: string }).userId}`).digest("hex");
-type HoldRowLite = { id: string; requestHash: string; basketId: string | null; expiresAt: Date; status: string; sessionId: string; orderId: string | null; lines: unknown; channel: string };
+// K1.3 a1 (B3) ▸ PUBLIC: คีย์/เพดานผูก clientKey ของเครื่อง · STAFF เดิมทุกไบต์ ◂
+const storedKey = (c: C, key: string) =>
+  c.actor.kind === "PUBLIC" ? `pu:${sha256(c.actor.clientKey)}:${key}` : `st:${(c.actor as { userId: string }).userId}:${key}`;
+const capKeyHash = (c: C) =>
+  c.actor.kind === "PUBLIC" ? publicCapKeyHash(c.actor.clientKey) : createHash("sha256").update(`ticket-holdcap:st:${(c.actor as { userId: string }).userId}`).digest("hex");
+type HoldRowLite = { id: string; requestHash: string; basketId: string | null; expiresAt: Date; status: string; sessionId: string; orderId: string | null; lines: unknown; channel: string; capKeyHash: string };
 async function holdByKey(g: Gate, key: string): Promise<HoldRowLite | null> {
   const rows = await raw(g).$queryRaw<HoldRowLite[]>`
-    SELECT "id", "requestHash", "basketId", "expiresAt", "status", "sessionId", "orderId", "lines", "channel" FROM "TicketHold"
+    SELECT "id", "requestHash", "basketId", "expiresAt", "status", "sessionId", "orderId", "lines", "channel", "capKeyHash" FROM "TicketHold"
      WHERE "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId} AND "idempotencyKey" = ${key}`;
   return rows[0] ?? null;
 }
 async function holdById(g: Gate, id: string): Promise<HoldRowLite | null> {
   const rows = await raw(g).$queryRaw<HoldRowLite[]>`
-    SELECT "id", "requestHash", "basketId", "expiresAt", "status", "sessionId", "orderId", "lines", "channel" FROM "TicketHold"
+    SELECT "id", "requestHash", "basketId", "expiresAt", "status", "sessionId", "orderId", "lines", "channel", "capKeyHash" FROM "TicketHold"
      WHERE "id" = ${id} AND "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId}`;
   return rows[0] ?? null;
 }
@@ -389,14 +426,66 @@ async function insertHoldTx(tx: Tx, c: C, input: { id: string; sessionId: string
   });
 }
 
+/** อีเวนต์ของบรรทัดแรกในคำขอถือ (ยังไม่ตรวจรูป — ใช้อ่านสวิตช์ชั้น PRODUCT ก่อน buildQuote · บรรทัดเดียวบังคับด้วย ONE_LINE_ONLY) */
+function firstProductIdOf(quote: unknown): string | undefined {
+  const l0 = (quote as { lines?: unknown } | null)?.lines;
+  const id = Array.isArray(l0) ? (l0[0] as { productId?: unknown } | undefined)?.productId : undefined;
+  return typeof id === "string" && id.trim() ? id : undefined;
+}
+
+/**
+ * K1.3 a1 (M4 · m1) ▸ ธุรกรรมถือของ PUBLIC: เพดาน hold ACTIVE ≤ 1 ต่อ (เครื่อง, รอบ) — ถือใหม่ ⇒ ปล่อยของเดิม (RELEASED public.rehold) ในธุรกรรมเดียวกัน
+ *   ลำดับ: 1a → ensureStarRowsTx (ยูเนียนประเภท) → 1b (ยูเนียนประเภท × กลุ่มของเดิม+ใหม่ เรียง id ครั้งเดียว · แบบตัวกวาด q:649–656) → 1b′ (FOR SHARE) →
+ *   อ่าน hold ของเครื่องซ้ำใต้ 1a (สถานะ hold ของรอบเปลี่ยนได้เฉพาะผู้ถือ 1a) → ของเดิมผูกออเดอร์ ⇒ HOLD_LIMIT → ตรวจขายได้ → 2a ปล่อยของเดิม + คืน held → ตัด held ของใหม่ → INSERT
+ *   ไม่ล็อกแถวออเดอร์ · ยูเนียนจากการอ่านก่อนธุรกรรมไม่ครอบของที่พบใต้ 1a (เครื่องเดียวถือพร้อมกัน) ⇒ BUSY (ลองใหม่)
+ */
+async function publicHoldTx(tx: Tx, c: C, pl: PricedLine, pre: { lines: unknown; channel: string }[], ins: { id: string; requestHash: string; key: string; expiresAt: Date }): Promise<void> {
+  const sid = pl.session.id;
+  const group = quotaChannelOf(c.channel);
+  const typeIds = [...new Set([...pl.items.map((i) => i.ticketTypeId), ...pre.flatMap((h) => holdLinesOf(h.lines).map((l) => l.ticketTypeId))])].sort();
+  const groups = [...new Set([group, ...pre.map((h) => groupOfHoldChannel(h.channel))])];
+  const [session] = await lockSessionsTx(tx, c.g, [sid]);
+  if (!session) throw new CapacityAbort("NOT_FOUND", "SESSION");
+  await ensureStarRowsTx(tx, c.g, sid, typeIds);
+  const rows = await lockQuotaRowsTx(tx, c.g, sid, typeIds, groups);
+  const types = await lockTypesTx(tx, c.g, typeIds);
+  const cap = capKeyHash(c);
+  const mine = await tx.$queryRaw<{ id: string; lines: unknown; channel: string; orderId: string | null }[]>`
+    SELECT "id", "lines", "channel", "orderId" FROM "TicketHold"
+     WHERE "tenantId" = ${c.g.tenantId} AND "unitId" = ${c.g.unitId} AND "sessionId" = ${sid} AND "capKeyHash" = ${cap} AND "status" = 'ACTIVE'
+     ORDER BY "id"`;
+  if (mine.some((h) => h.orderId !== null)) throw new CapacityAbort("HOLD_LIMIT", "HOLD");
+  for (const h of mine) {
+    if (!groups.includes(groupOfHoldChannel(h.channel)) || holdLinesOf(h.lines).some((l) => !typeIds.includes(l.ticketTypeId))) throw new CapacityAbort("BUSY", "HOLD");
+  }
+  const locked: LockedSale = { session, rows, types };
+  const st = await eventSaleStateTx(tx, c.g, session.eventId);
+  assertSellable(locked, pl, c.now, eventSellableBySellable(st), st?.saleMode ?? pl.event.saleMode);
+  if (mine.length) {
+    const ids = mine.map((h) => h.id);
+    const rel = await tx.$queryRaw<{ id: string; lines: unknown; channel: string }[]>`
+      UPDATE "TicketHold" SET "status" = 'RELEASED', "releasedReason" = 'public.rehold', "updatedAt" = now()
+       WHERE "id" = ANY(${ids}::text[]) AND "tenantId" = ${c.g.tenantId} AND "unitId" = ${c.g.unitId} AND "status" = 'ACTIVE' AND "orderId" IS NULL
+      RETURNING "id", "lines", "channel"`;
+    if (rel.length !== ids.length) throw new CapacityAbort("BUSY", "HOLD");
+    rel.sort((a, b) => a.id.localeCompare(b.id));
+    for (const r of rel) await applyHoldLinesTx(tx, c.g, sid, rows, holdLinesOf(r.lines), "RELEASE", groupOfHoldChannel(r.channel));
+  }
+  const lr = await applySaleTx(tx, c.g, locked, saleLinesOf(pl), group, "HOLD");
+  await insertHoldTx(tx, c, { id: ins.id, sessionId: sid, basketId: null, lines: lr, requestHash: ins.requestHash, key: ins.key, expiresAt: ins.expiresAt });
+}
+
 async function hold(ctx: unknown, req: HoldRequest): Promise<SellResult<Hold>> {
   const c = parseCtx(ctx);
   if (isFail(c)) return c;
-  const denied = staffOnly(c);
+  const denied = sellerGate(c, "hold"); // K1.3 a1 ▸ แทน staffOnly ◂
   if (denied) return denied;
   const p = HOLD_REQ.safeParse(req);
   if (!p.success || p.data.basketId !== undefined || p.data.holdMinutes !== undefined) return fail("VALIDATION", { fields: ["request"] });
   if (!IDEM_KEY.safeParse(p.data.idempotencyKey).success) return fail("VALIDATION", { fields: ["idempotencyKey"] });
+  // K1.3 a1 ▸ สวิตช์ (หน่วย + อีเวนต์) ก่อนผลซ้ำ/ธุรกรรม · STAFF ไม่อ่าน ◂
+  const off = await onlineGate(c, firstProductIdOf(p.data.quote));
+  if (off) return off;
   const key = storedKey(c, p.data.idempotencyKey);
   const requestHash = hashOf({ quote: p.data.quote, quoteId: p.data.quoteId });
   const prev = await holdByKey(c.g, key);
@@ -406,10 +495,18 @@ async function hold(ctx: unknown, req: HoldRequest): Promise<SellResult<Hold>> {
   if (b.quote.quoteId !== p.data.quoteId) return fail("PRICE_CHANGED", { quote: b.quote });
   if (b.priced.length !== 1) return fail("VALIDATION", { reason: "ONE_LINE_ONLY" });
   const pl = b.priced[0];
+  if (isPublic(c) && pl.items.reduce((s, i) => s + i.qty, 0) > PUBLIC_MAX_QTY) return fail("VALIDATION", { reason: "MAX_QTY" }); // K1.3 a1 (Q8) ◂
   const id = newId("tkh_");
   const expiresAt = addMin(c.now, pl.pol.holdMinutes);
+  // K1.3 a1 ▸ hold ACTIVE ของเครื่องนี้ในรอบเดียวกัน (อ่านไม่ล็อก ก่อนธุรกรรม · ใช้คิดยูเนียนแถวที่ต้องล็อก · ตัดสินจริงใต้ 1a) ◂
+  const pre = isPublic(c)
+    ? await raw(c.g).$queryRaw<{ lines: unknown; channel: string }[]>`
+        SELECT "lines", "channel" FROM "TicketHold"
+         WHERE "tenantId" = ${c.g.tenantId} AND "unitId" = ${c.g.unitId} AND "sessionId" = ${pl.session.id} AND "capKeyHash" = ${capKeyHash(c)} AND "status" = 'ACTIVE'`
+    : [];
   try {
     await inTx(c.g, async (tx) => {
+      if (isPublic(c)) return publicHoldTx(tx, c, pl, pre, { id, requestHash, key, expiresAt });
       // 1a → 1b (กลุ่มของช่องทาง) → 1b′ → อ่านอีเวนต์ซ้ำ → ตัวนับ → 2a INSERT hold (insertHoldTx เก็บช่องทางดิบ)
       const group = quotaChannelOf(c.channel);
       const locked = await lockForSaleTx(tx, c.g, pl.session.id, pl.items.map((i) => i.ticketTypeId), group);
@@ -464,18 +561,52 @@ async function replayConfirm(g: Gate, orderId: string): Promise<SellResult<Booki
   return okv([bookingRefOf(o, "", duesOfSnapshot(o.policySnapshot))]);
 }
 
+/** K1.3 a1 (M2) ▸ PUBLIC: ชื่อว่าง/ไม่มี ⇒ "ผู้ซื้อออนไลน์" ก่อน parse (STAFF ไม่แตะ — ชื่อว่างยัง VALIDATION) ◂ */
+function publicBookerFilled(req: unknown): unknown {
+  if (!req || typeof req !== "object") return req;
+  const r = req as { booker?: unknown };
+  if (!r.booker || typeof r.booker !== "object" || Array.isArray(r.booker)) return req;
+  const b = r.booker as { name?: unknown };
+  const blank = b.name === undefined || b.name === null || (typeof b.name === "string" && b.name.trim() === "");
+  return blank ? { ...r, booker: { ...b, name: PUBLIC_DEFAULT_NAME } } : req;
+}
+/** K1.3 a1 (Q5) ▸ PUBLIC: เบอร์บังคับ (เลข 9–15 ตัว) · ไม่รับ partyId/lineUserId · อีเมลไม่เก็บ ⇒ คืนเบอร์ตัวเลขล้วน หรือ Fail ◂ */
+function publicPhoneOf(booker: z.infer<typeof BOOKER>): string | Fail {
+  if (booker.partyId !== undefined) return fail("VALIDATION", { fields: ["booker.partyId"] });
+  if (booker.lineUserId !== undefined) return fail("VALIDATION", { fields: ["booker.lineUserId"] });
+  const rawPhone = (booker.phone ?? "").trim();
+  const digits = rawPhone.replace(/\D/g, "");
+  if (!/^[0-9+\-\s().]*$/.test(rawPhone) || digits.length < 9 || digits.length > 15) return fail("VALIDATION", { fields: ["booker.phone"] });
+  return digits;
+}
+
 async function confirm(ctx: unknown, req: ConfirmRequest): Promise<SellResult<BookingRef[]>> {
   const c = parseCtx(ctx);
   if (isFail(c)) return c;
-  const denied = staffOnly(c);
+  const denied = sellerGate(c, "confirm"); // K1.3 a1 ▸ แทน staffOnly ◂
   if (denied) return denied;
-  const p = CONFIRM_REQ.safeParse(req);
+  const p = CONFIRM_REQ.safeParse(isPublic(c) ? publicBookerFilled(req) : req);
   if (!p.success) return fail("VALIDATION", { fields: [...new Set(p.error.issues.map((i) => i.path.join(".") || "(root)"))].slice(0, 10) });
   if (p.data.pay.method !== "PAY_NOW") return fail("VALIDATION", { reason: "PAY_NOW_ONLY" }); // มติ 2.12
   if (!IDEM_KEY.safeParse(p.data.idempotencyKey).success) return fail("VALIDATION", { fields: ["idempotencyKey"] });
+  let publicPhone: string | null = null;
+  if (isPublic(c)) {
+    const ph = publicPhoneOf(p.data.booker);
+    if (isFail(ph)) return ph;
+    publicPhone = ph;
+  }
   if (!(await unitIsTicket(c.g))) return fail("HOLD_NOT_FOUND");
   const h = await holdById(c.g, p.data.holdIds[0]);
   if (!h) return fail("HOLD_NOT_FOUND");
+  if (isPublic(c)) {
+    // K1.3 a1 (M1) ▸ เจ้าของ hold (capKey ของเครื่อง) + กลุ่มช่องทางตรง ก่อนผลซ้ำ — ไม่ตรง ⇒ HOLD_NOT_FOUND (ไม่บอกว่ามีอยู่) ◂
+    if (h.capKeyHash !== capKeyHash(c) || groupOfHoldChannel(h.channel) !== quotaChannelOf(c.channel)) return fail("HOLD_NOT_FOUND");
+    const [hs] = await raw(c.g).$queryRaw<{ eventId: string }[]>`
+      SELECT "eventId" FROM "TicketSession" WHERE "id" = ${h.sessionId} AND "tenantId" = ${c.g.tenantId} AND "unitId" = ${c.g.unitId}`;
+    if (!hs) return fail("HOLD_NOT_FOUND");
+    const off = await onlineGate(c, hs.eventId);
+    if (off) return off;
+  }
   if (h.orderId) return replayConfirm(c.g, h.orderId);
   if (h.status !== "ACTIVE" || h.expiresAt.getTime() <= c.now.getTime()) return fail("HOLD_EXPIRED");
   const [session] = await raw(c.g).$queryRaw<{ eventId: string }[]>`
@@ -535,7 +666,7 @@ async function confirm(ctx: unknown, req: ConfirmRequest): Promise<SellResult<Bo
           publicToken: null,
           publicTokenHash: createHash("sha256").update(token).digest("hex"),
           buyerName: booker.name.trim(),
-          buyerPhone: booker.phone?.trim() || null,
+          buyerPhone: publicPhone ?? (booker.phone?.trim() || null),
           status: "PENDING",
           totalSatang: total,
           channel: orderChannelOf(c.channel),
@@ -561,7 +692,7 @@ async function confirm(ctx: unknown, req: ConfirmRequest): Promise<SellResult<Bo
     }
     throw e;
   }
-  await linkPartyAfterCommit(c.g, orderId, booker.name, booker.phone);
+  if (!isPublic(c)) await linkPartyAfterCommit(c.g, orderId, booker.name, booker.phone); // K1.3 a1 (m3) ▸ PUBLIC ผูก Party หลัง PAID (service.markPaid) ◂
   return okv([{ productKind: "TICKET", bookingId: orderId, code, status: "PENDING", publicToken: token, dues }]);
 }
 
