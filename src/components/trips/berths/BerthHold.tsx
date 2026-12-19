@@ -7,7 +7,7 @@ import { useLocale, useTranslations } from "next-intl";
 import { confirmBerthHoldsAction, extendBerthHoldAction, prepareConfirmAction, releaseBerthHoldAction } from "@/app/app/u/[unitSlug]/trips/departures/[departureId]/berths/actions";
 import { BTN, BTN_PRIMARY, Dialog, Field, INPUT } from "../ProductsScreenParts";
 import type { BerthMapC, Fail, HoldC, PrepareResult } from "./berth-types";
-import { errText, guarded, leftText, money, nameOf, newKey, useAt, useNowMs } from "./berth-ui";
+import { bookedNotice, errText, guarded, leftText, money, nameOf, newKey, useAt, useNowMs } from "./berth-ui";
 import { SplitPanel } from "./BerthBook";
 import type { Notice } from "./BerthMapScreen";
 
@@ -239,6 +239,8 @@ function ConfirmDialog({ unitSlug, map, hold, codes, onClose, onNotice, reload }
     );
     setBusy(false);
     if (g.kind === "unknown") {
+      // m1: ป้ายระดับหน้า (คงอยู่จนผู้ใช้ปิด) ก่อนโหลดผังใหม่ — กล่องนี้ถูกถอดเมื่อ hold กลายเป็นการจอง
+      onNotice({ tone: "unknown", text: t("lvb.berth.unknown") });
       setErr(t("lvb.berth.unknown"));
       await reload();
       return;
@@ -250,21 +252,20 @@ function ConfirmDialog({ unitSlug, map, hold, codes, onClose, onNotice, reload }
         setErr(t("lvb.berth.price.nothingBooked"));
         return;
       }
-      const nq = r.details?.quote as { quoteId?: string; payableMinor?: number | null } | undefined;
-      if (r.code === "PRICE_CHANGED" && nq?.quoteId && typeof nq.payableMinor === "number") {
-        const prev = Array.isArray(r.details?.previous) ? (r.details?.previous as { payableMinor: number }[]).reduce((n, p) => n + p.payableMinor, 0) : prep.previousMinor;
-        setPrep({ ...prep, quoteId: nq.quoteId, payableMinor: nq.payableMinor, previousMinor: prev });
-        setErr(null);
+      if (r.code === "PRICE_CHANGED") {
+        // ใบใหม่ทั้งใบ (ยอด · แผงผลกระทบ · ต้องรับทราบไหม) จากการเตรียมยืนยันอีกครั้ง · ล้างติ๊กรับทราบของใบเก่า (m4) · ยอดเดิม = ยอดตอนถือ
+        setAck(false);
+        await prepare(extraPax);
         return;
       }
       setErr(errText(t, locale, r));
       if (r.code === "HOLD_EXPIRED" || r.code === "HOLD_NOT_FOUND") await reload();
       return;
     }
-    const b = r.bookings;
-    onNotice({ tone: "ok", text: t("lvb.berth.book.booked", { codes: b.map((x) => x.code).join(" ") || codes }), ...(b[0] ? { link: { href: `/app/u/${unitSlug}/trips/bookings?b=${encodeURIComponent(b[0].bookingId)}`, label: t("lvb.berth.book.openBooking") } } : {}) });
+    const units = Object.values(map.holds).filter((h) => h.holdId === hold.holdId || (hold.basketId && h.basketId === hold.basketId)).flatMap((h) => h.unitIds);
     onClose();
-    await reload();
+    const next = await reload();
+    onNotice(bookedNotice(t, at, unitSlug, map.can.viewBookings, next, r.bookings, codes, units));
   };
 
   return (

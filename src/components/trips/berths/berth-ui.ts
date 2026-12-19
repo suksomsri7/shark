@@ -4,7 +4,8 @@
 import { useEffect, useState } from "react";
 import { useTranslations } from "next-intl";
 import { useDepDates } from "../DepartureParts";
-import type { Fail, L10n, LocalAt } from "./berth-types";
+import type { BerthMapC, Fail, L10n, LocalAt } from "./berth-types";
+import type { Notice } from "./BerthMapScreen";
 
 type T = ReturnType<typeof useTranslations>;
 const SYM: Record<string, string> = { THB: "฿", USD: "US$", EUR: "€" };
@@ -90,4 +91,18 @@ export function bedClass(status: string, extra: boolean): string {
   if (status === "HELD") return `${base} border border-dashed border-[color:var(--color-ink)] text-[color:var(--color-ink)]`;
   if (status === "BLOCKED") return `${base} border border-[color:var(--color-line)] text-[color:var(--color-muted)] line-through`;
   return `${base} border ${extra ? "border-dotted" : ""} border-[color:var(--color-ink-soft)] text-[color:var(--color-ink)]`;
+}
+
+/**
+ * M2: ข้อความหลังจอง/ยืนยันสำเร็จ — การจองที่ยังไม่จ่าย (สถานะ HOLD/PENDING · ผลจริงของ PAY_NOW หน้าร้าน) ⇒ "จองแล้ว · รอชำระถึง hh:mm — รับเงินที่หน้าการจอง"
+ * เวลาถือ = hold บนผังที่โหลดใหม่ที่ครอบเตียงของรายการ · ลิงก์ไปหน้าการจองเฉพาะผู้มีสิทธิ์ดูการจอง
+ */
+export function bookedNotice(t: T, at: ReturnType<typeof useAt>, unitSlug: string, canView: boolean, next: BerthMapC | null, bookings: { bookingId: string; code: string; status: string }[], fallbackCodes: string, unitIds: readonly string[]): Notice {
+  const codes = bookings.map((x) => x.code).filter(Boolean).join(" ") || fallbackCodes;
+  const awaiting = bookings.some((b) => b.status === "HOLD" || b.status === "PENDING");
+  const mine = new Set(unitIds);
+  const h = next ? Object.values(next.holds).find((x) => x.unitIds.some((u) => mine.has(u))) : undefined;
+  const text = !awaiting ? t("lvb.berth.book.booked", { codes }) : h && next ? t("lvb.berth.book.bookedAwait", { codes, time: at.near(h.expires, next.now.ymd) }) : t("lvb.berth.book.bookedAwaitNoTime", { codes });
+  const first = bookings[0];
+  return { tone: "ok", text, ...(canView && first ? { link: { href: `/app/u/${unitSlug}/trips/bookings?b=${encodeURIComponent(first.bookingId)}`, label: t("lvb.berth.book.openBooking") } } : {}) };
 }

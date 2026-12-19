@@ -7,7 +7,7 @@ import { useLocale, useTranslations } from "next-intl";
 import { bookCabinsNowAction, holdCabinsAction, quoteCabinsAction } from "@/app/app/u/[unitSlug]/trips/departures/[departureId]/berths/actions";
 import { BTN, BTN_PRIMARY, Dialog, Field, INPUT } from "../ProductsScreenParts";
 import type { BerthMapC, CabinC, CabinPick, Fail, QuoteC } from "./berth-types";
-import { errText, guarded, money, nameOf, newKey, useAt } from "./berth-ui";
+import { bookedNotice, errText, guarded, money, nameOf, newKey, useAt } from "./berth-ui";
 import type { Notice } from "./BerthMapScreen";
 
 export type PickState = Record<string, { pax: Record<string, number>; extra: boolean; extraPax: string }>;
@@ -48,6 +48,10 @@ export default function BookBox({
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [bookOpen, setBookOpen] = useState(false);
+  // M1: ราคาเปลี่ยนตอนถือ/จองเลย ⇒ ขอราคาใหม่ (ตัวนับเข้า deps) + จำยอดเดิมไว้แสดง เดิม → ใหม่
+  const [requoteN, setRequoteN] = useState(0);
+  const [changedFrom, setChangedFrom] = useState<number | null>(null);
+  const [booker, setBooker] = useState({ name: "", phone: "" });
   const keyRef = useRef<{ sig: string; key: string } | null>(null);
   const counting = map.paxTypes.filter((p) => p.countsCapacity);
 
@@ -85,11 +89,28 @@ export default function BookBox({
       else setQs({ s: "err", f: g.r });
     }, 350);
     return () => clearTimeout(id);
-  }, [sig, allValid, unitSlug, map.header.departureId]);
+  }, [sig, allValid, unitSlug, map.header.departureId, requoteN]);
   useEffect(() => {
     const z = setTimeout(() => setAck(false), 0);
     return () => clearTimeout(z);
+  }, [sig, requoteN]);
+  useEffect(() => {
+    const z = setTimeout(() => setChangedFrom(null), 0);
+    return () => clearTimeout(z);
   }, [sig]);
+  /** ผลผิดที่ต้องขอราคาใหม่ (ราคาเปลี่ยน/ประเภทห้องเปลี่ยน/ใบหมดอายุ) — คืน true เมื่อจัดการแล้ว */
+  const onPriceFail = async (f: Fail, oldTotal: number | null): Promise<boolean> => {
+    if (f.code !== "PRICE_CHANGED") return false;
+    if (f.reason === "CABIN_CHANGED") {
+      setErr(t("lvb.berth.book.cabinChanged"));
+      await reload();
+    } else {
+      setErr(null);
+      setChangedFrom(oldTotal);
+    }
+    setRequoteN((n) => n + 1);
+    return true;
+  };
 
   const q = qs.s === "ok" ? qs.q : null;
   const canHold = !!q && !busy && (!q.needsAck || ack);
@@ -116,9 +137,9 @@ export default function BookBox({
     const r = g.r;
     if (!r.ok) {
       keyRef.current = null;
+      if (await onPriceFail(r, q.payableMinor)) return;
       setErr(errText(t, locale, r));
       if (r.code === "BERTH_TAKEN" || r.code === "HOLD_NOT_FOUND" || r.code === "SOLD_OUT") await reload();
-      if (r.code === "PRICE_CHANGED") setQs({ s: "idle" });
       return;
     }
     keyRef.current = null;
@@ -257,6 +278,11 @@ export default function BookBox({
             {t("lvb.berth.unknown")}
           </p>
         ) : null}
+        {q && changedFrom !== null && changedFrom !== q.payableMinor ? (
+          <p data-testid="berth-book-price-changed" data-old={changedFrom} data-new={q.payableMinor} role="status" className="rounded-lg border border-[color:var(--color-ink)] px-3 py-2 text-sm text-[color:var(--color-ink)] [overflow-wrap:anywhere]">
+            {t("lvb.berth.book.priceChanged", { old: money(changedFrom, q.currency), new: money(q.payableMinor, q.currency) })}
+          </p>
+        ) : null}
         {q ? (
           <>
             <div className="flex min-w-0 items-baseline justify-between gap-2">
@@ -300,8 +326,15 @@ export default function BookBox({
           body={body}
           q={q}
           ack={ack}
+          booker={booker}
+          setBooker={setBooker}
+          unitIds={ids.flatMap((id) => (cabins.get(id)?.berths ?? []).filter((b) => b.bedKind !== "EXTRA" || body.some((x) => x.extraUnitIds.includes(b.unitId))).map((b) => b.unitId))}
           codes={ids.map((id) => cabins.get(id)?.code ?? "").join(" ")}
           onClose={() => setBookOpen(false)}
+          onPriceFail={async (f) => {
+            setBookOpen(false);
+            return onPriceFail(f, q.payableMinor);
+          }}
           onNotice={onNotice}
           reload={reload}
           onDone={() => {
@@ -352,11 +385,43 @@ export function SplitPanel({ q, ack, setAck, currency }: { q: { split: QuoteC["s
   );
 }
 
-function BookNowDialog({ unitSlug, map, body, q, ack, codes, onClose, onNotice, reload, onDone }: { unitSlug: string; map: BerthMapC; body: CabinPick[]; q: QuoteC; ack: boolean; codes: string; onClose: () => void; onNotice: (n: Notice) => void; reload: () => Promise<BerthMapC | null>; onDone: () => void }) {
+function BookNowDialog({
+  unitSlug,
+  map,
+  body,
+  q,
+  ack,
+  booker,
+  setBooker,
+  unitIds,
+  codes,
+  onClose,
+  onPriceFail,
+  onNotice,
+  reload,
+  onDone,
+}: {
+  unitSlug: string;
+  map: BerthMapC;
+  body: CabinPick[];
+  q: QuoteC;
+  ack: boolean;
+  booker: { name: string; phone: string };
+  setBooker: (b: { name: string; phone: string }) => void;
+  unitIds: string[];
+  codes: string;
+  onClose: () => void;
+  onPriceFail: (f: Fail) => Promise<boolean>;
+  onNotice: (n: Notice) => void;
+  reload: () => Promise<BerthMapC | null>;
+  onDone: () => void;
+}) {
   const t = useTranslations("trips");
   const locale = useLocale();
-  const [name, setName] = useState("");
-  const [phone, setPhone] = useState("");
+  const at = useAt();
+  const { name, phone } = booker;
+  const setName = (v: string) => setBooker({ name: v, phone });
+  const setPhone = (v: string) => setBooker({ name, phone: v });
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const keyRef = useRef<{ sig: string; key: string } | null>(null);
@@ -374,18 +439,21 @@ function BookNowDialog({ unitSlug, map, body, q, ack, codes, onClose, onNotice, 
     const g = await guarded(() => bookCabinsNowAction(unitSlug, { departureId: map.header.departureId, picks: body, quoteId: q.quoteId, quoteExpiresAt: q.expiresAt, booker: { name, phone }, ...(q.needsAck && ack ? { acceptSplit: true } : {}), idempotencyKey: key }));
     setBusy(false);
     if (g.kind === "unknown") {
+      // m1: ป้ายระดับหน้า (คงอยู่จนผู้ใช้ปิด) ก่อนโหลดผังใหม่ — กล่องนี้อาจถูกปิดเมื่อผังเปลี่ยน
+      onNotice({ tone: "unknown", text: t("lvb.berth.unknown") });
       setErr(t("lvb.berth.unknown"));
       await reload();
       return;
     }
     if (!g.r.ok) {
+      if (await onPriceFail(g.r)) return;
       setErr(errText(t, locale, g.r));
       if (g.r.code === "BERTH_TAKEN") await reload();
       return;
     }
     const b = g.r.bookings;
-    onNotice({ tone: "ok", text: t("lvb.berth.book.booked", { codes: b.map((x) => x.code).join(" ") || codes }), ...(b[0] ? { link: { href: `/app/u/${unitSlug}/trips/bookings?b=${encodeURIComponent(b[0].bookingId)}`, label: t("lvb.berth.book.openBooking") } } : {}) });
-    await reload();
+    const next = await reload();
+    onNotice(bookedNotice(t, at, unitSlug, map.can.viewBookings, next, b, codes, unitIds));
     onDone();
   };
   return (
@@ -393,8 +461,11 @@ function BookNowDialog({ unitSlug, map, body, q, ack, codes, onClose, onNotice, 
       <div data-testid="berth-booknow-dialog" className="flex min-w-0 flex-col gap-3">
         <div className="flex justify-between text-sm">
           <span>{t("lvb.berth.confirm.now")}</span>
-          <b>{money(q.payableMinor, q.currency)}</b>
+          <b data-testid="berth-booknow-total" data-minor={q.payableMinor}>{money(q.payableMinor, q.currency)}</b>
         </div>
+        <p data-testid="berth-booknow-note" className="rounded-lg bg-[color:var(--color-surface-2)] px-3 py-2 text-xs text-[color:var(--color-ink-soft)]">
+          {t("lvb.berth.book.bookNowNote", { m: map.holdDurations.holdMinutes ?? "—" })}
+        </p>
         <Field label={t("lvb.berth.confirm.booker")}>
           <input data-testid="berth-booker-name" className={INPUT} value={name} onChange={(e) => setName(e.target.value)} maxLength={200} />
         </Field>

@@ -462,7 +462,7 @@ function confirmLinesOf(map: BerthMapC, unitId: string, holdId: string, extraPax
 async function otherDepartureHolds(s: Awaited<ReturnType<typeof session>>, basketId: string, departureId: string): Promise<number> {
   const rows = await tenantDb({ tenantId: s.auth.active.tenantId, unitId: s.unit.id }).$queryRaw<{ n: number }[]>`
     SELECT count(*)::int AS "n" FROM "TripHold"
-    WHERE "tenantId" = ${s.auth.active.tenantId} AND "basketId" = ${basketId} AND "status" = 'ACTIVE' AND "departureId" <> ${departureId}`;
+    WHERE "tenantId" = ${s.auth.active.tenantId} AND "unitId" = ${s.unit.id} AND "basketId" = ${basketId} AND "status" = 'ACTIVE' AND "departureId" <> ${departureId}`;
   return Number(rows[0]?.n ?? 0);
 }
 function extraPaxOf(v: unknown): Record<string, string> | null {

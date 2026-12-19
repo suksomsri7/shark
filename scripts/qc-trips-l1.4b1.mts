@@ -215,6 +215,13 @@ try {
     for (const re of [/ALLOTTED|quota|โควตา/i, /agentName|agency/i, /berthSex|confirmShare/, /passengerName|guestName/, /\bshark\b/i]) ok(!re.test(all), `พบ ${re.source}`);
   });
 
+  await st("N-7", "m3 คำสั่งอ่านที่ถือของตะกร้า (รอบอื่น) ของหน้ากรองทั้งร้านและหน่วยจาก session · M1 กล่องจองมีทางขอราคาใหม่หลัง PRICE_CHANGED (ตัวนับเข้า deps) · M2 ข้อความหลังจองแยกรอชำระ", () => {
+    const a = stripComments(read(`${PAGE_DIR}/actions.ts`));
+    ok(/FROM "TripHold"\s+WHERE "tenantId" = \$\{s\.auth\.active\.tenantId\} AND "unitId" = \$\{s\.unit\.id\} AND "basketId"/.test(a), "เงื่อนไข tenantId + unitId");
+    const bb = stripComments(read(`${COMP_DIR}/BerthBook.tsx`)); ok(/\[sig, allValid, unitSlug, map\.header\.departureId, requoteN\]/.test(bb) && /setRequoteN\(/.test(bb), "ขอราคาใหม่หลังราคาเปลี่ยน");
+    const all = CLIENT_FILES.map((f) => stripComments(read(f))).join("\n"); ok(!/t\("lvb\.berth\.book\.booked"/.test(all.replace(/export function bookedNotice[\s\S]*?\n\}/, "")), "ข้อความจองแล้วต้องผ่าน bookedNotice");
+  });
+
   // ═══════════════ F ฟิกซ์เจอร์ ═══════════════
   console.log("\n── F: ฟิกซ์เจอร์ (ร้าน · เรือ · ผัง · รอบเตียง · hold/ขาย ผ่านบริการ) ──");
   const TR = R(await import("@/lib/modules/trips"));
@@ -555,6 +562,46 @@ try {
         await p.click(cabSel("D2")); await p.waitForSelector(tid("berth-holdpanel"));
         ok((await txt(p, tid("berth-hold-booking"))).includes(String(bk.code)), "เลขจองบนแผง"); eq(await count(p, tid("berth-confirm-open")), 0, "ไม่มีปุ่มยืนยันซ้ำ"); eq(await count(p, tid("berth-release")), 0, "ไม่มีปุ่มปล่อย (ผูกการจอง)");
       } else { eq(stc, "SOLD", "การ์ด D2"); ok((await txt(p, cabSel("D2"))).includes(String(bk.code)), "เลขจองบนการ์ด"); }
+      eq((p.__logs as string[]).length, 0, "pageerror");
+    } finally { await close(p); }
+  });
+
+  await st("B-10", "M1 ราคาเปลี่ยนระหว่างเปิดกล่องจอง (แก้ราคาเคบิน D ในฐาน): กด \"ถือห้อง\" ⇒ ไม่ได้ถือ · แสดงยอดเดิม → ใหม่ (= quoteTrips) · ปุ่มกดได้ด้วยใบใหม่ · กดอีกครั้ง ⇒ ถือ D3 สำเร็จ", async () => {
+    const w = need(); const p = await page(w);
+    const pr = String(R((await q(`SELECT id FROM "TripPrice" WHERE "productId" = $1 AND "cabinTypeId" = $2 AND "paxTypeId" IS NULL`, [w.prod.id, w.types.D]))[0]).id ?? "");
+    ok(pr, "ไม่มีแถวราคาเคบิน D");
+    try {
+      await go(p, w); await p.click(cabSel("D3")); await p.waitForSelector(`${tid("berth-quote")}[data-state="ok"]`);
+      const old = Number(await attr(p, tid("berth-quote-total"), "data-minor"));
+      await pool.query(`UPDATE "TripPrice" SET "amountMinor" = "amountMinor" + 240000 WHERE id = $1`, [pr]);
+      const n0 = (await activeHolds(w)).length;
+      await p.click(tid("berth-hold-btn"));
+      await p.waitForSelector(tid("berth-book-price-changed"));
+      eq((await activeHolds(w)).length, n0, "ราคาเปลี่ยนแล้วต้องยังไม่ถือ");
+      const nv = R(R(await (TR.quoteTrips as AnyFn)(SC(w), { lines: [line(w, ["D3"])] }, {})).value); const want = Number(R(R(nv.totals).payable).satang);
+      eq([Number(await attr(p, tid("berth-book-price-changed"), "data-old")), Number(await attr(p, tid("berth-book-price-changed"), "data-new"))], [old, want], "ยอดเดิม → ใหม่");
+      ok(want !== old, "ราคาต้องเปลี่ยนจริง");
+      eq(Number(await attr(p, tid("berth-quote-total"), "data-minor")), want, "ยอดรวมใหม่");
+      await until(() => p.$eval(tid("berth-hold-btn"), (e: Any) => e.disabled) as Promise<boolean>, (v) => v === false, "ปุ่มถือกดได้อีกครั้ง");
+      await p.click(tid("berth-hold-btn"));
+      await until(() => activeHolds(w), (v) => v.length === n0 + 1, "ถือด้วยใบใหม่สำเร็จ");
+      eq((await unitsOfCab(w, "D3")).filter((u) => u.kind !== "EXTRA").map((u) => u.status), ["HELD", "HELD"], "D3 ถือ");
+      eq((p.__logs as string[]).length, 0, "pageerror");
+    } finally { await pool.query(`UPDATE "TripPrice" SET "amountMinor" = "amountMinor" - 240000 WHERE id = $1`, [pr]).catch(() => undefined); await close(p); }
+  });
+
+  await st("B-11", "M2 จองและรับเงินเลย (F1): กล่องบอกว่าได้การจองสถานะ \"รอชำระ\" ไปรับเงินที่หน้าการจอง · หลังสำเร็จข้อความ \"จองแล้ว … รอชำระถึง hh:mm\" + ลิงก์การจอง (เจ้าของ) · ฐาน: การจองของ F1 สถานะ HOLD", async () => {
+    const w = need(); const p = await page(w);
+    try {
+      await go(p, w); await p.click(cabSel("F1")); await p.waitForSelector(`${tid("berth-quote")}[data-state="ok"]`);
+      await p.click(tid("berth-booknow-btn")); await p.waitForSelector(tid("berth-booknow-dialog"));
+      ok((await txt(p, tid("berth-booknow-note"))).includes("รอชำระ"), "คำอธิบายในกล่องจองเลย");
+      await p.type(tid("berth-booker-name"), "คุณทดสอบ จองเลย"); await p.click(tid("berth-booknow-go"));
+      const toast = await until(async () => ((await count(p, tid("berth-toast"))) ? txt(p, tid("berth-toast")) : ""), (v) => v.length > 0, "ข้อความสำเร็จ", 40_000);
+      ok(/จองแล้ว .* รอชำระถึง \d{2}:\d{2}/.test(toast), `ข้อความ: ${toast}`);
+      ok((await count(p, `${tid("berth-toast")} a[href*="/trips/bookings?b="]`)) === 1, "ลิงก์การจอง");
+      const st2 = await q(`SELECT DISTINCT b.status FROM "TripUnit" u JOIN "TripHold" h ON h.id = u."holdId" JOIN "TripBooking" b ON b.id = h."bookingId" WHERE u."departureId" = $1 AND u."cabinId" = $2`, [w.dep, w.cab.F1]);
+      eq(st2.map((r) => r.status), ["HOLD"], "สถานะการจอง F1");
       eq((p.__logs as string[]).length, 0, "pageerror");
     } finally { await close(p); }
   });
