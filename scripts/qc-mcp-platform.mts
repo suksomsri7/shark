@@ -202,10 +202,14 @@ try {
   chk("T4", "annotations: อ่าน (list_systems) = readOnly+idempotent · เขียน (kb_create_article) = !readOnly !destructive !idempotent + คำอธิบายบอกว่าเป็นข้อเสนอ · อันตราย = kind อยู่ใน DESTRUCTIVE_KINDS", tRead?.annotations?.readOnlyHint === true && tRead?.annotations?.idempotentHint === true && tRead?.annotations?.destructiveHint === false && tWrite?.annotations?.readOnlyHint === false && tWrite?.annotations?.destructiveHint === false && tWrite?.annotations?.idempotentHint === false && /proposal/i.test(tWrite?.description ?? "") && !!tDest && !!destKind && kt.DESTRUCTIVE_KINDS.has(destKind), "ตามทะเบียน", JSON.stringify({ r: tRead?.annotations, w: tWrite?.annotations, d: tDest?.name, destKind }));
   const accList = await list(scopedKeys.account);
   const aops: Any = await import("@/lib/ai/account-ops" as string);
-  const accDanger = (aops.accountToolInfos() as Any[]).filter((i) => i.danger).map((i) => i.name);
+  // รอบแก้ท้าย ▸ "อันตราย" ของบัญชี = op kind danger **หรือ** งานที่ย้อนกลับไม่ได้ตามรั้วบัญชี (irreversibleCategoryOf — การ์ดยืนยันสองชั้น เช่น ออกเลขที่เอกสาร)
+  const fenceMod: Any = await import("@/lib/ai/account-fence" as string);
+  const accReg: Any = await import("@/lib/modules/account/api/registry" as string);
+  const irreversibleTool = (i: Any) => { const op = (accReg.ACCOUNT_OPS as Any[]).find((o) => o.id === i.opId); return !!op && i.write && fenceMod.irreversibleCategoryOf(op) !== null; };
+  const accDanger = (aops.accountToolInfos() as Any[]).filter((i) => i.danger || irreversibleTool(i)).map((i) => i.name);
   const accRead = (aops.accountToolInfos() as Any[]).filter((i) => !i.write && !i.batch).map((i) => i.name);
   const t5bad = [...accList.filter((t) => accDanger.includes(t.name) && !(t.annotations.destructiveHint && !t.annotations.readOnlyHint)), ...accList.filter((t) => accRead.includes(t.name) && !t.annotations.readOnlyHint), ...accList.filter((t) => !accDanger.includes(t.name) && t.annotations.destructiveHint)].map((t) => `${t.name}:${JSON.stringify(t.annotations)}`);
-  chk("T5", "คีย์บัญชี: เครื่องมือ danger ของทะเบียน = destructiveHint (และไม่มีตัวอื่น) · เครื่องมืออ่าน = readOnlyHint", accList.length > 0 && accList.filter((t) => accDanger.includes(t.name)).length > 0 && t5bad.length === 0, "ตามทะเบียน", `${accList.length} ${t5bad.slice(0, 6).join(" ")}`);
+  chk("T5", "คีย์บัญชี: เครื่องมือ danger ของทะเบียน + งานที่ย้อนกลับไม่ได้ (เช่น account_issue_document) = destructiveHint (และไม่มีตัวอื่น) · เครื่องมืออ่าน = readOnlyHint", accList.length > 0 && accList.filter((t) => accDanger.includes(t.name)).length > 0 && t5bad.length === 0, "ตามทะเบียน", `${accList.length} ${t5bad.slice(0, 6).join(" ")}`);
   chk("T6", "เครื่องมือแจ้งทีม 3 ตัวอยู่ในรายการ (leka_report_problem · leka_request_feature · leka_case_status)", ["leka_report_problem", "leka_request_feature", "leka_case_status"].every((n) => names.includes(n)), "มี", names.filter((n: string) => n.startsWith("leka_")).join(","));
 
   // ── ขนาดรายการ (รายงาน) ──

@@ -9,6 +9,8 @@
 import { toolRegistry, type AiTool } from "@/lib/ai/tools";
 import { CORE_TOOLS, SKILLS, estimateTokens, expandSkillIds, skillOfTool, skillsForTenant, toolAllowedForApiKey } from "@/lib/ai/skills";
 import { HAND_ACTION_KIND, HAND_TOOL_ACCESS, toolIsWrite, toolVerdict } from "@/lib/ai/tool-access";
+import { irreversibleCategoryOf } from "@/lib/ai/account-fence";
+import { ACCOUNT_OPS } from "@/lib/modules/account/api/registry";
 import { DESTRUCTIVE_KINDS } from "@/lib/ai/kind-tables";
 import { aiApiKeyActor } from "@/lib/ai/actor";
 import type { AccessMap } from "@/lib/ai/secretary/access-rules";
@@ -78,7 +80,7 @@ export function moduleLabelOf(name: string): string | null {
   return moduleOfCache.get(name) ?? null;
 }
 /** ข้อความของ MCP เมื่อคีย์กลางเรียกเครื่องมือของระบบที่มีคีย์ของตัวเอง (C1) */
-export const moduleKeyMessage = (label: string) => `เครื่องมือนี้ต้องใช้คีย์ของระบบ${label} — สร้างที่หน้า API ของระบบนั้น`;
+export const moduleKeyMessage = (label: string) => `เครื่องมือนี้ต้องใช้คีย์ของระบบ${/^[A-Za-z]/.test(label) ? " " : ""}${label} — สร้างที่หน้า API ของระบบนั้น`;
 /** ข้อความของ MCP เมื่อเครื่องมือเป็นของคนในแอปเท่านั้น (ห้องประชุม · ปฏิทินส่วนตัว · งานที่เขียนทันที ฯลฯ) */
 export const IN_APP_ONLY_MESSAGE = "เครื่องมือนี้ใช้ได้เฉพาะคนในแอป เลขา ไม่เปิดให้ผู้ช่วยภายนอก";
 
@@ -88,9 +90,15 @@ export function gatewayVerdict(name: string, k: McpKeyCtx): Verdict {
   if (!registryByName().has(name)) return { ok: false, code: "unknown_tool", message: `ไม่รู้จักเครื่องมือ "${name}"` };
   const general = isGeneralApiKey(k);
   if (posToolNeedsPosKey(name, k)) return { ok: false, code: "pos_scope_required", message: moduleKeyMessage("ขายหน้าร้าน (POS)") };
-  if (!generalToolGate(name, k)) return { ok: false, code: "key_not_general", message: "คีย์นี้ออกให้ใช้กับระบบที่กำหนดไว้ตอนสร้างคีย์เท่านั้น จึงใช้เครื่องมือนี้ไม่ได้ — ใช้คีย์ API กลางของร้าน (สร้างที่ ตั้งค่า › API สำหรับนักพัฒนา)" };
+  if (!generalToolGate(name, k)) {
+    // เครื่องมือของระบบที่มีคีย์ของตัวเอง (เช่น เครื่องมือขายของ POS) ⇒ ชี้ไปคีย์ของระบบนั้น ไม่ใช่ "คีย์กลาง" (คีย์กลางก็เรียกไม่ได้)
+    const owner = moduleLabelOf(name);
+    if (owner) return { ok: false, code: "key_not_general", message: moduleKeyMessage(owner) };
+    return { ok: false, code: "key_not_general", message: "คีย์นี้ออกให้ใช้กับระบบที่กำหนดไว้ตอนสร้างคีย์เท่านั้น จึงใช้เครื่องมือนี้ไม่ได้ — ใช้คีย์ API กลางของร้าน (สร้างที่ ตั้งค่า › API สำหรับนักพัฒนา)" };
+  }
   if (!toolAllowedForApiKey(name, k.scopes, { crmLegacyLead: k.crmLegacyLead })) {
-    const label = general ? moduleLabelOf(name) : null;
+    // คีย์ของระบบหนึ่งเรียกเครื่องมือของอีกระบบ ก็ชี้ไปที่คีย์ของระบบเจ้าของเครื่องมือเหมือนกัน (เดิมบอกแค่ "ไม่มีสิทธิ์")
+    const label = moduleLabelOf(name);
     return { ok: false, code: "scope_missing", message: label ? moduleKeyMessage(label) : "คีย์นี้ไม่มีสิทธิ์ใช้เครื่องมือนี้" };
   }
   const actor = aiApiKeyActor({ tenantId: k.tenantId, keyId: k.keyId, scopes: k.scopes, systemId: k.systemId, scopesMalformed: k.scopesMalformed });
@@ -135,6 +143,12 @@ function regInfo(): Map<string, RegInfo> {
   const m = new Map<string, RegInfo>();
   for (const list of [accountToolInfos(), kanbanToolInfos(), memberToolInfos(), crmApi.crmToolInfos(), posToolInfos()] as { name: string; write: boolean; danger: boolean; batch?: boolean }[][]) {
     for (const t of list) m.set(t.name, { write: t.write, danger: t.danger, ...(t.batch ? { batch: true } : {}) });
+  }
+  // งานบัญชีที่ย้อนกลับไม่ได้ (ออกเลขที่เอกสาร · ปิดงวด …) การ์ดเป็นแบบยืนยันสองชั้น ⇒ ป้าย destructive ด้วย แม้ op ไม่ใช่ kind "danger"
+  for (const t of accountToolInfos() as { name: string; opId?: string }[]) {
+    const op = t.opId ? ACCOUNT_OPS.find((o) => o.id === t.opId) : undefined;
+    const cur = m.get(t.name);
+    if (op && cur && cur.write && !cur.danger && irreversibleCategoryOf(op) !== null) m.set(t.name, { ...cur, danger: true });
   }
   regInfoCache = m;
   return m;
