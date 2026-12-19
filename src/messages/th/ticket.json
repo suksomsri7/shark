@@ -379,7 +379,7 @@
     "needQty": "เลือกจำนวนตั๋วอย่างน้อย 1 ใบ",
     "okPaid": "ออก {n, number} ใบ · {orderNo} · รวม {amount}",
     "okPaidNoMoney": "ออก {n, number} ใบ · {orderNo}",
-    "okPaidSub": "รับเงินแล้ว · พิมพ์ตั๋ว/ส่ง QR ได้จากรายการออเดอร์ด้านล่าง",
+    "okPaidSub": "รับเงินแล้ว · ตั๋วออกแล้ว",
     "okReserved": "จองไว้ {n, number} ใบ · {orderNo} · รวม {amount}",
     "okReservedNoMoney": "จองไว้ {n, number} ใบ · {orderNo}",
     "okReservedSub": "ยังไม่จ่าย · กด \"รับเงินแล้ว\" ในรายการออเดอร์เมื่อลูกค้าจ่าย",

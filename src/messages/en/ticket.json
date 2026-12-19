@@ -379,7 +379,7 @@
     "needQty": "Choose at least one ticket",
     "okPaid": "{n, plural, one {# ticket} other {# tickets}} issued · {orderNo} · total {amount}",
     "okPaidNoMoney": "{n, plural, one {# ticket} other {# tickets}} issued · {orderNo}",
-    "okPaidSub": "Paid · print tickets or send the QR from the order list below",
+    "okPaidSub": "Paid · tickets issued",
     "okReserved": "{n, plural, one {# ticket} other {# tickets}} reserved · {orderNo} · total {amount}",
     "okReservedNoMoney": "{n, plural, one {# ticket} other {# tickets}} reserved · {orderNo}",
     "okReservedSub": "Not paid · press \"Mark paid\" in the order list when the customer pays",
