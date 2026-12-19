@@ -240,7 +240,7 @@ const MAX_SLOTS = 500;
 const DT = z.string().min(10).max(40).refine((v) => Number.isFinite(Date.parse(v)), { message: "วันเวลาไม่ถูกต้อง" });
 const YMD = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const HHMM = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
-const CAP = z.number().int().min(1).max(1_000_000).nullable(); // K1.2h (ข้อพบนักล่า 6) ▸ ต่ำสุด 1 · null = ไม่จำกัด ◂
+const CAP = z.number().int().min(0).max(1_000_000).nullable();
 
 // ═══════════════════════ ช่วงใช้ได้ OPEN_DATED (K1.2 a3-1 · ใบ §8.2.4 · A3-M3) ═══════════════════════
 type Win = { startsAt: Date; endsAt: Date | null };

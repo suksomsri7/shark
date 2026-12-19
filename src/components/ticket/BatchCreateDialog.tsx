@@ -63,8 +63,7 @@ function Dialog({ unitSlug, vm, today, onClose }: { unitSlug: string; vm: EventV
     return base > 0 ? t("batch.capItem", { group: t(`group.${g}`), pct, n: Math.floor((pct * base) / 100) }) : t("batch.capItemNoCap", { group: t(`group.${g}`), pct });
   });
   const tooMany = n > MAX;
-  const capLow = capN !== null && !Number.isNaN(capN) && capN < 1; // K1.2h ▸ ความจุ 0 ไม่รับ ◂
-  const valid = n > 0 && !tooMany && durN !== null && !Number.isNaN(durN) && durN >= 1 && !Number.isNaN(capN) && !capLow;
+  const valid = n > 0 && !tooMany && durN !== null && !Number.isNaN(durN) && durN >= 1 && !Number.isNaN(capN);
 
   const addTime = () => {
     if (HHMM.test(newTime) && !times.includes(newTime)) setTimes([...times, newTime].sort());
@@ -148,7 +147,7 @@ function Dialog({ unitSlug, vm, today, onClose }: { unitSlug: string; vm: EventV
               <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-xs text-[color:var(--color-muted)]">{t("common.minutes")}</span>
             </span>
           </Field>
-          <Field label={t("batch.capacity")} hint={t("batch.capacityHint")} error={capLow ? t("batch.capacityMin") : undefined}>
+          <Field label={t("batch.capacity")} hint={t("batch.capacityHint")}>
             <span className="relative">
               <input data-testid="ticket-batch-capacity" inputMode="numeric" className={`${INPUT} pr-12`} value={cap} onChange={(e) => setCap(e.target.value)} />
               <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-xs text-[color:var(--color-muted)]">{t("common.people")}</span>

@@ -197,7 +197,6 @@ function AddPeriod({ unitSlug, vm, suggestFrom }: { unitSlug: string; vm: EventV
     const c = intOrNull(cap);
     if (!a || !b) return setLocal(t("period.needDates"));
     if (Number.isNaN(c)) return setLocal(t("err.VALIDATION.title"));
-    if (c !== null && c < 1) return setLocal(t("batch.capacityMin")); // K1.2h ◂
     start(async () => {
       const r = await callSafe(() => createSessionsAction(unitSlug, { eventId: vm.event.id, mode: "SLOTS", slots: [{ startsAt: a, endsAt: b }], capacity: c }));
       if (isFail(r)) return setErr(r);
