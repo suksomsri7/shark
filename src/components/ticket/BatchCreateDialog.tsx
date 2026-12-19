@@ -10,7 +10,7 @@ import { useMemo, useState, useTransition } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { createSessionsAction } from "@/lib/modules/ticket/actions";
 import { ErrorNotice } from "./ErrorNotice";
-import { GROUPS, addDays, dayLabel, daysBetween, hm, intOrNull, isFail, isoWeekday, todayYmd, ymdOf, type EventVM, type Fail } from "./fmt";
+import { GROUPS, addDays, dayLabel, daysBetween, hm, intOrNull, isFail, isoWeekday, todayYmd, ymdOf, type EventVM, type Fail, useCal } from "./fmt";
 import { BTN_GHOST, BTN_PRIMARY, Field, INPUT, Icon, LINK, Modal, Note } from "./ui";
 
 type Slot = { sessionId: string; startsAt: string };
@@ -35,6 +35,7 @@ export default function BatchCreateDialog({ unitSlug, vm }: { unitSlug: string; 
 function Dialog({ unitSlug, vm, onClose }: { unitSlug: string; vm: EventVM; onClose: () => void }) {
   const t = useTranslations("ticket");
   const locale = useLocale();
+  const cal = useCal();
   const router = useRouter();
   const [pending, start] = useTransition();
   const first = vm.sessions.find((s) => s.status !== "CANCELLED") ?? null;
@@ -170,16 +171,17 @@ function Dialog({ unitSlug, vm, onClose }: { unitSlug: string; vm: EventVM; onCl
 function ResultView({ vm, unitSlug, res, onClose }: { vm: EventVM; unitSlug: string; res: Result; onClose: () => void }) {
   const t = useTranslations("ticket");
   const locale = useLocale();
+  const cal = useCal();
   const router = useRouter();
   const rangeOf = (xs: Slot[]) => {
     if (!xs.length) return "";
     const a = ymdOf(xs[0].startsAt), b = ymdOf(xs[xs.length - 1].startsAt);
-    return a === b ? dayLabel(a, locale) : `${dayLabel(a, locale, { weekday: false })} – ${dayLabel(b, locale, { weekday: false })}`;
+    return a === b ? dayLabel(a, cal) : `${dayLabel(a, cal, { weekday: false })} – ${dayLabel(b, cal, { weekday: false })}`;
   };
   const byDay = (xs: Slot[]) => {
     const m = new Map<string, string[]>();
     for (const x of [...xs].sort((p, q) => p.startsAt.localeCompare(q.startsAt))) m.set(ymdOf(x.startsAt), [...(m.get(ymdOf(x.startsAt)) ?? []), hm(x.startsAt)]);
-    return [...m.entries()].slice(0, 3).map(([d, ts]) => `${dayLabel(d, locale)} ${ts.join(" · ")}`).join(" / ");
+    return [...m.entries()].slice(0, 3).map(([d, ts]) => `${dayLabel(d, cal)} ${ts.join(" · ")}`).join(" / ");
   };
   const firstDay = res.created[0] ? ymdOf(res.created[0].startsAt) : null;
   const Pile = ({ k, xs, tone, sub }: { k: string; xs: Slot[]; tone: string; sub: string }) => (

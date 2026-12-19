@@ -91,7 +91,7 @@ export function ReadonlyBar({ children, testId = "ticket-readonly" }: { children
 export function Bar({ used, cap }: { used: number; cap: number }) {
   const pct = cap > 0 ? Math.min(100, Math.round((used / cap) * 100)) : 0;
   return (
-    <span className="inline-block h-1.5 w-16 shrink-0 overflow-hidden rounded-full bg-[color:var(--color-line)] sm:w-24" aria-hidden>
+    <span className="inline-block h-1.5 w-14 shrink-0 overflow-hidden rounded-full bg-[color:var(--color-line)] @3xl:w-24" aria-hidden>
       <span className="block h-full rounded-full bg-[color:var(--color-ink)]" style={{ width: `${pct}%` }} />
     </span>
   );

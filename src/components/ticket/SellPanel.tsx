@@ -15,7 +15,7 @@ import { useLocale, useTranslations } from "next-intl";
 import { sellAtCounterAction } from "@/lib/modules/ticket/actions";
 import { ErrorNotice } from "./ErrorNotice";
 import SessionOrders from "./SessionOrders";
-import { addDays, baht, dayLabel, hm, isFail, todayYmd, type EventVM, type Fail, type OrdersVM, type PanelVM } from "./fmt";
+import { addDays, baht, dayLabel, hm, isFail, todayYmd, type EventVM, type Fail, type OrdersVM, type PanelVM, useCal } from "./fmt";
 import { BTN_GHOST, BTN_PRIMARY, Chip, Field, INPUT, Icon, Note, ReadonlyBar } from "./ui";
 
 /** uuid v4 (crypto.randomUUID ถ้ามี) */
@@ -55,6 +55,7 @@ export default function SellPanel({
 }) {
   const t = useTranslations("ticket");
   const locale = useLocale();
+  const cal = useCal();
   const ev = vm.event;
   const evOpen = ev.status !== "CANCELLED" && ev.status !== "ENDED";
   const base = `/app/u/${unitSlug}/ticket/event/${ev.id}`;
@@ -63,7 +64,7 @@ export default function SellPanel({
   const s = selected ? vm.sessions.find((x) => x.id === selected) ?? null : null;
   const canSell = vm.perms.canSell;
   const dayTab = day === today ? "today" : day === addDays(today, 1) ? "tomorrow" : "pick";
-  const sessionLabel = s ? `${dayLabel(s.localDate, locale, { year: false })} ${hm(s.startsAt)}${s.endsAt ? `–${hm(s.endsAt)}` : ""}` : "";
+  const sessionLabel = s ? `${dayLabel(s.localDate, cal, { year: false })} ${hm(s.startsAt)}${s.endsAt ? `–${hm(s.endsAt)}` : ""}` : "";
 
   return (
     <div className="flex min-w-0 flex-col gap-5">
@@ -134,10 +135,12 @@ export default function SellPanel({
         <section className="min-w-0 rounded-xl border bg-[color:var(--color-surface)] p-5" data-testid="ticket-sell-form-card">
           <div className="flex flex-wrap items-baseline gap-x-2">
             <b>{t("sell.step2")}</b>
-            {s && <span className="text-xs font-semibold text-[color:var(--color-muted)]">{t("sell.sessionOf", { date: dayLabel(s.localDate, locale, { year: false }), time: `${hm(s.startsAt)}${s.endsAt ? `–${hm(s.endsAt)}` : ""}` })}</span>}
+            {s && <span className="text-xs font-semibold text-[color:var(--color-muted)]">{t("sell.sessionOf", { date: dayLabel(s.localDate, cal, { year: false }), time: `${hm(s.startsAt)}${s.endsAt ? `–${hm(s.endsAt)}` : ""}` })}</span>}
           </div>
           {!s || !panel || s.effectiveStatus !== "OPEN" || !evOpen ? (
-            <p className="py-8 text-center text-sm text-[color:var(--color-muted)]">{t("sell.pickSession")}</p>
+            <p data-testid="ticket-sell-pick" className="py-8 text-center text-sm text-[color:var(--color-muted)]">
+              {!s ? t("sell.pickSession") : !evOpen ? t("sell.eventClosed") : s.status === "CANCELLED" ? t("sell.cancelled") : s.status === "CLOSED" ? t("sell.closedByShop") : t("sell.notSelling")}
+            </p>
           ) : canSell ? (
             <SellForm key={s.id} unitSlug={unitSlug} vm={vm} sessionId={s.id} panel={panel} showMoney={showMoney} />
           ) : null}
@@ -151,6 +154,7 @@ export default function SellPanel({
 function SellForm({ unitSlug, vm, sessionId, panel, showMoney }: { unitSlug: string; vm: EventVM; sessionId: string; panel: PanelVM; showMoney: boolean }) {
   const t = useTranslations("ticket");
   const locale = useLocale();
+  const cal = useCal();
   const router = useRouter();
   const types = vm.types.filter((x) => x.active);
   const typeNames = Object.fromEntries(vm.types.map((x) => [x.id, locale === "en" && x.nameEn ? x.nameEn : x.name]));

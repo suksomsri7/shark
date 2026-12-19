@@ -10,7 +10,7 @@ import { useState, useTransition } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { setChannelQuotaAction, setSessionCapacityAction, setSessionStatusAction, setTypeQuotaAction, updateSessionAction } from "@/lib/modules/ticket/actions";
 import { ErrorNotice, useErrorText } from "./ErrorNotice";
-import { GROUPS, dateTimeLabel, dayLabel, fromLocalInput, hm, intOrNull, isFail, n0, toLocalInput, ymdOf, type EventVM, type Fail, type PanelVM, type SessionRow } from "./fmt";
+import { GROUPS, dateTimeLabel, dayLabel, fromLocalInput, hm, intOrNull, isFail, n0, toLocalInput, ymdOf, type EventVM, type Fail, type PanelVM, type SessionRow, useCal } from "./fmt";
 import { BTN_GHOST, BTN_PRIMARY, Chip, Field, INPUT, Icon, Modal, Note, ReadonlyBar, sessionTone } from "./ui";
 
 type Where = "time" | "capacity" | "types" | "caps" | "status";
@@ -18,6 +18,7 @@ type Where = "time" | "capacity" | "types" | "caps" | "status";
 export default function SessionPanel({ unitSlug, vm, s, panel }: { unitSlug: string; vm: EventVM; s: SessionRow; panel: PanelVM }) {
   const t = useTranslations("ticket");
   const locale = useLocale();
+  const cal = useCal();
   const router = useRouter();
   const errText = useErrorText();
   const [pending, start] = useTransition();
@@ -43,6 +44,9 @@ export default function SessionPanel({ unitSlug, vm, s, panel }: { unitSlug: str
   const [err, setErr] = useState<{ where: Where; fail: Fail } | null>(null);
   const [saved, setSaved] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<"CLOSE" | "CANCEL" | null>(null);
+  const [partial, setPartial] = useState<{ saved: string[]; unsaved: string[] } | null>(null);
+  const [cutoffEdit, setCutoffEdit] = useState(false);
+  const [capEdit, setCapEdit] = useState<string[]>([]);
 
   const changedTypes = panel.typeRows.filter((r) => f.types[r.ticketTypeId] !== init.types[r.ticketTypeId]);
   const changedCaps = GROUPS.filter((g) => f.caps[g] !== init.caps[g]);
@@ -57,7 +61,8 @@ export default function SessionPanel({ unitSlug, vm, s, panel }: { unitSlug: str
       setErr(null);
       setSaved(null);
       if (!dirty) return setSaved(t("panel.nothing"));
-      const steps: { where: Where; run: () => Promise<unknown> }[] = [];
+      setPartial(null);
+      const steps: { where: Where; label: string; run: () => Promise<unknown> }[] = [];
       if (canS && (timeChanged || cutoffChanged)) {
         const input: Record<string, unknown> = { sessionId: s.id };
         if (timeChanged) {
@@ -72,28 +77,30 @@ export default function SessionPanel({ unitSlug, vm, s, panel }: { unitSlug: str
           if (f.cutoff && !c) return setErr({ where: "time", fail: local("time") });
           input.cutoffAt = c;
         }
-        steps.push({ where: "time", run: () => updateSessionAction(unitSlug, input) });
+        steps.push({ where: "time", label: t("panel.part.time"), run: () => updateSessionAction(unitSlug, input) });
       }
       if (canQ && capChanged) {
         const c = intOrNull(f.capacity);
         if (Number.isNaN(c)) return setErr({ where: "capacity", fail: local("capacity") });
-        steps.push({ where: "capacity", run: () => setSessionCapacityAction(unitSlug, { sessionId: s.id, capacity: c }) });
+        steps.push({ where: "capacity", label: t("panel.part.capacity"), run: () => setSessionCapacityAction(unitSlug, { sessionId: s.id, capacity: c }) });
       }
       if (canQ)
         for (const r of changedTypes) {
           const q = intOrNull(f.types[r.ticketTypeId] ?? "");
           if (q === null || Number.isNaN(q)) return setErr({ where: "types", fail: local("types") });
-          steps.push({ where: "types", run: () => setTypeQuotaAction(unitSlug, { ticketTypeId: r.ticketTypeId, sessionIds: [s.id], quota: q }) });
+          steps.push({ where: "types", label: t("panel.part.type", { name: typeNames[r.ticketTypeId] ?? "" }), run: () => setTypeQuotaAction(unitSlug, { ticketTypeId: r.ticketTypeId, sessionIds: [s.id], quota: q }) });
         }
       if (canQ)
         for (const g of changedCaps) {
           const q = intOrNull(f.caps[g] ?? "");
           if (Number.isNaN(q)) return setErr({ where: "caps", fail: local("caps") });
-          steps.push({ where: "caps", run: () => setChannelQuotaAction(unitSlug, { sessionId: s.id, ticketTypeId: null, channel: g, quota: q }) });
+          steps.push({ where: "caps", label: t("panel.part.cap", { group: t(`group.${g}`) }), run: () => setChannelQuotaAction(unitSlug, { sessionId: s.id, ticketTypeId: null, channel: g, quota: q }) });
         }
-      for (const st of steps) {
+      for (const [i, st] of steps.entries()) {
         const r = await st.run();
         if (isFail(r)) {
+          // ทำทีละคำสั่ง หยุดที่ตัวแรกที่ล้ม ⇒ บอกชัดว่าส่วนไหนบันทึกแล้ว ส่วนไหนยังไม่ได้บันทึก (ค่าที่ยังไม่บันทึกยังอยู่ในช่อง)
+          setPartial({ saved: steps.slice(0, i).map((x) => x.label), unsaved: steps.slice(i).map((x) => x.label) });
           router.refresh();
           return setErr({ where: st.where, fail: r });
         }
@@ -123,11 +130,11 @@ export default function SessionPanel({ unitSlug, vm, s, panel }: { unitSlug: str
     return errText(e, { time: hm(fromLocalInput(f.start)) }).title;
   };
   const headCap = s.capacity ?? null;
-  const date = dayLabel(s.localDate, locale);
+  const date = dayLabel(s.localDate, cal);
   const time = s.endsAt ? `${hm(s.startsAt)}–${hm(s.endsAt)}` : hm(s.startsAt);
 
   return (
-    <section data-testid="ticket-panel" data-session={s.id} className="flex min-w-0 flex-col rounded-xl border bg-[color:var(--color-surface)]">
+    <section data-testid="ticket-panel" data-session={s.id} className="@container flex min-w-0 flex-col rounded-xl border bg-[color:var(--color-surface)]">
       <header className="flex flex-col gap-1 border-b p-5">
         <div className="flex items-start justify-between gap-2">
           <b data-testid="ticket-panel-title" className="[overflow-wrap:anywhere]">{t("panel.title", { date, time })}</b>
@@ -137,7 +144,7 @@ export default function SessionPanel({ unitSlug, vm, s, panel }: { unitSlug: str
         </div>
         {cancelled ? (
           <p data-testid="ticket-panel-cancelled" className="text-xs text-[color:var(--color-muted)]">
-            {t("panel.cancelledAt", { date: panel.cancelledAt ? dayLabel(ymdOf(panel.cancelledAt), locale) : "" })}
+            {t("panel.cancelledAt", { date: panel.cancelledAt ? dayLabel(ymdOf(panel.cancelledAt), cal) : "" })}
           </p>
         ) : (
           <>
@@ -175,13 +182,14 @@ export default function SessionPanel({ unitSlug, vm, s, panel }: { unitSlug: str
             {!vm.perms.canSessions ? t("panel.noPermSession") : used > 0 ? t("panel.timeLocked", { n: s.sold + s.held }) : t("panel.timeOpen")}
           </p>
           <Field label={t("panel.cutoff")} hint={t("panel.cutoffHint")}>
-            <input data-testid="ticket-panel-cutoff" type="datetime-local" disabled={!canS} className={INPUT} value={f.cutoff} onChange={(e) => setF({ ...f, cutoff: e.target.value })} />
+            {f.cutoff || cutoffEdit ? (
+              <input data-testid="ticket-panel-cutoff" type="datetime-local" autoFocus={cutoffEdit} disabled={!canS} className={INPUT} value={f.cutoff} onChange={(e) => setF({ ...f, cutoff: e.target.value })} />
+            ) : (
+              <button type="button" data-testid="ticket-panel-cutoff-default" disabled={!canS} onClick={() => setCutoffEdit(true)} className={`${INPUT} min-h-10 text-left text-[color:var(--color-muted)] disabled:cursor-default`}>
+                {s.effectiveCutoff ? t("panel.cutoffDefault", { time: dateTimeLabel(s.effectiveCutoff, cal) }) : t("panel.cutoffHint")}
+              </button>
+            )}
           </Field>
-          {!f.cutoff && s.effectiveCutoff && (
-            <p data-testid="ticket-panel-cutoff-default" className="-mt-2 text-xs text-[color:var(--color-muted)]">
-              {t("panel.cutoffDefault", { time: dateTimeLabel(s.effectiveCutoff, locale) })}
-            </p>
-          )}
           <Field label={t("panel.capacity")} hint={t("panel.capHelp")} error={inlineText("capacity")}>
             <span className="relative">
               <input data-testid="ticket-panel-capacity" inputMode="numeric" disabled={!canQ} className={`${INPUT} pr-12 ${errAt("capacity") ? "border-2 border-[color:var(--color-danger)]" : ""}`} value={f.capacity} onChange={(e) => setF({ ...f, capacity: e.target.value })} />
@@ -189,36 +197,31 @@ export default function SessionPanel({ unitSlug, vm, s, panel }: { unitSlug: str
             </span>
           </Field>
 
-          {/* โควตาแต่ละประเภท */}
-          <div className="border-t pt-4">
+          {/* โควตาแต่ละประเภท (แผงแคบ = แถวพับสองบรรทัด · ภาพ 26 มือถือ) */}
+          <div className="border-t pt-4" data-testid="ticket-panel-types">
             <b className="text-sm">{t("panel.typeQuotas")}</b>
-            <table className="mt-2 w-full table-fixed text-sm" data-testid="ticket-panel-types">
-              <thead className="bg-[color:var(--color-surface-2)] text-xs text-[color:var(--color-muted)]">
-                <tr>
-                  <th className="px-2 py-2 text-left font-semibold">{t("panel.type")}</th>
-                  <th className="w-20 px-2 py-2 text-left font-semibold">{t("panel.quota")}</th>
-                  <th className="w-12 px-1 py-2 text-right font-semibold">{t("panel.sold")}</th>
-                  <th className="w-12 px-1 py-2 text-right font-semibold">{t("panel.held")}</th>
-                  <th className="w-12 px-2 py-2 text-right font-semibold">{t("panel.left")}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {panel.typeRows.map((r) => {
-                  const bad = errAt("types") && (err?.fail.details as { rows?: { ticketTypeId?: string }[] } | undefined)?.rows?.[0]?.ticketTypeId === r.ticketTypeId;
-                  return (
-                    <tr key={r.ticketTypeId} data-testid="ticket-panel-type" data-type={r.ticketTypeId} data-quota={r.quota} data-sold={r.sold} data-held={r.held} data-left={r.left} className={`border-t ${bad ? "shadow-[inset_3px_0_0_var(--color-danger)]" : ""}`}>
-                      <td className="px-2 py-2.5 font-semibold [overflow-wrap:anywhere]">{typeNames[r.ticketTypeId] ?? r.ticketTypeId}</td>
-                      <td className="px-2 py-1.5">
-                        <input aria-label={t("panel.quota")} data-testid="ticket-panel-type-quota" inputMode="numeric" disabled={!canQ} className={`${INPUT} w-16 px-2 text-center font-semibold ${bad ? "border-[color:var(--color-danger)] text-[color:var(--color-danger)]" : ""}`} value={f.types[r.ticketTypeId] ?? ""} onChange={(e) => setF({ ...f, types: { ...f.types, [r.ticketTypeId]: e.target.value } })} />
-                      </td>
-                      <td className="px-1 text-right tabular-nums">{n0(r.sold, locale)}</td>
-                      <td className="px-1 text-right tabular-nums">{n0(r.held, locale)}</td>
-                      <td className="px-2 text-right tabular-nums">{n0(r.left, locale)}</td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+            <div className={`mt-2 hidden bg-[color:var(--color-surface-2)] px-2 py-2 text-xs font-semibold text-[color:var(--color-muted)] @sm:grid ${PCOLS}`}>
+              <span>{t("panel.type")}</span>
+              <span>{t("panel.quota")}</span>
+              <span className="text-right">{t("panel.sold")}</span>
+              <span className="text-right">{t("panel.held")}</span>
+              <span className="text-right">{t("panel.left")}</span>
+            </div>
+            {panel.typeRows.map((r) => {
+              const bad = errAt("types") && (err?.fail.details as { rows?: { ticketTypeId?: string }[] } | undefined)?.rows?.[0]?.ticketTypeId === r.ticketTypeId;
+              return (
+                <div key={r.ticketTypeId} data-testid="ticket-panel-type" data-type={r.ticketTypeId} data-quota={r.quota} data-sold={r.sold} data-held={r.held} data-left={r.left} className={`flex flex-wrap items-center gap-x-3 gap-y-1.5 border-t px-2 py-2.5 text-sm @sm:grid ${PCOLS} ${bad ? "shadow-[inset_3px_0_0_var(--color-danger)]" : ""}`}>
+                  <b className="basis-full [overflow-wrap:anywhere] @sm:basis-auto">{typeNames[r.ticketTypeId] ?? r.ticketTypeId}</b>
+                  <span className="flex items-center gap-1.5 text-xs text-[color:var(--color-muted)]">
+                    <span className="@sm:hidden">{t("panel.quota")} ·</span>
+                    {!canQ ? <b className="w-16 text-sm tabular-nums text-[color:var(--color-muted)]">{n0(r.quota, locale)}</b> : <input aria-label={t("panel.quota")} data-testid="ticket-panel-type-quota" inputMode="numeric" disabled={!canQ} className={`${INPUT} w-16 px-2 text-center text-sm font-semibold text-[color:var(--color-ink)] ${bad ? "border-[color:var(--color-danger)] text-[color:var(--color-danger)]" : ""}`} value={f.types[r.ticketTypeId] ?? ""} onChange={(e) => setF({ ...f, types: { ...f.types, [r.ticketTypeId]: e.target.value } })} />}
+                  </span>
+                  <Num label={t("panel.sold")} v={n0(r.sold, locale)} />
+                  <Num label={t("panel.held")} v={n0(r.held, locale)} />
+                  <Num label={t("panel.left")} v={n0(r.left, locale)} />
+                </div>
+              );
+            })}
             {errAt("types") && (
               <div className="mt-3">
                 <ErrorNotice error={errAt("types")} ctx={{ typeNames }} />
@@ -226,40 +229,46 @@ export default function SessionPanel({ unitSlug, vm, s, panel }: { unitSlug: str
             )}
           </div>
 
-          {/* เพดานต่อช่องทาง */}
-          <div>
+          {/* เพดานต่อช่องทาง · ไม่มีแถว = "ใช้ที่ว่างรวม" (กดเพื่อตั้งเพดาน) */}
+          <div data-testid="ticket-panel-caps">
             <b className="text-sm">{t("panel.caps")}</b>
             <p className="mt-1 text-xs text-[color:var(--color-muted)]">{t("panel.capsHelp")}</p>
-            <table className="mt-2 w-full table-fixed text-sm" data-testid="ticket-panel-caps">
-              <thead className="bg-[color:var(--color-surface-2)] text-xs text-[color:var(--color-muted)]">
-                <tr>
-                  <th className="px-2 py-2 text-left font-semibold">{t("panel.channel")}</th>
-                  <th className="w-20 px-2 py-2 text-left font-semibold">{t("panel.cap")}</th>
-                  <th className="w-11 px-1 py-2 text-right font-semibold">{t("panel.sold")}</th>
-                  <th className="w-11 px-1 py-2 text-right font-semibold">{t("panel.held")}</th>
-                  <th className="w-12 px-2 py-2 text-right font-semibold">{t("panel.left")}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {panel.groupRows.map((r) => {
-                  const pct = vm.k11[r.group];
-                  return (
-                    <tr key={r.group} data-testid="ticket-panel-cap" data-group={r.group} data-hasrow={r.hasRow ? "1" : "0"} data-quota={r.quota ?? ""} data-sold={r.sold} data-held={r.held} data-left={r.left ?? s.leftByGroup[r.group as keyof typeof s.leftByGroup] ?? ""} className="border-t">
-                      <td className="px-2 py-2.5">
-                        <b className="block [overflow-wrap:anywhere]">{t(`group.${r.group}`)}</b>
-                        {pct !== null && pct !== undefined && r.k11Suggest !== null && <span className="text-xs text-[color:var(--color-muted)]">{t("panel.k11", { pct, n: r.k11Suggest })}</span>}
-                      </td>
-                      <td className="px-2 py-1.5">
-                        <input aria-label={t("panel.cap")} data-testid="ticket-panel-cap-quota" inputMode="numeric" disabled={!canQ} placeholder={t("panel.pool")} className={`${INPUT} w-16 px-2 text-center font-semibold placeholder:text-xs placeholder:font-normal`} value={f.caps[r.group] ?? ""} onChange={(e) => setF({ ...f, caps: { ...f.caps, [r.group]: e.target.value } })} />
-                      </td>
-                      <td className="px-1 text-right tabular-nums">{r.hasRow ? n0(r.sold, locale) : t("common.dash")}</td>
-                      <td className="px-1 text-right tabular-nums">{r.hasRow ? n0(r.held, locale) : t("common.dash")}</td>
-                      <td className="px-2 text-right tabular-nums">{n0(r.hasRow && r.left !== null ? r.left : (s.leftByGroup as Record<string, number>)[r.group] ?? 0, locale)}</td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+            <div className={`mt-2 hidden bg-[color:var(--color-surface-2)] px-2 py-2 text-xs font-semibold text-[color:var(--color-muted)] @sm:grid ${PCOLS}`}>
+              <span>{t("panel.channel")}</span>
+              <span>{t("panel.cap")}</span>
+              <span className="text-right">{t("panel.sold")}</span>
+              <span className="text-right">{t("panel.held")}</span>
+              <span className="text-right">{t("panel.left")}</span>
+            </div>
+            {panel.groupRows.map((r) => {
+              const pct = vm.k11[r.group];
+              const left = r.hasRow && r.left !== null ? r.left : ((s.leftByGroup as Record<string, number>)[r.group] ?? 0);
+              const v = f.caps[r.group] ?? "";
+              const editing = v !== "" || capEdit.includes(r.group);
+              return (
+                <div key={r.group} data-testid="ticket-panel-cap" data-group={r.group} data-hasrow={r.hasRow ? "1" : "0"} data-quota={r.quota ?? ""} data-sold={r.sold} data-held={r.held} data-left={left} className={`flex flex-wrap items-center gap-x-3 gap-y-1.5 border-t px-2 py-2.5 text-sm @sm:grid ${PCOLS}`}>
+                  <span className="basis-full @sm:basis-auto">
+                    <b className="block [overflow-wrap:anywhere]">{t(`group.${r.group}`)}</b>
+                    {pct !== null && pct !== undefined && r.k11Suggest !== null && <span className="text-xs text-[color:var(--color-muted)]">{t("panel.k11", { pct, n: r.k11Suggest })}</span>}
+                  </span>
+                  <span className="flex items-center gap-1.5 text-xs text-[color:var(--color-muted)]">
+                    <span className="@sm:hidden">{t("panel.cap")} ·</span>
+                    {!canQ ? (
+                      <span className="w-16 text-[11px] leading-tight">{r.hasRow && r.quota !== null ? <b className="text-sm tabular-nums">{n0(r.quota, locale)}</b> : t("panel.pool")}</span>
+                    ) : editing ? (
+                      <input aria-label={t("panel.cap")} data-testid="ticket-panel-cap-quota" inputMode="numeric" autoFocus={v === ""} disabled={!canQ} className={`${INPUT} w-16 px-2 text-center text-sm font-semibold text-[color:var(--color-ink)]`} value={v} onChange={(e) => setF({ ...f, caps: { ...f.caps, [r.group]: e.target.value } })} />
+                    ) : (
+                      <button type="button" data-testid="ticket-panel-cap-pool" disabled={!canQ} onClick={() => setCapEdit([...capEdit, r.group])} className="w-16 rounded-lg border border-dashed px-1 py-1 text-[11px] leading-tight text-[color:var(--color-muted)] disabled:cursor-default disabled:border-transparent">
+                        {t("panel.pool")}
+                      </button>
+                    )}
+                  </span>
+                  <Num label={t("panel.sold")} v={r.hasRow ? n0(r.sold, locale) : t("common.dash")} />
+                  <Num label={t("panel.held")} v={r.hasRow ? n0(r.held, locale) : t("common.dash")} />
+                  <Num label={t("panel.left")} v={n0(left, locale)} />
+                </div>
+              );
+            })}
             {errAt("caps") && (
               <div className="mt-3">
                 <ErrorNotice error={errAt("caps")} ctx={{ typeNames }} />
@@ -288,6 +297,21 @@ export default function SessionPanel({ unitSlug, vm, s, panel }: { unitSlug: str
             </div>
           )}
           {err && err.where === "time" && !inlineText("time") && <ErrorNotice error={err.fail} />}
+          {partial && (
+            <Note tone="danger" icon={<Icon.Warn />} testId="ticket-panel-partial" title={partial.saved.length ? t("panel.partial.title") : t("panel.partial.none")}>
+              <span className="block" data-saved={partial.saved.join("|")}>
+                {partial.saved.length > 0 && (
+                  <>
+                    <b className="text-[color:var(--color-ink)]">{t("panel.partial.saved")}</b> {partial.saved.join(" · ")}
+                    <br />
+                  </>
+                )}
+                <b className="text-[color:var(--color-danger)]">{t("panel.partial.unsaved")}</b> <span data-testid="ticket-panel-unsaved">{partial.unsaved.join(" · ")}</span>
+                <br />
+                {t("panel.partial.hint")}
+              </span>
+            </Note>
+          )}
           {!readonly && (
             <>
               <button type="button" data-testid="ticket-panel-save" disabled={pending} className={`${BTN_PRIMARY} w-full`} onClick={save}>
@@ -322,5 +346,17 @@ export default function SessionPanel({ unitSlug, vm, s, panel }: { unitSlug: str
         </Modal>
       )}
     </section>
+  );
+}
+
+const PCOLS = "@sm:grid-cols-[minmax(0,1fr)_4.75rem_2.75rem_2.75rem_2.75rem]";
+
+/** ตัวเลขในแถวแผง (แผงแคบ = มีป้ายนำ · กว้าง = คอลัมน์ชิดขวา) */
+function Num({ label, v }: { label: string; v: string }) {
+  return (
+    <span className="text-xs text-[color:var(--color-muted)] @sm:text-right @sm:text-sm @sm:text-[color:var(--color-ink)]">
+      <span className="@sm:hidden">{label} · </span>
+      <span className="tabular-nums text-[color:var(--color-ink)]">{v}</span>
+    </span>
   );
 }

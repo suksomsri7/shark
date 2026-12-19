@@ -9,7 +9,7 @@ import { useEffect, useRef } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import BatchCreateDialog from "./BatchCreateDialog";
 import SessionPanel from "./SessionPanel";
-import { addDays, dayLabel, daysBetween, hm, n0, todayYmd, type EventVM, type PanelVM, type SessionRow } from "./fmt";
+import { addDays, dayLabel, daysBetween, hm, n0, todayYmd, type EventVM, type PanelVM, type SessionRow, useCal } from "./fmt";
 import { Bar, Chip, Icon, LINK, sessionTone } from "./ui";
 
 type Preset = "today" | "d7" | "d14" | "month" | "custom";
@@ -17,6 +17,7 @@ type Preset = "today" | "d7" | "d14" | "month" | "custom";
 export default function SessionsTable({ unitSlug, vm, selected, rangeError }: { unitSlug: string; vm: EventVM; selected: string | null; rangeError: boolean }) {
   const t = useTranslations("ticket");
   const locale = useLocale();
+  const cal = useCal();
   const ev = vm.event;
   const href = (q: Record<string, string | null>) => {
     const p = new URLSearchParams({ tab: "sessions", from: vm.range.from, to: vm.range.to });
@@ -70,7 +71,7 @@ export default function SessionsTable({ unitSlug, vm, selected, rangeError }: { 
           </div>
           <span data-testid="ticket-range-label" className="inline-flex items-center gap-2 rounded-xl border px-3 py-2 text-sm">
             <Icon.Calendar />
-            {dayLabel(vm.range.from, locale)} – {dayLabel(vm.range.to, locale)}
+            {dayLabel(vm.range.from, cal)} – {dayLabel(vm.range.to, cal)}
           </span>
           {vm.perms.canSessions && evOpen && (
             <span className="sm:ml-auto">
@@ -81,7 +82,7 @@ export default function SessionsTable({ unitSlug, vm, selected, rangeError }: { 
         {rangeError && <p className="text-sm font-semibold text-[color:var(--color-danger)]">{t("range.tooLong")}</p>}
 
         <div className="@container min-w-0 overflow-hidden rounded-xl border bg-[color:var(--color-surface)]" data-testid="ticket-sessions">
-          <div className={`hidden gap-3 border-b bg-[color:var(--color-surface-2)] px-4 py-2.5 text-xs font-semibold text-[color:var(--color-muted)] @2xl:grid ${COLS}`}>
+          <div className={`hidden gap-3 border-b bg-[color:var(--color-surface-2)] px-4 py-2.5 text-xs font-semibold text-[color:var(--color-muted)] @xl:grid ${COLS}`}>
             <span>{t("table.time")}</span>
             <span>{t("table.status")}</span>
             <span>{t("table.bar")}</span>
@@ -99,7 +100,7 @@ export default function SessionsTable({ unitSlug, vm, selected, rangeError }: { 
                   <span className="min-w-0 [overflow-wrap:anywhere]">
                     <b className="text-[color:var(--color-ink)]">
                       {d.localDate === today ? `${t("table.today")} · ` : ""}
-                      {dayLabel(d.localDate, locale, { year: false })}
+                      {dayLabel(d.localDate, cal, { year: false })}
                     </b>{" "}
                     <span className="text-[color:var(--color-muted)]">
                       {t("day.summary", { n: d.n, sold: d.sold, held: d.held, cap: d.cap })}
@@ -143,11 +144,12 @@ export default function SessionsTable({ unitSlug, vm, selected, rangeError }: { 
   );
 }
 
-const COLS = "@2xl:grid-cols-[7rem_8.5rem_minmax(0,1fr)_4.5rem_4.5rem_3.5rem]";
+const COLS = "@xl:grid-cols-[6.25rem_minmax(6rem,8rem)_minmax(0,1fr)_4.25rem_3.75rem_3.25rem]";
 
 function Row({ s, selected, evOpen, href }: { s: SessionRow; selected: boolean; evOpen: boolean; href: string }) {
   const t = useTranslations("ticket");
   const locale = useLocale();
+  const cal = useCal();
   const cancelled = s.status === "CANCELLED";
   const selling = s.effectiveStatus === "OPEN" && evOpen;
   const cap = s.capacity ?? s.sold + s.held + s.left;
@@ -164,11 +166,11 @@ function Row({ s, selected, evOpen, href }: { s: SessionRow; selected: boolean; 
       data-left={s.left}
       data-orders={s.orderCount}
       data-pending={s.pendingOrders}
-      className={`border-t px-4 py-3 text-sm @2xl:grid @2xl:items-center @2xl:gap-3 ${COLS} ${selected ? "bg-[color:var(--color-accent-soft)] shadow-[inset_3px_0_0_var(--color-accent)]" : ""} ${cancelled ? "text-[color:var(--color-muted)]" : ""}`}
+      className={`border-t px-4 py-3 text-sm @xl:grid @xl:items-center @xl:gap-3 ${COLS} ${selected ? "bg-[color:var(--color-accent-soft)] shadow-[inset_3px_0_0_var(--color-accent)]" : ""} ${cancelled ? "text-[color:var(--color-muted)]" : ""}`}
     >
-      <div className="flex items-center gap-2 @2xl:contents">
-        <b className={`tabular-nums @2xl:order-1 ${cancelled ? "font-normal" : ""}`}>{time}</b>
-        <span className="flex items-center gap-1.5 @2xl:order-2">
+      <div className="flex items-center gap-2 @xl:contents">
+        <b className={`tabular-nums @xl:order-1 ${cancelled ? "font-normal" : ""}`}>{time}</b>
+        <span className="flex flex-wrap items-center gap-1.5 @xl:order-2">
           <Chip tone={sessionTone(s.effectiveStatus)} testId="ticket-session-status" code={s.effectiveStatus}>
             {t(`status.${s.effectiveStatus}`)}
           </Chip>
@@ -178,22 +180,22 @@ function Row({ s, selected, evOpen, href }: { s: SessionRow; selected: boolean; 
             </Chip>
           )}
         </span>
-        <Link scroll={false} href={href} data-testid="ticket-session-open" className={`${LINK} ml-auto @2xl:order-6 @2xl:text-right`}>
+        <Link scroll={false} href={href} data-testid="ticket-session-open" className={`${LINK} ml-auto @xl:order-6 @xl:text-right`}>
           {t("table.open")}
         </Link>
       </div>
-      <div className="mt-2 flex min-w-0 items-center gap-2 text-xs text-[color:var(--color-muted)] @2xl:order-3 @2xl:mt-0 @2xl:text-sm @2xl:text-[color:var(--color-ink)]">
-        <span className="@2xl:hidden">{t("table.bar")} ·</span>
+      <div className="mt-2 flex min-w-0 items-center gap-2 text-xs text-[color:var(--color-muted)] @xl:order-3 @xl:mt-0 @xl:text-sm @xl:text-[color:var(--color-ink)]">
+        <span className="@xl:hidden">{t("table.bar")} ·</span>
         <Bar used={s.sold + s.held} cap={cap} />
-        <span data-testid="ticket-session-bar" className="tabular-nums [overflow-wrap:anywhere]">{barText}</span>
+        <span data-testid="ticket-session-bar" className="whitespace-nowrap tabular-nums">{barText}</span>
       </div>
-      <div className="mt-1 flex items-center justify-between text-xs text-[color:var(--color-muted)] @2xl:contents @2xl:text-sm">
-        <span data-testid="ticket-session-left" className="tabular-nums @2xl:order-4 @2xl:text-right @2xl:text-[color:var(--color-ink)]">
-          <span className="@2xl:hidden">{t("table.left")} · </span>
+      <div className="mt-1 flex items-center justify-between text-xs text-[color:var(--color-muted)] @xl:contents @xl:text-sm">
+        <span data-testid="ticket-session-left" className="tabular-nums @xl:order-4 @xl:text-right @xl:text-[color:var(--color-ink)]">
+          <span className="@xl:hidden">{t("table.left")} · </span>
           {leftText}
         </span>
-        <span data-testid="ticket-session-orders" className="tabular-nums @2xl:order-5 @2xl:text-right @2xl:text-[color:var(--color-ink)]">
-          <span className="@2xl:hidden">{t("table.orders")} · </span>
+        <span data-testid="ticket-session-orders" className="tabular-nums @xl:order-5 @xl:text-right @xl:text-[color:var(--color-ink)]">
+          <span className="@xl:hidden">{t("table.orders")} · </span>
           {n0(s.orderCount, locale)}
         </span>
       </div>

@@ -68,18 +68,18 @@ export default function SessionOrders({ unitSlug, vm, sessionLabel, orders, day,
       {orders.rows.map((o) => (
         <div key={o.id} data-testid="ticket-order-row" data-order={o.id} data-status={o.status} className={`flex flex-col gap-1.5 border-t px-5 py-3 text-sm @2xl:grid @2xl:items-center @2xl:gap-3 ${showMoney ? COLS : COLS_NM}`}>
           <div className="min-w-0">
-            <b data-testid="ticket-order-no" className="block [overflow-wrap:anywhere]">{o.orderNo}</b>
-            <span className="text-xs text-[color:var(--color-muted)]">{t(`group.${o.group}`)}</span>
+            <span className="text-xs text-[color:var(--color-muted)] @2xl:hidden">{t("orders.order")} · </span><b data-testid="ticket-order-no" className="[overflow-wrap:anywhere] @2xl:block">{o.orderNo}</b>
+            <span className="block text-xs text-[color:var(--color-muted)]">{t(`group.${o.group}`)}</span>
           </div>
-          <span className="min-w-0 [overflow-wrap:anywhere]">{o.buyerName}</span>
-          <span className="tabular-nums @2xl:text-right">{t("common.tickets", { n: o.qty })}</span>
+          <span className="min-w-0 [overflow-wrap:anywhere]"><span className="text-xs text-[color:var(--color-muted)] @2xl:hidden">{t("orders.buyer")} · </span>{o.buyerName}</span>
+          <span className="tabular-nums @2xl:text-right"><span className="text-xs text-[color:var(--color-muted)] @2xl:hidden">{t("orders.tickets")} · </span>{t("common.tickets", { n: o.qty })}</span>
           {showMoney && (
             <span data-testid="ticket-order-amount" className="tabular-nums @2xl:text-right">
-              {baht(o.totalSatang)}
+              <span className="text-xs text-[color:var(--color-muted)] @2xl:hidden">{t("orders.amount")} · </span>{baht(o.totalSatang)}
             </span>
           )}
           <span>
-            <Chip tone={tone(o.status)} testId="ticket-order-status" code={o.status}>
+            <span className="text-xs text-[color:var(--color-muted)] @2xl:hidden">{t("orders.status")} · </span><Chip tone={tone(o.status)} testId="ticket-order-status" code={o.status}>
               {t(`orderStatus.${o.status}`)}
             </Chip>
           </span>

@@ -143,8 +143,8 @@
     "from": "From",
     "to": "To",
     "apply": "Show",
-    "prev": "‹ Previous {n, number} days",
-    "next": "Next {n, number} days ›",
+    "prev": "‹ Previous {n, plural, one {day} other {# days}}",
+    "next": "Next {n, plural, one {day} other {# days}} ›",
     "footer": "{days, plural, one {# day} other {# days}} · {n, plural, one {# session} other {# sessions}} (excluding {c, number} cancelled) · the event has {total, number} sessions",
     "empty": "No sessions in this date range",
     "tooLong": "Up to 62 days at a time"
@@ -255,7 +255,20 @@
     "noPermSession": "No permission to edit sessions",
     "saved": "Saved",
     "nothing": "Nothing changed yet",
-    "capBelow": "{sold, number} sold + {held, number} held while paying = {sum, number} people · capacity cannot be below {sum, number}"
+    "capBelow": "{sold, number} sold + {held, number} held while paying = {sum, number} people · capacity cannot be below {sum, number}",
+    "part": {
+      "time": "session time / sales close",
+      "capacity": "capacity",
+      "type": "{name} quota",
+      "cap": "{group} cap"
+    },
+    "partial": {
+      "title": "Saved only in part",
+      "none": "Nothing was saved",
+      "saved": "Saved:",
+      "unsaved": "Not saved:",
+      "hint": "Unsaved values are still in their fields — fix them as described and press Save again"
+    }
   },
   "types": {
     "intro": "Default quota = per-session quantity new sessions get · change per session in the session panel · one price for all sessions",
@@ -525,6 +538,31 @@
     "REQUEST_MISMATCH": {
       "title": "This request was already sent with different details",
       "hint": "Reload the page and enter the sale again"
+    }
+  },
+  "cal": {
+    "wd": {
+      "1": "Mon",
+      "2": "Tue",
+      "3": "Wed",
+      "4": "Thu",
+      "5": "Fri",
+      "6": "Sat",
+      "7": "Sun"
+    },
+    "mon": {
+      "1": "Jan",
+      "2": "Feb",
+      "3": "Mar",
+      "4": "Apr",
+      "5": "May",
+      "6": "Jun",
+      "7": "Jul",
+      "8": "Aug",
+      "9": "Sep",
+      "10": "Oct",
+      "11": "Nov",
+      "12": "Dec"
     }
   }
 }

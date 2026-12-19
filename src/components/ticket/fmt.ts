@@ -3,6 +3,7 @@
 // 🔴 เวลาแสดงตามเวลาไทยเสมอ (Asia/Bangkok) · th = ปฏิทินพุทธ (Intl th-TH) · en = en-GB
 // 🔴 ไม่คิดเลขเงิน — ยอดเงินรับเป็นสตางค์จาก VM/ผลบริการแล้วจัดรูปอย่างเดียว
 // ─────────────────────────────────────────────────────────────
+import { useLocale, useTranslations } from "next-intl";
 import type { loadTicketEventVM, loadTicketListVM, listSessionOrders } from "@/lib/modules/ticket/screens";
 
 type OkOf<T> = T extends { ok: true } ? T : never;
@@ -30,7 +31,6 @@ export type Fail = { ok: false; code: string; reason?: string; details?: Record<
 export const isFail = (v: unknown): v is Fail => typeof v === "object" && v !== null && (v as { ok?: unknown }).ok === false;
 
 export const GROUPS = ["WEB", "COUNTER", "AGENT_PORTAL", "OTA"] as const;
-const TZ = "Asia/Bangkok";
 const TH_MS = 7 * 3_600_000;
 const DAY_MS = 86_400_000;
 const tag = (locale: string) => (locale === "th" ? "th-TH" : "en-GB");
@@ -47,13 +47,20 @@ export const isoWeekday = (ymd: string) => {
   const d = new Date(`${ymd}T00:00:00Z`).getUTCDay();
   return d === 0 ? 7 : d;
 };
+/** ชื่อวัน/เดือนของภาษาจอ (จาก ticket.json cal.*) — ไม่ใช้ Intl กับวันที่ เพราะ ICU ของ Node กับเบราว์เซอร์ให้ชื่อย่อต่างกัน (เสาร์ ≠ ส.) ⇒ hydration ไม่ตรง */
+export type Cal = { th: boolean; wd: (n: number) => string; mon: (n: number) => string };
+export function useCal(): Cal {
+  const t = useTranslations("ticket.cal");
+  const locale = useLocale();
+  return { th: locale === "th", wd: (n) => t(`wd.${n}`), mon: (n) => t(`mon.${n}`) };
+}
 /** วันที่แบบ "ศ. 11 ธ.ค. 2569" / "Fri 11 Dec 2026" จาก YYYY-MM-DD */
-export function dayLabel(ymd: string, locale: string, o: { weekday?: boolean; year?: boolean } = {}) {
-  const d = new Date(`${ymd}T05:00:00Z`);
-  return new Intl.DateTimeFormat(tag(locale), { timeZone: TZ, day: "numeric", month: "short", ...(o.weekday === false ? {} : { weekday: "short" }), ...(o.year === false ? {} : { year: "numeric" }) }).format(d);
+export function dayLabel(ymd: string, cal: Cal, o: { weekday?: boolean; year?: boolean } = {}) {
+  const [y, m, d] = ymd.split("-").map(Number);
+  return [o.weekday === false ? null : cal.wd(isoWeekday(ymd)), String(d), cal.mon(m), o.year === false ? null : String(cal.th ? y + 543 : y)].filter(Boolean).join(" ");
 }
 /** วันเวลาเต็มของ ISO */
-export const dateTimeLabel = (iso: string, locale: string) => `${dayLabel(ymdOf(iso), locale)} ${hm(iso)}`;
+export const dateTimeLabel = (iso: string, cal: Cal) => `${dayLabel(ymdOf(iso), cal)} ${hm(iso)}`;
 /** ค่าของ <input type="datetime-local"> (เวลาไทย) จาก ISO */
 export const toLocalInput = (iso: string | null | undefined) => (iso ? new Date(new Date(iso).getTime() + TH_MS).toISOString().slice(0, 16) : "");
 /** ISO (UTC) จากค่า <input type="datetime-local"> ที่เป็นเวลาไทย · ว่าง/ผิด ⇒ null */

@@ -12,7 +12,7 @@ import { ErrorNotice } from "./ErrorNotice";
 import { fromLocalInput, intOrNull, isFail, satangOfInput, type Fail, type ListVM } from "./fmt";
 import { BTN_GHOST, BTN_PRIMARY, Field, INPUT, Icon, LINK, Modal } from "./ui";
 
-type Row = { key: number; name: string; sub: string; price: string; quota: string };
+type Row = { key: number; name: string; sub: string; price: string; quota: string; fixed?: boolean };
 
 export default function CreateEventDialog({ unitSlug, defaults, testId = "ticket-create-open" }: { unitSlug: string; defaults: ListVM["defaultTypesFromK3"]; testId?: string }) {
   const t = useTranslations("ticket");
@@ -34,7 +34,7 @@ function Dialog({ unitSlug, defaults, onClose }: { unitSlug: string; defaults: L
   const [pending, start] = useTransition();
   const ageOf = (a: number | null, b: number | null) =>
     a !== null && b !== null ? t("create.ageRange", { from: a, to: b }) : a !== null ? t("create.ageFrom", { from: a }) : b !== null ? t("create.ageTo", { to: b }) : "";
-  const [rows, setRows] = useState<Row[]>(() => defaults.map((d, i) => ({ key: i, name: d.labelTh || d.code, sub: ageOf(d.ageFrom, d.ageTo), price: "", quota: "" })));
+  const [rows, setRows] = useState<Row[]>(() => defaults.map((d, i) => ({ key: i, name: d.labelTh || d.code, sub: ageOf(d.ageFrom, d.ageTo), price: "", quota: "", fixed: true })));
   const [name, setName] = useState("");
   const [venue, setVenue] = useState("");
   const [nameEn, setNameEn] = useState("");
@@ -81,7 +81,7 @@ function Dialog({ unitSlug, defaults, onClose }: { unitSlug: string; defaults: L
       router.push(`/app/u/${unitSlug}/ticket/event/${r.eventId}`);
     });
   };
-  const cell = (k: string) => `${INPUT} w-24 ${bad.has(k) ? "border-[color:var(--color-danger)]" : ""}`;
+  const cell = (k: string) => `${INPUT} w-20 px-2 text-center font-semibold ${bad.has(k) ? "border-[color:var(--color-danger)]" : ""}`;
 
   return (
     <Modal
@@ -118,14 +118,14 @@ function Dialog({ unitSlug, defaults, onClose }: { unitSlug: string; defaults: L
             {t("create.mode")} <span className="ml-1 text-xs font-normal text-[color:var(--color-muted)]">{t("create.modeLocked")}</span>
           </legend>
           <label data-testid="ticket-create-mode-SESSION" className="flex cursor-pointer gap-3 rounded-xl border-2 border-[color:var(--color-ink)] p-4">
-            <input type="radio" name="mode" checked readOnly className="mt-1 accent-[color:var(--color-ink)]" />
+            <input type="radio" name="mode" checked readOnly className="mt-0.5 h-5 w-5 shrink-0 accent-[color:var(--color-ink)]" />
             <span>
               <b className="block text-sm">{t("create.sessionTitle")}</b>
               <span className="text-xs text-[color:var(--color-muted)]">{t("create.sessionDesc")}</span>
             </span>
           </label>
           <label data-testid="ticket-create-mode-OPEN_DATED" aria-disabled="true" className="flex cursor-not-allowed gap-3 rounded-xl border bg-[color:var(--color-surface-2)] p-4">
-            <input type="radio" name="mode" disabled className="mt-1" />
+            <input type="radio" name="mode" disabled className="mt-0.5 h-5 w-5 shrink-0" />
             <span>
               <b className="block text-sm text-[color:var(--color-muted)]">{t("create.odTitle")}</b>
               <span className="text-xs text-[color:var(--color-muted)]">{t("create.openDatedOff")}</span>
@@ -160,7 +160,11 @@ function Dialog({ unitSlug, defaults, onClose }: { unitSlug: string; defaults: L
             {rows.map((r) => (
               <div key={r.key} data-testid="ticket-create-type" className="grid grid-cols-[1fr_auto] items-center gap-x-3 gap-y-2 px-4 py-3 sm:grid-cols-[1fr_7rem_7rem_4rem]">
                 <div className="col-span-2 min-w-0 sm:col-span-1">
-                  <input aria-label={t("create.newType")} data-testid="ticket-create-type-name" className={`${INPUT} font-semibold ${bad.has(`name:${r.key}`) ? "border-[color:var(--color-danger)]" : ""}`} value={r.name} placeholder={t("create.newType")} onChange={(e) => setRow(r.key, { name: e.target.value })} />
+                  {r.fixed ? (
+                    <b data-testid="ticket-create-type-name" className="block text-sm [overflow-wrap:anywhere]">{r.name}</b>
+                  ) : (
+                    <input aria-label={t("create.newType")} data-testid="ticket-create-type-name" className={`${INPUT} font-semibold ${bad.has(`name:${r.key}`) ? "border-[color:var(--color-danger)]" : ""}`} value={r.name} placeholder={t("create.newType")} onChange={(e) => setRow(r.key, { name: e.target.value })} />
+                  )}
                   {r.sub && <span className="mt-0.5 block text-xs text-[color:var(--color-muted)]">{r.sub}</span>}
                 </div>
                 <label className="flex items-center gap-2 text-xs text-[color:var(--color-muted)] sm:block">

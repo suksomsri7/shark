@@ -5,7 +5,7 @@
 //   รหัสที่ไม่รู้จัก ⇒ ข้อความทั่วไป + รหัสดิบตัวเล็ก
 // ─────────────────────────────────────────────────────────────
 import { useLocale, useTranslations } from "next-intl";
-import { dateTimeLabel, hm, type Fail } from "./fmt";
+import { dateTimeLabel, hm, type Fail, useCal } from "./fmt";
 import { Icon, Note } from "./ui";
 
 const UPPER = /^[A-Z][A-Z_]*$/;
@@ -27,6 +27,7 @@ export function useErrorText() {
   const t = useTranslations("ticket");
   const tg = useTranslations("ticket.group");
   const locale = useLocale();
+  const cal = useCal();
   return (f: Fail, c: ErrorCtx = {}): { title: string; hint: string; known: boolean; sub: string | null } => {
     const d = rec(f.details);
     const code = f.code;
@@ -41,7 +42,7 @@ export function useErrorText() {
     switch (code) {
       case "VALIDATION": {
         const when = str(d.startsAt) || str(d.endsAt);
-        return { title: t(`${base}.title`, { n: num(d.n), when: when ? dateTimeLabel(when, locale) : "" }), hint: t(`${base}.hint`), known: true, sub };
+        return { title: t(`${base}.title`, { n: num(d.n), when: when ? dateTimeLabel(when, cal) : "" }), hint: t(`${base}.hint`), known: true, sub };
       }
       case "SESSION_DUPLICATE": {
         const time = str(d.startsAt) ? hm(str(d.startsAt)) : c.time ?? "";

@@ -10,7 +10,7 @@ import { useEffect, useRef, useState, useTransition } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { archiveEventAction, setEventStatusAction, updateEventAction } from "@/lib/modules/ticket/actions";
 import { ErrorNotice } from "./ErrorNotice";
-import { baht, dayLabel, isFail, n0, ymdOf, type EventVM, type Fail } from "./fmt";
+import { baht, dayLabel, isFail, n0, ymdOf, type EventVM, type Fail, useCal } from "./fmt";
 import { BTN_GHOST, BTN_PRIMARY, Chip, Field, INPUT, Icon, Modal, Note, eventTone } from "./ui";
 
 export type HeaderPerms = { canSetStatus: boolean; canArchive: boolean; canEditEvent: boolean; showMoney: boolean };
@@ -19,10 +19,11 @@ const STATUSES = ["DRAFT", "PUBLISHED", "ENDED", "CANCELLED"] as const;
 export function EventHeader({ unitSlug, vm, hp, tab }: { unitSlug: string; vm: EventVM; hp: HeaderPerms; tab: "sessions" | "types" | "sell" }) {
   const t = useTranslations("ticket");
   const locale = useLocale();
+  const cal = useCal();
   const ev = vm.event;
   const base = `/app/u/${unitSlug}/ticket`;
   const eventHref = `${base}/event/${ev.id}`;
-  const dates = [ev.startAt ? dayLabel(ymdOf(ev.startAt), locale, { weekday: false }) : null, ev.endAt ? dayLabel(ymdOf(ev.endAt), locale, { weekday: false }) : null].filter(Boolean);
+  const dates = [ev.startAt ? dayLabel(ymdOf(ev.startAt), cal, { weekday: false }) : null, ev.endAt ? dayLabel(ymdOf(ev.endAt), cal, { weekday: false }) : null].filter(Boolean);
   const desc = [t(`mode.${ev.saleMode === "OPEN_DATED" ? "OPEN_DATED" : "SESSION"}`), ev.venue, dates.length === 2 && dates[0] !== dates[1] ? `${dates[0]} – ${dates[1]}` : dates[0]].filter(Boolean).join(" · ");
   const s = vm.summary;
   const tabs = [
@@ -37,7 +38,7 @@ export function EventHeader({ unitSlug, vm, hp, tab }: { unitSlug: string; vm: E
           <Link href={base} className="text-sm text-[color:var(--color-muted)]">
             ← {t("event.back")}
           </Link>
-          <h1 data-testid="ticket-event-title" className="text-2xl font-semibold [overflow-wrap:anywhere]">{ev.name}</h1>
+          <h1 data-testid="ticket-event-title" className="text-2xl font-semibold [overflow-wrap:anywhere]">{locale === "en" && ev.nameEn ? ev.nameEn : ev.name}</h1>
           <p className="text-sm text-[color:var(--color-muted)] [overflow-wrap:anywhere]">{desc}</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">

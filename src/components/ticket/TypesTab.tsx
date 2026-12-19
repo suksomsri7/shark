@@ -10,7 +10,7 @@ import { useEffect, useState, useTransition } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { addTypeAction, previewTypeDefaultQuotaAction, removeTypeAction, setTypeDefaultQuotaAction, updateTypeAction } from "@/lib/modules/ticket/actions";
 import { ErrorNotice } from "./ErrorNotice";
-import { addDays, baht, bahtInput, dayLabel, hm, intOrNull, isFail, n0, satangOfInput, ymdOf, type EventVM, type Fail, type TypeRow } from "./fmt";
+import { addDays, baht, bahtInput, dayLabel, hm, intOrNull, isFail, n0, satangOfInput, ymdOf, type EventVM, type Fail, type TypeRow, useCal } from "./fmt";
 import { BTN_GHOST, BTN_PRIMARY, Field, INPUT, Icon, LINK, Modal, Note, ReadonlyBar } from "./ui";
 
 export type TypePerms = { canTypeDelete: boolean };
@@ -18,6 +18,7 @@ export type TypePerms = { canTypeDelete: boolean };
 export default function TypesTab({ unitSlug, vm, tp }: { unitSlug: string; vm: EventVM; tp: TypePerms }) {
   const t = useTranslations("ticket");
   const locale = useLocale();
+  const cal = useCal();
   const router = useRouter();
   const [dlg, setDlg] = useState<{ kind: "add" } | { kind: "edit"; type: TypeRow } | { kind: "quota"; type: TypeRow } | { kind: "off"; type: TypeRow } | null>(null);
   const [err, setErr] = useState<Fail | null>(null);
@@ -218,6 +219,7 @@ type Preview = { futureOpen: number; fail: { sessionId: string; startsAt: string
 function QuotaDialog({ unitSlug, vm, type, name, onClose }: { unitSlug: string; vm: EventVM; type: TypeRow; name: string; onClose: () => void }) {
   const t = useTranslations("ticket");
   const locale = useLocale();
+  const cal = useCal();
   const router = useRouter();
   const [pending, start] = useTransition();
   const [quota, setQuota] = useState(String(type.quota));
@@ -307,7 +309,7 @@ function QuotaDialog({ unitSlug, vm, type, name, onClose }: { unitSlug: string; 
                   <span className="flex min-w-0 gap-2">
                     <Icon.X />
                     <span className="min-w-0">
-                      <b className="block">{`${dayLabel(ymdOf(x.startsAt), locale)} ${hm(x.startsAt)}`}</b>
+                      <b className="block">{`${dayLabel(ymdOf(x.startsAt), cal)} ${hm(x.startsAt)}`}</b>
                       <span className="text-xs text-[color:var(--color-muted)]">{t("types.failRow", { name: typeLabel, sold: x.sold, held: x.held, quota: q ?? 0 })}</span>
                     </span>
                   </span>

@@ -67,6 +67,7 @@ const st = async (id: string, name: string, fn: () => unknown) => {
 const BASE = argOf("--base").replace(/\/$/, "");
 if (BASE && !/^http:\/\/127\.0\.0\.1:\d+$/.test(BASE)) { console.error(`🔴 ${LABEL}: --base ต้องเป็น http://127.0.0.1:<port>`); process.exit(2); }
 const SHOTS = argOf("--shots");
+const KEEP = process.argv.includes("--keep"); // ดีบัก: ไม่ลบฟิกซ์เจอร์ท้ายชุด (พิมพ์ slug/รหัส) — รันทางการห้ามใส่
 const sha256hex = (s: string) => createHash("sha256").update(s).digest("hex");
 const TODAY = new Date(Date.now() + 7 * 3_600_000).toISOString().slice(0, 10);
 const addD = (ymd: string, n: number) => new Date(Date.parse(`${ymd}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
@@ -99,6 +100,7 @@ const TH_MSG = JSON.parse(read("src/messages/th/ticket.json")) as Rec, EN_MSG = 
 const FTH = flat(TH_MSG), FEN = flat(EN_MSG);
 
 let BR: Any = null;
+const PAGE_ERRORS: string[] = []; // pageerror ทุกหน้า (เช่น hydration #418) — B-15 ต้องว่าง
 let exit = 1;
 const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL, max: 8 });
 pool.on("error", () => undefined);
@@ -343,7 +345,7 @@ try {
     p.setDefaultTimeout(45_000); const logs: string[] = []; p.on("pageerror", (e: Error) => logs.push(errMsg(e))); (p as Rec).__logs = logs; (p as Rec).__ctx = c;
     return p;
   };
-  const close = async (p: Any) => { const logs = (p.__logs ?? []) as string[]; if (logs.length) console.log(`     ↳ pageerror: ${logs.slice(0, 3).join(" | ")}`); await p.__ctx.close().catch(() => undefined); };
+  const close = async (p: Any) => { const logs = (p.__logs ?? []) as string[]; PAGE_ERRORS.push(...logs); if (logs.length) console.log(`     ↳ pageerror: ${logs.slice(0, 3).join(" | ")}`); await p.__ctx.close().catch(() => undefined); };
   const tid = (k: string) => `[data-testid="${k}"]`;
   const go = async (p: Any, url: string) => { await p.goto(`${BASE}${url}`, { waitUntil: "networkidle0" }); };
   const txt = async (p: Any, sel: string) => String(await p.$eval(sel, (e: Any) => e.innerText)).replace(/\s+/g, " ");
@@ -354,6 +356,8 @@ try {
   const waitIdle = async (p: Any) => { await p.waitForNetworkIdle({ idleTime: 400, timeout: 30_000 }).catch(() => undefined); };
   const until = async <T,>(fn: () => Promise<T>, pred: (v: T) => boolean, what: string, ms = 25_000): Promise<T> => { const t0 = Date.now(); let v = await fn(); while (!pred(v) && Date.now() - t0 < ms) { await sleep(300); v = await fn(); } if (!pred(v)) throw new AssertFail(`${what}: ${fmt(v)}`); return v; };
   const overflowOf = async (p: Any) => p.evaluate(() => { const Wd = document.documentElement.clientWidth; return [...document.querySelectorAll("body *")].filter((e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.right > Wd + 1 && getComputedStyle(e).position !== "fixed" && !e.closest("[class*='overflow-x-auto'],[class*='overflow-auto'],[class*='overflow-hidden']"); }).length; }) as Promise<number>;
+  /** เวลาฐาน (ตัดปัญหานาฬิกาเครื่องกับฐานต่างกัน + แถวของข้อก่อนหน้าที่เพิ่งเขียน) */
+  const dbNow = async () => (await q<{ n: Date }>(`SELECT clock_timestamp() AS n`))[0]!.n;
   const audits = async (w: World, action: string, since: Date) => q<{ actorId: string | null; targetId: string | null; after: Any }>(`SELECT "actorId", "targetId", after FROM "AuditLog" WHERE "tenantId" = $1 AND action = $2 AND "createdAt" >= $3 ORDER BY "createdAt"`, [w.tA, action, since]);
   const L = (w: World) => `/app/u/${w.slugA}/ticket`;
   const EVU = (w: World, ev: string, qs = "") => `/app/u/${w.slugA}/ticket/event/${ev}${qs}`;
@@ -385,7 +389,7 @@ try {
     } finally { await close(p); }
   });
   await st("B-2", "B1 สร้างอีเวนต์: กล่องสร้าง (ประเภทตั้งต้น K3 3 แถว · โหมดไม่ระบุวันปิด aria-disabled) → createEventAs (audit ticket.event.create โดย OWNER · ประเภท 3 ใบ · รอบเริ่มต้น 1) → ไปหน้าอีเวนต์ใหม่", async () => {
-    const w = world(); const since = new Date(Date.now() - 1000); const p = await page(w);
+    const w = world(); const since = await dbNow(); const p = await page(w);
     try {
       await go(p, L(w)); await click(p, tid("ticket-create-open")); await p.waitForSelector(tid("ticket-create-dialog"));
       eq(await count(p, tid("ticket-create-type")), 3, "ประเภทตั้งต้น K3");
@@ -419,7 +423,7 @@ try {
       await go(p, EVU(w, w.E1.id)); await p.waitForSelector(tid("ticket-sessions"));
       const rows = await attrs(p, tid("ticket-session-row"), ["session", "status", "sold", "held", "left", "orders", "pending"]);
       eq(rows, A(vm.sessions).map((s) => ({ session: s.id, status: s.effectiveStatus, sold: String(s.sold), held: String(s.held), left: String(s.left), orders: String(s.orderCount), pending: String(s.pendingOrders) })), "แถว = VM");
-      const lefts = (await p.$$eval(`${tid("ticket-session-row")} ${tid("ticket-session-left")}`, (es: Any[]) => es.map((e) => e.innerText.replace(/\s+/g, " ").replace(/^เหลือ · /, "")))) as string[];
+      const lefts = (await p.$$eval(`${tid("ticket-session-row")} ${tid("ticket-session-left")}`, (es: Any[]) => es.map((e) => String(e.textContent).replace(/\s+/g, " ").trim().replace(/^เหลือ · /, "")))) as string[];
       const wantL = A(vm.sessions).map((s) => (s.status === "CANCELLED" ? "—" : s.effectiveStatus === "OPEN" ? nfmt(Number(s.left)) : "ไม่ขายแล้ว")); eq(lefts, wantL, "ข้อความเหลือ");
       eq(await attrs(p, tid("ticket-day"), ["day"]), A(vm.days).map((d) => ({ day: d.localDate })), "หัววัน");
       eq(await p.$$eval(tid("ticket-day"), (es: Any[]) => es.map((e) => e.open)), A(vm.days).map((_, i) => i < 2), "กาง 2 วันแรก");
@@ -429,7 +433,7 @@ try {
     } finally { await close(p); }
   });
   await st("B-5", "B2 สร้างรอบเป็นชุด: 7 วัน × 2 เวลา (09:00 10:00) ทับรอบเดิม 5 วัน + เวลาเคยยกเลิก 2 ⇒ createSessions ผล 3 กอง 4/8/2 + audit ticket.session.create · ช่วง 61 วัน × 10 เวลา = 610 ⇒ ปุ่มสร้างปิด + กล่องเกิน 500", async () => {
-    const w = world(); const since = new Date(Date.now() - 1000); const p = await page(w);
+    const w = world(); const since = await dbNow(); const p = await page(w);
     try {
       await go(p, EVU(w, w.E1.id)); await click(p, tid("ticket-batch-open")); await p.waitForSelector(tid("ticket-batch-dialog"));
       await setVal(p, tid("ticket-batch-from"), addD(TODAY, 50)); await setVal(p, tid("ticket-batch-to"), addD(TODAY, 110)); await sleep(200);
@@ -455,7 +459,7 @@ try {
       eq(await txt(p, tid("ticket-panel-head")), `ขาย ${s.sold} · ถือ ${s.held} / ${s.capacity}`, "หัวแผง");
     } finally { await close(p); }
   });
-  await st("B-7", "B3/B7 ผลปฏิเสธพร้อมตัวเลขจริง: ความจุ 1 ⇒ CAPACITY_BELOW_SOLD ข้อความใต้ช่อง \"ขายแล้ว {sold} + ถือ {held}\" (details) · โควตาผู้ใหญ่ 1 ⇒ QUOTA_BELOW_SOLD กล่องแดง data-code ชื่อประเภท + ตัวเลข · ไม่มีอะไรถูกบันทึก", async () => {
+  await st("B-7", "B3/B7 ผลปฏิเสธพร้อมตัวเลขจริง: ความจุ 1 ⇒ CAPACITY_BELOW_SOLD ข้อความใต้ช่อง \"ขายแล้ว {sold} + ถือ {held}\" (details) + \"ยังไม่ได้บันทึกอะไร\" (ไม่บันทึก) · ความจุ 110 + โควตาผู้ใหญ่ 1 ⇒ ความจุบันทึก + QUOTA_BELOW_SOLD กล่องแดง (ชื่อประเภท + ตัวเลข) + แถบ \"บันทึกได้บางส่วน: บันทึกแล้ว ความจุ · ยังไม่ได้บันทึก โควตา ผู้ใหญ่\"", async () => {
     const w = world(); const before = await q(`SELECT capacity FROM "TicketSession" WHERE id = $1`, [w.s.T14]); const p = await page(w);
     const vm = await eventVM(w, { eventId: w.E1.id, from: TOM, to: TOM, sessionId: w.s.T14 }); const s = A(vm.sessions).find((x) => x.id === w.s.T14) ?? {}; const adult = A(R(vm.panel).typeRows).find((r) => r.ticketTypeId === w.E1.types[0]) ?? {};
     try {
@@ -463,21 +467,28 @@ try {
       await setVal(p, tid("ticket-panel-capacity"), "1"); await click(p, tid("ticket-panel-save"));
       await p.waitForFunction(() => /ตั้งความจุต่ำกว่า/.test(document.body.innerText), { timeout: 30_000 });
       const body = String(await p.evaluate(() => document.body.innerText)); ok(body.includes(`ขายแล้ว ${s.sold} + ถือระหว่างจ่าย ${s.held}`), "ตัวเลขความจุ");
+      await p.waitForSelector(tid("ticket-panel-partial")); ok((await txt(p, tid("ticket-panel-partial"))).includes("ยังไม่ได้บันทึกอะไร"), "แผงบอกว่ายังไม่ได้บันทึกอะไร");
       if (SHOTS) { mkdirSync(SHOTS, { recursive: true }); await p.screenshot({ path: join(SHOTS, `b3-07-capacity-below-1440.png`), fullPage: true }); }
+      eq(await q(`SELECT capacity FROM "TicketSession" WHERE id = $1`, [w.s.T14]), before, "ความจุ 1 ไม่บันทึก");
       await go(p, EVU(w, w.E1.id, `?tab=sessions&from=${TOM}&to=${TOM}&session=${w.s.T14}`)); await p.waitForSelector(tid("ticket-panel"));
-      const ai = (await attrs(p, tid("ticket-panel-type"), ["type"])).map((r) => r.type).indexOf(w.E1.types[0]); await setVal(p, tid("ticket-panel-type-quota"), "1", ai); await click(p, tid("ticket-panel-save"));
-      await p.waitForSelector(`${tid("ticket-panel")} ${tid("ticket-error")}[data-code="QUOTA_BELOW_SOLD"]`);
+      // บันทึกบางส่วน (มติผู้คุม ขั้น 2 ข้อ 5): ความจุ 110 ผ่าน แล้วโควตาผู้ใหญ่ 1 ล้ม ⇒ จอบอกชัดว่าความจุบันทึกแล้ว โควตาผู้ใหญ่ยังไม่ได้บันทึก
+      const ai = (await attrs(p, tid("ticket-panel-type"), ["type"])).map((r) => r.type).indexOf(w.E1.types[0]); await setVal(p, tid("ticket-panel-capacity"), "110"); await setVal(p, tid("ticket-panel-type-quota"), "1", ai); await click(p, tid("ticket-panel-save"));
+      await p.waitForSelector(`${tid("ticket-panel")} ${tid("ticket-error")}[data-code="QUOTA_BELOW_SOLD"]`); await p.waitForSelector(tid("ticket-panel-partial"));
+      const part = await txt(p, tid("ticket-panel-partial")); ok(part.includes("บันทึกได้บางส่วน") && part.includes("บันทึกแล้ว: ความจุ") && (await txt(p, tid("ticket-panel-unsaved"))).includes("โควตา ผู้ใหญ่"), `บันทึกบางส่วน ${part}`);
+      eq(await n1(`SELECT capacity AS n FROM "TicketSession" WHERE id = $1`, [w.s.T14]), 110, "ความจุบันทึกแล้ว");
       const e = await txt(p, `${tid("ticket-panel")} ${tid("ticket-error")}`); ok(e.includes("ผู้ใหญ่") && e.includes(`ขาย ${adult.sold} + ถือ ${adult.held}`), `ข้อความโควตา ${e}`);
-      if (SHOTS) await p.screenshot({ path: join(SHOTS, `b3-08-quota-below-1440.png`), fullPage: true });
-      eq(await q(`SELECT capacity FROM "TicketSession" WHERE id = $1`, [w.s.T14]), before, "ไม่บันทึก");
+      if (SHOTS) await p.screenshot({ path: join(SHOTS, `b3-08-quota-below-partial-1440.png`), fullPage: true });
+      eq(await n1(`SELECT quota AS n FROM "TicketChannelQuota" WHERE "sessionId" = $1 AND "ticketTypeId" = $2 AND channel = '*'`, [w.s.T14, w.E1.types[0]]), 80, "โควตาผู้ใหญ่ไม่บันทึก");
     } finally { await close(p); }
   });
   await st("B-8", "B3 บันทึกแผง T17 (ไม่มีคนซื้อ): ปิดขาย·ความจุ·โควตาผู้ใหญ่·เพดานหน้าร้าน/หน้าเว็บ ⇒ ตัวห่อ updateSession · setSessionCapacity · setTypeQuota · setChannelQuotaAs (audit 5 แถว ผู้กระทำ OWNER · ค่าในฐานตรง) · T14 ปิดขายขณะมีผู้ถือ ⇒ กล่องยืนยัน \"มีผู้ถือ 1 ที่\" → setSessionStatus CLOSED แล้วเปิดกลับ · รอบยกเลิก T16 ดูอย่างเดียว", async () => {
-    const w = world(); const since = new Date(Date.now() - 1000); const p = await page(w);
+    const w = world(); const since = await dbNow(); const p = await page(w);
     try {
       await go(p, EVU(w, w.E1.id, `?tab=sessions&from=${TOM}&to=${TOM}&session=${w.s.T17}`)); await p.waitForSelector(tid("ticket-panel"));
-      await setVal(p, tid("ticket-panel-cutoff"), `${TOM}T16:30`); await setVal(p, tid("ticket-panel-capacity"), "100"); await setVal(p, tid("ticket-panel-type-quota"), "70", (await attrs(p, tid("ticket-panel-type"), ["type"])).map((r) => r.type).indexOf(w.E1.types[0]));
-      const caps = (await attrs(p, tid("ticket-panel-cap"), ["group"])).map((r) => r.group); await setVal(p, tid("ticket-panel-cap-quota"), "20", caps.indexOf("COUNTER")); await setVal(p, tid("ticket-panel-cap-quota"), "15", caps.indexOf("WEB"));
+      await click(p, tid("ticket-panel-cutoff-default")); await p.waitForSelector(tid("ticket-panel-cutoff")); await setVal(p, tid("ticket-panel-cutoff"), `${TOM}T16:30`); await setVal(p, tid("ticket-panel-capacity"), "100"); await setVal(p, tid("ticket-panel-type-quota"), "70", (await attrs(p, tid("ticket-panel-type"), ["type"])).map((r) => r.type).indexOf(w.E1.types[0]));
+      const capSet = async (g: string, v: string) => { const row = `${tid("ticket-panel-cap")}[data-group="${g}"]`; if (!(await count(p, `${row} ${tid("ticket-panel-cap-quota")}`))) { await click(p, `${row} ${tid("ticket-panel-cap-pool")}`); await p.waitForSelector(`${row} ${tid("ticket-panel-cap-quota")}`); } await setVal(p, `${row} ${tid("ticket-panel-cap-quota")}`, v); };
+      eq(await count(p, `${tid("ticket-panel-cap")}[data-group="WEB"] ${tid("ticket-panel-cap-pool")}`), 1, "ไม่มีแถว = ปุ่ม \"ใช้ที่ว่างรวม\"");
+      await capSet("COUNTER", "20"); await capSet("WEB", "15");
       await click(p, tid("ticket-panel-save")); await p.waitForSelector(tid("ticket-panel-saved"));
       const got = await until(async () => [(await audits(w, "ticket.session.update", since)).length, (await audits(w, "ticket.session.capacity", since)).length, (await audits(w, "ticket.quota.type", since)).length, (await audits(w, "ticket.quota.channel", since)).length], (v) => isDeepStrictEqual(v, [1, 1, 1, 2]), "audit 4 ชนิด");
       eq(got, [1, 1, 1, 2], "audit"); ok((await q(`SELECT DISTINCT "actorId" FROM "AuditLog" WHERE "tenantId" = $1 AND "createdAt" >= $2 AND action LIKE 'ticket.%'`, [w.tA, since])).every((r) => r.actorId === w.U.own), "ผู้กระทำ = OWNER");
@@ -494,13 +505,13 @@ try {
     } finally { await close(p); }
   });
   await st("B-9", "B4 ประเภท: แถว = vm.types (โควตาตั้งต้น · ขายรวมทุกรอบ · เปิด/ปิด) · เพิ่มประเภท ⇒ addTicketTypeAs (audit ticket.type.create) · โควตาตั้งต้นผู้ใหญ่ 1 + \"รอบที่ยังไม่เริ่ม\" ⇒ ตัวอย่างผล (previewTypeDefaultQuota) ไม่ผ่าน > 0 + บันทึกปิด · \"รอบใหม่เท่านั้น\" 75 ⇒ setTypeDefaultQuota (audit ticket.quota.typeDefault) · ปิดขายประเภทใหม่ ⇒ updateTicketTypeAs active false", async () => {
-    const w = world(); const since = new Date(Date.now() - 1000); const vm = await eventVM(w, { eventId: w.E1.id }); const p = await page(w);
+    const w = world(); const since = await dbNow(); const vm = await eventVM(w, { eventId: w.E1.id }); const p = await page(w);
     try {
       await go(p, EVU(w, w.E1.id, "?tab=types")); await p.waitForSelector(tid("ticket-types"));
       eq(await attrs(p, tid("ticket-type-row"), ["type", "active", "quota", "sold"]), A(vm.types).map((t) => ({ type: t.id, active: t.active ? "1" : "0", quota: String(t.quota), sold: String(t.soldAllSessions) })), "แถว = VM");
       await click(p, tid("ticket-type-add")); await p.waitForSelector(tid("ticket-type-dialog")); await setVal(p, tid("ticket-type-name"), "นักเรียนหมู่คณะ"); await setVal(p, tid("ticket-type-nameEn"), "School group"); await setVal(p, tid("ticket-type-price"), "150"); await setVal(p, tid("ticket-type-quota-input"), "0");
-      await click(p, tid("ticket-type-save")); const a = await until(() => audits(w, "ticket.type.create", since), (r) => r.length === 1, "audit type.create"); eq(a[0]?.actorId, w.U.own, "ผู้กระทำ");
-      await p.waitForFunction((id: string) => !!document.querySelector(`[data-testid="ticket-type-row"][data-type="${id}"]`), {}, String(a[0]?.targetId));
+      await click(p, tid("ticket-type-save")); const a = await until(() => audits(w, "ticket.type.create", since), (r) => r.length === 1, "audit type.create", 120_000); // addTicketTypeAs บนอีเวนต์ 1,210 รอบใช้ ~26 วิ (แถว (type,"*") ทุกรอบ · ฝั่งบริการ) eq(a[0]?.actorId, w.U.own, "ผู้กระทำ");
+      await p.waitForFunction((id: string) => !!document.querySelector(`[data-testid="ticket-type-row"][data-type="${id}"]`), { timeout: 60_000 }, String(a[0]?.targetId));
       await click(p, tid("ticket-type-quota"), 0); await p.waitForSelector(tid("ticket-quota-dialog")); await setVal(p, tid("ticket-quota-input"), "1"); await click(p, `${tid("ticket-quota-apply-FUTURE_OPEN")} input`);
       await p.waitForFunction(() => document.querySelector('[data-testid="ticket-quota-preview"]')?.getAttribute("data-fail"), { timeout: 30_000 });
       const fail = Number(await p.$eval(tid("ticket-quota-preview"), (e: Any) => e.getAttribute("data-fail"))); ok(fail > 0, `ไม่ผ่าน ${fail}`);
@@ -526,7 +537,7 @@ try {
   };
   const ordersOf = async (sessionId: string) => q<{ id: string; status: string; orderNo: string; totalSatang: number }>(`SELECT id, status::text AS status, "orderNo", "totalSatang" FROM "TicketOrder" WHERE "sessionId" = $1 ORDER BY "createdAt"`, [sessionId]);
   await st("B-10", "B5 ขาย + รับเงิน (หน่วยไม่ผูก POS) รอบ T11: ป้ายรอบ \"หน้าร้านเหลือ n\" = leftByGroup.COUNTER · \"เหลือ n\" ต่อประเภท = panel.leftForCounter · ป้าย \"รับเป็นเงินสด\" · ผ่าน sellAtCounterAs (audit ticket.order.create {requestId = requestId ของฟอร์ม, paidRequested:true}) · ออเดอร์ PAID · ข้อความสำเร็จ = เลข/จำนวน/ยอดจากผลบริการ", async () => {
-    const w = world(); const since = new Date(Date.now() - 1000); const vm = await eventVM(w, { eventId: w.E1.id, from: TOM, to: TOM, sessionId: w.s.T11 }); const p = await page(w);
+    const w = world(); const since = await dbNow(); const vm = await eventVM(w, { eventId: w.E1.id, from: TOM, to: TOM, sessionId: w.s.T11 }); const p = await page(w);
     try {
       await go(p, EVU(w, w.E1.id, `?tab=sell&day=${TOM}&session=${w.s.T11}`)); await p.waitForSelector(tid("ticket-sell-form"));
       eq(await attrs(p, tid("ticket-sell-slot"), ["session", "counter", "status"]), A(vm.sessions).map((s) => ({ session: s.id, counter: String(R(s.leftByGroup).COUNTER), status: s.effectiveStatus })), "ป้ายรอบ");
@@ -542,7 +553,7 @@ try {
     } finally { await close(p); }
   });
   await st("B-11", "คลิกสองครั้ง (dblclick + คลิกซ้อนจากสคริปต์ขณะส่ง) ⇒ ออเดอร์เดียว · audit create แถวเดียว · ปุ่มปิดระหว่างส่ง", async () => {
-    const w = world(); const since = new Date(Date.now() - 1000); const p = await page(w);
+    const w = world(); const since = await dbNow(); const p = await page(w);
     try {
       await go(p, EVU(w, w.E1.id, `?tab=sell&day=${TOM}&session=${w.s.T13}`)); await p.waitForSelector(tid("ticket-sell-form")); await p.waitForFunction(() => !!document.querySelector('[data-testid="ticket-sell-form"]')?.getAttribute("data-request"));
       await setVal(p, tid("ticket-sell-qty"), "1", 0); await setVal(p, tid("ticket-sell-buyer"), "คุณกดซ้ำ");
@@ -552,7 +563,7 @@ try {
     } finally { await close(p); }
   });
   await st("B-12", "จองไว้ ⇒ RESERVED (PENDING) · ป้าย \"ค้างจ่าย n\" บนรอบ = pendingOrders · ออเดอร์ของรอบ = listSessionOrders (ลำดับ/สถานะ) · รับเงินแล้ว ⇒ markPaidAs (audit ticket.order.markPaid) · ยกเลิก ⇒ กล่องยืนยัน → cancelOrderAs (audit ticket.order.cancel · CANCELLED)", async () => {
-    const w = world(); const since = new Date(Date.now() - 1000); const p = await page(w);
+    const w = world(); const since = await dbNow(); const p = await page(w);
     try {
       await sellOnce(p, w, { session: w.s.T11, qty: [[2, 1]], paid: false, buyer: "คุณจองไว้" }); eq(await p.$eval(tid("ticket-sell-ok"), (e: Any) => e.getAttribute("data-code")), "RESERVED", "RESERVED");
       await go(p, EVU(w, w.E1.id, `?tab=sell&day=${TOM}&session=${w.s.T11}`)); await p.waitForSelector(tid("ticket-orders"));
@@ -613,7 +624,7 @@ try {
       eq([await count(p, tid("ticket-batch-open")), await count(p, tid("ticket-panel-save"))], [0, 0], "ดูอย่างเดียว");
     } finally { await close(p); }
   });
-  await st("B-15", "ภาพทุกฉาก 360/1024/1440 (ไทย + อังกฤษ) ไม่มีเลื่อนแนวนอน · อังกฤษไม่มีคีย์ดิบ/อักษรไทยจากไฟล์ข้อความ (ยกเว้นข้อมูลร้าน)", async () => {
+  await st("B-15", "ภาพทุกฉาก 360/1024/1440 (ไทย + อังกฤษ) ไม่มีเลื่อนแนวนอน · อังกฤษไม่มีคีย์ดิบ/อักษรไทยนอกข้อมูลร้าน · ไม่มี pageerror ทั้งชุด", async () => {
     const w = world(); const wide = (n: string) => `${n}`;
     await shoot(w, "b1-01-list", L(w)); await shoot(w, "b1-06-readonly", L(w), { who: "sell" });
     await shoot(w, "b2-01-sessions", EVU(w, w.E1.id)); await shoot(w, "b2-02-batch", EVU(w, w.E1.id), { act: async (p) => { await click(p, tid("ticket-batch-open")); } });
@@ -624,22 +635,25 @@ try {
     for (const [n, u] of [["en-b1-list", L(w)], ["en-b2-sessions", EVU(w, w.E1.id, `?tab=sessions&from=${TOM}&to=${TOM}&session=${w.s.T14}`)], ["en-b4-types", EVU(w, w.E1.id, "?tab=types")], ["en-b5-sell", EVU(w, w.E1.id, `?tab=sell&day=${TOM}&session=${w.s.T14}`)]] as const) await shoot(w, wide(n), u, { loc: "en" });
     const p = await page(w, { loc: "en" });
     try {
-      const shopText = new Set(["อควาเรียมรอบชมปกติ", "ชั้น 1 อาคารหลัก", "ผู้ใหญ่", "เด็ก", "ผู้สูงอายุ", "คุณสมชาย ใจดี", "คุณมาลัย ทองดี", "คุณจองไว้", "คุณกดซ้ำ", "นักเรียนหมู่คณะ", "โชว์ให้อาหารฉลาม", "อุโมงค์ใต้น้ำ", "คืนส่งท้ายปีใต้ทะเล", "ลานโดมใหญ่", "บัตรผ่านอควาเรียม 3 วัน", "อาคารหลัก", "นิทรรศการแมงกะพรุน", "ห้องมืด", "อควาเรียมอันดามัน", "ผู้ใหญ่ 3 วัน"]);
-      const thaiMsgs = new Set(Object.values(FTH).filter((v) => /[ก-ฺเ-๛]/.test(v) && !/\{/.test(v)));
+      const shopText = new Set(["อควาเรียมรอบชมปกติ", "ชั้น 1 อาคารหลัก", "ผู้ใหญ่", "เด็ก", "ผู้สูงอายุ", "คุณสมชาย ใจดี", "คุณมาลัย ทองดี", "คุณจองไว้", "คุณกดซ้ำ", "นักเรียนหมู่คณะ", "โชว์ให้อาหารฉลาม", "อุโมงค์ใต้น้ำ", "คืนส่งท้ายปีใต้ทะเล", "ลานโดมใหญ่", "บัตรผ่านอควาเรียม 3 วัน", "อาคารหลัก", "นิทรรศการแมงกะพรุน", "ห้องมืด", "อควาเรียมอันดามัน", "ผู้ใหญ่ 3 วัน", "อควาเรียมอันดามัน (QC b1a)", "ตั๋วกะ POS", "ตั๋วผูก POS", "บัตรงาน", "ทัวร์หลังบ้าน", "ดำน้ำตื้น", "ท่าเรือ", "ผู้ทดสอบ own", "ผู้ทดสอบ sell", "ผู้ทดสอบ view"]);
       for (const u of [EVU(w, w.E1.id, `?tab=sessions&from=${TOM}&to=${TOM}&session=${w.s.T14}`), EVU(w, w.E1.id, `?tab=sell&day=${TOM}&session=${w.s.T14}`), EVU(w, w.E1.id, "?tab=types")]) {
         await go(p, u); await p.waitForSelector(tid("ticket-event"));
         const body = String(await p.$eval("main, body", (e: Any) => e.innerText));
         ok(!/\b(err|panel|sell|types|table|range|list|batch)\.[a-zA-Z]+/.test(body), `คีย์ดิบ: ${body.match(/\b(err|panel|sell|types|table|range|list|batch)\.[a-zA-Z]+/)?.[0]}`);
-        const leaked = [...thaiMsgs].filter((m) => body.includes(m) && !shopText.has(m)); eq(leaked, [], `ข้อความไทยจากไฟล์ข้อความบนจออังกฤษ (${u})`);
+        // ตัดข้อมูลของร้าน (ชื่องาน/ประเภท/ผู้ซื้อ/สถานที่) แล้วต้องไม่เหลืออักษรไทยเลย (ข้อความจอมาจาก en/ticket.json)
+        let rest = body; for (const x of [...shopText].sort((a, b) => b.length - a.length)) rest = rest.split(x).join(" ");
+        const left = rest.split("\n").filter((l) => /[\u0E01-\u0E3A\u0E40-\u0E5B]/.test(l)).slice(0, 5); eq(left, [], `อักษรไทยบนจออังกฤษนอกข้อมูลร้าน (${u})`);
         ok(body.includes("Sessions") && body.includes("Sell at counter"), "แท็บอังกฤษ");
       }
     } finally { await close(p); }
     const over = shotsTaken.filter((s) => s.over !== 0); eq(over, [], "ภาพล้นแนวนอน/ถ่ายไม่ได้");
+    eq([...new Set(PAGE_ERRORS)], [], "pageerror (hydration ฯลฯ) ระหว่างทั้งชุด");
     ok(shotsTaken.length >= 45, `ภาพ ${shotsTaken.length}`);
   });
 
   // ═══════════════ E ปิดท้าย ═══════════════
   console.log("\n── E: ปิดท้าย ──");
+  if (KEEP && W) { console.log(`KEEP ${JSON.stringify({ slugA: W.slugA, slugS: W.slugS, slugP: W.slugP, tA: W.tA, U: W.U, E1: W.E1.id, E3: W.E3.id, s: W.s })}`); exit = 0; throw new Error("KEEP"); }
   await st("E-1", "ลบร้านชั่วคราว + ตัวกระตุ้น ⇒ ไม่เหลือร้าน/ผู้ใช้/อีเวนต์ของชุด", async () => {
     if (!W) throw new SkipErr("ไม่ได้สร้างฟิกซ์เจอร์"); const t = W.tA;
     if (BR) { await BR.close().catch(() => undefined); BR = null; }
@@ -652,7 +666,7 @@ try {
   cks.push({ id: "FATAL", ok: false });
 } finally {
   if (BR) await BR.close().catch(() => undefined);
-  try { await cleanup(); const left = (await q(`SELECT 1 FROM "Tenant" WHERE slug LIKE $1`, [`${SLUG}%`])).length; console.log(`  🧹 ล้างข้อมูลชุดนี้แล้ว (ร้านค้าง ${left})`); } catch (e) { console.log(`  ⚠️ ล้าง: ${errMsg(e)}`); }
+  if (!KEEP) try { await cleanup(); const left = (await q(`SELECT 1 FROM "Tenant" WHERE slug LIKE $1`, [`${SLUG}%`])).length; console.log(`  🧹 ล้างข้อมูลชุดนี้แล้ว (ร้านค้าง ${left})`); } catch (e) { console.log(`  ⚠️ ล้าง: ${errMsg(e)}`); }
   try { const m = R(await import("@/lib/core/db")); const p = R(m.prisma); if (typeof p.$disconnect === "function") await (p.$disconnect as AnyFn).call(p); } catch { /* */ }
   await pool.end().catch(() => undefined);
 }

@@ -6,19 +6,19 @@
 import Link from "next/link";
 import { useLocale, useTranslations } from "next-intl";
 import { ModuleTabs } from "@/components/module-tabs";
-import { PageHeader } from "@/components/ui/PageHeader";
 import CreateEventDialog from "./CreateEventDialog";
-import { addDays, baht, dayLabel, hm, todayYmd, ymdOf, type EventCard, type ListVM } from "./fmt";
+import { addDays, baht, dayLabel, hm, todayYmd, ymdOf, type EventCard, type ListVM, useCal } from "./fmt";
 import { Chip, ReadonlyBar, eventTone } from "./ui";
 
 export function useWhen() {
   const tw = useTranslations("ticket.when");
   const locale = useLocale();
+  const cal = useCal();
   return (iso: string) => {
     const d = ymdOf(iso), today = todayYmd();
     if (d === today) return tw("today", { time: hm(iso) });
     if (d === addDays(today, 1)) return tw("tomorrow", { time: hm(iso) });
-    return tw("date", { date: dayLabel(d, locale), time: hm(iso) });
+    return tw("date", { date: dayLabel(d, cal), time: hm(iso) });
   };
 }
 
@@ -28,11 +28,15 @@ export default function EventList({ unitSlug, unitName, vm }: { unitSlug: string
   const canCreate = vm.perms.canCreate;
   return (
     <div data-testid="ticket-list" className="flex min-w-0 flex-col gap-6">
-      <PageHeader
-        title={t("list.title")}
-        back={{ href: `/app/u/${unitSlug}`, label: unitName }}
-        actions={canCreate ? <CreateEventDialog unitSlug={unitSlug} defaults={vm.defaultTypesFromK3} /> : undefined}
-      />
+      <div className="flex flex-col items-start gap-3 sm:flex-row sm:justify-between">
+        <div className="flex min-w-0 flex-col gap-1">
+          <Link href={`/app/u/${unitSlug}`} className="text-sm text-[color:var(--color-muted)]">
+            ← {unitName}
+          </Link>
+          <h1 className="text-2xl font-semibold">{t("list.title")}</h1>
+        </div>
+        {canCreate && <CreateEventDialog unitSlug={unitSlug} defaults={vm.defaultTypesFromK3} />}
+      </div>
       <ModuleTabs
         data-testid="ticket-tabs"
         items={[
@@ -67,6 +71,7 @@ export default function EventList({ unitSlug, unitName, vm }: { unitSlug: string
 function Card({ e, href, odEnabled }: { e: EventCard; href: string; odEnabled: boolean }) {
   const t = useTranslations("ticket");
   const when = useWhen();
+  const locale = useLocale();
   const cancelled = e.status === "CANCELLED";
   const odOff = e.saleMode === "OPEN_DATED" && !odEnabled;
   const muted = cancelled || odOff;
@@ -87,7 +92,7 @@ function Card({ e, href, odEnabled }: { e: EventCard; href: string; odEnabled: b
       className={`flex min-w-0 items-start justify-between gap-3 rounded-xl border p-4 transition-colors hover:bg-[color:var(--color-surface-2)] ${muted ? "bg-[color:var(--color-surface-2)]" : "bg-[color:var(--color-surface)]"}`}
     >
       <div className="flex min-w-0 flex-col gap-1">
-        <div className={`font-semibold [overflow-wrap:anywhere] ${muted ? "text-[color:var(--color-muted)]" : ""}`}>{e.name}</div>
+        <div className={`font-semibold [overflow-wrap:anywhere] ${muted ? "text-[color:var(--color-muted)]" : ""}`}>{locale === "en" && e.nameEn ? e.nameEn : e.name}</div>
         <div className="text-xs text-[color:var(--color-muted)] [overflow-wrap:anywhere]">
           {head}
           {!cancelled && (
