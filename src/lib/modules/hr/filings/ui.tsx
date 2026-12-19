@@ -210,19 +210,19 @@ export async function FilingSection({ systemId, sp }: { systemId: string; sp: Fi
           </div>
           {docPart && docPart.books.length ? (
             <div className={box} data-testid="hr-filing-pnd1-combined">
-              <span className="text-sm font-semibold">{lang === "en" ? "PND 1 for the month = payroll + 40(1) paid through accounting documents" : "ภ.ง.ด.1 ของเดือน = เงินเดือน + เงินได้ 40(1) ที่จ่ายผ่านเอกสารรายจ่ายในบัญชี"}</span>
-              <span className="text-sm" data-testid="hr-filing-pnd1-payroll">{lang === "en" ? "Payroll (this screen · by actual pay date)" : "ส่วนเงินเดือน (จอนี้ · ตามวันจ่ายจริง)"}: {baht(preview.totalSatang)} · {lang === "en" ? "tax" : "ภาษี"} {baht(preview.taxSatang)}</span>
+              <span className="text-sm font-semibold">{t("pnd1Combined") /* audit 1214 POST3 ▸ texts of this box moved to messages hr.filing.pnd1* (B-L1) ◂ */}</span>
+              <span className="text-sm" data-testid="hr-filing-pnd1-payroll">{t("pnd1Payroll")}: {baht(preview.totalSatang)} · {t("pnd1Tax")} {baht(preview.taxSatang)}</span>
               {docPart.books.map((b) => (
                 <span key={b.systemId} className="text-sm" data-testid="hr-filing-pnd1-docpart">
-                  {lang === "en" ? "Accounting documents" : "ส่วนเอกสารรายจ่าย"} ({b.name}): {baht(b.baseSatang)} · {lang === "en" ? "tax" : "ภาษี"} {baht(b.taxSatang)} ·{" "}
-                  <Link href={`/app/sys/${b.systemId}/account/tax?type=1&period=${fp}`} className="underline">{lang === "en" ? "open in accounting" : "ดูในบัญชี"}</Link>
-                  {b.filed ? (lang === "en" ? " · marked filed" : " · ทำเครื่องหมายยื่นแล้ว (ยอดรวม)") : ""}
+                  {t("pnd1DocPart")} ({b.name}): {baht(b.baseSatang)} · {t("pnd1Tax")} {baht(b.taxSatang)} ·{" "}
+                  <Link href={`/app/sys/${b.systemId}/account/tax?type=1&period=${fp}`} className="underline">{t("pnd1Open")}</Link>
+                  {b.filed ? t("pnd1Filed") : ""}
                 </span>
               ))}
               <span className="text-sm font-semibold" data-testid="hr-filing-pnd1-total">
-                {lang === "en" ? "Combined" : "รวมที่ต้องยื่น"}: {baht(preview.totalSatang + docPart.books.reduce((t, b) => t + b.baseSatang, 0))} · {lang === "en" ? "tax" : "ภาษี"} {baht(preview.taxSatang + docPart.books.reduce((t, b) => t + b.taxSatang, 0))}
+                {t("pnd1Total")}: {baht(preview.totalSatang + docPart.books.reduce((a, b) => a + b.baseSatang, 0))} · {t("pnd1Tax")} {baht(preview.taxSatang + docPart.books.reduce((a, b) => a + b.taxSatang, 0))}
               </span>
-              <span className={muted}>{lang === "en" ? "The RD file from this screen holds payroll lines only — add the document lines from accounting before filing." : "ไฟล์ยื่นจากจอนี้มีเฉพาะรายการเงินเดือน — รายการจากเอกสารรายจ่ายให้เพิ่มจากหน้าบัญชีก่อนยื่น (ยื่นแบบเดียวต่อเดือน)"}</span>
+              <span className={muted}>{t("pnd1FileNote")}</span>
             </div>
           ) : null}
           {preview.warnings.length ? (

@@ -69,6 +69,7 @@ Branch on `error.code`, never on the message text. The list is shared by every S
 | `unprocessable` | 422 | The HR rules refused the request (leave type closed, half day or hours not allowed, outside employment, balance too low, range too long, report too big). | Show `message_th` to the shop owner as is; it is the app's own wording. |
 | `upstream_unavailable` | 503 | Temporarily unavailable. | Retry shortly (with the same `Idempotency-Key` for a write). |
 | `idempotency_outcome_unknown` | 409 | A temporary failure hit the request after it had started, so it is unknown whether the leave was filed. | Read `GET /leaves?status=PENDING`. If the leave is not there, send again with a NEW key. |
+| `legal_ack_required` | 409 | Another SHARK module only. The HR API never returns this code. | Nothing to do here. |
 
 ## Operations
 

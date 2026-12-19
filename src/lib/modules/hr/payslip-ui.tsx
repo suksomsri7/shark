@@ -160,6 +160,7 @@ export async function SlipCard({ d, backHref, pdfHref, certHref, history, showEm
           {history.map((h) => (
             <Link key={h.runId} href={h.href} data-testid={`hr-slip-hist-${h.runId}`} className="flex min-h-[44px] items-center gap-2.5 border-t border-[color:var(--color-line)] py-2.5 text-[15px] tabular-nums first:border-t-0">
               <span>{periodText(h.periodKey, t, locale)}</span>
+              {h.unpaid ? <span className={`text-xs ${muted}`}>{t("unpaid") /* audit 1214 POST3 ◂ */}</span> : null}
               <span className="flex-1" />
               <b>{h.netSatang === null ? t("rowProblem") : `฿${amt(h.netSatang)}`}</b>
               <span aria-hidden className={muted}>
@@ -234,6 +235,7 @@ async function YearCard({ y, mine = false }: { y: YearDto; mine?: boolean }) {
         {y.slips.map((h) => (
           <Link key={h.runId} href={h.href} data-testid={mine ? `hr-self-slip-${h.runId}` : `hr-slip-hist-${h.runId}`} className="flex min-h-[44px] items-center gap-2.5 border-t border-[color:var(--color-line)] py-2 text-[15px] tabular-nums">
             <span>{periodText(h.periodKey, t, locale)}</span>
+            {h.unpaid ? <span className={`text-xs ${muted}`}>{t("unpaid") /* audit 1214 POST3 ▸ approved, not paid yet: listed, not in the year totals (= 50 Tawi) ◂ */}</span> : null}
             <span className="flex-1" />
             <b>{h.netSatang === null ? t("rowProblem") : `฿${amt(h.netSatang)}`}</b>
             <span aria-hidden className={muted}>

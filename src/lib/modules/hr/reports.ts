@@ -10,6 +10,7 @@ import { tenantDb } from "@/lib/core/db";
 import { lockHrSettings, writeHrSettingsKeys } from "./settings-lock"; // HR-SET-1 ◂
 import { writeAudit } from "@/lib/core/audit";
 import { liveOpeningsIn } from "./payroll-opening-read"; // HR H3.4-YTD ▸ fix round (NOTE-5) ◂
+import { payrollPayDatesInTx } from "@/lib/modules/account"; // audit 1214 POST3 ▸ วันจ่ายจริง (ตัวอ่านเดียวกับ ภ.ง.ด.1/1ก · 50 ทวิ) ◂
 import { canViewPayroll, evaluate, type MembershipCtx } from "@/lib/core/rbac";
 import { employeeUnitsOf, hrScopeOf, isAllBranches, unitNamesOf, unitTargetOf, unitWhere, inPayScope, payScopeWhere, PAY_SCOPE_EXCLUDED_TEXT, type HrScope } from "./scope"; // HR PRIV-2 ▸ + ขอบเขตค่าจ้าง ◂
 import { neutralizeFormula } from "@/lib/core/csv"; // HR PRIV-2 ▸ R5 มติ 6: ตัวกันสูตรของบ้าน (ไม่เขียนชุดที่สอง) ◂
@@ -37,6 +38,7 @@ import {
   reportTable,
   reportTextFor,
   REPORT_YTD_NOTE, // HR H3.4-YTD ◂
+  REPORT_UNPAID_NOTE, // audit 1214 POST3 ◂
   tenthsText,
   wagePartsOf,
   whtIncomeOf,
@@ -397,7 +399,7 @@ type Item = {
   whtSatang: number;
   netSatang: number;
   snapshotJson: unknown;
-  run: { periodKey: string; payDate: Date; status: string; engineVersion: number; journalEntryId: string | null; stepsJson: unknown };
+  run: { id: string; periodKey: string; payDate: Date; status: string; engineVersion: number; journalEntryId: string | null; stepsJson: unknown }; // audit 1214 POST3 ▸ + id ◂
 };
 /** รายการเงินเดือนของรอบ APPROVED/PAID (รุ่น 2 เฉพาะรอบที่ปิดงานแล้ว: มี journalEntryId หรือ stepsJson.finalized — มติ Q5) · อ่านครั้งเดียว */
 async function itemsOf(ctx: Ctx, ids: string[], run: Prisma.HrPayrollRunWhereInput, cap: Cap): Promise<Item[]> {
@@ -416,7 +418,7 @@ async function itemsOf(ctx: Ctx, ids: string[], run: Prisma.HrPayrollRunWhereInp
       whtSatang: true,
       netSatang: true,
       snapshotJson: true,
-      run: { select: { periodKey: true, payDate: true, status: true, engineVersion: true, journalEntryId: true, stepsJson: true } },
+      run: { select: { id: true, periodKey: true, payDate: true, status: true, engineVersion: true, journalEntryId: true, stepsJson: true } }, // audit 1214 POST3 ▸ + id ◂
     },
     orderBy: [{ run: { payDate: "asc" } }, { id: "asc" }],
     take: iCap + 1,
@@ -468,10 +470,33 @@ async function payrollYearRows(ctx: Ctx, period: string, emps: Map<string, Emp>,
 }
 
 /** ภาษี/ประกันสังคม: เดือน/ปีตามวันจ่าย (เวลาไทย — แบบเดียวกับยอดสะสมของ H3.4) · เงินได้ 40(1) = whtIncomeOf */
-async function taxRows(ctx: Ctx, report: "tax-month" | "tax-year", period: string, emps: Map<string, Emp>, cap: Cap, meta: { ytd: boolean } = { ytd: false }): Promise<Row[]> { // HR H3.4-YTD ▸ meta.ytd = รวมยอดยกมาแล้ว (หมายเหตุ) ◂
+/**
+ * audit 1214 POST3 ▸ tax-year = ยอดที่พนักงาน/HR เทียบกับ 50 ทวิ ⇒ รอบชุดเดียวกับ ภ.ง.ด.1ก / 50 ทวิ (filings/service.ts pndRunsIn):
+ *   **จ่ายแล้ว (PAID)** · ปีตาม**วันจ่ายจริง** (ใบจ่ายเงินเดือนในสมุด · ไม่มีใบจ่าย = payDate ของรอบ) · เดือน (months) = เดือนของวันจ่ายจริง ·
+ *   รอบ APPROVED ที่ยังไม่จ่าย (วันจ่ายตามแผนในปีนั้น) ไม่นับ แต่ขึ้นหมายเหตุพร้อมจำนวนคน (ไม่หายเงียบ) — unpaid.n
+ *   กฎ: `common-withholding-tax.md` §7 (50 ทวิ: ลำดับที่ใน ภ.ง.ด.1ก · วันเดือนปีที่จ่าย) §8 §15 (เดือนที่จ่าย) · `domain-labour-payroll.md` วิธีหัก ม.50(1)
+ *   tax-month คงเดิม (APPROVED+PAID ตาม payDate ที่วางแผน — ทะเบียนรายเดือนคู่ ประกันสังคม/สปส.1-10 ที่ยื่นรายรอบ) ◂
+ */
+async function paidRunsInYear(ctx: Ctx, from: Date, to: Date, emps: string[]): Promise<{ ids: string[]; day: Map<string, Date>; unpaid: number }> {
+  const db = tenantDb(ctx);
+  const paid = await db.hrPayrollRun.findMany({ where: { tenantId: ctx.tenantId, systemId: ctx.systemId, status: "PAID" }, select: { id: true, payDate: true } });
+  const actual = paid.length ? await payrollPayDatesInTx(ctx.tenantId, paid.map((r) => r.id), db as unknown as Prisma.TransactionClient) : new Map<string, Date>();
+  const day = new Map(paid.map((r) => [r.id, actual.get(r.id) ?? r.payDate] as const).filter(([, d]) => d >= from && d < to));
+  const unpaid = emps.length
+    ? (await db.hrPayrollItem.findMany({ where: { tenantId: ctx.tenantId, systemId: ctx.systemId, employeeId: { in: emps }, run: { status: "APPROVED", payDate: { gte: from, lt: to } } }, select: { employeeId: true }, distinct: ["employeeId"] })).length
+    : 0;
+  return { ids: [...day.keys()], day, unpaid };
+}
+async function taxRows(ctx: Ctx, report: "tax-month" | "tax-year", period: string, emps: Map<string, Emp>, cap: Cap, meta: { ytd: boolean; unpaid?: number } = { ytd: false }): Promise<Row[]> { // HR H3.4-YTD ▸ meta.ytd = รวมยอดยกมาแล้ว (หมายเหตุ) ◂ · audit 1214 POST3 ▸ meta.unpaid ◂
   const from = report === "tax-month" ? bkk0(`${period}-01`) : bkk0(`${period}-01-01`);
   const to = report === "tax-month" ? bkk0(`${monthBounds(period).next}-01`) : bkk0(`${Number(period) + 1}-01-01`);
-  const sums = sumBy(await itemsOf(ctx, [...emps.keys()], { payDate: { gte: from, lt: to } }, cap));
+  // audit 1214 POST3 ▸ tax-year: รอบที่จ่ายแล้วตามวันจ่ายจริง (ดูบน paidRunsInYear) · วันของรายการ = วันจ่ายจริง (นับเดือน) · tax-month: เดิม ◂
+  const py = report === "tax-year" ? await paidRunsInYear(ctx, from, to, [...emps.keys()]) : null;
+  const items = py
+    ? (py.ids.length ? await itemsOf(ctx, [...emps.keys()], { id: { in: py.ids } }, cap) : []).map((i) => ({ ...i, run: { ...i.run, payDate: py.day.get(i.run.id) ?? i.run.payDate } }))
+    : await itemsOf(ctx, [...emps.keys()], { payDate: { gte: from, lt: to } }, cap);
+  if (py) meta.unpaid = py.unpaid;
+  const sums = sumBy(items); // ◂ audit 1214 POST3
   // HR H3.4-YTD ▸ R7 (Q7): ภาษีทั้งปี = รอบ + ยอดยกมาต้นปีที่ยังมีผล (เงินได้ · ภาษี · ประกันสังคมลูกจ้าง · เดือน) — รายงานอื่นเป็นทะเบียนรอบ ไม่รวม ◂
   const extraMonths = new Map<string, number>();
   if (report === "tax-year" && emps.size) {
@@ -606,7 +631,7 @@ async function buildIn(ctx: Ctx, g: Gate, raw: unknown, o: BuildOpts): Promise<B
   const byId = new Map(emps.map((e) => [e.id, e]));
   const fullId = o.surface === "export" && report === "register" && acc.fullId && fullIdSettingOf(settings);
   let rows: Row[];
-  const ytdMeta = { ytd: false }; // HR H3.4-YTD ◂
+  const ytdMeta: { ytd: boolean; unpaid?: number } = { ytd: false }; // HR H3.4-YTD ◂ · audit 1214 POST3 ▸ + unpaid ◂
   switch (report) {
     case "time":
       rows = await timeRows(ctx, period, byId, cap);
@@ -662,6 +687,7 @@ async function buildIn(ctx: Ctx, g: Gate, raw: unknown, o: BuildOpts): Promise<B
   else if (report === "wages") notes.push(T.s114Note);
   else if (report.startsWith("payroll-") || report.startsWith("tax-")) notes.push(T.taxNote);
   if (ytdMeta.ytd) notes.push(o.locale === "en" ? REPORT_YTD_NOTE.en : REPORT_YTD_NOTE.th); // HR H3.4-YTD ▸ R7 หมายเหตุคงที่เมื่อรวมยอดยกมา ◂
+  if (ytdMeta.unpaid) notes.push((o.locale === "en" ? REPORT_UNPAID_NOTE.en : REPORT_UNPAID_NOTE.th).replace("{n}", String(ytdMeta.unpaid))); // audit 1214 POST3 ▸ รอบอนุมัติแล้วยังไม่จ่าย = ไม่นับ แต่แจ้ง ◂
   if (withheld.size) notes.push(PAY_SCOPE_EXCLUDED_TEXT.replace("{n}", String(withheld.size))); // HR PRIV-2 ▸ มติ 1 ◂
   const en = !def.thaiOnly && o.locale === "en";
   const byKey = new Map(def.columns.map((c) => [c.key, c] as const));
