@@ -1019,13 +1019,14 @@ async function resolvePaymentOutcome(c: Ctx, orderId: string, posBound: boolean)
   if (view.status === "CANCELLED") return { kind: "CANCELLED", view, saleStatus };
   return { kind: "PENDING", view, saleStatus };
 }
-/** เรียก markPaid เดิม · จับรหัสของ POS (PosSaleError.code · อื่น ⇒ "ERROR") — ไม่ใช้ผลการ throw ตัดสิน */
-async function payViaMarkPaid(c: Ctx, orderId: string): Promise<string | null> {
+/** เรียก markPaid เดิม · จับรหัสของ POS (PosSaleError.code · อื่น ⇒ "ERROR") — ไม่ใช้ผลการ throw ตัดสิน · K1.2h ▸ claimed = คำขอนี้เป็นผู้เปลี่ยนสถานะ ◂ */
+async function payViaMarkPaid(c: Ctx, orderId: string): Promise<{ code: string | null; claimed: boolean }> {
+  const out = { claimed: false };
   try {
-    await markPaid(c, orderId);
-    return null;
+    await markPaid(c, orderId, out);
+    return { code: null, claimed: out.claimed };
   } catch (e) {
-    return e instanceof pos.PosSaleError ? String(e.code) : "ERROR";
+    return { code: e instanceof pos.PosSaleError ? String(e.code) : "ERROR", claimed: out.claimed };
   }
 }
 const paidResult = (o: PayOutcome) => ({
@@ -1178,7 +1179,7 @@ async function replaySell(c: Ctx, actor: string, d: z.infer<typeof SELL_IN>, pri
 
 /** ข้อ 4–8: รับเงิน → อ่านซ้ำ → ตัดสิน · ล้ม ⇒ ยกเลิกชดเชย (onlyPending · ค่าเริ่ม) / keepOnPayFail คง PENDING · ผลที่ตัดสินแล้วไม่ถูกทับด้วยการบันทึกที่ล้ม */
 async function payAndSettle(c: Ctx, actor: string, d: z.infer<typeof SELL_IN>, orderId: string, posBound: boolean): Promise<SellResult> {
-  const posCode = await payViaMarkPaid(c, orderId);
+  const posCode = (await payViaMarkPaid(c, orderId)).code;
   let o = await resolvePaymentOutcome(c, orderId, posBound);
   if (o.kind === "PAID") return paidResult(o);
   if (o.kind === "UNCERTAIN") return uncertainResult(o);
@@ -1234,15 +1235,24 @@ export async function markPaidAs(ctx: TicketScreenCtx, input: unknown) {
   if (head.evStatus === "CANCELLED") return { ok: false as const, code: "EVENT_CLOSED", reason: "EVENT_CLOSED", details: { status: head.evStatus } };
   if (head.status !== "PENDING") return { ok: false as const, code: "STATE_CONFLICT", reason: "STATE_CONFLICT", details: { orderId, status: head.status } };
   const posBound = (await systemForUnit(c.tenantId, c.unitId, "POS")) !== null;
-  const posCode = await payViaMarkPaid(c, orderId);
+  const pay = await payViaMarkPaid(c, orderId);
+  const posCode = pay.code;
   const o = await resolvePaymentOutcome(c, orderId, posBound);
+  // K1.2h (ข้อพบนักล่า 1) ▸ ตัดสินจาก "ฉันเป็นผู้เปลี่ยน PENDING→PAID" ไม่ใช่สถานะที่อ่านซ้ำ — ผู้แพ้แข่ง (คนอื่นรับเงิน/ยกเลิกไปก่อน) ⇒ STATE_CONFLICT ไม่เขียน audit ◂
+  if (!pay.claimed && o.kind !== "PENDING") return conflictResult(o);
   if (o.kind === "UNCERTAIN") return uncertainResult(o);
   if (o.kind === "CANCELLED") return conflictResult(o);
   if (o.kind === "PENDING") return payFailedResult(posCode ?? "ERROR", orderId, o.view.orderNo, false);
   try {
-    await asTx(async (tx) => {
+    const still = await asTx(async (tx) => {
+      // K1.2h ▸ ล็อกแถวออเดอร์ก่อนเขียน audit (ยกเลิกถือแถวเดียวกันที่ 2b) — ยกเลิกชนะไปก่อน ⇒ ไม่เขียน audit รับเงินหลัง audit ยกเลิก ◂
+      const [row] = await tx.$queryRaw<{ status: string }[]>`
+        SELECT "status"::text AS "status" FROM "TicketOrder" WHERE "id" = ${orderId} AND "tenantId" = ${c.tenantId} AND "unitId" = ${c.unitId} FOR UPDATE`;
+      if (row?.status !== "PAID") return false;
       await auditTx(tx, c, g.actorUserId, "ticket.order.markPaid", "TicketOrder", orderId, { orderId, saleStatus: o.saleStatus });
+      return true;
     });
+    if (!still) return conflictResult(await resolvePaymentOutcome(c, orderId, posBound));
   } catch (e) {
     // MAJOR-2: เงินเข้าแล้ว — บันทึกล้มไม่ทับผล
     await logOps("ERROR", "ticket.markPaid", "บันทึก audit รับเงินไม่สำเร็จ — คืนผลจริง", { tenantId: c.tenantId, detail: `${orderId} ${e instanceof Error ? e.message : String(e)}` });
@@ -1358,7 +1368,7 @@ async function createAdmissionWithUniqueCode(
 }
 
 // ยืนยันชำระเงิน (P1 = mark paid ด้วยมือ)
-export async function markPaid(ctx: Ctx, orderId: string) {
+export async function markPaid(ctx: Ctx, orderId: string, out?: { claimed: boolean }) { // K1.2h ▸ out.claimed = คำขอนี้เป็นผู้เปลี่ยน PENDING→PAID (ผู้ชนะ) ◂
   const db = tenantDb(ctx);
   const order = await db.ticketOrder.findFirst({
     where: { id: orderId, ...ctx },
@@ -1388,6 +1398,7 @@ export async function markPaid(ctx: Ctx, orderId: string) {
     return true;
   });
   if (!paidNow) return; // แพ้แข่ง (อีกคนเพิ่งยืนยันไปแล้ว) — งานเส้นเงินเป็นของผู้ชนะ
+  if (out) out.claimed = true;
   // ◂ CRM C2.9
 
   // ต่อสายเข้าบัญชี: ถ้า unit ผูกระบบ POS ไว้ → บันทึกการขาย (POS จะ post บัญชีตาม contract)
@@ -1415,7 +1426,8 @@ export async function markPaid(ctx: Ctx, orderId: string) {
       // POS P5.1 ▸ MA5 (F5): createSale ล้ม (เช่น SHIFT_REQUIRED) และไม่มีบิลของคีย์นี้จริง ⇒ คืน claim PAID → PENDING (แบบคลินิก) ให้ลองซ้ำได้ ·
       //   event ของ claim ที่ยิงไปแล้วคงอยู่ (คีย์เดิม · ลองซ้ำไม่ยิงซ้ำ) ◂
       if ((await pos.saleStatusByKey(ctx.tenantId, saleKey)) === null) {
-        await prisma.ticketOrder.updateMany({ where: { id: orderId, tenantId: ctx.tenantId, unitId: ctx.unitId, status: "PAID" }, data: { status: "PENDING", paidAt: null } });
+        const back = await prisma.ticketOrder.updateMany({ where: { id: orderId, tenantId: ctx.tenantId, unitId: ctx.unitId, status: "PAID" }, data: { status: "PENDING", paidAt: null } });
+        if (out && back.count > 0) out.claimed = false; // K1.2h ▸ คืน claim แล้ว — ผู้กดรายถัดไปเป็นผู้ชนะใหม่ได้ ◂
       }
       throw e;
     }
