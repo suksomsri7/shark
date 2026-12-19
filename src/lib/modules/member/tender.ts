@@ -46,8 +46,8 @@ export function useGiftCardTender(tenantId: string, input: { giftCardId: string;
 }
 
 /** TAXOPT F1 ▸ ส่วนภาษีขาย (ออกแล้วตอนขายบัตรแลกบริการ) ที่แถวชำระ `satang` จากบัตรนี้พาไป — ผู้เรียกถือล็อกแถวบัตร (lockTenderCards) · บัตรมูลค่าเงิน = 0 ◂ */
-export function giftCardTenderVat(tx: Tx, giftCardId: string, satang: number): Promise<number> {
-  return giftcard.serviceVatOnUse(tx, giftCardId, satang);
+export function giftCardTenderVat(tx: Tx, giftCardId: string, satang: number, usePosSystemId?: string | null /* TAXOPT-REVIEW ข้อ 14 ◂ */): Promise<number> {
+  return giftcard.serviceVatOnUse(tx, giftCardId, satang, usePosSystemId);
 }
 
 /** TAXOPT F1 ▸ บิลนี้ชำระด้วยบัตรแลกบริการที่ระบุเท่าไร (Σ ยอด/ภาษีของ USE แถวชำระ − ที่คืนเข้าบัตรด้วย void) — อ่านอย่างเดียว · ไม่มี = 0/0 ◂ */
@@ -81,7 +81,7 @@ export function giftCardRefundable(tenantId: string, giftCardId: string, db?: Tx
 }
 
 /** R6 — คืนเงินเข้าบัตรเดิมใน tx ของใบคืน */
-export function refundToGiftCard(tenantId: string, input: { giftCardId: string; satang: number; idempotencyKey: string; refundSaleId: string; byUserId?: string | null }, tx: Tx) {
+export function refundToGiftCard(tenantId: string, input: { giftCardId: string; satang: number; idempotencyKey: string; refundSaleId: string; byUserId?: string | null; sourceSaleId?: string | null /* TAXOPT-REVIEW ข้อ 7 ◂ */ }, tx: Tx) {
   return giftcard.refundToCard(tenantId, input, tx);
 }
 

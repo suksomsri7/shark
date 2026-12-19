@@ -1037,7 +1037,7 @@ async function createSaleOnce(input: CreateSaleInput, client: Client, ownsTx: bo
     // TAXOPT F1 ▸ แถวบัตรแลกบริการที่ระบุ: ส่วนภาษีที่ออกแล้วตอนขายบัตร (อ่านใต้ล็อกแถวบัตร) ⇒ หักจาก VAT ของบิล (ตอนใช้ไม่มี VAT ซ้ำ) · บัตรมูลค่าเงิน = 0 ◂
     if (tenders.length) {
       const member = await import("@/lib/modules/member");
-      for (const t of tenders) t.vatSatang = await member.giftCardTenderVat(tx as Prisma.TransactionClient, t.giftCardId, t.satang);
+      for (const t of tenders) t.vatSatang = await tenderStep(member, () => member.giftCardTenderVat(tx as Prisma.TransactionClient, t.giftCardId, t.satang, input.systemId)); // TAXOPT-REVIEW ข้อ 14 ▸ ข้ามสมุด = GIFT_CARD_CHANGED ◂
     }
     const tenderVat = tenders.reduce((n, t) => n + (t.vatSatang ?? 0), 0);
     // POS P2.9b ▸ R4 มติ 11: ล็อกแถวมัดจำ **หลัง** บัตร (สต็อก → ตัวนับ → บัตร → มัดจำ) + ส่วน VAT ของแต่ละแถว (มติ 1) ◂

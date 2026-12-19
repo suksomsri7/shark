@@ -259,7 +259,7 @@ const settingsSet = defineMemberOp({
       vatTiming: z
         .enum(["MONEY_VALUE", "SPECIFIED_SERVICE"])
         .optional()
-        .describe("Type of card the shop sells, for VAT. MONEY_VALUE (default): a stored-money card, VAT when it is spent. SPECIFIED_SERVICE: a voucher for a stated service of this shop, VAT and tax invoice when it is sold, none when it is used. Applies to cards sold afterwards; cards already sold keep their type."),
+        .describe("Type of card the shop sells, for VAT. MONEY_VALUE (default): a stored-money card, VAT when it is spent. SPECIFIED_SERVICE: a voucher for a stated service of this shop, VAT and tax invoice when it is sold, none when it is used. Applies to cards sold afterwards; cards already sold keep their type. SPECIFIED_SERVICE requires accountingLink to be on (the VAT is booked when the card is sold), so choosing it with the link off, or turning the link off while it is chosen, is refused."),
       acknowledge: z
         .array(z.enum(LEGAL_WARNING_CODES))
         .max(20)

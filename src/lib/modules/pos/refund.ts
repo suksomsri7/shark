@@ -451,7 +451,7 @@ async function planRefundTenders(tx: Tx, s: Scope, sale: { id: string; memberId:
   return plan;
 }
 /** เขียนแถวคืนชนิดบัตร (ในtx ของใบคืน · หลังสร้างแถวคืน): คืนเข้าบัตร คีย์ `pos-refund-<refundId>-<cardId>` · เครดิตร้าน คีย์ `pos-credit-<refundId>` */
-async function applyRefundTenders(tx: Tx, s: Scope, refundId: string, plan: RefundTenderPlan, payIds: string[]): Promise<void> {
+async function applyRefundTenders(tx: Tx, s: Scope, refundId: string, plan: RefundTenderPlan, payIds: string[], saleId?: string /* TAXOPT-REVIEW ข้อ 7 ◂ */): Promise<void> {
   if (!plan.gift.length && !plan.credit) return;
   const member = await import("@/lib/modules/member");
   const abort = (e: unknown): never => {
@@ -462,7 +462,7 @@ async function applyRefundTenders(tx: Tx, s: Scope, refundId: string, plan: Refu
   for (const g of plan.gift) sums.set(g.giftCardId, (sums.get(g.giftCardId) ?? 0) + g.satang);
   const txnOf = new Map<string, string>();
   for (const [giftCardId, satang] of sums) {
-    const r = await member.refundToGiftCard(s.tenantId, { giftCardId, satang, idempotencyKey: `pos-refund-${refundId}-${giftCardId}`, refundSaleId: refundId, byUserId: s.actor.userId }, tx).catch(abort);
+    const r = await member.refundToGiftCard(s.tenantId, { giftCardId, satang, idempotencyKey: `pos-refund-${refundId}-${giftCardId}`, refundSaleId: refundId, byUserId: s.actor.userId, sourceSaleId: saleId ?? null /* TAXOPT-REVIEW ข้อ 7 ◂ */ }, tx).catch(abort);
     txnOf.set(giftCardId, r.txnId);
   }
   for (const g of plan.gift) await tx.posPayment.update({ where: { id: payIds[g.index]! }, data: { giftCardId: g.giftCardId, giftCardTxnId: txnOf.get(g.giftCardId) ?? null } });
@@ -646,19 +646,21 @@ async function refundInTxInner(tx: Tx, s: Scope, x: CleanInput, preShiftId: stri
   // POS P2.9b ▸ fix1 มติ 2 (hunt D1): บิลที่ใช้มัดจำ (มี APPLY) — ฐาน VAT ของใบคืน = VAT ที่เก็บบนบิล + Σ VAT ของมัดจำที่ใช้ (= VAT เต็มบิล) ·
   //   ใบคืนกลับ VAT ตามสัดส่วนยอดคืน/ยอดบิลของฐานนี้ (ปัดครึ่งขึ้น) · ไม่เกินฐาน − ที่กลับไปแล้ว · ใบที่ทำให้ครบ = ที่เหลือทั้งหมด · บิลไม่มีมัดจำ = ทางเดิมทุกไบต์ ◂
   const depVatAgg = await tx.posDepositTxn.aggregate({ where: { tenantId: s.tenantId, saleId: sale.id, type: "APPLY" }, _sum: { vatSatang: true }, _count: { _all: true } });
-  // TAXOPT F1 ▸ บิลที่บัตรแลกบริการที่ระบุจ่าย: VAT ของบิลไม่รวมส่วนของบัตร (ออกตอนขายบัตร) ⇒ VAT ใบคืน = สัดส่วนของ "ส่วนที่ไม่ได้คืนเข้าบัตรนั้น" ต่อ "ส่วนที่บัตรไม่ได้จ่าย" ·
-  //   ส่วนที่คืนเข้าบัตร SS ไม่มีภาษี (ภาษีกลับไปค้างกับบัตร) · ใบที่ทำให้ครบ = ที่เหลือทั้งหมด · บิลไม่มีบัตร SS = ไม่มี query เพิ่มเกินหนึ่ง (แถว GIFT_CARD เท่านั้น) ◂
-  const ssPaid = depVatAgg._count._all === 0 && tenderPlan.gift.length + (await tx.posPayment.count({ where: { saleId: sale.id, tenantId: s.tenantId, type: "GIFT_CARD" } })) > 0
+  // TAXOPT F1 ▸ บิลที่บัตรแลกบริการที่ระบุจ่าย: VAT ของบิลไม่รวมส่วนของบัตร (ออกตอนขายบัตร) · ส่วนที่คืนเข้าบัตร SS ไม่มีภาษี (ภาษีกลับไปค้างกับบัตร) ◂
+  // TAXOPT-REVIEW ข้อ 3 ▸ สูตรเดียวทั้งบิลมีและไม่มีมัดจำ: ฐาน = VAT บนบิล + Σ VAT มัดจำที่ใช้ (= VAT ของส่วนที่บัตร SS ไม่ได้จ่าย) ·
+  //   VAT ใบคืน = ปัดครึ่งขึ้น(ฐาน × ส่วนคืนที่ไม่เข้าบัตร SS ÷ ส่วนบิลที่บัตร SS ไม่ได้จ่าย) ≤ ฐาน − ที่กลับไปแล้ว · ใบที่ทำให้ครบ = ที่เหลือทั้งหมด ◂
+  const ssPaid = tenderPlan.gift.length + (await tx.posPayment.count({ where: { saleId: sale.id, tenantId: s.tenantId, type: "GIFT_CARD" } })) > 0
     ? await (await import("@/lib/modules/member")).giftCardServiceTenderOfSale(s.tenantId, sale.id, tx)
     : { grossSatang: 0, vatSatang: 0 };
   if (ssPaid.grossSatang > 0) {
     const member = await import("@/lib/modules/member");
     let ssBack = 0;
     for (const g of tenderPlan.gift) if (await member.giftCardIsSpecifiedService(s.tenantId, g.giftCardId, tx)) ssBack += g.satang;
-    const left = Math.max(0, sale.vatSatang - prior.docs.reduce((t, d) => t + d.vatSatang, 0));
+    const basis = sale.vatSatang + (depVatAgg._sum.vatSatang ?? 0);
+    const left = Math.max(0, basis - prior.docs.reduce((t, d) => t + d.vatSatang, 0));
     const nonCardBill = sale.grandTotalSatang - ssPaid.grossSatang;
     const nonCardRefund = Math.max(0, grand - ssBack);
-    const share = nonCardBill > 0 ? Number((BigInt(2) * BigInt(sale.vatSatang) * BigInt(nonCardRefund) + BigInt(nonCardBill)) / (BigInt(2) * BigInt(nonCardBill))) : 0;
+    const share = nonCardBill > 0 ? Number((BigInt(2) * BigInt(basis) * BigInt(nonCardRefund) + BigInt(nonCardBill)) / (BigInt(2) * BigInt(nonCardBill))) : 0;
     vat = Math.min(nonCardRefund, left, full ? left : share);
   } else if (depVatAgg._count._all > 0) {
     const basis = sale.vatSatang + (depVatAgg._sum.vatSatang ?? 0);
@@ -776,7 +778,7 @@ async function refundInTxInner(tx: Tx, s: Scope, x: CleanInput, preShiftId: stri
   await tx.posPayment.createMany({
     data: x.payMethods.map((p, i) => ({ ...(payIds[i] ? { id: payIds[i] } : {}), tenantId: s.tenantId, unitId: s.unitId, saleId: refund.id, type: p.type as PosPayType, amountSatang: p.amountSatang, reference: p.reference })),
   });
-  await applyRefundTenders(tx, s, refund.id, tenderPlan, payIds as string[]); // POS P2.9 ▸ R6 R7 ◂
+  await applyRefundTenders(tx, s, refund.id, tenderPlan, payIds as string[], sale.id); // POS P2.9 ▸ R6 R7 ◂ · TAXOPT-REVIEW ข้อ 7 ◂
   const updated = await tx.posSale.update({
     where: { id: sale.id },
     data: { refundedSatang: { increment: grand }, ...(full ? { status: "REFUNDED" as const } : {}) },

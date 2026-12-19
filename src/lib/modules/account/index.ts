@@ -918,6 +918,11 @@ export async function applyExternalChannelCommission(input: {
  * POS P1.8 F8 — บิล POS นี้ลง JV ขายแล้วหรือยัง (คีย์ PosSale#<refId>#PAID ของสมุดที่ผูกกับ POS)
  * null = ไม่ผูกบัญชี (ไม่มีอะไรให้ลง) · ใช้ตัดสินว่าตัวรับคืนเงินต้องลงบิลเดิมแทน pos.sale.paid ที่ข้ามไปหรือไม่
  */
+/** TAXOPT-REVIEW ข้อ 14 ▸ สมุดบัญชีที่จุดขายนี้ลงอยู่ (null = ไม่ผูก/ตัดการเชื่อม) — ใช้ตัดสินบัตรแลกบริการข้ามสมุด ◂ */
+export async function posBookId(tenantId: string, posSystemId: string): Promise<string | null> {
+  return (await findAccountLinkForPos(tenantId, posSystemId))?.systemId ?? null;
+}
+
 export async function posSalePosted(input: { tenantId: string; sourceSystemId: string; refId: string }): Promise<boolean | null> {
   const link = await findAccountLinkForPos(input.tenantId, input.sourceSystemId);
   if (!link) return null;
