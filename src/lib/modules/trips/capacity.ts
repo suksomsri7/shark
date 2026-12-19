@@ -1442,9 +1442,11 @@ export async function offerNextInTx(tx: Tx, g: Gate, d: DepRow, pol: DeparturePo
   if (blockOf(d, pol, g.tz, WAITLIST_CHANNEL, clock.now, false) !== null) return { offered, dep: d };
   const exp = holdExpiresAt("WAITLIST_OFFER", pol.durations, clock.now);
   if (!exp || publicLeftOf(d) <= 0) return { offered, dep: d };
+  // TRIPS S1.1a1 r1 ▸ สินค้าของผู้ให้บริการ (กันขายจน S1.2) ⇒ ไม่เสนอที่ — เงื่อนไขอยู่ในคำสั่งเดิม (ไม่เพิ่มคำสั่ง · ไม่ล็อกสินค้าหลังล็อกรอบ ⇒ ลำดับล็อกเดิม) · S1.2 ถอด ◂
   const waiting = await tx.$queryRaw<{ id: string; qty: number }[]>`
     SELECT "id", "qty" FROM "TripWaitlist"
     WHERE "departureId" = ${d.id} AND "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId} AND "status" = 'WAITING'
+      AND NOT EXISTS (SELECT 1 FROM "TripProduct" p WHERE p."id" = ${d.productId} AND p."tenantId" = ${g.tenantId} AND p."sourceKind" = 'SUPPLIER')
     ORDER BY "createdAt", "id"`;
   let cur = d;
   for (const w of waiting) {
@@ -2095,6 +2097,10 @@ export async function joinWaitlistTx(tx: Tx, g: Gate, c: Ctx, v: { departureId: 
   const d = await lockDepartureWithPlan(tx, g, v.departureId); // 1a (+ ผังเรือ ในคำสั่งเดียว)
   if (!d) throw new CapacityAbort("NOT_FOUND");
   if (d.deckPlanVersionId) throw berthModeAbort(); // L1.3a1 M5 · รอบ 2 ข้อ 2: ก่อนด่านสถานะอื่น
+  // TRIPS S1.1a1 r1 ▸ รอบของสินค้าผู้ให้บริการ ⇒ ปฏิเสธรหัสเดียวกับทางขาย (สาธารณะ/เอเจนซี่ NOT_FOUND · พนักงาน SLOT_CLOSED) · อ่านไม่ล็อก (รอบล็อกแล้ว ไม่กลับลำดับล็อก)
+  //   ด่านเฉพาะ sourceKind — สินค้าของร้านเองผลเดิมทุกบิต · S1.2 ถอด ◂
+  const src = await tx.$queryRaw<{ sourceKind: string }[]>`SELECT "sourceKind" FROM "TripProduct" WHERE "id" = ${d.productId} AND "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId}`;
+  if (src[0]?.sourceKind === "SUPPLIER") throw new CapacityAbort(publicRule(c) ? "NOT_FOUND" : "SLOT_CLOSED");
   const mine = async () =>
     (
       await tx.$queryRaw<{ id: string }[]>`
