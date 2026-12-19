@@ -136,6 +136,8 @@ export async function bridgePosSalePaid(
   // POS P2.9b ▸ fix1 มติ 3 (hunt D2): ก่อนหัก VAT มัดจำ ต้องมี JV ของใบรับมัดจำแล้ว — ใบรับที่ยังไม่ลง (รับตอนไม่ผูกสมุด/คิวพลาด) = ลงแทนก่อน (แบบ refund-consumer F8) ◂
   if (depositUse) await ensureDepositReceiptsPosted(sale, payments);
   const gross = sale.grandTotalSatang;
+  // TAXOPT F1 ▸ แถวชำระบัตรแลกบริการที่ระบุ: ภาษีออกไปแล้วตอนขายบัตร — Σ ยอด/ส่วนภาษีจาก USE ของบิล (ผ่าน member facade · บิลไม่มีแถว GIFT_CARD = ไม่มี query) ◂
+  const svTender = payments.some((p) => p.type === "GIFT_CARD") ? await (await import("@/lib/modules/member")).giftCardServiceTenderOfSale(sale.tenantId, sale.id) : null;
   // POS P1.6 ▸ ค่าบริการเป็นบรรทัดหนึ่งของเอกสาร (Σ บรรทัด = ยอดบิล) · ทิปไม่ใช่รายได้ ⇒ หักออกจากขา Dr ให้ JV ลงตัวที่ยอดบิล ◂
   const serviceCharge = Math.max(0, sale.serviceChargeSatang ?? 0);
   const src0 = detail?.lines ?? [];
@@ -207,6 +209,7 @@ export async function bridgePosSalePaid(
     // POS P1.13 ▸ R2: บิลที่มีผู้ซื้อขอใบกำกับเต็มรูป → เอกสาร TAX_INVOICE แทน ABB (GL เดิม) ◂
     ...(buyer ? { buyer: { kind: buyer.kind, name: buyer.name, taxId: buyer.taxId ?? "" /* ACC T2.11: ไม่มีเลข = "" ◂ */, branchCode: buyer.branchCode, address: buyer.address, email: buyer.email } } : {}),
     ...(depositUse ? { depositVatSatang: depositUse.vatSatang, depositGrossSatang: depositUse.satang } : {}), // POS P2.9b ▸ R5 มติ 1 15 ◂
+    ...(svTender && svTender.grossSatang > 0 ? { storedValueVatSatang: svTender.vatSatang, storedValueGrossSatang: svTender.grossSatang } : {}), // TAXOPT F1 ◂
   })); // POS P3.6 ◂
   if (buyer && res.fullTaxInvoice && res.docId) await recordPayTimeTaxInvoice(sale, res.docId);
   // follow-up 3: มีผู้ซื้อแต่สมุดออกใบเต็มรูปไม่ได้ตอนลงบัญชี (ไม่ผูก/ไม่จด VAT/ปิดใบอย่างย่อ/ไม่มีเลขภาษี) — เส้นเดิมทำงานแล้ว · เตือน ops (ไม่มีข้อมูลผู้ซื้อ)
@@ -388,6 +391,8 @@ export async function bridgePosSaleRefunded(
   /** POS P2.9b ▸ fix4 มติ 2: บิลเดิมจ่ายด้วยมัดจำ (แถว DEPOSIT อ้างใบรับ) — VAT ของใบคืนใช้ตามที่ส่งแม้สมุดเลิกจด VAT (ไม่ส่ง = เดิม) ◂ */
   depositPaid?: boolean,
 ): Promise<{ posted: boolean; reason?: string; docId?: string }> {
+  // TAXOPT F1 ▸ ส่วนที่คืนเข้าบัตรแลกบริการที่ระบุ (ภาษีของส่วนนั้นกลับไปค้างกับบัตร) — ใบคืนไม่มีแถว GIFT_CARD = ไม่มี query ◂
+  const svBack = payments.some((p) => p.type === "GIFT_CARD") ? await (await import("@/lib/modules/member")).giftCardServiceRestoreOfRefund(refund.tenantId, refund.id) : null;
   const sc = Math.max(0, refund.serviceChargeSatang);
   const src: SaleLineForBridge[] = sc > 0 ? [...lines, { name: "ค่าบริการ", qty: 1, unitPriceSatang: sc, discountSatang: 0, lineTotalSatang: sc, itemId: null }] : lines;
   return applyExternalRefund({
@@ -407,6 +412,7 @@ export async function bridgePosSaleRefunded(
     // POS P1.16 ▸ R5b(a): VAT ของใบคืน (P1.8 F6 · Σ ใบคืน = VAT บิล) ไปที่ JV + ใบลดหนี้ ไม่ถอดใหม่จากยอด ◂
     ...(typeof refund.vatSatang === "number" ? { vatSatang: refund.vatSatang } : {}),
     ...(depositPaid ? { depositPaid: true } : {}), // POS P2.9b ▸ fix4 มติ 2 ◂
+    ...(svBack && svBack.grossSatang > 0 ? { storedValueGrossSatang: svBack.grossSatang, storedValueVatSatang: svBack.vatSatang } : {}), // TAXOPT F1 ◂
   });
 }
 

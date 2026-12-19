@@ -15,7 +15,8 @@
 // 🔴 import ข้ามโมดูลผ่าน **facade เท่านั้น** (fitness F2): `@/lib/modules/pos` · `@/lib/modules/account`
 //    · `@/lib/modules/member` — ห้ามล้วง service/gl ของโมดูลอื่นตรง ๆ
 
-import type { Prisma, PosPayType, GiftCard as GiftCardRow, GiftCardStatus, GiftCardKind } from "@prisma/client";
+import type { Prisma, PosPayType, GiftCard as GiftCardRow, GiftCardStatus, GiftCardKind, GiftCardVatTiming } from "@prisma/client";
+import { prepaidVatLeft, prepaidVatOnRestore, prepaidVatOnUse } from "@/lib/money/prepaid-vat"; // TAXOPT F1 ◂
 import { randomCode, safeEqualHex, sha256 } from "@/lib/core/hash";
 import { emitOutbox } from "@/lib/core/outbox";
 import { logOps } from "@/lib/core/ops"; // audit 1214 R2 กลาง 19 ◂
@@ -69,6 +70,7 @@ export const GIFTCARD_SETTINGS_DEFAULT = Object.freeze({
   denominations: [100_000, 200_000, 500_000] as number[],
   transferable: true,
   reloadable: true,
+  vatTiming: "MONEY_VALUE" as GiftCardVatTiming, // TAXOPT F1 ◂
 });
 
 export type GiftCardSettingsDto = {
@@ -78,7 +80,57 @@ export type GiftCardSettingsDto = {
   denominations: number[];
   transferable: boolean;
   reloadable: boolean;
+  /** TAXOPT F1 ▸ ชนิดบัตรที่ร้านขาย (จุดเกิดภาษีขาย) — มีผลกับบัตรที่ขายหลังบันทึกเท่านั้น ◂ */
+  vatTiming: GiftCardVatTiming;
 };
+
+// ───────────────────────── TAXOPT F1 ▸ ภาษีขายของบัตรแลกบริการที่ระบุ ─────────────────────────
+// SPECIFIED_SERVICE: VAT + ใบกำกับตอนขาย (CVI §8 [V]) · ตอนใช้ไม่มี VAT/ใบกำกับซ้ำ — แต่ละรายการ USE เก็บ "ส่วนภาษีที่ปล่อย" (vatSatang)
+//   ⇒ บัญชีตอนใช้ลด 2110 / รับรู้รายได้ ด้วยยอดสุทธิภาษี · MONEY_VALUE = 0 ทุกช่อง (ทางเดิมทุกไบต์)
+export const GIFTCARD_VAT_TIMINGS: readonly GiftCardVatTiming[] = ["MONEY_VALUE", "SPECIFIED_SERVICE"];
+export const SPECIFIED_SERVICE_RELOAD_MSG = "บัตรแลกบริการที่ระบุเติมเงินไม่ได้ — ภาษีขายออกไปแล้วตอนขายบัตร ขายบัตรใบใหม่แทน";
+/** ภาษีที่ปล่อยไปแล้วสุทธิของบัตร (Σ USE − Σ REFUND ของ vatSatang) */
+async function releasedVatOf(db: Db, giftCardId: string): Promise<number> {
+  const g = await db.giftCardTxn.groupBy({ by: ["type"], where: { giftCardId, type: { in: ["USE", "REFUND"] } }, _sum: { vatSatang: true } });
+  let n = 0;
+  for (const x of g) n += (x.type === "USE" ? 1 : -1) * (x._sum.vatSatang ?? 0);
+  return n;
+}
+/** ส่วนภาษีของการใช้ `satang` จากบัตร (อ่านแถวบัตร + รายการภายใต้ล็อกของผู้เรียก) — บัตรอื่นที่ไม่ใช่ SPECIFIED_SERVICE = 0 */
+export async function serviceVatOnUse(db: Db, giftCardId: string, satang: number): Promise<number> {
+  const c = await db.giftCard.findUnique({ where: { id: giftCardId }, select: { vatTiming: true, saleVatSatang: true, initialSatang: true, balanceSatang: true } });
+  if (!c || c.vatTiming !== "SPECIFIED_SERVICE" || c.saleVatSatang <= 0) return 0;
+  return prepaidVatOnUse({ ...c, releasedVatSatang: await releasedVatOf(db, giftCardId) }, satang);
+}
+/** ส่วนภาษีที่คืนเข้าบัตรเมื่อคืนยอด `satang` (ก่อนเพิ่มยอด) */
+async function serviceVatOnRestore(db: Db, giftCardId: string, satang: number): Promise<number> {
+  const c = await db.giftCard.findUnique({ where: { id: giftCardId }, select: { vatTiming: true, saleVatSatang: true, initialSatang: true, balanceSatang: true } });
+  if (!c || c.vatTiming !== "SPECIFIED_SERVICE" || c.saleVatSatang <= 0) return 0;
+  return prepaidVatOnRestore({ ...c, releasedVatSatang: await releasedVatOf(db, giftCardId) }, satang);
+}
+/** บิลนี้จ่ายด้วยบัตรแลกบริการที่ระบุ: Σ ยอด (gross) + Σ ภาษีที่ปล่อย ของ USE แถวชำระ (refType PosPayment ของแถวชำระบิลนี้) */
+export async function serviceTenderOfSale(tenantId: string, saleId: string, db: Db = prisma): Promise<{ grossSatang: number; vatSatang: number }> {
+  const pays = await db.posPayment.findMany({ where: { tenantId, saleId, type: "GIFT_CARD", giftCardTxnId: { not: null } }, select: { giftCardTxnId: true } });
+  if (!pays.length) return { grossSatang: 0, vatSatang: 0 };
+  const uses = await db.giftCardTxn.findMany({ where: { id: { in: pays.map((p) => p.giftCardTxnId!) }, type: "USE", giftCard: { vatTiming: "SPECIFIED_SERVICE" } }, select: { satang: true, vatSatang: true } });
+  return { grossSatang: uses.reduce((n, u) => n + u.satang, 0), vatSatang: uses.reduce((n, u) => n + u.vatSatang, 0) };
+}
+/** ใบคืน POS นี้คืนเข้าบัตรแลกบริการที่ระบุเท่าไร: Σ ยอด + Σ ส่วนภาษีที่กลับเข้าบัตร (REFUND refType PosRefund) */
+export async function serviceRestoreOfRefund(tenantId: string, refundSaleId: string, db: Db = prisma): Promise<{ grossSatang: number; vatSatang: number }> {
+  const rows = await db.giftCardTxn.findMany({ where: { tenantId, type: "REFUND", refType: "PosRefund", refId: refundSaleId, giftCard: { vatTiming: "SPECIFIED_SERVICE" } }, select: { satang: true, vatSatang: true } });
+  return { grossSatang: rows.reduce((n, u) => n + u.satang, 0), vatSatang: rows.reduce((n, u) => n + u.vatSatang, 0) };
+}
+/** บัตรแลกบริการที่ระบุไหม (อ่านอย่างเดียว) */
+export async function isSpecifiedService(tenantId: string, giftCardId: string, db: Db = prisma): Promise<boolean> {
+  const c = await db.giftCard.findFirst({ where: { id: giftCardId, tenantId }, select: { vatTiming: true } });
+  return c?.vatTiming === "SPECIFIED_SERVICE";
+}
+/** ภาษีที่ยังค้างกับยอดคงเหลือของบัตร (หมดอายุ: Dr 2110 = คงเหลือ − ส่วนนี้ · ภาษีที่ออกแล้วคงไว้ [U] DSC §3.6) */
+async function serviceVatLeft(db: Db, giftCardId: string): Promise<number> {
+  const c = await db.giftCard.findUnique({ where: { id: giftCardId }, select: { vatTiming: true, saleVatSatang: true } });
+  if (!c || c.vatTiming !== "SPECIFIED_SERVICE" || c.saleVatSatang <= 0) return 0;
+  return prepaidVatLeft({ saleVatSatang: c.saleVatSatang, releasedVatSatang: await releasedVatOf(db, giftCardId) });
+}
 
 // ───────────────────────── ตัวช่วยพื้นฐาน ─────────────────────────
 
@@ -187,6 +239,7 @@ export async function getSettings(ctx: GiftCardCtx): Promise<GiftCardSettingsDto
     denominations: [...row.denominations],
     transferable: row.transferable,
     reloadable: row.reloadable,
+    vatTiming: row.vatTiming, // TAXOPT F1 ◂
   };
 }
 
@@ -212,6 +265,7 @@ export async function setSettings(
   if (!Array.isArray(next.denominations) || next.denominations.some((d) => !Number.isInteger(d) || d <= 0)) {
     throw new GiftCardInputError("มูลค่าบัตรที่ตั้งไว้ต้องเป็นจำนวนเงินที่มากกว่า 0 บาททุกช่อง — แก้ค่าที่ผิดแล้วบันทึกใหม่");
   }
+  if (!GIFTCARD_VAT_TIMINGS.includes(next.vatTiming)) throw new GiftCardInputError("ชนิดบัตรไม่ถูกต้อง — เลือก \"บัตรมูลค่าเงิน\" หรือ \"บัตรแลกบริการที่ระบุ\""); // TAXOPT F1 ◂
 
   const data = {
     enabled: next.enabled,
@@ -220,6 +274,7 @@ export async function setSettings(
     denominations: next.denominations,
     transferable: next.transferable,
     reloadable: next.reloadable,
+    vatTiming: next.vatTiming, // TAXOPT F1 ◂
   };
   await prisma.$transaction(async (tx) => {
     await tx.giftCardSettings.upsert({
@@ -363,27 +418,46 @@ export async function ensureGiftCardSalePosted(
   if (!opts.accountingLink) return null;
   const card = await prisma.giftCard.findFirst({
     where: { id: giftCardId, tenantId },
-    select: { id: true, accountingDocId: true, saleId: true, initialSatang: true, createdAt: true },
+    select: { id: true, number: true, accountingDocId: true, saleId: true, initialSatang: true, createdAt: true, vatTiming: true, saleVatSatang: true },
   });
   if (!card) return null;
   if (card.accountingDocId) return card.accountingDocId;
   const posSystemId = await posSystemIdOf(null, card);
   if (!posSystemId || !card.saleId) return null;
+  // TAXOPT F1 ▸ บัตรแลกบริการที่ระบุ: JV คีย์ PosSale#<บิลขายบัตร>#GIFTCARD_SOLD (Dr เงิน / Cr 2110 สุทธิ / Cr ภาษีขาย) + ใบกำกับอย่างย่อของบิล (ชั้นเอกสาร POS เดิม) ◂
+  const svc = card.vatTiming === "SPECIFIED_SERVICE";
   // ช่องทางเงินจากบิลขายบัตรเอง (แถวเดียวกับที่บิลเก็บ — ไม่พึ่งค่าที่ผู้เรียกส่งมา)
   const pays = await prisma.posPayment.findMany({
     where: { tenantId, saleId: card.saleId },
     select: { type: true, amountSatang: true },
     orderBy: { id: "asc" },
   });
-  const ref = { tenantId, sourceSystemId: posSystemId, refType: "GiftCard" as const, refId: card.id };
+  const ref = svc
+    ? { tenantId, sourceSystemId: posSystemId, refType: "PosSale" as const, refId: card.saleId }
+    : { tenantId, sourceSystemId: posSystemId, refType: "GiftCard" as const, refId: card.id };
   let entryId: string | null = null;
   try {
-    const posted = await account.postGiftCardSale({
-      ...ref,
-      occurredAt: card.createdAt,
-      satang: card.initialSatang,
-      payMethods: pays.map((p) => ({ channel: accountChannel(p.type), amountSatang: p.amountSatang })),
-    });
+    const posted = svc
+      ? await account.postGiftCardServiceSale({
+          tenantId,
+          sourceSystemId: posSystemId,
+          saleId: card.saleId,
+          receiptNo: (await prisma.posSale.findUnique({ where: { id: card.saleId }, select: { receiptNo: true } }))?.receiptNo ?? null,
+          cardNumber: card.number,
+          occurredAt: card.createdAt,
+          satang: card.initialSatang,
+          vatSatang: card.saleVatSatang,
+          payMethods: pays.map((p) => ({ channel: accountChannel(p.type), amountSatang: p.amountSatang })),
+        })
+      : await account.postGiftCardSale({
+          tenantId,
+          sourceSystemId: posSystemId,
+          refType: "GiftCard",
+          refId: card.id,
+          occurredAt: card.createdAt,
+          satang: card.initialSatang,
+          payMethods: pays.map((p) => ({ channel: accountChannel(p.type), amountSatang: p.amountSatang })),
+        });
     if (posted.reason === "unlinked") return null; // ร้านไม่ได้เชื่อมบัญชีกับ POS = ไม่ลง (เชื่อมทีหลัง → consumer/ขายซ้ำลงให้)
     entryId = posted.entryId ?? null;
   } catch (e) {
@@ -519,6 +593,7 @@ export async function sell(ctx: GiftCardCtx, actor: MemberActor, input: SellInpu
   }
 
   const posSystemId = ctx.posSystemId;
+  const vatTiming: GiftCardVatTiming = settings.vatTiming; // TAXOPT F1 ▸ ค่าของร้าน ณ ตอนขาย → สำเนาบนบัตร ◂
 
   // 🔴 บิล POS + ตัวบัตร + ธง `PosSale.giftCardId` ต้องอยู่ใน transaction เดียวกัน
   //    ไม่งั้น event `pos.sale.paid` อาจถูกระบายก่อนที่ธงจะถูกตั้ง ⇒ บัญชีบันทึก "ขายสินค้า" ให้บิล
@@ -559,10 +634,18 @@ export async function sell(ctx: GiftCardCtx, actor: MemberActor, input: SellInpu
               status: "ACTIVE",
               expiresAt,
               saleId: sale.saleId,
+              vatTiming, // TAXOPT F1 ▸ สำเนาชนิดตอนขาย ◂
             },
           });
           // POS P1.6 R4 H4: บิลขาย/เติมบัตรไม่ลงบัญชีขาย (consumer ข้ามบิลที่มี giftCardId) ⇒ VAT บนบิลต้องเป็น 0 ให้ตรงสมุด
-          await tx.posSale.update({ where: { id: sale.saleId }, data: { giftCardId: card.id, vatSatang: 0 } });
+          // TAXOPT F1 ▸ บัตรแลกบริการที่ระบุ: VAT ของบิลคงไว้ (= ภาษีขายตอนขายบัตร · ใบเสร็จเป็นใบกำกับอย่างย่อตามกติกา POS เดิม) + สำเนาบนบัตร ◂
+          if (vatTiming === "SPECIFIED_SERVICE") {
+            const v = (await tx.posSale.findUniqueOrThrow({ where: { id: sale.saleId }, select: { vatSatang: true } })).vatSatang;
+            await tx.posSale.update({ where: { id: sale.saleId }, data: { giftCardId: card.id } });
+            if (v > 0) await tx.giftCard.update({ where: { id: card.id }, data: { saleVatSatang: v } });
+          } else {
+            await tx.posSale.update({ where: { id: sale.saleId }, data: { giftCardId: card.id, vatSatang: 0 } });
+          }
           await tx.giftCardTxn.create({
             data: {
               tenantId: ctx.tenantId,
@@ -588,6 +671,7 @@ export async function sell(ctx: GiftCardCtx, actor: MemberActor, input: SellInpu
               ownerCustomerId,
               saleId: sale.saleId,
               accountingLink: settings.accountingLink, // POS HF-GC ▸ H2(3): การตัดสินตอนขาย — consumer ตาข่ายลงบัญชีเฉพาะ true ◂
+              vatTiming, // TAXOPT F1 ◂
             },
             systemId: ctx.systemId,
             unitId: input.unitId,
@@ -698,6 +782,10 @@ export async function use(ctx: GiftCardCtx, input: UseInput, tx?: Tx): Promise<U
     //   (สองเครื่องตัดพร้อมกัน: ยอดในคอลัมน์ถูกเพราะ decrement แต่ balanceAfter บนรายการ/ที่คืนไปซ้ำกัน) ◂
     const after = (await db.giftCard.findUniqueOrThrow({ where: { id: card.id }, select: { balanceSatang: true } })).balanceSatang;
     if (after === 0) await db.giftCard.update({ where: { id: card.id }, data: { status: "DEPLETED" } });
+    // TAXOPT F1 ▸ ส่วนภาษีที่การใช้ครั้งนี้ปล่อย (ยอดก่อนตัด = after + satang · แถวถูกล็อกโดย updateMany แล้ว) ◂
+    const vatSatang = card.vatTiming === "SPECIFIED_SERVICE" && card.saleVatSatang > 0
+      ? prepaidVatOnUse({ initialSatang: card.initialSatang, balanceSatang: after + satang, saleVatSatang: card.saleVatSatang, releasedVatSatang: await releasedVatOf(db, card.id) }, satang)
+      : 0;
 
     const txn = await db.giftCardTxn.create({
       data: {
@@ -705,6 +793,7 @@ export async function use(ctx: GiftCardCtx, input: UseInput, tx?: Tx): Promise<U
         giftCardId: card.id,
         type: "USE",
         satang,
+        vatSatang, // TAXOPT F1 ◂
         balanceAfter: after,
         refType: "PosSale",
         refId: input.saleId ?? null,
@@ -726,7 +815,7 @@ export async function use(ctx: GiftCardCtx, input: UseInput, tx?: Tx): Promise<U
       },
       systemId: ctx.systemId,
     });
-    return { txnId: txn.id, balanceAfter: after };
+    return { txnId: txn.id, balanceAfter: after, vatSatang };
   });
 
   // บัญชี: รับรู้รายได้ตอน "ใช้" — เฉพาะบัตรที่ **ขายตอนสวิตช์เปิด** (มี accountingDocId) และสวิตช์ยังเปิดอยู่
@@ -738,11 +827,12 @@ export async function use(ctx: GiftCardCtx, input: UseInput, tx?: Tx): Promise<U
         refId: res.txnId,
         occurredAt: now,
         satang,
+        ...(card.vatTiming === "SPECIFIED_SERVICE" ? { prepaidVatSatang: res.vatSatang } : {}), // TAXOPT F1 ▸ ไม่มี VAT ตอนใช้ · ยอดสุทธิภาษี ◂
       },
       tx,
     );
   }
-  return res;
+  return { txnId: res.txnId, balanceAfter: res.balanceAfter };
 }
 
 // ───────────────────────── เติมเงิน ─────────────────────────
@@ -784,6 +874,7 @@ export async function reload(
     throw new GiftCardStateError("ยังไม่ได้ผูกระบบขายหน้าร้าน (POS) กับระบบสมาชิก — ผูกก่อนจึงจะรับเงินเติมบัตรได้");
   }
   const card = await loadByNumber(ctx, input.number);
+  if (card.vatTiming === "SPECIFIED_SERVICE") throw new GiftCardStateError(SPECIFIED_SERVICE_RELOAD_MSG); // TAXOPT F1 ◂
   if (card.status === "SUSPENDED") {
     throw new GiftCardStateError("บัตรใบนี้ถูกระงับอยู่ — ปลดระงับก่อนจึงจะเติมเงินได้");
   }
@@ -1030,6 +1121,7 @@ export async function refundUse(
   const res = await prisma.$transaction(async (tx) => {
     // POS HF-GC ▸ H1: ยอด/สถานะหลังคืน = แถวที่ธุรกรรมนี้ล็อก (ผลของ increment) — เดิมอ่านก่อนธุรกรรม ⇒ คืนพร้อมการใช้/คืนอีกใบ
     //   ได้ balanceAfter ผิด และบัตรที่เพิ่งถูกใช้จนหมดระหว่างนั้นค้าง DEPLETED ทั้งที่มียอด ◂
+    await tx.$queryRaw`SELECT id FROM "GiftCard" WHERE id = ${card.id} FOR UPDATE`; // TAXOPT F1 ▸ ภาษีที่คืนเข้าบัตร = ของรายการใช้นั้นเต็ม ◂
     const upd = await tx.giftCard.update({
       where: { id: card.id },
       data: { balanceSatang: { increment: src.satang } },
@@ -1044,6 +1136,7 @@ export async function refundUse(
         giftCardId: card.id,
         type: "REFUND",
         satang: src.satang,
+        vatSatang: src.vatSatang, // TAXOPT F1 ◂
         balanceAfter: after,
         refType: "GiftCardTxn",
         refId: src.id,
@@ -1115,19 +1208,21 @@ export async function expireDue(now: Date = new Date()): Promise<{ expired: numb
         if (upd.count === 0) return null; // มีคนกวาดไปก่อนแล้ว
         const leftover = Number(row.balanceSatang);
         if (leftover <= 0) return { txnId: "", leftover, accountingDocId: row.accountingDocId };
+        const vatLeft = Math.min(leftover, await serviceVatLeft(tx, card.id)); // TAXOPT F1 ▸ ภาษีที่ออกตอนขายของยอดที่หมดอายุ (คงไว้ [U]) ◂
         const txn = await tx.giftCardTxn.create({
           data: {
             tenantId: card.tenantId,
             giftCardId: card.id,
             type: "EXPIRE",
             satang: leftover,
+            vatSatang: vatLeft, // TAXOPT F1 ◂
             balanceAfter: 0,
             refType: "GiftCard",
             refId: card.id,
             idempotencyKey: `giftcard-expire-${card.id}`,
           },
         });
-        return { txnId: txn.id, leftover, accountingDocId: row.accountingDocId };
+        return { txnId: txn.id, leftover: leftover - vatLeft, accountingDocId: row.accountingDocId }; // TAXOPT F1 ▸ JV = ส่วนสุทธิภาษี (MONEY_VALUE: vatLeft 0 = เดิม) ◂
       });
       if (res === null) continue;
       expired += 1;
@@ -1160,7 +1255,7 @@ export async function expireDue(now: Date = new Date()): Promise<{ expired: numb
       const settings = await getSettings({ tenantId: t.giftCard.tenantId, systemId: t.giftCard.systemId });
       const posSystemId = await posSystemIdOf(null, t.giftCard);
       if (!settings.accountingLink || !posSystemId) continue;
-      await account.postGiftCardExpire({ tenantId: t.tenantId, sourceSystemId: posSystemId, refId: t.id, occurredAt: t.createdAt, satang: t.satang });
+      await account.postGiftCardExpire({ tenantId: t.tenantId, sourceSystemId: posSystemId, refId: t.id, occurredAt: t.createdAt, satang: t.satang - t.vatSatang }); // TAXOPT F1 ◂
     } catch (e) {
       await logOps("WARN", "giftcard-expire", "บัตรกำนัลหมดอายุ: ลงบัญชีไม่สำเร็จ (รอบหน้าลองใหม่)", { tenantId: t.tenantId, detail: `txnId=${t.id} error=${e instanceof Error ? e.message.slice(0, 160) : "unknown"}` });
     }
@@ -1182,6 +1277,8 @@ export type GiftCardRowDto = {
   expiresAt: Date | null;
   accountingDocId: string | null;
   createdAt: Date;
+  /** TAXOPT F1 ▸ ชนิดบัตรตอนขาย (สำเนา) ◂ */
+  vatTiming: GiftCardVatTiming;
 };
 
 export type GiftCardKpi = {
@@ -1250,6 +1347,7 @@ export async function list(
       expiresAt: c.expiresAt,
       accountingDocId: c.accountingDocId,
       createdAt: c.createdAt,
+      vatTiming: c.vatTiming, // TAXOPT F1 ◂
     })),
     kpi: {
       soldThisMonthSatang: sold._sum.satang ?? 0,
@@ -1431,7 +1529,7 @@ export async function lockTenderCards(tx: Tx, giftCardIds: string[]): Promise<vo
  */
 export async function useTender(
   tenantId: string,
-  input: { giftCardId: string; satang: number; saleId: string; paymentId: string; byUserId?: string | null },
+  input: { giftCardId: string; satang: number; saleId: string; paymentId: string; byUserId?: string | null; vatSatang?: number /* TAXOPT F1 ▸ ส่วนภาษีที่ createSale หักจาก VAT บิล ◂ */ },
   tx: Tx,
 ): Promise<{ txnId: string; balanceAfter: number }> {
   const key = `pos-gct-${input.saleId}-${input.giftCardId}`;
@@ -1448,7 +1546,7 @@ export async function useTender(
   const after = card.balanceSatang;
   if (after === 0) await tx.giftCard.update({ where: { id: input.giftCardId }, data: { status: "DEPLETED" } });
   const txn = await tx.giftCardTxn.create({
-    data: { tenantId, giftCardId: input.giftCardId, type: "USE", satang, balanceAfter: after, refType: "PosPayment", refId: input.paymentId, byUserId: input.byUserId ?? null, idempotencyKey: key },
+    data: { tenantId, giftCardId: input.giftCardId, type: "USE", satang, vatSatang: Math.max(0, input.vatSatang ?? 0), balanceAfter: after, refType: "PosPayment", refId: input.paymentId, byUserId: input.byUserId ?? null, idempotencyKey: key },
   });
   await emitOutbox(tx, {
     tenantId,
@@ -1486,15 +1584,16 @@ export async function refundTenderUse(tenantId: string, input: { txnId: string }
       if (again) return { refunded: false, txnId: again.id, balanceAfter: again.balanceAfter };
       const upd = await tx.giftCard.update({ where: { id: target }, data: { balanceSatang: { increment: src.satang } }, select: { balanceSatang: true, status: true } });
       if (upd.status === "DEPLETED") await tx.giftCard.update({ where: { id: target }, data: { status: "ACTIVE" } });
+      const vy = target === src.giftCardId ? src.vatSatang : 0; // TAXOPT F1 ▸ void บิล = คืนภาษีของรายการใช้นั้นเข้าบัตรเต็ม (JV บิลถูกกลับทั้งใบ) ◂
       const txn = await tx.giftCardTxn.create({
-        data: { tenantId, giftCardId: target, type: "REFUND", satang: src.satang, balanceAfter: upd.balanceSatang, refType: "GiftCardTxn", refId: src.id, idempotencyKey: key },
+        data: { tenantId, giftCardId: target, type: "REFUND", satang: src.satang, vatSatang: vy, balanceAfter: upd.balanceSatang, refType: "GiftCardTxn", refId: src.id, idempotencyKey: key },
       });
       // POS P2.9 ▸ fix1 H4 (มติ 5): บัตรที่ "ถูกตัดหมดอายุแล้ว" (สถานะ EXPIRED บนแถวที่ล็อก) ⇒ REFUND แล้ว EXPIRE ยอดเดียวกันทันที (ไม่ค้างหนี้สิน 2110) ·
       //   fix2 G1/N1 (มติ 1): เลยวันแต่ยัง ACTIVE (expireDue ยังไม่รัน) = คงสถานะ ยอด B + X ⇒ expireDue รอบถัดไปตัดทั้งก้อน (อ่านใต้ล็อก · JV เดียว) ◂
       const expired = upd.status === "EXPIRED";
       if (expired) {
         const after = (await tx.giftCard.update({ where: { id: target }, data: { balanceSatang: { decrement: src.satang }, status: "EXPIRED" }, select: { balanceSatang: true } })).balanceSatang;
-        await tx.giftCardTxn.create({ data: { tenantId, giftCardId: target, type: "EXPIRE", satang: src.satang, balanceAfter: after, refType: "GiftCardTxn", refId: txn.id, idempotencyKey: expireKey } });
+        await tx.giftCardTxn.create({ data: { tenantId, giftCardId: target, type: "EXPIRE", satang: src.satang, vatSatang: vy, balanceAfter: after, refType: "GiftCardTxn", refId: txn.id, idempotencyKey: expireKey } });
         return { refunded: true, txnId: txn.id, balanceAfter: after };
       }
       return { refunded: true, txnId: txn.id, balanceAfter: upd.balanceSatang };
@@ -1546,7 +1645,7 @@ async function postRestoreExpire(tenantId: string, expireKey: string): Promise<v
   const settings = await getSettings({ tenantId, systemId: ex.giftCard.systemId });
   const posSystemId = await posSystemIdOf(null, ex.giftCard);
   if (!settings.accountingLink || !posSystemId) return;
-  await account.postGiftCardExpire({ tenantId, sourceSystemId: posSystemId, refId: ex.id, occurredAt: ex.createdAt, satang: ex.satang });
+  await account.postGiftCardExpire({ tenantId, sourceSystemId: posSystemId, refId: ex.id, occurredAt: ex.createdAt, satang: ex.satang - ex.vatSatang }); // TAXOPT F1 ◂
 }
 
 /** R6 — บัตรรับเงินคืนได้ไหม (อ่านอย่างเดียว · ใช้ตอนวางแผนคืน): ACTIVE/DEPLETED และยังไม่หมดอายุ */
@@ -1563,14 +1662,15 @@ export async function refundToCard(
   tenantId: string,
   input: { giftCardId: string; satang: number; idempotencyKey: string; refundSaleId: string; byUserId?: string | null },
   tx: Tx,
-): Promise<{ txnId: string; balanceAfter: number }> {
+): Promise<{ txnId: string; balanceAfter: number; vatSatang: number }> {
   const done = await tx.giftCardTxn.findUnique({ where: { tenantId_idempotencyKey: { tenantId, idempotencyKey: input.idempotencyKey } } });
-  if (done) return { txnId: done.id, balanceAfter: done.balanceAfter };
+  if (done) return { txnId: done.id, balanceAfter: done.balanceAfter, vatSatang: done.vatSatang };
   if (!Number.isInteger(input.satang) || input.satang <= 0) throw tenderErr("GIFT_CARD_CHANGED");
   const now = new Date();
   await tx.$queryRaw`SELECT id FROM "GiftCard" WHERE id = ${input.giftCardId} FOR UPDATE`; // POS P2.9 ▸ fix2 H3: ล็อกก่อนหาปลายทาง ◂
   const cardId = await lockMergeTarget(tx, input.giftCardId); // POS P2.9 ▸ fix1 H3 · fix3 N5 ◂
   input = { ...input, giftCardId: cardId };
+  const vy = await serviceVatOnRestore(tx, cardId, input.satang); // TAXOPT F1 ▸ ส่วนภาษีที่คืนกลับเข้าบัตร (ก่อนเพิ่มยอด · ใต้ล็อก) ◂
   const upd = await tx.giftCard.updateMany({
     where: { id: input.giftCardId, tenantId, status: { in: ["ACTIVE", "DEPLETED"] }, OR: [{ expiresAt: null }, { expiresAt: { gt: now } }] },
     data: { balanceSatang: { increment: input.satang }, status: "ACTIVE" },
@@ -1578,9 +1678,9 @@ export async function refundToCard(
   if (upd.count === 0) throw tenderErr("GIFT_CARD_CHANGED", "คืนเข้าบัตรไม่ได้ — บัตรถูกระงับหรือหมดอายุ เลือกเงินสดหรือเครดิตร้าน");
   const after = (await tx.giftCard.findUniqueOrThrow({ where: { id: input.giftCardId }, select: { balanceSatang: true } })).balanceSatang;
   const txn = await tx.giftCardTxn.create({
-    data: { tenantId, giftCardId: input.giftCardId, type: "REFUND", satang: input.satang, balanceAfter: after, refType: "PosRefund", refId: input.refundSaleId, byUserId: input.byUserId ?? null, idempotencyKey: input.idempotencyKey },
+    data: { tenantId, giftCardId: input.giftCardId, type: "REFUND", satang: input.satang, vatSatang: vy, balanceAfter: after, refType: "PosRefund", refId: input.refundSaleId, byUserId: input.byUserId ?? null, idempotencyKey: input.idempotencyKey },
   });
-  return { txnId: txn.id, balanceAfter: after };
+  return { txnId: txn.id, balanceAfter: after, vatSatang: vy };
 }
 
 /**

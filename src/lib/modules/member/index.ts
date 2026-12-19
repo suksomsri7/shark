@@ -144,6 +144,10 @@ export {
   prepareStoreCreditTender,
   lockTenderCards,
   useGiftCardTender,
+  giftCardTenderVat, // TAXOPT F1 ◂
+  giftCardServiceTenderOfSale, // TAXOPT F1 ◂
+  giftCardIsSpecifiedService, // TAXOPT F1 ◂
+  giftCardServiceRestoreOfRefund, // TAXOPT F1 ◂
   refundGiftCardTender,
   giftCardRefundable,
   refundToGiftCard,

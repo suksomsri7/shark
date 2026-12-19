@@ -128,7 +128,7 @@ const use = defineMemberOp({
   path: "/giftcards/{number}/use",
   kind: "write",
   action: "member.giftcard.sell",
-  summary: "Charge a sale to a gift card. The PIN is required and too many wrong tries lock the card for a while. When the shop's book is VAT registered the charge is booked with output VAT at use, but no tax invoice is issued by this call: the calling system must issue the tax invoice for the sale itself. For a sale made in SHARK POS, pay with the gift card as a tender at the register instead.",
+  summary: "Charge a sale to a gift card. The PIN is required and too many wrong tries lock the card for a while. What is booked depends on the card's type, fixed when it was sold (`vatTiming`): a money-value card (MONEY_VALUE) is booked with output VAT at use when the shop's book is VAT registered, but no tax invoice is issued by this call - the calling system must issue the tax invoice for the sale itself; a specified-service card (SPECIFIED_SERVICE) already carried output VAT and its tax invoice when it was sold, so the use books no VAT and needs no second tax invoice. For a sale made in SHARK POS, pay with the gift card as a tender at the register instead.",
   label: "ตัดยอดจากบัตรกำนัล",
   input: z
     .object({
@@ -159,7 +159,7 @@ const reload = defineMemberOp({
   path: "/giftcards/{number}/reload",
   kind: "write",
   action: "member.giftcard.sell",
-  summary: "Top a card up with more money, taken through POS like a sale. Only works when the shop allows reloading.",
+  summary: "Top a card up with more money, taken through POS like a sale. Only works when the shop allows reloading, and only for money-value cards: a specified-service card (`vatTiming` SPECIFIED_SERVICE) cannot be topped up - sell a new card instead.",
   label: "เติมเงินบัตรกำนัล",
   input: z.object({ satang: z.coerce.number().int().min(1), payMethods, unitId: z.string().trim().min(1).max(40) }).strict(),
   test: "M2.10-S1.1",
@@ -231,7 +231,7 @@ const settingsGet = defineMemberOp({
   path: "/giftcards/settings",
   kind: "read",
   action: "member.giftcard.manage",
-  summary: "Gift card settings: whether they are sold at all, how long they last, the preset values, and whether sales are posted to the accounting book.",
+  summary: "Gift card settings: whether they are sold at all, how long they last, the preset values, whether sales are posted to the accounting book, and the type of card sold for VAT (`vatTiming`).",
   label: "การตั้งค่าบัตรกำนัล",
   test: "M2.10-S1.1",
   async handler({ actor }) {
@@ -256,6 +256,10 @@ const settingsSet = defineMemberOp({
       denominations: z.array(z.coerce.number().int().min(1)).max(20).optional().describe("Preset values in satang."),
       transferable: z.boolean().optional(),
       reloadable: z.boolean().optional(),
+      vatTiming: z
+        .enum(["MONEY_VALUE", "SPECIFIED_SERVICE"])
+        .optional()
+        .describe("Type of card the shop sells, for VAT. MONEY_VALUE (default): a stored-money card, VAT when it is spent. SPECIFIED_SERVICE: a voucher for a stated service of this shop, VAT and tax invoice when it is sold, none when it is used. Applies to cards sold afterwards; cards already sold keep their type."),
       acknowledge: z
         .array(z.enum(LEGAL_WARNING_CODES))
         .max(20)

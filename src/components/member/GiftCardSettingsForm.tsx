@@ -148,6 +148,43 @@ export function GiftCardSettingsForm({
           />
         </Row>
 
+        {/* TAXOPT F1 ▸ ชนิดบัตร = จุดเกิดภาษีขาย (skill common-vat-invoice §8) · มีผลกับบัตรที่ขายหลังบันทึกเท่านั้น ◂ */}
+        <div data-testid="giftcards-vat-timing" className="flex flex-col gap-2 border-b py-3" style={{ borderColor: "var(--color-border)" }}>
+          <div className="text-sm font-medium">ชนิดบัตรที่ขาย (ภาษีมูลค่าเพิ่ม)</div>
+          {([
+            {
+              v: "MONEY_VALUE" as const,
+              t: "บัตรมูลค่าเงิน",
+              d: "ใช้แทนเงินกับร้านนี้ ไม่ระบุบริการ — ขายบัตร = เงินรับล่วงหน้า (ไม่มี VAT) · VAT และใบกำกับเกิดตอนลูกค้าใช้บัตร (ไม่ทำให้ภาษีขาด) · ⚠️ ยังไม่มีข้อหารือของกรมสรรพากรยืนยันวิธีนี้ — โปรดถามนักบัญชีของร้าน",
+            },
+            {
+              v: "SPECIFIED_SERVICE" as const,
+              t: "บัตรแลกบริการที่ระบุ",
+              d: "แลกบริการที่ระบุของร้านเอง — VAT และใบกำกับภาษีออกตอนขายบัตร ตอนใช้บัตรไม่มี VAT และไม่ออกใบกำกับซ้ำ (ตามข้อหารือ กค 0811/พ.02289) · บัตรชนิดนี้เติมเงินไม่ได้",
+            },
+          ]).map((o) => (
+            <label key={o.v} className="flex items-start gap-2 text-sm" data-testid={`giftcards-vat-timing-${o.v}`}>
+              <input
+                type="radio"
+                name="vatTiming"
+                className="mt-1"
+                checked={settings.vatTiming === o.v}
+                disabled={busy}
+                onChange={() => void save({ vatTiming: o.v })}
+              />
+              <span>
+                <span className="font-medium">{o.t}</span>
+                <span className="block text-xs" style={{ color: "var(--color-muted)" }}>
+                  {o.d}
+                </span>
+              </span>
+            </label>
+          ))}
+          <p className="text-xs" style={{ color: "var(--color-muted)" }}>
+            เปลี่ยนแล้วมีผลกับบัตรที่ขายหลังจากนี้เท่านั้น — บัตรที่ขายไปแล้วคงชนิดตอนขาย
+          </p>
+        </div>
+
         <Row title="อายุบัตร (เดือน)" desc="ค่าเริ่มต้นของระบบ 12 เดือน — ตั้งสั้นกว่านี้ได้หลังอ่านคำเตือนและกดยืนยัน (โปรดตรวจกับนักบัญชีของร้าน)">
           <input
             className="input"
