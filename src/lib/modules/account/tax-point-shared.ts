@@ -45,6 +45,8 @@ export function rawVatByKind(input: {
   discountAmount: number;
   vatRateBp: number;
   docTiming: string | null | undefined;
+  /** TAXOPT F2 ▸ สำเนาวิธีปัดบนเอกสาร (null = LINE) ◂ */
+  vatRounding?: string | null;
 }): KindSplit {
   const t = computeTotals({
     lines: input.lines.map((l) => ({ description: "", qty: 1, unitPrice: l.amount, discount: 0, vatRateBp: l.vatRateBp })),
@@ -52,6 +54,7 @@ export function rawVatByKind(input: {
     vatMode: input.vatMode as AccountVatMode,
     vatRegistered: true,
     vatRateBp: input.vatRateBp,
+    vatRounding: input.vatRounding,
   });
   const out: KindSplit = { goods: 0, service: 0 };
   input.lines.forEach((l, i) => {

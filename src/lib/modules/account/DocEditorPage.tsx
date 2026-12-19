@@ -38,6 +38,7 @@ import {
   creditAvailableNow,
   listDocPayments,
   draftReceiptAttachedPayments,
+  editorVatRounding, // TAXOPT F2 ◂
 } from "./service";
 import { computeDueDate, defaultDaysFor } from "./settings-schema";
 import { tagsForDocType } from "./doc-settings";
@@ -383,6 +384,7 @@ export async function DocEditorPage({
         taxInvoiceSettings={{ goodsOnIssue: settings.doc.autoTaxInvoice.goodsOnIssue, mode: settings.doc.autoTaxInvoice.mode }}
         receiptAutoDefault={settings.doc.receipt.autoOnPayment}
         vatRateBp={settings.vatRateBp}
+        vatRounding={await editorVatRounding(systemId, docType, effectiveRefId, settings.vatRounding)}
         branchName={settings.branchName ?? "สำนักงานใหญ่"}
         branches={branchOptions}
         dueLabel={dueLabelOf(docType)}

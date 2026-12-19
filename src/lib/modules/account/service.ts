@@ -388,8 +388,8 @@ export function isOverdue(
 // ─────────────────── ยอดเงิน ───────────────────
 
 // (import ตัวที่ไฟล์นี้เรียกใช้เองด้วย — `export … from` ไม่สร้าง binding ในไฟล์)
-import { computeTotals, computeDocTotals, lineAmount } from "./totals";
-import type { LineInput } from "./totals";
+import { computeTotals, computeDocTotals, lineAmount, vatRoundingOf } from "./totals";
+import type { LineInput, VatRounding } from "./totals";
 
 // สูตรเงินทั้งหมดย้ายไป `totals.ts` (WO 1.3) — ไฟล์นั้น "บริสุทธิ์" (ไม่ import prisma)
 // เพื่อให้ฟอร์ม V2 ฝั่ง client เรียกสูตรเดียวกับ server ได้ · ที่นี่ re-export ให้ผู้เรียกเดิมไม่ต้องแก้
@@ -442,6 +442,8 @@ export type AccountSettingsView = {
   entityKind: EntityKind;
   // QC5-A1: จุดรับรู้ภาษีขายเริ่มต้นของกิจการ (สินค้า=ON_ISSUE / บริการ=ON_PAYMENT)
   taxPointBasis: AccountVatTiming;
+  /** TAXOPT F2 ▸ วิธีปัด VAT ของสมุด (LINE = ต่อบรรทัด · ค่าเริ่ม/เดิม · DOCUMENT = ต่อเอกสาร) ◂ */
+  vatRounding: VatRounding;
   defaultDueDays: number;
   defaultValidDays: number;
   footerNote: string | null;
@@ -518,6 +520,7 @@ const SETTINGS_DEFAULT: Omit<AccountSettingsView, "vatRateBp" | "entityKind" | "
   signatureUrl: null,
   vatRegistered: true,
   taxPointBasis: "ON_ISSUE",
+  vatRounding: "LINE",
   defaultDueDays: 30,
   defaultValidDays: 30,
   footerNote: null,
@@ -604,6 +607,7 @@ function settingsViewOf(s: Awaited<ReturnType<typeof prisma.accountSettings.find
     vatRateBp,
     entityKind: legal.entityKind,
     taxPointBasis: s.vatTiming,
+    vatRounding: vatRoundingOf(s.vatRounding),
     defaultDueDays: s.defaultDueDays,
     defaultValidDays: s.defaultValidDays,
     footerNote: s.footerNote,
@@ -673,6 +677,25 @@ export async function saveSettings(
   const created = await prisma.accountSettings.create({ data: { tenantId, systemId, ...data } });
   await ensureJournalSequences(systemId); // CRM C5.4-N r2 ▸ ตั้งค่าระบบ = จุดสร้าง sequence เลขที่ใบสำคัญ (autocommit) ◂
   return created;
+}
+
+/**
+ * TAXOPT F2 ▸ ตั้งวิธีปัด VAT ของสมุด (หน้า ตั้งค่า › อัตราภาษีและกำหนดยื่น) — มีผลกับร่างที่บันทึกหลังจากนี้
+ *   ใบที่ออกแล้วไม่เปลี่ยน (ใช้สำเนาบนใบ) · บิล POS ใช้สูตรของ POS เสมอ · บันทึก AuditLog ผู้กดจริง ◂
+ */
+export async function setVatRounding(ctx: { tenantId: string; systemId: string }, value: VatRounding, actorId: string | null): Promise<{ ok: true; changed: boolean } | { ok: false; reason: string }> {
+  if (value !== "LINE" && value !== "DOCUMENT") return { ok: false, reason: "ไม่รู้จักวิธีปัดนี้" };
+  let row = await prisma.accountSettings.findFirst({ where: { tenantId: ctx.tenantId, systemId: ctx.systemId }, select: { id: true, vatRounding: true } });
+  if (!row) {
+    await saveSettings(ctx.tenantId, ctx.systemId, {});
+    row = await prisma.accountSettings.findFirst({ where: { tenantId: ctx.tenantId, systemId: ctx.systemId }, select: { id: true, vatRounding: true } });
+    if (!row) return { ok: false, reason: "ยังไม่มีค่าตั้งของสมุดบัญชีเล่มนี้" };
+  }
+  const before = vatRoundingOf(row.vatRounding);
+  if (before === value) return { ok: true, changed: false };
+  await prisma.accountSettings.update({ where: { id: row.id }, data: { vatRounding: value } });
+  await writeAudit({ tenantId: ctx.tenantId, actorId, action: "account.settings.vatRounding", targetType: "AccountSettings", targetId: row.id, before: { vatRounding: before }, after: { vatRounding: value, systemId: ctx.systemId } });
+  return { ok: true, changed: true };
 }
 
 // ─────────────────── WO-0002: POS→Account link + VAT config (ใช้โดย facade index.ts) ───────────────────
@@ -1907,6 +1930,30 @@ export function vatRegisteredForDoc(vatRegistered: boolean, docType: AccountDocT
   return vatRegistered || docType === "TAX_INVOICE";
 }
 
+/**
+ * TAXOPT F2 ▸ วิธีปัด VAT ของร่างที่กำลังบันทึก: ใบลด/เพิ่มหนี้ที่อ้างเอกสารต้นทาง = วิธีของใบต้นทาง
+ *   (ลดเต็มใบต้องได้ยอดเท่าใบเดิมพอดีไม่ว่าสมุดตั้งแบบไหน) · อื่น ๆ = ค่าปัจจุบันของสมุด
+ *   ใบที่ออกแล้วไม่ผ่านทางนี้ (ไม่คิดยอดใหม่) ⇒ ใช้สำเนาของตัวเองตลอด ◂
+ */
+export async function draftVatRoundingFor(
+  db: Pick<Prisma.TransactionClient, "accountDocument">,
+  systemId: string,
+  doc: { docType: AccountDocType | string; sourceDocId?: string | null },
+  bookRounding: VatRounding,
+): Promise<VatRounding> {
+  const adjust = doc.docType === "CREDIT_NOTE" || doc.docType === "DEBIT_NOTE" || doc.docType === "CREDIT_NOTE_RECEIVED" || doc.docType === "DEBIT_NOTE_RECEIVED";
+  if (adjust && doc.sourceDocId) {
+    const src = await db.accountDocument.findFirst({ where: { id: doc.sourceDocId, systemId }, select: { vatRounding: true } });
+    if (src) return vatRoundingOf(src.vatRounding);
+  }
+  return bookRounding;
+}
+
+/** TAXOPT F2 ▸ วิธีปัดที่ฟอร์มใช้พรีวิว (ตัวเดียวกับที่ server ใช้ตอนบันทึกร่าง) — หน้าฟอร์มไม่ import prisma ◂ */
+export async function editorVatRounding(systemId: string, docType: AccountDocType, sourceDocId: string | null, bookRounding: VatRounding): Promise<VatRounding> {
+  return draftVatRoundingFor(prisma, systemId, { docType, sourceDocId }, bookRounding);
+}
+
 async function recomputeAndSave(
   tx: Prisma.TransactionClient,
   documentId: string,
@@ -1915,6 +1962,7 @@ async function recomputeAndSave(
   depositDeducted: number,
   vatRegistered: boolean,
   vatRateBp: number,
+  vatRounding: VatRounding,
 ) {
   const lines = await tx.accountDocumentLine.findMany({ where: { documentId } });
   const totals = computeTotals({
@@ -1930,10 +1978,11 @@ async function recomputeAndSave(
     vatMode,
     vatRegistered,
     vatRateBp,
+    vatRounding,
   });
   await tx.accountDocument.update({
     where: { id: documentId },
-    data: { subTotal: totals.subTotal, vatAmount: totals.vatAmount, grandTotal: totals.grandTotal },
+    data: { subTotal: totals.subTotal, vatAmount: totals.vatAmount, grandTotal: totals.grandTotal, vatRounding },
   });
   return totals;
 }
@@ -2211,6 +2260,7 @@ export async function setDocDeposits(
         throw new Error("เอกสารชนิดนี้หักเงินมัดจำไม่ได้");
 
       await tx.accountDocumentRelation.deleteMany({ where: { systemId, toId: docId, type: "DEPOSIT_APPLY" } });
+      const rounding = await draftVatRoundingFor(tx, systemId, doc, settings.vatRounding); // TAXOPT F2 ◂
 
       // ยอดก่อนหักมัดจำ = คำนวณใหม่จากบรรทัดจริง (ไม่เชื่อ grandTotal ที่อาจหักมัดจำเดิมอยู่)
       const gross = computeTotals({
@@ -2226,6 +2276,7 @@ export async function setDocDeposits(
         vatMode: doc.vatMode,
         vatRegistered: settings.vatRegistered,
         vatRateBp: settings.vatRateBp,
+        vatRounding: rounding,
       }).grandTotal;
 
       let total = 0;
@@ -2260,6 +2311,7 @@ export async function setDocDeposits(
         total,
         settings.vatRegistered,
         settings.vatRateBp,
+        rounding,
       );
       return { depositDeducted: total, grandTotal: totals.grandTotal };
     });
@@ -2355,6 +2407,7 @@ export async function createDocument(input: {
       }
     }
 
+    const vatRounding = await draftVatRoundingFor(tx, input.systemId, { docType: input.docType, sourceDocId: input.sourceDocId }, settings.vatRounding); // TAXOPT F2 ◂
     const totals = computeTotals({
       lines: input.lines,
       discountAmount: input.discountAmount,
@@ -2362,6 +2415,7 @@ export async function createDocument(input: {
       vatMode,
       vatRegistered: vatRegForDoc,
       vatRateBp: settings.vatRateBp,
+      vatRounding,
     });
 
     const doc = await tx.accountDocument.create({
@@ -2378,6 +2432,7 @@ export async function createDocument(input: {
         vatMode,
         vatTiming,
         taxPointBasis: vatTiming,
+        vatRounding,
         discountAmount: input.discountAmount ?? 0,
         depositDeducted,
         subTotal: totals.subTotal,
@@ -2552,6 +2607,7 @@ export async function updateDocument(
         depositDeducted,
         vatRegForDoc,
         settings.vatRateBp,
+        await draftVatRoundingFor(tx, systemId, doc, settings.vatRounding), // TAXOPT F2 ▸ ร่างคิดใหม่ตามค่าปัจจุบันของสมุด ◂
       );
     });
     // ACC T6.5 ▸ ร่างสกุลต่างประเทศ: บรรทัด/ส่วนลดที่เพิ่งบันทึกเป็นสกุลเอกสาร ⇒ คิดบาทใหม่ทันที (ทุกทาง: ฟอร์ม · REST · เลขา) ◂
@@ -2975,7 +3031,7 @@ export async function convertDocument(
       if (livePayTi > 0) {
         if (g + sv <= 0) return { ok: false, reason: "ภาษีขายของใบแจ้งหนี้นี้ออกใบกำกับครบแล้ว" };
         const rate = await vatRateBpAt({ tenantId, systemId }, source.issueDate);
-        const raw = rawVatByKindOf(source.lines, source.vatMode, source.discountAmount, rate, source.taxPointBasis ?? source.vatTiming);
+        const raw = rawVatByKindOf(source.lines, source.vatMode, source.discountAmount, rate, source.taxPointBasis ?? source.vatTiming, source.vatRounding);
         tiLines = [];
         tiSubTotal = 0;
         for (const [k, v, rv, rn] of [["GOODS", g, raw.goods, raw.goodsNet], ["SERVICE", sv, raw.service, raw.serviceNet]] as const) {
@@ -3027,7 +3083,7 @@ export async function convertDocument(
           issueDate: convDate,
           dueDate,
           contactId: source.contactId,
-          vatMode: toDocType === "RECEIPT" && tiGrand !== source.grandTotal ? (tiVatAmount > 0 ? "EXCLUDE" : "NONE") : source.vatMode,
+          vatRounding: source.vatRounding, /* TAXOPT F2 */ vatMode: toDocType === "RECEIPT" && tiGrand !== source.grandTotal ? (tiVatAmount > 0 ? "EXCLUDE" : "NONE") : source.vatMode,
           discountAmount: tiDiscount,
           subTotal: tiSubTotal,
           vatAmount: tiVatAmount,
@@ -3218,20 +3274,23 @@ export type PaymentWhtExtra = {
 export async function whtInstalmentBaseInTx(
   tx: Prisma.TransactionClient,
   systemId: string,
-  doc: { id: string; grandTotal: number; paidTotal: number; discountAmount: number; vatMode: string; depositDeducted?: number | null },
+  doc: { id: string; grandTotal: number; paidTotal: number; discountAmount: number; vatMode: string; depositDeducted?: number | null; vatRounding?: string | null },
   tieOff: number,
 ): Promise<number> {
+  // TAXOPT F2 ▸ ฐานก่อน VAT ขึ้นกับวิธีปัดเฉพาะใบราคารวม VAT (ใบแยก VAT: ฐาน = ยอดบรรทัด) — อ่านสำเนาบนใบเมื่อผู้เรียกไม่ได้ส่งมา ◂
+  if (doc.vatMode === "INCLUDE" && doc.vatRounding === undefined)
+    doc = { ...doc, vatRounding: (await tx.accountDocument.findFirst({ where: { id: doc.id, systemId }, select: { vatRounding: true } }))?.vatRounding ?? null };
   const lines = await tx.accountDocumentLine.findMany({ where: { documentId: doc.id, systemId }, orderBy: [{ sortOrder: "asc" }, { id: "asc" }], select: { amount: true, vatRateBp: true, whtIncomeType: true, whtRateBp: true, whtIncomeCode: true, lineKind: true } });
   return whtInstalmentBaseOf({ ...doc, lines }, tieOff);
 }
 
 /** pure คู่ของ whtInstalmentBaseInTx (บรรทัดโหลดมาแล้ว) */
 export function whtInstalmentBaseOf(
-  doc: { grandTotal: number; paidTotal: number; discountAmount: number; vatMode: string; depositDeducted?: number | null; lines: readonly WhtBaseLine[] },
+  doc: { grandTotal: number; paidTotal: number; discountAmount: number; vatMode: string; depositDeducted?: number | null; vatRounding?: string | null; lines: readonly WhtBaseLine[] },
   tieOff: number,
 ): number {
   if (doc.lines.length === 0) return Math.max(0, tieOff);
-  const full = docWhtBase({ lines: doc.lines, discountAmount: doc.discountAmount, vatMode: doc.vatMode }).base;
+  const full = docWhtBase({ lines: doc.lines, discountAmount: doc.discountAmount, vatMode: doc.vatMode, vatRounding: doc.vatRounding }).base;
   const dep = Math.max(0, doc.depositDeducted ?? 0);
   const eff = dep > 0 && doc.grandTotal + dep > 0 ? Math.round((full * doc.grandTotal) / (doc.grandTotal + dep)) : full;
   return instalmentWhtBase(eff, doc.grandTotal, doc.paidTotal, tieOff);
@@ -3246,6 +3305,8 @@ export type WhtDocContext = {
   discountAmount: number;
   vatMode: string;
   depositDeducted: number;
+  /** TAXOPT F2 ▸ วิธีปัด VAT บนเอกสาร (null = LINE) ◂ */
+  vatRounding?: string | null;
   lines: WhtBaseLine[];
   contact: { whtRecipient: string | null; legalType: string | null; legalEntityType: string | null; country: string | null; taxIdCountry: string | null; whtAgent: boolean } | null;
   /** ยอดตามสัญญา (รวม VAT): ใบสั่งซื้อต้นทาง ถ้ามี · ไม่มี = ยอดเอกสารก่อนหักมัดจำ — ใช้กับขั้นต่ำ 1,000 */
@@ -3256,7 +3317,7 @@ export async function whtDocContext(tenantId: string, systemId: string, docId: s
   const d = await prisma.accountDocument.findFirst({
     where: { id: docId, tenantId, systemId },
     select: {
-      id: true, direction: true, grandTotal: true, paidTotal: true, discountAmount: true, vatMode: true, depositDeducted: true, sourceDocId: true,
+      id: true, direction: true, grandTotal: true, paidTotal: true, discountAmount: true, vatMode: true, vatRounding: true, depositDeducted: true, sourceDocId: true,
       lines: { orderBy: [{ sortOrder: "asc" }, { id: "asc" }], select: { amount: true, vatRateBp: true, whtIncomeType: true, whtRateBp: true, whtIncomeCode: true, lineKind: true } },
       contact: { select: { whtRecipient: true, legalType: true, legalEntityType: true, country: true, taxIdCountry: true, whtAgent: true } },
     },
@@ -3265,7 +3326,7 @@ export async function whtDocContext(tenantId: string, systemId: string, docId: s
   const src = d.sourceDocId ? await prisma.accountDocument.findFirst({ where: { id: d.sourceDocId, systemId }, select: { docType: true, grandTotal: true } }) : null;
   const own = d.grandTotal + d.depositDeducted;
   return {
-    id: d.id, direction: d.direction as "IN" | "OUT", grandTotal: d.grandTotal, paidTotal: d.paidTotal, discountAmount: d.discountAmount, vatMode: d.vatMode, depositDeducted: d.depositDeducted,
+    id: d.id, direction: d.direction as "IN" | "OUT", grandTotal: d.grandTotal, paidTotal: d.paidTotal, discountAmount: d.discountAmount, vatMode: d.vatMode, depositDeducted: d.depositDeducted, vatRounding: d.vatRounding,
     lines: d.lines,
     contact: d.contact,
     contractTotal: src && src.docType === "PURCHASE_ORDER" ? Math.max(own, src.grandTotal) : own,
@@ -3569,6 +3630,7 @@ export function taxInvoiceTogetherPlan(
     source: AccountDocSource;
     vatTiming: AccountVatTiming;
     taxPointBasis: AccountVatTiming | null;
+    vatRounding?: string | null; // TAXOPT F2 ◂
     lines: { amount: number; vatRateBp: number; lineKind: AccountLineKind | null }[];
   },
   settings: Awaited<ReturnType<typeof getSettings>>,
@@ -3582,7 +3644,7 @@ export function taxInvoiceTogetherPlan(
   const k = kindsAtIssue(doc.autoTaxInvoice, { goodsOnIssue: settings.doc.autoTaxInvoice.goodsOnIssue, mode: settings.doc.autoTaxInvoice.mode });
   if (!k.goods && !k.service) return null;
   const timing = doc.taxPointBasis ?? doc.vatTiming;
-  const raw = rawVatByKindOf(doc.lines, doc.vatMode, doc.discountAmount, settings.vatRateBp, timing);
+  const raw = rawVatByKindOf(doc.lines, doc.vatMode, doc.discountAmount, settings.vatRateBp, timing, doc.vatRounding);
   const vat = (k.goods ? raw.goods : 0) + (k.service ? raw.service : 0);
   if (vat <= 0) return null;
   return { kinds: { goods: k.goods && raw.goods > 0, service: k.service && raw.service > 0 }, vat };
@@ -3594,6 +3656,7 @@ function rawVatByKindOf(
   discountAmount: number,
   vatRateBp: number,
   timing: AccountVatTiming | string | null,
+  vatRounding?: string | null, // TAXOPT F2 ▸ สำเนาบนเอกสาร (null = LINE) ◂
 ): KindSplit & { goodsNet: number; serviceNet: number } {
   const t = computeTotals({
     lines: lines.map((l) => ({ description: "", qty: 1, unitPrice: l.amount, discount: 0, vatRateBp: l.vatRateBp })),
@@ -3601,6 +3664,7 @@ function rawVatByKindOf(
     vatMode,
     vatRegistered: true,
     vatRateBp,
+    vatRounding,
   });
   const out = { goods: 0, service: 0, goodsNet: 0, serviceNet: 0 };
   lines.forEach((l, i) => {
@@ -3636,7 +3700,7 @@ export async function issueReleaseTaxInvoiceInTx(
   if (vat <= 0) return null;
   const timing = inv.taxPointBasis ?? inv.vatTiming;
   const vatRateBp = await vatRateBpAt({ tenantId, systemId }, inv.issueDate, tx); // audit 1214 REL §5 ▸ ใน tx ◂
-  const raw = rawVatByKindOf(inv.lines, inv.vatMode, inv.discountAmount, vatRateBp, timing);
+  const raw = rawVatByKindOf(inv.lines, inv.vatMode, inv.discountAmount, vatRateBp, timing, inv.vatRounding);
   const baseOf = (k: LineKind, v: number) => {
     const rv = k === "GOODS" ? raw.goods : raw.service;
     const rn = k === "GOODS" ? raw.goodsNet : raw.serviceNet;
@@ -3673,7 +3737,7 @@ export async function issueReleaseTaxInvoiceInTx(
       tenantId, systemId, docType: "TAX_INVOICE", status: "ISSUED", direction: "OUT", docNo,
       issueDate: date, contactId: inv.contactId,
       contactSnapshot: (inv.contactSnapshot ?? undefined) as Prisma.InputJsonValue | undefined,
-      vatMode: inv.vatMode, vatTiming: tiTiming, taxPointBasis: tiTiming,
+      vatRounding: inv.vatRounding, /* TAXOPT F2 */ vatMode: inv.vatMode, vatTiming: tiTiming, taxPointBasis: tiTiming,
       subTotal: base, vatAmount: vat, grandTotal: base + vat,
       sourceDocId: inv.id, note: opts.note ?? null,
       lines: { create: newLines.map((l, i) => ({ tenantId, systemId, sortOrder: i, ...l })) },
@@ -3721,7 +3785,7 @@ async function issueReceiptTaxInvoiceInTx(tx: Prisma.TransactionClient, tenantId
       tenantId, systemId, docType: "TAX_INVOICE", status: "ISSUED", direction: "OUT", docNo,
       issueDate: rc.issueDate, contactId: rc.contactId,
       contactSnapshot: (rc.contactSnapshot ?? undefined) as Prisma.InputJsonValue | undefined,
-      vatMode: rc.vatMode, vatTiming: rc.vatTiming, taxPointBasis: rc.taxPointBasis,
+      vatRounding: rc.vatRounding, /* TAXOPT F2 */ vatMode: rc.vatMode, vatTiming: rc.vatTiming, taxPointBasis: rc.taxPointBasis,
       discountAmount: rc.discountAmount, subTotal: rc.subTotal, vatAmount: rc.vatAmount, grandTotal: rc.grandTotal,
       sourceDocId: rc.id,
       lines: {
@@ -3764,7 +3828,7 @@ async function issueServiceTaxInvoice(
   const full = await tx.accountDocument.findFirst({
     where: { id: invoice.id },
     select: {
-      docNo: true, discountAmount: true, vatTiming: true, taxPointBasis: true, issueDate: true,
+      docNo: true, discountAmount: true, vatTiming: true, taxPointBasis: true, issueDate: true, vatRounding: true,
       lines: { orderBy: { sortOrder: "asc" }, select: { id: true, description: true, qty: true, unitName: true, unitPrice: true, discount: true, amount: true, vatRateBp: true, lineKind: true, productId: true } },
     },
   });
@@ -3772,7 +3836,7 @@ async function issueServiceTaxInvoice(
   let base = Math.max(0, tieOff - vatPortion);
   if (!pureService) {
     const rate = await vatRateBpAt({ tenantId, systemId }, full?.issueDate ?? accountNow(), tx); // audit 1214 REL §5 ▸ ใน tx ◂
-    const raw = rawVatByKindOf(full?.lines ?? [], invoice.vatMode, full?.discountAmount ?? 0, rate, timing);
+    const raw = rawVatByKindOf(full?.lines ?? [], invoice.vatMode, full?.discountAmount ?? 0, rate, timing, full?.vatRounding);
     base = raw.service > 0 ? Math.round((vatPortion * raw.serviceNet) / raw.service) : 0;
   }
   const grand = base + vatPortion;
@@ -3824,7 +3888,7 @@ async function issueServiceTaxInvoice(
       issueDate,
       contactId: invoice.contactId,
       contactSnapshot: (invoice.contactSnapshot ?? undefined) as Prisma.InputJsonValue | undefined,
-      vatMode: invoice.vatMode,
+      vatRounding: full?.vatRounding ?? null, /* TAXOPT F2 */ vatMode: invoice.vatMode,
       vatTiming: "ON_PAYMENT",
       taxPointBasis: "ON_PAYMENT",
       subTotal: base,
@@ -3889,7 +3953,7 @@ async function issueDepositTaxInvoiceInTx(tx: Prisma.TransactionClient, tenantId
       tenantId, systemId, docType: "TAX_INVOICE", status: "ISSUED", direction: "OUT", docNo: null,
       issueDate: paidAt, contactId: dep.contactId,
       contactSnapshot: (dep.contactSnapshot ?? undefined) as Prisma.InputJsonValue | undefined,
-      vatMode: dep.vatMode, vatTiming: "ON_PAYMENT", taxPointBasis: "ON_PAYMENT",
+      vatRounding: dep.vatRounding, /* TAXOPT F2 */ vatMode: dep.vatMode, vatTiming: "ON_PAYMENT", taxPointBasis: "ON_PAYMENT",
       discountAmount: dep.discountAmount, subTotal: dep.subTotal, vatAmount: dep.vatAmount, grandTotal: dep.grandTotal,
       sourceDocId: dep.id, sourcePaymentId: paymentId,
       note: `ใบกำกับภาษีของเงินมัดจำตามใบรับเงินมัดจำ ${dep.docNo ?? ""}`.trim(),
@@ -3957,7 +4021,7 @@ async function issueAutoReceiptInTx(
       tenantId, systemId, docType: "RECEIPT", status: "PAID", direction: "OUT", docNo: null,
       issueDate: pay.paidAt, contactId: inv.contactId,
       contactSnapshot: (inv.contactSnapshot ?? undefined) as Prisma.InputJsonValue | undefined,
-      vatMode: whole ? inv.vatMode : partVat > 0 ? "EXCLUDE" : "NONE", vatTiming: inv.vatTiming, taxPointBasis: inv.taxPointBasis,
+      vatRounding: inv.vatRounding, /* TAXOPT F2 */ vatMode: whole ? inv.vatMode : partVat > 0 ? "EXCLUDE" : "NONE", vatTiming: inv.vatTiming, taxPointBasis: inv.taxPointBasis,
       discountAmount: whole ? inv.discountAmount : 0,
       depositDeducted: whole ? inv.depositDeducted : 0,
       subTotal: whole ? inv.subTotal : partNet,
@@ -4584,7 +4648,7 @@ async function depositCreditNoteInTx(
       tenantId, systemId, docType: "CREDIT_NOTE", status: "ISSUED", direction: "OUT", docNo: null,
       issueDate: o.date, contactId: dep.contactId,
       contactSnapshot: (ti.contactSnapshot ?? dep.contactSnapshot ?? undefined) as Prisma.InputJsonValue | undefined,
-      vatMode: p.full ? ti.vatMode : p.vat > 0 ? "EXCLUDE" : "NONE", vatTiming: ti.vatTiming, taxPointBasis: ti.taxPointBasis,
+      vatRounding: ti.vatRounding, /* TAXOPT F2 */ vatMode: p.full ? ti.vatMode : p.vat > 0 ? "EXCLUDE" : "NONE", vatTiming: ti.vatTiming, taxPointBasis: ti.taxPointBasis,
       discountAmount: p.full ? ti.discountAmount : 0,
       subTotal: p.full ? ti.subTotal : p.base, vatAmount: p.vat, grandTotal: p.gross,
       sourceDocId: ti.id, reference: ti.docNo,
@@ -5814,7 +5878,7 @@ export async function issuePublicTaxInvoice(
       data: {
         tenantId, systemId, docType: "TAX_INVOICE", status: "DRAFT", direction: "OUT",
         issueDate: tiDate, contactId: source.contactId,
-        vatMode: source.vatMode, vatTiming: source.vatTiming, taxPointBasis: source.taxPointBasis,
+        vatRounding: source.vatRounding, /* TAXOPT F2 */ vatMode: source.vatMode, vatTiming: source.vatTiming, taxPointBasis: source.taxPointBasis,
         subTotal: tiSubTotal, vatAmount: tiVatAmount, grandTotal: tiGrandTotal,
         discountAmount: source.discountAmount, note: citeNote ? [citeNote, source.note].filter(Boolean).join("\n") : source.note, sourceDocId: source.id,
         ...(fromBill ? { reference: (source.docNo ?? "").slice(0, 35) || null } : {}),
@@ -6787,7 +6851,7 @@ export async function supersedeExternalSaleAbb(input: {
           issueDate: abb.issueDate,
           contactId: input.contactId,
           contactSnapshot: input.buyer ? buyerContactSnapshot(contact, input.buyer) : (contact ?? undefined), // POS P1.13 fix F4 ◂
-          vatMode: abb.vatMode,
+          vatRounding: abb.vatRounding, /* TAXOPT F2 */ vatMode: abb.vatMode,
           vatTiming: abb.vatTiming,
           taxPointBasis: abb.taxPointBasis,
           subTotal: abb.subTotal,
@@ -8374,6 +8438,7 @@ async function generateOneRecurringDocument(
     priceMode: template.priceMode,
     vatRegistered: settings.vatRegistered,
     vatRateBp: settings.vatRateBp,
+    vatRounding: settings.vatRounding, // TAXOPT F2 ◂
   });
 
   const issueDate = new Date(rule.nextRunAt.getTime());
@@ -9445,7 +9510,8 @@ export async function dormUpsertDocument(input: {
   try {
     const settings = await getSettings(tenantId, systemId);
     const vatMode: AccountVatMode = !settings.vatRegistered ? "NONE" : input.vatMode;
-    const totals = computeTotals({ lines: input.lines, vatMode, vatRegistered: settings.vatRegistered, vatRateBp: settings.vatRateBp });
+    const vatRounding = await draftVatRoundingFor(prisma, systemId, { docType, sourceDocId: input.sourceDocId }, settings.vatRounding); // TAXOPT F2 ◂
+    const totals = computeTotals({ lines: input.lines, vatMode, vatRegistered: settings.vatRegistered, vatRateBp: settings.vatRateBp, vatRounding });
     if (totals.grandTotal > 2_147_483_647)
       return dormReject("INVALID_LINE", "ยอดรวมของเอกสารสูงเกินกว่าที่ระบบเก็บได้ — แยกออกเป็นหลายใบ");
     const judge = (d: DormDocRow): DormDocResult | DormReject => {
@@ -9479,7 +9545,7 @@ export async function dormUpsertDocument(input: {
           //   ยอดเต็มงวดที่รวมค่าห้องยกเว้น VAT ของ recordPayment · ใบลด/เพิ่มหนี้คงตามสมุดเดิม ◂
           vatMode, vatTiming: docType === "INVOICE" ? "ON_ISSUE" : settings.taxPointBasis, taxPointBasis: docType === "INVOICE" ? "ON_ISSUE" : settings.taxPointBasis,
           discountAmount: 0, depositDeducted: 0,
-          subTotal: totals.subTotal, vatAmount: totals.vatAmount, grandTotal: totals.grandTotal,
+          subTotal: totals.subTotal, vatAmount: totals.vatAmount, grandTotal: totals.grandTotal, vatRounding,
           note: input.note, adjustReason: input.adjustReason, sourceDocId: input.sourceDocId, createdById: input.createdById,
           source: "DORM", tags: [], refSystemId: unitId, refType: input.refType, refId: input.refId,
           lines: {
@@ -10187,7 +10253,7 @@ export async function dormIssueTaxInvoice(input: {
         throw new DormTxReject("SELLER_TAX_ID_MISSING", "ยังไม่ได้กรอกเลขประจำตัวผู้เสียภาษีของกิจการ (13 หลัก) ในตั้งค่าบัญชี — ออกใบกำกับภาษีไม่ได้ (ม.86/4)");
       const full = await tx.accountDocument.findFirst({
         where: { id: sourceDocId, tenantId, systemId },
-        select: { issueDate: true, vatMode: true, contactId: true, lines: { orderBy: [{ sortOrder: "asc" }, { id: "asc" }] } },
+        select: { issueDate: true, vatMode: true, vatRounding: true, contactId: true, lines: { orderBy: [{ sortOrder: "asc" }, { id: "asc" }] } },
       });
       if (!full) throw new DormTxReject("NOT_FOUND", "ไม่พบใบแจ้งหนี้ต้นทางในบัญชีของหอนี้");
       const vl = full.lines.filter((l) => l.vatRateBp > 0);
@@ -10195,14 +10261,14 @@ export async function dormIssueTaxInvoice(input: {
       await d3AssertOpen(tx, systemId, full.issueDate);
       const totals = computeTotals({
         lines: vl.map((l) => ({ description: l.description, qty: Number(l.qty), unitPrice: l.unitPrice, discount: l.discount, vatRateBp: l.vatRateBp, unitName: l.unitName })),
-        vatMode: full.vatMode, vatRegistered: true, vatRateBp: settings.vatRateBp,
+        vatMode: full.vatMode, vatRegistered: true, vatRateBp: settings.vatRateBp, vatRounding: full.vatRounding,
       });
       if (totals.vatAmount <= 0) throw new DormTxReject("NO_VAT_LINES", "ใบแจ้งหนี้นี้ไม่มียอด VAT — ไม่ต้องออกใบกำกับภาษี");
       const doc = await tx.accountDocument.create({
         data: {
           tenantId, systemId, docType: "TAX_INVOICE", status: "ISSUED", direction: "OUT", docNo: null,
           issueDate: full.issueDate, contactId: full.contactId, contactSnapshot: d3Snap(input.buyer, d3SellerOf(settings)) as Prisma.InputJsonValue,
-          vatMode: full.vatMode, vatTiming: "ON_ISSUE", taxPointBasis: "ON_ISSUE", discountAmount: 0, depositDeducted: 0,
+          vatRounding: full.vatRounding, /* TAXOPT F2 */ vatMode: full.vatMode, vatTiming: "ON_ISSUE", taxPointBasis: "ON_ISSUE", discountAmount: 0, depositDeducted: 0,
           subTotal: totals.subTotal, vatAmount: totals.vatAmount, grandTotal: totals.grandTotal,
           sourceDocId, sourcePaymentId: null, createdById: input.createdById, source: "DORM", tags: [], refSystemId: unitId,
           refType: DORM_TAX_REF_TYPE, refId: sourceDocId,
@@ -10261,7 +10327,7 @@ export async function dormReplaceTaxInvoice(input: {
       await lockDocumentRow(tx, tenantId, systemId, taxInvoiceDocId);
       const old = await tx.accountDocument.findFirst({
         where: { id: taxInvoiceDocId, ...owned },
-        select: { ...D3_TI_SELECT, vatMode: true, contactId: true, contactSnapshot: true, lines: { orderBy: [{ sortOrder: "asc" }, { id: "asc" }] } },
+        select: { ...D3_TI_SELECT, vatMode: true, vatRounding: true, contactId: true, contactSnapshot: true, lines: { orderBy: [{ sortOrder: "asc" }, { id: "asc" }] } },
       });
       if (!old) throw new DormTxReject("NOT_FOUND", "ไม่พบใบกำกับภาษีนี้ในบัญชีของหอนี้");
       if (D3_DEAD.includes(old.status) || old.replacedById)
@@ -10283,7 +10349,7 @@ export async function dormReplaceTaxInvoice(input: {
         data: {
           tenantId, systemId, docType: "TAX_INVOICE", status: "ISSUED", direction: "OUT", docNo: null,
           issueDate: date, contactId: old.contactId, contactSnapshot: snap,
-          vatMode: old.vatMode, vatTiming: "ON_ISSUE", taxPointBasis: "ON_ISSUE", discountAmount: 0, depositDeducted: 0,
+          vatRounding: old.vatRounding, /* TAXOPT F2 */ vatMode: old.vatMode, vatTiming: "ON_ISSUE", taxPointBasis: "ON_ISSUE", discountAmount: 0, depositDeducted: 0,
           subTotal: old.subTotal, vatAmount: old.vatAmount, grandTotal: old.grandTotal,
           sourceDocId, sourcePaymentId: null, createdById: input.createdById, source: "DORM", tags: [], refSystemId: unitId,
           refType: DORM_TAX_REF_TYPE, refId, note, adjustReason: reason,
@@ -10644,7 +10710,7 @@ export async function replaceTaxInvoice(ctx: { tenantId: string; systemId: strin
         data: {
           tenantId, systemId, docType: "TAX_INVOICE", status: "ISSUED", direction: "OUT", docNo: null,
           issueDate: date, dueDate: old.dueDate, contactId: old.contactId, contactSnapshot: snap as Prisma.InputJsonValue,
-          vatMode: old.vatMode, vatTiming: old.vatTiming, taxPointBasis: old.taxPointBasis, priceMode: old.priceMode,
+          vatRounding: old.vatRounding, /* TAXOPT F2 */ vatMode: old.vatMode, vatTiming: old.vatTiming, taxPointBasis: old.taxPointBasis, priceMode: old.priceMode,
           discountAmount: old.discountAmount, depositDeducted: old.depositDeducted,
           subTotal: old.subTotal, vatAmount: old.vatAmount, grandTotal: old.grandTotal, paidTotal: old.paidTotal,
           sourceDocId: old.sourceDocId, sourcePaymentId: old.sourcePaymentId, createdById: input.createdById ?? null,

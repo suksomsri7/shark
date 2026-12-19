@@ -342,6 +342,7 @@ export async function RecurringFormPage({
       expenseAccounts={expenseAccounts.map((a) => ({ id: a.id, code: a.code, name: a.name }))}
       vatRegistered={settings.vatRegistered}
       vatRateBp={settings.vatRateBp}
+      vatRounding={settings.vatRounding}
       legal={await legalUiOptionsAt({ tenantId, systemId }, new Date(), settings.policy.whtDefaults)}
     />
   );

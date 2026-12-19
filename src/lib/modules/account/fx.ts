@@ -113,7 +113,7 @@ export function docFxOf(d: { currency: string | null; fxRate: Prisma.Decimal | s
 export async function applyDocFx(ctx: Ctx, docId: string, fx: FxInput | null | "keep", db: Db = dbOf(ctx), opts: { freshDiscount?: boolean } = {}): Promise<{ ok: true; fx: null | { currency: string; rate: string } } | { ok: false; reason: string }> {
   const doc = await db.accountDocument.findFirst({
     where: { id: docId, tenantId: ctx.tenantId, systemId: ctx.systemId },
-    select: { id: true, status: true, docType: true, issueDate: true, vatMode: true, discountAmount: true, fcDiscountAmount: true, depositDeducted: true, whtAmount: true, currency: true, fxRate: true, fxRateDate: true, fxRateSource: true, fxRateBank: true, lines: { orderBy: { sortOrder: "asc" }, select: { id: true, qty: true, unitPrice: true, discount: true, vatRateBp: true, fcUnitPrice: true, fcDiscount: true } } },
+    select: { id: true, status: true, docType: true, issueDate: true, vatMode: true, vatRounding: true, discountAmount: true, fcDiscountAmount: true, depositDeducted: true, whtAmount: true, currency: true, fxRate: true, fxRateDate: true, fxRateSource: true, fxRateBank: true, lines: { orderBy: { sortOrder: "asc" }, select: { id: true, qty: true, unitPrice: true, discount: true, vatRateBp: true, fcUnitPrice: true, fcDiscount: true } } },
   });
   if (!doc) return { ok: false, reason: "ไม่พบเอกสาร" };
   if (doc.status !== "DRAFT") return { ok: false, reason: "เปลี่ยนสกุลเงิน/อัตราได้เฉพาะเอกสารร่าง" };
@@ -143,7 +143,7 @@ export async function applyDocFx(ctx: Ctx, docId: string, fx: FxInput | null | "
   // ส่วนลดท้ายบิล: ผู้เรียกบอกว่าเพิ่งกรอกใหม่ไหม (ไม่บอก = ตามบรรทัด) · ไม่ใหม่ = ใช้ยอดต่างประเทศเดิม
   const fcDisc = (opts.freshDiscount ?? fresh) || doc.fcDiscountAmount === null ? doc.discountAmount : doc.fcDiscountAmount;
   const bahtDisc = fcToSatang(fcDisc, v.micro);
-  const common = { vatMode: doc.vatMode, vatRegistered, vatRateBp: settings.vatRateBp };
+  const common = { vatMode: doc.vatMode, vatRegistered, vatRateBp: settings.vatRateBp, vatRounding: doc.vatRounding }; // TAXOPT F2 ◂
   const baht = computeTotals({ ...common, lines: bahtLines, discountAmount: bahtDisc, depositDeducted: doc.depositDeducted });
   const fcT = computeTotals({ ...common, lines: fcLines, discountAmount: fcDisc, depositDeducted: satangToFc(doc.depositDeducted, v.micro) });
   for (let i = 0; i < fcLines.length; i++) {

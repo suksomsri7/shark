@@ -46,8 +46,8 @@ export function allocateProportional(total: number, weights: number[]): number[]
   return out;
 }
 
-// อัตรา VAT ต่อบรรทัด: -1 = ยกเว้น, 0 = 0% → คิดเป็น 0 · ไม่จด VAT / vatMode NONE → 0 ทุกบรรทัด
-function lineRate(
+// อัตรา VAT ต่อบรรทัด (basis point): -1 = ยกเว้น, 0 = 0% → คิดเป็น 0 · ไม่จด VAT / vatMode NONE → 0 ทุกบรรทัด
+function lineRateBp(
   l: LineInput,
   vatMode: AccountVatMode,
   vatRegistered: boolean,
@@ -55,7 +55,56 @@ function lineRate(
 ): number {
   if (vatMode === "NONE" || !vatRegistered) return 0;
   const bp = l.vatRateBp ?? fallbackBp;
-  return bp > 0 ? bp / 10000 : 0;
+  return bp > 0 ? Math.round(bp) : 0;
+}
+
+// ─────────────────── TAXOPT F2 · การปัด VAT ต่อบรรทัด/ต่อเอกสาร ───────────────────
+// skill shark-thai-law common-vat-invoice.md §20 [V]: ป.86/2542 ข้อ 4(6) เศษตัวที่สามหลังจุดทศนิยม < 5 ปัดทิ้ง · ≥ 5 ปัดขึ้น
+//   ราคารวม VAT ถอดด้วย r/(100+r) · ปัดต่อบรรทัดหรือต่อเอกสาร: ไม่พบกฎ [U] ⇒ ตัวเลือกของสมุด
+//   LINE (ค่าเริ่ม = พฤติกรรมเดิม) = VAT ต่อบรรทัดแล้วรวม · DOCUMENT = VAT ของฐานรวมต่ออัตรา แล้วเกลี่ยกลับลงบรรทัด
+//   (largest remainder จำนวนเต็มล้วน) ให้ VAT บรรทัดรวม = VAT หัวเอกสารพอดี (รายงาน/ใบพิมพ์/e-Tax ใช้ VAT ต่อบรรทัด)
+// คณิตศาสตร์ = จำนวนเต็มล้วน (สตางค์ × basis point · BigInt) — ไม่มี float ที่ .5 (ดู halfUpDiv)
+
+/** วิธีปัด VAT ของเอกสาร — ตรงกับ enum `AccountVatRounding` ใน schema · null/ไม่ส่ง = LINE (เอกสารเดิมทุกใบ) */
+export type VatRounding = "LINE" | "DOCUMENT";
+export const VAT_ROUNDINGS: readonly VatRounding[] = ["LINE", "DOCUMENT"];
+export function isVatRounding(v: unknown): v is VatRounding {
+  return v === "LINE" || v === "DOCUMENT";
+}
+export function vatRoundingOf(v: string | null | undefined): VatRounding {
+  return v === "DOCUMENT" ? "DOCUMENT" : "LINE";
+}
+
+/** ปัดครึ่งขึ้นของ num/den แบบตรงตัว (num ≥ 0 · den > 0) — floor((2·num + den) / (2·den)) */
+export function halfUpDiv(num: number | bigint, den: number | bigint): number {
+  const n = BigInt(num);
+  const d = BigInt(den);
+  if (n <= BigInt(0)) return 0;
+  return Number((BigInt(2) * n + d) / (BigInt(2) * d));
+}
+
+/** VAT ของฐาน (สตางค์) ที่อัตรา bp — EXCLUDE: ฐาน × r · INCLUDE: ฐานรวม VAT × r/(1+r) · ปัดครึ่งขึ้นตรงตัว (§20) */
+export function vatOfBase(base: number, bp: number, vatMode: AccountVatMode): number {
+  if (bp <= 0 || base <= 0) return 0;
+  const n = BigInt(Math.round(base)) * BigInt(bp);
+  return vatMode === "INCLUDE" ? halfUpDiv(n, 10000 + bp) : halfUpDiv(n, 10000);
+}
+
+/**
+ * กระจายจำนวนเต็ม `total` ตามน้ำหนัก (จำนวนเต็ม ≥ 0) — largest remainder แบบจำนวนเต็มล้วน · ผลรวม = total พอดี
+ * เศษเท่ากัน → บรรทัดที่มาก่อนได้ก่อน (กำหนดได้แน่นอน) · น้ำหนัก 0 ไม่ได้ส่วนเลย
+ */
+export function allocateExact(total: number, weights: readonly number[]): number[] {
+  const w = weights.map((x) => BigInt(Math.max(0, Math.round(x))));
+  const sumW = w.reduce((a, b) => a + b, BigInt(0));
+  if (total <= 0 || sumW <= BigInt(0)) return weights.map(() => 0);
+  const T = BigInt(total);
+  const out = w.map((x) => Number((T * x) / sumW));
+  const rems = w.map((x, i) => ({ i, r: (T * x) % sumW }));
+  let left = total - out.reduce((a, b) => a + b, 0);
+  rems.sort((a, b) => (a.r === b.r ? a.i - b.i : a.r > b.r ? -1 : 1));
+  for (let k = 0; left > 0 && k < rems.length; k++, left--) out[rems[k].i] += 1;
+  return out;
 }
 
 /** รายละเอียดต่อบรรทัดที่ `computeTotals` คิดไว้ระหว่างทาง — ฟอร์ม V2 ใช้แสดงคอลัมน์ "มูลค่าก่อนภาษี" */
@@ -82,6 +131,7 @@ export type Totals = {
 
 // คำนวณยอดทั้งเอกสาร — ใช้ vatRateBp จริงต่อบรรทัด (pipeline-M5) + กระจายส่วนลดท้ายบิลตามสัดส่วนฐาน (ledger-M11)
 // contract กับ gl.postDocument: afterDiscount = subTotal − discountAmount = ฐานรายได้สุทธิ (สมดุลทั้ง EXCLUDE/INCLUDE)
+// TAXOPT F2: `vatRounding` ไม่ส่ง/null/LINE = ต่อบรรทัด (เดิม · จำนวนเต็มล้วนแทน float — ผลที่ 7% เท่าเดิมทุกค่า) · DOCUMENT = ต่อเอกสาร
 export function computeTotals(input: {
   lines: LineInput[];
   discountAmount?: number;
@@ -89,28 +139,48 @@ export function computeTotals(input: {
   vatMode: AccountVatMode;
   vatRegistered: boolean;
   vatRateBp: number;
+  vatRounding?: VatRounding | string | null;
 }): Totals {
   const bases = input.lines.map(lineAmount); // ฐานบรรทัด (ตามที่ป้อน: EXCLUDE=ก่อน VAT, INCLUDE=รวม VAT)
   const baseSum = bases.reduce((a, b) => a + b, 0);
   const docDiscount = Math.min(Math.max(0, input.discountAmount || 0), baseSum);
   const discAlloc = allocateProportional(docDiscount, bases);
+  const afterBases = bases.map((b, i) => Math.max(0, b - discAlloc[i]));
+  const rates = input.lines.map((l) => lineRateBp(l, input.vatMode, input.vatRegistered, input.vatRateBp));
+  const vatMode: AccountVatMode = input.vatMode === "INCLUDE" ? "INCLUDE" : "EXCLUDE";
+
+  // VAT ต่อบรรทัด
+  const lineVats: number[] = afterBases.map((ab, i) => vatOfBase(ab, rates[i], vatMode));
+  if (vatRoundingOf(input.vatRounding) === "DOCUMENT") {
+    // ต่อเอกสาร: ต่อกลุ่มอัตรา VAT = ปัดครึ่งขึ้น(Σ ฐานกลุ่ม × อัตรา) → เกลี่ยกลับลงบรรทัดตามฐาน (largest remainder)
+    const groups = new Map<number, number[]>();
+    rates.forEach((bp, i) => {
+      if (bp <= 0) return;
+      const g = groups.get(bp) ?? [];
+      g.push(i);
+      groups.set(bp, g);
+    });
+    for (const [bp, idx] of groups) {
+      const gVat = vatOfBase(idx.reduce((s, i) => s + afterBases[i], 0), bp, vatMode);
+      const alloc = allocateExact(gVat, idx.map((i) => afterBases[i]));
+      idx.forEach((i, k) => (lineVats[i] = alloc[k]));
+    }
+  }
 
   let vatAmount = 0;
   let incomeNet = 0; // ฐานรายได้สุทธิ (หลังหักส่วนลดท้ายบิล ก่อน VAT) ทุกบรรทัดรวมกัน
   let grandBeforeDeposit = 0;
   const breakdown: LineBreakdown[] = [];
-  input.lines.forEach((l, i) => {
-    const afterBase = Math.max(0, bases[i] - discAlloc[i]);
-    const rate = lineRate(l, input.vatMode, input.vatRegistered, input.vatRateBp);
+  input.lines.forEach((_l, i) => {
+    const afterBase = afterBases[i];
     let net = afterBase;
     let vat = 0;
-    if (rate > 0) {
-      if (input.vatMode === "INCLUDE") {
-        net = Math.round(afterBase / (1 + rate));
-        vat = afterBase - net;
+    if (rates[i] > 0) {
+      vat = lineVats[i];
+      if (vatMode === "INCLUDE") {
+        net = afterBase - vat;
         grandBeforeDeposit += afterBase; // ราคารวม VAT แล้ว
       } else {
-        vat = Math.round(afterBase * rate);
         grandBeforeDeposit += afterBase + vat;
       }
     } else {
@@ -220,6 +290,8 @@ export type DocTotalsInput = {
   docDiscount?: AmountOrPercent;
   /** หักเงินมัดจำ — WO 1.4 เป็นคนเติมของจริง ฟอร์มนี้ส่ง 0 */
   depositDeductedSatang?: number;
+  /** TAXOPT F2 ▸ วิธีปัด VAT (ค่าของสมุด/สำเนาบนเอกสาร) · ไม่ส่ง = LINE ◂ */
+  vatRounding?: VatRounding | string | null;
 };
 
 export type DocTotalsLineOut = LineBreakdown & {
@@ -317,6 +389,7 @@ export function computeDocTotals(input: DocTotalsInput): DocTotals {
     vatMode,
     vatRegistered: input.vatRegistered,
     vatRateBp: input.vatRateBp,
+    vatRounding: input.vatRounding,
   });
 
   // 4) หัก ณ ที่จ่ายต่อบรรทัด — ฐาน = มูลค่าก่อนภาษีของบรรทัด (หลังส่วนลดทุกชั้น)
@@ -386,6 +459,8 @@ export function docVatRateGroups(doc: {
   vatMode: AccountVatMode;
   vatRegistered: boolean;
   vatRateBp: number;
+  /** TAXOPT F2 ▸ สำเนาวิธีปัดบนเอกสาร (null = LINE) ◂ */
+  vatRounding?: VatRounding | string | null;
 }): VatRateGroup[] {
   const t = computeTotals({
     lines: doc.lines.map((l) => ({ description: "", qty: 1, unitPrice: l.amount, vatRateBp: l.vatRateBp ?? undefined })),
@@ -393,6 +468,7 @@ export function docVatRateGroups(doc: {
     vatMode: doc.vatMode,
     vatRegistered: doc.vatRegistered,
     vatRateBp: doc.vatRateBp,
+    vatRounding: doc.vatRounding,
   });
   return vatRateGroups(doc.lines.map((l) => l.vatRateBp), t.lines, doc.vatMode, doc.vatRegistered, doc.vatRateBp);
 }

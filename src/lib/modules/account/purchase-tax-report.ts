@@ -213,6 +213,7 @@ const docSelect = {
   vatTiming: true,
   taxPointBasis: true,
   subTotal: true,
+  vatRounding: true, // TAXOPT F2 ◂
   discountAmount: true,
   vatAmount: true,
   voidReason: true,
@@ -288,7 +289,7 @@ export async function purchaseTaxReport(
     if (!d) return 0;
     // audit 1214 B2 (R3 ต่ำ) ▸ ฐานของใบ = มูลค่าบรรทัดที่มีภาษี (อัตรา > 0) หลังเกลี่ยส่วนลด — เดิม subTotal − ส่วนลด รวมบรรทัด 0%/ยกเว้น
     //   (ฐานในรายงานภาษีซื้อ/ภ.พ.30 ช่องซื้อที่มีภาษีเกินจริง · CVI §17 §19) · ใบไม่มีบรรทัด/ไม่มีกลุ่มอัตรา = ทางเดิม ◂
-    const groups = d.lines.length && d.vatMode !== "NONE" ? docVatRateGroups({ lines: d.lines.map((l) => ({ amount: l.amount, vatRateBp: l.vatRateBp })), discountAmount: d.discountAmount, vatMode: d.vatMode, vatRegistered: true, vatRateBp: stdRateBp }) : [];
+    const groups = d.lines.length && d.vatMode !== "NONE" ? docVatRateGroups({ lines: d.lines.map((l) => ({ amount: l.amount, vatRateBp: l.vatRateBp })), discountAmount: d.discountAmount, vatMode: d.vatMode, vatRegistered: true, vatRateBp: stdRateBp, vatRounding: d.vatRounding }) : [];
     const taxable = groups.filter((g) => g.rateBp > 0).reduce((t, g) => t + g.base, 0);
     const docBase = groups.length && taxable > 0 ? Math.abs(taxable) : Math.abs(d.subTotal - d.discountAmount);
     const docVat = Math.abs(d.vatAmount);

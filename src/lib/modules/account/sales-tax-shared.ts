@@ -49,6 +49,8 @@ export type RateGroupDoc = {
   /** ยอดสุทธิของเอกสาร (หลังหักมัดจำแล้ว) — บวกเสมอ */
   grandTotal: number;
   lines: { amount: number; vatRateBp: number | null }[];
+  /** TAXOPT F2 ▸ สำเนาวิธีปัดบนเอกสาร (null = LINE) ◂ */
+  vatRounding?: string | null;
 };
 
 /**
@@ -78,6 +80,7 @@ export function rateGroupsOf(doc: RateGroupDoc | null, glVat: number, stdRateBp:
     vatMode: vatMode === "NONE" ? "EXCLUDE" : vatMode,
     vatRegistered: true,
     vatRateBp: stdRateBp,
+    vatRounding: doc.vatRounding,
   });
   const nonStd = new Map<number, number>(); // rate → base
   const std = new Map<number, { vat: number; gross: number }>();

@@ -381,6 +381,7 @@ export async function getDocDetailData(
     discountAmount: 0,
     vatMode: doc.vatMode,
     vatRegistered: doc.vatMode !== "NONE",
+    vatRounding: doc.vatRounding, // TAXOPT F2 ◂
     vatRateBp: 0, // บรรทัดที่บันทึกแล้วมีอัตราของตัวเองเสมอ (คอลัมน์ไม่ว่าง) — ไม่ใช้อัตราสำรอง
   }).lines.map((b) => b.net);
   const timeline = timelineStepsFor({

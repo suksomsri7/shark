@@ -693,7 +693,7 @@ function splitByWeight(total: number, weights: number[]): number[] {
 async function invoiceParkSplit(
   ctx: GlCtx,
   db: Db,
-  doc: { id: string; vatMode: string; discountAmount: number; vatTiming: string; taxPointBasis: string | null },
+  doc: { id: string; vatMode: string; discountAmount: number; vatTiming: string; taxPointBasis: string | null; vatRounding?: string | null },
   total: number,
   vatRateBp: number,
 ): Promise<KindSplit> {
@@ -703,7 +703,7 @@ async function invoiceParkSplit(
     orderBy: { sortOrder: "asc" },
     select: { amount: true, vatRateBp: true, lineKind: true },
   });
-  const raw = rawVatByKind({ lines, vatMode: doc.vatMode, discountAmount: doc.discountAmount, vatRateBp, docTiming: timing });
+  const raw = rawVatByKind({ lines, vatMode: doc.vatMode, discountAmount: doc.discountAmount, vatRateBp, docTiming: timing, vatRounding: doc.vatRounding });
   return splitByKind(total, raw, kindFromTiming(timing));
 }
 

@@ -149,7 +149,7 @@ export function GiftCardSettingsForm({
         </Row>
 
         {/* TAXOPT F1 ▸ ชนิดบัตร = จุดเกิดภาษีขาย (skill common-vat-invoice §8) · มีผลกับบัตรที่ขายหลังบันทึกเท่านั้น ◂ */}
-        <div data-testid="giftcards-vat-timing" className="flex flex-col gap-2 border-b py-3" style={{ borderColor: "var(--color-border)" }}>
+        <div data-testid="giftcards-vat-timing" className="flex flex-col gap-2 py-3" style={{ borderTop: "1px solid var(--color-line)" }}>
           <div className="text-sm font-medium">ชนิดบัตรที่ขาย (ภาษีมูลค่าเพิ่ม)</div>
           {([
             {
