@@ -57,10 +57,6 @@ export function berthChannelOpen(actorKind: string, channel: string, mode: Berth
   if (actorKind === "STAFF" && channel === "COUNTER") return true;
   return actorKind === "PUBLIC" && channel === "WEB" && mode === "WHOLE";
 }
-/** TRIPS L1.5a1a ▸ ขั้น 1 (ก่อนตัวแก้เตียง · ไม่มีคำสั่ง): ผู้กระทำ/ช่องนี้ขายเตียงได้สักรูปไหม — false ⇒ ปิดทันที (ผลและจำนวน SQL เท่าเดิม) ◂ */
-export function berthChannelAny(actorKind: string, channel: string): boolean {
-  return berthChannelOpen(actorKind, channel, "WHOLE") || berthChannelOpen(actorKind, channel, "BERTH");
-}
 /** TRIPS L1.5a1a ▸ M3: mode จากรูปบรรทัด (ก่อนตัวแก้เตียง) — มี wholeCabinIds ⇒ WHOLE · ไม่มี ⇒ BERTH (ไม่ใช่จากการนับเตียง/ค่าที่ผู้เรียกส่ง) ◂ */
 export function berthLineModeOf(line: { wholeCabinIds?: unknown }): BerthMode {
   return Array.isArray(line.wholeCabinIds) && line.wholeCabinIds.length > 0 ? "WHOLE" : "BERTH";

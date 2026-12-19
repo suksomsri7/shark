@@ -69,7 +69,7 @@
 | ข้อ | ที่ | แก้ |
 |---|---|---|
 | 1 MAJOR สกุลเงิน | `pricing.ts` บล็อกเตียง | PUBLIC + `currency ≠ THB` ⇒ `CURRENCY_NOT_ALLOWED` (หลังขั้น 1 ก่อนตัวแก้เตียง · ไม่มีคำสั่ง) — quote/hold/confirm ผ่าน `loadPricingInput` เดียวกัน · STAFF ไม่แตะ |
-| 2 BERTH ก่อนตัวแก้เตียง | `pricing.ts` ขั้น 1 | `berthChannelAny` → `berthChannelOpen(actor, ch, berthLineModeOf(L))` (แบบ `capacity-service.ts:618`) ⇒ PUBLIC รูป BERTH ปิดก่อนตรวจ id · Z-4 วัด SQL 3/3/3 · `berthChannelAny` เหลือใน berths.ts (ไม่มีผู้เรียก) |
+| 2 BERTH ก่อนตัวแก้เตียง | `pricing.ts` ขั้น 1 | `berthChannelAny` → `berthChannelOpen(actor, ch, berthLineModeOf(L))` (แบบ `capacity-service.ts:618`) ⇒ PUBLIC รูป BERTH ปิดก่อนตรวจ id · Z-4 วัด SQL 3/3/3 · `berthChannelAny` ลบแล้ว (ไม่มีผู้เรียกทั้ง src/ scripts/) |
 | 3 insertHoldInTx | `capacity.ts` ต้น `insertHoldInTx` | PUBLIC + `unitIds` ⇒ ต้องมี `pre` และเซตเท่ากัน ไม่งั้น `BERTH_CHANNEL_CLOSED` (ไม่มีคำสั่ง) |
 | 4 เคบินปิดบางเตียง | `berths.ts` `LineBerths.allMainSellable` (แถวเดิม) · `pricing.ts` หลังขั้น 2 · `capacity.ts` WHOLE ใต้ 1c | ช่องที่เปิดเฉพาะ WHOLE + เคบินที่เตียงหลักบางเตียง `sellable=false` ⇒ `BERTH_TAKEN` **ไม่มี details** (รหัสที่มีอยู่ ไม่เผยเหตุ) · STAFF เหมาได้เดิม |
 | 5 | `ledger/trips-briefs/L1.5.md` §2.5 | ส่งต่อ a1b: เพดานคน/คำขอ + ประเภทเคบินเดียว (Q8) ที่ platform · `impacts` ไม่ส่ง id ภายใน · `retryAfterSec` ปัดช่วง · ข้อความ `BERTH_CHANNEL_CLOSED` ลูกค้า |
