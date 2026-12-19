@@ -40,6 +40,7 @@ try {
   const evId = (ev as { id: string }).id;
   const tt = await ticket.addTicketType(ctx as never, evId, { name: "บัตรทั่วไป", priceSatang: 10700, quota: 100 } as never);
   const ttId = (tt as { id: string }).id;
+  const starSold = async (id: string) => { const a = await prisma.ticketChannelQuota.aggregate({ where: { ticketTypeId: id, channel: "*" }, _sum: { sold: true, held: true } }); return (a._sum.sold ?? 0) + (a._sum.held ?? 0); };
 
   // ── happy: order (2 ใบ) → markPaid → posSale PAID + บัญชีลง ──
   const ord = await ticket.createOrder(ctx as never, { eventId: evId, lines: [{ ticketTypeId: ttId, qty: 2 }], buyerName: "สมชาย" } as never);
@@ -47,7 +48,7 @@ try {
   const orderId = (ord as { orderId: string }).orderId;
   await ticket.markPaid(ctx as never, orderId); await wiring.drainAll();
   const saleBefore = await prisma.posSale.findUnique({ where: { tenantId_idempotencyKey: { tenantId: tid, idempotencyKey: `ticket-sale-${orderId}` } } });
-  const soldBefore = (await prisma.ticketType.findUnique({ where: { id: ttId } }))?.sold;
+  const soldBefore = await starSold(ttId);
   const netRevBefore = await netByCode(accSys.id, "4000");
   chk("TC-1.0", "ก่อนยกเลิก: posSale PAID + sold=2 + รายได้ลงบัญชี (net cr>0)", saleBefore?.status === "PAID" && soldBefore === 2 && netRevBefore > 0, "PAID/2/>0", `${saleBefore?.status}/${soldBefore}/${netRevBefore}`);
 
@@ -56,7 +57,7 @@ try {
   const ordAfter = await prisma.ticketOrder.findUnique({ where: { id: orderId } });
   const saleAfter = await prisma.posSale.findUnique({ where: { id: saleBefore!.id } });
   const admStatuses = await prisma.ticketAdmission.findMany({ where: { orderId }, select: { status: true } });
-  const soldAfter = (await prisma.ticketType.findUnique({ where: { id: ttId } }))?.sold;
+  const soldAfter = await starSold(ttId);
   const voidedCount = await prisma.outboxEvent.count({ where: { tenantId: tid, type: "pos.sale.voided" } });
   const netRev = await netByCode(accSys.id, "4000");
   const netVat = await netByCode(accSys.id, "2200");
@@ -70,7 +71,7 @@ try {
   // ── idempotency: cancel ซ้ำ → ไม่กลับบัญชี/โควตาเบิ้ล ──
   await ticket.cancelOrder(ctx as never, orderId); await wiring.drainAll();
   const saleAfter2 = await prisma.posSale.findUnique({ where: { id: saleBefore!.id } });
-  const soldAfter2 = (await prisma.ticketType.findUnique({ where: { id: ttId } }))?.sold;
+  const soldAfter2 = await starSold(ttId);
   const voidedCount2 = await prisma.outboxEvent.count({ where: { tenantId: tid, type: "pos.sale.voided" } });
   const netRev2 = await netByCode(accSys.id, "4000");
   chk("TC-2.1", "cancel ซ้ำ → posSale ยัง VOIDED + sold ยัง 0 + void outbox ไม่เพิ่ม + net ยัง 0", saleAfter2?.status === "VOIDED" && soldAfter2 === 0 && voidedCount2 === voidedCount && netRev2 === 0, "VOIDED/0/=/0", `${saleAfter2?.status}/${soldAfter2}/${voidedCount2}/${netRev2}`);
@@ -78,12 +79,12 @@ try {
   // ── PENDING cancel: ไม่มี posSale → คืนโควตาปกติ ไม่ error ──
   const ordP = await ticket.createOrder(ctx as never, { eventId: evId, lines: [{ ticketTypeId: ttId, qty: 1 }], buyerName: "ยังไม่จ่าย" } as never);
   const orderPId = (ordP as { orderId: string }).orderId;
-  const soldPBefore = (await prisma.ticketType.findUnique({ where: { id: ttId } }))?.sold; // 1
+  const soldPBefore = await starSold(ttId); // 1
   let pendingErr = "";
   try { await ticket.cancelOrder(ctx as never, orderPId); } catch (e) { pendingErr = e instanceof Error ? e.message : String(e); }
   await wiring.drainAll();
   const ordPAfter = await prisma.ticketOrder.findUnique({ where: { id: orderPId } });
-  const soldPAfter = (await prisma.ticketType.findUnique({ where: { id: ttId } }))?.sold; // 0
+  const soldPAfter = await starSold(ttId); // 0
   const posP = await prisma.posSale.findUnique({ where: { tenantId_idempotencyKey: { tenantId: tid, idempotencyKey: `ticket-sale-${orderPId}` } } });
   chk("TC-3.1", "PENDING cancel: ไม่ error + CANCELLED + sold คืน (1→0) + ไม่มี posSale", pendingErr === "" && ordPAfter?.status === "CANCELLED" && soldPBefore === 1 && soldPAfter === 0 && !posP, "no-err/CANCELLED/0/null", `${pendingErr || "ok"}/${ordPAfter?.status}/${soldPAfter}/${posP ? "มี" : "null"}`);
 

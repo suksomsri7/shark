@@ -38,7 +38,7 @@ import {
   lockEventModeTx,
   lockForSaleTx,
   lockSessionsTx,
-  lockTypesTx,
+  lockTypesForUpdateTx,
   quotaChannelOf,
   sessionsOfEventTx,
   starTotalsTx,
@@ -348,7 +348,7 @@ export async function addTicketType(
   const event = await db.ticketEvent.findFirst({ where: { id: eventId, ...ctx } });
   if (!event) throw new Error("EVENT_NOT_FOUND");
   // TRIPS K1.1 ▸ ประเภทใหม่ + แถว (type,"*") ของทุกรอบ (quota = quota ของประเภท) ในธุรกรรมเดียว · ล็อกรอบ (1a) ก่อนแตะ TicketType ◂
-  // K1.2 a1 ▸ E → ensureDefaultSession → รอบ → 1a → INSERT ประเภท → แถว (type,"*") ยอด 0 (สำเนาไม่เปลี่ยน) ◂
+  // K1.2 a1 ▸ E → ensureDefaultSession → รอบ → 1a → INSERT ประเภท → แถว (type,"*") ยอด 0 ◂
   return withEventLock(ctx, eventId, async (tx) => addTicketTypeInTx(tx, ctx, eventId, input));
 }
 
@@ -399,7 +399,7 @@ export async function updateTicketType(
     const sessions = await sessionsOfEventTx(tx, ctx, head.eventId);
     await lockSessionsTx(tx, ctx, sessions.map((x) => x.id));
     await lockStarRowsTx(tx, ctx, null, typeId);
-    await lockTypesTx(tx, ctx, [typeId]);
+    await lockTypesForUpdateTx(tx, ctx, [typeId]); // K1.2 a4 ▸ คง FOR UPDATE (เส้นขาย 1b′ เป็น FOR SHARE) ◂
     const r = await tx.ticketType.updateMany({ where: { id: typeId, tenantId: ctx.tenantId, unitId: ctx.unitId }, data });
     if (r.count === 0) throw new Error("TYPE_NOT_FOUND");
     await tx.$queryRaw`UPDATE "TicketChannelQuota" SET "quota" = ${quota}, "updatedAt" = now()
@@ -628,7 +628,7 @@ async function createOrderCore(ctx: Ctx, input: CreateOrderInput, client: Client
         }
       }
 
-      // TRIPS K1.1 ▸ ตัดที่ด้วยคำสั่งอะตอม: รอบ → (type,"*") → (type,ch) → (null,ch) · สำเนา TicketType.sold += qty (มติ 2.10) ◂
+      // TRIPS K1.1 ▸ ตัดที่ด้วยคำสั่งอะตอม: รอบ → (type,"*") → (type,ch) → (null,ch) (K1.2 a4: ไม่เขียนสำเนา TicketType.sold แล้ว) ◂
       try {
         await applySaleTx(q, ctx, locked, lines, group, "SELL");
       } catch (e) {
@@ -1251,7 +1251,7 @@ export async function markPaidAs(ctx: TicketScreenCtx, input: unknown) {
 }
 
 // ── cancelOrderAs ──
-/** ยกเลิกออเดอร์ (ticket.order.cancel) = cancelOrder เดิม (ตัวนับ/สำเนา/ตั๋ว/บิลคืนครบ) + audit ticket.order.cancel ในธุรกรรมของการยกเลิก · ผล {wasPaid, saleVoided} */
+/** ยกเลิกออเดอร์ (ticket.order.cancel) = cancelOrder เดิม (ตัวนับ/ตั๋ว/บิลคืนครบ) + audit ticket.order.cancel ในธุรกรรมของการยกเลิก · ผล {wasPaid, saleVoided} */
 export async function cancelOrderAs(ctx: TicketScreenCtx, input: unknown) {
   const g = await asGate(ctx, input, ["ticket.order.cancel"]);
   if (isAsFail(g)) return g;
@@ -1453,7 +1453,7 @@ async function cancelOrderCore(
 
   // 1) คืนโควตา + void ตั๋ว + set CANCELLED (อะตอมมิกใน tx) → จับว่า "เคย PAID" ไว้กลับเส้นเงินต่อ
   // TRIPS K1.1 ▸ ตัวนับใหม่ (ticket/quota.ts cancelOrderInTx · มติ 2.8): อ่านไม่ล็อก → 1a → 1b → 1b′ → อ่านสถานะซ้ำ →
-  //   2a hold ACTIVE ⇒ RELEASED + คืน held · ไม่งั้นคืน sold ตามตั๋วไม่ VOID ต่อประเภท → 2b claim (CAS) → void ตั๋ว · สำเนา −n ◂
+  //   2a hold ACTIVE ⇒ RELEASED + คืน held · ไม่งั้นคืน sold ตามตั๋วไม่ VOID ต่อประเภท → 2b claim (CAS) → void ตั๋ว ◂
   const outcome = await withTx(client, async (tx): Promise<{ cancelled: boolean; wasPaid: boolean }> => {
     if (opts.lockTimeout) await (tx as unknown as QuotaTx).$executeRaw`SET LOCAL lock_timeout = '5s'`;
     const r = await cancelOrderInTx(tx as unknown as QuotaTx, ctx, orderId, { now: new Date(), onlyPending: opts.onlyPending === true, reason: "CANCELLED" });
@@ -1661,7 +1661,7 @@ export async function listPublicEvents(tenantId: string, unitId: string): Promis
     startAt: e.startAt,
     endAt: e.endAt,
     types: e.ticketTypes.map((t) => {
-      const c = totals.get(t.id) ?? { quota: t.quota, sold: t.sold, held: 0 };
+      const c = totals.get(t.id) ?? { quota: t.quota, sold: 0, held: 0 }; // K1.2 a4 ▸ ไม่อ่านสำเนา (starTotalsTx คืนทุกประเภทอยู่แล้ว) ◂
       return {
         id: t.id,
         name: t.name,

@@ -20,13 +20,13 @@ import {
   OPEN_DATED_KEY,
   QUOTA_GROUPS,
   SALE_MODE_OPEN_DATED,
-  copyResyncTx,
   ensureStarRowsManyTx,
   ensureStarRowsTx,
   eventSaleStateTx,
   isLockTimeoutError,
   lockSessionsTx,
   lockStarRowsTx,
+  lockTypesForUpdateTx,
   lockTypesTx,
   newId,
   openDatedOf,
@@ -101,11 +101,8 @@ async function setChannelQuotaInTx(tx: Tx, g: Gate, input: z.infer<typeof INPUT>
      WHERE "sessionId" = ${s.id} AND "ticketTypeId" IS NOT DISTINCT FROM ${ticketTypeId}::text AND "channel" = ${channel}
        AND "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId}
      FOR UPDATE`;
-  // ── 1b′ (เมื่อเพิ่งสร้างแถว (type,"*") · สำเนาต้องเท่าตัวนับ · ผลตรวจ B-2) ──
-  if (created.size) {
-    await lockTypesTx(tx, g, [...created]);
-    await copyResyncTx(tx, g, [...created]);
-  }
+  // ── 1b′ (เมื่อเพิ่งสร้างแถว (type,"*") · FOR SHARE · K1.2 a4: ไม่มีสำเนาให้ซิงก์แล้ว) ──
+  if (created.size) await lockTypesTx(tx, g, [...created]);
   const have = cur[0];
   if (quota === null) {
     if (have) await tx.$executeRaw`DELETE FROM "TicketChannelQuota" WHERE "id" = ${have.id} AND "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId}`;
@@ -304,7 +301,7 @@ const K11 = "ticket.channel.quotaPct";
 /**
  * สร้างรอบเป็นชุด (≤ 500 ช่อง · ticket.session.edit) — ก่อนธุรกรรม: แตกช่อง · เกิน ⇒ TOO_MANY · ช่องอดีต ⇒ PAST_SLOT ทั้งคำขอ · อ่าน K11
  * ธุรกรรม: E (อ่านสถานะใต้ E) → ไม่ล็อก 1a รอบเดิม → INSERT … ON CONFLICT (eventId, startsAt) DO NOTHING → แถว (type,"*") ของรอบใหม่ × ประเภท active ยอด I-1
- *   (+ ยอดรอบ = Σ) → [มียอด ≠ 0 ⇒ 1b′ + สำเนา] → K11 (null,กลุ่ม) floor(pct × ฐาน/100) ฐาน = capacity ไม่งั้น Σ quota (type,"*") ของรอบนั้น → audit 1 แถว
+ *   (+ ยอดรอบ = Σ) → [มียอด ≠ 0 ⇒ 1b′ FOR SHARE] → K11 (null,กลุ่ม) floor(pct × ฐาน/100) ฐาน = capacity ไม่งั้น Σ quota (type,"*") ของรอบนั้น → audit 1 แถว
  */
 export async function createSessions(ctx: TicketScreenCtx, input: unknown) {
   const pre = await prelude(ctx, input, "ticket.session.edit", CREATE);
@@ -375,10 +372,7 @@ export async function createSessions(ctx: TicketScreenCtx, input: unknown) {
       SELECT "id" FROM "TicketType" WHERE "eventId" = ${ev.id} AND "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId} AND "active" = true ORDER BY "id"`;
     const nonZero: string[] = [];
     if (createdIds.length) for (const t of types) if ((await ensureStarRowsManyTx(tx, g, createdIds, t.id)).nonZero) nonZero.push(t.id);
-    if (nonZero.length) {
-      await lockTypesTx(tx, g, nonZero); // 1b′ ใต้ E (แถวเดียวต่อประเภท) · สำเนา = Σ
-      await copyResyncTx(tx, g, nonZero);
-    }
+    if (nonZero.length) await lockTypesTx(tx, g, nonZero); // 1b′ ใต้ E (FOR SHARE · K1.2 a4: ไม่เขียนสำเนาแล้ว)
     // K11: เพดานกลุ่มของรอบใหม่ (คิดต่อรอบ)
     for (const [grp, pct] of pcts) {
       if (!createdIds.length) break;
@@ -550,7 +544,7 @@ function checkStarRows(rows: readonly StarCheckRow[], sessions: readonly Session
 const TYPE_QUOTA = z.object({ unitId: ID, ticketTypeId: ID, sessionIds: z.array(ID).min(1).max(MAX_SLOTS), quota: z.number().int().min(0).max(1_000_000) }).strict();
 /**
  * โควตาประเภทบนรอบที่เลือก (ticket.quota.edit) — E → 1a (เรียง id · ต้องเป็นอีเวนต์ของประเภท · CANCELLED ⇒ SESSION_CANCELLED) →
- * สร้าง (type,"*") ที่ขาดคำสั่งเดียว → 1b คำสั่งเดียว → 1b′ + สำเนา (ถ้าเพิ่งสร้างมียอด) → ตรวจทุกแถว ⇒ ไม่ผ่านไม่เขียนเลย → UPDATE → audit
+ * สร้าง (type,"*") ที่ขาดคำสั่งเดียว → 1b คำสั่งเดียว → 1b′ FOR SHARE → ตรวจทุกแถว ⇒ ไม่ผ่านไม่เขียนเลย → UPDATE → audit
  */
 export async function setTypeQuota(ctx: TicketScreenCtx, input: unknown) {
   const pre = await prelude(ctx, input, "ticket.quota.edit", TYPE_QUOTA);
@@ -565,11 +559,10 @@ export async function setTypeQuota(ctx: TicketScreenCtx, input: unknown) {
     const ss = await lockSessionsTx(tx, g, ids);
     if (ss.length !== ids.length || ss.some((s) => s.eventId !== t.eventId)) stop("NOT_FOUND", "NOT_FOUND");
     if (ss.some((s) => s.status === "CANCELLED")) stop("VALIDATION", "SESSION_CANCELLED");
-    const made = await ensureStarRowsManyTx(tx, g, ids, t.id);
+    await ensureStarRowsManyTx(tx, g, ids, t.id);
     const rows = await lockStarRowsTx(tx, g, ids, t.id);
-    // 1b′ ทุกครั้ง (คงล็อกสำเนาจน a4 · ผู้รอ 13 X-5) · สำเนา = Σ เมื่อเพิ่งสร้างแถวที่มียอด
+    // 1b′ ทุกครั้ง (FOR SHARE · ผู้รอ 13 X-5 · K1.2 a4: ไม่เขียนสำเนาแล้ว)
     await lockTypesTx(tx, g, [t.id]);
-    if (made.nonZero) await copyResyncTx(tx, g, [t.id]);
     checkStarRows(rows, ss, t.id, inp.quota);
     await tx.$executeRaw`UPDATE "TicketChannelQuota" SET "quota" = ${inp.quota}, "updatedAt" = now()
       WHERE "id" = ANY(${rows.map((r) => r.id)}::text[]) AND "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId}`;
@@ -581,7 +574,7 @@ export async function setTypeQuota(ctx: TicketScreenCtx, input: unknown) {
 const TYPE_DEFAULT = z.object({ unitId: ID, ticketTypeId: ID, quota: z.number().int().min(0).max(1_000_000), applyTo: z.enum(["NONE", "FUTURE_OPEN"]) }).strict();
 /**
  * โควตาตั้งต้นของประเภท (ticket.quota.edit · M-3 · Q2) — E → [FUTURE_OPEN: รอบไม่ยกเลิกที่ยังไม่เริ่ม (รวม CLOSED) ≤ 500 (เกิน ⇒ TOO_MANY_SESSIONS) →
- * 1a เรียง id → สร้างแถวที่ขาด → 1b → ตรวจทุกแถว ⇒ ไม่ผ่านไม่เขียนเลย] → 1b′ UPDATE TicketType.quota (+ สำเนา) → [UPDATE แถว] → audit · ผล {applied}
+ * 1a เรียง id → สร้างแถวที่ขาด → 1b → ตรวจทุกแถว ⇒ ไม่ผ่านไม่เขียนเลย] → 1b′ FOR UPDATE + UPDATE TicketType.quota → [UPDATE แถว] → audit · ผล {applied}
  */
 export async function setTypeDefaultQuota(ctx: TicketScreenCtx, input: unknown) {
   const pre = await prelude(ctx, input, "ticket.quota.edit", TYPE_DEFAULT);
@@ -593,7 +586,6 @@ export async function setTypeDefaultQuota(ctx: TicketScreenCtx, input: unknown) 
     await lockEvent(tx, g, t.eventId);
     let rows: StarCheckRow[] = [];
     let n = 0;
-    let nonZero = false;
     if (inp.applyTo === "FUTURE_OPEN") {
       const nowIso = new Date().toISOString();
       const future = await tx.$queryRaw<{ id: string }[]>`
@@ -603,14 +595,13 @@ export async function setTypeDefaultQuota(ctx: TicketScreenCtx, input: unknown) 
       if (n > MAX_SLOTS) stop("VALIDATION", "TOO_MANY_SESSIONS", { n, max: MAX_SLOTS });
       const ids = future.map((x) => x.id);
       const ss = await lockSessionsTx(tx, g, ids);
-      nonZero = (await ensureStarRowsManyTx(tx, g, ids, t.id)).nonZero;
+      await ensureStarRowsManyTx(tx, g, ids, t.id);
       rows = await lockStarRowsTx(tx, g, ids, t.id);
       checkStarRows(rows, ss, t.id, inp.quota);
     }
-    // ── 1b′ ──
-    await lockTypesTx(tx, g, [t.id]);
+    // ── 1b′ (FOR UPDATE · K1.2 a4: คำสั่งเปลี่ยนแถวประเภทยังถือแบบเอกสิทธิ์) ──
+    await lockTypesForUpdateTx(tx, g, [t.id]);
     await tx.$executeRaw`UPDATE "TicketType" SET "quota" = ${inp.quota}, "updatedAt" = now() WHERE "id" = ${t.id} AND "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId}`;
-    if (nonZero) await copyResyncTx(tx, g, [t.id]);
     if (rows.length) {
       await tx.$executeRaw`UPDATE "TicketChannelQuota" SET "quota" = ${inp.quota}, "updatedAt" = now()
         WHERE "id" = ANY(${rows.map((r) => r.id)}::text[]) AND "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId}`;

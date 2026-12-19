@@ -157,7 +157,6 @@ async function balance(eventId: string): Promise<string[]> {
     }
     if (s.sold !== ss || s.held !== sh) bad.push(`session ${s.id.slice(-5)} ${s.sold}/${s.held} ≠ Σ ${ss}/${sh}`);
   }
-  for (const [t, n] of copy) { const v = (await q<{ sold: number }>(`SELECT sold FROM "TicketType" WHERE id = $1`, [t]))[0]?.sold; if (v !== n) bad.push(`สำเนา ${v} ≠ ${n}`); }
   return bad;
 }
 
@@ -624,7 +623,7 @@ try {
     needSetup(); needA2(); const ev = await mkEvent(ctxA, "X5", [{ name: "X5", quota: 9 }]); const [s1, s2] = await addSessions(ev, [addMin(START, 1440), addMin(START, 2880)]);
     const b = await blocker(`SELECT 1 FROM "TicketType" WHERE id = $1 FOR UPDATE`, [ev.types[0]]); let rs: Rec[] = []; let w = { max: 0, direct: 0 };
     try { const ps = [order(ctxA, ev.id, [[ev.types[0], 1]], { sessionId: s1 }), order(ctxA, ev.id, [[ev.types[0], 2]], { sessionId: s2 })]; w = await waitWaiters(b.pid, 2, 8000); await b.release(); rs = await withTimer(Promise.all(ps), 60_000, "X-5a"); } finally { await b.release(); }
-    ok(w.max >= 2 && rs.every((r) => r.ok === true), fmt([w, rs])); eq(await balance(ev.id), [], "สำเนา = Σ");
+    ok(w.max >= 2 && rs.every((r) => r.ok === true), fmt([w, rs])); eq(await balance(ev.id), [], "สมดุล");
     const h = await holdOf(sctx(), [line(ev.id, ev.s, [[ev.types[0], 1]])]); ok(h.h.ok === true, fmt(h.h));
     const b2 = await blocker(`SELECT 1 FROM "TicketType" WHERE id = $1 FOR UPDATE`, [ev.types[0]]); let r2: Rec[] = []; let w2 = { max: 0, direct: 0 };
     try { const ps = [a2("setTypeQuota", as(), { unitId: uA, ticketTypeId: ev.types[0], sessionIds: [s1], quota: 8 }), sm("confirm", sctx(), { holdIds: [h.holdId], idempotencyKey: ikey(), quoteId: h.quoteId, booker: { name: "ผู้จอง" }, pay: { method: "PAY_NOW" } })]; w2 = await waitWaiters(b2.pid, 2, 8000); await b2.release(); r2 = await withTimer(Promise.all(ps), 60_000, "X-5b"); } finally { await b2.release(); }
