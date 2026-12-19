@@ -6,7 +6,7 @@
 // ฟิกซ์เจอร์ = buildPortalFixture (a2.1b) + สมุดย้อนหลัง พ.ย. (แถวดิบ) → ใบ S:2026-11:1 (ออกจริงผ่านบริการร้าน · เลยกำหนด) + ใบงวดปัจจุบัน + รับเงินบางส่วน (บริการร้าน) + ใบ VOID (แถวดิบ) — ลบใน finally
 // รัน: bash scripts/iso.sh bash scripts/qc-trips.sh bash scripts/with-gate-lock.sh pnpm exec tsx scripts/qc-trips-a2.3b2.mts [--base http://127.0.0.1:<port>] [--shots <dir>] [--app-url <url>]
 //   ไม่มี --base ⇒ H/B = SKIP (ส่วน C รันได้เสมอ)
-import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { randomBytes } from "node:crypto";
@@ -15,7 +15,7 @@ import { request as httpRequest, createServer, type Server } from "node:http";
 import { isDeepStrictEqual } from "node:util";
 import pg from "pg";
 import { loadTripsQcEnv } from "./trips-qc-env.mjs";
-import { buildPortalFixture, dropPortalFixture, type PortalFixture } from "./qc-trips-a2.1b.mjs";
+import { buildPortalFixture, dropPortalFixture, setAgencyA, type PortalFixture } from "./qc-trips-a2.1b.mjs";
 
 const LABEL = "qc-trips-a2.3b2";
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -236,7 +236,7 @@ try {
     } catch (e) { await c.query("ROLLBACK").catch(() => undefined); throw e; } finally { c.release(); }
   };
   const ST: Record<string, string> = {};
-  const BK = { code: "" };
+  const BK = { code: "", pn: "" };
   if (BASE_URL) {
     try {
       fx = await buildPortalFixture();
@@ -293,6 +293,14 @@ try {
   const ledgerCount = async () => num((await q<Rec>(`SELECT count(*)::int AS n FROM "AgentLedgerEntry" WHERE "agentAccountId" = $1`, [fx!.acc.A]))[0]?.n);
   const stSnap = async () => (await q<Rec>(`SELECT code, status, version, "paidSatang"::text AS p FROM "AgentStatement" WHERE "agentAccountId" = $1 ORDER BY code`, [fx!.acc.A])).map((r) => `${String(r.code)}:${String(r.status)}:${String(r.version)}:${String(r.p)}`);
   let firstOpen = "";
+  /** เมทริกซ์ QR ของ payload บริการ → path แบบเดียวกับ PortalQr (สร้างซ้ำแล้วเทียบสตริง) */
+  const qrPathOf = async (payload: string): Promise<string> => {
+    const QRM = R(await import("qrcode" as string)); const QRD = R(QRM.default);
+    const create = (typeof QRD.create === "function" ? QRD.create : QRM.create) as unknown as (v: string, o: unknown) => { modules: { size: number; get: (r: number, c: number) => unknown } };
+    const mx = create(payload, { errorCorrectionLevel: "M" }).modules; const parts: string[] = [];
+    for (let r0 = 0; r0 < mx.size; r0++) for (let c0 = 0; c0 < mx.size; c0++) if (mx.get(r0, c0)) parts.push(`M${c0 + 2} ${r0 + 2}h1v1h-1z`);
+    return parts.join("");
+  };
 
   section("H", "หน้าจริง (SSR) · ใบแจ้งยอด · แผงจ่าย · บทบาท");
   await st("H-1", "[http] รายการ (05ค-1 · 05ค-1b): แถว = portalStatements.items (ลำดับรหัส) · ยอดตามใบ/คงเหลือ = totalSatang/outstandingSatang (2 ตำแหน่ง) · ชิปสถานะตามบริการ + 'ค้างเกินกำหนด' เมื่อ overdue · VOID ขีดฆ่า + คงเหลือ '—' · ปุ่ม 'จ่ายยอดค้างทั้งหมด' (ไม่มีตัวเลข) เมื่อมีใบค้าง · แถบอธิบายการกระจาย", async () => {
@@ -351,12 +359,7 @@ try {
     const m = mainOf(html); const tx = text(m);
     eq(/data-amount="pay">([^<]*)</.exec(m)?.[1], B2(pay.amountSatang), "ยอด"); eq(/data-ref="pay">([^<]*)</.exec(m)?.[1], String(pay.refText), "เลขอ้างอิง");
     ok(tx.includes(String(pay.receiverName)) && (!pay.promptpayIdMasked || tx.includes(String(pay.promptpayIdMasked))), "ผู้รับ/ไอดีปิดบัง");
-    // เมทริกซ์ QR ของ payload บริการ → path แบบเดียวกับ PortalQr (สร้างซ้ำแล้วเทียบสตริง)
-    const QRM = R(await import("qrcode" as string)); const QRD = R(QRM.default);
-    const create = (typeof QRD.create === "function" ? QRD.create : QRM.create) as unknown as (v: string, o: unknown) => { modules: { size: number; get: (r: number, c: number) => unknown } };
-    const mx = create(String(pay.payload), { errorCorrectionLevel: "M" }).modules; const parts: string[] = [];
-    for (let r0 = 0; r0 < mx.size; r0++) for (let c0 = 0; c0 < mx.size; c0++) if (mx.get(r0, c0)) parts.push(`M${c0 + 2} ${r0 + 2}h1v1h-1z`);
-    const qrBox = m.slice(m.indexOf('data-qr="pay"')); eq(/<path d="([^"]+)"/.exec(qrBox)?.[1], parts.join(""), "รูป QR ≠ payload ของบริการ");
+    const qrBox = m.slice(m.indexOf('data-qr="pay"')); eq(/<path d="([^"]+)"/.exec(qrBox)?.[1], await qrPathOf(String(pay.payload)), "รูป QR ≠ payload ของบริการ");
     eq(decodePP(String(pay.payload)).amountSatang, num(pay.amountSatang), "ถอด payload");
     ok(tx.includes(T("pay.noDouble")) && tx.includes(T("pay.noRef")) && tx.includes(lit(T("pay.step2"))), "ข้อความกันโอนซ้ำ/เลขอ้างอิง");
     const full = decodePP(String(pay.payload)).id ?? ""; const vis = text(html); const at = vis.indexOf(full); ok(full.length > 4 && at < 0, `ไอดีพร้อมเพย์เต็มหลุดในหน้า (ข้อความที่มองเห็น · สคริปต์ข้อความ messages มีเบอร์ตัวอย่างเดียวกัน): …${vis.slice(Math.max(0, at - 160), at + 40).replace(/\s+/g, " ")}…`);
@@ -386,18 +389,38 @@ try {
     const sal = await page200(P(), "sal"); const st2 = sal.slice(sal.indexOf('<header class="dtop"'), sal.indexOf("</header>", sal.indexOf('<header class="dtop"')));
     ok(!st2.includes("/statements") && !sal.includes("/statements/pay"), "ฝ่ายขายไม่มีเมนู/ปุ่มจ่าย");
   });
-  await st("H-7", "[http] QR PAY_NOW ในรายละเอียดการจอง (05ค-3d/e): การจอง HOLD+PAY_NOW ⇒ แผงตามผล portalPay({code}) — มี QR ⇒ ยอด/เลขอ้างอิง = บริการ + 'การจองจะยืนยันเอง' ไม่มีลิงก์ใบแจ้งยอด · block ⇒ 'ไม่ต้องโอนแล้ว' + โหลดหน้าใหม่ (ตั้งสถานะด้วย SQL แล้วคืนค่า)", async () => {
-    const f = need(); const code = BK.code; ok(code, "ไม่มีการจองในฟิกซ์เจอร์");
+  await st("H-7", "[http] QR PAY_NOW ในรายละเอียดการจอง: 05ค-3d ผ่านบริการจริง (บัญชีเป็น PAY_NOW → portalQuote/portalBook ทางเดียวกับจอ ⇒ HOLD + hold ยังถือ) ⇒ แผง QR ยอด/เลขอ้างอิง/path QR = portalPay({code}) + 'การจองจะยืนยันเอง' ไม่มีบรรทัดรวมใบ/ลิงก์ใบแจ้งยอด · 05ค-3e (HOLD+PAY_NOW ตั้งด้วย SQL · hold ไม่ถือ) ⇒ 'ไม่ต้องโอนแล้ว' + โหลดหน้าใหม่ (คืนค่า)", async () => {
+    const f = need();
+    const fk = () => randomBytes(24).toString("base64url").replace(/[^A-Za-z0-9]/g, "x").slice(0, 22);
+    try {
+      await setAgencyA("agency.money.paymentMethod", "PAY_NOW");
+      const pax = [{ paxTypeId: f.prod.R.pt.ADULT, qty: 1 }]; let last = "";
+      for (const dep of [f.dep.R4, f.dep.R2, f.dep.R5].filter(Boolean)) {
+        const qv = await svc("portalQuote", "own", { departureId: dep, pax }); if (qv.ok !== true) { last = `quote ${fmt(qv)}`; continue; }
+        const b = await svc("portalBook", "own", { departureId: dep, pax, booker: { name: "Jonas Weber", phone: "+49151000229" }, agentRef: "PTD-QCB2", expectedRemitSatang: qv.expectedRemitSatang, formKey: fk() });
+        if (b.ok === true) { BK.pn = String(b.code); break; } last = `book ${fmt(b)}`;
+      }
+      ok(BK.pn, `จอง PAY_NOW ผ่านบริการไม่ได้: ${last}`);
+    } finally { await setAgencyA("agency.money.paymentMethod", "CREDIT"); }
+    const st0 = (await q<Rec>(`SELECT status::text AS s, "payMethod"::text AS pm FROM "TripBooking" WHERE "tenantId" = $1 AND code = $2`, [f.tA, BK.pn]))[0] ?? {};
+    const p = await svc("portalPay", "own", { code: BK.pn }); ok(p.ok === true && p.pay, `portalPay {code} ${fmt(p)} · ฐาน ${fmt(st0)}`);
+    const pay = R(p.pay); const html = await page200(P(`/bookings/${encodeURIComponent(BK.pn)}`)); const tx = text(html);
+    eq([/data-amount="pay">([^<]*)</.exec(html)?.[1], /data-ref="pay">([^<]*)</.exec(html)?.[1], String(pay.refText)], [B2(pay.amountSatang), BK.pn, BK.pn], "ยอด/เลขอ้างอิง");
+    eq(/<path d="([^"]+)"/.exec(html.slice(html.indexOf('data-qr="pay"')))?.[1], await qrPathOf(String(pay.payload)), "path QR ≠ payload ของบริการ");
+    eq(decodePP(String(pay.payload)).amountSatang, num(pay.amountSatang), "ถอด payload");
+    const panel = html.slice(html.indexOf('class="payc"'), html.indexOf('class="payc"') + 6000);
+    ok(tx.includes(T("pay.step3Booking")) && tx.includes(T("pay.noDouble")) && !tx.includes(lit(T("pay.allOpen"))) && !panel.includes("/statements"), "แผง QR การจอง (05ค-3d)");
+    console.log(`     ℹ️ 05ค-3d ผ่านบริการจริง: ${BK.pn} ${fmt(st0)} ยอด ${B2(pay.amountSatang)}`);
+    // 05ค-3e
+    const code = BK.code; ok(code, "ไม่มีการจองในฟิกซ์เจอร์");
     const b0 = (await q<Rec>(`SELECT id, status::text AS s, "payMethod"::text AS pm FROM "TripBooking" WHERE "tenantId" = $1 AND code = $2`, [f.tA, code]))[0]; ok(b0, "หาแถวการจองไม่ได้");
     const ut = Object.fromEntries((await q<Rec>(`SELECT column_name AS c, udt_name AS u FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'TripBooking' AND column_name IN ('status', 'payMethod')`)).map((x) => [String(x.c), String(x.u)]));
     const cast = (c: string) => (ut[c] && ut[c] !== "text" && ut[c] !== "varchar" ? `::text::"${ut[c]}"` : "::text");
     try {
       await q(`UPDATE "TripBooking" SET status = 'HOLD', "payMethod" = 'PAY_NOW' WHERE id = $1`, [b0.id]);
-      const p = await svc("portalPay", "own", { code }); ok(p.ok === true, `portalPay {code} ${fmt(p)}`);
+      const pe = await svc("portalPay", "own", { code }); ok(pe.ok === true && !pe.pay, `portalPay {code} (hold ไม่ถือ) ${fmt(pe)}`);
       const m = text(await page200(P(`/bookings/${encodeURIComponent(code)}`)));
-      if (p.pay) { const pay = R(p.pay); ok(m.includes(B2(pay.amountSatang)) && m.includes(T("pay.step3Booking")) && !m.includes(lit(T("pay.allOpen"))), "แผง QR การจอง"); }
-      else ok(m.includes(T(`pay.b.${BLOCKS.includes(String(p.block)) ? String(p.block) : "OTHER"}`)) && m.includes(T("pay.reload")), `block ${String(p.block)}`);
-      console.log(`     ℹ️ PAY_NOW {code}: ${p.pay ? "มี QR" : `block ${String(p.block)}`}`);
+      ok(m.includes(T(`pay.b.${BLOCKS.includes(String(pe.block)) ? String(pe.block) : "OTHER"}`)) && m.includes(T("pay.reload")), `block ${String(pe.block)}`);
     } finally { await q(`UPDATE "TripBooking" SET status = $2${cast("status")}, "payMethod" = $3${cast("payMethod")} WHERE id = $1`, [b0.id, b0.s, b0.pm]); }
   });
   // ═══════════════ B. เบราว์เซอร์ ═══════════════
@@ -436,6 +459,7 @@ try {
     need(); mkdirSync(SHOTS, { recursive: true }); const bad: string[] = []; errs.length = 0;
     const scenes: [string, string, string, string][] = [["own", "th", "st-list", "/statements"], ["own", "en", "st-list-en", "/statements"], ["acct", "th", "st-list-acct", "/statements"], ["sal", "th", "st-forbidden", "/statements"],
       ["own", "th", "st-detail", `/statements/${firstOpen}`], ["own", "en", "st-detail-en", `/statements/${firstOpen}`], ["own", "th", "st-notfound", "/statements/ST-NOPE-1"], ["own", "th", "pay", "/statements/pay"], ["own", "en", "pay-en", "/statements/pay"], ["own", "th", "desk", ""], ["own", "th", "booking", `/bookings/${BK.code}`]];
+    if (BK.pn) scenes.push(["own", "th", "booking-paynow-qr", `/bookings/${BK.pn}`]);
     if (ST.void) scenes.push(["own", "th", "st-void", `/statements/${ST.void}`]);
     for (const w of [390, 1024, 1440]) {
       for (const [tag, lang, name, rest] of scenes) {
@@ -471,6 +495,7 @@ try {
       await p.evaluate(`sessionStorage.setItem(${JSON.stringify(key)}, JSON.stringify({ amount: 1, amountText: "฿0.01", when: "09:00 · QC" }))`);
       await p.reload({ waitUntil: "networkidle0" }); await p.waitForSelector(".pseen[data-seen=changed]", { timeout: 15_000 });
       const ch = String(await p.evaluate("document.querySelector('.pseen').innerText")); ok(ch.includes("฿0.01") && ch.includes("09:00 · QC") && ch.includes(lit(T("pay.seenOther"))), `แถบยอดเปลี่ยน ${ch.slice(0, 120)}`);
+      mkdirSync(SHOTS, { recursive: true }); await p.screenshot({ path: join(SHOTS, "pay-seen-changed-1440.png"), fullPage: true });
       await p.evaluate(`sessionStorage.setItem(${JSON.stringify(key)}, ${JSON.stringify(v1)})`);
       await p.click(".refb button"); await sleep(500);
       const cp = String(await p.evaluate("document.querySelector('.refb').innerText"));
@@ -518,10 +543,26 @@ try {
       eq([await disp(p, ".stprint"), await disp(p, ".stg"), await disp(p, ".dtop")], ["block", "none", "none"], "สื่อพิมพ์");
       const pdf = Buffer.from(await p.pdf({ format: "A4", preferCSSPageSize: true, printBackground: false }));
       const pages = (pdf.toString("latin1").match(/\/Type\s*\/Page(?!s)/g) ?? []).length; eq(pages, 1, "จำนวนหน้า PDF");
+      mkdirSync(SHOTS, { recursive: true }); writeFileSync(join(SHOTS, "statement-a4.pdf"), pdf); await p.screenshot({ path: join(SHOTS, "print-a4-1440.png"), fullPage: true });
       if (ST.void) { await p.emulateMediaType(null); await go(p, P(`/statements/${ST.void}`)); await p.emulateMediaType("print"); eq(await disp(p, "[data-void-print]"), "block", "ใบ VOID ตอนพิมพ์ (m3)"); }
     } finally { await p.close(); }
   });
 
+  await st("B-6", "[browser] QR ค้างเมื่อย้อนกลับ (m2): เปิดแผงจ่าย → กดลิงก์ 'ดูใบแจ้งยอด' (Link) → ร้านบันทึกรับเงินบางส่วนผ่านบริการ → รอ > 60 วิ → กดย้อนกลับ ⇒ ยอดบนแผงเปลี่ยนเป็นยอดใหม่ของบริการเอง (router.refresh) ไม่ค้างยอดเดิม", async () => {
+    need(); const pay0 = await ensureOpen(); errs.length = 0;
+    const p = await open("own", 1440);
+    try {
+      await go(p, P("/statements/pay")); eq(String(await p.evaluate("document.querySelector('[data-amount=pay]').textContent")), B2(pay0.amountSatang), "ยอดก่อน");
+      await p.click(".payx a.lnk"); await p.waitForSelector("tr[data-st]", { timeout: 20_000 });
+      const r = await receipt(10_000); ok(r.ok === true, `รับเงินบางส่วน ${fmt(r)}`);
+      const p1 = R(R(await svc("portalPay", "own", {})).pay); ok(p1.amountSatang && num(p1.amountSatang) !== num(pay0.amountSatang), `ยอดบริการไม่เปลี่ยน ${fmt(p1)}`);
+      await sleep(62_000);
+      await (p.goBack as (o?: unknown) => Promise<unknown>)({ waitUntil: "networkidle0" });
+      let now = ""; for (let i = 0; i < 40; i++) { now = String(await p.evaluate("(document.querySelector('[data-amount=pay]') || {}).textContent || ''")); if (now === B2(p1.amountSatang)) break; await sleep(500); }
+      eq(now, B2(p1.amountSatang), "ยอดหลังย้อนกลับ (ต้องเป็นยอดใหม่)");
+      eq(errs, [], "ผิดพลาดในหน้า");
+    } finally { await p.close(); }
+  });
   // H-8 รันหลังกลุ่ม B (ร้านรับเงินครบ ⇒ ไม่มีใบค้างให้แผงจ่ายของ B-2/B-3 และออกใบงวดย้อนหลังใหม่ไม่ได้ · PERIOD_BEFORE_LAST)
   await st("H-8", "[http · รันท้ายสุด] จ่ายจริง (ร้านบันทึกรับเงินผ่านบริการร้านเท่ายอดใน QR): แผงจ่าย ⇒ 'ไม่มียอดค้างให้จ่ายตอนนี้' (NOTHING_DUE) + ทางไปต่อ · รายการใบไม่มีปุ่มจ่าย · สถานะ/คงเหลือ = บริการ · ฐาน: แถวรับเงิน 1 แถว · ยอดเท่า QR · บล็อก NO_RECEIVER (ถอดผู้รับชั่วคราว) ⇒ ข้อความ + 'ติดต่อร้านตามช่องทางที่ร้านแจ้ง'", async () => {
     need(); const p = await svc("portalPay", "own", {}); const pay = R(p.pay); ok(num(pay.amountSatang) > 0, `ไม่มียอดค้าง ${fmt(p)}`);
