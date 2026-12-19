@@ -1,0 +1,603 @@
+// ─────────────────────────────────────────────────────────────
+// platform/ticket-buy.ts — ชั้นหน้าเว็บซื้อตั๋วของลูกค้าไม่ล็อกอิน (RUN TRIPS K1.3 a2 · ระดับเต็ม · แบบ platform/trips-book แต่ไม่ import trips)
+// ใบ ledger/trips-briefs/K1.3-current.md (รอบ a2) · K1.3.md §3.6 §5 · OQ279 (Q8 Q10) · สัญญาที่ข้อสอบตรึง wo-notes/trips-K1.3a2-oracle.md
+//
+// ด่าน (ลำดับตายตัว · ด่านล่ม ⇒ ไม่เรียกบริการ): 1 IP → 2 ถัง (SQL เดียว · พัง ⇒ ปิด) → 3 ร้าน resolvePublicUnit(…,"TICKET") →
+//   4 สวิตช์ (เส้นขาย 5 ตัว · ผ่าน publicEventsOf) → 5 กุญแจ SESSION_SECRET ≥ 32 → 6 คุกกี้เครื่อง → 7 ฟอร์ม/nonce → 8 บริการ
+// 🔴 clientKey ที่ส่งเข้าบริการ = รหัสเครื่องจากคุกกี้ tk_dev ที่ลายเซ็นถูกเท่านั้น (ห้าม IP · IP ใช้กับถังเท่านั้น และเป็นค่าแฮช)
+// 🔴 tk_hold / tk_ord เข้ารหัส AES-256-GCM (ทึบ + ยืนยันความถูกต้อง) ผูกร้าน+หน่วย · tk_hold ผูกเครื่องด้วย · ผลนอก setCookies ไม่มี id ภายใน/token
+// 🔴 ไม่อ่านค่าตั้ง/ตารางเอง (นอก ChatRateBucket ผ่าน rateBucketCte) · ไม่ import next/headers (คุกกี้เข้า/ออกเป็นข้อมูล) · ไม่ throw · ไม่ log ผู้ซื้อ
+// ─────────────────────────────────────────────────────────────
+import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { isIP } from "node:net";
+import { Prisma } from "@prisma/client";
+import { prisma } from "@/lib/core/db";
+import { rateBucketCte } from "@/lib/core/rate-limit-db";
+import { resolvePublicUnit } from "@/lib/core/storefront";
+import { cancelPublicOrder, publicEventsOf, publicOrderOf, releasePublicHold, sellView, ticketPaymentIntent, ticketSellable, type PublicEventCard, type PublicOrderView } from "@/lib/modules/ticket";
+import {
+  TICKET_CONFIRM_LIMIT,
+  TICKET_COOKIES,
+  TICKET_DEVICE_MAX_AGE_SEC,
+  TICKET_FORM_MAX_SEC,
+  TICKET_FORM_MIN_SEC,
+  TICKET_HOLD_COOKIE_MAX_SEC,
+  TICKET_HOLD_LIMIT,
+  TICKET_LIMITER_DOWN_RETRY_SEC,
+  TICKET_MAX_QTY,
+  TICKET_ORDER_KEEP,
+  TICKET_ORDER_MAX_AGE_SEC,
+  TICKET_PICK_DAYS,
+  TICKET_READ_LIMIT,
+  TICKET_SHOP_DAYS,
+  ticketBuyFailOf,
+  type TicketBuyErrorCode,
+  type TicketBuyFail,
+  type TicketCookie,
+} from "./ticket-buy-core";
+
+// ═══════════════ ชนิด ═══════════════
+export type TicketBuyOpts = { now?: Date; deps?: { query?: (sql: unknown) => Promise<unknown[]> } };
+type Base = { tenantSlug: unknown; unitSlug: unknown; ip: unknown; cookies: unknown };
+type Ok<T> = { ok: true; setCookies: TicketCookie[] } & T;
+export type TicketShopResult =
+  | Ok<{ shop: { name: string }; events: { ref: string; name: string; nameEn: string | null; venue: string | null; cover: string | null; minPriceSatang: number; nextStartsAt: string }[] }>
+  | TicketBuyFail;
+export type TicketPickResult =
+  | Ok<{
+      event: { ref: string; name: string; nameEn: string | null; venue: string | null; cover: string | null };
+      types: { ref: string; name: string; nameEn: string | null; description: string | null; priceSatang: number }[];
+      sessions: { ref: string; startsAt: string; localDate: string; status: string; publicLeft: number; left: Record<string, number> }[];
+      nonce: string;
+      serverNow: string;
+    }>
+  | TicketBuyFail;
+export type TicketHoldResult = Ok<{ expiresAt: string }> | TicketBuyFail;
+export type TicketCheckoutResult =
+  | Ok<{
+      vm: { eventName: string; session: { startsAt: string; localDate: string }; lines: { typeName: string; qty: number; unitSatang: number }[]; totalSatang: number; expiresAt: string };
+      nonce: string;
+      serverNow: string;
+    }>
+  | TicketBuyFail;
+export type TicketConfirmResult = Ok<{ code: string }> | TicketBuyFail;
+export type TicketOrderResult = Ok<{ order: PublicOrderView }> | TicketBuyFail;
+export type TicketPayResult = Ok<{ amountSatang: number; qrSvgDataUrl: string; receiverName: string; payBy: string; serverNow: string }> | TicketBuyFail;
+export type TicketDoneResult = Ok<Record<never, never>> | TicketBuyFail;
+
+// ═══════════════ ตัวช่วย ═══════════════
+const SECRET_MIN = 32;
+const DAY_MS = 86_400_000;
+const isRec = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+/** อ่านช่องของ object จากผู้ใช้แบบไม่ throw (getter/Proxy) */
+const field = (o: unknown, k: string): unknown => {
+  try {
+    return isRec(o) ? o[k] : undefined;
+  } catch {
+    return undefined;
+  }
+};
+const str = (o: unknown, k: string, max = 4096): string | null => {
+  const v = field(o, k);
+  return typeof v === "string" && v.length <= max ? v : null;
+};
+const nowOf = (o: TicketBuyOpts | undefined): Date => (o?.now instanceof Date && Number.isFinite(o.now.getTime()) ? o.now : new Date());
+const queryOf = (o: TicketBuyOpts | undefined): ((sql: unknown) => Promise<unknown[]>) =>
+  typeof o?.deps?.query === "function" ? o.deps.query : (sql: unknown) => prisma.$queryRaw<unknown[]>(sql as Prisma.Sql);
+const sha256hex = (s: string): string => createHash("sha256").update(s).digest("hex");
+const mac = (secret: string, msg: string): Buffer => createHmac("sha256", secret).update(msg).digest();
+const safeEq = (a: string, b: string): boolean => {
+  const x = Buffer.from(a);
+  const y = Buffer.from(b);
+  return x.length === y.length && timingSafeEqual(x, y);
+};
+const intOf = (v: unknown): number | null => {
+  const n = typeof v === "bigint" ? Number(v) : v;
+  return typeof n === "number" && Number.isInteger(n) ? n : null;
+};
+const YMD_RE = /^\d{4}-\d{2}-\d{2}$/;
+const REF_RE = /^[A-Za-z0-9_-]{22}$/;
+const ymdTh = (d: Date): string => new Date(d.getTime() + 7 * 3_600_000).toISOString().slice(0, 10);
+const isYmd = (s: unknown): s is string => typeof s === "string" && YMD_RE.test(s) && !Number.isNaN(Date.parse(`${s}T00:00:00Z`)) && new Date(`${s}T00:00:00Z`).toISOString().slice(0, 10) === s;
+const addDays = (ymd: string, n: number): string => new Date(Date.parse(`${ymd}T00:00:00Z`) + n * DAY_MS).toISOString().slice(0, 10);
+const secretOf = (): string | null => {
+  const s = process.env.SESSION_SECRET;
+  return typeof s === "string" && s.length >= SECRET_MIN ? s : null;
+};
+
+const fail = (code: TicketBuyErrorCode, setCookies: TicketCookie[], extra?: Pick<TicketBuyFail, "fields" | "totalSatang" | "retryAfterSec" | "reason">): TicketBuyFail => ({
+  ok: false,
+  code,
+  setCookies,
+  ...(extra ?? {}),
+});
+/** ร้าน/หน่วยไม่พบ · สวิตช์ปิด · อีเวนต์ไม่รู้จัก ⇒ รูปเดียวกันทุกไบต์ (ไม่ออกคุกกี้) */
+const notFound = (): TicketBuyFail => ({ ok: false, code: "NOT_FOUND", setCookies: [] });
+const limiterDown = (): TicketBuyFail => fail("RATE_LIMITED", [], { reason: "LIMITER_DOWN", retryAfterSec: TICKET_LIMITER_DOWN_RETRY_SEC });
+const noClient = (): TicketBuyFail => fail("RATE_LIMITED", [], { reason: "NO_CLIENT", retryAfterSec: TICKET_LIMITER_DOWN_RETRY_SEC });
+/** ผลพลาดของบริการ ⇒ รหัสลูกค้า (ตาราง core · ไม่ส่ง details/messageTh ต่อ) */
+const fromService = (r: unknown, setCookies: TicketCookie[]): TicketBuyFail => {
+  const m = ticketBuyFailOf(r);
+  return fail(m.code, setCookies, m.fields ? { fields: m.fields } : undefined);
+};
+/** ทุกฟังก์ชันไม่ throw: ข้อผิดพลาดที่ไม่คาด ⇒ BUSY (ไม่ log ข้อมูลผู้ซื้อ) */
+async function safe<T>(name: string, fn: () => Promise<T | TicketBuyFail>): Promise<T | TicketBuyFail> {
+  try {
+    return await fn();
+  } catch (e) {
+    console.error(`[ticket-buy] ${name}`, e instanceof Error ? e.name : "error");
+    return fail("BUSY", []);
+  }
+}
+
+// ═══════════════ ref สาธารณะ (HMAC ผูกร้าน · ≠ id · คงที่ข้ามคำขอ) ═══════════════
+type RefKind = "event" | "session" | "type";
+const refOf = (secret: string, tenantId: string, kind: RefKind, id: string): string => mac(secret, `ticket.public.ref.v1:${tenantId}:${kind}:${id}`).toString("base64url").slice(0, 22);
+
+// ═══════════════ nonce ของฟอร์ม (ผูกร้าน + วัตถุประสงค์ · แบบ trips-book checkNonce · โดเมนของตั๋วเอง) ═══════════════
+type Purpose = "hold" | "confirm";
+const nonceMsg = (rand: string, sec: string, tenantId: string, purpose: Purpose): string => `ticket.public.nonce.v1:${purpose}:${tenantId}:${rand}.${sec}`;
+function issueNonce(secret: string, now: Date, tenantId: string, purpose: Purpose): string {
+  const rand = randomBytes(16).toString("base64url");
+  const sec = String(Math.floor(now.getTime() / 1000));
+  return `${rand}.${sec}.${mac(secret, nonceMsg(rand, sec, tenantId, purpose)).toString("base64url").slice(0, 22)}`;
+}
+function checkNonce(secret: string, v: unknown, now: Date, tenantId: string, purpose: Purpose): { ok: true; nonce: string } | { ok: false; code: "INVALID" | "TOO_FAST" | "STALE_FORM" } {
+  if (typeof v !== "string" || v.length > 80) return { ok: false, code: "INVALID" };
+  const m = /^([A-Za-z0-9_-]{22})\.(\d{1,12})\.([A-Za-z0-9_-]{22})$/.exec(v);
+  if (!m) return { ok: false, code: "INVALID" };
+  const [, rand = "", sec = "", got = ""] = m;
+  if (!safeEq(mac(secret, nonceMsg(rand, sec, tenantId, purpose)).toString("base64url").slice(0, 22), got)) return { ok: false, code: "INVALID" };
+  const age = Math.floor(now.getTime() / 1000) - Number(sec);
+  if (age < TICKET_FORM_MIN_SEC) return { ok: false, code: "TOO_FAST" };
+  if (age > TICKET_FORM_MAX_SEC) return { ok: false, code: "STALE_FORM" };
+  return { ok: true, nonce: v };
+}
+const nonceFail = (code: "INVALID" | "TOO_FAST" | "STALE_FORM", set: TicketCookie[]): TicketBuyFail => (code === "INVALID" ? fail("INVALID", set, { fields: ["nonce"] }) : fail(code, set));
+
+// ═══════════════ คุกกี้ ═══════════════
+const cookie = (name: string, value: string, maxAgeSec: number, path: string): TicketCookie => ({ name, value, maxAgeSec, path, httpOnly: true, sameSite: "lax", secure: true });
+const cookieIn = (cookies: unknown, name: string): string | null => str(cookies, name, 8192);
+
+/** รหัสเครื่อง = `<สุ่ม 128 บิต>.<HMAC 22>` · ไม่มี/ผิดรูป/ลายเซ็นผิด ⇒ ออกใหม่ (เครื่องใหม่ ไม่ใช่เครื่องของเจ้าของค่าเดิม) */
+const DEV_RE = /^([A-Za-z0-9_-]{22})\.([A-Za-z0-9_-]{22})$/;
+const devMac = (secret: string, rand: string): string => mac(secret, `ticket.public.device.v1:${rand}`).toString("base64url").slice(0, 22);
+type Device = { rand: string; clientKey: string; set: TicketCookie[] };
+function deviceOf(secret: string, cookies: unknown, path: string): Device {
+  const v = cookieIn(cookies, TICKET_COOKIES.device);
+  const m = v ? DEV_RE.exec(v) : null;
+  if (m && safeEq(devMac(secret, m[1] ?? ""), m[2] ?? "")) {
+    const rand = m[1] ?? "";
+    return { rand, clientKey: `tkd_${rand}`, set: [] };
+  }
+  const rand = randomBytes(16).toString("base64url");
+  return { rand, clientKey: `tkd_${rand}`, set: [cookie(TICKET_COOKIES.device, `${rand}.${devMac(secret, rand)}`, TICKET_DEVICE_MAX_AGE_SEC, path)] };
+}
+
+/** ซองเข้ารหัส AES-256-GCM (กุญแจแยกโดเมนจาก SESSION_SECRET · AAD = ชื่อคุกกี้ + ร้าน + หน่วย) ⇒ `v1.<iv|tag|ciphertext base64url>` */
+const encKey = (secret: string): Buffer => mac(secret, "ticket.public.cookie.enc.v1");
+function seal(secret: string, aad: string, payload: unknown): string {
+  const iv = randomBytes(12);
+  const c = createCipheriv("aes-256-gcm", encKey(secret), iv);
+  c.setAAD(Buffer.from(aad, "utf8"));
+  const ct = Buffer.concat([c.update(JSON.stringify(payload), "utf8"), c.final()]);
+  return `v1.${Buffer.concat([iv, c.getAuthTag(), ct]).toString("base64url")}`;
+}
+function unseal(secret: string, aad: string, v: string | null): unknown {
+  if (!v || v.length > 6000) return null;
+  const m = /^v1\.([A-Za-z0-9_-]{40,6000})$/.exec(v);
+  if (!m) return null;
+  try {
+    const buf = Buffer.from(m[1] ?? "", "base64url");
+    if (buf.length < 29) return null;
+    const d = createDecipheriv("aes-256-gcm", encKey(secret), buf.subarray(0, 12));
+    d.setAAD(Buffer.from(aad, "utf8"));
+    d.setAuthTag(buf.subarray(12, 28));
+    const pt = Buffer.concat([d.update(buf.subarray(28)), d.final()]).toString("utf8");
+    return JSON.parse(pt) as unknown;
+  } catch {
+    return null;
+  }
+}
+const aadOf = (name: string, o: Opened): string => `${name}|${o.tenantId}|${o.unitId}`;
+
+/** tk_hold: hold ล่าสุดของเครื่องในหน่วย (id ภายในอยู่ในซองเข้ารหัสเท่านั้น) */
+type HoldCk = { h: string; q: string; e: string; s: string; d: string; a: string; x: number; t: number; p: [string, number][]; v: string };
+const ID_RE = /^[A-Za-z0-9_-]{1,128}$/;
+function readHoldCk(secret: string, o: Opened, cookies: unknown, dev: Device): HoldCk | null {
+  const j = unseal(secret, aadOf(TICKET_COOKIES.hold, o), cookieIn(cookies, TICKET_COOKIES.hold));
+  if (!isRec(j)) return null;
+  const { h, q, e, s, d, a, x, t, p, v } = j;
+  if (typeof v !== "string" || !safeEq(v, dev.rand)) return null; // ของเครื่องอื่น ⇒ เท่ากับไม่มี
+  if (typeof h !== "string" || !ID_RE.test(h) || typeof q !== "string" || q.length > 200 || typeof e !== "string" || !ID_RE.test(e) || typeof s !== "string" || !ID_RE.test(s)) return null;
+  if (!isYmd(d) || typeof a !== "string" || Number.isNaN(Date.parse(a)) || !Number.isSafeInteger(x) || !Number.isSafeInteger(t)) return null;
+  if (!Array.isArray(p) || !p.length || p.length > TICKET_MAX_QTY) return null;
+  const lines: [string, number][] = [];
+  for (const l of p) {
+    if (!Array.isArray(l) || typeof l[0] !== "string" || !ID_RE.test(l[0]) || !Number.isSafeInteger(l[1]) || (l[1] as number) < 1) return null;
+    lines.push([l[0], l[1] as number]);
+  }
+  return { h, q, e, s, d, a, x: x as number, t: t as number, p: lines, v };
+}
+/** tk_ord: ออเดอร์ล่าสุดของคำขอ [{code, token ดิบ}] (ไม่มี orderId) */
+function readOrders(secret: string, o: Opened, cookies: unknown): [string, string][] {
+  const j = unseal(secret, aadOf(TICKET_COOKIES.order, o), cookieIn(cookies, TICKET_COOKIES.order));
+  if (!isRec(j) || !Array.isArray(j.o)) return [];
+  const out: [string, string][] = [];
+  for (const x of j.o.slice(0, TICKET_ORDER_KEEP)) if (Array.isArray(x) && typeof x[0] === "string" && typeof x[1] === "string" && x[0].length <= 64 && x[1].length <= 256) out.push([x[0], x[1]]);
+  return out;
+}
+const tokenOf = (orders: [string, string][], code: unknown): string | null => {
+  if (typeof code !== "string" || !code || code.length > 64) return null;
+  const hit = orders.find(([c]) => safeEq(c, code));
+  return hit ? hit[1] : null;
+};
+
+// ═══════════════ ถังกันยิง (คำสั่ง SQL เดียวต่อคำขอ · ปิดเมื่อพัง · คีย์ = ค่าแฮชของ IP) ═══════════════
+type Bucket = { name: string; key: string; limit: number; windowMs: number };
+const retryOf = (ws: unknown, windowMs: number, nowMs: number): number => {
+  const start = ws instanceof Date && Number.isFinite(ws.getTime()) ? ws.getTime() : nowMs;
+  return Math.min(Math.ceil(windowMs / 1000), Math.max(1, Math.ceil((start + windowMs - nowMs) / 1000)));
+};
+/** ถังถัดไปนับเมื่อถังก่อนผ่าน (ไม่นับเกินจริง) · ผ่าน ⇒ null · เกิน ⇒ LIMIT · ล้ม/ไม่คืนเลขนับ ⇒ LIMITER_DOWN */
+async function gate(buckets: readonly Bucket[], now: Date, opts: TicketBuyOpts | undefined): Promise<TicketBuyFail | null> {
+  const nowMs = now.getTime();
+  let sql: Prisma.Sql;
+  try {
+    const ctes = buckets.map((b, i) => rateBucketCte(b.name, b.key, b.windowMs, nowMs, i > 0 ? { after: buckets[i - 1]?.name ?? "", limit: buckets[i - 1]?.limit ?? 0 } : undefined));
+    const cols = buckets.map((b) => Prisma.sql`(SELECT "count" FROM ${Prisma.raw(b.name)}) AS ${Prisma.raw(`"${b.name}c"`)}, (SELECT "windowStart" FROM ${Prisma.raw(b.name)}) AS ${Prisma.raw(`"${b.name}w"`)}`);
+    sql = Prisma.sql`WITH ${Prisma.join(ctes, ", ")} SELECT ${Prisma.join(cols, ", ")}`;
+  } catch {
+    return limiterDown();
+  }
+  let rows: unknown;
+  try {
+    rows = await queryOf(opts)(sql);
+  } catch {
+    return limiterDown();
+  }
+  const row = Array.isArray(rows) && isRec(rows[0]) ? rows[0] : null;
+  if (!row) return limiterDown();
+  for (const b of buckets) {
+    const c = intOf(row[`${b.name}c`]);
+    if (c === null) return limiterDown();
+    if (c < 1) return fail("RATE_LIMITED", [], { reason: "LIMIT", retryAfterSec: retryOf(row[`${buckets[0]?.name}w`], buckets[0]?.windowMs ?? b.windowMs, nowMs) }); // ถังก่อนหน้าเกิน (ไม่ได้นับ)
+    if (c > b.limit) return fail("RATE_LIMITED", [], { reason: "LIMIT", retryAfterSec: retryOf(row[`${b.name}w`], b.windowMs, nowMs) });
+  }
+  return null;
+}
+
+// ═══════════════ ส่วนต้นของทุกฟังก์ชัน: ข้อ 1–3 ═══════════════
+type Kind = "read" | "hold" | "confirm";
+type Opened = { tenantId: string; unitId: string; tenantSlug: string; unitSlug: string; shopName: string; path: string; now: Date };
+async function openShop(i: unknown, opts: TicketBuyOpts | undefined, kind: Kind): Promise<Opened | TicketBuyFail> {
+  // 1. IP (ใช้กับถังเท่านั้น)
+  const rawIp = field(i, "ip");
+  const ip = typeof rawIp === "string" && rawIp.length <= 64 ? rawIp.trim().toLowerCase() : "";
+  if (!ip || isIP(ip) === 0) return noClient();
+  // 2. ถัง (ก่อนรู้ร้าน · อ่านข้ามร้าน · ถือ/ยืนยันผูกร้านจาก slug ที่ขอ)
+  const tSlug = str(i, "tenantSlug", 200) ?? "";
+  const uSlug = str(i, "unitSlug", 200) ?? "";
+  const ipKey = sha256hex(`ticket.ip.v1:${ip}`);
+  const shopKey = sha256hex(`ticket.shop.v1:${tSlug.trim()}`).slice(0, 24);
+  const now = nowOf(opts);
+  const buckets: Bucket[] = [{ name: "rb", key: `ticket:r:${ipKey}`, ...TICKET_READ_LIMIT }];
+  if (kind === "hold") buckets.push({ name: "hb", key: `ticket:h:${shopKey}:${ipKey}`, ...TICKET_HOLD_LIMIT });
+  if (kind === "confirm") buckets.push({ name: "cb", key: `ticket:c:${shopKey}:${ipKey}`, ...TICKET_CONFIRM_LIMIT });
+  const g = await gate(buckets, now, opts);
+  if (g) return g;
+  // 3. ร้าน + หน่วยตั๋ว
+  if (!tSlug.trim() || !uSlug.trim()) return notFound();
+  const r = await resolvePublicUnit(tSlug, uSlug, "TICKET");
+  if (!r) return notFound();
+  return {
+    tenantId: r.tenant.id,
+    unitId: r.unit.id,
+    tenantSlug: r.tenant.slug,
+    unitSlug: r.unit.slug,
+    shopName: r.unit.name || r.tenant.name,
+    path: `/s/${r.tenant.slug}/${r.unit.slug}/ticket`,
+    now,
+  };
+}
+const isFail = (v: unknown): v is TicketBuyFail => isRec(v) && v.ok === false;
+const gOf = (o: Opened) => ({ tenantId: o.tenantId, unitId: o.unitId });
+const ctxOf = (o: Opened, dev: Device) => ({ tenantId: o.tenantId, unitId: o.unitId, channel: "WEB" as const, actor: { kind: "PUBLIC" as const, clientKey: dev.clientKey }, locale: "th" as const });
+
+/** 4. สวิตช์ผ่านบริการ: หน่วยปิด/ไม่ใช่ตั๋ว ⇒ NOT_FOUND · ได้รายการอีเวนต์ที่ขายได้ในช่วง (ชั้น PRODUCT ปิด ⇒ ไม่อยู่ในรายการ) */
+async function saleEvents(o: Opened, from: string, to: string): Promise<PublicEventCard[] | TicketBuyFail> {
+  const r = await publicEventsOf(gOf(o), { from, to });
+  if (!r.ok) return r.code === "NOT_FOUND" ? notFound() : fail(ticketBuyFailOf(r).code, []);
+  return r.events;
+}
+const wideRange = (): { from: string; to: string } => {
+  const today = ymdTh(new Date());
+  return { from: today, to: addDays(today, 366) };
+};
+/** 5. กุญแจ (อ่านทุกคำขอ · ไม่มี ⇒ UNAVAILABLE ไม่ออกคุกกี้ · ไม่มีกุญแจสำรอง) */
+const keyOrFail = (): string | TicketBuyFail => secretOf() ?? fail("UNAVAILABLE", []);
+
+// ═══════════════ loadTicketShop ═══════════════
+/** รายการงานที่ขายออนไลน์ได้ (ค่าเริ่ม วันนี้ไทย .. +90 วัน) */
+export async function loadTicketShop(input: Base & { from?: unknown; to?: unknown }, opts?: TicketBuyOpts): Promise<TicketShopResult> {
+  return safe("loadTicketShop", async () => {
+    const o = await openShop(input, opts, "read");
+    if (isFail(o)) return o;
+    const today = ymdTh(new Date());
+    const fRaw = field(input, "from"), tRaw = field(input, "to");
+    const from = fRaw === undefined || fRaw === null ? today : fRaw;
+    const to = tRaw === undefined || tRaw === null ? (isYmd(from) ? addDays(from, TICKET_SHOP_DAYS) : today) : tRaw;
+    const range = isYmd(from) && isYmd(to) && from <= to && to <= addDays(from, 366) ? { from, to } : null;
+    const events = await saleEvents(o, range?.from ?? today, range?.to ?? addDays(today, TICKET_SHOP_DAYS));
+    if (isFail(events)) return events;
+    const secret = keyOrFail();
+    if (isFail(secret)) return secret;
+    const dev = deviceOf(secret, field(input, "cookies"), o.path);
+    if (!range) return fail("INVALID", dev.set, { fields: [isYmd(from) ? "to" : "from"] });
+    return {
+      ok: true as const,
+      shop: { name: o.shopName },
+      events: events.map((e) => ({
+        ref: refOf(secret, o.tenantId, "event", e.id),
+        name: e.name,
+        nameEn: e.nameEn,
+        venue: e.venue,
+        cover: e.cover,
+        minPriceSatang: e.minPriceSatang,
+        nextStartsAt: e.nextSession.startsAt,
+      })),
+      setCookies: dev.set,
+    };
+  });
+}
+
+// ═══════════════ loadTicketPick ═══════════════
+/** หน้าเลือกรอบ/ประเภท: อีเวนต์จาก ref + รอบ 7 วันจาก `from` (ค่าเริ่ม วันนี้ไทย) + nonce ฟอร์มถือ */
+export async function loadTicketPick(input: Base & { eventRef: unknown; from?: unknown }, opts?: TicketBuyOpts): Promise<TicketPickResult> {
+  return safe("loadTicketPick", async () => {
+    const o = await openShop(input, opts, "read");
+    if (isFail(o)) return o;
+    const w = wideRange();
+    const events = await saleEvents(o, w.from, w.to);
+    if (isFail(events)) return events;
+    const secret = keyOrFail();
+    if (isFail(secret)) return secret;
+    const dev = deviceOf(secret, field(input, "cookies"), o.path);
+    const ref = str(input, "eventRef", 64);
+    const ev = ref && REF_RE.test(ref) ? events.find((e) => safeEq(refOf(secret, o.tenantId, "event", e.id), ref)) : undefined;
+    if (!ev) return fail("NOT_FOUND", dev.set);
+    const fRaw = field(input, "from");
+    const from = fRaw === undefined || fRaw === null ? ymdTh(new Date()) : fRaw;
+    if (!isYmd(from)) return fail("INVALID", dev.set, { fields: ["from"] });
+    const v = await sellView(ctxOf(o, dev), ev.id, from, addDays(from, TICKET_PICK_DAYS - 1));
+    if (!v) return fail("NOT_FOUND", dev.set);
+    const tref = (id: string) => refOf(secret, o.tenantId, "type", id);
+    const known = new Set(v.types.map((t) => t.id));
+    return {
+      ok: true as const,
+      event: { ref: refOf(secret, o.tenantId, "event", v.event.id), name: v.event.name, nameEn: v.event.nameEn, venue: v.event.venue, cover: v.event.cover },
+      types: v.types.map((t) => ({ ref: tref(t.id), name: t.name, nameEn: t.nameEn, description: t.description, priceSatang: t.priceSatang })),
+      sessions: v.sessions.map((s) => ({
+        ref: refOf(secret, o.tenantId, "session", s.slotId),
+        startsAt: s.startsAt,
+        localDate: s.localDate,
+        status: s.status,
+        publicLeft: s.publicLeft,
+        left: Object.fromEntries(Object.entries(s.left).filter(([id]) => known.has(id)).map(([id, n]) => [tref(id), n])),
+      })),
+      nonce: issueNonce(secret, o.now, o.tenantId, "hold"),
+      serverNow: new Date().toISOString(),
+      setCookies: dev.set,
+    };
+  });
+}
+
+// ═══════════════ startTicketHold ═══════════════
+const P_ITEM_RE = /^([A-Za-z0-9_-]{1,64}):(\d{1,4})$/;
+/** ฟอร์มถือ `{e, d, s, p:"typeRef:qty,…", nonce}` ⇒ hold (คีย์ `kh_`+sha256(nonce) · ส่งซ้ำ nonce เดิม ⇒ hold เดิม) + คุกกี้ tk_hold */
+export async function startTicketHold(input: Base & { form: unknown }, opts?: TicketBuyOpts): Promise<TicketHoldResult> {
+  return safe("startTicketHold", async () => {
+    const o = await openShop(input, opts, "hold");
+    if (isFail(o)) return o;
+    const w = wideRange();
+    const events = await saleEvents(o, w.from, w.to);
+    if (isFail(events)) return events;
+    const secret = keyOrFail();
+    if (isFail(secret)) return secret;
+    const dev = deviceOf(secret, field(input, "cookies"), o.path);
+    const set = [...dev.set];
+    const form = field(input, "form");
+    const n = checkNonce(secret, field(form, "nonce"), o.now, o.tenantId, "hold");
+    if (!n.ok) return nonceFail(n.code, set);
+    const e = str(form, "e", 64);
+    const ev = e && REF_RE.test(e) ? events.find((x) => safeEq(refOf(secret, o.tenantId, "event", x.id), e)) : undefined;
+    if (!ev) return fail("NOT_FOUND", set);
+    const d = str(form, "d", 10);
+    if (!isYmd(d)) return fail("INVALID", set, { fields: ["d"] });
+    // p: "typeRef:qty,…" (ไม่ซ้ำ · qty ≥ 1)
+    const pRaw = str(form, "p", 2000);
+    const items = pRaw ? pRaw.split(",") : [];
+    const parsed: [string, number][] = [];
+    for (const it of items) {
+      const m = P_ITEM_RE.exec(it.trim());
+      const qty = m ? Number(m[2]) : 0;
+      if (!m || qty < 1 || parsed.some(([r]) => r === m[1])) return fail("INVALID", set, { fields: ["p"] });
+      parsed.push([m[1] ?? "", qty]);
+    }
+    if (!parsed.length || parsed.length > TICKET_MAX_QTY) return fail("INVALID", set, { fields: ["p"] });
+    if (parsed.reduce((a, [, q]) => a + q, 0) > TICKET_MAX_QTY) return fail("TOO_MANY", set);
+    const ctx = ctxOf(o, dev);
+    const v = await sellView(ctx, ev.id, d, d);
+    if (!v) return fail("NOT_FOUND", set);
+    const sRef = str(form, "s", 64);
+    const ses = sRef && REF_RE.test(sRef) ? v.sessions.find((x) => safeEq(refOf(secret, o.tenantId, "session", x.slotId), sRef)) : undefined;
+    if (!ses) return fail("INVALID", set, { fields: ["s"] });
+    const pax: { paxTypeId: string; qty: number }[] = [];
+    for (const [r, qty] of parsed) {
+      const t = REF_RE.test(r) ? v.types.find((x) => safeEq(refOf(secret, o.tenantId, "type", x.id), r)) : undefined;
+      if (!t) return fail("INVALID", set, { fields: ["p"] });
+      pax.push({ paxTypeId: t.id, qty });
+    }
+    const lines = [{ productKind: "TICKET" as const, unitId: o.unitId, productId: ev.id, slotId: ses.slotId, pax }];
+    const q = await ticketSellable.quote(ctx, { lines });
+    if (!q.ok) return fromService(q, set);
+    const h = await ticketSellable.hold(ctx, { quote: { lines }, quoteId: q.value.quoteId, idempotencyKey: `kh_${sha256hex(n.nonce)}` });
+    if (!h.ok) return fromService(h, set);
+    const holdId = h.value.holdIds[0];
+    const exp = Date.parse(h.value.expiresAt);
+    if (typeof holdId !== "string" || !Number.isFinite(exp)) return fail("BUSY", set);
+    const ck: HoldCk = { h: holdId, q: q.value.quoteId, e: ev.id, s: ses.slotId, d: ses.localDate, a: ses.startsAt, x: exp, t: q.value.totals.payable.satang, p: pax.map((x) => [x.paxTypeId, x.qty]), v: dev.rand };
+    const maxAge = Math.max(1, Math.min(TICKET_HOLD_COOKIE_MAX_SEC, Math.floor((exp - o.now.getTime()) / 1000)));
+    set.push(cookie(TICKET_COOKIES.hold, seal(secret, aadOf(TICKET_COOKIES.hold, o), ck), maxAge, o.path));
+    return { ok: true as const, expiresAt: new Date(exp).toISOString(), setCookies: set };
+  });
+}
+
+// ═══════════════ loadTicketCheckout ═══════════════
+/** หน้ายืนยัน: อ่าน tk_hold ของเครื่องนี้ ⇒ สรุปยอด (จากบริการ) + nonce ฟอร์มยืนยัน · ไม่มี/เสีย/ของเครื่องอื่น/หมดเวลา ⇒ HOLD_EXPIRED รูปเดียว */
+export async function loadTicketCheckout(input: Base, opts?: TicketBuyOpts): Promise<TicketCheckoutResult> {
+  return safe("loadTicketCheckout", async () => {
+    const o = await openShop(input, opts, "read");
+    if (isFail(o)) return o;
+    const w = wideRange();
+    const events = await saleEvents(o, w.from, w.to);
+    if (isFail(events)) return events;
+    const secret = keyOrFail();
+    if (isFail(secret)) return secret;
+    const cookies = field(input, "cookies");
+    const dev = deviceOf(secret, cookies, o.path);
+    const hk = readHoldCk(secret, o, cookies, dev);
+    if (!hk || hk.x <= o.now.getTime()) return fail("HOLD_EXPIRED", dev.set);
+    const ev = events.find((x) => x.id === hk.e);
+    if (!ev) return fail("NOT_FOUND", dev.set);
+    const lines = [{ productKind: "TICKET" as const, unitId: o.unitId, productId: hk.e, slotId: hk.s, pax: hk.p.map(([paxTypeId, qty]) => ({ paxTypeId, qty })) }];
+    const q = await ticketSellable.quote(ctxOf(o, dev), { lines });
+    if (!q.ok) return fromService(q, dev.set);
+    const total = q.value.totals.payable.satang;
+    if (q.value.quoteId !== hk.q) return fail("PRICE_CHANGED", dev.set, { totalSatang: total });
+    return {
+      ok: true as const,
+      vm: {
+        eventName: ev.name,
+        session: { startsAt: hk.a, localDate: hk.d },
+        lines: q.value.lines.flatMap((l) => l.items.map((it) => ({ typeName: it.label, qty: it.qty, unitSatang: it.unit.satang }))),
+        totalSatang: total,
+        expiresAt: new Date(hk.x).toISOString(),
+      },
+      nonce: issueNonce(secret, o.now, o.tenantId, "confirm"),
+      serverNow: new Date().toISOString(),
+      setCookies: dev.set,
+    };
+  });
+}
+
+// ═══════════════ confirmTicketHold ═══════════════
+/**
+ * ฟอร์มยืนยัน `{name?, phone, nonce, seen}` ⇒ ออเดอร์ค้างจ่าย `{code}` + tk_ord (token ดิบในซองเข้ารหัส)
+ * seen ≠ ยอดของ hold ⇒ PRICE_CHANGED (ไม่เรียกบริการ) · ยืนยันซ้ำ/ดับเบิลคลิก ⇒ บริการคืนออเดอร์เดิม token ว่าง ⇒ **ไม่ส่ง tk_ord** (ไม่ทับของคำขอแรก)
+ */
+export async function confirmTicketHold(input: Base & { form: unknown }, opts?: TicketBuyOpts): Promise<TicketConfirmResult> {
+  return safe("confirmTicketHold", async () => {
+    const o = await openShop(input, opts, "confirm");
+    if (isFail(o)) return o;
+    const today = ymdTh(new Date());
+    const sw = await saleEvents(o, today, today); // สวิตช์หน่วย (ชั้น PRODUCT ตรวจที่บริการ FORBIDDEN ⇒ NOT_FOUND)
+    if (isFail(sw)) return sw;
+    const secret = keyOrFail();
+    if (isFail(secret)) return secret;
+    const cookies = field(input, "cookies");
+    const dev = deviceOf(secret, cookies, o.path);
+    const set = [...dev.set];
+    const form = field(input, "form");
+    const n = checkNonce(secret, field(form, "nonce"), o.now, o.tenantId, "confirm");
+    if (!n.ok) return nonceFail(n.code, set);
+    const hk = readHoldCk(secret, o, cookies, dev);
+    if (!hk) return fail("HOLD_EXPIRED", set);
+    const seen = str(form, "seen", 16);
+    if (!seen || !/^\d{1,12}$/.test(seen) || Number(seen) !== hk.t) return fail("PRICE_CHANGED", set, { totalSatang: hk.t });
+    const nameRaw = field(form, "name");
+    if (nameRaw !== undefined && nameRaw !== null && (typeof nameRaw !== "string" || nameRaw.length > 100)) return fail("INVALID", set, { fields: ["name"] });
+    const phone = str(form, "phone", 40);
+    if (phone === null) return fail("INVALID", set, { fields: ["phone"] });
+    const r = await ticketSellable.confirm(ctxOf(o, dev), {
+      holdIds: [hk.h],
+      idempotencyKey: `kc_${sha256hex(n.nonce)}`,
+      quoteId: hk.q,
+      booker: { name: typeof nameRaw === "string" ? nameRaw.trim() : "", phone },
+      pay: { method: "PAY_NOW" },
+    });
+    if (!r.ok) return fromService(r, set);
+    const ref = r.value[0];
+    if (!ref || typeof ref.code !== "string" || !ref.code) return fail("BUSY", set);
+    if (typeof ref.publicToken === "string" && ref.publicToken) {
+      const keep = [[ref.code, ref.publicToken] as [string, string], ...readOrders(secret, o, cookies).filter(([c]) => c !== ref.code)].slice(0, TICKET_ORDER_KEEP);
+      set.push(cookie(TICKET_COOKIES.order, seal(secret, aadOf(TICKET_COOKIES.order, o), { o: keep }), TICKET_ORDER_MAX_AGE_SEC, o.path));
+    }
+    return { ok: true as const, code: ref.code, setCookies: set };
+  });
+}
+
+// ═══════════════ หลังขาย (ไม่ตรวจสวิตช์ · ลูกค้าที่มีออเดอร์/hold แล้วยังใช้ได้) ═══════════════
+type After = { o: Opened; secret: string; dev: Device; cookies: unknown };
+async function openAfter(input: unknown, opts: TicketBuyOpts | undefined): Promise<After | TicketBuyFail> {
+  const o = await openShop(input, opts, "read");
+  if (isFail(o)) return o;
+  const secret = keyOrFail();
+  if (isFail(secret)) return secret;
+  const cookies = field(input, "cookies");
+  return { o, secret, dev: deviceOf(secret, cookies, o.path), cookies };
+}
+/** token ของ `code` จาก tk_ord ของคำขอ (ไม่มี ⇒ null = เท่ากับออเดอร์ไม่มีจริง) */
+const tokenFor = (a: After, input: unknown): string | null => tokenOf(readOrders(a.secret, a.o, a.cookies), field(input, "code"));
+
+/** สถานะออเดอร์ (PublicOrderView ของ a1 ทุกคีย์) · code ที่ไม่อยู่ใน tk_ord ⇒ NOT_FOUND */
+export async function loadTicketOrder(input: Base & { code: unknown }, opts?: TicketBuyOpts): Promise<TicketOrderResult> {
+  return safe("loadTicketOrder", async () => {
+    const a = await openAfter(input, opts);
+    if (isFail(a)) return a;
+    const token = tokenFor(a, input);
+    if (!token) return fail("NOT_FOUND", a.dev.set);
+    const r = await publicOrderOf(gOf(a.o), token);
+    if (!r.ok) return fromService(r, a.dev.set);
+    return { ok: true as const, order: r.order, setCookies: a.dev.set };
+  });
+}
+
+/** QR พร้อมเพย์ยอดล็อก + ผู้รับ + เวลาจ่ายก่อน (payBy) */
+export async function loadTicketPay(input: Base & { code: unknown }, opts?: TicketBuyOpts): Promise<TicketPayResult> {
+  return safe("loadTicketPay", async () => {
+    const a = await openAfter(input, opts);
+    if (isFail(a)) return a;
+    const token = tokenFor(a, input);
+    if (!token) return fail("NOT_FOUND", a.dev.set);
+    const r = await ticketPaymentIntent(gOf(a.o), token);
+    if (!r.ok) return fromService(r, a.dev.set);
+    return { ok: true as const, amountSatang: r.amountSatang, qrSvgDataUrl: r.svgDataUrl, receiverName: r.displayName, payBy: r.payBy, serverNow: r.serverNow, setCookies: a.dev.set };
+  });
+}
+
+/** ปล่อยที่ที่ถือ (hold จาก tk_hold ของเครื่องนี้เท่านั้น) ⇒ ลบ tk_hold · ไม่มี/ของเครื่องอื่น ⇒ HOLD_EXPIRED */
+export async function releaseTicketHold(input: Base, opts?: TicketBuyOpts): Promise<TicketDoneResult> {
+  return safe("releaseTicketHold", async () => {
+    const a = await openAfter(input, opts);
+    if (isFail(a)) return a;
+    const hk = readHoldCk(a.secret, a.o, a.cookies, a.dev);
+    if (!hk) return fail("HOLD_EXPIRED", a.dev.set);
+    const r = await releasePublicHold(gOf(a.o), { holdId: hk.h, clientKey: a.dev.clientKey });
+    if (!r.ok) return fromService(r, a.dev.set);
+    return { ok: true as const, setCookies: [...a.dev.set, cookie(TICKET_COOKIES.hold, "", 0, a.o.path)] };
+  });
+}
+
+/** ยกเลิกออเดอร์ค้างจ่ายของตัวเอง (code ที่มี token ใน tk_ord) */
+export async function cancelTicketOrder(input: Base & { code: unknown }, opts?: TicketBuyOpts): Promise<TicketDoneResult> {
+  return safe("cancelTicketOrder", async () => {
+    const a = await openAfter(input, opts);
+    if (isFail(a)) return a;
+    const token = tokenFor(a, input);
+    if (!token) return fail("NOT_FOUND", a.dev.set);
+    const r = await cancelPublicOrder(gOf(a.o), { token });
+    if (!r.ok) return fromService(r, a.dev.set);
+    return { ok: true as const, setCookies: a.dev.set };
+  });
+}
