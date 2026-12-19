@@ -13,6 +13,7 @@ import { tv2Only } from "./qc-hr-tenant-v2-set.mjs"; // ORACLE-EDIT (HR TENANT-V
 import { execFileSync } from "node:child_process"; // ORACLE-EDIT (builder H3.9 merge round) ◂
 import { createHash } from "node:crypto";
 import { join } from "node:path";
+import { retiredAt, retiredLine } from "./qc-hr-retired.mjs"; // ORACLE-EDIT (TAXOPT · COMMON §H.1) 19 Dec ▸ register of retired scope judges ◂
 import { vis5eFrozen as v5eFrozen } from "./qc-hr-vis-5e-lib.mjs"; // ORACLE-EDIT (HR VIS-5e · takeover round 20 Nov) ▸ shared helper for "unchanged since base" checks ◂
 import {
   type Any, type Base, type Sev, ROOT, rd, short, errText, textOf, srt, failedKeys, stripComments, canon, sha, keysDeep, jsonOf, loadOpt, modState,
@@ -260,7 +261,8 @@ function runStatic(): void {
     const bankChanged = changedVsBase(BASE, [bankDir]);
     const bankFiles = bankChanged.startsWith("changed: ") ? bankChanged.slice(9).split(",") : [];
     const bankUnmarked = bankFiles.filter((f) => !v5eFrozen("h3.6 S1.6", f, BASE) && !(diffHunks(BASE, f) ?? [{ added: [], removed: [] }]).every((h) => h.added.some((l) => /HR H3\.6/.test(l)) || laterMarked(h, /HR H\d+\.\d+/) || (f === `${H}bank-files/actions.ts` && laterMarked(h, /HR PRIV-3/)) || (f === `${H}bank-files/ui.tsx` && laterMarked(h, /HR VIS-5d.*◂/)) /* ORACLE-EDIT (HR VIS-5d · controller) S1.6: BankSettingsCard hunks of VIS-5d (in base only) ◂ */)); // ORACLE-EDIT (HR PRIV-3 · controller r3) S1.6: explicit — bank-files/actions.ts R11 hunks (systemOf → hrTargetOwned) marked "HR PRIV-3" ◂ // ORACLE-EDIT (HR VIS-5e · takeover round 20 Nov) S1.6 (bank-files) ▸ + a VIS-5e lane-B file NAMED for this check (VIS5E_FROZEN_SRC: payroll-ui.tsx · bank-files/ui.tsx) with every hunk "HR VIS-5e · B … ◂", and the R-B2 oracle edit of qc-hf-hr-privacy.mts (every hunk "ORACLE-EDIT (HR VIS-5e … ◂") — judged by vis5eOk; anything else still fails ◂
-    ck("S1.6", { shaOk, frozen: d === "unchanged", bank: bankChanged === "unchanged" || (bankChanged.startsWith("changed: ") && bankUnmarked.length === 0) }, "unchanged (bank-files: HR H3.6 hunks only)", `${d} · bank ${bankChanged}${bankUnmarked.length ? ` unmarked ${bankUnmarked.join(",")}` : ""}`);
+    { const ret = retiredAt("qc-hr-h3.6", "S1.6"); if (ret) console.log(retiredLine(ret)); } // ORACLE-EDIT (TAXOPT · COMMON §H.1) 19 Dec ◂
+    ck("S1.6", { shaOk, frozen: !!retiredAt("qc-hr-h3.6", "S1.6") || d === "unchanged" /* ORACLE-EDIT (TAXOPT · COMMON §H.1) 19 Dec ▸ S1.6: the H3.6 frozen files/dirs list is RETIRED once H3.6's merge d295e6d09 is an ancestor of HEAD · payroll-rules sha + bank-files marks keep judging ◂ */, bank: bankChanged === "unchanged" || (bankChanged.startsWith("changed: ") && bankUnmarked.length === 0) }, "unchanged (bank-files: HR H3.6 hunks only)", `${d} · bank ${bankChanged}${bankUnmarked.length ? ` unmarked ${bankUnmarked.join(",")}` : ""}`);
   }
   {
     const r = IN_BASE ? { inBase: true } : { schema: markedOk(F.schema), scope: markedOk(F.scope), env: markedOk(F.env), payPage: markedOk(F.payPage), setPage: markedOk(F.setPage), mePay: markedOk(F.mePay) };
