@@ -8,7 +8,7 @@
 // ─────────────────────────────────────────────────────────────
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useState, useTransition } from "react";
+import { useEffect, useState, useTransition } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { createSessionsAction } from "@/lib/modules/ticket/actions";
 import { ErrorNotice } from "./ErrorNotice";
@@ -27,7 +27,13 @@ export default function PeriodsTab({ unitSlug, vm, selected, rangeError }: { uni
   };
   const span = daysBetween(vm.range.from, vm.range.to) + 1;
   const rows = [...vm.sessions].sort((a, b) => (a.startsAt ?? "").localeCompare(b.startsAt ?? ""));
-  const panelSession = selected ? rows.find((s) => s.id === selected) ?? null : null;
+  // M2: แถวล่าสุดที่จำไว้ (ดู SessionsTable) — แผงไม่ถูกถอดกลางการบันทึกที่ย้ายช่วงออกนอกช่วงวันที่ดู
+  const found = selected ? rows.find((s) => s.id === selected) ?? null : null;
+  const [kept, setKept] = useState<SessionRow | null>(null);
+  useEffect(() => {
+    if (found) setKept(found);
+  }, [found]);
+  const panelSession = found ?? (selected && vm.panel && kept?.id === selected ? kept : null);
   const panel = panelSession ? (vm.panel as PanelVM | null) : null;
   const moved = useSearchParams()?.get("moved") ?? null;
   const outside = !!selected && !!vm.panel && !panelSession;

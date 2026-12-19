@@ -632,6 +632,10 @@
     "WRONG_EVENT": {
       "title": "This ticket belongs to another event",
       "hint": "Switch to all events, or direct the customer to the right event"
+    },
+    "AUTH_REQUIRED": {
+      "title": "Your session has expired — sign in again",
+      "hint": "Sign in again, then scan again (this scan was not recorded)"
     }
   },
   "law": {
@@ -661,7 +665,7 @@
   "checkin": {
     "title": "Check-in",
     "descAll": "Check in tickets for any event of this unit",
-    "descEvent": "{name} · {n, number}/{total, number} tickets checked in",
+    "descEvent": "{name} · {n, number}/{total, plural, one {# ticket} other {# tickets}} checked in",
     "onlyEvent": "This event only · tickets of other events will not pass",
     "allEvents": "Check in all events",
     "code": "Ticket code",
@@ -692,14 +696,19 @@
     "wrongEventSub": "This page checks in this event only · use \"Check in all events\" to accept every event",
     "notFound": "✕ No ticket with this code",
     "notFoundSub": "Check the code or scan again",
-    "unknown": "Result unknown — scan again (the system prevents double counting)",
-    "unknownSub": "Multi-entry passes: the next result shows the entry number — if it skips one, the previous scan was recorded",
+    "unknown": "Result unknown — the reply was lost",
     "recent": "Recent scans",
     "recentOk": "passed",
     "recentOkMulti": "passed {n, number}/{max, number}",
     "recentFail": "not passed",
     "recentDup": "duplicate",
-    "recentUnknown": "unknown"
+    "recentUnknown": "unknown",
+    "unknownSingle": "Single-entry ticket: scan again — if it shows \"duplicate\", the previous scan was recorded",
+    "unknownMulti": "Multi-entry pass: check how many entries were used before scanning again (a new scan may count another entry)",
+    "unknownGeneric": "Single-entry ticket: scan again — \"duplicate\" means the previous scan was recorded · multi-entry pass: check the entries used before scanning again",
+    "dupIgnored": "Repeated scan {code} — not counted (the result below is from the previous scan)",
+    "again": "Enter again",
+    "eventMissing": "Event not found — checking in all events"
   },
   "cal": {
     "wd": {

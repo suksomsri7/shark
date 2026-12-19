@@ -3,8 +3,11 @@
 // components/ticket/CheckinForm.tsx — B8 ฟอร์มเช็กอิน (K1.2 b1b · ภาพ 26-ticket-shop-checkin #1–#6 · แทน ticket/checkin/CheckinForm.tsx เดิม)
 //   เรียก checkInAction (= checkInAs) ผ่าน callSafe เท่านั้น · ผลรูปขยาย D10: entries/maxEntries/validTo (ผ่าน) · validFrom/validTo/entries/ครั้งแรก (ไม่ผ่าน)
 //   🔴 สแกนติดกันได้ (เครื่องสแกนพิมพ์รหัส + Enter): ไม่ปิดช่องระหว่างรอ · ล้างช่อง + โฟกัสกลับทันทีและหลังทุกผล
-//      ดับเบิลสแกน = บริการกันนับซ้ำ (UPDATE อะตอม) ⇒ ใบที่สองได้ ALREADY ⇒ จอแสดง "ซ้ำ" + เวลาเข้าครั้งแรก (ไม่ใช่ข้อผิด) · รายการสแกนล่าสุดเห็นทั้งสองผล
-//      คำตอบหาย ⇒ "ไม่ทราบผล — สแกนใหม่ได้" · กล่องผลแสดงผลของการสแกนล่าสุดเสมอ (คำตอบที่มาช้ากว่าไม่ทับ)
+//      🔴 กันส่งซ้อนที่จอ (ผลตรวจโค้ด M1 · บริการไม่มีคีย์กันซ้ำต่อการสแกน ⇒ บัตรหลายครั้งจะถูกหักสองครั้ง):
+//         รหัสเดียวกันยังรอคำตอบ ⇒ ไม่ส่ง · รหัสเดียวกันเพิ่ง "ผ่าน" ภายใน 3 วิ ⇒ ไม่ส่ง และกล่องผลยังเป็นผลผ่านเดิม (แถบ "สแกนซ้ำ — ไม่นับ")
+//         บัตรหลายครั้งที่ตั้งใจเข้าอีกครั้งในช่วงนั้น ⇒ ปุ่มยืนยัน "เข้าอีกครั้ง" · หลัง 3 วิ สแกนซ้ำ ⇒ บริการตอบ ALREADY ⇒ "ซ้ำ" + เวลาเข้าครั้งแรก
+//      คำตอบหาย ⇒ "ไม่ทราบผล" + คำแนะนำตามชนิดบัตรที่จอรู้ (เข้าครั้งเดียว / หลายครั้ง / ไม่รู้ = ข้อความกลาง) · ไม่อ้างว่ากันนับซ้ำ
+//      เซสชันหมด ⇒ AUTH_REQUIRED (ข้อความให้ล็อกอินใหม่) · กล่องผลแสดงผลของการสแกนล่าสุดเสมอ (คำตอบที่มาช้ากว่าไม่ทับ)
 //   ไม่มี Intl วันที่ (ชื่อวัน/เดือนจาก ticket.json) · ข้อความทั้งหมดจาก ticket.json
 // ─────────────────────────────────────────────────────────────
 import { useRouter } from "next/navigation";
@@ -14,10 +17,13 @@ import { checkInAction } from "@/lib/modules/ticket/actions";
 import type { CheckInAsResult } from "@/lib/modules/ticket/service";
 import { ErrorNotice } from "./ErrorNotice";
 import { callSafe, dateTimeLabel, dayLabel, isFail, lastDayOf, ymdOf, type Fail, useCal } from "./fmt";
-import { BTN_PRIMARY, INPUT } from "./ui";
+import { BTN_GHOST, BTN_PRIMARY, INPUT } from "./ui";
 
 type Res = CheckInAsResult | Fail;
-type Scan = { seq: number; code: string; r: Res };
+type Scan = { seq: number; code: string; r: Res; knownMax?: number };
+/** สแกนซ้ำที่จอไม่ส่ง (M1): pending = รหัสนี้ยังรอคำตอบ · recent = เพิ่งผ่านภายใน DUP_MS */
+type Dup = { n: number; code: string; kind: "pending" | "recent"; canAgain: boolean };
+const DUP_MS = 3_000;
 type Adm = { validFrom?: string | null; validTo?: string | null; entries?: number; maxEntries?: number; firstCheckedInAt?: string | null };
 const SCAN_CODES = new Set(["ALREADY", "NOT_YET", "EXPIRED", "VOID", "UNPAID", "WRONG_EVENT", "NOT_FOUND", "UNKNOWN_RESULT"]);
 
@@ -30,27 +36,46 @@ export default function CheckinForm({ unitSlug, eventId }: { unitSlug: string; e
   const [last, setLast] = useState<Scan | null>(null);
   const [recent, setRecent] = useState<Scan[]>([]);
   const [inflight, setInflight] = useState(0);
+  const [dup, setDup] = useState<Dup | null>(null);
+  const pendingCodes = useRef(new Set<string>()); // รหัสที่ยังรอคำตอบ
+  const lastOk = useRef(new Map<string, { at: number; entries: number; max: number }>()); // ผ่านล่าสุดต่อรหัส
+  const knownMax = useRef(new Map<string, number>()); // ชนิดบัตรที่จอรู้แล้ว (maxEntries) ต่อรหัส
   const focus = () => inputRef.current?.focus();
   useEffect(() => {
     focus(); // หลังทุกผล (เครื่องสแกนพิมพ์ใบถัดไปได้ทันที)
-  }, [last]);
+  }, [last, dup]);
 
-  const submit = (e: React.FormEvent) => {
-    e.preventDefault();
-    const el = inputRef.current;
-    const code = (el?.value ?? "").trim();
-    if (!el || !code) return focus();
-    el.value = "";
-    focus();
+  const send = (code: string) => {
+    setDup(null);
+    pendingCodes.current.add(code);
     const seq = ++seqRef.current;
     setInflight((n) => n + 1);
     void callSafe(() => checkInAction(unitSlug, { code, ...(eventId ? { eventId } : {}) })).then((r) => {
-      const scan: Scan = { seq, code: code.toUpperCase(), r: r as Res };
+      pendingCodes.current.delete(code);
+      const res = r as Res;
+      const adm = (res as { admission?: { maxEntries?: number; entries?: number } }).admission;
+      if (adm && typeof adm.maxEntries === "number") knownMax.current.set(code, adm.maxEntries);
+      if (res.ok && adm) lastOk.current.set(code, { at: Date.now(), entries: adm.entries ?? 1, max: adm.maxEntries ?? 1 });
+      const scan: Scan = { seq, code, r: res, knownMax: knownMax.current.get(code) };
       setInflight((n) => Math.max(0, n - 1));
       setRecent((xs) => [scan, ...xs].sort((a, b) => b.seq - a.seq).slice(0, 6));
       setLast((cur) => (!cur || seq >= cur.seq ? scan : cur)); // ผลของการสแกนล่าสุดชนะ
       if (!isFail(r) && r.ok) startRefresh(() => router.refresh()); // ยอด "เช็กอินแล้ว" ในหัวหน้า (ไม่บล็อกการสแกน)
     });
+  };
+
+  const submit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const el = inputRef.current;
+    const code = (el?.value ?? "").trim().toUpperCase();
+    if (!el || !code) return focus();
+    el.value = "";
+    focus();
+    // M1: สแกนซ้อน/ซ้ำเร็ว ๆ ไม่ส่งไปบริการ — กล่องผลคงผลเดิม
+    if (pendingCodes.current.has(code)) return setDup((d) => ({ n: (d?.n ?? 0) + 1, code, kind: "pending", canAgain: false }));
+    const ok = lastOk.current.get(code);
+    if (ok && Date.now() - ok.at < DUP_MS) return setDup((d) => ({ n: (d?.n ?? 0) + 1, code, kind: "recent", canAgain: ok.max > 1 && ok.entries < ok.max }));
+    send(code);
   };
 
   return (
@@ -72,6 +97,16 @@ export default function CheckinForm({ unitSlug, eventId }: { unitSlug: string; e
           {inflight > 0 ? "…" : t("checkin.submit")}
         </button>
       </form>
+      {dup && (
+        <div data-testid="ticket-checkin-dup" data-code={dup.code} data-kind={dup.kind} data-n={dup.n} className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[color:var(--color-surface-2)] px-4 py-2.5 text-sm">
+          <span className="min-w-0 [overflow-wrap:anywhere]">{t("checkin.dupIgnored", { code: dup.code })}</span>
+          {dup.canAgain && (
+            <button type="button" data-testid="ticket-checkin-again" className={`${BTN_GHOST} min-h-9 px-3 text-sm`} onClick={() => send(dup.code)}>
+              {t("checkin.again")}
+            </button>
+          )}
+        </div>
+      )}
       {last && (
         <div data-testid="ticket-checkin-last" data-seq={last.seq} data-code={codeOf(last.r)}>
           <Result scan={last} />
@@ -175,8 +210,8 @@ function Result({ scan }: { scan: Scan }) {
     );
   }
   const f = r as Fail & { admission?: Adm };
-  const a: Adm = f.admission ?? {};
   const code = String(f.code ?? "UNKNOWN_RESULT");
+  const a: Adm = code === "WRONG_EVENT" ? {} : (f.admission ?? {}); // m2: ไม่ใส่ข้อมูลตั๋วงานอื่นลง DOM
   if (!SCAN_CODES.has(code)) return <ErrorNotice error={f} testId="ticket-checkin-result" />;
   const max = a.maxEntries ?? 1;
   switch (code) {
@@ -204,6 +239,7 @@ function Result({ scan }: { scan: Scan }) {
     case "NOT_FOUND":
       return box(false, code, a, <>{title(t("checkin.notFound"), false)}{sub(t("checkin.notFoundSub"))}</>);
     default:
-      return box(false, "UNKNOWN_RESULT", a, <>{title(t("checkin.unknown"), false)}{sub(t("checkin.unknownSub"))}</>);
+      // ชนิดบัตรที่จอรู้จากผลก่อนหน้าของรหัสนี้ · ไม่รู้ ⇒ ข้อความกลางที่จริงทั้งสองกรณี
+      return box(false, "UNKNOWN_RESULT", a, <>{title(t("checkin.unknown"), false)}{sub(scan.knownMax === undefined ? t("checkin.unknownGeneric") : scan.knownMax > 1 ? t("checkin.unknownMulti") : t("checkin.unknownSingle"), true)}</>);
   }
 }

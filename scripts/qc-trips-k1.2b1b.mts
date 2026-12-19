@@ -15,7 +15,7 @@
 // B4#3: ticket-type-row [data-valid-days data-max-entries] · ticket-type-valid · ticket-type-{validdays,maxentries,example,example-row [data-from data-to],law}
 // B5#4–5: ticket-sell-valid · ticket-sell-valid-line [data-from data-to data-n] · ticket-sell-od-off
 // B8: ticket-checkin-page [data-event] · ticket-checkin-desc [data-checked data-total] · ticket-checkin-scope · ticket-checkin-noperm · ticket-checkin(-form [data-inflight]|-code|-submit)
-//     ticket-checkin-last [data-seq data-code] · ticket-checkin-result [data-code data-ticket data-entries data-max data-first] · ticket-checkin-entries · ticket-checkin-recent(-row [data-code data-ticket])
+//     ticket-checkin-dup [data-code data-kind data-n] · ticket-checkin-again · ticket-checkin-event-missing · ticket-checkin-last [data-seq data-code] · ticket-checkin-result [data-code data-ticket data-entries data-max data-first] · ticket-checkin-entries · ticket-checkin-recent(-row [data-code data-ticket])
 import { existsSync, mkdirSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -106,6 +106,7 @@ async function ins(table: string, vals: Rec): Promise<string> {
   return String(v.id ?? "");
 }
 async function cleanup() {
+  await pool.query(`DROP TRIGGER IF EXISTS qc_k12b1b_capfail ON "TicketSession"`).catch(() => undefined); await pool.query(`DROP FUNCTION IF EXISTS qc_k12b1b_capfail()`).catch(() => undefined);
   const stale = (await q<{ id: string }>(`SELECT id FROM "Tenant" WHERE slug LIKE $1`, [`${SLUG}%`])).map((r) => r.id);
   const tids = [...new Set([...tenantIds, ...stale])];
   if (tids.length) {
@@ -126,11 +127,14 @@ try {
   console.log("\n── N: ไฟล์ข้อความ · โค้ดจอ · action · ขอบเขตไฟล์ ──");
   await st("N-1", "ข้อความ b1b ครบ th + en และ ICU ถูกรูป: checkin.* (ผล 7 แบบ + ไม่ทราบผล) · err.{NOT_YET,EXPIRED,ALREADY,VOID,UNPAID,WRONG_EVENT,SESSION_OVERLAP} · FORBIDDEN.OPEN_DATED_NOT_ENABLED · VALIDATION.{END_REQUIRED,CUTOFF_OUTSIDE_WINDOW} · tabs.settings · tabs.event.periods · law.* · period.* · sell.od* · คีย์ที่โค้ด b1b ใช้ (รวมคีย์ในนิพจน์เงื่อนไข) มีจริง", () => {
     const need = ["tabs.settings", "tabs.event.periods", "law.title", "law.create", "law.types", "list.rowOd", "list.nextWindow", "event.settings", "event.odDesc", "sell.odOffTitle", "sell.odOffText", "sell.validLine", "sell.validNoRefund", "sell.step1Od", "period.add", "period.cutoffEnd", "panel.moved", "panel.outside", "types.validCol", "types.validDays", "types.maxEntries"];
-    for (const k of ["pass", "passEntry", "passLast", "already", "alreadyMulti", "firstAt", "notYet", "validFrom", "window", "expired", "expiredSub", "void", "unpaid", "wrongEvent", "notFound", "unknown", "unknownSub", "noPerm", "recent"]) need.push(`checkin.${k}`);
-    for (const c of ["NOT_YET", "EXPIRED", "ALREADY", "VOID", "UNPAID", "WRONG_EVENT", "SESSION_OVERLAP", "FORBIDDEN.OPEN_DATED_NOT_ENABLED", "VALIDATION.END_REQUIRED", "VALIDATION.CUTOFF_OUTSIDE_WINDOW"]) need.push(`err.${c}.title`, `err.${c}.hint`);
+    for (const k of ["pass", "passEntry", "passLast", "already", "alreadyMulti", "firstAt", "notYet", "validFrom", "window", "expired", "expiredSub", "void", "unpaid", "wrongEvent", "notFound", "unknown", "unknownSingle", "unknownMulti", "unknownGeneric", "dupIgnored", "again", "eventMissing", "noPerm", "recent"]) need.push(`checkin.${k}`);
+    for (const c of ["NOT_YET", "EXPIRED", "ALREADY", "VOID", "UNPAID", "WRONG_EVENT", "SESSION_OVERLAP", "FORBIDDEN.OPEN_DATED_NOT_ENABLED", "VALIDATION.END_REQUIRED", "VALIDATION.CUTOFF_OUTSIDE_WINDOW", "AUTH_REQUIRED"]) need.push(`err.${c}.title`, `err.${c}.hint`);
     eq(need.filter((k) => !FTH[k] || !FEN[k]), [], "คีย์ที่ขาด");
     eq(Object.keys(FTH).filter((k) => !(k in FEN)).concat(Object.keys(FEN).filter((k) => !(k in FTH))), [], "คีย์ไม่ตรงกันสองภาษา");
-    ok(/ไม่ทราบผล — สแกนใหม่ได้ \(ระบบกันนับซ้ำ\)/.test(FTH["checkin.unknown"] ?? ""), "ข้อความไม่ทราบผลตามคำสั่ง");
+    // ผลตรวจโค้ด M1 (มติผู้คุม): ข้อความคำตอบหายห้ามอ้างกันนับซ้ำแบบเหมารวม · เข้าครั้งเดียว = ถ้าขึ้น "ซ้ำ" แปลว่าบันทึกแล้ว · หลายครั้ง = ตรวจจำนวนครั้งก่อนสแกนใหม่ · ข้อความกลางมีทั้งสอง
+    ok(!/กันนับซ้ำ/.test(["checkin.unknown", "checkin.unknownSingle", "checkin.unknownMulti", "checkin.unknownGeneric"].map((k) => FTH[k]).join(" ")), "ไม่อ้างกันนับซ้ำ");
+    ok(/ถ้าขึ้น "ซ้ำ" แปลว่าครั้งก่อนบันทึกแล้ว/.test(FTH["checkin.unknownSingle"] ?? "") && /ตรวจจำนวนครั้งที่ใช้ก่อนสแกนใหม่/.test(FTH["checkin.unknownMulti"] ?? "") && /ถ้าขึ้น "ซ้ำ"/.test(FTH["checkin.unknownGeneric"] ?? "") && /ตรวจจำนวนครั้งที่ใช้ก่อนสแกนใหม่/.test(FTH["checkin.unknownGeneric"] ?? ""), "ข้อความคำตอบหายตามชนิดบัตร");
+    ok(/\{total, plural,/.test(FEN["checkin.descEvent"] ?? ""), "plural อังกฤษของยอดรวม (m5)");
     ok(/ซ้ำ/.test(FTH["checkin.already"] ?? "") && /ซ้ำ/.test(FTH["checkin.alreadyMulti"] ?? ""), "ALREADY = ซ้ำ");
     const ct = (createRequire(import.meta.url)("next-intl") as Rec).createTranslator as AnyFn; const errs: string[] = [];
     for (const [lang, F, M] of [["th", FTH, TH_MSG], ["en", FEN, EN_MSG]] as const) {
@@ -149,11 +153,13 @@ try {
   });
   await st("N-2", "เช็กอิน (โค้ด): checkInAction = enter() → checkInAs เท่านั้น (ไม่ write/revalidate · ไม่เรียกแกน checkIn) · ฟอร์มเรียกผ่าน callSafe · ไม่ปิดช่องระหว่างรอ (สแกนติดกันได้) · ผลการสแกนล่าสุดชนะ · โฟกัสกลับหลังทุกผล · หน้าไม่มีฟอร์มเมื่อไม่มี ticket.checkin.scan · ฟอร์มเดิมใต้ app/ ถูกลบ · ไม่มีอักษรไทยในโค้ด", () => {
     const a = stripComments(read(ACTIONS)); const i = a.indexOf("export async function checkInAction"); const body = a.slice(i);
-    ok(i > 0 && /const e = await enter\(unitSlug, input\);\s*return checkInAs\(e\.ctx, e\.input\);/.test(body) && !/write\(|refresh\(|\bcheckIn\(/.test(body), "action → checkInAs");
+    ok(i > 0 && /if \(!\(await getAuth\(\)\)\) return \{ ok: false, code: "AUTH_REQUIRED"/.test(body) && /const e = await enter\(unitSlug, input\);\s*const r = await checkInAs\(e\.ctx, e\.input\);/.test(body) && !/write\(|refresh\(|\bcheckIn\(/.test(body), "action → checkInAs (+ AUTH_REQUIRED m3)");
+    ok(/if \(!r\.ok && r\.code === "WRONG_EVENT"\) return \{ ok: false, code: r\.code, reason: r\.reason \};/.test(body), "WRONG_EVENT ไม่ส่งข้อมูลตั๋ว (m2)");
     const f = stripComments(read("src/components/ticket/CheckinForm.tsx"));
     ok(/callSafe\(\(\) => checkInAction\(unitSlug, \{ code, \.\.\.\(eventId \? \{ eventId \} : \{\}\) \}\)\)/.test(f) && !/await checkInAction\(/.test(f), "callSafe");
     ok(!/disabled=\{/.test(f) && /el\.value = "";\s*focus\(\);/.test(f), "ไม่ปิดช่อง · ล้างช่อง + โฟกัสทันที");
-    ok(/useEffect\(\(\) => \{\s*focus\(\);[^}]*\}, \[last\]\)/.test(f), "โฟกัสหลังทุกผล");
+    ok(/useEffect\(\(\) => \{\s*focus\(\);[^}]*\}, \[last, dup\]\)/.test(f), "โฟกัสหลังทุกผล");
+    ok(/if \(pendingCodes\.current\.has\(code\)\) return setDup/.test(f) && /if \(ok && Date\.now\(\) - ok\.at < DUP_MS\) return setDup/.test(f) && /const DUP_MS = 3_000;/.test(f) && /onClick=\{\(\) => send\(dup\.code\)\}/.test(f), "กันส่งซ้อน/ซ้ำ 3 วิ + ปุ่มเข้าอีกครั้ง (M1)");
     ok(/setLast\(\(cur\) => \(!cur \|\| seq >= cur\.seq \? scan : cur\)\)/.test(f), "ผลล่าสุดชนะ");
     ok(/"UNKNOWN_RESULT"/.test(f) && /checkin\.unknown/.test(f), "ไม่ทราบผล");
     const pg0 = stripComments(read(CHECKIN_PAGE));
@@ -199,8 +205,9 @@ try {
   });
   await st("N-7", "หนี้ b1a (โค้ด): แผงรอบ — แก้เวลาออกนอกช่วงวันที่ดู ⇒ router.replace ไปช่วงวันของรอบใหม่ + moved=<id> (แผงไม่หาย) · ตาราง/ช่วงแสดงแถบ ticket-panel-moved (วันที่ใหม่) · รอบที่เลือกอยู่นอกช่วง ⇒ ticket-panel-outside + ลิงก์ (ไม่หายเงียบ)", () => {
     const pnl = stripComments(read("src/components/ticket/SessionPanel.tsx"));
-    ok(/if \(!isFail\(r\) && st\.where === "time" && movedTo\) navigated = followMove\(movedTo\);/.test(pnl) && /moved: s\.id/.test(pnl) && /router\.replace\(/.test(pnl), "แผงตามรอบ");
-    for (const f of ["src/components/ticket/SessionsTable.tsx", "src/components/ticket/PeriodsTab.tsx"]) { const s = stripComments(read(f)); ok(/const outside = !!selected && !!vm\.panel && !panelSession;/.test(s) && /ticket-panel-outside/.test(s) && /moved === panelSession\.id/.test(s) && /ticket-panel-moved/.test(s), `${f}: แจ้งย้าย/นอกช่วง`); }
+    const loopAt = pnl.indexOf("for (const [i, st] of steps.entries())"), moveAt = pnl.indexOf("followMove(movedTo)");
+    ok(loopAt > 0 && moveAt > loopAt && /const navigated = timeSaved && movedTo \? followMove\(movedTo\) : false;/.test(pnl) && (pnl.match(/followMove\(movedTo\)/g) ?? []).length === 1 && /moved: s\.id/.test(pnl) && /router\.replace\(/.test(pnl), "แผงตามรอบ · เปลี่ยน URL หลังลูปจบเท่านั้น (M2)");
+    for (const f of ["src/components/ticket/SessionsTable.tsx", "src/components/ticket/PeriodsTab.tsx"]) { const s = stripComments(read(f)); ok(/const outside = !!selected && !!vm\.panel && !panelSession;/.test(s) && /const panelSession = found \?\? \(selected && vm\.panel && kept\?\.id === selected \? kept : null\);/.test(s) && /ticket-panel-outside/.test(s) && /moved === panelSession\.id/.test(s) && /ticket-panel-moved/.test(s), `${f}: แจ้งย้าย/นอกช่วง`); }
   });
 
   // ═══════════════ F ฟิกซ์เจอร์ ═══════════════
@@ -233,7 +240,7 @@ try {
     const r1 = await svc("createSessions", ctx, { unitId: uA, eventId: S1, mode: "SLOTS", slots: ["11:00", "12:00", "13:00", "14:00", "15:00", "16:00", "17:00"].map((hm) => ({ startsAt: TH(TOM, hm).toISOString(), endsAt: new Date(TH(TOM, hm).getTime() + 3_600_000).toISOString() })), capacity: 50 });
     if (r1.ok !== true) throw new Error(`createSessions ${fmt(r1)}`);
     const sid = async (eventId: string, at: Date) => String((await q<{ id: string }>(`SELECT id FROM "TicketSession" WHERE "eventId" = $1 AND "startsAt" = $2`, [eventId, at]))[0]?.id ?? "");
-    const s: Record<string, string> = {}; for (const hm of ["10:00", "11:00", "12:00", "17:00"]) s[`T${hm.slice(0, 2)}`] = await sid(S1, TH(TOM, hm));
+    const s: Record<string, string> = {}; for (const hm of ["10:00", "11:00", "12:00", "16:00", "17:00"]) s[`T${hm.slice(0, 2)}`] = await sid(S1, TH(TOM, hm));
     // OD แบบไม่ระบุวัน (สร้างผ่าน createEventAs ขณะสวิตช์เปิด): W1 = [วันนี้−5, วันนี้+30) (เริ่มแล้ว) · W2 = [+40, +70)
     const od = await svc("createEventAs", ctx, { unitId: uA, name: "บัตรผ่านอควาเรียม 3 วัน", venue: "อาคารหลัก", saleMode: "OPEN_DATED", startAt: TH(addD(TODAY, -5), "00:00").toISOString(), endAt: TH(addD(TODAY, 30), "00:00").toISOString(), types: [{ name: "ผู้ใหญ่ 3 วัน", nameEn: "Adult 3-day pass", priceSatang: 79_000, quota: 400, validDays: 3, maxEntries: 3 }, { name: "เด็ก", priceSatang: 45_000, quota: 100 }, { name: "บัตรช่างภาพ", priceSatang: 10_000, quota: 50, maxEntries: 30 }] });
     if (od.ok !== true) throw new Error(`createEventAs OD ${fmt(od)}`);
@@ -247,7 +254,7 @@ try {
     const k: Record<string, string> = {};
     const single = await codesOf(await order(S1, s.T10, S1t[0]!, 3, true)); [k.K1, k.K1b, k.K1c] = single;
     const shotS = await codesOf(await order(S1, s.T12, S1t[0]!, 6, true, "คุณช่างภาพ")); shotS.forEach((c, i) => (k[`KS${i}`] = c));
-    const multi = await codesOf(await order(OD, s.W1, ODt[0]!, 2, true, "Mr. Tanaka")); [k.K3, k.KX] = multi;
+    const multi = await codesOf(await order(OD, s.W1, ODt[0]!, 3, true, "Mr. Tanaka")); [k.K3, k.KX, k.KM] = multi;
     [k.KC] = await codesOf(await order(OD, s.W1, ODt[1]!, 1, true));
     [k.KN] = await codesOf(await order(OD, s.W2, ODt[0]!, 1, true)); // ช่วงอนาคต ⇒ NOT_YET จริง
     [k.KP] = await codesOf(await order(OD, s.W1, ODt[2]!, 1, true, "คุณช่างภาพ")); // maxEntries 30 (ภาพผ่านหลายครั้ง)
@@ -315,6 +322,16 @@ try {
     await p.waitForFunction((s: number) => Number(document.querySelector('[data-testid="ticket-checkin-last"]')?.getAttribute("data-seq") ?? 0) > s, { timeout: 30_000 }, seq0);
     return R((await attrs(p, tid("ticket-checkin-last"), ["code", "seq"]))[0]);
   };
+  /** สแกนที่จอควรไม่ส่ง (M1) — รอแถบ ticket-checkin-dup นับเพิ่ม */
+  const scanDup = async (p: Any, code: string) => {
+    const n0 = Number(await p.evaluate(() => document.querySelector('[data-testid="ticket-checkin-dup"]')?.getAttribute("data-n") ?? 0));
+    await p.focus(tid("ticket-checkin-code")); await p.keyboard.type(code); await p.keyboard.press("Enter");
+    await p.waitForFunction((n: number) => Number(document.querySelector('[data-testid="ticket-checkin-dup"]')?.getAttribute("data-n") ?? 0) > n, { timeout: 10_000 }, n0);
+    return R((await attrs(p, tid("ticket-checkin-dup"), ["code", "kind", "n"]))[0]);
+  };
+  /** นับคำขอ server action (POST + next-action) ที่ออกจากหน้า */
+  const countActions = (p: Any) => { const box = { n: 0 }; p.on("request", (r: Any) => { if (r.method() === "POST" && Object.keys(r.headers()).some((k) => k.toLowerCase() === "next-action")) box.n++; }); return box; };
+  const lastSeq = async (p: Any) => Number(await p.evaluate(() => document.querySelector('[data-testid="ticket-checkin-last"]')?.getAttribute("data-seq") ?? 0));
   const result = async (p: Any) => R((await attrs(p, tid("ticket-checkin-result"), ["code", "ticket", "entries", "max", "first"]))[0]);
   const focused = async (p: Any) => p.evaluate(() => document.activeElement?.getAttribute("data-testid") ?? null);
   const shot1 = async (p: Any, name: string) => { if (SHOTS) { mkdirSync(SHOTS, { recursive: true }); await p.screenshot({ path: join(SHOTS, `${name}-1440.png`), fullPage: true }); } };
@@ -438,7 +455,7 @@ try {
       eq((await scan(p, w.k.K3)).code, "OK", "เช็กอินตั๋วเดิมยังได้"); eq([R(await adm(w.k.K3)).entries, (await result(p)).entries], [1, "1"], "entries 1");
     } finally { await close(p); await setOd(w, true); }
   });
-  await st("B-7", "B8 #1 ผ่าน (เข้าครั้งเดียว) → สแกนซ้ำ ⇒ \"ซ้ำ\" (ALREADY) พร้อมเวลาเข้าครั้งแรก ไม่ใช่ข้อผิด · ฐาน entries 1 · CHECKED_IN · checkedInBy = ผู้สแกน (สิทธิ์สแกนอย่างเดียว) · ช่องรหัสโฟกัสกลับหลังทุกผลและว่าง · หัวหน้าอีเวนต์นับ = VM", async () => {
+  await st("B-7", "B8 #1 ผ่าน (เข้าครั้งเดียว) → สแกนซ้ำทันที (< 3 วิ) ⇒ จอไม่ส่ง กล่องผลยังเป็น \"ผ่าน\" + แถบ \"สแกนซ้ำ — ไม่นับ\" (M1) → สแกนซ้ำหลัง 3 วิ ⇒ \"ซ้ำ\" (ALREADY) พร้อมเวลาเข้าครั้งแรก ไม่ใช่ข้อผิด · ฐาน entries 1 · CHECKED_IN · checkedInBy = ผู้สแกน (สิทธิ์สแกนอย่างเดียว) · ช่องรหัสโฟกัสกลับหลังทุกผลและว่าง · หัวหน้าอีเวนต์นับ = VM", async () => {
     const w = world(); const p = await page(w, { who: "scan" });
     try {
       await go(p, CI(w, w.S1)); await p.waitForSelector(tid("ticket-checkin-code"));
@@ -448,6 +465,10 @@ try {
       eq([await focused(p), await p.$eval(tid("ticket-checkin-code"), (x: Any) => x.value)], ["ticket-checkin-code", ""], "โฟกัสกลับ + ช่องว่าง");
       const a1 = R(await adm(w.k.K1)); eq([a1.entries, a1.status, a1.checkedInBy], [1, "CHECKED_IN", w.U.scan], "ฐานหลังผ่าน");
       await shot1(p, "b8-01-pass");
+      const seq1 = await lastSeq(p); const d1 = await scanDup(p, w.k.K1);
+      eq([d1.code, d1.kind, await lastSeq(p), R((await attrs(p, tid("ticket-checkin-last"), ["code"]))[0]).code, await count(p, tid("ticket-checkin-again")), await focused(p)], [w.k.K1, "recent", seq1, "OK", 0, "ticket-checkin-code"], "สแกนซ้ำทันที ⇒ ไม่ส่ง · ผลผ่านคงอยู่ · ไม่มีปุ่มเข้าอีก (เข้าครั้งเดียว)");
+      await shot1(p, "b8-07-dup-kept-pass");
+      await sleep(3_200);
       eq((await scan(p, w.k.K1)).code, "ALREADY", "ซ้ำ"); const r2 = await result(p); ok(r2.first, "มีเวลาเข้าครั้งแรก");
       const t2 = await txt(p, tid("ticket-checkin-result")); ok(t2.includes("ซ้ำ") && t2.includes("เข้าครั้งแรก"), `ข้อความซ้ำ ${t2}`);
       eq([await count(p, `${tid("ticket-checkin-last")} ${tid("ticket-error")}`), await focused(p)], [0, "ticket-checkin-code"], "ไม่ใช่กล่องข้อผิด + โฟกัส");
@@ -455,15 +476,21 @@ try {
       await shot1(p, "b8-04-already");
     } finally { await close(p); }
   });
-  await st("B-8", "ดับเบิลสแกน (ส่งรหัสเดียวกันสองครั้งติดกันก่อนคำตอบแรกกลับ) ⇒ ฐาน entries 1 · ผล 2 รายการ: ผ่าน 1 + ซ้ำ 1 · ไม่มี \"ไม่ทราบผล\"/ข้อผิด", async () => {
-    const w = world(); const p = await page(w, { who: "scan" });
+  await st("B-8", "M1 ส่งรหัสเดียวกัน 2 ครั้งติดกัน (< 300 ms ก่อนคำตอบแรก) ⇒ บริการถูกเรียก 1 ครั้ง (นับคำขอ server action) · ตั๋วเข้าครั้งเดียว entries 1 ผลผ่านอยู่บนจอ · บัตรหลายครั้ง (KM 3 ครั้ง) ใช้ไป 1 ไม่ใช่ 2 · สแกนซ้ำใน 3 วิ ⇒ ปุ่ม \"เข้าอีกครั้ง\" → ยืนยันแล้วจึงนับ 2/3", async () => {
+    const w = world(); const p = await page(w, { who: "scan" }); const calls = countActions(p);
+    const dbl = (code: string) => p.evaluate((c: string) => { const el = document.querySelector('[data-testid="ticket-checkin-code"]') as HTMLInputElement; const f = el.form as HTMLFormElement; const set = (Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value") as Any).set; const t0 = performance.now(); set.call(el, c); f.requestSubmit(); set.call(el, c); f.requestSubmit(); return performance.now() - t0; }, code) as Promise<number>;
+    const settle = () => p.waitForFunction(() => document.querySelector('[data-testid="ticket-checkin-form"]')?.getAttribute("data-inflight") === "0" && !!document.querySelector('[data-testid="ticket-checkin-last"]'), { timeout: 30_000 });
     try {
-      await go(p, CI(w)); await p.waitForSelector(tid("ticket-checkin-code"));
-      await p.evaluate((code: string) => { const el = document.querySelector('[data-testid="ticket-checkin-code"]') as HTMLInputElement; const f = el.form as HTMLFormElement; const set = (Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value") as Any).set; set.call(el, code); f.requestSubmit(); set.call(el, code); f.requestSubmit(); }, w.k.K1b);
-      await p.waitForFunction(() => document.querySelectorAll('[data-testid="ticket-checkin-recent-row"]').length >= 2 && document.querySelector('[data-testid="ticket-checkin-form"]')?.getAttribute("data-inflight") === "0", { timeout: 30_000 });
-      const rows = (await attrs(p, tid("ticket-checkin-recent-row"), ["code", "ticket"])).map((r) => r.code).sort();
-      eq([rows, R(await adm(w.k.K1b)).entries], [["ALREADY", "OK"], 1], "ผ่าน 1 ซ้ำ 1 · นับครั้งเดียว");
+      await go(p, CI(w)); await p.waitForSelector(tid("ticket-checkin-code")); await sleep(300); calls.n = 0;
+      const ms1 = await dbl(w.k.K1b); await settle(); await sleep(500);
+      eq([ms1 < 300, calls.n, R(await adm(w.k.K1b)).entries, R((await attrs(p, tid("ticket-checkin-last"), ["code"]))[0]).code, R((await attrs(p, tid("ticket-checkin-dup"), ["kind"]))[0]).kind], [true, 1, 1, "OK", "pending"], "ตั๋วเข้าครั้งเดียว: เรียกครั้งเดียว · ผ่านอยู่บนจอ");
       await shot1(p, "b8-07-double-scan");
+      calls.n = 0; const ms2 = await dbl(w.k.KM); await settle(); await sleep(500);
+      eq([ms2 < 300, calls.n, R(await adm(w.k.KM)).entries, (await result(p)).entries], [true, 1, 1, "1"], "บัตรหลายครั้ง: ใช้ไป 1 ไม่ใช่ 2");
+      const d = await scanDup(p, w.k.KM); eq([d.kind, await count(p, tid("ticket-checkin-again")), calls.n, R(await adm(w.k.KM)).entries], ["recent", 1, 1, 1], "สแกนซ้ำใน 3 วิ ⇒ ไม่ส่ง + ปุ่มยืนยัน");
+      await shot1(p, "b8-10-again-confirm");
+      const seq0 = await lastSeq(p); await click(p, tid("ticket-checkin-again")); await p.waitForFunction((s0: number) => Number(document.querySelector('[data-testid="ticket-checkin-last"]')?.getAttribute("data-seq") ?? 0) > s0, { timeout: 30_000 }, seq0);
+      eq([calls.n, R(await adm(w.k.KM)).entries, (await result(p)).entries, await focused(p)], [2, 2, "2", "ticket-checkin-code"], "ยืนยันเข้าอีกครั้ง ⇒ นับ 2/3");
     } finally { await close(p); }
   });
   await st("B-9", "B8 #2–#4 เข้าได้หลายครั้ง (maxEntries 3 · ต่อจาก B-6 = 1/3): ครั้งที่ 2/3 (ใช้ได้ถึง · เหลืออีก 1) · 3/3 ครั้งสุดท้าย · ครั้งที่ 4 ⇒ ซ้ำ \"ใช้ครบ 3 ครั้งแล้ว\" · ฐาน entries 3 CHECKED_IN", async () => {
@@ -471,13 +498,13 @@ try {
     try {
       await go(p, CI(w)); await p.waitForSelector(tid("ticket-checkin-code"));
       eq((await scan(p, w.k.K3)).code, "OK", "2/3"); eq([(await result(p)).entries, (await result(p)).max], ["2", "3"], "2/3"); const t2 = await txt(p, tid("ticket-checkin-result")); ok(t2.includes("เข้าครั้งที่") && t2.includes("ใช้ได้ถึง") && t2.includes("เหลืออีก 1 ครั้ง"), t2);
-      await shot1(p, "b8-02-entry-2of3");
-      eq((await scan(p, w.k.K3)).code, "OK", "3/3"); ok((await txt(p, tid("ticket-checkin-result"))).includes("ครั้งสุดท้าย"), "ครั้งสุดท้าย"); await shot1(p, "b8-03-last-entry");
+      await shot1(p, "b8-02-entry-2of3"); await sleep(3_200); // ผ่านเมื่อสักครู่ ⇒ จอไม่ส่งภายใน 3 วิ (M1)
+      eq((await scan(p, w.k.K3)).code, "OK", "3/3"); ok((await txt(p, tid("ticket-checkin-result"))).includes("ครั้งสุดท้าย"), "ครั้งสุดท้าย"); await shot1(p, "b8-03-last-entry"); await sleep(3_200);
       eq((await scan(p, w.k.K3)).code, "ALREADY", "ครั้งที่ 4"); ok((await txt(p, tid("ticket-checkin-result"))).includes("ใช้ครบ 3 ครั้งแล้ว"), "ใช้ครบ");
       const a = R(await adm(w.k.K3)); eq([a.entries, a.status], [3, "CHECKED_IN"], "ฐาน");
     } finally { await close(p); }
   });
-  await st("B-10", "B8 #5–#6 + ผลไม่ผ่านอื่น: ยังไม่ถึงวันใช้ (ใช้ได้ตั้งแต่ = validFrom) · หมดอายุ (ใช้ได้ถึง = วันก่อน validTo) · ยกเลิกแล้ว (VOID) · ยังไม่จ่าย (UNPAID) · ไม่พบ · งานอื่น (?event=) — ทุกแบบฐาน entries ไม่เปลี่ยน", async () => {
+  await st("B-10", "B8 #5–#6 + ผลไม่ผ่านอื่น: ยังไม่ถึงวันใช้ (ใช้ได้ตั้งแต่ = validFrom) · หมดอายุ (ใช้ได้ถึง = วันก่อน validTo) · ยกเลิกแล้ว (VOID) · ยังไม่จ่าย (UNPAID) · ไม่พบ · งานอื่น (?event= · ไม่มีข้อมูลตั๋วงานอื่นบนจอ m2) · ?event= ผิด ⇒ แถบ \"ไม่พบงานนี้\" (m1) — ทุกแบบฐาน entries ไม่เปลี่ยน", async () => {
     const w = world(); const p = await page(w, { who: "scan" });
     try {
       await go(p, CI(w)); await p.waitForSelector(tid("ticket-checkin-code"));
@@ -486,25 +513,34 @@ try {
       eq((await scan(p, w.k.KX)).code, "EXPIRED", "หมดอายุ"); const tx = await txt(p, tid("ticket-checkin-result")); ok(tx.includes("ตั๋วหมดอายุ") && tx.includes(String(Number(ymdOf(new Date((KX.validTo as Date).getTime() - 1)).slice(8, 10)))), tx); await shot1(p, "b8-06-expired");
       eq((await scan(p, w.k.KV)).code, "VOID", "ยกเลิก"); eq((await scan(p, w.k.KU)).code, "UNPAID", "ยังไม่จ่าย"); eq((await scan(p, "TK-NOPE0000")).code, "NOT_FOUND", "ไม่พบ");
       await go(p, CI(w, w.S1)); await p.waitForSelector(tid("ticket-checkin-scope")); eq((await scan(p, w.k.KC)).code, "WRONG_EVENT", "งานอื่น");
+      const we = await result(p); eq([we.entries, we.max, we.first], ["", "", ""], "WRONG_EVENT ไม่มีข้อมูลตั๋วงานอื่นใน data-* (m2)");
+      await go(p, CI(w, "tke_nope_qc")); await p.waitForSelector(tid("ticket-checkin-event-missing")); eq([await count(p, tid("ticket-checkin-scope")), await p.$eval(tid("ticket-checkin-page"), (x: Any) => x.getAttribute("data-event"))], [0, ""], "?event= ผิด ⇒ แถบแจ้ง + เช็กอินทุกงาน (m1)");
       eq(await Promise.all([w.k.KN, w.k.KX, w.k.KV, w.k.KU, w.k.KC].map(async (c) => R(await adm(c)).entries)), [0, 0, 0, 0, 0], "ฐานไม่เปลี่ยน");
     } finally { await close(p); }
   });
-  await st("B-11", "สิทธิ์: ผู้ขายอย่างเดียว (ไม่มี ticket.checkin.scan) ⇒ หน้าเช็กอินแถบดูอย่างเดียว ไม่มีฟอร์ม · เรียกตัวห่อ checkInAs ตรง (ทางเดียวที่ action ใช้) ⇒ FORBIDDEN ไม่แตะฐาน", async () => {
+  await st("B-11", "สิทธิ์: ผู้ขายอย่างเดียว (ไม่มี ticket.checkin.scan) ⇒ หน้าเช็กอินแถบดูอย่างเดียว ไม่มีฟอร์ม · เรียกตัวห่อ checkInAs ตรง (ทางเดียวที่ action ใช้) ⇒ FORBIDDEN ไม่แตะฐาน · เซสชันหมดระหว่างสแกน ⇒ \"เซสชันหมดอายุ — ล็อกอินใหม่\" (AUTH_REQUIRED · m3) ไม่ใช่ไม่ทราบผล · ฐานไม่เปลี่ยน", async () => {
     const w = world(); const p = await page(w, { who: "sell" });
     try {
       await go(p, CI(w)); await p.waitForSelector(tid("ticket-checkin-noperm")); eq(await count(p, tid("ticket-checkin-form")), 0, "ไม่มีฟอร์ม");
       const r = await svc("checkInAs", ctxOf(w, "sell"), { unitId: w.uA, code: w.k.K1c }); eq([r.ok, r.code], [false, "FORBIDDEN"], "FORBIDDEN"); eq(R(await adm(w.k.K1c)).entries, 0, "ฐานไม่เปลี่ยน");
       await shot1(p, "b8-08-noperm");
     } finally { await close(p); }
+    const p2 = await page(w, { who: "scan" });
+    try {
+      await go(p2, CI(w)); await p2.waitForSelector(tid("ticket-checkin-code"));
+      await pool.query(`DELETE FROM "Session" WHERE "userId" = $1 AND "userAgent" = 'k12b1bqc'`, [w.U.scan]);
+      eq((await scan(p2, w.k.K1c)).code, "AUTH_REQUIRED", "เซสชันหมด");
+      ok((await txt(p2, tid("ticket-checkin-last"))).includes("ล็อกอินใหม่"), "ข้อความล็อกอินใหม่"); eq(R(await adm(w.k.K1c)).entries, 0, "ฐานไม่เปลี่ยน");
+    } finally { await close(p2); }
   });
-  await st("B-12", "คำตอบหาย (ตัดคำตอบหลังเซิร์ฟเวอร์ทำแล้ว · CDP Fetch ขั้น Response) ⇒ \"ไม่ทราบผล — สแกนใหม่ได้\" · ฐานนับแล้ว 1 · สแกนใหม่ ⇒ ซ้ำ (ไม่นับเพิ่ม) · โฟกัสกลับ", async () => {
+  await st("B-12", "คำตอบหาย (ตัดคำตอบหลังเซิร์ฟเวอร์ทำแล้ว · CDP Fetch ขั้น Response) ⇒ \"ไม่ทราบผล\" + ข้อความกลาง (เข้าครั้งเดียว/หลายครั้ง · ไม่อ้างกันนับซ้ำ) · ฐานนับแล้ว 1 · สแกนใหม่ ⇒ ซ้ำ (ไม่นับเพิ่ม) · โฟกัสกลับ", async () => {
     const w = world(); const p = await page(w, { who: "scan" });
     try {
       await go(p, CI(w)); await p.waitForSelector(tid("ticket-checkin-code"));
       const cdp = await p.createCDPSession(); let cut = true;
       await cdp.send("Fetch.enable", { patterns: [{ urlPattern: "*", requestStage: "Response" }] });
       cdp.on("Fetch.requestPaused", (e: Any) => { const h = R(e.request?.headers); const isAction = e.request?.method === "POST" && Object.keys(h).some((k) => k.toLowerCase() === "next-action"); if (cut && isAction) { cut = false; void cdp.send("Fetch.failRequest", { requestId: e.requestId, errorReason: "ConnectionReset" }).catch(() => undefined); } else void cdp.send("Fetch.continueRequest", { requestId: e.requestId }).catch(() => undefined); });
-      eq((await scan(p, w.k.K1c)).code, "UNKNOWN_RESULT", "ไม่ทราบผล"); ok((await txt(p, tid("ticket-checkin-result"))).includes("ไม่ทราบผล — สแกนใหม่ได้"), "ข้อความ");
+      eq((await scan(p, w.k.K1c)).code, "UNKNOWN_RESULT", "ไม่ทราบผล"); const tu = await txt(p, tid("ticket-checkin-result")); ok(tu.includes("ไม่ทราบผล") && tu.includes("ตรวจจำนวนครั้งที่ใช้ก่อนสแกนใหม่") && !tu.includes("กันนับซ้ำ"), `ข้อความกลาง (จอยังไม่รู้ชนิดบัตร) ${tu}`);
       await sleep(500); eq([R(await adm(w.k.K1c)).entries, await focused(p)], [1, "ticket-checkin-code"], "เซิร์ฟเวอร์นับแล้ว + โฟกัส");
       await shot1(p, "b8-09-unknown");
       await cdp.send("Fetch.disable");
@@ -539,6 +575,21 @@ try {
       await shot1(p, "b3-11-moved");
       await go(p, EVU(w, w.S1, `?tab=sessions&from=${TOM}&to=${TOM}&session=${w.s.T17}`)); await p.waitForSelector(tid("ticket-panel-outside")); eq(await count(p, tid("ticket-panel")), 0, "นอกช่วง = แถบแจ้ง");
     } finally { await close(p); }
+  });
+  await st("B-16", "M2: แผง T16 (ไม่มีคนซื้อ) แก้เวลาไป +30 วัน (นอกช่วงที่ดู) + ความจุ 33 ในครั้งเดียว · ขั้นความจุล้ม (ฉีดตัวกระตุ้นบนแถวรอบนี้ — ต่ำกว่าขายแล้วทำไม่ได้เพราะรอบที่มีคนซื้อแก้เวลาไม่ได้) ⇒ แถบ \"บันทึกได้บางส่วน\" (บันทึกแล้ว: เวลารอบ · ยังไม่ได้บันทึก: ความจุ) + แถบย้ายรอบ + ช่องความจุยังเป็น 33 · URL ย้ายไปวันใหม่ · ฐาน: เวลาใหม่ ความจุเดิม", async () => {
+    const w = world(); const id = w.s.T16; const nd = addD(TODAY, 30); const before = R((await q(`SELECT capacity FROM "TicketSession" WHERE id = $1`, [id]))[0]).capacity; const p = await page(w);
+    await pool.query(`CREATE OR REPLACE FUNCTION qc_k12b1b_capfail() RETURNS trigger LANGUAGE plpgsql AS $f$ BEGIN IF NEW.id = '${id.replace(/'/g, "")}' AND NEW.capacity IS DISTINCT FROM OLD.capacity THEN RAISE EXCEPTION 'qc_k12b1b_capfail'; END IF; RETURN NEW; END $f$`);
+    await pool.query(`DROP TRIGGER IF EXISTS qc_k12b1b_capfail ON "TicketSession"`); await pool.query(`CREATE TRIGGER qc_k12b1b_capfail BEFORE UPDATE ON "TicketSession" FOR EACH ROW EXECUTE FUNCTION qc_k12b1b_capfail()`);
+    try {
+      await go(p, EVU(w, w.S1, `?tab=sessions&from=${TOM}&to=${TOM}&session=${id}`)); await p.waitForSelector(tid("ticket-panel-start"));
+      await setVal(p, tid("ticket-panel-start"), `${nd}T16:00`); await setVal(p, tid("ticket-panel-end"), `${nd}T17:00`); await setVal(p, tid("ticket-panel-capacity"), "33"); await click(p, tid("ticket-panel-save"));
+      await p.waitForSelector(tid("ticket-panel-partial"), { timeout: 45_000 }); await p.waitForSelector(tid("ticket-panel-moved"), { timeout: 30_000 }); await waitIdle(p); await sleep(500);
+      const part = await txt(p, tid("ticket-panel-partial")); const saved = await p.$eval(`${tid("ticket-panel-partial")} [data-saved]`, (x: Any) => x.getAttribute("data-saved"));
+      ok(part.includes("บันทึกได้บางส่วน") && (await txt(p, tid("ticket-panel-unsaved"))).includes("ความจุ"), `แถบบางส่วน ${part}`); eq(saved, "เวลารอบ/ปิดขาย", "บันทึกแล้ว = เวลา");
+      const u = new URL(p.url()); eq([u.searchParams.get("from"), u.searchParams.get("moved"), await p.$eval(tid("ticket-panel"), (x: Any) => x.getAttribute("data-session")), await p.$eval(tid("ticket-panel-capacity"), (x: Any) => x.value)], [nd, id, id, "33"], "ย้ายรอบ + แผงเดิม + ค่าในช่องยังอยู่");
+      const row = R((await q(`SELECT "startsAt", capacity FROM "TicketSession" WHERE id = $1`, [id]))[0]); eq([(row.startsAt as Date).toISOString(), row.capacity], [TH(nd, "16:00").toISOString(), before], "ฐาน: เวลาใหม่ ความจุเดิม");
+      await shot1(p, "b3-12-moved-partial");
+    } finally { await close(p); await pool.query(`DROP TRIGGER IF EXISTS qc_k12b1b_capfail ON "TicketSession"`).catch(() => undefined); await pool.query(`DROP FUNCTION IF EXISTS qc_k12b1b_capfail()`).catch(() => undefined); }
   });
   await st("B-15", "ภาพทุกฉาก b1b 360/1024/1440 (ไทย + อังกฤษ) ไม่มีเลื่อนแนวนอน · อังกฤษไม่มีคีย์ดิบ/อักษรไทยนอกข้อมูลร้าน · ไม่มี pageerror ทั้งชุด", async () => {
     const w = world();

@@ -6,7 +6,7 @@
 // ─────────────────────────────────────────────────────────────
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import BatchCreateDialog from "./BatchCreateDialog";
 import SessionPanel from "./SessionPanel";
@@ -30,7 +30,13 @@ export default function SessionsTable({ unitSlug, vm, selected, rangeError, toda
   const presets: Record<Exclude<Preset, "custom">, [string, string]> = { today: [today, today], d7: [today, addDays(today, 6)], d14: [today, addDays(today, 13)], month: [monthStart, monthEnd] };
   const active: Preset = (Object.entries(presets).find(([, [f, to]]) => f === vm.range.from && to === vm.range.to)?.[0] as Preset | undefined) ?? "custom";
   const span = daysBetween(vm.range.from, vm.range.to) + 1;
-  const panelSession = selected ? vm.sessions.find((s) => s.id === selected) ?? null : null;
+  // M2: แถวของรอบที่เลือก — หลังบันทึกเวลาที่ย้ายออกนอกช่วง หน้าถูกเรนเดอร์ใหม่ที่ช่วงเดิมก่อน URL ใหม่มาถึง ⇒ ใช้แถวล่าสุดที่จำไว้ (แผงไม่ถูกถอดกลางการบันทึก)
+  const found = selected ? vm.sessions.find((s) => s.id === selected) ?? null : null;
+  const [kept, setKept] = useState<SessionRow | null>(null);
+  useEffect(() => {
+    if (found) setKept(found);
+  }, [found]);
+  const panelSession = found ?? (selected && vm.panel && kept?.id === selected ? kept : null);
   const panel = panelSession ? (vm.panel as PanelVM | null) : null;
   // K1.2 b1b ▸ หนี้ b1a ข้อ 2: แผงย้ายตามรอบ (SessionPanel เปลี่ยน URL + moved=<id>) · รอบที่เลือกอยู่นอกช่วงวัน (ถูกย้ายจากที่อื่น) ⇒ แจ้ง + ลิงก์ปิดแผง แทนหายเงียบ
   const moved = useSearchParams()?.get("moved") ?? null;

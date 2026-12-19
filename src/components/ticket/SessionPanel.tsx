@@ -66,7 +66,7 @@ export default function SessionPanel({ unitSlug, vm, s, panel }: { unitSlug: str
       if (!dirty) return setSaved(t("panel.nothing"));
       setPartial(null);
       let movedTo: string | null = null;
-      let navigated = false; // เปลี่ยน URL ไปช่วงวันใหม่แล้ว ⇒ ไม่ refresh URL เดิมซ้อน
+      let timeSaved = false; // M2: ย้ายช่วงวันหลังทุกขั้นจบแล้วเท่านั้น
       const steps: { where: Where; label: string; run: () => Promise<unknown> }[] = [];
       if (canS && (timeChanged || cutoffChanged)) {
         const input: Record<string, unknown> = { sessionId: s.id };
@@ -103,15 +103,22 @@ export default function SessionPanel({ unitSlug, vm, s, panel }: { unitSlug: str
           if (Number.isNaN(q)) return setErr({ where: "caps", fail: local("caps") });
           steps.push({ where: "caps", label: t("panel.part.cap", { group: t(`group.${g}`) }), run: () => setChannelQuotaAction(unitSlug, { sessionId: s.id, ticketTypeId: null, channel: g, quota: q }) });
         }
+      let failed: { i: number; where: Where; fail: Fail } | null = null;
       for (const [i, st] of steps.entries()) {
         const r = await callSafe(st.run);
-        if (!isFail(r) && st.where === "time" && movedTo) navigated = followMove(movedTo);
         if (isFail(r)) {
-          // ทำทีละคำสั่ง หยุดที่ตัวแรกที่ล้ม ⇒ บอกชัดว่าส่วนไหนบันทึกแล้ว ส่วนไหนยังไม่ได้บันทึก (ค่าที่ยังไม่บันทึกยังอยู่ในช่อง)
-          setPartial({ saved: steps.slice(0, i).map((x) => x.label), unsaved: steps.slice(i).map((x) => x.label) });
-          if (!navigated) router.refresh();
-          return setErr({ where: st.where, fail: r });
+          failed = { i, where: st.where, fail: r };
+          break;
         }
+        if (st.where === "time") timeSaved = true;
+      }
+      // M2: เปลี่ยน URL (เลื่อนช่วงวันไปที่รอบ) หลังลูปจบเท่านั้น · ระหว่างนั้นตารางยังแสดงแผงด้วยแถวล่าสุดที่จำไว้ (แผงไม่ถูกถอด ⇒ แถบบางส่วน/ค่าในช่องอยู่ครบ)
+      const navigated = timeSaved && movedTo ? followMove(movedTo) : false;
+      if (failed) {
+        // ทำทีละคำสั่ง หยุดที่ตัวแรกที่ล้ม ⇒ บอกชัดว่าส่วนไหนบันทึกแล้ว ส่วนไหนยังไม่ได้บันทึก (ค่าที่ยังไม่บันทึกยังอยู่ในช่อง)
+        setPartial({ saved: steps.slice(0, failed.i).map((x) => x.label), unsaved: steps.slice(failed.i).map((x) => x.label) });
+        if (!navigated) router.refresh();
+        return setErr({ where: failed.where, fail: failed.fail });
       }
       setSaved(t("panel.saved"));
       if (!navigated) router.refresh();

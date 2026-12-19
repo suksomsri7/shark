@@ -7,7 +7,7 @@
 //    ห้ามเรียกคำสั่งแกน (createOrder/markPaid/cancelOrder/checkIn/… แบบไม่มี As)
 // ─────────────────────────────────────────────────────────────
 import { revalidatePath } from "next/cache";
-import { requireUnit } from "@/lib/core/context";
+import { getAuth, requireUnit } from "@/lib/core/context";
 import { assertCan, evaluate, type MembershipCtx } from "@/lib/core/rbac";
 import {
   addTicketTypeAs,
@@ -131,6 +131,11 @@ export async function cancelOrderAction(unitSlug: string, input: unknown) {
  * กันนับซ้ำ = UPDATE อะตอมของบริการ (ดับเบิลสแกน ⇒ ใบที่สองได้ ALREADY)
  */
 export async function checkInAction(unitSlug: string, input: unknown): Promise<CheckInAsResult | { ok: false; code: string; reason?: string; details?: Record<string, unknown> }> {
+  // m3: เซสชันหมด ⇒ บอกให้ล็อกอินใหม่ (ไม่ redirect กลางการสแกน · ไม่ใช่ "ไม่ทราบผล")
+  if (!(await getAuth())) return { ok: false, code: "AUTH_REQUIRED", reason: "AUTH_REQUIRED" };
   const e = await enter(unitSlug, input);
-  return checkInAs(e.ctx, e.input);
+  const r = await checkInAs(e.ctx, e.input);
+  // m2: ตั๋วของงานอื่น ⇒ ไม่ส่งข้อมูลตั๋ว (ช่วงวัน/ครั้งที่ใช้/เวลาเข้า) กลับไปที่จอ
+  if (!r.ok && r.code === "WRONG_EVENT") return { ok: false, code: r.code, reason: r.reason };
+  return r;
 }

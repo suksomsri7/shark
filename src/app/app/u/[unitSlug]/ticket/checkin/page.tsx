@@ -13,7 +13,7 @@ const todayBkk = () => new Date(Date.now() + 7 * 3_600_000).toISOString().slice(
 
 // TRIPS K1.2 b1b ▸ B8 เช็กอิน (ภาพ 26-ticket-shop-checkin #1–#6 · แทนหน้าเดิม) — หน้าบาง: ด่านหน่วยตั๋ว → (?event=) ตัวอ่าน a2v สรุปเช็กอิน → ฟอร์ม
 //   ไม่มีสิทธิ์ ticket.checkin.scan ⇒ ไม่มีฟอร์ม (บริการปฏิเสธ FORBIDDEN อยู่แล้วเมื่อเรียก action ตรง) · ข้อความจาก ticket.json
-//   ?event=<id> ⇒ เช็กอินเฉพาะงานนี้ (บริการตอบ WRONG_EVENT กับตั๋วงานอื่น) · หัวหน้า = เช็กอินแล้ว x/y (D15 · ไม่มี "วันนี้") ◂
+//   ?event=<id> ⇒ เช็กอินเฉพาะงานนี้ (บริการตอบ WRONG_EVENT กับตั๋วงานอื่น) · id ผิด/ไม่ใช่ของหน่วย ⇒ แถบแดง "ไม่พบงานนี้ — กำลังเช็กอินทุกงาน" (m1) · หัวหน้า = เช็กอินแล้ว x/y (D15 · ไม่มี "วันนี้") ◂
 export default async function CheckinPage({ params, searchParams }: { params: Promise<{ unitSlug: string }>; searchParams: SearchP }) {
   const { unitSlug } = await params;
   const sp = await searchParams;
@@ -41,6 +41,14 @@ export default async function CheckinPage({ params, searchParams }: { params: Pr
         </p>
       </div>
       <TicketTabs unitSlug={unitSlug} />
+      {wantEvent && !ev && (
+        <p data-testid="ticket-checkin-event-missing" role="alert" className="rounded-xl border border-[color:var(--color-danger)] px-4 py-3 text-sm font-semibold text-[color:var(--color-danger)]">
+          {t("checkin.eventMissing")} ·{" "}
+          <Link href={`${base}/checkin`} className="text-[color:var(--color-accent)] hover:underline">
+            {t("checkin.allEvents")}
+          </Link>
+        </p>
+      )}
       {ev && (
         <p data-testid="ticket-checkin-scope" className="text-xs text-[color:var(--color-muted)]">
           {t("checkin.onlyEvent")} ·{" "}
