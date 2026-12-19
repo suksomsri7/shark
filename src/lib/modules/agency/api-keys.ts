@@ -18,7 +18,7 @@ import { tenantDb } from "@/lib/core/db";
 import { checkRateLimitDb } from "@/lib/core/rate-limit-db";
 import { resolveSettings } from "@/lib/core/settings";
 import { agencyFail, cleanAgencyText, type AgencyFail } from "./accounts-core";
-import { PORTAL_READ_LIMITS, PORTAL_WRITE_LIMITS, accountOf, availRangeOk, myBookingOf, portalBookingsOf, productMetaOf, quoteOf, requestFirstOf, startTimeOf } from "./agent-portal";
+import { PORTAL_READ_LIMITS, PORTAL_WRITE_LIMITS, accountOf, availRangeOk, myBookingOf, portalBookingsPageOf, productMetaOf, quoteOf, requestFirstOf, startTimeOf } from "./agent-portal";
 import { agentAvailabilityInScope } from "./agent-sell";
 import { agentMediaListOf } from "./media";
 import { PORTAL_FORM_KEY_RE, portalBookingRowOf, threeNumbersOf, type Numbers, type PortalScope } from "./portal-core";
@@ -259,7 +259,7 @@ export async function apiKeyTouchOf(tenantId: string, pass: AgentApiKeyPass): Pr
 // ═══════════════ จุดอ่าน 5 จุด (ฉายผลใหม่ · รายการช่องอนุญาต · ไม่นับถังอ่านพอร์ทัล) ═══════════════
 // 🔴 มติผู้คุม (รอบแก้ r1 ข้อ 1): คำขอ API ไม่นับเข้าถังอ่านพอร์ทัลของสมาชิก/บัญชี — ใช้ถังของ API เอง (ต่อคีย์ + ต่อบัญชี ที่ประตู) ·
 //    ตัวอ่านประกอบจากชั้นในของพอร์ทัล (accountOf requestFirstOf productMetaOf quoteOf startTimeOf myBookingOf — export อย่างเดียว ไม่แก้ตรรกะ)
-//    ⚠️ /bookings (รายการ) ยังเรียก portalBookingsOf (มีถังอ่านพอร์ทัลในตัว) — ตัวอ่านชั้นใน (trips.agentBookingsOf) อ้างได้เฉพาะ agent-portal.ts (fitness F18.5) ⇒ รอคำตัดสิน
+//    /bookings = portalBookingsPageOf (ตัวชั้นในที่แยกจาก portalBookingsOf แบบย้ายโค้ดอย่างเดียว · คำตัดสินผู้คุม ทาง ก)
 // 🔴 cursor ทึบ: AES-256-GCM ผูก (ร้าน · บัญชี · จุดอ่าน) — ถอดไม่ได้/แก้ไบต์/ของบัญชีอื่น ⇒ VALIDATION
 export type AgentApiText = { th: string; en: string };
 export type AgentApiProduct = { id: string; type: string; title: AgentApiText; requestFirst: boolean };
@@ -415,8 +415,7 @@ export async function apiBookingsOf(s: PortalScope, input: unknown) {
     let inner = openCursor(s, "bookings", i.cursor);
     let holdSigs: Set<string> | null = null;
     for (let round = 0; ; round++) {
-      const r = await portalBookingsOf(s, inner === null ? base : { ...base, cursor: inner });
-      if (!r.ok) return r;
+      const r = await portalBookingsPageOf(s, inner === null ? base : { ...base, cursor: inner }, new Date()); // ตัวอ่านชั้นใน (ไม่นับถังอ่านพอร์ทัล · คำตัดสินผู้คุม ทาง ก)
       const lvb = await liveaboardCodesOf(s, r.items.flatMap((x) => (x.code ? [x.code] : [])));
       if (holdSigs === null && r.items.some((x) => x.code === null)) holdSigs = await liveaboardHoldSigsOf(s);
       const sigs = holdSigs ?? new Set<string>();

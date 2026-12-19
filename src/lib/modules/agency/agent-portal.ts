@@ -627,6 +627,11 @@ export async function portalBookingsOf(s: PortalScope, input: unknown, opts?: Po
   return guarded("portalBookings", s.tenantId, async (): Promise<{ ok: true; items: PortalBookingRow[]; nextCursor: string | null; tz: string } | AgencyFail> => {
     const now = nowOf(opts);
     await readGate(s, now);
+    return portalBookingsPageOf(s, input, now);
+  });
+}
+/** TRIPS A2.4b (คำตัดสินผู้คุม ทาง ก) ▸ ตัวอ่านชั้นในของ portalBookingsOf — ย้ายโค้ดอย่างเดียว (ไม่นับถังอ่าน · ผู้เรียกห่อ guarded เอง) · REST เอเจนซี่นับถังของ API เอง ◂ */
+export async function portalBookingsPageOf(s: PortalScope, input: unknown, now: Date): Promise<{ ok: true; items: PortalBookingRow[]; nextCursor: string | null; tz: string }> {
     const i = parseIn(BOOKINGS_IN, input ?? {});
     const t = await trips();
     let from: string | null = i.from ?? null;
@@ -656,7 +661,6 @@ export async function portalBookingsOf(s: PortalScope, input: unknown, opts?: Po
       }),
     );
     return { ok: true as const, items, nextCursor, tz: r.tz };
-  });
 }
 
 // ── รายละเอียด (SN-1 portalBooking) ──
