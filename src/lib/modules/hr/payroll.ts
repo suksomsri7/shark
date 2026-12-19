@@ -3,7 +3,7 @@ import { lockHrSettings, writeHrSettingsKeys } from "./settings-lock"; // HR-SET
 import { Prisma } from "@prisma/client"; // HR H0.6 r3 ▸ ค่า (Prisma.join) ไม่ใช่แค่ type ◂
 // CRM C3.3 ▸ `hr.payroll.paid` ยิงใน tx เดียวกับการปิดรอบ (markPaid) ◂
 import { emitOutbox } from "@/lib/core/outbox";
-import { reverseEntry } from "@/lib/modules/account"; // audit 1214 RV3 (M1) ▸ postPayrollJV (ไม่มีคีย์) ไม่มีผู้เรียกแล้ว ◂
+import { reverseEntry, payrollPayDatesInTx } from "@/lib/modules/account"; // TAXOPT F3 ▸ วันจ่ายจริงของรอบที่จ่ายข้ามปี (ยอดสะสม) ◂ // audit 1214 RV3 (M1) ▸ postPayrollJV (ไม่มีคีย์) ไม่มีผู้เรียกแล้ว ◂
 import { payrollBookOf, payrollLinkRemoved as payrollLinkRemovedOf, linkPayrollBook, postPayrollAccrualJV, postPayrollPayJV, reversePayrollRunJV, payrollPayAccountsOf, postPayrollV1KeyedJV } from "@/lib/modules/account";
 import { journalEntryBookOf, payrollEntryStateInTx, payrollOwnerOk, setPayrollLinkPosting } from "@/lib/modules/account"; // HR H3.7 ▸ fix r1 F1–F7 ◂ // HR H3.7 ▸ บัญชีเงินเดือนรุ่น 2 (ตั้งค้างจ่าย · จ่าย · กลับรายการ) ผ่าน facade บัญชีเท่านั้น ◂
 import { accrualAmountsV2, payrollAccrualDay, paidOnOk, REFUND_OF_PREFIX, refundClaimIdOf, type AccrualBound, type AccrualItem, type RefundClaim } from "./payroll-journal-rules"; // HR H3.7 ◂
@@ -2631,6 +2631,17 @@ async function buildRunV2InTx(tx: Prisma.TransactionClient, ctx: Ctx, run: { per
     where: { ...scope, employeeId: { in: ids }, run: { status: { in: ["APPROVED", "PAID"] }, ...(run.runId ? { id: { not: run.runId } } : {}) } },
     select: { employeeId: true, runId: true, whtSatang: true, ssoEmployeeSatang: true, addSatang: true, snapshotJson: true, run: { select: { payDate: true, status: true, engineVersion: true } } },
   });
+  // TAXOPT F3 ▸ รอบที่จ่ายจริงคนละปีภาษีกับวันจ่ายตามแผน (เลือก "จ่ายตามที่คำนวณไว้") นับในปีที่จ่ายจริง — ม.50(1) ภาษีหักต่อคราวที่จ่าย
+  //   (skill domain-labour-payroll "วิธีหัก ม.50(1)" · CWT §8 §15 [V]) · ปีเดียวกัน = วันตามแผนเหมือนเดิม (ลำดับในปีไม่เปลี่ยน) ◂
+  const paidRunIds = [...new Set(priorItems.filter((i) => i.run.status === "PAID").map((i) => i.runId))];
+  const actualPaid = paidRunIds.length ? await payrollPayDatesInTx(ctx.tenantId, paidRunIds, tx as never) : new Map<string, Date>();
+  const priorPayDayOf = (runId: string, planned: Date, status: string): string => {
+    const plan = bkkDay(planned);
+    const act = status === "PAID" ? actualPaid.get(runId) : undefined;
+    if (!act) return plan;
+    const a = bkkDay(act);
+    return a.slice(0, 4) !== plan.slice(0, 4) ? a : plan;
+  };
   const openings = await ytdOpeningsInTx(tx, ctx, payDay, ids); // HR H3.4-YTD ▸ R4: P (→ แถวรอบ) → hr:ytd · R5c ยอดยกมาที่ถึงวันจ่ายนี้ ⇒ ไม่สร้าง/คิดใหม่ ◂
   if (ytdOverlap(openings, payDay)) throw new Run2Refusal("OPENING_OVERLAP", OPENING_TEXT.OPENING_OVERLAP); // HR H3.4-YTD ◂
   // ชั่วโมงทำงาน (H3.1) + ชนิดวันหยุด + นาทีวันหยุดที่คำขอ OT จ่ายแล้ว (H2.9)
@@ -2669,7 +2680,7 @@ async function buildRunV2InTx(tx: Prisma.TransactionClient, ctx: Ctx, run: { per
       .map((i) => {
         const snap = objH34(i.snapshotJson);
         const inc = i.run.engineVersion >= 2 ? Number(snap.whtIncomeSatang ?? 0) : Number(snap.baseSalarySatang ?? 0) + i.addSatang;
-        return { runId: i.runId, payDay: bkkDay(i.run.payDate), status: i.run.status, whtIncomeSatang: Math.max(0, inc), whtSatang: i.whtSatang, ssoEmployeeSatang: i.ssoEmployeeSatang };
+        return { runId: i.runId, payDay: priorPayDayOf(i.runId, i.run.payDate, i.run.status), status: i.run.status, whtIncomeSatang: Math.max(0, inc), whtSatang: i.whtSatang, ssoEmployeeSatang: i.ssoEmployeeSatang };
       });
     // HR H3.4-YTD ▸ R5a: ยอดสะสมก่อนงวด = รอบ APPROVED/PAID ของปี + ยอดยกมา (ปีเดียวกัน · วันที่ยอดถึง < วันจ่าย) ⇒ อยู่ใน input → อยู่ใน inputDigest ·
     //   R5b: ป้ายในแถว (snapshotJson.ytdOpening) = {id, rev} ของแถวที่ใช้ · "MISSING" (Q15) · ไม่มีคีย์ = ไม่เกี่ยว — ไม่อยู่ใน flags/ytdJson/input ⇒ ไม่มียอดยกมา = ลายนิ้วมือเดิมทุกไบต์ ◂
@@ -3528,7 +3539,35 @@ async function finalizeRunV2H37(ctx: Ctx, runId: string, actor: { userId: string
   return { ok: true, note: out.off ? H37_TEXT.approvedOff : !out.book ? H37_TEXT.approvedNoBook : out.zero ? H37_TEXT.noteZero : H37_APPROVED_POSTED };
 }
 
-export type MarkPaidRunOpts = { financeAccountId?: string | null; paidOn?: string | null; actor?: PayrollActor; /** tests only */ now?: Date };
+export type MarkPaidRunOpts = {
+  financeAccountId?: string | null;
+  paidOn?: string | null;
+  actor?: PayrollActor;
+  /** TAXOPT F3 ▸ วันจ่ายจริงอยู่คนละปีภาษีกับวันจ่ายตามแผน: ต้องเลือกทาง — ไม่ส่ง = ปฏิเสธ PAY_YEAR_CHANGED (ไม่เขียนอะไร) ◂ */
+  yearChoice?: PayYearChoice | null;
+  /** TAXOPT F3 ▸ เหตุผลของ pay_as_calculated (≥ 5 ตัวอักษร · ลง AuditLog) ◂ */
+  yearReason?: string | null;
+  /** TAXOPT F3 ▸ ผู้ดู (สิทธิ์สร้างรอบ) — ใช้เมื่อ yearChoice = recalculate (สร้างรอบใหม่ของงวดเดิม) ◂ */
+  viewer?: Run2Viewer;
+  /** tests only */ now?: Date;
+};
+// ─────────── TAXOPT F3 · รอบที่จ่ายจริงในปีภาษีอื่น ───────────
+// กฎ (skill shark-thai-law): domain-labour-payroll.md "วิธีหัก ม.50(1)" + ป.96/2543 ข้อ 1(1)(6) ข้อ 2 — ภาษีคำนวณ/หักต่อคราวที่จ่าย
+//   (เงินได้ทั้งปีของปีที่จ่าย · หักภาษีที่หักไปแล้วของปีนั้น) · common-withholding-tax.md §7 §8 §15 — ภ.ง.ด.1/1ก/50 ทวิ ตามเดือน/ปีที่จ่าย [V]
+//   รอบที่คำนวณด้วยยอดสะสมของปีตามแผนแต่จ่ายในปีถัดไป ⇒ ภาษีที่หักอาจไม่ตรงวิธี ม.50(1) ของปีที่จ่าย ⇒ ให้ผู้ใช้เลือก:
+//   recalculate = กลับรอบ (reverseRun เดิม) + สร้างรอบใหม่ของงวดเดิม วันจ่าย = วันจ่ายจริง → คิดใหม่ด้วยยอดสะสมของปีที่จ่าย → อนุมัติตามขั้นปกติ
+//   pay_as_calculated = จ่ายตามตัวเลขเดิม + เหตุผล (AuditLog ผู้กดจริง) · นับในปีที่จ่ายจริง (1ก/50 ทวิ/ปีสลิป — POST3 · ยอดสะสมรอบถัดไป — priorPayDayOf)
+export type PayYearChoice = "recalculate" | "pay_as_calculated";
+export const PAY_YEAR_CHOICES: readonly PayYearChoice[] = ["recalculate", "pay_as_calculated"];
+export const PAY_YEAR_TEXT = {
+  changed: "วันที่จ่ายจริงอยู่คนละปีภาษีกับวันจ่ายที่วางแผนไว้ — ต้องเลือกว่าจะคำนวณภาษีใหม่เป็นงวดของปีที่จ่าย หรือจ่ายตามที่คำนวณไว้",
+  reason: "ระบุเหตุผลที่จ่ายตามที่คำนวณไว้ (อย่างน้อย 5 ตัวอักษร)",
+  recalcDone: "กลับรายการรอบเดิมแล้ว และสร้างรอบใหม่ของงวดเดิมตามวันที่จ่ายจริง — ตรวจและอนุมัติรอบใหม่ก่อนจ่าย",
+  recalcCreateFailed: "กลับรายการรอบเดิมแล้ว แต่สร้างรอบใหม่ไม่สำเร็จ — สร้างรอบของงวดนี้ใหม่ด้วยวันจ่ายจริงที่หน้ารอบจ่าย",
+  recalcNoViewer: "ต้องเลือกจากหน้ารอบจ่าย",
+} as const;
+/** ปีภาษี (ปีปฏิทิน · ม.50(1)) ของวัน YYYY-MM-DD */
+const taxYearOfDay = (day: string): number => Number(day.slice(0, 4));
 /**
  * Mark paid (all engines): v1 ⇒ markPaid (unchanged) · v2 with a recorded book ⇒ one tx on THAT book: lock P → run row → APPROVED + finalized →
  * pay entry (Dr salaries payable / Cr chosen money account, key hr-payroll#<runId>#pay, dated paidOn) → PAID + `hr.payroll.paid` event ·
@@ -3579,6 +3618,20 @@ async function markPaidBookedH37(ctx: Ctx, id: string, periodKey: string, book: 
   const today = h37BkkDay(opts.now ?? new Date());
   const paidOn = typeof opts.paidOn === "string" && opts.paidOn ? opts.paidOn : today;
   if (!paidOnOk(periodKey, paidOn, today)) return { ok: false, note: H37_TEXT.payDate, code: "PAY_DATE" };
+  // TAXOPT F3 ▸ ปีภาษีของวันจ่ายจริง ≠ ของวันจ่ายตามแผน ⇒ ต้องเลือก (ไม่เลือก = ปฏิเสธ ไม่เขียนอะไร) ◂
+  const planned = await tenantDb(ctx).hrPayrollRun.findFirst({ where: { id, tenantId: ctx.tenantId, systemId: ctx.systemId }, select: { payDate: true } });
+  const plannedYear = planned ? taxYearOfDay(bkkDay(planned.payDate)) : taxYearOfDay(paidOn);
+  const paidYear = taxYearOfDay(paidOn);
+  let yearKeep: { plannedYear: number; paidYear: number; reason: string } | null = null;
+  if (plannedYear !== paidYear) {
+    const choice = opts.yearChoice;
+    if (choice !== "recalculate" && choice !== "pay_as_calculated") return { ok: false, note: PAY_YEAR_TEXT.changed, code: "PAY_YEAR_CHANGED" };
+    if (choice === "recalculate") return recalcRunForPayYear(ctx, id, periodKey, paidOn, plannedYear, paidYear, opts);
+    const reason = typeof opts.yearReason === "string" ? opts.yearReason.trim().slice(0, 500) : "";
+    if ([...reason].length < 5) return { ok: false, note: PAY_YEAR_TEXT.reason, code: "PAY_YEAR_REASON" };
+    if (!opts.actor?.userId) return { ok: false, note: PAY_YEAR_TEXT.recalcNoViewer, code: "PAY_YEAR_CHANGED" };
+    yearKeep = { plannedYear, paidYear, reason };
+  }
   let r: "OK" | "NO" | "POSTING" | "PAID";
   try {
     r = await tenantDb({ tenantId: ctx.tenantId, systemId: book }).$transaction(async (t) => {
@@ -3612,7 +3665,29 @@ async function markPaidBookedH37(ctx: Ctx, id: string, periodKey: string, book: 
   if (r === "PAID") return { ok: false, note: H37_TEXT.alreadyPaid, code: "ALREADY_PAID" };
   if (r === "POSTING") return { ok: false, note: RUN2_TEXT.posting, code: "POSTING" };
   if (r !== "OK") return { ok: false, note: H37_NOT_APPROVED, code: "NOT_APPROVED" };
+  if (yearKeep) // TAXOPT F3 ▸ (ข) จ่ายตามที่คำนวณไว้: เหตุผล + ผู้กดจริง ◂
+    await writeAudit({ tenantId: ctx.tenantId, actorType: "USER", actorId: opts.actor?.userId ?? null, action: "hr.payroll.pay.yearKeep", targetType: "HrPayrollRun", targetId: id, after: { runId: id, periodKey, paidOn, plannedYear: yearKeep.plannedYear, paidYear: yearKeep.paidYear, reason: yearKeep.reason, actorId: opts.actor?.userId ?? null } });
   return { ok: true, note: H37_PAID };
+}
+
+/**
+ * TAXOPT F3 (ก) ▸ คำนวณใหม่เป็นงวดของปีที่จ่าย: กลับรอบเดิมด้วย reverseRun (กลไกเดิม · JV กลับ · ปลดรายการเพิ่ม/หัก) แล้วสร้างรอบใหม่
+ *   ของงวดเดิม วันจ่าย = วันจ่ายจริง (createPayrollRunV2 ⇒ ยอดสะสม ytdPriorV2 ของปีที่จ่าย) — รอบใหม่เป็นร่าง ต้องอนุมัติตามขั้นปกติก่อนจ่าย
+ *   ไม่แก้ตัวเลขของรอบที่อนุมัติแล้ว · โยงกันด้วยหมายเหตุของทั้งสองรอบ + AuditLog hr.payroll.pay.yearRecalc ◂
+ */
+async function recalcRunForPayYear(ctx: Ctx, id: string, periodKey: string, paidOn: string, plannedYear: number, paidYear: number, opts: MarkPaidRunOpts): Promise<{ ok: boolean; note: string; code?: string; newRunId?: string }> {
+  if (!opts.viewer || !opts.actor?.userId) return { ok: false, note: PAY_YEAR_TEXT.recalcNoViewer, code: "PAY_YEAR_CHANGED" };
+  const why = `ปีภาษีที่จ่ายจริง (${paidYear}) ต่างจากแผน (${plannedYear}) — คำนวณใหม่เป็นงวดของปี ${paidYear}`;
+  const rv = await reverseRun(ctx, id, why, opts.actor);
+  if (!rv.ok) return { ok: false, note: rv.note, code: rv.code };
+  const created = await createPayrollRunV2(ctx, opts.viewer, { periodKey, payDate: new Date(`${paidOn}T12:00:00+07:00`) }, { actor: opts.actor });
+  const newRunId = created.ok ? created.id : null;
+  const db = tenantDb(ctx);
+  await db.hrPayrollRun.updateMany({ where: { id, tenantId: ctx.tenantId, systemId: ctx.systemId }, data: { note: `กลับรายการแล้ว: ${why}${newRunId ? ` · รอบใหม่ ${newRunId}` : ""}` } });
+  if (newRunId) await db.hrPayrollRun.updateMany({ where: { id: newRunId, tenantId: ctx.tenantId, systemId: ctx.systemId }, data: { note: `คำนวณใหม่แทนรอบ ${id} (จ่ายจริง ${paidOn} · ปีภาษี ${paidYear})` } });
+  await writeAudit({ tenantId: ctx.tenantId, actorType: "USER", actorId: opts.actor.userId, action: "hr.payroll.pay.yearRecalc", targetType: "HrPayrollRun", targetId: id, after: { fromRunId: id, toRunId: newRunId, periodKey, paidOn, plannedYear, paidYear, createCode: created.ok ? null : created.code } });
+  if (!created.ok) return { ok: false, note: PAY_YEAR_TEXT.recalcCreateFailed, code: "PAY_YEAR_RECALC_CREATE" };
+  return { ok: true, note: PAY_YEAR_TEXT.recalcDone, code: "PAY_YEAR_RECALC", newRunId: created.id };
 }
 /** the recorded book still exists as an ACTIVE ACCOUNT system of this tenant (raw SQL — callable inside a book-scoped tx) */
 async function h37BookAlive(tenantId: string, book: string, tx?: Prisma.TransactionClient): Promise<boolean> {

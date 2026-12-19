@@ -36,6 +36,12 @@ function run2Back(id: string, period: string, code: string, run: string): never 
   redirect(`/app/sys/${id}/hr/payroll?period=${period}${run ? `&run=${encodeURIComponent(run)}` : ""}&r2=${encodeURIComponent(code)}#hr-run2`);
 }
 // ◂ HR VIS-5a
+// TAXOPT F3 ▸ กลับหน้ารอบพร้อมกล่องเลือกปีภาษี — ค่าจาก URL ผ่านรูปแบบเคร่งเท่านั้น ◂
+function payYearBack(id: string, period: string, run: string, paidOn: string, acc: string, reasonErr: boolean): never {
+  const on = /^\d{4}-\d{2}-\d{2}$/.test(paidOn) ? paidOn : thaiDateKey(); // ช่องว่าง = วันนี้ (ตัวเดียวกับบริการ)
+  const a = /^[A-Za-z0-9_-]{1,64}$/.test(acc) ? acc : "";
+  redirect(`/app/sys/${id}/hr/payroll?period=${period}&run=${encodeURIComponent(run)}&r2=${reasonErr ? "pyReason" : "py"}&pyOn=${on}&pyAcc=${a}#hr-run2`);
+}
 // HR VIS-5e · B ▸ B11: ปุ่ม "กลับรายการ" ในรายการรอบจ่ายเดิม — ระดับโมดูล (r4 A1) · กลับหน้าที่กดพร้อมรหัสผลเดียวกับรอบรุ่น 2 (RUN2_MSG) ◂
 async function reverseFromList(from: "run" | "history", fd: FormData): Promise<void> {
   "use server";
@@ -84,7 +90,9 @@ export default async function HrPayrollPage({
   const tRun2 = await getTranslations("hr.run2");
   const r2 = one(sp.r2) ?? "";
   const r2Ok = ["created", "done", "approved", "synced", "paid", "reversed"].includes(r2); // HR VIS-5e · B ◂ B3: paid / reversed have their own wording
-  const r2Flash = r2Ok ? tRun2(r2) : r2 ? (RUN2_MSG[r2] ?? tRun2("failed")) : "";
+  const tPy = await getTranslations("hr.payyear"); // TAXOPT F3 ◂
+  const payYearAsk = (r2 === "py" || r2 === "pyReason") && /^\d{4}-\d{2}-\d{2}$/.test(one(sp.pyOn) ?? "") ? { paidOn: one(sp.pyOn)!, acc: /^[A-Za-z0-9_-]{1,64}$/.test(one(sp.pyAcc) ?? "") ? one(sp.pyAcc)! : "", reasonErr: r2 === "pyReason" } : null; // TAXOPT F3 ◂
+  const r2Flash = r2 === "pyRecalc" ? tPy("recalcDone") : payYearAsk ? "" : r2Ok ? tRun2(r2) : r2 ? (RUN2_MSG[r2] ?? tRun2("failed")) : ""; // TAXOPT F3 ▸ pyRecalc · py ◂
   const runSel = /^[A-Za-z0-9_-]{1,64}$/.test(one(sp.run) ?? "") ? one(sp.run)! : "";
   // HR VIS-5a ▸ r4 A1: back2 ย้ายไประดับโมดูล (run2Back) — action แบบ inline จับได้แค่สตริง (id · period · runSel) ไม่จับฟังก์ชัน ◂
   const run2Actions = {
@@ -106,6 +114,9 @@ export default async function HrPayrollPage({
     pay: async (fd: FormData) => {
       "use server";
       const r = await payRunV2Action(fd); // fix r1 F7: ผลจริง (ปฏิเสธ = role=alert)
+      // TAXOPT F3 ▸ วันจ่ายจริงคนละปีภาษี ⇒ เปิดกล่องเลือก (วันจ่าย/บัญชีจ่ายที่กรอกไว้ติดไปด้วย) · คำนวณใหม่สำเร็จ ⇒ ไปรอบใหม่ ◂
+      if (!r.ok && (r.code === "PAY_YEAR_CHANGED" || r.code === "PAY_YEAR_REASON")) payYearBack(id, period, String(fd.get("runId") ?? ""), String(fd.get("paidOn") ?? ""), String(fd.get("financeAccountId") ?? ""), r.code === "PAY_YEAR_REASON");
+      if (r.ok && r.code === "PAY_YEAR_RECALC") run2Back(id, period, "pyRecalc", r.newRunId ?? "");
       run2Back(id, period, r.ok ? "paid" : run2MsgCode(r.reason), String(fd.get("runId") ?? "")); // HR VIS-5a ◂ // HR VIS-5e · B ◂ B3
     },
     reverse: async (fd: FormData) => {
@@ -203,7 +214,7 @@ export default async function HrPayrollPage({
       {payViewer && <PayrollSection systemId={id} locale={loc} parts={["attendance"]} period={period} />}{/* HR VIS-5e · B ◂ O15 */}
       </>)}{/* HR VIS-5a ◂ */}
       {view === "run" && (<>{/* HR VIS-5a ▸ run view ◂ */}
-      <PayrollRunSection systemId={id} periodKey={period} runId={runSel} flash={r2Flash} flashOk={r2Ok} actions={run2Actions} emp={/^[A-Za-z0-9_-]{1,64}$/.test(one(sp.emp) ?? "") ? one(sp.emp)! : ""} /> {/* HR H3.4 ▸ รอบจ่ายรุ่น 2 (payroll-run-ui) ◂ */}{/* HR VIS-5a ▸ ?emp= drawer (run-ui shows it only for a row of the viewer's own preview) ◂ */}
+      <PayrollRunSection systemId={id} periodKey={period} runId={runSel} flash={r2Flash} flashOk={r2Ok || r2 === "pyRecalc"} payYear={payYearAsk} actions={run2Actions} emp={/^[A-Za-z0-9_-]{1,64}$/.test(one(sp.emp) ?? "") ? one(sp.emp)! : ""} /> {/* HR H3.4 ▸ รอบจ่ายรุ่น 2 (payroll-run-ui) ◂ */}{/* HR VIS-5a ▸ ?emp= drawer (run-ui shows it only for a row of the viewer's own preview) ◂ */}
       </>)}{/* HR VIS-5a ◂ */}
       {view === "adjust" && (<>{/* HR VIS-5a ▸ adjust = additions/deductions part + stock charges ◂ */}
       {payViewer && <PayrollSection systemId={id} locale={loc} parts={["adjust"]} />}

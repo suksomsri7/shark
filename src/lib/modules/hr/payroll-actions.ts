@@ -30,7 +30,7 @@ import { adjustmentReplyOutOfPayScope } from "./privacy"; // HR PREPROD-1 ▸ V7
 import { confirmBranchHours, createPayrollRunV2, RUN2_TEXT, setAdjustmentConsent, setPayrollEngine } from "./payroll"; // HR H3.4 ▸ รอบจ่ายรุ่น 2 ◂
 import { hrViewerOf } from "./privacy"; // HR H3.4 ◂
 import { GIVE_BACK_TEXT, H37_TEXT, RUN2_RESULT_TEXT } from "./payroll"; // HR PRIV-3 ▸ R11: คำตอบคงที่เดิมของรหัสระบบที่ไม่มี ◂
-import { giveBackClaim, h37PageText, markPaidRun, setPayrollBook, setPayrollPayAccount, setPayrollPosting } from "./payroll"; // HR H3.7 ▸ จ่าย = ลงบัญชีจ่าย (สมุดของรอบ) · ตั้งสมุด/บัญชีจ่ายเงินเดือน (เจ้าของร้าน) ◂
+import { giveBackClaim, h37PageText, markPaidRun, setPayrollBook, setPayrollPayAccount, setPayrollPosting, PAY_YEAR_CHOICES, type PayYearChoice } from "./payroll"; // HR H3.7 ▸ จ่าย = ลงบัญชีจ่าย (สมุดของรอบ) · ตั้งสมุด/บัญชีจ่ายเงินเดือน (เจ้าของร้าน) ◂
 // HR H1.1 ▸ R5 ขอบเขตสาขา — สาขาของพนักงานเป้าหมายอ่านจาก DB · รอบจ่ายเป็นของทั้งระบบ HR (HQ20 · มติ 8) ◂
 import { employeeIdOfAdjustment, employeeUnitsOf, HrBranchError, hrScopeOf, isAllBranches, unitTargetOf } from "./scope";
 import { hrTargetOwned } from "./hr-target"; // HR PRIV-3 ▸ R6 ระบบ HR + แถวที่ระบุต้องเป็นของร้านผู้กด (resolver เดียว) ◂
@@ -555,19 +555,27 @@ export async function approveRunV2Action(formData: FormData): Promise<{ ok: bool
   });
 }
 // fix r1 F7: จ่าย/กลับรายการของหน้ารอบรุ่น 2 คืนผลจริง (ไม่ใช่ "บันทึกแล้ว" เสมอ) — ไม่มีสิทธิ์ = ข้อความคงที่ในหน้า
-export async function payRunV2Action(formData: FormData): Promise<{ ok: boolean; reason?: string }> {
+export async function payRunV2Action(formData: FormData): Promise<{ ok: boolean; reason?: string; code?: string; newRunId?: string }> {
   const auth = await requireTenant();
   return h34Guard(async () => {
     // HR H3.4 ▸ ทุกสาขา: รอบจ่ายครอบคลุมทุกสาขา (HQ20 · มติ 8) — ผู้จำกัดสาขาถูกปฏิเสธด้วย assertRunAllBranches บรรทัดถัดไป ◂
     assertHrCan(auth, "hr.payroll.pay");
     assertRunAllBranches(auth);
+    // TAXOPT F3 ▸ จ่ายข้ามปีภาษี: เลือกทางในกล่องยืนยันของหน้ารอบจ่าย · คำนวณใหม่ = กลับรอบ + สร้างรอบใหม่ ⇒ ต้องมีสิทธิ์กลับรายการและสร้างรอบด้วย ◂
+    const yc = String(formData.get("yearChoice") ?? "").trim();
+    const yearChoice = (PAY_YEAR_CHOICES as readonly string[]).includes(yc) ? (yc as PayYearChoice) : null;
+    if (yearChoice === "recalculate") {
+      assertHrCan(auth, "hr.payroll.reverse");
+      assertHrCan(auth, "hr.payroll.create");
+    }
     const systemId = String(formData.get("systemId") ?? "");
     const runId = String(formData.get("runId") ?? "");
     if (!systemId || !runId) return { ok: false, reason: "คำสั่งไม่ถูกต้อง" };
     if (!(await hrTargetOwned({ tenantId: auth.active.tenantId, systemId }))) return { ok: false, reason: RUN2_RESULT_TEXT.payNotApproved }; // HR PRIV-3 ▸ R11: ระบบ HR ของร้านอื่น/ไม่มีอยู่ = คำตอบเดิมของรหัสระบบที่ไม่มี (ไม่เขียนอะไร) ◂
-    const r = await markPaidRun({ tenantId: auth.active.tenantId, systemId }, runId, { financeAccountId: String(formData.get("financeAccountId") ?? "").trim() || null, paidOn: String(formData.get("paidOn") ?? "").trim() || null, actor: h34Actor(auth) }); // HR H3.7 ◂
+    const r = await markPaidRun({ tenantId: auth.active.tenantId, systemId }, runId, { financeAccountId: String(formData.get("financeAccountId") ?? "").trim() || null, paidOn: String(formData.get("paidOn") ?? "").trim() || null, actor: h34Actor(auth), yearChoice, yearReason: String(formData.get("yearReason") ?? "").slice(0, 500), viewer: hrViewerOf(auth) }); // HR H3.7 ◂ · TAXOPT F3 ◂
     revalidate(systemId);
-    return r.ok ? { ok: true } : { ok: false, reason: h37PageText(r) }; // HR H3.7 ◂
+    const newRunId = (r as { newRunId?: string }).newRunId;
+    return r.ok ? { ok: true, code: r.code, ...(newRunId ? { newRunId } : {}) } : { ok: false, reason: h37PageText(r), code: r.code }; // HR H3.7 ◂ · TAXOPT F3 ▸ รหัสให้หน้าเปิดกล่องเลือกปี ◂
   });
 }
 export async function reverseRunV2Action(formData: FormData): Promise<{ ok: boolean; reason?: string }> {

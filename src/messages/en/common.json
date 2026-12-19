@@ -2832,6 +2832,20 @@
       "gbDone": "Refund saved — waiting for approval",
       "failedPrefix": "Failed: ",
       "attSource": "Counted from clock-in/out records and the weekly schedule, so these figures may differ from the table above"
+    },
+    "payyear": {
+      "title": "The actual pay date is in a different tax year than planned",
+      "body": "This run's withholding tax was computed with the year-to-date figures of the planned pay year, but the actual pay date ({paidOn}) falls in tax year {year}. Tax is withheld by the year it is paid, and the PND 1 Kor and the 50 Tawi certificate will count this run in the year paid. Choose one option before recording the payment.",
+      "recalcTitle": "Recalculate as a period of the pay year (recommended)",
+      "recalcHelp": "The system reverses this run (including its accounting entries) and creates a new run for the same period dated on the actual pay date, computing tax with the pay year's year-to-date figures. The new run must be reviewed and approved before it can be paid. Both runs carry a note linking them.",
+      "recalc": "Reverse and create a new run",
+      "keepTitle": "Pay as calculated",
+      "keepHelp": "Record the payment with the current figures. The run counts in the year it is actually paid. A reason is required; the reason and who confirmed it are kept in the history.",
+      "reason": "Reason (at least 5 characters)",
+      "reasonError": "Enter a reason of at least 5 characters",
+      "keep": "Pay as calculated",
+      "cancel": "Cancel, do not pay yet",
+      "recalcDone": "The original run was reversed and a new run for the same period was created on the actual pay date — review and approve the new run before paying"
     }
   }
 }

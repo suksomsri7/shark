@@ -11045,6 +11045,190 @@
    "via": "DateInput testId=\"hr-markpaid-date\" → data-testid ของช่องที่มองเห็น (src/components/account-v2/DateInput.tsx)"
   },
   {
+   "page": "/app/sys/[id]/hr/payroll",
+   "testid": "hr-payyear-overlay",
+   "kind": "display",
+   "interactive": false,
+   "file": "src/lib/modules/hr/payroll-run-ui.tsx",
+   "conditional": "รอบอนุมัติแล้ว · ลงบัญชีในสมุดแล้ว · กดจ่ายด้วยวันที่จ่ายจริงคนละปีภาษีกับวันจ่ายตามแผน (?r2=py)",
+   "roles": [
+    "owner",
+    "payroll"
+   ],
+   "hiddenFor": [
+    "kiosk",
+    "member",
+    "staff",
+    "payrollSelf",
+    "manager"
+   ],
+   "expect": {
+    "type": "ui",
+    "target": "hr-payyear-dialog"
+   },
+   "wo": "TAXOPT",
+   "oracle": "qc-hr-taxopt-f3",
+   "note": "พื้นหลังของกล่องเลือกปีภาษี (TAXOPT F3)"
+  },
+  {
+   "page": "/app/sys/[id]/hr/payroll",
+   "testid": "hr-payyear-dialog",
+   "kind": "display",
+   "interactive": false,
+   "file": "src/lib/modules/hr/payroll-run-ui.tsx",
+   "conditional": "รอบอนุมัติแล้ว · ลงบัญชีในสมุดแล้ว · กดจ่ายด้วยวันที่จ่ายจริงคนละปีภาษีกับวันจ่ายตามแผน (?r2=py)",
+   "roles": [
+    "owner",
+    "payroll"
+   ],
+   "hiddenFor": [
+    "kiosk",
+    "member",
+    "staff",
+    "payrollSelf",
+    "manager"
+   ],
+   "expect": {
+    "type": "modal",
+    "target": "hr-payyear-recalc"
+   },
+   "wo": "TAXOPT",
+   "oracle": "qc-hr-taxopt-f3",
+   "note": "กล่องเลือกเมื่อวันจ่ายจริงคนละปีภาษี (role=dialog aria-modal) — ไม่เลือก = ไม่จ่าย"
+  },
+  {
+   "page": "/app/sys/[id]/hr/payroll",
+   "testid": "hr-payyear-recalc",
+   "kind": "button",
+   "interactive": true,
+   "file": "src/lib/modules/hr/payroll-run-ui.tsx",
+   "conditional": "รอบอนุมัติแล้ว · ลงบัญชีในสมุดแล้ว · กดจ่ายด้วยวันที่จ่ายจริงคนละปีภาษีกับวันจ่ายตามแผน (?r2=py)",
+   "roles": [
+    "owner",
+    "payroll"
+   ],
+   "hiddenFor": [
+    "kiosk",
+    "member",
+    "staff",
+    "payrollSelf",
+    "manager"
+   ],
+   "expect": {
+    "type": "mutation",
+    "target": "action:payRunV2Action",
+    "db": "รอบเดิม REVERSED + รอบใหม่ DRAFT งวดเดิม วันจ่าย = วันจ่ายจริง"
+   },
+   "wo": "TAXOPT",
+   "oracle": "qc-hr-taxopt-f3",
+   "note": "(ก) กลับรายการและสร้างรอบใหม่ (yearChoice=recalculate · ต้องมีสิทธิ์กลับรายการ+สร้างรอบ)"
+  },
+  {
+   "page": "/app/sys/[id]/hr/payroll",
+   "testid": "hr-payyear-reason",
+   "kind": "textarea",
+   "interactive": true,
+   "file": "src/lib/modules/hr/payroll-run-ui.tsx",
+   "conditional": "รอบอนุมัติแล้ว · ลงบัญชีในสมุดแล้ว · กดจ่ายด้วยวันที่จ่ายจริงคนละปีภาษีกับวันจ่ายตามแผน (?r2=py)",
+   "roles": [
+    "owner",
+    "payroll"
+   ],
+   "hiddenFor": [
+    "kiosk",
+    "member",
+    "staff",
+    "payrollSelf",
+    "manager"
+   ],
+   "expect": {
+    "type": "ui",
+    "target": "hr-payyear-keep"
+   },
+   "wo": "TAXOPT",
+   "oracle": "qc-hr-taxopt-f3",
+   "note": "เหตุผลของการจ่ายตามที่คำนวณไว้ (≥ 5 ตัวอักษร)"
+  },
+  {
+   "page": "/app/sys/[id]/hr/payroll",
+   "testid": "hr-payyear-reason-error",
+   "kind": "display",
+   "interactive": false,
+   "file": "src/lib/modules/hr/payroll-run-ui.tsx",
+   "conditional": "รอบอนุมัติแล้ว · ลงบัญชีในสมุดแล้ว · กดจ่ายด้วยวันที่จ่ายจริงคนละปีภาษีกับวันจ่ายตามแผน (?r2=py)",
+   "roles": [
+    "owner",
+    "payroll"
+   ],
+   "hiddenFor": [
+    "kiosk",
+    "member",
+    "staff",
+    "payrollSelf",
+    "manager"
+   ],
+   "expect": {
+    "type": "inline-error",
+    "target": "hr-payyear-keep"
+   },
+   "wo": "TAXOPT",
+   "oracle": "qc-hr-taxopt-f3",
+   "note": "เหตุผลสั้นเกิน (PAY_YEAR_REASON · role=alert)"
+  },
+  {
+   "page": "/app/sys/[id]/hr/payroll",
+   "testid": "hr-payyear-keep",
+   "kind": "button",
+   "interactive": true,
+   "file": "src/lib/modules/hr/payroll-run-ui.tsx",
+   "conditional": "รอบอนุมัติแล้ว · ลงบัญชีในสมุดแล้ว · กดจ่ายด้วยวันที่จ่ายจริงคนละปีภาษีกับวันจ่ายตามแผน (?r2=py)",
+   "roles": [
+    "owner",
+    "payroll"
+   ],
+   "hiddenFor": [
+    "kiosk",
+    "member",
+    "staff",
+    "payrollSelf",
+    "manager"
+   ],
+   "expect": {
+    "type": "mutation",
+    "target": "action:payRunV2Action",
+    "db": "HrPayrollRun PAID + AuditLog hr.payroll.pay.yearKeep"
+   },
+   "wo": "TAXOPT",
+   "oracle": "qc-hr-taxopt-f3",
+   "note": "(ข) จ่ายตามที่คำนวณไว้ (yearChoice=pay_as_calculated)"
+  },
+  {
+   "page": "/app/sys/[id]/hr/payroll",
+   "testid": "hr-payyear-cancel",
+   "kind": "link",
+   "interactive": true,
+   "file": "src/lib/modules/hr/payroll-run-ui.tsx",
+   "conditional": "รอบอนุมัติแล้ว · ลงบัญชีในสมุดแล้ว · กดจ่ายด้วยวันที่จ่ายจริงคนละปีภาษีกับวันจ่ายตามแผน (?r2=py)",
+   "roles": [
+    "owner",
+    "payroll"
+   ],
+   "hiddenFor": [
+    "kiosk",
+    "member",
+    "staff",
+    "payrollSelf",
+    "manager"
+   ],
+   "expect": {
+    "type": "navigate",
+    "target": "/app/sys/[id]/hr/payroll"
+   },
+   "wo": "TAXOPT",
+   "oracle": "qc-hr-taxopt-f3",
+   "note": "ยกเลิก ยังไม่จ่าย (ปิดกล่อง)"
+  },
+  {
    "page": "/app/sys/[id]/hr/settings",
    "testid": "hr-pay-unlinked",
    "kind": "display",
