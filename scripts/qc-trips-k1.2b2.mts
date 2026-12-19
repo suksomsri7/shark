@@ -323,6 +323,15 @@ try {
     };
     await shoot("b6-01-owner", URL_(w)); await shoot("b6-02-staff", URL_(w), { who: "staff" }); await shoot("b6-03-event", URL_(w, `?scope=PRODUCT&id=${w.ev}`));
     await shoot("b6-04-edit-sell", URL_(w), { act: async (p) => { await click(p, `${tid("ticket-settings-edit")}[data-group="sell"]`); await p.waitForSelector(tid("ticket-settings-editor")); } });
+    // ภาพ viewport 1440×900 ขณะเลื่อนกลางฟอร์มแก้ (ไม่ใช่ fullPage) — ดูแถบบันทึก sticky ของฟอร์มกลางว่าทับช่องไหม (รายงานอย่างเดียว · ฟอร์มกลางห้ามแก้)
+    { const p = await page(w, { w: 1440 });
+      try {
+        await go(p, URL_(w)); await click(p, `${tid("ticket-settings-edit")}[data-group="sell"]`); await p.waitForSelector(fid("ticket.sell.orderPrefix"));
+        await p.$eval(fid("ticket.sell.orderPrefix"), (e: Any) => e.scrollIntoView({ block: "center" })); await sleep(400);
+        const cover = await p.evaluate(() => { const bar = [...document.querySelectorAll("[data-testid='ticket-settings-editor'] div")].find((d) => getComputedStyle(d).position === "sticky"); if (!bar) return "ไม่พบแถบ sticky"; const b = bar.getBoundingClientRect(); const hit = [...document.querySelectorAll("[data-testid='ticket-settings-editor'] input, [data-testid='ticket-settings-editor'] button[role='switch'], [data-testid='ticket-settings-editor'] label")].filter((e) => !bar.contains(e)).filter((e) => { const r = e.getBoundingClientRect(); return r.height > 0 && r.bottom > b.top + 1 && r.top < b.bottom - 1; }); return `แถบ y=${Math.round(b.top)}–${Math.round(b.bottom)} · ช่องที่ทับ ${hit.length}${hit.length ? ` (${hit.map((e) => e.id || e.tagName).slice(0, 3).join(", ")})` : ""}`; });
+        console.log(`     ↳ viewport แก้หมวดการขาย: ${cover}`);
+        if (SHOTS) { mkdirSync(SHOTS, { recursive: true }); await p.screenshot({ path: join(SHOTS, "b6-04-edit-viewport-1440.png") }); }
+      } finally { await close(p); } }
     eq(shots.filter((s) => s.over !== 0), [], "ภาพล้นแนวนอน/ถ่ายไม่ได้"); eq(shots.length, 12, "จำนวนภาพ");
   });
 
