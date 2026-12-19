@@ -766,7 +766,30 @@ try {
     const none = denial(await g(K.main.raw, `bookings/TR-${hex(4).toUpperCase()}`)), xy = denial(await g(K.main.raw, `bookings/${codeY}`)), yx = denial(await g(yk, `bookings/${codeX0}`));
     eq([none.status, R(none.body).error && R(R(none.body).error).code], [404, "not_found"], "ไม่มีจริง");
     eq([R(xy).body, R(yx).body, R(xy).status, R(yx).status], [R(none).body, R(none).body, 404, 404], "ข้ามบัญชี");
-    if (codeB) eq(R(denial(await g(K.main.raw, `bookings/${codeB}`))).body, R(none).body, "รหัสร้าน B");
+    // ORACLE-EDIT A2.4 b (ผู้คุม): เลขจองนับต่อร้านต่อเดือน (trips/numbering.ts `TR-<งวด>-<seq>`) ⇒ รหัสแรกของร้าน B อาจชนรหัสของร้าน A ·
+    //   (ก) รหัสร้าน B ที่ "ไม่มีในร้าน A" (คิวรีฐาน · ไม่พอ ⇒ จองร้าน B เพิ่มจนเลขพ้น) ⇒ 404 รูปเดียวกับรหัสไม่มีจริง
+    //   (ข) รหัสที่ชนข้ามร้าน (ยืนยันด้วยคิวรี) ⇒ คีย์ร้าน A ได้การจองของร้าน A เท่านั้น (agentRef/วันเดินทาง = แถวร้าน A) หรือ 404 ถ้าแถวร้าน A ไม่ใช่ของ X
+    if (codeB) {
+      const inA = async (c: string) => R((await q(`SELECT "agentAccountId", "linkId", "agentRef", "travelDate"::text AS td FROM "TripBooking" WHERE "tenantId" = $1 AND code = $2`, [tA, c]))[0]);
+      const freeB = async () => String(R((await q(`SELECT b.code FROM "TripBooking" b WHERE b."tenantId" = $1 AND NOT EXISTS (SELECT 1 FROM "TripBooking" a WHERE a."tenantId" = $2 AND a.code = b.code) ORDER BY b.code LIMIT 1`, [tB, tA]))[0]).code ?? "");
+      let freeCode = await freeB();
+      for (let i = 0; !freeCode && i < 12; i++) {
+        const qv = R(await (AU.portalQuote as AnyFn)(tok.own, { shopSlug: SB, departureId: f.dep.B2, pax: [{ paxTypeId: f.prod.B.pt.ADULT, qty: 1 }] }));
+        const r = R(await (AU.portalBook as AnyFn)(tok.own, { shopSlug: SB, departureId: f.dep.B2, pax: [{ paxTypeId: f.prod.B.pt.ADULT, qty: 1 }], booker: { name: "B Booker" }, expectedRemitSatang: qv.expectedRemitSatang, formKey: formKey() }));
+        ok(r.ok === true, `จองร้าน B เพิ่ม ${fmt(r)}`); freeCode = await freeB();
+      }
+      ok(freeCode, "หารหัสร้าน B ที่ไม่ชนร้าน A ไม่ได้");
+      eq(R(denial(await g(K.main.raw, `bookings/${freeCode}`))).body, R(none).body, `รหัสร้าน B ${freeCode} (ไม่มีในร้าน A)`);
+      const rowA = await inA(codeB);
+      INFO.push(`E-10 คิวรีฐาน: รหัสร้าน B ${codeB} ${rowA.td ? `ชนกับการจองร้าน A (td ${rowA.td} · agentRef ${String(rowA.agentRef)} · บัญชี ${rowA.agentAccountId === accX ? "X" : "อื่น"})` : "ไม่ชนร้าน A"} · ใช้ ${freeCode} เป็นรหัสร้าน B ที่ไม่ชน`);
+      if (rowA.td) {
+        const h = await g(K.main.raw, `bookings/${codeB}`);
+        if (rowA.agentAccountId === accX && rowA.linkId === null) {
+          okHit(h, "รหัสชน: คีย์ร้าน A");
+          eq([R(h.json.data).code, R(h.json.data).agentRef, R(h.json.data).travelDate], [codeB, rowA.agentRef ?? null, rowA.td], "รหัสชน ⇒ การจองของร้าน A");
+        } else eq(R(denial(h)).body, R(none).body, "รหัสชน (แถวร้าน A ไม่ใช่ของ X)");
+      }
+    }
     okHit(await g(yk, `bookings/${codeY}`), "Y ของตัวเอง");
   });
   const mediaWant = async (tag: string, extra: Rec = {}) => A(R(await (AU.portalMedia as AnyFn)(tok[tag], { shopSlug: SA, ...extra })).items);
@@ -789,7 +812,15 @@ try {
   await st("E-13", "K11 สแกนลึกทุกผล 200 ที่เก็บได้ (5 จุด · X และ Y): ไม่มีคีย์ต้องห้าม (tenantId agentAccountId unitId slotId leadName passengers shopContact phone email …) · ไม่มี PII (ชื่อ/เบอร์ผู้เดินทาง · ผู้จอง) · ไม่มีค่า id ภายใน (ร้าน บัญชี หน่วย สมาชิก ผู้ใช้ การจอง)", async () => {
     needK("main"); ok(BODIES.length >= 15, `เก็บผลได้น้อย ${BODIES.length}`);
     const keys = BODIES.flatMap((b4) => forbiddenIn(b4.data)); eq([...new Set(keys)].slice(0, 10), [], "คีย์ต้องห้าม");
-    const s = JSON.stringify(BODIES.map((b4) => b4.data));
+    // ORACLE-EDIT A2.4 b (ผู้คุม · OQ280): URL CDN สาธารณะของสื่อมี `/t/<tenantId>/` ตั้งแต่ A2.4 a ⇒ ยกเว้นเฉพาะช่อง url ของรายการสื่อ (รูป {kind url bytes})
+    //   จากการสแกนค่า — และ url นั้นเมื่อตัดส่วน `/t/<tA>/` ต้องไม่มีค่าต้องห้ามอื่น · ช่องอื่นทุกช่องสแกนตามเดิม
+    const urls: string[] = [];
+    const sansUrl = (v: unknown): unknown => Array.isArray(v) ? v.map(sansUrl) : v !== null && typeof v === "object"
+      ? Object.fromEntries(Object.entries(v as Rec).map(([k, x]) => { const media = "kind" in (v as Rec) && "bytes" in (v as Rec); if (k === "url" && media && typeof x === "string") { urls.push(x); return [k, "<media-url>"]; } return [k, sansUrl(x)]; }))
+      : v;
+    const s = JSON.stringify(BODIES.map((b4) => sansUrl(b4.data)));
+    const urlRest = urls.map((u) => u.split(`/t/${tA}/`).join("/t/<tA>/")).join("\n");
+    eq([urls.length > 0, [tA, tB, uA, accX, accY, String(ownX.id), uid.own, PII.name].filter((v) => v && urlRest.includes(v))], [true, []], "url สื่อมีค่าต้องห้ามนอก /t/<tenantId>/");
     const vals: [string, string][] = [["ชื่อผู้เดินทาง", PII.name], ["เบอร์ผู้เดินทาง", PII.phone], ["ผู้จอง", PII.booker], ["เบอร์ผู้จอง", PII.bookerPhone], ["ผู้จอง Y", PII.yBooker], ["เบอร์ Y", PII.yPhone], ["tA", tA], ["tB", tB], ["uA", uA], ["uA2", uA2], ["accX", accX], ["accY", accY], ["member own", String(ownX.id)], ["user own", uid.own], ["booking X0", f.bookings[0]], ["booking Y", bookY]];
     eq(vals.filter(([, v]) => v && s.includes(v)).map(([n]) => n), [], "ค่าต้องห้าม");
   });
