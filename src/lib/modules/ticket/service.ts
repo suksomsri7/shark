@@ -880,6 +880,7 @@ export async function createEventAs(ctx: TicketScreenCtx, input: unknown): Promi
   if (od && !endAt) return { ok: false, code: "VALIDATION", reason: "END_REQUIRED", details: { fields: ["endAt"] } };
   if (endAt && endAt.getTime() <= startAt.getTime()) return { ok: false, code: "VALIDATION", reason: "END_BEFORE_START" };
   if (od && endAt && endAt.getTime() <= Date.now()) return { ok: false, code: "VALIDATION", reason: "PAST_SLOT", details: { endsAt: endAt.toISOString() } }; // ช่วงแรกจบแล้ว (ปลอดภัยกว่า · ตัดสินเอง)
+  if (!od && startAt.getTime() <= Date.now()) return { ok: false, code: "VALIDATION", reason: "PAST_SLOT", details: { startsAt: startAt.toISOString() } }; // K1.2h (ข้อพบนักล่า 5) ▸ รอบแรกอดีต = กติกาเดียวกับ createSessions ◂
   if (!od && (d.types ?? []).some(needsOpenDated)) return { ok: false, code: "VALIDATION", reason: "MODE_SESSION" };
   return asRun(() =>
     asTx(async (tx) => {
