@@ -4830,6 +4830,7 @@
   },
   "lvb": {
     "berth": {
+      "noAccess": {"title": "Cannot open the berth map yet", "body": "The berth map needs permission to view departures and availability (selling/booking permission alone is not enough) — ask the shop owner or a manager for \"view departures\""},
       "title": "Berth map · {title}",
       "chip": "Sold at the counter",
       "back": "Departures",
@@ -4968,7 +4969,7 @@
       "confirm": {
         "title": "Confirm {codes}",
         "payNow": "Take payment now",
-        "payNowSub": "The cabin becomes \"sold\" when paid",
+        "payNowSub": "The cabin shows \"awaiting payment\" — take the payment on the booking page; it becomes \"sold\" when fully paid",
         "payLater": "Confirm now, customer pays later",
         "payLaterSub": "Payment time restarts: {m} min from confirming",
         "booker": "Booker name",
@@ -4977,7 +4978,8 @@
         "go": "Confirm",
         "cancel": "Cancel",
         "preparing": "Checking the price…",
-        "bookNowTitle": "Book and take payment · {codes}"
+        "bookNowTitle": "Book and take payment · {codes}",
+        "otherDeps": "Cannot confirm from this map — this hold shares a basket with {n} hold(s) on another departure; confirming here would leave those unconfirmable · confirm the whole basket where it was held, or release the other holds first"
       },
       "price": {
         "changedTitle": "Price changed since {cabin} was held",
@@ -5048,6 +5050,7 @@
         "VALIDATION": "Some details are missing or invalid",
         "NOT_FOUND": "Cabin or departure not found — reload the map",
         "BOOKER_REQUIRED": "Enter the booker name",
+      "BASKET_OTHER_DEPARTURES": "This hold shares a basket with holds on another departure — it cannot be confirmed from this map",
         "generic": "Could not complete — try again"
       }
     },

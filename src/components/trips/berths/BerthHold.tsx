@@ -216,7 +216,8 @@ function ConfirmDialog({ unitSlug, map, hold, codes, onClose, onNotice, reload }
   }, []);
 
   const needsPax = prep?.needsExtraPax ?? [];
-  const ready = !!prep && !needsPax.length && !!prep.quoteId;
+  const others = prep?.otherHolds ?? 0;
+  const ready = !!prep && !needsPax.length && !others && !!prep.quoteId;
   const changed = ready && prep.previousMinor !== null && prep.previousMinor !== prep.payableMinor;
   const go = async () => {
     if (!prep || !ready || busy) return;
@@ -270,6 +271,11 @@ function ConfirmDialog({ unitSlug, map, hold, codes, onClose, onNotice, reload }
     <Dialog title={t("lvb.berth.confirm.title", { codes })} onClose={onClose} closeLabel={t("common.close")} busy={busy}>
       <div data-testid="berth-confirm-dialog" data-ready={ready ? "1" : "0"} className="flex min-w-0 flex-col gap-3">
         {!prep && busy ? <p className="text-sm text-[color:var(--color-muted)]">{t("lvb.berth.confirm.preparing")}</p> : null}
+        {others ? (
+          <p data-testid="berth-confirm-other" data-n={others} role="alert" className="rounded-lg border border-[color:var(--color-danger)] px-3 py-2 text-sm text-[color:var(--color-danger)] [overflow-wrap:anywhere]">
+            {t("lvb.berth.confirm.otherDeps", { n: others })}
+          </p>
+        ) : null}
         {needsPax.length ? (
           <div className="flex min-w-0 flex-col gap-2">
             {needsPax.map((hid) => {

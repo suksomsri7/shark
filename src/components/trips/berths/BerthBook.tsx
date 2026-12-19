@@ -201,7 +201,7 @@ export default function BookBox({
             {ex && !narrow ? (
               <div data-testid="berth-extra" data-cabin={c.code} data-status={ex.status} className="flex min-w-0 flex-col gap-1.5 rounded-lg border border-[color:var(--color-line)] px-3 py-2">
                 <label className="flex min-w-0 items-start gap-2 text-sm">
-                  <input type="checkbox" data-testid="berth-extra-check" checked={p.extra && ex.status === "FREE"} disabled={ex.status !== "FREE"} onChange={(e) => set({ extra: e.target.checked, extraPax: e.target.checked ? p.extraPax || inCabin[0]?.id || "" : "" })} />
+                  <input type="checkbox" data-testid="berth-extra-check" checked={p.extra && ex.status === "FREE"} disabled={ex.status !== "FREE"} onChange={(e) => set({ extra: e.target.checked, extraPax: "" })} />
                   <span className="flex min-w-0 flex-col">
                     <span className="text-[color:var(--color-ink)]">{t("lvb.berth.extra.add", { code: ex.code })}</span>
                     {ex.status === "BLOCKED" ? <span className="text-xs text-[color:var(--color-muted)]">{t("lvb.berth.extra.closed")}</span> : ex.status !== "FREE" ? <span className="text-xs text-[color:var(--color-muted)]">{t("lvb.berth.extra.taken")}</span> : null}

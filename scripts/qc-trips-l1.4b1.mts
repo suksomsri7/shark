@@ -220,11 +220,11 @@ try {
   const TR = R(await import("@/lib/modules/trips"));
   const SETI = R(await import("@/lib/core/settings"));
   const DCORE = R(await import("@/lib/modules/trips/liveaboard/deckplan-core"));
-  type World = { tA: string; uA: string; slug: string; U: Record<string, string>; dep: string; prod: Rec; cab: Record<string, string>; d1Hold: string | null; types: Record<string, string> };
+  type World = { tA: string; uA: string; slug: string; U: Record<string, string>; dep: string; dep2: string; prod: Rec; cab: Record<string, string>; cab2: Record<string, string>; d1Hold: string | null; mixHold: string | null; d2Booking: Rec; types: Record<string, string> };
   let W = null as World | null;
   let worldErr = "";
   const SC = (w: World, who = "own") => ({ tenantId: w.tA, unitId: w.uA, channel: "COUNTER", actor: { kind: "STAFF", userId: w.U[who] } });
-  const line = (w: World, cabins: string[], qty = 2) => ({ productKind: "TRIP", unitId: w.uA, productId: String(w.prod.id), slotId: w.dep, optionId: String(w.prod.opt), pax: [{ paxTypeId: String(w.prod.adult), qty }], wholeCabinIds: cabins.map((c) => w.cab[c]), extras: [] });
+  const line = (w: World, cabins: string[], qty = 2, slot?: string) => ({ productKind: "TRIP", unitId: w.uA, productId: String(w.prod.id), slotId: slot ?? w.dep, optionId: String(w.prod.opt), pax: [{ paxTypeId: String(w.prod.adult), qty }], wholeCabinIds: cabins.map((c) => w.cab[c]), extras: [] });
   const buildWorld = async (): Promise<World> => {
     const tA = rid("t"), uA = rid("u"), slug = `${SLUG}u-${STAMP}`, U: Record<string, string> = {};
     await ins(pool, "Tenant", { id: tA, name: "อันดามันไดฟ์ (QC L1.4b1)", slug: `${SLUG}${STAMP}`, updatedAt: new Date() }); tenantIds.push(tA);
@@ -233,6 +233,7 @@ try {
     await mkUser("own", "OWNER", {});
     await mkUser("view", "STAFF", { "trips.departure.view": true });
     await mkUser("sell", "STAFF", { "trips.departure.view": true, "trips.seat.sell": true, "trips.booking.create": true });
+    await mkUser("sellonly", "STAFF", { "trips.seat.sell": true, "trips.booking.create": true }); // (ก) ไม่มี departure.view
     const unitSet = (key: string, value: unknown): Rec => ({ key, scope: "UNIT", scopeId: uA, value });
     const sr = R(await (SETI.setSettings as AnyFn)({ role: "OWNER", unitAccess: ["*"], permissions: {}, userId: U.own }, { tenantId: tA }, [
       unitSet("trips.sell.departureHorizonDays", 365), unitSet("trips.tax.vatRegistered", { registered: true, thresholdSatang: 180_000_000, warnAtPct: 90 }), unitSet("trips.pay.depositPct", 30), unitSet("trips.pay.depositBase", "TRIP_ONLY"),
@@ -285,20 +286,24 @@ try {
     await price(null, types.S, 2_790_000); await price(child, types.S, 2_390_000); await price(infant, types.S, 0);
     await ins(pool, "TripExtra", { id: rid("xp"), tenantId: tA, unitId: uA, productId: pid, kind: "PARK_FEE", basis: "PER_PAX", mandatory: true, priceMinor: 180_000, currency: "THB", commissionable: false, discountable: false, passThrough: true, taxKind: "NONE", name: JSON.stringify({ th: "ค่าอุทยาน", en: "Park fee" }), active: true, updatedAt: new Date() });
     await ins(pool, "TripExtra", { id: rid("xp"), tenantId: tA, unitId: uA, productId: pid, kind: "TRANSFER", basis: "PER_BOOKING", mandatory: true, priceMinor: 120_000, currency: "THB", commissionable: false, discountable: true, passThrough: false, taxKind: "NONE", name: JSON.stringify({ th: "รถรับส่งสนามบิน", en: "Airport transfer" }), active: true, updatedAt: new Date() });
-    // รอบเตียง (+45 วัน) — แถวเตียงจาก unitsForVersion ของผัง
-    const date = new Date(Date.now() + 45 * 86_400_000).toISOString().slice(0, 10);
-    const startsAt = new Date(`${date}T01:00:00Z`);
+    // รอบเตียง (+45 วัน · รอบที่สอง +52 วัน) — แถวเตียงจาก unitsForVersion ของผัง
     const rows = {
       decks: await q(`SELECT id, name, "sortOrder", canvas, areas, "backgroundFileId" FROM "VesselDeck" WHERE "versionId" = $1 ORDER BY "sortOrder", id`, [ver]),
       cabins: await q(`SELECT id, "deckId", "cabinKey", code, "cabinTypeId", "bedType", "sellPerBerth", "sortOrder", layout FROM "VesselCabin" WHERE "versionId" = $1 ORDER BY "deckId", "sortOrder", id`, [ver]),
       berths: await q(`SELECT id, "cabinId", "berthKey", code, "sortOrder", "sortKey", "bedKind", sellable FROM "VesselBerth" WHERE "versionId" = $1 ORDER BY "sortKey", id`, [ver]),
     };
-    const us = A((DCORE.unitsForVersion as AnyFn)(rows));
-    const dep = rid("dep");
-    await ins(pool, "TripDeparture", { id: dep, tenantId: tA, unitId: uA, productId: pid, optionId: opt, localDate: date, startsAt, endsAt: new Date(startsAt.getTime() + 3 * 86_400_000 + 8 * 3_600_000), status: "OPEN", capacity: us.filter((x) => x.status === "FREE").length, vesselId: vessel, deckPlanVersionId: ver, cutoffAt: startsAt, updatedAt: new Date() });
-    await pool.query(`INSERT INTO "TripUnit" (id, "tenantId", "unitId", "departureId", "berthId", "cabinId", "sortKey", status, version, "updatedAt") SELECT x.id, $1, $2, $3, x.b, x.c, x.s, x.st, 0, now() FROM unnest($4::text[], $5::text[], $6::text[], $7::text[], $8::text[]) AS x(id, b, c, s, st)`,
-      [tA, uA, dep, us.map((x) => String(x.id)), us.map((x) => String(x.berthId)), us.map((x) => String(x.cabinId)), us.map((x) => String(x.sortKey)), us.map((x) => String(x.status))]);
-    const w: World = { tA, uA, slug, U, dep, prod: { id: pid, opt, adult, child, infant }, cab, d1Hold: null, types };
+    const mkDep = async (days: number): Promise<string> => {
+      const date = new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10);
+      const startsAt = new Date(`${date}T01:00:00Z`);
+      const us = A((DCORE.unitsForVersion as AnyFn)(rows));
+      const dep = rid("dep");
+      await ins(pool, "TripDeparture", { id: dep, tenantId: tA, unitId: uA, productId: pid, optionId: opt, localDate: date, startsAt, endsAt: new Date(startsAt.getTime() + 3 * 86_400_000 + 8 * 3_600_000), status: "OPEN", capacity: us.filter((x) => x.status === "FREE").length, vesselId: vessel, deckPlanVersionId: ver, cutoffAt: startsAt, updatedAt: new Date() });
+      await pool.query(`INSERT INTO "TripUnit" (id, "tenantId", "unitId", "departureId", "berthId", "cabinId", "sortKey", status, version, "updatedAt") SELECT x.id, $1, $2, $3, x.b, x.c, x.s, x.st, 0, now() FROM unnest($4::text[], $5::text[], $6::text[], $7::text[], $8::text[]) AS x(id, b, c, s, st)`,
+        [tA, uA, dep, us.map((x) => String(x.id)), us.map((x) => String(x.berthId)), us.map((x) => String(x.cabinId)), us.map((x) => String(x.sortKey)), us.map((x) => String(x.status))]);
+      return dep;
+    };
+    const dep = await mkDep(45), dep2 = await mkDep(52);
+    const w: World = { tA, uA, slug, U, dep, dep2, prod: { id: pid, opt, adult, child, infant }, cab, cab2: cab, d1Hold: null, mixHold: null, d2Booking: {}, types };
     // D1 = ถือให้ลูกค้าหลายวัน (ตะกร้า · SHOP_CONFIRM) โดยเจ้าของ · D2 = จองและรับเงินเลย (ขาย/รอชำระ ตามบริการ)
     const l1 = [line(w, ["D1"])];
     const q1 = R(R(await (TR.quoteTrips as AnyFn)(SC(w), { lines: l1 }, {})).value);
@@ -309,6 +314,14 @@ try {
     const q2 = R(R(await (TR.quoteTrips as AnyFn)(SC(w), { lines: l2 }, {})).value);
     const b2 = R(await (TR.bookTripsNow as AnyFn)(SC(w), { quote: { lines: l2 }, quoteId: q2.quoteId, quoteExpiresAt: q2.expiresAt, idempotencyKey: `qcb1b${hex(6)}`, booker: { name: "ลูกค้าทดสอบ" }, pay: { method: "PAY_NOW" } }, {}));
     if (b2.ok !== true) console.log(`  ⚠️ จอง D2 ไม่สำเร็จ (ภาพจะไม่มีห้องขายแล้ว): ${fmt(b2).slice(0, 200)}`);
+    else w.d2Booking = R(A(b2.value)[0]);
+    // (ข) ตะกร้าเดียวถือสองรอบ: S2 ของรอบนี้ + D1 ของรอบที่สอง (SHOP_CONFIRM) — ทางตะกร้าหลายรอบของบริการ (เช่นจากจอจองทัวร์)
+    const lm = [line(w, ["S2"], 1), line(w, ["D1"], 2, dep2)];
+    const qm = R(await (TR.quoteTrips as AnyFn)(SC(w), { lines: lm }, {}));
+    if (qm.ok !== true) throw new Error(`ราคา ตะกร้าสองรอบ: ${fmt(qm)}`);
+    const hm = R(await (TR.holdTrips as AnyFn)(SC(w), { quote: { lines: lm }, quoteId: R(qm.value).quoteId, quoteExpiresAt: R(qm.value).expiresAt, idempotencyKey: `qcb1m${hex(6)}`, holdPurpose: "SHOP_CONFIRM" }, {}));
+    if (hm.ok !== true) throw new Error(`ถือ ตะกร้าสองรอบ: ${fmt(hm)}`);
+    w.mixHold = String((R(hm.value).holdIds as string[])[0]);
     return w;
   };
   try { W = await buildWorld(); } catch (e) { worldErr = errMsg(e); console.log(`  ⚠️ ฟิกซ์เจอร์: ${worldErr}`); }
@@ -455,11 +468,11 @@ try {
   });
 
   const shots: { name: string; width: number; over: number }[] = [];
-  const shoot = async (name: string, o: { who?: string; loc?: string; widths?: number[]; act?: (p: Any, width: number) => Promise<void> } = {}) => {
+  const shoot = async (name: string, o: { who?: string; loc?: string; widths?: number[]; viewport?: boolean; act?: (p: Any, width: number) => Promise<void> } = {}) => {
     const w = world();
     for (const width of o.widths ?? [1440, 1024, 360]) {
       const p = await page(w, { w: width, who: o.who, loc: o.loc });
-      try { await go(p, w); if (o.act) { await o.act(p, width); await sleep(500); } const over = await overflowOf(p); shots.push({ name, width, over }); if (over) console.log(`     ↳ ล้น ${name}-${width}: ${await overflowSample(p)}`); if (SHOTS) { mkdirSync(SHOTS, { recursive: true }); await p.screenshot({ path: join(SHOTS, `${name}-${width}.png`), fullPage: true }); } }
+      try { await go(p, w); if (o.act) { await o.act(p, width); await sleep(500); } const over = await overflowOf(p); shots.push({ name, width, over }); if (over) console.log(`     ↳ ล้น ${name}-${width}: ${await overflowSample(p)}`); if (SHOTS) { mkdirSync(SHOTS, { recursive: true }); await p.screenshot({ path: join(SHOTS, `${name}-${width}.png`), fullPage: !o.viewport }); } }
       catch (e) { shots.push({ name, width, over: -1 }); console.log(`  ⚠️ ภาพ ${name}-${width}: ${errMsg(e)}`); } finally { await close(p); }
     }
   };
@@ -470,10 +483,10 @@ try {
     await shoot("b2-03-split", { widths: [1440, 1024], act: async (p) => { await p.click(cabSel("D3")); await p.click(cabSel("S1")); await p.waitForSelector(tid("berth-split")); } });
     await shoot("b2-04-extra", { widths: [1440, 1024], act: async (p) => { await p.click(cabSel("F1")); await p.waitForSelector(tid("berth-extra")); await p.click(tid("berth-extra-check")); await p.waitForSelector(tid("berth-extra-who")); } });
     await shoot("b3-05-hold", { act: async (p, width) => { await p.click(cabSel("D1")); await p.waitForSelector(tid("berth-holdpanel")); await sleep(600); if (width === 360) eq(await count(p, tid("berth-confirm-open")), 0, "มือถือไม่มีปุ่มยืนยัน"); } });
-    await shoot("b3-06-confirm", { widths: [1440, 1024], act: async (p) => { await p.click(cabSel("D1")); await p.click(tid("berth-confirm-open")); await p.waitForSelector(`${tid("berth-confirm-dialog")}[data-ready="1"]`); } });
+    await shoot("b3-06-confirm", { widths: [1440, 1024], viewport: true, act: async (p) => { await p.click(cabSel("D1")); await p.click(tid("berth-confirm-open")); await p.waitForSelector(`${tid("berth-confirm-dialog")}[data-ready="1"]`); } });
     await shoot("b1-07-viewonly", { who: "view" });
     await shoot("b1-08-en", { loc: "en", act: async (p) => { await p.click(cabSel("D1")); await p.waitForSelector(tid("berth-holdpanel")); ok(/Berth map/.test(await txt(p, "h1")), "หัวอังกฤษ"); } });
-    eq(shots.filter((s) => s.over !== 0), [], "ภาพล้นแนวนอน/ถ่ายไม่ได้"); eq(shots.length, 19, "จำนวนภาพ");
+    eq(shots.filter((s) => s.over !== 0), [], "ภาพล้นแนวนอน/ถ่ายไม่ได้"); eq(shots.length, 21, "จำนวนภาพ (5 ฉาก × 3 ขนาด + 3 ฉาก × 2 ขนาด)");
     eq(PAGE_ERRORS.slice(e0), [], "pageerror/hydration");
   });
 
@@ -491,6 +504,57 @@ try {
       ok(!toast.startsWith("ERR"), toast);
       const bk = await q(`SELECT b.code FROM "TripBooking" b JOIN "TripHold" h ON h."bookingId" = b.id WHERE h.id = $1`, [w.d1Hold]);
       ok(bk.length === 1 && toast.includes(String(R(bk[0]).code)), `การจองของ hold D1: ${fmt(bk)} · ${toast}`);
+      eq((p.__logs as string[]).length, 0, "pageerror");
+    } finally { await close(p); }
+  });
+
+  await st("B-7", "(ก) ผู้มีแค่ trips.seat.sell + trips.booking.create (ไม่มี departure.view): ด่านหน้ารอบไม่ให้ผ่าน ⇒ การ์ดบอกเหตุ \"ต้องมีสิทธิ์ดูรอบ\" (status 200 · ไม่ 404/ไม่พัง) · ถ้าเปิดได้ ⇒ เลือก D3 แล้วได้ราคา", async () => {
+    const w = need(); const p = await page(w, { who: "sellonly" });
+    try {
+      const res = await p.goto(`${BASE}${URL_(w)}`, { waitUntil: "networkidle0" }); await sleep(400);
+      const scr = await count(p, tid("berth-screen")), forb = await count(p, tid("trips-forbidden"));
+      console.log(`     ↳ (ก) status ${res?.status()} · จอผัง ${scr} · การ์ดไม่มีสิทธิ์ ${forb}`);
+      ok(res?.status() === 200 && scr + forb === 1, `ต้องเป็นจอผังหรือการ์ดไม่มีสิทธิ์ (status ${res?.status()})`);
+      if (forb) { eq(await attr(p, tid("trips-forbidden"), "data-reason"), "DEPARTURE_VIEW", "การ์ดบอกเหตุ"); ok((await txt(p, tid("trips-forbidden"))).includes("สิทธิ์ดูรอบ"), "ข้อความเหตุ"); if (SHOTS) { mkdirSync(SHOTS, { recursive: true }); await p.screenshot({ path: join(SHOTS, "b1-09-sellonly-1024.png") }); } }
+      if (scr) {
+        await p.click(cabSel("D3")); await p.waitForSelector(`${tid("berth-quote")}:not([data-state="idle"]):not([data-state="loading"])`);
+        const stq = await attr(p, tid("berth-quote"), "data-state");
+        const errq = stq === "err" ? `${await attr(p, tid("berth-quote-error"), "data-code")}/${await attr(p, tid("berth-quote-error"), "data-reason")} ${await txt(p, tid("berth-quote-error"))}` : "";
+        console.log(`     ↳ (ก) ราคา D3: ${stq} ${errq}`);
+        eq(stq, "ok", `ราคาของผู้ขายล้วน ${errq}`);
+      }
+      eq((p.__logs as string[]).length, 0, "pageerror");
+    } finally { await close(p); }
+  });
+
+  await st("B-8", "(ข) ตะกร้ามีที่ถือของรอบอื่น (S2 รอบนี้ + D1 รอบที่สอง): กล่องยืนยันบอกเหตุ + จำนวน และปุ่มยืนยันปิด · ฐานไม่เปลี่ยน (ตะกร้ายัง OPEN · ที่ถือทั้งสองยัง ACTIVE)", async () => {
+    const w = need(); ok(w.mixHold, "ไม่มีตะกร้าสองรอบ"); const p = await page(w);
+    try {
+      await go(p, w); await p.click(cabSel("S2")); await p.waitForSelector(tid("berth-holdpanel")); await p.click(tid("berth-confirm-open"));
+      await p.waitForSelector(tid("berth-confirm-other"));
+      eq(await attr(p, tid("berth-confirm-other"), "data-n"), "1", "จำนวนที่ถือของรอบอื่น"); ok((await txt(p, tid("berth-confirm-other"))).includes("รอบอื่น"), "ข้อความเหตุ");
+      eq(await p.$eval(tid("berth-confirm-go"), (e: Any) => e.disabled), true, "ปุ่มยืนยันปิด");
+      eq((p.__logs as string[]).length, 0, "pageerror");
+    } finally { await close(p); }
+    const hs = await q(`SELECT h.status, b.status bs FROM "TripHold" h JOIN "SellBasket" b ON b.id = h."basketId" WHERE h."basketId" = (SELECT "basketId" FROM "TripHold" WHERE id = $1) ORDER BY h.id`, [w.mixHold]);
+    eq(hs.map((r) => `${r.status}/${r.bs}`), ["ACTIVE/OPEN", "ACTIVE/OPEN"], "ตะกร้า/ที่ถือ");
+  });
+
+  await st("B-9", "(ค) จองและรับเงินเลย (PAY_NOW) หน้าร้าน: บันทึกสถานะการจอง/เตียง/hold ของ D2 · จอแสดงตรงฐาน (ถือรอชำระ ⇒ ป้าย \"รอชำระ\" + เลขจองบนแผง · ขาย ⇒ ขายแล้ว)", async () => {
+    const w = need(); const bid = String(w.d2Booking.bookingId ?? ""); ok(bid, "ไม่มีการจอง D2");
+    const bk = R((await q(`SELECT code, status, "paidSatang" FROM "TripBooking" WHERE id = $1`, [bid]))[0]);
+    const us = (await unitsOfCab(w, "D2")).filter((u) => u.kind !== "EXTRA");
+    const hold = us[0]?.holdId ? R((await q(`SELECT purpose, status, "bookingId", "expiresAt" FROM "TripHold" WHERE id = $1`, [us[0].holdId]))[0]) : {};
+    console.log(`     ↳ (ค) การจอง ${bk.code} สถานะ ${bk.status} จ่ายแล้ว ${bk.paidSatang} · เตียง ${us.map((u) => u.status).join(",")} · hold ${fmt(hold)}`);
+    const p = await page(w);
+    try {
+      await go(p, w);
+      const stc = await attr(p, cabSel("D2"), "data-state");
+      if (us.every((u) => u.status === "HELD")) {
+        eq(stc, "HELD", "การ์ด D2"); ok((await txt(p, cabSel("D2"))).includes("รอชำระ"), "ป้ายรอชำระ");
+        await p.click(cabSel("D2")); await p.waitForSelector(tid("berth-holdpanel"));
+        ok((await txt(p, tid("berth-hold-booking"))).includes(String(bk.code)), "เลขจองบนแผง"); eq(await count(p, tid("berth-confirm-open")), 0, "ไม่มีปุ่มยืนยันซ้ำ"); eq(await count(p, tid("berth-release")), 0, "ไม่มีปุ่มปล่อย (ผูกการจอง)");
+      } else { eq(stc, "SOLD", "การ์ด D2"); ok((await txt(p, cabSel("D2"))).includes(String(bk.code)), "เลขจองบนการ์ด"); }
       eq((p.__logs as string[]).length, 0, "pageerror");
     } finally { await close(p); }
   });

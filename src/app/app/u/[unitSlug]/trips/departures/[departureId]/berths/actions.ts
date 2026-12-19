@@ -9,6 +9,7 @@
 // ไม่มีบริการใหม่: loadBerthMapAction · previewCabinPricesAction · quoteTrips · holdTrips/confirmTrips/bookTripsNow (ผ่าน action เดิม) · extendHold/releaseHold (ผ่าน action เดิม)
 // ─────────────────────────────────────────────────────────────
 import { requireUnit } from "@/lib/core/context";
+import { tenantDb } from "@/lib/core/db";
 import { ForbiddenError, evaluate, type MembershipCtx } from "@/lib/core/rbac";
 import { getDeparture, quoteTrips } from "@/lib/modules/trips";
 import { loadBerthMapAction } from "@/lib/modules/trips/liveaboard/berths-actions";
@@ -454,6 +455,16 @@ function confirmLinesOf(map: BerthMapC, unitId: string, holdId: string, extraPax
   for (const l of lines) if (!l.wholeCabinIds.length) delete (l as Partial<Line>).wholeCabinIds;
   return { ok: true, holdIds: all.map((h) => h.holdId), basketId: first.basketId, lines, codes, previous, needsExtraPax };
 }
+/**
+ * ตะกร้าของ hold มีที่ถือของรอบอื่นที่ยัง ACTIVE กี่รายการ (คำสั่งอ่านเดียว · ร้านจาก session) — บริการยืนยันเฉพาะ hold ที่ส่ง แล้วปิดตะกร้า
+ * ⇒ ที่ถือของรอบอื่นในตะกร้าเดียวกันจะยืนยันไม่ได้อีก · จอนี้เห็นแค่ผังของรอบนี้ จึงปฏิเสธการยืนยันเมื่อมี (ไม่แตะรอบอื่นโดยผู้ใช้ไม่รู้ · ไม่มีตัวอ่านของบริการ)
+ */
+async function otherDepartureHolds(s: Awaited<ReturnType<typeof session>>, basketId: string, departureId: string): Promise<number> {
+  const rows = await tenantDb({ tenantId: s.auth.active.tenantId, unitId: s.unit.id }).$queryRaw<{ n: number }[]>`
+    SELECT count(*)::int AS "n" FROM "TripHold"
+    WHERE "tenantId" = ${s.auth.active.tenantId} AND "basketId" = ${basketId} AND "status" = 'ACTIVE' AND "departureId" <> ${departureId}`;
+  return Number(rows[0]?.n ?? 0);
+}
 function extraPaxOf(v: unknown): Record<string, string> | null {
   if (v === undefined || v === null) return {};
   if (!isRec(v)) return null;
@@ -476,12 +487,14 @@ export async function prepareConfirmAction(unitSlug: string, input: unknown): Pr
   if (!h.ok) return h;
   const c = confirmLinesOf(h.map, s.unit.id, holdId, extraPax);
   if (!c.ok) return c;
-  if (c.needsExtraPax.length) return { ok: true, quoteId: "", currency: "THB", payableMinor: 0, previousMinor: c.previous, holdIds: c.holdIds, cabinCodes: c.codes, needsAck: false, split: null, needsExtraPax: c.needsExtraPax };
+  const others = await otherDepartureHolds(s, c.basketId, departureId);
+  if (others > 0) return { ok: true, quoteId: "", currency: "THB", payableMinor: 0, previousMinor: c.previous, holdIds: c.holdIds, cabinCodes: c.codes, needsAck: false, split: null, needsExtraPax: [], otherHolds: others };
+  if (c.needsExtraPax.length) return { ok: true, quoteId: "", currency: "THB", payableMinor: 0, previousMinor: c.previous, holdIds: c.holdIds, cabinCodes: c.codes, needsAck: false, split: null, needsExtraPax: c.needsExtraPax, otherHolds: 0 };
   const r = (await quoteTrips(s.sell, { lines: c.lines })) as Rec;
   if (r.ok !== true || !isRec(r.value)) return failOf(r);
   const q = quoteC(r.value, []);
   if (!q.ok) return q;
-  return { ok: true, quoteId: q.quoteId, currency: q.currency, payableMinor: q.payableMinor, previousMinor: c.previous, holdIds: c.holdIds, cabinCodes: c.codes, needsAck: q.needsAck, split: q.split, needsExtraPax: [] };
+  return { ok: true, quoteId: q.quoteId, currency: q.currency, payableMinor: q.payableMinor, previousMinor: c.previous, holdIds: c.holdIds, cabinCodes: c.codes, needsAck: q.needsAck, split: q.split, needsExtraPax: [], otherHolds: 0 };
 }
 
 /** ยืนยันการจองจาก hold (B3) — { departureId, holdId, quoteId, booker, pay: PAY_NOW|PAY_LATER, extraPax?, acceptSplit?, idempotencyKey } · trips.booking.create */
@@ -496,6 +509,9 @@ export async function confirmBerthHoldsAction(unitSlug: string, input: unknown):
   if (!h.ok) return h;
   const c = confirmLinesOf(h.map, s.unit.id, holdId, extraPax);
   if (!c.ok) return c;
+  // ห้ามเดาประเภทคนของเตียงเสริม (มติผู้คุม) · ห้ามปิดตะกร้าที่มีที่ถือของรอบอื่น
+  if (c.needsExtraPax.length) return { ok: false, code: "VALIDATION", reason: "EXTRA_PAX_REQUIRED" };
+  if ((await otherDepartureHolds(s, c.basketId, departureId)) > 0) return { ok: false, code: "VALIDATION", reason: "BASKET_OTHER_DEPARTURES" };
   const r = (await confirmTripsAction(unitSlug, {
     basketId: c.basketId,
     holdIds: c.holdIds,

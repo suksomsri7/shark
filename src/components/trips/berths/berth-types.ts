@@ -108,6 +108,6 @@ export type ExtendResult = { ok: true; holdId: string; expires: LocalAt } | Fail
 export type ReleaseResult = { ok: true } | Fail;
 /** เตรียมยืนยัน: ราคาปัจจุบันของ hold ในตะกร้าเดียวกัน เทียบยอดตอนถือ */
 export type PrepareResult =
-  | { ok: true; quoteId: string; currency: string; payableMinor: number; previousMinor: number | null; holdIds: string[]; cabinCodes: string[]; needsAck: boolean; split: SplitC | null; needsExtraPax: string[] }
+  | { ok: true; quoteId: string; currency: string; payableMinor: number; previousMinor: number | null; holdIds: string[]; cabinCodes: string[]; needsAck: boolean; split: SplitC | null; needsExtraPax: string[]; /** ที่ถือของรอบอื่นในตะกร้าเดียวกัน (> 0 ⇒ ยืนยันจากผังนี้ไม่ได้) */ otherHolds: number }
   | Fail;
 export type BookResult = { ok: true; bookings: { bookingId: string; code: string; status: string }[] } | Fail;

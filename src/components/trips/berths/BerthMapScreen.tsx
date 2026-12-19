@@ -3,7 +3,7 @@
 //   🔴 ตัวเลขทุกตัวมาจากบริการ (ผัง · ราคาตั้ง · ใบเสนอ) · ไม่คิดราคา/ความจุเอง · ทุกจุดเรียก action ผ่าน guarded() — ไม่ได้คำตอบ ⇒ "ไม่ทราบผล ให้ดูผังก่อนทำซ้ำ"
 //   🔴 ไม่วาด: ขายแยกเตียง/ช่องเพศ/กล่องยืนยันแชร์ (b2) · hold เอเจนซี่ (L1.12) · โควตา · ยอดเงินรายเคบิน/ลำ · ชื่อแขก · ย้าย/อัปเกรด
 //   มือถือ (≤ 640): ดูผัง + ถือทีละห้อง / ต่ออายุ / ปล่อย เท่านั้น
-import { useCallback, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useMemo, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useLocale, useTranslations } from "next-intl";
 import { loadBerthsAction } from "@/app/app/u/[unitSlug]/trips/departures/[departureId]/berths/actions";
@@ -63,7 +63,17 @@ export default function BerthMapScreen({ unitSlug, initial }: { unitSlug: string
     return next;
   }, [unitSlug, h.departureId, map.header.versionId, t]);
 
+  // แผงข้างอยู่ใต้ผัง (< xl) ⇒ แตะห้องแล้วเลื่อนให้เห็นแผง (ภาพ 08b มือถือ "แตะห้อง ⇒ แผงด้านล่าง")
+  const sideRef = useRef<HTMLElement>(null);
+  const showSide = () =>
+    setTimeout(() => {
+      const el = sideRef.current;
+      if (!el) return;
+      const r = el.getBoundingClientRect();
+      if (r.top > window.innerHeight - 80) el.scrollIntoView({ behavior: "smooth", block: "start" });
+    }, 60);
   const onCabin = (c: CabinC) => {
+    showSide();
     const holdId = c.berths.find((b) => b.status === "HELD" && b.holdId && map.holds[b.holdId])?.holdId;
     if (holdId) {
       setFocus({ kind: "hold", holdId, cabinId: c.cabinId });
@@ -90,7 +100,11 @@ export default function BerthMapScreen({ unitSlug, initial }: { unitSlug: string
     if (!map.prices) return undefined;
     const row = map.prices.byType[c.cabinTypeId];
     if (!row) return null;
-    const xs = map.paxTypes.filter((p) => p.countsCapacity).map((p) => row[p.id]).filter((v): v is number => typeof v === "number");
+    // ราคาของประเภทคนแรกที่นับที่ (ภาพ 08b: ราคานักดำน้ำ/ผู้ใหญ่) · ไม่มีราคา ⇒ ต่ำสุดของประเภทอื่น
+    const counting = map.paxTypes.filter((p) => p.countsCapacity);
+    const first = counting[0] ? row[counting[0].id] : undefined;
+    if (typeof first === "number") return first;
+    const xs = counting.map((p) => row[p.id]).filter((v): v is number => typeof v === "number");
     return xs.length ? Math.min(...xs) : null;
   };
 
@@ -105,13 +119,16 @@ export default function BerthMapScreen({ unitSlug, initial }: { unitSlug: string
         {" › "}
         <span className="[overflow-wrap:anywhere]">{nameOf(h.title, locale)}</span>
       </nav>
-      <header className="flex min-w-0 flex-wrap items-start justify-between gap-3">
+      <header className="flex min-w-0 flex-col gap-1">
         <div className="flex min-w-0 flex-col gap-1">
           <div className="flex min-w-0 flex-wrap items-center gap-2">
             <h1 className="min-w-0 text-xl font-bold text-[color:var(--color-ink)] [overflow-wrap:anywhere]">{t("lvb.berth.title", { title: nameOf(h.title, locale) })}</h1>
             <span data-testid="berth-chip" className="rounded-md border border-[color:var(--color-ink)] px-2 py-0.5 text-xs font-bold text-[color:var(--color-ink)]">
               {t("lvb.berth.chip")}
             </span>
+            <button type="button" data-testid="berth-reload" className={`${BTN} ml-auto`} disabled={loading} onClick={() => void reload()}>
+              ↻ {t("lvb.berth.reload")}
+            </button>
           </div>
           <p data-testid="berth-head" className="flex min-w-0 flex-wrap gap-x-4 gap-y-1 text-sm text-[color:var(--color-ink-soft)]">
             <span>{t("lvb.berth.when", { start: at.full(h.start), end: at.full(h.end) })}</span>
@@ -120,9 +137,6 @@ export default function BerthMapScreen({ unitSlug, initial }: { unitSlug: string
             <span className="text-[color:var(--color-muted)]">{t("lvb.berth.asOf", { tz: h.tz, time: at.full(map.now) })}</span>
           </p>
         </div>
-        <button type="button" data-testid="berth-reload" className={BTN} disabled={loading} onClick={() => void reload()}>
-          ↻ {t("lvb.berth.reload")}
-        </button>
       </header>
 
       {planChanged !== null ? (
@@ -154,7 +168,7 @@ export default function BerthMapScreen({ unitSlug, initial }: { unitSlug: string
         <Kpi label={t("lvb.berth.kpi.held")} value={String(s.held)} sub={t("lvb.berth.kpi.heldRooms", { n: heldRooms })} />
         <Kpi label={t("lvb.berth.kpi.free")} value={String(s.free)} sub={t("lvb.berth.kpi.freeWhole", { n: s.freeCabins })} />
         <Kpi label={t("lvb.berth.kpi.blocked")} value={String(s.blocked)} />
-        <Kpi label={t("lvb.berth.kpi.wholeNow")} value={String(s.freeCabins)} sub={cabins.filter((c) => c.sale.canWhole).map((c) => c.code).join(" ")} />
+        <Kpi label={t("lvb.berth.kpi.wholeNow")} value={String(s.freeCabins)} sub={cabins.filter((c) => c.sale.canWhole).map((c) => c.code).join(" ")} wide={!s.sharedOpen.length} />
         {s.sharedOpen.length ? <Kpi label={t("lvb.berth.kpi.shared")} value={String(s.sharedOpen.reduce((n, x) => n + x.freeBerths, 0))} sub={t("lvb.berth.kpi.sharedSub", { n: s.sharedOpen.length })} testid="berth-kpi-shared" /> : null}
       </div>
 
@@ -166,13 +180,18 @@ export default function BerthMapScreen({ unitSlug, initial }: { unitSlug: string
                 <b className="text-sm text-[color:var(--color-ink)] [overflow-wrap:anywhere]">{nameOf(d.name, locale)}</b>
                 <span className="block text-xs text-[color:var(--color-muted)]">{t("lvb.berth.deck.cabins", { n: d.cabins.length })}</span>
               </div>
-              <ul className="grid min-w-0 flex-1 grid-cols-1 gap-2 rounded-2xl border border-[color:var(--color-line)] p-2 min-[420px]:grid-cols-2 md:grid-cols-3 2xl:grid-cols-4">
+              <div className="relative min-w-0 flex-1 rounded-2xl border border-[color:var(--color-line)] p-2 md:rounded-r-[56px] md:pr-16">
+                <span aria-hidden className="absolute right-4 top-1/2 hidden -translate-y-1/2 text-xs text-[color:var(--color-muted)] md:block">
+                  {t("lvb.berth.deck.bow")}
+                </span>
+              <ul className="grid min-w-0 grid-cols-1 gap-2 min-[420px]:grid-cols-2 md:grid-cols-3 2xl:grid-cols-4">
                 {d.cabins.map((c) => (
                   <li key={c.cabinId} className="min-w-0">
                     <CabinCard c={c} map={map} picked={!!picks[c.cabinId]} focused={focus?.cabinId === c.cabinId} price={priceFrom(c)} onClick={() => onCabin(c)} />
                   </li>
                 ))}
               </ul>
+              </div>
             </div>
           ))}
           <div data-testid="berth-legend" className="flex min-w-0 flex-wrap gap-x-4 gap-y-1 text-xs text-[color:var(--color-ink-soft)]">
@@ -191,7 +210,7 @@ export default function BerthMapScreen({ unitSlug, initial }: { unitSlug: string
           </div>
         </div>
 
-        <aside data-testid="berth-side" className="flex min-w-0 flex-col gap-3">
+        <aside ref={sideRef} data-testid="berth-side" className="flex min-w-0 scroll-mt-4 flex-col gap-3">
           {focus?.kind === "hold" && map.holds[focus.holdId] ? (
             <HoldPanel
               unitSlug={unitSlug}
@@ -229,9 +248,9 @@ export default function BerthMapScreen({ unitSlug, initial }: { unitSlug: string
   );
 }
 
-function Kpi({ label, value, sub, testid }: { label: string; value: string; sub?: string; testid?: string }) {
+function Kpi({ label, value, sub, testid, wide }: { label: string; value: string; sub?: string; testid?: string; wide?: boolean }) {
   return (
-    <div data-testid={testid} className="flex min-w-0 flex-col gap-0.5 bg-[color:var(--color-surface)] px-3 py-2">
+    <div data-testid={testid} className={`flex min-w-0 flex-col gap-0.5 bg-[color:var(--color-surface)] px-3 py-2 ${wide ? "col-span-2 sm:col-span-1" : ""}`}>
       <span className="text-xs text-[color:var(--color-muted)]">{label}</span>
       <b className="text-lg text-[color:var(--color-ink)]">{value}</b>
       {sub ? <span className="text-xs text-[color:var(--color-muted)] [overflow-wrap:anywhere]">{sub}</span> : null}
@@ -272,6 +291,8 @@ function CabinCard({ c, map, picked, focused, price, onClick }: { c: CabinC; map
   const free = ms.filter((b) => b.status === "FREE").length;
   const hold = c.berths.map((b) => (b.holdId ? map.holds[b.holdId] : undefined)).find(Boolean);
   const code = ms.find((b) => b.booking)?.booking?.code;
+  // ป้ายเตียงปิด: เหตุของเคบิน (sale.blockedBy) หรือเตียงหลักที่ปิดในผัง/ตรึง (blockedReason ต่อเตียง)
+  const blockedBy = c.sale.blockedBy ?? ms.find((b) => b.status === "BLOCKED" && b.blockedReason)?.blockedReason;
   const ring = picked || focused ? "ring-2 ring-[color:var(--color-accent)]" : "";
   const border = st === "SOLD" ? "border-2 border-[color:var(--color-ink)]" : st === "HELD" ? "border border-dashed border-[color:var(--color-ink)]" : "border border-[color:var(--color-line)]";
   let line: ReactNode;
@@ -306,9 +327,9 @@ function CabinCard({ c, map, picked, focused, price, onClick }: { c: CabinC; map
         ))}
       </span>
       <span className="text-xs text-[color:var(--color-ink-soft)] [overflow-wrap:anywhere]">{line}</span>
-      {c.sale.blockedBy && st !== "SOLD" ? (
-        <span data-testid="berth-blocked" data-by={c.sale.blockedBy} className="text-xs font-bold text-[color:var(--color-danger)] [overflow-wrap:anywhere]">
-          {t(`lvb.berth.cabin.blocked.${c.sale.blockedBy}`)}
+      {blockedBy && st !== "SOLD" ? (
+        <span data-testid="berth-blocked" data-by={blockedBy} className="text-xs font-bold text-[color:var(--color-danger)] [overflow-wrap:anywhere]">
+          {t(`lvb.berth.cabin.blocked.${blockedBy}`)}
         </span>
       ) : null}
       {c.sale.canWhole ? <span className="text-xs font-bold text-[color:var(--color-accent)]">{t("lvb.berth.cabin.whole")}</span> : st !== "SOLD" && !hold ? <span className="text-xs text-[color:var(--color-muted)]">{t("lvb.berth.cabin.notWhole")}</span> : null}
