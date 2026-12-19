@@ -243,7 +243,7 @@ try {
     const miss = [...PAGES, ...SHELLS, MSG.th, MSG.en].filter((f) => !existsSync(join(ROOT, f)));
     eq(miss, [], "ไฟล์ขาด");
     eq(PAGES.filter((f) => !/export\s+default\s+agentPage\(/.test(strip(read(f)))), [], "หน้าไม่ใช่ agentPage");
-    ok(/messages\/\$\{locale\}\/agent\.json/.test(read("src/i18n/request.ts")) && /\bagent\b\s*\}/.test(read("src/i18n/request.ts")), "ไม่ได้ลงทะเบียน agent");
+    ok(/messages\/\$\{locale\}\/agent\.json/.test(read("src/i18n/request.ts")) && /\bagent\b\s*[,}]/.test(read("src/i18n/request.ts")), "ไม่ได้ลงทะเบียน agent"); // ORACLE-EDIT 19 ธ.ค. (ผู้คุม): K1.2 b1a เพิ่ม namespace ticket ต่อท้าย agent
     ok(!existsSync(join(ROOT, `${APP}/login/login-shell.tsx`)), "login-shell ยังอยู่");
   });
   const TH = flat(JSON.parse(read(MSG.th) || "{}")), EN = flat(JSON.parse(read(MSG.en) || "{}"));
@@ -300,7 +300,10 @@ try {
     ok(/function dropHash[\s\S]{0,200}replaceState\(null, "", window\.location\.pathname\)[\s\S]{0,80}setTimeout/.test(strip(read(`${APP}/_ui/invite.tsx`))), "dropHash ไม่ซิงก์ router ของ Next (state null + หลัง patch)");
     for (const f of [`${APP}/[shop]/invite/page.tsx`, `${APP}/join/page.tsx`]) ok(!/searchParams/.test(strip(read(f))), `${f}: searchParams`);
     const all = [...walk(APP), ...walk("src/components/agent")].filter((x) => /\.(tsx?|css)$/.test(x));
-    eq(all.filter((f) => /\b(sessionStorage|localStorage|indexedDB)\b|location\.search/.test(strip(read(f)))), [], "storage/search");
+    // ORACLE-EDIT 19 ธ.ค. (ผู้คุม · A2.3 b2): ยกเว้นไฟล์เดียว portal-pay-client.tsx (แถบกันโอนซ้ำ · sessionStorage เฉพาะคีย์ agp:pay-seen: · ไม่มี token/invite) — เจตนา S4 (โทเค็นเชิญไม่ลงที่เก็บ) คงเดิม
+    const PAY_SEEN = `${APP}/_ui/portal-pay-client.tsx`;
+    eq(all.filter((f) => f !== PAY_SEEN && /\b(sessionStorage|localStorage|indexedDB)\b|location\.search/.test(strip(read(f)))), [], "storage/search");
+    { const ps = strip(read(PAY_SEEN)); ok(!/\b(localStorage|indexedDB)\b|location\.search|token|invite/i.test(ps), "portal-pay-client: ที่เก็บ/คำต้องห้าม"); ok(/SEEN_PREFIX\s*=\s*"agp:pay-seen:/.test(ps) && (ps.match(/sessionStorage\.(getItem|setItem)\(key/g) ?? []).length === (ps.match(/sessionStorage\./g) ?? []).length, "portal-pay-client: sessionStorage นอกคีย์ agp:pay-seen"); }
     eq(all.filter((f) => /["'`(]\s*(https?:)?\/\/[a-z0-9]/i.test(strip(read(f)).replace(/url\(\s*\)/g, ""))), [], "URL ภายนอก");
   });
   await st("B-7", "[code] ไม่ฝังชื่อแบรนด์/โดเมนแพลตฟอร์ม: ข้อความ agent.json + src/app/agent + components/agent ไม่มี SHARK/shark.in.th/lekaa · จดหมายเชิญร้าน/ทีมฉบับจริง: ไทย+อังกฤษ · มีลิงก์ · ไม่มี SHARK · บอกว่าห้ามส่งต่อ", async () => {
