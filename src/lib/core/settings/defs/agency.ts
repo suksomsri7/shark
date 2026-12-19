@@ -42,6 +42,7 @@ const U_A_P = ["UNIT", "AGENT", "PRODUCT"] as const satisfies readonly ScopeKind
 const U_AT_A = ["UNIT", "AGENT_TIER", "AGENT"] as const satisfies readonly ScopeKind[];
 const U_AT_A_P = ["UNIT", "AGENT_TIER", "AGENT", "PRODUCT"] as const satisfies readonly ScopeKind[];
 const AT_A = ["AGENT_TIER", "AGENT"] as const satisfies readonly ScopeKind[];
+const T_AT_A = ["TENANT", "AGENT_TIER", "AGENT"] as const satisfies readonly ScopeKind[]; // TRIPS A2.4b r1 ▸ ร้านเปิดทั้งร้าน → ระดับ → บัญชี ◂
 const A_P = ["AGENT", "PRODUCT"] as const satisfies readonly ScopeKind[];
 const A_ONLY = ["AGENT"] as const satisfies readonly ScopeKind[];
 
@@ -403,8 +404,8 @@ const DEFS: SettingDef[] = [
   // ── ลิงก์ขาย ── TRIPS A1.8a ▸ A38 (ใบ A1.8 §3.1 · OQ159): อายุลิงก์ขายค่าเริ่มตอนสร้าง · 0 = ไม่หมดอายุ · ชั้น SHOP·AGENT ◂
   row({ key: "agency.link.defaultExpiryDays", type: "days", labelTh: "อายุลิงก์ขายของเอเจนซี่ (วัน)", helpTh: "0 = ไม่หมดอายุ", chain: U_A, schema: INT(0, 3650), d: all(365) }),
 
-  // ── API ของเอเจนซี่ ── TRIPS A2.4b ▸ (ใบ A2.4-current §2 · OQ280): คีย์ API อ่านอย่างเดียว · ค่าเริ่มปิดทุกแม่แบบ · ชั้นระดับ → บัญชี (บัญชีข้ามหน่วย ⇒ ไม่มี UNIT/PRODUCT) ◂
-  row({ key: "agency.api.enabled", type: "bool", labelTh: "เอเจนซี่ใช้คีย์ API (อ่านอย่างเดียว) ได้", helpTh: "ปิด = คีย์ทุกดอกของบัญชีใช้ไม่ได้ทันที · ออกคีย์ใหม่ไม่ได้ (เพิกถอนยังได้)", chain: AT_A, schema: BOOL, d: all(false) }),
+  // ── API ของเอเจนซี่ ── TRIPS A2.4b ▸ (ใบ A2.4-current §2 · OQ280): คีย์ API อ่านอย่างเดียว · ค่าเริ่มปิดทุกแม่แบบ · ชั้นร้าน → ระดับ → บัญชี (r1 ข้อ 6 · บัญชีข้ามหน่วย ⇒ ไม่มี UNIT/PRODUCT) ◂
+  row({ key: "agency.api.enabled", type: "bool", labelTh: "เอเจนซี่ใช้คีย์ API (อ่านอย่างเดียว) ได้", helpTh: "ปิด = คีย์ทุกดอกของบัญชีใช้ไม่ได้ทันที · ออกคีย์ใหม่ไม่ได้ (เพิกถอนยังได้)", chain: T_AT_A, schema: BOOL, d: all(false) }), // 🔴 ห้ามแม่แบบใดตั้งค่าเริ่ม true (หน่วยอ้างอิงของการ resolve เลือกด้วยลำดับ id — แม่แบบต่างกันจะให้ผลตามหน่วยที่บังเอิญได้)
 
   // ── ความเป็นส่วนตัว ──
   row({
