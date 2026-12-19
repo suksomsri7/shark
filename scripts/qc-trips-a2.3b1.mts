@@ -84,11 +84,11 @@ const KEYS = [
   "home.commLink", "home.commAwaiting", "home.ledgerNoSt",
 ];
 
-let pool: pg.Pool | null = null;
+let pool = null as pg.Pool | null;
 const q = async <T extends pg.QueryResultRow = Rec>(sql: string, p: unknown[] = []) => { if (!pool) pool = new pg.Pool({ connectionString: process.env.DATABASE_URL, max: 4 }); return (await pool.query<T>(sql, p)).rows; };
 
 let exitCode = 1;
-let fx: PortalFixture | null = null, fxErr = "", stNote = "";
+let fx = null as PortalFixture | null, fxErr = "", stNote = "";
 let browser = null as Rec | null; let proxy = null as Server | null;
 try {
   console.log(`\n===== ${LABEL} · ${new Date().toISOString()} · base=${BASE_URL || "(ไม่มี — H/B = SKIP)"} =====`);
