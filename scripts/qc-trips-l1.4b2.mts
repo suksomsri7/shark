@@ -155,7 +155,9 @@ try {
     eq(all.filter((f) => !ALLOWED.some((re) => re.test(f))), [], "ไฟล์นอกขอบเขต");
     const panelDiff = execFileSync("git", ["diff", base, "--", PANEL], { cwd: ROOT }).toString();
     const minus = panelDiff.split("\n").filter((l) => /^-[^-]/.test(l)); ok(minus.length <= 2, `แผงรอบแก้เกินจำเป็น (ลบ ${minus.length} บรรทัด)`);
-    for (const f of ["scripts/qc-trips-l1.3b.mts", "scripts/qc-trips-l1.4b1.mts"]) { const d = execFileSync("git", ["diff", "--numstat", base, "--", f], { cwd: ROOT }).toString().trim(); ok(!d || /^1\t1\t/.test(d), `ORACLE-EDIT ${f} เกินหนึ่งบรรทัด: ${d}`); }
+    // ORACLE-EDIT ที่ผู้คุมอนุญาต: l1.4b1 N-6 = 1 บรรทัด · l1.3b B-19 (1 บรรทัด) + B-32 (เลือกเคบินให้ quoteTrips รอบเตียง · ≤ 5 บรรทัด) — ทุกบรรทัดที่เพิ่มของ l1.3b ต้องอยู่ในสองข้อนั้น (มีคำ ORACLE-EDIT หรืออยู่ใต้คอมเมนต์ B-32)
+    const nb = execFileSync("git", ["diff", "--numstat", base, "--", "scripts/qc-trips-l1.4b1.mts"], { cwd: ROOT }).toString().trim(); ok(!nb || /^1\t1\t/.test(nb), `ORACLE-EDIT l1.4b1 เกินหนึ่งบรรทัด: ${nb}`);
+    const n3 = execFileSync("git", ["diff", "--numstat", base, "--", "scripts/qc-trips-l1.3b.mts"], { cwd: ROOT }).toString().trim().split("\t").map(Number); ok(!n3[0] || (n3[0] <= 5 && n3[1] <= 2), `ORACLE-EDIT l1.3b เกินขอบเขต: ${n3.join("/")}`);
   });
   await st("N-2", "ข้อความ th/en ครบคู่ (lvb.berth.* + lvb.dep.*) · ทุก t(\"lvb.…\") ในจอ+แผงรอบมีจริง · คีย์ b2 ครบ (err แชร์ 6 · shareConfirm 3 why · sex.label/why · bybed) · ไทยของเหตุแชร์ = REASON_TH ของบริการ · ข้อความเหตุผลเก็บเพศทำเครื่องหมายว่าเป็นตัวแทน · ไม่มีโควตา/เอเจนซี่/ชื่อแพลตฟอร์ม/อัตโนมัติ", () => {
     const TH = JSON.parse(read("src/messages/th/trips.json")), EN = JSON.parse(read("src/messages/en/trips.json"));
