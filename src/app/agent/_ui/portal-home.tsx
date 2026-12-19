@@ -1,5 +1,6 @@
 // ก · สรุปของฉัน (RUN TRIPS A2.1 รอบ b · ภาพ 04 ก) — server component (ไม่ async) · ตัวเลขทุกตัวมาจาก portalHome (จอไม่คำนวณเงิน)
 // A2.2b: แถวเดินทางเร็ว ๆ นี้เป็นลิงก์ไปรายละเอียดการจอง (H1) · การ์ดแจ้งเตือนวาดโดยหน้า (portal-alerts)
+// A2.3 b1 (Q-1 · Q-16): ป้อนจาก portalDesk แล้ว — คอมฯ = หักแล้ว · เดินทางแล้ว · รอเดินทาง (สามค่าแยก) + ลิงก์ "ที่จะได้รับ" · หลอดวงเงินใช้ usedBp ของบริการ · การ์ดโควตาจากหน้า
 // ยอดขาย · คอมฯ สองบรรทัด (หักแล้วในยอดส่งร้าน / ร้านจะจ่ายผ่านลิงก์ — ไม่รวมกัน) · ยอดต้องส่งร้าน + วงเงิน (แถบใช้ <meter> ให้เบราว์เซอร์คิดสัดส่วน) · ต้องทำ · เดินทางเร็ว ๆ นี้
 import Link from "next/link";
 import type { ReactNode } from "react";
@@ -18,12 +19,18 @@ export type HomeMoney = {
   dueDate?: string | null;
   statementOutstandingSatang?: number | null;
   statementComplete?: boolean | null;
+  /** A2.3 b1: สัดส่วนวงเงินที่ใช้ (basis point จากบริการ · หลอด max 10,000) */
+  usedBp?: number | null;
+  /** A2.3 b1: การจอง PAY_NOW ที่รอร้านรับยอดส่ง */
+  payNowPending?: { count: number; remitSatang: number } | null;
+  /** A2.3 b1: บัญชีเครดิตที่ไม่มีใบแจ้งยอดค้าง (desk.statement = null) ⇒ ป้าย "ยอดในสมุด" */
+  noStatement?: boolean;
 };
 export type HomeData = {
   /** toYmd = วันแรกหลังช่วง (ไม่รวม) ตามบริการ ⇒ จอแสดงวันก่อนหน้า */
   period: { kind: "MONTH" | "YEAR"; fromYmd: string; toYmd: string };
   sales: { bookings: number; pax: number; saleSatang: number };
-  commission: { nettedSatang: number; linkSatang: number; travelledSatang: number };
+  commission: { nettedSatang: number; linkSatang: number; travelledSatang: number; awaitingSatang?: number };
   money: HomeMoney | null;
   todo: TodoItem[] | null;
   upcoming: { code: string; travelDate: string; pax: number; status: string; title: TripText | null; localDate: string | null; startTime: string | null }[] | null;
@@ -31,7 +38,7 @@ export type HomeData = {
 
 const STATUS_CHIP: Record<string, string> = { CONFIRMED: "ink", PAID: "ink", PART_PAID: "ink", HOLD: "", TRAVELLED: "mu", NO_SHOW: "dg" };
 
-export function PortalHome(p: { shop: string; shopName: string; role: string; data: HomeData; alerts?: ReactNode }) {
+export function PortalHome(p: { shop: string; shopName: string; role: string; data: HomeData; alerts?: ReactNode; quota?: ReactNode }) {
   const t = useTranslations("agent.portal.home");
   const locale = useLocale();
   const d = p.data;
@@ -60,7 +67,9 @@ export function PortalHome(p: { shop: string; shopName: string; role: string; da
 
       <div className="k2">
         <div className="kc">
-          <span>{t("sales")}</span>
+          <span>
+            {t("sales")} <i className="tg">{t("inclLinks")}</i>
+          </span>
           <b>{baht(d.sales.saleSatang)}</b>
           <small>{t("salesSub", { bookings: d.sales.bookings, pax: d.sales.pax })}</small>
         </div>
@@ -71,10 +80,16 @@ export function PortalHome(p: { shop: string; shopName: string; role: string; da
             <b>{baht(d.commission.nettedSatang)}</b>
           </div>
           <div className="kl">
-            <span>{t("commLink")}</span>
-            <b>{baht(d.commission.linkSatang)}</b>
+            <span>{t("commTravelledL")}</span>
+            <b>{baht(d.commission.travelledSatang)}</b>
           </div>
-          <small>{t("commTravelled", { amount: baht(d.commission.travelledSatang) })}</small>
+          {hasMoney(d.commission.awaitingSatang) ? (
+            <div className="kl">
+              <span>{t("commAwaiting")}</span>
+              <b>{baht(d.commission.awaitingSatang)}</b>
+            </div>
+          ) : null}
+          <small>{t("commLink", { amount: baht(d.commission.linkSatang) })}</small>
         </div>
       </div>
       {sales ? <p className="mu2">{t("mineOnly")}</p> : null}
@@ -84,6 +99,13 @@ export function PortalHome(p: { shop: string; shopName: string; role: string; da
           {m.method === "PAY_NOW" ? (
             <>
               <div className="fl">{t("payNow")}</div>
+              {m.payNowPending && m.payNowPending.count > 0 ? (
+                <div className="r">
+                  <span>{t("payNowRow", { n: m.payNowPending.count })}</span>
+                  <span className="sp" />
+                  <b className="big">{baht(m.payNowPending.remitSatang)}</b>
+                </div>
+              ) : null}
               <span className="mu2">{t("payNowSub")}</span>
             </>
           ) : m.method === "WALLET" ? (
@@ -104,12 +126,14 @@ export function PortalHome(p: { shop: string; shopName: string; role: string; da
           ) : (
             <>
               <div className="r" style={{ flexWrap: "wrap" }}>
-                <span>{m.dueDate ? t("oweDue", { date: dayMonth(m.dueDate, locale) }) : t("owe")}</span>
+                <span>{m.dueDate ? t("oweDue", { date: dayMonth(m.dueDate, locale) }) : m.noStatement ? t("ledgerNoSt") : t("owe")}</span>
                 {m.overdue ? <span className="tagdg">{t("overdue")}</span> : null}
                 <span className="sp" />
                 <b className="big">{baht(owe)}</b>
               </div>
-              {hasMoney(m.balanceSatang) && hasMoney(m.creditLimitSatang) ? (
+              {typeof m.usedBp === "number" ? (
+                <meter className="pbar" min={0} max={10_000} value={m.usedBp} aria-label={t("used", { used: baht(m.balanceSatang), limit: baht(m.creditLimitSatang) })} />
+              ) : hasMoney(m.balanceSatang) && hasMoney(m.creditLimitSatang) ? (
                 <meter className="pbar" min={0} max={Math.max(1, m.creditLimitSatang)} value={Math.max(0, m.balanceSatang)} aria-label={t("used", { used: baht(m.balanceSatang), limit: baht(m.creditLimitSatang) })} />
               ) : null}
               <div className="r mu2" style={{ flexWrap: "wrap" }}>
@@ -171,6 +195,8 @@ export function PortalHome(p: { shop: string; shopName: string; role: string; da
           )}
         </section>
       )}
+
+      {p.quota}
 
       <Link className="mcd" href={`/agent/${p.shop}/links`} style={{ flexDirection: "row", alignItems: "center", minHeight: 56 }}>
         <span className="tx" style={{ flex: 1, minWidth: 0 }}>

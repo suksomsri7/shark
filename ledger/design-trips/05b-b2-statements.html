@@ -1,0 +1,692 @@
+<!doctype html>
+<html lang="th"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>05b · b2 ใบแจ้งยอด</title>
+<style>
+/* 04e · พอร์ทัลเอเจนซี่: การจอง · รายชื่อผู้เดินทาง · วอเชอร์ · แจ้งเตือน (A2.2 รอบ b) — ภาพร่างนิ่ง
+   ชั้น 1 = เวทีภาพร่าง (ป้ายฉาก ตาราง หัวส่วน) ตามชุด 04c · ชั้น 2 = CSS จริงของจอ src/components/agent/agent.css (ตัดคอมเมนต์ · ใต้ .agp)
+   ชั้น 3 = คลาสที่ต้องเพิ่มใหม่ในรอบ b (ใต้ .agp · ไฟล์ 04e-new.css) · โทเคนสีชุดเดิม ไม่เพิ่มสี · ไม่มีทรัพยากรภายนอก */
+:root{
+  --ink:#0a0a0a; --ink2:#404040; --mut:#737373; --mut2:#a3a3a3;
+  --line:#e5e5e5; --line2:#d4d4d4; --sf:#fff; --sf2:#fafafa; --stage:#f4f5f7;
+  --acc:#1d4ed8; --acc-bg:#e9eefc; --dg:#b91c1c;
+}
+*{box-sizing:border-box;margin:0;padding:0;-webkit-font-smoothing:antialiased}
+body{font-family:'IBM Plex Sans Thai','Noto Sans Thai',system-ui,sans-serif;color:var(--ink);background:var(--stage);font-size:14px;line-height:1.5}
+code,.mono{font-family:ui-monospace,'DejaVu Sans Mono',Menlo,monospace;font-size:.92em}
+.cap{max-width:1440px;margin:0 auto;padding:18px 24px 10px;font-size:12.5px;font-weight:700;color:var(--ink2);line-height:1.6;overflow-wrap:anywhere}
+.cap span{font-weight:400;color:var(--mut)}
+.cid{display:inline-flex;align-items:center;justify-content:center;min-width:34px;height:22px;padding:0 7px;border-radius:6px;background:var(--ink);color:var(--sf);font:700 12px/1 ui-monospace,'DejaVu Sans Mono',monospace;flex:none}
+.slbl{display:flex;align-items:flex-start;gap:8px;margin:0 0 8px;font-size:13px;font-weight:700;color:var(--ink2);min-width:0}
+.slbl .t{min-width:0}
+.slbl small{display:block;font-weight:400;color:var(--mut);font-size:12px;overflow-wrap:anywhere}
+.board{max-width:1440px;margin:0 auto 28px;padding:0 24px;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:28px 24px;align-items:start}
+.sec{max-width:1440px;margin:8px auto 12px;padding:0 24px;font-size:15px;font-weight:700;display:flex;gap:10px;align-items:baseline;flex-wrap:wrap}
+.sec span{font-size:12.5px;font-weight:400;color:var(--mut)}
+/* ป้ายช่องว่างข้อมูล (บนภาพเท่านั้น — ไม่ใช่ของจอจริง) */
+.gp{display:inline-flex;align-items:center;font:700 10.5px/1.4 ui-monospace,'DejaVu Sans Mono',monospace;color:var(--dg);border:1px dashed var(--dg);border-radius:4px;padding:0 4px;white-space:nowrap;vertical-align:middle;background:#fff}
+/* เฟรมจอ: ใช้ .agp จริง แต่ไม่สูงเต็มจอ · แถบล่าง/แถบปุ่มอยู่ในเฟรม (ไม่ fixed) */
+.scr{background:var(--sf);border:1px solid var(--line2);border-radius:16px;overflow:hidden;display:flex;flex-direction:column;min-width:0}
+.scr.agp{min-height:0}
+.scr.w360{width:360px;max-width:100%}
+.agp.scr .tabs,.agp.scr .bb{position:static}
+.agp.scr .pg.pp,.agp.scr .pg.pb{padding-bottom:20px}
+.agp.scr .tabs ul{max-width:none}
+.dimf{position:relative}
+.dimf .dim{position:absolute}
+@media (max-width:1199px){.board{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:760px){
+  .cap{padding:12px 16px 8px}
+  .board{grid-template-columns:minmax(0,1fr);padding:0 12px;gap:24px}
+  .sec{padding:0 16px}
+}
+/* หมายเหตุบนภาพ (ไม่ใช่ส่วนของจอจริง) */
+.anno{border:1px dashed var(--acc);background:var(--acc-bg);border-radius:10px;padding:8px 10px;font-size:12px;line-height:1.5;color:var(--ink2);overflow-wrap:anywhere}
+.anno::before{content:"หมายเหตุภาพ · ";font-weight:700;color:var(--acc)}
+/* 05b · ฉากจอใหญ่: เฟรมกว้างเต็มหน้าต่าง (ช่องข้าง 16) · ≤ 760 = ชิดขอบจริง 390 */
+.dsc{max-width:1440px;margin:0 auto 30px;padding:0 16px;min-width:0}
+.dsc > .scr{width:100%}
+.dgr{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:24px 20px;align-items:start}
+.dgr.g3{grid-template-columns:repeat(3,minmax(0,1fr))}
+.dgr > div{min-width:0}
+.scr .pg.part{max-width:none;padding:16px}
+@media (min-width:1024px){.scr .pg.part{padding:18px 20px}}
+@media (max-width:1199px){.dgr.g3{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:760px){
+  .dsc{padding:0}
+  .dsc .slbl,.dsc > .anno{margin-left:12px;margin-right:12px}
+  .dsc .scr{border-left:0;border-right:0;border-radius:0}
+  .dgr,.dgr.g3{grid-template-columns:minmax(0,1fr);gap:22px}
+  .paperw{padding:0 8px}
+}
+.paperw{background:#e9eaee;padding:24px 16px;border-radius:12px;min-width:0}
+.legend{max-width:1440px;margin:0 auto 14px;padding:0 16px;display:flex;gap:6px 14px;flex-wrap:wrap;font-size:12px;color:var(--mut)}
+
+/* ── CSS จริงของจอ (src/components/agent/agent.css · ตัดคอมเมนต์) ── */
+/* พอร์ทัลเอเจนซี่ (RUN TRIPS A1.2b รอบ b) — ภาษาภาพตามภาพร่าง ledger/design-trips/04c-agent-auth*.html
+   🔴 ทุกกฎอยู่ใต้ .agp (ไม่รั่วไปหน้าอื่นของแอป) · ใช้โทเคนสีชุด design-trips เดิม ไม่เพิ่มสี · ไม่มีทรัพยากรภายนอก
+   มือถือเป็นหลัก: ทุกจอเป็นคอลัมน์กลางกว้างไม่เกิน 420 px บนพื้นขาว (เหมือนกันที่ 390 / 1024 / 1440) */
+.agp {
+  --ag-ink: #0a0a0a;
+  --ag-ink2: #404040;
+  --ag-mut: #737373;
+  --ag-mut2: #a3a3a3;
+  --ag-line: #e5e5e5;
+  --ag-line2: #d4d4d4;
+  --ag-sf: #fff;
+  --ag-sf2: #fafafa;
+  --ag-acc: #1d4ed8;
+  --ag-acc-bg: #e9eefc;
+  --ag-dg: #b91c1c;
+  --ag-navy: #0b132b;
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  background: var(--ag-sf);
+  color: var(--ag-ink);
+  font-size: 14px;
+  line-height: 1.5;
+}
+.agp *,
+.agp *::before,
+.agp *::after { box-sizing: border-box; }
+.agp h1, .agp h2, .agp h3, .agp h4, .agp p, .agp ul, .agp ol { margin: 0; padding: 0; }
+.agp b, .agp strong, .agp h1, .agp h2, .agp h3, .agp h4 { font-weight: 700; }
+.agp .pn ul, .agp .dlg ul, .agp ul.why { list-style: disc; }
+.agp .pn ol { list-style: decimal; }
+.agp button { font: inherit; cursor: pointer; }
+.agp button:disabled { cursor: default; }
+.agp a { color: inherit; text-decoration: none; }
+.agp .mono { font-family: ui-monospace, "DejaVu Sans Mono", Menlo, monospace; font-size: 0.92em; }
+.agp .sr { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
+.agp :focus-visible { outline: 2px solid var(--ag-acc); outline-offset: 2px; }
+.agp .agtop { display: flex; align-items: center; gap: 10px; padding: 10px 16px; border-bottom: 1px solid var(--ag-line); min-height: 56px; }
+.agp .agtop .mk { width: 32px; height: 32px; border-radius: 9px; background: var(--ag-ink); color: var(--ag-sf); display: grid; place-items: center; font-size: 11.5px; font-weight: 700; flex: none; }
+.agp .agtop .mk.o { background: var(--ag-sf); color: var(--ag-ink); border: 1.5px solid var(--ag-ink); }
+.agp .agtop .nm { min-width: 0; flex: 1; }
+.agp .agtop .nm b { display: block; font-size: 14.5px; line-height: 1.3; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.agp .agtop .nm small { display: block; font-size: 12px; color: var(--ag-mut); font-weight: 400; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.agp .lang { display: inline-flex; border: 1px solid var(--ag-line); border-radius: 8px; overflow: hidden; font-size: 12px; flex: none; }
+.agp .lang button { padding: 4px 9px; color: var(--ag-mut); background: var(--ag-sf); border: 0; min-height: 28px; }
+.agp .lang button[aria-pressed="true"] { background: var(--ag-ink); color: var(--ag-sf); font-weight: 700; }
+.agp .av { width: 34px; height: 34px; border-radius: 50%; background: var(--ag-sf2); border: 1px solid var(--ag-line2); display: grid; place-items: center; font-size: 12px; font-weight: 700; color: var(--ag-ink2); flex: none; }
+.agp .pg { padding: 20px 16px 24px; display: flex; flex-direction: column; gap: 14px; min-width: 0; max-width: 420px; width: 100%; margin: 0 auto; }
+.agp .pg h1 { font-size: 20px; line-height: 1.35; }
+.agp .pg h2 { font-size: 16px; line-height: 1.4; }
+.agp .lead { color: var(--ag-ink2); font-size: 14px; }
+.agp .foot { border-top: 1px solid var(--ag-line); padding: 12px 16px; font-size: 12.5px; color: var(--ag-mut); }
+.agp .foot > div { max-width: 420px; margin: 0 auto; display: flex; flex-direction: column; gap: 6px; }
+.agp .back { display: inline-flex; align-items: center; gap: 6px; color: var(--ag-ink2); font-size: 13.5px; align-self: flex-start; background: none; border: 0; padding: 0; min-height: 28px; }
+.agp .back::before { content: "‹"; font-size: 20px; line-height: 1; }
+.agp .grow { flex: 1; }
+.agp h1, .agp h2, .agp h3, .agp p, .agp li, .agp .why, .agp .note, .agp .lead { overflow-wrap: anywhere; }
+.agp .stack { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.agp .fld { display: flex; flex-direction: column; gap: 4px; min-width: 0; border: 0; padding: 0; margin: 0; }
+.agp .lbl { font-size: 13px; color: var(--ag-ink2); font-weight: 600; }
+.agp .lbl i { font-style: normal; font-weight: 400; color: var(--ag-mut); }
+.agp .inp { width: 100%; min-height: 48px; border: 1px solid var(--ag-line2); border-radius: 12px; padding: 0 14px; font: inherit; font-size: 16px; background: var(--ag-sf); color: var(--ag-ink); min-width: 0; }
+.agp .inp::placeholder { color: var(--ag-mut2); }
+.agp .inp:focus { outline: none; border-color: var(--ag-ink); box-shadow: inset 0 0 0 1px var(--ag-ink); }
+.agp .inp[aria-invalid="true"] { border-color: var(--ag-dg); box-shadow: inset 0 0 0 1px var(--ag-dg); }
+.agp .inp[readonly] { background: var(--ag-sf2); color: var(--ag-ink2); }
+.agp .inp:disabled { background: var(--ag-sf2); color: var(--ag-mut2); border-style: dashed; }
+.agp select.inp { appearance: none; background-image: linear-gradient(45deg, transparent 50%, var(--ag-mut) 50%), linear-gradient(135deg, var(--ag-mut) 50%, transparent 50%); background-position: calc(100% - 18px) 21px, calc(100% - 13px) 21px; background-size: 5px 5px; background-repeat: no-repeat; padding-right: 34px; }
+.agp .help { font-size: 12.5px; color: var(--ag-mut); }
+.agp .inbtn { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; min-height: 48px; border-radius: 12px; background: var(--ag-ink); color: var(--ag-sf); font-weight: 700; font-size: 15px; padding: 0 18px; text-align: center; border: 0; }
+.agp .inbtn:disabled, .agp .inbtn.off { background: var(--ag-line); color: var(--ag-mut); }
+.agp .inbtn.gh { background: var(--ag-sf); color: var(--ag-ink); border: 1px solid var(--ag-line2); font-weight: 600; }
+.agp .inbtn.dgr { background: var(--ag-sf); color: var(--ag-dg); border: 1.5px solid var(--ag-dg); }
+.agp .inbtn.dgf { background: var(--ag-dg); color: #fff; }
+.agp .inbtn.dgf:disabled { background: var(--ag-line); color: var(--ag-mut); }
+.agp .lnk { color: var(--ag-ink2); text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--ag-line2); background: none; border: 0; padding: 0; }
+.agp .lnk.acc { color: var(--ag-acc); text-decoration-color: currentColor; }
+.agp .lnk.dg { color: var(--ag-dg); text-decoration-color: currentColor; }
+.agp .lnk.c { align-self: center; min-height: 32px; }
+.agp .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; min-width: 0; }
+.agp .g2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; }
+.agp .errl { color: var(--ag-dg); font-size: 13.5px; display: flex; gap: 6px; align-items: flex-start; }
+.agp .errl::before { content: "!"; flex: none; width: 16px; height: 16px; border-radius: 50%; background: var(--ag-dg); color: #fff; font-size: 11px; font-weight: 700; display: grid; place-items: center; margin-top: 2px; }
+.agp .otp { position: relative; max-width: 340px; }
+.agp .otp .cells { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; pointer-events: none; }
+.agp .otp .cells span { height: 54px; border: 1px solid var(--ag-line2); border-radius: 12px; display: grid; place-items: center; font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; background: var(--ag-sf); }
+.agp .otp.fo .cells span.cur { border-color: var(--ag-ink); box-shadow: inset 0 0 0 1px var(--ag-ink); }
+.agp .otp.err .cells span { border-color: var(--ag-dg); box-shadow: inset 0 0 0 1px var(--ag-dg); }
+.agp .otp.dis .cells span { background: var(--ag-sf2); color: var(--ag-mut2); border-style: dashed; }
+.agp .otp input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0.01; border: 0; font-size: 16px; color: transparent; background: transparent; caret-color: transparent; }
+.agp .sentto { border: 1px solid var(--ag-line); background: var(--ag-sf2); border-radius: 12px; padding: 12px 14px; font-size: 14px; color: var(--ag-ink2); overflow-wrap: anywhere; }
+.agp .sentto b { color: var(--ag-ink); font-family: ui-monospace, "DejaVu Sans Mono", monospace; font-size: 13.5px; white-space: nowrap; }
+.agp .cd { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 13.5px; color: var(--ag-ink2); }
+.agp .cd .wait { border: 1px dashed var(--ag-line2); border-radius: 8px; padding: 4px 10px; color: var(--ag-mut2); font-size: 12.5px; }
+.agp .cd .wait b { font-variant-numeric: tabular-nums; color: var(--ag-ink); }
+.agp .note { display: flex; gap: 10px; align-items: flex-start; border: 1px solid var(--ag-line); background: var(--ag-sf2); border-radius: 12px; padding: 10px 12px; font-size: 13.5px; color: var(--ag-ink2); min-width: 0; }
+.agp .note > span:last-child { min-width: 0; }
+.agp .note.acc { border-color: var(--ag-acc-bg); background: var(--ag-acc-bg); color: var(--ag-ink); }
+.agp .note.dg { border-color: var(--ag-dg); background: var(--ag-sf); color: var(--ag-ink); }
+.agp .note.ink { border: 2px solid var(--ag-ink); background: var(--ag-sf); color: var(--ag-ink); }
+.agp .note .ic { flex: none; width: 18px; height: 18px; border-radius: 50%; border: 1.5px solid currentColor; display: grid; place-items: center; font-size: 11px; font-weight: 700; margin-top: 1px; }
+.agp .note.dg .ic { color: var(--ag-dg); }
+.agp .note.acc .ic { color: var(--ag-acc); }
+.agp .note b { display: block; }
+.agp .stbox { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 10px; padding: 8px 4px; }
+.agp .stbox h1 { font-size: 20px; }
+.agp .stbox .lead { color: var(--ag-ink2); }
+.agp .okc { width: 56px; height: 56px; border-radius: 50%; background: var(--ag-ink); color: var(--ag-sf); display: grid; place-items: center; font-size: 24px; font-weight: 700; flex: none; }
+.agp .okc.wn { background: var(--ag-sf); color: var(--ag-dg); border: 2px solid var(--ag-dg); }
+.agp .okc.wt { font-size: 15px; background: var(--ag-acc-bg); color: var(--ag-acc); border: 2px dashed var(--ag-acc); }
+.agp .okc.nu { background: var(--ag-sf2); color: var(--ag-mut); border: 2px solid var(--ag-line2); }
+.agp .okc.inf { background: var(--ag-sf); color: var(--ag-mut); border: 2px solid var(--ag-line2); }
+.agp .pn { border: 1px solid var(--ag-line2); border-radius: 12px; background: var(--ag-sf2); padding: 12px 14px; display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--ag-ink2); }
+.agp .pn h4 { font-size: 13.5px; color: var(--ag-ink); display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.agp .pn ul, .agp .pn ol { padding-left: 18px; display: flex; flex-direction: column; gap: 3px; }
+.agp .pn summary { color: var(--ag-ink2); text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--ag-line2); cursor: pointer; list-style: none; align-self: flex-start; }
+.agp .pn summary::-webkit-details-marker { display: none; }
+.agp .pn details[open] summary { margin-bottom: 6px; }
+.agp .draft { display: inline-flex; align-items: center; border: 1.5px dashed var(--ag-dg); color: var(--ag-dg); border-radius: 6px; padding: 0 7px; font-size: 11.5px; font-weight: 700; white-space: nowrap; }
+.agp .chk { display: flex; gap: 10px; align-items: flex-start; font-size: 14px; min-width: 0; cursor: pointer; }
+.agp .chk input { flex: none; width: 22px; height: 22px; margin: 1px 0 0; accent-color: var(--ag-ink); }
+.agp .chk input[aria-invalid="true"] { outline: 2px solid var(--ag-dg); outline-offset: 1px; }
+.agp .mcd { border: 1px solid var(--ag-line); border-radius: 16px; padding: 14px; display: flex; flex-direction: column; gap: 10px; min-width: 0; background: var(--ag-sf); }
+.agp .mcd.hi { border: 2px solid var(--ag-ink); }
+.agp .shop { display: flex; gap: 12px; align-items: flex-start; min-width: 0; }
+.agp .shop .lg { width: 40px; height: 40px; border-radius: 10px; background: var(--ag-navy); color: #fff; display: grid; place-items: center; font-weight: 700; font-size: 13px; flex: none; }
+.agp .shop .lg.g { background: var(--ag-sf2); color: var(--ag-mut); border: 1px solid var(--ag-line2); }
+.agp .shop .i { flex: 1; min-width: 0; }
+.agp .shop .i b { display: block; font-size: 15px; line-height: 1.35; overflow-wrap: anywhere; }
+.agp .shop .i small { display: block; color: var(--ag-mut); font-size: 12.5px; overflow-wrap: anywhere; }
+.agp .st { display: inline-flex; align-items: center; gap: 5px; border-radius: 999px; padding: 2px 10px; font-size: 12.5px; font-weight: 700; white-space: nowrap; border: 1.5px solid transparent; flex: none; }
+.agp .st.ok { background: var(--ag-ink); color: var(--ag-sf); }
+.agp .st.wait { background: var(--ag-acc-bg); color: var(--ag-acc); border-color: var(--ag-acc); border-style: dashed; }
+.agp .st.inv { color: var(--ag-ink); border-color: var(--ag-ink); background: var(--ag-sf); }
+.agp .st.sus { background: var(--ag-dg); color: #fff; }
+.agp .why { font-size: 13px; color: var(--ag-ink2); }
+.agp .why.dg { color: var(--ag-dg); }
+.agp .kv { display: grid; grid-template-columns: 118px minmax(0, 1fr); gap: 6px 10px; font-size: 14px; min-width: 0; }
+.agp .kv .k { color: var(--ag-mut); }
+.agp .kv .v { min-width: 0; overflow-wrap: anywhere; }
+.agp .code { display: flex; align-items: center; gap: 8px; border: 1px dashed var(--ag-line2); border-radius: 12px; padding: 8px 8px 8px 14px; background: var(--ag-sf2); min-width: 0; }
+.agp .code b { flex: 1; font: 700 17px/1.3 ui-monospace, "DejaVu Sans Mono", monospace; letter-spacing: 0.04em; min-width: 0; }
+.agp .btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 40px; padding: 0 12px; border: 1px solid var(--ag-line2); border-radius: 10px; background: var(--ag-sf); font-size: 13.5px; color: var(--ag-ink); white-space: nowrap; }
+.agp .btn.sm { min-height: 34px; padding: 0 10px; font-size: 13px; border-radius: 8px; }
+.agp .btn.dgr { color: var(--ag-dg); }
+.agp .lst { display: flex; flex-direction: column; }
+.agp .li { display: flex; align-items: center; gap: 10px; padding: 11px 0; border-top: 1px solid var(--ag-line); font-size: 14px; min-width: 0; position: relative; }
+.agp .li:first-child { border-top: 0; }
+.agp .li.flat { border: 0; padding: 0; }
+.agp .li .i { flex: 1; min-width: 0; }
+.agp .li .i b { display: block; font-weight: 600; overflow-wrap: anywhere; }
+.agp .li .i small { display: block; color: var(--ag-mut); }
+.agp .role { display: inline-flex; border: 1px solid var(--ag-line2); border-radius: 6px; padding: 0 7px; font-size: 12px; color: var(--ag-ink2); white-space: nowrap; }
+.agp .dz { border: 1.5px solid var(--ag-dg); border-radius: 16px; padding: 14px; display: flex; flex-direction: column; gap: 10px; }
+.agp .dz h3 { font-size: 14.5px; color: var(--ag-dg); }
+.agp .radio { display: flex; flex-direction: column; gap: 8px; border: 0; padding: 0; margin: 0; }
+.agp .radio.g2 { display: grid; }
+.agp .radio label { display: flex; gap: 10px; align-items: flex-start; border: 1px solid var(--ag-line); border-radius: 12px; padding: 10px 12px; font-size: 14px; min-width: 0; cursor: pointer; }
+.agp .radio label:has(input:checked) { border: 2px solid var(--ag-ink); padding: 9px 11px; }
+.agp .radio label:has(input:disabled) { cursor: default; color: var(--ag-mut2); background: var(--ag-sf2); }
+.agp .radio input { flex: none; width: 18px; height: 18px; margin: 2px 0 0; accent-color: var(--ag-ink); }
+.agp .radio small { display: block; color: var(--ag-mut); font-size: 12.5px; }
+.agp .steps2 { display: flex; gap: 6px; font-size: 12px; color: var(--ag-mut); list-style: none; }
+.agp .steps2 li { flex: 1; display: flex; flex-direction: column; gap: 4px; }
+.agp .steps2 li::before { content: ""; height: 4px; border-radius: 4px; background: var(--ag-line); }
+.agp .steps2 li.dn::before { background: var(--ag-ink); }
+.agp .steps2 li.on { color: var(--ag-ink); font-weight: 700; }
+.agp .toast { display: flex; gap: 10px; align-items: center; background: var(--ag-ink); color: var(--ag-sf); border-radius: 12px; padding: 10px 14px; font-size: 13.5px; }
+.agp .menu { position: absolute; right: 0; top: calc(100% - 4px); z-index: 5; min-width: 200px; background: var(--ag-sf); border: 1px solid var(--ag-line2); border-radius: 12px; box-shadow: 0 12px 32px rgba(0, 0, 0, 0.14); padding: 6px; display: flex; flex-direction: column; }
+.agp .menu button { text-align: left; background: none; border: 0; border-radius: 8px; padding: 10px 12px; min-height: 40px; font-size: 14px; color: var(--ag-ink); }
+.agp .menu button:hover { background: var(--ag-sf2); }
+.agp .menu button.dg { color: var(--ag-dg); }
+.agp .menu .sep { border-top: 1px solid var(--ag-line); margin: 4px 0; }
+.agp .menu small { display: block; padding: 4px 12px 6px; color: var(--ag-mut); font-size: 12px; }
+.agp .dim { position: fixed; inset: 0; z-index: 50; background: rgba(10, 10, 10, 0.38); padding: 28px 16px; display: grid; place-items: center; overflow-y: auto; }
+.agp .dlg { border-radius: 16px; background: var(--ag-sf); padding: 18px; width: 100%; max-width: 400px; box-shadow: 0 12px 32px rgba(0, 0, 0, 0.16); display: flex; flex-direction: column; gap: 12px; }
+.agp .dlg h3 { font-size: 16.5px; line-height: 1.4; }
+.agp .dlg ul { padding-left: 18px; font-size: 13.5px; color: var(--ag-ink2); display: flex; flex-direction: column; gap: 3px; }
+.agp .dlg .acts { display: flex; gap: 8px; flex-wrap: wrap; }
+.agp .dlg .acts > * { flex: 1 1 140px; width: auto; }
+.agp .soon { border: 1px dashed var(--ag-line2); border-radius: 16px; padding: 22px 16px; text-align: center; color: var(--ag-mut); display: flex; flex-direction: column; gap: 6px; align-items: center; }
+.agp .soon b { color: var(--ag-ink); font-size: 16px; }
+/* ═══════════ พอร์ทัลมือถือ (RUN TRIPS A2.1 รอบ b · ภาพ 04-agent-mobile ก ข ค ง) ═══════════
+   คอลัมน์ 420 กลางจอเหมือนจอ A1.2b · แถบล่าง/แถบปุ่มยึดขอบล่าง (นิ้วโป้ง) · เป้ากด ≥ 44 px */
+.agp .pg.pp { padding-bottom: calc(92px + env(safe-area-inset-bottom)); gap: 12px; }
+.agp .pg.pb { padding-bottom: calc(112px + env(safe-area-inset-bottom)); gap: 12px; }
+.agp .num { font-variant-numeric: tabular-nums; }
+.agp .mu2 { font-size: 12.5px; color: var(--ag-mut); }
+.agp .mu2.dg { color: var(--ag-dg); }
+.agp .r { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.agp .r .sp, .agp .ln .sp { flex: 1; }
+.agp .fl { font-size: 14px; font-weight: 700; }
+.agp .ptop { display: flex; align-items: center; gap: 10px; padding: 10px 16px; border-bottom: 1px solid var(--ag-line); max-width: 452px; width: 100%; margin: 0 auto; min-height: 52px; }
+.agp .ptop .t { flex: 1; min-width: 0; }
+.agp .ptop .t b { display: block; font-size: 14.5px; line-height: 1.3; overflow-wrap: anywhere; }
+.agp .ptop .t small { display: block; font-size: 12px; color: var(--ag-mut); }
+.agp .mh { display: flex; align-items: center; gap: 6px; padding: 8px 10px 8px 6px; border-bottom: 1px solid var(--ag-line); min-height: 56px; }
+.agp .mh > div { max-width: 452px; width: 100%; margin: 0 auto; display: flex; align-items: center; gap: 6px; min-width: 0; }
+.agp .mh .bk { width: 44px; height: 44px; display: grid; place-items: center; border-radius: 12px; font-size: 26px; line-height: 1; color: var(--ag-ink); flex: none; }
+.agp .mh h1 { font-size: 17px; line-height: 1.35; flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.agp .mh h1 small { display: block; font-size: 12px; font-weight: 400; color: var(--ag-mut); }
+.agp .seg { display: inline-flex; background: var(--ag-sf2); border: 1px solid var(--ag-line); border-radius: 12px; padding: 3px; gap: 2px; flex: none; }
+.agp .seg a, .agp .seg button, .agp .seg span { min-height: 34px; padding: 0 12px; border-radius: 9px; display: inline-flex; align-items: center; font-size: 13px; color: var(--ag-mut); border: 0; background: none; white-space: nowrap; }
+.agp .seg .on, .agp .seg [aria-current="page"] { background: var(--ag-sf); color: var(--ag-ink); font-weight: 700; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08); }
+.agp .k2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; }
+.agp .kc { border: 1px solid var(--ag-line); border-radius: 16px; padding: 12px 14px; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.agp .kc > span { font-size: 12.5px; color: var(--ag-mut); }
+.agp .kc > b { font-size: 21px; line-height: 1.25; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.agp .kc small { font-size: 12px; color: var(--ag-mut); display: block; }
+.agp .kc .kl { display: flex; gap: 6px; font-size: 12.5px; color: var(--ag-ink2); }
+.agp .kc .kl b { margin-left: auto; font-variant-numeric: tabular-nums; color: var(--ag-ink); }
+.agp .big { font-size: 20px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.agp meter.pbar { width: 100%; height: 8px; border: 0; border-radius: 8px; background: var(--ag-line); display: block; appearance: none; -webkit-appearance: none; }
+.agp meter.pbar::-webkit-meter-bar { background: var(--ag-line); border: 0; border-radius: 8px; height: 8px; }
+.agp meter.pbar::-webkit-meter-optimum-value, .agp meter.pbar::-webkit-meter-suboptimum-value, .agp meter.pbar::-webkit-meter-even-less-good-value { background: var(--ag-ink); border-radius: 8px; }
+.agp meter.pbar::-moz-meter-bar { background: var(--ag-ink); border-radius: 8px; }
+.agp .tagdg { display: inline-flex; align-items: center; border-radius: 999px; padding: 1px 9px; font-size: 12px; font-weight: 700; background: var(--ag-dg); color: #fff; white-space: nowrap; }
+.agp .todo { display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 8px 0; border-top: 1px solid var(--ag-line); font-size: 14px; min-width: 0; }
+.agp .todo:first-of-type { border-top: 0; }
+.agp .todo .tx { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.agp .todo .tx small { display: block; font-size: 12.5px; color: var(--ag-mut); }
+.agp .todo .ic { width: 20px; flex: none; text-align: center; color: var(--ag-mut); }
+.agp .todo .ic.dg { color: var(--ag-dg); }
+.agp a.todo .ar, .agp .todo .ar { color: var(--ag-mut); font-size: 18px; flex: none; }
+.agp .chip { display: inline-flex; align-items: center; gap: 4px; min-height: 28px; border-radius: 9px; border: 1px solid var(--ag-line2); padding: 0 10px; font-size: 12.5px; font-weight: 600; white-space: nowrap; color: var(--ag-ink2); background: var(--ag-sf); flex: none; }
+.agp .chip.ink { border: 1.5px solid var(--ag-ink); color: var(--ag-ink); font-weight: 700; }
+.agp .chip.dg { border: 1.5px solid var(--ag-dg); color: var(--ag-dg); font-weight: 700; }
+.agp .chip.acc { border-color: var(--ag-acc); color: var(--ag-acc); background: var(--ag-acc-bg); }
+.agp .chip.mu { color: var(--ag-mut); background: var(--ag-sf2); }
+.agp .btn.chipb { min-height: 36px; font-weight: 600; }
+.agp .dates { display: grid; grid-auto-flow: column; grid-auto-columns: calc((100% - 32px) / 5); gap: 8px; overflow-x: auto; scroll-snap-type: x mandatory; padding: 2px 1px 4px; scrollbar-width: none; }
+.agp .dates::-webkit-scrollbar { display: none; }
+.agp .dt { scroll-snap-align: start; border: 1px solid var(--ag-line); border-radius: 14px; min-height: 64px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0; font-size: 12px; color: var(--ag-mut); background: var(--ag-sf); }
+.agp .dt b { font-size: 18px; color: var(--ag-ink); line-height: 1.25; font-variant-numeric: tabular-nums; }
+.agp .dt i { font-style: normal; font-size: 11px; line-height: 1.2; }
+.agp .dt i.ok { color: var(--ag-ink2); }
+.agp .dt.on { border: 2px solid var(--ag-ink); color: var(--ag-ink); }
+.agp .dt.none b { color: var(--ag-mut2); }
+.agp .wk { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 13px; }
+.agp .wk a, .agp .wk span { min-height: 36px; display: inline-flex; align-items: center; padding: 0 4px; color: var(--ag-ink2); }
+.agp .wk span { color: var(--ag-mut2); }
+.agp .np { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); border: 1px solid var(--ag-line); border-radius: 12px; overflow: hidden; }
+.agp .np > div { padding: 8px 6px; display: flex; flex-direction: column; align-items: center; gap: 1px; text-align: center; border-left: 1px solid var(--ag-line); min-width: 0; }
+.agp .np > div:first-child { border-left: 0; }
+.agp .np span { font-size: 11.5px; color: var(--ag-mut); line-height: 1.3; }
+.agp .np b { font-size: 15.5px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.agp .np .me { background: var(--ag-acc-bg); }
+.agp .np .me span, .agp .np .me b { color: var(--ag-acc); }
+.agp a.mcd { color: inherit; }
+.agp a.mcd:active { background: var(--ag-sf2); }
+.agp .mcd.off { background: var(--ag-sf2); }
+.agp .pt { font-size: 15.5px; font-weight: 700; flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.agp .ln { display: flex; align-items: baseline; gap: 8px; font-size: 14px; min-height: 26px; min-width: 0; }
+.agp .ln .k { color: var(--ag-ink2); min-width: 0; overflow-wrap: anywhere; }
+.agp .ln .sp { border-bottom: 1px dotted var(--ag-line2); align-self: center; min-width: 12px; }
+.agp .ln .v { font-variant-numeric: tabular-nums; white-space: nowrap; font-weight: 600; }
+.agp .ln.tt { border-top: 1px solid var(--ag-line); padding-top: 8px; margin-top: 4px; }
+.agp .ln.tt .k, .agp .ln.tt .v { font-size: 17px; font-weight: 700; color: var(--ag-ink); }
+.agp .ln.tt .sp { border: 0; }
+.agp .ln.me .k, .agp .ln.me .v { color: var(--ag-acc); font-weight: 700; }
+.agp .chg { border: 2px solid var(--ag-dg); border-radius: 16px; padding: 12px 14px; display: flex; flex-direction: column; gap: 6px; }
+.agp .chg h3 { font-size: 15px; color: var(--ag-dg); }
+.agp .chg s { color: var(--ag-mut); }
+.agp .stp { display: flex; align-items: center; gap: 10px; min-height: 56px; }
+.agp .stp + .stp { border-top: 1px solid var(--ag-line); }
+.agp .stp .nm { flex: 1; min-width: 0; font-weight: 600; }
+.agp .stp .nm small { display: block; font-weight: 400; color: var(--ag-mut); font-size: 12.5px; }
+.agp .stp .pr { font-size: 13px; color: var(--ag-ink2); font-variant-numeric: tabular-nums; }
+.agp .cnt { display: inline-flex; align-items: center; border: 1px solid var(--ag-line2); border-radius: 12px; overflow: hidden; flex: none; }
+.agp .cnt button { width: 44px; height: 44px; border: 0; background: var(--ag-sf); font-size: 20px; color: var(--ag-ink); }
+.agp .cnt button:disabled { color: var(--ag-line2); }
+.agp .cnt output { min-width: 30px; text-align: center; font-weight: 700; font-size: 16px; font-variant-numeric: tabular-nums; }
+.agp .fld2 { display: flex; flex-direction: column; border: 1px solid var(--ag-line2); border-radius: 12px; padding: 7px 12px 4px; min-width: 0; background: var(--ag-sf); }
+.agp .fld2:focus-within { border-color: var(--ag-ink); box-shadow: inset 0 0 0 1px var(--ag-ink); }
+.agp .fld2[data-bad="1"] { border-color: var(--ag-dg); box-shadow: inset 0 0 0 1px var(--ag-dg); }
+.agp .fld2 label { font-size: 12px; color: var(--ag-mut); }
+.agp .fld2 input { border: 0; outline: 0; padding: 2px 0 6px; font: inherit; font-size: 16px; font-weight: 600; color: var(--ag-ink); background: transparent; min-width: 0; width: 100%; }
+.agp .fld2 input::placeholder { color: var(--ag-mut2); font-weight: 400; }
+.agp .optr { display: flex; align-items: flex-start; gap: 10px; border: 1px solid var(--ag-line2); border-radius: 14px; padding: 12px; font-size: 14px; font-weight: 600; min-width: 0; cursor: pointer; min-height: 56px; background: var(--ag-sf); }
+.agp .optr small { display: block; font-weight: 400; color: var(--ag-mut); font-size: 12.5px; }
+.agp .optr:has(input:checked) { border: 2px solid var(--ag-ink); padding: 11px; }
+.agp .optr:has(input:disabled) { color: var(--ag-mut2); background: var(--ag-sf2); cursor: default; }
+.agp .optr input { width: 20px; height: 20px; margin: 1px 0 0; accent-color: var(--ag-ink); flex: none; }
+.agp .tabs { position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; background: var(--ag-sf); border-top: 1px solid var(--ag-line); padding-bottom: env(safe-area-inset-bottom); }
+.agp .tabs ul { list-style: none; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); max-width: 452px; margin: 0 auto; }
+.agp .tabs a, .agp .tabs .dis { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-height: 60px; font-size: 11.5px; color: var(--ag-mut); }
+.agp .tabs a[aria-current="page"] { color: var(--ag-ink); font-weight: 700; }
+.agp .tabs .dis { color: var(--ag-mut2); }
+.agp .tabs .dis small { font-size: 10px; }
+.agp .tabs svg { width: 22px; height: 22px; }
+.agp .bb { position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; background: var(--ag-sf); border-top: 1px solid var(--ag-line); padding: 10px 16px calc(12px + env(safe-area-inset-bottom)); }
+.agp .bb > div { max-width: 420px; margin: 0 auto; display: flex; flex-direction: column; gap: 6px; }
+.agp .bb .inbtn { min-height: 54px; font-size: 16.5px; border-radius: 14px; }
+.agp .bb .mu2 { text-align: center; }
+.agp .lkc { font: 700 15px/1.3 ui-monospace, "DejaVu Sans Mono", monospace; letter-spacing: 0.03em; overflow-wrap: anywhere; }
+.agp .rowl { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 10px; padding: 9px 0; border-top: 1px solid var(--ag-line); font-size: 13.5px; }
+.agp .rowl:first-of-type { border-top: 0; }
+.agp .rowl .v { text-align: right; font-variant-numeric: tabular-nums; font-weight: 600; }
+.agp .rowl small { color: var(--ag-mut); font-size: 12px; }
+.agp .skel { border-radius: 16px; background: linear-gradient(90deg, var(--ag-sf2), var(--ag-line), var(--ag-sf2)); background-size: 200% 100%; animation: agp-sk 1.2s ease-in-out infinite; }
+@keyframes agp-sk { from { background-position: 100% 0; } to { background-position: -100% 0; } }
+@media (prefers-reduced-motion: reduce) { .agp .skel { animation: none; } }
+.agp .url { border: 1px solid var(--ag-line); background: var(--ag-sf2); border-radius: 10px; padding: 8px 10px; font-size: 13px; overflow-wrap: anywhere; color: var(--ag-ink2); }
+.agp .pg.pb { scroll-padding-bottom: 150px; }
+.agp .fld2 input { scroll-margin-bottom: 150px; }
+html:has(.agp .pg.pb) { scroll-padding-bottom: 150px; }
+/* ═══ RUN TRIPS A2.2 รอบ b — จอการจอง · รายชื่อ · วอเชอร์ · โลโก้ · แจ้งเตือน (ภาพ 04จ–04ซ · ledger/design-trips/04e-agent-bookings.md §4) ═══
+   ตามไฟล์ 04e-new.css ของภาพร่าง · ต่างจากภาพร่าง: .bk ผูกใต้ .pg (กันชนปุ่มย้อนกลับ .mh .bk) · ไม่มี .paper/.paperst (ใช้เฉพาะภาพ) · เพิ่ม .rngx (กล่องเปลี่ยนช่วง) + กฎพิมพ์ A5 */
+.agp .fch{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;padding:1px 1px 3px;margin:0 -16px;padding-left:16px;padding-right:16px}
+.agp .fch::-webkit-scrollbar{display:none}
+.agp .fch .chip{min-height:36px;padding:0 12px;font-size:13px;flex:none}
+.agp .fch .chip b{font-variant-numeric:tabular-nums;margin-left:2px}
+.agp .srch{display:flex;align-items:center;gap:8px;min-height:44px;border:1px solid var(--ag-line2);border-radius:12px;padding:0 12px;background:var(--ag-sf);min-width:0}
+.agp .srch svg{width:18px;height:18px;flex:none;color:var(--ag-mut)}
+.agp .srch input{border:0;outline:0;font:inherit;font-size:16px;flex:1;min-width:0;background:transparent;color:var(--ag-ink)}
+.agp .srch input::placeholder{color:var(--ag-mut2)}
+.agp .srch .x{border:0;background:none;color:var(--ag-mut);font-size:18px;width:32px;height:32px;flex:none}
+.agp .rng{display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--ag-mut);min-width:0;flex-wrap:wrap}
+.agp .rng .sp{flex:1}
+.agp .grp{display:flex;align-items:baseline;gap:8px;font-size:13px;font-weight:700;color:var(--ag-ink2);padding:6px 0 2px;flex-wrap:wrap}
+.agp .grp small{font-weight:400;color:var(--ag-mut);font-size:12px}
+.agp .pg .bk{display:flex;flex-direction:column;gap:6px;border:1px solid var(--ag-line);border-radius:14px;padding:12px 12px 11px 14px;min-width:0;background:var(--ag-sf);color:inherit;position:relative}
+.agp .pg .bk.hl{border:2px solid var(--ag-ink);padding:11px 11px 10px 13px}
+.agp .pg .bk.off{background:var(--ag-sf2)}
+.agp .pg .bk.off .tt,.agp .pg .bk.off .tm{color:var(--ag-mut)}
+.agp .pg .bk .l1{display:flex;align-items:flex-start;gap:8px;min-width:0}
+.agp .pg .bk .tt{flex:1;min-width:0;font-size:14.5px;font-weight:700;line-height:1.4;overflow-wrap:anywhere}
+.agp .pg .bk .tm{font-variant-numeric:tabular-nums;margin-right:4px}
+.agp .pg .bk .l2{display:flex;gap:4px 10px;flex-wrap:wrap;font-size:12.5px;color:var(--ag-mut);min-width:0}
+.agp .pg .bk .l2 .mono{color:var(--ag-ink2);font-weight:700}
+.agp .pg .bk .l2 span{overflow-wrap:anywhere;min-width:0}
+.agp .pg .bk .l3{display:flex;gap:6px;flex-wrap:wrap}
+.agp .pg .bk .l3 .chip{min-height:24px;font-size:12px;padding:0 8px}
+.agp .pg .bk .ar{position:absolute;right:12px;bottom:10px;color:var(--ag-mut);font-size:18px}
+.agp .more{align-self:center}
+.agp .bh{display:flex;flex-direction:column;gap:6px}
+.agp .bh .r1{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.agp .cdl{font:700 16px/1.3 ui-monospace,'DejaVu Sans Mono',monospace;letter-spacing:.03em}
+.agp .sbar{display:flex;gap:10px;align-items:flex-start;border-radius:14px;padding:12px 14px;font-size:13.5px;min-width:0}
+.agp .sbar.acc{background:var(--ag-acc-bg);color:var(--ag-ink)}
+.agp .sbar.dg{border:2px solid var(--ag-dg);color:var(--ag-ink)}
+.agp .sbar.mu{background:var(--ag-sf2);border:1px solid var(--ag-line);color:var(--ag-ink2)}
+.agp .sbar b{display:block;font-size:14.5px}
+.agp .sbar .ic{flex:none;width:22px;height:22px;border-radius:50%;display:grid;place-items:center;font-size:12px;font-weight:700;border:1.5px solid currentColor;margin-top:1px}
+.agp .sbar.acc .ic{color:var(--ag-acc)}
+.agp .sbar.dg .ic{color:var(--ag-dg)}
+.agp .sbar > span:last-child{min-width:0;overflow-wrap:anywhere}
+.agp .newb{display:inline-flex;align-items:center;gap:4px;border-radius:999px;padding:1px 9px;font-size:12px;font-weight:700;background:var(--ag-acc);color:#fff;white-space:nowrap}
+.agp .px{display:flex;align-items:center;gap:10px;min-height:56px;padding:8px 0;border-top:1px solid var(--ag-line);min-width:0;color:inherit}
+.agp .px:first-of-type{border-top:0}
+.agp .px .no{width:28px;height:28px;border-radius:50%;border:1px solid var(--ag-line2);display:grid;place-items:center;font-size:12.5px;font-weight:700;color:var(--ag-ink2);flex:none;font-variant-numeric:tabular-nums}
+.agp .px .no.ok{background:var(--ag-ink);border-color:var(--ag-ink);color:var(--ag-sf)}
+.agp .px .no.dg{border:1.5px solid var(--ag-dg);color:var(--ag-dg)}
+.agp .px .tx{flex:1;min-width:0}
+.agp .px .tx b{display:block;font-size:14.5px;overflow-wrap:anywhere}
+.agp .px .tx b.ph{color:var(--ag-mut2);font-weight:600}
+.agp .px .tx small{display:block;font-size:12.5px;color:var(--ag-mut);overflow-wrap:anywhere}
+.agp .px .tx small.dg{color:var(--ag-dg)}
+.agp .px .ar{color:var(--ag-mut);font-size:18px;flex:none}
+.agp .grpf{display:flex;flex-direction:column;gap:10px;border:0;padding:0;margin:0;min-width:0}
+.agp .grpf legend{font-size:13px;font-weight:700;color:var(--ag-ink2);padding:0;margin-bottom:6px}
+.agp .fld2.ro{background:var(--ag-sf2)}
+.agp .fld2 .rw{display:flex;align-items:center;gap:8px;min-width:0}
+.agp .fld2 .rw input{flex:1}
+.agp .fld2 select{border:0;outline:0;padding:2px 0 6px;font:inherit;font-size:16px;font-weight:600;color:var(--ag-ink);background:transparent;width:100%;appearance:none}
+.agp .fld2 .req{color:var(--ag-dg);font-style:normal}
+.agp .fld2 .fe{font-size:12px;color:var(--ag-dg);padding-bottom:4px}
+.agp .fld2 .fh{font-size:12px;color:var(--ag-mut);padding-bottom:4px}
+.agp .rst{display:flex;align-items:center;gap:10px;min-height:44px;border-top:1px solid var(--ag-line);font-size:14px;min-width:0}
+.agp .rst:first-of-type{border-top:0}
+.agp .rst .k{flex:1;min-width:0;color:var(--ag-ink2);overflow-wrap:anywhere}
+.agp .rst .k small{display:block;color:var(--ag-mut);font-size:12px}
+.agp .vtool{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.agp .vch{border:1px solid var(--ag-line2);border-radius:16px;padding:16px;display:flex;flex-direction:column;gap:12px;background:#fff;min-width:0;position:relative}
+.agp .vch .vh{display:flex;gap:12px;align-items:flex-start;min-width:0}
+.agp .vlg{width:56px;height:56px;border-radius:12px;flex:none;display:grid;place-items:center;overflow:hidden;border:1px solid var(--ag-line)}
+.agp .vlg.tx{background:var(--ag-sf);border:1.5px solid var(--ag-ink);font-weight:700;font-size:17px}
+.agp .vlg svg{width:100%;height:100%}
+.agp .vch .vt{flex:1;min-width:0}
+.agp .vch .vt b{display:block;font-size:16px;line-height:1.35;overflow-wrap:anywhere}
+.agp .vch .vt small{display:block;font-size:12.5px;color:var(--ag-mut);overflow-wrap:anywhere}
+.agp .vch .vt .vk{font:700 11px/1.4 ui-monospace,'DejaVu Sans Mono',monospace;letter-spacing:.12em;color:var(--ag-mut);text-transform:uppercase}
+.agp .vqr{display:flex;gap:12px;align-items:center;border:1px dashed var(--ag-line2);border-radius:12px;padding:10px;min-width:0}
+.agp .vqr svg{width:104px;height:104px;flex:none}
+.agp .vqr .c{min-width:0;flex:1}
+.agp .vqr .c b{display:block;font:700 16px/1.3 ui-monospace,'DejaVu Sans Mono',monospace;letter-spacing:.02em;white-space:nowrap}
+.agp .vqr .c small{display:block;font-size:12px;color:var(--ag-mut)}
+.agp .vkv{display:grid;grid-template-columns:minmax(64px,92px) minmax(0,1fr);gap:6px 10px;font-size:14px;min-width:0}
+.agp .vkv .k{color:var(--ag-mut);font-size:13px}
+.agp .vkv .v{min-width:0;overflow-wrap:anywhere;font-weight:600}
+.agp .vkv .v small{display:block;font-weight:400;color:var(--ag-mut);font-size:12.5px}
+.agp .vch hr{border:0;border-top:1px solid var(--ag-line)}
+.agp .vst{border:3px solid var(--ag-dg);color:var(--ag-dg);border-radius:12px;padding:10px 12px;display:flex;flex-direction:column;align-items:center;text-align:center;gap:2px}
+.agp .vst b{font-size:22px;line-height:1.25;letter-spacing:.02em}
+.agp .vst small{font-size:12.5px;color:var(--ag-ink2)}
+.agp .vst.mu{border-color:var(--ag-line2);color:var(--ag-mut)}
+.agp .vst.wt{border:2px dashed var(--ag-acc);color:var(--ag-acc);background:var(--ag-acc-bg)}
+.agp .vfoot{font-size:11.5px;color:var(--ag-mut);text-align:center}
+.agp .vch.void .vkv,.agp .vch.void .vh{opacity:.55}
+.agp .lgrow{display:flex;gap:14px;align-items:center;min-width:0}
+.agp .lgbox{width:88px;height:88px;border-radius:14px;border:1.5px dashed var(--ag-line2);display:grid;place-items:center;flex:none;background:var(--ag-sf2);overflow:hidden;color:var(--ag-mut);font-size:12px;text-align:center}
+.agp .lgbox svg{width:100%;height:100%}
+.agp .lgrow .i{flex:1;min-width:0;display:flex;flex-direction:column;gap:6px}
+.agp .al{display:flex;align-items:flex-start;gap:10px;min-height:52px;padding:10px 0;border-top:1px solid var(--ag-line);font-size:14px;min-width:0;color:inherit}
+.agp .al:first-of-type{border-top:0}
+.agp .al .ic{width:26px;height:26px;border-radius:50%;flex:none;display:grid;place-items:center;font-size:12px;font-weight:700;border:1.5px solid var(--ag-line2);color:var(--ag-ink2);margin-top:1px}
+.agp .al .ic.dg{border-color:var(--ag-dg);color:var(--ag-dg)}
+.agp .al .ic.acc{border-color:var(--ag-acc);color:var(--ag-acc);background:var(--ag-acc-bg)}
+.agp .al .tx{flex:1;min-width:0;overflow-wrap:anywhere}
+.agp .al .tx b{display:block;font-weight:700}
+.agp .al .tx small{display:block;font-size:12.5px;color:var(--ag-mut)}
+.agp .al .ar{color:var(--ag-mut);font-size:18px;flex:none;align-self:center}
+.agp .tabs .dot{position:relative}
+.agp .tabs .dot::after{content:"";position:absolute;top:-1px;right:-3px;width:8px;height:8px;border-radius:50%;background:var(--ag-dg);border:2px solid var(--ag-sf)}
+.agp .skl{height:14px;border-radius:6px}
+.agp .rngx{font-size:13px;min-width:0}
+.agp .rngx summary{cursor:pointer;display:inline-flex;min-height:32px;align-items:center}
+.agp .rngx form{margin-top:8px;align-items:end}
+.agp .rngx form .btn,.agp .rngx form small{grid-column:1/-1}
+.agp .rngx .fld2 span{font-size:12px;color:var(--ag-mut)}
+.agp .rngx .fld2 input{border:0;outline:0;padding:2px 0 6px;font:inherit;font-size:15px;background:transparent;min-width:0;width:100%}
+.agp .srch a.x{display:grid;place-items:center;text-decoration:none}
+.agp .btn:disabled{color:var(--ag-mut2);background:var(--ag-sf2);cursor:not-allowed}
+.agp .fch a.chip{text-decoration:none}
+.agp .fld2 input[type=file]{font-size:14px;font-weight:400;padding:6px 0}
+@media print{
+  .agp{min-height:0}
+  .agp .agtop,.agp .mh,.agp .tabs,.agp .vtool,.agp .noprint{display:none}
+  .agp .pg{padding:0;gap:0;max-width:none}
+  .agp .vch{border:0;padding:0}
+  @page{size:A5 portrait;margin:10mm}
+}
+
+/* ── 05b · คลาสใหม่ของรอบ A2.3 b (ต่อท้าย src/components/agent/agent.css · ใต้ .agp · ไม่มีสีใหม่ · โทเคน --ag-* เดิม) ──
+   < 1024 px = จอมือถือเดิม (.agtop + .tabs ล่าง · .pg กว้าง ≤ 420) · ≥ 1024 px = หัวจอใหญ่ .dtop + .pg.wd กว้าง ≤ 1280 · ≥ 1200 px = สองคอลัมน์ */
+.agp .dtop{display:none}
+.agp .dtop .lg{width:36px;height:36px;border-radius:10px;flex:none;overflow:hidden;display:grid;place-items:center;background:var(--ag-ink);color:var(--ag-sf);font-size:12px;font-weight:700}
+.agp .dtop .lg svg,.agp .dtop .lg img{width:100%;height:100%;display:block}
+.agp .dtop .nm{min-width:0;max-width:240px}
+.agp .dtop .nm b{display:block;font-size:15px;line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.agp .dtop .nm small{display:block;font-size:12px;color:var(--ag-mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.agp .dtop nav{display:flex;gap:2px;min-width:0;margin-left:12px;align-self:stretch}
+.agp .dtop nav a{display:flex;align-items:center;padding:0 12px;font-size:14px;color:var(--ag-mut);border-bottom:2px solid transparent;margin-bottom:-1px;white-space:nowrap}
+.agp .dtop nav a[aria-current="page"]{color:var(--ag-ink);font-weight:700;border-bottom-color:var(--ag-ink)}
+.agp .dtop .sp{flex:1}
+.agp .dtop .who{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--ag-ink2);white-space:nowrap}
+/* หัวหน้า: ชื่อช่วง + ช่วงวัน + สลับเดือน/ปี + ปุ่ม */
+.agp .dh{display:flex;align-items:center;gap:10px;flex-wrap:wrap;min-width:0}
+.agp .dh .t{flex:1 1 220px;min-width:0}
+.agp .dh .t h1{font-size:20px;line-height:1.3}
+.agp .dh .t small{display:block;font-size:12.5px;color:var(--ag-mut)}
+.agp .dh .inbtn{width:auto;min-height:40px;font-size:14px;padding:0 16px}
+/* KPI 4 ช่อง (มือถือ 2×2 · จอใหญ่ 4) */
+.agp .dk4{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}
+.agp .dk4 .kc{gap:3px}
+.agp .kc .tg{font-style:normal;margin-left:4px;vertical-align:1px;display:inline-flex;align-items:center;min-height:20px;padding:0 7px;border-radius:999px;font-size:11px;font-weight:600;color:var(--ag-ink2);background:var(--ag-sf2);border:1px solid var(--ag-line)}
+.agp .kc .kf{margin-top:auto;padding-top:8px;display:flex;gap:6px 10px;flex-wrap:wrap;align-items:center}
+.agp .kc .kf .btn{min-height:34px;font-size:13px}
+.agp .kc meter.pbar{margin:6px 0 2px}
+.agp .kc .dg{color:var(--ag-dg)}
+.agp .kc .kl.mu b{color:var(--ag-mut)}
+/* เนื้อหาสองคอลัมน์ */
+.agp .dcols{display:flex;flex-direction:column;gap:14px;min-width:0}
+.agp .dmain,.agp .dside{display:flex;flex-direction:column;gap:14px;min-width:0}
+.agp .cdh{display:flex;align-items:center;gap:8px;min-width:0;flex-wrap:wrap}
+.agp .cdh h2{font-size:15px;line-height:1.4;flex:1;min-width:0}
+.agp .cdh small{font-size:12px;color:var(--ag-mut);font-weight:400}
+/* ใบแจ้งยอด · โควตา · คอมฯ ลิงก์ — แถวในการ์ด */
+.agp .qr1{display:flex;gap:10px;align-items:flex-start;padding:9px 0;border-top:1px solid var(--ag-line);font-size:13.5px;min-width:0}
+.agp .qr1:first-of-type{border-top:0}
+.agp .qr1 .tx{flex:1;min-width:0;overflow-wrap:anywhere}
+.agp .qr1 .tx small{display:block;font-size:12px;color:var(--ag-mut)}
+.agp .qr1 .v{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+.agp .qr1 .v small{display:block;font-size:12px;color:var(--ag-mut)}
+.agp .qbar{display:block;width:84px;height:6px;margin:5px 0 0 auto}
+.agp .bigv{font-size:22px;font-weight:700;font-variant-numeric:tabular-nums;line-height:1.25;white-space:nowrap}
+/* แถบเครื่องมือของตาราง */
+.agp .tbar{display:flex;flex-direction:column;gap:10px;min-width:0}
+.agp .tbar .srch{flex:1}
+.agp .tbar .row2{display:flex;gap:8px;align-items:center;flex-wrap:wrap;min-width:0}
+.agp .tbar .row2 .rng{flex:1}
+.agp .exb{display:inline-flex;align-items:center;gap:6px}
+.agp .exb svg{width:16px;height:16px}
+.agp .spin{width:14px;height:14px;border-radius:50%;border:2px solid var(--ag-line2);border-top-color:var(--ag-ink);display:inline-block;flex:none}
+/* ตาราง: จอใหญ่ = ตารางจริง · < 1024 = แถวละการ์ด (ไม่มีเลื่อนแนวนอน) */
+.agp .xtw{min-width:0}
+.agp table.xt{width:100%;border-collapse:collapse;font-size:13.5px}
+.agp .xt thead{display:none}
+.agp .xt tbody,.agp .xt tr,.agp .xt td{display:block}
+.agp .xt tr{border:1px solid var(--ag-line);border-radius:14px;padding:11px 12px;margin-bottom:10px;background:var(--ag-sf)}
+.agp .xt tr.off{background:var(--ag-sf2)}
+.agp .xt td{padding:0;min-width:0;overflow-wrap:anywhere}
+.agp .xt .c1{display:flex;gap:6px 10px;flex-wrap:wrap;align-items:baseline;font-size:12.5px;color:var(--ag-mut)}
+.agp .xt .c1 b{font-family:ui-monospace,'DejaVu Sans Mono',Menlo,monospace;font-size:13px;color:var(--ag-ink)}
+.agp .xt .c2{font-weight:700;font-size:14px;margin:4px 0 2px}
+.agp .xt .c2 small{display:block;font-weight:400;font-size:12.5px;color:var(--ag-mut)}
+.agp .xt .cp,.agp .xt .cs{font-size:12.5px;color:var(--ag-ink2)}
+.agp .xt .cp::before,.agp .xt .cs::before,.agp .xt .cm::before{content:attr(data-l) " · ";color:var(--ag-mut)}
+.agp .xt .cm{display:flex;justify-content:space-between;gap:8px;font-size:13px;border-top:1px dotted var(--ag-line2);padding-top:4px;margin-top:4px;font-variant-numeric:tabular-nums}
+.agp .xt .cm + .cm{border-top:0;margin-top:0;padding-top:0}
+.agp .xt .cm::before{content:attr(data-l)}
+.agp .xt .cst{margin-top:8px}
+.agp .xt .chs{display:flex;gap:6px;flex-wrap:wrap}
+.agp .xt .chip{min-height:24px;font-size:12px;padding:0 8px}
+.agp .xt .na{color:var(--ag-mut)}
+.agp .xt .na small{display:block;font-size:11.5px}
+.agp .xt .me{font-weight:700}
+.agp .whm{color:var(--ag-acc);font-weight:700;margin-left:1px}
+.agp .tnote{font-size:12px;color:var(--ag-mut);display:flex;gap:6px;align-items:flex-start}
+.agp .pgr{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:12.5px;color:var(--ag-mut)}
+.agp .pgr .sp{flex:1}
+/* ใบแจ้งยอด */
+.agp .stl{display:flex;flex-direction:column}
+.agp .stl .ln{min-height:30px;padding:2px 0}
+.agp .xt tr.cut{border:0;padding:0;background:none;margin:0 0 10px}
+.agp .stl .ln .k small{display:block;font-size:11.5px;color:var(--ag-mut);font-weight:400}
+.agp .stl .ln .v.ng{color:var(--ag-ink2)}
+.agp .chk2{display:inline-flex;align-items:center;min-height:20px;padding:0 7px;border-radius:999px;font-size:11px;font-weight:700;color:var(--ag-acc);background:var(--ag-acc-bg);margin-left:6px;white-space:nowrap;vertical-align:middle}
+.agp .stv{text-decoration:line-through;color:var(--ag-mut)}
+/* แผงจ่าย QR */
+.agp .payc{display:flex;flex-direction:column;gap:12px;align-items:stretch;min-width:0}
+.agp .payq{display:flex;flex-direction:column;align-items:center;gap:8px;border:1px solid var(--ag-line);border-radius:16px;padding:16px;min-width:0}
+.agp .payq svg{width:220px;height:220px;max-width:100%}
+.agp .payq .amt{font-size:26px;font-weight:700;font-variant-numeric:tabular-nums}
+.agp .payq .to{font-size:13px;color:var(--ag-ink2);text-align:center}
+.agp .payq .to small{display:block;color:var(--ag-mut);font-family:ui-monospace,'DejaVu Sans Mono',Menlo,monospace}
+.agp .payx{display:flex;flex-direction:column;gap:12px;min-width:0}
+.agp .refb > .mu2{flex:1 1 100%}
+.agp .refb{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;border:1.5px dashed var(--ag-ink);border-radius:12px;padding:8px 12px;min-width:0}
+.agp .refb b{font:700 16px/1.3 ui-monospace,'DejaVu Sans Mono',Menlo,monospace;flex:1;min-width:0;white-space:nowrap}
+.agp ol.steps3{list-style:decimal;padding-left:20px;display:flex;flex-direction:column;gap:6px;font-size:13.5px;color:var(--ag-ink2)}
+/* กระดาษพิมพ์ A4 (พรีวิว) */
+.paper{background:#fff;border:1px solid var(--line2);box-shadow:0 2px 10px rgba(0,0,0,.06);width:794px;max-width:100%;margin:0 auto;padding:40px 44px;font-size:12px;color:var(--ink);min-width:0}
+.paper h1{font-size:18px}
+.paper .ph{display:flex;justify-content:space-between;gap:16px;border-bottom:2px solid var(--ink);padding-bottom:10px;margin-bottom:12px;flex-wrap:wrap}
+.paper .ph small{display:block;color:var(--mut);font-size:11px}
+.paper table{width:100%;border-collapse:collapse;margin:6px 0 12px}
+.paper td,.paper th{padding:4px 2px;border-bottom:1px solid var(--line);text-align:left;font-weight:400;vertical-align:top}
+.paper th{font-size:11px;color:var(--mut)}
+.paper td.n,.paper th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.paper tr.tt td{font-weight:700;font-size:13px;border-bottom:2px solid var(--ink)}
+.paper .pf{margin-top:14px;font-size:10.5px;color:var(--mut);border-top:1px solid var(--line);padding-top:8px}
+
+@media (min-width:1024px){
+  .agp .agtop,.agp .tabs{display:none}
+  .agp .dtop{display:flex;align-items:center;gap:10px;padding:0 32px;min-height:64px;border-bottom:1px solid var(--ag-line);background:var(--ag-sf)}
+  .agp .pg.wd{max-width:1280px;padding:24px 32px 40px;gap:20px}
+  .agp .dh .t h1{font-size:22px}
+  .agp .dk4{grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}
+  .agp .dk4 .kc{padding:14px 16px;border-radius:16px}
+  .agp .dside{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start}
+  .agp .tbar{flex-direction:row;align-items:center;flex-wrap:wrap}
+  .agp .tbar .srch{flex:0 1 340px}
+  .agp .tbar .row2{flex:1}
+  .agp .xt thead{display:table-header-group}
+  .agp .xt tbody{display:table-row-group}
+  .agp .xt tr{display:table-row;border:0;border-radius:0;padding:0;margin:0;background:none}
+  .agp .xt tr.off td{background:var(--ag-sf2)}
+  .agp .xt th{font-size:12px;font-weight:600;color:var(--ag-mut);text-align:left;padding:8px 10px;border-bottom:1px solid var(--ag-line2);white-space:nowrap}
+  .agp .xt td{display:table-cell;padding:10px 8px;border-bottom:1px solid var(--ag-line);vertical-align:top}
+  .agp .xt td.c1 b,.agp .xt td.cs{white-space:nowrap}
+  .agp .xt th{padding:8px}
+  .agp .xt th.n,.agp .xt td.cm{text-align:right}
+  .agp .xt td.c1{display:table-cell;font-size:12px}
+  .agp .xt .c1 b{display:block}
+  .agp .xt .c2{margin:0;font-size:13.5px}
+  .agp .xt .cp::before,.agp .xt .cs::before,.agp .xt .cm::before{content:none}
+  .agp .xt td.cm{display:table-cell;border-top:0;margin:0;padding:10px;font-size:13.5px;white-space:nowrap}
+  .agp .xt .cm + .cm{padding:10px}
+  .agp .xt td.cst{margin:0}
+  .agp .xt .chs{flex-direction:column;align-items:flex-start;gap:4px}
+  .agp .payc{flex-direction:row;align-items:flex-start;gap:20px}
+  .agp .payc > .payq{flex:0 0 340px}
+  .agp .payc > .payx{flex:1;min-width:0;display:flex;flex-direction:column;gap:12px}
+  .agp .stg{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:20px;align-items:start}
+}
+@media (min-width:1200px){
+  .agp .dcols{display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:20px;align-items:start}
+  .agp .dside{display:flex;align-items:stretch}
+}
+/* พิมพ์ใบแจ้งยอด (A4 · ชื่อหน้า stA4 — ไม่ชน @page A5 ของวอเชอร์) */
+@media print{
+  .agp .dtop,.agp .noprint{display:none}
+  .agp .stprint{page:stA4}
+  @page stA4{size:A4 portrait;margin:12mm}
+}
+/* (ต่อ) ตาราง/ส่วนตาราง */
+.agp .dk4.k3{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+.agp .tsec{display:flex;flex-direction:column;gap:12px;min-width:0}
+.agp .xt td.hx{display:none}
+.agp .mback{display:none}
+@media (min-width:1024px){
+  .agp .dk4.k3{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .agp .tsec{border:1px solid var(--ag-line);border-radius:16px;padding:16px 18px}
+  .agp .tsec .fch{margin:0;padding:1px 0 3px;flex-wrap:wrap;overflow:visible}
+  .agp .xt td.hx{display:table-cell}
+  .agp .mh{display:none}
+  .agp .mback{display:inline-flex;align-items:center;gap:4px;font-size:13px;color:var(--ag-mut);margin-bottom:-8px}
+}
+.agp .dside{order:-1}
+@media (min-width:1200px){.agp .dside{order:0}}
+/* หน้าสรุปหน้าเดียว สองโครง: < 1024 = โครงมือถือเดิม (PortalHome) · ≥ 1024 = โครงจอใหญ่ — ข้อมูลชุดเดียว (portalDesk) */
+.agp .dk-only{display:none}
+@media (min-width:1024px){.agp .dk-only{display:flex}.agp .mb-only{display:none}}
+.agp .stg{display:flex;flex-direction:column;gap:14px;min-width:0}
+.agp .scol{display:flex;flex-direction:column;gap:14px;min-width:0}
+@media (min-width:1024px){.agp .stg{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:20px;align-items:start}}
+.agp .dh .t.dkt{display:none}
+@media (min-width:1024px){.agp .dh .t.dkt{display:block}}
+/* รายการผูกใบ: มือถือ = แถวกะทัดรัด (ซ้ายข้อความ · ขวายอด) */
+@media (max-width:1023px){
+  .agp .xt.xe tr{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:0 12px;padding:8px 2px;border:0;border-bottom:1px solid var(--ag-line);border-radius:0;margin:0}
+  .agp .xt.xe tr.cut{display:block;border:0}
+  .agp .xt.xe td.c1,.agp .xt.xe td.c2,.agp .xt.xe td.cp{grid-column:1;font-size:12.5px;margin:0}
+  .agp .xt.xe td.c2{font-weight:400}
+  .agp .xt.xe td.cm{grid-column:2;grid-row:1 / span 3;align-self:center;border:0;margin:0;padding:0;font-size:14px;font-weight:600}
+  .agp .xt.xe .cp::before,.agp .xt.xe .cm::before{content:none}
+}
+</style></head><body>
+<p class="cap">05b · b2 ใบแจ้งยอด <span>— ภาพร่างนิ่ง ไม่ใช่โค้ด · ใช้ CSS จริงของ agent.css ทั้งไฟล์ + คลาสใหม่ "05b" (สเปก 05b-agent-desk.md §6) · ตัวอย่าง: นภัสรา เจ้าของ "ภูเก็ตทราเวลเดสก์" ตัวแทนของร้าน อันดามันไดฟ์ · ดู ณ ศ. 18 ธ.ค. 2569 10:42 เวลาร้าน · เลขชุดเดียวทั้งชุด (สเปก §1) · ไม่มีชื่อแพลตฟอร์ม/โดเมน · กรอบฟ้าเส้นประ = หมายเหตุภาพ (ไม่ใช่ของจอ)</span></p><div class="sec">05ค-1 · รายการใบแจ้งยอด<span>/agent/[ร้าน]/statements · portalStatements({cursor?}) · OWNER/ADMIN/ACCOUNTING (SALES = FORBIDDEN ⇒ ไม่มีเมนู) · ยอดตามใบ = totalSatang · คงเหลือ = outstandingSatang · VOID ที่เคยออก = "ยกเลิกแล้ว" ไม่มีคงเหลือ · ปุ่ม "จ่ายยอดค้างทั้งหมด" ไม่มีตัวเลข (ยอดอยู่ที่แผงจ่าย — จอไม่รวมยอดเอง)</span></div><div class="dsc"><div class="slbl"><span class="cid">05ค-1</span><span class="t">รายการ · ชุดหลัก (ใบเปิด 1 · จ่ายแล้ว 3 · ยกเลิก 1)<small>ใหม่→เก่า · ST-6911-PTD-2 ออกแล้วถูกยกเลิก ⇒ ร้านออกใหม่เป็น ST-6911-PTD-3</small></span></div><div class="scr agp "><header class="dtop"><span class="lg"><svg viewBox="0 0 56 56" aria-label="โลโก้เอเจนซี่"><rect width="56" height="56" fill="#0b132b"/><circle cx="40" cy="17" r="7" fill="#f4b740"/><path d="M0 36c8-6 14-6 22 0s14 6 22 0 9-5 12-4v28H0z" fill="#1d4ed8"/><path d="M0 44c8-6 14-6 22 0s14 6 22 0 9-5 12-4v16H0z" fill="#e9eefc" opacity=".9"/><text x="8" y="25" font-family="system-ui,sans-serif" font-size="11" font-weight="800" fill="#fff">PTD</text></svg></span><span class="nm"><b>ภูเก็ตทราเวลเดสก์</b><small>ตัวแทนของ อันดามันไดฟ์</small></span><nav aria-label="เมนูพอร์ทัล"><a>สรุป</a><a>จอง</a><a>การจอง</a><a aria-current="page">ใบแจ้งยอด</a><a>ลิงก์ขาย</a><a>ทีมงาน</a></nav><span class="sp"></span><span class="who">นภัสรา · เจ้าของ<span class="av">นภ</span></span></header><header class="agtop"><span class="mk" style="overflow:hidden;padding:0"><svg viewBox="0 0 56 56" aria-label="โลโก้เอเจนซี่"><rect width="56" height="56" fill="#0b132b"/><circle cx="40" cy="17" r="7" fill="#f4b740"/><path d="M0 36c8-6 14-6 22 0s14 6 22 0 9-5 12-4v28H0z" fill="#1d4ed8"/><path d="M0 44c8-6 14-6 22 0s14 6 22 0 9-5 12-4v16H0z" fill="#e9eefc" opacity=".9"/><text x="8" y="25" font-family="system-ui,sans-serif" font-size="11" font-weight="800" fill="#fff">PTD</text></svg></span><span class="nm"><b>ภูเก็ตทราเวลเดสก์</b><small>นภัสรา · เจ้าของ</small></span><span class="av">นภ</span></header><header class="mh"><div><span class="bk">‹</span><h1>ใบแจ้งยอด<small>ตัวแทนของ อันดามันไดฟ์</small></h1></div></header><div class="pg wd"><div class="dh"><span class="t dkt"><h1>ใบแจ้งยอด</h1><small>ตัวแทนของ อันดามันไดฟ์ · ร้านออกใบตามรอบของร้าน</small></span><a class="inbtn" style="width:auto">จ่ายยอดค้างทั้งหมด</a></div><section class="tsec" style="gap:12px"><div class="note acc"><span class="ic">i</span><span>สถานะและคงเหลือคิดจากเงินที่ร้านบันทึกรับแล้ว โดยตัดใบเก่าก่อนเสมอ — ไม่ใช่เงินที่โอนตามใบใดใบหนึ่ง · จ่ายครั้งเดียวด้วย QR รวมทุกใบที่ค้าง</span></div><div class="xtw"><table class="xt"><thead><tr><th>เลขใบ</th><th>งวด · ครบกำหนด</th><th class="n">ยอดตามใบ</th><th class="n">คงเหลือ</th><th>สถานะ</th><th></th></tr></thead><tbody><tr><td class="c1"><b>ST-6912-PTD-1</b></td><td class="c2">งวด 1 ธ.ค. – 15 ธ.ค. 2569<small>ครบ 30 ธ.ค. · อีก 12 วัน</small></td><td class="cm" data-l="ยอดตามใบ">66,234.65</td><td class="cm me" data-l="คงเหลือ">66,234.65</td><td class="cst"><div class="chs"><span class="chip ink">ออกแล้ว</span></div></td><td class="cp hx" style="text-align:right;color:var(--ag-mut)">›</td></tr><tr class="off"><td class="c1"><b>ST-6911-PTD-3</b></td><td class="c2">งวด 16 พ.ย. – 30 พ.ย. 2569<small>ครบ 15 ธ.ค.</small></td><td class="cm" data-l="ยอดตามใบ">50,270.50</td><td class="cm me" data-l="คงเหลือ">0.00</td><td class="cst"><div class="chs"><span class="chip mu">จ่ายแล้ว</span></div></td><td class="cp hx" style="text-align:right;color:var(--ag-mut)">›</td></tr><tr class="off"><td class="c1"><b>ST-6911-PTD-2</b></td><td class="c2">งวด 16 พ.ย. – 30 พ.ย. 2569<small>ครบ 15 ธ.ค.</small></td><td class="cm" data-l="ยอดตามใบ"><span class="stv">52,140.00</span></td><td class="cm me" data-l="คงเหลือ"><span class="na">—</span></td><td class="cst"><div class="chs"><span class="chip mu">ยกเลิกแล้ว</span></div></td><td class="cp hx" style="text-align:right;color:var(--ag-mut)">›</td></tr><tr class="off"><td class="c1"><b>ST-6911-PTD-1</b></td><td class="c2">งวด 1 พ.ย. – 15 พ.ย. 2569<small>ครบ 30 พ.ย.</small></td><td class="cm" data-l="ยอดตามใบ">43,089.00</td><td class="cm me" data-l="คงเหลือ">0.00</td><td class="cst"><div class="chs"><span class="chip mu">จ่ายแล้ว</span></div></td><td class="cp hx" style="text-align:right;color:var(--ag-mut)">›</td></tr><tr class="off"><td class="c1"><b>ST-6910-PTD-2</b></td><td class="c2">งวด 16 ต.ค. – 31 ต.ค. 2569<small>ครบ 15 พ.ย.</small></td><td class="cm" data-l="ยอดตามใบ">28,726.00</td><td class="cm me" data-l="คงเหลือ">0.00</td><td class="cst"><div class="chs"><span class="chip mu">จ่ายแล้ว</span></div></td><td class="cp hx" style="text-align:right;color:var(--ag-mut)">›</td></tr></tbody></table></div><div class="pgr"><span>หน้าละ 20 · ใหม่ไปเก่า</span><span class="sp"></span><span>ครบแล้ว</span></div></section></div><nav class="tabs"><ul><li><a aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 11.5 12 5l8 6.5V20a1 1 0 0 1-1 1h-4.5v-5.5h-5V21H5a1 1 0 0 1-1-1z" /></svg>สรุป</a></li><li><a><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="6" /><path d="m20 20-4.2-4.2" /></svg>จอง</a></li><li><a><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01" /></svg>การจอง</a></li><li><a><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="6" width="18" height="13" rx="2.5" /><path d="M3 10h18M16 14.5h2" /></svg>บัญชี</a></li></ul></nav></div></div><div class="dsc"><div class="slbl"><span class="cid">05ค-1b</span><span class="t">ใบเปิด 2 ใบ · ใบเก่าจ่ายบางส่วนและค้างเกินกำหนด (ตัวแปร 05ก-1b)<small>ST-6912-PTD-1 ยอดตามใบ 86,505.15 คงเหลือ 66,234.65 (ISSUED) · ST-6911-PTD-3 คงเหลือ 20,270.50 (PARTIAL · overdue)</small></span></div><div class="scr agp "><div class="pg wd part"><div class="note acc"><span class="ic">i</span><span>สถานะและคงเหลือคิดจากเงินที่ร้านบันทึกรับแล้ว โดยตัดใบเก่าก่อนเสมอ — ไม่ใช่เงินที่โอนตามใบใดใบหนึ่ง · จ่ายครั้งเดียวด้วย QR รวมทุกใบที่ค้าง</span></div><div class="xtw"><table class="xt"><thead><tr><th>เลขใบ</th><th>งวด · ครบกำหนด</th><th class="n">ยอดตามใบ</th><th class="n">คงเหลือ</th><th>สถานะ</th><th></th></tr></thead><tbody><tr><td class="c1"><b>ST-6912-PTD-1</b></td><td class="c2">งวด 1 ธ.ค. – 15 ธ.ค. 2569<small>ครบ 30 ธ.ค. · อีก 12 วัน</small></td><td class="cm" data-l="ยอดตามใบ">86,505.15</td><td class="cm me" data-l="คงเหลือ">66,234.65</td><td class="cst"><div class="chs"><span class="chip ink">ออกแล้ว</span></div></td><td class="cp hx" style="text-align:right;color:var(--ag-mut)">›</td></tr><tr><td class="c1"><b>ST-6911-PTD-3</b></td><td class="c2">งวด 16 พ.ย. – 30 พ.ย. 2569<small><span style="color:var(--ag-dg)">ครบ 15 ธ.ค. · เลยมา 3 วัน</span></small></td><td class="cm" data-l="ยอดตามใบ">50,270.50</td><td class="cm me" data-l="คงเหลือ">20,270.50</td><td class="cst"><div class="chs"><span class="chip acc">จ่ายบางส่วน</span><span class="chip dg">ค้างเกินกำหนด</span></div></td><td class="cp hx" style="text-align:right;color:var(--ag-mut)">›</td></tr><tr class="off"><td class="c1"><b>ST-6911-PTD-2</b></td><td class="c2">งวด 16 พ.ย. – 30 พ.ย. 2569<small>ครบ 15 ธ.ค.</small></td><td class="cm" data-l="ยอดตามใบ"><span class="stv">52,140.00</span></td><td class="cm me" data-l="คงเหลือ"><span class="na">—</span></td><td class="cst"><div class="chs"><span class="chip mu">ยกเลิกแล้ว</span></div></td><td class="cp hx" style="text-align:right;color:var(--ag-mut)">›</td></tr><tr class="off"><td class="c1"><b>ST-6911-PTD-1</b></td><td class="c2">งวด 1 พ.ย. – 15 พ.ย. 2569<small>ครบ 30 พ.ย.</small></td><td class="cm" data-l="ยอดตามใบ">43,089.00</td><td class="cm me" data-l="คงเหลือ">0.00</td><td class="cst"><div class="chs"><span class="chip mu">จ่ายแล้ว</span></div></td><td class="cp hx" style="text-align:right;color:var(--ag-mut)">›</td></tr><tr class="off"><td class="c1"><b>ST-6910-PTD-2</b></td><td class="c2">งวด 16 ต.ค. – 31 ต.ค. 2569<small>ครบ 15 พ.ย.</small></td><td class="cm" data-l="ยอดตามใบ">28,726.00</td><td class="cm me" data-l="คงเหลือ">0.00</td><td class="cst"><div class="chs"><span class="chip mu">จ่ายแล้ว</span></div></td><td class="cp hx" style="text-align:right;color:var(--ag-mut)">›</td></tr></tbody></table></div></div></div></div><div class="dsc"><div class="slbl"><span class="cid">05ค-1c</span><span class="t">ยังไม่มีใบแจ้งยอด<small>items [] · ทางไปต่อ: กลับหน้าสรุป · ไม่มีปุ่มจ่าย</small></span></div><div class="scr agp "><header class="dtop"><span class="lg"><svg viewBox="0 0 56 56" aria-label="โลโก้เอเจนซี่"><rect width="56" height="56" fill="#0b132b"/><circle cx="40" cy="17" r="7" fill="#f4b740"/><path d="M0 36c8-6 14-6 22 0s14 6 22 0 9-5 12-4v28H0z" fill="#1d4ed8"/><path d="M0 44c8-6 14-6 22 0s14 6 22 0 9-5 12-4v16H0z" fill="#e9eefc" opacity=".9"/><text x="8" y="25" font-family="system-ui,sans-serif" font-size="11" font-weight="800" fill="#fff">PTD</text></svg></span><span class="nm"><b>ภูเก็ตทราเวลเดสก์</b><small>ตัวแทนของ อันดามันไดฟ์</small></span><nav aria-label="เมนูพอร์ทัล"><a>สรุป</a><a>จอง</a><a>การจอง</a><a aria-current="page">ใบแจ้งยอด</a><a>ลิงก์ขาย</a><a>ทีมงาน</a></nav><span class="sp"></span><span class="who">นภัสรา · เจ้าของ<span class="av">นภ</span></span></header><header class="agtop"><span class="mk" style="overflow:hidden;padding:0"><svg viewBox="0 0 56 56" aria-label="โลโก้เอเจนซี่"><rect width="56" height="56" fill="#0b132b"/><circle cx="40" cy="17" r="7" fill="#f4b740"/><path d="M0 36c8-6 14-6 22 0s14 6 22 0 9-5 12-4v28H0z" fill="#1d4ed8"/><path d="M0 44c8-6 14-6 22 0s14 6 22 0 9-5 12-4v16H0z" fill="#e9eefc" opacity=".9"/><text x="8" y="25" font-family="system-ui,sans-serif" font-size="11" font-weight="800" fill="#fff">PTD</text></svg></span><span class="nm"><b>ภูเก็ตทราเวลเดสก์</b><small>นภัสรา · เจ้าของ</small></span><span class="av">นภ</span></header><header class="mh"><div><span class="bk">‹</span><h1>ใบแจ้งยอด<small>ตัวแทนของ อันดามันไดฟ์</small></h1></div></header><div class="pg wd"><div class="dh"><span class="t dkt"><h1>ใบแจ้งยอด</h1><small>ตัวแทนของ อันดามันไดฟ์ · ร้านออกใบตามรอบของร้าน</small></span></div><section class="tsec" style="gap:12px"><div class="stbox" style="text-align:center;padding:28px 8px"><h2 style="font-size:16px">ยังไม่มีใบแจ้งยอดจากร้าน</h2><p class="mu2" style="margin:6px 0 12px">ร้านออกใบตามรอบของร้าน — ยอดที่ยังไม่ออกใบดูได้ที่การ์ดวงเงินบนหน้าสรุป</p><div class="r" style="justify-content:center"><a class="btn">กลับหน้าสรุป</a></div></div></section></div><nav class="tabs"><ul><li><a aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 11.5 12 5l8 6.5V20a1 1 0 0 1-1 1h-4.5v-5.5h-5V21H5a1 1 0 0 1-1-1z" /></svg>สรุป</a></li><li><a><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="6" /><path d="m20 20-4.2-4.2" /></svg>จอง</a></li><li><a><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01" /></svg>การจอง</a></li><li><a><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="6" width="18" height="13" rx="2.5" /><path d="M3 10h18M16 14.5h2" /></svg>บัญชี</a></li></ul></nav></div></div><div class="dsc"><div class="slbl"><span class="cid">05ค-1d</span><span class="t">ฝ่ายขายเปิดลิงก์ใบแจ้งยอดตรง ๆ (FORBIDDEN) · โหลดไม่สำเร็จ<small>FORBIDDEN ⇒ ข้อความบทบาท + กลับหน้าสรุป (ไม่มีลองใหม่) · ผิดพลาดอื่น ⇒ ลองอีกครั้ง</small></span></div><div class="dgr"><div><div class="scr agp "><div class="pg wd part"><div class="stbox" style="text-align:center;padding:24px 8px"><h2 style="font-size:16px">ใบแจ้งยอดดูได้เฉพาะเจ้าของ ผู้ดูแล และฝ่ายบัญชี</h2><p class="mu2" style="margin:6px 0 12px">ถามยอดที่ต้องส่งร้านจากเจ้าของบัญชีของคุณ</p><div class="r" style="justify-content:center"><a class="btn">กลับหน้าสรุป</a></div></div></div></div></div><div><div class="scr agp "><div class="pg wd part"><div class="stbox" style="text-align:center;padding:24px 8px"><h2 style="font-size:16px">เปิดใบแจ้งยอดไม่สำเร็จ</h2><p class="mu2" style="margin:6px 0 12px">ตรวจอินเทอร์เน็ตแล้วลองอีกครั้ง</p><div class="r" style="justify-content:center;flex-wrap:wrap"><a class="btn" style="font-weight:700;border-color:var(--ag-ink)">ลองอีกครั้ง</a><a class="btn">กลับหน้าสรุป</a></div></div></div></div></div></div></div><div class="sec">05ค-2 · รายละเอียดใบ + พิมพ์ A4<span>/agent/[ร้าน]/statements/[code] · portalStatement({code}) · ไม่มี QR ในหน้านี้ (payAccount ⇒ ปุ่มไปแผงจ่ายรวม) · ใบที่มองไม่เห็น/DRAFT ⇒ NOT_FOUND รูปประตู</span></div><div class="dsc"><div class="slbl"><span class="cid">05ค-2</span><span class="t">ST-6912-PTD-1 · บรรทัด 11 ช่อง · คงเหลือแยก · เงินรับ · รายการผูกใบ<small>lines.* (ยอดเอกสาร · เครื่องหมาย − ของคอมฯ/VAT คอมฯ/รับชำระ = ป้ายคงที่ต่อบรรทัด ไม่ใช่การคำนวณ) · whtNote ⇒ ป้าย "ตรวจกับนักบัญชีของร้าน" · outstandingSatang · receivedSatang + receipts[] · entries[] + entriesMore</small></span></div><div class="scr agp "><header class="dtop"><span class="lg"><svg viewBox="0 0 56 56" aria-label="โลโก้เอเจนซี่"><rect width="56" height="56" fill="#0b132b"/><circle cx="40" cy="17" r="7" fill="#f4b740"/><path d="M0 36c8-6 14-6 22 0s14 6 22 0 9-5 12-4v28H0z" fill="#1d4ed8"/><path d="M0 44c8-6 14-6 22 0s14 6 22 0 9-5 12-4v16H0z" fill="#e9eefc" opacity=".9"/><text x="8" y="25" font-family="system-ui,sans-serif" font-size="11" font-weight="800" fill="#fff">PTD</text></svg></span><span class="nm"><b>ภูเก็ตทราเวลเดสก์</b><small>ตัวแทนของ อันดามันไดฟ์</small></span><nav aria-label="เมนูพอร์ทัล"><a>สรุป</a><a>จอง</a><a>การจอง</a><a aria-current="page">ใบแจ้งยอด</a><a>ลิงก์ขาย</a><a>ทีมงาน</a></nav><span class="sp"></span><span class="who">นภัสรา · เจ้าของ<span class="av">นภ</span></span></header><header class="agtop"><span class="mk" style="overflow:hidden;padding:0"><svg viewBox="0 0 56 56" aria-label="โลโก้เอเจนซี่"><rect width="56" height="56" fill="#0b132b"/><circle cx="40" cy="17" r="7" fill="#f4b740"/><path d="M0 36c8-6 14-6 22 0s14 6 22 0 9-5 12-4v28H0z" fill="#1d4ed8"/><path d="M0 44c8-6 14-6 22 0s14 6 22 0 9-5 12-4v16H0z" fill="#e9eefc" opacity=".9"/><text x="8" y="25" font-family="system-ui,sans-serif" font-size="11" font-weight="800" fill="#fff">PTD</text></svg></span><span class="nm"><b>ภูเก็ตทราเวลเดสก์</b><small>นภัสรา · เจ้าของ</small></span><span class="av">นภ</span></header><header class="mh"><div><span class="bk">‹</span><h1>ST-6912-PTD-1<small>งวด 1 ธ.ค. – 15 ธ.ค.</small></h1></div></header><div class="pg wd"><div class="dh"><span class="t"><a class="mback">‹ ใบแจ้งยอด</a><h1 class="mono" style="font-size:20px">ST-6912-PTD-1 <span style="font-family:inherit"><span class="chip ink">ออกแล้ว</span></span></h1><small>งวด 1 ธ.ค. – 15 ธ.ค. 2569 · ครบ 30 ธ.ค. 2569 · อีก 12 วัน</small></span><a class="btn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 9V4h10v5M7 17H5a1 1 0 0 1-1-1v-6a1 1 0 0 1 1-1h14a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1h-2M7 14h10v6H7z" /></svg>พิมพ์ / บันทึก PDF</a></div><div class="stg"><section class="mcd" style="gap:2px"><div class="cdh" style="margin-bottom:4px"><h2>บรรทัดของใบ (ยอดเอกสาร)</h2></div><div class="stl"><div class="ln"><span class="k">ยอดยกมา<small>ยอดตามใบก่อนหน้า</small></span><span class="sp"></span><span class="v">50,270.50</span></div><div class="ln"><span class="k">ค่าทริป (การจองที่ยืนยัน)</span><span class="sp"></span><span class="v">74,100.00</span></div><div class="ln"><span class="k">ค่าที่ร้านเก็บแทน<small>เช่น ค่าอุทยาน — ไม่คิดคอมมิชชัน</small></span><span class="sp"></span><span class="v">9,600.00</span></div><div class="ln"><span class="k">หักคอมมิชชัน</span><span class="sp"></span><span class="v ng">−10,575.00</span></div><div class="ln"><span class="k">หัก VAT ของคอมมิชชัน</span><span class="sp"></span><span class="v ng">0.00</span></div><div class="ln"><span class="k">ภาษีหัก ณ ที่จ่ายที่รวมในยอดส่ง<span class="chk2">ตรวจกับนักบัญชีของร้าน</span></span><span class="sp"></span><span class="v">291.15</span></div><div class="ln"><span class="k">ยกเลิก / คืน</span><span class="sp"></span><span class="v">−7,181.50</span></div><div class="ln"><span class="k">ปรับปรุง</span><span class="sp"></span><span class="v">0.00</span></div><div class="ln"><span class="k">อื่น ๆ</span><span class="sp"></span><span class="v">0.00</span></div><div class="ln"><span class="k">รับชำระระหว่างงวด</span><span class="sp"></span><span class="v ng">−50,270.50</span></div><div class="ln tt"><span class="k">ยอดตามใบแจ้งยอด</span><span class="sp"></span><span class="v">฿66,234.65</span></div></div></section><div class="scol"><section class="mcd hi" style="gap:6px"><span class="mu2">ยอดเรียกเก็บคงเหลือของใบนี้</span><span class="bigv" style="font-size:26px">฿66,234.65</span><span class="mu2">คิดจากเงินที่ร้านบันทึกรับแล้ว (ตัดใบเก่าก่อน) — ไม่ใช่ยอดตามใบลบเงินรับของใบนี้</span><a class="inbtn" style="margin-top:6px">จ่ายยอดค้างทั้งหมด ›</a><span class="mu2" style="text-align:center">QR เดียวรวมทุกใบที่ค้าง</span></section>
+  <section class="mcd" style="gap:4px"><div class="cdh"><h2>เงินรับที่ผูกใบนี้</h2><b class="v" style="font-variant-numeric:tabular-nums">฿50,270.50</b></div><div class="qr1"><span class="tx">14 ธ.ค. 2569 15:20</span><span class="v">50,270.50</span></div><span class="mu2">เงินรับระหว่างงวดผูกกับใบที่ออกถัดไป และไปตัดใบเก่าที่ค้างก่อน</span></section></div></div><section class="tsec"><div class="cdh"><h2>รายการที่ผูกใบนี้ (32)</h2></div><div class="xtw"><table class="xt xe"><thead><tr><th>วันเวลา</th><th>การจอง</th><th>รายการ</th><th class="n">จำนวน (บาท)</th></tr></thead><tbody><tr><td class="c1"><b style="font-family:inherit;font-weight:600">1 ธ.ค. 09:12</b></td><td class="c2" style="font-weight:400"><span class="mono">TR-6912-0001</span></td><td class="cp" data-l="รายการ">ค่าทริป</td><td class="cm" data-l="จำนวน">21,000.00</td></tr><tr><td class="c1"><b style="font-family:inherit;font-weight:600">1 ธ.ค. 09:12</b></td><td class="c2" style="font-weight:400"><span class="mono">TR-6912-0001</span></td><td class="cp" data-l="รายการ">ค่าที่ร้านเก็บแทน</td><td class="cm" data-l="จำนวน">3,600.00</td></tr><tr><td class="c1"><b style="font-family:inherit;font-weight:600">1 ธ.ค. 09:12</b></td><td class="c2" style="font-weight:400"><span class="mono">TR-6912-0001</span></td><td class="cp" data-l="รายการ">หักคอมมิชชัน</td><td class="cm" data-l="จำนวน">−3,150.00</td></tr><tr><td class="c1"><b style="font-family:inherit;font-weight:600">1 ธ.ค. 09:12</b></td><td class="c2" style="font-weight:400"><span class="mono">TR-6912-0001</span></td><td class="cp" data-l="รายการ">ภาษีหักรวมในยอดส่ง</td><td class="cm" data-l="จำนวน">94.50</td></tr><tr><td class="c1"><b style="font-family:inherit;font-weight:600">2 ธ.ค. 14:30</b></td><td class="c2" style="font-weight:400"><span class="mono">TR-6912-0002</span></td><td class="cp" data-l="รายการ">ค่าทริป</td><td class="cm" data-l="จำนวน">7,000.00</td></tr><tr><td class="c1"><b style="font-family:inherit;font-weight:600">2 ธ.ค. 14:30</b></td><td class="c2" style="font-weight:400"><span class="mono">TR-6912-0002</span></td><td class="cp" data-l="รายการ">ค่าที่ร้านเก็บแทน</td><td class="cm" data-l="จำนวน">1,200.00</td></tr><tr><td class="c1"><b style="font-family:inherit;font-weight:600">2 ธ.ค. 14:30</b></td><td class="c2" style="font-weight:400"><span class="mono">TR-6912-0002</span></td><td class="cp" data-l="รายการ">หักคอมมิชชัน</td><td class="cm" data-l="จำนวน">−1,050.00</td></tr><tr><td class="c1"><b style="font-family:inherit;font-weight:600">2 ธ.ค. 14:30</b></td><td class="c2" style="font-weight:400"><span class="mono">TR-6912-0002</span></td><td class="cp" data-l="รายการ">ภาษีหักรวมในยอดส่ง</td><td class="cm" data-l="จำนวน">31.50</td></tr><tr class="cut"><td colspan="4" style="padding:6px 0;border:0"><p class="anno">ภาพตัด 22 แถวกลาง (การจอง 0004 0006 0007 0008 0009 0012 0014)</p></td></tr><tr><td class="c1"><b style="font-family:inherit;font-weight:600">12 ธ.ค. 06:40</b></td><td class="c2" style="font-weight:400"><span class="mono">TR-6912-0007</span></td><td class="cp" data-l="รายการ">ยกเลิก / คืน</td><td class="cm" data-l="จำนวน">−7,181.50</td></tr><tr><td class="c1"><b style="font-family:inherit;font-weight:600">14 ธ.ค. 15:20</b></td><td class="c2" style="font-weight:400"><span class="na">—</span></td><td class="cp" data-l="รายการ">รับชำระ</td><td class="cm" data-l="จำนวน">−50,270.50</td></tr></tbody></table></div><p class="mu2">ครบ 32 รายการ</p></section></div><nav class="tabs"><ul><li><a aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 11.5 12 5l8 6.5V20a1 1 0 0 1-1 1h-4.5v-5.5h-5V21H5a1 1 0 0 1-1-1z" /></svg>สรุป</a></li><li><a><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="6" /><path d="m20 20-4.2-4.2" /></svg>จอง</a></li><li><a><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01" /></svg>การจอง</a></li><li><a><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="6" width="18" height="13" rx="2.5" /><path d="M3 10h18M16 14.5h2" /></svg>บัญชี</a></li></ul></nav></div></div><div class="dsc"><div class="slbl"><span class="cid">05ค-2b</span><span class="t">entriesMore = true · ใบที่ยกเลิกแล้ว (VOID)<small>entriesMore ⇒ "อาจมีรายการต่อ" (หนี้ MINOR-4: จริงเมื่อมีพอดี 100) · VOID ⇒ ป้ายยกเลิกแล้ว + ไม่มีปุ่มจ่าย + คงเหลือ "—" · บริการไม่บอกเลขใบที่ออกแทน (ไม่ทำลิงก์)</small></span></div><div class="dgr"><div><div class="scr agp "><div class="pg wd part"><div class="note"><span class="ic">i</span><span>แสดง 100 รายการแรก — อาจมีรายการต่อ ขอรายการเต็มจากร้าน</span></div></div></div></div><div><div class="scr agp "><div class="pg wd part"><div class="dh"><span class="t"><h1 class="mono" style="font-size:18px">ST-6911-PTD-2 <span class="chip mu" style="font-family:inherit">ยกเลิกแล้ว</span></h1><small>งวด 16 – 30 พ.ย. 2569 · ร้านยกเลิกใบนี้แล้ว — ดูใบงวดเดียวกันที่ร้านออกใหม่ในรายการ</small></span></div><div class="ln"><span class="k">ยอดตามใบ (เดิม)</span><span class="sp"></span><span class="v stv">52,140.00</span></div><div class="ln"><span class="k">คงเหลือ</span><span class="sp"></span><span class="v">—</span></div></div></div></div></div></div><div class="dsc"><div class="slbl"><span class="cid">05ค-2c</span><span class="t">พรีวิวพิมพ์ A4 หน้าเดียว (@media print · @page stA4)<small>ซ่อนหัว/เมนู/ปุ่ม · หัวใบ = portalStatement.agentName + ชื่อร้าน (requireAgentShop) · ไม่พิมพ์รายการผูกใบ (บอกจำนวน) เพื่อให้จบใน 1 หน้า · "สำเนาสำหรับเอเจนซี่ ไม่ใช่ใบกำกับภาษี"</small></span></div><div class="paperw"><div class="paper stprint"><div class="ph"><div><h1>ใบแจ้งยอด ST-6912-PTD-1</h1><small>สำเนาสำหรับเอเจนซี่ · ไม่ใช่ใบกำกับภาษี/ใบเสร็จ</small></div><div style="text-align:right"><b>ภูเก็ตทราเวลเดสก์</b><small>ตัวแทนของ อันดามันไดฟ์</small></div></div>
+  <table><tr><td>งวด</td><td>1 ธ.ค. 2569 – 15 ธ.ค. 2569</td><td>ครบกำหนด</td><td>30 ธ.ค. 2569</td></tr><tr><td>สถานะ ณ ที่พิมพ์</td><td>ออกแล้ว</td><td>พิมพ์เมื่อ</td><td>18 ธ.ค. 2569 10:42</td></tr></table>
+  <table><tr><th>บรรทัด</th><th class="n">บาท</th></tr><tr><td>ยอดยกมา</td><td class="n">50,270.50</td></tr><tr><td>ค่าทริป (การจองที่ยืนยัน)</td><td class="n">74,100.00</td></tr><tr><td>ค่าที่ร้านเก็บแทน</td><td class="n">9,600.00</td></tr><tr><td>หักคอมมิชชัน</td><td class="n">−10,575.00</td></tr><tr><td>หัก VAT ของคอมมิชชัน</td><td class="n">0.00</td></tr><tr><td>ภาษีหัก ณ ที่จ่ายที่รวมในยอดส่ง <i>(ตรวจกับนักบัญชีของร้าน)</i></td><td class="n">291.15</td></tr><tr><td>ยกเลิก / คืน</td><td class="n">−7,181.50</td></tr><tr><td>ปรับปรุง</td><td class="n">0.00</td></tr><tr><td>อื่น ๆ</td><td class="n">0.00</td></tr><tr><td>รับชำระระหว่างงวด</td><td class="n">−50,270.50</td></tr><tr class="tt"><td>ยอดตามใบแจ้งยอด</td><td class="n">66,234.65</td></tr></table>
+  <table><tr><td><b>ยอดเรียกเก็บคงเหลือ (ณ ที่พิมพ์)</b></td><td class="n"><b>66,234.65</b></td></tr><tr><td>เงินรับที่ผูกใบนี้ · 14 ธ.ค. 2569 15:20</td><td class="n">50,270.50</td></tr></table>
+  <p>รายการที่ผูกใบ 32 รายการ — ดูรายละเอียดในพอร์ทัล</p>
+  <div class="pf">คงเหลือเปลี่ยนได้เมื่อร้านบันทึกรับเงิน · จ่ายด้วย QR รวมในพอร์ทัล แล้วส่งหลักฐานพร้อมเลขใบให้ร้าน</div></div></div></div>
+</body></html>
