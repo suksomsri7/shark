@@ -30,6 +30,9 @@
 //   MU-14 archiveSupplier ไม่ FOR UPDATE                              ⇒ X-2
 //   MU-15 ไม่แปลง P2002 เป็น CODE_TAKEN                                ⇒ R-5 X-3
 //   MU-16 ลบ CHECK TripProduct_supplier_check จาก migration           ⇒ M-3 M-4 M-5
+// ORACLE-EDIT S1.1 a1 r1 (ผู้คุม 19 ธ.ค. · รอบแก้จากผู้ตรวจโค้ดอิสระ): + R-13 R-14 P-13 P-14 G-13 G-14 G-15 X-5 X-6 · A-2 เพิ่ม paymentTerms.note
+//   MU-17 joinWaitlistTx ไม่ตรวจ sourceKind ⇒ G-13 · MU-18 offerNextInTx ไม่กรอง SUPPLIER ⇒ G-14 · MU-19 setProductSupplier ไม่นับ hold ACTIVE ⇒ P-13
+//   MU-20 getSupplier/listSuppliers คืน contact ให้ผู้มีแค่ view ⇒ R-13 · MU-21 productCounts/supplierNameOf ไม่กรอง tenantId ⇒ R-14 P-14
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -544,6 +547,21 @@ try {
   await stR("R-12", "ไม่มีคำสั่งลบผู้ให้บริการบน facade (deleteSupplier/removeSupplier ไม่มี)", async () => {
     ok(SUPB, "ยังไม่มี facade"); ok(typeof SUP?.deleteSupplier !== "function" && typeof SUP?.removeSupplier !== "function", "มีคำสั่งลบ");
   });
+  // ORACLE-EDIT S1.1 a1 r1 (ฉ): ช่องติดต่อ/เงื่อนไขจ่าย/หมายเหตุ เฉพาะผู้มี trips.supplier.edit · ผู้มีแค่ view ได้ธง hasContact
+  await stR("R-13", "getSupplier/listSuppliers: ผู้มีแค่ view ไม่มีคีย์ contact/paymentTerms/note (มี hasContact · vatRegistered · sellerRole · payeeType) · ผู้มี edit ได้ครบตรงที่บันทึก", async () => {
+    needSetup(); const tag = `V${hex(2)}`; const inp = { name: `ปิดบัง ${tag}`, contact: { email: "v@example.invalid", phone: "0811111111" }, paymentTerms: { timing: "PREPAY", days: 3, note: "โทร 0811111111" }, note: "หมายเหตุลับ", vatRegistered: false };
+    const id = await createOk(inp);
+    const gv = R(okR(await getS(id, cx("view")), "get view").supplier); const lv = asArr(okR(await sp("listSuppliers", cx("view"), { unitId: uA, q: tag }), "list view").items)[0] ?? {};
+    for (const [w, o] of [["get", gv], ["list", lv]] as const) { for (const k of ["contact", "paymentTerms", "note"]) ok(!(k in o), `${w} view มี ${k}`); eq([o.hasContact, o.vatRegistered, o.sellerRole, o.payeeType], [true, false, "SHOP_PRINCIPAL", "TH_JURISTIC"], `${w} view`); }
+    ok(!JSON.stringify([gv, lv]).includes("0811111111"), "เบอร์หลุดถึงผู้มีแค่ view");
+    const ge = R(okR(await getS(id, cx("edit")), "get edit").supplier); eq([ge.contact, ge.paymentTerms, ge.note], [inp.contact, inp.paymentTerms, inp.note], "edit ได้ครบ");
+  });
+  // ORACLE-EDIT S1.1 a1 r1 (ซ): productCount ไม่นับแถวร้านอื่นที่ supplierId ชี้ข้ามร้าน (สร้างตรงฐาน)
+  await stR("R-14", "productCount: สินค้าของร้าน B ที่ supplierId ชี้ผู้ให้บริการร้าน A (ตรงฐาน) ⇒ ไม่นับ · listSuppliers เพดาน 500 คืนธง truncated (false เมื่อไม่ชน)", async () => {
+    needSetup(); const id = await createOk(); await mkProd({ t: tB, u: uB, source: "SUPPLIER", supplierId: id });
+    eq(R(okR(await getS(id), "get").supplier).productCount, 0, "productCount ข้ามร้าน");
+    eq(okR(await sp("listSuppliers", OA(), { unitId: uA, q: "ไม่มีชื่อนี้แน่นอน" }), "list").truncated, false, "truncated");
+  });
   groupLine("R");
 
   // ═══════════════ P สินค้าภายนอก ═══════════════
@@ -607,6 +625,18 @@ try {
     needSetup(); const s = await rawSupplier(); const p = await mkProd({ type: "LIVEABOARD", source: "SUPPLIER", supplierId: s });
     failR(await tr("setProductVessel", OA(), { unitId: uA, productId: p.id, vesselId: null }), "BAD_STATE", "ผูกเรือ (vesselId null ⇒ ถึงด่าน sourceKind :148)"); eq((await prodRow(p.id)).vesselId, null, "ไม่เขียน");
   });
+  // ORACLE-EDIT S1.1 a1 r1 (ช): ที่ถือ ACTIVE ที่ไม่ผูกการจอง นับเป็นการจอง
+  await stP("P-13", "setProductSupplier: รอบของสินค้ามี hold ACTIVE ไม่ผูกการจอง (placeHold หน้าร้าน) ⇒ PRODUCT_HAS_BOOKINGS ไม่เขียน", async () => {
+    needSetup(); const s = await rawSupplier(); const p = await mkProd(); const d = await mkDep(p); okR(await placeHold(SC(), d), "placeHold");
+    failR(await setPS(p.id, "SUPPLIER", s), "PRODUCT_HAS_BOOKINGS", "มี hold"); eq((await prodRow(p.id)).sourceKind, "OWN", "ไม่เขียน");
+  });
+  // ORACLE-EDIT S1.1 a1 r1 (ซ): supplierNameOf กรองร้าน · r1 ข้อ 5 ค่าเดิมขณะผู้ให้บริการถูกเก็บ ⇒ ok
+  await stP("P-14", "getProduct ร้าน B ของสินค้าที่ supplierId ชี้ผู้ให้บริการร้าน A (ตรงฐาน) ⇒ supplierName null · ขอค่าเดิม (SUPPLIER S) ขณะ S ถูกเก็บ ⇒ ok ไม่เขียน", async () => {
+    needSetup(); const sa = await rawSupplier(tA, { name: "ชื่อร้านเอห้ามหลุด" }); const pb = await mkProd({ t: tB, u: uB, source: "SUPPLIER", supplierId: sa });
+    const d = R(okR(await tr("getProduct", OB(), { unitId: uB, productId: pb.id }), "getProduct B").product); eq([d.supplierId, d.supplierName], [sa, null], "DTO");
+    const s = await rawSupplier(); const p = await mkProd({ source: "SUPPLIER", supplierId: s }); await pool.query(`UPDATE "TripSupplier" SET status = 'ARCHIVED' WHERE id = $1`, [s]);
+    const u0 = String((await prodRow(p.id)).updatedAt); okR(await setPS(p.id, "SUPPLIER", s), "ค่าเดิม"); eq(String((await prodRow(p.id)).updatedAt), u0, "ไม่เขียน");
+  });
   groupLine("P");
 
   // ═══════════════ G ด่านกันขาย ═══════════════
@@ -661,6 +691,31 @@ try {
     needSetup(); const p = await supProd(); const o = await mkProd();
     failR(await tr("publishProduct", OA(), { unitId: uA, productId: p.id }), "BAD_STATE", "SUPPLIER"); eq((await prodRow(p.id)).status, "DRAFT", "ไม่เขียน");
     okR(await tr("publishProduct", OA(), { unitId: uA, productId: o.id }), "OWN"); eq((await prodRow(o.id)).status, "ACTIVE", "OWN");
+  });
+  // ORACLE-EDIT S1.1 a1 r1 (ก)(จ): รายการรอ + ย้ายรอบ บนสินค้าผู้ให้บริการ · ตัวควบคุม OWN ในข้อเดียวกัน
+  const partyRow = async () => fixt("Party ลูกค้า", () => insertRow(pool, "Party", { id: rid("pty"), tenantId: tA, kind: "PERSON", name: `ลูกค้ารอ ${hex(2)}`, updatedAt: new Date() }));
+  const fullDep = async (p: Prod) => { const d = await mkDep(p, { capacity: 2 }); await pool.query(`UPDATE "TripDeparture" SET sold = 2 WHERE id = $1`, [d]); return d; };
+  const joinW = async (d: string) => tr("joinWaitlist", SC(), { departureId: d, qty: 1, partyId: await partyRow(), idempotencyKey: `jw${hex(6)}` });
+  await stG("G-13", "joinWaitlist (STAFF) บนรอบเต็มของสินค้าผู้ให้บริการ ⇒ SLOT_CLOSED ไม่มีแถวรายการรอ · ตัวควบคุม: สินค้าร้านเอง ⇒ ok", async () => {
+    needSetup(); const p = await supProd(); const d = await fullDep(p); const n0 = await nT("TripWaitlist");
+    failR(await joinW(d), "SLOT_CLOSED", "SUPPLIER"); eq(await nT("TripWaitlist"), n0, "แถวรายการรอ");
+    const o = await mkProd(); okR(await joinW(await fullDep(o)), "OWN");
+  });
+  await stG("G-14", "ฝากชื่อตอนยังเป็นของร้าน → พลิกเป็นผู้ให้บริการ (ตรงฐาน) → เพิ่มความจุ → offerWaitlist ⇒ ไม่เสนอ (ไม่มี hold · ตัวนับไม่ขยับ · ยัง WAITING) · ตัวควบคุม OWN ⇒ เสนอ 1", async () => {
+    needSetup(); const run = async (flip: boolean) => {
+      const p = await mkProd(); const d = await fullDep(p); const w = String(R(okR(await joinW(d), "join").value).waitlistId);
+      if (flip) await flipToSupplier(p.id, await rawSupplier());
+      await pool.query(`UPDATE "TripDeparture" SET capacity = 4 WHERE id = $1`, [d]); const h0 = await nT("TripHold");
+      const r = R(okR(await tr("offerWaitlist", SC(), { departureId: d }), "offerWaitlist").value);
+      const st0 = String((await q<Rec>(`SELECT status FROM "TripWaitlist" WHERE id = $1`, [w]))[0]?.status);
+      return [Array.isArray(r.offered) ? r.offered.length : -1, await depCounters(d), (await nT("TripHold")) - h0, st0];
+    };
+    eq(await run(true), [0, [2, 0], 0, "WAITING"], "SUPPLIER"); eq(await run(false), [1, [2, 1], 1, "OFFERED"], "OWN (ตัวควบคุม)");
+  });
+  await stG("G-15", "moveSold ไปรอบของสินค้าที่กลายเป็นของผู้ให้บริการ (ตรงฐาน) ⇒ SLOT_CLOSED · ตัวนับทั้งสองรอบไม่ขยับ", async () => {
+    needSetup(); const p = await mkProd(); const d1 = await mkDep(p), d2 = await mkDep(p); await pool.query(`UPDATE "TripDeparture" SET sold = 2 WHERE id = $1`, [d1]);
+    await flipToSupplier(p.id, await rawSupplier());
+    failR(await tr("moveSold", SC(), { fromDepartureId: d1, toDepartureId: d2, qty: 1 }), "SLOT_CLOSED", "moveSold"); eq([await depCounters(d1), await depCounters(d2)], [[2, 0], [0, 0]], "ตัวนับ");
   });
   groupLine("G");
 
@@ -739,9 +794,13 @@ try {
     const pid = String(okR(await createP({ sourceKind: "SUPPLIER", supplierId: id }), "createProduct").id); eq((await auditsOf(pid)).map((a) => a.action), ["trips.product.create"], "createProduct");
     const p2 = await mkProd(); okR(await setPS(p2.id, "SUPPLIER", id), "set"); eq((await auditsOf(p2.id)).map((a) => [a.action, a.targetType]), [["trips.product.setSupplier", "TripProduct"]], "setProductSupplier");
   });
-  await stR("A-2", "audit ของทะเบียนไม่มีเบอร์/อีเมล/LINE/ชื่อผู้ติดต่อ (ทั้ง before และ after)", async () => {
+  await stR("A-2", "audit ของทะเบียนไม่มีเบอร์/อีเมล/LINE/ชื่อผู้ติดต่อ (ทั้ง before และ after) · รวม paymentTerms.note (ORACLE-EDIT r1)", async () => {
     needSetup(); const id = await createOk({ contact: { email: PII[1], phone: PII[0], lineId: PII[2], person: PII[3] } });
     okR(await sp("updateSupplier", OA(), { unitId: uA, supplierId: id, expectedUpdatedAt: await updatedAtOf(id), contact: { email: PII[1], phone: PII[0], lineId: PII[2], person: PII[3] }, note: "n" }), "update");
+    // ORACLE-EDIT S1.1 a1 r1 (ง): paymentTerms.note มีเบอร์ ⇒ ไม่ลง audit (ทั้งตอนสร้างและแก้)
+    okR(await sp("updateSupplier", OA(), { unitId: uA, supplierId: id, expectedUpdatedAt: await updatedAtOf(id), paymentTerms: { timing: "PREPAY", days: 1, note: `โทร ${PII[0]}` } }), "update terms");
+    const id2 = await createOk({ paymentTerms: { timing: "ON_CONFIRM", days: 0, note: `ติดต่อ ${PII[3]}` } }); ok((await auditsOf(id2)).length === 1, "audit create");
+    { const js2 = JSON.stringify(await auditsOf(id2)); eq(PII.filter((x) => js2.includes(x)), [], "PII ใน audit (create terms.note)"); }
     const js = JSON.stringify(await auditsOf(id)); ok((await auditsOf(id)).length >= 2, "ไม่มี audit"); eq(PII.filter((x) => js.includes(x)), [], "PII ใน audit");
   });
   await stA("A-3", "คำสั่งที่ล้ม (INVALID_INPUT · FORBIDDEN · STATE_CONFLICT · SUPPLIER_ARCHIVED) ไม่เขียน audit", async () => {
@@ -780,6 +839,21 @@ try {
     try { const pa = setPS(p.id, "SUPPLIER", s1), pb = setPS(p.id, "SUPPLIER", s2); await mustWait(b, 2); await release(b); rs = await withTimeout(Promise.all([pa, pb]), 30_000, "สองคำขอ"); } finally { await release(b); }
     for (const r of rs) noThrow(r, "ผล"); const fin = await prodRow(p.id); ok([s1, s2].includes(String(fin.supplierId)), `ค่าท้าย ${fmt(fin)}`);
     eq((await auditsOf(p.id)).filter((a) => a.action === "trips.product.setSupplier").length, rs.filter((r) => r.ok === true).length, "audit");
+  });
+  // ORACLE-EDIT S1.1 a1 r1 (ข)(ค)
+  await stP("X-5", "เก็บผู้ให้บริการค้างใน tx (FOR UPDATE + ARCHIVED ยังไม่ commit) ∥ createProduct(SUPPLIER) ⇒ createProduct รอจริง · commit แล้วได้ SUPPLIER_ARCHIVED · ไม่มีสินค้าเกิด", async () => {
+    needSetup(); const s = await rawSupplier(); const slug = `s11x5-${hex(4)}`;
+    const b = await blocker([[`SELECT id FROM "TripSupplier" WHERE id = $1 FOR UPDATE`, [s]], [`UPDATE "TripSupplier" SET status = 'ARCHIVED' WHERE id = $1`, [s]]]);
+    let r: Rec = {};
+    try { const pr = createP({ sourceKind: "SUPPLIER", supplierId: s, slug }); await mustWait(b, 1); await release(b); r = await withTimeout(pr, 30_000, "createProduct"); } finally { await release(b); }
+    failR(r, "SUPPLIER_ARCHIVED", "หลัง commit"); eq(await n1(`SELECT count(*)::int AS n FROM "TripProduct" WHERE "tenantId" = $1 AND slug = $2`, [tA, slug]), 0, "สินค้า");
+  });
+  await stR("X-6", "updateSupplier สองคำขอพร้อมกันด้วย expectedUpdatedAt เดียวกัน ⇒ ok 1 + STATE_CONFLICT 1 · ชื่อท้าย = ของผู้ชนะ · audit update 1", async () => {
+    needSetup(); const id = await createOk(); const u0 = await updatedAtOf(id);
+    const b = await blocker([[`SELECT id FROM "TripSupplier" WHERE id = $1 FOR UPDATE`, [id]]]); let rs: Rec[] = [];
+    try { const ps = ["ชนะ ก", "ชนะ ข"].map((name) => sp("updateSupplier", OA(), { unitId: uA, supplierId: id, expectedUpdatedAt: u0, name })); await mustWait(b, 2); await release(b); rs = await withTimeout(Promise.all(ps), 30_000, "สองคำขอ"); } finally { await release(b); }
+    eq(rs.map((r) => (r.ok === true ? "OK" : String(r.code))).sort(), ["OK", "STATE_CONFLICT"], "ผล");
+    eq((await supRow(id)).name, ["ชนะ ก", "ชนะ ข"][rs.findIndex((r) => r.ok === true)], "ชื่อท้าย"); eq((await auditsOf(id)).filter((a) => a.action === "trips.supplier.update").length, 1, "audit");
   });
   groupLine("X");
 
