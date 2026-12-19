@@ -43,3 +43,21 @@
 - w1.4b S-10 regex เก่า (`lockDeparture\(`) แดงตั้งแต่ a1a — ผู้คุม/ผู้เขียนข้อสอบตัดสิน
 - เพื่อนบ้านอื่นของ §5.9 (`t1.6` `a1.1` `l1.4a1b` `w1.4` `w1.4b2` `t1.6b` `t0.7` `t0.8` `l1.2a2` `l1.3a1`) = ด่านผู้คุม
 - จอ b: อังกฤษของป้าย `sale.berths.state` / `sharedOpen` ยังไม่มี (รอบ b)
+
+## รอบแก้ r1 (19 ธ.ค. · มติผู้คุม · ผู้ตรวจโค้ด = ผ่าน ไม่มี MAJOR · ผู้ตรวจข้อสอบซ้ำ = mutant รอด 5/24)
+- **m1** `late-payment.ts` `decideOf`: `publicLeft = bf.free && publicLeftOf(d) >= s.seats ? s.seats : 0` (รูปตรงตามมติ) — ตัวนับรอบรับไม่ได้ ⇒ REFUND SOLD_OUT บันทึกเงิน + คำขอคืนได้ (เดิม: ตัดสิน REVIVED → ตัวถือ SOLD_OUT → INTEGRITY → รับเงินไม่ได้) · ทางทัวร์ไม่แตะ
+- **m5** REVIVED ส่ง `expectCabinTypeId: bf.cabinTypeId` ให้ `holdBerthsForBasketInTx` (ไม่เพิ่มคำสั่ง · หมวด N ยัง 59/43/22)
+- m2 m3 m4 ไม่ทำ (มติ)
+- ข้อสอบ +6 ใน `scripts/qc-trips-l1.4a3.mts` (มติผู้คุมให้ผู้สร้างเพิ่ม · หัวไฟล์บรรทัด r1): L-13 (M4b unitIds ซ้ำ ⇒ false ไม่มี SQL) · L-14 (M19 เตียงไม่อยู่ในผังของเคบินที่แตะ — ตั้งตรงฐาน: ย้าย cabinId ของแถว F1/x ไป D1 แล้วคืน) · R-11 (M11 |unitIds| 3 ≠ ที่นั่ง 2 ⇒ REFUND NOT_SELLABLE) · R-12 (M12 hold ล่าสุดเทียบ hold เก่าที่ตั้งตรงฐาน · ฉากตรง REVIVED บน D1 + ฉากกลับ SOLD_OUT · ทั้งทำนายและรับจริง) · R-13 (m1 ตัวนับเต็มตรงฐาน ⇒ REFUND SOLD_OUT ไม่ throw) · V-9 (M15 sharedOpen เฉพาะ sellPerBerth)
+- พิสูจน์ (ใส่ทีละตัว → ชุดเต็ม → คืนจาก HEAD 552a6686d · diff ว่างทุกครั้ง · ไม่ commit mutant):
+
+| mutant | จุด | ข้อที่แดง |
+|---|---|---|
+| M4b | capacity: ไม่ปฏิเสธ unitIds ซ้ำ | L-13 |
+| M19 | capacity: ไม่ตรวจ `planIds.has` | L-14 |
+| M11 | decideOf: ไม่ตรวจ `bf.unitIds.length === s.seats` | R-11 |
+| M12 | berthFactsOf: hold เก่าสุด (`ASC`) | R-12 |
+| M15 | berth-map: sharedOpen ไม่เช็ก `sellPerBerth` | V-9 |
+| m1rev | decideOf: ถอย m1 (`bf.free ? s.seats : 0`) | R-13 |
+
+- ผลหลังแก้: `l1.4a3` **66/66** · `l1.4a1a` 86/86 · `l1.4a1c` 22/22 · `l1.4a2` 65/65 · `w1.4b` 131/132 (S-10 แดงเหตุเดิม "ไม่เรียก lockDeparture") · typecheck 0
