@@ -1,0 +1,573 @@
+{
+  "common": {
+    "close": "Close",
+    "cancel": "Cancel",
+    "save": "Save",
+    "saving": "Saving…",
+    "working": "Working…",
+    "confirm": "Confirm",
+    "optional": "optional",
+    "dash": "—",
+    "people": "people",
+    "minutes": "min",
+    "tickets": "{n, plural, one {# ticket} other {# tickets}}",
+    "back": "← Back to sessions",
+    "loadError": "Could not load this page",
+    "notAllowed": "You cannot view this page · ask the shop owner for ticket permissions"
+  },
+  "mode": {
+    "SESSION": "Timed sessions",
+    "OPEN_DATED": "Open-dated"
+  },
+  "evStatus": {
+    "DRAFT": "Draft",
+    "PUBLISHED": "On sale",
+    "ENDED": "Ended",
+    "CANCELLED": "Cancelled"
+  },
+  "status": {
+    "OPEN": "On sale",
+    "CLOSED": "Closed",
+    "CUTOFF": "Sales closed (time)",
+    "CANCELLED": "Cancelled"
+  },
+  "group": {
+    "WEB": "Website",
+    "COUNTER": "Counter",
+    "AGENT_PORTAL": "Agencies",
+    "OTA": "Outside booking sites"
+  },
+  "orderStatus": {
+    "PENDING": "Unpaid",
+    "PAID": "Paid",
+    "CANCELLED": "Cancelled"
+  },
+  "tabs": {
+    "events": "Events",
+    "checkin": "Check-in",
+    "event": {
+      "sessions": "Sessions",
+      "types": "Ticket types",
+      "sell": "Sell at counter"
+    }
+  },
+  "list": {
+    "title": "Tickets / events",
+    "create": "Create event",
+    "next": "next session <b>{when}</b>",
+    "noNext": "no upcoming session",
+    "row": "<b>{n, plural, one {# session} other {# sessions}}</b> on sale · sold <b>{sold, number}</b> ({held, number} held) · still for sale <b>{left, number}</b> · {types, plural, one {# type} other {# types}}",
+    "from": "from {price}",
+    "cancelledRow": "Event cancelled · no sessions on sale · sold before cancelling {sold, number}",
+    "openDatedOff": "Cannot sell now — open-dated tickets are switched off in ticket settings",
+    "openDatedOffChip": "This kind is switched off",
+    "note": "Sold / still-for-sale figures exclude cancelled sessions · \"still for sale\" counts only sessions not closed yet",
+    "hasMore": "Showing the latest 200 events · older events are still kept",
+    "emptyTitle": "No events yet",
+    "emptyText": "Press \"Create event\" to start selling · default ticket types come from shop settings and can be changed in ticket settings",
+    "emptyReadonly": "No events yet",
+    "readonly": "You can only view this list · creating events needs the \"Create event\" permission from the shop owner"
+  },
+  "when": {
+    "today": "today {time}",
+    "tomorrow": "tomorrow {time}",
+    "date": "{date} {time}"
+  },
+  "create": {
+    "title": "Create event",
+    "name": "Event name",
+    "venue": "Venue",
+    "nameEn": "English name",
+    "mode": "How it sells",
+    "modeLocked": "Chosen at creation only · cannot change later",
+    "sessionTitle": "Timed sessions",
+    "sessionDesc": "Customers pick a date and time · create many days of sessions on the event page",
+    "odTitle": "Open-dated (passes / multi-day tickets)",
+    "openDatedOff": "Switched off — the owner can enable it in Ticket settings › Selling › \"Sell open-dated tickets\"",
+    "firstStart": "First session starts",
+    "firstEnd": "First session ends",
+    "types": "Ticket types",
+    "typesBadge": "From shop settings",
+    "typesFromSettings": "Type names come from ticket settings › default ticket types · enter price and quantity per session · change later in the Ticket types tab",
+    "typeCol": "Type",
+    "priceCol": "Price (THB)",
+    "quotaCol": "Per session (tickets)",
+    "remove": "Remove",
+    "addType": "+ Add type",
+    "newType": "Type name",
+    "ageFrom": "age {from, number}+",
+    "ageTo": "age up to {to, number}",
+    "ageRange": "age {from, number}–{to, number}",
+    "footer": "Created as a draft · put it on sale when ready",
+    "submit": "Create event",
+    "needName": "Enter the event name",
+    "needStart": "Pick the first session start"
+  },
+  "event": {
+    "back": "Tickets / events",
+    "checkin": "Check-in",
+    "statusMenu": "Event status",
+    "setStatus": {
+      "DRAFT": "Back to draft",
+      "PUBLISHED": "Put on sale",
+      "ENDED": "End event",
+      "CANCELLED": "Cancel event"
+    },
+    "current": "Current status",
+    "cancelConfirmTitle": "Cancel this event?",
+    "cancelConfirmText": "All sessions stop selling · paid orders must be refunded outside the system · a cancelled event cannot reopen",
+    "archive": "Archive",
+    "archiveConfirmTitle": "Archive this event?",
+    "archiveConfirmText": "The event leaves the list · data and orders are kept · open sales do not stop by themselves",
+    "edit": "Edit details",
+    "editTitle": "Edit event details",
+    "cancelledTitle": "This event is cancelled",
+    "cancelledText": "No more sales · every session is closed · view only · a cancelled event cannot reopen",
+    "refundNote": "Event cancelled — contact customers about refunds"
+  },
+  "stats": {
+    "sold": "Sold",
+    "heldLine": "+ {n, number} held while paying",
+    "stillForSale": "Still for sale",
+    "inSessions": "in {n, plural, one {# session} other {# sessions}} still open",
+    "noOpen": "No sessions on sale",
+    "revenue": "Revenue (paid)",
+    "checkedIn": "Checked in"
+  },
+  "range": {
+    "today": "Today",
+    "d7": "7 days",
+    "d14": "14 days",
+    "month": "This month",
+    "custom": "Custom",
+    "from": "From",
+    "to": "To",
+    "apply": "Show",
+    "prev": "‹ Previous {n, plural, one {day} other {# days}}",
+    "next": "Next {n, plural, one {day} other {# days}} ›",
+    "footer": "{days, plural, one {# day} other {# days}} · {n, plural, one {# session} other {# sessions}} (excluding {c, number} cancelled) · the event has {total, number} sessions",
+    "empty": "No sessions in this date range",
+    "tooLong": "Up to 62 days at a time"
+  },
+  "table": {
+    "time": "Time",
+    "status": "Status",
+    "bar": "Sold · held / capacity",
+    "left": "Left",
+    "orders": "Orders",
+    "open": "Open ›",
+    "notSelling": "Not selling",
+    "soldHeld": "{sold, number} · {held, number} held",
+    "today": "Today",
+    "pending": "{n, number} unpaid"
+  },
+  "day": {
+    "summary": "{n, plural, one {# session} other {# sessions}} · sold {sold, number} · held {held, number} of {cap, number}",
+    "closedByShop": "{n, number} closed by shop",
+    "cancelled": "{n, number} cancelled"
+  },
+  "batch": {
+    "open": "Create sessions in bulk",
+    "title": "Create sessions in bulk",
+    "from": "From date",
+    "to": "To date",
+    "toHint": "inclusive",
+    "weekdays": "Days of the week",
+    "wd": {
+      "1": "Mon",
+      "2": "Tue",
+      "3": "Wed",
+      "4": "Thu",
+      "5": "Fri",
+      "6": "Sat",
+      "7": "Sun"
+    },
+    "times": "Start times",
+    "timesCount": "{n, plural, one {# time} other {# times}}",
+    "addTime": "+ Time",
+    "removeTime": "Remove {time}",
+    "duration": "Length of each session",
+    "capacity": "Capacity per session",
+    "capacityHint": "optional · empty = no overall limit",
+    "quotaInfo": "Each type uses its default quota: {list}",
+    "capsInfo": "Channel caps from shop settings: {list} · other channels use the shared pool",
+    "capItem": "{group} {pct, number}% = {n, number} seats",
+    "capItemNoCap": "{group} {pct, number}%",
+    "noCaps": "No channel caps in shop settings · every channel uses the shared pool",
+    "count": "{days, number} days × {times, number} times = {n, number} sessions · up to 500 per batch",
+    "tooMany": "This range is {days, number} days × {times, number} times = {n, number} sessions, over 500 per batch",
+    "tooManyHint": "Shorten the date range and create one part at a time",
+    "submit": "Create {n, number} sessions",
+    "resultTitle": "Sessions created",
+    "created": "Created",
+    "skippedExisting": "Skipped · already exists",
+    "skippedCancelled": "Skipped · this slot was cancelled",
+    "nSessions": "{n, plural, one {# session} other {# sessions}}",
+    "existingNote": "existing sessions untouched",
+    "cancelledNote": "A cancelled slot cannot be recreated at the same start time · to sell that day, start a little differently, e.g. 09:05",
+    "repeatNote": "Safe to repeat · existing sessions are not overwritten",
+    "viewCreated": "View created sessions",
+    "needDays": "Pick at least one day of the week",
+    "needTimes": "Add at least one start time"
+  },
+  "panel": {
+    "title": "{date} · {time}",
+    "head": "Sold {sold, number} · held {held, number} / {cap, number}",
+    "headNoCap": "Sold {sold, number} · held {held, number}",
+    "sub": "{left, number} left · {orders, plural, one {# order} other {# orders}}",
+    "subNotSelling": "Not selling · {orders, plural, one {# order} other {# orders}}",
+    "subNoOrders": "{left, number} left · no orders yet",
+    "time": "Session time",
+    "start": "Start",
+    "end": "End",
+    "timeLocked": "{n, plural, one {# ticket} other {# tickets}} sold, so the time cannot change · moving sessions with buyers comes later",
+    "timeOpen": "No buyers yet · the time can change",
+    "cutoff": "Sales close",
+    "cutoffHint": "empty = shop setting",
+    "cutoffDefault": "Shop setting · closes at {time}",
+    "capacity": "Capacity of this session",
+    "capHelp": "empty = no overall limit",
+    "typeQuotas": "Quota per type (this session)",
+    "type": "Type",
+    "quota": "Quota",
+    "sold": "Sold",
+    "held": "Held",
+    "left": "Left",
+    "caps": "Caps per sales channel",
+    "capsHelp": "A cap is a maximum for that channel, not seats set aside · empty = the session's shared pool",
+    "channel": "Channel",
+    "cap": "Cap",
+    "pool": "Shared pool",
+    "k11": "Shop setting {pct, number}% = {n, number}",
+    "close": "Close sales for this session",
+    "closeHelp": "Can reopen later · sold tickets stay valid",
+    "reopen": "Reopen sales for this session",
+    "closeHeldTitle": "Close sales for this session?",
+    "closeHeld": "{n, number} seats are held and cannot be confirmed after closing",
+    "cancelSession": "Cancel session",
+    "cancelLocked": "{n, plural, one {# ticket} other {# tickets}} sold — cancelling with refunds comes later",
+    "cancelOpen": "No buyers yet · can be cancelled · cannot reopen after",
+    "cancelConfirmTitle": "Cancel this session?",
+    "cancelFinal": "A cancelled session cannot reopen",
+    "cancelledAt": "Cancelled on {date} · cannot reopen",
+    "cancelledRead": "View only · to sell this slot again, create a new session with a different start time",
+    "readonly": "View only · editing sessions and quotas needs the \"Create/edit/close sessions\" and \"Edit capacity and ticket quotas\" permissions",
+    "noPermSession": "No permission to edit sessions",
+    "saved": "Saved",
+    "nothing": "Nothing changed yet",
+    "capBelow": "{sold, number} sold + {held, number} held while paying = {sum, number} people · capacity cannot be below {sum, number}",
+    "part": {
+      "time": "session time / sales close",
+      "capacity": "capacity",
+      "type": "{name} quota",
+      "cap": "{group} cap"
+    },
+    "partial": {
+      "title": "Saved only in part",
+      "none": "Nothing was saved",
+      "saved": "Saved:",
+      "unsaved": "Not saved:",
+      "hint": "Unsaved values are still in their fields — fix them as described and press Save again"
+    }
+  },
+  "types": {
+    "intro": "Default quota = per-session quantity new sessions get · change per session in the session panel · one price for all sessions",
+    "title": "Ticket types",
+    "add": "Add type",
+    "order": "Order",
+    "nameCol": "Name · English · description",
+    "price": "Price",
+    "defaultQuota": "Default quota per session",
+    "soldAll": "Sold across sessions",
+    "sale": "Selling",
+    "on": "On",
+    "off": "Off",
+    "edit": "Edit",
+    "empty": "No ticket types yet",
+    "addTitle": "Add ticket type",
+    "editTitle": "Edit type \"{name}\"",
+    "name": "Name",
+    "nameEn": "English name",
+    "description": "Description",
+    "priceBaht": "Price (THB)",
+    "quota": "Per session (tickets)",
+    "sortOrder": "Order",
+    "quotaTitle": "Change default quota of \"{name}\" {from, number} → {to, number}",
+    "newQuota": "New default quota",
+    "applyNone": "New sessions only",
+    "applyNoneHint": "Existing sessions keep their quota",
+    "applyFuture": "Also sessions not started yet",
+    "previewLine": "{n, plural, one {# session} other {# sessions}} not started · {ok, number} pass",
+    "previewFail": "{m, number} fail",
+    "previewFailHint": "(already sold above the new value)",
+    "previewLoading": "Checking sessions not started yet…",
+    "failTitle": "{n, plural, one {# session fails} other {# sessions fail}}",
+    "failRow": "{name} sold {sold, number} + held {held, number} — above {quota, number}",
+    "openSession": "Open session",
+    "blockTitle": "Cannot save this way now",
+    "blockText": "All {n, number} sessions must pass to save · choose \"New sessions only\" or fix these {m, number} sessions one by one first",
+    "tooMany": "{n, number} sessions not started yet, over 500 at a time · choose \"New sessions only\" and change sessions in the session panel",
+    "deactivateTitle": "Stop selling \"{name}\"?",
+    "deactivateText": "This type will no longer be sold · sold tickets stay valid"
+  },
+  "sell": {
+    "step1": "1 · Choose a session",
+    "step2": "2 · Tickets",
+    "sessionOf": "session {date} {time}",
+    "today": "Today",
+    "tomorrow": "Tomorrow",
+    "pickDay": "Pick a day",
+    "counterLeft": "{n, number} left at counter",
+    "notSelling": "Not selling · sales closed",
+    "closedByShop": "Closed by shop",
+    "cancelled": "Session cancelled",
+    "eventClosed": "Event sales closed",
+    "pending": "{n, number} unpaid",
+    "noSessions": "No sessions on this day",
+    "pickSession": "Choose a session on the left first",
+    "left": "{n, number} left",
+    "minus": "Fewer {name}",
+    "plus": "More {name}",
+    "total": "Total",
+    "totalTickets": "{n, plural, one {# ticket} other {# tickets}}",
+    "buyerName": "Buyer name",
+    "buyerPhone": "Phone",
+    "sellPaid": "Sell + paid",
+    "reserve": "Reserve (not paid)",
+    "cashOnly": "Recorded as cash",
+    "needName": "Enter the buyer name",
+    "needQty": "Choose at least one ticket",
+    "okPaid": "{n, plural, one {# ticket} other {# tickets}} issued · {orderNo} · total {amount}",
+    "okPaidNoMoney": "{n, plural, one {# ticket} other {# tickets}} issued · {orderNo}",
+    "okPaidSub": "Paid · print tickets or send the QR from the order list below",
+    "okReserved": "{n, plural, one {# ticket} other {# tickets}} reserved · {orderNo} · total {amount}",
+    "okReservedNoMoney": "{n, plural, one {# ticket} other {# tickets}} reserved · {orderNo}",
+    "okReservedSub": "Not paid · press \"Mark paid\" in the order list when the customer pays",
+    "keepPending": "Save as unpaid",
+    "readonly": "View only · selling at the counter needs the \"Sell tickets\" permission from the shop owner",
+    "noPayPerm": "No permission to record payments · reserve only",
+    "newSale": "Start a new sale"
+  },
+  "orders": {
+    "title": "Orders in this session",
+    "sub": "{session} · {n, plural, one {# order} other {# orders}}",
+    "order": "Order",
+    "buyer": "Buyer",
+    "tickets": "Tickets",
+    "amount": "Amount",
+    "status": "Status",
+    "markPaid": "Mark paid",
+    "cancel": "Cancel",
+    "cancelTitle": "Cancel order {orderNo}?",
+    "cancelPaid": "All tickets are voided, seats return to the session and the sale is reversed · cannot be undone",
+    "cancelPending": "All tickets in the order are voided and seats return to the session · cannot be undone",
+    "cancelled": "Order cancelled",
+    "paid": "Marked paid",
+    "empty": "No orders in this session yet",
+    "page": "{from, number}–{to, number} of {total, number}",
+    "prev": "‹ Previous",
+    "next": "Next page ›"
+  },
+  "err": {
+    "generic": {
+      "title": "Could not complete this",
+      "hint": "Try again · if it keeps failing, tell your admin this code"
+    },
+    "next": "Next step",
+    "FORBIDDEN": {
+      "title": "You do not have permission for this",
+      "hint": "Ask the shop owner for permission"
+    },
+    "NOT_FOUND": {
+      "title": "Not found (it may be deleted or belong to another branch)",
+      "hint": "Reload the page"
+    },
+    "EVENT_NOT_FOUND": {
+      "title": "Event not found",
+      "hint": "Reload the page"
+    },
+    "VALIDATION": {
+      "title": "Some details are not valid",
+      "hint": "Check the fields and try again",
+      "INVALID": {
+        "title": "Some details are not valid",
+        "hint": "Check the fields and try again"
+      },
+      "TOO_MANY": {
+        "title": "Up to 500 sessions per batch (this range is {n, number})",
+        "hint": "Shorten the date range and create one part at a time"
+      },
+      "PAST_SLOT": {
+        "title": "A session starts in the past ({when})",
+        "hint": "Choose a time that has not passed"
+      },
+      "END_BEFORE_START": {
+        "title": "The end must be after the start",
+        "hint": "Move the end after the start"
+      },
+      "END_REQUIRED": {
+        "title": "An end date is required",
+        "hint": "Pick the last day of the period"
+      },
+      "CUTOFF_AFTER_START": {
+        "title": "Sales must close no later than the session start",
+        "hint": "Set a closing time before the start, or leave it empty for the shop setting"
+      },
+      "SESSION_CANCELLED": {
+        "title": "This session is cancelled and cannot change",
+        "hint": "Create a new session with a different start time"
+      },
+      "MODE_OPEN_DATED": {
+        "title": "Open-dated events cannot do this",
+        "hint": "This works for timed-session events only"
+      },
+      "MODE_SESSION": {
+        "title": "Valid days and entries apply to open-dated events only",
+        "hint": "Timed-session tickets are used once for their session"
+      },
+      "TOO_MANY_SESSIONS": {
+        "title": "{n, number} sessions not started yet, over 500 at a time",
+        "hint": "Choose \"New sessions only\" and change sessions in the session panel"
+      },
+      "TYPE_NOT_IN_EVENT": {
+        "title": "This ticket type is not part of this event",
+        "hint": "Reload the page"
+      },
+      "USE_SET_TYPE_DEFAULT_QUOTA": {
+        "title": "Change the default quota from the type's quota box",
+        "hint": "Press the quota number in the ticket type table"
+      },
+      "USE_SELL_AT_COUNTER": {
+        "title": "Payments are taken through counter sales",
+        "hint": "Use \"Sell + paid\" in the Sell at counter tab"
+      },
+      "RANGE": {
+        "title": "Up to 62 days at a time",
+        "hint": "Choose a shorter date range"
+      }
+    },
+    "EVENT_CLOSED": {
+      "title": "Sales for this event are closed",
+      "hint": "Put the event on sale again in \"Event status\" (if not cancelled)"
+    },
+    "SLOT_CLOSED": {
+      "title": "Sales for this session are closed",
+      "hint": "Choose another session",
+      "EVENT_CLOSED": {
+        "title": "Sales for this event are closed",
+        "hint": "Put the event on sale again in \"Event status\" (if not cancelled)"
+      },
+      "EVENT_NOT_PUBLISHED": {
+        "title": "This event is not on sale yet",
+        "hint": "Put the event on sale in \"Event status\" first"
+      }
+    },
+    "SESSION_DUPLICATE": {
+      "title": "A session already starts at {time} on this day",
+      "titleNoTime": "A session already starts at this time",
+      "hint": "Choose another time or edit the existing session"
+    },
+    "SESSION_HAS_ORDERS": {
+      "title": "This session has {sold, number} tickets sold — its time cannot change",
+      "titleNoCount": "This session has buyers — its time cannot change",
+      "hint": "Only the closing time can change · moving sessions with buyers comes later",
+      "cancelTitle": "This session has buyers — it cannot be cancelled yet",
+      "cancelHint": "Close sales for this session instead · cancelling with refunds comes later"
+    },
+    "STATE_CONFLICT": {
+      "title": "This changed in the meantime — reload the page",
+      "hint": "Someone acted on it at the same time · reload and check the latest status"
+    },
+    "CAPACITY_BELOW_SOLD": {
+      "title": "Capacity is below tickets already sold ({sold, number} sold + {held, number} held = {sum, number})",
+      "hint": "Set {sum, number} or more, or wait for held seats to expire"
+    },
+    "QUOTA_BELOW_SOLD": {
+      "title": "The {name} quota is below tickets already sold ({sold, number} sold + {held, number} held)",
+      "hint": "Set {sum, number} or more",
+      "more": "and {n, number} more"
+    },
+    "BUSY": {
+      "title": "The system is busy with this event — please try again",
+      "hint": "Check the session's order list first, then try again in 2–3 seconds"
+    },
+    "SOLD_OUT": {
+      "title": "\"{name}\" tickets for this session are sold out",
+      "titleNoName": "Tickets for this session are sold out",
+      "hint": "Choose another session"
+    },
+    "INSUFFICIENT_ALLOTMENT": {
+      "title": "Not enough counter seats in this session ({left, number} left)",
+      "titleCapacity": "Not enough seats in this session ({left, number} left)",
+      "hint": "Lower the quantity or choose another session · other channels may still have room"
+    },
+    "CUTOFF_PASSED": {
+      "title": "Sales for this session have closed",
+      "hint": "Choose the next session"
+    },
+    "SESSION_REQUIRED": {
+      "title": "Please choose a session",
+      "hint": "Pick a session on the left before selling"
+    },
+    "TYPE_NOT_FOUND": {
+      "title": "Ticket type not found",
+      "hint": "Reload the page"
+    },
+    "TYPE_INACTIVE": {
+      "title": "This ticket type is no longer sold",
+      "hint": "Pick another type or turn this one back on in the Ticket types tab"
+    },
+    "PAYMENT_UNCERTAIN": {
+      "title": "The payment may have gone through but no POS bill was found — check bill {orderNo} at the POS before continuing",
+      "hint": "Do not take payment again · if there really is no bill, ask an admin to check this order"
+    },
+    "PAYMENT_FAILED": {
+      "title": "Payment failed: {reason} · the sale was cancelled and seats returned",
+      "titleKept": "Payment failed: {reason} · saved as unpaid",
+      "hint": "Try the sale again or take payment at the POS",
+      "SHIFT_REQUIRED": {
+        "title": "No POS shift is open at the ticket unit — open a shift at this unit first, or save as unpaid and take payment at the POS",
+        "hint": "This sale was cancelled and seats returned",
+        "hintKept": "Saved as unpaid · take payment at the POS, then press \"Mark paid\" in the order list"
+      },
+      "SHIFT_CLOSED": {
+        "title": "The POS shift at the ticket unit is closed — open a shift at this unit first, or save as unpaid and take payment at the POS",
+        "hint": "This sale was cancelled and seats returned",
+        "hintKept": "Saved as unpaid · take payment at the POS, then press \"Mark paid\" in the order list"
+      }
+    },
+    "REQUEST_MISMATCH": {
+      "title": "This request was already sent with different details",
+      "hint": "Check the session's order list first · if this order is not there, press \"Start a new sale\""
+    },
+    "UNKNOWN_RESULT": {
+      "title": "Result unknown — check the session's order list before trying again",
+      "hint": "The connection dropped or the system did not answer, so it may already be saved · trying again from this form reuses the same request and will not sell twice"
+    }
+  },
+  "cal": {
+    "wd": {
+      "1": "Mon",
+      "2": "Tue",
+      "3": "Wed",
+      "4": "Thu",
+      "5": "Fri",
+      "6": "Sat",
+      "7": "Sun"
+    },
+    "mon": {
+      "1": "Jan",
+      "2": "Feb",
+      "3": "Mar",
+      "4": "Apr",
+      "5": "May",
+      "6": "Jun",
+      "7": "Jul",
+      "8": "Aug",
+      "9": "Sep",
+      "10": "Oct",
+      "11": "Nov",
+      "12": "Dec"
+    }
+  }
+}
