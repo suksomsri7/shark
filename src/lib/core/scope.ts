@@ -339,6 +339,7 @@ const MODULE_SCOPES: Record<string, ScopeDescriptor> = {
   // Public API (WO-0061) + Webhooks ขาออก (WO-0062)
   ApiKey: tenant,
   ApiIdempotency: tenant, // กันคำสั่งซ้ำของ REST บัญชี (WO A1) — คิวรีด้วย keyId+idemKey ภายใต้ tenant
+  McpCallLog: tenant, // Leka MCP (19 ธ.ค.) ▸ บันทึกการเรียกเครื่องมือผ่าน MCP — ผู้เขียนเดียว src/lib/mcp/call-log.ts (tenantDb) ◂
   WebhookEndpoint: tenant,
   WebhookDelivery: tenant,
   // Form builder (WO-0054)

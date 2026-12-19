@@ -85,6 +85,8 @@ export type ToolCtx = {
   sight?: ConvSight;
   /** ACC T6.12 ▸ คำขอจากผู้ช่วยภายนอกทาง MCP (คีย์ API) — ติดไปกับข้อเสนอบัญชีเพื่อร่องรอย "ผ่านผู้ช่วยภายนอก <ชื่อคีย์>" ◂ */
   external?: { keyId: string; keyName: string; channel: "mcp" };
+  /** Leka MCP ▸ ผู้เรียกอยากรู้ว่าเครื่องมือ "โยน" (ไม่ใช่ error ที่เครื่องมือตอบเอง) — แจ้งก่อนคืน JSON error เดิม · ไม่ส่ง = เดิมทุกไบต์ ◂ */
+  onThrow?: (e: unknown) => void;
 };
 
 export type AiTool = {
@@ -2849,6 +2851,9 @@ export async function runTool(ctx: ToolCtx, name: string, args: unknown): Promis
     }
     return maskToolOutput(name, await tool.execute(ctx, args)); // SEC S3a.1-S2 ▸ R-Z24 ◂
   } catch (e) {
+    try {
+      ctx.onThrow?.(e); // Leka MCP ▸ ตัวเก็บปัญหาอัตโนมัติของ /api/v1/mcp (ล้มเองก็ไม่กระทบผลเดิม) ◂
+    } catch {}
     return JSON.stringify({ error: e instanceof Error ? e.message : "เครื่องมือทำงานผิดพลาด" });
   }
 }
