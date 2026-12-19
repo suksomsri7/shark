@@ -742,7 +742,8 @@ try {
     const types = await g(`SELECT id, quota, sold FROM "TicketType" ORDER BY id`);
     const orders = await g(`SELECT id, "sessionId", status FROM "TicketOrder" ORDER BY id`);
     const adms = await g(`SELECT id, "orderId", "sessionId", status FROM "TicketAdmission" ORDER BY id`);
-    return { sessions, rows, types, orders, adms, json: JSON.stringify([sessions, rows, types, orders, adms]) };
+    // ORACLE-EDIT K1.2 a4 (BF-14): สำเนาหยุดเขียน — ไม่เทียบ TicketType.sold
+    return { sessions, rows, types, orders, adms, json: JSON.stringify([sessions, rows, types.map((t) => ({ id: t.id, quota: t.quota })), orders, adms]) };
   };
   /** ฟิกซ์เจอร์รูปเก่า (B1) ใน schema ชั่วคราว — คืนแผนที่ป้าย → id */
   const buildFixture = async (c: pg.Client) => {
