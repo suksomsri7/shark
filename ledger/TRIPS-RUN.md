@@ -242,3 +242,8 @@
 - ด่าน `/root/trips-runs/gate-l2-a23b2/`: ชุดจอ b2 22/22 · b1 19/20 (C-6 แดงขอบเขต) · a2.2b 38 · a2.1b 31 · a1.2b 72 · a1.2bb 30 · a2.3a 86 · a2.3c 53 · a2.2b-svc 20 · a1.1 125 · t1.6 125 · fitness 73 · grep เงิน 0 · ผู้คุมดูภาพ จ่าย 1440 · รายละเอียดใบ · แถบยอดเปลี่ยน · QR การจอง 390 · ใบพิมพ์
 - **ORACLE-EDIT ของผู้คุม**: `qc-trips-a1.2b` IV-2 + `qc-trips-a1.2bb` B-6 — กฎ S4 "ไม่มี storage ใน src/app/agent" ยกเว้นไฟล์เดียว `portal-pay-client.tsx` (ตรวจเพิ่ม: เฉพาะ sessionStorage คีย์ `agp:pay-seen:` · ไม่มี token/invite/localStorage) · `a1.2bb` B-1 รูปลงทะเบียน namespace (`agent, ticket }` หลัง K1.2 b1a) · `qc-trips-a2.3b1` H-1 H-8 (เมนู/ปุ่มจ่ายเปิดแล้ว)
 - ยังไม่ได้ตรวจ: หน้าจ่ายที่เบราว์เซอร์คืนจาก bfcache (`pageshow` persisted — มีโค้ดรองรับ ไม่ได้ทดสอบ) · ช่องว่างบริการ: G-2 เบอร์ร้าน · G-5 เลขใบที่ออกแทนใบ VOID · G-10 `entriesMore` จริงเมื่อพอดี 100
+
+### 19 ธ.ค. 2569 (ต่อ) — แดงฐาน w1.4b2 PC-5/UI-11 ปิดแล้ว
+- สาเหตุ: T1.10 รอบ d (`4747f3466` · 9 ธ.ค.) ให้หน้า bookings ส่ง `ImportEntry` (async server component) — เครื่องเรนเดอร์ sync ของชุด w1.4b2 รอไม่ได้จึง throw · ชุดนี้ไม่ถูกรันระหว่าง 8–19 ธ.ค. · t1.6/t1.9b ได้ตัวช่วย `resolveAsyncEls` ไปแล้วตั้งแต่ 11 ธ.ค. แต่ w1.4b2 ตกหล่น · รายงาน `/root/trips-runs/diag-w14b2.md`
+- แก้: ORACLE-EDIT W1.4b2-harness (ผู้คุมอนุมัติ) `scripts/qc-trips-w1.4b2.mts` +15/−1 @2041d54bb ⇒ 90/90 · ไม่แตะโค้ดสินค้า
+- หน้าจริง: ไม่กระทบ (อนุมานจาก t1.10d B-1/B-6 บนเซิร์ฟเวอร์จริง) — ยังไม่ได้เปิดเบราว์เซอร์ที่ tip ยืนยัน
