@@ -44,10 +44,13 @@ export const addDays = (day: string, n: number): string => {
   return d.toISOString().slice(0, 10);
 };
 
-/** วันเวลาไทยแบบอ่านง่าย "2026-12-16 14:30" */
+/**
+ * วันเวลาไทย "2026-12-16T14:30" — 🔴 ต้องคง "T" ไว้: ตัวปิดเลขยาวของ runTool (`maskLongDigits` ใน tools.ts) มองตัวเลขที่คั่นด้วย
+ *   ช่องว่าง/ขีดเป็นเลขก้อนเดียว ⇒ "2026-12-16 14:30" ถูกปิดเหลือ "••••••••14:30" (โมเดลไม่เห็นวันที่) · "T" ตัดก้อนให้เหลือ 8 หลัก ไม่ถูกปิด
+ */
 export function bkkDateTime(d: Date | null | undefined): string | null {
   if (!d || Number.isNaN(d.getTime())) return null;
-  return new Date(d.getTime() + 7 * 3_600_000).toISOString().slice(0, 16).replace("T", " ");
+  return new Date(d.getTime() + 7 * 3_600_000).toISOString().slice(0, 16);
 }
 
 export const hhmm = (min: number): string => `${String(Math.floor(min / 60)).padStart(2, "0")}:${String(min % 60).padStart(2, "0")}`;

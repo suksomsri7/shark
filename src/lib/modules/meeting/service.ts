@@ -351,10 +351,10 @@ export async function postMessage(input: {
   if (channel.archivedAt) return { ok: false, reason: "ห้องนี้ถูกเก็บถาวรแล้ว" };
 
   const parentId = input.threadParentId || null;
-  // MCP รีวิว ▸ ต้นเธรดต้องอยู่ร้าน + workspace + ห้องเดียวกัน เป็นข้อความหลัก และยังไม่ถูกลบ (กันแนบคำตอบข้ามห้อง) ◂
+  // MCP รีวิว ▸ ต้นเธรดต้องอยู่ร้าน + workspace + ห้องเดียวกัน เป็นข้อความหลัก (กันแนบคำตอบข้ามห้อง) · ต้นเธรดที่ถูกลบยังตอบต่อได้เหมือนเดิม (หน้าเธรดยังเปิดและมีช่องพิมพ์) ◂
   if (parentId) {
     const parent = await prisma.meetingMessage.findFirst({
-      where: { id: parentId, tenantId: input.tenantId, systemId: input.systemId, channelId: input.channelId, threadParentId: null, deletedAt: null },
+      where: { id: parentId, tenantId: input.tenantId, systemId: input.systemId, channelId: input.channelId, threadParentId: null },
       select: { id: true },
     });
     if (!parent) return { ok: false, reason: "ไม่พบข้อความต้นเธรดในห้องนี้" };

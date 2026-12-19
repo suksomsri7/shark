@@ -5,7 +5,7 @@
 //                          ensureWorkspace ยังพาเข้า #general
 //   [T] listThread      — ไม่ใช่สมาชิกอ่านเธรดห้องส่วนตัวไม่ได้ · สมาชิกอ่านได้ · ต้นเธรดห้อง A ขอขณะดูห้อง B = ไม่พบ · ร้านอื่น = ไม่พบ ·
 //                          ห้องสาธารณะที่ยังไม่เข้าร่วม = ไม่พบ (กติกาเดียวกับที่หน้าแสดงข้อความห้อง) · id ของคำตอบ (ไม่ใช่ต้นเธรด) = ไม่พบ
-//   [P] postMessage     — ต้นเธรดห้องอื่น/ร้านอื่น/ที่ถูกลบ/ที่เป็นคำตอบ = ปฏิเสธ ไม่สร้างแถว ไม่เพิ่ม replyCount · ต้นเธรดห้องเดียวกัน = ได้
+//   [P] postMessage     — ต้นเธรดห้องอื่น/ร้านอื่น/ที่เป็นคำตอบ = ปฏิเสธ (ต้นเธรดที่ถูกลบในห้องเดียวกันยังตอบได้) ไม่สร้างแถว ไม่เพิ่ม replyCount · ต้นเธรดห้องเดียวกัน = ได้
 //   [I] addChannelMember — ห้องร้านอื่น (แม้ผู้เชิญเป็นแอดมินห้องนั้น) ด้วย tenantId ของผู้เชิญ = ปฏิเสธ · ร้านเดียวกัน = ได้
 //   [E] อื่น ๆ          — createChannel ลง systemId ของร้านอื่น = ปฏิเสธ · leave/archive/edit/delete ด้วย tenantId ผิด = ไม่พบ ไม่เปลี่ยน ·
 //                          archive โดยคนนอกห้อง = ปฏิเสธ
@@ -153,7 +153,7 @@ try {
     const p2 = await post(A.pub, B.pubParent, "XTENANT-REPLY");
     chk("P2", "ต้นเธรดของร้านอื่น = ปฏิเสธ · replyCount ของร้านอื่นไม่เพิ่ม", !p2.ok && (await count("XTENANT-REPLY")) === 0 && (await rc(B.pubParent)) === bBefore, "ปฏิเสธ", JSON.stringify(p2));
     const p3 = await post(A.pub, A.deletedParent, "DELETED-REPLY");
-    chk("P3", "ต้นเธรดที่ถูกลบ = ปฏิเสธ", !p3.ok && (await count("DELETED-REPLY")) === 0, "ปฏิเสธ", JSON.stringify(p3));
+    chk("P3", "ต้นเธรดที่ถูกลบ (ห้องเดียวกัน) = ยังตอบต่อได้แบบเดิม (หน้าเธรดยังเปิดและมีช่องพิมพ์ — คำตอบต้องไม่หายเงียบ)", p3.ok && (await count("DELETED-REPLY")) === 1, "ตอบได้", JSON.stringify(p3));
     const p4 = await post(A.priv, A.privReply, "NESTED-REPLY");
     chk("P4", "ชี้คำตอบเป็นต้นเธรด (ซ้อนชั้น) = ปฏิเสธ", !p4.ok && (await count("NESTED-REPLY")) === 0, "ปฏิเสธ", JSON.stringify(p4));
     const p5 = await post(A.pub, "no-such-id", "GHOST-REPLY");

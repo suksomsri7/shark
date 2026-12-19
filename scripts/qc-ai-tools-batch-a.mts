@@ -452,6 +452,9 @@ if (lag.length > 0) {
     ] as const;
     const wrong = facts.filter(([n, s]) => !outs[n].includes(s));
     chk("R6.5", "ผลมีข้อมูลที่คาด (ชื่อบริการ/ช่าง/วัน/ประเภทคิว/บทความ/หมวด/คูปอง/สินค้า/สรุปสต็อก/แอดมินห้อง)", wrong.length === 0, "ครบ", wrong.map(([n]) => `${n}: ${outs[n].slice(0, 100)}`).join(" | "));
+    // รีวิว M1 ▸ วันเวลาต้องถึงโมเดลครบผ่าน runTool (ตัวปิดเลขยาวเคยกลืนวันที่ของ "YYYY-MM-DD HH:MM" เหลือ "••••••••14:30") ◂
+    const dtOut = outs["booking_appointments"] ?? "";
+    chk("R6.5b", "วันเวลาในผลของ booking_appointments ไม่ถูกปิด (มี YYYY-MM-DDTHH:MM · ไม่มี ••ตามด้วยเวลา)", /\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(dtOut) && !/•+\d{2}:\d{2}/.test(dtOut), "วันเวลาครบ", dtOut.slice(0, 200), "MAJOR");
     const sum = JSON.parse(outs.inventory_stock_summary) as Record<string, unknown>;
     chk("R6.6", "สรุปสต็อก: สินค้า 1 · หน่วย 7 · มูลค่า 105 บาท · ถึงจุดสั่งซื้อ 1", sum.สินค้า === 1 && sum.หน่วยรวม === 7 && sum.มูลค่าสต็อกบาท === 105 && sum.ถึงจุดสั่งซื้อ === 1, "1/7/105/1", JSON.stringify(sum).slice(0, 200));
   }
