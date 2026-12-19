@@ -153,7 +153,9 @@ try {
     needSetup(); const ev = await mkEvent(uA, "H2", 200); const bad: string[] = []; const seen: string[] = [];
     for (let round = 0; round < 8; round++) {
       const oid = await order(uA, ev, 1);
-      const jobs: Promise<Rec>[] = [pay(uA, oid, "oa"), pay(uA, oid, "ob"), cancel(uA, oid, "ob"), pay(uA, oid, "oa"), pay(uA, oid, "ob")];
+      // ยกเลิกเริ่มช้าลงทีละรอบ (0–280 มิลลิวินาที) ให้เกิดทั้งทาง "ยกเลิกชนะ" และ "รับเงินชนะ"
+      const lateCancel = async () => { await new Promise((r) => setTimeout(r, round * 40)); return cancel(uA, oid, "ob"); };
+      const jobs: Promise<Rec>[] = [pay(uA, oid, "oa"), pay(uA, oid, "ob"), lateCancel(), pay(uA, oid, "oa"), pay(uA, oid, "ob")];
       const rs = await Promise.all(jobs); const payRs = [rs[0], rs[1], rs[3], rs[4]], cn = rs[2];
       const t = tally(payRs); const final = await ordSt(oid);
       const mp = await auditsOf("ticket.order.markPaid", oid), ca = await auditsOf("ticket.order.cancel", oid);
