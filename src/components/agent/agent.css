@@ -680,3 +680,6 @@ html:has(.agp .pg.pb) { scroll-padding-bottom: 150px; }
 .agp .drng .g2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px}
 .agp .dk-only{flex-direction:column}
 .agp .lnk:disabled{color:var(--ag-mut2);text-decoration-color:var(--ag-line);cursor:not-allowed}
+/* b1 รอบแก้: ชื่อทริปในตารางตัดบรรทัดตามคำ (ไม่ตัดกลางคำ — overflow-wrap:anywhere ของ .xt td ทำให้คอลัมน์แคบจนหักกลางคำ) · ≥ 1300 กว้างอย่างน้อย 9em */
+@media (min-width:1024px){.agp .xt td.c2{overflow-wrap:normal}}
+@media (min-width:1300px){.agp .xt td.c2{min-width:9em}}

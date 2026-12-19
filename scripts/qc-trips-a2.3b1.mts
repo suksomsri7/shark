@@ -217,6 +217,8 @@ try {
   const dkOf = (html: string) => { const i = html.indexOf('class="pg wd dk-only"'); ok(i > 0, "ไม่มีส่วน .dk-only"); const j = html.indexOf('<nav class="tabs"', i); return html.slice(i, j > i ? j : undefined); };
   const mbOf = (html: string) => { const i = html.indexOf('class="pg pp mb-only"'); ok(i > 0, "ไม่มีส่วน .mb-only"); const j = html.indexOf('class="pg wd dk-only"', i); return html.slice(i, j > i ? j : undefined); };
   const topOf = (html: string) => { const i = html.indexOf('<header class="dtop"'); ok(i >= 0, "ไม่มี .dtop"); return html.slice(i, html.indexOf("</header>", i)); };
+  /** เมนูของหัวจอ = ป้ายทั้งองค์ประกอบ (">จอง</" — ไม่ใช่ substring ของ "การจอง") */
+  const navHas = (top: string, key: string) => top.includes(`>${T(key)}</`);
   const kpiOf = (dk: string) => dk.slice(dk.indexOf('class="dk4'), dk.indexOf('class="dcols"'));
 
   section("H", "หน้าสรุปจริง (SSR) ต่อบทบาท / วิธีจ่าย / ตาราง");
@@ -248,13 +250,13 @@ try {
     const html = await page200(P(), "sal"); const dk = dkOf(html), kpi = text(kpiOf(dk));
     ok(/class="dk4 k3"/.test(dk) && kpi.includes(T("desk.canBook")) && kpi.includes(B(m.creditLeftSatang)) && kpi.includes(B(R(d.sales).saleSatang)) && kpi.includes(T("desk.mineOnly")), "KPI 3");
     ok(![T("desk.owe"), T("desk.credit"), T("desk.stCard")].some((x) => text(dk).includes(x)) && !/<meter/.test(dk), "การ์ดเงินระดับบัญชี");
-    const tt = text(topOf(html)); eq([tt.includes(T("nav.statements")), tt.includes(T("nav.team")), tt.includes(T("nav.book"))], [false, false, true], "เมนู SALES");
+    const top = topOf(html); eq([navHas(top, "nav.statements"), navHas(top, "nav.team"), navHas(top, "nav.book"), navHas(top, "nav.bookings")], [false, false, true, true], "เมนู SALES");
     ok(!dk.includes(`<th>${T("tbl.col.seller")}</th>`), "คอลัมน์ผู้ขาย");
   });
   await st("H-3", "[http] ACCOUNTING (05ก-3 · 05ง-3 · Q-5): ไม่มี '+ จองใหม่' · เมนูไม่มี 'จอง'/'ทีมงาน' แต่มีใบแจ้งยอด · ไม่มีแจ้งเตือน/ต้องทำ (desk null) · KPI 4 เงินครบ · ตารางมีผู้ขาย", async () => {
     need(); const d = await svc("portalDesk", "acct", {}); ok(d.ok === true && d.alerts === null && d.todo === null, `desk ${fmt(d)}`);
-    const html = await page200(P(), "acct"); const dk = dkOf(html), tt = text(topOf(html));
-    eq([text(dk).includes(T("desk.newBooking")), tt.includes(T("nav.book")), tt.includes(T("nav.team")), tt.includes(T("nav.statements"))], [false, false, false, true], "ปุ่ม/เมนู");
+    const html = await page200(P(), "acct"); const dk = dkOf(html), top = topOf(html);
+    eq([text(dk).includes(T("desk.newBooking")), navHas(top, "nav.book"), navHas(top, "nav.team"), navHas(top, "nav.statements"), navHas(top, "nav.bookings")], [false, false, false, true, true], "ปุ่ม/เมนู");
     ok(!/class="dal"/.test(dk) && !/id="todo"/.test(dk) && /class="dk4"/.test(dk) && text(kpiOf(dk)).includes(B(R(d.money).creditLeftSatang)), "ข้าง/KPI");
     ok(dk.includes(`<th>${T("tbl.col.seller")}</th>`), "คอลัมน์ผู้ขาย");
   });
@@ -352,13 +354,17 @@ try {
   await st("B-1", "[browser] ส่งออก CSV จริง (1440 · เจ้าของ): กดปุ่ม ⇒ ไฟล์ที่เบราว์เซอร์ดาวน์โหลด = bookings-<from>-<to>.csv · 3 ไบต์แรก EF BB BF · parseCsv ได้ · หัว = คอลัมน์ th · จำนวนแถว = portalExport.rows (ตัวกรองเดียวกับตาราง) · ไม่มีแถบถูกตัด", async () => {
     need(); const t = await svc("portalTable", "own", {}); const range = R(t.range);
     const ex = await svc("portalExport", "own", { from: range.from, to: range.to, lang: "th" }); ok(ex.ok === true, `portalExport ${fmt(ex)}`);
-    const dir = `/tmp/a23b1-dl-${process.pid}`; rmSync(dir, { recursive: true, force: true }); mkdirSync(dir, { recursive: true });
+    const dir = `/root/snap/chromium/common/a23b1-dl-${process.pid}`; // chromium ของเครื่องเป็น snap: /tmp ของมันแยกจากเครื่อง ⇒ ที่ดาวน์โหลดต้องอยู่ในพื้นที่ที่ snap เขียนได้ rmSync(dir, { recursive: true, force: true }); mkdirSync(dir, { recursive: true });
     const p = await open("own", 1440);
     try {
-      const cdp = await p.createCDPSession(); await (cdp.send as AnyFn)("Browser.setDownloadBehavior", { behavior: "allow", downloadPath: dir });
+      // ตั้งที่ดาวน์โหลดระดับเบราว์เซอร์ (CDP ของเบราว์เซอร์ · ไม่ใช่ของหน้า) + จดคำตอบของ route ไว้วินิจฉัย
+      const bcdp = R(await ((R(browser).target as () => Rec).call(browser).createCDPSession as () => Promise<unknown>)());
+      await (bcdp.send as AnyFn)("Browser.setDownloadBehavior", { behavior: "allow", downloadPath: dir, eventsEnabled: true });
+      const seen: string[] = [];
+      p.on("response", (rs) => { const u = String((rs.url as () => string)()); if (u.includes("/bookings/export")) seen.push(`${String((rs.status as () => number)())} ${u.slice(u.indexOf("/agent"))}`); });
       await go(p, P()); await p.click("button.exb");
       let file = ""; for (let i = 0; i < 60 && !file; i++) { await new Promise((r) => setTimeout(r, 500)); file = readdirSync(dir).find((x) => x.endsWith(".csv")) ?? ""; }
-      ok(file, "ไม่มีไฟล์ดาวน์โหลด");
+      ok(file, `ไม่มีไฟล์ดาวน์โหลด · route: ${seen.join(" | ") || "(ไม่ถูกเรียก)"} · ในไดเรกทอรี: ${readdirSync(dir).join(",") || "-"} · จอ: ${String(await p.evaluate("(document.querySelector('#tbl .errl, #tbl .sbar') || {}).innerText || ''")).slice(0, 120)}`);
       eq(file, String(ex.filename), "ชื่อไฟล์");
       const buf = readFileSync(join(dir, file)); eq([...buf.subarray(0, 3)], [0xef, 0xbb, 0xbf], "BOM");
       const CSV = R(await import("@/lib/core/csv" as string)); const tb = R((CSV.parseCsv as (s: string) => unknown)(buf.toString("utf8").replace(/^\uFEFF/, "")));
