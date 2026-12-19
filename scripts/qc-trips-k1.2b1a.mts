@@ -672,7 +672,9 @@ try {
         const body = String(await p.$eval("main, body", (e: Any) => e.innerText));
         ok(!/\b(err|panel|sell|types|table|range|list|batch)\.[a-zA-Z]+/.test(body), `คีย์ดิบ: ${body.match(/\b(err|panel|sell|types|table|range|list|batch)\.[a-zA-Z]+/)?.[0]}`);
         // ตัดข้อมูลของร้าน (ชื่องาน/ประเภท/ผู้ซื้อ/สถานที่) แล้วต้องไม่เหลืออักษรไทยเลย (ข้อความจอมาจาก en/ticket.json)
-        let rest = body; for (const x of [...shopText].sort((a, b) => b.length - a.length)) rest = rest.split(x).join(" ");
+        // ขอบเขต = จอตั๋ว [data-testid="ticket-event"] (เปลือกแอป/เมนูข้างนอกจอ b1a ไม่ใช่ของรอบนี้)
+        const screen = String(await p.$eval(tid("ticket-event"), (e: Any) => e.innerText));
+        let rest = screen; for (const x of [...shopText].sort((a, b) => b.length - a.length)) rest = rest.split(x).join(" ");
         const left = rest.split("\n").filter((l) => /[\u0E01-\u0E3A\u0E40-\u0E5B]/.test(l)).slice(0, 5); eq(left, [], `อักษรไทยบนจออังกฤษนอกข้อมูลร้าน (${u})`);
         ok(body.includes("Sessions") && body.includes("Sell at counter"), "แท็บอังกฤษ");
       }
