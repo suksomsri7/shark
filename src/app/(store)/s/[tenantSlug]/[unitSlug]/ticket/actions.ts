@@ -8,7 +8,7 @@ import { resolveUnit, getPublicEvent, createOrder } from "@/lib/modules/ticket/s
 // ลูกค้าซื้อตั๋วออนไลน์ (public · ไม่ต้องล็อกอิน) — กรอกจากมือถือ
 // resolve unit จาก slug → กันถล่มต่อ IP → ตรวจงานเปิดขาย (PUBLISHED) → createOrder(ONLINE, PENDING)
 //   → publicToken (Prisma ปั๊ม cuid สุ่มกันเดา) → เด้งไปหน้าจ่ายเงิน/ตั๋ว
-// createOrder มี capacity guard อะตอมมิก (updateMany sold<=quota-qty) → กันตั๋วเกินในตัว
+// createOrder มี capacity guard อะตอมมิก (ตัวนับรอบ + แถว TicketChannelQuota · UPDATE เงื่อนไขใน WHERE) → กันตั๋วเกินในตัว
 // error ทุกกรณี = เด้งกลับหน้าซื้อพร้อม ?err (inline) — คง event ที่เลือกไว้
 export async function createPublicTicketOrderAction(formData: FormData) {
   const tenantSlug = String(formData.get("tenantSlug") ?? "").trim();

@@ -419,7 +419,8 @@ try {
   const sessOf = async (eventId: string) => q<Rec & { id: string; sold: number; held: number; reserved: number; capacity: number | null; status: string; localDate: string; startsAt: Date }>(`SELECT * FROM "TicketSession" WHERE "eventId" = $1 ORDER BY "startsAt", id`, [eventId]);
   const rowsOf = async (sessionId: string) => q<Rec & { id: string; ticketTypeId: string | null; channel: string; quota: number; sold: number; held: number }>(`SELECT * FROM "TicketChannelQuota" WHERE "sessionId" = $1 ORDER BY "ticketTypeId" NULLS LAST, channel`, [sessionId]);
   const star = async (sessionId: string, typeId: string) => (await q<{ id: string; quota: number; sold: number; held: number }>(`SELECT id, quota, sold, held FROM "TicketChannelQuota" WHERE "sessionId" = $1 AND "ticketTypeId" = $2 AND channel = '*'`, [sessionId, typeId]))[0];
-  const typeRow = async (typeId: string) => (await q<{ quota: number; sold: number; name: string }>(`SELECT quota, sold, name FROM "TicketType" WHERE id = $1`, [typeId]))[0];
+  // ORACLE-EDIT a4: .sold = Σ ทุกรอบของ (type,"*").(sold+held) = นิยามสำเนามติ 2.10 · .quota/.name อ่านแถวประเภทเหมือนเดิม
+  const typeRow = async (typeId: string) => (await q<{ quota: number; sold: number; name: string }>(`SELECT t.quota, (SELECT coalesce(sum(r.sold + r.held), 0)::int FROM "TicketChannelQuota" r WHERE r."ticketTypeId" = t.id AND r.channel = '*') AS sold, t.name FROM "TicketType" t WHERE t.id = $1`, [typeId]))[0];
   /** ตั๋วจริงที่นับเป็น sold: ไม่ VOID · ออเดอร์ PENDING|PAID · ไม่ผูก hold ACTIVE (OQ-K5) */
   const realSold = async (typeId: string, sessionId?: string) => (await q<{ n: number }>(`SELECT count(*)::int AS n FROM "TicketAdmission" a JOIN "TicketOrder" o ON o.id = a."orderId"
     WHERE a."ticketTypeId" = $1 AND a.status <> 'VOID' AND o.status IN ('PENDING','PAID') AND ($2::text IS NULL OR a."sessionId" = $2)
@@ -741,7 +742,8 @@ try {
     const types = await g(`SELECT id, quota, sold FROM "TicketType" ORDER BY id`);
     const orders = await g(`SELECT id, "sessionId", status FROM "TicketOrder" ORDER BY id`);
     const adms = await g(`SELECT id, "orderId", "sessionId", status FROM "TicketAdmission" ORDER BY id`);
-    return { sessions, rows, types, orders, adms, json: JSON.stringify([sessions, rows, types, orders, adms]) };
+    // ORACLE-EDIT K1.2 a4 (BF-14): สำเนาหยุดเขียน — ไม่เทียบ TicketType.sold
+    return { sessions, rows, types, orders, adms, json: JSON.stringify([sessions, rows, types.map((t) => ({ id: t.id, quota: t.quota })), orders, adms]) };
   };
   /** ฟิกซ์เจอร์รูปเก่า (B1) ใน schema ชั่วคราว — คืนแผนที่ป้าย → id */
   const buildFixture = async (c: pg.Client) => {
@@ -1067,7 +1069,7 @@ try {
     await pool.query(`UPDATE "TicketChannelQuota" SET sold = 1 WHERE "sessionId" = $1 AND channel = '*'`, [s.id]);
     const r = await call("cancelOrder", ctxA, o.orderId); ok(r.ok === "THROW", `ต้อง throw: ${fmt(r)}`);
     const od = (await q<{ status: string }>(`SELECT status FROM "TicketOrder" WHERE id = $1`, [o.orderId]))[0];
-    eq([od.status, (await q<{ n: number }>(`SELECT count(*)::int AS n FROM "TicketAdmission" WHERE "orderId" = $1 AND status = 'VOID'`, [o.orderId]))[0].n, (await star(s.id, ev.types[0])).sold, (await typeRow(ev.types[0])).sold], ["PENDING", 0, 1, 2], "ย้อน");
+    eq([od.status, (await q<{ n: number }>(`SELECT count(*)::int AS n FROM "TicketAdmission" WHERE "orderId" = $1 AND status = 'VOID'`, [o.orderId]))[0].n, (await star(s.id, ev.types[0])).sold, (await typeRow(ev.types[0])).sold], ["PENDING", 0, 1, 1], "ย้อน");
   });
   await st("C-14", "held นับกันที่ในเส้นเดิม: แถวถือ held 4 (ตั้ง SQL) quota 5 ⇒ createOrder 2 เต็ม · 1 ได้ (sold+held+n ≤ quota)", async () => {
     await needC();

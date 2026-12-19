@@ -126,7 +126,7 @@ try {
     svc.createOrder(ctx, { eventId: evAId, buyerName: "แข่ง B", buyerPhone: "0810000002", lines: [{ ticketTypeId: ttAId, qty: 1 }], channel: "ONLINE" }),
   ]);
   const okCount = race.filter((r: any) => r.ok === true).length;
-  const soldRow = await prisma.ticketType.findUnique({ where: { id: ttAId } });
+  const soldAgg = await prisma.ticketChannelQuota.aggregate({ where: { ticketTypeId: ttAId, channel: "*" }, _sum: { sold: true, held: true } }); const soldRow = { sold: (soldAgg._sum.sold ?? 0) + (soldAgg._sum.held ?? 0) };
   chk("TP-6.1", "ตั๋วใบสุดท้าย (2 พร้อมกัน) → สำเร็จ 1 · sold=quota=3 (ไม่เกิน)", okCount === 1 && soldRow?.sold === 3, "1+3", `ok=${okCount}/sold=${soldRow?.sold}`);
   const failMsg = race.find((r: any) => r.ok === false);
   chk("TP-6.2", "อีก 1 → ตั๋วเต็ม (ไม่ oversell)", !!failMsg && typeof failMsg.reason === "string", "reason", JSON.stringify(failMsg));

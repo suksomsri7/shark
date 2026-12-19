@@ -198,7 +198,6 @@ async function balance(eventId: string): Promise<string[]> {
     }
     if (s.sold !== ss || s.held !== sh) bad.push(`session ${s.id.slice(-5)} ${s.sold}/${s.held} ≠ Σ ${ss}/${sh}`);
   }
-  for (const [t, n] of copy) { const v = (await q<{ sold: number }>(`SELECT sold FROM "TicketType" WHERE id = $1`, [t]))[0]?.sold; if (v !== n) bad.push(`สำเนา ${v} ≠ ${n}`); }
   if (rows === 0) bad.push("ไม่มีแถวตัวนับให้ตรวจ (ฟิกซ์เจอร์ผิด)");
   return bad;
 }

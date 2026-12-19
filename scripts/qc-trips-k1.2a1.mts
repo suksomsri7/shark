@@ -11,7 +11,7 @@
 // SN-4 บล็อกนับใหม่ระหว่าง `-- BEGIN ticket_k12_recount` / `-- END ticket_k12_recount` (ไม่มี DDL/คุมธุรกรรม/ชื่อ schema) · ลบแถวช่องทางชื่อดิบ · UPDATE แถว channel <> '*' ด้วย i1c
 // SN-5 down.sql: DROP FUNCTION 2 ตัว + DROP COLUMN 3 ตัว เท่านั้น
 // SN-6 `src/lib/modules/ticket/quota.ts` ส่งออก QUOTA_GROUPS = ["WEB","COUNTER","AGENT_PORTAL","OTA"] · quotaChannelOf(ch) (= ticket_v2_qgroup ทุกค่า · ค่าไม่รู้จัก ⇒ null)
-// SN-7 facade `@/lib/modules/ticket` ส่งออก setChannelQuota(ctx {tenantId, unitId}, {sessionId, ticketTypeId|null, channel: 4 กลุ่ม, quota: 0–1,000,000 | null})
+// SN-7 ticket/sessions ส่งออก setChannelQuota (facade ถอดใน a4 · MINOR-12)(ctx {tenantId, unitId}, {sessionId, ticketTypeId|null, channel: 4 กลุ่ม, quota: 0–1,000,000 | null})
 //      ⇒ {ok:true, row: {id, sessionId, ticketTypeId, channel, quota, sold, held} | null} | {ok:false, code, reason?, details?} · ไม่ throw
 //      รหัส: NOT_FOUND · VALIDATION (reason SESSION_CANCELLED | TYPE_NOT_IN_EVENT | fields) · QUOTA_BELOW_SOLD (details {sold, held}) · BUSY
 // SN-8 ชั้น E = SELECT … FROM "TicketEvent" … FOR NO KEY UPDATE (setEventStatus · updateEvent(เวลา) · addTicketType) · เส้นขาย/ยกเลิก/ตัวกวาดไม่ขอ E
@@ -21,7 +21,7 @@
 //
 // ═══ ค่าที่ผู้เขียนข้อสอบเลือกเมื่อใบไม่ชัด (OC) ═══
 // OC-1 ข้อสอบมีสูตร I-1 / I-1c อิสระของตัวเอง (SQL ในไฟล์นี้ · ตัวตรวจสมดุล) — ไม่ใช้ฟังก์ชันของผู้สร้างเป็น oracle · M-9 เทียบฟังก์ชันกับสูตรอิสระ
-// OC-2 สมดุลหลังทุกคำสั่ง: แถว (type,"*") = I-1 · แถวกลุ่ม = I-1c · TicketSession.sold/held = Σ แถว (type,"*") · held = Σ qty hold ACTIVE · สำเนา TicketType.sold = Σ (sold + held) ของแถว (type,"*")
+// OC-2 สมดุลหลังทุกคำสั่ง: แถว (type,"*") = I-1 · แถวกลุ่ม = I-1c · TicketSession.sold/held = Σ แถว (type,"*") · held = Σ qty hold ACTIVE
 // OC-3 แถวช่องทางที่ข้อสอบสร้างก่อนมีการขายแทรกด้วย SQL ยอด 0 (คงที่อยู่แล้ว) · ระหว่างมีการขายใช้ setChannelQuota
 // OC-4 ctx.channel AGENT_PORTAL/OTA/IMPORT กับผู้กระทำ STAFF = ทางทดสอบกลุ่มเอเจนซี่/เว็บภายนอก (ใบ §7 C)
 // OC-5 ผล setChannelQuota เมื่อ VALIDATION: reason อยู่ที่ r.reason หรือ r.details.reason (ข้อสอบยอมทั้งสอง)
@@ -209,7 +209,6 @@ async function balance(eventId: string, c: { query: pg.Pool["query"] } = pool): 
     const hq = (await c.query<{ n: number }>(`SELECT coalesce(sum(qty),0)::int AS n FROM "TicketHold" WHERE "sessionId" = $1 AND status = 'ACTIVE'`, [s.id])).rows[0].n;
     if (s.sold !== ss2 || s.held !== sh || s.held !== hq) bad.push(`session ${s.sold}/${s.held} ≠ Σ ${ss2}/${sh} · hold ${hq}`);
   }
-  for (const [t, n] of copy) { const v = (await c.query<{ sold: number }>(`SELECT sold FROM "TicketType" WHERE id = $1`, [t])).rows[0]?.sold; if (v !== n) bad.push(`สำเนา ${v} ≠ ${n}`); }
   return bad;
 }
 
@@ -226,6 +225,7 @@ try {
   const DBI = await tryImport("@/lib/core/db"); if (DBI.mod) appMods.push(DBI.mod);
   const SVC = await tryImport("@/lib/modules/ticket/service");
   const FAC = await tryImport("@/lib/modules/ticket");
+  const SESM = await tryImport("@/lib/modules/ticket/sessions"); // ORACLE-EDIT a4 (MINOR-12): setChannelQuota ถอดจาก facade
   const QUO = await tryImport("@/lib/modules/ticket/quota");
   const SELLC = await tryImport("@/lib/core/sellable");
   const prisma = DBI.mod?.prisma;
@@ -234,7 +234,7 @@ try {
   const facFn = (n: string): AnyFn => { const f = FAC.mod?.[n]; if (typeof f !== "function") nb(`facade ticket ยังไม่ส่งออก ${n}`); return f as AnyFn; };
   const sellable = (): Rec => { const s = asRec(FAC.mod?.ticketSellable); if (!s) nb("ไม่มี ticketSellable"); return s as Rec; };
   const sm = async (m: string, ...a: unknown[]): Promise<Rec> => { try { return asRec(await (sellable()[m] as AnyFn).apply(sellable(), a)) ?? { ok: "NONE" }; } catch (e) { if (e instanceof NotBuilt) throw e; return { ok: "THROW", e: errMsg(e), pg: pgCode(e) }; } };
-  const scq = async (ctx: Rec, input: Rec): Promise<Rec> => { const f = facFn("setChannelQuota"); try { return asRec(await f(ctx, input)) ?? { ok: "NONE" }; } catch (e) { return { ok: "THROW", e: errMsg(e) }; } };
+  const scq = async (ctx: Rec, input: Rec): Promise<Rec> => { const f = (SESM.mod?.setChannelQuota ?? FAC.mod?.setChannelQuota) as AnyFn; if (typeof f !== "function") nb("ticket/sessions ยังไม่ส่งออก setChannelQuota"); try { return asRec(await f(ctx, input)) ?? { ok: "NONE" }; } catch (e) { return { ok: "THROW", e: errMsg(e) }; } };
   const V = (r: Rec, w: string): unknown => { ok(r.ok === true, `${w}: ${fmt(r)}`); return r.value; };
   const codeR = (r: Rec, code: string | string[], w: string) => { const cs = Array.isArray(code) ? code : [code]; ok(r.ok === false && cs.includes(String(r.code)), `${w}: ต้อง ${cs.join("|")} ได้ ${fmt(r)}`); };
   const reasonOf = (r: Rec) => String(r.reason ?? asRec(r.details)?.reason ?? "");
@@ -307,9 +307,9 @@ try {
     const cq = await insertRow("TicketChannelQuota", { id: rid("q"), tenantId: tA, unitId: uA, sessionId: s, ticketTypeId: ty, channel: "COUNTER", quota: 9, sold: 0, held: 0 });
     const o = await call("createOrder", { tenantId: tA, unitId: uA }, { eventId: ev.id, buyerName: "ก", lines: [{ ticketTypeId: ty, qty: 2 }] }); ok(o.ok === true, fmt(o));
     eq(await balance(String(ev.id)), [], "ก่อนกลายพันธุ์");
-    await pool.query(`UPDATE "TicketChannelQuota" SET sold = sold + 1 WHERE id = $1`, [cq]); await pool.query(`UPDATE "TicketType" SET sold = sold + 1 WHERE id = $1`, [ty]); await pool.query(`UPDATE "TicketSession" SET held = held + 1 WHERE id = $1`, [s]);
+    await pool.query(`UPDATE "TicketChannelQuota" SET sold = sold + 1 WHERE id = $1`, [cq]); await pool.query(`UPDATE "TicketSession" SET held = held + 1 WHERE id = $1`, [s]);
     const bad = await balance(String(ev.id));
-    ok(bad.some((b) => b.includes("COUNTER")) && bad.some((b) => b.startsWith("สำเนา")) && bad.some((b) => b.startsWith("session")), `จับไม่ครบ ${fmt(bad)}`);
+    ok(bad.some((b) => b.includes("COUNTER")) && bad.some((b) => b.startsWith("session")), `จับไม่ครบ ${fmt(bad)}`);
   });
   groupLine("PC");
 
@@ -477,7 +477,7 @@ try {
 
   // ═══════════════ C. กลุ่มช่องทางทุกเส้น ═══════════════
   console.log("\n── C: กลุ่มช่องทาง — ถือ/ขาย/ยืนยัน/ปล่อย/กวาด/ยกเลิก/markPaid ทุกกลุ่ม · ที่ว่างที่โชว์ = ที่ตัดจริง ──");
-  const needC = () => { needA1(); facFn("setChannelQuota"); };
+  const needC = () => { needA1(); if (typeof (SESM.mod?.setChannelQuota ?? FAC.mod?.setChannelQuota) !== "function") nb("ไม่มี setChannelQuota"); };
   /** วงจรครบของช่องทางหนึ่ง: ถือ → ยืนยัน → (ยกเลิกเดิม | markPaid+กวาด+ยกเลิก | ปล่อย) · ตรวจสมดุลทุกขั้น · คืน log */
   const cycle = async (ch: string, group: string, end: "CANCEL" | "PAID_EXPIRE" | "RELEASE" | "EXPIRE") => {
     const ev = await mkEvent(ctxA, `C-${ch}-${end}`, [{ name: `C${ch}`, quota: 30 }]); const base = nextBase();
@@ -596,7 +596,7 @@ try {
     const o = await insertRow("TicketOrder", { id: rid("o"), tenantId: tA, unitId: uA, eventId: ev, orderNo: `TO-Q4-${hex(3)}`, buyerName: "เดิม", status: "PAID", totalSatang: 300, channel: "STAFF", sessionId: s, updatedAt: new Date() });
     for (let i = 0; i < 3; i++) await insertRow("TicketAdmission", { id: rid("a"), tenantId: tA, unitId: uA, eventId: ev, orderId: o, ticketTypeId: ty, code: `TK-Q4${hex(4)}`, priceSatang: 100, status: "VALID", sessionId: s, updatedAt: new Date() });
     const r = await scq(ctxA, { sessionId: s, ticketTypeId: ty, channel: "COUNTER", quota: 5 }); ok(r.ok === true, fmt(r));
-    eq([(await row(s, ty, "*"))?.sold, (await row(s, ty, "COUNTER"))?.sold, (await q<{ sold: number }>(`SELECT sold FROM "TicketType" WHERE id = $1`, [ty]))[0].sold], [3, 3, 3], "แถว */กลุ่ม/สำเนา");
+    eq([(await row(s, ty, "*"))?.sold, (await row(s, ty, "COUNTER"))?.sold, (await q<{ sold: number }>(`SELECT sold FROM "TicketType" WHERE id = $1`, [ty]))[0].sold], [3, 3, 0], "แถว */กลุ่ม/สำเนาไม่เขียน (a4)");
     eq(await balance(ev), [], "สมดุล");
   });
   /** ผู้รอล็อก 6: ตัวขวางถือ TicketType ⇒ การถือ (ช่องทาง ch) ค้างหลัง 1a · setChannelQuota รอ 1a จริง ⇒ ปล่อย ⇒ แถว = I-1c (รวม hold นั้น) แล้วจบด้วย end */
@@ -898,9 +898,9 @@ try {
     needA1(); const blk = /module:\s*"ticket"[\s\S]*?actions:\s*\{([\s\S]*?)\}/.exec(read("src/lib/core/permissions.ts"))?.[1] ?? "";
     eq([/"ticket\.session\.edit"\s*:\s*"สร้าง\/แก้\/ปิดรอบ"/.test(blk), /"ticket\.quota\.edit"\s*:\s*"แก้ความจุและโควตาตั๋ว"/.test(blk)], [true, true], "สิทธิ์");
   });
-  await st("R-2", "สำเนา TicketType.sold ยังเขียนและ = Σ (sold+held) หลังทุกคำสั่ง (ขาย · ถือ · ยืนยัน · ปล่อย · กวาด · ยกเลิก · markPaid · setChannelQuota) ในทุกกลุ่ม (LIFF · POS · AGENT_PORTAL · OTA · STAFF · ONLINE)", async () => {
-    needC(); const ev = await mkEvent(ctxA, "R2", [{ name: "R2", quota: 60 }]); const base = nextBase(); const bad: string[] = [];
-    const chk = async (w: string) => { for (const b of await balance(ev.id)) bad.push(`${w}: ${b}`); const r = await row(ev.s, ev.types[0], "*"); const t = (await q<{ sold: number }>(`SELECT sold FROM "TicketType" WHERE id = $1`, [ev.types[0]]))[0].sold; if (t !== (r?.sold ?? 0) + (r?.held ?? 0)) bad.push(`${w}: สำเนา ${t}`); };
+  await st("R-2", "สำเนา TicketType.sold ไม่ถูกเขียนหลังทุกคำสั่ง (K1.2 a4) · สมดุล I-1 (ขาย · ถือ · ยืนยัน · ปล่อย · กวาด · ยกเลิก · markPaid · setChannelQuota) ในทุกกลุ่ม (LIFF · POS · AGENT_PORTAL · OTA · STAFF · ONLINE)", async () => {
+    needC(); const ev = await mkEvent(ctxA, "R2", [{ name: "R2", quota: 60 }]); const base = nextBase(); const bad: string[] = []; const C0 = (await q<{ sold: number }>(`SELECT sold FROM "TicketType" WHERE id = $1`, [ev.types[0]]))[0].sold;
+    const chk = async (w: string) => { for (const b of await balance(ev.id)) bad.push(`${w}: ${b}`); const r = await row(ev.s, ev.types[0], "*"); const t = (await q<{ sold: number }>(`SELECT sold FROM "TicketType" WHERE id = $1`, [ev.types[0]]))[0].sold; void r; if (t !== C0) bad.push(`${w}: สำเนาถูกเขียน ${t}`); };
     for (const g of GROUPS) { await scq(ctxA, { sessionId: ev.s, ticketTypeId: null, channel: g, quota: 50 }); await chk(`scq ${g}`); }
     const o1 = await order(ctxA, ev.id, [[ev.types[0], 2]]); await chk("STAFF"); const o2 = await order(ctxA, ev.id, [[ev.types[0], 1]], { channel: "ONLINE" }); await chk("ONLINE");
     const hs: { holdId: string; quoteId: string; ch: string }[] = [];
