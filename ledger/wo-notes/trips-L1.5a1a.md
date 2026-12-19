@@ -59,3 +59,39 @@
 - ข้อความไทย `BERTH_CHANNEL_CLOSED` ยังว่า "เปิดจองได้เฉพาะพนักงานที่หน้าร้าน" — ไม่จริงแล้วสำหรับลูกค้าเว็บ (เหมาเคบินจองได้) · แก้คู่กับจอ/`mapService` ใน a1b
 - `capacityRowsOf` คืนแถวให้ PUBLIC+WEB WHOLE แต่ `reserveInTx` แถว 1c ของ PUBLIC ยังปิด — ทาง Sellable ของ platform = a1b ต้องตัดสินว่าจะเปิดด้วย mode ใด
 - ข้อความ `BERTH_LINK_NOT_READY` อยู่ใน `pricing.ts` BERTH_TH (ไม่ได้แตะ `src/messages/**`) · จอแปลรหัสเหตุใน a1b
+
+---
+## ORACLE-EDIT l1.4a1b (ผู้คุมอนุมัติ · 65ba1e526)
+- S-8 ตัวควบคุม "ช่องปิด" ของ PUBLIC = บรรทัด BERTH (S1 เตียงเดียว) และ PUBLIC+LIFF เหมา D1 (ทั้งคู่ `BERTH_CHANNEL_CLOSED`) · C-1 ย้าย PUBLIC+WEB WHOLE ออกจากลูปปิด + ยืนยัน ok ทั้ง `quoteTrips`/`quoteTripLine` · ส่วนอื่นคงเดิม ⇒ l1.4a1b 78/78
+- เพื่อนบ้านรอบสอง: w1.2 99/99 · w1.4 89/89 · l1.4a1a 86/86 · l1.3a1 77/77 · a1.5a1 101/101 · a1.8a 91/91 · **w1.2b 71/72 (SN-2 แดง)** — ข้อสอบนับที่เขียน `policySnapshot` ใน src ได้ 5 ที่ (booking.ts:1245 :2017 :2072 · pdpa.ts:513 :772) · diff ของ a1a ไม่มีบรรทัด `policySnapshot` เลย ⇒ แดงจากฐาน/ใบอื่น ไม่ใช่ a1a (อนุมาน: ไม่ได้รัน w1.2b บนฐาน a2ce3c21e)
+
+## รอบแก้เดียว r1 (ผู้ตรวจโค้ดอิสระ · ae00483c7 โค้ด · 459537d44 ข้อสอบ Z + ใบ)
+| ข้อ | ที่ | แก้ |
+|---|---|---|
+| 1 MAJOR สกุลเงิน | `pricing.ts` บล็อกเตียง | PUBLIC + `currency ≠ THB` ⇒ `CURRENCY_NOT_ALLOWED` (หลังขั้น 1 ก่อนตัวแก้เตียง · ไม่มีคำสั่ง) — quote/hold/confirm ผ่าน `loadPricingInput` เดียวกัน · STAFF ไม่แตะ |
+| 2 BERTH ก่อนตัวแก้เตียง | `pricing.ts` ขั้น 1 | `berthChannelAny` → `berthChannelOpen(actor, ch, berthLineModeOf(L))` (แบบ `capacity-service.ts:618`) ⇒ PUBLIC รูป BERTH ปิดก่อนตรวจ id · Z-4 วัด SQL 3/3/3 · `berthChannelAny` เหลือใน berths.ts (ไม่มีผู้เรียก) |
+| 3 insertHoldInTx | `capacity.ts` ต้น `insertHoldInTx` | PUBLIC + `unitIds` ⇒ ต้องมี `pre` และเซตเท่ากัน ไม่งั้น `BERTH_CHANNEL_CLOSED` (ไม่มีคำสั่ง) |
+| 4 เคบินปิดบางเตียง | `berths.ts` `LineBerths.allMainSellable` (แถวเดิม) · `pricing.ts` หลังขั้น 2 · `capacity.ts` WHOLE ใต้ 1c | ช่องที่เปิดเฉพาะ WHOLE + เคบินที่เตียงหลักบางเตียง `sellable=false` ⇒ `BERTH_TAKEN` **ไม่มี details** (รหัสที่มีอยู่ ไม่เผยเหตุ) · STAFF เหมาได้เดิม |
+| 5 | `ledger/trips-briefs/L1.5.md` §2.5 | ส่งต่อ a1b: เพดานคน/คำขอ + ประเภทเคบินเดียว (Q8) ที่ platform · `impacts` ไม่ส่ง id ภายใน · `retryAfterSec` ปัดช่วง · ข้อความ `BERTH_CHANNEL_CLOSED` ลูกค้า |
+| 6 | ไล่ผู้เรียก | ดูข้างล่าง |
+
+### ข้อ 6 — ผู้เรียก `capacityRowsOf` ที่เห็นผลเปลี่ยน
+- grep ทั้ง `src/`: ผู้เรียกจริงมีที่เดียว `src/lib/modules/trips/booking.ts:394` (`policiesOfLines` ของ `holdTrips`/`bookTripsNow` · ภายในโมดูล) — PUBLIC WHOLE ได้แถวแล้วไปต่อทางตะกร้า = สิ่งที่ a1a ตั้งใจ
+- `src/lib/modules/trips/sellable-impl.ts:17` ส่งออกผ่านหน้าสัมผัส `Sellable` (`src/lib/core/sellable.ts:147`) แต่ **ไม่มีผู้เรียก** `capacityRowsOf`/`reserveInTx` ของ Sellable ใน `src/lib/core/**`, `src/lib/platform/**`, `src/app/**` (grep ว่าง) ⇒ ทาง "คืนแถวแล้ว reserveInTx แถว 1c ได้ SLOT_CLOSED" ไม่มีผู้ใช้จริงวันนี้ · ผลต่อผู้ใช้จริง = 0 (และสินค้าเรือยังเผยแพร่ไม่ได้จน a1c)
+
+### ข้อสอบเพิ่ม (ORACLE-EDIT L1.5 a1a r1 · กลุ่ม Z 9 ข้อ)
+Z-1 (ก) สกุลเงิน (เปิด USD ระดับสินค้าเพื่อให้ทางเดิมของแกนไม่ปิด — STAFF ได้ `FX_RATE_MISSING` ไม่ใช่ CURRENCY_NOT_ALLOWED) · Z-2 (ข) · Z-3 (ค) · Z-4 (ง) · Z-5 (จ) ลิงก์จริงผ่าน `createAgentLink` + ตัวควบคุมทัวร์อย่างเดียวได้ชั้นเอเจนซี่ · Z-6/Z-7 (ฉ) สองลำดับ · Z-8 (ช) · Z-9 (ซ)
+
+### mutant r1 (ใส่ → รัน a1a → git checkout คืน · src สะอาดหลังจบ)
+| mutant | แดง |
+|---|---|
+| (a) ลบเข็มขัดเตียงเสริมใต้ 1c `capacity.ts:704` | Z-2 |
+| (b) ลบ `berthLineChannelOpen` ใน `holdBerthsForBasketInTx` (:1271) | Z-2 |
+| (d) ย้าย X31 ไปหลัง 1c | Z-3 |
+| ลบด่านสกุลเงิน PUBLIC | Z-1 |
+| ลบด่านเคบินปิดบางเตียง (pricing) | Z-8 |
+| ขั้น 1 กลับเป็น "mode ใดก็ได้" (ตัวแก้เตียงวิ่งก่อนปิด) | Z-4 |
+| ปิดด่าน pre ของ `insertHoldInTx` | Z-9 |
+
+### ผลตรวจหลัง r1 (รันจริงบน 459537d44 · src สะอาด)
+typecheck เต็ม exit 0 · l1.5a1a **68/68** · l1.4a3 66/66 · l1.4a2 65/65 · l1.4a1b 78/78 · l1.4a1c 22/22 · l1.3b-svc 54/54 · t1.6 125/125 · w1.3 120/120 · w1.4b2 90/90 · fitness 73/73
