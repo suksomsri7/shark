@@ -9,6 +9,8 @@
 import { z } from "zod";
 import * as reward from "@/lib/modules/reward";
 import { memberActorOf } from "../actor";
+import { apiRoleOf } from "../../access";
+import { ApiError, nothingWritten } from "@/lib/api/respond";
 import { loyaltyCtx, rewardCtx } from "../loyalty";
 import { defineMemberOp, type ApiOp } from "../op";
 import { jsonSafe } from "../serialize";
@@ -134,6 +136,14 @@ const redeem = defineMemberOp({
     .strict(),
   test: "M2.10-S2.5",
   async handler({ actor, params, input, idempotencyKey }) {
+    // 🔴 19 ธ.ค. (พบตอนทดสอบ MCP): สิทธิ์ของคำสั่งนี้คือ `member.loyalty.read` ตามปุ่มบนเว็บ (พนักงานที่ดูรางวัลได้ = แลกให้สมาชิกได้)
+    //   แต่คีย์ API ชุด "อ่านอย่างเดียว" ก็มีสิทธิ์นั้น ⇒ เดิมคีย์อ่านอย่างเดียวตัดแต้ม/สแตมป์ของลูกค้าได้ทันที ขัดกับคำสัญญาของชุด ("เขียนอะไรไม่ได้เลย")
+    //   ⇒ คีย์ที่บทบาทเป็น READONLY ถูกปฏิเสธก่อนแตะข้อมูล · คน (ไม่มี apiRole) และคีย์ชุดงานหน้าร้าน/ผู้ดูแล = เดิมทุกอย่าง
+    if (apiRoleOf(memberActorOf(actor)) === "READONLY") {
+      throw nothingWritten(
+        new ApiError(403, "scope_missing", "คีย์ชุดอ่านอย่างเดียวแลกของรางวัลแทนสมาชิกไม่ได้ — ใช้คีย์ชุดงานหน้าร้านหรือผู้ดูแล", "A read-only key cannot redeem rewards for a member. Use an operate or admin key."),
+      );
+    }
     const customerId = idOf(params.id);
     const b = await loyaltyCtx(actor, input.unitId ?? null);
     return jsonSafe(
