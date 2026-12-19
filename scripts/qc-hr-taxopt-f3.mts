@@ -221,7 +221,7 @@ async function runDb(): Promise<void> {
     const mgr = await fx.mkUser(TT, "mgrnoread", `QC TX3 mgr ${tag}`, "MANAGER", ["*"], { "hr.payroll.pay": true, "hr.payroll.reverse": true, "hr.payroll.create": true });
     const YA = (await import("@/lib/modules/hr/payroll-pay-year-actions")) as Any;
     const form = (choice: string) => { const f = new FormData(); for (const [k, v] of Object.entries({ systemId: S.M, runId: dec.M!, paidOn: "2032-01-05", financeAccountId: FIN.M!, yearChoice: choice, yearReason: "ผู้จัดการจ่ายตามเดิม" })) f.set(k, v); return f; };
-    const asWho = (cookie: string, choice: string) => inScope(cookie, `/app/sys/${S.M}/hr/payroll`, () => YA.payRunV2YearAction(form(choice))).catch((e: unknown) => ({ ok: false, reason: `THROW ${errText(e)}` }));
+    const asWho = (cookie: string, choice: string): Promise<Any> => inScope<Any>(cookie, `/app/sys/${S.M}/hr/payroll`, () => YA.payRunV2YearAction(form(choice))).catch((e: unknown) => ({ ok: false, reason: `THROW ${errText(e)}` }));
     const m1 = await asWho(mgr.cookie, "pay_as_calculated");
     const m2 = await asWho(mgr.cookie, "recalculate");
     const o1 = await asWho(owner.cookie, "pay_as_calculated");
