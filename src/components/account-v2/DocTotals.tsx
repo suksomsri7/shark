@@ -1,9 +1,10 @@
 "use client";
 
+import { AccountIcon } from "./AccountIcon";
 import { useState } from "react";
 import { MoneyInput } from "./MoneyInput";
 import { MoneyText } from "@/components/ui/MoneyText";
-import type { AmountOrPercent, DocTotals as Totals } from "@/lib/modules/account/totals";
+import { vatSummaryRows, type AmountOrPercent, type DocTotals as Totals } from "@/lib/modules/account/totals";
 
 // ─────────────────────────────────────────────────────────────
 // DocTotals — ส่วน E ของ DESIGN-SPEC-V2 §5.2 · ภาพตายตัวคือ g1-invoice-form.png (บล็อกขวาล่าง)
@@ -51,7 +52,10 @@ export function DocTotals({
   vatRegistered,
   docDiscount,
   onDocDiscountChange,
+  currency,
 }: {
+  /** ACC T6.5 ▸ ร่างสกุลต่างประเทศ: ตัวเลขในฟอร์มเป็นสกุลนี้ (ไม่ใช่บาท) ◂ */
+  currency?: string | null;
   totals: Totals;
   vatRateBp: number;
   vatRegistered: boolean;
@@ -74,7 +78,7 @@ export function DocTotals({
             onClick={() => setEditDiscount((v) => !v)}
             data-testid="tot-discount-edit"
           >
-            ✏
+            <AccountIcon name="edit" className="h-4 w-4" />
           </button>
         </span>
         {editDiscount ? (
@@ -125,7 +129,16 @@ export function DocTotals({
       </div>
 
       <Row label="หลังหักส่วนลด" satang={totals.afterDiscount} testId="tot-net" />
-      {vatRegistered && <Row label={`VAT ${vatRateBp / 100}%`} satang={totals.vatAmount} testId="tot-vat" />}
+      {/* ACC T1.8b ▸ ไม่มีบรรทัดเสียภาษี = ไม่มีแถว VAT (เดิม "VAT 7% ฿0.00" — จอนอกข้อ 14) · ใบผสม = ฐานต่อกลุ่มอัตรา แล้ว VAT ·
+          ร่างที่ยังไม่มีบรรทัด (กลุ่มว่าง) = แถว VAT เดิมของอัตรากิจการ ◂ */}
+      {vatRegistered &&
+        (totals.rateGroups.some((g) => g.base !== 0 || g.vat !== 0) ? (
+          vatSummaryRows(totals.rateGroups).map((r) => (
+            <Row key={r.key} label={r.kind === "vat" ? `VAT ${r.label.replace("ภาษีมูลค่าเพิ่ม ", "")}` : r.label} satang={r.satang} testId={r.kind === "vat" && r.key === `vat-${vatRateBp}` ? "tot-vat" : `tot-${r.key}`} />
+          ))
+        ) : totals.lines.length === 0 ? (
+          <Row label={`VAT ${vatRateBp / 100}%`} satang={totals.vatAmount} testId="tot-vat" />
+        ) : null)}
 
       <div
         className="mt-2 flex items-center justify-between gap-3 rounded-xl px-4 py-3"
@@ -136,9 +149,15 @@ export function DocTotals({
           <MoneyText satang={totals.grandTotal} decimals />
         </span>
       </div>
-      <div className="mt-1 text-right text-xs text-[color:var(--color-muted)]" data-testid="tot-words">
-        ({totals.grandTotalWords})
-      </div>
+      {currency ? (
+        <div className="mt-1 text-right text-xs text-sky-800" data-testid="tot-fx-note">
+          ตัวเลขในฟอร์มเป็นสกุล {currency} (ไม่ใช่บาท) — ยอดบาทคิดจากอัตราหลังบันทึก ดูที่หน้าเอกสาร
+        </div>
+      ) : (
+        <div className="mt-1 text-right text-xs text-[color:var(--color-muted)]" data-testid="tot-words">
+          ({totals.grandTotalWords})
+        </div>
+      )}
 
       <div className="mt-3 flex flex-col border-t pt-2">
         <Row label="หัก ณ ที่จ่าย" satang={totals.whtTotal} testId="tot-wht" negative />
@@ -161,13 +180,14 @@ export function MobileTotalsBar({ totals, onToggle, open }: { totals: Totals; on
       className="flex w-full flex-col gap-0.5 border-t bg-[color:var(--color-surface)] px-4 py-2 text-left md:hidden"
       data-testid="totals-bar-m"
     >
-      <span className="flex items-center justify-between text-sm">
+      {/* UR2: แถบนี้เต็มความกว้างเสมอ (ปุ่มลอยของแอปอยู่ในแถบปุ่มล่างสุดที่สูงพอ — ไม่บีบแถบนี้) · ป้าย/ยอดมีช่องไฟ + ไม่ตัดบรรทัด */}
+      <span className="flex w-full items-center justify-between gap-3 whitespace-nowrap text-sm">
         <span className="text-[color:var(--color-muted)]">จำนวนเงินทั้งสิ้น</span>
         <span className="tabular-nums" data-testid="tot-grand-m">
           <MoneyText satang={totals.grandTotal} decimals />
         </span>
       </span>
-      <span className="flex items-center justify-between text-base font-semibold">
+      <span className="flex w-full items-center justify-between gap-3 whitespace-nowrap text-base font-semibold">
         <span>ยอดที่ต้องชำระ</span>
         <span className="flex items-center gap-1 tabular-nums" data-testid="tot-due-m">
           <MoneyText satang={totals.dueTotal} decimals />

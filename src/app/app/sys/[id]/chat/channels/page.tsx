@@ -2,6 +2,7 @@ import { notFound } from "next/navigation";
 import { requireTenant } from "@/lib/core/context";
 import { prisma } from "@/lib/core/db";
 import { ChatChannelsSection, chatTabs } from "@/lib/modules/chat/ui";
+import { canReadChat } from "@/lib/modules/chat/guard";
 import { ChatQuickReplySection } from "@/lib/modules/chat/quick-reply-ui";
 import { ChatTagsOverview } from "@/lib/modules/chat/tags-ui";
 import { PageHeader } from "@/components/ui/PageHeader";
@@ -25,6 +26,9 @@ export default async function ChatChannelsPage({
 
   const sys = await prisma.appSystem.findFirst({ where: { id, tenantId, type: "CHAT" } });
   if (!sys) notFound();
+  // audit 1214 รอบ 2 (D2) ▸ ทุกส่วนของหน้านี้เรียก requireChatRead() (ForbiddenError ⇒ HTTP 500 "This page couldn't load")
+  //   ⇒ ผู้ไม่มีสิทธิ์อ่านแชทได้หน้า "ไม่พบ" ปกติ (แบบด่านหน้าของบัญชี/คลัง: ไม่มีสิทธิ์ = ไม่พบ) · เมนูไม่พามาที่นี่แล้ว (nav-systems) ◂
+  if (!canReadChat(auth)) notFound();
 
   return (
     <div className="flex max-w-2xl flex-col gap-4">

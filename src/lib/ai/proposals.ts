@@ -46,6 +46,7 @@ import { visibleSinceFor, visibleSinceForUser, withinSight } from "./secretary/m
 import {
   accountDestructiveKinds,
   accountKindAccess,
+  accountPreConfirm,
   approverCanIssueDocument,
   dispatchAccountKind,
   issueDocumentAsApprover,
@@ -70,6 +71,7 @@ import {
 import { assertLegacySaleAllowed, dispatchPosKind, isPosKind, posDestructiveKinds, posKindAccess } from "@/lib/modules/pos/api/tools";
 import * as scheduledSvc from "./scheduled";
 import { AVAILABLE_FEATURE, systemDef } from "@/lib/systems";
+import { fenceOf, isFenceAckNeeded, type FenceWarning } from "./account-fence"; // ACC T7.6 ◂
 import { DESTRUCTIVE_KINDS, KIND_ACCESS, isBatchBKind, kindAccessKeysOf, isKnownKind as ktIsKnownKind, kindAccessOf as ktKindAccessOf, registerDerivedKinds, type StaticProposalKind } from "./kind-tables"; // SEC S1.7 R-S1.7d ◂
 
 // SEC S1.7 ▸ R-S1.7d: ชนิดคงที่ (StaticProposalKind) · ตารางสิทธิ์ · ชุดยืนยัน 2 ชั้น ย้ายไป `./kind-tables` (pure ล้วน) —
@@ -202,6 +204,8 @@ type PointAdjustPayload = {
   customerName?: string;
 };
 type TicketMarkPaidPayload = {
+  /** audit 1214 B2 (R3 กลาง 11) ▸ ช่องทางรับเงิน · ไม่มี = เงินสด (ข้อเสนอเก่า) ◂ */
+  payType?: "CASH" | "TRANSFER" | "PROMPTPAY" | "CARD";
   orderNo?: string;
   eventName?: string;
   buyerName?: string;
@@ -229,10 +233,12 @@ type KanbanArchiveCardPayload = { cardId: string };
 //   ⇒ รันซ้ำ = ใบเดิม (มีอยู่แล้ว/PK ชนตอนพร้อมกัน = คืนใบเดิม) · ไม่มีกุญแจ = cuid เดิมทุกไบต์ ◂
 export async function createProposal(
   ctx: Ctx,
-  input: { conversationId: string; kind: ProposalKind; summary: string; payload: Record<string, unknown> },
+  input: { conversationId: string; kind: ProposalKind; summary: string; payload: Record<string, unknown>; risk?: "DESTRUCTIVE" },
 ): Promise<{ id: string }> {
   const tcKey = currentToolCallKey();
-  const fixedId = tcKey ? toolCallRowId("tc", [ctx.tenantId, input.conversationId, tcKey, input.kind]) : null;
+  // ACC T7.6 ▸ ชุดข้อเสนอ: หลายใบ kind เดียวกันในเครื่องมือเดียว ⇒ ใส่ลำดับในชุดเข้ากุญแจ (ไม่มีชุด = กุญแจเดิมทุกไบต์) ◂
+  const bt = fenceOf(input.payload)?.batch;
+  const fixedId = tcKey ? toolCallRowId("tc", [ctx.tenantId, input.conversationId, tcKey, input.kind, ...(bt ? [`${bt.id}#${bt.index}`] : [])]) : null;
   if (fixedId) {
     const existing = await tenantDb(ctx).aiProposal.findFirst({ where: { id: fixedId }, select: { id: true } });
     if (existing) return { id: existing.id };
@@ -247,7 +253,8 @@ export async function createProposal(
       summary: input.summary,
       payload: input.payload as Prisma.InputJsonValue,
       // ลบ/void/ยกเลิก → DESTRUCTIVE (ยืนยัน 2 ชั้น) · อื่น ๆ NORMAL (ชั้นเดียว เหมือนเดิม)
-      risk: DESTRUCTIVE_KINDS.has(input.kind) ? "DESTRUCTIVE" : "NORMAL",
+      // ACC T7.6 ▸ ผู้สร้างยกระดับเป็นสองชั้นได้ (งานบัญชีที่กลับไม่ได้) — ลดระดับไม่ได้ ◂
+      risk: DESTRUCTIVE_KINDS.has(input.kind) || input.risk === "DESTRUCTIVE" ? "DESTRUCTIVE" : "NORMAL",
       expiresAt: new Date(Date.now() + TTL_MS),
     },
   }).catch(async (e: unknown) => {
@@ -306,8 +313,8 @@ export async function executeProposal(
   m: MembershipCtx,
   ctx: Ctx,
   id: string,
-  opts?: { confirm2x?: boolean; userId?: string | null },
-): Promise<{ ok: boolean; note: string; needsSecondConfirm?: boolean; why?: string }> {
+  opts?: { confirm2x?: boolean; userId?: string | null; ackCodes?: readonly string[] },
+): Promise<{ ok: boolean; note: string; needsSecondConfirm?: boolean; why?: string; needsAck?: boolean; warnings?: FenceWarning[] }> {
   const row = await tenantDb(ctx).aiProposal.findFirst({ where: { id } });
   if (!row) return { ok: false, note: "ไม่พบข้อเสนอนี้ (อาจถูกลบไปแล้ว)" };
 
@@ -394,13 +401,26 @@ export async function executeProposal(
     // SEC S3a.1-R2 ▸ R-Z45: ส่งใบเสนอราคาที่ยังไม่มีใบอนุมัติในบทสนทนา ⇒ ปฏิเสธไทย **ก่อน claim** (ใบคง PENDING กดใหม่ได้หลังอนุมัติใบ) ◂
     // SEC S3a.5 ▸ ใบที่อ้างยังเป็น DRAFT ⇒ ผู้กดต้องออกเอกสารได้ (`account.doc.issue` ของเล่มนั้น) ไม่งั้นปฏิเสธไทย ก่อน claim (คง PENDING) ◂
     if (payloadObj.kind === "quote") {
+      let qdoc: QuoteDoc;
       try {
-        await quoteSendGate(ctx.tenantId, m, opts?.userId ?? null, row.conversationId, payloadObj);
+        qdoc = await quoteSendGate(ctx.tenantId, m, opts?.userId ?? null, row.conversationId, payloadObj);
       } catch (e) {
         if (e instanceof ChatSendNotReady) return { ok: false, note: e.message };
         throw e;
       }
+      // ACC T7c ▸ ใบร่าง = การอนุมัตินี้จะ "ออกเลขที่" ใบเสนอราคา ⇒ กติกาเดียวกับ `account.documents.issue` ของรั้วบัญชี:
+      //   วงเงินของคนกด (documents.issue อยู่ในชุดลงเงินของรั้ว) + ยืนยันสองชั้น (ออกเลข = กลับไม่ได้) — ไม่ผ่าน = คง PENDING ◂
+      if (qdoc.status === "DRAFT") {
+        const gate = await quoteIssueFence(m, ctx.tenantId, qdoc, opts?.userId ?? null, opts?.confirm2x === true);
+        if (gate) return gate;
+      }
     }
+  }
+
+  // ACC T7.6 ▸ ข้อเสนอบัญชี: คำเตือนที่ต้องรับทราบ (คนติ๊กเท่านั้น) · วงเงินของคนกด — ไม่ผ่าน = คง PENDING ◂
+  if (isAccountKind(row.kind)) {
+    const pre = await accountPreConfirm(m, ctx.tenantId, row.payload, opts?.userId ?? null, opts?.ackCodes);
+    if (pre) return { ok: false, note: pre.note, ...(pre.needsAck ? { needsAck: true, warnings: pre.warnings } : {}) };
   }
 
   // HR H4.3 ▸ มติ Q3: ข้อเสนอของเครื่องมือ HR — คนกดที่ไม่ใช่ผู้มีสิทธิ์ของงานนี้ / มองไม่เห็นสาขาหรือพนักงานของข้อเสนอ ⇒ ปฏิเสธ **ก่อนจอง**
@@ -422,9 +442,10 @@ export async function executeProposal(
   // ── ยืนยัน 2 ชั้น สำหรับรายการลบ/ยกเลิกถาวร (DESTRUCTIVE) ──
   // ชั้นแรก (ไม่มี confirm2x) → คง PENDING ไม่ทำจริง แจ้ง UI ให้ถามยืนยันอีกครั้ง
   if (row.risk === "DESTRUCTIVE" && !opts?.confirm2x) {
+    const irr = fenceOf(row.payload)?.irreversible; // ACC T7.6 ▸ สรุปไทยของงานที่กลับไม่ได้ ◂
     return {
       ok: false,
-      note: "ต้องยืนยันอีกครั้งเพื่อดำเนินการที่ลบข้อมูลถาวร",
+      note: irr ? `${irr.titleTh}: ${irr.whatTh} — ${irr.cannotUndoTh} · กดยืนยันอีกครั้งเพื่อทำจริง` : "ต้องยืนยันอีกครั้งเพื่อดำเนินการที่ลบข้อมูลถาวร",
       needsSecondConfirm: true,
     };
   }
@@ -440,13 +461,25 @@ export async function executeProposal(
     // ส่ง m (คนกดยืนยัน) ให้ dispatch ด้วย — kind ที่ต้องใช้สิทธิ์ผู้กด (เช่น approval_decide) จะหยิบไปใช้
     const out: DispatchOut = {}; // SEC S1.8 ▸ entity ของของที่สร้าง/แตะ (out-param · R-S1.8a) ◂
     const before = await secSnapshotBefore(ctx.tenantId, row.kind, row.payload); // SEC S1.8 ◂
-    const note = await dispatch(ctx.tenantId, row.id, row.kind as ProposalKind, row.payload, m, opts?.userId ?? null, out);
+    const note = await dispatch(ctx.tenantId, row.id, row.kind as ProposalKind, row.payload, m, opts?.userId ?? null, out, { ackCodes: opts?.ackCodes });
     await tenantDb(ctx).aiProposal.update({ where: { id }, data: { resultNote: note } });
     // SEC S1.8 ▸ บันทึกการกระทำ (ล้ม = log เท่านั้น · ผลข้อเสนอยังสำเร็จ) ◂
     await secRecordAction({ tenantId: ctx.tenantId, conversationId: row.conversationId, kind: row.kind, summary: row.summary, approverId: opts?.userId ?? null, proposalId: row.id, payload: row.payload, out, before });
     await secRecordOutcome(ctx.tenantId, { id: row.id, conversationId: row.conversationId, kind: row.kind, summary: row.summary, payload: row.payload }); // SEC S1.15 ◂
     return why ? { ok: true, note, why } : { ok: true, note };
   } catch (e) {
+    // ACC T7.6 ▸ op ตอบว่าต้องรับทราบคำเตือน (ยังไม่ได้เขียนอะไร) → ใบกลับเป็น PENDING + คำเตือนขึ้นการ์ด ให้คนติ๊กแล้วกดใหม่ ◂
+    if (isFenceAckNeeded(e)) {
+      const p0 = (row.payload && typeof row.payload === "object" && !Array.isArray(row.payload) ? row.payload : {}) as Record<string, unknown>;
+      const f0 = (p0._fence && typeof p0._fence === "object" ? p0._fence : {}) as Record<string, unknown>;
+      const known = Array.isArray(f0.warnings) ? (f0.warnings as FenceWarning[]) : [];
+      const merged = [...known, ...e.warnings.filter((w) => !known.some((k) => k.code === w.code))];
+      await tenantDb(ctx).aiProposal.updateMany({
+        where: { id, status: "EXECUTED" },
+        data: { status: "PENDING", executedAt: null, resultNote: null, payload: { ...p0, _fence: { ...f0, warnings: merged } } as Prisma.InputJsonValue },
+      });
+      return { ok: false, note: "รายการนี้มีคำเตือนที่ต้องกดรับทราบก่อน — อ่านคำเตือนบนการ์ด ติ๊กรับทราบ แล้วกดยืนยันอีกครั้ง", needsAck: true, warnings: merged };
+    }
     // service โยน → FAILED + เหตุผลไทย (rollback สถานะจาก EXECUTED)
     const note = e instanceof Error && e.message ? e.message : "ทำรายการไม่สำเร็จ";
     await tenantDb(ctx).aiProposal.update({
@@ -455,6 +488,88 @@ export async function executeProposal(
     });
     return { ok: false, note };
   }
+}
+
+// ── ACC T7.6 ▸ ชุดข้อเสนอ (batch): ข้อเสนอหลายใบที่ `payload._fence.batch.id` เดียวกัน (เช่นชุดปิดเดือน) ──
+//   ยืนยันทีละใบ = executeProposal ของใบนั้น · ยืนยันทั้งชุด = ฟังก์ชันนี้ (แต่ละใบเดินทางเดิมทุกด่าน · ใบที่ทำแล้วข้าม = idempotent)
+//   มีใบที่ต้องยืนยันสองชั้นในชุด ⇒ ต้อง confirm2x ระดับชุด (สรุปรวมบอกว่าใบไหนกลับไม่ได้) ◂
+export type BatchItemResult = { id: string; index: number; summary: string; ok: boolean; note: string; skipped?: boolean; needsAck?: boolean; dependencySkipped?: boolean; blockedBy?: number[] };
+export async function listBatchProposals(tenantId: string, batchId: string) {
+  const rows = await tenantDb({ tenantId }).aiProposal.findMany({
+    where: { payload: { path: ["_fence", "batch", "id"], equals: batchId } },
+    orderBy: { createdAt: "asc" },
+    take: 60,
+  });
+  return rows
+    .map((r) => ({ row: r, index: fenceOf(r.payload)?.batch?.index ?? 0 }))
+    .sort((a, b) => a.index - b.index)
+    .map((x) => x.row);
+}
+export async function executeProposalBatch(
+  m: MembershipCtx,
+  ctx: Ctx,
+  batchId: string,
+  opts?: { confirm2x?: boolean; userId?: string | null; ackCodes?: Record<string, readonly string[]> },
+): Promise<{ ok: boolean; note: string; needsSecondConfirm?: boolean; items: BatchItemResult[] }> {
+  const rows = await listBatchProposals(ctx.tenantId, batchId);
+  if (rows.length === 0) return { ok: false, note: "ไม่พบชุดข้อเสนอนี้", items: [] };
+  const pending = rows.filter((r) => r.status === "PENDING");
+  const irreversible = pending.filter((r) => r.risk === "DESTRUCTIVE");
+  if (irreversible.length > 0 && !opts?.confirm2x) {
+    return {
+      ok: false,
+      needsSecondConfirm: true,
+      note: `ชุดนี้มี ${irreversible.length} รายการที่ย้อนกลับไม่ได้ (${irreversible.map((r) => fenceOf(r.payload)?.irreversible?.titleTh ?? r.summary).join(" · ")}) — กดยืนยันทั้งชุดอีกครั้งเพื่อทำจริง`,
+      items: [],
+    };
+  }
+  const items: BatchItemResult[] = [];
+  // ACC T7c ▸ ใบที่ "ไม่สำเร็จ" ในชุดนี้ (ยืนยันแล้วล้ม · ต้องรับทราบคำเตือน · ถูกปฏิเสธ/หมดอายุ/ล้มมาก่อน) — ใบที่ขึ้นกับใบเหล่านี้ไม่ถูกรัน ◂
+  const notDone = new Set<number>();
+  const byIndex = new Map<number, string>();
+  for (const r of rows) {
+    const f = fenceOf(r.payload)?.batch;
+    const index = f?.index ?? 0;
+    byIndex.set(index, r.summary);
+    if (r.status !== "PENDING") {
+      if (r.status !== "EXECUTED") notDone.add(index);
+      items.push({ id: r.id, index, summary: r.summary, ok: r.status === "EXECUTED", note: r.status === "EXECUTED" ? "ทำไปแล้ว" : "ปิดไปแล้ว", skipped: true });
+      continue;
+    }
+    const deps = batchDependenciesOf(r.kind, r.payload, index);
+    const blockedBy = deps.filter((d) => notDone.has(d)).sort((a, b) => a - b);
+    if (blockedBy.length > 0) {
+      notDone.add(index);
+      const why = `ไม่ได้ทำ — ขึ้นกับรายการที่ ${blockedBy.join(", ")} ซึ่งยังไม่สำเร็จ (${blockedBy.map((b) => byIndex.get(b) ?? `รายการ ${b}`).join(" · ").slice(0, 200)}) · แก้รายการนั้นก่อนแล้วยืนยันใหม่ (ใบนี้ยังรอยืนยัน)`;
+      items.push({ id: r.id, index, summary: r.summary, ok: false, note: why, skipped: true, dependencySkipped: true, blockedBy });
+      continue;
+    }
+    const res = await executeProposal(m, ctx, r.id, { confirm2x: opts?.confirm2x === true, userId: opts?.userId ?? null, ackCodes: opts?.ackCodes?.[r.id] });
+    if (!res.ok) notDone.add(index);
+    items.push({ id: r.id, index, summary: r.summary, ok: res.ok, note: res.note, ...(res.needsAck ? { needsAck: true } : {}) });
+  }
+  const done = items.filter((i) => i.ok && !i.skipped).length;
+  const failed = items.filter((i) => !i.ok && !i.skipped).length;
+  const depSkipped = items.filter((i) => i.dependencySkipped).length;
+  const skipped = items.filter((i) => i.skipped && !i.dependencySkipped).length;
+  return {
+    ok: failed === 0 && depSkipped === 0,
+    note: `ทำแล้ว ${done} รายการ${failed ? ` · ไม่สำเร็จ ${failed}` : ""}${depSkipped ? ` · ไม่ได้ทำ ${depSkipped} (ขึ้นกับรายการที่ไม่สำเร็จ)` : ""}${skipped ? ` · ข้าม ${skipped} (ทำ/ปิดไปก่อนแล้ว)` : ""}`,
+    items,
+  };
+}
+
+/**
+ * ACC T7c ▸ ใบนี้ขึ้นกับใบไหนในชุด (ลำดับ 1..n):
+ *   ปิดงวด (หมวด PERIOD) = ขึ้นกับ **ทุกใบก่อนหน้า** เสมอ (ปิดงวดทั้งที่ขั้นก่อนล้ม = ล็อกตัวเลขที่ยังไม่ครบ) ·
+ *   ใบที่ประกาศ `_fence.batch.dependsOn` = ตามที่ประกาศ · อื่น ๆ = อิสระ (ล้มข้างหน้าก็ยังทำ)
+ */
+export function batchDependenciesOf(kind: string, payload: unknown, index: number): number[] {
+  const f = fenceOf(payload);
+  const declared = Array.isArray(f?.batch?.dependsOn) ? f!.batch!.dependsOn!.filter((n) => Number.isInteger(n) && n > 0 && n < index) : [];
+  const isPeriodLock = kind === "account.periods.close" || f?.irreversible?.category === "PERIOD";
+  if (isPeriodLock) return Array.from({ length: Math.max(0, index - 1) }, (_, i) => i + 1);
+  return [...new Set(declared)];
 }
 
 // ── kind ตรวจว่ารู้จักจริงไหม (มีใน KIND_ACCESS) — ใช้ตอนสร้างแผน (plans.ts) ปฏิเสธ kind ปลอม ──
@@ -484,6 +599,8 @@ export async function runKind(
 ): Promise<string> {
   const access = KIND_ACCESS[kind];
   if (!access) throw new Error("ไม่รู้จักประเภทงานนี้");
+  // ACC T7c ▸ งานบัญชีไม่มีทางลัดนอกรั้ว: runKind ไม่มีด่านผู้สั่ง/วงเงิน/สองชั้น/คำเตือนของบัญชี ⇒ ปฏิเสธเสมอ (แผนปฏิเสธตั้งแต่ตอนสร้าง — นี่คือด่านสุดท้ายของแถวที่เขียนตรงลงฐาน) ◂
+  if (isAccountKind(kind)) throw new Error("ทำรายการบัญชีผ่านแผนงานไม่ได้ — ให้เลขาเสนอทีละรายการ (หรือเป็นชุดข้อเสนอของบัญชี) แล้วผู้มีสิทธิ์กดยืนยันเอง");
   try {
     assertKindAccess(m, kind, access);
   } catch (e) {
@@ -577,6 +694,8 @@ async function dispatch(
   userId?: string | null,
   /** SEC S1.8 (R-S1.8a) — handler ตั้ง `out.entity` เมื่อรู้ id ของของที่สร้าง/แตะ (ชนิดคืนของ handler คงเดิม) */
   out?: DispatchOut,
+  /** ACC T7.6 — รหัสคำเตือนที่คนกดติ๊กรับทราบ (บัญชีเท่านั้น) */
+  extra?: { ackCodes?: readonly string[] },
 ): Promise<string> {
   const payload = (rawPayload ?? {}) as Record<string, unknown>;
 
@@ -592,7 +711,8 @@ async function dispatch(
   // (ตรวจ schema ซ้ำ → handler เดิม → audit actorType USER ของคนกด) ดู ./account-ops
   if (isAccountKind(kind)) {
     if (!m) throw new Error("ต้องรู้สิทธิ์ของผู้กดยืนยันก่อนจึงจะทำรายการบัญชีได้");
-    return dispatchAccountKind(m, tenantId, proposalId, kind, payload, undefined, out); // SEC S3a.1-R2 R-Z45: entity ของเอกสาร ◂
+    // ACC T7.6 ▸ userId ของคนกดลง audit ("ผ่านเลขา · ยืนยันโดย") · รหัสรับทราบของคนกด ◂
+    return dispatchAccountKind(m, tenantId, proposalId, kind, payload, userId ?? null, out, { ackCodes: extra?.ackCodes }); // SEC S3a.1-R2 R-Z45: entity ของเอกสาร ◂
   }
 
   // ── บอร์ดงาน (K1.15) ──────────────────────────────────────────────────────
@@ -1425,7 +1545,7 @@ async function dispatch(
     }
     const order = rows[0];
     // markPaid: PENDING→PAID + post เส้นเงินถ้าผูก POS (idempotent — PAID แล้วไม่ post ซ้ำ)
-    await ticketSvc.markPaid({ tenantId, unitId: order.unitId }, order.id);
+    await ticketSvc.markPaid({ tenantId, unitId: order.unitId }, order.id, p.payType ? { payType: p.payType } : {});
     const baht = (order.totalSatang / 100).toLocaleString("th-TH");
     return `รับชำระออเดอร์ตั๋ว ${order.orderNo} (${order.event.name}) ${baht} บาท เรียบร้อยแล้ว`;
   }
@@ -1712,10 +1832,30 @@ export const QUOTE_ISSUE_DENIED_NOTE = "ใบเสนอราคานี้�
 export const QUOTE_DEAD_NOTE = "ใบเสนอราคานี้ถูกยกเลิกหรือปฏิเสธแล้ว — ส่งให้ลูกค้าไม่ได้";
 
 /** SEC S3a.5 ▸ ด่านก่อน claim: ใบต้องมี · เป็นใบเสนอราคาของงานนี้ · ไม่ถูกยกเลิก/ปฏิเสธ · ใบ DRAFT ⇒ ผู้กดออกเอกสารได้ (ไม่ผ่าน = throw ChatSendNotReady → คง PENDING) */
-async function quoteSendGate(tenantId: string, m: MembershipCtx, userId: string | null, conversationId: string, payload: Record<string, unknown>): Promise<void> {
+async function quoteSendGate(tenantId: string, m: MembershipCtx, userId: string | null, conversationId: string, payload: Record<string, unknown>): Promise<QuoteDoc> {
   const doc = await resolveQuoteDoc(tenantId, conversationId, payload);
   if (QUOTE_DEAD_STATUSES.has(doc.status)) throw new ChatSendNotReady(QUOTE_DEAD_NOTE);
   if (doc.status === "DRAFT" && !approverCanIssueDocument(m, tenantId, doc.systemId, userId)) throw new ChatSendNotReady(QUOTE_ISSUE_DENIED_NOTE);
+  return doc;
+}
+
+/**
+ * ACC T7c ▸ รั้วบัญชีของ "ออกใบเสนอราคาก่อนส่งให้ลูกค้า" (chat.send kind=quote ที่ใบยังเป็นร่าง) — กติกาเดียวกับข้อเสนอ `account.documents.issue`:
+ *   1) วงเงินของคนกดตามบทบาทบัญชี (account-fence.assistantLimitFor · ยอดใบ) เกิน = คง PENDING
+ *   2) ออกเลขที่ = กลับไม่ได้ ⇒ ชั้นแรกคืน needsSecondConfirm + สรุปไทย (หมวด NUMBERED) · ชั้นสองจึงทำ
+ *   null = ผ่าน (ให้ executeProposal ทำต่อ)
+ */
+async function quoteIssueFence(m: MembershipCtx, tenantId: string, doc: QuoteDoc, userId: string | null, confirm2x: boolean): Promise<{ ok: false; note: string; needsSecondConfirm?: boolean } | null> {
+  const { assistantLimitFor, overLimitMessage, IRREVERSIBLE_TEXT, POSTING_OPS, bahtTh } = await import("./account-fence");
+  if (POSTING_OPS.has("documents.issue")) {
+    const lim = await assistantLimitFor(tenantId, doc.systemId, m, userId);
+    if (lim.limitSatang !== null && doc.grandTotal > lim.limitSatang) return { ok: false, note: overLimitMessage("confirmer", doc.grandTotal, lim) };
+  }
+  if (!confirm2x) {
+    const t = IRREVERSIBLE_TEXT.NUMBERED;
+    return { ok: false, needsSecondConfirm: true, note: `${t.titleTh}: ใบเสนอราคาฉบับร่างของ ${doc.buyer} ยอด ${bahtTh(doc.grandTotal)} จะได้เลขที่ก่อนส่งให้ลูกค้า — ${t.cannotUndoTh} · กดยืนยันอีกครั้งเพื่อทำจริง` };
+  }
+  return null;
 }
 
 /** SEC S3a.5 ▸ R-Z62 (MINOR): origin ของลิงก์ที่ส่งให้ลูกค้า = โดเมนร้านที่ใช้งานแล้ว (ACTIVE) หรือ origin หลักจาก env — ไม่ใช้ header ของคำขอผู้กด */

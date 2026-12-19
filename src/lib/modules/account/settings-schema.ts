@@ -9,6 +9,7 @@
 // 🔴 ไฟล์นี้ต้อง "บริสุทธิ์" (ไม่แตะ DB/prisma) — fitness F5.1 ล็อกจำนวนไฟล์โมดูลที่ import prisma ไว้ที่ 45
 //    และตรรกะรูปแบบเลขที่ต้องเทสได้โดยไม่ต้องมีฐานข้อมูล
 import type { AccountDocType } from "@prisma/client";
+import { DEFAULT_INPUT_VAT_SETTINGS, parseInputVatSettings, type InputVatSettings } from "./input-vat-shared";
 
 // ─────────────────── ชนิดเอกสารที่มี "เลขรัน" ให้ตั้งค่า (18 ชนิด · §9.2) ───────────────────
 // 8 รายรับ + 10 รายจ่าย · ไม่รวม WHT_CERT (50 ทวิ มีเล่ม/เลขของตัวเองตามกฎหมาย)
@@ -61,6 +62,7 @@ export const EXPENSE_DOC_PREFIX: Partial<Record<AccountDocType, string>> = {
   DEBIT_NOTE_RECEIVED: "DNR",
   COMBINED_PAYMENT: "CP",
   WHT_CERT: "WHT",
+  GOODS_RECEIPT: "GR", // ACC T6.11 ◂
 };
 
 /** คำนำหน้าปริยายของชนิดเอกสารใด ๆ (รายรับ + รายจ่าย) — ไม่รู้จัก = ใช้ชื่อ enum */
@@ -106,12 +108,18 @@ export const AUTO_TAX_MODE_LABEL: Record<AutoTaxInvoiceMode, string> = {
 };
 
 /** เทมเพลตพิมพ์ A4 (§9.2 รายงานเอกสาร) */
-export type PrintTemplate = "STANDARD" | "COMPACT" | "WITH_IMAGES";
+export type PrintTemplate = "STANDARD" | "COMPACT" | "WITH_IMAGES" | "CLASSIC";
+export const PRINT_TEMPLATES: readonly PrintTemplate[] = ["STANDARD", "COMPACT", "WITH_IMAGES", "CLASSIC"];
 export const PRINT_TEMPLATE_LABEL: Record<PrintTemplate, string> = {
   STANDARD: "A4 มาตรฐาน",
   COMPACT: "A4 กะทัดรัด",
   WITH_IMAGES: "A4 มีรูปสินค้า",
+  CLASSIC: "A4 คลาสสิก (ตารางมีเส้น)", // ACC T6.6 ◂
 };
+export const isPrintTemplate = (v: unknown): v is PrintTemplate => typeof v === "string" && (PRINT_TEMPLATES as readonly string[]).includes(v);
+export const isPrintLanguage = (v: unknown): v is PrintLanguage => v === "TH" || v === "EN";
+/** ACC T6.6 ▸ แม่แบบ/ภาษาต่อชนิดเอกสาร (ไม่ระบุ = ตามทั้งสมุด) */
+export type PrintTypeOverride = { template?: PrintTemplate; language?: PrintLanguage };
 
 export type PrintLanguage = "TH" | "EN";
 export const PRINT_LANGUAGE_LABEL: Record<PrintLanguage, string> = {
@@ -167,15 +175,42 @@ export type DocSettings = {
   };
   /** การออกใบกำกับภาษีอัตโนมัติ */
   autoTaxInvoice: {
+    /** บรรทัดบริการ: ON_PAYMENT ต่องวดรับเงิน (ม.78/1) · ON_INVOICE พร้อมใบแจ้งหนี้ · MANUAL ร้านกดเอง */
     mode: AutoTaxInvoiceMode;
+    /** ACC T1.2 — บรรทัดสินค้า: ออกใบกำกับพร้อมใบแจ้งหนี้ (ม.78 + ม.86) · ค่าเริ่ม true · ปิด = VAT สินค้าพักไว้ + คำเตือนข้ามเดือน */
+    goodsOnIssue: boolean;
+    /**
+     * ACC T2.6 — ใบรับเงินมัดจำ: ออกใบกำกับภาษีให้เองเมื่อรับเงินมัดจำครบ (ลงวันที่รับเงิน) · ค่าเริ่ม true
+     * (ความรับผิดของเงินมัดจำ/เงินล่วงหน้าเกิดเมื่อได้รับชำระ — ป.73/2541 ข้อ 2(3)(ข) · สินค้า ม.78(1)(ข) "ได้รับชำระราคา" — skill §4 §13 [V])
+     * ปิด = ร้านออกใบกำกับเองจากหน้าใบรับมัดจำ (VAT ยังเข้าเดือนที่รับเงินตามบัญชี)
+     */
+    depositOnReceipt: boolean;
     posAbbreviated: boolean; // สร้างใบกำกับอย่างย่อจากบิล POS
     legalText: string; // ข้อความตามกฎหมายท้ายใบกำกับ
   };
+  /**
+   * ACC T2.8 — ใบเสร็จรับเงิน (ใบรับ ม.105): `autoOnPayment` = รับเงินตามใบแจ้งหนี้แล้วออกใบเสร็จให้ทุกงวดอัตโนมัติ (ค่าเริ่ม true —
+   * ม.105 "ในทันทีทุกคราวที่รับเงิน" · checklist B9) · ปิด = ร้านออกเอง (+ คำเตือนเกณฑ์ 100/1,000 บาท) · ต่อเอกสารสั่งทับได้ (`autoReceipt`)
+   */
+  receipt: { autoOnPayment: boolean };
+  /**
+   * ACC T2.4 — เงินมัดจำที่ออกใบกำกับแล้วถูกริบ (skill common-vat-invoice.md §7 [U]): `KEEP_VAT` (ค่าเริ่ม — ไม่ออกใบลดหนี้ VAT คงไว้ · ค่าเริ่มที่ skill ว่าปลอดภัย)
+   *   · `CREDIT_NOTE` (ออกใบลดหนี้ + เงินที่ริบเป็นค่าเสียหายไม่มี VAT — ตามนักบัญชีของร้าน) · ทั้งสองแบบมีคำเตือน DEPOSIT_FORFEIT_VAT
+   */
+  deposit: { forfeit: "KEEP_VAT" | "CREDIT_NOTE" };
   /** เทมเพลตพิมพ์ */
   print: {
     template: PrintTemplate;
     language: PrintLanguage;
     fields: Record<PrintField, boolean>;
+    /** ACC T2.10 — ข้อความ "ใบกำกับภาษีนี้ออกตามมาตรา 86/4": AUTO = เฉพาะใบที่ครบรายการ ม.86/4 · ALWAYS = ทุกใบ (คำเตือน) · NEVER = ไม่พิมพ์ */
+    section864: "AUTO" | "ALWAYS" | "NEVER";
+    /** ACC T6.6 ▸ ต่อชนิดเอกสาร · ชื่อ/ตำแหน่งผู้ลงนามใต้ลายเซ็น ("" = ไม่พิมพ์) ◂ */
+    byType: Partial<Record<string, PrintTypeOverride>>;
+    signerName: string;
+    signerTitle: string;
+    /** ACC T6 Job 0 ข้อ 5 (เลน 2) ▸ เอกสารสกุลต่างประเทศ: คอลัมน์ "ราคาต่อหน่วยสกุลต่างประเทศ (อ้างอิง)" ต่อแม่แบบ · ไม่ระบุ = เปิด (บรรทัดยังเป็นบาทตามกฎหมาย) ◂ */
+    fxRefByTemplate: Partial<Record<PrintTemplate, boolean>>;
   };
   /** ลิงก์ให้ลูกค้าขอใบกำกับภาษีเอง (QR ท้ายใบเสร็จ) */
   taxRequest: {
@@ -185,6 +220,8 @@ export type DocSettings = {
     minAmountSatang: number; // ยอดขั้นต่ำที่ให้ขอได้ · 0 = ไม่จำกัด
   };
   /** กฎอัตโนมัติของเอกสาร (การ์ดล่างของ f10) */
+  /** ACC T1.4 — ภาษีซื้อ: ลงบัญชีส่วนที่เคลมไม่ได้ + ค่าเริ่มเมื่อคู่ค้าไม่มีเลขผู้เสียภาษี */
+  inputVat: InputVatSettings;
   rules: {
     lockNumberOnIssue: boolean; // ล็อกเลขที่เอกสารเมื่อออกแล้ว
     warnOnGap: boolean; // เตือนเมื่อเลขที่ข้ามลำดับ
@@ -205,8 +242,13 @@ export const TAG_COLOR_LABEL: Record<TagColor, string> = {
 
 // ─────────────────── ค่าเริ่มต้น ───────────────────
 
-export const DEFAULT_LEGAL_TEXT =
-  "เอกสารออกเป็นชุด ต้นฉบับ/สำเนา · ใบกำกับภาษีนี้ออกตามมาตรา 86/4 แห่งประมวลรัษฎากร";
+/**
+ * ACC T2.10 ▸ ค่าเริ่มต้นใหม่ = ว่าง — ป้ายต้นฉบับ/สำเนา/"เอกสารออกเป็นชุด" พิมพ์จากระบบตามประวัติการพิมพ์ (T2.7) ·
+ *   "ออกตามมาตรา 86/4" พิมพ์เฉพาะใบที่ครบรายการ (print.section864 · print-shared.ts) — ไม่ยืนยันโดยปริยายอีกต่อไป
+ */
+export const DEFAULT_LEGAL_TEXT = "";
+/** ค่าเริ่มต้นเดิม (ก่อน T2.10) — ร้านที่ค่ายังเป็นข้อความนี้ทุกตัวอักษร = ไม่ได้ตั้งเอง ⇒ อ่านเป็นค่าเริ่มต้นใหม่ */
+export const LEGACY_DEFAULT_LEGAL_TEXT = "เอกสารออกเป็นชุด ต้นฉบับ/สำเนา · ใบกำกับภาษีนี้ออกตามมาตรา 86/4 แห่งประมวลรัษฎากร";
 
 export const DEFAULT_TAX_REQUEST_TEXT = "ต้องการใบกำกับภาษีเต็มรูป? สแกน QR แล้วกรอกข้อมูลได้เลย";
 
@@ -217,7 +259,9 @@ export function defaultDocSettings(): DocSettings {
     due: { quotationValidDays: 30, invoiceCreditDays: 30, purchaseOrderDueDays: 7, basis: "ISSUE" },
     channels: { order: [] },
     publicView: { enabled: true, showOutstanding: true, promptPayButton: true, expiryDays: 0 },
-    autoTaxInvoice: { mode: "ON_PAYMENT", posAbbreviated: true, legalText: DEFAULT_LEGAL_TEXT },
+    autoTaxInvoice: { mode: "ON_PAYMENT", goodsOnIssue: true, depositOnReceipt: true, posAbbreviated: true, legalText: DEFAULT_LEGAL_TEXT },
+    receipt: { autoOnPayment: true },
+    deposit: { forfeit: "KEEP_VAT" },
     print: {
       template: "STANDARD",
       language: "TH",
@@ -236,6 +280,11 @@ export function defaultDocSettings(): DocSettings {
         paymentTerms: true,
         paymentChannels: true,
       },
+      section864: "AUTO",
+      byType: {},
+      signerName: "",
+      signerTitle: "",
+      fxRefByTemplate: {},
     },
     taxRequest: {
       enabled: true,
@@ -244,6 +293,7 @@ export function defaultDocSettings(): DocSettings {
       minAmountSatang: 0,
     },
     rules: { lockNumberOnIssue: true, warnOnGap: false },
+    inputVat: { ...DEFAULT_INPUT_VAT_SETTINGS },
   };
 }
 
@@ -335,16 +385,30 @@ export function parseDocSettings(docConfig: unknown): DocSettings {
         auto.mode === "ON_INVOICE" || auto.mode === "MANUAL" || auto.mode === "ON_PAYMENT"
           ? (auto.mode as AutoTaxInvoiceMode)
           : d.autoTaxInvoice.mode,
+      goodsOnIssue: bool(auto.goodsOnIssue, d.autoTaxInvoice.goodsOnIssue),
+      depositOnReceipt: bool(auto.depositOnReceipt, d.autoTaxInvoice.depositOnReceipt),
       posAbbreviated: bool(auto.posAbbreviated, d.autoTaxInvoice.posAbbreviated),
-      legalText: str(auto.legalText, d.autoTaxInvoice.legalText),
+      legalText: ((v) => (v === LEGACY_DEFAULT_LEGAL_TEXT ? d.autoTaxInvoice.legalText : v))(str(auto.legalText, d.autoTaxInvoice.legalText)), // ACC T2.10 ◂
     },
+    receipt: { autoOnPayment: bool(obj(raw.receipt).autoOnPayment, d.receipt.autoOnPayment) },
+    deposit: { forfeit: obj(raw.deposit).forfeit === "CREDIT_NOTE" ? "CREDIT_NOTE" : "KEEP_VAT" }, // ACC T2.4 ◂
     print: {
-      template:
-        print.template === "COMPACT" || print.template === "WITH_IMAGES" || print.template === "STANDARD"
-          ? (print.template as PrintTemplate)
-          : d.print.template,
+      template: isPrintTemplate(print.template) ? print.template : d.print.template,
       language: print.language === "EN" ? "EN" : "TH",
       fields,
+      section864: print.section864 === "ALWAYS" || print.section864 === "NEVER" ? print.section864 : "AUTO", // ACC T2.10 ◂
+      byType: Object.fromEntries(
+        Object.entries(obj(print.byType)).flatMap(([k, v]) => {
+          const o = obj(v);
+          const out: PrintTypeOverride = {};
+          if (isPrintTemplate(o.template)) out.template = o.template;
+          if (isPrintLanguage(o.language)) out.language = o.language;
+          return /^[A-Z_]{2,40}$/.test(k) && (out.template || out.language) ? [[k, out]] : [];
+        }),
+      ), // ACC T6.6 ◂
+      signerName: str(print.signerName, "").slice(0, 80),
+      signerTitle: str(print.signerTitle, "").slice(0, 80),
+      fxRefByTemplate: Object.fromEntries(Object.entries(obj(print.fxRefByTemplate)).filter(([k, v]) => isPrintTemplate(k) && typeof v === "boolean")) as Partial<Record<PrintTemplate, boolean>>, // ACC T6 Job 0 ◂
     },
     taxRequest: {
       enabled: bool(taxRequest.enabled, d.taxRequest.enabled),
@@ -352,6 +416,7 @@ export function parseDocSettings(docConfig: unknown): DocSettings {
       conditionNote: str(taxRequest.conditionNote, d.taxRequest.conditionNote),
       minAmountSatang: int(taxRequest.minAmountSatang, d.taxRequest.minAmountSatang, 0, 1_000_000_00),
     },
+    inputVat: parseInputVatSettings(raw.inputVat),
     rules: {
       lockNumberOnIssue: bool(rules.lockNumberOnIssue, d.rules.lockNumberOnIssue),
       warnOnGap: bool(rules.warnOnGap, d.rules.warnOnGap),
@@ -360,7 +425,11 @@ export function parseDocSettings(docConfig: unknown): DocSettings {
 }
 
 /** ส่วนที่แก้ได้ทีละก้อน (หน้าตั้งค่า 1 หน้า = 1 คีย์) */
-export type DocSettingsPatch = Partial<Omit<DocSettings, "sequences" | "notes">> & {
+export type DocSettingsPatch = Partial<Omit<DocSettings, "sequences" | "notes" | "autoTaxInvoice" | "print">> & {
+  /** ACC T2.10 — `section864` ไม่ส่ง = คงค่าเดิมของร้าน */
+  print?: Omit<DocSettings["print"], "section864" | "byType" | "signerName" | "signerTitle" | "fxRefByTemplate"> & { section864?: DocSettings["print"]["section864"]; byType?: DocSettings["print"]["byType"]; signerName?: string; signerTitle?: string; fxRefByTemplate?: DocSettings["print"]["fxRefByTemplate"] };
+  /** ACC T1.2 — `goodsOnIssue` ไม่ส่ง = คงค่าเดิมของร้าน (ผู้เรียกเดิมส่งบล็อกนี้โดยไม่รู้จักช่องใหม่) */
+  autoTaxInvoice?: Omit<DocSettings["autoTaxInvoice"], "goodsOnIssue" | "depositOnReceipt"> & { goodsOnIssue?: boolean; depositOnReceipt?: boolean };
   sequences?: Record<string, Partial<SeqConfig>>;
   notes?: Record<string, Partial<DocNoteConfig>>;
 };
@@ -401,9 +470,24 @@ export function mergeDocSettings(
     }
     next.notes = notes;
   }
-  for (const key of ["due", "channels", "publicView", "autoTaxInvoice", "print", "taxRequest", "rules"] as const) {
+  if (patch.print !== undefined)
+    next.print = {
+      ...patch.print,
+      section864: patch.print.section864 ?? current.print.section864, // ACC T2.10 ◂
+      byType: patch.print.byType ?? current.print.byType, // ACC T6.6 ▸ ผู้เรียกเดิมไม่รู้จักช่องใหม่ = คงค่าเดิม ◂
+      signerName: patch.print.signerName ?? current.print.signerName,
+      signerTitle: patch.print.signerTitle ?? current.print.signerTitle,
+      fxRefByTemplate: patch.print.fxRefByTemplate ?? current.print.fxRefByTemplate, // ACC T6 Job 0 ◂
+    };
+  for (const key of ["due", "channels", "publicView", "taxRequest", "rules", "inputVat", "receipt", "deposit"] as const) {
     if (patch[key] !== undefined) next[key] = patch[key];
   }
+  if (patch.autoTaxInvoice !== undefined)
+    next.autoTaxInvoice = {
+      ...patch.autoTaxInvoice,
+      goodsOnIssue: patch.autoTaxInvoice.goodsOnIssue ?? current.autoTaxInvoice.goodsOnIssue,
+      depositOnReceipt: patch.autoTaxInvoice.depositOnReceipt ?? current.autoTaxInvoice.depositOnReceipt, // ACC T2.6 — ผู้เรียกเดิมไม่รู้จักช่องนี้
+    };
   root[DOC_SETTINGS_KEY] = next;
   return root;
 }

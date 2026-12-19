@@ -32,6 +32,11 @@ export type ApiActor = {
   /** มีเฉพาะ kind `user` — id ของคนที่กดยืนยัน (ผู้ช่วย AI ไม่มีตัวตนของตัวเอง) */
   userId?: string | null;
   /**
+   * audit 1214 S2-A (S2-H1 · S4-M2) — "คนจริงเบื้องหลัง" ของคีย์ API = User.id ของผู้ออกคีย์ (`ApiKey.createdById`)
+   *   null/ไม่มี = คีย์รุ่นเดิมที่ไม่รู้ผู้ออก · kind `user` ใช้ `userId` แทน (ดู `actorHumanId`)
+   */
+  createdById?: string | null;
+  /**
    * 🔴 M2.10 — คำขอนี้มาจาก **ตัวลูกค้าเอง** (session ของหน้า `/m/*` ไม่ใช่คีย์ของร้าน)
    * มีค่าเมื่อโมดูลเปิด "เลนลูกค้า" ผ่าน `ApiModuleConfig.altAuth` เท่านั้น · โมดูลอื่นไม่มีวันเห็นค่านี้
    * ห้ามใช้แทน `userId`: ลูกค้าไม่ใช่ผู้ใช้ของร้าน (ไม่มี Membership · ไม่มีสิทธิ์ของพนักงานเลย)
@@ -65,6 +70,17 @@ export function actorRefId(actor: ApiActor): string {
   return actor.keyId ?? actor.userId ?? "ai-assistant";
 }
 
+/**
+ * audit 1214 S2-A (S2-H1 · S4-M2) — User.id ของ "คนจริง" ที่ต้องรับผิดชอบการกระทำนี้
+ *   คนกดยืนยันข้อเสนอ AI = userId · คีย์ API = ผู้ออกคีย์ · ผู้ช่วยอ่านล้วน/คีย์รุ่นเดิมไม่รู้ผู้ออก = null
+ *   ใช้ตัดสินสิ่งที่ผูกกับ "คน" (ยกระดับสิทธิ์ · ห้ามอนุมัติของตัวเอง · ผู้สร้างเอกสาร) — ห้ามแทนด้วยเจ้าของร้าน
+ */
+export function actorHumanId(actor: ApiActor): string | null {
+  if (actor.kind === "user") return actor.userId ?? null;
+  if (actor.kind === "apikey") return actor.createdById ?? null;
+  return null;
+}
+
 /** ชนิดผู้กระทำใน AuditLog — คีย์ API = API_KEY · ที่เหลือคือคนในร้าน (ผู้ช่วยลงมือได้ต่อเมื่อมีคนกดยืนยัน) */
 export function actorAuditType(actor: ApiActor): ActorType {
   return actor.kind === "apikey" ? "API_KEY" : "USER";
@@ -82,4 +98,9 @@ export function membershipFromScopes(scopes: string[]): MembershipCtx {
 /** ตรวจสิทธิ์ของ actor — ความหมายอยู่ที่ `can` ที่โมดูลผูกมา (แกนกลางไม่ตัดสินเอง) */
 export function actorCan(actor: ApiActor, action: string): boolean {
   return actor.can(action);
+}
+
+/** audit 1214 S2-A — ผ่านด่านแรกของ op ไหม: `action` หรือคีย์ทางเลือก (`altActions`) ตัวใดตัวหนึ่ง */
+export function actorCanOp(actor: ApiActor, op: { action: string; altActions?: readonly string[] }): boolean {
+  return actor.can(op.action) || (op.altActions ?? []).some((a) => actor.can(a));
 }

@@ -29,6 +29,7 @@ enum AccountDocType {
   GOODS_ISSUE_RETURN // ใบส่งคืนเบิกสินค้า
   COST_ADJUSTMENT // ใบปรับต้นทุนสินค้า (CA — V2 WO 4.3 · SPEC §8.4)
   WHT_CERT // หนังสือรับรองหัก ณ ที่จ่าย (50 ทวิ)
+  GOODS_RECEIPT // ACC T6.11 — ใบรับสินค้า (GR) อ้างใบสั่งซื้อ · รับเข้าคลัง · ไม่ใช่เอกสารภาษี
 }
 
 enum AccountDocStatus {
@@ -82,6 +83,7 @@ enum AccountPayChannel {
   DEPOSIT_APPLY
   CREDIT_APPLY
   OTHER
+  BAD_DEBT // ACC T5.7: ตัดหนี้สูญ (ไม่มีเงินเข้า · ไม่ออกใบเสร็จ)
 }
 
 enum AccountContactKind {
@@ -173,11 +175,18 @@ model AccountDocument {
   // ค่า = "<form>:<periodKey>" เช่น "53:2026-09" (ยื่น ภ.ง.ด.53 งวด ก.ย. 69) · null = ยังไม่ยื่น
   // เขียนครั้งเดียวตอน markFiled (idempotent ต่อ (form, periodKey) — ดู wht.ts) · เอกสารชนิดอื่นไม่ใช้ฟิลด์นี้
   whtFiledPeriodKey String?
+  /// ACC T3 (A2) — ผลการคืน/ริบของใบรับ/จ่ายมัดจำ {refunded, forfeited, forfeitKeep} (สตางค์) · ค่าที่คำนวณจากใบลดหนี้/JV (deposit-outcome.ts) เก็บไว้ให้หน้ารายการไม่ต้อง query เพิ่ม · null = ไม่เคยคืน/ริบ
+  depositOutcome   Json?
+  /// ACC T3.1 — WHT_CERT: ประเภทเงินได้แบบรหัสขยาย (ADVERTISING · TRANSPORT … — wht-calc.ts WHT_INCOME_CODES) · null = ตาม whtIncomeType
+  whtIncomeCode    String?
+  /// ACC T3.6 · T3.3 — WHT_CERT: เงื่อนไขบน 50 ทวิ (ช่องร่วมของแผงจ่าย + ใบแทน) WITHHOLD | PAY_ALWAYS | PAY_ONCE | OTHER → ช่อง 1–4 (wht-forms.whtConditionOf) · null = หัก ณ ที่จ่าย
+  whtCondition     String?
   etaxStatus      AccountEtaxStatus     @default(NOT_SENT) // P4
   etaxMeta        Json? // P4: {providerId, xmlUrl, sentAt, error}
   pdfUrl          String?
   publicToken     String?               @unique // ลิงก์สาธารณะ
   acceptedAt      DateTime? // ใบเสนอราคา accepted
+  stampDutyRef    String? // ACC T5.6: รหัสรับรองการเสียอากรแสตมป์ (อ.ส.9) ของใบเสนอราคา/ใบสั่งซื้อที่เป็นสัญญาจ้างทำของ
   approvedById    String? // PO/APO: ผู้อนุมัติ
   replacedById    String?               @unique // ใบใหม่ที่ออกแทน (คู่ relation REPLACE)
   voidedAt        DateTime?
@@ -192,6 +201,58 @@ model AccountDocument {
   // ── V2 (WO 1.3 · ฟอร์ม DocEditorV2 §5.2 B) · additive · nullable ──
   reference       String? // "อ้างอิง" ที่ผู้ใช้พิมพ์ (เลข PO ลูกค้า / เอกสารต้นทาง) ≤35 ตัว
   autoTaxInvoice  Boolean? // toggle "ออกใบกำกับภาษีพร้อมกัน" ต่อใบ (null = ตามตั้งค่ากิจการ §9.2)
+  autoReceipt     Boolean? // ACC T2.8: ออกใบเสร็จให้เองทุกงวดที่รับเงินของใบแจ้งหนี้นี้ (null = ตามค่าตั้ง docConfig.receipt.autoOnPayment)
+  sellerSnapshot  Json? // ACC T2.9: ผู้ขาย (ชื่อ ที่อยู่ เลขผู้เสียภาษี สาขา โทร โลโก้) + ข้อความท้ายใบ ณ วันออก — null = ยังไม่ตรึง (อ่านจากค่าตั้งปัจจุบัน) · seller-snapshot.ts
+  /// ACC T1.4 — สถานะภาษีซื้อเริ่มของใบ (บรรทัดที่ไม่ระบุใช้ค่านี้) · null = ใบก่อน T1.4 (อ่านจาก vatMode/vatTiming แบบเดิม)
+  inputVatStatus    AccountInputVatStatus?
+  /// ACC T1.5 — วันที่ในใบกำกับภาษีของผู้ขาย (ใบกำกับภาษีซื้อ/ค่าใช้จ่าย)
+  vendorInvoiceDate DateTime?
+  /// ACC T1.5 — วันที่ลงภาษีซื้อ (กำหนดเดือนภาษีที่เคลม) · JV รับใบกำกับลงวันที่นี้
+  inputVatClaimDate DateTime?
+  /// ACC T1.5 — ข้อความ "ถือเป็นภาษีซื้อในเดือนภาษี…" (ประกาศ VAT ฉ.4 ข้อ 2) เมื่อเคลมข้ามเดือน
+  inputVatLateNote  String?
+  /// ACC T2.3 — รหัสเหตุผลของใบลด/เพิ่มหนี้ (ตาราง ADJUST_NOTE_REASONS ใน th-tax-2569.ts) · `adjustReason` = ข้อความที่พิมพ์บนใบ · null = ใบก่อน T2.3
+  adjustReasonCode  String?
+  /// ACC T3.5 — ฝั่งถูกหัก (WHT_CERT direction OUT): ได้รับหนังสือรับรอง 50 ทวิ จากลูกค้าแล้วจริง (null = ยังไม่ได้รับ · ไม่เดาจากไฟล์แนบ)
+  whtCertReceivedAt   DateTime?
+  whtCertReceivedById String?
+  whtCertReceivedNote String?
+  /// ACC T5.9 (H6) — waste log: พยาน/การตรวจสภาพของใบเบิก { witnessName, witnessRole, inspectedAt, method, note } (รูป = attachments)
+  stockEvidence       Json?
+  /// ACC T5.10 (J11) — ใครออกส่วนลด: SHOP | PLATFORM | SHARED (null = ไม่ระบุ · ข้อมูลประกอบ ไม่เปลี่ยนฐานภาษีเอง)
+  discountFundedBy    String?
+  /// ACC T5.11 (A7) — สถานประกอบการที่ออกเอกสาร (รหัส 5 หลัก · null = สำนักงานใหญ่ 00000)
+  branchCode          String?
+  /// ACC T7.9 (Job C) — พักการตามหนี้ของใบนี้ (แทนป้าย "โต้แย้ง"): เลขา/การเตือนชำระไม่ทวง · อายุหนี้ยังแสดง (ไม่ตัดออก) · null = ตามปกติ
+  collectionHoldAt     DateTime?
+  collectionHoldById   String?
+  collectionHoldReason String?
+  /// ACC T6.5 — สกุลเงินของเอกสาร (ISO 4217 · null/THB = บาท) · ยอดบาทเดิม (subTotal vatAmount grandTotal …) เป็นบาทเสมอ
+  currency            String?
+  /// ACC T6.5 — อัตราแลกเปลี่ยน (บาทต่อ 1 หน่วย) · วันที่ของอัตรา · แหล่ง BANK_BUY|BOT_REF (ป.132/2548 ข้อ 5) · ธนาคาร
+  fxRate              Decimal?              @db.Decimal(18, 6)
+  fxRateDate          DateTime?
+  fxRateSource        String?
+  fxRateBank          String?
+  /// ACC T6.5 — ยอดสกุลต่างประเทศ (หน่วยย่อย ×100) ไว้อ้างอิง/พิมพ์
+  fcSubTotal          Int?
+  fcDiscountAmount    Int?
+  fcVatAmount         Int?
+  fcGrandTotal        Int?
+  /// ACC T6.6 — แม่แบบ/ภาษาใบพิมพ์ของเอกสารนี้ (null = ตามชนิดเอกสาร/ทั้งสมุด)
+  printTemplate       String?
+  printLanguage       String?
+  /// ACC T6.7 — โครงการ / ศูนย์ต้นทุน (รหัสจากค่าตั้ง · บรรทัดว่างใช้ค่านี้)
+  projectCode         String?
+  costCentreCode      String?
+  approvals           AccountDocApproval[]
+  /// ACC T2.7 — ประวัติการพิมพ์ (ต้นฉบับ/สำเนา/ใบแทน)
+  prints        AccountDocumentPrint[]
+  /// ACC T5.4 — e-Tax Invoice by Time Stamp: ความพยายามส่ง + ไฟล์ที่ส่ง/ไฟล์ประทับเวลา (เพิ่มอย่างเดียว)
+  etaxSubmissions AccountEtaxSubmission[]
+  etaxFiles       AccountEtaxFile[]
+  /// ACC T5c — หนี้สูญได้รับคืน (ลงรายได้ · อ้างใบที่ตัดหนี้สูญ)
+  badDebtRecoveries AccountBadDebtRecovery[]
 
   lines         AccountDocumentLine[]
   payments      AccountDocumentPayment[]
@@ -212,6 +273,10 @@ model AccountDocument {
   @@index([tenantId, systemId])
   // WO 5.4: หา WHT_CERT ที่ยังไม่ยื่นของ (systemId, docType) เร็ว — ใช้ตอน markFiled คำนวณผลรวมใหม่
   @@index([systemId, docType, whtFiledPeriodKey])
+  // ACC T3.5: ค้างรับ 50 ทวิ (ฝั่งถูกหัก)
+  @@index([systemId, docType, direction, whtCertReceivedAt])
+  // ACC T5.11: รายงานภาษีแยกสถานประกอบการ
+  @@index([systemId, branchCode])
 }
 
 model AccountDocumentLine {
@@ -238,17 +303,35 @@ model AccountDocumentLine {
   // เพื่อให้เปิดร่างกลับมาแก้แล้วค่าไม่หาย · **การสร้าง WHT_CERT/JV จริงยังเป็นงาน WO 1.4**
   whtIncomeType AccountWhtIncomeType? // ประเภทเงินได้ ม.40
   whtRateBp     Int? // 300 = 3%
+  /// ACC T3.1 — รหัสขยายของประเภทเงินได้ (ADVERTISING · TRANSPORT … ) · null = ตาม whtIncomeType
+  whtIncomeCode String?
   // ── V2 (WO 4.3) · additive · nullable = แถวเดิม/โค้ดเดิมไม่กระทบ ──
   /// ต้นทุน/หน่วย (สตางค์) ของบรรทัดนี้ — ใช้กับเอกสารปรับปรุงสต็อกเท่านั้น:
   ///   ใบเบิก PRR/ใบส่งคืน RPR = ต้นทุนที่ตัด/คืนจริงตอนอนุมัติ (มาจาก InvMovement.costSatang)
   ///   ใบปรับต้นทุน CA = **ต้นทุนเดิม** ก่อนปรับ (ต้นทุนใหม่เก็บที่ `unitPrice`)
   unitCost      Int?
+  // ── ACC T1.2 · additive · nullable = แถวเดิมอ่านเป็นชนิดตามจุดรับรู้ของทั้งใบ (ON_PAYMENT → บริการ · อื่น → สินค้า) ──
+  /// ชนิดบรรทัด สินค้า/บริการ — กำหนดจุดรับผิด VAT ต่อบรรทัด (ม.78 สินค้า · ม.78/1 บริการ)
+  lineKind      AccountLineKind?
+  /// ACC T1.4 — สถานะภาษีซื้อของบรรทัด (null = ตามใบ) + รหัสเหตุเมื่อเคลมไม่ได้ (ตาราง INPUT_VAT_NONCLAIM_REASONS)
+  inputVatStatus AccountInputVatStatus?
+  inputVatReason String?
+  /// ACC T6.5 — ราคา/ส่วนลด/ยอดบรรทัดเป็นสกุลเงินของเอกสาร (หน่วยย่อย ×100)
+  fcUnitPrice    Int?
+  fcDiscount     Int?
+  fcAmount       Int?
+  /// ACC T6.7 — มิติของบรรทัด (null = ตามเอกสาร)
+  projectCode    String?
+  costCentreCode String?
+  /// ACC T6.11 — บรรทัดต้นทาง (GR → บรรทัด PO · ใบซื้อจาก GR → บรรทัด GR)
+  sourceLineId   String?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
   @@index([documentId, sortOrder])
   @@index([systemId, productId])
+  @@index([sourceLineId]) // ACC merge ▸ index ที่ migration 20270108100100 (T6.11) สร้างไว้แล้ว — schema ของเลน 2 ขาด (drift) ◂
 }
 
 model AccountDocumentPayment {
@@ -265,13 +348,28 @@ model AccountDocumentPayment {
   whtAmountSatang  Int               @default(0) // WHT ถูกหัก (รับ) / หักเขา (จ่าย)
   whtRateBp        Int?
   whtCertDocId     String?           @unique // Document(WHT_CERT) ที่ออกให้ vendor
+  // ── ACC T3.1 · T3.2 · T3.6 · T3.7 (additive · nullable = แถวเดิมพฤติกรรมไม่เปลี่ยน) ──
+  /// ประเภทเงินได้ (ม.40) + รหัสขยาย ของภาษีงวดนี้ — เก็บที่การจ่ายด้วย (e-WHT/ตัวแทนหักภาษีไม่มี 50 ทวิ ให้เก็บ)
+  whtIncomeType    AccountWhtIncomeType?
+  whtIncomeCode    String?
+  /// ฐานเงินได้ของงวดนี้ที่ระบบคิด (ก่อน VAT · เฉพาะรายการที่หัก · สัดส่วนสะสม — wht-calc.ts) · ออกภาษีให้ = เงินได้รวมภาษีที่ออกแทน
+  whtBaseSatang    Int?
+  /// NORMAL | EWHT (นำส่งผ่าน e-Withholding Tax — ไม่ออก 50 ทวิ) | AGENT (ผู้ขายเป็นตัวแทนหักภาษี — ไม่ออก 50 ทวิ)
+  whtChannel       String?
+  /// WITHHOLD | PAY_ALWAYS | PAY_ONCE (ออกภาษีให้)
+  whtCondition     String?
+  /// ภาษีที่ร้านออกแทนผู้รับ (ไม่ตัดหนี้ · Dr 6970 / Cr 2130) — ใช้กับ PAY_ALWAYS/PAY_ONCE
+  whtBorneSatang   Int               @default(0)
+  /// เลขอ้างอิงการนำส่งผ่านธนาคาร (e-WHT)
+  ewhtRef          String?
   feeAmount        Int               @default(0) // ค่าธรรมเนียมโอน/gateway
   chequeId         String?           @unique
   cheque           AccountCheque?    @relation(fields: [chequeId], references: [id])
   entryId          String? // AccountJournalEntry ของการชำระ (ไม่ unique — ใบวางบิล/รวมจ่าย 1 entry หลาย payment ได้, Gate B-M4)
   // WO 1.4: กันบันทึกรับ/จ่ายซ้ำจากการกดปุ่มซ้ำ/รีทราย (คีย์ที่ฝั่งเรียกสร้าง เช่น "<docId>:<n>:<hash>")
   // null = ไม่คุม (ทางเรียกเดิมทั้งหมด) ⇒ แถวเดิมพฤติกรรมไม่เปลี่ยน
-  idempotencyKey   String?           @unique
+  // audit 1214 S-L6: unique ต่อร้าน (@@unique([tenantId, idempotencyKey]) ด้านล่าง) — เดิม unique ทั้งแพลตฟอร์ม ⇒ ร้านอื่นจองคีย์ได้
+  idempotencyKey   String?
   note             String?
   voidedAt         DateTime?
   voidReason       String?
@@ -288,10 +386,16 @@ model AccountDocumentPayment {
   // nullable = แถวเดิม/ทางเรียกเดิมทั้งหมดไม่เปลี่ยนพฤติกรรม · ไม่ผูก relation จริง (อ่านย้อนผ่าน id พอ
   // และกันวงจร relation กับ AccountPaymentRequest ที่ชี้กลับมาที่ payment ด้วย paymentId)
   paymentRequestId     String?
+  /// ACC T6.5 — รับ/จ่ายสกุลต่างประเทศ: ยอดสกุลเงินของเอกสาร (×100) · อัตราวันรับ/จ่าย · กำไร(+)/ขาดทุน(−) ที่เกิดขึ้นจริง (สตางค์)
+  fcAmount             Int?
+  fxRate               Decimal?          @db.Decimal(18, 6)
+  fxRateDate           DateTime?
+  fxGainLoss           Int               @default(0)
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
+  @@unique([tenantId, idempotencyKey]) // audit 1214 S-L6
   @@index([systemId, paidAt])
   @@index([documentId])
   // WO 5.2: หา "รายการที่จ่ายจากกล่องนี้ ยังไม่เบิกชดเชย" เร็ว (เบิกชดเชย modal — เลือกช่องทาง + filter reimbursedAt null)
@@ -422,7 +526,16 @@ model AccountContact {
   defaultPriceMode AccountPriceMode? // โหมดราคาปริยายเวลาออกเอกสารให้รายนี้
   defaultWhtType   String? // ประเภทเงินได้ที่หัก ณ ที่จ่ายเป็นประจำ (ม.40 (…))
   defaultWhtRateBp Int? // อัตราหัก ณ ที่จ่ายปริยาย (basis point · 300 = 3%)
+  /// ACC T3.6 — ผู้ขายเป็น "ตัวแทนหักภาษี" (ประกาศอธิบดีฯ ฉ.457/459) — ร้านไม่หัก/ไม่ออก 50 ทวิ/ไม่เข้า ภ.ง.ด.53 ของร้าน
+  whtAgent         Boolean            @default(false)
+  /// ACC T3.1 — ประเภทผู้รับเงินได้ (JURISTIC_TH | INDIVIDUAL_TH | FOUNDATION | FOREIGN_PE | FOREIGN) · null = เดาจากประเภท/ประเทศ (wht-calc.whtRecipientOf)
+  whtRecipient     String?
   bankAccountNote  String? // บัญชีธนาคารสำหรับโอนจ่าย (ข้อความอิสระ)
+  /// ACC T6.10 — บัญชีรับเงินของผู้รับ (ใช้สร้างไฟล์รายการโอน · ไม่มีการส่งไปธนาคาร) · รหัสธนาคาร = ข้อความอิสระ (ยังไม่มีรายการรหัสทางการที่ยืนยัน)
+  payBankCode      String?
+  payBankName      String?
+  payAccountNo     String?
+  payAccountName   String?
   // ── WO 3.1 — Party (INTEGRATION-MAP §F.1) ──
   /// เชื่อมตัวตนกลางระดับ tenant (nullable — ไม่มี = ทำงานเหมือนเดิม) ไม่ใส่ FK/relation ตามใบสั่งงาน
   partyId          String?
@@ -466,6 +579,7 @@ model AccountContact {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
+  reminderOptOut   Boolean            @default(false) // ACC T6.1 (เลน 2) ▸ ไม่รับเตือนชำระอัตโนมัติ ◂
   @@index([systemId, kind, archivedAt])
   @@index([systemId, taxId])
   @@index([systemId, name])
@@ -557,6 +671,8 @@ model AccountSettings {
   // ⇒ ต้อง query/filter ได้จาก SQL ตรง ๆ และห้ามหายเงียบเวลามีคนเขียนทับ docConfig ทั้งก้อน
   /** เดือนเริ่มปีบัญชี 1–12 (1 = ม.ค. = ปีปฏิทิน · 4 = เม.ย.–มี.ค.) */
   fiscalYearStartMonth Int  @default(1)
+  // ACC T4.6 (เลน 2) ▸ วันเริ่มทำบัญชี (พ.ร.บ.การบัญชี ม.10 — ปิดบัญชีครั้งแรกภายใน 12 เดือน) · null = ไม่ระบุ ◂
+  booksStartDate DateTime?
   /** วันของเดือนที่ถือว่า "ปิดงวด" (1–28 · null = ไม่กำหนด) — ใช้กับปิดงวดอัตโนมัติ */
   periodCloseDay       Int?
   /** จุดรับรู้ภาษีขายเริ่มต้น — ย้ายมาจาก docConfig.taxPointBasis (migration backfill ให้แล้ว) */
@@ -599,6 +715,8 @@ model AccountSettings {
   accountRoles         Json    @default("[]")
   /** ใครอยู่บทบาทไหน — Json = { [membershipId]: roleKey } */
   accountRoleMembers   Json    @default("{}")
+  /** ACC T7.6 ▸ วงเงินที่เลขา AI เสนอรายการเงินได้ต่อบทบาทบัญชี — Json = { [roleKey]: satang | null } · ไม่มีคีย์ = เพดานอนุมัติของคนนั้น (ไม่มี = ไม่จำกัด) ◂ */
+  assistantLimits      Json    @default("{}")
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -648,6 +766,8 @@ model AccountRecurringRule {
   active      Boolean                   @default(true)
 
   createdByUserId String?
+  /// audit 1214 R6: ผู้ที่ตั้ง/แก้/เปิดใช้กฎขณะเปิด "ออกอัตโนมัติ" ล่าสุด — cron ออกเอกสารแทนคนนี้เฉพาะเมื่อตอนรันยังมีสิทธิ์ account.doc.issue (null = ใช้ผู้สร้างกฎ)
+  autoApproveById String?
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
 
@@ -719,4 +839,157 @@ model AccountUndoToken {
 
   @@index([tenantId, systemId, expiresAt])
   @@index([userId, expiresAt])
+}
+
+// ── ACC T2.7 · ต้นฉบับ / สำเนา / ใบแทน ของใบกำกับภาษี (ปิด B5 B6 · skill common-vat-invoice.md §14) ──
+enum AccountPrintKind {
+  ORIGINAL // ต้นฉบับ (ครั้งแรก — มีได้แถวเดียวต่อเอกสาร ร่วมกับ SET)
+  COPY // สำเนา ("สำเนาใบกำกับภาษี" + "เอกสารออกเป็นชุด")
+  SET // ต้นฉบับ + สำเนา พิมพ์พร้อมกันครั้งแรก
+  SUBSTITUTE // ใบแทน (ม.86/12 · ฉ.36) — ครั้งที่ · วันที่ · สาเหตุ
+  ORIGINAL_REPRINT // ร้านยืนยันคำเตือนพิมพ์ต้นฉบับซ้ำ
+}
+
+enum AccountPrintChannel {
+  SCREEN
+  PDF
+  EMAIL
+  PUBLIC_LINK
+}
+
+model AccountDocumentPrint {
+  id               String              @id @default(cuid())
+  tenantId         String
+  systemId         String
+  documentId       String
+  document         AccountDocument     @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  kind             AccountPrintKind
+  channel          AccountPrintChannel
+  /// ใบแทน: ครั้งที่ (1, 2, …) ต่อเอกสาร
+  substituteSeq    Int?
+  substituteReason String?
+  substituteDate   DateTime?
+  actorId          String?
+  actorType        String              @default("USER")
+  createdAt        DateTime            @default(now())
+
+  @@unique([documentId, substituteSeq])
+  @@index([tenantId, systemId, documentId, createdAt])
+}
+
+// ───────────── ACC T5.4 (เลน 2) ▸ e-Tax Invoice by Time Stamp ─────────────
+// design note: ledger/wo-notes/T5.4.md · 1 แถว = อีเมล 1 ฉบับ (ใบกำกับ/ใบเพิ่มหนี้/ใบลดหนี้ 1 ใบ) · ส่งซ้ำ = แถวใหม่ (attemptNo ถัดไป)
+// status: QUEUED · SENT (รอไฟล์ประทับเวลา) · STAMPED (ร้านอัปโหลดไฟล์ที่ระบบประทับเวลาส่งกลับ) · FAILED (+ error)
+model AccountEtaxSubmission {
+  id                String          @id @default(cuid())
+  tenantId          String
+  systemId          String
+  documentId        String
+  document          AccountDocument @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  attemptNo         Int
+  /// TIME_STAMP (ไม่มีผู้ให้บริการ) · PROVIDER (จุดต่อขยาย — ยังไม่เปิด)
+  scheme            String          @default("TIME_STAMP")
+  /// SEND · RESEND · RESEND_STAMPED (ประกาศ ข้อ 7: ผู้ซื้อทำไฟล์หาย = ส่งไฟล์ที่ประทับเวลาแล้วซ้ำ ไม่ออกใบแทน)
+  mode              String          @default("SEND")
+  status            String
+  /// INV · DBN · CRN · INV_REPLACE (ประกาศ ข้อ 9)
+  subjectKind       String
+  fromAddress       String
+  toAddress         String
+  ccAddress         String?
+  subject           String
+  bodyText          String
+  attachmentName    String
+  attachmentBytes   Int
+  pdfSha256         String
+  pdfFileId         String?
+  /// ผลตรวจรูปแบบไฟล์ที่ระบบทำเองได้ (ไม่ใช่ผลของตัวตรวจ PDF/A) — ข้อความ
+  pdfConformance    String
+  /// CAPTURE (ไม่ส่งจริง — นอก production) · NONE (ยังไม่มีช่องทางส่งจากอีเมลที่ร้านแจ้ง) · RESEND
+  transport         String
+  providerMessageId String?
+  error             String?
+  warnings          Json            @default("[]")
+  stampedFileId     String?
+  stampedSha256     String?
+  stampedAt         DateTime?
+  stampedById       String?
+  idempotencyKey    String?  // audit 1214 R5: unique ต่อร้าน (@@unique([tenantId, idempotencyKey]) ด้านล่าง)
+  createdById       String?
+  actorType         String          @default("USER")
+  createdAt         DateTime        @default(now())
+  sentAt            DateTime?
+  updatedAt         DateTime        @updatedAt
+
+  @@unique([documentId, attemptNo])
+  /// ชื่อดัชนีเกิน 63 ตัวอักษร — Postgres ตัดเหลือชื่อนี้ (migration 20270106000000)
+  @@index([tenantId, systemId, documentId, createdAt], map: "AccountEtaxSubmission_tenantId_systemId_documentId_createdAt_id")
+  @@unique([tenantId, idempotencyKey]) // audit 1214 R5
+}
+
+/// ACC T5.4 ▸ ไฟล์ที่ส่ง (SENT) / ไฟล์ที่ระบบประทับเวลาส่งกลับ (STAMPED) — ไบต์จริง + sha256 · แก้ไม่ได้ (trigger ในฐาน)
+model AccountEtaxFile {
+  id           String          @id @default(cuid())
+  tenantId     String
+  systemId     String
+  documentId   String
+  document     AccountDocument @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  submissionId String?
+  /// SENT · STAMPED
+  role         String
+  fileName     String
+  mimeType     String
+  sizeBytes    Int
+  sha256       String
+  bytes        Bytes
+  createdById  String?
+  createdAt    DateTime        @default(now())
+
+  @@index([tenantId, systemId, documentId])
+}
+
+/// ACC T5c ▸ หนี้สูญได้รับคืน — รายได้ (ม.65 ตรี / กฎกระทรวง 186: ได้รับคืนภายหลังเป็นรายได้) · ยกเลิก = กลับรายการ (ไม่แก้แถวบัญชี)
+model AccountBadDebtRecovery {
+  id               String            @id @default(cuid())
+  tenantId         String
+  systemId         String
+  documentId       String
+  document         AccountDocument   @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  date             DateTime
+  amount           Int
+  channel          AccountPayChannel
+  financeAccountId String?
+  note             String?
+  entryId          String?
+  voidedAt         DateTime?
+  voidReason       String?
+  createdById      String?
+  idempotencyKey   String?  // audit 1214 R5: unique ต่อร้าน (@@unique([tenantId, idempotencyKey]) ด้านล่าง)
+  createdAt        DateTime          @default(now())
+
+  @@index([tenantId, systemId, documentId])
+  @@unique([tenantId, idempotencyKey]) // audit 1214 R5
+}
+
+/// ACC T6.7 — สายอนุมัติหลายขั้นของเอกสาร (append-only · สถานะคำนวณจากแถว)
+model AccountDocApproval {
+  id          String          @id @default(cuid())
+  tenantId    String
+  systemId    String
+  documentId  String
+  document    AccountDocument @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  ruleId      String
+  step        Int
+  totalSteps  Int
+  action      String // SUBMIT | APPROVE | REJECT
+  amountSatang Int
+  actorId     String?
+  note        String?
+  /// audit 1214 S2-A (S4-M1) — sha256 ของเนื้อหาเอกสาร ณ ตอนกด (ผู้ติดต่อ · บรรทัด · บัญชี · ยอด · วันที่) · null = แถวรุ่นก่อน
+  ///   การอนุมัติผูกกับเนื้อหานี้: แก้ร่างหลังอนุมัติ (แม้ยอดเท่าเดิม) = แถวอนุมัติเดิมไม่นับ
+  contentHash String?
+  createdAt   DateTime        @default(now())
+
+  @@index([documentId, createdAt])
+  @@index([systemId, action])
 }

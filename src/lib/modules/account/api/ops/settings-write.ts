@@ -8,6 +8,7 @@
 //      อยาก PATCH บางฟิลด์ **ต้องอ่านค่าเดิมมาก่อน** (`getSettings`) แล้วค่อยทับด้วยฟิลด์ที่ผู้เรียกส่งมา
 //      ไม่งั้นฟิลด์ที่ไม่ได้ส่ง (เช่น taxId ที่ตั้งไว้ก่อนหน้า) จะถูกล้างเป็นค่าว่างเงียบ ๆ
 //   2) `settings.update` **ห้าม** รับ stampUrl/signatureUrl/logoUrl — ไม่ประกาศไว้ใน schema + `.strict()`
+//      (audit 1214 S2-A: รูปตราประทับ/ลายเซ็นตั้งผ่าน `print.images.update` เท่านั้น — รับไฟล์ที่ตรวจไบต์ PNG/JPEG จริง ไม่รับ URL ภายนอก)
 //      ⇒ zod ปฏิเสธเป็น 422 เองโดยอัตโนมัติ (ไม่ต้องเขียนด่านเพิ่ม)
 //   3) `formatDocNo()` (ตัวออกเลขจริง) จำเฉพาะ token ตัวพิมพ์ใหญ่/ไทย (`{YYYY}`/`{ปี}`/`{0000}`) —
 //      ผู้เรียก REST ไม่รู้อนุสัญญานี้ ⇒ `normalizePattern()` แปลง token ตัวพิมพ์เล็กที่เข้าใจง่ายกว่า
@@ -17,12 +18,11 @@
 //   5) `PATCH`/`DELETE /links/{kind}` ไม่มี linkedId ในเส้นทาง ⇒ คลี่จาก `linkedIdOfKind()` ก่อน
 //   6) permissions-service (`saveRole`/`assignRole`/`setApprovalCap`/`revokeAccountAccess`) เขียนผ่าน
 //      `staff/service.updateStaffAccess` ซึ่ง**ต้องมี `actorUserId` ที่เป็น Membership จริงของร้านนี้**
-//      (เช็คการยกระดับสิทธิ์ `checkNoEscalation` + ลำดับชั้นบทบาท) — คีย์ API ไม่ใช่ผู้ใช้ ⇒ ใช้ userId
-//      ของ OWNER คนแรกของร้าน (`ownerActorId()`) แทน: ปลอดภัยเพราะ OWNER มีสิทธิ์ทุกอย่างอยู่แล้ว
-//      (ผ่าน `canGrantPermission`/`canAssignRole` ทุกกรณี) และการเรียกมาถึงตรงนี้ได้ต้องมี scope
-//      `account.settings.manage` อยู่แล้ว · `addRole()` ไม่ต้องใช้ actorUserId (แค่เพิ่มนิยามบทบาท ยังไม่
-//      เขียนสิทธิ์ให้ใคร)
+//      (เช็คการยกระดับสิทธิ์ `checkNoEscalation` + ลำดับชั้นบทบาท) — audit 1214 S2-H1: ใช้ "คนจริงเบื้องหลัง"
+//      (`actorHumanId` = ผู้ออกคีย์ / ผู้ยืนยันข้อเสนอ) เสมอ ห้ามแทนด้วยเจ้าของร้าน (เดิมทำ ⇒ ยกสิทธิ์ตัวเองได้)
+//      + คีย์ให้สิทธิ์เกิน scope ของตัวเองไม่ได้ · `addRole()` ไม่ต้องใช้ actorUserId (แค่เพิ่มนิยามบทบาท)
 
+import { accountNow } from "@/lib/modules/account/clock";
 import type { AccountDocType, AccountLinkedKind, AccountVatTiming } from "@prisma/client";
 import { z } from "zod";
 import { getDocSettings, saveDocSettings, setDocNextNo, createDocTag, docNumberingRows } from "../../doc-settings";
@@ -31,6 +31,7 @@ import { NUMBERED_DOC_TYPES, TAG_COLORS, toSeqReset, type DocSettingsPatch } fro
 import { getPolicy, savePolicy, type PolicyPatch } from "../../policy";
 import { getSettings, saveSettings, type AccountSettingsView } from "../../service";
 import {
+  accountKeysOf,
   addRole,
   assignRole,
   getPermissionSettings,
@@ -52,11 +53,25 @@ import {
 } from "../../connections";
 import { listApiKeys } from "@/lib/api-keys/service";
 import { bundleLabelForScopes } from "@/lib/api-keys/scopes";
-import type { ApiActor } from "../actor";
+import { actorAuditId, actorAuditType, actorCan, actorHumanId, actorRefId, type ApiActor } from "../actor";
+import { ackField } from "../ack-field"; // ACC T2c ◂
+import { legalAckApiError } from "../respond"; // ACC T2c ◂
+import { bookTaxView, ENTITY_KINDS, saveBookTax, type BookTaxPatch } from "../../legal-values";
+import {
+  FILING_CHANNELS,
+  FILING_FORMS,
+  WHT_CHANNELS,
+  WHT_METHODS,
+  WHT_PAYERS,
+  WHT_GROSS_UP_FORMULAS,
+  WHT_RECIPIENTS,
+  BOOK_RULES,
+} from "@/lib/core/settings/legal/th-tax-2569";
 import { defineOp, type ApiOp } from "../op";
 import { ApiError } from "../respond";
 import { iso } from "../serialize";
-import { docSettingRowView, linkCardView, policyView, settingsView } from "../serialize-gl";
+import { docSettingRowView, linkCardView, settingsView } from "../serialize-gl";
+import { policyViewWithRules } from "../policy-view"; // ACC T4.6 ◂
 
 function ctxOf(actor: ApiActor) {
   return { tenantId: actor.tenantId, systemId: actor.systemId };
@@ -99,13 +114,20 @@ const settingsUpdateInput = z
     email: z.string().email().max(160).nullish(),
     website: z.string().max(200).nullish(),
     vatRegistered: z.boolean().optional(),
-    vatRateBp: z.number().int().min(0).max(10000).optional().describe("Basis points: 700 = 7%."),
+    vatRateBp: z
+      .number()
+      .int()
+      .min(0)
+      .max(10000)
+      .optional()
+      .describe("Basis points (1% = 100). Read-only mirror of the legal value table: only the current standard rate is accepted; change rates with PATCH /settings/tax."),
     taxPointBasis: z.enum(["ON_ISSUE", "ON_PAYMENT"]).optional(),
   })
   .strict();
 
 const settingsUpdate = defineOp({
   id: "settings.update",
+  tool: { name: "account_update_business_settings", skill: "account_settings", hint: "Use to change the business name, address, tax id or VAT registration of the books. Proposed for confirmation." }, // ACC T7.1 ◂
   method: "PATCH",
   path: "/settings",
   kind: "write",
@@ -187,19 +209,54 @@ const docSettingsUpdateInput = z
       .object({ enabled: z.boolean().optional(), expiryDays: z.number().int().min(0).max(3650).optional() })
       .strict()
       .optional(),
-    autoTaxInvoice: z.enum(["MANUAL", "ON_PAYMENT", "ON_INVOICE"]).optional(),
+    autoTaxInvoice: z
+      .enum(["MANUAL", "ON_PAYMENT", "ON_INVOICE"])
+      .optional()
+      .describe("Service lines: when the tax invoice is issued automatically (ON_PAYMENT = per payment · ON_INVOICE = with the invoice · MANUAL)."),
+    goodsTaxInvoiceOnIssue: z
+      .boolean()
+      .optional()
+      .describe("Goods lines: issue the tax invoice together with the invoice (default true). Off = goods output VAT stays parked and a warning shows after the month."),
+    inputVat: z
+      .object({
+        nonClaimPosting: z
+          .enum(["SEPARATE_ACCOUNT", "INTO_COST"])
+          .optional()
+          .describe("Book-wide. Non-claimable input VAT: `SEPARATE_ACCOUNT` (default: the two non-claimable input VAT accounts, deductible vs disallowed expense) or `INTO_COST` (added to the expense/cost account of the line)."),
+        vendorNoTaxIdDefault: z
+          .enum(["PENDING", "NO_CLAIM"])
+          .optional()
+          .describe("Book-wide. Default input VAT status when the vendor has no 13-digit tax id: `PENDING` (default: waiting for the vendor's tax invoice) or `NO_CLAIM`."),
+      })
+      .strict()
+      .optional()
+      .describe("Purchase input VAT settings of the whole book (same card as the tax invoice settings on screen)."),
     printTemplate: z.enum(["STANDARD", "COMPACT", "WITH_IMAGES"]).optional(),
     channels: z.array(z.string().min(1).max(60)).max(50).optional().describe("Money channel ids, in the order printed on documents."),
+    depositTaxInvoiceOnReceipt: z
+      .boolean()
+      .optional()
+      .describe("Book-wide. Issue the tax invoice of a deposit receipt automatically when the deposit is fully received, dated the payment date (default true)."),
+    autoReceiptOnPayment: z
+      .boolean()
+      .optional()
+      .describe("Book-wide. Issue a receipt automatically for every payment received against an invoice, including payments through a billing note (default true). Turning it off returns 409 legal_ack_required with RECEIPT_AUTO_OFF (receipt duty thresholds); send again with acknowledge."),
+    depositForfeit: z
+      .enum(["KEEP_VAT", "CREDIT_NOTE"])
+      .optional()
+      .describe("Book-wide. When a deposit that already has a tax invoice is forfeited: `KEEP_VAT` (default: no credit note, output VAT stays) or `CREDIT_NOTE` (credit note, the kept money is booked as damages without VAT). Unsettled rule - check with the shop's accountant."),
+    acknowledge: ackField,
   })
   .strict();
 
 const settingsDocumentsUpdate = defineOp({
   id: "settings.documents.update",
+  tool: { name: "account_update_document_settings", skill: "account_settings", hint: "Use to change numbering, due days or notes of one document type. Proposed for confirmation." }, // ACC T7.1 ◂
   method: "PATCH",
   path: "/settings/documents/{docType}",
   kind: "write",
   action: "account.settings.manage",
-  summary: "Change the numbering pattern, due days, footer note, terms or print settings of one document type.",
+  summary: "Change the numbering pattern, due days, footer note, terms or print settings of one document type, or the book-wide tax invoice and purchase input VAT settings.",
   label: "แก้ตั้งค่าเอกสารและเลขที่",
   input: docSettingsUpdateInput,
   test: "D4-S2.1",
@@ -240,11 +297,22 @@ const settingsDocumentsUpdate = defineOp({
         ...(input.publicLink.expiryDays !== undefined ? { expiryDays: input.publicLink.expiryDays } : {}),
       };
     }
-    if (input.autoTaxInvoice !== undefined) patch.autoTaxInvoice = { ...cur.autoTaxInvoice, mode: input.autoTaxInvoice };
+    if (input.autoTaxInvoice !== undefined || input.goodsTaxInvoiceOnIssue !== undefined)
+      patch.autoTaxInvoice = {
+        ...cur.autoTaxInvoice,
+        ...(input.autoTaxInvoice !== undefined ? { mode: input.autoTaxInvoice } : {}),
+        ...(input.goodsTaxInvoiceOnIssue !== undefined ? { goodsOnIssue: input.goodsTaxInvoiceOnIssue } : {}),
+      };
+    if (input.inputVat !== undefined) patch.inputVat = { ...cur.inputVat, ...input.inputVat };
     if (input.printTemplate !== undefined) patch.print = { ...cur.print, template: input.printTemplate };
     if (input.channels !== undefined) patch.channels = { order: input.channels };
+    // ACC T2c A6 · T2.4 · T2.6 ▸ ใบกำกับมัดจำ · ใบเสร็จอัตโนมัติ · ริบมัดจำ ◂
+    if (input.depositTaxInvoiceOnReceipt !== undefined) patch.autoTaxInvoice = { ...(patch.autoTaxInvoice ?? cur.autoTaxInvoice), depositOnReceipt: input.depositTaxInvoiceOnReceipt };
+    if (input.autoReceiptOnPayment !== undefined) patch.receipt = { autoOnPayment: input.autoReceiptOnPayment };
+    if (input.depositForfeit !== undefined) patch.deposit = { forfeit: input.depositForfeit };
 
-    const res = await saveDocSettings(ctx, patch);
+    const res = await saveDocSettings(ctx, patch, { ack: { codes: input.acknowledge ?? [], actorId: actorAuditId(actor), actorType: actorAuditType(actor), via: actor.kind === "apikey" ? "rest" : "ai-proposal" } });
+    if (!res.ok && "legal" in res && res.legal) throw legalAckApiError(res.legal.warnings);
     if (!res.ok) throw invalid(res.reason);
 
     const now = new Date();
@@ -259,6 +327,7 @@ const nextNoInput = z.object({ nextNo: z.number().int().min(1).max(999_999) }).s
 
 const settingsDocumentsNextNo = defineOp({
   id: "settings.documents.next-no",
+  tool: { name: "account_set_next_doc_no", skill: "account_settings", hint: "Use to set the next running number of one document type. Proposed for confirmation." }, // ACC T7.1 ◂
   method: "POST",
   path: "/settings/documents/{docType}/next-no",
   kind: "write",
@@ -291,6 +360,7 @@ const tagsCreateInput = z
 
 const settingsTagsCreate = defineOp({
   id: "settings.tags.create",
+  tool: { name: "account_create_tag", skill: "account_settings", hint: "Use to add a tag that documents can be labelled with. Proposed for confirmation." }, // ACC T7.1 ◂
   method: "POST",
   path: "/settings/tags",
   kind: "write",
@@ -329,7 +399,15 @@ const regularCustomerField = z
 
 const policyUpdateInput = z
   .object({
-    fiscalYearStartMonth: z.number().int().min(1).max(12).optional(),
+    fiscalYearStartMonth: z
+      .number()
+      .int()
+      .min(1)
+      .max(12)
+      .optional()
+      .describe("First month of the fiscal year. Changing it on a book that already has entries returns 409 legal_ack_required (FISCAL_YEAR_CHANGE): a change of accounting period needs permission; resend with that code in acknowledge once the owner confirms."),
+    booksStartDate: z.string().regex(YMD, "booksStartDate ต้องเป็นวันที่รูปแบบ YYYY-MM-DD").nullish().describe("Day bookkeeping started (Thai calendar day). Used to warn about a short first fiscal period. null clears it."),
+    acknowledge: ackField,
     periodCloseDay: z.number().int().min(1).max(28).nullish(),
     vatRegistered: z.boolean().optional(),
     vatRateBp: z.number().int().min(0).max(10000).optional(),
@@ -357,6 +435,7 @@ const policyUpdateInput = z
 
 const settingsPolicyUpdate = defineOp({
   id: "settings.policy.update",
+  tool: { name: "account_update_policy", skill: "account_settings", hint: "Use to change the accounting policy (lock date, approvals, auto close). Proposed for confirmation." }, // ACC T7.1 ◂
   method: "PATCH",
   path: "/settings/policy",
   kind: "write",
@@ -369,6 +448,7 @@ const settingsPolicyUpdate = defineOp({
     const ctx = ctxOf(actor);
     const patch: PolicyPatch = {
       ...(input.fiscalYearStartMonth !== undefined ? { fiscalYearStartMonth: input.fiscalYearStartMonth } : {}),
+      ...(input.booksStartDate !== undefined ? { booksStartDate: input.booksStartDate === null ? null : new Date(`${input.booksStartDate}T12:00:00+07:00`) } : {}),
       ...(input.periodCloseDay !== undefined ? { periodCloseDay: input.periodCloseDay } : {}),
       ...(input.vatRegistered !== undefined ? { vatRegistered: input.vatRegistered } : {}),
       ...(input.vatRateBp !== undefined ? { vatRateBp: input.vatRateBp } : {}),
@@ -392,23 +472,47 @@ const settingsPolicyUpdate = defineOp({
       ...(input.whtDefaults !== undefined ? { whtDefaults: input.whtDefaults } : {}),
       ...(input.regularCustomer !== undefined ? { regularCustomer: input.regularCustomer } : {}),
     };
+    // audit 1214 S2-A (R4 ต่ำ 9) ▸ เลื่อนวันล็อกถอยหลัง/ล้าง = เปิดข้อมูลที่ล็อก ⇒ ต้องมี period.reopen (เท่าหน้าจอ) ◂
+    if (patch.lockBeforeDate !== undefined) {
+      const cur = (await getPolicy(ctx)).lockBeforeDate;
+      if (cur && (!patch.lockBeforeDate || patch.lockBeforeDate.getTime() < cur.getTime() - 12 * 3_600_000) && !actorCan(actor, "account.period.reopen")) {
+        throw new ApiError(403, "scope_missing", actor.denyMessageTh ?? "ไม่มีสิทธิ์ทำรายการนี้", "Moving the lock date back or clearing it reopens locked data: the caller also needs account.period.reopen.", "ต้องการสิทธิ์ account.period.reopen");
+      }
+    }
     const res = await savePolicy(ctx, patch);
     if (!res.ok) throw invalid(res.reason);
     const fresh = await getPolicy(ctx);
-    return policyView(fresh);
+    return { ...(await policyViewWithRules(ctx, fresh)), ...(res.warnings?.length ? { acknowledgedWarnings: res.warnings } : {}) };
   },
 });
 
 // ═══════════════════════════ S4 สิทธิ์ผู้ใช้งาน ═══════════════════════════
 
-/** ผู้เรียกเป็นคีย์ API ไม่ใช่ผู้ใช้ — `updateStaffAccess` (ที่ permissions-service เรียกภายใน) ต้องมี
- *  Membership จริงของร้านนี้เป็น actor เพื่อผ่านด่านยกระดับสิทธิ์ ⇒ ใช้ OWNER คนแรกของร้านแทน
- *  (ปลอดภัย: OWNER มีสิทธิ์ทุกอย่างอยู่แล้ว และ scope `account.settings.manage` ผ่านมาแล้วก่อนถึงตรงนี้) */
-async function ownerActorId(ctx: PermCtx): Promise<string> {
-  const users = await listAccountUsers(ctx);
-  const owner = users.find((u) => u.role === "OWNER");
-  if (!owner) failWith("ไม่พบเจ้าของกิจการของร้านนี้ในระบบ");
-  return owner.userId;
+/**
+ * audit 1214 S2-A (S2-H1) — ผู้สั่งแก้สิทธิ์ = "คนจริงเบื้องหลัง" ของคำขอ ไม่ใช่เจ้าของร้าน
+ *   คีย์ API = ผู้ออกคีย์ (`ApiKey.createdById`) · ผู้ยืนยันข้อเสนอ AI = คนกด · ไม่รู้ตัวคน (คีย์รุ่นเดิม) = ปฏิเสธ
+ *   ⇒ `updateStaffAccess` ตรวจกติกา "ห้ามแก้สิทธิ์ตัวเอง" + ด่านยกระดับสิทธิ์ (`checkNoEscalation`) กับคนคนนั้นจริง
+ *   (เดิม: OWNER คนแรกของร้าน ⇒ พนักงานที่ถือ account.settings.manage ยกสิทธิ์ตัวเองผ่านคีย์ได้)
+ */
+function forbiddenPerm(message_th: string): ApiError {
+  return new ApiError(403, "forbidden", message_th, "This caller cannot change staff permissions this way.");
+}
+
+function permissionActorId(actor: ApiActor): string {
+  const uid = actorHumanId(actor);
+  if (!uid) {
+    throw forbiddenPerm("คีย์นี้ไม่มีผู้ออกคีย์ที่ระบุตัวได้ จึงแก้สิทธิ์ผู้ใช้งานผ่าน API ไม่ได้ — ให้เจ้าของร้านแก้ที่หน้าตั้งค่า › สิทธิ์ผู้ใช้งาน หรือออกคีย์ใหม่จากบัญชีของผู้มีสิทธิ์");
+  }
+  return uid;
+}
+
+/** คีย์ API ให้สิทธิ์ที่ตัวคีย์เองไม่มีไม่ได้ (นอกจากผู้ออกคีย์ต้องมีเองแล้ว) — ชั้นที่สองของ S2-H1 */
+function assertKeyHoldsGrants(actor: ApiActor, keys: readonly string[]): void {
+  if (actor.kind !== "apikey") return;
+  const missing = keys.filter((k) => !actorCan(actor, k));
+  if (missing.length > 0) {
+    throw forbiddenPerm(`คีย์นี้ให้สิทธิ์ที่ตัวคีย์เองไม่มีไม่ได้ (${missing.slice(0, 3).join(", ")}${missing.length > 3 ? ` และอีก ${missing.length - 3} รายการ` : ""})`);
+  }
 }
 
 const settingsPermissionsGet = defineOp({
@@ -478,7 +582,8 @@ const settingsPermissionsSaveRole = defineOp({
   test: "D4-S4.4",
   async handler({ actor, params, input }) {
     const ctx = ctxOf(actor);
-    const actorUserId = await ownerActorId(ctx);
+    const actorUserId = permissionActorId(actor);
+    assertKeyHoldsGrants(actor, accountKeysOf(input.cells as never));
     const res = await saveRole(ctx, actorUserId, { key: params.key ?? "", name: input.name, cells: input.cells, capSatang: input.capSatang ?? null });
     if (!res.ok) throw invalid(res.reason);
     return { key: params.key ?? "", name: input.name.trim(), cells: input.cells, capSatang: input.capSatang ?? null };
@@ -499,7 +604,9 @@ const settingsPermissionsAssign = defineOp({
   test: "D4-S4.3",
   async handler({ actor, input }) {
     const ctx = ctxOf(actor);
-    const actorUserId = await ownerActorId(ctx);
+    const actorUserId = permissionActorId(actor);
+    const role = (await getPermissionSettings(ctx)).roles.find((r) => r.key === input.roleKey && !r.system);
+    if (role) assertKeyHoldsGrants(actor, accountKeysOf(role.cells));
     const res = await assignRole(ctx, actorUserId, input.membershipId, input.roleKey);
     if (!res.ok) throw invalid(res.reason);
     return { ok: true };
@@ -520,7 +627,7 @@ const settingsPermissionsSetCap = defineOp({
   test: "D4-S4.6",
   async handler({ actor, params, input }) {
     const ctx = ctxOf(actor);
-    const actorUserId = await ownerActorId(ctx);
+    const actorUserId = permissionActorId(actor);
     const res = await setApprovalCap(ctx, actorUserId, params.membershipId ?? "", input.capSatang);
     if (!res.ok) throw invalid(res.reason);
     return { ok: true };
@@ -541,7 +648,7 @@ const settingsPermissionsRevoke = defineOp({
   test: "D4-S4.7",
   async handler({ actor, params }) {
     const ctx = ctxOf(actor);
-    const actorUserId = await ownerActorId(ctx);
+    const actorUserId = permissionActorId(actor);
     const res = await revokeAccountAccess(ctx, actorUserId, params.membershipId ?? "");
     if (!res.ok) throw invalid(res.reason);
     return { ok: true };
@@ -572,6 +679,7 @@ const linksConnectInput = z.object({ kind: linkKindField, linkedId: z.string().m
 
 const linksConnect = defineOp({
   id: "links.connect",
+  tool: { name: "account_connect_system", skill: "account_settings", hint: "Use to connect another system of the business so it posts into these books. Proposed for confirmation." }, // ACC T7.1 ◂
   method: "POST",
   path: "/links",
   kind: "write",
@@ -600,6 +708,7 @@ const linksUpdateInput = z.object({ options: optionsField }).strict();
 
 const linksUpdate = defineOp({
   id: "links.update",
+  tool: { name: "account_update_connection", skill: "account_settings", hint: "Use to change how a connected system posts into these books. Proposed for confirmation." }, // ACC T7.1 ◂
   method: "PATCH",
   path: "/links/{kind}",
   kind: "write",
@@ -623,6 +732,7 @@ const linksDisconnectInput = z.object({ reason: reasonField("Why this system is 
 
 const linksDisconnect = defineOp({
   id: "links.disconnect",
+  tool: { name: "account_disconnect_system", skill: "account_settings", hint: "Use to stop a connected system from posting into these books. Proposed for a two-step confirmation." }, // ACC T7.1 ◂
   method: "DELETE",
   path: "/links/{kind}",
   kind: "danger",
@@ -639,6 +749,103 @@ const linksDisconnect = defineOp({
     const res = await disconnect(ctx, kind, linkedId, null);
     if (!res.ok) throw invalid(res.reason);
     return linkResponse(actor, kind);
+  },
+});
+
+// ═══════════════════════════ ACC T0.1/T0.2 ประเภทผู้ประกอบการ + ตารางค่ากฎหมาย ═══════════════════════════
+//
+// เขียนผ่านเครื่องยนต์ค่าตั้ง (setSettings — ชั้น ACCOUNT_BOOK) ⇒ ตรวจสิทธิ์ `account.settings.manage` · zod ของแถว ·
+// ประวัติ SettingChange + AuditLog เหมือนหน้าจอ · แถวที่ส่งมา = "แถวของร้าน" ทั้งชุดของตารางนั้น (แถวระบบแก้ไม่ได้ ทับได้)
+// ค่าที่ต่างจากค่าเริ่มต้นของระบบ = คำเตือนในคำตอบ ไม่ปฏิเสธ (หลัก SHARK)
+
+const YMD_FIELD = z.string().regex(YMD, "วันที่ต้องเป็นรูปแบบ YYYY-MM-DD");
+const rowCommon = {
+  id: z.string().max(64).optional().describe("Row id. Omit for a new row; send the existing id to replace that row."),
+  from: YMD_FIELD.nullable().describe("First Thai calendar day the row applies (null = open)."),
+  to: YMD_FIELD.nullable().describe("Last Thai calendar day the row applies (null = open)."),
+  source: z.string().max(500).optional().describe("Where the value comes from (notice number, accountant's advice). Default: set by the shop."),
+  note: z.string().max(500).optional(),
+};
+const RATE_FIELD = z.number().int().min(0).max(10000);
+const taxVatRow = z.object({ ...rowCommon, value: RATE_FIELD.describe("Standard VAT rate in basis points (1% = 100).") }).strict();
+const taxWhtRow = z
+  .object({
+    ...rowCommon,
+    incomeType: z.string().regex(/^[A-Z][A-Z0-9_:]{1,39}$/).describe("Income type code, e.g. M40_2 … M40_8, ADVERTISING, TRANSPORT."),
+    payer: z.enum(WHT_PAYERS),
+    recipient: z.enum(WHT_RECIPIENTS),
+    channel: z.enum(WHT_CHANNELS).describe("NORMAL or EWHT (rate only when remitted through e-Withholding Tax)."),
+    method: z.enum(WHT_METHODS).describe("RATE = fixed rate in `value` · NONE = not withheld · PROGRESSIVE = s.50(1) progressive, entered by hand."),
+    value: RATE_FIELD.nullable().describe("Rate in basis points when method is RATE, otherwise null."),
+  })
+  .strict();
+const taxDeadlineRow = z
+  .object({
+    ...rowCommon,
+    form: z.enum(FILING_FORMS),
+    channel: z.enum(FILING_CHANNELS),
+    value: z.number().int().min(0).max(400).describe("Monthly forms (PP30, PND1/2/3/53/54): file by this day of the month after the tax month. Annual forms: PAPER = days (PND50, from the fiscal year end) or months (PND51 from the half-year end, PND90/PND94 from Dec 31/Jun 30, FS_PARTNERSHIP from the fiscal year end, FS_COMPANY from the shareholders' meeting); ONLINE = extra days after the paper date."),
+  })
+  .strict();
+
+// ACC T4 ▸ แถวตาราง "สมุดบัญชี · ค่าเสื่อม · รอบบัญชี" (ค่าตามหน่วยของกฎ) ◂
+const taxBookRow = z
+  .object({
+    ...rowCommon,
+    rule: z.enum(BOOK_RULES).describe("Which bookkeeping/depreciation rule: JOURNAL_ENTRY_DAYS, LEDGER_POST_DAYS_AFTER_MONTH, CASH_REPORT_WORKING_DAYS, FIRST_PERIOD_MAX_MONTHS (counts), DEP_MAX_RATE_* (basis points per year), DEP_COMPUTER_MIN_PERIODS (accounting periods), DEP_PASSENGER_CAR_COST_CAP (satang)."),
+    value: z.number().int().min(0).describe("Value in the unit of the rule."),
+  })
+  .strict();
+
+const settingsTaxUpdateInput = z
+  .object({
+    entityKind: z.enum(ENTITY_KINDS).optional().describe("Business entity kind of this book (separate from VAT registration). UNSET = not chosen yet."),
+    vatRows: z.array(taxVatRow).max(200).optional().describe("Replaces ALL shop rows of the VAT table. [] = use the system defaults only."),
+    whtRows: z.array(taxWhtRow).max(200).optional().describe("Replaces ALL shop rows of the withholding tax table."),
+    deadlineRows: z.array(taxDeadlineRow).max(200).optional().describe("Replaces ALL shop rows of the filing deadline table."),
+    bookRows: z.array(taxBookRow).max(200).optional().describe("Replaces ALL shop rows of the bookkeeping table (entry deadlines, tax depreciation ceilings, first fiscal period). Used for warnings only."),
+    // ACC T3.6/T3.7 ▸ ค่าตั้งหัก ณ ที่จ่าย ◂
+    ewhtEnabled: z.boolean().optional().describe("The shop remits withholding tax through a bank's e-Withholding Tax service. On: payments may use the reduced e-WHT rate from the table (it expires by itself) and no 50 Tawi certificate is issued for them. Default off."),
+    grossUpAlways: z.enum(WHT_GROSS_UP_FORMULAS).optional().describe("Formula when the shop bears the tax for the payee every time (condition PAY_ALWAYS). GROSS_UP_CONVERGED = net x r / (100 - r) (default) · GROSS_UP_ONE_STEP = (net + net x r) x r · NET_TIMES_RATE = net x r. No official formula exists; check with the shop's accountant."),
+    grossUpOnce: z.enum(WHT_GROSS_UP_FORMULAS).optional().describe("Formula when the shop bears the tax once (condition PAY_ONCE). Default GROSS_UP_ONE_STEP."),
+    reason: z.string().max(500).optional().describe("Why the change was made. Kept in the settings history."),
+  })
+  .strict();
+
+const settingsTaxUpdate = defineOp({
+  id: "settings.tax.update",
+  method: "PATCH",
+  path: "/settings/tax",
+  kind: "write",
+  action: "account.settings.manage",
+  summary:
+    "Set the business entity kind of this book, the withholding tax settings (e-WHT on/off, gross-up formulas) and/or replace the shop's own rows of the legal value tables (VAT rate, withholding tax rates, filing deadlines). System rows cannot be edited, only overridden by a shop row with the same dimensions and dates. A shop value that differs from a system default is accepted and returned with a warning.",
+  label: "แก้ประเภทผู้ประกอบการ/ตารางค่ากฎหมาย",
+  input: settingsTaxUpdateInput,
+  tool: {
+    name: "account_update_tax_settings", skill: "account_tax",
+    hint: "Use when the owner asks to set the business entity kind or to change a VAT/withholding tax rate or filing deadline for this book. Read account_tax_settings first and send the full list of shop rows for the table you change. Proposed for confirmation.",
+  },
+  test: "T02-API.2",
+  async handler({ actor, input }) {
+    const ctx = ctxOf(actor);
+    const patch: BookTaxPatch = {
+      ...(input.entityKind !== undefined ? { entityKind: input.entityKind } : {}),
+      ...(input.vatRows !== undefined ? { vatRows: input.vatRows.map((r) => ({ ...r, id: r.id ?? "", source: r.source ?? "", checkedAt: null })) } : {}),
+      ...(input.whtRows !== undefined ? { whtRows: input.whtRows.map((r) => ({ ...r, id: r.id ?? "", source: r.source ?? "", checkedAt: null })) } : {}),
+      ...(input.deadlineRows !== undefined ? { deadlineRows: input.deadlineRows.map((r) => ({ ...r, id: r.id ?? "", source: r.source ?? "", checkedAt: null })) } : {}),
+      ...(input.bookRows !== undefined ? { bookRows: input.bookRows.map((r) => ({ ...r, id: r.id ?? "", source: r.source ?? "", checkedAt: null })) } : {}),
+      ...(input.ewhtEnabled !== undefined ? { ewhtEnabled: input.ewhtEnabled } : {}),
+      ...(input.grossUpAlways !== undefined ? { grossUpAlways: input.grossUpAlways } : {}),
+      ...(input.grossUpOnce !== undefined ? { grossUpOnce: input.grossUpOnce } : {}),
+    };
+    const res = await saveBookTax({ ...actor.membership, userId: actorRefId(actor) }, ctx, patch, input.reason);
+    if (!res.ok) {
+      const msg = res.issues.map((i) => i.messageTh).join(" · ") || "บันทึกไม่สำเร็จ";
+      if (res.code === "PERMISSION") throw new ApiError(403, "forbidden", msg, "Not allowed to change these settings.");
+      throw invalid(msg);
+    }
+    return { saved: res.saved, warnings: res.warnings, settings: await bookTaxView(ctx, accountNow()) };
   },
 });
 
@@ -679,6 +886,7 @@ export const SETTINGS_WRITE_OPS: ApiOp[] = [
   settingsDocumentsNextNo,
   settingsTagsCreate,
   settingsPolicyUpdate,
+  settingsTaxUpdate,
   settingsPermissionsGet,
   settingsPermissionsAddRole,
   settingsPermissionsSaveRole,

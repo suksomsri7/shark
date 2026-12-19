@@ -18,6 +18,7 @@ import {
   ensureNamedCustomerContact, // POS P2.1 ▸ ผู้ติดต่อของช่องทาง = ชื่อเดียวกัน 1 รายต่อสมุด (CD6 · ล็อกต่อสมุด+ชื่อ · รีวิว F2) ◂
   resolveProductIdsForExternalSale,
   setDocExternalRef,
+  externalInvoiceWinner,
   setQuotationResponse,
   upsertExternalSaleDocument,
   supersedeExternalSaleAbb,
@@ -33,8 +34,11 @@ import { baht, familyCreditByInvoice } from "./service";
 import { upsertPosCreditInvoiceDocument, posCreditTermsOfParty, posCreditOpenDocs, posCreditInvoicePaidInTx, posCreditAgingByParty, posCreditInvoiceState as posCreditInvoiceStateOf, posCreditRefundRoomInTx, ensureAccountContact as ensurePartyContact, normalizeTaxId as normTaxId } from "./service"; // POS P3.6 fix2 F1 ▸ ผู้ติดต่อตาม partyId เท่านั้น ◂
 // ตัวกันข้อความเทคนิค (Prisma/SDK) หลุดถึงผู้ใช้ — ใช้ตอนแปลง exception เป็น `{ok:false, reason}` ของ facade
 import { safeReason } from "./errors";
+import { findOrCreateNoTaxIdBuyerContact } from "./service"; // ACC T2.11 ◂
 // POS P1.6 ▸ ถอด VAT สูตรเดียวกับบิล POS ◂
 import { splitIncludedVat } from "@/lib/money/vat";
+import { DEFAULT_TIP_TREATMENT } from "@/lib/core/settings/defs/account";
+import { docRateOfTreatment, treatmentOf } from "@/lib/money/vat-lines"; // ACC T1.8 ◂
 // CRM C1.3 ▸ `accountSystemForCrm` (ท้ายไฟล์) — tenantDb (ไม่ใช่ prisma ดิบ · F5) + ตาม Party ที่ถูกรวมไปตัวปลายทาง
 import { tenantDb as crmTenantDb } from "@/lib/core/db";
 import * as crmPartyFacade from "@/lib/modules/party";
@@ -48,10 +52,26 @@ export {
 
 // POS P1.10 ▸ ใบเสร็จ/ใบกำกับภาษีอย่างย่อของ POS: config VAT ของสมุดที่ผูก (อ่านล้วน · vatRegistered · vatRateBp · posAbbreviatedInvoice) ◂
 export { vatConfigOf } from "./service";
+// ACC T0.1/T0.2 ▸ ตัวอ่านเดียวของค่ากฎหมาย + ประเภทผู้ประกอบการ (เฟสหลังและโมดูลอื่นอ่านผ่าน facade นี้) ◂
+export {
+  legalValueAt,
+  vatRateBpAt,
+  filingDeadlineOf,
+  entityKindOf,
+  isJuristicPayer,
+  type EntityKind,
+  type LegalValue,
+  type LegalWarning,
+} from "./legal-values";
+import { vatRateBpAt, loadBookLegal } from "./legal-values"; // ACC T4.7 ◂ loadBookLegal (ทิป)
 
 // M3.7 (ระบบสมาชิก v2 · ไทม์ไลน์ประวัติ) — เอกสารขาออกของ party หนึ่ง (อ่านอย่างเดียว · read-through)
 //   ผู้เรียก: `member/history.ts` (dynamic import — account/index อยู่ในวงจรโหลดไฟล์ของโมดูลบัญชีเอง)
 export { listDocsByParty, type PartyDocRow } from "./service";
+// audit 1214 UR8 ▸ ตัวสร้างลิงก์ "หน้าเอกสาร" กลาง (pure) — ปฏิทิน (`calendar/links.ts`) และการ์ดบอร์ดงาน (`kanban/link-resolvers.ts`)
+//   ใช้ผ่าน facade นี้ (dynamic import) แทนการต่อ `/docs/<type>/<id>` เอง (เอกสารฝั่งจ่าย/50 ทวิ เปิดแล้ว 404) ◂
+export { accountDocHref, accountDocHrefFor } from "./doc-links";
+export { isExpenseDocType, isExpenseSideDoc } from "./doc-side"; // audit 1214 S2-A ▸ บอร์ดงานตัดสินด่านดูเอกสารตามฝั่ง ◂ · RV2 (SF9) ▸ + ตามทิศ (50 ทวิ) ◂
 
 // WO 4.1 (MAP §F.11) — คลังเรียกกลับเข้ามาเมื่อ item เปลี่ยน (ชื่อ/sku/หน่วย/ต้นทุน)
 //   chokepoint inventory→account · ไม่ throw · ไม่ผูก/ไม่มีระบบ = { synced:false, reason }
@@ -91,6 +111,7 @@ import {
   recordExternalSaleZeroEntry, // POS P2.9b ▸ fix4 มติ 1: เครื่องหมาย zero entry (แถวเดียวต่อบิล · ล้ม = โยน) ◂
   externalSaleZeroEntryRecorded, // POS P2.9b ▸ fix4 มติ 1: ประตูค่าคอมฯ ◂
   reverseFor,
+  resolveMapping, // ACC T1.8 ▸ บัญชีเก็บแทน (COLLECTED_ON_BEHALF) ◂
   type GlCtx,
 } from "./gl";
 // WO 4.3 (§8.2) — บิล POS ที่มีรายการจัดชุด: ตัดสต็อกส่วนประกอบหลังสร้างเอกสารบิล
@@ -143,6 +164,8 @@ export async function applyExternalSale(input: {
     unitPriceSatang: number;
     vatRateBp?: number;
     discountSatang?: number;
+    /** ACC T1.8 (เพิ่มล้วน · ไม่ส่งทุกบรรทัด = ทางเดิมทุกไบต์): ชนิด VAT ของบรรทัด STANDARD | ZERO_RATED | EXEMPT | ON_BEHALF (ยอดบรรทัด = หลังเกลี่ยส่วนลดระดับบิลแล้ว) */
+    vatTreatment?: string | null;
   }[];
   /** WO 4.2 — ลูกค้าของบิล (ไม่ส่ง/ไม่มี = ลูกค้าเดินเข้าร้าน → เอกสารไม่ผูกผู้ติดต่อ) */
   customer?: {
@@ -172,8 +195,15 @@ export async function applyExternalSale(input: {
   const { vatRegistered, vatRateBp, posAbbreviatedInvoice } = await vatConfigOf(link.systemId);
 
   const gross = input.grossSatang;
+  // ACC T1.8 ▸ บิลที่มีบรรทัดไม่ใช่มาตรฐาน: VAT ถอดจากยอดบรรทัดมาตรฐานเท่านั้น (0%/ยกเว้น VAT 0 · เก็บแทนนอกฐานและไม่ใช่รายได้ → Cr บัญชีเก็บแทน) ·
+  //   สูตรเดียวกับ PosSale (src/lib/money/vat-lines.ts splitBillVat — บรรทัดที่ส่งมาเกลี่ยส่วนลดแล้ว) · ไม่มีชนิด = ทางเดิมทุกไบต์ ◂
+  const t18 = (input.lines ?? []).some((l) => treatmentOf(l.vatTreatment) !== "STANDARD");
+  const t18Amt = (l: { qty: number; unitPriceSatang: number; discountSatang?: number }) => l.qty * l.unitPriceSatang - (l.discountSatang ?? 0);
+  const onBehalf = t18 ? (input.lines ?? []).filter((l) => treatmentOf(l.vatTreatment) === "ON_BEHALF").reduce((n, l) => n + t18Amt(l), 0) : 0;
+  const t18StdGross = t18 ? (input.lines ?? []).filter((l) => treatmentOf(l.vatTreatment) === "STANDARD").reduce((n, l) => n + t18Amt(l), 0) : gross;
   // POS P1.6 ▸ สูตรเดียวกับ PosSale.vatSatang (src/lib/money/vat.ts) ◂
-  const { baseSatang: baseFull, vatSatang: vatFull } = vatRegistered ? splitIncludedVat(gross, vatRateBp) : { baseSatang: gross, vatSatang: 0 };
+  const { vatSatang: vatFull } = vatRegistered ? splitIncludedVat(t18StdGross, vatRateBp) : { vatSatang: 0 };
+  const baseFull = gross - onBehalf - vatFull;
   // POS P2.9b ▸ R5: VAT ของมัดจำที่ใช้ (สมุดไม่จด VAT = 0 · ไม่เกิน VAT ของบิล/ยอดมัดจำ) — ไม่ส่ง = 0 ⇒ ทุกบรรทัดเดิม ◂
   const depositRows = input.payMethods.filter((p) => p.channel === "DEPOSIT").reduce((n, p) => n + p.amountSatang, 0);
   // POS P2.9b ▸ fix1 มติ 3 (hunt D2): หักตามที่บันทึก/ลงไว้ตอนรับมัดจำเสมอ (สมุดเลิกจด VAT ภายหลัง = ไม่คิดใหม่ — ส่วนเกิน VAT ของบิลลดฐานรายได้) ◂
@@ -250,15 +280,40 @@ export async function applyExternalSale(input: {
   }).filter((l) => l.amountSatang > 0 || depositVat === 0);
 
   // ถอด VAT จากฝั่งบริการด้วยอัตราส่วนเดียวกับทั้งบิล แล้ว clamp ไม่ให้เกินฐานรวม
-  const svcGross = Math.min(Math.max(0, Math.round(input.serviceGrossSatang ?? 0)), gross);
-  const svcBase = gross > 0 ? Math.min(base, Math.round((base * svcGross) / gross)) : 0;
+  const svcGross = Math.min(Math.max(0, Math.round(input.serviceGrossSatang ?? 0)), gross - onBehalf);
+  const svcBase = gross - onBehalf > 0 ? Math.min(base, Math.round((base * svcGross) / (gross - onBehalf))) : 0;
 
   // POS P2.9 ▸ R9: ทิป → Cr บัญชีพักทิป (หนี้สินของสมุดนี้) · ตรวจทุกครั้งก่อนลง (บัญชีถูกเก็บ/ผิดชนิด = โยน ⇒ คิวลองใหม่ ไม่ลงผิดที่) ◂
   let tipCr: { accountId: string; amountSatang: number; note: string }[] | undefined;
+  // ACC T4.7 (J6) ▸ ทิป 3 ทางตามค่าตั้งของสมุด `account.pos.tipTreatment` (skill domain-shark-accounting-cases §1.8 · คำเตือนที่ค่าตั้ง):
+  //   LIABILITY (ทางเดิม P2.9 ทุกไบต์) · REVENUE_VAT (ค่าเริ่ม) = Cr รายได้ทิป + ภาษีขาย (ทิปรวม VAT) · STAFF_DIRECT = ทิปส่วนที่เป็นเงินสดไม่ผ่านบัญชีร้าน (ลดขา Dr เงินสด) ส่วนที่เหลือ = ทางเดิม ◂
   if (input.tip && input.tip.satang > 0) {
-    const ledger = await liabilityLedgerOf(ctx, input.tip.ledgerId);
-    if (!ledger) throw new Error("บัญชีพักทิปของจุดขายนี้ใช้ไม่ได้ (ไม่ใช่หนี้สินของสมุดที่ผูก หรือถูกเก็บแล้ว) — แก้ที่ตั้งค่าการชำระเงินของ POS");
-    tipCr = [{ accountId: ledger.id, amountSatang: input.tip.satang, note: "ทิปรอจ่ายพนักงาน" }];
+    const tipMode = (await loadBookLegal(ctx)).tipTreatment ?? DEFAULT_TIP_TREATMENT;
+    let liab = input.tip.satang;
+    if (tipMode === "REVENUE_VAT") {
+      await ensureAccounting(ctx);
+      const tv = vatRegistered ? splitIncludedVat(input.tip.satang, vatRateBp).vatSatang : 0;
+      tipCr = [{ accountId: await resolveMapping(ctx, "TIP_REVENUE"), amountSatang: input.tip.satang - tv, note: "รายได้ทิป" }];
+      if (tv > 0) tipCr.push({ accountId: await resolveMapping(ctx, "VAT_OUTPUT"), amountSatang: tv, note: "ภาษีขายของทิป" });
+      liab = 0;
+    } else if (tipMode === "STAFF_DIRECT") {
+      const cashRow = drLines.find((l) => l.key === "CASH");
+      const cut = cashRow ? Math.min(cashRow.amountSatang, liab) : 0;
+      if (cashRow && cut > 0) cashRow.amountSatang -= cut;
+      liab -= cut;
+      tipCr = [];
+    }
+    if (liab > 0) {
+      const ledger = await liabilityLedgerOf(ctx, input.tip.ledgerId);
+      if (!ledger) throw new Error("บัญชีพักทิปของจุดขายนี้ใช้ไม่ได้ (ไม่ใช่หนี้สินของสมุดที่ผูก หรือถูกเก็บแล้ว) — แก้ที่ตั้งค่าการชำระเงินของ POS");
+      tipCr = [...(tipCr ?? []), { accountId: ledger.id, amountSatang: liab, note: "ทิปรอจ่ายพนักงาน" }];
+    }
+    if (tipCr && tipCr.length === 0) tipCr = undefined;
+  }
+  // ACC T1.8 ▸ เก็บแทน → Cr บัญชีตาม mapping COLLECTED_ON_BEHALF (ผัง 2160 · ไม่ใช่รายได้ ไม่อยู่ในฐาน VAT — VAT §3) ◂
+  if (onBehalf > 0) {
+    await ensureAccounting(ctx);
+    tipCr = [...(tipCr ?? []), { accountId: await resolveMapping(ctx, "COLLECTED_ON_BEHALF"), amountSatang: onBehalf, note: "เก็บแทนบุคคลอื่น (นอกฐาน VAT)" }];
   }
   // POS P2.9b ▸ fix3 มติ 1 (R3 F1): ทุกบรรทัดบัญชีสุทธิ 0 (เช่น บิลสุดท้ายที่มัดจำปล่อย VAT ครอบทั้งยอดหลังสมุดเลิกจด VAT) — ไม่มี JV ให้ลง ·
   //   ข้าม JV (ไม่โยน ⇒ คิว pos.sale.paid จบ DONE) · ชั้นเอกสารยังเขียนตามปกติ + เครื่องหมาย zeroEntry (fix4 มติ 1 3) ·
@@ -292,7 +347,7 @@ export async function applyExternalSale(input: {
   //   ไม่ครบ = ถอยไปเส้น ABB/ใบเสร็จเดิม (ไม่ล้างสำเนาผู้ซื้อ · ฝั่ง POS เตือน ops) — หน้าขายปฏิเสธ NOT_ELIGIBLE ตั้งแต่ตอนชำระแล้ว
   // POS P3.6 ▸ R7 มติ 4: บิลวางบิล = ใบแจ้งหนี้ AWAITING_PAYMENT + dueDate เสมอ (ไม่ขึ้นกับสวิตช์ใบกำกับอย่างย่อ · ไม่มี ABB/TAX_INVOICE ของบิลนี้) ◂
   // POS P3.6 ▸ F2 (CD-P36-F2 · W16/W23): ใบแจ้งหนี้นี้ = "ใบแจ้งหนี้/ใบกำกับภาษี" ของบิลวางบิล (ไม่มี TAX_INVOICE แยก) · creditInvoice ⇒ ฝั่ง POS ไม่เตือน pos.taxInvoice ◂
-  if (creditContactId && input.onAccount) return { posted, ...(await posCreditInvoiceLayer(ctx, input, lines, creditContactId, { vatRegistered, vatRateBp })), creditInvoice: true as const, ...zeroMark };
+  if (creditContactId && input.onAccount) return { posted, ...(await posCreditInvoiceLayer(ctx, input, lines, creditContactId, { vatRegistered, vatRateBp, ...(t18 && vatRegistered ? { vatSatang: vatFull } : {}) })), creditInvoice: true as const, ...zeroMark };
   const full = !!input.buyer && vatRegistered && posAbbreviatedInvoice && vat > 0 && (await bookTaxIdOf(link.systemId)) !== "";
   if (!lines || lines.length === 0 || (!posAbbreviatedInvoice && !full)) return { posted, ...zeroMark };
 
@@ -301,12 +356,15 @@ export async function applyExternalSale(input: {
     itemIds: lines.map((l) => l.itemId ?? "").filter(Boolean),
     productIds: lines.map((l) => l.accountProductId ?? "").filter(Boolean),
   });
-  const docLines: ExternalSaleDocLine[] = lines.map((l) => ({
+  // ACC T1.8 ▸ เอกสาร = มูลค่าขาย: บรรทัดเก็บแทนไม่อยู่ในเอกสาร · 0% / ยกเว้น ติดอัตราต่อบรรทัด (รายงานภาษีขาย/ภ.พ.30 อ่านกลุ่มจากนี่) ◂
+  const docSrc = t18 ? lines.filter((l) => treatmentOf(l.vatTreatment) !== "ON_BEHALF") : lines;
+  if (docSrc.length === 0) return { posted, ...zeroMark }; // บิลเก็บแทนล้วน = ไม่มีมูลค่าขาย ไม่มีเอกสารขาย (JV ลง 2120 แล้ว)
+  const docLines: ExternalSaleDocLine[] = docSrc.map((l) => ({
     description: l.name,
     qty: l.qty,
     unitPrice: l.unitPriceSatang,
     discount: l.discountSatang ?? 0,
-    vatRateBp: l.vatRateBp ?? null,
+    vatRateBp: l.vatRateBp ?? (t18 ? docRateOfTreatment(treatmentOf(l.vatTreatment)) : null),
     productId:
       (l.accountProductId ? map.byProductId.get(l.accountProductId) : undefined) ??
       (l.itemId ? map.byItemId.get(l.itemId) : undefined) ??
@@ -325,9 +383,10 @@ export async function applyExternalSale(input: {
     vatMode: vatRegistered ? "INCLUDE" : "NONE",
     vatRegistered,
     vatRateBp,
-    grandTotalSatang: gross,
-    note: input.receiptNo ? `ขายหน้าร้าน POS · ใบเสร็จ ${input.receiptNo}` : "ขายหน้าร้าน POS",
+    grandTotalSatang: gross - onBehalf,
+    note: (input.receiptNo ? `ขายหน้าร้าน POS · ใบเสร็จ ${input.receiptNo}` : "ขายหน้าร้าน POS") + (onBehalf > 0 ? ` · เก็บแทน ฿${(onBehalf / 100).toFixed(2)} (นอกมูลค่าขาย)` : ""),
     lines: docLines,
+    ...(t18 && vatRegistered ? { vatSatang: vatFull } : {}), // ACC T1.8 ▸ VAT เอกสาร = VAT ของ JV (ถอดจากกลุ่มมาตรฐาน) ◂
     ...(full ? { fullTaxInvoice: true, buyer: input.buyer } : {}), // POS P1.13 ▸ R2 · fix F4 สำเนาผู้ซื้อตามที่กรอก ◂
     // POS P2.9b ▸ มติ 15: หักมัดจำ (gross) + VAT สุทธิ ◂
     ...(input.depositGrossSatang && input.depositGrossSatang > 0 ? { depositDeductedSatang: input.depositGrossSatang, depositVatSatang: depositVat } : {}),
@@ -477,6 +536,9 @@ async function resolveBuyerContact(
   ctx: GlCtx,
   buyer: { kind: "PERSON" | "JURISTIC"; name: string; taxId: string; branchCode: string; address: string; email: string | null },
 ): Promise<string> {
+  // ACC T2.11 ▸ ไม่มีเลขผู้ซื้อ = กติกาจับคู่ของผู้ซื้อไม่มีเลข (ชื่อ+ที่อยู่+อีเมล · เฉพาะผู้ติดต่อที่ไม่มีเลข) ◂
+  if (normTaxId(buyer.taxId) === "")
+    return (await findOrCreateNoTaxIdBuyerContact({ tenantId: ctx.tenantId, systemId: ctx.systemId }, { name: buyer.name, address: buyer.address, email: buyer.email ?? null, legalType: buyer.kind === "PERSON" ? "PERSON" : "COMPANY" })).id;
   const contact = await findOrCreateCustomerContact(
     { tenantId: ctx.tenantId, systemId: ctx.systemId },
     {
@@ -600,7 +662,7 @@ export async function applyExternalRefund(input: {
   /** POS P2.1 (เพิ่มล้วน): ชื่อช่องทางขาย — แถว PLATFORM (แพลตฟอร์มคืนลูกค้า) ลดลูกหนี้ 1100 ของผู้ติดต่อนี้ */
   channelName?: string | null;
   /** บรรทัดของใบคืน (Σ qty×unitPrice − discount = grossSatang เป๊ะ) — ไม่ส่ง/ว่าง = ไม่มีชั้นเอกสาร */
-  lines?: { itemId?: string | null; name: string; qty: number; unitPriceSatang: number; discountSatang?: number }[];
+  lines?: { itemId?: string | null; name: string; qty: number; unitPriceSatang: number; discountSatang?: number; vatTreatment?: string | null /* ACC T1.8 ◂ */ }[];
   docNo?: string | null; // เลขใบคืนของ POS
   reason?: string | null;
   // POS P1.16 ▸ R5b(a): VAT ของใบคืน POS (PosSale.vatSatang) — ส่งมา = ใช้ตัวนี้ทั้ง JV และใบลดหนี้ (สมุดจด VAT)
@@ -630,10 +692,15 @@ export async function applyExternalRefund(input: {
   const keepVat = vatRegistered || (input.depositPaid === true && Number.isInteger(input.vatSatang) && input.vatSatang! > 0);
   const explicitVat = keepVat && Number.isInteger(input.vatSatang) && input.vatSatang! >= 0 && input.vatSatang! <= gross ? input.vatSatang! : null;
   const cnVat = vatRegistered || explicitVat !== null; // fix4 มติ 2: ใบลดหนี้แบบรวม VAT เมื่อใบคืนมี VAT ที่ต้องกลับ
-  const { baseSatang: base, vatSatang: vat } =
-    explicitVat !== null ? { baseSatang: gross - explicitVat, vatSatang: explicitVat } : vatRegistered ? splitIncludedVat(gross, vatRateBp) : { baseSatang: gross, vatSatang: 0 };
-  const svcGross = Math.min(Math.max(0, Math.round(input.serviceGrossSatang ?? 0)), gross);
-  const svcBase = Math.min(base, Math.round((base * svcGross) / gross));
+  // ACC T1.8 ▸ ใบคืนของบิลผสม: เก็บแทนที่คืน → Dr บัญชีเก็บแทน (ไม่แตะรายได้/VAT) · VAT ไม่ส่งมา = ถอดจากยอดมาตรฐาน · ไม่มีชนิด = ทางเดิมทุกไบต์ ◂
+  const t18 = lines.some((l) => treatmentOf(l.vatTreatment) !== "STANDARD");
+  const t18Amt = (l: { qty: number; unitPriceSatang: number; discountSatang?: number }) => l.qty * l.unitPriceSatang - (l.discountSatang ?? 0);
+  const onBehalf = t18 ? lines.filter((l) => treatmentOf(l.vatTreatment) === "ON_BEHALF").reduce((n, l) => n + t18Amt(l), 0) : 0;
+  const stdGross = t18 ? lines.filter((l) => treatmentOf(l.vatTreatment) === "STANDARD").reduce((n, l) => n + t18Amt(l), 0) : gross;
+  const vat = explicitVat !== null ? explicitVat : vatRegistered ? splitIncludedVat(stdGross, vatRateBp).vatSatang : 0;
+  const base = gross - onBehalf - vat;
+  const svcGross = Math.min(Math.max(0, Math.round(input.serviceGrossSatang ?? 0)), gross - onBehalf);
+  const svcBase = gross - onBehalf > 0 ? Math.min(base, Math.round((base * svcGross) / (gross - onBehalf))) : 0;
   // คืนได้เฉพาะเงินสด/ธนาคาร (มัดจำ/ลงห้อง ถูกปฏิเสธตั้งแต่ POS — R5) · ที่เหลือ = ธนาคาร
   //   POS P2.1 ▸ PLATFORM = แพลตฟอร์มคืนลูกค้า ⇒ Cr ลูกหนี้แพลตฟอร์ม (1100) ผูกผู้ติดต่อของช่องทาง (R9) ◂
   //   fix round 1 (F3) ▸ ผู้ติดต่อ = ผู้ติดต่อบนบรรทัด 1100 ของ JV ขาย (PAID) ของบิลเดิม · ไม่มี = ชื่อช่องทางปัจจุบัน ◂
@@ -653,19 +720,23 @@ export async function applyExternalRefund(input: {
         ? { key: "DEPOSIT_RECEIVED" as const, amountSatang: p.amountSatang }
         : { key: (p.channel === "CASH" ? "CASH" : "BANK") as "CASH" | "BANK", amountSatang: p.amountSatang },
   );
-  const res = await postExternalRefund(ctx, { refId: input.refId, date: input.occurredAt, baseSatang: base, vatSatang: vat, serviceBaseSatang: svcBase, crLines });
+  if (onBehalf > 0) await ensureAccounting(ctx);
+  const drExtra = onBehalf > 0 ? [{ accountId: await resolveMapping(ctx, "COLLECTED_ON_BEHALF"), amountSatang: onBehalf, note: "คืนเงินเก็บแทน (นอกฐาน VAT)" }] : undefined;
+  const res = await postExternalRefund(ctx, { refId: input.refId, date: input.occurredAt, baseSatang: base, vatSatang: vat, serviceBaseSatang: svcBase, crLines, ...(drExtra ? { drExtra } : {}) });
   const posted = "entryId" in res;
   const onAccountRefund = input.payMethods.some((p) => p.channel === "ON_ACCOUNT"); // POS P3.6 ▸ ใบลดหนี้ของบิลวางบิลออกเสมอ (ลดหนี้ของใบแจ้งหนี้) ◂
   if (lines.length === 0 || (!posAbbreviatedInvoice && !onAccountRefund)) return { posted };
 
   const abb = await findExternalSaleDoc(link.systemId, input.saleRefId);
   const map = await resolveProductIdsForExternalSale(ctx.systemId, { itemIds: lines.map((l) => l.itemId ?? "").filter(Boolean), productIds: [] });
-  const docLines: ExternalSaleDocLine[] = lines.map((l) => ({
+  const docSrc = t18 ? lines.filter((l) => treatmentOf(l.vatTreatment) !== "ON_BEHALF") : lines; // ACC T1.8 ◂
+  if (docSrc.length === 0) return { posted };
+  const docLines: ExternalSaleDocLine[] = docSrc.map((l) => ({
     description: l.name,
     qty: l.qty,
     unitPrice: l.unitPriceSatang,
     discount: l.discountSatang ?? 0,
-    vatRateBp: null,
+    vatRateBp: t18 ? docRateOfTreatment(treatmentOf(l.vatTreatment)) : null,
     productId: (l.itemId ? map.byItemId.get(l.itemId) : undefined) ?? null,
   }));
   const reason = (input.reason ?? "").trim() || "คืนสินค้า/คืนเงินหน้าร้าน";
@@ -681,8 +752,8 @@ export async function applyExternalRefund(input: {
     vatMode: cnVat ? "INCLUDE" : "NONE",
     vatRegistered: cnVat,
     vatRateBp,
-    grandTotalSatang: gross,
-    ...(explicitVat !== null ? { vatSatang: explicitVat } : {}), // POS P1.16 ▸ CD-O8: เอกสาร = ใบคืน POS = JV ◂
+    grandTotalSatang: gross - onBehalf,
+    ...(explicitVat !== null ? { vatSatang: explicitVat } : t18 && cnVat ? { vatSatang: vat } : {}), // POS P1.16 ▸ CD-O8: เอกสาร = ใบคืน POS = JV ◂ · ACC T1.8 ◂
     reason,
     note: input.docNo ? `คืนเงินหน้าร้าน POS · ใบคืน ${input.docNo}${abb?.docNo ? ` · อ้างใบเสร็จ ${abb.docNo}` : ""}` : "คืนเงินหน้าร้าน POS",
     lines: docLines,
@@ -998,7 +1069,7 @@ function externalQuotationProblem(
       if (l.vatRateBp !== undefined && l.vatRateBp !== null) {
         const bp = l.vatRateBp;
         if (!isSatang(bp) || bp < -1 || bp > 10_000)
-          return `${at}: อัตราภาษีต้องเป็นจำนวนเต็ม (0 = 0% · -1 = ยกเว้น · 700 = 7%) (ได้รับ ${String(bp)})`;
+          return `${at}: อัตราภาษีต้องเป็นจำนวนเต็ม basis point (0 = 0% · -1 = ยกเว้น · 1% = 100) (ได้รับ ${String(bp)})`;
       }
     }
   } else {
@@ -1099,8 +1170,14 @@ export async function createExternalQuotation(input: {
     validUntil: input.validUntil ?? undefined,
     note: input.note ?? undefined,
     createdById: input.createdById ?? undefined,
+    // audit 1214 FIN (B2 ต่ำ) ▸ กุญแจอ้างอิงเขียนพร้อมการสร้าง (เดิมเขียนแยกขั้นหลังสร้าง — ล้มระหว่างทาง/เรียกซ้อน = ร่างที่หา findDocByRef ไม่เจอ ⇒ ร่างซ้ำ) ◂
+    refType: input.refType,
+    refId: input.refId,
   });
   await setDocExternalRef(doc.id, { refSystemId: input.sourceSystemId, refType: input.refType, refId: input.refId });
+  // audit 1214 FIN (B2 ต่ำ) ▸ สองคำขอสร้างพร้อมกัน (ทางที่ไม่ผ่านล็อกของดีล) — ใบแรกตามเวลาสร้างชนะ · ใบที่แพ้ (ร่างไม่มีเลข) ลบทิ้งแล้วคืนใบที่ชนะ ◂
+  const winner = await externalInvoiceWinner(ctx.systemId, input.refType, input.refId, doc.id);
+  if (winner !== doc.id) return { ok: true, docId: winner, created: false };
   return { ok: true, docId: doc.id, created: true };
 }
 
@@ -1173,8 +1250,14 @@ export async function createExternalInvoice(input: CrmExternalInvoiceInput | Dor
     discountAmount: input.discountAmount ?? undefined,
     note: input.note ?? undefined,
     createdById: input.createdById ?? undefined,
+    // audit 1214 FIN (B2 ต่ำ) ▸ กุญแจอ้างอิงเขียนพร้อมการสร้าง (เดิมเขียนแยกขั้นหลังสร้าง — ล้มระหว่างทาง/เรียกซ้อน = ร่างที่หา findDocByRef ไม่เจอ ⇒ ร่างซ้ำ) ◂
+    refType: input.refType,
+    refId: input.refId,
   });
   await setDocExternalRef(doc.id, { refSystemId: input.sourceSystemId, refType: input.refType, refId: input.refId });
+  // audit 1214 FIN (B2 ต่ำ) ▸ สองคำขอสร้างพร้อมกัน (ทางที่ไม่ผ่านล็อกของดีล) — ใบแรกตามเวลาสร้างชนะ · ใบที่แพ้ (ร่างไม่มีเลข) ลบทิ้งแล้วคืนใบที่ชนะ ◂
+  const winner = await externalInvoiceWinner(ctx.systemId, input.refType, input.refId, doc.id);
+  if (winner !== doc.id) return { ok: true, docId: winner, created: false };
   return { ok: true, docId: doc.id, created: true };
 }
 
@@ -1278,8 +1361,10 @@ export { docWonBasis, type DocWonBasis, creditMoneyDocOf, docFamilyIds } from ".
 export { postPayrollJV, reverseEntry, type PayrollPostingInput } from "./gl";
 // HR H3.7 ▸ payroll accounting v2 (accrual · pay · strict mapping · posting key hr-payroll#<runId>#accrual|pay) + HR→ACCOUNT book link ◂
 export { PAYROLL_REF_TYPE, PAYROLL_ACCOUNTS, payrollAccrualTemplate, ensurePayrollLedgersInTx, postPayrollAccrualJV, postPayrollPayJV, reversePayrollRunJV, payrollPayAccountsOf, postPayrollV1KeyedJV, type PayrollAccrualAmounts, type PayrollAccountKey, type PayrollPostCode, type PayrollPostResult } from "./gl"; // HR H3.7
-export { payrollBookOf, linkPayrollBook, setPayrollLinkPosting, payrollOwnerOk, HR_LINK_OWNER, type PayrollBook } from "./connections"; // HR H3.7
+export { inventoryBookOf } from "./connections"; // audit 1214 R2 กลาง 17 ◂
+export { payrollBookOf, payrollLinkRemoved, linkPayrollBook, setPayrollLinkPosting, payrollOwnerOk, HR_LINK_OWNER, type PayrollBook } from "./connections"; // HR H3.7
 export { payrollEntryStateInTx, payrollMappingTypeOk } from "./gl"; // HR H3.7 ▸ fix r1 F3/F7 ◂
+export { journalEntryBookOf, payrollPayDatesInTx } from "./gl"; // audit 1214 REL §5 ▸ hr อ่านใบสำคัญผ่าน facade (H3.7 S1.4) ◂
 
 // Perpetual inventory (WO Inventory→Account) — จุดเดียวที่ inventory เรียกลงบัญชีต้นทุนสต็อก
 // (idempotent ต่อ movementId · Dr=Cr เสมอ · ไม่มีระบบ ACCOUNT → inventory ข้ามก่อนถึงที่นี่)
@@ -1318,7 +1403,7 @@ export async function handleAccountCharge(input: {
   chargeId: string;
   paidSatang: number;
   status: string;
-}): Promise<{ ok: true; handled: "paid" | "closed" | "ignored" } | { ok: false; reason: string }> {
+}): Promise<{ ok: true; handled: "paid" | "closed" | "ignored" } | { ok: false; reason: string; retry?: true }> {
   const status = String(input.status ?? "").toUpperCase();
   if (["SUCCEEDED", "SUCCESS", "PAID", "COMPLETED"].includes(status)) {
     if (!input.chargeId) return { ok: false, reason: "ไม่มีเลขที่รายการชำระเงิน" };
@@ -1327,7 +1412,7 @@ export async function handleAccountCharge(input: {
       chargeId: input.chargeId,
       paidSatang: input.paidSatang,
     });
-    return res.ok ? { ok: true, handled: "paid" } : { ok: false, reason: res.reason };
+    return res.ok ? { ok: true, handled: "paid" } : { ok: false, reason: res.reason, ...(res.retry ? { retry: true as const } : {}) };
   }
   if (["FAILED", "FAILURE", "EXPIRED", "CANCELLED", "CANCELED"].includes(status)) {
     const next = status === "EXPIRED" ? "EXPIRED" : status.startsWith("CANCEL") ? "CANCELLED" : "FAILED";
@@ -1649,21 +1734,29 @@ async function posCreditInvoiceLayer(
   input: Parameters<typeof applyExternalSale>[0],
   lines: Parameters<typeof applyExternalSale>[0]["lines"],
   contactId: string,
-  vat: { vatRegistered: boolean; vatRateBp: number },
+  vat: { vatRegistered: boolean; vatRateBp: number; /** ACC T1.8b ▸ VAT ของ JV เมื่อบิลผสม ◂ */ vatSatang?: number },
 ): Promise<{ docId?: string; reason?: string }> {
   const src = lines && lines.length > 0 ? lines : [{ name: "ขายหน้าร้าน POS (วางบิล)", qty: 1, unitPriceSatang: input.grossSatang, discountSatang: 0, itemId: null, accountProductId: null }];
   const map = await resolveProductIdsForExternalSale(ctx.systemId, {
     itemIds: src.map((l) => l.itemId ?? "").filter(Boolean),
     productIds: src.map((l) => l.accountProductId ?? "").filter(Boolean),
   });
-  const docLines: ExternalSaleDocLine[] = src.map((l) => ({
-    description: l.name,
-    qty: l.qty,
-    unitPrice: l.unitPriceSatang,
-    discount: l.discountSatang ?? 0,
-    vatRateBp: l.vatRateBp ?? null,
-    productId: (l.accountProductId ? map.byProductId.get(l.accountProductId) : undefined) ?? (l.itemId ? map.byItemId.get(l.itemId) : undefined) ?? null,
-  }));
+  // ACC T1.8b ▸ บิลผสม: อัตราต่อบรรทัดตามชนิด (มาตรฐาน = อัตราสมุด · 0% = 0 · ยกเว้น = −1) · บรรทัดเก็บแทนคงอยู่ในใบ (ลูกหนี้ = ยอดบิลเต็ม)
+  //   แต่ผูกบัญชีเก็บแทน + อัตรา −1 + ป้าย ⇒ รายงานภาษีขายตัดออก (ไม่ใช่มูลค่าขาย — skill VAT §3) · ไม่มีชนิด = ทางเดิมทุกไบต์ ◂
+  const t18 = src.some((l) => treatmentOf((l as { vatTreatment?: unknown }).vatTreatment) !== "STANDARD");
+  const onBehalfAcct = t18 && src.some((l) => treatmentOf((l as { vatTreatment?: unknown }).vatTreatment) === "ON_BEHALF") ? await resolveMapping(ctx, "COLLECTED_ON_BEHALF") : null;
+  const docLines: ExternalSaleDocLine[] = src.map((l) => {
+    const tr = treatmentOf((l as { vatTreatment?: unknown }).vatTreatment);
+    return {
+      description: t18 && tr === "ON_BEHALF" ? `${l.name} (เก็บแทน — ไม่ใช่มูลค่าขาย)` : l.name,
+      qty: l.qty,
+      unitPrice: l.unitPriceSatang,
+      discount: l.discountSatang ?? 0,
+      vatRateBp: l.vatRateBp ?? (t18 ? (tr === "ON_BEHALF" ? -1 : docRateOfTreatment(tr)) : null),
+      productId: (l.accountProductId ? map.byProductId.get(l.accountProductId) : undefined) ?? (l.itemId ? map.byItemId.get(l.itemId) : undefined) ?? null,
+      ...(t18 && tr === "ON_BEHALF" && onBehalfAcct ? { accountId: onBehalfAcct } : {}),
+    };
+  });
   const ymd = /^\d{4}-\d{2}-\d{2}$/.test(input.onAccount!.dueDate) ? input.onAccount!.dueDate : new Date(input.occurredAt.getTime() + 7 * 3600_000).toISOString().slice(0, 10);
   const doc = await upsertPosCreditInvoiceDocument({
     tenantId: ctx.tenantId,
@@ -1680,6 +1773,7 @@ async function posCreditInvoiceLayer(
     note: input.receiptNo ? `ขายหน้าร้าน POS (วางบิล ${input.onAccount!.termDays} วัน) · ใบเสร็จ ${input.receiptNo}` : `ขายหน้าร้าน POS (วางบิล ${input.onAccount!.termDays} วัน)`,
     lines: docLines,
     ...(input.buyer ? { buyer: input.buyer } : {}),
+    ...(vat.vatSatang !== undefined ? { vatSatang: vat.vatSatang } : {}), // ACC T1.8b ◂
   });
   if (!doc.ok) throw new Error(`บิล POS ${input.refId} (วางบิล): สร้างใบแจ้งหนี้ไม่สำเร็จ — ${doc.reason} · ลองใหม่อัตโนมัติ`); // ลูกหนี้ต้องมีเอกสาร ⇒ ล้ม = คิวลองใหม่ (upsert idempotent)
   return { docId: doc.docId };
@@ -1842,9 +1936,14 @@ function dormLinesProblem(lines: unknown): string | null {
   return null;
 }
 
-/** บรรทัดหอ → บรรทัดเอกสาร: VAT7 = 700 · EXEMPT / NONE = −1 (ไม่ใช่ 0 = อัตรา 0% ส่งออก · ⚠️ J4) */
-const dormDocLines = (lines: ExternalDocLine[]): LineInput[] =>
-  lines.map((l) => ({ description: l.description.trim(), qty: l.qty, unitPrice: l.unitPriceSatang, vatRateBp: l.taxKind === "VAT7" ? 700 : -1 }));
+/**
+ * บรรทัดหอ → บรรทัดเอกสาร: VAT7 = อัตรามาตรฐานจากตารางค่ากฎหมายของสมุด ณ วันออกเอกสาร (ACC T0.2 · เดิมฝัง 700)
+ *   · EXEMPT / NONE = −1 (ไม่ใช่ 0 = อัตรา 0% ส่งออก · ⚠️ J4)
+ */
+const dormDocLines = async (ctx: { tenantId: string; systemId: string }, lines: ExternalDocLine[], issueDate: Date): Promise<LineInput[]> => {
+  const std = await vatRateBpAt(ctx, issueDate);
+  return lines.map((l) => ({ description: l.description.trim(), qty: l.qty, unitPrice: l.unitPriceSatang, vatRateBp: l.taxKind === "VAT7" ? std : -1 }));
+};
 
 const dormVatOk = (v: unknown): v is DormVat =>
   !!v && typeof v === "object" && typeof (v as DormVat).registered === "boolean" && typeof (v as DormVat).pricesIncludeVat === "boolean";
@@ -1882,7 +1981,7 @@ async function createDormExternalInvoice(input: DormExternalInvoiceInput): Promi
     const ctx = { tenantId: input.tenantId, systemId };
     const r = await dormUpsertDocument({
       tenantId: input.tenantId, systemId, unitId: input.unitId, docType: "INVOICE", refType: input.refType, refId: input.refId,
-      lines: dormDocLines(input.lines), vatMode: dormVatMode(input.vat), issueDate, dueDate, draft: input.draft === true,
+      lines: await dormDocLines(ctx, input.lines, issueDate), vatMode: dormVatMode(input.vat), issueDate, dueDate, draft: input.draft === true,
       note: input.note ?? null, adjustReason: null, sourceDocId: null, createdById: input.createdById ?? null,
       resolveContactId: async () => (await findOrCreateCustomerContact(ctx, { ...input.customer, partyId: input.partyId ?? null })).id,
     });
@@ -1914,7 +2013,7 @@ async function createDormNote(docType: "CREDIT_NOTE" | "DEBIT_NOTE", input: Dorm
     if (mm) return mm;
     const r = await dormUpsertDocument({
       tenantId: input.tenantId, systemId, unitId: input.unitId, docType, refType: input.refType, refId: input.refId,
-      lines: dormDocLines(input.lines), vatMode: dormVatMode(input.vat), issueDate, dueDate: null, draft: false,
+      lines: await dormDocLines({ tenantId: input.tenantId, systemId }, input.lines, issueDate), vatMode: dormVatMode(input.vat), issueDate, dueDate: null, draft: false,
       note: typeof input.note === "string" && input.note.trim() ? input.note.trim().slice(0, 500) : null, // SVC D.3 ▸ ◂
       adjustReason: input.reason.trim(), sourceDocId: src.id, createdById: input.createdById ?? null,
       resolveContactId: async () => src.contactId,
@@ -2469,7 +2568,7 @@ type ChainEntry = { id: string; status: string; reversalOfId: string | null; dep
 async function roomChargeChain(ctx: GlCtx, saleId: string): Promise<ChainEntry[]> {
   const rows = await crmTenantDb({ tenantId: ctx.tenantId, systemId: ctx.systemId }).accountJournalEntry.findMany({
     where: { refType: "PosSale", refId: saleId },
-    select: { id: true, status: true, reversalOfId: true },
+    select: { id: true, status: true, reversalOfId: true, idempotencyKey: true },
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
   });
   const byId = new Map(rows.map((r) => [r.id, r]));
@@ -2478,7 +2577,11 @@ async function roomChargeChain(ctx: GlCtx, saleId: string): Promise<ChainEntry[]
     if (!r || !r.reversalOfId || seen > 50) return r?.reversalOfId ? 1 : 0;
     return depthOf(r.reversalOfId, seen + 1) + 1;
   };
-  return rows.map((r) => ({ id: r.id, status: String(r.status), reversalOfId: r.reversalOfId, depth: depthOf(r.id) }));
+  // audit 1214 REL §5 (SVC h.5 GL-6) ▸ JV โอนแบบใหม่ (#RCXFER#) และตัวกลับรายการของมันไม่ใช่ห่วงโซ่แบบเก่า — เดิมตัวกลับของ JV โอน (ความลึก 1 · POSTED)
+  //   ถูกนับเป็น "กลับแบบเก่ามีผล" ⇒ คืนสภาพซ้ำ = กลับตัวกลับ (โอนลูกหนี้ซ้ำ) และเช็กเอาต์ใหม่หลังคืนสภาพ = ไม่โอน (2160 ค้าง) · ตัดทั้งสายออกจากห่วงโซ่
+  const rootOf = (id: string, seen = 0): string => { const r = byId.get(id); return r?.reversalOfId && byId.has(r.reversalOfId) && seen < 50 ? rootOf(r.reversalOfId, seen + 1) : id; };
+  const isXfer = (id: string) => String(byId.get(rootOf(id))?.idempotencyKey ?? "").startsWith(`PosSale#${saleId}#RCXFER#`);
+  return rows.filter((r) => !isXfer(r.id)).map((r) => ({ id: r.id, status: String(r.status), reversalOfId: r.reversalOfId, depth: depthOf(r.id) }));
 }
 const RC_ADJ = "#RCADJ#";
 /** บิลผสม: JV ปรับเฉพาะส่วนลงห้อง (สถานะ = มี JV ปรับที่ยัง POSTED หรือไม่) */
@@ -2513,7 +2616,7 @@ async function shiftPartialRoomCharge(ctx: GlCtx, input: RoomChargePostingInput,
   const rest = rc - parts.reduce((t, x) => t + x.amt, 0);
   const big = parts.reduce((m, x, i) => (x.amt > parts[m]!.amt ? i : m), 0);
   parts[big]!.amt += rest;
-  const out = await gl.postManualJV(ctx, {
+  await gl.postManualJV(ctx, {
     date: new Date(),
     memo: `ปรับส่วนลงห้องของบิลร้าน: ${memo}`,
     book: orig.book,
@@ -2521,10 +2624,60 @@ async function shiftPartialRoomCharge(ctx: GlCtx, input: RoomChargePostingInput,
       { accountId: ar.accountId, debit: 0, credit: rc, ...(ar.contactId ? { contactId: ar.contactId } : {}) },
       ...parts.filter((x) => x.amt > 0).map((x) => ({ accountId: x.accountId, debit: x.amt, credit: 0, ...(x.contactId ? { contactId: x.contactId } : {}) })),
     ],
+    // ผูก JV ปรับกับบิลร้าน (refType PosSale · คีย์ #RCADJ#<n>) ⇒ งบของบิลรวมทุกขา · ตัวกลับ/คืนสภาพหาได้จากบิล
+    //   T5-A: ผูกตั้งแต่ตอนสร้าง — เดิมแก้ refType/refId/idempotencyKey หลังลงบัญชี = ด่านฐานข้อมูลโหมดเข้มปฏิเสธ (คีย์เดิมไม่เคยว่าง)
+    ref: { refType: "PosSale", refId: input.saleId, event: `${RC_ADJ.slice(1)}${adjs.length + 1}` },
   });
-  // ผูก JV ปรับกับบิลร้าน (refType PosSale · คีย์ #RCADJ#<n>) ⇒ งบของบิลรวมทุกขา · ตัวกลับ/คืนสภาพหาได้จากบิล
-  await db.accountJournalEntry.updateMany({ where: { id: out.entryId }, data: { refType: "PosSale", refId: input.saleId, idempotencyKey: `${keyBase}${adjs.length + 1}` } });
   return { posted: true, changed: 1 };
+}
+// audit 1214 B2 (R4 S4-M5) ▸ แบบใหม่: บิลร้านที่ลงห้อง **คงใบกำกับอย่างย่อ + รายได้ + ภาษีขายไว้ที่บิลร้าน** (จุดความรับผิดเกิดเมื่อแขกรับสินค้า/ใช้บริการ
+//   ที่ร้าน — CVI §4 ม.78/1(1)(ข) · §13 ม.78(1) · ม.86 "ออกใบกำกับในทันทีที่ความรับผิดเกิด") · บิลเช็กเอาต์ส่งบรรทัด POS_CHARGE เป็น ON_BEHALF
+//   (ไม่อยู่ในใบกำกับ/ฐานภาษีของบิลโรงแรม · Cr COLLECTED_ON_BEHALF) ⇒ ที่นี่ = JV โอน Dr COLLECTED_ON_BEHALF / Cr ลูกหนี้ของบิลร้าน (ยอดลงห้อง)
+//   ไม่ใช่การกลับรายได้/ภาษีขายด้วย JV อีกต่อไป (ลดภาษีขายต้องมีใบลดหนี้ — CVI §16 · และเหตุ "ออกบิลซ้ำที่อื่น" ไม่อยู่ในประกาศ ฉ.82 — §7)
+//   ข้อมูลเดิม: บิลที่ถูกกลับแบบเก่าแล้ว (มีตัวกลับรายการ/ JV #RCADJ# ที่ยังมีผล) = ใช้ทางเดิมต่อทั้งการกลับซ้ำ (ไม่ทำอะไร) และการคืนสภาพ · (REL §5: ไม่ใส่เครื่องหมายปิดบล็อกในบล็อก SVC H.5 — ข้อสอบเลนอ่านบล็อกถึงเครื่องหมายปิดตัวแรก)
+const RC_XFER = "#RCXFER#";
+async function shiftRoomChargeTransfer(ctx: GlCtx, input: RoomChargePostingInput, want: "REVERSED" | "RESTORED", memo: string): Promise<{ posted: boolean; changed: number }> {
+  const db = crmTenantDb({ tenantId: ctx.tenantId, systemId: ctx.systemId });
+  const keyBase = `PosSale#${input.saleId}${RC_XFER}`;
+  const xs = await db.accountJournalEntry.findMany({ where: { refType: "PosSale", refId: input.saleId, idempotencyKey: { startsWith: keyBase } }, select: { id: true, status: true } });
+  const live = xs.filter((a) => String(a.status) === "POSTED");
+  const gl = await import("./gl");
+  if (want === "RESTORED") {
+    let changed = 0;
+    for (const a of live) {
+      const r = await gl.reverseEntry(ctx, a.id, memo);
+      if (!("skipped" in r)) changed++;
+    }
+    return { posted: true, changed };
+  }
+  if (live.length) return { posted: true, changed: 0 };
+  const orig = await db.accountJournalEntry.findFirst({
+    where: { refType: "PosSale", refId: input.saleId, status: "POSTED", reversalOfId: null, idempotencyKey: `PosSale#${input.saleId}#PAID` },
+    include: { lines: { include: { account: { select: { code: true } } } } },
+  });
+  if (!orig) return { posted: false, changed: 0 };
+  const arAll = orig.lines.filter((l) => l.debit > 0 && l.account.code === "1100");
+  const rc = input.roomChargeSatang ?? arAll.reduce((t, l) => t + l.debit, 0);
+  const ar = arAll.find((l) => l.debit >= rc);
+  if (!ar || !(rc > 0)) throw new Error("ไม่พบขาลูกหนี้ของบิลร้านที่ลงห้อง — โอนยอดลงห้องไปบิลเช็กเอาต์ไม่ได้");
+  await gl.postManualJV(ctx, {
+    date: new Date(),
+    memo: `โอนลูกหนี้บิลร้านที่ลงห้องไปบิลเช็กเอาต์ (ใบกำกับของบิลร้านคงเดิม): ${memo}`.slice(0, 250),
+    book: orig.book,
+    lines: [
+      { accountId: await resolveMapping(ctx, "COLLECTED_ON_BEHALF"), debit: rc, credit: 0 },
+      { accountId: ar.accountId, debit: 0, credit: rc, ...(ar.contactId ? { contactId: ar.contactId } : {}) },
+    ],
+    ref: { refType: "PosSale", refId: input.saleId, event: `${RC_XFER.slice(1)}${xs.length + 1}` },
+  });
+  return { posted: true, changed: 1 };
+}
+/** audit 1214 RV3 (S1) ▸ บิลเช็กเอาต์ (settleSaleId) ลงสมุดเล่มนี้ไหม (ไม่ส่ง settleSaleId = ถือว่าเล่มเดียว — ผู้เรียกเดิม) */
+async function settleInSameBook(ctx: GlCtx, settleSaleId: string | undefined | null): Promise<boolean> {
+  if (!settleSaleId) return true;
+  const s = (await crmTenantDb({ tenantId: ctx.tenantId }).$queryRaw<{ systemId: string }[]>`SELECT "systemId" FROM "PosSale" WHERE "tenantId" = ${ctx.tenantId} AND "id" = ${settleSaleId}`)[0];
+  if (!s) return false;
+  return (await posAccountSystemId(ctx.tenantId, s.systemId)) === ctx.systemId;
 }
 async function shiftRoomChargePosting(input: RoomChargePostingInput, want: "REVERSED" | "RESTORED"): Promise<{ posted: boolean; changed: number }> {
   const link = await findAccountLinkForPos(input.tenantId, input.posSystemId);
@@ -2533,6 +2686,19 @@ async function shiftRoomChargePosting(input: RoomChargePostingInput, want: "REVE
   const chain = await roomChargeChain(ctx, input.saleId);
   if (!chain.length) return { posted: false, changed: 0 };
   const memo = `${input.reason}${input.settleSaleId ? ` (บิลเช็กเอาต์ ${input.settleSaleId})` : ""}`.slice(0, 200);
+  // audit 1214 B2 ▸ แบบเก่ามีผลอยู่ (กลับทั้งใบ = ใบความลึกคี่ยังมีผล · หรือ JV ปรับ #RCADJ# ยังมีผล) ⇒ ทางเดิม · ไม่งั้น = แบบโอน
+  const legacyLive = chain.some((e) => e.status === "POSTED" && e.depth % 2 === 1) || (await crmTenantDb({ tenantId: ctx.tenantId, systemId: ctx.systemId }).accountJournalEntry.count({ where: { refType: "PosSale", refId: input.saleId, status: "POSTED", idempotencyKey: { startsWith: `PosSale#${input.saleId}${RC_ADJ}` } } })) > 0;
+  if (want === "REVERSED" && legacyLive) return { posted: true, changed: 0 }; // กลับแบบเก่าไว้แล้ว — ไม่ซ้อนแบบใหม่
+  if (want === "RESTORED" && !legacyLive) return shiftRoomChargeTransfer(ctx, input, want, memo);
+  if (want === "REVERSED") {
+    // บิลเช็กเอาต์ที่ออกก่อนการแก้ (บรรทัด POS_CHARGE เป็น STANDARD = รายได้+ภาษีขายซ้ำที่บิลโรงแรม) ⇒ ยังต้องกลับแบบเก่า (กันรายได้ซ้ำ)
+    const settleOnBehalf = input.settleSaleId
+      ? Number((await crmTenantDb({ tenantId: ctx.tenantId }).$queryRaw<{ n: bigint }[]>`SELECT count(*)::bigint AS n FROM "PosSaleLine" WHERE "tenantId" = ${ctx.tenantId} AND "saleId" = ${input.settleSaleId} AND "vatTreatment" = 'ON_BEHALF'`)[0]?.n ?? 0) > 0
+      : true;
+    // audit 1214 RV3 (S1) ▸ โอนได้เฉพาะเมื่อบิลเช็กเอาต์ลงสมุดเล่มเดียวกับบิลร้าน (ON_BEHALF เครดิต 2160 อยู่ในเล่มของบิลเช็กเอาต์) —
+    //   ต่างเล่ม = ทางเดิม (กลับรายการบิลร้านในเล่มร้าน · บิลเช็กเอาต์ส่งบรรทัดนี้เป็น STANDARD — hotel/checkout roomChargesInBookOf)
+    if (settleOnBehalf && (await settleInSameBook(ctx, input.settleSaleId))) return shiftRoomChargeTransfer(ctx, input, want, memo);
+  }
   if (input.roomChargeSatang !== undefined && input.grossSatang !== undefined && input.roomChargeSatang < input.grossSatang) return shiftPartialRoomCharge(ctx, input, want, memo);
   // ใบที่ยังมีผล (POSTED) — ความลึกคู่ = ผลแบบต้นฉบับ · คี่ = ผลแบบกลับรายการ
   const live = chain.filter((e) => e.status === "POSTED");
@@ -2554,3 +2720,7 @@ export async function restoreRoomChargePosting(input: RoomChargePostingInput): P
   return shiftRoomChargePosting(input, "RESTORED");
 }
 // ◂ SVC H.5
+// audit 1214 B2 (R4 S4-M7) ▸ ภ.ง.ด.1 สองส่วน — จอแบบยื่นของ HR อ่านส่วน 40(1) ที่จ่ายผ่านเอกสารของสมุดที่เชื่อม (import แบบ lazy: wht ลาก service) ◂
+export async function pnd1DocumentPartForHr(tenantId: string, hrSystemId: string, period: string) {
+  return (await import("./wht")).pnd1DocumentPartForHr(tenantId, hrSystemId, period);
+}

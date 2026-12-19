@@ -3,7 +3,7 @@ import { balanceSheet, type BSRow } from "@/lib/modules/account/reports";
 import { ledgerDrillHref, shiftPeriod } from "@/lib/modules/account/report-drill";
 import { fiscalYearEndMonth, fiscalYearOf } from "@/lib/modules/account/policy";
 import { MoneyText } from "@/components/ui/MoneyText";
-import { loadReportWithPolicy, currentPeriodKey, ReportHeader, TableWrap, WarnBanner } from "../_shared";
+import { loadReportWithPolicy, currentPeriodKey, ReportHeader, TableWrap, WarnBanner, STATEMENT_CSV_PREAMBLE } from "../_shared";
 import ReportToolbar from "../ReportToolbar";
 
 export default async function BalanceSheetPage({
@@ -18,9 +18,9 @@ export default async function BalanceSheetPage({
   const { tenantId, systemId, policy } = await loadReportWithPolicy(id);
   const base = `/app/sys/${id}/account`;
   const asOf = sp.asOf || sp.to || currentPeriodKey();
-  const compare = sp.cmp === "1";
-  // "งวดก่อน" ของงบฐานะ = ณ สิ้นเดือนก่อนหน้า (งบ ณ วันที่ ⇒ เทียบจุดเวลา ไม่ใช่เทียบช่วง)
-  const prevAsOf = shiftPeriod(asOf, -1);
+  // ACC T5.8 (D9 · NPAEs 4.3) ▸ ตัวเลขเปรียบเทียบเป็นค่าเริ่ม (ปิด = cmp=0) · งวดก่อน = ณ สิ้นเดือนเดียวกันของปีก่อน (cmp=m = สิ้นเดือนก่อนหน้าแบบเดิม) ◂
+  const compare = sp.cmp !== "0";
+  const prevAsOf = shiftPeriod(asOf, sp.cmp === "m" ? -1 : -12);
   // 🔴 WO 8.2 (§9.3): เส้นแบ่ง "กำไรสะสม | กำไรงวดปัจจุบัน" ต้องอยู่ที่ต้น**ปีบัญชี** ไม่ใช่ 1 ม.ค. เสมอ
   //    ของเดิมไม่เคยส่ง opts ⇒ กิจการ เม.ย.–มี.ค. เห็นกำไรสะสมผิดทุกใบ (บั๊กที่ WO นี้ต้องปิด)
   const bsOpts = { fiscalYearEndMonth: fiscalYearEndMonth(policy.fiscalYearStartMonth) };
@@ -52,6 +52,7 @@ export default async function BalanceSheetPage({
       </tr>
     ));
   const csv = {
+    preamble: STATEMENT_CSV_PREAMBLE, // ACC T4.6 ▸ ป้ายร่างบรรทัดแรกของไฟล์ ◂
     headers: ["หมวด", "รหัส", "ชื่อบัญชี", "จำนวน (บาท)"],
     rows: [
       ...bs.assets.rows.map((r) => ["สินทรัพย์", r.code, r.name, r.amount / 100] as (string | number)[]),
@@ -65,7 +66,7 @@ export default async function BalanceSheetPage({
   return (
     <div className="flex max-w-3xl flex-col gap-4">
       <div className="flex items-start justify-between gap-3">
-        <ReportHeader
+        <ReportHeader draft
           base={base}
           title="งบแสดงฐานะการเงิน"
           subtitle={`ณ สิ้นเดือน ${asOf} · ${fy.label}${compare ? ` · เทียบ ณ สิ้นเดือน ${prevAsOf}` : ""}`}

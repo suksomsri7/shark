@@ -1,5 +1,6 @@
 "use client";
 
+import ConfirmDialog from "@/components/ui/ConfirmDialog";
 import { useState, useTransition } from "react";
 import Link from "next/link";
 import { AccountIcon } from "./AccountIcon";
@@ -9,7 +10,6 @@ import type { ConnectionCard } from "@/lib/modules/account/connections";
 import {
   API_SCOPE_BUNDLES,
   ACCOUNT_SCOPE_KEYS,
-  DEFAULT_BUNDLE_ID,
   expandBundles,
   bundleLabelForScopes,
   type ApiScopeBundleId,
@@ -37,6 +37,10 @@ export type ApiKeyRow = {
   expiresLabel: string;
   /** "ยังไม่เคยใช้" หรือวันที่ไทยที่ format แล้ว */
   lastUsedLabel: string;
+  /** audit 1214 รอบ 2 (C6) ▸ คีย์กว้างกว่าสิทธิ์ปัจจุบันของผู้ออก (ใช้ไม่ได้ทุกคำขอ) — เหตุผลไทย · ไม่มี = ใช้ได้ ◂ */
+  widerThanCreator?: string | null;
+  /** audit 1214 RV2 (SF5) ▸ คีย์รุ่นเดิมไม่รู้ผู้ออก — ควรออกคีย์ใหม่ (ยังใช้อย่างอื่นได้) */
+  reissue?: string | null;
 };
 export type WebhookRow = { id: string; url: string; active: boolean; events: string[]; secret: string };
 export type DeliveryRow = { id: string; url: string; event: string; status: string; at: string };
@@ -67,6 +71,8 @@ export type ConnectionsPanelProps = {
   nav: React.ReactNode;
   mobileNav: React.ReactNode;
   showMobileNavOnly: boolean;
+  /** ACC T6.12 ▸ การ์ด "ผู้ช่วย AI ภายนอก (MCP)" ใต้หัวข้อแอปภายนอก/API — หน้าเซิร์ฟเวอร์สร้างมาให้ ◂ */
+  mcpCard?: React.ReactNode;
 };
 
 const helpCls = "text-xs text-[color:var(--color-muted)]";
@@ -80,7 +86,12 @@ export function ConnectionsPanel(p: ConnectionsPanelProps) {
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const shared = { dirty, setDirty, pending, start, msg, setMsg };
   const body =
-    p.sub === "api" ? <ApiSection {...p} /> : p.sub === "etax" ? <EtaxSection /> : <SharkSection {...p} {...shared} />;
+    p.sub === "api" ? (
+      <>
+        <ApiSection {...p} />
+        {p.mcpCard}
+      </>
+    ) : p.sub === "etax" ? <EtaxSection /> : <SharkSection {...p} {...shared} />;
   const hasDirty = Object.keys(dirty).length > 0;
   const saveAll = () =>
     start(async () => {
@@ -144,6 +155,13 @@ export function ConnectionsPanel(p: ConnectionsPanelProps) {
           >
             ← หัวข้อตั้งค่า
           </Link>
+          {/* ACC T6.8 T6.9 (เลน 2) ▸ ภาพรวมการเชื่อม (อ่านอย่างเดียว) · ตลาดออนไลน์ (นำเข้าไฟล์) — ลิงก์ ไม่ใช่สวิตช์ ◂ */}
+          {p.sub === "shark" && (
+            <div className="mb-3 flex flex-wrap gap-3 text-sm" data-testid="conn-t6b-links">
+              <Link className="underline" href={`${p.base}/settings/connections/overview`} data-testid="conn-overview-link">ภาพรวมการเชื่อม: ลงบัญชีล่าสุด · รายการค้าง</Link>
+              <Link className="underline" href={`${p.base}/finance/marketplace`} data-testid="conn-marketplace-link">ตลาดออนไลน์ (Shopee / Lazada / TikTok Shop) — นำเข้าไฟล์รายงาน</Link>
+            </div>
+          )}
           {body}
         </div>
       </div>
@@ -260,7 +278,9 @@ function SharkSection(p: ConnectionsPanelProps & SharedState) {
             {c.status === "linked" && (
               <>
                 <div className="flex flex-col">
-                  {c.toggles.map((t) => {
+                  {/* ACCOUNT-FIX A6 — โชว์เฉพาะตัวเลือกที่มีผลจริง: "รับบิลจากแชทเข้ากล่องขาเข้า" · สร้างผู้ติดต่อ/ซิงก์ราคา/ลงบัญชีอัตโนมัติ
+                      ยังไม่มีตัวอ่านในสะพานเชื่อมระบบ (การลงบัญชีขึ้นกับ "เชื่อม/ตัดการเชื่อม" อย่างเดียว) ⇒ ไม่แสดงให้กดแล้วไม่มีผล */}
+                  {c.toggles.filter((t) => t.key === "inboxFromChat").map((t) => {
                     const on = optionOf(c.key, t.key, t.on);
                     return (
                       <label
@@ -419,15 +439,20 @@ const BUNDLE_HELP_TH: Record<ApiScopeBundleId, string> = {
  */
 const ACCOUNT_BUNDLES = API_SCOPE_BUNDLES.filter((b) => b.scopes.some((s) => s.startsWith("account.")));
 
+const ACCOUNT_KEY_DEFAULT_BUNDLE: ApiScopeBundleId = "read-only";
+
 function ApiSection(p: ConnectionsPanelProps) {
   const [pending, start] = useTransition();
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [rawKey, setRawKey] = useState<string | null>(null);
-  const [bundleId, setBundleId] = useState<ApiScopeBundleId>(DEFAULT_BUNDLE_ID);
+  // audit 1214 H-18 — ชุดสิทธิ์ที่เลือกไว้ก่อน = อ่านอย่างเดียว (สิทธิ์น้อยที่สุด) · เดิม "ออกเอกสารและเก็บเงิน" (เขียนได้)
+  //   ค่ากลางของแพลตฟอร์ม `DEFAULT_BUNDLE_ID` ไม่แตะ (โมดูลอื่นใช้ร่วม) — ตั้งเฉพาะฟอร์มบัญชี
+  const [bundleId, setBundleId] = useState<ApiScopeBundleId>(ACCOUNT_KEY_DEFAULT_BUNDLE);
   const [checkedScopes, setCheckedScopes] = useState<Set<string>>(
-    () => new Set(expandBundles([DEFAULT_BUNDLE_ID])),
+    () => new Set(expandBundles([ACCOUNT_KEY_DEFAULT_BUNDLE])),
   );
   const [scopesOpen, setScopesOpen] = useState(false);
+  const [hookTestMsg, setHookTestMsg] = useState<Record<string, { ok: boolean; text: string }>>({});
 
   const run = (fn: () => Promise<{ ok: boolean; reason?: string }>) =>
     start(async () => {
@@ -482,6 +507,16 @@ function ApiSection(p: ConnectionsPanelProps) {
                 <div className="truncate font-medium">{k.name}</div>
                 <div className={`truncate font-mono text-xs ${helpCls}`}>ตัวขึ้นต้น {k.prefix}…</div>
               </div>
+              {k.widerThanCreator && !k.revoked && (
+                <div role="alert" className="w-full rounded-md border border-[color:var(--color-danger)] px-2 py-1 text-xs text-[color:var(--color-danger)] sm:order-last" data-testid={`api-key-row-wider-${k.id}`}>
+                  ใช้ไม่ได้ — {k.widerThanCreator}
+                </div>
+              )}
+              {k.reissue && !k.revoked && !k.widerThanCreator && (
+                <div role="status" className="w-full rounded-md border px-2 py-1 text-xs sm:order-last" data-testid={`api-key-row-reissue-${k.id}`}>
+                  ควรออกคีย์ใหม่ — {k.reissue}
+                </div>
+              )}
               <div className="sm:w-44 sm:shrink-0">
                 <div className={`sm:hidden ${helpCls}`}>ขอบเขต</div>
                 <div data-testid={`api-key-row-bundle-${k.id}`}>{bundleLabelForScopes(k.scopes)}</div>
@@ -503,40 +538,40 @@ function ApiSection(p: ConnectionsPanelProps) {
                   <span className={helpCls}>เพิกถอนแล้ว</span>
                 ) : (
                   <>
-                    <button
-                      type="button"
-                      disabled={pending}
-                      className="btn btn-ghost btn-sm"
-                      data-testid={`api-key-rotate-${k.id}`}
-                      onClick={() =>
-                        run(async () => {
-                          const fd = new FormData();
-                          fd.set("systemId", p.systemId);
-                          fd.set("id", k.id);
-                          const res = await p.rotateKey(fd);
-                          if (res.ok) setRawKey(res.rawKey);
-                          return res;
-                        })
-                      }
-                    >
-                      หมุน
-                    </button>
-                    <button
-                      type="button"
-                      disabled={pending}
-                      className="btn btn-ghost btn-sm"
-                      data-testid={`api-key-revoke-${k.id}`}
-                      onClick={() =>
-                        run(() => {
-                          const fd = new FormData();
-                          fd.set("systemId", p.systemId);
-                          fd.set("id", k.id);
-                          return p.revokeKey(fd);
-                        })
-                      }
-                    >
-                      เพิกถอน
-                    </button>
+                    {/* audit 1214 H-18 — หมุน/เพิกถอนคีย์ทำให้ระบบที่ใช้คีย์เดิมหยุดทำงานทันที ⇒ ถามยืนยันก่อน (เดิมกดแล้วทำเลย) */}
+                    <ConfirmDialog
+                      triggerLabel="หมุน"
+                      triggerClassName="btn btn-ghost btn-sm"
+                      testId={`api-key-rotate-${k.id}`}
+                      title={`หมุนคีย์ ${k.prefix}…?`}
+                      detail="ระบบจะออกรหัสคีย์ใหม่ให้ครั้งเดียว และคีย์เดิมใช้ไม่ได้ทันที — ระบบภายนอกที่ใช้คีย์เดิมจะเรียกไม่ผ่านจนกว่าจะเปลี่ยนเป็นคีย์ใหม่"
+                      confirmLabel="ยืนยันหมุนคีย์"
+                      danger
+                      action={async () => {
+                        const fd = new FormData();
+                        fd.set("systemId", p.systemId);
+                        fd.set("id", k.id);
+                        const res = await p.rotateKey(fd);
+                        if (res.ok) setRawKey(res.rawKey);
+                        setMsg(res.ok ? { ok: true, text: "หมุนคีย์แล้ว" } : { ok: false, text: res.reason ?? "ทำรายการไม่สำเร็จ" });
+                      }}
+                    />
+                    <ConfirmDialog
+                      triggerLabel="เพิกถอน"
+                      triggerClassName="btn btn-ghost btn-sm text-[color:var(--color-danger)]"
+                      testId={`api-key-revoke-${k.id}`}
+                      title={`เพิกถอนคีย์ ${k.prefix}…?`}
+                      detail="คีย์นี้จะใช้ไม่ได้อีกเลย (ย้อนกลับไม่ได้) — ระบบภายนอกที่ใช้คีย์นี้จะเรียกไม่ผ่านทันที"
+                      confirmLabel="ยืนยันเพิกถอน"
+                      danger
+                      action={async () => {
+                        const fd = new FormData();
+                        fd.set("systemId", p.systemId);
+                        fd.set("id", k.id);
+                        const res = await p.revokeKey(fd);
+                        setMsg(res.ok ? { ok: true, text: "เพิกถอนคีย์แล้ว" } : { ok: false, text: res.reason ?? "ทำรายการไม่สำเร็จ" });
+                      }}
+                    />
                   </>
                 )}
               </div>
@@ -669,6 +704,15 @@ function ApiSection(p: ConnectionsPanelProps) {
                 <td className="py-2.5 pr-3">
                   <div className="break-all font-medium">{w.url}</div>
                   <div className={helpCls}>{w.active ? "เปิดอยู่" : "ปิดอยู่"}</div>
+                  {hookTestMsg[w.id] && (
+                    <div
+                      className={`mt-1 text-xs ${hookTestMsg[w.id].ok ? "text-[color:var(--color-ink)]" : "text-[color:var(--color-danger)]"}`}
+                      role="status"
+                      data-testid={`webhook-test-msg-${w.id}`}
+                    >
+                      {hookTestMsg[w.id].text}
+                    </div>
+                  )}
                 </td>
                 <td className="py-2.5 pr-3">{w.events.length === 0 ? "ทุกเหตุการณ์" : w.events.join(" · ")}</td>
                 <td className="py-2.5">
@@ -695,14 +739,26 @@ function ApiSection(p: ConnectionsPanelProps) {
                       className="btn btn-ghost btn-sm"
                       disabled={pending}
                       data-testid={`webhook-test-${w.id}`}
-                      onClick={() =>
-                        run(() => {
+                      onClick={() => {
+                        // audit 1214 H-11 — ผลการยิงทดสอบแสดงที่แถวนี้เอง (เดิมไม่มีอะไรเปลี่ยนบนจอ · ข้อความรวมอยู่บนสุดของส่วนและเขียนว่า "บันทึกแล้ว")
+                        setHookTestMsg((m) => ({ ...m, [w.id]: { ok: true, text: "กำลังส่งเหตุการณ์ทดสอบ…" } }));
+                        start(async () => {
                           const fd = new FormData();
                           fd.set("systemId", p.systemId);
                           fd.set("type", w.events[0] ?? "account.document.approved");
-                          return p.testHook(fd);
-                        })
-                      }
+                          try {
+                            const res = await p.testHook(fd);
+                            setHookTestMsg((m) => ({
+                              ...m,
+                              [w.id]: res.ok
+                                ? { ok: true, text: `ส่งเหตุการณ์ทดสอบ (${w.events[0] ?? "เอกสารอนุมัติแล้ว"}) เข้าคิวแล้ว — ระบบส่งไปยังปลายทางที่สมัครรับเหตุการณ์นี้ และลองซ้ำเองถ้าปลายทางไม่ตอบ` }
+                                : { ok: false, text: res.reason },
+                            }));
+                          } catch {
+                            setHookTestMsg((m) => ({ ...m, [w.id]: { ok: false, text: "ยิงทดสอบไม่สำเร็จ — ลองใหม่อีกครั้ง" } }));
+                          }
+                        });
+                      }}
                     >
                       ยิงทดสอบ
                     </button>

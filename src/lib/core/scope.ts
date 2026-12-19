@@ -266,6 +266,7 @@ const MODULE_SCOPES: Record<string, ScopeDescriptor> = {
   SupportMessage: tenant,
   SupportStageEvent: tenant, // help-cases: ประวัติขั้นของเคส
   PlatformAuditLog: { axis: "platform", why: "audit การกระทำฝั่งแพลตฟอร์ม — tenantDb ห้ามแตะ" },
+  TenantDeletionLog: { axis: "platform", why: "ACC T4.5: log การลบร้าน ต้องอยู่ต่อหลังร้านถูกลบ (ไม่อยู่ในชุดที่ purge กวาด) — เขียนผ่าน platform/pdpa.ts" },
   // การเงิน (WO-0023) + storage (WO-0024)
   PaymentProfile: tenant,
   PlatformInvoice: tenant, // ร้านอ่านของตัวเอง · backoffice เขียนผ่าน src/lib/platform (prisma ตรง)
@@ -519,6 +520,8 @@ const MODULE_SCOPES: Record<string, ScopeDescriptor> = {
   // WO 4.3 (บัญชี V2 §8.2) — สูตรรายการจัดชุด + ยอดยกมาของสินค้า (ผูก tenantId+systemId ทั้งคู่)
   AccountProductBundleItem: sys(),
   AccountProductOpeningLot: sys(),
+  AccountDeferral: sys(), // ACC T5.10 — รายได้รับล่วงหน้าทยอยรับรู้
+  AccountAuditDismissal: sys(), // ACC T7.3 — ข้อค้นพบของชุดตรวจสมุดที่คนปิดพร้อมเหตุผล
   AccountCategory: sys(),
   AccountFinance: sys(),
   // WO 5.1 (บัญชี V2 §10.1) — ยอดยกมาหลายรายการ + โอนระหว่างช่องทาง ของ AccountFinance (ผูก tenantId+systemId ทั้งคู่)
@@ -531,6 +534,26 @@ const MODULE_SCOPES: Record<string, ScopeDescriptor> = {
   // WO 5.4 (บัญชี V2 §10.5) — บันทึกการนำส่ง ภ.ง.ด.3/53 ต่องวด
   AccountWhtFiling: sys(),
   AccountVatFiling: sys(), // V2 (WO 6.2 §11.4): ทำเครื่องหมายยื่น ภ.พ.30 ต่องวด — ใช้ในเช็กลิสต์ปิดงวด
+  AccountDocumentPrint: sys(), // ACC T2.7: ประวัติการพิมพ์ (ต้นฉบับ/สำเนา/ใบแทน)
+  AccountDocApproval: sys(), // ACC T6.7: สายอนุมัติหลายขั้นของเอกสาร (append-only)
+  // ACC T6.1 T6.3 T6.4 T6.9 (เลน 2 · T6b) ▸ ทุกตารางผูกระบบบัญชี (tenantId + systemId) ◂
+  AccountDocSend: sys(),
+  AccountBankContactAlias: sys(),
+  AccountBankImportMapping: sys(),
+  AccountReviewItem: sys(),
+  AccountPeriodSignoff: sys(),
+  AccountAccountantInvite: sys(),
+  AccountMarketplaceMapping: sys(),
+  AccountMarketplaceImport: sys(),
+  AccountMarketplaceRow: sys(),
+  AccountPaymentFile: sys(), // ACC T6.10 ▸ ไฟล์รายการโอน (รูปแบบที่ร้านตั้งเอง) ◂
+  AccountPaymentFileItem: sys(),
+  AccountEtaxSubmission: sys(), // ACC T5.4: e-Tax by Time Stamp — ความพยายามส่ง
+  AccountEtaxFile: sys(), // ACC T5.4: ไฟล์ที่ส่ง/ไฟล์ประทับเวลา (ไบต์ + sha256)
+  AccountBadDebtRecovery: sys(), // ACC T5c: หนี้สูญได้รับคืน
+  AccountVatAdditionalFiling: sys(), // ACC T1.3: แบบยื่นเพิ่มเติม ภ.พ.30
+  AccountWhtAdditionalFiling: sys(), // ACC T3.4: แบบยื่นเพิ่มเติม ภ.ง.ด.
+  AccountVatCreditCarry: sys(), // ACC T1.3: เครดิตภาษียกมาที่ร้านแก้เอง (ประวัติ)
   // WO 5.5 (บัญชี V2 §0.3 ข้อ 5) — คำขอชำระเงินผ่านลิงก์+QR PromptPay (ผูก tenantId+systemId)
   //   ทางเข้าที่ยังไม่รู้ร้าน (webhook ของผู้ให้บริการ · ลิงก์สาธารณะ · cron หมดอายุ) อ่านผ่าน
   //   ตัวเข้าถึงใน service.ts ที่ตั้งใจไม่ผูก scope — ตัว token/chargeId เองคือ capability
@@ -542,6 +565,7 @@ const MODULE_SCOPES: Record<string, ScopeDescriptor> = {
   AccountPeriod: sys(),
   AccountFixedAsset: sys(),
   AccountDepreciation: sys(),
+  AccountFixedAssetAdjustment: sys(), // audit 1214 FIN (B2 5c) ▸ ใบลดหนี้ที่รับปรับทะเบียนสินทรัพย์ ◂
   AccountAttachment: sys(),
   AccountSystemLink: sys(),
   // Account — เอกสารประจำ (V2 · WO 1.9)

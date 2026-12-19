@@ -4,7 +4,7 @@ import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import type { AccountChequeDirection } from "@prisma/client";
 import { loadAccountSystem } from "@/lib/modules/account/guard";
-import { assertAccountCan, writeAudit } from "@/lib/modules/account/access";
+import { assertAccountCan, assertAccountCanDocId, writeAudit } from "@/lib/modules/account/access";
 import {
   createCheque,
   depositCheque,
@@ -25,6 +25,10 @@ export async function createChequeAction(fd: FormData) {
   const systemId = str(fd, "systemId");
   const { auth, tenantId, userId } = await loadAccountSystem(systemId);
   assertAccountCan(auth, "account.cheque.manage");
+  // รวม m2 ▸ ผูกเอกสาร = ต้องดูฝั่งของเอกสารนั้นได้ (ฝั่งรายจ่าย = account.expense.view) — เหมือนตัวเลือกในฟอร์ม ◂
+  if (str(fd, "documentId")) await assertAccountCanDocId(auth, "account.doc.view", { tenantId, systemId }, str(fd, "documentId"));
+  // audit 1214 S2-A (R2 กลาง 10) ▸ เช็คที่ผูกเอกสาร = บันทึกรับ/จ่ายเงินของเอกสารนั้น ⇒ ต้องมีสิทธิ์บันทึกรับ/จ่ายด้วย ◂
+  if (str(fd, "documentId")) assertAccountCan(auth, "account.payment.record");
   const direction = (str(fd, "direction") as AccountChequeDirection) || "IN";
   const res = await createCheque({
     tenantId,
@@ -61,7 +65,8 @@ async function transition(
   const id = str(fd, "id");
   const dir = str(fd, "dir") || "IN";
   const { auth, tenantId, userId } = await loadAccountSystem(systemId);
-  assertAccountCan(auth, "account.cheque.manage");
+  // audit 1214 S2-A (R2 กลาง 10) ▸ ฝาก/ผ่าน/เด้ง/ยกเลิก ใช้คีย์เฉพาะของขั้นนั้น (ตารางสิทธิ์: ช่องการเงิน "จ่าย/ผ่านรายการ") เท่ากับ REST — เดิม cheque.manage ตัวเดียว ◂
+  assertAccountCan(auth, action);
   const res = await fn(tenantId, systemId, id, str(fd, "reason") || undefined);
   if (!res.ok) redirect(`${base(systemId)}?dir=${dir}&err=${encodeURIComponent(res.reason ?? "")}`);
   await writeAudit({ tenantId, actorId: userId, action, targetType: "AccountCheque", targetId: id });

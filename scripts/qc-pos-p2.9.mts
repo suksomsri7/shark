@@ -80,7 +80,7 @@ const CHECKS: readonly Def[] = [
   D("G10", "X1", "[fix1 H6 มติ 8] หน้าขาย: ส่งซ้ำคีย์ที่บันทึกแล้วด้วยแถว GIFT_CARD ไม่มี PIN → บิลเดิม (duplicated) ตัดบัตรครั้งเดียว · คีย์ใหม่ไม่มี PIN → VALIDATION ไม่มีบิล"),
   // ── A บัญชี (มติ 1) ──
   D("A1", "X4", "[R4 มติ 1] JV ขายของบิล G2: Dr 1000 300 · Dr 2110 325 · Cr 4000 ฐาน + Cr 2200 VAT ของยอดเต็ม 625 (splitIncludedVat) · สมดุล · JV GIFTCARD_USED ของ USE แถวชำระ = 0"),
-  D("A2", "PAR", "[ของเดิม P1.12 Z2] ทางส่วนลดเดิม memberChoices.giftCard → JV GIFTCARD_USED ของ USE นั้น 1 รายการ (Dr 2110 / Cr 4030)"),
+  D("A2", "PAR", "[ของเดิม P1.12 Z2 · ORACLE-EDIT audit 1214 S2-B] ทางส่วนลดเดิม memberChoices.giftCard → BAD_INPUT (บัตรเป็นวิธีชำระ ไม่ใช่ส่วนลด) · ไม่มีบิล · บัตรไม่ถูกแตะ"),
   D("A3", "X4", "[CD1b] บัตรที่ขายตอนปิดสวิตช์ผูกบัญชี (ไม่มี accountingDocId) ใช้ชำระ 200 → JV ขาย Dr 2110 200"),
   D("A4", "X4", "[มติ 1] เอกสารขาย (ABB) ของบิล G2 grandTotal = 625 (ไม่ใช่ 625 − 325)"),
   // ORACLE-ADD ผู้คุม 14 ต.ค. (CD-P29-1 อนุมัติ · เงื่อนไข a b) → 48 ข้อ ◂
@@ -114,7 +114,7 @@ const CHECKS: readonly Def[] = [
   // ── L ของเดิม (PAR) ──
   D("L1", "PAR", "[§7 F15.2] scripts/pos-sale-contract.json เทียบฐาน 57dc226b = เพิ่มอย่างเดียว (ของเดิมทุกคีย์เท่าเดิม · ของใหม่มีแค่ payMethods[].giftCard*) · ทะเบียนผู้เรียกในไฟล์ไม่ลด"),
   D("L2", "PAR", "[§7 HF-TX] ผู้เรียก createSale( ใน src ต่อไฟล์ = ฐาน 57dc226b (มติ 6: ไม่มีจุดใหม่)"),
-  D("L3", "PAR", "[CD2 P1.12 Z2] ทางเดิม memberChoices.giftCard: grand = 30,000 − 10,000 · giftCardTxnId · USE refType PosSale · แถวชำระ CASH อย่างเดียว · memberBenefits มี GIFTCARD 10,000"),
+  D("L3", "PAR", "[CD2 P1.12 Z2 · ORACLE-EDIT audit 1214 S2-B] ทางเดิม memberChoices.giftCard ไม่ออกบิล (createSale BAD_INPUT) — หน้ารุ่นเดิมใช้แถวชำระ GIFT_CARD แทน"),
   // ── O ผู้เรียก createSale อื่นยังไม่รับบัตรของขวัญ (CD-P29-1 (b)) ──
   D("O1", "X5", "[CD-P29-1 (b)] ออเดอร์ CHAT (DIRECT) ACCEPTED → payOrder GIFT_CARD (ไม่มี/มี giftCard) → VALIDATION · ออเดอร์ยังไม่จ่าย (paymentState ≠ PAID · saleId null) · ไม่มีบิล · ยอดบัตรเท่าเดิม"),
   D("O2", "X5", "[CD-P29-1 (b)] API sales.create (SALES_OPS) payMethods GIFT_CARD (+giftCard) → schema ปฏิเสธ (VALIDATION · 422) ก่อนถึง createSale · ไม่มีบิล"),
@@ -606,6 +606,8 @@ async function runDb() {
     await sysSvc.linkUnit(T, S.MEM, U.A);
     ledgerTip = (await P.accountLedger.create({ data: { tenantId: T, systemId: S.ACC, code: "2190", name: `${TAG} ทิปรอจ่ายพนักงาน`, type: "LIABILITY" } })).id;
     ledgerExp = (await P.accountLedger.create({ data: { tenantId: T, systemId: S.ACC, code: "5990", name: `${TAG} ค่าใช้จ่ายทิป (ผิดชนิด)`, type: "EXPENSE" } })).id;
+    // ORACLE-EDIT ผู้คุม 20 พ.ย. 2569 (บัญชี V2 · เจ้าของตัดสินค่าเริ่มทิป = รายได้คิด VAT): ชุดนี้ทดสอบทางบัญชีพักทิป (มติ 7) ⇒ ตั้งสมุดเป็น LIABILITY ให้ชัด ◂
+    await ((await import("@/lib/modules/account/legal-values" as string)) as Any).saveBookTax({ userId: ownerId, role: "OWNER", unitAccess: ["*"], permissions: {} }, { tenantId: T, systemId: S.ACC }, { tipTreatment: "LIABILITY" });
   } catch (e) {
     fx = `ร้านชั่วคราว:${(e as Error).message.slice(0, 160)}`;
     console.log(`  ⚠️  ${fx}`);
@@ -1180,16 +1182,19 @@ async function runDb() {
   {
     const p: string[] = [];
     const k = key("legacy");
+    // ORACLE-EDIT (audit 1214 S2-B 71b4e402d + RV2 MF4 · REL §5): บัตรกำนัล = วิธีชำระ ไม่ใช่ส่วนลด — createSale ที่ส่ง memberChoices.giftCard
+    //   ถูกปฏิเสธ BAD_INPUT (GIFT_CARD_NOT_DISCOUNT_MSG) · หน้าขายรุ่นเดิมแปลงช่องบัตรเป็นแถวชำระ GIFT_CARD ที่ชั้น action (legacy-giftcard.ts)
+    //   เดิมข้อนี้คาด JV GIFTCARD_USED Dr 2110 / Cr 4030 จากทางส่วนลด ⇒ ตอนนี้คาด: ปฏิเสธ · ไม่มีบิล · ยอดบัตร L ไม่ขยับ · ไม่มี txn ใหม่
+    const l0 = GC.L ? await P.giftCard.findUnique({ where: { id: GC.L.id } }) : null;
+    const nl0 = GC.L ? (await txns(GC.L.id)).length : 0;
     legacy = fx || !X || !GC.L ? null : await cs(saleIn(k, [["ของ legacy", 30_000]], [cash(20_000)], { ...memberOf(X), memberChoices: { giftCard: { number: GC.L.number, pin: GC.L.pin, satang: 10_000 } } }));
-    if (!ok(legacy)) p.push(`createSale เดิม → ${codeOf(legacy)} ${short(legacy?.message ?? "", 80)}`);
-    else {
-      await drain();
-      const row = await P.posSale.findUnique({ where: { id: legacy.saleId } });
-      const jv = await jvOf("GiftCardTxn", [String(row?.giftCardTxnId ?? "")]);
-      const net = netByCode(jv);
-      if (jv.length !== 1 || net["2110"] !== 10_000 || net["4030"] !== -10_000) p.push(`GIFTCARD_USED ${jv.length} ${short(net)}`);
+    if (ok(legacy)) p.push(`createSale เดิม (บัตรเป็นส่วนลด) ได้บิล ${legacy.saleId} — คาด BAD_INPUT`);
+    else if (codeOf(legacy) !== "BAD_INPUT" || !/วิธีชำระเงิน ไม่ใช่ส่วนลด/.test(String(legacy?.message ?? ""))) p.push(`createSale เดิม → ${codeOf(legacy)} ${short(legacy?.message ?? "", 80)}`);
+    if (GC.L) {
+      const l1 = await P.giftCard.findUnique({ where: { id: GC.L.id } });
+      if (l1?.balanceSatang !== l0?.balanceSatang || (await txns(GC.L.id)).length !== nl0) p.push(`บัตร L ถูกแตะ ${l0?.balanceSatang}→${l1?.balanceSatang}`);
     }
-    chk("A2", p.length === 0, "GIFTCARD_USED 1 · Dr 2110 / Cr 4030", FXB(joinP(p)));
+    chk("A2", p.length === 0, "ทางส่วนลดเดิม → BAD_INPUT · ไม่มีบิล · บัตรไม่ถูกแตะ", FXB(joinP(p)));
   }
   {
     const p: string[] = [];
@@ -1802,8 +1807,11 @@ async function runDb() {
   // ════════ L3 ทางเดิม ════════
   {
     const p: string[] = [];
-    if (!ok(legacy)) p.push(`ไม่มีบิล legacy (${codeOf(legacy)})`);
+    // ORACLE-EDIT (audit 1214 S2-B + RV2 MF4 · REL §5): ทางส่วนลดเดิมปิดแล้ว (ดู A2) — L3 คาดว่า createSale ไม่ออกบิลส่วนลดบัตร
+    if (!ok(legacy) && codeOf(legacy) === "BAD_INPUT") { /* ถูกต้อง: ไม่มีบิล legacy */ }
+    else if (!ok(legacy)) p.push(`legacy → ${codeOf(legacy)} (คาด BAD_INPUT)`);
     else {
+      p.push(`ได้บิล legacy ${legacy.saleId} จากทางส่วนลดบัตร (คาดปฏิเสธ)`);
       const row = await P.posSale.findUnique({ where: { id: legacy.saleId } });
       const pays = await paysOf(legacy.saleId);
       const use = row?.giftCardTxnId ? await P.giftCardTxn.findUnique({ where: { id: row.giftCardTxnId } }) : null;
@@ -1813,7 +1821,7 @@ async function runDb() {
       if (pays.length !== 1 || pays[0].type !== "CASH" || pays[0].giftCardId) p.push(`แถวชำระ ${short(pays.map((x) => x.type))}`);
       if (!(ben?.lines ?? []).some((l: Any) => l.kind === "GIFTCARD" && l.discountSatang === 10_000)) p.push(`memberBenefits ${short(ben, 100)}`);
     }
-    chk("L3", p.length === 0, "ทางส่วนลดเดิมเหมือนเดิม", FXB(joinP(p)));
+    chk("L3", p.length === 0, "ทางส่วนลดเดิมถูกปฏิเสธ (ไม่มีบิล)", FXB(joinP(p)));
   }
   // ════════ O ผู้เรียก createSale อื่น (CD-P29-1 (b)) ════════
   {

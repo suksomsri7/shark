@@ -5,10 +5,10 @@ import { MoneyText } from "@/components/ui/MoneyText";
 import { StatusTabs, type StatusTabDef, type TabCounts } from "./StatusTabs";
 import { ListFilters, type ListFiltersValue, type ContactOption } from "./ListFilters";
 import { DocTable, type DocColumn } from "./DocTable";
-import { RowActions, type RowActionItem } from "./RowActions";
+import { RowActions, type RowActionItem, type RowActionsDangerItem } from "./RowActions";
 import { CreateSection } from "./CreateSection";
 import { PrintButton } from "./PrintButton";
-import type { QueryLike } from "./url";
+import { buildHref, carryOverParams, LIST_FILTER_FIELDS, type QueryLike } from "./url";
 import type { DocTableSelectionAction } from "./DocTableInteractive";
 
 // หน้ารายการเอกสารมาตรฐาน V2 (DESIGN-SPEC-V2.md §1, §3, §5.1 · mockup f3-invoice-list.png +
@@ -121,6 +121,9 @@ export function DocListPage<T extends { id: string }>({
   belowTable,
   errorText,
   pageSizeOptions,
+  sort,
+  sortDir,
+  rowDangerFor,
 }: {
   base: string;
   pathname: string;
@@ -161,7 +164,8 @@ export function DocListPage<T extends { id: string }>({
   /** ปลายทางพิมพ์รายงานของรายการนี้ — ไม่ส่ง = ปุ่มจาง "เร็ว ๆ นี้" */
   printReportHref?: string;
   /** WO 1.8: ปลายทางปุ่ม "นำเข้า" (`account/import/documents?side=…`) — ไม่ส่ง = ปุ่มจาง "เร็ว ๆ นี้" */
-  importHref?: string;
+  /** null = ไม่มีปุ่มนำเข้าเลย (ชนิดเอกสารที่นำเข้าไม่ได้ เช่น ใบรับสินค้า) · undefined = ปุ่มจาง (เดิม) */
+  importHref?: string | null;
   extraHeaderActions?: React.ReactNode;
   testId: string;
   /** บล็อกเสริมใต้ตาราง (เช่น สต็อกคงเหลือของหน้าใบเบิกสินค้า) */
@@ -170,6 +174,11 @@ export function DocListPage<T extends { id: string }>({
   errorText?: string;
   /** WO 10.1 — ตัวเลือกจำนวนแถวต่อหน้าของ Pagination (ค่าเริ่มต้น [10,20,50]) — ไม่ส่ง = พฤติกรรมเดิม */
   pageSizeOptions?: number[];
+  /** ACCOUNT-FIX A4 — คอลัมน์ที่เรียงอยู่ + ทิศ (หัวคอลัมน์โชว์ลูกศร · คลิกซ้ำสลับทิศ) */
+  sort?: string;
+  sortDir?: "asc" | "desc";
+  /** ACCOUNT-FIX A4 — ข้อยกเลิก (ConfirmDialog + เหตุผล) ท้ายเมนูต่อแถว · ไม่มี = ไม่มีข้อยกเลิก */
+  rowDangerFor?: (row: T) => RowActionsDangerItem | undefined;
 }) {
   return (
     <div className="flex flex-col gap-5 pb-28">
@@ -178,7 +187,7 @@ export function DocListPage<T extends { id: string }>({
         desc={mobileSummary ? <span className="md:hidden">{mobileSummary}</span> : undefined}
         actions={
           <>
-            <HeaderActionButton label="นำเข้า" href={importHref} />
+            {importHref !== null && <HeaderActionButton label="นำเข้า" href={importHref} />}
             {/* 🔴 10.1 (f3): "พิมพ์รายงาน" ต้องกดได้เสมอ (ไม่จาง) — ไม่มีหน้ารายงานเฉพาะทางแยกต่างหากเลยสักหน้า
                 (printReportHref ไม่เคยถูกส่งมาจาก route ไหน) ⇒ ถ้าไม่ได้ส่ง href มา ใช้ window.print() ของรายการนี้แทน */}
             {printReportHref ? (
@@ -217,8 +226,10 @@ export function DocListPage<T extends { id: string }>({
         action={pathname}
         value={filters}
         contacts={contacts}
-        resetHref={pathname}
-        hiddenFields={{ tab: activeTab }}
+        // UR5: ส่งต่อพารามิเตอร์ที่ไม่ใช่ตัวกรอง (docType/sort/dir/size …) — ฟอร์ม GET ส่งเฉพาะช่องในฟอร์ม
+        //   เดิม /po?docType=ASSET_PURCHASE_ORDER กรองแล้วกลายเป็นรายการชนิดอื่น · คืนค่าเริ่มต้นก็คงชนิดเอกสารไว้
+        resetHref={buildHref(pathname, carryOverParams(searchParams, [...LIST_FILTER_FIELDS, "page"]), {})}
+        hiddenFields={{ ...carryOverParams(searchParams, [...LIST_FILTER_FIELDS, "page", "tab"]), tab: activeTab }}
         testId={`${testId}-filters`}
       />
 
@@ -234,7 +245,9 @@ export function DocListPage<T extends { id: string }>({
           rows={rows}
           pathname={pathname}
           searchParams={searchParams}
-          rowActions={rowActionsFor ? (r) => <RowActions items={rowActionsFor(r)} testId={`${testId}-row-actions-${r.id}`} /> : undefined}
+          sort={sort}
+          sortDir={sortDir}
+          rowActions={rowActionsFor ? (r) => <RowActions items={rowActionsFor(r)} danger={rowDangerFor?.(r)} testId={`${testId}-row-actions-${r.id}`} /> : undefined}
           bulkActions={bulkActions ? <>{bulkActions.map((a, i) => <BulkButton key={i} a={a} />)}</> : undefined}
           selectionActions={selectionActions}
           rowGroupKey={rowGroupKey}
@@ -275,6 +288,10 @@ export function DocListPage<T extends { id: string }>({
 
       {createLabel && !createHref && createForm && <CreateSection>{createForm}</CreateSection>}
       {!createLabel && createForm && <div id="new">{createForm}</div>}
+
+      {/* U13: เว้นท้ายหน้าให้ FAB — แถวสุดท้าย (ป้ายสถานะขวา) เลื่อนพ้นปุ่ม + ไม่ถูกทับ */}
+      {/*   UR/U13: สูงเท่าขอบบนของ FAB (bottom-24 + h-14 = 152px) — h-28 เดิมยังให้แถวท้ายจมใต้ปุ่มได้ */}
+      {createLabel && <div aria-hidden className="h-40 md:hidden" data-testid="fab-spacer" />}
 
       {/* FAB ดำลอยมุมล่างขวา (มือถือเท่านั้น) — เหนือ orb AI (AiDock: fixed bottom-4 right-4 h-10 w-10) */}
       {createLabel &&

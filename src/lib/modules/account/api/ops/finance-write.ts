@@ -21,6 +21,7 @@
 //      ผิดพลาดของผู้เรียก ไม่ใช่กันการแข่งกัน · การรับประกันที่แท้จริงยังเป็นงบทดลองของ GL
 //   5) เงินเป็นสตางค์จำนวนเต็มเสมอ · วันที่เป็น `YYYY-MM-DD` (วันไทย) · body ทุกตัว `.strict()`
 
+import { ackField } from "../ack-field";
 import { createHash } from "node:crypto";
 import type { AccountChequeStatus, AccountFinanceType } from "@prisma/client";
 import { z } from "zod";
@@ -48,9 +49,14 @@ import {
 } from "../../finance";
 import { reimbursePettyCash, topUpPettyCash } from "../../finance-overview";
 import { issueWhtCert, markFiled, unmarkFiled } from "../../wht";
-import { actorRefId, type ApiActor } from "../actor";
+import { actorAuditId, actorAuditType, actorCan, actorHumanId, actorRefId, type ApiActor } from "../actor";
+import { tenantDb } from "@/lib/core/db";
+import { assertActorDocSide } from "../side-guard"; // audit 1214 S2-A ◂
 import { defineOp, type ApiOp } from "../op";
-import { ApiError } from "../respond";
+import { ApiError, legalAckApiError } from "../respond";
+import { markWhtCreditReceived, replaceWhtCert } from "../../wht-cert"; // ACC T3.3 T3.5 ◂
+import { recordWhtAdditionalFiling } from "../../wht-filing"; // ACC T3.4 ◂
+import { isPndFormNumber, type PndFormNumber } from "../../wht-forms"; // ACC T3.4 ◂
 import { chequeRowView, financeAccountWriteView } from "../serialize-finance";
 import { toWhtIncomeType, whtIncomeTypeField } from "../wht-income";
 
@@ -178,6 +184,7 @@ const financeAccountCreateInput = z
 
 const financeAccountsCreate = defineOp({
   id: "finance-accounts.create",
+  tool: { name: "account_create_finance_account", skill: "account_money", hint: "Use to add a cash box, bank account or e-wallet. Proposed for confirmation." }, // ACC T7.1 ◂
   method: "POST",
   path: "/finance-accounts",
   kind: "write",
@@ -220,6 +227,7 @@ const financeAccountUpdateInput = z
 
 const financeAccountsUpdate = defineOp({
   id: "finance-accounts.update",
+  tool: { name: "account_update_finance_account", skill: "account_money", hint: "Use to change the name or bank details of a finance account. Proposed for confirmation." }, // ACC T7.1 ◂
   method: "PATCH",
   path: "/finance-accounts/{id}",
   kind: "write",
@@ -254,6 +262,7 @@ const financeAccountsUpdate = defineOp({
 
 const financeAccountsArchive = defineOp({
   id: "finance-accounts.archive",
+  tool: { name: "account_archive_finance_account", skill: "account_money", hint: "Use to retire a finance account that is no longer used. Proposed for confirmation." }, // ACC T7.1 ◂
   method: "DELETE",
   path: "/finance-accounts/{id}",
   kind: "write",
@@ -288,6 +297,7 @@ const openingInput = z
 
 const financeAccountsAddOpening = defineOp({
   id: "finance-accounts.add-opening",
+  tool: { name: "account_set_finance_opening", skill: "account_money", hint: "Use to record the opening balance of a finance account. Proposed for confirmation." }, // ACC T7.1 ◂
   method: "POST",
   path: "/finance-accounts/{id}/opening",
   kind: "write",
@@ -334,7 +344,7 @@ const financeTransfer = defineOp({
   summary:
     "Move money between two of your own channels, such as a cash deposit into the bank. One journal entry is posted. Sending the same Idempotency-Key again returns the first transfer instead of moving the money twice.",
   label: "โอนเงินระหว่างช่องทาง",
-  tool: { name: "account_transfer_funds", hint: "Use for \"move cash into the bank\". Proposed for confirmation." },
+  tool: { name: "account_transfer_funds", skill: "account_money", hint: "Use for \"move cash into the bank\". Proposed for confirmation." },
   input: transferInput,
   test: "D1-F1.8",
   async handler({ actor, input, idempotencyKey, requestId }) {
@@ -348,7 +358,7 @@ const financeTransfer = defineOp({
       date: dayOf(input.date),
       note: input.note ?? null,
       // คีย์ API ไม่ใช่ "คน" — คอลัมน์นี้ชี้ไปที่ผู้ใช้จริงเท่านั้น (ผู้ลงมือถูกบันทึกใน audit log แทน)
-      createdById: null,
+      createdById: actorHumanId(actor), // audit 1214 S2-A (S4-M2) ◂
     });
     if (!res.ok) failWith(res.reason);
     return { transferId };
@@ -374,6 +384,7 @@ const topUpInput = z
 
 const pettyCashTopUp = defineOp({
   id: "petty-cash.top-up",
+  tool: { name: "account_petty_cash_top_up", skill: "account_money", hint: "Use to move money into the petty cash fund. Proposed for confirmation." }, // ACC T7.1 ◂
   method: "POST",
   path: "/petty-cash/top-up",
   kind: "write",
@@ -408,6 +419,7 @@ const reimburseInput = z
 
 const pettyCashReimburse = defineOp({
   id: "petty-cash.reimburse",
+  tool: { name: "account_petty_cash_reimburse", skill: "account_money", hint: "Use to refill petty cash for the receipts that were spent. Proposed for confirmation." }, // ACC T7.1 ◂
   method: "POST",
   path: "/petty-cash/reimburse",
   kind: "write",
@@ -454,6 +466,7 @@ const chequeCreateInput = z
 
 const chequesCreate = defineOp({
   id: "cheques.create",
+  tool: { name: "account_create_cheque", skill: "account_money", hint: "Use to record a cheque received from a customer or written to a vendor. Proposed for confirmation." }, // ACC T7.1 ◂
   method: "POST",
   path: "/cheques",
   kind: "write",
@@ -464,6 +477,12 @@ const chequesCreate = defineOp({
   input: chequeCreateInput,
   test: "D1-F2.1",
   async handler({ actor, input }) {
+    // audit 1214 S2-A (R2 กลาง 10 · ความเท่ากัน) ▸ ผูกเอกสาร = บันทึกรับ/จ่ายของเอกสาร ⇒ payment.record + ดูเอกสารฝั่งนั้นได้ (เท่าหน้าจอ) ◂
+    if (input.documentId) {
+      if (!actorCan(actor, "account.payment.record")) throw new ApiError(403, "scope_missing", actor.denyMessageTh ?? "ไม่มีสิทธิ์ทำรายการนี้", "A cheque linked to a document records its payment: the caller also needs account.payment.record.", "ต้องการสิทธิ์ account.payment.record");
+      const linked = await tenantDb({ tenantId: actor.tenantId, systemId: actor.systemId }).accountDocument.findFirst({ where: { id: input.documentId, systemId: actor.systemId }, select: { docType: true } });
+      if (linked) assertActorDocSide(actor, "account.doc.view", linked.docType);
+    }
     const res = await createCheque({
       tenantId: actor.tenantId,
       systemId: actor.systemId,
@@ -506,6 +525,7 @@ async function chequeInState(
 
 const chequesDeposit = defineOp({
   id: "cheques.deposit",
+  tool: { name: "account_deposit_cheque", skill: "account_money", hint: "Use when a received cheque was deposited at the bank. Proposed for confirmation." }, // ACC T7.1 ◂
   method: "POST",
   path: "/cheques/{id}/deposit",
   kind: "write",
@@ -527,6 +547,7 @@ const chequesDeposit = defineOp({
 
 const chequesClear = defineOp({
   id: "cheques.clear",
+  tool: { name: "account_clear_cheque", skill: "account_money", hint: "Use when the bank cleared a cheque. Proposed for confirmation." }, // ACC T7.1 ◂
   method: "POST",
   path: "/cheques/{id}/clear",
   kind: "write",
@@ -554,6 +575,7 @@ const chequesClear = defineOp({
 
 const chequesBounce = defineOp({
   id: "cheques.bounce",
+  tool: { name: "account_bounce_cheque", skill: "account_money", hint: "Use when a cheque bounced. Proposed for confirmation." }, // ACC T7.1 ◂
   method: "POST",
   path: "/cheques/{id}/bounce",
   kind: "write",
@@ -581,6 +603,7 @@ const chequesBounce = defineOp({
 
 const chequesVoid = defineOp({
   id: "cheques.void",
+  tool: { name: "account_void_cheque", skill: "account_money", hint: "Use to cancel a cheque recorded by mistake. Proposed for a two-step confirmation." }, // ACC T7.1 ◂
   method: "POST",
   path: "/cheques/{id}/void",
   kind: "danger",
@@ -616,6 +639,7 @@ const chequesVoid = defineOp({
 
 const whtCertInput = z
   .object({
+    acknowledge: ackField,
     paymentId: idField("Id of the payment to a vendor that had withholding tax deducted. Take it from the payments of the expense document."),
     whtIncomeType: whtIncomeTypeField,
     whtRateBp: z
@@ -624,12 +648,13 @@ const whtCertInput = z
       .min(1)
       .max(10000)
       .nullish()
-      .describe("Rate in basis points: 300 = 3%. Only needed when the payment itself did not record a rate."),
+      .describe("Rate in basis points (1% = 100). Only needed when the payment itself did not record a rate."),
   })
   .strict();
 
 const whtIssueCert = defineOp({
   id: "wht.issue-cert",
+  tool: { name: "account_issue_wht_cert", skill: "account_wht", hint: "Use to issue a withholding tax certificate for a payment we made. Proposed for confirmation." }, // ACC T7.1 ◂
   method: "POST",
   path: "/wht/certs",
   kind: "write",
@@ -644,7 +669,7 @@ const whtIssueCert = defineOp({
       paymentId: input.paymentId,
       whtIncomeType: toWhtIncomeType(input.whtIncomeType),
       whtRateBp: input.whtRateBp ?? null,
-      createdById: null,
+      createdById: actorHumanId(actor),
     });
     if (!res.ok) {
       // "ออก 50 ทวิ ให้รายการนี้แล้ว" = มีใบอยู่แล้ว (ไม่ใช่คำขอผิดรูป) ⇒ 409 duplicate
@@ -657,8 +682,10 @@ const whtIssueCert = defineOp({
 });
 
 const formField = z
-  .union([z.literal(3), z.literal(53)])
-  .describe("Which return the certificates go on: 3 for payments to individuals, 53 for payments to companies.");
+  .union([z.literal(1), z.literal(2), z.literal(3), z.literal(53), z.literal(54)])
+  .describe(
+    "Which monthly return (PND form): 1 = salary or commission paid to individuals (section 50(1)), 2 = interest, dividends or royalties paid to individuals, 3 = other payments to individuals, 53 = payments to companies, 54 = payments abroad (section 70). The report `GET /wht/pnd` shows which form each payment belongs to.",
+  );
 
 const periodField = z
   .string()
@@ -675,6 +702,7 @@ const markFiledInput = z
 
 const whtMarkFiled = defineOp({
   id: "wht.mark-filed",
+  tool: { name: "account_wht_mark_filed", skill: "account_wht", hint: "Use after a PND return was filed with the Revenue Department. Proposed for confirmation." }, // ACC T7.1 ◂
   method: "POST",
   path: "/wht/filings",
   kind: "write",
@@ -698,6 +726,7 @@ const whtMarkFiled = defineOp({
 
 const whtUnmarkFiled = defineOp({
   id: "wht.unmark-filed",
+  tool: { name: "account_wht_unmark_filed", skill: "account_wht", hint: "Use only when a PND month was marked filed by mistake. Proposed for a two-step confirmation." }, // ACC T7.1 ◂
   method: "DELETE",
   path: "/wht/filings/{form}/{period}",
   kind: "danger",
@@ -715,21 +744,162 @@ const whtUnmarkFiled = defineOp({
     })
     .strict(),
   test: "D1-F3.7",
-  async handler({ actor, params }) {
+  async handler({ actor, params, input }) {
     const rawForm = params.form ?? "";
     const period = params.period ?? "";
-    if (rawForm !== "3" && rawForm !== "53") {
-      throw new ApiError(422, "validation", "แบบ ภ.ง.ด. ต้องเป็น 3 หรือ 53", "The form must be 3 or 53.");
+    const formNo = Number(rawForm);
+    if (!isPndFormNumber(formNo)) {
+      throw new ApiError(422, "validation", "แบบ ภ.ง.ด. ต้องเป็น 1, 2, 3, 53 หรือ 54", "The form must be 1, 2, 3, 53 or 54.");
     }
     if (!YM.test(period)) {
       throw new ApiError(422, "validation", "งวดต้องเป็นเดือนรูปแบบ YYYY-MM (01-12)", "The period must be a month in `YYYY-MM` form.");
     }
-    const res = await unmarkFiled(actor.tenantId, actor.systemId, { form: rawForm === "3" ? 3 : 53, periodKey: period });
+    // ACC T1.7 ▸ ไม่ลบแถว — เก็บใคร/เมื่อไร/เหตุผล ◂
+    const res = await unmarkFiled(actor.tenantId, actor.systemId, { form: formNo, periodKey: period, userId: actorAuditId(actor), reason: input.reason, actorType: actorAuditType(actor) });
     if (!res.ok) {
       if (res.reason.includes("ยังไม่ได้ทำเครื่องหมาย")) throw notFound(res.reason);
       failWith(res.reason);
     }
     return { ok: true };
+  },
+});
+
+// ── ACC T3.3 ยกเลิก 50 ทวิ แล้วออกใบแทน ──
+const replaceCertInput = z
+  .object({
+    acknowledge: ackField.describe("Legal warning codes the user has read and accepted: WHT_CERT_REPLACE (always), FILED_PERIOD_PND_CHANGE when the month is already marked filed."),
+    reason: z.string().min(3).max(300).describe("Why the certificate is replaced, for example a wrong payee name or income type. Printed on the replacement."),
+    whtIncomeType: whtIncomeTypeField.optional(),
+    condition: z
+      .union([z.literal(1), z.literal(2), z.literal(3), z.literal(4)])
+      .optional()
+      .describe("Payer condition box on the certificate: 1 withheld at source, 2 tax paid by the payer every time, 3 tax paid by the payer once, 4 other."),
+    refreshPayee: z.boolean().optional().describe("Take the payee name, address and tax id from the contact as it is now (use after correcting the contact)."),
+  })
+  .strict();
+
+const whtReplaceCert = defineOp({
+  id: "wht.replace-cert",
+  method: "POST",
+  path: "/wht/certs/{id}/replace",
+  kind: "write",
+  action: "account.wht.manage",
+  summary:
+    "Cancel a wrong withholding tax certificate (form 50 tawi) the shop issued and issue a replacement: new number, the original payment date, the same amounts, a note citing the original number. The original stays on file marked cancelled.",
+  label: "ยกเลิกและออก 50 ทวิ แทน",
+  tool: { name: "account_wht_replace_cert", skill: "account_wht", hint: "Use when a 50 tawi certificate has a wrong payee or income type. Proposed for confirmation with the reason." },
+  input: replaceCertInput,
+  test: "T3.3-R1",
+  async handler({ actor, params, input }) {
+    const res = await replaceWhtCert({ tenantId: actor.tenantId, systemId: actor.systemId }, params.id ?? "", {
+      reason: input.reason,
+      whtIncomeType: input.whtIncomeType ? toWhtIncomeType(input.whtIncomeType) : null,
+      whtCondition: input.condition ?? null,
+      refreshPayee: input.refreshPayee ?? false,
+      actorId: actorAuditId(actor),
+    });
+    if (!res.ok) {
+      if (res.legal) throw legalAckApiError(res.legal.warnings);
+      if (res.code === "NOT_FOUND") throw notFound(res.reason);
+      if (res.code === "NOT_LIVE") throw stateConflict(res.reason);
+      failWith(res.reason);
+    }
+    return { certId: res.certId, docNo: res.docNo, replacedCertId: res.replacedId };
+  },
+});
+
+// ── ACC T3.4 แบบยื่นเพิ่มเติม ภ.ง.ด. ──
+const whtAdditionalFiling = defineOp({
+  id: "wht.additional-filing",
+  method: "POST",
+  path: "/wht/filings/{form}/{period}/additional",
+  kind: "write",
+  action: "account.wht.manage",
+  summary:
+    "Record an additional (supplementary) filing for a withholding tax month already marked filed: snapshots the report now, the tax difference from the last filing and the certificates issued or cancelled since. Read the difference first with GET /wht/filings/{form}/{period}.",
+  label: "บันทึกแบบยื่นเพิ่มเติม ภ.ง.ด.",
+  tool: { name: "account_wht_additional_filing", skill: "account_wht", hint: "Use after a payment in a filed withholding tax month was cancelled or added. Proposed for confirmation." },
+  input: z
+    .object({
+      acknowledge: ackField.describe("Legal warning codes the user has read and accepted: WHT_ADDITIONAL_FILING."),
+      note: z.string().max(200).nullish().describe("How it was filed, for example through the e-filing site."),
+    })
+    .strict(),
+  test: "T3.4-A1",
+  async handler({ actor, params, input }) {
+    const formNo = Number(params.form ?? "");
+    const period = params.period ?? "";
+    if (!isPndFormNumber(formNo)) throw new ApiError(422, "validation", "แบบ ภ.ง.ด. ต้องเป็น 1, 2, 3, 53 หรือ 54", "The form must be 1, 2, 3, 53 or 54.");
+    if (!YM.test(period)) throw new ApiError(422, "validation", "งวดต้องเป็นเดือนรูปแบบ YYYY-MM (01-12)", "The period must be a month in `YYYY-MM` form.");
+    const res = await recordWhtAdditionalFiling({ tenantId: actor.tenantId, systemId: actor.systemId }, { form: formNo as PndFormNumber, periodKey: period, note: input.note ?? null, actorId: actorAuditId(actor), actorType: actorAuditType(actor) });
+    if (!res.ok) {
+      if (res.legal) throw legalAckApiError(res.legal.warnings);
+      if (res.code === "NOT_FILED" || res.code === "NO_CHANGE") throw stateConflict(res.reason);
+      failWith(res.reason);
+    }
+    return { id: res.id, seq: res.seq, deltaTaxSatang: res.deltaTaxSatang, totalTaxSatang: res.totalTaxSatang };
+  },
+});
+
+// ── ACC T3.5 ฝั่งถูกหัก: ได้รับ 50 ทวิ จากลูกค้าแล้ว ──
+const whtMarkReceived = defineOp({
+  id: "wht.mark-received",
+  method: "POST",
+  path: "/wht/credits/{id}/received",
+  kind: "write",
+  action: "account.wht.manage",
+  summary:
+    "Mark that the customer's withholding tax certificate (50 tawi) for tax they withheld from the shop has arrived. Only this flag removes it from the owed list (attachments do not count). Sending it again changes nothing.",
+  label: "ทำเครื่องหมายได้รับ 50 ทวิ แล้ว",
+  tool: { name: "account_wht_mark_received", skill: "account_wht", hint: "Use when the owner says a customer's 50 tawi certificate has arrived. Proposed for confirmation." },
+  input: z
+    .object({
+      note: z.string().max(200).nullish().describe("Optional note, for example the book and number printed on the customer's certificate."),
+      receivedOn: z.string().regex(YMD, "receivedOn ต้องเป็นวันที่รูปแบบ YYYY-MM-DD").optional().describe("Day the certificate arrived, `YYYY-MM-DD`. Defaults to today."),
+    })
+    .strict(),
+  test: "T3.5-R1",
+  async handler({ actor, params, input }) {
+    const res = await markWhtCreditReceived({ tenantId: actor.tenantId, systemId: actor.systemId }, params.id ?? "", {
+      received: true,
+      note: input.note ?? null,
+      at: input.receivedOn ? new Date(`${input.receivedOn}T12:00:00+07:00`) : null,
+      actorId: actorAuditId(actor),
+      actorType: actorAuditType(actor),
+    });
+    if (!res.ok) {
+      if (res.code === "NOT_FOUND") throw notFound(res.reason);
+      if (res.code === "NOT_LIVE") throw stateConflict(res.reason);
+      failWith(res.reason);
+    }
+    return { certId: res.certId, receivedAt: res.receivedAt?.toISOString() ?? null, changed: res.changed };
+  },
+});
+
+const whtUnmarkReceived = defineOp({
+  id: "wht.unmark-received",
+  method: "DELETE",
+  path: "/wht/credits/{id}/received",
+  kind: "write",
+  action: "account.wht.manage",
+  summary: "Undo the 'certificate received' mark, for example when it was ticked on the wrong row. The row goes back to the owed list.",
+  label: "ยกเลิกเครื่องหมายได้รับ 50 ทวิ",
+  tool: { name: "account_wht_unmark_received", skill: "account_wht", hint: "Use only to correct a wrong 'received' mark. Proposed for confirmation." },
+  input: z.object({ reason: z.string().min(3).max(200).describe("Why the mark is removed. Kept in the audit log.") }).strict(),
+  test: "T3.5-R2",
+  async handler({ actor, params, input }) {
+    const res = await markWhtCreditReceived({ tenantId: actor.tenantId, systemId: actor.systemId }, params.id ?? "", {
+      received: false,
+      note: input.reason,
+      actorId: actorAuditId(actor),
+      actorType: actorAuditType(actor),
+    });
+    if (!res.ok) {
+      if (res.code === "NOT_FOUND") throw notFound(res.reason);
+      if (res.code === "NOT_LIVE") throw stateConflict(res.reason);
+      failWith(res.reason);
+    }
+    return { certId: res.certId, receivedAt: null, changed: res.changed };
   },
 });
 
@@ -749,4 +919,8 @@ export const FINANCE_WRITE_OPS: ApiOp[] = [
   whtIssueCert,
   whtMarkFiled,
   whtUnmarkFiled,
+  whtReplaceCert,
+  whtAdditionalFiling,
+  whtMarkReceived,
+  whtUnmarkReceived,
 ];

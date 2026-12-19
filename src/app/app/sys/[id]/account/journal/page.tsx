@@ -1,6 +1,7 @@
 import Link from "next/link";
+import { canSeePayroll } from "@/lib/modules/account/payroll-mask"; // audit 1214 A2 (มติข้อ 12) ◂
 import { loadAccountSystem, accountPageGate } from "@/lib/modules/account/guard";
-import { assertAccountCan, accountCan } from "@/lib/modules/account/access";
+import { assertAccountCan, accountCan, mc } from "@/lib/modules/account/access";
 import {
   listJournalPaged,
   jvAccountOptions,
@@ -10,6 +11,7 @@ import {
   JOURNAL_RANGE_PRESETS,
   JOURNAL_TABS,
   JOURNAL_PAGE_SIZE,
+  jvRulesOf,
   type JournalRangeKey,
 } from "@/lib/modules/account/journal-v2";
 import { peekJournalNo } from "@/lib/modules/account/gl";
@@ -19,7 +21,8 @@ import { Pagination } from "@/components/account-v2/Pagination";
 import { JournalFilterBar } from "@/components/account-v2/JournalFilterBar";
 import { JournalTable } from "@/components/account-v2/JournalTable";
 import { ManualJvModal } from "@/components/account-v2/ManualJvModal";
-import { createJvAction } from "./actions";
+import { createJvAction, createJvActionResult } from "./actions";
+import { filedMarksForUi } from "@/lib/modules/account/filed-differences";
 
 // บัญชีรายวัน V2 — DESIGN-SPEC-V2 §11.2 · เฟรม g16-journal.png
 // โครงตามเฟรม: breadcrumb → H1 + [พิมพ์รายงาน] [+ สร้างสมุดรายวัน] → แท็บตาม book (มีตัวนับ)
@@ -69,7 +72,7 @@ export default async function JournalPage({
   const page = Math.max(1, Number(sp.page ?? "1") || 1);
   const pageSize = Number(sp.size ?? "") || JOURNAL_PAGE_SIZE;
 
-  const list = await listJournalPaged(ctx, { book: tab, from, to, q, needsReview: review, page, pageSize });
+  const list = await listJournalPaged(ctx, { book: tab, from, to, q, needsReview: review, page, pageSize, showPayroll: canSeePayroll(mc(auth)) });
 
   // แถวแรกที่มีบัญชีพัก 9999 กางไว้ตั้งแต่โหลด — สถานะเดียวกับ g16 (ผู้ใช้เห็นทันทีว่าทำไมถึงติดธง)
   const expandedFirst = list.rows.find((r) => r.lines.some((l) => l.suspense))?.id;
@@ -80,6 +83,9 @@ export default async function JournalPage({
     : [[], []];
   // CRM C5.4-N ▸ ดูอย่างเดียว (ไม่กินเลข) — เปิดกล่องกี่ครั้งเลขก็ไม่ขยับ ◂
   const nextDocNo = openModal ? await peekJournalNo(ctx, "GENERAL", now) : "";
+  // ACC T4.1 ▸ กติกาลงรายการช้า (ตารางค่ากฎหมาย "สมุดบัญชี") สำหรับคำเตือนล่วงหน้าในฟอร์ม ◂
+  const lateRules = openModal ? await jvRulesOf(ctx, now) : null;
+  const todayYmd = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Bangkok" }).format(now);
 
   return (
     <div className="flex flex-col gap-5">
@@ -180,10 +186,13 @@ export default async function JournalPage({
           systemId={systemId}
           accounts={accounts}
           contacts={contacts}
-          defaultDate={new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Bangkok" }).format(now)}
+          defaultDate={todayYmd}
+          lateCtx={lateRules ? { ...lateRules, todayYmd } : undefined}
           nextDocNo={nextDocNo}
           action={createJvAction}
+          submitAction={createJvActionResult}
           error={sp.err}
+          {...(await filedMarksForUi({ tenantId, systemId }))}
         />
       )}
     </div>

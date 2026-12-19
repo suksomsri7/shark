@@ -22,9 +22,12 @@
 //      ผู้ลงมือจริงถูกบันทึกที่ `AuditLog` โดย `dispatch.ts` (actorType API_KEY + keyName + reason)
 //   5) เงินเป็นสตางค์จำนวนเต็มเสมอ · วันที่เป็น `YYYY-MM-DD` (วันไทย) · งวดเป็น `YYYY-MM` · body `.strict()`
 
+import { createHash } from "node:crypto";
+import { ackField } from "../ack-field";
 import type { AccountDocType } from "@prisma/client";
 import { z } from "zod";
-import { disposeAsset, getAsset, registerAsset, runDepreciation } from "../../asset";
+import { disposeAsset, getAsset, registerAsset, runDepreciation, setAssetTaxClass } from "../../asset";
+import { ASSET_TAX_CLASSES } from "../../asset-tax";
 import { assetDetail } from "../../asset-v2";
 import {
   MAPPING_KEYS,
@@ -42,6 +45,7 @@ import { docTypeLabel } from "../../dashboard";
 import { listDocTypeAccounts, setDocTypeAccount } from "../../doc-settings";
 import { ERR } from "../../errors";
 import {
+  approveJournalEntry,
   createManualEntry,
   journalEntryDetail,
   journalNumbersOf,
@@ -50,15 +54,18 @@ import {
 } from "../../journal-v2";
 import {
   closePeriodWithChecklist,
-  currentPeriodKey,
   isPeriodKey,
   markVatFiled,
   reopenPeriodV2,
   unmarkVatFiled,
 } from "../../period-close";
 import { NUMBERED_DOC_TYPES } from "../../settings-schema";
-import { actorCan, type ApiActor } from "../actor";
+import { fileVatAdditional, setVatCreditCarry } from "../../pp30-filing";
+import { PP30_EXCESS_CHOICES } from "../../pp30-shared";
+import { actorAuditId, actorAuditType, actorCan, actorRefId, type ApiActor } from "../actor";
+import { tenantDb } from "@/lib/core/db";
 import { defineOp, type ApiOp } from "../op";
+import { assertActorDocSide } from "../side-guard"; // audit 1214 S2-A ◂
 import { ApiError, type ApiErrorDetail } from "../respond";
 import {
   assetDetailView,
@@ -181,9 +188,18 @@ const journalLineInput = z
 
 const journalCreateInput = z
   .object({
+    acknowledge: ackField,
     date: ymdField("date"),
     book: z.enum(BOOKS).optional().describe("Journal book the entry belongs to. Default GENERAL."),
-    memo: z.string().max(300).nullish().describe("What the entry is for. Shown in the journal list."),
+    memo: z
+      .string()
+      .max(300)
+      .nullish()
+      .describe("What the entry is for. Shown in the journal list. Leaving it empty returns 409 legal_ack_required (JV_DESCRIPTION_MISSING): the general journal needs a description of each entry; resend with that code in acknowledge only if the owner really has none."),
+    approve: z
+      .boolean()
+      .optional()
+      .describe("true = record the caller as the approver of the entry at the same time. Default false: the entry is posted unapproved and approved later with journal.approve."),
     lines: z
       .array(journalLineInput)
       .min(2, "ต้องมีบรรทัดรายการอย่างน้อย 2 บรรทัด")
@@ -221,14 +237,18 @@ const journalCreate = defineOp({
   kind: "write",
   action: "account.journal.adjust",
   summary:
-    "Post a manual journal entry. Total debit must equal total credit and the entry must fall in a period that is still open. The entry is posted straight away, it is not a draft.",
+    "Post a manual journal entry. Total debit must equal total credit and the entry must fall in a period that is still open. The entry is posted straight away, it is not a draft. The response carries warnings that never block: entry recorded later than the bookkeeping deadline for this kind of business (JV_LATE_ENTRY), no supporting document attached (JV_NO_SUPPORTING_DOC), not yet approved (JV_UNAPPROVED).",
   label: "บันทึกใบสำคัญด้วยมือ",
-  tool: { name: "account_post_journal", hint: "Debit must equal credit; get account ids from account_chart_of_accounts first. Proposed for confirmation." },
+  tool: { name: "account_post_journal", skill: "account_ledger", hint: "Debit must equal credit; get account ids from account_chart_of_accounts first. Proposed for confirmation." },
   input: journalCreateInput,
   test: "D2-G1.1",
-  async handler({ actor, input }) {
+  async handler({ actor, input, idempotencyKey }) {
     const ctx = ctxOf(actor);
+    // audit 1214 รอบ 2 (C7 · S-L1) ▸ Idempotency-Key ⇒ คีย์ของใบสำคัญในฐาน (unique ต่อร้าน) แบบเดียวกับ op รับ/จ่ายเงิน — ส่งซ้ำหลังการจองหมดอายุ (24 ชม.)
+    //   หรือหลัง "ไม่รู้ผล" ก็ได้ใบเดิม ไม่ลงซ้ำ · ไม่ส่งหัว = เหมือนเดิม ◂
+    const submitKey = idempotencyKey ? createHash("sha256").update(`api:${actor.keyId ?? actorRefId(actor)}:${idempotencyKey}`).digest("hex").slice(0, 40) : null;
     const res = await createManualEntry(ctx, {
+      submitKey,
       dateKey: input.date,
       book: input.book,
       memo: input.memo ?? null,
@@ -240,16 +260,45 @@ const journalCreate = defineOp({
         note: l.memo ?? null,
       })),
       attachmentIds: input.attachmentIds,
+      approvedById: input.approve ? actorRefId(actor) : null,
     });
     if (!res.ok) failWith(res.reason);
     const detail = await journalEntryDetail(ctx, res.entryId);
     if (!detail) throw notFound(ERR.JOURNAL_ENTRY_NOT_FOUND);
-    return journalDetail(detail);
+    // ACC T1.9 ▸ คำเตือนแจ้งให้ทราบ (JV แตะบัญชีภาษี = รายการปรับปรุงมือในรายงานภาษี) ◂
+    return { ...journalDetail(detail), warnings: res.warnings };
+  },
+});
+
+// ACC T4.1 ▸ อนุมัติ JV มือ (ข้อ 11 — เอกสารภายในต้องมีผู้อนุมัติ) ◂
+const journalApprove = defineOp({
+  id: "journal.approve",
+  method: "POST",
+  path: "/journal/{id}/approve",
+  kind: "write",
+  action: "account.journal.adjust",
+  summary:
+    "Approve a manual journal entry: the caller is stored as the approver with the time. A review flag that was set by saving the entry as a draft is cleared. Entries the system posted from documents, reversed entries and entries already approved are refused with 409.",
+  label: "อนุมัติใบสำคัญที่บันทึกด้วยมือ",
+  tool: { name: "account_approve_journal", skill: "account_ledger", hint: "Use when the owner says a manual journal entry has been checked; read it with account_list_journal first. Proposed for confirmation." },
+  input: z.object({}).strict(),
+  test: "T4.1-API",
+  async handler({ actor, params }) {
+    const ctx = ctxOf(actor);
+    const res = await approveJournalEntry(ctx, params.id ?? "", actorRefId(actor));
+    if (!res.ok) {
+      if (res.reason.startsWith("ไม่พบ")) throw notFound(res.reason);
+      throw stateConflict(res.reason);
+    }
+    const detail = await journalEntryDetail(ctx, res.entryId);
+    if (!detail) throw notFound(ERR.JOURNAL_ENTRY_NOT_FOUND);
+    return { ...journalDetail(detail), flagCleared: res.flagCleared };
   },
 });
 
 const journalReverse = defineOp({
   id: "journal.reverse",
+  tool: { name: "account_reverse_journal", skill: "account_ledger", hint: "Use to cancel a posted journal entry with a reversing entry. Proposed for a two-step confirmation." }, // ACC T7.1 ◂
   method: "POST",
   path: "/journal/{id}/reverse",
   kind: "danger",
@@ -257,7 +306,7 @@ const journalReverse = defineOp({
   summary:
     "Reverse a posted journal entry by writing a mirror entry with the sides swapped. The original entry stays in the books and is marked REVERSED. If its own period is already closed the reversal is dated in the next open period.",
   label: "กลับรายการใบสำคัญ",
-  input: z.object({ reason: reasonField("Why the entry is being reversed.") }).strict(),
+  input: z.object({ reason: reasonField("Why the entry is being reversed."), acknowledge: ackField }).strict(),
   test: "D2-G1.7",
   async handler({ actor, params, input }) {
     const res = await reverseJournalEntry(ctxOf(actor), params.id ?? "", input.reason);
@@ -273,6 +322,7 @@ const journalReverse = defineOp({
 
 const journalFlag = defineOp({
   id: "journal.flag",
+  tool: { name: "account_flag_journal", skill: "account_ledger", hint: "Use to mark a journal entry for the bookkeeper to review. Proposed for confirmation." }, // ACC T7.1 ◂
   method: "POST",
   path: "/journal/{id}/flag",
   kind: "write",
@@ -325,7 +375,7 @@ const chartCreateInput = z
       .min(0)
       .max(10000)
       .nullish()
-      .describe("Default withholding rate in basis points: 300 = 3%."),
+      .describe("Default withholding rate in basis points (1% = 100)."),
     defaultWhtType: whtTypeField.nullish(),
     vatTreatment: vatTreatmentField.nullish(),
   })
@@ -333,6 +383,7 @@ const chartCreateInput = z
 
 const chartCreate = defineOp({
   id: "chart.create",
+  tool: { name: "account_create_ledger_account", skill: "account_ledger", hint: "Use to add an account to the chart of accounts. Proposed for confirmation." }, // ACC T7.1 ◂
   method: "POST",
   path: "/chart",
   kind: "write",
@@ -373,6 +424,7 @@ const chartUpdateInput = z
 
 const chartUpdate = defineOp({
   id: "chart.update",
+  tool: { name: "account_update_ledger_account", skill: "account_ledger", hint: "Use to rename or regroup an account in the chart of accounts. Proposed for confirmation." }, // ACC T7.1 ◂
   method: "PATCH",
   path: "/chart/{id}",
   kind: "write",
@@ -406,6 +458,7 @@ const chartUpdate = defineOp({
 
 const chartSetActive = defineOp({
   id: "chart.set-active",
+  tool: { name: "account_set_ledger_account_active", skill: "account_ledger", hint: "Use to stop or restart using an account of the chart of accounts. Proposed for confirmation." }, // ACC T7.1 ◂
   method: "POST",
   path: "/chart/{id}/active",
   kind: "write",
@@ -433,6 +486,7 @@ const chartSetActive = defineOp({
 
 const mappingsSet = defineOp({
   id: "mappings.set",
+  tool: { name: "account_set_mapping", skill: "account_ledger", hint: "Use to change which ledger account an automatic posting uses. Proposed for confirmation." }, // ACC T7.1 ◂
   method: "PUT",
   path: "/mappings/{key}",
   kind: "write",
@@ -440,7 +494,16 @@ const mappingsSet = defineOp({
   summary:
     "Point one posting rule at a different ledger account. The keys are the ones returned by the mappings list, such as AR, VAT_OUTPUT or DEPRECIATION_EXPENSE. Every document posted from now on uses the new account.",
   label: "ตั้งบัญชีของการผูกอัตโนมัติ",
-  input: z.object({ accountId: idField("Ledger account this rule should post to.") }).strict(),
+  input: z
+    .object({
+      accountId: idField("Ledger account this rule should post to."),
+      // audit 1214 รอบ 2 (C5) ▸ เตือน ไม่บล็อก: บัญชีผิดหมวด = 409 พร้อมคำเตือน · ส่งซ้ำพร้อม true เมื่อผู้ใช้ยืนยันแล้ว ◂
+      acknowledgeTypeMismatch: z
+        .boolean()
+        .optional()
+        .describe("Set true only after showing the user the 409 warning that the chosen account is of an unexpected type (for example receivables pointed at a cash account) and the user confirmed."),
+    })
+    .strict(),
   test: "D2-G2.8",
   async handler({ actor, params, input }) {
     const key = params.key ?? "";
@@ -448,7 +511,8 @@ const mappingsSet = defineOp({
       throw invalid(`ไม่รู้จักการผูกบัญชี "${key}"`, [{ path: "key", message: "ไม่อยู่ในรายการที่ระบบรองรับ" }]);
     }
     const ctx = ctxOf(actor);
-    const res = await setMapping(ctx, key, input.accountId);
+    const res = await setMapping(ctx, key, input.accountId, { acknowledgeTypeMismatch: input.acknowledgeTypeMismatch === true, label: mappingKeyLabel(key) });
+    if (!res.ok && res.needsAck) throw stateConflict(`${res.warning} — ส่งซ้ำพร้อม acknowledgeTypeMismatch: true เมื่อผู้ใช้ยืนยันแล้ว`);
     if (!res.ok) failWith(res.reason ?? ERR.GENERIC_ACTION_FAILED);
     const row = (await listMappings(ctx)).find((m) => m.key === key);
     if (!row) throw notFound(`ไม่พบการผูกบัญชี "${key}"`);
@@ -458,6 +522,7 @@ const mappingsSet = defineOp({
 
 const docTypeAccountsSet = defineOp({
   id: "doc-type-accounts.set",
+  tool: { name: "account_set_doc_type_account", skill: "account_ledger", hint: "Use to change the default account of a document type. Proposed for confirmation." }, // ACC T7.1 ◂
   method: "PUT",
   path: "/doc-type-accounts/{docType}",
   kind: "write",
@@ -499,7 +564,7 @@ const periodsClose = defineOp({
   summary:
     "Close one accounting period. The pre-close checklist runs first: the suspense account must be clear and no entry in the period may still be flagged for review. Once closed nothing can be posted into it any more.",
   label: "ปิดงวดบัญชี",
-  tool: { name: "account_close_period", hint: "Closing a period blocks further postings into it. Proposed for confirmation." },
+  tool: { name: "account_close_period", skill: "account_close", hint: "Closing a period blocks further postings into it. Proposed for confirmation." },
   input: noBody,
   test: "D2-G4.4",
   async handler({ actor, params }) {
@@ -520,7 +585,7 @@ const periodsReopen = defineOp({
   summary:
     "Reopen a closed period so entries can be posted into it again. Every reopen is stamped in the period log with the reason, because auditors ask about periods that were opened after they were closed.",
   label: "เปิดงวดบัญชีใหม่",
-  tool: { name: "account_reopen_period", hint: "Irreversible in the audit trail: every reopen is stamped with its reason. Needs a double confirmation." },
+  tool: { name: "account_reopen_period", skill: "account_close", hint: "Irreversible in the audit trail: every reopen is stamped with its reason. Needs a double confirmation." },
   input: z.object({ reason: reasonField("Why the period has to be reopened.") }).strict(),
   test: "D2-G4.7",
   async handler({ actor, params, input }) {
@@ -531,6 +596,11 @@ const periodsReopen = defineOp({
   },
 });
 
+// ACC T1.3 ▸ ทางเลือกเมื่อภาษีซื้อเกินภาษีขาย (ม.84) ◂
+const excessChoiceField = z
+  .enum(PP30_EXCESS_CHOICES)
+  .describe("What to do when input VAT is more than output VAT: CARRY_FORWARD to the next month (default from the book setting) or REFUND.");
+
 const periodsVatFiled = defineOp({
   id: "periods.vat-filed",
   method: "POST",
@@ -538,12 +608,14 @@ const periodsVatFiled = defineOp({
   kind: "write",
   action: "account.period.close",
   summary:
-    "Record that the VAT return (form PP.30) of one month has been filed, together with the output and input VAT that were on it. This is checklist item four when the period is closed.",
+    "Record that the VAT return (form PP.30) of one month has been filed. Every line of the return (sales at the standard rate, zero rated and exempt sales, purchases, output and input VAT, credit brought forward, net payable or excess) is taken from the books and kept as the filed figures. The amounts in the request are optional: they are stored as declared and a warning is returned when they differ from the books. This is checklist item four when the period is closed.",
   label: "ทำเครื่องหมายยื่น ภ.พ.30",
+  tool: { name: "account_file_vat_return", skill: "account_vat", hint: "Use after the owner has filed PP.30 for a month; read account_report kind vat-pp30 first. Proposed for confirmation." },
   input: z
     .object({
-      salesVatSatang: z.number().int().min(0).describe("Output VAT on the return, in satang."),
-      inputVatSatang: z.number().int().min(0).describe("Input VAT on the return, in satang."),
+      salesVatSatang: z.number().int().min(0).optional().describe("Output VAT on the return as filed, in satang. Optional; the books are used when it is missing."),
+      inputVatSatang: z.number().int().min(0).optional().describe("Input VAT on the return as filed, in satang. Optional; the books are used when it is missing."),
+      excessChoice: excessChoiceField.optional(),
       note: z.string().max(200).nullish().describe("How it was filed, for example through the e-filing site."),
     })
     .strict(),
@@ -552,24 +624,82 @@ const periodsVatFiled = defineOp({
     const key = periodParam(params.key);
     const res = await markVatFiled(ctxOf(actor), {
       periodKey: key,
-      salesVat: input.salesVatSatang,
-      inputVat: input.inputVatSatang,
-      userId: null,
+      salesVat: input.salesVatSatang ?? null,
+      inputVat: input.inputVatSatang ?? null,
+      excessChoice: input.excessChoice ?? null,
+      // ACC T1.7 ▸ ผู้ทำ = คีย์ API / ผู้ใช้ที่ยืนยันข้อเสนอของเลขา (ประวัติแสดงป้ายถูก ไม่ใช่ "ระบบ") ◂
+      userId: actorAuditId(actor),
+      actorType: actorAuditType(actor),
       note: input.note ?? null,
     });
     if (!res.ok) {
       // "งวด … ทำเครื่องหมายยื่นไปแล้ว" = มีของอยู่แล้ว ⇒ 409 duplicate (ยิงซ้ำไม่ใช่คำขอผิดรูป)
       if (res.reason.includes("ไปแล้ว")) {
-        throw new ApiError(409, "duplicate", res.reason, "This period is already marked as filed.");
+        throw new ApiError(409, "duplicate", res.reason, "This period is already marked as filed. File an additional return instead.");
       }
       failWith(res.reason);
     }
-    return { period: key, vatFiled: true };
+    return { period: key, vatFiled: true, return: res.lines, warnings: res.warnings };
+  },
+});
+
+const periodsVatAdditional = defineOp({
+  id: "periods.vat-additional",
+  method: "POST",
+  path: "/periods/{key}/vat-additional",
+  kind: "write",
+  action: "account.period.close",
+  summary:
+    "File an additional VAT return (PP.30) for a month that is already marked as filed, after documents changed that month. The new figures come from the books; the difference against the latest filed figures is returned and kept with its own record. Refused when nothing changed.",
+  label: "ยื่นแบบ ภ.พ.30 เพิ่มเติม",
+  tool: { name: "account_file_vat_additional", skill: "account_vat", hint: "Use when account_report kind vat-pp30 shows amendmentNeeded for a filed month. Proposed for confirmation." },
+  input: z
+    .object({
+      excessChoice: excessChoiceField.optional(),
+      note: z.string().max(200).nullish().describe("Why the additional return is filed."),
+    })
+    .strict(),
+  test: "D2-G4.9",
+  async handler({ actor, params, input }) {
+    const key = periodParam(params.key);
+    const res = await fileVatAdditional(ctxOf(actor), { periodKey: key, userId: null, note: input.note ?? null, excessChoice: input.excessChoice ?? null });
+    if (!res.ok) {
+      if (res.reason.includes("ยังไม่ได้ทำเครื่องหมาย")) throw stateConflict(res.reason);
+      if (res.reason.includes("ไม่มีอะไรต้องยื่นเพิ่มเติม")) throw stateConflict(res.reason);
+      failWith(res.reason);
+    }
+    return { period: key, seq: res.seq, return: res.lines, diff: res.diff, warnings: res.warnings };
+  },
+});
+
+const periodsVatCreditCarry = defineOp({
+  id: "periods.vat-credit-carry",
+  method: "POST",
+  path: "/periods/{key}/vat-credit-carry",
+  kind: "write",
+  action: "account.period.close",
+  summary:
+    "Set the VAT credit brought forward into one month by hand, for example to match what the accountant filed. Every change is kept as history with its reason. Send amountSatang null to go back to the amount the system works out from the previous month.",
+  label: "แก้เครดิตภาษียกมา ภ.พ.30",
+  tool: { name: "account_set_vat_credit_carry", skill: "account_vat", hint: "Only when the owner says the credit brought forward is wrong. Proposed for confirmation." },
+  input: z
+    .object({
+      amountSatang: z.number().int().min(0).nullable().describe("Credit brought forward in satang, or null to use the system amount again."),
+      reason: z.string().min(3).max(500).describe("Why the credit is being changed. Kept in the history."),
+    })
+    .strict(),
+  test: "D2-G4.8",
+  async handler({ actor, params, input }) {
+    const key = periodParam(params.key);
+    const res = await setVatCreditCarry(ctxOf(actor), { periodKey: key, amountSatang: input.amountSatang, reason: input.reason, userId: null });
+    if (!res.ok) failWith(res.reason);
+    return { period: key, creditBroughtForwardSatang: res.amountSatang, source: res.source };
   },
 });
 
 const periodsVatUnfiled = defineOp({
   id: "periods.vat-unfiled",
+  tool: { name: "account_unfile_vat", skill: "account_vat", hint: "Use only when a VAT return was marked filed by mistake. Proposed for a two-step confirmation." }, // ACC T7.1 ◂
   method: "DELETE",
   path: "/periods/{key}/vat-filed",
   kind: "danger",
@@ -579,9 +709,10 @@ const periodsVatUnfiled = defineOp({
   label: "ยกเลิกเครื่องหมายยื่น ภ.พ.30",
   input: z.object({ reason: reasonField("Why the filed mark is being removed.") }).strict(),
   test: "D2-G4.3",
-  async handler({ actor, params }) {
+  async handler({ actor, params, input }) {
     const key = periodParam(params.key);
-    const res = await unmarkVatFiled(ctxOf(actor), key);
+    // ACC T1.7 ▸ ไม่ลบแถว — เก็บใคร/เมื่อไร/เหตุผล ◂
+    const res = await unmarkVatFiled(ctxOf(actor), key, { userId: actorAuditId(actor), reason: input.reason, actorType: actorAuditType(actor) });
     if (!res.ok) {
       if (res.reason.includes("ยังไม่ได้ทำเครื่องหมาย")) throw notFound(res.reason);
       failWith(res.reason);
@@ -610,6 +741,10 @@ const assetsRegisterInput = z
     expenseAccountId: idField("Ledger account of the depreciation expense, usually 6800."),
     sourceDocumentId: idField("Id of the asset purchase document this asset came from, if there is one.").nullish(),
     note: z.string().max(500).nullish().describe("Free note kept with the asset."),
+    taxClass: z
+      .enum(ASSET_TAX_CLASSES)
+      .optional()
+      .describe("Tax class: LAND is never depreciated; BUILDING, TEMP_BUILDING, COMPUTER, PASSENGER_CAR (10 seats or fewer), INTANGIBLE and OTHER (default) are compared with the tax depreciation ceilings and returned as warnings, never blocked."),
   })
   .strict()
   .superRefine((v, ctx) => {
@@ -620,16 +755,22 @@ const assetsRegisterInput = z
 
 const assetsRegister = defineOp({
   id: "assets.register",
+  tool: { name: "account_register_asset", skill: "account_ledger", hint: "Use to add a fixed asset that was bought earlier or outside a purchase document. Proposed for confirmation." }, // ACC T7.1 ◂
   method: "POST",
   path: "/assets",
   kind: "write",
   action: "account.asset.register",
   summary:
-    "Put a fixed asset on the register so monthly depreciation can be run on it. Depreciation is straight line: the cost minus the residual value spread over the useful life, with the last month taking the rounding.",
+    "Put a fixed asset on the register so monthly depreciation can be run on it. Depreciation is straight line: the cost minus the residual value spread over the useful life. When depreciation starts after the 1st of a month the first month is prorated by days and one extra month at the end takes what is left; the last month always takes the rounding. Land is never depreciated. Warnings (tax depreciation ceiling, passenger car cost cap) come back in `warnings` and never block.",
   label: "ขึ้นทะเบียนสินทรัพย์",
   input: assetsRegisterInput,
   test: "D2-G3.1",
   async handler({ actor, input }) {
+    // audit 1214 S2-A (ความเท่ากัน) ▸ ขึ้นทะเบียนจากเอกสารซื้อ = ต้องดูเอกสารฝั่งนั้นได้ (เท่าหน้าจอ) ◂
+    if (input.sourceDocumentId) {
+      const src = await tenantDb({ tenantId: actor.tenantId, systemId: actor.systemId }).accountDocument.findFirst({ where: { id: input.sourceDocumentId, systemId: actor.systemId }, select: { docType: true } });
+      if (src) assertActorDocSide(actor, "account.doc.view", src.docType);
+    }
     const ctx = ctxOf(actor);
     const res = await registerAsset(ctx, {
       name: input.name,
@@ -644,6 +785,7 @@ const assetsRegister = defineOp({
       expenseAccountId: input.expenseAccountId,
       sourceDocumentId: input.sourceDocumentId ?? null,
       note: input.note ?? null,
+      taxClass: input.taxClass ?? null,
     });
     if (!res.ok) {
       if (res.reason.includes("ขึ้นทะเบียนสินทรัพย์ไปแล้ว")) {
@@ -653,7 +795,34 @@ const assetsRegister = defineOp({
     }
     const detail = await assetDetail(ctx, res.id);
     if (!detail) throw notFound(ERR.ASSET_NOT_FOUND);
-    return assetDetailView(detail);
+    return { ...assetDetailView(detail), warnings: res.warnings };
+  },
+});
+
+// ACC T4.3 ▸ ประเภททางภาษีของสินทรัพย์ (ที่ดิน = ไม่คิดค่าเสื่อม · เพดานทางภาษี = คำเตือน) ◂
+const assetsSetTaxClass = defineOp({
+  id: "assets.set-tax-class",
+  method: "POST",
+  path: "/assets/{id}/tax-class",
+  kind: "write",
+  action: "account.asset.manage",
+  summary:
+    "Set the tax class of a fixed asset. LAND stops depreciation from the next run (what was already posted stays). The other classes are compared with the tax depreciation ceilings and the passenger car cost cap; differences come back as warnings and never change the accounting depreciation. Disposed assets are refused with 409.",
+  label: "ตั้งประเภททางภาษีของสินทรัพย์",
+  tool: { name: "account_set_asset_tax_class", skill: "account_ledger", hint: "Use when the owner says an asset is land, a building, a computer or a passenger car; read account_assets first. Proposed for confirmation." },
+  input: z.object({ taxClass: z.enum(ASSET_TAX_CLASSES).describe("New tax class of the asset.") }).strict(),
+  test: "T4.3-API",
+  async handler({ actor, params, input }) {
+    const ctx = ctxOf(actor);
+    const res = await setAssetTaxClass(ctx, params.id ?? "", input.taxClass);
+    if (!res.ok) {
+      if (res.reason.startsWith("ไม่พบ")) throw notFound(res.reason);
+      if (res.reason.includes("ไปแล้ว")) throw stateConflict(res.reason);
+      failWith(res.reason);
+    }
+    const detail = await assetDetail(ctx, params.id ?? "");
+    if (!detail) throw notFound(ERR.ASSET_NOT_FOUND);
+    return { ...assetDetailView(detail), warnings: res.warnings, depreciatedBeforeSatang: res.depreciatedBefore };
   },
 });
 
@@ -666,7 +835,7 @@ const assetsDepreciationRun = defineOp({
   summary:
     "Run monthly depreciation for a period and post the journal entry for it. Safe to call again: an asset that already has the period posted comes back under skipped, so nothing is booked twice. Preview the same period first to see what it will do.",
   label: "รันค่าเสื่อมของงวด",
-  tool: { name: "account_run_depreciation", hint: "Posts the monthly depreciation entry for one period. Proposed for confirmation." },
+  tool: { name: "account_run_depreciation", skill: "account_ledger", hint: "Posts the monthly depreciation entry for one period. Proposed for confirmation." },
   input: z
     .object({
       period: z
@@ -679,7 +848,8 @@ const assetsDepreciationRun = defineOp({
   test: "D2-G3.4",
   async handler({ actor, input }) {
     const ctx = ctxOf(actor);
-    const res = await runDepreciation(ctx, input.period ?? currentPeriodKey());
+    const res = await runDepreciation(ctx, input.period ?? undefined); // audit 1214 กลาง 14 ▸ ค่าเริ่ม = เดือนของนาฬิกาบัญชี ◂
+    if (res.error) failWith(res.error);
     const numbers = await journalNumbersOf(
       ctx,
       res.posted.map((p) => p.entryId),
@@ -715,6 +885,7 @@ const assetsDisposeInput = z
 
 const assetsDispose = defineOp({
   id: "assets.dispose",
+  tool: { name: "account_dispose_asset", skill: "account_ledger", hint: "Use when a fixed asset is sold or written off. Proposed for a two-step confirmation." }, // ACC T7.1 ◂
   method: "POST",
   path: "/assets/{id}/dispose",
   kind: "danger",
@@ -764,6 +935,7 @@ const assetsDispose = defineOp({
 
 export const GL_WRITE_OPS: ApiOp[] = [
   journalCreate,
+  journalApprove,
   journalReverse,
   journalFlag,
   chartCreate,
@@ -774,8 +946,11 @@ export const GL_WRITE_OPS: ApiOp[] = [
   periodsClose,
   periodsReopen,
   periodsVatFiled,
+  periodsVatAdditional,
+  periodsVatCreditCarry,
   periodsVatUnfiled,
   assetsRegister,
+  assetsSetTaxClass,
   assetsDepreciationRun,
   assetsDispose,
 ];

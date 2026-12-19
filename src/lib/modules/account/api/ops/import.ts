@@ -19,7 +19,9 @@
 
 import { z } from "zod";
 import { previewImportCore, runImportCore } from "../../import-core";
-import { buildTemplateCsv, type ColumnMapping, type ImportKind } from "../../import-shared";
+import { buildTemplateCsv, importKindSideViewAction, type ColumnMapping, type ImportKind } from "../../import-shared";
+import { actorCan, type ApiActor } from "../actor";
+import { sideDenied } from "../side-guard";
 import { accountRateGuard } from "../../rate-limit";
 import { getPolicy, fiscalYearOf } from "../../policy";
 import { getSettings } from "../../service";
@@ -35,6 +37,12 @@ const mappingField = z.record(z.string(), z.number().int()).optional().describe(
 //   `accountRateGuard` เป็นคำสั่งแรกของ handler ทั้งสองตัว และสิ่งเดียวที่มันเขียนคือตัวนับของถังเพดานเอง (`ChatRateBucket` — ไม่ใช่ข้อมูล
 //   ของร้าน · หน้าต่างรีเซ็ตตามเวลา ไม่ตามจำนวนครั้งที่ถูกปฏิเสธ) ⇒ ติดธง nothingWritten ให้ `withIdempotency` ปล่อยการจอง — ส่งซ้ำด้วยคีย์เดิม
 //   หลังหน้าต่างหมดได้ทำงานจริง (เดิมเก็บ 429 ไว้ตอบซ้ำ 24 ชม.) ◂
+/** รวม m2 (audit 1214) — นำเข้าเอกสารต้องดูฝั่งนั้นได้ (documents_expense = account.expense.view) · ตรวจก่อนเพดานอัตรา/เขียนใด ๆ */
+function assertImportSide(actor: ApiActor, kind: string): void {
+  const need = importKindSideViewAction(kind);
+  if (need && !actorCan(actor, need)) throw sideDenied(actor, need);
+}
+
 function rateLimited(reason: string): never {
   throw nothingWritten(new ApiError(429, "rate_limited", reason, "Rate limit exceeded."));
 }
@@ -60,6 +68,7 @@ const importPreview = defineOp({
   input: importPreviewInput,
   test: "D3-R2.1",
   async handler({ actor, input }) {
+    assertImportSide(actor, input.kind);
     const res = await previewImportCore(actor.tenantId, actor.systemId, input.kind, input.text, input.mapping as ColumnMapping | undefined);
     if (!res.ok) throw new ApiError(422, "unprocessable", res.reason, "The file could not be read.");
     return {
@@ -86,6 +95,7 @@ const importRunInput = z
 
 const importRun = defineOp({
   id: "import.run",
+  tool: { name: "account_import_csv", skill: "account_records", hint: "Use when the user pastes CSV rows of contacts, products or opening balances to import. Proposed for confirmation." }, // ACC T7.1 ◂
   method: "POST",
   path: "/import/run",
   kind: "write",
@@ -95,6 +105,7 @@ const importRun = defineOp({
   input: importRunInput,
   test: "D3-R2.2",
   async handler({ actor, input }) {
+    assertImportSide(actor, input.kind);
     const rate = await accountRateGuard("import", actor.systemId);
     if (!rate.ok) rateLimited(rate.reason);
     const res = await runImportCore(
@@ -139,6 +150,7 @@ const reportsEmailInput = z.object({ kind: z.enum(["daily", "weekly"]) }).strict
 
 const reportsEmail = defineOp({
   id: "reports.email",
+  tool: { name: "account_email_report", skill: "account_close", hint: "Use to send the daily or weekly summary e-mail now. Proposed for confirmation." }, // ACC T7.1 ◂
   method: "POST",
   path: "/reports/email",
   kind: "write",

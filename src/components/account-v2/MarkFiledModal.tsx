@@ -3,7 +3,8 @@
 // MarkFiledModal — "ทำเครื่องหมายนำส่งแล้ว" (WO 5.4 · DESIGN-SPEC-V2 §10.5 "(งวด)" · g11 bulk bar)
 // เปิดผ่าน query `?markFiled=1&ids=…` (pattern เดียวกับ FinanceModal `?edit=`) — server หน้า wht เตรียม
 // `summary` มาให้แล้ว (ตรวจว่า certs ที่เลือกอยู่แบบ/งวดเดียวกันหรือยัง) ตัวนี้แค่ยืนยัน+เรียก server action
-import { useTransition } from "react";
+import type { PndFormNumber } from "@/lib/modules/account/wht-forms";
+import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Modal } from "./Modal";
 import { formatBaht } from "@/lib/ui/money";
@@ -12,7 +13,7 @@ import { markFiledAction } from "@/app/app/sys/[id]/account/wht/actions";
 export type MarkFiledSummary =
   | {
       ok: true;
-      form: 3 | 53;
+      form: number;
       periodKey: string;
       periodLabel: string;
       certCount: number;
@@ -33,13 +34,17 @@ export function MarkFiledModal({
 }) {
   const router = useRouter();
   const [pending, start] = useTransition();
+  const [err, setErr] = useState("");
   const close = () => router.push(closeHref);
 
   const confirm = () => {
     if (!summary.ok) return;
     start(async () => {
-      const res = await markFiledAction(systemId, { form: summary.form, periodKey: summary.periodKey });
+      setErr("");
+      const res = await markFiledAction(systemId, { form: summary.form as PndFormNumber, periodKey: summary.periodKey });
+      // ACCOUNT-FIX A5 — เดิมไม่มี else: ล้มเหลวแล้วโมดัลเงียบ ผู้ใช้ไม่รู้ว่าไม่ได้บันทึก
       if (res.ok) router.push(closeHref);
+      else setErr(res.reason);
     });
   };
 
@@ -83,13 +88,18 @@ export function MarkFiledModal({
           {summary.reason}
         </p>
       )}
+      {err && (
+        <p className="mt-3 text-sm text-[color:var(--color-danger)]" role="alert" data-testid="mark-filed-action-err">
+          {err}
+        </p>
+      )}
       <div className="mt-4 flex justify-end gap-2">
         <button type="button" className="btn btn-ghost" onClick={close}>
           ยกเลิก
         </button>
         {summary.ok && (
           <button type="button" className="btn btn-primary" disabled={pending} onClick={confirm} data-testid="mark-filed-confirm">
-            {pending ? "กำลังบันทึก…" : "✓ ยืนยันทำเครื่องหมายนำส่งแล้ว"}
+            {pending ? "กำลังบันทึก…" : "ยืนยันนำส่งทั้งงวด"}
           </button>
         )}
       </div>

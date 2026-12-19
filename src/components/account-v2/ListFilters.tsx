@@ -8,6 +8,7 @@
 // มือถือ (f13): แถวเดียว [ช่องค้นหา][ปุ่มกรวยเปิด sheet] — ช่วงวันที่/ผู้ติดต่อ/ตัวกรองเพิ่มเติมย้ายเข้า bottom sheet
 // "use client" เพราะต้องสลับ layout ตามความกว้างจอ (isMobile) + เปิด/ปิด sheet — ฟอร์มยังเป็น GET ธรรมดา
 // (ค่าที่กรอกในทั้งสอง layout ไม่ชนกัน เพราะ render แค่ชุดเดียวต่อครั้ง ไม่ใช่ซ่อนด้วย CSS — กัน input ชื่อซ้ำส่งค่าซ้อนกัน)
+import { DateInput } from "./DateInput";
 import { useEffect, useRef, useState } from "react";
 import { AccountIcon } from "./AccountIcon";
 import { SlideOver } from "./SlideOver";
@@ -79,12 +80,17 @@ export function ListFilters({
     return () => mq.removeEventListener("change", onChange);
   }, []);
 
+  // U3: เดสก์ท็อปไม่มีปุ่ม "ใช้ตัวกรอง" → เปลี่ยน select/วันที่ แล้วส่งฟอร์มเลย (มือถือใช้ปุ่มใน sheet)
+  const autoSubmit = isMobile ? undefined : () => formRef.current?.requestSubmit();
+  const autoCommit = isMobile ? undefined : () => window.setTimeout(() => formRef.current?.requestSubmit(), 0);
+
   const presetField = (
     <label className="flex items-center gap-1.5 rounded-lg border px-2 text-sm">
       <AccountIcon name="calendar" className="h-4 w-4 text-[color:var(--color-muted)]" />
       <span className="sr-only">ช่วงวันที่</span>
       <select
         name="preset"
+        onChange={autoSubmit}
         defaultValue={preset}
         className="border-0 bg-transparent py-2 pr-1 outline-none"
         data-testid="filter-preset"
@@ -102,11 +108,13 @@ export function ListFilters({
     <>
       <label className="flex items-center gap-1 text-sm">
         <span className="sr-only">วันที่เริ่ม</span>
-        <input type="date" name="from" defaultValue={value.from} className="input w-auto" />
+        {/* UR5: ช่องวันที่ส่งตอนออกจากช่อง (blur) — onChange ยิงทุกตัวอักษรที่พิมพ์ (ปี 2 → 20 → 202 …) */}
+        {/* H-16: ช่องวันที่ไทย (DateInput) แทน native mm/dd/yyyy · ส่งตอนออกจากช่องเมื่อค่าเปลี่ยน (onCommit) */}
+        <span className="w-40"><DateInput name="from" defaultValue={value.from} onCommit={autoCommit} testId="filter-from" /></span>
       </label>
       <label className="flex items-center gap-1 text-sm">
         <span className="sr-only">ถึงวันที่</span>
-        <input type="date" name="to" defaultValue={value.to} className="input w-auto" />
+        <span className="w-40"><DateInput name="to" defaultValue={value.to} onCommit={autoCommit} testId="filter-to" /></span>
       </label>
     </>
   );
@@ -115,7 +123,7 @@ export function ListFilters({
     <label className="flex items-center gap-1.5 rounded-lg border px-2 text-sm">
       <AccountIcon name="user" className="h-4 w-4 text-[color:var(--color-muted)]" />
       <span className="sr-only">ผู้ติดต่อ</span>
-      <select name="contactId" defaultValue={value.contactId ?? ""} className="border-0 bg-transparent py-2 pr-1 outline-none">
+      <select name="contactId" onChange={autoSubmit} defaultValue={value.contactId ?? ""} className="border-0 bg-transparent py-2 pr-1 outline-none">
         <option value="">ผู้ติดต่อ: ทั้งหมด</option>
         {contacts.map((c) => (
           <option key={c.id} value={c.id}>

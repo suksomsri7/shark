@@ -9,10 +9,11 @@ import type {
   AccountWhtIncomeType,
 } from "@prisma/client";
 import { loadAccountSystem } from "./guard";
-import { assertAccountCan, writeAudit, mc } from "./access";
+import { assertAccountCan, assertExpenseDocId, writeAudit, mc } from "./access";
+import { screenAck, withScreenLegal } from "./legal-gate";
 import { permissionValue } from "@/lib/core/rbac";
 // WO 8.3 (§9.4): เพดานอนุมัติ + ส่งต่อให้ผู้มีอำนาจสูงกว่า
-import { checkApprovalCap } from "./approval-cap";
+import { checkApprovalCap, checkPersonCapForDoc } from "./approval-cap";
 import { emitAccountEvent } from "./service";
 import {
   createExpenseDoc,
@@ -22,6 +23,7 @@ import {
   voidVendorPayment,
   voidExpenseDoc,
   receivePurchaseTaxInvoice,
+  markPurchaseTaxInvoiceNotClaimable,
   markAssetReceived,
   createPurchaseOrder,
   submitForApproval,
@@ -34,6 +36,7 @@ import {
   type ExpLineInput,
   type VatPurchaseMode,
 } from "./expense";
+import { CANCEL_REASON_REQUIRED_TH } from "./cancel-reason"; // ACC T4.4 ◂
 
 // ─────────────────── helpers ───────────────────
 
@@ -87,7 +90,7 @@ export async function createExpenseDocAction(formData: FormData) {
   const systemId = str(formData, "systemId");
   const docType = str(formData, "docType") as AccountDocType;
   const { auth, tenantId, userId } = await loadAccountSystem(systemId);
-  assertAccountCan(auth, "account.doc.create");
+  assertAccountCan(auth, "account.expense.create");
   if (!(docType in EXP_DOC_PREFIX)) redirect(`/app/sys/${systemId}/account/purchases`);
   const lines = parseLines(formData);
   const base = pathFor(systemId, docType);
@@ -116,7 +119,7 @@ export async function createExpenseDocAction(formData: FormData) {
     : await createExpenseDoc({
         ...common,
         depositPaymentId,
-        vatPurchaseMode: (str(formData, "vatPurchaseMode") as VatPurchaseMode) || "CLAIM",
+        vatPurchaseMode: (str(formData, "vatPurchaseMode") as VatPurchaseMode) || undefined, // ACC T1.4: ไม่เลือก = ค่าเริ่มตามคู่ค้า/ธงบัญชี (เดิม CLAIM)
       });
   await writeAudit({
     tenantId,
@@ -135,8 +138,9 @@ export async function updateExpenseDocAction(formData: FormData) {
   const docType = str(formData, "docType") as AccountDocType;
   const id = str(formData, "id");
   const { auth, tenantId, userId } = await loadAccountSystem(systemId);
-  assertAccountCan(auth, "account.doc.create");
-  await updateExpenseDoc(tenantId, systemId, id, {
+  // audit 1214 RV2 (MF1) ▸ ต้องเป็นเอกสารฝั่งจ่ายจริง (เดิมตรวจแค่คีย์ฝั่งจ่าย — แก้ร่างฝั่งรายรับได้) ◂
+  await assertExpenseDocId(auth, "account.expense.create", { tenantId, systemId }, id);
+  const upd = await updateExpenseDoc(tenantId, systemId, id, {
     contactId: str(formData, "contactId") || null,
     issueDate: date(formData, "issueDate"),
     dueDate: date(formData, "dueDate") ?? null,
@@ -152,10 +156,11 @@ export async function updateExpenseDocAction(formData: FormData) {
     action: "account.doc.create",
     targetType: "AccountDocument",
     targetId: id,
+    ...(upd.ok ? {} : { after: { error: upd.reason } }),
   });
   const base = pathFor(systemId, docType);
   revalidatePath(`${base}/${id}`);
-  redirect(`${base}/${id}`);
+  redirect(upd.ok ? `${base}/${id}` : `${base}/${id}?err=${encodeURIComponent(upd.reason)}`);
 }
 
 // ─────────────────── บันทึก/ออกเอกสาร ───────────────────
@@ -165,15 +170,21 @@ export async function issueExpenseDocAction(formData: FormData) {
   const docType = str(formData, "docType") as AccountDocType;
   const id = str(formData, "id");
   const { auth, tenantId, userId } = await loadAccountSystem(systemId);
-  assertAccountCan(auth, "account.doc.issue");
-  const res = await issueExpenseDoc(tenantId, systemId, id);
+  await assertExpenseDocId(auth, "account.expense.issue", { tenantId, systemId }, id); // audit 1214 RV2 (MF1) ▸ เอกสารฝั่งจ่ายจริงเท่านั้น ◂
+  // audit 1214 S2-A (S4-M3) ▸ เพดานอนุมัติรายคนใช้กับการออกเอกสารชนิดที่มีเพดาน (ซื้อ/ค่าใช้จ่าย/ซื้อสินทรัพย์) ด้วย — ไม่ใช่เฉพาะอนุมัติ PO ◂
+  const capRes = await checkPersonCapForDoc({ tenantId, systemId, docId: id, m: mc(auth), userId });
+  if (!capRes.ok) redirect(`${pathFor(systemId, docType)}/${id}?err=${encodeURIComponent(capRes.reason)}`);
+  // T0.4 — รหัสคำเตือนกฎหมายที่ผู้ใช้ติ๊กยืนยันในฟอร์ม
+  const ack = screenAck(formData.getAll("ack"), userId);
+  // ACC T1.7 ▸ บริบทการยืนยันรอบงาน (ด่านเดือนที่ยื่นแล้วในชั้นลงบัญชี) ◂
+  const res = await withScreenLegal(ack, () => issueExpenseDoc(tenantId, systemId, id, { ack, personCap: { m: mc(auth) } })); // audit 1214 RV2 (SF4) ▸ วงเงินตรวจซ้ำใต้ล็อกแถว ◂
   await writeAudit({
     tenantId,
     actorId: userId,
     action: "account.doc.issue",
     targetType: "AccountDocument",
     targetId: id,
-    after: res.ok ? { docNo: res.docNo } : { error: res.reason },
+    after: res.ok ? { docNo: res.docNo } : { error: res.reason, ...(res.legal ? { legal: res.legal.warnings.map((w) => w.code) } : {}) },
   });
   const path = `${pathFor(systemId, docType)}/${id}`;
   revalidatePath(path);
@@ -186,7 +197,8 @@ export async function recordVendorPaymentAction(formData: FormData) {
   const id = str(formData, "id");
   const { auth, tenantId, userId } = await loadAccountSystem(systemId);
   assertAccountCan(auth, "account.payment.record");
-  const res = await recordVendorPayment(tenantId, systemId, id, {
+  await assertExpenseDocId(auth, "account.expense.view", { tenantId, systemId }, id); // audit 1214 RV3 (S7) ▸ เอกสารฝั่งจ่ายจริง + ต้องดูฝั่งจ่ายได้ ◂
+  const res = await withScreenLegal(screenAck(formData.getAll("ack"), userId), () => recordVendorPayment(tenantId, systemId, id, {
     paidAt: date(formData, "paidAt"),
     channel: (str(formData, "channel") as AccountPayChannel) || "TRANSFER",
     financeAccountId: str(formData, "financeAccountId") || null,
@@ -197,7 +209,7 @@ export async function recordVendorPaymentAction(formData: FormData) {
     feeAmount: Math.round((num(formData, "feeAmount") ?? 0) * 100),
     note: str(formData, "note") || null,
     createdById: userId,
-  });
+  }));
   await writeAudit({
     tenantId,
     actorId: userId,
@@ -217,15 +229,18 @@ export async function voidVendorPaymentAction(formData: FormData) {
   const id = str(formData, "id");
   const paymentId = str(formData, "paymentId");
   const { auth, tenantId, userId } = await loadAccountSystem(systemId);
-  assertAccountCan(auth, "account.payment.void");
-  const res = await voidVendorPayment(tenantId, systemId, id, paymentId, str(formData, "reason"));
+  await assertExpenseDocId(auth, "account.payment.void", { tenantId, systemId }, id); // audit 1214 RV2 (MF1) ▸ การจ่ายของเอกสารฝั่งจ่ายจริงเท่านั้น ◂
+  // ACC T4.4 (G2) ▸ เหตุผลการยกเลิกต้องมี · เก็บใน AuditLog ◂
+  const reason = str(formData, "reason").trim();
+  if (!reason) redirect(`${pathFor(systemId, docType)}/${id}?err=${encodeURIComponent(CANCEL_REASON_REQUIRED_TH)}`);
+  const res = await withScreenLegal(screenAck(formData.getAll("ack"), userId), () => voidVendorPayment(tenantId, systemId, id, paymentId, reason));
   await writeAudit({
     tenantId,
     actorId: userId,
     action: "account.payment.void",
     targetType: "AccountDocumentPayment",
     targetId: paymentId,
-    after: res.ok ? { ok: true } : { error: res.reason },
+    after: res.ok ? { ok: true, reason } : { error: res.reason, reason },
   });
   const path = `${pathFor(systemId, docType)}/${id}`;
   revalidatePath(path);
@@ -238,14 +253,19 @@ export async function voidExpenseDocAction(formData: FormData) {
   const id = str(formData, "id");
   const { auth, tenantId, userId } = await loadAccountSystem(systemId);
   assertAccountCan(auth, "account.doc.void");
-  const res = await voidExpenseDoc(tenantId, systemId, id, str(formData, "reason"));
+  assertAccountCan(auth, "account.expense.view"); // audit 1214 S2-A ▸ เอกสารฝั่งจ่าย ⇒ ต้องดูฝั่งจ่ายได้ (เท่า REST) ◂
+  await assertExpenseDocId(auth, "account.expense.view", { tenantId, systemId }, id); // audit 1214 RV2 (MF1) ▸ เอกสารฝั่งจ่ายจริงเท่านั้น ◂
+  // ACC T4.4 (G2) ▸ เหตุผลการยกเลิกต้องมี · เก็บใน AuditLog ◂
+  const reason = str(formData, "reason").trim();
+  if (!reason) redirect(`${pathFor(systemId, docType)}/${id}?err=${encodeURIComponent(CANCEL_REASON_REQUIRED_TH)}`);
+  const res = await voidExpenseDoc(tenantId, systemId, id, reason);
   await writeAudit({
     tenantId,
     actorId: userId,
     action: "account.doc.void",
     targetType: "AccountDocument",
     targetId: id,
-    after: res.ok ? { ok: true } : { error: res.reason },
+    after: res.ok ? { ok: true, reason } : { error: res.reason, reason },
   });
   const path = `${pathFor(systemId, docType)}/${id}`;
   revalidatePath(path);
@@ -259,25 +279,69 @@ export async function receivePtxAction(formData: FormData) {
   const id = str(formData, "id");
   const { auth, tenantId, userId } = await loadAccountSystem(systemId);
   assertAccountCan(auth, "account.payment.record");
-  const res = await receivePurchaseTaxInvoice(tenantId, systemId, id);
+  assertAccountCan(auth, "account.expense.view"); // audit 1214 S2-A ▸ เอกสารฝั่งจ่าย ⇒ ต้องดูฝั่งจ่ายได้ (เท่า REST) ◂
+  await assertExpenseDocId(auth, "account.expense.view", { tenantId, systemId }, id); // audit 1214 RV3 (S7) ▸ เอกสารฝั่งจ่ายจริงเท่านั้น ◂
+  // ACC T1.5 — วันที่ในใบ · เลขที่ใบของผู้ขาย · วันที่ลงภาษีซื้อ (ค่าเริ่ม วันนี้) · รหัสคำเตือนที่ยืนยัน
+  // ACC T1.7 — ห่อบริบทยืนยัน: รับใบกำกับเข้าเดือนที่ยื่น ภ.พ.30 แล้ว ⇒ เตือน + ยืนยัน (รหัสชุดเดียวกัน)
+  const ack = screenAck(formData.getAll("ack"), userId);
+  const res = await withScreenLegal(ack, () =>
+    receivePurchaseTaxInvoice(tenantId, systemId, id, {
+      vendorInvoiceDate: date(formData, "vendorInvoiceDate") ?? null,
+      vendorInvoiceNo: formData.has("vendorInvoiceNo") ? str(formData, "vendorInvoiceNo") : undefined,
+      claimDate: date(formData, "claimDate") ?? null,
+      ack,
+    }),
+  );
   await writeAudit({
     tenantId,
     actorId: userId,
     action: "account.doc.issue",
     targetType: "AccountDocument",
     targetId: id,
-    after: res.ok ? { received: true } : { error: res.reason },
+    after: res.ok ? { received: true, lateNote: res.lateNote } : { error: res.reason },
   });
   const path = `${pathFor(systemId, "PURCHASE_TAX_INVOICE")}/${id}`;
+  const back = safeBack(str(formData, "back")) ?? path;
   revalidatePath(path);
-  redirect(res.ok ? path : `${path}?err=${encodeURIComponent(res.reason)}`);
+  redirect(res.ok ? back : `${back}${back.includes("?") ? "&" : "?"}err=${encodeURIComponent(res.reason)}`);
+}
+
+/** ปลายทางกลับหลังทำรายการ — เฉพาะทางภายในระบบบัญชีเดียวกัน */
+function safeBack(v: string): string | null {
+  return /^\/app\/sys\/[A-Za-z0-9_-]+\/account\/[A-Za-z0-9/_?=&.-]*$/.test(v) ? v : null;
+}
+
+/** ACC T1.4 §7 — ใบกำกับไม่มาแล้ว: บันทึก "เคลมไม่ได้" (ภาษีซื้อไม่ขอคืน) */
+export async function notClaimablePtxAction(formData: FormData) {
+  const systemId = str(formData, "systemId");
+  const id = str(formData, "id");
+  const { auth, tenantId, userId } = await loadAccountSystem(systemId);
+  assertAccountCan(auth, "account.payment.record");
+  assertAccountCan(auth, "account.expense.view"); // audit 1214 S2-A ▸ เอกสารฝั่งจ่าย ⇒ ต้องดูฝั่งจ่ายได้ (เท่า REST) ◂
+  await assertExpenseDocId(auth, "account.expense.view", { tenantId, systemId }, id); // audit 1214 RV3 (S7) ▸ เอกสารฝั่งจ่ายจริงเท่านั้น ◂
+  // ACC T1.7 — กลับรายการรอใบกำกับเข้าเดือนที่ยื่น ภ.พ.30 แล้ว ⇒ เตือน + ยืนยัน
+  const res = await withScreenLegal(screenAck(formData.getAll("ack"), userId), () =>
+    markPurchaseTaxInvoiceNotClaimable(tenantId, systemId, id, { reason: str(formData, "reason") || null }),
+  );
+  await writeAudit({
+    tenantId,
+    actorId: userId,
+    action: "account.doc.issue",
+    targetType: "AccountDocument",
+    targetId: id,
+    after: res.ok ? { notClaimable: true, reason: str(formData, "reason") || null } : { error: res.reason },
+  });
+  const path = `${pathFor(systemId, "PURCHASE_TAX_INVOICE")}/${id}`;
+  const back = safeBack(str(formData, "back")) ?? path;
+  revalidatePath(path);
+  redirect(res.ok ? back : `${back}${back.includes("?") ? "&" : "?"}err=${encodeURIComponent(res.reason)}`);
 }
 
 export async function markAssetReceivedAction(formData: FormData) {
   const systemId = str(formData, "systemId");
   const id = str(formData, "id");
   const { auth, tenantId, userId } = await loadAccountSystem(systemId);
-  assertAccountCan(auth, "account.doc.issue");
+  await assertExpenseDocId(auth, "account.expense.issue", { tenantId, systemId }, id); // audit 1214 RV2 (MF1) ◂
   const res = await markAssetReceived(tenantId, systemId, id);
   await writeAudit({
     tenantId,
@@ -299,7 +363,7 @@ export async function submitApprovalAction(formData: FormData) {
   const docType = str(formData, "docType") as AccountDocType;
   const id = str(formData, "id");
   const { auth, tenantId, userId } = await loadAccountSystem(systemId);
-  assertAccountCan(auth, "account.doc.create");
+  await assertExpenseDocId(auth, "account.expense.create", { tenantId, systemId }, id); // audit 1214 RV2 (MF1) ◂
   const res = await submitForApproval(tenantId, systemId, id);
   await writeAudit({
     tenantId,
@@ -319,7 +383,7 @@ export async function approvePOAction(formData: FormData) {
   const docType = str(formData, "docType") as AccountDocType;
   const id = str(formData, "id");
   const { auth, tenantId, userId } = await loadAccountSystem(systemId);
-  assertAccountCan(auth, "account.doc.approve");
+  await assertExpenseDocId(auth, "account.expense.approve", { tenantId, systemId }, id); // audit 1214 RV2 (MF1) ◂
   // วงเงินอนุมัติ (permissionValue) — ไม่มีค่า = ไม่จำกัด (OWNER/MANAGER)
   const maxSatang = permissionValue(mc(auth), "_maxApproveSatang");
   // WO 8.3 (§9.4): เกินเพดาน → **ยื่นเข้าสายอนุมัติ** ให้คนที่มีเพดานสูงกว่ากดแทน (ไม่ใช่แค่ปฏิเสธ)
@@ -379,7 +443,7 @@ export async function rejectPOAction(formData: FormData) {
   const docType = str(formData, "docType") as AccountDocType;
   const id = str(formData, "id");
   const { auth, tenantId, userId } = await loadAccountSystem(systemId);
-  assertAccountCan(auth, "account.doc.approve");
+  await assertExpenseDocId(auth, "account.expense.approve", { tenantId, systemId }, id); // audit 1214 RV2 (MF1) ◂
   const res = await rejectPurchaseOrder(tenantId, systemId, id, str(formData, "reason"));
   await writeAudit({
     tenantId,
@@ -399,7 +463,7 @@ export async function convertPOAction(formData: FormData) {
   const docType = str(formData, "docType") as AccountDocType;
   const id = str(formData, "id");
   const { auth, tenantId, userId } = await loadAccountSystem(systemId);
-  assertAccountCan(auth, "account.doc.create");
+  await assertExpenseDocId(auth, "account.expense.create", { tenantId, systemId }, id); // audit 1214 RV2 (MF1) ◂
   const res = await convertPurchaseOrder(tenantId, systemId, id, userId);
   if (!res.ok) {
     const path = `${pathFor(systemId, docType)}/${id}`;

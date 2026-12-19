@@ -50,6 +50,8 @@ export type ResolvedTarget = {
   ownerUserId?: string | null;
   /** CRM C1.7 ▸ ผู้ดูคนนี้มองไม่เห็นระเบียน CRM นี้ (การมองเห็น OWN/TEAM/ALL ของ CRM) — ตั้งต่อผู้ดูใน `hideInvisibleCrm` ◂ */
   crmHidden?: boolean;
+  /** audit 1214 S2-A ▸ เอกสารบัญชีฝั่งรายจ่าย — ด่านดูใช้ account.expense.view แทน account.doc.view ◂ */
+  accountExpenseSide?: boolean;
 };
 
 type Resolver = (ctx: KanbanCtx, ids: string[]) => Promise<Map<string, ResolvedTarget>>;
@@ -242,9 +244,14 @@ export const LINK_TYPES: Record<KanbanLinkKind, LinkTypeSpec> = {
     ...LINK_TYPE_META.ACCOUNT_DOC,
     modules: ["account"],
     action: "account.doc.view",
-    canView: (actor, target) => moduleGate(actor, { modules: ["account"], action: "account.doc.view" }, target),
-    href: (linkId, t) => (t.systemId && t.pathHint ? `/app/sys/${t.systemId}/account/docs/${t.pathHint}/${linkId}` : null),
+    // audit 1214 S2-A (ของค้างรอบ 2) ▸ เอกสารฝั่งจ่าย = ต้องดูฝั่งจ่ายได้ (เท่าหน้าบัญชี) — เดิม doc.view ตัวเดียวทุกชนิด ◂
+    canView: (actor, target) => moduleGate(actor, { modules: ["account"], action: target?.accountExpenseSide ? "account.expense.view" : "account.doc.view" }, target),
+    // audit 1214 UR8 ▸ pathHint = path สัมพัทธ์ใต้ /account จากตัวสร้างลิงก์กลางของบัญชี (เช่น `docs/INVOICE/<id>` · `expense/<id>` · `wht/<id>/print`)
+    //   เดิมต่อ `/docs/<docType>/<id>` เอง ⇒ เอกสารฝั่งจ่าย/50 ทวิ = 404 ◂
+    href: (_linkId, t) => (t.systemId && t.pathHint ? `/app/sys/${t.systemId}/account/${t.pathHint}` : null),
     resolve: async (ctx, ids) => {
+      // facade บัญชีแบบ lazy (account→crm→kanban อยู่ในวงโหลด — import หัวไฟล์จะติด TDZ เหมือนเส้น kanban→crm) ◂
+      const { accountDocHref, isExpenseDocType } = await import("@/lib/modules/account");
       const rows = await prisma.accountDocument.findMany({
         where: { ...scopeOf(ctx), id: { in: ids } },
         select: { id: true, systemId: true, docType: true, docNo: true, status: true, grandTotal: true },
@@ -258,7 +265,8 @@ export const LINK_TYPES: Record<KanbanLinkKind, LinkTypeSpec> = {
             subtitle: baht(r.grandTotal),
             status: th(ACC_STATUS_TH, r.status),
             systemId: r.systemId,
-            pathHint: r.docType,
+            pathHint: accountDocHref("", r.docType, r.id),
+            accountExpenseSide: isExpenseDocType(r.docType),
           },
         ]),
       );

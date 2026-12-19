@@ -10,6 +10,9 @@
 //   3) **วันที่คือ "วันไทย" `YYYY-MM-DD"` · เวลาจริงคือ ISO** — วันที่ออกเอกสาร/ครบกำหนดเป็น "วัน"
 //      ไม่ใช่ instant (ใช้ `dayKeyBkk` ตัวเดียวกับที่หน้าจอใช้ ⇒ ตัวเลขบนจอกับใน API ตรงกันเสมอ)
 
+import { isExpenseDocType } from "../doc-side"; // audit 1214 รอบ 2 (A) ◂
+import { depositSettlementView, type DepositSettlementView } from "../deposit-outcome"; // ACC T3 (A2) ◂
+import { badDebtStatusOf, type BadDebtStatusView } from "../bad-debt-shared"; // ACC T5c ◂
 import type { AccountDocStatus, AccountDocType } from "@prisma/client";
 import type { AttachmentView } from "@/components/account-v2/doc-editor-types";
 import type {
@@ -75,9 +78,23 @@ export type DocRowView = {
   overdue: boolean;
   tags: string[];
   source: string;
+  /** ACC T3 (A2) ▸ ใบรับ/จ่ายมัดจำที่คืน/ริบแล้ว (ฟิลด์ที่คำนวณ · null = ไม่เกี่ยว) ◂ */
+  depositSettlement: ReturnType<typeof depositSettlementApi>;
+  /** ACC T5c ▸ ตัดหนี้สูญ (ฟิลด์ที่คำนวณจากรายการชำระช่องทาง BAD_DEBT · status ในฐานยังเป็น PAID/PARTIAL) — null = ไม่เกี่ยว ◂ */
+  badDebt: ReturnType<typeof badDebtApi>;
   createdAt: string | null;
   updatedAt: string | null;
 };
+
+/** ACC T3 (A2) ▸ รูปเดียวทั้งรายการและรายละเอียด */
+export function depositSettlementApi(v: DepositSettlementView | null) {
+  return v ? { kind: v.kind, partial: v.partial, refundedSatang: v.refundedSatang, forfeitedSatang: v.forfeitedSatang, label: v.labelTh } : null;
+}
+
+/** ACC T5c ▸ รูปเดียวทั้งรายการและรายละเอียด */
+export function badDebtApi(v: BadDebtStatusView | null) {
+  return v ? { state: v.state, writtenOffSatang: v.writtenOffSatang, label: v.labelTh } : null;
+}
 
 export function docRow(d: ListDocumentsPage["rows"][number]): DocRowView {
   return {
@@ -100,6 +117,8 @@ export function docRow(d: ListDocumentsPage["rows"][number]): DocRowView {
     overdue: isOverdue({ status: d.status, dueDate: d.dueDate, validUntil: d.validUntil }),
     tags: [...d.tags],
     source: d.source,
+    depositSettlement: depositSettlementApi(depositSettlementView(d)),
+    badDebt: badDebtApi(badDebtStatusOf(d, d.payments)),
     createdAt: iso(d.createdAt),
     updatedAt: iso(d.updatedAt),
   };
@@ -236,6 +255,9 @@ export function docDetail(d: DocDetailData) {
     docNo: d.docNo,
     status: d.status,
     label: d.label,
+    depositSettlement: depositSettlementApi(d.depositSettlement), // ACC T3 (A2) ◂
+    badDebt: badDebtApi(d.badDebt), // ACC T5c ◂
+    collectionHold: d.collectionHold ? { reason: d.collectionHold.reason, at: d.collectionHold.at } : null, // ACC T7.9 ▸ พักการตามหนี้ ◂
     createdAt: iso(d.createdAt),
     issueDate: ymd(d.issueDate),
     dueDate: ymd(d.dueDate),
@@ -243,6 +265,8 @@ export function docDetail(d: DocDetailData) {
     contact: d.contact
       ? { id: d.contact.id, name: d.contact.name, taxId: d.contact.taxId, email: d.contact.email }
       : null,
+    // ACC T2.9 ▸ ผู้ขายที่ตรึงไว้ ณ วันออก (null = ยังไม่ตรึง — ใบร่าง/ใบเก่า ใช้ค่าตั้งปัจจุบัน) ◂
+    seller: d.seller ? { name: d.seller.name, address: d.seller.address, taxId: d.seller.taxId, branch: d.seller.branch, frozenAt: d.seller.frozenAt, frozenVia: d.seller.via } : null,
     lines: d.lines.map((l) => ({
       id: l.id,
       description: l.description,
@@ -252,6 +276,7 @@ export function docDetail(d: DocDetailData) {
       discountSatang: l.discount,
       vatRateBp: l.vatRateBp,
       amountSatang: l.amount,
+      kind: l.lineKind ?? null,
       account: l.account ? { code: l.account.code, name: l.account.name } : null,
     })),
     subTotalSatang: d.subTotal,
@@ -392,8 +417,14 @@ function trackedView(t: TrackedContactRow) {
  * `queryCount` (ตัวเลขวัดผลภายใน) · `calendar` (ไม่ได้เปิดในเส้นทางนี้) · `series`
  * (มี `GET /dashboard/series` ของตัวเองแล้ว — ไม่ส่งซ้ำให้ payload บวมทุกครั้งที่เปิดหน้า)
  */
-export function dashboardView(s: DashboardSnapshot) {
-  return {
+export function dashboardView(
+  s: DashboardSnapshot,
+  vis: { cash: boolean; pnl: boolean; receivables?: boolean; payables?: boolean } = { cash: true, pnl: true },
+) {
+  // audit 1214 R2 ▸ กติกาเดียวกับหน้าหลัก (dashboard-home dashHomeVisibility): เงินคงเหลือ/เงินอยู่ไหน = account.finance.manage ·
+  //   รายได้-ค่าใช้จ่ายจากสมุด (โดนัท · หมวดค่าใช้จ่าย) = account.report.view — ไม่มีสิทธิ์ = ไม่มีคีย์นั้นในผลเลย (ไม่ใช่ 0) + `hidden` บอกว่าซ่อนอะไร ◂
+  const hidden = [...(vis.cash ? [] : ["cash"]), ...(vis.pnl ? [] : ["income", "expense"])];
+  const full = {
     asOf: s.asOf,
     periodKey: s.periodKey,
     year: s.year,
@@ -422,6 +453,49 @@ export function dashboardView(s: DashboardSnapshot) {
     topProducts: s.topProducts.map(topProductView),
     topVendors: s.topVendors.map(topContactView),
     topExpenseCategories: categoryTotalView(s.topExpenseCategories),
+  };
+  // audit 1214 รอบ 2 (A) ▸ ฝั่งที่ผู้เรียกดูไม่ได้: เจ้าหนี้ (kpi.payable · overdue.payable · arap.payable · topVendors · เอกสารฝั่งจ่ายใน recent ·
+  //   งานรอฝั่งจ่าย) ต้องมี account.expense.view · ลูกหนี้ (ฝั่งตรงข้าม) ต้องมี account.doc.view — ไม่มี = ไม่มีคีย์นั้น + `hidden` บอก ◂
+  const seeRev = vis.receivables !== false;
+  const seePay = vis.payables !== false;
+  if (!seePay) hidden.push("payable");
+  if (!seeRev) hidden.push("receivable");
+  if (hidden.length === 0) return full;
+  const { cash, income, expense, topExpenseCategories, topVendors, topCustomers, topProducts, ...rest } = full;
+  const { cashTotalSatang, receivable, payable, overdue, ...kpiRest } = full.kpi;
+  const kpi = {
+    ...(seeRev ? { receivable } : {}),
+    ...(seePay ? { payable } : {}),
+    overdue:
+      seeRev && seePay
+        ? overdue
+        : seeRev
+          ? { count: overdue.receivable.count, amountSatang: overdue.receivable.amountSatang, receivable: overdue.receivable }
+          : { count: overdue.payable.count, amountSatang: overdue.payable.amountSatang, payable: overdue.payable },
+    ...kpiRest,
+  };
+  const pending = { ...full.pending };
+  if (!seePay) {
+    delete (pending as Partial<typeof pending>).poAwaitingApproval;
+    delete (pending as Partial<typeof pending>).purchaseTaxAwaiting;
+  }
+  if (!seeRev) {
+    delete (pending as Partial<typeof pending>).quotationAwaitingAccept;
+    delete (pending as Partial<typeof pending>).depositAwaitingDeduct;
+  }
+  const { total: _t, ...pendingCounts } = pending;
+  void _t;
+  return {
+    ...rest,
+    kpi: vis.cash ? { ...kpi, cashTotalSatang } : kpi,
+    arap: { asOf: full.arap.asOf, ...(seeRev ? { receivable: full.arap.receivable } : {}), ...(seePay ? { payable: full.arap.payable } : {}) },
+    pending: seeRev && seePay ? full.pending : { ...pendingCounts, total: Object.values(pendingCounts).reduce((n, v) => n + (typeof v === "number" ? v : 0), 0) },
+    recent: full.recent.filter((r) => (isExpenseDocType(r.type) ? seePay : seeRev)),
+    ...(seeRev ? { topCustomers, topProducts } : {}), // audit 1214 RV2 (SF8) ▸ ยอดขายรายสินค้า = ฝั่งรายรับ (เดิมส่งให้ทุกคน) ◂
+    ...(seePay ? { topVendors } : {}),
+    ...(vis.cash ? { cash } : {}),
+    ...(vis.pnl ? { income, expense, topExpenseCategories } : {}),
+    hidden,
   };
 }
 

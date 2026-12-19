@@ -69,7 +69,8 @@ console.log("P0 สายไฟ payment-actions.ts (ด่านสิทธิ�
   for (const b of bodies) {
     const fn = b.slice(0, b.indexOf("("));
     const hasLoad = b.includes("loadAccountSystem(");
-    const hasCan = b.includes("assertAccountCan(");
+    // ORACLE-EDIT (audit 1214 รอบ 2 · A): ด่านตามฝั่งของเอกสาร (assertAccountCanDoc / assertAccountCanDocId) นับเป็นด่านสิทธิ์ด้วย
+    const hasCan = /assertAccountCan(Doc|DocId)?\(/.test(b);
     // ตัวที่ห่อ action อื่น (FormAction) ไม่ต้องตรวจซ้ำ — มันเรียกตัวที่ตรวจแล้ว
     const wrapper = /await (recordPaymentsAction|refundDepositAction|voidPaymentV2Action)\(/.test(b);
     assert(`P0.3 ${fn}: ผ่าน loadAccountSystem + assertAccountCan`, wrapper || (hasLoad && hasCan));
@@ -203,6 +204,8 @@ try {
     assert("P1.9 ใบเสร็จได้เลขที่ขึ้นต้น RE-", g2.docNo.startsWith("RE-"), g2.docNo);
     eq("P1.10 ออกเอกสารภาษีถูกหัก ณ ที่จ่าย 1 ใบ", g2.certNos.length, 1);
     assert("P1.11 เลขเอกสารภาษีถูกหักขึ้นต้น WTI- (ตามภาพ g2)", (g2.certNos[0] ?? "").startsWith("WTI-"), g2.certNos[0]);
+    // audit 1214 รอบ 2 (B) ▸ รูปแบบเริ่มต้นเดียวของระบบ WTI-{ปี}-{เดือน}-{0000} (เดิม WTI-YYYYMM-0001) ◂
+    assert("P1.11b เลขเอกสารภาษีถูกหัก = WTI-ปปปป-ดด-NNNN", /^WTI-\d{4}-\d{2}-\d{4}$/.test(g2.certNos[0] ?? ""), g2.certNos[0]);
   }
 
   const iv1 = await prisma.accountDocument.findFirstOrThrow({ where: { id: ivId } });
@@ -507,11 +510,17 @@ try {
   assert("P7.18 คืนมัดจำสำเร็จ", refund.ok, refund.ok ? "" : refund.reason);
   eqAmt("P7.19 ยอดที่คืน = 2,000.00", refund.ok ? refund.refunded : -1, 200_000);
   const depDAfterRefund = await prisma.accountDocument.findFirstOrThrow({ where: { id: depD } });
-  eq("P7.20 ใบมัดจำถูกปิดเป็นยกเลิก", depDAfterRefund.status, "VOIDED");
-  const depDEntries3 = await entriesOf(systemId, depD);
+  // ORACLE-EDIT (ACC T2.4): สมุด QC จด VAT + ออกใบกำกับมัดจำตอนรับครบ (T2.6) ⇒ คืนมัดจำ = ใบลดหนี้อ้างใบกำกับของมัดจำ (ฉ.82 ข้อ 2(2))
+  //   ใบรับมัดจำไม่ถูกยกเลิกแล้ว (หักครบ = DEDUCTED) · เงินสดคืนอยู่ใน JV ของใบลดหนี้ ⇒ ตรวจสุทธิรวม JV ของใบมัดจำ + ใบลดหนี้ (ใบที่ไม่มีใบกำกับยังเป็นทางเดิม — qc-acc-v2-deposit-refund)
+  const depDCn = refund.ok && "creditNoteId" in refund ? (refund.creditNoteId as string | undefined) : undefined;
+  eq("P7.20 ใบมัดจำหักครบด้วยใบลดหนี้ (ไม่ยกเลิก)", `${depDAfterRefund.status}/${!!depDCn}`, "DEDUCTED/true");
+  const depDEntries3 = [...(await entriesOf(systemId, depD)), ...(depDCn ? await entriesOf(systemId, depDCn) : [])];
   eqAmt("P7.21 เงินสดสุทธิกลับเป็น 0 หลังคืนมัดจำ", drOf(depDEntries3, cashLedger) - crOf(depDEntries3, cashLedger), 0);
-  const refundBlocked = await acc.refundDeposit(tenantId, systemId, depB, "ลองคืนใบที่ถูกหักไปแล้ว");
-  assert("P7.22 คืนมัดจำใบที่ถูกหักในเอกสารอื่นแล้ว = ถูกปฏิเสธ", !refundBlocked.ok, refundBlocked.ok ? "ผ่านไปได้" : refundBlocked.reason);
+  // ORACLE-EDIT (ACC T2.4): ใบมัดจำที่มีใบกำกับแล้วและถูกหักบางส่วน (5,000 หัก 3,000) คืน "ส่วนที่ยังไม่ได้หัก" ได้ด้วยใบลดหนี้ (2,000)
+  //   — เดิมปฏิเสธทั้งใบ · ส่วนที่หักไปแล้วยังคืนไม่ได้ (ยอดคืน = คงเหลือเท่านั้น · คืนซ้ำ = ปฏิเสธ)
+  const refundBlocked = await acc.refundDeposit(tenantId, systemId, depB, "คืนส่วนที่เหลือของใบที่ถูกหักบางส่วน");
+  const refundAgain = await acc.refundDeposit(tenantId, systemId, depB, "คืนซ้ำ");
+  assert("P7.22 ใบมัดจำที่ถูกหักบางส่วน: คืนได้เฉพาะคงเหลือ 2,000.00 (ใบลดหนี้) · คืนซ้ำ = ถูกปฏิเสธ", refundBlocked.ok && refundBlocked.refunded === 200_000 && !!refundBlocked.creditNoteId && !refundAgain.ok, refundBlocked.ok ? `คืน ${refundBlocked.refunded} · ซ้ำ ${refundAgain.ok}` : refundBlocked.reason);
 
   // ═════════ P8 — idempotency ═════════
   console.log("\nP8 กันบันทึกซ้ำ (idempotency):");

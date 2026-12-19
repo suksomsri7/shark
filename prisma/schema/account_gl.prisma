@@ -9,6 +9,19 @@ enum AccountVatTiming {
   ON_PAYMENT // บริการ = ต่องวดรับเงิน
 }
 
+/// ACC T1.2 — ชนิดบรรทัดเอกสารขาย (จุดรับผิด VAT ต่อบรรทัด)
+enum AccountLineKind {
+  GOODS
+  SERVICE
+}
+
+/// ACC T1.4 — สถานะภาษีซื้อ: เคลมได้ (มีใบกำกับเต็มรูป) · รอใบกำกับ (พัก 1155) · เคลมไม่ได้ (ภาษีซื้อไม่ขอคืน)
+enum AccountInputVatStatus {
+  CLAIM
+  PENDING
+  NO_CLAIM
+}
+
 enum AccountProductType {
   GOODS
   SERVICE
@@ -189,6 +202,8 @@ model AccountProduct {
   // V2 (WO 4.1 · MAP §F.8–9): ต้นฉบับในแคตตาล็อกกลาง (InvItem) — ขากลับของ InvItem.accountProductId
   //   null = ไม่ติดตามสต็อกในคลัง (ไม่มีคอลัมน์ trackStock แยก — "ติดตามสต็อก" = invItemId != null)
   invItemId            String?
+  /// ACC T5.10 (I5) — ชนิดเงินประกันของรายการนี้: NONE | REAL_ESTATE | SERVICE_VAT | HOTEL_DAMAGE (null = ไม่ใช่เงินประกัน)
+  depositKind          String?
   // คลังปริยายที่ใบเบิก/ใบส่งคืนของสินค้านี้จะตัด/คืน (InvLocation.id) — null = คลังหลักของระบบคลัง
   warehouseId          String?
   pinned               Boolean            @default(false) // V2 (WO 0.3): ปักหมุดขึ้นหัวรายการ/ตัวเลือกด่วน
@@ -385,6 +400,10 @@ model AccountWhtFiling {
   totalTaxSatang   Int
   certCount        Int
   note             String?
+  // ACC T1.7 ▸ ยกเลิกเครื่องหมาย = เก็บแถวไว้ (ประวัติ) · null = ยังมีผล ◂
+  unmarkedAt       DateTime?
+  unmarkedById     String?
+  unmarkReason     String?
   createdAt        DateTime @default(now())
   updatedAt        DateTime @updatedAt
 
@@ -405,10 +424,79 @@ model AccountVatFiling {
   inputVatSatang  Int      @default(0)
   payableSatang   Int      @default(0) // ภาษีขาย − ภาษีซื้อ (ติดลบ = เครดิตยกไป)
   note            String?
+  // ACC T1.3 ▸ ภาพตัวเลขที่ยื่น (ทุกช่องของ pp30-shared PP30_LINE_KEYS + excessChoice) · แถวก่อน T1.3 = null ◂
+  lines                      Json?
+  creditBroughtForwardSatang Int     @default(0)
+  excessChoice               String? // CARRY_FORWARD | REFUND
+  netSatang                  Int? // + ต้องชำระสุทธิ · − ชำระเกินสุทธิ
+  // ACC T1.7 ▸ ยกเลิกเครื่องหมาย = เก็บแถวไว้ (ประวัติ) · null = ยังมีผล ◂
+  unmarkedAt                 DateTime?
+  unmarkedById               String?
+  unmarkReason               String?
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
 
   @@unique([systemId, periodKey])
+  @@index([tenantId, systemId])
+}
+
+// ACC T1.3: แบบยื่นเพิ่มเติม ภ.พ.30 — หลายครั้งต่อเดือน (seq 1,2,…) · ตัวเลขใหม่ทั้งชุด + ผลต่างกับยอดที่ยื่นล่าสุดก่อนหน้า
+model AccountVatAdditionalFiling {
+  id            String   @id @default(cuid())
+  tenantId      String
+  systemId      String
+  periodKey     String // "YYYY-MM"
+  seq           Int
+  filedAt       DateTime @default(now())
+  filedById     String?
+  lines         Json
+  diff          Json
+  excessChoice  String?
+  netSatang     Int
+  diffNetSatang Int
+  note          String?
+  createdAt     DateTime @default(now())
+
+  @@unique([systemId, periodKey, seq])
+  @@index([tenantId, systemId])
+}
+
+// ACC T3.4: แบบยื่นเพิ่มเติม ภ.ง.ด. — แถวใหม่ต่อครั้ง (seq 1, 2, …) หลังทำเครื่องหมายนำส่งต้นฉบับ (AccountWhtFiling) · ภาพยอดใหม่ + ผลต่าง
+model AccountWhtAdditionalFiling {
+  id              String   @id @default(cuid())
+  tenantId        String
+  systemId        String
+  form            Int // 1 | 2 | 3 | 53 | 54
+  periodKey       String // "YYYY-MM"
+  seq             Int
+  filedAt         DateTime @default(now())
+  filedById       String?
+  totalBaseSatang Int
+  totalTaxSatang  Int
+  rowCount        Int
+  /// ภาษีส่วนต่างจากการยื่นครั้งก่อน (+ ต้องนำส่งเพิ่ม)
+  deltaTaxSatang  Int
+  /// รายการปรับ (ใบที่ออก/ยกเลิกหลังยื่นครั้งก่อน) ณ ตอนบันทึก
+  changes         Json
+  note            String?
+  createdAt       DateTime @default(now())
+
+  @@unique([systemId, form, periodKey, seq])
+  @@index([tenantId, systemId])
+}
+
+// ACC T1.3: เครดิตภาษียกมาที่ร้านแก้เอง — แถวใหม่ทุกครั้ง (ประวัติ) · แถวล่าสุดของเดือนมีผล · amountSatang null = กลับไปใช้ค่าที่ระบบคิด
+model AccountVatCreditCarry {
+  id           String   @id @default(cuid())
+  tenantId     String
+  systemId     String
+  periodKey    String // เดือนที่รับเครดิตยกมา "YYYY-MM"
+  amountSatang Int?
+  reason       String
+  setById      String?
+  createdAt    DateTime @default(now())
+
+  @@index([systemId, periodKey])
   @@index([tenantId, systemId])
 }
 
@@ -433,6 +521,7 @@ model AccountLedger {
   defaultWhtRateBp Int? // อัตราหัก ณ ที่จ่ายเริ่มต้น (basis point: 300 = 3%) · null = ไม่ใช้กับบัญชีนี้
   defaultWhtType   String? // ประเภทเงินได้ตั้งต้นของ WHT (ค่าเดียวกับ AccountDocument.whtType)
   vatTreatment     String? // ประเภทภาษี (ฝั่งซื้อ): CLAIMABLE | NON_CLAIMABLE | PENDING_INVOICE · null = ไม่ระบุ
+  taxAddBack       String? // ACC T5.5: ธง "อาจต้องบวกกลับทางภาษี" = รหัสอนุมาตรา ม.65 ตรี (S65TRI_*) · "NONE" = ร้านปลดธง · null = ค่าเริ่มต้นตามรหัสบัญชี
   level            Int? // 1 หมวด · 2 หมวดรอง · 3 หมวดย่อย · 4 บัญชี — null = คิดจากความยาวรหัส/parent ตอนอ่าน
   sortOrder        Int? // ลำดับแสดงในผังบัญชี (null = เรียงตามรหัส)
   createdAt        DateTime                @default(now())
@@ -484,6 +573,9 @@ model AccountJournalEntry {
   reversalOf     AccountJournalEntry? @relation("AccountReversal", fields: [reversalOfId], references: [id])
   reversedBy     AccountJournalEntry? @relation("AccountReversal")
   postedById     String?
+  // ACC T4.1 (เลน 2) ▸ ผู้อนุมัติ JV มือ (ผู้ใช้ หรือคีย์ API) + เวลาอนุมัติ — ประกาศกรมทะเบียนการค้า 2544 ข้อ 11 ◂
+  approvedById   String?
+  approvedAt     DateTime?
   createdAt      DateTime             @default(now())
   updatedAt      DateTime             @updatedAt
 
@@ -509,6 +601,9 @@ model AccountJournalLine {
   credit    Int                 @default(0)
   contactId String?
   note      String?
+  /// ACC T6.7 — โครงการ / ศูนย์ต้นทุน (ใส่ตอนสร้างบรรทัดเท่านั้น · ด่านฐานข้อมูลห้ามแก้)
+  projectCode    String?
+  costCentreCode String?
 
   // ───── V2 (WO 5.3 · §10.2): กระทบยอดธนาคาร — ทำเครื่องหมายที่ "บรรทัด" ไม่ใช่ทั้ง entry
   // (JV โอนระหว่างช่องทางมีบรรทัดธนาคาร 2 บัญชี ⇒ ระดับ entry จะทับกัน)
@@ -519,6 +614,8 @@ model AccountJournalLine {
   @@index([systemId, accountId])
   @@index([systemId, contactId, accountId])
   @@index([systemId, accountId, reconciledAt]) // "รายการที่กระทบยอดแล้ว" ต่อช่องทาง
+  @@index([systemId, projectCode])
+  @@index([systemId, costCentreCode])
 }
 
 model AccountPeriod {
@@ -562,7 +659,11 @@ model AccountFixedAsset {
   // V2 (WO 6.2 · §11.5): วิธีจำหน่าย "SELL" (ขาย) | "WRITE_OFF" (ตัดบัญชี) — เดิมรู้ได้แค่จาก status
   disposalMethod   String?
   disposalAmount   Int?
+  // ACC T4.3 (เลน 2) ▸ ประเภททางภาษี: LAND (ไม่คิดค่าเสื่อม) · BUILDING · TEMP_BUILDING · COMPUTER · PASSENGER_CAR · INTANGIBLE · OTHER (null = OTHER) ◂
+  taxClass         String?
   note             String?
+  // audit 1214 FIN (B2 5c) ▸ ราคาทุนก่อนปรับครั้งแรกด้วยใบลดหนี้ที่รับ (null = ไม่เคยปรับ) — มีค่า ⇒ ค่าเสื่อมงวดต่อไปเฉลี่ยมูลค่าที่เหลือตามงวดที่เหลือ (ทันทีเป็นต้นไป) ◂
+  originalCost     Int?
   createdAt        DateTime           @default(now())
   updatedAt        DateTime           @updatedAt
 
@@ -570,6 +671,26 @@ model AccountFixedAsset {
 
   @@unique([systemId, code])
   @@index([systemId, status])
+}
+
+// audit 1214 FIN (B2 5c) ▸ ใบลดหนี้ที่รับ (CREDIT_NOTE_RECEIVED) อ้างเอกสารซื้อสินทรัพย์ที่ขึ้นทะเบียนแล้ว ⇒ ปรับทะเบียน 1 แถวต่อใบ
+//   kind COST_REDUCTION = ลดราคาทุน (ค่าเสื่อมงวดต่อไปคิดจากฐานใหม่) · RETURN = คืนสินทรัพย์ทั้งหมด (เลิกรับรู้)
+//   ยกเลิกใบลดหนี้ = ถอยทะเบียนจาก costBefore/statusBefore (reversedAt) ◂
+model AccountFixedAssetAdjustment {
+  id           String             @id @default(cuid())
+  tenantId     String
+  systemId     String
+  assetId      String
+  documentId   String
+  kind         String
+  amount       Int
+  costBefore   Int
+  statusBefore AccountAssetStatus
+  reversedAt   DateTime?
+  createdAt    DateTime           @default(now())
+
+  @@unique([documentId])
+  @@index([systemId, assetId])
 }
 
 model AccountDepreciation {
@@ -740,6 +861,10 @@ model AccountBankStatementLine {
   suggestedLineId  String?
   suggestedEntryId String?
   suggestedHint    String? // "ยอดและวันที่ตรงกัน ±1 วัน" (g10)
+  suggestedConfidence Int? // ACC T6.3 (เลน 2) ▸ ความมั่นใจ 0–100 ของข้อเสนอจับคู่ ◂
+  suggestedKind    String? // ACC T6.3 ▸ แถวที่ไม่มีคู่: DOCUMENT | FEE | INTEREST | TRANSFER (ข้อเสนอให้สร้างรายการ) ◂
+  suggestedFinanceId String? // ACC T6.3 ▸ TRANSFER: ช่องทางของร้านอีกฝั่ง ◂
+  suggestedDocumentId String? // ACC T6.3 ▸ DOCUMENT: เอกสารค้างชำระที่ยอดตรง (รับ/จ่ายชำระ แล้วจับคู่) ◂
   createdEntryId   String? // JV ที่สร้างจากแถวนี้ (ค่าธรรมเนียม/ดอกเบี้ย)
   skipReason       String?
   matchedAt        DateTime?
@@ -751,4 +876,48 @@ model AccountBankStatementLine {
   @@unique([financeId, matchedLineId]) // กันบรรทัดสมุดรายวันเดียวถูกจับคู่ 2 แถว (NULL ซ้ำได้ตามมาตรฐาน Postgres)
   @@index([systemId, statementId, txDate])
   @@index([systemId, financeId, status])
+}
+
+// ACC T5.10 (I12) — รายได้รับล่วงหน้าทยอยรับรู้ (ค่าสมาชิกรายปี · คอร์ส · แพ็กเกจ) · design note ledger/wo-notes/T5.10.md
+//   ตั้ง = JV โอนรายได้ → รายได้รับล่วงหน้า (ทั้งก้อน · เดือนเริ่ม) · รับรู้ = JV ต่อเดือน (คีย์ AccountDeferral#<id>#M:<YYYY-MM>) · ยกเลิก = กลับรายการทุกใบ
+model AccountDeferral {
+  id                String    @id @default(cuid())
+  tenantId          String
+  systemId          String
+  documentId        String?
+  description       String
+  totalSatang       Int
+  startMonth        String // "YYYY-MM"
+  months            Int
+  incomeAccountId   String
+  deferredAccountId String
+  status            String    @default("ACTIVE") // ACTIVE | DONE | CANCELLED
+  createdById       String?
+  cancelReason      String?
+  cancelledAt       DateTime?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  @@index([systemId, status])
+  @@index([systemId, documentId])
+}
+
+/// ACC T7.3 ▸ ข้อค้นพบของชุดตรวจสมุดที่คนปิด/ซ่อนพร้อมเหตุผล (ตรวจย้อนได้ · ตรวจรอบใหม่ไม่แสดงซ้ำ · เปิดคืนได้)
+model AccountAuditDismissal {
+  id            String    @id @default(cuid())
+  tenantId      String
+  systemId      String
+  checkId       String
+  findingKey    String
+  reason        String
+  dismissedById String?
+  /// USER | API_KEY (ผ่านเลขา = USER ของคนกดยืนยัน)
+  actorType     String    @default("USER")
+  createdAt     DateTime  @default(now())
+  /// เปิดคืน (แสดงอีกครั้ง) — แถวไม่ถูกลบ
+  reopenedAt    DateTime?
+  reopenedById  String?
+
+  @@unique([systemId, checkId, findingKey])
+  @@index([tenantId, systemId])
 }

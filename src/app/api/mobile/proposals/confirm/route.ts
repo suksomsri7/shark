@@ -7,9 +7,9 @@ import { wakeOutbox } from "@/lib/modules/crm";
 export async function POST(req: Request) {
   const g = await requireMobile(req);
   if (!g.ok) return mobileError(g);
-  let body: { id?: string; confirm2x?: boolean };
+  let body: { id?: string; confirm2x?: boolean; ackCodes?: unknown };
   try {
-    body = (await req.json()) as { id?: string; confirm2x?: boolean };
+    body = (await req.json()) as { id?: string; confirm2x?: boolean; ackCodes?: unknown };
   } catch {
     return Response.json({ error: "bad_json" }, { status: 400 });
   }
@@ -22,7 +22,9 @@ export async function POST(req: Request) {
     permissions: g.membership.permissions as Record<string, unknown>,
   };
   // K3.5 — ส่ง userId ของคนกดต่อไปด้วย (ประวัติของโมดูลปลายทางต้องชี้ไปที่คนจริง ไม่ใช่ "ระบบ")
-  const res = await executeProposal(m, g.ctx, id, { confirm2x: body.confirm2x === true, userId: g.user.id });
+  // ACC T7.6 ▸ รหัสคำเตือนที่คนกดติ๊กรับทราบ (ข้อเสนอบัญชี) — แอปส่งมากับการยืนยันเท่านั้น ◂
+  const ackCodes = Array.isArray(body.ackCodes) ? body.ackCodes.filter((c): c is string => typeof c === "string").slice(0, 20) : undefined;
+  const res = await executeProposal(m, g.ctx, id, { confirm2x: body.confirm2x === true, userId: g.user.id, ...(ackCodes ? { ackCodes } : {}) });
   if (res.ok) wakeOutbox(); // CRM C5.5-fix13 ▸ P-it5-2 sweep ◂
   return Response.json(res);
 }

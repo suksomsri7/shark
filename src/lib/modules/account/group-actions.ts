@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import type { AccountDocType } from "@prisma/client";
 import { loadAccountSystem } from "./guard";
-import { assertAccountCan, writeAudit } from "./access";
+import { assertAccountCan, writeAudit, assertAccountCanDoc, assertAccountCanDocId } from "./access";
 // 🔴 ไม่ import prisma — ทุกการแตะ DB ผ่านชั้น group/service/expense (fitness F5)
 import {
   createGroupDoc,
@@ -21,6 +21,7 @@ import {
 import { DOC_LABEL } from "./service";
 import { EXP_DOC_LABEL } from "./expense";
 import { chequeDraftProblem } from "./cheque";
+import { CANCEL_REASON_REQUIRED_TH } from "./cancel-reason"; // ACC T4.4 ◂
 
 // ─────────────────────────────────────────────────────────────
 // group-actions.ts — server actions ของ §5.2 K (ใบวางบิลรวม BN / ใบรวมจ่าย CP) · WO 1.7
@@ -72,8 +73,8 @@ export async function listGroupCandidatesAction(
 ): Promise<GroupCandidateRow[]> {
   const sys = trim(systemId, 40);
   const { auth, tenantId } = await loadAccountSystem(sys);
-  assertAccountCan(auth, "account.doc.create");
   const dt = trim(docType, 40) as AccountDocType;
+  assertAccountCanDoc(auth, "account.doc.create", dt); // audit 1214 รอบ 2 (A) ▸ ตามฝั่งของเอกสาร ◂
   if (!isGroupDocType(dt)) return [];
   const cid = trim(contactId, 40);
   if (!cid) return [];
@@ -100,9 +101,9 @@ export async function createGroupDocAction(
 ): Promise<CreateGroupActionResult> {
   const sys = trim(systemId, 40);
   const { auth, tenantId, userId } = await loadAccountSystem(sys);
-  assertAccountCan(auth, "account.doc.create");
-  assertAccountCan(auth, "account.doc.issue");
   const dt = trim(input.docType, 40) as AccountDocType;
+  assertAccountCanDoc(auth, "account.doc.create", dt); // audit 1214 รอบ 2 (A) ▸ ตามฝั่งของเอกสาร ◂ (ใบวางบิล = รายรับ · ใบรวมจ่าย = รายจ่าย)
+  assertAccountCanDoc(auth, "account.doc.issue", dt);
   if (!isGroupDocType(dt)) return { ok: false, reason: "ชนิดเอกสารไม่ถูกต้อง" };
 
   const res = await createGroupDoc(tenantId, sys, {
@@ -137,7 +138,7 @@ export async function createGroupDocAction(
 export async function groupPanelDataAction(systemId: string, docId: string): Promise<GroupPanelData | null> {
   const sys = trim(systemId, 40);
   const { auth, tenantId } = await loadAccountSystem(sys);
-  assertAccountCan(auth, "account.doc.view");
+  await assertAccountCanDocId(auth, "account.doc.view", { tenantId, systemId: sys }, trim(docId, 40)); // audit 1214 รอบ 2 (A) ▸ ตามฝั่งของเอกสาร ◂
   return groupPanelData(tenantId, sys, trim(docId, 40));
 }
 
@@ -163,6 +164,9 @@ export async function recordGroupPaymentAction(
   const { auth, tenantId, userId } = await loadAccountSystem(sys);
   assertAccountCan(auth, "account.payment.record");
   const id = trim(docId, 40);
+  // audit 1214 B2 (R3 ต่ำ) ▸ เดิมไม่มีคีย์ = `grp-${Date.now()}` (ไม่ซ้ำทุกครั้ง ⇒ กันกดซ้ำไม่ได้) · หน้าจอส่งคีย์เสมอ ⇒ ไม่มีคีย์ = ปฏิเสธ ◂
+  const clientKey = trim(idempotencyKey, 60);
+  if (!clientKey) return { ok: false, reason: "ไม่มีรหัสกันกดซ้ำของรายการ — รีเฟรชหน้าแล้วบันทึกอีกครั้ง" };
   // CRM C5.4-C ▸ round 10 · มติ B (R9-5): เลขเช็ค/ธนาคารที่ตัดช่องว่างแล้วว่าง ⇒ ปฏิเสธก่อนแตะอะไร (หน้าจอส่งเช็คมาเมื่อกรอกเลขเช็ค แม้ธนาคารว่าง) ◂
   if (draft?.cheque) {
     const bad = chequeDraftProblem({ chequeNo: draft.cheque.chequeNo, bankName: draft.cheque.bankName });
@@ -181,7 +185,7 @@ export async function recordGroupPaymentAction(
       wht: (Array.isArray(draft?.wht) ? draft.wht : []).slice(0, 200),
       cheque: draft?.cheque ?? null,
     },
-    { userId, clientKey: trim(idempotencyKey, 60) || `grp-${Date.now()}` },
+    { userId, clientKey },
   );
   await writeAudit({
     tenantId,
@@ -216,7 +220,8 @@ export async function voidGroupPaymentAction(
   const { auth, tenantId, userId } = await loadAccountSystem(sys);
   assertAccountCan(auth, "account.payment.void");
   const id = trim(docId, 40);
-  const why = trim(reason, 200) || "ยกเลิกการชำระ";
+  const why = trim(reason, 200);
+  if (!why) return { ok: false, reason: CANCEL_REASON_REQUIRED_TH }; // ACC T4.4 (G2) ◂
   const res = await voidGroupPayment(tenantId, sys, id, trim(batchKey, 160), why);
   await writeAudit({
     tenantId,
@@ -236,7 +241,7 @@ export async function openGroupFormAction(formData: FormData) {
   const docType = trim(formData.get("docType"), 40) as AccountDocType;
   const ids = trim(formData.get("ids"), 4000);
   const { auth } = await loadAccountSystem(systemId);
-  assertAccountCan(auth, "account.doc.create");
+  assertAccountCanDoc(auth, "account.doc.create", docType); // audit 1214 รอบ 2 (A) ▸ ตามฝั่งของเอกสาร ◂
   const base = `/app/sys/${systemId}/account`;
   if (!isGroupDocType(docType)) redirect(base);
   redirect(`${groupRoute(base, docType)}/new?ids=${encodeURIComponent(ids)}`);

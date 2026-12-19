@@ -11,6 +11,9 @@ const accEnv = (await import("./acc-v2-env.mts" as string)) as {
 };
 const { loadQcEnv, QC } = accEnv;
 loadQcEnv();
+// ORACLE-EDIT (13 พ.ย. 2569): ตรึงนาฬิกา "พ้นกำหนด" ที่ QC.asOfIso (T0.3b pinQcAccountClock) — เฉลยแท็บ overdue/awaiting คิด ณ 2026-09-30
+//   ปฏิทินจริงเลยวันครบกำหนดของใบรอชำระแล้ว (1–17 พ.ย.) ⇒ นาฬิกาเครื่องนับเป็นพ้นกำหนด (overdue 4 → 15) · ไม่ได้ลดข้อตรวจ
+await (accEnv as unknown as { pinQcAccountClock: () => Promise<Date> }).pinQcAccountClock();
 const { prisma } = await import("@/lib/core/db");
 const sys = await import("@/lib/modules/system/service");
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -62,10 +65,36 @@ try {
   chk("B1-D1.1", "GET /dashboard → 200 kpi.receivable = เฉลย (amountSatang/count)", dash.status === 200 && kpi?.receivable?.amountSatang === E.receivable && kpi?.receivable?.count === E.receivableDocs, `${E.receivable}/${E.receivableDocs}`, `${dash.status} ${JSON.stringify(kpi?.receivable)}`);
   chk("B1-D1.2", "kpi.payable = เฉลย", kpi?.payable?.amountSatang === E.payable && kpi?.payable?.count === E.payableDocs, `${E.payable}/${E.payableDocs}`, JSON.stringify(kpi?.payable));
   chk("B1-D1.3", "kpi.overdue รวม AR+AP + แยก receivable/payable — receivable ตรงเฉลย (amount/count) · payable.count ตรงเฉลย · รวม = ผลบวก", kpi?.overdue?.receivable?.amountSatang === E.overdueAmount && kpi?.overdue?.receivable?.count === E.overdueDocs && kpi?.overdue?.payable?.count === E.payableOverdueDocs && kpi?.overdue?.count === E.overdueDocs + E.payableOverdueDocs && kpi?.overdue?.amountSatang === kpi?.overdue?.receivable?.amountSatang + kpi?.overdue?.payable?.amountSatang, `${E.overdueAmount}/${E.overdueDocs} + AP ${E.payableOverdueDocs}`, JSON.stringify(kpi?.overdue));
-  chk("B1-D1.4", "kpi.cashTotalSatang (asOf = วันเฉลย) = ยอดรวมช่องทางการเงินตามเฉลย", kpi?.cashTotalSatang === E.finance.total, `${E.finance.total}`, `${kpi?.cashTotalSatang}`);
+  // ORACLE-EDIT (audit 1214 R2): ก้อนเงินคงเหลือต้องมีสิทธิ์การเงิน — ตรวจด้วยคีย์ read-only + account.finance.manage (คีย์ read-only ล้วนไม่เห็นแล้ว · B1-D1.5/1.8)
+  const kFin = await ak.createApiKey({ tenantId: TID }, "QC B1 fin", { scopes: [...readOnly, "account.finance.manage"], systemId: SYS });
+  created.push(kFin.id);
+  const dashFin = await call("GET", `/dashboard?asOf=${E.today}`, { key: kFin.rawKey });
+  chk("B1-D1.4", "kpi.cashTotalSatang (asOf = วันเฉลย · คีย์ที่มีสิทธิ์การเงิน) = ยอดรวมช่องทางการเงินตามเฉลย", dashFin.body?.data?.kpi?.cashTotalSatang === E.finance.total, `${E.finance.total}`, `${dashFin.body?.data?.kpi?.cashTotalSatang}`);
   const dashNow = await call("GET", "/dashboard", { key: K });
   chk("B1-D1.4b", "GET /dashboard ไม่ส่ง asOf → asOf = วันนี้ (เวลาไทย) และ asOf ผิดรูป → 422", dashNow.status === 200 && dashNow.body?.data?.asOf === ymdNow && (await call("GET", "/dashboard?asOf=x", { key: K })).status === 422, `${ymdNow}`, `${dashNow.status} ${dashNow.body?.data?.asOf}`, "MAJOR");
-  chk("B1-D1.5", "dashboard มี asOf/periodKey/year + recent[] + topCustomers[] + topVendors[] + topProducts[] + pending + arap + cash", !!dash.body?.data && ymd.test(dash.body.data.asOf ?? "") && /^\d{4}-\d{2}$/.test(dash.body.data.periodKey ?? "") && Array.isArray(dash.body.data.recent) && Array.isArray(dash.body.data.topCustomers) && Array.isArray(dash.body.data.topVendors) && Array.isArray(dash.body.data.topProducts) && !!dash.body.data.pending && !!dash.body.data.arap && !!dash.body.data.cash, "ครบ", JSON.stringify(Object.keys(dash.body?.data ?? {})));
+  // ORACLE-EDIT (audit 1214 R2): คีย์ read-only (doc/report/journal/tax view) ไม่มี account.finance.manage ⇒ ก้อนเงินคงเหลือ (cash · kpi.cashTotalSatang) ไม่อยู่ในผลแล้ว
+  //   (กติกาเดียวกับหน้าหลัก) — เดิมข้อนี้บังคับให้มี cash · ก้อน cash ของคีย์ที่มีสิทธิ์การเงินตรวจที่ B1-D1.8c
+  // ORACLE-EDIT (audit 1214 S2-A · มติผู้คุมข้อ 12): การ์ดเงินสด = finance.manage || report.view — คีย์ read-only มี report.view ⇒ เห็นก้อนเงินคงเหลือ
+  //   (ผู้ดูงบเห็นเงินสดในงบอยู่แล้ว) · ด้านที่ไม่เห็นตรวจที่ B1-D1.8 (คีย์ doc.view อย่างเดียว)
+  chk("B1-D1.5", "dashboard มี asOf/periodKey/year + recent[] + topCustomers[] + topVendors[] + topProducts[] + pending + arap · คีย์อ่านอย่างเดียว (มี report.view) เห็นก้อนเงินคงเหลือ (มติข้อ 12)", !!dash.body?.data && ymd.test(dash.body.data.asOf ?? "") && /^\d{4}-\d{2}$/.test(dash.body.data.periodKey ?? "") && Array.isArray(dash.body.data.recent) && Array.isArray(dash.body.data.topCustomers) && Array.isArray(dash.body.data.topVendors) && Array.isArray(dash.body.data.topProducts) && !!dash.body.data.pending && !!dash.body.data.arap && ("cash" in dash.body.data) && ("cashTotalSatang" in (dash.body.data.kpi ?? {})) && !!dash.body.data.income, "ครบ", JSON.stringify(Object.keys(dash.body?.data ?? {})));
+  // audit 1214 R2 ▸ ผู้มีแค่ account.doc.view (บทบาทพนักงานขาย) — REST/เครื่องมือ AI ต้องไม่คืนเงินคงเหลือ · รายได้/ค่าใช้จ่ายจากสมุด
+  const kDoc = await ak.createApiKey({ tenantId: TID }, "QC B1 docview", { scopes: ["account.doc.view"], systemId: SYS });
+  created.push(kDoc.id);
+  const dDoc = await call("GET", `/dashboard?asOf=${E.today}`, { key: kDoc.rawKey });
+  const dd8 = dDoc.body?.data ?? {};
+  // ORACLE-EDIT (audit 1214 รอบ 2 · A): doc.view อย่างเดียว = ไม่มีสิทธิ์ฝั่งรายจ่าย ⇒ ก้อนเจ้าหนี้ (kpi.payable · topVendors …) ซ่อนด้วย · hidden มี "payable"
+  chk("B1-D1.8", "คีย์ doc.view อย่างเดียว: /dashboard 200 · ลูกหนี้ตรงเฉลย · ไม่มี cash/income/expense/topExpenseCategories/kpi.cashTotalSatang · hidden บอกก้อนที่ซ่อน", dDoc.status === 200 && dd8.kpi?.receivable?.amountSatang === E.receivable && !["cash", "income", "expense", "topExpenseCategories"].some((k) => k in dd8) && !("cashTotalSatang" in (dd8.kpi ?? {})) && JSON.stringify(dd8.hidden) === JSON.stringify(["cash", "income", "expense", "payable"]) && !("payable" in (dd8.kpi ?? {})) && !("topVendors" in dd8), "ซ่อนครบ", `${dDoc.status} ${JSON.stringify(Object.keys(dd8))} kpi=${JSON.stringify(Object.keys(dd8.kpi ?? {}))} hidden=${JSON.stringify(dd8.hidden)}`, "MAJOR");
+  const sDoc = await call("GET", "/dashboard/series?year=2026", { key: kDoc.rawKey });
+  chk("B1-D1.8b", "คีย์ doc.view อย่างเดียว: /dashboard/series (รายได้-ค่าใช้จ่าย-กำไร 12 เดือน) → 403", sDoc.status === 403, "403", `${sDoc.status}`, "MAJOR");
+  const dFin = await call("GET", `/dashboard?asOf=${E.today}`, { key: kFin.rawKey });
+  chk("B1-D1.8c", "คีย์ที่มีสิทธิ์การเงิน+รายงาน: เห็นครบ (cash · kpi.cashTotalSatang · income · expense) · ไม่มี hidden", dFin.status === 200 && !!dFin.body?.data?.cash && Number.isInteger(dFin.body?.data?.kpi?.cashTotalSatang) && !!dFin.body?.data?.income && !!dFin.body?.data?.expense && !("hidden" in (dFin.body?.data ?? {})), "ครบ", JSON.stringify(Object.keys(dFin.body?.data ?? {})));
+  const aiOps = (await import("@/lib/ai/account-ops" as string)) as Record<string, Any>;
+  const renderFn = aiOps.renderDashboard as ((d: unknown) => unknown) | undefined;
+  chk("B1-D1.8d0", "ai/account-ops export renderDashboard (ตัวย่อผลของ account_dashboard)", typeof renderFn === "function", "มี", typeof renderFn);
+  if (typeof renderFn === "function") {
+    const out = JSON.stringify(renderFn(dd8));
+    chk("B1-D1.8d", "เครื่องมือ AI account_dashboard (ตัวย่อผล) ของผู้มีแค่ doc.view ไม่มีบรรทัดเงินสด/รายได้/รายจ่าย (ไม่แปลงเป็น 0 บาท)", !/เงินสดและเงินฝาก|รายได้งวดนี้|รายจ่ายงวดนี้|ช่องทางเงิน/.test(out) && /ไม่มีสิทธิ์ดู/.test(out), "ไม่มี", out.slice(0, 300), "MAJOR");
+  }
   chk("B1-D1.6", "dashboard ไม่มี glRows/base/href/tenantId หลุด (ของ UI)", !("glRows" in (dash.body?.data ?? {})) && !/"href"|"base"/.test(JSON.stringify(dash.body?.data ?? {}).slice(0, 5000)) && noLeak(dash.body), "สะอาด", "หลุด", "MAJOR");
   const series = await call("GET", "/dashboard/series?year=2026", { key: K });
   chk("B1-D1.7", "GET /dashboard/series?year= → months[] 12 เดือน มี incomeSatang/expenseSatang", series.status === 200 && Array.isArray(series.body?.data?.months) && series.body.data.months.length === 12 && series.body.data.months.every((m: Any) => /^\d{4}-\d{2}$/.test(m.period) && Number.isInteger(m.incomeSatang) && Number.isInteger(m.expenseSatang)), "12 เดือน", `${series.status} ${JSON.stringify(series.body?.data).slice(0, 160)}`);
@@ -162,7 +191,8 @@ try {
   const missing = need.filter((id) => !ops.some((o) => o.id === id));
   chk("B1-D7.1", "registry มี op ครบ 11 ตัวของ B1 (id ตามสัญญา)", missing.length === 0, "ครบ", missing.join(","));
   const readOps = ops.filter((o) => need.includes(o.id));
-  chk("B1-D7.2", "op ของ B1 ทุกตัว kind=read · action=account.doc.view · dashboard/overview rate=report", readOps.every((o) => o.kind === "read" && o.action === "account.doc.view") && readOps.filter((o) => /^(dashboard|overview)/.test(o.id)).every((o) => o.rate === "report"), "ตรง", readOps.map((o) => `${o.id}:${o.kind}:${o.action}:${o.rate ?? "-"}`).join(" "));
+  // ORACLE-EDIT (audit 1214 R2): dashboard.series (รายได้/ค่าใช้จ่าย/กำไรจากสมุด) ย้ายไปสิทธิ์ account.report.view — ตัวอื่นคง doc.view
+  chk("B1-D7.2", "op ของ B1 ทุกตัว kind=read · action=account.doc.view (dashboard.series = account.report.view) · dashboard/overview rate=report", readOps.every((o) => o.kind === "read" && o.action === (o.id === "dashboard.series" ? "account.report.view" : "account.doc.view")) && readOps.filter((o) => /^(dashboard|overview)/.test(o.id)).every((o) => o.rate === "report"), "ตรง", readOps.map((o) => `${o.id}:${o.kind}:${o.action}:${o.rate ?? "-"}`).join(" "));
   chk("B1-D7.3", "op read ที่มี input มี zod schema (GET=query)", readOps.filter((o) => o.id !== "tags.list" && o.id !== "favorites.list" && o.id !== "recurring.list").every((o) => !!o.input), "มี", readOps.filter((o) => !o.input).map((o) => o.id).join(","), "MAJOR");
   // scope: คีย์ที่ไม่มี doc.view (มีแค่ settings.manage) → 403 ทุก op
   const kNo = await ak.createApiKey({ tenantId: TID }, "QC B1 noview", { scopes: ["account.settings.manage"], systemId: SYS });

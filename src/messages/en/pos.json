@@ -106,7 +106,10 @@
       "vatExcluded": "VAT {rate}% (excluded)",
       "total": "Total",
       "serviceCharge": "Service charge",
-      "tip": "Tip"
+      "tip": "Tip",
+      "zeroRated": "Zero-rated",
+      "exempt": "VAT exempt",
+      "onBehalf": "Collected on behalf (not a sale)"
     },
     "actions": {
       "billDiscount": "Bill discount",
@@ -176,7 +179,11 @@
     "custom": {
       "name": "Item name",
       "price": "Price (baht)",
-      "add": "Add to cart"
+      "add": "Add to cart",
+      "vat": "VAT for this item",
+      "vatOpt": { "STANDARD": "Standard (shop rate)", "ZERO_RATED": "Zero-rated (0%)", "EXEMPT": "VAT exempt", "ON_BEHALF": "Collected on behalf (not income)" },
+      "vatMark": { "ZERO_RATED": "(0% VAT)", "EXEMPT": "(VAT exempt)", "ON_BEHALF": "(on behalf)" },
+      "ackRequired": "Tick the confirmation before adding an on-behalf item"
     },
     "openPrice": {
       "title": "Set a price for this sale",
@@ -455,6 +462,7 @@
       "alreadySet": "A PIN is already set — change it in Settings → Staff",
       "taxIdInvalid": "The buyer's tax ID isn't valid — check the 13 digits",
       "taxInvoiceNotEligible": "This shop can't issue tax invoices yet · check the accounting link / tax ID",
+      "legalAckRequired": "The buyer has no tax ID — open the full tax invoice and tick to acknowledge the warning before payment",
       "memberSystemMissing": "This branch has no member system yet — sell without a member",
       "memberSuspended": "This member is suspended — member benefits cannot be used on this bill",
       "phoneInvalid": "Invalid phone number — enter 9–10 digits, e.g. 0812345678",
@@ -723,7 +731,7 @@
       "kindPerson": "Individual",
       "kindJuristic": "Company",
       "taxId": "Tax ID",
-      "taxIdHint": "13 digits",
+      "taxIdHint": "13 digits · private buyers may leave blank",
       "taxIdOk": "Valid number",
       "taxIdBad": "Invalid number",
       "dbdSearch": "Look up in DBD",
@@ -757,7 +765,8 @@
       "set": "buyer set",
       "doneLabel": "Full tax invoice",
       "donePending": "Being issued in accounting",
-      "clearedOnRecall": "Full tax invoice details were cleared — enter them again before payment"
+      "clearedOnRecall": "Full tax invoice details were cleared — enter them again before payment",
+      "etaxNoTaxId": "No buyer tax ID — this invoice cannot go by e-Tax; use the printed/PDF invoice as usual"
     },
     "emptyCatalogue": {
       "cashierBody": "Ask a manager or the shop owner to add products on the Products page, then come back here to sell"
@@ -1265,7 +1274,10 @@
       "taxBase": "Tax base",
       "vatable": "With VAT",
       "nonVat": "Without VAT",
-      "voidReceipts": "Voided nos."
+      "voidReceipts": "Voided nos.",
+      "zeroRated": "Zero-rated",
+      "exempt": "VAT exempt",
+      "onBehalf": "Collected on behalf (not sales)"
     },
     "summary": {
       "salesPlusTip": "Sales {sales} + tips {tip} = total received {paid}",
@@ -1905,6 +1917,7 @@
         "reviewExpired": "Rating for this bill has expired (30 days) — thank you for your visit"
       },
       "title": "Online receipt",
+      "convenienceCopy": "Convenience copy — this page is not an electronic receipt or tax invoice; the original is the printed copy from the shop",
       "status": {
         "PAID": "Paid",
         "VOIDED": "Voided",
@@ -1954,7 +1967,14 @@
       "close": "Close",
       "sending": "Sending…",
       "required": "Fill in this field first",
-      "counter": "{n}/{max}"
+      "counter": "{n}/{max}",
+      "vatTaxable": "Taxable value",
+      "vatZero": "Zero-rated sales",
+      "vatExempt": "VAT-exempt sales",
+      "onBehalf": "Collected on behalf (not a sale)",
+      "markZero": "(0% VAT)",
+      "markExempt": "(VAT exempt)",
+      "markOnBehalf": "(on behalf)"
     },
     "send": {
       "errors": {
@@ -2001,14 +2021,15 @@
       "title": "Request a full tax invoice",
       "hint": "Available within {days, plural, one {# day} other {# days}} of payment · the shop issues the invoice from these details",
       "name": "Buyer / company name",
-      "taxId": "Tax ID (13 digits)",
+      "taxId": "Tax ID (13 digits · private buyers may leave blank)",
       "branchCode": "Branch code (head office = 00000)",
       "address": "Registered address",
       "email": "Email for the invoice (optional)",
       "submit": "Send request",
       "done": "Request sent — the shop will issue your full tax invoice",
       "taxIdInvalid": "The tax ID must be 13 digits",
-      "branchInvalid": "The branch code must be 5 digits"
+      "branchInvalid": "The branch code must be 5 digits",
+      "noTaxIdNote": "Private buyers may leave the tax ID blank. If you are a VAT-registered business, enter your 13-digit tax ID and branch so the invoice can be used for input VAT."
     },
     "review": {
       "open": "Rate the shop",
@@ -2100,6 +2121,11 @@
       "serviceCharge": "Service charge",
       "net": "Net total",
       "vatIncl": "Includes VAT {rate}%",
+      "vatGroupTaxable": "Taxable sales (incl. VAT)",
+      "vatGroupZero": "Zero-rated sales",
+      "vatGroupExempt": "VAT-exempt sales",
+      "vatGroupOnBehalf": "Collected on behalf (not a sale)",
+      "vatMark": { "ZERO_RATED": "(0% VAT)", "EXEMPT": "(VAT exempt)", "ON_BEHALF": "(on behalf)" },
       "tip": "Tip (outside the total)",
       "refunded": "Refunded",
       "payments": "Payments",
@@ -3341,6 +3367,7 @@
       "dbdUnavailable": "Company lookup is unavailable right now — enter the buyer details manually",
       "rateLimited": "Too many lookups — wait a moment and try again",
       "internal": "The tax invoice service is temporarily unavailable — try again",
+      "legalAckRequired": "The buyer has no tax ID — tick to acknowledge the warning before issuing the full tax invoice",
       "unknown": "That didn't work — try again"
     }
   },
@@ -3944,6 +3971,17 @@
       },
       "incomplete": "Products of branch {unit} are not fully loaded",
       "conflict": "This product's prices were changed elsewhere — reload"
+    },
+    "vat": {
+      "title": "VAT",
+      "STANDARD": "Standard (shop rate)",
+      "ZERO_RATED": "Zero-rated (0%)",
+      "EXEMPT": "VAT exempt",
+      "ON_BEHALF": "Collected on behalf (not income)",
+      "fromBook": "Rate comes from the accounting book — set standard/0%/exempt there",
+      "save": "Save VAT treatment",
+      "saved": "VAT treatment saved",
+      "hint": "Bills with exempt, zero-rated or on-behalf lines take VAT out of taxable lines only and split the receipt footer by group"
     }
   },
   "recipe": {

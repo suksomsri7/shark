@@ -37,6 +37,7 @@ import {
   updateContact,
   type ContactDuplicateHit,
 } from "../../service";
+import { actorCan } from "../actor"; // audit 1214 RV2 (SF9) ◂
 import { defineOp, type ApiOp } from "../op";
 import { ApiError } from "../respond";
 import { contactRow } from "../serialize-master";
@@ -49,8 +50,13 @@ function normalizePhoneInput(phone: string | null | undefined): string | null | 
 }
 
 /** แถวผู้ติดต่อของ REST write ops — B2 row + ฟิลด์ที่ modal เขียนได้แต่ B2 (รายการ) ไม่ต้องแสดง */
+/** audit 1214 RV2 (SF9) ▸ ยอดค้าง/เอกสารล่าสุดในผลของการสร้าง/แก้ผู้ติดต่อ = ฝั่งที่ผู้เรียกดูได้ (เท่า contacts.list) */
+function sidesOf(actor: Parameters<typeof actorCan>[0]): { revenue: boolean; expense: boolean } {
+  return { revenue: actorCan(actor, "account.doc.view"), expense: actorCan(actor, "account.expense.view") };
+}
+
 function contactWriteRow(d: ContactDetail) {
-  return { ...contactRow(d), address: d.address, creditTermDays: d.creditTermDays, note: d.note };
+  return { ...contactRow(d), address: d.address, creditTermDays: d.creditTermDays, note: d.note, whtRecipient: d.whtRecipient ?? null, whtAgent: d.whtAgent ?? false };
 }
 
 // ── ตัวช่วยร่วม ─────────────────────────────────────────────────────────────
@@ -121,6 +127,12 @@ const contactFields = {
   note: z.string().max(2000).nullish(),
   code: z.string().max(20).nullish().describe('Contact number, e.g. "C00019". Omit to let the book assign the next one.'),
   groupIds: z.array(z.string().max(40)).max(50).optional().describe("Custom contact groups this contact belongs to. Replaces the whole set."),
+  // ACC T3.1/T3.6 ▸ หัก ณ ที่จ่ายของผู้รับ ◂
+  whtRecipient: z
+    .enum(["JURISTIC_TH", "INDIVIDUAL_TH", "FOUNDATION", "FOREIGN_PE", "FOREIGN"])
+    .nullish()
+    .describe("Payee type for withholding tax rates: JURISTIC_TH (Thai company/partnership), INDIVIDUAL_TH, FOUNDATION (foundation/association), FOREIGN_PE (foreign company with a permanent establishment in Thailand), FOREIGN. null = derived from legalType/country."),
+  whtAgent: z.boolean().optional().describe("The vendor is an appointed withholding agent (Director-General notification No. 457/459): it withholds and files PND53 for the shop, so the shop does not withhold or issue a 50 Tawi certificate."),
 } as const;
 
 const contactsCreateInput = z.object(contactFields).strict();
@@ -144,7 +156,7 @@ const contactsCreate = defineOp({
   action: "account.contact.manage",
   summary: "Create a customer or vendor. A matching tax id + branch code returns 409; a matching phone or name still creates the contact but returns warnings.",
   label: "สร้างผู้ติดต่อ",
-  tool: { name: "account_create_contact", hint: "Use when the customer or vendor is not in the book yet. Proposed for confirmation." },
+  tool: { name: "account_create_contact", skill: "account_records", hint: "Use when the customer or vendor is not in the book yet. Proposed for confirmation." },
   input: contactsCreateInput,
   test: "C3-M1.1",
   async handler({ actor, input }) {
@@ -177,12 +189,14 @@ const contactsCreate = defineOp({
       ...(input.website !== undefined ? { website: input.website } : {}),
       ...(input.lineId !== undefined ? { lineId: input.lineId } : {}),
       ...(input.contactPerson !== undefined ? { contactPerson: input.contactPerson } : {}),
+      ...(input.whtRecipient !== undefined ? { whtRecipient: input.whtRecipient } : {}),
+      ...(input.whtAgent !== undefined ? { whtAgent: input.whtAgent } : {}),
       ...addressFieldsOf(input.address),
     });
     if (input.groupIds && input.groupIds.length > 0) {
       await setContactGroups({ tenantId, systemId } satisfies Ctx, created.id, input.groupIds);
     }
-    const detail = await getContactDetail({ tenantId, systemId } satisfies Ctx, created.id);
+    const detail = await getContactDetail({ tenantId, systemId } satisfies Ctx, created.id, sidesOf(actor)); // audit 1214 RV2 (SF9) ◂
     if (!detail) throw notFoundContact();
     const warnings = dup.warnings.map((w) => DUP_REASON_TH[w.reason](w));
     return { ...contactWriteRow(detail), warnings };
@@ -197,7 +211,7 @@ const contactsUpdate = defineOp({
   action: "account.contact.manage",
   summary: "Change a contact. Only the fields that are sent are changed.",
   label: "แก้ไขผู้ติดต่อ",
-  tool: { name: "account_update_contact", hint: "Only the fields sent are changed. Proposed for confirmation." },
+  tool: { name: "account_update_contact", skill: "account_records", hint: "Only the fields sent are changed. Proposed for confirmation." },
   input: contactsUpdateInput,
   test: "C3-M1.5",
   async handler({ actor, params, input }) {
@@ -234,10 +248,12 @@ const contactsUpdate = defineOp({
       ...(input.website !== undefined ? { website: input.website } : {}),
       ...(input.lineId !== undefined ? { lineId: input.lineId } : {}),
       ...(input.contactPerson !== undefined ? { contactPerson: input.contactPerson } : {}),
+      ...(input.whtRecipient !== undefined ? { whtRecipient: input.whtRecipient } : {}),
+      ...(input.whtAgent !== undefined ? { whtAgent: input.whtAgent } : {}),
       ...addressFieldsOf(input.address),
     });
     if (input.groupIds) await setContactGroups({ tenantId, systemId } satisfies Ctx, id, input.groupIds);
-    const detail = await getContactDetail({ tenantId, systemId } satisfies Ctx, id);
+    const detail = await getContactDetail({ tenantId, systemId } satisfies Ctx, id, sidesOf(actor)); // audit 1214 RV2 (SF9) ◂
     if (!detail) throw notFoundContact();
     return contactWriteRow(detail);
   },
@@ -249,6 +265,7 @@ const noBody = z.object({}).strict();
 
 const contactsArchive = defineOp({
   id: "contacts.archive",
+  tool: { name: "account_archive_contact", skill: "account_records", hint: "Use to retire a contact that is no longer used (history stays). Proposed for confirmation." }, // ACC T7.1 ◂
   method: "DELETE",
   path: "/contacts/{id}",
   kind: "write",
@@ -268,6 +285,7 @@ const contactsArchive = defineOp({
 
 const contactsRestore = defineOp({
   id: "contacts.restore",
+  tool: { name: "account_restore_contact", skill: "account_records", hint: "Use to bring back an archived contact. Proposed for confirmation." }, // ACC T7.1 ◂
   method: "POST",
   path: "/contacts/{id}/restore",
   kind: "write",
@@ -320,7 +338,7 @@ const contactsMerge = defineOp({
   action: "account.contact.merge",
   summary: "Merge two contacts into one. Every document, ledger line, group and recurring rule of the second contact moves to the first; the second is archived and points to the first.",
   label: "รวมผู้ติดต่อซ้ำ",
-  tool: { name: "account_merge_contacts", hint: "Irreversible: everything of the merged contact moves to the kept one. Needs a reason and a double confirmation." },
+  tool: { name: "account_merge_contacts", skill: "account_records", hint: "Irreversible: everything of the merged contact moves to the kept one. Needs a reason and a double confirmation." },
   input: mergeInput,
   test: "C3-M1.15",
   async handler({ actor, input }) {
@@ -345,6 +363,7 @@ const dismissMergeInput = z
 
 const contactsDismissMerge = defineOp({
   id: "contacts.dismiss-merge",
+  tool: { name: "account_dismiss_merge", skill: "account_records", hint: "Use when two suggested duplicates are really different contacts. Proposed for confirmation." }, // ACC T7.1 ◂
   method: "POST",
   path: "/contacts/merge-candidates/dismiss",
   kind: "write",
@@ -373,6 +392,7 @@ const linkInput = z
 
 const contactsLink = defineOp({
   id: "contacts.link",
+  tool: { name: "account_link_contact", skill: "account_records", hint: "Use to link a contact to the matching member or CRM record. Proposed for confirmation." }, // ACC T7.1 ◂
   method: "POST",
   path: "/contacts/{id}/links",
   kind: "write",

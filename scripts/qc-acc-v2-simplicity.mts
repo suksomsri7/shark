@@ -33,7 +33,7 @@ const coa = await import("@/lib/modules/account/coa");
 const attachment = await import("@/lib/modules/account/attachment");
 const svc = await import("@/lib/modules/account/service");
 const product = await import("@/lib/modules/account/product");
-const undoStack = await import("@/lib/modules/account/undo-stack");
+const undoStack = await import("@/lib/modules/account/undo-core"); // audit 1214 S-M3: แกนย้ายออกจาก undo-stack.ts ("use server")
 const errorsMod = await import("@/lib/modules/account/errors");
 const payChannelLabelMod = await import("@/lib/modules/account/pay-channel-label");
 const helpTexts = await import("@/lib/modules/account/help-texts");
@@ -414,7 +414,7 @@ try {
     const src = readFileSync(join(ROOT, "src/lib/modules/account/undo-stack.ts"), "utf8");
     const fnBlocks = [...src.matchAll(/export async function (\w+WithUndoAction)\([^]*?\n\}/g)];
     assert("undo-stack.ts มี *WithUndoAction ครบ 12 ฟังก์ชัน (11 kind — pin นับ finance/ledger แยกกัน)", fnBlocks.length === 12, `พบ ${fnBlocks.length}: ${fnBlocks.map((m) => m[1]).join(",")}`);
-    const noGuard = fnBlocks.filter((m) => !/loadAccountSystem\(/.test(m[0]) || !/assertAccountCan\(/.test(m[0])).map((m) => m[1]);
+    const noGuard = fnBlocks.filter((m) => !/loadAccountSystem\(/.test(m[0]) || !/assertAccountCan(Doc|DocId|CreateAnySide)?\(/.test(m[0])).map((m) => m[1]); // ORACLE-EDIT (รอบ 2 · A): ด่านตามฝั่งนับด้วย
     assert("ทุก *WithUndoAction เรียก loadAccountSystem+assertAccountCan", noGuard.length === 0, noGuard.join(","));
     assert("undoAction() ผูก tenant/user จาก loadAccountSystem เท่านั้น (ไม่รับจาก client)", /loadAccountSystem\(systemId\)/.test(src.split("export async function undoAction")[1] ?? ""), "");
   }
@@ -542,10 +542,11 @@ try {
   // ═══════════════════ G — /account/help guarded + smoke import ═══════════════════
   console.log("\nG. /account/help:");
   const guardMod = await import("@/lib/modules/account/guard");
-  eq("guard.ts: help/page.tsx ลงทะเบียนสิทธิ์ account.doc.view", guardMod.ACCOUNT_PAGE_PERMISSIONS["help/page.tsx"], "account.doc.view");
+  // ORACLE-EDIT (audit 1214 รอบ 2 · A): คู่มือใช้ร่วมสองฝั่ง — ดูได้ฝั่งใดฝั่งหนึ่งก็เปิดได้
+  eq("guard.ts: help/page.tsx ลงทะเบียนสิทธิ์ account.doc.view|account.expense.view", guardMod.ACCOUNT_PAGE_PERMISSIONS["help/page.tsx"], "account.doc.view|account.expense.view");
   assert("account.doc.view เป็นคีย์สิทธิ์จริงที่ระบบรู้จัก", PERMISSION_KEYS.has("account.doc.view"), "");
   const helpSrc = readFileSync(join(ROUTE_DIR, "help/page.tsx"), "utf8");
-  assert("help/page.tsx เรียก requireAccountPage(id, \"account.doc.view\")", /requireAccountPage\(id,\s*"account\.doc\.view"\)/.test(helpSrc), "");
+  assert("help/page.tsx เรียก requireAccountPageAnySide(id)", /requireAccountPageAnySide\(id\)/.test(helpSrc), ""); // ORACLE-EDIT (รอบ 2 · A)
   const helpMod = await import("@/app/app/sys/[id]/account/help/page");
   assert("help/page.tsx import ได้ไม่พัง + export default เป็นฟังก์ชัน (smoke)", typeof helpMod.default === "function", "");
 } catch (e) {

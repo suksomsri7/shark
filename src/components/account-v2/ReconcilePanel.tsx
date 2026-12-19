@@ -27,7 +27,12 @@ import {
   createEntryFromLineAction,
   confirmMonthAction,
   reopenMonthAction,
+  acceptProposalAction,
+  autoMatchAction,
 } from "@/app/app/sys/[id]/account/finance/reconcile/actions";
+
+// ACC T6.3 (เลน 2) ▸ ป้ายข้อเสนอของแถวที่ไม่มีคู่ในสมุดรายวัน ◂
+const PROPOSAL_LABEL: Record<string, string> = { DOCUMENT: "รับ/จ่ายชำระเอกสารนี้แล้วจับคู่", FEE: "ลงค่าธรรมเนียมธนาคาร", INTEREST: "ลงดอกเบี้ยรับ", TRANSFER: "ลงโอนระหว่างบัญชีของร้าน" };
 
 const THAI_MONTH_ABBR = ["ม.ค.", "ก.พ.", "มี.ค.", "เม.ย.", "พ.ค.", "มิ.ย.", "ก.ค.", "ส.ค.", "ก.ย.", "ต.ค.", "พ.ย.", "ธ.ค."];
 
@@ -444,6 +449,47 @@ export function ReconcilePanel({
         </section>
       )}
 
+      {/* ── ACC T6.3 (เลน 2) ▸ ข้อเสนอจับคู่ + ความมั่นใจ · รับ 1 คลิก (ย้อนได้ที่แถวที่จับคู่แล้ว) ── */}
+      {s.hasStatement && s.statementId && (
+        <section className="card flex flex-col gap-2" data-testid="reconcile-proposals">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-sm font-semibold">ข้อเสนอจับคู่</h2>
+            {!locked && (
+              <button type="button" className="btn btn-ghost text-sm" disabled={pending} onClick={() => run(() => autoMatchAction(systemId, s.statementId!))} data-testid="reconcile-smart-match">
+                จับคู่อัตโนมัติอีกครั้ง
+              </button>
+            )}
+          </div>
+          {(() => {
+            const rows = data.statementLines.filter((l) => (l.status === "SUGGESTED" && l.suggestedLineId) || (l.status === "UNMATCHED" && l.suggestedKind));
+            if (rows.length === 0) return <p className="text-sm text-[color:var(--color-muted)]" data-testid="reconcile-proposals-empty">ไม่มีข้อเสนอค้าง — แถวที่ไม่มีคู่จับคู่เองหรือสร้างรายการได้จากตารางด้านบน</p>;
+            return (
+              <ul className="flex flex-col text-sm" data-testid="reconcile-proposal-rows">
+                {rows.map((l) => (
+                  <li key={l.id} className="flex flex-wrap items-center gap-2 border-b py-2 last:border-0" style={{ borderColor: "var(--color-line)" }} data-testid={`reconcile-proposal-${l.seq}`}>
+                    <span className="w-16 shrink-0 text-xs text-[color:var(--color-muted)]">{dayLabel(l.txDate)}</span>
+                    <span className="min-w-0 flex-1 truncate">{l.description}</span>
+                    <span className="shrink-0 tabular-nums" style={l.amountSatang < 0 ? { color: "var(--color-danger)" } : undefined}>{signed(l.amountSatang)}</span>
+                    <span className="w-full text-xs text-[color:var(--color-muted)] sm:w-auto">
+                      {l.status === "SUGGESTED" ? "จับคู่กับรายการในระบบ" : PROPOSAL_LABEL[l.suggestedKind ?? ""] ?? ""}
+                      {typeof l.suggestedConfidence === "number" ? ` · มั่นใจ ${l.suggestedConfidence}%` : ""}
+                      {l.suggestedHint ? ` · ${l.suggestedHint}` : ""}
+                    </span>
+                    {!locked && (
+                      <button type="button" className="btn btn-primary text-xs" disabled={pending} onClick={() => run(() => acceptProposalAction(systemId, l.id))} data-testid={`reconcile-accept-${l.seq}`}>
+                        {/* H-05: ป้ายบอกผลจริงของปุ่ม (เดิม "รับ" เฉย ๆ) */}
+                        {l.status === "SUGGESTED" ? "รับข้อเสนอ · จับคู่" : "ทำตามข้อเสนอนี้"}
+                      </button>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            );
+          })()}
+          <p className="text-xs text-[color:var(--color-muted)]" data-testid="reconcile-feed-note">เชื่อมธนาคารอัตโนมัติ (ดึงรายการผ่าน API) — ยังไม่เปิดให้ใช้: ต้องมีผู้ให้บริการที่ทำสัญญากับธนาคาร · ตอนนี้นำเข้าไฟล์ CSV จากธนาคาร</p>
+        </section>
+      )}
+
       {/* ── รายการที่กระทบยอดแล้ว (§10.2) ── */}
       <section className="card flex flex-col gap-2" data-testid="reconcile-done-card">
         <h2 className="text-sm font-semibold">รายการที่กระทบยอดแล้ว</h2>
@@ -531,42 +577,80 @@ export function ReconcilePanel({
         <SlideOver open onClose={() => setSheetLineId(null)} title={`${dayLabel(sheetLine.txDate)} · ${signed(sheetLine.amountSatang)}`} testId="reconcile-sheet">
           <div className="flex flex-col gap-3">
             <p className="text-sm">{sheetLine.description}</p>
-            <p className="text-xs text-[color:var(--color-muted)]">รายการในระบบที่เข้าคู่ได้ (ยอดตรงกัน)</p>
-            <ul className="flex flex-col gap-2" data-testid="reconcile-sheet-candidates">
-              {data.systemRows
-                .filter((r) => r.amountSatang === sheetLine.amountSatang)
-                .map((r) => (
-                  <li key={r.lineId} className="flex items-center gap-2 rounded-lg border px-3 py-2" style={{ borderColor: "var(--color-line)" }}>
-                    <div className="min-w-0 flex-1">
-                      <div className="truncate text-sm">{r.documentNo ?? r.docNo}</div>
-                      <div className="truncate text-xs text-[color:var(--color-muted)]">{r.label} · {dayLabel(r.date)}</div>
+            {sheetLine.status === "MATCHED" || sheetLine.status === "CREATED" ? (
+              // audit 1214 H-05 — แถวที่จับคู่แล้ว: บอกว่าคู่กับรายการไหน + ยกเลิกการจับคู่ (เหมือนแผงจอใหญ่) · ห้ามชวนสร้างรายการซ้ำ
+              (() => {
+                const m =
+                  data.reconciledRows.find((r) => r.lineId === sheetLine.matchedLineId) ??
+                  data.systemRows.find((r) => r.lineId === sheetLine.matchedLineId) ??
+                  null;
+                return (
+                  <div className="flex flex-col gap-2" data-testid="reconcile-sheet-matched">
+                    <p className="text-xs text-[color:var(--color-muted)]">
+                      {sheetLine.status === "CREATED" ? "สร้างรายการจากแถวนี้แล้ว" : "จับคู่แล้วกับรายการในระบบ"}
+                    </p>
+                    <div className="rounded-lg border px-3 py-2" style={{ borderColor: "var(--color-line)" }}>
+                      <div className="truncate text-sm" style={{ color: "var(--color-accent)" }}>{m ? (m.documentNo ?? m.docNo) : "รายการในระบบ"}</div>
+                      {m && <div className="truncate text-xs text-[color:var(--color-muted)]">{m.label} · {dayLabel(m.date)} · {signed(m.amountSatang)}</div>}
                     </div>
-                    <button
-                      type="button"
-                      className="btn btn-primary"
-                      disabled={pending || locked}
-                      onClick={() => {
-                        doMatch(sheetLine.id, r.lineId);
-                        setSheetLineId(null);
-                      }}
-                      data-testid={`reconcile-sheet-match-${r.docNo}`}
-                    >
-                      จับคู่
-                    </button>
-                  </li>
-                ))}
-              {data.systemRows.filter((r) => r.amountSatang === sheetLine.amountSatang).length === 0 && (
-                <li className="text-sm text-[color:var(--color-muted)]">ไม่พบรายการในระบบที่ยอดตรงกัน — สร้างรายการจากแถวนี้ หรือข้าม</li>
-              )}
-            </ul>
-            <div className="flex gap-2">
-              <button type="button" className="btn btn-ghost flex-1 justify-center" disabled={pending || locked} onClick={() => setCreateFor(sheetLine)} data-testid="reconcile-sheet-create">
-                สร้างรายการจากแถวนี้
-              </button>
-              <button type="button" className="btn btn-ghost flex-1 justify-center" disabled={pending || locked} onClick={() => { doSkip(sheetLine.id); setSheetLineId(null); }} data-testid="reconcile-sheet-skip">
-                ข้าม
-              </button>
-            </div>
+                    {sheetLine.status === "MATCHED" && (
+                      <button
+                        type="button"
+                        className="btn btn-ghost justify-center"
+                        disabled={pending || locked}
+                        onClick={() => {
+                          doUnmatch(sheetLine.id);
+                          setSheetLineId(null);
+                        }}
+                        data-testid="reconcile-sheet-unmatch"
+                      >
+                        ยกเลิกการจับคู่
+                      </button>
+                    )}
+                    {locked && <p className="text-xs text-[color:var(--color-muted)]">เดือนนี้ยืนยันกระทบยอดแล้ว — แก้การจับคู่ไม่ได้</p>}
+                  </div>
+                );
+              })()
+            ) : (
+            <>
+            <p className="text-xs text-[color:var(--color-muted)]">รายการในระบบที่เข้าคู่ได้ (ยอดตรงกัน)</p>
+              <ul className="flex flex-col gap-2" data-testid="reconcile-sheet-candidates">
+                {data.systemRows
+                  .filter((r) => r.amountSatang === sheetLine.amountSatang)
+                  .map((r) => (
+                    <li key={r.lineId} className="flex items-center gap-2 rounded-lg border px-3 py-2" style={{ borderColor: "var(--color-line)" }}>
+                      <div className="min-w-0 flex-1">
+                        <div className="truncate text-sm">{r.documentNo ?? r.docNo}</div>
+                        <div className="truncate text-xs text-[color:var(--color-muted)]">{r.label} · {dayLabel(r.date)}</div>
+                      </div>
+                      <button
+                        type="button"
+                        className="btn btn-primary"
+                        disabled={pending || locked}
+                        onClick={() => {
+                          doMatch(sheetLine.id, r.lineId);
+                          setSheetLineId(null);
+                        }}
+                        data-testid={`reconcile-sheet-match-${r.docNo}`}
+                      >
+                        จับคู่
+                      </button>
+                    </li>
+                  ))}
+                {data.systemRows.filter((r) => r.amountSatang === sheetLine.amountSatang).length === 0 && (
+                  <li className="text-sm text-[color:var(--color-muted)]">ไม่พบรายการในระบบที่ยอดตรงกัน — สร้างรายการจากแถวนี้ หรือข้าม</li>
+                )}
+              </ul>
+              <div className="flex gap-2">
+                <button type="button" className="btn btn-ghost flex-1 justify-center" disabled={pending || locked} onClick={() => setCreateFor(sheetLine)} data-testid="reconcile-sheet-create">
+                  สร้างรายการจากแถวนี้
+                </button>
+                <button type="button" className="btn btn-ghost flex-1 justify-center" disabled={pending || locked} onClick={() => { doSkip(sheetLine.id); setSheetLineId(null); }} data-testid="reconcile-sheet-skip">
+                  ข้าม
+                </button>
+              </div>
+              </>
+            )}
           </div>
         </SlideOver>
       )}

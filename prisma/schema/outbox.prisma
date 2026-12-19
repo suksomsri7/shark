@@ -18,6 +18,11 @@ model OutboxEvent {
   lastError      String?
   processedAt    DateTime?
   createdAt      DateTime     @default(now())
+  // audit 1214 RV3 (M2) ▸ รายการลงบัญชีที่ล้มถาวรและร้าน "รับทราบ" แล้ว (หน้า รายงาน › รายการลงบัญชีที่ค้าง · สิทธิ์ปิดงวด) — เลิกกันปิดงวด · ไม่เปลี่ยนสถานะ ·
+  //   ลองใหม่ = ล้างทั้งสามช่อง · drain ไม่อ่านช่องเหล่านี้ ◂
+  ackAt          DateTime?
+  ackById        String?
+  ackReason      String?
 
   @@unique([tenantId, idempotencyKey])
   @@index([status, availableAt])

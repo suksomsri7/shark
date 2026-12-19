@@ -6,6 +6,7 @@ import type { PublicReceiptResult } from "@/lib/modules/pos/receipt-public-share
 import { posPublicClientIp, posPublicRateGuard } from "@/lib/modules/pos/public-rate"; // POS P5.2 ▸ CD-P52-F2 ◂
 import { PosPublicReceipt, PosReceiptUnavailable, posReceiptT, type PosReceiptLocale } from "./pos/PosPublicReceipt";
 import { getPublicTaxContext } from "@/lib/modules/account/service";
+import { noteDocLinkOpened } from "@/lib/modules/account/doc-send";
 import { accountRateGuard, publicClientIp } from "@/lib/modules/account/rate-limit";
 import { requestTaxInvoiceAction } from "./actions";
 import { formatThaiDateLong } from "@/lib/ui/date";
@@ -87,6 +88,8 @@ export default async function PublicTaxInvoicePage({
   // WO 9.2 ข้อ 4/11 — เพดานต่อ IP กันไล่เดา token · ชนเพดาน = หน้า "ลิงก์ไม่ถูกต้อง" เหมือน token ผิด
   const rate = await accountRateGuard("publicToken", await publicClientIp());
   const ctx = rate.ok ? await getPublicTaxContext(token) : null;
+  // ACC T6.1 (เลน 2) ▸ ลูกค้าเปิดลิงก์ = "เปิดแล้ว" ของการส่งเอกสาร (วัดจากหน้านี้จริง · ไม่มีพิกเซลติดตาม) ◂
+  if (ctx) await noteDocLinkOpened(ctx.tenantId, ctx.systemId, ctx.docId).catch(() => 0);
 
   const locale = getLocaleFromCookie((await cookies()).get("lang")?.value);
   const t = makeT(locale);
@@ -181,21 +184,35 @@ export default async function PublicTaxInvoicePage({
               {t("receipt.form.name")}
               <input name="name" required className={inputCls} />
             </label>
+            {/* ACC T3 (A5) ▸ ประเภทผู้ซื้อ: กิจการที่ไม่ให้เลข ⇒ พนักงานต้องกดยืนยันตอนอนุมัติ · บุคคลทั่วไป ⇒ ไม่ต้องมีเลข ◂ */}
+            <fieldset className="flex flex-col gap-1.5 text-sm" data-testid="buyer-kind">
+              <legend className="mb-1 text-xs text-[color:var(--color-muted)]">{t("receipt.form.buyerKind")}</legend>
+              <label className="flex items-center gap-2">
+                <input type="radio" name="legalType" value="PERSON" defaultChecked data-testid="buyer-kind-person" />
+                {t("receipt.form.buyerPerson")}
+              </label>
+              <label className="flex items-center gap-2">
+                <input type="radio" name="legalType" value="COMPANY" data-testid="buyer-kind-company" />
+                {t("receipt.form.buyerCompany")}
+              </label>
+            </fieldset>
             <label className={labelCls}>
               {t("receipt.form.taxId")}
               <input
                 name="taxId"
-                required
                 inputMode="numeric"
                 pattern="[0-9]{13}"
                 maxLength={13}
                 placeholder="0000000000000"
                 className={inputCls}
               />
+              {/* T0.4 ▸ B2: เลขผู้ซื้อบังคับเฉพาะผู้ซื้อที่จด VAT (ฉ.39 ข้อ 7) ◂ */}
+              <span className="text-xs text-[color:var(--color-muted)]" data-testid="tax-id-hint">{t("receipt.form.taxIdHint")}</span>
             </label>
             <label className={labelCls}>
               {t("receipt.form.branch")}
               <input name="branchCode" defaultValue="00000" className={inputCls} />
+              {/* ACC T3 (A4) ▸ ไม่มีเลขผู้เสียภาษี = ระบบไม่บันทึก/ไม่พิมพ์สาขา ◂ */}
             </label>
             <label className={labelCls}>
               {t("receipt.form.address")}

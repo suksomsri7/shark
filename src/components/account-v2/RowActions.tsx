@@ -62,7 +62,11 @@ export function RowActions({
   danger?: RowActionsDangerItem;
 }) {
   const [open, setOpen] = useState(defaultOpen);
+  const [dangerOpen, setDangerOpen] = useState(false); // U6: กล่องยืนยันอยู่นอกเมนู — เมนูปิดตอนเปิดกล่อง
   const anchorRef = useRef<HTMLDivElement>(null);
+  // ACCOUNT-FIX A1: ปิดเมนู "หลัง" เบราว์เซอร์ส่งฟอร์มแล้ว — ถ้าปิดทันทีใน onClick เมนู (portal) ถูกถอดออกจากหน้า
+  //   ก่อนขั้นส่งฟอร์ม ⇒ ฟอร์มที่หลุดจากเอกสารส่งไม่ได้ (เงียบ) · เลื่อนไป task ถัดไปให้ submit เกิดก่อน
+  const closeAfterSubmit = () => setTimeout(() => setOpen(false), 0);
 
   if (items.length === 0 && !danger) return null;
 
@@ -135,7 +139,7 @@ export function RowActions({
                   {Object.entries(it.submit.fields ?? {}).map(([k, v]) => (
                     <input key={k} type="hidden" name={k} value={v} />
                   ))}
-                  <button type="submit" role="menuitem" className={cls} onClick={() => setOpen(false)} data-testid={testId ? `${testId}-item-${i}` : undefined}>
+                  <button type="submit" role="menuitem" className={cls} onClick={closeAfterSubmit} data-testid={testId ? `${testId}-item-${i}` : undefined}>
                     {iconNode}
                     {it.label}
                   </button>
@@ -175,25 +179,37 @@ export function RowActions({
         })}
         {danger && (
           <div className="mt-1 border-t pt-1" role="menuitem">
-            <ConfirmDialog
-              action={danger.action}
-              fields={danger.fields}
-              reasonField={danger.reasonField}
-              triggerLabel={
-                <span className="flex items-center gap-2">
-                  {danger.icon && <AccountIcon name={danger.icon} className="h-4 w-4 shrink-0" />}
-                  {danger.triggerLabel}
-                </span>
-              }
-              triggerClassName={`${itemCls} text-[color:var(--color-danger)]`}
-              title={danger.title}
-              detail={danger.detail}
-              confirmLabel={danger.confirmLabel}
-              danger
-            />
+            <button
+              type="button"
+              className={`${itemCls} text-[color:var(--color-danger)]`}
+              onClick={() => {
+                setOpen(false);
+                setDangerOpen(true);
+              }}
+              data-testid={testId ? `${testId}-danger-trigger` : undefined}
+            >
+              <span className="flex items-center gap-2">
+                {danger.icon && <AccountIcon name={danger.icon} className="h-4 w-4 shrink-0" />}
+                {danger.triggerLabel}
+              </span>
+            </button>
           </div>
         )}
       </PortalMenu>
+      {danger && (
+        <ConfirmDialog
+          open={dangerOpen}
+          onOpenChange={setDangerOpen}
+          action={danger.action}
+          fields={danger.fields}
+          reasonField={danger.reasonField}
+          title={danger.title}
+          detail={danger.detail}
+          confirmLabel={danger.confirmLabel}
+          testId={testId ? `${testId}-danger` : undefined}
+          danger
+        />
+      )}
     </div>
   );
 }

@@ -1,4 +1,8 @@
 "use client";
+import { ACCOUNT_FORBIDDEN_MESSAGE, isAccountForbiddenError } from "@/lib/modules/account/forbidden-shared";
+import type { LegalWarning } from "@/lib/core/settings/legal/warnings";
+import { LegalWarnings } from "./LegalWarnings";
+import { effectiveIssueToggle, taxPointHintTh } from "@/lib/modules/account/tax-point-shared";
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -15,6 +19,11 @@ import {
 import { approveReceiptWithPaymentsAction } from "@/lib/modules/account/payment-actions";
 import { MoneyText } from "@/components/ui/MoneyText";
 import { ContactPicker, type ContactSearchResult } from "./ContactPicker";
+import { ContactModal } from "./ContactModal";
+import { contactModalBootAction, type ContactModalBoot } from "@/lib/modules/account/contact-modal-actions";
+import { InputVatSection } from "./InputVatSection";
+import { DEFAULT_INPUT_VAT_SETTINGS, defaultInputVatStatus, type InputVatStatus } from "@/lib/modules/account/input-vat-shared";
+import { legalWarning } from "@/lib/core/settings/legal/warnings";
 import { DepositSection, type DepositApplied } from "./DepositSection";
 import { PaymentSection, boxTieOff, newPayBox, type PayBox } from "./PaymentSection";
 import { DateInput } from "./DateInput";
@@ -24,6 +33,7 @@ import { DocTotals, MobileTotalsBar } from "./DocTotals";
 import { EasyModeToggle, useAccMode } from "./EasyModeToggle";
 import { Modal } from "./Modal";
 import { RowActions } from "./RowActions";
+import { AccountIcon } from "./AccountIcon";
 import { SectionCard } from "./SectionCard";
 import { formatDateTh } from "@/lib/ui/date";
 import { payChannelLabel } from "@/lib/modules/account/pay-channel-label";
@@ -32,9 +42,10 @@ import { StickyBar } from "./StickyBar";
 import { ToastProvider, useToast } from "./Toast";
 import {
   PRICE_MODE_OPTIONS,
-  REASON_OPTIONS,
+  reasonOptionsFor,
   WHT_TYPE_OPTIONS,
   newLineDraft,
+  isBlankLine,
   type ContactOption,
   type DocDraftPayload,
   type DocEditorV2Props,
@@ -55,6 +66,17 @@ import {
 // ─────────────────────────────────────────────────────────────
 
 const AUTOSAVE_MS = 2000;
+
+/** ACCOUNT-FIX A2 — ขั้นถัดไปหลังอนุมัติ ("" = ไปหน้าเอกสารเฉย ๆ) · ผู้อ่าน = approveDocAction / ทางใบเสร็จด้านล่าง */
+type ApproveNext = "" | "pay" | "print";
+
+// ACC T1.4 (ส่งต่อจาก T1.2) — สวิตช์เดิม "รับรู้ภาษีขายงวดนี้" หลัง T1.2 มีผลแค่ "ชนิดเริ่มของบรรทัดที่ไม่มีสินค้าในทะเบียน"
+//   (จุดรับผิดคิดต่อบรรทัดตามชนิด สินค้า/บริการ แล้ว) ⇒ ชื่อ/คำอธิบายบอกตามที่ทำจริง
+/** ACC T1.4 — ข้อความจากทะเบียนคำเตือนกลาง (EXPENSE_PAYEE_MISSING · ม.65 ตรี (18)) */
+const PAYEE_MISSING_TH = legalWarning("EXPENSE_PAYEE_MISSING").messageTh;
+const VAT_NOW_LABEL = "รายการพิมพ์เองนับเป็นสินค้า";
+const VAT_NOW_HELP =
+  "ใช้กับบรรทัดที่ไม่ได้เลือกจากทะเบียนสินค้า: เปิด = สินค้า (ภาษีขายเกิดตอนออกใบ) · ปิด = บริการ (ภาษีขายเกิดตอนรับเงิน) — เปลี่ยนรายบรรทัดได้ที่ช่อง สินค้า/บริการ";
 
 function Toggle({
   checked,
@@ -140,6 +162,19 @@ function MobileFieldRow({
   );
 }
 
+/** ACC 19 พ.ย. (ของค้าง T5.11) ▸ สาขาที่ออกเอกสาร — เลขที่เอกสารของสาขาอื่นใช้ลำดับแยกและขึ้นต้นด้วยรหัสสาขา (branches.ts) */
+function BranchSelect({ branches, value, onChange, testId }: { branches: { code: string; label: string }[]; value: string; onChange: (code: string) => void; testId: string }) {
+  return (
+    <select className="input w-auto shrink-0" value={value} onChange={(e) => onChange(e.target.value)} aria-label="สาขาที่ออกเอกสาร" data-testid={testId}>
+      {branches.map((b) => (
+        <option key={b.code} value={b.code}>
+          {b.label}
+        </option>
+      ))}
+    </select>
+  );
+}
+
 export function DocEditorV2(props: DocEditorV2Props) {
   return (
     <ToastProvider testId="toast">
@@ -156,6 +191,9 @@ function EditorBody(props: DocEditorV2Props) {
   const [pending, startTransition] = useTransition();
 
   const [docId, setDocId] = useState<string | undefined>(props.docId);
+  const docIdRef = useRef<string | undefined>(props.docId);
+  // G14: บันทึกทีละคำสั่งเท่านั้น (ต่อคิว) — autosave ซ้อนกันตอนยังไม่มี docId เคยสร้างร่างเปล่าสะสมหลายใบ
+  const saveChain = useRef<Promise<unknown>>(Promise.resolve());
   const [value, setValue] = useState(props.initial);
   const [contacts, setContacts] = useState<ContactOption[]>(props.contacts);
   const [products, setProducts] = useState<ProductOption[]>(props.products);
@@ -184,6 +222,9 @@ function EditorBody(props: DocEditorV2Props) {
   const [payAdvanced, setPayAdvanced] = useState(false);
   const [payBoxes, setPayBoxes] = useState<PayBox[]>([]);
   const [payError, setPayError] = useState("");
+  // ACC T1.7 — คำเตือนที่ต้องติ๊กยืนยัน (ใบเสร็จ/รับเงินลงเดือนที่ยื่นแล้ว) · กดอนุมัติซ้ำพร้อมรหัสที่ยืนยัน
+  const [payLegal, setPayLegal] = useState<LegalWarning[]>([]);
+  const [payAck, setPayAck] = useState<string[]>([]);
   // CRM C5.4-C ▸ round 13 · R12-1/R12-2: รายการรับที่ผูกกับร่างไว้แล้ว (อ่านอย่างเดียว) · ธงยืนยัน "ออกเป็นรับเงินสด" เมื่อรายการเดิมถูกยกเลิกหมด ◂
   const attachedPays = props.attachedPayments ?? [];
   const [cashConfirmed, setCashConfirmed] = useState(false);
@@ -192,9 +233,6 @@ function EditorBody(props: DocEditorV2Props) {
     Object.fromEntries(attachedPays.filter((p) => p.whtAmountSatang > 0).map((p) => [p.id, p.suggestedWhtIncomeType ?? "M40_8"])),
   );
   const payKeyRef = useRef(`pay-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`);
-  const approveFormRef = useRef<HTMLFormElement>(null);
-  const approveNextRef = useRef<HTMLInputElement>(null);
-  const approveIdRef = useRef<HTMLInputElement>(null);
   const firstRender = useRef(true);
   const lastSavedRef = useRef("");
 
@@ -219,15 +257,25 @@ function EditorBody(props: DocEditorV2Props) {
   );
 
   // ── validation (inline + toast รวม) ──
+  // B08: บรรทัดว่างล้วน (ยังไม่แตะ) ไม่นับ — เว้นแต่ทุกบรรทัดว่าง (ต้องมีอย่างน้อยหนึ่งรายการ)
+  const filledLines = useMemo(() => {
+    const f = value.lines.filter((l) => !isBlankLine(l));
+    return f.length > 0 ? f : value.lines;
+  }, [value.lines]);
   const invalidLineKeys = useMemo(() => {
     const s = new Set<string>();
-    for (const l of value.lines) {
+    for (const l of filledLines) {
       if (!l.name.trim() || l.qty <= 0) s.add(l.key);
       else if (props.requireLineAccount && !l.accountId) s.add(l.key);
     }
     return s;
-  }, [value.lines, props.requireLineAccount]);
-  const missingContact = !value.contactId;
+  }, [filledLines, props.requireLineAccount]);
+  // ACC T1.4 (จอข้อ 13 · checklist C6): เอกสารซื้อไม่มีผู้รับ = คำเตือน ไม่บล็อก (ม.65 ตรี (18) — ข้อมูลไม่เสีย) · ฝั่งขายยังต้องเลือก
+  const payeeMissing = props.side === "expense" && !value.contactId;
+  const missingContact = !value.contactId && props.side !== "expense";
+  // ACC T1.4 — ตัวเลือกภาษีซื้อ (เอกสารซื้อที่ลงบัญชี · ใบลด/เพิ่มหนี้รับตามใบเดิม)
+  const inputVatEnabled =
+    props.side === "expense" && props.vatRegistered && !props.adjustMode && ["PURCHASE", "EXPENSE", "ASSET_PURCHASE"].includes(props.docType);
   const missingDate = !value.issueDate;
   // WO 1.6 §5.2 J — เหตุผลบังคับสำหรับเอกสารปรับปรุงหนี้ ("อื่น ๆ" ต้องกรอกข้อความเพิ่ม)
   const missingReason =
@@ -240,15 +288,15 @@ function EditorBody(props: DocEditorV2Props) {
     (): DocDraftPayload => ({
       systemId: props.systemId,
       docType: props.docType,
-      docId,
+      docId: docIdRef.current ?? docId, // G14: อ่านจาก ref — บันทึกที่ค้างอยู่เพิ่งได้ docId มา (state ยังไม่ทัน render) ห้ามสร้างร่างซ้ำ
       // WO 1.6 — เอกสารอ้างอิงจาก wizard ขั้น ① (server ใช้เฉพาะตอนสร้างใหม่ — ไม่มีผลถ้า docId มีค่าแล้ว)
       refId: props.refDoc?.id ?? null,
-      value: { ...value, lines: value.lines.map(({ key: _key, ...rest }) => rest) },
+      value: { ...value, lines: filledLines.map(({ key: _key, ...rest }) => rest) }, // B08: ไม่ส่งบรรทัดว่างล้วน
     }),
-    [props.systemId, props.docType, docId, props.refDoc?.id, value],
+    [props.systemId, props.docType, docId, props.refDoc?.id, value, filledLines],
   );
 
-  const save = useCallback(
+  const saveOnce = useCallback(
     async (opts?: { silent?: boolean }): Promise<string | null> => {
       if (!valid) {
         if (!opts?.silent) {
@@ -261,6 +309,7 @@ function EditorBody(props: DocEditorV2Props) {
       try {
         const res = await saveDraftAction(payload());
         if (res.ok) {
+          docIdRef.current = res.docId;
           setDocId(res.docId);
           setSavedAt(res.savedAt);
           setSaveError("");
@@ -276,6 +325,13 @@ function EditorBody(props: DocEditorV2Props) {
     },
     [valid, payload, toast],
   );
+  const saveOnceRef = useRef(saveOnce);
+  saveOnceRef.current = saveOnce;
+  const save = useCallback((opts?: { silent?: boolean }): Promise<string | null> => {
+    const run = saveChain.current.then(() => saveOnceRef.current(opts));
+    saveChain.current = run.catch(() => null);
+    return run;
+  }, []);
 
   // ── autosave: หยุดพิมพ์ 2 วิ → บันทึกร่าง (ครั้งแรกสร้าง · ครั้งถัดไปทับใบเดิม ไม่กินเลขรัน) ──
   useEffect(() => {
@@ -296,13 +352,36 @@ function EditorBody(props: DocEditorV2Props) {
 
   // ── ตัวช่วยแก้ค่า ──
   const set = <K extends keyof typeof value>(k: K, v: (typeof value)[K]) => setValue((p) => ({ ...p, [k]: v }));
+  // ── ACC T1.2: ชนิดบรรทัด + สวิตช์ "ออกใบกำกับภาษีพร้อมกัน" (ค่าเริ่มตามชนิดบรรทัด × ค่าตั้ง · ผู้ใช้กดแล้ว = ค่าของใบนี้) ──
+  const salesKinds = props.side === "revenue" && props.vatRegistered && props.docType !== "TAX_INVOICE";
+  const lineKindDefault: "GOODS" | "SERVICE" | null = salesKinds ? (value.recognizeVatNow ? "GOODS" : "SERVICE") : null;
+  // ACC T3.2 ▸ ฐานหัก ณ ที่จ่ายของฟอร์ม = ก่อน VAT เฉพาะบรรทัดที่ติดธงหัก · ไม่มีธง = ไม่นับบรรทัดสินค้า (เดิม afterDiscount ทั้งใบ) ◂
+  const editorWhtBase = (() => {
+    const flagged = value.lines.some((l) => !!l.whtIncomeType || (l.whtRateBp ?? 0) > 0);
+    return totals.lines.reduce((sum, b, i) => {
+      const l = value.lines[i];
+      if (!l) return sum;
+      const take = flagged ? !!l.whtIncomeType || (l.whtRateBp ?? 0) > 0 : (l.lineKind ?? lineKindDefault) !== "GOODS";
+      return take ? sum + b.net : sum;
+    }, 0);
+  })();
+  const kindsPresent = {
+    goods: value.lines.some((l) => (l.lineKind ?? lineKindDefault) === "GOODS"),
+    service: value.lines.some((l) => (l.lineKind ?? lineKindDefault) === "SERVICE"),
+  };
+  const taxSettings = props.taxInvoiceSettings ?? { goodsOnIssue: true, mode: "ON_PAYMENT" as const };
+  const autoTaxEffective =
+    props.docType === "RECEIPT" ? value.autoTaxInvoice === true : effectiveIssueToggle(value.autoTaxInvoice, taxSettings, kindsPresent);
+  const autoTaxHint = props.docType === "INVOICE" && props.vatRegistered ? taxPointHintTh(value.autoTaxInvoice, taxSettings, kindsPresent) : "";
   const patchLine = (key: string, patch: Partial<LineDraft>) =>
     setValue((p) => ({ ...p, lines: p.lines.map((l) => (l.key === key ? { ...l, ...patch } : l)) }));
-  const addLine = () => setValue((p) => ({ ...p, lines: [...p.lines, newLineDraft(props.vatRateBp)] }));
+  // audit 1214 H-04 — บรรทัดใหม่ได้บัญชีเริ่มต้นของชนิดนี้ (ซื้อสินทรัพย์ = 1610) แทนช่องว่าง
+  const freshLine = () => ({ ...newLineDraft(props.vatRateBp), accountId: props.defaultLineAccountId ?? null });
+  const addLine = () => setValue((p) => ({ ...p, lines: [...p.lines, freshLine()] }));
   // WO 9.1 รอบ 2 (§13 · g17): มือถือกด "+ เพิ่มรายการ" แล้วเปิดแผ่นแก้ไขของบรรทัดใหม่ทันที (การ์ดอ่านอย่างเดียว
   // ต้องมีทางเข้าไปกรอกทันที ไม่ใช่โผล่การ์ดว่างแล้วต้องกด ⋯→แก้ไขเองอีกที)
   const addLineMobile = () => {
-    const draft = newLineDraft(props.vatRateBp);
+    const draft = freshLine();
     setValue((p) => ({ ...p, lines: [...p.lines, draft] }));
     setAutoEditLineKey(draft.key);
   };
@@ -341,6 +420,16 @@ function EditorBody(props: DocEditorV2Props) {
     return rows;
   };
 
+  // ACCOUNT-FIX B4 — "+ สร้างผู้ติดต่อ" เปิด ContactModal ซ้อนในฟอร์ม (ไม่ออกจากหน้า ร่างที่กรอกไม่หาย) แล้วเลือกผู้ติดต่อใหม่ให้เลย
+  const [contactBoot, setContactBoot] = useState<ContactModalBoot | null>(null);
+  const [contactBootErr, setContactBootErr] = useState("");
+  const openContactModal = () => {
+    setContactBootErr("");
+    contactModalBootAction(props.systemId)
+      .then(setContactBoot)
+      .catch(() => setContactBootErr("เปิดหน้าต่างสร้างผู้ติดต่อไม่สำเร็จ — ลองใหม่อีกครั้ง"));
+  };
+
   const pickContact = (id: string, name: string) => {
     const c = contacts.find((x) => x.id === id);
     setValue((p) => {
@@ -348,17 +437,25 @@ function EditorBody(props: DocEditorV2Props) {
         c && c.creditTermDays && c.creditTermDays > 0 && p.issueDate
           ? isoPlusDays(p.issueDate, c.creditTermDays)
           : p.dueDate;
+      // ACC T1.4 (ค้างหลังภาพจอ) ▸ เปลี่ยนคู่ค้า = สถานะภาษีซื้อของใบคิดใหม่ตามคู่ค้าใหม่ — เว้นแต่ผู้ใช้เลือกเองต่างจากค่าเริ่มของคู่ค้าเดิม ◂
+      const prevC = contacts.find((x) => x.id === p.contactId);
+      const prevDefault = defaultInputVatStatus({ vendorTaxId: prevC?.taxId ?? null, settings: props.inputVatSettings ?? DEFAULT_INPUT_VAT_SETTINGS }).status;
+      const inputVatStatus = p.inputVatStatus && p.inputVatStatus !== prevDefault ? p.inputVatStatus : null;
       return {
         ...p,
         contactId: id,
         contactLabel: name,
         dueDate,
         priceMode: c?.priceMode ?? p.priceMode,
+        ...(props.side === "expense" ? { inputVatStatus } : {}),
       };
     });
   };
 
   const selectedContact = contacts.find((c) => c.id === value.contactId);
+  const inputVatSettings = props.inputVatSettings ?? DEFAULT_INPUT_VAT_SETTINGS;
+  const inputVatDocEffective: InputVatStatus =
+    value.inputVatStatus ?? defaultInputVatStatus({ vendorTaxId: selectedContact?.taxId ?? null, settings: inputVatSettings }).status;
 
   const steps: StepDef[] = props.steps.map((s) => ({
     code: s.code,
@@ -374,12 +471,43 @@ function EditorBody(props: DocEditorV2Props) {
     setPayBoxes((prev) =>
       prev.length > 0
         ? prev
-        : [newPayBox(value.issueDate, totals.grandTotal, props.paymentChannels[0]?.id ?? null)],
+        : [newPayBox(value.issueDate, totals.grandTotal, null, props.legal.whtSuggest)], // G16: ผู้ใช้เลือกช่องทางเอง
     );
   }, [props.paymentEnabled, props.paymentChannels, value.issueDate, totals.grandTotal, attachedPays.length]);
 
-  const approve = (next: "" | "pay" | "print" | "email") =>
-    startTransition(async () => {
+  // ACCOUNT-FIX A2: "อนุมัติและ…" ต้องพาไปขั้นถัดไปจริง — print = หน้าพิมพ์ของใบที่เพิ่งออก · pay = หน้าเอกสาร
+  //   เปิดแผงรับชำระเอง (approveDocAction อ่าน `next`) · "ส่งอีเมล" เอาออก (ยังไม่มีระบบส่งเอกสารทางอีเมล)
+  // U11/B08: ปุ่มไหนถูกกด = ปุ่มนั้นเท่านั้นที่แสดง "กำลัง…" (เดิมใช้ pending ตัวเดียว → บันทึกร่างแล้วปุ่มอนุมัติขึ้น "กำลังอนุมัติ…")
+  // UR4 (React 19): setState ภายใน async startTransition = อัปเดตแบบ transition — ไม่ขึ้นจอจนการกระทำทั้งก้อนจบ และ isPending
+  //   ไม่นับ router.push ที่เรียกหลัง await (หลุดขอบเขต transition) ⇒ เดิมป้าย "กำลัง…" ไม่ขึ้น · ตัวกันกดซ้ำอ่าน state เก่า (เท็จเสมอ)
+  //   · ปุ่มกลับมากดได้ระหว่างรอเปลี่ยนหน้า 3–6 วิ  แก้ตามความหมายของ React 19:
+  //   (1) ตั้ง busyKind แบบปกติ (urgent) "ก่อน" startTransition → ป้ายขึ้นทันที · ตัวกันกดซ้ำเป็น ref (อ่านค่าปัจจุบันเสมอ)
+  //   (2) งานหลัง await ที่ต้องนับรวม (router.push/refresh · server action อนุมัติที่ redirect) ห่อ startTransition อีกชั้น
+  //       ⇒ isPending ค้างจนการเปลี่ยนหน้าเสร็จ/ล้มจริง  (3) ปลด busy เมื่อ transition ทั้งหมดจบแล้ว (ล้มหรือหน้าเดิม) — ไม่ใช่ใน finally
+  const [busyKind, setBusyKind] = useState<"save" | "approve" | null>(null);
+  const busyRef = useRef<"save" | "approve" | null>(null);
+  const beginBusy = (kind: "save" | "approve"): boolean => {
+    if (busyRef.current) return false;
+    busyRef.current = kind;
+    setBusyKind(kind);
+    return true;
+  };
+  const endBusy = () => {
+    busyRef.current = null;
+    setBusyKind(null);
+  };
+  // transition จบ (pending → false) แต่ busy ยังค้าง = ล้ม/อยู่หน้าเดิม (เช่น redirect กลับมาพร้อม ?err) → ปลดให้กดใหม่ได้
+  const sawPendingRef = useRef(false);
+  useEffect(() => {
+    if (pending) {
+      sawPendingRef.current = true;
+      return;
+    }
+    if (sawPendingRef.current && busyRef.current) endBusy();
+    sawPendingRef.current = false;
+  }, [pending]);
+  const approveInner = async (next: ApproveNext) => {
+    {
       if (capExceeded) {
         setShowErrors(true);
         toast.error("ยอดเกินยอดคงเหลือของเอกสารอ้างอิง — แก้ยอดหรือเลือกเอกสารอ้างอิงใหม่");
@@ -393,6 +521,14 @@ function EditorBody(props: DocEditorV2Props) {
         // round 13 · R12-2: รายการรับเดิมถูกยกเลิก/เช็คเด้งหมด และไม่ได้กรอกการรับเงินใหม่ ⇒ ต้องยืนยันก่อน (ระบบจะบันทึกเป็นรับเงินสด)
         if (props.attachedAllVoided && attachedPays.length === 0 && !payBoxes.some((b) => boxTieOff(b) > 0) && !cashConfirmed) {
           const msg = "รายการรับชำระเดิมถูกยกเลิก/เช็คเด้ง — ถ้าออกใบเสร็จตอนนี้จะบันทึกเป็นรับเงินสด ติ๊กยืนยันก่อน หรือกรอกการรับเงินใหม่";
+          setPayError(msg);
+          toast.error(msg);
+          return;
+        }
+        // G16: การรับเงินที่กรอกไว้ต้องมีช่องทางที่ผู้ใช้เลือกเอง (เดิมไม่เลือก = บันทึกเป็นเงินสดเงียบ ๆ)
+        const noChannel = attachedPays.length === 0 ? payBoxes.findIndex((b) => boxTieOff(b) > 0 && !b.financeAccountId) : -1;
+        if (noChannel >= 0) {
+          const msg = `เลือกช่องทางรับเงินของครั้งที่ ${noChannel + 1} ก่อนอนุมัติ`;
           setPayError(msg);
           toast.error(msg);
           return;
@@ -428,29 +564,96 @@ function EditorBody(props: DocEditorV2Props) {
               : null,
           })),
           payKeyRef.current,
+          payAck,
         );
         if (!res.ok) {
+          if (res.legal) {
+            setPayLegal(res.legal.warnings);
+            setPayAck([]);
+            setPayError("มีคำเตือนตามกฎหมาย — อ่านแล้วติ๊ก «รับทราบคำเตือนและทำต่อ» แล้วกดอนุมัติอีกครั้ง");
+            return;
+          }
           setPayError(res.reason);
           toast.error(res.reason);
           return;
         }
         toast.success(`อนุมัติ${props.docLabel} ${res.docNo} แล้ว`);
-        router.push(res.href);
-        router.refresh();
-        return;
+        // ใบเสร็จ: การรับเงินบันทึกพร้อมการออกแล้ว ⇒ ตัวเลือกที่มีความหมายคือ "พิมพ์" เท่านั้น
+        // UR4: หลัง await ต้องห่อ startTransition อีกชั้น ไม่งั้นการเปลี่ยนหน้าไม่อยู่ใน isPending (ปุ่มกลับมากดได้ระหว่างรอ)
+        startTransition(() => {
+          router.push(next === "print" ? `${props.basePath}/print/${id}` : res.href);
+          router.refresh();
+        });
+        return true;
       }
-      if (approveNextRef.current) approveNextRef.current.value = next;
-      if (approveIdRef.current) approveIdRef.current.value = id;
-      approveFormRef.current?.requestSubmit();
-    });
-
-  const saveDraftAndGo = (where: "detail" | "new") =>
+      // UR4: เรียก server action อนุมัติ (redirect ไปหน้าเอกสาร) ในขอบเขต transition เดียวกัน — เดิม requestSubmit()
+      //   แยกเป็น action ของฟอร์มอีกตัว ⇒ ฝั่งนี้จบทันที ปุ่มปลดล็อกทั้งที่ server ยังทำงานอยู่ 3–6 วิ
+      const fd = new FormData();
+      fd.set("systemId", props.systemId);
+      fd.set("docType", props.docType);
+      fd.set("id", id);
+      fd.set("next", next);
+      startTransition(async () => {
+        try {
+          await approveDocAction(fd);
+        } catch (e) {
+          // H-10: ไม่มีสิทธิ์ = ข้อความไทยบนหน้าเดิม (ข้อมูลที่กรอกยังอยู่) · error อื่นไปขอบเขต error ของหน้าตามเดิม
+          if (!isAccountForbiddenError(e)) throw e;
+          toast.error(ACCOUNT_FORBIDDEN_MESSAGE);
+        }
+      });
+      return true;
+    }
+  };
+  // UR4: ป้าย "กำลังอนุมัติ…" ขึ้นทันที (busy ตั้งนอก transition) · ปุ่มอื่นทั้งหมดถูกล็อกจนเปลี่ยนหน้าเสร็จ/ล้ม
+  const approve = (next: ApproveNext) => {
+    if (props.canIssue === false) return; // H-10: ปุ่มถูกซ่อนแล้ว — กันทางลัดอื่นด้วย
+    if (!beginBusy("approve")) return;
     startTransition(async () => {
-      const id = await save();
-      if (!id) return;
-      router.push(where === "new" ? `${props.listPath}/new` : `${props.detailPathFor}/${id}`);
-      router.refresh();
+      let navigating = false;
+      try {
+        navigating = (await approveInner(next)) === true;
+      } catch (e) {
+        if (!isAccountForbiddenError(e)) throw e;
+        toast.error(ACCOUNT_FORBIDDEN_MESSAGE); // H-10
+      } finally {
+        if (!navigating) endBusy();
+      }
     });
+  };
+
+  // ตัวเลือกการอนุมัติที่ไปต่อได้จริงของชนิดนี้ (ใช้ร่วมเดสก์ท็อป + มือถือ 2 จุด)
+  const payLabel = props.side === "expense" ? "อนุมัติและบันทึกจ่าย" : "อนุมัติและรับชำระ";
+  // audit 1214 H-10 — ไม่มีสิทธิ์ออกเอกสาร ⇒ ไม่มีตัวเลือกอนุมัติเลย (เดิมกดแล้ว server โยน ForbiddenError → หน้า error 500)
+  const canIssue = props.canIssue !== false;
+  const approveFollowUps: { next: Exclude<ApproveNext, "">; icon: string; label: string }[] = !canIssue
+    ? []
+    : [
+        { next: "print", icon: "printer", label: "อนุมัติและพิมพ์" },
+        ...(props.payAfterIssue && !props.paymentEnabled ? [{ next: "pay" as const, icon: "cash", label: payLabel }] : []),
+      ];
+
+  const saveDraftAndGo = (where: "detail" | "new") => {
+    if (!beginBusy("save")) return;
+    startTransition(async () => {
+      let navigating = false;
+      try {
+        const id = await save();
+        if (!id) return;
+        navigating = true;
+        // UR4: ห่อ transition อีกชั้นหลัง await — isPending ค้างจนหน้าใหม่ขึ้น
+        startTransition(() => {
+          router.push(where === "new" ? `${props.listPath}/new` : `${props.detailPathFor}/${id}`);
+          router.refresh();
+        });
+      } catch (e) {
+        if (!isAccountForbiddenError(e)) throw e;
+        toast.error(ACCOUNT_FORBIDDEN_MESSAGE); // H-10
+      } finally {
+        if (!navigating) endBusy();
+      }
+    });
+  };
 
   // §5.2 C "รายการโปรด" — บันทึกชุดบรรทัดปัจจุบันไว้ใช้ซ้ำ (เก็บใน AccountSettings.docConfig ผ่าน action)
   const saveFavorite = () =>
@@ -484,6 +687,27 @@ function EditorBody(props: DocEditorV2Props) {
 
   return (
     <div className="flex w-full max-w-5xl flex-col gap-4 pb-40 md:pb-28" data-testid="doc-editor-v2">
+      {contactBootErr && <p className="text-sm text-[color:var(--color-danger)]" role="alert">{contactBootErr}</p>}
+      {contactBoot && (
+        <ContactModal
+          systemId={props.systemId}
+          contactsPath={`${props.basePath}/contacts`}
+          contact={null}
+          nextCode={contactBoot.nextCode}
+          groups={contactBoot.groups}
+          owners={contactBoot.owners}
+          dbdEnabled={contactBoot.dbdEnabled}
+          dbdDisabledReason={contactBoot.dbdDisabledReason}
+          defaultTab={contactBoot.defaultTab}
+          whtRates={contactBoot.whtRates}
+          onSaved={(c) => {
+            setContactBoot(null);
+            pickContact(c.id, c.name);
+            setMobileFieldSheet(null);
+          }}
+          onClose={() => setContactBoot(null)}
+        />
+      )}
       {/* มือถือ (g17 รอบ 2): แถบบนสุด ‹ ย้อนกลับ + ชื่อชนิดเอกสาร + ⋯ — เดสก์ท็อปใช้ breadcrumb ของ shell แทน */}
       <div className="-mx-4 flex items-center justify-between border-b bg-[color:var(--color-surface)] px-2 py-2 md:hidden">
         <Link href={props.listPath} aria-label="ย้อนกลับ" className="flex h-11 w-11 items-center justify-center text-xl" data-testid="editor-back-m">
@@ -495,9 +719,7 @@ function EditorBody(props: DocEditorV2Props) {
           label="ตัวเลือกเพิ่มเติม"
           items={[
             { label: "บันทึกและสร้างใหม่", onClick: () => saveDraftAndGo("new") },
-            { label: "อนุมัติและพิมพ์", onClick: () => approve("print") },
-            { label: "อนุมัติและส่งอีเมล", onClick: () => approve("email") },
-            { label: "อนุมัติและรับชำระ", onClick: () => approve("pay") },
+            ...approveFollowUps.map((o) => ({ label: o.label, onClick: () => approve(o.next) })),
             ...(!autoCreatedDraft ? [{ label: "ยกเลิก", href: props.listPath, sepBefore: true }] : []),
           ]}
           danger={
@@ -580,7 +802,7 @@ function EditorBody(props: DocEditorV2Props) {
           )}
           {!props.refDoc && <p className="text-sm text-[color:var(--color-muted)]">ไม่อ้างอิงเอกสารเดิม</p>}
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-            <Field label="เหตุผล (ตามประกาศสรรพากร ม.86/10)" htmlFor="fld-reason">
+            <Field label={props.docType.startsWith("DEBIT_NOTE") ? "เหตุผล (เหตุเพิ่มหนี้ ม.82/9)" : props.docType.startsWith("CREDIT_NOTE") ? "เหตุผล (เหตุลดหนี้ ประกาศ VAT ฉ.82 ข้อ 2)" : "เหตุผล"} htmlFor="fld-reason">
               <span
                 style={
                   showErrors && missingReason
@@ -596,7 +818,7 @@ function EditorBody(props: DocEditorV2Props) {
                   data-testid="reason-select"
                 >
                   <option value="">— เลือกเหตุผล —</option>
-                  {REASON_OPTIONS.map((o) => (
+                  {reasonOptionsFor(props.docType).map((o) => ( // ACC T2.3 ▸ สองกลุ่มตามประกาศ + อื่น ๆ ◂
                     <option key={o.value} value={o.value}>
                       {o.label}
                     </option>
@@ -614,6 +836,12 @@ function EditorBody(props: DocEditorV2Props) {
                 data-testid="reason-text"
               />
             </Field>
+            {/* ACC T2.3 ▸ ใบลด/เพิ่มหนี้ที่ได้รับ: เลขที่เอกสารของผู้ขาย = ช่อง "อ้างอิง" · วันที่เอกสารของผู้ขาย ◂ */}
+            {props.side === "expense" && (props.docType === "CREDIT_NOTE_RECEIVED" || props.docType === "DEBIT_NOTE_RECEIVED") && (
+              <Field label="วันที่เอกสารของผู้ขาย (เลขที่ใส่ในช่องอ้างอิง)" htmlFor="fld-vendor-doc-date">
+                <DateInput id="fld-vendor-doc-date" value={value.vendorDocDate ?? ""} onChange={(v) => set("vendorDocDate", v)} testId="vendor-doc-date" />
+              </Field>
+            )}
           </div>
         </SectionCard>
       )}
@@ -703,7 +931,7 @@ function EditorBody(props: DocEditorV2Props) {
             data-testid="header-more"
           >
             <span aria-hidden>▾</span>
-            เพิ่มเติม: อ้างอิง · สกุลเงิน · ใบกำกับ · พนักงานขาย
+            เพิ่มเติม: อ้างอิง · สกุลเงิน · ใบกำกับ · พนักงานขาย{props.branches?.length ? " · สาขา" : ""}
           </button>
         </div>
 
@@ -719,13 +947,16 @@ function EditorBody(props: DocEditorV2Props) {
                 placeholder="ออกอัตโนมัติเมื่ออนุมัติ"
                 data-testid="fld-docno"
               />
+              {/* ACCOUNT-FIX B4 — ไปหัวข้อ "รูปแบบเลขที่เอกสาร" ตรง ๆ ในแท็บใหม่ (ร่างที่กรอกอยู่ไม่หาย) */}
               <Link
-                href={`${props.basePath}/settings`}
-                className="btn-sm h-11 w-11 shrink-0 px-0 text-center leading-[2.6]"
+                href={`${props.basePath}/settings/documents?s=numbering`}
+                target="_blank"
+                rel="noreferrer"
+                className="btn-sm h-11 w-11 shrink-0 px-0"
                 aria-label="ตั้งค่าเลขที่เอกสาร"
                 title="ตั้งค่าเลขที่เอกสาร"
               >
-                ⚙
+                <AccountIcon name="gear" className="h-4 w-4" />
               </Link>
             </span>
           </Field>
@@ -748,20 +979,30 @@ function EditorBody(props: DocEditorV2Props) {
                     defaultLabel={value.contactLabel}
                     search={searchContacts}
                     onSelect={(r) => pickContact(r.id, r.name)}
-                    onCreate={() => router.push(`${props.basePath}/contacts`)}
+                    onCreate={props.canManageContacts === false ? undefined : openContactModal}
                     testId="contact-picker"
                   />
                 )}
               </span>
+              {showErrors && missingContact && (
+                <span className="text-xs font-medium" style={{ color: "var(--color-danger)" }} data-testid="contact-required-msg">
+                  ต้องเลือกผู้ติดต่อก่อนบันทึก/อนุมัติ
+                </span>
+              )}
+              {payeeMissing && (
+                <span className="text-xs" style={{ color: "var(--color-warning, var(--color-muted))" }} data-testid="payee-missing-msg">
+                  {PAYEE_MISSING_TH}
+                </span>
+              )}
               {selectedContact && (
                 <span
                   className="flex flex-wrap items-center gap-2 rounded-lg px-2 py-1 text-xs"
                   style={{ background: "var(--color-surface-2)", color: "var(--color-accent)" }}
                   data-testid="contact-badge"
                 >
-                  <span aria-hidden>👤</span>
+                  <AccountIcon name="user" className="h-3.5 w-3.5" />
                   {selectedContact.member ? "สมาชิก" : "ผู้ติดต่อ"}
-                  {selectedContact.sub ? ` #${selectedContact.sub}` : ""} · ค้างรับ{" "}
+                  {selectedContact.sub ? ` #${selectedContact.sub}` : ""} · {props.side === "expense" ? "ค้างจ่าย" : "ค้างรับ"}{" "}
                   <MoneyText satang={selectedContact.outstandingSatang ?? 0} decimals />
                 </span>
               )}
@@ -824,7 +1065,7 @@ function EditorBody(props: DocEditorV2Props) {
           )}
 
           <Field label="สกุลเงิน">
-            <input className="input" value="THB (คงที่)" readOnly data-testid="fld-currency" />
+            <input className="input" value={props.currencyLabel ?? "THB (คงที่)"} readOnly data-testid="fld-currency" />
           </Field>
 
           <Field label="พนักงานขาย / สาขา">
@@ -843,18 +1084,42 @@ function EditorBody(props: DocEditorV2Props) {
                   </option>
                 ))}
               </select>
-              <span className="shrink-0 text-sm text-[color:var(--color-muted)]" data-testid="fld-branch">
-                · {props.branchName}
-              </span>
+              {props.branches?.length ? (
+                <BranchSelect branches={props.branches} value={value.branchCode ?? props.branches[0]!.code} onChange={(c) => set("branchCode", c)} testId="fld-branch" />
+              ) : (
+                <span className="shrink-0 text-sm text-[color:var(--color-muted)]" data-testid="fld-branch">
+                  · {props.branchName}
+                </span>
+              )}
             </span>
           </Field>
+
+          {/* ACC T2.8 ค้าง (T2c A4) ▸ ใบเสร็จอัตโนมัติไม่ใช่เรื่องของใบกำกับ — ร้านไม่จด VAT ก็ต้องเห็น (ม.105 ใช้กับทุกร้าน) ◂ */}
+          {props.docType === "INVOICE" && (
+            <div className="flex flex-col gap-2 md:col-span-2">
+              <span className="text-xs text-[color:var(--color-muted)]">ใบเสร็จรับเงิน</span>
+              <span className="flex flex-wrap items-center gap-2" data-testid="tg-auto-receipt-row">
+                <Toggle
+                  checked={value.autoReceipt ?? props.receiptAutoDefault ?? true}
+                  onChange={(v) => set("autoReceipt", v)}
+                  label="ออกใบเสร็จทุกครั้งที่รับเงิน"
+                  testId="tg-auto-receipt"
+                />
+                {value.autoReceipt !== null && value.autoReceipt !== undefined && (
+                  <button type="button" className="text-xs text-[color:var(--color-accent)]" onClick={() => set("autoReceipt", null)} data-testid="tg-auto-receipt-reset">
+                    ใช้ตามค่าตั้ง
+                  </button>
+                )}
+              </span>
+            </div>
+          )}
 
           {props.vatRegistered && (props.docType === "INVOICE" || props.docType === "RECEIPT") && (
             <div className="flex flex-col gap-2 md:col-span-2">
               <span className="text-xs text-[color:var(--color-muted)]">การออกใบกำกับภาษี</span>
               <div className="flex flex-wrap items-center gap-6">
                 <Toggle
-                  checked={value.autoTaxInvoice}
+                  checked={autoTaxEffective}
                   onChange={(v) => set("autoTaxInvoice", v)}
                   label="ออกใบกำกับภาษีพร้อมกัน"
                   testId="tg-auto-tax"
@@ -862,10 +1127,23 @@ function EditorBody(props: DocEditorV2Props) {
                 <Toggle
                   checked={value.recognizeVatNow}
                   onChange={(v) => set("recognizeVatNow", v)}
-                  label="รับรู้ภาษีขายงวดนี้ (ภ.พ.30)"
+                  label={VAT_NOW_LABEL}
                   testId="tg-vat-now"
                 />
               </div>
+              <span className="text-xs text-[color:var(--color-muted)]" data-testid="tg-vat-now-help">
+                {VAT_NOW_HELP}
+              </span>
+              {autoTaxHint && (
+                <span className="flex items-center gap-2 text-xs text-[color:var(--color-muted)]" data-testid="tg-auto-tax-hint">
+                  {autoTaxHint}
+                  {value.autoTaxInvoice !== null && (
+                    <button type="button" className="text-[color:var(--color-accent)]" onClick={() => set("autoTaxInvoice", null)} data-testid="tg-auto-tax-reset">
+                      ใช้ตามค่าตั้ง
+                    </button>
+                  )}
+                </span>
+              )}
             </div>
           )}
 
@@ -948,9 +1226,14 @@ function EditorBody(props: DocEditorV2Props) {
               pickContact(r.id, r.name);
               setMobileFieldSheet(null);
             }}
-            onCreate={() => router.push(`${props.basePath}/contacts`)}
+            onCreate={props.canManageContacts === false ? undefined : openContactModal}
             testId="contact-picker-m"
           />
+        )}
+        {payeeMissing && (
+          <p className="mt-2 text-xs text-[color:var(--color-muted)]" data-testid="payee-missing-msg-m">
+            {PAYEE_MISSING_TH}
+          </p>
         )}
         {selectedContact && (
           <span
@@ -1100,7 +1383,7 @@ function EditorBody(props: DocEditorV2Props) {
             />
           </Field>
           <Field label="สกุลเงิน">
-            <input className="input" value="THB (คงที่)" readOnly />
+            <input className="input" value={props.currencyLabel ?? "THB (คงที่)"} readOnly />
           </Field>
           <Field label="พนักงานขาย / สาขา">
             <span className="flex items-center gap-2">
@@ -1117,7 +1400,11 @@ function EditorBody(props: DocEditorV2Props) {
                   </option>
                 ))}
               </select>
-              <span className="shrink-0 text-sm text-[color:var(--color-muted)]">· {props.branchName}</span>
+              {props.branches?.length ? (
+                <BranchSelect branches={props.branches} value={value.branchCode ?? props.branches[0]!.code} onChange={(c) => set("branchCode", c)} testId="fld-branch-m" />
+              ) : (
+                <span className="shrink-0 text-sm text-[color:var(--color-muted)]">· {props.branchName}</span>
+              )}
             </span>
           </Field>
           {props.vatRegistered && (props.docType === "INVOICE" || props.docType === "RECEIPT") && (
@@ -1125,15 +1412,17 @@ function EditorBody(props: DocEditorV2Props) {
               <span className="text-xs text-[color:var(--color-muted)]">การออกใบกำกับภาษี</span>
               <div className="flex flex-col gap-3">
                 <Toggle
-                  checked={value.autoTaxInvoice}
+                  checked={autoTaxEffective}
                   onChange={(v) => set("autoTaxInvoice", v)}
                   label="ออกใบกำกับภาษีพร้อมกัน"
                 />
+                {autoTaxHint && <span className="text-xs text-[color:var(--color-muted)]">{autoTaxHint}</span>}
                 <Toggle
                   checked={value.recognizeVatNow}
                   onChange={(v) => set("recognizeVatNow", v)}
-                  label="รับรู้ภาษีขายงวดนี้ (ภ.พ.30)"
+                  label={VAT_NOW_LABEL}
                 />
+                <span className="text-xs text-[color:var(--color-muted)]">{VAT_NOW_HELP}</span>
               </div>
             </div>
           )}
@@ -1151,7 +1440,7 @@ function EditorBody(props: DocEditorV2Props) {
           easy={easy}
           requireLineAccount={props.requireLineAccount}
           defaultVatRateBp={props.vatRateBp}
-          whtRateByIncomeType={props.whtRateByIncomeType}
+          legal={props.legal}
           invalidKeys={showErrors ? invalidLineKeys : new Set<string>()}
           onChange={patchLine}
           onRemove={removeLine}
@@ -1159,6 +1448,9 @@ function EditorBody(props: DocEditorV2Props) {
           onDuplicate={duplicateLine}
           autoEditKey={autoEditLineKey}
           onAutoEditConsumed={() => setAutoEditLineKey(null)}
+          kindDefault={lineKindDefault}
+          inputVatDoc={inputVatEnabled ? inputVatDocEffective : undefined}
+          whtRecipient={props.side === "expense" ? (selectedContact ? (selectedContact.legalType ?? "COMPANY") : null) : undefined}
         />
         {/* มือถือ (g17): ปุ่มเต็มความกว้างเส้นประ — เดสก์ท็อปใช้ปุ่มกะทัดรัดเดิม */}
         <button
@@ -1221,6 +1513,24 @@ function EditorBody(props: DocEditorV2Props) {
         </div>
       </SectionCard>
 
+      {/* ACC T1.4 — ภาษีซื้อ (สถานะทั้งใบ + คำเตือน) */}
+      {inputVatEnabled && (
+        <SectionCard title="ภาษีซื้อ" complete testId="sec-input-vat">
+          <InputVatSection
+            docType={props.docType}
+            status={value.inputVatStatus ?? null}
+            onChange={(v) => set("inputVatStatus", v)}
+            vendor={selectedContact ? { name: selectedContact.name, taxId: selectedContact.taxId ?? null } : value.contactId ? { name: value.contactLabel, taxId: null } : null}
+            contactId={value.contactId}
+            lines={value.lines}
+            breakdown={totals.lines}
+            vatAmount={totals.vatAmount}
+            accounts={props.accounts}
+            settings={inputVatSettings}
+          />
+        </SectionCard>
+      )}
+
       {/* D — เงินมัดจำ (§5.2 D) */}
       {props.depositEnabled && (
         <SectionCard
@@ -1250,6 +1560,7 @@ function EditorBody(props: DocEditorV2Props) {
       {/* E — สรุปยอด */}
       <SectionCard title="สรุปยอด" complete={totals.grandTotal > 0 && !capExceeded} testId="sec-totals">
         <DocTotals
+          currency={props.currencyCode ?? null}
           totals={totals}
           vatRateBp={props.vatRateBp}
           vatRegistered={props.vatRegistered}
@@ -1271,8 +1582,11 @@ function EditorBody(props: DocEditorV2Props) {
       {props.paymentEnabled && (
         <>
           {payError && <p className="text-sm text-[color:var(--color-danger)]" data-testid="pay-error">{payError}</p>}
+          {payLegal.length > 0 && (
+            <LegalWarnings key={payLegal.map((w) => w.code + w.messageTh).join("|")} warnings={payLegal} onAckChange={setPayAck} testId="pay-legal-warnings" />
+          )}
           {props.attachedAllVoided && attachedPays.length === 0 && (
-            <div className="rounded-lg border border-[color:var(--color-warning,#d97706)] p-3 text-sm" data-testid="pay-voided-warning">
+            <div className="rounded-lg border border-[color:var(--color-tag-amber)] p-3 text-sm" data-testid="pay-voided-warning">
               <p>รายการรับชำระเดิมถูกยกเลิก/เช็คเด้ง — ถ้าออกใบเสร็จตอนนี้จะบันทึกเป็นรับเงินสด</p>
               <label className="mt-2 flex items-center gap-2">
                 <input type="checkbox" checked={cashConfirmed} onChange={(e) => setCashConfirmed(e.target.checked)} data-testid="pay-voided-confirm" />
@@ -1321,8 +1635,9 @@ function EditorBody(props: DocEditorV2Props) {
             direction={props.side === "expense" ? "IN" : "OUT"}
             docTotalSatang={totals.grandTotal}
             alreadyPaidSatang={0}
-            whtBaseSatang={totals.afterDiscount}
+            whtBaseSatang={editorWhtBase}
             docTotalLabel={`ยอด${props.docLabel}`}
+            whtSuggest={props.legal.whtSuggest}
           />
           )}
         </>
@@ -1409,6 +1724,7 @@ function EditorBody(props: DocEditorV2Props) {
             data-testid="totals-m-panel"
           >
             <DocTotals
+              currency={props.currencyCode ?? null}
               totals={totals}
               vatRateBp={props.vatRateBp}
               vatRegistered={props.vatRegistered}
@@ -1424,34 +1740,52 @@ function EditorBody(props: DocEditorV2Props) {
           className="flex items-center gap-2 border-t bg-[color:var(--color-surface)] px-4 py-3 md:hidden"
           style={{ paddingBottom: "max(0.75rem, env(safe-area-inset-bottom))" }}
           data-testid="editor-actions-m"
+          // UR4: ระหว่างบันทึก/อนุมัติ (จนเปลี่ยนหน้าเสร็จ) ทุกปุ่มในแถบนี้กดไม่ได้ รวม ⋯
+          inert={busyKind !== null}
+          aria-busy={busyKind !== null}
+          // UR2: แถบล่างสุดเท่านั้นที่เว้นที่ให้ปุ่มลอยของแอป (ขวา + สูงพอ) — แถบยอดด้านบนไม่ถูกบีบ
+          data-fab-bar="base"
         >
           <button
             type="button"
-            className="btn btn-ghost h-11 text-sm"
-            disabled={pending || saving}
+            className="btn btn-ghost h-11 shrink-0 whitespace-nowrap text-sm"
+            disabled={pending || saving || busyKind !== null}
             onClick={() => saveDraftAndGo("detail")}
             data-testid="btn-save-draft-m"
           >
-            {saving ? "กำลังบันทึก…" : "บันทึกร่าง"}
+            {saving || busyKind === "save" ? "กำลังบันทึก…" : "บันทึกร่าง"}
           </button>
+          {!canIssue && (
+            <span className="min-w-0 flex-1 text-xs leading-tight text-[color:var(--color-muted)]" data-testid="editor-no-issue-m">
+              ไม่มีสิทธิ์อนุมัติ — บันทึกร่างไว้ให้ผู้มีสิทธิ์ออกเอกสาร
+            </span>
+          )}
+          {canIssue && (
           <button
             type="button"
-            className="btn btn-primary h-11 flex-1 text-sm disabled:opacity-40"
-            disabled={pending || saving || capExceeded}
-            title={capExceeded ? "ยอดเกินยอดคงเหลือของเอกสารอ้างอิง — แก้ยอดหรือเลือกเอกสารอ้างอิงใหม่ก่อนอนุมัติ" : undefined}
+            className="btn btn-primary h-11 min-w-0 flex-1 text-sm disabled:opacity-40"
+            disabled={pending || saving || busyKind !== null || capExceeded}
+            title={capExceeded ? "ยอดเกินยอดคงเหลือของเอกสารอ้างอิง — แก้ยอดหรือเลือกเอกสารอ้างอิงใหม่ก่อนอนุมัติ" : `อนุมัติ${props.docLabel}`}
             onClick={() => approve("")}
             data-testid="btn-approve-m"
           >
-            {pending ? "กำลังอนุมัติ…" : `อนุมัติ${props.docLabel}`}
+            {busyKind === "approve" ? (
+              <span className="whitespace-nowrap">กำลังอนุมัติ…</span>
+            ) : (
+              // UR2: ป้ายไม่ตัดสองบรรทัด — ชื่อชนิดเอกสารที่ไม่พอที่ (จอแคบ/ในแอปที่เว้นที่ให้ปุ่มลอย) ตกไปบรรทัดที่ถูกซ่อน เหลือ "อนุมัติ"
+              <span className="flex h-5 flex-wrap justify-center overflow-hidden leading-5" data-testid="btn-approve-m-label">
+                <span className="whitespace-nowrap">อนุมัติ</span>
+                <span className="whitespace-nowrap">{props.docLabel}</span>
+              </span>
+            )}
           </button>
+          )}
           <RowActions
             testId="editor-more-m"
             label="ตัวเลือกเพิ่มเติม"
             items={[
               { label: "บันทึกและสร้างใหม่", onClick: () => saveDraftAndGo("new") },
-              { label: "อนุมัติและพิมพ์", onClick: () => approve("print") },
-              { label: "อนุมัติและส่งอีเมล", onClick: () => approve("email") },
-              { label: "อนุมัติและรับชำระ", onClick: () => approve("pay") },
+              ...approveFollowUps.map((o) => ({ label: o.label, onClick: () => approve(o.next) })),
               // ร่างของผู้ใช้เอง (ไม่ใช่ร่างที่ฟอร์มสร้างเองระหว่างพิมพ์) — "ยกเลิก" แค่ออกจากหน้า ไม่ลบร่าง (เหมือนเดสก์ท็อป)
               ...(!autoCreatedDraft ? [{ label: "ยกเลิก", href: props.listPath, sepBefore: true }] : []),
             ]}
@@ -1470,7 +1804,7 @@ function EditorBody(props: DocEditorV2Props) {
           />
         </div>
 
-        <div className="hidden md:block">
+        <div className="hidden md:block" inert={busyKind !== null} aria-busy={busyKind !== null}>
         <StickyBar
           testId="editor-actions"
           secondary={
@@ -1494,11 +1828,11 @@ function EditorBody(props: DocEditorV2Props) {
                   type="button"
                   className="btn btn-ghost h-11 text-sm md:h-9"
                   onClick={() => setDraftMenuOpen((v) => !v)}
-                  disabled={pending || saving}
+                  disabled={pending || saving || busyKind !== null}
                   aria-expanded={draftMenuOpen}
                   data-testid="btn-save-draft"
                 >
-                  {saving ? "กำลังบันทึก…" : "บันทึกร่าง"} ▾
+                  {saving || busyKind === "save" ? "กำลังบันทึก…" : "บันทึกร่าง"} ▾
                 </button>
                 {draftMenuOpen && (
                   <span className="absolute bottom-full left-0 z-30 mb-1 flex w-56 flex-col rounded-lg border bg-[color:var(--color-surface)] py-1 shadow-[0_8px_24px_rgba(10,10,10,.12)]">
@@ -1528,17 +1862,22 @@ function EditorBody(props: DocEditorV2Props) {
             </>
           }
           primary={
+            !canIssue ? (
+              <span className="text-sm text-[color:var(--color-muted)]" data-testid="editor-no-issue">
+                ไม่มีสิทธิ์อนุมัติ{props.docLabel} — บันทึกร่างไว้ให้ผู้มีสิทธิ์ออกเอกสาร
+              </span>
+            ) : (
             <span className="relative flex justify-end">
               <button
                 type="button"
                 className="btn btn-primary h-11 text-sm disabled:opacity-40 md:h-9"
-                disabled={pending || saving || capExceeded}
+                disabled={pending || saving || busyKind !== null || capExceeded}
                 title={capExceeded ? "ยอดเกินยอดคงเหลือของเอกสารอ้างอิง — แก้ยอดหรือเลือกเอกสารอ้างอิงใหม่ก่อนอนุมัติ" : undefined}
                 aria-expanded={approveOpen}
                 onClick={() => setApproveOpen((v) => !v)}
                 data-testid="btn-approve-menu"
               >
-                {pending ? "กำลังอนุมัติ…" : `อนุมัติ${props.docLabel}`} ▾
+                {busyKind === "approve" ? "กำลังอนุมัติ…" : `อนุมัติ${props.docLabel}`} ▾
               </button>
               {approveOpen && (
                 <span
@@ -1546,14 +1885,7 @@ function EditorBody(props: DocEditorV2Props) {
                   data-testid="approve-menu"
                 >
                   <span className="px-3 py-2 text-xs text-[color:var(--color-muted)]">เลือกการอนุมัติ</span>
-                  {(
-                    [
-                      { next: "" as const, icon: "✓", label: "อนุมัติ" },
-                      { next: "print" as const, icon: "🖨", label: "อนุมัติและพิมพ์" },
-                      { next: "email" as const, icon: "✉", label: "อนุมัติและส่งอีเมล" },
-                      { next: "pay" as const, icon: "💵", label: "อนุมัติและรับชำระ" },
-                    ] as const
-                  ).map((o) => (
+                  {[{ next: "" as ApproveNext, icon: "check", label: "อนุมัติ" }, ...approveFollowUps].map((o) => (
                     <button
                       key={o.label}
                       type="button"
@@ -1564,25 +1896,19 @@ function EditorBody(props: DocEditorV2Props) {
                       }}
                       data-testid={`approve-${o.next || "plain"}`}
                     >
-                      <span aria-hidden>{o.icon}</span>
+                      <AccountIcon name={o.icon} className="h-4 w-4 shrink-0 text-[color:var(--color-muted)]" />
                       {o.label}
                     </button>
                   ))}
                 </span>
               )}
             </span>
+            )
           }
         />
         </div>
       </div>
 
-      {/* ฟอร์มจริงของการอนุมัติ — ยิง server action (redirect ไปหน้าเอกสาร) */}
-      <form ref={approveFormRef} action={approveDocAction} className="hidden">
-        <input type="hidden" name="systemId" value={props.systemId} />
-        <input type="hidden" name="docType" value={props.docType} />
-        <input type="hidden" name="id" ref={approveIdRef} defaultValue={docId ?? ""} />
-        <input type="hidden" name="next" ref={approveNextRef} defaultValue="" />
-      </form>
     </div>
   );
 }

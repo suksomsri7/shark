@@ -255,7 +255,8 @@ export default async function ClinicManagePage({
               )}
 
               {/* เก็บเงิน */}
-              <form action={billVisitAction.bind(null, unitSlug, v.id)} className="border-t pt-3">
+              <form action={billVisitAction.bind(null, unitSlug, v.id)} className="flex flex-wrap items-center gap-2 border-t pt-3">
+                <select name="payType" defaultValue="CASH" aria-label="ช่องทางรับเงิน" className="input h-8 w-auto py-0 text-xs" data-testid="clinic-paytype"><option value="CASH">เงินสด</option><option value="TRANSFER">โอน</option><option value="PROMPTPAY">พร้อมเพย์</option><option value="CARD">บัตร</option></select>
                 <button className="btn btn-primary text-sm">เก็บเงิน (฿{baht(v.feeSatang)})</button>
               </form>
             </div>

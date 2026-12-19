@@ -323,7 +323,17 @@ async function createAdmissionWithUniqueCode(
 }
 
 // ยืนยันชำระเงิน (P1 = mark paid ด้วยมือ)
-export async function markPaid(ctx: Ctx, orderId: string) {
+// audit 1214 R3 กลาง 11 ▸ ช่องทางรับเงินจริงของบิล (เดิมบังคับ CASH ⇒ เงินโอน/พร้อมเพย์/บัตรลงเป็นเงินสดในสมุด) ·
+//   ผู้เรียกที่ไม่ส่ง = CASH (เหมือนเดิม) · ช่องทางนอกชุดนี้ = ปฏิเสธ — หน้าจอของโมดูลนี้ยังไม่ส่งช่องทาง (แจ้งเลนเจ้าของ) ◂
+const SALE_PAY_TYPES = ["CASH", "TRANSFER", "PROMPTPAY", "CARD"] as const;
+type SalePayType = (typeof SALE_PAY_TYPES)[number];
+const salePayTypeOf = (v: unknown): SalePayType => {
+  if (v === undefined || v === null || v === "") return "CASH";
+  if (!(SALE_PAY_TYPES as readonly unknown[]).includes(v)) throw new Error("ช่องทางรับเงินต้องเป็น เงินสด โอน พร้อมเพย์ หรือบัตร");
+  return v as SalePayType;
+};
+export async function markPaid(ctx: Ctx, orderId: string, opts: { payType?: SalePayType } = {}) {
+  const payType = salePayTypeOf(opts.payType);
   const db = tenantDb(ctx);
   const order = await db.ticketOrder.findFirst({
     where: { id: orderId, ...ctx },
@@ -374,7 +384,7 @@ export async function markPaid(ctx: Ctx, orderId: string) {
         sourceId: orderId,
         idempotencyKey: saleKey,
         lines: [{ name: `ตั๋ว ${order.event.name}`, qty: 1, unitPriceSatang: order.totalSatang }],
-        payMethods: [{ type: "CASH", amountSatang: order.totalSatang }],
+        payMethods: [{ type: payType, amountSatang: order.totalSatang }],
       });
     } catch (e) {
       // POS P5.1 ▸ MA5 (F5): createSale ล้ม (เช่น SHIFT_REQUIRED) และไม่มีบิลของคีย์นี้จริง ⇒ คืน claim PAID → PENDING (แบบคลินิก) ให้ลองซ้ำได้ ·

@@ -1,24 +1,15 @@
 // WO 5.3 — หน้า "กระทบยอดธนาคาร" V2 (DESIGN-SPEC-V2 §10.2 · เฟรม g10-bank-reconcile.png)
 // (แทน placeholder ของ WO 5.2) — เลือกช่องทาง+เดือน · นำเข้า statement CSV · จับคู่ · ยืนยันเดือน
+import { defaultWorkPeriodKey, listPeriods } from "@/lib/modules/account/period-close";
 import { loadAccountSystem } from "@/lib/modules/account/guard";
 import { accountCan } from "@/lib/modules/account/access";
 import { financeSubTabs } from "@/lib/modules/account/finance-ui";
 import { chequeSummary } from "@/lib/modules/account/cheque";
 import { periodKeyBkk } from "@/lib/modules/account/dashboard";
-import { shiftMonthKey } from "@/lib/modules/account/finance-overview";
 import { listReconcilableChannels, reconcilePageData, isPeriodKey } from "@/lib/modules/account/reconcile";
 import { ReconcilePanel } from "@/components/account-v2/ReconcilePanel";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { PageHeader } from "@/components/ui/PageHeader";
-
-/** ตัวเลือกเดือน = เดือนนี้ + ย้อนหลัง 11 เดือน (พอสำหรับงานกระทบยอดจริง · ไม่ต้อง query) */
-function monthOptionsOf(current: string, now: Date): string[] {
-  const base = periodKeyBkk(now);
-  const out: string[] = [];
-  for (let i = 0; i < 12; i++) out.push(shiftMonthKey(base, -i));
-  if (!out.includes(current)) out.unshift(current);
-  return out;
-}
 
 export default async function Page({
   params,
@@ -57,7 +48,11 @@ export default async function Page({
   }
 
   const channelId = channels.find((c) => c.id === sp.channel)?.id ?? channels[0].id;
-  const month = sp.month && isPeriodKey(sp.month) ? sp.month : periodKeyBkk(now);
+  // H-13: ตัวเลือกเดือน + เดือนเริ่มต้น จากแหล่งเดียวกับ /periods /month-close /accountant (period-close)
+  //   เดิม: เดือนนี้ + ย้อน 11 เดือน และเริ่มที่เดือนปัจจุบัน ⇒ ไม่ตรงกับหน้าปิดงวด
+  const periodRows = await listPeriods({ tenantId, systemId }, now);
+  const month = sp.month && isPeriodKey(sp.month) ? sp.month : defaultWorkPeriodKey(periodRows, periodKeyBkk(now));
+  const monthOptions = [...new Set([month, ...periodRows.map((p) => p.periodKey)])].sort().reverse();
 
   // WO 9.3: ส่งรายการช่องทางที่โหลดไว้ข้างบนต่อไป — เดิม reconcilePageData ไปอ่าน
   //         AccountFinance + AccountLedger ซ้ำอีกชุด (4 คำสั่งซ้ำต่อการเปิดหน้า 1 ครั้ง)
@@ -79,7 +74,7 @@ export default async function Page({
       subTabs={subTabs}
       data={data}
       channels={channels.map((c) => ({ id: c.id, label: c.code ? `${c.name} · ${c.code}` : c.name }))}
-      monthOptions={monthOptionsOf(month, now)}
+      monthOptions={monthOptions}
       reconcilePath={reconcilePath}
       importOpen={sp.import === "1"}
       canReopen={accountCan(auth, "account.period.reopen")}

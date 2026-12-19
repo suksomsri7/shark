@@ -1,5 +1,6 @@
+import { contentDisposition } from "@/lib/core/content-disposition";
 import { loadAccountSystem } from "@/lib/modules/account/guard";
-import { assertAccountCan } from "@/lib/modules/account/access";
+import { accountCan } from "@/lib/modules/account/access";
 import { buildTemplateCsv, templateFilename, IMPORT_FIELDS, type ImportKind } from "@/lib/modules/account/import-shared";
 
 // WO 1.8 §8.5 — เทมเพลต CSV ดาวน์โหลด (หัวคอลัมน์ไทย + ตัวอย่าง 2 แถว + BOM ให้ Excel เปิดไทยไม่เพี้ยน)
@@ -7,7 +8,8 @@ import { buildTemplateCsv, templateFilename, IMPORT_FIELDS, type ImportKind } fr
 export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const { auth } = await loadAccountSystem(id);
-  assertAccountCan(auth, "account.import");
+  // audit 1214 RV2 (A2 พบเพิ่ม) ▸ ไม่มีสิทธิ์ = 403 (เดิม ForbiddenError ใน route handler ⇒ 500) — แบบเดียวกับ ZIP สมุด/ชุดปิดบัญชี ◂
+  if (!accountCan(auth, "account.import")) return new Response("forbidden", { status: 403 });
 
   const url = new URL(req.url);
   const kindRaw = url.searchParams.get("kind") ?? "";
@@ -17,7 +19,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
   return new Response(csv, {
     headers: {
       "Content-Type": "text/csv; charset=utf-8",
-      "Content-Disposition": `attachment; filename="${templateFilename(kind)}"`,
+      "Content-Disposition": contentDisposition(templateFilename(kind), { fallback: `import-template-${kind}.csv` }),
       "Cache-Control": "no-store",
     },
   });

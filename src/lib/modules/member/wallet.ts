@@ -39,6 +39,8 @@ type Tx = Prisma.TransactionClient;
 const WALLET_EXPIRING_DAYS = 90;
 
 const NOT_FOUND_MSG = "ไม่พบสมาชิกคนนี้ในระบบสมาชิกที่เปิดอยู่ (อาจอยู่คนละสาขาหรือถูกลบไปแล้ว)";
+/** audit 1214 S2-H3 ▸ บัตรกำนัลไม่ใช่ส่วนลดของกระเป๋า — ใช้เป็นวิธีชำระ (แถว "บัตรของขวัญ" ที่หน้าชำระเงิน) ◂ */
+export const GIFT_CARD_NOT_DISCOUNT_MSG = "บัตรกำนัลใช้เป็นวิธีชำระเงิน ไม่ใช่ส่วนลด — เลือก “บัตรของขวัญ” ที่หน้าชำระเงินแทน (ยอดบิลคิดภาษีเต็ม)";
 
 // ───────────────────────── ชนิดข้อมูล ─────────────────────────
 
@@ -149,6 +151,12 @@ export type ApplyOnSaleInput = {
    * ทางสำรองเดียวที่เหลือ: บรรทัดว่าง → อ่านจากแถว `PosSale` ของ `saleId` (POS เขียนบิลก่อนเรียกที่นี่)
    */
   cart: WalletCart;
+  /**
+   * audit 1214 RV2 (MF4) — บัตรกำนัลใน `choices.giftCard` = "จ่ายด้วยบัตร" (ไม่ใช่ส่วนลด): ตัดบัตรด้วย giftcard.use ตัวเดียวกับ REST giftcards.use
+   *   (VAT ตอนใช้ · audit 1214 B2 5e) ไม่เกินยอดสุทธิหลังส่วนลด · ไม่นับในบรรทัดส่วนลด/ยอดส่วนลด · REST wallet.apply ส่ง true เสมอ
+   *   ไม่ส่ง = ทางเดิม (บัตรเป็นส่วนลด ⇒ ปฏิเสธตั้งแต่ S2-H3 · POS ส่งบัตรเป็นแถวชำระ GIFT_CARD แทน)
+   */
+  giftCardAsTender?: boolean;
 };
 
 export type ApplyOnSaleResult = {
@@ -575,41 +583,12 @@ async function computeQuote(
   // ── 5. บัตรกำนัล (quote ดูแค่ยอด/สถานะ — **ไม่ตรวจ PIN** เพราะ quote เรียกซ้ำได้ทุกครั้ง) ──
   const gc = choices.giftCard;
   const wantGift = gc ? Math.floor(Number(gc.satang ?? 0)) : 0;
+  // audit 1214 S2-H3 ▸ บัตรกำนัลเป็น "เงินของลูกค้า" ไม่ใช่ส่วนลด — ใช้เป็นส่วนลดทำให้ส่วนนั้นไม่มี VAT ขาย + ลงรายได้ค่าบริการ (Dr 2110/Cr 4030)
+  //   ขณะที่แถวชำระบัตรของขวัญ (POS GIFT_CARD · มติ 1) คิด VAT เต็มบิล ⇒ ขายเดียวกันภาษีต่างกันตามวิธีคีย์ ·
+  //   กติกาที่ใช้: VAT ตอนใช้บัตร (shark-thai-law common-vat-invoice §8 แถว "บัตรมูลค่าเงินไม่ระบุบริการ" [U] →
+  //   เลือกทางที่ไม่ทำให้ภาษีขาด + domain-shark-accounting-cases §3.5) ⇒ ที่กระเป๋า = ข้อขัดแย้งเสมอ ชี้ไปแถวชำระบัตรของขวัญ ◂
   if (gc && String(gc.number ?? "").trim() && wantGift > 0) {
-    const number = String(gc.number).trim();
-    const card = await giftcard.balance(giftCtxOf(ctx, sys), { number });
-    const now = new Date();
-    if (!card) {
-      conflicts.push({ kind: "GIFTCARD", ref: number, message: "ไม่พบบัตรกำนัลหมายเลขนี้ — ตรวจเลขบนบัตรอีกครั้ง" });
-    } else if (card.status !== "ACTIVE") {
-      conflicts.push({ kind: "GIFTCARD", ref: number, message: "บัตรใบนี้ใช้ไม่ได้ตอนนี้ (ถูกระงับ หมดอายุ หรือใช้ยอดหมดแล้ว)" });
-    } else if (card.expiresAt && card.expiresAt.getTime() < now.getTime()) {
-      conflicts.push({ kind: "GIFTCARD", ref: number, message: "บัตรใบนี้หมดอายุแล้ว — ติดต่อร้านเพื่อออกใบใหม่" });
-    } else {
-      let note: string | undefined;
-      if (wantGift > card.balanceSatang) {
-        conflicts.push({
-          kind: "GIFTCARD",
-          ref: number,
-          message: `ยอดในบัตรเหลือ ฿${baht(card.balanceSatang)} ไม่พอสำหรับ ฿${baht(wantGift)} — ตัดเท่าที่เหลือแล้วรับส่วนต่างด้วยวิธีอื่น`,
-        });
-      }
-      const use = Math.min(wantGift, card.balanceSatang, remaining);
-      if (use <= 0) {
-        conflicts.push({ kind: "GIFTCARD", ref: number, message: "ยอดคงเหลือของบิลไม่พอให้ตัดจากบัตรกำนัลแล้ว" });
-      } else {
-        if (use < Math.min(wantGift, card.balanceSatang)) note = `ยอดบิลเหลือ ฿${baht(remaining)} — ตัดจากบัตรเท่าที่ต้องจ่ายจริง`;
-        lines.push({
-          kind: "GIFTCARD",
-          ref: giftcard.maskNumber(number),
-          label: `Gift Card ${giftcard.maskNumber(number)}`,
-          discountSatang: use,
-          ...(note ? { note } : {}),
-        });
-        applied.giftCard = { number, satang: use };
-        remaining -= use;
-      }
-    }
+    conflicts.push({ kind: "GIFTCARD", ref: giftcard.maskNumber(String(gc.number).trim()), message: GIFT_CARD_NOT_DISCOUNT_MSG });
   }
 
   const totalDiscountSatang = lines.reduce((s, l) => s + l.discountSatang, 0);
@@ -794,7 +773,16 @@ export async function applyOnSale(ctx: MemberCtx, input: ApplyOnSaleInput, tx: T
       : ((await cartFromSale(ctx, saleId, tx)) ?? { unitId: input.unitId ?? null, lines: [] });
   const unitId = input.unitId ?? cart.unitId ?? customer.homeUnitId ?? null;
   const sys = await resolveSystems(ctx, unitId);
-  const choices = input.choices ?? {};
+  const asked = input.choices ?? {};
+  // audit 1214 RV2 (MF4) ▸ บัตรเป็นการชำระ: เอาออกจากการคิดส่วนลด แล้วตัดทีหลัง (ไม่เกินยอดสุทธิ) ◂
+  const tenderCard = input.giftCardAsTender && asked.giftCard && Math.floor(Number(asked.giftCard.satang ?? 0)) > 0 ? asked.giftCard : null;
+  const choices = tenderCard ? { ...asked, giftCard: undefined } : asked;
+  // audit 1214 RV3 (S2) ▸ บิลของ SHARK POS (PosSale ของร้านนี้) ลงบัญชีขายเต็มยอดตามแถวชำระของบิลเอง ⇒ ตัดบัตรที่นี่ (giftcard.use ลง Dr 2110 / Cr รายได้ + ภาษีขาย)
+  //   = รายได้/ภาษีขายซ้ำ · บัตรบนบิล SHARK ต้องเป็นแถวชำระ GIFT_CARD ตอนขาย (หน้าขาย / POS API — ตัดใน tx ของบิล · ไม่ลงบัญชีซ้ำ — แบบจุดขายรุ่นใหม่/รุ่นเดิม MF4)
+  //   ⇒ ปฏิเสธก่อนตัดอะไร · บิลของระบบภายนอก (ไม่ใช่ PosSale) ใช้ได้ตามเดิม ◂
+  if (tenderCard && (await tx.posSale.findFirst({ where: { id: saleId, tenantId: ctx.tenantId }, select: { id: true } }))) {
+    throw new MemberInputError("บิลนี้เป็นบิลของระบบขายหน้าร้าน SHARK — ใช้บัตรกำนัลเป็นแถวชำระตอนรับเงินที่หน้าขาย (บัตรถูกตัดพร้อมบิลและลงบัญชีครั้งเดียว) · ตัดบัตรผ่าน wallet.apply ได้เฉพาะบิลของระบบภายนอก");
+  }
 
   const { result, applied } = await computeQuote(ctx, customer, sys, { ...cart, unitId }, choices);
 
@@ -855,6 +843,17 @@ export async function applyOnSale(ctx: MemberCtx, input: ApplyOnSaleInput, tx: T
       tx,
     );
     giftCardSatang = applied.giftCard.satang;
+    giftCardTxnId = used.txnId;
+  }
+  if (tenderCard) {
+    const satang = Math.min(Math.floor(Number(tenderCard.satang)), result.netSatang);
+    if (satang <= 0) throw new MemberInputError("ยอดบิลหลังใช้สิทธิ์เป็นศูนย์แล้ว — ไม่ต้องตัดบัตรกำนัล");
+    const used = await giftcard.use(
+      giftCtxOf(ctx, sys),
+      { number: String(tenderCard.number ?? ""), pin: String(tenderCard.pin ?? ""), satang, saleId, idempotencyKey: `pos-gift-${saleId}` },
+      tx,
+    );
+    giftCardSatang = satang;
     giftCardTxnId = used.txnId;
   }
 

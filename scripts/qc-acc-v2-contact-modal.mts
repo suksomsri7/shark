@@ -376,6 +376,11 @@ try {
   }
 
   // ═══════════ P10 องค์ประกอบ UI ตาม checklist g5 ═══════════
+  // UR3 (audit 1214): ปุ่มท้ายหน้าต่างผู้ติดต่อ (Modal) ต้องไม่อยู่ใต้ปุ่มลอยของแอป — กลไกกลางของ Modal
+  {
+    const modalSrc = readFileSync("src/components/account-v2/Modal.tsx", "utf8");
+    eq("UR3 Modal: ท้ายหน้าต่างติด data-fab-bar · ไม่มีท้าย = เนื้อหาติด data-fab-pad", modalSrc.includes('data-fab-bar=""') && modalSrc.includes('"data-fab-pad"'), true);
+  }
   console.log("\nP10 องค์ประกอบใน ContactModal.tsx เทียบ checklist g5:");
   const ui = readFileSync("src/components/account-v2/ContactModal.tsx", "utf8");
   const need: [string, string][] = [

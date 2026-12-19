@@ -7,6 +7,8 @@ import { readFileSync } from "node:fs";
 const accEnv = (await import("./acc-v2-env.mts" as string)) as { loadQcEnv: () => { host: string }; QC: { expectedPath: string } };
 const { loadQcEnv, QC } = accEnv;
 loadQcEnv();
+// ORACLE-EDIT (13 พ.ย. 2569): ตรึงนาฬิกา "พ้นกำหนด" ที่ QC.asOfIso (T0.3b pinQcAccountClock) — K2.3 เทียบเฉลย overdue ของชุดข้อมูล (ณ 2026-09-30)
+await (accEnv as unknown as { pinQcAccountClock: () => Promise<Date> }).pinQcAccountClock();
 // ORACLE-EDIT C5.5-G1: runTool/sendMessage now take a required actor (no actor = refusal) — these checks always meant "the shop OWNER asks"
 const qcOwner = (t: string) => ({ kind: "member" as const, tenantId: t, userId: "qc-owner", membership: { role: "OWNER" as const, unitAccess: ["*"], permissions: {} } });
 // ⏭️ WO ยังไม่สร้าง → ข้ามแบบเห็นชัด (exit 0) ไม่ทำ qc:all/CI แดงค้าง (บทเรียน WO 0.7) — ด่านนี้หายไปเองเมื่อ WO ลงจริง
@@ -43,14 +45,20 @@ try {
   const skill = (skills.SKILLS as Any[]).find((s) => s.id === "account");
   chk("E1-K1.1", "SKILLS มีสกิล id=account · label ไทย · summary อังกฤษ · systems [ACCOUNT]", !!skill && /[ก-๙]/.test(skill.label) && /^[\x00-\x7F]+$/.test(skill.summary) && JSON.stringify(skill.systems) === JSON.stringify(["ACCOUNT"]), "มี", JSON.stringify(skill).slice(0, 200));
   const toolNames = (skill?.tools ?? []) as string[];
-  chk("E1-K1.2", "สกิลมี tool ≥ 30 ตัว ทุกตัวขึ้นต้น account_", toolNames.length >= 30 && toolNames.every((n) => n.startsWith("account_")), "≥30", `${toolNames.length}`);
+  // ORACLE-EDIT (ACC T7.9 · 19 พ.ย.): สกิล account เหลือเป็น "แกน" (ledger/wo-notes/T7.9-token-cost.md · เพดาน 25 เครื่องมือ/8k token ต่อสกิล) — เดิม ≥30 ตัว ⇒ แกน ≥ 10 ตัว · ตระกูลบัญชีรวม ≥ 30
+  const family = (skills.SKILLS as Any[]).filter((s) => s.id === "account" || s.id.startsWith("account_"));
+  const familyTools = family.flatMap((s) => s.tools as string[]);
+  chk("E1-K1.2", "แกน account ≥ 10 ตัว · ตระกูลบัญชีรวม ≥ 30 ตัว · ทุกตัวขึ้นต้น account_", toolNames.length >= 10 && familyTools.length >= 30 && familyTools.every((n) => n.startsWith("account_")), "≥10 · ≥30", `${toolNames.length} · ${familyTools.length}`);
   const reg = tools.toolRegistry() as Any[];
   const regNames = new Set(reg.map((t) => t.def.name));
   chk("E1-K1.3", "ทุก tool ของสกิลอยู่ใน toolRegistry จริง + assertSkillRegistryComplete ไม่โยน", toolNames.every((n) => regNames.has(n)) && (() => { try { skills.assertSkillRegistryComplete(); return true; } catch { return false; } })(), "ครบ", toolNames.filter((n) => !regNames.has(n)).join(","));
-  const ops = (registry.ACCOUNT_OPS as Any[]).filter((o) => o.tool);
+  // ORACLE-EDIT (ACC T7.1 · 19 พ.ย.): เครื่องมือบัญชีแบ่งเป็นสกิลหลัก `account` + สกิลย่อย `account_*` ตามหมวด (กันสกิลเดียวโต ~216 ตัวที่ต้องโหลดทั้งก้อน)
+  //   ⇒ "สกิล" ของข้อนี้ = op ที่ประกาศ tool.skill ว่าง/"account" ↔ สกิล account (ไม่ขาดไม่เกินเหมือนเดิม) — ชุดย่อยตรวจใน qc-account-api-ai-coverage C3
+  const ops = (registry.ACCOUNT_OPS as Any[]).filter((o) => o.tool && (o.tool.skill ?? "account") === "account");
   chk("E1-K1.4", "op ที่ประกาศ tool ในทะเบียน = tool ของสกิล (ชื่อตรงกันทุกตัว ไม่ขาดไม่เกิน)", ops.length === toolNames.length && ops.every((o) => toolNames.includes(o.tool.name)), `${ops.length}`, `ops=${ops.length} skill=${toolNames.length} missing=${ops.filter((o) => !toolNames.includes(o.tool.name)).map((o) => o.tool.name).join(",")}`);
   const must = ["account_dashboard", "account_list_documents", "account_get_document", "account_report", "account_search_contacts", "account_search_products", "account_finance_balances", "account_create_document", "account_issue_document", "account_record_payment", "account_void_document", "account_create_contact", "account_create_payment_link", "account_close_period"];
-  chk("E1-K1.5", "มี tool หลักครบ (dashboard/list/get/report/contacts/products/balances/create/issue/payment/void/contact/payment-link/close-period)", must.every((n) => toolNames.includes(n)), "ครบ", must.filter((n) => !toolNames.includes(n)).join(","));
+  // ORACLE-EDIT (ACC T7.9 · 19 พ.ย.): เครื่องมือหลักต้องมีครบใน "ตระกูลบัญชี" (แกน + หมวด) — ชื่อคงเดิมทุกตัว ย้ายบ้านไปหมวดตามงาน (ledger/wo-notes/T7.9-token-cost.md)
+  chk("E1-K1.5", "มี tool หลักครบในตระกูลบัญชี (dashboard/list/get/report/contacts/products/balances/create/issue/payment/void/contact/payment-link/close-period)", must.every((n) => familyTools.includes(n)), "ครบ", must.filter((n) => !familyTools.includes(n)).join(","));
   const writeTools = reg.filter((t) => toolNames.includes(t.def.name) && t.action);
   const readTools = reg.filter((t) => toolNames.includes(t.def.name) && !t.action);
   chk("E1-K1.6", "tool ที่มาจาก op write/danger มี action=true · จาก op read ไม่มี", ops.filter((o) => o.kind !== "read").every((o) => writeTools.some((t) => t.def.name === o.tool.name)) && ops.filter((o) => o.kind === "read").every((o) => readTools.some((t) => t.def.name === o.tool.name)), "ตรง", `write=${writeTools.length} read=${readTools.length}`);
@@ -104,7 +112,8 @@ try {
   const doc = await prisma.accountDocument.findFirst({ where: { systemId: SYS }, select: { id: true, status: true, grandTotal: true, source: true } });
   chk("E1-K3.5", "OWNER ยืนยัน → ok:true · เอกสาร DRAFT 1,070,000 source AI · note ไทยบอกผล", exec?.ok === true && doc?.status === "DRAFT" && doc?.grandTotal === 1_070_000 && doc?.source === "AI" && /[ก-๙]/.test(exec?.note ?? ""), "DRAFT", `${JSON.stringify(exec)} ${JSON.stringify(doc)}`);
   const issued = parse(await tools.runTool(ctx, "account_issue_document", { documentId: doc?.id }));
-  const execIssue = await proposals.executeProposal(owner, { tenantId: tid }, issued.proposalId);
+  // ORACLE-EDIT (ACC T7.6): ออกเอกสาร = ออกเลขที่ (กลับไม่ได้) ⇒ ยืนยันสองชั้น (ledger/wo-notes/T7.6.md) — เดิมยืนยันชั้นเดียว ◂
+  const execIssue = await proposals.executeProposal(owner, { tenantId: tid }, issued.proposalId, { confirm2x: true });
   const docIssued = await prisma.accountDocument.findUnique({ where: { id: doc?.id }, select: { status: true, docNo: true } });
   chk("E1-K3.6", "account_issue_document → proposal → ยืนยัน → เอกสาร AWAITING_PAYMENT docNo IV… + JV", execIssue?.ok === true && docIssued?.status === "AWAITING_PAYMENT" && /^IV/.test(docIssued?.docNo ?? "") && (await prisma.accountJournalEntry.count({ where: { systemId: SYS, refId: doc?.id } })) === 1, "IV", `${JSON.stringify(execIssue)} ${JSON.stringify(docIssued)}`);
   const paid = parse(await tools.runTool(ctx, "account_record_payment", { documentId: doc?.id, paidAt: ymd(), financeAccountId: cash.id, amountSatang: 1_070_000 }));

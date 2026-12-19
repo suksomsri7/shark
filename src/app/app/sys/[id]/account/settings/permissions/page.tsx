@@ -1,4 +1,7 @@
 import { requireAccountPage } from "@/lib/modules/account/guard";
+import { evaluate } from "@/lib/core/rbac";
+import { mc } from "@/lib/modules/account/access";
+import { STAFF_ADMIN_ACTION } from "@/lib/staff/service";
 import {
   DEFAULT_PERMISSION_SUB,
   PERMISSION_SETTINGS_SUBS,
@@ -12,7 +15,10 @@ import {
   revokeAction,
   saveRoleAction,
   setCapAction,
+  saveAssistantLimitAction,
 } from "@/lib/modules/account/permissions-actions";
+import { assistantLimitsView } from "@/lib/modules/account/assistant-limits";
+import { AssistantLimitsCard } from "@/components/account-v2/AssistantLimitsCard";
 import { SettingsNav } from "@/components/account-v2/SettingsNav";
 import { PermissionsPanel, type UserRow } from "@/components/account-v2/PermissionsPanel";
 
@@ -29,12 +35,17 @@ export default async function AccountPermissionsSettingsPage({
 }) {
   const { id } = await params;
   const { s: subRaw, r: roleRaw } = await searchParams;
-  const { tenantId, systemId } = await requireAccountPage(id, "account.settings.manage");
+  const { tenantId, systemId, auth } = await requireAccountPage(id, "account.settings.manage");
+  // audit 1214 A2 (ข้อ 4) ▸ แก้สิทธิ์ผู้ใช้/บทบาท = ต้องผ่านด่าน staff/service (settings.staff.write) ด้วย — ไม่มี = หน้านี้ดูได้อย่างเดียว พร้อมคำอธิบาย ◂
+  const canEditStaff = evaluate(mc(auth), { module: "settings", action: STAFF_ADMIN_ACTION });
   const base = `/app/sys/${id}/account`;
   const ctx = { tenantId, systemId };
 
   const hasSub = !!subRaw && PERMISSION_SETTINGS_SUBS.some((x) => x.key === subRaw);
   const sub = hasSub ? subRaw! : DEFAULT_PERMISSION_SUB;
+
+  // ACC T7c ▸ หัวข้อ "วงเงินของเลขา" อ่านเฉพาะตอนเปิดหัวข้อนี้ ◂
+  const limits = sub === "assistant" ? await assistantLimitsView(ctx) : null;
 
   // WO 9.3: อ่านตั้งค่าสิทธิ์ครั้งเดียวแล้วส่งต่อ (เดิมอ่านแถว AccountSettings ซ้ำ 2 คำสั่ง)
   const settings = await getPermissionSettings(ctx);
@@ -78,6 +89,7 @@ export default async function AccountPermissionsSettingsPage({
       roles={rolesForView}
       activeRoleKey={activeRoleKey}
       staffHref="/app/settings/staff"
+      canEditStaff={canEditStaff}
       saveRole={saveRoleAction}
       addRole={addRoleAction}
       assignRole={assignRoleAction}
@@ -86,6 +98,16 @@ export default async function AccountPermissionsSettingsPage({
       nav={<SettingsNav base={base} activeGroup="permissions" activeSub={sub} />}
       mobileNav={<SettingsNav base={base} activeGroup="permissions" activeSub={hasSub ? sub : ""} />}
       showMobileNavOnly={!hasSub}
+      assistantCard={
+        limits ? (
+          <AssistantLimitsCard
+            systemId={systemId}
+            noteTh={limits.noteTh}
+            save={saveAssistantLimitAction}
+            rows={limits.rows.map((r) => ({ roleKey: r.roleKey, roleName: r.roleName, limitSatang: r.limitSatang, approveCapSatang: r.approveCapSatang, system: r.roleKey === "OWNER" || r.roleKey === "MANAGER" }))}
+          />
+        ) : undefined
+      }
     />
   );
 }

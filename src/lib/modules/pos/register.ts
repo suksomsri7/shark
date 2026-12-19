@@ -415,6 +415,7 @@ import { createSale, MAX_GIFT_CARD_ROWS, PosSaleError, saleWalletCart, type Crea
 // POS P1.12 ▸ คูปองที่หน้าขาย (R6 · ตรวจบนฐานเดียวกับ createSale) · VAT ของยอดหลังสิทธิ์สมาชิก (สูตรเดียวกับ createSale) ◂
 import * as couponSvc from "@/lib/modules/coupon/service";
 import { splitIncludedVat } from "@/lib/money/vat";
+import { isVatTreatment, productVatTreatment, splitBillVat, type VatTreatment } from "@/lib/money/vat-lines"; // ACC T1.8 ◂
 import type { RegisterMemberGate, RegisterMemberQuote } from "./register-member";
 // POS P1.7 ▸ ใบขอรับเงิน (pi_…) ใช้ในธุรกรรมขายของหน้าขาย · งานหลัง commit ชุดเดียวกับ createSale (ตัดสต็อก + ระบายคิว · มติ I) ◂
 import { afterSaleCommitted, pendingStockParts, posDayStart, preverifySaleGiftPins } from "./service"; // POS P2.5 ▸ fix2 มติ 4: + preverifySaleGiftPins ◂
@@ -440,7 +441,7 @@ import { priceRuleActiveUntil, type PriceSource } from "./price-shared";
 import { createHash } from "node:crypto";
 import { writeAudit } from "@/lib/core/audit";
 import { staffActorFromToken, verifyManagerPin } from "./staff-pin";
-import { TAX_INVOICE_MESSAGES, parseTaxInvoiceBuyer, type TaxInvoiceBuyer } from "./tax-invoice-shared"; // POS P1.13 ▸ ผู้ซื้อของใบกำกับเต็มรูป ◂
+import { TAX_INVOICE_MESSAGES, buyerTaxIdUnacked, parseAckCodes, parseTaxInvoiceBuyer, type TaxInvoiceBuyer } from "./tax-invoice-shared"; // POS P1.13 ▸ ผู้ซื้อของใบกำกับเต็มรูป ◂ · ACC T2.11 ▸ ไม่มีเลขผู้ซื้อ ◂
 import { rememberBuyerForMember, taxInvoiceEligibleAtPay, taxInvoiceEligibleForSystem } from "./tax-invoice"; // POS P1.13 ▸ R6 · follow-up 3 · P1.13U มติ 2 ◂
 import {
   POS_APPROVAL_MESSAGE,
@@ -572,6 +573,7 @@ const REG_MESSAGE: Record<RegisterRefusalCode, string> = {
   ALREADY_SET: "ตั้ง PIN ไว้แล้ว — เปลี่ยน PIN ได้ที่ ตั้งค่า → พนักงาน", // POS P1.15U F1 (staff-pin.ts)
   // POS P1.13 ▸ ผู้ซื้อของใบกำกับเต็มรูป ◂
   TAX_ID_INVALID: TAX_INVOICE_MESSAGES.TAX_ID_INVALID,
+  LEGAL_ACK_REQUIRED: TAX_INVOICE_MESSAGES.LEGAL_ACK_REQUIRED, // ACC T2.11 ◂
   NOT_ELIGIBLE: "ร้านนี้ยังออกใบกำกับภาษีไม่ได้ · ตรวจการเชื่อมบัญชี/เลขผู้เสียภาษี",
   // POS P1.12 ▸ สมาชิกที่ตะกร้า + สิทธิ์ที่จอชำระ (R16) ◂
   MEMBER_SYSTEM_MISSING: "สาขานี้ยังไม่ได้เปิดใช้ระบบสมาชิก — ขายแบบไม่แนบสมาชิก",
@@ -931,6 +933,7 @@ async function regViews(db: RegDb, s: RegScope, rows: PosProduct[], book?: Price
       parentId: p.parentId,
       variantCount: kidCount.get(p.id) ?? 0,
       soldByWeight: p.soldByWeight,
+      ...(productVatTreatment(p) !== "STANDARD" ? { vatTreatment: productVatTreatment(p) } : {}), // ACC T1.8 ▸ จอขายรู้ว่าต้องรอยอดจากเซิร์ฟเวอร์ ◂
       soldOut: soldOutReason !== null,
       soldOutReason,
       ...(soldOutReason === "UNAVAILABLE" && marks.has(p.id) ? { soldOutMark: marks.get(p.id) } : {}), // POS P2.6 ▸ CD 8 ◂
@@ -1353,7 +1356,7 @@ type RegParsedLine =
       weighedBarcode: string | null;
       weightGrams: number | null;
     }
-  | { kind: "custom"; name: string; qty: number; unitPriceSatang: number; discount: PriceDiscount | null; note?: string | null }
+  | { kind: "custom"; name: string; qty: number; unitPriceSatang: number; discount: PriceDiscount | null; note?: string | null; vatTreatment?: VatTreatment /* ACC T1.8 ◂ */ }
   // POS P2.4 ▸ R6: บรรทัดของบิลโต๊ะ = รายการที่ส่งครัวแล้ว (เซิร์ฟเวอร์สร้างจาก session · ราคาสำเนาตอนส่งรอบ ไม่คิดใหม่ · CD3) ◂
   | { kind: "table"; tableItemId: string; productId: string | null; name: string; qty: number; unitPriceSatang: number; options: RegPickedOption[]; choiceIds: string[]; discount: null; note?: null; share?: RegShare | null };
 /** POS P2.5 ▸ R3 มติ 3: บรรทัดส่วนแบ่งของใบแยกบิล — units = หน่วยของรายการที่หารกัน · owner = ใบนี้ตัดสต็อกของหน่วยเหล่านั้น (ใบเลขต่ำสุด) ◂ */
@@ -1389,13 +1392,15 @@ const REG_SUBMIT_KEYS: ReadonlySet<string> = new Set([
   ...REG_QUOTE_KEYS, "idempotencyKey", "payMethods", "cashReceivedSatang", "expectedGrandTotalSatang", "tipSatang", "note", "expectedSplitVersion", // POS P2.5 ▸ R4 ◂
   "staffToken", "managerPin", "managerUserId", "heldCartId", // POS P1.15 ▸ R3 R4 R6 ◂
   "taxInvoice", "rememberBuyer", // POS P1.13 ▸ R2 R6 ◂
+  "taxInvoiceAck", // ACC T2.11 ▸ รหัสคำเตือนที่ติ๊กรับทราบ (ผู้ซื้อไม่มีเลข) ◂
   "channelRef", // POS P2.1 ▸ R10 ◂
   "expectedTableItemsHash", // POS P2.4 ▸ R7 แฮชชุดรายการจาก quote ของโต๊ะ ◂
   "customerPartyId", "crmDealId", "creditOverride", // POS P3.6 ▸ R5 R10 CD-1: บริษัทของบิล · ดีล · PIN ผู้จัดการอนุญาตเกินวงเงิน (ตรวจใน submitRegisterSale) ◂
 ]);
 const REG_GIFT_KEYS: ReadonlySet<string> = new Set(["number", "pin"]); // POS P2.9 ◂
 const REG_PAY_KEYS: ReadonlySet<string> = new Set(["type", "amountSatang", "reference", "giftCard", "depositId", "phoneLast4"]); // POS P2.9b fix1 มติ 6 ▸ + phoneLast4 ◂ · POS P2.9 ▸ giftCard {number, pin} เฉพาะ GIFT_CARD ◂ · POS P2.9b ▸ depositId เฉพาะ DEPOSIT ◂
-const REG_LINE_KEYS: ReadonlySet<string> = new Set(["productId", "name", "qty", "unitPriceSatang", "openPrice", "discount", "note", "options", "weighedBarcode", "weightGrams"]);
+// ACC T2d ▸ + vatTreatment (รายการกำหนดเอง · T1.8b ส่งจากจอแล้วแต่ตัวกรองคีย์ไม่รับ ⇒ ตะกร้าที่มีรายการกำหนดเองชนิดไม่ใช่มาตรฐานได้ VALIDATION ทุกครั้ง — พบจากภาพจอจริง) ◂
+const REG_LINE_KEYS: ReadonlySet<string> = new Set(["productId", "name", "qty", "unitPriceSatang", "openPrice", "discount", "note", "options", "weighedBarcode", "weightGrams", "vatTreatment"]);
 /** P1.2 R1: คีย์ของรายการตัวเลือก — priceDeltaSatang/name รับได้แต่ "ไม่ใช้" (ราคาจาก client ไม่ถูกเชื่อ · มติ R2) · คีย์อื่น = VALIDATION */
 const REG_OPTION_KEYS: ReadonlySet<string> = new Set(["choiceId", "priceDeltaSatang", "name"]);
 
@@ -1540,6 +1545,8 @@ function regParseCart(raw: unknown, allowed: ReadonlySet<string>): RegParsedCart
       }
       if ((hasWb || hasWg) && l.qty !== 1) return regRefuse("INVALID_LINE", "สินค้าชั่งใส่ได้ครั้งละ 1 ป้าย (จำนวน 1)", i);
       // ราคาที่ client ส่งมากับสินค้าแคตตาล็อก (ไม่ใช่ราคาเปิด) = ไม่ใช้เลย — ราคามาจาก DB เสมอ (มติ R2)
+      // ACC T2d ▸ ชนิด VAT ของสินค้ามาจากทะเบียนสินค้าเท่านั้น — ส่งมากับบรรทัดสินค้า = VALIDATION (ไม่ยอมให้ client ทับ) ◂
+      if ((l as { vatTreatment?: unknown }).vatTreatment !== undefined) return regRefuse("VALIDATION", "ชนิด VAT ของสินค้ากำหนดที่ทะเบียนสินค้า", i);
       lines.push({ kind: "product", productId: l.productId, qty: l.qty, discount, openPrice, note, options, weighedBarcode, weightGrams });
     } else {
       if (l.openPrice === true) return regRefuse("VALIDATION", undefined, i);
@@ -1548,7 +1555,10 @@ function regParseCart(raw: unknown, allowed: ReadonlySet<string>): RegParsedCart
       const name = typeof l.name === "string" ? l.name.trim() : "";
       if (!name || name.length > 200 || !regCleanText(name)) return regRefuse("VALIDATION", "รายการกำหนดเองต้องมีชื่อ", i);
       if (!regIsMoney(l.unitPriceSatang)) return regRefuse("INVALID_LINE", "ราคาต้องเป็นจำนวนเต็มสตางค์ที่ไม่ติดลบ", i);
-      lines.push({ kind: "custom", name, qty: l.qty, unitPriceSatang: l.unitPriceSatang, discount, note });
+      // ACC T1.8 ▸ รายการกำหนดเอง (ราคาเปิด) เลือกชนิด VAT ได้ต่อบรรทัด · ไม่ส่ง = มาตรฐาน · ผิดรูป = VALIDATION ◂
+      const vt: unknown = (l as { vatTreatment?: unknown }).vatTreatment;
+      if (vt !== undefined && vt !== null && !isVatTreatment(vt)) return regRefuse("VALIDATION", "ชนิด VAT ของรายการไม่ถูกต้อง", i);
+      lines.push({ kind: "custom", name, qty: l.qty, unitPriceSatang: l.unitPriceSatang, discount, note, ...(isVatTreatment(vt) && vt !== "STANDARD" ? { vatTreatment: vt } : {}) });
     }
   }
   return { lines, billDiscount, memberId, couponCode, memberChoices, channelId, tableSessionId, tableSplitPartId };
@@ -1622,6 +1632,8 @@ type RegResolvedLine = {
   priceSource: PriceSource | null;
   priceRule: { id: string; name: string } | null;
   listPriceSatang: number | null;
+  /** ACC T1.8 ▸ ชนิด VAT (รายการกำหนดเอง = ที่เลือก · สินค้า = ของสินค้า) · ไม่มี = มาตรฐาน ◂ */
+  vatTreatment?: VatTreatment;
   /** POS P2.4 ▸ fix 2 F6: บรรทัดบิลโต๊ะที่ตัดสต็อกไม่ได้ (สินค้าขายที่สาขานี้ไม่ได้แล้ว / กระจายสูตรไม่ได้) — บิลผ่าน · log STOCK_CUT_FAILED หลังบิลเกิด ◂ */
   stockCutFail?: "NOT_VISIBLE" | "RECIPE";
 };
@@ -1708,7 +1720,7 @@ async function regPrice(
     const l = cart.lines[i]!;
     if (l.kind === "custom") {
       priceLines.push({ qty: l.qty, unitPriceSatang: l.unitPriceSatang, discount: l.discount });
-      meta.push({ name: l.name, qty: l.qty, productId: null, itemId: null, serviceId: null, note: l.note ?? null, options: [], components: [], weightGrams: null, priceSource: "CUSTOM", priceRule: null, listPriceSatang: null });
+      meta.push({ name: l.name, qty: l.qty, productId: null, itemId: null, serviceId: null, note: l.note ?? null, options: [], components: [], weightGrams: null, priceSource: "CUSTOM", priceRule: null, listPriceSatang: null, ...(l.vatTreatment ? { vatTreatment: l.vatTreatment } : {}) });
       continue;
     }
     // POS P2.4 ▸ R6: บรรทัดบิลโต๊ะ — ราคา/ตัวเลือก = สำเนาตอนส่งรอบ (ไม่คิดราคาใหม่ · ไม่ตรวจเปิดขาย/ตัวแปร/ตัวเลือก — อาหารสั่งไปแล้ว) ·
@@ -1898,7 +1910,23 @@ async function regPrice(
   const grand = r.grandTotalSatang - memberDiscount;
   if (grand < 0) return regRefuse("BENEFITS_EXCEED_TOTAL");
   // VAT ของยอดหลังสิทธิ์สมาชิก = สูตรของ createSale (splitIncludedVat บนยอดสุทธิ) · ไม่มีสมาชิก = ค่าของ priceCart เดิมทุกบาท
-  const vatSatang = memberDiscount > 0 ? (r.vatMode === "INCLUDED" && r.vatRateBp > 0 ? splitIncludedVat(grand, r.vatRateBp).vatSatang : 0) : r.vatSatang;
+  let vatSatang = memberDiscount > 0 ? (r.vatMode === "INCLUDED" && r.vatRateBp > 0 ? splitIncludedVat(grand, r.vatRateBp).vatSatang : 0) : r.vatSatang;
+  // ACC T1.8 ▸ ชนิด VAT ต่อบรรทัด (สินค้า = vatRateBp เดิม + ธงเก็บแทน · กำหนดเอง = ที่เลือก) → VAT จากกลุ่มมาตรฐาน + ยอดตามกลุ่ม (สูตรเดียวกับ createSale) · มาตรฐานล้วน = ค่าเดิม ◂
+  const t18Ids = [...new Set(meta.filter((m) => m.productId && !m.vatTreatment).map((m) => m.productId!))];
+  if (t18Ids.length) {
+    const tOf = new Map((await db.posProduct.findMany({ where: { tenantId: s.tenantId, id: { in: t18Ids } }, select: { id: true, vatRateBp: true, collectedOnBehalf: true } })).map((p) => [p.id, productVatTreatment(p)]));
+    meta.forEach((m) => {
+      const t = m.productId && !m.vatTreatment ? tOf.get(m.productId) : undefined;
+      if (t && t !== "STANDARD") m.vatTreatment = t;
+    });
+  }
+  let vatGroups: RegisterQuoteTotals["vatGroups"] = undefined;
+  if (meta.some((m) => m.vatTreatment && m.vatTreatment !== "STANDARD")) {
+    const g = splitBillVat({ lines: r.lines.map((x, i) => ({ lineTotalSatang: x.lineTotalSatang, treatment: meta[i]!.vatTreatment ?? null })), serviceChargeSatang: r.serviceChargeSatang, grandTotalSatang: grand, rateBp: r.vatMode === "INCLUDED" ? r.vatRateBp : 0 });
+    if (g.unallocatedDiscount > 0) return regRefuse("VALIDATION", "ส่วนลดใช้กับรายการเก็บแทนไม่ได้ — ส่วนลดรวมมากกว่ายอดรายการที่ลดได้");
+    vatSatang = g.vat;
+    vatGroups = { standardSatang: g.standardGross, zeroRatedSatang: g.zeroRated, exemptSatang: g.exempt, onBehalfSatang: g.onBehalf, lineTreatments: meta.map((m) => m.vatTreatment ?? "STANDARD") };
+  }
   const lines: RegisterQuoteLine[] = r.lines.map((x, i) => {
     const m = meta[i]!;
     const options: RegisterQuoteLineOption[] = m.options.map((o) => ({ choiceId: o.choiceId, groupId: o.groupId, name: o.name, priceDeltaSatang: o.priceDeltaSatang }));
@@ -1939,6 +1967,7 @@ async function regPrice(
     stampsToAdd: member?.stampsToAdd ?? [],
     memberConflicts: conflicts,
     ...(channel ? { channel } : {}), // POS P2.1 ▸ R10 ◂
+    ...(vatGroups ? { vatGroups } : {}), // ACC T1.8 ◂
   };
   const resolved = r.lines.map((x, i) => ({ ...meta[i]!, unitPriceSatang: x.unitPriceSatang, discountSatang: x.discountSatang }));
   return { quote, resolved, coupon, member, conflicts, channel };
@@ -2383,6 +2412,8 @@ type RegParsedSubmit = {
   /** POS P1.13: ผู้ซื้อใบกำกับเต็มรูป (แกะแล้ว · null = ไม่ขอ) · จำผู้ซื้อไว้กับสมาชิกของบิล */
   taxInvoice: TaxInvoiceBuyer | null;
   rememberBuyer: boolean;
+  /** ACC T2.11: รหัสคำเตือนที่ติ๊กรับทราบ (ผ่านด่านแล้ว) ◂ */
+  taxInvoiceAck: string[];
   /** POS P2.1 ▸ R10: เลขออเดอร์แพลตฟอร์ม (แกะแล้ว · null = ไม่มี) ◂ */
   channelRef: string | null;
   /** POS P2.4 ▸ R7: แฮชชุดรายการจาก quote ของโต๊ะ (บังคับเมื่อมี tableSessionId) · แฮชของรายการที่ผูกบิลเดิม (เทียบคำขอซ้ำ) ◂ */
@@ -2506,6 +2537,13 @@ function regParseSubmit(raw: unknown): RegParsedSubmit | RegisterRefusal {
     if (!b.ok) return regRefuse(b.code, b.message);
     taxInvoice = b.buyer;
   }
+  // ACC T2.11 ▸ ผู้ซื้อไม่มีเลข = คำเตือน BUYER_TAX_ID_MISSING ต้องติ๊กรับทราบ (taxInvoiceAck) — ไม่ติ๊ก = LEGAL_ACK_REQUIRED ก่อนเขียนอะไร (ไม่บล็อกถาวร) ◂
+  const taxInvoiceAck = parseAckCodes(raw.taxInvoiceAck);
+  if (!taxInvoiceAck) return regRefuse("VALIDATION", "รหัสรับทราบคำเตือนไม่ถูกต้อง");
+  if (taxInvoice) {
+    const unacked = buyerTaxIdUnacked(taxInvoice, taxInvoiceAck);
+    if (unacked.length) return { ...regRefuse("LEGAL_ACK_REQUIRED"), legal: { code: "LEGAL_ACK_REQUIRED", warnings: unacked } };
+  }
   if (raw.rememberBuyer !== undefined && raw.rememberBuyer !== null && typeof raw.rememberBuyer !== "boolean") return regRefuse("VALIDATION", "ค่าจำผู้ซื้อไม่ถูกต้อง");
   const rememberBuyer = raw.rememberBuyer === true;
   // POS P2.1 ▸ R10: เลขออเดอร์แพลตฟอร์ม (ตัดช่องว่าง · ≤ 40 · ว่าง = null) ◂
@@ -2551,6 +2589,7 @@ function regParseSubmit(raw: unknown): RegParsedSubmit | RegisterRefusal {
     rawCart,
     taxInvoice,
     rememberBuyer,
+    taxInvoiceAck, // ACC T2.11 ◂
     channelRef, // POS P2.1 ◂
     expectedTableItemsHash, // POS P2.4 ◂
     expectedSplitVersion, // POS P2.5 ◂
@@ -2988,6 +3027,7 @@ export async function submitRegisterSale(ctx: RegisterCtx, actor: RegisterActor,
         ...(l.priceSource !== null ? { priceSource: l.priceSource } : {}),
         ...(l.priceRule ? { priceRuleId: l.priceRule.id } : {}),
         ...(l.listPriceSatang !== null ? { listPriceSatang: l.listPriceSatang } : {}),
+        ...(l.vatTreatment ? { vatTreatment: l.vatTreatment } : {}), // ACC T1.8 ◂
       })),
       billDiscountSatang: q.billDiscountSatang,
       // P1.6: เงินที่รับอยู่บนแถวเงินสด (ทอนคิดที่ createSale) · เลขอ้างอิงบัตร/โอน
@@ -3006,6 +3046,8 @@ export async function submitRegisterSale(ctx: RegisterCtx, actor: RegisterActor,
       soldByUserId: actor.userId, // POS P1.17 ▸ R6 · ผู้ขาย = ผู้ใช้ของ session ◂ · POS P1.15 ▸ R3 = คนในโทเคนเมื่อส่งโทเคน (actor ถูกแทนด้านบน) ◂
       // POS P1.13 ▸ R1 R2: สำเนาผู้ซื้อเขียนใน tx ของบิล (createSale) · requestedAt = เวลาที่ขอ ◂
       ...(req.taxInvoice ? { taxInvoice: { ...req.taxInvoice, requestedAt: new Date().toISOString() } } : {}),
+      // ACC T2.11 ▸ รอยรับทราบ "ไม่มีเลขผู้ซื้อ" เขียนใน tx ของบิล (createSale) ◂
+      ...(req.taxInvoice && !req.taxInvoice.taxId ? { taxInvoiceLegalAck: { codes: req.taxInvoiceAck, actorId: actor.userId, actorType: "USER" as const, via: "screen" } } : {}),
     };
     if (off) saleInput.offline = { ref: off.ref, soldAt: off.soldAt }; // POS P3.4 ▸ R7 มติ 3: offlineRef · paidAt = soldAt · เลขใบเสร็จเดือนของ soldAt ◂
     Object.assign(saleInput, p36.sale); // POS P3.6 ▸ customerPartyId · crmDealId · creditOverrideByUserId (ส่งเฉพาะที่มี) ◂

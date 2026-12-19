@@ -4,6 +4,8 @@
 //   เนื้อหา = `renderPublicDocumentHtml` (เทมเพลตพิมพ์เดิมผ่าน buildPrintOptions) · ปุ่ม "ดาวน์โหลด PDF" → /doc/<token>/pdf (ส่วน B — ตอนนี้ 501)
 import { randomBytes } from "node:crypto";
 import { accountRateGuard } from "@/lib/modules/account/rate-limit";
+import { publicDocumentByToken } from "@/lib/modules/account/service";
+import { noteDocLinkOpened } from "@/lib/modules/account/doc-send";
 import { loadPublicDocument, PUBLIC_DOC_HEADERS, PUBLIC_DOC_NOT_FOUND, publicDocClientIp, publicDocPlain, renderPublicDocumentHtml } from "@/lib/modules/account/public-doc";
 
 export const dynamic = "force-dynamic";
@@ -16,6 +18,9 @@ export async function GET(req: Request, { params }: { params: Promise<{ token: s
   if (!tok.ok) return publicDocPlain(429, tok.reason, { "Retry-After": String(tok.retryAfterSec) });
   const view = await loadPublicDocument(token);
   if (!view) return publicDocPlain(404, PUBLIC_DOC_NOT_FOUND);
+  // ACC T6.1 (เลน 2) ▸ "เปิดแล้ว" ของการส่งใบเสนอราคา ◂
+  const ref = await publicDocumentByToken(token);
+  if (ref) await noteDocLinkOpened(ref.tenantId, ref.systemId, ref.docId).catch(() => 0);
   const nonce = randomBytes(16).toString("base64");
   const html = renderPublicDocumentHtml(view, { nonce, pdfHref: `/doc/${encodeURIComponent(token)}/pdf` });
   return new Response(html, {

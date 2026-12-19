@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 // ops/documents-write.ts — WRITE ของงานเอกสาร (WO C1)
 //
 // 23 op: สร้าง/แก้/ยกเลิกร่าง/ออกเอกสาร/แปลง/ตอบรับ/อนุมัติ/ปฏิเสธ/ยกเลิก(void)/รับใบกำกับ/
@@ -14,6 +15,10 @@
 //        (ห้ามไปแก้ข้อความใน service — ข้อความนั้นมีคนอ่านบนหน้าจออยู่)
 //   4) เงินเป็นสตางค์จำนวนเต็มเสมอ · วันที่เป็น `YYYY-MM-DD` (วันไทย) · body ทุกตัว `.strict()`
 
+import { docSideAction } from "../../doc-side"; // audit 1214 รอบ 2 (A) ◂
+import { assertActorDocSide } from "../side-guard";
+import { ackField, ackOnlyInput } from "../ack-field";
+import { accountNow } from "@/lib/modules/account/clock";
 import type { AccountDocType, AccountVatMode, AccountVatTiming } from "@prisma/client";
 import { z } from "zod";
 import {
@@ -33,6 +38,7 @@ import {
   listDeductiblePaidDeposits,
   markAssetReceived,
   receivePurchaseTaxInvoice,
+  markPurchaseTaxInvoiceNotClaimable,
   rejectPurchaseOrder,
   setExpenseDocDeposits,
   submitForApproval,
@@ -55,6 +61,7 @@ import {
   createRecurringRule,
   deleteRecurringRule,
   ensurePublicTaxInvoiceLink,
+  revokePublicLink,
   findDocByRef,
   getContact,
   getDocRef,
@@ -73,12 +80,22 @@ import {
   updateDocument,
   updateRecurringRule,
   voidDocument,
+  apiKeyCreatorOf,
+  replaceTaxInvoice,
   type RecurringRuleInput,
 } from "../../service";
-import { actorDocSource, actorRefId } from "../actor";
+import { actorCan, actorDocSource, actorHumanId, actorRefId, type ApiActor } from "../actor";
+import { vatRuleAt, vatRateLabel } from "../../legal-values";
 import { defineOp, type ApiOp } from "../op";
-import { ApiError } from "../respond";
+import { ApiError, legalAckApiError } from "../respond";
+import { permissionValue, type MembershipCtx } from "@/lib/core/rbac";
+import { APPROVE_CAP_KEY } from "../../permissions-matrix";
+import { checkPersonCapForDoc, isCappedDocType, LEGACY_KEY_CAP_TEXT, membershipCtxOfUser } from "../../approval-cap"; // audit 1214 S2-A (S4-M3) · RV2 (SF5) ◂
+import { actorAuditId, actorAuditType } from "@/lib/api/actor";
+import { LEGAL_WARNING_CODES, type LegalAckRequired } from "@/lib/core/settings/legal/warnings";
+import { ADJUST_NOTE_REASONS, INPUT_VAT_NONCLAIM_REASONS } from "@/lib/core/settings/legal/th-tax-2569";
 import { docRow, ymd } from "../serialize";
+import { releaseParkedVat } from "../../tax-point";
 
 // ── ค่าคงที่ของสัญญา ────────────────────────────────────────────────────────
 
@@ -173,6 +190,29 @@ async function docStateRow(
 
 // ── สคีมาร่วม ──────────────────────────────────────────────────────────────
 
+/**
+ * ACC T0.2 ▸ อัตรา VAT ต่อบรรทัด: zod ตรวจแค่รูปแบบ (จำนวนเต็ม bp ตั้งแต่ −1) — ค่าที่ "รับได้" ตัดสินจาก
+ *   ตารางค่ากฎหมายของสมุดใน handler (`assertVatRates`) · เดิมล็อก 700/0/−1 ในสคีมา ◂
+ */
+const vatRateBpField = z.number().int().min(-1).max(10000);
+const VAT_RATE_DESC =
+  "VAT rate in basis points (1% = 100); 0 = zero rated, -1 = exempt. Accepted standard rates come from the book's legal value table (GET /settings/tax).";
+
+/** อัตราที่ส่งมาต้องอยู่ในตารางค่ากฎหมายของสมุด (ไม่อยู่ = 422 พร้อมรายการที่รับได้ — ร้านเพิ่มแถวในตารางได้เอง) */
+async function assertVatRates(ctx: { tenantId: string; systemId: string }, rates: readonly (number | undefined)[]): Promise<void> {
+  const given = rates.filter((r): r is number => typeof r === "number");
+  if (given.length === 0) return;
+  const rule = await vatRuleAt(ctx, accountNow());
+  const bad = [...new Set(given.filter((r) => !rule.allowed.includes(r)))];
+  if (bad.length === 0) return;
+  throw new ApiError(
+    422,
+    "validation",
+    `อัตรา VAT ${bad.join(", ")} (bp) ไม่มีในตารางค่ากฎหมายของสมุดนี้ — รับได้: ${rule.allowed.map((r) => `${r} (${vatRateLabel(r)})`).join(", ")} · เพิ่มอัตราได้ที่ ตั้งค่า › ข้อมูลกิจการ › อัตราภาษีและกำหนดยื่น`,
+    `VAT rate ${bad.join(", ")} is not in this book's legal value table. Accepted: ${rule.allowed.join(", ")}.`,
+  );
+}
+
 const lineInput = z
   .object({
     description: z.string().min(1).max(1000).describe("What is being sold or bought, as it appears on the printed document."),
@@ -180,28 +220,43 @@ const lineInput = z
     unitName: z.string().max(40).nullish().describe("Unit label, for example `ชิ้น` or `ทริป`."),
     unitPriceSatang: z.number().int().min(0).describe("Price of one unit in satang (integer). 1,250.50 baht is 125050."),
     discountSatang: z.number().int().min(0).optional().describe("Discount of this line in satang (integer). Default 0."),
-    vatRateBp: z
-      .union([z.literal(700), z.literal(0), z.literal(-1)])
+    vatRateBp: vatRateBpField
       .optional()
-      .describe("VAT rate in basis points: 700 = 7%, 0 = zero rated, -1 = exempt. Default: the rate in the book settings."),
+      .describe(`${VAT_RATE_DESC} Default: the standard rate of the book on the issue date.`),
     productId: z.string().max(40).nullish().describe("Id of a product in this book, when the line comes from the catalogue."),
     accountId: z.string().max(40).nullish().describe("Id of the chart of accounts entry to post this line to (expense and asset documents)."),
+    kind: z
+      .enum(["GOODS", "SERVICE"])
+      .nullish()
+      .describe("Sales documents: goods or service line. Decides when output VAT is due (goods: on delivery/invoice; service: on payment). Default: the product's type, else the document's tax point."),
+    inputVatStatus: z
+      .enum(["CLAIM", "PENDING", "NO_CLAIM"])
+      .nullish()
+      .describe("Purchase documents: input VAT of this line. `CLAIM` (full tax invoice received), `PENDING` (waiting for the vendor's tax invoice) or `NO_CLAIM`. Default: the account's VAT flag (prohibited categories are not claimable), else the document's status."),
+    inputVatReason: z
+      .enum(INPUT_VAT_NONCLAIM_REASONS.map((r) => r.code) as [string, ...string[]])
+      .nullish()
+      .describe("Purchase documents with `NO_CLAIM`: why the input VAT cannot be claimed (section 82/5). Decides the non-claimable input VAT account."),
   })
   .strict();
 
 type LineInputPayload = z.infer<typeof lineInput>;
 
-/** บรรทัดของ API (`…Satang`) → บรรทัดของ service (`unitPrice`/`discount` เป็นสตางค์อยู่แล้ว) */
-function toServiceLines(lines: LineInputPayload[]): ExpLineInput[] {
+/** บรรทัดของ API (`…Satang`) → บรรทัดของ service (`unitPrice`/`discount` เป็นสตางค์อยู่แล้ว) · ตรวจอัตรา VAT กับตารางก่อน */
+async function toServiceLines(ctx: { tenantId: string; systemId: string }, lines: LineInputPayload[]): Promise<ExpLineInput[]> {
+  await assertVatRates(ctx, lines.map((l) => l.vatRateBp));
   return lines.map((l) => ({
     description: l.description,
     qty: l.qty,
     unitName: l.unitName ?? null,
     unitPrice: l.unitPriceSatang,
     discount: l.discountSatang ?? 0,
+    ...(l.inputVatStatus ? { inputVatStatus: l.inputVatStatus } : {}),
+    ...(l.inputVatReason ? { inputVatReason: l.inputVatReason } : {}),
     ...(l.vatRateBp === undefined ? {} : { vatRateBp: l.vatRateBp }),
     productId: l.productId ?? null,
     accountId: l.accountId ?? null,
+    ...(l.kind ? { lineKind: l.kind } : {}),
   }));
 }
 
@@ -218,7 +273,7 @@ const vatTimingField = z
   .describe("Tax point: `ON_ISSUE` for goods, `ON_PAYMENT` for services. Default: the setting of the book.");
 const vatPurchaseModeField = z
   .enum(["CLAIM", "AWAITING", "NO_CLAIM"])
-  .describe("Purchase VAT handling: `CLAIM` (claimable now), `AWAITING` (waiting for the tax invoice) or `NO_CLAIM`.");
+  .describe("Purchase VAT handling for the whole document: `CLAIM` (full tax invoice received), `AWAITING` (waiting for the vendor's tax invoice — parked until it is recorded) or `NO_CLAIM` (VAT kept on the document, posted to non-claimable input VAT). Default: `AWAITING` when the vendor has no 13-digit tax id, else `CLAIM`; lines on prohibited-category accounts default to `NO_CLAIM`. Claiming against a vendor without a tax id asks for acknowledgement when the document is issued.");
 
 const documentFields = {
   contactId: z.string().max(40).nullish().describe("Id of the customer or vendor in this book."),
@@ -231,6 +286,10 @@ const documentFields = {
   discountSatang: z.number().int().min(0).optional().describe("Discount on the whole document in satang (integer)."),
   note: z.string().max(2000).nullish().describe("Note printed on the document."),
   adjustReason: z.string().max(500).nullish().describe("Reason required by the Revenue Department on credit and debit notes."),
+  adjustReasonCode: z
+    .enum(ADJUST_NOTE_REASONS.map((r) => r.code) as [string, ...string[]])
+    .nullish()
+    .describe("Credit/debit note reason code from the legal table: CN_* for credit notes, DN_* for debit notes, OTHER with adjustReason text. A code of the other note kind is accepted with a warning."),
   sourceDocId: z.string().max(40).nullish().describe("Id of the document this one refers to: a QUOTATION of this book for INVOICE; an invoice, receipt or tax invoice for credit and debit notes; any document of this book otherwise. An INVOICE pointing at anything but a QUOTATION is rejected with 422 `validation`."),
   tags: tagsField.optional(),
 } as const;
@@ -284,6 +343,17 @@ const updateInput = z
 
 const noBody = z.object({}).strict();
 
+/** T0.4 — รหัสคำเตือนกฎหมายที่ผู้ใช้รับทราบแล้ว (ได้จาก `error.warnings[].code` ของคำตอบ 409 legal_ack_required) */
+const issueInput = z
+  .object({
+    acknowledge: z
+      .array(z.enum(LEGAL_WARNING_CODES))
+      .max(20)
+      .optional()
+      .describe("Legal warning codes the user has read and accepted. Send only after showing the user the warnings returned with a 409 legal_ack_required."),
+  })
+  .strict();
+
 // ── ตัวช่วยของ handler ─────────────────────────────────────────────────────
 
 /** ผู้ติดต่อของร้านอื่น/ไม่มีจริง = 404 (ไม่ใช่ 422) — id คือ "คำขอ" เสมอ ต้องพิสูจน์ก่อนใช้ */
@@ -325,12 +395,13 @@ const documentsCreate = defineOp({
   action: "account.doc.create",
   summary: "Create a document as a draft: quotation, invoice, deposit, credit or debit note, expense, purchase, purchase order, or a grouped billing note.",
   label: "สร้างเอกสาร",
-  tool: { name: "account_create_document", hint: "Proposes the document; it is created only after the owner confirms." },
+  tool: { name: "account_create_document", skill: "account_documents", hint: "Proposes the document; it is created only after the owner confirms." },
   input: createInput,
   test: "C1-W1.1",
   async handler({ actor, input }) {
     const { tenantId, systemId } = actor;
     const type = input.type as DirectDocType;
+    assertActorDocSide(actor, "account.doc.create", type); // audit 1214 รอบ 2 (A) ▸ สร้างเอกสารฝั่งจ่าย = account.expense.create ◂
     if (!canCreateDirect(type) && type !== "PURCHASE_TAX_INVOICE") {
       // ตาข่ายชั้นสอง (สคีมาปิดไว้แล้ว) — เผื่อวันหนึ่งมีชนิดใหม่ที่ "แปลงเท่านั้น" เพิ่มเข้ามา
       throw new ApiError(
@@ -376,6 +447,7 @@ const documentsCreate = defineOp({
       ...(input.discountSatang === undefined ? {} : { discountAmount: input.discountSatang }),
       note: input.note ?? null,
       adjustReason: input.adjustReason ?? null,
+      adjustReasonCode: input.adjustReasonCode ?? null,
       sourceDocId: input.sourceDocId ?? null,
       // 🔴 ทุกใบที่เกิดจาก REST: มาจากแอปภายนอก ไม่มี "คนสร้าง" ในร้าน
       //    WO E1: ใบที่มาจากสกิล AI (คนในร้านกดยืนยัน) ต้องแยกเป็น `AI` — บัญชีต้องรู้เสมอว่าใครก่อ
@@ -383,12 +455,14 @@ const documentsCreate = defineOp({
       tags: input.tags ?? [],
       refType: input.refType ?? null,
       refId: input.refId ?? null,
-      createdById: null,
+      createdById: actorHumanId(actor), // audit 1214 S2-A (S4-M2) ▸ คนจริงเบื้องหลัง (ผู้ออกคีย์ / ผู้ยืนยันข้อเสนอ) — กติกาห้ามอนุมัติของตัวเองใช้ค่านี้ ◂
     };
 
     let id: string;
     if (isGroupDocType(type)) {
       // เอกสารกลุ่มไม่มีขั้น "ร่าง" — service ออกเลขให้ทันที (บรรทัด = ใบลูกที่เลือก)
+      // audit 1214 S2-A (ความเท่ากัน) ▸ สร้าง = ออกทันที ⇒ ต้องมีสิทธิ์ออกเอกสารฝั่งนั้นด้วย (เท่าหน้าจอ) ◂
+      assertActorDocSide(actor, "account.doc.issue", type);
       const res = await createGroupDoc(tenantId, systemId, {
         docType: type,
         contactId: input.contactId as string,
@@ -396,7 +470,7 @@ const documentsCreate = defineOp({
         dueDate: input.dueDate ?? null,
         note: input.note ?? null,
         childIds: input.childIds ?? [],
-        createdById: null,
+        createdById: actorHumanId(actor),
         source: actorDocSource(actor),
         tags: input.tags ?? [],
       });
@@ -407,14 +481,14 @@ const documentsCreate = defineOp({
         ...common,
         docType: type as "PURCHASE_ORDER" | "ASSET_PURCHASE_ORDER",
         ...vatFieldsOf(input),
-        lines: toServiceLines(input.lines ?? []),
+        lines: await toServiceLines(actor, input.lines ?? []),
       });
       id = doc.id;
     } else if (sideOf(type) === "expense") {
       const doc = await createExpenseDoc({
         ...common,
         ...vatFieldsOf(input),
-        lines: toServiceLines(input.lines ?? []),
+        lines: await toServiceLines(actor, input.lines ?? []),
       });
       id = doc.id;
     } else {
@@ -424,7 +498,7 @@ const documentsCreate = defineOp({
         ...(input.validUntil === undefined
           ? {}
           : { validUntil: input.validUntil ? dayToDate(input.validUntil) : null }),
-        lines: toServiceLines(input.lines ?? []),
+        lines: await toServiceLines(actor, input.lines ?? []),
       });
       id = doc.id;
     }
@@ -436,6 +510,7 @@ const documentsCreate = defineOp({
 
 const documentsUpdate = defineOp({
   id: "documents.update",
+  tool: { name: "account_update_draft", skill: "account_documents", hint: "Use to change a draft document (lines, dates, contact) before it is issued. Proposed for confirmation." }, // ACC T7.1 ◂
   method: "PATCH",
   path: "/documents/{id}",
   kind: "write",
@@ -462,8 +537,9 @@ const documentsUpdate = defineOp({
       ...(input.discountSatang === undefined ? {} : { discountAmount: input.discountSatang }),
       ...(input.note === undefined ? {} : { note: input.note ?? null }),
       ...(input.adjustReason === undefined ? {} : { adjustReason: input.adjustReason ?? null }),
+      ...(input.adjustReasonCode === undefined ? {} : { adjustReasonCode: input.adjustReasonCode ?? null }),
       ...vatFieldsOf(input),
-      ...(input.lines ? { lines: toServiceLines(input.lines) } : {}),
+      ...(input.lines ? { lines: await toServiceLines(actor, input.lines) } : {}),
     };
 
     const res =
@@ -483,6 +559,7 @@ const documentsUpdate = defineOp({
 
 const documentsDelete = defineOp({
   id: "documents.delete",
+  tool: { name: "account_delete_draft", skill: "account_documents", hint: "Use to throw away a draft that was never issued. Proposed for confirmation." }, // ACC T7.1 ◂
   method: "DELETE",
   path: "/documents/{id}",
   kind: "write",
@@ -505,6 +582,25 @@ const documentsDelete = defineOp({
 
 // ── 3. ออกเอกสาร / แปลง / ตอบรับ ───────────────────────────────────────────
 
+/** audit 1214 S2-A (S4-M3) — สิทธิ์ (เพดาน) ของคนจริงเบื้องหลังคำขอ: ผู้ยืนยันข้อเสนอ = Membership ของคนกด · คีย์ = Membership ของผู้ออกคีย์ · ไม่รู้ตัวคน = null */
+async function personCapMembership(actor: ApiActor): Promise<MembershipCtx | null> {
+  if (actor.kind === "user") return actor.membership;
+  if (actor.kind === "apikey") return membershipCtxOfUser(actor.tenantId, actor.createdById ?? null);
+  return null;
+}
+
+/** เกินเพดาน = 403 พร้อมข้อความไทยของด่านเดียวกับหน้าจอ (ยื่นเข้าสายอนุมัติให้คนที่เพดานสูงกว่าแล้ว) */
+async function assertPersonCap(actor: ApiActor, docId: string, m?: MembershipCtx | null): Promise<void> {
+  const cm = m === undefined ? await personCapMembership(actor) : m;
+  // audit 1214 RV2 (SF5) ▸ คีย์รุ่นเดิมที่ไม่รู้ผู้ออก (createdById ว่าง) = ไม่มีคนให้ตรวจวงเงิน ⇒ ออก/อนุมัติชนิดที่มีเพดานไม่ได้ (เดิมผ่านโดยไม่มีเพดาน) ◂
+  if (!cm && actor.kind === "apikey") {
+    const d = await getDocRef(actor.tenantId, actor.systemId, docId);
+    if (d && isCappedDocType(d.docType)) throw new ApiError(403, "forbidden", LEGACY_KEY_CAP_TEXT, "This API key has no known creator, so no approval ceiling can be checked. Issue a new key.");
+  }
+  const r = await checkPersonCapForDoc({ tenantId: actor.tenantId, systemId: actor.systemId, docId, m: cm, userId: actorHumanId(actor) });
+  if (!r.ok) throw new ApiError(403, "forbidden", r.reason, "The amount is above the approval ceiling of the person behind this request.");
+}
+
 const documentsIssue = defineOp({
   id: "documents.issue",
   method: "POST",
@@ -513,10 +609,10 @@ const documentsIssue = defineOp({
   action: "account.doc.issue",
   summary: "Issue a draft: it takes the next document number and posts to the ledger. A purchase order is sent for approval instead.",
   label: "ออกเอกสาร",
-  tool: { name: "account_issue_document", hint: "Issuing takes the next document number and posts to the ledger, so it is proposed for the owner to confirm." },
-  input: noBody,
+  tool: { name: "account_issue_document", skill: "account_documents", hint: "Issuing takes the next document number and posts to the ledger, so it is proposed for the owner to confirm." },
+  input: issueInput,
   test: "C1-W1.8",
-  async handler({ actor, params }) {
+  async handler({ actor, params, input }) {
     const { tenantId, systemId } = actor;
     const id = params.id ?? "";
     const current = await getDocRef(tenantId, systemId, id);
@@ -524,11 +620,17 @@ const documentsIssue = defineOp({
     if (current.status !== "DRAFT") {
       throw stateConflict(`เอกสารนี้ออกแล้ว (เลขที่ ${current.docNo ?? "-"}) — ออกซ้ำไม่ได้`);
     }
+    // T0.4 — คำเตือนกฎหมาย (ไม่จด VAT · ไม่มีเลขผู้ขาย · ใบลด/เพิ่มหนี้ไม่มีสาเหตุ) = 409 legal_ack_required + warnings
+    //   ผู้เรียกส่งซ้ำพร้อม `acknowledge` ⇒ ออกได้ + บันทึกผู้ยืนยัน (API key / ผู้ใช้ที่กดยืนยันข้อเสนอของเลขา) ◂
+    const ack = { codes: input.acknowledge ?? [], actorId: actorAuditId(actor), actorType: actorAuditType(actor), via: actor.kind === "apikey" ? "rest" : "ai-proposal" };
+    // audit 1214 S2-A (S4-M3) ▸ เพดานอนุมัติของคนจริงเบื้องหลัง (ผู้ออกคีย์ / ผู้ยืนยัน) ก่อนออกเอกสารชนิดที่มีเพดาน ◂
+    if (!PURCHASE_ORDER_TYPES.includes(current.docType)) await assertPersonCap(actor, id);
     const res = PURCHASE_ORDER_TYPES.includes(current.docType)
       ? await submitForApproval(tenantId, systemId, id)
       : sideOf(current.docType) === "expense"
-        ? await issueExpenseDoc(tenantId, systemId, id)
-        : await issueDocument(tenantId, systemId, id);
+        ? await issueExpenseDoc(tenantId, systemId, id, { ack, personCap: { m: await personCapMembership(actor) } }) // audit 1214 RV2 (SF4) ▸ ตรวจซ้ำใต้ล็อกแถว ◂
+        : await issueDocument(tenantId, systemId, id, { ack });
+    if (!res.ok && "legal" in res && res.legal) throw legalAckApiError((res.legal as LegalAckRequired).warnings);
     if (!res.ok) failWith(res.reason);
     return docStateRow(tenantId, systemId, id);
   },
@@ -536,6 +638,7 @@ const documentsIssue = defineOp({
 
 const convertInput = z
   .object({
+    acknowledge: ackField,
     toType: z
       .enum(DIRECT_DOC_TYPES.filter((t) => t !== "BILLING_NOTE" && t !== "COMBINED_PAYMENT") as unknown as [DirectDocType, ...DirectDocType[]])
       .or(z.enum(["RECEIPT", "TAX_INVOICE", "PURCHASE_TAX_INVOICE"]))
@@ -550,9 +653,9 @@ const documentsConvert = defineOp({
   path: "/documents/{id}/convert",
   kind: "write",
   action: "account.doc.create",
-  summary: "Create the follow up document of an issued one, for example quotation to invoice or invoice to receipt. The new document starts as a draft.",
+  summary: "Create the follow up document of an issued one, for example quotation to invoice or invoice to receipt. The new document starts as a draft. Invoice to receipt: a receipt is proof of money received, so record the payment on the invoice first (POST /documents/{invoiceId}/receive) and then issue the receipt - issuing a receipt the invoice's received money does not cover is refused. When the invoice has live credit notes the receipt carries the amount after them (one summary line); a receipt drafted before a credit note must be cancelled and converted again. Voiding a payment later voids the converted receipts it no longer covers (and the tax invoices made from them).",
   label: "แปลงเอกสาร",
-  tool: { name: "account_convert_document", hint: "Use for \"turn this quotation into an invoice\" or \"issue the receipt for this invoice\". Proposed for confirmation." },
+  tool: { name: "account_convert_document", skill: "account_documents", hint: "Use for \"turn this quotation into an invoice\" or \"issue the receipt for this invoice\". Proposed for confirmation." },
   input: convertInput,
   test: "C1-W1.12",
   async handler({ actor, params, input }) {
@@ -563,7 +666,7 @@ const documentsConvert = defineOp({
 
     let newId: string;
     if (PURCHASE_ORDER_TYPES.includes(source.docType)) {
-      const res = await convertPurchaseOrder(tenantId, systemId, id, null);
+      const res = await convertPurchaseOrder(tenantId, systemId, id, actorHumanId(actor)); // audit 1214 RV2 (MF3) ◂
       if (!res.ok) failWith(res.reason);
       newId = res.newId;
     } else {
@@ -575,7 +678,7 @@ const documentsConvert = defineOp({
           "Send `toType` with the document type to convert into.",
         );
       }
-      const res = await convertDocument(tenantId, systemId, id, input.toType as AccountDocType, null);
+      const res = await convertDocument(tenantId, systemId, id, input.toType as AccountDocType, actorHumanId(actor)); // audit 1214 RV2 (MF3) ◂
       if (!res.ok) failWith(res.reason);
       newId = res.newId;
     }
@@ -594,6 +697,7 @@ const respondInput = z
 
 const documentsRespond = defineOp({
   id: "documents.respond",
+  tool: { name: "account_respond_quotation", skill: "account_documents", hint: "Use when the customer accepted or declined a quotation. Proposed for confirmation." }, // ACC T7.1 ◂
   method: "POST",
   path: "/documents/{id}/respond",
   kind: "write",
@@ -623,7 +727,7 @@ const documentsApprove = defineOp({
   action: "account.doc.approve",
   summary: "Approve a purchase order that is waiting for approval.",
   label: "อนุมัติใบสั่งซื้อ",
-  tool: { name: "account_approve_document", hint: "Use for a purchase order that is waiting for approval. Proposed for confirmation." },
+  tool: { name: "account_approve_document", skill: "account_documents", hint: "Use for a purchase order that is waiting for approval. Proposed for confirmation." },
   input: noBody,
   test: "C1-W5.4",
   async handler({ actor, params }) {
@@ -631,9 +735,12 @@ const documentsApprove = defineOp({
     const id = params.id ?? "";
     const current = await getDocRef(tenantId, systemId, id);
     if (!current) throw notFound();
-    // ผู้อนุมัติ = คีย์ (หน้าจอแสดง "แอปภายนอก (API key)") · ไม่มีเพดานวงเงิน:
-    // เจ้าของร้านมอบสิทธิ์ไปแล้วตอนติ๊ก scope `account.doc.approve` ให้คีย์นี้
-    const res = await approvePurchaseOrder(tenantId, systemId, id, actorRefId(actor));
+    // ผู้อนุมัติ = คีย์ (หน้าจอแสดง "แอปภายนอก (API key)")
+    // audit 1214 S2-A (R2 กลาง 5 · S4-M3) ▸ เพดานวงเงินของคนจริงเบื้องหลัง (ผู้ออกคีย์ / ผู้ยืนยันข้อเสนอ) ใช้เหมือนหน้าจอ
+    //   (เดิม "ไม่มีเพดาน" ⇒ คีย์ที่พนักงานเพดาน ฿50,000 ออก อนุมัติ PO ฿1 ล้านได้) ◂
+    const capM = await personCapMembership(actor);
+    await assertPersonCap(actor, id, capM);
+    const res = await approvePurchaseOrder(tenantId, systemId, id, actorRefId(actor), { maxSatang: capM ? permissionValue(capM, APPROVE_CAP_KEY) : undefined });
     if (!res.ok) failWith(res.reason);
     return docStateRow(tenantId, systemId, id);
   },
@@ -647,6 +754,7 @@ const rejectInput = z
 
 const documentsReject = defineOp({
   id: "documents.reject",
+  tool: { name: "account_reject_document", skill: "account_documents", hint: "Use when an approver rejects a document waiting for approval. Proposed for confirmation." }, // ACC T7.1 ◂
   method: "POST",
   path: "/documents/{id}/reject",
   kind: "write",
@@ -666,23 +774,76 @@ const documentsReject = defineOp({
   },
 });
 
+// ACC T1.5 — รับใบกำกับภาษีซื้อ: วันที่ในใบ · เลขที่ · วันที่ลงภาษีซื้อ · คำเตือนที่ยืนยันแล้ว (ส่งว่าง = แบบเดิม: วันนี้)
+const receiveInput = z
+  .object({
+    vendorInvoiceDate: ymdField("vendorInvoiceDate").optional().describe("Purchase tax invoice only: the date printed on the vendor's tax invoice. Default: the claim date."),
+    vendorInvoiceNo: z.string().max(35).nullish().describe("Purchase tax invoice only: the vendor's tax invoice number."),
+    claimDate: ymdField("claimDate").optional().describe("Purchase tax invoice only: the date input VAT is posted, which sets the tax month it is claimed in. Default: today (the month the invoice was received)."),
+    // ACC T1.7 ▸ ฟิลด์เดียวกับ op ลงบัญชีอื่น (runOpAsActor เปิดบริบทยืนยันจากฟิลด์นี้ — รับเข้าเดือนที่ยื่นแล้วเตือน FILED_PERIOD_VAT_CHANGE) ◂
+    acknowledge: ackField.describe(
+      "Legal warning codes the user has read and accepted. Send only after showing the user the warnings returned with a 409 legal_ack_required (INPUT_VAT_LATE_CLAIM_OUT_OF_WINDOW, INPUT_VAT_CLAIM_BEFORE_INVOICE_MONTH, or FILED_PERIOD_VAT_CHANGE when the claim lands in a month already marked filed).",
+    ),
+  })
+  .strict();
+
+const notClaimableInput = z
+  .object({
+    acknowledge: ackField,
+    reason: z
+      .enum(INPUT_VAT_NONCLAIM_REASONS.map((r) => r.code) as [string, ...string[]])
+      .optional()
+      .describe("Why the input VAT cannot be claimed (section 82/5). Default: NO_TAX_INVOICE."),
+  })
+  .strict();
+
+const documentsInputVatNotClaimable = defineOp({
+  id: "documents.input-vat-not-claimable",
+  method: "POST",
+  path: "/documents/{id}/input-vat-not-claimable",
+  kind: "write",
+  action: "account.payment.record",
+  summary: "For a purchase tax invoice still waiting for the vendor's paper: record that the input VAT cannot be claimed. The parked input VAT moves to non-claimable input VAT today and leaves the pending list.",
+  label: "ภาษีซื้อเคลมไม่ได้",
+  tool: { name: "account_input_vat_not_claimable", skill: "account_vat", hint: "Use when the vendor's tax invoice will not come. Proposed for the owner to confirm." },
+  input: notClaimableInput,
+  test: "T1.5-IV-API9",
+  async handler({ actor, params, input }) {
+    const { tenantId, systemId } = actor;
+    const id = params.id ?? "";
+    const current = await getDocRef(tenantId, systemId, id);
+    if (!current || current.docType !== "PURCHASE_TAX_INVOICE") throw notFound();
+    const res = await markPurchaseTaxInvoiceNotClaimable(tenantId, systemId, id, { reason: input.reason ?? null });
+    if (!res.ok) failWith(res.reason);
+    return docStateRow(tenantId, systemId, id);
+  },
+});
+
 const documentsReceive = defineOp({
   id: "documents.receive",
+  tool: { name: "account_receive_tax_invoice", skill: "account_documents", hint: "Use when the vendor's tax invoice has physically arrived. Proposed for confirmation." }, // ACC T7.1 ◂
   method: "POST",
   path: "/documents/{id}/receive",
   kind: "write",
   action: "account.payment.record",
-  summary: "Mark the paper as received: a purchase tax invoice becomes RECEIVED and posts input VAT, an asset purchase becomes RECEIVED.",
+  summary: "Mark the paper as received: a purchase tax invoice becomes RECEIVED and posts input VAT on the claim date (default today = the month it was received), an asset purchase becomes RECEIVED. A claim in a later month than the invoice stores the late-claim note required on the invoice; a claim past the legal window answers 409 legal_ack_required.",
   label: "รับเอกสารตัวจริง",
-  input: noBody,
+  input: receiveInput,
   test: "C1-W10.1",
-  async handler({ actor, params }) {
+  async handler({ actor, params, input }) {
     const { tenantId, systemId } = actor;
     const id = params.id ?? "";
     const current = await getDocRef(tenantId, systemId, id);
     if (!current) throw notFound();
     if (current.docType === "PURCHASE_TAX_INVOICE") {
-      const res = await receivePurchaseTaxInvoice(tenantId, systemId, id);
+      const ack = { codes: input.acknowledge ?? [], actorId: actorAuditId(actor), actorType: actorAuditType(actor), via: actor.kind === "apikey" ? "rest" : "ai-proposal" };
+      const res = await receivePurchaseTaxInvoice(tenantId, systemId, id, {
+        vendorInvoiceDate: input.vendorInvoiceDate ? dayToDate(input.vendorInvoiceDate) : null,
+        vendorInvoiceNo: input.vendorInvoiceNo,
+        claimDate: input.claimDate ? dayToDate(input.claimDate) : null,
+        ack,
+      });
+      if (!res.ok && "legal" in res && res.legal) throw legalAckApiError(res.legal.warnings);
       if (!res.ok) failWith(res.reason);
     } else if (current.docType === "ASSET_PURCHASE") {
       const res = await markAssetReceived(tenantId, systemId, id);
@@ -699,6 +860,7 @@ const documentsReceive = defineOp({
 // `confirm` ถูกตรวจและถอดออกที่ dispatch กลางแล้ว — schema เห็นแค่ `reason`
 const voidInput = z
   .object({
+    acknowledge: ackField,
     reason: z.string().min(5).max(500).describe("Why this document is being voided, at least 5 characters. Stored on the document and in the audit log."),
   })
   .strict();
@@ -711,7 +873,7 @@ const documentsVoid = defineOp({
   action: "account.doc.void",
   summary: "Void an issued document. The ledger entry is reversed with a new journal entry; nothing is deleted.",
   label: "ยกเลิกเอกสาร",
-  tool: { name: "account_void_document", hint: "Irreversible: the ledger entry is reversed. Needs a reason and a double confirmation from the owner." },
+  tool: { name: "account_void_document", skill: "account_documents", hint: "Irreversible: the ledger entry is reversed. Needs a reason and a double confirmation from the owner." },
   input: voidInput,
   test: "C1-W3.3",
   async handler({ actor, params, input }) {
@@ -736,6 +898,7 @@ const documentsVoid = defineOp({
 
 const documentsDeposits = defineOp({
   id: "documents.deposits",
+  tool: { name: "account_document_deposits", skill: "account_payments", hint: "Use to see which deposits a document already deducts and which are still available." }, // ACC T7.1 ◂
   method: "GET",
   path: "/documents/{id}/deposits",
   kind: "read",
@@ -783,6 +946,7 @@ const setDepositsInput = z
 
 const documentsSetDeposits = defineOp({
   id: "documents.set-deposits",
+  tool: { name: "account_apply_deposits", skill: "account_payments", hint: "Use to deduct received deposits from an invoice or receipt draft. Proposed for confirmation." }, // ACC T7.1 ◂
   method: "PUT",
   path: "/documents/{id}/deposits",
   kind: "write",
@@ -815,7 +979,7 @@ const documentsPublicLink = defineOp({
   action: "account.doc.public_link",
   summary: "Create (or reuse) the public link where the customer can see the document and ask for a tax invoice.",
   label: "ลิงก์สาธารณะของเอกสาร",
-  tool: { name: "account_create_payment_link", hint: "Use to give the customer a link to view the document and pay. Proposed for confirmation." },
+  tool: { name: "account_create_payment_link", skill: "account_payments", hint: "Use to give the customer a link to view the document and pay. Proposed for confirmation." },
   input: noBody,
   test: "C1-W2.2",
   async handler({ actor, params }) {
@@ -829,10 +993,32 @@ const documentsPublicLink = defineOp({
   },
 });
 
+// audit 1214 S2-A (R2 ต่ำ) ▸ เพิกถอน/หมุนลิงก์สาธารณะของเอกสาร 1 ใบ ◂
+const documentsPublicLinkRevoke = defineOp({
+  id: "documents.public-link.revoke",
+  method: "POST",
+  path: "/documents/{id}/public-link/revoke",
+  kind: "write",
+  action: "account.doc.public_link",
+  summary: "Revoke the public link of one document so links already sent stop working. With rotate=true a new link is issued and returned.",
+  label: "เพิกถอนลิงก์สาธารณะของเอกสาร",
+  input: z.object({ rotate: z.boolean().optional().describe("Issue a new link right away (the old one stops working).") }).strict(),
+  test: "S2A-PL",
+  async handler({ actor, params, input }) {
+    const { tenantId, systemId } = actor;
+    const id = params.id ?? "";
+    if (!(await getDocRef(tenantId, systemId, id))) throw notFound();
+    const res = await revokePublicLink(tenantId, systemId, id, { rotate: input.rotate === true });
+    if (!res.ok) failWith(res.reason);
+    return { revoked: true, url: res.token ? `${await appOrigin()}/r/${res.token}` : null };
+  },
+});
+
 const setTagsInput = z.object({ tags: tagsField }).strict();
 
 const documentsSetTags = defineOp({
   id: "documents.set-tags",
+  tool: { name: "account_set_document_tags", skill: "account_documents", hint: "Use to label a document with tags. Proposed for confirmation." }, // ACC T7.1 ◂
   method: "PUT",
   path: "/documents/{id}/tags",
   kind: "write",
@@ -877,7 +1063,7 @@ const documentsAddAttachment = defineOp({
   action: "account.doc.create",
   summary: "Attach a file that is already hosted somewhere to a document, by URL.",
   label: "แนบไฟล์เข้าเอกสาร",
-  tool: { name: "account_upload_file", hint: "The file must already be hosted somewhere reachable by URL. Proposed for confirmation." },
+  tool: { name: "account_upload_file", skill: "account_records", hint: "The file must already be hosted somewhere reachable by URL. Proposed for confirmation." },
   input: addAttachmentInput,
   test: "C1-W2.4",
   async handler({ actor, params, input }) {
@@ -910,6 +1096,7 @@ const documentsAddAttachment = defineOp({
 
 const documentsDeleteAttachment = defineOp({
   id: "documents.delete-attachment",
+  tool: { name: "account_remove_document_file", skill: "account_documents", hint: "Use to detach a wrong file from a document. Proposed for confirmation." }, // ACC T7.1 ◂
   method: "DELETE",
   path: "/documents/{id}/attachments/{attId}",
   kind: "write",
@@ -941,10 +1128,10 @@ const documentsRemind = defineOp({
   method: "POST",
   path: "/documents/{id}/remind",
   kind: "write",
-  action: "account.doc.view",
+  action: "account.payment.record", // audit 1214 S2-A (R2 กลาง 3) ▸ ส่งอีเมล + สร้างลิงก์ /r/ = เท่าปุ่มทวงถามบนหน้าจอ (เดิม doc.view) ◂
   summary: "Email the contact a payment reminder for this document, with a link to it.",
   label: "ส่งเตือนชำระเงิน",
-  tool: { name: "account_email_document", hint: "Emails the contact a reminder with a link to the document. Proposed for confirmation." },
+  tool: { name: "account_email_document", skill: "account_documents", hint: "Emails the contact a reminder with a link to the document. Proposed for confirmation." },
   input: noBody,
   test: "C1-W2.8",
   async handler({ actor, params }) {
@@ -992,7 +1179,7 @@ const templateLineInput = z
     qty: z.number().positive().max(1_000_000).describe("Quantity."),
     unitName: z.string().max(40).nullish().describe("Unit label."),
     unitPriceSatang: z.number().int().min(0).describe("Price of one unit in satang (integer)."),
-    vatRateBp: z.union([z.literal(700), z.literal(0), z.literal(-1)]).describe("VAT rate in basis points: 700, 0 or -1 (exempt)."),
+    vatRateBp: vatRateBpField.describe(VAT_RATE_DESC),
     discountSatang: z.number().int().min(0).optional().describe("Discount of this line in satang. Default 0."),
     productId: z.string().max(40).nullish().describe("Product in the catalogue, when this line comes from one."),
     accountId: z.string().max(40).nullish().describe("Chart of accounts entry to post this line to."),
@@ -1044,7 +1231,8 @@ const recurringUpdateInput = z
 
 type RecurringTemplatePayload = z.infer<typeof templateInput>;
 
-function toTemplate(t: RecurringTemplatePayload): RecurringTemplate {
+async function toTemplate(ctx: { tenantId: string; systemId: string }, t: RecurringTemplatePayload): Promise<RecurringTemplate> {
+  await assertVatRates(ctx, t.lines.map((l) => l.vatRateBp));
   return {
     priceMode: t.priceMode,
     lines: t.lines.map((l) => ({
@@ -1126,6 +1314,35 @@ function assertRuleValid(input: RecurringRuleInput): void {
   }
 }
 
+/** audit 1214 S-H1 ▸ กฎ autoApprove = ระบบออกเอกสารแทนผู้ตั้ง ⇒ คีย์ต้องมี account.doc.issue (ไม่ใช่แค่ doc.create ของ op) ◂ */
+function assertAutoIssueScope(actor: ApiActor, autoApprove: boolean, docType?: string | null): void {
+  if (autoApprove && !actorCan(actor, docSideAction("account.doc.issue", docType))) {
+    throw new ApiError(
+      403,
+      "scope_missing",
+      "คีย์นี้ไม่มีสิทธิ์ออกเอกสาร — ตั้ง แก้ หรือเปิดใช้เอกสารประจำที่ออกอัตโนมัติไม่ได้",
+      "This API key lacks account.doc.issue, so it cannot create, change or resume a recurring rule that issues documents automatically.",
+      "ต้องการสิทธิ์ account.doc.issue",
+    );
+  }
+}
+/**
+ * audit 1214 R6 ▸ ผู้สั่งของ REST/ผู้ช่วย: สิทธิ์ออกของคีย์ + "คนที่รับผิดชอบ" การออกอัตโนมัติ (cron ตรวจสิทธิ์ของคนนี้ทุกรอบ):
+ *   คนกดยืนยันข้อเสนอ AI = userId ของเขา · คีย์ API = ผู้ออกคีย์ (คีย์กว้างกว่าผู้ออกไม่ได้ — S-M5) · หาไม่ได้ = null (cron ใช้ผู้สร้างกฎ → ไม่มี = ร่าง)
+ */
+async function issuerOf(actor: ApiActor, docType?: string | null): Promise<{ canIssue: boolean; userId: string | null }> {
+  let userId = actor.userId ?? null;
+  if (!userId && actor.keyId) userId = await apiKeyCreatorOf(actor.tenantId, actor.keyId);
+  return { canIssue: actorCan(actor, docSideAction("account.doc.issue", docType)), userId }; // audit 1214 รอบ 2 (A) ▸ ตามฝั่งของกฎ ◂
+}
+/** audit 1214 รอบ 2 (A) ▸ กฎเอกสารประจำฝั่งไหน = ต้องสร้างเอกสารฝั่งนั้นได้ (กฎฝั่งจ่ายที่ผู้เรียกดูไม่ได้ = ไม่พบ) ◂ */
+function assertRuleSide(actor: ApiActor, docType: string): void {
+  if (!actorCan(actor, docSideAction("account.doc.view", docType))) {
+    throw new ApiError(404, "not_found", ERR.RECURRING_RULE_NOT_FOUND, "No such recurring rule in this book.");
+  }
+  assertActorDocSide(actor, "account.doc.create", docType);
+}
+
 const recurringCreate = defineOp({
   id: "recurring.create",
   method: "POST",
@@ -1134,7 +1351,7 @@ const recurringCreate = defineOp({
   action: "account.doc.create",
   summary: "Create a rule that produces the same document every week, month, quarter or year.",
   label: "สร้างเอกสารประจำ",
-  tool: { name: "account_create_recurring", hint: "Use for \"bill this customer every month\". Proposed for confirmation." },
+  tool: { name: "account_create_recurring", skill: "account_records", hint: "Use for \"bill this customer every month\". Proposed for confirmation." },
   input: recurringCreateInput,
   test: "C1-W8.1",
   async handler({ actor, input }) {
@@ -1148,7 +1365,7 @@ const recurringCreate = defineOp({
       name: input.name,
       docType: input.docType,
       contactId: input.contactId ?? null,
-      template: toTemplate(input.template),
+      template: await toTemplate(actor, input.template),
       frequency: input.frequency,
       dayOfMonth: input.dayOfMonth ?? null,
       weekday: input.weekday ?? null,
@@ -1159,7 +1376,9 @@ const recurringCreate = defineOp({
       active: input.active,
     };
     assertRuleValid(ruleInput);
-    const res = await createRecurringRule(tenantId, systemId, ruleInput, null);
+    assertRuleSide(actor, ruleInput.docType); // audit 1214 รอบ 2 (A) ◂
+    assertAutoIssueScope(actor, ruleInput.autoApprove, ruleInput.docType);
+    const res = await createRecurringRule(tenantId, systemId, ruleInput, null, await issuerOf(actor, ruleInput.docType));
     if (!res.ok) failWith(res.reason);
     return ruleView(tenantId, systemId, res.id);
   },
@@ -1167,6 +1386,7 @@ const recurringCreate = defineOp({
 
 const recurringUpdate = defineOp({
   id: "recurring.update",
+  tool: { name: "account_update_recurring", skill: "account_records", hint: "Use to change the schedule or content of a recurring rule. Proposed for confirmation." }, // ACC T7.1 ◂
   method: "PATCH",
   path: "/recurring/{id}",
   kind: "write",
@@ -1201,10 +1421,13 @@ const recurringUpdate = defineOp({
       ...(input.leadDays === undefined ? {} : { leadDays: input.leadDays }),
       ...(input.autoApprove === undefined ? {} : { autoApprove: input.autoApprove }),
       ...(input.active === undefined ? {} : { active: input.active }),
-      ...(input.template === undefined ? {} : { template: toTemplate(input.template) }),
+      ...(input.template === undefined ? {} : { template: await toTemplate(actor, input.template) }),
     };
     assertRuleValid(merged);
-    const res = await updateRecurringRule(tenantId, systemId, id, merged);
+    assertRuleSide(actor, current.docType); // audit 1214 รอบ 2 (A) ▸ ฝั่งเดิม + ฝั่งใหม่ ◂
+    assertRuleSide(actor, merged.docType);
+    assertAutoIssueScope(actor, merged.autoApprove, merged.docType);
+    const res = await updateRecurringRule(tenantId, systemId, id, merged, await issuerOf(actor, merged.docType));
     if (!res.ok) failWith(res.reason);
     return ruleView(tenantId, systemId, id);
   },
@@ -1212,6 +1435,7 @@ const recurringUpdate = defineOp({
 
 const recurringSetActive = defineOp({
   id: "recurring.set-active",
+  tool: { name: "account_pause_recurring", skill: "account_records", hint: "Use to pause or resume a recurring rule. Proposed for confirmation." }, // ACC T7.1 ◂
   method: "POST",
   path: "/recurring/{id}/active",
   kind: "write",
@@ -1223,7 +1447,10 @@ const recurringSetActive = defineOp({
   async handler({ actor, params, input }) {
     const { tenantId, systemId } = actor;
     const id = params.id ?? "";
-    const res = await setRecurringRuleActive(tenantId, systemId, id, input.active);
+    const cur = await getRecurringRule(tenantId, systemId, id);
+    if (cur) assertRuleSide(actor, cur.docType);
+    if (input.active && cur) assertAutoIssueScope(actor, cur.autoApprove, cur.docType);
+    const res = await setRecurringRuleActive(tenantId, systemId, id, input.active, await issuerOf(actor, cur?.docType));
     if (!res.ok) {
       throw new ApiError(404, "not_found", ERR.RECURRING_RULE_NOT_FOUND, "No such recurring rule in this book.");
     }
@@ -1233,6 +1460,7 @@ const recurringSetActive = defineOp({
 
 const recurringDelete = defineOp({
   id: "recurring.delete",
+  tool: { name: "account_delete_recurring", skill: "account_records", hint: "Use to remove a recurring rule; documents it already made stay. Proposed for confirmation." }, // ACC T7.1 ◂
   method: "DELETE",
   path: "/recurring/{id}",
   kind: "write",
@@ -1244,6 +1472,8 @@ const recurringDelete = defineOp({
   async handler({ actor, params }) {
     const { tenantId, systemId } = actor;
     const id = params.id ?? "";
+    const cur = await getRecurringRule(tenantId, systemId, id);
+    if (cur) assertRuleSide(actor, cur.docType); // audit 1214 รอบ 2 (A) ◂
     const res = await deleteRecurringRule(tenantId, systemId, id);
     if (!res.ok) {
       throw new ApiError(404, "not_found", ERR.RECURRING_RULE_NOT_FOUND, "No such recurring rule in this book.");
@@ -1254,6 +1484,7 @@ const recurringDelete = defineOp({
 
 const recurringRun = defineOp({
   id: "recurring.run",
+  tool: { name: "account_run_recurring_now", skill: "account_records", hint: "Use to make the next document of a recurring rule now instead of waiting. Proposed for confirmation." }, // ACC T7.1 ◂
   method: "POST",
   path: "/recurring/{id}/run",
   kind: "write",
@@ -1265,10 +1496,12 @@ const recurringRun = defineOp({
   async handler({ actor, params }) {
     const { tenantId, systemId } = actor;
     const id = params.id ?? "";
-    if (!(await getRecurringRule(tenantId, systemId, id))) {
+    const ruleNow = await getRecurringRule(tenantId, systemId, id);
+    if (ruleNow) assertRuleSide(actor, ruleNow.docType); // audit 1214 รอบ 2 (A) ◂
+    if (!ruleNow) {
       throw new ApiError(404, "not_found", ERR.RECURRING_RULE_NOT_FOUND, "No such recurring rule in this book.");
     }
-    const res = await runRecurringRules(new Date(), { tenantId, systemId, ruleId: id });
+    const res = await runRecurringRules(new Date(), { tenantId, systemId, ruleId: id, canIssue: (dt) => actorCan(actor, docSideAction("account.doc.issue", dt)), issuerUserId: (await issuerOf(actor)).userId }); // S-H1 · audit 1214 รอบ 2 (A) · RV2 (MF2) ▸ วงเงินของคนจริงเบื้องหลัง ◂
     return {
       processed: res.processed,
       created: res.created,
@@ -1282,6 +1515,104 @@ const recurringRun = defineOp({
   },
 });
 
+// ═══════════════ ACC T1.2 — ปล่อยภาษีขายที่ค้างพัก ═══════════════
+
+const releaseVatInput = z
+  .object({
+    date: z
+      .enum(["TODAY", "INVOICE_DATE"])
+      .describe("Date of the tax invoice issued late to release parked output VAT. Required, there is no default: INVOICE_DATE puts the VAT in the invoice's month (a filed PP30 may need an additional return); TODAY puts it in this month."),
+    goods: z.boolean().optional().describe("Release parked VAT of goods lines. Default true."),
+    services: z.boolean().optional().describe("Release parked VAT of service lines (normally released per payment). Default false."),
+    acknowledge: z
+      .array(z.enum(LEGAL_WARNING_CODES))
+      .max(20)
+      .optional()
+      .describe("Legal warning codes the user has read and accepted (TAX_INVOICE_LATE_DATE_CHOICE)."),
+  })
+  .strict();
+
+const documentsReleaseVat = defineOp({
+  id: "documents.release-vat",
+  method: "POST",
+  path: "/documents/{id}/release-vat",
+  kind: "write",
+  action: "account.doc.issue",
+  summary: "Issue a tax invoice for the output VAT still parked on an invoice (goods by default) so it reaches the VAT return. Existing documents are not changed.",
+  label: "ปล่อยภาษีขายที่ค้างพัก",
+  tool: { name: "account_release_parked_vat", skill: "account_vat", hint: "Issues a tax invoice for VAT still parked on an invoice; the date choice is the shop's, so propose it for the owner to confirm." },
+  input: releaseVatInput,
+  test: "T1.2-TP9",
+  async handler({ actor, params, input }) {
+    const { tenantId, systemId } = actor;
+    const id = params.id ?? "";
+    const current = await getDocRef(tenantId, systemId, id);
+    if (!current || current.docType !== "INVOICE") throw notFound();
+    const ack = { codes: input.acknowledge ?? [], actorId: actorAuditId(actor), actorType: actorAuditType(actor), via: actor.kind === "apikey" ? "rest" : "ai-proposal" };
+    const res = await releaseParkedVat({ tenantId, systemId }, [id], { date: input.date, kinds: { goods: input.goods ?? true, service: input.services ?? false }, ack });
+    if (!res.ok && res.legal) throw legalAckApiError(res.legal.warnings);
+    if (!res.ok) failWith(res.reason);
+    if (res.skipped.length > 0) failWith(res.skipped[0]!.reason);
+    const r = res.released[0]!;
+    return { documentId: r.documentId, taxInvoiceId: r.taxInvoiceId, taxInvoiceNo: r.taxInvoiceNo, vatSatang: r.vat, goodsVatSatang: r.goods, serviceVatSatang: r.service, date: ymd(r.date) };
+  },
+});
+
+// ═══════════════ ACC T2.2 — ยกเลิกและออกใบกำกับภาษีแทน ═══════════════
+
+const replaceTaxInvoiceInput = z
+  .object({
+    reason: z.string().trim().min(1).max(300).describe("Why the tax invoice was wrong. Printed on the replacement and noted in the sales-tax report."),
+    buyer: z
+      .object({
+        name: z.string().max(300).optional(),
+        taxId: z.string().max(20).optional(),
+        branchCode: z.string().max(10).optional(),
+        branchName: z.string().max(120).optional(),
+        address: z.string().max(500).optional(),
+      })
+      .strict()
+      .optional()
+      .describe("Corrected buyer details. Fields not sent keep the original value."),
+    lines: z
+      .array(z.object({ description: z.string().max(500).optional(), unitName: z.string().max(40).optional() }).strict())
+      .max(200)
+      .optional()
+      .describe("Corrected description/unit per original line, in order. Amounts cannot change here: a price change is a credit or debit note."),
+    acknowledge: z
+      .array(z.enum(LEGAL_WARNING_CODES))
+      .max(20)
+      .optional()
+      .describe("Legal warning codes the user has read and accepted (TAX_INVOICE_REPLACE; FILED_PERIOD_VAT_CHANGE when the month is marked filed)."),
+  })
+  .strict();
+
+const documentsReplaceTaxInvoice = defineOp({
+  id: "documents.replace-tax-invoice",
+  method: "POST",
+  path: "/documents/{id}/replace-tax-invoice",
+  kind: "write",
+  action: "account.doc.issue",
+  summary: "Cancel a wrong tax invoice and issue its replacement in one step: new number, the original date, a note citing the original number and the reason; the original stays on file as cancelled.",
+  label: "ยกเลิกและออกใบกำกับภาษีแทน",
+  tool: { name: "account_replace_tax_invoice", skill: "account_documents", hint: "Cancels a wrong tax invoice and issues the replacement (same date, new number); propose it for the owner to confirm with the reason and the corrected buyer details." },
+  input: replaceTaxInvoiceInput,
+  test: "T2.2-X7",
+  async handler({ actor, params, input, idempotencyKey, requestId }) {
+    const { tenantId, systemId } = actor;
+    if (!actorCan(actor, "account.doc.void")) throw new ApiError(403, "scope_missing", actor.denyMessageTh ?? "ไม่มีสิทธิ์ทำรายการนี้", "Replacing a tax invoice cancels the original: the caller also needs account.doc.void.", "ต้องการสิทธิ์ account.doc.void"); // audit 1214 S2-A (R2 กลาง 4) ▸ เท่าหน้าจอ (ออก + ยกเลิก) ◂
+    const id = params.id ?? "";
+    const current = await getDocRef(tenantId, systemId, id);
+    if (!current || current.docType !== "TAX_INVOICE") throw notFound();
+    const ack = { codes: input.acknowledge ?? [], actorId: actorAuditId(actor), actorType: actorAuditType(actor), via: actor.kind === "apikey" ? "rest" : "ai-proposal" };
+    const key = createHash("sha256").update(`api:${actorRefId(actor)}:${idempotencyKey ?? requestId}`).digest("hex").slice(0, 40);
+    const res = await replaceTaxInvoice({ tenantId, systemId }, id, { reason: input.reason, buyer: input.buyer ?? null, lines: input.lines ?? null, key, ack, createdById: actorHumanId(actor) });
+    if (!res.ok && res.legal) throw legalAckApiError(res.legal.warnings);
+    if (!res.ok) failWith(res.reason);
+    return { taxInvoiceId: res.newId, taxInvoiceNo: res.newDocNo, replacedTaxInvoiceId: res.oldId, replacedTaxInvoiceNo: res.oldDocNo, date: ymd(res.date) };
+  },
+});
+
 export const DOCUMENTS_WRITE_OPS: ApiOp[] = [
   documentsCreate,
   documentsUpdate,
@@ -1292,10 +1623,14 @@ export const DOCUMENTS_WRITE_OPS: ApiOp[] = [
   documentsApprove,
   documentsReject,
   documentsVoid,
+  documentsReleaseVat,
+  documentsReplaceTaxInvoice,
   documentsReceive,
+  documentsInputVatNotClaimable,
   documentsDeposits,
   documentsSetDeposits,
   documentsPublicLink,
+  documentsPublicLinkRevoke,
   documentsSetTags,
   documentsAddAttachment,
   documentsDeleteAttachment,

@@ -36,6 +36,7 @@ const CHART: [string, AccountLedgerType, string, string][] = [
   ["1150", "ASSET", "ภาษีซื้อ", "Input VAT"],
   ["1155", "ASSET", "ภาษีซื้อยังไม่ถึงกำหนด (รอใบกำกับ)", "Input VAT (Undue)"],
   ["1160", "ASSET", "ภาษีถูกหัก ณ ที่จ่าย", "Withholding Tax Asset"],
+  ["1109", "ASSET", "ค่าเผื่อหนี้สงสัยจะสูญ", "Allowance for Doubtful Accounts"], // ACC T5.7 — บัญชีปรับลดลูกหนี้ (ยอดเครดิต)
   // 1200 สินค้าคงเหลือ
   ["1200", "ASSET", "สินค้าคงเหลือ", "Inventory"],
   // 1600-1699 สินทรัพย์ถาวร (INVESTING)
@@ -49,6 +50,10 @@ const CHART: [string, AccountLedgerType, string, string][] = [
   ["2100", "LIABILITY", "เจ้าหนี้การค้า", "Accounts Payable"],
   ["2110", "LIABILITY", "เงินมัดจำรับ/เงินรับล่วงหน้า", "Deposits Received / Unearned"],
   ["2130", "LIABILITY", "ภาษีหัก ณ ที่จ่ายค้างนำส่ง", "Withholding Tax Payable"],
+  // audit 1214 M1 ▸ 2120/2150 เป็นของระบบเงินเดือน (HR บน production: เงินเดือนค้างจ่าย/ประกันสังคมค้างนำส่ง · gl.ts PAYROLL_ACCOUNTS)
+  //   ⇒ เก็บแทนย้าย 2120→2160 · สินค้ารับแล้วรอใบแจ้งหนี้ย้าย 2150→2170 · 2140–2149 = เงินประกันผู้เช่าหอพัก ◂
+  ["2160", "LIABILITY", "เงินรับแทนบุคคลอื่น (เก็บแทน)", "Amounts Collected on Behalf of Others"], // ACC T1.8 — เก็บแทนนอกฐาน VAT (VAT §3)
+  ["2170", "LIABILITY", "สินค้ารับแล้วรอใบแจ้งหนี้", "Goods Received Not Invoiced"], // ACC T6.11 — ใบรับสินค้า (GR) Dr 1200 / Cr 2170 · ใบซื้อจาก GR Dr 2170
   ["2200", "LIABILITY", "ภาษีขาย", "Output VAT"],
   ["2205", "LIABILITY", "ภาษีขายรอออกใบกำกับ", "Output VAT (Pending Invoice)"], // QC5-A2
   ["2210", "LIABILITY", "ภาษีขายยังไม่ถึงกำหนด (บริการรอรับเงิน)", "Output VAT (Undue)"],
@@ -57,17 +62,23 @@ const CHART: [string, AccountLedgerType, string, string][] = [
   ["3000", "EQUITY", "ทุนเจ้าของ/ทุนจดทะเบียน", "Owner's Capital"],
   ["3800", "EQUITY", "กำไรสะสม", "Retained Earnings"],
   ["3999", "EQUITY", "ยอดยกมา/บัญชีคู่เปิดบัญชี", "Opening Balance Equity"], // Gate C ledger-M6 (บัญชีคู่ postOpening)
+  ["3100", "EQUITY", "ถอนใช้ส่วนตัว (เงินถอน)", "Owner's Drawings"], // ACC T4.8 — เจ้าของนำสินค้าไปใช้ส่วนตัว (ม.77/1(8)(ง))
   // 4000-4999 รายได้
   ["4000", "INCOME", "รายได้จากการขายสินค้า", "Sales Revenue - Goods"],
   ["4030", "INCOME", "รายได้ค่าบริการ", "Service Revenue"],
   ["4800", "INCOME", "ส่วนลดจ่าย (contra)", "Discounts Given"],
   ["4900", "INCOME", "รายได้อื่น / กำไรจากการจำหน่ายสินทรัพย์", "Other Income / Disposal Gain"],
   ["4910", "INCOME", "ดอกเบี้ยรับ", "Interest Income"], // V2 (WO 5.3): ดอกเบี้ยเงินฝากจากแถว statement
+  ["4040", "INCOME", "รายได้ทิป", "Tip Revenue"], // ACC T4.7 — ทิปที่ร้านเลือกลงเป็นรายได้ (คิด VAT)
+  ["4920", "INCOME", "เงินเกินจากการนับเงินสด", "Cash Over"], // ACC T4.7 — ผลต่างปิดกะ (domain-shark-accounting-cases §1.9)
+  ["4950", "INCOME", "กำไรจากอัตราแลกเปลี่ยน", "Foreign Exchange Gain"], // ACC T6.5 — NPAEs 21.11
+  ["4930", "INCOME", "หนี้สูญได้รับคืน", "Bad Debts Recovered"], // ACC T5c (เลน 2): เงินที่ได้รับจากหนี้ที่ตัดเป็นหนี้สูญไปแล้ว = รายได้ (merge T4+T5: 4920 = เงินเกินของเลน 1 ⇒ ย้ายมา 4930)
   // 5000-5999 ต้นทุน
   ["5000", "COGS", "ซื้อสินค้า/ต้นทุนขาย", "Purchases / COGS"],
   // V2 (WO 4.3 · SPEC §8.4) — เอกสารปรับปรุงสต็อก/ต้นทุน
   ["5300", "COGS", "สินค้าที่เบิกใช้ในกิจการ", "Goods Issued for Internal Use"],
   ["5310", "COGS", "กำไร/ขาดทุนจากการปรับมูลค่าสินค้า", "Inventory Cost Adjustment Gain/Loss"],
+  ["5330", "COGS", "สินค้าเสียหาย/ทำลาย/ขาด", "Inventory Waste and Shrinkage"], // ACC T4.8 — ของเสีย · สินค้าขาด
   ["5800", "COGS", "ส่วนลดรับ (contra)", "Discounts Received"],
   // 6000-6999 ค่าใช้จ่าย
   ["6000", "EXPENSE", "เงินเดือนและค่าแรง", "Salaries & Wages"],
@@ -80,6 +91,23 @@ const CHART: [string, AccountLedgerType, string, string][] = [
   ["6510", "EXPENSE", "ค่าธรรมเนียมธนาคาร", "Bank Charges"],
   ["6800", "EXPENSE", "ค่าเสื่อมราคา", "Depreciation"],
   ["6900", "EXPENSE", "ค่าใช้จ่ายอื่น", "Other Expenses"],
+  ["6050", "EXPENSE", "สวัสดิการพนักงาน (อาหาร)", "Staff Welfare - Meals"], // ACC T4.8 — อาหารพนักงาน (ฉ.40 ข้อ 2(8))
+  ["6310", "EXPENSE", "ของแถม/สินค้าตัวอย่าง (ส่งเสริมการขาย)", "Promotional Goods and Samples"], // ACC T4.8 — ของแถม · ตัวอย่าง (ฉ.40 ข้อ 2(1)(7))
+  ["6920", "EXPENSE", "เงินขาดจากการนับเงินสด", "Cash Short"], // ACC T4.7 — ผลต่างปิดกะ
+  // ACC T1.4 — หมวดที่ภาษีซื้อต้องห้าม (ธงต่อบัญชี) + ภาษีซื้อไม่ขอคืน 2 ชนิด (TAX §ก4 (6 ทวิ))
+  ["6930", "EXPENSE", "ค่ารับรอง", "Entertainment"],
+  ["6940", "EXPENSE", "ค่าใช้จ่ายรถยนต์นั่ง (ไม่เกิน 10 ที่นั่ง)", "Passenger Car Expenses"],
+  ["6950", "EXPENSE", "ภาษีซื้อไม่ขอคืน (ถือเป็นรายจ่ายได้)", "Non-claimable Input VAT (deductible)"],
+  ["6960", "EXPENSE", "ภาษีซื้อไม่ขอคืน (รายจ่ายต้องห้าม)", "Non-claimable Input VAT (non-deductible)"],
+  // ACC T3.6 ▸ ภาษีเงินได้หัก ณ ที่จ่ายที่ร้านออกแทนผู้รับ (ออกภาษีให้) — แยกบัญชีไว้ เพราะเป็นรายจ่ายต้องห้ามหรือไม่ยังไม่ยืนยัน (skill common-withholding-tax §13 [U]) ◂
+  ["6970", "EXPENSE", "ภาษีหัก ณ ที่จ่ายที่ออกแทนผู้รับ", "Withholding Tax Borne for Payee"],
+  // ACC T5.5/T5.7 (เลน 2) ▸ หนี้สูญ/ค่าเผื่อ (NPAEs 7.5 18.10) · หมวดที่ ม.65 ตรี ระบุ (ธง "อาจต้องบวกกลับ" ค่าเริ่ม — th-tax-2569 TAX_ADD_BACK_DEFAULT_BY_CODE) ◂
+  ["6710", "EXPENSE", "หนี้สงสัยจะสูญ", "Doubtful Accounts Expense"],
+  ["6720", "EXPENSE", "หนี้สูญ", "Bad Debt Expense"],
+  ["6980", "EXPENSE", "เงินบริจาค", "Donations"],
+  ["6985", "EXPENSE", "ค่าปรับ เงินเพิ่ม และเบี้ยปรับ", "Fines, Surcharges and Penalties"],
+  ["6990", "EXPENSE", "ภาษีเงินได้นิติบุคคล", "Corporate Income Tax"],
+  ["6915", "EXPENSE", "ขาดทุนจากอัตราแลกเปลี่ยน", "Foreign Exchange Loss"], // ACC T6.5 — NPAEs 21.11
   // 9999 พักรายการ
   ["9999", "ASSET", "พักรายการ (Suspense)", "Suspense"],
 ];
@@ -93,9 +121,13 @@ const MAPPINGS: [string, string][] = [
   ["VAT_OUTPUT_PENDING_INVOICE", "2205"], // QC5-A2
   ["VAT_INPUT", "1150"],
   ["VAT_INPUT_UNDUE", "1155"],
+  ["VAT_INPUT_NONCLAIM", "6950"], // ACC T1.4 — ภาษีซื้อต้องห้าม ม.82/5(4)(6) (รายจ่ายได้)
+  ["VAT_INPUT_NONCLAIM_DISALLOWED", "6960"], // ACC T1.4 — ภาษีซื้อต้องห้าม ม.82/5(1)(2)(3)(5) (รายจ่ายไม่ได้)
   ["WHT_ASSET", "1160"],
   ["WHT_PAYABLE", "2130"],
+  ["WHT_BORNE", "6970"], // ACC T3.6 — ออกภาษีให้ (Dr 6970 / Cr 2130)
   ["DEPOSIT_RECEIVED", "2110"],
+  ["COLLECTED_ON_BEHALF", "2160"], // audit 1214 M1 (เดิม 2120 = ชน HR) · ACC T1.8 (2140 = เงินประกันผู้เช่าของหอพัก · ไฟล์นำเข้าผังทดสอบ) — POS บรรทัด "เก็บแทน" (ไม่ใช่รายได้ ไม่อยู่ในฐาน VAT)
   ["DEPOSIT_PAID", "1130"],
   ["INCOME_DEFAULT", "4030"],
   ["INCOME_GOODS", "4000"], // F-09: รายได้ขายสินค้า (tax point ON_ISSUE)
@@ -119,7 +151,28 @@ const MAPPINGS: [string, string][] = [
   ["CASH", "1000"],
   ["BANK", "1010"],
   ["SUSPENSE", "9999"],
+  // ACC T4.7 · T4.8 (เลน 1)
+  ["TIP_REVENUE", "4040"],
+  ["CASH_OVER", "4920"],
+  ["CASH_SHORT", "6920"],
+  ["OWNER_DRAWINGS", "3100"],
+  ["STAFF_WELFARE", "6050"],
+  ["PROMO_GOODS", "6310"],
+  ["GOODS_WASTE", "5330"],
+  ["DOUBTFUL_ALLOWANCE", "1109"], // ACC T5.7
+  ["DOUBTFUL_EXPENSE", "6710"], // ACC T5.7
+  ["BAD_DEBT_EXPENSE", "6720"], // ACC T5.7
+  ["BAD_DEBT_RECOVERED", "4930"], // ACC T5c (เลน 2) · merge: 4920 = CASH_OVER
+  ["FX_GAIN", "4950"], // ACC T6.5 (เลน 2)
+  ["FX_LOSS", "6915"], // ACC T6.5 (เลน 2)
+  ["GOODS_RECEIVED_NOT_INVOICED", "2170"], // ACC T6.11 (เลน 2) · audit 1214 M1 (เดิม 2150 = ชน HR)
 ];
+
+/** ACC T1.4 — ธง `vatTreatment` ของบัญชีระบบที่เป็นหมวดภาษีซื้อต้องห้าม (common-vat-invoice.md §17 · checklist C2) */
+const CHART_VAT_TREATMENT: Record<string, string> = {
+  "6930": "NON_CLAIMABLE_ENTERTAINMENT",
+  "6940": "NON_CLAIMABLE_PASSENGER_CAR",
+};
 
 /**
  * seedChartOfAccounts — สร้างผังบัญชี system ครบตาม §4.14 + mapping default
@@ -138,6 +191,8 @@ export async function seedChartOfAccounts(ctx: CoaCtx, tx?: Tx): Promise<void> {
       type,
       cashflowActivity: activityFor(code),
       isSystem: true,
+      // ACC T1.4 — ธงภาษีซื้อของหมวดต้องห้าม (ตั้งตอนสร้างเท่านั้น — skipDuplicates ไม่ทับค่าที่ร้านแก้)
+      ...(CHART_VAT_TREATMENT[code] ? { vatTreatment: CHART_VAT_TREATMENT[code] } : {}),
     })),
     skipDuplicates: true,
   });
@@ -145,9 +200,18 @@ export async function seedChartOfAccounts(ctx: CoaCtx, tx?: Tx): Promise<void> {
   // code → id (เฉพาะระบบนี้)
   const ledgers = await db.accountLedger.findMany({
     where: { systemId: ctx.systemId },
-    select: { id: true, code: true },
+    select: { id: true, code: true, name: true, type: true, isSystem: true, archivedAt: true },
   });
-  const idByCode = new Map(ledgers.map((l) => [l.code, l.id]));
+  const byCode = new Map(ledgers.map((l) => [l.code, l]));
+  // audit 1214 M1 ▸ รหัสเดียวกันอาจเป็นบัญชีของระบบอื่น (เงินเดือน HR) หรือบัญชีที่ร้านตั้งเอง — ผูก key ได้เฉพาะบัญชีที่ "เป็นของ key นี้" ◂
+  const existingMaps = await db.accountMapping.findMany({ where: { systemId: ctx.systemId }, select: { key: true, accountId: true } });
+  const { PAYROLL_ACCOUNTS } = await import("./gl");
+  const defaults = ledgerKeyDefaults(PAYROLL_ACCOUNTS);
+  const idByCode = new Map<string, string>();
+  for (const [key, code] of MAPPINGS) {
+    const l = byCode.get(code);
+    if (l && ledgerAdoptableForKey(key, l, existingMaps, defaults)) idByCode.set(`${key}@${code}`, l.id);
+  }
 
   // ⚠️ ต้องเป็น batch เดียว ห้ามวน upsert ทีละตัว — เดิม 28 upsert = 28 round-trip ใน tx เดียว
   // เครื่องไกล DB (เช่น CI อเมริกา → Neon สิงคโปร์ ~250ms/query) ทะลุเพดาน interactive tx 5 วิ
@@ -156,11 +220,41 @@ export async function seedChartOfAccounts(ctx: CoaCtx, tx?: Tx): Promise<void> {
   // "สร้างถ้ายังไม่มี ไม่ทับของเดิม" (คงกติกา QC5: ไม่ทับ mapping ที่ผู้ใช้ปรับเอง)
   await db.accountMapping.createMany({
     data: MAPPINGS.flatMap(([key, code]) => {
-      const accountId = idByCode.get(code);
+      const accountId = idByCode.get(`${key}@${code}`);
       return accountId ? [{ tenantId: ctx.tenantId, systemId: ctx.systemId, key, accountId }] : [];
     }),
     skipDuplicates: true, // unique(systemId, key)
   });
+}
+
+/** audit 1214 M1 — ค่าเริ่มต้น (key → รหัส · ชื่อบัญชี · หมวด) ของทุกระบบที่สร้าง/ผูกบัญชีเอง (ผังบัญชี + เงินเดือน HR) */
+export type LedgerKeyDefault = { key: string; code: string; name: string; type: string };
+export function ledgerKeyDefaults(payroll: readonly { key: string; code: string; type: string; ledgerName: string }[]): LedgerKeyDefault[] {
+  const chartBy = new Map(CHART.map(([code, type, name]) => [code, { type: String(type), name }]));
+  return [
+    ...MAPPINGS.flatMap(([key, code]) => { const c = chartBy.get(code); return c ? [{ key, code, name: c.name, type: c.type }] : []; }),
+    ...payroll.map((p) => ({ key: p.key, code: p.code, name: p.ledgerName, type: p.type })),
+  ];
+}
+/**
+ * audit 1214 M1 — ผูก mapping key กับบัญชีที่ "เจอด้วยรหัส" ได้ไหม (ใช้ทั้ง seedChartOfAccounts และ ensurePayrollLedgersInTx ไม่ว่าใครมาก่อน)
+ * ผูกได้เมื่อ: บัญชีเป็นของระบบ (isSystem) ไม่ถูกเก็บ หมวดตรง · ไม่มี key อื่นที่ "ต่างความหมาย" ผูกบัญชีนี้อยู่
+ * (key ร่วมบัญชีได้เฉพาะที่ค่าเริ่มต้นรหัส+ชื่อบัญชีเดียวกัน เช่น WHT_PAYABLE/PAYROLL_WHT_PAYABLE 2130 · คีย์ DOC:<ชนิด> ไม่นับ)
+ * · ถ้ายังไม่มี key ร่วมความหมายผูกอยู่ ชื่อบัญชีต้องตรงค่าเริ่มต้น (กันบัญชีที่ร้านตั้งเอง/ระบบอื่นสร้างไว้ที่รหัสเดียวกัน)
+ * ผูกไม่ได้ ⇒ key ว่าง → ลงพักรายการ 9999 (needsReview) / เงินเดือนปฏิเสธ MAPPING_MISSING ให้เจ้าของผูกเอง — ไม่ลงผิดบัญชีเงียบ ๆ
+ */
+export function ledgerAdoptableForKey(
+  key: string,
+  ledger: { id: string; name: string; type: string; isSystem: boolean; archivedAt: Date | null },
+  mappings: readonly { key: string; accountId: string }[],
+  defaults: readonly LedgerKeyDefault[],
+): boolean {
+  const me = defaults.find((d) => d.key === key);
+  if (!me || !ledger.isSystem || ledger.archivedAt || String(ledger.type) !== me.type) return false;
+  const sharers = new Set(defaults.filter((d) => d.code === me.code && d.name === me.name && d.type === me.type).map((d) => d.key));
+  const on = mappings.filter((m) => m.accountId === ledger.id && !m.key.startsWith("DOC:"));
+  if (on.some((m) => !sharers.has(m.key))) return false;
+  return on.length > 0 || ledger.name === me.name;
 }
 
 export const CHART_CODES = CHART.map((c) => c[0]);
@@ -177,9 +271,12 @@ export const MAPPING_KEY_LABEL: Record<string, string> = {
   VAT_OUTPUT_PENDING_INVOICE: "ภาษีขายรอออกใบกำกับ",
   VAT_INPUT: "ภาษีซื้อ",
   VAT_INPUT_UNDUE: "ภาษีซื้อยังไม่ถึงกำหนด (รอใบกำกับ)",
+  VAT_INPUT_NONCLAIM: "ภาษีซื้อไม่ขอคืน (ถือเป็นรายจ่ายได้)",
+  VAT_INPUT_NONCLAIM_DISALLOWED: "ภาษีซื้อไม่ขอคืน (รายจ่ายต้องห้าม)",
   WHT_ASSET: "ภาษีถูกหัก ณ ที่จ่าย (สินทรัพย์)",
   WHT_PAYABLE: "ภาษีหัก ณ ที่จ่ายค้างนำส่ง",
   DEPOSIT_RECEIVED: "เงินมัดจำรับ/เงินรับล่วงหน้า",
+  COLLECTED_ON_BEHALF: "เงินรับแทนบุคคลอื่น (เก็บแทน)",
   DEPOSIT_PAID: "เงินมัดจำจ่าย",
   INCOME_DEFAULT: "รายได้ (บัญชีเริ่มต้น)",
   INCOME_GOODS: "รายได้จากการขายสินค้า",
@@ -200,9 +297,23 @@ export const MAPPING_KEY_LABEL: Record<string, string> = {
   CHEQUE_PAYABLE: "เช็คจ่ายรอเรียกเก็บ",
   DEPRECIATION_EXPENSE: "ค่าเสื่อมราคา",
   ASSET_DISPOSAL_GAIN: "กำไร/ขาดทุนจากการจำหน่ายสินทรัพย์",
+  TIP_REVENUE: "รายได้ทิป",
+  CASH_OVER: "เงินเกินจากการนับเงินสด",
+  CASH_SHORT: "เงินขาดจากการนับเงินสด",
+  OWNER_DRAWINGS: "ถอนใช้ส่วนตัว",
+  STAFF_WELFARE: "สวัสดิการพนักงาน (อาหาร)",
+  PROMO_GOODS: "ของแถม/สินค้าตัวอย่าง",
+  GOODS_WASTE: "สินค้าเสียหาย/ทำลาย/ขาด",
   CASH: "เงินสด (บัญชีเริ่มต้น)",
   BANK: "เงินฝากธนาคาร (บัญชีเริ่มต้น)",
   SUSPENSE: "บัญชีพักรายการ (9999)",
+  DOUBTFUL_ALLOWANCE: "ค่าเผื่อหนี้สงสัยจะสูญ",
+  DOUBTFUL_EXPENSE: "หนี้สงสัยจะสูญ (ตั้งค่าเผื่อ)",
+  BAD_DEBT_EXPENSE: "หนี้สูญ",
+  BAD_DEBT_RECOVERED: "หนี้สูญได้รับคืน",
+  FX_GAIN: "กำไรจากอัตราแลกเปลี่ยน",
+  FX_LOSS: "ขาดทุนจากอัตราแลกเปลี่ยน",
+  GOODS_RECEIVED_NOT_INVOICED: "สินค้ารับแล้วรอใบแจ้งหนี้",
   // HR H3.7 ▸ mapping key ของบัญชีเงินเดือน (สร้าง/ผูกเมื่อเจ้าของเลือกสมุดเงินเดือน — gl.ts ensurePayrollLedgersInTx · ไม่อยู่ใน CHART) ◂
   PAYROLL_SALARY_EXPENSE: "เงินเดือนและค่าแรง",
   PAYROLL_SSO_EXPENSE: "เงินสมทบประกันสังคม (ส่วนนายจ้าง)",
@@ -287,10 +398,13 @@ export async function updateLedger(
 ): Promise<{ ok: boolean; reason?: string }> {
   const l = await prisma.accountLedger.findFirst({
     where: { id, systemId: ctx.systemId },
-    select: { id: true, isSystem: true },
+    select: { id: true, isSystem: true, type: true },
   });
   if (!l) return { ok: false, reason: "ไม่พบบัญชี" };
   if (input.type !== undefined && input.type !== "LIABILITY" && (await usedAsPosTipLedger(ctx, id))) return { ok: false, reason: POS_TIP_LEDGER_MSG }; // POS P2.9 ▸ fix1 H5 ◂
+  // audit 1214 S2-A (S4-M4) ▸ หมวดของบัญชีที่มีรายการแล้วเปลี่ยนไม่ได้ (งวดที่ปิด/ยื่นแล้วเปลี่ยนตาม) ◂
+  if (!l.isSystem && input.type !== undefined && input.type !== l.type && (await prisma.accountJournalLine.count({ where: { systemId: ctx.systemId, accountId: id } })) > 0)
+    return { ok: false, reason: "บัญชีนี้มีรายการในสมุดรายวันแล้ว — เปลี่ยนหมวดไม่ได้ (เปิดบัญชีใหม่แล้วลงรายการปรับปรุงโอนยอด)" };
   // บัญชี system: แก้ชื่อได้ แต่ห้ามเปลี่ยน type/กระแสเงินสด (งบพึ่งพา code เดิม)
   await prisma.accountLedger.update({
     where: { id },
@@ -362,16 +476,80 @@ export async function setPinnedLedgerAccounts(
   return { ok: true };
 }
 
+// ─── audit 1214 รอบ 2 (C5) — เตือนเมื่อผูกบัญชีผิดหมวด (เตือน ไม่บล็อก: ยืนยันแล้วบันทึกได้) ───
+const LEDGER_TYPE_TH: Record<AccountLedgerType, string> = {
+  ASSET: "สินทรัพย์",
+  LIABILITY: "หนี้สิน",
+  EQUITY: "ส่วนของเจ้าของ",
+  INCOME: "รายได้",
+  COGS: "ต้นทุนขาย",
+  EXPENSE: "ค่าใช้จ่าย",
+};
+const TYPE_BY_DIGIT: Record<string, AccountLedgerType> = { "1": "ASSET", "2": "LIABILITY", "3": "EQUITY", "4": "INCOME", "5": "COGS", "6": "EXPENSE" };
+/** คีย์ที่ต้องเป็นบัญชีของช่องทางเงิน (เงินสด/ธนาคาร) — คีย์อื่นต้องไม่ใช่ */
+const MONEY_MAPPING_KEYS = new Set(["CASH", "BANK"]);
+/** รหัสบัญชีเริ่มต้นของแต่ละคีย์ (ผังมาตรฐาน) */
+export function mappingDefaultCode(key: string): string | null {
+  return MAPPINGS.find(([k]) => k === key)?.[1] ?? null;
+}
+
+/**
+ * ข้อความเตือนเมื่อบัญชีที่เลือกไม่เข้ากับคีย์ (null = เข้ากัน) — ตรรกะบริสุทธิ์ (หน้าจอ · REST · ข้อสอบ ใช้ตัวเดียว)
+ *   หมวดคาดหวัง = หมวดของบัญชีรหัสเริ่มต้นของคีย์ในผังร้าน (ส่งมา) หรือจากหลักแรกของรหัสเริ่มต้น · ต้นทุนขาย ≈ ค่าใช้จ่าย (ไม่เตือน)
+ *   + ลูกหนี้/เจ้าหนี้/ภาษี ฯลฯ ชี้ไปบัญชีของช่องทางเงิน = เตือน · เงินสด/ธนาคาร ชี้ไปบัญชีที่ไม่ใช่ช่องทางเงิน = เตือน
+ */
+export function mappingTypeWarning(
+  key: string,
+  chosen: { code: string; name: string; type: AccountLedgerType; isMoney: boolean },
+  expectedType: AccountLedgerType | null,
+  label: string = key,
+): string | null {
+  const dflt = mappingDefaultCode(key);
+  if (!dflt || dflt.startsWith("9")) return null; // บัญชีพัก/คีย์ไม่รู้จัก — ไม่มีหมวดคาดหวัง
+  const want = expectedType ?? TYPE_BY_DIGIT[dflt[0] ?? ""] ?? null;
+  const expenseLike = (t: AccountLedgerType) => t === "COGS" || t === "EXPENSE";
+  if (want && chosen.type !== want && !(expenseLike(want) && expenseLike(chosen.type))) {
+    return `“${label}” ปกติใช้บัญชีหมวด${LEDGER_TYPE_TH[want]} แต่บัญชีที่เลือก ${chosen.code} ${chosen.name} เป็นหมวด${LEDGER_TYPE_TH[chosen.type]} — รายการอัตโนมัติจะลงผิดหมวดในงบ`;
+  }
+  // บัญชีหมวด 10xx (เงินสด · ธนาคาร · เงินสำรองจ่าย · เช็ครับระหว่างทาง) = บัญชีเงิน แม้ยังไม่ผูกช่องทาง (เช่น 1000 หัวหมวดเงินสด — กรณี G1)
+  const moneyLike = chosen.isMoney || /^10\d\d(\D|$)/.test(chosen.code);
+  if (dflt.startsWith("10") && !MONEY_MAPPING_KEYS.has(key)) return null; // เช็ครับระหว่างทาง ฯลฯ — คีย์ของหมวดเงินเอง
+  if (MONEY_MAPPING_KEYS.has(key) && !moneyLike) {
+    return `“${label}” ควรชี้ไปบัญชีของช่องทางเงิน (เงินสด/ธนาคาร) แต่ ${chosen.code} ${chosen.name} ไม่ได้ผูกกับช่องทางเงินใด`;
+  }
+  if (!MONEY_MAPPING_KEYS.has(key) && moneyLike) {
+    return `${chosen.code} ${chosen.name} เป็นบัญชีของช่องทางเงิน (เงินสด/ธนาคาร) — ถ้าผูก “${label}” กับบัญชีนี้ ยอดเงินในช่องทางจะปนกับรายการ${label}`;
+  }
+  return null;
+}
+
+/** คำเตือนของการผูก key → accountId ในสมุดนี้ (อ่าน DB 3 คำสั่ง) · null = ไม่มีคำเตือน/ไม่พบบัญชี */
+export async function mappingWarningFor(ctx: CoaCtx, key: string, accountId: string, label?: string): Promise<string | null> {
+  const acct = await prisma.accountLedger.findFirst({ where: { id: accountId, systemId: ctx.systemId }, select: { id: true, code: true, name: true, type: true } });
+  if (!acct) return null;
+  const dflt = mappingDefaultCode(key);
+  const [expected, money] = await Promise.all([
+    dflt ? prisma.accountLedger.findFirst({ where: { systemId: ctx.systemId, code: dflt }, select: { type: true } }) : Promise.resolve(null),
+    prisma.accountFinance.count({ where: { systemId: ctx.systemId, ledgerAccountId: acct.id } }),
+  ]);
+  return mappingTypeWarning(key, { code: acct.code, name: acct.name, type: acct.type, isMoney: money > 0 }, expected?.type ?? null, label ?? key);
+}
+
 export async function setMapping(
   ctx: CoaCtx,
   key: string,
   accountId: string,
-): Promise<{ ok: boolean; reason?: string }> {
+  /** audit 1214 รอบ 2 (C5) ▸ ผู้ใช้เห็นคำเตือนหมวดบัญชีแล้วกดยืนยัน (ไม่ส่ง = ต้องยืนยันก่อนถ้ามีคำเตือน) ◂ */
+  opts: { acknowledgeTypeMismatch?: boolean; label?: string } = {},
+): Promise<{ ok: boolean; reason?: string; needsAck?: boolean; warning?: string }> {
   const acct = await prisma.accountLedger.findFirst({
     where: { id: accountId, systemId: ctx.systemId },
     select: { id: true },
   });
   if (!acct) return { ok: false, reason: "ไม่พบบัญชีปลายทาง" };
+  // audit 1214 รอบ 2 (C5) ▸ หลัก "เตือน ไม่บล็อก": ผิดหมวด = คืนคำเตือนให้ยืนยัน (ด่านฝั่ง server — ฟอร์ม/REST/AI ทางเดียวกัน) · ยืนยันแล้ว = บันทึก ◂
+  const warning = await mappingWarningFor(ctx, key, accountId, opts.label);
+  if (warning && !opts.acknowledgeTypeMismatch) return { ok: false, reason: warning, needsAck: true, warning };
   if (key.startsWith("PAYROLL_")) { const g = await payrollMappingGuardH37(ctx, key, accountId); if (g) return g; } // HR H3.7 ▸ fix r1 F7: คีย์เงินเดือน = เจ้าของร้าน (DB) + หมวดบัญชีตรงคีย์ ◂
   await prisma.accountMapping.upsert({
     where: { systemId_key: { systemId: ctx.systemId, key } },
@@ -608,7 +786,7 @@ export async function createLedgerV2(ctx: CoaCtx, input: SaveLedgerInput): Promi
 export async function updateLedgerV2(ctx: CoaCtx, id: string, input: SaveLedgerInput): Promise<SaveLedgerResult> {
   const led = await prisma.accountLedger.findFirst({
     where: { id, tenantId: ctx.tenantId, systemId: ctx.systemId },
-    select: { id: true, code: true, isSystem: true },
+    select: { id: true, code: true, isSystem: true, type: true },
   });
   if (!led) return { ok: false, fields: { code: "ไม่พบบัญชีนี้" } };
 
@@ -616,6 +794,13 @@ export async function updateLedgerV2(ctx: CoaCtx, id: string, input: SaveLedgerI
   const code = input.code.trim();
   // บัญชีระบบ: แก้ชื่อ/คำอธิบาย/WHT/ภาษีได้ แต่ห้ามย้ายรหัส (งบ/mapping อ้างรหัสเดิม)
   if (led.isSystem && code !== led.code) fields.code = "บัญชีระบบเปลี่ยนรหัสไม่ได้";
+  // audit 1214 S2-A (S4-M4) ▸ บัญชีที่มีรายการในสมุดแล้ว เปลี่ยนรหัส/หมวดไม่ได้ — งบและรายงานอ่านรหัส/หมวดปัจจุบัน
+  //   ⇒ เปลี่ยน = งวดที่ปิด/ยื่นแล้วถูกเขียนใหม่เงียบ ๆ (กติกาเดียวกับ "ปิดใช้งานได้เฉพาะบัญชีที่ยังไม่ถูกใช้") · ทางออก: เปิดบัญชีใหม่แล้วลงปรับปรุงโอนยอด ◂
+  const nextType = led.isSystem ? led.type : (typeFromCode(input.groupPrefix) ?? typeFromCode(code) ?? led.type);
+  if (!led.isSystem && (code !== led.code || nextType !== led.type)) {
+    const posted = await prisma.accountJournalLine.count({ where: { systemId: ctx.systemId, accountId: id } });
+    if (posted > 0) fields.code = `บัญชีนี้มีรายการในสมุดรายวันแล้ว ${posted} บรรทัด — เปลี่ยนรหัส/หมวดไม่ได้ (งวดที่ปิดหรือยื่นแบบแล้วจะเปลี่ยนตาม) · แก้ได้เฉพาะชื่อ/คำอธิบาย · ถ้าต้องการย้ายหมวด ให้เปิดบัญชีใหม่แล้วลงรายการปรับปรุงโอนยอด`;
+  }
   if (Object.keys(fields).length) return { ok: false, fields };
 
   if (code !== led.code) {

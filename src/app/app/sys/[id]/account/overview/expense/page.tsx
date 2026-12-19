@@ -11,6 +11,6 @@ export default async function ExpenseOverviewPage({
 }) {
   const { id } = await params;
   const sp = await searchParams;
-  const { tenantId, systemId } = await requireAccountPage(id, "account.doc.view");
+  const { tenantId, systemId } = await requireAccountPage(id, "account.expense.view");
   return <OverviewPage systemId={systemId} tenantId={tenantId} side="expense" searchParams={sp} />;
 }

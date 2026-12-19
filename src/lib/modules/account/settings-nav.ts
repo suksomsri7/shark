@@ -39,6 +39,16 @@ export const DOC_SETTINGS_SUBS: { key: string; label: string }[] = [
 
 export const DEFAULT_DOC_SUB = "numbering";
 
+/** ACC T6 (เลน 2) ▸ หัวข้อของหน้า "สกุลเงิน แม่แบบ อนุมัติ" */
+export const ADVANCED_SETTINGS_SUBS: { key: string; label: string }[] = [
+  { key: "fx", label: "สกุลเงินต่างประเทศ" },
+  { key: "templates", label: "แม่แบบใบพิมพ์ · ลายเซ็น" },
+  { key: "approval", label: "สายอนุมัติหลายขั้น" },
+  { key: "dimensions", label: "โครงการ / ศูนย์ต้นทุน" },
+  { key: "gr", label: "การรับสินค้า" },
+  { key: "send", label: "ส่งเอกสาร · เตือนชำระ" }, // ACC T6.1 (เลน 2) ◂
+];
+
 /** หัวข้อย่อยของ "นโยบายบัญชี" (WO 8.2 · §9.3 — เรียงตามลำดับใน SPEC เป๊ะ) */
 export const POLICY_SETTINGS_SUBS: { key: string; label: string; soon?: boolean }[] = [
   { key: "fiscal", label: "ปีบัญชี" },
@@ -61,6 +71,7 @@ export const DEFAULT_POLICY_SUB = "fiscal";
 export const PERMISSION_SETTINGS_SUBS: { key: string; label: string }[] = [
   { key: "users", label: "ผู้ใช้งาน" },
   { key: "matrix", label: "สิทธิ์การใช้งาน" },
+  { key: "assistant", label: "วงเงินของเลขา" }, // ACC T7c ◂
 ];
 
 export const DEFAULT_PERMISSION_SUB = "users";
@@ -102,6 +113,8 @@ export function settingsGroups(base: string): SettingsGroup[] {
         { key: "general", label: "ข้อมูลทั่วไป", path: root, sub: "general" },
         { key: "address", label: "ที่อยู่และสาขา", path: root, sub: "address" },
         { key: "brand", label: "โลโก้ ตราประทับ ลายเซ็น", path: root, sub: "brand" },
+        // ACC T0.2 ▸ ตารางค่ากฎหมายมีวันที่มีผล (อัตรา VAT · หัก ณ ที่จ่าย · กำหนดยื่น) — หน้าของตัวเอง ◂
+        { key: "tax", label: "อัตราภาษีและกำหนดยื่น", path: `${root}/tax`, sub: "tax" },
       ],
     },
     {
@@ -128,6 +141,14 @@ export function settingsGroups(base: string): SettingsGroup[] {
         sub: x.key,
         soon: x.soon,
       })),
+    },
+    // ACC T6.5 T6.6 T6.7 T6.11 (เลน 2) ▸ หน้าเดียว 5 หัวข้อ ◂
+    {
+      key: "advanced",
+      label: "สกุลเงิน แม่แบบ อนุมัติ",
+      icon: "doc",
+      path: `${root}/advanced`,
+      items: ADVANCED_SETTINGS_SUBS.map((x) => ({ key: x.key, label: x.label, path: `${root}/advanced`, sub: x.key })),
     },
     {
       key: "permissions",

@@ -15,6 +15,7 @@ model ApiKey {
   expiresAt     DateTime? // null = ไม่หมดอายุ (คีย์รุ่นเดิม)
   createdById   String? // User.id คนกดสร้าง (ไม่ทำ relation — คีย์อยู่ได้แม้คนออกจากร้าน)
   rotatedFromId String? // คีย์ก่อนหน้าที่ถูกหมุนมาเป็นตัวนี้
+  mcpEnabledAt  DateTime? // ACC T6.12 ▸ เปิดให้ผู้ช่วยภายนอกต่อทาง MCP (null = ปิด · ใช้ REST ได้ตามเดิม)
 
   @@index([tenantId])
   @@index([tenantId, systemId])

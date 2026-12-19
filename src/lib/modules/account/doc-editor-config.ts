@@ -27,7 +27,8 @@ export const EDITOR_DOC_TYPES: readonly EditorDocDef[] = [
     label: DOC_LABEL[dt] ?? dt,
     side: "revenue" as const,
   })),
-  ...EXPENSE_LIST_TYPES.map((t) => ({
+  // ACC T6.11 ▸ ใบรับสินค้าสร้างจากใบสั่งซื้อเท่านั้น (ไม่มีฟอร์มกรอกเอง) ⇒ ไม่อยู่ในทะเบียนฟอร์ม ◂
+  ...EXPENSE_LIST_TYPES.filter((t) => t.docType !== "GOODS_RECEIPT").map((t) => ({
     docType: t.docType,
     route: t.route,
     label: EXP_DOC_LABEL[t.docType] ?? t.label,
@@ -114,6 +115,28 @@ export function canCreateDirect(docType: AccountDocType): boolean {
   return !CONVERT_ONLY_TYPES.includes(docType);
 }
 
+/** ACCOUNT-FIX A2 — ชนิดที่ "ออกแล้วยังค้างรับ/จ่าย" (ISSUE_STATUS/issueStatusFor = AWAITING_PAYMENT) และหน้าเอกสาร
+ *  เปิดแผงรับชำระ/บันทึกจ่ายให้ได้ ⇒ ตัวเลือก "อนุมัติและรับชำระ" มีความหมายเฉพาะชนิดเหล่านี้
+ *  (ใบเสร็จรับเงินกรอกการรับเงินในฟอร์มเลย · ใบเสนอราคา/ใบกำกับ/ใบลดหนี้ ไม่มีการรับชำระ ·
+ *   เอกสารกลุ่ม BN/CP ไม่ผ่าน DocEditorV2 — สร้างที่ GroupNewPage) */
+export const PAY_AFTER_ISSUE_TYPES: readonly AccountDocType[] = [
+  "INVOICE",
+  "DEPOSIT_RECEIPT",
+  "PURCHASE",
+  "EXPENSE",
+  "ASSET_PURCHASE",
+  "DEPOSIT_PAYMENT",
+];
+
+export function canPayAfterIssue(docType: AccountDocType): boolean {
+  return PAY_AFTER_ISSUE_TYPES.includes(docType);
+}
+
+/** ACCOUNT-FIX A2 — หน้าพิมพ์ของเอกสาร 1 ใบ (ใช้ได้ทั้งรายรับและรายจ่าย — route เดียว `print/<docId>`) */
+export function editorPrintPath(base: string, docId: string): string {
+  return `${base}/print/${docId}`;
+}
+
 // ─────────────────── WO 1.6 — wizard เอกสารปรับปรุงหนี้ (§5.2 J) ───────────────────
 // CN/DN/CNR/DNR/RPR ("ใบส่งคืนเบิก" GOODS_ISSUE_RETURN) เข้าฟอร์มผ่าน `/new` → ขั้น ① เลือกเอกสารอ้างอิง
 // (หรือ "ไม่อ้างอิง") → ขั้น ② ฟอร์มเดิม (B–I) + ช่องเหตุผล + เพดานยอดคงเหลือ
@@ -133,7 +156,9 @@ export function isAdjustType(docType: AccountDocType): boolean {
 /** ชนิดเอกสารอ้างอิงที่เลือกได้ในขั้น ① ต่อชนิด adjust (§5.2 J ตัวกรอง "ประเภทเอกสาร") */
 export function adjustRefDocTypesFor(docType: AccountDocType): AccountDocType[] {
   if (docType === "CREDIT_NOTE" || docType === "DEBIT_NOTE") return ["INVOICE", "RECEIPT", "TAX_INVOICE"];
-  if (docType === "CREDIT_NOTE_RECEIVED" || docType === "DEBIT_NOTE_RECEIVED") return ["PURCHASE", "EXPENSE"];
+  // audit 1214 FIN (B2 5c) ▸ รับใบลดหนี้อ้างเอกสารซื้อสินทรัพย์ได้ (ลงบัญชีสินทรัพย์ + ปรับทะเบียน — gl.postAssetCreditNote) · ใบเพิ่มหนี้ยังไม่รองรับสินทรัพย์ ◂
+  if (docType === "CREDIT_NOTE_RECEIVED") return ["PURCHASE", "EXPENSE", "ASSET_PURCHASE"];
+  if (docType === "DEBIT_NOTE_RECEIVED") return ["PURCHASE", "EXPENSE"];
   return [];
 }
 

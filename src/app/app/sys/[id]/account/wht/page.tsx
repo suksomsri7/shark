@@ -23,7 +23,12 @@ import { MarkFiledModal } from "@/components/account-v2/MarkFiledModal";
 import { WhtFilterBar } from "@/components/account-v2/WhtFilterBar";
 import { buildHref } from "@/components/account-v2/url";
 import { formatBaht } from "@/lib/ui/money";
-import { formatThaiDate } from "@/lib/ui/date";
+import { formatThaiDate, thaiPeriodKey } from "@/lib/ui/date";
+import { readPageSize } from "@/components/account-v2/url";
+import { whtCreditsOwed } from "@/lib/modules/account/wht-cert";
+import { LegalWarnings } from "@/components/account-v2/LegalWarnings";
+import { PND_FORM_LABEL_TH } from "@/lib/modules/account/wht-forms";
+import { markWhtReceivedAction } from "./actions";
 
 const pct = (bp: number | null) => (bp != null ? `${(bp / 100).toFixed(bp % 100 ? 2 : 0)}%` : "—");
 
@@ -35,8 +40,13 @@ type SP = {
   status?: string;
   q?: string;
   page?: string;
+  size?: string;
+  month?: string;
   markFiled?: string;
   ids?: string;
+  owed?: string;
+  ok?: string;
+  err?: string;
 };
 
 export default async function WhtPage({
@@ -56,10 +66,16 @@ export default async function WhtPage({
   const tab = direction === "OUT" ? "credit" : "deduct";
 
   const now = new Date();
-  const range = sp.range === "all" || sp.range === "custom" ? sp.range : "this_year";
+  const range = sp.range === "all" || sp.range === "custom" || sp.range === "month" ? sp.range : "this_year";
   let from: Date | undefined;
   let to: Date | undefined;
-  if (range === "this_year") {
+  // ACCOUNT-FIX B5 — กรองรายเดือน (เดือนภาษีของ ภ.ง.ด.) · ไม่ระบุเดือน = เดือนปัจจุบันตามเวลาไทย
+  const month = range === "month" ? (/^\d{4}-\d{2}$/.test(sp.month ?? "") ? sp.month! : thaiPeriodKey(now)) : undefined;
+  if (month) {
+    const [my, mm] = month.split("-").map(Number);
+    from = new Date(Date.UTC(my, mm - 1, 1, -7));
+    to = new Date(Date.UTC(my, mm, 1, -7));
+  } else if (range === "this_year") {
     const y = now.getFullYear();
     from = new Date(Date.UTC(y, 0, 1, -7));
     to = new Date(Date.UTC(y + 1, 0, 1, -7));
@@ -70,12 +86,15 @@ export default async function WhtPage({
 
   const status = sp.status === "NORMAL" || sp.status === "CANCELLED" ? sp.status : "ALL";
   const page = Math.max(1, parseInt(sp.page ?? "1", 10) || 1);
-  const pageSize = 20;
+  const pageSize = readPageSize(sp, 20); // ACCOUNT-FIX A4 — ตัวเลือก "แสดง n" มีผลจริง (เดิมตายตัว 20)
 
-  const [chq, listRes, creditYearTotal] = await Promise.all([
+  // ACC T3.5 ▸ ฝั่งถูกหัก: "ค้างรับ 50 ทวิ" = ธงรับจริง (ไม่เดาจากไฟล์แนบ) ◂
+  const owedOnly = direction === "OUT" && sp.owed === "1";
+  const [chq, listRes, creditYearTotal, owed] = await Promise.all([
     chequeSummary(tenantId, systemId),
-    listWhtCertsV2(tenantId, systemId, { direction, from, to, status, q: sp.q, page, pageSize }),
+    listWhtCertsV2(tenantId, systemId, { direction, from, to, status, q: sp.q, page, pageSize, owedOnly }),
     whtCreditYearTotal(tenantId, systemId, now.getFullYear()),
+    direction === "OUT" ? whtCreditsOwed({ tenantId, systemId }) : Promise.resolve(null),
   ]);
   const { rows, total, totalBase, totalWht, tabCounts } = listRes;
 
@@ -90,7 +109,11 @@ export default async function WhtPage({
     status: sp.status,
     q: sp.q,
     page: sp.page,
+    size: sp.size,
+    month,
+    owed: owedOnly ? "1" : undefined,
   };
+  const selfHref = buildHref(pathname, spForHref, {});
 
   const cols: DocColumn<WhtCertRow>[] = [
     {
@@ -132,6 +155,44 @@ export default async function WhtPage({
     { key: "base", header: "จำนวนเงิน", align: "right", render: (r) => formatBaht(r.base, { decimals: true }) },
     { key: "wht", header: "มูลค่าภาษี", help: "wht", align: "right", render: (r) => formatBaht(r.whtAmount, { decimals: true }) },
   ];
+  if (direction === "IN") {
+    cols.splice(5, 0, { key: "form", header: "แบบ", render: (r) => <span className="whitespace-nowrap">{PND_FORM_LABEL_TH[r.form]}</span> });
+  }
+  if (direction === "OUT") {
+    cols.push({
+      key: "received",
+      header: "50 ทวิ จากลูกค้า",
+      render: (r) =>
+        r.cancelled ? (
+          <span className="text-xs text-[color:var(--color-muted)]">—</span>
+        ) : r.certReceivedAt ? (
+          <form action={markWhtReceivedAction} className="flex items-center gap-2" data-testid={`wht-received-${r.certId}`}>
+            <input type="hidden" name="systemId" value={systemId} />
+            <input type="hidden" name="certId" value={r.certId} />
+            <input type="hidden" name="received" value="0" />
+            <input type="hidden" name="note" value="แก้เครื่องหมายจากหน้ารายการ" />
+            <input type="hidden" name="back" value={selfHref} />
+            <span className="whitespace-nowrap rounded-full border px-2 py-0.5 text-xs" style={{ borderColor: "var(--color-ink)" }}>
+              ได้รับแล้ว {formatThaiDate(r.certReceivedAt)}
+            </span>
+            <button className="text-xs text-[color:var(--color-muted)] underline" data-testid={`wht-unreceive-${r.certId}`}>
+              ยกเลิก
+            </button>
+          </form>
+        ) : (
+          <form action={markWhtReceivedAction} className="flex items-center gap-2" data-testid={`wht-owed-${r.certId}`}>
+            <input type="hidden" name="systemId" value={systemId} />
+            <input type="hidden" name="certId" value={r.certId} />
+            <input type="hidden" name="received" value="1" />
+            <input type="hidden" name="back" value={selfHref} />
+            <span className="whitespace-nowrap text-xs text-[color:var(--color-danger)]">ยังไม่ได้รับ</span>
+            <button className="btn btn-ghost btn-sm whitespace-nowrap text-xs" data-testid={`wht-mark-received-${r.certId}`}>
+              ได้รับแล้ว
+            </button>
+          </form>
+        ),
+    });
+  }
   if (direction === "IN") {
     cols.push({
       key: "filed",
@@ -191,16 +252,20 @@ export default async function WhtPage({
         title={heading}
         actions={
           <>
-            <div className="text-right" data-testid="wht-credit-year-tile">
-              <div className="text-xs text-[color:var(--color-muted)]">เครดิตภาษีถูกหักสะสมปีนี้</div>
-              <div className="text-lg font-semibold tabular-nums" data-testid="wht-credit-year-amount">
-                {formatBaht(creditYearTotal, { decimals: true })}
+            {/* ACCOUNT-FIX B5 — ไทล์เครดิตภาษีถูกหัก เป็นเรื่องของฝั่ง "ถูกหัก" เท่านั้น */}
+            {direction === "OUT" && (
+              <div className="text-right" data-testid="wht-credit-year-tile">
+                <div className="text-xs text-[color:var(--color-muted)]">เครดิตภาษีถูกหักสะสมปีนี้</div>
+                <div className="text-lg font-semibold tabular-nums" data-testid="wht-credit-year-amount">
+                  {formatBaht(creditYearTotal, { decimals: true })}
+                </div>
               </div>
-            </div>
+            )}
             <PrintButton testId="wht-print" />
+            {/* ACCOUNT-FIX A5 — ป้ายตรงกับปลายทาง: หน้า ภ.ง.ด. ของงวด (ทำ/ยกเลิกเครื่องหมายนำส่ง · ออก 50 ทวิ ที่ยังไม่ออก · ดาวน์โหลด CSV) */}
             {direction === "IN" && (
-              <Link href={`${base}/tax`} className="btn btn-primary" data-testid="wht-export-pnd">
-                ⬇ ส่งออก ภ.ง.ด.3/53 (CSV)
+              <Link href={`${base}/tax?period=${month ?? thaiPeriodKey(now)}`} className="btn btn-primary" data-testid="wht-export-pnd">
+                ภ.ง.ด. งวด {periodKeyLabel(month ?? thaiPeriodKey(now))} · นำส่ง / CSV
               </Link>
             )}
           </>
@@ -209,22 +274,49 @@ export default async function WhtPage({
 
       <div className="flex flex-wrap items-center gap-4">
         <StatusTabs tabs={statusTabsLeft} counts={tabCounts} active={status} paramKey="status" testId="wht-status-tabs" />
-        <span
-          className="pb-2 text-sm opacity-40"
-          style={{ cursor: "not-allowed" }}
-          title="e-WHT เชื่อมสรรพากรโดยตรง — เร็ว ๆ นี้"
-          data-testid="wht-tab-ewht-soon"
-        >
-          e-WHT (เร็ว ๆ นี้)
-        </span>
+        {/* ACCOUNT-FIX — แท็บ "e-WHT (เร็ว ๆ นี้)" เอาออก: รายการ e-WHT ไม่ออก 50 ทวิ (แสดงยอดแยกที่หน้า ภ.ง.ด.) */}
         <StatusTabs tabs={statusTabsRight} counts={tabCounts} active={status} paramKey="status" testId="wht-status-tabs-2" />
       </div>
+
+      {sp.ok && <p className="text-sm font-medium" data-testid="wht-ok">{sp.ok}</p>}
+      {sp.err && <p className="text-sm text-[color:var(--color-danger)]" data-testid="wht-err">{sp.err}</p>}
+      {direction === "OUT" && owed && (
+        <div className="flex flex-col gap-2" data-testid="wht-owed-box">
+          <div className="flex flex-wrap items-center gap-2 text-sm">
+            <Link
+              href={buildHref(pathname, { ...spForHref, owed: undefined, page: undefined }, {})}
+              className={`rounded-full border px-3 py-1 ${owedOnly ? "" : "border-[color:var(--color-ink)] font-semibold"}`}
+              data-testid="wht-owed-tab-all"
+            >
+              ทุกรายการ
+            </Link>
+            <Link
+              href={buildHref(pathname, { ...spForHref, page: undefined }, { owed: "1", status: undefined })}
+              className={`rounded-full border px-3 py-1 ${owedOnly ? "border-[color:var(--color-ink)] font-semibold" : ""}`}
+              data-testid="wht-owed-tab"
+            >
+              ค้างรับ 50 ทวิ ({owed.rows.length}) · {formatBaht(owed.totalWht, { decimals: true })}
+            </Link>
+          </div>
+          {owedOnly && owed.warnings.length > 0 && <LegalWarnings warnings={owed.warnings} compact testId="wht-owed-warn" />}
+          {owedOnly && owed.byContact.length > 0 && (
+            <ul className="flex flex-wrap gap-2 text-xs" data-testid="wht-owed-by-contact">
+              {owed.byContact.map((b) => (
+                <li key={b.contactId ?? b.contactName} className="rounded-full border px-2 py-0.5">
+                  {b.contactName} · {b.count} ใบ · {formatBaht(b.whtAmount, { decimals: true })}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
 
       <WhtFilterBar
         pathname={pathname}
         tab={tab}
         status={status}
         range={range}
+        month={month}
         q={sp.q}
         searchPlaceholder={`ค้นหาด้วยชื่อ${direction === "IN" ? "ผู้ขาย" : "ผู้ซื้อ"}, เลขที่`}
         resetHref={resetHref}
@@ -243,7 +335,7 @@ export default async function WhtPage({
           direction === "IN"
             ? [
                 {
-                  label: "✓ ทำเครื่องหมายนำส่งแล้ว",
+                  label: "ทำเครื่องหมายนำส่งทั้งงวด…",
                   hrefTemplate: markFiledHrefTemplate,
                   requireEligible: true,
                   eligibleHint: "เลือกได้เฉพาะรายการที่ยังไม่ยกเลิก",
@@ -252,7 +344,18 @@ export default async function WhtPage({
               ]
             : undefined
         }
-        mobileTitle={(r) => r.certNo ?? "—"}
+        // audit 1214 H-02 — การ์ดมือถือต้องเปิดหนังสือรับรองได้เหมือนลิงก์ในตารางจอใหญ่ (เดิมเป็นข้อความเฉย ๆ แตะแล้วไม่เกิดอะไร)
+        mobileTitle={(r) => (
+          <Link
+            href={`${base}/wht/${r.certId}/print`}
+            className="inline-flex min-h-11 items-center gap-1 underline-offset-2"
+            style={{ color: "var(--color-accent)" }}
+            data-testid={`wht-cert-m-${r.certId}`}
+          >
+            {r.certNo ?? "—"} <span aria-hidden>›</span>
+            <span className="sr-only">เปิดหนังสือรับรองการหักภาษี ณ ที่จ่าย</span>
+          </Link>
+        )}
         mobileSubtitle={(r) => r.contactName}
         mobileTrailing={(r) => formatBaht(r.whtAmount, { decimals: true })}
         mobileStatus={(r) =>

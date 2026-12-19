@@ -12,7 +12,9 @@
 import { revalidatePath } from "next/cache";
 import type { AccountPriceMode, AccountVatTiming, AccountWhtIncomeType } from "@prisma/client";
 import { loadAccountSystem } from "./guard";
-import { assertAccountCan, writeAudit } from "./access";
+import { screenAck, withScreenLegal } from "./legal-gate";
+import { accountCan, assertAccountCan, writeAudit } from "./access";
+import { tenantDb } from "@/lib/core/db";
 import { listLedgers, setMapping } from "./coa";
 import {
   getPolicy,
@@ -113,6 +115,11 @@ export async function savePolicyAction(formData: FormData): Promise<PolicyAction
 
   // ① ปีบัญชี
   if (has(formData, "fiscalYearStartMonth")) patch.fiscalYearStartMonth = int(formData, "fiscalYearStartMonth", 1);
+  // ACC T4.6 ▸ วันเริ่มทำบัญชี (ม.10 รอบแรก) — ว่าง = ไม่ระบุ · เก็บเที่ยงวันเวลาไทย (กันวันเหลื่อม) ◂
+  if (has(formData, "booksStartDate")) {
+    const raw = s(formData, "booksStartDate");
+    patch.booksStartDate = /^\d{4}-\d{2}-\d{2}$/.test(raw) ? new Date(`${raw}T12:00:00+07:00`) : null;
+  }
   if (has(formData, "periodCloseDay")) {
     const raw = s(formData, "periodCloseDay");
     patch.periodCloseDay = raw === "" ? null : int(formData, "periodCloseDay", 1);
@@ -121,7 +128,7 @@ export async function savePolicyAction(formData: FormData): Promise<PolicyAction
   // ② VAT
   if (has(formData, "vatRegistered")) {
     patch.vatRegistered = s(formData, "vatRegistered") === "1";
-    patch.vatRateBp = pctToBp(s(formData, "vatRatePct"), before.vatRateBp);
+    // ACC T0.2 ▸ อัตรา VAT แก้ที่ตารางค่ากฎหมาย (ตั้งค่า › ข้อมูลกิจการ › อัตราภาษีและกำหนดยื่น) — ฟอร์มนี้ไม่ส่งแล้ว ◂
     patch.vatTiming = (s(formData, "vatTiming") === "ON_PAYMENT" ? "ON_PAYMENT" : "ON_ISSUE") as AccountVatTiming;
   }
 
@@ -179,8 +186,13 @@ export async function savePolicyAction(formData: FormData): Promise<PolicyAction
     patch.emailReportRecipients = readRecipients(formData);
   }
 
-  const saved = await savePolicy(ctx, patch);
-  if (!saved.ok) return saved;
+  // audit 1214 S2-A (R4 ต่ำ 9) ▸ เลื่อนวันล็อกถอยหลัง/ล้างวันล็อก = เปิดข้อมูลที่ล็อกแล้วให้แก้ได้ ⇒ สิทธิ์เดียวกับเปิดงวดที่ปิด (period.reopen) ◂
+  if (patch.lockBeforeDate !== undefined && before.lockBeforeDate && (!patch.lockBeforeDate || patch.lockBeforeDate.getTime() < before.lockBeforeDate.getTime() - 12 * 3_600_000)) {
+    if (!accountCan((await loadAccountSystem(systemId)).auth, "account.period.reopen")) return { ok: false, reason: "การเลื่อนวันล็อกข้อมูลถอยหลังหรือล้างวันล็อก = เปิดข้อมูลที่ล็อกแล้ว — ต้องมีสิทธิ์ \"เปิดงวดที่ปิดแล้ว\" (ให้ผู้มีสิทธิ์เป็นผู้แก้)" };
+  }
+  // ACC T4.6 ▸ เปลี่ยนรอบบัญชีของสมุดที่มีรายการ = ต้องติ๊กยืนยัน (ack) — ไม่ติ๊ก = กลับมาพร้อมคำเตือน ◂
+  const saved = await withScreenLegal(screenAck(formData.getAll("ack"), userId), () => savePolicy(ctx, patch));
+  if (!saved.ok) return { ok: false, reason: saved.reason };
 
   // บัญชีเริ่มต้น = mapping key ที่ตัวโพสต์บัญชีใช้จริง — เขียนคู่กับคอลัมน์เสมอ
   // (คอลัมน์ไว้โชว์/ตรวจ · mapping คือของจริงที่ `gl.resolveLine` อ่าน)
@@ -190,8 +202,11 @@ export async function savePolicyAction(formData: FormData): Promise<PolicyAction
   //    ถ้าเขียนแค่ INCOME_DEFAULT ตัวตั้งค่านี้จะไม่มีผลกับ JV จริงเลยสักใบ (เป็นช่องหลอกตา)
   //    ใครอยากแยกขายสินค้า/ขายบริการ ยังทำได้ผ่าน "บัญชีต่อชนิดเอกสาร" (§9.2) หรือบัญชีของสินค้าแต่ละตัว
   if (wantsAccounts) {
+    // audit 1214 S2-A (ความเท่ากัน mappings.set) ▸ บัญชีเริ่มต้นเขียน mapping จริง ⇒ ต้องมี mapping.manage เหมือนหน้าผูกบัญชี/REST ◂
     const sales = patch.defaultSalesAccountCode ?? null;
-    const mapped = await syncDefaultAccountMappings(ctx, {
+    // audit 1214 S2-A (ความเท่ากัน mappings.set) ▸ เปลี่ยนบัญชีที่ผูกจริง = ต้องมี mapping.manage (เท่าหน้าผูกบัญชี/REST) · ค่าเดิมไม่ต้อง ◂
+    const canMap = accountCan((await loadAccountSystem(systemId)).auth, "account.mapping.manage");
+    const mapped = await syncDefaultAccountMappings(ctx, canMap, {
       INCOME_DEFAULT: sales,
       INCOME_GOODS: sales,
       INCOME_SERVICE: sales,
@@ -222,6 +237,7 @@ export async function savePolicyAction(formData: FormData): Promise<PolicyAction
  */
 async function syncDefaultAccountMappings(
   ctx: { tenantId: string; systemId: string },
+  canMap: boolean,
   wanted: Record<string, string | null>,
 ): Promise<PolicyActionResult> {
   const codes = Object.values(wanted).filter((x): x is string => !!x);
@@ -232,7 +248,11 @@ async function syncDefaultAccountMappings(
     if (!code) continue;
     const id = byCode.get(code);
     if (!id) return { ok: false, reason: `ไม่พบบัญชีรหัส ${code} ในผังบัญชีของร้านนี้` };
-    const r = await setMapping(ctx, key, id);
+    const cur = await tenantDb(ctx).accountMapping.findFirst({ where: { systemId: ctx.systemId, key }, select: { accountId: true } });
+    if (cur?.accountId === id) continue;
+    if (!canMap) return { ok: false, reason: "การเปลี่ยนบัญชีเริ่มต้นเป็นการผูกบัญชีอัตโนมัติ — ต้องมีสิทธิ์ \"ผูกบัญชีอัตโนมัติ\" (ให้ผู้มีสิทธิ์เป็นผู้แก้ช่องนี้)" };
+    // audit 1214 รอบ 2 (C5) ▸ ช่องบัญชีเริ่มต้นของหน้านโยบายเลือกจากรายการบัญชีรายได้/ค่าใช้จ่ายอยู่แล้ว — ไม่ถามยืนยันหมวดซ้ำ ◂
+    const r = await setMapping(ctx, key, id, { acknowledgeTypeMismatch: true });
     if (!r.ok) return { ok: false, reason: r.reason ?? `ตั้งบัญชีเริ่มต้น ${key} ไม่สำเร็จ` };
   }
   return { ok: true };

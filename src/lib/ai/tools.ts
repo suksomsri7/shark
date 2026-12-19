@@ -9,6 +9,7 @@
 //   แล้วเปิด tenantDb({ tenantId, systemId }) ให้ guard inject ตัวกรองให้ (ดู pattern marketing/service.ts)
 // - action tool ต้องมี conversationId (proposal ผูกบทสนทนา) — ไม่มี → คืน error JSON
 
+import { isPiiKey } from "./pii-keys"; // audit 1214 S2-A (R3 กลาง 14) ◂
 import { prisma, tenantDb } from "@/lib/core/db";
 import type { SystemType } from "@prisma/client";
 import { lowStock as invLowStock } from "@/lib/modules/inventory/service";
@@ -55,6 +56,7 @@ import { contactWhere, crmApi } from "@/lib/modules/crm";
 import { visibleCustomerIds } from "@/lib/modules/member/service";
 import { toMemberActor } from "@/lib/modules/member/access";
 import { listPending as approvalListPending } from "@/lib/modules/approval/service";
+import { accountCanMember } from "@/lib/modules/account"; // audit 1214 RV2 (A2 พบเพิ่ม) ▸ financial_summary ดูรายจ่ายตามสิทธิ์ฝั่งจ่าย ◂
 import { entityLabel as approvalEntityLabel } from "@/lib/modules/approval/labels"; // HR LEAVE-3 ▸ W10: ป้ายชนิดคำขอแบบหน้าอนุมัติ ◂
 import { actorBranches, membershipCan } from "./tool-access";
 import { levelVerdict, moduleOff, skippedSectionNote, type AccessMap } from "./secretary/access-rules";
@@ -81,6 +83,8 @@ export type ToolCtx = {
    *   ส่งมาจากชั้นที่ตรวจแถวแล้วเท่านั้น (`sendMessage`) — ไม่ query ซ้ำต่อเครื่องมือ ◂
    */
   sight?: ConvSight;
+  /** ACC T6.12 ▸ คำขอจากผู้ช่วยภายนอกทาง MCP (คีย์ API) — ติดไปกับข้อเสนอบัญชีเพื่อร่องรอย "ผ่านผู้ช่วยภายนอก <ชื่อคีย์>" ◂ */
+  external?: { keyId: string; keyName: string; channel: "mcp" };
 };
 
 export type AiTool = {
@@ -2043,7 +2047,7 @@ const ticketEventSales: AiTool = {
 
 // ── W5-R3) financial_summary — สรุปการเงินเดือนนี้ (ประมาณการ ไม่ใช่งบบัญชีทางการ) ──
 // conservative: รายได้ = ยอดขาย POS ที่ชำระแล้ว · รายจ่าย = เอกสารค่าใช้จ่าย/บันทึกซื้อที่บันทึกไว้
-// (รวมร่าง ตัด VOIDED/CANCELLED) — เป็นตัวเลข "คร่าว ๆ" ให้เจ้าของเห็นภาพ ไม่ใช่ P&L จาก GL
+// (ไม่รวมร่าง ตัด VOIDED/CANCELLED · ยอดขายเฉพาะสาขาที่ผู้ถามเข้าถึง — audit 1214 S2-A) — เป็นตัวเลข "คร่าว ๆ" ให้เจ้าของเห็นภาพ ไม่ใช่ P&L จาก GL
 const financialSummary: AiTool = {
   def: {
     name: "financial_summary",
@@ -2055,23 +2059,41 @@ const financialSummary: AiTool = {
     const start = monthStartBkk();
     // S1.3b ▸ (รีวิว C4) รายได้มาจากบิล POS — pos OFF ⇒ ไม่อ่านยอดขาย · ไม่คืนรายได้/กำไร (กำไรเผยรายได้) · บอกว่าข้าม ◂
     const posOff = moduleOff(ctx.access, "pos");
+    // audit 1214 S2-A (R3 กลาง 15) ▸ ยอดขายเฉพาะสาขาที่ผู้ถามเข้าถึง (เจ้าของ/สิทธิ์ทุกสาขา = ทั้งร้าน · คีย์ API = ไม่มีสาขา) ◂
+    const viewer = aiActorMembership(ctx.actor);
+    const allUnits = viewer?.role === "OWNER" || (Array.isArray(viewer?.unitAccess) && viewer.unitAccess.includes("*"));
+    const units = allUnits ? null : Array.isArray(viewer?.unitAccess) ? viewer.unitAccess.filter((u): u is string => typeof u === "string") : [];
+    // audit 1214 RV2 (A2 พบเพิ่ม) ▸ รายจ่าย = เอกสารฝั่งจ่ายของทั้งร้าน (ไม่มีสาขาของ POS ผูกกับเอกสารซื้อ/ค่าใช้จ่าย) ⇒
+    //   ตอบเฉพาะผู้ที่ดูฝั่งรายจ่ายได้ (account.expense.view) และเข้าถึงทุกสาขา · ไม่งั้นข้ามรายจ่าย (และกำไรที่เผยรายจ่าย) พร้อมบอกเหตุ ◂
+    const expOk = !!viewer && units === null && accountCanMember(viewer, "account.expense.view");
     const [revAgg, expAgg] = await Promise.all([
       posOff
         ? Promise.resolve(null)
         : prisma.posSale.aggregate({
-            where: { tenantId: ctx.tenantId, status: "PAID", docType: "SALE", createdAt: { gte: start } },
+            where: { tenantId: ctx.tenantId, status: "PAID", docType: "SALE", createdAt: { gte: start }, ...(units ? { unitId: { in: units } } : {}) },
             _sum: { grandTotalSatang: true },
           }),
-      prisma.accountDocument.aggregate({
-        where: {
-          tenantId: ctx.tenantId,
-          docType: { in: ["EXPENSE", "PURCHASE"] },
-          status: { notIn: ["VOIDED", "CANCELLED"] },
-          issueDate: { gte: start },
-        },
-        _sum: { grandTotal: true },
-      }),
+      expOk
+        ? prisma.accountDocument.aggregate({
+            where: {
+              tenantId: ctx.tenantId,
+              docType: { in: ["EXPENSE", "PURCHASE"] },
+              status: { notIn: ["VOIDED", "CANCELLED", "DRAFT"] }, // audit 1214 S2-A (R3 กลาง 15) ▸ ร่างยังไม่ใช่รายจ่าย ◂
+              issueDate: { gte: start },
+            },
+            _sum: { grandTotal: true },
+          })
+        : Promise.resolve(null),
     ]);
+    if (!expAgg) {
+      const revenueOnly = revAgg ? Math.round(revAgg._sum.grandTotalSatang ?? 0) / 100 : null;
+      return JSON.stringify({
+        เดือน: dayKeyBangkok(start).slice(0, 7),
+        ...(revenueOnly === null ? {} : { รายได้บาท: revenueOnly }),
+        ข้าม: [...(revAgg ? [] : [skippedSectionNote("pos")]), "รายจ่าย (ต้องมีสิทธิ์ดูเอกสารฝั่งรายจ่ายและเข้าถึงทุกสาขา — รายจ่ายเป็นยอดของทั้งร้าน)"],
+        หมายเหตุ: "ไม่ได้ดูรายจ่าย จึงสรุปกำไรไม่ได้ · ตัวเลขเป็นประมาณการ ไม่ใช่งบการเงินทางบัญชี",
+      });
+    }
     const expense = Math.round(expAgg._sum.grandTotal ?? 0) / 100;
     if (!revAgg) {
       return JSON.stringify({
@@ -2362,6 +2384,8 @@ const ticketMarkPaid: AiTool = {
         eventName: { type: "string", description: "ชื่องานอีเวนต์ (จับคู่บางส่วนได้)" },
         buyerName: { type: "string", description: "ชื่อผู้ซื้อ (จับคู่บางส่วนได้)" },
         buyerPhone: { type: "string", description: "เบอร์โทรผู้ซื้อ" },
+        // audit 1214 B2 (R3 กลาง 11) ▸ ช่องทางที่รับเงินจริง — ไม่ระบุ = เงินสด (เดิมลงเงินสดเสมอ) ◂
+        payType: { type: "string", enum: ["CASH", "TRANSFER", "PROMPTPAY", "CARD"], description: "ช่องทางที่ลูกค้าจ่าย: CASH เงินสด · TRANSFER โอน · PROMPTPAY พร้อมเพย์ · CARD บัตร (ไม่ระบุ = เงินสด — ถามผู้ใช้ถ้าไม่แน่ใจ)" },
       },
       required: [],
       additionalProperties: false,
@@ -2381,8 +2405,12 @@ const ticketMarkPaid: AiTool = {
     if (eventName) payload.eventName = eventName;
     if (buyerName) payload.buyerName = buyerName;
     if (buyerPhone) payload.buyerPhone = buyerPhone;
+    const PAY_TH: Record<string, string> = { CASH: "เงินสด", TRANSFER: "โอน", PROMPTPAY: "พร้อมเพย์", CARD: "บัตร" };
+    const payType = typeof a.payType === "string" && a.payType in PAY_TH ? a.payType : null;
+    if (a.payType !== undefined && a.payType !== null && a.payType !== "" && !payType) return JSON.stringify({ error: "ช่องทางรับเงินต้องเป็น CASH TRANSFER PROMPTPAY หรือ CARD" });
+    if (payType) payload.payType = payType;
     const which = orderNo ? `ออเดอร์ ${orderNo}` : `${eventName || ""}${buyerName ? ` ของ ${buyerName}` : buyerPhone ? ` (เบอร์ ${buyerPhone})` : ""}`.trim();
-    return propose(ctx, "ticket_mark_paid", `รับชำระเงินตั๋ว ${which}`, payload);
+    return propose(ctx, "ticket_mark_paid", `รับชำระเงินตั๋ว ${which} · ${PAY_TH[payType ?? "CASH"]}`, payload);
   },
 };
 
@@ -2656,7 +2684,9 @@ const maskLongDigits = (v: string) =>
     return `${"•".repeat(Math.max(0, d.length - 2))}${d.slice(-2)}`;
   });
 function maskDeep(v: unknown, key = ""): unknown {
-  if (typeof v === "string") return ID_KEY.test(key) ? v : maskLongDigits(v);
+  // audit 1214 S2-A (R3 กลาง 14) ▸ คีย์ข้อมูลส่วนบุคคล (เลขผู้เสียภาษี · เลขบัญชีธนาคาร · พร้อมเพย์ …) ปิดเสมอ แม้ชื่อคีย์จะดูเป็นรหัสอ้างอิง (…Id/…No) ◂
+  if (typeof v === "string") return ID_KEY.test(key) && !isPiiKey(key) ? v : maskLongDigits(v);
+  if (typeof v === "number" && isPiiKey(key)) return maskLongDigits(String(v));
   if (Array.isArray(v)) return v.map((x) => maskDeep(x, key));
   if (v && typeof v === "object") return Object.fromEntries(Object.entries(v as Record<string, unknown>).map(([k, x]) => [k, maskDeep(x, k)]));
   return v;

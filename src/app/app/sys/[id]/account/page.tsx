@@ -1,5 +1,7 @@
-import { requireAccountPage } from "@/lib/modules/account/guard";
+import { requireAccountPageAnySide } from "@/lib/modules/account/guard";
 import { AccountContent } from "@/lib/modules/account/ui";
+import { accountCan } from "@/lib/modules/account/access";
+import { dashHomeVisibility } from "@/lib/modules/account/dashboard-home";
 
 // หน้า hub ของโมดูลบัญชี (`/app/sys/<id>/account`) — เดิมไม่มี page.tsx (มีแต่ layout.tsx) จึงเปิดแล้ว 404
 // (บั๊กที่บันทึกไว้ใน ledger/wo-notes/0.1.md ข้อ 8 · ส่งต่อให้ WO 0.4 แก้) · เนื้อหาเดียวกับที่
@@ -16,6 +18,8 @@ export default async function AccountHubPage({
 }) {
   const { id } = await params;
   const sp = await searchParams;
-  const { tenantId, systemId } = await requireAccountPage(id, "account.doc.view");
-  return <AccountContent systemId={systemId} tenantId={tenantId} searchParams={sp} />;
+  const { auth, tenantId, systemId } = await requireAccountPageAnySide(id); // ทะเบียน: "account.doc.view|account.expense.view" (audit 1214 รอบ 2 · A)
+  // audit 1214 G8b ▸ ตัวเลขทั้งกิจการ (เงินคงเหลือ · กำไร/ขาดทุน) เฉพาะผู้มีสิทธิ์การเงิน/รายงาน ◂
+  const visible = dashHomeVisibility((a) => accountCan(auth, a));
+  return <AccountContent systemId={systemId} tenantId={tenantId} searchParams={sp} visible={visible} />;
 }

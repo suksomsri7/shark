@@ -24,7 +24,7 @@ const accEnv = (await import("./acc-v2-env.mts" as string)) as {
     expectedPath: string;
     shotsDir: string;
     today: string;
-    oracleValidUntil: string;
+    asOfIso: string;
   };
 };
 const { loadQcEnv, QC } = accEnv;
@@ -407,6 +407,9 @@ if (WO === "1.9") {
   const { prisma: db } = await import("@/lib/core/db");
   const svc = await import("@/lib/modules/account/service");
   const rs = await import("@/lib/modules/account/recurring-shared");
+  // ACC T0.2 ▸ ชุดอัตรา VAT จากตารางค่ากฎหมาย (สมุดไม่มีแถวร้าน = 700/0/−1 เหมือนเดิม) ◂
+  const lvr = await import("@/lib/modules/account/legal-values");
+  const vatRuleQc = lvr.vatRuleFrom(lvr.EMPTY_BOOK_LEGAL, new Date());
   cleanupFixture = async () => {
     const rules = await db.accountRecurringRule.findMany({
       where: { systemId: SYS, name: { startsWith: FIXTURE_REF_19 } },
@@ -447,7 +450,7 @@ if (WO === "1.9") {
         name: `${FIXTURE_REF_19} ${name}`,
         docType: "INVOICE",
         contactId: E.fixtures.contactNattapholId,
-        template: rs.parseRecurringTemplate({ priceMode: "EXCL_VAT", lines: [tplLine(lineName, price)], dueDays: 7 }),
+        template: rs.parseRecurringTemplate({ priceMode: "EXCL_VAT", lines: [tplLine(lineName, price)], dueDays: 7 }, vatRuleQc),
         frequency: freq,
         dayOfMonth,
         weekday,
@@ -459,6 +462,7 @@ if (WO === "1.9") {
         active: true,
       },
       E.ownerUserId,
+      { canIssue: true, userId: E.ownerUserId }, // audit 1214 R6: ผู้สั่งค่าเริ่มต้นปิด — fixture ใช้เจ้าของ QC (มีสิทธิ์ออก)
     );
     if (!res.ok) throw new Error(`fixture 1.9: สร้างกฎ "${name}" ไม่สำเร็จ — ${res.reason}`);
     return res.id;
@@ -2175,12 +2179,11 @@ const PAGES: Record<string, PageSpec[]> = {
       note: "หน้าภาษีหัก ณ ที่จ่าย (เราหักผู้ขาย) — ตรง g11: subtabs การเงิน · h1+tile เครดิตปีนี้+ปุ่ม · StatusTabs · filter · ตาราง 9 คอลัมน์ · ผลรวมท้าย",
       expect: [
         "ภาษีหัก ณ ที่จ่ายที่หักไว้ (จ่ายผู้ขาย)",
-        "เครดิตภาษีถูกหักสะสมปีนี้",
+        // ORACLE-EDIT ACCOUNT-FIX B5/A5: ไทล์เครดิตถูกหักอยู่ฝั่ง "ถูกหัก" เท่านั้น · ปุ่ม ภ.ง.ด. ชี้หน้าแบบของงวด (นำส่ง/CSV) · แท็บ "e-WHT (เร็ว ๆ นี้)" เอาออก
         "พิมพ์รายงาน",
-        "ส่งออก ภ.ง.ด.3/53 (CSV)",
+        "นำส่ง / CSV",
         "ทั้งหมด",
         "ปกติ",
-        "e-WHT (เร็ว ๆ นี้)",
         "ยกเลิก",
         "วันที่ชำระ",
         "เอกสารลำดับที่",
@@ -2264,7 +2267,8 @@ const PAGES: Record<string, PageSpec[]> = {
       note: 'หน้าใบแจ้งหนี้ + โมดัล "ลิงก์ชำระเงิน / QR พร้อมเพย์" เปิดอยู่ (มีคำขอ QR นิ่งค้างอยู่ ⇒ เห็น QR ทันที)',
       expect: ["ลิงก์ชำระเงิน / QR พร้อมเพย์", "ยอดที่ต้องชำระ", "ลิงก์สำหรับส่งให้ลูกค้า", "คัดลอก", "เงินเข้าที่", "ใช้ได้ถึง"],
       onlyDevice: "desktop",
-      click: ['[data-testid="btn-pay-link"]'],
+      // ORACLE-EDIT ACCOUNT-FIX B1: ลิงก์ชำระเงินย้ายเข้าเมนู "ส่ง ▾" ⇒ เปิดเมนูก่อน
+      click: ['[data-testid="doc-send-menu-btn"]', '[data-testid="btn-pay-link"]'],
       waitAfterClick: 900,
       expectBeforeShot: [{ sel: '[data-testid="pay-link-status"]', kind: "text", equals: "รอชำระ" }],
       expandModalForShot: '[data-testid="pay-link-modal"]',
@@ -2826,8 +2830,8 @@ const ASSERT_MAP: Record<string, Record<string, Record<string, number | string>>
     },
     "settings-connections": {
       // ชิปสถานะของการ์ด POS/HR — พิสูจน์ว่าหน้าอ่าน AccountSystemLink จริง ไม่ใช่ข้อความตายตัว
-      "conn-toggle-POS-autoPost": "on",
-      "conn-toggle-MEMBER-autoPost": "off",
+      // ORACLE-EDIT ACCOUNT-FIX A6: สวิตช์ "ลงบัญชีอัตโนมัติ" ไม่มีผล (การลงบัญชีขึ้นกับเชื่อม/ตัดเท่านั้น) ⇒ ไม่แสดงบนจอแล้ว
+      "conn-toggle-CHAT-inboxFromChat": "on",
     },
   },
   // WO 8.2 — ค่าบนหน้านโยบายต้องเป็นค่าที่ seed ตั้งไว้จริง (เฉลย policy)
@@ -2856,9 +2860,10 @@ const ASSERT_MAP: Record<string, Record<string, Record<string, number | string>>
   // WO 8.1 — ตัวอย่างเลขถัดไปบนตาราง ต้องเป็นเลขที่ระบบจะออกจริง (รูปแบบที่ seed ตั้งไว้)
   "8.1": {
     "settings-numbering": {
-      "numbering-example-INVOICE": "INV-",
+      // ORACLE-EDIT (audit 1214 รอบ 2 · B): ใบแจ้งหนี้/ค่าใช้จ่ายใช้รูปแบบเริ่มต้นแล้ว · ใบเสนอราคา = ตัวอย่างร้านตั้งเอง
+      "numbering-example-INVOICE": "IV-2026-",
       "numbering-example-QUOTATION": "QO-2026-",
-      "numbering-example-EXPENSE": "EXP-",
+      "numbering-example-EXPENSE": "EX-2026-",
     },
   },
   "6.1": {
@@ -3052,7 +3057,7 @@ const ASSERT_MAP: Record<string, Record<string, Record<string, number | string>>
   },
   // WO 5.4 — เครดิตภาษีปีนี้ + ไทล์เช็ค ต้องตรงเฉลย seed เป๊ะ (คีย์ whtV2/chequeV2 — SQL อิสระใน qc-acc-v2-wht-cheque.mts)
   "5.4": {
-    "wht-deducted": { "wht-credit-year-amount": bahtStr(E.whtV2?.creditWhtTotalSatang ?? 0) },
+    // ORACLE-EDIT ACCOUNT-FIX B5: ไทล์นี้อยู่ฝั่ง "ถูกหัก" เท่านั้น (wht-received)
     "wht-received": { "wht-credit-year-amount": bahtStr(E.whtV2?.creditWhtTotalSatang ?? 0) },
     "cheque-received": { "cheque-tile-pending": bahtStr(850_000), "cheque-tile-duesoon": "1" },
     "cheque-paid-menu": { "cheque-tile-pending": bahtStr(950_000) },
@@ -3746,9 +3751,11 @@ try {
           }
           if (spec.name === "invoice-form-menu") {
             checks13.push([probe.editor.approveMenuVisible, `กด "อนุมัติใบแจ้งหนี้ ▾" แล้วเมนู [data-testid="approve-menu"] ต้องเปิด (g1-invoice-form-menu.png)`]);
-            for (const label of ["อนุมัติและพิมพ์", "อนุมัติและส่งอีเมล", "อนุมัติและรับชำระ"]) {
+            for (const label of ["อนุมัติและพิมพ์", "อนุมัติและรับชำระ"]) {
               checks13.push([probe.all.includes(label), `เมนูอนุมัติมีตัวเลือก "${label}"`]);
             }
+            // ACCOUNT-FIX A2 — "อนุมัติและส่งอีเมล" ถูกเอาออก (ยังไม่มีระบบส่งเอกสารทางอีเมล)
+            checks13.push([!probe.all.includes("อนุมัติและส่งอีเมล"), `เมนูอนุมัติไม่มีตัวเลือก "อนุมัติและส่งอีเมล"`]);
           }
           for (const [ok, label] of checks13) {
             if (!ok) failures++;

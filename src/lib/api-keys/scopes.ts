@@ -127,6 +127,9 @@ export type ApiScopeBundle = {
 
 const READ_ONLY_SCOPES = [
   "account.doc.view",
+  "account.expense.view", // audit 1214 รอบ 2 (A) ▸ ฝั่งรายจ่ายแยกคีย์ — ชุดสำเร็จรูปครอบทั้งสองฝั่งเหมือนเดิม
+  "account.contact.view", // audit 1214 A2 ▸ อ่านผู้ติดต่อ/สินค้าแยกคีย์จาก doc.view — ชุดอ่านอย่างเดียวยังอ่านได้เหมือนเดิม
+  "account.product.view",
   "account.report.view",
   "account.journal.view",
   "account.tax.view",
@@ -136,6 +139,8 @@ const ISSUE_AND_COLLECT_SCOPES = [
   ...READ_ONLY_SCOPES,
   "account.doc.create",
   "account.doc.issue",
+  "account.expense.create",
+  "account.expense.issue",
   "account.doc.public_link",
   "account.payment.record",
   "account.contact.manage",
@@ -337,6 +342,7 @@ export const API_SCOPE_BUNDLES: readonly ApiScopeBundle[] = [
     scopes: [
       "account.doc.void",
       "account.doc.approve",
+      "account.expense.approve",
       "account.payment.void",
       "account.period.reopen",
       "account.wht.unmark",

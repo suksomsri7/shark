@@ -86,9 +86,10 @@ console.log("AJ0 สายไฟ static:");
     "INVOICE,RECEIPT,TAX_INVOICE",
   );
   eq(
-    "AJ0.7 adjustRefDocTypesFor(CREDIT_NOTE_RECEIVED) = [PUR, EXP]",
-    cfg.adjustRefDocTypesFor("CREDIT_NOTE_RECEIVED").join(","),
-    "PURCHASE,EXPENSE",
+    // ORACLE-EDIT audit 1214 FIN (B2 5c): รับใบลดหนี้อ้างเอกสารซื้อสินทรัพย์ได้ (ปรับทะเบียนสินทรัพย์) · ใบเพิ่มหนี้ที่รับคงเดิม
+    "AJ0.7 adjustRefDocTypesFor(CREDIT_NOTE_RECEIVED) = [PUR, EXP, ASSET_PURCHASE] · DEBIT_NOTE_RECEIVED = [PUR, EXP]",
+    cfg.adjustRefDocTypesFor("CREDIT_NOTE_RECEIVED").join(",") + "|" + cfg.adjustRefDocTypesFor("DEBIT_NOTE_RECEIVED").join(","),
+    "PURCHASE,EXPENSE,ASSET_PURCHASE|PURCHASE,EXPENSE",
   );
 
   const editorActionsSrc = readFileSync(join(ROOT, "src/lib/modules/account/editor-actions.ts"), "utf8");
@@ -107,12 +108,18 @@ console.log("AJ0 สายไฟ static:");
 
   const serviceSrc = readFileSync(join(ROOT, "src/lib/modules/account/service.ts"), "utf8");
   assert("AJ0.11 service.ts ไม่บังคับ sourceDocId สำหรับ CN/DN อีกต่อไป", !/ต้องอ้างอิงเอกสารเดิม/.test(serviceSrc));
-  assert("AJ0.12 service.ts บังคับเหตุผล CN/DN เสมอ", /ต้องระบุเหตุผลการออก/.test(serviceSrc));
+  // ORACLE-EDIT (ACC T0.4 · 13 พ.ย. 2569): เหตุผล CN/DN เปลี่ยนจากบล็อกเป็นคำเตือนกฎหมายที่ต้องกดยืนยัน (หลัก SHARK ไม่บล็อกด้วยเหตุผลกฎหมาย ·
+  //   ACCOUNT-TAX-PLAN กติกาข้อ 2) — ตรวจว่าด่านคำเตือนอยู่ในทางออกเอกสาร แทนการหาข้อความ throw เดิม · AJ6 (ไม่ยืนยัน = ไม่ผ่าน) คงเดิม
+  const gateSrc = readFileSync(join(ROOT, "src/lib/modules/account/legal-gate.ts"), "utf8");
+  // ORACLE-EDIT (ACC T3 Job A5 · 14 พ.ย. 2569): issueDocumentInTx ส่งผู้ซื้อเข้าด่านเฉพาะใบกำกับภาษี — `issueLegalWarnings(doc.docType === "TAX_INVOICE" ? { ...doc, buyer } : doc, settings)`
+  //   ใบลด/เพิ่มหนี้ยังผ่าน `doc` ตัวเดิม ⇒ ยอมรับทั้งรูปเดิมและรูปใหม่ (พฤติกรรม CN/DN ไม่เปลี่ยน — AJ6 ตรวจผลจริง)
+  assert("AJ0.12 service.ts เตือนเหตุผล CN/DN เสมอ (ด่านคำเตือน ADJUST_NOTE_REASON_MISSING)", /legalGateInTx\(tx, tenantId, issueLegalWarnings\((doc|doc\.docType === "TAX_INVOICE" \? \{ \.\.\.doc, buyer: tiBuyer \} : doc), settings\)/.test(serviceSrc) && /ADJUST_NOTE_REASON_MISSING/.test(gateSrc) && /CREDIT_NOTE", "DEBIT_NOTE", "CREDIT_NOTE_RECEIVED", "DEBIT_NOTE_RECEIVED"/.test(gateSrc));
   assert("AJ0.13 service.ts เช็ค cap เฉพาะเมื่อมี sourceDocId", /doc\.docType === "CREDIT_NOTE" && doc\.sourceDocId/.test(serviceSrc));
   assert("AJ0.14 createDocument สร้าง relation ADJUST เมื่อมี sourceDocId", /RELATION_FOR\[input\.docType\] === "ADJUST"/.test(serviceSrc));
 
   const expenseSrc = readFileSync(join(ROOT, "src/lib/modules/account/expense.ts"), "utf8");
-  assert("AJ0.15 expense.ts บังคับเหตุผล CNR/DNR", /CREDIT_NOTE_RECEIVED.*DEBIT_NOTE_RECEIVED[\s\S]{0,200}ต้องระบุเหตุผลการออก/.test(expenseSrc));
+  // ORACLE-EDIT (ACC T0.4): เหตุผลเดิม — ด่าน CNR/DNR เป็นคำเตือนที่ต้องกดยืนยัน (legalGateInTx) แทน throw
+  assert("AJ0.15 expense.ts เตือนเหตุผล CNR/DNR (ด่านคำเตือน)", /legalGateInTx\(tx, tenantId, issueLegalWarnings\(doc, null\)/.test(expenseSrc));
   assert("AJ0.16 expense.ts มี creditAvailableExpense (เพดาน CNR)", /export async function creditAvailableExpense/.test(expenseSrc));
 
   const productSrc = readFileSync(join(ROOT, "src/lib/modules/account/product.ts"), "utf8");
@@ -134,7 +141,8 @@ console.log("AJ0 สายไฟ static:");
   }
   // AJ0.23–25 (Fable QC ภาพจริง 1.6 รอบ 2 — กันบั๊กเดิมย้อนกลับ):
   assert("AJ0.23 cap-line ไม่มี ฿ ซ้อนสอง (MoneyText ใส่ ฿ ให้แล้ว)", !/ยอดคงเหลือของเอกสารอ้างอิง ฿</.test(editorV2Src));
-  assert("AJ0.24 ปุ่มอนุมัติถูก disabled เมื่อเกินเพดาน (capExceeded)", /disabled=\{pending \|\| saving \|\| capExceeded\}/.test(editorV2Src));
+  // ORACLE-EDIT (audit 1214 UR4 · ด่านรวม): ปุ่มอนุมัติล็อกเพิ่มระหว่างบันทึก/อนุมัติ (busyKind) — เงื่อนไข capExceeded ยังต้องอยู่ครบ
+  assert("AJ0.24 ปุ่มอนุมัติถูก disabled เมื่อเกินเพดาน (capExceeded)", /disabled=\{pending \|\| saving \|\|(?: busyKind !== null \|\|)? capExceeded\}/.test(editorV2Src));
   assert("AJ0.25 ปุ่มบันทึกร่างไม่ถูกผูกกับ capExceeded (ยังบันทึกร่างเกินเพดานได้)", !/btn-save-draft[\s\S]{0,200}capExceeded/.test(editorV2Src));
   assert("AJ0.26 ผู้ติดต่อถูกล็อกเป็น readOnly เมื่ออยู่ในโหมด adjust ที่มีเอกสารอ้างอิง", /props\.adjustMode && props\.refDoc/.test(editorV2Src) && /readOnly value=\{value\.contactLabel/.test(editorV2Src));
   const wizardStep1Src2 = readFileSync(join(ROOT, "src/components/account-v2/AdjustWizardStep1.tsx"), "utf8");
@@ -163,7 +171,7 @@ const fin = await import("@/lib/modules/account/finance");
 const pay = await import("@/lib/modules/account/payment");
 const prod = await import("@/lib/modules/account/product");
 const { assertAccountCan } = await import("@/lib/modules/account/access");
-const { buildAdjustCandidatePage } = await import("@/lib/modules/account/editor-actions");
+const { buildAdjustCandidatePage } = await import("@/lib/modules/account/adjust-candidates"); // audit 1214 S-M3: แกนย้ายออกจากไฟล์ "use server"
 const cfg = await import("@/lib/modules/account/doc-editor-config");
 
 const tag = "QCACC16-" + Date.now();
@@ -401,7 +409,9 @@ try {
   // ═════════ AJ7 — ไม่อ้างอิงเอกสารเดิม ═════════
   console.log("\nAJ7 CN ไม่อ้างอิงเอกสารเดิม:");
   const cnNoRef = await mkCnDraft("CREDIT_NOTE", customerB.id, null, "อื่น ๆ — ปรับยอดตามข้อตกลงใหม่", 500_000);
-  const cnNoRefIssue = await acc.issueDocument(tenantId, systemId, cnNoRef.id);
+  // ORACLE-EDIT (ACC T2.3 เลน 2): ไม่อ้างอิงใบเดิม = คำเตือน ADJUST_NOTE_ORIGINAL_MISSING (ม.86/10 · ยืนยันแล้วออกได้ — ไม่บล็อก) ·
+  //   เจตนาข้อนี้ = "ไม่มีเพดานเมื่อไม่อ้างอิง" ⇒ ส่งการยืนยันไปด้วย ข้อตรวจเพดานคงเดิม
+  const cnNoRefIssue = await acc.issueDocument(tenantId, systemId, cnNoRef.id, { ack: { codes: ["ADJUST_NOTE_ORIGINAL_MISSING"], actorId: null, via: "qc" } });
   assert("AJ7.1 CN ไม่อ้างอิงเอกสารเดิม + มีเหตุผล = ออกได้ (ไม่มีเพดาน)", cnNoRefIssue.ok, cnNoRefIssue.ok ? "" : cnNoRefIssue.reason);
   const cnNoRefDoc = await prisma.accountDocument.findFirstOrThrow({ where: { id: cnNoRef.id } });
   eq("AJ7.2 sourceDocId ยังคงว่าง", cnNoRefDoc.sourceDocId, null);

@@ -23,7 +23,7 @@ import { IMPLIES } from "../access";
  *   `assistant` ผู้ช่วย AI อ่านข้อมูลเอง (อ่านอย่างเดียวเสมอ — เขียนต้องผ่าน proposal ให้คนกด)
  */
 export type { ApiActor, ApiActorKind } from "@/lib/api/actor";
-export { actorAuditId, actorAuditType, actorRefId, membershipFromScopes } from "@/lib/api/actor";
+export { actorAuditId, actorAuditType, actorHumanId, actorRefId, membershipFromScopes } from "@/lib/api/actor";
 
 /**
  * ที่มาของเอกสารที่เกิดจาก actor นี้ (`AccountDocSource`)
@@ -46,6 +46,7 @@ export function accountApiKeyActor(input: {
   keyId: string;
   keyName: string;
   scopes: string[];
+  createdById?: string | null;
 }): ApiActor {
   const membership = membershipFromScopes(input.scopes);
   return {
@@ -55,6 +56,7 @@ export function accountApiKeyActor(input: {
     systemId: input.systemId,
     keyId: input.keyId,
     keyName: input.keyName,
+    createdById: input.createdById ?? null,
     scopes: input.scopes,
     membership,
     can: (action) => membershipCanAccount(membership, action),

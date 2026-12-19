@@ -1,5 +1,10 @@
+import { isExpenseDocType } from "./doc-side"; // audit 1214 RV2 (MF1) ◂
 import { prisma } from "@/lib/core/db";
+import { adjustReasonOf } from "@/lib/core/settings/legal/th-tax-2569"; // ACC T2.3 ◂
 import { safeReason } from "./errors";
+import { accountNow } from "./clock";
+import { issueLegalWarnings, legalAckResult, legalGateInTx } from "./legal-gate";
+import { isLegalAckRequiredError, type LegalAck, type LegalAckRequired } from "@/lib/core/settings/legal/warnings";
 import type {
   AccountDocType,
   AccountDocStatus,
@@ -12,7 +17,8 @@ import type {
   Prisma,
 } from "@prisma/client";
 // posting engine (owner = GL-P2P3, ไฟล์ gl.ts) — subagent P2 แค่ import + เรียกตามลายเซ็น
-import { ensureAccounting, postDocument, postPayment, reverseFor } from "./gl";
+import { ensureAccounting, pendingInputVatOf, postDocument, postPayment, reverseFor, reverseAssetCreditNoteInTx } from "./gl";
+import { depositSettledWhere } from "./deposit-outcome-db"; // ACC T3 merge ▸ แท็บ "หักมัดจำครบแล้ว" ◂
 // reuse (read-only) helper จาก service P1 — ห้ามแก้ service.ts
 import {
   computeTotals,
@@ -28,6 +34,7 @@ import {
   type LineInput,
   type DocStatusFilter,
   type DocSort,
+  docSortOrder,
   // CRM C5.4-C ▸ round 10 · มติ A/C: การถอยงวดตัวเดียวของทั้งระบบ + หัวกลุ่มตามใบลูก ◂
   assertDepositNotAppliedInTx,
   unwindPaymentInTx,
@@ -35,6 +42,12 @@ import {
   lockDocumentRow,
   lockGroupHeadsOfDocsInTx,
   releaseDepositDeductionsInTx,
+  whtInstalmentBaseInTx, // ACC T3.2 ◂
+  whtPaymentColumns,
+  type PaymentWhtExtra,
+  WHT_CERT_VOID_REFUSAL, // audit 1214 S2-A (S2-H2) ◂
+  assertDocRefs, // audit 1214 S2-A (R2 กลาง 2) ◂
+  GROUP_HEAD_PAYMENT_REASON, // audit 1214 S3-H1 ◂
 } from "./service";
 // WO 8.1 — เครื่องออกเลขที่เอกสารร่วม (ที่เดียวทั้งรายรับ/รายจ่าย) + ตารางคำนำหน้ากลาง
 import { issueDocNo, peekDocNo, openDocNumbering, deferDocNo, finalizeDocNos } from "./doc-numbering";
@@ -43,6 +56,19 @@ import { assertNotLockedTx, assertNotLockedWith } from "./policy";
 // WO C4 — เหตุการณ์บัญชีที่ออกทาง webhook (ตัวประกอบ payload + คีย์กันซ้ำอยู่ที่ events.ts ที่เดียว)
 import { emitDocumentApproved, emitDocumentIssued, emitDocumentVoided } from "./events";
 import { EXPENSE_DOC_PREFIX, fallbackPrefixOf } from "./settings-schema";
+import {
+  checkLateClaim,
+  defaultInputVatStatus,
+  inputVatWarnings,
+  isInputVatStatus,
+  nonClaimReasonOf,
+  statusFromPurchaseMode,
+  statusFromTreatment,
+  type InputVatSettings,
+  type InputVatStatus,
+} from "./input-vat-shared";
+import { type LegalWarning } from "@/lib/core/settings/legal/warnings";
+import { INPUT_VAT_NONCLAIM_DEFAULT_REASON } from "@/lib/core/settings/legal/th-tax-2569";
 import { clampSearch } from "./search-input";
 // CRM C5.4-C ▸ (round 8b · R8-1 option a) เช็คจ่ายใบเดียวของใบรวมจ่ายผูกไว้ที่งวดแรก — งวดอื่นหาเช็คจากคีย์ชุด ◂
 import { chequeIdsHoldingPayments } from "./group-batch";
@@ -76,6 +102,7 @@ export const EXP_DOC_LABEL: Partial<Record<AccountDocType, string>> = {
   DEBIT_NOTE_RECEIVED: "รับใบเพิ่มหนี้",
   COMBINED_PAYMENT: "ใบรวมจ่าย",
   WHT_CERT: "หนังสือรับรองหัก ณ ที่จ่าย (50 ทวิ)",
+  GOODS_RECEIPT: "ใบรับสินค้า", // ACC T6.11 ◂
 };
 
 // ─────────────────── ทะเบียน route ฝั่งจ่าย (แหล่งเดียว · WO 1.2) ───────────────────
@@ -84,32 +111,8 @@ export const EXP_DOC_LABEL: Partial<Record<AccountDocType, string>> = {
 //   · expense-ui.tsx (ลิงก์เอกสารที่เกี่ยวข้อง) · ui.tsx (เอกสารล่าสุดหน้า hub) · guard.ts (ทะเบียนสิทธิ์)
 //   · WO 1.1 (list-tabs.ts / DocListPage) วนลิสต์นี้ได้ตรง ๆ ไม่ต้องพิมพ์ docType ซ้ำ
 // ⚠️ COMBINED_PAYMENT (ใบรวมจ่าย) ยังไม่มี route — เพิ่มเข้าลิสต์นี้ตอน WO 1.7 · WHT_CERT ใช้หน้า /wht (ไม่ใช่ list เอกสาร)
-export type ExpenseListTypeDef = {
-  docType: AccountDocType;
-  /** path ใต้ `/app/sys/<systemId>/account/` (ไม่มี / นำหน้า) */
-  route: string;
-  label: string;
-  prefix: string;
-};
-
-export const EXPENSE_LIST_TYPES: readonly ExpenseListTypeDef[] = [
-  { docType: "PURCHASE_ORDER", route: "po", label: "ใบสั่งซื้อ (PO)", prefix: "PO" },
-  { docType: "ASSET_PURCHASE_ORDER", route: "asset-po", label: "ใบสั่งซื้อสินทรัพย์", prefix: "APO" },
-  { docType: "DEPOSIT_PAYMENT", route: "deposit-payment", label: "ใบจ่ายเงินมัดจำ", prefix: "DP" },
-  { docType: "PURCHASE", route: "purchase", label: "บันทึกซื้อสินค้า", prefix: "PC" },
-  { docType: "EXPENSE", route: "expense", label: "บันทึกค่าใช้จ่าย", prefix: "EX" },
-  { docType: "ASSET_PURCHASE", route: "asset-buy", label: "ซื้อสินทรัพย์", prefix: "AP" },
-  { docType: "PURCHASE_TAX_INVOICE", route: "purchase-tax-invoice", label: "ใบกำกับภาษีซื้อ", prefix: "PTX" },
-  { docType: "CREDIT_NOTE_RECEIVED", route: "credit-note-received", label: "รับใบลดหนี้", prefix: "CNR" },
-  { docType: "DEBIT_NOTE_RECEIVED", route: "debit-note-received", label: "รับใบเพิ่มหนี้", prefix: "DNR" },
-  // WO 1.7 — ใบรวมจ่าย (ฟอร์มพิเศษ §5.2 K: เลือกผู้ขาย → ติ๊กบิลค้างจ่าย → จ่ายครั้งเดียวกระจายให้ใบลูก)
-  { docType: "COMBINED_PAYMENT", route: "combined-payment", label: "ใบรวมจ่าย", prefix: "CP" },
-];
-
-/** docType → route (ตัวเดียวกับ EXPENSE_LIST_TYPES · ห้ามพิมพ์แมปซ้ำที่อื่น) */
-export const EXP_ROUTE: Partial<Record<AccountDocType, string>> = Object.fromEntries(
-  EXPENSE_LIST_TYPES.map((t) => [t.docType, t.route]),
-) as Partial<Record<AccountDocType, string>>;
+// UR8: ทะเบียนย้ายไป doc-routes.ts (ไม่มี prisma · ใช้ได้ทั้ง client/server — ตัวสร้างลิงก์เอกสารกลาง doc-links.ts อ่านที่นั่น)
+export { EXPENSE_LIST_TYPES, EXP_ROUTE, type ExpenseListTypeDef } from "./doc-routes";
 
 /** variant ของฟอร์ม/ตัวเลือกบัญชีต่อ docType (ใช้โดย route + expense-page) */
 export type ExpVariant = "purchase" | "expense" | "po" | "asset";
@@ -165,6 +168,73 @@ function vatFieldsFor(
   if (mode === "AWAITING") return { vatMode: reqVatMode, vatTiming: "ON_PAYMENT" };
   return { vatMode: reqVatMode, vatTiming: "ON_ISSUE" };
 }
+
+// ─────────────────── ACC T1.4 สถานะภาษีซื้อ (เคลม / รอใบกำกับ / เคลมไม่ได้) ───────────────────
+// ใบที่มีสถานะ (inputVatStatus ไม่ null) เก็บยอด VAT ไว้ทุกสถานะ (เคลมไม่ได้ ≠ ไม่มี VAT) — gl.ts แยกบัญชีตามสถานะ
+// design note: ledger/wo-notes/T1.4.md §4
+
+/** ชนิดที่ใช้สถานะภาษีซื้อ (PO/APO เก็บไว้ส่งต่อตอนแปลง) · CNR/DNR ตามใบเดิม · DP เคลมตอนจ่ายแบบเดิม */
+const INPUT_VAT_TYPES: AccountDocType[] = ["PURCHASE", "EXPENSE", "ASSET_PURCHASE", "PURCHASE_ORDER", "ASSET_PURCHASE_ORDER"];
+
+type Db = Prisma.TransactionClient | typeof prisma;
+
+type ResolvedInputVat = {
+  docStatus: InputVatStatus | null;
+  lines: { inputVatStatus: InputVatStatus | null; inputVatReason: string | null }[];
+};
+
+/**
+ * ค่าเริ่ม + ค่าที่ผู้ใช้เลือก → สถานะที่บันทึก
+ *   ใบ: ผู้ใช้เลือก → คู่ค้าไม่มีเลขผู้เสียภาษี = ค่าตั้ง (ค่าเริ่ม รอใบกำกับ) → เคลม
+ *   บรรทัด: ผู้ใช้เลือก → ธงของบัญชี (หมวดต้องห้าม/รอใบกำกับ) → ตามใบ (null)
+ */
+async function resolveInputVat(
+  db: Db,
+  input: {
+    systemId: string;
+    docType: AccountDocType;
+    vatRegistered: boolean;
+    contactId: string | null;
+    explicitDoc: InputVatStatus | null;
+    lines: { accountId?: string | null; inputVatStatus?: InputVatStatus | null; inputVatReason?: string | null }[];
+    settings: InputVatSettings;
+  },
+): Promise<ResolvedInputVat> {
+  if (!input.vatRegistered || !INPUT_VAT_TYPES.includes(input.docType))
+    return { docStatus: null, lines: input.lines.map(() => ({ inputVatStatus: null, inputVatReason: null })) };
+  const contact = input.contactId
+    ? await db.accountContact.findFirst({ where: { id: input.contactId, systemId: input.systemId }, select: { taxId: true } })
+    : null;
+  const vendorDefault = defaultInputVatStatus({ vendorTaxId: contact?.taxId ?? null, settings: input.settings });
+  const docStatus: InputVatStatus = input.explicitDoc ?? vendorDefault.status;
+  const accIds = [...new Set(input.lines.map((l) => l.accountId).filter((x): x is string => !!x))];
+  const ledgers = accIds.length
+    ? await db.accountLedger.findMany({ where: { systemId: input.systemId, id: { in: accIds } }, select: { id: true, vatTreatment: true } })
+    : [];
+  const treat = new Map(ledgers.map((l) => [l.id, l.vatTreatment]));
+  const docReason = docStatus === "NO_CLAIM" && !input.explicitDoc ? vendorDefault.reason : null;
+  return {
+    docStatus,
+    lines: input.lines.map((l) => {
+      const explicit = isInputVatStatus(l.inputVatStatus) ? l.inputVatStatus : null;
+      const fromAcc = !explicit && l.accountId ? statusFromTreatment(treat.get(l.accountId)) : null;
+      const st = explicit ?? fromAcc?.status ?? null;
+      const eff = st ?? docStatus;
+      const reasonIn = l.inputVatReason && nonClaimReasonOf(l.inputVatReason) ? l.inputVatReason : null;
+      const reason = eff === "NO_CLAIM" ? (reasonIn ?? fromAcc?.reason ?? (l.accountId ? TREATMENT_NC_REASON(treat.get(l.accountId)) : null) ?? docReason) : null;
+      return { inputVatStatus: st, inputVatReason: reason };
+    }),
+  };
+}
+
+export { inputVatWarnings };
+
+/** เหตุจากธงบัญชีเมื่อผู้ใช้เลือกเคลมไม่ได้เอง (บัญชีหมวดต้องห้าม) */
+function TREATMENT_NC_REASON(t: string | null | undefined): string | null {
+  const r = statusFromTreatment(t);
+  return r && r.status === "NO_CLAIM" && r.explicitReason ? r.reason : null;
+}
+
 
 // ─────────────────── เลขรันเอกสาร (จองใน tx) ───────────────────
 //
@@ -326,7 +396,12 @@ export type ListExpenseDocsInput = {
   page?: number;
   pageSize?: number;
   sort?: DocSort;
+  sortDir?: "asc" | "desc";
   excludeOverdue?: boolean;
+  /** ACC T3 merge ▸ ตัดใบมัดจำที่คืน/ริบ (แท็บ "หักมัดจำครบแล้ว") ◂ */
+  excludeDepositSettled?: boolean;
+  /** ACC T2 ▸ ข้ามการนับ tabCounts (ผู้เรียกนับแท็บเองด้วย computeListTabCounts) — ดู service.ts ListDocumentsInput ◂ */
+  skipStatusCounts?: boolean;
 };
 
 export type ExpDocTabCounts = Partial<Record<AccountDocStatus, number>> & { ALL: number; OVERDUE: number };
@@ -340,19 +415,13 @@ export type ListExpenseDocsPage = {
   tabCounts: ExpDocTabCounts;
 };
 
-const EXP_SORT_ORDER: Record<DocSort, Prisma.AccountDocumentOrderByWithRelationInput[]> = {
-  recent: [{ updatedAt: "desc" }, { id: "desc" }],
-  issueDate: [{ issueDate: "desc" }, { id: "desc" }],
-  docNo: [{ docNo: "desc" }, { id: "desc" }],
-  amount: [{ grandTotal: "desc" }, { id: "desc" }],
-};
 
 export async function listExpenseDocsPaged(
   tenantId: string,
   systemId: string,
   input: ListExpenseDocsInput,
 ): Promise<ListExpenseDocsPage> {
-  const now = new Date();
+  const now = accountNow();
   const pageSize = clampPageSize(input.pageSize);
   const page = clampPage(input.page);
   const q = clampSearch(input.q);
@@ -386,20 +455,21 @@ export async function listExpenseDocsPaged(
           : { status };
 
   const where: Prisma.AccountDocumentWhereInput = {
-    AND: [base, statusWhere, ...(input.excludeOverdue ? [{ NOT: overdueWhere(now) }] : [])],
+    AND: [base, statusWhere, ...(input.excludeOverdue ? [{ NOT: overdueWhere(now) }] : []), ...(input.excludeDepositSettled ? [{ NOT: depositSettledWhere() }] : [])],
   };
 
   const [rows, total, grouped, overdueCount] = await Promise.all([
     prisma.accountDocument.findMany({
       where,
       include: { contact: { select: { id: true, name: true } } },
-      orderBy: EXP_SORT_ORDER[input.sort ?? "recent"],
+      orderBy: docSortOrder(input.sort, input.sortDir),
       skip: (page - 1) * pageSize,
       take: pageSize,
     }),
     prisma.accountDocument.count({ where }),
-    prisma.accountDocument.groupBy({ by: ["status"], where: base, _count: { _all: true } }),
-    prisma.accountDocument.count({ where: { AND: [base, overdueWhere(now)] } }),
+    // ACC T2 (งบ query) ▸ หน้ารายการ V2 นับแท็บเองด้วย computeListTabCounts ⇒ ข้าม 2 SQL นี้ได้ (ดู service.ts skipStatusCounts) ◂
+    input.skipStatusCounts ? Promise.resolve([] as { status: AccountDocStatus; _count: { _all: number } }[]) : prisma.accountDocument.groupBy({ by: ["status"], where: base, _count: { _all: true } }),
+    input.skipStatusCounts ? Promise.resolve(0) : prisma.accountDocument.count({ where: { AND: [base, overdueWhere(now)] } }),
   ]);
 
   const tabCounts: ExpDocTabCounts = { ALL: 0, OVERDUE: overdueCount };
@@ -436,7 +506,7 @@ export function listExpenseAccounts(systemId: string) {
   return prisma.accountLedger.findMany({
     where: { systemId, archivedAt: null, type: { in: ["EXPENSE", "COGS"] } },
     orderBy: { code: "asc" },
-    select: { id: true, code: true, name: true },
+    select: { id: true, code: true, name: true, vatTreatment: true },
   });
 }
 
@@ -454,6 +524,11 @@ export function listAssetAccounts(systemId: string) {
 export type ExpLineInput = LineInput & {
   accountId?: string | null; // EXPENSE: หมวดบัญชี · ASSET_PURCHASE: บัญชีสินทรัพย์
   productId?: string | null; // PURCHASE: อ้างสินค้า
+  /** ACC T1.4 — สถานะภาษีซื้อของบรรทัด (ไม่ส่ง = ธงของบัญชี → ตามใบ) + รหัสเหตุเมื่อเคลมไม่ได้ */
+  inputVatStatus?: InputVatStatus | null;
+  inputVatReason?: string | null;
+  /** ACC T1.2 — ฝั่งขายเท่านั้น: ชนิดบรรทัด สินค้า/บริการ (ไม่ส่ง = ตามชนิดสินค้า/ชนิดเริ่มของใบ) · ฝั่งซื้อไม่ใช้ */
+  lineKind?: "GOODS" | "SERVICE" | null;
 };
 
 // ─────────────────── มัดจำจ่าย (DP) → หักในบันทึกซื้อ/ค่าใช้จ่าย (§5.2 D) ───────────────────
@@ -662,9 +737,14 @@ export async function createExpenseDoc(input: {
   dueDate?: Date | null;
   vatMode?: AccountVatMode;
   vatPurchaseMode?: VatPurchaseMode;
+  /** ACC T1.4 — สถานะภาษีซื้อของทั้งใบ (ชนะ vatPurchaseMode) · ไม่ส่งทั้งคู่ = ค่าเริ่มตามคู่ค้า/ธงบัญชี */
+  inputVatStatus?: InputVatStatus | null;
   discountAmount?: number;
   note?: string | null;
   adjustReason?: string | null;
+  adjustReasonCode?: string | null; // ACC T2.3 ◂
+  /** ACC T2.3 — ใบลด/เพิ่มหนี้ที่ได้รับ: วันที่เอกสารของผู้ขาย (เลขที่ = reference) */
+  vendorInvoiceDate?: Date | null;
   sourceDocId?: string | null;
   /** ใบจ่ายเงินมัดจำ (DP) ที่จะหักในเอกสารนี้ — เฉพาะ PURCHASE/EXPENSE ของผู้ขายรายเดียวกัน */
   depositPaymentId?: string | null;
@@ -676,14 +756,25 @@ export async function createExpenseDoc(input: {
   refType?: string | null;
   refId?: string | null;
 }) {
+  await assertDocRefs(input.tenantId, input.systemId, input); // audit 1214 S2-A (R2 กลาง 2) ◂
   const settings = await getSettings(input.tenantId, input.systemId);
   const reqVatMode: AccountVatMode = !settings.vatRegistered
     ? "NONE"
     : input.vatMode ?? "EXCLUDE";
-  const purchaseMode: VatPurchaseMode = !settings.vatRegistered
-    ? "NO_CLAIM"
-    : input.vatPurchaseMode ?? "CLAIM";
-  const { vatMode, vatTiming } = vatFieldsFor(purchaseMode, reqVatMode);
+  // ACC T1.4: ไม่ส่งโหมด ⇒ ค่าเริ่มตามคู่ค้า/ธงบัญชี (เดิม "CLAIM" เงียบ ๆ — C1)
+  const explicitDoc = input.inputVatStatus ?? statusFromPurchaseMode(input.vatPurchaseMode);
+  const ivr = await resolveInputVat(prisma, {
+    systemId: input.systemId,
+    docType: input.docType,
+    vatRegistered: settings.vatRegistered,
+    contactId: input.contactId ?? null,
+    explicitDoc,
+    lines: input.lines,
+    settings: settings.doc.inputVat,
+  });
+  const { vatMode, vatTiming } = ivr.docStatus
+    ? { vatMode: reqVatMode, vatTiming: (ivr.docStatus === "PENDING" ? "ON_PAYMENT" : "ON_ISSUE") as AccountVatTiming }
+    : vatFieldsFor(!settings.vatRegistered ? "NO_CLAIM" : (input.vatPurchaseMode ?? "CLAIM"), reqVatMode);
   const issueDate = input.issueDate ?? new Date();
   // §9.3 ล็อกข้อมูลก่อนวันที่ (ฝั่งรายจ่าย — กติกาเดียวกับฝั่งรายรับ)
   assertNotLockedWith(settings.policy.lockBeforeDate, issueDate);
@@ -729,14 +820,19 @@ export async function createExpenseDoc(input: {
         grandTotal: totals.grandTotal,
         note: input.note ?? null,
         adjustReason: input.adjustReason ?? null,
+        adjustReasonCode: adjustReasonOf(input.adjustReasonCode)?.code ?? null, // ACC T2.3 ◂
+        ...(input.vendorInvoiceDate ? { vendorInvoiceDate: input.vendorInvoiceDate } : {}), // ACC T2.3 ◂
         sourceDocId: input.sourceDocId ?? null,
         createdById: input.createdById ?? null,
         source: input.source ?? "MANUAL",
         tags: input.tags ?? [],
         refType: input.refType ?? null,
         refId: input.refId ?? null,
+        inputVatStatus: ivr.docStatus,
         lines: {
           create: input.lines.map((l, i) => ({
+            inputVatStatus: ivr.lines[i]?.inputVatStatus ?? null,
+            inputVatReason: ivr.lines[i]?.inputVatReason ?? null,
             tenantId: input.tenantId,
             systemId: input.systemId,
             sortOrder: i,
@@ -792,17 +888,26 @@ export async function updateExpenseDoc(
     dueDate?: Date | null;
     vatMode?: AccountVatMode;
     vatPurchaseMode?: VatPurchaseMode;
+    /** ACC T1.4 — สถานะภาษีซื้อของทั้งใบ · ไม่ส่ง = คงค่าเดิม (ใบที่ยังไม่มีสถานะ = ค่าเริ่มตามคู่ค้า) */
+    inputVatStatus?: InputVatStatus | null;
     discountAmount?: number;
     note?: string | null;
     adjustReason?: string | null;
+    adjustReasonCode?: string | null; // ACC T2.3 ◂
+    vendorInvoiceDate?: Date | null; // ACC T2.3 ◂
     lines?: ExpLineInput[];
   },
 ): Promise<{ ok: true } | { ok: false; reason: string }> {
   const settings = await getSettings(tenantId, systemId);
   try {
+    await assertDocRefs(tenantId, systemId, { contactId: input.contactId, lines: input.lines }); // audit 1214 S2-A (R2 กลาง 2) ◂
     await prisma.$transaction(async (tx) => {
+      // audit 1214 RV2 (MF1 · SF4) ▸ ล็อกแถวก่อนอ่าน (แก้ ∥ ออก ไม่เขียนทับใบที่เพิ่งออก) + ต้องเป็นเอกสารฝั่งจ่ายจริง
+      //   (เดิมโหลดด้วย id อย่างเดียว ⇒ ผู้มีแต่สิทธิ์ฝั่งจ่ายเขียนทับร่างใบเสนอราคา/ใบแจ้งหนี้ได้) ◂
+      await lockDocumentRow(tx, tenantId, systemId, id);
       const doc = await tx.accountDocument.findFirst({ where: { id, tenantId, systemId } });
       if (!doc) throw new Error("ไม่พบเอกสาร");
+      if (!isExpenseDocType(doc.docType)) throw new Error("ไม่ใช่เอกสารฝั่งจ่าย");
       if (doc.status !== "DRAFT") throw new Error("เอกสารที่ออกแล้วแก้ไขไม่ได้ — ใช้ยกเลิก/ออกใบใหม่");
       // §9.3: ล็อกทั้งวันที่เดิมและวันที่ใหม่ (กันย้ายเอกสารเข้า/ออกจากช่วงที่ล็อก)
       assertNotLockedWith(settings.policy.lockBeforeDate, doc.issueDate);
@@ -810,7 +915,25 @@ export async function updateExpenseDoc(
       const reqVatMode: AccountVatMode = !settings.vatRegistered
         ? "NONE"
         : input.vatMode ?? doc.vatMode;
-      const purchaseMode: VatPurchaseMode = !settings.vatRegistered
+      // ACC T1.4: สถานะใบ = ที่ส่งมา → ค่าเดิมของร่าง → (ร่างก่อน T1.4) ค่าเริ่มตามคู่ค้า
+      //   input.inputVatStatus: ค่า = เลือกเอง · null = "ตามค่าเริ่ม" (ฟอร์ม V2 — คิดใหม่จากคู่ค้าปัจจุบัน) · undefined = คงค่าเดิมของร่าง
+      const explicitDoc =
+        input.inputVatStatus !== undefined
+          ? input.inputVatStatus
+          : (statusFromPurchaseMode(input.vatPurchaseMode) ?? (isInputVatStatus(doc.inputVatStatus) ? doc.inputVatStatus : null));
+      const curLines = input.lines
+        ? null
+        : await tx.accountDocumentLine.findMany({ where: { documentId: id }, orderBy: { sortOrder: "asc" }, select: { accountId: true, inputVatStatus: true, inputVatReason: true } });
+      const ivr = await resolveInputVat(tx, {
+        systemId,
+        docType: doc.docType,
+        vatRegistered: settings.vatRegistered,
+        contactId: input.contactId === undefined ? doc.contactId : input.contactId,
+        explicitDoc,
+        lines: input.lines ?? (curLines ?? []).map((l) => ({ accountId: l.accountId, inputVatStatus: l.inputVatStatus, inputVatReason: l.inputVatReason })),
+        settings: settings.doc.inputVat,
+      });
+      const legacyMode: VatPurchaseMode = !settings.vatRegistered
         ? "NO_CLAIM"
         : input.vatPurchaseMode ??
           (doc.vatMode === "NONE"
@@ -818,7 +941,15 @@ export async function updateExpenseDoc(
             : doc.vatTiming === "ON_PAYMENT"
               ? "AWAITING"
               : "CLAIM");
-      const { vatMode, vatTiming } = vatFieldsFor(purchaseMode, reqVatMode);
+      const { vatMode, vatTiming } = ivr.docStatus
+        ? { vatMode: reqVatMode, vatTiming: (ivr.docStatus === "PENDING" ? "ON_PAYMENT" : "ON_ISSUE") as AccountVatTiming }
+        : vatFieldsFor(legacyMode, reqVatMode);
+      if (curLines && ivr.docStatus) {
+        // บรรทัดเดิม (ไม่ได้ส่งมาแก้): เติมเหตุ/สถานะตามสถานะใบใหม่
+        const rows = await tx.accountDocumentLine.findMany({ where: { documentId: id }, orderBy: { sortOrder: "asc" }, select: { id: true } });
+        for (let i = 0; i < rows.length; i++)
+          await tx.accountDocumentLine.update({ where: { id: rows[i]!.id }, data: { inputVatStatus: ivr.lines[i]?.inputVatStatus ?? null, inputVatReason: ivr.lines[i]?.inputVatReason ?? null } });
+      }
       const discountAmount = input.discountAmount ?? doc.discountAmount;
       await tx.accountDocument.update({
         where: { id },
@@ -829,9 +960,12 @@ export async function updateExpenseDoc(
           vatMode,
           vatTiming,
           taxPointBasis: vatTiming,
+          inputVatStatus: ivr.docStatus,
           discountAmount,
           note: input.note === undefined ? doc.note : input.note,
           adjustReason: input.adjustReason === undefined ? doc.adjustReason : input.adjustReason,
+          adjustReasonCode: input.adjustReasonCode === undefined ? doc.adjustReasonCode : (adjustReasonOf(input.adjustReasonCode)?.code ?? null), // ACC T2.3 ◂
+          ...(input.vendorInvoiceDate !== undefined ? { vendorInvoiceDate: input.vendorInvoiceDate } : {}), // ACC T2.3 ◂
         },
       });
       if (input.lines) {
@@ -842,6 +976,8 @@ export async function updateExpenseDoc(
             systemId,
             documentId: id,
             sortOrder: i,
+            inputVatStatus: ivr.lines[i]?.inputVatStatus ?? null,
+            inputVatReason: ivr.lines[i]?.inputVatReason ?? null,
             description: l.description,
             qty: l.qty,
             unitName: l.unitName ?? null,
@@ -899,6 +1035,14 @@ export async function updateExpenseDoc(
         },
       });
     });
+    // ACC T6.5 ▸ ร่างสกุลต่างประเทศ: คิดบาทใหม่จากราคาที่เพิ่งบันทึก (สกุลเอกสาร) ◂
+    {
+      const cur = await prisma.accountDocument.findFirst({ where: { id, tenantId, systemId }, select: { currency: true } });
+      if (cur?.currency) {
+        const r = await (await import("./fx")).applyDocFx({ tenantId, systemId }, id, "keep", prisma, { freshDiscount: input.discountAmount !== undefined });
+        if (!r.ok) return { ok: false, reason: r.reason };
+      }
+    }
     return { ok: true };
   } catch (e) {
     return { ok: false, reason: safeReason(e, "แก้ไขไม่สำเร็จ") };
@@ -915,6 +1059,9 @@ function contactSnapshot(c: {
   address: string | null;
   phone: string | null;
   email: string | null;
+  taxIdCountry?: string | null;
+  country?: string | null;
+  legalEntityType?: string | null;
 } | null) {
   if (!c) return undefined;
   return {
@@ -926,6 +1073,10 @@ function contactSnapshot(c: {
     address: c.address,
     phone: c.phone,
     email: c.email,
+    // ACC T3.4 ▸ ตรึงข้อมูลที่ตัวจับแบบ ภ.ง.ด. ใช้ (ต่างประเทศ · มูลนิธิ/สมาคม) — แบบของ 50 ทวิ ไม่ขยับย้อนหลัง ◂
+    ...(c.taxIdCountry && c.taxIdCountry !== "TH" ? { taxIdCountry: c.taxIdCountry } : {}),
+    ...(c.country && c.country !== "TH" ? { country: c.country } : {}),
+    ...(c.legalEntityType && /มูลนิธิ|สมาคม/.test(c.legalEntityType) ? { legalEntityType: c.legalEntityType } : {}),
   };
 }
 
@@ -936,11 +1087,21 @@ export async function issueExpenseDoc(
   tenantId: string,
   systemId: string,
   id: string,
-): Promise<{ ok: true; docNo: string } | { ok: false; reason: string }> {
+  opts: {
+    ack?: LegalAck | null;
+    /**
+     * audit 1214 RV2 (SF4 · MF2) — วงเงินรายคนของ "คนที่ออก" ตรวจซ้ำ **ใต้ล็อกแถว** (ยอดที่ออกจริง ไม่ใช่ยอดตอนตรวจนอกธุรกรรม)
+     *   m = สิทธิ์ของคนนั้น (เพดาน `_maxApproveSatang`) · ไม่ส่ง = ไม่ตรวจ (ผู้เรียกภายในที่ตรวจเองแล้ว/ไม่มีเพดาน)
+     *   m = null = ไม่รู้ตัวคน ⇒ ชนิดที่มีเพดานออกไม่ได้ (fail-closed)
+     */
+    personCap?: { m: import("@/lib/core/rbac").MembershipCtx | null };
+  } = {},
+): Promise<{ ok: true; docNo: string } | { ok: false; reason: string; legal?: LegalAckRequired }> {
   try {
     let docNo = "";
     await prisma.$transaction(async (tx) => {
       openDocNumbering(tx); // CRM C5.4-N ▸ ใบกำกับภาษีซื้อรอรับ จองเลขท้ายธุรกรรม (เลขของตัวเอกสารเอง = phase 2 · ยังจองที่เดิม) ◂
+      await lockDocumentRow(tx, tenantId, systemId, id); // audit 1214 RV2 (SF4) ▸ ยอดที่ตรวจวงเงิน = ยอดที่ออก (แก้ร่างพร้อมกันรอจนออกเสร็จ) ◂
       const doc = await tx.accountDocument.findFirst({
         where: { id, tenantId, systemId },
         include: { lines: true, contact: true },
@@ -948,13 +1109,31 @@ export async function issueExpenseDoc(
       if (!doc) throw new Error("ไม่พบเอกสาร");
       if (doc.direction !== "IN") throw new Error("ไม่ใช่เอกสารฝั่งจ่าย");
       if (doc.status !== "DRAFT") throw new Error("เอกสารนี้ออกแล้ว");
+      if (opts.personCap) {
+        const { personCapRefusal } = await import("./approval-cap");
+        const why = personCapRefusal(opts.personCap.m, doc.docType, doc.grandTotal);
+        if (why) throw new Error(why);
+      }
       if (doc.lines.length === 0) throw new Error("ต้องมีรายการอย่างน้อย 1 รายการ");
+      // ACC merge ▸ ใบรับสินค้าออกผ่าน goods-receipt.issueGoodsReceipt เท่านั้น (รับเข้าคลัง · ไม่ตั้งเจ้าหนี้) ◂
+      if ((doc.docType as string) === "GOODS_RECEIPT") throw new Error("ใบรับสินค้าออกได้จากปุ่ม \"ออกใบรับสินค้า (รับเข้าคลัง)\" เท่านั้น — ไม่ตั้งเจ้าหนี้");
 
-      // ── CNR/DNR (WO 1.6, mirror F4 ฝั่งขาย): เหตุผลบังคับเสมอ · อ้างอิงเอกสารเดิมเป็นทางเลือก ──
-      //    CNR cap ≤ คงเหลือของเอกสารเดิม (PUR/EXP) **เฉพาะเมื่อมีการอ้างอิง**
+      // ── CNR/DNR (WO 1.6, mirror F4 ฝั่งขาย): ไม่มีสาเหตุ = คำเตือน ADJUST_NOTE_REASON_MISSING (T0.4 · กดยืนยันผ่านได้) ·
+      //    อ้างอิงเอกสารเดิมเป็นทางเลือก · CNR cap ≤ คงเหลือของเอกสารเดิม (PUR/EXP) **เฉพาะเมื่อมีการอ้างอิง**
+      // ACC T1.4 — คำเตือนภาษีซื้อ (เคลมทั้งที่คู่ค้าไม่มีเลข / หมวดต้องห้าม = ต้องยืนยัน · อื่น ๆ แจ้งให้ทราบ)
+      const accIds = [...new Set(doc.lines.map((l) => l.accountId).filter((x): x is string => !!x))];
+      const treat = new Map(
+        (accIds.length ? await tx.accountLedger.findMany({ where: { systemId, id: { in: accIds } }, select: { id: true, vatTreatment: true } }) : []).map((l) => [l.id, l.vatTreatment]),
+      );
+      const ivWarnings = inputVatWarnings(
+        doc,
+        doc.lines.map((l) => ({ ...l, accountTreatment: l.accountId ? treat.get(l.accountId) : null })),
+        doc.contact ? { name: doc.contact.name, taxId: doc.contact.taxId } : null,
+      );
+      await (await import("./approval-chain")).assertApprovalCompleteInTx(tx, { tenantId, systemId }, doc); // ACC T6.7 ◂
+      const threeWay = await (await import("./goods-receipt")).threeWayWarnings({ tenantId, systemId }, doc, tx); // ACC T6.11 ▸ จับคู่ PO–GR–ใบแจ้งหนี้ (คำเตือน) ◂
+      await legalGateInTx(tx, tenantId, issueLegalWarnings(doc, null).concat(ivWarnings).concat(threeWay), opts.ack, { op: "account.doc.issue", targetType: "AccountDocument", targetId: id });
       if (doc.docType === "CREDIT_NOTE_RECEIVED" || doc.docType === "DEBIT_NOTE_RECEIVED") {
-        if (!doc.adjustReason || doc.adjustReason.trim().length === 0)
-          throw new Error("ต้องระบุเหตุผลการออก (ตามประกาศสรรพากร)");
         if (doc.docType === "CREDIT_NOTE_RECEIVED" && doc.sourceDocId) {
           const cap = await creditAvailableExpense(tx, systemId, doc.sourceDocId, id);
           if (doc.grandTotal > cap + 1)
@@ -1000,14 +1179,16 @@ export async function issueExpenseDoc(
       //    ⇒ โพสต์ตอน "จ่ายครบ" ใน recordVendorPayment เหมือนใบรับมัดจำฝั่งขาย (service.ts DEPOSIT_RECEIPT)
       //    ถ้าโพสต์ที่นี่จะ Cr เงินซ้ำ 2 รอบ (ตอนออก + ตอนจ่าย) และ Dr 2100 ลอยโดยไม่เคยมี Cr 2100
       if (doc.docType !== "DEPOSIT_PAYMENT") await postDocument(ctx, id, tx);
-      // VAT รอใบกำกับ (vatTiming ON_PAYMENT + มี VAT) → เปิดทะเบียนใบกำกับภาษีซื้อรอรับ
-      if (
-        doc.vatTiming === "ON_PAYMENT" &&
-        doc.vatMode !== "NONE" &&
-        doc.vatAmount > 0 &&
-        (doc.docType === "PURCHASE" || doc.docType === "EXPENSE" || doc.docType === "ASSET_PURCHASE")
-      ) {
-        await createPendingTaxInvoice(tx, tenantId, systemId, doc, docNo);
+      // VAT รอใบกำกับ → เปิดทะเบียนใบกำกับภาษีซื้อรอรับ
+      //   ACC T1.4: ยอด = ภาษีซื้อที่พักจริงใน 1155 ของ JV ใบนี้ (บรรทัดที่ "รอใบกำกับ" เท่านั้น · หักส่วนมัดจำแล้ว) · ใบเก่า = เงื่อนไขเดิม
+      if (doc.vatMode !== "NONE" && doc.vatAmount > 0 && (doc.docType === "PURCHASE" || doc.docType === "EXPENSE" || doc.docType === "ASSET_PURCHASE")) {
+        const explicit = !!doc.inputVatStatus || doc.lines.some((l) => !!l.inputVatStatus);
+        if (explicit) {
+          const pend = (await pendingInputVatOf(ctx, [id], tx)).get(id) ?? 0;
+          if (pend > 0) await createPendingTaxInvoice(tx, tenantId, systemId, { ...doc, vatAmount: pend }, docNo);
+        } else if (doc.vatTiming === "ON_PAYMENT") {
+          await createPendingTaxInvoice(tx, tenantId, systemId, doc, docNo);
+        }
       }
       // WO C4: "ออกเอกสารแล้ว" ฝั่งซื้อ — คีย์เดียวกับฝั่งขาย (ผูก docId) ⇒ `createGroupDoc` ที่เรียกต่อไม่ยิงซ้ำ
       await emitDocumentIssued(tx, ctx, {
@@ -1024,6 +1205,7 @@ export async function issueExpenseDoc(
     });
     return { ok: true, docNo };
   } catch (e) {
+    if (isLegalAckRequiredError(e)) return legalAckResult(e);
     return { ok: false, reason: safeReason(e, "ออกเอกสารไม่สำเร็จ") };
   }
 }
@@ -1092,26 +1274,115 @@ async function createPendingTaxInvoice(
   });
 }
 
+export type ReceivePurchaseTaxInvoiceInput = {
+  /** วันที่ในใบกำกับของผู้ขาย · ไม่ส่ง = วันที่ลงภาษีซื้อ (ช่องทางเดิมที่ไม่ส่ง) */
+  vendorInvoiceDate?: Date | null;
+  /** เลขที่ใบกำกับของผู้ขาย → `reference` (≤35) */
+  vendorInvoiceNo?: string | null;
+  /** วันที่ลงภาษีซื้อ (เดือนภาษีที่เคลม) · ไม่ส่ง = วันนี้ (เดือนที่รับจริง) */
+  claimDate?: Date | null;
+  ack?: LegalAck | null;
+};
+
+/** เลขลำดับคีย์โพสต์ของ PTX (รับซ้ำหลังยกเลิกการรับ ⇒ คีย์ใหม่ — คีย์เดิมถูกกลับรายการแล้ว) */
+async function nextPtxEvent(tx: Prisma.TransactionClient, systemId: string, id: string): Promise<string> {
+  const n = await tx.accountJournalEntry.count({ where: { systemId, refType: "AccountDocument", refId: id, reversalOfId: null } });
+  return n === 0 ? "ISSUE" : `RECEIVE${n + 1}`;
+}
+
+/** โหลด PTX ที่รอรับ + ล็อกแถว · ปรับยอดให้ตรงกับภาษีซื้อที่ยังพักจริงของสายเอกสาร (GL) */
+async function loadPendingPtx(tx: Prisma.TransactionClient, tenantId: string, systemId: string, id: string) {
+  const doc = await tx.accountDocument.findFirst({ where: { id, tenantId, systemId } });
+  if (!doc) throw new Error("ไม่พบเอกสาร");
+  if (doc.docType !== "PURCHASE_TAX_INVOICE") throw new Error("ไม่ใช่ใบกำกับภาษีซื้อ");
+  if (doc.status !== "AWAITING_RECEIVE") throw new Error("สถานะไม่ถูกต้อง (ต้องรอรับ)");
+  let vat = doc.vatAmount;
+  let base = doc.subTotal;
+  if (doc.sourceDocId) {
+    const pend = (await pendingInputVatOf({ tenantId, systemId }, [doc.sourceDocId], tx)).get(doc.sourceDocId) ?? 0;
+    vat = Math.max(0, pend);
+    // ฐานภาษีของใบกำกับซื้อ (รายงานภาษีซื้อ/ภ.พ.30 แสดงมูลค่า) = ฐานของใบต้นทางตามสัดส่วน VAT ที่ย้าย
+    const src = await tx.accountDocument.findFirst({ where: { id: doc.sourceDocId, systemId }, select: { subTotal: true, discountAmount: true, vatAmount: true } });
+    if (src && src.vatAmount > 0) base = Math.round(((src.subTotal - src.discountAmount) * vat) / src.vatAmount);
+  }
+  return { doc, vat, base };
+}
+
 // ใบกำกับภาษีซื้อ "รับแล้ว" → RECEIVED + postDocument (โอน 1155 → 1150 เคลม VAT)
+//   ACC T1.5: เก็บวันที่ในใบ + วันที่ลงภาษีซื้อ (ค่าเริ่ม = วันนี้ = เดือนที่รับจริง) · JV ลงวันที่ลงภาษีซื้อ
+//   เคลมข้ามเดือน: ข้อความ "ถือเป็นภาษีซื้อในเดือนภาษี…" · เกินเพดานตารางค่ากฎหมาย / ก่อนเดือนใบ = คำเตือนที่ต้องยืนยัน (ไม่บล็อก)
 export async function receivePurchaseTaxInvoice(
   tenantId: string,
   systemId: string,
   id: string,
+  input: ReceivePurchaseTaxInvoiceInput = {},
+): Promise<{ ok: true; lateNote: string | null; warnings: LegalWarning[] } | { ok: false; reason: string; legal?: LegalAckRequired }> {
+  try {
+    const res = await prisma.$transaction(async (tx) => {
+      const { vat, base } = await loadPendingPtx(tx, tenantId, systemId, id);
+      const claimDate = input.claimDate ?? accountNow();
+      // audit 1214 R3 ต่ำ ▸ ไม่กรอกวันที่ใบกำกับผู้ขาย = วันที่ของรายการรอรับ (วันซื้อ · ใบกำกับออกไม่ก่อนการซื้อ) — เดิม = วันที่เคลม
+      //   ⇒ ตัวเตือนเคลมเกิน 6 เดือน (CVI §17) ไม่ทำงาน · ใช้วันที่เก่าสุดที่เป็นไปได้ = ไม่ทำให้ภาษีซื้อเกิน ◂
+      const ptxDate = input.vendorInvoiceDate ? null : (await tx.accountDocument.findFirst({ where: { id, tenantId, systemId }, select: { issueDate: true } }))?.issueDate ?? null;
+      const vendorInvoiceDate = input.vendorInvoiceDate ?? (ptxDate && ptxDate < claimDate ? ptxDate : claimDate);
+      await assertNotLockedTx(tx, systemId, claimDate);
+      const chk = checkLateClaim(vendorInvoiceDate, claimDate);
+      await legalGateInTx(tx, tenantId, chk.warnings, input.ack, { op: "account.ptx.receive", targetType: "AccountDocument", targetId: id });
+      await tx.accountDocument.update({
+        where: { id },
+        data: {
+          status: "RECEIVED",
+          vatAmount: vat,
+          grandTotal: vat,
+          subTotal: base,
+          vendorInvoiceDate,
+          inputVatClaimDate: claimDate,
+          inputVatLateNote: chk.note,
+          inputVatStatus: "CLAIM",
+          ...(input.vendorInvoiceNo !== undefined ? { reference: input.vendorInvoiceNo ? input.vendorInvoiceNo.trim().slice(0, 35) : null } : {}),
+        },
+      });
+      await tx.accountDocumentLine.updateMany({ where: { documentId: id }, data: { unitPrice: vat, amount: vat } });
+      const ctx = { tenantId, systemId };
+      await ensureAccounting(ctx, tx);
+      await postDocument(ctx, id, tx, { event: await nextPtxEvent(tx, systemId, id) }); // Dr 1150 / Cr 1155 ณ วันที่ลงภาษีซื้อ
+      return { lateNote: chk.note, warnings: chk.warnings };
+    });
+    return { ok: true, ...res };
+  } catch (e) {
+    if (isLegalAckRequiredError(e)) return legalAckResult(e);
+    return { ok: false, reason: safeReason(e, "รับใบกำกับไม่สำเร็จ") };
+  }
+}
+
+/**
+ * ACC T1.4 §7 — ใบกำกับไม่มาแล้ว: PTX ที่รอรับ → "เคลมไม่ได้" (RECEIVED + inputVatStatus NO_CLAIM)
+ *   JV: Dr ภาษีซื้อไม่ขอคืนตามกลุ่มของเหตุ (หรือค่าใช้จ่ายของใบต้นทางตามค่าตั้ง) / Cr 1155 ลงวันที่ `date` (ค่าเริ่มวันนี้)
+ */
+export async function markPurchaseTaxInvoiceNotClaimable(
+  tenantId: string,
+  systemId: string,
+  id: string,
+  input: { reason?: string | null; date?: Date | null } = {},
 ): Promise<{ ok: true } | { ok: false; reason: string }> {
   try {
     await prisma.$transaction(async (tx) => {
-      const doc = await tx.accountDocument.findFirst({ where: { id, tenantId, systemId } });
-      if (!doc) throw new Error("ไม่พบเอกสาร");
-      if (doc.docType !== "PURCHASE_TAX_INVOICE") throw new Error("ไม่ใช่ใบกำกับภาษีซื้อ");
-      if (doc.status !== "AWAITING_RECEIVE") throw new Error("สถานะไม่ถูกต้อง (ต้องรอรับ)");
-      await tx.accountDocument.update({ where: { id }, data: { status: "RECEIVED" } });
+      const { vat } = await loadPendingPtx(tx, tenantId, systemId, id);
+      const date = input.date ?? accountNow();
+      await assertNotLockedTx(tx, systemId, date);
+      const reason = input.reason && nonClaimReasonOf(input.reason) ? input.reason : INPUT_VAT_NONCLAIM_DEFAULT_REASON;
+      await tx.accountDocument.update({
+        where: { id },
+        data: { status: "RECEIVED", vatAmount: vat, grandTotal: vat, inputVatStatus: "NO_CLAIM", inputVatClaimDate: date, inputVatLateNote: null },
+      });
+      await tx.accountDocumentLine.updateMany({ where: { documentId: id }, data: { unitPrice: vat, amount: vat, inputVatStatus: "NO_CLAIM", inputVatReason: reason } });
       const ctx = { tenantId, systemId };
       await ensureAccounting(ctx, tx);
-      await postDocument(ctx, id, tx); // GL-P2P3: Dr 1150 / Cr 1155
+      await postDocument(ctx, id, tx, { event: await nextPtxEvent(tx, systemId, id) });
     });
     return { ok: true };
   } catch (e) {
-    return { ok: false, reason: safeReason(e, "รับใบกำกับไม่สำเร็จ") };
+    return { ok: false, reason: safeReason(e, "บันทึกเคลมไม่ได้ไม่สำเร็จ") };
   }
 }
 
@@ -1132,6 +1403,8 @@ export async function markAssetReceived(
 
 // ─────────────────── บันทึกจ่ายชำระ (+ WHT + 50 ทวิ) ───────────────────
 export type RecordVendorPaymentInput = {
+  /** ACC T6.5 ▸ รับ/จ่ายสกุลต่างประเทศ (คิดโดย fx.fxPaymentPlan · `amount` = ยอดหนี้ที่ตัดเป็นบาท) ◂ */
+  fx?: { fcAmount: number; fxRate: string; fxRateDate: Date; gainLoss: number } | null;
   paidAt?: Date;
   channel?: AccountPayChannel;
   financeAccountId?: string | null;
@@ -1144,6 +1417,8 @@ export type RecordVendorPaymentInput = {
   createdById?: string | null;
   /** WO 1.4: กันบันทึกซ้ำจากการกดปุ่ม/รีทรายซ้ำ — คีย์เดิม = ไม่สร้าง payment/JV ใหม่ */
   idempotencyKey?: string | null;
+  /** ACC T3 ▸ รหัสขยาย · ฐานงวด · ช่องทาง (e-WHT/ตัวแทน) · เงื่อนไข (ออกภาษีให้) — ไม่ส่ง = ฐานคิดจากบรรทัด · หัก ณ ที่จ่ายปกติ ◂ */
+  wht?: PaymentWhtExtra | null;
 };
 
 export async function recordVendorPayment(
@@ -1211,6 +1486,8 @@ export async function recordVendorPaymentInTx(
       });
       if (!doc) throw new Error("ไม่พบเอกสาร");
       if (doc.direction !== "IN") throw new Error("ไม่ใช่เอกสารฝั่งจ่าย");
+      // audit 1214 S3-H1 ▸ หัวกลุ่มไม่มี GL ของตัวเอง — จ่ายผ่านปุ่มของกลุ่มเท่านั้น (ด่านเดียวกับ recordPaymentInTx) ◂
+      if (doc.docType === "BILLING_NOTE" || doc.docType === "COMBINED_PAYMENT") throw new Error(GROUP_HEAD_PAYMENT_REASON[doc.docType]);
       if (!["AWAITING_PAYMENT", "PARTIAL"].includes(doc.status))
         throw new Error("เอกสารนี้จ่ายชำระไม่ได้ในสถานะปัจจุบัน");
       // §9.3 ล็อกข้อมูลก่อนวันที่ — ตรวจที่ "วันที่จ่าย"
@@ -1218,6 +1495,9 @@ export async function recordVendorPaymentInTx(
       const tieOff = input.amount + wht; // ยอดที่ตัดเจ้าหนี้
       const remain = Math.max(0, doc.grandTotal - doc.paidTotal);
       if (tieOff > remain + 1) throw new Error("ยอดจ่ายเกินยอดคงเหลือ");
+      // ACC T3 ▸ ออกภาษีให้ (PAY_ALWAYS/PAY_ONCE): ภาษีไม่ตัดหนี้ (wht = 0) — เก็บเป็น whtBorneSatang · ฐาน = เงินได้รวมภาษีที่ออกแทน (ผู้เรียกส่งมา) ◂
+      const borne = input.wht?.condition === "PAY_ALWAYS" || input.wht?.condition === "PAY_ONCE" ? Math.max(0, Math.round(input.wht.borneSatang ?? 0)) : 0;
+      const whtBase = wht > 0 || borne > 0 ? (typeof input.wht?.baseSatang === "number" ? Math.max(0, Math.round(input.wht.baseSatang)) : await whtInstalmentBaseInTx(tx, systemId, doc, tieOff)) : null;
       const payment = await tx.accountDocumentPayment.create({
         data: {
           tenantId,
@@ -1229,7 +1509,9 @@ export async function recordVendorPaymentInTx(
           amount: input.amount,
           whtAmountSatang: wht,
           whtRateBp: input.whtRateBp ?? null,
+          ...(whtBase !== null ? whtPaymentColumns(input.whtIncomeType ?? null, { ...input.wht, borneSatang: borne }, whtBase) : {}),
           feeAmount: Math.max(0, input.feeAmount ?? 0),
+          ...(input.fx ? { fcAmount: input.fx.fcAmount, fxRate: input.fx.fxRate, fxRateDate: input.fx.fxRateDate, fxGainLoss: input.fx.gainLoss } : {}), // ACC T6.5 ◂
           note: input.note ?? null,
           createdById: input.createdById ?? null,
           idempotencyKey: input.idempotencyKey ?? null,
@@ -1257,11 +1539,16 @@ export async function recordVendorPaymentInTx(
         await postPayment(ctx, payment.id, tx);
       }
       // ออกหนังสือรับรองหัก ณ ที่จ่าย (50 ทวิ) อัตโนมัติ
-      if (wht > 0 && input.whtIncomeType) {
-        // M5: ฐานเงินได้จริง = ยอดจ่ายจริงงวดนี้ก่อน VAT (subTotal × สัดส่วนที่ตัดหนี้) ไม่ย้อนจาก wht/rate
-        const realBase = doc.grandTotal > 0 ? Math.round((doc.subTotal * tieOff) / doc.grandTotal) : tieOff;
+      //   ACC T3.2 ▸ ฐาน = ก่อน VAT เฉพาะรายการที่หัก ตามสัดส่วนสะสม (เดิม subTotal ทั้งใบ × สัดส่วน — รวมสินค้า/ส่วนลดท้ายบิล · ปัดต่องวด) ◂
+      //   ACC T3.6/T3.7 ▸ e-WHT (หลักฐานธนาคารแทน 50 ทวิ) · ผู้ขายเป็นตัวแทนหักภาษี = ไม่ออก 50 ทวิ · ออกภาษีให้ = 50 ทวิ ภาษีที่ออกแทน + เงื่อนไข ◂
+      const certTax = wht > 0 ? wht : borne;
+      const channel = input.wht?.channel === "EWHT" || input.wht?.channel === "AGENT" ? input.wht.channel : "NORMAL";
+      if (certTax > 0 && input.whtIncomeType && channel === "NORMAL") {
         // C3: 50 ทวิ ใช้ paidAt (WHT ตกงวด ภงด. ถูกเดือน)
-        await issueWhtCert(tx, tenantId, systemId, doc, payment.id, wht, input.whtRateBp ?? null, input.whtIncomeType, realBase, payment.paidAt);
+        await issueWhtCert(tx, tenantId, systemId, doc, payment.id, certTax, input.whtRateBp ?? null, input.whtIncomeType, whtBase ?? tieOff, payment.paidAt, {
+          code: input.wht?.code ?? null,
+          condition: borne > 0 ? (input.wht?.condition ?? null) : null,
+        });
       }
   return { status, paymentId, duplicate: false };
 }
@@ -1286,6 +1573,8 @@ async function issueWhtCert(
   incomeType: AccountWhtIncomeType,
   base: number, // M5: ฐานเงินได้จริง (คำนวณจากยอดจ่ายจริง ไม่ย้อนจาก wht/rate)
   issueDate: Date, // C3: = paidAt (WHT ตกงวด ภงด. ถูกเดือน)
+  /** ACC T3 ▸ รหัสขยาย + เงื่อนไขออกภาษีให้ (พิมพ์บน 50 ทวิ — งานพิมพ์ของเลน 2 อ่าน) ◂ */
+  extra: { code?: string | null; condition?: string | null } = {},
 ): Promise<void> {
   // CRM C5.4-N ▸ ยังไม่มีเลข — finalizeDocNos ของตัวห่อออกเลข 50 ทวิ ท้ายธุรกรรม ◂
   const cert = await tx.accountDocument.create({
@@ -1306,6 +1595,8 @@ async function issueWhtCert(
       grandTotal: base,
       whtIncomeType: incomeType,
       whtRateBp: whtRateBp,
+      whtIncomeCode: extra.code ?? null,
+      whtCondition: extra.condition ?? null,
       sourceDocId: source.id,
       sourcePaymentId: paymentId,
       note: "หนังสือรับรองหัก ณ ที่จ่าย (50 ทวิ)",
@@ -1391,12 +1682,30 @@ export async function voidExpenseDoc(
 ): Promise<{ ok: true } | { ok: false; reason: string }> {
   try {
     await prisma.$transaction(async (tx) => {
+      await lockDocumentRow(tx, tenantId, systemId, id); // audit 1214 R3 กลาง 7 ▸ ลำดับเดียวกับขึ้นทะเบียนสินทรัพย์ (ล็อกเอกสารก่อนอ่าน) ◂
       const doc = await tx.accountDocument.findFirst({ where: { id, tenantId, systemId } });
       if (!doc) throw new Error("ไม่พบเอกสาร");
       if (doc.status === "VOIDED" || doc.status === "CANCELLED")
         throw new Error("เอกสารถูกยกเลิกแล้ว");
+      if (doc.docType === "WHT_CERT") throw new Error(WHT_CERT_VOID_REFUSAL); // audit 1214 S2-A (S2-H2) ◂
+      if (!isExpenseDocType(doc.docType)) throw new Error("ไม่ใช่เอกสารฝั่งจ่าย"); // audit 1214 RV2 (MF1) ▸ ยกเลิกเอกสารฝั่งรายรับผ่านทางฝั่งจ่ายไม่ได้ ◂
+      // audit 1214 R3 กลาง 7 ▸ เอกสารซื้อสินทรัพย์ที่ขึ้นทะเบียนแล้ว — ยกเลิกเอกสารแล้วทะเบียนยังมีสินทรัพย์ + ค่าเสื่อม (ต้นทุนในสมุดถูกกลับ) ⇒ ปฏิเสธ ◂
+      if (doc.docType === "ASSET_PURCHASE") {
+        const reg = await tx.accountFixedAsset.findFirst({ where: { systemId, sourceDocumentId: id }, select: { code: true } });
+        if (reg) throw new Error(`เอกสารนี้ขึ้นทะเบียนสินทรัพย์ ${reg.code} แล้ว — ตัดจำหน่าย/จัดการทะเบียนสินทรัพย์นั้นก่อน แล้วจึงยกเลิกเอกสาร`);
+      }
       // §9.3 ล็อกข้อมูลก่อนวันที่
       await assertNotLockedTx(tx, systemId, doc.issueDate);
+      // ACC T1.4 §7 — ยกเลิกใบกำกับภาษีซื้อที่ "รับแล้ว" ของใบซื้อ = ยกเลิกการรับ: กลับรายการ + กลับเป็นรอรับ (VAT กลับไปพัก 1155)
+      if (doc.docType === "PURCHASE_TAX_INVOICE" && doc.status === "RECEIVED" && doc.sourceDocId) {
+        await reverseFor({ tenantId, systemId }, "AccountDocument", id, reason, tx);
+        await tx.accountDocument.update({
+          where: { id },
+          data: { status: "AWAITING_RECEIVE", inputVatStatus: null, inputVatClaimDate: null, inputVatLateNote: null, vendorInvoiceDate: null, voidReason: reason || null },
+        });
+        await tx.accountDocumentLine.updateMany({ where: { documentId: id }, data: { inputVatStatus: null, inputVatReason: null } });
+        return;
+      }
       if (doc.status !== "DRAFT") {
         const activePay = await tx.accountDocumentPayment.count({
           where: { documentId: id, voidedAt: null },
@@ -1418,7 +1727,20 @@ export async function voidExpenseDoc(
         },
       });
       if (posted) {
+        // audit 1214 FIN (B2 5c) ▸ ใบลดหนี้ที่ปรับทะเบียนสินทรัพย์ ⇒ ถอยทะเบียนในธุรกรรมเดียวกับการกลับรายการ (ปฏิเสธเมื่อสินทรัพย์ถูกจำหน่าย/คืนไปแล้ว) ◂
+        if (doc.docType === "CREDIT_NOTE_RECEIVED") await reverseAssetCreditNoteInTx({ tenantId, systemId }, tx, id);
         await reverseFor({ tenantId, systemId }, "AccountDocument", id, reason, tx);
+      }
+      // ACC T1.4 §7 — ใบซื้อที่มีใบกำกับภาษีซื้อ: ยกเลิก/กลับรายการ PTX ด้วย (เดิม 1155 ติดลบเมื่อ PTX รับแล้ว · PTX รอรับค้างในทะเบียน)
+      if (doc.docType === "PURCHASE" || doc.docType === "EXPENSE" || doc.docType === "ASSET_PURCHASE") {
+        const ptxs = await tx.accountDocument.findMany({
+          where: { systemId, docType: "PURCHASE_TAX_INVOICE", sourceDocId: id, status: { in: ["AWAITING_RECEIVE", "RECEIVED"] } },
+          select: { id: true, status: true },
+        });
+        for (const p of ptxs) {
+          if (p.status === "RECEIVED") await reverseFor({ tenantId, systemId }, "AccountDocument", p.id, reason, tx);
+          await tx.accountDocument.update({ where: { id: p.id }, data: { status: "VOIDED", voidedAt: new Date(), voidReason: reason || null } });
+        }
       }
       // CRM C5.4-C ▸ round 11 · R10-7 (a) ฝั่งซื้อ: เอกสารที่หักเงินมัดจำจ่ายถูกยกเลิก ⇒ ใบจ่ายมัดจำกลับเป็นรอหัก (ในธุรกรรมเดียวกัน) ◂
       if (DEPOSIT_DEDUCTIBLE_TYPES.includes(doc.docType)) await releaseDepositDeductionsInTx(tx, tenantId, systemId, id);
@@ -1457,11 +1779,8 @@ export async function createPurchaseOrder(input: {
   refType?: string | null;
   refId?: string | null;
 }) {
-  // PO/APO ไม่โพสต์บัญชี — ใช้ VAT CLAIM เป็น default (มีผลตอนแปลงเป็นบันทึกซื้อ)
-  return createExpenseDoc({
-    ...input,
-    vatPurchaseMode: "CLAIM",
-  });
+  // PO/APO ไม่โพสต์บัญชี — ACC T1.4: สถานะภาษีซื้อตามค่าเริ่ม (คู่ค้า/ธงบัญชี) แล้วส่งต่อตอนแปลงเป็นบันทึกซื้อ (เดิมบังคับ CLAIM)
+  return createExpenseDoc({ ...input });
 }
 
 // ส่งอนุมัติ: DRAFT → AWAITING_APPROVAL
@@ -1539,6 +1858,12 @@ export async function approvePurchaseOrder(
   if (doc.status !== "AWAITING_APPROVAL") return { ok: false, reason: "สถานะไม่ถูกต้อง (ต้องรออนุมัติ)" };
   if (opts?.maxSatang !== undefined && doc.grandTotal > opts.maxSatang)
     return { ok: false, reason: `เกินวงเงินอนุมัติ (จำกัด ฿${(opts.maxSatang / 100).toLocaleString("th-TH")})` };
+  // ACC T6.7 ▸ สายอนุมัติหลายขั้นของร้าน (เปิดอยู่ + มีกฎตรง) — ต้องครบทุกขั้นก่อน (ขั้นสุดท้ายของสายเรียกฟังก์ชันนี้เอง) ◂
+  {
+    const { chainState, chainPendingText } = await import("./approval-chain");
+    const st = await chainState({ tenantId, systemId }, doc);
+    if (st.required && !st.complete) return { ok: false, reason: chainPendingText(st) };
+  }
   // 🔴 WO 9.2 ข้อ 14 — เปลี่ยนสถานะแบบมีเงื่อนไขในคำสั่งเดียว (ไม่ใช่ read-then-write)
   //    กดอนุมัติรัว/2 คนกดพร้อมกัน: ของเดิมผ่านด่าน `status !== AWAITING_APPROVAL` ทั้งคู่
   //    → เขียน approvedById ทับกัน + ยิง audit/webhook ซ้ำ · แบบนี้มีผู้ชนะคนเดียวเสมอ
@@ -1564,10 +1889,12 @@ export async function rejectPurchaseOrder(
 ): Promise<{ ok: true } | { ok: false; reason: string }> {
   const doc = await prisma.accountDocument.findFirst({ where: { id, tenantId, systemId } });
   if (!doc) return { ok: false, reason: "ไม่พบเอกสาร" };
+  // audit 1214 RV2 (MF1) ▸ ตีกลับได้เฉพาะใบสั่งซื้อ (เดิมไม่ตรวจชนิด — ผู้อนุมัติฝั่งจ่ายตีกลับเอกสารรายรับที่รออนุมัติได้) ◂
+  if (doc.docType !== "PURCHASE_ORDER" && doc.docType !== "ASSET_PURCHASE_ORDER") return { ok: false, reason: "ไม่ใช่ใบสั่งซื้อ" };
   if (doc.status !== "AWAITING_APPROVAL") return { ok: false, reason: "สถานะไม่ถูกต้อง" };
   // WO 9.2 ข้อ 14 — เหตุผลเดียวกับ approvePurchaseOrder (ผู้ชนะคนเดียวในคำสั่งเดียว)
   const res = await prisma.accountDocument.updateMany({
-    where: { id, tenantId, systemId, status: "AWAITING_APPROVAL" },
+    where: { id, tenantId, systemId, status: "AWAITING_APPROVAL", docType: doc.docType },
     data: { status: "REJECTED", voidReason: reason || null },
   });
   if (res.count === 0) return { ok: false, reason: "สถานะไม่ถูกต้อง" };
@@ -1614,6 +1941,7 @@ export async function convertPurchaseOrder(
           contactId: source.contactId,
           vatMode: source.vatMode,
           vatTiming: source.vatTiming,
+          inputVatStatus: source.inputVatStatus, // ACC T1.4 — สถานะภาษีซื้อตาม PO
           taxPointBasis: source.taxPointBasis,
           discountAmount: source.discountAmount,
           subTotal: source.subTotal,
@@ -1636,6 +1964,8 @@ export async function convertPurchaseOrder(
               vatRateBp: l.vatRateBp,
               amount: l.amount,
               accountId: l.accountId,
+              inputVatStatus: l.inputVatStatus,
+              inputVatReason: l.inputVatReason,
               productId: l.productId,
             })),
           },
@@ -1644,6 +1974,7 @@ export async function convertPurchaseOrder(
       await tx.accountDocumentRelation.create({
         data: { tenantId, systemId, fromId: source.id, toId: newDoc.id, type: "CONVERT", amount: source.grandTotal },
       });
+      await (await import("./doc-carry")).carryDocExtrasInTx(tx, source.id, newDoc.id); // ACC T6.5–T6.7 ◂
       return newDoc;
     });
     return { ok: true, newId: created.id, toDocType };

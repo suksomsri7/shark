@@ -10,7 +10,10 @@ import type {
   AccountLegalType,
 } from "@prisma/client";
 import { loadAccountSystem } from "./guard";
-import { assertAccountCan, writeAudit } from "./access";
+import { accountCan, assertAccountCan, assertAccountCanDoc, assertAccountCanDocId, mc, viewableDocTypesFor, writeAudit } from "./access";
+import { screenAck, withScreenLegal } from "./legal-gate";
+import { releaseParkedVat } from "./tax-point";
+import { isEntityKind, loadBookLegal, saveBookTax } from "./legal-values";
 import {
   createDocument,
   updateDocument,
@@ -18,6 +21,7 @@ import {
   convertDocument,
   recordPayment,
   voidPayment,
+  replaceTaxInvoice,
   voidDocument,
   setQuotationResponse,
   createContact,
@@ -27,6 +31,7 @@ import {
   saveSettings,
   isVisibleDocType,
   ensurePublicTaxInvoiceLink,
+  revokePublicLink,
   CONFIGURABLE_DOC_TYPES,
   ORG_PREFIXES,
   type LineInput,
@@ -40,10 +45,12 @@ import type { LinkSuggestions, LinkResult } from "./contact-links";
 import type { ContactProfile, ProfileTab } from "./contact-profile";
 import type { MergeFieldChoices, MergeResult, DismissResult } from "./contact-merge";
 import type { AccountDocStatus } from "@prisma/client";
+import { CANCEL_REASON_REQUIRED_TH } from "./cancel-reason"; // ACC T4.4 ◂
 
 // ─────────────────── helpers ───────────────────
 
 const str = (fd: FormData, k: string) => String(fd.get(k) ?? "").trim();
+import { accountDocHrefFor } from "./doc-links";
 const num = (fd: FormData, k: string) => {
   const v = String(fd.get(k) ?? "").trim();
   return v === "" ? undefined : Number(v);
@@ -87,7 +94,7 @@ export async function createDocumentAction(formData: FormData) {
   const systemId = str(formData, "systemId");
   const docType = str(formData, "docType") as AccountDocType;
   const { auth, tenantId, userId } = await loadAccountSystem(systemId);
-  assertAccountCan(auth, "account.doc.create");
+  assertAccountCanDoc(auth, "account.doc.create", docType); // audit 1214 รอบ 2 (A) ▸ ตามฝั่งของเอกสารจริง ◂
   // A5: บล็อกสร้าง docType ที่ยังซ่อน (flow ไม่ครบ)
   if (!isVisibleDocType(docType)) redirect(`/app/sys/${systemId}/account`);
   const lines = parseLines(formData);
@@ -125,7 +132,7 @@ export async function updateDocumentAction(formData: FormData) {
   const docType = str(formData, "docType");
   const id = str(formData, "id");
   const { auth, tenantId, userId } = await loadAccountSystem(systemId);
-  assertAccountCan(auth, "account.doc.create");
+  await assertAccountCanDocId(auth, "account.doc.create", { tenantId, systemId }, id); // audit 1214 รอบ 2 (A) ▸ ตามฝั่งของเอกสารจริง ◂
   await updateDocument(tenantId, systemId, id, {
     contactId: str(formData, "contactId") || null,
     issueDate: date(formData, "issueDate"),
@@ -153,19 +160,81 @@ export async function issueDocumentAction(formData: FormData) {
   const docType = str(formData, "docType");
   const id = str(formData, "id");
   const { auth, tenantId, userId } = await loadAccountSystem(systemId);
-  assertAccountCan(auth, "account.doc.issue");
-  const res = await issueDocument(tenantId, systemId, id);
+  await assertAccountCanDocId(auth, "account.doc.issue", { tenantId, systemId }, id); // audit 1214 รอบ 2 (A) ▸ ตามฝั่งของเอกสารจริง ◂
+  // T0.4 — รหัสคำเตือนกฎหมายที่ผู้ใช้ติ๊กยืนยันในฟอร์ม (LegalWarnings ackName="ack")
+  const ack = screenAck(formData.getAll("ack"), userId);
+  // ACC T1.7 ▸ บริบทการยืนยันรอบงาน — ด่านเดือนที่ยื่นแล้ว (ชั้นลงบัญชี) อ่านรหัสเดียวกัน ◂
+  // ACC T2.8 ▸ ร่างใบเสร็จขายสด: วันที่/บัญชีรับเงินที่เลือกในฟอร์ม (ไม่ส่ง = ค่าเริ่มของ service) ◂
+  const payPaidAt = str(formData, "payPaidAt");
+  const payFinanceId = str(formData, "payFinanceId");
+  const cashSale = /^\d{4}-\d{2}-\d{2}$/.test(payPaidAt) || payFinanceId
+    ? { paidAt: /^\d{4}-\d{2}-\d{2}$/.test(payPaidAt) ? new Date(`${payPaidAt}T05:00:00.000Z`) : null, financeAccountId: payFinanceId || null }
+    : undefined;
+  const res = await withScreenLegal(ack, () => issueDocument(tenantId, systemId, id, { ack, cashSale }));
   await writeAudit({
     tenantId,
     actorId: userId,
     action: "account.doc.issue",
     targetType: "AccountDocument",
     targetId: id,
-    after: res.ok ? { docNo: res.docNo } : { error: res.reason },
+    after: res.ok ? { docNo: res.docNo } : { error: res.reason, ...(res.legal ? { legal: res.legal.warnings.map((w) => w.code) } : {}) },
   });
   const path = `${docPath(systemId, docType)}/${id}`;
   revalidatePath(path);
   redirect(res.ok ? path : `${path}?err=${encodeURIComponent(res.reason)}`);
+}
+
+/** ACC T2.2 — "ยกเลิกและออกแทน" ใบกำกับภาษีที่ผิด (หน้าเอกสาร) · คำเตือน TAX_INVOICE_REPLACE ต้องติ๊กยืนยัน · ไปหน้าใบใหม่เมื่อสำเร็จ */
+export async function replaceTaxInvoiceAction(formData: FormData) {
+  const systemId = str(formData, "systemId");
+  const docType = str(formData, "docType");
+  const id = str(formData, "id");
+  const { auth, tenantId, userId } = await loadAccountSystem(systemId);
+  assertAccountCan(auth, "account.doc.issue");
+  assertAccountCan(auth, "account.doc.void");
+  const ack = screenAck(formData.getAll("ack"), userId);
+  const opt = (k: string) => { const v = str(formData, k); return v ? v : undefined; };
+  const res = await withScreenLegal(ack, () =>
+    replaceTaxInvoice({ tenantId, systemId }, id, {
+      reason: str(formData, "reason"),
+      buyer: { name: opt("buyerName"), taxId: opt("buyerTaxId"), branchCode: opt("buyerBranchCode"), address: opt("buyerAddress") },
+      key: str(formData, "key") || null,
+      ack,
+      createdById: userId,
+    }),
+  );
+  await writeAudit({ tenantId, actorId: userId, action: "account.doc.void", targetType: "AccountDocument", targetId: id, after: res.ok ? { replacedBy: res.newId, docNo: res.newDocNo } : { error: res.reason } });
+  const path = `${docPath(systemId, docType)}/${id}`;
+  revalidatePath(path);
+  if (!res.ok) redirect(`${path}?err=${encodeURIComponent(res.reason)}`);
+  redirect(`${docPath(systemId, "TAX_INVOICE")}/${res.newId}?msg=${encodeURIComponent(`ออกใบกำกับภาษีฉบับใหม่ ${res.newDocNo ?? ""} แทนเลขที่ ${res.oldDocNo ?? ""} แล้ว`)}`);
+}
+
+/**
+ * ACC T1.2 — ปล่อยภาษีขายที่ค้างพัก (หน้าใบแจ้งหนี้ทีละใบ · หน้ารายการภาษีขายค้างพักเป็นชุด)
+ *   ต้องเลือกวันที่ (ไม่มีค่าเริ่ม) + ติ๊กยืนยันคำเตือน TAX_INVOICE_LATE_DATE_CHOICE · ผลลัพธ์กลับไปหน้าเดิมพร้อมข้อความ
+ */
+export async function releaseParkedVatAction(formData: FormData) {
+  const systemId = str(formData, "systemId");
+  const back = str(formData, "back");
+  const ids = formData.getAll("id").filter((v): v is string => typeof v === "string" && v.length > 0 && v.length <= 40).slice(0, 200);
+  const dateRaw = str(formData, "date");
+  const date = dateRaw === "TODAY" || dateRaw === "INVOICE_DATE" ? dateRaw : null;
+  const { auth, tenantId, userId } = await loadAccountSystem(systemId);
+  assertAccountCan(auth, "account.doc.issue");
+  const ack = screenAck(formData.getAll("ack"), userId);
+  const res = await withScreenLegal(ack, () =>
+    releaseParkedVat({ tenantId, systemId }, ids, {
+      date,
+      kinds: { goods: formData.get("goods") !== null || formData.get("services") === null, service: formData.get("services") !== null },
+      ack,
+    }),
+  );
+  const path = back.startsWith(`/app/sys/${systemId}/account`) ? back : `/app/sys/${systemId}/account/tax/parked-vat`;
+  revalidatePath(path);
+  if (!res.ok) redirect(`${path}${path.includes("?") ? "&" : "?"}err=${encodeURIComponent(res.reason)}`);
+  const msg = `ออกใบกำกับ ${res.released.length} ใบ${res.released.length ? ` (${res.released.map((r) => r.taxInvoiceNo).join(", ")})` : ""}${res.skipped.length ? ` · ข้าม ${res.skipped.length} ใบ: ${res.skipped.map((x) => x.reason).slice(0, 2).join(" / ")}` : ""}`;
+  redirect(`${path}${path.includes("?") ? "&" : "?"}msg=${encodeURIComponent(msg)}`);
 }
 
 export async function convertDocumentAction(formData: FormData) {
@@ -174,7 +243,7 @@ export async function convertDocumentAction(formData: FormData) {
   const id = str(formData, "id");
   const toDocType = str(formData, "toDocType") as AccountDocType;
   const { auth, tenantId, userId } = await loadAccountSystem(systemId);
-  assertAccountCan(auth, "account.doc.create");
+  await assertAccountCanDocId(auth, "account.doc.create", { tenantId, systemId }, id); // audit 1214 รอบ 2 (A) ▸ ตามฝั่งของเอกสารจริง ◂
   // A5: ห้ามแปลงไป docType ที่ซ่อน
   if (!isVisibleDocType(toDocType)) {
     redirect(`${docPath(systemId, docType)}/${id}?err=${encodeURIComponent("ยังไม่เปิดใช้เอกสารชนิดนี้")}`);
@@ -201,7 +270,7 @@ export async function recordPaymentAction(formData: FormData) {
   const id = str(formData, "id");
   const { auth, tenantId, userId } = await loadAccountSystem(systemId);
   assertAccountCan(auth, "account.payment.record");
-  const res = await recordPayment(tenantId, systemId, id, {
+  const res = await withScreenLegal(screenAck(formData.getAll("ack"), userId), () => recordPayment(tenantId, systemId, id, {
     paidAt: date(formData, "paidAt"),
     channel: (str(formData, "channel") as AccountPayChannel) || "TRANSFER",
     financeAccountId: str(formData, "financeAccountId") || null,
@@ -211,7 +280,7 @@ export async function recordPaymentAction(formData: FormData) {
     feeAmount: Math.round((num(formData, "feeAmount") ?? 0) * 100),
     note: str(formData, "note") || null,
     createdById: userId,
-  });
+  }));
   await writeAudit({
     tenantId,
     actorId: userId,
@@ -232,14 +301,17 @@ export async function voidPaymentAction(formData: FormData) {
   const paymentId = str(formData, "paymentId");
   const { auth, tenantId, userId } = await loadAccountSystem(systemId);
   assertAccountCan(auth, "account.payment.void");
-  const res = await voidPayment(tenantId, systemId, id, paymentId, str(formData, "reason"));
+  // ACC T4.4 (G2) ▸ เหตุผลการยกเลิกต้องมี (ความครบของรายงานการแก้ไข — ไม่ใช่บล็อกกฎหมาย) · เก็บใน AuditLog ◂
+  const reason = str(formData, "reason").trim();
+  if (!reason) redirect(`${docPath(systemId, docType)}/${id}?err=${encodeURIComponent(CANCEL_REASON_REQUIRED_TH)}`);
+  const res = await withScreenLegal(screenAck(formData.getAll("ack"), userId), () => voidPayment(tenantId, systemId, id, paymentId, reason));
   await writeAudit({
     tenantId,
     actorId: userId,
     action: "account.payment.void",
     targetType: "AccountDocumentPayment",
     targetId: paymentId,
-    after: res.ok ? { ok: true } : { error: res.reason },
+    after: res.ok ? { ok: true, reason } : { error: res.reason, reason },
   });
   const path = `${docPath(systemId, docType)}/${id}`;
   revalidatePath(path);
@@ -273,14 +345,18 @@ export async function voidDocumentAction(formData: FormData) {
   const id = str(formData, "id");
   const { auth, tenantId, userId } = await loadAccountSystem(systemId);
   assertAccountCan(auth, "account.doc.void");
-  const res = await voidDocument(tenantId, systemId, id, str(formData, "reason"));
+  await assertAccountCanDocId(auth, "account.doc.view", { tenantId, systemId }, id); // audit 1214 RV2 (SF2) ▸ ยกเลิกได้เฉพาะเอกสารที่ดูได้ (ตามฝั่งของเอกสาร) ◂
+  // ACC T4.4 (G2) ▸ เหตุผลการยกเลิกต้องมี · เก็บใน AuditLog (รายงานการแก้ไขของบัญชี) ◂
+  const reason = str(formData, "reason").trim();
+  if (!reason) redirect(`${docPath(systemId, docType)}/${id}?err=${encodeURIComponent(CANCEL_REASON_REQUIRED_TH)}`);
+  const res = await voidDocument(tenantId, systemId, id, reason);
   await writeAudit({
     tenantId,
     actorId: userId,
     action: "account.doc.void",
     targetType: "AccountDocument",
     targetId: id,
-    after: res.ok ? { ok: true } : { error: res.reason },
+    after: res.ok ? { ok: true, reason } : { error: res.reason, reason },
   });
   const path = `${docPath(systemId, docType)}/${id}`;
   revalidatePath(path);
@@ -327,6 +403,8 @@ export type ContactFormPayload = {
   defaultPriceMode?: string;
   defaultWhtType?: string;
   defaultWhtRateBp?: number | null;
+  whtRecipient?: string | null;
+  whtAgent?: boolean;
   bankAccountNote?: string;
   arAccountCode?: string;
   apAccountCode?: string;
@@ -450,6 +528,9 @@ export async function saveContactAction(systemId: string, payload: ContactFormPa
     defaultPriceMode: (trimOrNull(payload.defaultPriceMode) as AccountPriceMode | null),
     defaultWhtType: trimOrNull(payload.defaultWhtType),
     defaultWhtRateBp: payload.defaultWhtRateBp ?? null,
+    // ACC T3.1/T3.6 ◂
+    ...(payload.whtRecipient !== undefined ? { whtRecipient: trimOrNull(payload.whtRecipient ?? undefined) } : {}),
+    ...(payload.whtAgent !== undefined ? { whtAgent: payload.whtAgent === true } : {}),
     bankAccountNote: trimOrNull(payload.bankAccountNote),
     arAccountCode: trimOrNull(payload.arAccountCode),
     apAccountCode: trimOrNull(payload.apAccountCode),
@@ -693,9 +774,9 @@ export async function ensurePublicLinkAction(formData: FormData) {
   const docType = str(formData, "docType");
   const id = str(formData, "id");
   const { auth, tenantId, userId } = await loadAccountSystem(systemId);
-  assertAccountCan(auth, "account.doc.issue");
+  assertAccountCan(auth, "account.doc.public_link"); // audit 1214 S2-A ▸ ตารางสิทธิ์: ลิงก์สาธารณะ = doc.public_link (ช่อง "สร้าง" ของรายรับ) เท่า REST ◂
   const res = await ensurePublicTaxInvoiceLink(tenantId, systemId, id);
-  const path = `/app/sys/${systemId}/account/docs/${docType}/${id}`;
+  const path = accountDocHrefFor(systemId, docType, id); // UR8: ตัวสร้างลิงก์เอกสารกลาง
   if (!res.ok) redirect(`${path}?err=${encodeURIComponent(res.reason)}`);
   await writeAudit({ tenantId, actorId: userId, action: "account.doc.public_link", targetType: "AccountDocument", targetId: id });
   revalidatePath(path);
@@ -709,11 +790,24 @@ export async function getOrCreatePublicLinkAction(
   docId: string,
 ): Promise<{ ok: true; token: string } | { ok: false; reason: string }> {
   const { auth, tenantId, userId } = await loadAccountSystem(systemId);
-  assertAccountCan(auth, "account.doc.issue");
+  assertAccountCan(auth, "account.doc.public_link"); // audit 1214 S2-A ▸ ตารางสิทธิ์: ลิงก์สาธารณะ = doc.public_link (ช่อง "สร้าง" ของรายรับ) เท่า REST ◂
   const res = await ensurePublicTaxInvoiceLink(tenantId, systemId, docId);
   if (res.ok) {
     await writeAudit({ tenantId, actorId: userId, action: "account.doc.public_link", targetType: "AccountDocument", targetId: docId });
   }
+  return res;
+}
+
+/** audit 1214 S2-A (R2 ต่ำ) — เพิกถอนลิงก์สาธารณะของเอกสาร (ลิงก์ที่ส่งไปแล้วเปิดไม่ได้) · rotate = ออกลิงก์ใหม่แทน */
+export async function revokePublicLinkAction(
+  systemId: string,
+  docId: string,
+  rotate = false,
+): Promise<{ ok: true; token: string | null } | { ok: false; reason: string }> {
+  const { auth, tenantId, userId } = await loadAccountSystem(systemId);
+  assertAccountCan(auth, "account.doc.public_link");
+  const res = await revokePublicLink(tenantId, systemId, docId, { rotate });
+  if (res.ok) await writeAudit({ tenantId, actorId: userId, action: "account.doc.public_link.revoke", targetType: "AccountDocument", targetId: docId, after: { rotate } });
   return res;
 }
 
@@ -762,7 +856,7 @@ export async function saveSettingsAction(formData: FormData) {
       ? {}
       : {
           vatRegistered: str(formData, "vatRegistered") === "1",
-          vatRateBp: num(formData, "vatRateBp") ?? 700,
+          vatRateBp: num(formData, "vatRateBp") ?? undefined, // ACC T0.2 ▸ อัตราอยู่ที่ตารางค่ากฎหมาย ◂
           taxPointBasis: (str(formData, "taxPointBasis") as AccountVatTiming) || "ON_ISSUE",
         }),
     defaultDueDays: num(formData, "defaultDueDays") ?? 30,
@@ -770,6 +864,12 @@ export async function saveSettingsAction(formData: FormData) {
     footerNote: str(formData, "footerNote") || null,
     ...(sentDocTypeFields ? { docTypes } : {}),
   });
+  // ACC T0.1 ▸ ประเภทผู้ประกอบการ = ค่าตั้งของเครื่องยนต์ (ชั้น ACCOUNT_BOOK) — เขียนเฉพาะเมื่อฟอร์มส่งมาและค่าเปลี่ยน ◂
+  const entityKind = str(formData, "entityKind");
+  if (isEntityKind(entityKind) && entityKind !== (await loadBookLegal({ tenantId, systemId })).entityKind) {
+    const r = await saveBookTax({ ...mc(auth), userId }, { tenantId, systemId }, { entityKind });
+    if (!r.ok) throw new Error(r.issues.map((i) => i.messageTh).join(" · ") || "บันทึกประเภทผู้ประกอบการไม่สำเร็จ");
+  }
   await writeAudit({
     tenantId,
     actorId: userId,
@@ -793,11 +893,13 @@ export async function loadContactProfileAction(
   opts?: { tab?: ProfileTab; docType?: AccountDocType | null; status?: AccountDocStatus | null; page?: number },
 ): Promise<ContactProfile | null> {
   const { auth, tenantId, userId } = await loadAccountSystem(systemId);
-  assertAccountCan(auth, "account.contact.manage");
+  assertAccountCan(auth, "account.contact.view"); // audit 1214 A2 ▸ แท็บโปรไฟล์ = ดู (manage/merge ⇒ view) ◂
   const { contactProfile } = await import("./contact-profile");
   const { crmViewerOfSession } = await import("./contact-links");
   return contactProfile({ tenantId, systemId }, contactId, {
     crmViewer: crmViewerOfSession(userId, auth.active),
+    viewableTypes: viewableDocTypesFor(auth), // audit 1214 รอบ 2 (A) ◂
+    canManage: accountCan(auth, "account.contact.manage"),
     base: `/app/sys/${systemId}/account`,
     tab: opts?.tab,
     docType: opts?.docType ?? null,

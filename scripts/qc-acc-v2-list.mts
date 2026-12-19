@@ -116,8 +116,11 @@ for (const [dt, flyout] of Object.entries(NAV_FLYOUT_TABS)) {
 
 // ═══════════════ L6 — INVOICE ต้องตรง f3-invoice-list.png เป๊ะ (ground truth) ═══════════════
 const invoiceTabs = LIST_TABS.INVOICE ?? [];
-eq("L6 INVOICE ชุดคีย์แท็บตรง f3", invoiceTabs.map((t) => t.key).join(","), "all,draft,awaiting,partial,paid,overdue,cancelled");
-eq("L6 INVOICE ชุดป้ายแท็บตรง f3", invoiceTabs.map((t) => t.label).join(","), "ทั้งหมด,ร่าง,รอชำระ,ชำระบางส่วน,ชำระแล้ว,พ้นกำหนด,ยกเลิก");
+// ORACLE-EDIT (ACC T7a · 19 พ.ย.): แท็บ "ตัดหนี้สูญ" (ของค้าง T5c) ไม่อยู่ในแบบ f3 — ประกาศ hideWhenZero = ซ่อนเมื่อไม่มีรายการ
+//   ⇒ ชุดที่ร้านทั่วไปเห็น (ไม่มีใบตัดหนี้สูญ) ยังตรง f3 เป๊ะ · เทียบเฉพาะแท็บที่ไม่ใช่ hideWhenZero ◂
+const f3Tabs = invoiceTabs.filter((t) => !(t as { hideWhenZero?: boolean }).hideWhenZero);
+eq("L6 INVOICE ชุดคีย์แท็บตรง f3", f3Tabs.map((t) => t.key).join(","), "all,draft,awaiting,partial,paid,overdue,cancelled");
+eq("L6 INVOICE ชุดป้ายแท็บตรง f3", f3Tabs.map((t) => t.label).join(","), "ทั้งหมด,ร่าง,รอชำระ,ชำระบางส่วน,ชำระแล้ว,พ้นกำหนด,ยกเลิก");
 assert("L6 INVOICE แท็บ overdue มี tone=danger", invoiceTabs.find((t) => t.key === "overdue")?.tone === "danger");
 
 // ═══════════════ L7 — (DB) INVOICE tabCounts ตรง acc-v2-expected.json.invoiceTabs ═══════════════
@@ -126,9 +129,12 @@ const expectedPath = join(ROOT, "scripts/acc-v2-expected.json");
 //    เหตุผล (WO 0.7): `acc-v2-expected.json` ที่ commit ไว้เก็บ id ของ Neon branch `wo-acc-v2-qc`
 //    บน CI แต่ละ shard มี branch ของตัวเอง ⇒ id คนละชุด · ตัวเลข (invoiceTabs) ต่างหากที่เสถียรข้าม branch
 const { prisma } = await import("@/lib/core/db");
-const { resolveAccV2Scope } = (await import("./acc-v2-env.mts" as string)) as {
+const { resolveAccV2Scope, pinQcAccountClock } = (await import("./acc-v2-env.mts" as string)) as {
   resolveAccV2Scope: (p: unknown) => Promise<{ tenantId: string; systemId: string } | null>;
+  pinQcAccountClock: () => Promise<Date>;
 };
+// เฉลย invoiceTabs ตรึงที่ QC.today ⇒ "พ้นกำหนด" ต้องคิด ณ วันเดียวกัน ไม่ใช่นาฬิกาเครื่อง (T0.3b)
+const qcClock = await pinQcAccountClock();
 const qcScope = await resolveAccV2Scope(prisma);
 if (!existsSync(expectedPath)) {
   bad("L7 มีไฟล์เฉลย acc-v2-expected.json", `ไม่พบ ${expectedPath} — รัน seed-acc-v2-qc.mts ก่อน`);
@@ -154,7 +160,7 @@ if (!existsSync(expectedPath)) {
     eq(`L8 ${dt} ผลรวม all = Σ ทุกแท็บที่ไม่ใช่ "all"`, c.all, sumNonAll);
 
     // oracle อิสระ: นับตรงจาก DB ไม่ผ่าน computeListTabCounts — AWAITING_PAYMENT ที่ "ยังไม่เลย" dueDate เท่านั้น
-    const now = new Date();
+    const now = qcClock; // วันเดียวกับนาฬิกาที่ computeListTabCounts ใช้ (ตรึงไว้ด้านบน)
     const rawAwaitingTotal = await prisma.accountDocument.count({ where: { tenantId, systemId, docType: dt, status: "AWAITING_PAYMENT" } });
     const rawAwaitingOverdue = await prisma.accountDocument.count({
       where: { tenantId, systemId, docType: dt, status: "AWAITING_PAYMENT", dueDate: { lt: now } },
@@ -191,6 +197,25 @@ if (existsSync(expectedPath)) {
   eq("L10 listDocumentsPaged sort=docNo เรียง desc ตรงกับ sort ฝั่ง JS อิสระ", JSON.stringify(gotOrder), JSON.stringify(wantOrder));
 } else {
   bad("L9/L10 ทดสอบ page bounds + sort ด้วยข้อมูลจริง", "ไม่พบเฉลย acc-v2-expected.json — ข้าม (นับเป็นตก ไม่ใช่ข้าม)");
+}
+
+// ═══════════════ UR5 (audit 1214) — ฟอร์มตัวกรองส่งต่อพารามิเตอร์ที่ไม่ใช่ตัวกรอง (docType/sort/dir/size) ═══════════════
+{
+  console.log("\nUR5 ตัวกรองไม่ทิ้ง docType/sort:");
+  const urlMod = await import("@/components/account-v2/url");
+  const lf = readFileSync(join(process.cwd(), "src/components/account-v2/ListFilters.tsx"), "utf8");
+  const dlp = readFileSync(join(process.cwd(), "src/components/account-v2/DocListPage.tsx"), "utf8");
+  const fields = ["preset", "from", "to", "contactId", "q", "tags", "creator", "amountMin", "amountMax"];
+  const carried = urlMod.carryOverParams({ docType: "ASSET_PURCHASE_ORDER", sort: "date", dir: "asc", size: "50", q: "x", preset: "this_year", page: "3", tab: "draft" }, [...fields, "page", "tab"]);
+  eq("UR5 carryOverParams เก็บ docType/sort/dir/size · ตัดช่องตัวกรอง/page/tab", JSON.stringify(carried), JSON.stringify({ docType: "ASSET_PURCHASE_ORDER", sort: "date", dir: "asc", size: "50" }));
+  eq("UR5 carryOverParams รับ URLSearchParams + ค่าว่างไม่ส่ง", JSON.stringify(urlMod.carryOverParams(new URLSearchParams("docType=PURCHASE_TAX_INVOICE&q=&sort="), fields)), JSON.stringify({ docType: "PURCHASE_TAX_INVOICE" }));
+  assert("UR5 DocListPage ส่ง hiddenFields จาก carryOverParams + ใช้ชุดชื่อช่องเดียวกับฟอร์ม (LIST_FILTER_FIELDS)", dlp.includes("carryOverParams(searchParams, [...LIST_FILTER_FIELDS") && JSON.stringify(urlMod.LIST_FILTER_FIELDS) === JSON.stringify(fields) && !lf.includes("export const LIST_FILTER_FIELDS"));
+  // audit 1214 H-16: ช่องวันที่เป็น DateInput (ไทย) แล้ว — กติกา UR5 เดิมคงอยู่: ส่งตอนออกจากช่องเมื่อค่าเปลี่ยน (onCommit ของ DateInput
+  //   เรียกใน onBlur และเฉพาะเมื่อค่าต่างจากตอนเข้าช่อง) · ไม่ส่งระหว่างพิมพ์ (ไม่มี onChange → submit)
+  const di = readFileSync(join(process.cwd(), "src/components/account-v2/DateInput.tsx"), "utf8");
+  assert("UR5 ช่องวันที่ส่งตอน blur (ไม่ใช่ทุกตัวอักษร)",
+    /<DateInput name="from"[^>]*onCommit=\{autoCommit\}/.test(lf) && /<DateInput name="to"[^>]*onCommit=\{autoCommit\}/.test(lf) && !/type="date"/.test(lf) &&
+      /onBlur=\{\(\) => \{[^}]*if \(onCommit && iso !== atFocusRef\.current\) onCommit\(iso\)/.test(di) && !/onChange=\{autoSubmit\}[^>]*name="(from|to)"/.test(lf));
 }
 
 console.log(`\n===== QC WO 1.1 =====`);

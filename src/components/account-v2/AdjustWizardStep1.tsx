@@ -1,4 +1,5 @@
 "use client";
+import { DateInput } from "@/components/account-v2/DateInput";
 
 import Link from "next/link";
 import { useState } from "react";
@@ -139,8 +140,9 @@ export function AdjustWizardStep1({
               </label>
               {preset === "custom" && (
                 <>
-                  <input type="date" name="from" defaultValue={filters.from} className="input w-auto" />
-                  <input type="date" name="to" defaultValue={filters.to} className="input w-auto" />
+                  {/* H-16: ช่องวันที่ไทย */}
+                  <span className="w-40"><DateInput name="from" defaultValue={filters.from} testId="adjust-from" /></span>
+                  <span className="w-40"><DateInput name="to" defaultValue={filters.to} testId="adjust-to" /></span>
                 </>
               )}
               <label className="flex items-center gap-1.5 rounded-lg border px-2 text-sm">
@@ -344,7 +346,8 @@ export function AdjustWizardStep1({
 
       {/* footer: มือถือ = แถวสรุป (บรรทัดเดียว ตัดคำ) เหนือแถวปุ่ม [ยกเลิก][ถัดไป flex-1] · เดสก์ท็อป = แถวเดียวเดิม
           `pr-20` กันปุ่มไปทับ orb AI ที่ลอยมุมขวาล่าง (`fixed bottom-4 right-4`) — เดสก์ท็อปไม่มี orb ทับ จึงคืน pr ปกติ */}
-      <div className="sticky bottom-0 z-20 border-t bg-[color:var(--color-surface)] py-3 pr-20 pl-4 md:px-4">
+      {/* UR3: ในแอป pr ตามปุ่มลอยของแอป (88px) แทน pr-20 ของ orb เว็บ (data-fab-bar · globals.css) */}
+      <div className="sticky bottom-0 z-20 border-t bg-[color:var(--color-surface)] py-3 pr-20 pl-4 md:px-4" data-fab-bar="">
         <div className="mb-2 truncate text-xs text-[color:var(--color-muted)] md:hidden" data-testid="wizard-summary-m">
           {summaryText}
         </div>

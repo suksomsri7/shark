@@ -23,12 +23,15 @@ const accEnv = (await import("./acc-v2-env.mts" as string)) as {
     expectedPath: string;
     shotsDir: string;
     today: string;
-    oracleValidUntil: string;
+    asOfIso: string;
   };
+  pinQcAccountClock: () => Promise<Date>;
 };
-const { loadQcEnv, QC } = accEnv;
+const { loadQcEnv, QC, pinQcAccountClock } = accEnv;
 
 const { host } = loadQcEnv();
+// เฉลยตรึงที่ QC.today ⇒ "พ้นกำหนด" ต้องคิด ณ วันเดียวกัน ไม่ใช่นาฬิกาเครื่อง (T0.3b)
+const QC_CLOCK = await pinQcAccountClock();
 if (!existsSync(QC.expectedPath)) {
   console.error(`❌ ไม่พบเฉลย ${QC.expectedPath} — รัน pnpm exec tsx scripts/seed-acc-v2-qc.mts ก่อน`);
   process.exit(1);
@@ -873,9 +876,18 @@ console.log("\nJ. กล่องขาเข้า + ผลอ่าน AI");
     eq("S12", "ใบแจ้งหนี้ตัวอย่างติดแท็กไว้ (ผูกผ่าน tags[] เดิม)", taggedDoc?.tags ?? null, ["ทริปสิมิลัน"]);
     const rows = await docSetMod.docNumberingRows({ tenantId, systemId }, (dt) => String(dt), new Date(`${QC.today}T12:00:00+07:00`));
     eq("S13", "ตารางเลขที่เอกสารครบทุกชนิดที่ตั้งค่าได้", rows.length, want.numberedDocTypes);
+    // ORACLE-EDIT (audit 1214 รอบ 2 · B): seed เหลือรูปแบบที่ร้านตั้งเองตัวเดียว (ใบเสนอราคา) · ใบแจ้งหนี้ใช้ค่าเริ่มต้น
     const ivRow = rows.find((r) => r.docType === "INVOICE");
-    chk("S14", "ตัวอย่างเลขถัดไปของใบแจ้งหนี้ใช้รูปแบบ INV-{ปีสั้น}{เดือน}-{0000}", /^INV-\d{4}-\d{4}$/.test(ivRow?.example ?? ""), ivRow?.example);
-    chk("S15", "เอกสารที่ seed ไว้ยังคงเลขเดิม (ตั้งค่าใหม่ไม่ย้อนไปแก้ของเก่า)", (await prisma.accountDocument.count({ where: { systemId, docType: "INVOICE", docNo: { startsWith: "INV-" } } })) === 0, "ไม่มีใบเก่าที่ถูกเปลี่ยนเลข");
+    const qoRow = rows.find((r) => r.docType === "QUOTATION");
+    chk("S14", "ตัวอย่างเลขถัดไป: ใบแจ้งหนี้ = ค่าเริ่มต้น IV-{ปี}-{เดือน}-{0000} · ใบเสนอราคา = ที่ร้านตั้ง QO-{ปี}-{00000}", /^IV-\d{4}-\d{2}-\d{4}$/.test(ivRow?.example ?? "") && /^QO-\d{4}-\d{5}$/.test(qoRow?.example ?? ""), `${ivRow?.example} ${qoRow?.example}`);
+    // audit 1214 รอบ 2 (C11) ▸ กฎเอกสารประจำของคู่ซ้ำสาธิตมีบรรทัดจริง (เดิม seed เขียนรูปผิด ⇒ 0 บรรทัด) ◂
+    {
+      const { parseRecurringTemplate } = await import("@/lib/modules/account/recurring-shared");
+      const r = await prisma.accountRecurringRule.findFirst({ where: { systemId, name: { contains: "คู่ซ้ำสาธิต" } }, select: { templateJson: true } });
+      const t = parseRecurringTemplate(r?.templateJson ?? null, { allowed: [0, 700], defaultBp: 700 } as never);
+      chk("S16", "กฎ 'คู่ซ้ำสาธิต' มีบรรทัดในแม่แบบ ≥ 1 (ชื่อ + ราคา/หน่วยเป็นสตางค์)", !!r && t.lines.length >= 1 && t.lines[0]!.name.length > 0 && t.lines[0]!.unitPriceSatang > 0, `${t.lines.length} บรรทัด`);
+    }
+    chk("S15", "เอกสารที่ seed ไว้ยังคงเลขเดิม (ตั้งค่าใหม่ไม่ย้อนไปแก้ของเก่า)", (await prisma.accountDocument.count({ where: { systemId, docNo: { startsWith: "IV-2026-" } } })) > 0 && (await prisma.accountDocument.count({ where: { systemId, docType: "QUOTATION", docNo: { startsWith: "QO-" } } })) === 0, "ไม่มีใบเก่าที่ถูกเปลี่ยนเลข");
   }
 }
 
@@ -1024,19 +1036,25 @@ console.log("\nU. สิทธิ์ผู้ใช้งาน + การเ�
       "ready",
       "ready",
     );
-    eq("U18", "หัวข้อย่อยของ 2 หมวดใหม่", [navMod3.PERMISSION_SETTINGS_SUBS.length, navMod3.CONNECTION_SETTINGS_SUBS.length], [2, 3]);
+    eq("U18", "หัวข้อย่อยของ 2 หมวดใหม่", [navMod3.PERMISSION_SETTINGS_SUBS.length, navMod3.CONNECTION_SETTINGS_SUBS.length], [3, 3]); // ORACLE-EDIT T7c: สิทธิ์ผู้ใช้งาน +หัวข้อ "วงเงินของเลขา" (ค่าตั้งวงเงินของเลขาต่อบทบาท)
   }
 }
 
-// ─────────── H. อายุของข้อสอบ ───────────
-console.log("\nH. อายุของชุดข้อมูล");
-chk(
-  "H1",
-  `ยังอยู่ในช่วงที่ตัวเลข "พ้นกำหนด" เชื่อถือได้ (ถึง ${E.oracleValidUntil})`,
-  Date.now() <= new Date(`${E.oracleValidUntil}T23:59:59+07:00`).getTime(),
-  new Date().toISOString().slice(0, 10),
-  `≤ ${E.oracleValidUntil}`,
-);
+// ─────────── H. นาฬิกาของข้อสอบ ───────────
+// เดิม H1 = "ยังไม่เลย oracleValidUntil" (ข้อสอบเน่าเองตามปฏิทิน) · T0.3b: ตรึงนาฬิกาพ้นกำหนดแทน
+// ⇒ ยืนยันว่าตรึงจริงและตรงวันเดียวกับเฉลย (ถ้าไม่ตรึง ตัวเลข B2/B3/B9/D ขยับตามวันที่รันจริง)
+console.log("\nH. นาฬิกาของชุดข้อมูล");
+{
+  const clockMod = await import("@/lib/modules/account/clock");
+  chk(
+    "H1",
+    `นาฬิกาพ้นกำหนดของโมดูลบัญชีตรึงที่ ${QC.asOfIso} (ตัวเลขพ้นกำหนดไม่เน่าตามวันที่รันจริง)`,
+    clockMod.isAccountClockPinned() && clockMod.accountNow().getTime() === QC_CLOCK.getTime() && QC_CLOCK.getTime() === new Date(QC.asOfIso).getTime(),
+    clockMod.accountNow().toISOString(),
+    new Date(QC.asOfIso).toISOString(),
+  );
+  chk("H2", "เฉลยถูก seed ณ วันอ้างอิงเดียวกัน (E.today · E.asOf)", E.today === QC.today && E.asOf === QC.asOfIso, { today: E.today, asOf: E.asOf }, { today: QC.today, asOf: QC.asOfIso });
+}
 
 console.log(`\n===== QC SEED CHECK บัญชี V2 =====`);
 console.log(`ผ่าน ${pass} · ตก ${fail} (รวม ${pass + fail} ข้อ)`);

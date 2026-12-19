@@ -36,7 +36,15 @@ export type ApiOpCtx<TInput> = {
  * ชื่อต้องขึ้นต้นด้วยชื่อโมดูล (`account_` / `kanban_`) และ **คงที่ตลอดไป** (โมเดล/สกิลของลูกค้าอ้างชื่อนี้)
  * `hint` = ประโยคอังกฤษสั้น ๆ ต่อท้าย summary เพื่อบอกผู้ช่วยว่า "เมื่อไหร่ควรเรียกตัวนี้"
  */
-export type ApiOpTool = { name: string; hint?: string; risk?: "DESTRUCTIVE" };
+/**
+ * `skill` — (ACC T7.1) สกิลของเลขาที่ถือเครื่องมือนี้ เมื่อโมดูลแบ่งเครื่องมือเป็นหลายสกิลตามหมวด (บัญชี: `account` · `account_records` ·
+ * `account_money` · `account_ledger` · `account_settings`) · ไม่ระบุ = สกิลหลักของโมดูล (พฤติกรรมเดิมทุกโมดูล)
+ */
+/**
+ * `batch` — (ACC T7.6) op อ่านที่คืน `proposals: [{ tool, args, title }]` (+ `batchTitle`) = "ชุดข้อเสนอ" — ชั้นเครื่องมือของเลขา
+ *   สร้างข้อเสนอทีละใบผ่านเครื่องมือนั้น (รั้วเดียวกันทุกข้อ) แล้วผูกเป็นชุดให้ยืนยันทีละใบหรือทั้งชุด · ไม่ประกาศ = อ่านธรรมดา
+ */
+export type ApiOpTool = { name: string; hint?: string; risk?: "DESTRUCTIVE"; skill?: string; batch?: boolean };
 
 export type ApiOp = {
   id: string;
@@ -48,6 +56,11 @@ export type ApiOp = {
   kind: ApiOpKind;
   /** permission key ของ RBAC ที่คีย์ต้องมี (ผ่าน IMPLIES ได้) */
   action: string;
+  /**
+   * audit 1214 S2-A — คีย์ทางเลือกที่ผ่านด่านแรกได้เช่นกัน (มีตัวใดตัวหนึ่ง = ผ่านด่านแรก) · op ต้องตรวจคีย์ที่ถูกต้องเองในตัว
+   *   ใช้กับ op เอกสารของบัญชีที่รับได้ทั้งสองฝั่ง: action = คีย์ฝั่งรายรับ · altActions = คีย์ฝั่งรายจ่าย (side-guard ตัดสินตามชนิดเอกสารจริง)
+   */
+  altActions?: readonly string[];
   rate?: ApiRateKind;
   /** คำอธิบายภาษาอังกฤษ (คู่มือหลัก + OpenAPI) — ASCII ล้วน */
   summary: string;

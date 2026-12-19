@@ -1,6 +1,8 @@
 import { tenantDb } from "@/lib/core/db";
-import type { AccountDocStatus, AccountDocType, AccountLedgerType, Prisma } from "@prisma/client";
+import { Prisma, type AccountDocStatus, type AccountDocType, type AccountLedgerType } from "@prisma/client";
 import { DOC_LABEL, STATUS_LABEL, familyCreditByInvoice, isOverdue } from "./service";
+import { BAD_DEBT_LABEL_TH } from "./bad-debt-shared"; // ACC 19 พ.ย. ◂
+import { accountNow } from "./clock";
 import { EXP_DOC_LABEL } from "./expense";
 import { financeBalances } from "./finance";
 import { agingBucket, emptyAging, type AgingGrand } from "./reports";
@@ -456,7 +458,7 @@ export async function cashPosition(
   meter?: QueryMeter,
 ): Promise<CashPosition> {
   const db = dbOf(ctx, meter);
-  const now = opts.now ?? new Date();
+  const now = opts.now ?? accountNow();
   const periodKey = periodKeyBkk(now);
   bump(meter, 1 + FINANCE_BALANCES_QUERIES);
   const [balances, glRows] = await Promise.all([
@@ -527,12 +529,12 @@ function summaryFromDocs(
     side.count += 1;
     side.amount += outstanding;
     if (d.contactId) contacts[d.direction === "IN" ? "IN" : "OUT"].add(d.contactId);
-    if (isOverdue({ status: d.status, dueDate: d.dueDate, validUntil: d.validUntil })) {
+    if (isOverdue({ status: d.status, dueDate: d.dueDate, validUntil: d.validUntil }, asOf)) {
       side.overdueCount += 1;
       side.overdueAmount += outstanding;
     }
-    // อายุหนี้ใช้ยอดคงค้างก่อนหักใบลดหนี้ — นิยามเดียวกับ agingReport (grandTotal − paidTotal)
-    const agingAmount = d.grandTotal - d.paidTotal;
+    // audit 1214 R4 ▸ อายุหนี้ = ยอดค้างเดียวกับด้านบน (ฝั่งรับหักใบลดหนี้ของครอบครัว) — นิยามเดียวกับ agingReport ปัจจุบัน (เดิมยอดก่อนหักใบลดหนี้) ◂
+    const agingAmount = d.direction === "IN" ? d.grandTotal - d.paidTotal : outstanding;
     if (agingAmount > 0) {
       const due = d.dueDate ?? d.issueDate;
       const bucket = agingBucket(Math.floor((asOf.getTime() - due.getTime()) / DAY_MS));
@@ -554,8 +556,8 @@ const OPEN_STATUSES: AccountDocStatus[] = ["AWAITING_PAYMENT", "PARTIAL"];
  *    แต่มันคือ "การเรียกเก็บใบแจ้งหนี้ที่นับไปแล้ว" ⇒ ถ้านับด้วยจะเป็นลูกหนี้ซ้ำสองเท่า
  *    (ของเดิม `agingReport(direction OUT)` ไม่ได้กรอง — จดเป็นข้อค้นพบใน ledger/wo-notes/2.1.md)
  */
-async function loadOpenDocs(db: Db): Promise<{ docs: OpenDocRow[]; cn: Map<string, number> }> {
-  const [docs, cns] = await Promise.all([
+async function loadOpenDocs(db: Db, systemId: string, meter?: QueryMeter): Promise<{ docs: OpenDocRow[]; cn: Map<string, number> }> {
+  const [docs] = await Promise.all([
     db.accountDocument.findMany({
       where: {
         direction: { in: ["OUT", "IN"] },
@@ -573,16 +575,15 @@ async function loadOpenDocs(db: Db): Promise<{ docs: OpenDocRow[]; cn: Map<strin
         issueDate: true,
         status: true,
         validUntil: true,
+        docType: true,
       },
     }),
-    db.accountDocument.groupBy({
-      by: ["sourceDocId"],
-      where: { docType: "CREDIT_NOTE", status: { notIn: ["DRAFT", "VOIDED", "CANCELLED"] } },
-      _sum: { grandTotal: true },
-    }),
   ]);
-  const cn = new Map<string, number>();
-  for (const c of cns) if (c.sourceDocId) cn.set(c.sourceDocId, c._sum.grandTotal ?? 0);
+  // audit 1214 R4 ▸ ใบลดหนี้ของ "ครอบครัว" ใบแจ้งหนี้ (อ้างใบเสร็จ/ใบกำกับของมันด้วย) — คำสั่ง raw เดียวแทน groupBy ใบลดหนี้ที่อ้างตรง
+  //   ⇒ KPI ลูกหนี้/พ้นกำหนด/อายุหนี้ ตรงกับค้างชำระต่อแถว (docOutstandingOf) และ agingReport · มิเตอร์บวกเอง (raw) ◂
+  const ivIds = (docs as (OpenDocRow & { docType: string })[]).filter((d) => d.direction === "OUT" && d.docType === "INVOICE").map((d) => d.id);
+  const cn = ivIds.length ? await familyCreditByInvoice(db as unknown as Prisma.TransactionClient, systemId, ivIds) : new Map<string, number>();
+  if (ivIds.length) bump(meter);
   return { docs: docs as OpenDocRow[], cn };
 }
 
@@ -593,8 +594,8 @@ export async function receivablePayableSummary(
   meter?: QueryMeter,
 ): Promise<ReceivablePayableSummary> {
   const db = dbOf(ctx, meter);
-  const { docs, cn } = await loadOpenDocs(db);
-  return summaryFromDocs(docs, cn, opts.now ?? new Date());
+  const { docs, cn } = await loadOpenDocs(db, ctx.systemId, meter);
+  return summaryFromDocs(docs, cn, opts.now ?? accountNow());
 }
 
 // ─────────────────── 5) "เอกสารที่ออก" (§4 บล็อก 6) ───────────────────
@@ -797,17 +798,39 @@ async function contactNames(db: Db, ids: string[]): Promise<Map<string, string>>
   return new Map(rows.map((r) => [r.id, r.name]));
 }
 
+/** ตัวหาชื่อผู้ติดต่อ (ids → ชื่อ) — ส่งเข้า top* เพื่อให้หลายบล็อกในหน้าเดียวใช้คำสั่งเดียวกัน */
+export type ContactNameSource = (ids: string[]) => Promise<Map<string, string>>;
+
+/**
+ * ACC T2 (งบ query) ▸ รวมการหาชื่อผู้ติดต่อของ `parties` บล็อกในหน้าเดียวเป็นคำสั่งเดียว — รอจนทุกบล็อกส่ง ids มาครบ
+ * (บล็อกที่ไม่มี id ก็ต้องเรียกด้วย [] เสมอ ไม่งั้นค้าง) แล้วยิง findMany ครั้งเดียว · ใช้ได้ครั้งเดียวต่อหน้า ◂
+ */
+export function batchedContactNames(ctx: DashCtx, parties: number, meter?: QueryMeter): ContactNameSource {
+  const want = new Set<string>();
+  let arrived = 0;
+  let release!: (m: Map<string, string>) => void;
+  let fail!: (e: unknown) => void;
+  const all = new Promise<Map<string, string>>((res, rej) => { release = res; fail = rej; });
+  return (ids) => {
+    for (const id of ids) want.add(id);
+    arrived += 1;
+    if (arrived === parties) contactNames(dbOf(ctx, meter), [...want]).then(release, fail);
+    return all;
+  };
+}
+
 /** "ขายใครได้มากที่สุด" — 2 query (groupBy + ชื่อผู้ติดต่อ) */
 export async function topCustomers(
   ctx: DashCtx,
   range: { from: Date; to: Date },
   n = 5,
   meter?: QueryMeter,
+  names?: ContactNameSource,
 ): Promise<TopContactRow[]> {
   const db = dbOf(ctx, meter);
   const rows = await topContactsRaw(db, range);
   const ids = rows.filter((r) => r.direction === "OUT" && r.contactId).map((r) => r.contactId as string);
-  return pickTop(rows, "OUT", await contactNames(db, ids), n);
+  return pickTop(rows, "OUT", await (names ? names(ids) : contactNames(db, ids)), n);
 }
 
 /** "จ่ายให้ใครมากที่สุด" — 2 query */
@@ -816,11 +839,12 @@ export async function topVendors(
   range: { from: Date; to: Date },
   n = 5,
   meter?: QueryMeter,
+  names?: ContactNameSource,
 ): Promise<TopContactRow[]> {
   const db = dbOf(ctx, meter);
   const rows = await topContactsRaw(db, range);
   const ids = rows.filter((r) => r.direction === "IN" && r.contactId).map((r) => r.contactId as string);
-  return pickTop(rows, "IN", await contactNames(db, ids), n);
+  return pickTop(rows, "IN", await (names ? names(ids) : contactNames(db, ids)), n);
 }
 
 async function topProductRows(db: Db, range: { from: Date; to: Date }): Promise<TopProductRow[]> {
@@ -935,6 +959,7 @@ export async function monthlyStatusSeries(
   if (paidIds.length > 0) {
     // hunt F1: ทั้งครอบครัวใบแจ้งหนี้ (ใบลดหนี้อ้างใบเสร็จ/ใบกำกับด้วย)
     for (const [k, v] of await familyCreditByInvoice(db as unknown as Prisma.TransactionClient, ctx.systemId, paidIds)) creditOf.set(k, v);
+    bump(meter); // ACC T2: คำสั่ง raw เดียว (recursive CTE) — มิเตอร์ตามโมเดลไม่เห็น
   }
 
   const byKey = new Map<string, MonthStatusPoint>();
@@ -1052,11 +1077,12 @@ export async function topTrackedContacts(
   side: OverviewSide,
   n = 5,
   meter?: QueryMeter,
+  names?: ContactNameSource,
 ): Promise<TrackedContactRow[]> {
   const db = dbOf(ctx, meter);
   const direction = side === "revenue" ? "OUT" : "IN";
-  const groups = await db.accountDocument.groupBy({
-    by: ["contactId"],
+  // audit 1214 R4 ▸ ฝั่งรับ: ยอดค้างต่อใบหักใบลดหนี้ของครอบครัว (เท่ากับค้างชำระต่อแถว/KPI ลูกหนี้) — อ่านรายใบแทน groupBy + คำสั่ง raw เดียว ◂
+  const open = await db.accountDocument.findMany({
     where: {
       direction,
       status: { in: OPEN_STATUSES },
@@ -1064,20 +1090,30 @@ export async function topTrackedContacts(
       docType: { not: "BILLING_NOTE" },
       contactId: { not: null },
     },
-    _sum: { grandTotal: true, paidTotal: true },
-    _count: { _all: true },
+    select: { id: true, contactId: true, docType: true, grandTotal: true, paidTotal: true },
   });
-  const rows = groups
-    .map((g) => ({
-      contactId: g.contactId as string,
-      outstanding: Math.max(0, (g._sum.grandTotal ?? 0) - (g._sum.paidTotal ?? 0)),
-      count: g._count._all,
+  const ivIds = direction === "OUT" ? open.filter((d) => d.docType === "INVOICE").map((d) => d.id) : [];
+  const cn = ivIds.length ? await familyCreditByInvoice(db as unknown as Prisma.TransactionClient, ctx.systemId, ivIds) : new Map<string, number>();
+  if (ivIds.length) bump(meter);
+  const byContact = new Map<string, { outstanding: number; count: number }>();
+  for (const d of open) {
+    const cur = byContact.get(d.contactId as string) ?? { outstanding: 0, count: 0 };
+    cur.outstanding += direction === "OUT" ? Math.max(0, d.grandTotal - d.paidTotal - (cn.get(d.id) ?? 0)) : d.grandTotal - d.paidTotal;
+    cur.count += 1;
+    byContact.set(d.contactId as string, cur);
+  }
+  const rows = [...byContact.entries()]
+    .map(([contactId, g]) => ({
+      contactId,
+      outstanding: Math.max(0, g.outstanding),
+      count: g.count,
     }))
     .filter((r) => r.outstanding > 0)
     .sort((a, b) => b.outstanding - a.outstanding)
     .slice(0, n);
-  const names = await contactNames(db, rows.map((r) => r.contactId));
-  return rows.map((r) => ({ ...r, name: names.get(r.contactId) ?? NO_CONTACT }));
+  const ids = rows.map((r) => r.contactId);
+  const nameOf = await (names ? names(ids) : contactNames(db, ids));
+  return rows.map((r) => ({ ...r, name: nameOf.get(r.contactId) ?? NO_CONTACT }));
 }
 
 // ─────────────────── 7) งานที่รอคุณ (§4 บล็อก 7) ───────────────────
@@ -1190,6 +1226,10 @@ async function recentRows(db: Db, n: number): Promise<Array<Omit<RecentDocRow, "
       updatedAt: true,
       dueDate: true,
       validUntil: true,
+      // ACC 19 พ.ย. (ของค้าง T5c) ▸ ใบที่ปิดด้วยการตัดหนี้สูญไม่ใช่ "ชำระแล้ว" — นับรายการตัดหนี้สูญในคำสั่งเดียวกัน
+      //   (relation _count = subquery ใน SQL เดิม · หน้าหลักงบ query เต็มแล้ว 19/19 จึงยิงเพิ่มไม่ได้)
+      //   ⚠️ แยก "ทั้งใบ/บางส่วน" ไม่ได้จากจำนวนอย่างเดียว ⇒ ป้าย "ตัดหนี้สูญ" (รายละเอียดอยู่ในหน้าเอกสาร/รายการ) ◂
+      _count: { select: { payments: { where: { channel: "BAD_DEBT", voidedAt: null } } } },
     },
   });
   return docs.map((d) => ({
@@ -1199,7 +1239,7 @@ async function recentRows(db: Db, n: number): Promise<Array<Omit<RecentDocRow, "
     docNo: d.docNo,
     direction: d.direction as string,
     status: d.status,
-    statusLabel: STATUS_LABEL[d.status],
+    statusLabel: d.status === "PAID" && d._count.payments > 0 ? BAD_DEBT_LABEL_TH.FULL : STATUS_LABEL[d.status],
     contactId: d.contactId,
     grandTotal: d.grandTotal,
     issueDate: dayKeyBkk(d.issueDate),
@@ -1248,6 +1288,29 @@ export type CashCalendar = {
 const zeroTile = (): CalendarTile => ({ count: 0, amount: 0 });
 
 /**
+ * audit 1214 รอบ 2 (C2) — ชิ้น SQL ต่อท้าย CTE `od` (ต้องมีคอลัมน์ id · dt · dir): ใบลดหนี้ที่ยังมีผลของ "ครอบครัว" ใบแจ้งหนี้ฝั่งขาย
+ *   (ใบลดหนี้อ้างใบแจ้งหนี้เอง หรืออ้างใบเสร็จ/ใบกำกับที่แปลงจากมัน ≤ 3 ชั้น) — สูตรเดียวกับ service.familyCreditByInvoice → CTE `cn(root, total)`
+ */
+function CN_FAMILY_SQL(systemId: string): Prisma.Sql {
+  return Prisma.sql`fam("id", "root", "depth") AS (
+        SELECT o."id", o."id", 0 FROM od o WHERE o."dir" = 'OUT' AND o."dt" = 'INVOICE'
+        UNION
+        SELECT d."id", f."root", f."depth" + 1
+          FROM "AccountDocument" d JOIN fam f ON d."sourceDocId" = f."id"
+         WHERE d."systemId" = ${systemId} AND f."depth" < 3
+           AND d."docType"::text NOT IN ('CREDIT_NOTE', 'DEBIT_NOTE')
+      ), first_root AS (
+        SELECT DISTINCT ON ("id") "id", "root" FROM fam ORDER BY "id", "depth"
+      ), cn AS (
+        SELECT fr."root" AS "root", SUM(c."grandTotal") AS "total"
+          FROM first_root fr JOIN "AccountDocument" c ON c."sourceDocId" = fr."id"
+         WHERE c."systemId" = ${systemId} AND c."docType"::text = 'CREDIT_NOTE'
+           AND c."status"::text NOT IN ('DRAFT', 'VOIDED', 'CANCELLED')
+         GROUP BY fr."root"
+      )`;
+}
+
+/**
  * ตารางเงินเข้า-ออกของเดือน + คาดการณ์จากวันครบกำหนด — 3 query (4 เมื่อ `withItems`)
  * เงินเข้า/ออกจริง = AccountDocumentPayment.paidAt (เฉพาะที่มีช่องทางเงินจริง — DEPOSIT_APPLY/CREDIT_APPLY
  * ไม่ใช่เงินสดเข้าออก) · คาดการณ์ = เอกสารเปิดที่ dueDate อยู่ในเดือนนี้ (ยอดคงค้าง)
@@ -1264,7 +1327,7 @@ export async function cashCalendar(
   const db = dbOf(ctx, meter);
   const from = monthStart(monthKey);
   const to = monthEndExclusive(monthKey);
-  const now = opts.now ?? new Date();
+  const now = opts.now ?? accountNow();
   bump(meter, 3); // raw ×3
 
   const [paid, expected, overdue] = await Promise.all([
@@ -1282,32 +1345,45 @@ export async function cashCalendar(
          AND p."paidAt" >= ${from}
          AND p."paidAt" < ${to}
        GROUP BY 1, 2`,
+    // audit 1214 รอบ 2 (C2) ▸ "คาดว่าจะได้รับ/ต้องจ่าย" และ "พ้นกำหนด" = ยอดค้างจริง: ใบแจ้งหนี้หักใบลดหนี้ที่ยังมีผลของครอบครัว
+    //   (นิยามเดียวกับ docOutstandingOf / familyCreditByInvoice / KPI ลูกหนี้ R4) — คิดใน SQL ก้อนเดิม (ไม่เพิ่มคำสั่ง · P0.3 ตรึง raw 4 ก้อน)
+    //   ใบที่ใบลดหนี้ครอบยอดค้างทั้งหมด = ไม่นับ (ไม่มีเงินจะเข้า) ◂
     db.$queryRaw<Array<{ day: string; dir: string; c: bigint; amt: bigint }>>`
-      SELECT to_char((d."dueDate" AT TIME ZONE 'UTC') AT TIME ZONE 'Asia/Bangkok', 'YYYY-MM-DD') AS "day",
-             d."direction"::text AS "dir",
-             COUNT(*)::bigint    AS "c",
-             SUM(d."grandTotal" - d."paidTotal")::bigint AS "amt"
-        FROM "AccountDocument" d
-       WHERE d."tenantId" = ${ctx.tenantId}
-         AND d."systemId" = ${ctx.systemId}
-         AND d."voidedAt" IS NULL
-         AND d."status" IN ('AWAITING_PAYMENT', 'PARTIAL')
-         AND d."grandTotal" > d."paidTotal"
-         AND d."dueDate" >= ${from}
-         AND d."dueDate" < ${to}
+      WITH RECURSIVE od AS (
+        SELECT d."id", d."docType"::text AS "dt", d."direction"::text AS "dir", d."dueDate", (d."grandTotal" - d."paidTotal") AS "rem"
+          FROM "AccountDocument" d
+         WHERE d."tenantId" = ${ctx.tenantId}
+           AND d."systemId" = ${ctx.systemId}
+           AND d."voidedAt" IS NULL
+           AND d."status" IN ('AWAITING_PAYMENT', 'PARTIAL')
+           AND d."grandTotal" > d."paidTotal"
+           AND d."dueDate" >= ${from}
+           AND d."dueDate" < ${to}
+      ), ${CN_FAMILY_SQL(ctx.systemId)}
+      SELECT to_char((o."dueDate" AT TIME ZONE 'UTC') AT TIME ZONE 'Asia/Bangkok', 'YYYY-MM-DD') AS "day",
+             o."dir" AS "dir",
+             COUNT(*)::bigint AS "c",
+             SUM(o."rem" - COALESCE(cn."total", 0))::bigint AS "amt"
+        FROM od o LEFT JOIN cn ON cn."root" = o."id"
+       WHERE o."rem" - COALESCE(cn."total", 0) > 0
        GROUP BY 1, 2`,
     db.$queryRaw<Array<{ dir: string; c: bigint; amt: bigint }>>`
-      SELECT d."direction"::text AS "dir",
-             COUNT(*)::bigint    AS "c",
-             SUM(d."grandTotal" - d."paidTotal")::bigint AS "amt"
-        FROM "AccountDocument" d
-       WHERE d."tenantId" = ${ctx.tenantId}
-         AND d."systemId" = ${ctx.systemId}
-         AND d."voidedAt" IS NULL
-         AND d."status" IN ('AWAITING_PAYMENT', 'PARTIAL')
-         AND d."grandTotal" > d."paidTotal"
-         AND d."dueDate" IS NOT NULL
-         AND d."dueDate" < ${now}
+      WITH RECURSIVE od AS (
+        SELECT d."id", d."docType"::text AS "dt", d."direction"::text AS "dir", (d."grandTotal" - d."paidTotal") AS "rem"
+          FROM "AccountDocument" d
+         WHERE d."tenantId" = ${ctx.tenantId}
+           AND d."systemId" = ${ctx.systemId}
+           AND d."voidedAt" IS NULL
+           AND d."status" IN ('AWAITING_PAYMENT', 'PARTIAL')
+           AND d."grandTotal" > d."paidTotal"
+           AND d."dueDate" IS NOT NULL
+           AND d."dueDate" < ${now}
+      ), ${CN_FAMILY_SQL(ctx.systemId)}
+      SELECT o."dir" AS "dir",
+             COUNT(*)::bigint AS "c",
+             SUM(o."rem" - COALESCE(cn."total", 0))::bigint AS "amt"
+        FROM od o LEFT JOIN cn ON cn."root" = o."id"
+       WHERE o."rem" - COALESCE(cn."total", 0) > 0
        GROUP BY 1`,
   ]);
 
@@ -1453,7 +1529,7 @@ export type SnapshotOpts = {
 export async function dashboardSnapshot(ctx: DashCtx, opts: SnapshotOpts = {}): Promise<DashboardSnapshot> {
   const meter = opts.meter;
   const db = dbOf(ctx, meter);
-  const now = opts.now ?? new Date();
+  const now = opts.now ?? accountNow();
   const periodKey = periodKeyBkk(now);
   const year = opts.year ?? Number(periodKey.slice(0, 4));
   const topN = opts.topN ?? 5;
@@ -1465,7 +1541,7 @@ export async function dashboardSnapshot(ctx: DashCtx, opts: SnapshotOpts = {}): 
     await Promise.all([
       glAggregate(db, ctx, `${year - 1}-01`, `${year}-12`),
       financeBalances(ctx.tenantId, ctx.systemId, now), // WO 6.1 รอบ 2: ยอด "ณ วันที่"
-      loadOpenDocs(db),
+      loadOpenDocs(db, ctx.systemId, meter),
       documentsIssued(ctx, issuedDocType, { from: yearRange.from, to: yearRange.to }, meter),
       db.accountDocument.groupBy({
         by: ["docType", "status", "source"],

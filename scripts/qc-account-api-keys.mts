@@ -26,6 +26,8 @@ const sha256 = (s: string) => createHash("sha256").update(s).digest("hex");
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Any = any; // จงใจ: oracle ล้ำหน้าโค้ด
 
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 let tidA = "";
 let tidB = "";
 try {
@@ -175,8 +177,10 @@ try {
     chk("AK-7.5", "danger ครอบ void/payment.void/period.reopen/wht.unmark/contact.merge/cheque.void/asset.writeoff/doc.approve",
       ["account.doc.void", "account.payment.void", "account.period.reopen", "account.wht.unmark", "account.contact.merge", "account.cheque.void", "account.asset.writeoff", "account.doc.approve"].every((s) => dg.scopes.includes(s)),
       "ครบ", dg.scopes.join(","));
-    chk("AK-7.6", "read-only = doc.view report.view journal.view tax.view",
-      JSON.stringify([...ro.scopes].sort()) === JSON.stringify(["account.doc.view", "account.journal.view", "account.report.view", "account.tax.view"]), "4 ตัว", ro.scopes.join(","));
+    // ORACLE-EDIT (audit 1214 รอบ 2 · A): ชุดอ่านอย่างเดียวครอบทั้งสองฝั่งเหมือนเดิม ⇒ + account.expense.view
+    // ORACLE-EDIT (audit 1214 A2): อ่านผู้ติดต่อ/สินค้าแยกคีย์จาก doc.view ⇒ ชุดอ่านอย่างเดียว + account.contact.view + account.product.view (ยังอ่านได้เท่าเดิม)
+    chk("AK-7.6", "read-only = doc.view expense.view contact.view product.view report.view journal.view tax.view",
+      JSON.stringify([...ro.scopes].sort()) === JSON.stringify(["account.contact.view", "account.doc.view", "account.expense.view", "account.journal.view", "account.product.view", "account.report.view", "account.tax.view"]), "7 ตัว", ro.scopes.join(","));
     chk("AK-7.7", "DEFAULT_BUNDLE_ID = issue-and-collect · DEFAULT_KEY_TTL_DAYS = 365",
       scopesMod.DEFAULT_BUNDLE_ID === "issue-and-collect" && scopesMod.DEFAULT_KEY_TTL_DAYS === 365, "ตรง", `${scopesMod.DEFAULT_BUNDLE_ID}/${scopesMod.DEFAULT_KEY_TTL_DAYS}`);
     const expanded = scopesMod.expandBundles(["read-only", "danger", "read-only"]) as string[];
@@ -233,6 +237,17 @@ try {
   chk("AK-11.2", "ร้าน B มองไม่เห็นแถว idempotency ของ A", Array.isArray(idemB) && idemB.length === 0, "0", `${idemB?.length}`);
   const dupErr = await thrown(() => dbA.apiIdempotency.create({ data: { tenantId: tidA, keyId: rotated.id, idemKey: "k1", requestHash: "h2", expiresAt: new Date(Date.now() + 3_600_000) } }));
   chk("AK-11.3", "(keyId, idemKey) ซ้ำ → DB ปฏิเสธ", dupErr !== null, "unique violation", "ไม่ปฏิเสธ");
+
+  // ═══ AK-12 audit 1214 S-M5: คีย์บัญชีกว้างกว่าสิทธิ์ของคนออก/หมุนคีย์ไม่ได้ (แบบ crmKeyWiderThanCreator) ═══
+  const wider = (access as Record<string, Any>).accountKeyWiderThanCreator as ((auth: Any, scopes: string[]) => string | null) | undefined;
+  const authOf = (role: string, permissions: Record<string, boolean>) => ({ user: { id: "qc-ak12" }, active: { role, unitAccess: ["*"], permissions } });
+  const keyMgr = authOf("STAFF", { "api.key.create": true, "account.doc.view": true, "account.doc.create": true });
+  chk("AK-12.1", "S-M5: ผู้ออกคีย์มีแค่ดู/สร้างเอกสาร ขอคีย์ที่ออก/ยกเลิกเอกสารได้ → ปฏิเสธ (ข้อความไทย)", typeof wider === "function" && isThai(wider(keyMgr, ["account.doc.create", "account.doc.issue", "account.doc.void"])), "ข้อความไทย", typeof wider === "function" ? String(wider(keyMgr, ["account.doc.issue"])) : "ไม่มีฟังก์ชัน");
+  chk("AK-12.2", "S-M5: คีย์ภายในสิทธิ์ของผู้ออก (doc.view + doc.create) → ผ่าน", typeof wider === "function" && wider(keyMgr, ["account.doc.view", "account.doc.create"]) === null, "null", typeof wider === "function" ? String(wider(keyMgr, ["account.doc.view", "account.doc.create"])) : "ไม่มีฟังก์ชัน");
+  chk("AK-12.3", "S-M5: เจ้าของร้านออกคีย์สิทธิ์เต็มได้", typeof wider === "function" && wider(authOf("OWNER", {}), scopesMod?.ACCOUNT_SCOPE_KEYS as string[]) === null, "null", "ปฏิเสธ");
+  const connSrc = readFileSync(join(process.cwd(), "src/lib/modules/account/connections-actions.ts"), "utf8");
+  const blk = (fn: string) => connSrc.slice(connSrc.indexOf(`export async function ${fn}(`), connSrc.indexOf("\n}\n", connSrc.indexOf(`export async function ${fn}(`)));
+  chk("AK-12.4", "S-M5: ออกคีย์ (createApiKeyAction) และหมุนคีย์ (rotateApiKeyAction) ตรวจ 'กว้างกว่าผู้ทำ' ก่อนสร้าง", /accountKeyWiderThanCreator\(auth/.test(blk("createApiKeyAction")) && /accountKeyRotationProblem\(tenantId, id, auth\)/.test(blk("rotateApiKeyAction")), "ทั้งสองจุด", "ขาด");
 } catch (e) {
   chk("CRASH", "จบ", false, "จบ", e instanceof Error ? `${e.message.slice(0, 200)}` : String(e));
 } finally {

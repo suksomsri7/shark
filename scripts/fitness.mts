@@ -497,6 +497,13 @@ const ALLOWED_EDGES = new Set([
   //   + server action ของคลังแปลง CatalogError (BUSY ฯลฯ) เป็น ?err= (G11) — ทิศเดียว ไม่มีโค้ด POS เรียกกลับประตูเดิม (G4c · ข้อสอบ S2.33)
   "inventory→pos",
   "account→pos",
+  // ORACLE-EDIT (เลน 2 · ACC T6.1): account→chat — ส่งเอกสาร/เตือนชำระทาง LINE OA ของร้านผ่าน facade `sendLineToParty` (lazy import ใน
+  //   account/doc-send-transport.ts เท่านั้น · production เท่านั้น — นอก production เป็นตัวจับ ไม่ยิงจริง) · แบบเดียวกับ crm→chat / marketing→chat
+  "account→chat",
+  // ORACLE-EDIT (audit 1214 B2 · R4 S4-M7 / R3 กลาง 4 — ต้องให้ผู้คุมยืนยัน): account→hr — จอ ภ.ง.ด.1 ของบัญชีแสดง/ยื่นยอดรวมกับส่วนเงินเดือน
+  //   ผ่าน facade `hr.payrollPnd1Part` (อ่านอย่างเดียว · lazy import ใน account/wht.ts เท่านั้น) · ทิศกลับ hr→account (`pnd1DocumentPartForHr`) ใช้ facade เดิม
+  //   + audit 1214 RV3 (M1): `hr.payrollJournalEntryIds` (อ่านอย่างเดียว · lazy import ใน account/payroll-mask.ts) — ตัวปิดบังเงินเดือนระบุ JV รุ่น 1 ที่รอบจ่ายผูก
+  "account→hr",
   // ◂ POS P1.1b
   // CAL1.2 ▸ ปฏิทินส่วนตัวของเลขา (docs/modules/32-secretary-calendar.md §4.5 · R-CAL-23): `calendar/links.ts` ตรวจว่าผู้ใช้ "อ่าน"
   //   สิ่งที่เตือนผูกไว้ได้ ด้วยตัวกรองสิทธิ์เดิมของแหล่งนั้น (ไม่เขียนกฎซ้ำ) — อ่านอย่างเดียว · dynamic import ตอนใช้ ·
@@ -509,6 +516,11 @@ const ALLOWED_EDGES = new Set([
   //   `hr/index.employeeOfUser` (อ่านอย่างเดียว · dynamic import) — ใช้หา "นัดบัตรคิวของฉัน" (BookingStaff.employeeId) + "ใบลาของฉัน"
   //   ไม่เขียนกฎผูกพนักงานซ้ำ · ทิศเดียว (hr ไม่รู้จัก calendar ส่วนตัว — เส้น hr→calendar ไม่มี) ◂
   "calendar→hr",
+  // audit 1214 UR8 ▸ ลิงก์ "หน้าเอกสารบัญชี" จากปฏิทิน (`calendar/links.ts`) และการ์ดบอร์ดงาน (`kanban/link-resolvers.ts` ตัวแปลผล ACCOUNT_DOC)
+  //   ใช้ตัวสร้างลิงก์กลาง `accountDocHref`/`accountDocHrefFor` ผ่าน facade `@/lib/modules/account` (index · dynamic import เท่านั้น — F2.2 ยังเฝ้า)
+  //   อ่านอย่างเดียว (ฟังก์ชัน pure) · ทิศเดียว (บัญชีไม่รู้จักปฏิทิน/บอร์ดงาน) — เดิมต่อ `/docs/<type>/<id>` เอง ⇒ เอกสารฝั่งจ่าย/50 ทวิ = 404 ◂
+  "calendar→account",
+  "kanban→account",
 ]);
 const crossEdges = new Set<string>();
 for (const f of moduleFiles) {
@@ -950,8 +962,14 @@ console.log("\n── F15: equals แบบ insensitive ต้องผ่าน
     { file: "src/lib/modules/account/finance.ts", snippet: "const siblings = await prisma.accountLedger.count({ where: { systemId, code: { startsWith: `${parentCode}-` } } });", count: 1 }, // PARENT_CODE[...]
     { file: "src/lib/modules/account/finance.ts", snippet: "where: { systemId: ctx.systemId, code: { startsWith: `${parentCode}-` } },", count: 1 },
     // เครื่องหมายกันซ้ำที่ระบบประกอบเอง (id ของระบบ + งวด/ชนิดรายงาน)
-    { file: "src/lib/modules/account/period-sweep.ts", snippet: "body: { contains: `[${sys.id}] ${periodKey}` },", count: 1 },
+    // ORACLE-EDIT (audit 1214 B2 · R3 กลาง 10): แจ้งปิดงวดอัตโนมัติไม่สำเร็จ — หัวข้อความ `[<systemId>] <งวด> — ` ประกอบในเซิร์ฟเวอร์ (ไม่มีค่าจากผู้ใช้) · แทนรายการ contains เดิมของบรรทัดเดียวกัน
+    { file: "src/lib/modules/account/period-sweep.ts", snippet: "where: { tenantId: sys.tenantId, title: FAIL_TITLE, body: { startsWith: head } },", count: 1 },
+    // ORACLE-EDIT (audit 1214 B2 · R4 S4-M5): คีย์ JV โอนลูกหนี้บิลร้านลงห้อง `PosSale#<sale>#RCXFER#` และคีย์ #RCADJ# เดิม — ประกอบจาก saleId ของระบบ (ผู้ใช้ส่งค่าเข้ามาไม่ได้)
+    { file: "src/lib/modules/account/index.ts", snippet: 'const xs = await db.accountJournalEntry.findMany({ where: { refType: "PosSale", refId: input.saleId, idempotencyKey: { startsWith: keyBase } }, select: { id: true, status: true } });', count: 1 },
+    { file: "src/lib/modules/account/index.ts", snippet: 'const legacyLive = chain.some((e) => e.status === "POSTED" && e.depth % 2 === 1) || (await crmTenantDb({ tenantId: ctx.tenantId, systemId: ctx.systemId }).accountJournalEntry.count({ where: { refType: "PosSale", refId: input.saleId, status: "POSTED", idempotencyKey: { startsWith: `PosSale#${input.saleId}${RC_ADJ}` } } })) > 0;', count: 1 },
     { file: "src/lib/modules/account/service.ts", snippet: "where: { tenantId: row.tenantId, title: REPORT_MARKER_TITLE, body: { contains: key } },", count: 1 },
+    // ORACLE-EDIT (audit 1214 RV3 · M2): ข้อความ "ไม่มี consumer" ของ core/outbox (ค่าคงที่ในโค้ด — ผู้ใช้ส่งค่าเข้ามาไม่ได้) — event ที่ไม่มีตัวรับไม่กันปิดงวด
+    { file: "src/lib/modules/account/posting-queue.ts", snippet: "const notNoConsumer = { OR: [{ lastError: null }, { NOT: { lastError: { startsWith: NO_CONSUMER_PREFIX } } }] };", count: 1 },
     // ORACLE-EDIT (ผู้คุม 7 พ.ย. · h5-rcadj-key): SVC H.5 คีย์ JV ปรับบิลร้านลงห้อง `PosSale#<sale>#RCADJ#` ประกอบในเซิร์ฟเวอร์ (keyBase จาก saleId ของระบบ) — ผู้ใช้ส่งค่าเข้ามาไม่ได้
     { file: "src/lib/modules/account/index.ts", snippet: 'const adjs = await db.accountJournalEntry.findMany({ where: { refType: "PosSale", refId: input.saleId, idempotencyKey: { startsWith: keyBase } }, select: { id: true, status: true } });', count: 1 },
     { file: "src/lib/modules/account/index.ts", snippet: 'where: { refType: "PosSale", refId: input.saleId, status: "POSTED", reversalOfId: null, NOT: { idempotencyKey: { startsWith: keyBase } } },', count: 1 },
@@ -1071,6 +1089,46 @@ console.log("\n── F13: ทะเบียน API (op ทุกตัวม�
         ? "ยังไม่มี op ไหนประกาศ tool (E1 จะเป็นตัวเติม)"
         : "ครบ",
   );
+
+  // F13.16 — ACC T7.1/T7.2 ▸ ทุก op บัญชีต้องตัดสินเรื่องเลขา: มี `tool` · ใช้ผ่านเครื่องมืออื่น · หรือไม่เปิด + เหตุผล
+  //   (src/lib/modules/account/api/assistant-coverage.ts) — เพิ่ม op ใหม่โดยไม่ตัดสิน = แดงตั้งแต่ pre-commit/CI T0 ◂
+  // F13.17 — ตารางความครอบคลุม ledger/wo-notes/T7.1-coverage.md ตรงกับตัวสร้าง (ห้ามแก้มือ)
+  {
+    let covProblems: string[] = [];
+    let covDocOk = true;
+    try {
+      const { coverageProblems, renderCoverage, COVERAGE_DOC } = await import("./gen-account-ai-coverage.mjs");
+      covProblems = coverageProblems();
+      const docPath = join(ROOT, COVERAGE_DOC);
+      covDocOk = existsSync(docPath) && readFileSync(docPath, "utf8") === renderCoverage();
+    } catch (e) {
+      covProblems = [e instanceof Error ? e.message.slice(0, 300) : String(e)];
+    }
+    chk(
+      "F13.16",
+      `ทุก op บัญชี (${ACCOUNT_OPS.length}) มีสถานะของเลขา (tool · ผ่านเครื่องมืออื่น · ไม่เปิด+เหตุผล)`,
+      covProblems.length === 0,
+      covProblems.length ? `${covProblems.length} ข้อ: ${covProblems.slice(0, 5).join(" | ")}` : "ครบ",
+    );
+    chk(
+      "F13.17",
+      "ledger/wo-notes/T7.1-coverage.md ตรงกับทะเบียน (ไม่ stale)",
+      covDocOk,
+      covDocOk ? "ตรง" : "ไม่ตรง — รัน: pnpm exec tsx scripts/gen-account-ai-coverage.mts --write",
+    );
+  }
+  // F13.18 — ACC T7.9 ▸ เพดานต้นทุนสกิลบัญชี: ไม่มีสกิล account/account_* เกิน 25 เครื่องมือ หรือ ~8k token สคีมา
+  //   (เดิมสกิล account 107 ตัว ≈ 51k token ต่อรอบโมเดล · ledger/wo-notes/T7.9-token-cost.md) — เกิน = แยกหมวดใหม่ ไม่ใช่ยัดเพิ่ม ◂
+  {
+    let budget: string[] = [];
+    try {
+      const { accountSkillBudgetProblems } = await import("@/lib/ai/skills");
+      budget = accountSkillBudgetProblems();
+    } catch (e) {
+      budget = [e instanceof Error ? e.message.slice(0, 300) : String(e)];
+    }
+    chk("F13.18", "สกิลบัญชีทุกตัวไม่เกินเพดาน (≤25 เครื่องมือ · ≤8k token สคีมา)", budget.length === 0, budget.length ? budget.slice(0, 5).join(" | ") : "ไม่เกิน");
+  }
 }
 
 // ─────────────────── F13 (ต่อ): ทะเบียน API บอร์ดงาน (K1.15 · D15) ───────────────────

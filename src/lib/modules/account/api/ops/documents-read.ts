@@ -15,9 +15,16 @@
 import { AccountDocStatus, AccountDocType } from "@prisma/client";
 import { z } from "zod";
 import { dayKeyBkk, dashboardSnapshot, monthEndExclusive, monthlySeries } from "../../dashboard";
-import { issuableDocTypes } from "../../dashboard-home";
+import { dashHomeVisibility, issuableDocTypes } from "../../dashboard-home";
 import { getDocDetailData } from "../../doc-detail";
+import { whtPanelContextFrom } from "../../wht-context"; // ACC T3 ◂
+import { instalmentWhtBase } from "../../wht-calc";
+import { loadBookLegal } from "../../legal-values";
+import { accountNow } from "../../clock";
+import { issueLegalWarnings, saleWithoutVatWarnings } from "../../legal-gate"; // ACC T2.1 ◂
 import { sideOf } from "../../doc-editor-config";
+import { docSideAction, EXPENSE_VIEW, viewableDocTypes } from "../../doc-side"; // audit 1214 รอบ 2 (A) ◂
+import { sideDenied } from "../side-guard";
 import { ERR } from "../../errors";
 import { LIST_TABS, tabToFilter } from "../../list-tabs";
 import { listDocumentAttachmentFiles } from "../../attachment";
@@ -25,6 +32,8 @@ import { loadOverview } from "../../overview";
 import { parseQuickCreateQuery } from "../../quick-create-parse";
 import {
   computeListTabCounts,
+  depositSettlePreview,
+  whtDocContext, // ACC T3 ◂
   getDocFavorites,
   getDocRef,
   getRecurringRule,
@@ -38,6 +47,7 @@ import {
   type ListDocumentsInput,
 } from "../../service";
 import { defineOp, type ApiOp } from "../op";
+import { actorCan } from "../actor";
 import { paged } from "../respond";
 import { attachmentView, docDetail, docRow, dashboardView, iso, overviewView, seriesView } from "../serialize";
 
@@ -74,7 +84,7 @@ const listInput = z
     type: z.string().max(400).optional().describe("Document type, or several separated by commas, for example `INVOICE,RECEIPT`. Omit for every type."),
     tab: z.string().max(40).optional().describe("Status tab of that document type, for example `paid` or `overdue`. Only valid together with exactly one `type`."),
     status: z.string().max(200).optional().describe("Filter by status instead of a tab: one status, several separated by commas, or `OVERDUE` / `ALL`."),
-    q: z.string().max(200).optional().describe("Free text: document number or contact name."),
+    q: z.string().max(200).optional().describe("Free text: document number, contact name or a word from an item description (tab counters match number and name only)."),
     contactId: z.string().max(40).optional().describe("Only documents of this contact."),
     refType: z.string().max(60).optional().describe("Source model name of documents that flowed in from another system, for example `PosSale`."),
     refId: z.string().max(60).optional().describe("Id of the source record inside that system. Use together with `refType`."),
@@ -128,7 +138,11 @@ const documentsList = defineOp({
   test: "B1-D2.1",
   async handler({ actor, input }) {
     const { tenantId, systemId } = actor;
-    const types = splitTypes(input.type);
+    // audit 1214 รอบ 2 (A) ▸ ชนิดที่ผู้เรียกดูได้: ขอชนิดฝั่งจ่ายโดยไม่มี account.expense.view = 403 · ไม่ระบุชนิด = เฉพาะฝั่งที่ดูได้ ◂
+    const viewable = viewableDocTypes((a) => actorCan(actor, a), Object.values(AccountDocType));
+    const asked = splitTypes(input.type);
+    if (viewable && asked.some((t) => !viewable.includes(t))) throw sideDenied(actor, EXPENSE_VIEW);
+    const types = asked.length === 0 && viewable ? viewable : asked;
     const single = types.length === 1 ? types[0]! : undefined;
     const tab = single && input.tab ? tabToFilter(single, input.tab) : undefined;
     const filters = { q: input.q, contactId: input.contactId, from: input.from, to: input.to };
@@ -138,12 +152,15 @@ const documentsList = defineOp({
       // แท็บชนะ `status` เมื่อส่งมาทั้งคู่ — แท็บคือสิ่งที่ผู้ใช้เห็นบนหน้าจอ
       status: tab ? tab.status : parseStatus(input.status),
       excludeOverdue: tab?.excludeOverdue,
+      excludeDepositSettled: tab?.excludeDepositSettled,
+      writtenOff: tab?.writtenOff, // ACC 19 พ.ย. ▸ แท็บชำระแล้ว/ตัดหนี้สูญ ◂
       refType: input.refType,
       refId: input.refId,
       page: input.page,
       pageSize: input.pageSize,
       sort: input.sort,
       ...filters,
+      searchLines: true, // ACC T7.8 ◂
     };
     const [res, tabCounts] = await Promise.all([
       listDocumentsPaged(tenantId, systemId, args),
@@ -192,6 +209,7 @@ const documentsGet = defineOp({
 
 const documentsAttachments = defineOp({
   id: "documents.attachments",
+  tool: { name: "account_document_files", skill: "account_documents", hint: "Use to see which files are attached to one document." }, // ACC T7.1 ◂
   method: "GET",
   path: "/documents/{id}/attachments",
   kind: "read",
@@ -223,7 +241,7 @@ const documentsParse = defineOp({
   action: "account.doc.view",
   summary: "Turn one line of free text into a document draft intent: type, contact candidates and amount. Reads only.",
   label: "แปลข้อความเป็นคำสั่งสร้างเอกสาร",
-  tool: { name: "account_parse_quick_create", hint: "Use to turn free text such as \"invoice John 24900\" into a draft intent, then call account_create_document with the ids it returns." },
+  tool: { name: "account_parse_quick_create", skill: "account_documents", hint: "Use to turn free text such as \"invoice John 24900\" into a draft intent, then call account_create_document with the ids it returns." },
   input: parseInput,
   test: "B1-D5.1",
   async handler({ actor, input }) {
@@ -285,6 +303,7 @@ const favoritesList = defineOp({
 
 const recurringList = defineOp({
   id: "recurring.list",
+  tool: { name: "account_list_recurring", skill: "account_records", hint: "Use to see the recurring document rules and when each runs next." }, // ACC T7.1 ◂
   method: "GET",
   path: "/recurring",
   kind: "read",
@@ -293,7 +312,8 @@ const recurringList = defineOp({
   label: "เอกสารประจำ (กฎทั้งหมด)",
   test: "B1-D6.1",
   async handler({ actor }) {
-    const rows = await listRecurringRules(actor.tenantId, actor.systemId);
+    // audit 1214 รอบ 2 (A) ▸ กฎของฝั่งที่ผู้เรียกดูไม่ได้ไม่อยู่ในผล ◂
+    const rows = (await listRecurringRules(actor.tenantId, actor.systemId)).filter((r) => actorCan(actor, docSideAction("account.doc.view", r.docType)));
     return rows.map((r) => ({
       id: r.id,
       name: r.name,
@@ -326,6 +346,7 @@ const recurringList = defineOp({
 
 const recurringRuns = defineOp({
   id: "recurring.runs",
+  tool: { name: "account_recurring_runs", skill: "account_records", hint: "Use to see what one recurring rule created or why a run failed." }, // ACC T7.1 ◂
   method: "GET",
   path: "/recurring/{id}/runs",
   kind: "read",
@@ -337,7 +358,8 @@ const recurringRuns = defineOp({
   async handler({ actor, params }) {
     const { tenantId, systemId } = actor;
     const id = params.id ?? "";
-    if (!(await getRecurringRule(tenantId, systemId, id))) throw new Error(ERR.RECURRING_RULE_NOT_FOUND);
+    const rule = await getRecurringRule(tenantId, systemId, id);
+    if (!rule || !actorCan(actor, docSideAction("account.doc.view", rule.docType))) throw new Error(ERR.RECURRING_RULE_NOT_FOUND); // audit 1214 รอบ 2 (A) ◂
     const runs = await listRecurringRuns(tenantId, systemId, id);
     return runs.map((r) => ({
       id: r.id,
@@ -383,7 +405,7 @@ const dashboardGet = defineOp({
   kind: "read",
   action: "account.doc.view",
   rate: "report",
-  summary: "Everything the accounting home screen shows in one call: KPI, receivable and payable, cash, categories, pending work and recent documents.",
+  summary: "Everything the accounting home screen shows in one call: KPI, receivable and payable, cash, categories, pending work and recent documents. Same visibility as the home screen: cash (kpi.cashTotalSatang, cash) needs account.finance.manage or account.report.view and ledger income/expense (income, expense, topExpenseCategories) needs account.report.view - without them those keys are left out and `hidden` lists what was left out.",
   label: "แดชบอร์ดหน้าหลัก",
   tool: { name: "account_dashboard", hint: "Start here for open questions like \"how is the shop doing\" or \"how much do customers still owe me\"." },
   input: dashboardInput,
@@ -399,7 +421,8 @@ const dashboardGet = defineOp({
         ? new Date(Math.min(Date.now(), monthEndExclusive(input.period).getTime() - 1))
         : bkkNoon(dayKeyBkk(new Date()));
     const snap = await dashboardSnapshot({ tenantId, systemId }, { now, year: input.year });
-    return dashboardView(snap);
+    // audit 1214 R2 ▸ ตัวเลขที่สิทธิ์ของผู้เรียกไม่ครอบ (เงินคงเหลือ · รายได้/ค่าใช้จ่ายจากสมุด) ไม่ออกจากชั้นข้อมูล — REST และเครื่องมือ AI ใช้ op เดียวกัน ◂
+    return dashboardView(snap, dashHomeVisibility((a) => actorCan(actor, a)));
   },
 });
 
@@ -410,7 +433,7 @@ const dashboardSeries = defineOp({
   method: "GET",
   path: "/dashboard/series",
   kind: "read",
-  action: "account.doc.view",
+  action: "account.report.view", // audit 1214 R2 ▸ รายได้/ค่าใช้จ่าย/กำไรจากสมุด = สิทธิ์ดูรายงาน (กราฟเดียวกันบนหน้าหลักซ่อนตาม report.view) ◂
   rate: "report",
   summary: "Income, expense and profit for the 12 months of one year, plus the previous year and the year on year change.",
   label: "รายรับ-รายจ่าย 12 เดือน",
@@ -442,6 +465,7 @@ const overviewGet = defineOp({
   input: overviewInput,
   test: "B1-D1.9",
   async handler({ actor, input }) {
+    if (input.side === "expense" && !actorCan(actor, EXPENSE_VIEW)) throw sideDenied(actor, EXPENSE_VIEW); // audit 1214 รอบ 2 (A) ◂
     const data = await loadOverview(
       { tenantId: actor.tenantId, systemId: actor.systemId },
       input.side,
@@ -452,7 +476,111 @@ const overviewGet = defineOp({
   },
 });
 
+// ═══ ACC T2.1 ▸ คำเตือนกฎหมายของเอกสาร (เหมือนกล่องคำเตือนบนหน้าร่าง) · T2.4 ▸ ดูก่อนคืน/ริบมัดจำ ═══
+const documentsLegalWarnings = defineOp({
+  id: "documents.legal-warnings",
+  method: "GET",
+  path: "/documents/{id}/legal-warnings",
+  kind: "read",
+  action: "account.doc.view",
+  summary:
+    "Legal warnings of one sales document as the screen shows them before issuing: registry code, Thai message, citation, tag (V verified, U unsettled) and whether issuing needs `acknowledge`. For a full tax invoice this includes missing buyer name or address (s.86/4) and a business buyer without a 13-digit tax id; a walk-in buyer without a tax id gets a full tax invoice with no warning.",
+  label: "คำเตือนกฎหมายของเอกสาร",
+  tool: { name: "account_document_legal_warnings", skill: "account_documents", hint: "Use before issuing or when asked whether a tax invoice is complete: lists the legal warnings of the document (missing buyer address, buyer tax id, ...)." },
+  input: noQuery,
+  test: "T2.1-B7",
+  async handler({ actor, params }) {
+    const { tenantId, systemId } = actor;
+    const [d, settings] = await Promise.all([getDocDetailData(tenantId, systemId, params.id ?? ""), getSettings(tenantId, systemId)]);
+    if (!d) throw new Error(ERR.DOC_NOT_FOUND);
+    const revenue = sideOf(d.docType) === "revenue";
+    const ws = [
+      ...issueLegalWarnings(
+        { docType: d.docType, adjustReason: d.adjustReason, vatAmount: d.vatAmount, adjustReasonCode: d.adjustReasonCode, sourceDocId: d.sourceDocId, reference: d.reference, vendorInvoiceDate: d.vendorInvoiceDate, buyer: d.docType === "TAX_INVOICE" ? d.taxBuyer : null },
+        revenue ? settings : null,
+      ),
+      ...(revenue && d.status === "DRAFT" ? saleWithoutVatWarnings({ docType: d.docType, vatMode: d.vatMode, sourceDocId: d.sourceDocId, lines: d.lines }, settings) : []),
+    ];
+    return { documentId: d.id, docType: d.docType, status: d.status, warnings: ws.map((w) => ({ code: w.code, message_th: w.messageTh, law_th: w.lawTh ?? null, citation: w.citation, tag: w.tag, checkedAt: w.checkedAt, needsAcknowledge: w.ack })) };
+  },
+});
+
+// ═══════════════ ACC T3.1 · T3.2 · T3.6 · T3.7 หัก ณ ที่จ่ายของเอกสาร ═══════════════
+const documentsWhtContext = defineOp({
+  id: "documents.wht-context",
+  method: "GET",
+  path: "/documents/{id}/wht-context",
+  kind: "read",
+  action: "account.doc.view",
+  summary:
+    "Withholding tax facts for paying or receiving this document: payer status (from the book's entity kind) and payee type (from the contact), the rate of every income type from the legal value table for that payer x payee x channel today (normal and e-WHT, with source, tag and expiry), the withholding base of the whole document (before VAT, only the lines that are withheld; goods lines excluded), what has been settled, the 1,000 baht per contract minimum, the gross-up formulas and whether the vendor is a withholding agent. Defaults from research, not legal advice.",
+  label: "ข้อมูลหัก ณ ที่จ่ายของเอกสาร",
+  tool: {
+    name: "account_wht_context", skill: "account_wht",
+    hint: "Read before proposing account_record_payment with withholding tax: pick whtIncomeCode, take the table rate for the payee, compute the tax on the instalment base (before VAT). Quote the source/tag; a rate different from the table is allowed but say so.",
+  },
+  input: noQuery,
+  test: "T3-API.1",
+  async handler({ actor, params }) {
+    const d = await whtDocContext(actor.tenantId, actor.systemId, params.id ?? "");
+    if (!d) throw new Error(ERR.DOC_NOT_FOUND);
+    const legal = await loadBookLegal({ tenantId: actor.tenantId, systemId: actor.systemId });
+    const c = whtPanelContextFrom(legal, d, accountNow(), d.direction === "IN" ? "SHOP_PAYS" : "CUSTOMER_PAYS");
+    const cell = (x: { value: number | null; method: string; source: string | null; tag: string | null; to: string | null } | null) => (x ? { rateBp: x.value, method: x.method, source: x.source, tag: x.tag, until: x.to } : null);
+    return {
+      documentId: d.id,
+      side: c.side,
+      asOf: c.asOf,
+      payer: { kind: c.payer, label: c.payerLabel },
+      payee: { kind: c.recipient, label: c.recipientLabel, assumed: c.recipientAssumed, withholdingAgent: c.agent },
+      incomeTypes: c.codes.map((k) => ({ code: k.code, section: k.parent, label: k.label, normal: cell(c.rates[k.code]?.normal ?? null), ewht: cell(c.rates[k.code]?.ewht ?? null) })),
+      base: { wholeDocumentSatang: c.base.full, byLineFlags: c.base.byLineFlags, goodsExcludedSatang: c.base.goodsExcluded, beforeVatAllLinesSatang: c.base.netAll },
+      grandTotalSatang: c.grandTotal,
+      settledSatang: c.paidBefore,
+      remainingBaseSatang: instalmentWhtBase(c.base.full, c.grandTotal, c.paidBefore, Math.max(0, c.grandTotal - c.paidBefore)),
+      contractTotalSatang: c.contractTotal,
+      minimumPerContractSatang: c.minSatang,
+      minimumSource: c.minSource,
+      settings: c.settings,
+    };
+  },
+});
+
+const documentsDepositSettlement = defineOp({
+  id: "documents.deposit-settlement",
+  method: "GET",
+  path: "/documents/{id}/deposit-settlement",
+  kind: "read",
+  action: "account.doc.view",
+  summary:
+    "What refunding or forfeiting a sales deposit receipt would do: the deposit's tax invoice number, the amount not yet deducted (with its VAT and base), the book's forfeit mode, whether it was already forfeited, and the legal warnings of each action.",
+  label: "ดูก่อนคืน/ริบเงินมัดจำ",
+  tool: { name: "account_deposit_settlement", skill: "account_payments", hint: "Read before proposing account_refund_deposit or account_forfeit_deposit: amount left, VAT, whether a credit note will be issued." },
+  input: noQuery,
+  test: "T2.4-D8",
+  async handler({ actor, params }) {
+    const p = await depositSettlePreview(actor.tenantId, actor.systemId, params.id ?? "");
+    if (!p) throw new Error(ERR.DOC_NOT_FOUND);
+    const wv = (ws: typeof p.refundWarnings) => ws.map((w) => ({ code: w.code, message_th: w.messageTh, law_th: w.lawTh ?? null, citation: w.citation, tag: w.tag, needsAcknowledge: w.ack }));
+    return {
+      taxInvoiceNo: p.taxInvoiceNo,
+      remainingSatang: p.gross,
+      vatSatang: p.vat,
+      baseSatang: p.base,
+      creditNoteOnRefund: !!p.taxInvoiceNo,
+      forfeitMode: p.forfeitMode,
+      forfeited: p.forfeited,
+      settlement: p.settlement, // ACC T3 (A2) ▸ คืน/ริบไปแล้วเท่าไร (null = ยังไม่เคย) ◂
+      refundWarnings: wv(p.refundWarnings),
+      forfeitWarnings: wv(p.forfeitWarnings),
+    };
+  },
+});
+
 export const DOCUMENTS_READ_OPS: ApiOp[] = [
+  documentsLegalWarnings,
+  documentsWhtContext,
+  documentsDepositSettlement,
   documentsList,
   documentsGet,
   documentsAttachments,

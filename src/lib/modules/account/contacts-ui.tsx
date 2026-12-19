@@ -34,6 +34,7 @@ import {
 import { getContact, nextContactCode, listTenantMembers } from "./service";
 import { countOpenMergeCandidates } from "./contact-merge";
 import { isDbdConfigured, DBD_REASON } from "./dbd";
+import { legalUiOptionsAt } from "./legal-values";
 import {
   createContactGroupAction,
   addContactsToGroupAction,
@@ -51,6 +52,7 @@ type SP = {
   legalType?: string;
   page?: string;
   pageSize?: string;
+  size?: string;
   err?: string;
   bulkIds?: string;
   edit?: string;
@@ -74,30 +76,39 @@ export async function ContactsPage({
   systemId,
   id,
   searchParams,
+  sides,
   crmViewer,
+  perms,
 }: {
+  /** audit 1214 A2 ▸ สิทธิ์ของผู้ดู: จัดการ (เพิ่ม/แก้/กลุ่ม/ปิดใช้งาน) · รวมซ้ำ · สร้างเอกสารฝั่งรายรับ/รายจ่าย — ไม่ส่ง = ได้ทั้งหมด (ทางเดิม) ◂ */
+  perms?: { manage: boolean; merge: boolean; createRevenue: boolean; createExpense: boolean };
   tenantId: string;
   systemId: string;
   /** C5.4 (L1-M3): ผู้ดูในสายตาของ CRM (ป้าย "CRM" ตามสิทธิ์) */
   crmViewer?: import("@/lib/modules/member").MemberActor | null;
   id: string; // systemId ของ URL (`/app/sys/<id>/...`)
   searchParams: SP;
+  /** audit 1214 S2-A ▸ ฝั่งเอกสารที่ผู้ดูเห็นได้ (ยอดค้าง/เอกสารล่าสุด) — ไม่ส่ง = ทั้งสองฝั่ง ◂ */
+  sides?: { revenue: boolean; expense: boolean };
 }) {
   const base = `/app/sys/${id}/account`;
   const pathname = `${base}/contacts`;
   const ctx = { tenantId, systemId };
+  const can = perms ?? { manage: true, merge: true, createRevenue: true, createExpense: true };
 
   const [sidebar, mergeCount] = await Promise.all([loadContactsSidebar(ctx, undefined, crmViewer), countOpenMergeCandidates(ctx)]);
   const group = (searchParams.group as ContactGroupKey | undefined) ?? "all";
   const legalType = searchParams.legalType === "COMPANY" || searchParams.legalType === "PERSON" ? searchParams.legalType : undefined;
   const result = await listContactsPage(
     ctx,
-    { q: searchParams.q, group, legalType, page: Number(searchParams.page) || 1, pageSize: Number(searchParams.pageSize) || 8 },
+    { q: searchParams.q, group, legalType, page: Number(searchParams.page) || 1, pageSize: Number(searchParams.size ?? searchParams.pageSize) || 8 },
     sidebar,
+    undefined,
+    sides, // audit 1214 S2-A ▸ ยอดค้างผู้ขายไม่รั่วให้คนที่ดูฝั่งจ่ายไม่ได้ ◂
   );
 
   // ── WO 3.3: ข้อมูลที่ modal §7.2 ต้องใช้ (โหลดเฉพาะตอนเปิด modal — หน้ารายการปกติไม่เสีย query เพิ่ม) ──
-  const modalOpen = searchParams.new === "1" || !!searchParams.edit;
+  const modalOpen = can.manage && (searchParams.new === "1" || !!searchParams.edit); // audit 1214 A2 ▸ ดูอย่างเดียว = ไม่เปิดฟอร์ม ◂
   const editingContact = searchParams.edit ? await getContact(tenantId, systemId, searchParams.edit) : null;
   const [modalNextCode, modalOwners, editingGroupIds, accMode] = modalOpen
     ? await Promise.all([
@@ -107,6 +118,8 @@ export async function ContactsPage({
         getAccMode(),
       ])
     : ["", [] as { id: string; name: string }[], [] as string[], "accountant" as const];
+  // ACC T0.2 ▸ ตัวเลือกอัตราหัก ณ ที่จ่ายของ modal = อัตราที่มีผลในตารางค่ากฎหมายของสมุด ◂
+  const modalWhtRates = modalOpen ? (await legalUiOptionsAt(ctx, new Date())).whtRates : [];
 
   const cellsFor = (r: ContactRow): React.ReactNode[] => [
     // เลขที่ — ลิงก์สีฟ้า (accent) ตรง f5 (ไม่ใช่สีดำแบบรอบแรก)
@@ -161,24 +174,33 @@ export async function ContactsPage({
     ),
   ];
 
+  // audit 1214 A2 ▸ เมนูแถวตามสิทธิ์: สร้างเอกสาร = สิทธิ์สร้างฝั่งนั้น · แก้/กลุ่ม/ปิดใช้งาน = จัดการผู้ติดต่อ (ด่านจริงอยู่ที่หน้า/action) ◂
   const rowActionsFor = (r: ContactRow): RowActionItem[] => [
-    { label: "สร้างใบเสนอราคา", href: `${editorNewPath(base, "QUOTATION")}?contactId=${r.id}`, icon: "doc" },
-    { label: "สร้างใบแจ้งหนี้", href: `${editorNewPath(base, "INVOICE")}?contactId=${r.id}`, icon: "file" },
-    { label: "สร้างใบเสร็จรับเงิน", href: `${editorNewPath(base, "RECEIPT")}?contactId=${r.id}`, icon: "check" },
-    { label: "บันทึกค่าใช้จ่าย", href: `${editorNewPath(base, "EXPENSE")}?contactId=${r.id}`, icon: "upload" },
-    { label: "ดูประวัติการซื้อขาย", href: `${pathname}/${r.id}`, icon: "clock", sepBefore: true },
-    { label: "แก้ไขข้อมูล", href: `${pathname}?edit=${r.id}`, icon: "edit" },
-    { label: "เพิ่มเข้ากลุ่ม", href: `${pathname}?bulkIds=${r.id}#bulk-group`, icon: "tag" },
-    {
-      label: "ปิดใช้งาน",
-      danger: true,
-      icon: "x",
-      sepBefore: true,
-      submit: { action: archiveContactFormAction, fields: { systemId, id: r.id } },
-    },
+    ...(can.createRevenue
+      ? [
+          { label: "สร้างใบเสนอราคา", href: `${editorNewPath(base, "QUOTATION")}?contactId=${r.id}`, icon: "doc" },
+          { label: "สร้างใบแจ้งหนี้", href: `${editorNewPath(base, "INVOICE")}?contactId=${r.id}`, icon: "file" },
+          { label: "สร้างใบเสร็จรับเงิน", href: `${editorNewPath(base, "RECEIPT")}?contactId=${r.id}`, icon: "check" },
+        ]
+      : []),
+    ...(can.createExpense ? [{ label: "บันทึกค่าใช้จ่าย", href: `${editorNewPath(base, "EXPENSE")}?contactId=${r.id}`, icon: "upload" }] : []),
+    { label: "ดูประวัติการซื้อขาย", href: `${pathname}/${r.id}`, icon: "clock", sepBefore: can.createRevenue || can.createExpense },
+    ...(can.manage
+      ? [
+          { label: "แก้ไขข้อมูล", href: `${pathname}?edit=${r.id}`, icon: "edit" },
+          { label: "เพิ่มเข้ากลุ่ม", href: `${pathname}?bulkIds=${r.id}#bulk-group`, icon: "tag" },
+          {
+            label: "ปิดใช้งาน",
+            danger: true,
+            icon: "x",
+            sepBefore: true,
+            submit: { action: archiveContactFormAction, fields: { systemId, id: r.id } },
+          },
+        ]
+      : []),
   ];
 
-  const bulkIds = (searchParams.bulkIds ?? "").split(",").map((s) => s.trim()).filter(Boolean);
+  const bulkIds = can.manage ? (searchParams.bulkIds ?? "").split(",").map((s) => s.trim()).filter(Boolean) : [];
   const spCurrent = { q: searchParams.q, legalType: searchParams.legalType };
 
   const std: ContactsPanelGroupItem[] = [
@@ -268,7 +290,9 @@ export async function ContactsPage({
         pageSize={result.pageSize}
         pageCount={result.pageCount}
         total={result.total}
-        emptyText="ไม่พบผู้ติดต่อ — ลองค้นหาด้วยคำอื่น หรือเพิ่มผู้ติดต่อใหม่"
+        emptyText={can.manage ? "ไม่พบผู้ติดต่อ — ลองค้นหาด้วยคำอื่น หรือเพิ่มผู้ติดต่อใหม่" : "ไม่พบผู้ติดต่อ — ลองค้นหาด้วยคำอื่น"}
+        canManage={can.manage}
+        canMerge={can.merge}
       />
 
       {/* modal เพิ่ม/แก้ไขผู้ติดต่อ §7.2 (ภาพ g5) — เปิดจาก "+ เพิ่มผู้ติดต่อ" (?new=1) หรือ "แก้ไขข้อมูล" (?edit=<id>) */}
@@ -283,6 +307,7 @@ export async function ContactsPage({
           dbdEnabled={isDbdConfigured()}
           dbdDisabledReason={DBD_REASON.noKey}
           defaultTab={searchParams.tab === "advanced" ? "advanced" : searchParams.tab === "basic" ? "basic" : accMode === "easy" ? "basic" : "advanced"}
+          whtRates={modalWhtRates}
         />
       )}
 
@@ -314,6 +339,8 @@ export async function ContactsPage({
       )}
 
       {/* + เพิ่มกลุ่มใหม่ */}
+      {can.manage && (
+      <>
       <HashSection hash="new-group">
         <div className="card flex flex-col gap-3">
           <h2 className="text-sm font-medium">เพิ่มกลุ่มกำหนดเอง</h2>
@@ -351,6 +378,8 @@ export async function ContactsPage({
           </form>
         </div>
       </HashSection>
+      </>
+      )}
     </div>
   );
 }
@@ -375,6 +404,7 @@ function toModalContact(
     defaultPriceMode: string | null; defaultWhtType: string | null; defaultWhtRateBp: number | null;
     bankAccountNote: string | null; arAccountCode: string | null; apAccountCode: string | null;
     ownerUserId: string | null; note: string | null; tags: unknown; partyId: string | null;
+    whtRecipient?: string | null; whtAgent?: boolean;
   },
   groupIds: string[],
 ): ContactModalContact {
@@ -386,6 +416,7 @@ function toModalContact(
     postcode: c.postcode, country: c.country, email: c.email, phone: c.phone, website: c.website,
     fax: c.fax, lineId: c.lineId, creditTermDays: c.creditTermDays, defaultPriceMode: c.defaultPriceMode,
     defaultWhtType: c.defaultWhtType, defaultWhtRateBp: c.defaultWhtRateBp,
+    whtRecipient: c.whtRecipient ?? null, whtAgent: !!c.whtAgent,
     bankAccountNote: c.bankAccountNote, arAccountCode: c.arAccountCode, apAccountCode: c.apAccountCode,
     ownerUserId: c.ownerUserId, note: c.note,
     tags: Array.isArray(c.tags) ? (c.tags as unknown[]).map(String) : [],

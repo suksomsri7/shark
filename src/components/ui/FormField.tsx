@@ -8,7 +8,7 @@ export function FormField({ label, hint, error, required, children }: Props) {
       </span>
       {children}
       {hint && !error && <span className="text-[color:var(--color-muted)]">{hint}</span>}
-      {error && <span className="text-[color:var(--color-danger)]">{error}</span>}
+      {error && <span className="text-[color:var(--color-danger)]" data-field-error>{error}</span>}
     </label>
   );
 }

@@ -100,9 +100,23 @@ export async function accountRateGuard(
 export async function publicClientIp(): Promise<string> {
   try {
     const { headers } = await import("next/headers");
-    const h = await headers();
-    return h.get("x-forwarded-for")?.split(",")[0]?.trim() || h.get("x-real-ip")?.trim() || "unknown";
+    return trustedClientIp(await headers());
   } catch {
     return "unknown";
   }
+}
+
+/**
+ * audit 1214 รอบ 2 (C9 · S-L5) — IP ของผู้เรียกจาก "proxy ที่เชื่อถือได้" ก่อน (ลำดับเดียวกับพอร์ทัลหอ/เว็บโรงแรมของแพลตฟอร์ม
+ *   `platform/dorm-portal.ts PORTAL_IP_HEADERS`): `x-real-ip` → `x-vercel-forwarded-for` → `x-forwarded-for` ตัวแรก → "unknown"
+ *   เดิมอ่าน `x-forwarded-for` ตัวแรกก่อน — ผู้เรียกใส่หัวนี้เองได้ (proxy ต่อท้ายค่าจริงไว้ทางขวา) ⇒ เปลี่ยนค่าทุกครั้ง = หลบเพดานต่อ IP ได้
+ *   `x-real-ip`/`x-vercel-forwarded-for` ถูกเขียนทับโดย proxy ของแพลตฟอร์ม (ผู้เรียกปลอมไม่ได้)
+ */
+export const TRUSTED_IP_HEADERS = ["x-real-ip", "x-vercel-forwarded-for", "x-forwarded-for"] as const;
+export function trustedClientIp(h: Headers): string {
+  for (const k of TRUSTED_IP_HEADERS) {
+    const v = (h.get(k) ?? "").split(",")[0]?.trim().slice(0, 64) ?? "";
+    if (v) return v;
+  }
+  return "unknown";
 }

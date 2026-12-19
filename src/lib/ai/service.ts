@@ -2,6 +2,7 @@
 // scope: AiConversation/AiMessage/AiUsage เป็น tenant-scoped → tenantDb({ tenantId })
 // 14 พ.ย. 2026 ▸ sendMessage รับ `documents` (PDF แนบของห้องเลขา) คู่กับ `imageUrls` · ประวัติที่มีไฟล์แนบ = ป้าย "[แนบ: …]" (ไม่ส่งไบต์ซ้ำ) ◂
 
+import { accountNow } from "@/lib/modules/account/clock"; // ACC T7.8 ▸ วันนี้ของงานบัญชีใน persona ◂
 import { randomUUID } from "node:crypto";
 import { prisma, tenantDb } from "@/lib/core/db";
 import { logOps } from "@/lib/core/ops";
@@ -10,7 +11,7 @@ import { recordSample } from "./dataset";
 import { CALENDAR_ROOM_CORE, CALENDAR_SKILL_ID, turnTouchesCalendar } from "./tools-calendar"; // calendar_b ◂
 import { memoryBlock } from "./memory";
 import { buildSystemPrompt } from "./persona";
-import { dailyLimits, FAST_MODEL, pickModel, resolveProvider, type AiChatMessage, type AiDocument, type AiProvider } from "./provider";
+import { dailyLimits, FAST_MODEL, SMART_MODEL, pickModel, resolveProvider, type AiChatMessage, type AiDocument, type AiProvider } from "./provider";
 import { attachmentMarker, attachmentsOf } from "./secretary/attachments-shared";
 import { dayKeyBangkok, overBudget, titleFrom, trimHistory } from "./rules";
 import { runTool, toolRegistry } from "./tools";
@@ -19,7 +20,7 @@ import { canSeeConversationId, newConversationId, sightOf, visibleConversationWh
 import { findVisibleConversation, latestVisibleConversation, roomSightFor } from "./conversations";
 import { toolsOfferedTo } from "./tool-access";
 import {
-  CORE_TOOLS, LOAD_SKILL_TOOL, skillById, skillIndexPrompt, skillsForTenant, toolNamesOfSkills,
+  CORE_TOOLS, LOAD_SKILL_TOOL, accountSkillsForPage, expandSkillIds, skillById, skillIndexPrompt, skillsForTenant, toolNamesOfSkills,
 } from "./skills";
 import { applyDegrade } from "./usage";
 import { canRunAi, chargeUsageSafe, LOW_BALANCE_MICRO, walletPeek } from "./credit";
@@ -41,6 +42,8 @@ export type SendCtx = Ctx & { actor: AiActor };
 
 const HISTORY_MAX_CHARS = 24_000; // งบบริบทต่อ request (ประมาณ ~6k token)
 const HISTORY_TAKE = 40; // ดึงล่าสุดกี่แถวก่อน trim
+/** ACC T7.8 ▸ ข้อความที่เป็นงานเอกสาร/เงินของสมุดบัญชี (ใช้ตัดสินว่าต้องค้นก่อนถามกลับ) */
+const ACCOUNT_DOC_RE = /ใบแจ้งหนี้|ใบเสนอราคา|ใบเสร็จ|ใบกำกับ|ใบลดหนี้|ใบสั่งซื้อ|รับเงิน|รับชำระ|จ่ายเงิน|บันทึกจ่าย|บิล|ตามหนี้|ลงบัญชี|JV|ปิดเดือน|ปิดงวด/;
 const MAX_TOOL_ROUNDS = 5; // เพดานรอบ agent loop (กันวนไม่จบ)
 /** SEC S3a.1-R2 ▸ R-Z52 (ข): ห้องเลขา (worker) ต้องโหลด 2 สกิล + ค้น + สร้าง + ส่ง ⇒ เพดาน 8 รอบ · ห้องเดิมคง 5 ◂ */
 export const ROOM_MAX_TOOL_ROUNDS = 8;
@@ -178,6 +181,8 @@ export async function sendMessage(
      *   (ไม่มีคำตอบ/ยอดใช้) แล้ว error เดิมโยนออกจาก sendMessage · ไม่ส่ง = tx แบบเดิมทุกไบต์ ◂
      */
     persistGuard?: (tx: Prisma.TransactionClient) => Promise<void>;
+    /** ACC T7.8 ▸ ผู้ให้บริการชั้น SMART ของผู้เรียกที่ฉีด `provider` เอง (ข้อสอบ/ตัววัดผล) — ใช้เมื่อเทิร์นยกชั้นเพราะโหลดสกิลบัญชี · ไม่ส่ง = ไม่ยกชั้น */
+    smartProvider?: AiProvider;
   },
 ): Promise<SendResult> {
   const text = input.text.trim();
@@ -230,6 +235,7 @@ export async function sendMessage(
   // SEC S1.13 ▸ อ่านยอดแบบไม่เปิดกระเป๋า: ไม่มีกระเป๋า (ร้านใหม่ในแพ็กฟรี) = ไม่ลดชั้น · ร้านเดิมยอด < $0.50 = ลดชั้นเหมือนเดิม ◂
   const wallet = await walletPeek(ctx.tenantId);
   const lowBalance = wallet !== null && wallet.grantedAt !== null && wallet.balanceMicro < LOW_BALANCE_MICRO;
+  let degradedForBalance = false;
   if (lowBalance && !forcedModel && !hasImages && !deps?.provider) {
     const degraded = applyDegrade(routedModel, true);
     if (degraded !== routedModel) {
@@ -237,6 +243,7 @@ export async function sendMessage(
       if (fallback) {
         routedModel = degraded;
         provider = fallback;
+        degradedForBalance = true;
       }
     }
   }
@@ -274,6 +281,16 @@ export async function sendMessage(
   const customerChatOffered = visibleSkills.some((s) => s.tools.includes("send_customer_message")) && offeredOf(["send_customer_message"]).length > 0;
   const loadedSkillIds = new Set<string>();
   const activeToolNames = new Set<string>([...offeredOf(CORE_TOOLS), ...(calendarRoom ? offeredOf(CALENDAR_ROOM_CORE) : [])]); // calendar_b ▸ "เตือนฉัน…" ไม่ต้องโหลดสกิลในห้องเลขา ◂
+  // ACC T7.9 ▸ ห้องเลขาที่เปิดจากหน้าบัญชี (pageContext · ตรวจสิทธิ์แล้วตอน startRoom) ⇒ หมวดของหน้านั้น + แกนบัญชี โหลดตั้งแต่รอบแรก
+  //   (กลไกเดียวกับ load_skill: loadedSkillIds + activeToolNames · สกิลที่ร้าน/ผู้ถามไม่เห็น = ข้าม) — ประหยัดรอบ load_skill ◂
+  const pageRow = conv?.room?.pageContext;
+  const pageObj = pageRow && typeof pageRow === "object" && !Array.isArray(pageRow) ? (pageRow as Record<string, unknown>) : null;
+  const pageSkills = pageObj ? accountSkillsForPage({ system: typeof pageObj.system === "string" ? pageObj.system : null, path: typeof pageObj.path === "string" ? pageObj.path : null }) : [];
+  for (const id of pageSkills) {
+    if (!visibleSkills.some((v) => v.id === id) || loadedSkillIds.has(id)) continue;
+    loadedSkillIds.add(id);
+    for (const n of offeredOf(toolNamesOfSkills([id]))) activeToolNames.add(n);
+  }
   const currentTools = () => {
     const list = [...activeToolNames].map(defOf).filter((d): d is NonNullable<typeof d> => Boolean(d));
     // ยื่น load_skill ต่อเมื่อยังมีสกิลให้โหลด (โหลดครบแล้วยื่นต่อ = ชวนให้ AI เรียกวนเปล่า ๆ)
@@ -326,7 +343,7 @@ export async function sendMessage(
     {
       role: "system",
       content: [
-        buildSystemPrompt({ tenantName: tenant.name, dna: dnaSummary, systems, memories, promptTweaks, ...(secretary ? { secretary } : {}), access, ...(digest ? { digest } : {}), ...(customer ? { customer } : {}), ...(lessons ? { lessons } : {}), ...(pageContext ? { pageContext } : {}), ...(customerChatOffered ? { customerChat: true } : {}), ...(calendarRoom ? { calendar: true } : {}) }), // SEC S1.12 R-S1.12d ◂ · calendar_b ▸ กติกาปฏิทินเมื่อยื่นเครื่องมือปฏิทิน ◂
+        buildSystemPrompt({ tenantName: tenant.name, dna: dnaSummary, systems, memories, promptTweaks, ...(secretary ? { secretary } : {}), access, ...(digest ? { digest } : {}), ...(customer ? { customer } : {}), ...(lessons ? { lessons } : {}), ...(pageContext ? { pageContext } : {}), ...(customerChatOffered ? { customerChat: true } : {}), ...(calendarRoom ? { calendar: true } : {}), accountToday: accountNow() }), // SEC S1.12 R-S1.12d ◂ · calendar_b ▸ กติกาปฏิทินเมื่อยื่นเครื่องมือปฏิทิน ◂
         skillIndexPrompt(visibleSkills),
       ].filter(Boolean).join("\n\n"),
     },
@@ -369,10 +386,15 @@ export async function sendMessage(
   const maxRounds = roomWorker ? ROOM_MAX_TOOL_ROUNDS : MAX_TOOL_ROUNDS;
   let hitCap = true;
   try {
-  for (let round = 0; round < maxRounds; round++) {
+  // ACC T7.8 ▸ เทิร์นที่โหลดสกิลบัญชี (load_skill + ค้น + ร่าง กินรอบ) ⇒ เพดานเท่าห้องเลขา · ห้องเดิมที่ไม่แตะบัญชีคง 5 (R-Z52) ◂
+  let clarifyNudged = false;
+  const accountTurn = () => [...loadedSkillIds].some((id) => id === "account" || id.startsWith("account_"));
+  const roundCap = () => (!roomWorker && accountTurn() ? ROOM_MAX_TOOL_ROUNDS : maxRounds);
+  for (let round = 0; round < roundCap(); round++) {
     let reply;
     try {
-      reply = await provider.chat(messages, { tools: currentTools() });
+      // ACC T7.8 ▸ งานบัญชี + ชั้น SMART: เพดานคำตอบ 4,096 (ค่าเริ่ม 1,024 ตัดอาร์กิวเมนต์เครื่องมือ/คำตอบกลางประโยค และทำให้ชั้น SMART 'ตอบว่าง' — รันจริง 20 พ.ย.) · ชั้น FAST คงเดิม ◂
+      reply = await provider.chat(messages, { tools: currentTools(), ...(accountTurn() || routedModel !== FAST_MODEL ? { maxTokens: 4096 } : {}) });
     } catch (e) {
       // provider ล่ม → บันทึก ERROR แล้วโยนต่อ (พฤติกรรมเดิมห้ามเปลี่ยน)
       await logOps("ERROR", "ai", "provider.chat ล้มเหลว", {
@@ -390,11 +412,16 @@ export async function sendMessage(
     if (reply.toolCalls && reply.toolCalls.length > 0) {
       // ask_clarify — คำสั่งกำกวม: จบเทิร์นด้วยคำถาม + ตัวเลือกให้กด (ไม่วน tool ต่อ ไม่สร้าง proposal)
       const clarifyCall = reply.toolCalls.find((tc) => tc.name === "ask_clarify");
-      if (clarifyCall) {
+      // ACC T7.8 ▸ งานเอกสารบัญชี: ถามกลับก่อนค้นข้อมูลของร้านเลย (รันจริง: "ลูกค้าคนไหน" ทั้งที่มีใบร่าง/ใบค้างที่ตรงอยู่) ⇒ ตีกลับ 1 ครั้งให้ค้นก่อน ◂
+      const nudgeClarify =
+        !!clarifyCall && !clarifyNudged && ACCOUNT_DOC_RE.test(text) && systems.some((sy) => sy.type === "ACCOUNT") &&
+        !usedTools.some((t) => t.name !== "load_skill" && t.name !== "ask_clarify");
+      if (clarifyCall && !nudgeClarify) {
         const parsed = parseClarify(clarifyCall.args);
         if (parsed) {
           clarify = parsed;
-          finalText = parsed.question;
+          // ข้อความที่โมเดลเขียนมาพร้อมคำถาม (สรุปผลเครื่องมือ) ไม่ทิ้ง — เดิมเหลือแต่คำถาม
+          finalText = [reply.text?.trim(), parsed.question].filter((x) => x && x !== parsed.question).concat(parsed.question).join("\n\n");
           hitCap = false;
           break;
         }
@@ -402,11 +429,17 @@ export async function sendMessage(
       messages.push({ role: "assistant", content: reply.text ?? "", toolCalls: reply.toolCalls });
       for (const tc of reply.toolCalls) {
         usedTools.push({ name: tc.name, args: tc.args });
+        if (nudgeClarify && tc.name === "ask_clarify") {
+          clarifyNudged = true;
+          messages.push({ role: "tool", toolCallId: tc.id, content: "Not asked yet. First look in the shop's books with a read tool (load the accounting skill if needed): account_list_documents by words/amount/status for an existing draft or unpaid document, account_search_contacts for the customer, or the matching draft tool. Ask the person only if it is still unclear after that." });
+          continue;
+        }
         // load_skill = เครื่องมือของชั้น service เอง ไม่ได้อยู่ในทะเบียน tool ธุรกิจ
         if (tc.name === "load_skill") {
-          const want = Array.isArray((tc.args as { skills?: unknown })?.skills)
+          // ACC T7.9 ▸ + สกิลที่ติดมา (`alsoLoads` — หมวดบัญชี → แกน account) ◂
+          const want = expandSkillIds(Array.isArray((tc.args as { skills?: unknown })?.skills)
             ? ((tc.args as { skills: unknown[] }).skills.map(String))
-            : [];
+            : []);
           const ok: string[] = [];
           const again: string[] = []; // SEC S3a.1-R2 ▸ R-Z51 (ง): สกิลที่โหลดแล้วในเทิร์นนี้ — ไม่โหลดซ้ำ · บอกเครื่องมือที่ใช้ได้อยู่แล้ว ◂
           for (const id of want) {
@@ -420,6 +453,15 @@ export async function sendMessage(
             ok.push(id);
           }
           for (const n of offeredOf(toolNamesOfSkills(ok))) activeToolNames.add(n);
+          // ACC T7.8 ▸ เทิร์นที่โหลดสกิลบัญชี = งานบัญชี ⇒ ยกเป็นชั้น SMART ตั้งแต่รอบถัดไป (วัดจริง 20 พ.ย.: งานบัญชีบนชั้น FAST ถูก 42% + ทำเกิน · SMART 76%)
+          //   ไม่ยก: เจ้าของบังคับโมเดล (SHARK_AI_MODEL) · ลดชั้นเพราะเครดิตใกล้หมด · ทั้งเทิร์นคิดราคาชั้น SMART (ไม่คิดถูกไป) ◂
+          if (routedModel === FAST_MODEL && !forcedModel && !degradedForBalance && ok.some((id) => id === "account" || id.startsWith("account_"))) {
+            const up = deps?.provider ? (deps.smartProvider ?? null) : resolveProvider("smart");
+            if (up) {
+              provider = up;
+              routedModel = SMART_MODEL;
+            }
+          }
           const toolsOf = (ids: string[]) => offeredOf(toolNamesOfSkills(ids)).join(", ");
           const parts: string[] = [];
           if (ok.length) parts.push(`Loaded skills: ${ok.join(", ")}. These tools are available from now on: ${toolsOf(ok)} — call them now.`);

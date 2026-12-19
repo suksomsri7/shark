@@ -278,7 +278,9 @@ const clientReach = (startRel: string): string[] => {
       if (spec === "@prisma/client" || spec === "server-only" || spec === "@/lib/core/db" || /^@prisma\//.test(spec)) { bad.push([...path, rel, spec].join(" → ")); continue; }
       const r = resolveSpec(rel, spec);
       if (!r) continue;
-      if (SERVER_FILES.test(r) || r === "src/lib/core/db.ts") { bad.push([...path, rel, r].join(" → ")); continue; }
+      // ORACLE-EDIT (ACC T2.11 · REL §5): ไฟล์ *-shared.ts ของ modules/(rooms|pos|account) เป็นไฟล์บริสุทธิ์ที่ client ใช้ได้ (เช่น pos/tax-invoice-shared.ts
+      //   ที่ CheckoutDialog ใช้ตรวจเลขผู้ซื้อ) — ไม่ตัดสินจากชื่อโฟลเดอร์ แต่เดินกราฟต่อ (prisma/db/ไฟล์ server ข้างในยังจับได้) ◂
+      if ((SERVER_FILES.test(r) && !/-shared\.ts$/.test(r)) || r === "src/lib/core/db.ts") { bad.push([...path, rel, r].join(" → ")); continue; }
       walk(r, [...path, rel]);
     }
   };
@@ -1212,7 +1214,16 @@ try {
     const ls = await glLines([STM.saleId]);
     ok(ls.length >= 3, "ไม่มี JV บิล settle");
     const G = STM.grand, D = MAIN.dep;
-    eq([dr(ls, "1000"), dr(ls, "2110"), net(ls, "2200"), net(ls, "4000") + net(ls, "4030")], [STM.payable, D - refVat(D).vat, refVat(G).vat - refVat(D).vat, refVat(G).base], "JV settle");
+    // ORACLE-EDIT (audit 1214 B2 R4 S4-M5 + RV3 S1 · REL §5 · FIN §3.5 "SVC h.5 GL-1/2/3"): บรรทัด POS_CHARGE ของบิลเช็กเอาต์ที่บิลร้านอยู่สมุดเดียวกัน = ON_BEHALF
+    //   (บิลร้านคงใบกำกับ/รายได้/ภาษีขายไว้ · บิลโรงแรม Cr 2160 เงินรับแทน) ⇒ ภาษีขาย/รายได้ของบิล settle คิดจากยอดมาตรฐาน G − ob เท่านั้น · Cr 2160 = ob
+    //   เดิม: net 2200 = VAT(G) − VAT(D) · รายได้ = ฐาน(G) (รับรู้อาหารซ้ำที่บิลโรงแรมแล้วกลับบิลร้าน) ◂
+    const obLines = (await prisma.posSaleLine.findMany({ where: { saleId: STM.saleId, vatTreatment: "ON_BEHALF" }, select: { lineTotalSatang: true } })) as Any[];
+    const ob = sum(obLines.map((l) => l.lineTotalSatang));
+    ok(ob > 0, "บิล settle ไม่มีบรรทัด ON_BEHALF (POS_CHARGE สมุดเดียวกัน)");
+    // ON_BEHALF = เฉพาะบิลร้านที่จ่าย ROOM_CHARGE (มีลูกหนี้ให้โอน) — บิลที่ผูกด้วย chargeToRoom ตรง (RC-5/RC-6 · บิลเงินสด) คง STANDARD (REL §5 fix) ◂
+    const rcPaid = (await prisma.posPayment.findMany({ where: { type: "ROOM_CHARGE", saleId: { in: [...new Set(liveItems(await itemsOf(MAIN.id)).filter((i) => i.type === "POS_CHARGE").map((i) => i.refId as string))] } }, select: { amountSatang: true } })) as Any[];
+    eq(ob, sum(rcPaid.map((p) => p.amountSatang)), "ON_BEHALF = Σ ROOM_CHARGE ของบิลร้านบน folio");
+    eq([dr(ls, "1000"), dr(ls, "2110"), net(ls, "2200"), net(ls, "4000") + net(ls, "4030"), net(ls, "2160")], [STM.payable, D - refVat(D).vat, refVat(G - ob).vat - refVat(D).vat, refVat(G - ob).base, ob], "JV settle");
   });
   await st("GL-2", "กันรายได้ซ้ำ (ใบ §0 · Q-H5-1): บิลร้าน RC-1 (640 ลงห้อง · รวมในบิล settle แล้ว) ถูกกลับรายการ: มี entry reversalOfId ของ JV บิลร้าน · รวม 3 บิล + บิลร้านทั้ง 4 ใบที่ลงห้อง MAIN (RC-1/2/4/5 ตรง) ⇒ 1100 ลูกหนี้สุทธิ 0 · อาหาร 640 รับรู้ครั้งเดียว: Σ 4000+4030 (Cr−Dr) ของทุก refId ที่เกี่ยว MAIN = ฐาน(grand) พอดี · 2110 สุทธิ 0 (ลดเท่ามัดจำที่ใช้) · เงินสด 1000 Dr = payable · ธนาคาร 1010 Dr = มัดจำ (PROMPTPAY)", async () => {
     needCheckout(); ok(STM.saleId, "ไม่มี ST-5");
@@ -1221,15 +1232,20 @@ try {
     const rcSales = (await prisma.posSale.findMany({ where: { id: { in: posCharge } }, select: { id: true, grandTotalSatang: true } })) as Any[];
     const rcRoomCharge = (await prisma.posPayment.findMany({ where: { saleId: { in: posCharge }, type: "ROOM_CHARGE" } })) as Any[];
     ok(rcRoomCharge.some((p) => p.saleId === RCS.main), "ไม่มีบิล ROOM_CHARGE ของ RC-1 บน folio");
-    eq(await reversalsOf(RCS.main), 1, "reversal ของบิลร้าน RC-1");
+    // ORACLE-EDIT (audit 1214 B2 R4 S4-M5 · REL §5): บิลร้านที่ลงห้องไม่ถูกกลับรายการแล้ว — ลูกหนี้ของมันถูกโอนด้วย JV #RCXFER# (Dr 2160 / Cr 1100)
+    //   ⇒ reversal 0 + มี JV โอน POSTED · รายได้: บิลร้านทุกใบคงรายได้ของตัวเอง + บิล settle รับรู้เฉพาะยอดมาตรฐาน (G − ob) · 2160 สุทธิ 0 ◂
+    eq(await reversalsOf(RCS.main), 0, "reversal ของบิลร้าน RC-1 (แบบใหม่ = โอน ไม่กลับ)");
+    const xfer = await prisma.accountJournalEntry.count({ where: { refType: "PosSale", refId: RCS.main, status: "POSTED", idempotencyKey: { startsWith: `PosSale#${RCS.main}#RCXFER#` } } });
+    eq(xfer, 1, "JV โอน #RCXFER# ของบิลร้าน RC-1");
     const refIds = [rv.depositSaleId, STM.saleId, ...posCharge];
     const ls = await glLines(refIds);
     ok(balanced(ls), "Σdr≠Σcr");
     eq(net(ls, "1100"), 0, "1100 สุทธิ");
-    // บิลเงินสดที่ลงห้องตรง (RC-5 ตรง · ไม่ใช่ ROOM_CHARGE) รายได้ของมันคงอยู่ที่บิลร้าน (ไม่กลับ) — นับแยก
     const cashDirect = rcSales.filter((s) => !rcRoomCharge.some((p) => p.saleId === s.id));
-    const expectedRevenue = refVat(STM.grand).base + sum(cashDirect.map((s) => refVat(s.grandTotalSatang).base));
+    const ob = sum(((await prisma.posSaleLine.findMany({ where: { saleId: STM.saleId, vatTreatment: "ON_BEHALF" }, select: { lineTotalSatang: true } })) as Any[]).map((l) => l.lineTotalSatang));
+    const expectedRevenue = refVat(STM.grand - ob).base + sum(rcSales.map((s) => refVat(s.grandTotalSatang).base));
     eq(net(ls, "4000") + net(ls, "4030"), expectedRevenue, "รายได้รวม (ครั้งเดียว)");
+    eq(net(ls, "2160"), 0, `2160 เงินรับแทนสุทธิ (ob ${ob} · ROOM_CHARGE ${J(rcRoomCharge.map((p) => [p.saleId === RCS.main ? "RC-1" : "rc", p.amountSatang]))} · เงินสดตรง ${J(cashDirect.map((x) => x.grandTotalSatang))} · grand ${STM.grand})`);
     eq(net(ls, "2110"), 0, "2110 สุทธิ");
     eq([dr(ls, "1000"), dr(ls, "1010")], [STM.payable + sum(cashDirect.map((s) => s.grandTotalSatang)), MAIN.dep], "เงินสด/ธนาคาร");
   });

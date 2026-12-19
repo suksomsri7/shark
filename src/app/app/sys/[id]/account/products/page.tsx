@@ -3,6 +3,7 @@
 // modal เปิดด้วย query: ?new=1 (เพิ่ม) · ?edit=<id> (แก้ไข) · &mtab=basic|advanced · &atab=info|price|accounting|opening|links
 import Link from "next/link";
 import { requireAccountPage } from "@/lib/modules/account/guard";
+import { accountCan } from "@/lib/modules/account/access";
 import {
   listProductsPaged,
   trackedProductCards,
@@ -18,10 +19,14 @@ import {
 } from "@/lib/modules/account/product";
 // WO 9.4 §0.3 ข้อ 8 — เก็บถาวรสินค้าไม่กินเลขที่/ไม่ลงเงิน ⇒ เลิกทำได้ภายใน 5 นาที (redirect+`?undo=` — server component)
 import { archiveProductFormAction } from "@/lib/modules/account/undo-stack";
+import { systemDef } from "@/lib/systems";
 import { inventorySystemId } from "@/lib/modules/account/inventory-link";
+import { inventoryActor, inventoryCanRead } from "@/lib/modules/inventory/guard";
+import { requireTenant } from "@/lib/core/context";
 import { getAccMode } from "@/components/account-v2/mode";
 import { ProductsPanel, type ProductRow, type ProductTypeTab } from "@/components/account-v2/ProductsPanel";
 import { ProductModal } from "@/components/account-v2/ProductModal";
+import { legalUiOptionsAt } from "@/lib/modules/account/legal-values";
 import type { RowActionItem } from "@/components/account-v2/RowActions";
 import type { AccountProductType } from "@prisma/client";
 import { buildHref } from "@/components/account-v2/url";
@@ -40,7 +45,9 @@ export default async function ProductsPage({
 }) {
   const { id } = await params;
   const sp = await searchParams;
-  const { tenantId, systemId } = await requireAccountPage(id, "account.product.manage");
+  // audit 1214 A2 ▸ ดูอย่างเดียว (product.view) เปิดได้ · เพิ่ม/แก้/ปิดใช้งาน/เบิก/ปรับต้นทุน = product.manage (ด่านจริงอยู่ที่ action/หน้าฟอร์ม) ◂
+  const { tenantId, systemId, auth } = await requireAccountPage(id, "account.product.view");
+  const canManage = accountCan(auth, "account.product.manage");
   const base = `/app/sys/${id}/account`;
   const pathname = `${base}/products`;
 
@@ -59,9 +66,14 @@ export default async function ProductsPage({
     getAccMode(),
   ]);
 
+  // U4: ลิงก์ไปคลังสินค้าแสดงเมื่อมีระบบคลังจริง + ระบบ INVENTORY เปิดให้บริการ (ไม่ใช่ coming_soon) — และชี้หน้าที่มีจริง (ไม่มี /inventory เปล่า ๆ → เคย 404)
+  //   U4 (ค้างจากรอบแรก): + ผู้ใช้มีสิทธิ์อ่านคลังจริง (ด่านเดียวกับหน้าคลัง requireInventoryPage) — ไม่มีสิทธิ์ = ไม่แสดงลิงก์ (ผิวหน้าเท่านั้น)
+  const invReadable = invSystemId ? inventoryCanRead(inventoryActor(await requireTenant())) : false;
+  const invHome = invSystemId && invReadable && systemDef("INVENTORY")?.status === "available" ? `/app/sys/${invSystemId}` : null;
+
   // ── modal (§8.2 · g8) ──
   const editId = one("edit") ?? "";
-  const wantModal = one("new") === "1" || !!editId;
+  const wantModal = (canManage && one("new") === "1") || !!editId;
   const modalData = editId ? await productModalData(tenantId, systemId, editId) : null;
   const [units, incomeAccounts, expenseAccounts, warehouses, nextCode, pickPage] = wantModal
     ? await Promise.all([
@@ -73,6 +85,8 @@ export default async function ProductsPage({
         listProductsPaged(tenantId, systemId, { type: "GOODS", pageSize: 100 }),
       ])
     : [[], [], [], [], "", null];
+  // ACC T0.2 ▸ ตัวเลือก VAT ของ modal = ตารางค่ากฎหมายของสมุด ◂
+  const legal = wantModal ? await legalUiOptionsAt({ tenantId, systemId }, new Date()) : null;
 
   const typeTabs: ProductTypeTab[] = (["GOODS", "SERVICE", "BUNDLE"] as AccountProductType[]).map((t) => ({
     key: KEY_OF[t],
@@ -115,12 +129,13 @@ export default async function ProductsPage({
         )}
       </span>
     );
-    const rowActions: RowActionItem[] = [
+    const rowActions: RowActionItem[] = !canManage ? [{ label: "ดูข้อมูลสินค้า", href: editHref, icon: "eye" }] : [
       { label: "แก้ไขสินค้า", href: editHref, icon: "edit" },
-      ...(p.type === "GOODS"
+      // G17: สินค้าที่ปิดใช้งาน (archived) ไม่มีงานคลัง — เหลือแก้ไข/เปิดใช้งาน
+      ...(p.type === "GOODS" && !p.archivedAt
         ? [
             { label: "เบิกสินค้า", href: `${base}/goods-issue/new?product=${p.id}`, icon: "truck" },
-            { label: "รับเข้าคลัง", href: invSystemId ? `/app/sys/${invSystemId}/inventory` : `${base}/products`, icon: "in" },
+            ...(invHome ? [{ label: "รับเข้าคลัง", href: `${invHome}/inventory/movements`, icon: "in" }] : []),
             { label: "ปรับต้นทุน", href: `${base}/cost-adjustment/new?product=${p.id}`, icon: "pct" },
             { label: "ดูความเคลื่อนไหว", href: `${base}/goods-issue?q=${encodeURIComponent(p.name)}`, icon: "clock" },
           ]
@@ -182,8 +197,9 @@ export default async function ProductsPage({
           low: c.low,
         }))}
         trackedHref={`${base}/products?type=goods`}
-        inventoryHref={invSystemId ? `/app/sys/${invSystemId}/inventory` : null}
+        inventoryHref={invHome}
         importHref={`${base}/import/products`}
+        canManage={canManage}
         createHref={buildHref(pathname, sp, { new: "1", edit: undefined, mtab: "basic" })}
         categories={result.categories}
         activeCategory={category || undefined}
@@ -196,8 +212,8 @@ export default async function ProductsPage({
         stockValueText={type === "GOODS" ? `฿${baht(result.stockValue)}` : null}
         emptyText={
           q
-            ? `ไม่พบสินค้าที่ตรงกับ “${q}” — ลองคำอื่น หรือเพิ่มสินค้าใหม่`
-            : "ยังไม่มีรายการในหมวดนี้ — กด “+ เพิ่มสินค้า” เพื่อเริ่ม"
+            ? `ไม่พบสินค้าที่ตรงกับ “${q}” — ลองคำอื่น${canManage ? " หรือเพิ่มสินค้าใหม่" : ""}`
+            : canManage ? "ยังไม่มีรายการในหมวดนี้ — กด “+ เพิ่มสินค้า” เพื่อเริ่ม" : "ยังไม่มีรายการในหมวดนี้"
         }
         errorText={one("err")}
       />
@@ -273,6 +289,9 @@ export default async function ProductsPage({
           }
           ssrMode={mode}
           hasInventorySystem={!!invSystemId}
+          vatOptions={(legal?.vatOptions ?? []).map((o) => o.value)}
+          defaultVatBp={legal?.defaultVatBp ?? 0}
+          readOnly={!canManage}
         />
       )}
     </>

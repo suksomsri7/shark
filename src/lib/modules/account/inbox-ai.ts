@@ -15,12 +15,14 @@
 //  • ห้าม import prisma ตรง (fitness F5.1 เต็มเพดาน) → ทุก query ผ่าน `tenantDb`
 // ─────────────────────────────────────────────────────────────
 
+import { accountNow } from "./clock";
 import { tenantDb } from "@/lib/core/db";
 import { resolveProvider, type AiChatMessage, type AiProvider } from "@/lib/ai/provider";
 import { canSpend, chargeUsageSafe, spendRefusalMessage } from "@/lib/ai/credit";
 import { accountRateGuard } from "./rate-limit";
 import { MICRO_PER_USD } from "@/lib/ai/pricing";
 import { safeReason } from "./errors";
+import { vatRateBpAt } from "./legal-values";
 
 export type InboxAiStatus = "PENDING" | "DONE" | "FAILED" | "UNSUPPORTED" | "SKIPPED";
 
@@ -53,6 +55,9 @@ export type BillExtract = {
   /** 0–1 — ต่ำกว่า 0.6 = หน้าจอเตือนให้คนตรวจก่อนกดสร้าง */
   confidence: number;
   notes: string | null;
+  /** ACC T7.5 — ชื่อ/เลขผู้ซื้อที่พิมพ์บนใบกำกับ (ใช้ตัดสินโหมดเคลมภาษีซื้อ) · null = ไม่มี/อ่านไม่ได้ */
+  buyerName?: string | null;
+  buyerTaxId?: string | null;
 };
 
 export type ReadBillResult = {
@@ -85,13 +90,15 @@ export const BILL_PROMPT = `Read this Thai purchase document image and return ON
 {
   "vendorName": string,            // seller/shop name exactly as printed (Thai script kept as-is)
   "vendorTaxId": string|null,      // 13-digit Thai tax id, digits only, null if absent
+  "buyerName": string|null,        // BUYER (customer) name printed on a tax invoice, null if absent
+  "buyerTaxId": string|null,       // BUYER 13-digit tax id printed on a tax invoice, digits only, null if absent
   "branchCode": string|null,       // 5-digit branch code ("00000" = head office / สำนักงานใหญ่), null if absent
   "invoiceNo": string|null,        // document/tax-invoice number as printed
   "issueDate": string|null,        // ISO "YYYY-MM-DD" in the Gregorian calendar. Thai Buddhist years (25xx) MUST be converted: CE = BE - 543
   "currency": string,              // ISO code, "THB" unless clearly another currency
   "subtotalSatang": integer,       // amount BEFORE vat, in satang (1 baht = 100 satang)
   "vatSatang": integer,            // vat amount in satang, 0 if the document shows no vat
-  "vatRateBp": integer,            // vat rate in basis points: 7% = 700, 0 if no vat
+  "vatRateBp": integer,            // vat rate in basis points: {{VAT_PCT}}% = {{VAT_BP}}, 0 if no vat
   "totalSatang": integer,          // grand total actually payable (vat included), in satang
   "whtSatang": integer|null,       // withholding tax deducted, satang, null if absent
   "lineItems": [                   // at most 20 rows; [] if the document has no readable line items
@@ -104,11 +111,21 @@ export const BILL_PROMPT = `Read this Thai purchase document image and return ON
 
 Rules:
 - Money MUST be integers in satang (e.g. 1,240.00 baht -> 124000). Never send decimals, never send strings.
-- subtotalSatang + vatSatang MUST equal totalSatang. If the document only shows a total that includes 7% vat,
-  compute subtotal = round(total * 100 / 107) and vat = total - subtotal.
+- subtotalSatang + vatSatang MUST equal totalSatang. If the document only shows a total that includes {{VAT_PCT}}% vat,
+  compute subtotal = round(total * 10000 / {{VAT_DIV}}) and vat = total - subtotal.
 - "TAX_INVOICE" only when the document literally says ใบกำกับภาษี. A bank transfer slip is "SLIP" (usually no vat).
 - If a value is unreadable use null (or 0 for vat fields), do NOT guess.
 - Output the JSON object and nothing else.`;
+
+/**
+ * ACC T0.2 ▸ เติมอัตรา VAT มาตรฐานของสมุด (จากตารางค่ากฎหมาย ณ วันอ่าน) ลงโจทย์ — เดิมฝัง "7% = 700" / "100 / 107"
+ *   สูตร total × 10000 / (10000 + bp) ให้ผลเท่าสูตรเดิมเมื่ออัตรา 700 bp ◂
+ */
+export function billPromptFor(stdVatBp: number): string {
+  return BILL_PROMPT.replaceAll("{{VAT_PCT}}", String(stdVatBp / 100))
+    .replaceAll("{{VAT_BP}}", String(stdVatBp))
+    .replaceAll("{{VAT_DIV}}", String(10000 + stdVatBp));
+}
 
 // ─────────────────── เรทแปลงค่าใช้จ่ายเป็นเงินไทย (แสดงผลเท่านั้น) ───────────────────
 // มิเตอร์จริงเก็บเป็นไมโครดอลลาร์ใน AiCreditTxn — ตัวเลขสตางค์ที่เก็บบนไฟล์แนบมีไว้ให้เจ้าของร้าน
@@ -244,6 +261,8 @@ export function normalizeExtract(raw: unknown): BillExtract | null {
     docKind,
     confidence,
     notes: notes.length ? notes.join(" · ").slice(0, 500) : null,
+    buyerName: asStr(o.buyerName)?.slice(0, 200) ?? null,
+    buyerTaxId: ((asStr(o.buyerTaxId) ?? "").replace(/\D/g, "").length === 13 ? (asStr(o.buyerTaxId) ?? "").replace(/\D/g, "") : null),
   };
 }
 
@@ -323,7 +342,7 @@ export async function readBill(
 
   const messages: AiChatMessage[] = [
     { role: "system", content: SYSTEM_PROMPT },
-    { role: "user", content: BILL_PROMPT, imageUrls: [row.fileUrl] },
+    { role: "user", content: billPromptFor(await vatRateBpAt(ctx, accountNow())), imageUrls: [row.fileUrl] },
   ];
 
   let tokensIn = 0;

@@ -40,7 +40,11 @@ import {
 } from "../../product";
 import { linkProductToItem, productStockMap, unlinkProductFromItem, type LinkOptions } from "../../inventory-link";
 import { defineOp, type ApiOp } from "../op";
+import { actorHumanId } from "../actor";
 import { ApiError } from "../respond";
+import { legalAckApiError } from "@/lib/api/respond"; // ACC T4.8 ◂
+import { ackField } from "../ack-field"; // ACC T4.8 ◂
+import { GOODS_ISSUE_REASON_DEFS, goodsIssueReasonOf } from "../../stock-issue-reasons"; // ACC T4.8 ◂
 import { categoryView, productRow, unitView } from "../serialize-master";
 
 // ── ตัวช่วยร่วม ─────────────────────────────────────────────────────────────
@@ -198,7 +202,7 @@ const productCreateInput = z
     description: z.string().max(500).nullish(),
     salePriceSatang: z.number().int().min(0).nullish().describe("Sale price in satang (integer). 1,500.00 baht is 150000."),
     buyPriceSatang: z.number().int().min(0).nullish().describe("Cost/buy price in satang (integer)."),
-    vatRateBp: vatRateBpField.optional().describe("VAT rate in basis points: 700 = 7%, 0 = zero rated, -1 = exempt. Default 700."),
+    vatRateBp: vatRateBpField.optional().describe("VAT rate in basis points (1% = 100), 0 = zero rated, -1 = exempt. Default: the standard rate in the book's legal value table (GET /settings/tax)."),
     purchaseVatRateBp: vatRateBpField.nullish().describe("Purchase VAT rate. Null uses vatRateBp."),
     incomeAccountId: z.string().max(40).nullish(),
     expenseAccountId: z.string().max(40).nullish(),
@@ -223,7 +227,7 @@ const productsCreate = defineOp({
   action: "account.product.manage",
   summary: "Create a good, service or bundle. A matching SKU returns 409.",
   label: "สร้างสินค้า/บริการ",
-  tool: { name: "account_create_product", hint: "Use to add a good or service to the catalogue. Proposed for confirmation." },
+  tool: { name: "account_create_product", skill: "account_stock", hint: "Use to add a good or service to the catalogue. Proposed for confirmation." },
   input: productCreateInput,
   test: "C3-M3.1",
   async handler({ actor, input }) {
@@ -249,6 +253,7 @@ const productsCreate = defineOp({
 
 const productsUpdate = defineOp({
   id: "products.update",
+  tool: { name: "account_update_product", skill: "account_stock", hint: "Use to change a product's name, prices, accounts or VAT. Proposed for confirmation." }, // ACC T7.1 ◂
   method: "PATCH",
   path: "/products/{id}",
   kind: "write",
@@ -271,6 +276,7 @@ const productsUpdate = defineOp({
 
 const productsArchive = defineOp({
   id: "products.archive",
+  tool: { name: "account_archive_product", skill: "account_stock", hint: "Use to retire a product that is no longer sold or bought. Proposed for confirmation." }, // ACC T7.1 ◂
   method: "DELETE",
   path: "/products/{id}",
   kind: "write",
@@ -302,6 +308,7 @@ const setBundleInput = z.object({ items: z.array(bundleItemInput).max(200) }).st
 
 const productsSetBundle = defineOp({
   id: "products.set-bundle",
+  tool: { name: "account_set_product_bundle", skill: "account_stock", hint: "Use to set the components of a bundle product. Proposed for confirmation." }, // ACC T7.1 ◂
   method: "PUT",
   path: "/products/{id}/bundle",
   kind: "write",
@@ -335,6 +342,7 @@ const openingLotInput = z
 
 const productsAddOpeningLot = defineOp({
   id: "products.add-opening-lot",
+  tool: { name: "account_add_opening_stock", skill: "account_stock", hint: "Use to record stock the shop already had when it started using the books. Proposed for confirmation." }, // ACC T7.1 ◂
   method: "POST",
   path: "/products/{id}/opening-lots",
   kind: "write",
@@ -604,13 +612,18 @@ const stockDocCreateInput = z
   .object({
     type: z.enum(["GOODS_ISSUE", "GOODS_ISSUE_RETURN", "COST_ADJUSTMENT"]),
     issueDate: ymdField("issueDate").optional(),
-    reason: z.string().max(300).nullish(),
+    reason: z
+      .string()
+      .max(300)
+      .nullish()
+      .describe(`Goods issue reason. Use one of: ${GOODS_ISSUE_REASON_DEFS.map((d) => `${d.code} (${d.labelTh})`).join(", ")} — the code or the Thai label. Each reason has a default debit account and legal warnings (see GET /stock/issue-reasons); PERSONAL_USE is a deemed sale and needs acknowledge.`),
     note: z.string().max(2000).nullish(),
     reference: z.string().max(35).nullish(),
     contactId: z.string().max(40).nullish(),
     sourceDocId: z.string().max(40).nullish(),
     allowNegative: z.boolean().optional(),
     asDraft: z.boolean().optional(),
+    acknowledge: ackField, // ACC T4.8 ◂
     adjustAccountCode: z.string().max(20).nullish(),
     tags: z.array(z.string().max(30)).max(10).optional(),
     lines: z.array(stockLineInput).max(200).optional().describe("Required for GOODS_ISSUE / GOODS_ISSUE_RETURN."),
@@ -635,7 +648,7 @@ const stockDocumentsCreate = defineOp({
   action: "account.product.manage",
   summary: "Create a goods issue, goods issue return, or cost adjustment document. Goods issue/return post immediately unless asDraft is true.",
   label: "สร้างเอกสารสต็อก",
-  tool: { name: "account_issue_goods", hint: "Use to take goods out of stock (goods issue) or return them. Proposed for confirmation." },
+  tool: { name: "account_issue_goods", skill: "account_stock", hint: "Use to take goods out of stock (goods issue) or return them. Proposed for confirmation." },
   input: stockDocCreateInput,
   test: "C3-M4.1",
   async handler({ actor, input }) {
@@ -670,21 +683,27 @@ const stockDocumentsCreate = defineOp({
       })),
       allowNegative: input.allowNegative,
       sourceDocId: input.sourceDocId ?? null,
-      adjustReason: input.reason ?? null,
+      adjustReason: input.reason ? goodsIssueReasonOf(input.reason)?.labelTh ?? input.reason : null,
       adjustAccountCode: input.adjustAccountCode ?? null,
       reference: input.reference ?? null,
       asDraft: input.asDraft,
       tags: input.tags ?? [],
+      createdById: actorHumanId(actor), // audit 1214 S2-A (R4 ต่ำ 6) ◂
+      ack: input.acknowledge ?? [],
     });
-    if (!res.ok) failWith(res.reason);
-    return { id: res.id, docNo: res.docNo, type: input.type, status: input.asDraft ? "DRAFT" : "ISSUED" };
+    if (!res.ok) {
+      if (res.legal) throw legalAckApiError(res.legal.warnings); // ACC T4.8 ◂
+      failWith(res.reason);
+    }
+    return { id: res.id, docNo: res.docNo, type: input.type, status: input.asDraft ? "DRAFT" : "ISSUED", warnings: res.warnings ?? [] };
   },
 });
 
-const stockDocApproveInput = z.object({ allowNegative: z.boolean().optional() }).strict();
+const stockDocApproveInput = z.object({ allowNegative: z.boolean().optional(), acknowledge: ackField }).strict();
 
 const stockDocumentsApprove = defineOp({
   id: "stock-documents.approve",
+  tool: { name: "account_approve_stock_document", skill: "account_stock", hint: "Use to approve a goods issue or stock adjustment waiting for approval. Proposed for confirmation." }, // ACC T7.1 ◂
   method: "POST",
   path: "/stock-documents/{id}/approve",
   kind: "write",
@@ -696,12 +715,13 @@ const stockDocumentsApprove = defineOp({
   async handler({ actor, params, input }) {
     const { tenantId, systemId } = actor;
     const id = params.id ?? "";
-    const res = await approveGoodsMovement(tenantId, systemId, id, { allowNegative: input.allowNegative });
+    const res = await approveGoodsMovement(tenantId, systemId, id, { allowNegative: input.allowNegative, approverId: actorHumanId(actor), ack: input.acknowledge ?? [] });
     if (!res.ok) {
+      if (res.legal) throw legalAckApiError(res.legal.warnings); // ACC T4.8 ◂
       if (res.reason.startsWith("ไม่พบ")) throw notFoundStockDoc();
       failWith(res.reason);
     }
-    return { id, docNo: res.docNo, status: "ISSUED" };
+    return { id, docNo: res.docNo, status: "ISSUED", warnings: res.warnings ?? [] };
   },
 });
 

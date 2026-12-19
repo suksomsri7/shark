@@ -1,16 +1,29 @@
+import { DateInput } from "@/components/account-v2/DateInput";
+import { isAssetDocRegistered } from "@/lib/modules/account/asset";
+import { DocFlashErr } from "./DocFlashErr";
+import { legalWarning } from "@/lib/core/settings/legal/warnings";
+import { T6DocPanel } from "./T6DocPanel"; // ACC T6.5–T6.11 (เลน 2) ◂
+import { decideApprovalAction as chainDecideAction, submitApprovalAction as chainSubmitAction } from "@/lib/modules/account/t6-actions"; // ACC T6 Job 0 ข้อ 2 (เลน 2) ◂
+import { chainState } from "@/lib/modules/account/approval-chain";
+import { PRINT_TEMPLATES, PRINT_TEMPLATE_LABEL } from "@/lib/modules/account/settings-schema";
+import { docPrintChoice } from "@/lib/modules/account/print-assets";
+import { SEND_DOC_TYPES, sendContext } from "@/lib/modules/account/doc-send"; // ACC T6.1 (เลน 2) ◂
+import { publicOrigin } from "@/lib/core/origin";
+import { listPaymentChannels } from "@/lib/modules/account/payment";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import type { AccountDocType } from "@prisma/client";
 import { getDocDetailData, type DocDetailData, type RelatedSlot, type JvEntryView } from "@/lib/modules/account/doc-detail";
 import { getSettings, DOC_LABEL, visibleConvertTargets } from "@/lib/modules/account/service";
 import { payChannelLabel } from "@/lib/modules/account/pay-channel-label";
-import { editorListPath, editorDetailPath, editorEditPath, editorNewPath, sideOf } from "@/lib/modules/account/doc-editor-config";
+import { editorListPath, editorDetailPath, editorEditPath, editorNewPath, sideOf, canCreateDirect, isAdjustType } from "@/lib/modules/account/doc-editor-config";
 import { EXP_DOC_LABEL } from "@/lib/modules/account/expense";
 import { accountTone, StatusBadge } from "@/lib/modules/account/ui";
 import { auditActionLabelTh } from "@/lib/modules/account/access";
 import { storageEnabled } from "@/lib/storage/service";
 import {
   issueDocumentAction,
+  replaceTaxInvoiceAction,
   convertDocumentAction,
   quotationResponseAction,
   voidDocumentAction,
@@ -18,33 +31,48 @@ import {
 // WO 9.4 §0.3 ข้อ 8 — ยกเลิกร่าง (ไม่กินเลขที่/ไม่ลงเงิน) ⇒ เลิกทำได้ภายใน 5 นาที
 import { cancelDraftFormAction } from "@/lib/modules/account/undo-stack";
 import { DocTagsBlock } from "./DocTagsBlock";
+import { LegalWarnings } from "./LegalWarnings";
+import { issueLegalWarnings, saleWithoutVatWarnings } from "@/lib/modules/account/legal-gate";
+import { filedPeriodPreview, filedVatPeriodKeys } from "@/lib/modules/account/filed-guard";
+import { invoiceTaxPointView } from "@/lib/modules/account/tax-point";
+import { ParkedVatInvoicePanel } from "./ParkedVatPanel";
+import { InputVatPanel } from "./InputVatPanel";
+import { inputVatDocView } from "@/lib/modules/account/input-vat";
+import type { LegalWarning } from "@/lib/core/settings/legal/warnings";
 import {
   issueExpenseDocAction,
   voidExpenseDocAction,
-  receivePtxAction,
   markAssetReceivedAction,
   submitApprovalAction,
   approvePOAction,
   rejectPOAction,
   convertPOAction,
 } from "@/lib/modules/account/expense-actions";
-import { refundDepositFormAction } from "@/lib/modules/account/payment-actions";
-import { accountPermFlags, type AccountPermFlags } from "@/lib/modules/account/guard";
+import { refundDepositFormAction, forfeitDepositFormAction } from "@/lib/modules/account/payment-actions";
+import { depositSettlePreview } from "@/lib/modules/account/service"; // ACC T2.4 ◂
+import { DepositSettleDialog } from "./DepositSettleDialog"; // ACC T2.4 ◂
+import { accountPermFlags, loadAccountSystem, type AccountPermFlags } from "@/lib/modules/account/guard";
+import { accountCan } from "@/lib/modules/account/access";
 // WO 1.9 — ⋯ "เตือนชำระ" (ส่งอีเมลจริง) + "ตั้งเป็นเอกสารประจำ"
-import { sendPaymentReminderAction } from "@/lib/modules/account/recurring-actions";
-import { paymentReminderBlockReason } from "@/lib/modules/account/service";
 import { isRecurringDocType } from "@/lib/modules/account/recurring-shared";
 import { isGroupDocType, groupDefOf } from "@/lib/modules/account/group";
 import { PaymentPanel } from "./PaymentPanel";
 // WO 5.5 — ลิงก์ชำระเงิน / QR PromptPay (§0.3 ข้อ 5)
-import { PayLinkButton, type PayLinkView } from "./PayLinkButton";
+import type { PayLinkView } from "./PayLinkButton";
 import { PAYMENT_REQUEST_DOC_TYPES } from "@/lib/modules/account/payment-request";
 import { confirmPaymentRequestAction, cancelPaymentRequestAction } from "@/lib/modules/account/payment-actions";
 import { GroupPaymentPanel } from "./GroupPaymentPanel";
-import { ShareLinkButton } from "./ShareLinkButton";
+import { SendMenu } from "./SendMenu";
+import { PrintMenu } from "./PrintMenu"; // ACC T2.7 ◂
+import { PRINT_CHANNEL_LABEL_TH } from "@/lib/modules/account/print-shared";
 import { Stepper, type StepDef } from "./Stepper";
 import type { RowActionItem } from "./RowActions";
 import { DocMoreMenu, type DangerMenuItem } from "./DocMoreMenu";
+import { CollectionHoldPanel } from "./CollectionHoldPanel"; // ACC T7.9 ◂
+// ACC T7.9 ▸ ต้องตรงกับ COLLECTION_HOLD_ANCHOR ใน CollectionHoldPanel — ห้าม import ค่าคงที่จากไฟล์ "use client" ใน server component (ได้ client reference ไม่ใช่สตริง) ◂
+const COLLECTION_HOLD_ANCHOR = "collection-hold";
+import { collectionHoldEligible, collectionHoldSetterName } from "@/lib/modules/account/collection-hold"; // ACC T7.9 ◂
+import { setCollectionHoldAction } from "@/lib/modules/account/collection-hold-actions"; // ACC T7.9 ◂
 import { DocAttachments } from "./DocAttachments";
 import ConfirmDialog from "@/components/ui/ConfirmDialog";
 import { SubmitButton } from "@/components/ui/SubmitButton";
@@ -56,6 +84,9 @@ import { formatThaiDateLong as fmtDateLong, formatDateTh as fmtDate } from "@/li
 // อ้างเฟรม g4-invoice-detail.png (เดสก์ท็อป) + f14-m-doc-detail.png (มือถือ)
 // แทนที่ src/app/.../docs/[docType]/[docId]/page.tsx (ฝั่งรายรับ) และ ExpenseDetail (ฝั่งรายจ่าย)
 // ─────────────────────────────────────────────────────────────
+
+/** T2c A3 ▸ ชนิดที่ยอดท้ายเป็น "จำนวนเงินรวมทั้งสิ้น" (ไม่ใช่ยอดที่ลูกค้าต้องชำระ) */
+const GRAND_RECEIVED_TYPES = new Set<string>(["TAX_INVOICE", "RECEIPT", "DEPOSIT_RECEIPT", "CREDIT_NOTE", "DEBIT_NOTE"]);
 
 function Hidden({ systemId, docType, id }: { systemId: string; docType: string; id: string }) {
   return (
@@ -74,7 +105,6 @@ const EXPENSE_PAYABLE_TYPES: readonly AccountDocType[] = ["PURCHASE", "EXPENSE",
 const DEPOSIT_TYPES: readonly AccountDocType[] = ["DEPOSIT_RECEIPT", "DEPOSIT_PAYMENT"];
 const ACTIVE_STATUSES = new Set(["DRAFT", "VOIDED", "CANCELLED", "REJECTED"]);
 // WO 1.9 — ชนิดที่เมนู ⋯ โชว์รายการ "เตือนชำระ" (ตรงกับ PAYMENT_REMINDER_TYPES ฝั่ง service)
-const PAYMENT_REMINDER_UI_TYPES: readonly AccountDocType[] = ["INVOICE", "BILLING_NOTE", "DEBIT_NOTE"];
 
 function labelOf(dt: AccountDocType): string {
   return DOC_LABEL[dt] ?? EXP_DOC_LABEL[dt] ?? dt;
@@ -96,7 +126,21 @@ function ActionRow({
   vatRegistered,
   targets,
   perm,
+  legalWarnings = [],
+  cashSale = null,
+  depositSettle = null,
+  chain = null,
+  selfPath = "",
 }: {
+  /** ACC T6 Job 0 ข้อ 2 (เลน 2) ▸ สายอนุมัติของร้านที่ยังไม่ครบ — ปุ่มหัวเอกสารชุดเดียวทำงานกับขั้นปัจจุบัน (ไม่มีแถวปุ่มที่สอง) */
+  chain?: { nextStep: number | null; total: number; label: string; rejected: boolean; contentHash?: string | null } | null;
+  selfPath?: string;
+  /** ACC T2.4 — ใบรับมัดจำ: ข้อมูลก่อนคืน/ริบ (null = ไม่ใช่/ยังรับไม่ครบ) */
+  depositSettle?: (NonNullable<Awaited<ReturnType<typeof depositSettlePreview>>> & { todayIso: string }) | null;
+  /** T0.4 — คำเตือนกฎหมายของการออกเอกสารร่างนี้ (ช่องติ๊กยืนยันอยู่ในฟอร์มออกเอกสาร) */
+  legalWarnings?: LegalWarning[];
+  /** ACC T2.8 — ร่างใบเสร็จขายสด: ช่องทางรับเงินให้เลือกตอนออก (ใบเสร็จ = มีรายการรับเงินเสมอ) */
+  cashSale?: { channels: { id: string; name: string; type: string }[]; defaultId: string | null; paidAt: string } | null;
   data: DocDetailData;
   systemId: string;
   side: "revenue" | "expense";
@@ -110,6 +154,17 @@ function ActionRow({
   const dt = data.docType;
   const isPO = PO_TYPES.includes(dt);
   const isAdjustReceived = ADJUST_RECEIVED_TYPES.includes(dt);
+  // ACC T6 Job 0 ข้อ 2 ▸ สายอนุมัติที่ยังเปิด: ร่าง (ไม่ใช่ PO) หรือ PO รออนุมัติ ◂
+  const chainOpen = !!chain && ((isPO && data.status === "AWAITING_APPROVAL") || (!isPO && data.status === "DRAFT"));
+  const chainHidden = (
+    <>
+      <input type="hidden" name="systemId" value={systemId} />
+      <input type="hidden" name="docId" value={data.id} />
+      <input type="hidden" name="back" value={selfPath} />
+      {/* audit 1214 RV2 (SF3) ▸ ลายนิ้วมือของเนื้อหาที่ผู้อนุมัติเห็นบนหน้านี้ — ถูกแก้หลังเปิดหน้า = ปฏิเสธการกด ◂ */}
+      <input type="hidden" name="contentHash" value={chain?.contentHash ?? ""} />
+    </>
+  );
   const canPay =
     perm.recordPayment &&
     (data.status === "AWAITING_PAYMENT" || data.status === "PARTIAL") &&
@@ -120,21 +175,55 @@ function ActionRow({
 
   let primary: React.ReactNode = null;
 
-  if (data.status === "DRAFT") {
+  if (data.status === "DRAFT" && (dt as string) === "GOODS_RECEIPT") {
+    // ACC merge ▸ ใบรับสินค้าออกได้ทางเดียว = ปุ่ม "ออกใบรับสินค้า (รับเข้าคลัง)" ในบล็อกใบรับสินค้า (ลงสต็อก + Dr สินค้า/Cr 2150)
+    //   เดิมหัวเอกสารแสดง "บันทึก/ตั้งเจ้าหนี้" ของฝั่งรายจ่าย ⇒ ออกผ่านทางค่าใช้จ่าย (ตั้งเจ้าหนี้ผิด) ◂
+    primary = null;
+  } else if (data.status === "DRAFT" && !isPO && !perm.issue) {
+    // audit 1214 H-10 — ไม่มีสิทธิ์ออกเอกสาร: ไม่แสดงปุ่มที่กดแล้วถูกปฏิเสธ · บอกเหตุผลแทน (BLUEPRINT §0.3 ข้อ 9 ห้ามซ่อนเงียบ)
+    primary = (
+      <p className="text-sm text-[color:var(--color-muted)]" data-testid="doc-no-issue">
+        ร่างนี้รอผู้มีสิทธิ์อนุมัติออกเอกสาร — บัญชีของคุณแก้ไขร่างได้ แต่ออกเอกสารไม่ได้
+      </p>
+    );
+  } else if (data.status === "DRAFT") {
     primary = isPO ? (
       <form action={submitApprovalAction}>
         <Hidden systemId={systemId} docType={dt} id={data.id} />
         <SubmitButton className="w-full h-11 md:h-9 md:w-auto">ส่งอนุมัติ</SubmitButton>
       </form>
     ) : side === "expense" ? (
-      <form action={issueExpenseDocAction}>
+      <form action={issueExpenseDocAction} className={legalWarnings.length ? "flex flex-col gap-2" : undefined}>
         <Hidden systemId={systemId} docType={dt} id={data.id} />
+        <LegalWarnings warnings={legalWarnings} ackName="ack" testId="doc-legal-warnings" />
         <SubmitButton className="w-full h-11 md:h-9 md:w-auto">{isAdjustReceived ? "บันทึก" : "บันทึก/ตั้งเจ้าหนี้"}</SubmitButton>
       </form>
     ) : (
-      <form action={issueDocumentAction}>
+      <form action={issueDocumentAction} className={legalWarnings.length || cashSale ? "flex flex-col gap-2" : undefined}>
         <Hidden systemId={systemId} docType={dt} id={data.id} />
-        <SubmitButton className="w-full h-11 md:h-9 md:w-auto">ออกเอกสาร</SubmitButton>
+        <LegalWarnings warnings={legalWarnings} ackName="ack" testId="doc-legal-warnings" />
+        {cashSale && (
+          <div className="flex flex-col gap-2 rounded-md border p-3 text-sm" data-testid="cash-sale-payment">
+            <span className="font-medium">รับเงินตามใบเสร็จนี้ <MoneyText satang={data.grandTotal} decimals /></span>
+            <div className="flex flex-wrap items-center gap-2">
+              <label className="flex items-center gap-2">
+                <span className="whitespace-nowrap text-xs text-[color:var(--color-muted)]">วันที่รับเงิน</span>
+                <span className="w-40"><DateInput name="payPaidAt" defaultValue={cashSale.paidAt} testId="cash-sale-date" /></span>
+              </label>
+              <label className="flex items-center gap-2">
+                <span className="whitespace-nowrap text-xs text-[color:var(--color-muted)]">รับเข้าบัญชี</span>
+                <select name="payFinanceId" defaultValue={cashSale.defaultId ?? ""} className="input h-9" data-testid="cash-sale-finance">
+                  {cashSale.defaultId === null && <option value="">เงินสด (ตามผังบัญชี)</option>}
+                  {cashSale.channels.map((c) => (
+                    <option key={c.id} value={c.id}>{c.name}</option>
+                  ))}
+                </select>
+              </label>
+            </div>
+            <span className="text-xs text-[color:var(--color-muted)]">ระบบบันทึกรายการรับเงินพร้อมการออกใบเสร็จ — หัวเอกสาร แท็บการชำระ และบัญชีตรงกัน</span>
+          </div>
+        )}
+        <SubmitButton className="w-full h-11 md:h-9 md:w-auto">{cashSale ? "รับเงินและออกใบเสร็จ" : "ออกเอกสาร"}</SubmitButton>
       </form>
     );
   } else if (dt === "QUOTATION" && data.status === "AWAITING_ACCEPT") {
@@ -144,6 +233,12 @@ function ActionRow({
         <input type="hidden" name="accepted" value="1" />
         <SubmitButton className="w-full h-11 md:h-9 md:w-auto">ลูกค้ายอมรับ</SubmitButton>
       </form>
+    );
+  } else if (isPO && data.status === "AWAITING_APPROVAL" && !perm.approve) {
+    primary = (
+      <p className="text-sm text-[color:var(--color-muted)]" data-testid="doc-no-approve">
+        ใบสั่งซื้อนี้รอผู้มีสิทธิ์อนุมัติ
+      </p>
     );
   } else if (isPO && data.status === "AWAITING_APPROVAL") {
     primary = (
@@ -161,21 +256,23 @@ function ActionRow({
     );
   } else if (dt === "QUOTATION" && data.status === "ACCEPTED" && targets.length > 0) {
     // §9.3: ใบเสนอราคาที่ลูกค้ายอมรับแล้ว → ปุ่มหลัก = ปลายทางเริ่มต้นตามนโยบาย (ใบแจ้งหนี้ หรือ ใบรับเงินมัดจำ)
+    //   ACCOUNT-FIX A1: เดิมเป็นลิงก์ `docs/<ชนิดปลายทาง>/<id ใบเสนอราคา>` → 404 เพราะชนิดไม่ตรง
+    //   ⇒ ยิง convertDocumentAction (สร้างร่างใบปลายทาง แล้วพาไปหน้าร่างนั้น) · SubmitButton กันกดซ้ำ
     primary = (
-      <Link
-        href={editorDetailPath(base, targets[0], data.id)}
-        className="btn btn-primary h-11 w-full text-sm md:h-9 md:w-auto"
-        data-testid="btn-convert-qt"
-      >
-        แปลงเป็น{DOC_LABEL[targets[0]] ?? targets[0]}
-      </Link>
+      <form action={convertDocumentAction} data-testid="btn-convert-qt">
+        <Hidden systemId={systemId} docType={dt} id={data.id} />
+        <input type="hidden" name="toDocType" value={targets[0]} />
+        <SubmitButton className="w-full h-11 md:h-9 md:w-auto" pendingText="กำลังสร้างร่าง…">
+          แปลงเป็น{DOC_LABEL[targets[0]] ?? targets[0]}
+        </SubmitButton>
+      </form>
     );
   } else if (dt === "PURCHASE_TAX_INVOICE" && data.status === "AWAITING_RECEIVE") {
+    // ACC T1.5 — รับใบกำกับต้องกรอกวันที่ในใบ/วันที่ลงภาษีซื้อ ⇒ ปุ่มหลักพาไปฟอร์มในแผงภาษีซื้อ (InputVatPanel)
     primary = (
-      <form action={receivePtxAction}>
-        <Hidden systemId={systemId} docType={dt} id={data.id} />
-        <SubmitButton className="w-full h-11 md:h-9 md:w-auto">รับใบกำกับแล้ว</SubmitButton>
-      </form>
+      <a href="#input-vat-panel" className="btn btn-primary h-11 w-full text-sm md:h-9 md:w-auto" data-testid="btn-ptx-receive">
+        รับใบกำกับแล้ว
+      </a>
     );
   } else if (canPay && isGroupDocType(dt)) {
     // WO 1.7 §5.2 K — เอกสารกลุ่ม: 1 ครั้ง = กระจายลงใบลูกทุกใบ (แผงคนละตัวกับ §5.2 F)
@@ -194,6 +291,29 @@ function ActionRow({
         docId={data.id}
         triggerLabel={side === "expense" ? "บันทึกจ่าย" : "รับชำระ"}
         triggerClassName="btn btn-primary h-11 w-full text-sm md:h-9 md:w-auto"
+        autoOpenOnQuery
+      />
+    );
+  } else if (canRefundDeposit && dt === "DEPOSIT_RECEIPT" && depositSettle && !depositSettle.forfeited && depositSettle.gross > 0) {
+    // ACC T2.4 ▸ ใบรับมัดจำ: มีใบกำกับ = ใบลดหนี้อ้างใบกำกับ (ใบเดิมคงอยู่) · ไม่มี = ยกเลิกใบ + กลับรายการ (เดิม) ◂
+    primary = (
+      <DepositSettleDialog
+        action={refundDepositFormAction}
+        fields={{ systemId, docType: dt, id: data.id }}
+        triggerLabel="คืนมัดจำ"
+        triggerClassName="btn btn-primary h-11 w-full text-sm md:h-9 md:w-auto"
+        title="คืนเงินมัดจำใบนี้?"
+        detail={
+          depositSettle.taxInvoiceNo
+            ? `ออกใบลดหนี้อ้างใบกำกับภาษีเลขที่ ${depositSettle.taxInvoiceNo} ยอด ฿${(depositSettle.gross / 100).toLocaleString("th-TH", { minimumFractionDigits: 2 })} (ส่วนที่ยังไม่ได้หัก) และจ่ายเงินคืนจากบัญชีที่รับมัดจำ — ใบรับมัดจำและใบกำกับเดิมคงอยู่`
+            : "ระบบจะกลับรายการบัญชีของใบมัดจำทั้งใบและปิดใบนี้เป็นยกเลิก"
+        }
+        confirmLabel="ยืนยันคืนมัดจำ"
+        reasonLabel="เหตุผลการคืนมัดจำ"
+        todayIso={depositSettle.todayIso}
+        warnings={depositSettle.refundWarnings}
+        danger
+        testId="deposit-refund"
       />
     );
   } else if (canRefundDeposit) {
@@ -220,6 +340,22 @@ function ActionRow({
     );
   }
 
+  if (chainOpen && chain) {
+    primary = chain.rejected ? (
+      <form action={chainSubmitAction}>
+        {chainHidden}
+        <SubmitButton className="w-full h-11 md:h-9 md:w-auto" data-testid="chain-resubmit">ส่งอนุมัติใหม่</SubmitButton>
+      </form>
+    ) : (
+      <form action={chainDecideAction}>
+        {chainHidden}
+        <input type="hidden" name="decision" value="APPROVE" />
+        <SubmitButton className="w-full h-11 md:h-9 md:w-auto" data-testid="chain-approve">
+          อนุมัติขั้นที่ {chain.nextStep} จาก {chain.total}
+        </SubmitButton>
+      </form>
+    );
+  }
   return (
     <div className="flex flex-wrap items-center gap-2">
       <div data-testid="btn-primary-action" className="w-full md:w-auto">
@@ -230,6 +366,25 @@ function ActionRow({
           แก้ไข
         </Link>
       )}
+      {dt === "DEPOSIT_RECEIPT" && perm.void && depositSettle && !depositSettle.forfeited && depositSettle.gross > 0 && (
+        <DepositSettleDialog
+          action={forfeitDepositFormAction}
+          fields={{ systemId, docType: dt, id: data.id }}
+          triggerLabel="ริบมัดจำ"
+          title="ริบเงินมัดจำใบนี้?"
+          detail={
+            depositSettle.taxInvoiceNo && depositSettle.forfeitMode === "KEEP_VAT"
+              ? `เงินมัดจำส่วนที่ยังไม่ได้หัก ฿${(depositSettle.gross / 100).toLocaleString("th-TH", { minimumFractionDigits: 2 })} — ฐาน ฿${(depositSettle.base / 100).toLocaleString("th-TH", { minimumFractionDigits: 2 })} เป็นรายได้อื่น (ค่าเสียหาย) · ไม่ออกใบลดหนี้ ภาษีขาย ฿${(depositSettle.vat / 100).toLocaleString("th-TH", { minimumFractionDigits: 2 })} คงไว้ (ค่าตั้งของร้าน)`
+              : `เงินมัดจำส่วนที่ยังไม่ได้หัก ฿${(depositSettle.gross / 100).toLocaleString("th-TH", { minimumFractionDigits: 2 })} จะเป็นรายได้อื่น (ค่าเสียหาย) — ${depositSettle.taxInvoiceNo ? "ร้านตั้งให้ออกใบลดหนี้อ้างใบกำกับ" : "ใบนี้ไม่มีใบกำกับภาษี"}`
+          }
+          confirmLabel="ยืนยันริบมัดจำ"
+          reasonLabel="เหตุผล (เช่น ลูกค้ายกเลิกการจอง)"
+          todayIso={depositSettle.todayIso}
+          warnings={depositSettle.forfeitWarnings}
+          danger
+          testId="deposit-forfeit"
+        />
+      )}
       {dt === "QUOTATION" && data.status === "AWAITING_ACCEPT" && (
         <form action={quotationResponseAction}>
           <Hidden systemId={systemId} docType={dt} id={data.id} />
@@ -237,7 +392,21 @@ function ActionRow({
           <SubmitButton variant="ghost">ปฏิเสธ</SubmitButton>
         </form>
       )}
-      {isPO && data.status === "AWAITING_APPROVAL" && (
+      {chainOpen && chain && !chain.rejected && (
+        <ConfirmDialog
+          action={chainDecideAction}
+          fields={{ systemId, docId: data.id, back: selfPath, decision: "REJECT", contentHash: chain.contentHash ?? "" }}
+          reasonField={{ name: "note", label: "เหตุผลที่ไม่อนุมัติ (ผู้สร้างแก้แล้วส่งอนุมัติใหม่ได้)" }}
+          triggerLabel={`ไม่อนุมัติขั้นที่ ${chain.nextStep}`}
+          triggerClassName="btn btn-ghost text-sm text-[color:var(--color-danger)]"
+          title={`ไม่อนุมัติขั้นที่ ${chain.nextStep} (${chain.label})?`}
+          detail="เอกสารถูกตีกลับในสายอนุมัติ — แก้แล้วส่งอนุมัติใหม่ได้"
+          confirmLabel="ยืนยันไม่อนุมัติ"
+          danger
+          testId="chain-reject"
+        />
+      )}
+      {isPO && data.status === "AWAITING_APPROVAL" && !(chainOpen && chain && !chain.rejected) && perm.approve && (
         <ConfirmDialog
           action={rejectPOAction}
           fields={{ systemId, docType: dt, id: data.id }}
@@ -250,6 +419,31 @@ function ActionRow({
           danger
           testId="reject-po"
         />
+      )}
+      {dt === "TAX_INVOICE" && data.status === "ISSUED" && !data.replacedById && data.docSource !== "DORM" && perm.issue && perm.void && (
+        // ACC T2.2 — ใบกำกับที่ผิด: ยกเลิกและออกแทน (เลขใหม่ · วันที่เดิม · หมายเหตุอ้างเลขเดิม) · ยอดผิดเพราะลด/เพิ่มราคา ใช้ใบลดหนี้/เพิ่มหนี้
+        <details className="w-full" data-testid="replace-tax-invoice">
+          <summary className="btn btn-ghost cursor-pointer text-sm">ยกเลิกและออกแทน</summary>
+          <form action={replaceTaxInvoiceAction} className="mt-2 flex flex-col gap-2 rounded-md border p-3 text-sm">
+            <Hidden systemId={systemId} docType={dt} id={data.id} />
+            <input type="hidden" name="key" value={`rp-${data.id}-${data.docNo ?? ""}`} />
+            <p className="text-xs text-[color:var(--color-muted)]">
+              ใบนี้จะถูกยกเลิก (เก็บไว้พร้อมเหตุผล) และออกฉบับใหม่ <b>เลขที่ใหม่</b> ลงวันที่เดิม {fmtDate(data.issueDate)} พร้อมหมายเหตุอ้างเลขที่ {data.docNo ?? "-"} · ยอดเงินคงเดิม
+            </p>
+            <label className="flex flex-col gap-1">
+              <span className="text-xs text-[color:var(--color-muted)]">เหตุผล (พิมพ์ในหมายเหตุของใบใหม่และรายงานภาษีขาย)</span>
+              <input name="reason" required maxLength={300} className="input h-9" data-testid="replace-reason" />
+            </label>
+            <div className="grid grid-cols-1 gap-2 md:grid-cols-2">
+              <label className="flex flex-col gap-1"><span className="text-xs text-[color:var(--color-muted)]">ชื่อผู้ซื้อ</span><input name="buyerName" defaultValue={data.buyerSnapshot?.name ?? ""} className="input h-9" data-testid="replace-buyer-name" /></label>
+              <label className="flex flex-col gap-1"><span className="text-xs text-[color:var(--color-muted)]">เลขผู้เสียภาษีผู้ซื้อ</span><input name="buyerTaxId" defaultValue={data.buyerSnapshot?.taxId ?? ""} className="input h-9" /></label>
+              <label className="flex flex-col gap-1"><span className="text-xs text-[color:var(--color-muted)]">สาขา (00000 = สำนักงานใหญ่)</span><input name="buyerBranchCode" defaultValue={data.buyerSnapshot?.branchCode ?? ""} className="input h-9" /></label>
+              <label className="flex flex-col gap-1"><span className="text-xs text-[color:var(--color-muted)]">ที่อยู่ผู้ซื้อ</span><input name="buyerAddress" defaultValue={data.buyerSnapshot?.address ?? ""} className="input h-9" /></label>
+            </div>
+            <LegalWarnings warnings={[legalWarning("TAX_INVOICE_REPLACE", { oldNo: data.docNo ?? "-", oldDate: fmtDate(data.issueDate), newDate: fmtDate(data.issueDate) })]} ackName="ack" testId="replace-legal" />
+            <SubmitButton className="h-11 md:h-9 md:w-auto">ยกเลิกและออกฉบับใหม่แทน</SubmitButton>
+          </form>
+        </details>
       )}
       {dt === "ASSET_PURCHASE" &&
         (data.status === "AWAITING_PAYMENT" || data.status === "PARTIAL" || data.status === "PAID") && (
@@ -282,7 +476,7 @@ function dangerMenuItemFor(data: DocDetailData, systemId: string, side: "revenue
     return {
       action: voidAction,
       fields: { systemId, docType: dt, id: data.id },
-      reasonField: { name: "reason", label: "เหตุผลการยกเลิก" },
+      reasonField: { name: "reason", label: "เหตุผลการยกเลิก", required: true }, // ACC T4.4 (G2) ◂
       triggerLabel: "ยกเลิกเอกสาร",
       title: "ยกเลิกเอกสารนี้?",
       detail: "เอกสารจะถูกยกเลิก แก้ไขไม่ได้ และต้องออกใหม่เท่านั้น",
@@ -297,10 +491,9 @@ function dangerMenuItemFor(data: DocDetailData, systemId: string, side: "revenue
 const CN_DN_SOURCE_TYPES: readonly AccountDocType[] = ["INVOICE", "RECEIPT", "TAX_INVOICE"];
 const CNR_DNR_SOURCE_TYPES: readonly AccountDocType[] = ["PURCHASE", "EXPENSE"];
 
-function moreActionsFor(data: DocDetailData, base: string, targets: AccountDocType[], systemId: string, detailPath: string): RowActionItem[] {
+function moreActionsFor(data: DocDetailData, base: string, targets: AccountDocType[], systemId: string, detailPath: string, held = false): RowActionItem[] {
   const dt = data.docType;
   const items: RowActionItem[] = [];
-  const soon = (label: string): RowActionItem => ({ label: `${label} (เร็ว ๆ นี้)`, href: "#" });
   const wizard = (adjustType: AccountDocType) => `${editorNewPath(base, adjustType)}?ref=${data.id}`;
 
   for (const t of targets) {
@@ -308,7 +501,15 @@ function moreActionsFor(data: DocDetailData, base: string, targets: AccountDocTy
     // WO 1.6: CN/DN ไม่ใช่ "แปลง" ตรง ๆ อีกต่อไป — ข้ามที่นี่ (เติมทีเดียวรวม RE/TX ด้านล่าง แหล่งเดียว กัน href พังแบบเดิม
     // ที่เคยชี้ `docs/CREDIT_NOTE/<id ของใบต้นทาง>` ซึ่งไม่มีเอกสารนั้นจริง — CONVERT_MAP มี CN/DN แค่จาก INVOICE เท่านั้น)
     if (t === "CREDIT_NOTE" || t === "DEBIT_NOTE") continue;
-    items.push({ label: `แปลงเป็น${labelOf(t)}`, href: `${editorDetailPath(base, t, data.id)}` });
+    // ACCOUNT-FIX A1: เดิม href `docs/<ชนิดปลายทาง>/<id ใบต้นทาง>` → 404 · ตอนนี้ส่งฟอร์มไป convertDocumentAction
+    //   (สร้างร่างใบปลายทาง + relation แล้ว redirect ไปหน้าร่าง) — ทางเดียวกับปุ่ม "ออกใบกำกับ"
+    items.push({
+      label: t === "TAX_INVOICE" ? "ออกใบกำกับภาษี" : `แปลงเป็น${labelOf(t)}`,
+      submit: {
+        action: convertDocumentAction,
+        fields: { systemId, docType: dt, id: data.id, toDocType: t },
+      },
+    });
   }
   // WO 1.6 §5.2 J — deep-link เข้า wizard ขั้น ② โดยเลือกเอกสารนี้อ้างอิงไว้ล่วงหน้า (`?ref=<id>`)
   //   ฝั่งขาย: ออกใบลดหนี้/เพิ่มหนี้จาก IV/RE/TX · ฝั่งซื้อ: บันทึกรับใบลดหนี้/เพิ่มหนี้จาก PUR/EXP (`targets` ฝั่งนี้ว่างเสมอ)
@@ -326,31 +527,23 @@ function moreActionsFor(data: DocDetailData, base: string, targets: AccountDocTy
       );
     }
   }
-  items.push(soon("ส่งอีเมล"));
+  // ACCOUNT-FIX A7 — "ส่งอีเมล" เอาออก (ยังไม่มีระบบส่งเอกสารทางอีเมล · ledger "ค้าง")
 
   // WO 1.9 §5.3 — "เตือนชำระ" ส่งอีเมลถึงลูกค้าจริง (IV/BN/DN ที่ยังค้างชำระ)
   //   ไม่มีอีเมล / ไม่มียอดค้าง → รายการยังอยู่ในเมนูแต่กดไม่ได้ **พร้อมเหตุผลไทย**
   //   (ห้ามซ่อนทิ้ง — ผู้ใช้ต้องรู้ว่าต้องไปเติมอีเมลที่ผู้ติดต่อ ไม่ใช่หาปุ่มไม่เจอ)
-  const remindBlock = paymentReminderBlockReason({
-    docType: dt,
-    status: data.status,
-    contactEmail: data.contact?.email ?? null,
-  });
-  if (remindBlock === null) {
-    items.push({
-      label: "เตือนชำระ",
-      submit: {
-        action: sendPaymentReminderAction,
-        fields: { systemId, id: data.id, backTo: detailPath },
-      },
-    });
-  } else if (PAYMENT_REMINDER_UI_TYPES.includes(dt)) {
-    items.push({ label: "เตือนชำระ", disabled: true, hint: remindBlock });
-  }
+  // ACC T6.1 (เลน 2) ▸ "เตือนชำระ" ย้ายไปเมนู "ส่ง ▾ › ส่งถึงลูกค้า" (อีเมล/LINE · บันทึกการส่ง) — ไม่มีปุ่มซ้ำในเมนูนี้ ◂
 
   // WO 1.9 §0.3 ข้อ 7 — "ตั้งเป็นเอกสารประจำ" จากเอกสารที่ออกแล้ว (เติมแม่แบบให้ล่วงหน้า)
   if (isRecurringDocType(dt) && !ACTIVE_STATUSES.has(data.status)) {
     items.push({ label: "ตั้งเป็นเอกสารประจำ", href: `${base}/recurring/new?from=${data.id}` });
+  }
+
+  // ACC T7.9 ▸ พักการตามหนี้ (แทนป้าย "โต้แย้ง") — ยังไม่พัก = เปิดฟอร์มเหตุผล · พักอยู่ = เลิกพัก (แถบบนหน้ามีปุ่มเดียวกัน) ◂
+  if (collectionHoldEligible(dt, data.status) && !held) {
+    items.push({ label: "พักการตามหนี้…", href: `${detailPath}#${COLLECTION_HOLD_ANCHOR}` });
+  } else if (held) {
+    items.push({ label: "เลิกพักการตามหนี้", submit: { action: setCollectionHoldAction, fields: { systemId, id: data.id, hold: "0", backTo: detailPath } } });
   }
 
   if (dt === "INVOICE") {
@@ -363,7 +556,10 @@ function moreActionsFor(data: DocDetailData, base: string, targets: AccountDocTy
       !data.groupChip && (data.status === "AWAITING_PAYMENT" || data.status === "PARTIAL")) {
     items.push({ label: "ใส่ในใบรวมจ่าย", href: `${base}/combined-payment/new?ids=${data.id}` });
   }
-  items.push(soon("คัดลอก"));
+  // ACCOUNT-FIX A7 — "คัดลอก" = ร่างใหม่ชนิดเดียวกันจากใบนี้ (ผู้ติดต่อ/รายการ/หมายเหตุ · วันที่และเลขที่ใหม่) ผ่านฟอร์มสร้างเอกสารเดิม
+  if (canCreateDirect(dt) && !isGroupDocType(dt) && !isAdjustType(dt)) {
+    items.push({ label: "คัดลอกเป็นร่างใหม่", href: `${editorNewPath(base, dt)}?copy=${data.id}`, sepBefore: true });
+  }
   return items;
 }
 
@@ -528,13 +724,40 @@ function GroupChildrenTable({ data, base }: { data: DocDetailData; base: string 
 }
 
 function DetailTab({ data, vatRegistered, base }: { data: DocDetailData; vatRegistered: boolean; base: string }) {
+  // ACC T2 (lane 1 · Job A3) ▸ ใบกำกับภาษีซื้อ = ทะเบียนภาษีซื้อ: บรรทัดของมันคือ "ยอดภาษีซื้อ" (ไม่ใช่มูลค่าก่อนภาษี)
+  //   และหัวเอกสารเก็บ subTotal 0 · vatAmount = grandTotal = ภาษีซื้อ ⇒ เดิมโชว์ "ก่อนภาษี ฿210" คู่ "รวมเป็นเงิน ฿0" ขัดกันเอง
+  //   ⇒ หัวคอลัมน์/ยอดรวมของชนิดนี้พูดเป็น "ภาษีซื้อ" และไม่โชว์ "รวมเป็นเงิน"/"ยอดที่ต้องชำระ" (ไม่มีอะไรต้องจ่ายในใบนี้) ◂
+  const isPtx = data.docType === "PURCHASE_TAX_INVOICE";
   return (
     <div className="flex flex-col gap-4">
       <div className="card text-sm">
         <div className="text-xs text-[color:var(--color-muted)]">ผู้ติดต่อ</div>
         <div className="font-medium">{data.contact?.name ?? "ไม่ระบุ"}</div>
-        {data.contact?.taxId && <div className="text-xs text-[color:var(--color-muted)]">เลขภาษี {data.contact.taxId}</div>}
+        {/* ACCOUNT-FIX B2 — ข้อมูลผู้ซื้อตามที่พิมพ์บนเอกสาร (snapshot): เลขภาษี · สาขา · ที่อยู่ */}
+        {(data.buyerSnapshot?.taxId || data.contact?.taxId) && (
+          <div className="text-xs text-[color:var(--color-muted)]" data-testid="detail-buyer-taxid">
+            เลขประจำตัวผู้เสียภาษี {data.buyerSnapshot?.taxId || data.contact?.taxId}
+            {data.buyerSnapshot?.branchCode ? ` · ${data.buyerSnapshot.branchCode === "00000" ? "สำนักงานใหญ่" : `สาขาที่ ${data.buyerSnapshot.branchCode}`}` : ""}
+          </div>
+        )}
+        {data.buyerSnapshot?.address && (
+          <div className="text-xs text-[color:var(--color-muted)]" data-testid="detail-buyer-address">
+            {data.buyerSnapshot.address}
+          </div>
+        )}
+        {/* ACC T2.9 ▸ ผู้ขายที่พิมพ์บนเอกสาร = ค่าที่ตรึงไว้ตอนออก (แก้ค่าตั้งกิจการภายหลัง ใบนี้ไม่เปลี่ยน) ◂ */}
+        {data.seller && (
+          <div className="mt-2 border-t pt-2 text-xs text-[color:var(--color-muted)]" data-testid="detail-seller-frozen">
+            ผู้ขายบนเอกสาร: {data.seller.name}
+            {data.seller.taxId ? ` · เลขผู้เสียภาษี ${data.seller.taxId}` : ""}
+            {data.seller.branch ? ` · ${data.seller.branch}` : ""}
+            {` · ตรึงไว้เมื่อ${data.seller.via === "ISSUE" ? "ออกเอกสาร" : "แก้ค่าตั้ง"} ${fmtDate(new Date(data.seller.frozenAt))}`}
+          </div>
+        )}
       </div>
+      {(data.docType === "CREDIT_NOTE" || data.docType === "DEBIT_NOTE" || data.docType === "CREDIT_NOTE_RECEIVED" || data.docType === "DEBIT_NOTE_RECEIVED") && (
+        <AdjustInfoCard data={data} base={base} />
+      )}
       {data.groupChildren ? <GroupChildrenTable data={data} base={base} /> : (
       <div className="card">
         {/* WO 9.1 (§13 · f14): มือถือ = ลิสต์ย่อ (ชื่อ · จำนวน×ราคา · ยอด) ไม่ใช่ตารางเลื่อนแนวนอน — เดิม (1.5) ใช้ตารางเดียวกันทั้ง 2 จอ ทำให้มือถือต้องเลื่อนในการ์ด */}
@@ -548,7 +771,7 @@ function DetailTab({ data, vatRegistered, base }: { data: DocDetailData; vatRegi
               <span className="text-xs text-[color:var(--color-muted)]">
                 {l.qty} {l.unitName ?? ""} × <MoneyText satang={l.unitPrice} decimals />
                 {l.discount > 0 && <> · ส่วนลด <MoneyText satang={l.discount} decimals /></>}
-                {" · "}{vatLabel(l.vatRateBp)}
+                {isPtx ? null : <>{" · "}{vatLabel(l.vatRateBp)}</>}
               </span>
               {l.account && <span className="text-xs text-[color:var(--color-muted)]">{l.account.code} {l.account.name}</span>}
             </div>
@@ -560,11 +783,11 @@ function DetailTab({ data, vatRegistered, base }: { data: DocDetailData; vatRegi
             <tr className="border-b text-left text-xs text-[color:var(--color-muted)]">
               <th className="py-2 font-normal">สินค้า/บริการ</th>
               <th className="py-2 text-right font-normal">จำนวน</th>
-              <th className="py-2 font-normal">หน่วย</th>
+              <th className="py-2 pl-3 font-normal">หน่วย</th>
               <th className="py-2 text-right font-normal">ราคา/หน่วย</th>
               <th className="py-2 text-right font-normal">ส่วนลด</th>
               <th className="py-2 text-right font-normal">VAT</th>
-              <th className="py-2 text-right font-normal">ก่อนภาษี</th>
+              <th className="py-2 text-right font-normal">{isPtx ? "ภาษีซื้อ" : "ก่อนภาษี"}</th>
             </tr>
           </thead>
           <tbody>
@@ -575,26 +798,37 @@ function DetailTab({ data, vatRegistered, base }: { data: DocDetailData; vatRegi
                   {l.account && <span className="block text-xs text-[color:var(--color-muted)]">{l.account.code} {l.account.name}</span>}
                 </td>
                 <td className="py-2 text-right tabular-nums">{l.qty}</td>
-                <td className="py-2">{l.unitName ?? "—"}</td>
+                {/* Job A3: เดิม "1" ชิดขวา + "—" ชิดซ้ายติดกัน อ่านเป็น "1—" ⇒ เว้นช่อง + ไม่มีหน่วย = ว่าง */}
+                <td className="py-2 pl-3">{l.unitName ?? ""}</td>
                 <td className="py-2 text-right tabular-nums"><MoneyText satang={l.unitPrice} decimals /></td>
                 <td className="py-2 text-right tabular-nums">{l.discount > 0 ? <MoneyText satang={l.discount} decimals /> : "—"}</td>
-                <td className="py-2 text-right tabular-nums">{vatLabel(l.vatRateBp)}</td>
-                <td className="py-2 text-right tabular-nums"><MoneyText satang={l.amount} decimals /></td>
+                <td className="py-2 text-right tabular-nums">{isPtx ? "—" : vatLabel(l.vatRateBp)}</td>
+                <td className="py-2 text-right tabular-nums"><MoneyText satang={isPtx ? l.amount : l.netBeforeVat} decimals /></td>
               </tr>
             ))}
           </tbody>
         </table>
         </div>
         <div className="mt-3 ml-auto flex w-full max-w-xs flex-col gap-1 text-sm">
-          <TotalRow label="รวมเป็นเงิน" satang={data.subTotal} />
-          {data.discountAmount > 0 && <TotalRow label="ส่วนลดท้ายบิล" satang={-data.discountAmount} />}
-          {vatRegistered && <TotalRow label="ภาษีมูลค่าเพิ่ม" satang={data.vatAmount} />}
-          {data.whtAmount > 0 && <TotalRow label="หัก ณ ที่จ่าย" satang={-data.whtAmount} />}
-          {data.depositDeducted > 0 && <TotalRow label="หักเงินมัดจำ" satang={-data.depositDeducted} />}
-          <div className="flex w-full justify-between border-t pt-1 font-semibold">
-            <span>ยอดที่ต้องชำระ</span>
-            <span><MoneyText satang={data.grandTotal} decimals /></span>
-          </div>
+          {isPtx ? (
+            <div className="flex w-full justify-between border-t pt-1 font-semibold" data-testid="ptx-vat-total">
+              <span>ยอดภาษีซื้อ</span>
+              <span><MoneyText satang={data.vatAmount} decimals /></span>
+            </div>
+          ) : (
+            <>
+              <TotalRow label="รวมเป็นเงิน" satang={data.subTotal} />
+              {data.discountAmount > 0 && <TotalRow label="ส่วนลดท้ายบิล" satang={-data.discountAmount} />}
+              {vatRegistered && <TotalRow label="ภาษีมูลค่าเพิ่ม" satang={data.vatAmount} />}
+              {data.whtAmount > 0 && <TotalRow label="หัก ณ ที่จ่าย" satang={-data.whtAmount} />}
+              {data.depositDeducted > 0 && <TotalRow label="หักเงินมัดจำ" satang={-data.depositDeducted} />}
+              <div className="flex w-full justify-between border-t pt-1 font-semibold" data-testid="detail-grand-label">
+                {/* T2c A3 ▸ ใบกำกับ/ใบเสร็จ/ใบรับมัดจำ = เอกสารของเงินที่รับแล้ว (หรือมูลค่าตามใบ) — ไม่ใช่ "ยอดที่ต้องชำระ" ◂ */}
+                <span>{GRAND_RECEIVED_TYPES.has(data.docType) ? `จำนวนเงินรวมทั้งสิ้น${data.moneyReceived ? " (ได้รับชำระแล้ว)" : ""}` : (data.docType as string) === "GOODS_RECEIPT" ? "มูลค่าสินค้าที่รับ (ก่อน VAT)" /* ACC T6.11 ◂ */ : "ยอดที่ต้องชำระ"}</span>
+                <span><MoneyText satang={data.grandTotal} decimals /></span>
+              </div>
+            </>
+          )}
         </div>
       </div>
       )}
@@ -614,6 +848,34 @@ function DetailTab({ data, vatRegistered, base }: { data: DocDetailData; vatRegi
           )}
         </div>
       )}
+    </div>
+  );
+}
+
+// ACCOUNT-FIX B2 — ใบลด/เพิ่มหนี้: เหตุผล + เอกสารเดิม (ลิงก์) บนหน้าเอกสาร (เดิมเห็นแค่บนใบพิมพ์)
+function AdjustInfoCard({ data, base }: { data: DocDetailData; base: string }) {
+  const ref = data.related.find((r) => r.kind === "REFERENCE")?.doc ?? null;
+  return (
+    <div className="card flex flex-col gap-1 text-sm" data-testid="detail-adjust">
+      <div>
+        <span className="text-xs text-[color:var(--color-muted)]">เหตุผลการออก: </span>
+        <span data-testid="detail-adjust-reason">{data.adjustReason || "—"}</span>
+      </div>
+      <div>
+        <span className="text-xs text-[color:var(--color-muted)]">เอกสารเดิม: </span>
+        {ref ? (
+          <Link href={editorDetailPath(base, ref.docType, ref.id)} className="underline" data-testid="detail-adjust-orig">
+            {labelOf(ref.docType)} {ref.docNo ?? "(ร่าง)"}
+          </Link>
+        ) : data.reference ? (
+          <span data-testid="detail-adjust-orig">
+            {data.reference}
+            {data.vendorInvoiceDate ? ` ลงวันที่ ${fmtDate(data.vendorInvoiceDate)}` : ""}
+          </span>
+        ) : (
+          <span data-testid="detail-adjust-orig">ไม่ได้อ้างอิงเอกสารเดิมในระบบ</span>
+        )}
+      </div>
     </div>
   );
 }
@@ -729,8 +991,12 @@ function PaymentsTab({
   systemId,
   side,
   perm,
+  base,
+  journalOk = true,
 }: {
+  journalOk?: boolean;
   data: DocDetailData;
+  base: string;
   systemId: string;
   side: "revenue" | "expense";
   perm: AccountPermFlags;
@@ -749,6 +1015,7 @@ function PaymentsTab({
             <col />
             <col className="w-28" />
             <col className="w-20" />
+            <col className="w-32" />
             <col className="w-44" />
           </colgroup>
           <thead>
@@ -758,6 +1025,7 @@ function PaymentsTab({
               <th className="py-2 font-normal">ช่องทาง</th>
               <th className="py-2 text-right font-normal">จำนวน</th>
               <th className="py-2 text-right font-normal">WHT</th>
+              <th className="py-2 pl-3 font-normal">50 ทวิ</th>
               <th className="py-2 font-normal">ผู้บันทึก</th>
             </tr>
           </thead>
@@ -776,20 +1044,37 @@ function PaymentsTab({
                 </td>
                 <td className="py-2 text-right tabular-nums"><MoneyText satang={p.amount} decimals /></td>
                 <td className="py-2 text-right tabular-nums">{p.whtAmount > 0 ? <MoneyText satang={p.whtAmount} decimals /> : "—"}</td>
+                {/* ACCOUNT-FIX B2 — เลข 50 ทวิ เป็นลิงก์ไปหน้าพิมพ์หนังสือรับรอง */}
+                <td className="truncate py-2 pl-3">
+                  {p.certId ? (
+                    <Link href={`${base}/wht/${p.certId}/print`} className="underline" data-testid={`pay-cert-${i + 1}`}>
+                      {p.certNo ?? "ดู"}
+                    </Link>
+                  ) : (
+                    "—"
+                  )}
+                </td>
                 <td className="py-2">{p.createdByName ? <Avatar name={p.createdByName} /> : "—"}</td>
               </tr>
             ))}
             {data.payments.length === 0 && (
               <tr>
-                <td colSpan={6} className="py-4 text-center text-[color:var(--color-muted)]">
+                <td colSpan={7} className="py-4 text-center text-[color:var(--color-muted)]">
                   ยังไม่มีการรับชำระ
                 </td>
               </tr>
             )}
           </tbody>
         </table>
+        {/* ACCOUNT-FIX B1 — ใบที่ชำระครบแล้วยังยกเลิกรายการชำระได้ (แผงเดียวกันแสดงประวัติ + ปุ่มยกเลิกต่อรายการ) */}
+        {/* UR6: ชำระบางส่วนก็ต้องมีทางยกเลิกรายการชำระ (เดิมแสดงเฉพาะใบที่ชำระครบ) — ลิงก์จากข้อความ ?err= ชี้มาที่นี่ */}
+        {hasVoidablePayment(data, perm) && (
+          <div className="mt-3" id="pay-void-entry" data-testid="pay-void-entry">
+            <PaymentPanel systemId={systemId} docId={data.id} triggerLabel="ยกเลิกรายการชำระ…" triggerClassName="btn btn-ghost text-sm" />
+          </div>
+        )}
         {canPay && (
-          <div className="mt-3">
+          <div className="mt-3" id="pay-void-entry-pay">
             {isGroupDocType(data.docType) ? (
               <GroupPaymentPanel
                 systemId={systemId}
@@ -815,7 +1100,11 @@ function PaymentsTab({
       <div className="card">
         <div className="mb-2 flex items-center justify-between">
           <h3 className="text-sm font-semibold">บัญชี (ตัวอย่างสมุดรายวัน)</h3>
-          <span className="text-xs text-[color:var(--color-muted)]">ดูสมุดรายวัน ›</span>
+          {data.jv[0] && journalOk ? (
+            <Link href={journalHref(base, data.jv[0])} className="text-xs underline" data-testid="pay-journal-link">
+              ดูสมุดรายวัน ›
+            </Link>
+          ) : null}
         </div>
         <JvTable entries={data.jv.slice(0, 1)} testPrefix="jv-line" />
       </div>
@@ -823,14 +1112,22 @@ function PaymentsTab({
   );
 }
 
-function GlTab({ data, base }: { data: DocDetailData; base: string }) {
+/** ACCOUNT-FIX B2 — ลิงก์ไปสมุดรายวันกรองที่รายการของเอกสารนี้ (ค้นเลขที่ JV ตรงตัว + ช่วงวันที่ของรายการ) */
+function journalHref(base: string, e: JvEntryView): string {
+  const day = new Date(e.date.getTime() + 7 * 3_600_000).toISOString().slice(0, 10);
+  return `${base}/journal?q=${encodeURIComponent(e.docNo ?? "")}&from=${day}&to=${day}`;
+}
+
+function GlTab({ data, base, journalOk = true }: { data: DocDetailData; base: string; journalOk?: boolean }) {
   return (
     <div className="card flex flex-col gap-2">
       <div className="flex items-center justify-between">
         <h3 className="text-sm font-semibold">รายการบัญชี (Dr/Cr)</h3>
-        <Link href={`${base}/journal`} className="text-xs underline">
-          ดูสมุดรายวัน ›
-        </Link>
+        {data.jv[0] && journalOk && (
+          <Link href={journalHref(base, data.jv[0])} className="text-xs underline" data-testid="gl-journal-link">
+            ดูสมุดรายวัน ›
+          </Link>
+        )}
       </div>
       <JvTable entries={data.jv} testPrefix="jv-line" />
     </div>
@@ -845,6 +1142,13 @@ function AttachmentsTab({ data, systemId }: { data: DocDetailData; systemId: str
   );
 }
 
+/** ACC T2.7 ▸ รายละเอียดแถวประวัติการพิมพ์ (ช่องทาง · ใบแทนครั้งที่ · สาเหตุ) */
+function printDetailTh(after: unknown): string {
+  const a = (after ?? {}) as { channel?: string; substituteSeq?: number; reason?: string };
+  const ch = a.channel && a.channel in PRINT_CHANNEL_LABEL_TH ? PRINT_CHANNEL_LABEL_TH[a.channel as keyof typeof PRINT_CHANNEL_LABEL_TH] : "";
+  return [ch ? ` · ${ch}` : "", a.substituteSeq ? ` · ครั้งที่ ${a.substituteSeq}` : "", a.reason ? ` · ${a.reason}` : ""].join("");
+}
+
 function HistoryTab({ data }: { data: DocDetailData }) {
   if (data.auditLogs.length === 0) {
     return <p className="text-sm text-[color:var(--color-muted)]">ยังไม่มีประวัติ</p>;
@@ -853,7 +1157,11 @@ function HistoryTab({ data }: { data: DocDetailData }) {
     <div className="card flex flex-col gap-2 text-sm">
       {data.auditLogs.map((l) => (
         <div key={l.id} className="flex items-center justify-between border-b pb-2 last:border-0">
-          <span>{l.actionLabel ?? auditActionLabelTh(l.action)}</span>
+          <span>
+            {l.actionLabel ?? auditActionLabelTh(l.action)}
+            {/* ACC T2.7 ▸ ประวัติการพิมพ์: ช่องทาง + ครั้งที่ใบแทน ◂ */}
+            {l.action.startsWith("account.doc.print.") && printDetailTh(l.after)}
+          </span>
           <span className="text-xs text-[color:var(--color-muted)]">
             {fmtDateLong(l.createdAt)} · {l.actorName}
           </span>
@@ -879,6 +1187,11 @@ function HeaderStat({ label, testId, danger, children }: { label: string; testId
   );
 }
 
+/** UR6 — หน้านี้มีปุ่ม "ยกเลิกรายการชำระ…" (#pay-void-entry) ไหม: มีสิทธิ์ยกเลิก + มีรายการชำระที่ยังไม่ยกเลิก (ไม่ใช่เอกสารกลุ่ม) */
+function hasVoidablePayment(data: { docType: AccountDocType; payments: { voidedAt: unknown; derived?: boolean }[] }, perm: { voidPayment?: boolean }): boolean {
+  return !!perm.voidPayment && data.payments.some((p) => !p.voidedAt && !p.derived) && !isGroupDocType(data.docType);
+}
+
 export async function DocDetailPage({
   tenantId,
   systemId,
@@ -899,14 +1212,16 @@ export async function DocDetailPage({
   /** WO 1.9 — ข้อความสำเร็จ (เช่น "ส่งอีเมลเตือนชำระถึง … แล้ว") */
   msg?: string;
 }) {
-  const [data, settings, perm] = await Promise.all([
-    getDocDetailData(tenantId, systemId, docId),
-    getSettings(tenantId, systemId),
-    // WO 8.3 (§9.4): ธงสิทธิ์จริงของผู้ใช้ที่เปิดหน้านี้ — ใช้ซ่อนปุ่มที่เขากดไม่ได้
-    accountPermFlags(systemId),
-  ]);
+  const [data, settings] = await Promise.all([getDocDetailData(tenantId, systemId, docId), getSettings(tenantId, systemId)]);
+  // audit 1214 H-10 — "ดูสมุดรายวัน ›" แสดงเฉพาะคนที่เปิดสมุดรายวันได้ (เดิมพนักงานขายกดแล้ว 404)
+  const viewerAuth = (await loadAccountSystem(systemId)).auth;
+  const journalOk = accountCan(viewerAuth, "account.journal.view");
   if (!data) notFound();
   if (expectDocType && data.docType !== expectDocType) notFound();
+  // WO 8.3 (§9.4): ธงสิทธิ์จริงของผู้ใช้ที่เปิดหน้านี้ — ใช้ซ่อนปุ่มที่เขากดไม่ได้
+  // audit 1214 รอบ 2 (A) ▸ ธงตามฝั่งของเอกสาร + ดูฝั่งนั้นไม่ได้ = ไม่พบ (route ใดก็ตามที่พาเอกสารอีกฝั่งมาเปิด) ◂
+  const perm = await accountPermFlags(systemId, data.docType);
+  if (!perm.view) notFound();
 
   const base = `/app/sys/${systemId}/account`;
   const dt = data.docType;
@@ -921,7 +1236,15 @@ export async function DocDetailPage({
   const targets = preferred
     ? [...rawTargets].sort((a, b) => (a === preferred ? -1 : b === preferred ? 1 : 0))
     : rawTargets;
-  const canShareLink = ["RECEIPT", "DEPOSIT_RECEIPT", "INVOICE"].includes(dt) && !ACTIVE_STATUSES.has(data.status);
+  // ACCOUNT-FIX B1 — แชร์ลิงก์กดไม่ได้ต้องบอกเหตุผลจริง (เดิม "เร็ว ๆ นี้")
+  const SHARE_TYPES = ["RECEIPT", "DEPOSIT_RECEIPT", "INVOICE"];
+  const shareBlockReason = !SHARE_TYPES.includes(dt)
+    ? "แชร์ลิงก์ได้เฉพาะใบแจ้งหนี้ ใบเสร็จ และใบรับมัดจำ"
+    : data.status === "DRAFT"
+      ? "ต้องออกเอกสารก่อนจึงแชร์ลิงก์ได้"
+      : ACTIVE_STATUSES.has(data.status)
+        ? "เอกสารนี้ถูกยกเลิกแล้ว"
+        : null;
   // WO 5.5 — "ลิงก์ชำระเงิน" ใช้ได้เฉพาะเอกสารรายรับที่ออกแล้วและยังค้างชำระ
   //   กดไม่ได้ต้องบอกเหตุผลไทยเสมอ (BLUEPRINT §0.3 ข้อ 9 — ห้ามซ่อนปุ่มเงียบ ๆ)
   const payLinkBlockReason = !PAYMENT_REQUEST_DOC_TYPES.includes(dt)
@@ -950,6 +1273,72 @@ export async function DocDetailPage({
     };
   })();
 
+  // ACC T2.8 — ร่างใบเสร็จขายสด: เลือกวันที่/บัญชีรับเงินตอนออก (ค่าเริ่ม = วันที่ใบ · บัญชีเงินสดบัญชีแรก)
+  const cashSale =
+    dt === "RECEIPT" && data.status === "DRAFT" && !data.sourceDocId && data.payments.filter((p) => !p.voidedAt).length === 0
+      ? await (async () => {
+          const channels = (await listPaymentChannels(tenantId, systemId)).map((c) => ({ id: c.id, name: c.name, type: c.type }));
+          const cash = channels.find((c) => c.type === "CASH");
+          return { channels, defaultId: cash?.id ?? null, paidAt: new Date(data.issueDate.getTime() + 7 * 3_600_000).toISOString().slice(0, 10) };
+        })()
+      : null;
+  // ACC T2.4 — ใบรับเงินมัดจำที่รับครบ: ดูก่อนคืน/ริบ (ใบลดหนี้ไหม · ยอดคงเหลือ · คำเตือน) — โหลดเฉพาะชนิดนี้
+  const depositSettle =
+    dt === "DEPOSIT_RECEIPT" && (data.status === "AWAITING_DEDUCT" || data.status === "DEDUCTED")
+      ? await depositSettlePreview(tenantId, systemId, data.id).then((p) => (p ? { ...p, todayIso: new Date(Date.now() + 7 * 3_600_000).toISOString().slice(0, 10) } : null))
+      : null;
+  // T0.4 — ร่างที่จะออก: แสดงคำเตือนกฎหมายล่วงหน้า (ทะเบียนกลาง) · ด่านจริงอยู่ที่ service (ไม่เชื่อจอ)
+  // ACC T1.2 — จุดรับผิดของใบแจ้งหนี้/ใบเสร็จ: ร่าง = คำเตือนของใบกำกับที่จะออกพร้อมกัน · ออกแล้ว = VAT ที่ยังพัก + คำเตือนข้ามเดือน
+  const taxPoint = dt === "INVOICE" || dt === "RECEIPT" ? await invoiceTaxPointView({ tenantId, systemId }, data.id) : null;
+  // ACC T1.7 — ร่างที่ลงวันที่ในเดือนที่ยื่น ภ.พ.30 แล้ว: บอกล่วงหน้า + ช่องติ๊กยืนยัน (ด่านจริงอยู่ชั้นลงบัญชี)
+  //   ใบกำกับซื้อที่รอรับ: วันที่ลงภาษีซื้อเลือกได้ในฟอร์มรับ (T1.5) ⇒ ฟอร์มคิดคำเตือนสดจากรายชื่อเดือนที่ยื่นแล้ว (filedVatMonths)
+  const filedPreview =
+    data.status === "DRAFT" && !PO_TYPES.includes(dt)
+      ? await filedPeriodPreview(
+          { tenantId, systemId },
+          {
+            date: data.issueDate,
+            ref: `${labelOf(dt)}${data.docNo ? ` ${data.docNo}` : " ฉบับร่าง"}`,
+            ...(side === "revenue" ? { output: data.vatAmount } : { input: data.vatAmount }),
+          },
+        )
+      : [];
+  const filedVatMonths = dt === "PURCHASE_TAX_INVOICE" && data.status === "AWAITING_RECEIVE" ? await filedVatPeriodKeys({ tenantId, systemId }) : [];
+  // ACC T1.4/T1.5 — ภาษีซื้อของใบซื้อ/ใบกำกับภาษีซื้อ (สถานะ · ยอดพัก · เคลมข้ามเดือน) + คำเตือนของร่าง
+  const inputVat = side === "expense" ? await inputVatDocView({ tenantId, systemId }, data.id) : null;
+  const legalWarnings =
+    data.status === "DRAFT" && !PO_TYPES.includes(dt)
+      ? [
+          ...issueLegalWarnings({ docType: dt, adjustReason: data.adjustReason, vatAmount: data.vatAmount, adjustReasonCode: data.adjustReasonCode, sourceDocId: data.sourceDocId, reference: data.reference, vendorInvoiceDate: data.vendorInvoiceDate, buyer: dt === "TAX_INVOICE" ? data.taxBuyer : null }, side === "revenue" ? settings : null), // ACC T2.3 · T2.1 ผู้ซื้อ ◂
+          ...(side === "revenue" ? saleWithoutVatWarnings({ docType: dt, vatMode: data.vatMode, sourceDocId: data.sourceDocId, lines: data.lines }, settings) : []),
+          ...(taxPoint?.draftWarnings ?? []),
+          ...filedPreview,
+          ...(inputVat?.draftWarnings ?? []),
+        ]
+      : filedPreview;
+
+  // ACC T7.9 ▸ พักการตามหนี้ (เฉพาะใบที่ตามหนี้ได้) ◂
+  //   ธงมากับ getDocDetailData แล้ว (ไม่เพิ่มคำสั่ง) · ชื่อผู้ตั้งอ่านเฉพาะใบที่พักอยู่ (1 คำสั่ง)
+  const collectionHold = data.collectionHold ? { hold: data.collectionHold, byName: await collectionHoldSetterName(tenantId, data.collectionHold.byId) } : { hold: null, byName: null };
+
+  // ACC T6.1 (เลน 2) ▸ ส่งถึงลูกค้า (อีเมล · LINE) — เอกสารขาออกที่ส่งได้เท่านั้น ◂
+  const sendCtx = side === "revenue" && SEND_DOC_TYPES.includes(dt) ? await sendContext({ tenantId, systemId }, data.id, await publicOrigin()) : null;
+  const sendProps = sendCtx ? { systemId, docId: data.id, email: sendCtx.email, line: sendCtx.line, remindBlockReason: sendCtx.remindBlockReason, linkNote: sendCtx.linkNote, blockReason: sendCtx.blockReason } : null;
+  // ACC T6 Job 0 ข้อ 1 (เลน 2) ▸ แม่แบบ/ภาษาของใบนี้อยู่ในเมนูพิมพ์ (ไม่ใช่บล็อกบนหน้า) ◂
+  const printRow = await docPrintChoice({ tenantId, systemId }, data.id);
+  const printStyle = {
+    template: printRow?.printTemplate ?? null,
+    language: printRow?.printLanguage ?? null,
+    templates: PRINT_TEMPLATES.map((t) => ({ value: t, label: PRINT_TEMPLATE_LABEL[t] })),
+    backPath: dt === ("GOODS_RECEIPT" as AccountDocType) ? `${base}/goods-receipt/${data.id}` : selfPath,
+    summary: `${printRow?.printTemplate ? PRINT_TEMPLATE_LABEL[printRow.printTemplate as (typeof PRINT_TEMPLATES)[number]] : "ตามค่าตั้ง"} · ${printRow?.printLanguage === "EN" ? "อังกฤษ" : printRow?.printLanguage === "TH" ? "ไทย" : "ภาษาตามค่าตั้ง"}`,
+  };
+  // ACC T6 Job 0 ข้อ 2 (เลน 2) ▸ สายอนุมัติของร้าน (ยังไม่ครบ) → ปุ่มหัวเอกสารชุดเดียว ◂
+  const chainView = ["DRAFT", "AWAITING_APPROVAL"].includes(data.status)
+    ? await chainState({ tenantId, systemId }, { id: data.id, docType: dt, grandTotal: data.grandTotal }).then((c) =>
+        c.required && !c.complete ? { nextStep: c.nextStep, total: c.steps.length, label: c.steps[(c.nextStep ?? 1) - 1]?.label ?? "", rejected: !!c.rejected, contentHash: c.contentHash } : null,
+      )
+    : null;
   const steps: StepDef[] = data.timeline.map((s) => ({
     code: s.code,
     label: s.label,
@@ -959,10 +1348,11 @@ export async function DocDetailPage({
 
   return (
     <div className="flex max-w-4xl flex-col gap-5">
-      {err && <p className="text-sm text-[color:var(--color-danger)]" data-testid="doc-err">{decodeURIComponent(err)}</p>}
+      {/* ACCOUNT-FIX B2 — searchParams ถอดรหัสมาแล้ว · ถอดซ้ำทำข้อความที่มี % โยน URIError (หน้าแตก) */}
+      {err && <DocFlashErr err={err} payVoidAnchor={hasVoidablePayment(data, perm) ? "pay-void-entry" : null} />}
       {msg && (
         <p className="text-sm font-medium" data-testid="doc-msg">
-          {decodeURIComponent(msg)}
+          {msg}
         </p>
       )}
 
@@ -979,7 +1369,7 @@ export async function DocDetailPage({
               </h1>
             </div>
             <span data-testid="doc-status" className="shrink-0">
-              <StatusBadge status={data.status} overdue={data.overdue} />
+              <StatusBadge status={data.status} overdue={data.overdue} label={data.depositSettlement?.labelTh ?? data.badDebt?.labelTh ?? null} />
             </span>
             <HeaderStat label="ยอดสุทธิ" testId="doc-grand">
               <MoneyText satang={data.grandTotal} decimals />
@@ -998,24 +1388,25 @@ export async function DocDetailPage({
             )}
           </div>
           <div className="flex flex-wrap items-center gap-2 lg:shrink-0 lg:flex-nowrap">
-            <ShareLinkButton systemId={systemId} docId={data.id} disabled={!canShareLink} />
-            <PayLinkButton
-              systemId={systemId}
-              docId={data.id}
-              docNo={data.docNo}
-              disabled={!canPayLink}
-              disabledHint={payLinkBlockReason ?? undefined}
-              current={currentPayLink}
-            />
-            <Link href={`${base}/print/${data.id}`} target="_blank" className="btn btn-ghost text-sm">
-              PDF
-            </Link>
-            <button type="button" className="btn btn-ghost text-sm" disabled title="เร็ว ๆ นี้">
-              อีเมล
-            </button>
+            {/* ACCOUNT-FIX B1 — แชร์ลิงก์ + ลิงก์ชำระเงิน รวมเป็นเมนู "ส่ง ▾" · ชนิดที่ไม่รองรับทั้งคู่ = ไม่มีเมนู */}
+            {(SHARE_TYPES.includes(dt) || PAYMENT_REQUEST_DOC_TYPES.includes(dt) || !!sendProps) && (
+              <SendMenu
+                systemId={systemId}
+                docId={data.id}
+                docNo={data.docNo}
+                shareBlockReason={shareBlockReason}
+                payLinkBlockReason={canPayLink ? null : payLinkBlockReason}
+                currentPayLink={currentPayLink}
+                send={sendProps}
+                showShare={SHARE_TYPES.includes(dt) || PAYMENT_REQUEST_DOC_TYPES.includes(dt)}
+                showPayLink={SHARE_TYPES.includes(dt) || PAYMENT_REQUEST_DOC_TYPES.includes(dt)}
+              />
+            )}
+            {/* ACC T2.7 ▸ ปุ่มพิมพ์จริง (ต้นฉบับ/สำเนา/ชุด/ใบแทน/ต้นฉบับซ้ำ) + บันทึกประวัติการพิมพ์ — แทนลิงก์ PDF เดิม ◂ */}
+            <PrintMenu systemId={systemId} docId={data.id} base={base} isTaxInvoice={dt === "TAX_INVOICE"} isDraft={data.status === "DRAFT"} originalPrinted={data.originalPrinted} style={printStyle} />
             <DocMoreMenu
               testId="doc-more-actions"
-              items={moreActionsFor(data, base, targets, systemId, selfPath)}
+              items={moreActionsFor(data, base, targets, systemId, selfPath, !!collectionHold.hold)}
               danger={dangerMenuItemFor(data, systemId, side)}
             />
           </div>
@@ -1024,8 +1415,60 @@ export async function DocDetailPage({
         {/* WO 9.4 §0.3 ข้อ 8/9 — แท็กเอกสาร: ลบทีละแท็กได้ (เลิกทำได้ภายใน 5 นาที) — ไม่มีแท็ก = ไม่แสดงอะไร */}
         {data.tags.length > 0 && <DocTagsBlock systemId={systemId} docId={data.id} tags={data.tags} />}
 
-        <ActionRow data={data} systemId={systemId} side={side} base={base} editPath={editPath} vatRegistered={settings.vatRegistered} targets={targets} perm={perm} />
+        {(collectionHold.hold || collectionHoldEligible(dt, data.status)) && (
+          <CollectionHoldPanel systemId={systemId} docId={data.id} backTo={selfPath} hold={collectionHold.hold ? { reason: collectionHold.hold.reason, at: collectionHold.hold.at } : null} byName={collectionHold.byName} />
+        )}
+
+        <ActionRow data={data} systemId={systemId} side={side} base={base} editPath={editPath} vatRegistered={settings.vatRegistered} targets={targets} perm={perm} legalWarnings={legalWarnings} cashSale={cashSale} depositSettle={depositSettle} chain={chainView} selfPath={selfPath} />
       </div>
+
+      {/* audit 1214 H-04b — ซื้อสินทรัพย์ลงบัญชีแล้วแต่ยังไม่ขึ้นทะเบียน: ชวนขึ้นทะเบียน (ค่าเริ่มจากเอกสารนี้) ไม่ให้สมุดกับทะเบียนห่างกันเงียบ ๆ */}
+      {dt === "ASSET_PURCHASE" &&
+        !ACTIVE_STATUSES.has(data.status) &&
+        accountCan(viewerAuth, "account.asset.manage") &&
+        !(await isAssetDocRegistered({ tenantId, systemId }, data.id)) && (
+          <div className="card flex flex-wrap items-center justify-between gap-2 text-sm" data-testid="asset-register-cta">
+            <span>เอกสารนี้ลงบัญชีสินทรัพย์แล้ว แต่ยังไม่ได้ขึ้นทะเบียนสินทรัพย์ — ขึ้นทะเบียนเพื่อให้ระบบคิดค่าเสื่อมให้</span>
+            <Link href={`${base}/assets?add=1&from=${data.id}`} className="btn btn-primary text-sm" data-testid="asset-register-cta-link">
+              ขึ้นทะเบียนสินทรัพย์
+            </Link>
+          </div>
+        )}
+
+      {taxPoint?.parked && (
+        <ParkedVatInvoicePanel
+          systemId={systemId}
+          docId={data.id}
+          back={selfPath}
+          goods={taxPoint.parked.goods}
+          service={taxPoint.parked.service}
+          warning={taxPoint.parked.warning}
+          hint={taxPoint.hint}
+          canRelease={perm.issue}
+          filedWarnings={await filedPeriodPreview(
+            { tenantId, systemId },
+            { date: data.issueDate, ref: `ปล่อยภาษีขายที่พักของ ${data.docNo ?? labelOf(dt)} (ถ้าเลือกลงวันที่ใบแจ้งหนี้)`, output: taxPoint.parked.goods },
+          )}
+        />
+      )}
+
+      {inputVat && (
+        <div id="input-vat-panel">
+          <InputVatPanel
+            view={inputVat}
+            systemId={systemId}
+            docId={data.id}
+            docType={dt}
+            status={data.status}
+            base={base}
+            today={new Date(Date.now() + 7 * 3_600_000).toISOString().slice(0, 10)}
+            canReceive={perm.recordPayment}
+            filedVatMonths={filedVatMonths}
+            ptxHref={inputVat.pendingPtx ? editorDetailPath(base, "PURCHASE_TAX_INVOICE", inputVat.pendingPtx.id) : null}
+            sourceHref={inputVat.ptx?.source ? editorDetailPath(base, inputVat.ptx.source.docType as AccountDocType, inputVat.ptx.source.id) : null}
+          />
+        </div>
+      )}
 
       {/* ไทม์ไลน์เอกสาร */}
       {steps.length > 0 && (
@@ -1052,7 +1495,10 @@ export async function DocDetailPage({
         vatRegistered={settings.vatRegistered}
         activeTab={TABS.some((t) => t.key === tab) ? (tab as TabKey) : "detail"}
         perm={perm}
+        journalOk={journalOk}
       />
+      {/* ACC T6.5–T6.11 (เลน 2) ▸ สกุลเงิน · มิติ · สายอนุมัติ · ใบรับสินค้า · แม่แบบพิมพ์ — แท็บรายละเอียดเท่านั้น ◂ */}
+      {(!tab || tab === "detail") && <T6DocPanel tenantId={tenantId} systemId={systemId} docId={data.id} backPath={data.docType === ("GOODS_RECEIPT" as AccountDocType) ? `${base}/goods-receipt/${data.id}` : editorDetailPath(base, data.docType, data.id)} />}
     </div>
   );
 }
@@ -1065,6 +1511,7 @@ function DocDetailTabsPanel({
   vatRegistered,
   activeTab,
   perm,
+  journalOk = true,
 }: {
   data: DocDetailData;
   systemId: string;
@@ -1073,6 +1520,7 @@ function DocDetailTabsPanel({
   vatRegistered: boolean;
   activeTab: TabKey;
   perm: AccountPermFlags;
+  journalOk?: boolean;
 }) {
   const active = activeTab;
   const counts: Record<TabKey, number> = {
@@ -1100,8 +1548,8 @@ function DocDetailTabsPanel({
         ))}
       </div>
       {active === "detail" && <DetailTab data={data} vatRegistered={vatRegistered} base={base} />}
-      {active === "payments" && <PaymentsTab data={data} systemId={systemId} side={side} perm={perm} />}
-      {active === "gl" && <GlTab data={data} base={base} />}
+      {active === "payments" && <PaymentsTab data={data} systemId={systemId} side={side} perm={perm} base={base} journalOk={journalOk} />}
+      {active === "gl" && <GlTab data={data} base={base} journalOk={journalOk} />}
       {active === "attachments" && <AttachmentsTab data={data} systemId={systemId} />}
       {active === "history" && <HistoryTab data={data} />}
     </div>

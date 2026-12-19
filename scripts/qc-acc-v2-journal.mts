@@ -342,6 +342,141 @@ try {
     _sum: { debit: true, credit: true },
   });
   eq("T9.8 ใบเดิม + ขากลับ = ยอดสุทธิ 0 (ทั้งคู่ยังนับในสมุด)", (netAgg._sum.debit ?? 0) - (netAgg._sum.credit ?? 0), 0);
+  // audit 1214 S-M1 ▸ ใบสำคัญที่ระบบลงให้จากเอกสาร/การรับจ่าย (source AUTO) กลับรายการจากหน้าสมุดรายวันไม่ได้ — ต้องยกเลิกที่ต้นทาง
+  //   (กลับที่สมุดอย่างเดียว = เอกสารยังออกอยู่/ยังรับเงินอยู่ แต่ GL หายไป) · จำลองด้วยใบมือที่ปรับ source/refType เป็นของเอกสาร ◂
+  for (const [i, refType] of (["AccountDocument", "AccountDocumentPayment"] as const).entries()) {
+    const sysE = await jv.createManualEntry(S, { dateKey: today, postedById: owner.id, lines: [
+      { accountId: led["6900"], debit: 10_000, credit: 0 },
+      { accountId: led["1000"], debit: 0, credit: 10_000 },
+    ] });
+    if (!sysE.ok) throw new Error("สร้างใบทดสอบ S-M1 ไม่ได้");
+    await prisma.accountJournalEntry.update({ where: { id: sysE.entryId }, data: { source: "AUTO", refType, refId: `qc-sm1-${i}` } });
+    const r = await jv.reverseJournalEntry(S, sysE.entryId, "พยายามกลับรายการของระบบ");
+    assert(`T9.${9 + i} S-M1: ใบสำคัญของ ${refType} (ระบบลง) กลับรายการจากสมุดไม่ได้ · บอกให้ยกเลิกที่ต้นทาง`, !r.ok && r.reason.includes("ต้นทาง"), r.ok ? "กลับได้" : r.reason);
+    eq(`T9.${11 + i} S-M1: ใบเดิมยัง POSTED`, (await prisma.accountJournalEntry.findUniqueOrThrow({ where: { id: sysE.entryId }, select: { status: true } })).status, "POSTED");
+  }
+
+  // audit 1214 S-L4 ▸ ปิดงวดระหว่างที่มีรายการกำลังลงเข้างวดนั้น: ปิดต้องรอรายการ commit แล้วตรวจเห็น (รายการติดธง ⇒ ปิดไม่ได้)
+  //   เดิม: ปิดงวดผ่านทันที (มองไม่เห็นรายการที่ยังไม่ commit) ⇒ งวดปิดแล้วแต่มีรายการติดธงเข้าไปทีหลัง ◂
+  {
+    const d = new Date(`${prevMonth}-10T12:00:00+07:00`);
+    const posting = prisma.$transaction(async (tx) => {
+      const r = await glMod.postManualJV(S, { date: d, memo: "S-L4 แข่งกับปิดงวด", postedById: owner.id, lines: [
+        { accountId: led["6900"], debit: 3_000, credit: 0 },
+        { accountId: led["1000"], debit: 0, credit: 3_000 },
+      ] }, tx);
+      await tx.accountJournalEntry.update({ where: { id: r.entryId }, data: { needsReview: true, flagNote: "S-L4 ตรวจ" } });
+      await new Promise((res) => setTimeout(res, 2_500));
+      return r.entryId;
+    }, { timeout: 30_000 });
+    await new Promise((res) => setTimeout(res, 800));
+    const closing = glMod.closePeriod(S, prevMonth, owner.id).catch((e: unknown) => ({ ok: false, reason: String(e) }));
+    const [raceEntry, closeRes] = await Promise.all([posting, closing]);
+    const per = await prisma.accountPeriod.findFirst({ where: { systemId: S.systemId, periodKey: prevMonth }, select: { status: true } });
+    assert("T9.13 S-L4: ปิดงวดระหว่างรายการ (ติดธง) กำลังลง → ปิดไม่ได้ (รอแล้วเห็นธง)", closeRes.ok === false, JSON.stringify(closeRes));
+    eq("T9.14 S-L4: งวดยังเปิด", per?.status ?? "OPEN", "OPEN");
+    if (per?.status === "CLOSED") await periodClose.reopenPeriodV2(S, prevMonth, "คืนสถานะหลังทดสอบ S-L4", owner.id);
+    await prisma.accountJournalEntry.update({ where: { id: raceEntry }, data: { needsReview: false, flagNote: null } });
+  }
+
+  // audit 1214 R8 ▸ (ก) ปิดงวดรอล็อกนานเกินเพดาน → ผลปกติ { ok:false, ข้อความไทย } ไม่ใช่ error ดิบ (เดิม $transaction 5 วิ ⇒ P2028)
+  //   (ข) การลงบัญชีที่ได้ client หลัก (ไม่ใช่ธุรกรรม) ต้องถือล็อกงวดจนจบ — เดิมล็อกระดับธุรกรรมหลุดทันทีหลังคำสั่งเดียว ◂
+  {
+    const sleep = (ms: number) => new Promise((res) => setTimeout(res, ms));
+    const lockKey = `acc-period:${S.systemId}:${prevMonth}`;
+    const holder = prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT pg_advisory_xact_lock_shared(hashtextextended(${lockKey}, 0))::text AS l`;
+      await sleep(22_000);
+    }, { timeout: 60_000 });
+    await sleep(500);
+    const t0 = Date.now();
+    const closeBusy = await glMod.closePeriod(S, prevMonth, owner.id).then((r) => r, (e: unknown) => ({ ok: false, reason: `THROW ${String((e as { code?: string })?.code ?? "")} ${String(e).slice(0, 120)}` }));
+    const waited = Date.now() - t0;
+    await holder;
+    assert(`T9.15 R8: ปิดงวดระหว่างมีรายการถือล็อกงวด > เพดาน → { ok:false } พร้อมข้อความไทย (รอ ${Math.round(waited / 1000)} วิ · ไม่โยน error ดิบ)`, closeBusy.ok === false && /รอสักครู่/.test(String(closeBusy.reason)), JSON.stringify(closeBusy));
+    eq("T9.15b R8: งวดยังเปิด", (await prisma.accountPeriod.findFirst({ where: { systemId: S.systemId, periodKey: prevMonth }, select: { status: true } }))?.status ?? "OPEN", "OPEN");
+
+    // (ข) ผู้เรียกส่ง prisma (ไม่ใช่ธุรกรรม) เป็น tx — ระหว่างที่การลงบัญชียังไม่จบ (หยุดไว้ที่การเขียนหัวใบด้วยแถวคีย์เดียวกันที่ยังไม่ commit)
+    //   ปิดงวด (ล็อกเดี่ยว) ต้องรอ ⇒ ลองจับล็อกเดี่ยวด้วยเพดาน 1.5 วิ ต้อง "หมดเวลา"
+    const refId = `r8-${Date.now()}`;
+    const d8 = new Date(`${prevMonth}-11T12:00:00+07:00`);
+    let release: () => void = () => {};
+    const gate = new Promise<void>((res) => { release = res; });
+    const blocker = prisma.$transaction(async (tx) => {
+      await tx.accountJournalEntry.create({ data: { tenantId: S.tenantId, systemId: S.systemId, docNo: `QC-R8-${refId}`, book: "GENERAL", journal: "ADJUST", date: d8, periodKey: prevMonth, refType: "QcR8", refId, source: "MANUAL", idempotencyKey: `QcR8#${refId}#MANUAL` } });
+      await gate;
+      throw new Error("rollback-blocker");
+    }, { timeout: 60_000 }).catch(() => "rolled-back");
+    await sleep(500);
+    const posting = glMod.postManualJV(S, { date: d8, memo: "R8 ลงนอกธุรกรรม", postedById: owner.id, ref: { refType: "QcR8", refId, event: "MANUAL" }, lines: [
+      { accountId: led["6900"], debit: 1_000, credit: 0 },
+      { accountId: led["1000"], debit: 0, credit: 1_000 },
+    ] }, prisma as never).then((r) => r.entryId, (e: unknown) => `ERR ${String(e).slice(0, 100)}`);
+    await sleep(1_500);
+    const probe = await prisma.$transaction(async (tx) => {
+      await tx.$executeRawUnsafe(`SET LOCAL lock_timeout = '1500ms'`);
+      await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${lockKey}, 0))::text AS l`;
+      return "got-exclusive";
+    }, { timeout: 20_000 }).catch(() => "lock-timeout");
+    release();
+    await blocker;
+    const postedId = await posting;
+    eq("T9.16 🔴 R8: การลงบัญชีที่ผู้เรียกส่ง client หลัก (ไม่ใช่ธุรกรรม) ยังถือล็อกงวดอยู่ระหว่างลง — ปิดงวดจับล็อกไม่ได้", probe, "lock-timeout");
+    assert("T9.16b R8: การลงบัญชีนั้นสำเร็จหลังตัวขวางถอย (positive control)", !String(postedId).startsWith("ERR"), String(postedId));
+  }
+
+  // audit 1214 R9 ▸ กติกากลับรายการต่อที่มา
+  {
+    // ค่าเสื่อมราคา (AUTO · ไม่มีทางยกเลิกที่ต้นทาง) — กลับที่สมุดได้ + ถอยทะเบียน + คิดใหม่ได้
+    const assetMod = await import("@/lib/modules/account/asset");
+    const reg = await assetMod.registerAsset(S, { name: "เครื่องทดสอบ R9", acquiredDate: new Date(`${prevMonth}-01T12:00:00+07:00`), startDepDate: new Date(`${prevMonth}-01T12:00:00+07:00`), cost: 1_200_000, salvageValue: 100, usefulLifeMonths: 12, assetAccountId: led["1610"], accumAccountId: led["1619"], expenseAccountId: led["6800"] });
+    if (!reg.ok) throw new Error("R9: ลงทะเบียนสินทรัพย์ไม่สำเร็จ — " + reg.reason);
+    const run1 = await assetMod.runDepreciation(S, prevMonth);
+    const dep1 = run1.posted.find((p) => p.assetId === reg.id);
+    assert("T9.17 R9: คิดค่าเสื่อมงวดก่อนได้ (positive control)", !!dep1, JSON.stringify(run1));
+    const revDep = dep1 ? await jv.reverseJournalEntry(S, dep1.entryId, "คิดค่าเสื่อมผิดงวด") : { ok: false as const, reason: "ไม่มีใบ" };
+    assert("T9.18 🔴 R9: ใบค่าเสื่อม (ระบบลง) กลับรายการที่สมุดได้ — ทางเดียวที่ยกเลิกค่าเสื่อมได้", revDep.ok, revDep.ok ? "" : revDep.reason);
+    eq("T9.19 R9: ทะเบียนค่าเสื่อมงวดนั้นถูกถอย (ไม่มีแถวค้างที่ GL ไม่มี)", await prisma.accountDepreciation.count({ where: { assetId: reg.id, periodKey: prevMonth } }), 0);
+    const run2 = await assetMod.runDepreciation(S, prevMonth);
+    const dep2 = run2.posted.find((p) => p.assetId === reg.id);
+    const dep2Row = dep2 ? await prisma.accountJournalEntry.findUnique({ where: { id: dep2.entryId }, select: { status: true } }) : null;
+    assert("T9.20 R9: คิดค่าเสื่อมงวดเดิมใหม่ได้ · ได้ใบใหม่ที่มีผล (ไม่ใช่ใบที่กลับแล้ว)", !!dep2 && dep2.entryId !== dep1?.entryId && dep2Row?.status === "POSTED", JSON.stringify([run2.posted, dep2Row]));
+    const accumNet = await prisma.accountJournalLine.aggregate({ where: { systemId: S.systemId, accountId: led["1619"] }, _sum: { debit: true, credit: true } });
+    const regSum = (await prisma.accountDepreciation.aggregate({ where: { assetId: reg.id }, _sum: { amount: true } }))._sum.amount ?? 0;
+    eq("T9.21 R9: ค่าเสื่อมสะสมใน GL = ยอดในทะเบียน", (accumNet._sum.credit ?? 0) - (accumNet._sum.debit ?? 0), regSum);
+    // ตั้งพักรายได้ (ใบมือที่ผูกแถวต้นทาง) — กลับที่สมุดไม่ได้ ให้ยกเลิกที่หน้ารายได้รับล่วงหน้า
+    const defMod = await import("@/lib/modules/account/deferral");
+    const def = await defMod.createDeferral(S, { description: "R9 รายได้ล่วงหน้า", totalSatang: 120_000, startMonth: curPeriod, months: 12, incomeAccountCode: "4030", createdById: owner.id });
+    if (!def.ok) throw new Error("R9: ตั้งรายได้รับล่วงหน้าไม่สำเร็จ — " + def.reason);
+    const defE = await prisma.accountJournalEntry.findFirstOrThrow({ where: { systemId: S.systemId, refType: "AccountDeferral", refId: def.id }, select: { id: true } });
+    const revDef = await jv.reverseJournalEntry(S, defE.id, "พยายามกลับที่สมุด");
+    assert("T9.22 🔴 R9: ใบตั้งรายได้รับล่วงหน้า (ใบมือผูกตาราง) กลับที่สมุดไม่ได้ · บอกทางยกเลิกที่หน้ารายได้รับล่วงหน้า", !revDef.ok && /รายได้รับล่วงหน้า/.test(revDef.reason), JSON.stringify(revDef));
+    const cDef = await defMod.cancelDeferral(S, def.id, "ทดสอบ R9");
+    assert("T9.23 R9: ยกเลิกที่ต้นทาง (cancelDeferral) ได้และกลับใบให้", cDef.ok && cDef.reversed >= 1, JSON.stringify(cDef));
+    // ใบมือธรรมดา (AccountManualJV) — ยังกลับที่สมุดได้ (positive control ของกติกา)
+    eq("T9.24 R9: กติกาต่อที่มา — ใบมือธรรมดา/โอนเงิน/แถว statement/ค่าเสื่อม กลับที่สมุดได้ · ตั้งพักรายได้/ปรับบิล POS/AUTO อื่น ไม่ได้",
+      JSON.stringify(["AccountManualJV", "AccountFinanceTransfer", "AccountBankStatementLine"].map((r) => jv.journalReverseBlockOf({ source: "MANUAL", refType: r }) === null).concat([jv.journalReverseBlockOf({ source: "AUTO", refType: "AccountDepreciation" }) === null, jv.journalReverseBlockOf({ source: "MANUAL", refType: "AccountDeferral" }) !== null, jv.journalReverseBlockOf({ source: "MANUAL", refType: "PosSale" }) !== null, jv.journalReverseBlockOf({ source: "AUTO", refType: "AccountDocument" }) !== null])),
+      JSON.stringify([true, true, true, true, true, true, true]));
+    // แถว statement ที่สร้างใบสำคัญ (ค่าธรรมเนียม) — กลับที่สมุด = แถวกลับเป็น "ยังไม่จับคู่" ในธุรกรรมเดียว · สร้างซ้ำไม่ผูกกับใบที่กลับแล้ว
+    const finMod = await import("@/lib/modules/account/finance");
+    const recMod = await import("@/lib/modules/account/reconcile");
+    const bank = await finMod.createFinanceAccount({ tenantId: S.tenantId, systemId: S.systemId, type: "BANK", name: "ธนาคาร R9", bankName: "ทดสอบ", openingEntries: [] } as never);
+    if (!(bank as { ok: boolean }).ok) throw new Error("R9: สร้างบัญชีธนาคารไม่สำเร็จ");
+    const bankId = (bank as { id: string }).id;
+    const csv = ["วันที่,รายละเอียด,อ้างอิง,จำนวนเงิน,ยอดคงเหลือ", `${today},ค่าธรรมเนียมโอน,R9FEE,-25.00,-25.00`].join("\n");
+    const imp = await recMod.importStatement(S, { financeId: bankId, periodKey: curPeriod, source: "GENERIC", fileName: "r9.csv", text: csv, userId: owner.id });
+    if (!("statementId" in imp)) throw new Error("R9: นำเข้า statement ไม่สำเร็จ — " + JSON.stringify(imp));
+    const fl = await prisma.accountBankStatementLine.findFirstOrThrow({ where: { statementId: imp.statementId }, select: { id: true } });
+    const ce = await recMod.createEntryFromLine(S, { lineId: fl.id, kind: "FEE", userId: owner.id });
+    assert("T9.25 R9: สร้างใบค่าธรรมเนียมจากแถว statement ได้ (positive control)", ce.ok, JSON.stringify(ce));
+    const revFee = ce.ok ? await jv.reverseJournalEntry(S, ce.entryId, "ลงค่าธรรมเนียมผิด") : { ok: false as const, reason: "" };
+    const flAfter = await prisma.accountBankStatementLine.findUniqueOrThrow({ where: { id: fl.id }, select: { status: true, createdEntryId: true } });
+    eq("T9.26 🔴 R9: กลับใบของแถว statement ที่สมุด → แถวกลับเป็นยังไม่จับคู่ (ไม่ค้าง 'สร้างแล้ว' ชี้ใบที่กลับแล้ว)", JSON.stringify([revFee.ok, flAfter.status, flAfter.createdEntryId]), JSON.stringify([true, "UNMATCHED", null]));
+    const ce2 = await recMod.createEntryFromLine(S, { lineId: fl.id, kind: "FEE", userId: owner.id });
+    assert("T9.27 R9: สร้างใบจากแถวเดิมซ้ำ → ปฏิเสธพร้อมเหตุ (ไม่ผูกแถวกับใบที่กลับแล้ว)", !ce2.ok && /กลับรายการแล้ว/.test((ce2 as { reason?: string }).reason ?? ""), JSON.stringify(ce2));
+    await prisma.accountBankStatementLine.deleteMany({ where: { statementId: imp.statementId } });
+    await prisma.accountBankStatement.deleteMany({ where: { id: imp.statementId } });
+  }
 
   // ═════════ T10 — ธง ⚑ ═════════
   console.log("\nT10 ธง ⚑ ต้องตรวจ:");
@@ -405,7 +540,11 @@ try {
     };
     const tid = sTenantId;
     await d(() => prisma.accountJournalLine.deleteMany({ where: { tenantId: tid } }));
+    await d(() => prisma.accountJournalEntry.updateMany({ where: { tenantId: tid }, data: { reversalOfId: null } }));
     await d(() => prisma.accountJournalEntry.deleteMany({ where: { tenantId: tid } }));
+    await d(() => prisma.accountDepreciation.deleteMany({ where: { tenantId: tid } })); // audit 1214 R9
+    await d(() => prisma.accountFixedAsset.deleteMany({ where: { tenantId: tid } }));
+    await d(() => prisma.accountDeferral.deleteMany({ where: { tenantId: tid } }));
     await d(() => prisma.accountFinance.deleteMany({ where: { tenantId: tid } }));
     await d(() => prisma.accountMapping.deleteMany({ where: { tenantId: tid } }));
     await d(() => prisma.accountLedger.deleteMany({ where: { tenantId: tid } }));

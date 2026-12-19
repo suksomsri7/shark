@@ -8,10 +8,16 @@ import { ProductPicker, type ProductSearchResult } from "./ProductPicker";
 import { MoneyText } from "@/components/ui/MoneyText";
 import { Modal } from "./Modal";
 import { RowActions } from "./RowActions";
+import { InputVatLineSelect } from "./InputVatSection";
+import { nonClaimReasonOf } from "@/lib/core/settings/legal/th-tax-2569"; // ACC T1.4 ◂
+import { INPUT_VAT_STATUS_SHORT_TH, statusFromTreatment, type InputVatStatus } from "@/lib/modules/account/input-vat-shared";
 import type { DocTotalsLineOut } from "@/lib/modules/account/totals";
 import {
-  VAT_OPTIONS,
   WHT_TYPE_OPTIONS,
+  vatLabelOf,
+  whtRateChoices,
+  withCurrent,
+  type LegalUiOptions,
   type LedgerOption,
   type LineDraft,
   type ProductOption,
@@ -49,7 +55,7 @@ export function DocLineTable({
   easy,
   requireLineAccount,
   defaultVatRateBp,
-  whtRateByIncomeType,
+  legal,
   invalidKeys,
   onChange,
   onRemove,
@@ -57,6 +63,9 @@ export function DocLineTable({
   onDuplicate,
   autoEditKey,
   onAutoEditConsumed,
+  kindDefault,
+  inputVatDoc,
+  whtRecipient,
 }: {
   lines: LineDraft[];
   breakdown: DocTotalsLineOut[];
@@ -66,8 +75,8 @@ export function DocLineTable({
   easy: boolean;
   /** อัตรา VAT ของกิจการ — ใช้เมื่อสินค้าที่เลือกไม่ได้กำหนดอัตราไว้เอง (ห้ามฮาร์ดโค้ด 7%) */
   defaultVatRateBp: number;
-  /** WO 8.2 (§9.3): อัตรา WHT เริ่มต้นต่อประเภทเงินได้ตามนโยบายร้าน (ไม่มี = ใช้อัตราตามกฎหมาย) */
-  whtRateByIncomeType?: Record<string, number>;
+  /** ACC T0.2 ▸ ตัวเลือก VAT + อัตราหัก ณ ที่จ่ายแนะนำ/ที่เลือกได้ จากตารางค่ากฎหมาย (นโยบายร้าน WO 8.2 ทับแล้ว) ◂ */
+  legal: LegalUiOptions;
   requireLineAccount: boolean;
   invalidKeys: Set<string>;
   onChange: (key: string, patch: Partial<LineDraft>) => void;
@@ -78,6 +87,12 @@ export function DocLineTable({
   /** WO 9.1 รอบ 2: เปิดแผ่นแก้ไขของบรรทัดที่เพิ่งสร้าง (ใช้ตอนกด "+ เพิ่มรายการ" บนมือถือ) — key ของบรรทัดใหม่ */
   autoEditKey?: string | null;
   onAutoEditConsumed?: () => void;
+  /** ACC T1.2 — เอกสารขาย: แสดงตัวเลือก "สินค้า/บริการ" ต่อบรรทัด · ค่า = ชนิดเริ่มของใบ (บรรทัดที่ไม่มีสินค้าในทะเบียน) · ไม่ส่ง = ไม่แสดง */
+  kindDefault?: "GOODS" | "SERVICE" | null;
+  /** ACC T1.4 — เอกสารซื้อ: สถานะภาษีซื้อของใบ (บรรทัดที่ไม่เลือกใช้ค่านี้ เว้นธงของบัญชี) · ไม่ส่ง = ไม่แสดงตัวเลือกต่อบรรทัด */
+  inputVatDoc?: InputVatStatus | null;
+  /** ACC T1.4 (จอข้อ 13) — ประเภทผู้รับของคู่ค้าที่เลือก (อัตราหัก ณ ที่จ่ายจากตาราง) · null = ยังไม่เลือกคู่ค้า ⇒ ไม่เติม */
+  whtRecipient?: "COMPANY" | "PERSON" | null;
 }) {
   const [dragFrom, setDragFrom] = useState<number | null>(null);
   // WO 9.1 รอบ 2 (§13 · g17): การ์ดมือถือเป็น "อ่านอย่างเดียว" — แก้ผ่านแผ่นเต็มจอเท่านั้น (ไม่ใช่กรอกในการ์ดตรง ๆ แบบเดิม)
@@ -93,9 +108,9 @@ export function DocLineTable({
   }, [autoEditKey]);
 
   // ── WO 8.2 (§9.3) ตัวช่วยค่าเริ่มต้นหัก ณ ที่จ่าย ──
-  /** อัตราเริ่มต้นของประเภทเงินได้: นโยบายร้านก่อน → อัตราตามกฎหมาย → 3% */
-  const whtRateOf = (incomeType: string): number =>
-    whtRateByIncomeType?.[incomeType] ?? WHT_TYPE_OPTIONS.find((o) => o.value === incomeType)?.defaultRateBp ?? 300;
+  /** อัตราเริ่มต้นของประเภทเงินได้: นโยบายร้าน → ตารางค่ากฎหมาย (รวมไว้ที่ legal.whtSuggest แล้ว) → 0 = กรอกเอง */
+  const whtRateOf = (incomeType: string): number => legal.whtSuggest[incomeType] ?? 0;
+  const vatOptionsFor = (current: number) => withCurrent(legal.vatOptions, current, (v) => ({ value: v, label: vatLabelOf(v) }));
   /**
    * เลือก "บัญชี" ของบรรทัด → เติมประเภทเงินได้/อัตราให้ตามนโยบาย
    * 🔴 เติมเฉพาะตอนบรรทัดยัง**ไม่เคยเลือก**ประเภทเงินได้ — ไม่ทับค่าที่ผู้ใช้ตั้งเอง
@@ -105,10 +120,28 @@ export function DocLineTable({
     if (l.whtIncomeType) return patch;
     const acc = accountId ? accounts.find((a) => a.id === accountId) : null;
     if (acc?.whtIncomeType) {
+      if (legal.whtByRecipient) {
+        // ACC T1.4 (จอข้อ 13): นโยบายให้แค่ "ประเภทเงินได้" · อัตรา = ตารางค่ากฎหมาย (ประเภทเงินได้ × ผู้จ่าย × ผู้รับ)
+        //   ยังไม่เลือกคู่ค้า / ตารางว่าไม่หัก ⇒ ไม่เติม (ไม่หัก) — เดิมเติมอัตราคงที่ของนโยบาย (3%) ทุกกรณี
+        const rate = whtRecipient ? (legal.whtByRecipient[whtRecipient][acc.whtIncomeType] ?? 0) : 0;
+        if (rate > 0) {
+          patch.whtIncomeType = acc.whtIncomeType;
+          patch.whtRateBp = rate;
+        }
+        return patch;
+      }
       patch.whtIncomeType = acc.whtIncomeType;
       patch.whtRateBp = acc.whtRateBp ?? whtRateOf(acc.whtIncomeType);
     }
     return patch;
+  };
+  /** ACC T1.4 — สถานะที่บรรทัดได้ถ้าไม่เลือกเอง: ธงของบัญชี → ตามใบ */
+  const inheritedVat = (l: LineDraft): { status: InputVatStatus; label: string } => {
+    const acc = l.accountId ? accounts.find((a) => a.id === l.accountId) : null;
+    const t = statusFromTreatment(acc?.vatTreatment);
+    if (t) return { status: t.status, label: `ตามบัญชี: ${INPUT_VAT_STATUS_SHORT_TH[t.status]}` };
+    const d = inputVatDoc ?? "CLAIM";
+    return { status: d, label: `ตามใบ: ${INPUT_VAT_STATUS_SHORT_TH[d]}` };
   };
 
   const productResults = (q: string): Promise<ProductSearchResult[]> =>
@@ -132,6 +165,7 @@ export function DocLineTable({
             unitName: p.unitName ?? "",
             vatRateBp: p.vatRateBp ?? defaultVatRateBp,
             accountId: p.accountId,
+            ...(kindDefault && p.kind ? { lineKind: p.kind } : {}),
           }
         : {}),
     });
@@ -217,6 +251,16 @@ export function DocLineTable({
                         + เพิ่มคำอธิบาย
                       </button>
                     )}
+                    {kindDefault && <LineKindSelect value={l.lineKind ?? kindDefault} onChange={(k) => onChange(l.key, { lineKind: k })} testId={`line-${i}-kind`} />}
+                    {inputVatDoc !== undefined && (
+                      <InputVatLineSelect
+                        value={l.inputVatStatus ?? null}
+                        reason={l.inputVatReason ?? null}
+                        inherited={inheritedVat(l)}
+                        onChange={(v) => onChange(l.key, v)}
+                        testId={`line-${i}-input-vat`}
+                      />
+                    )}
                   </td>
                   {!easy && (
                     <td className={`${TD} min-w-0`}>
@@ -285,7 +329,7 @@ export function DocLineTable({
                       aria-label="VAT"
                       data-testid={`line-${i}-vat`}
                     >
-                      {VAT_OPTIONS.map((o) => (
+                      {vatOptionsFor(l.vatRateBp).map((o) => (
                         <option key={o.value} value={o.value}>
                           {o.label}
                         </option>
@@ -325,7 +369,7 @@ export function DocLineTable({
                           aria-label="อัตราหัก ณ ที่จ่าย"
                           data-testid={`line-${i}-wht-rate`}
                         >
-                          {[0, 100, 200, 300, 500, 1000, 1500].map((bp) => (
+                          {whtRateChoices(legal.whtRates, l.whtRateBp).map((bp) => (
                             <option key={bp} value={bp}>
                               {bp / 100}%
                             </option>
@@ -363,11 +407,23 @@ export function DocLineTable({
             : requireLineAccount
               ? "— ยังไม่เลือกบัญชี —"
               : "ตามค่าเริ่มต้น";
-          const vatText = VAT_OPTIONS.find((o) => o.value === l.vatRateBp)?.label ?? `${l.vatRateBp / 100}%`;
+          const vatText = vatLabelOf(l.vatRateBp);
           return (
             <div
               key={l.key}
-              className="rounded-lg border p-3"
+              className="cursor-pointer rounded-lg border p-3 outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--color-accent)]"
+              onClick={() => setEditingKey(l.key)} // B08: แตะการ์ด = เปิดแผ่นแก้ไขบรรทัด (เมนู ⋯ หยุด bubble ด้านล่าง)
+              // ค้างจากรอบแรก: การ์ดเปิดด้วยคีย์บอร์ดได้ (Tab ถึง + Enter/Space) — ปุ่มข้างในยังกดแยกได้ (เช็ค target)
+              role="button"
+              tabIndex={0}
+              aria-label={`แก้ไขรายการที่ ${i + 1}${l.name ? ` ${l.name}` : ""}`}
+              onKeyDown={(e) => {
+                if (e.target !== e.currentTarget) return;
+                if (e.key === "Enter" || e.key === " ") {
+                  e.preventDefault();
+                  setEditingKey(l.key);
+                }
+              }}
               style={
                 invalidKeys.has(l.key)
                   ? { background: "color-mix(in srgb, var(--color-danger) 6%, transparent)" }
@@ -379,6 +435,7 @@ export function DocLineTable({
                 <span className="min-w-0 flex-1 text-sm font-medium">
                   {l.name.trim() || <span className="text-[color:var(--color-muted)]">(ยังไม่มีชื่อสินค้า)</span>}
                 </span>
+                <span onClick={(e) => e.stopPropagation()}>
                 <RowActions
                   testId={`line-m-${i}-actions`}
                   label="ทำรายการ"
@@ -389,6 +446,7 @@ export function DocLineTable({
                     { label: "ลบ", onClick: () => onRemove(l.key), danger: true },
                   ]}
                 />
+                </span>
               </div>
               <div className="mt-1 text-xs text-[color:var(--color-muted)]">
                 {l.qty} {l.unitName} × <MoneyText satang={l.unitPriceSatang} decimals />
@@ -396,6 +454,12 @@ export function DocLineTable({
               {!easy && <div className="mt-1 truncate text-xs text-[color:var(--color-muted)]">บัญชี: {accountText}</div>}
               <div className="mt-2 flex flex-wrap items-center gap-1.5">
                 <span className="rounded-lg border px-2 py-0.5 text-xs">VAT {vatText}</span>
+                {inputVatDoc !== undefined && (
+                  <span className="rounded-lg border px-2 py-0.5 text-xs" data-testid={`line-m-${i}-input-vat`}>
+                    ภาษีซื้อ: {INPUT_VAT_STATUS_SHORT_TH[l.inputVatStatus ?? inheritedVat(l).status]}
+                    {(l.inputVatStatus ?? inheritedVat(l).status) === "NO_CLAIM" && l.inputVatReason ? ` · ${nonClaimReasonOf(l.inputVatReason)?.labelTh ?? ""}` : ""}
+                  </span>
+                )}
                 {l.whtIncomeType && (
                   <span className="rounded-lg border px-2 py-0.5 text-xs">
                     หัก ณ ที่จ่าย {((l.whtRateBp ?? whtRateOf(l.whtIncomeType)) / 100).toString()}%
@@ -440,6 +504,20 @@ export function DocLineTable({
                 testId={`line-m-edit-product`}
               />
             </label>
+            {kindDefault && (
+              <div>
+                <LineKindSelect value={editingLine.lineKind ?? kindDefault} onChange={(k) => onChange(editingLine.key, { lineKind: k })} testId="line-m-edit-kind" />
+              </div>
+            )}
+            {inputVatDoc !== undefined && (
+              <InputVatLineSelect
+                value={editingLine.inputVatStatus ?? null}
+                reason={editingLine.inputVatReason ?? null}
+                inherited={inheritedVat(editingLine)}
+                onChange={(v) => onChange(editingLine.key, v)}
+                testId="line-m-edit-input-vat"
+              />
+            )}
             <div className="grid grid-cols-2 gap-2">
               <label className="flex flex-col gap-1 text-xs text-[color:var(--color-muted)]">
                 จำนวน
@@ -457,6 +535,25 @@ export function DocLineTable({
                   testId="line-m-edit-price"
                 />
               </label>
+            </div>
+            {/* G15: มือถือมีช่องส่วนลดต่อบรรทัดเหมือนเดสก์ท็อป (฿/%) */}
+            <div className="flex flex-col gap-1 text-xs text-[color:var(--color-muted)]">
+              ส่วนลด
+              <PercentOrAmountInput
+                key={editingLine.key}
+                namePrefix={`lineDiscountM_${editingLine.key}`}
+                defaultValue={{
+                  mode: editingLine.discount.mode,
+                  amountSatang: editingLine.discount.satang,
+                  percentBp: editingLine.discount.percentBp,
+                }}
+                onChange={(d) =>
+                  onChange(editingLine.key, {
+                    discount: { mode: d.mode, satang: d.amountSatang, percentBp: d.percentBp },
+                  })
+                }
+                testId="line-m-edit-discount"
+              />
             </div>
             {!easy && (
               <label className="flex flex-col gap-1 text-xs text-[color:var(--color-muted)]">
@@ -485,7 +582,7 @@ export function DocLineTable({
                   onChange={(e) => onChange(editingLine.key, { vatRateBp: Number(e.target.value) })}
                   data-testid="line-m-edit-vat"
                 >
-                  {VAT_OPTIONS.map((o) => (
+                  {vatOptionsFor(editingLine.vatRateBp).map((o) => (
                     <option key={o.value} value={o.value}>
                       VAT {o.label}
                     </option>
@@ -516,6 +613,24 @@ export function DocLineTable({
                   </select>
                 </label>
               )}
+              {/* ACCOUNT-FIX B4 — มือถือแก้อัตราหัก ณ ที่จ่ายต่อบรรทัดได้เหมือนเดสก์ท็อป (ตัวเลือกจากตารางค่ากฎหมาย/นโยบายร้าน) */}
+              {!easy && editingLine.whtIncomeType && (
+                <label className="flex flex-1 flex-col gap-1 text-xs text-[color:var(--color-muted)]">
+                  อัตราหัก
+                  <select
+                    className="input"
+                    value={editingLine.whtRateBp ?? 0}
+                    onChange={(e) => onChange(editingLine.key, { whtRateBp: Number(e.target.value) })}
+                    data-testid="line-m-edit-wht-rate"
+                  >
+                    {whtRateChoices(legal.whtRates, editingLine.whtRateBp).map((bp) => (
+                      <option key={bp} value={bp}>
+                        {bp / 100}%
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
             </div>
             <div className="flex items-center justify-between border-t pt-3 text-sm">
               <span className="text-[color:var(--color-muted)]">ยอด</span>
@@ -531,3 +646,26 @@ export function DocLineTable({
 }
 
 export default DocLineTable;
+
+/**
+ * ACC T1.2 — ชนิดบรรทัด สินค้า/บริการ (กำหนดจุดรับผิด VAT: สินค้า = ส่งมอบ/ออกใบแจ้งหนี้ · บริการ = รับชำระ)
+ * ปุ่มคู่เล็ก ๆ ใต้ชื่อรายการ — ไม่กินคอลัมน์ของตาราง
+ */
+function LineKindSelect({ value, onChange, testId }: { value: "GOODS" | "SERVICE"; onChange: (k: "GOODS" | "SERVICE") => void; testId: string }) {
+  return (
+    <span className="mt-1 inline-flex overflow-hidden rounded-md border text-xs" role="group" aria-label="ชนิดรายการ (จุดรับผิดภาษีขาย)" data-testid={testId} data-kind={value}>
+      {(["GOODS", "SERVICE"] as const).map((k) => (
+        <button
+          key={k}
+          type="button"
+          aria-pressed={value === k}
+          className={`px-2 py-0.5 ${value === k ? "bg-[color:var(--color-accent)] text-white" : "text-[color:var(--color-muted)]"}`}
+          onClick={() => onChange(k)}
+          data-testid={`${testId}-${k === "GOODS" ? "goods" : "service"}`}
+        >
+          {k === "GOODS" ? "สินค้า" : "บริการ"}
+        </button>
+      ))}
+    </span>
+  );
+}

@@ -74,8 +74,11 @@ console.log("P0 สายไฟ/ทะเบียน (อ่านจากซ�
     ["sendPaymentReminderAction", "account.payment.record"],
   ] as const) {
     const seg = actionsSrc.split(`export async function ${fn}`)[1]?.split("\nexport ")[0] ?? "";
+    // ORACLE-EDIT (audit 1214 รอบ 2 · A): กฎเอกสารประจำตรวจสิทธิ์ตามฝั่งของชนิดเอกสาร — doc.create ถามผ่าน assertAccountCanAnyCreate
+    //   (สร้างได้อย่างน้อยฝั่งหนึ่ง) + assertAccountCanDoc/assertRuleSide (ฝั่งของกฎ) แทนการเรียก assertAccountCan ตรง
+    const sideAware = action === "account.doc.create" && seg.includes("assertAccountCanAnyCreate(auth)") && /assertAccountCanDoc\(|assertRuleSide\(|docTypes:/.test(seg);
     assert(`P0.4 ${fn} ผ่าน loadAccountSystem + assertAccountCan("${action}")`,
-      /loadAccountSystem\(/.test(seg) && seg.includes(`assertAccountCan(auth, "${action}")`),
+      /loadAccountSystem\(/.test(seg) && (seg.includes(`assertAccountCan(auth, "${action}")`) || sideAware),
       "ไม่พบด่านสิทธิ์ในตัว action");
   }
   assert("P0.5 sendPaymentReminderAction กัน open redirect (ปลายทางต้องขึ้นต้น /app/)",
@@ -88,10 +91,14 @@ console.log("P0 สายไฟ/ทะเบียน (อ่านจากซ�
     ["recurring/new/page.tsx", "account.doc.create"],
     ["recurring/[ruleId]/edit/page.tsx", "account.doc.create"],
   ] as const) {
-    eq(`P0.6 ทะเบียนสิทธิ์ ${rel} = ${action}`, ACCOUNT_PAGE_PERMISSIONS[rel], action);
+    // ORACLE-EDIT (audit 1214 รอบ 2 · A): หน้ารายการกฎใช้ร่วมสองฝั่ง ⇒ ทะเบียน "account.doc.view|account.expense.view" + requireAccountPageAnySide
+    // ORACLE-EDIT (audit 1214 S2-A · ของค้างรอบ 2): ฟอร์มกฎ (new/edit) = "สร้างได้อย่างน้อยฝั่งหนึ่ง" ⇒ "account.doc.create|account.expense.create" + requireAccountPageAnySide(…, "create")
+    const anySide = true;
+    const want = rel === "recurring/page.tsx" ? `${action}|account.expense.view` : `${action}|account.expense.create`;
+    eq(`P0.6 ทะเบียนสิทธิ์ ${rel} = ${want}`, ACCOUNT_PAGE_PERMISSIONS[rel], want);
     const p = join(ROOT, "src/app/app/sys/[id]/account", rel);
     assert(`P0.7 ไฟล์ route ${rel} มีจริงและบังคับ action ในไฟล์`,
-      existsSync(p) && readFileSync(p, "utf8").includes(`"${action}"`));
+      existsSync(p) && (anySide ? readFileSync(p, "utf8").includes("requireAccountPageAnySide(") : readFileSync(p, "utf8").includes(`"${action}"`)));
     assert(`P0.8 action ของ ${rel} มีอยู่จริงใน permissions.ts`, PERMISSION_KEYS.has(action));
   }
 
@@ -120,14 +127,22 @@ console.log("P0 สายไฟ/ทะเบียน (อ่านจากซ�
     existsSync(join(ROOT, "scripts/acc-v2-cron-recurring.mts")));
 
   const detailSrc = readFileSync(join(ROOT, "src/components/account-v2/DocDetailPage.tsx"), "utf8");
-  assert("P0.15 ⋯ ของหน้าเอกสารเดินสาย sendPaymentReminderAction จริง (ไม่ใช่ป้าย 'เร็ว ๆ นี้' แล้ว)",
-    detailSrc.includes("sendPaymentReminderAction") && !/soon\("เตือนชำระ"\)/.test(detailSrc));
+  // ORACLE-EDIT (เลน 2 · ACC T6.1): เตือนชำระย้ายจากเมนู ⋯ ไปเมนู "ส่ง ▾ › ส่งถึงลูกค้า" (SendDocDialog → sendDocAction → doc-send.sendDocToCustomer)
+  //   เจ้าของสั่งไม่ให้มีปุ่มซ้ำ · ฟังก์ชัน sendPaymentReminder (P5) ยังอยู่และผ่านช่องทางเดียวกัน — ข้อนี้ตรวจว่าเดินสายจริง ไม่ใช่ป้าย "เร็ว ๆ นี้"
+  const sendDlgSrc = readFileSync(join(ROOT, "src/components/account-v2/SendDocDialog.tsx"), "utf8");
+  assert("P0.15 หน้าเอกสารเดินสายเตือนชำระจริง (เมนูส่ง → SendDocDialog → sendDocAction · ไม่ใช่ป้าย 'เร็ว ๆ นี้')",
+    detailSrc.includes("send={sendProps}") && sendDlgSrc.includes("sendDocAction") && sendDlgSrc.includes('value="REMINDER"') && !/soon\("เตือนชำระ"\)/.test(detailSrc));
   assert('P0.16 ⋯ มี "ตั้งเป็นเอกสารประจำ" ชี้ /recurring/new?from=', detailSrc.includes("recurring/new?from="));
 }
 
 // ═══════════════════════ P1 — คณิตความถี่ (บริสุทธิ์) ═══════════════════════
 console.log("\nP1 คณิตความถี่ (ไม่แตะ DB):");
 const RS = await import("@/lib/modules/account/recurring-shared");
+// ORACLE-EDIT (ACC T0.2): parseRecurringTemplate รับชุดอัตรา VAT จากตารางค่ากฎหมาย (เดิมฝัง 700/0/−1 ในตัว) —
+//   ส่งชุดของสมุดที่ไม่มีแถวร้าน ณ วันที่ในช่วง พ.ร.ฎ. ฉ.807 ⇒ ผลเท่าเดิม (ค่าเริ่ม 700 · รับ 700/0/−1) · ค่าที่คาดไม่แตะ
+const LVR = await import("@/lib/modules/account/legal-values");
+const VAT_RULE_QC = LVR.vatRuleFrom(LVR.EMPTY_BOOK_LEGAL, new Date("2026-11-12T05:00:00Z"));
+const parseTpl = (raw: unknown) => RS.parseRecurringTemplate(raw, VAT_RULE_QC);
 {
   const d = (s: string) => new Date(`${s}T00:00:00.000Z`);
   const iso = (x: Date) => x.toISOString().slice(0, 10);
@@ -169,17 +184,17 @@ const RS = await import("@/lib/modules/account/recurring-shared");
   eq("P1.18 ป้ายตารางเวลา WEEKLY เป็นภาษาคน",
     RS.scheduleLabel({ frequency: "WEEKLY", weekday: 1, startDate: d("2026-09-07") }), "ทุกสัปดาห์ วันจันทร์");
 
-  const tpl = RS.parseRecurringTemplate({ lines: [{ name: "ค่าเช่า", qty: "2", unitPriceSatang: 100000.4, vatRateBp: 999 }], dueDays: "15" });
+  const tpl = parseTpl({ lines: [{ name: "ค่าเช่า", qty: "2", unitPriceSatang: 100000.4, vatRateBp: 999 }], dueDays: "15" });
   eq("P1.19 แม่แบบ: ราคาเป็นสตางค์จำนวนเต็มเสมอ", tpl.lines[0]?.unitPriceSatang, 100000);
   eq("P1.20 แม่แบบ: อัตรา VAT นอกชุดที่รู้จัก → 700", tpl.lines[0]?.vatRateBp, 700);
   eq("P1.21 แม่แบบ: dueDays แปลงเป็นตัวเลข", tpl.dueDays, 15);
-  eq("P1.22 แม่แบบ: JSON เพี้ยนไม่ throw (คืนแม่แบบเปล่า)", RS.parseRecurringTemplate("ขยะ").lines.length, 0);
+  eq("P1.22 แม่แบบ: JSON เพี้ยนไม่ throw (คืนแม่แบบเปล่า)", parseTpl("ขยะ").lines.length, 0);
   assert("P1.23 ไม่เลือกผู้ติดต่อ → ออกอัตโนมัติไม่ได้ พร้อมเหตุผลไทย",
     (RS.autoApproveBlockReason({ contactId: null, template: tpl }) ?? "").includes("ผู้ติดต่อ"));
   eq("P1.24 ข้อมูลครบ → ไม่มีเหตุขวางการออกอัตโนมัติ",
     RS.autoApproveBlockReason({ contactId: "c1", template: tpl }), null);
   assert("P1.25 validateRuleInput จับ 'ไม่มีรายการ'",
-    RS.validateRuleInput({ name: "x", docType: "INVOICE", frequency: "MONTHLY", startDate: d("2026-09-01"), endDate: null, template: RS.parseRecurringTemplate({}), leadDays: 0 })
+    RS.validateRuleInput({ name: "x", docType: "INVOICE", frequency: "MONTHLY", startDate: d("2026-09-01"), endDate: null, template: parseTpl({}), leadDays: 0 })
       .some((e) => e.includes("อย่างน้อย 1 รายการ")));
   assert("P1.26 validateRuleInput จับ 'วันสิ้นสุดก่อนวันเริ่ม'",
     RS.validateRuleInput({ name: "x", docType: "INVOICE", frequency: "MONTHLY", startDate: d("2026-09-10"), endDate: d("2026-09-01"), template: tpl, leadDays: 0 })
@@ -261,7 +276,7 @@ try {
     name: "ค่าเช่าสำนักงาน รายเดือน",
     docType: "INVOICE" as const,
     contactId: cust.id,
-    template: RS.parseRecurringTemplate({ priceMode: "EXCL_VAT", lines: [lineTpl("ค่าเช่าสำนักงาน", 1_000_000)], dueDays: 7 }),
+    template: parseTpl({ priceMode: "EXCL_VAT", lines: [lineTpl("ค่าเช่าสำนักงาน", 1_000_000)], dueDays: 7 }),
     frequency: "MONTHLY" as const,
     dayOfMonth: 1,
     weekday: null,
@@ -283,7 +298,7 @@ try {
   const badType = await acc.createRecurringRule(tenantId, systemId, { ...baseRule, docType: "RECEIPT" as never }, owner.id);
   assert("P2.6 ชนิดเอกสารที่ไม่รองรับถูกปฏิเสธพร้อมเหตุผลไทย",
     !badType.ok && badType.reason.includes("ตั้งเป็นเอกสารประจำไม่ได้"), badType.ok ? "ผ่านไปได้" : badType.reason);
-  const noLines = await acc.createRecurringRule(tenantId, systemId, { ...baseRule, template: RS.parseRecurringTemplate({}) }, owner.id);
+  const noLines = await acc.createRecurringRule(tenantId, systemId, { ...baseRule, template: parseTpl({}) }, owner.id);
   assert("P2.7 แม่แบบไม่มีรายการถูกปฏิเสธ", !noLines.ok && noLines.reason.includes("อย่างน้อย 1 รายการ"));
 
   const crossContact = await acc.createRecurringRule(tenantId, systemId, { ...baseRule, name: "ข้ามระบบ", contactId: foreignContact.id }, owner.id);
@@ -392,7 +407,7 @@ try {
   // กฎ C: autoApprove + ข้อมูลครบ → ออกเอกสารจริง + JV สมดุล
   const ruleCRes = await acc.createRecurringRule(tenantId, systemId, {
     ...baseRule, name: "ค่าบริการรายเดือน (ออกอัตโนมัติ)", startDate: d("2026-03-01"), dayOfMonth: 1, autoApprove: true,
-  }, owner.id);
+  }, owner.id, { canIssue: true, userId: owner.id }); // ORACLE-EDIT (audit 1214 R6): ผู้สั่งค่าเริ่มต้นปิด — ต้องส่งผู้มีสิทธิ์ออกเอง
   const ruleCId = ruleCRes.ok ? ruleCRes.id : "";
   const runC = await acc.runRecurringRules(now, { tenantId, systemId });
   eq("P3.24 autoApprove: ออกเอกสารให้ 1 ใบ", runC.issued, 1);
@@ -412,7 +427,7 @@ try {
   // กฎ D: autoApprove แต่ไม่มีผู้ติดต่อ → คงเป็นร่าง + แจ้งเตือนพร้อมเหตุผล
   const ruleDRes = await acc.createRecurringRule(tenantId, systemId, {
     ...baseRule, name: "แม่แบบข้อมูลไม่ครบ", contactId: null, startDate: d("2026-04-01"), dayOfMonth: 1, autoApprove: true,
-  }, owner.id);
+  }, owner.id, { canIssue: true, userId: owner.id }); // ORACLE-EDIT (audit 1214 R6): ผู้สั่งค่าเริ่มต้นปิด
   const ruleDId = ruleDRes.ok ? ruleDRes.id : "";
   const runD = await acc.runRecurringRules(now, { tenantId, systemId });
   eq("P3.29 ข้อมูลไม่ครบ: ยังสร้างร่างให้ (ไม่เงียบหาย)", runD.created, 1);
@@ -432,7 +447,7 @@ try {
     name: "ค่าเช่าออฟฟิศ (รายจ่าย)",
     docType: "EXPENSE",
     contactId: vendor.id,
-    template: RS.parseRecurringTemplate({ priceMode: "EXCL_VAT", lines: [lineTpl("ค่าเช่าออฟฟิศ", 500_000, expAccountId)], dueDays: 30 }),
+    template: parseTpl({ priceMode: "EXCL_VAT", lines: [lineTpl("ค่าเช่าออฟฟิศ", 500_000, expAccountId)], dueDays: 30 }),
     startDate: d("2026-05-01"),
     dayOfMonth: 1,
   }, owner.id);
@@ -460,6 +475,70 @@ try {
 
   const crossDocs = await prisma.accountDocument.count({ where: { tenantId, systemId: otherSystemId } });
   eq("P3.39 ไม่มีเอกสารรั่วไปอีกระบบ", crossDocs, 0);
+
+  // ═════════ P9 — audit 1214 S-H1: ออกเอกสารอัตโนมัติต้องมีสิทธิ์ "ออกเอกสาร" (doc.create อย่างเดียวไม่พอ) ═════════
+  console.log("\nP9 ออกอัตโนมัติต้องมีสิทธิ์ออกเอกสาร (audit 1214 S-H1):");
+  {
+    const createOnly = { canIssue: false } as const;
+    const issuer = { canIssue: true } as const;
+    const autoRule = { ...baseRule, name: "ออกอัตโนมัติ (S-H1)", startDate: d("2026-06-01"), dayOfMonth: 1, autoApprove: true };
+    const h1 = await acc.createRecurringRule(tenantId, systemId, autoRule, staff.id, createOnly);
+    assert("P9.1 สิทธิ์สร้างอย่างเดียว: สร้างกฎออกอัตโนมัติไม่ได้ (เหตุผลไทยบอกสิทธิ์ที่ขาด)", !h1.ok && h1.reason.includes("สิทธิ์ออกเอกสาร"), h1.ok ? "สร้างได้" : h1.reason);
+    const h2 = await acc.createRecurringRule(tenantId, systemId, { ...autoRule, autoApprove: false, active: false }, staff.id, createOnly);
+    assert("P9.2 สิทธิ์สร้างอย่างเดียว: สร้างกฎแบบร่าง (ไม่ออกอัตโนมัติ) ได้ตามปกติ", h2.ok, h2.ok ? "" : h2.reason);
+    const h2Id = h2.ok ? h2.id : "";
+    const h3 = await acc.updateRecurringRule(tenantId, systemId, h2Id, { ...autoRule, active: false }, createOnly);
+    assert("P9.3 สิทธิ์สร้างอย่างเดียว: แก้กฎให้ออกอัตโนมัติไม่ได้", !h3.ok, h3.ok ? "แก้ได้" : "");
+    eq("P9.4 กฎยังไม่ออกอัตโนมัติหลังถูกปฏิเสธ", (await acc.getRecurringRule(tenantId, systemId, h2Id))?.autoApprove, false);
+    const h4 = await acc.updateRecurringRule(tenantId, systemId, h2Id, { ...autoRule, active: false }, issuer);
+    assert("P9.5 ผู้มีสิทธิ์ออกเอกสาร: ตั้งออกอัตโนมัติได้", h4.ok, h4.ok ? "" : h4.reason);
+    const h5 = await acc.updateRecurringRule(tenantId, systemId, h2Id, { ...autoRule, name: "แก้ยอดโดยพนักงาน", active: false }, createOnly);
+    assert("P9.6 สิทธิ์สร้างอย่างเดียว: แก้เนื้อหากฎที่ออกอัตโนมัติไม่ได้ (เนื้อหาจะถูกออกเป็นเอกสารจริง)", !h5.ok, h5.ok ? "แก้ได้" : "");
+    const h6 = await acc.setRecurringRuleActive(tenantId, systemId, h2Id, true, createOnly);
+    assert("P9.7 สิทธิ์สร้างอย่างเดียว: เปิดใช้กฎที่ออกอัตโนมัติไม่ได้", !h6.ok, h6.ok ? "เปิดได้" : "");
+    eq("P9.8 กฎยังปิดอยู่", (await acc.getRecurringRule(tenantId, systemId, h2Id))?.active, false);
+    const h7 = await acc.setRecurringRuleActive(tenantId, systemId, h2Id, true, issuer);
+    assert("P9.9 ผู้มีสิทธิ์ออกเอกสาร: เปิดใช้ได้", h7.ok);
+    const runNoIssue = await acc.runRecurringRules(now, { tenantId, systemId, ruleId: h2Id, canIssue: false });
+    eq("P9.10 สั่ง 'สร้างตอนนี้' โดยคนที่ไม่มีสิทธิ์ออก: ได้ร่าง 1 ใบ ไม่ออกเลข", JSON.stringify([runNoIssue.created, runNoIssue.issued]), "[1,0]");
+    const rowH = await prisma.accountRecurringRun.findFirst({ where: { ruleId: h2Id } });
+    const docH = rowH ? await prisma.accountDocument.findUnique({ where: { id: rowH.documentId }, select: { status: true, docNo: true } }) : null;
+    eq("P9.11 เอกสารคงเป็นร่าง ไม่มีเลขที่", JSON.stringify([docH?.status, docH?.docNo ?? null]), '["DRAFT",null]');
+    const h8 = await acc.setRecurringRuleActive(tenantId, systemId, h2Id, false, createOnly);
+    assert("P9.12 สิทธิ์สร้างอย่างเดียว: หยุดกฎได้เสมอ (ลดผล ไม่เพิ่มผล)", h8.ok);
+    const actSrc = readFileSync(join(process.cwd(), "src/lib/modules/account/recurring-actions.ts"), "utf8");
+    const opSrc = readFileSync(join(process.cwd(), "src/lib/modules/account/api/ops/documents-write.ts"), "utf8");
+    const callsOk = (src: string) => {
+      const calls = [...src.matchAll(/(?:createRecurringRule|updateRecurringRule|setRecurringRuleActive)\(tenantId[^;]*;/g)].map((m) => m[0]);
+      return calls.length === 3 && calls.every((c) => /canIssue|issuerOf\(/.test(c));
+    };
+    assert("P9.13 หน้าจอ + REST ส่งสิทธิ์ออกเอกสารของผู้เรียกทุกจุดที่สร้าง/แก้/เปิดกฎ", callsOk(actSrc) && callsOk(opSrc));
+    assert("P9.14 'สร้างตอนนี้' (หน้าจอ + REST) ส่ง canIssue ของผู้เรียกให้ตัวสร้าง", /runRecurringRules\([^;]*canIssue/.test(actSrc) && /runRecurringRules\([^;]*canIssue/.test(opSrc));
+
+    // audit 1214 R6 ▸ ค่าเริ่มต้นปิด + cron ตรวจสิทธิ์ปัจจุบันของผู้เปิดออกอัตโนมัติ
+    const r6a = await acc.createRecurringRule(tenantId, systemId, { ...autoRule, name: "R6 ไม่ส่งผู้สั่ง", active: false }, owner.id);
+    assert("P9.15 🔴 ผู้เรียกที่ไม่ส่งผู้สั่ง (ค่าเริ่มต้น): ตั้งกฎออกอัตโนมัติไม่ได้ (fail closed)", !r6a.ok, r6a.ok ? "สร้างได้" : "");
+    const r6b = await acc.setRecurringRuleActive(tenantId, systemId, h2Id, true);
+    assert("P9.16 🔴 เปิดใช้กฎออกอัตโนมัติโดยไม่ส่งผู้สั่ง: ไม่ได้", !r6b.ok, r6b.ok ? "เปิดได้" : "");
+    // ผู้เปิดออกอัตโนมัติ = พนักงานที่ (ตอนนี้) ไม่มีสิทธิ์ออก — จำลองคนที่เคยมีสิทธิ์แล้วถูกลด
+    const lost = await acc.createRecurringRule(tenantId, systemId, { ...autoRule, name: "R6 ผู้เปิดถูกลดสิทธิ์", startDate: d("2026-07-01") }, owner.id, { canIssue: true, userId: staff.id });
+    const lostId = lost.ok ? lost.id : "";
+    eq("P9.17 กฎจำผู้เปิดออกอัตโนมัติ", (await prisma.accountRecurringRule.findFirst({ where: { id: lostId }, select: { autoApproveById: true } }))?.autoApproveById ?? null, staff.id);
+    const runLost = await acc.runRecurringRules(now, { tenantId, systemId, ruleId: lostId });
+    eq("P9.18 🔴 cron: ผู้เปิดออกอัตโนมัติไม่มีสิทธิ์ออกแล้ว → ได้ร่าง ไม่ออกเลข", JSON.stringify([runLost.created, runLost.issued]), "[1,0]");
+    const rowLost = await prisma.accountRecurringRun.findFirst({ where: { ruleId: lostId } });
+    const docLost = rowLost ? await prisma.accountDocument.findUnique({ where: { id: rowLost.documentId }, select: { status: true } }) : null;
+    eq("P9.19 เอกสารของรอบนั้นเป็นร่าง", docLost?.status ?? null, "DRAFT");
+    const notiLost = await prisma.appNotification.findMany({ where: { tenantId, title: "เอกสารประจำรอตรวจ", body: { contains: "R6 ผู้เปิดถูกลดสิทธิ์" } }, select: { body: true } });
+    assert("P9.20 แจ้งเตือน 'ออกอัตโนมัติไม่ได้' พร้อมเหตุ (ผู้เปิดไม่มีสิทธิ์ออกเอกสารแล้ว)", notiLost.some((n) => n.body.includes("ออกอัตโนมัติไม่ได้") && n.body.includes("ไม่มีสิทธิ์ออกเอกสารแล้ว")), JSON.stringify(notiLost.map((n) => n.body)));
+    await acc.setRecurringRuleActive(tenantId, systemId, lostId, false, createOnly);
+    // ผู้สร้างเป็นพนักงาน แต่ผู้มีสิทธิ์ (เจ้าของ) เป็นคนเปิดออกอัตโนมัติ → cron ออกให้
+    const okRule = await acc.createRecurringRule(tenantId, systemId, { ...autoRule, name: "R6 เจ้าของเปิด", startDate: d("2026-08-01") }, staff.id, { canIssue: true, userId: owner.id });
+    const okId = okRule.ok ? okRule.id : "";
+    const runOk = await acc.runRecurringRules(now, { tenantId, systemId, ruleId: okId });
+    eq("P9.21 cron: ผู้เปิดออกอัตโนมัติยังมีสิทธิ์ → ออกเอกสาร (positive control)", JSON.stringify([runOk.created, runOk.issued]), "[1,1]");
+    await acc.setRecurringRuleActive(tenantId, systemId, okId, false, createOnly);
+  }
 
   // ═════════ P4 — ตัวเตือนรายวัน ═════════
   console.log("\nP4 ตัวเตือนอัตโนมัติรายวัน:");
@@ -521,24 +600,26 @@ try {
   eq("P4.11 รันซ้ำวันเดียวกัน: ไม่มีแจ้งเตือนใหม่", totalNew, 0);
   eq("P4.12 จำนวนแถวแจ้งเตือนไม่เพิ่ม", await prisma.appNotification.count({ where: { tenantId } }), beforeSecond);
 
-  // ภ.พ.30 — เตือนเฉพาะวันที่ 5 ของเดือน (5 วันก่อนกำหนดยื่นวันที่ 10)
+  // ภ.พ.30 — เตือน 5 วันก่อนกำหนดยื่นแบบกระดาษ
+  // ORACLE-EDIT (ACC T0.2): กำหนดยื่นมาจากตารางค่ากฎหมาย = วันที่ 15 (skill VAT §19 · ม.83) ⇒ วันเตือน = วันที่ 10
+  //   (เดิมฝัง "วันที่ 10" ⇒ เตือนวันที่ 5) — ตัวแปร dayFive คงชื่อเดิมเพื่อให้ diff อ่านง่าย แต่ชี้วันที่ 10
   //
   // 🔴 ระเบิดเวลา (เจอจริง 5 ก.ย. 2026): `rem1` ข้างบนเรียกด้วย **เวลาจริง** — ถ้าวันไทยวันนี้เป็นวันที่ 5 พอดี
   //    ตัวเตือน ภ.พ.30 จะถูกยิงไปแล้วตั้งแต่ `rem1` แล้ว `dayFive` (วันเดียวกัน) จะโดน
   //    `notifyUsersOncePerDay` กันซ้ำ → คืน 0 ⇒ ข้อสอบแดงเดือนละครั้งโดยที่โค้ดไม่ได้พัง
   //    ⇒ วัดที่ "ยิงไปกี่ครั้งรวมทั้งสองรอบ" แทนที่จะผูกกับรอบใดรอบหนึ่ง (ผลเท่ากันทุกวันของเดือน)
-  const dayFive = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), 5, 5, 0, 0));
+  const dayFive = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), 10, 5, 0, 0));
   const remPp30 = await acc.runAccountReminders(dayFive, { tenantId, systemId });
   const pp30Fired = rem1.PP30_DUE + remPp30.PP30_DUE;
   assert(
-    "P4.13 วันที่ 5 ของเดือน มีเตือน ภ.พ.30 (นับรวมรอบที่เวลาจริงตรงวันที่ 5 อยู่แล้ว)",
+    "P4.13 วันที่ 10 ของเดือน (5 วันก่อนกำหนดยื่นตามตาราง) มีเตือน ภ.พ.30 (นับรวมรอบที่เวลาจริงตรงวันนั้นอยู่แล้ว)",
     pp30Fired >= 1,
     `rem1=${rem1.PP30_DUE} · dayFive=${remPp30.PP30_DUE} · วันไทยวันนี้ ${now.toLocaleDateString("en-CA", { timeZone: "Asia/Bangkok" })}`,
   );
   // กันซ้ำ: ยิงรอบเดิมอีกครั้งในวันเดียวกัน ต้องไม่เพิ่มแถวแจ้งเตือน
   const pp30RowsBefore = await prisma.appNotification.count({ where: { tenantId, title: "ภ.พ.30 ใกล้ครบกำหนดยื่น" } });
   const remPp30Again = await acc.runAccountReminders(dayFive, { tenantId, systemId });
-  eq("P4.13b ยิงซ้ำวันที่ 5 วันเดิม → ไม่เตือนซ้ำ", remPp30Again.PP30_DUE, 0);
+  eq("P4.13b ยิงซ้ำวันที่ 10 วันเดิม → ไม่เตือนซ้ำ", remPp30Again.PP30_DUE, 0);
   eq(
     "P4.13c จำนวนแถวเตือน ภ.พ.30 ไม่เพิ่ม",
     await prisma.appNotification.count({ where: { tenantId, title: "ภ.พ.30 ใกล้ครบกำหนดยื่น" } }),

@@ -5,12 +5,14 @@
 // ที่ข้อสอบเรียกได้ ไม่งั้นจะพิสูจน์ไม่ได้ว่า "เลือกกะทัดรัด/อังกฤษแล้วมีผลจริง"
 import type { AccountDocType } from "@prisma/client";
 import { isGroupDocType } from "./group";
-import type { DocSettings, PrintField, PrintLanguage, PrintTemplate } from "./settings-schema";
+import { isPrintLanguage, isPrintTemplate, type DocSettings, type PrintField, type PrintLanguage, type PrintTemplate } from "./settings-schema";
 
 export type PrintLabels = {
   docNo: string; date: string; dueDate: string; validUntil: string; reference: string;
   buyer: string; buyerTax: string; taxId: string;
   item: string; sku: string; qty: string; unitPrice: string; vat: string; amount: string;
+  /** ACC T2.1 — หัวคอลัมน์ส่วนลดรายบรรทัด */
+  lineDiscount: string;
   subTotal: string; discount: string; deposit: string; vatAmount: string;
   grandTotal: string; netTotal: string;
   note: string; terms: string; channels: string;
@@ -35,6 +37,7 @@ const LABELS: Record<PrintLanguage, PrintLabels> = {
     sku: "รหัส",
     qty: "จำนวน",
     unitPrice: "ราคา/หน่วย",
+    lineDiscount: "ส่วนลด",
     vat: "VAT",
     amount: "จำนวนเงิน",
     subTotal: "มูลค่าสินค้า/บริการ",
@@ -69,6 +72,7 @@ const LABELS: Record<PrintLanguage, PrintLabels> = {
     sku: "Code",
     qty: "Qty",
     unitPrice: "Unit price",
+    lineDiscount: "Discount",
     vat: "VAT",
     amount: "Amount",
     subTotal: "Subtotal",
@@ -96,15 +100,40 @@ export function printLabels(language: PrintLanguage): PrintLabels {
   return LABELS[language];
 }
 
+/**
+ * ACCOUNT-FIX B3 — เอกสารฝั่งซื้อ/จ่าย (ใบสั่งซื้อ · บันทึกซื้อ · ค่าใช้จ่าย · ใบรวมจ่าย ฯลฯ): หัวเอกสารเป็นกิจการเรา (ผู้ซื้อ/ผู้จ่าย)
+ *   คู่ค้าบนกระดาษคือ "ผู้ขาย / ผู้รับเงิน" ไม่ใช่ "ผู้ซื้อ / ลูกค้า" · ช่องลงนามสลับฝั่งตาม
+ */
+export const PURCHASE_SIDE_DOC_TYPES: ReadonlySet<AccountDocType> = new Set<AccountDocType>([
+  "PURCHASE_ORDER", "PURCHASE", "PURCHASE_TAX_INVOICE", "EXPENSE", "DEPOSIT_PAYMENT",
+  "CREDIT_NOTE_RECEIVED", "DEBIT_NOTE_RECEIVED", "ASSET_PURCHASE_ORDER", "ASSET_PURCHASE", "COMBINED_PAYMENT",
+  "GOODS_RECEIPT", // ACC T6.11 ◂
+]);
+export function partyLabelsFor(base: PrintLabels, docType: AccountDocType, language: PrintLanguage): PrintLabels {
+  if (!PURCHASE_SIDE_DOC_TYPES.has(docType)) return base;
+  // ACC T6.11 ▸ ใบรับสินค้า: ผู้ขาย · ผู้รับสินค้า / ผู้ตรวจรับ (ไม่ใช่การจ่ายเงิน) ◂
+  if ((docType as string) === "GOODS_RECEIPT")
+    return language === "EN"
+      ? { ...base, buyer: "Vendor", buyerTax: "Vendor", signature: "Received by", buyerSignature: "Inspected by" }
+      : { ...base, buyer: "ผู้ขาย", buyerTax: "ผู้ขาย", signature: "ผู้รับสินค้า", buyerSignature: "ผู้ตรวจรับ" };
+  return language === "EN"
+    ? { ...base, buyer: "Vendor / Payee", buyerTax: "Vendor / Payee", signature: "Paid by / Authorised signature", buyerSignature: "Vendor / Payee" }
+    : { ...base, buyer: "ผู้ขาย / ผู้รับเงิน", buyerTax: "ผู้ขาย / ผู้รับเงิน", signature: "ผู้จ่ายเงิน / ผู้มีอำนาจลงนาม", buyerSignature: "ผู้ขาย / ผู้รับเงิน" };
+}
+
 /** ระยะ/ขนาดตัวอักษรตามเทมเพลต — "กะทัดรัด" = บีบให้ลงหน้าเดียว */
 export const TEMPLATE_STYLE: Record<PrintTemplate, { page: string; table: string; gapTop: string }> = {
   STANDARD: { page: "max-w-2xl bg-white p-8 text-sm text-black", table: "mt-4 w-full border-collapse text-xs", gapTop: "mt-12" },
   COMPACT: { page: "max-w-2xl bg-white p-5 text-xs text-black", table: "mt-3 w-full border-collapse text-[11px]", gapTop: "mt-6" },
   WITH_IMAGES: { page: "max-w-2xl bg-white p-8 text-sm text-black", table: "mt-4 w-full border-collapse text-xs", gapTop: "mt-12" },
+  // ACC T6.6 ▸ คลาสสิก: ตัวอักษรเซอริฟ · ตารางมีเส้นทุกช่อง (เส้นช่องใส่ด้วย CSS ของ data-template ใน PrintDocument) ◂
+  CLASSIC: { page: "max-w-2xl bg-white p-8 font-serif text-sm text-black", table: "mt-4 w-full border-collapse border border-black text-xs", gapTop: "mt-12" },
 };
 
 export type PrintOptions = {
   template: PrintTemplate;
+  /** ACC T6 Job 0 ข้อ 5 ▸ เอกสารสกุลต่างประเทศพิมพ์ราคาต่อหน่วยสกุลนั้นเป็นคอลัมน์อ้างอิง (ค่าตั้งต่อแม่แบบ · ค่าเริ่มเปิด) ◂ */
+  fxRef: boolean;
   /** เอกสารกลุ่ม (ใบวางบิลรวม/ใบรวมจ่าย) — ตารางและยอดรวมใช้ชุดของ WO 1.7 ไม่ใช่ตารางสินค้า */
   isGroup: boolean;
   language: PrintLanguage;
@@ -129,8 +158,12 @@ export function buildPrintOptions(
   settings: DocSettings,
   docType: AccountDocType,
   fallbackFooterNote?: string | null,
+  /** ACC T6.6 ▸ แม่แบบ/ภาษาของเอกสารใบนี้ (null = ตามชนิด → ทั้งสมุด) ◂ */
+  docOverride?: { template?: string | null; language?: string | null } | null,
 ): PrintOptions {
-  const template = settings.print.template;
+  const byType = settings.print.byType?.[docType] ?? {};
+  const template: PrintTemplate = isPrintTemplate(docOverride?.template) ? docOverride.template : byType.template ?? settings.print.template;
+  const language: PrintLanguage = isPrintLanguage(docOverride?.language) ? docOverride.language : byType.language ?? settings.print.language;
   const show = { ...settings.print.fields };
   if (template === "WITH_IMAGES") show.productImage = true;
   if (template === "COMPACT") show.productImage = false;
@@ -145,9 +178,10 @@ export function buildPrintOptions(
   const note = settings.notes[docType];
   return {
     template,
+    fxRef: !isGroup && settings.print.fxRefByTemplate?.[template] !== false,
     isGroup,
-    language: settings.print.language,
-    labels: printLabels(settings.print.language),
+    language,
+    labels: partyLabelsFor(printLabels(language), docType, language),
     style: TEMPLATE_STYLE[template],
     show,
     footerNote: (note?.footer ?? "").trim() || (fallbackFooterNote ?? "").trim(),

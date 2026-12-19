@@ -167,17 +167,17 @@ try {
   const refRows = list.rows.filter((r) => r.ref?.href);
   assert("T5.1 มีใบสำคัญที่ลิงก์ไปเอกสารได้", refRows.length > 20, `${refRows.length} ใบ`);
   let badRef = 0;
+  // ORACLE-EDIT (audit 1214 UR8 · ด่านรวม): ลิงก์เอกสารมาจากตัวสร้างกลาง accountDocHref — ฝั่งจ่ายมี route ของตัวเอง (`expense/<id>` · `purchase/<id>` …)
+  //   และ 50 ทวิ = `wht/<id>/print` (เดิมทุกชนิดเป็น `docs/<type>/<id>` ⇒ ฝั่งจ่าย 404) ⇒ ตรวจว่า href = ตัวสร้างกลางของเอกสารจริง + เลขที่ตรง
+  const { accountDocHref } = await import("@/lib/modules/account/doc-links");
   for (const r of refRows) {
-    const m = /^docs\/([A-Z_]+)\/(.+)$/.exec(r.ref!.href!);
-    if (!m) {
-      badRef++;
-      continue;
-    }
+    const href = r.ref!.href!;
+    const id = /^wht\/([^/]+)\/print$/.exec(href)?.[1] ?? href.split("/").pop()!;
     const doc = await prisma.accountDocument.findFirst({
-      where: { id: m[2], systemId: ctx.systemId },
-      select: { docType: true, docNo: true },
+      where: { id, systemId: ctx.systemId },
+      select: { id: true, docType: true, docNo: true },
     });
-    if (!doc || doc.docType !== m[1] || doc.docNo !== r.ref!.label) badRef++;
+    if (!doc || accountDocHref("", doc.docType, doc.id) !== href || doc.docNo !== r.ref!.label) badRef++;
   }
   eq(`T5.2 ทุกลิงก์เอกสาร (${refRows.length}) ชี้เอกสารที่มีอยู่จริง ชนิด/เลขที่ตรง`, badRef, 0);
 

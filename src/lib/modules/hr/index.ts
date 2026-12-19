@@ -130,3 +130,10 @@ export { abortLineLink, activeLinkOfContact, beginLineLink, cancelExpiredLineLin
 export type { ClaimedNotice } from "./line-notify";
 export { auditLineCapReached, auditLineQuota, buildLineDigests, claimLineNotices, finishLineNotice, LINE_CLAIM_BATCH, planHrNotices, renewLineClaim, reserveLineCap, skipPendingNotices, skipRunSlipNotices } from "./line-notify";
 // ◂ HR H4.5
+// audit 1214 B2 (R4 S4-M7) ▸ ส่วนเงินเดือนของ ภ.ง.ด.1 (ตามวันจ่ายจริง) — จอบัญชีแสดงคู่กับส่วน 40(1) ที่จ่ายผ่านเอกสารรายจ่าย ◂
+//   รวม m4 ▸ lazy (เดิม re-export ตรง ⇒ ดัชนี hr ลาก filings/service → self → session ตอน import · fitness F10.1 แดง) ◂
+export async function payrollPnd1Part(...args: Parameters<typeof import("./filings/service").payrollPnd1Part>): ReturnType<typeof import("./filings/service").payrollPnd1Part> {
+  return (await import("./filings/service")).payrollPnd1Part(...args);
+}
+// audit 1214 RV3 (M1) ▸ ใบสำคัญที่รอบจ่ายเงินเดือนผูกไว้ (`HrPayrollRun.journalEntryId`) — ตัวปิดบังเงินเดือนของบัญชีระบุ JV รุ่น 1 แบบไม่มีคีย์ (ข้อมูลเก่า) ได้ · อ่านอย่างเดียว ◂
+export { payrollJournalEntryIds, unpostedPayrollRunsForBook, postUnpostedPayrollRun, type UnpostedPayrollRun } from "./payroll"; // + RV3 (SF7) รอบที่อนุมัติแล้วแต่ไม่ได้ลงบัญชี ◂

@@ -52,6 +52,11 @@ export type AccountNavGroup = {
   icon: string;
   href: string; // ปลายทางเมื่อกดตัวหมวดตรง ๆ (ไม่เปิด dropdown) — ใช้รายการ "ready" แรกของหมวดเป็นค่าเริ่มต้น
   items: AccountNavItem[];
+  /**
+   * หน้าใต้หมวดที่ไม่อยู่ในเมนู แต่ต้องจับคู่ breadcrumb/แถบสว่างให้ถูก (ไม่แสดงใน dropdown)
+   * — กันหน้าใต้ path ของเมนูอื่นถูกจับเป็นเมนูนั้น (เช่น /tax/parked-vat เคยขึ้น "ภ.ง.ด.3/53" เพราะเมนูนั้นคือ /tax)
+   */
+  hiddenPages?: AccountNavItem[];
 };
 
 type ItemOpts = {
@@ -108,7 +113,7 @@ export function ACCOUNT_NAV(base: string, vatRegistered: boolean): AccountNavGro
             { label: "ยอมรับแล้ว", href: `${base}/docs/QUOTATION?tab=accepted`, countKey: "QUOTATION:accepted" },
             { label: "พ้นกำหนด", href: `${base}/docs/QUOTATION?tab=overdue`, countKey: "QUOTATION:overdue" },
             { label: "ดูทั้งหมด", href: `${base}/docs/QUOTATION?tab=all`, countKey: "QUOTATION:all" },
-            { label: "ล่าสุด", href: `${base}/docs/QUOTATION?tab=recent` },
+            { label: "ล่าสุด", href: `${base}/docs/QUOTATION?sort=recent` },
           ],
         }),
         doc({
@@ -123,7 +128,7 @@ export function ACCOUNT_NAV(base: string, vatRegistered: boolean): AccountNavGro
             { label: "พ้นกำหนด", href: `${base}/docs/DEPOSIT_RECEIPT?tab=overdue`, countKey: "DEPOSIT_RECEIPT:overdue" },
             { label: "รอหักมัดจำ", href: `${base}/docs/DEPOSIT_RECEIPT?tab=deduct`, countKey: "DEPOSIT_RECEIPT:deduct" },
             { label: "ดูทั้งหมด", href: `${base}/docs/DEPOSIT_RECEIPT?tab=all`, countKey: "DEPOSIT_RECEIPT:all" },
-            { label: "ล่าสุด", href: `${base}/docs/DEPOSIT_RECEIPT?tab=recent` },
+            { label: "ล่าสุด", href: `${base}/docs/DEPOSIT_RECEIPT?sort=recent` },
           ],
         }),
         doc({
@@ -138,7 +143,7 @@ export function ACCOUNT_NAV(base: string, vatRegistered: boolean): AccountNavGro
             { label: "ชำระแล้ว", href: `${base}/docs/INVOICE?tab=paid`, countKey: "INVOICE:paid" },
             { label: "พ้นกำหนด", href: `${base}/docs/INVOICE?tab=overdue`, countKey: "INVOICE:overdue" },
             { label: "ดูทั้งหมด", href: `${base}/docs/INVOICE?tab=all`, countKey: "INVOICE:all" },
-            { label: "ล่าสุด", href: `${base}/docs/INVOICE?tab=recent` },
+            { label: "ล่าสุด", href: `${base}/docs/INVOICE?sort=recent` },
           ],
         }),
         doc({
@@ -150,7 +155,7 @@ export function ACCOUNT_NAV(base: string, vatRegistered: boolean): AccountNavGro
           flyout: [
             { label: "ชำระแล้ว", href: `${base}/docs/RECEIPT?tab=paid`, countKey: "RECEIPT:paid" },
             { label: "ดูทั้งหมด", href: `${base}/docs/RECEIPT?tab=all`, countKey: "RECEIPT:all" },
-            { label: "ล่าสุด", href: `${base}/docs/RECEIPT?tab=recent` },
+            { label: "ล่าสุด", href: `${base}/docs/RECEIPT?sort=recent` },
           ],
         }),
         ...(vatRegistered
@@ -164,7 +169,7 @@ export function ACCOUNT_NAV(base: string, vatRegistered: boolean): AccountNavGro
                 flyout: [
                   { label: "ออกแล้ว", href: `${base}/docs/TAX_INVOICE?tab=issued`, countKey: "TAX_INVOICE:issued" },
                   { label: "ดูทั้งหมด", href: `${base}/docs/TAX_INVOICE?tab=all`, countKey: "TAX_INVOICE:all" },
-                  { label: "ล่าสุด", href: `${base}/docs/TAX_INVOICE?tab=recent` },
+                  { label: "ล่าสุด", href: `${base}/docs/TAX_INVOICE?sort=recent` },
                 ],
               }),
             ]
@@ -182,7 +187,7 @@ export function ACCOUNT_NAV(base: string, vatRegistered: boolean): AccountNavGro
             { label: "เกินเวลารับชำระ", href: `${base}/docs/BILLING_NOTE?tab=overdue`, countKey: "BILLING_NOTE:overdue" },
             { label: "รับชำระแล้ว", href: `${base}/docs/BILLING_NOTE?tab=paid`, countKey: "BILLING_NOTE:paid" },
             { label: "ดูทั้งหมด", href: `${base}/docs/BILLING_NOTE?tab=all`, countKey: "BILLING_NOTE:all" },
-            { label: "ล่าสุด", href: `${base}/docs/BILLING_NOTE?tab=recent` },
+            { label: "ล่าสุด", href: `${base}/docs/BILLING_NOTE?sort=recent` },
           ],
         }),
         doc({
@@ -194,7 +199,7 @@ export function ACCOUNT_NAV(base: string, vatRegistered: boolean): AccountNavGro
           flyout: [
             { label: "+ สร้างใบลดหนี้", href: `${base}/docs/CREDIT_NOTE/new` },
             { label: "ดูทั้งหมด", href: `${base}/docs/CREDIT_NOTE?tab=all`, countKey: "CREDIT_NOTE:all" },
-            { label: "ล่าสุด", href: `${base}/docs/CREDIT_NOTE?tab=recent` },
+            { label: "ล่าสุด", href: `${base}/docs/CREDIT_NOTE?sort=recent` },
           ],
         }),
         doc({
@@ -206,7 +211,7 @@ export function ACCOUNT_NAV(base: string, vatRegistered: boolean): AccountNavGro
           flyout: [
             { label: "+ สร้างใบเพิ่มหนี้", href: `${base}/docs/DEBIT_NOTE/new` },
             { label: "ดูทั้งหมด", href: `${base}/docs/DEBIT_NOTE?tab=all`, countKey: "DEBIT_NOTE:all" },
-            { label: "ล่าสุด", href: `${base}/docs/DEBIT_NOTE?tab=recent` },
+            { label: "ล่าสุด", href: `${base}/docs/DEBIT_NOTE?sort=recent` },
           ],
         }),
         { // WO 1.9: เอกสารประจำ (§0.3 ข้อ 7) — หน้าเดียวใช้ร่วมทั้ง 2 หมวด (กรองชนิดในหน้า)
@@ -259,7 +264,7 @@ export function ACCOUNT_NAV(base: string, vatRegistered: boolean): AccountNavGro
             { label: "รออนุมัติ", href: `${base}/po?tab=awaiting_approval`, countKey: "PURCHASE_ORDER:awaiting_approval" },
             { label: "อนุมัติแล้ว", href: `${base}/po?tab=approved`, countKey: "PURCHASE_ORDER:approved" },
             { label: "ดูทั้งหมด", href: `${base}/po?tab=all`, countKey: "PURCHASE_ORDER:all" },
-            { label: "ล่าสุด", href: `${base}/po?tab=recent` },
+            { label: "ล่าสุด", href: `${base}/po?sort=recent` },
           ],
         }),
         doc({ // WO 1.2
@@ -282,7 +287,7 @@ export function ACCOUNT_NAV(base: string, vatRegistered: boolean): AccountNavGro
             { label: "ชำระแล้ว", href: `${base}/purchase?tab=paid`, countKey: "PURCHASE:paid" },
             { label: "พ้นกำหนด", href: `${base}/purchase?tab=overdue`, countKey: "PURCHASE:overdue" },
             { label: "ดูทั้งหมด", href: `${base}/purchase?tab=all`, countKey: "PURCHASE:all" },
-            { label: "ล่าสุด", href: `${base}/purchase?tab=recent` },
+            { label: "ล่าสุด", href: `${base}/purchase?sort=recent` },
           ],
         }),
         doc({
@@ -297,7 +302,7 @@ export function ACCOUNT_NAV(base: string, vatRegistered: boolean): AccountNavGro
             { label: "ชำระแล้ว", href: `${base}/expense?tab=paid`, countKey: "EXPENSE:paid" },
             { label: "พ้นกำหนด", href: `${base}/expense?tab=overdue`, countKey: "EXPENSE:overdue" },
             { label: "ดูทั้งหมด", href: `${base}/expense?tab=all`, countKey: "EXPENSE:all" },
-            { label: "ล่าสุด", href: `${base}/expense?tab=recent` },
+            { label: "ล่าสุด", href: `${base}/expense?sort=recent` },
           ],
         }),
         doc({
@@ -391,6 +396,7 @@ export function ACCOUNT_NAV(base: string, vatRegistered: boolean): AccountNavGro
             { label: "เกินเวลาชำระ", href: `${base}/combined-payment?tab=overdue`, countKey: "COMBINED_PAYMENT:overdue" },
             { label: "ชำระแล้ว", href: `${base}/combined-payment?tab=paid`, countKey: "COMBINED_PAYMENT:paid" },
             { label: "ดูทั้งหมด", href: `${base}/combined-payment?tab=all`, countKey: "COMBINED_PAYMENT:all" },
+            { label: "ไฟล์รายการโอน", href: `${base}/payment-files` }, // ACC T6.10 ▸ รูปแบบที่ร้านตั้งเอง · ไม่ส่งไปธนาคาร ◂
           ],
         }),
         { // WO 1.9: เอกสารประจำ (§0.3 ข้อ 7) — หน้าเดียวกับฝั่งรายรับ
@@ -414,6 +420,8 @@ export function ACCOUNT_NAV(base: string, vatRegistered: boolean): AccountNavGro
         },
         soon("AI ช่วยบันทึก (ถ่ายบิล)", "spark", "EXPENSE_AI_SCAN"),
       ],
+      // ACC T1.4/T1.5 ▸ หน้าเอกสารใบกำกับภาษีซื้อ (/purchase-tax-invoice/…) — เมนูชี้ไปรายการที่ /asset-buy?docType=… ⇒ breadcrumb เคยตกเป็น "หน้าหลัก" ◂
+      hiddenPages: [page({ label: "ใบกำกับภาษีซื้อ", href: `${base}/purchase-tax-invoice`, status: "ready", icon: "pct", testId: "PURCHASE_TAX_INVOICE_DOC" })],
     },
 
     // 4. ผู้ติดต่อ
@@ -472,6 +480,15 @@ export function ACCOUNT_NAV(base: string, vatRegistered: boolean): AccountNavGro
           testId: "GOODS_ISSUE_RETURN",
           flyout: [{ label: "+ สร้างใบส่งคืนเบิกสินค้า", href: `${base}/goods-issue/return/new` }],
         }),
+        // ACC T6.11 (เลน 2) — ใบรับสินค้า (สร้างจากใบสั่งซื้อที่อนุมัติแล้ว — ไม่มีปุ่มสร้างเปล่า)
+        doc({
+          label: "ใบรับสินค้า",
+          href: `${base}/goods-receipt`,
+          status: "ready",
+          icon: "upload",
+          testId: "GOODS_RECEIPT",
+          flyout: [{ label: "ดูทั้งหมด", href: `${base}/goods-receipt` }, { label: "ใบสั่งซื้อที่รอรับของ", href: `${base}/po?tab=approved` }],
+        }),
         // WO 4.3 §8.4 — ใบปรับต้นทุนสินค้า (CA)
         doc({
           label: "ใบปรับต้นทุนสินค้า",
@@ -518,6 +535,8 @@ export function ACCOUNT_NAV(base: string, vatRegistered: boolean): AccountNavGro
         // WO 5.3: หน้าจริงพร้อมใช้แล้ว (§10.2 · g10)
         page({ label: "กระทบยอดธนาคาร", href: `${base}/finance/reconcile`, status: "ready", icon: "bank", testId: "BANK_RECONCILE" }),
       ],
+      // ACC T6.9 (เลน 2) ▸ ตลาดออนไลน์ (เข้าจากตั้งค่า › การเชื่อมต่อ) ◂
+      hiddenPages: [page({ label: "ขายผ่านตลาดออนไลน์", href: `${base}/finance/marketplace`, status: "ready", icon: "shop", testId: "MARKETPLACE" })],
     },
 
     // 7. บัญชี
@@ -536,13 +555,12 @@ export function ACCOUNT_NAV(base: string, vatRegistered: boolean): AccountNavGro
           testId: "JOURNAL",
           flyout: [
             { label: "+ สร้างสมุดรายวัน", href: `${base}/journal/new` },
-            { label: "ทั้งหมด", href: `${base}/journal?book=ALL` },
-            { label: "ซื้อ", href: `${base}/journal?book=PURCHASES` },
-            { label: "ขาย", href: `${base}/journal?book=SALES` },
-            { label: "จ่าย", href: `${base}/journal?book=PAYMENTS` },
-            { label: "รับ", href: `${base}/journal?book=RECEIPTS` },
-            { label: "ทั่วไป", href: `${base}/journal?book=GENERAL` },
-            { label: "ล่าสุด", href: `${base}/journal?book=recent` },
+            { label: "ทั้งหมด", href: `${base}/journal?tab=ALL` },
+            { label: "ซื้อ", href: `${base}/journal?tab=PURCHASES` },
+            { label: "ขาย", href: `${base}/journal?tab=SALES` },
+            { label: "จ่าย", href: `${base}/journal?tab=PAYMENTS` },
+            { label: "รับ", href: `${base}/journal?tab=RECEIPTS` },
+            { label: "ทั่วไป", href: `${base}/journal?tab=GENERAL` },
           ],
         }),
         page({ label: "บัญชีแยกประเภท", href: `${base}/ledger`, status: "ready", icon: "list", testId: "LEDGER" }),
@@ -551,12 +569,32 @@ export function ACCOUNT_NAV(base: string, vatRegistered: boolean): AccountNavGro
         page({ label: "งบกำไรขาดทุน", href: `${base}/reports/profit-loss`, status: "ready", icon: "chart", testId: "PROFIT_LOSS" }),
         page({ label: "งบกระแสเงินสด", href: `${base}/reports/cash-flow`, status: "ready", icon: "chart", testId: "CASH_FLOW" }),
         { ...page({ label: "ภ.พ.30", href: `${base}/reports/pp30`, status: "ready", icon: "pct", testId: "PP30" }), sep: true },
-        page({ label: "ภ.ง.ด.3/53", href: `${base}/tax`, status: "ready", icon: "pct", testId: "WHT_FILING" }),
+        page({ label: "ภ.ง.ด.", href: `${base}/tax`, status: "ready", icon: "pct", testId: "WHT_FILING" }),
         // WO 6.1: ลำดับ/ป้าย 3 รายการท้ายให้ตรง f8-chart-of-accounts-menu.png (ปิดงวด → ทะเบียนสินทรัพย์ → อายุหนี้)
         { ...page({ label: "ปิดงวดบัญชี", href: `${base}/periods`, status: "ready", icon: "lock", testId: "PERIOD_CLOSE" }), sep: true },
         page({ label: "ทะเบียนสินทรัพย์", href: `${base}/assets`, status: "ready", icon: "asset", testId: "ASSETS" }),
         page({ label: "อายุหนี้ (ลูกหนี้-เจ้าหนี้)", href: `${base}/aging`, status: "ready", icon: "clock", testId: "AGING" }),
         soon("DBD e-Filing", "upload", "DBD_EFILING") // f8-menu เขียน "ยื่นงบ DBD e-Filing" แต่ SPEC §2 (แหล่งจริงที่ qc-acc-v2-nav ตรวจ) เขียน "DBD e-Filing",
+      ],
+      // ACC T1.2/T1.5 ▸ หน้าภาษีใต้ /tax ที่ไม่ใช่ ภ.ง.ด. (เข้าจากหน้ารายงาน/ภ.พ.30) — breadcrumb ต้องไม่ขึ้น "ภ.ง.ด.3/53" ◂
+      hiddenPages: [
+        page({ label: "ภาษีขายที่ค้างพัก", href: `${base}/tax/parked-vat`, status: "ready", icon: "pct", testId: "PARKED_VAT" }),
+        page({ label: "ใบกำกับภาษีซื้อรอรับ", href: `${base}/tax/pending-input-vat`, status: "ready", icon: "pct", testId: "PENDING_INPUT_VAT" }),
+        // ACC T5.8–T5.11 ▸ หน้ารายงานใหม่ (เข้าจากดัชนีรายงาน) — breadcrumb ขึ้นชื่อหน้า ไม่ใช่ "หน้าหลัก" ◂
+        page({ label: "งบแสดงการเปลี่ยนแปลงส่วนของเจ้าของ", href: `${base}/reports/equity`, status: "ready", icon: "report", testId: "EQUITY_STATEMENT" }),
+        page({ label: "รายงานสินค้าและวัตถุดิบ", href: `${base}/reports/goods`, status: "ready", icon: "report", testId: "GOODS_REPORT" }),
+        page({ label: "รายได้รับล่วงหน้าทยอยรับรู้", href: `${base}/reports/deferrals`, status: "ready", icon: "report", testId: "DEFERRALS" }),
+        page({ label: "สาขาและรายงานภาษีแยกสาขา", href: `${base}/reports/branch-tax`, status: "ready", icon: "pct", testId: "BRANCH_TAX" }),
+        // ACC T5 (เลน 2) ▸ หน้าใหม่เข้าจากหน้ารายงาน/อายุหนี้ (breadcrumb) — ไม่เพิ่มเมนูหลัก ◂
+        page({ label: "ปฏิทินภาษีของร้าน", href: `${base}/tax/calendar`, status: "ready", icon: "clock", testId: "TAX_CALENDAR" }),
+        page({ label: "รายงานเงินสดรับ-จ่าย", href: `${base}/reports/cash-book`, status: "ready", icon: "report", testId: "CASH_BOOK" }),
+        page({ label: "รายจ่ายที่อาจต้องบวกกลับทางภาษี", href: `${base}/reports/tax-add-back`, status: "ready", icon: "report", testId: "TAX_ADD_BACK" }),
+        page({ label: "หนี้สูญและค่าเผื่อหนี้สงสัยจะสูญ", href: `${base}/aging/bad-debt`, status: "ready", icon: "clock", testId: "BAD_DEBT" }),
+        // ACC T6.4 (เลน 2) ▸ พื้นที่นักบัญชี (เข้าจากหน้าปิดเดือน) ◂
+        page({ label: "พื้นที่นักบัญชี", href: `${base}/accountant`, status: "ready", icon: "users", testId: "ACCOUNTANT" }),
+        // ACC T6 Job 0 ข้อ 4 (เลน 2) ▸ breadcrumb ของรายงานใหม่ T6.5/T6.7 ◂
+        page({ label: "รายงานสกุลเงินต่างประเทศ", href: `${base}/reports/fx`, status: "ready", icon: "report", testId: "FX_REPORT" }),
+        page({ label: "กำไรขาดทุนแยกโครงการ/ศูนย์ต้นทุน", href: `${base}/reports/dimensions`, status: "ready", icon: "report", testId: "DIM_REPORT" }),
       ],
     },
 
@@ -592,6 +630,12 @@ export function ACCOUNT_NAV(base: string, vatRegistered: boolean): AccountNavGro
         // 🔴 10.1: หน้า /account/help มีมาตั้งแต่ WO 9.4 แต่วันนี้เข้าได้แค่ทาง ⌘K (สร้างด่วน) กับเช็กลิสต์หน้าหลัก
         // (ซึ่งซ่อนไปเมื่อทำครบ) — เพิ่มทางเข้าถาวรในเมนู "ตั้งค่า" ให้หาเจอได้เสมอ
         page({ label: "วิธีใช้งาน / คู่มือ", href: `${base}/help`, status: "ready", icon: "help", testId: "SETTINGS_HELP" }),
+      ],
+      // ACC T6.8 (เลน 2) ▸ ภาพรวมการเชื่อม (เข้าจากตั้งค่า › การเชื่อมต่อ) ◂
+      hiddenPages: [
+        page({ label: "ภาพรวมการเชื่อมระบบ", href: `${base}/settings/connections/overview`, status: "ready", icon: "link", testId: "INTEGRATIONS" }),
+        // ACC T6 Job 0 ข้อ 4 (เลน 2) ▸ breadcrumb ของหน้าตั้งค่าใหม่ (เดิมขึ้น "ข้อมูลกิจการ") ◂
+        page({ label: "สกุลเงิน แม่แบบ อนุมัติ", href: `${base}/settings/advanced`, status: "ready", icon: "doc", testId: "SETTINGS_ADVANCED" }),
       ],
     },
   ];
@@ -647,7 +691,7 @@ export function findActiveNav(
   };
   let best: { group: AccountNavGroup; item: AccountNavItem; len: number; own: boolean } | null = null;
   for (const g of groups) {
-    for (const it of g.items) {
+    for (const it of [...g.items, ...(g.hiddenPages ?? [])]) {
       if (it.status !== "ready") continue;
       const p = stripQueryHash(it.href);
       if (!p || p === base) continue;

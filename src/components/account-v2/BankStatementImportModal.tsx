@@ -1,15 +1,16 @@
 "use client";
+import { FileInputTh } from "./FileInputTh";
 
 // BankStatementImportModal — "นำเข้ารายการเดินบัญชี (CSV)" (WO 5.3 · §10.2 · g10 ปุ่มหัวขวา)
 // ขั้นตอนเดียวกับตัวนำเข้า CSV ของ WO 1.8: เลือกรูปแบบธนาคาร → เลือกไฟล์ → ตรวจสอบ (20 แถวแรก + error ต่อแถว) → นำเข้า
-import { useRef, useState, useTransition } from "react";
+import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Modal } from "./Modal";
 import { FormField } from "@/components/ui/FormField";
 import { formatBaht } from "@/lib/ui/money";
-import { BANK_SOURCES, BANK_SOURCE_LABEL, type BankSource } from "@/lib/modules/account/bank-statement-csv";
+import { BANK_PRESET_INFO, BANK_SOURCES, BANK_SOURCE_LABEL, MAPPING_FIELDS, MAPPING_FIELD_LABEL, type BankSource, type ColumnMapping } from "@/lib/modules/account/bank-statement-csv";
 import type { ImportPreview } from "@/lib/modules/account/reconcile";
-import { previewStatementAction, importStatementAction } from "@/app/app/sys/[id]/account/finance/reconcile/actions";
+import { previewStatementAction, importStatementAction, saveMappingAction } from "@/app/app/sys/[id]/account/finance/reconcile/actions";
 
 export function BankStatementImportModal({
   systemId,
@@ -27,7 +28,6 @@ export function BankStatementImportModal({
   onClose: () => void;
 }) {
   const router = useRouter();
-  const fileRef = useRef<HTMLInputElement>(null);
   const [source, setSource] = useState<BankSource>("KBANK");
   const [fileName, setFileName] = useState("");
   const [text, setText] = useState("");
@@ -35,6 +35,10 @@ export function BankStatementImportModal({
   const [err, setErr] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
   const [pending, start] = useTransition();
+  // ACC T6.3 (เลน 2) ▸ กำหนดคอลัมน์เอง (บันทึกต่อช่องทาง) — ใช้กับ "รูปแบบทั่วไป" ◂
+  const [useMapping, setUseMapping] = useState(false);
+  const [mapOpen, setMapOpen] = useState(false);
+  const [mapping, setMapping] = useState<ColumnMapping>({ date: "" });
 
   const onPick = async (f: File | null) => {
     setPreview(null);
@@ -56,7 +60,7 @@ export function BankStatementImportModal({
       return;
     }
     start(async () => {
-      const res = await previewStatementAction(systemId, { financeId, periodKey, source, fileName, text });
+      const res = await previewStatementAction(systemId, { financeId, periodKey, source, fileName, text, useMapping: source === "GENERIC" && useMapping });
       if (!res.ok) {
         setErr(res.reason);
         setPreview(null);
@@ -69,7 +73,7 @@ export function BankStatementImportModal({
 
   const doImport = () => {
     start(async () => {
-      const res = await importStatementAction(systemId, { financeId, periodKey, source, fileName, text });
+      const res = await importStatementAction(systemId, { financeId, periodKey, source, fileName, text, useMapping: source === "GENERIC" && useMapping });
       if (!res.ok) {
         setErr(res.reason);
         return;
@@ -131,19 +135,14 @@ export function BankStatementImportModal({
               {BANK_SOURCES.map((s) => (
                 <option key={s} value={s}>
                   {BANK_SOURCE_LABEL[s]}
+                  {BANK_PRESET_INFO[s].verified ? "" : " — ยังไม่ได้เทียบกับไฟล์จริง"}
                 </option>
               ))}
             </select>
           </FormField>
           <FormField label="ไฟล์ CSV ที่ดาวน์โหลดจากธนาคาร">
-            <input
-              ref={fileRef}
-              type="file"
-              accept=".csv,.txt,text/csv"
-              className="input"
-              onChange={(e) => void onPick(e.target.files?.[0] ?? null)}
-              data-testid="reconcile-import-file"
-            />
+            {/* H-16: ปุ่มเลือกไฟล์ภาษาไทย (เดิม "Choose File") */}
+            <FileInputTh accept=".csv,.txt,text/csv" label="เลือกไฟล์ CSV" onChange={(e) => void onPick(e.target.files?.[0] ?? null)} testId="reconcile-import-file" />
           </FormField>
         </div>
 
@@ -151,6 +150,53 @@ export function BankStatementImportModal({
           รองรับวันที่แบบ พ.ศ. (01/09/2569) และ ค.ศ. · ยอดในวงเล็บ (250.00) = เงินออก · ไฟล์ต้องเป็น UTF-8
           (ถ้าเปิดใน Excel แล้วภาษาไทยเพี้ยน ให้ Save As → CSV UTF-8 ก่อน)
         </p>
+
+        {source === "GENERIC" && (
+          <div className="flex flex-col gap-2 rounded-lg border p-3 text-sm" style={{ borderColor: "var(--color-line)" }} data-testid="reconcile-import-mapper">
+            <label className="flex items-center gap-2">
+              <input type="checkbox" checked={useMapping} onChange={(e) => { setUseMapping(e.target.checked); setPreview(null); }} data-testid="reconcile-import-use-mapping" />
+              ใช้การจับคอลัมน์ที่บันทึกไว้ของช่องทางนี้
+            </label>
+            {preview && preview.headers.length > 0 && (
+              <button type="button" className="btn btn-ghost self-start text-xs" onClick={() => setMapOpen((v) => !v)} data-testid="reconcile-import-map-toggle">
+                {mapOpen ? "ซ่อนการจับคอลัมน์" : "กำหนดคอลัมน์เอง…"}
+              </button>
+            )}
+            {mapOpen && preview && (
+              <div className="grid gap-2 sm:grid-cols-3">
+                {MAPPING_FIELDS.map((k) => (
+                  <label key={k} className="flex flex-col gap-1 text-xs">
+                    {MAPPING_FIELD_LABEL[k]}
+                    <select className="input" value={mapping[k] ?? ""} onChange={(e) => setMapping({ ...mapping, [k]: e.target.value })} data-testid={`reconcile-map-${k}`}>
+                      <option value="">— ไม่ใช้ —</option>
+                      {preview.headers.map((h) => (
+                        <option key={h} value={h}>{h}</option>
+                      ))}
+                    </select>
+                  </label>
+                ))}
+                <button
+                  type="button"
+                  className="btn btn-primary self-end text-xs"
+                  disabled={pending}
+                  onClick={() =>
+                    start(async () => {
+                      const r = await saveMappingAction(systemId, financeId, mapping);
+                      if (!r.ok) { setErr(r.reason); return; }
+                      setUseMapping(true);
+                      setMapOpen(false);
+                      const res = await previewStatementAction(systemId, { financeId, periodKey, source, fileName, text, useMapping: true });
+                      if (res.ok) { setErr(null); setPreview(res.preview); } else setErr(res.reason);
+                    })
+                  }
+                  data-testid="reconcile-map-save"
+                >
+                  บันทึกและตรวจใหม่
+                </button>
+              </div>
+            )}
+          </div>
+        )}
 
         {err && (
           <p className="text-sm text-[color:var(--color-danger)]" data-testid="reconcile-import-error">

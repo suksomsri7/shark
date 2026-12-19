@@ -56,7 +56,17 @@ export type PermissionsPanelProps = {
   nav: React.ReactNode;
   mobileNav: React.ReactNode;
   showMobileNavOnly: boolean;
+  /** ACC T7c ▸ หัวข้อ "วงเงินของเลขา" (?s=assistant) — หน้าเซิร์ฟเวอร์สร้างการ์ดมาให้ ◂ */
+  assistantCard?: React.ReactNode;
+  /**
+   * audit 1214 A2 (ข้อ 4) ▸ ผู้ดูมีสิทธิ์ "ให้/แก้/ถอนสิทธิ์ของคนอื่น" (settings.staff.write) — false = ปุ่มแก้ทั้งหมดปิด + คำอธิบาย
+   *   (การบันทึกจริงถูกปฏิเสธที่ด่าน staff/service อยู่แล้ว — ตรงนี้คือผิวหน้าให้ตรงกัน) · ไม่ส่ง = แก้ได้ (ทางเดิม)
+   */
+  canEditStaff?: boolean;
 };
+
+/** audit 1214 A2 (ข้อ 4) — คำอธิบายเมื่อแก้สิทธิ์ไม่ได้ */
+const NO_STAFF_WRITE_TH = "คุณดูการตั้งค่าสิทธิ์ได้อย่างเดียว — การแก้สิทธิ์ผู้ใช้ บทบาท และเพดานอนุมัติ ต้องมีสิทธิ์ “ให้/แก้/ถอนสิทธิ์การเข้าใช้งานของคนอื่น” ของร้าน ให้เจ้าของร้านหรือผู้จัดการเปิดให้ หรือเป็นผู้แก้แทน";
 
 const helpCls = "text-xs text-[color:var(--color-muted)]";
 
@@ -73,7 +83,7 @@ export function PermissionsPanel(p: PermissionsPanelProps) {
   useSetBreadcrumbTail(p.subLabel);
   const isMatrix = p.sub === "matrix";
   const activeRole = p.roles.find((r) => r.key === p.activeRoleKey) ?? p.roles.find((r) => !r.system) ?? p.roles[0];
-  const readOnly = !!activeRole?.system;
+  const readOnly = !!activeRole?.system || p.canEditStaff === false;
   return (
     <div className="flex flex-col gap-4">
       {/* เฟรม g13: หัวเรื่อง "ตั้งค่า" + ปุ่ม [ยกเลิก][✓ บันทึก] อยู่ระดับหน้า (เหนือทั้งเมนูซ้ายและการ์ด) */}
@@ -110,7 +120,12 @@ export function PermissionsPanel(p: PermissionsPanelProps) {
           >
             ← หัวข้อตั้งค่า
           </Link>
-          {isMatrix ? <MatrixCard {...p} /> : <UsersCard {...p} />}
+          {p.canEditStaff === false && p.sub !== "assistant" && (
+            <p className="mb-3 rounded-lg border px-3 py-2 text-sm text-[color:var(--color-ink-soft)]" style={{ borderColor: "var(--color-line)" }} data-testid="permissions-no-staff-write">
+              {NO_STAFF_WRITE_TH}
+            </p>
+          )}
+          {p.sub === "assistant" && p.assistantCard ? p.assistantCard : isMatrix ? <MatrixCard {...p} /> : <UsersCard {...p} />}
         </div>
       </div>
     </div>
@@ -144,10 +159,12 @@ function UsersCard(p: PermissionsPanelProps) {
           <h2 className="text-sm font-medium">ผู้ใช้งาน</h2>
           <p className={`mt-1 ${helpCls}`}>คนที่เข้าถึงระบบบัญชีของร้านนี้ได้ — เจ้าของและผู้จัดการมีสิทธิ์ทุกอย่างเสมอ</p>
         </div>
-        <Link href={p.staffHref} className="btn btn-ghost btn-sm shrink-0 inline-flex items-center gap-1.5">
-          <AccountIcon name="plus" className="h-4 w-4" />
-          เชิญผู้ใช้
-        </Link>
+        {p.canEditStaff !== false && (
+          <Link href={p.staffHref} className="btn btn-ghost btn-sm shrink-0 inline-flex items-center gap-1.5">
+            <AccountIcon name="plus" className="h-4 w-4" />
+            เชิญผู้ใช้
+          </Link>
+        )}
       </div>
 
       {msg && (
@@ -187,6 +204,7 @@ function UsersCard(p: PermissionsPanelProps) {
                 </td>
                 <td className="py-2.5">
                   <RowMenu
+                    canEdit={p.canEditStaff !== false}
                     user={u}
                     roles={custom}
                     onEditRole={() => setRoleFor(u)}
@@ -225,7 +243,7 @@ function UsersCard(p: PermissionsPanelProps) {
             <div className={helpCls}>{u.email}</div>
             <div className="mt-1">{u.summary}</div>
             <div className={`mt-1 ${helpCls}`}>เพดานอนุมัติ {u.capText}</div>
-            {u.editable && (
+            {u.editable && p.canEditStaff !== false && (
               <div className="mt-2 flex gap-2">
                 <button type="button" className="btn btn-ghost btn-sm" onClick={() => setRoleFor(u)}>
                   แก้สิทธิ์
@@ -322,6 +340,7 @@ function UsersCard(p: PermissionsPanelProps) {
 }
 
 function RowMenu({
+  canEdit = true,
   user,
   roles,
   onEditRole,
@@ -329,6 +348,7 @@ function RowMenu({
   onRevoke,
   matrixHref,
 }: {
+  canEdit?: boolean;
   user: UserRow;
   roles: AccountRole[];
   onEditRole: () => void;
@@ -338,6 +358,7 @@ function RowMenu({
 }) {
   if (!user.editable)
     return <span className={helpCls}>แก้ที่หน้าผู้ใช้งานของร้าน</span>;
+  if (!canEdit) return <span className={helpCls} title={NO_STAFF_WRITE_TH}>ดูอย่างเดียว</span>;
   return (
     <RowActions
       testId={`user-menu-${user.membershipId}`}
@@ -378,14 +399,12 @@ function MatrixCard(p: PermissionsPanelProps) {
     () => p.roles.find((r) => r.key === p.activeRoleKey) ?? p.roles.find((r) => !r.system) ?? p.roles[0],
     [p.roles, p.activeRoleKey],
   );
-  const readOnly = !!active?.system;
+  const readOnly = !!active?.system || p.canEditStaff === false;
   const [cells, setCells] = useState<MatrixCells>(active?.cells ?? {});
   const [capBaht, setCapBaht] = useState(capInputValue(active?.capSatang ?? null));
 
-  const viewOnOf = (g: MatrixGroupKey): boolean => {
-    if (g === "revenue" || g === "expense") return cells.revenue?.view === true || cells.expense?.view === true;
-    return cells[g]?.view === true;
-  };
+  // audit 1214 รอบ 2 (A): แถวรายรับ/รายจ่ายมี "ดู" ของตัวเอง (เดิมผูกกัน) — กติกาเดียวกับ resolveCells ฝั่ง server
+  const viewOnOf = (g: MatrixGroupKey): boolean => cells[g]?.view === true;
 
   const toggle = (g: MatrixGroupKey, c: MatrixColKey) => {
     if (readOnly) return;
@@ -397,14 +416,6 @@ function MatrixCard(p: PermissionsPanelProps) {
       const next: MatrixCells = { ...prev, [g]: row };
       // ปิด "ดู" = ปิดทั้งแถว (กติกาเดียวกับ resolveCells ฝั่ง server)
       if (c === "view" && on) next[g] = {};
-      if (c === "view" && on && (g === "revenue" || g === "expense")) {
-        next.revenue = {};
-        next.expense = {};
-      }
-      if (c === "view" && !on && (g === "revenue" || g === "expense")) {
-        next.revenue = { ...(next.revenue ?? {}), view: true };
-        next.expense = { ...(next.expense ?? {}), view: true };
-      }
       return next;
     });
   };
@@ -455,6 +466,8 @@ function MatrixCard(p: PermissionsPanelProps) {
           <button
             type="button"
             onClick={() => setAdding(true)}
+            disabled={p.canEditStaff === false}
+            title={p.canEditStaff === false ? NO_STAFF_WRITE_TH : undefined}
             data-testid="role-add"
             className="btn btn-sm border border-dashed text-[color:var(--color-ink-soft)]"
           >
@@ -538,7 +551,7 @@ function MatrixCard(p: PermissionsPanelProps) {
                         );
                       return (
                         <td key={c.key} className="px-2 py-3 text-center">
-                          <label className="inline-flex" title={def.sharedWith ? `ใช้สิทธิ์ชุดเดียวกับ ${def.sharedWith}` : undefined}>
+                          <label className="inline-flex" title={def.sharedWith ? `ใช้สิทธิ์ชุดเดียวกับ ${def.sharedWith}` : def.hint}>
                             <span className="sr-only">{`${g.label} ${c.label}`}</span>
                             <input
                               type="checkbox"
@@ -582,6 +595,12 @@ function MatrixCard(p: PermissionsPanelProps) {
             </tbody>
           </table>
         </div>
+
+        {/* audit 1214 A2 ▸ คำอธิบายช่องที่ชื่อคอลัมน์ไม่พอบอก (ข้อ 1 ผู้ติดต่อ/สินค้า · ข้อ 2 รายการเงินเดือนในสมุด) ◂ */}
+        <ul className={`flex list-disc flex-col gap-1 pl-5 ${helpCls}`} data-testid="matrix-notes">
+          <li>ผู้ติดต่อ / สินค้า · &ldquo;ดู&rdquo; = ดูรายชื่อ รายละเอียด และเลือกในฟอร์มเอกสารได้อย่างเดียว · &ldquo;สร้าง/แก้ไข&rdquo; = เพิ่ม แก้ ปิดใช้งาน กลุ่ม ยอดยกมา · ผู้ติดต่อ &ldquo;อนุมัติ&rdquo; = รวมผู้ติดต่อซ้ำ</li>
+          <li>บัญชี · &ldquo;ดู&rdquo; ไม่รวมรายละเอียดเงินเดือนรายคน — รายการเงินเดือนจากระบบ HR ในสมุดรายวัน แยกประเภท และไฟล์ส่งออก แสดงเป็นบรรทัดรวมต่อรายการ ถ้าผู้ใช้ไม่มีสิทธิ์ดูเงินเดือนในระบบ HR (ยอดรวมในงบไม่เปลี่ยน)</li>
+        </ul>
 
         <div className="flex justify-end gap-2">
           <Link href={`${p.base}/settings/permissions?s=matrix&r=${active?.key ?? ""}`} className="btn btn-ghost btn-sm">

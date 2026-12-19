@@ -1,24 +1,23 @@
 import { prisma } from "@/lib/core/db";
 import { safeReason } from "./errors";
-import type { AccountChequeDirection, AccountChequeStatus, Prisma } from "@prisma/client";
+import { accountNow } from "./clock";
+import type { AccountChequeDirection, AccountChequeStatus, AccountDocType, Prisma } from "@prisma/client";
 // posting engine (owner = GL-Core) — subagent แค่ import + เรียกตามลายเซ็น
 import { ensureAccounting, postChequeEntry, resolveMapping } from "./gl";
 import { emitChequeChanged } from "./events";
-import { emitOutboxMany } from "@/lib/core/outbox";
 // CRM C5.4-C ▸ (round 6 · F4) ด่านหนี้เดียวกับ recordPayment: ล็อกแถวเอกสาร · หนี้จริงหักใบลดหนี้ทั้งครอบครัว · สถานะจาก receivableStatusOf ◂
 import {
   AUTO_TI_CN_CHEQUE_MSG,
   CHEQUE_UNWIND_REASON,
   assertDepositNotAppliedInTx,
   assertNoLiveCnOnAutoTaxInvoicesInTx,
-  liveCreditTotalInTx,
   lockDocumentRow,
   lockGroupHeadsOfDocsInTx,
-  receivableStatusOf,
   syncGroupHeadsOfDocsInTx,
   unwindPaymentInTx,
   getSettings,
   recordPaymentInTx,
+  afterRevenuePaymentInTx,
   type PaymentChequeGl,
   type RecordPaymentInput,
   attachDraftReceiptPaymentsInTx,
@@ -59,6 +58,15 @@ export const CHEQUE_STATUS_LABEL: Record<AccountChequeStatus, string> = {
   ISSUED: "จ่ายแล้ว",
   VOIDED: "ยกเลิก",
 };
+
+/**
+ * audit 1214 H-14 — ป้ายสถานะตามทิศของเช็ค: CLEARED ของเช็คจ่าย = ผู้รับขึ้นเงินแล้ว (ตัดบัญชี) ไม่ใช่ "เรียกเก็บได้"
+ * (CHEQUE_STATUS_LABEL ใช้เมื่อไม่รู้ทิศ เช่น แท็บรวม · REST statusLabel)
+ */
+export function chequeStatusLabelFor(status: AccountChequeStatus, direction: AccountChequeDirection): string {
+  if (direction === "OUT" && status === "CLEARED") return "ตัดบัญชีแล้ว";
+  return CHEQUE_STATUS_LABEL[status];
+}
 
 export function chequeStatusTone(s: AccountChequeStatus): "muted" | "strong" | "danger" {
   if (s === "CLEARED") return "strong";
@@ -295,7 +303,7 @@ export async function chequeSummaryV2(
     select: { amount: true, chequeDate: true },
   });
   const pendingSatang = rows.reduce((s, r) => s + r.amount, 0);
-  const horizon = new Date(Date.now() + 8 * 24 * 3600 * 1000); // 7 วันข้างหน้า + วันนี้ (รวมที่เลยกำหนดแล้ว)
+  const horizon = new Date(accountNow().getTime() + 8 * 24 * 3600 * 1000); // 7 วันข้างหน้า + วันนี้ (รวมที่เลยกำหนดแล้ว)
   const dueSoonCount = rows.filter((r) => r.chequeDate < horizon).length;
   return { pendingSatang, dueSoonCount };
 }
@@ -309,6 +317,8 @@ async function bankLedgerId(ctx: Ctx, financeAccountId: string | null, db: Tx): 
       select: { ledgerAccountId: true },
     });
     if (fa?.ledgerAccountId) return fa.ledgerAccountId;
+    // audit 1214 B2 (R2 ต่ำ) ▸ ระบุบัญชีเงินมาแต่ไม่ใช่ของสมุดนี้ (หรือไม่มีบัญชีแยกประเภท) = ปฏิเสธ — เดิมตกไปบัญชีธนาคารค่าเริ่มเงียบ ๆ (เงินลงผิดบัญชี) ◂
+    throw new Error("บัญชีเงินของเช็คไม่ใช่ของสมุดบัญชีนี้ — เลือกบัญชีธนาคารของสมุดนี้");
   }
   return resolveMapping(ctx, "BANK", undefined, db);
 }
@@ -336,6 +346,32 @@ export type CreateChequeInput = {
  * CRM C5.4-C ▸ (round 10 · มติ B — R9-5) ด่านของร่างเช็คที่ไม่ต้องอ่านฐานข้อมูล (ตัดช่องว่างแล้วต้องไม่ว่าง · ยอด > 0)
  *   recordGroupPayment / ฟอร์มรับ-จ่ายชำระ ตรวจด้วยตัวนี้ **ก่อนเขียนอะไร** ◂
  */
+/**
+ * audit 1214 H-14 — เอกสารที่ผูกกับเช็คใหม่ได้ (ฟอร์มเพิ่มเช็ค): ทิศตรงกับที่ createChequeInTx ตรวจ
+ * (เช็ครับ = เอกสารขาย direction OUT · เช็คจ่าย = เอกสารซื้อ direction IN) และยังรับ/จ่ายชำระได้
+ */
+export function chequeLinkableDocs(
+  tenantId: string,
+  systemId: string,
+  direction: AccountChequeDirection,
+  /** รวม m2 — ชนิดเอกสารที่ผู้ดูอ่านได้ (`viewableDocTypesFor(auth)`) · null = ทุกชนิด · [] = ไม่มีให้เลือก */
+  docTypes: readonly AccountDocType[] | null = null,
+) {
+  return prisma.accountDocument.findMany({
+    where: {
+      tenantId,
+      systemId,
+      direction: direction === "IN" ? "OUT" : "IN",
+      status: { in: ["AWAITING_PAYMENT", "PARTIAL"] },
+      // audit 1214 S3-H1 ▸ หัวกลุ่มรับ/จ่ายผ่านปุ่มของกลุ่มเท่านั้น ◂
+      docType: docTypes ? { in: docTypes.filter((t) => t !== "BILLING_NOTE" && t !== "COMBINED_PAYMENT") } : { notIn: ["BILLING_NOTE", "COMBINED_PAYMENT"] },
+    },
+    select: { id: true, docNo: true, grandTotal: true, paidTotal: true, contact: { select: { name: true } } },
+    orderBy: { issueDate: "desc" },
+    take: 200,
+  });
+}
+
 export function chequeDraftProblem(input: { chequeNo?: string | null; bankName?: string | null; amount?: number }): string | null {
   if (!String(input.chequeNo ?? "").trim()) return "กรุณากรอกเลขที่เช็ค";
   if (!String(input.bankName ?? "").trim()) return "กรุณากรอกชื่อธนาคาร";
@@ -346,6 +382,28 @@ export function chequeDraftProblem(input: { chequeNo?: string | null; bankName?:
 export async function createCheque(input: CreateChequeInput): Promise<{ ok: true; id: string } | { ok: false; reason: string }> {
   const bad = chequeDraftProblem(input);
   if (bad) return { ok: false, reason: bad };
+  // audit 1214 S3-H2 ▸ เช็คที่ผูกเอกสาร (ยังไม่มีงวด) = การรับ/จ่ายชำระด้วยเช็ค ⇒ ทางชำระปกติ (recordPaymentInTx / recordVendorPaymentInTx)
+  //   ในธุรกรรมเดียวกับการขึ้นทะเบียนเช็ค — มัดจำรับได้ 2110 + ใบกำกับมัดจำ · บริการ VAT เมื่อรับเงินได้ใบกำกับ + ปล่อย VAT พัก · หัวกลุ่มถูกปฏิเสธ (S3-H1)
+  //   เดิมตั้งสถานะเอง + ลงแค่ Dr เช็คระหว่างทาง/Cr ลูกหนี้ (ข้ามทั้งหมดข้างต้น) ◂
+  if (input.documentId && !input.paymentId) {
+    const d = await prisma.accountDocument.findFirst({ where: { id: input.documentId, tenantId: input.tenantId, systemId: input.systemId }, select: { direction: true } });
+    if (!d) return { ok: false, reason: "ไม่พบเอกสารที่อ้างอิง" };
+    // IN cheque = รับเงิน = เอกสารขาย (direction OUT) · OUT cheque = จ่าย = เอกสารซื้อ (IN)
+    if (d.direction !== (input.direction === "IN" ? "OUT" : "IN")) return { ok: false, reason: "ทิศทางเช็คไม่ตรงกับเอกสาร" };
+    const amount = Math.round(input.amount);
+    const r = await recordPaymentWithChequeInOneTx(
+      input.tenantId,
+      input.systemId,
+      input.documentId,
+      input.direction === "IN" ? "revenue" : "expense",
+      // เช็ค: เงินยังไม่เข้าบัญชีจริง → ไม่ผูกบัญชีเงินที่งวด (GL พักที่เช็คระหว่างทาง/เช็คจ่ายรอเรียกเก็บ — เหมือนฟอร์มรับ/จ่ายชำระ)
+      { paidAt: input.chequeDate, channel: "CHEQUE", financeAccountId: null, amount, whtAmountSatang: 0, note: input.note?.trim() || null },
+      { chequeNo: input.chequeNo, bankName: input.bankName, bankBranch: input.bankBranch ?? null, chequeDate: input.chequeDate, amount, financeAccountId: input.financeAccountId ?? null, note: input.note ?? null },
+    );
+    if (!r.ok) return r;
+    const pay = await prisma.accountDocumentPayment.findFirst({ where: { id: r.paymentId, tenantId: input.tenantId, systemId: input.systemId }, select: { chequeId: true } });
+    return pay?.chequeId ? { ok: true, id: pay.chequeId } : { ok: false, reason: "บันทึกเช็คไม่สำเร็จ" };
+  }
   try {
     const id = await prisma.$transaction((tx) => createChequeInTx(tx, input));
     return { ok: true, id };
@@ -365,7 +423,7 @@ export async function recordPaymentWithChequeInOneTx(
   documentId: string,
   side: "revenue" | "expense",
   payment: RecordPaymentInput & RecordVendorPaymentInput,
-  chq: { chequeNo: string; bankName: string; chequeDate: Date; amount: number; financeAccountId?: string | null; note?: string | null },
+  chq: { chequeNo: string; bankName: string; bankBranch?: string | null; chequeDate: Date; amount: number; financeAccountId?: string | null; note?: string | null },
 ): Promise<{ ok: true; status: string; paymentId: string; whtCertNo?: string } | { ok: false; reason: string }> {
   const bad = chequeDraftProblem(chq);
   if (bad) return { ok: false, reason: bad };
@@ -377,6 +435,8 @@ export async function recordPaymentWithChequeInOneTx(
       const one = side === "expense"
         ? await recordVendorPaymentInTx(tx, tenantId, systemId, documentId, payment)
         : await recordPaymentInTx(tx, tenantId, systemId, documentId, payment, settings!);
+      // ACC T2.8 ▸ ใบเสร็จอัตโนมัติของงวด (ฝั่งรายรับ) — กติกาเดียวกับ recordPayment ◂
+      if (side === "revenue") await afterRevenuePaymentInTx(tx, tenantId, systemId, documentId, one as { paymentId: string; duplicate: boolean }, payment, settings!);
       const linked = one.duplicate
         ? (await tx.accountDocumentPayment.findFirst({ where: { id: one.paymentId, tenantId, systemId }, select: { chequeId: true } }))?.chequeId
         : null;
@@ -387,6 +447,7 @@ export async function recordPaymentWithChequeInOneTx(
           direction: side === "expense" ? "OUT" : "IN",
           chequeNo: chq.chequeNo,
           bankName: chq.bankName,
+          bankBranch: chq.bankBranch ?? null,
           chequeDate: chq.chequeDate,
           amount: chq.amount,
           financeAccountId: chq.financeAccountId ?? null,
@@ -459,30 +520,11 @@ export async function createChequeInTx(tx: Tx, input: CreateChequeInput): Promis
   const ctx = { tenantId: input.tenantId, systemId: input.systemId };
       await ensureAccounting(ctx, tx);
 
-      // R-B: ผูกเอกสาร → ตรวจทิศทาง/สถานะ/ยอดคงเหลือ + สร้าง payment (ตัดหนี้) + อัปสถานะเอกสาร
-      let contactId: string | null = null;
-      let doc: { id: string; contactId: string | null; grandTotal: number; paidTotal: number; docType: string } | null = null;
-      let creditTotal = 0;
-      if (input.documentId && !input.paymentId) {
-        // round 6 · F4: ล็อกแถวเอกสารก่อนอ่านยอด (เช็คพร้อมรับชำระ/ใบลดหนี้ = อ่านยอดเก่า → เก็บเกิน)
-        await lockDocumentRow(tx, ctx.tenantId, ctx.systemId, input.documentId);
-        const d = await tx.accountDocument.findFirst({
-          where: { id: input.documentId, tenantId: ctx.tenantId, systemId: ctx.systemId },
-          select: { id: true, contactId: true, direction: true, status: true, grandTotal: true, paidTotal: true, docType: true },
-        });
-        if (!d) throw new Error("ไม่พบเอกสารที่อ้างอิง");
-        // IN cheque = รับเงิน = เอกสารขาย (direction OUT) · OUT cheque = จ่าย = เอกสารซื้อ (IN)
-        const wantDir = input.direction === "IN" ? "OUT" : "IN";
-        if (d.direction !== wantDir) throw new Error("ทิศทางเช็คไม่ตรงกับเอกสาร");
-        if (!["AWAITING_PAYMENT", "PARTIAL"].includes(d.status))
-          throw new Error("เอกสารนี้รับ/จ่ายชำระไม่ได้ในสถานะปัจจุบัน");
-        // round 6 · F4/F7: หนี้จริงของใบแจ้งหนี้ = grand − paid − ใบลดหนี้ของทั้งครอบครัว (F-05) · เผื่อ 1 สตางค์เฉพาะเมื่อยังมีหนี้ค้าง
-        creditTotal = d.docType === "INVOICE" ? await liveCreditTotalInTx(tx, ctx.systemId, d.id) : 0;
-        const remain = Math.max(0, d.grandTotal - d.paidTotal - creditTotal);
-        if (amount > remain + (remain > 0 ? 1 : 0)) throw new Error("จำนวนเงินเช็คเกินยอดคงเหลือของเอกสาร");
-        contactId = d.contactId;
-        doc = { id: d.id, contactId: d.contactId, grandTotal: d.grandTotal, paidTotal: d.paidTotal, docType: d.docType };
-      }
+      // audit 1214 S3-H2 ▸ ผูกเอกสารโดยไม่มีงวด = ต้องผ่านทางชำระปกติ (createCheque → recordPaymentWithChequeInOneTx) — ตัวนี้แค่ขึ้นทะเบียน/ผูกงวด
+      //   (เดิมตั้งสถานะเอกสาร + ลงลูกหนี้/เจ้าหนี้เอง ⇒ มัดจำ/VAT เมื่อรับเงิน/หัวกลุ่มหลุดทั้งหมด) ◂
+      if (input.documentId && !input.paymentId) throw new Error("เช็คที่ผูกเอกสารต้องบันทึกผ่านการรับ/จ่ายชำระ");
+      // ทะเบียนเปล่า (ไม่ผูกเอกสาร) ไม่มีคู่ค้าในขาบัญชี — เช็คที่ผูกเอกสารจบที่การผูกงวดข้างล่าง (งวดลงบัญชีพร้อมคู่ค้าแล้ว)
+      const contactId: string | null = null;
 
       const cq = await tx.accountCheque.create({
         data: {
@@ -500,46 +542,6 @@ export async function createChequeInTx(tx: Tx, input: CreateChequeInput): Promis
         },
         select: { id: true },
       });
-
-      // ตัดหนี้เอกสาร (sub-ledger ตรง GL) + กันจ่าย/รับซ้ำผ่านหน้าเอกสาร
-      if (doc) {
-        const payRow = await tx.accountDocumentPayment.create({
-          data: {
-            tenantId: ctx.tenantId,
-            systemId: ctx.systemId,
-            documentId: doc.id,
-            paidAt: input.chequeDate,
-            channel: "CHEQUE",
-            financeAccountId: input.financeAccountId || null,
-            amount,
-            whtAmountSatang: 0,
-            chequeId: cq.id,
-          },
-        });
-        const newPaid = doc.paidTotal + amount;
-        const fully = newPaid >= doc.grandTotal;
-        const status = doc.docType === "INVOICE"
-          ? receivableStatusOf(doc.grandTotal, newPaid, creditTotal) // round 6 · F4: ฟังก์ชันสถานะเดียว (ใบลดหนี้ปิดส่วนที่เหลือได้)
-          : fully
-            ? doc.docType === "DEPOSIT_PAYMENT" || doc.docType === "DEPOSIT_RECEIPT"
-              ? "AWAITING_DEDUCT"
-              : "PAID"
-            : "PARTIAL";
-        await tx.accountDocument.update({ where: { id: doc.id }, data: { paidTotal: newPaid, status } });
-        // round 6 · F4: เช็ครับที่ตัดหนี้เอกสารขาย = การรับชำระ ⇒ event เดียวกับ recordPayment (CRM นับเงิน · webhook) และ
-        //   `account.invoice.paid` เมื่อใบแจ้งหนี้ครบ — คีย์เดียวกับ recordPayment ⇒ ครั้งเดียวต่อเอกสารไม่ว่าจากทางไหน
-        if (input.direction === "IN") {
-          const docNo = (await tx.accountDocument.findFirst({ where: { id: doc.id }, select: { docNo: true } }))?.docNo ?? null;
-          await emitOutboxMany(tx, [
-            { tenantId: ctx.tenantId, systemId: ctx.systemId, type: "account.payment.recorded", idempotencyKey: `account.payment.recorded#${payRow.id}`,
-              payload: { documentId: doc.id, paymentId: payRow.id, amountSatang: amount, docType: doc.docType } },
-            ...(status === "PAID" && doc.docType === "INVOICE" && newPaid > 0
-              ? [{ tenantId: ctx.tenantId, systemId: ctx.systemId, type: "account.invoice.paid", idempotencyKey: `account.invoice.paid#${doc.id}`,
-                  payload: { documentId: doc.id, docNo, grandTotalSatang: doc.grandTotal, paidTotalSatang: newPaid, creditNoteSatang: creditTotal } }]
-              : []),
-          ]);
-        }
-      }
 
       // WO 1.4: เช็คของ payment ที่โพสต์แล้ว → ผูกกลับ แล้วจบ (ไม่ตัดหนี้ซ้ำ ไม่โพสต์ซ้ำ)
       if (input.paymentId) {
@@ -721,13 +723,15 @@ async function chequeUnwindLines(
   counterId: string,
   counterNote: string,
   restored: Restored,
+  /** audit 1214 H-14 — เหตุของการกลับรายการเช็ครับ (ใช้ในหมายเหตุบรรทัด) · ค่าเดิม = เช็คเด้ง */
+  inWhy = "เช็คเด้ง",
 ): Promise<JvLine[]> {
   const IN = cq.direction === "IN";
   const raw: JvLine[] = [];
   const dr = (accountId: string, v: number, note?: string, contactId?: string | null) => { if (v) raw.push({ accountId, debit: v, credit: 0, note, contactId }); };
   const cr = (accountId: string, v: number, note?: string, contactId?: string | null) => { if (v) raw.push({ accountId, debit: 0, credit: v, note, contactId }); };
   const ctlKey = IN ? "AR" : "AP";
-  const ctlNote = IN ? "ตั้งลูกหนี้กลับ (เช็คเด้ง)" : "ตั้งเจ้าหนี้กลับ (ยกเลิกเช็ค)";
+  const ctlNote = IN ? `ตั้งลูกหนี้กลับ (${inWhy})` : "ตั้งเจ้าหนี้กลับ (ยกเลิกเช็ค)";
   if (await chequeRegistered(tx, ctx.systemId, cq.id)) {
     const ctl = await resolveMapping(ctx, ctlKey, undefined, tx);
     if (IN) { dr(ctl, cq.amount, ctlNote, restored.contactId); cr(counterId, cq.amount, counterNote); }
@@ -741,8 +745,8 @@ async function chequeUnwindLines(
         const feeId = g.fee > 0 ? await resolveMapping(ctx, "PAYMENT_FEE", undefined, tx) : "";
         if (IN) {
           dr(ctl, g.amount + g.wht, ctlNote, g.contactId);
-          if (g.wht) cr(whtId, g.wht, "กลับภาษีถูกหัก ณ ที่จ่าย (เช็คเด้ง)", g.contactId);
-          if (g.fee) cr(feeId, g.fee, "กลับค่าธรรมเนียม (เช็คเด้ง)");
+          if (g.wht) cr(whtId, g.wht, `กลับภาษีถูกหัก ณ ที่จ่าย (${inWhy})`, g.contactId);
+          if (g.fee) cr(feeId, g.fee, `กลับค่าธรรมเนียม (${inWhy})`);
           cr(counterId, g.amount - g.fee, counterNote);
         } else {
           cr(ctl, g.amount + g.wht, ctlNote, g.contactId);
@@ -751,7 +755,7 @@ async function chequeUnwindLines(
           dr(counterId, g.amount + g.fee, counterNote);
         }
       } else if (g.kind === "DEPOSIT") {
-        if (IN) { dr(g.cashAccountId, g.amount, "คืนขาเงินของใบรับมัดจำ (เช็คเด้ง)"); cr(counterId, g.amount, counterNote); }
+        if (IN) { dr(g.cashAccountId, g.amount, `คืนขาเงินของใบรับมัดจำ (${inWhy})`); cr(counterId, g.amount, counterNote); }
         else { cr(g.cashAccountId, g.amount, "คืนขาเงินของใบจ่ายมัดจำ (ยกเลิกเช็ค)"); dr(counterId, g.amount, counterNote); }
       } else if (g.amount > 0) {
         // round 12 · R11-1/R11-4: งวดที่ไม่เคยลงบัญชี (ร่างใบเสร็จ · ใบมัดจำที่ยังรับไม่ครบ) — ไม่มีขาอื่นให้กลับ แต่ถ้าเช็คเคลียร์แล้ว
@@ -917,7 +921,13 @@ export async function bounceCheque(
   }
 }
 
-/** ยกเลิกเช็คจ่าย (VOIDED) — reverse + ตั้งเจ้าหนี้กลับ (เฉพาะยังไม่เรียกเก็บ) */
+/**
+ * ยกเลิกเช็ค (VOIDED) — reverse + ตั้งเจ้าหนี้/ลูกหนี้กลับ
+ *   เช็คจ่าย: เฉพาะที่ยังไม่ถูกเรียกเก็บ (ISSUED) · กลับ 2300 เช็คจ่ายรอเรียกเก็บ
+ *   audit 1214 H-14 — เช็ครับ: เฉพาะที่ "ยังอยู่ในมือ" (ON_HAND · บันทึกผิด/คืนเช็คให้ลูกค้า) · ผลบัญชีเดียวกับเช็คเด้งก่อนนำฝาก
+ *   (chequeUnwindLines + restoreDocForCheque ตัวเดียวกับ bounceCheque · Cr 1040 เช็ครับรอนำฝาก) ต่างกันแค่สถานะ = ยกเลิก
+ *   นำฝาก/เรียกเก็บแล้ว = ยกเลิกไม่ได้ (ใช้ "เช็คเด้ง" ตามจริง)
+ */
 export async function voidCheque(
   tenantId: string,
   systemId: string,
@@ -929,18 +939,23 @@ export async function voidCheque(
     await prisma.$transaction(async (tx) => {
       const cq = await lockChequeRow(tx, tenantId, systemId, id); // round 7 · N1
       if (!cq) throw new Error("ไม่พบเช็ค");
-      if (cq.direction !== "OUT") throw new Error("ยกเลิกได้เฉพาะเช็คจ่าย");
       const again = alreadyMsg(cq.status, "ยกเลิก", cq.direction);
       if (again) throw new Error(again);
-      if (cq.status !== "ISSUED") throw new Error("ยกเลิกได้เฉพาะเช็คจ่ายที่ยังไม่ถูกเรียกเก็บ");
-      const pay = await resolveMapping(ctx, "CHEQUE_PAYABLE", undefined, tx);
-      // คืนหนี้เอกสารที่ผูก (ถ้ามี) — round 10 · มติ A: ถอยทุกงวดด้วยตัวเดียวกับ voidVendorPayment (50 ทวิ · JV ใบจ่ายมัดจำ · WHT)
+      const IN = cq.direction === "IN";
+      if (IN ? cq.status !== "ON_HAND" : cq.status !== "ISSUED")
+        throw new Error(
+          IN
+            ? "ยกเลิกได้เฉพาะเช็คจ่ายที่ยังไม่ถูกเรียกเก็บ หรือเช็ครับที่ยังอยู่ในมือ — เช็ครับที่นำฝาก/เรียกเก็บแล้วใช้ «เช็คเด้ง»"
+            : "ยกเลิกได้เฉพาะเช็คจ่ายที่ยังไม่ถูกเรียกเก็บ",
+        );
+      const counter = await resolveMapping(ctx, IN ? "CHEQUE_IN_TRANSIT" : "CHEQUE_PAYABLE", undefined, tx);
+      // คืนหนี้เอกสารที่ผูก (ถ้ามี) — round 10 · มติ A: ถอยทุกงวดด้วยตัวเดียวกับ voidPayment/voidVendorPayment (50 ทวิ · JV มัดจำ · WHT)
       const restored = await restoreDocForCheque(tx, tenantId, systemId, id);
-      const lines = await chequeUnwindLines(ctx, tx, cq, pay, "ล้างเช็คจ่ายรอเรียกเก็บ", restored);
+      const lines = await chequeUnwindLines(ctx, tx, cq, counter, IN ? "ล้างเช็ครับรอนำฝาก (ยกเลิกเช็ค)" : "ล้างเช็คจ่ายรอเรียกเก็บ", restored, "ยกเลิกเช็ครับ");
       if (lines.length > 0)
         await postChequeEntry(
           ctx,
-          { chequeId: cq.id, event: "VOID", book: "PAYMENTS", date: new Date(), memo: `ยกเลิกเช็คจ่าย ${cq.chequeNo}${reason ? ` — ${reason}` : ""}`, lines },
+          { chequeId: cq.id, event: "VOID", book: IN ? "RECEIPTS" : "PAYMENTS", date: new Date(), memo: `ยกเลิก${IN ? "เช็ครับ" : "เช็คจ่าย"} ${cq.chequeNo}${reason ? ` — ${reason}` : ""}`, lines },
           tx,
         );
       await casChequeStatus(tx, id, cq.status, { status: "VOIDED", note: reason?.trim() || cq.note });

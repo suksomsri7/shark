@@ -5,7 +5,8 @@ import { cell, columnIndex, type CsvTable, type ImportSummary } from "@/lib/core
 import { emitOutbox } from "@/lib/core/outbox";
 import { formatThaiDate } from "@/lib/ui/date";
 import { isNegative, movingAvgCost, needsReorder } from "./rules";
-import { bridgeInventoryMovement, bridgeItemToAccountProduct, type MovementForGl } from "./account-bridge";
+import { bridgeInventoryMovement, bridgeItemToAccountProduct, inventoryAccountBookOf, type MovementForGl } from "./account-bridge";
+import { logOps } from "@/lib/core/ops";
 // POS P1.1b ▸ G2: คำสั่งเขียน InvItem (ข้อมูล/ราคา/เก็บถาวร/ลิงก์บัญชี) ย้ายไป catalog-legacy — InvItem + แคตตาล็อก POS ในธุรกรรมเดียว ◂
 import * as legacy from "@/lib/modules/pos/catalog-legacy";
 
@@ -540,10 +541,15 @@ export async function unarchiveItem(ctx: Ctx, itemId: string): Promise<{ id: str
 // GL ล้ม = ไม่ล้ม movement (catch) · ทุก entry Dr=Cr ในตัว → งบไม่มีทางเสียสมดุลจากตรงนี้
 async function postMovementGl(ctx: Ctx, mv: MovementForGl): Promise<void> {
   try {
-    const acct = await tenantDb(ctx).appSystem.findFirst({ where: { type: "ACCOUNT" }, select: { id: true } });
-    await bridgeInventoryMovement(acct?.id ?? null, ctx.tenantId, mv);
-  } catch {
+    // audit 1214 R2 กลาง 17 ▸ สมุดตามการเชื่อม INVENTORY (เดิมระบบ ACCOUNT ตัวแรกของร้าน — ร้านหลายสมุดลงผิดเล่ม · ตัดการเชื่อมแล้วยังลง) ◂
+    const book = await inventoryAccountBookOf(ctx.tenantId, ctx.systemId);
+    if (!book.systemId && book.why !== "no-account-system" && book.why !== "link-off")
+      await logOps("WARN", "inventory-gl", "ไม่ได้ลงบัญชีต้นทุนจากคลัง — สมุดบัญชีที่เชื่อมไม่ชัดเจน", { tenantId: ctx.tenantId, detail: `movementId=${mv.id} systemId=${ctx.systemId} why=${book.why}` });
+    await bridgeInventoryMovement(book.systemId, ctx.tenantId, mv);
+  } catch (e) {
     // โพสต์บัญชีไม่สำเร็จ → เก็บ movement ไว้ (ระบบคลังทำงานต่อได้) — ไม่ปล่อย error ทับงานคลัง
+    // audit 1214 กลาง 17 ▸ แต่ไม่เงียบ: บันทึกเหตุการณ์ระบบ (หน้า ops) พร้อม movementId ให้ลงซ้ำได้ (คีย์ InvMovement#id กันซ้ำ) ◂
+    await logOps("ERROR", "inventory-gl", "ลงบัญชีต้นทุนจากคลังไม่สำเร็จ", { tenantId: ctx.tenantId, detail: `movementId=${mv.id} systemId=${ctx.systemId} error=${e instanceof Error ? e.message.slice(0, 200) : "unknown"}` });
   }
 }
 

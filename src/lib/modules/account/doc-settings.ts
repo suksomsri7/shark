@@ -12,6 +12,11 @@
 //   · AccountDocTag  — ทะเบียนแท็ก (ชื่อ/สี/ชนิดที่ใช้ได้) · การผูกกับเอกสารยังเป็น AccountDocument.tags[]
 //   · AccountMapping key `DOC:<docType>` — บัญชีรายวันต่อชนิด (gl.resolveLine อ่านคีย์นี้อยู่แล้ว)
 import { tenantDb } from "@/lib/core/db";
+import { recordLegalAckInTx } from "@/lib/core/legal-ack"; // ACC T2.10 ◂
+import { LegalAckRequiredError, legalWarning, unacknowledged, type LegalAck, type LegalAckRequired } from "@/lib/core/settings/legal/warnings";
+import { legalAckResult } from "./legal-gate";
+import { receiptAutoOffWarning } from "./receipt-duty"; // ACC T2c A6 ◂
+import { freezeUnsnappedDocs, SNAPSHOT_SETTINGS_SELECT, snapshotSettingsFromRow } from "./seller-snapshot"; // ACC T2.9 ◂
 import type { AccountDocType, Prisma } from "@prisma/client";
 import {
   DUE_BASIS_LABEL,
@@ -22,11 +27,12 @@ import {
   fallbackPrefixOf,
   mergeDocSettings,
   parseDocSettings,
+  toSeqReset,
   type DocSettings,
   type DocSettingsPatch,
 } from "./settings-schema";
 export { TAG_COLORS, TAG_COLOR_LABEL, type TagColor } from "./settings-schema";
-import { peekDocNo, resolveSeqConfig, findSeqGaps, setNextNo } from "./doc-numbering";
+import { peekDocNo, resolveSeqConfig, findSeqGaps, setNextNo, seqPatternGap } from "./doc-numbering";
 
 export type SettingsCtx = { tenantId: string; systemId: string };
 
@@ -86,17 +92,27 @@ export async function docNumberingRows(
   ctx: SettingsCtx,
   labelOf: (dt: AccountDocType) => string,
   now: Date,
+  preloaded?: Promise<{ doc: DocSettings; branchCode: string | null }>,
 ): Promise<DocNumberingRow[]> {
   // WO 9.3: เดิมอ่านแถว AccountSettings 2 ครั้ง (getDocSettings 1 + branchCode อีก 1) ทั้งที่เป็นแถวเดียวกัน
   //         ⇒ รวมเป็น findFirst เดียวแล้วแยกใช้ (ผลลัพธ์เท่าเดิมเป๊ะ — parse ชุดเดียวกับ getDocSettings)
-  const row = await dbOf(ctx).accountSettings.findFirst({
-    where: { systemId: ctx.systemId },
-    select: { docConfig: true, defaultDueDays: true, defaultValidDays: true, branchCode: true },
-  });
-  const parsed = parseDocSettings(row?.docConfig ?? null);
-  const settings = row ? applyDueColumns(parsed, row) : parsed;
+  // ACC T2 (งบ query) ▸ หน้าที่อ่าน getSettings อยู่แล้วส่ง { doc, branchCode } มา — ไม่อ่านแถวซ้ำ ◂
+  let settings: DocSettings;
+  let branchRow: { branchCode: string | null } | null;
+  if (preloaded) {
+    const p = await preloaded;
+    settings = p.doc;
+    branchRow = { branchCode: p.branchCode };
+  } else {
+    const row = await dbOf(ctx).accountSettings.findFirst({
+      where: { systemId: ctx.systemId },
+      select: { docConfig: true, defaultDueDays: true, defaultValidDays: true, branchCode: true },
+    });
+    const parsed = parseDocSettings(row?.docConfig ?? null);
+    settings = row ? applyDueColumns(parsed, row) : parsed;
+    branchRow = row;
+  }
   const db = numberingDb(ctx);
-  const branchRow = row;
   const rows: DocNumberingRow[] = [];
   for (const docType of NUMBERED_DOC_TYPES) {
     const cfg = seqOf(settings, docType, branchRow?.branchCode ?? null);
@@ -124,22 +140,40 @@ export async function docNumberingRows(
 
 // ─────────────────── เขียน ───────────────────
 
-export type SaveResult = { ok: true } | { ok: false; reason: string };
+export type SaveResult = { ok: true } | { ok: false; reason: string; legal?: LegalAckRequired };
 
 /**
  * บันทึกตั้งค่าเอกสารทีละบล็อก (หน้าตั้งค่า 1 หน้า = 1 บล็อก)
  * 🔴 ด่านสิทธิ์ (`account.settings.manage`) อยู่ที่ server action ที่เรียกตัวนี้ — ที่นี่ตรวจ "ความถูกต้องของค่า"
  */
-export async function saveDocSettings(ctx: SettingsCtx, patch: DocSettingsPatch): Promise<SaveResult> {
+export async function saveDocSettings(ctx: SettingsCtx, patch: DocSettingsPatch, opts?: { ack?: LegalAck | null }): Promise<SaveResult> {
   const bad = validateDocSettingsPatch(patch);
   if (bad) return { ok: false, reason: bad };
 
   const db = dbOf(ctx);
   const existing = await db.accountSettings.findFirst({
     where: { systemId: ctx.systemId },
-    select: { id: true, docConfig: true },
+    select: { id: true, vatRegistered: true, ...SNAPSHOT_SETTINGS_SELECT },
   });
+  const before = parseDocSettings(existing?.docConfig ?? null);
+  // ACC T2.10 ▸ บังคับพิมพ์ "ออกตามมาตรา 86/4" ทุกใบ = คำเตือน [V] ต้องกดยืนยัน (ไม่บล็อก) · บันทึกผู้ยืนยัน ◂
+  // ACC T2c A6 ▸ ปิดใบเสร็จอัตโนมัติ = คำเตือนเกณฑ์ใบรับ ม.105 [V] ต้องกดยืนยัน (ตัวเลขจากตารางค่ากฎหมาย) ◂
+  const gateWs = [
+    ...(patch.print?.section864 === "ALWAYS" && before.print.section864 !== "ALWAYS" ? [legalWarning("TAX_INVOICE_SECTION_TEXT_FORCED")] : []),
+    ...(patch.receipt && patch.receipt.autoOnPayment === false && before.receipt.autoOnPayment ? [receiptAutoOffWarning(existing?.vatRegistered ?? true)] : []),
+  ];
+  if (gateWs.length > 0) {
+    if (unacknowledged(gateWs, opts?.ack?.codes).length > 0) return legalAckResult(new LegalAckRequiredError(gateWs));
+    await recordLegalAckInTx(db as unknown as Prisma.TransactionClient, { tenantId: ctx.tenantId, ack: opts!.ack!, op: "account.settings.doc", targetType: "AccountSettings", targetId: ctx.systemId, warnings: gateWs });
+  }
   const docConfig = mergeDocSettings(existing?.docConfig ?? null, patch);
+  // T0.3d ▸ ตรวจบนค่าที่รวมแล้ว (patch อาจส่งมาแค่ pattern หรือแค่ reset) — เลขซ้ำ = ความถูกต้องของข้อมูล ปฏิเสธ
+  const mergedSeqs = parseDocSettings(docConfig).sequences as Record<string, { pattern?: string; reset?: unknown }>;
+  for (const dt of Object.keys(patch.sequences ?? {})) {
+    const m = mergedSeqs[dt];
+    const gap = m ? seqPatternGap(m.pattern ?? "", toSeqReset(m.reset)) : null;
+    if (gap) return { ok: false, reason: `รูปแบบเลขที่ของ ${dt}: ${gap}` };
+  }
   // "วันครบกำหนด" 2 ค่าแรกอยู่ในคอลัมน์เดิม (ฟอร์มเอกสารอ่านจากตรงนั้น)
   const dueCols =
     patch.due === undefined
@@ -147,6 +181,8 @@ export async function saveDocSettings(ctx: SettingsCtx, patch: DocSettingsPatch)
       : { defaultValidDays: patch.due.quotationValidDays, defaultDueDays: patch.due.invoiceCreditDays };
 
   if (existing) {
+    // ACC T2.9 ▸ ข้อความท้ายใบ/หมายเหตุของชนิดเอกสารเปลี่ยน ⇒ ตรึงใบที่ออกแล้วแต่ยังไม่ตรึงด้วยค่าเดิมก่อน ◂
+    await freezeUnsnappedDocs(db as unknown as Prisma.TransactionClient, ctx.systemId, snapshotSettingsFromRow(existing));
     await db.accountSettings.update({
       where: { id: existing.id },
       data: { ...dueCols, docConfig: docConfig as Prisma.InputJsonValue },
@@ -210,17 +246,41 @@ export function validateDocSettingsPatch(patch: DocSettingsPatch): string | null
 }
 
 /** คืนตั้งค่าเอกสารทั้งชุดกลับเป็นค่าเริ่มต้น (ปุ่ม "คืนค่าเริ่มต้น" ของ f10) — ไม่แตะเลขรันที่ออกไปแล้ว */
-export async function resetDocSettings(ctx: SettingsCtx): Promise<SaveResult> {
+/** ACCOUNT-FIX B5 — ขอบเขตของปุ่ม "คืนค่าเริ่มต้น" = การ์ดที่กด (เดิมล้างทุกหัวข้อพร้อมกันโดยไม่ถาม) */
+export const DOC_SETTINGS_RESET_SCOPES = ["rules", "notes", "public", "due", "channels", "autotax", "print"] as const;
+export type DocSettingsResetScope = (typeof DOC_SETTINGS_RESET_SCOPES)[number];
+export const DOC_SETTINGS_RESET_LABEL: Record<DocSettingsResetScope, string> = {
+  rules: "กฎอัตโนมัติของเอกสาร",
+  notes: "ข้อความท้ายเอกสารและเงื่อนไขการชำระเงิน (ทุกชนิดเอกสาร)",
+  public: "ลิงก์สาธารณะและลิงก์ขอใบกำกับภาษี",
+  due: "วันครบกำหนด",
+  channels: "ลำดับช่องทางรับชำระบนเอกสาร",
+  autotax: "การออกใบกำกับภาษี ใบเสร็จ เงินมัดจำ และภาษีซื้อ",
+  print: "เทมเพลตพิมพ์",
+};
+
+export function resetPatchFor(scope: DocSettingsResetScope, current: DocSettings): DocSettingsPatch {
   const d = defaultDocSettings();
-  return saveDocSettings(ctx, {
-    due: d.due,
-    channels: d.channels,
-    publicView: d.publicView,
-    autoTaxInvoice: d.autoTaxInvoice,
-    print: d.print,
-    taxRequest: d.taxRequest,
-    rules: d.rules,
-  });
+  switch (scope) {
+    case "rules":
+      return { rules: d.rules };
+    case "notes":
+      return { notes: Object.fromEntries(Object.keys(current.notes).map((k) => [k, { footer: "", terms: "" }])) };
+    case "public":
+      return { publicView: d.publicView, taxRequest: d.taxRequest };
+    case "due":
+      return { due: d.due };
+    case "channels":
+      return { channels: d.channels };
+    case "autotax":
+      return { autoTaxInvoice: d.autoTaxInvoice, receipt: d.receipt, deposit: d.deposit, inputVat: d.inputVat };
+    case "print":
+      return { print: d.print };
+  }
+}
+
+export async function resetDocSettings(ctx: SettingsCtx, scope: DocSettingsResetScope): Promise<SaveResult> {
+  return saveDocSettings(ctx, resetPatchFor(scope, await getDocSettings(ctx)));
 }
 
 /** ตั้ง "เลขถัดไป" ของชนิดหนึ่ง (§9.2) */
@@ -229,7 +289,7 @@ export async function setDocNextNo(
   docType: AccountDocType,
   nextNo: number,
   now: Date,
-): Promise<{ ok: true; nextNo: number } | { ok: false; reason: string }> {
+): Promise<{ ok: true; nextNo: number; skipped?: number } | { ok: false; reason: string }> {
   return setNextNo(numberingDb(ctx), {
     tenantId: ctx.tenantId,
     systemId: ctx.systemId,
@@ -397,9 +457,10 @@ export type DocChannelView = {
  * ช่องทางที่พิมพ์บนเอกสาร = ช่องทางที่ติ๊ก `showOnDocuments` (§10.1) เรียงตามลำดับที่ตั้งไว้ที่นี่
  * ช่องทางที่เพิ่งเพิ่มและยังไม่อยู่ในลำดับ → ต่อท้าย (ไม่หายไปเงียบ ๆ)
  */
-export async function documentPaymentChannels(ctx: SettingsCtx): Promise<DocChannelView[]> {
+export async function documentPaymentChannels(ctx: SettingsCtx, preloaded?: DocSettings | Promise<DocSettings>): Promise<DocChannelView[]> {
+  // ACC T2 (งบ query) ▸ หน้าที่อ่านตั้งค่าเอกสารอยู่แล้ว (getSettings().doc / getDocSettings) ส่งก้อนนั้นเข้ามา — ไม่อ่านแถวเดิมซ้ำ ◂
   const [settings, rows] = await Promise.all([
-    getDocSettings(ctx),
+    preloaded ?? getDocSettings(ctx),
     dbOf(ctx).accountFinance.findMany({
       where: { showOnDocuments: true, archivedAt: null },
       orderBy: { createdAt: "asc" },

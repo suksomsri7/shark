@@ -9,14 +9,15 @@
 // กติกา 3 ข้อ
 //   1. **ครบถ้วน**: ทุกคีย์ใน `PERMISSION_MODULES` โมดูล account ต้องปรากฏใน "เซลล์เจ้าของ" (owns) **เซลล์เดียว**
 //      (ข้อสอบ qc-acc-v2-permissions M1 ตรวจข้อนี้ — เพิ่มคีย์ใหม่แล้วลืมใส่ตาราง = แดงทันที)
-//   2. **เซลล์ยืม (shares)**: ระบบบัญชีของ SHARK ใช้คีย์เอกสารชุดเดียวกันทั้งฝั่งรับและฝั่งจ่าย
-//      (ไม่มี `account.doc.view` แยกขาย/ซื้อ) แต่เฟรม g13 มีทั้งแถว "รายรับ" และ "รายจ่าย"
-//      ⇒ แถวรายจ่ายจึง **ยืม** คีย์ชุดเดียวกับรายรับ (ติ๊กช่องไหนก็มีผลทั้งคู่ · หน้าจอบอกไว้ตรง ๆ)
+//   2. **เซลล์ยืม (shares)**: แถว "รายจ่าย" ยืมคีย์ของรายรับเฉพาะช่องที่ยังใช้คีย์ร่วม (รับ/จ่ายเงิน · ยกเลิก)
+//      audit 1214 รอบ 2 (A): ดู · สร้าง/แก้ไข · อนุมัติ ของรายจ่าย **เป็นเจ้าของคีย์เอง** (`account.expense.*`)
+//      ⇒ ติ๊ก "รายรับ · ดู" ไม่ทำให้เห็นค่าใช้จ่าย/ใบสั่งซื้อ/เจ้าหนี้อีกต่อไป
 //      เซลล์ยืมไม่นับเป็นเจ้าของคีย์ ⇒ กติกาข้อ 1 ยังเป็นจริง
 //   3. **ต้องมี "ดู" ก่อน**: ทุกคอลัมน์ที่ไม่ใช่ "ดู" จะติ๊กไม่ได้ถ้าแถวนั้นยังไม่มีสิทธิ์ "ดู"
 //      (เฟรม g13 โชว์ tooltip ดำ `ต้องมีสิทธิ์ "ดู" ก่อน`) — บังคับทั้งฝั่ง UI และฝั่ง server (`resolveCells`)
 
 import { PERMISSION_MODULES } from "@/lib/core/permissions";
+import { holdsWithImplies } from "./implies";
 
 // ─────────────────────────────────────────────────────────────
 // โครง: หมวด (แถว) × สิ่งที่ทำได้ (คอลัมน์)
@@ -64,6 +65,8 @@ type CellDef = {
   shares?: readonly string[];
   /** ข้อความอธิบายใต้ tooltip ของเซลล์ยืม */
   sharedWith?: string;
+  /** audit 1214 A2 ▸ คำอธิบายสั้นของเซลล์ (tooltip) — ใช้กับเซลล์ที่ชื่อคอลัมน์ไม่พอบอกความหมาย */
+  hint?: string;
 };
 
 /**
@@ -72,9 +75,10 @@ type CellDef = {
  * แผนที่คีย์ (36 คีย์ · เจ้าของเซลล์ละครั้งเดียว):
  *   รายรับ    ดู=doc.view · สร้าง=doc.create+doc.public_link · อนุมัติ=doc.issue+doc.approve
  *              รับเงิน=payment.record · ยกเลิก=doc.void+payment.void
- *   รายจ่าย   ยืมทั้งแถวจากรายรับ + เป็นเจ้าของ approve.limit (ช่องอนุมัติ)
- *   ผู้ติดต่อ  ดู=contact.manage · สร้าง=contact.merge (+ยืม contact.manage)
- *   สินค้า     ดู=product.manage
+ *   รายจ่าย   ดู=expense.view · สร้าง=expense.create · อนุมัติ=expense.issue+expense.approve+approve.limit
+ *              รับ/จ่ายเงิน + ยกเลิก = ยืมของรายรับ (คีย์ร่วม)
+ *   ผู้ติดต่อ  ดู=contact.view · สร้าง=contact.manage · อนุมัติ=contact.merge (รวมผู้ติดต่อซ้ำ)   ← audit 1214 A2 (เดิม ดู=manage · สร้าง=merge)
+ *   สินค้า     ดู=product.view · สร้าง=product.manage                                          ← audit 1214 A2 (เดิม ดู=manage)
  *   การเงิน    ดู=finance.manage · สร้าง=cheque.manage
  *              รับ/จ่ายเงิน=reconcile+cheque.deposit+cheque.clear+cheque.bounce+cheque.void
  *   บัญชี      ดู=journal.view+report.view+tax.view
@@ -92,22 +96,22 @@ export const MATRIX: Readonly<Record<MatrixGroupKey, Partial<Record<MatrixColKey
     cancel: { owns: ["account.doc.void", "account.payment.void"] },
   },
   expense: {
-    view: { shares: ["account.doc.view"], sharedWith: "รายรับ · ดู" },
-    create: { shares: ["account.doc.create"], sharedWith: "รายรับ · สร้าง/แก้ไข" },
-    approve: {
-      owns: ["account.approve.limit"],
-      shares: ["account.doc.issue", "account.doc.approve"],
-      sharedWith: "รายรับ · อนุมัติ",
-    },
+    view: { owns: ["account.expense.view"] },
+    create: { owns: ["account.expense.create"] },
+    approve: { owns: ["account.approve.limit", "account.expense.issue", "account.expense.approve"] },
     pay: { shares: ["account.payment.record"], sharedWith: "รายรับ · รับ/จ่ายเงิน" },
     cancel: { shares: ["account.doc.void", "account.payment.void"], sharedWith: "รายรับ · ยกเลิก/กลับรายการ" },
   },
+  // audit 1214 A2 (H-09b) ▸ "ดู" = ดูอย่างเดียว (รายการ · โปรไฟล์ · ค้นหา · เลือกในฟอร์มเอกสาร) · "สร้าง/แก้ไข" = จัดการ ·
+  //   ผู้ติดต่อ "อนุมัติ" = รวมผู้ติดต่อซ้ำ (เดิมติดมากับช่องสร้าง) · บทบาทรุ่น 2 อ่านแล้วขยายให้ได้เท่าเดิม (upgradeV2Cells)
   contact: {
-    view: { owns: ["account.contact.manage"] },
-    create: { owns: ["account.contact.merge"], shares: ["account.contact.manage"], sharedWith: "ผู้ติดต่อ · ดู" },
+    view: { owns: ["account.contact.view"], hint: "ดูรายชื่อ โปรไฟล์ และเลือกผู้ติดต่อในฟอร์มเอกสาร — แก้ไขไม่ได้" },
+    create: { owns: ["account.contact.manage"], hint: "เพิ่ม/แก้/ปิดใช้งานผู้ติดต่อ กลุ่ม บัญชีธนาคาร และสร้างผู้ติดต่อใหม่จากฟอร์มเอกสาร" },
+    approve: { owns: ["account.contact.merge"], hint: "รวมผู้ติดต่อซ้ำ" },
   },
   product: {
-    view: { owns: ["account.product.manage"] },
+    view: { owns: ["account.product.view"], hint: "ดูรายการและรายละเอียดสินค้า และเลือกสินค้าในฟอร์มเอกสาร — แก้ไขไม่ได้" },
+    create: { owns: ["account.product.manage"], hint: "เพิ่ม/แก้/ปิดใช้งานสินค้า หน่วยนับ หมวด ยอดยกมา และใบเบิก/ปรับต้นทุน" },
   },
   finance: {
     view: { owns: ["account.finance.manage"] },
@@ -123,7 +127,10 @@ export const MATRIX: Readonly<Record<MatrixGroupKey, Partial<Record<MatrixColKey
     },
   },
   accounting: {
-    view: { owns: ["account.journal.view", "account.report.view", "account.tax.view"] },
+    view: {
+      owns: ["account.journal.view", "account.report.view", "account.tax.view"],
+      hint: "สมุดรายวัน แยกประเภท งบ และภาษี — รายการเงินเดือนจากระบบ HR แสดงเป็นบรรทัดรวมต่อรายการ ถ้าไม่มีสิทธิ์ดูเงินเดือนในระบบ HR",
+    },
     create: {
       owns: [
         "account.journal.adjust",
@@ -202,14 +209,13 @@ export function fullCells(): MatrixCells {
 /**
  * บังคับกติกา "ต้องมีสิทธิ์ ดู ก่อน" — แถวไหนไม่ติ๊ก "ดู" ให้ล้างทั้งแถว
  * ทำทั้งฝั่ง server ก่อนเขียน DB (ไม่เชื่อฟอร์ม) และฝั่ง UI (ปุ่มจาง)
- * · แถว "รายจ่าย" ยืม "ดู" ของรายรับ ⇒ ถือว่ามี "ดู" เมื่อรายรับติ๊ก "ดู" หรือแถวตัวเองติ๊ก
+ * · audit 1214 รอบ 2 (A): แถว "รายจ่าย" มี "ดู" ของตัวเอง (เดิมยืมของรายรับ — ติ๊กแถวใดแถวหนึ่งได้ทั้งคู่)
  */
 export function resolveCells(input: MatrixCells): MatrixCells {
   const out: MatrixCells = {};
-  const revenueView = input.revenue?.view === true || input.expense?.view === true;
   for (const g of MATRIX_GROUPS) {
     const src = input[g.key] ?? {};
-    const viewOn = g.key === "revenue" || g.key === "expense" ? revenueView : src.view === true;
+    const viewOn = src.view === true;
     if (!viewOn) continue; // ไม่มี "ดู" = ไม่มีอะไรเลยในหมวดนี้
     const row: Partial<Record<MatrixColKey, boolean>> = {};
     for (const c of MATRIX_COLUMNS) {
@@ -240,9 +246,14 @@ export function cellsToPermissionKeys(cells: MatrixCells): string[] {
   return [...keys].sort();
 }
 
-/** ชุดคีย์สิทธิ์ปัจจุบัน → ตาราง (เซลล์ติ๊กเมื่อ **ทุกคีย์** ที่เซลล์นั้นควบคุมมีครบ) */
+/**
+ * ชุดคีย์สิทธิ์ปัจจุบัน → ตาราง (เซลล์ติ๊กเมื่อ **ทุกคีย์** ที่เซลล์นั้นควบคุมมีครบ)
+ * audit 1214 A2 ▸ นับคีย์ที่ได้ตามมาจาก IMPLIES ด้วย (ถือ contact.manage อย่างเดียว ⇒ ช่อง "ดู" ติ๊ก) — ไม่งั้นบันทึกตารางของคนนั้นซ้ำ
+ *   แล้วแถวถูกล้างเพราะ "ไม่มีดู" = สิทธิ์หายเงียบ ๆ
+ */
 export function permissionKeysToCells(permissions: Record<string, unknown>): MatrixCells {
-  const has = (k: string) => permissions[k] === true || permissions["account.*"] === true;
+  const direct = (k: string) => permissions[k] === true || permissions["account.*"] === true;
+  const has = (k: string) => holdsWithImplies(direct, k);
   const out: MatrixCells = {};
   for (const g of MATRIX_GROUPS) {
     const row: Partial<Record<MatrixColKey, boolean>> = {};
@@ -291,8 +302,8 @@ export const ROLE_PRESETS: readonly RolePreset[] = [
     cells: {
       revenue: { view: true, create: true, approve: true, pay: true, cancel: true },
       expense: { view: true, create: true, approve: true, pay: true, cancel: true },
-      contact: { view: true, create: true },
-      product: { view: true },
+      contact: { view: true, create: true, approve: true }, // audit 1214 A2 ▸ เท่าเดิม (สร้าง+รวมผู้ติดต่อ) ◂
+      product: { view: true, create: true }, // audit 1214 A2 ▸ เท่าเดิม (เดิมช่องดู = จัดการ) ◂
       finance: { view: true, create: true, pay: true },
       accounting: { view: true, create: true, approve: true, cancel: true, close: true },
       document: { view: true, create: true },
@@ -305,6 +316,8 @@ export const ROLE_PRESETS: readonly RolePreset[] = [
     capSatang: null,
     cells: {
       revenue: { view: true, create: true },
+      // audit 1214 A2 ▸ ตามช่องที่แม่แบบติ๊กจริง: ผู้ติดต่อ ดู+สร้าง/แก้ (ไม่รวมผู้ติดต่อซ้ำ — เดิมติดมากับช่องสร้าง) · สินค้า ดูอย่างเดียว
+      //   (เดิมช่อง "ดู" ของสินค้าถือคีย์จัดการ — คือช่องโหว่ที่ข้อนี้ปิด) · บทบาทที่ร้านสร้างจากแม่แบบนี้ไว้แล้วคงสิทธิ์เดิม (อัปเกรดตอนอ่าน/migration)
       contact: { view: true, create: true },
       product: { view: true },
     },
@@ -324,6 +337,7 @@ export const ROLE_PRESETS: readonly RolePreset[] = [
     key: "readonly",
     name: "ดูอย่างเดียว",
     capSatang: null,
+    // audit 1214 A2 ▸ แม่แบบนี้หมายถึงดูอย่างเดียวชัดเจน ⇒ ผู้ติดต่อ/สินค้า = ดู (ไม่สร้าง/แก้) · บทบาทที่ร้านสร้างจากแม่แบบนี้ไว้แล้ว (รุ่น 2) คงสิทธิ์เดิมจนเจ้าของเอาติ๊กออก
     cells: {
       revenue: { view: true },
       expense: { view: true },
@@ -348,7 +362,63 @@ export type AccountRole = {
   cells: MatrixCells;
   /** บทบาทของระบบ (เจ้าของ/ผู้จัดการ) — แสดงเป็นเปิดทุกช่องและแก้ไม่ได้ */
   system?: boolean;
+  /** รุ่นของความหมาย cells (audit 1214 รอบ 2 · A) — บทบาทของร้านที่อ่านผ่าน parseRoles เป็นรุ่นปัจจุบันเสมอ */
+  cellsV?: number;
 };
+
+/**
+ * audit 1214 รอบ 2 (A) — รุ่นของ cells ที่เก็บใน AccountSettings.accountRoles
+ *   1 (ไม่มีช่อง cellsV) = รุ่นเดิม: แถวรายจ่ายยืม ดู/สร้าง/อนุมัติ ของรายรับ (ติ๊กแถวไหนก็ได้ทั้งสองฝั่ง)
+ *   2 = แถวรายจ่ายมีคีย์ของตัวเอง
+ *   3 = (audit 1214 A2) ผู้ติดต่อ ดู=view · สร้าง=manage · อนุมัติ=merge ; สินค้า ดู=view · สร้าง=manage
+ * อ่านรุ่น 1 ⇒ `upgradeLegacyCells` (ให้ทั้งสองแถวตามที่บทบาทนั้น "ได้จริง" เดิม) ⇒ `upgradeV2Cells` ⇒ เขียนกลับเป็นรุ่น 3
+ * (migration 20270117100000 แปลงแถวเดิมในฐานแล้ว · ตัวนี้กันแถวที่โค้ดรุ่นเก่าเขียนหลัง migration ช่วง deploy)
+ */
+export const ROLE_CELLS_VERSION = 3;
+
+/** cells รุ่น 1 → รุ่น 2 โดยไม่เปลี่ยนสิทธิ์ที่ได้จริง: ช่อง ดู/สร้าง/อนุมัติ ของรายรับหรือรายจ่ายช่องใดติ๊ก = ติ๊กทั้งสองแถว */
+export function upgradeLegacyCells(cells: MatrixCells): MatrixCells {
+  const rev = cells.revenue ?? {};
+  const exp = cells.expense ?? {};
+  // รุ่นเดิม: แถวรายจ่ายใช้งานได้เมื่อแถวใดแถวหนึ่งติ๊ก "ดู" (resolveCells เดิม) — ไม่มี "ดู" = ทั้งสองแถวไม่มีผล
+  if (rev.view !== true && exp.view !== true) return cells;
+  const out: MatrixCells = { ...cells, revenue: { ...rev }, expense: { ...exp } };
+  for (const c of ["view", "create", "approve"] as const) {
+    if (c === "view" || rev[c] === true || exp[c] === true) {
+      out.revenue![c] = true;
+      out.expense![c] = true;
+    }
+  }
+  return out;
+}
+
+/**
+ * audit 1214 A2 — cells รุ่น 2 → รุ่น 3 โดยไม่เปลี่ยนสิทธิ์ที่ได้จริง (SQL ใน migration 20270119100000 ทำแบบเดียวกัน):
+ *   ผู้ติดต่อ ดู(=manage เดิม) ⇒ ดู+สร้าง · สร้าง(=merge เดิม) ⇒ +อนุมัติ · สินค้า ดู(=manage เดิม) ⇒ ดู+สร้าง
+ *   รายรับ "ดู" ⇒ ผู้ติดต่อ+สินค้า "ดู" (REST/เครื่องมือ AI อ่านผู้ติดต่อ/สินค้าด้วย doc.view เดิม — คนที่ดูเอกสารได้ไม่เสียการอ่านนั้น)
+ */
+export function upgradeV2Cells(cells: MatrixCells): MatrixCells {
+  const out: MatrixCells = { ...cells };
+  const c = { ...(cells.contact ?? {}) };
+  const p = { ...(cells.product ?? {}) };
+  if (c.view === true) {
+    c.create = true;
+    if (cells.contact?.create === true) c.approve = true;
+  } else {
+    delete c.create; // รุ่น 2 ไม่มี "ดู" = ทั้งแถวไม่มีผล (resolveCells) — คงความหมายนั้น
+    delete c.approve;
+  }
+  if (p.view === true) p.create = true;
+  if (cells.revenue?.view === true) {
+    c.view = true;
+    p.view = true;
+  }
+  if (Object.keys(c).length > 0) out.contact = c;
+  else delete out.contact;
+  if (Object.keys(p).length > 0) out.product = p;
+  else delete out.product;
+  return out;
+}
 
 /** บทบาทระบบ 2 ตัวที่มาก่อนเสมอ (ตรงกับ Role ของแพลตฟอร์ม — แก้ไม่ได้) */
 export const SYSTEM_ROLES: readonly AccountRole[] = [
@@ -358,8 +428,12 @@ export const SYSTEM_ROLES: readonly AccountRole[] = [
 
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 
-/** อ่านค่า cells จาก Json ที่ไม่น่าเชื่อถือ (DB/ฟอร์ม) ให้เหลือเฉพาะช่องที่มีจริง */
-export function parseCells(raw: unknown): MatrixCells {
+/**
+ * อ่านค่า cells จาก Json ที่ไม่น่าเชื่อถือ (DB/ฟอร์ม) ให้เหลือเฉพาะช่องที่มีจริง
+ * audit 1214 A2 ▸ `version` < 3 = cells ของรุ่นก่อน (ผู้ติดต่อมีช่อง ดู/สร้าง · สินค้ามีช่อง ดู) — อ่านตามโครงเดิมก่อนอัปเกรด
+ *   (ช่อง "อนุมัติ" ของผู้ติดต่อ/ "สร้าง" ของสินค้าไม่มีในรุ่น 2 ⇒ ค่าที่ติดมาในข้อมูลรุ่น 2 ไม่นับ)
+ */
+export function parseCells(raw: unknown, version: number = ROLE_CELLS_VERSION): MatrixCells {
   if (!isRecord(raw)) return {};
   const out: MatrixCells = {};
   for (const g of MATRIX_GROUPS) {
@@ -368,6 +442,7 @@ export function parseCells(raw: unknown): MatrixCells {
     const clean: Partial<Record<MatrixColKey, boolean>> = {};
     for (const c of MATRIX_COLUMNS) {
       if (!cellOf(g.key, c.key)) continue;
+      if (version < 3 && ((g.key === "contact" && c.key === "approve") || (g.key === "product" && c.key === "create"))) continue;
       if (row[c.key] === true) clean[c.key] = true;
     }
     if (Object.keys(clean).length > 0) out[g.key] = clean;
@@ -387,7 +462,10 @@ export function parseRoles(raw: unknown): AccountRole[] {
     const cap = typeof r.capSatang === "number" && Number.isFinite(r.capSatang) && r.capSatang >= 0
       ? Math.trunc(r.capSatang)
       : null;
-    out.push({ key, name, capSatang: cap, cells: parseCells(r.cells) });
+    const parsed = parseCells(r.cells, r.cellsV === ROLE_CELLS_VERSION ? ROLE_CELLS_VERSION : 2);
+    // audit 1214 A2 ▸ รุ่น 1 → 2 → 3 · รุ่น 2 → 3 · รุ่น 3 = ตามที่เก็บ ◂
+    const cells = r.cellsV === ROLE_CELLS_VERSION ? parsed : upgradeV2Cells(r.cellsV === 2 ? parsed : upgradeLegacyCells(parsed));
+    out.push({ key, name, capSatang: cap, cells, cellsV: ROLE_CELLS_VERSION });
   }
   return out;
 }

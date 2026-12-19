@@ -60,17 +60,20 @@ const fieldsText = (fields: string[], lang: Lang) =>
 const MSG_KEY: Record<string, FilingTextKey> = {
   NO: "no", PROFILE_OWNER: "profileOwner", PROFILE: "profile", PERSON: "person", OPTIONS: "options", STATUS: "status", NOT_FINAL: "notFinal", RUN_DATA: "runData", EMPTY: "empty",
   CERT_EXISTS: "certExists", CERT_NONE: "certNone", CERT_INCOMPLETE: "certIncomplete", CERT_NOT_LEFT: "certNotLeft", CERT_TOO_EARLY: "certTooEarly", VOID_OWNER: "certVoidOwner", VOID_REASON: "voidReason", VOIDED: "voided", CHANGED: "changed",
+  NOT_PAID: "notPaid", // audit 1214 POST2 ▸ 50 ทวิ ที่มีแต่รอบยังไม่จ่าย ◂
 };
-export type FilingParams = { fstop?: string; fk?: string; fp?: string; frun?: string; fmsg?: string; fflds?: string; fdoc?: string; fbi?: string; fbs?: string; ffile?: string; ty?: string; fperson?: string };
+export type FilingParams = { fstop?: string; fk?: string; fp?: string; frun?: string; fmsg?: string; fflds?: string; fdoc?: string; fbi?: string; fbs?: string; ffile?: string; ty?: string; fperson?: string; fnp?: string }; // audit 1214 POST2 ▸ fnp = จำนวนใบที่ออกแล้วแต่คนนั้นยังมีรอบยังไม่จ่าย ◂
 async function flashOf(sp: FilingParams): Promise<{ text: string; ok: boolean } | null> {
   const t = await getTranslations("hr.filing");
   const lang = langOf(await getLocale());
   const tx = filingTextFor(lang);
   const code = sp.fmsg ?? "";
-  if (code === "saved" || code === "issued" || code === "voided" || code === "made") return { text: t(`done_${code}`), ok: true };
+  const np = /^[1-9]\d{0,3}$/.test(sp.fnp ?? "") ? ` · ${tx.notPaid}` : ""; // audit 1214 POST2 ▸ ออกแล้ว + มีรอบยังไม่จ่าย (ไม่อยู่ในใบ) ⇒ ต่อท้ายข้อความ ◂
+  if (code === "issued") return { text: `${t("done_issued")}${np}`, ok: true }; // audit 1214 POST2 ◂
+  if (code === "saved" || code === "voided" || code === "made") return { text: t(`done_${code}`), ok: true };
   // fix r1 F4: ออกทั้งปีแล้วหยุดกลางทาง — แสดงจำนวนที่ออกไปแล้ว + เหตุที่หยุด (ไม่ใช่ "ไม่สำเร็จ" เปล่า)
   if (code === "bulk" && MSG_KEY[sp.fstop ?? ""]) return { text: t("stopped", { issued: Number(/^\d{1,4}$/.test(sp.fbi ?? "") ? sp.fbi : 0), skipped: Number(/^\d{1,4}$/.test(sp.fbs ?? "") ? sp.fbs : 0), reason: tx[MSG_KEY[sp.fstop!]!].replace("{fields}", "").replace("{docNo}", "").replace("{runs}", "") }), ok: false };
-  if (code === "bulk") return { text: t("done_bulk", { issued: Number(/^\d{1,4}$/.test(sp.fbi ?? "") ? sp.fbi : 0), skipped: Number(/^\d{1,4}$/.test(sp.fbs ?? "") ? sp.fbs : 0) }), ok: true };
+  if (code === "bulk") return { text: `${t("done_bulk", { issued: Number(/^\d{1,4}$/.test(sp.fbi ?? "") ? sp.fbi : 0), skipped: Number(/^\d{1,4}$/.test(sp.fbs ?? "") ? sp.fbs : 0) })}${np}`, ok: true }; // audit 1214 POST2 ▸ + np ◂
   const key = MSG_KEY[code];
   if (!key) return null;
   const known = Object.keys(FIELD_LABEL.th);
@@ -115,6 +118,8 @@ export async function FilingSection({ systemId, sp }: { systemId: string; sp: Fi
     listFilingEmployees(ctx, viewer),
     flashOf(sp),
   ]);
+  // audit 1214 B2 (R4 S4-M7) ▸ ภ.ง.ด.1 ของเดือน = เงินเดือน (ที่นี่ · ตามวันจ่ายจริง) + 40(1) ที่จ่ายผ่านเอกสารรายจ่ายของสมุดบัญชีที่เชื่อม — แสดงยอดรวมพร้อมสองส่วน + ลิงก์ ◂
+  const docPart = kind === "PND1" && fp && preview && preview.ok ? await (await import("@/lib/modules/account")).pnd1DocumentPartForHr(ctx.tenantId, systemId, fp).catch(() => null) : null;
   const justMade = ID_RE.test(sp.ffile ?? "") ? sp.ffile! : "";
   const nowMs = Date.now();
   const base = `/app/sys/${systemId}/hr/payroll`;
@@ -203,6 +208,23 @@ export async function FilingSection({ systemId, sp }: { systemId: string; sp: Fi
             <span className="text-sm">{t("tileLine", { n: preview.lineCount, amount: baht(preview.totalSatang), tax: baht(preview.taxSatang) })}</span>
             <span className={muted}>{preview.kind === "SSO110" ? t("tileSsoNote") : t("tileTaxNote")}</span>
           </div>
+          {docPart && docPart.books.length ? (
+            <div className={box} data-testid="hr-filing-pnd1-combined">
+              <span className="text-sm font-semibold">{lang === "en" ? "PND 1 for the month = payroll + 40(1) paid through accounting documents" : "ภ.ง.ด.1 ของเดือน = เงินเดือน + เงินได้ 40(1) ที่จ่ายผ่านเอกสารรายจ่ายในบัญชี"}</span>
+              <span className="text-sm" data-testid="hr-filing-pnd1-payroll">{lang === "en" ? "Payroll (this screen · by actual pay date)" : "ส่วนเงินเดือน (จอนี้ · ตามวันจ่ายจริง)"}: {baht(preview.totalSatang)} · {lang === "en" ? "tax" : "ภาษี"} {baht(preview.taxSatang)}</span>
+              {docPart.books.map((b) => (
+                <span key={b.systemId} className="text-sm" data-testid="hr-filing-pnd1-docpart">
+                  {lang === "en" ? "Accounting documents" : "ส่วนเอกสารรายจ่าย"} ({b.name}): {baht(b.baseSatang)} · {lang === "en" ? "tax" : "ภาษี"} {baht(b.taxSatang)} ·{" "}
+                  <Link href={`/app/sys/${b.systemId}/account/tax?type=1&period=${fp}`} className="underline">{lang === "en" ? "open in accounting" : "ดูในบัญชี"}</Link>
+                  {b.filed ? (lang === "en" ? " · marked filed" : " · ทำเครื่องหมายยื่นแล้ว (ยอดรวม)") : ""}
+                </span>
+              ))}
+              <span className="text-sm font-semibold" data-testid="hr-filing-pnd1-total">
+                {lang === "en" ? "Combined" : "รวมที่ต้องยื่น"}: {baht(preview.totalSatang + docPart.books.reduce((t, b) => t + b.baseSatang, 0))} · {lang === "en" ? "tax" : "ภาษี"} {baht(preview.taxSatang + docPart.books.reduce((t, b) => t + b.taxSatang, 0))}
+              </span>
+              <span className={muted}>{lang === "en" ? "The RD file from this screen holds payroll lines only — add the document lines from accounting before filing." : "ไฟล์ยื่นจากจอนี้มีเฉพาะรายการเงินเดือน — รายการจากเอกสารรายจ่ายให้เพิ่มจากหน้าบัญชีก่อนยื่น (ยื่นแบบเดียวต่อเดือน)"}</span>
+            </div>
+          ) : null}
           {preview.warnings.length ? (
             <ul className={warnBox} data-testid="hr-filing-warn">
               {preview.warnings.map((w, i) => (
@@ -362,7 +384,10 @@ export async function FilingSection({ systemId, sp }: { systemId: string; sp: Fi
             .filter((x) => !x.certified)
             .map((x) => (
               <li key={x.employeeId} className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-sm">{x.name}</span>
+                <span className="text-sm">
+                  {x.name}
+                  {x.notPaid ? <span className={`${muted} ml-2`} data-testid={`hr-taxcert-notpaid-${x.employeeId}`}>{filingTextFor(lang).notPaid}</span> : null}{/* audit 1214 POST2 ◂ */}
+                </span>
                 <form action={issueTaxCertAction} className="flex flex-wrap gap-2">
                   {hidden}
                   <input type="hidden" name="employeeId" value={x.employeeId} />

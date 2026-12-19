@@ -220,7 +220,7 @@ export default async function HrPayrollPage({
       <OpeningYtdCard systemId={id} sp={{ yty: one(sp.yty), ymsg: one(sp.ymsg), yn: one(sp.yn) }} /> {/* HR H3.4-YTD ◂ */}
       </>)}{/* HR VIS-5a ◂ */}
       {view === "docs" && (<>{/* HR VIS-5a ▸ docs (cont.) ◂ */}
-      <FilingSection systemId={id} sp={{ fk: one(sp.fk), fp: one(sp.fp), frun: one(sp.frun), fmsg: one(sp.fmsg), fflds: one(sp.fflds), fdoc: one(sp.fdoc), fbi: one(sp.fbi), fbs: one(sp.fbs), ffile: one(sp.ffile), ty: one(sp.ty), fperson: one(sp.fperson), fstop: one(sp.fstop) }} /> {/* HR H3.6 ◂ */}
+      <FilingSection systemId={id} sp={{ fk: one(sp.fk), fp: one(sp.fp), frun: one(sp.frun), fmsg: one(sp.fmsg), fflds: one(sp.fflds), fdoc: one(sp.fdoc), fbi: one(sp.fbi), fbs: one(sp.fbs), ffile: one(sp.ffile), ty: one(sp.ty), fperson: one(sp.fperson), fstop: one(sp.fstop), fnp: one(sp.fnp) }} /> {/* HR H3.6 ◂ audit 1214 POST2: + fnp ◂ */}
       {/* HR H3.8 ▸ หนังสือรับรองเงินเดือน — คำขอ (ออก/ไม่อนุมัติ) · ออกใหม่ · ใบที่ออก (ดาวน์โหลด/ยกเลิก) · ?sc=<รหัสผล> (allowlist ใน payslip-ui) ◂ */}
       <SalaryCertSection systemId={id} sc={one(sp.sc)} />
       </>)}{/* HR VIS-5a ◂ */}

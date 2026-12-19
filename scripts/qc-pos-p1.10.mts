@@ -1472,8 +1472,11 @@ async function runDb() {
       for (const paper of ["58", "80"]) {
         const h = html(PV, paper, "th");
         if (!new RegExp(`@page[^}]*${paper}\\s*mm`).test(h)) p.push(`@page ${paper}mm`);
-        if (h.includes("สำเนา")) p.push(`ต้นฉบับ ${paper} มี "สำเนา"`);
-        if (!html(PVc, paper, "th").includes("สำเนา")) p.push(`สำเนา ${paper} ไม่มี "สำเนา"`);
+        // ORACLE-EDIT (ACC T2.10 on wip/acc-audit-1214-rel · REL §5): ป้าย QR eReceipt = "สแกนดูสำเนาใบเสร็จออนไลน์ (สำเนาเพื่อความสะดวก)"
+        //   (หน้าออนไลน์เป็นสำเนา ไม่ใช่ใบรับอิเล็กทรอนิกส์ — skill BOOKS §ง4) ⇒ คำ "สำเนา" ในป้ายนั้นไม่ใช่ตราสำเนา — ตัดป้ายออกก่อนตรวจ
+        const eLbl = String((renderMod as Any)?.RECEIPT_LABELS?.th?.eReceipt ?? "");
+        if ((eLbl ? h.split(eLbl).join("") : h).includes("สำเนา")) p.push(`ต้นฉบับ ${paper} มี "สำเนา"`);
+        { const hc = html(PVc, paper, "th"); if (!(eLbl ? hc.split(eLbl).join("") : hc).includes("สำเนา")) p.push(`สำเนา ${paper} ไม่มี "สำเนา"`); } // ORACLE-EDIT: ตัดป้าย eReceipt ก่อน (ดูบน)
         for (const loc of ["th", "en"]) {
           const pl = loc === "en" ? latin(PV) : PV;
           if (html(pl, paper, loc) !== html(pl, paper, loc) || !html(pl, paper, loc)) p.push(`${loc}/${paper} ไม่คงที่`);

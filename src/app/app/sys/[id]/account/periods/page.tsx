@@ -9,6 +9,7 @@ import {
   closePeriodWithChecklist,
   reopenPeriodV2,
   currentPeriodKey,
+  defaultWorkPeriodKey,
   isPeriodKey,
 } from "@/lib/modules/account/period-close";
 import { formatDateTh } from "@/lib/ui/date";
@@ -45,11 +46,8 @@ export default async function PeriodsPage({
   const fyLabelOf = (periodKey: string) => fiscalYearOf(`${periodKey}-01`, policy.fiscalYearStartMonth).label;
   const lockedPeriod = (periodKey: string) => isLockedPeriod(policy.lockBeforeDate, periodKey);
   // งวดที่เลือกดูเช็กลิสต์ = จาก URL · ไม่ระบุ = งวดเปิดล่าสุดที่ไม่ใช่งวดปัจจุบัน (งวดที่ "ถึงคิวปิด")
-  const selected =
-    (sp.p && isPeriodKey(sp.p) ? sp.p : null) ??
-    periods.find((p) => p.status === "OPEN" && p.periodKey !== cur)?.periodKey ??
-    periods[0]?.periodKey ??
-    cur;
+  //   H-13: กติกาเดียวกับ /month-close /accountant /finance/reconcile (period-close.defaultWorkPeriodKey)
+  const selected = (sp.p && isPeriodKey(sp.p) ? sp.p : null) ?? defaultWorkPeriodKey(periods, cur);
   const checklist = await periodChecklist(ctx, selected);
   const selectedRow = periods.find((p) => p.periodKey === selected);
 
@@ -112,9 +110,18 @@ export default async function PeriodsPage({
             ปิดงวด = ล็อกไม่ให้ลงบัญชีย้อนหลังในงวดนั้น · เปิดใหม่ได้แต่ต้องมีเหตุผลและถูกบันทึกไว้
           </p>
         </div>
-        <Link href={`${base}/reports/trial-balance?from=${selected}&to=${selected}`} className="btn btn-ghost text-sm">
-          <AccountIcon name="report" className="h-4 w-4" /> ดูงบทดลองของงวด
-        </Link>
+        <div className="flex flex-wrap gap-2">
+          {/* ACC T7.4/T7.3 ▸ เลขาช่วยปิดเดือน (เช็กลิสต์ลำดับขั้น + ชุดข้อเสนอ) · ตรวจสมุด ◂ */}
+          <Link href={`${base}/month-close?p=${selected}`} className="btn btn-primary text-sm" data-testid="periods-to-month-close">
+            เลขาช่วยปิดเดือน
+          </Link>
+          <Link href={`${base}/audit`} className="btn btn-ghost text-sm" data-testid="periods-to-audit">
+            ตรวจสมุดบัญชี
+          </Link>
+          <Link href={`${base}/reports/trial-balance?from=${selected}&to=${selected}`} className="btn btn-ghost text-sm">
+            <AccountIcon name="report" className="h-4 w-4" /> ดูงบทดลองของงวด
+          </Link>
+        </div>
       </div>
 
       {sp.err && <p className="text-sm text-[color:var(--color-danger)]">{sp.err}</p>}

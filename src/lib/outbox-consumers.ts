@@ -4,7 +4,7 @@
 
 import { scheduleCoalescedDrain } from "@/lib/core/after-drain";
 import { prisma } from "@/lib/core/db";
-import { drainOutbox, type OutboxHandler } from "@/lib/core/outbox";
+import { dispatchOutboxEvents, drainOutbox, type OutboxHandler } from "@/lib/core/outbox";
 import { bridgePosSaleCommission, bridgePosSalePaid, bridgePosSaleVoided } from "@/lib/modules/pos/account-bridge";
 // 🔴 import ตรง (ไม่ผ่าน account/index) — index อยู่ในวงจร service↔inventory↔account/index อยู่แล้ว
 //    การดึง inbox เข้าไปใน index ทำให้โมดูลบัญชีโหลดไม่ขึ้นทั้งชุด (ดูคอมเมนต์ใน account/index.ts)
@@ -132,6 +132,7 @@ const posSalePaid: OutboxHandler = async (evt) => {
           lineTotalSatang: true,
           itemId: true,
           serviceId: true,
+          vatTreatment: true, // ACC T1.8 ◂
         },
         orderBy: { id: "asc" },
       },
@@ -166,6 +167,7 @@ const posSalePaid: OutboxHandler = async (evt) => {
       discountSatang: l.discountSatang,
       lineTotalSatang: l.lineTotalSatang,
       itemId: l.itemId,
+      vatTreatment: l.vatTreatment, // ACC T1.8 ◂
     })),
     customer: member
       ? { memberId: member.id, partyId: member.partyId, name: member.name, phone: member.phone }
@@ -1000,7 +1002,13 @@ const baseConsumers: Record<string, OutboxHandler> = {
   // WO C4 — เหตุการณ์บัญชีชุดที่ 2 (ยิงจาก service ใน tx เดียวกับงานหลัก · ดู modules/account/events.ts)
   //   🔴 ทุกตัวต้องมีบรรทัดตรงนี้ **และ** ป้ายไทยใน webhooks/labels.ts
   //      ขาดตรงนี้ = event ค้าง PENDING ตลอดกาล และ **คิวทั้งระบบตันตามไปด้วย** (บทเรียน 30 ส.ค. 2026)
-  "account.document.issued": withAutomation(compose(async () => {}, crmBridge("onDocumentIssued"))), // CRM C1.8 ▸ ใบแจ้งหนี้จากใบเสนอราคาของดีล → invoiceDocId ◂
+  "account.document.issued": withAutomation(
+    compose(
+      compose(async () => {}, crmBridge("onDocumentIssued")), // CRM C1.8 ▸ ใบแจ้งหนี้จากใบเสนอราคาของดีล → invoiceDocId ◂
+      // ACC T5.4 ▸ ส่ง e-Tax แบบประทับเวลาอัตโนมัติ (เฉพาะร้านที่เปิดค่าตั้ง + ยืนยันสิทธิแล้ว · กันซ้ำด้วยคีย์ต่อเอกสาร) — ของแถม ล้มไม่กระทบงานเดิม ◂
+      async (evt) => void (await (await import("@/lib/modules/account/etax-ts")).onDocumentIssuedEtax(evt)),
+    ),
+  ),
   "account.document.voided": withAutomation(compose(async () => {}, crmBridge("onDocumentVoided"))), // CRM C2.7 ▸ ธง "เอกสารถูกยกเลิก" ของดีล + ถอนคืนเงินของสายเอกสารนั้น ◂
   "account.quotation.responded": withAutomation(compose(async () => {}, crmBridge("onQuotationResponded"))), // CRM C1.8 ▸ ดีลย้ายขั้นตาม pipeline ◂
   "account.payment.voided": withAutomation(compose(async () => {}, crmBridge("onPaymentVoided"))), // CRM C2.7 ▸ ถอนคืนเฉพาะยอดที่เคยนับ (M10) ◂
@@ -1217,6 +1225,8 @@ const baseConsumers: Record<string, OutboxHandler> = {
   "rental.returned": withAutomation(compose(async () => {}, crmBridge("onBusinessEvent"))),
   "school.enrolled": withAutomation(compose(async () => {}, crmBridge("onBusinessEvent"))),
   "hotel.checked_out": withAutomation(compose(async () => {}, crmBridge("onBusinessEvent"))),
+  // audit 1214 B2 (R3 ต่ำ) ▸ คืนมัดจำส่วนเกินหลังเช็กเอาต์ไม่สำเร็จ — ตรวจซ้ำจนคืนแล้ว (ล้ม = ขึ้นหน้า "รายการลงบัญชีที่ค้าง" ของบัญชี) ◂
+  "hotel.deposit.refund_due": async (evt) => (await import("@/lib/modules/hotel")).onDepositRefundDue(evt),
   "clinic.visit.done": withAutomation(compose(async () => {}, crmBridge("onBusinessEvent"))),
   "queue.served": withAutomation(compose(async () => {}, crmBridge("onBusinessEvent"))),
   // ◂ CRM C2.9
@@ -1642,6 +1652,12 @@ export const consumers: Record<string, OutboxHandler> = Object.fromEntries(
 export async function drainAll() {
   registerMemberHooks();
   return drainOutbox(consumers);
+}
+
+/** audit 1214 B2 (R3 กลาง 9) — ลองใหม่ event ที่ผู้ใช้สั่งทันที (หลังรีเซ็ตแถวแล้ว) ผ่านทางเดียวกับ drain · ไม่ระบายคิวทั้งแพลตฟอร์มในคำขอของผู้ใช้ */
+export async function dispatchOutboxNow(ids: string[]) {
+  registerMemberHooks();
+  return dispatchOutboxEvents(consumers, ids);
 }
 
 /**

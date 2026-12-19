@@ -45,7 +45,8 @@ try {
   await gl.ensureAccounting(ctx);
   const customer = await acc.createContact({ tenantId: tid, systemId: SYS, kind: "CUSTOMER", name: "ลูกค้า ดีสาม" });
   const bank = await fin.createFinanceAccount({ tenantId: tid, systemId: SYS, type: "BANK", name: "กสิกร", bankName: "KBANK", accountNo: "111", openingBalance: 500_000, openingDate: new Date() });
-  const acct = scopes.expandBundles(["accountant", "settings"]) as string[];
+  // ORACLE-EDIT (audit 1214 S2-A · R2 กลาง 6): เปิดเดือนกระทบยอด = period.reopen ⇒ คีย์ของชุดนี้ถือเพิ่ม
+  const acct = [...(scopes.expandBundles(["accountant", "settings"]) as string[]), "account.period.reopen"];
   const kA = await ak.createApiKey({ tenantId: tid }, "D3 accountant", { scopes: acct, systemId: SYS });
   const kR = await ak.createApiKey({ tenantId: tid }, "D3 read", { scopes: scopes.expandBundles(["read-only"]), systemId: SYS });
 
@@ -152,7 +153,7 @@ try {
   // ═══ R5 registry ═══
   const registry = (await import("@/lib/modules/account/api/registry" as string)) as Record<string, Any>;
   const ops = registry.ACCOUNT_OPS as Any[];
-  const need: [string, string, string][] = [["reconcile.preview-statement", "write", "account.reconcile"], ["reconcile.import-statement", "write", "account.reconcile"], ["reconcile.auto-match", "write", "account.reconcile"], ["reconcile.match", "write", "account.reconcile"], ["reconcile.unmatch", "write", "account.reconcile"], ["reconcile.skip", "write", "account.reconcile"], ["reconcile.create-entry", "write", "account.reconcile"], ["reconcile.confirm", "write", "account.reconcile"], ["reconcile.reopen", "write", "account.reconcile"], ["import.preview", "write", "account.import"], ["import.run", "write", "account.import"], ["import.template", "read", "account.import"], ["files.update", "write", "account.document.manage"], ["files.bulk", "write", "account.document.manage"], ["inbox.ingest", "write", "account.document.manage"], ["inbox.read", "write", "account.document.manage"], ["inbox.create-expense", "write", "account.doc.create"], ["reports.email", "write", "account.report.view"]];
+  const need: [string, string, string][] = [["reconcile.preview-statement", "write", "account.reconcile"], ["reconcile.import-statement", "write", "account.reconcile"], ["reconcile.auto-match", "write", "account.reconcile"], ["reconcile.match", "write", "account.reconcile"], ["reconcile.unmatch", "write", "account.reconcile"], ["reconcile.skip", "write", "account.reconcile"], ["reconcile.create-entry", "write", "account.reconcile"], ["reconcile.confirm", "write", "account.reconcile"], ["reconcile.reopen", "write", "account.period.reopen"] /* ORACLE-EDIT (S2-A · R2 กลาง 6): เปิดเดือนกระทบยอด = period.reopen เท่าหน้าจอ */, ["import.preview", "write", "account.import"], ["import.run", "write", "account.import"], ["import.template", "read", "account.import"], ["files.update", "write", "account.document.manage"], ["files.bulk", "write", "account.document.manage"], ["inbox.ingest", "write", "account.document.manage"], ["inbox.read", "write", "account.document.manage"], ["inbox.create-expense", "write", "account.expense.create"] /* ORACLE-EDIT (รอบ 2 · A): สร้างบันทึกค่าใช้จ่าย = ฝั่งรายจ่าย */, ["reports.email", "write", "account.report.view"]];
   const bad = need.filter(([id, kind, action]) => { const o = ops.find((x) => x.id === id); return !o || o.kind !== kind || o.action !== action; });
   chk("D3-R5.1", "registry มี op ครบ 18 ตัวของ D3 · kind/action ตามสัญญา", bad.length === 0, "ครบ", bad.map(([id]) => id).join(","));
 } catch (e) {

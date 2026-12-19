@@ -156,10 +156,13 @@ try {
     // M8: บรรทัด AR มี contactId
     const arLine = await prisma.accountJournalLine.findFirst({ where: { systemId: s, contactId: cust.id, account: { code: "1100" } }, select: { id: true } });
     chk("M8.1", "บรรทัดAR ของเช็คมี contactId (subledger รายคู่ค้า)", !!arLine, "มี contactId", arLine ? "มี" : "ไม่มี");
-    // M7: entry ref AccountCheque
+    // M7: ใบสำคัญตามรอยได้ถึงเช็ค
+    // ORACLE-EDIT audit 1214 S3-H2: เช็คที่ผูกเอกสาร = การรับชำระด้วยเช็คทางปกติ ⇒ ใบสำคัญอยู่ที่งวดรับชำระ (refType AccountDocumentPayment)
+    //   ซึ่งผูกเช็คใบนี้ (payment.chequeId) — เดิมเป็นใบ REGISTER ของเช็ค (refType AccountCheque) ที่ข้ามมัดจำ/ใบกำกับ/VAT เมื่อรับเงิน
     const cheque = await prisma.accountCheque.findFirst({ where: { systemId: s, chequeNo: "CQ-C5" }, select: { id: true } });
-    const ent = await prisma.accountJournalEntry.findFirst({ where: { systemId: s, refType: "AccountCheque", refId: cheque?.id ?? "" }, select: { id: true } });
-    chk("M7.1", "entry เช็ค refType=AccountCheque refId=chequeId (trace/idempotent)", !!ent, "มี entry AccountCheque", ent ? "มี" : "ไม่มี");
+    const pay = await prisma.accountDocumentPayment.findFirst({ where: { systemId: s, chequeId: cheque?.id ?? "-" }, select: { id: true } });
+    const ent = await prisma.accountJournalEntry.findFirst({ where: { systemId: s, refType: "AccountDocumentPayment", refId: pay?.id ?? "" }, select: { id: true } });
+    chk("M7.1", "entry ของงวดรับชำระที่ผูกเช็ค (payment.chequeId = เช็ค · refType=AccountDocumentPayment) — ตามรอยได้", !!ent, "มี entry ของงวดที่ผูกเช็ค", ent ? "มี" : "ไม่มี");
   } catch (e) { crash("C5.x", "C5", e); }
 
   // ═══════════ C6 · R-B: createCheque OUT ผูก doc → ตัดทางจ่ายซ้ำ ═══════════

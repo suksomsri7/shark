@@ -69,7 +69,7 @@ console.log("G0 สายไฟ/ทะเบียน (อ่านจากซ�
     const fn = b.slice(0, b.indexOf("("));
     assert(
       `G0.3 ${fn}: ผ่าน loadAccountSystem + assertAccountCan`,
-      b.includes("loadAccountSystem(") && b.includes("assertAccountCan("),
+      b.includes("loadAccountSystem(") && /assertAccountCan(Doc|DocId)?\(/.test(b), // ORACLE-EDIT (รอบ 2 · A): ด่านตามฝั่งของเอกสารนับด้วย
     );
   }
   assert(
@@ -91,11 +91,15 @@ console.log("G0 สายไฟ/ทะเบียน (อ่านจากซ�
   const payable = payjs.slice(payjs.indexOf("PAYABLE_DOC_TYPES"), payjs.indexOf("GROUP_DOC_TYPES"));
   assert("G0.10 payment.ts: BILLING_NOTE ไม่อยู่ใน PAYABLE_DOC_TYPES (ห้ามรับชำระที่ตัวกลุ่ม)", !payable.includes('"BILLING_NOTE"'));
   assert("G0.11 payment.ts: COMBINED_PAYMENT ไม่อยู่ใน PAYABLE_DOC_TYPES", !payable.includes('"COMBINED_PAYMENT"'));
-  const print = readFileSync(join(ROOT, "src/app/app/sys/[id]/account/print/[docId]/page.tsx"), "utf8");
+  // ORACLE-EDIT (ACC T2.7 เลน 2): หน้าพิมพ์แยกเป็น page.tsx (เส้นทาง) + print-view.ts (ข้อมูล) + PrintDocument.tsx (กระดาษ) —
+  //   ข้อตรวจเดิมอ่าน page.tsx ไฟล์เดียว ⇒ อ่านสามไฟล์รวมกัน (ถ้อยคำ/ตรรกะกลุ่มเดิมอยู่ครบ) · G0.12d: ตัวเลือกชื่อเอกสารฝั่งรายจ่ายอยู่ใน labelOf ของ print-view
+  const print = ["src/app/app/sys/[id]/account/print/[docId]/page.tsx", "src/lib/modules/account/print-view.ts", "src/components/account-v2/PrintDocument.tsx"]
+    .map((f) => readFileSync(join(ROOT, f), "utf8"))
+    .join("\n");
   assert("G0.12a ใบพิมพ์รู้จักเอกสารกลุ่ม (isGroupDocType)", print.includes("isGroupDocType("));
   assert("G0.12b ใบพิมพ์ของกลุ่มใช้หัวตาราง 'เอกสาร'/'ยอดค้างชำระ' แทน 'สินค้า/บริการ'", print.includes("ยอดค้างชำระ") && print.includes("รวมยอดที่ต้องชำระ"));
   assert("G0.12c ใบรวมจ่ายพิมพ์เป็น 'ใบสำคัญจ่าย' ตาม §3", print.includes("ใบสำคัญจ่าย"));
-  assert("G0.12d ใบพิมพ์ฝั่งรายจ่ายมีชื่อเอกสารจริง (ไม่ตกเป็นคำว่า 'เอกสาร')", print.includes("EXP_DOC_LABEL[doc.docType]"));
+  assert("G0.12d ใบพิมพ์ฝั่งรายจ่ายมีชื่อเอกสารจริง (ไม่ตกเป็นคำว่า 'เอกสาร')", /EXP_DOC_LABEL\[(doc\.)?docType/.test(print));
   for (const rel of [
     "combined-payment/page.tsx",
     "combined-payment/new/page.tsx",
@@ -110,9 +114,10 @@ const { LIST_TABS, NAV_FLYOUT_TABS } = await import("@/lib/modules/account/list-
 const { ACCOUNT_NAV } = await import("@/lib/modules/account/nav");
 const grp = await import("@/lib/modules/account/group");
 {
-  eq("G0.13 ทะเบียนสิทธิ์: หน้ารายการใบรวมจ่าย = account.doc.view", ACCOUNT_PAGE_PERMISSIONS["combined-payment/page.tsx"], "account.doc.view");
-  eq("G0.14 ทะเบียนสิทธิ์: ฟอร์มใบรวมจ่าย = account.doc.create", ACCOUNT_PAGE_PERMISSIONS["combined-payment/new/page.tsx"], "account.doc.create");
-  eq("G0.15 ทะเบียนสิทธิ์: หน้าเอกสารใบรวมจ่าย = account.doc.view", ACCOUNT_PAGE_PERMISSIONS["combined-payment/[docId]/page.tsx"], "account.doc.view");
+  // ORACLE-EDIT (audit 1214 รอบ 2 · A): ใบรวมจ่าย = ฝั่งรายจ่าย ⇒ คีย์ account.expense.* (เดิม account.doc.*)
+  eq("G0.13 ทะเบียนสิทธิ์: หน้ารายการใบรวมจ่าย = account.expense.view", ACCOUNT_PAGE_PERMISSIONS["combined-payment/page.tsx"], "account.expense.view");
+  eq("G0.14 ทะเบียนสิทธิ์: ฟอร์มใบรวมจ่าย = account.expense.create", ACCOUNT_PAGE_PERMISSIONS["combined-payment/new/page.tsx"], "account.expense.create");
+  eq("G0.15 ทะเบียนสิทธิ์: หน้าเอกสารใบรวมจ่าย = account.expense.view", ACCOUNT_PAGE_PERMISSIONS["combined-payment/[docId]/page.tsx"], "account.expense.view");
   const cpTabs = (LIST_TABS.COMBINED_PAYMENT ?? []).map((t) => t.label);
   assert("G0.16 แท็บใบรวมจ่ายตาม §3 (ทั้งหมด/ร่าง/รออนุมัติ/รอชำระ/พ้นกำหนด/ชำระแล้ว/ยกเลิก)", cpTabs.join("·") === "ทั้งหมด·ร่าง·รออนุมัติ·รอชำระ·พ้นกำหนด·ชำระแล้ว·ยกเลิก", cpTabs.join("·"));
   const bnTabs = (LIST_TABS.BILLING_NOTE ?? []).map((t) => t.label);

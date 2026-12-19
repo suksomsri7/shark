@@ -21,6 +21,13 @@ export function HelpTip({
 }) {
   const [open, setOpen] = useState(false);
   const btnRef = useRef<HTMLButtonElement>(null);
+  // B03: แตะ/คลิก = เหตุการณ์ mouseenter/focus เปิดไปแล้ว ก่อน click จะมาถึง → click เดิม "สลับ" แล้วปิดทันที
+  //   ⇒ ถ้า click มาภายใน 600ms หลังเปิดด้วย hover/focus ถือว่าเป็นท่าเดียวกัน คงเปิดไว้
+  const openedAt = useRef(0);
+  const openNow = () => {
+    openedAt.current = Date.now();
+    setOpen(true);
+  };
   const resolved = text ?? (helpKey ? HELP_TEXTS[helpKey] : undefined);
   if (!resolved) return null;
 
@@ -36,11 +43,12 @@ export function HelpTip({
         onClick={(e) => {
           e.preventDefault();
           e.stopPropagation();
-          setOpen((v) => !v);
+          if (open && Date.now() - openedAt.current > 600) setOpen(false);
+          else openNow();
         }}
-        onMouseEnter={() => setOpen(true)}
-        onMouseLeave={() => setOpen(false)}
-        onFocus={() => setOpen(true)}
+        onPointerEnter={(e) => e.pointerType === "mouse" && openNow()}
+        onPointerLeave={(e) => e.pointerType === "mouse" && setOpen(false)} // B03: แตะ (touch) ไม่ใช่ hover — mouseleave เทียมหลังแตะเคยปิดทันที
+        onFocus={openNow}
         onBlur={() => setOpen(false)}
       >
         <AccountIcon name="help" className="h-3.5 w-3.5" />

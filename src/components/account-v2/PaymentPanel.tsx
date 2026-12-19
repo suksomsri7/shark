@@ -1,7 +1,7 @@
 "use client";
 
-import { useRouter } from "next/navigation";
-import { useCallback, useRef, useState, useTransition } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import { MoneyText } from "@/components/ui/MoneyText";
 import { formatDateTh } from "@/lib/ui/date";
 import { payChannelLabel } from "@/lib/modules/account/pay-channel-label";
@@ -12,6 +12,8 @@ import {
 } from "@/lib/modules/account/payment-actions";
 import type { PaymentPanelData } from "@/lib/modules/account/payment";
 import { SlideOver } from "./SlideOver";
+import { LegalWarnings } from "./LegalWarnings";
+import type { LegalWarning } from "@/lib/core/settings/legal/warnings";
 import { PaymentSection, boxTieOff, newPayBox, textsFor, type PayBox } from "./PaymentSection";
 
 // ─────────────────────────────────────────────────────────────
@@ -25,11 +27,14 @@ export function PaymentPanel({
   docId,
   triggerLabel,
   triggerClassName,
+  autoOpenOnQuery = false,
 }: {
   systemId: string;
   docId: string;
   triggerLabel: string;
   triggerClassName?: string;
+  /** ACCOUNT-FIX A2 — เปิดแผงเองเมื่อ URL มี `?pay=1` (มาจาก "อนุมัติและรับชำระ/บันทึกจ่าย") · ใส่เฉพาะปุ่มหลักตัวเดียวของหน้า */
+  autoOpenOnQuery?: boolean;
 }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
@@ -42,6 +47,9 @@ export function PaymentPanel({
   const [voidingId, setVoidingId] = useState("");
   const [voidReason, setVoidReason] = useState("บันทึกผิดรายการ");
   const keyRef = useRef("");
+  // ACC T1.7 — คำเตือนที่ต้องติ๊กยืนยัน (ลงเดือนที่ยื่นแล้ว) · ได้จากผลของ action แล้วกดบันทึกซ้ำพร้อมรหัสที่ยืนยัน
+  const [legal, setLegal] = useState<LegalWarning[]>([]);
+  const [ackCodes, setAckCodes] = useState<string[]>([]);
 
   const load = useCallback(
     (focusNew: boolean) =>
@@ -50,7 +58,8 @@ export function PaymentPanel({
         setData(d);
         if (d && focusNew) {
           const today = new Date().toISOString().slice(0, 10);
-          setBoxes([newPayBox(today, d.outstanding, d.channels[0]?.id ?? null)]);
+          // G16: ไม่เลือกช่องทางให้เอง — ผู้ใช้ต้องเลือก (เดิมตั้งช่องแรก/ว่าง แล้ว server บันทึกเป็นเงินสดโดยไม่มีใครเลือก)
+          setBoxes([newPayBox(today, d.outstanding, null, d.whtSuggest, d.wht)]);
           keyRef.current = `pay-${docId}-${Date.now()}`;
         }
       }),
@@ -64,6 +73,18 @@ export function PaymentPanel({
     load(true);
   };
 
+  // ACCOUNT-FIX A2 — `?pay=1` เปิดแผงครั้งเดียวต่อการเข้าหน้า (ref กันเปิดซ้ำตอน router.refresh หลังบันทึก)
+  const searchParams = useSearchParams();
+  const autoOpened = useRef(false);
+  const wantAutoOpen = autoOpenOnQuery && searchParams.get("pay") === "1";
+  useEffect(() => {
+    if (!wantAutoOpen || autoOpened.current) return;
+    autoOpened.current = true;
+    openPanel();
+    // openPanel เปลี่ยนทุก render (ไม่ได้ memo) — ตั้งใจรันตาม wantAutoOpen เท่านั้น
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [wantAutoOpen]);
+
   const submit = () =>
     startTransition(async () => {
       setError("");
@@ -71,6 +92,12 @@ export function PaymentPanel({
       const rows = boxes.filter((b) => boxTieOff(b) > 0);
       if (rows.length === 0) {
         setError("กรุณากรอกจำนวนเงินอย่างน้อย 1 ครั้ง");
+        return;
+      }
+      // G16: ต้องเลือกช่องทางเองทุกครั้งที่มียอด — ข้อความขึ้นข้างปุ่มบันทึก (pay-error-foot) + ที่หัวแผง
+      const noChannel = boxes.findIndex((b) => boxTieOff(b) > 0 && !b.financeAccountId);
+      if (noChannel >= 0) {
+        setError(`เลือกช่องทางรับ/จ่ายเงินของครั้งที่ ${noChannel + 1} ก่อนบันทึก`);
         return;
       }
       const res = await recordPaymentsAction(
@@ -81,18 +108,33 @@ export function PaymentPanel({
           financeAccountId: b.financeAccountId,
           amountSatang: b.amountSatang,
           note: b.note,
-          whtIncomeType: b.whtOn ? (b.whtIncomeType as never) : null,
+          // ACC T3.1 ▸ รหัสขยาย (ADVERTISING ฯลฯ) ส่งเป็น whtIncomeCode · ม.40 ให้เซิร์ฟเวอร์แปลง ◂
+          whtIncomeType: b.whtOn && /^M40_[1-8]$/.test(b.whtIncomeType) ? (b.whtIncomeType as never) : null,
+          whtIncomeCode: b.whtOn ? b.whtIncomeType : null,
           whtRateBp: b.whtOn ? b.whtRateBp : null,
           whtAmountSatang: b.whtOn ? b.whtAmountSatang : 0,
+          whtChannel: b.whtOn && b.whtEwht ? "EWHT" : "NORMAL",
+          whtCondition: b.whtOn ? (b.whtCondition ?? "WITHHOLD") : "WITHHOLD",
+          ewhtRef: b.whtOn && b.whtEwht ? (b.ewhtRef ?? "") : null,
           feeSatang: b.feeSatang,
           cheque: b.chequeOn ? { chequeNo: b.chequeNo, bankName: b.bankName, chequeDate: b.chequeDate } : null,
         })),
         keyRef.current,
+        ackCodes,
       );
       if (!res.ok) {
+        if (res.legal) {
+          setLegal(res.legal.warnings);
+          setAckCodes([]);
+          setError("มีคำเตือนตามกฎหมาย — อ่านแล้วติ๊ก «รับทราบคำเตือนและทำต่อ» แล้วกดบันทึกอีกครั้ง");
+          return;
+        }
         setError(res.reason);
         return;
       }
+      // ACC T2.6 ▸ คำเตือนที่ไม่บล็อก (รับเงินย้อนเดือน → ใบกำกับลงเดือนนั้น) แสดงต่อหลังบันทึกสำเร็จ ◂
+      setLegal(res.warnings ?? []);
+      setAckCodes([]);
       setOk(
         res.certNos.length > 0
           ? `บันทึกแล้ว ${res.recorded} ครั้ง · ออกเอกสารหัก ณ ที่จ่าย ${res.certNos.join(", ")}`
@@ -107,11 +149,19 @@ export function PaymentPanel({
   const confirmVoid = (paymentId: string) =>
     startTransition(async () => {
       setError("");
-      const res = await voidPaymentV2Action(systemId, docId, paymentId, voidReason.trim() || "ยกเลิกการชำระ");
+      const res = await voidPaymentV2Action(systemId, docId, paymentId, voidReason.trim(), ackCodes) /* ACC T4.4 ▸ เหตุผลว่าง = service ตอบให้ระบุ (ไม่เติมเอง) ◂ */;
       if (!res.ok) {
+        if (res.legal) {
+          setLegal(res.legal.warnings);
+          setAckCodes([]);
+          setError("มีคำเตือนตามกฎหมาย — อ่านแล้วติ๊ก «รับทราบคำเตือนและทำต่อ» แล้วกดยืนยันยกเลิกอีกครั้ง");
+          return;
+        }
         setError(res.reason);
         return;
       }
+      setLegal([]);
+      setAckCodes([]);
       setVoidingId("");
       setOk("ยกเลิกการชำระแล้ว (ระบบกลับรายการบัญชีให้อัตโนมัติ)");
       load(true);
@@ -130,7 +180,16 @@ export function PaymentPanel({
         onClose={() => setOpen(false)}
         title={`${t?.title ?? "รับชำระเงิน"} · ${data?.docNo ?? ""}`}
         testId="payment-slideover"
+        // G4: ใบที่ชำระครบ (canRecord=false) ไม่มีปุ่ม "บันทึกการชำระ" — เหลือแค่ประวัติ + ยกเลิกรายการ
         actions={
+          data && !data.canRecord ? undefined : (
+          <>
+          {/* G16: ข้อความผิดพลาด (เช่น ยอดเกิน) อยู่ที่หัวแผง ไกลจากปุ่มบันทึกบนมือถือ → แสดงซ้ำข้างปุ่มด้วย */}
+          {error && (
+            <span className="mr-auto min-w-0 flex-1 text-xs" style={{ color: "var(--color-danger)" }} role="alert" data-testid="pay-error-foot">
+              {error}
+            </span>
+          )}
           <button
             type="button"
             className="btn btn-primary h-11 text-sm md:h-9"
@@ -140,10 +199,17 @@ export function PaymentPanel({
           >
             {pending ? "กำลังบันทึก…" : "บันทึกการชำระ"}
           </button>
+          </>
+          )
         }
       >
         {error && <p className="mb-2 text-sm text-[color:var(--color-danger)]" data-testid="pay-error">{error}</p>}
         {ok && <p className="mb-2 text-sm text-[color:var(--color-accent)]" data-testid="pay-ok">{ok}</p>}
+        {legal.length > 0 && (
+          <div className="mb-3">
+            <LegalWarnings key={legal.map((w) => w.code + w.messageTh).join("|")} warnings={legal} onAckChange={setAckCodes} testId="pay-legal-warnings" />
+          </div>
+        )}
         {!data ? (
           <p className="text-sm text-[color:var(--color-muted)]">กำลังโหลด…</p>
         ) : (
@@ -170,6 +236,8 @@ export function PaymentPanel({
                 alreadyPaidSatang={data.paidTotal}
                 whtBaseSatang={data.whtBaseSatang}
                 docTotalLabel={`ยอด${data.docLabel}`}
+                whtSuggest={data.whtSuggest}
+                wht={data.wht}
               />
             )}
 
@@ -180,7 +248,7 @@ export function PaymentPanel({
                   <div key={p.id} className="flex flex-col gap-1 border-b pb-1 text-sm last:border-0">
                    <div className="flex items-center justify-between gap-2">
                     <span className={p.voidedAt ? "line-through opacity-60" : ""}>
-                      ครั้งที่ {i + 1} · {formatDateTh(p.paidAt.toString().slice(0, 10))} ·{" "}
+                      ครั้งที่ {i + 1} · {formatDateTh(p.paidAt)} ·{" "}
                       {p.financeName ?? payChannelLabel(p.channel)}
                       {p.chequeNo ? ` · เช็ค ${p.chequeNo}` : ""}
                       {p.certNo ? ` · ${p.certNo}` : ""}

@@ -8,7 +8,7 @@ import Link from "next/link";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { AccountIcon } from "./AccountIcon";
-import { RowActions, type RowActionItem } from "./RowActions";
+import { RowActions, type RowActionItem, type RowActionsDangerItem } from "./RowActions";
 import { FinanceSubTabsBar } from "./FinanceSubTabsBar";
 import { formatBaht } from "@/lib/ui/money";
 
@@ -23,6 +23,8 @@ export type FinanceCard = {
   monthText: string; // "เดือนนี้ +฿126,350.00" | "เดือนนี้ เติมแล้ว 2 ครั้ง"
   monthNegative: boolean;
   rowActions: RowActionItem[];
+  /** audit 1214 (R2 "อื่น") — "ปิดใช้งาน" ผ่านกล่องยืนยัน (เดิมกดแล้วทำทันที) */
+  rowDanger?: RowActionsDangerItem;
 };
 
 export type FinanceGroupCard = {
@@ -91,7 +93,11 @@ export function FinancePanel({
       />
 
       {errText && <p className="text-sm text-[color:var(--color-danger)]" data-testid="finance-err">{errText}</p>}
-      {okText === "transfer" && <p className="text-sm font-medium" data-testid="finance-ok">โอนเงินระหว่างช่องทางสำเร็จ</p>}
+      {okText && (
+        <p className="text-sm font-medium" data-testid="finance-ok">
+          {okText === "transfer" ? "โอนเงินระหว่างช่องทางสำเร็จ" : okText}
+        </p>
+      )}
 
       {/* แถบแท็บย่อยของหมวดการเงิน (WO 5.2: แยกเป็น FinanceSubTabsBar ใช้ร่วม 3 หน้า) */}
       <FinanceSubTabsBar subTabs={subTabs} />
@@ -126,7 +132,7 @@ export function FinancePanel({
                             {a.code}
                           </span>
                         )}
-                        <RowActions trigger="icon" label="ทำรายการ" testId={`finance-row-actions-${a.id}`} items={a.rowActions} />
+                        <RowActions trigger="icon" label="ทำรายการ" testId={`finance-row-actions-${a.id}`} items={a.rowActions} danger={a.rowDanger} />
                       </div>
                     </div>
                     <div className="mt-2 text-xl font-semibold" data-testid={`finance-balance-${a.id}`}>

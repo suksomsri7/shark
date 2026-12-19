@@ -595,7 +595,7 @@ export function RegisterScreen(props: RegisterScreenProps) {
 
   // ═══════ POS P1.13U ใบกำกับภาษีเต็มรูป (มติ 1–3) ═══════
   //   ผู้ซื้อ + จำไว้กับสมาชิก อยู่ในหน่วยความจำของจอเท่านั้น — บิลใหม่/พักบิล/เรียกคืน (resetBill) = หาย (บิลที่พักไม่เก็บผู้ซื้อ · ไม่มีข้อผิดพลาด)
-  const [taxInv, setTaxInv] = useState<{ buyer: TaxInvoiceBuyerInput; remember: boolean } | null>(null);
+  const [taxInv, setTaxInv] = useState<{ buyer: TaxInvoiceBuyerInput; remember: boolean; /** ACC T2.11 ▸ รหัสคำเตือนที่ติ๊กรับทราบ (ไม่มีเลขผู้ซื้อ) ◂ */ ack?: string[] } | null>(null);
   /** ร้านนี้ไม่มีกุญแจ DBD (รู้จากครั้งแรกที่ค้น) ⇒ ซ่อนปุ่มค้นจนกว่าจะโหลดหน้าใหม่ */
   const [dbdOff, setDbdOff] = useState(false);
   /**
@@ -1263,7 +1263,7 @@ export function RegisterScreen(props: RegisterScreenProps) {
   // POS P1.12U มติ 1: มีสมาชิก/คูปอง = ยอดของเซิร์ฟเวอร์เท่านั้น ⇒ quote ยังไม่ตรงรุ่น = ยอดรอ (—) เหมือนบรรทัดตัวเลือก
   // POS P2.2U fix รอบ 1 F3: ตะกร้าที่ใช้ชั้นราคา (โปร/ช่องทาง ≠ หน้าร้าน) = ยอดรอ (—) จน quote ของเซิร์ฟเวอร์ตรงรุ่น · ชำระ/ส่งขายใช้ quote เท่านั้นเหมือนเดิม
   const priceLayer = cartUsesPriceLayer(cart);
-  const totalsPending = !quoteFresh && (cart.lines.some(isPricedByServer) || !!cart.memberId || !!cart.couponCode || priceLayer);
+  const totalsPending = !quoteFresh && (cart.lines.some(isPricedByServer) || !!cart.memberId || !!cart.couponCode || priceLayer || cart.lines.some((l) => (l.kind === "product" && !!known.current.get(l.productId)?.vatTreatment) || (l.kind === "custom" && !!l.vatTreatment))); // ACC T1.8 · T1.8b (รายการกำหนดเอง) ◂
   const shownTotals: CartTotalsModel | null = totalsPending ? null : (quoteFresh ?? (local ? { ...local } : quote?.q ?? null));
   // POS P1.9 (S15): จุดขายบังคับเปิดกะ แต่เครื่องนี้ยังไม่มีกะ = ล็อกปุ่มชำระ + การ์ด "เปิดกะก่อนเริ่มขาย"
   const shiftBlocked = !!status?.shiftRequired && !status?.shift;
@@ -1387,7 +1387,7 @@ export function RegisterScreen(props: RegisterScreenProps) {
       index: i,
       ...(badge ? { badge } : {}),
       ...(lineError ? { error: lineError } : {}),
-      name: l.kind === "custom" ? l.name : prod ? displayName(prod, locale) : (heldNames.current.get(l.productId) ?? "-"),
+      name: l.kind === "custom" ? (l.vatTreatment ? `${l.name} ${t(`custom.vatMark.${l.vatTreatment}`)}` : l.name) : prod ? displayName(prod, locale) : (heldNames.current.get(l.productId) ?? "-"), // ACC T1.8b ▸ ป้ายชนิด VAT ของรายการกำหนดเอง ◂
       qty: l.qty,
       unitPriceSatang: unit,
       grossSatang: ql?.grossSatang ?? ll?.grossSatang ?? unit * l.qty,
@@ -1803,6 +1803,8 @@ export function RegisterScreen(props: RegisterScreenProps) {
     if (c.memberId || c.couponCode) return null;
     // POS P2.2U ▸ มติ 5: ราคาโปร/ช่องทางอื่น = ยอดจากเซิร์ฟเวอร์เท่านั้น (บรรทัดที่ไทล์/quote ล่าสุดบอกว่ามาจากโปร · บิลที่มีช่องทาง ≠ หน้าร้าน) ◂
     if (cartUsesPriceLayer(c)) return null;
+    // ACC T1.8 ▸ ตะกร้าที่มีสินค้ายกเว้น/0%/เก็บแทน = VAT ตามบรรทัด → ยอดจากเซิร์ฟเวอร์เท่านั้น (ตัวคิดในเครื่องถอด VAT ทั้งบิล) ◂
+    if (c.lines.some((l) => (l.kind === "product" && !!known.current.get(l.productId)?.vatTreatment) || (l.kind === "custom" && !!l.vatTreatment))) return null; // ACC T1.8b ◂
     const r = priceLocal(c, localCap);
     if (!r || !r.ok) return null;
     return {
@@ -2173,8 +2175,8 @@ export function RegisterScreen(props: RegisterScreenProps) {
       if (r.code === "PIN_INVALID" || r.code === "PIN_LOCKED" || r.code === "PIN_THROTTLED" || r.code === "APPROVAL_MISMATCH") setDiscAuth(null); // POS P1.18U ▸ 10a ◂
       if ((r.code === "APPROVAL_REQUIRED" || r.code === "PENDING_APPROVAL") && "requestId" in r) setApprovalHandoff({ requestId: r.requestId, ...(r.heldCartId ? { heldCartId: r.heldCartId } : {}) });
       // P1.13U มติ 2: เลขผู้เสียภาษีถูกปฏิเสธตอนบันทึก ⇒ เปิดกล่องใบกำกับซ้ำพร้อมข้อความ (คีย์บิลเดิม · ไม่มีบิล)
-      if (r.code === "TAX_ID_INVALID" && sale.taxInvoice)
-        setLayers((s) => (s.some((l) => l.kind === "taxInvoice") ? s : [...s, { kind: "taxInvoice", errorKey: taxInvoiceRefusalKey("TAX_ID_INVALID") }]));
+      if ((r.code === "TAX_ID_INVALID" || r.code === "LEGAL_ACK_REQUIRED") /* ACC T2.11 ◂ */ && sale.taxInvoice)
+        setLayers((s) => (s.some((l) => l.kind === "taxInvoice") ? s : [...s, { kind: "taxInvoice", errorKey: taxInvoiceRefusalKey(r.code) }]));
       if (r.code === "PRICE_CHANGED" && "grandTotalSatang" in r) {
         // ยอดสดจากคำตอบ (ไม่ต้อง quote ซ้ำ) — ผู้ใช้ต้องกดยืนยันใหม่กับยอดนี้
         setQuote({
@@ -2240,6 +2242,7 @@ export function RegisterScreen(props: RegisterScreenProps) {
     if (taxInv) {
       sale.taxInvoice = taxInv.buyer;
       if (taxInv.remember && cart.memberId) sale.rememberBuyer = true;
+      if (taxInv.ack && taxInv.ack.length) sale.taxInvoiceAck = taxInv.ack; // ACC T2.11 ◂
     }
     // POS P3.6U ▸ CD-P36U-3/4: บริษัท + ดีลของบิล (ตัวตัดสินจริง = เซิร์ฟเวอร์ · CUSTOMER_INVALID / DEAL_INVALID ไม่มีบิล) ◂
     if (creditUi && company) sale.customerPartyId = company.partyId;
@@ -2973,9 +2976,9 @@ export function RegisterScreen(props: RegisterScreenProps) {
         return (
           <CustomItemDialog
             key={k}
-            onAdd={(name, price) => {
+            onAdd={(name, price, vatTreatment) => {
               if (cart.lines.length >= REGISTER_MAX_LINES) return { key: "errors.tooManyLines", values: { max: REGISTER_MAX_LINES } };
-              addLine({ kind: "custom", name, unitPriceSatang: price, qty: 1 });
+              addLine({ kind: "custom", name, unitPriceSatang: price, qty: 1, ...(vatTreatment && vatTreatment !== "STANDARD" ? { vatTreatment } : {}) }); // ACC T1.8b ◂
               pop();
               return null;
             }}
@@ -3127,9 +3130,9 @@ export function RegisterScreen(props: RegisterScreenProps) {
             onDbdOff={() => setDbdOff(true)}
             externalErrorKey={l.errorKey ?? null}
             onCancel={() => setLayers((s) => s.filter((x) => x.kind !== "taxInvoice"))}
-            onSave={(buyer, remember) => {
-              setTaxInv({ buyer, remember });
-              if (payError?.code === "TAX_ID_INVALID" || payError?.code === "VALIDATION") setPayError(null);
+            onSave={(buyer, remember, ack) => {
+              setTaxInv({ buyer, remember, ack });
+              if (payError?.code === "TAX_ID_INVALID" || payError?.code === "VALIDATION" || payError?.code === "LEGAL_ACK_REQUIRED") setPayError(null);
               setLayers((s) => s.filter((x) => x.kind !== "taxInvoice"));
             }}
           />

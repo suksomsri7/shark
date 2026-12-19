@@ -101,7 +101,7 @@ export const STATIC_KIND_ACCESS: Record<StaticProposalKind, { module: string; ac
   kanban_create_card: { module: "kanban", action: "kanban.card.create" },
   kanban_create_board: { module: "kanban", action: "kanban.board.create" },
   // บันทึกค่าใช้จ่ายเข้าบัญชี → ใช้ action จริงของโมดูลบัญชี (สร้างเอกสาร) = account.doc.create
-  record_expense: { module: "account", action: "account.doc.create" },
+  record_expense: { module: "account", action: "account.expense.create" }, // audit 1214 รอบ 2 (A) ▸ ค่าใช้จ่าย = ฝั่งรายจ่าย ◂
   // Phase B1 — action string ตรงกับปุ่มจริง (ดู */actions.ts)
   pos_create_sale: { module: "pos", action: "pos.sale.create" },
   pos_draft_po: { module: "inventory", action: "inventory.po.create" }, // POS P3.9 ▸ R5 มติ 8: ร่าง PO (DRAFT) ◂

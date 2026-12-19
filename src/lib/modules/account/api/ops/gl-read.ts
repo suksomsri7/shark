@@ -16,7 +16,7 @@
 
 import { z } from "zod";
 import type { AccountAssetStatus } from "@prisma/client";
-import { csvRow } from "@/lib/core/csv";
+import { csvCell, csvRow } from "@/lib/core/csv";
 import { listAssets } from "../../asset";
 import { assetDetail, previewDepreciation } from "../../asset-v2";
 import { chartTree, ledgerDetail, listLedgers, listMappings, mappingKeyLabel } from "../../coa";
@@ -32,8 +32,18 @@ import {
 } from "../../journal-v2";
 import { currentPeriodKey, isPeriodKey, listPeriods, listVatFilings, periodChecklist } from "../../period-close";
 import { fiscalYearEndMonth, getPolicy } from "../../policy";
-import { agingReport, balanceSheet, cashFlow, pp30, pp30Csv, profitLoss, trialBalance } from "../../reports";
+import { agingReport, balanceSheet, cashFlow, pp30, pp30Csv, profitLoss, purchaseTaxCsv, trialBalance } from "../../reports";
+import { purchaseTaxView } from "../serialize-purchase-tax";
 import { defineOp, type ApiOp } from "../op";
+import { pndFiledDifferences, vatFiledDifferences } from "../../filed-differences";
+import { filingHistory } from "../../filing-history";
+import { revenueWithoutVat } from "../../revenue-novat";
+import { ymd } from "../serialize";
+import { STATEMENT_DRAFT_LABEL_TH, statementDraft } from "../../fiscal-rules";
+import { actorCanSeePayroll } from "../../payroll-mask"; // audit 1214 A2 (มติข้อ 12) ◂
+import { bookHeaderOf, journalBookPage, journalBookTitleTh, subsidiaryLedger, SUBSIDIARY_TITLE_TH } from "../../books-report";
+import { parkedOutputVat } from "../../tax-point";
+import { pendingInputVat } from "../../input-vat";
 import { ApiError, paged, type PagedInfo } from "../respond";
 import {
   agingView,
@@ -58,6 +68,15 @@ import {
 } from "../serialize-gl";
 
 const noQuery = z.object({}).strict();
+
+/**
+ * ACC T4.6 ▸ งบการเงิน (งบทดลอง · กำไรขาดทุน · ฐานะการเงิน · กระแสเงินสด) = ร่างสำหรับผู้ทำบัญชี/ผู้สอบบัญชี
+ *   ช่อง REST: draft · draftLabelTh · draftWarning (รูปคำเตือนกลาง) · CSV บรรทัดแรก = ป้าย ◂
+ */
+function statementDraftRest() {
+  const d = statementDraft();
+  return { draft: d.draft, draftLabelTh: d.labelTh, draftWarning: d.warning };
+}
 const YMD = /^\d{4}-\d{2}-\d{2}$/;
 const YM = /^\d{4}-(0[1-9]|1[0-2])$/;
 /** วัน หรือ เดือน — รายงานคิดเป็น "งวด" อยู่แล้ว ⇒ รับได้ทั้งคู่ (ดูหัวไฟล์) */
@@ -125,7 +144,7 @@ const chartList = defineOp({
   action: "account.journal.view",
   summary: "The whole chart of accounts: a flat list, the 3-level tree and balances per account type.",
   label: "ผังบัญชีทั้งผัง",
-  tool: { name: "account_chart_of_accounts", hint: "Use to find the accountId of a ledger account before posting a manual journal entry." },
+  tool: { name: "account_chart_of_accounts", skill: "account_ledger", hint: "Use to find the accountId of a ledger account before posting a manual journal entry." },
   input: chartListInput,
   test: "B4-G1.1",
   async handler({ actor, input }) {
@@ -167,6 +186,7 @@ const chartGet = defineOp({
 
 const mappingsList = defineOp({
   id: "mappings.list",
+  tool: { name: "account_mappings", skill: "account_ledger", hint: "Use to see which ledger accounts the system posts to automatically (receivables, VAT, cash and so on)." }, // ACC T7.1 ◂
   method: "GET",
   path: "/mappings",
   kind: "read",
@@ -182,6 +202,7 @@ const mappingsList = defineOp({
 
 const docTypeAccountsList = defineOp({
   id: "doc-type-accounts.list",
+  tool: { name: "account_doc_type_accounts", skill: "account_ledger", hint: "Use to see the default income or expense account of each document type." }, // ACC T7.1 ◂
   method: "GET",
   path: "/doc-type-accounts",
   kind: "read",
@@ -224,7 +245,7 @@ const journalList = defineOp({
   paged: true,
   summary: "Journal entries with paging, plus entry counts per book and debit/credit totals for the filtered range.",
   label: "สมุดรายวัน",
-  tool: { name: "account_list_journal", hint: "Use for bookkeeping questions about journal entries and which book they were posted to." },
+  tool: { name: "account_list_journal", skill: "account_ledger", hint: "Use for bookkeeping questions about journal entries and which book they were posted to." },
   input: journalListInput,
   test: "B4-G2.1",
   async handler({ actor, input }) {
@@ -241,7 +262,7 @@ const journalList = defineOp({
     }
     const res = await listJournalPaged(
       { tenantId: actor.tenantId, systemId: actor.systemId },
-      { book: input.book, from, to, q: input.q, needsReview: input.needsReview, page, pageSize },
+      { book: input.book, from, to, q: input.q, needsReview: input.needsReview, page, pageSize, showPayroll: actorCanSeePayroll(actor) },
     );
     const byBook = Object.fromEntries(BOOKS.map((b) => [b, res.tabCounts[b] ?? 0]));
     return paged(res.rows.map(journalRow), pageInfoFrom(res.total, res.page, res.pageSize), {
@@ -253,6 +274,7 @@ const journalList = defineOp({
 
 const journalGet = defineOp({
   id: "journal.get",
+  tool: { name: "account_get_journal", skill: "account_ledger", hint: "Use for one journal entry with all its lines." }, // ACC T7.1 ◂
   method: "GET",
   path: "/journal/{id}",
   kind: "read",
@@ -262,7 +284,7 @@ const journalGet = defineOp({
   input: noQuery,
   test: "B4-G2.6",
   async handler({ actor, params }) {
-    const d = await journalEntryDetail({ tenantId: actor.tenantId, systemId: actor.systemId }, params.id ?? "");
+    const d = await journalEntryDetail({ tenantId: actor.tenantId, systemId: actor.systemId }, params.id ?? "", { showPayroll: actorCanSeePayroll(actor) });
     if (!d) throw new Error(ERR.JOURNAL_ENTRY_NOT_FOUND);
     return journalDetail(d);
   },
@@ -292,7 +314,7 @@ const reportsGeneralLedger = defineOp({
   async handler({ actor, input }) {
     const g = await generalLedger(
       { tenantId: actor.tenantId, systemId: actor.systemId },
-      { accountId: input.accountId, from: dayStart(input.from), to: dayEnd(input.to) },
+      { accountId: input.accountId, from: dayStart(input.from), to: dayEnd(input.to), showPayroll: actorCanSeePayroll(actor) },
     );
     if (!g.account) throw new Error(ERR.LEDGER_NOT_FOUND);
     return generalLedgerView(g);
@@ -326,7 +348,7 @@ const reportsTrialBalance = defineOp({
       periodOf(input.from),
       periodOf(input.to),
     );
-    return trialBalanceView(tb);
+    return { ...trialBalanceView(tb), ...statementDraftRest() };
   },
   csv(_ctx, data) {
     const d = data as ReturnType<typeof trialBalanceView>;
@@ -336,7 +358,7 @@ const reportsTrialBalance = defineOp({
     );
     const t = d.totals;
     const total = csvRow(["", "รวม", "", t.openingDebitSatang, t.openingCreditSatang, t.movementDebitSatang, t.movementCreditSatang, t.closingDebitSatang, t.closingCreditSatang]);
-    return [csvRow(cols), ...rows, total].join("\n");
+    return [csvRow([STATEMENT_DRAFT_LABEL_TH]), csvRow(cols), ...rows, total].join("\n");
   },
 });
 
@@ -363,11 +385,11 @@ const reportsProfitLoss = defineOp({
       periodOf(input.to),
       { compare: input.compare },
     );
-    return profitLossView(pl);
+    return { ...profitLossView(pl), ...statementDraftRest() };
   },
   csv(_ctx, data) {
     const d = data as ReturnType<typeof profitLossView>;
-    const out = [csvRow(["section", "code", "name", "amountSatang"])];
+    const out = [csvRow([STATEMENT_DRAFT_LABEL_TH]), csvRow(["section", "code", "name", "amountSatang"])];
     const push = (label: string, s: { rows: { code: string; name: string; amountSatang: number }[]; totalSatang: number }) => {
       for (const r of s.rows) out.push(csvRow([label, r.code, r.name, r.amountSatang]));
       out.push(csvRow([label, "", "รวม", s.totalSatang]));
@@ -401,11 +423,11 @@ const reportsBalanceSheet = defineOp({
     const bs = await balanceSheet(ctx, periodOf(input.asOf), {
       fiscalYearEndMonth: fiscalYearEndMonth(policy.fiscalYearStartMonth),
     });
-    return balanceSheetView(bs);
+    return { ...balanceSheetView(bs), ...statementDraftRest() };
   },
   csv(_ctx, data) {
     const d = data as ReturnType<typeof balanceSheetView>;
-    const out = [csvRow(["section", "code", "name", "amountSatang"])];
+    const out = [csvRow([STATEMENT_DRAFT_LABEL_TH]), csvRow(["section", "code", "name", "amountSatang"])];
     const push = (label: string, s: { rows: { code: string; name: string; amountSatang: number }[]; totalSatang: number }) => {
       for (const r of s.rows) out.push(csvRow([label, r.code, r.name, r.amountSatang]));
       out.push(csvRow([label, "", "รวม", s.totalSatang]));
@@ -437,11 +459,11 @@ const reportsCashFlow = defineOp({
       periodOf(input.from),
       periodOf(input.to),
     );
-    return cashFlowView(cf);
+    return { ...cashFlowView(cf), ...statementDraftRest() };
   },
   csv(_ctx, data) {
     const d = data as ReturnType<typeof cashFlowView>;
-    const out = [csvRow(["section", "code", "name", "amountSatang"])];
+    const out = [csvRow([STATEMENT_DRAFT_LABEL_TH]), csvRow(["section", "code", "name", "amountSatang"])];
     out.push(csvRow(["ยอดยกมา", "", "เงินสดต้นงวด", d.openingCashSatang]));
     for (const s of [d.operating, d.investing, d.financing]) {
       for (const r of s.rows) out.push(csvRow([s.activity, r.code, r.name, r.amountSatang]));
@@ -461,7 +483,7 @@ const pp30Input = z
       .int()
       .min(0)
       .optional()
-      .describe("VAT credit carried forward from the previous month, in satang. Default 0."),
+      .describe("Try another credit brought forward, in satang, without saving it. Default: the remembered credit from the previous month."),
   })
   .strict();
 
@@ -472,7 +494,7 @@ const reportsVatPp30 = defineOp({
   kind: "read",
   action: "account.tax.view",
   rate: "report",
-  summary: "Monthly VAT return (PP30): output VAT, input VAT and the net amount payable. Supports CSV (filing layout).",
+  summary: "Monthly VAT return (PP30) with every line: sales at the standard rate, zero rated and exempt sales, output VAT, purchases and input VAT, credit brought forward from the previous month (with where it came from), net payable or excess, the filing deadlines, reconciliation to the VAT ledger accounts and the filed or additional returns of the month. Supports CSV (filing layout).",
   label: "ภ.พ.30 รายเดือน",
   input: pp30Input,
   test: "B4-G3.10",
@@ -527,10 +549,133 @@ const reportsAging = defineOp({
   },
 });
 
+// ═══════════════ ACC T1.2 — ภาษีขายที่ค้างพัก ═══════════════
+
+const parkedVatInput = z
+  .object({
+    asOf: ymdField("asOf").optional(),
+    onlyPastMonth: z
+      .preprocess((v) => (v === "true" ? true : v === "false" ? false : v), z.boolean())
+      .optional()
+      .describe("Only invoices whose goods VAT is still parked after the invoice's month."),
+  })
+  .strict();
+
+const reportsParkedVat = defineOp({
+  id: "reports.parked-vat",
+  method: "GET",
+  path: "/reports/parked-vat",
+  kind: "read",
+  action: "account.tax.view",
+  rate: "report",
+  summary: "Output VAT still parked per invoice (goods awaiting a tax invoice, services awaiting payment), with age and the legal warning for goods VAT parked past the invoice's month.",
+  label: "ภาษีขายที่ค้างพัก",
+  input: parkedVatInput,
+  tool: { name: "account_parked_vat", skill: "account_vat", hint: "Use to find output VAT that has not reached the VAT return yet, and which invoices need a tax invoice." },
+  test: "T1.2-TP8",
+  async handler({ actor, input }) {
+    const asOf = input.asOf ? dayEnd(input.asOf) : undefined;
+    const r = await parkedOutputVat({ tenantId: actor.tenantId, systemId: actor.systemId }, { asOf, onlyPastMonth: input.onlyPastMonth });
+    return {
+      asOf: r.asOf.toISOString(),
+      rows: r.rows.map((x) => ({
+        documentId: x.documentId,
+        docNo: x.docNo,
+        issueDate: ymd(x.issueDate),
+        status: x.status,
+        contactName: x.contactName,
+        grandTotalSatang: x.grandTotal,
+        goodsVatSatang: x.goods,
+        serviceVatSatang: x.service,
+        ageDays: x.ageDays,
+        pastMonth: x.pastMonth,
+        warning: x.warning,
+      })),
+      total: { goodsVatSatang: r.total.goods, serviceVatSatang: r.total.service, goodsPastMonthSatang: r.total.goodsPastMonth, invoicesPastMonth: r.total.countPastMonth },
+      warning: r.warning,
+    };
+  },
+});
+
+// ═══════════════ ACC T1.5 — ใบกำกับภาษีซื้อรอรับ ═══════════════
+
+const pendingInputVatInput = z.object({ asOf: ymdField("asOf").optional() }).strict();
+
+const reportsPendingInputVat = defineOp({
+  id: "reports.pending-input-vat",
+  method: "GET",
+  path: "/reports/pending-input-vat",
+  kind: "read",
+  action: "account.tax.view",
+  rate: "report",
+  summary: "Input VAT parked while waiting for the vendor's tax invoice, per purchase document, with age, the last tax month it can still be claimed in (legal window) and a warning when that month has passed.",
+  label: "ใบกำกับภาษีซื้อรอรับ",
+  input: pendingInputVatInput,
+  tool: { name: "account_pending_input_vat", skill: "account_vat", hint: "Use to find purchases whose input VAT is still waiting for the vendor's tax invoice, and which ones are running out of the claim window." },
+  test: "T1.5-IV-API8",
+  async handler({ actor, input }) {
+    const asOf = input.asOf ? dayEnd(input.asOf) : undefined;
+    const r = await pendingInputVat({ tenantId: actor.tenantId, systemId: actor.systemId }, { asOf });
+    return {
+      asOf: r.asOf.toISOString(),
+      limitMonths: r.limitMonths,
+      source: r.source,
+      rows: r.rows.map((x) => ({
+        purchaseTaxInvoiceId: x.ptxId,
+        purchaseTaxInvoiceNo: x.ptxNo,
+        sourceId: x.sourceId,
+        sourceDocNo: x.sourceDocNo,
+        sourceDocType: x.sourceDocType,
+        sourceDate: ymd(x.sourceDate),
+        contactName: x.contactName,
+        contactTaxId: x.contactTaxId,
+        vatSatang: x.vat,
+        ageDays: x.ageDays,
+        lastClaimMonth: x.lastClaimYm,
+        monthsLeft: x.monthsLeft,
+        pastWindow: x.pastWindow,
+        warning: x.warning,
+      })),
+      total: { vatSatang: r.total.vat, count: r.total.count, pastWindowVatSatang: r.total.pastWindowVat, pastWindowCount: r.total.pastWindowCount },
+      warning: r.warning,
+    };
+  },
+});
+
+// ACC T1.6 ▸ รายงานภาษีซื้อ — โครงสร้างเดียวกับจอ/CSV (ตัวคิด pp30().purchaseTax) · เครื่องมือ AI ผ่าน op นี้ ◂
+const purchaseTaxInput = z.object({ period: periodField("period") }).strict();
+
+const reportsPurchaseTax = defineOp({
+  id: "reports.purchase-tax",
+  method: "GET",
+  path: "/reports/purchase-tax",
+  kind: "read",
+  action: "account.tax.view",
+  rate: "report",
+  summary:
+  "Purchase tax report (input VAT report) of one tax month: header (business name, tax id, head office or branch, tax month) with warnings; one row per purchase tax invoice claimed in the month, numbered from 1 each month and ordered by the date received, with the vendor's invoice date and number, vendor name, tax id and branch, value, VAT and notes (late-claim note, credit/debit note references, cancellations); manual journal adjustments on the input VAT account; reconciliation (report total = input VAT ledger movement = PP30 input VAT; value x rate ~= VAT per row); and, outside the report total, non-claimable input VAT by reason and input VAT still waiting for the vendor's tax invoice. Supports CSV.",
+  label: "รายงานภาษีซื้อ",
+  input: purchaseTaxInput,
+  tool: { name: "account_purchase_tax_report", skill: "account_vat", hint: "Use to list the input VAT claimed in a tax month (purchase tax report), check it reconciles with the ledger and PP30, or see which input VAT is not claimable or still waiting for a tax invoice." },
+  test: "T1.6-PT-API1",
+  async handler({ actor, input }) {
+    const r = await pp30({ tenantId: actor.tenantId, systemId: actor.systemId }, input.period);
+    return purchaseTaxView(r.purchaseTax);
+  },
+  async csv(ctx) {
+    const input = ctx.input as { period: string };
+    const r = await pp30({ tenantId: ctx.actor.tenantId, systemId: ctx.actor.systemId }, input.period);
+    const lines: string[] = [];
+    purchaseTaxCsv(r.purchaseTax, (cells) => lines.push(cells.map((v) => csvCell(typeof v === "number" ? (v / 100).toFixed(2) : v)).join(",")));
+    return "\uFEFF" + lines.join("\n");
+  },
+});
+
 // ═══════════════ งวดบัญชี ═══════════════
 
 const periodsList = defineOp({
   id: "periods.list",
+  tool: { name: "account_list_periods", skill: "account_close", hint: "Use to see which months are open, closed or filed." }, // ACC T7.1 ◂
   method: "GET",
   path: "/periods",
   kind: "read",
@@ -548,6 +693,7 @@ const periodsList = defineOp({
 
 const periodsChecklist = defineOp({
   id: "periods.checklist",
+  tool: { name: "account_period_checklist", skill: "account_close", hint: "Use before closing a month: what is still open or unreconciled." }, // ACC T7.1 ◂
   method: "GET",
   path: "/periods/{key}/checklist",
   kind: "read",
@@ -563,6 +709,135 @@ const periodsChecklist = defineOp({
     }
     const c = await periodChecklist({ tenantId: actor.tenantId, systemId: actor.systemId }, key);
     return checklistView(c);
+  },
+});
+
+// ACC T1.9 ▸ รายได้ที่ไม่มี VAT (เอกสารขาย + บิล POS ต่อเดือน · ยกเว้น / 0% / ไม่คิด VAT) ◂
+const ymField = (name: string) => z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, `${name} ต้องเป็นเดือนรูปแบบ YYYY-MM`);
+const revenueNoVatInput = z
+  .object({
+    from: ymField("from").describe("First month, `YYYY-MM`."),
+    to: ymField("to").describe("Last month, `YYYY-MM` (inclusive). At most 24 months after `from`."),
+  })
+  .strict();
+
+const reportsRevenueWithoutVat = defineOp({
+  id: "reports.revenue-without-vat",
+  method: "GET",
+  path: "/reports/revenue-without-vat",
+  kind: "read",
+  action: "account.tax.view",
+  rate: "report",
+  summary:
+  "Revenue that carried no VAT, per month: issued sales documents and POS bills, one row per line with no VAT, grouped as EXEMPT (line marked exempt), ZERO_RATED (0% line on a VAT document) or UNTAXED (document without VAT, no reason given - what a VAT-registered shop must check). Credit notes count negative; receipts and tax invoices issued from an invoice are counted at the invoice.",
+  label: "รายได้ที่ไม่มี VAT",
+  input: revenueNoVatInput,
+  tool: { name: "account_revenue_without_vat", skill: "account_vat", hint: "Use to check sales that carried no VAT in a VAT-registered shop, and whether each is exempt, zero-rated or simply untaxed." },
+  test: "T1.9-R1",
+  async handler({ actor, input }) {
+    if (input.from > input.to) throw new ApiError(422, "validation", "from ต้องไม่หลัง to", "`from` must not be after `to`.");
+    const [fy, fm] = input.from.split("-").map(Number);
+    const [ty, tm] = input.to.split("-").map(Number);
+    if ((ty - fy) * 12 + (tm - fm) > 23) throw new ApiError(422, "validation", "ช่วงเดือนยาวเกิน 24 เดือน", "The range may cover at most 24 months.");
+    const r = await revenueWithoutVat({ tenantId: actor.tenantId, systemId: actor.systemId }, input);
+    return {
+      from: r.from,
+      to: r.to,
+      vatRegistered: r.vatRegistered,
+      totals: { exemptSatang: r.totals.EXEMPT, zeroRatedSatang: r.totals.ZERO_RATED, untaxedSatang: r.totals.UNTAXED, totalSatang: r.totals.total, documents: r.totals.docCount },
+      months: r.byMonth.map((m) => ({ month: m.month, exemptSatang: m.EXEMPT, zeroRatedSatang: m.ZERO_RATED, untaxedSatang: m.UNTAXED, totalSatang: m.total })),
+      rows: r.rows.map((x) => ({
+        month: x.month,
+        date: ymd(x.date),
+        documentId: x.docId,
+        docNo: x.docNo,
+        docType: x.docType,
+        source: x.source,
+        contactName: x.contactName,
+        description: x.description,
+        category: x.category,
+        amountSatang: x.amount,
+      })),
+    };
+  },
+});
+
+// ACC T1.7 ▸ ผลต่างหลังยื่น + ประวัติเครื่องหมายยื่น (ภ.พ.30 + ภ.ง.ด.3/53) ◂
+const isoOrNull = (d: Date | null | undefined) => (d ? d.toISOString() : null);
+
+const periodsFiledDifferences = defineOp({
+  id: "periods.filed-differences",
+  tool: { name: "account_filed_differences", skill: "account_vat", hint: "Use to see entries posted into a month after its VAT return was filed." }, // ACC T7.1 ◂
+  method: "GET",
+  path: "/periods/{key}/filed-differences",
+  kind: "read",
+  action: "account.journal.view",
+  summary:
+  "Entries dated into a month after it was marked filed: for VAT (PP30) every posting into the month that changed output, input or parked VAT after the filing time, with document, effect, who and whether the legal warning was acknowledged; for withholding tax (PND3/53) every certificate issued or cancelled in the month after it was marked filed. Also returns the mark/unmark history. Totals are what an additional filing would add.",
+  label: "ผลต่างหลังยื่น",
+  input: noQuery,
+  test: "F17-R1",
+  async handler({ actor, params }) {
+    const key = params.key ?? "";
+    if (!isPeriodKey(key)) {
+      throw new ApiError(422, "validation", "งวดต้องเป็นรูปแบบ YYYY-MM (เดือน 01-12)", "Period must look like YYYY-MM.");
+    }
+    const ctx = { tenantId: actor.tenantId, systemId: actor.systemId };
+    const [vat, pnd, hVat, h3, h53] = await Promise.all([
+      vatFiledDifferences(ctx, key),
+      pndFiledDifferences(ctx, key),
+      filingHistory(ctx, "PP30", key),
+      filingHistory(ctx, 3, key),
+      filingHistory(ctx, 53, key),
+    ]);
+    const hist = (rows: typeof hVat) => rows.map((h) => ({ action: h.action, at: h.at.toISOString(), actorId: h.actorId, actorType: h.actorType, reason: h.reason, before: h.before }));
+    return {
+      period: key,
+      vat: {
+        filed: vat.filed,
+        filedAt: isoOrNull(vat.filedAt),
+        latestFiledAt: isoOrNull(vat.latestFiledAt),
+        totals: { outputSatang: vat.totals.output, inputSatang: vat.totals.input, parkedSatang: vat.totals.parked, netSatang: vat.totals.net },
+        notYetFiled: { outputSatang: vat.pending.output, inputSatang: vat.pending.input, netSatang: vat.pending.net },
+        rows: vat.rows.map((r) => ({
+          entryId: r.entryId,
+          entryNo: r.entryNo,
+          date: ymd(r.date),
+          postedAt: r.createdAt.toISOString(),
+          refType: r.refType,
+          refId: r.refId,
+          docNo: r.docNo,
+          docType: r.docType,
+          manual: r.manual,
+          outputSatang: r.outputDelta,
+          inputSatang: r.inputDelta,
+          parkedSatang: r.parkedDelta,
+          byId: r.byId,
+          byName: r.byName,
+          acknowledged: r.acknowledged,
+          inAdditionalFiling: !r.afterLatestFiling,
+        })),
+        history: hist(hVat),
+      },
+      pnd: {
+        forms: pnd.forms.map((f) => ({ form: f.form, filedAt: f.filedAt.toISOString() })),
+        totals: { pnd3Satang: pnd.totals["3"] ?? 0, pnd53Satang: pnd.totals["53"] ?? 0, byFormSatang: pnd.totals },
+        rows: pnd.rows.map((r) => ({
+          form: r.form,
+          certId: r.certId,
+          certNo: r.certNo,
+          contactName: r.contactName,
+          issueDate: ymd(r.issueDate),
+          change: r.change,
+          at: r.at.toISOString(),
+          whtSatang: r.whtDelta,
+          byId: r.byId,
+          byName: r.byName,
+          acknowledged: r.acknowledged,
+        })),
+        history: { pnd3: hist(h3), pnd53: hist(h53) },
+      },
+    };
   },
 });
 
@@ -582,7 +857,7 @@ const assetsList = defineOp({
   action: "account.asset.manage",
   summary: "Fixed asset register with cost, monthly depreciation, accumulated depreciation and net book value.",
   label: "ทะเบียนสินทรัพย์",
-  tool: { name: "account_assets", hint: "Use for fixed assets: cost, monthly depreciation and net book value." },
+  tool: { name: "account_assets", skill: "account_ledger", hint: "Use for fixed assets: cost, monthly depreciation and net book value." },
   input: assetsListInput,
   test: "B4-G5.1",
   async handler({ actor, input }) {
@@ -593,6 +868,7 @@ const assetsList = defineOp({
 
 const assetsGet = defineOp({
   id: "assets.get",
+  tool: { name: "account_get_asset", skill: "account_ledger", hint: "Use for one fixed asset with its depreciation schedule." }, // ACC T7.1 ◂
   method: "GET",
   path: "/assets/{id}",
   kind: "read",
@@ -612,6 +888,7 @@ const depreciationPreviewInput = z.object({ period: periodField("period").option
 
 const assetsDepreciationPreview = defineOp({
   id: "assets.depreciation-preview",
+  tool: { name: "account_depreciation_preview", skill: "account_ledger", hint: "Use to preview the depreciation entry of a month before running it." }, // ACC T7.1 ◂
   method: "GET",
   path: "/assets/depreciation/preview",
   kind: "read",
@@ -629,6 +906,119 @@ const assetsDepreciationPreview = defineOp({
   },
 });
 
+// ═══════════════ ACC T4.2 ▸ สมุดบัญชีแบบเต็ม ═══════════════
+
+const journalBookInput = z
+  .object({
+    from: ymdField("from"),
+    to: ymdField("to"),
+    book: z.enum(BOOKS).optional().describe("One journal book. Omit for every book."),
+    page: z.coerce.number().int().min(1).optional(),
+    pageSize: z.coerce.number().int().optional().describe("Entries per page, 1-500. Default 200. Read every page to get the whole book; nothing is cut."),
+  })
+  .strict();
+
+const reportsJournalBook = defineOp({
+  id: "reports.journal-book",
+  method: "GET",
+  path: "/reports/journal-book",
+  kind: "read",
+  action: "account.journal.view",
+  rate: "report",
+  paged: true,
+  summary:
+    "The journal book in full form: every entry of the range with every line (account code and name, description, debit, credit), in date order, with the report header (business name, tax id, branch, kind of book). Paged by entries; read every page for the whole book. Supports CSV (one row per line).",
+  label: "สมุดบัญชีรายวัน (แบบเต็ม)",
+  input: journalBookInput,
+  test: "T4.2-API.1",
+  async handler({ actor, input }) {
+    const ctx = { tenantId: actor.tenantId, systemId: actor.systemId };
+    const title = journalBookTitleTh(input.book ?? null);
+    const [header, r] = await Promise.all([
+      bookHeaderOf(ctx, title),
+      journalBookPage(ctx, { book: input.book ?? null, from: dayStart(input.from), to: dayEnd(input.to), page: input.page ?? 1, pageSize: input.pageSize ?? 200, showPayroll: actorCanSeePayroll(actor) }),
+    ]);
+    const rows = r.entries.map((e) => ({
+      id: e.id,
+      journalNo: e.docNo,
+      date: ymd(e.date),
+      book: e.book,
+      memo: e.memo,
+      refDocNo: e.refDocNo,
+      status: e.status,
+      lines: e.lines.map((l) => ({ accountCode: l.accountCode, accountName: l.accountName, contactName: l.contactName, note: l.note, debitSatang: l.debit, creditSatang: l.credit })),
+      totalDebitSatang: e.totalDebit,
+      totalCreditSatang: e.totalCredit,
+    }));
+    return paged(rows, pageInfoFrom(r.total, r.page, r.pageSize), {
+      header: { orgName: header.orgName, taxId: header.taxId, branch: header.branchLabel, bookTitle: title, from: input.from, to: input.to },
+      totals: { debitSatang: r.sumDebit, creditSatang: r.sumCredit },
+      warnings: header.warnings,
+    });
+  },
+  csv(_ctx, data) {
+    const d = data as { data?: { journalNo: string; date: string; book: string; memo: string | null; refDocNo: string | null; lines: { accountCode: string; accountName: string; note: string | null; debitSatang: number; creditSatang: number }[] }[] } | { journalNo: string }[];
+    const rows = (Array.isArray(d) ? d : (d.data ?? [])) as { journalNo: string; date: string; book: string; memo: string | null; refDocNo: string | null; lines: { accountCode: string; accountName: string; note: string | null; debitSatang: number; creditSatang: number }[] }[];
+    const out = [csvRow(["date", "journalNo", "book", "accountCode", "accountName", "description", "refDocNo", "debitSatang", "creditSatang"])];
+    for (const e of rows) for (const l of e.lines) out.push(csvRow([e.date, e.journalNo, e.book, l.accountCode, l.accountName, [e.memo, l.note].filter(Boolean).join(" · "), e.refDocNo ?? "", l.debitSatang, l.creditSatang]));
+    return out.join("\n");
+  },
+});
+
+const subsidiaryInput = z
+  .object({
+    side: z.enum(["AR", "AP"]).describe("AR = receivables per customer, AP = payables per vendor."),
+    from: ymdField("from"),
+    to: ymdField("to"),
+    contactId: z.string().min(1).max(40).optional().describe("One contact: also return its lines with a running balance. `none` = lines without a contact."),
+  })
+  .strict();
+
+const reportsSubsidiaryLedger = defineOp({
+  id: "reports.subsidiary-ledger",
+  method: "GET",
+  path: "/reports/subsidiary-ledger",
+  kind: "read",
+  action: "account.journal.view",
+  rate: "report",
+  summary:
+    "Subsidiary ledger of receivables (AR) or payables (AP) per contact, taken from the general ledger: opening, debit, credit and closing per contact; the totals equal the control account. With contactId also the lines of that contact. Supports CSV.",
+  label: "บัญชีย่อยลูกหนี้/เจ้าหนี้รายตัว",
+  input: subsidiaryInput,
+  test: "T4.2-API.2",
+  async handler({ actor, input }) {
+    const ctx = { tenantId: actor.tenantId, systemId: actor.systemId };
+    const title = SUBSIDIARY_TITLE_TH[input.side];
+    const [header, r] = await Promise.all([
+      bookHeaderOf(ctx, title),
+      subsidiaryLedger(ctx, { side: input.side, from: dayStart(input.from), to: dayEnd(input.to), contactId: input.contactId, showPayroll: actorCanSeePayroll(actor) }), // audit 1214 RV3 (S5) ◂
+    ]);
+    return {
+      header: { orgName: header.orgName, taxId: header.taxId, branch: header.branchLabel, bookTitle: title, from: input.from, to: input.to },
+      side: r.side,
+      account: r.account,
+      rows: r.rows.map((x) => ({ contactId: x.contactId, contactName: x.contactName, openingSatang: x.opening, debitSatang: x.debit, creditSatang: x.credit, closingSatang: x.closing })),
+      totals: { openingSatang: r.totals.opening, debitSatang: r.totals.debit, creditSatang: r.totals.credit, closingSatang: r.totals.closing },
+      detail: r.detail
+        ? {
+            contactId: r.detail.contactId,
+            contactName: r.detail.contactName,
+            openingSatang: r.detail.opening,
+            closingSatang: r.detail.closing,
+            lines: r.detail.lines.map((l) => ({ date: ymd(l.date), journalNo: l.docNo, memo: l.memo, debitSatang: l.debit, creditSatang: l.credit, balanceSatang: l.balance })),
+          }
+        : null,
+      warnings: header.warnings,
+    };
+  },
+  csv(_ctx, data) {
+    const d = data as { rows: { contactName: string; openingSatang: number; debitSatang: number; creditSatang: number; closingSatang: number }[] };
+    const out = [csvRow(["contactName", "openingSatang", "debitSatang", "creditSatang", "closingSatang"])];
+    for (const r of d.rows) out.push(csvRow([r.contactName, r.openingSatang, r.debitSatang, r.creditSatang, r.closingSatang]));
+    return out.join("\n");
+  },
+});
+
 export const GL_READ_OPS: ApiOp[] = [
   chartList,
   chartGet,
@@ -637,14 +1027,21 @@ export const GL_READ_OPS: ApiOp[] = [
   journalList,
   journalGet,
   reportsGeneralLedger,
+  reportsJournalBook,
+  reportsSubsidiaryLedger,
   reportsTrialBalance,
   reportsProfitLoss,
   reportsBalanceSheet,
   reportsCashFlow,
   reportsVatPp30,
   reportsAging,
+  reportsParkedVat,
+  reportsPendingInputVat,
+  reportsPurchaseTax,
   periodsList,
   periodsChecklist,
+  periodsFiledDifferences,
+  reportsRevenueWithoutVat,
   assetsList,
   assetsGet,
   assetsDepreciationPreview,

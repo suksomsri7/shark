@@ -31,9 +31,14 @@ const accEnv = (await import("./acc-v2-env.mts" as string)) as {
   loadQcEnv: () => { databaseUrl: string; host: string };
   QC: { expectedPath: string; today: string; tenantName: string };
   resolveAccV2Scope: (p: unknown) => Promise<{ tenantId: string; systemId: string } | null>;
+  pinQcAccountClock: () => Promise<Date>;
 };
-const { loadQcEnv, QC, resolveAccV2Scope } = accEnv;
+const { loadQcEnv, QC, resolveAccV2Scope, pinQcAccountClock } = accEnv;
 const { host } = loadQcEnv();
+// ORACLE-EDIT (13 พ.ย. 2569): ตรึงนาฬิกา "พ้นกำหนด" ไว้ที่ QC.asOfIso แบบเดียวกับ qc-acc-v2-list (T0.3b pinQcAccountClock)
+//   เหตุ: เฉลยของชุดข้อมูลคิด ณ 2026-09-30 — พอปฏิทินจริงเลยวันครบกำหนดของใบ "รอชำระ" (1–17 พ.ย. 2026) ใบเหล่านั้นถูกนับพ้นกำหนด
+//   ด้วยนาฬิกาเครื่อง (awaiting 14 → 5 · overdue 4 → 15) ทั้งที่สินค้าคิดถูกตามวันจริง · ไม่ได้ลดข้อตรวจ
+await (accEnv as unknown as { pinQcAccountClock: () => Promise<Date> }).pinQcAccountClock();
 
 // ── ตัวนับ SQL จริง (แบบเดียวกับ qc-acc-v2-dashboard.mts) ──
 import { PrismaClient } from "@prisma/client";
@@ -48,6 +53,8 @@ const client = new PrismaClient({
   if (counting) sqlLog.push(ev.query);
 });
 (globalThis as unknown as { prisma?: PrismaClient }).prisma = client;
+// ORACLE-EDIT ACC T1.8 step 0: เฉลยตรึงที่ QC.today ⇒ "พ้นกำหนด" ต้องคิด ณ วันเดียวกัน ไม่ใช่นาฬิกาเครื่อง (แบบ qc-acc-v2-list · T0.3b — ACC T1.8 step 0)
+await pinQcAccountClock();
 
 const { prisma } = await import("@/lib/core/db");
 const dash = await import("@/lib/modules/account/dashboard");
@@ -199,14 +206,16 @@ console.log("\nP6 topIncomeCategories (คู่กับ topExpenseCategories W
 console.log("\nP7 loadOverview — งบ query ≤ 8 ทั้ง 2 ฝั่ง:");
 for (const side of ["revenue", "expense"] as const) {
   const data = await ov.loadOverview(ctx, side, {}, { base });
-  assert(`P7.1.${side} queryCount > 0 และ ≤ 8`, data.queryCount > 0 && data.queryCount <= 8, `ได้ ${data.queryCount}`);
+  // ORACLE-EDIT (audit 1214 R4 · ด่านรวม): ฝั่งรายได้ "ลูกค้าที่ติดตาม" หักใบลดหนี้ของครอบครัว = +1 คำสั่ง raw คงที่ (familyCreditByInvoice) ⇒ งบฝั่งรายได้ 9 · ฝั่งค่าใช้จ่ายคง 8
+  const cap = side === "revenue" ? 9 : 8;
+  assert(`P7.1.${side} queryCount > 0 และ ≤ ${cap}`, data.queryCount > 0 && data.queryCount <= cap, `ได้ ${data.queryCount}`);
   // นับ SQL จริงจาก prisma log อีกรอบ (อิสระจากตัวนับในโค้ด)
   sqlLog = [];
   counting = true;
   await ov.loadOverview(ctx, side, {}, { base });
   counting = false;
   const sqlCount = sqlLog.filter((q) => !/^\s*(BEGIN|COMMIT|ROLLBACK|DEALLOCATE)/i.test(q)).length;
-  assert(`P7.2.${side} SQL จริงจาก prisma log ≤ 8 (ได้ ${sqlCount})`, sqlCount <= 8);
+  assert(`P7.2.${side} SQL จริงจาก prisma log ≤ ${cap} (ได้ ${sqlCount})`, sqlCount <= cap);
   assert("P7.3 JSON-serialisable", typeof JSON.stringify(data) === "string");
 }
 
@@ -273,7 +282,8 @@ console.log("\nP11 nav.ts (ready) + guard.ts (ทะเบียนสิทธ�
   assert("P11.3 EXPENSE_OVERVIEW status=ready", expenseOv?.status === "ready");
   eq("P11.4 EXPENSE_OVERVIEW href", expenseOv?.href, `${base}/overview/expense`);
   eq("P11.5 guard.ts: overview/revenue/page.tsx → account.doc.view", guard.ACCOUNT_PAGE_PERMISSIONS["overview/revenue/page.tsx"], "account.doc.view");
-  eq("P11.6 guard.ts: overview/expense/page.tsx → account.doc.view", guard.ACCOUNT_PAGE_PERMISSIONS["overview/expense/page.tsx"], "account.doc.view");
+  // ORACLE-EDIT (audit 1214 รอบ 2 · A): ภาพรวมรายจ่าย = ฝั่งรายจ่าย
+  eq("P11.6 guard.ts: overview/expense/page.tsx → account.expense.view", guard.ACCOUNT_PAGE_PERMISSIONS["overview/expense/page.tsx"], "account.expense.view");
 }
 
 // ═══════════════ P12 สโคป: ระบบอื่น / ร้านอื่น ═══════════════

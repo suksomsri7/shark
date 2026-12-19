@@ -223,7 +223,8 @@ try {
   // ═════════════════ T17 — ชุดข้อมูล QC (อ่านผ่านทางเดียวกับหน้าจริง) ═════════════════
   console.log("\nT17 ตั้งค่าของร้าน QC = เฉลย:");
   const qcSettings = await svc.getSettings(QCTX.tenantId, QCTX.systemId);
-  eq("T17.1 เลขที่เอกสาร 3 ชนิดที่ตั้งไว้", {
+  // ORACLE-EDIT (audit 1214 รอบ 2 · B): seed ตั้งรูปแบบเองแค่ใบเสนอราคา (ตัวอย่างร้านตั้งเอง) · ใบแจ้งหนี้/ค่าใช้จ่ายเป็นค่าเริ่มต้น (ไม่มีค่าตั้ง)
+  eq("T17.1 เลขที่เอกสาร: ใบเสนอราคา = ค่าที่ร้านตั้ง · ใบแจ้งหนี้/ค่าใช้จ่าย = ค่าเริ่มต้น (ไม่มีค่าตั้ง)", {
     INVOICE: qcSettings.doc.sequences.INVOICE,
     QUOTATION: qcSettings.doc.sequences.QUOTATION,
     EXPENSE: qcSettings.doc.sequences.EXPENSE,
@@ -250,11 +251,14 @@ try {
   const qcRows = await docSet.docNumberingRows(QCTX, (dt) => String(dt), d(QC.today));
   eq("T17.10 ตารางเลขที่เอกสารมีครบทุกชนิดที่ตั้งค่าได้", qcRows.length, D.numberedDocTypes);
   const ivRow = qcRows.find((r) => r.docType === "INVOICE")!;
+  // ORACLE-EDIT (audit 1214 รอบ 2 · B): ใบแจ้งหนี้ของร้าน QC ใช้รูปแบบเริ่มต้นแล้ว (เดิม INV-2609-####)
   assert(
-    `T17.11 ตัวอย่างเลขถัดไปของใบแจ้งหนี้ใช้รูปแบบที่ตั้งไว้ (ได้ ${ivRow.example})`,
-    /^INV-2609-\d{4}$/.test(ivRow.example),
+    `T17.11 ตัวอย่างเลขถัดไปของใบแจ้งหนี้ = รูปแบบเริ่มต้น IV-2026-09-#### (ได้ ${ivRow.example})`,
+    /^IV-2026-09-\d{4}$/.test(ivRow.example),
     ivRow.example,
   );
+  const qoRow = qcRows.find((r) => r.docType === "QUOTATION")!;
+  assert(`T17.12 ใบเสนอราคา (ตัวอย่างร้านตั้งเอง) = QO-2026-##### (ได้ ${qoRow.example})`, /^QO-2026-\d{5}$/.test(qoRow.example), qoRow.example);
 
   // ═════════════════ T9 — ช่องทางรับชำระบนเอกสาร ═════════════════
   console.log("\nT9 ช่องทางรับชำระบนเอกสาร:");
@@ -405,38 +409,69 @@ try {
   };
   const before5 = await mkInvoice(d("2026-12-03"));
   assert(`T5.1 ใบแรกของ ธ.ค. ใช้รูปแบบเดิม (ได้ ${before5.docNo})`, before5.docNo === "IV-2612-0001", before5.docNo);
+  // ORACLE-EDIT (T0.3d): เดิมรูปแบบ "BILL/{ปี}/{สาขา}/{00000}" + รีเซ็ตรายเดือน — ไม่มี {เดือน} ⇒ ใบ ต.ค. ลำดับ 1 ชนใบ ธ.ค. ลำดับ 1
+  //   (T11 ล้ม "ออกเอกสารไม่สำเร็จ" เพราะเลขซ้ำ) · ตอนนี้ระบบปฏิเสธรูปแบบแบบนั้น (T5.0) ⇒ ใช้รูปแบบที่มี {ปี}{เดือน}
+  await rejected(
+    "T5.0 รีเซ็ตรายเดือนแต่รูปแบบไม่มี {เดือน} = ปฏิเสธ (เลขคนละเดือนจะซ้ำกัน)",
+    () => docSet.saveDocSettings(S, { sequences: { INVOICE: { prefix: "BILL", pattern: "BILL/{ปี}/{สาขา}/{00000}", reset: "MONTH" } } }),
+    "{เดือน}",
+  );
+  await rejected(
+    "T5.0b ส่งมาแค่ reset (ไม่ส่ง pattern) ก็ตรวจบนค่าที่รวมแล้ว",
+    async () => {
+      await docSet.saveDocSettings(S, { sequences: { INVOICE: { prefix: "BILL", pattern: "BILL/{0000}", reset: "NONE" } } });
+      return docSet.saveDocSettings(S, { sequences: { INVOICE: { reset: "YEAR" } as never } });
+    },
+    "{ปี}",
+  );
   await docSet.saveDocSettings(S, {
-    sequences: { INVOICE: { prefix: "BILL", pattern: "BILL/{ปี}/{สาขา}/{00000}", reset: "MONTH" } },
+    sequences: { INVOICE: { prefix: "BILL", pattern: "BILL/{ปี}{เดือน}/{สาขา}/{00000}", reset: "MONTH" } },
   });
   const after5 = await mkInvoice(d("2026-12-04"));
-  eq("T5.2 เปลี่ยนรูปแบบแล้ว ใบถัดไปได้เลขตามรูปแบบใหม่ (รวม {สาขา})", after5.docNo, "BILL/2026/00007/00002");
+  eq("T5.2 เปลี่ยนรูปแบบแล้ว ใบถัดไปได้เลขตามรูปแบบใหม่ (รวม {สาขา})", after5.docNo, "BILL/202612/00007/00002");
   const preview5 = await svc.previewNextDocNo(sid, "INVOICE", d("2026-12-05"));
-  eq("T5.3 พรีวิวบนฟอร์มร่างตรงกับเลขที่จะออกจริงใบถัดไป", preview5, "BILL/2026/00007/00003");
+  eq("T5.3 พรีวิวบนฟอร์มร่างตรงกับเลขที่จะออกจริงใบถัดไป", preview5, "BILL/202612/00007/00003");
   const seqRowsAfterPreview = await prisma.accountDocSequence.findFirst({
     where: { systemId: sid, docType: "INVOICE", periodKey: "2026-12" },
     select: { lastNo: true },
   });
   eq("T5.4 พรีวิวไม่กินเลข (ตัวนับยังเท่าเดิม)", seqRowsAfterPreview?.lastNo, 2);
-
   // ── T6 ต่อเลขของเดิม (ไม่มีแถวตัวนับ) ──
   console.log("\nT6 ต่อเลขจากเอกสารเดิมเมื่อไม่มีแถวตัวนับ:");
   await prisma.accountDocSequence.deleteMany({ where: { systemId: sid, docType: "INVOICE", periodKey: "2026-12" } });
   const cont = await svc.previewNextDocNo(sid, "INVOICE", d("2026-12-06"));
-  eq("T6.1 ลบแถวตัวนับทิ้ง → เลขถัดไป = เลขสูงสุดของงวด + 1 (ไม่ทับใบเดิม)", cont, "BILL/2026/00007/00003");
+  eq("T6.1 ลบแถวตัวนับทิ้ง → เลขถัดไป = เลขสูงสุดของงวด + 1 (ไม่ทับใบเดิม)", cont, "BILL/202612/00007/00003");
   const cont2 = await mkInvoice(d("2026-12-06"));
-  eq("T6.2 ออกใบจริงหลังตัวนับหาย = ได้เลขต่อจากของเดิม", cont2.docNo, "BILL/2026/00007/00003");
+  eq("T6.2 ออกใบจริงหลังตัวนับหาย = ได้เลขต่อจากของเดิม", cont2.docNo, "BILL/202612/00007/00003");
   const gaps = await docSet.docNoGapsFor(S, "INVOICE", d("2026-12-06"));
   eq("T6.3 ตรวจข้ามลำดับ: งวดนี้ 1,2,3 ครบ → ไม่มีช่องว่าง", gaps, []);
   await prisma.accountDocument.updateMany({
-    where: { systemId: sid, docNo: "BILL/2026/00007/00002" },
-    data: { docNo: "BILL/2026/00007/00009" },
+    where: { systemId: sid, docNo: "BILL/202612/00007/00002" },
+    data: { docNo: "BILL/202612/00007/00009" },
   });
   const gaps2 = await docSet.docNoGapsFor(S, "INVOICE", d("2026-12-06"));
   eq("T6.4 มีเลขข้ามจริง → รายงานลำดับที่หายไป", gaps2, [2, 4, 5, 6, 7, 8]);
   await prisma.accountDocument.updateMany({
-    where: { systemId: sid, docNo: "BILL/2026/00007/00009" },
-    data: { docNo: "BILL/2026/00007/00002" },
+    where: { systemId: sid, docNo: "BILL/202612/00007/00009" },
+    data: { docNo: "BILL/202612/00007/00002" },
   });
+
+  // ── T6b ตั้งค่าเก่าที่บันทึกไว้ก่อนมีด่าน (เขียนตรง DB) — ออกเลขต้องไม่ซ้ำ ──
+  console.log("\nT6b ตั้งค่าเก่าที่รีเซ็ตถี่กว่ารูปแบบ — ออกเลขไม่ซ้ำ:");
+  {
+    const row = await prisma.accountSettings.findFirstOrThrow({ where: { systemId: sid }, select: { id: true, docConfig: true } });
+    const cfg = JSON.parse(JSON.stringify(row.docConfig ?? {})) as Record<string, Record<string, unknown>>;
+    const savedInvoice = cfg.sequences?.INVOICE;
+    cfg.sequences = { ...(cfg.sequences ?? {}), INVOICE: { prefix: "LEG", pattern: "LEG/{ปี}/{0000}", reset: "MONTH" } };
+    await prisma.accountSettings.update({ where: { id: row.id }, data: { docConfig: cfg as never } });
+    // เดือนที่ร้านทดสอบนี้ยังไม่เคยออกใบแจ้งหนี้ (มี.ค./เม.ย. 2026) ⇒ ตัวนับของทั้งสองเดือนเริ่มที่ 1
+    const legMar = await mkInvoice(d("2026-03-10"));
+    eq("T6b.1 ใบแรกของรูปแบบเก่า (มี.ค. — ยังไม่มีตัวนับของเดือน)", legMar.docNo, "LEG/2026/0001");
+    const legApr = await mkInvoice(d("2026-04-10"));
+    eq("T6b.2 ใบ เม.ย. ลำดับ 1 ชนเลขของ มี.ค. → ข้ามไปเลขถัดไปที่ว่าง (ไม่ซ้ำ)", legApr.docNo, "LEG/2026/0002");
+    cfg.sequences = { ...cfg.sequences, INVOICE: savedInvoice as Record<string, unknown> };
+    await prisma.accountSettings.update({ where: { id: row.id }, data: { docConfig: cfg as never } });
+  }
 
   // ── T12 ใบกำกับภาษีอัตโนมัติเมื่อรับชำระ ──
   console.log("\nT12 ใบกำกับภาษีอัตโนมัติเมื่อรับชำระ:");
@@ -678,6 +713,39 @@ try {
     where: { systemId: QCTX.systemId, archivedAt: null },
   });
   eq("T16.4 แท็กของร้าน QC ยังครบ ไม่ถูกแตะ", qcTagStillActive, D.tags.length);
+    console.log("\nT5.5–T5.9 (audit 1214 รอบ 2 · B) ตัวอย่างเลข = เลขจริง · รูปแบบเริ่มต้นเดียว · WTI ต่อเลขเดิม:");
+  // audit 1214 รอบ 2 (B) ▸ "ตัวอย่างเลขถัดไป" ในหน้าตั้งค่า (ตาราง server + ตัวอย่างสดฝั่งเบราว์เซอร์) = เลขที่ออกจริงใบถัดไป
+  //   ทั้งรูปแบบที่ร้านตั้งเอง (INVOICE ตอนนี้) และรูปแบบเริ่มต้น (RECEIPT ยังไม่ตั้ง) ◂
+  {
+    const when = d("2026-12-06");
+    const rowsNow = await docSet.docNumberingRows(S, (dt) => String(dt), when);
+    const ivR = rowsNow.find((r) => r.docType === "INVOICE")!;
+    const live = numbering.previewExample({ prefix: ivR.prefix, pattern: ivR.pattern, reset: ivR.reset, nextNo: ivR.nextNo, date: when, branchCode: "00007" });
+    const issued = await mkInvoice(when);
+    eq("T5.5 ตารางเลขที่ (ตัวอย่างเลขถัดไป) = เลขที่ออกจริง (รูปแบบที่ร้านตั้ง)", ivR.example, issued.docNo);
+    eq("T5.6 ตัวอย่างสดฝั่งเบราว์เซอร์ (previewExample จากแถวเดียวกัน) = เลขที่ออกจริง", live, issued.docNo);
+    const drR = rowsNow.find((r) => r.docType === "DEPOSIT_RECEIPT")!;
+    const drIssued = await issue("DEPOSIT_RECEIPT", when);
+    const drPrefix = schema.fallbackPrefixOf("DEPOSIT_RECEIPT");
+    assert(`T5.7 รูปแบบเริ่มต้น (ชนิดที่ร้านไม่ได้ตั้ง): ตัวอย่าง = เลขจริง = <คำนำหน้า>-2026-12-#### (ได้ ${drR.example} / ${drIssued})`, drR.example === drIssued && new RegExp(`^${drPrefix}-2026-12-\\d{4}$`).test(String(drIssued)), `${drR.example} ${drIssued}`);
+    eq("T5.8 รูปแบบเริ่มต้นเดียวของระบบ (defaultPattern MONTH) ใช้กับเลขที่ระบบออกเอง WTI/PRR/CA/FA", ["WTI", "PRR", "CA", "FA"].map((p) => numbering.formatDocNo(numbering.defaultPattern(p, "MONTH"), { prefix: p, date: d("2026-09-15"), seq: 1 })), ["WTI-2026-09-0001", "PRR-2026-09-0001", "CA-2026-09-0001", "FA-2026-09-0001"]);
+  }
+  // audit 1214 รอบ 2 (B) ▸ เลข WTI เดิม (WTI-YYYYMM-NNNN) ไม่ถูกเปลี่ยน และใบถัดไปต่อจากเลขสูงสุดเดิม (ไม่เริ่ม 0001 ซ้ำ) ◂
+  {
+    const legacyWti = await prisma.accountDocument.create({ data: { tenantId: tid, systemId: sid, docType: "WHT_CERT", contactId: custId, issueDate: d("2026-11-10"), docNo: "WTI-202611-0007", status: "ISSUED" } as never, select: { id: true } });
+    {
+      const next = await prisma.$transaction(async (tx) => {
+        numbering.openDocNumbering(tx as never);
+        const tmp = await tx.accountDocument.create({ data: { tenantId: tid, systemId: sid, docType: "WHT_CERT", contactId: custId, issueDate: d("2026-11-20"), status: "ISSUED" } as never, select: { id: true } });
+        numbering.deferDocNo(tx as never, { docId: tmp.id, systemId: sid, tenantId: tid, date: d("2026-11-20"), series: { kind: "wti" } } as never);
+        const m = await numbering.finalizeDocNos(tx as never);
+        return m.get(tmp.id);
+      }).catch((e: Error) => `ERR ${e.message.slice(0, 160)}`);
+      const stillOld = await prisma.accountDocument.findUnique({ where: { id: legacyWti.id }, select: { docNo: true } });
+      eq("T5.9 WTI ใบใหม่ในเดือนเดียวกับเลขเดิม WTI-202611-0007 = WTI-2026-11-0008 · เลขเดิมไม่เปลี่ยน", [next, stillOld?.docNo], ["WTI-2026-11-0008", "WTI-202611-0007"]);
+    }
+  }
+
 } finally {
   if (sTenantId) {
     console.log("\n[cleanup] ลบร้านทดสอบ");

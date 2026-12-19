@@ -11411,6 +11411,110 @@
   },
   {
    "page": "/app/sys/[id]/hr/payroll",
+   "testid": "hr-filing-pnd1-combined",
+   "kind": "display",
+   "interactive": false,
+   "file": "src/lib/modules/hr/filings/ui.tsx",
+   "conditional": "แบบ ภ.ง.ด.1 + ตัวอย่างสำเร็จ และร้านมีสมุดบัญชีที่มีเงินได้ 40(1) จ่ายผ่านเอกสารรายจ่ายในเดือนนั้น (docPart.books ไม่ว่าง)",
+   "roles": [
+    "owner",
+    "payroll",
+    "payrollSelf"
+   ],
+   "hiddenFor": [
+    "manager",
+    "manager-branch",
+    "staff",
+    "kiosk",
+    "member"
+   ],
+   "expect": {
+    "type": "display"
+   },
+   "wo": "H3.6",
+   "oracle": "qc-hr-h3.6",
+   "note": "(เพิ่มโดย audit 1214 B2 · 58e07633e — แถว hr-filing-* ทุกแถวต้อง wo H3.6 ตาม qc-hr-h3.6 S1.8) กล่อง ภ.ง.ด.1 รวม (เงินเดือน + 40(1) จากเอกสารบัญชี) — audit 1214 B2 (58e07633e) · ภาพ FINAL-GATE p3-pnd1-combined (ฝั่งบัญชี)"
+  },
+  {
+   "page": "/app/sys/[id]/hr/payroll",
+   "testid": "hr-filing-pnd1-payroll",
+   "kind": "display",
+   "interactive": false,
+   "file": "src/lib/modules/hr/filings/ui.tsx",
+   "conditional": "แบบ ภ.ง.ด.1 + ตัวอย่างสำเร็จ และร้านมีสมุดบัญชีที่มีเงินได้ 40(1) จ่ายผ่านเอกสารรายจ่ายในเดือนนั้น (docPart.books ไม่ว่าง)",
+   "roles": [
+    "owner",
+    "payroll",
+    "payrollSelf"
+   ],
+   "hiddenFor": [
+    "manager",
+    "manager-branch",
+    "staff",
+    "kiosk",
+    "member"
+   ],
+   "expect": {
+    "type": "display"
+   },
+   "wo": "H3.6",
+   "oracle": "qc-hr-h3.6",
+   "note": "บรรทัดส่วนเงินเดือน (ตามวันจ่ายจริง) ในกล่องรวม"
+  },
+  {
+   "page": "/app/sys/[id]/hr/payroll",
+   "testid": "hr-filing-pnd1-docpart",
+   "kind": "display",
+   "interactive": false,
+   "file": "src/lib/modules/hr/filings/ui.tsx",
+   "conditional": "แบบ ภ.ง.ด.1 + ตัวอย่างสำเร็จ และร้านมีสมุดบัญชีที่มีเงินได้ 40(1) จ่ายผ่านเอกสารรายจ่ายในเดือนนั้น (docPart.books ไม่ว่าง)",
+   "roles": [
+    "owner",
+    "payroll",
+    "payrollSelf"
+   ],
+   "hiddenFor": [
+    "manager",
+    "manager-branch",
+    "staff",
+    "kiosk",
+    "member"
+   ],
+   "expect": {
+    "type": "display"
+   },
+   "wo": "H3.6",
+   "oracle": "qc-hr-h3.6",
+   "note": "บรรทัดส่วนเอกสารรายจ่ายต่อสมุด + ลิงก์ ดูในบัญชี (/account/tax?type=1)"
+  },
+  {
+   "page": "/app/sys/[id]/hr/payroll",
+   "testid": "hr-filing-pnd1-total",
+   "kind": "display",
+   "interactive": false,
+   "file": "src/lib/modules/hr/filings/ui.tsx",
+   "conditional": "แบบ ภ.ง.ด.1 + ตัวอย่างสำเร็จ และร้านมีสมุดบัญชีที่มีเงินได้ 40(1) จ่ายผ่านเอกสารรายจ่ายในเดือนนั้น (docPart.books ไม่ว่าง)",
+   "roles": [
+    "owner",
+    "payroll",
+    "payrollSelf"
+   ],
+   "hiddenFor": [
+    "manager",
+    "manager-branch",
+    "staff",
+    "kiosk",
+    "member"
+   ],
+   "expect": {
+    "type": "display"
+   },
+   "wo": "H3.6",
+   "oracle": "qc-hr-h3.6",
+   "note": "บรรทัด รวมที่ต้องยื่น (ยอด + ภาษี)"
+  },
+  {
+   "page": "/app/sys/[id]/hr/payroll",
    "testid": "hr-filing-warn",
    "kind": "display",
    "interactive": false,
@@ -11857,6 +11961,32 @@
    "wo": "H3.6",
    "oracle": "qc-hr-h3.6",
    "note": "ออก 1 ใบ (ANNUAL หรือ LEAVER ถ้าออกจากงานในปี) — * = employeeId"
+  },
+  {
+   "page": "/app/sys/[id]/hr/payroll",
+   "testid": "hr-taxcert-notpaid-*",
+   "kind": "display",
+   "interactive": false,
+   "file": "src/lib/modules/hr/filings/ui.tsx",
+   "conditional": "คนในรายชื่อออก 50 ทวิ ที่มีรอบอนุมัติแล้วแต่ยังไม่จ่าย (วันจ่ายตามแผนอยู่ในปีภาษี)",
+   "roles": [
+    "owner",
+    "payroll",
+    "payrollSelf"
+   ],
+   "hiddenFor": [
+    "manager",
+    "manager-branch",
+    "staff",
+    "kiosk",
+    "member"
+   ],
+   "expect": {
+    "type": "display"
+   },
+   "wo": "H3.6",
+   "oracle": "qc-hr-h3.6",
+   "note": "audit 1214 POST2 — ข้อความ notPaid ข้างชื่อ — 50 ทวิ รายปีนับเฉพาะรอบที่จ่ายแล้ว ตามวันจ่ายจริง (แบบเดียวกับ ภ.ง.ด.1ก) — * = employeeId"
   },
   {
    "page": "/app/sys/[id]/hr/payroll",

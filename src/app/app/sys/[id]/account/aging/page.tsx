@@ -79,6 +79,17 @@ export default async function AgingPage({
         ) : (
           r.contactName
         )}
+        {(() => {
+          // ACC T7.9 ▸ ใบที่พักการตามหนี้ — แสดง (ยอดยังนับในอายุหนี้ ไม่ตัดออก) ◂
+          const held = rep.docCounts.get(r.contactId ?? "__none__");
+          return held?.heldDocs ? (
+            <div className="mt-1">
+              <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-full border border-amber-300 bg-amber-50 px-2 py-0.5 text-xs text-amber-800" data-testid={`aging-held-${r.contactId ?? "none"}`} title="ยอดของใบที่พักยังนับรวมในอายุหนี้">
+                พักการตามหนี้ {held.heldDocs} ใบ · <MoneyText satang={held.heldSatang ?? 0} decimals />
+              </span>
+            </div>
+          ) : null;
+        })()}
       </td>
       {cell(r.notDueSatang)}
       {cell(r.d1_30Satang)}
@@ -99,7 +110,11 @@ export default async function AgingPage({
         </Link>
         <h1 className="mt-1 text-2xl font-semibold">{title}</h1>
         <p className="text-sm text-[color:var(--color-muted)]">
-          ยอดค้างชำระแยกตามช่วงเวลาเกินกำหนด (ณ วันนี้)
+          ยอดค้างชำระแยกตามช่วงเวลาเกินกำหนด (ณ วันนี้) ·{" "}
+          {/* ACC T5.7 (เลน 2) ▸ ทางเข้าหน้าหนี้สูญ/ค่าเผื่อ ◂ */}
+          <Link href={`${base}/aging/bad-debt`} className="underline print:hidden" data-testid="aging-bad-debt-link">
+            หนี้สูญและค่าเผื่อหนี้สงสัยจะสูญ
+          </Link>
         </p>
       </div>
 

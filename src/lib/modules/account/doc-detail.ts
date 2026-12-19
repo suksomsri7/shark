@@ -5,8 +5,15 @@
 // ─────────────────────────────────────────────────────────────
 import type { AccountDocStatus, AccountDocType } from "@prisma/client";
 import { getExpenseDoc, EXP_DOC_LABEL } from "./expense";
-import { DOC_LABEL, STATUS_LABEL, isOverdue, listDocPayments, getDocRef, type DocPaymentRow } from "./service";
+import { taxInvoiceBuyerOf, type TaxInvoiceBuyerCheck } from "./legal-gate"; // ACC T2.1 ◂
+import { readSellerSnapshot } from "./seller-snapshot"; // ACC T2.9 ◂
+import { depositSettlementView, type DepositSettlementView } from "./deposit-outcome"; // ACC T3 (A2) ◂
+import { badDebtStatusOf, type BadDebtStatusView } from "./bad-debt-shared"; // ACC T5c ◂
+import { collectionHoldView, type CollectionHoldView } from "./collection-hold"; // ACC T7.9 ◂
+import { DOC_LABEL, STATUS_LABEL, isOverdue, listDocPayments, getDocRef, docOutstandingOf, invoiceCreditNoteTotal, type DocPaymentRow } from "./service";
 import { listJournalEntriesForDocument } from "./gl";
+import { originalPrinted } from "./print-log"; // ACC T2.7 ◂
+import { computeTotals } from "./totals"; // ACC T2.3 ◂
 import { LIST_TABS } from "./list-tabs";
 import { listDocumentAttachmentFiles, humanSize } from "./attachment";
 import { viewableAttachmentUrl } from "./attachment-shared"; // CRM C3.5 ◂
@@ -47,6 +54,7 @@ const SLOT_KIND_FOR_DOCTYPE: Partial<Record<AccountDocType, string>> = {
   DEBIT_NOTE_RECEIVED: "DNR",
   COMBINED_PAYMENT: "CP",
   WHT_CERT: "WHT",
+  GOODS_RECEIPT: "GR", // ACC T6.11 ◂
 };
 
 function downstreamLabel(dt: AccountDocType): string {
@@ -164,10 +172,19 @@ type TimelineDoc = {
   payments: { paidAt: Date; voidedAt: Date | null }[];
 };
 
-/** ไทม์ไลน์ = ลำดับแท็บ "ทางเดินหลัก" ของ LIST_TABS (ตัด ทั้งหมด/พ้นกำหนด/ยกเลิก) + วันที่จริงเท่าที่รู้ได้ */
+/** ไทม์ไลน์ = ลำดับแท็บ "ทางเดินหลัก" ของ LIST_TABS (ตัด ทั้งหมด/พ้นกำหนด/ยกเลิก + แท็บซ่อนเมื่อว่าง เช่น ตัดหนี้สูญ — ไม่ใช่ทางเดินหลัก) + วันที่จริงเท่าที่รู้ได้ */
 export function timelineStepsFor(doc: TimelineDoc): TimelineStep[] {
-  const tabs = (LIST_TABS[doc.docType] ?? []).filter((t) => !["all", "overdue", "cancelled"].includes(t.key));
+  const tabs = (LIST_TABS[doc.docType] ?? []).filter((t) => !["all", "overdue", "cancelled"].includes(t.key) && !t.hideWhenZero);
   if (tabs.length === 0) return [];
+  // audit 1214 G6 + U6 ▸ ใบที่ยกเลิก/ยกเลิกร่าง ไม่เดินทางหลักต่อ (เดิมตกไป "ก้าวสุดท้าย" = ใบแจ้งหนี้ติ๊ก "ชำระแล้ว" · ใบเสนอราคา "ปฏิเสธแล้ว")
+  //   ⇒ แสดงเฉพาะ ร่าง (เสร็จ) + ก้าวปลาย "ยกเลิกแล้ว" (ปัจจุบัน) — ไม่อ้างขั้นที่ไม่รู้ว่าผ่านจริงหรือไม่ · ไม่มีก้าวชำระที่ถูกติ๊ก ◂
+  if (doc.status === "VOIDED" || doc.status === "CANCELLED") {
+    const draftTab = tabs.find((t) => t.key === "draft");
+    return [
+      ...(draftTab ? [{ code: draftTab.key, label: draftTab.label, date: doc.createdAt, note: undefined, state: "done" as const }] : []),
+      { code: "voided", label: doc.status === "CANCELLED" ? "ยกเลิกแล้ว (ร่าง)" : "ยกเลิกแล้ว", date: null, note: undefined, state: "current" as const },
+    ];
+  }
   const activePayments = doc.payments.filter((p) => !p.voidedAt).sort((a, b) => a.paidAt.getTime() - b.paidAt.getTime());
 
   const statusIndex = tabs.findIndex((t) => {
@@ -241,6 +258,12 @@ export type DocDetailData = {
   docType: AccountDocType;
   docNo: string | null;
   status: AccountDocStatus;
+  /** ACC T3 (A2) ▸ ใบรับ/จ่ายมัดจำที่คืน/ริบแล้ว (null = ไม่เกี่ยว) ◂ */
+  depositSettlement: DepositSettlementView | null;
+  /** ACC T5c ▸ ใบที่ตัดหนี้สูญ (ทั้งใบ/บางส่วน) — ป้ายคำนวณ (null = ไม่เกี่ยว) ◂ */
+  badDebt: BadDebtStatusView | null;
+  /** ACC T7.9 — พักการตามหนี้ (null = ตามปกติ) · เลน 2 (T6.1 กติกาเตือนชำระ) อ่านช่องนี้/isCollectionHeld */
+  collectionHold: CollectionHoldView;
   label: string;
   createdAt: Date;
   issueDate: Date;
@@ -248,6 +271,12 @@ export type DocDetailData = {
   validUntil: Date | null;
   /** WO 1.9 — `email` ใช้ตัดสินว่าปุ่ม ⋯ "เตือนชำระ" กดได้ไหม (ไม่มีอีเมล = ปุ่มจาง + บอกเหตุผล) */
   contact: { id: string; name: string; taxId: string | null; email: string | null } | null;
+  /** ACC T2.2 — ผู้ซื้อตามที่พิมพ์บนเอกสาร (contactSnapshot) + ที่มา — ฟอร์ม "ยกเลิกและออกแทน" เติมค่าเดิม */
+  buyerSnapshot?: { name: string; taxId: string; branchCode: string; address: string };
+  /** ACC T2.1 — ผู้ซื้อที่ใช้ตรวจใบกำกับเต็มรูป (snapshot → ผู้ติดต่อ · เหมือนหน้าพิมพ์) */
+  taxBuyer: TaxInvoiceBuyerCheck;
+  docSource?: string;
+  replacedById?: string | null;
   lines: {
     id: string;
     description: string;
@@ -257,7 +286,11 @@ export type DocDetailData = {
     discount: number;
     vatRateBp: number;
     amount: number;
+    /** ACC T1.2 — ชนิดบรรทัด สินค้า/บริการ (null = แถวก่อน T1.2 → ตามจุดรับรู้ของทั้งใบ) */
+    lineKind: "GOODS" | "SERVICE" | null;
     account: { code: string; name: string } | null;
+    /** ACC T2.3 (จอนอกข้อ 8) — มูลค่าก่อน VAT ของบรรทัดหลังส่วนลดทุกชั้น (ใบรวม VAT: ถอด VAT ออกแล้ว) */
+    netBeforeVat: number;
   }[];
   subTotal: number;
   discountAmount: number;
@@ -267,6 +300,11 @@ export type DocDetailData = {
   grandTotal: number;
   paidTotal: number;
   note: string | null;
+  /** T0.4 — สาเหตุของใบลด/เพิ่มหนี้ (ใช้แสดงคำเตือนก่อนออก) */
+  adjustReason: string | null;
+  /** ACC T1.9 — โหมด VAT ของใบ + ต้นทาง (คำเตือนขายไม่มี VAT ก่อนออก) */
+  vatMode: string;
+  sourceDocId: string | null;
   internalNote: string | null;
   /** WO 9.4 §0.3 ข้อ 8/9 — แท็กอิสระของเอกสาร (ลบทีละแท็กได้ที่หน้านี้ — เลิกทำได้ภายใน 5 นาที) */
   tags: string[];
@@ -285,6 +323,16 @@ export type DocDetailData = {
   groupChip: GroupMembershipChip | null;
   /** WO 5.5 — คำขอชำระเงิน (ลิงก์+QR PromptPay) ของเอกสารนี้ · ชนิดที่ยังไม่รองรับ = [] */
   paymentRequests: PaymentRequestView[];
+  /** ACC T2.7 — พิมพ์ต้นฉบับไปแล้วหรือยัง (ปุ่มพิมพ์บอกว่าครั้งนี้เป็นต้นฉบับหรือสำเนา) */
+  originalPrinted: boolean;
+  /** ACC T2.3 — รหัสเหตุผลของใบลด/เพิ่มหนี้ + เลขที่/วันที่เอกสารเดิม (ช่องอ้างอิง · ฝั่งซื้อ = เอกสารของผู้ขาย) */
+  adjustReasonCode: string | null;
+  reference: string | null;
+  vendorInvoiceDate: Date | null;
+  /** ACC T2.9 — ผู้ขายที่ตรึงไว้ตอนออก (null = ยังไม่ตรึง — ร่าง/ใบเก่า) */
+  seller: { name: string; address: string | null; taxId: string | null; branch: string; frozenAt: string; via: "ISSUE" | "SETTINGS_CHANGE" } | null;
+  /** T2c A3 — เอกสารของเงินที่รับแล้ว (ใบเสร็จที่ออก · ใบรับมัดจำรับครบ · ใบกำกับของงวดรับเงิน) ⇒ ป้ายยอดท้าย "(ได้รับชำระแล้ว)" */
+  moneyReceived: boolean;
 };
 
 /** โหลด+ประกอบข้อมูลหน้าเอกสาร 1 ใบ — ใช้ร่วมทั้งฝั่งรายรับและรายจ่าย (getExpenseDoc คิวรีได้ทั้งคู่) */
@@ -303,6 +351,21 @@ export async function getDocDetailData(
     listDocAuditLogs(tenantId, docId),
   ]);
   const jv = await loadJvEntries(systemId, docId, payments.map((p) => p.id));
+  // ACC T2.8 ▸ ใบเสร็จ: แท็บการชำระต้องตรงกับหัวเอกสาร
+  //   ใบเสร็จอัตโนมัติ/ของใบแจ้งหนี้ (sourcePaymentId) = แสดงรายการรับของงวดนั้น (เงินอยู่ที่ใบแจ้งหนี้)
+  //   ใบเสร็จขายสดเก่าที่ออกก่อนมีรายการรับ (ชำระแล้วแต่ไม่มีแถว) = แถวแสดงผลที่คิดจากใบ (derived · ไม่เขียนฐาน) ◂
+  if (doc.docType === "RECEIPT" && payments.length === 0) {
+    const srcPay = (doc as { sourcePaymentId?: string | null }).sourcePaymentId;
+    if (srcPay && doc.sourceDocId) {
+      payments.push(...(await listDocPayments(tenantId, systemId, doc.sourceDocId)).filter((p) => p.id === srcPay));
+    } else if (!doc.sourceDocId && doc.status === "PAID") {
+      payments.push({
+        id: `derived:${doc.id}`, paidAt: doc.issueDate, channel: "CASH", financeAccountId: null,
+        financeName: "เงินสด (ตามใบเสร็จ — ไม่มีรายการรับเงินในระบบ)", amount: doc.grandTotal, whtAmount: 0, feeAmount: 0,
+        note: "แสดงจากยอดใบเสร็จที่ออกก่อนมีรายการรับเงิน", chequeNo: null, certNo: null, voidedAt: null, createdByName: null, derived: true,
+      });
+    }
+  }
   const related = await relatedSlotsFor(tenantId, systemId, doc);
   const isGroup = isGroupDocType(doc.docType);
   const [groupPanel, groupChip] = await Promise.all([
@@ -312,6 +375,14 @@ export async function getDocDetailData(
   const paymentRequests = PAYMENT_REQUEST_DOC_TYPES.includes(doc.docType)
     ? await listPaymentRequests({ tenantId, systemId }, docId)
     : [];
+  // ACC T2.3 ▸ มูลค่าก่อน VAT ต่อบรรทัด (ตัวคิดเดียวกับฟอร์ม · ใบรวม VAT ถอด VAT ออก) — คอลัมน์ "ก่อนภาษี" ◂
+  const lineNets = computeTotals({
+    lines: doc.lines.map((l) => ({ description: "", qty: 1, unitPrice: l.amount, vatRateBp: l.vatRateBp })),
+    discountAmount: 0,
+    vatMode: doc.vatMode,
+    vatRegistered: doc.vatMode !== "NONE",
+    vatRateBp: 0, // บรรทัดที่บันทึกแล้วมีอัตราของตัวเองเสมอ (คอลัมน์ไม่ว่าง) — ไม่ใช้อัตราสำรอง
+  }).lines.map((b) => b.net);
   const timeline = timelineStepsFor({
     docType: doc.docType,
     status: doc.status,
@@ -325,6 +396,10 @@ export async function getDocDetailData(
     docType: doc.docType,
     docNo: doc.docNo,
     status: doc.status,
+    // ACC T3 (A2) ▸ ใบมัดจำที่คืน/ริบแล้ว — ป้ายตามจริง (ฟิลด์ที่คำนวณ) ◂
+    depositSettlement: depositSettlementView(doc),
+    badDebt: badDebtStatusOf(doc, payments),
+    collectionHold: collectionHoldView(doc as { collectionHoldAt?: Date | null; collectionHoldById?: string | null; collectionHoldReason?: string | null }),
     label: docLabelOf(doc.docType),
     createdAt: doc.createdAt,
     issueDate: doc.issueDate,
@@ -333,7 +408,16 @@ export async function getDocDetailData(
     contact: doc.contact
       ? { id: doc.contact.id, name: doc.contact.name, taxId: doc.contact.taxId, email: doc.contact.email }
       : null,
-    lines: doc.lines.map((l) => ({
+    buyerSnapshot: (() => {
+      const sn = (doc.contactSnapshot && typeof doc.contactSnapshot === "object" && !Array.isArray(doc.contactSnapshot) ? doc.contactSnapshot : {}) as Record<string, unknown>;
+      const t = (k: string, d = "") => (typeof sn[k] === "string" ? (sn[k] as string) : d);
+      return { name: t("name", doc.contact?.name ?? ""), taxId: t("taxId", doc.contact?.taxId ?? ""), branchCode: t("branchCode"), address: t("address") };
+    })(),
+    taxBuyer: taxInvoiceBuyerOf(doc.contactSnapshot, doc.contact),
+    seller: ((sn) => (sn ? { name: sn.seller.name, address: sn.seller.address, taxId: sn.seller.taxId, branch: sn.seller.branch, frozenAt: sn.frozenAt, via: sn.via } : null))(readSellerSnapshot((doc as { sellerSnapshot?: unknown }).sellerSnapshot)),
+    docSource: doc.source,
+    replacedById: doc.replacedById,
+    lines: doc.lines.map((l, i) => ({
       id: l.id,
       description: l.description,
       qty: Number(l.qty),
@@ -342,7 +426,9 @@ export async function getDocDetailData(
       discount: l.discount,
       vatRateBp: l.vatRateBp,
       amount: l.amount,
+      lineKind: l.lineKind ?? null,
       account: l.account ? { code: l.account.code, name: l.account.name } : null,
+      netBeforeVat: lineNets[i] ?? l.amount,
     })),
     subTotal: doc.subTotal,
     discountAmount: doc.discountAmount,
@@ -351,15 +437,35 @@ export async function getDocDetailData(
     depositDeducted: doc.depositDeducted,
     grandTotal: doc.grandTotal,
     paidTotal: doc.paidTotal,
+    moneyReceived:
+      (doc.docType === "RECEIPT" && doc.status !== "DRAFT" && doc.status !== "VOIDED" && doc.status !== "CANCELLED") ||
+      (doc.docType === "DEPOSIT_RECEIPT" && doc.grandTotal > 0 && doc.paidTotal >= doc.grandTotal) ||
+      (doc.docType === "TAX_INVOICE" && !!(doc as { sourcePaymentId?: string | null }).sourcePaymentId),
     note: doc.note,
+    adjustReason: doc.adjustReason ?? null,
+    vatMode: doc.vatMode,
+    sourceDocId: doc.sourceDocId ?? null,
     internalNote: doc.internalNote,
     tags: doc.tags,
     publicToken: doc.publicToken,
     overdue: isOverdue(doc),
-    remain: Math.max(0, doc.grandTotal - doc.paidTotal),
+    // audit 1214 G2/G6 ▸ หักใบลดหนี้ที่ยังมีผล (ใบแจ้งหนี้) · ร่าง/ยกเลิก = 0 — คำสั่ง raw เดียว (ไม่นับในงบ query ตามโมเดล) ◂
+    remain: docOutstandingOf({
+      status: doc.status,
+      grandTotal: doc.grandTotal,
+      paidTotal: doc.paidTotal,
+      creditNoteTotal:
+        // ใบลดหนี้ของครอบครัวต้องมี "ทางมา" (relation จากใบนี้ หรือใบเสร็จ/ใบกำกับอัตโนมัติจากการรับเงิน) — ไม่มีทั้งคู่ = 0 ไม่ต้องถาม ·
+        // ชำระครบแล้ว = ค้าง 0 อยู่แล้ว (งบ query หน้ารายละเอียด ≤ 19 · qc-acc-v2-perf)
+        doc.docType === "INVOICE" && doc.status !== "DRAFT" && doc.status !== "VOIDED" && doc.status !== "CANCELLED" &&
+        doc.grandTotal > doc.paidTotal && (doc.relationsFrom.length > 0 || payments.length > 0)
+          ? await invoiceCreditNoteTotal(systemId, doc.id)
+          : 0,
+    }),
     payments,
     related,
-    timeline,
+    // ACC T5c ▸ ใบที่ตัดหนี้สูญทั้งใบ — ขั้นสุดท้ายไม่เรียกว่า "ชำระแล้ว" ◂
+    timeline: badDebtStatusOf(doc, payments)?.state === "FULL" ? timeline.map((t) => (t.code === "paid" ? { ...t, label: "ตัดหนี้สูญ" } : t)) : timeline,
     jv,
     attachments: attachmentRows.map((a) => ({
       id: a.id,
@@ -372,6 +478,11 @@ export async function getDocDetailData(
     groupChildren: groupPanel?.children ?? null,
     groupChip,
     paymentRequests,
+    // merge (งบ query หน้ารายละเอียด ≤ 19 · qc-acc-v2-perf) ▸ ป้ายต้นฉบับ/สำเนามีเฉพาะใบกำกับภาษี (T2.7) — ชนิดอื่นไม่ต้องอ่านประวัติการพิมพ์ ◂
+    originalPrinted: doc.docType === "TAX_INVOICE" ? await originalPrinted({ tenantId, systemId }, doc.id) : false,
+    adjustReasonCode: doc.adjustReasonCode ?? null,
+    reference: doc.reference ?? null,
+    vendorInvoiceDate: doc.vendorInvoiceDate ?? null,
   };
 }
 

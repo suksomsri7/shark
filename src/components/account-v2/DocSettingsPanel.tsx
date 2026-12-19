@@ -2,8 +2,12 @@
 
 import { useMemo, useState, useTransition } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { AccountIcon } from "./AccountIcon";
 import { Modal } from "./Modal";
+import { LegalWarnings } from "./LegalWarnings"; // ACC T2.10 ◂
+import { legalWarning } from "@/lib/core/settings/legal/warnings";
+import { receiptAutoOffWarning } from "@/lib/modules/account/receipt-duty"; // ACC T2c A6 ◂
 import { previewExample } from "@/lib/modules/account/doc-numbering";
 import { useSetBreadcrumbTail } from "./breadcrumb-tail";
 import {
@@ -52,7 +56,7 @@ export type ChannelRow = { id: string; name: string; detail: string };
 export type LedgerRow = { id: string; code: string; name: string };
 export type DocTypeAccountRow = { docType: string; label: string; accountId: string | null };
 
-type Action = (fd: FormData) => Promise<{ ok: true } | { ok: false; reason: string }>;
+type Action = (fd: FormData) => Promise<{ ok: true; notice?: string } | { ok: false; reason: string }>;
 
 export type DocSettingsPanelProps = {
   systemId: string;
@@ -64,6 +68,8 @@ export type DocSettingsPanelProps = {
   todayIso: string;
   branchCode: string;
   settings: DocSettings;
+  /** ACC T2c A6 — ร้านจด VAT ไหม (เกณฑ์ใบรับ ม.105 ในคำเตือนปิดใบเสร็จอัตโนมัติ · ส่วนของใบกำกับซ่อนเมื่อไม่จด) */
+  vatRegistered?: boolean;
   rows: NumberingRow[];
   docLabels: Record<string, string>;
   tags: TagRow[];
@@ -108,7 +114,7 @@ export function DocSettingsPanel(p: DocSettingsPanelProps) {
     const fd = new FormData(e.currentTarget);
     start(async () => {
       const res = await action(fd);
-      setMsg(res.ok ? { ok: true, text: "บันทึกแล้ว" } : { ok: false, text: res.reason });
+      setMsg(res.ok ? { ok: true, text: ("notice" in res && res.notice) || "บันทึกแล้ว" } : { ok: false, text: res.reason });
       if (res.ok) setDirty(false);
     });
   }
@@ -329,34 +335,15 @@ function NumberingSection(p: DocSettingsPanelProps) {
       <section className="card flex flex-col p-5" data-testid="doc-rules-card">
         <h2 className="text-sm font-medium">กฎอัตโนมัติของเอกสาร</h2>
         <div className="mt-2 divide-y">
-          {/* 🔴 2 ตัวบนคือค่าเดียวกับหัวข้อย่อย "ใบกำกับภาษีอัตโนมัติ"/"ลิงก์สาธารณะและ QR"
-              (สวิตช์ที่นี่ = เปิด/ปิด · หัวข้อย่อย = ตั้งละเอียด) — เขียนคีย์เดียวกัน ไม่มีค่าซ้ำสองที่ */}
-          <ToggleRow
-            name="autoTaxOnPayment"
-            title="ออกใบกำกับภาษีอัตโนมัติเมื่อรับชำระ"
-            desc="ใช้กับใบเสร็จรับเงินและใบแจ้งหนี้ที่จด VAT"
-            defaultChecked={p.settings.autoTaxInvoice.mode === "ON_PAYMENT"}
-          />
-          <ToggleRow
-            name="publicTaxRequest"
-            title="เปิดลิงก์สาธารณะให้ลูกค้าขอใบกำกับภาษีเอง"
-            desc="แนบ QR ท้ายใบเสร็จ · ลูกค้ากรอกเลขภาษีเองได้"
-            defaultChecked={p.settings.taxRequest.enabled}
-          />
-          <ToggleRow
-            name="lockNumberOnIssue"
-            title="ล็อกเลขที่เอกสารเมื่อออกแล้ว"
-            desc="แก้เลขที่ย้อนหลังไม่ได้ (แนะนำให้เปิดไว้)"
-            defaultChecked={p.settings.rules.lockNumberOnIssue}
-          />
+          {/* ACCOUNT-FIX A6 — เหลือตัวเดียวที่มีผลจริง: ใบกำกับอัตโนมัติ/ลิงก์ขอใบกำกับ ตั้งที่หัวข้อของมัน · เลขที่ล็อกเมื่อออกเสมอ (เอกสารพ้นร่างแก้ไม่ได้) */}
           <ToggleRow
             name="warnOnGap"
             title="เตือนเมื่อเลขที่เอกสารข้ามลำดับ"
-            desc="ส่งแจ้งเตือนให้ผู้ดูแลบัญชี"
+            desc="ตั้ง “เลขถัดไป” จนข้ามเลขที่ยังไม่ได้ใช้ ระบบบอกว่าข้ามกี่เลขตอนบันทึก (บันทึกได้ตามปกติ) · เลขที่ออกแล้วถูกล็อกเสมอ แก้ย้อนหลังไม่ได้"
             defaultChecked={p.settings.rules.warnOnGap}
           />
         </div>
-        <CardFooter systemId={p.systemId} reset={p.actions.reset} />
+        <CardFooter systemId={p.systemId} reset={p.actions.reset} scope="rules" />
       </section>
     </div>
   );
@@ -397,7 +384,7 @@ function NotesSection(p: DocSettingsPanelProps) {
           </label>
         </div>
       ))}
-      <CardFooter systemId={p.systemId} reset={p.actions.reset} />
+      <CardFooter systemId={p.systemId} reset={p.actions.reset} scope="notes" />
     </section>
   );
 }
@@ -430,20 +417,18 @@ function PublicSection(p: DocSettingsPanelProps) {
         <ToggleRow
           name="taxRequestEnabled"
           title="เปิดให้ลูกค้าขอใบกำกับภาษีเอง"
-          desc="แนบ QR ท้ายใบเสร็จ · ลูกค้ากรอกเลขภาษีเองได้"
+          desc="หน้าลิงก์เอกสาร (เมนู ส่ง ▾ › คัดลอกลิงก์เอกสาร) มีฟอร์มให้ลูกค้ากรอกชื่อ/เลขภาษี — คำขอเข้ามาเป็นร่างให้ร้านตรวจก่อนออก"
           defaultChecked={t.enabled}
         />
       </div>
+      {/* ACCOUNT-FIX A6 — "ข้อความบนใบเสร็จ (ข้าง QR)" เอาออก: ใบพิมพ์ไม่มี QR ขอใบกำกับ (ไม่มีที่แสดงข้อความนี้) */}
+      <input type="hidden" name="receiptText" value={t.receiptText} />
       <label className={`${label} mt-3`}>
-        ข้อความบนใบเสร็จ (ข้าง QR)
-        <input name="receiptText" defaultValue={t.receiptText} maxLength={200} className={input} />
-      </label>
-      <label className={`${label} mt-3`}>
-        เงื่อนไข
+        ข้อความเงื่อนไขที่แสดงบนหน้าลิงก์ (เช่น ขอได้ภายใน 7 วัน — ระบบแสดงให้ลูกค้าอ่าน ไม่ได้ตรวจวันให้)
         <input name="conditionNote" defaultValue={t.conditionNote} maxLength={200} className={input} />
       </label>
       <label className={`${label} mt-3`}>
-        ยอดขั้นต่ำที่ขอได้ (บาท) — 0 = ไม่จำกัด
+        ยอดขั้นต่ำที่ขอได้ (บาท) — 0 = ไม่จำกัด · เอกสารที่ยอดต่ำกว่านี้ หน้าลิงก์ไม่มีฟอร์มขอ
         <input
           name="minAmountBaht"
           defaultValue={(t.minAmountSatang / 100).toFixed(2)}
@@ -451,7 +436,7 @@ function PublicSection(p: DocSettingsPanelProps) {
           className={`${input} w-32`}
         />
       </label>
-      <CardFooter systemId={p.systemId} reset={p.actions.reset} />
+      <CardFooter systemId={p.systemId} reset={p.actions.reset} scope="public" />
     </section>
   );
 }
@@ -485,7 +470,7 @@ function DueSection(p: DocSettingsPanelProps) {
           <option value="MONTH_END">{DUE_BASIS_LABEL.MONTH_END}</option>
         </select>
       </label>
-      <CardFooter systemId={p.systemId} reset={p.actions.reset} />
+      <CardFooter systemId={p.systemId} reset={p.actions.reset} scope="due" />
     </section>
   );
 }
@@ -538,7 +523,7 @@ function ChannelsSection(p: DocSettingsPanelProps) {
           })}
         </ol>
       )}
-      <CardFooter systemId={p.systemId} reset={p.actions.reset} />
+      <CardFooter systemId={p.systemId} reset={p.actions.reset} scope="channels" />
     </section>
   );
 }
@@ -563,7 +548,13 @@ function TagsSection(
   return (
     <section className="card flex flex-col gap-3 p-5" data-testid="tags-card">
       <div className="flex items-center justify-between">
-        <h2 className="text-sm font-medium">กลุ่มจัดประเภท (แท็ก)</h2>
+        <span className="flex flex-col">
+          <h2 className="text-sm font-medium">กลุ่มจัดประเภท (แท็ก)</h2>
+          {/* ACCOUNT-FIX A6 — บอกตรง ๆ ว่าค่าเหล่านี้มีผลที่ไหน */}
+          <span className="text-xs text-[color:var(--color-muted)]">
+            แท็กที่ตั้งไว้เป็นตัวเลือกในฟอร์มเอกสารของชนิดที่เลือก · เก็บเข้ากรุ = ไม่เสนอในฟอร์มอีก · สีใช้แยกแท็กในหน้านี้
+          </span>
+        </span>
         <button
           type="button"
           data-testid="tag-add"
@@ -708,8 +699,16 @@ function AutoTaxSection(p: DocSettingsPanelProps) {
   return (
     <section className="card flex flex-col gap-3 p-5" data-testid="autotax-card">
       <h2 className="text-sm font-medium">การออกใบกำกับภาษี</h2>
+      <div className="divide-y border-b pb-2">
+        <ToggleRow
+          name="goodsOnIssue"
+          title="บรรทัดสินค้า: ออกใบกำกับภาษีพร้อมใบแจ้งหนี้"
+          desc="ภาษีขายของสินค้าเกิดเมื่อส่งมอบ (ม.78) และต้องออกใบกำกับทันที (ม.86) — ระบบถือวันที่ใบแจ้งหนี้เป็นวันส่งมอบ ถ้าส่งของทีหลังให้ปิด แล้วระบบจะเตือนเมื่อภาษีค้างพักข้ามเดือน"
+          defaultChecked={a.goodsOnIssue}
+        />
+      </div>
       <label className={label}>
-        ออกใบกำกับภาษีอัตโนมัติเมื่อ
+        บรรทัดบริการ: ออกใบกำกับภาษีอัตโนมัติเมื่อ
         <select name="mode" defaultValue={a.mode} data-testid="autotax-mode" className={`${input} w-72`}>
           {(["ON_PAYMENT", "ON_INVOICE", "MANUAL"] as const).map((m) => (
             <option key={m} value={m}>
@@ -726,12 +725,73 @@ function AutoTaxSection(p: DocSettingsPanelProps) {
           defaultChecked={a.posAbbreviated}
         />
       </div>
+      {/* ACC T2.6 ▸ ใบกำกับของเงินมัดจำเมื่อรับครบ (ค่าเริ่มเปิด — จุดรับผิดของมัดจำ = วันรับเงิน) ◂ */}
+      <div className="divide-y border-t pt-2">
+        <ToggleRow
+          name="depositOnReceipt"
+          title="เงินมัดจำ: ออกใบกำกับภาษีเมื่อรับเงินมัดจำครบ"
+          desc="ภาษีของเงินมัดจำ/เงินรับล่วงหน้าเกิดเมื่อได้รับชำระ (ป.73/2541 ข้อ 2(3)(ข) · ม.78(1)(ข)) — ระบบออกใบกำกับลงวันที่รับเงิน · ปิด = ออกเองจากหน้าใบรับมัดจำ"
+          defaultChecked={a.depositOnReceipt}
+        />
+      </div>
+      <DepositForfeitField value={p.settings.deposit.forfeit} />
       <label className={label}>
         ข้อความตามกฎหมายท้ายใบกำกับ
         <textarea name="legalText" defaultValue={a.legalText} rows={3} maxLength={500} className={input} />
       </label>
-      <CardFooter systemId={p.systemId} reset={p.actions.reset} />
+      <ReceiptAutoField defaultOn={p.settings.receipt.autoOnPayment} vatRegistered={p.vatRegistered ?? true} />
+      {/* ACC T1.4 — ภาษีซื้อ (ค่าตั้ง docConfig.inputVat) */}
+      <h3 className="mt-2 border-t pt-3 text-sm font-medium" data-testid="inputvat-settings">ภาษีซื้อ</h3>
+      <label className={label}>
+        ภาษีซื้อที่เคลมไม่ได้ ลงบัญชีที่
+        <select name="nonClaimPosting" defaultValue={p.settings.inputVat?.nonClaimPosting ?? "SEPARATE_ACCOUNT"} className={`${input} w-96`} data-testid="inputvat-nonclaim-posting">
+          <option value="SEPARATE_ACCOUNT">บัญชีภาษีซื้อไม่ขอคืน แยก 2 ชนิด (รายจ่ายได้ / รายจ่ายต้องห้าม)</option>
+          <option value="INTO_COST">รวมเข้าค่าใช้จ่าย/ต้นทุนของรายการนั้น</option>
+        </select>
+        <span>ภาษีซื้อต้องห้ามตาม ม.82/5(4) ค่ารับรอง และ (6) เป็นรายจ่ายได้ · (1)(2)(3)(5) เป็นรายจ่ายไม่ได้ (ม.65 ตรี (6 ทวิ)) — ซื้อสินทรัพย์รวมเข้าราคาทุนเสมอ</span>
+      </label>
+      <label className={label}>
+        คู่ค้าไม่มีเลขประจำตัวผู้เสียภาษี: ภาษีซื้อเริ่มต้นเป็น
+        <select name="vendorNoTaxIdDefault" defaultValue={p.settings.inputVat?.vendorNoTaxIdDefault ?? "PENDING"} className={`${input} w-96`} data-testid="inputvat-vendor-default">
+          <option value="PENDING">ยังไม่ได้รับใบกำกับ (พักรอ)</option>
+          <option value="NO_CLAIM">เคลมไม่ได้</option>
+        </select>
+        <span>ค่าเริ่มต้นของระบบ — ภาษีซื้อเคลมได้เมื่อมีใบกำกับเต็มรูป (ม.82/5) · เปลี่ยนต่อเอกสารได้ที่ฟอร์ม · โปรดตรวจกับนักบัญชีของร้าน</span>
+      </label>
+      <CardFooter systemId={p.systemId} reset={p.actions.reset} scope="autotax" />
     </section>
+  );
+}
+
+/** ACC T2c A6 ▸ ใบเสร็จอัตโนมัติ (ทุกร้าน — ม.105 ใช้กับร้านไม่จด VAT ด้วย) · ปิด = คำเตือนเกณฑ์ใบรับ + ติ๊กยืนยัน ◂ */
+function ReceiptAutoField({ defaultOn, vatRegistered }: { defaultOn: boolean; vatRegistered: boolean }) {
+  const [on, setOn] = useState(defaultOn);
+  return (
+    <div className="flex flex-col gap-2 border-t pt-2" data-testid="receipt-auto-field">
+      <h3 className="pt-1 text-sm font-medium">ใบเสร็จรับเงิน</h3>
+      <ToggleRow
+        name="receiptAutoOnPayment"
+        title="ออกใบเสร็จทุกครั้งที่รับเงินตามใบแจ้งหนี้"
+        desc="ใบรับต้องออกในทันทีทุกคราวที่รับเงิน (ม.105) — ระบบออกให้ทุกงวดที่รับ (รวมรับผ่านใบวางบิล) · เปลี่ยนต่อใบได้ที่ฟอร์มใบแจ้งหนี้"
+        defaultChecked={defaultOn}
+        onChange={setOn}
+      />
+      {!on && defaultOn && <LegalWarnings warnings={[receiptAutoOffWarning(vatRegistered)]} ackName="ack" testId="receipt-auto-off-warning" />}
+    </div>
+  );
+}
+
+/** ACC T2.4 ▸ ริบเงินมัดจำที่ออกใบกำกับแล้ว [U] — ค่าเริ่มไม่ออกใบลดหนี้ (skill §7) ◂ */
+function DepositForfeitField({ value }: { value: "KEEP_VAT" | "CREDIT_NOTE" }) {
+  return (
+    <label className={label} data-testid="deposit-forfeit-field">
+      เงินมัดจำที่ออกใบกำกับแล้วถูกริบ
+      <select name="depositForfeit" defaultValue={value} className={`${input} w-96`} data-testid="deposit-forfeit-mode">
+        <option value="KEEP_VAT">ไม่ออกใบลดหนี้ — ภาษีขายคงไว้ (ค่าเริ่มต้น)</option>
+        <option value="CREDIT_NOTE">ออกใบลดหนี้ — เงินที่ริบเป็นค่าเสียหาย ไม่มี VAT</option>
+      </select>
+      <span>กรมสรรพากรยังไม่มีแนวทางเรื่องนี้ — ค่าเริ่มต้นเป็นทางที่ระมัดระวัง (ไม่ลดภาษีขาย) · โปรดตรวจกับนักบัญชีของร้าน</span>
+    </label>
   );
 }
 
@@ -740,6 +800,7 @@ function AutoTaxSection(p: DocSettingsPanelProps) {
 function PrintSection(p: DocSettingsPanelProps) {
   const [preview, setPreview] = useState(false);
   const pr = p.settings.print;
+  const [section864, setSection864] = useState(pr.section864); // ACC T2.10 ◂
   return (
     <section className="card flex flex-col gap-3 p-5" data-testid="print-card">
       <div className="flex items-center justify-between">
@@ -774,6 +835,17 @@ function PrintSection(p: DocSettingsPanelProps) {
           ))}
         </select>
       </label>
+      {/* ACC T2.10 ▸ "ใบกำกับภาษีนี้ออกตามมาตรา 86/4" — ค่าเริ่มต้นพิมพ์เฉพาะใบที่ครบรายการ ม.86/4 · บังคับทุกใบ = คำเตือน + ติ๊กยืนยัน ◂ */}
+      <label className={label}>
+        ข้อความ &quot;ใบกำกับภาษีนี้ออกตามมาตรา 86/4&quot; บนใบกำกับภาษี
+        <select name="section864" value={section864} onChange={(e) => setSection864(e.target.value as typeof section864)} data-testid="print-section864" className={`${input} w-96`}>
+          <option value="AUTO">อัตโนมัติ — พิมพ์เฉพาะใบที่มีรายการครบ</option>
+          <option value="ALWAYS">พิมพ์ทุกใบ</option>
+          <option value="NEVER">ไม่พิมพ์</option>
+        </select>
+        <span>ใบที่ขาดรายการ เช่น ที่อยู่ผู้ซื้อ หรือสาขา ระบบไม่พิมพ์ข้อความนี้ เพราะข้อความยืนยันว่าใบครบตามมาตรา</span>
+      </label>
+      {section864 === "ALWAYS" && pr.section864 !== "ALWAYS" && <LegalWarnings warnings={[legalWarning("TAX_INVOICE_SECTION_TEXT_FORCED")]} ackName="ack" testId="print-section864-warning" />}
       <fieldset className="flex flex-col gap-1 border-t pt-3">
         <legend className="text-xs text-[color:var(--color-muted)]">ฟิลด์ที่แสดงบนเอกสาร</legend>
         <div className="grid grid-cols-2 gap-1 text-sm">
@@ -784,6 +856,10 @@ function PrintSection(p: DocSettingsPanelProps) {
             </label>
           ))}
         </div>
+        {/* ACC T2.1 ▸ ใบกำกับเต็มรูปต้องมีที่อยู่ผู้ซื้อ (ม.86/4(3)) + เลข/สาขาของผู้ซื้อที่จด VAT (ฉ.39 ข้อ 7–9) — ปิดช่องไม่มีผลกับใบกำกับภาษี ◂ */}
+        <span className="text-xs text-[color:var(--color-muted)]" data-testid="print-taxinvoice-buyer-note">
+          ใบกำกับภาษีพิมพ์ที่อยู่และเลขผู้เสียภาษีของผู้ซื้อเสมอ (ม.86/4 · ประกาศ VAT ฉ.39) — การปิดสองช่องนี้มีผลกับเอกสารชนิดอื่นเท่านั้น
+        </span>
       </fieldset>
       {preview && p.printSampleDocId && (
         <Modal open size="lg" title="ตัวอย่างเอกสารพิมพ์" onClose={() => setPreview(false)} testId="print-preview-modal">
@@ -791,7 +867,7 @@ function PrintSection(p: DocSettingsPanelProps) {
           <iframe
             title="ตัวอย่างเอกสาร"
             data-testid="print-preview-frame"
-            src={`${p.base}/print/${p.printSampleDocId}`}
+            src={`${p.base}/print/${p.printSampleDocId}?preview=1`}
             className="h-[70vh] w-full rounded-lg border bg-white"
           />
           <p className="mt-2 text-xs text-[color:var(--color-muted)]">
@@ -799,7 +875,7 @@ function PrintSection(p: DocSettingsPanelProps) {
           </p>
         </Modal>
       )}
-      <CardFooter systemId={p.systemId} reset={p.actions.reset} />
+      <CardFooter systemId={p.systemId} reset={p.actions.reset} scope="print" />
     </section>
   );
 }
@@ -852,6 +928,7 @@ function ToggleRow({
   defaultChecked,
   disabled,
   readOnlyHint,
+  onChange,
 }: {
   name: string;
   title: string;
@@ -859,6 +936,8 @@ function ToggleRow({
   defaultChecked: boolean;
   disabled?: boolean;
   readOnlyHint?: string;
+  /** ACC T2c — ผู้เรียกที่ต้องรู้ค่าปัจจุบัน (แสดงคำเตือนเมื่อปิด) */
+  onChange?: (on: boolean) => void;
 }) {
   const [on, setOn] = useState(defaultChecked);
   return (
@@ -874,7 +953,11 @@ function ToggleRow({
         aria-checked={on}
         aria-label={title}
         disabled={disabled}
-        onClick={() => !disabled && setOn(!on)}
+        onClick={() => {
+          if (disabled) return;
+          setOn(!on);
+          onChange?.(!on);
+        }}
         className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors ${
           disabled ? "opacity-50" : ""
         }`}
@@ -890,25 +973,30 @@ function ToggleRow({
 }
 
 /** ปุ่มท้ายการ์ด (f10: "คืนค่าเริ่มต้น" มีเส้นขอบ + "บันทึกการตั้งค่า" ปุ่มดำ) — footer อยู่ในการ์ด ไม่ลอย */
-function CardFooter({ systemId, reset }: { systemId: string; reset: Action }) {
+// ACCOUNT-FIX B5 — "คืนค่าเริ่มต้น" ของการ์ดไหน = คืนเฉพาะหัวข้อของการ์ดนั้น และต้องยืนยันก่อน (บอกขอบเขตในกล่อง)
+const RESET_SCOPE_LABEL: Record<string, string> = {
+  rules: "กฎอัตโนมัติของเอกสาร",
+  notes: "ข้อความท้ายเอกสารและเงื่อนไขการชำระเงิน ของทุกชนิดเอกสาร",
+  public: "ลิงก์สาธารณะและลิงก์ขอใบกำกับภาษี",
+  due: "วันครบกำหนด",
+  channels: "ลำดับช่องทางรับชำระบนเอกสาร",
+  autotax: "การออกใบกำกับภาษี ใบเสร็จ เงินมัดจำ และภาษีซื้อ",
+  print: "เทมเพลตพิมพ์",
+};
+
+function CardFooter({ systemId, reset, scope }: { systemId: string; reset: Action; scope?: string }) {
   const [busy, start] = useTransition();
+  const [confirm, setConfirm] = useState(false);
+  const [err, setErr] = useState("");
+  const router = useRouter();
   return (
-    <div className="-mx-5 mt-4 flex justify-end gap-2 border-t px-5 pt-4">
-      <button
-        type="button"
-        disabled={busy}
-        data-testid="settings-reset"
-        className="btn btn-ghost btn-sm"
-        onClick={() => {
-          const fd = new FormData();
-          fd.set("systemId", systemId);
-          start(async () => {
-            await reset(fd);
-          });
-        }}
-      >
-        คืนค่าเริ่มต้น
-      </button>
+    <div className="-mx-5 mt-4 flex flex-wrap items-center justify-end gap-2 border-t px-5 pt-4">
+      {err && <span className="mr-auto text-xs text-[color:var(--color-danger)]">{err}</span>}
+      {scope && (
+        <button type="button" disabled={busy} data-testid="settings-reset" data-scope={scope} className="btn btn-ghost btn-sm" onClick={() => setConfirm(true)}>
+          คืนค่าเริ่มต้น
+        </button>
+      )}
       <button
         type="submit"
         data-testid="settings-save"
@@ -916,6 +1004,48 @@ function CardFooter({ systemId, reset }: { systemId: string; reset: Action }) {
       >
         บันทึกการตั้งค่า
       </button>
+      {scope && (
+        <Modal
+          open={confirm}
+          onClose={() => setConfirm(false)}
+          size="sm"
+          title="คืนค่าเริ่มต้น?"
+          testId="settings-reset-confirm"
+          actions={
+            <>
+              <button type="button" className="btn btn-ghost btn-sm" onClick={() => setConfirm(false)}>
+                ยกเลิก
+              </button>
+              <button
+                type="button"
+                className="btn btn-sm bg-[color:var(--color-ink)] text-[color:var(--color-surface)]"
+                disabled={busy}
+                data-testid="settings-reset-confirm-btn"
+                onClick={() => {
+                  const fd = new FormData();
+                  fd.set("systemId", systemId);
+                  fd.set("scope", scope);
+                  start(async () => {
+                    const res = await reset(fd);
+                    setConfirm(false);
+                    if (!res.ok) setErr(res.reason);
+                    else {
+                      setErr("");
+                      router.refresh();
+                    }
+                  });
+                }}
+              >
+                คืนค่าเริ่มต้น
+              </button>
+            </>
+          }
+        >
+          <p className="text-sm">
+            ค่าในหัวข้อ <b>{RESET_SCOPE_LABEL[scope] ?? scope}</b> จะกลับเป็นค่าเริ่มต้นของระบบ — หัวข้ออื่นไม่เปลี่ยน · เลขที่เอกสารและเอกสารที่ออกแล้วไม่เปลี่ยน
+          </p>
+        </Modal>
+      )}
     </div>
   );
 }

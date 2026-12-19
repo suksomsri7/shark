@@ -1,7 +1,9 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import type { AccountDocType } from "@prisma/client";
-import { requireAccountPage } from "./guard";
+import { requireAccountPageAnySide } from "./guard";
+import { accountCanDoc } from "./access";
+import { legalUiOptionsAt } from "./legal-values";
 // 🔴 หน้านี้ **ไม่ import prisma** — ทุกการอ่าน DB ผ่านชั้น service/product (fitness F5)
 import {
   getRecurringRule,
@@ -20,10 +22,12 @@ import {
   RECURRING_DOC_LABEL,
   RECURRING_DOC_TYPES,
   isRecurringDocType,
+  recurringRuleDue,
   scheduleLabel,
   ymd,
   type RecurringTemplate,
 } from "./recurring-shared";
+import { accountNow } from "./clock";
 import { RecurringRuleForm, type RecurringFormInitial } from "@/components/account-v2/RecurringRuleForm";
 import { newLineDraft, type LineDraft } from "@/components/account-v2/doc-editor-types";
 import { PageHeader } from "@/components/ui/PageHeader";
@@ -60,9 +64,11 @@ export async function RecurringListPage({
   msg?: string;
   err?: string;
 }) {
-  const { tenantId } = await requireAccountPage(systemId, "account.doc.view");
+  const { tenantId, auth } = await requireAccountPageAnySide(systemId);
   const base = `/app/sys/${systemId}/account`;
-  const rules = await listRecurringRules(tenantId, systemId);
+  // audit 1214 รอบ 2 (A) ▸ แสดงเฉพาะกฎของฝั่งที่ผู้ดูดูได้ (พนักงานขายไม่เห็นกฎค่าใช้จ่ายประจำ) ◂
+  const rules = (await listRecurringRules(tenantId, systemId)).filter((r) => accountCanDoc(auth, "account.doc.view", r.docType));
+  const nowAcc = accountNow(); // audit 1214 รอบ 2 (C10) ◂
 
   return (
     <div className="flex w-full max-w-5xl flex-col gap-4" data-testid="recurring-list">
@@ -130,7 +136,7 @@ export async function RecurringListPage({
             </thead>
             <tbody>
               {rules.map((r) => (
-                <RuleRow key={r.id} rule={r} base={base} systemId={systemId} />
+                <RuleRow key={r.id} rule={r} base={base} systemId={systemId} nowAcc={nowAcc} />
               ))}
             </tbody>
           </table>
@@ -145,7 +151,7 @@ export async function RecurringListPage({
   );
 }
 
-function RuleRow({ rule, base, systemId }: { rule: RecurringRuleRow; base: string; systemId: string }) {
+function RuleRow({ rule, base, systemId, nowAcc }: { rule: RecurringRuleRow; base: string; systemId: string; nowAcc: Date }) {
   const total = templateTotalSatang(rule.template);
   return (
     <tr className="border-b last:border-0" data-testid={`rec-row-${rule.id}`}>
@@ -195,22 +201,33 @@ function RuleRow({ rule, base, systemId }: { rule: RecurringRuleRow; base: strin
                   fields: { systemId, id: rule.id, active: rule.active ? "0" : "1" },
                 },
               },
-              rule.active
+              // G9: ปุ่มนี้ "สร้างเฉพาะรอบที่ถึงกำหนดแล้ว" — ถ้ายังไม่ถึงรอบ บอกวันที่ถึงรอบถัดไปบนแถวก่อนกด (ไม่ให้กดแล้วเงียบ)
+              rule.active && recurringRuleDue(rule, nowAcc) // audit 1214 รอบ 2 (C10) ▸ นาฬิกาบัญชี + สร้างล่วงหน้า = ตัวเดียวกับตัวรัน ◂
                 ? {
                     label: "สร้างรอบตอนนี้",
                     submit: { action: runRecurringNowAction, fields: { systemId, id: rule.id } },
+                  }
+                : rule.active
+                ? {
+                    label: "สร้างรอบตอนนี้",
+                    disabled: true,
+                    hint: `ยังไม่ถึงรอบ — รอบถัดไป ${formatDateTh(rule.nextRunAt)} (ระบบสร้างให้เองเมื่อถึงวัน)`,
                   }
                 : {
                     label: "สร้างรอบตอนนี้",
                     disabled: true,
                     hint: "กฎนี้หยุดชั่วคราวอยู่ — เปิดใช้งานก่อน",
                   },
-              {
-                label: "ลบ",
-                danger: true,
-                submit: { action: deleteRecurringRuleAction, fields: { systemId, id: rule.id } },
-              },
             ]}
+            // G17: ลบกฎ = ถามยืนยันก่อน (เดิมกดแล้วลบทันที)
+            danger={{
+              triggerLabel: "ลบ",
+              title: `ลบเอกสารประจำ "${rule.name}"?`,
+              detail: "ลบกฎนี้ทิ้ง — เอกสารที่ออกไปแล้วไม่ถูกแตะ",
+              confirmLabel: "ยืนยันลบ",
+              action: deleteRecurringRuleAction,
+              fields: { systemId, id: rule.id },
+            }}
           />
         </div>
       </td>
@@ -240,11 +257,13 @@ export async function RecurringFormPage({
   fromDocId?: string;
   docTypeHint?: string;
 }) {
-  const { tenantId } = await requireAccountPage(systemId, "account.doc.create");
+  const { tenantId, auth } = await requireAccountPageAnySide(systemId, "create"); // audit 1214 S2-A ◂
   const base = `/app/sys/${systemId}/account`;
 
   const rule = ruleId ? await getRecurringRule(tenantId, systemId, ruleId) : null;
   if (ruleId && !rule) notFound();
+  // audit 1214 รอบ 2 (A) ▸ กฎฝั่งจ่าย = ต้องสร้างเอกสารฝั่งรายจ่ายได้ (ไม่งั้นไม่พบ — เหมือนหน้าฝั่งจ่ายอื่น) ◂
+  if (rule && !accountCanDoc(auth, "account.doc.create", rule.docType)) notFound();
 
   const prefill = !rule && fromDocId ? await buildRuleDraftFromDocument(tenantId, systemId, fromDocId) : null;
 
@@ -323,6 +342,7 @@ export async function RecurringFormPage({
       expenseAccounts={expenseAccounts.map((a) => ({ id: a.id, code: a.code, name: a.name }))}
       vatRegistered={settings.vatRegistered}
       vatRateBp={settings.vatRateBp}
+      legal={await legalUiOptionsAt({ tenantId, systemId }, new Date(), settings.policy.whtDefaults)}
     />
   );
 }

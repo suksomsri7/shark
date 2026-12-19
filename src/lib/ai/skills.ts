@@ -14,7 +14,7 @@
 //    ตรวจโดย assertSkillRegistryComplete() + ข้อสอบ qc-ai-skills
 //    (ลืมลงทะเบียน tool ใหม่ = AI เรียกไม่ได้เลย ซึ่งจะเงียบมากถ้าไม่มีด่านนี้)
 
-import { accountToolAllowedForScopes, accountToolNames } from "./account-ops";
+import { accountToolAllowedForScopes, accountToolNames, accountToolSkillMap } from "./account-ops";
 import { kanbanToolAllowedForScopes, kanbanToolNames } from "./kanban-ops";
 import { memberToolAllowedForScopes, memberToolNames } from "@/lib/modules/member/api/tools";
 // CRM C1.10 ▸ สกิล `crm` — 14 tool จากทะเบียน op ของ REST CRM (R-E.4) ◂
@@ -32,6 +32,8 @@ export type Skill = {
   tools: string[];
   /** โชว์เฉพาะร้านที่เปิดระบบเหล่านี้ (ไม่ระบุ = ทุกร้านเห็น) — ชื่อตรงกับ SystemType ใน Prisma */
   systems?: string[];
+  /** ACC T7.9 ▸ โหลดสกิลนี้ = โหลดสกิลเหล่านี้ด้วย (หมวดบัญชี `account_*` → แกน `account`) · ไม่ระบุ = โหลดตัวเดียว ◂ */
+  alsoLoads?: string[];
 };
 
 /**
@@ -61,32 +63,275 @@ export const SKILLS: Skill[] = [
     ],
     systems: ["POS", "ACCOUNT"],
   },
+  // ACC T7.9 ▸ บัญชีแบ่งเป็นแกน `account` + 13 หมวด (ledger/wo-notes/T7.9-token-cost.md) — เดิมสกิล account 107 เครื่องมือ ≈ 51k token ต่อรอบ
+  //   🔴 รายชื่อต้องตรงกับ op ที่ประกาศ `tool` (`tool.skill` · ไม่ระบุ = account) ในทะเบียน API บัญชีเป๊ะ ๆ — เขียนเป็นตัวหนังสือเพราะ
+  //   ด่าน fitness F13.3 อ่าน "ไฟล์นี้" · ความตรงกันบังคับด้วย assertSkillRegistryComplete() · เพดานต่อสกิล ACCOUNT_SKILL_BUDGET (F13.18)
+  //   หมวด `account_*` ประกาศ alsoLoads ["account"] ⇒ โหลดหมวดเดียวได้แกนติดมาเอง ◂
   {
     id: "account",
     label: "บัญชี",
     summary:
-      "Full Thai accounting: quotations, invoices, receipts and tax invoices, expenses and purchase orders, contacts, products, cash/bank accounts, payments and payment links, withholding tax, journal entries, financial statements (P&L, balance sheet, trial balance, cash flow, VAT PP30, aging), period close and fixed assets. Use for any question about money owed or paid, revenue, expenses, taxes, or to create accounting documents.",
-    // 🔴 รายชื่อนี้ต้องตรงกับ op ที่ประกาศ `tool` ในทะเบียน API บัญชีเป๊ะ ๆ
-    //    เขียนไว้เป็นตัวหนังสือด้วยเหตุผลเดียว: ด่าน fitness F13.3 อ่าน "ไฟล์นี้" เพื่อยืนยันว่า tool ใหม่
-    //    มีบ้านจริง (ทะเบียนที่ generate มาไม่มีอะไรให้ด่านอ่าน) · ความตรงกันบังคับด้วย
-    //    assertSkillRegistryComplete() ซึ่งเทียบกับ accountToolNames() ทุกครั้งที่ boot/รันข้อสอบ
+      "Accounting core, loaded with every account_* skill: dashboard, today's to-do digest, find documents, contacts and products, read one document, statements and tax reports (P&L, balance sheet, trial balance, cash flow, VAT PP30, aging, ledgers), cash/bank balances, filing deadlines, legal values and warning codes. Load alone to answer questions; load an account_* skill to act.",
     tools: [
-      // อ่าน
-      "account_dashboard", "account_list_documents", "account_get_document", "account_report",
-      "account_search_contacts", "account_get_contact", "account_search_products",
-      "account_finance_balances", "account_wht_summary", "account_list_journal", "account_assets",
-      "account_chart_of_accounts", "account_settings", "account_parse_quick_create",
-      // เขียน (ผ่านการยืนยันของเจ้าของ)
-      "account_create_document", "account_issue_document", "account_convert_document",
-      "account_approve_document", "account_record_payment", "account_create_payment_link",
-      "account_create_contact", "account_update_contact", "account_create_product",
-      "account_issue_goods", "account_post_journal", "account_close_period",
-      "account_run_depreciation", "account_transfer_funds", "account_email_document",
-      "account_create_recurring", "account_upload_file", "account_read_bill_image",
-      // อันตราย (ยืนยัน 2 ชั้น)
-      "account_void_document", "account_void_payment", "account_merge_contacts", "account_reopen_period",
+      "account_dashboard", "account_list_documents", "account_get_document", "account_search_contacts", "account_get_contact",
+      "account_search_products", "account_report", "account_finance_balances", "account_legal_lookup", "account_legal_warnings",
+      "account_tax_deadlines", "account_settings", "account_tax_settings", "account_daily_digest",
     ],
     systems: ["ACCOUNT"],
+  },
+  {
+    id: "account_documents",
+    label: "บัญชี: เอกสารขายและซื้อ",
+    summary:
+      "Sales and purchase documents: create a quotation, invoice, receipt, credit/debit note, expense or purchase order; edit or delete drafts; issue, convert, approve, void, e-mail; answer quotations; receive vendor tax invoices; replace a tax invoice; tags, files, branch.",
+    tools: [
+      "account_create_document", "account_issue_document", "account_convert_document", "account_approve_document", "account_void_document",
+      "account_email_document", "account_parse_quick_create", "account_document_legal_warnings", "account_update_draft", "account_delete_draft",
+      "account_respond_quotation", "account_reject_document", "account_receive_tax_invoice", "account_set_document_tags", "account_document_files",
+      "account_remove_document_file", "account_replace_tax_invoice", "account_set_document_branch", "account_set_discount_funder",
+    ],
+    systems: ["ACCOUNT"],
+    alsoLoads: ["account"],
+  },
+  {
+    id: "account_records",
+    label: "บัญชี: ผู้ติดต่อ เอกสารประจำ ไฟล์",
+    summary:
+      "Contacts (create, edit, merge, archive, link), tax id lookup, recurring documents, files and CSV import.",
+    tools: [
+      "account_create_contact", "account_update_contact", "account_merge_contacts", "account_archive_contact", "account_restore_contact",
+      "account_merge_candidates", "account_dismiss_merge", "account_link_contact", "account_contact_link_suggestions", "account_lookup_tax_id",
+      "account_list_recurring", "account_recurring_runs", "account_create_recurring", "account_update_recurring", "account_pause_recurring",
+      "account_delete_recurring", "account_run_recurring_now", "account_list_files", "account_update_file", "account_upload_file",
+      "account_import_csv",
+    ],
+    systems: ["ACCOUNT"],
+    alsoLoads: ["account"],
+  },
+  {
+    id: "account_stock",
+    label: "บัญชี: สินค้าและสต็อก",
+    summary:
+      "Products and stock: create or edit products and bundles, opening stock, stock movements, goods issue, waste, deemed sales, goods report.",
+    tools: [
+      "account_create_product", "account_get_product", "account_product_movements", "account_product_bundle", "account_opening_stock",
+      "account_update_product", "account_archive_product", "account_set_product_bundle", "account_add_opening_stock",
+      "account_approve_stock_document", "account_issue_goods", "account_stock_issue_reasons", "account_goods_report", "account_waste_log",
+      "account_set_waste_evidence", "account_deemed_sales",
+    ],
+    systems: ["ACCOUNT"],
+    alsoLoads: ["account"],
+  },
+  {
+    id: "account_payments",
+    label: "บัญชี: รับและจ่ายชำระ",
+    summary:
+      "Payments against documents: record or void a payment, payment links and PromptPay requests, group payments, deposits (apply, refund, forfeit), payment-list files in the shop's own format (preview, keep, mark as given to the bank; nothing is sent to a bank) and vendor bank details.",
+    tools: [
+      "account_record_payment", "account_void_payment", "account_list_payments", "account_create_payment_link", "account_list_payment_requests",
+      "account_create_payment_request", "account_confirm_payment_request", "account_cancel_payment_request", "account_group_payment_candidates",
+      "account_record_group_payment", "account_void_group_payment", "account_document_deposits", "account_apply_deposits",
+      "account_deposit_settlement", "account_refund_deposit", "account_forfeit_deposit", "account_set_deposit_kind",
+      // ACC T6.10 ▸ ไฟล์รายการโอน (รูปแบบที่ร้านตั้งเอง) · บัญชีรับเงินของผู้ขาย ◂
+      "account_preview_payment_file", "account_prepare_payment_file", "account_payment_files", "account_mark_payment_file_sent", "account_void_payment_file",
+      "account_set_contact_payee_bank",
+    ],
+    systems: ["ACCOUNT"],
+    alsoLoads: ["account"],
+  },
+  {
+    id: "account_money",
+    label: "บัญชี: เงินสด ธนาคาร เช็ค",
+    summary:
+      "Cash and bank accounts, statements, cash calendar, transfers, petty cash, cheques.",
+    tools: [
+      "account_get_finance_account", "account_finance_statement", "account_finance_overview", "account_cash_calendar", "account_petty_cash",
+      "account_create_finance_account", "account_update_finance_account", "account_archive_finance_account", "account_set_finance_opening",
+      "account_petty_cash_top_up", "account_petty_cash_reimburse", "account_transfer_funds", "account_list_cheques", "account_get_cheque",
+      "account_create_cheque", "account_deposit_cheque", "account_clear_cheque", "account_bounce_cheque", "account_void_cheque",
+    ],
+    systems: ["ACCOUNT"],
+    alsoLoads: ["account"],
+  },
+  {
+    id: "account_reconcile",
+    label: "บัญชี: กระทบยอดธนาคาร",
+    summary:
+      "Bank reconciliation: import a bank statement (bank formats, column mapping), match lines or accept suggested matches, remembered payer names, confirm or reopen a month.",
+    tools: [
+      "account_reconcile_channels", "account_reconcile_status", "account_import_bank_statement", "account_auto_match_statement",
+      "account_match_statement_line", "account_unmatch_statement_line", "account_skip_statement_line", "account_statement_line_entry",
+      "account_confirm_reconciliation", "account_reopen_reconciliation",
+      // ACC T6.3 (เลน 2 · ย้ายบ้านตอน merge) ▸ จับคู่พร้อมความมั่นใจ · รับข้อเสนอ · รูปแบบ/การจับคอลัมน์ไฟล์ธนาคาร · ชื่อผู้โอน ◂
+      "account_smart_match_statement", "account_accept_match_proposal", "account_bank_formats", "account_statement_mapping", "account_update_statement_mapping",
+      "account_bank_aliases", "account_add_bank_alias", "account_remove_bank_alias",
+    ],
+    systems: ["ACCOUNT"],
+    alsoLoads: ["account"],
+  },
+  {
+    id: "account_vat",
+    label: "บัญชี: ภาษีมูลค่าเพิ่ม",
+    summary:
+      "VAT: parked output VAT, pending or non-claimable input VAT, purchase tax report, PP30 filing marks and additional returns, VAT registration threshold, e-Tax, branches.",
+    tools: [
+      "account_parked_vat", "account_release_parked_vat", "account_revenue_without_vat", "account_pending_input_vat", "account_purchase_tax_report",
+      "account_input_vat_not_claimable", "account_file_vat_return", "account_file_vat_additional", "account_set_vat_credit_carry",
+      "account_vat_threshold", "account_filed_differences", "account_unfile_vat", "account_etax_status", "account_etax_send",
+      "account_etax_record_stamped", "account_update_etax_settings", "account_etax_settings", "account_branches", "account_branch_tax_report",
+      "account_update_branches",
+    ],
+    systems: ["ACCOUNT"],
+    alsoLoads: ["account"],
+  },
+  {
+    id: "account_wht",
+    label: "บัญชี: ภาษีหัก ณ ที่จ่าย",
+    summary:
+      "Withholding tax: rate for a payment, 50 Tawi certificates (issue, replace), PND1/2/3/53/54 reports and filing marks, certificates owed by customers.",
+    tools: [
+      "account_wht_summary", "account_wht_context", "account_wht_pnd_report", "account_wht_pnd1k", "account_wht_filing_state",
+      "account_wht_credits_owed", "account_wht_replace_cert", "account_wht_additional_filing", "account_wht_mark_received",
+      "account_wht_unmark_received", "account_get_wht_cert", "account_wht_credits", "account_wht_filings", "account_issue_wht_cert",
+      "account_wht_mark_filed", "account_wht_unmark_filed",
+    ],
+    systems: ["ACCOUNT"],
+    alsoLoads: ["account"],
+  },
+  {
+    id: "account_ledger",
+    label: "บัญชี: สมุดรายวัน ผังบัญชี สินทรัพย์",
+    summary:
+      "Journal entries (post, approve, reverse, flag), chart of accounts and posting mappings, fixed assets and depreciation.",
+    tools: [
+      "account_list_journal", "account_chart_of_accounts", "account_get_journal", "account_post_journal", "account_approve_journal",
+      "account_reverse_journal", "account_flag_journal", "account_create_ledger_account", "account_update_ledger_account",
+      "account_set_ledger_account_active", "account_mappings", "account_doc_type_accounts", "account_set_mapping", "account_set_doc_type_account",
+      "account_assets", "account_get_asset", "account_depreciation_preview", "account_register_asset", "account_dispose_asset",
+      "account_run_depreciation", "account_set_asset_tax_class",
+    ],
+    systems: ["ACCOUNT"],
+    alsoLoads: ["account"],
+  },
+  {
+    id: "account_close",
+    label: "บัญชี: ตรวจสมุดและปิดงวด",
+    summary:
+      "Audit the books and fix findings (for example approve a journal entry that is still waiting for approval), month-close checklist and pack, close or reopen a period, change history, report e-mails, equity statement, year-end statements laid out on the DBD line items (an export for the bookkeeper, not a filing file).",
+    tools: [
+      "account_audit_run", "account_audit_findings", "account_audit_dismiss", "account_audit_reopen", "account_audit_propose_fix",
+      "account_month_close_status", "account_month_close_prepare", "account_list_periods", "account_period_checklist", "account_close_period",
+      "account_reopen_period", "account_audit_changes", "account_email_report", "account_equity_statement", "account_set_statement_meeting",
+      "account_dbd_export", // ACC T6.13 ▸ ส่งออกงบตามผังสำหรับกรอก DBD e-Filing (อ่าน) ◂
+    ],
+    systems: ["ACCOUNT"],
+    alsoLoads: ["account"],
+  },
+  {
+    id: "account_tax",
+    label: "บัญชี: ภาษีเงินได้และค่ากฎหมาย",
+    summary:
+      "Income tax items and legal settings: add-back expenses, tax checks, bad debts, stamp duty, records retention, deferred revenue, dorm deposits, loyalty points, entity kind and legal value tables.",
+    tools: [
+      "account_tax_add_back", "account_set_tax_add_back", "account_tax_checks", "account_bad_debt", "account_write_off_bad_debt",
+      "account_set_doubtful_allowance", "account_recover_bad_debt", "account_void_bad_debt_recovery", "account_set_stamp_duty_ref",
+      "account_books_retention", "account_compliance_values", "account_update_compliance_values", "account_update_tax_settings", "account_deferrals",
+      "account_create_deferral", "account_recognize_deferrals", "account_cancel_deferral", "account_dorm_deposit_check", "account_points_outstanding",
+    ],
+    systems: ["ACCOUNT"],
+    alsoLoads: ["account"],
+  },
+  {
+    id: "account_settings",
+    label: "บัญชี: ตั้งค่าสมุดบัญชี",
+    summary:
+      "Book settings: business details, document numbering and notes, tags, accounting policy, connections to other systems and integration overview, assistant limits, settings history.",
+    tools: [
+      "account_policy", "account_document_settings", "account_connections", "account_settings_audit", "account_update_business_settings",
+      "account_update_document_settings", "account_set_next_doc_no", "account_create_tag", "account_update_policy", "account_connect_system",
+      "account_update_connection", "account_disconnect_system", "account_assistant_limits", "account_set_assistant_limits",
+      "account_integration_overview", // ACC T6.8 (เลน 2) ▸ ภาพรวมการเชื่อมต่อ (อ่าน) ◂
+      "account_update_dbd_mapping", // ACC T6.13 ▸ จับคู่บัญชีกับบรรทัดผังงบ DBD (ข้อเสนอ) ◂
+    ],
+    systems: ["ACCOUNT"],
+    alsoLoads: ["account"],
+  },
+  {
+    id: "account_daily",
+    label: "บัญชี: งานประจำวันของเลขา",
+    summary:
+      "Daily work: turn inbox bills into expense drafts (input VAT claim mode, withholding hint), draft a quotation or invoice from a sales request, follow up overdue customers, POS bills not posted and shift cash differences.",
+    tools: [
+      "account_inbox_draft_expenses", "account_sales_draft", "account_collections_followup", "account_inbox", "account_inbox_create_expense",
+      "account_read_bill_image", "account_pos_unposted", "account_pos_daily_recon", "account_pos_shift_variances", "account_post_shift_variances",
+      "account_set_collection_hold", "account_clear_collection_hold", // ACC T7.9 Job C ▸ พักการตามหนี้ ◂
+    ],
+    systems: ["ACCOUNT"],
+    alsoLoads: ["account"],
+  },
+  // ACC merge เลน 1 × เลน 2 (19 พ.ย.) ▸ เครื่องมือ T6 ของเลน 2 (เดิมหมวด account_workflow 28 + records/ledger/money/settings เพดาน 40)
+  //   ย้ายบ้านเข้าโครง 13 หมวดของ T7.9 + 5 หมวดใหม่ด้านล่าง (≤25 เครื่องมือ · ≤8k token) — ledger/wo-notes/T7.9-token-cost.md §7 ◂
+  {
+    id: "account_advanced",
+    label: "บัญชี: สกุลเงิน แม่แบบใบพิมพ์ กติกาอนุมัติ",
+    summary:
+      "Advanced book settings: foreign currency (rate source, document currency, open foreign balances, month-end revaluation), print templates, English prints, stamp and signature images, approval chain rules, project and cost centre codes, goods receipt tolerances.",
+    tools: [
+      "account_fx_settings", "account_update_fx_settings", "account_fx_open_items", "account_fx_revalue", "account_set_document_currency",
+      "account_print_templates", "account_update_print_templates", "account_set_print_image", "account_set_document_print_template", "account_approval_settings",
+      "account_update_approval_settings", "account_dimensions", "account_update_dimensions", "account_gr_settings", "account_update_gr_settings",
+    ],
+    systems: ["ACCOUNT"],
+    alsoLoads: ["account"],
+  },
+  {
+    id: "account_approvals",
+    label: "บัญชี: อนุมัติเอกสาร รับสินค้า โครงการ",
+    summary:
+      "Approval chains in use (what waits for me, approve or reject a step, resubmit), goods receipts against purchase orders (receive, issue, void, turn into a purchase record), project or cost centre of a document, profit and loss by project.",
+    tools: [
+      "account_document_approval", "account_decide_approval", "account_submit_approval", "account_pending_approvals", "account_po_receipt_status",
+      "account_create_goods_receipt", "account_issue_goods_receipt", "account_void_goods_receipt", "account_goods_receipt_to_purchase", "account_set_document_dimensions",
+      "account_pl_by_dimension",
+    ],
+    systems: ["ACCOUNT"],
+    alsoLoads: ["account"],
+  },
+  {
+    id: "account_sending",
+    label: "บัญชี: ส่งเอกสาร เตือนชำระ",
+    summary:
+      "Send a document or a payment reminder to a customer by e-mail or LINE (preview first), send history, who is due for a reminder, automatic reminder rules, customer opt-out.",
+    tools: [
+      "account_document_send_status", "account_preview_document_message", "account_send_document", "account_set_contact_reminder_opt_out", "account_collections_due",
+      "account_reminder_settings", "account_update_reminder_settings",
+    ],
+    systems: ["ACCOUNT"],
+    alsoLoads: ["account"],
+  },
+  {
+    id: "account_accountant",
+    label: "บัญชี: งานของนักบัญชี",
+    summary:
+      "Accountant workspace: who has accountant access, review queue and review notes, month sign-off by the accountant or owner.",
+    tools: [
+      "account_accountants", "account_review_queue", "account_add_review_note", "account_resolve_review_note", "account_period_signoffs",
+      "account_signoff_period", "account_revoke_period_signoff",
+    ],
+    systems: ["ACCOUNT"],
+    alsoLoads: ["account"],
+  },
+  {
+    id: "account_marketplace",
+    label: "บัญชี: ตลาดออนไลน์",
+    summary:
+      "Marketplace settlement files (Shopee, Lazada, TikTok Shop): column mapping and payout account, preview and import a file, fee tax invoice status, post or void an import.",
+    tools: [
+      "account_marketplace_mappings", "account_update_marketplace_mapping", "account_preview_marketplace_file", "account_import_marketplace_file", "account_marketplace_imports",
+      "account_set_marketplace_fee_invoice", "account_post_marketplace_import", "account_void_marketplace_import",
+    ],
+    systems: ["ACCOUNT"],
+    alsoLoads: ["account"],
   },
   {
     id: "inventory",
@@ -427,6 +672,90 @@ export function toolNamesOfSkills(ids: string[]): string[] {
   return [...out];
 }
 
+/** ACC T7.9 ▸ สกิลที่ขอ + สกิลที่ติดมา (`alsoLoads`) · ลำดับ: ที่ติดมาก่อน แล้วตัวที่ขอ · ไม่ซ้ำ ◂ */
+export function expandSkillIds(ids: readonly string[]): string[] {
+  const out: string[] = [];
+  const add = (id: string) => {
+    if (!out.includes(id)) out.push(id);
+  };
+  for (const id of ids) {
+    for (const dep of skillById(id)?.alsoLoads ?? []) add(dep);
+    add(id);
+  }
+  return out;
+}
+
+/**
+ * ACC T7.9 ▸ หน้าบัญชีที่ผู้ใช้เปิดอยู่ (pageContext.path ของห้องเลขา) → หมวดที่น่าจะใช้ — service โหลดให้ตั้งแต่รอบแรก
+ * (กลไกเดียวกับ load_skill: ใส่ loadedSkillIds + activeToolNames · ไม่ใช่ทางที่สอง) · หน้าที่ไม่รู้จัก/หน้ารายงาน = แกนอย่างเดียว ◂
+ */
+const ACCOUNT_PAGE_SKILL: [RegExp, string | null][] = [
+  [/^documents\/inbox/, "account_daily"],
+  [/^(documents|po|purchase|purchase-tax-invoice|asset-po|asset-buy|expense|credit-note-received|debit-note-received|deposit-payment|combined-payment|print)(\/|$)/, "account_documents"],
+  [/^(contacts|recurring)(\/|$)/, "account_records"],
+  [/^(products|goods-issue|units|cost-adjustment)(\/|$)/, "account_stock"],
+  [/^finance\/marketplace(\/|$)/, "account_marketplace"], // ACC merge ▸ หน้าใหม่ของเลน 2 ◂
+  [/^(finance|cheque)(\/|$)/, "account_money"],
+  [/^goods-receipt(\/|$)/, "account_approvals"],
+  [/^reports\/dimensions(\/|$)/, "account_approvals"],
+  [/^reports\/fx(\/|$)/, "account_advanced"],
+  [/^reports\/dbd(\/|$)/, "account_close"], // ACC T6.13 ◂
+  [/^payment-files(\/|$)/, "account_payments"], // ACC T6.10 ◂
+  [/^accountant(\/|$)/, "account_accountant"],
+  [/^settings\/advanced(\/|$)/, "account_advanced"],
+  [/^aging(\/|$)/, "account_daily"],
+  [/^tax(\/|$)/, "account_vat"],
+  [/^wht(\/|$)/, "account_wht"],
+  [/^(journal|ledger|accounts|assets)(\/|$)/, "account_ledger"],
+  [/^(audit|periods|month-close)(\/|$)/, "account_close"],
+  [/^settings(\/|$)/, "account_settings"],
+  [/^reports(\/|$)/, null],
+  [/^$/, "account_daily"],
+];
+export function accountSkillsForPage(page: { system?: string | null; path?: string | null } | null | undefined): string[] {
+  if (!page || page.system !== "ACCOUNT" || typeof page.path !== "string") return [];
+  const m = /\/account(?:\/([^?#]*))?/.exec(page.path);
+  if (!m) return ["account"];
+  const rest = (m[1] ?? "").replace(/\/+$/, "");
+  const hit = ACCOUNT_PAGE_SKILL.find(([re]) => re.test(rest));
+  return hit?.[1] ? expandSkillIds([hit[1]]) : ["account"];
+}
+
+/**
+ * ACC T7.9 ▸ เพดานต่อสกิลบัญชี — กันค่า token ไหลกลับ (เดิม 107 เครื่องมือ ≈ 51k token ต่อรอบโมเดล)
+ * ตัวประมาณ token เดียวกับ dry-run ของ T7.8: ASCII/4 + อักขระอื่น/1.5 จาก JSON ที่ยื่นโมเดลจริง ({name, description, parameters})
+ */
+export const ACCOUNT_SKILL_BUDGET = { maxTools: 25, maxSchemaTokens: 8_000 } as const;
+
+export function estimateTokens(s: string): number {
+  let a = 0;
+  let o = 0;
+  for (const ch of s) (ch.charCodeAt(0) < 128 ? a++ : o++);
+  return Math.ceil(a / 4 + o / 1.5);
+}
+
+/** token โดยประมาณของสคีมาเครื่องมือทั้งสกิล (ไม่รวมสกิลที่ติดมา) */
+export function skillSchemaTokens(skill: Skill): number {
+  const reg = new Map(toolRegistry().map((t) => [t.def.name, t.def]));
+  return estimateTokens(JSON.stringify(skill.tools.map((n) => reg.get(n) ?? {})));
+}
+
+/** ปัญหาเพดาน (ว่าง = ผ่าน) — fitness F13.18 + ข้อสอบ qc-account-api-ai-coverage C3.6 */
+export function accountSkillBudgetProblems(): string[] {
+  const out: string[] = [];
+  for (const s of SKILLS.filter((x) => x.id === "account" || x.id.startsWith("account_"))) {
+    const tokens = skillSchemaTokens(s);
+    if (s.tools.length > ACCOUNT_SKILL_BUDGET.maxTools) out.push(`${s.id}: ${s.tools.length} เครื่องมือ (เพดาน ${ACCOUNT_SKILL_BUDGET.maxTools})`);
+    if (tokens > ACCOUNT_SKILL_BUDGET.maxSchemaTokens) out.push(`${s.id}: ≈${tokens} token (เพดาน ${ACCOUNT_SKILL_BUDGET.maxSchemaTokens})`);
+    for (const dep of s.alsoLoads ?? []) {
+      const d = skillById(dep);
+      if (!d) out.push(`${s.id}: alsoLoads อ้างสกิลที่ไม่มี ${dep}`);
+      else if (tokens + skillSchemaTokens(d) > ACCOUNT_SKILL_BUDGET.maxSchemaTokens * 1.5) out.push(`${s.id}+${dep}: ≈${tokens + skillSchemaTokens(d)} token รวมแกน (เพดาน ${ACCOUNT_SKILL_BUDGET.maxSchemaTokens * 1.5})`);
+    }
+  }
+  return out;
+}
+
 /**
  * ด่านความครบถ้วน — ทุก tool ในทะเบียนต้องอยู่ในแกนกลางหรือสกิล **พอดี 1 ที่**
  * เรียกตอน boot + ข้อสอบ · โยน error พร้อมชื่อที่ผิด (ไม่ปล่อยผ่านเงียบ ๆ)
@@ -447,15 +776,27 @@ export function assertSkillRegistryComplete(): void {
   const known = new Set(all);
   for (const s of SKILLS) for (const n of s.tools) if (!known.has(n)) problems.push(`สกิล ${s.id} อ้าง tool ที่ไม่มีจริง: ${n}`);
   for (const n of core) if (!known.has(n)) problems.push(`แกนกลางอ้าง tool ที่ไม่มีจริง: ${n}`);
+  // ACC T7.9 ▸ alsoLoads ต้องชี้สกิลที่มีจริง และเห็นในร้านชุดเดียวกัน (systems ไม่แคบกว่า) ◂
+  for (const s of SKILLS) for (const dep of s.alsoLoads ?? []) {
+    const d = skillById(dep);
+    if (!d) problems.push(`สกิล ${s.id} alsoLoads สกิลที่ไม่มีจริง: ${dep}`);
+    else if (d.systems && !(s.systems ?? []).every((t) => d.systems!.includes(t))) problems.push(`สกิล ${s.id} alsoLoads ${dep} ที่ร้านบางแบบไม่เห็น`);
+  }
 
   // สกิลบัญชี generate มาจากทะเบียน op — รายชื่อในไฟล์นี้ต้องตรงกับทะเบียน "ไม่ขาดไม่เกิน"
   // (ใส่ tool ให้ op แล้วลืมเติมชื่อที่นี่ = ผู้ช่วยเรียกไม่ได้และเงียบสนิท — บทเรียนเดียวกับ F10)
-  const declared = new Set(SKILLS.find((s) => s.id === "account")?.tools ?? []);
+  // ACC T7.1 ▸ บัญชีแบ่งเป็นสกิลหลัก `account` + หมวดย่อย `account_*` — แต่ละ tool ต้องอยู่ในสกิลที่ op ประกาศ (`tool.skill` · ไม่ระบุ = account) ◂
+  const accountSkills = SKILLS.filter((s) => s.id === "account" || s.id.startsWith("account_"));
+  const declared = new Set(accountSkills.flatMap((s) => s.tools));
   const fromRegistry = accountToolNames();
   const missing = fromRegistry.filter((n) => !declared.has(n));
   const extra = [...declared].filter((n) => !fromRegistry.includes(n));
-  if (missing.length > 0) problems.push(`สกิล account ขาด tool ของทะเบียน: ${missing.join(", ")}`);
-  if (extra.length > 0) problems.push(`สกิล account มี tool ที่ทะเบียนไม่มีแล้ว: ${extra.join(", ")}`);
+  if (missing.length > 0) problems.push(`สกิลบัญชี (account/account_*) ขาด tool ของทะเบียน: ${missing.join(", ")}`);
+  if (extra.length > 0) problems.push(`สกิลบัญชี (account/account_*) มี tool ที่ทะเบียนไม่มีแล้ว: ${extra.join(", ")}`);
+  for (const [name, skillId] of accountToolSkillMap()) {
+    const owner = accountSkills.find((s) => s.tools.includes(name));
+    if (owner && owner.id !== skillId) problems.push(`${name}: op ประกาศสกิล ${skillId} แต่ลงทะเบียนไว้ที่ ${owner.id}`);
+  }
 
   // สกิลบอร์ดงาน (K1.15) — เงื่อนไขเดียวกับบัญชี: รายชื่อในไฟล์นี้ต้องตรงกับทะเบียน op "ไม่ขาดไม่เกิน"
   const declaredKanban = new Set(SKILLS.find((s) => s.id === "tasks")?.tools ?? []);

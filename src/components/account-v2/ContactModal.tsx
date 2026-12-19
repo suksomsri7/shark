@@ -9,7 +9,8 @@
 //   2) เตือนซ้ำต้อง **ไม่ทำให้สิ่งที่พิมพ์หาย** ⇒ บันทึกผ่าน server action ที่คืนค่า ไม่ใช่ form redirect
 //   3) มือถือ 390 = แผ่นเต็มจอ (Modal sheetOnMobile)
 
-import { useCallback, useMemo, useRef, useState, useTransition } from "react";
+import { useSaveNavigate } from "./use-save-navigate";
+import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Modal } from "./Modal";
 import { AccountIcon } from "./AccountIcon";
@@ -51,6 +52,9 @@ export type ContactModalContact = {
   defaultPriceMode: string | null;
   defaultWhtType: string | null;
   defaultWhtRateBp: number | null;
+  /** ACC T3.1/T3.6 ▸ ประเภทผู้รับเงินได้ · ตัวแทนหักภาษี ◂ */
+  whtRecipient?: string | null;
+  whtAgent?: boolean;
   bankAccountNote: string | null;
   arAccountCode: string | null;
   apAccountCode: string | null;
@@ -88,6 +92,8 @@ type FormState = {
   defaultPriceMode: string;
   defaultWhtType: string;
   defaultWhtRateBp: string;
+  whtRecipient: string;
+  whtAgent: boolean;
   bankAccountNote: string;
   arAccountCode: string;
   apAccountCode: string;
@@ -114,17 +120,12 @@ const WHT_TYPES: [string, string][] = [
   ["M40_8", "40(8) บริการ/อื่นๆ"],
 ];
 
-const WHT_RATES: [string, string][] = [
-  ["", "— ไม่ระบุ"],
-  ["50", "0.5%"],
-  ["100", "1%"],
-  ["150", "1.5%"],
-  ["200", "2%"],
-  ["300", "3%"],
-  ["500", "5%"],
-  ["1000", "10%"],
-  ["1500", "15%"],
-];
+/** ACC T0.2 ▸ ตัวเลือกอัตรา = อัตราที่มีผลในตารางค่ากฎหมายของสมุด (ส่งมาจากหน้า server) + ค่าเดิมของผู้ติดต่อ — เดิมเป็นรายการตายตัว ◂ */
+function whtRateChoicesOf(rates: readonly number[], current: string): [string, string][] {
+  const cur = Number.parseInt(current, 10);
+  const list = [...new Set([...rates.filter((r) => r > 0), ...(Number.isFinite(cur) && cur > 0 ? [cur] : [])])].sort((a, b) => a - b);
+  return [["", "— ไม่ระบุ"], ...list.map((bp): [string, string] => [String(bp), `${bp / 100}%`])];
+}
 
 const MAXLEN = {
   name: 256, contactPerson: 100, addressLine: 200, email: 50, phone: 20,
@@ -137,7 +138,7 @@ function emptyForm(): FormState {
     officeType: "HQ", branchCode: "", legalEntityType: "", personTitle: "", name: "",
     contactPerson: "", addressLine: "", subdistrict: "", district: "", province: "",
     postcode: "", country: "TH", email: "", phone: "", website: "", fax: "", lineId: "",
-    creditTermDays: "0", defaultPriceMode: "", defaultWhtType: "", defaultWhtRateBp: "",
+    creditTermDays: "0", defaultPriceMode: "", defaultWhtType: "", defaultWhtRateBp: "", whtRecipient: "", whtAgent: false,
     bankAccountNote: "", arAccountCode: "", apAccountCode: "", ownerUserId: "", note: "",
   };
 }
@@ -153,7 +154,7 @@ function formOf(c: ContactModalContact | null, nextCode: string): FormState {
     province: c.province ?? "", postcode: c.postcode ?? "", country: c.country ?? "TH",
     email: c.email ?? "", phone: c.phone ?? "", website: c.website ?? "", fax: c.fax ?? "",
     lineId: c.lineId ?? "", creditTermDays: String(c.creditTermDays ?? 0),
-    defaultPriceMode: c.defaultPriceMode ?? "", defaultWhtType: c.defaultWhtType ?? "",
+    defaultPriceMode: c.defaultPriceMode ?? "", defaultWhtType: c.defaultWhtType ?? "", whtRecipient: c.whtRecipient ?? "", whtAgent: !!c.whtAgent,
     defaultWhtRateBp: c.defaultWhtRateBp != null ? String(c.defaultWhtRateBp) : "",
     bankAccountNote: c.bankAccountNote ?? "", arAccountCode: c.arAccountCode ?? "",
     apAccountCode: c.apAccountCode ?? "", ownerUserId: c.ownerUserId ?? "", note: c.note ?? "",
@@ -166,7 +167,7 @@ function validate(f: FormState): Record<string, string> {
   if (!f.name.trim()) e.name = "จำเป็นต้องกรอก";
   if (!f.phone.trim()) e.phone = "จำเป็นต้องกรอก";
   for (const [k, max] of Object.entries(MAXLEN))
-    if ((f[k as keyof FormState] ?? "").length > max) e[k] = `ยาวเกิน ${max} ตัวอักษร`;
+    if (String(f[k as keyof FormState] ?? "").length > max) e[k] = `ยาวเกิน ${max} ตัวอักษร`;
   if (f.email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(f.email.trim())) e.email = "รูปแบบอีเมลไม่ถูกต้อง";
   const tax = f.taxId.replace(/\D/g, "");
   if (f.taxIdCountry === "TH" && f.taxId.trim() && tax.length !== 13) e.taxId = "เลขทะเบียนไทยต้องเป็นตัวเลข 13 หลัก";
@@ -293,6 +294,9 @@ export function ContactModal({
   dbdEnabled,
   dbdDisabledReason,
   defaultTab,
+  whtRates,
+  onSaved,
+  onClose,
 }: {
   systemId: string;
   /** path หน้ารายการผู้ติดต่อ — ใช้ปิด modal (ถอด ?new/?edit) และทำลิงก์ "เปิด C00012" */
@@ -304,6 +308,12 @@ export function ContactModal({
   dbdEnabled: boolean;
   dbdDisabledReason: string;
   defaultTab: "basic" | "advanced";
+  /** อัตราหัก ณ ที่จ่ายที่มีผลในตารางค่ากฎหมายของสมุด (bp) */
+  whtRates: number[];
+  /** ACCOUNT-FIX B4 — เปิดซ้อนจากฟอร์มเอกสาร: บันทึกแล้วส่งผู้ติดต่อใหม่กลับ (ไม่เปลี่ยนหน้า) */
+  onSaved?: (c: { id: string; name: string }) => void;
+  /** ACCOUNT-FIX B4 — ปิดโดยไม่เปลี่ยนหน้า (ใช้คู่กับ onSaved) */
+  onClose?: () => void;
 }) {
   const router = useRouter();
   const isEdit = !!contact;
@@ -320,7 +330,9 @@ export function ContactModal({
   const [toast, setToast] = useState<{ text: string; tone: "error" | "success" } | null>(null);
   const [dup, setDup] = useState<{ id: string; code: string | null; name: string; reason: string; blocked: boolean } | null>(null);
   const [saveError, setSaveError] = useState("");
-  const [pending, start] = useTransition();
+  const [otherPending, start] = useTransition();
+  const saveNav = useSaveNavigate();
+  const pending = otherPending || saveNav.busy;
 
   // DBD
   const [dbdPending, setDbdPending] = useState(false);
@@ -336,7 +348,7 @@ export function ContactModal({
   const [linkPending, setLinkPending] = useState(false);
   const [linkMsg, setLinkMsg] = useState("");
 
-  const set = <K extends keyof FormState>(k: K, v: string) => {
+  const set = <K extends keyof FormState>(k: K, v: FormState[K]) => {
     setF((prev) => ({ ...prev, [k]: v }));
     // แก้อะไรก็ตาม = การยืนยันซ้ำเดิมใช้ไม่ได้แล้ว (เรียกเฉพาะตอนยังมีแถบค้างอยู่ — ไม่ setState เปล่า ๆ ทุกตัวอักษร)
     setDup((prev) => (prev ? null : prev));
@@ -355,7 +367,7 @@ export function ContactModal({
 
   // useCallback: ส่งเข้า <Modal onClose> — identity นิ่งช่วยลด render ที่ไม่จำเป็น
   // (ตัว Modal เองก็ถูกแก้ไม่ให้ผูก effect กับ onClose แล้ว — ดูคอมเมนต์บั๊กใน Modal.tsx)
-  const close = useCallback(() => router.push(contactsPath), [router, contactsPath]);
+  const close = useCallback(() => (onClose ? onClose() : router.push(contactsPath)), [router, contactsPath, onClose]);
 
   const errOf = (k: string) => (showErrors ? errors[k] : undefined);
   const inputStyle = (k: string) =>
@@ -376,6 +388,7 @@ export function ContactModal({
       creditTermDays: Number(f.creditTermDays || "0"),
       defaultPriceMode: f.defaultPriceMode, defaultWhtType: f.defaultWhtType,
       defaultWhtRateBp: f.defaultWhtRateBp ? Number(f.defaultWhtRateBp) : null,
+      whtRecipient: f.whtRecipient || null, whtAgent: f.whtAgent,
       bankAccountNote: f.bankAccountNote.trim(), arAccountCode: f.arAccountCode.trim(),
       apAccountCode: f.apAccountCode.trim(), ownerUserId: f.ownerUserId, note: f.note.trim(),
       tags, groupIds,
@@ -383,21 +396,40 @@ export function ContactModal({
     [f, tags, groupIds, contact?.id],
   );
 
+  // U7/G10: มือถือ — ช่องที่ผิด/แถบเตือนซ้ำอยู่นอกจอ กดซ้ำแล้วเงียบ → เลื่อนไปหาเอง
+  const contentRef = useRef<HTMLDivElement>(null);
+  const dupRef = useRef<HTMLDivElement>(null);
+  const scrollToFirstError = () =>
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => {
+        const lab = contentRef.current?.querySelector("[data-field-error]")?.closest("label");
+        lab?.scrollIntoView({ block: "center", behavior: "smooth" });
+        (lab?.querySelector("input,select,textarea") as HTMLElement | null)?.focus({ preventScroll: true });
+      }),
+    );
+  useEffect(() => {
+    if (dup) dupRef.current?.scrollIntoView({ block: "center", behavior: "smooth" });
+  }, [dup]);
+
   const submit = (confirmDuplicate: boolean) => {
     const e = validate(f);
     setServerErrors({});
     setShowErrors(true);
     if (Object.keys(e).length > 0) {
       flash("โปรดกรอกช่องที่ไฮไลต์", "error");
+      scrollToFirstError();
       return;
     }
     setSaveError("");
-    start(async () => {
+    // H-01: รูปแบบกลาง — push อย่างเดียว (refresh ติดกันยกเลิกการเปลี่ยนหน้า) · กันกดซ้ำจนหน้ารายการขึ้น
+    saveNav.run(async () => {
       const res = await saveContactAction(systemId, { ...buildPayload(), confirmDuplicate });
       if (res.ok) {
-        router.push(contactsPath);
-        router.refresh();
-        return;
+        if (onSaved) {
+          onSaved({ id: res.id, name: buildPayload().name });
+          return null;
+        }
+        return contactsPath;
       }
       if (res.error === "duplicate") {
         setDup({ ...res.duplicate, blocked: res.blocked });
@@ -407,15 +439,17 @@ export function ContactModal({
             : "ระบบพบผู้ติดต่อที่คล้ายกัน — ตรวจก่อนบันทึก",
           "error",
         );
-        return;
+        return null;
       }
       if (res.error === "validation") {
         setServerErrors(res.fields);
         flash("โปรดกรอกช่องที่ไฮไลต์", "error");
-        return;
+        scrollToFirstError();
+        return null;
       }
       setSaveError(res.reason);
       flash(res.reason, "error");
+      return null;
     });
   };
 
@@ -526,13 +560,14 @@ export function ContactModal({
         ))}
       </div>
 
-      <div className="flex flex-col gap-4">
+      <div className="flex flex-col gap-4" ref={contentRef}>
         {/* แถบเตือนซ้ำ (§7.2 "มีอยู่แล้ว: C00012 — เปิด/รวม") */}
         {dup && (
           <div
             className="flex flex-wrap items-center gap-2 rounded-lg border px-3 py-2 text-sm"
             style={{ borderColor: "var(--color-danger)", background: "color-mix(in srgb, var(--color-danger) 8%, transparent)" }}
             data-testid="contact-dup-banner"
+            ref={dupRef}
           >
             <AccountIcon name="warn" className="h-4 w-4 shrink-0" />
             <span>
@@ -893,11 +928,32 @@ export function ContactModal({
               </FormField>
               <FormField label="หัก ณ ที่จ่ายเริ่มต้น — อัตรา">
                 <select value={f.defaultWhtRateBp} onChange={(e) => set("defaultWhtRateBp", e.target.value)} className="input" data-testid="contact-wht-rate">
-                  {WHT_RATES.map(([v, l]) => (
+                  {whtRateChoicesOf(whtRates, f.defaultWhtRateBp).map(([v, l]) => (
                     <option key={v} value={v}>{l}</option>
                   ))}
                 </select>
               </FormField>
+            </div>
+
+            {/* ACC T3.1/T3.6 ▸ ผู้รับเงินได้ (ขับอัตราหัก ณ ที่จ่ายจากตาราง) · ตัวแทนหักภาษี (ฉ.457 — ร้านไม่หัก/ไม่ออก 50 ทวิ) ◂ */}
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <FormField label="หัก ณ ที่จ่าย — ประเภทผู้รับ">
+                <select value={f.whtRecipient} onChange={(e) => set("whtRecipient", e.target.value)} className="input" data-testid="contact-wht-recipient">
+                  <option value="">ตามประเภทผู้ติดต่อ/ประเทศ</option>
+                  <option value="JURISTIC_TH">บริษัท/ห้างฯ ในไทย</option>
+                  <option value="INDIVIDUAL_TH">บุคคลธรรมดาในไทย</option>
+                  <option value="FOUNDATION">มูลนิธิ/สมาคม</option>
+                  <option value="FOREIGN_PE">บริษัทต่างประเทศมีสาขาถาวรในไทย</option>
+                  <option value="FOREIGN">ผู้รับต่างประเทศ</option>
+                </select>
+              </FormField>
+              <label className="flex items-start gap-2 pt-6 text-sm" data-testid="contact-wht-agent-label">
+                <input type="checkbox" checked={f.whtAgent} onChange={(e) => set("whtAgent", e.target.checked)} data-testid="contact-wht-agent" className="mt-1" />
+                <span>
+                  ผู้ขายเป็น “ตัวแทนหักภาษี”
+                  <span className="block text-xs text-[color:var(--color-muted)]">ผู้ขายหักและนำส่ง ภ.ง.ด.53 แทนร้าน (ประกาศอธิบดีฯ ฉ.457) — ร้านไม่หัก ไม่ออก 50 ทวิ</span>
+                </span>
+              </label>
             </div>
 
             <FormField label="ช่องทางรับ/จ่ายเงินที่ใช้ประจำ (เลขบัญชีธนาคารของผู้ขาย)">

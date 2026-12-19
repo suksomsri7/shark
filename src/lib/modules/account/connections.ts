@@ -14,6 +14,7 @@ import { formatDateTh } from "@/lib/ui/date";
 import { ACCOUNT_SCOPE_KEYS } from "@/lib/api-keys/scopes"; // CRM C5.5-fix8 ▸ กติกาหมุนคีย์ = กติกาออกคีย์ ◂
 import { ensureAccounting, ensureJournalSequences, ensurePayrollLedgersInTx } from "./gl"; // HR H3.7 ▸ เชื่อมสมุดเงินเดือน = ผังบัญชีเงินเดือนพร้อมลง ◂
 import { writeAudit as h37Audit } from "@/lib/core/audit"; // HR H3.7 ▸ fix r1 F2: เชื่อม/ตัดสมุดเงินเดือนลงประวัติทั้งสองฝั่ง ◂
+import { accountKeyWiderThanCreator } from "./access"; // audit 1214 S-M5 ◂
 
 export type Ctx = { tenantId: string; systemId: string };
 
@@ -500,7 +501,7 @@ export async function accountManagedKey(tenantId: string, keyId: string): Promis
 //   (ไม่ตัดสิทธิ์ทิ้งเงียบ ๆ — ระบบปลายทางจะพังโดยไม่รู้ตัว) · r2: คีย์ไม่ผูกระบบ (คีย์กลาง) ไม่ถึงที่นี่แล้ว — accountManagedKey ตอบ "ไม่พบ"
 //   scopesJson เสีย = ข้อความเดียวกับ hotfix/apiv1-scope (`rotateApiKey` ตรวจเงื่อนไขเดียวกันใน tx) ◂
 export const ROTATE_MALFORMED = "ข้อมูลสิทธิ์ของคีย์นี้ในระบบไม่สมบูรณ์ จึงหมุนคีย์ให้ไม่ได้ — เพิกถอนคีย์นี้แล้วสร้างคีย์ใหม่แทน";
-export async function accountKeyRotationProblem(tenantId: string, keyId: string): Promise<string | null> {
+export async function accountKeyRotationProblem(tenantId: string, keyId: string, rotator?: Parameters<typeof accountKeyWiderThanCreator>[0]): Promise<string | null> {
   const k = await tenantDb({ tenantId }).apiKey.findFirst({ where: { id: keyId }, select: { systemId: true, scopesJson: true } });
   if (!k) return null; // "ไม่พบ" เป็นหน้าที่ของ accountManagedKey / rotateApiKey
   const raw = k.scopesJson;
@@ -511,6 +512,11 @@ export async function accountKeyRotationProblem(tenantId: string, keyId: string)
     return `คีย์นี้มีสิทธิ์ "${foreign}" ซึ่งไม่ใช่สิทธิ์ของระบบบัญชี จึงหมุนคีย์ให้ไม่ได้ — เพิกถอนคีย์นี้แล้วสร้างคีย์ใหม่แทน (สิทธิ์ของระบบอื่นออกที่หน้าตั้งค่า API ของระบบนั้น)`;
   }
   if (scopes.length === 0 && k.systemId) return "คีย์นี้ไม่มีสิทธิ์ของระบบบัญชีเลย จึงหมุนคีย์ให้ไม่ได้ — เพิกถอนคีย์นี้แล้วสร้างคีย์ใหม่แทน (เลือกสิทธิ์อย่างน้อย 1 รายการ)";
+  // audit 1214 S-M5 ▸ คีย์ใหม่ที่ได้จากการหมุน = ของคนหมุน (createdById) ⇒ ต้องไม่กว้างกว่าสิทธิ์ของคนหมุน ◂
+  if (rotator) {
+    const wider = accountKeyWiderThanCreator(rotator, scopes);
+    if (wider) return wider;
+  }
   return null;
 }
 
@@ -545,6 +551,28 @@ export async function payrollLinkAudit(tenantId: string, hrSystemId: string, act
 /** the payroll book of one HR system: enabled + not archived HR link rows of this tenant whose linkedId is an HR system of this tenant ·
  *  0 rows ⇒ NONE · > 1 ⇒ MANY · 1 row: book missing / not an ACCOUNT system of the tenant ⇒ MISSING · book inactive ⇒ INACTIVE ·
  *  posting switch off ⇒ OFF · else ONE. Raw SQL bound to tenantId (the rows live in several books) · `tx` = read inside the caller's tx */
+/**
+ * audit 1214 R2 กลาง 17 ▸ สมุดบัญชีที่รับต้นทุนสินค้าจากคลัง (`inventory` AppSystem) — เดิม `findFirst` ระบบ ACCOUNT ตัวแรกของร้าน
+ *   ⇒ ใช้การเชื่อม INVENTORY ที่เปิดอยู่ก่อน (1 เล่ม = เล่มนั้น · หลายเล่ม = ไม่ลง) · ไม่มีการเชื่อม = ทางเดิมเฉพาะร้านที่มีสมุดเปิดอยู่เล่มเดียว
+ *   (ร้านเดิมลงที่เดิมต่อ · หลายเล่มไม่มีการเชื่อม = ไม่ลง แทนการเดา) · การเชื่อมที่ "ตัดแล้ว" (enabled false) = ไม่ลง ◂
+ */
+export async function inventoryBookOf(tenantId: string, inventorySystemId: string): Promise<{ systemId: string | null; why: string | null }> {
+  const db = tenantDb({ tenantId }) as unknown as Prisma.TransactionClient;
+  // AccountSystemLink เป็นตารางระดับสมุด (tenantDb ต้องมี systemId) ⇒ อ่านด้วย SQL ที่ผูก tenantId เอง (แบบเดียวกับ payrollBookOf)
+  const links = await db.$queryRaw<{ s: string; on: boolean; bt: string | null; ba: boolean | null }[]>`
+    SELECT l."systemId" AS "s", l."enabled" AS "on", b."type"::text AS "bt", b."active" AS "ba"
+    FROM "AccountSystemLink" l LEFT JOIN "AppSystem" b ON b."id" = l."systemId" AND b."tenantId" = l."tenantId"
+    WHERE l."tenantId" = ${tenantId} AND l."linkedKind"::text = 'INVENTORY' AND l."linkedId" = ${inventorySystemId} AND l."archivedAt" IS NULL
+    ORDER BY 1`;
+  if (links.length) {
+    const on = links.filter((l) => l.on);
+    if (on.length === 1) return on[0]!.bt === "ACCOUNT" && on[0]!.ba === true ? { systemId: on[0]!.s, why: null } : { systemId: null, why: "book-inactive" };
+    return { systemId: null, why: on.length ? "many-books" : "link-off" };
+  }
+  const books = await db.appSystem.findMany({ where: { tenantId, type: "ACCOUNT", active: true }, select: { id: true }, take: 2 });
+  return books.length === 1 ? { systemId: books[0]!.id, why: null } : { systemId: null, why: books.length ? "many-books-no-link" : "no-account-system" };
+}
+
 export async function payrollBookOf(tenantId: string, hrSystemId: string, tx?: Prisma.TransactionClient): Promise<PayrollBook> {
   if (typeof tenantId !== "string" || !tenantId || typeof hrSystemId !== "string" || !hrSystemId) return { kind: "NONE" };
   const db = (tx ?? tenantDb({ tenantId })) as unknown as Prisma.TransactionClient;
@@ -562,6 +590,22 @@ export async function payrollBookOf(tenantId: string, hrSystemId: string, tx?: P
   if (r.ba !== true) return { kind: "INACTIVE", systemId: r.s };
   if (r.post !== true) return { kind: "OFF", systemId: r.s };
   return { kind: "ONE", systemId: r.s };
+}
+
+/**
+ * audit 1214 RV2 (SF7) — HR system whose payroll link the owner switched off / removed (a link row with enabled = false that is not archived,
+ *   or an unlink in the audit log). `payrollBookOf` reads only enabled links, so such a system reads as NONE — and NONE used to fall back to
+ *   "the shop's only book" (payrollV1BookOf), i.e. payroll kept posting into the book the owner had just unlinked.
+ */
+export async function payrollLinkRemoved(tenantId: string, hrSystemId: string): Promise<boolean> {
+  if (!tenantId || !hrSystemId) return false;
+  const db = tenantDb({ tenantId }) as unknown as Prisma.TransactionClient;
+  const off = await db.$queryRaw<{ n: number }[]>`
+    SELECT COUNT(*)::int AS "n" FROM "AccountSystemLink"
+    WHERE "tenantId" = ${tenantId} AND "linkedKind"::text = 'HR' AND "linkedId" = ${hrSystemId} AND "enabled" = false AND "archivedAt" IS NULL`;
+  if ((off[0]?.n ?? 0) > 0) return true;
+  const un = await db.auditLog.findFirst({ where: { tenantId, action: "hr.payroll.book.unlink", targetId: hrSystemId }, select: { id: true } });
+  return !!un;
 }
 
 /** link of an HR system to THIS book made from the account side: posting switch on + chart ready (autocommit) + audit */

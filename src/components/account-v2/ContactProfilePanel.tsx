@@ -355,6 +355,7 @@ const CONNECTION_ICON = { member: "user", crm: "flag", chat: "mail", pos: "shop"
 function LinksTab({ profile }: { profile: ContactProfile }) {
   const t = profile.linksTab;
   if (!t) return <p className="py-6 text-sm text-[color:var(--color-muted)]">กำลังโหลด…</p>;
+  const canManage = profile.canManage; // audit 1214 A2 ▸ ปุ่มเชื่อมระบบ = จัดการผู้ติดต่อ ◂
   return (
     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2" data-testid="profile-links">
       {t.cards.map((c) => (
@@ -369,7 +370,7 @@ function LinksTab({ profile }: { profile: ContactProfile }) {
           <p className="text-sm text-[color:var(--color-muted)]">
             {c.detail ?? (c.available ? "ยังไม่ได้เชื่อมกับรายการในระบบนี้" : "ร้านนี้ยังไม่ได้เปิดใช้ระบบนี้")}
           </p>
-          {c.actionLabel &&
+          {c.actionLabel && canManage &&
             (c.actionHref ? (
               <Link href={c.actionHref} className="btn-sm w-fit">
                 {c.actionLabel}
@@ -706,7 +707,7 @@ export function ContactProfileSlideOver({
         )
       }
       headerExtra={
-        profile ? (
+        profile?.canManage ? (
           <Link
             href={profile.links.editHref}
             aria-label="แก้ไขข้อมูลผู้ติดต่อ"
@@ -774,9 +775,11 @@ export function ContactProfileFull({ systemId, initial }: { systemId: string; in
         <Link href={profile.links.contactsHref} className="flex items-center gap-2 text-sm font-medium">
           ‹ ผู้ติดต่อ
         </Link>
-        <Link href={profile.links.editHref} aria-label="แก้ไขข้อมูลผู้ติดต่อ" className="p-1">
-          <AccountIcon name="edit" />
-        </Link>
+        {profile.canManage && (
+          <Link href={profile.links.editHref} aria-label="แก้ไขข้อมูลผู้ติดต่อ" className="p-1">
+            <AccountIcon name="edit" />
+          </Link>
+        )}
       </div>
 
       <div className="flex flex-wrap items-start justify-between gap-3">
@@ -799,10 +802,13 @@ export function ContactProfileFull({ systemId, initial }: { systemId: string; in
           </div>
         </div>
         <div className="hidden flex-wrap items-center gap-2 md:flex">
-          <Link href={profile.links.editHref} className="btn-sm inline-flex items-center gap-1.5" data-testid="profile-edit">
-            <AccountIcon name="edit" /> แก้ไข
-          </Link>
-          {!profile.header.archived && (
+          {/* audit 1214 A2 ▸ ดูอย่างเดียว = ไม่มีปุ่มแก้/ปิดใช้งาน (ด่านจริงอยู่ที่ action) ◂ */}
+          {profile.canManage && (
+            <Link href={profile.links.editHref} className="btn-sm inline-flex items-center gap-1.5" data-testid="profile-edit">
+              <AccountIcon name="edit" /> แก้ไข
+            </Link>
+          )}
+          {profile.canManage && !profile.header.archived && (
             <button
               type="button"
               onClick={archiveNow}
@@ -842,13 +848,14 @@ export function ContactProfileFull({ systemId, initial }: { systemId: string; in
       {/* แถบปุ่มล่างบนมือถือ (g19) — `sticky` ตามแบบ StickyBar ของ WO 1.3 (ไม่ใช่ `fixed`:
           fixed จะทับเนื้อหาและชนปุ่มผู้ช่วย AI ที่ `fixed bottom-4 right-4`) */}
       <div
-        className="sticky bottom-0 z-30 -mx-4 flex gap-2 border-t px-4 py-3 md:hidden"
+        className="sticky bottom-0 z-30 -mx-4 flex flex-wrap gap-2 border-t px-4 py-3 md:hidden"
+        data-fab-bar="" /* UR3: ในแอป เว้นขวาให้ปุ่มลอย (globals.css) · ที่ไม่พอ (360 ในแอป) ปุ่มขึ้นแถวใหม่ ไม่ตัดป้ายสองบรรทัด */
         style={{ borderColor: "var(--color-line)", background: "var(--color-surface)", paddingBottom: "max(0.75rem, env(safe-area-inset-bottom))" }}
       >
-        <Link href={profile.links.newInvoiceHref} className="btn btn-primary flex-1 justify-center">
+        <Link href={profile.links.newInvoiceHref} className="btn btn-primary min-w-[9rem] flex-1 justify-center whitespace-nowrap">
           + สร้างใบแจ้งหนี้
         </Link>
-        <Link href={profile.links.remindHref} className="btn-sm flex-1 justify-center">
+        <Link href={profile.links.remindHref} className="btn-sm min-w-[9rem] flex-1 justify-center whitespace-nowrap">
           ส่งใบแจ้งเตือน
         </Link>
       </div>

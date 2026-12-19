@@ -11,7 +11,7 @@ import {
   type CategoryBreakdown,
   type CategorySlice,
 } from "./dashboard";
-import { getSettings } from "./service";
+import { getSettingsLite } from "./service";
 import { ACCOUNT_NAV, type AccountNavGroup } from "./nav";
 
 // ─────────────────────────────────────────────────────────────
@@ -196,7 +196,8 @@ export async function loadDashboardHome(
   const currentPeriod = periodKeyBkk(now);
   const currentYear = Number(currentPeriod.slice(0, 4));
 
-  const settings = await getSettings(ctx.tenantId, ctx.systemId);
+  // ACC T2 (งบ query) ▸ หน้าแรกใช้แค่ vatRegistered + orgName — ไม่ต้องโหลดตารางค่ากฎหมาย (getSettings ทั้งก้อน) ◂
+  const settings = await getSettingsLite(ctx.tenantId, ctx.systemId);
   const params = normalizeParams(base, settings.vatRegistered, raw, currentYear, currentPeriod);
 
   const meter: QueryMeter = { count: 0 };
@@ -248,3 +249,22 @@ export async function loadDashboardHome(
     snapshotQueryCount: meter.count,
   };
 }
+
+/**
+ * audit 1214 G8b — การ์ด/บล็อกของหน้าหลักที่ผู้ดูเห็นได้ตามสิทธิ์ (หน้าเปิดได้ = มี account.doc.view แล้ว)
+ *   docs (ลูกหนี้ · เจ้าหนี้ · พ้นกำหนด · เอกสารที่ออก · งานรอ) = doc.view · cash (เงินคงเหลือ · เงินอยู่ไหน) = account.finance.manage ·
+ *   pnl (กราฟรายรับ-รายจ่าย/กำไร · โดนัทรายได้/ค่าใช้จ่ายจากสมุด) = account.report.view
+ * `can` = ตัวตรวจสิทธิ์ของผู้ดู (accountCan(auth, …)) — ตัวเลขที่ไม่แสดงก็ไม่ถูกเรนเดอร์ลงหน้า
+ */
+export function dashHomeVisibility(can: (action: string) => boolean): DashHomeVisibility {
+  return {
+    docs: true,
+    // audit 1214 S2-A (มติผู้คุม ข้อ 12) ▸ ผู้ดูงบการเงินเห็นเงินสดในงบอยู่แล้ว ⇒ การ์ดเงินสด = finance.manage หรือ report.view ◂
+    cash: can("account.finance.manage") || can("account.report.view"),
+    pnl: can("account.report.view"),
+    // audit 1214 รอบ 2 (A) ▸ ลูกหนี้/งานฝั่งขาย = account.doc.view · เจ้าหนี้/บิลรอจ่าย/ใบสั่งซื้อ/เอกสารฝั่งจ่าย = account.expense.view ◂
+    receivables: can("account.doc.view"),
+    payables: can("account.expense.view"),
+  };
+}
+export type DashHomeVisibility = { docs: boolean; cash: boolean; pnl: boolean; receivables: boolean; payables: boolean };

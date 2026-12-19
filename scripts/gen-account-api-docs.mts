@@ -88,6 +88,11 @@ const ERROR_CODE_DOCS: Record<ApiErrorCode, CodeDoc> = {
     meaning: "A temporary database or network failure hit the request after it had started, so it is unknown whether it took effect. The key is kept in this state until it expires (24 h); retries with the same key return this answer and never run the request again.",
     action: "Check whether the record exists (read or list it). If it does not, send the request again with a NEW `Idempotency-Key`; never reuse this key for a retry.",
   },
+  legal_ack_required: {
+    status: 409,
+    meaning: "The action has legal warnings (Thai tax or consumer rules) that a person must read and accept first. Nothing was written. `error.warnings[]` lists each warning: `code`, `messageTh`, `citation`, `tag` (V, V2, S or U confidence) and `checkedAt`. Warnings are system defaults based on research, not legal advice.",
+    action: "Show the warnings to the user. If they accept, resend the same request with `acknowledge` listing the warning codes (the same `Idempotency-Key` is fine). Who accepted is recorded in the audit log.",
+  },
   confirm_required: {
     status: 409,
     meaning: "A danger operation was called without `confirm: true`.",
@@ -383,22 +388,27 @@ function webhookSection(): string[] {
  * ผิวหน้าสำหรับผู้ช่วย AI — op ที่ประกาศ `tool` ในทะเบียนจะกลายเป็นเครื่องมือของสกิล `account`
  * (ตารางนี้ generate จากทะเบียนตัวเดียวกับ REST ⇒ เพิ่ม/ถอด tool แล้วคู่มือเปลี่ยนตามเสมอ)
  */
+/** ACC T7.1 ▸ สกิลย่อยของบัญชีที่ op ประกาศ (`tool.skill`) — เรียงตามชื่อ */
+function areaSkillsOf(withTool: ApiOp[]): string[] {
+  return [...new Set(withTool.map((o) => o.tool!.skill).filter((x): x is string => !!x && x !== "account"))].sort();
+}
+
 function aiToolSection(ops: ApiOp[]): string[] {
   const withTool = ops.filter((o) => o.tool);
   if (withTool.length === 0) return [];
   const out: string[] = [
     "## AI tools",
     "",
-    `${withTool.length} of these operations are also exposed to the SHARK assistant as tools of the \`account\` skill.`,
+    `${withTool.length} of these operations are also exposed to the Lekaa assistant as tools. The core bookkeeping tools form the \`account\` skill; the others are split by area into ${areaSkillsOf(withTool).map((k) => `\`${k}\``).join(", ")} so the assistant loads only the tools a request needs. Operations without a tool are listed with the reason in the coverage table kept with the source (T7.1).`,
     "Read tools run straight away. Write and danger tools never run by themselves: they create a proposal that the shop owner confirms in the app, and only then the very same operation below is executed, with the confirming person's permissions and their name in the audit log. Danger tools need a second confirmation.",
     "",
     "`account_report` covers all seven reporting operations through its `kind` argument (`trial-balance`, `profit-loss`, `balance-sheet`, `cash-flow`, `vat-pp30`, `aging`, `general-ledger`).",
     "",
-    "| Tool | Operation | Class | Scope |",
-    "| --- | --- | --- | --- |",
+    "| Tool | Skill | Operation | Class | Scope |",
+    "| --- | --- | --- | --- | --- |",
   ];
   for (const op of [...withTool].sort((a, b) => a.tool!.name.localeCompare(b.tool!.name))) {
-    out.push(`| \`${op.tool!.name}\` | \`${op.id}\` | ${op.kind} | \`${op.action}\` |`);
+    out.push(`| \`${op.tool!.name}\` | \`${op.tool!.skill ?? "account"}\` | \`${op.id}\` | ${op.kind} | \`${op.action}\` |`);
   }
   out.push("");
   return out;
@@ -418,7 +428,7 @@ function aiAgentSection(ops: ApiOp[]): string[] {
   return [
     "## AI agents",
     "",
-    "Bring your own model. The same tools the SHARK assistant uses are published as a skill manifest, so an outside agent (Claude, GPT, Gemini, an open model, an n8n flow) can drive the accounting book with the shop owner's API key. Nothing here is a second API: every tool call lands on the operation of the same name listed above.",
+    "Bring your own model. The same tools the Lekaa assistant uses are published as a skill manifest, so an outside agent (Claude, GPT, Gemini, an open model, an n8n flow) can drive the accounting book with the shop owner's API key. Nothing here is a second API: every tool call lands on the operation of the same name listed above.",
     "",
     "### Manifest",
     "",
@@ -429,7 +439,7 @@ function aiAgentSection(ops: ApiOp[]): string[] {
     "",
     `\`GET ${AI_BASE_URL}/skills\` lists the skills this shop can use. The accounting skill is listed only when the shop has an active accounting book and the key is allowed to call at least one of its tools: a key created with an explicit scope list needs at least one \`account.*\` scope, a key created without any scope list (the older, unrestricted kind) sees them all. A shop without accounting, or a key without the scopes, gets 404 from \`${AI_BASE_URL}/skills/account\` - the same answer as a skill that does not exist.`,
     "",
-    `\`GET ${AI_BASE_URL}/skills/account\` returns the ${withTool.length} tools (${readTools.length} read, ${writeTools.length} write or danger) in OpenAI function-calling shape, so they can be handed to the model without conversion:`,
+    `\`GET ${AI_BASE_URL}/skills/account\` returns the ${withTool.filter((o) => (o.tool!.skill ?? "account") === "account").length} core tools in OpenAI function-calling shape, so they can be handed to the model without conversion; the area skills (${areaSkillsOf(withTool).map((k) => `\`${k}\``).join(", ")}) are served the same way at \`${AI_BASE_URL}/skills/<id>\`. Across all of them there are ${withTool.length} tools (${readTools.length} read, ${writeTools.length} write or danger):`,
     "",
     "```text",
     "{ \"id\": \"account\", \"label\": \"บัญชี\", \"summary\": \"...\", \"tools\": [",
@@ -459,7 +469,7 @@ function aiAgentSection(ops: ApiOp[]): string[] {
     "",
     "```json",
     JSON.stringify(
-      { tool: sampleRead.tool!.name, skill: "account", write: false, result: '{"ยอดค้างรับบาท":494300,"จำนวนใบค้างรับ":12}' },
+      { tool: sampleRead.tool!.name, skill: sampleRead.tool!.skill ?? "account", write: false, result: '{"ยอดค้างรับบาท":494300,"จำนวนใบค้างรับ":12}' },
       null,
       2,
     ),
@@ -469,7 +479,7 @@ function aiAgentSection(ops: ApiOp[]): string[] {
     "",
     "### Write tools return a proposal, not a document",
     "",
-    "An outside agent can never change the book on its own, even with a valid key. A write or danger tool creates a **proposal** (`summary` is Thai, written for the owner) that the shop owner confirms in the SHARK app or website. Only then does the operation run, with the confirming person's permissions and their name in the audit log; danger tools ask a second time.",
+    "An outside agent can never change the book on its own, even with a valid key. A write or danger tool creates a **proposal** (`summary` is Thai, written for the owner) that the shop owner confirms in the Lekaa app or website. Only then does the operation run, with the confirming person's permissions and their name in the audit log; danger tools ask a second time.",
     "",
     "```bash",
     `curl -sS -X POST "${AI_BASE_URL}/tools/${sample.tool!.name}" \\`,
@@ -482,7 +492,7 @@ function aiAgentSection(ops: ApiOp[]): string[] {
     JSON.stringify(
       {
         tool: sample.tool!.name,
-        skill: "account",
+        skill: sample.tool!.skill ?? "account", // ACC T7.9 ▸ สกิลจริงของเครื่องมือตัวอย่าง (account_create_document อยู่หมวด account_documents) ◂
         write: true,
         pendingConfirmation: true,
         conversationId: "cnv_8f2a",
@@ -496,6 +506,25 @@ function aiAgentSection(ops: ApiOp[]): string[] {
     "Nothing exists in the book yet. The owner opens the conversation named \"คำขอจากผู้ช่วยภายนอก\" (or the one whose `conversationId` you passed in the request body), reads the Thai summary and taps confirm; the document is then created with source `AI`. Tell the user the request is waiting for their confirmation - never report the document as issued until a later read tool shows it.",
     "",
     "If a document must be created without a human in the loop, use the REST operations above instead: they execute immediately, and the key's scopes are the only gate.",
+    "",
+  ];
+}
+
+/** ACC T6.12 ▸ ตัวต่อ MCP (test id "T6.12-MCP" · ข้อสอบ qc-account-api-mcp) ◂ */
+function mcpSection(ops: ApiOp[]): string[] {
+  const withTool = ops.filter((o) => o.tool);
+  return [
+    "## MCP connector",
+    "",
+    `Model Context Protocol server over the same registry: \`POST ${BASE_URL}/mcp\`. Revision followed: **2025-06-18** (the protocol version of the MCP SDK bundled with the app), streamable HTTP transport without sessions: every request is one JSON-RPC 2.0 message answered with \`application/json\` (no SSE stream, no \`Mcp-Session-Id\`); notifications and responses from the client get \`202 Accepted\`; \`GET\` and \`DELETE\` answer 405; JSON-RPC batches are rejected (removed in 2025-06-18); an unsupported \`MCP-Protocol-Version\` header answers 400. \`initialize\` negotiates the version (2025-06-18, 2025-03-26 or 2024-11-05; anything else gets 2025-06-18).`,
+    "",
+    "Authentication, book selection, scopes and rate limits are the REST ones: `Authorization: Bearer <API key>`, `X-Shark-System` for keys not bound to a book, one call of `tools/call` counts once in the read/write/report bucket of its operation. In addition the shop owner must switch the key on for MCP (Settings > Connections > External apps/API); a key that is not switched on answers 403 `mcp_not_enabled`.",
+    "",
+    `Methods: \`initialize\`, \`ping\`, \`tools/list\`, \`tools/call\`. \`tools/list\` returns the tools of this registry that the key's scopes allow (up to ${withTool.length} tools) with \`inputSchema\` = the operation's input schema and \`annotations.readOnlyHint\`. Read tools run at once. **Write and danger tools only create a proposal** that a person in the shop confirms inside SHARK, with the same assistant safety fence (asker's permission, per-role amount limit, two-step confirmation for irreversible work, legal warnings acknowledged only by the person). An \`acknowledge\` field sent by the client is dropped. The audit log and the change report show "via external assistant <key name>". Not implemented: resources, prompts, sampling, elicitation, server-initiated messages, sessions, OAuth (API keys only).`,
+    "",
+    "```json",
+    JSON.stringify({ mcpServers: { "shark-account": { type: "http", url: `${BASE_URL}/mcp`, headers: { Authorization: "Bearer <API key>", "X-Shark-System": "<book id>" } } } }, null, 2),
+    "```",
     "",
   ];
 }
@@ -742,6 +771,7 @@ export function renderDocs(ops: ApiOp[] = ACCOUNT_OPS): string {
 
   // ── AI agents (ทางเดิน /api/v1/ai/*) ────────────────────────────────
   push(...aiAgentSection(ops));
+  push(...mcpSection(ops)); // ACC T6.12 ◂
 
   // ── Webhooks ────────────────────────────────────────────────────────
   push(...webhookSection());

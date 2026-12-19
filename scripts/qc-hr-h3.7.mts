@@ -219,9 +219,15 @@ function runStatic(): void {
   const schemaChanged = listChanged("prisma/schema");
   if (H37_IN_BASE) chk("S1.6", true, "no migration", "n/a — H3.7 in base");
   else ck("S1.6", { mig: migChanged.length === 0, schema: schemaChanged.length === 0 }, "no migration", `${migChanged.join(",")} ${schemaChanged.join(",")}`);
-  const pb = BASE ? fileAt(BASE, F.payroll) : null;
+  // ORACLE-EDIT (audit 1214 REL §5 · wip/acc-audit-1214-rel): the S1.7 freeze is re-pinned to the audited release 357067a2e when that commit is in HEAD —
+  //   audit 1214 deliberately changed these bodies: v1 approveRun books via payrollV1BookOf (R2 กลาง 18 · RV2 SF7 posting after unlinking) ·
+  //   gl reverseEntry/reverseFor/commitEntry/ensureAccounting/postManualJV (per-shop keys, filed-period/lock guards, R round) — FIN §3.5 "HR (QC4)".
+  //   Every later change to these bodies still fails S1.7 (only the pin moves; markPaid/postPayrollJV/resolveLine are unchanged by the audit) ◂
+  const AUDIT1214_REL = "357067a2e";
+  const FREEZE = BASE && commitInBase(AUDIT1214_REL, "HEAD") && !commitInBase(AUDIT1214_REL, BASE) ? AUDIT1214_REL : BASE;
+  const pb = FREEZE ? fileAt(FREEZE, F.payroll) : null;
   const pn = rd(F.payroll);
-  const gb = BASE ? fileAt(BASE, F.gl) : null;
+  const gb = FREEZE ? fileAt(FREEZE, F.gl) : null;
   const gn = rd(F.gl);
   const mpB = fnBody(pb, "markPaid");
   // ORACLE-EDIT (HR HF-SSO · controller): the one exact HF-SSO line is dropped from BOTH sides (base may already carry it once HF-SSO is in session/hr) — every other line stays frozen ◂

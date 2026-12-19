@@ -433,6 +433,38 @@ try {
       denies(mStaffPay, "account.period.close") &&
       denies(mStaffPay, "account.settings.manage"),
   );
+  // audit 1214 H-09b — สร้าง/แก้/เก็บผู้ติดต่อและสินค้า ต้องผ่านสิทธิ์ "จัดการ" ที่ฝั่งเซิร์ฟเวอร์ (ทั้ง server action และ REST op)
+  //   และพิสูจน์คำถามของผู้ทดสอบ: ตารางสิทธิ์ให้คีย์จัดการ (contact.manage / product.manage) กับช่อง "ดู" ของหมวดนั้น
+  //   ⇒ บทบาท "พนักงานขาย" ที่ติ๊ก ผู้ติดต่อ·ดู + สินค้า·ดู ถือคีย์จัดการจริง (ตามแบบตาราง ไม่ใช่ช่องโหว่ฝั่งเซิร์ฟเวอร์)
+  {
+    const actSrc = readFileSync(join(MODULE_DIR, "actions.ts"), "utf8");
+    const prodSrc = readFileSync(join(MODULE_DIR, "product-actions.ts"), "utf8");
+    const restContacts = readFileSync(join(MODULE_DIR, "api/ops/contacts-write.ts"), "utf8");
+    const restProducts = readFileSync(join(MODULE_DIR, "api/ops/products-write.ts"), "utf8");
+    assert("S3 H-09b saveContactAction ตรวจ account.contact.manage ก่อนบันทึก", /export async function saveContactAction[\s\S]{0,200}?assertAccountCan\(auth, "account\.contact\.manage"\)/.test(actSrc));
+    const prodFns = ["createProductAction", "updateProductAction", "archiveProductAction", "saveProductAction"];
+    assert("S3 H-09b สินค้า สร้าง/แก้/เก็บ ตรวจ account.product.manage ทุกตัว", prodFns.every((f) => new RegExp(`export async function ${f}[\\s\\S]{0,260}?assertAccountCan\\(auth, "account\\.product\\.manage"\\)`).test(prodSrc)), prodFns.filter((f) => !new RegExp(`export async function ${f}[\\s\\S]{0,260}?assertAccountCan\\(auth, "account\\.product\\.manage"\\)`).test(prodSrc)).join(","));
+    assert("S3 H-09b REST เขียนผู้ติดต่อ/สินค้า ใช้คีย์จัดการ (ไม่มี op เขียนที่ใช้แค่ doc.view)", !/action: "account\.doc\.view"/.test(restContacts) && !/action: "account\.doc\.view"/.test(restProducts) && /action: "account\.contact\.manage"/.test(restContacts) && /action: "account\.product\.manage"/.test(restProducts));
+    assert("S3 H-09b STAFF ที่ไม่มี contact.manage/product.manage ถูกปฏิเสธ", denies(mStaffA, "account.contact.manage") && denies(mStaffA, "account.product.manage") && denies(mStaffPay, "account.contact.manage"));
+    const mx = await import("@/lib/modules/account/permissions-matrix");
+    const viewOnly = mx.cellsToPermissionKeys({ contact: { view: true }, product: { view: true } } as never);
+    // ORACLE-EDIT (audit 1214 A2): ข้อนี้เดิมบันทึก "ข้อเท็จจริงของช่องโหว่" (ช่องดู = คีย์จัดการ) — แก้แล้ว ⇒ ยืนยันด้านกลับ: ช่องดู = คีย์ดูเท่านั้น
+    assert("S3 H-09b ช่อง ผู้ติดต่อ·ดู/สินค้า·ดู = คีย์ดูเท่านั้น (ไม่มีคีย์จัดการ/รวม)", JSON.stringify(viewOnly) === '["account.contact.view","account.product.view"]', JSON.stringify(viewOnly));
+  }
+  // audit 1214 H-10 — ไม่มีสิทธิ์ใน server action = ข้อความไทยในหน้า (ขอบเขต error ของ /account + digest คงที่จาก assertAccountCan) ไม่ใช่หน้า 500
+  {
+    let digest = "";
+    try {
+      assertAccountCan(authOf(mStaffA) as never, "account.doc.issue");
+    } catch (e) {
+      digest = String((e as { digest?: unknown }).digest ?? "");
+    }
+    const fs = await import("@/lib/modules/account/forbidden-shared");
+    assert("S3 H-10 ForbiddenError จาก assertAccountCan มี digest คงที่ที่หน้าแยกได้", digest.startsWith(fs.ACCOUNT_FORBIDDEN_DIGEST) && fs.isAccountForbiddenError({ digest }), digest);
+    const boundary = readFileSync(join(process.cwd(), "src/app/app/sys/[id]/account/error.tsx"), "utf8");
+    assert("S3 H-10 /account มีขอบเขต error (client) ที่แสดงข้อความปฏิเสธไทยเมื่อเป็น ForbiddenError", /^"use client"/.test(boundary) && /isAccountForbiddenError\(error\)/.test(boundary) && /ACCOUNT_FORBIDDEN_MESSAGE/.test(boundary));
+    assert("S3 H-10 positive control: error อื่น (ไม่มี digest ของเรา) ไม่ถูกจัดเป็นไม่มีสิทธิ์", !fs.isAccountForbiddenError(new Error("x")) && !fs.isAccountForbiddenError({ digest: "NEXT_REDIRECT;x" }));
+  }
   // สร้าง API key / แก้สิทธิ์ = ต้องใช้ account.settings.manage (ตรงกับหน้า settings/connections + permissions)
   const connSrc = readFileSync(join(MODULE_DIR, "connections-actions.ts"), "utf8");
   const permSrc = readFileSync(join(MODULE_DIR, "permissions-actions.ts"), "utf8");
@@ -559,6 +591,26 @@ try {
     const expiredSubmit = await acc.issuePublicTaxInvoice(link.token, { name: "y", taxId: "0105561111115" });
     assert("S4 🔴 ลิงก์หมดอายุแล้ว ยิง action ตรงต้องไม่ผ่าน", !expiredSubmit.ok);
     await docSettings.saveDocSettings(A, { publicView: { enabled: true, expiryDays: 0 } } as never);
+
+    // audit 1214 S-M2 ▸ ต้นทางถูกยกเลิก: คำขอที่ค้างต้องยกเลิกตาม · ลิงก์ขอใหม่/ออกใบกำกับจากต้นทางนี้ไม่ได้ ◂
+    const pendingBefore = await prisma.accountDocument.findFirst({ where: { systemId: A.systemId, docType: "TAX_INVOICE", sourceDocId: rcpDoc.id, status: "DRAFT" }, select: { id: true } });
+    assert("S4m2.0 มีคำขอใบกำกับค้าง (ร่าง) จาก positive control ก่อนยกเลิก", !!pendingBefore);
+    const voidRcp = await acc.voidDocument(A.tenantId, A.systemId, rcpDoc.id, "ออกผิด ทดสอบ S-M2");
+    assert("S4m2.1 ยกเลิกใบเสร็จต้นทางได้", voidRcp.ok, voidRcp.ok ? "" : voidRcp.reason);
+    const reqAfter = pendingBefore ? await prisma.accountDocument.findUnique({ where: { id: pendingBefore.id }, select: { status: true } }) : null;
+    eq("S4m2.2 ยกเลิกต้นทาง ⇒ คำขอใบกำกับที่ค้างถูกยกเลิกตาม (CANCELLED)", reqAfter?.status, "CANCELLED");
+    eq("S4m2.3 ลิงก์ของต้นทางที่ยกเลิก → getPublicTaxContext = null", await acc.getPublicTaxContext(link.token), null);
+    const afterVoidSubmit = await acc.issuePublicTaxInvoice(link.token, { name: "บจก. ผู้ซื้อ QC", taxId: "0105561111115" });
+    assert("S4m2.4 🔴 ยิงขอใบกำกับตรงหลังต้นทางยกเลิก → ปฏิเสธ", !afterVoidSubmit.ok, JSON.stringify(afterVoidSubmit));
+    const liveTi = await prisma.accountDocument.count({ where: { systemId: A.systemId, docType: "TAX_INVOICE", sourceDocId: rcpDoc.id, status: { notIn: ["CANCELLED", "VOIDED"] } } });
+    eq("S4m2.5 ไม่มีคำขอ/ใบกำกับที่ยังมีผลจากต้นทางที่ยกเลิก", liveTi, 0);
+    if (pendingBefore) {
+      // ร่างที่หลุดรอด (เช่น ลูกค้ายิงคำขอพร้อมกับการยกเลิก) — ผู้อนุมัติกดออกต้องไม่ได้
+      await prisma.accountDocument.update({ where: { id: pendingBefore.id }, data: { status: "DRAFT", voidedAt: null, voidReason: null } });
+      const late = await acc.issueDocument(A.tenantId, A.systemId, pendingBefore.id);
+      assert("S4m2.6 🔴 กดออกร่างใบกำกับของต้นทางที่ยกเลิกแล้ว → ปฏิเสธ (ไม่ได้เลขที่)", !late.ok && /ยกเลิก/.test(late.reason), JSON.stringify(late));
+      await prisma.accountDocument.update({ where: { id: pendingBefore.id }, data: { status: "CANCELLED" } });
+    }
   }
 
   // เส้นทางสาธารณะต้องต่อ rate limit ไว้จริง (โครงสร้าง — ตัวจำกัดเองทดสอบที่ S11)
@@ -567,6 +619,23 @@ try {
   const rActionSrc = readFileSync(join(ROOT, "src/app/(store)/r/[token]/actions.ts"), "utf8");
   assert("S4 /pay/<token> ต่อ rate limit ต่อ IP", /accountRateGuard\("publicToken"/.test(payPageSrc));
   assert("S4 /r/<token> ต่อ rate limit ต่อ IP", /accountRateGuard\("publicToken"/.test(rPageSrc));
+  // audit 1214 S-M3 ▸ ไฟล์ "use server" = ทุก export เป็น endpoint ที่ client ยิงได้ตรง ⇒ ห้าม export ฟังก์ชันที่รับ tenant/ctx จากผู้เรียก
+  //   (ต้องผูกจาก session ด้วย loadAccountSystem) — กวาดทั้ง src (เดิม: undo-stack createUndoToken/consumeUndoToken · editor-actions buildAdjustCandidatePage) ◂
+  {
+    const { readdirSync, statSync } = await import("node:fs");
+    const walk = (d: string): string[] => readdirSync(d).flatMap((n) => { const f = join(d, n); return statSync(f).isDirectory() ? (n === "node_modules" ? [] : walk(f)) : /\.tsx?$/.test(n) ? [f] : []; });
+    const offenders: string[] = [];
+    let useServerFiles = 0;
+    for (const f of walk(join(ROOT, "src"))) {
+      const t = readFileSync(f, "utf8");
+      if (!/^\s*(\/\/[^\n]*\n\s*)*["']use server["']/.test(t)) continue;
+      useServerFiles++;
+      for (const m of t.matchAll(/export\s+(?:async\s+)?function\s+(\w+)\s*\(\s*(\{[^}]*\}|\w+)/g)) {
+        if (/^(tenantId|tid|ctx|scope|sc)$/.test(m[2]) || /\btenantId\b/.test(m[2])) offenders.push(`${f.slice(ROOT.length + 1)}:${m[1]}`);
+      }
+    }
+    assert(`S-M3 ไฟล์ "use server" (${useServerFiles} ไฟล์) ไม่มี export ที่รับ tenantId/ctx จากผู้เรียก`, useServerFiles > 100 && offenders.length === 0, offenders.join(", "));
+  }
   assert("S4 ฟอร์มขอใบกำกับต่อ rate limit ต่อ IP", /accountRateGuard\("publicSubmit"/.test(rActionSrc));
   assert(
     "S4 หน้า /pay ไม่แสดงชื่อ/ที่อยู่ลูกค้า (ไม่มีการอ้าง contact ในไฟล์)",
@@ -582,7 +651,8 @@ try {
   assert("S5 ลายเซ็นไม่ผ่าน → 401 สั้น ๆ", /verifyWebhook\(raw, sig\)\)\s*\{[\s\S]{0,600}status: 401/.test(webhookSrc));
   assert("S5 🔴 ไม่ทิ้ง body ดิบลง log ตอนลายเซ็นไม่ผ่าน", !/detail: raw\.slice/.test(webhookSrc));
   assert("S5 JSON เพี้ยน → ตอบ 200 (กัน Beam ยิงซ้ำไม่รู้จบ)", /bad_json[\s\S]{0,80}status: 200/.test(webhookSrc));
-  assert("S5 บันทึกไม่สำเร็จก็ยังตอบ 200 พร้อมเหตุผล", /accRes\.reason[\s\S]{0,200}status: 200/.test(webhookSrc));
+  // ORACLE-EDIT audit 1214 R2 ต่ำ/R3 กลาง 12: บันทึกรับเงินล้มชั่วคราว (retry) = 500 ให้ผู้ให้บริการส่งซ้ำ · ข้อมูลผิด/ปิดแล้ว = 200 ตามเดิม (PP7.5/PP8.4) · ops ERROR ทุกกรณี
+  assert("S5 บันทึกไม่สำเร็จ → 500 เมื่อล้มชั่วคราว / 200 เมื่อข้อมูลผิด พร้อมเหตุผล + ops ERROR", /accRes\.reason[\s\S]{0,600}status: accRes\.retry \? 500 : 200/.test(webhookSrc) && /logOps\("ERROR"[\s\S]{0,120}บันทึกรับชำระไม่สำเร็จ/.test(webhookSrc));
   // ตรวจ HMAC จริงจาก lib (ไม่ยิง route — route ต้องมี request context ของ Next)
   const beam = await import("@/lib/payment/beam");
   const prevBeam = {
@@ -682,6 +752,52 @@ try {
     financeAccountId: finA.id,
   });
   assert("S6 รับชำระยอดติดลบ → ปฏิเสธ", !payNeg.ok);
+  // audit 1214 S-L6 ▸ คีย์กันซ้ำของการรับชำระ = ต่อร้าน · ร้าน B ใช้คีย์เดียวกับร้าน A ต้องบันทึกได้ (เดิม unique ทั้งแพลตฟอร์ม ⇒ ล้ม) ◂
+  {
+    const sharedKey = `qc-l6-${tag}`;
+    const invK = await mkInvoiceA(20_000);
+    const payA = await acc.recordPayment(A.tenantId, A.systemId, invK, { amount: 20_000, channel: "CASH", financeAccountId: finA.id, idempotencyKey: sharedKey });
+    assert("S-L6.1 ร้าน A บันทึกรับชำระด้วยคีย์กันซ้ำได้", payA.ok, JSON.stringify(payA));
+    const contactB = await acc.createContact({ tenantId: B.tenantId, systemId: B.systemId, kind: "CUSTOMER", name: "ลูกค้า B (S-L6)" });
+    const finB = await finance.createFinanceAccount({ tenantId: B.tenantId, systemId: B.systemId, type: "CASH", name: "เงินสด B (S-L6)" } as never);
+    const docB = await acc.createDocument({ tenantId: B.tenantId, systemId: B.systemId, docType: "INVOICE", contactId: contactB.id, lines: [{ description: "บริการ B", qty: 1, unitPrice: 30_000, vatRateBp: 0 }], vatMode: "NONE" });
+    const issB = await acc.issueDocument(B.tenantId, B.systemId, docB.id);
+    assert("S-L6.2 ออกใบแจ้งหนี้ร้าน B ได้ (positive control)", issB.ok, issB.ok ? "" : issB.reason);
+    const finBId = (finB as { id?: string; account?: { id: string } }).id ?? (finB as { account?: { id: string } }).account?.id;
+    const payB = await acc.recordPayment(B.tenantId, B.systemId, docB.id, { amount: 30_000, channel: "CASH", financeAccountId: finBId, idempotencyKey: sharedKey });
+    assert("S-L6.3 🔴 ร้าน B ใช้คีย์เดียวกับร้าน A → บันทึกได้ (คีย์ไม่ข้ามร้าน)", payB.ok, JSON.stringify(payB));
+    const payB2 = await acc.recordPayment(B.tenantId, B.systemId, docB.id, { amount: 30_000, channel: "CASH", financeAccountId: finBId, idempotencyKey: sharedKey });
+    eq("S-L6.4 ยิงซ้ำคีย์เดิมในร้าน B → ได้รายการเดิม (ไม่บันทึกซ้ำ)", await prisma.accountDocumentPayment.count({ where: { documentId: docB.id, voidedAt: null } }), 1);
+    assert("S-L6.5 ยิงซ้ำคืนผลสำเร็จ", payB2.ok, JSON.stringify(payB2));
+    // audit 1214 R5 ▸ ทุกจุดอ่าน/unique ของคีย์กันซ้ำในโมดูลบัญชี = ต่อร้าน
+    const rcB = await acc.createDocument({ tenantId: B.tenantId, systemId: B.systemId, docType: "RECEIPT", contactId: contactB.id, lines: [{ description: "ขายสด B", qty: 1, unitPrice: 5_000, vatRateBp: 0 }], vatMode: "NONE" });
+    const aOnlyKey = `qc-r5-att-${tag}`; // คีย์ที่ร้าน A ใช้แล้ว แต่ร้าน B ยังไม่เคยใช้ (sharedKey ร้าน B ใช้ไปแล้วที่ S-L6.3)
+    const payA2 = await acc.recordPayment(A.tenantId, A.systemId, await mkInvoiceA(7_000), { amount: 7_000, channel: "CASH", financeAccountId: finA.id, idempotencyKey: aOnlyKey });
+    assert("S-L6.5b R5: ร้าน A ใช้คีย์ไปแล้ว (positive control)", payA2.ok, JSON.stringify(payA2));
+    const attB = await acc.attachDraftReceiptPayments(B.tenantId, B.systemId, rcB.id, [{ paidAt: new Date(), channel: "CASH", financeAccountId: finBId ?? null, amount: 5_000, whtAmountSatang: 0, whtRateBp: null, feeAmount: 0, note: null, createdById: null, idempotencyKey: aOnlyKey }]);
+    assert("S-L6.6 🔴 R5: ผูกรายการรับเงินกับร่างใบเสร็จร้าน B ด้วยคีย์ที่ร้าน A ใช้แล้ว → ได้ (ค้นคีย์ในร้านตัวเอง)", attB.ok, JSON.stringify(attB));
+    const bdKey = `qc-r5-bd-${tag}`;
+    const docBdB = docB.id;
+    const bdA = await prisma.accountBadDebtRecovery.create({ data: { tenantId: A.tenantId, systemId: A.systemId, documentId: invK, date: new Date(), amount: 1, channel: "CASH", idempotencyKey: bdKey }, select: { id: true } }).then(() => true, (e: unknown) => String(e).slice(0, 120));
+    const bdB = await prisma.accountBadDebtRecovery.create({ data: { tenantId: B.tenantId, systemId: B.systemId, documentId: docBdB, date: new Date(), amount: 1, channel: "CASH", idempotencyKey: bdKey }, select: { id: true } }).then(() => true, (e: unknown) => String(e).slice(0, 120));
+    assert("S-L6.7 🔴 R5: หนี้สูญได้รับคืน — คีย์เดียวกันคนละร้านบันทึกได้ทั้งคู่ (unique ต่อร้าน)", bdA === true && bdB === true, JSON.stringify([bdA, bdB]));
+    const bdA2 = await prisma.accountBadDebtRecovery.create({ data: { tenantId: A.tenantId, systemId: A.systemId, documentId: invK, date: new Date(), amount: 1, channel: "CASH", idempotencyKey: bdKey }, select: { id: true } }).then(() => true, () => false);
+    assert("S-L6.8 R5: คีย์ซ้ำในร้านเดียวกัน → ฐานปฏิเสธ (ยังกันซ้ำอยู่)", bdA2 === false);
+    const etx = (tid: string, sid: string, docId: string) => ({ tenantId: tid, systemId: sid, documentId: docId, attemptNo: 1, status: "FAILED", subjectKind: "TAX_INVOICE", fromAddress: "a@qc.local", toAddress: "b@qc.local", subject: "qc", bodyText: "qc", attachmentName: "qc.pdf", attachmentBytes: 1, pdfSha256: "0".repeat(64), pdfConformance: "NONE", transport: "NONE", idempotencyKey: `qc-r5-etax-${tag}` });
+    const etA = await prisma.accountEtaxSubmission.create({ data: etx(A.tenantId, A.systemId, invK) as never, select: { id: true } }).then(() => true, (e: unknown) => String(e).slice(0, 160));
+    const etB = await prisma.accountEtaxSubmission.create({ data: etx(B.tenantId, B.systemId, docB.id) as never, select: { id: true } }).then(() => true, (e: unknown) => String(e).slice(0, 160));
+    assert("S-L6.9 🔴 R5: การส่ง e-Tax — คีย์เดียวกันคนละร้านบันทึกได้ทั้งคู่ (unique ต่อร้าน)", etA === true && etB === true, JSON.stringify([etA, etB]));
+    await prisma.accountBadDebtRecovery.deleteMany({ where: { idempotencyKey: bdKey } });
+    await prisma.accountEtaxSubmission.deleteMany({ where: { idempotencyKey: `qc-r5-etax-${tag}` } });
+    // audit 1214 S-L2 ▸ transferId ของร้าน A ที่ร้าน B ส่งมา (เดา/ได้มา) ต้องไม่ถูกถือว่า "โอนแล้ว" แบบเงียบ ๆ ◂
+    const tA = await finance.transferBetweenFinance(A.tenantId, A.systemId, { fromId: finA.id, toId: finA2.id, amount: 1_000, date: new Date() });
+    assert("S-L2.1 ร้าน A โอนระหว่างช่องทางได้ (positive control)", tA.ok, JSON.stringify(tA));
+    const trA = await prisma.accountFinanceTransfer.findFirst({ where: { tenantId: A.tenantId, systemId: A.systemId }, orderBy: { createdAt: "desc" }, select: { id: true } });
+    const finB2 = await finance.createFinanceAccount({ tenantId: B.tenantId, systemId: B.systemId, type: "BANK", name: "ธนาคาร B (S-L2)" } as never);
+    const finB2Id = (finB2 as { id?: string }).id;
+    const tB = await finance.transferBetweenFinance(B.tenantId, B.systemId, { transferId: trA?.id, fromId: finBId!, toId: finB2Id!, amount: 2_000, date: new Date() });
+    assert("S-L2.2 🔴 ร้าน B ส่ง transferId ของร้าน A → ปฏิเสธ (ไม่ตอบสำเร็จทั้งที่ไม่ได้โอน)", !tB.ok, JSON.stringify(tB));
+  }
 
   // ═══════════════════════════════════════════════════════════
   // S7 — CSV injection
@@ -821,9 +937,18 @@ try {
   // ⚠️ ข้อเท็จจริงที่วัดได้: Prisma `contains` ส่งค่าเป็นพารามิเตอร์ (ไม่มี SQL injection) แต่ **ไม่ escape
   //    `%`/`_`** ⇒ ค้น "%" = ตรงทุกแถว · **ไม่ใช่ช่องโหว่** เพราะ where ผูก tenantId+systemId อยู่แล้ว
   //    (ผู้ใช้เห็นได้เฉพาะร้านตัวเอง ซึ่งกดล้างคำค้นก็เห็นอยู่ดี) — ที่ต้องยืนยันคือ "ไม่ข้ามร้าน"
+  // ORACLE-EDIT (T0.3d): ข้อเท็จจริงด้านบนเปลี่ยนแล้ว — ciContains (src/lib/core/ci-equals.ts) escape `%`/`_` เป็นตัวอักษรธรรมดา
+  //   ⇒ ค้น "%" ไม่ใช่ wildcard อีกต่อไป · positive control เดิม ("%" ต้องเห็นของตัวเอง) จึงวัดของที่ไม่มีแล้ว
+  //   ตอนนี้: positive control = คำค้นจริงจากชื่อผู้ติดต่อของร้าน A (ต้องเจอในร้าน A) แต่ร้าน B ค้นคำเดียวกัน = 0
+  //   + "%" ในร้านตัวเอง = ตรงตัวอักษร (ไม่มีเลข/ชื่อที่มี % ⇒ 0 · ไม่หลุดทั้งตาราง)
+  const ownTerm = "ลูกค้าลับ"; // ชื่อผู้ติดต่อของร้าน A (contactA) — ร้าน B ไม่มีชื่อนี้
+  const termOwn = await acc.listDocumentsPaged(A.tenantId, A.systemId, { docType: "INVOICE", q: ownTerm });
+  const termCross = await acc.listDocumentsPaged(B.tenantId, B.systemId, { docType: "INVOICE", q: ownTerm });
   const wildcardOwn = await acc.listDocumentsPaged(A.tenantId, A.systemId, { docType: "INVOICE", q: "%" });
   const wildcardCross = await acc.listDocumentsPaged(B.tenantId, B.systemId, { docType: "INVOICE", q: "%" });
-  assert("S9 ค้น '%' ในร้านตัวเอง = เห็นของตัวเอง (positive control)", wildcardOwn.total > 0, `เจอ ${wildcardOwn.total}`);
+  assert(`S9 ค้นคำจริง "${ownTerm}" ในร้านตัวเอง = เห็นของตัวเอง (positive control)`, ownTerm.length > 0 && termOwn.total > 0, `เจอ ${termOwn.total}`);
+  eq(`S9 🔴 ค้นคำเดียวกันจากร้านอื่น = 0 (ไม่ข้ามขอบเขตร้าน)`, termCross.total, 0);
+  eq("S9 ค้น '%' ในร้านตัวเอง = ตรงตัวอักษร ไม่ใช่ wildcard (escape แล้ว)", wildcardOwn.total, 0);
   eq("S9 🔴 ค้น '%' จากร้านอื่น = 0 (wildcard ไม่ข้ามขอบเขตร้าน)", wildcardCross.total, 0);
   const sqlish = await acc.listDocumentsPaged(A.tenantId, A.systemId, { docType: "INVOICE", q: "' OR 1=1 --" });
   assert("S9 คำค้นทรง SQL injection → 0 แถว (ไม่หลุดทั้งตาราง)", sqlish.total === 0, `เจอ ${sqlish.total}`);
@@ -849,13 +974,15 @@ try {
   // ORDER BY จาก allowlist
   const svcSrc = readFileSync(join(MODULE_DIR, "service.ts"), "utf8");
   assert(
-    "S9 ORDER BY ของรายการเอกสารมาจากตารางคงที่ (DOC_SORT_ORDER)",
-    /const DOC_SORT_ORDER: Record<DocSort,/.test(svcSrc) && /orderBy: DOC_SORT_ORDER\[input\.sort \?\? "recent"\]/.test(svcSrc),
+    // ORACLE-EDIT (ACCOUNT-FIX A4): ตารางคงที่ DOC_SORT_ORDER → docSortOrder(sort, dir) — คอลัมน์ยังมาจากตารางคงที่ (Record<DocSort,…>) · ทิศถูกทำให้เหลือ asc|desc ก่อนเข้า Prisma
+    "S9 ORDER BY ของรายการเอกสารมาจากตารางคงที่ (docSortOrder · ทิศเหลือ asc|desc)",
+    /const col: Record<DocSort, Prisma\.AccountDocumentOrderByWithRelationInput>/.test(svcSrc) && /const d = dir === "asc" \? "asc" : "desc";/.test(svcSrc) && /orderBy: docSortOrder\(input\.sort, input\.sortDir\)/.test(svcSrc),
   );
   const listPageSrc = readFileSync(join(ROUTE_DIR, "docs/[docType]/page.tsx"), "utf8");
   assert(
     "S9 หน้ารายการกรอง sort จาก query ให้เหลือค่าที่รู้จักก่อนส่งเข้า service",
-    /sp\.sort === "docNo" \|\| sp\.sort === "amount" \|\| sp\.sort === "issueDate" \? sp\.sort : "issueDate"/.test(listPageSrc),
+    // ORACLE-EDIT (ACCOUNT-FIX A4): ตัวกรองย้ายไป parseDocSort (ค่าที่รู้จักเท่านั้น · อื่น = issueDate) + readSortDir — ทดสอบตัวกรองตรง ๆ ด้วย
+    /const sort = parseDocSort\(sp\.sort\)/.test(listPageSrc) && /readSortDir\(sp\.dir\)/.test(listPageSrc) && acc.parseDocSort("issueDate; DROP") === "issueDate" && acc.parseDocSort("recent") === "recent",
   );
   // ขอบเขตหน้า/ขนาดหน้า (กันดึงทั้งตาราง)
   const big = await acc.listDocumentsPaged(A.tenantId, A.systemId, { docType: "INVOICE", pageSize: 100000 });

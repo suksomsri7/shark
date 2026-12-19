@@ -223,11 +223,15 @@ eq(
   types.WHT_TYPE_OPTIONS.length,
   Object.keys(WHT_INCOME_LABEL).length,
 );
+// ORACLE-EDIT (ACC T0.2): อัตราไม่ฝังในไฟล์ client แล้ว — มาจากตารางค่ากฎหมาย (legal-values) ⇒ ตรวจจากตัวอ่านเดียว
+//   สมุดไม่มีแถวของร้าน · วันที่ 2026-11-12 (อยู่ในช่วง พ.ร.ฎ. ฉ.807)
+const legalVals = await import("@/lib/modules/account/legal-values");
+const legalUi = legalVals.legalUiOptionsFrom(legalVals.EMPTY_BOOK_LEGAL, new Date("2026-11-12T05:00:00Z"));
 assert(
-  "E2 อัตราเริ่มต้นของทุกประเภทอยู่ในช่วง 0–15%",
-  types.WHT_TYPE_OPTIONS.every((o) => o.defaultRateBp >= 0 && o.defaultRateBp <= 1500),
+  "E2 อัตราแนะนำของทุกประเภทอยู่ในช่วง 0–15%",
+  types.WHT_TYPE_OPTIONS.every((o) => (legalUi.whtSuggest[o.value] ?? 0) >= 0 && (legalUi.whtSuggest[o.value] ?? 0) <= 1500),
 );
-eq("E2 ตัวเลือก VAT ต่อบรรทัด = 7% / 0% / ยกเว้น", types.VAT_OPTIONS.map((o) => o.value).join(","), "700,0,-1");
+eq("E2 ตัวเลือก VAT ต่อบรรทัด = 7% / 0% / ยกเว้น (จากตาราง)", legalUi.vatOptions.map((o) => o.value).join(","), "700,0,-1");
 
 // packDescription/unpackDescription ไป-กลับ (ชื่อ + คำอธิบายเก็บในคอลัมน์เดียว)
 const packed = types.packDescription("ทริปสิมิลัน 3D2N", "รวมอาหาร 6 มื้อ + ที่พักบนเรือ 2 คืน");
@@ -282,7 +286,8 @@ for (const a of ACTIONS) {
   const i = actionsSrc.indexOf(`export async function ${a}(`);
   const body = i < 0 ? "" : actionsSrc.slice(i, actionsSrc.indexOf("\nexport ", i + 10) < 0 ? undefined : actionsSrc.indexOf("\nexport ", i + 10));
   assert(`E4 ${a} เรียก loadAccountSystem (ผูก tenant + ชนิดระบบ)`, body.includes("loadAccountSystem("), i < 0 ? "ไม่พบ action" : "ไม่เจอในตัว action");
-  assert(`E4 ${a} เรียก assertAccountCan (ไม่พึ่ง 'หน้าไม่โชว์ปุ่ม')`, body.includes("assertAccountCan("), i < 0 ? "ไม่พบ action" : "ไม่เจอในตัว action");
+  // ORACLE-EDIT (audit 1214 รอบ 2 · A): ด่านตามฝั่งของเอกสาร (assertAccountCanDoc/DocId/AttachmentId/CreateAnySide) นับเป็นด่านสิทธิ์
+  assert(`E4 ${a} เรียก assertAccountCan (ไม่พึ่ง 'หน้าไม่โชว์ปุ่ม')`, /assertAccountCan(Doc|DocId|AttachmentId|CreateAnySide)?\(/.test(body), i < 0 ? "ไม่พบ action" : "ไม่เจอในตัว action");
 }
 assert("E4 ไฟล์ action ไม่ import prisma ตรง ๆ (ต้องผ่าน service — fitness F5)", !/from "@\/lib\/core\/db"/.test(actionsSrc));
 // ตัดที่หัวข้อ section ถัดไป — ไม่ใช่ที่ approveDocAction เพราะ JSDoc ของ approve พูดถึง issueDocument (จะ false positive)
@@ -299,6 +304,40 @@ for (const tid of ["tot-sub", "tot-discount", "tot-net", "tot-vat", "tot-grand",
   assert(`E4 มี data-testid="${tid}" ให้ชุดภาพจริงอ่านตัวเลข`, readFileSync(join(ROOT, "src/components/account-v2/DocTotals.tsx"), "utf8").includes(`"${tid}"`));
 }
 assert('E4 ปุ่มเปิดเมนูอนุมัติมี data-testid="btn-approve-menu" (g1-invoice-form-menu.png)', editorSrc.includes('data-testid="btn-approve-menu"'));
+// ── ACCOUNT-FIX A2: "อนุมัติและ…" ต้องมีผู้อ่าน `next` จริง (เดิมต่อ `?next=` ที่ไม่มีหน้าไหนอ่าน) ──
+assert("A2.1 approveDocAction: next=print → หน้าพิมพ์ (editorPrintPath)", approveBody.includes('next === "print"') && approveBody.includes("editorPrintPath(base, id)"));
+assert("A2.2 approveDocAction: next=pay → หน้าเอกสาร ?pay=1 เฉพาะชนิดที่ค้างรับ/จ่าย", approveBody.includes("canPayAfterIssue(docType)") && approveBody.includes("?pay=1"));
+assert("A2.3 approveDocAction ไม่ต่อ ?next= ท้าย URL อีก (ไม่มีผู้อ่าน)", !approveBody.includes("?next="));
+assert("A2.4 ไม่มีตัวเลือก 'อนุมัติและส่งอีเมล' (ยังไม่มีระบบส่งเอกสารทางอีเมล)", !editorSrc.includes("อนุมัติและส่งอีเมล") && !/approve\("email"\)/.test(editorSrc));
+assert("A2.5 ทางใบเสร็จ (approveReceiptWithPaymentsAction) ไม่ทิ้ง next=print", /next === "print" \? `\$\{props\.basePath\}\/print\//.test(editorSrc));
+{
+  // T0.3b: เดิมตัด editorSrc ตั้งแต่ "approveFollowUps" ถึงท้ายไฟล์ ⇒ ไปโดน emoji นอกเมนูอนุมัติ (ป้ายผู้ติดต่อ + คอมเมนต์)
+  //         ⇒ ตรวจเฉพาะ 2 ก้อนที่เป็นเมนูอนุมัติจริง: รายการตัวเลือก + เมนูเดสก์ท็อปที่วาดไอคอน
+  const declStart = editorSrc.indexOf("const approveFollowUps");
+  const decl = declStart >= 0 ? editorSrc.slice(declStart, editorSrc.indexOf("];", declStart) + 2) : "";
+  const menuStart = editorSrc.indexOf('data-testid="approve-menu"');
+  const menu = menuStart >= 0 ? editorSrc.slice(menuStart, editorSrc.indexOf("))}", menuStart) + 3) : "";
+  const EMOJI = /[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u;
+  assert("A2.6 ตัวเลือกอนุมัติไม่มี emoji (ใช้ AccountIcon)", decl.length > 0 && menu.length > 0 && !EMOJI.test(decl) && !EMOJI.test(menu), `decl=${decl.length} menu=${menu.length}`);
+  assert("A2.6b เมนูอนุมัติวาดไอคอนด้วย <AccountIcon name={o.icon}>", menu.includes("<AccountIcon name={o.icon}"));
+  const iconNames = [...decl.matchAll(/icon: "([a-z-]+)"/g)].map((m) => m[1]).concat([...menu.matchAll(/icon: "([a-z-]+)"/g)].map((m) => m[1]));
+  const iconSrc = readFileSync(join(ROOT, "src/components/account-v2/AccountIcon.tsx"), "utf8");
+  assert("A2.6c ไอคอนทุกตัวของเมนูอนุมัติมีอยู่จริงใน AccountIcon", iconNames.length >= 3 && iconNames.every((n) => new RegExp(`\\b${n}: '`).test(iconSrc)), iconNames.join(","));
+}
+const paySrcA2 = readFileSync(join(ROOT, "src/components/account-v2/PaymentPanel.tsx"), "utf8");
+assert("A2.7 PaymentPanel เปิดเองเมื่อ ?pay=1 (autoOpenOnQuery)", paySrcA2.includes("autoOpenOnQuery") && paySrcA2.includes('searchParams.get("pay") === "1"'));
+const detailSrcA2 = readFileSync(join(ROOT, "src/components/account-v2/DocDetailPage.tsx"), "utf8");
+eq("A2.8 หน้าเอกสาร: ปุ่มรับชำระหลักตัวเดียวที่เปิดเองตาม ?pay=1", (detailSrcA2.match(/autoOpenOnQuery/g) ?? []).length, 1);
+{
+  const cfgA2 = cfg;
+  for (const dt of ["INVOICE", "DEPOSIT_RECEIPT", "PURCHASE", "EXPENSE", "ASSET_PURCHASE", "DEPOSIT_PAYMENT"] as const) {
+    assert(`A2.9 ${dt} มีตัวเลือก "อนุมัติและรับชำระ/บันทึกจ่าย"`, cfgA2.canPayAfterIssue(dt));
+  }
+  for (const dt of ["QUOTATION", "RECEIPT", "TAX_INVOICE", "CREDIT_NOTE", "DEBIT_NOTE", "CREDIT_NOTE_RECEIVED", "PURCHASE_ORDER"] as const) {
+    assert(`A2.10 ${dt} ไม่มีตัวเลือกรับชำระหลังอนุมัติ (ไม่มีการรับ/จ่ายต่อจากใบนี้)`, !cfgA2.canPayAfterIssue(dt));
+  }
+  eq("A2.11 หน้าพิมพ์ใช้ route เดียว print/<id>", cfgA2.editorPrintPath("/b", "x1"), "/b/print/x1");
+}
 const lineTableSrc = readFileSync(join(ROOT, "src/components/account-v2/DocLineTable.tsx"), "utf8");
 assert('E4 แถวรายการมี data-testid="line-<i>"', lineTableSrc.includes("`line-${i}`"));
 
@@ -329,7 +368,8 @@ assert("E4b ฟอร์ม (client) ใช้ค่าจาก server เป�
 assert("E4b สวิตช์โหมดรับค่าจาก server ด้วย (ปุ่มไฮไลต์ตรงกับที่เรนเดอร์)", editorSrc.includes("ssrMode={props.accMode}"));
 assert(
   "E4b ลำดับความสำคัญ: localStorage > คุกกี้จาก server > ค่าเริ่มต้น",
-  /stored \?\? ssrMode \?\? DEFAULT_ACC_MODE/.test(toggleSrc),
+  // U1 (14 ธ.ค.): store ร่วม (useSyncExternalStore) — ลำดับเดิมคงไว้: localStorage > ssrMode > DEFAULT
+  /readStoredMode\(\) \?\? fallback/.test(toggleSrc) && /fallback = ssrMode \?\? DEFAULT_ACC_MODE/.test(toggleSrc) && /useSyncExternalStore/.test(toggleSrc),
 );
 assert(
   "E4b readStoredMode คืน null เมื่อยังไม่เคยเลือก (ห้ามตีเป็น default แล้วกลืนคุกกี้)",
@@ -616,6 +656,33 @@ try {
   }
   for (const uid of userIds) await del(() => prisma.user.delete({ where: { id: uid } }));
   console.log("\n[cleanup] ลบ test data เรียบร้อย");
+}
+
+// ═════════ audit 1214 รอบแก้ UR — UR4 (React 19 transition) · B08 บรรทัดว่าง · G16 ช่องทางรับเงิน ═════════
+{
+  console.log("\nUR (audit 1214) ปุ่มบันทึก/อนุมัติ · บรรทัดว่าง · ช่องทางรับเงิน:");
+  const src = readFileSync(join(ROOT, "src/components/account-v2/DocEditorV2.tsx"), "utf8");
+  const approveFn = src.slice(src.indexOf("const approve = (next: ApproveNext)"), src.indexOf("const payLabel"));
+  const saveGo = src.slice(src.indexOf("const saveDraftAndGo"), src.indexOf("const saveFavorite"));
+  assert("UR4 อนุมัติ: ตั้ง busy (urgent) ก่อน startTransition — ป้าย 'กำลังอนุมัติ…' ขึ้นทันที", /beginBusy\("approve"\)[\s\S]*startTransition\(/.test(approveFn) && approveFn.indexOf("beginBusy") < approveFn.indexOf("startTransition("));
+  assert("UR4 บันทึกร่าง: ตั้ง busy ก่อน startTransition", saveGo.indexOf('beginBusy("save")') >= 0 && saveGo.indexOf('beginBusy("save")') < saveGo.indexOf("startTransition("));
+  assert("UR4 ตัวกันกดซ้ำเป็น ref (ไม่อ่าน state เก่าใน closure)", src.includes("const busyRef = useRef") && /if \(busyRef\.current\) return false/.test(src) && !/if \(busyKind\) return/.test(src));
+  assert("UR4 router.push หลัง await ห่อ startTransition อีกชั้น (isPending ค้างจนเปลี่ยนหน้าเสร็จ)", /startTransition\(\(\) => \{\s*router\.push/.test(saveGo) && /startTransition\(\(\) => \{\s*router\.push/.test(src.slice(src.indexOf("const approveInner"), src.indexOf("const approve = (next"))));
+  assert("UR4 อนุมัติเรียก server action ในขอบเขต transition (ไม่ใช่ requestSubmit ของฟอร์มแยก)", src.includes("await approveDocAction(fd)") && !/\.requestSubmit\(\)/.test(src) && !src.includes("approveFormRef"));
+  assert("UR4 ไม่ปลด busy ใน finally เมื่อกำลังเปลี่ยนหน้า · ปลดเมื่อ transition จบ", /if \(!navigating\) endBusy\(\)/.test(approveFn) && /sawPendingRef\.current && busyRef\.current\) endBusy\(\)/.test(src));
+  assert("UR4 ระหว่าง busy ปุ่มทั้งแถบ (มือถือ+เดสก์ท็อป) ถูกล็อก (inert)", (src.match(/inert=\{busyKind !== null\}/g) ?? []).length === 2);
+  const types = await import("@/components/account-v2/doc-editor-types");
+  const blank = types.newLineDraft(700);
+  eq("B08 isBlankLine: บรรทัดใหม่ที่ยังไม่แตะ = ว่าง", types.isBlankLine(blank), true);
+  eq("B08 isBlankLine: มีชื่อ = ไม่ว่าง", types.isBlankLine({ ...blank, name: "ค่าบริการ" }), false);
+  eq("B08 isBlankLine: มีราคา = ไม่ว่าง (ยังต้องเตือนให้กรอกชื่อ)", types.isBlankLine({ ...blank, unitPriceSatang: 100 }), false);
+  assert("B08 ตรวจ/ส่งบันทึกเฉพาะบรรทัดที่ไม่ว่าง (ทุกบรรทัดว่าง = ยังบังคับกรอก)", src.includes("const filledLines = useMemo") && src.includes("lines: filledLines.map(") && /f\.length > 0 \? f : value\.lines/.test(src));
+  const panel = readFileSync(join(ROOT, "src/components/account-v2/PaymentPanel.tsx"), "utf8");
+  const section = readFileSync(join(ROOT, "src/components/account-v2/PaymentSection.tsx"), "utf8");
+  assert("G16 แผงรับชำระไม่ตั้งช่องทางให้เอง (newPayBox(..., null, …))", /newPayBox\(today, d\.outstanding, null,/.test(panel) && !/channels\[0\]\?\.id/.test(panel));
+  assert("G16 บันทึกโดยไม่เลือกช่องทาง = ไม่ส่ง + ข้อความข้างปุ่ม", /!b\.financeAccountId\)/.test(panel) && panel.includes("ก่อนบันทึก") && panel.includes('data-testid="pay-error-foot"'));
+  assert("G16 เพิ่มครั้งที่ชำระ ไม่เดาช่องทางแรก", !/channels\[0\]\?\.id/.test(section) && !section.includes("จะบันทึกเป็นเงินสด"));
+  assert("G16 ใบเสร็จ (ฟอร์ม): ไม่ตั้งช่องทางให้เอง + ตรวจก่อนอนุมัติ", !/paymentChannels\[0\]\?\.id/.test(src) && src.includes("ก่อนอนุมัติ`;"));
 }
 
 console.log(`\n===== สรุป: ผ่าน ${passed} · ไม่ผ่าน ${findings.length} =====`);

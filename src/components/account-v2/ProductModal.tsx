@@ -1,4 +1,5 @@
 "use client";
+import { DateInput } from "@/components/account-v2/DateInput";
 
 // ProductModal — modal เพิ่ม/แก้ไขสินค้า พื้นฐาน|ขั้นสูง (WO 4.3 · DESIGN-SPEC-V2 §8.2)
 // เฟรมอ้างอิง: docs/design/account-v2/g8-product-modal.png (วาดสถานะแท็บ "ขั้นสูง › การเชื่อมต่อ")
@@ -8,6 +9,7 @@
 //   2) บันทึกผ่าน server action ที่ **คืนค่า** ไม่ใช่ form redirect ⇒ พลาดแล้วสิ่งที่พิมพ์ไม่หาย
 //   3) มือถือ 390 = แผ่นเต็มจอ (Modal sheetOnMobile)
 //   4) โหมดง่ายซ่อนช่องบัญชี/WHT (§0.3 ข้อ 1) — โหมดนักบัญชีเห็นครบตามภาพ
+import { useSaveNavigate } from "./use-save-navigate";
 import { useCallback, useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Modal } from "./Modal";
@@ -75,11 +77,8 @@ const TYPE_OPTIONS: { value: string; label: string; hint: string }[] = [
   { value: "BUNDLE", label: "รายการจัดชุด", hint: "ขาย 1 ชุด = ตัดสต็อกส่วนประกอบ" },
 ];
 
-const VAT_OPTIONS: { value: number; label: string }[] = [
-  { value: 700, label: "VAT 7%" },
-  { value: 0, label: "VAT 0%" },
-  { value: -1, label: "ยกเว้น VAT" },
-];
+/** ACC T0.2 ▸ ตัวเลือก VAT มาจากตารางค่ากฎหมายของสมุด (prop `vatOptions`) + ค่าเดิมของสินค้า — เดิมฝัง 7%/0%/ยกเว้น ◂ */
+const vatOptionLabel = (bp: number) => (bp === -1 ? "ยกเว้น VAT" : `VAT ${bp / 100}%`);
 
 const bahtOf = (satang: number | null | undefined) => (satang == null ? "" : String(satang / 100));
 const money = (satang: number | null | undefined) =>
@@ -118,7 +117,7 @@ type FormState = {
   imageUrls: string;
 };
 
-function formOf(p: ProductModalProduct | null, nextCode: string): FormState {
+function formOf(p: ProductModalProduct | null, nextCode: string, defaultVatBp: number): FormState {
   return {
     code: p?.code ?? nextCode,
     type: p?.type ?? "GOODS",
@@ -131,7 +130,7 @@ function formOf(p: ProductModalProduct | null, nextCode: string): FormState {
     unitId: p?.unitId ?? "",
     salePriceBaht: bahtOf(p?.salePrice),
     buyPriceBaht: bahtOf(p?.buyPrice),
-    vatRateBp: String(p?.vatRateBp ?? 700),
+    vatRateBp: String(p?.vatRateBp ?? defaultVatBp),
     purchaseVatRateBp: p?.purchaseVatRateBp == null ? "" : String(p.purchaseVatRateBp),
     incomeAccountId: p?.incomeAccountId ?? "",
     expenseAccountId: p?.expenseAccountId ?? "",
@@ -248,7 +247,12 @@ export function ProductModal({
   defaultAdvTab,
   ssrMode,
   hasInventorySystem,
+  vatOptions,
+  defaultVatBp,
+  readOnly = false,
 }: {
+  /** audit 1214 A2 ▸ ผู้ดูอย่างเดียว (account.product.view ไม่มี manage): เปิดดูได้ทุกแท็บ · ทุกช่อง/ปุ่มบันทึกปิด (ด่านจริงอยู่ที่ action) ◂ */
+  readOnly?: boolean;
   systemId: string;
   productsPath: string;
   product: ProductModalProduct | null;
@@ -263,6 +267,10 @@ export function ProductModal({
   defaultAdvTab: AdvTab;
   ssrMode: AccMode;
   hasInventorySystem: boolean;
+  /** อัตรา VAT ที่เลือกได้ (bp) จากตารางค่ากฎหมายของสมุด — รวม 0 และ −1 (ยกเว้น) */
+  vatOptions: number[];
+  /** อัตรามาตรฐานวันนี้ (ค่าเริ่มของสินค้าใหม่) */
+  defaultVatBp: number;
 }) {
   const router = useRouter();
   const isEdit = !!product;
@@ -270,7 +278,11 @@ export function ProductModal({
   const easy = mode === "easy";
   const [tab, setTab] = useState<"basic" | "advanced">(defaultTab);
   const [advTab, setAdvTab] = useState<AdvTab>(defaultAdvTab);
-  const [f, setF] = useState<FormState>(() => formOf(product, nextCode));
+  const [f, setF] = useState<FormState>(() => formOf(product, nextCode, defaultVatBp));
+  const vatChoices = (current: string): number[] => {
+    const n = Number.parseInt(current, 10);
+    return Number.isFinite(n) && !vatOptions.includes(n) ? [...vatOptions, n] : vatOptions;
+  };
   const [codeEditable, setCodeEditable] = useState(false);
   const [bundleItems, setBundleItems] = useState(product?.bundleItems ?? []);
   const [showErrors, setShowErrors] = useState(false);
@@ -279,7 +291,9 @@ export function ProductModal({
   // WO 8.2 (§9.3) — แถบเตือน "ชื่อ/รหัสสินค้าซ้ำ" (คู่ขนานกับ ContactModal)
   const [dup, setDup] = useState<{ id: string; code: string | null; name: string; reason: "name" | "sku"; blocked: boolean } | null>(null);
   const [toast, setToast] = useState<{ text: string; tone: "error" | "success" } | null>(null);
-  const [pending, start] = useTransition();
+  const [otherPending, start] = useTransition();
+  const saveNav = useSaveNavigate();
+  const pending = otherPending || saveNav.busy;
   // ยอดยกมา (เพิ่มได้เฉพาะตอนแก้ไข — ต้องมีสินค้าจริงก่อนจึงรับเข้าคลังได้)
   const [lots, setLots] = useState<ProductModalOpeningLot[]>(product?.openingLots ?? []);
   const [lotForm, setLotForm] = useState({ lotDate: new Date().toISOString().slice(0, 10), qty: "", unitCostBaht: "", warehouseId: "" });
@@ -336,17 +350,14 @@ export function ProductModal({
       bundleItems: f.type === "BUNDLE" ? bundleItems.map((b) => ({ componentProductId: b.componentProductId, qty: b.qty })) : undefined,
       confirmDuplicate,
     };
-    start(async () => {
+    // H-01: รูปแบบกลาง — push อย่างเดียว · กันกดซ้ำจนหน้ารายการขึ้น
+    saveNav.run(async () => {
       const res = await saveProductAction(systemId, payload);
-      if (res.ok) {
-        router.push(productsPath);
-        router.refresh();
-        return;
-      }
+      if (res.ok) return productsPath;
       if (res.error === "validation" && res.fields) {
         setServerErrors(res.fields);
         setToast({ text: "กรอกข้อมูลไม่ครบ — ดูช่องที่มีข้อความสีแดง", tone: "error" });
-        return;
+        return null;
       }
       if (res.error === "duplicate" && "duplicate" in res) {
         setDup({ ...res.duplicate, blocked: res.blocked });
@@ -356,10 +367,11 @@ export function ProductModal({
             : "มีสินค้าชื่อนี้อยู่แล้ว — ตรวจก่อนบันทึก",
           tone: "error",
         });
-        return;
+        return null;
       }
       setSaveError(res.error);
       setToast({ text: res.error, tone: "error" });
+      return null;
     });
   };
 
@@ -410,8 +422,13 @@ export function ProductModal({
       size="xl"
       sheetOnMobile
       testId="product-modal"
-      title={isEdit ? "แก้ไขสินค้า" : "เพิ่มสินค้า"}
+      title={readOnly ? "ข้อมูลสินค้า" : isEdit ? "แก้ไขสินค้า" : "เพิ่มสินค้า"}
       actions={
+        readOnly ? (
+          <button type="button" className="btn btn-ghost" onClick={close} data-testid="product-modal-cancel">
+            ปิด
+          </button>
+        ) : (
         <>
           <button type="button" className="btn btn-ghost" onClick={close} data-testid="product-modal-cancel">
             ยกเลิก
@@ -420,6 +437,7 @@ export function ProductModal({
             {pending ? "กำลังบันทึก…" : "✓ บันทึก"}
           </button>
         </>
+        )
       }
     >
       {/* แท็บ พื้นฐาน | ขั้นสูง (g8) */}
@@ -482,7 +500,14 @@ export function ProductModal({
         </p>
       )}
 
+      {readOnly && (
+        <p className="mb-3 rounded-lg border px-3 py-2 text-sm text-[color:var(--color-muted)]" style={{ borderColor: "var(--color-line)" }} data-testid="product-readonly-note">
+          คุณดูข้อมูลสินค้าได้อย่างเดียว — การเพิ่ม/แก้ไขต้องมีสิทธิ์ “สินค้า · สร้าง/แก้ไข”
+        </p>
+      )}
+
       {tab === "basic" ? (
+        <fieldset disabled={readOnly} className="m-0 min-w-0 border-0 p-0">
         <div className="flex flex-col gap-4" data-testid="product-basic">
           <div className="grid gap-3 sm:grid-cols-2">
             <FormField label="รหัส" hint={codeEditable ? "แก้ได้ · ห้ามซ้ำกับรายการที่ใช้งานอยู่" : undefined}>
@@ -571,6 +596,7 @@ export function ProductModal({
             <textarea value={f.imageUrls} onChange={(e) => set("imageUrls", e.target.value)} className="input min-h-[3rem]" data-testid="product-images" />
           </FormField>
         </div>
+        </fieldset>
       ) : (
         // ══════════ ขั้นสูง — แท็บซ้าย 5 อัน (g8) ══════════
         <div className="flex flex-col gap-4 md:flex-row" data-testid="product-advanced">
@@ -595,7 +621,7 @@ export function ProductModal({
             ))}
           </nav>
 
-          <div className="flex min-w-0 flex-1 flex-col gap-4">
+          <fieldset disabled={readOnly} className="m-0 flex min-w-0 flex-1 flex-col gap-4 border-0 p-0">
             {/* การ์ดสรุป "ข้อมูลสินค้า (ย่อ)" (g8) */}
             <section className="rounded-xl border p-3" style={{ borderColor: "var(--color-line)" }} data-testid="product-summary">
               <div className="mb-2 flex items-center gap-2">
@@ -614,7 +640,7 @@ export function ProductModal({
                   ["หน่วย", unitName],
                   ["ราคาขาย", f.salePriceBaht ? money(Math.round(Number(f.salePriceBaht) * 100)) : "—"],
                   ["ราคาซื้อ", f.buyPriceBaht ? money(Math.round(Number(f.buyPriceBaht) * 100)) : "—"],
-                  ["VAT ขาย", VAT_OPTIONS.find((v) => String(v.value) === f.vatRateBp)?.label ?? "—"],
+                  ["VAT ขาย", f.vatRateBp ? vatOptionLabel(Number.parseInt(f.vatRateBp, 10)) : "—"],
                   ["บัญชีรายได้", incomeCode],
                   ["บัญชีสินค้า", f.inventoryAccountCode || "1200"],
                   ["ต้นทุนขาย", f.cogsAccountCode || "5000"],
@@ -737,9 +763,9 @@ export function ProductModal({
                   </FormField>
                   <FormField label="VAT ขาย">
                     <select value={f.vatRateBp} onChange={(e) => set("vatRateBp", e.target.value)} className="input" data-testid="product-vat">
-                      {VAT_OPTIONS.map((v) => (
-                        <option key={v.value} value={String(v.value)}>
-                          {v.label}
+                      {vatChoices(f.vatRateBp).map((v) => (
+                        <option key={v} value={String(v)}>
+                          {vatOptionLabel(v)}
                         </option>
                       ))}
                     </select>
@@ -747,9 +773,9 @@ export function ProductModal({
                   <FormField label="VAT ซื้อ" hint="ไม่เลือก = ใช้อัตราเดียวกับ VAT ขาย">
                     <select value={f.purchaseVatRateBp} onChange={(e) => set("purchaseVatRateBp", e.target.value)} className="input" data-testid="product-purchase-vat">
                       <option value="">ตามอัตราขาย</option>
-                      {VAT_OPTIONS.map((v) => (
-                        <option key={v.value} value={String(v.value)}>
-                          {v.label}
+                      {vatChoices(f.purchaseVatRateBp).map((v) => (
+                        <option key={v} value={String(v)}>
+                          {vatOptionLabel(v)}
                         </option>
                       ))}
                     </select>
@@ -760,7 +786,7 @@ export function ProductModal({
                     <FormField label="หัก ณ ที่จ่ายเริ่มต้น (ประเภทเงินได้)">
                       <input value={f.defaultWhtType} onChange={(e) => set("defaultWhtType", e.target.value)} placeholder="เช่น ม.40(2) ค่าจ้างทำของ" className="input" data-testid="product-wht-type" />
                     </FormField>
-                    <FormField label="อัตราหัก ณ ที่จ่าย (basis point · 300 = 3%)">
+                    <FormField label="อัตราหัก ณ ที่จ่าย (basis point · 1% = 100)">
                       <input inputMode="numeric" value={f.defaultWhtRateBp} onChange={(e) => set("defaultWhtRateBp", e.target.value)} className="input text-right" data-testid="product-wht-rate" />
                     </FormField>
                   </div>
@@ -807,9 +833,7 @@ export function ProductModal({
                     <FormField label="วิธีคิดต้นทุน" error={errOf("costMethod")}>
                       <select value={f.costMethod} onChange={(e) => set("costMethod", e.target.value)} className="input" data-testid="product-cost-method">
                         <option value="AVG">ถัวเฉลี่ย (ค่าเริ่มต้นของคลังเลขา)</option>
-                        <option value="FIFO" disabled>
-                          FIFO 🕓 เร็ว ๆ นี้
-                        </option>
+                        {/* ACCOUNT-FIX — ตัวเลือก FIFO ที่เลือกไม่ได้ ("เร็ว ๆ นี้" + อีโมจิ) เอาออก: คลังคิดต้นทุนแบบถัวเฉลี่ยวิธีเดียว */}
                       </select>
                     </FormField>
                   </>
@@ -853,7 +877,7 @@ export function ProductModal({
                       </tbody>
                     </table>
                     <div className="grid gap-2 sm:grid-cols-4">
-                      <input type="date" value={lotForm.lotDate} onChange={(e) => setLotForm({ ...lotForm, lotDate: e.target.value })} className="input" data-testid="opening-date" />
+                      <DateInput value={lotForm.lotDate} onChange={(v) => setLotForm({ ...lotForm, lotDate: v })} testId="opening-date" />
                       <input inputMode="decimal" placeholder="จำนวน" value={lotForm.qty} onChange={(e) => setLotForm({ ...lotForm, qty: e.target.value })} className="input text-right" data-testid="opening-qty" />
                       <input inputMode="decimal" placeholder="ราคา/หน่วย" value={lotForm.unitCostBaht} onChange={(e) => setLotForm({ ...lotForm, unitCostBaht: e.target.value })} className="input text-right" data-testid="opening-cost" />
                       <select value={lotForm.warehouseId} onChange={(e) => setLotForm({ ...lotForm, warehouseId: e.target.value })} className="input" data-testid="opening-warehouse">
@@ -967,7 +991,7 @@ export function ProductModal({
                 </div>
               </div>
             )}
-          </div>
+          </fieldset>
         </div>
       )}
 

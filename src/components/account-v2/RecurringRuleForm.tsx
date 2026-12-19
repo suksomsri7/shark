@@ -1,7 +1,7 @@
 "use client";
 
-import { useMemo, useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
+import { useSaveNavigate } from "./use-save-navigate";
+import { useMemo, useState } from "react";
 import Link from "next/link";
 import { SectionCard } from "./SectionCard";
 import { DateInput } from "./DateInput";
@@ -9,7 +9,7 @@ import { ContactPicker, type ContactSearchResult } from "./ContactPicker";
 import { DocLineTable } from "./DocLineTable";
 import { DocTotals } from "./DocTotals";
 import { StickyBar } from "./StickyBar";
-import { newLineDraft, type ContactOption, type LedgerOption, type LineDraft, type ProductOption } from "./doc-editor-types";
+import { newLineDraft, type ContactOption, type LedgerOption, type LegalUiOptions, type LineDraft, type ProductOption } from "./doc-editor-types";
 import { computeDocTotals, type PriceMode } from "@/lib/modules/account/totals";
 // 🔵 import server action ตรง ๆ เหมือน DocEditorV2 (บรรทัด 12–13 ของไฟล์นั้น) — ไม่ส่งผ่าน prop
 import { searchContactsAction, searchProductsAction } from "@/lib/modules/account/editor-actions";
@@ -70,6 +70,7 @@ export function RecurringRuleForm({
   expenseAccounts,
   vatRegistered,
   vatRateBp,
+  legal,
 }: {
   systemId: string;
   base: string;
@@ -79,9 +80,11 @@ export function RecurringRuleForm({
   expenseAccounts: LedgerOption[];
   vatRegistered: boolean;
   vatRateBp: number;
+  /** ACC T0.2 ▸ ตัวเลือก VAT/หัก ณ ที่จ่ายจากตารางค่ากฎหมายของสมุด ◂ */
+  legal: LegalUiOptions;
 }) {
-  const router = useRouter();
-  const [pending, startTransition] = useTransition();
+  const saveNav = useSaveNavigate();
+  const pending = saveNav.busy;
 
   const [name, setName] = useState(initial.name);
   const [docType, setDocType] = useState(initial.docType);
@@ -190,14 +193,14 @@ export function RecurringRuleForm({
           })),
       },
     };
-    startTransition(async () => {
+    // H-01: รูปแบบกลาง — push อย่างเดียว (refresh ติดกันยกเลิกการเปลี่ยนหน้า) · กันกดซ้ำจนหน้ารายการขึ้น
+    saveNav.run(async () => {
       const res: SaveRuleResult = await saveRecurringRuleAction(payload);
       if (!res.ok) {
         setError(res.reason);
-        return;
+        return null;
       }
-      router.push(`${base}/recurring?msg=${encodeURIComponent("บันทึกเอกสารประจำแล้ว")}`);
-      router.refresh();
+      return `${base}/recurring?msg=${encodeURIComponent("บันทึกเอกสารประจำแล้ว")}`;
     });
   };
 
@@ -425,6 +428,7 @@ export function RecurringRuleForm({
             easy={false}
             requireLineAccount={!isRevenue}
             defaultVatRateBp={vatRateBp}
+            legal={legal}
             invalidKeys={new Set()}
             onChange={patchLine}
             onRemove={removeLine}

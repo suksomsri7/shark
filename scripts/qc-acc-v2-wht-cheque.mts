@@ -179,7 +179,8 @@ try {
   eq(
     "T6.2 หัวคอลัมน์ตามฟอร์ม RD (มีสาขา)",
     header53Aug,
-    "ลำดับ,เลขที่ 50 ทวิ,วันที่จ่าย,ชื่อผู้รับเงิน,เลขประจำตัวผู้เสียภาษี,สาขา,ที่อยู่,ประเภทเงินได้,จำนวนเงินได้,อัตรา (%),ภาษีที่หัก,เงื่อนไขการหัก",
+    // ORACLE-EDIT (ACC T3.4 · เลน 2): เพิ่มคอลัมน์ "สถานะ 50 ทวิ" — รายงานรวมการจ่ายที่หักแล้วแต่ยังไม่ออกใบ (ท.ป.4/2528 ข้อ 13 · skill WHT §15)
+    "ลำดับ,เลขที่ 50 ทวิ,วันที่จ่าย,ชื่อผู้รับเงิน,เลขประจำตัวผู้เสียภาษี,สาขา,ที่อยู่,ประเภทเงินได้,จำนวนเงินได้,อัตรา (%),ภาษีที่หัก,เงื่อนไขการหัก,สถานะ 50 ทวิ",
   );
   // แถวข้อมูล 1 + แถวรวม 1 = 2 บรรทัดข้อมูล (ไม่รวมหัว)
   const dataLines53Aug = csv53Aug.replace(/^﻿/, "").split("\n").slice(1).filter(Boolean);
@@ -336,8 +337,10 @@ try {
   if (!u1.ok) throw new Error("unmarkFiled ล้ม: " + u1.reason);
   const after10 = await prisma.accountDocument.findUniqueOrThrow({ where: { id: testCertId }, select: { whtFiledPeriodKey: true } });
   eq("T10.3 whtFiledPeriodKey ถูกล้าง = null", after10.whtFiledPeriodKey, null);
-  const filingCount3 = await prisma.accountWhtFiling.count({ where: { systemId: sSystemId, form: 53, periodKey: "2026-09" } });
-  eq("T10.4 แถว AccountWhtFiling ถูกลบ", filingCount3, 0);
+  // ORACLE-EDIT (ACC T1.7): ยกเลิกเครื่องหมาย "ไม่ลบแถว" อีกต่อไป (เก็บประวัติ: unmarkedAt/โดยใคร/เหตุผล) — เดิมเฉลยว่าแถวถูกลบ
+  const filingCount3 = await prisma.accountWhtFiling.count({ where: { systemId: sSystemId, form: 53, periodKey: "2026-09", unmarkedAt: null } });
+  const filingKept3 = await prisma.accountWhtFiling.count({ where: { systemId: sSystemId, form: 53, periodKey: "2026-09", unmarkedAt: { not: null } } });
+  eq("T10.4 แถว AccountWhtFiling ไม่มีผลแล้ว (ยังเก็บแถวไว้เป็นประวัติ · unmarkedAt)", [filingCount3, filingKept3], [0, 1]);
   await rejected("T10.5 unmarkFiled งวดที่ไม่เคยยื่น = ปฏิเสธ", () => wht.unmarkFiled(tid, sSystemId, { form: 53, periodKey: "2026-09" }), "ยังไม่ได้ทำเครื่องหมาย");
 
   // ═════════ T11 — ยกเลิก payment → cert cascade VOIDED ═════════
@@ -403,6 +406,31 @@ try {
   assert("T14.8 ยกเลิกเช็คจ่ายสำเร็จ", void3.ok);
   await rejected("T14.9 ยกเลิกเช็คจ่ายที่ยกเลิกไปแล้ว = ปฏิเสธ", () => chq.voidCheque(tid, sSystemId, c3.id), "ยกเลิกได้เฉพาะเช็คจ่ายที่ยังไม่ถูกเรียกเก็บ");
   await rejected("T14.10 เด้งเช็คจ่าย (bounceCheque ผิดทิศ) = ปฏิเสธ", () => chq.bounceCheque(tid, sSystemId, c3.id), "เด้งได้เฉพาะเช็ครับ");
+
+  // audit 1214 H-14 — เช็ครับที่ยังอยู่ในมือยกเลิกได้ (บันทึกผิด/คืนเช็คให้ลูกค้า) · ผลบัญชี = กลับรายการรับเช็ค (Dr ลูกหนี้ / Cr 1040) สุทธิ 0
+  const netOf = async (code: string) => {
+    const led = await prisma.accountLedger.findFirst({ where: { systemId: sSystemId, code }, select: { id: true } });
+    if (!led) return 0;
+    const s = await prisma.accountJournalLine.aggregate({ where: { systemId: sSystemId, accountId: led.id }, _sum: { debit: true, credit: true } });
+    return (s._sum.debit ?? 0) - (s._sum.credit ?? 0);
+  };
+  const before1040 = await netOf("1040");
+  const before1100 = await netOf("1100");
+  const c4 = await chq.createCheque({ tenantId: tid, systemId: sSystemId, direction: "IN", chequeNo: "QC004", bankName: "ทดสอบ", chequeDate: new Date(), amount: 250_000, financeAccountId: bank.id });
+  if (!c4.ok) throw new Error("สร้างเช็ครับทดสอบ #4 ไม่สำเร็จ: " + c4.reason);
+  const mid1040 = await netOf("1040");
+  const void4 = await chq.voidCheque(tid, sSystemId, c4.id, "บันทึกผิด คืนเช็คให้ลูกค้า");
+  assert("T14.11 ยกเลิกเช็ครับที่ยังอยู่ในมือสำเร็จ", void4.ok, void4.ok ? "" : void4.reason);
+  const c4row = await prisma.accountCheque.findUniqueOrThrow({ where: { id: c4.id }, select: { status: true } });
+  eq("T14.12 สถานะ = ยกเลิก (ไม่ใช่เช็คเด้ง)", c4row.status, "VOIDED");
+  eq("T14.13 กลับรายการครบ: 1040 และลูกหนี้ 1100 กลับไปเท่าก่อนรับเช็ค (สุทธิ 0)", [await netOf("1040"), await netOf("1100")], [before1040, before1100]);
+  assert("T14.13b (ตัวควบคุม) การรับเช็คเคยเพิ่ม 1040 จริง — ถ้าไม่เพิ่ม ข้อ 13 ไม่ได้พิสูจน์อะไร", mid1040 - before1040 === 250_000, `Δ1040 ตอนรับ = ${mid1040 - before1040}`);
+  await rejected("T14.14 ยกเลิกเช็ครับที่ยกเลิกแล้ว = ปฏิเสธ", () => chq.voidCheque(tid, sSystemId, c4.id), "ยกเลิกไปแล้ว");
+  const c5 = await chq.createCheque({ tenantId: tid, systemId: sSystemId, direction: "IN", chequeNo: "QC005", bankName: "ทดสอบ", chequeDate: new Date(), amount: 100_000, financeAccountId: bank.id });
+  if (!c5.ok) throw new Error("สร้างเช็ครับทดสอบ #5 ไม่สำเร็จ: " + c5.reason);
+  await chq.depositCheque(tid, sSystemId, c5.id);
+  await rejected("T14.15 ยกเลิกเช็ครับที่นำฝากแล้ว = ปฏิเสธ (ใช้เช็คเด้ง)", () => chq.voidCheque(tid, sSystemId, c5.id), "เช็คเด้ง");
+  eq("T14.16 ป้ายสถานะตามทิศ: เช็คจ่ายตัดบัญชีแล้ว ≠ 'เรียกเก็บได้'", [chq.chequeStatusLabelFor("CLEARED", "OUT"), chq.chequeStatusLabelFor("CLEARED", "IN")], ["ตัดบัญชีแล้ว", "เรียกเก็บได้"]);
 } catch (e) {
   bad("CRASH", e instanceof Error ? `${e.message}\n${e.stack?.split("\n").slice(1, 5).join("\n")}` : String(e));
 }

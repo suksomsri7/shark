@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { loadAccountSystem } from "@/lib/modules/account/guard";
+import { accountCan } from "@/lib/modules/account/access";
 import {
   listAssets,
   listAssetAccounts,
@@ -10,6 +11,7 @@ import {
 } from "@/lib/modules/account/asset";
 import { previewDepreciation, ASSET_STATUS_LABEL } from "@/lib/modules/account/asset-v2";
 import { registerAssetAction, runDepreciationAction } from "./actions";
+import { ASSET_TAX_CLASSES, ASSET_TAX_CLASS_LABEL_TH } from "@/lib/modules/account/asset-tax";
 import { formatBaht } from "@/lib/ui/money";
 import { formatDateTh } from "@/lib/ui/date";
 import FormField from "@/components/ui/FormField";
@@ -37,11 +39,13 @@ export default async function AssetsPage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ err?: string; ok?: string; dep?: string; period?: string; add?: string }>;
+  searchParams: Promise<{ err?: string; ok?: string; dep?: string; period?: string; add?: string; from?: string }>;
 }) {
   const { id } = await params;
   const sp = await searchParams;
-  const { tenantId, systemId } = await loadAccountSystem(id, { can: "account.asset.manage" });
+  const { tenantId, systemId, auth } = await loadAccountSystem(id, { can: "account.asset.manage" });
+  // รวม m2 ▸ เอกสารซื้อสินทรัพย์เป็นเอกสารฝั่งรายจ่าย — ดูฝั่งรายจ่ายไม่ได้ = ไม่แสดงรายการ/ลิงก์เอกสาร (ขึ้นทะเบียนแบบคีย์ยกมาได้ตามเดิม) ◂
+  const sourceDocsOk = accountCan(auth, "account.expense.view");
   const ctx = { tenantId, systemId };
   const base = `/app/sys/${id}/account`;
   const path = `${base}/assets`;
@@ -54,11 +58,17 @@ export default async function AssetsPage({
     listAssetAccounts(ctx),
     listAccumAccounts(ctx),
     listExpenseAccounts(ctx),
-    listAssetSourceDocs(ctx),
+    sourceDocsOk ? listAssetSourceDocs(ctx) : Promise.resolve([] as Awaited<ReturnType<typeof listAssetSourceDocs>>),
     previewDepreciation(ctx, period),
   ]);
 
   const today = isoDate(new Date());
+  // audit 1214 H-04b — ขึ้นทะเบียนจากเอกสารซื้อสินทรัพย์ที่ลงบัญชีแล้ว (`?add=1&from=<docId>` จากหน้าเอกสาร): เติมค่าเริ่มให้
+  //   ทะเบียนตรงกับสมุด (ต้นทุน = ยอดที่ลง 16xx · บัญชีสินทรัพย์ = บัญชีที่เอกสารลงจริง · ค่าเสื่อมสะสม = 16x9 คู่กัน)
+  const fromDoc = sp.from ? sourceDocs.find((d) => d.id === sp.from) ?? null : null;
+  const preAsset = fromDoc ? assetAccts.find((l) => l.id === fromDoc.lineAccountId) ?? assetAccts.find((l) => l.code === "1610") ?? null : null;
+  const preAccum = preAsset ? accumAccts.find((l) => l.code === `${preAsset.code.slice(0, -1)}9`) ?? null : null;
+  const preExpense = fromDoc ? expenseAccts.find((l) => l.code === "6800") ?? null : null;
   const live = assets.filter((a) => a.status !== "DISPOSED" && a.status !== "WRITTEN_OFF");
   const totalCost = live.reduce((s, a) => s + a.cost, 0);
   const totalAccum = live.reduce((s, a) => s + a.accumDepreciation, 0);
@@ -170,6 +180,11 @@ export default async function AssetsPage({
           action={{ href: `${path}?add=1`, label: "+ ขึ้นทะเบียนสินทรัพย์" }}
         />
       ) : (
+        <div className="flex flex-col gap-2">
+        {/* audit 1214 H-13 — ตารางกว้าง 900px บนจอ 412 เลื่อนแนวนอนได้แต่ไม่มีสัญญาณ ⇒ บอกตรง ๆ (แบบเดียวกับ JV B07) */}
+        <p className="text-xs text-[color:var(--color-muted)] lg:hidden" data-testid="asset-scroll-hint">
+          เลื่อนตารางไปทางขวา → เพื่อดูมูลค่า ค่าเสื่อม และสถานะ
+        </p>
         <div className="overflow-x-auto rounded-xl border" style={{ borderColor: "var(--color-line)" }} data-testid="asset-table">
           <table className="w-full min-w-[900px] border-collapse text-sm">
             <thead>
@@ -232,9 +247,27 @@ export default async function AssetsPage({
             </tbody>
           </table>
         </div>
+        </div>
       )}
 
       {/* ───── ขึ้นทะเบียนสินทรัพย์ใหม่ (เปิดจากปุ่มหัวหน้า ?add=1) ───── */}
+      {/* H-04b: เอกสารซื้อสินทรัพย์ที่ยังไม่ขึ้นทะเบียน — บอกให้เห็น (สมุดกับทะเบียนไม่ห่างกันเงียบ ๆ) */}
+      {sp.add !== "1" && sourceDocs.some((d) => d.issued) && (
+        <p className="rounded-lg border px-3 py-2 text-sm" style={{ borderColor: "var(--color-line)" }} data-testid="asset-unregistered-hint">
+          มีเอกสารซื้อสินทรัพย์ที่ลงบัญชีแล้วแต่ยังไม่ขึ้นทะเบียน {sourceDocs.filter((d) => d.issued).length} ใบ —{" "}
+          {sourceDocs
+            .filter((d) => d.issued)
+            .slice(0, 3)
+            .map((d, i) => (
+              <span key={d.id}>
+                {i > 0 ? " · " : ""}
+                <Link href={`${path}?add=1&from=${d.id}`} className="underline" data-testid={`asset-register-from-${d.id}`}>
+                  {d.docNo ?? "(ร่าง)"}
+                </Link>
+              </span>
+            ))}
+        </p>
+      )}
       {sp.add === "1" && (
         <section className="rounded-xl border p-4" style={{ borderColor: "var(--color-line)" }} data-testid="asset-register-form">
           <div className="mb-3 flex items-center justify-between">
@@ -248,7 +281,7 @@ export default async function AssetsPage({
             {sourceDocs.length > 0 && (
               <div className="sm:col-span-2">
                 <FormField label="จากเอกสารซื้อสินทรัพย์ (ไม่บังคับ)">
-                  <select name="sourceDocumentId" defaultValue="" className="input">
+                  <select name="sourceDocumentId" defaultValue={fromDoc?.id ?? ""} className="input" data-testid="asset-register-source">
                     <option value="">— คีย์ยกมา (ไม่อ้างเอกสาร) —</option>
                     {sourceDocs.map((d) => (
                       <option key={d.id} value={d.id}>
@@ -262,14 +295,24 @@ export default async function AssetsPage({
             )}
             <div className="sm:col-span-2">
               <FormField label="ชื่อสินทรัพย์" required>
-                <input name="name" required className="input" />
+                <input name="name" required className="input" defaultValue={fromDoc?.firstLineName ?? ""} data-testid="asset-register-name" />
               </FormField>
             </div>
             <FormField label="หมวด" hint="เช่น อุปกรณ์สำนักงาน">
               <input name="category" className="input" />
             </FormField>
+            {/* ACC T4.3 ▸ ประเภททางภาษี: ที่ดินไม่คิดค่าเสื่อม · ประเภทอื่นเทียบเพดานค่าเสื่อมทางภาษี (คำเตือน ไม่บล็อก) ◂ */}
+            <FormField label="ประเภททางภาษี" hint="ที่ดินไม่คิดค่าเสื่อม · ใช้เทียบเพดานค่าเสื่อมทางภาษี (เตือน ไม่บล็อก)">
+              <select name="taxClass" defaultValue="OTHER" className="input" data-testid="asset-register-tax-class">
+                {ASSET_TAX_CLASSES.map((c) => (
+                  <option key={c} value={c}>
+                    {ASSET_TAX_CLASS_LABEL_TH[c]}
+                  </option>
+                ))}
+              </select>
+            </FormField>
             <FormField label="ต้นทุน (บาท)" required>
-              <input name="cost" type="number" step="0.01" min="0.01" required className="input" />
+              <input name="cost" type="number" step="0.01" min="0.01" required className="input" defaultValue={fromDoc ? (fromDoc.base / 100).toFixed(2) : undefined} data-testid="asset-register-cost" />
             </FormField>
             <FormField label="มูลค่าซาก (บาท ≥ 1)" required>
               <input name="salvageValue" type="number" step="0.01" min="1" defaultValue="1" required className="input" />
@@ -278,13 +321,13 @@ export default async function AssetsPage({
               <input name="usefulLifeMonths" type="number" min="1" required className="input" />
             </FormField>
             <FormField label="วันที่ได้มา" required>
-              <DateInput name="acquiredDate" defaultValue={today} required testId="asset-acquired-date" />
+              <DateInput name="acquiredDate" defaultValue={fromDoc ? isoDate(fromDoc.issueDate) : today} required testId="asset-acquired-date" />
             </FormField>
-            <FormField label="วันเริ่มคิดค่าเสื่อม" required>
-              <DateInput name="startDepDate" defaultValue={today} required testId="asset-startdep-date" />
+            <FormField label="วันเริ่มคิดค่าเสื่อม" hint="วันที่พร้อมใช้งาน · เริ่มกลางเดือน = เดือนแรกคิดตามส่วนของวัน" required>
+              <DateInput name="startDepDate" defaultValue={fromDoc ? isoDate(fromDoc.issueDate) : today} required testId="asset-startdep-date" />
             </FormField>
             <FormField label="บัญชีสินทรัพย์ (16xx)" required>
-              <select name="assetAccountId" required defaultValue="" className="input">
+              <select name="assetAccountId" required defaultValue={preAsset?.id ?? ""} className="input" data-testid="asset-register-asset-account">
                 <option value="" disabled>
                   เลือกบัญชี
                 </option>
@@ -296,7 +339,7 @@ export default async function AssetsPage({
               </select>
             </FormField>
             <FormField label="ค่าเสื่อมสะสม (16x9)" required>
-              <select name="accumAccountId" required defaultValue="" className="input">
+              <select name="accumAccountId" required defaultValue={preAccum?.id ?? ""} className="input">
                 <option value="" disabled>
                   เลือกบัญชี
                 </option>
@@ -309,7 +352,7 @@ export default async function AssetsPage({
             </FormField>
             <div className="sm:col-span-2">
               <FormField label="บัญชีค่าใช้จ่ายค่าเสื่อม (6800)" required>
-                <select name="expenseAccountId" required defaultValue="" className="input">
+                <select name="expenseAccountId" required defaultValue={preExpense?.id ?? ""} className="input">
                   <option value="" disabled>
                     เลือกบัญชี
                   </option>

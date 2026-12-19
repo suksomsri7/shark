@@ -393,6 +393,23 @@ console.log("\nP9 รูปแบบเงินบาท (ค่าเริ่
   eq("P9.7 decimals:true: ยอด 0 → '฿0.00'", formatBaht(0, { decimals: true }), "฿0.00");
 }
 
+// audit 1214 G8b ▸ หน้าหลักแสดงเฉพาะตัวเลขที่สิทธิ์ของผู้ดูครอบ: เงินคงเหลือ = การเงิน (account.finance.manage) ·
+//   กราฟรายได้-ค่าใช้จ่าย/กำไร + โดนัท = รายงาน (account.report.view) · ลูกหนี้/เจ้าหนี้/พ้นกำหนด/เอกสาร = account.doc.view (หน้าเปิดได้ก็มีแล้ว)
+console.log("\nP10 หน้าหลักตามสิทธิ์ผู้ดู (audit 1214 G8b):");
+{
+  const vis = (home as Record<string, unknown>).dashHomeVisibility as ((can: (a: string) => boolean) => Record<string, boolean>) | undefined;
+  assert("P10.0 dashboard-home export dashHomeVisibility", typeof vis === "function");
+  if (typeof vis === "function") {
+    const salesKeys = new Set(["account.doc.view", "account.doc.create", "account.contact.manage", "account.product.manage"]); // บทบาท "พนักงานขาย" ของ seed (cellsToPermissionKeys)
+    eq("P10.1 พนักงานขาย: ไม่เห็นเงินคงเหลือ · กราฟ/กำไร · โดนัทรายได้/ค่าใช้จ่าย", vis((a) => salesKeys.has(a)), { docs: true, cash: false, pnl: false, receivables: true, payables: false }); // ORACLE-EDIT (รอบ 2 · A): + ฝั่งลูกหนี้/เจ้าหนี้
+    eq("P10.2 ผู้มีสิทธิ์การเงิน+รายงาน: เห็นครบ", vis(() => true), { docs: true, cash: true, pnl: true, receivables: true, payables: true }); // ORACLE-EDIT (รอบ 2 · A)
+  }
+  const pageSrc = (await import("node:fs")).readFileSync("src/app/app/sys/[id]/account/page.tsx", "utf8");
+  const uiSrc = (await import("node:fs")).readFileSync("src/lib/modules/account/ui.tsx", "utf8");
+  assert("P10.3 หน้าหลักคิดสิทธิ์จาก auth ของผู้ดู แล้วส่งให้ AccountContent", /dashHomeVisibility\(/.test(pageSrc) && /accountCan\(auth/.test(pageSrc) && /visible=\{/.test(pageSrc));
+  assert("P10.4 ui.tsx ซ่อนการ์ดเงินคงเหลือ/บล็อกเงิน/กราฟ/โดนัทตามสิทธิ์", /visible\.cash && <KpiCard testId="kpi-cash"/.test(uiSrc) && /visible\.cash && \(/.test(uiSrc) && /visible\.pnl && \(/.test(uiSrc));
+}
+
 console.log(`\n===== สรุป WO 2.2: ผ่าน ${passed} · ไม่ผ่าน ${findings.length} =====`);
 if (findings.length > 0) console.log(findings.map((f) => "  • " + f).join("\n"));
 console.log(findings.length === 0 ? "🎉 WO 2.2 ผ่านทั้งหมด\n" : "⚠️ มีข้อไม่ผ่าน\n");

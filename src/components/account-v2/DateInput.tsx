@@ -19,7 +19,10 @@ export function DateInput({
   disabled,
   id,
   testId,
+  onCommit,
 }: {
+  /** audit 1214 H-16 — เรียกตอนออกจากช่อง (blur) เมื่อค่าเปลี่ยนจากตอนเข้าช่อง — ใช้ส่งฟอร์มตัวกรองอัตโนมัติ (UR5: ไม่ส่งทุกตัวอักษร) */
+  onCommit?: (iso: string) => void;
   name?: string;
   value?: string; // ISO yyyy-mm-dd (controlled)
   defaultValue?: string;
@@ -34,6 +37,7 @@ export function DateInput({
   const iso = controlled ? value! : internal;
   const [editing, setEditing] = useState(false);
   const ref = useRef<HTMLInputElement>(null);
+  const atFocusRef = useRef<string>(iso);
 
   useEffect(() => {
     if (!editing) return;
@@ -48,7 +52,11 @@ export function DateInput({
   return (
     <span className="relative block w-full">
       {name && <input type="hidden" name={name} value={iso} />}
+      {/* U9: key ตามโหมด = สร้าง input ใหม่ทั้งตัวตอนสลับ text↔date (type+value เข้าพร้อมกัน) — เดิมสลับ type ทั้งที่ value ยังเป็นข้อความไทย
+          → เบราว์เซอร์เตือน "does not conform to the required format" ใน console */}
       <input
+        key={editing ? "date" : "text"}
+        autoFocus={editing}
         ref={ref}
         id={id}
         type={editing ? "date" : "text"}
@@ -58,8 +66,14 @@ export function DateInput({
         placeholder="เลือกวันที่"
         readOnly={!editing}
         value={editing ? iso : iso ? formatDateTh(iso) : ""}
-        onFocus={() => setEditing(true)}
-        onBlur={() => setEditing(false)}
+        onFocus={() => {
+          if (!editing) atFocusRef.current = iso;
+          setEditing(true);
+        }}
+        onBlur={() => {
+          setEditing(false);
+          if (onCommit && iso !== atFocusRef.current) onCommit(iso);
+        }}
         onChange={(e) => {
           if (!controlled) setInternal(e.target.value);
           onChange?.(e.target.value);

@@ -5,7 +5,12 @@
 //   (valuation source = movement ledger เดียว — receive เก็บ inCost, consume/refund เก็บต้นทุนถัวเฉลี่ย ณ ตอนนั้น)
 // ⚠️ ระบบ ACCOUNT ต้อง resolve ที่ service (มี tenantDb) แล้วส่ง accountSystemId เข้ามา — ไม่มี = ข้ามเงียบ
 
-import { postInventoryGl, syncItemToAccountProduct } from "@/lib/modules/account";
+import { inventoryBookOf, postInventoryGl, syncItemToAccountProduct } from "@/lib/modules/account";
+
+/** audit 1214 R2 กลาง 17 ▸ สมุดที่รับต้นทุนจากคลังนี้ (ตามการเชื่อม INVENTORY · ดู account/connections inventoryBookOf) ◂ */
+export async function inventoryAccountBookOf(tenantId: string, inventorySystemId: string) {
+  return inventoryBookOf(tenantId, inventorySystemId); // เรียกตอนใช้ (facade account ↔ inventory วนกันตอนโหลด — ห้ามผูกค่าตอนโหลดไฟล์) ◂
+}
 
 // โมดูลฝั่งขาย (ตัดสต็อกเป็นต้นทุนขาย) → receive จากโมดูลเหล่านี้ = คืนสต็อก (refund) กลับ COGS
 const SALE_MODULES = new Set(["ECOM", "CLINIC", "POS"]);

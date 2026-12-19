@@ -1,5 +1,5 @@
 import { notFound } from "next/navigation";
-import { requireAccountPage } from "@/lib/modules/account/guard";
+import { requireAccountPageAnySide } from "@/lib/modules/account/guard";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { Section } from "@/components/ui/Section";
 import { MoneyText } from "@/components/ui/MoneyText";
@@ -126,7 +126,7 @@ const STEPPER_STEPS: StepDef[] = [
 export default async function ComponentGalleryPage({ params }: { params: Promise<{ id: string }> }) {
   if (process.env.APP_ENV === "production") notFound();
   const { id } = await params;
-  await requireAccountPage(id, "account.doc.view");
+  await requireAccountPageAnySide(id); // ทะเบียน: "account.doc.view|account.expense.view" (audit 1214 รอบ 2 · A)
   const base = `/app/sys/${id}/account`;
   const pathname = `${base}/dev-components`;
   const totalNet = FIXTURE_DOCS.reduce((s, d) => s + d.netSatang, 0);

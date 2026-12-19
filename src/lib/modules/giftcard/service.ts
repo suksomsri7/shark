@@ -18,11 +18,14 @@
 import type { Prisma, PosPayType, GiftCard as GiftCardRow, GiftCardStatus, GiftCardKind } from "@prisma/client";
 import { randomCode, safeEqualHex, sha256 } from "@/lib/core/hash";
 import { emitOutbox } from "@/lib/core/outbox";
+import { logOps } from "@/lib/core/ops"; // audit 1214 R2 กลาง 19 ◂
 import { callerTx } from "@/lib/core/caller-tx"; // HF-TX ▸ createSale ในธุรกรรมของเรา (ซ่อน $transaction · ไม่มี savepoint ซ้อน) ◂
 import * as account from "@/lib/modules/account";
 import * as pos from "@/lib/modules/pos";
 import { hasMemberPerm, memberRefs, type MemberActor } from "@/lib/modules/member";
 import { prisma } from "./db";
+import { recordLegalAckInTx } from "@/lib/core/legal-ack";
+import { LegalAckRequiredError, legalWarning, unacknowledged } from "@/lib/core/settings/legal/warnings";
 import {
   GiftCardForbiddenError,
   GiftCardInputError,
@@ -44,8 +47,14 @@ export type GiftCardCtx = {
 
 // ───────────────────────── ค่าคงที่ของกติกา (§11.6) ─────────────────────────
 
-/** หมดอายุขั้นต่ำตามกฎหมาย — ร้านตั้งสั้นกว่านี้ไม่ได้ */
-export const GIFTCARD_MIN_EXPIRY_MONTHS = 12;
+/**
+ * อายุบัตรค่าเริ่มต้นของระบบ (เดือน) — T0.4: เดิมเขียนว่า "ขั้นต่ำตามกฎหมาย" แล้วบล็อก แต่ skill ไม่พบกฎหมายกำหนดขั้นต่ำ
+ *   (consumer §4: บัตรกำนัลไม่อยู่ในธุรกิจควบคุมสัญญา สคบ. — อายุบัตร = ค่าตั้งของร้าน ใต้ พ.ร.บ.ข้อสัญญาที่ไม่เป็นธรรม ม.4)
+ *   ⇒ ร้านตั้งสั้นกว่านี้ได้หลังกดยืนยันคำเตือน `GIFTCARD_EXPIRY_BELOW_DEFAULT` (บันทึกผู้ยืนยันใน AuditLog)
+ */
+export const GIFTCARD_DEFAULT_EXPIRY_MONTHS = 12;
+/** @deprecated ชื่อเดิม (ไม่ใช่ขั้นต่ำตามกฎหมาย) — ใช้ GIFTCARD_DEFAULT_EXPIRY_MONTHS */
+export const GIFTCARD_MIN_EXPIRY_MONTHS = GIFTCARD_DEFAULT_EXPIRY_MONTHS;
 /** ใส่ PIN ผิดกี่ครั้งจึงระงับ */
 export const GIFTCARD_PIN_MAX_FAIL = 5;
 /** ระงับนานกี่นาทีเมื่อ PIN ผิดครบ */
@@ -120,6 +129,17 @@ function toDate(v: Date | string | null | undefined): Date | null {
   return Number.isNaN(d.getTime()) ? null : d;
 }
 
+/**
+ * audit 1214 S3-H3 ▸ ช่องทางที่ขาย/เติมบัตรได้ = เงินจริงเท่านั้น (เงินสด · โอน · พร้อมเพย์ · บัตร)
+ *   DEPOSIT (ไม่อ้างใบรับมัดจำ) = Dr 2110 / Cr 2110 ⇒ ยอดในบัตรเกิดโดยไม่มีเงิน · ROOM_CHARGE = Dr ลูกหนี้ไม่มีคู่ค้า
+ *   (บัตรที่ลงห้องพักไม่มีใครตามเก็บ) ⇒ ปฏิเสธที่ service (REST/จอ/AI ผ่านตัวนี้ทั้งหมด) ◂
+ */
+export const GIFT_CARD_SALE_PAY_TYPES: readonly PosPayType[] = ["CASH", "TRANSFER", "PROMPTPAY", "CARD"];
+function assertSalePayTypes(payMethods: { type: PosPayType }[]): void {
+  const bad = payMethods.find((p) => !GIFT_CARD_SALE_PAY_TYPES.includes(p.type));
+  if (bad) throw new GiftCardInputError("ขาย/เติมบัตรกำนัลรับได้เฉพาะเงินสด โอน พร้อมเพย์ หรือบัตร — มัดจำ/ลงห้องพักใช้ซื้อบัตรกำนัลไม่ได้");
+}
+
 /** ช่องทางเงินของ POS → ช่องทางที่ facade บัญชีเข้าใจ (โมดูลนี้ไม่รู้เลขบัญชี) */
 function accountChannel(type: PosPayType): "CASH" | "TRANSFER" | "PROMPTPAY" | "DEPOSIT" | "ROOM_CHARGE" {
   switch (type) {
@@ -174,16 +194,21 @@ export async function setSettings(
   ctx: GiftCardCtx,
   actor: MemberActor,
   patch: Partial<GiftCardSettingsDto>,
+  opts: { ack?: readonly string[] | null } = {},
 ): Promise<GiftCardSettingsDto> {
   assertManage(actor);
   const current = await getSettings(ctx);
   const next: GiftCardSettingsDto = { ...current, ...patch, denominations: [...(patch.denominations ?? current.denominations)] };
 
-  if (!Number.isInteger(next.expiryMonths) || next.expiryMonths < GIFTCARD_MIN_EXPIRY_MONTHS) {
-    throw new GiftCardInputError(
-      `อายุบัตรกำนัลต้องไม่ต่ำกว่า ${GIFTCARD_MIN_EXPIRY_MONTHS} เดือน (ขั้นต่ำตามกฎหมาย) — ตั้งค่าใหม่อีกครั้ง`,
-    );
+  if (!Number.isInteger(next.expiryMonths) || next.expiryMonths < 1) {
+    throw new GiftCardInputError("อายุบัตรกำนัลต้องเป็นจำนวนเดือนเต็มตั้งแต่ 1 เดือนขึ้นไป — ตั้งค่าใหม่อีกครั้ง");
   }
+  // T0.4 ▸ อายุสั้นกว่าค่าเริ่มต้น = คำเตือน (ไม่บล็อก) · เตือนเฉพาะตอน "เปลี่ยน" อายุบัตรลงมาต่ำกว่าค่าเริ่ม (แก้ช่องอื่นไม่ต้องยืนยันซ้ำ) ◂
+  const legal =
+    patch.expiryMonths !== undefined && next.expiryMonths !== current.expiryMonths && next.expiryMonths < GIFTCARD_DEFAULT_EXPIRY_MONTHS
+      ? [legalWarning("GIFTCARD_EXPIRY_BELOW_DEFAULT", { months: next.expiryMonths, default: GIFTCARD_DEFAULT_EXPIRY_MONTHS })]
+      : [];
+  if (unacknowledged(legal, opts.ack).length > 0) throw new LegalAckRequiredError(legal);
   if (!Array.isArray(next.denominations) || next.denominations.some((d) => !Number.isInteger(d) || d <= 0)) {
     throw new GiftCardInputError("มูลค่าบัตรที่ตั้งไว้ต้องเป็นจำนวนเงินที่มากกว่า 0 บาททุกช่อง — แก้ค่าที่ผิดแล้วบันทึกใหม่");
   }
@@ -196,10 +221,24 @@ export async function setSettings(
     transferable: next.transferable,
     reloadable: next.reloadable,
   };
-  await prisma.giftCardSettings.upsert({
-    where: { systemId: ctx.systemId },
-    create: { tenantId: ctx.tenantId, systemId: ctx.systemId, ...data },
-    update: data,
+  await prisma.$transaction(async (tx) => {
+    await tx.giftCardSettings.upsert({
+      where: { systemId: ctx.systemId },
+      create: { tenantId: ctx.tenantId, systemId: ctx.systemId, ...data },
+      update: data,
+    });
+    await recordLegalAckInTx(tx, {
+      tenantId: ctx.tenantId,
+      ack: {
+        codes: opts.ack ?? [],
+        actorId: actor.apiRole ? (actor.keyId ?? null) : actor.userId,
+        actorType: actor.apiRole ? "API_KEY" : "USER",
+      },
+      op: "giftcard.settings.update",
+      targetType: "GiftCardSettings",
+      targetId: ctx.systemId,
+      warnings: legal,
+    });
   });
   return next;
 }
@@ -441,6 +480,7 @@ export async function sell(ctx: GiftCardCtx, actor: MemberActor, input: SellInpu
 
   const satang = positiveSatang(input.satang, "มูลค่าบัตร");
   const payMethods = input.payMethods ?? [];
+  assertSalePayTypes(payMethods); // S3-H3 ◂
   const paid = payMethods.reduce((n, p) => n + (Number(p.amountSatang) || 0), 0);
   if (paid !== satang) {
     throw new GiftCardInputError(
@@ -448,7 +488,7 @@ export async function sell(ctx: GiftCardCtx, actor: MemberActor, input: SellInpu
     );
   }
 
-  // อายุบัตร: ไม่ระบุ = ตามที่ร้านตั้ง · ระบุเองต้องไม่สั้นกว่านั้น (กติกาขั้นต่ำตามกฎหมาย §11.6)
+  // อายุบัตร: ไม่ระบุ = ตามที่ร้านตั้ง · ระบุเองต้องไม่สั้นกว่านั้น (กติกาของร้านเอง §11.6 — T0.4: ไม่ใช่ขั้นต่ำตามกฎหมาย)
   const now = new Date();
   const minExpiry = addMonths(now, settings.expiryMonths);
   const wanted = toDate(input.expiresAt);
@@ -753,6 +793,7 @@ export async function reload(
 
   const satang = positiveSatang(input.satang, "ยอดที่เติมเข้าบัตร");
   const payMethods = input.payMethods ?? [];
+  assertSalePayTypes(payMethods); // S3-H3 ◂
   const paid = payMethods.reduce((n, p) => n + (Number(p.amountSatang) || 0), 0);
   if (paid !== satang) {
     throw new GiftCardInputError(
@@ -963,12 +1004,29 @@ export async function refundUse(
     throw new GiftCardInputError("คืนยอดได้เฉพาะรายการที่ตัดยอดจากบัตร — รายการนี้เป็นรายการชนิดอื่น");
   }
   const key = `giftcard-refund-${src.id}`;
+  const card = src.giftCard;
+  // audit 1214 R2 กลาง 19 ▸ กลับรายการบัญชีของการใช้ครั้งนั้น — idempotent (ไม่มี JV/กลับแล้ว = ไม่ทำอะไร) · เรียกทั้งตอนคืนครั้งแรกและตอนเรียกซ้ำ
+  //   (เดิมคืนยอดสำเร็จแล้วการกลับรายการล้มครั้งเดียว ⇒ เรียกซ้ำเจอแถว REFUND แล้วคืนเร็ว ⇒ รายได้ไม่ถูกกลับตลอดไป) ◂
+  const reverseUsePosting = async () => {
+    if (!card.accountingDocId) return;
+    const posSystemId = await posSystemIdOf(ctx, card);
+    if (!posSystemId) return;
+    await account.reverseGiftCardPosting({
+      tenantId: ctx.tenantId,
+      sourceSystemId: posSystemId,
+      refType: "GiftCardTxn",
+      refId: src.id,
+      reason: "คืนยอดบัตรกำนัล (ยกเลิกบิล)",
+    });
+  };
   const done = await prisma.giftCardTxn.findUnique({
     where: { tenantId_idempotencyKey: { tenantId: ctx.tenantId, idempotencyKey: key } },
   });
-  if (done) return { refunded: false, txnId: done.id, balanceAfter: done.balanceAfter };
+  if (done) {
+    await reverseUsePosting();
+    return { refunded: false, txnId: done.id, balanceAfter: done.balanceAfter };
+  }
 
-  const card = src.giftCard;
   const res = await prisma.$transaction(async (tx) => {
     // POS HF-GC ▸ H1: ยอด/สถานะหลังคืน = แถวที่ธุรกรรมนี้ล็อก (ผลของ increment) — เดิมอ่านก่อนธุรกรรม ⇒ คืนพร้อมการใช้/คืนอีกใบ
     //   ได้ balanceAfter ผิด และบัตรที่เพิ่งถูกใช้จนหมดระหว่างนั้นค้าง DEPLETED ทั้งที่มียอด ◂
@@ -997,18 +1055,7 @@ export async function refundUse(
   });
 
   // บัญชี: กลับรายการ "รับรู้รายได้" ของการใช้ครั้งนั้น (ไม่มี JV = ไม่มีอะไรกลับ · เรียกซ้ำได้)
-  if (card.accountingDocId) {
-    const posSystemId = await posSystemIdOf(ctx, card);
-    if (posSystemId) {
-      await account.reverseGiftCardPosting({
-        tenantId: ctx.tenantId,
-        sourceSystemId: posSystemId,
-        refType: "GiftCardTxn",
-        refId: src.id,
-        reason: "คืนยอดบัตรกำนัล (ยกเลิกบิล)",
-      });
-    }
-  }
+  await reverseUsePosting();
   return { refunded: true, ...res };
 }
 
@@ -1095,8 +1142,27 @@ export async function expireDue(now: Date = new Date()): Promise<{ expired: numb
           satang: leftover,
         });
       }
-    } catch {
+    } catch (e) {
       // บัตรใบเดียวพังต้องไม่ล้มทั้งรอบ (cron รายวัน — รอบพรุ่งนี้ได้ใหม่ · เงื่อนไข ACTIVE ยังคุมอยู่)
+      await logOps("WARN", "giftcard-expire", "บัตรกำนัลหมดอายุ: ทำรายการไม่สำเร็จ (รอบหน้าทำต่อ)", { tenantId: card.tenantId, detail: `giftCardId=${card.id} error=${e instanceof Error ? e.message.slice(0, 160) : "unknown"}` });
+    }
+  }
+  // audit 1214 R2 กลาง 19 ▸ บัตรที่ตั้ง EXPIRED แล้วแต่ลงบัญชีล้ม (เงื่อนไข ACTIVE ไม่เลือกมาอีก) — ลงซ้ำทุกรอบจนสำเร็จ (คีย์ JV ต่อรายการ EXPIRE กันซ้ำ) ◂
+  const since = new Date(now.getTime() - 90 * 86_400_000);
+  const pending = await prisma.giftCardTxn.findMany({
+    where: { type: "EXPIRE", satang: { gt: 0 }, createdAt: { gte: since }, giftCard: { accountingDocId: { not: null } } },
+    include: { giftCard: true },
+    orderBy: { createdAt: "asc" },
+    take: 500,
+  });
+  for (const t of pending) {
+    try {
+      const settings = await getSettings({ tenantId: t.giftCard.tenantId, systemId: t.giftCard.systemId });
+      const posSystemId = await posSystemIdOf(null, t.giftCard);
+      if (!settings.accountingLink || !posSystemId) continue;
+      await account.postGiftCardExpire({ tenantId: t.tenantId, sourceSystemId: posSystemId, refId: t.id, occurredAt: t.createdAt, satang: t.satang });
+    } catch (e) {
+      await logOps("WARN", "giftcard-expire", "บัตรกำนัลหมดอายุ: ลงบัญชีไม่สำเร็จ (รอบหน้าลองใหม่)", { tenantId: t.tenantId, detail: `txnId=${t.id} error=${e instanceof Error ? e.message.slice(0, 160) : "unknown"}` });
     }
   }
   return { expired };

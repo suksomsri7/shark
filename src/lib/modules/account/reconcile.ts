@@ -32,6 +32,8 @@ import { dayKeyBkk, monthStart, monthEndExclusive } from "./dashboard";
 import { formatDateTh } from "@/lib/ui/date";
 import {
   parseBankStatementCsv,
+  mappingProblem,
+  type ColumnMapping,
   BANK_SOURCE_LABEL,
   type BankSource,
   type ParsedStatementRow,
@@ -151,6 +153,24 @@ export type ImportPreview = {
 
 export const IMPORT_PREVIEW_ROWS = 20;
 
+/** ACC T6.3 (เลน 2) ▸ การจับคอลัมน์ที่ร้านบันทึกไว้ของช่องทางนี้ (ไม่มี = null) */
+export async function savedMappingOf(ctx: ReconcileCtx, financeId: string): Promise<ColumnMapping | null> {
+  const m = await tenantDb(ctx).accountBankImportMapping.findFirst({ where: { systemId: ctx.systemId, financeId }, select: { columns: true } });
+  const c = (m?.columns ?? null) as ColumnMapping | null;
+  return c && typeof c.date === "string" ? c : null;
+}
+export async function saveMapping(ctx: ReconcileCtx, financeId: string, columns: ColumnMapping, userId: string | null): Promise<{ ok: true } | ReconcileFail> {
+  const p = mappingProblem(columns);
+  if (p) return fail(p);
+  if (!(await getChannel(ctx, financeId))) return fail("ไม่พบช่องทางการเงินนี้");
+  const clean = Object.fromEntries(Object.entries(columns).filter(([, v]) => typeof v === "string" && v.trim()).map(([k, v]) => [k, String(v).trim().slice(0, 80)]));
+  const cur = await tenantDb(ctx).accountBankImportMapping.findFirst({ where: { systemId: ctx.systemId, financeId }, select: { id: true } });
+  if (cur) await tenantDb(ctx).accountBankImportMapping.update({ where: { id: cur.id }, data: { columns: clean } });
+  else await tenantDb(ctx).accountBankImportMapping.create({ data: { tenantId: ctx.tenantId, systemId: ctx.systemId, financeId, columns: clean } });
+  await writeAudit({ tenantId: ctx.tenantId, actorId: userId, action: "account.reconcile.mapping.save", targetType: "AccountFinance", targetId: financeId, after: clean });
+  return { ok: true };
+}
+
 function inPeriod(d: Date, periodKey: string): boolean {
   return dayKeyBkk(d).slice(0, 7) === periodKey;
 }
@@ -167,13 +187,13 @@ async function existingFingerprints(ctx: ReconcileCtx, financeId: string, fps: s
 /** ขั้น "ตรวจสอบก่อนนำเข้า" — ไม่เขียน DB (pattern เดียวกับนำเข้า CSV ของ WO 1.8) */
 export async function previewStatementImport(
   ctx: ReconcileCtx,
-  input: { financeId: string; periodKey: string; source: BankSource; text: string },
+  input: { financeId: string; periodKey: string; source: BankSource; text: string; useMapping?: boolean },
 ): Promise<ImportPreview | ReconcileFail> {
   const channel = await getChannel(ctx, input.financeId);
   if (!channel) return fail("ไม่พบช่องทางการเงินนี้ (หรือยังไม่ได้ผูกบัญชีแยกประเภท)");
   if (!isPeriodKey(input.periodKey)) return fail("รูปแบบเดือนไม่ถูกต้อง");
 
-  const parsed = parseBankStatementCsv(input.text, input.source);
+  const parsed = parseBankStatementCsv(input.text, input.source, input.useMapping ? await savedMappingOf(ctx, input.financeId) : null); // ACC T6.3 ◂
   const dup = await existingFingerprints(ctx, input.financeId, parsed.rows.map((r) => r.fingerprint));
 
   let newRows = 0;
@@ -233,7 +253,7 @@ export type ImportResult = {
  */
 export async function importStatement(
   ctx: ReconcileCtx,
-  input: { financeId: string; periodKey: string; source: BankSource; fileName: string; text: string; userId?: string | null },
+  input: { financeId: string; periodKey: string; source: BankSource; fileName: string; text: string; userId?: string | null; useMapping?: boolean },
 ): Promise<ImportResult | ReconcileFail> {
   const channel = await getChannel(ctx, input.financeId);
   if (!channel) return fail("ไม่พบช่องทางการเงินนี้ (หรือยังไม่ได้ผูกบัญชีแยกประเภท)");
@@ -242,7 +262,7 @@ export async function importStatement(
   const locked = await isPeriodLocked(ctx, input.financeId, input.periodKey);
   if (locked) return fail("เดือนนี้ยืนยันกระทบยอดแล้ว — เปิดกลับก่อนจึงจะนำเข้าเพิ่มได้");
 
-  const parsed = parseBankStatementCsv(input.text, input.source);
+  const parsed = parseBankStatementCsv(input.text, input.source, input.useMapping ? await savedMappingOf(ctx, input.financeId) : null); // ACC T6.3 ◂
   if (parsed.rows.length === 0) {
     return fail(parsed.errors[0]?.reason ?? "ไม่พบรายการในไฟล์");
   }
@@ -517,7 +537,7 @@ export async function autoMatch(ctx: ReconcileCtx, statementId: string, userId?:
   //    🔴 ต้องอยู่ **ก่อน** listSystemEntries เสมอ ไม่งั้นบรรทัดที่เพิ่งสร้างตกสำรวจรอบนี้ (idempotent ในตัว)
   const preLines = await tenantDb(ctx).accountBankStatementLine.findMany({
     where: { tenantId: ctx.tenantId, systemId: ctx.systemId, statementId },
-    select: { id: true, amountSatang: true, txDate: true, status: true, matchedLineId: true },
+    select: { id: true, amountSatang: true, txDate: true, status: true, matchedLineId: true, description: true, refNo: true }, // audit 1214 รอบ 2 (C8) ▸ หลักฐานผูกคำขอ ◂
     orderBy: [{ txDate: "asc" }, { seq: "asc" }],
   });
   await settleStaticRequestsFromStatement(ctx, statement.financeId, preLines);
@@ -575,7 +595,8 @@ export async function autoMatch(ctx: ReconcileCtx, statementId: string, userId?:
       .filter((c) => c.d <= MATCH_DAY_WINDOW)
       .sort((a, b) => a.d - b.d || a.s.date.getTime() - b.s.date.getTime());
     if (cands.length === 0) {
-      updates.push({ id: l.id, status: "UNMATCHED", matchedLineId: null, matchedEntryId: null, suggestedLineId: null, suggestedEntryId: null, suggestedHint: null });
+      // audit 1214 รอบ 2 (C8) ▸ แถวที่มีข้อเสนอสร้าง/รับเงินอยู่แล้ว (เช่นคำขอ QR นิ่งยอดตรงแต่ไม่มีเลขอ้างอิง) คงเหตุผลไว้ให้คนอ่านก่อนกดรับ ◂
+      updates.push({ id: l.id, status: "UNMATCHED", matchedLineId: null, matchedEntryId: null, suggestedLineId: null, suggestedEntryId: null, suggestedHint: l.suggestedKind ? l.suggestedHint : null });
       continue;
     }
     const best = cands[0];
@@ -591,10 +612,26 @@ export async function autoMatch(ctx: ReconcileCtx, statementId: string, userId?:
     });
   }
 
-  await tenantDb(ctx).$transaction(async (tx) => {
-    for (const u of updates) {
-      await tx.accountBankStatementLine.updateMany({
-        where: { id: u.id, tenantId: ctx.tenantId, systemId: ctx.systemId },
+  // audit 1214 FIN (B2 ต่ำ) ▸ เขียนผลในธุรกรรมเดียวที่ล็อกหัวรายการเดินบัญชี (autoMatch ซ้อนกันเรียงคิว · ยืนยันเดือนระหว่างทาง = หยุด)
+  //   แถวที่ถูกจับคู่/สร้าง/ข้ามด้วยมือระหว่างคำนวณ = ไม่ทับ (CAS สถานะเดิม) · บรรทัดบัญชีที่ถูกแถวอื่นจองไปแล้ว = แถวนี้กลับเป็นรอจับคู่ ◂
+  const raced = await tenantDb(ctx).$transaction(async (txRaw) => {
+    const tx = txRaw as unknown as Prisma.TransactionClient;
+    await tx.$queryRaw`SELECT "id" FROM "AccountBankStatement" WHERE "id" = ${statementId} AND "tenantId" = ${ctx.tenantId} FOR UPDATE`;
+    const head = await tx.accountBankStatement.findFirst({ where: { id: statementId, tenantId: ctx.tenantId, systemId: ctx.systemId }, select: { confirmedAt: true } });
+    if (!head || head.confirmedAt) return true;
+    for (const u0 of updates) {
+      let u = u0;
+      const before = open.find((l) => l.id === u.id);
+      // จองบรรทัดบัญชีก่อน (CAS ลำดับเดียวกับ manualMatch) — ถูกแถวอื่นจองไปแล้วระหว่างคำนวณ = แถวนี้รอจับคู่ (ไม่ชน unique financeId+matchedLineId)
+      if (u.status === "MATCHED" && u.matchedLineId) {
+        const claimed = await tx.accountJournalLine.updateMany({
+          where: { id: u.matchedLineId, tenantId: ctx.tenantId, systemId: ctx.systemId, reconciledAt: null },
+          data: { reconciledAt: new Date(), reconciledStatementLineId: u.id },
+        });
+        if (claimed.count === 0) u = { ...u, status: "UNMATCHED", matchedLineId: null, matchedEntryId: null };
+      }
+      const res = await tx.accountBankStatementLine.updateMany({
+        where: { id: u.id, tenantId: ctx.tenantId, systemId: ctx.systemId, status: before?.status ?? "UNMATCHED", matchedLineId: null },
         data: {
           status: u.status,
           matchedLineId: u.matchedLineId,
@@ -606,14 +643,13 @@ export async function autoMatch(ctx: ReconcileCtx, statementId: string, userId?:
           matchedById: u.status === "MATCHED" ? userId ?? null : null,
         },
       });
-      if (u.status === "MATCHED" && u.matchedLineId) {
-        await tx.accountJournalLine.updateMany({
-          where: { id: u.matchedLineId, tenantId: ctx.tenantId, systemId: ctx.systemId, reconciledAt: null },
-          data: { reconciledAt: new Date(), reconciledStatementLineId: u.id },
-        });
-      }
+      // แถวเปลี่ยนสถานะด้วยมือระหว่างคำนวณ ⇒ ไม่ทับ · ปล่อยบรรทัดบัญชีที่เพิ่งจองให้แถวนี้
+      if (res.count === 0 && u.status === "MATCHED" && u.matchedLineId)
+        await tx.accountJournalLine.updateMany({ where: { id: u.matchedLineId, tenantId: ctx.tenantId, systemId: ctx.systemId, reconciledStatementLineId: u.id }, data: { reconciledAt: null, reconciledStatementLineId: null } });
     }
+    return false;
   });
+  if (raced) return fail("เดือนนี้ยืนยันกระทบยอดแล้ว — เปิดกลับก่อนจึงจะจับคู่ใหม่ได้");
 
   const counts = await countByStatus(ctx, statementId);
   await writeAudit({
@@ -726,13 +762,14 @@ export async function unmatch(ctx: ReconcileCtx, input: { lineId: string; userId
 
   await tenantDb(ctx).$transaction(async (tx) => {
     if (line.matchedLineId) {
+      // audit 1214 B2 (R3 ต่ำ) ▸ ปลดเฉพาะเมื่อบรรทัดบัญชีถูกกระทบกับ "แถวนี้" จริง — เดิมล้าง reconciledAt ไม่ดูเจ้าของ (บรรทัดที่ย้ายไปกระทบแถวอื่นแล้วถูกปลดผิด) ◂
       await tx.accountJournalLine.updateMany({
-        where: { id: line.matchedLineId, tenantId: ctx.tenantId, systemId: ctx.systemId },
+        where: { id: line.matchedLineId, tenantId: ctx.tenantId, systemId: ctx.systemId, reconciledStatementLineId: line.id },
         data: { reconciledAt: null, reconciledStatementLineId: null },
       });
     }
     await tx.accountBankStatementLine.updateMany({
-      where: { id: line.id, tenantId: ctx.tenantId, systemId: ctx.systemId },
+      where: { id: line.id, tenantId: ctx.tenantId, systemId: ctx.systemId, status: "MATCHED" },
       data: { status: "UNMATCHED", matchedLineId: null, matchedEntryId: null, matchedAt: null, matchedById: null },
     });
   });
@@ -841,9 +878,11 @@ export async function createEntryFromLine(
       // โพสต์ไปแล้วก่อนหน้า (retry/กดซ้ำ) — หา entry เดิมมาผูกให้ครบ
       const existing = await tx.accountJournalEntry.findFirst({
         where: { systemId: ctx.systemId, idempotencyKey: `AccountBankStatementLine#${line.id}#RECONCILE` },
-        select: { id: true },
+        select: { id: true, status: true },
       });
       if (!existing) return null;
+      // audit 1214 R9 ▸ ใบเดิมของแถวนี้ถูกกลับรายการแล้ว (กลับที่สมุดรายวัน) — ห้ามผูกแถวกับใบที่กลับแล้ว ◂
+      if (existing.status === "REVERSED") return "REVERSED" as const;
       await markCreated(tx, ctx, line.id, existing.id, channel.ledgerAccountId);
       return existing.id;
     }
@@ -851,6 +890,7 @@ export async function createEntryFromLine(
     return posted.entryId;
   });
 
+  if (res === "REVERSED") return fail("รายการบัญชีที่เคยสร้างจากแถวนี้ถูกกลับรายการแล้ว — จับคู่แถวนี้กับรายการในระบบ หรือบันทึกสมุดรายวันเองแล้วจับคู่");
   if (!res) return fail("สร้างรายการไม่สำเร็จ");
 
   await writeAudit({
@@ -1166,6 +1206,9 @@ export type StatementLineView = {
   matchedLineId: string | null;
   matchedEntryId: string | null;
   skipReason: string | null;
+  /** ACC T6.3 (เลน 2) ▸ ความมั่นใจ 0–100 · ข้อเสนอของแถวที่ไม่มีคู่ (DOCUMENT/FEE/INTEREST/TRANSFER) ◂ */
+  suggestedConfidence?: number | null;
+  suggestedKind?: string | null;
 };
 
 export type ReconcilePageData = {
@@ -1218,6 +1261,8 @@ export async function reconcilePageData(
       matchedLineId: l.matchedLineId,
       matchedEntryId: l.matchedEntryId,
       skipReason: l.skipReason,
+      suggestedConfidence: l.suggestedConfidence,
+      suggestedKind: l.suggestedKind,
     })),
     systemRows: system,
     reconciledRows: reconciled,

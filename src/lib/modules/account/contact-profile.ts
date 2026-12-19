@@ -10,6 +10,7 @@
 //   5) 🔴 **แชท**: ไม่มี facade ของโมดูลแชทให้อ่าน (chat/ ไม่มี index.ts) และใบสั่งงานห้ามแตะ `chat/**`
 //      ⇒ การ์ด "แชท" เป็น "ยังไม่เชื่อม" เสมอ (ค่าจริง ไม่ใช่ค่าปลอม) — เหมือนที่ WO 3.3 ทำใน modal
 
+import { isExpenseDocType } from "./doc-side"; // audit 1214 รอบ 2 (A) ◂
 import type { AccountContactKind, AccountDocStatus, AccountDocType, AccountLegalType } from "@prisma/client";
 import { tenantDb } from "@/lib/core/db";
 import { viewableAttachmentUrl } from "./attachment-shared"; // CRM C3.5 ◂
@@ -19,6 +20,7 @@ import { agingReport } from "./reports";
 import { docTypeLabel, dayKeyBkk } from "./dashboard";
 import { findLinkedSystemIds, listDocumentsPaged, STATUS_LABEL } from "./service";
 import { accountTone } from "./ui";
+import { BAD_DEBT_LABEL_TH } from "./bad-debt-shared"; // ACC 19 พ.ย. ◂
 import { editorDetailPath, editorListPath, editorNewPath } from "./doc-editor-config";
 import {
   getRegularCustomerRule,
@@ -142,6 +144,8 @@ export type ContactProfile = {
   } | null;
   /** เติมเมื่อ tab = "links" เท่านั้น */
   linksTab: { cards: ProfileConnection[] } | null;
+  /** audit 1214 A2 ▸ ผู้ดูจัดการผู้ติดต่อได้ (account.contact.manage) — false = ซ่อนปุ่มแก้/ปิดใช้งาน/เชื่อมระบบ (ด่านจริงอยู่ที่ action) */
+  canManage: boolean;
   links: {
     contactsHref: string;
     fullPageHref: string;
@@ -232,6 +236,13 @@ export type ContactProfileInput = {
    * ไม่ส่ง/null = การ์ดสมาชิก/POS ว่างเหมือนไม่มีสมาชิกผูก
    */
   crmViewer?: import("@/lib/modules/member").MemberActor | null;
+  /**
+   * audit 1214 รอบ 2 (A) — ชนิดเอกสารที่ผู้ดูเห็นได้ (`viewableDocTypes`) · null/ไม่ส่ง = ทุกชนิด
+   * ฝั่งที่ดูไม่ได้: ไม่อยู่ในตัวนับ/ตัวกรอง/เอกสารล่าสุด/แท็บเอกสาร/ไฟล์แนบ และอายุหนี้/ยอดชำระของฝั่งนั้นเป็นศูนย์
+   */
+  viewableTypes?: readonly AccountDocType[] | null;
+  /** audit 1214 A2 ▸ ผู้ดูจัดการผู้ติดต่อได้ไหม (ปุ่มบนหน้า) · ไม่ส่ง = ได้ (ทางเดิม) */
+  canManage?: boolean;
 };
 
 const RECENT_DOCS_TAKE = 5;
@@ -255,6 +266,10 @@ export async function contactProfile(
   const direction = isCustomerView ? "OUT" : "IN";
 
   const rule = await getRegularCustomerRule(ctx, meter); // [2]
+  const vt = input.viewableTypes ?? null;
+  const typeWhere = vt ? { docType: { in: [...vt] } } : {};
+  // อายุหนี้/ยอดชำระของมุมมองนี้ (ผู้ขาย = ฝั่งจ่าย · ลูกค้า = ฝั่งรับ) ต้องดูฝั่งนั้นได้
+  const sideHidden = !!vt && !vt.some((t) => (direction === "IN" ? isExpenseDocType(t) : !isExpenseDocType(t)));
 
   const [code, groupRows, aging, paidWindows, typeGroups, filesTotal, recentRows] = await Promise.all([
     // [2] เลขที่ — WO 3.3 เก็บจริงในคอลัมน์ `code` · แถวเก่ายังไม่ backfill = คำนวณลำดับสด (1 count)
@@ -267,22 +282,25 @@ export async function contactProfile(
     }),
     // [4] อายุหนี้ของรายนี้ — สูตรเดียวกับรายงานอายุหนี้ทั้งระบบ (ไม่ก๊อป)
     (async () => {
+      if (sideHidden) return { rows: [] as { contactId: string }[], docCounts: new Map() } as unknown as Awaited<ReturnType<typeof agingReport>>;
       bumpMeter(meter);
       return agingReport(ctx, { direction, asOf, contactId: c.id });
     })(),
     // [5] เงินที่ชำระจริง — **query เดียว** ครอบทั้ง "ปีนี้" (KPI) และ "ช่วงกฎลูกค้าประจำ"
     //     (ดึงตั้งแต่วันที่เก่ากว่าของทั้งสองช่วง แล้วแยกนับใน JS — ไม่ยิง 2 รอบ)
-    paidSummaries(ctx, c.id, direction, asOf, rule.periodMonths, meter),
+    sideHidden
+      ? Promise.resolve({ year: { docs: 0, satang: 0 }, rule: { docs: 0, satang: 0 } } as Awaited<ReturnType<typeof paidSummaries>>)
+      : paidSummaries(ctx, c.id, direction, asOf, rule.periodMonths, meter),
     // [6] ตัวเลขแท็บ "เอกสาร n" + ตัวเลือกตัวกรองชนิด (groupBy เดียวได้ทั้งสองอย่าง — ไม่ต้อง count แยก)
-    db.accountDocument.groupBy({ by: ["docType"], where: { contactId: c.id }, _count: { _all: true } }),
+    db.accountDocument.groupBy({ by: ["docType"], where: { contactId: c.id, ...typeWhere }, _count: { _all: true } }),
     // [7] ตัวเลขแท็บ "ไฟล์แนบ n" — ไฟล์ที่แนบกับเอกสารของผู้ติดต่อรายนี้
-    db.accountAttachment.count({ where: { document: { is: { contactId: c.id } } } }),
+    db.accountAttachment.count({ where: { document: { is: { contactId: c.id, ...typeWhere } } } }),
     // [8] เอกสาร 5 รายการล่าสุด — ไม่โหลดตอนอยู่แท็บ "เอกสาร" (ตารางเต็มอยู่ตรงนั้นแล้ว การ์ดย่อจะซ้ำซ้อน
     //     และงบ query ของแท็บนั้นตึงสุด) ⇒ UI ซ่อนการ์ดนี้บนแท็บเอกสาร (จดเป็นความต่างจาก g6 ใน wo-notes)
     tab === "docs"
       ? Promise.resolve([] as DocRowRaw[])
       : db.accountDocument.findMany({
-          where: { contactId: c.id },
+          where: { contactId: c.id, ...typeWhere },
           orderBy: [{ issueDate: "desc" }, { id: "desc" }],
           take: RECENT_DOCS_TAKE,
           select: DOC_ROW_SELECT,
@@ -364,6 +382,7 @@ export async function contactProfile(
     docsTab: null,
     filesTab: null,
     linksTab: null,
+    canManage: input.canManage !== false,
     links: {
       contactsHref: `${base}/contacts`,
       fullPageHref: `${base}/contacts/${c.id}`,
@@ -381,15 +400,18 @@ export async function contactProfile(
     // [9..12] ตารางเอกสารทุกชนิด + ตัวกรอง (ใช้ listDocumentsPaged ตัวเดิม — WO นี้ขยายให้รับหลายชนิด)
     // listDocumentsPaged ยิง 4 SQL ในตัว (findMany + count + groupBy สถานะ + count พ้นกำหนด)
     // `slim` = ไม่ include contact/payments (รู้ผู้ติดต่ออยู่แล้ว) → ประหยัดอีก 2 SQL
-    bumpMeter(meter, 4);
+    // ACC T2 (งบ query) ▸ ตัวนับพ้นกำหนด (tabCounts.OVERDUE) ไม่ได้ใช้ในแท็บนี้ ⇒ ข้าม (เหลือ 3 SQL) ◂
+    bumpMeter(meter, 3);
+    const askedType = input.docType && (!vt || vt.includes(input.docType)) ? input.docType : null;
     const paged = await listDocumentsPaged(ctx.tenantId, ctx.systemId, {
-      docType: input.docType ?? undefined,
+      docType: askedType ?? (vt ? [...vt] : undefined),
       contactId: c.id,
       status: input.status ?? "ALL",
       page: input.page,
       pageSize: 10,
       sort: "issueDate",
       slim: true,
+      skipOverdueCount: true,
     });
     profile.docsTab = {
       rows: paged.rows.map((d) => toDocRow(d, asOf, docHref(d))),
@@ -466,6 +488,8 @@ const DOC_ROW_SELECT = {
   paidTotal: true,
   status: true,
   voidedAt: true,
+  // ACC 19 พ.ย. ▸ ใบตัดหนี้สูญ — นับรายการตัดหนี้สูญในคำสั่งเดียวกัน (relation _count = subquery · งบ query แท็บเอกสาร/ไฟล์เต็ม 12 แล้ว) ◂
+  _count: { select: { payments: { where: { channel: "BAD_DEBT" as const, voidedAt: null } } } },
 } as const;
 
 type DocRowRaw = {
@@ -478,11 +502,14 @@ type DocRowRaw = {
   paidTotal: number;
   status: AccountDocStatus;
   voidedAt: Date | null;
+  _count?: { payments: number };
 };
 
 const OVERDUE_STATUSES: AccountDocStatus[] = ["AWAITING_PAYMENT", "PARTIAL"];
 
 function toDocRow(d: DocRowRaw, asOf: Date, href: string): ProfileDocRow {
+  // ACC 19 พ.ย. (ของค้าง T5c) ▸ ใบที่ปิดด้วยการตัดหนี้สูญไม่ใช่ "ชำระแล้ว" — จำนวนอย่างเดียวแยก "ทั้งใบ/บางส่วน" ไม่ได้ ⇒ ป้าย "ตัดหนี้สูญ" (ละเอียดที่หน้าเอกสาร/รายการ) ◂
+  const bd = d.status === "PAID" && (d._count?.payments ?? 0) > 0 ? { labelTh: BAD_DEBT_LABEL_TH.FULL } : null;
   const due = d.dueDate ?? d.issueDate;
   const overdue =
     d.voidedAt === null &&
@@ -498,8 +525,8 @@ function toDocRow(d: DocRowRaw, asOf: Date, href: string): ProfileDocRow {
     dueDate: d.dueDate ? d.dueDate.toISOString() : null,
     grandTotal: d.grandTotal,
     status: d.status,
-    statusLabel: STATUS_LABEL[d.status] ?? d.status,
-    statusTone: accountTone(d.status),
+    statusLabel: bd?.labelTh ?? STATUS_LABEL[d.status] ?? d.status,
+    statusTone: bd ? "muted" : accountTone(d.status),
     overdue,
     href,
   };

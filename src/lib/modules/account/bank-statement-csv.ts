@@ -276,15 +276,40 @@ export const STATEMENT_MAX_ROWS = 5000;
  * อ่านไฟล์ statement → แถวมาตรฐาน + error ต่อแถว (ไม่ throw · แถวเสียถูกข้ามพร้อมเหตุผลไทย)
  * source = รูปแบบที่ผู้ใช้เลือก · ถ้าเป็น GENERIC จะพยายามเดาจากหัวคอลัมน์ก่อน
  */
-export function parseBankStatementCsv(text: string, source: BankSource): StatementParseResult {
+/** ACC T6.3 (เลน 2) ▸ การจับคอลัมน์ที่ร้านกำหนดเอง (ชื่อหัวคอลัมน์ในไฟล์ตรงตัว) — ใช้แทนการเดา */
+export type ColumnMapping = { date: string; description?: string; ref?: string; debit?: string; credit?: string; amount?: string; balance?: string };
+export const MAPPING_FIELDS = ["date", "description", "ref", "debit", "credit", "amount", "balance"] as const;
+export const MAPPING_FIELD_LABEL: Record<(typeof MAPPING_FIELDS)[number], string> = { date: "วันที่", description: "รายละเอียด", ref: "เลขอ้างอิง", debit: "เงินออก (ถอน)", credit: "เงินเข้า (ฝาก)", amount: "จำนวนเงิน (คอลัมน์เดียว มีเครื่องหมาย)", balance: "ยอดคงเหลือ" };
+export function mappingProblem(m: ColumnMapping): string | null {
+  if (!m.date?.trim()) return "ต้องเลือกคอลัมน์วันที่";
+  if (!m.debit?.trim() && !m.credit?.trim() && !m.amount?.trim()) return "ต้องเลือกคอลัมน์จำนวนเงิน (เงินเข้า/เงินออก หรือจำนวนเงินคอลัมน์เดียว)";
+  return null;
+}
+
+/**
+ * ACC T6.3 ▸ ชุดรูปแบบของธนาคาร "เป็นข้อมูล": ยืนยันแล้ว = มีไฟล์ตัวอย่างในคลังที่ข้อสอบอ่านจริง · ยังไม่ยืนยัน = เขียนจากรูปแบบที่พบบ่อย
+ *   (ยังไม่เคยเทียบกับไฟล์จริง) — ไฟล์ที่อ่านไม่ออกให้ใช้ "กำหนดคอลัมน์เอง" ไม่สร้างรูปแบบธนาคารใหม่จากการเดา
+ */
+export const BANK_PRESET_INFO: Record<BankSource, { verified: boolean; fixture: string | null }> = {
+  KBANK: { verified: true, fixture: "scripts/fixtures/acc-v2/kbank-2026-08.csv" },
+  SCB: { verified: true, fixture: "scripts/fixtures/acc-v2/scb-sample.csv" },
+  KTB: { verified: false, fixture: null },
+  BBL: { verified: false, fixture: null },
+  GENERIC: { verified: true, fixture: null },
+};
+
+export function parseBankStatementCsv(text: string, source: BankSource, mapping?: ColumnMapping | null): StatementParseResult {
   const table: CsvTable = parseCsv(text);
   const errors: { row: number; reason: string }[] = [];
   if (table.headers.length === 0) {
     return { source, headers: [], rows: [], errors: [{ row: 1, reason: "ไฟล์ว่าง หรือไม่มีบรรทัดหัวคอลัมน์" }], closingFromFile: null, openingFromFile: null };
   }
 
-  const effective: BankSource = source === "GENERIC" ? detectBankSource(table.headers) : source;
-  const cols = COLUMNS[effective] ?? COLUMNS.GENERIC;
+  const effective: BankSource = mapping ? "GENERIC" : source === "GENERIC" ? detectBankSource(table.headers) : source;
+  const one = (h: string | undefined) => (h && h.trim() ? [h.trim()] : []);
+  const cols: ColumnSpec = mapping
+    ? { date: one(mapping.date), description: one(mapping.description), ref: one(mapping.ref), debit: one(mapping.debit), credit: one(mapping.credit), amount: one(mapping.amount), balance: one(mapping.balance) }
+    : (COLUMNS[effective] ?? COLUMNS.GENERIC);
 
   const iDate = columnIndex(table.headers, cols.date);
   const iDesc = columnIndex(table.headers, cols.description);

@@ -12,6 +12,7 @@ import type { Prisma } from "@prisma/client";
 import { tenantDb } from "@/lib/core/db";
 import { writeAudit } from "@/lib/core/audit";
 import { reserveSeq } from "@/lib/modules/account/doc-numbering";
+import { payrollPayDatesInTx } from "@/lib/modules/account"; // audit 1214 REL §5 ▸ วันจ่ายจริงผ่าน facade (H3.7 S1.4) ◂
 import { bankGateOf, type BankViewer } from "../bank-files/service";
 import { resolveSelf, type SelfActor } from "../self";
 import {
@@ -258,6 +259,45 @@ async function runsIn(tx: Db, ctx: Ctx, from: Date, to: Date): Promise<RunRow[]>
     ORDER BY "payDate", "id"
     FOR SHARE`;
 }
+/**
+ * audit 1214 B2 (R4 S4-M7 · R3 กลาง 4) ▸ รอบของ ภ.ง.ด.1/1ก = **จ่ายจริงแล้ว (PAID)** จัดกลุ่มตาม **วันที่จ่ายจริง**
+ *   วันจ่ายจริง = วันที่ของใบสำคัญจ่ายเงินเดือน (AccountJournalEntry refType "hr-payroll" · คีย์ …#pay · POSTED) · ไม่มีใบจ่าย (รุ่นเก่า/ไม่ผูกสมุด) = payDate ของรอบ
+ *   เดิม: APPROVED + PAID ตาม payDate ที่วางแผน ⇒ นับรอบที่ยังไม่จ่าย และจัดผิดเดือนเมื่อจ่ายจริงคนละเดือน
+ *   กฎ: ภาษีหัก ณ ที่จ่ายต้องหัก "ทุกครั้งที่จ่าย" และนำส่งภายใน 7 วันของเดือนถัดจากเดือนที่จ่าย — `common-withholding-tax.md` §8 §15 ([V] ตามคลัง)
+ *   SSO110 ยังใช้ runsIn เดิม (รายรอบ)
+ */
+async function pndRunsIn(tx: Db, ctx: Ctx, from: Date, to: Date): Promise<RunRow[]> {
+  // audit 1214 REL §5 ▸ วันจ่ายจริงอ่านผ่าน facade บัญชี (เดิม LEFT JOIN "AccountJournalEntry" ตรงใน hr — สัญญา H3.7 S1.4) ·
+  //   ถือ FOR SHARE ทุกรอบ PAID ของระบบ (วันจ่ายจริงอาจอยู่คนละเดือนกับ payDate ที่วางแผน) แล้วกรองช่วงตามวันจ่ายจริง · ลำดับเดิม (วันจ่าย, id) ◂
+  const paid = await tx.$queryRaw<RunRow[]>`
+    SELECT "id", "periodKey", "payDate", "status"::text AS "status", "engineVersion",
+           COALESCE(("stepsJson"->>'finalized')::boolean, false) AS "finalized"
+    FROM "HrPayrollRun"
+    WHERE "tenantId" = ${ctx.tenantId} AND "systemId" = ${ctx.systemId}
+      AND "status" = 'PAID'::"PayrollRunStatus"
+    ORDER BY "id"
+    FOR SHARE`;
+  const actual = await payrollPayDatesInTx(ctx.tenantId, paid.map((r) => r.id), tx);
+  return paid
+    .map((r) => ({ ...r, payDate: actual.get(r.id) ?? r.payDate }))
+    .filter((r) => r.payDate >= from && r.payDate < to)
+    .sort((a, b) => a.payDate.getTime() - b.payDate.getTime() || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+}
+
+/** audit 1214 B2 ▸ ส่วนเงินเดือนของ ภ.ง.ด.1 เดือนหนึ่ง (อ่านอย่างเดียว · ไม่มีด่านผู้ใช้ — ผู้เรียกตรวจสิทธิ์ของจอตัวเอง) · ใช้บนจอบัญชีคู่กับส่วน 40(1) ที่จ่ายผ่านเอกสารรายจ่าย */
+export async function payrollPnd1Part(ctx: Ctx, period: string): Promise<{ incomeSatang: number; taxSatang: number; lineCount: number; notFinal: string[] }> {
+  const m = /^(\d{4})-(0[1-9]|1[0-2])$/.exec(period);
+  if (!m) return { incomeSatang: 0, taxSatang: 0, lineCount: 0, notFinal: [] };
+  const y = Number(m[1]);
+  const mo = Number(m[2]);
+  return runTx(ctx, async (tx) => {
+    const runs = await pndRunsIn(tx, ctx, bkkStart(y, mo - 1), bkkStart(y, mo));
+    const L = await loadItems(tx, ctx, runs);
+    const people = new Set(L.items.map((i) => i.employeeId));
+    return { incomeSatang: L.items.reduce((t, i) => t + i.incomeSatang, 0), taxSatang: L.items.reduce((t, i) => t + i.taxSatang, 0), lineCount: people.size, notFinal: L.notFinal };
+  });
+}
+
 /** รอบรุ่น 2 นับเมื่อปิดงานแล้วเท่านั้น (H3.4) */
 const counts = (r: RunRow) => r.engineVersion !== 2 || r.finalized === true;
 
@@ -400,7 +440,7 @@ async function prepare(ctx: Ctx, req: FilingRequest, after?: (tx: Db, b: Built) 
   return runTx(ctx, async (tx) => {
     const from = month === null ? bkkStart(year, 0) : bkkStart(year, month - 1);
     const to = month === null ? bkkStart(year + 1, 0) : bkkStart(year, month);
-    const runs = await runsIn(tx, ctx, from, to);
+    const runs = await pndRunsIn(tx, ctx, from, to); // audit 1214 B2 ▸ จ่ายจริงแล้ว · ตามวันจ่ายจริง ◂
     const L0 = await loadItems(tx, ctx, runs); // HR H3.4-YTD ▸ ภ.ง.ด.1ก รวมยอดยกมา (รายเดือนไม่รวม) ◂
     const L = kind === "PND1A" ? await withOpeningsInTx(tx, ctx, year, L0) : L0; // HR H3.4-YTD ◂
     const certs =
@@ -414,9 +454,14 @@ async function prepare(ctx: Ctx, req: FilingRequest, after?: (tx: Db, b: Built) 
       return { st: "fail" as const, fail: failOf("RUN_DATA", "runData", { runs: L.badRuns }) };
     }
     const r = buildPnd1({ ...input, items: L.items });
+    // audit 1214 POST ▸ B2 ส่งแต่รอบ PAID เข้า buildPnd1 ⇒ คำเตือน NOT_PAID ของ rd.ts ไม่เคยขึ้นอีก (รอบที่อนุมัติแล้วแต่ยังไม่จ่ายหายจากไฟล์เงียบ ๆ) ·
+    //   คืนคำเตือน: มีรอบ APPROVED (ยังไม่จ่าย) ที่วันจ่ายตามแผนอยู่ในงวดนี้ ⇒ NOT_PAID · ไฟล์ว่างเพราะเหตุนี้ ⇒ EMPTY พร้อมเหตุ notPaid · ตัวเลขในไฟล์ไม่เปลี่ยน ◂
+    const unpaid = (await runsIn(tx, ctx, from, to)).some((x) => x.status === "APPROVED");
     // fix r1 F7: ว่างเพราะรอบของงวดยังลงบัญชีไม่เสร็จ ⇒ EMPTY พร้อมเหตุ notFinal + งวด (ผู้ใช้รู้ว่าต้องปิดรอบก่อน)
     if (!r.ok && r.code === "EMPTY" && L.notFinal.length) return { st: "fail" as const, fail: { ...refusalOf(L, r), reason: `${T.notFinal} (${L.notFinal.join(", ")})`, periods: [...L.notFinal] } };
+    if (!r.ok && r.code === "EMPTY" && unpaid) return { st: "fail" as const, fail: { ...refusalOf(L, r), reason: T.notPaid } }; // audit 1214 POST ◂
     if (!r.ok) return { st: "fail" as const, fail: refusalOf(L, r) };
+    if (unpaid && !r.warnings.some((w) => w.code === "NOT_PAID")) r.warnings = [{ employeeId: null, code: "NOT_PAID", fields: [] }, ...r.warnings]; // audit 1214 POST ◂
     if (L.notFinal.length) r.warnings = [{ employeeId: null, code: "NOT_FINAL", fields: L.notFinal }, ...r.warnings];
     const b: Built = { kind, period, runId: null, r, L, options: { ...r.resolved } };
     return after ? { st: "ok" as const, ...b, fileId: await after(tx, b) } : { st: "ok" as const, ...b };
@@ -540,10 +585,25 @@ export async function listFilingFiles(ctx: Ctx, viewer: FilingViewer, input: { k
 
 // ═════════════ หนังสือรับรอง 50 ทวิ (R11) ═════════════
 type CertFigures = { incomeSatang: number; taxSatang: number; ssoSatang: number };
-/** ยอดของพนักงานในปีภาษี (รอบ APPROVED/PAID ที่นับได้ · ถือรอบ FOR SHARE) — null = ข้อมูลรอบเสีย (งวด) */
-async function yearFigures(tx: Db, ctx: Ctx, year: number, employeeId?: string): Promise<{ by: Map<string, CertFigures>; badRuns: string[]; order: string[]; L: Loaded }> {
-  const runs = await runsIn(tx, ctx, bkkStart(year, 0), bkkStart(year + 1, 0));
+/**
+ * ยอดของพนักงานในปีภาษี (รอบที่นับได้ · ถือรอบ FOR SHARE) — null = ข้อมูลรอบเสีย (งวด)
+ * audit 1214 POST2 ▸ 50 ทวิ รายปี = รอบชุดเดียวกับ ภ.ง.ด.1ก (`pndRunsIn`: PAID เท่านั้น · ปีตามวันจ่ายจริง) ⇒ ยอด/ปีของหนังสือรับรอง = บรรทัดของคนนั้นใน 1ก
+ *   และ "ลำดับที่ในแบบ ภ.ง.ด.1ก" ชี้บรรทัดที่มีอยู่จริงเสมอ · เดิม `runsIn` (APPROVED+PAID ตาม payDate ที่วางแผน) นับรอบที่ยังไม่จ่าย และรอบ ธ.ค. ที่จ่าย ม.ค. ไปอยู่ปีเก่า
+ *   กฎ: 50 ทวิ รับรองภาษีที่ "หัก" แล้ว · หักทุกครั้งที่จ่าย (ม.50(1)) · มีลำดับที่ในแบบ ภ.ง.ด.1ก + วันเดือนปีที่จ่าย — `common-withholding-tax.md` §7 §8 §15 · `domain-labour-payroll.md` วิธีหัก ม.50(1)
+ *   unpaid = คนที่มีรายการในรอบ APPROVED (ยังไม่จ่าย) ซึ่งวันจ่ายตามแผนอยู่ในปีนี้ — ไม่นับในยอด แต่แจ้ง NOT_PAID (แบบเดียวกับ 1ก) ไม่หายเงียบ ◂
+ */
+async function yearFigures(tx: Db, ctx: Ctx, year: number, employeeId?: string): Promise<{ by: Map<string, CertFigures>; badRuns: string[]; order: string[]; L: Loaded; unpaid: Set<string> }> {
+  const from = bkkStart(year, 0);
+  const to = bkkStart(year + 1, 0);
+  const runs = await pndRunsIn(tx, ctx, from, to); // audit 1214 POST2 ▸ เดิม runsIn ◂
   const L = await withOpeningsInTx(tx, ctx, year, await loadItems(tx, ctx, runs, employeeId), employeeId); // HR H3.4-YTD ▸ 50 ทวิ · stale · รายชื่อ = รอบ + ยอดยกมา ◂
+  // audit 1214 POST2 ▸ รอบที่อนุมัติแล้วแต่ยังไม่จ่าย (วันจ่ายตามแผนในปีนี้) — ใครมีรายการในรอบนั้น ◂
+  const approved = (await runsIn(tx, ctx, from, to)).filter((r) => r.status === "APPROVED").map((r) => r.id);
+  const unpaid = new Set(
+    approved.length
+      ? (await tx.hrPayrollItem.findMany({ where: { runId: { in: approved }, tenantId: ctx.tenantId, systemId: ctx.systemId, ...(employeeId ? { employeeId } : {}) }, select: { employeeId: true }, distinct: ["employeeId"] })).map((i) => i.employeeId)
+      : [],
+  );
   const by = new Map<string, CertFigures>();
   for (const i of L.items) {
     const c = by.get(i.employeeId) ?? { incomeSatang: 0, taxSatang: 0, ssoSatang: 0 };
@@ -553,7 +613,7 @@ async function yearFigures(tx: Db, ctx: Ctx, year: number, employeeId?: string):
   const order = [...L.persons]
     .sort((a, b) => (a.code === null ? 1 : 0) - (b.code === null ? 1 : 0) || cmp(a.code ?? "", b.code ?? "") || cmp(a.name, b.name) || cmp(a.employeeId, b.employeeId))
     .map((p) => p.employeeId);
-  return { by, badRuns: L.badRuns, order, L };
+  return { by, badRuns: L.badRuns, order, L, unpaid };
 }
 /** ช่องที่ขาดสำหรับหนังสือรับรอง (ลำดับคงที่) */
 function certPersonFields(p: FilingPerson | undefined): string[] {
@@ -577,7 +637,9 @@ function certProfileFields(e: FilingEmployer): string[] {
   return f;
 }
 
-type IssueOut = { ok: true; certId: string; docNo: string; formSeq: number } | FilingFail | FilingNo;
+/** audit 1214 POST2 ▸ warnings: ["NOT_PAID"] = ออกแล้ว แต่คนนี้ยังมีรอบที่อนุมัติแล้วยังไม่จ่ายในปีนี้ (ไม่อยู่ในใบ — จะไปอยู่ในปีที่จ่ายจริง) ◂ */
+type IssueOk = { ok: true; certId: string; docNo: string; formSeq: number; warnings: "NOT_PAID"[] };
+type IssueOut = IssueOk | FilingFail | FilingNo;
 /** ออก 1 ใบ ในธุรกรรมของตัวเอง (ผู้เรียกผ่านด่านแล้ว) */
 async function issueOne(ctx: Ctx, actorId: string, employeeId: string, taxYear: number, kind: "ANNUAL" | "LEAVER", now: Date): Promise<IssueOut> {
   const existing = async () => (await (tenantDb(ctx) as unknown as Db).hrTaxCertificate.findFirst({ where: { tenantId: ctx.tenantId, systemId: ctx.systemId, employeeId, taxYear, voidedAt: null }, select: { docNo: true } }))?.docNo ?? null;
@@ -597,7 +659,7 @@ async function issueOne(ctx: Ctx, actorId: string, employeeId: string, taxYear: 
       const Y = await yearFigures(tx, ctx, taxYear, employeeId);
       if (Y.badRuns.length) return failOf("RUN_DATA", "runData", { runs: Y.badRuns });
       const fig = Y.by.get(employeeId);
-      if (!fig || (fig.incomeSatang === 0 && fig.taxSatang === 0)) return failOf("CERT_NONE", "certNone");
+      if (!fig || (fig.incomeSatang === 0 && fig.taxSatang === 0)) return Y.unpaid.has(employeeId) ? failOf("NOT_PAID", "notPaid") : failOf("CERT_NONE", "certNone"); // audit 1214 POST2 ▸ มีแต่รอบที่ยังไม่จ่าย ⇒ NOT_PAID (ไม่ใช่ "ไม่มีเงินได้") ◂
       const pf = certProfileFields(Y.L.employer);
       if (pf.length) return failOf("PROFILE", "profile", { fields: pf });
       const person = Y.L.persons.find((p) => p.employeeId === employeeId);
@@ -613,7 +675,7 @@ async function issueOne(ctx: Ctx, actorId: string, employeeId: string, taxYear: 
         data: { tenantId: ctx.tenantId, systemId: ctx.systemId, employeeId, taxYear, kind, docSeq: seq, docNo: content.docNo, formSeq, contentJson: content as unknown as Prisma.InputJsonValue, contentSha256: sha256(canon(content)), issuedAt: now, issuedById: actorId },
         select: { id: true },
       });
-      return { ok: true, certId: row.id, docNo: content.docNo, formSeq };
+      return { ok: true, certId: row.id, docNo: content.docNo, formSeq, warnings: Y.unpaid.has(employeeId) ? ["NOT_PAID"] : [] }; // audit 1214 POST2 ◂
     });
     if (out.ok) await writeAudit({ tenantId: ctx.tenantId, actorType: "USER", actorId, action: "hr.taxcert.issue", targetType: "HrTaxCertificate", targetId: out.certId, after: { certId: out.certId, docNo: out.docNo, kind, taxYear } });
     return out;
@@ -625,7 +687,7 @@ async function issueOne(ctx: Ctx, actorId: string, employeeId: string, taxYear: 
 }
 const yearOk = (y: unknown): y is number => typeof y === "number" && Number.isInteger(y) && y >= 2000 && y <= 2400;
 
-export async function issueTaxCertificate(ctx: Ctx, viewer: FilingViewer, input: { employeeId: unknown; taxYear: unknown; kind: unknown }, opts?: Opts): Promise<{ ok: true; certId: string; docNo: string; formSeq: number } | FilingFail> {
+export async function issueTaxCertificate(ctx: Ctx, viewer: FilingViewer, input: { employeeId: unknown; taxYear: unknown; kind: unknown }, opts?: Opts): Promise<IssueOk | FilingFail> {
   const m = await gate(ctx, viewer);
   if (!m) return NO();
   const i = obj(input);
@@ -640,7 +702,10 @@ export async function issueTaxCertificate(ctx: Ctx, viewer: FilingViewer, input:
 export type BulkOk = {
   ok: true;
   issued: { employeeId: string; certId: string; docNo: string }[];
-  skipped: { employeeId: string; cause: "ALREADY" | "INCOMPLETE" | "NO_INCOME" | "GONE"; fields: string[] }[];
+  /** audit 1214 POST2 ▸ NOT_PAID = มีแต่รอบที่อนุมัติแล้วยังไม่จ่าย (ไม่ออก) ◂ */
+  skipped: { employeeId: string; cause: "ALREADY" | "INCOMPLETE" | "NO_INCOME" | "GONE" | "NOT_PAID"; fields: string[] }[];
+  /** audit 1214 POST2 ▸ คนที่ออกใบแล้วแต่ยังมีรอบที่อนุมัติแล้วยังไม่จ่ายในปีนี้ (ไม่อยู่ในใบ) ◂ */
+  notPaid: string[];
   /** fix r1 F4: ปัญหาที่ต้องหยุดทั้งชุดกลางทาง (เช่น ข้อมูลผู้จ่ายเงินถูกแก้ระหว่างออก) — ใบที่ออกไปแล้วอยู่ใน issued เสมอ */
   stopped?: { code: string; reason: string; fields?: string[] };
 };
@@ -664,7 +729,10 @@ export async function issueTaxCertificatesBulk(ctx: Ctx, viewer: FilingViewer, i
   if (pf.length) return failOf("PROFILE", "profile", { fields: pf });
   const issued: BulkOk["issued"] = [];
   const skipped: BulkOk["skipped"] = [];
-  for (const employeeId of pre.Y.order) {
+  const notPaid: string[] = [];
+  // audit 1214 POST2 ▸ + คนที่มีแต่รอบยังไม่จ่าย (ต่อท้ายตามรหัสคน) ⇒ ข้ามด้วยเหตุ NOT_PAID — ไม่หายเงียบ ◂
+  const onlyUnpaid = [...pre.Y.unpaid].filter((id) => !pre.Y.order.includes(id)).sort();
+  for (const employeeId of [...pre.Y.order, ...onlyUnpaid]) {
     if (pre.live.has(employeeId)) {
       skipped.push({ employeeId, cause: "ALREADY", fields: [] });
       continue;
@@ -672,19 +740,21 @@ export async function issueTaxCertificatesBulk(ctx: Ctx, viewer: FilingViewer, i
     const r = await issueOne(ctx, m.userId, employeeId, taxYear, "ANNUAL", now);
     if (r.ok) {
       issued.push({ employeeId, certId: r.certId, docNo: r.docNo });
+      if (r.warnings.includes("NOT_PAID")) notPaid.push(employeeId); // audit 1214 POST2 ◂
       if (typeof opts?.__afterIssue === "function") await opts.__afterIssue(issued.length);
     }
     else if (r.code === "CERT_EXISTS") skipped.push({ employeeId, cause: "ALREADY", fields: [] });
     else if (r.code === "CERT_NONE") skipped.push({ employeeId, cause: "NO_INCOME", fields: [] });
+    else if (r.code === "NOT_PAID") skipped.push({ employeeId, cause: "NOT_PAID", fields: [] }); // audit 1214 POST2 ◂
     else if (r.code === "CERT_INCOMPLETE") skipped.push({ employeeId, cause: "INCOMPLETE", fields: (r as FilingFail).fields ?? [] });
     else if (r.code === "NO") skipped.push({ employeeId, cause: "GONE", fields: [] }); // พนักงานหายจากระบบระหว่างออก
     else {
       // fix r1 F4: ห้ามคืนคำปฏิเสธเปล่าหลังออกไปแล้วบางใบ — หยุดชุด แล้วคืนสิ่งที่ออกไปแล้ว + เหตุที่หยุด
       const f = r as FilingFail;
-      return { ok: true, issued, skipped, stopped: { code: f.code, reason: f.reason, ...(f.fields ? { fields: f.fields } : {}) } };
+      return { ok: true, issued, skipped, notPaid, stopped: { code: f.code, reason: f.reason, ...(f.fields ? { fields: f.fields } : {}) } };
     }
   }
-  return { ok: true, issued, skipped };
+  return { ok: true, issued, skipped, notPaid };
 }
 
 export async function voidTaxCertificate(ctx: Ctx, viewer: FilingViewer, input: { certId: unknown; reason: unknown }, opts?: Opts): Promise<{ ok: true } | FilingFail> {
@@ -778,22 +848,24 @@ export async function downloadMyTaxCertificate(actor: SelfActor, input: { certId
 }
 
 // ═════════════ รายชื่อสำหรับหน้าจอ (ผู้ผ่านด่าน) ═════════════
-export type CandidateDto = { employeeId: string; name: string; leaver: boolean; certified: boolean };
+/** audit 1214 POST2 ▸ notPaid = มีรอบที่อนุมัติแล้วยังไม่จ่ายในปีนี้ (ไม่อยู่ในใบ) · คนที่มีแต่รอบยังไม่จ่ายก็อยู่ในรายชื่อ (ต่อท้าย) — ปุ่มออกตอบ NOT_PAID ◂ */
+export type CandidateDto = { employeeId: string; name: string; leaver: boolean; certified: boolean; notPaid: boolean };
 /** คนที่มีรายการในปีภาษี (ลำดับคน) + ออกแบบออกจากงานได้ไหม + มีใบที่ยังไม่ยกเลิกแล้วหรือยัง */
 export async function listCertCandidates(ctx: Ctx, viewer: FilingViewer, input: { taxYear: unknown }): Promise<{ ok: true; items: CandidateDto[] } | FilingFail> {
   if (!(await gate(ctx, viewer))) return NO();
   const raw = obj(input).taxYear;
   const taxYear = typeof raw === "string" && /^\d{4}$/.test(raw) ? Number(raw) : raw;
   if (!yearOk(taxYear)) return failOf("OPTIONS", "options", { fields: ["taxYear"] });
-  const { Y, live, ends } = await runTx(ctx, async (tx) => {
+  const { Y, ids, live, ends } = await runTx(ctx, async (tx) => {
     const Y = await yearFigures(tx, ctx, taxYear);
+    const ids = [...Y.order, ...[...Y.unpaid].filter((id) => !Y.order.includes(id)).sort()]; // audit 1214 POST2 ▸ + คนที่มีแต่รอบยังไม่จ่าย ◂
     const live = await tx.hrTaxCertificate.findMany({ where: { tenantId: ctx.tenantId, systemId: ctx.systemId, taxYear, voidedAt: null }, select: { employeeId: true } });
-    const ends = Y.order.length ? await tx.hrEmployee.findMany({ where: { id: { in: Y.order }, tenantId: ctx.tenantId, systemId: ctx.systemId }, select: { id: true, endDate: true } }) : [];
-    return { Y, live: new Set(live.map((x) => x.employeeId)), ends: new Map(ends.map((e) => [e.id, e.endDate])) };
+    const ends = ids.length ? await tx.hrEmployee.findMany({ where: { id: { in: ids }, tenantId: ctx.tenantId, systemId: ctx.systemId }, select: { id: true, name: true, endDate: true } }) : [];
+    return { Y, ids, live: new Set(live.map((x) => x.employeeId)), ends: new Map(ends.map((e) => [e.id, e])) };
   });
   return {
     ok: true,
-    items: Y.order.map((id) => { const e = ends.get(id); return { employeeId: id, name: Y.L.names.get(id) ?? "", leaver: !!e && e.getUTCFullYear() === taxYear && e.toISOString().slice(0, 10) <= bkkDay(new Date()), certified: live.has(id) }; }), // fix r1 F6
+    items: ids.map((id) => { const e = ends.get(id)?.endDate; return { employeeId: id, name: Y.L.names.get(id) ?? ends.get(id)?.name ?? "", leaver: !!e && e.getUTCFullYear() === taxYear && e.toISOString().slice(0, 10) <= bkkDay(new Date()), certified: live.has(id), notPaid: Y.unpaid.has(id) }; }), // fix r1 F6 · audit 1214 POST2 notPaid ◂
   };
 }
 export type FilingEmployeeDto = { employeeId: string; name: string; code: string | null };

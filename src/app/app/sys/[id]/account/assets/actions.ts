@@ -3,8 +3,9 @@
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { loadAccountSystem } from "@/lib/modules/account/guard";
-import { assertAccountCan, writeAudit } from "@/lib/modules/account/access";
-import { registerAsset, runDepreciation, disposeAsset } from "@/lib/modules/account/asset";
+import { assertAccountCan, assertAccountCanDocId, writeAudit } from "@/lib/modules/account/access";
+import { registerAsset, runDepreciation, disposeAsset, setAssetTaxClass } from "@/lib/modules/account/asset";
+import { isAssetTaxClass } from "@/lib/modules/account/asset-tax";
 
 const str = (fd: FormData, k: string) => String(fd.get(k) ?? "").trim();
 const num = (fd: FormData, k: string) => {
@@ -27,6 +28,8 @@ export async function registerAssetAction(fd: FormData): Promise<void> {
   const { auth, tenantId, userId } = await loadAccountSystem(systemId);
   assertAccountCan(auth, "account.asset.manage");
   const ctx = { tenantId, systemId };
+  // รวม m2 ▸ อ้างเอกสารซื้อสินทรัพย์ (ฝั่งรายจ่าย) = ต้องดูเอกสารนั้นได้ — ตรงกับรายการในฟอร์ม ◂
+  if (str(fd, "sourceDocumentId")) await assertAccountCanDocId(auth, "account.doc.view", ctx, str(fd, "sourceDocumentId"));
 
   const res = await registerAsset(ctx, {
     name: str(fd, "name"),
@@ -41,6 +44,7 @@ export async function registerAssetAction(fd: FormData): Promise<void> {
     expenseAccountId: str(fd, "expenseAccountId"),
     sourceDocumentId: str(fd, "sourceDocumentId") || null,
     note: str(fd, "note") || null,
+    taxClass: isAssetTaxClass(str(fd, "taxClass")) ? (str(fd, "taxClass") as never) : null,
   });
 
   if (!res.ok) redirect(`${base(systemId)}?err=${encodeURIComponent(res.reason)}`);
@@ -53,7 +57,22 @@ export async function registerAssetAction(fd: FormData): Promise<void> {
     after: { code: res.code },
   });
   revalidatePath(base(systemId));
-  redirect(`${base(systemId)}?ok=${encodeURIComponent(`ขึ้นทะเบียน ${res.code} สำเร็จ`)}`);
+  // ACC T4.3 ▸ ไปหน้าสินทรัพย์ที่เพิ่งขึ้นทะเบียน — คำเตือนทางภาษี (เพดานอัตรา · รถยนต์นั่ง · ที่ดิน) แสดงที่นั่น ◂
+  redirect(`${base(systemId)}/${res.id}?ok=${encodeURIComponent(`ขึ้นทะเบียน ${res.code} สำเร็จ${res.warnings.length ? ` · มีคำเตือน ${res.warnings.length} ข้อ` : ""}`)}`);
+}
+
+/** ACC T4.3 ▸ เปลี่ยนประเภททางภาษีของสินทรัพย์ (ที่ดิน = หยุดคิดค่าเสื่อมตั้งแต่รอบถัดไป) ◂ */
+export async function setAssetTaxClassAction(fd: FormData): Promise<void> {
+  const systemId = str(fd, "systemId");
+  const { auth, tenantId, userId } = await loadAccountSystem(systemId);
+  assertAccountCan(auth, "account.asset.manage");
+  const assetId = str(fd, "assetId");
+  const res = await setAssetTaxClass({ tenantId, systemId }, assetId, str(fd, "taxClass"));
+  const assetPath = `${base(systemId)}/${assetId}`;
+  if (!res.ok) redirect(`${assetPath}?err=${encodeURIComponent(res.reason)}`);
+  await writeAudit({ tenantId, actorId: userId, action: "account.asset.tax-class", targetType: "AccountFixedAsset", targetId: assetId, after: { taxClass: res.taxClass } });
+  revalidatePath(assetPath);
+  redirect(`${assetPath}?ok=${encodeURIComponent("บันทึกประเภททางภาษีแล้ว")}`);
 }
 
 export async function runDepreciationAction(fd: FormData): Promise<void> {
@@ -64,6 +83,7 @@ export async function runDepreciationAction(fd: FormData): Promise<void> {
   const periodKey = str(fd, "periodKey") || undefined;
 
   const res = await runDepreciation(ctx, periodKey);
+  if (res.error) redirect(`${base(systemId)}?err=${encodeURIComponent(res.error)}`); // audit 1214 กลาง 14 ◂
   await writeAudit({
     tenantId,
     actorId: userId,
@@ -80,9 +100,11 @@ export async function runDepreciationAction(fd: FormData): Promise<void> {
 export async function disposeAssetAction(fd: FormData): Promise<void> {
   const systemId = str(fd, "systemId");
   const { auth, tenantId, userId } = await loadAccountSystem(systemId);
-  assertAccountCan(auth, "account.asset.manage");
   const ctx = { tenantId, systemId };
   const mode = str(fd, "mode") === "WRITE_OFF" ? "WRITE_OFF" : "SELL";
+  // audit 1214 S2-A (R2 กลาง 9) ▸ จำหน่าย = account.asset.dispose · ตัดจำหน่าย = + account.asset.writeoff (ช่อง "อนุมัติ" ของงานบัญชี) เท่ากับ REST — เดิม asset.manage ◂
+  assertAccountCan(auth, "account.asset.dispose");
+  if (mode === "WRITE_OFF") assertAccountCan(auth, "account.asset.writeoff");
 
   const res = await disposeAsset(ctx, {
     assetId: str(fd, "assetId"),

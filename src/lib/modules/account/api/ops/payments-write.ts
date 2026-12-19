@@ -17,6 +17,8 @@
 //      ⇒ retry ที่มาหลังแถวกันซ้ำหมดอายุ ยังไม่สร้างเงินซ้ำ เพราะชั้นบริการยังจำได้
 //   4) เงินเป็นสตางค์จำนวนเต็ม · วันที่เป็น `YYYY-MM-DD` (วันไทย) · body ทุกตัว `.strict()`
 
+import { assertActorDocSide } from "../side-guard";
+import { ackField } from "../ack-field";
 import { createHash } from "node:crypto";
 import type { AccountDocType } from "@prisma/client";
 import { z } from "zod";
@@ -33,13 +35,15 @@ import {
   confirmStaticPaymentRequest,
   createPaymentRequest,
 } from "../../payment-request";
-import { getDocRef, refundDeposit } from "../../service";
-import { actorRefId } from "../actor";
+import { forfeitDeposit, getDocRef, refundDeposit } from "../../service";
+import { legalAckApiError } from "../respond"; // ACC T2.4 ◂
+import { actorHumanId, actorRefId } from "../actor";
 import { defineOp, type ApiOp } from "../op";
 import { ApiError } from "../respond";
 import { groupCandidateView, paymentPanelView } from "../serialize";
 import { paymentRequestView } from "../serialize-finance";
 import { toWhtIncomeType, whtIncomeTypeField } from "../wht-income";
+import { WHT_INCOME_CODES, whtParentOf } from "../../wht-calc"; // ACC T3 ◂
 
 // ── ตัวช่วยร่วม ─────────────────────────────────────────────────────────────
 
@@ -132,16 +136,37 @@ const paymentRowInput = z
       .min(0)
       .max(10000)
       .nullish()
-      .describe("Withholding tax rate in basis points: 300 = 3%. Printed on the certificate."),
+      .describe("Withholding tax rate in basis points (1% = 100). Suggested rates per income type are in GET /settings/tax. Printed on the certificate."),
     whtAmountSatang: z
       .number()
       .int()
       .min(0)
       .optional()
       .describe("Withholding tax in satang. It settles the invoice as well, so amountSatang plus this is what clears the debt. Default 0."),
+    // ACC T3 ▸ หัก ณ ที่จ่าย: รหัสขยาย · ช่องทาง e-WHT · ออกภาษีให้ ◂
+    whtIncomeCode: z
+      .enum(WHT_INCOME_CODES.map((c) => c.code) as [string, ...string[]])
+      .nullish()
+      .describe("Finer income type of the Revenue Department order Tor.Por.4/2528 (e.g. ADVERTISING 2%, TRANSPORT 1%, PRIZE 5%) — the rate table is per this code. Send it instead of or together with whtIncomeType; the s.40 section is derived from it. Rates per code for this document: GET /documents/{id}/wht-context."),
+    whtChannel: z.enum(["NORMAL", "EWHT"]).optional().describe("EWHT = remitted through a bank's e-Withholding Tax service (book setting ewhtEnabled): reduced rate while it is in effect, no 50 Tawi certificate. Default NORMAL."),
+    whtCondition: z
+      .enum(["WITHHOLD", "PAY_ALWAYS", "PAY_ONCE"])
+      .optional()
+      .describe("WITHHOLD (default) = tax is withheld from the payment. PAY_ALWAYS / PAY_ONCE = the shop bears the tax for the payee (only when the shop pays): whtAmountSatang is the tax the shop pays on top, it does not settle the bill, and amountSatang is the full amount to the payee."),
+    ewhtRef: z.string().max(60).nullish().describe("Bank reference of the e-WHT remittance."),
     feeSatang: z.number().int().min(0).optional().describe("Bank or gateway fee in satang, booked as an expense. Default 0."),
     note: z.string().max(MAX_NOTE).nullish().describe(`Short note kept on the payment row, at most ${MAX_NOTE} characters.`),
     cheque: chequeInput.nullish(),
+    // ACC T6.5 (เลน 2) ◂
+    fx: z
+      .object({
+        fcAmount: z.number().int().positive().describe("Amount received or paid in the document's currency, in minor units x100 (USD 1,234.56 = 123456)."),
+        rate: z.string().regex(/^\d{1,9}(\.\d{1,6})?$/).describe("Baht per 1 unit of the document's currency on the payment day (up to 6 decimals)."),
+        rateDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe("Date of the rate (YYYY-MM-DD). Default: paidAt."),
+      })
+      .strict()
+      .nullish()
+      .describe("Only for documents in a foreign currency: the system replaces amountSatang with the baht amount of the debt settled (at the document's rate) and books the realised exchange gain or loss. amountSatang must still be a positive number (it is ignored)."),
   })
   .strict()
   .superRefine((v, ctx) => {
@@ -159,18 +184,24 @@ function toDraft(r: PaymentRowPayload): PaymentDraft {
     financeAccountId: r.financeAccountId ?? null,
     amountSatang: r.amountSatang,
     note: r.note ?? "",
-    whtIncomeType: r.whtIncomeType ? toWhtIncomeType(r.whtIncomeType) : null,
+    whtIncomeType: r.whtIncomeType ? toWhtIncomeType(r.whtIncomeType) : (whtParentOf(r.whtIncomeCode) as PaymentDraft["whtIncomeType"]),
     whtRateBp: r.whtRateBp ?? null,
     whtAmountSatang: r.whtAmountSatang ?? 0,
     feeSatang: r.feeSatang ?? 0,
+    whtIncomeCode: r.whtIncomeCode ?? null,
+    whtChannel: r.whtChannel ?? "NORMAL",
+    whtCondition: r.whtCondition ?? "WITHHOLD",
+    ewhtRef: r.ewhtRef ?? null,
     cheque: r.cheque
       ? { chequeNo: r.cheque.chequeNo, bankName: r.cheque.bankName, chequeDate: r.cheque.chequeDate }
       : null,
+    fx: r.fx ? { fcAmount: r.fx.fcAmount, rate: r.fx.rate, rateDate: r.fx.rateDate ?? null } : null, // ACC T6.5 ◂
   };
 }
 
 const recordInput = z
   .object({
+    acknowledge: ackField,
     documentId: idField("Id of the invoice, deposit, purchase or expense being settled. A receipt issued from an invoice settles the invoice."),
     rows: z
       .array(paymentRowInput)
@@ -189,7 +220,7 @@ const paymentsRecord = defineOp({
   summary:
     "Record money received or paid against a document, with optional withholding tax, bank fee and cheque. The ledger, the document status and the finance account balance all move together.",
   label: "บันทึกรับ/จ่ายชำระ",
-  tool: { name: "account_record_payment", hint: "Use for \"the customer paid\" or \"we paid this bill\". One payment per call; proposed for confirmation." },
+  tool: { name: "account_record_payment", skill: "account_payments", hint: "Use for \"the customer paid\" or \"we paid this bill\". One payment per call; proposed for confirmation." },
   input: recordInput,
   test: "C2-P1.1",
   async handler({ actor, input, idempotencyKey, requestId }) {
@@ -207,6 +238,8 @@ const paymentsRecord = defineOp({
       outstandingSatang: res.outstanding,
       payments: res.paymentIds,
       whtCertNos: res.certNos,
+      // ACC T2.6 (additive) ▸ คำเตือนที่ไม่บล็อก (รูปทะเบียนกลาง: code · messageTh · citation · tag · checkedAt · ack) ◂
+      ...(res.warnings?.length ? { warnings: res.warnings } : {}),
     };
   },
 });
@@ -215,6 +248,7 @@ const paymentsRecord = defineOp({
 
 const paymentsList = defineOp({
   id: "payments.list",
+  tool: { name: "account_list_payments", skill: "account_payments", hint: "Use to see every payment recorded on one document." }, // ACC T7.1 ◂
   method: "GET",
   path: "/documents/{id}/payments",
   kind: "read",
@@ -234,6 +268,7 @@ const paymentsList = defineOp({
 
 const voidPaymentInput = z
   .object({
+    acknowledge: ackField,
     documentId: idField("Id of the document this payment belongs to."),
     reason: z
       .string()
@@ -251,7 +286,7 @@ const paymentsVoid = defineOp({
   action: "account.payment.void",
   summary: "Reverse one recorded payment. A reversing journal entry is written; nothing is deleted and the document goes back to awaiting payment.",
   label: "ยกเลิกการชำระ",
-  tool: { name: "account_void_payment", hint: "Irreversible: reverses one recorded payment. Needs a reason and a double confirmation." },
+  tool: { name: "account_void_payment", skill: "account_payments", hint: "Irreversible: reverses one recorded payment. Needs a reason and a double confirmation." },
   input: voidPaymentInput,
   test: "C2-P4.2",
   async handler({ actor, params, input }) {
@@ -268,11 +303,13 @@ const paymentsVoid = defineOp({
 
 const refundInput = z
   .object({
+    acknowledge: ackField,
     reason: z
       .string()
       .min(5)
       .max(500)
       .describe("Why the deposit is being returned, at least 5 characters. Stored on the document and in the audit log."),
+    date: ymdField("date").optional().describe("Day the money goes back (Thai calendar, YYYY-MM-DD). Default today. The credit note and its ledger entry carry this date."),
   })
   .strict();
 
@@ -282,18 +319,65 @@ const documentsRefundDeposit = defineOp({
   path: "/documents/{id}/refund-deposit",
   kind: "danger",
   action: "account.doc.void",
-  summary: "Give a paid deposit back to the customer or get it back from the vendor. The deposit document is voided and its ledger entry reversed.",
+  summary:
+    "Give a paid deposit back. A sales deposit that already has its tax invoice keeps the deposit receipt and the tax invoice and issues a credit note citing that tax invoice (reason CN_DEPOSIT_REFUND), dated `date`; only the part not yet deducted in an invoice is refunded. Any other deposit (no tax invoice, purchase deposit) is voided and its ledger entry reversed.",
   label: "คืนมัดจำ",
+  tool: { name: "account_refund_deposit", skill: "account_payments", hint: "Gives the deposit money back: a credit note when the deposit has a tax invoice, otherwise the deposit is voided. Needs a reason and a double confirmation from the owner." },
   input: refundInput,
   test: "C2-P5.4",
   async handler({ actor, params, input }) {
     const { tenantId, systemId } = actor;
     const id = params.id ?? "";
-    const res = await refundDeposit(tenantId, systemId, id, input.reason);
+    const res = await refundDeposit(tenantId, systemId, id, input.reason, { date: input.date ? new Date(`${input.date}T00:00:00.000Z`) : null, createdById: actorHumanId(actor) });
+    if (!res.ok && res.legal) throw legalAckApiError(res.legal.warnings);
     if (!res.ok) failPayment(res.reason);
     const doc = await getDocRef(tenantId, systemId, id);
     if (!doc) throw notFoundDoc();
-    return { refundedSatang: res.refunded, status: doc.status };
+    return {
+      refundedSatang: res.refunded,
+      status: doc.status,
+      creditNote: res.creditNoteId ? { id: res.creditNoteId, docNo: res.creditNoteNo ?? null } : null,
+      warnings: res.warnings ?? [],
+    };
+  },
+});
+
+// ACC T2.4 ▸ ริบมัดจำ (ค่าตั้ง deposit.forfeit [U]) · ดูล่วงหน้าก่อนคืน/ริบ ◂
+const forfeitInput = z
+  .object({
+    acknowledge: ackField,
+    reason: z.string().min(5).max(500).describe("Why the deposit is kept (customer cancelled, no-show, ...), at least 5 characters."),
+    date: ymdField("date").optional().describe("Day the deposit is forfeited (Thai calendar). Default today."),
+  })
+  .strict();
+
+const documentsForfeitDeposit = defineOp({
+  id: "documents.forfeit-deposit",
+  method: "POST",
+  path: "/documents/{id}/forfeit-deposit",
+  kind: "danger",
+  action: "account.doc.void",
+  summary:
+    "Keep a fully received sales deposit as damages (customer cancelled). The part not yet deducted moves from the deposit liability to other income. Book setting `depositForfeit`: KEEP_VAT (default) issues no credit note and output VAT stays; CREDIT_NOTE issues a credit note citing the deposit's tax invoice. Returns the unsettled-rule warning DEPOSIT_FORFEIT_VAT (no acknowledgement needed).",
+  label: "ริบเงินมัดจำ",
+  tool: { name: "account_forfeit_deposit", skill: "account_payments", hint: "Keeps the customer's deposit as damages (deposit liability to other income). Default: no credit note, VAT stays - an unsettled rule, tell the owner to check with the accountant. Double confirmation." },
+  input: forfeitInput,
+  test: "T2.4-D9",
+  async handler({ actor, params, input }) {
+    const { tenantId, systemId } = actor;
+    const id = params.id ?? "";
+    const res = await forfeitDeposit(tenantId, systemId, id, input.reason, { date: input.date ? new Date(`${input.date}T00:00:00.000Z`) : null, createdById: actorHumanId(actor) });
+    if (!res.ok && res.legal) throw legalAckApiError(res.legal.warnings);
+    if (!res.ok) failPayment(res.reason);
+    const doc = await getDocRef(tenantId, systemId, id);
+    if (!doc) throw notFoundDoc();
+    return {
+      forfeitedSatang: res.forfeited ?? 0,
+      mode: res.mode ?? "KEEP_VAT",
+      status: doc.status,
+      creditNote: res.creditNoteId ? { id: res.creditNoteId, docNo: res.creditNoteNo ?? null } : null,
+      warnings: res.warnings ?? [],
+    };
   },
 });
 
@@ -315,6 +399,7 @@ const payReqCreateInput = z
 
 const paymentRequestsCreate = defineOp({
   id: "payment-requests.create",
+  tool: { name: "account_create_payment_request", skill: "account_payments", hint: "Use to ask the customer to pay a document by PromptPay. Proposed for confirmation." }, // ACC T7.1 ◂
   method: "POST",
   path: "/payment-requests",
   kind: "write",
@@ -338,12 +423,14 @@ const paymentRequestsCreate = defineOp({
 
 const payReqConfirmInput = z
   .object({
+    acknowledge: ackField,
     paidAt: ymdField("paidAt").optional(),
   })
   .strict();
 
 const paymentRequestsConfirm = defineOp({
   id: "payment-requests.confirm",
+  tool: { name: "account_confirm_payment_request", skill: "account_payments", hint: "Use when the money of a PromptPay request has arrived in the account. Proposed for confirmation." }, // ACC T7.1 ◂
   method: "POST",
   path: "/payment-requests/{id}/confirm",
   kind: "write",
@@ -366,6 +453,7 @@ const paymentRequestsConfirm = defineOp({
 
 const paymentRequestsCancel = defineOp({
   id: "payment-requests.cancel",
+  tool: { name: "account_cancel_payment_request", skill: "account_payments", hint: "Use to cancel a PromptPay request that should no longer be paid. Proposed for confirmation." }, // ACC T7.1 ◂
   method: "POST",
   path: "/payment-requests/{id}/cancel",
   kind: "write",
@@ -398,6 +486,7 @@ const candidatesInput = z
 
 const documentsGroupCandidates = defineOp({
   id: "documents.group-candidates",
+  tool: { name: "account_group_payment_candidates", skill: "account_payments", hint: "Use to find open documents of one contact that can be paid together." }, // ACC T7.1 ◂
   method: "GET",
   path: "/documents/group-candidates",
   kind: "read",
@@ -408,6 +497,7 @@ const documentsGroupCandidates = defineOp({
   input: candidatesInput,
   test: "C2-P7.1",
   async handler({ actor, input }) {
+    assertActorDocSide(actor, "account.doc.view", input.type); // audit 1214 รอบ 2 (A) ▸ ใบรวมจ่าย = ฝั่งรายจ่าย ◂
     const rows = await listGroupCandidates(
       actor.tenantId,
       actor.systemId,
@@ -422,13 +512,14 @@ const groupWhtInput = z
   .object({
     childDocId: idField("Id of the child document this withholding tax belongs to."),
     whtIncomeType: whtIncomeTypeField,
-    whtRateBp: z.number().int().min(0).max(10000).nullish().describe("Withholding tax rate in basis points: 300 = 3%."),
+    whtRateBp: z.number().int().min(0).max(10000).nullish().describe("Withholding tax rate in basis points (1% = 100). Suggested rates per income type are in GET /settings/tax."),
     whtAmountSatang: z.number().int().min(0).describe("Withholding tax deducted from that child document, in satang."),
   })
   .strict();
 
 const groupPaymentInput = z
   .object({
+    acknowledge: ackField,
     groupId: idField("Id of the billing note or combined payment."),
     paidAt: ymdField("paidAt"),
     financeAccountId: idField("Id of the finance account the money moves through. May be null only when `cheque` is sent.").nullish(),
@@ -451,6 +542,7 @@ const groupPaymentInput = z
 
 const paymentsRecordGroup = defineOp({
   id: "payments.record-group",
+  tool: { name: "account_record_group_payment", skill: "account_payments", hint: "Use when one transfer pays several documents of the same contact. Proposed for confirmation." }, // ACC T7.1 ◂
   method: "POST",
   path: "/payments/group",
   kind: "write",
@@ -503,6 +595,7 @@ const paymentsRecordGroup = defineOp({
 
 const voidGroupInput = z
   .object({
+    acknowledge: ackField,
     groupId: idField("Id of the billing note or combined payment the batch belongs to."),
     reason: z
       .string()
@@ -514,6 +607,7 @@ const voidGroupInput = z
 
 const paymentsVoidGroup = defineOp({
   id: "payments.void-group",
+  tool: { name: "account_void_group_payment", skill: "account_payments", hint: "Use to undo a group payment recorded by mistake. Proposed for a two-step confirmation." }, // ACC T7.1 ◂
   method: "POST",
   path: "/payments/group/{batchKey}/void",
   kind: "danger",
@@ -540,6 +634,7 @@ export const PAYMENTS_WRITE_OPS: ApiOp[] = [
   paymentsList,
   paymentsVoid,
   documentsRefundDeposit,
+  documentsForfeitDeposit,
   paymentRequestsCreate,
   paymentRequestsConfirm,
   paymentRequestsCancel,

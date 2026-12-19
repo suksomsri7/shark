@@ -180,6 +180,19 @@ try {
     uAll?.balanceAfter === 0 && c1d?.status === "DEPLETED" && thai(eDepleted) && rl?.balanceAfter === 50_000 && c1rl?.status === "ACTIVE" && c1rl.balanceSatang === 50_000 && saleRl?.giftCardId === c1.giftCardId && (await txns(c1.giftCardId)).some((t: Any) => t.type === "RELOAD" && t.satang === 50_000) && thai(eReload),
     "หมด → เติม", `all=${uAll?.balanceAfter} st=${c1d?.status} depleted=${eDepleted?.message?.slice(0, 40)} rl=${JSON.stringify(rl)} card=${c1rl?.status}/${c1rl?.balanceSatang} sale=${saleRl?.giftCardId === c1?.giftCardId} reload=${eReload?.message?.slice(0, 40)}`);
 
+  // audit 1214 S3-H3 ▸ ขาย/เติมบัตรด้วยมัดจำ (ไม่อ้างใบ) / ลงห้องพัก = ยอดในบัตรโดยไม่มีเงิน → ปฏิเสธที่ service ไม่มีบัตร/บิล/รายการ
+  const cardsBefore = await P.giftCard.count({ where: { tenantId: tid } });
+  const salesBefore = await P.posSale.count({ where: { tenantId: tid } });
+  const eDep = await fails(() => G.sell(ctx, owner, { satang: 100_000, payMethods: [{ type: "DEPOSIT", amountSatang: 100_000 }], unitId: E.units.patong, recipient: { print: true }, idempotencyKey: key("h3a") }));
+  const eRoom = await fails(() => G.sell(ctx, owner, { satang: 100_000, payMethods: [{ type: "CASH", amountSatang: 50_000 }, { type: "ROOM_CHARGE", amountSatang: 50_000 }], unitId: E.units.patong, recipient: { print: true }, idempotencyKey: key("h3b") }));
+  const eRlDep = await fails(() => G.reload(ctx, owner, { number: c1.number, satang: 10_000, payMethods: [{ type: "DEPOSIT", amountSatang: 10_000 }], unitId: E.units.patong, idempotencyKey: key("h3c") }));
+  const c1h3 = await card(c1.giftCardId);
+  const cTransfer = await G.sell(ctx, owner, { satang: 30_000, payMethods: [{ type: "TRANSFER", amountSatang: 20_000 }, { type: "PROMPTPAY", amountSatang: 10_000 }], unitId: E.units.patong, recipient: { print: true }, idempotencyKey: key("h3d") });
+  if (cTransfer?.saleId) made.sales.push(cTransfer.saleId);
+  chk("M2.6-S3H3", "S3-H3: ขายด้วย DEPOSIT / มี ROOM_CHARGE · เติมด้วย DEPOSIT → throw ไทย ไม่มีบัตร/บิลใหม่ ยอด c1 ไม่เปลี่ยน · positive: โอน+พร้อมเพย์ ขายได้",
+    thai(eDep) && thai(eRoom) && thai(eRlDep) && c1h3?.balanceSatang === 50_000 && (await P.giftCard.count({ where: { tenantId: tid } })) === cardsBefore + 1 && (await P.posSale.count({ where: { tenantId: tid } })) === salesBefore + 1 && !!cTransfer?.giftCardId,
+    "ปฏิเสธ 3 · ขายเงินจริงได้", `dep=${eDep?.message?.slice(0, 50)} room=${eRoom?.message?.slice(0, 50)} rl=${eRlDep?.message?.slice(0, 50)} c1=${c1h3?.balanceSatang} ok=${!!cTransfer?.giftCardId}`);
+
   const eTrOther = await fails(() => G.transfer(ctx, cust3, { number: c1.number, pin: c1.pin, toCustomerId: m(4).id }));
   const eTrGhost = await fails(() => G.transfer(ctx, cust2, { number: c1.number, pin: c1.pin, toCustomerId: "no-such" }));
   const eTrPin = await fails(() => G.transfer(ctx, cust2, { number: c1.number, pin: "111111", toCustomerId: m(4).id }));
@@ -256,9 +269,15 @@ try {
   const jU2 = uL ? await jv("GiftCardTxn", uL.txnId) : [];
   const dr2110u = jU[0]?.lines?.filter((l: Any) => codeOf(l) === "2110").reduce((n: number, l: Any) => n + l.debit, 0) ?? 0;
   const cr4030u = jU[0]?.lines?.filter((l: Any) => codeOf(l) === "4030").reduce((n: number, l: Any) => n + l.credit, 0) ?? 0;
-  chk("M2.6-S4.2", "use ฿500 บนบัตรที่ผูกบัญชี → JV refType GiftCardTxn refId txnId (Dr 2110 50000 · Cr 4030 รายได้ค่าบริการ 50000) · idempotencyKey ซ้ำ → JV ยัง 1",
-    uL?.balanceAfter === 150_000 && jU.length === 1 && dr2110u === 50_000 && cr4030u === 50_000 && uLb?.txnId === uL.txnId && jU2.length === 1,
-    "รับรู้รายได้", `u=${JSON.stringify(uL)} jv=${jU.length} dr=${dr2110u} cr=${cr4030u} again=${uLb?.txnId === uL?.txnId}/${jU2.length}`);
+  // ORACLE-EDIT audit 1214 B2 (REST giftcards.use = VAT ตอนใช้ ฐานเต็ม · กติกาเดียวกับแถว GIFT_CARD ของหน้าขาย · CVI §8 [U]):
+  //   สมุดจด VAT ⇒ Cr 4030 = 50000 − VAT · Cr 2200 = VAT (7/107) · ไม่จด = เดิม (Cr 4030 50000) ◂
+  const accSt = await prisma.accountSettings.findFirst({ where: { systemId: ACC }, select: { vatRegistered: true, vatRateBp: true } });
+  const rateU = accSt?.vatRegistered && (accSt.vatRateBp ?? 0) > 0 ? accSt.vatRateBp! : 0;
+  const vatU = rateU ? Math.round((50_000 * rateU) / (10_000 + rateU)) : 0;
+  const cr2200u = jU[0]?.lines?.filter((l: Any) => codeOf(l) === "2200").reduce((n: number, l: Any) => n + l.credit, 0) ?? 0;
+  chk("M2.6-S4.2", "use ฿500 บนบัตรที่ผูกบัญชี → JV refType GiftCardTxn refId txnId (Dr 2110 50000 · Cr 4030 รายได้ค่าบริการ + Cr 2200 ภาษีขายตอนใช้ ถ้าจด VAT) · idempotencyKey ซ้ำ → JV ยัง 1",
+    uL?.balanceAfter === 150_000 && jU.length === 1 && dr2110u === 50_000 && cr4030u === 50_000 - vatU && cr2200u === vatU && uLb?.txnId === uL.txnId && jU2.length === 1,
+    "รับรู้รายได้", `u=${JSON.stringify(uL)} jv=${jU.length} dr=${dr2110u} cr=${cr4030u} vat=${cr2200u}/${vatU} again=${uLb?.txnId === uL?.txnId}/${jU2.length}`);
 
   await P.giftCard.update({ where: { id: cL.giftCardId }, data: { expiresAt: new Date(Date.now() - 60_000) } });
   const ex = await G.expireDue();
@@ -336,7 +355,10 @@ try {
   const missingT = TIDS.filter((t) => !all.includes(t));
   const clean = all.replace(/\/\/.*$/gm, "");
   const emoji = /[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u.test(clean); const hex = /#[0-9a-fA-F]{6}\b/.test(clean);
-  const LABELS = ["ขาย Gift Card", "ขายเดือนนี้", "คงเหลือทั้งหมด", "หนี้สินในบัญชี", "ใช้ไปเดือนนี้", "รับรู้รายได้แล้ว", "ผูกบัญชี", "มูลค่า", "กำหนดเอง", "ผู้ซื้อ", "ผู้รับ", "สมาชิกในระบบ", "ส่งทาง LINE/อีเมล", "พิมพ์บัตร", "ข้อความบนบัตร", "หมดอายุ", "ชำระที่", "ผูกกับโมดูลบัญชี", "รับเงินล่วงหน้า", "ใช้ได้กับ", "สิทธิ์เพิ่มเติม", "โอนเจ้าของได้", "เติมเงินได้", "หมดอายุขั้นต่ำตามกฎหมาย", "รับเงิน", "ผ่าน POS", "Gift Card ทั้งหมด", "หมายเลข", "ผู้รับ/เจ้าของ", "คงเหลือ", "สถานะ"];
+  // ORACLE-EDIT (ACC T0.4 · 13 พ.ย. 2569): ป้าย "หมดอายุขั้นต่ำตามกฎหมาย" → "ค่าเริ่มต้นของระบบ 12 เดือน" — skill shark-thai-law
+  //   (common-consumer-contract-esign §4) ไม่พบกฎหมายกำหนดอายุขั้นต่ำของบัตรกำนัล ⇒ ข้อความเดิมทำให้เข้าใจผิด (ผลตรวจ K8 + ข้อค้นพบนอกแถว)
+  //   S1.2 คงเดิม: 6 เดือนโดยไม่กดยืนยันยังคืนข้อความไทย (คำเตือน GIFTCARD_EXPIRY_BELOW_DEFAULT ไม่ใช่การบล็อก)
+  const LABELS = ["ขาย Gift Card", "ขายเดือนนี้", "คงเหลือทั้งหมด", "หนี้สินในบัญชี", "ใช้ไปเดือนนี้", "รับรู้รายได้แล้ว", "ผูกบัญชี", "มูลค่า", "กำหนดเอง", "ผู้ซื้อ", "ผู้รับ", "สมาชิกในระบบ", "ส่งทาง LINE/อีเมล", "พิมพ์บัตร", "ข้อความบนบัตร", "หมดอายุ", "ชำระที่", "ผูกกับโมดูลบัญชี", "รับเงินล่วงหน้า", "ใช้ได้กับ", "สิทธิ์เพิ่มเติม", "โอนเจ้าของได้", "เติมเงินได้", "ค่าเริ่มต้นของระบบ 12 เดือน", "รับเงิน", "ผ่าน POS", "Gift Card ทั้งหมด", "หมายเลข", "ผู้รับ/เจ้าของ", "คงเหลือ", "สถานะ"];
   const missingL = LABELS.filter((l) => !all.includes(l));
   chk("M2.6-S7.1", "หน้า giftcards + settings + hub (แท็บ gift card → ready) requireTenant + สิทธิ์ (giftcard.sell/manage) · actions 'use server' gate · testid 13 · ไม่มีอีโมจิ/hex · ป้ายภาพ 20 ครบ (KPI 3 · ป้ายผูกบัญชี · drawer ขาย ทุกแถว · ตาราง 7 คอลัมน์)",
     Object.values(pages).every((p) => p.length > 0 && /requireTenant/.test(p)) && /giftcard\.(sell|manage)/.test(act) && /["']use server["']/.test(act) && missingT.length === 0 && !emoji && !hex && missingL.length === 0 && !/soon/.test(pages.hub.match(/gift[^\n]{0,120}/i)?.[0] ?? "soon"),

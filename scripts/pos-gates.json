@@ -649,6 +649,94 @@
       "mode": "unforced"
     },
     {
+      "suite": "qc-account-api-ai-coverage",
+      "mode": "unforced"
+    },
+    {
+      "suite": "qc-account-api-ai-daily",
+      "mode": "unforced"
+    },
+    {
+      "suite": "qc-account-api-ai-eval-harness",
+      "mode": "unforced"
+    },
+    {
+      "suite": "qc-account-api-ai-fence",
+      "mode": "unforced"
+    },
+    {
+      "suite": "qc-account-api-ai-legal",
+      "mode": "unforced"
+    },
+    {
+      "suite": "qc-account-api-books-t4",
+      "mode": "unforced"
+    },
+    {
+      "suite": "qc-account-api-etax",
+      "mode": "unforced"
+    },
+    {
+      "suite": "qc-account-api-filed-novat",
+      "mode": "unforced"
+    },
+    {
+      "suite": "qc-account-api-inputvat",
+      "mode": "unforced"
+    },
+    {
+      "suite": "qc-account-api-mcp",
+      "mode": "unforced"
+    },
+    {
+      "suite": "qc-account-api-t2c",
+      "mode": "unforced"
+    },
+    {
+      "suite": "qc-account-api-t4b",
+      "mode": "unforced"
+    },
+    {
+      "suite": "qc-account-api-t5b",
+      "mode": "unforced"
+    },
+    {
+      "suite": "qc-account-api-t6a",
+      "mode": "unforced"
+    },
+    {
+      "suite": "qc-account-api-t6b",
+      "mode": "unforced"
+    },
+    {
+      "suite": "qc-account-api-t6c",
+      "mode": "unforced"
+    },
+    {
+      "suite": "qc-account-api-t7b",
+      "mode": "unforced"
+    },
+    {
+      "suite": "qc-account-api-tax",
+      "mode": "unforced"
+    },
+    {
+      "suite": "qc-account-api-tax-t5",
+      "mode": "unforced"
+    },
+    {
+      "suite": "qc-account-api-taxpoint",
+      "mode": "unforced"
+    },
+    {
+      "suite": "qc-account-api-wht",
+      "mode": "unforced"
+    },
+    {
+      "suite": "qc-account-api-wht-t3",
+      "mode": "unforced"
+    },
+    {
       "suite": "qc-acc-v2-pos-lines",
       "mode": "unforced",
       "needs": "acc-v2-seed",

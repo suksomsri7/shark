@@ -104,17 +104,18 @@ try {
     const detailFile = join(ROUTE_DIR, t.route, "[docId]", "page.tsx");
     assert(`${t.route}/page.tsx มีอยู่จริง`, existsSync(listFile));
     assert(`${t.route}/[docId]/page.tsx มีอยู่จริง`, existsSync(detailFile));
-    eq(`guard: ${t.route}/page.tsx → account.doc.view`, ACCOUNT_PAGE_PERMISSIONS[`${t.route}/page.tsx`], "account.doc.view");
+    // ORACLE-EDIT (audit 1214 รอบ 2 · A): หน้าฝั่งจ่ายใช้คีย์ฝั่งรายจ่ายของตัวเอง (เดิม account.doc.view ร่วมกับรายรับ)
+    eq(`guard: ${t.route}/page.tsx → account.expense.view`, ACCOUNT_PAGE_PERMISSIONS[`${t.route}/page.tsx`], "account.expense.view");
     eq(
-      `guard: ${t.route}/[docId]/page.tsx → account.doc.view`,
+      `guard: ${t.route}/[docId]/page.tsx → account.expense.view`,
       ACCOUNT_PAGE_PERMISSIONS[`${t.route}/[docId]/page.tsx`],
-      "account.doc.view",
+      "account.expense.view",
     );
     if (existsSync(listFile)) {
       const src = readFileSync(listFile, "utf8");
       assert(
         `${t.route}/page.tsx บังคับด่านสิทธิ์ + ผูก docType ${t.docType}`,
-        src.includes('requireAccountPage(id, "account.doc.view")') && src.includes(`"${t.docType}"`),
+        src.includes('requireAccountPage(id, "account.expense.view")') && src.includes(`"${t.docType}"`), // ORACLE-EDIT (รอบ 2 · A)
         "ไม่พบ requireAccountPage หรือ docType ในไฟล์",
       );
     }
@@ -128,7 +129,7 @@ try {
       (t) =>
         exp.EXP_DOC_PREFIX[t.docType] === t.prefix &&
         existsSync(join(ROUTE_DIR, t.route, "page.tsx")) &&
-        ACCOUNT_PAGE_PERMISSIONS[`${t.route}/page.tsx`] === "account.doc.view",
+        ACCOUNT_PAGE_PERMISSIONS[`${t.route}/page.tsx`] === "account.expense.view", // ORACLE-EDIT (รอบ 2 · A)
     ),
     exp.EXPENSE_LIST_TYPES.filter((t) => !existsSync(join(ROUTE_DIR, t.route, "page.tsx"))).map((t) => t.route).join(","),
   );
@@ -145,7 +146,9 @@ try {
   const ctx = { tenantId, systemId };
   await acc.saveSettings(tenantId, systemId, { orgName: "QC 1.2", vatRegistered: true, vatRateBp: 700 });
   await gl.ensureAccounting(ctx);
-  const vendor = (await acc.createContact({ tenantId, systemId, name: "ผู้ขาย QC 1.2", kind: "VENDOR" })) as { id: string };
+  // ORACLE-EDIT (ACC T1.4): ข้อสอบนี้ "เคลม" ภาษีซื้อ (CLAIM) — ตั้งแต่ T1.4 การเคลมจากคู่ค้าไม่มีเลขผู้เสียภาษีต้องกดยืนยัน
+  //   (INPUT_VAT_CLAIM_WITHOUT_VENDOR_TAX_ID · ม.82/5) ⇒ ฟิกซ์เจอร์ให้ผู้ขายมีเลข 13 หลัก (เจตนาเดิม = ผู้ขายจด VAT มีใบกำกับ) — เฉลยยอดเงินไม่เปลี่ยน
+  const vendor = (await acc.createContact({ tenantId, systemId, name: "ผู้ขาย QC 1.2", kind: "VENDOR", taxId: "0105561000012", branchCode: "00000" })) as { id: string };
   console.log(`\n[seed] tenant ${tenantId} · system ${systemId}\n`);
 
   // ═══════════════ R2 — ใบจ่ายเงินมัดจำ (DP) ═══════════════

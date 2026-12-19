@@ -9,6 +9,9 @@
 //   · DBD ไม่มีกุญแจ/ล่ม/timeout **ไม่ใช่** ข้อมูลผิด (422) — เป็นปัญหาที่ปลายทางเรา (503 upstream_unavailable)
 //   · เลขทะเบียนนิติบุคคลต้อง 13 หลักพอดีก่อนยิงออกไปข้างนอกเลย (กันยิง DBD ทิ้งเปล่า ๆ)
 
+import { EXPENSE_VIEW, viewableDocTypes } from "../../doc-side"; // audit 1214 รอบ 2 (A) ◂
+import { sideDenied } from "../side-guard";
+import { actorCan } from "../actor";
 import { z } from "zod";
 import { AccountDocType } from "@prisma/client";
 // 🔴 ห้าม import แบบ static: `contact-profile.ts` ลาก `./ui`/`doc-editor-config` ที่แตะ session/env ตอนโหลด
@@ -56,7 +59,8 @@ const contactsList = defineOp({
   method: "GET",
   path: "/contacts",
   kind: "read",
-  action: "account.doc.view",
+  action: "account.contact.view", // audit 1214 A2 ▸ เดิม account.doc.view — ตามหน้าจอ (ดูผู้ติดต่อ/สินค้า) ◂
+  altActions: ["account.doc.create", "account.expense.create"], // audit 1214 A2 ▸ ผู้สร้างเอกสารค้น/เลือกผู้ติดต่อได้ (เท่าตัวเลือกในฟอร์ม) ◂
   paged: true,
   summary: "List contacts (customers and vendors) with the sidebar filters, search and paging.",
   label: "รายการผู้ติดต่อ",
@@ -72,6 +76,8 @@ const contactsList = defineOp({
       ctx,
       { q: input.q, group, legalType: input.legalType, page: input.page, pageSize: input.pageSize },
       sidebar,
+      undefined,
+      { revenue: actorCan(actor, "account.doc.view"), expense: actorCan(actor, "account.expense.view") }, // audit 1214 S2-A ▸ ยอดค้าง/เอกสารล่าสุดตามฝั่งที่ดูได้ ◂
     );
     return paged(result.rows.map(contactRow), pageInfoOf(result), {
       summary: {
@@ -91,7 +97,7 @@ const contactsGet = defineOp({
   method: "GET",
   path: "/contacts/{id}",
   kind: "read",
-  action: "account.doc.view",
+  action: "account.contact.view", // audit 1214 A2 ▸ เดิม account.doc.view — ตามหน้าจอ (ดูผู้ติดต่อ/สินค้า) ◂
   summary: "One contact profile: header, info, KPI, latest documents, custom groups and links to member/CRM/chat.",
   label: "โปรไฟล์ผู้ติดต่อ",
   tool: { name: "account_get_contact", hint: "Use for \"how much does this customer owe\" and for the profile of one contact." },
@@ -103,11 +109,11 @@ const contactsGet = defineOp({
     const id = params.id ?? "";
     // tab "links" คำนวณ header/info/kpi เหมือนทุก tab + เติม linksTab.cards (ต้องใช้ตัดสิน `links.*`)
     // C5.4 (L1-M3): การ์ด CRM ตามสิทธิ์ CRM ของผู้เรียก (คีย์บัญชีไม่มี crm.* ⇒ ไม่เห็นข้อมูล CRM)
-    const profile = await (await loadProfileSvc()).contactProfile(ctx, id, { tab: "links", base: "", crmViewer: crmViewerOfApi(actor) });
+    const profile = await (await loadProfileSvc()).contactProfile(ctx, id, { tab: "links", base: "", crmViewer: crmViewerOfApi(actor), viewableTypes: viewableDocTypes((a) => actorCan(actor, a), Object.values(AccountDocType)) }); // audit 1214 รอบ 2 (A) ◂
     if (!profile) throw new Error(ERR.CONTACT_NOT_FOUND);
     const [groups, docsPage] = await Promise.all([
       loadProfileSvc().then((m) => m.listContactGroupsOf(ctx, id)),
-      listDocumentsPaged(tenantId, systemId, { contactId: id, page: 1, pageSize: 10 }),
+      listDocumentsPaged(tenantId, systemId, { contactId: id, page: 1, pageSize: 10, docType: viewableDocTypes((a) => actorCan(actor, a), Object.values(AccountDocType)) ?? undefined }),
     ]);
     return contactProfileView(profile, groups, docsPage.rows);
   },
@@ -126,7 +132,7 @@ const contactsDocuments = defineOp({
   method: "GET",
   path: "/contacts/{id}/documents",
   kind: "read",
-  action: "account.doc.view",
+  action: "account.contact.view", // audit 1214 A2 ▸ เดิม account.doc.view — ตามหน้าจอ (ดูผู้ติดต่อ/สินค้า) ◂
   paged: true,
   summary: "Documents of one contact, any type, newest first.",
   label: "เอกสารของผู้ติดต่อรายนี้",
@@ -135,9 +141,12 @@ const contactsDocuments = defineOp({
   async handler({ actor, params, input }) {
     const { tenantId, systemId } = actor;
     const id = params.id ?? "";
+    // audit 1214 รอบ 2 (A) ▸ เอกสารของผู้ติดต่อ: เฉพาะฝั่งที่ผู้เรียกดูได้ (ขอชนิดฝั่งจ่ายโดยไม่มีสิทธิ์ = 403) ◂
+    const viewable = viewableDocTypes((a) => actorCan(actor, a), Object.values(AccountDocType));
+    if (viewable && input.type && !viewable.includes(input.type as AccountDocType)) throw sideDenied(actor, EXPENSE_VIEW);
     const res = await listDocumentsPaged(tenantId, systemId, {
       contactId: id,
-      docType: input.type,
+      docType: input.type ?? viewable ?? undefined,
       page: input.page,
       pageSize: input.pageSize,
     });
@@ -150,7 +159,7 @@ const contactGroupsList = defineOp({
   method: "GET",
   path: "/contact-groups",
   kind: "read",
-  action: "account.doc.view",
+  action: "account.contact.view", // audit 1214 A2 ▸ เดิม account.doc.view — ตามหน้าจอ (ดูผู้ติดต่อ/สินค้า) ◂
   summary: "Custom contact groups of this accounting book, with member counts.",
   label: "กลุ่มผู้ติดต่อที่กำหนดเอง",
   input: noQuery,
@@ -163,6 +172,7 @@ const contactGroupsList = defineOp({
 
 const mergeCandidates = defineOp({
   id: "contacts.merge-candidates",
+  tool: { name: "account_merge_candidates", skill: "account_records", hint: "Use to find contacts that look like duplicates before merging them." }, // ACC T7.1 ◂
   method: "GET",
   path: "/contacts/merge-candidates",
   kind: "read",
@@ -179,6 +189,7 @@ const mergeCandidates = defineOp({
 
 const linkSuggestions = defineOp({
   id: "contacts.link-suggestions",
+  tool: { name: "account_contact_link_suggestions", skill: "account_records", hint: "Use to see which member or CRM records may be the same person or company." }, // ACC T7.1 ◂
   method: "GET",
   path: "/contacts/{id}/link-suggestions",
   kind: "read",
@@ -204,6 +215,7 @@ const linkSuggestions = defineOp({
 
 const lookupTaxId = defineOp({
   id: "contacts.lookup-tax-id",
+  tool: { name: "account_lookup_tax_id", skill: "account_records", hint: "Use to fill in a company's registered name and address from its tax id." }, // ACC T7.1 ◂
   method: "GET",
   path: "/contacts/lookup-tax-id/{taxId}",
   kind: "read",

@@ -417,7 +417,8 @@ function MobileSheet({
   return (
     <div data-testid={`acc-sheet-l${level}`} className="fixed inset-0 z-50 lg:hidden">
       <div className="absolute inset-0 bg-black/30" onClick={onClose} />
-      <div className="absolute inset-x-0 bottom-0 max-h-[80vh] overflow-y-auto rounded-t-2xl bg-[color:var(--color-surface)] pb-4 shadow-[0_-8px_30px_rgba(10,10,10,0.2)]">
+      {/* UR3: ในแอป รายการท้ายแผ่นเลื่อนพ้นปุ่มลอยได้ (data-fab-pad · globals.css) */}
+      <div className="absolute inset-x-0 bottom-0 max-h-[80vh] overflow-y-auto rounded-t-2xl bg-[color:var(--color-surface)] pb-4 shadow-[0_-8px_30px_rgba(10,10,10,0.2)]" data-fab-pad="">
         <div className="mx-auto mt-2 h-1 w-9 rounded-full bg-[color:var(--color-line)]" />
         <div className="flex items-center gap-3 border-b border-[color:var(--color-line)] px-4 py-3">
           {level === 2 && onBack ? (

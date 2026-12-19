@@ -66,12 +66,22 @@ export function PettyCashPanel({
   const rowActionsFor = (r: PettyCashCard): RowActionItem[] => [
     { label: "เติมเงิน", icon: "swap", onClick: () => setTopUpFor(r) },
     { label: "เบิกชดเชย", icon: "in", onClick: () => setReimburseFor(r) },
-    { label: "statement", icon: "list", href: `${financePath}/${r.id}/statement` },
+    // audit 1214 H-15 — ป้ายไทย (เดิม "statement")
+    { label: "รายการเคลื่อนไหว", icon: "list", href: `${financePath}/${r.id}/statement` },
   ];
 
   return (
     <div className="flex flex-col gap-4 pb-24">
-      <PageHeader title="เงินสดย่อย (สำรองรับ-จ่าย)" desc={`ทั้งหมด ${rows.length} กล่อง`} />
+      <PageHeader
+        title="เงินสดย่อย (สำรองรับ-จ่าย)"
+        desc={`ทั้งหมด ${rows.length} กล่อง`}
+        actions={
+          // H-15: ทางสร้างกองใหม่ (กองเงินสดย่อย = ช่องทางการเงินประเภท "สำรองรับ-จ่าย" ที่หน้าช่องทางการเงิน)
+          <Link href={`${financePath}?new=1`} className="btn btn-ghost text-sm" data-testid="petty-new-fund">
+            + เพิ่มกองเงินสดย่อย
+          </Link>
+        }
+      />
       <FinanceSubTabsBar subTabs={subTabs} />
 
       {rows.length === 0 ? (
@@ -179,6 +189,10 @@ function TopUpModal({
   const [note, setNote] = useState("");
   const [error, setError] = useState("");
   const [pending, start] = useTransition();
+  // H-15: เติมแล้วเกินวงเงิน = เตือน (ไม่บล็อก — วงเงินเป็นนโยบายภายในของร้าน)
+  const amtNow = bahtToSatang(amount);
+  const afterTopUp = petty.balanceSatang + amtNow;
+  const overLimit = petty.limitSatang != null && amtNow > 0 && afterTopUp > petty.limitSatang;
 
   const submit = () => {
     setError("");
@@ -221,6 +235,12 @@ function TopUpModal({
         <FormField label="จำนวนเงิน (บาท)" required>
           <input value={amount} onChange={(e) => setAmount(e.target.value)} inputMode="decimal" placeholder="0.00" className="input text-right" data-testid="petty-topup-amount" />
         </FormField>
+        {overLimit && (
+          <p className="rounded-lg border px-3 py-2 text-xs" style={{ borderColor: "var(--color-tag-amber)" }} role="status" data-testid="petty-topup-over-limit">
+            ยอดหลังเติม {formatBaht(afterTopUp, { decimals: true })} เกินวงเงิน {formatBaht(petty.limitSatang!, { decimals: true })} อยู่{" "}
+            {formatBaht(afterTopUp - petty.limitSatang!, { decimals: true })} — บันทึกได้ แต่ตรวจว่าตั้งใจเติมเกินวงเงิน
+          </p>
+        )}
         <FormField label="วันที่">
           <DateInput value={date} onChange={setDate} testId="petty-topup-date" />
         </FormField>

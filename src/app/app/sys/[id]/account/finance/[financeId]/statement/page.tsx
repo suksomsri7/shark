@@ -1,3 +1,4 @@
+import { DateInput } from "@/components/account-v2/DateInput";
 import { notFound } from "next/navigation";
 import { loadAccountSystem } from "@/lib/modules/account/guard";
 import { financeStatement, FINANCE_TYPE_LABEL } from "@/lib/modules/account/finance";
@@ -37,10 +38,10 @@ export default async function StatementPage({
       {/* ตัวกรองช่วงเวลา */}
       <form className="flex flex-wrap items-end gap-2">
         <FormField label="ตั้งแต่">
-          <input name="from" type="date" defaultValue={from} className="input" />
+          <DateInput name="from" defaultValue={from} testId="statement-from" />
         </FormField>
         <FormField label="ถึง">
-          <input name="to" type="date" defaultValue={to} className="input" />
+          <DateInput name="to" defaultValue={to} testId="statement-to" />
         </FormField>
         <button className="btn btn-primary text-sm">กรอง</button>
       </form>

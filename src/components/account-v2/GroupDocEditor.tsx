@@ -47,7 +47,10 @@ export function GroupDocEditor({
   initialContact,
   initialRows,
   initialSelectedIds,
+  canManageContacts = true,
 }: {
+  /** audit 1214 A2 ▸ false = ไม่มีทาง "+ สร้างผู้ติดต่อ" ในตัวเลือก */
+  canManageContacts?: boolean;
   systemId: string;
   docType: string;
   basePath: string;
@@ -173,7 +176,7 @@ export function GroupDocEditor({
               defaultLabel={contact?.name}
               search={searchContacts}
               onSelect={(r) => setContact({ id: r.id, name: r.name })}
-              onCreate={() => router.push(`${basePath}/contacts`)}
+              onCreate={canManageContacts ? () => router.push(`${basePath}/contacts`) : undefined}
               testId="group-contact"
             />
           </label>
@@ -323,6 +326,7 @@ export function GroupDocEditor({
           `pr-20` เฉพาะมือถือ กันปุ่มไปทับ orb AI ที่ลอยมุมขวาล่าง (`fixed bottom-4 right-4`) */}
       <div
         className="sticky bottom-0 z-20 border-t bg-[color:var(--color-surface)] py-3 pr-20 pl-4 md:px-4"
+        data-fab-bar="" /* UR3: ในแอป pr ตามปุ่มลอยของแอป (88px) แทน pr-20 ของ orb เว็บ (globals.css) */
         data-testid="group-actions"
       >
         <div className="mb-2 truncate text-xs text-[color:var(--color-muted)] md:hidden" data-testid="group-summary-m">

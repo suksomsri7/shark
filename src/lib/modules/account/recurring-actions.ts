@@ -1,15 +1,18 @@
 "use server";
 
+import { accountNow } from "./clock";
 import { redirect } from "next/navigation";
 import { safeReason } from "./errors";
 import { revalidatePath } from "next/cache";
 import type { AccountDocType, AccountRecurringFrequency } from "@prisma/client";
 import { loadAccountSystem } from "./guard";
-import { assertAccountCan, writeAudit } from "./access";
+import { accountCan, accountCanDoc, assertAccountCan, assertAccountCanDoc, writeAudit } from "./access";
+import { EXPENSE_DOC_TYPES, isExpenseDocType } from "./doc-side";
 import { publicOrigin } from "@/lib/core/origin";
 // 🔴 ไฟล์นี้ **ไม่ import prisma** โดยเจตนา — ทุกการแตะ DB ผ่าน service.ts (fitness F5 · เหมือน editor-actions.ts)
 import {
   createRecurringRule,
+  getRecurringRule,
   updateRecurringRule,
   setRecurringRuleActive,
   deleteRecurringRule,
@@ -19,6 +22,7 @@ import {
   type RecurringRuleInput,
 } from "./service";
 import {
+  RECURRING_DOC_TYPES,
   isFrequency,
   isRecurringDocType,
   normDayOfMonth,
@@ -27,8 +31,10 @@ import {
   parseYmd,
   validateRuleInput,
   type RecurringRulePayload,
+  type RecurringVatRule,
   type SaveRuleResult,
 } from "./recurring-shared";
+import { vatRuleAt } from "./legal-values";
 
 // ─────────────────────────────────────────────────────────────
 // recurring-actions.ts — server actions ของ "เอกสารประจำ" (WO 1.9)
@@ -54,8 +60,9 @@ const int = (v: unknown) => {
 /** แปลง payload จากเบราว์เซอร์ → input ที่ service ยอมรับ (หรือรายการเหตุผลไทยที่ยังไม่ผ่าน) */
 function sanitizeRulePayload(
   payload: RecurringRulePayload,
+  vat: RecurringVatRule,
 ): { ok: true; input: RecurringRuleInput } | { ok: false; reason: string } {
-  const template = parseRecurringTemplate(payload?.template);
+  const template = parseRecurringTemplate(payload?.template, vat);
   const frequency = payload?.frequency;
   const startDate = parseYmd(payload?.startDate);
   const endDate = parseYmd(payload?.endDate);
@@ -96,17 +103,43 @@ function sanitizeRulePayload(
 }
 
 /** บันทึกกฎ (สร้างใหม่ถ้าไม่มี ruleId · ทับของเดิมถ้ามี) */
+// ─── audit 1214 รอบ 2 (A) — สิทธิ์ของกฎเอกสารประจำตามฝั่งของชนิดเอกสาร ───
+type RecAuth = Awaited<ReturnType<typeof loadAccountSystem>>["auth"];
+/** ชนิดเอกสารฝั่งรายรับที่ตั้งเป็นเอกสารประจำได้ (ใช้กรองการรันของผู้ที่สร้างได้แค่ฝั่งรายรับ) */
+const REVENUE_RULE_TYPES: AccountDocType[] = RECURRING_DOC_TYPES.filter((t) => !isExpenseDocType(t));
+function createSides(auth: RecAuth): "both" | "revenue" | "expense" {
+  const rev = accountCan(auth, "account.doc.create");
+  const exp = accountCan(auth, "account.expense.create");
+  return rev && exp ? "both" : exp ? "expense" : "revenue";
+}
+/** สร้างเอกสารได้อย่างน้อยฝั่งหนึ่ง — ไม่ได้ทั้งคู่ = ForbiddenError ของ account.doc.create (ข้อความเดิม) */
+function assertAccountCanAnyCreate(auth: RecAuth): void {
+  if (accountCan(auth, "account.expense.create")) return;
+  assertAccountCan(auth, "account.doc.create");
+}
+/** กฎเดิมเป็นชนิดฝั่งไหน ⇒ ต้องสร้างฝั่งนั้นได้ (กฎไม่พบ = ปล่อยให้ service ตอบเหมือนเดิม) */
+async function assertRuleSide(auth: RecAuth, tenantId: string, systemId: string, ruleId: string): Promise<AccountDocType | null> {
+  const rule = ruleId ? await getRecurringRule(tenantId, systemId, ruleId) : null;
+  if (rule) assertAccountCanDoc(auth, "account.doc.create", rule.docType);
+  return rule?.docType ?? null;
+}
+
 export async function saveRecurringRuleAction(payload: RecurringRulePayload): Promise<SaveRuleResult> {
   const systemId = trim(payload?.systemId, 40);
   try {
     const { auth, tenantId, userId } = await loadAccountSystem(systemId);
-    assertAccountCan(auth, "account.doc.create");
-    const s = sanitizeRulePayload(payload);
+    assertAccountCanAnyCreate(auth);
+    // ACC T0.2 ▸ อัตรา VAT ที่รับได้ตามตารางค่ากฎหมายของสมุด ◂
+    const s = sanitizeRulePayload(payload, await vatRuleAt({ tenantId, systemId }, accountNow()));
     if (!s.ok) return { ok: false, reason: s.reason };
+    // audit 1214 รอบ 2 (A) ▸ กฎออกเอกสารฝั่งไหน ต้องสร้างเอกสารฝั่งนั้นได้ (ฝั่งจ่าย = account.expense.create) ◂
+    assertAccountCanDoc(auth, "account.doc.create", s.input.docType);
+    const canIssue = accountCanDoc(auth, "account.doc.issue", s.input.docType);
 
     const ruleId = trim(payload?.ruleId, 40);
     if (ruleId) {
-      const res = await updateRecurringRule(tenantId, systemId, ruleId, s.input);
+      await assertRuleSide(auth, tenantId, systemId, ruleId); // กฎเดิมอีกฝั่ง (เปลี่ยนชนิดข้ามฝั่ง) ต้องสร้างฝั่งเดิมได้ด้วย
+      const res = await updateRecurringRule(tenantId, systemId, ruleId, s.input, { canIssue, userId }); // audit 1214 S-H1 · R6 ผู้เปิดออกอัตโนมัติ
       if (!res.ok) return { ok: false, reason: res.reason };
       await writeAudit({
         tenantId,
@@ -120,7 +153,7 @@ export async function saveRecurringRuleAction(payload: RecurringRulePayload): Pr
       return { ok: true, id: ruleId };
     }
 
-    const res = await createRecurringRule(tenantId, systemId, s.input, userId);
+    const res = await createRecurringRule(tenantId, systemId, s.input, userId, { canIssue, userId }); // audit 1214 S-H1 · R6 ผู้เปิดออกอัตโนมัติ
     if (!res.ok) return { ok: false, reason: res.reason };
     await writeAudit({
       tenantId,
@@ -143,8 +176,9 @@ export async function toggleRecurringRuleAction(formData: FormData) {
   const id = trim(formData.get("id"), 40);
   const active = trim(formData.get("active"), 5) === "1";
   const { auth, tenantId, userId } = await loadAccountSystem(systemId);
-  assertAccountCan(auth, "account.doc.create");
-  const res = await setRecurringRuleActive(tenantId, systemId, id, active);
+  assertAccountCanAnyCreate(auth);
+  const docType = await assertRuleSide(auth, tenantId, systemId, id);
+  const res = await setRecurringRuleActive(tenantId, systemId, id, active, { canIssue: accountCanDoc(auth, "account.doc.issue", docType), userId }); // audit 1214 S-H1 · R6 ผู้เปิดออกอัตโนมัติ
   await writeAudit({
     tenantId,
     actorId: userId,
@@ -167,8 +201,18 @@ export async function runRecurringNowAction(formData: FormData) {
   // ส่ง `id` มา = สั่งเฉพาะกฎนั้น (เมนู "ทำรายการ" ของแถว) · ไม่ส่ง = ทุกกฎของระบบนี้ (ปุ่มหัวหน้า)
   const ruleId = trim(formData.get("id"), 40);
   const { auth, tenantId, userId } = await loadAccountSystem(systemId);
-  assertAccountCan(auth, "account.doc.create");
-  const res = await runRecurringRules(new Date(), { tenantId, systemId, ruleId: ruleId || undefined });
+  assertAccountCanAnyCreate(auth);
+  if (ruleId) await assertRuleSide(auth, tenantId, systemId, ruleId);
+  // audit 1214 รอบ 2 (A) ▸ ปุ่มหัวหน้า = รันเฉพาะกฎของฝั่งที่ผู้กดสร้างได้ · สิทธิ์ออกอัตโนมัติตามฝั่งของกฎ ◂
+  const sides = createSides(auth);
+  const res = await runRecurringRules(new Date(), {
+    tenantId,
+    systemId,
+    ruleId: ruleId || undefined,
+    canIssue: (dt) => accountCanDoc(auth, "account.doc.issue", dt), // audit 1214 S-H1
+    issuerUserId: userId, // audit 1214 RV2 (MF2) ▸ วงเงินรายคนของผู้กด ◂
+    docTypes: sides === "both" ? undefined : sides === "expense" ? EXPENSE_DOC_TYPES : REVENUE_RULE_TYPES,
+  });
   await writeAudit({
     tenantId,
     actorId: userId,
@@ -191,7 +235,8 @@ export async function deleteRecurringRuleAction(formData: FormData) {
   const systemId = trim(formData.get("systemId"), 40);
   const id = trim(formData.get("id"), 40);
   const { auth, tenantId, userId } = await loadAccountSystem(systemId);
-  assertAccountCan(auth, "account.doc.create");
+  assertAccountCanAnyCreate(auth);
+  await assertRuleSide(auth, tenantId, systemId, id);
   const res = await deleteRecurringRule(tenantId, systemId, id);
   await writeAudit({
     tenantId,
@@ -216,7 +261,7 @@ export async function runRemindersNowAction(formData: FormData) {
   const { auth, tenantId } = await loadAccountSystem(systemId);
   assertAccountCan(auth, "account.payment.record");
   const res = await runAccountReminders(new Date(), { tenantId, systemId });
-  const sent = res.DUE_TOMORROW + res.OVERDUE_TODAY + res.PTX_AWAITING + res.CHEQUE_DUE + res.PP30_DUE;
+  const sent = res.DUE_TOMORROW + res.OVERDUE_TODAY + res.PTX_AWAITING + res.CHEQUE_DUE + res.PP30_DUE + res.PND_DUE + res.TAX_CALENDAR_DUE;
   const base = `/app/sys/${systemId}/account/recurring`;
   revalidatePath(base);
   redirect(

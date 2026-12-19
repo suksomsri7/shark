@@ -87,8 +87,9 @@ try {
   // ═════════ T1 — เช็กลิสต์งวดที่ปิดแล้ว ═════════
   console.log(`T1 เช็กลิสต์ของงวด ${CLOSED} (งวดที่ seed ปิดไว้):`);
   const cAug = await pc.periodChecklist(ctx, CLOSED);
-  eq("T1.1 เช็กลิสต์มี 4 ข้อ ตาม §11.4", cAug.items.map((i) => i.key), ["SUSPENSE", "NEEDS_REVIEW", "RECONCILE", "VAT"]);
-  eq("T1.2 ข้อบังคับ = บัญชีพัก + ธง ⚑ (อีก 2 ข้อเป็นเตือน)", cAug.items.filter((i) => i.blocking).map((i) => i.key), ["SUSPENSE", "NEEDS_REVIEW"]);
+  // ORACLE-EDIT audit 1214 B2 (R3 กลาง 9/10): เพิ่มข้อบังคับ POSTINGS (รายการจากระบบอื่นที่ค้าง/ล้ม) — พฤติกรรมที่ตั้งใจเปลี่ยน ◂
+  eq("T1.1 เช็กลิสต์มี 5 ข้อ ตาม §11.4 + POSTINGS (audit 1214 B2)", cAug.items.map((i) => i.key), ["SUSPENSE", "NEEDS_REVIEW", "POSTINGS", "RECONCILE", "VAT"]);
+  eq("T1.2 ข้อบังคับ = บัญชีพัก + ธง ⚑ + รายการค้าง (อีก 2 ข้อเป็นเตือน)", cAug.items.filter((i) => i.blocking).map((i) => i.key), ["SUSPENSE", "NEEDS_REVIEW", "POSTINGS"]);
   eq("T1.3 บัญชีพัก 9999 ถึงสิ้นงวดนี้ = 0 → ผ่าน", cAug.items.find((i) => i.key === "SUSPENSE")?.state, "PASS");
   eq("T1.4 ไม่มีใบติดธง ⚑ ในงวดนี้ → ผ่าน", cAug.items.find((i) => i.key === "NEEDS_REVIEW")?.state, "PASS");
   eq("T1.5 ทำเครื่องหมายยื่น ภ.พ.30 แล้ว → ผ่าน", cAug.items.find((i) => i.key === "VAT")?.state, "PASS");
@@ -132,6 +133,20 @@ try {
   eq("T3.7 ทุกงวดที่มีใบสำคัญโผล่ในตาราง (แม้ยังไม่มีแถว AccountPeriod)", missing.length, 0);
   const rows5 = periods.slice(0, 5).map((p) => p.periodKey);
   eq("T3.8 เรียงงวดใหม่→เก่า", rows5, [...rows5].sort().reverse());
+  // audit 1214 H-13 — แหล่งเดียวของรายการงวด (/periods /month-close /accountant /finance/reconcile): ต่อเนื่อง ไม่มีเดือนหาย
+  const keysAll = periods.map((p) => p.periodKey);
+  const gaps = keysAll.slice(1).filter((k, i) => {
+    const [y0, m0] = keysAll[i]!.split("-").map(Number);
+    const prev = m0 === 1 ? `${y0! - 1}-12` : `${y0}-${String(m0! - 1).padStart(2, "0")}`;
+    return k !== prev;
+  });
+  eq("T3.9 รายการงวดต่อเนื่อง (ไม่มีเดือนหาย) และอย่างน้อย 12 เดือน", [gaps.length, keysAll.length >= 12], [0, true]);
+  eq("T3.10 periodOptionKeys: ช่องว่างถูกเติม · รวมข้อมูลเก่ากว่า 12 เดือน", pc.periodOptionKeys(["2025-01", "2026-08"], "2026-12", 3), [
+    "2026-12", "2026-11", "2026-10", "2026-09", "2026-08", "2026-07", "2026-06", "2026-05", "2026-04", "2026-03", "2026-02", "2026-01",
+    "2025-12", "2025-11", "2025-10", "2025-09", "2025-08", "2025-07", "2025-06", "2025-05", "2025-04", "2025-03", "2025-02", "2025-01",
+  ]);
+  eq("T3.11 งวดเริ่มต้น = งวดเปิดล่าสุดก่อนเดือนปัจจุบันที่มีใบสำคัญ (ปัจจุบัน ธ.ค. · ข้อมูลชุด QC = ก.ย. · ส.ค. ปิดแล้ว)", pc.defaultWorkPeriodKey(periods, "2026-12"), OPEN);
+  eq("T3.12 ไม่มีงวดเปิดที่มีรายการ ⇒ เดือนก่อนหน้า", pc.defaultWorkPeriodKey([{ periodKey: "2026-12", status: "OPEN", entryCount: 3 }, { periodKey: "2026-11", status: "OPEN", entryCount: 0 }], "2026-12"), "2026-11");
 
   // ═════════ T4 — ตารางค่าเสื่อมรายงวด ═════════
   console.log("\nT4 ตารางค่าเสื่อมรายงวด (§11.5 'มีข้อมูลแล้วแต่ไม่เคยแสดง'):");
@@ -333,6 +348,18 @@ try {
     () => asset.disposeAsset(S, { assetId, mode: "SELL", date: new Date(`${today}T10:00:00+07:00`), proceeds, financeAccountId: null }),
     "บัญชีเงินที่รับเงินขาย",
   );
+  // audit 1214 H-03 — โหมดขาย เว้น "เงินที่ได้รับ" ว่าง (ฟอร์มส่ง NaN) เดิมหลุด "JV ไม่สมดุล: Σdebit … ≠ Σcredit …" (สตางค์ดิบ)
+  //   ⇒ ต้องปฏิเสธด้วยข้อความไทยที่บอกให้กรอกเงิน (หรือเลือกตัดจำหน่าย) และไม่มีตัวเลขสตางค์ดิบ
+  for (const [tag, p] of [["ว่าง (NaN)", Number.NaN], ["0", 0]] as const) {
+    const r = await asset.disposeAsset(S, { assetId, mode: "SELL", date: new Date(`${today}T10:00:00+07:00`), proceeds: p, financeAccountId: cashChannel.id });
+    assert(
+      `T10.0b ขายโดยเงินที่ได้รับ ${tag} = ปฏิเสธด้วยข้อความไทยอ่านได้ (ไม่มี Σ/สตางค์ดิบ)`,
+      !r.ok && /เงินที่ได้รับ/.test(r.reason) && /ตัดจำหน่าย/.test(r.reason) && !/Σ|JV ไม่สมดุล|\d{6,}/.test(r.reason),
+      r.ok ? "ผ่านทั้งที่ควรถูกปฏิเสธ" : r.reason,
+    );
+  }
+  const stillActive = await prisma.accountFixedAsset.findUniqueOrThrow({ where: { id: assetId }, select: { status: true } });
+  eq("T10.0c ปฏิเสธแล้วสินทรัพย์ยังไม่ถูกจำหน่าย", stillActive.status === "DISPOSED" || stillActive.status === "WRITTEN_OFF", false);
   const disp = await asset.disposeAsset(S, {
     assetId,
     mode: "SELL",

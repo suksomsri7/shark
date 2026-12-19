@@ -14,12 +14,12 @@
 //   ใบแจ้งหนี้ 53 ใบ: ร่าง 3 · รอชำระ 14 (2 ใบครบกำหนดเดือนนี้ — WO 5.2 round 2) · บางส่วน 2 · ชำระแล้ว 29 · พ้นกำหนด 4 · ยกเลิก 1
 //   ผู้ติดต่อ 63 (ลูกค้า 41 · ผู้ขาย 22 · เก็บเข้ากรุ 5) · สินค้า/บริการ 12
 //
-// ⏰ วันที่ทั้งหมดอ้าง "วันนี้" ที่ตรึงไว้ = 2026-09-30 · ใบที่ยังไม่พ้นกำหนดตั้ง dueDate พ.ย.–ธ.ค. 2026
-//    เพื่อให้ผล "พ้นกำหนด" นิ่งแม้รันจริงคนละวัน (isOverdue อ่าน Date.now() ของเครื่อง)
-//    หลัง QC.oracleValidUntil ตัวเลขจะเริ่มเพี้ยน → สคริปต์เตือนเอง
+// ⏰ วันที่ทั้งหมดอ้าง "วันนี้" ที่ตรึงไว้ = 2026-09-30 · นาฬิกา "พ้นกำหนด" ของโมดูลบัญชีถูกตรึงที่
+//    QC.asOfIso (pinQcAccountClock) ⇒ ผล "พ้นกำหนด" นิ่งไม่ว่าจะรันวันไหน (T0.3b — เดิมเน่าหลัง 31 ต.ค. 2026)
 
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join as pathJoin } from "node:path";
+import { spawnSync } from "node:child_process";
 // tsconfig ไม่ได้เปิด allowImportingTsExtensions → import แบบ static ที่ลงท้าย .mts จะ typecheck ไม่ผ่าน
 // ⇒ โหลดแบบ dynamic (tsx resolve ตอนรันได้ปกติ) แล้วประกาศชนิดไว้เอง
 const accEnv = (await import("./acc-v2-env.mts" as string)) as {
@@ -34,13 +34,16 @@ const accEnv = (await import("./acc-v2-env.mts" as string)) as {
     expectedPath: string;
     shotsDir: string;
     today: string;
-    oracleValidUntil: string;
+    asOfIso: string;
   };
+  pinQcAccountClock: () => Promise<Date>;
 };
-const { loadQcEnv, QC, isAccV2SeedPresent, resolveAccV2Scope } = accEnv;
+const { loadQcEnv, QC, isAccV2SeedPresent, resolveAccV2Scope, pinQcAccountClock } = accEnv;
 
 const { host } = loadQcEnv();
 console.log(`🗄️  DB QC: ${host}\n`);
+// "พ้นกำหนด" คิด ณ วันอ้างอิงของชุดข้อมูล ไม่ใช่นาฬิกาเครื่อง (ดู pinQcAccountClock)
+console.log(`⏰ นาฬิกาพ้นกำหนดตรึงที่ ${(await pinQcAccountClock()).toISOString()} (QC.asOfIso)\n`);
 
 const { prisma } = await import("@/lib/core/db");
 
@@ -133,15 +136,6 @@ function docLines(grand: number, description: string, unitName = "รายก�
 
 function assertEq(label: string, actual: number, want: number) {
   if (actual !== want) throw new Error(`❌ ${label}: ได้ ${actual} ต้องการ ${want}`);
-}
-
-// ─────────────────────────── 0. เตือนเรื่องอายุของข้อสอบ ───────────────────────────
-
-if (Date.now() > D(QC.oracleValidUntil).getTime()) {
-  console.warn(
-    `⚠️  วันนี้เลย ${QC.oracleValidUntil} แล้ว — ใบที่ตั้งใจให้ "ยังไม่พ้นกำหนด" อาจกลายเป็นพ้นกำหนด\n` +
-      `   ต้องเลื่อน dueDate ในสคริปต์นี้ก่อนใช้ต่อ (บทเรียน: ข้อสอบเน่าตามเวลา)\n`,
-  );
 }
 
 // ─────────────────────────── 1. ลบร้าน QC เดิมทิ้งให้เกลี้ยง ───────────────────────────
@@ -252,6 +246,17 @@ await svc.saveSettings(tenantId, systemId, {
   defaultValidDays: 30,
 });
 await gl.ensureAccounting({ tenantId, systemId });
+// ORACLE-EDIT (ACC T1.2): ชุดข้อมูลนี้จำลองข้อมูลที่ร้านคีย์ไว้ "ก่อน" T1.2 (baseline ของผลตรวจ E5: VAT สินค้าพัก 2205 ไม่เข้า ภ.พ.30)
+//   ⇒ ปิด "ใบกำกับของสินค้าพร้อมใบแจ้งหนี้" ระหว่างสร้างเอกสาร (เฉลยเดิมทุกตัวคงที่) แล้วเปิดกลับเป็นค่าเริ่มต้นท้ายสคริปต์ (ส่วนตั้งค่าเอกสาร)
+//   ผลคือหน้า "ภาษีขายที่ค้างพัก" มีข้อมูลเก่าให้ทดลองปล่อย VAT ได้จริง
+{
+  const ds = await import("@/lib/modules/account/doc-settings");
+  const cur = await ds.getDocSettings({ tenantId, systemId });
+  // ORACLE-EDIT (ACC T2.6/T2.8 lane 1): เหตุผลเดียวกัน — ข้อมูลก่อน T2.6/T2.8 ไม่มีใบกำกับของเงินมัดจำ/ใบเสร็จอัตโนมัติต่องวด
+  //   ⇒ ปิดทั้งสองระหว่างสร้างเอกสาร (จำนวนเอกสารในเฉลยคงเดิม) แล้วเปิดกลับเป็นค่าเริ่มต้นท้ายสคริปต์ · พฤติกรรมใหม่ทดสอบใน qc-acc-v2-paytaxinv / qc-acc-v2-receipt
+  const r0 = await ds.saveDocSettings({ tenantId, systemId }, { autoTaxInvoice: { ...cur.autoTaxInvoice, goodsOnIssue: false, depositOnReceipt: false }, receipt: { autoOnPayment: false } }, { ack: { codes: ["RECEIPT_AUTO_OFF"], actorType: "SYSTEM", via: "seed" } }); // T2c A6: ปิดชั่วคราวระหว่าง seed = ยืนยันคำเตือน
+  if (!r0.ok) throw new Error(`ปิดใบกำกับพร้อมใบแจ้งหนี้ (ข้อมูลก่อน T1.2) ไม่สำเร็จ: ${r0.reason}`);
+}
 console.log(`🏢 ร้าน "${QC.tenantName}" ${tenantId} · ระบบบัญชี ${systemId}`);
 
 // ─────────────────────────── 3. หน่วยนับ + สินค้า/บริการ 12 ───────────────────────────
@@ -1009,7 +1014,11 @@ async function makePettyExpense(desc: string, grand: number, issue: string): Pro
     lines: auto.lines.map((l) => ({ ...l, accountId: miscAccount.id })),
     createdById: owner.id,
   });
-  const issued = await exp.issueExpenseDoc(tenantId, systemId, doc.id);
+  // ACC T1.4 ▸ ค่าใช้จ่ายสำรองจ่ายไม่มีคู่ค้า + เลือกเคลม ⇒ คำเตือน INPUT_VAT_CLAIM_WITHOUT_VENDOR_TAX_ID ต้องยืนยัน
+  //   ร้านทดสอบ "กดยืนยัน" ในนามเจ้าของ (คงยอดเดิมของเฉลย: ภาษีซื้อเคลม) — บันทึกผู้ยืนยันใน AuditLog ตามปกติ
+  const issued = await exp.issueExpenseDoc(tenantId, systemId, doc.id, {
+    ack: { codes: ["INPUT_VAT_CLAIM_WITHOUT_VENDOR_TAX_ID"], actorId: owner.id, via: "screen" },
+  });
   if (!issued.ok) throw new Error(`ออกเอกสารค่าใช้จ่ายสำรองจ่าย "${desc}" ไม่สำเร็จ: ${issued.reason}`);
   const pay = await exp.recordVendorPayment(tenantId, systemId, doc.id, {
     paidAt: D(issue),
@@ -1127,7 +1136,9 @@ const dupRule = await svc.createRecurringRule(
     name: "ค่าบริการรายเดือน (คู่ซ้ำสาธิต)",
     docType: "INVOICE",
     contactId: dupSecondaryId,
-    template: { priceMode: "EXCLUDE_VAT", lines: docLines(1_200_000, "ค่าบริการรายเดือน").lines, tags: [] },
+    // audit 1214 รอบ 2 (C11) ▸ แม่แบบกฎใช้รูปบรรทัดของ parseRecurringTemplate (name · unitPriceSatang · priceMode EXCL_VAT)
+    //   เดิมส่งรูปบรรทัดเอกสาร (description · unitPrice · "EXCLUDE_VAT") ⇒ กฎมี 0 บรรทัด เปิดแก้แล้วบันทึกไม่ได้ ◂
+    template: { priceMode: "EXCL_VAT", lines: docLines(1_200_000, "ค่าบริการรายเดือน").lines.map((l) => ({ name: l.description, qty: l.qty, unitName: l.unitName, unitPriceSatang: l.unitPrice })), tags: [] },
     frequency: "MONTHLY",
     dayOfMonth: 5,
     startDate: D("2026-10-05"),
@@ -1147,7 +1158,9 @@ if (!dupRule.ok) throw new Error(`สร้างกฎเอกสารปร�
     prisma.accountRecurringRule.count({ where: { systemId, contactId: dupSecondaryId } }),
   ]);
   assertEq("คู่ซ้ำ: เอกสารของตัวรอง", docs, 14);
-  assertEq("คู่ซ้ำ: บรรทัดสมุดรายวันของตัวรอง", jv, 1);
+  // ORACLE-EDIT (ACC T4.2 เลน 2): 1 → 3 — เอกสารที่ออกแล้วลงบรรทัดลูกหนี้/เจ้าหนี้พร้อมผู้ติดต่อ (บัญชีย่อยรายตัวจาก GL) ⇒ นอกจาก JV มือ 1 บรรทัด
+  //   ใบแจ้งหนี้ที่ออกแล้วของตัวรอง 2 ใบลงบรรทัดลูกหนี้ที่มีผู้ติดต่อ = 3 บรรทัด
+  assertEq("คู่ซ้ำ: บรรทัดสมุดรายวันของตัวรอง", jv, 3);
   assertEq("คู่ซ้ำ: กลุ่มของตัวรอง", groups, 2);
   assertEq("คู่ซ้ำ: กฎเอกสารประจำของตัวรอง", rules, 1);
   console.log(`👯 คู่ผู้ติดต่อซ้ำที่ตั้งใจใส่: ${dupPrimaryRow.code} ↔ C00007 (เลขภาษีเดียวกัน คนละสาขา) — ตัวรองมีเอกสาร ${docs} ใบ · JV ${jv} · กลุ่ม ${groups} · กฎประจำ ${rules}`);
@@ -1211,7 +1224,19 @@ for (const plan of posSalesPlan) {
       tx,
     ),
   );
-  await prisma.posSale.update({ where: { id: sale.saleId }, data: { paidAt: D(plan.date), createdAt: D(plan.date) } });
+  // T0.3d: เลขใบเสร็จตาม "เดือนของบิล" ในชุดข้อมูล ไม่ใช่เดือนที่รัน seed (createSale ออนไลน์ใช้เดือนปัจจุบัน)
+  //   ตัวนับของเดือนชุดข้อมูลขยับจริงผ่าน posReceiptCounter (ตัวเดียวกับ createSale) ⇒ ไม่ชนเลขอื่นในเดือนนั้น
+  const dataPeriod = plan.date.slice(0, 7).replace("-", "");
+  const dataCounter = await prisma.posReceiptCounter.upsert({
+    where: { unitId_period: { unitId: unit.id, period: dataPeriod } },
+    create: { tenantId, unitId: unit.id, period: dataPeriod, seq: 1 },
+    update: { seq: { increment: 1 } },
+  });
+  sale.receiptNo = `${dataPeriod}-${String(dataCounter.seq).padStart(4, "0")}`;
+  await prisma.posSale.update({
+    where: { id: sale.saleId },
+    data: { paidAt: D(plan.date), createdAt: D(plan.date), receiptNo: sale.receiptNo },
+  });
   // ตัดสต็อก (perpetual) — คีย์เดียวกับ pos.consumeSaleInventory เพื่อให้ void/คืนสต็อกภายหลังเดินเส้นเดิม
   const saleLines = await prisma.posSaleLine.findMany({
     where: { tenantId, saleId: sale.saleId, itemId: { not: null } },
@@ -1562,6 +1587,9 @@ const ppBeamPaid = await payreq.handleBeamPaid({
   referenceId: `acc:${ppBeamReq.request.id}`,
   chargeId: PP_BEAM_CHARGE_ID,
   paidSatang: PP_BEAM_GRAND,
+  // T0.3b: ลงวันในชุดข้อมูล (ไม่ใช่นาฬิกาเครื่อง) — ยอด EWL001 "ณ QC.today" (บล็อก 9) ต้องรวมเงินก้อนนี้
+  //        เดิมใช้เวลาจริง ⇒ หลัง 30 ก.ย. 2026 เงินเข้าหลุดจากยอด ณ วันที่ แล้ว seed ล้ม (26,586,000 ≠ 27,335,000)
+  paidAt: new Date(`${QC.today}T10:00:00+07:00`),
 });
 if (!ppBeamPaid.ok) throw new Error(`จำลอง webhook (Beam) ไม่สำเร็จ: ${ppBeamPaid.reason}`);
 
@@ -1849,11 +1877,12 @@ console.log(
 const docSet = await import("@/lib/modules/account/doc-settings");
 const SETTINGS_CTX = { tenantId, systemId };
 
-// 3 ชนิดที่ตั้งค่า "ไม่ใช่ค่าเริ่มต้น" ครบทั้ง 3 นโยบายรีเซ็ต
+// audit 1214 รอบ 2 (B) ▸ เดิมตั้ง 3 ชนิดเป็น 3 รูปแบบคนละแบบ (INV-{ปีสั้น}{เดือน} · QO-{ปี}-{00000} · EXP-{0000}) ⇒ ผู้ทดสอบเห็นเลขผสม
+//   (U12/G12) ทั้งที่ค่าเริ่มต้นจริงของระบบเป็นแบบเดียว · ตอนนี้ทุกชนิดใช้ค่าเริ่มต้น <คำนำหน้า>-{ปี}-{เดือน}-{0000}
+//   **ยกเว้น 1 ตัวอย่างที่ตั้งใจ**: ใบเสนอราคา = "ร้านตั้งรูปแบบเอง" (รายปี) — ข้อสอบ seed-check S14/S15 · doc-settings T17 ·
+//   visual 8.1 พิสูจน์ว่ารูปแบบของร้านใช้กับใบถัดไปเท่านั้น (ใบที่ seed ออกไปก่อนคงเลขเดิม) · นโยบายรีเซ็ตอื่นทดสอบในร้านทิ้งของ doc-settings
 const SEED_SEQ = {
-  INVOICE: { prefix: "INV", pattern: "INV-{ปีสั้น}{เดือน}-{0000}", reset: "MONTH" as const },
-  QUOTATION: { prefix: "QO", pattern: "QO-{ปี}-{00000}", reset: "YEAR" as const },
-  EXPENSE: { prefix: "EXP", pattern: "EXP-{0000}", reset: "NONE" as const },
+  QUOTATION: { prefix: "QO", pattern: "QO-{ปี}-{00000}", reset: "YEAR" as const }, // ⚑ ตัวอย่าง "รูปแบบที่ร้านตั้งเอง"
 };
 {
   const r = await docSet.saveDocSettings(SETTINGS_CTX, { sequences: SEED_SEQ });
@@ -1885,8 +1914,11 @@ const SEED_NOTES = {
       },
     },
     publicView: { enabled: true, showOutstanding: true, promptPayButton: true, expiryDays: 0 },
+    receipt: { autoOnPayment: true }, // ACC T2.8 — เปิดกลับเป็นค่าเริ่มต้น (ดูหัวสคริปต์)
     autoTaxInvoice: {
       mode: "ON_PAYMENT",
+      goodsOnIssue: true, // ACC T1.2 — เปิดกลับเป็นค่าเริ่มต้นหลังสร้างข้อมูลเก่าเสร็จ (ดูหัวสคริปต์)
+      depositOnReceipt: true, // ACC T2.6 — เปิดกลับเป็นค่าเริ่มต้น (ดูหัวสคริปต์)
       posAbbreviated: true,
       legalText: "ใบกำกับภาษีนี้ออกตามมาตรา 86/4 แห่งประมวลรัษฎากร",
     },
@@ -2199,7 +2231,9 @@ async function seedAttachment(input: {
   docTypeHint?: string;
   notAccounting?: boolean;
 }) {
-  const up = await storageSvc.uploadFile({ tenantId }, { kind: "ATTACHMENT", filename: input.fileName, contentType: input.contentType, data: input.bytes });
+  // ACC merge (19 พ.ย.) ▸ ไม่มีอะไรออกจากเครื่อง: ที่เก็บไฟล์ปิด (env QC ตัดกุญแจ Bunny) ⇒ ฉีดตัวเก็บว่างในเครื่อง (ไฟล์ไม่ถูกส่งไปไหน · แถว FileAsset/ไฟล์แนบยังเกิดครบ · URL ตาม SHARK_BUNNY_CDN เช่น https://qc-files.invalid)
+  //   ที่เก็บไฟล์เปิด = ทางเดิม (อัปโหลดจริง) ◂
+  const up = await storageSvc.uploadFile({ tenantId }, { kind: "ATTACHMENT", filename: input.fileName, contentType: input.contentType, data: input.bytes }, storageSvc.storageEnabled() ? undefined : { put: async () => {} });
   if (!up.ok) throw new Error(`อัปโหลดไฟล์ตัวอย่าง ${input.fileName} ไม่สำเร็จ: ${up.error}`);
   const res = await att.createAttachment({
     tenantId,
@@ -2465,7 +2499,7 @@ const expected = {
     "เฉลยชุดเดียวของงานบัญชี V2 — เขียนโดย scripts/seed-acc-v2-qc.mts ทุกครั้งที่ seed · จำนวนเงินเป็นสตางค์ (integer)",
   generatedAt: new Date().toISOString(),
   today: QC.today,
-  oracleValidUntil: QC.oracleValidUntil,
+  asOf: QC.asOfIso,
   tenantId,
   tenantName: QC.tenantName,
   ownerEmail: QC.ownerEmail,
@@ -2490,19 +2524,24 @@ const expected = {
       { key: "role2", name: "ผู้อนุมัติ", capSatang: 5_000_000 },
     ],
     /** คีย์สิทธิ์ที่ "พนักงานขาย" ต้องได้จริงบน Membership.permissions */
-    salesKeys: ["account.contact.manage", "account.doc.create", "account.doc.public_link", "account.doc.view", "account.product.manage"],
+    // audit 1214 A2 ▸ ORACLE-EDIT: SALES_CELLS ติ๊กผู้ติดต่อ/สินค้าแค่ "ดู" ⇒ รุ่น 3 = คีย์ดู (เดิมช่องดูถือคีย์จัดการ = ดูอย่างเดียวแต่แก้ได้)
+    salesKeys: ["account.contact.view", "account.doc.create", "account.doc.public_link", "account.doc.view", "account.product.view"],
     /** คีย์สิทธิ์ที่ "ผู้อนุมัติ" ต้องได้จริง (+ เพดาน 5,000,000 สตางค์) */
     approverKeys: [
       "account.approve.limit",
       "account.doc.approve",
       "account.doc.issue",
       "account.doc.view",
+      // audit 1214 รอบ 2 (A): แถวรายจ่าย (ดู + อนุมัติ) เป็นเจ้าของคีย์ฝั่งรายจ่ายเอง
+      "account.expense.approve",
+      "account.expense.issue",
+      "account.expense.view",
       "account.journal.view",
       "account.report.view",
       "account.tax.view",
     ],
     approverCapSatang: 5_000_000,
-    accountActionKeys: 36,
+    accountActionKeys: 42, // audit 1214 รอบ 2 (A): +4 account.expense.view|create|issue|approve · A2: +2 account.contact.view · account.product.view (ORACLE-EDIT)
     /** คนที่ไม่มีสิทธิ์บัญชีเลย (ตัวคุมผลลบของตัวกรองตารางผู้ใช้งาน) */
     noAccountEmail: "pos@siamdive-qc.test",
     /** ผู้ใช้ที่ต้องเห็นในตาราง §9.4 (เจ้าของ · ผู้จัดการ · ขาย · อนุมัติ · ผู้อัปโหลดเอกสารจาก 7.1) */
@@ -2863,8 +2902,13 @@ const expected = {
 };
 writeFileSync(QC.expectedPath, `${JSON.stringify(expected, null, 2)}\n`);
 
-console.log(`\n✅ seed เสร็จ — เขียนเฉลยลง ${QC.expectedPath} · ACC_V2_SEED=created`);
-console.log("   ⚠️ เฉลยหน้าหลัก (คีย์ dashboard) ถูกเขียนทับไปด้วย — รันต่อ: QC_ENV_FILE=.env.qc pnpm tsx scripts/acc-v2-expected-dashboard.mts");
+// T0.3d: seed เขียนทับเฉลยทั้งไฟล์ ⇒ สร้างคีย์ที่ตัวสร้างเฉลยแยกเขียน (dashboard · contacts · contactProfile/mergeDuplicate)
+//   ต่อทันทีในตัว seed เอง — เดิมพึ่งให้ qc-all รันต่อ ⇒ seed มือ (ไม่ผ่าน qc-all) ได้เฉลยขาดคีย์ (seed-check J1 แดง)
+for (const gen of ["acc-v2-expected-dashboard.mts", "acc-v2-expected-contacts.mts", "acc-v2-expected-contact-profile.mts"]) {
+  const r = spawnSync("pnpm", ["exec", "tsx", pathJoin("scripts", gen)], { stdio: "inherit", env: process.env });
+  if (r.status !== 0) throw new Error(`seed: สร้างเฉลย scripts/${gen} ล้ม (exit ${r.status})`);
+}
+console.log(`\n✅ seed เสร็จ — เขียนเฉลยลง ${QC.expectedPath} (+ dashboard · contacts · contactProfile) · ACC_V2_SEED=created`);
 console.log(`   ค้างรับ ฿${bahtStr(stats.receivable)} · ${stats.overdueCount} ใบพ้นกำหนด ฿${bahtStr(stats.overdueAmount)}`);
 console.log(`   ค้างจ่าย ฿${bahtStr(pay.payable)} · เงินคงเหลือรวม ฿${bahtStr(sum(balances.map((b) => b.balance)))}`);
 console.log(`   ระบบบัญชี /app/sys/${systemId}`);

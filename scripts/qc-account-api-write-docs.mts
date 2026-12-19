@@ -25,6 +25,7 @@ const idem = () => ({ "idempotency-key": `c1-${Date.now()}-${Math.random().toStr
 
 let tid = "";
 let tidB = "";
+let ownerUserId = "";
 try {
   const acc = (await import("@/lib/modules/account/service" as string)) as Record<string, (...a: Any[]) => Promise<Any>>;
   const gl = (await import("@/lib/modules/account/gl" as string)) as Record<string, (...a: Any[]) => Promise<Any>>;
@@ -48,8 +49,15 @@ try {
   tidB = tB.id;
   const accB = await sys.createSystem(tidB, "ACCOUNT", "บัญชี B");
   const issueScopes = scopes.expandBundles(["issue-and-collect"]) as string[];
-  const kWrite = await ak.createApiKey({ tenantId: tid }, "C1 write", { scopes: issueScopes, systemId: SYS });
-  const kDanger = await ak.createApiKey({ tenantId: tid }, "C1 danger", { scopes: [...issueScopes, "account.doc.void", "account.doc.approve"], systemId: SYS });
+  // ORACLE-EDIT audit 1214 RV2 (SF5): คีย์ที่ไม่รู้ผู้ออก (ไม่มี createdById) ออก/อนุมัติเอกสารชนิดที่มีวงเงิน (ค่าใช้จ่าย · PO) ไม่ได้แล้ว
+  //   ⇒ คีย์ที่ข้อสอบใช้ออก/อนุมัติ = คีย์ที่เจ้าของร้านออก (สิทธิ์/ผลที่ตรวจเท่าเดิม) · การปฏิเสธคีย์ไม่มีผู้ออกตรวจใน qc-acc-v2-audit1214-rv2 SF5
+  const c1Owner = await prisma.user.create({ data: { email: `qc-api-c1-owner-${Date.now()}@qc.local`, name: "เจ้าของ C1" } });
+  ownerUserId = c1Owner.id;
+  await prisma.membership.create({ data: { userId: c1Owner.id, tenantId: tid, role: "OWNER", unitAccess: ["*"], permissions: {}, acceptedAt: new Date() } });
+  const kWrite = await ak.createApiKey({ tenantId: tid }, "C1 write", { scopes: issueScopes, systemId: SYS, createdById: c1Owner.id });
+  // ORACLE-EDIT (audit 1214 รอบ 2 · A): อนุมัติใบสั่งซื้อ (ฝั่งรายจ่าย) ต้องมี account.expense.approve ด้วย — คีย์ "อันตราย" ของชุดนี้ถือคู่ทั้งสองฝั่ง
+  const kDanger = await ak.createApiKey({ tenantId: tid }, "C1 danger", { scopes: [...issueScopes, "account.doc.void", "account.doc.approve", "account.expense.approve"], systemId: SYS, createdById: c1Owner.id });
+  const kDocApproveOnly = await ak.createApiKey({ tenantId: tid }, "C1 doc.approve only", { scopes: [...issueScopes, "account.doc.approve"], systemId: SYS, createdById: c1Owner.id });
   const kRead = await ak.createApiKey({ tenantId: tid }, "C1 read", { scopes: scopes.expandBundles(["read-only"]), systemId: SYS });
   const kB = await ak.createApiKey({ tenantId: tidB }, "C1 B", { scopes: issueScopes, systemId: accB.id });
 
@@ -161,6 +169,8 @@ try {
   chk("C1-W5.2", "issue PO = ส่งอนุมัติ → docNo PO… status AWAITING_APPROVAL", poSubmit.status === 200 && poSubmit.body?.data?.status === "AWAITING_APPROVAL" && /^PO/.test(poSubmit.body?.data?.docNo ?? ""), "AWAITING_APPROVAL", `${poSubmit.status} ${JSON.stringify(poSubmit.body?.data)}`);
   const apprDenied = await call("POST", `/documents/${poId}/approve`, W);
   chk("C1-W5.3", "approve ด้วยคีย์ไม่มี doc.approve → 403 scope_missing", apprDenied.status === 403 && code(apprDenied) === "scope_missing", "403", `${apprDenied.status}`);
+  const apprRevOnly = await call("POST", `/documents/${poId}/approve`, kDocApproveOnly.rawKey);
+  chk("C1-W5.3b", "audit 1214 รอบ 2: approve ใบสั่งซื้อด้วยคีย์ที่มีแค่ doc.approve (ฝั่งรายรับ) → 403 ต้องการ account.expense.approve", apprRevOnly.status === 403 && code(apprRevOnly) === "scope_missing", "403", `${apprRevOnly.status}`);
   const appr = await call("POST", `/documents/${poId}/approve`, D);
   chk("C1-W5.4", "approve ด้วยคีย์มี doc.approve → 200 status APPROVED", appr.status === 200 && appr.body?.data?.status === "APPROVED", "APPROVED", `${appr.status} ${appr.body?.data?.status}`);
   const poConv = await call("POST", `/documents/${poId}/convert`, W, {});
@@ -208,6 +218,24 @@ try {
   chk("C1-W8.4", "POST /recurring/{id}/active {active:false} → 200 active=false", ruleOff.status === 200 && ruleOff.body?.data?.active === false, "false", `${ruleOff.status} ${ruleOff.body?.data?.active}`);
   const ruleDel = await call("DELETE", `/recurring/${ruleId}`, W);
   chk("C1-W8.5", "DELETE /recurring/{id} → 200 แล้ว GET → 404", ruleDel.status === 200 && (await call("GET", `/recurring/${ruleId}/runs`, W)).status === 404, "404", `${ruleDel.status}`);
+  // audit 1214 S-H1 ▸ คีย์ที่สร้างเอกสารได้แต่ "ออก" ไม่ได้ ต้องให้ระบบออกเอกสารแทนผ่านกฎ autoApprove ไม่ได้ ◂
+  const kCreateOnly = await ak.createApiKey({ tenantId: tid }, "C1 create-only", { scopes: issueScopes.filter((s) => s !== "account.doc.issue"), systemId: SYS, createdById: c1Owner.id });
+  const CO = kCreateOnly.rawKey;
+  const ruleBody = { name: "ออกเองอัตโนมัติ", docType: "INVOICE", contactId: customer.id, frequency: "MONTHLY", dayOfMonth: 1, startDate: today, endDate: null, leadDays: 60, autoApprove: true, active: true, template: { priceMode: "EXCL_VAT", lines: [{ name: "บริการ", description: "ค่าบริการ", qty: 1, unitName: null, unitPriceSatang: 100000, vatRateBp: 700, discountSatang: 0, productId: null, accountId: null }], note: "", tags: [], dueDays: null } };
+  const coAuto = await call("POST", "/recurring", CO, ruleBody);
+  chk("C1-W8.6", "S-H1: คีย์ไม่มี account.doc.issue สร้างกฎ autoApprove → 403 ไม่สร้างกฎ", coAuto.status === 403 && (await prisma.accountRecurringRule.count({ where: { systemId: SYS, name: "ออกเองอัตโนมัติ" } })) === 0, "403", `${coAuto.status} ${JSON.stringify(coAuto.body).slice(0, 160)}`);
+  const coDraft = await call("POST", "/recurring", CO, { ...ruleBody, name: "ร่างของคีย์สร้าง", autoApprove: false, active: false });
+  const coId = coDraft.body?.data?.id;
+  const coPatch = await call("PATCH", `/recurring/${coId}`, CO, { autoApprove: true });
+  chk("C1-W8.7", "S-H1: คีย์ไม่มี account.doc.issue PATCH autoApprove:true → 403", coDraft.status === 200 && coPatch.status === 403, "200 · 403", `${coDraft.status} · ${coPatch.status}`);
+  const ownerAuto = await call("PATCH", `/recurring/${coId}`, W, { autoApprove: true });
+  const coActive = await call("POST", `/recurring/${coId}/active`, CO, { active: true });
+  chk("C1-W8.8", "S-H1: เปิดใช้กฎ autoApprove (ที่คีย์มีสิทธิ์ตั้งไว้) ด้วยคีย์ไม่มีสิทธิ์ออก → 403", ownerAuto.status === 200 && coActive.status === 403, "200 · 403", `${ownerAuto.status} · ${coActive.status}`);
+  await call("POST", `/recurring/${coId}/active`, W, { active: true });
+  const coRun = await call("POST", `/recurring/${coId}/run`, CO);
+  const coDocs = await prisma.accountRecurringRun.findMany({ where: { ruleId: coId }, select: { documentId: true } });
+  const coIssued = await prisma.accountDocument.count({ where: { id: { in: coDocs.map((r) => r.documentId) }, docNo: { not: null } } });
+  chk("C1-W8.9", "S-H1: /run ด้วยคีย์ไม่มีสิทธิ์ออก → ได้แค่ร่าง (issued 0 · ไม่มีเลขที่)", coRun.status === 200 && coRun.body?.data?.created >= 1 && coRun.body?.data?.issued === 0 && coIssued === 0, "created ≥1 · issued 0", `${coRun.status} ${JSON.stringify(coRun.body?.data)} docNo=${coIssued}`);
 
   // ═══ W9 ข้ามร้าน + audit นับ ═══
   const crossPatch = await call("PATCH", `/documents/${qtId}`, kB.rawKey, { note: "hack" });
@@ -220,13 +248,20 @@ try {
   // ═══ W10 registry ═══
   const registry = (await import("@/lib/modules/account/api/registry" as string)) as Record<string, Any>;
   const ops = registry.ACCOUNT_OPS as Any[];
-  const need: [string, string, string][] = [["documents.create", "write", "account.doc.create"], ["documents.update", "write", "account.doc.create"], ["documents.delete", "write", "account.doc.create"], ["documents.issue", "write", "account.doc.issue"], ["documents.convert", "write", "account.doc.create"], ["documents.respond", "write", "account.doc.create"], ["documents.approve", "write", "account.doc.approve"], ["documents.reject", "write", "account.doc.approve"], ["documents.void", "danger", "account.doc.void"], ["documents.receive", "write", "account.payment.record"], ["documents.deposits", "read", "account.doc.view"], ["documents.set-deposits", "write", "account.doc.create"], ["documents.public-link", "write", "account.doc.public_link"], ["documents.set-tags", "write", "account.doc.create"], ["documents.add-attachment", "write", "account.doc.create"], ["documents.delete-attachment", "write", "account.doc.create"], ["documents.remind", "write", "account.doc.view"], ["favorites.save", "write", "account.doc.create"], ["recurring.create", "write", "account.doc.create"], ["recurring.update", "write", "account.doc.create"], ["recurring.set-active", "write", "account.doc.create"], ["recurring.delete", "write", "account.doc.create"], ["recurring.run", "write", "account.doc.create"]];
+  const need: [string, string, string][] = [["documents.create", "write", "account.doc.create"], ["documents.update", "write", "account.doc.create"], ["documents.delete", "write", "account.doc.create"], ["documents.issue", "write", "account.doc.issue"], ["documents.convert", "write", "account.doc.create"], ["documents.respond", "write", "account.doc.create"], ["documents.approve", "write", "account.doc.approve"], ["documents.reject", "write", "account.doc.approve"], ["documents.void", "danger", "account.doc.void"], ["documents.receive", "write", "account.payment.record"], ["documents.deposits", "read", "account.doc.view"], ["documents.set-deposits", "write", "account.doc.create"], ["documents.public-link", "write", "account.doc.public_link"], ["documents.set-tags", "write", "account.doc.create"], ["documents.add-attachment", "write", "account.doc.create"], ["documents.delete-attachment", "write", "account.doc.create"], ["documents.remind", "write", "account.payment.record"] /* ORACLE-EDIT (S2-A · R2 กลาง 3): ทวงถาม = ส่งอีเมล ⇒ payment.record เท่าหน้าจอ */, ["favorites.save", "write", "account.doc.create"], ["recurring.create", "write", "account.doc.create"], ["recurring.update", "write", "account.doc.create"], ["recurring.set-active", "write", "account.doc.create"], ["recurring.delete", "write", "account.doc.create"], ["recurring.run", "write", "account.doc.create"]];
   const bad = need.filter(([id, kind, action]) => { const o = ops.find((x) => x.id === id); return !o || o.kind !== kind || o.action !== action; });
   chk("C1-W10.1", "registry มี op ครบ 23 ตัวของ C1 · kind/action ตามสัญญา", bad.length === 0, "ครบ", bad.map(([id]) => id).join(","));
+  // audit 1214 S2-A ▸ op ใหม่ `documents.public-link.revoke` (test S2A-PL) — สัญญา kind/action · พฤติกรรมเต็มอยู่ที่ qc-acc-v2-audit1214-s2a L-PL ◂
+  {
+    const reg = (await import("@/lib/modules/account/api/registry" as string)) as { ACCOUNT_OPS: { id: string; kind: string; action: string; test?: string }[] };
+    const op = reg.ACCOUNT_OPS.find((o) => o.id === "documents.public-link.revoke");
+    chk("S2A-PL", "documents.public-link.revoke · write · account.doc.public_link", op?.kind === "write" && op?.action === "account.doc.public_link", "write/doc.public_link", JSON.stringify(op ? { k: op.kind, a: op.action } : null));
+  }
 } catch (e) {
   chk("CRASH", "จบ", false, "จบ", e instanceof Error ? e.message.slice(0, 260) : String(e));
 } finally {
   const d = async (f: () => Promise<unknown>) => { try { await f(); } catch {} };
+  if (ownerUserId) await d(() => prisma.membership.deleteMany({ where: { userId: ownerUserId } }));
   for (const id of [tid, tidB]) {
     if (!id) continue;
     // ลบตามลำดับ FK: บรรทัด/การชำระ/JV → เอกสาร → อื่น ๆ → tenant (ตาราง account* เป็น tenant-scoped ทั้งหมด)
@@ -237,6 +272,7 @@ try {
     await d(() => prisma.tenant.delete({ where: { id } }));
   }
   await d(() => prisma.$executeRawUnsafe(`DELETE FROM "ChatRateBucket" WHERE key LIKE 'acct:api:%'`));
+  if (ownerUserId) await d(() => prisma.user.delete({ where: { id: ownerUserId } }));
   await prisma.$disconnect();
 }
 const f = cks.filter((c) => !c.ok);

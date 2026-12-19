@@ -19,7 +19,7 @@ import {
   PAYROLL_RULES_FILE, PAYROLL_RULES_SHA, baseRef, commitInBase, pathInBase, changedVsBase, diffHunks, fileAt, makeRegistry, qc4Env, makeFixtures, cleanupFx, residueOf,
   vOf, fitnessNoEnv, importsOf, tagOf, HR_FORBIDDEN_DTO_KEYS, msgParity, testidsOf,
 } from "./qc-hr-lib.mjs";
-import { T, TX, gold, runPure, eqBytes, firstDiff, bufOf, pdfPagesText, thNorm, digitsOf, fillText } from "./qc-hr-h3.6-lib.mjs";
+import { T, TX, gold, runPure, eqBytes, firstDiff, bufOf, pdfPagesText, thNorm, digitsOf, fillText, rdConsistent } from "./qc-hr-h3.6-lib.mjs"; // ORACLE-EDIT (audit 1214 POST · B2): + rdConsistent for S3.18 ◂
 
 const SUITE = "qc-hr-h3.6";
 const ARGV = process.argv.slice(2);
@@ -87,14 +87,14 @@ S2.13|R7|C|R|[pure] SSO refusals S1–S10: code · fields · fixed text
 S2.14|R4 R5|C|R|[pure] properties ×40 sets: Σ 12 monthly files = 1ก per PIN · totals = Σ lines · deterministic · input not mutated
 S2.15|R11|C|R|[pure] taxCertContent C1–C4 exact (payee name/address rules · bahtText) · taxCertDocNo via formatDocNo
 S2.16|R11|C|R|[pure] renderTaxCertPdf(C1): %PDF · 2 pages (ฉบับที่ 1/2) · numbers + Thai content on both · no other ID · same text twice
-S3.0|fix|C|G|[db] [control] fixture: 6 employees · runs R1 v1 PAID · R2 v2 APPROVED · R3 v2 PAID · R4 REVERSED · R5 DRAFT · system B broken v2 · Σ items = totals · no ACCOUNT system in tenant A
+S3.0|fix|C|G|[db] [control] fixture: 6 employees · runs R1 v1 PAID · R2 v2 PAID · R3 v2 PAID · R4 REVERSED · R5 DRAFT · R6 v2 PAID not finalized · system B broken v2 PAID · Σ items = totals · no ACCOUNT system in tenant A — ORACLE-EDIT (audit 1214 POST · B2 PND1/1ก = PAID runs by actual pay date): R2/R6/system B were APPROVED
 S3.1|R1 R9|C|R|[db] profile: owner saves/reads · non-owner payroll holder profileOwner · bad taxId ⇒ person/profile fields · audit {op}
 S3.2|R1|C|R|[db] person: gate holder saves title/first/last/ssoPrefix/address parts · read back · bad ssoPrefix ⇒ person text · audit {employeeId} · HrEmployee untouched
-S3.3|R4 R5|C|R|[db] DB1 ภ.ง.ด.1 2031-02 via generateFiling byte-exact · e6 ZERO_INCOME · NOT_PAID · preview = same counts
-S3.4|R4 R5|C|R|[db] DB2 ภ.ง.ด.1ก 2031 byte-exact (after e2 LEAVER cert) · e3 INCOMPLETE · V1_RUN · Σ monthly (Jan/Feb/Mar previews) = annual per employee
+S3.3|R4 R5|C|R|[db] DB1 ภ.ง.ด.1 2031-02 via generateFiling byte-exact · e6 ZERO_INCOME · no warning (every run of the month is PAID) · preview = same counts — ORACLE-EDIT (audit 1214 POST · B2 PND1/1ก = PAID runs by actual pay date): NOT_PAID expectation moved to S3.18
+S3.4|R4 R5|C|R|[db] DB2 ภ.ง.ด.1ก 2031 byte-exact (after e2 LEAVER cert) · e3 INCOMPLETE · NOT_FINAL + V1_RUN (ORACLE-EDIT (audit 1214 POST · B2 PND1/1ก = PAID runs by actual pay date): no NOT_PAID — nothing unpaid in 2031) · Σ monthly (Jan/Feb/Mar previews) = annual per employee
 S3.5|R6|C|R|[db] DB3 SSO R2 defaults byte-exact (TIS620 · CLAMPED · 15/03/2574) · e4 ssoPrefix · e6 NOT_INSURED · DB3A ACTUAL option bytes
 S3.6|R10 R12|C|R|[db] manifest (sha · bytes · counts · createdAt = now · expiresAt +7 d · options without IDs) · audit generate keys exact · no payroll/outbox write
-S3.7|R10|C|R|[db] download: same bytes + downloads 1 + audit · person edited ⇒ changed · restored ⇒ ok · R2 reversed ⇒ PND changed / SSO status · past expiry ⇒ expired
+S3.7|R10|C|R|[db] download: same bytes + downloads 1 + audit · person edited ⇒ changed · restored ⇒ ok · R2 reversed ⇒ PND changed / SSO status · past expiry ⇒ expired — ORACLE-EDIT (audit 1214 POST · B2 PND1/1ก = PAID runs by actual pay date): R2 restored to PAID
 S3.8|R3 R4|C|R|[db] statuses: DRAFT/REVERSED never in files · SSO on DRAFT ⇒ status · system B broken v2 ⇒ RUN_DATA text naming 2031-02 · no manifest on refusal
 S3.9|R11|C|R|[db] LEAVER e2 ⇒ HR50-2031-0001 formSeq 1 (figures frozen) · e1 LEAVER ⇒ certNotLeft · e2 again ⇒ certExists · audit issue keys · counter row (HR system, WHT_CERT, HR50:2031)
 S3.10|R11|C|R|[db] bulk 2031: issued e1/e4/e5 = 0002/0003/0004 · skipped e2 ALREADY · e3 INCOMPLETE [nationalId] · e6 NO_INCOME · formSeq = 1ก lines
@@ -102,7 +102,7 @@ S3.11|R11|C|R|[db] frozen content: employee name/ID edited after issue ⇒ downl
 S3.12|R11|C|R|[db] void: owner only (certVoidOwner) · reason 1–200 · voided ⇒ download voided · reissue e4 ⇒ 0005 (no reuse) formSeq 4 · 1ก warns CERT_SEQ for e5
 S3.13|R11|C|R|[db] tenant with an ACCOUNT book: first certificate HR50-2031-0001 · no AccountDocument WHT_CERT · no AccountDocSequence row under the book
 S3.14|R9|C|R|[db] self-service: own live certificates only · own PDF ok + audit by SELF · other employee's certId / voided / unlinked user ⇒ no (identical bytes)
-S3.16|R4|C|R|[db] v2 run not finalized (H3.4 stepsJson.finalized ≠ true — posting in progress) is no filing source: 1ก excludes it + NOT_FINAL naming 2031-06 · SSO ⇒ notFinal (guard: stepsJson column absent ⇒ n/a fail)
+S3.16|R4|C|R|[db] v2 run not finalized (H3.4 stepsJson.finalized ≠ true — posting in progress) is no filing source (ORACLE-EDIT (audit 1214 POST · B2 PND1/1ก = PAID runs by actual pay date): R6 stored PAID + not finalized — markPaidRun refuses that state, kept to exercise the defensive guard): 1ก excludes it + NOT_FINAL naming 2031-06 · SSO ⇒ notFinal (guard: stepsJson column absent ⇒ n/a fail)
 S3.15|R13|C|R|[db] DTO keys exact (preview · row · notIncluded · warning · file · certificate · mine) · IDs only as •••last4 · no forbidden key · no contentJson
 S4.1|R9|C|R|[db] 10 viewers × 8 operations: owner + payroll(read+pay all branches) ok · read-only · pay-only · branch-limited · managers · member · self · other tenant ⇒ no · nothing written
 S4.2|X2|C|R|[db] cross system/tenant: system B ctx with file/cert of A · other tenant ctx ⇒ no (identical bytes)
@@ -119,6 +119,8 @@ S2.18|fix r1 F2|C|R|[pure] ORACLE-EDIT (H3.6 fix r1): exclusion per employee per
 S2.19|fix r1 F5|C|R|[pure] ORACLE-EDIT (H3.6 fix r1): U+2028/U+2029 refused/listed like CR/LF — PND firstName/houseNo :char · SSO firstName :char (bank CSV/XLSX cell ⇒ ENCODING is in S8.1 key ls)
 S3.17|fix r1 F4 F6 F7|C|R|[db] ORACLE-EDIT (H3.6 fix r1): ANNUAL before 1 Jan of the next year (BKK) ⇒ certTooEarly (single + bulk) · LEAVER with a future end date ⇒ certNotLeft · PND of a period whose only run is unfinalized ⇒ EMPTY with notFinal + period · bulk stopped mid-run by a profile change ⇒ ok with issued + stopped PROFILE, no wasted number
 S6.2|fix r1 F9|C|R|[db] ORACLE-EDIT (H3.6 fix r1): HEAD to the 3 helpers ⇒ 405, no build/audit/download count · routes export HEAD and refuse non-GET first
+S3.18|B2|C|R|[db] ORACLE-EDIT (audit 1214 POST · B2 PND1/1ก = PAID runs by actual pay date) — new check: system in a tenant with a book · pay entries (hr-payroll#<run>#pay, POSTED) decide month + line date: run planned 2031-07-31 paid 2031-08-02 ⇒ not in 2031-07 (EMPTY · notPaid absent) · in 2031-08 byte-exact DB4 (date 02082574) · APPROVED unpaid 2031-08 run excluded + NOT_PAID · month with only an unpaid run ⇒ EMPTY + notPaid · paid 2031-09-25 (planned 09-30) ⇒ date 25092574 · planned 2031-12-30 paid 2032-01-05 ⇒ 1ก 2031 excludes / 1ก 2032 + ภ.ง.ด.1 2032-01 include
+S3.19|POST2|C|R|[db] ORACLE-EDIT (audit 1214 POST2 · annual 50 ทวิ = the 1ก's runs: PAID by actual pay date) — new check on system E (S3.18 data): x2 (only in APPROVED unpaid RB) ⇒ issue refused NOT_PAID (text notPaid), not issued · x1 ANNUAL 2031 = 82,000 / 2,200 = x1's 1ก 2031 line (RB/RN unpaid excluded, RD paid 2032-01-05 excluded) + warnings [NOT_PAID] · formSeq 1 = x1's row seq in 1ก 2031 · bulk 2031 ⇒ x1 ALREADY · x2 NOT_PAID · candidates notPaid x1+x2 · not stale · x1 ANNUAL 2032 = 43,000 / 1,300 = 1ก 2032 line, formSeq = its row seq
 X12.1|X12|M|G|[run] fitness + fitness-hr without env ⇒ exit 0
 Z1|house|C|G|no residue (4 new tables + AccountDocSequence rows of the QC tenants)
 `.trim().split("\n").map((l) => {
@@ -464,7 +466,7 @@ async function runDb(): Promise<void> {
       { e: E.e3, wht: 0, ssoBase: 1_500_000, ee: 75_000, snap: v1snap(1_500_000, 0, true), gross: 1_500_000 },
       { e: E.e5, wht: 0, ssoBase: 0, ee: 0, snap: v1snap(1_000_000, 0, false), gross: 1_000_000 },
     ]),
-    r2: await mkRun(cA, "2031-02", "2031-02-27", "APPROVED", 2, [
+    r2: await mkRun(cA, "2031-02", "2031-02-27", "PAID", 2, [ // ORACLE-EDIT (audit 1214 POST · B2): was APPROVED — PND1/1ก count PAID runs only ◂
       { e: E.e1, wht: 75_000, ssoBase: 1_750_000, ee: 87_500, snap: v2snap(3_500_000, 25_000, 3_000_000), gross: 3_500_000 },
       { e: E.e2, wht: 0, ssoBase: 1_750_000, ee: 87_500, snap: v2snap(2_000_000, 0, 2_000_000), gross: 2_000_000 },
       { e: E.e4, wht: 0, ssoBase: 1_200_000, ee: 60_000, snap: v2snap(1_200_000, 0, 1_200_000), gross: 1_200_000 },
@@ -476,8 +478,8 @@ async function runDb(): Promise<void> {
     ]),
     r4: await mkRun(cA, "2031-04", "2031-04-30", "REVERSED", 2, [{ e: E.e1, wht: 50_000, ssoBase: 1_750_000, ee: 87_500, snap: v2snap(3_000_000, 0, 3_000_000), gross: 3_000_000 }]),
     r5: await mkRun(cA, "2031-05", "2031-05-29", "DRAFT", 2, [{ e: E.e1, wht: 50_000, ssoBase: 1_750_000, ee: 87_500, snap: v2snap(3_000_000, 0, 3_000_000), gross: 3_000_000 }]),
-    r6: await mkRun(cA, "2031-06", "2031-06-30", "APPROVED", 2, [{ e: E.e1, wht: 50_000, ssoBase: 1_750_000, ee: 87_500, snap: v2snap(3_000_000, 0, 3_000_000), gross: 3_000_000 }], false),
-    rb: await mkRun(cB, "2031-02", "2031-02-27", "APPROVED", 2, [{ e: E.b1, wht: 0, ssoBase: 1_000_000, ee: 50_000, snap: { engineVersion: 2, whtOneOffSatang: 0, ssoWageSatang: 1_000_000 }, gross: 1_000_000 }]),
+    r6: await mkRun(cA, "2031-06", "2031-06-30", "PAID", 2, [{ e: E.e1, wht: 50_000, ssoBase: 1_750_000, ee: 87_500, snap: v2snap(3_000_000, 0, 3_000_000), gross: 3_000_000 }], false), // ORACLE-EDIT (audit 1214 POST · B2): was APPROVED — stored PAID + not finalized (unreachable through markPaidRun) so the NOT_FINAL guard still has a PND source to refuse ◂
+    rb: await mkRun(cB, "2031-02", "2031-02-27", "PAID", 2, [{ e: E.b1, wht: 0, ssoBase: 1_000_000, ee: 50_000, snap: { engineVersion: 2, whtOneOffSatang: 0, ssoWageSatang: 1_000_000 }, gross: 1_000_000 }]), // ORACLE-EDIT (audit 1214 POST · B2): rb was APPROVED — PND1/1ก count PAID runs only ◂
   };
   // S3.0 control
   {
@@ -532,7 +534,7 @@ async function runDb(): Promise<void> {
     ck("S3.3", {
       bytes: eqBytes(g.value?.bytes, want), name: g.value?.fileName === "PND1_0105555000013_000000_2574_02_00_00.txt",
       zero: canon((g.value?.notIncluded ?? []).map((x: Any) => [x.employeeId, x.cause])) === canon([[E.e6, "ZERO_INCOME"]]),
-      warn: canon((g.value?.warnings ?? []).map((w: Any) => w.warning ?? w.code)) === canon(["NOT_PAID"]),
+      warn: canon((g.value?.warnings ?? []).map((w: Any) => w.warning ?? w.code)) === canon([]), // ORACLE-EDIT (audit 1214 POST · B2): was ["NOT_PAID"] (R2 was APPROVED) — every run of 2031-02 is PAID now · NOT_PAID asserted in S3.18 ◂
       preview: pv.value?.lineCount === 3 && pv.value?.totalSatang === 6_700_000 && pv.value?.taxSatang === 75_000,
     }, "DB1 byte-exact", `${firstDiff(g.value?.bytes, want)} ${shown(g)}`);
   }
@@ -568,7 +570,7 @@ async function runDb(): Promise<void> {
     ck("S3.4", {
       bytes: eqBytes(g.value?.bytes, want),
       e3: (g.value?.notIncluded ?? []).some((x: Any) => x.employeeId === E.e3 && x.cause === "INCOMPLETE" && canon(x.fields) === canon(["nationalId"])),
-      warn: canon((g.value?.warnings ?? []).map((w: Any) => w.warning ?? w.code).sort()) === canon(["NOT_FINAL", "NOT_PAID", "V1_RUN"]),
+      warn: canon((g.value?.warnings ?? []).map((w: Any) => w.warning ?? w.code).sort()) === canon(["NOT_FINAL", "V1_RUN"]), // ORACLE-EDIT (audit 1214 POST · B2): was + NOT_PAID — no APPROVED-unpaid run in 2031 now ◂
       prop: annMap.size === 4 && [...annMap].every(([k, v]) => canon(sum.get(k)) === canon(v)),
     }, "DB2 byte-exact · Σ monthly = annual", `${firstDiff(g.value?.bytes, want)} ${shown(g)}`);
   }
@@ -597,7 +599,7 @@ async function runDb(): Promise<void> {
       times: !!m && +m.createdAt === +NOW_FEB.now && +m.expiresAt === +NOW_FEB.now + 7 * DAY,
       noIds: !!m && leaks(JSON.stringify(m.optionsJson ?? {})).length === 0,
       audit: !!aud && srt(Object.keys(aud.after ?? {})) === K.audGen && aud.after.totalSatang === 6_700_000,
-      runs: runs.map((r) => r.status).join(",") === "PAID,APPROVED,PAID,REVERSED,DRAFT,APPROVED" && runs.every((r) => r.filingJson === null),
+      runs: runs.map((r) => r.status).join(",") === "PAID,PAID,PAID,REVERSED,DRAFT,PAID" && runs.every((r) => r.filingJson === null), // ORACLE-EDIT (audit 1214 POST · B2): R2/R6 stored PAID ◂
       outbox: outbox === 0,
     }, "manifest · audit · read-only", short(m, 100));
   }
@@ -615,7 +617,7 @@ async function runDb(): Promise<void> {
     await P.hrPayrollRun.update({ where: { id: R.r2 }, data: { status: "REVERSED" } });
     const revPnd = await dl(fileDb1);
     const revSso = await dl(fileSso);
-    await P.hrPayrollRun.update({ where: { id: R.r2 }, data: { status: "APPROVED" } });
+    await P.hrPayrollRun.update({ where: { id: R.r2 }, data: { status: "PAID" } }); // ORACLE-EDIT (audit 1214 POST · B2): restore the fixture status (PAID) ◂
     const audN = ((await P.auditLog.findMany({ where: { tenantId: TT, action: "hr.filing.download" } })) as Any[]).filter((x) => x.after?.fileId === fileDb1).length;
     ck("S3.7", {
       same: eqBytes(a.value?.bytes, gold("hr-h3.6-db1-pnd1.txt")) && c1 === 1,
@@ -843,7 +845,7 @@ async function runDb(): Promise<void> {
       ids.push(e);
     }
     await mkRun(cD, "2031-01", "2031-01-30", "PAID", 2, ids.map((e) => ({ e, wht: 100, ssoBase: 0, ee: 0, snap: v2snap(100_000, 0, 0), gross: 100_000 })));
-    await mkRun(cD, "2031-06", "2031-06-30", "APPROVED", 2, [{ e: ids[0]!, wht: 100, ssoBase: 0, ee: 0, snap: v2snap(100_000, 0, 0), gross: 100_000 }], false);
+    await mkRun(cD, "2031-06", "2031-06-30", "PAID", 2, [{ e: ids[0]!, wht: 100, ssoBase: 0, ee: 0, snap: v2snap(100_000, 0, 0), gross: 100_000 }], false); // ORACLE-EDIT (audit 1214 POST · B2): was APPROVED — PAID + not finalized keeps "only run unfinalized ⇒ EMPTY notFinal" a PND source ◂
     const lastSec = at("2031-12-31T16:59:59Z"); // 23:59:59 เวลาไทย 31 ธ.ค. 2031
     const early = await S("issueTaxCertificate", cD, V.owner, { employeeId: ids[0], taxYear: 2031, kind: "ANNUAL" }, lastSec);
     const earlyBulk = await S("issueTaxCertificatesBulk", cD, V.owner, { taxYear: 2031 }, lastSec);
@@ -872,6 +874,91 @@ async function runDb(): Promise<void> {
     const routesOk = F.routes.every((p) => /export\s+(async\s+)?function\s+HEAD\b/.test(rd(p)) && /req\.method !== "GET"/.test(rd(p)));
     ck("S6.2", { status: [h1, h2, h3].every((x) => st(x) === 405), noCount: before === after, noAudit: audBefore === audAfter, routes: routesOk }, "HEAD ⇒ 405 before anything", `${st(h1)} ${st(h2)} ${st(h3)} dl ${before}/${after} aud ${audBefore}/${audAfter}`);
   }
+  // ORACLE-EDIT (audit 1214 POST · B2 "ภ.ง.ด.1/1ก = PAID runs by actual pay date", CWT §8 §15) ▸ S3.18 — new check that tells the new rule from the old one.
+  //   System E in the tenant WITH a book (TB). The month and the line date come from the pay entry (AccountJournalEntry refType hr-payroll ·
+  //   key hr-payroll#<run>#pay · POSTED — header rows inserted directly, as the reader only needs date/status/key), not from the planned payDate:
+  //   RA 2031-07 planned 07-31 PAID, paid 2031-08-02 · RB 2031-08 planned 08-29 APPROVED (unpaid) · RC 2031-09 planned 09-30 PAID, paid 09-25 ·
+  //   RN 2031-11 planned 11-27 APPROVED only · RD 2031-12 planned 12-30 PAID, paid 2032-01-05. Old rule (APPROVED+PAID by planned date) would put RA in July,
+  //   RB in August, RD in 1ก 2031 — every assertion below fails under it.
+  {
+    const sE = await sys("ทีม E จ่ายจริง", TB);
+    const cE = { tenantId: TB, systemId: sE };
+    const vB = vOf(bookOwner);
+    await callMod(SV, "saveFilingProfile", [cE, vB, PROFILE]);
+    const x1 = await emp(cE, "E01", "เอกจ่าย", "1102000123454");
+    const x2 = await emp(cE, "E02", "สองค้าง", "3100600999991");
+    await callMod(SV, "saveFilingPerson", [cE, vB, { employeeId: x1, title: "นาย", firstName: "เอกจ่าย", lastName: "ตามจริง" }]);
+    await callMod(SV, "saveFilingPerson", [cE, vB, { employeeId: x2, title: "นาย", firstName: "สองค้าง", lastName: "ยังไม่จ่าย" }]);
+    const it = (e: string, inc: number, wht: number) => ({ e, wht, ssoBase: 0, ee: 0, snap: v2snap(inc, 0, 0), gross: inc });
+    const RA = await mkRun(cE, "2031-07", "2031-07-31", "PAID", 2, [it(x1, 4_000_000, 100_000)]);
+    await mkRun(cE, "2031-08", "2031-08-29", "APPROVED", 2, [it(x1, 4_100_000, 110_000), it(x2, 1_500_000, 0)]);
+    const RC = await mkRun(cE, "2031-09", "2031-09-30", "PAID", 2, [it(x1, 4_200_000, 120_000)]);
+    await mkRun(cE, "2031-11", "2031-11-27", "APPROVED", 2, [it(x1, 4_400_000, 140_000)]);
+    const RD = await mkRun(cE, "2031-12", "2031-12-30", "PAID", 2, [it(x1, 4_300_000, 130_000)]);
+    let n = 0;
+    for (const [runId, day] of [[RA, "2031-08-02"], [RC, "2031-09-25"], [RD, "2032-01-05"]] as const)
+      await P.accountJournalEntry.create({
+        data: { tenantId: TB, systemId: sBook, docNo: `QC36-PAY-${tag}-${++n}`, book: "PAYMENTS", journal: "PAYMENT", date: new Date(`${day}T05:00:00.000Z`), periodKey: day.slice(0, 7), refType: "hr-payroll", refId: runId, source: "AUTO", status: "POSTED", idempotencyKey: `hr-payroll#${runId}#pay` },
+      });
+    const pv = (kind: string, period: string) => callMod(SV, "previewFiling", [cE, vB, { kind, period }, NOW_FEB]);
+    const codes = (r: RO) => canon(((r.value?.warnings ?? []) as Any[]).map((w) => w.warning ?? w.code).sort());
+    const rowsOf = (r: RO) => ((r.value?.rows ?? []) as Any[]).map((x) => [x.employeeId === x1 ? "x1" : x.employeeId === x2 ? "x2" : "?", x.payDate, x.amountSatang, x.taxSatang]);
+    const jul = await pv("PND1", "2031-07");
+    const aug = await callMod(SV, "generateFiling", [cE, vB, { kind: "PND1", period: "2031-08" }, NOW_FEB]);
+    const augPv = await pv("PND1", "2031-08");
+    const sep = await pv("PND1", "2031-09");
+    const nov = await pv("PND1", "2031-11");
+    const dec = await pv("PND1", "2031-12");
+    const jan32 = await pv("PND1", "2032-01");
+    const y31 = await pv("PND1A", "2031");
+    const y32 = await pv("PND1A", "2032");
+    const want = gold("hr-h3.6-db4-pnd1.txt");
+    ck("S3.18", {
+      julEmpty: jul.value?.ok === false && jul.value?.code === "EMPTY" && jul.text === T.empty,
+      augBytes: eqBytes(aug.value?.bytes, want) && rdConsistent(want).ok && aug.value?.fileName === "PND1_0105555000013_000000_2574_08_00_00.txt",
+      augRows: canon(rowsOf(augPv)) === canon([["x1", "2031-08-02", 4_000_000, 100_000]]) && codes(augPv) === canon(["NOT_PAID"]),
+      sepDate: canon(rowsOf(sep)) === canon([["x1", "2031-09-25", 4_200_000, 120_000]]) && codes(sep) === canon([]),
+      novNotPaid: nov.value?.ok === false && nov.value?.code === "EMPTY" && nov.text === T.notPaid,
+      decEmpty: dec.value?.ok === false && dec.value?.code === "EMPTY" && dec.text === T.empty,
+      jan32: canon(rowsOf(jan32)) === canon([["x1", "2032-01-05", 4_300_000, 130_000]]),
+      y31: y31.value?.lineCount === 1 && y31.value?.totalSatang === 8_200_000 && y31.value?.taxSatang === 220_000 && ((y31.value?.rows ?? []) as Any[]).every((r) => r.employeeId === x1) && codes(y31) === canon(["NOT_PAID"]),
+      y32: y32.value?.lineCount === 1 && y32.value?.totalSatang === 4_300_000 && y32.value?.taxSatang === 130_000,
+    }, "month + date = pay entry · unpaid excluded + NOT_PAID", `${firstDiff(aug.value?.bytes, want)} jul ${shown(jul)} aug ${short(rowsOf(augPv), 90)} ${codes(augPv)} sep ${short(rowsOf(sep), 80)} nov ${shown(nov)} dec ${shown(dec)} jan ${short(rowsOf(jan32), 80)} y31 ${y31.value?.lineCount}/${y31.value?.totalSatang}/${y31.value?.taxSatang} ${codes(y31)} y32 ${y32.value?.totalSatang}/${y32.value?.taxSatang}`);
+    // ORACLE-EDIT (audit 1214 POST2 · owner: annual 50 ทวิ follows the actual pay date like 1ก — CWT §7 §8 §15 · ม.50(1)) ▸ S3.19 — same system E.
+    //   Old rule (yearFigures → runsIn: APPROVED+PAID by planned payDate): x2 gets a 2031 certificate of 15,000 (formSeq 1, no 1ก line of its own) ·
+    //   x1 2031 = RA+RB+RC+RN+RD = 210,000 / 6,000 with formSeq 2 (the 1ก 2031 has 1 line) · x1 2032 has nothing ⇒ CERT_NONE. Every key below fails under it.
+    const N31 = { now: new Date("2032-01-10T03:00:00Z") };
+    const N32 = { now: new Date("2033-01-10T03:00:00Z") };
+    const iss = (e: string, y: number, n: Any) => callMod(SV, "issueTaxCertificate", [cE, vB, { employeeId: e, taxYear: y, kind: "ANNUAL" }, n]);
+    const content = async (certId: unknown) => (typeof certId === "string" ? ((await P.hrTaxCertificate.findUnique({ where: { id: certId }, select: { contentJson: true } }))?.contentJson as Any) : null);
+    const c2 = await iss(x2, 2031, N31); // first, so that under the old rule x2 would take formSeq 1
+    const c1 = await iss(x1, 2031, N31);
+    const k1 = await content(c1.value?.certId);
+    const bulk31 = await callMod(SV, "issueTaxCertificatesBulk", [cE, vB, { taxYear: 2031 }, N31]);
+    const cand31 = await callMod(SV, "listCertCandidates", [cE, vB, { taxYear: 2031 }]);
+    const list31 = await callMod(SV, "listTaxCertificates", [cE, vB, { taxYear: 2031 }]);
+    const p31 = await pv("PND1A", "2031");
+    const c32 = await iss(x1, 2032, N32);
+    const k32 = await content(c32.value?.certId);
+    const p32 = await pv("PND1A", "2032");
+    const lineOf = (r: RO, e: string) => ((r.value?.rows ?? []) as Any[]).find((x) => x.employeeId === e);
+    const l31 = lineOf(p31, x1);
+    const l32 = lineOf(p32, x1);
+    const nX2 = await P.hrTaxCertificate.count({ where: { systemId: sE, employeeId: x2 } });
+    ck("S3.19", {
+      x2NotPaid: c2.value?.ok === false && c2.value?.code === "NOT_PAID" && c2.text === T.notPaid && nX2 === 0,
+      x1Fig31: c1.value?.ok === true && k1?.totalSatang === 8_200_000 && k1?.totalTaxSatang === 220_000,
+      x1Eq1ก: !!l31 && k1?.totalSatang === l31.amountSatang && k1?.totalTaxSatang === l31.taxSatang && p31.value?.lineCount === 1,
+      x1Warn: canon(c1.value?.warnings ?? null) === canon(["NOT_PAID"]),
+      seq31: c1.value?.formSeq === 1 && l31?.seq === c1.value?.formSeq,
+      bulk: bulk31.value?.ok === true && canon(((bulk31.value?.skipped ?? []) as Any[]).map((x) => [x.employeeId === x1 ? "x1" : x.employeeId === x2 ? "x2" : "?", x.cause])) === canon([["x1", "ALREADY"], ["x2", "NOT_PAID"]]) && (bulk31.value?.issued ?? []).length === 0,
+      cand: canon(((cand31.value?.items ?? []) as Any[]).map((x) => [x.employeeId === x1 ? "x1" : x.employeeId === x2 ? "x2" : "?", x.certified, x.notPaid])) === canon([["x1", true, true], ["x2", false, true]]),
+      notStale: ((list31.value?.items ?? []) as Any[]).length === 1 && ((list31.value?.items ?? []) as Any[]).every((x) => x.stale === false),
+      x1Year32: c32.value?.ok === true && k32?.totalSatang === 4_300_000 && k32?.totalTaxSatang === 130_000 && !!l32 && k32?.totalSatang === l32.amountSatang && k32?.totalTaxSatang === l32.taxSatang && l32.seq === c32.value?.formSeq && canon(c32.value?.warnings ?? null) === canon([]),
+    }, "50 ทวิ = 1ก line · unpaid ⇒ NOT_PAID · Dec paid Jan ⇒ next year", `x2 ${shown(c2)} n=${nX2} · x1 ${short(c1.value, 120)} ${k1?.totalSatang}/${k1?.totalTaxSatang} line ${short(l31, 120)} · bulk ${short(bulk31.value, 160)} · cand ${short(cand31.value, 200)} · 32 ${short(c32.value, 100)} ${k32?.totalSatang}/${k32?.totalTaxSatang} line ${short(l32, 100)}`);
+  }
+  // ◂ ORACLE-EDIT (audit 1214 POST2) S3.19
+  // ◂ ORACLE-EDIT (audit 1214 POST · B2) S3.18
   // S4.3 privacy sweep (after everything)
   {
     const aud = JSON.stringify(await P.auditLog.findMany({ where: { tenantId: { in: [TT, TB] } } }));
@@ -1026,11 +1113,12 @@ try {
   for (const tid of fx.tenants) {
     for (const t of MINE) if (await exists(t)) await P.$executeRawUnsafe(`DELETE FROM "${t}" WHERE "tenantId" = $1`, tid).catch(() => null);
     await P.$executeRawUnsafe(`DELETE FROM "AccountDocSequence" WHERE "tenantId" = $1`, tid).catch(() => null);
+    await P.$transaction([P.$executeRawUnsafe(`SELECT set_config('shark.ledger_purge', $1, true)`, tid), P.$executeRawUnsafe(`DELETE FROM "AccountJournalEntry" WHERE "tenantId" = $1`, tid)]).catch((e: unknown) => console.log(`  ⚠ cleanup AccountJournalEntry: ${errText(e).slice(0, 90)}`)); // ORACLE-EDIT (audit 1214 POST · B2): S3.18 pay-entry headers ◂
   }
   await cleanupFx(P, fx, SLUG);
   const left = await residueOf(P, fx, SLUG, SLUG_PREFIX);
   for (const tid of fx.tenants)
-    for (const t of [...MINE, "AccountDocSequence"]) {
+    for (const t of [...MINE, "AccountDocSequence", "AccountJournalEntry"]) { // ORACLE-EDIT (audit 1214 POST · B2): + S3.18 pay-entry headers ◂
       if (!(await exists(t))) continue;
       const r = await fx.rawRows(`SELECT count(*)::int AS n FROM "${t}" WHERE "tenantId" = $1`, tid);
       if (!r || Number(r[0]?.n) !== 0) left.push(`${t}=${r?.[0]?.n ?? "?"}`);

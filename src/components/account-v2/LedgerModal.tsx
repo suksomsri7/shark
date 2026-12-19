@@ -5,7 +5,8 @@
 //              อัตราหัก ณ ที่จ่ายเริ่มต้น · ประเภทภาษี · คำอธิบาย
 // pattern เดียวกับ FinanceModal/ContactModal: เรียก server action ตรง · error ใต้ช่อง · ข้อมูลที่กรอกไม่หาย
 
-import { useMemo, useState, useTransition } from "react";
+import { useSaveNavigate } from "./use-save-navigate";
+import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Modal } from "./Modal";
 import { FormField } from "@/components/ui/FormField";
@@ -25,30 +26,30 @@ export type LedgerModalAccount = {
   isSystem: boolean;
 };
 
-const WHT_RATE_OPTS: { value: string; label: string }[] = [
-  { value: "", label: "ไม่ใช้กับบัญชีนี้" },
-  { value: "100", label: "1%" },
-  { value: "150", label: "1.5%" },
-  { value: "200", label: "2%" },
-  { value: "300", label: "3%" },
-  { value: "500", label: "5%" },
-  { value: "1000", label: "10%" },
-];
+/** ACC T0.2 ▸ ตัวเลือกอัตรา = อัตราที่มีผลในตารางค่ากฎหมายของสมุด (ส่งมาจากหน้า server) + ค่าเดิมของบัญชีนี้ — เดิมเป็นรายการตายตัว ◂ */
+function whtRateOpts(rates: readonly number[], current: number | null): { value: string; label: string }[] {
+  const list = [...new Set([...rates.filter((r) => r > 0), ...(current != null && current > 0 ? [current] : [])])].sort((a, b) => a - b);
+  return [{ value: "", label: "ไม่ใช้กับบัญชีนี้" }, ...list.map((bp) => ({ value: String(bp), label: `${bp / 100}%` }))];
+}
 
 export function LedgerModal({
   systemId,
   accountsPath,
   groups,
   account,
+  whtRates,
 }: {
   systemId: string;
   accountsPath: string;
   groups: SubGroupOption[];
   /** null = เพิ่มบัญชีใหม่ */
   account: LedgerModalAccount | null;
+  /** อัตราหัก ณ ที่จ่ายที่มีผลในตารางค่ากฎหมายของสมุด (bp) */
+  whtRates: number[];
 }) {
   const router = useRouter();
-  const [pending, start] = useTransition();
+  const saveNav = useSaveNavigate();
+  const pending = saveNav.busy;
   const [errors, setErrors] = useState<Record<string, string>>({});
 
   const [groupPrefix, setGroupPrefix] = useState(account?.groupPrefix ?? groups[0]?.prefix ?? "");
@@ -77,7 +78,8 @@ export function LedgerModal({
 
   function save() {
     setErrors({});
-    start(async () => {
+    // H-01: รูปแบบกลาง — push อย่างเดียว · กันกดซ้ำจนหน้ารายการขึ้น
+    saveNav.run(async () => {
       const res = await saveLedgerAction(systemId, {
         id: account?.id,
         code: code.trim(),
@@ -89,12 +91,9 @@ export function LedgerModal({
         defaultWhtType: whtRate ? whtType || null : null,
         vatTreatment: vat || null,
       });
-      if (res.ok) {
-        router.push(`${accountsPath}?a=${res.id}`);
-        router.refresh();
-      } else {
-        setErrors(res.fields);
-      }
+      if (res.ok) return `${accountsPath}?a=${res.id}`;
+      setErrors(res.fields);
+      return null;
     });
   }
 
@@ -167,7 +166,7 @@ export function LedgerModal({
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <FormField label="อัตราหัก ณ ที่จ่ายเริ่มต้น" error={errors.defaultWhtRateBp}>
             <select className="input" value={whtRate} onChange={(e) => setWhtRate(e.target.value)} data-testid="coa-modal-wht-rate">
-              {WHT_RATE_OPTS.map((o) => (
+              {whtRateOpts(whtRates, account?.defaultWhtRateBp ?? null).map((o) => (
                 <option key={o.value} value={o.value}>
                   {o.label}
                 </option>

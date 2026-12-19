@@ -222,6 +222,7 @@ export async function rotateApiKey(
         expiresAt,
         createdById: opts.createdById ?? old.createdById,
         rotatedFromId: old.id,
+        mcpEnabledAt: old.mcpEnabledAt, // ACC T6.12 ▸ หมุนคีย์ = ใช้ MCP ต่อได้ตามเดิม ◂
       },
     });
     return { id: row.id, rawKey, prefix };

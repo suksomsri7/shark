@@ -102,17 +102,23 @@ try {
   let allRadios = true;
   for (const id of bundleIds) if (!(await exists(page, sel(`api-key-bundle-${id}`)))) allRadios = false;
   assert("S1.2 ฟอร์มมี radio bundle ครบ 5 ชุด", allRadios, `ขาดบางตัวจาก ${bundleIds.join(",")}`);
-  assert("S1.3 default bundle = issue-and-collect", (await checked(page, sel("api-key-bundle-issue-and-collect"))) === true, "ไม่ถูกเลือก");
+  // audit 1214 H-18: ฟอร์มคีย์ของบัญชีเลือก "อ่านอย่างเดียว" ไว้ก่อน (สิทธิ์น้อยที่สุด) — เดิม issue-and-collect (เขียนได้) · ค่ากลางของแพลตฟอร์มไม่เปลี่ยน
+  assert("S1.3 default bundle = read-only (H-18)", (await checked(page, sel("api-key-bundle-read-only"))) === true && (await checked(page, sel("api-key-bundle-issue-and-collect"))) === false, "ไม่ถูกเลือก");
   assert("S1.4 select หมดอายุ default 365", (await value(page, sel("api-key-ttl"))) === "365", `ค่า ${await value(page, sel("api-key-ttl"))}`);
   assert("S1.5 มีปุ่มกาง scope รายตัว", await exists(page, sel("api-key-scopes-toggle")), "ไม่พบ api-key-scopes-toggle");
   await click(page, sel("api-key-scopes-toggle"));
   await waitFor(page, sel("api-key-scope-account.doc.view"), 4000);
   const icScopes = scopesMod.expandBundles(["issue-and-collect"]) as string[];
+  const roScopes = scopesMod.expandBundles(["read-only"]) as string[];
   let preChecked = true;
-  for (const s of icScopes) if ((await checked(page, sel(`api-key-scope-${s}`))) !== true) preChecked = false;
-  assert("S1.6 กาง scope: ทุก scope ของ issue-and-collect ถูกติ๊กไว้", preChecked, "บางตัวไม่ถูกติ๊ก");
+  for (const s of roScopes) if ((await checked(page, sel(`api-key-scope-${s}`))) !== true) preChecked = false;
+  for (const s of icScopes.filter((x) => !roScopes.includes(x))) if ((await checked(page, sel(`api-key-scope-${s}`))) !== false) preChecked = false;
+  assert("S1.6 กาง scope: ทุก scope ของ read-only ถูกติ๊ก และ scope เขียนของ issue-and-collect ไม่ถูกติ๊ก (H-18)", preChecked, "ไม่ตรงชุด read-only");
   assert("S1.7 scope อันตราย (account.doc.void) ไม่ถูกติ๊ก", (await checked(page, sel("api-key-scope-account.doc.void"))) === false, `${await checked(page, sel("api-key-scope-account.doc.void"))}`);
-  // เปลี่ยน bundle → ติ๊กเปลี่ยนตาม
+  // เปลี่ยน bundle → ติ๊กเปลี่ยนตาม (H-18: ค่าเริ่มเป็น read-only แล้ว ⇒ สลับไป issue-and-collect ก่อนให้ข้อ S1.8 ยังพิสูจน์การเอาออกจริง)
+  await click(page, sel("api-key-bundle-issue-and-collect"));
+  await new Promise((r) => setTimeout(r, 300));
+  assert("S1.7b เลือก issue-and-collect → account.doc.create ถูกติ๊ก", (await checked(page, sel("api-key-scope-account.doc.create"))) === true, "ไม่ถูกติ๊ก");
   await click(page, sel("api-key-bundle-read-only"));
   await new Promise((r) => setTimeout(r, 300));
   assert("S1.8 เลือก bundle read-only → account.doc.create ถูกเอาออก", (await checked(page, sel("api-key-scope-account.doc.create"))) === false, "ยังติ๊กอยู่");
@@ -145,7 +151,10 @@ try {
   assert("S2.12 แถวแสดงชื่อสมุดบัญชีที่ผูก", sysTxt.length > 0, sysTxt, );
 
   // ── หมุนคีย์ ──
-  await click(page, sel(`api-key-rotate-${row1?.id}`));
+  // audit 1214 H-18: หมุนต้องผ่านกล่องยืนยัน (ConfirmDialog: ปุ่ม -trigger → ปุ่มยืนยันในแผ่น -sheet)
+  await click(page, sel(`api-key-rotate-${row1?.id}-trigger`));
+  assert("S3.0 หมุน → มีกล่องยืนยันก่อน (ยังไม่หมุน)", (await waitFor(page, sel(`api-key-rotate-${row1?.id}-sheet`), 4000)) && !(await prisma.apiKey.findFirst({ where: { tenantId: TID, rotatedFromId: row1?.id } })), "ไม่มีกล่องยืนยัน/หมุนไปแล้ว");
+  await click(page, `${sel(`api-key-rotate-${row1?.id}-sheet`)} button[type=submit]`);
   assert("S3.1 หมุน → rawKey ใหม่โผล่", await waitFor(page, sel("api-key-new"), 15000), "ไม่พบ api-key-new");
   const raw2 = /shark_[0-9a-f]{64}/.exec(await text(page, sel("api-key-new")))?.[0];
   assert("S3.2 rawKey ใหม่ ≠ เดิม", !!raw2 && raw2 !== rawMatch?.[0], `${raw2?.slice(0, 16)}`);
@@ -154,7 +163,7 @@ try {
   assert("S3.3 DB: คีย์เก่าเพิกถอน · คีย์ใหม่ rotatedFromId ชี้เก่า · scopes/systemId เท่าเดิม", !!old?.revokedAt && !!rot && rot.systemId === SYS && JSON.stringify([...(rot.scopesJson as string[])].sort()) === JSON.stringify(scopes1), JSON.stringify({ oldRevoked: !!old?.revokedAt, rot: !!rot }));
   await page.reload({ waitUntil: "domcontentloaded" });
   const oldRowTxt = await text(page, sel(`api-key-row-${row1?.id}`));
-  assert("S3.4 แถวคีย์เก่าขึ้น 'เพิกถอนแล้ว' และไม่มีปุ่มหมุน", /เพิกถอน/.test(oldRowTxt) && !(await exists(page, sel(`api-key-rotate-${row1?.id}`))), oldRowTxt.slice(0, 80));
+  assert("S3.4 แถวคีย์เก่าขึ้น 'เพิกถอนแล้ว' และไม่มีปุ่มหมุน", /เพิกถอน/.test(oldRowTxt) && !(await exists(page, sel(`api-key-rotate-${row1?.id}-trigger`))), oldRowTxt.slice(0, 80));
 
   // ── สร้างคีย์ 2: read-only · ไม่หมดอายุ · เอา tax.view ออก ──
   await page.type(sel("api-key-name"), NAME2);
@@ -178,7 +187,10 @@ try {
   assert("S4.5 แถวคีย์ 2 บอกว่ากำหนดเอง/ไม่ครบชุด (ไม่ใช่ป้าย read-only เต็ม)", bundle2.length > 0 && !/^อ่านอย่างเดียว$/.test(bundle2), bundle2, );
 
   // ── เพิกถอน ──
-  await click(page, sel(`api-key-revoke-${row2?.id}`));
+  // audit 1214 H-18: เพิกถอนผ่านกล่องยืนยัน
+  await click(page, sel(`api-key-revoke-${row2?.id}-trigger`));
+  assert("S5.0 เพิกถอน → มีกล่องยืนยันก่อน", await waitFor(page, sel(`api-key-revoke-${row2?.id}-sheet`), 4000), "ไม่มีกล่องยืนยัน");
+  await click(page, `${sel(`api-key-revoke-${row2?.id}-sheet`)} button[type=submit]`);
   await new Promise((r) => setTimeout(r, 1500));
   const row2b = await prisma.apiKey.findUnique({ where: { id: row2?.id } }) as Any;
   assert("S5.1 เพิกถอนคีย์ 2 → DB revokedAt ตั้ง", !!row2b?.revokedAt, "ยังไม่เพิกถอน");

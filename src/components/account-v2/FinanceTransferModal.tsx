@@ -3,8 +3,9 @@
 // FinanceTransferModal — เมนู ⋮ "โอน" / ปุ่ม "โอนระหว่างช่องทาง" หัวหน้า (WO 5.1 · DESIGN-SPEC-V2 §10.1)
 // transferId สุ่มครั้งเดียวตอนเปิด modal (useState initializer) — ส่งไปกับทุกครั้งที่กด "โอนเงิน" รวมถึง
 // ตอน retry เดิม ⇒ กดซ้ำ/network retry ไม่โพสต์ JV ซ้ำ (gl.postFinanceTransfer idempotent ต่อ transferId นี้)
-import { useCallback, useState, useTransition } from "react";
+import { useCallback, useState } from "react";
 import { useRouter } from "next/navigation";
+import { useSaveNavigate } from "./use-save-navigate";
 import { Modal } from "./Modal";
 import { FormField } from "@/components/ui/FormField";
 import { DateInput } from "./DateInput";
@@ -34,7 +35,10 @@ export function FinanceTransferModal({
   const [date, setDate] = useState(todayIso());
   const [note, setNote] = useState("");
   const [error, setError] = useState("");
-  const [pending, start] = useTransition();
+  // H-01 (ต่อจาก B05): เดิม push แล้ว refresh ทันที — refresh ยกเลิกการเปลี่ยนหน้า ⇒ แผ่นค้างปุ่ม "โอนแล้ว" ไม่ปิด
+  //   ใช้รูปแบบกลาง useSaveNavigate: กันกดซ้ำ (ref) + ป้าย "กำลังโอน…" จนหน้ารายการขึ้นจริง · ล้ม = ปลดให้แก้แล้วกดใหม่ (transferId เดิม)
+  const saveNav = useSaveNavigate();
+  const pending = saveNav.busy;
 
   const close = useCallback(() => router.push(financePath), [router, financePath]);
 
@@ -43,11 +47,18 @@ export function FinanceTransferModal({
     if (fromId === toId) return setError("บัญชีต้นทางและปลายทางต้องต่างกัน");
     const amt = bahtToSatang(amount);
     if (amt <= 0) return setError("จำนวนเงินต้องมากกว่า 0");
-    start(async () => {
-      const res = await transferFinanceActionDirect(systemId, { transferId, fromId, toId, amount: amt, date, note });
-      if (!res.ok) return setError(res.reason);
-      router.push(`${financePath}?ok=transfer`);
-      router.refresh();
+    saveNav.run(async () => {
+      try {
+        const res = await transferFinanceActionDirect(systemId, { transferId, fromId, toId, amount: amt, date, note });
+        if (!res.ok) {
+          setError(res.reason);
+          return null;
+        }
+        return `${financePath}?ok=transfer`;
+      } catch {
+        setError("โอนไม่สำเร็จ ลองใหม่อีกครั้ง");
+        return null;
+      }
     });
   };
 

@@ -2,8 +2,10 @@
 // ใช้ 2 ที่: เมนูเว็บ (src/app/app/layout.tsx → NavDrawer/NavRail · ต่อ children เอง) และ
 //   แอปมือถือ GET /api/mobile/secretary/systems (ตาราง "เปิดระบบ" ในชีตกิจการ) ⇒ ผู้ใช้เห็นระบบชุดเดียวกัน ลำดับเดียวกัน ป้ายเดียวกัน
 // ลำดับ: หน่วยธุรกิจ (BusinessUnit · /app/u/<slug>) → ระบบ feature (AppSystem · /app/sys/<id>) → ระบบหน้า fixed ที่เปิดแล้ว (KB /app/kb · PAGES /app/pages)
-// สิทธิ์: เหมือนเมนูเว็บเดิมทุกข้อ — ไม่มีการกรองรายการ · ระบบแชทที่ผู้ใช้ไม่มีสิทธิ์อ่านแชท ⇒ href = หน้าเชื่อมช่องทาง (ด่านจริง requireChatRead())
-//   ผู้เรียกตัดสิน `chatRead` เอง ด้วย evaluate(membership, { module: "chat", action: CHAT_READ_ACTION }) — ตัวเดียวกันทั้งเว็บและแอป
+// สิทธิ์: ระบบที่ผู้ใช้เปิดไม่ได้ไม่อยู่ในรายการ (audit 1214 รอบ 2 · D2 — เดิมไม่กรองเลย ⇒ เมนูพาไปหน้า 500/404):
+//   แชท = ต้องอ่านแชทได้ (`chatRead` · เดิมพาไปหน้าเชื่อมช่องทาง ซึ่งเรียก requireChatRead() เองจึงโยน 500 เสมอ) ·
+//   คลังสินค้า = ต้องอ่านคลังได้ (`inventoryRead` · ด่านจริง requireInventoryPage = 404) · ไม่ส่ง inventoryRead = ไม่กรองคลัง (ผู้เรียกเดิม)
+//   ผู้เรียกตัดสินเอง ด้วย evaluate(membership, { module: "chat", action: CHAT_READ_ACTION }) / canReadInventory(membership) — ตัวเดียวกันทั้งเว็บและแอป
 // บริสุทธิ์ (ไม่แตะ DB/สิทธิ์) — ผู้เรียก query units/appSystems เอง
 import { FIXED_PAGE_SYSTEMS, SYSTEM_DEFS, isFixedPageSystem, systemDef } from "@/lib/systems";
 
@@ -24,13 +26,15 @@ export type NavSystem = {
 export function navSystems(
   units: readonly { id: string; slug: string; name: string; type: string }[],
   appSystems: readonly { id: string; name: string; type: string }[],
-  opts: { chatRead: boolean },
+  opts: { chatRead: boolean; inventoryRead?: boolean },
 ): NavSystem[] {
-  const { chatRead } = opts;
+  const { chatRead, inventoryRead = true } = opts;
   // 14 ธ.ค. (เจ้าของสั่ง): ระบบที่ทะเบียนตั้ง "เร็ว ๆ นี้" (coming_soon) ไม่ขึ้นเมนู/แถบบน แม้ร้านเคยเปิดไว้ — ข้อมูลยังอยู่ · เปิดคืน = ตั้ง available ใน src/lib/systems.ts
   const open = (code: string) => systemDef(code)?.status === "available";
+  // audit 1214 รอบ 2 (D2) ▸ ระบบที่เปิดไม่ได้ตามสิทธิ์ไม่ขึ้นเมนู ◂
+  const canOpen = (type: string) => (type === "CHAT" ? chatRead : type === "INVENTORY" ? inventoryRead : true);
   const liveUnits = units.filter((u) => open(u.type));
-  const liveSystems = appSystems.filter((s) => open(s.type));
+  const liveSystems = appSystems.filter((s) => open(s.type) && canOpen(s.type));
   return [
     ...liveUnits.map((u) => ({
       key: `u-${u.id}`,
@@ -46,7 +50,7 @@ export function navSystems(
       kind: "system" as const,
       code: s.type,
       ref: s.id,
-      href: s.type === "CHAT" && !chatRead ? `/app/sys/${s.id}/chat/channels` : `/app/sys/${s.id}`,
+      href: `/app/sys/${s.id}`,
       icon: systemDef(s.type)?.icon ?? "•",
       label: s.name,
     })),

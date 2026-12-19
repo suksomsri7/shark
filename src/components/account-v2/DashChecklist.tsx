@@ -18,12 +18,15 @@ export function DashChecklist({ checklist, helpHref }: { checklist: ChecklistRes
       <ol className="flex flex-col gap-2">
         {checklist.steps.map((s, i) => (
           <li key={s.key}>
-            <Link
-              href={s.href}
-              data-testid={`checklist-step-${s.key}`}
-              data-done={s.done ? "1" : "0"}
-              className="flex items-center gap-3 rounded-lg border px-3 py-2 text-sm hover:bg-[color:var(--color-surface-2)]"
-            >
+            {/* UR8: ขั้นที่ผู้ใช้เปิดหน้าปลายทางไม่ได้ (href ว่างจาก server) = แสดงสถานะอย่างเดียว ไม่เป็นลิงก์ */}
+            {(() => {
+              const props = {
+                "data-testid": `checklist-step-${s.key}`,
+                "data-done": s.done ? "1" : "0",
+                className: "flex items-center gap-3 rounded-lg border px-3 py-2 text-sm hover:bg-[color:var(--color-surface-2)]",
+              };
+              const content = (
+                <>
               <span
                 aria-hidden
                 className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs"
@@ -36,7 +39,16 @@ export function DashChecklist({ checklist, helpHref }: { checklist: ChecklistRes
                 {s.done ? "✓" : i + 1}
               </span>
               <span className={s.done ? "text-[color:var(--color-muted)] line-through" : undefined}>{s.label}</span>
-            </Link>
+                </>
+              );
+              return s.href ? (
+                <Link href={s.href} {...props}>
+                  {content}
+                </Link>
+              ) : (
+                <div {...props}>{content}</div>
+              );
+            })()}
           </li>
         ))}
       </ol>

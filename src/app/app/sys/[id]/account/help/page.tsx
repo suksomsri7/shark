@@ -1,7 +1,7 @@
 // help/page.tsx — คู่มือเริ่มต้นในแอป 1 หน้า (WO 9.4 §0.3 ข้อ 9 · deliverable F)
 // อ่านอย่างเดียวล้วน (ไม่มี query DB เพิ่มเติมนอกด่านสิทธิ์) — เข้าถึงได้จาก ⌘K "สร้างด่วน" และเช็กลิสต์หน้าหลัก
 import Link from "next/link";
-import { requireAccountPage } from "@/lib/modules/account/guard";
+import { requireAccountPageAnySide } from "@/lib/modules/account/guard";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { AccountIcon } from "@/components/account-v2/AccountIcon";
 
@@ -78,7 +78,7 @@ const FAQ = [
 
 export default async function AccountHelpPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  await requireAccountPage(id, "account.doc.view");
+  await requireAccountPageAnySide(id); // ทะเบียน: "account.doc.view|account.expense.view" (audit 1214 รอบ 2 · A)
   const base = `/app/sys/${id}/account`;
 
   return (

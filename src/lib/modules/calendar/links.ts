@@ -77,20 +77,26 @@ export async function resolveLinks(who: Who, refs: LinkRef[]): Promise<Map<strin
   const docIds = ids("ACCOUNT_DOC");
   if (docIds.length) {
     try {
-      if (membershipCan(who.membership, { module: "account", action: "account.doc.view" }, who.userId)) {
+      // audit 1214 RV2 (SF9) ▸ ตามฝั่งของเอกสาร: ฝั่งรายรับ = account.doc.view · ฝั่งรายจ่าย (รวม 50 ทวิ ทิศ IN) = account.expense.view
+      //   (เดิมถามแค่ doc.view ⇒ ผู้ดูฝั่งรายรับเห็นชื่อผู้ขาย/ยอดค้างจ่ายในลิงก์ปฏิทิน/เลขา · ผู้ดูฝั่งจ่ายอย่างเดียวไม่ได้ลิงก์เลย) ◂
+      const seeRev = membershipCan(who.membership, { module: "account", action: "account.doc.view" }, who.userId);
+      const seeExp = membershipCan(who.membership, { module: "account", action: "account.expense.view" }, who.userId);
+      const { accountDocHrefFor, isExpenseSideDoc } = await import("@/lib/modules/account");
+      if (seeRev || seeExp) {
         for (const systemId of await systemsOf(tenantId, "ACCOUNT")) {
           const rows = await tenantDb({ tenantId, systemId }).accountDocument.findMany({
             where: { tenantId, systemId, id: { in: docIds } },
-            select: { id: true, docType: true, docNo: true, grandTotal: true, paidTotal: true, dueDate: true, contactSnapshot: true, contact: { select: { name: true } } },
+            select: { id: true, docType: true, direction: true, docNo: true, grandTotal: true, paidTotal: true, dueDate: true, contactSnapshot: true, contact: { select: { name: true } } },
           });
           for (const d of rows) {
+            if (!(isExpenseSideDoc(d.docType, d.direction) ? seeExp : seeRev)) continue;
             const snap = (d.contactSnapshot as Record<string, unknown> | null) ?? null;
             const whoName = (typeof snap?.name === "string" ? snap.name : null) ?? d.contact?.name ?? "";
             const no = d.docNo ?? "ฉบับร่าง";
             const owe = d.grandTotal - d.paidTotal;
             const dd = d.dueDate ? new Date(+d.dueDate + 7 * 3_600_000) : null;
             const due = dd ? `ครบ ${dd.getUTCDate()}/${dd.getUTCMonth() + 1}` : "";
-            put({ type: "ACCOUNT_DOC", id: d.id, systemId, label: whoName ? `${whoName} · ${no}` : no, phone: null, body: [no, owe > 0 ? `ค้าง ${satang(owe)}` : "", due].filter(Boolean).join(" · "), deepLink: { kind: "web", path: `/app/sys/${systemId}/account/docs/${d.docType}/${d.id}` } });
+            put({ type: "ACCOUNT_DOC", id: d.id, systemId, label: whoName ? `${whoName} · ${no}` : no, phone: null, body: [no, owe > 0 ? `ค้าง ${satang(owe)}` : "", due].filter(Boolean).join(" · "), deepLink: { kind: "web", path: accountDocHrefFor(systemId, d.docType, d.id) } });
           }
         }
       }

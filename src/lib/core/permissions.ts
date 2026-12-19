@@ -622,16 +622,27 @@ const MODULE_DEFS: readonly ModuleDef[] = [
     actions: {
       // V2 (WO 0.3): แยก "ดู" ออกจาก "สร้าง/แก้" — หน้าอ่านอย่างเดียว (list/detail/print) ใช้ตัวนี้
       // ⚠️ ใครที่มี account.doc.create อยู่เดิม ได้ account.doc.view อัตโนมัติ (ตาราง IMPLIES ใน account/access.ts)
-      "account.doc.view": "ดูเอกสารบัญชี",
-      "account.doc.create": "สร้าง/แก้เอกสารบัญชี",
-      "account.doc.issue": "ออกเอกสารบัญชี (มีผลทางบัญชี)",
-      "account.doc.approve": "อนุมัติเอกสารบัญชี",
+      // audit 1214 รอบ 2 (A): doc.view/create/issue/approve = ฝั่ง **รายรับ** (และหน้าที่ใช้ร่วม) · ฝั่งรายจ่าย
+      //   (ค่าใช้จ่าย ซื้อ ใบสั่งซื้อ ใบกำกับภาษีซื้อ มัดจำจ่าย รับสินค้า สินทรัพย์ รวมจ่าย ไฟล์จ่าย เจ้าหนี้) ใช้ account.expense.* ข้างล่าง
+      //   migration 20270117100000 ให้ทุกคน/คีย์/บทบาทที่ถือ doc.<x> อยู่เดิมได้ expense.<x> ด้วย ⇒ ไม่มีใครเสียสิทธิ์ตอน deploy
+      "account.doc.view": "ดูเอกสารบัญชี (ฝั่งรายรับ)",
+      "account.doc.create": "สร้าง/แก้เอกสารบัญชี (ฝั่งรายรับ)",
+      "account.doc.issue": "ออกเอกสารบัญชี (ฝั่งรายรับ · มีผลทางบัญชี)",
+      "account.doc.approve": "อนุมัติเอกสารบัญชี (ฝั่งรายรับ)",
+      "account.expense.view": "ดูเอกสารฝั่งรายจ่าย (ค่าใช้จ่าย ซื้อ ใบสั่งซื้อ เจ้าหนี้)",
+      "account.expense.create": "สร้าง/แก้เอกสารฝั่งรายจ่าย",
+      "account.expense.issue": "ออกเอกสารฝั่งรายจ่าย (มีผลทางบัญชี)",
+      "account.expense.approve": "อนุมัติเอกสารฝั่งรายจ่าย",
       "account.doc.void": "ยกเลิกเอกสารบัญชี",
       "account.doc.public_link": "สร้างลิงก์ให้ลูกค้าขอใบกำกับภาษี",
       "account.payment.record": "บันทึกรับ/จ่ายเงิน",
       "account.payment.void": "ยกเลิกการชำระเงิน",
-      "account.contact.manage": "จัดการผู้ติดต่อทางบัญชี",
-      "account.product.manage": "จัดการสินค้า/บริการทางบัญชี",
+      // audit 1214 A2 (H-09b) ▸ แยก "ดู" ออกจาก "จัดการ" ของผู้ติดต่อ/สินค้า — view = รายการ/เปิด/ค้นหา/เลือกในฟอร์ม · manage = สร้าง/แก้/ปิดใช้งาน/กลุ่ม/บัญชีธนาคาร/ยอดยกมา ·
+      //   manage/merge ⇒ view อัตโนมัติ (IMPLIES ใน account/implies.ts) · migration 20270119100000 เติม view ให้ผู้ที่ดูเอกสารรายรับได้อยู่เดิม (REST อ่านผู้ติดต่อ/สินค้าเคยใช้ doc.view)
+      "account.contact.view": "ดูผู้ติดต่อทางบัญชี (รายการ · โปรไฟล์ · ค้นหา)",
+      "account.contact.manage": "จัดการผู้ติดต่อทางบัญชี (สร้าง/แก้/ปิดใช้งาน/กลุ่ม)",
+      "account.product.view": "ดูสินค้า/บริการทางบัญชี (รายการ · รายละเอียด · ค้นหา)",
+      "account.product.manage": "จัดการสินค้า/บริการทางบัญชี (สร้าง/แก้/ปิดใช้งาน/ยอดยกมา/สต็อก)",
       "account.document.manage": "จัดการแฟ้มเอกสารบัญชี",
       "account.settings.manage": "แก้ตั้งค่าระบบบัญชี",
       "account.chart.manage": "จัดการผังบัญชี",

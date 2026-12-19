@@ -12,13 +12,14 @@
 //
 // ไฟล์นี้ห้าม import `./proposals` (proposals ต้อง import ที่นี่เพื่อ derive KIND_ACCESS — จะเป็นวงกลม)
 
+import { accountNow } from "@/lib/modules/account/clock";
 import { z } from "zod";
 import { tenantDb } from "@/lib/core/db";
 import type { MembershipCtx } from "@/lib/core/rbac";
 import { docTypeLabel } from "@/lib/modules/account/dashboard";
+import { actorCanOp } from "@/lib/api/actor"; // audit 1214 S2-A ◂
 import {
   ACCOUNT_DENY_TH,
-  actorCan,
   membershipCanAccount,
   membershipFromScopes,
   scopesCanAccount,
@@ -28,7 +29,25 @@ import { jsonSchemaOf } from "@/lib/modules/account/api/openapi";
 import type { ApiOp } from "@/lib/modules/account/api/op";
 import { ACCOUNT_OPS } from "@/lib/modules/account/api/registry";
 import { mapError } from "@/lib/modules/account/api/respond";
+import { vatRateBpAt } from "@/lib/modules/account/legal-values";
+import { publicCitationTh, publicNoteTh } from "@/lib/core/settings/legal/warnings"; // ACC T4 Job 0 ◂
 import { detailsMessageTh, runOpAsActor, validateOpInput, validateWith } from "@/lib/modules/account/api/run";
+import {
+  FenceAckNeeded,
+  IRREVERSIBLE_TEXT,
+  POSTING_OPS,
+  assistantLimitFor,
+  fenceAmountOf,
+  fenceOf,
+  fenceWarningsOf,
+  filedMonthsAmong,
+  irreversibleCategoryOf,
+  knownWarningsOf,
+  monthsTouched,
+  overLimitMessage,
+  type ProposalFence,
+} from "./account-fence"; // ACC T7.6 รั้วของเลขาบัญชี ◂
+import { isLegalWarningCode } from "@/lib/core/settings/legal/warnings";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // 1. ผู้กระทำ (actor) ของฝั่ง AI
@@ -42,11 +61,27 @@ import { detailsMessageTh, runOpAsActor, validateOpInput, validateWith } from "@
  */
 const ASSISTANT_READ_SCOPES = [
   "account.doc.view",
+  "account.expense.view", // audit 1214 รอบ 2 (A) ▸ เอกสารฝั่งรายจ่าย (ตัดด้วยสิทธิ์ของคนถามเหมือนตัวอื่น) ◂
   "account.report.view",
   "account.journal.view",
   "account.tax.view",
   "account.finance.manage",
   "account.asset.manage",
+  // ACC T7.1 ▸ op อ่านที่เปิดใหม่อยู่ใต้ scope ชื่อ manage/ชื่อหน้าที่ (เช็ค · กระทบยอด · ผังบัญชีผูกอัตโนมัติ · เช็กลิสต์ปิดงวด ·
+  //   ค่าตั้ง · คลังไฟล์ · ผู้ติดต่อซ้ำ/เชื่อมระบบ) — ยังอ่านอย่างเดียว (runAccountTool รันทันทีเฉพาะ op.kind read) และตัดด้วยสิทธิ์ของคนถามเสมอ ◂
+  "account.cheque.manage",
+  "account.reconcile",
+  "account.mapping.manage",
+  "account.period.close",
+  "account.settings.manage",
+  "account.document.manage",
+  "account.contact.merge",
+  "account.contact.manage",
+  // audit 1214 A2 ▸ op อ่านผู้ติดต่อ/สินค้าย้ายจาก doc.view ไปคีย์ดูของตัวเอง — ยังอ่านอย่างเดียว + ตัดด้วยสิทธิ์ของผู้ถาม ◂
+  "account.contact.view",
+  "account.product.view",
+  // audit 1214 S2-A (R2 กลาง 7) ▸ op อ่านไฟล์รายการโอนย้ายไปใต้ payment.record (เท่าหน้าจอ) — ยังอ่านอย่างเดียว + ตัดด้วยสิทธิ์ของผู้ถาม ◂
+  "account.payment.record",
 ] as const;
 
 // CRM C5.5-G1 ▸ `viewer` = Membership ของ "คนที่ถาม" (ส่งมา = ชุดอ่านของผู้ช่วย ∩ สิทธิ์บัญชีของคนนั้น · ตัดสินด้วย
@@ -140,6 +175,8 @@ const WHT_INCOME_TYPES = [
 
 const REPORT_KINDS = [
   "trial-balance", "profit-loss", "balance-sheet", "cash-flow", "vat-pp30", "aging", "general-ledger",
+  "journal-book", "subsidiary-ledger", // ACC T4.2 ▸ สมุดรายวันแบบเต็ม · บัญชีย่อยลูกหนี้/เจ้าหนี้รายตัว ◂
+  "cash-book", // ACC T5.2 ▸ รายงานเงินสดรับ-จ่าย (เกณฑ์เงินสด) ◂
 ] as const;
 type ReportKind = (typeof REPORT_KINDS)[number];
 
@@ -152,6 +189,9 @@ const REPORT_OP_OF: Record<ReportKind, string> = {
   "vat-pp30": "reports.vat-pp30",
   aging: "reports.aging",
   "general-ledger": "reports.general-ledger",
+  "journal-book": "reports.journal-book",
+  "subsidiary-ledger": "reports.subsidiary-ledger",
+  "cash-book": "reports.cash-book",
 };
 
 const reportArgs = z
@@ -161,9 +201,11 @@ const reportArgs = z
     to: z.string().regex(MONTH_OR_DAY).optional().describe("End of the range. Default: this month."),
     asOf: z.string().regex(MONTH_OR_DAY).optional().describe("Balance sheet and aging read the numbers at this date. Default: today."),
     period: z.string().regex(MONTH).optional().describe("Month `YYYY-MM` of the VAT PP30 return. Default: this month."),
-    direction: z.enum(["AR", "AP"]).optional().describe("Aging only: AR = customers owe us, AP = we owe vendors. Default AR."),
+    direction: z.enum(["AR", "AP"]).optional().describe("Aging and subsidiary-ledger: AR = customers owe us, AP = we owe vendors. Default AR."),
+    book: z.enum(["SALES", "PURCHASES", "RECEIPTS", "PAYMENTS", "GENERAL"]).optional().describe("Journal-book only: one journal book. Omit for every book."),
+    page: z.number().int().min(1).optional().describe("Journal-book only: page of 200 entries. Default 1."),
     accountId: z.string().min(1).max(40).optional().describe("General ledger only: which ledger account to read (from account_chart_of_accounts)."),
-    contactId: z.string().min(1).max(40).optional().describe("Aging only: limit to one contact."),
+    contactId: z.string().min(1).max(40).optional().describe("Aging and subsidiary-ledger: limit to one contact (subsidiary-ledger then also returns its lines)."),
   })
   .strict();
 
@@ -187,10 +229,16 @@ const recordPaymentArgs = z
     amountSatang: z.number().int().positive().describe("Money actually received or paid in satang, excluding withholding tax. 1,070.00 baht is 107000."),
     financeAccountId: z.string().min(1).max(40).optional().describe("Cash box, bank account or wallet the money moves through (from account_finance_balances)."),
     whtAmountSatang: z.number().int().min(0).optional().describe("Withholding tax in satang, when the payer kept some back."),
-    whtRateBp: z.number().int().min(0).max(10000).optional().describe("Withholding tax rate in basis points: 300 = 3%."),
+    whtRateBp: z.number().int().min(0).max(10000).optional().describe("Withholding tax rate in basis points (1% = 100). Suggested rates per income type: account_tax_settings."),
     whtIncomeType: z.enum(WHT_INCOME_TYPES).optional().describe("Type of income for the withholding tax certificate, for example SERVICE for 40(8)."),
     feeSatang: z.number().int().min(0).optional().describe("Bank or gateway fee in satang, booked as an expense."),
     note: z.string().max(20).optional().describe("Short note on the payment row."),
+    // ACC T6.5 (เลน 2) ▸ เอกสารสกุลต่างประเทศ ◂
+    fx: z
+      .object({ fcAmount: z.number().int().positive().describe("Amount in the document's currency x100 (USD 100.50 = 10050)."), rate: z.string().regex(/^\d{1,9}(\.\d{1,6})?$/).describe("Baht per 1 unit on the payment day."), rateDate: z.string().regex(DAY).optional() })
+      .strict()
+      .optional()
+      .describe("Only for a document in a foreign currency: the system derives the baht amount settled and books the realised exchange gain/loss (amountSatang is ignored)."),
   })
   .strict();
 
@@ -220,13 +268,13 @@ const ADAPTERS: Record<string, ToolAdapter> = {
     extraHint:
       "If the user also asks to send this document to the customer, call send_customer_message in the same turn with kind='quote' and no documentId; the system adds the document number and link when sending, after the document has been approved. " +
       // SEC S3a.1-R2 ▸ R-Z49: VAT มาจากค่าตั้งค่าของร้าน (ระบบเติมให้) — ห้ามถาม ◂
-      "VAT: if the user does not mention VAT, leave vatRateBp and vatMode out; the system fills them from the shop's settings (registered: 7% added on top; not registered: no VAT). Do not ask about VAT; ask only for what the system cannot fill in (customer name, items, prices).",
+      "VAT: if the user does not mention VAT, leave vatRateBp and vatMode out; the system fills them from the shop's settings (registered: the standard rate from the book's legal value table added on top; not registered: no VAT). Do not ask about VAT; ask only for what the system cannot fill in (customer name, items, prices).",
   },
   // รายงาน: 7 op ใต้ชื่อเดียว — ผู้ช่วยเลือกด้วย `kind` (ถามว่า "กำไรเดือนนี้เท่าไร" ไม่ต้องรู้ชื่อ endpoint)
   "reports.profit-loss": {
     args: reportArgs,
     description:
-      "Financial statements and tax reports of this accounting book: trial balance, profit and loss, balance sheet, cash flow, the monthly VAT PP30 return, receivable/payable aging and the general ledger of one account. Pick the report with `kind`; ranges default to the current Thai month.",
+      "Financial statements and tax reports of this accounting book: trial balance, profit and loss, balance sheet, cash flow, the monthly VAT PP30 return, receivable/payable aging, the general ledger of one account, the journal book in full form (every line with debit and credit) the subsidiary ledger of receivables or payables per contact, and the cash receipts and payments report on the cash basis (the daily income and expense report individual shops that are not VAT registered keep). Pick the report with `kind`; ranges default to the current Thai month. Financial statements from the system are drafts for the bookkeeper/auditor (field draftLabelTh); say so when quoting them.",
     toCall: (a) => {
       const kind = String(a.kind) as ReportKind;
       const month = thaiMonthKey();
@@ -245,6 +293,21 @@ const ADAPTERS: Record<string, ToolAdapter> = {
           },
         };
       }
+      if (kind === "journal-book") {
+        return { opId, input: { from: monthEdge(from, "start"), to: monthEdge(to, "end"), ...(typeof a.book === "string" ? { book: a.book } : {}), ...(typeof a.page === "number" ? { page: a.page } : {}) } };
+      }
+      if (kind === "subsidiary-ledger") {
+        return {
+          opId,
+          input: {
+            side: typeof a.direction === "string" ? a.direction : "AR",
+            from: monthEdge(from, "start"),
+            to: monthEdge(to, "end"),
+            ...(typeof a.contactId === "string" ? { contactId: a.contactId } : {}),
+          },
+        };
+      }
+      if (kind === "cash-book") return { opId, input: { from: monthEdge(from, "start"), to: monthEdge(to, "end") } };
       if (kind === "general-ledger") {
         return {
           opId,
@@ -280,6 +343,7 @@ const ADAPTERS: Record<string, ToolAdapter> = {
             ...(a.whtIncomeType === undefined ? {} : { whtIncomeType: a.whtIncomeType }),
             ...(a.feeSatang === undefined ? {} : { feeSatang: a.feeSatang }),
             ...(a.note === undefined ? {} : { note: a.note }),
+            ...(a.fx === undefined ? {} : { fx: a.fx }), // ACC T6.5 ◂
           },
         ],
       },
@@ -310,26 +374,71 @@ function isRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === "object" && v !== null && !Array.isArray(v);
 }
 
+// ─────────────────────────────────────────────────────────────────────────────
+// ACC T7.9 ▸ สคีมาที่ยื่นโมเดล "ผอม" — ตัดเฉพาะของที่โมเดลไม่ได้ใช้/ซ้ำ ไม่ตัดความสามารถ (ledger/wo-notes/T7.9-token-cost.md)
+//   ค่าที่ส่งมาตรวจด้วย zod ของ op ตัวเดิมเสมอ (runAccountTool → validateOpInput) ⇒ เพดานความยาว/รูปแบบยังบังคับที่เซิร์ฟเวอร์
+//   ① `acknowledge` ไม่ยื่นโมเดล: รั้ว T7.6 ตัดค่าที่โมเดลส่งทิ้งเสมอ (คนเท่านั้นที่รับทราบบนการ์ดยืนยัน) — enum ~150 รหัส ≈ 1k token ต่อเครื่องมือ
+//   ② `anyOf [X, null]` → `type: [X, "null"]` (ความหมายเดิม: ส่ง null = ล้างค่า)
+//   ③ ตัวเลขเพดาน MAX_SAFE_INTEGER · maxLength ≥ 200 · maxItems ≥ 50 = เสียงรบกวน (zod ยังตรวจ)
+//   ④ enum ยาว > 40 ค่า → string + คำอธิบายเดิม (zod ยังตรวจรหัส · ผิด = error ไทย)
+//   ⑤ คำอธิบายวันที่ซ้ำชื่อช่อง → "Thai calendar day." (pattern บอกรูปแบบอยู่แล้ว)
+// ─────────────────────────────────────────────────────────────────────────────
+
+const BIG_ENUM = 40;
+const DATE_DESC = /^\w+ \(Thai calendar day, YYYY-MM-DD\)\.$/;
+
+/** ทำให้โหนดสคีมาผอมลง (บริสุทธิ์ · คืนโหนดใหม่) */
+export function slimSchemaNode(node: unknown): unknown {
+  if (Array.isArray(node)) return node.map(slimSchemaNode);
+  if (!isRecord(node)) return node;
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(node)) {
+    if (k === "maximum" && v === Number.MAX_SAFE_INTEGER) continue;
+    if (k === "minimum" && v === Number.MIN_SAFE_INTEGER) continue;
+    if (k === "maxLength" && typeof v === "number" && v >= 200) continue;
+    if (k === "maxItems" && typeof v === "number" && v >= 50) continue;
+    out[k] = k === "properties" && isRecord(v) ? Object.fromEntries(Object.entries(v).map(([pk, pv]) => [pk, slimSchemaNode(pv)])) : slimSchemaNode(v);
+  }
+  if (typeof out.description === "string" && DATE_DESC.test(out.description)) out.description = "Thai calendar day.";
+  if (Array.isArray(out.enum) && out.enum.length > BIG_ENUM && out.type === "string") delete out.enum;
+  // ② anyOf [X, {type:null}] → X ที่รับ null ได้ (X ต้องเป็นชนิดเดียว ไม่ซ้อน)
+  const alt = out.anyOf;
+  if (Array.isArray(alt) && alt.length === 2) {
+    const nul = alt.findIndex((a) => isRecord(a) && a.type === "null" && Object.keys(a).length === 1);
+    const other = alt[1 - nul];
+    if (nul >= 0 && isRecord(other) && typeof other.type === "string" && !other.anyOf && !other.oneOf && !other.$ref) {
+      const { anyOf: _drop, ...rest } = out;
+      void _drop;
+      const merged: Record<string, unknown> = { ...other, ...rest, type: [other.type, "null"] };
+      if (Array.isArray(other.enum)) merged.enum = [...other.enum, null];
+      return merged;
+    }
+  }
+  return out;
+}
+
 /** สคีมา JSON ของ tool = path param + สคีมา input (หรือของ adapter) + `systemName` ตัวเลือก */
 function parametersOf(op: ApiOp): JsonSchema {
   const adapter = ADAPTERS[op.id];
   const schemaOfTool = adapter?.args ?? op.input;
-  const base = schemaOfTool ? jsonSchemaOf(schemaOfTool, "input") : {};
+  const raw = schemaOfTool ? jsonSchemaOf(schemaOfTool, "input") : {};
+  const base = slimSchemaNode(raw) as JsonSchema;
   const properties: Record<string, unknown> = {};
   const required: string[] = [];
   if (!adapter?.args) {
     for (const { arg } of pathArgsOf(op)) {
-      properties[arg] = { type: "string", minLength: 1, description: `Id of the record this operation works on (use the matching list tool to find it).` };
+      properties[arg] = { type: "string", minLength: 1, description: "Record id (from the matching list tool)." };
       required.push(arg);
     }
   }
   const baseProps = isRecord(base.properties) ? base.properties : {};
-  for (const [k, v] of Object.entries(baseProps)) properties[k] = v;
-  if (Array.isArray(base.required)) for (const r of base.required) required.push(String(r));
+  // ① รั้ว T7.6 ตัด `acknowledge` ของโมเดลทิ้งเสมอ ⇒ ไม่ยื่นช่องนี้ (คนติ๊กรับทราบบนการ์ดยืนยัน)
+  for (const [k, v] of Object.entries(baseProps)) if (k !== "acknowledge") properties[k] = v;
+  if (Array.isArray(base.required)) for (const r of base.required) if (String(r) !== "acknowledge") required.push(String(r));
   for (const r of adapter?.extraRequired ?? []) if (!required.includes(r) && properties[r] !== undefined) required.push(r);
   properties.systemName = {
     type: "string",
-    description: "Optional: name of the accounting book, only needed when this business keeps more than one.",
+    description: "Book name; only when the business keeps several books.",
   };
   const schema: JsonSchema = { type: "object", properties, additionalProperties: false };
   if (required.length > 0) schema.required = required;
@@ -348,6 +457,8 @@ export type AccountToolInfo = {
   /** read = ทำทันที · write/danger = ต้องมีคนยืนยัน */
   write: boolean;
   danger: boolean;
+  /** ACC T7.6 ▸ op อ่านที่คืนชุดข้อเสนอ (`tool.batch`) ◂ */
+  batch?: boolean;
   description: string;
   parameters: JsonSchema;
 };
@@ -370,6 +481,7 @@ export function accountToolInfos(): AccountToolInfo[] {
       opId: op.id,
       write: op.kind !== "read",
       danger: op.kind === "danger",
+      ...(tool.batch ? { batch: true } : {}),
       description,
       parameters: parametersOf(op),
     };
@@ -379,6 +491,11 @@ export function accountToolInfos(): AccountToolInfo[] {
 
 export function accountToolNames(): string[] {
   return accountToolInfos().map((t) => t.name);
+}
+
+/** ACC T7.1 ▸ ชื่อ tool → สกิลที่ op ประกาศ (`tool.skill` · ไม่ระบุ = "account") — ด่าน assertSkillRegistryComplete ใช้ตรวจว่าลงทะเบียนถูกหมวด ◂ */
+export function accountToolSkillMap(): Map<string, string> {
+  return new Map(accountToolOps().map((o) => [o.tool!.name, o.tool!.skill ?? "account"]));
 }
 
 const KIND_PREFIX = "account.";
@@ -425,9 +542,10 @@ export function accountToolScope(toolName: string): string | null {
 
 /** คีย์ที่มี scope ชุดนี้ เรียก tool บัญชีตัวนี้ได้ไหม (tool นอกสกิลบัญชี = ไม่เกี่ยว คืน true) */
 export function accountToolAllowedForScopes(toolName: string, scopes: string[]): boolean {
-  const action = accountToolScope(toolName);
-  if (action === null) return true;
-  return scopesCanAccount(scopes, action);
+  const op = accountToolOps().find((o) => o.tool?.name === toolName);
+  if (!op) return true;
+  // audit 1214 S2-A ▸ คีย์ทางเลือกฝั่งรายจ่าย (altActions) เท่าด่าน REST ◂
+  return scopesCanAccount(scopes, op.action) || (op.altActions ?? []).some((a) => scopesCanAccount(scopes, a));
 }
 
 
@@ -444,10 +562,20 @@ function opOf(opId: string): ApiOp | undefined {
 
 /**
  * SEC S3a.1-R2 ▸ R-Z49 (รอบจริง #2): ค่าปริยาย VAT ของ `documents.create` จากค่าตั้งค่าเล่ม (`AccountSettings.vatRegistered`) —
- *   บรรทัดที่ไม่ระบุ `vatRateBp` ⇒ 700 เมื่อจด VAT · 0 เมื่อไม่จด · ไม่ระบุ `vatMode` ⇒ EXCLUDE เมื่อจด · NONE เมื่อไม่จด
+ *   บรรทัดที่ไม่ระบุ `vatRateBp` ⇒ อัตรามาตรฐานจากตารางค่ากฎหมายของสมุด (ACC T0.2 · legal-values) เมื่อจด VAT · 0 เมื่อไม่จด · ไม่ระบุ `vatMode` ⇒ EXCLUDE เมื่อจด · NONE เมื่อไม่จด
  *   (ค่าที่ผู้ใช้/โมเดลระบุเองชนะเสมอ) · ใช้ทั้งตอนเสนอ (สรุปยอดรวม VAT ถูก) และก่อนลงมือ (ข้อเสนอรุ่นเก่าที่ยังไม่มีค่า)
  *   ไม่มีแถวตั้งค่า = ค่าปริยายของ schema (จด VAT) · op อื่น = คืน input เดิม
  */
+/** audit 1214 RV3 (SF3) ▸ ข้อเสนออนุมัติ/ตีกลับของผู้ช่วย ผูกกับเนื้อหาเอกสาร "ตอนเสนอ" (contentHash) — แก้เอกสารระหว่างรอคนกดยืนยัน = ยืนยันแล้วถูกปฏิเสธ */
+export async function fillApprovalHash(opId: string, tenantId: string, systemId: string, input: unknown, params: Record<string, string | undefined> | undefined): Promise<unknown> {
+  if (opId !== "documents.approval.decide" || !isRecord(input) || typeof input.contentHash === "string") return input;
+  const docId = params?.id;
+  if (!docId) return input;
+  const { approvalContentHash } = await import("@/lib/modules/account/approval-chain");
+  const h = await approvalContentHash(tenantDb({ tenantId, systemId }) as never, { tenantId, systemId }, docId);
+  return h ? { ...input, contentHash: h } : input;
+}
+
 export async function fillDocVatDefaults(opId: string, tenantId: string, systemId: string, input: unknown): Promise<unknown> {
   if (opId !== "documents.create" || !isRecord(input)) return input;
   const lines = Array.isArray(input.lines) ? input.lines : null;
@@ -455,10 +583,11 @@ export async function fillDocVatDefaults(opId: string, tenantId: string, systemI
   if (!needLine && input.vatMode !== undefined) return input;
   const st = await tenantDb({ tenantId, systemId }).accountSettings.findFirst({ where: { systemId }, select: { vatRegistered: true } });
   const registered = st?.vatRegistered ?? true;
+  const stdBp = registered ? await vatRateBpAt({ tenantId, systemId }, accountNow()) : 0;
   return {
     ...input,
     ...(input.vatMode === undefined ? { vatMode: registered ? "EXCLUDE" : "NONE" } : {}),
-    ...(lines ? { lines: lines.map((l) => (isRecord(l) && l.vatRateBp === undefined ? { ...l, vatRateBp: registered ? 700 : 0 } : l)) } : {}),
+    ...(lines ? { lines: lines.map((l) => (isRecord(l) && l.vatRateBp === undefined ? { ...l, vatRateBp: stdBp } : l)) } : {}),
   };
 }
 
@@ -623,9 +752,38 @@ function thaiify(value: unknown, depth = 0): unknown {
   }
   if (!isRecord(value)) return value;
   const out: Record<string, unknown> = {};
+  // ACC T4 Job 0 ▸ คำเตือนกฎหมาย (มี code + ข้อความ): เลขาเห็นเฉพาะกฎหมายภาษาไทย — ตัด citation ดิบ (path ภายใน) · ป้าย V/U/S · วันที่ตรวจ ◂
+  const isWarning = typeof value.code === "string" && (typeof value.messageTh === "string" || typeof value.message_th === "string");
+  if (isWarning) {
+    const law = typeof value.lawTh === "string" ? value.lawTh : typeof value.law_th === "string" ? value.law_th : publicCitationTh(typeof value.citation === "string" ? value.citation : "");
+    const tagged = value.tag === "S" || value.tag === "U";
+    const o: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value)) {
+      if (["citation", "tag", "checkedAt", "lawTh", "law_th"].includes(k) || DROP_KEYS.has(k) || v === null || v === undefined) continue;
+      o[thaiKey(k)] = typeof v === "object" ? thaiify(v, depth + 1) : v;
+    }
+    if (law) o["อ้างอิงกฎหมาย"] = law;
+    if (tagged) o["หมายเหตุ"] = "ค่าเริ่มต้นของระบบ — โปรดตรวจกับนักบัญชีของร้าน";
+    return o;
+  }
   for (const [k, v] of Object.entries(value)) {
     if (DROP_KEYS.has(k)) continue;
     if (v === null || v === undefined) continue;
+    // ACC T4 Job 0 ▸ ที่มาของแถวค่ากฎหมาย/ป้ายความมั่นใจ: เลขาเห็นเฉพาะกฎหมายภาษาไทย (ไม่มี path ภายใน · ไม่มีป้าย V/U/S) ◂
+    if ((k === "source" || k === "citation") && typeof v === "string" && /references\/|\.md\b|§/.test(v)) {
+      const law = publicCitationTh(v);
+      if (law) out["อ้างอิงกฎหมาย"] = law;
+      continue;
+    }
+    if (k === "note" && typeof v === "string" && /skill|§|references\//i.test(v)) {
+      const n = publicNoteTh(v);
+      if (n) out[thaiKey(k)] = n;
+      continue;
+    }
+    if (k === "tag" && typeof v === "string" && ["V", "V2", "S", "U"].includes(v)) {
+      if (v === "S" || v === "U") out["หมายเหตุ"] = "ค่าเริ่มต้นของระบบ — โปรดตรวจกับนักบัญชีของร้าน";
+      continue;
+    }
     if (k.endsWith("Satang") && typeof v === "number") {
       out[thaiKey(k)] = baht(v);
       continue;
@@ -640,7 +798,8 @@ const num = (v: unknown): number => (typeof v === "number" ? v : 0);
 const arr = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
 
 /** แดชบอร์ด: ผลดิบใหญ่มาก (≈8 KB) — ย่อเหลือสิ่งที่ตอบคำถามเจ้าของร้านได้จริง */
-function renderDashboard(data: unknown): unknown {
+/** exported for qc-account-api-read-docs B1-D1.8d (audit 1214 R2) */
+export function renderDashboard(data: unknown): unknown {
   const d = rec(data);
   const kpi = rec(d.kpi);
   const receivable = rec(kpi.receivable);
@@ -662,15 +821,21 @@ function renderDashboard(data: unknown): unknown {
       ฝั่งลูกหนี้บาท: baht(num(rec(overdue.receivable).amountSatang)),
       ฝั่งเจ้าหนี้บาท: baht(num(rec(overdue.payable).amountSatang)),
     },
-    เงินสดและเงินฝากรวมบาท: baht(num(kpi.cashTotalSatang)),
-    รายได้งวดนี้บาท: baht(num(income.totalSatang)),
-    รายจ่ายงวดนี้บาท: baht(num(expense.totalSatang)),
-    ช่องทางเงิน: arr(cash.accounts)
-      .slice(0, 10)
-      .map((a) => {
-        const x = rec(a);
-        return { ชื่อ: x.name, ประเภท: x.type, ยอดคงเหลือบาท: baht(num(x.balanceSatang)) };
-      }),
+    // audit 1214 R2 ▸ ก้อนที่ op ซ่อนตามสิทธิ์ (ไม่มีคีย์) = ไม่ใส่ (ไม่แปลงเป็น 0 บาท) + บอกผู้ช่วยว่าผู้ถามไม่มีสิทธิ์ดู ◂
+    ...("cashTotalSatang" in kpi ? { เงินสดและเงินฝากรวมบาท: baht(num(kpi.cashTotalSatang)) } : {}),
+    ...("income" in d ? { รายได้งวดนี้บาท: baht(num(income.totalSatang)) } : {}),
+    ...("expense" in d ? { รายจ่ายงวดนี้บาท: baht(num(expense.totalSatang)) } : {}),
+    ...("cash" in d
+      ? {
+          ช่องทางเงิน: arr(cash.accounts)
+            .slice(0, 10)
+            .map((a) => {
+              const x = rec(a);
+              return { ชื่อ: x.name, ประเภท: x.type, ยอดคงเหลือบาท: baht(num(x.balanceSatang)) };
+            }),
+        }
+      : {}),
+    ...(arr(d.hidden).length ? { ไม่มีสิทธิ์ดู: arr(d.hidden).map((h) => (h === "cash" ? "เงินคงเหลือ" : h === "income" ? "รายได้" : "ค่าใช้จ่าย")) } : {}),
   };
 }
 
@@ -802,8 +967,8 @@ async function summarize(prepared: Prepared, tenantId: string, systemId: string)
 
 export type AccountToolOutcome =
   | { mode: "error"; error: string }
-  | { mode: "read"; result: unknown }
-  | { mode: "propose"; kind: string; summary: string; payload: Record<string, unknown> };
+  | { mode: "read"; result: unknown; data?: unknown }
+  | { mode: "propose"; kind: string; summary: string; payload: Record<string, unknown>; risk?: "DESTRUCTIVE" };
 
 const NO_SYSTEM = "ยังไม่ได้เปิดระบบบัญชี — เปิดระบบบัญชีให้ร้านนี้ก่อนแล้วค่อยสั่งอีกครั้ง";
 
@@ -820,7 +985,7 @@ export async function runAccountTool(
   tenantId: string,
   name: string,
   rawArgs: unknown,
-  opts: { systemId?: string; viewer?: MembershipCtx | null; asker?: ApiActor["asker"] } = {},
+  opts: { systemId?: string; viewer?: MembershipCtx | null; asker?: ApiActor["asker"]; askerUserId?: string | null; external?: ProposalFence["external"] } = {},
 ): Promise<AccountToolOutcome> {
   const op = accountToolOps().find((o) => o.tool?.name === name);
   if (!op) return { mode: "error", error: `ไม่รู้จักเครื่องมือ "${name}"` };
@@ -833,21 +998,26 @@ export async function runAccountTool(
   if (!prep.ok) return { mode: "error", error: prep.error };
   const prepared = prep.prepared;
   prepared.input = await fillDocVatDefaults(prepared.op.id, tenantId, system.id, prepared.input); // R-Z49 ◂
+  prepared.input = await fillApprovalHash(prepared.op.id, tenantId, system.id, prepared.input, prepared.params); // audit 1214 RV3 (SF3) ◂
 
   if (prepared.op.kind !== "read") {
-    // 🔴 ผู้ช่วยไม่เคยเขียนเอง — สร้างข้อเสนอให้คนกดยืนยัน (สิทธิ์ตรวจตอนกด ไม่ใช่ตอนนี้)
+    // 🔴 ผู้ช่วยไม่เคยเขียนเอง — สร้างข้อเสนอให้คนกดยืนยัน (สิทธิ์ของคนกดตรวจซ้ำตอนกด)
+    // ACC T7.6 ▸ รั้ว: ผู้ถามต้องทำ op นี้ได้เอง · วงเงินของบทบาท · งานกลับไม่ได้ = สองชั้น · `acknowledge` ของโมเดลถูกตัด ◂
+    const fenced = await fenceProposal(prepared, tenantId, system.id, opts);
+    if ("error" in fenced) return { mode: "error", error: fenced.error };
     const summary = await summarize(prepared, tenantId, system.id);
     return {
       mode: "propose",
       kind: accountKindOf(prepared.op.id),
       summary,
       // systemId ติดไปกับข้อเสนอ: ร้านที่มีหลายเล่มต้องลงมือกับ "เล่มที่เสนอ" ไม่ใช่เล่มแรกเสมอ
-      payload: { opId: prepared.op.id, input: prepared.input, params: prepared.params, systemId: system.id },
+      payload: { opId: prepared.op.id, input: prepared.input, params: prepared.params, systemId: system.id, _fence: fenced.fence },
+      ...(fenced.twoStep ? { risk: "DESTRUCTIVE" as const } : {}),
     };
   }
 
   const actor = assistantActor(tenantId, system.id, opts.viewer, opts.asker);
-  if (!actorCan(actor, prepared.op.action)) {
+  if (!actorCanOp(actor, prepared.op)) { // audit 1214 S2-A ▸ คีย์ทางเลือกฝั่งรายจ่าย (altActions) เท่า REST ◂
     return { mode: "error", error: "ผู้ช่วยไม่มีสิทธิ์อ่านข้อมูลส่วนนี้" };
   }
   try {
@@ -856,10 +1026,115 @@ export async function runAccountTool(
       params: prepared.params,
       requestId: `ai-${Date.now().toString(36)}`,
     });
-    return { mode: "read", result: renderResult(prepared.op, env) };
+    // ข้อมูลดิบของ op (ชุดข้อเสนอ T7.6 · ข้อสอบ) — ไม่ enumerable: ไม่หลุดไปกับ JSON ของผลเครื่องมือ (มี citation/path ภายในได้) ◂
+    const out: AccountToolOutcome = { mode: "read", result: renderResult(prepared.op, env) };
+    Object.defineProperty(out, "data", { value: env.data, enumerable: false });
+    return out;
   } catch (e) {
-    return { mode: "error", error: mapError(e).message_th };
+    return { mode: "error", error: aiErrorTh(e) };
   }
+}
+
+/**
+ * ACC T7.6 ▸ รั้วตอนเสนอ (ledger/wo-notes/T7.6.md) — คืนข้อมูลที่ติดไปกับข้อเสนอ หรือ error ไทย (ไม่มีข้อเสนอเกิด)
+ *   ① ผู้ถาม (คนในร้าน) ต้องมีสิทธิ์ op นี้เอง — เลขาทำเกินคนสั่งไม่ได้ (คีย์ API ผ่านด่าน scope มาแล้ว)
+ *   ② `acknowledge` ที่โมเดลใส่มา = ตัดทิ้งเสมอ (คนเท่านั้นที่รับทราบ ตอนกดยืนยัน)
+ *   ③ op ลงเงิน: ยอด > วงเงินของบทบาทผู้ถาม = ไม่เสนอ
+ *   ④ งานกลับไม่ได้ / ลงในเดือนที่ยื่นแล้ว = ยืนยันสองชั้น + สรุปไทย
+ */
+async function fenceProposal(
+  prepared: Prepared,
+  tenantId: string,
+  systemId: string,
+  opts: { viewer?: MembershipCtx | null; askerUserId?: string | null; external?: ProposalFence["external"] },
+): Promise<{ error: string } | { fence: ProposalFence; twoStep: boolean }> {
+  const op = prepared.op;
+  if (opts.viewer && !membershipCanAccount(opts.viewer, op.action) && !(op.altActions ?? []).some((a) => membershipCanAccount(opts.viewer!, a))) {
+    return { error: `คุณไม่มีสิทธิ์ "${op.label}" ในระบบบัญชีเอง — เลขาจึงเสนอรายการนี้แทนคุณไม่ได้ (ต้องมีสิทธิ์ ${op.action}) ขอให้เจ้าของร้านเปิดสิทธิ์ หรือให้ผู้มีสิทธิ์เป็นผู้สั่ง` };
+  }
+  const modelAckIgnored: string[] = [];
+  if (isRecord(prepared.input) && "acknowledge" in prepared.input) {
+    const a = prepared.input.acknowledge;
+    if (Array.isArray(a)) for (const c of a) if (typeof c === "string") modelAckIgnored.push(c);
+    const { acknowledge: _drop, ...rest } = prepared.input;
+    void _drop;
+    prepared.input = rest;
+  }
+  const amountSatang = await fenceAmountOf(op.id, prepared.input, prepared.params, tenantId, systemId);
+  let limit: ProposalFence["limit"] = null;
+  if (opts.viewer && POSTING_OPS.has(op.id) && amountSatang > 0) {
+    const lim = await assistantLimitFor(tenantId, systemId, opts.viewer, opts.askerUserId ?? null);
+    limit = { roleName: lim.roleName, limitSatang: lim.limitSatang };
+    if (lim.limitSatang !== null && amountSatang > lim.limitSatang) return { error: overLimitMessage("asker", amountSatang, lim) };
+  }
+  // เดือนที่ยื่นแล้ว: เฉพาะงานที่ "ลงบัญชี" (ร่างเอกสารลงวันที่ย้อนเดือนยังไม่แตะตัวเลขที่ยื่น — ตอนออกเอกสารจึงตรวจ) ◂
+  const baseCat = irreversibleCategoryOf(op);
+  const months = POSTING_OPS.has(op.id) || baseCat ? await monthsTouched(op.id, prepared.input, prepared.params, tenantId, systemId) : [];
+  const filedMonths = await filedMonthsAmong(tenantId, systemId, months);
+  const cat = baseCat ?? (filedMonths.length > 0 ? "FILED_MONTH" : null);
+  const irreversible = cat
+    ? {
+        category: cat,
+        titleTh: IRREVERSIBLE_TEXT[cat].titleTh,
+        whatTh: `${op.label}${filedMonths.length ? ` · ลงในเดือน ${filedMonths.join(", ")} ที่ทำเครื่องหมายยื่นแบบแล้ว` : ""}`,
+        cannotUndoTh: filedMonths.length && cat !== "FILED_MONTH" ? `${IRREVERSIBLE_TEXT[cat].cannotUndoTh} · ${IRREVERSIBLE_TEXT.FILED_MONTH.cannotUndoTh}` : IRREVERSIBLE_TEXT[cat].cannotUndoTh,
+      }
+    : null;
+  const warnings = await knownWarningsOf(op.id, prepared.params, tenantId, systemId);
+  const fence: ProposalFence = {
+    askedBy: opts.viewer ? { userId: opts.askerUserId ?? null, role: opts.viewer.role ?? null } : null,
+    irreversible,
+    filedMonths,
+    amountSatang,
+    limit,
+    warnings,
+    modelAckIgnored,
+    ...(opts.external ? { external: opts.external } : {}),
+  };
+  return { fence, twoStep: irreversible !== null };
+}
+
+/**
+ * ACC T7.6 ▸ ด่านก่อนจอง (claim) ของข้อเสนอบัญชี — เรียกจาก proposals.executeProposal
+ *   คืนข้อความไทย = คงใบ PENDING ไม่ลงมือ (คนที่มีวงเงิน/ติ๊กครบมากดทีหลังได้) · null = ผ่าน
+ */
+export async function accountPreConfirm(
+  m: MembershipCtx,
+  tenantId: string,
+  rawPayload: unknown,
+  userId: string | null,
+  ackCodes: readonly string[] | undefined,
+): Promise<{ note: string; needsAck?: boolean; warnings?: ProposalFence["warnings"] } | null> {
+  const payload = rec(rawPayload);
+  const fence = fenceOf(payload);
+  const opId = typeof payload.opId === "string" ? payload.opId : "";
+  const op = accountToolOps().find((o) => o.id === opId);
+  if (!op) return null;
+  const systemId = typeof payload.systemId === "string" ? payload.systemId : undefined;
+  const need = (fence?.warnings ?? []).filter((w) => w.needsAck);
+  const given = new Set(ackCodes ?? []);
+  if (need.some((w) => !given.has(w.code))) {
+    return { note: "รายการนี้มีคำเตือนที่ต้องกดรับทราบก่อน — อ่านคำเตือนบนการ์ด ติ๊กรับทราบ แล้วกดยืนยันอีกครั้ง", needsAck: true, warnings: fence?.warnings ?? [] };
+  }
+  if (systemId && POSTING_OPS.has(op.id)) {
+    // audit 1214 S2-A (R2 ต่ำ) ▸ ยอด ณ ตอนยืนยัน (เอกสารอาจถูกแก้หลังเสนอ) — ใช้ค่าที่สูงกว่าระหว่างยอดตอนเสนอกับยอดตอนนี้ ◂
+    const now = await fenceAmountOf(op.id, payload.input, rec(payload.params) as Record<string, string>, tenantId, systemId);
+    const amount = Math.max(fence?.amountSatang ?? 0, now);
+    if (amount > 0) {
+      const lim = await assistantLimitFor(tenantId, systemId, m, userId);
+      if (lim.limitSatang !== null && amount > lim.limitSatang) return { note: overLimitMessage("confirmer", amount, lim) };
+    }
+  }
+  return null;
+}
+
+/**
+ * ข้อความไทยของ error ถึงเลขา — T0.4: 409 legal_ack_required ต่อท้ายทางทำต่อ (รหัสที่ต้องยืนยัน) ให้เลขาแสดงคำเตือนแล้วเสนอใหม่พร้อม `acknowledge`
+ *   ข้อความคำเตือน/มาตรามาจากทะเบียนกลางชุดเดียวกับจอและ REST
+ */
+function aiErrorTh(e: unknown): string {
+  const m = mapError(e);
+  return m.code === "legal_ack_required" && m.hint ? `${m.message_th} — ${m.hint}` : m.message_th;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -881,6 +1156,8 @@ export async function dispatchAccountKind(
   userId?: string | null,
   /** SEC S3a.1-R2 ▸ R-Z45: รับ id ของเอกสารที่สร้าง (บันทึกการกระทำ + ส่งใบถึงลูกค้าหาใบล่าสุดของห้อง) ◂ */
   out?: { entity?: { type: string; id: string } | null },
+  /** ACC T7.6 ▸ รหัสคำเตือนที่ "คนกด" ติ๊กรับทราบตอนยืนยัน (ไม่มี = ไม่รับทราบอะไร) ◂ */
+  extra?: { ackCodes?: readonly string[] },
 ): Promise<string> {
   const payload = rec(rawPayload);
   const opId = typeof payload.opId === "string" ? payload.opId : kind.slice(KIND_PREFIX.length);
@@ -891,7 +1168,11 @@ export async function dispatchAccountKind(
   const system = await findAccountSystem(tenantId, { systemId: boundSystemId });
   if (!system) throw new Error(boundSystemId ? NO_BOUND_SYSTEM : NO_SYSTEM);
 
-  const parsed = validateOpInput(op, await fillDocVatDefaults(op.id, tenantId, system.id, payload.input)); // R-Z49: ข้อเสนอรุ่นเก่า ◂
+  // ACC T7.6 ▸ `acknowledge` มาจาก "คนกดยืนยัน" เท่านั้น: ตัดของเดิมใน payload ทิ้งเสมอ (ข้อเสนอรุ่นก่อนรั้ว/โมเดลใส่มา) แล้วใส่รหัสที่คนติ๊ก ◂
+  const humanAck = (extra?.ackCodes ?? []).filter((c) => isLegalWarningCode(c));
+  const baseInput = isRecord(payload.input) ? (({ acknowledge: _a, ...r }) => (void _a, r))(payload.input) : payload.input;
+  const ackedInput = isRecord(baseInput) && humanAck.length > 0 && opAcceptsAck(op) ? { ...baseInput, acknowledge: humanAck } : baseInput;
+  const parsed = validateOpInput(op, await fillDocVatDefaults(op.id, tenantId, system.id, ackedInput)); // R-Z49: ข้อเสนอรุ่นเก่า ◂
   if (!parsed.ok) throw new Error(detailsMessageTh(parsed.details));
   const params: Record<string, string> = {};
   for (const [k, v] of Object.entries(rec(payload.params))) if (typeof v === "string") params[k] = v;
@@ -906,14 +1187,34 @@ export async function dispatchAccountKind(
       requestId: `ai-proposal-${proposalId}`,
       idempotencyKey: `ai-${proposalId}`,
       reason,
-      audit: { proposalId, actor: "ai-assistant" },
+      audit: {
+        proposalId,
+        actor: "ai-assistant",
+        via: fenceOf(payload)?.external ? "external-assistant" : "assistant",
+        ...(fenceOf(payload)?.external ? { externalKey: fenceOf(payload)!.external!.keyName, externalKeyId: fenceOf(payload)!.external!.keyId } : {}),
+        askedBy: fenceOf(payload)?.askedBy?.userId ?? null,
+        confirmedBy: userId ?? null,
+        systemId: system.id,
+        ...(humanAck.length ? { ackBy: userId ?? null, ackCodes: humanAck } : {}),
+      },
     });
     const created = rec(env.data);
     if (out && op.id === "documents.create" && typeof created.id === "string" && created.id) out.entity = { type: "account.document", id: created.id }; // R-Z45 ◂
     return noteOf(op, env.data);
   } catch (e) {
-    throw new Error(mapError(e).message_th);
+    const m2 = mapError(e);
+    if (m2.code === "legal_ack_required" && Array.isArray(m2.warnings)) {
+      throw new FenceAckNeeded(fenceWarningsOf(m2.warnings as { code: string; messageTh: string; lawTh?: string; ack?: boolean }[]), aiErrorTh(e));
+    }
+    throw new Error(aiErrorTh(e));
   }
+}
+
+/** op นี้รับฟิลด์ `acknowledge` ไหม (ดูจากสคีมา JSON ของ op) */
+function opAcceptsAck(op: ApiOp): boolean {
+  if (!op.input) return false;
+  const js = jsonSchemaOf(op.input, "input");
+  return isRecord(js.properties) && "acknowledge" in js.properties;
 }
 
 // ── SEC S3a.5 ▸ ออกเอกสารตอนส่งใบเสนอราคาถึงลูกค้า (chat.send kind=quote ที่อ้างใบ DRAFT) ──
@@ -922,7 +1223,7 @@ export async function dispatchAccountKind(
 /** ผู้กดออกเอกสารบัญชีในเล่มนี้ได้ไหม (ตัวตัดสินเดียวกับ op `documents.issue`) — ใช้ก่อน claim ข้อเสนอ (ไม่ได้ = คง PENDING) */
 export function approverCanIssueDocument(m: MembershipCtx, tenantId: string, systemId: string, userId?: string | null): boolean {
   const op = ACCOUNT_OPS.find((o) => o.id === "documents.issue");
-  return !!op && actorCan(userActor(tenantId, systemId, m, userId), op.action);
+  return !!op && actorCanOp(userActor(tenantId, systemId, m, userId), op);
 }
 
 /** ออกเอกสาร DRAFT ด้วยสิทธิ์ผู้กด (op `documents.issue`) · คีย์กันซ้ำผูกข้อเสนอ · ล้ม = throw ข้อความไทย */
@@ -938,7 +1239,7 @@ export async function issueDocumentAsApprover(m: MembershipCtx, tenantId: string
       audit: { proposalId, actor: "ai-assistant" },
     });
   } catch (e) {
-    throw new Error(mapError(e).message_th);
+    throw new Error(aiErrorTh(e));
   }
 }
 

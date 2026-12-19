@@ -1,7 +1,9 @@
 // WO 5.4 — หน้าทะเบียนเช็ครับ/เช็คจ่าย V2 (DESIGN-SPEC-V2 §10.4 — ไม่มีเฟรม g11 เฉพาะ
 // → ใช้ตาราง/สรุปตาม §10.4 ตรง ๆ + convention หน้ารายการ V2 อื่น: DocTable · footer-in-card pagination ·
 // FinanceSubTabsBar · StatusTabs · DocMoreMenu (⋯ + ConfirmDialog สำหรับ เด้ง/ยกเลิก) · การ์ดสร้างซ่อนหลัง #new)
+import { DateInput } from "@/components/account-v2/DateInput";
 import { loadAccountSystem } from "@/lib/modules/account/guard";
+import { viewableDocTypesFor } from "@/lib/modules/account/access";
 import { financeSubTabs } from "@/lib/modules/account/finance-ui";
 import { listFinanceAccounts } from "@/lib/modules/account/finance";
 import {
@@ -9,7 +11,8 @@ import {
   chequeSummaryV2,
   chequeSummary,
   chequeStatusCounts,
-  CHEQUE_STATUS_LABEL,
+  chequeStatusLabelFor,
+  chequeLinkableDocs,
   chequeStatusTone,
   type ChequeRowV2,
 } from "@/lib/modules/account/cheque";
@@ -47,7 +50,7 @@ export default async function ChequePage({
 }) {
   const { id } = await params;
   const sp = await searchParams;
-  const { tenantId, systemId } = await loadAccountSystem(id, { can: "account.cheque.manage" });
+  const { tenantId, systemId, auth } = await loadAccountSystem(id, { can: "account.cheque.manage" });
   const base = `/app/sys/${id}/account`;
   const pathname = `${base}/cheque`;
 
@@ -68,6 +71,9 @@ export default async function ChequePage({
     chequeStatusCounts(tenantId, systemId, direction),
   ]);
   const { rows, total, totalSatang } = listRes;
+  // H-14: เอกสารค้างรับ/ค้างจ่ายที่ผูกกับเช็คใหม่ได้ (ทิศตรงกับที่ createCheque ตรวจ: เช็ครับ = เอกสารขาย · เช็คจ่าย = เอกสารซื้อ)
+  //   รวม m2 ▸ เฉพาะชนิดเอกสารที่ผู้ดูอ่านได้ (ฝั่งรายจ่าย = account.expense.view) — ไม่ให้เห็นเลขเอกสาร/ผู้ขายของฝั่งที่ดูไม่ได้ ◂
+  const openDocs = await chequeLinkableDocs(tenantId, systemId, direction, viewableDocTypesFor(auth));
 
   const subTabs = financeSubTabs(base, direction === "IN" ? "chq-in" : "chq-out", chq);
   const heading = direction === "IN" ? "เช็ครับ" : "เช็คจ่าย";
@@ -77,7 +83,7 @@ export default async function ChequePage({
 
   const statusTabs: StatusTabDef[] = statusOptions.map((s) => ({
     key: s,
-    label: CHEQUE_STATUS_LABEL[s],
+    label: chequeStatusLabelFor(s, direction),
     tone: s === "BOUNCED" || s === "VOIDED" ? "danger" : undefined,
   }));
   // นับต่อสถานะ (ไม่ผูกกับตัวกรอง bank/date ปัจจุบัน — เห็นภาพรวมทุกสถานะเสมอ ตาม convention StatusTabs อื่น)
@@ -100,7 +106,7 @@ export default async function ChequePage({
         const color = tone === "danger" ? "var(--color-danger)" : tone === "strong" ? "var(--color-ink)" : "var(--color-muted)";
         return (
           <span className="whitespace-nowrap rounded-full border px-2 py-0.5 text-xs" style={{ borderColor: color, color }}>
-            {CHEQUE_STATUS_LABEL[r.status]}
+            {chequeStatusLabelFor(r.status, r.direction)}
           </span>
         );
       },
@@ -110,8 +116,10 @@ export default async function ChequePage({
   const rowActionsFor = (r: ChequeRowV2) => {
     const canDeposit = r.direction === "IN" && r.status === "ON_HAND";
     const canClear = (r.direction === "IN" && (r.status === "DEPOSITED" || r.status === "ON_HAND")) || (r.direction === "OUT" && r.status === "ISSUED");
-    const canBounce = r.direction === "IN" && ["ON_HAND", "DEPOSITED", "CLEARED"].includes(r.status);
-    const canVoid = r.direction === "OUT" && r.status === "ISSUED";
+    // audit 1214 H-14 — เช็ครับที่ยังอยู่ในมือ: ทางออกคือ "ยกเลิก" (บันทึกผิด/คืนเช็คให้ลูกค้า · voidCheque กลับรายการ 1040 ↔ ลูกหนี้)
+    //   ไม่ใช่ "เช็คเด้ง" (ธนาคารยังไม่ได้เห็นเช็ค) · เด้งได้เมื่อนำฝาก/เรียกเก็บแล้ว
+    const canBounce = r.direction === "IN" && ["DEPOSITED", "CLEARED"].includes(r.status);
+    const canVoid = (r.direction === "OUT" && r.status === "ISSUED") || (r.direction === "IN" && r.status === "ON_HAND");
     const items = [];
     if (canDeposit) items.push({ label: "นำฝาก", icon: "in", submit: { action: depositChequeAction, fields: { systemId, id: r.id, dir: direction } } });
     if (canClear)
@@ -132,8 +140,11 @@ export default async function ChequePage({
       : canVoid
         ? {
             triggerLabel: "ยกเลิก",
-            title: "ยกเลิกเช็คจ่ายใบนี้?",
-            detail: "ระบบจะกลับรายการและตั้งเจ้าหนี้กลับ",
+            title: r.direction === "IN" ? "ยกเลิกเช็ครับใบนี้?" : "ยกเลิกเช็คจ่ายใบนี้?",
+            detail:
+              r.direction === "IN"
+                ? "ใช้เมื่อบันทึกผิดหรือคืนเช็คให้ลูกค้าก่อนนำฝาก — ระบบจะกลับรายการรับเช็คและตั้งลูกหนี้กลับ (เอกสารที่ผูกกลับเป็นค้างรับ)"
+                : "ระบบจะกลับรายการและตั้งเจ้าหนี้กลับ",
             confirmLabel: "ยืนยันยกเลิก",
             action: voidChequeAction,
             fields: { systemId, id: r.id, dir: direction },
@@ -188,11 +199,11 @@ export default async function ChequePage({
         {status && <input type="hidden" name="status" value={status} />}
         <label className="flex items-center gap-1 text-sm">
           <span className="sr-only">วันที่เริ่ม</span>
-          <input type="date" name="from" defaultValue={sp.from} className="input w-auto" />
+          <DateInput name="from" defaultValue={sp.from} testId="cheque-from" />
         </label>
         <label className="flex items-center gap-1 text-sm">
           <span className="sr-only">ถึงวันที่</span>
-          <input type="date" name="to" defaultValue={sp.to} className="input w-auto" />
+          <DateInput name="to" defaultValue={sp.to} testId="cheque-to" />
         </label>
         <div className="relative min-w-[220px] flex-1">
           <input type="search" name="bank" defaultValue={sp.bank} placeholder="ค้นหาเลขที่เช็ค ธนาคาร หรือผู้ติดต่อ" className="input" data-testid="cheque-search" />
@@ -227,7 +238,7 @@ export default async function ChequePage({
             className="whitespace-nowrap rounded-full border px-2 py-0.5 text-xs"
             style={{ borderColor: "var(--color-line)" }}
           >
-            {CHEQUE_STATUS_LABEL[r.status]}
+            {chequeStatusLabelFor(r.status, r.direction)}
           </span>
         )}
         mobileDateLine={(r) => `${formatThaiDate(r.chequeDate)}${r.documentNo ? ` · ${r.documentNo}` : ""}`}
@@ -267,7 +278,7 @@ export default async function ChequePage({
               <input name="bankBranch" className="input" />
             </FormField>
             <FormField label="วันที่หน้าเช็ค" required>
-              <input name="chequeDate" type="date" required className="input" />
+              <DateInput name="chequeDate" required testId="cheque-date" />
             </FormField>
             <FormField label="จำนวนเงิน (บาท)" required>
               <input name="amount" type="number" step="0.01" required className="input" />
@@ -282,6 +293,19 @@ export default async function ChequePage({
                 ))}
               </select>
             </FormField>
+            {/* H-14: ผูกเอกสาร (ผู้ติดต่อมาจากเอกสาร) — เช็คที่ผูกเอกสารตัดหนี้ใบนั้นจริง · ไม่ผูก = ขึ้นทะเบียนเช็คอย่างเดียว */}
+            <div className="sm:col-span-2">
+              <FormField label={direction === "IN" ? "รับชำระเอกสาร (ผู้ติดต่อตามเอกสาร)" : "จ่ายชำระเอกสาร (ผู้ติดต่อตามเอกสาร)"} hint="ไม่บังคับ — เลือกแล้วระบบตัดยอดค้างของเอกสารให้">
+                <select name="documentId" className="input" defaultValue="" data-testid="cheque-document">
+                  <option value="">— ไม่ผูกเอกสาร —</option>
+                  {openDocs.map((d) => (
+                    <option key={d.id} value={d.id}>
+                      {d.docNo ?? "(ร่าง)"} · {d.contact?.name ?? "—"} · ค้าง {formatBaht(Math.max(0, d.grandTotal - d.paidTotal), { decimals: true })}
+                    </option>
+                  ))}
+                </select>
+              </FormField>
+            </div>
             <div className="sm:col-span-2">
               <FormField label="หมายเหตุ">
                 <input name="note" className="input" />

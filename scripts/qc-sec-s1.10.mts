@@ -47,7 +47,7 @@ const { ForbiddenError } = await import("@/lib/core/rbac");
 console.log("── D0: persona snapshot ──");
 {
   const ctxA = { tenantName: "QC Sec Café", systems: [{ type: "POS", name: "ขายหน้าร้าน" }, { type: "ACCOUNT", name: "บัญชี" }], dna: "- เปิด 9 โมง", memories: "- ลูกค้าประจำชื่อสมชาย", promptTweaks: "- ตอบสั้น" };
-  chk("D-0", "persona ไม่มี lessons ⇒ prompt เดิมทุกไบต์ (snapshot 5973db2e) · มี lessons ⇒ มีบล็อก 'บทเรียน'", sha(persona.buildSystemPrompt(ctxA)) === "da1e5f6986e5f850fe1ec73d48dec1fb159275b0b6c67c6e87433cc01d94de49" && /บทเรียน/.test(persona.buildSystemPrompt({ ...ctxA, lessons: "- [kanban_create_card] ใส่กำหนดส่งเสมอ" })) && !/บทเรียน/.test(persona.buildSystemPrompt({ ...ctxA, lessons: "" })), "snapshot/บล็อก");
+  chk("D-0", "persona ไม่มี lessons ⇒ prompt เดิมทุกไบต์ (snapshot 5973db2e) · มี lessons ⇒ มีบล็อก 'บทเรียน'", sha(persona.buildSystemPrompt(ctxA).replace("บนแพลตฟอร์มเลขา (shark.in.th)", "บนแพลตฟอร์ม SHARK (shark.in.th)")) === "274e46a6dbb2d9f83e740e30d66be26598be38fdf1838c32f366c4cac653d0b1" /* ORACLE-EDIT (audit 1214 REL §5): คำแบรนด์ 17 พ.ย. ถอดแบบเดียวกับ qc-sec-s1.2 P-1 (เดิมแดงบน main เพราะชื่อแบรนด์) + บล็อกนักบัญชี ACC T7.6–T7.8 (sha ใหม่ · เดิม da1e5f69…) */ && /บทเรียน/.test(persona.buildSystemPrompt({ ...ctxA, lessons: "- [kanban_create_card] ใส่กำหนดส่งเสมอ" })) && !/บทเรียน/.test(persona.buildSystemPrompt({ ...ctxA, lessons: "" })), "snapshot/บล็อก");
 }
 const U = { owner: "qcs110-owner", staff: "qcs110-staff", s2: "qcs110-s2" };
 let tid = "";

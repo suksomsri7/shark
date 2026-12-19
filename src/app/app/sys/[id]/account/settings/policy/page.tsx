@@ -1,8 +1,9 @@
 import { requireAccountPage } from "@/lib/modules/account/guard";
 import { listLedgers } from "@/lib/modules/account/coa";
 import { WHT_INCOME_LABEL } from "@/lib/modules/account/wht";
-import { getRegularCustomerRule, regularCustomerContactIds } from "@/lib/modules/account/contacts-list";
-import { fiscalYearOf, getPolicy } from "@/lib/modules/account/policy";
+import { regularCustomerContactIds, regularCustomerRuleOf } from "@/lib/modules/account/contacts-list";
+import { fiscalInfoOf, fiscalYearOf, getPolicyWithDocConfig } from "@/lib/modules/account/policy";
+import { bookRuleAt } from "@/lib/modules/account/legal-values";
 import {
   DEFAULT_POLICY_SUB,
   POLICY_SETTINGS_SUBS,
@@ -39,15 +40,19 @@ export default async function AccountPolicySettingsPage({
   const hasSub = !!subRaw && POLICY_SETTINGS_SUBS.some((x) => x.key === subRaw);
   const sub = hasSub ? subRaw! : DEFAULT_POLICY_SUB;
 
-  const [policy, ledgers] = await Promise.all([getPolicy(ctx), listLedgers(ctx)]);
+  const [{ policy, docConfig }, ledgers] = await Promise.all([getPolicyWithDocConfig(ctx), listLedgers(ctx)]);
 
   // "ลูกค้าประจำ" — โชว์จำนวนรายที่เข้าเกณฑ์ปัจจุบัน (ตัวเลขจริงจากข้อมูล ไม่ใช่คำอธิบายลอย ๆ)
   // อ่านเฉพาะตอนเปิดหัวข้อนี้ (query หนักกว่าหัวข้ออื่น — ไม่ควรจ่ายทุกครั้งที่เข้าหน้า)
   let regularCount = 0;
   if (sub === "regular") {
-    const rule = await getRegularCustomerRule(ctx);
+    const rule = regularCustomerRuleOf(docConfig); // แถวเดียวกับนโยบาย — ไม่อ่านซ้ำ
     regularCount = (await regularCustomerContactIds(ctx, rule)).size;
   }
+
+  // ACC T4.6 ▸ รอบบัญชีแรก · สมุดมีรายการไหม · เพดานรอบแรกจากตาราง (เฉพาะหัวข้อปีบัญชี) ◂
+  const fiscal = sub === DEFAULT_POLICY_SUB ? await fiscalInfoOf(ctx, policy) : null;
+  const firstRule = fiscal ? await bookRuleAt(ctx, "FIRST_PERIOD_MAX_MONTHS", new Date()) : null;
 
   const active = ledgers.filter((l) => !l.archivedAt);
   const incomeLedgers = active.filter((l) => l.type === "INCOME").map((l) => ({ code: l.code, name: l.name }));
@@ -75,6 +80,10 @@ export default async function AccountPolicySettingsPage({
       subLabel={policySubLabel(sub)}
       policy={{
         fiscalYearStartMonth: policy.fiscalYearStartMonth,
+        booksStartDate: dateInputValue(policy.booksStartDate),
+        hasEntries: fiscal?.hasEntries ?? false,
+        firstPeriodMaxMonths: fiscal?.firstPeriodMaxMonths ?? null,
+        firstPeriodSource: firstRule?.row?.source,
         periodCloseDay: policy.periodCloseDay,
         fiscalYearLabel: fiscalYearOf(new Date(), policy.fiscalYearStartMonth).label,
         vatRegistered: policy.vatRegistered,

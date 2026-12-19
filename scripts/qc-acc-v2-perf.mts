@@ -191,38 +191,43 @@ const CASES: Case[] = [
   {
     name: "ภาพรวมรายได้ (/overview/revenue)",
     kind: "overview",
-    budget: 9,
-    budgetWhy: "loadOverview 8 + getSettings 1 — ฝั่งค่าใช้จ่ายอยู่ที่ 8 พอดี ต่างกันที่ฝั่งรายได้ต้อง resolve ชื่อผู้ติดต่ออันดับต้น",
-    fns: "overview.loadOverview(revenue) + service.getSettings",
+    // ORACLE-EDIT (audit 1214 R4 · ด่านรวม): +1 คำสั่ง raw คงที่ — ยอดค้างของลูกค้าที่ติดตามหักใบลดหนี้ของครอบครัว (familyCreditByInvoice)
+    budget: 10,
+    budgetWhy: "loadOverview 9 + getSettings 1 — ฝั่งค่าใช้จ่ายอยู่ที่ 8 พอดี ต่างกันที่ฝั่งรายได้ต้อง resolve ชื่อผู้ติดต่ออันดับต้น + หักใบลดหนี้ของครอบครัว (R4)",
+    fns: "overview.loadOverview(revenue) + service.getSettingsLite",
     run: async () => {
       await Promise.all([
         overview.loadOverview(ctx, "revenue", {}, { now: NOW, base: BASE }),
-        svc.getSettings(ctx.tenantId, ctx.systemId),
+        // ORACLE-EDIT (ACC T2 lane 1): หน้าจริงอ่านแค่ getSettingsLite (เมนูสร้างเอกสาร) แทน getSettings ทั้งก้อน
+        svc.getSettingsLite(ctx.tenantId, ctx.systemId),
       ]);
     },
   },
   {
     name: "ภาพรวมค่าใช้จ่าย (/overview/expense)",
     kind: "overview",
-    fns: "overview.loadOverview(expense) + service.getSettings",
+    fns: "overview.loadOverview(expense) + service.getSettingsLite",
     run: async () => {
       await Promise.all([
         overview.loadOverview(ctx, "expense", {}, { now: NOW, base: BASE }),
-        svc.getSettings(ctx.tenantId, ctx.systemId),
+        // ORACLE-EDIT (ACC T2 lane 1): หน้าจริงอ่านแค่ getSettingsLite (เมนูสร้างเอกสาร) แทน getSettings ทั้งก้อน
+        svc.getSettingsLite(ctx.tenantId, ctx.systemId),
       ]);
     },
   },
   {
     name: "รายการเอกสารขาย (/docs/invoice)",
     kind: "list",
-    budget: 11,
-    budgetWhy: "หนึ่งหน้ารายการเรียก 5 ฟังก์ชัน (รายการ+ตัวนับแท็บ+รายชื่อผู้ติดต่อ+ตั้งค่า+ยอดค้าง) · งบ 6+1 ของ BLUEPRINT เป็นงบ 'ต่อฟังก์ชัน' ซึ่ง P6 บังคับแล้ว",
+    // ORACLE-EDIT (audit 1214 R4 · ด่านรวม): sumOutstandingForFilter หักใบลดหนี้ของครอบครัว = +1 คำสั่ง raw คงที่
+    budget: 12,
+    budgetWhy: "หนึ่งหน้ารายการเรียก 5 ฟังก์ชัน (รายการ+ตัวนับแท็บ+รายชื่อผู้ติดต่อ+ตั้งค่า+ยอดค้าง หักใบลดหนี้ R4) · งบ 6+1 ของ BLUEPRINT เป็นงบ 'ต่อฟังก์ชัน' ซึ่ง P6 บังคับแล้ว",
     fns: "listDocumentsPaged + computeListTabCounts + listContacts + getSettings + sumOutstandingForFilter",
     paged: true,
     rowCount: () => prisma.accountDocument.count({ where: { systemId: ctx.systemId, docType: "INVOICE" } }),
+    // ORACLE-EDIT (ACC T2 lane 1): หน้าจริงส่ง skipStatusCounts (แท็บนับด้วย computeListTabCounts แล้ว) — เลียนแบบหน้า · งบเท่าเดิม
     run: async (pageSize) => {
       await Promise.all([
-        svc.listDocumentsPaged(ctx.tenantId, ctx.systemId, { docType: "INVOICE", page: 1, pageSize }),
+        svc.listDocumentsPaged(ctx.tenantId, ctx.systemId, { docType: "INVOICE", page: 1, pageSize, skipStatusCounts: true }),
         svc.computeListTabCounts(ctx.tenantId, ctx.systemId, "INVOICE", invoiceTabs),
         svc.listContacts(ctx.tenantId, ctx.systemId),
         svc.getSettings(ctx.tenantId, ctx.systemId),
@@ -238,9 +243,10 @@ const CASES: Case[] = [
     fns: "expense.listExpenseDocsPaged + computeListTabCounts + listContacts + getSettings + sumOutstandingForFilter",
     paged: true,
     rowCount: () => prisma.accountDocument.count({ where: { systemId: ctx.systemId, docType: "PURCHASE" } }),
+    // ORACLE-EDIT (ACC T2 lane 1): หน้าจริงส่ง skipStatusCounts — เลียนแบบหน้า · งบเท่าเดิม
     run: async (pageSize) => {
       await Promise.all([
-        expense.listExpenseDocsPaged(ctx.tenantId, ctx.systemId, { docType: "PURCHASE", page: 1, pageSize }),
+        expense.listExpenseDocsPaged(ctx.tenantId, ctx.systemId, { docType: "PURCHASE", page: 1, pageSize, skipStatusCounts: true }),
         svc.computeListTabCounts(ctx.tenantId, ctx.systemId, "PURCHASE", purchaseTabs),
         svc.listContacts(ctx.tenantId, ctx.systemId),
         svc.getSettings(ctx.tenantId, ctx.systemId),
@@ -310,8 +316,9 @@ const CASES: Case[] = [
   {
     name: "สมุดรายวัน (/journal)",
     kind: "list",
-    budget: 9,
-    budgetWhy: "contactId / postedById / refId ในสคีมาไม่มี relation (ไม่มี FK) ⇒ ต้องยิงหาชื่อแยก 3 คำสั่ง · ลดต่อได้ด้วยการ denormalise ชื่อ/เลขที่ลงตาราง (งานสคีมา → 10.x)",
+    // ORACLE-EDIT (audit 1214 RV3 · M1): +1 = ตัวปิดบังเงินเดือนถาม HR ว่าใบมือเล่ม PAYMENTS ที่ไม่มีเครื่องหมายในหน้านี้ใบไหนรอบจ่ายผูกไว้ (คิวรีเดียวต่อหน้า · ไม่ขึ้นกับจำนวนแถว — P3 ยังจับ N+1) ◂
+    budget: 10,
+    budgetWhy: "contactId / postedById / refId ในสคีมาไม่มี relation (ไม่มี FK) ⇒ ต้องยิงหาชื่อแยก 3 คำสั่ง · ลดต่อได้ด้วยการ denormalise ชื่อ/เลขที่ลงตาราง (งานสคีมา → 10.x) · +1 ตัวปิดบังเงินเดือน (RV3 M1 · ใบมือเล่ม PAYMENTS ที่ไม่มีเครื่องหมาย)",
     fns: "journal-v2.listJournalPaged",
     paged: true,
     rowCount: () => prisma.accountJournalEntry.count({ where: { systemId: ctx.systemId } }),
@@ -455,13 +462,15 @@ const CASES: Case[] = [
     kind: "settings",
     budget: 7,
     budgetWhy: "หน้านี้อ่าน 6 แหล่งที่คนละตาราง (ตั้งค่า · ป้าย · ช่องทางชำระ · ผังบัญชี · mapping · เลขรันเอกสาร) — งบ 4 ทำไม่ได้จริง",
-    fns: "getSettings + getDocSettings + docNumberingRows + listDocTags + documentPaymentChannels + listLedgers + listDocTypeAccounts",
+    fns: "getSettings(.doc) + docNumberingRows + listDocTags + documentPaymentChannels + listLedgers + listDocTypeAccounts",
+    // ORACLE-EDIT (ACC T2 lane 1): เลียนแบบหน้าจริงหลังแก้ — ตั้งค่าเอกสารมาจาก getSettings().doc (แถวเดียวกัน)
+    //   ส่งต่อให้ documentPaymentChannels แทนการเรียก getDocSettings ซ้ำ · งบเท่าเดิม (7) ไม่ได้ขยับ
     run: async () => {
+      const settingsP = svc.getSettings(ctx.tenantId, ctx.systemId);
       await Promise.all([
-        svc.getSettings(ctx.tenantId, ctx.systemId),
-        docSettings.getDocSettings(ctx),
+        settingsP,
+        docSettings.documentPaymentChannels(ctx, settingsP.then((s) => s.doc)),
         docSettings.listDocTags(ctx),
-        docSettings.documentPaymentChannels(ctx),
         coa.listLedgers(ctx),
         docSettings.listDocTypeAccounts(ctx),
       ]);
@@ -470,14 +479,11 @@ const CASES: Case[] = [
   {
     name: "ตั้งค่านโยบาย (/settings/policy)",
     kind: "settings",
-    fns: "policy.getPolicy + coa.listLedgers + getRegularCustomerRule + regularCustomerContactIds",
+    fns: "policy.getPolicyWithDocConfig + coa.listLedgers + regularCustomerRuleOf + regularCustomerContactIds",
+    // ORACLE-EDIT (ACC T2 lane 1): เลียนแบบหน้าจริงหลังแก้ — นิยามลูกค้าประจำอ่านจาก docConfig ของแถวเดียวกับนโยบาย · งบเท่าเดิม (4)
     run: async () => {
-      const [, , rule] = await Promise.all([
-        policy.getPolicy(ctx),
-        coa.listLedgers(ctx),
-        contactsList.getRegularCustomerRule(ctx),
-      ]);
-      await contactsList.regularCustomerContactIds(ctx, rule);
+      const [{ docConfig }] = await Promise.all([policy.getPolicyWithDocConfig(ctx), coa.listLedgers(ctx)]);
+      await contactsList.regularCustomerContactIds(ctx, contactsList.regularCustomerRuleOf(docConfig));
     },
   },
   {
@@ -625,12 +631,12 @@ console.log("\nP6 กติกา BLUEPRINT ต่อ 'ฟังก์ชัน�
   );
   await one(
     "journal-v2.listJournalPaged",
-    9,
+    10, // ORACLE-EDIT (audit 1214 RV3 · M1): +1 คิวรีของตัวปิดบังเงินเดือน (รอบจ่ายผูกใบ — คิวรีเดียวต่อหน้า) ◂
     () => journal.listJournalPaged(ctx, { page: 1, pageSize: 20 }),
     "9 คำสั่ง = groupBy เล่ม + หน้าใบสำคัญ + aggregate ยอดรวมทั้งชุด + บรรทัด + ผังบัญชีของบรรทัด + ใบกลับรายการ " +
       "+ หาชื่อ 3 ตาราง (เอกสาร/ผู้ใช้/ผู้ติดต่อ) · 3 ตัวหลังเลี่ยงไม่ได้เพราะ refId/postedById/contactId " +
       "ในสคีมาเป็น scalar ไม่มี relation ⇒ ลงถึง 7 ต้อง denormalise ชื่อ/เลขที่ลงตาราง (งานสคีมา → เสนอ 10.x) · " +
-      "9.3 ลดมาจาก 10 แล้ว (ตัด count ที่ groupBy ตอบได้อยู่แล้ว)",
+      "9.3 ลดมาจาก 10 แล้ว (ตัด count ที่ groupBy ตอบได้อยู่แล้ว) · RV3 +1 = ตัวปิดบังเงินเดือนถาม HR (ใบมือเล่ม PAYMENTS ที่ไม่มีเครื่องหมาย)",
   );
   await one("wht.listWhtCertsV2", 7, () =>
     wht.listWhtCertsV2(ctx.tenantId, ctx.systemId, { direction: "IN", page: 1, pageSize: 20 }),

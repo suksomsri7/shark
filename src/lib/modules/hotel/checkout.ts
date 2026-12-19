@@ -1,7 +1,7 @@
 // SVC H.5 ▸ เช็กเอาต์ = ปิดบิล POS ใบเดียว (ใบสั่ง ledger/svc-briefs/svc-brief-h.5.md §0 §2.4–2.7 §3.4–3.5 · สเปก S §7.7 §8.2)
 //   เส้นเงิน: tx A (ล็อก folio · post คืนค้าง · คำนวณใหม่) → ตรวจ (ภาษี · ยอด) → pos.createSale **นอก tx** (ใบเดียว · คีย์ hotel-sale-<id|groupId>)
 //            → ประกัน (คืน/ริบผ่าน POS · นอก tx) → tx B (PAYMENT ต่อ folio · ใช้มัดจำ · SETTLED · CHECKED_OUT · ห้อง DIRTY · ปล่อยห้อง · audit · outbox)
-//            → หลัง tx B: คืนมัดจำส่วนเกิน (moduleRefundDeposit) · กันรายได้ซ้ำของบิลร้านที่ลงห้อง (account.reverseRoomChargePosting)
+//            → หลัง tx B: คืนมัดจำส่วนเกิน (moduleRefundDeposit) · โอนลูกหนี้ของบิลร้านที่ลงห้องไปบิลเช็กเอาต์ (account.reverseRoomChargePosting · audit 1214 B2: ไม่กลับรายได้/ภาษีขายแล้ว)
 //   ซ้ำ/พร้อมกัน: คีย์บิลเดิม = บิลเดิม (createSale idempotent) · tx B ใช้ CAS CHECKED_IN → CHECKED_OUT ⇒ สถานะ/PAYMENT/event ครั้งเดียว ·
 //   ล้มหลังมีบิล (tx B ล้ม) ⇒ เรียกซ้ำ = ใช้บิลเดิมแล้วทำ tx B ต่อ
 //   ภาษี: POS ถือราคาบรรทัดรวม VAT เสมอ · INCLUSIVE ส่งตามที่โพสต์ · EXCLUSIVE ส่งบรรทัด "รวม VAT แล้ว" + ค่าบริการ (ยอดต้องเท่า taxLines)
@@ -14,7 +14,8 @@ import { resolveSettings } from "@/lib/core/settings";
 import { releaseOccupancy } from "@/lib/modules/rooms";
 import { createSale, saleStatusByKey, PosSaleError, type CreateSaleInput } from "@/lib/modules/pos/service";
 import { DEPOSIT_PAY_TYPES, moduleDepositForBill, moduleForfeitDeposit, moduleRefundDeposit, moduleTakeDeposit } from "@/lib/modules/pos/deposit";
-import { parseTaxInvoiceBuyer } from "@/lib/modules/pos/tax-invoice-shared";
+import { buyerTaxIdUnacked, parseTaxInvoiceBuyer } from "@/lib/modules/pos/tax-invoice-shared"; // ACC T2.11 ▸ buyerTaxIdUnacked ◂
+import { LEGAL_ACK_REASON_TH, legalWarningsText, type LegalAckRequired } from "@/lib/core/settings/legal/warnings"; // ACC T2.11 ◂
 import { systemForUnit } from "@/lib/modules/system/service";
 import { posAccountSystemId, vatConfigOf, reverseRoomChargePosting, restoreRoomChargePosting } from "@/lib/modules/account";
 import { roundFraction, taxLines } from "./pricing";
@@ -72,8 +73,10 @@ export type CheckoutFailCode =
   | "FOLIO_CLOSED"
   | "NO_SECURITY"
   | "DISABLED"
-  | "BUSY";
-export type CheckoutFail = { ok: false; code: CheckoutFailCode; reason: string };
+  | "BUSY"
+  // ACC T2.11: ผู้ซื้อใบกำกับไม่มีเลข — ติ๊กรับทราบคำเตือน BUYER_TAX_ID_MISSING แล้วส่ง acknowledge ซ้ำ (ยังไม่แตะเงิน/folio)
+  | "LEGAL_ACK_REQUIRED";
+export type CheckoutFail = { ok: false; code: CheckoutFailCode; reason: string; /** ACC T2.11 ◂ */ legal?: LegalAckRequired };
 const cfail = (code: CheckoutFailCode, reason: string): CheckoutFail => ({ ok: false, code, reason });
 const asCheckout = (f: FolioFail): CheckoutFail => ({ ok: false, code: f.code === "NOT_ALLOWED" ? "INVALID_INPUT" : f.code, reason: f.reason });
 
@@ -114,8 +117,26 @@ async function targetsOf(actorIn: unknown, ctx: unknown, input: unknown, need: r
   return { g, rows: [g.rv], head: head ?? null, keyBase: `hotel-sale-${g.rv.id}`, sourceId: g.rv.id, groupId: g.rv.groupId ?? null };
 }
 
+/** audit 1214 RV3 (S1) ▸ บิลร้านที่ลงห้อง (id) ที่ลงสมุดเล่มเดียวกับระบบขายของโรงแรม — เล่มต่างกัน/ไม่ได้เชื่อม = ไม่อยู่ในชุด */
+async function roomChargesInBookOf(tenantId: string, hotelPosSystemId: string, saleIds: string[]): Promise<Set<string>> {
+  const ids = [...new Set(saleIds.filter(Boolean))];
+  const hotelBook = ids.length ? await posAccountSystemId(tenantId, hotelPosSystemId) : null;
+  if (!hotelBook) return new Set();
+  // audit 1214 REL §5 (SVC h.5 GL-2) ▸ เฉพาะบิลที่จ่ายแบบลงห้องจริง (มีแถวชำระ ROOM_CHARGE = มีลูกหนี้ให้โอน) — บิลที่ผูกด้วย chargeToRoom ตรง
+  //   (เช่นบิลเงินสด) ไม่มีลูกหนี้ ⇒ reverseRoomCharges ไม่โอนให้ ⇒ ถ้าเป็น ON_BEHALF จะค้าง Cr 2160 ตลอดไป · บรรทัดนั้นคง STANDARD (ทางเดิม) ◂
+  const rows = await tenantDb({ tenantId }).$queryRaw<{ id: string; systemId: string }[]>`SELECT s."id", s."systemId" FROM "PosSale" s WHERE s."tenantId" = ${tenantId} AND s."id" = ANY(${ids}::text[])
+    AND EXISTS (SELECT 1 FROM "PosPayment" p WHERE p."tenantId" = ${tenantId} AND p."saleId" = s."id" AND p.type = 'ROOM_CHARGE')`;
+  const bookOf = new Map<string, string | null>();
+  const out = new Set<string>();
+  for (const r of rows) {
+    if (!bookOf.has(r.systemId)) bookOf.set(r.systemId, await posAccountSystemId(tenantId, r.systemId));
+    if (bookOf.get(r.systemId) === hotelBook) out.add(r.id);
+  }
+  return out;
+}
+
 // ───────────────────────── แผนบิล (pure จากรายการ folio) ─────────────────────────
-export type PosLine = { name: string; qty: number; unitPriceSatang: number; discountSatang?: number; kind: string };
+export type PosLine = { name: string; qty: number; unitPriceSatang: number; discountSatang?: number; kind: string; /** audit 1214 RV3 (S1) ▸ POS_CHARGE: บิลร้านต้นทาง */ refId?: string | null };
 type PlanItem = { type: string; description: string; qty: number; unitAmountSatang: number; amountSatang: number; voidedAt: Date | null; refType?: string | null; refId?: string | null };
 type FolioPlanIn = { folioId: string; reservationId: string; roomTypeName: string; items: PlanItem[] };
 export type CheckoutPlan = { lines: PosLine[]; billDiscountSatang: number; serviceChargeSatang: number; grandTotalSatang: number; perFolio: { folioId: string; reservationId: string; totalSatang: number }[] };
@@ -149,7 +170,7 @@ function buildPlan(folios: FolioPlanIn[], st: FolioSettings): CheckoutPlan | Che
       else if (ITEMIZED.includes(i.type) && (i.amountSatang !== 0 || i.unitAmountSatang !== 0)) {
         const lineDisc = i.qty * i.unitAmountSatang - i.amountSatang;
         const g2 = i.type === "POS_CHARGE" ? (x: number) => x : gross; // ยอดรวม VAT แล้ว
-        lines.push({ name: i.description.slice(0, 200), qty: i.qty, unitPriceSatang: g2(i.unitAmountSatang), ...(lineDisc > 0 ? { discountSatang: g2(lineDisc) } : {}), kind: i.type });
+        lines.push({ name: i.description.slice(0, 200), qty: i.qty, unitPriceSatang: g2(i.unitAmountSatang), ...(lineDisc > 0 ? { discountSatang: g2(lineDisc) } : {}), kind: i.type, ...(i.type === "POS_CHARGE" && i.refType === "PosSale" && i.refId ? { refId: i.refId } : {}) });
       }
     }
   }
@@ -166,7 +187,17 @@ function buildPlan(folios: FolioPlanIn[], st: FolioSettings): CheckoutPlan | Che
     else if (diff < 0) billDiscount += -diff;
     else if (billDiscount >= diff) billDiscount -= diff;
     else {
-      const one = all.find((l) => l.qty === 1);
+      // audit 1214 RV3 (S1) ▸ ไม่ปัดลงบรรทัดบิลร้านที่ลงห้อง (POS_CHARGE · ON_BEHALF = ต้องเท่ายอดลูกหนี้ที่โอนจากบิลร้านพอดี) ◂
+      let one = all.find((l) => l.qty === 1 && l.kind !== "POS_CHARGE");
+      if (!one) {
+        //   ไม่มีบรรทัดจำนวน 1 ของโรงแรม ⇒ แยก 1 หน่วยออกจากบรรทัดของโรงแรมที่จำนวน > 1 (ยอดรวมเท่าเดิม) แล้วปัดที่หน่วยนั้น
+        const many = all.find((l) => l.qty > 1 && Number.isInteger(l.qty) && l.kind !== "POS_CHARGE" && !l.discountSatang);
+        if (many) {
+          many.qty -= 1;
+          one = { ...many, qty: 1 };
+          all.splice(all.indexOf(many) + 1, 0, one);
+        }
+      }
       if (!one) return cfail("TAX_ROUNDING_MISMATCH", "ยอดรวมภาษีของบิลไม่ตรงกับบิลห้อง (ปัดเศษต่อบรรทัด) — ตรวจค่าตั้งภาษี/การปัดเศษ");
       one.unitPriceSatang += diff;
     }
@@ -310,6 +341,7 @@ const SettleInput = z.object({
   payMethods: z.array(PayRow).max(MAX_PAY_ROWS, { message: `แยกจ่ายได้ไม่เกิน ${MAX_PAY_ROWS} แถว` }),
   shiftId: z.string().min(1).max(200).nullable().optional(),
   taxInvoice: z.unknown().optional().nullable(),
+  acknowledge: z.array(z.string().min(1).max(64)).max(10).optional(), // ACC T2.11 ▸ รหัสคำเตือนที่รับทราบ ◂
   securityDeposit: z.enum(["REFUND", "FORFEIT"], { message: "เงินประกันต้องเลือก คืน หรือ ริบ" }).optional(),
   forfeitReason: z.string().trim().max(300).optional().nullable(),
   note: z.string().trim().max(300).optional().nullable(),
@@ -348,6 +380,9 @@ export async function settleAndCheckOut(actorIn: unknown, ctx: unknown, input: u
     const b = parseTaxInvoiceBuyer(ti);
     if (!b.ok) return cfail("INVALID_INPUT", b.message);
     taxInvoice = { ...b.buyer, requestedAt: new Date().toISOString() };
+    // ACC T2.11 ▸ ไม่มีเลขผู้ซื้อ = คำเตือนต้องรับทราบ (ไม่บล็อก) — ตรวจก่อนแตะ folio/เงิน · ตัวตรวจผู้ซื้อของหอพักไม่เกี่ยว (คงโหมดเข้มตามมติเจ้าของ) ◂
+    const unacked = buyerTaxIdUnacked(b.buyer, d.acknowledge ?? []);
+    if (unacked.length) return { ...cfail("LEGAL_ACK_REQUIRED", `${LEGAL_ACK_REASON_TH}: ${legalWarningsText(unacked)}`), legal: { code: "LEGAL_ACK_REQUIRED", warnings: unacked } };
   }
   const posSystemId = await systemForUnit(c.tenantId, c.unitId, "POS");
   if (!posSystemId && !legacy) return cfail("POS_UNLINKED", "โรงแรมนี้ยังไม่ผูกระบบขายหน้าร้าน (POS) — ผูกระบบก่อนจึงเช็กเอาต์รับเงินได้");
@@ -388,6 +423,7 @@ export async function settleAndCheckOut(actorIn: unknown, ctx: unknown, input: u
       if (paid !== payable) return cfail("PAY_MISMATCH", `ยอดที่รับ ฿${baht(paid)} ไม่เท่ากับยอดที่ต้องชำระ ฿${baht(payable)} — ตรวจยอดแต่ละวิธีจ่าย`);
       changeSatang = pays.reduce((s, x) => s + ("cashTenderedSatang" in x && x.cashTenderedSatang != null ? x.cashTenderedSatang - x.amountSatang : 0), 0);
       const memberId = t.head?.customerId ?? t.rows[0]?.customerId ?? null;
+      const sameBookCharges = await roomChargesInBookOf(c.tenantId, posSystemId, plan.lines.filter((l) => l.kind === "POS_CHARGE").map((l) => l.refId ?? "")); // audit 1214 RV3 (S1) ◂
       const saleInput: CreateSaleInput = {
         tenantId: c.tenantId,
         unitId: c.unitId,
@@ -395,7 +431,11 @@ export async function settleAndCheckOut(actorIn: unknown, ctx: unknown, input: u
         sourceModule: "HOTEL",
         sourceId: t.sourceId,
         idempotencyKey: key.key,
-        lines: plan.lines.map((l) => ({ name: l.name, qty: l.qty, unitPriceSatang: l.unitPriceSatang, ...(l.discountSatang ? { discountSatang: l.discountSatang } : {}) })),
+        // audit 1214 B2 (R4 S4-M5) ▸ บรรทัดบิลร้านที่ลงห้อง (POS_CHARGE) = ON_BEHALF: ใบกำกับอย่างย่อ + ภาษีขายของรายการนี้ออกที่บิลร้านแล้ว
+        //   (จุดความรับผิด = ตอนแขกรับสินค้า/ใช้บริการที่ร้าน — CVI §4 §13) ⇒ ไม่อยู่ในใบกำกับ/ฐานภาษีของบิลเช็กเอาต์ (ไม่ออกใบที่สองของการขายเดียว)
+        //   ฝั่งบัญชี: Cr COLLECTED_ON_BEHALF แล้ว reverseRoomCharges โอน Dr COLLECTED_ON_BEHALF / Cr ลูกหนี้ของบิลร้าน (ไม่กลับรายได้/ภาษีขายด้วย JV) ◂
+        //   audit 1214 RV3 (S1) ▸ เฉพาะบิลร้านที่ลงสมุดเล่มเดียวกับบิลเช็กเอาต์ — ต่างเล่ม (หรือไม่รู้เล่ม) = STANDARD แบบเดิม (สมุดร้านกลับรายการบิลร้านเอง · สองเล่มสมดุลในตัว) ◂
+        lines: plan.lines.map((l) => ({ name: l.name, qty: l.qty, unitPriceSatang: l.unitPriceSatang, ...(l.discountSatang ? { discountSatang: l.discountSatang } : {}), ...(l.kind === "POS_CHARGE" && sameBookCharges.has(l.refId ?? "") ? { vatTreatment: "ON_BEHALF" as const } : {}) })),
         ...(plan.billDiscountSatang > 0 ? { billDiscountSatang: plan.billDiscountSatang } : {}),
         ...(plan.serviceChargeSatang > 0 ? { serviceChargeSatang: plan.serviceChargeSatang } : {}),
         payMethods: [
@@ -410,6 +450,7 @@ export async function settleAndCheckOut(actorIn: unknown, ctx: unknown, input: u
         ...(legacy && d.shiftId === undefined ? {} : { shiftId: d.shiftId ?? null }),
         ...(memberId ? { memberId, memberAttachOnly: true } : {}),
         ...(taxInvoice ? { taxInvoice } : {}),
+        ...(taxInvoice && !taxInvoice.taxId ? { taxInvoiceLegalAck: { codes: d.acknowledge ?? [], actorId: g.actor.userId.startsWith("module:") ? null : g.actor.userId, actorType: "USER" as const, via: "screen" } } : {}), // ACC T2.11 ◂
         ...(g.actor.userId.startsWith("module:") ? {} : { soldByUserId: g.actor.userId }),
         ...(d.note ? { note: d.note } : {}),
       };
@@ -587,6 +628,7 @@ async function refundExcessDeposit(c: UnitCtx, t: Targets, sale: SaleRow, warnin
     const r = await moduleRefundDeposit({ tenantId: c.tenantId, unitId: c.unitId, receiptSaleId: head.depositSaleId, reason: `คืนมัดจำส่วนเกินหลังเช็กเอาต์ ${head.code}`, actorId: SYSTEM_ID });
     if (!r.ok || !r.refundSaleId) {
       warnings.push(`คืนมัดจำส่วนเกิน ฿${baht(left.satang)} ไม่สำเร็จ (${r.ok ? "ไม่พบใบรับ" : r.message}) — คืนที่หน้าขาย`);
+      await recordRefundDue(c, head.depositSaleId, sale.id, left.satang, r.ok ? "ไม่พบใบรับ" : r.message);
       return;
     }
     const refundId = r.refundSaleId;
@@ -606,7 +648,30 @@ async function refundExcessDeposit(c: UnitCtx, t: Targets, sale: SaleRow, warnin
     });
   } catch (e) {
     warnings.push(`คืนมัดจำส่วนเกินไม่สำเร็จ — คืนที่หน้าขาย (${e instanceof Error ? e.message.slice(0, 80) : "error"})`);
+    await recordRefundDue(c, head.depositSaleId, sale.id, null, e instanceof Error ? e.message.slice(0, 120) : "error");
   }
+}
+
+/**
+ * audit 1214 B2 (R3 ต่ำ) ▸ คืนมัดจำส่วนเกินไม่สำเร็จ — เดิมเป็นแค่คำเตือนในคำตอบ (ปิดหน้าแล้วหาย) ⇒ บันทึกเป็น event "hotel.deposit.refund_due"
+ *   ตัวรับตรวจว่ามัดจำยังเหลือไหม: เหลือ = ล้ม (ข้อความบอกให้คืนที่หน้าขาย) ⇒ ขึ้นในหน้า "รายการลงบัญชีที่ค้าง" ของบัญชี · คืนแล้ว = สำเร็จเอง (กดลองใหม่หลังคืน)
+ *   ไม่ atomic กับงานหลักโดยตั้งใจ (เช็กเอาต์ commit แล้ว) — ล้มที่นี่ = log เท่านั้น
+ */
+async function recordRefundDue(c: UnitCtx, depositSaleId: string, settleSaleId: string, satang: number | null, reason: string): Promise<void> {
+  try {
+    await emitOutboxOutsideTx({ tenantId: c.tenantId, unitId: c.unitId, type: "hotel.deposit.refund_due", idempotencyKey: `hotel.deposit.refund_due#${depositSaleId}#${settleSaleId}`, payload: { unitId: c.unitId, depositSaleId, settleSaleId, satang, reason: reason.slice(0, 160) } });
+  } catch (e) {
+    console.warn(`[hotel.checkout] refund_due record failed tenant=${c.tenantId} deposit=${depositSaleId}: ${e instanceof Error ? e.message.slice(0, 120) : "error"}`);
+  }
+}
+
+/** ตัวรับของ "hotel.deposit.refund_due" — มัดจำของใบรับยังเหลือ = โยน (คิวลองใหม่/ล้มให้เห็น) · หมดแล้ว = จบ */
+export async function onDepositRefundDue(evt: { tenantId: string; unitId: string | null; payload: unknown }): Promise<void> {
+  const p = (evt.payload ?? {}) as { depositSaleId?: unknown; unitId?: unknown };
+  const unitId = typeof p.unitId === "string" ? p.unitId : evt.unitId;
+  if (typeof p.depositSaleId !== "string" || !unitId) return;
+  const left = await moduleDepositForBill(evt.tenantId, unitId, p.depositSaleId, Number.MAX_SAFE_INTEGER);
+  if (left && left.satang > 0) throw new Error(`ยังมีมัดจำส่วนเกิน ฿${baht(left.satang)} ที่ต้องคืนแขกหลังเช็กเอาต์ — คืนที่หน้าขาย (คืนมัดจำของใบรับมัดจำ) แล้วกด "ลองใหม่"`);
 }
 
 /** บิลร้านที่จ่ายแบบลงห้อง (ROOM_CHARGE) ซึ่งรวมเข้าบิลเช็กเอาต์แล้ว ⇒ กลับรายการบัญชีของบิลร้าน (รายได้รับรู้ครั้งเดียวที่บิลโรงแรม · ลูกหนี้ 1100 ล้าง) */

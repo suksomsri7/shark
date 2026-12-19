@@ -13,6 +13,6 @@ export default async function Page({
 }) {
   const { id } = await params;
   const sp = await searchParams;
-  const { tenantId, systemId } = await requireAccountPage(id, "account.doc.create");
+  const { tenantId, systemId } = await requireAccountPage(id, "account.expense.create");
   return <GroupNewPage tenantId={tenantId} systemId={systemId} docType="COMBINED_PAYMENT" ids={sp.ids} />;
 }

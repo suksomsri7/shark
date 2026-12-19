@@ -139,7 +139,7 @@ const CHECKS: readonly Def[] = [
   D("R6", "X1", "[R9 Q8] PDPA: ลบสมาชิก E → บิลของ E memberSnapshot.name/phoneMasked = null · tierKey/tierName/memberBenefits/ยอดเงินคงเดิม · เล่น member.erased ซ้ำ 2 รอบ ผลเดิม · บิลของคนอื่นไม่ถูกแตะ"),
   // ── Z คืนสภาพ ──
   D("Z1", "-", "QC4 คืนสภาพ: ร้านชั่วคราวเหลือ 0 แถวทุกตารางที่มี tenantId + แถว Tenant ถูกลบ · ร้าน QC ของ seed ไม่มีแถวของรอบนี้ (บิล/เครื่อง/สมาชิก/audit/outbox ที่มีรหัสรอบ) — นับก่อน/หลังพิมพ์เป็นข้อมูล"),
-  D("Z2", "X4", "[COMMON-2 CD3 R9] ทางเดิมของ createSale (memberChoices: แต้ม + บัตรของขวัญ · ไม่มี memberSnapshot) ยอดเดิม 26,500 · giftCardTxnId · memberBenefits ถูกเขียน (TIER POINTS GIFTCARD · Σ = ส่วนลดสมาชิก) · memberSnapshot null · walk-in createSale memberBenefits null"),
+  D("Z2", "X4", "[COMMON-2 CD3 R9] ทางเดิมของ createSale (memberChoices: แต้ม · ไม่มี memberSnapshot) ยอด 46,500 · บัตรกำนัลผ่าน memberChoices = ปฏิเสธ (S2-H3) · memberBenefits ถูกเขียน (TIER POINTS · Σ = ส่วนลดสมาชิก) · memberSnapshot null · walk-in createSale memberBenefits null"),
 ];
 
 if (LIST) {
@@ -1845,20 +1845,31 @@ async function runDb() {
     const p: string[] = [];
     if (fx || !gc?.number) p.push("(ฟิกซ์เจอร์) ไม่มีบัตรของขวัญ");
     else {
-      const r = await call(svc, "createSale", {
-        tenantId: T, unitId: U.A, systemId: S.POSA, pointSystemId: S.PTS, memberSystemId: S.MEM, memberId: X, idempotencyKey: `q112-${RAND}-legacy`,
+      // ORACLE-EDIT audit 1214 S2-H3: บัตรกำนัลเป็นส่วนลดผ่าน memberChoices ไม่ได้แล้ว (ส่วนนั้นเคยไม่มี VAT ขาย) — ทางเดิมคงไว้ด้วยแต้มอย่างเดียว
+      //   ยอดเดิม 50,000 − ระดับ 2,500 − แต้ม 1,000 = 46,500 · สั่งบัตรกำนัลผ่าน memberChoices = ปฏิเสธ ไม่มีบิล ยอดบัตรไม่เปลี่ยน
+      const gcBal0 = (await P.giftCard.findFirst({ where: { tenantId: T, number: gc.number }, select: { balanceSatang: true } }))?.balanceSatang;
+      const rg = await call(svc, "createSale", {
+        tenantId: T, unitId: U.A, systemId: S.POSA, pointSystemId: S.PTS, memberSystemId: S.MEM, memberId: X, idempotencyKey: `q112-${RAND}-legacy-gc`,
         lines: [{ name: "ของ legacy P112", qty: 1, unitPriceSatang: 50_000 }],
         memberChoices: { points: 100, giftCard: { number: gc.number, pin: gc.pin, satang: 20_000 } },
         payMethods: [{ type: "CASH", amountSatang: 26_500 }],
       });
-      if (r?.ok === false || r?.grandTotalSatang !== 26_500) p.push(`createSale เดิม → ${codeOf(r)} ${short(r?.message ?? r?.grandTotalSatang, 80)}`);
+      const gcBal1 = (await P.giftCard.findFirst({ where: { tenantId: T, number: gc.number }, select: { balanceSatang: true } }))?.balanceSatang;
+      if (rg?.ok !== false || gcBal1 !== gcBal0 || (await P.posSale.count({ where: { tenantId: T, idempotencyKey: `q112-${RAND}-legacy-gc` } })) !== 0) p.push(`memberChoices.giftCard ควรถูกปฏิเสธ → ${codeOf(rg)} bal ${gcBal0}→${gcBal1}`);
+      const r = await call(svc, "createSale", {
+        tenantId: T, unitId: U.A, systemId: S.POSA, pointSystemId: S.PTS, memberSystemId: S.MEM, memberId: X, idempotencyKey: `q112-${RAND}-legacy`,
+        lines: [{ name: "ของ legacy P112", qty: 1, unitPriceSatang: 50_000 }],
+        memberChoices: { points: 100 },
+        payMethods: [{ type: "CASH", amountSatang: 46_500 }],
+      });
+      if (r?.ok === false || r?.grandTotalSatang !== 46_500) p.push(`createSale เดิม → ${codeOf(r)} ${short(r?.message ?? r?.grandTotalSatang, 80)}`);
       else {
         const rw = await row(String(r.saleId));
-        if (!rw?.giftCardTxnId) p.push("ไม่มี giftCardTxnId");
+        if (rw?.giftCardTxnId) p.push("มี giftCardTxnId (คาดไม่มี)");
         const sn = await snapOf(String(r.saleId));
         if (sn.s !== null) p.push(`memberSnapshot ${short(sn.s, 60)} (คาด null — ผู้เรียกไม่ส่ง)`);
         const ls = linesOfBen(sn.b);
-        if (kindAmt(ls) !== kindAmt([{ kind: "TIER", discountSatang: 2500 }, { kind: "POINTS", discountSatang: 1000 }, { kind: "GIFTCARD", discountSatang: 20_000 }]) || sn.b?.pointsBurned !== 100) p.push(`memberBenefits ${short(sn.b, 160)}`);
+        if (kindAmt(ls) !== kindAmt([{ kind: "TIER", discountSatang: 2500 }, { kind: "POINTS", discountSatang: 1000 }]) || sn.b?.pointsBurned !== 100) p.push(`memberBenefits ${short(sn.b, 160)}`);
         if (sum(ls.map((l: Any) => Number(l.discountSatang))) !== (rw?.discountSatang ?? -1)) p.push(`Σ memberBenefits ≠ discountSatang ${rw?.discountSatang}`);
       }
       const w = await call(svc, "createSale", { tenantId: T, unitId: U.A, systemId: S.POSA, idempotencyKey: `q112-${RAND}-legacy-walk`, lines: [{ name: "walk-in legacy P112", qty: 1, unitPriceSatang: 3000 }], payMethods: [{ type: "CASH", amountSatang: 3000 }] });
@@ -1868,7 +1879,7 @@ async function runDb() {
         if (sn.b !== null || sn.s !== null) p.push(`walk-in สำเนา ${short(sn, 80)} (คาด null)`);
       }
     }
-    chk("Z2", NCOL === "" && p.length === 0, "createSale เดิม 26,500 · memberBenefits ทุกผู้เรียก · walk-in null", FXB(NCOL + joinP(p)));
+    chk("Z2", NCOL === "" && p.length === 0, "createSale เดิม 46,500 (บัตรกำนัลผ่าน memberChoices ปฏิเสธ) · memberBenefits ทุกผู้เรียก · walk-in null", FXB(NCOL + joinP(p)));
   }
 
   // ════════ T5 ความเท่ากันของ quote กับบิล ════════

@@ -14,7 +14,7 @@
 import { requireTenant } from "@/lib/core/context";
 import { prisma } from "@/lib/core/db";
 import { checkRateLimitDb } from "@/lib/core/rate-limit-db";
-import { accountCan } from "@/lib/modules/account/access";
+import { accountCan, accountCanDoc } from "@/lib/modules/account/access";
 import { isPrivateAttachmentUrl } from "@/lib/modules/account/attachment-shared";
 import { FILE_ASSET_ID_RE, privateFileUrl } from "@/lib/storage/service";
 
@@ -32,11 +32,12 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
     const { id: raw } = await ctx.params;
     const id = typeof raw === "string" ? raw.trim() : "";
     if (!FILE_ASSET_ID_RE.test(id)) return deny(404);
-    const att = await prisma.accountAttachment.findFirst({ where: { id, tenantId }, select: { systemId: true, fileUrl: true } });
+    const att = await prisma.accountAttachment.findFirst({ where: { id, tenantId }, select: { systemId: true, fileUrl: true, document: { select: { docType: true } } } });
     if (!att || !isPrivateAttachmentUrl(att.fileUrl)) return deny(404);
     const sys = await prisma.appSystem.findFirst({ where: { id: att.systemId, tenantId, type: "ACCOUNT" }, select: { id: true } });
     if (!sys) return deny(404);
-    if (!accountCan(auth, "account.doc.view") && !accountCan(auth, "account.document.manage")) return deny(404);
+    // audit 1214 รอบ 2 (A) ▸ ไฟล์ของเอกสารฝั่งจ่าย = ต้องดูฝั่งรายจ่ายได้ (หรือมีสิทธิ์คลังเอกสารทั้งเล่ม) ◂
+    if (!accountCanDoc(auth, "account.doc.view", att.document?.docType ?? null) && !accountCan(auth, "account.document.manage")) return deny(404);
     const asset = await prisma.fileAsset.findFirst({ where: { tenantId, cdnUrl: att.fileUrl.trim() }, select: { id: true } });
     if (!asset) return deny(404);
     const location = privateFileUrl(asset.id, { kind: "STAFF", id: auth.user.id });

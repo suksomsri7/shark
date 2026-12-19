@@ -1,4 +1,3 @@
-import { randomUUID } from "node:crypto";
 import { tenantDb } from "@/lib/core/db";
 
 // ─────────────────────────────────────────────────────────────
@@ -245,11 +244,19 @@ export async function pettyCashList(
   // เติมล่าสุด = โอนเข้าล่าสุด (toId = กล่องนี้) — ครอบคลุมทั้งเติมเงินและเบิกชดเชย (ทั้งคู่คือเงินไหลเข้ากล่อง)
   const transfers = await db.accountFinanceTransfer.findMany({
     where: { tenantId: ctx.tenantId, systemId: ctx.systemId, toId: { in: ids }, entryId: { not: null } },
-    select: { toId: true, date: true, amountSatang: true },
+    select: { toId: true, date: true, amountSatang: true, entryId: true },
     orderBy: { date: "desc" },
   });
+  // audit 1214 รอบ 2 (C3) ▸ โอนที่ใบสำคัญถูกกลับรายการแล้ว (R9: กลับที่สมุดได้ — ยอดกล่องคิดจาก GL จึงไม่มีเงินเข้าแล้ว) ไม่นับเป็น "เติมล่าสุด" ◂
+  const entryIds = [...new Set(transfers.map((t) => t.entryId).filter((x): x is string => !!x))];
+  const reversed = entryIds.length
+    ? new Set((await db.accountJournalEntry.findMany({ where: { id: { in: entryIds }, status: "REVERSED" }, select: { id: true } })).map((e) => e.id))
+    : new Set<string>();
   const lastByBox = new Map<string, { date: Date; amountSatang: number }>();
-  for (const t of transfers) if (!lastByBox.has(t.toId)) lastByBox.set(t.toId, { date: t.date, amountSatang: t.amountSatang });
+  for (const t of transfers) {
+    if (t.entryId && reversed.has(t.entryId)) continue;
+    if (!lastByBox.has(t.toId)) lastByBox.set(t.toId, { date: t.date, amountSatang: t.amountSatang });
+  }
 
   return boxes.map((b) => ({
     id: b.id,
@@ -354,6 +361,9 @@ export async function listReimbursableExpensePayments(
  * idempotent 2 ชั้น: (1) transferId กันโพสต์ JV ซ้ำ (เหมือนโอนทั่วไป) (2) reimbursedAt กันเบิกชดเชยรายการเดิมซ้ำ
  * — เรียกครั้งที่ 2 ด้วย paymentId เดิม (ที่ reimbursedAt ถูกตั้งไปแล้ว) จะถูกปฏิเสธทันที ไม่แตะ DB เพิ่ม
  */
+/** audit 1214 R2 กลาง 11 ▸ รหัสแถวโอนของการเบิกชดเชย 1 รายการจ่าย (คงที่ต่อ payment) ◂ */
+export const reimburseTransferId = (paymentId: string) => `petty-reimb:${paymentId}`;
+
 export async function reimbursePettyCash(
   tenantId: string,
   systemId: string,
@@ -375,7 +385,9 @@ export async function reimbursePettyCash(
   });
   if (!petty || petty.type !== "PETTY_CASH") return { ok: false, reason: "รายการนี้ไม่ได้จ่ายจากบัญชีสำรองจ่าย" };
 
-  const transferId = randomUUID();
+  // audit 1214 R2 กลาง 11 ▸ คีย์โอนจาก paymentId (เดิมสุ่มต่อครั้ง ⇒ สองคำขอพร้อมกันผ่านด่าน reimbursedAt ทั้งคู่ แล้วโอน/ลง JV สองครั้ง
+  //   ก่อนที่ตัว claim ข้างล่างจะปฏิเสธคำขอที่สอง) · คีย์เดียว = แถวโอน (PK) + ใบสำคัญได้ครั้งเดียว ไม่ว่าแข่งกันกี่คำขอ ◂
+  const transferId = reimburseTransferId(payment.id);
   const res = await pettyCashReplenish(tenantId, systemId, {
     pettyId: payment.financeAccountId,
     counterFinanceId: input.sourceFinanceId,
@@ -385,7 +397,11 @@ export async function reimbursePettyCash(
     note: input.note,
     transferId,
   });
-  if (!res.ok) return res;
+  if (!res.ok) {
+    // คำขอที่แพ้การแข่ง (ชน PK ของแถวโอน) — อีกคำขอเบิกให้แล้ว
+    const now = await db.accountDocumentPayment.findFirst({ where: { id: payment.id, tenantId, systemId }, select: { reimbursedAt: true } });
+    return now?.reimbursedAt ? { ok: false, reason: "รายการนี้เบิกชดเชยไปแล้ว (มีคนกดพร้อมกัน)" } : res;
+  }
 
   // ผูก payment ↔ transfer — กันเบิกซ้ำ (แข่งกันได้เพราะเช็ค reimbursedAt null ด้านบนแค่ optimistic —
   // ล็อกจริงด้วย updateMany + where reimbursedAt:null ให้ atomic ระดับแถวเดียวกัน)

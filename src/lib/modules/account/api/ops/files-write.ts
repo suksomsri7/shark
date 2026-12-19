@@ -28,8 +28,10 @@ import {
 import type { AttachmentSource } from "../../attachment-shared";
 import { createExpenseFromAttachment, ingestInboxFiles, type InboxIngestFile } from "../../inbox";
 import { readBill } from "../../inbox-ai";
+import { INPUT_VAT_NONCLAIM_REASONS } from "@/lib/core/settings/legal/th-tax-2569"; // ACC T7.5 ◂
 import { getDocRef } from "../../service";
 import { defineOp, type ApiOp } from "../op";
+import { actorHumanId } from "../actor"; // audit 1214 RV2 (MF3) ◂
 import { ApiError } from "../respond";
 import { fileRowView } from "../serialize-gl";
 
@@ -73,6 +75,7 @@ const filesUpdateInput = z
 
 const filesUpdate = defineOp({
   id: "files.update",
+  tool: { name: "account_update_file", skill: "account_records", hint: "Use to rename a file or link it to a document. Proposed for confirmation." }, // ACC T7.1 ◂
   method: "PATCH",
   path: "/files/{id}",
   kind: "write",
@@ -221,7 +224,7 @@ const inboxRead = defineOp({
   summary:
     "Have the AI assistant read one inbox photo and extract vendor, dates and amounts. Cached after the first successful read unless force is sent.",
   label: "อ่านบิลด้วย AI",
-  tool: { name: "account_read_bill_image", hint: "Use for a photo of a bill sitting in the document inbox; it extracts vendor, dates and amounts. Proposed for confirmation." },
+  tool: { name: "account_read_bill_image", skill: "account_daily", hint: "Use for a photo of a bill sitting in the document inbox; it extracts vendor, dates and amounts. Proposed for confirmation." },
   input: inboxReadInput,
   test: "D3-R3.8",
   async handler({ actor, params, input }) {
@@ -270,15 +273,24 @@ const createExpenseInput = z
     vatRateBp: z.number().int().min(0).max(10_000).optional(),
     docKind: z.enum(["RECEIPT", "TAX_INVOICE", "INVOICE", "SLIP", "OTHER"]).optional(),
     note: z.string().max(500).nullish(),
+    inputVatStatus: z
+      .enum(["CLAIM", "PENDING", "NO_CLAIM"])
+      .nullish()
+      .describe("Input VAT status already decided for this bill (CLAIM full tax invoice to the shop, PENDING check/await the tax invoice, NO_CLAIM). Default: from docKind."),
+    inputVatReason: z
+      .enum(INPUT_VAT_NONCLAIM_REASONS.map((r) => r.code) as [string, ...string[]])
+      .nullish()
+      .describe("With NO_CLAIM: why the input VAT cannot be claimed (section 82/5)."),
   })
   .strict();
 
 const inboxCreateExpense = defineOp({
   id: "inbox.create-expense",
+  tool: { name: "account_inbox_create_expense", skill: "account_daily", hint: "Use to turn a bill in the inbox into an expense draft. Proposed for confirmation." }, // ACC T7.1 ◂
   method: "POST",
   path: "/inbox/{fileId}/create-expense",
   kind: "write",
-  action: "account.doc.create",
+  action: "account.expense.create",
   summary:
     "Confirm the AI proposal (or your own numbers) and issue a draft expense document from one inbox file. The file is linked to the document it creates and cannot be used to create a second one.",
   label: "สร้างบันทึกค่าใช้จ่ายจากกล่องขาเข้า",
@@ -300,9 +312,11 @@ const inboxCreateExpense = defineOp({
         vatRateBp: input.vatRateBp,
         docKind: input.docKind,
         note: input.note ?? undefined,
+        inputVatStatus: input.inputVatStatus ?? null,
+        inputVatReason: input.inputVatReason ?? null,
       },
-      null,
-    );
+      actorHumanId(actor),
+    ); // audit 1214 RV2 (MF3) ▸ ผู้สร้าง = คนจริงเบื้องหลังคีย์ (เดิม null ⇒ อนุมัติของตัวเองได้) ◂
     if (!res.ok) failFile(res.reason);
     const doc = await getDocRef(actor.tenantId, actor.systemId, res.docId);
     if (!doc) throw notFound("ไม่พบเอกสารที่เพิ่งสร้าง");

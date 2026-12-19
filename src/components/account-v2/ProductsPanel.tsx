@@ -46,6 +46,7 @@ export function ProductsPanel({
   inventoryHref,
   importHref,
   createHref,
+  canManage = true,
   categories,
   activeCategory,
   searchQ,
@@ -67,6 +68,8 @@ export function ProductsPanel({
   inventoryHref: string | null;
   importHref: string;
   createHref: string;
+  /** audit 1214 A2 ▸ จัดการสินค้าได้ (account.product.manage) — false = ไม่มีปุ่มนำเข้า/เพิ่มสินค้า ◂ */
+  canManage?: boolean;
   categories: string[];
   activeCategory?: string;
   searchQ?: string;
@@ -89,9 +92,11 @@ export function ProductsPanel({
         title="สินค้า/บริการ"
         actions={
           <>
+            {canManage && (
             <Link href={importHref} className="btn-sm hidden items-center gap-1.5 md:inline-flex" data-testid="products-import">
               <AccountIcon name="import" className="h-4 w-4" /> นำเข้าสินค้า
             </Link>
+            )}
             <button
               type="button"
               className="btn-sm hidden items-center gap-1.5 md:inline-flex"
@@ -100,15 +105,17 @@ export function ProductsPanel({
             >
               <AccountIcon name="report" className="h-4 w-4" /> พิมพ์รายงาน
             </button>
+            {canManage && (
             <a href={createHref} className="btn btn-primary" data-testid="products-create-btn">
               + เพิ่มสินค้า
             </a>
+            )}
             <span className="md:hidden">
               <RowActions
                 label="เพิ่มเติม"
                 testId="products-mobile-overflow"
                 items={[
-                  { label: "นำเข้าสินค้า", href: importHref, icon: "import" },
+                  ...(canManage ? [{ label: "นำเข้าสินค้า", href: importHref, icon: "import" }] : []),
                   { label: "พิมพ์รายงาน", icon: "report", onClick: () => window.print() },
                   ...(inventoryHref ? [{ label: "ไปที่คลังสินค้า ↗", href: inventoryHref, icon: "box" }] : []),
                 ]}
@@ -238,7 +245,7 @@ export function ProductsPanel({
       </form>
 
       {rows.length === 0 ? (
-        <EmptyState text={emptyText} action={{ href: createHref, label: "+ เพิ่มสินค้า" }} />
+        <EmptyState text={emptyText} action={canManage ? { href: createHref, label: "+ เพิ่มสินค้า" } : undefined} />
       ) : (
         <div className="flex flex-col">
           {/* เดสก์ท็อป: ตาราง 9 คอลัมน์ + ท้ายตารางในการ์ดเดียวกัน (f6) */}
@@ -325,7 +332,10 @@ export function ProductsPanel({
         </div>
       )}
 
+      {/* U13 (ค้างจากรอบแรก): เว้นท้ายรายการเท่าขอบบนของ FAB (bottom-24 + h-14 = 152px) — แถวท้าย/ป้ายสถานะเลื่อนพ้นปุ่มได้ */}
+      <div aria-hidden className="h-40 md:hidden" data-testid="fab-spacer" />
       {/* FAB มือถือ */}
+      {canManage && (
       <a
         href={createHref}
         aria-label="เพิ่มสินค้า"
@@ -335,6 +345,7 @@ export function ProductsPanel({
       >
         +
       </a>
+      )}
     </div>
   );
 }

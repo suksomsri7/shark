@@ -13,6 +13,7 @@ import { posUnitIsLinked, resolvePosLinks, setItemSalePrice, posOpenDeals, posLi
 import { assertLegacySaleAllowed } from "@/lib/modules/pos/api/tools"; // POS P5.1 ▸ MA3 ◂
 import { posRegisterV2On, REGISTER_MANUAL_MANAGER_MESSAGE, REGISTER_MANUAL_METHODS } from "@/lib/modules/pos/register-shared"; // POS P5.1 ▸ MA3 ◂
 import { parsePosIntentSettings } from "@/lib/modules/pos/payment-intent-shared"; // POS P5.1 ▸ MA3 ◂
+import { legacyGiftCardSplit, legacyPayMethods } from "@/lib/modules/pos/legacy-giftcard"; // audit 1214 RV2 (MF4) ◂
 import type {
   PosDealOption,
   PosMemberChoicesInput,
@@ -58,6 +59,10 @@ export type QuoteState =
       /** ส่วนลดจากสิทธิ์สมาชิก (ระดับ + voucher + แต้ม + บัตรกำนัล) — 0 เมื่อไม่ได้เลือกสมาชิก */
       memberDiscountSatang: number;
       grandTotalSatang: number;
+      /** audit 1214 RV2 (MF4) ▸ ยอดที่ตัดจากบัตรของขวัญ (แถวชำระ GIFT_CARD · ไม่ใช่ส่วนลด) · 0 = ไม่ใช้บัตร */
+      giftCardSatang: number;
+      /** ยอดที่แคชเชียร์ต้องเก็บด้วยเงินสด/พร้อมเพย์ = grandTotal − บัตร */
+      dueSatang: number;
       promptpayPayload: string | null;
       member: PosMemberQuote | null;
     }
@@ -333,19 +338,22 @@ export async function posQuoteAction(input: QuoteInput): Promise<QuoteState> {
 
   // ── สิทธิ์สมาชิก (M2.8) — ลำดับ/กันซ้อน/เพดาน คิดที่ `member.quoteApply` ที่เดียว ──
   const links = await resolvePosLinks(tenantId, input.unitId);
+  // audit 1214 RV2 (MF4) ▸ บัตรของขวัญ = แถวชำระของบิล (ไม่ส่งเข้ากระเป๋าสิทธิ์เป็นส่วนลด — wallet ปฏิเสธเสมอตั้งแต่ S2-H3) ◂
+  const gsplit = legacyGiftCardSplit(input.memberChoices);
   const memberQuote =
     mem.memberId && links.memberSystemId
-      ? await memberQuoteOf(auth, links.memberSystemId, input.unitId, mem.memberId, norm.lines, input.couponCode, input.memberChoices)
+      ? await memberQuoteOf(auth, links.memberSystemId, input.unitId, mem.memberId, norm.lines, input.couponCode, gsplit.choices)
       : null;
   const memberDiscount = memberDiscountOf(memberQuote);
   const grandTotal = Math.max(0, totals.grandTotal - memberDiscount);
+  const split = legacyPayMethods("CASH", grandTotal, mem.memberId ? gsplit.gift : null);
 
-  // payload PromptPay (dynamic — ล็อกยอด) จาก PromptPay ID ของร้าน (ไม่ตั้ง/เพี้ยน → null)
+  // payload PromptPay (dynamic — ล็อกยอด) จาก PromptPay ID ของร้าน (ไม่ตั้ง/เพี้ยน → null) · ยอด = ส่วนที่บัตรไม่ครอบ
   let payload: string | null = null;
   const profile = await getPaymentProfile({ tenantId });
-  if (profile?.promptpayId && grandTotal > 0) {
+  if (profile?.promptpayId && split.dueSatang > 0) {
     try {
-      payload = promptpayPayload({ id: profile.promptpayId, amountSatang: grandTotal });
+      payload = promptpayPayload({ id: profile.promptpayId, amountSatang: split.dueSatang });
     } catch {
       payload = null;
     }
@@ -358,6 +366,8 @@ export async function posQuoteAction(input: QuoteInput): Promise<QuoteState> {
     couponDiscountSatang: totals.couponDiscount,
     memberDiscountSatang: memberDiscount,
     grandTotalSatang: grandTotal,
+    giftCardSatang: split.giftSatang,
+    dueSatang: split.dueSatang,
     promptpayPayload: payload,
     member: memberQuote,
   };
@@ -443,19 +453,24 @@ export async function registerSaleAction(input: SaleInput): Promise<RegisterSale
   }
   // ── สิทธิ์สมาชิก (M2.8): คิดยอดที่ต้องเก็บด้วยเส้นเดียวกับที่ `createSale` จะตัดจริง ──
   // (ยอดต่าง = `createSale` โยน PAYMENT_MISMATCH — ตั้งใจให้ล้มเสียงดัง ไม่ใช่ขายเงียบด้วยยอดผิด)
+  // audit 1214 RV2 (MF4) ▸ บัตรของขวัญจากแผงสมาชิก = แถวชำระ GIFT_CARD ของบิล (createSale ตัวเดียวกับหน้าขายใหม่ · VAT เต็มบิล) ·
+  //   สิทธิ์ที่เหลือ (voucher/แต้ม) ยังเป็นส่วนลดผ่านกระเป๋าสิทธิ์ตามเดิม ◂
+  const gsplit = legacyGiftCardSplit(mem.memberId ? input.memberChoices : undefined);
+  if (gsplit.gift && !gsplit.gift.pin) return { status: "error", message: "ใส่ PIN ของบัตรของขวัญก่อน" };
   const memberQuote =
     mem.memberId && links.memberSystemId
-      ? await memberQuoteOf(auth, links.memberSystemId, input.unitId, mem.memberId, norm.lines, input.couponCode, input.memberChoices)
+      ? await memberQuoteOf(auth, links.memberSystemId, input.unitId, mem.memberId, norm.lines, input.couponCode, gsplit.choices)
       : null;
   const grandTotal = Math.max(0, totals.grandTotal - memberDiscountOf(memberQuote));
+  const tender = legacyPayMethods(payType === "TRANSFER" ? "TRANSFER" : payType, grandTotal, gsplit.gift);
 
-  // เงินสด: เงินรับต้องพอ (ถ้าส่งมา) → คำนวณเงินทอน (โชว์เฉย ๆ · payMethod = ยอดสุทธิเป๊ะตาม engine)
+  // เงินสด: เงินรับต้องพอ (ถ้าส่งมา) → คำนวณเงินทอน (โชว์เฉย ๆ · payMethod = ยอดสุทธิเป๊ะตาม engine) · ยอดที่ต้องเก็บ = ส่วนที่บัตรไม่ครอบ
   let changeSatang = 0;
-  if (payType === "CASH") {
-    const received = Math.round(Number(input.cashReceivedSatang ?? grandTotal));
+  if (payType === "CASH" && tender.dueSatang > 0) {
+    const received = Math.round(Number(input.cashReceivedSatang ?? tender.dueSatang));
     if (Number.isFinite(received) && received > 0) {
-      if (received < grandTotal) return { status: "error", message: "เงินรับน้อยกว่ายอดที่ต้องชำระ" };
-      changeSatang = received - grandTotal;
+      if (received < tender.dueSatang) return { status: "error", message: "เงินรับน้อยกว่ายอดที่ต้องชำระ" };
+      changeSatang = received - tender.dueSatang;
     }
   }
   // serviceId ที่ client ส่งมา ต้องเป็นบริการของ unit นี้จริง — ไม่งั้นทิ้ง id ทิ้ง (ขายต่อได้ แต่ไม่ผูกผิดตัว)
@@ -481,14 +496,14 @@ export async function registerSaleAction(input: SaleInput): Promise<RegisterSale
       pointSystemId: links.pointSystemId ?? undefined,
       memberId: mem.memberId,
       memberSystemId: links.memberSystemId ?? undefined,
-      memberChoices: mem.memberId ? input.memberChoices : undefined,
+      memberChoices: mem.memberId ? gsplit.choices : undefined,
       sourceModule: "POS",
       idempotencyKey,
       lines: safeLines.map((l) => ({ name: l.name, qty: l.qty, unitPriceSatang: l.unitPriceSatang, itemId: l.itemId, serviceId: l.serviceId })),
       billDiscountSatang: totals.billDiscount,
       couponSystemId: totals.couponSystemId ?? undefined,
       couponCode: totals.couponSystemId ? input.couponCode?.trim().toUpperCase() : undefined,
-      payMethods: [{ type: payType, amountSatang: grandTotal }],
+      payMethods: tender.payMethods,
     });
     // HF-O23 R2: ปิดช่อง lookup→create race — createSale คืนบิลเดิมเมื่อคีย์ซ้ำ (ไม่ดู unit/sourceModule)
     //   ถ้าแถว "pos1:<คีย์>" ถูกสร้างแทรกระหว่างนั้นโดยสาขาอื่น/โมดูลอื่น → error เดียวกับ taken (ไม่คืนเลขใบเสร็จ/ยอด · ไม่ผูกดีล)
