@@ -68,6 +68,14 @@ export function fromLocalInput(v: string): string | null {
   const t = Date.parse(`${v}:00+07:00`);
   return Number.isFinite(t) ? new Date(t).toISOString() : null;
 }
+/** K1.2 b1b ▸ วันสุดท้ายนับรวมของช่วงปลายเปิด (= วันไทยของ endsAt − 1 ms · แบบ validity.ts) */
+export const lastDayOf = (endsIso: string) => ymdOf(new Date(Date.parse(endsIso) - 1));
+/** K1.2 b1b ▸ ISO ของ 00:00 ไทยของวัน YYYY-MM-DD · ผิด ⇒ null */
+export function thMidnightIso(ymd: string): string | null {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(ymd)) return null;
+  const t = Date.parse(`${ymd}T00:00:00+07:00`);
+  return Number.isFinite(t) ? new Date(t).toISOString() : null;
+}
 /** ตัวเลขจัดหลัก (1,210) */
 export const n0 = (v: number, locale: string) => new Intl.NumberFormat(tag(locale)).format(v);
 /** เงินบาทจากสตางค์ (฿771,450.00) — จัดรูปอย่างเดียว */

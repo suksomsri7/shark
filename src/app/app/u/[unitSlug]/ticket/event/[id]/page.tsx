@@ -37,6 +37,13 @@ export default async function TicketEventPage({ params, searchParams }: { params
     vm = await loadTicketEventVM(ctx, { ...base, ...clean({ sessionId: tab !== "types" ? session : undefined }) });
   }
   if (!vm.ok && vm.code === "NOT_FOUND" && session) vm = await loadTicketEventVM(ctx, { ...base, ...clean(range) }); // รอบไม่ใช่ของอีเวนต์นี้ ⇒ ปิดแผง
+  // K1.2 b1b ▸ แบบไม่ระบุวัน: แท็บช่วงใช้ได้ (ไม่ได้เลือกช่วงวันเอง) · ประเภท (ตัวอย่างวันใช้ได้) · ขาย ใช้ช่วงวันกว้างสุดของตัวอ่าน (62 วันจากวันนี้)
+  //   ตัวอ่านคืนช่วงที่ [วันแรก, วันสุดท้าย] ทับช่วงวัน — ช่วงที่เริ่มเกิน 62 วันข้างหน้าดูได้ด้วยปุ่มถัดไปในแท็บช่วงใช้ได้ (ตัวอ่านไม่มีรายการช่วงทั้งหมด)
+  const odWide = { from: todayBkk(), to: new Date(Date.parse(`${todayBkk()}T00:00:00Z`) + 61 * 86_400_000).toISOString().slice(0, 10) };
+  if (vm.ok && vm.event.saleMode === "OPEN_DATED" && (tab === "sell" || tab === "types" || (tab === "sessions" && !range.from && !range.to))) {
+    const wide = await loadTicketEventVM(ctx, { ...base, ...odWide, ...clean({ sessionId: tab !== "types" ? session : undefined }) });
+    vm = wide.ok ? wide : await loadTicketEventVM(ctx, { ...base, ...odWide });
+  }
   if (!vm.ok) {
     if (vm.code !== "FORBIDDEN") notFound();
     const t = await getTranslations("ticket");
@@ -70,5 +77,5 @@ export default async function TicketEventPage({ params, searchParams }: { params
     canTypeDelete: can("ticket.type.delete"),
     canCancelOrder: can("ticket.order.cancel"),
   };
-  return <EventScreen unitSlug={unitSlug} vm={ok} tab={tab} selected={selected} day={day} today={todayBkk()} orders={orders} sp={sp2} rangeError={rangeError} />;
+  return <EventScreen unitSlug={unitSlug} vm={ok} tab={tab} selected={selected} day={day} today={todayBkk()} now={new Date().toISOString()} orders={orders} sp={sp2} rangeError={rangeError} />;
 }

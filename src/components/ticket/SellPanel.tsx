@@ -7,6 +7,8 @@
 //    ผลที่ตัดสินแล้ว (สำเร็จ · PAYMENT_FAILED · PAYMENT_UNCERTAIN · STATE_CONFLICT) ⇒ ฟอร์มถัดไปได้ requestId ใหม่
 //    กะ POS ปิด ⇒ "บันทึกเป็นค้างจ่าย" = ส่งใหม่ด้วย requestId ใหม่ + keepOnPayFail · PAYMENT_UNCERTAIN ⇒ ไม่มีปุ่มรับซ้ำ
 // 🔴 จอไม่คิดยอดเงิน — ยอดที่แสดงมาจากผลบริการ (totalSatang) · ก่อนกดแสดงจำนวนใบ
+// K1.2 b1b ▸ B5 #4–#5 แบบไม่ระบุวัน: เลือก "ช่วงใช้ได้" แทนวัน/รอบ · ก่อนกดแสดง "ใช้ได้ {from} – {to} · เข้าได้ n ครั้ง" ต่อประเภท
+//   (validityOf ที่เดียวกับเส้นขาย · "ตอนนี้" จากเซิร์ฟเวอร์ · D6) · สวิตช์ปิด ⇒ ฟอร์มซ่อน + เหตุ + ลิงก์ค่าตั้ง (บริการปฏิเสธ OPEN_DATED_NOT_ENABLED อยู่แล้ว)
 // ─────────────────────────────────────────────────────────────
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -15,8 +17,9 @@ import { useLocale, useTranslations } from "next-intl";
 import { sellAtCounterAction } from "@/lib/modules/ticket/actions";
 import { ErrorNotice } from "./ErrorNotice";
 import SessionOrders from "./SessionOrders";
-import { UNKNOWN_RESULT, addDays, baht, callSafe, dayLabel, hm, isFail, type EventVM, type Fail, type OrdersVM, type PanelVM, useCal } from "./fmt";
-import { BTN_GHOST, BTN_PRIMARY, Chip, Field, INPUT, Icon, Note, ReadonlyBar } from "./ui";
+import { validityOf } from "@/lib/modules/ticket/validity";
+import { UNKNOWN_RESULT, addDays, baht, callSafe, dayLabel, hm, isFail, ymdOf, type EventVM, type Fail, type OrdersVM, type PanelVM, type SessionRow, useCal } from "./fmt";
+import { BTN_GHOST, BTN_PRIMARY, Chip, Field, INPUT, Icon, LINK, Note, ReadonlyBar } from "./ui";
 
 /** uuid v4 (crypto.randomUUID ถ้ามี) */
 function uuid(): string {
@@ -58,6 +61,7 @@ export default function SellPanel({
   vm,
   day,
   today,
+  now,
   selected,
   panel,
   orders,
@@ -68,6 +72,7 @@ export default function SellPanel({
   vm: EventVM;
   day: string;
   today: string;
+  now: string;
   selected: string | null;
   panel: PanelVM | null;
   orders: OrdersVM | null;
@@ -80,11 +85,25 @@ export default function SellPanel({
   const ev = vm.event;
   const evOpen = ev.status !== "CANCELLED" && ev.status !== "ENDED";
   const base = `/app/u/${unitSlug}/ticket/event/${ev.id}`;
-  const sessions = vm.sessions.filter((s) => s.localDate === day);
+  const od = ev.saleMode === "OPEN_DATED";
+  const odOff = od && !vm.openDatedEnabled;
+  const span = (x: SessionRow) => `${dayLabel(x.localDate, cal, { weekday: false, year: x.localDate.slice(0, 4) !== x.lastDay.slice(0, 4) })} – ${dayLabel(x.lastDay, cal, { weekday: false })}`;
+  const sessions = od ? [...vm.sessions].sort((a, b) => (a.startsAt ?? "").localeCompare(b.startsAt ?? "")) : vm.sessions.filter((s) => s.localDate === day);
   const s = selected ? vm.sessions.find((x) => x.id === selected) ?? null : null;
   const canSell = vm.perms.canSell;
   const dayTab = day === today ? "today" : day === addDays(today, 1) ? "tomorrow" : "pick";
-  const sessionLabel = s ? `${dayLabel(s.localDate, cal, { year: false })} ${hm(s.startsAt)}${s.endsAt ? `–${hm(s.endsAt)}` : ""}` : "";
+  const sessionLabel = s ? (od ? span(s) : `${dayLabel(s.localDate, cal, { year: false })} ${hm(s.startsAt)}${s.endsAt ? `–${hm(s.endsAt)}` : ""}`) : "";
+  if (odOff)
+    return (
+      <div className="flex min-w-0 flex-col gap-5">
+        <Note tone="danger" icon={<Icon.Lock />} testId="ticket-sell-od-off" code="OPEN_DATED_NOT_ENABLED" title={t("sell.odOffTitle")}>
+          {t("sell.odOffText")} ·{" "}
+          <Link className={LINK} href={`/app/u/${unitSlug}/ticket/settings#sec-sell`}>
+            {t("sell.goSettings")}
+          </Link>
+        </Note>
+      </div>
+    );
 
   return (
     <div className="flex min-w-0 flex-col gap-5">
@@ -95,7 +114,8 @@ export default function SellPanel({
       <div className="grid min-w-0 gap-5 lg:grid-cols-2 lg:items-start">
         {/* 1 · เลือกรอบ */}
         <section className="min-w-0 rounded-xl border bg-[color:var(--color-surface)] p-5" data-testid="ticket-sell-sessions">
-          <b>{t("sell.step1")}</b>
+          <b>{od ? t("sell.step1Od") : t("sell.step1")}</b>
+          {!od && (
           <div className="mt-4 flex flex-wrap items-center gap-1 rounded-xl border bg-[color:var(--color-surface-2)] p-1">
             <Link scroll={false} data-testid="ticket-sell-today" href={`${base}?tab=sell&day=${today}`} className={`rounded-lg px-3 py-1.5 text-sm ${dayTab === "today" ? "bg-[color:var(--color-surface)] font-semibold shadow-sm" : "text-[color:var(--color-muted)]"}`}>
               {t("sell.today")}
@@ -111,8 +131,9 @@ export default function SellPanel({
               </label>
             </form>
           </div>
+          )}
           <div className="mt-3 flex flex-col gap-2">
-            {sessions.length === 0 && <p className="py-6 text-center text-sm text-[color:var(--color-muted)]">{t("sell.noSessions")}</p>}
+            {sessions.length === 0 && <p className="py-6 text-center text-sm text-[color:var(--color-muted)]">{od ? t("sell.noWindows") : t("sell.noSessions")}</p>}
             {sessions.map((x) => {
               const selling = x.effectiveStatus === "OPEN" && evOpen;
               const label = !evOpen
@@ -126,7 +147,7 @@ export default function SellPanel({
                       : t("sell.counterLeft", { n: x.leftByGroup.COUNTER });
               const inner = (
                 <>
-                  <b className="tabular-nums">{hm(x.startsAt)}</b>
+                  <b className="tabular-nums">{od ? span(x) : hm(x.startsAt)}</b>
                   <span className="flex min-w-0 items-center gap-2 text-right text-xs text-[color:var(--color-muted)]">
                     {x.pendingOrders > 0 && (
                       <Chip tone="accent" testId="ticket-sell-pending">
@@ -139,7 +160,7 @@ export default function SellPanel({
               );
               const cls = "flex min-h-11 items-center justify-between gap-3 rounded-xl border px-4 py-2.5 text-sm";
               return selling ? (
-                <Link key={x.id} scroll={false} data-testid="ticket-sell-slot" data-session={x.id} data-counter={x.leftByGroup.COUNTER} data-status={x.effectiveStatus} href={`${base}?tab=sell&day=${day}&session=${x.id}`} className={`${cls} ${x.id === selected ? "border-2 border-[color:var(--color-ink)]" : "hover:bg-[color:var(--color-surface-2)]"}`}>
+                <Link key={x.id} scroll={false} data-testid="ticket-sell-slot" data-session={x.id} data-counter={x.leftByGroup.COUNTER} data-status={x.effectiveStatus} href={od ? `${base}?tab=sell&session=${x.id}` : `${base}?tab=sell&day=${day}&session=${x.id}`} className={`${cls} ${x.id === selected ? "border-2 border-[color:var(--color-ink)]" : "hover:bg-[color:var(--color-surface-2)]"}`}>
                   {inner}
                 </Link>
               ) : (
@@ -155,14 +176,14 @@ export default function SellPanel({
         <section className="min-w-0 rounded-xl border bg-[color:var(--color-surface)] p-5" data-testid="ticket-sell-form-card">
           <div className="flex flex-wrap items-baseline gap-x-2">
             <b>{t("sell.step2")}</b>
-            {s && <span className="text-xs font-semibold text-[color:var(--color-muted)]">{t("sell.sessionOf", { date: dayLabel(s.localDate, cal, { year: false }), time: `${hm(s.startsAt)}${s.endsAt ? `–${hm(s.endsAt)}` : ""}` })}</span>}
+            {s && <span className="text-xs font-semibold text-[color:var(--color-muted)]">{od ? t("sell.windowOf", { from: dayLabel(s.localDate, cal, { year: false }), to: dayLabel(s.lastDay, cal) }) : t("sell.sessionOf", { date: dayLabel(s.localDate, cal, { year: false }), time: `${hm(s.startsAt)}${s.endsAt ? `–${hm(s.endsAt)}` : ""}` })}</span>}
           </div>
           {!s || !panel || s.effectiveStatus !== "OPEN" || !evOpen ? (
             <p data-testid="ticket-sell-pick" className="py-8 text-center text-sm text-[color:var(--color-muted)]">
-              {!s ? t("sell.pickSession") : !evOpen ? t("sell.eventClosed") : s.status === "CANCELLED" ? t("sell.cancelled") : s.status === "CLOSED" ? t("sell.closedByShop") : t("sell.notSelling")}
+              {!s ? (od ? t("sell.pickWindow") : t("sell.pickSession")) : !evOpen ? t("sell.eventClosed") : s.status === "CANCELLED" ? t("sell.cancelled") : s.status === "CLOSED" ? t("sell.closedByShop") : t("sell.notSelling")}
             </p>
           ) : canSell ? (
-            <SellForm key={s.id} unitSlug={unitSlug} vm={vm} sessionId={s.id} panel={panel} showMoney={showMoney} />
+            <SellForm key={s.id} unitSlug={unitSlug} vm={vm} sessionId={s.id} panel={panel} showMoney={showMoney} win={od ? s : null} now={now} />
           ) : null}
         </section>
       </div>
@@ -171,7 +192,7 @@ export default function SellPanel({
   );
 }
 
-function SellForm({ unitSlug, vm, sessionId, panel, showMoney }: { unitSlug: string; vm: EventVM; sessionId: string; panel: PanelVM; showMoney: boolean }) {
+function SellForm({ unitSlug, vm, sessionId, panel, showMoney, win, now }: { unitSlug: string; vm: EventVM; sessionId: string; panel: PanelVM; showMoney: boolean; win: SessionRow | null; now: string }) {
   const t = useTranslations("ticket");
   const locale = useLocale();
   const cal = useCal();
@@ -286,6 +307,7 @@ function SellForm({ unitSlug, vm, sessionId, panel, showMoney }: { unitSlug: str
         <span>{t("sell.total")}</span>
         <b data-testid="ticket-sell-count" className="tabular-nums">{t("sell.totalTickets", { n: count })}</b>
       </div>
+      {win && <ValidityPreview win={win} now={now} types={types.filter((x) => (qty[x.id] ?? 0) > 0).length ? types.filter((x) => (qty[x.id] ?? 0) > 0) : types} names={typeNames} />}
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <Field label={t("sell.buyerName")}>
           <input data-testid="ticket-sell-buyer" className={INPUT} value={buyerName} onChange={(e) => setBuyerName(e.target.value)} maxLength={120} />
@@ -327,6 +349,47 @@ function SellForm({ unitSlug, vm, sessionId, panel, showMoney }: { unitSlug: str
         </button>
       </div>
       {!vm.perms.canMarkPaid && <p className="text-xs text-[color:var(--color-muted)]">{t("sell.noPayPerm")}</p>}
+    </div>
+  );
+}
+
+/** K1.2 b1b ▸ B5 #4 วันใช้ได้ที่ตั๋วจะได้ถ้าขายตอนนี้ — validityOf (สูตรเดียวกับเส้นขาย) ต่อประเภท · ค่าเหมือนกันรวมเป็นบรรทัดเดียว */
+function ValidityPreview({ win, now, types, names }: { win: SessionRow; now: string; types: EventVM["types"]; names: Record<string, string> }) {
+  const t = useTranslations("ticket");
+  const cal = useCal();
+  const at = new Date(now);
+  const lines = new Map<string, { from: string; to: string; n: number; names: string[]; validDays: number | null } | null>();
+  for (const x of types) {
+    const v = validityOf({ now: at, startsAt: new Date(win.startsAt ?? 0), endsAt: win.endsAt ? new Date(win.endsAt) : null, validDays: x.validDays });
+    const key = v ? `${ymdOf(v.validFrom)}|${v.lastDay}|${x.maxEntries}` : "none";
+    const cur = lines.get(key);
+    if (cur) cur.names.push(names[x.id] ?? x.name);
+    else lines.set(key, v ? { from: ymdOf(v.validFrom), to: v.lastDay, n: x.maxEntries, names: [names[x.id] ?? x.name], validDays: x.validDays } : null);
+  }
+  const all = [...lines.entries()];
+  const before = ymdOf(now) < win.localDate;
+  const firstDays = all.map(([, v]) => v?.validDays).find((d) => typeof d === "number");
+  if (all.length === 1 && all[0]![1] === null) return <Note tone="danger" icon={<Icon.Warn />} testId="ticket-sell-valid" title={t("sell.validNone")} />;
+  return (
+    <div data-testid="ticket-sell-valid" className="flex gap-2.5 rounded-xl bg-[color:var(--color-accent-soft)] px-4 py-3 text-sm">
+      <span className="mt-0.5 shrink-0 text-[color:var(--color-accent)]"><Icon.Calendar /></span>
+      <div className="min-w-0 [overflow-wrap:anywhere]">
+        {all.map(([key, v]) =>
+          v ? (
+            <b key={key} data-testid="ticket-sell-valid-line" data-from={v.from} data-to={v.to} data-n={v.n} className="block text-[color:var(--color-accent)]">
+              {all.length === 1
+                ? t("sell.validLine", { from: dayLabel(v.from, cal, { year: v.from.slice(0, 4) !== v.to.slice(0, 4) }), to: dayLabel(v.to, cal), n: v.n })
+                : t("sell.validLineType", { name: v.names.join(", "), from: dayLabel(v.from, cal, { year: false }), to: dayLabel(v.to, cal), n: v.n })}
+            </b>
+          ) : (
+            <b key={key} className="block text-[color:var(--color-danger)]">{t("sell.validNone")}</b>
+          ),
+        )}
+        <span className="mt-0.5 block text-xs text-[color:var(--color-muted)]">
+          {before && typeof firstDays === "number" ? `${t("sell.validBefore", { days: firstDays })} · ` : ""}
+          {t("sell.validNoRefund")}
+        </span>
+      </div>
     </div>
   );
 }

@@ -4,7 +4,7 @@ import { loadSettingsForm } from "@/lib/core/settings/form";
 import { resetSettingAction, saveSettingsAction } from "@/lib/core/settings/actions";
 import { loadTicketListVM } from "@/lib/modules/ticket";
 import { PageHeader } from "@/components/ui/PageHeader";
-import { ModuleTabs } from "@/components/module-tabs";
+import TicketTabs from "@/components/ticket/TicketTabs"; // K1.2 b1b ▸ แท็บชุดเดียวกับรายการ/เช็กอิน ◂
 import TicketSettings from "./TicketSettings";
 
 type SearchP = Promise<{ [k: string]: string | string[] | undefined }>;
@@ -25,14 +25,7 @@ export default async function TicketSettingsPage({ params, searchParams }: { par
   const header = (
     <>
       <PageHeader title="ค่าตั้งตั๋ว" back={{ href: base, label: "ตั๋ว / อีเวนต์" }} />
-      <ModuleTabs
-        data-testid="ticket-settings-tabs"
-        items={[
-          { href: base, label: "อีเวนต์" },
-          { href: `${base}/checkin`, label: "เช็กอิน" },
-          { href: `${base}/settings`, label: "ค่าตั้งตั๋ว" },
-        ]}
-      />
+      <TicketTabs unitSlug={unitSlug} testId="ticket-settings-tabs" />
     </>
   );
   if (!list.ok) {

@@ -7,8 +7,7 @@
 //    ห้ามเรียกคำสั่งแกน (createOrder/markPaid/cancelOrder/checkIn/… แบบไม่มี As)
 // ─────────────────────────────────────────────────────────────
 import { revalidatePath } from "next/cache";
-import { getTranslations } from "next-intl/server";
-import { requireUnit } from "@/lib/core/context";
+import { getAuth, requireUnit } from "@/lib/core/context";
 import { assertCan, evaluate, type MembershipCtx } from "@/lib/core/rbac";
 import {
   addTicketTypeAs,
@@ -21,7 +20,7 @@ import {
   setEventStatusAs,
   updateEventAs,
   updateTicketTypeAs,
-  type CheckInResult,
+  type CheckInAsResult,
 } from "./service";
 import { createSessions, setChannelQuotaAs, setSessionCapacity, setSessionStatus, setTypeDefaultQuota, setTypeQuota, updateSession } from "./sessions";
 import { previewTypeDefaultQuota } from "./screens"; // ออเดอร์ของรอบโหลดฝั่งหน้า server แล้วตัดช่อง (redact.ts) — ไม่มี action อ่านออเดอร์ (MAJOR-3)
@@ -125,21 +124,18 @@ export async function cancelOrderAction(unitSlug: string, input: unknown) {
   return write(unitSlug, input, cancelOrderAs);
 }
 
-// ─────────────────────────── เช็กอิน (จอเดิม · b1b ทำจอใหม่) ───────────────────────────
-/** จอเช็กอินเดิม (useActionState) — ส่งต่อ checkInAs · ผลรูป CheckInResult เดิม (ล้มที่ด่าน ⇒ ข้อความจาก ticket.json) */
-export async function checkInAction(unitSlug: string, _prev: unknown, formData: FormData): Promise<CheckInResult> {
-  const code = String(formData.get("code") ?? "");
-  const eventId = String(formData.get("eventId") ?? "") || undefined;
-  const e = await enter(unitSlug, { code, ...(eventId ? { eventId } : {}) });
+// ─────────────────────────── เช็กอิน (B8 · K1.2 b1b) ───────────────────────────
+/**
+ * เช็กอิน = checkInAs เท่านั้น (ticket.checkin.scan ตรวจในบริการ ⇒ ไม่มีสิทธิ์ = FORBIDDEN) · ผลรูปขยาย D10 ตรงตัว (entries · maxEntries · validFrom/validTo · ครั้งแรก)
+ * ไม่ revalidatePath — สแกนติดกันต้องได้ผลเร็ว (ไม่รอเรนเดอร์หน้าใหม่ทั้งหน้า) · จอเรียก router.refresh เองหลังผ่านเพื่ออัปเดตยอดหัวหน้า
+ * กันนับซ้ำ = UPDATE อะตอมของบริการ (ดับเบิลสแกน ⇒ ใบที่สองได้ ALREADY)
+ */
+export async function checkInAction(unitSlug: string, input: unknown): Promise<CheckInAsResult | { ok: false; code: string; reason?: string; details?: Record<string, unknown> }> {
+  // m3: เซสชันหมด ⇒ บอกให้ล็อกอินใหม่ (ไม่ redirect กลางการสแกน · ไม่ใช่ "ไม่ทราบผล")
+  if (!(await getAuth())) return { ok: false, code: "AUTH_REQUIRED", reason: "AUTH_REQUIRED" };
+  const e = await enter(unitSlug, input);
   const r = await checkInAs(e.ctx, e.input);
-  refresh(unitSlug);
-  if (r.ok) return { ok: true, admission: { code: r.admission.code, typeName: r.admission.typeName, buyerName: r.admission.buyerName, eventName: r.admission.eventName } };
-  const known = ["NOT_FOUND", "ALREADY", "VOID", "UNPAID", "WRONG_EVENT", "NOT_YET", "EXPIRED"] as const;
-  type K = (typeof known)[number];
-  const isKnown = (c: string): c is K => (known as readonly string[]).includes(c);
-  // ล้มที่ด่าน/สิทธิ์/รูปข้อมูล (reason เป็นรหัส) ⇒ ข้อความจากไฟล์ข้อความ · ผลของแกน (reason เป็นข้อความเดิม) ⇒ คงเดิม
-  if (r.reason && r.reason !== r.code && !/^[A-Z_]+$/.test(r.reason) && isKnown(r.code)) return { ok: false, reason: r.reason, code: r.code };
-  const t = await getTranslations("ticket");
-  const key = r.code === "FORBIDDEN" ? "FORBIDDEN" : r.code === "VALIDATION" ? "VALIDATION" : "NOT_FOUND";
-  return { ok: false, reason: t(`err.${key}.title`), code: isKnown(r.code) ? r.code : "NOT_FOUND" };
+  // m2: ตั๋วของงานอื่น ⇒ ไม่ส่งข้อมูลตั๋ว (ช่วงวัน/ครั้งที่ใช้/เวลาเข้า) กลับไปที่จอ
+  if (!r.ok && r.code === "WRONG_EVENT") return { ok: false, code: r.code, reason: r.reason };
+  return r;
 }

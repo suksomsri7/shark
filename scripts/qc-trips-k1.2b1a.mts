@@ -241,13 +241,15 @@ try {
     ok(!/priceSatang\s*\*|\*\s*x\.priceSatang|\*\s*\w+\.priceSatang/.test(stripComments(SCREEN_FILES.map(read).join("\n"))), "จอคิดยอดเงินเอง");
   });
   await st("N-8", "ไฟล์ต้องห้าม (§8.4.4) ไม่ถูกแตะเทียบฐาน: ticket/** ยกเว้น actions.ts · (store) · api · core · components/settings · pos/trips/agency/liveaboard · prisma · qc-*.mts เดิม · i18n นอก request.ts (2 บรรทัด) · .env*", () => {
-    const base = execFileSync("git", ["merge-base", "HEAD", "1975603d7"], { cwd: ROOT }).toString().trim();
+    // ORACLE-EDIT (ผู้สร้าง b1b · 19 ธ.ค. 2569 · ผู้คุมอนุญาต): ฐานเทียบเดิม 1975603d7 (ฐานของ b1a) แดงบนฐานปัจจุบันเพราะใบอื่นรวมเข้า session/trips แล้ว (แดงขอบเขต LEAN §2 · แดงก่อน b1b แตะ)
+    //   ⇒ เทียบกับ session/trips ที่แตกกิ่ง b1b (751ecdaa3) · รายการไฟล์ต้องห้ามเดิมทุกข้อ (ไม่ผ่อน) + อนุญาตชุดตรวจ b1b ของรอบเอง
+    const base = execFileSync("git", ["merge-base", "HEAD", "751ecdaa3"], { cwd: ROOT }).toString().trim();
     const changed = execFileSync("git", ["diff", "--name-only", base], { cwd: ROOT }).toString().split("\n").filter(Boolean);
     const untracked = execFileSync("git", ["ls-files", "--others", "--exclude-standard"], { cwd: ROOT }).toString().split("\n").filter(Boolean);
     const all = [...new Set([...changed, ...untracked])];
     const forbidden = all.filter((f) =>
       (f.startsWith("src/lib/modules/ticket/") && f !== ACTIONS) || f.startsWith("src/app/(store)/") || f.startsWith("src/app/api/") || f.startsWith("src/lib/core/") || f.startsWith("src/components/settings/") ||
-      /^src\/lib\/modules\/(pos|trips|agency|liveaboard)\//.test(f) || /^src\/components\/(pos|trips|agent|booking|book)\//.test(f) || f.startsWith("prisma/") || (/^scripts\/qc-.*\.mts$/.test(f) && f !== "scripts/qc-trips-k1.2b1a.mts") ||
+      /^src\/lib\/modules\/(pos|trips|agency|liveaboard)\//.test(f) || /^src\/components\/(pos|trips|agent|booking|book)\//.test(f) || f.startsWith("prisma/") || (/^scripts\/qc-.*\.mts$/.test(f) && f !== "scripts/qc-trips-k1.2b1a.mts" && f !== "scripts/qc-trips-k1.2b1b.mts") ||
       (f.startsWith("src/i18n/") && f !== "src/i18n/request.ts") || /(^|\/)\.env/.test(f) || f === "scripts/fitness.mts" || f === "scripts/with-gate-lock.sh");
     eq(forbidden, [], "ไฟล์ต้องห้ามที่ถูกแตะ");
     const ns = execFileSync("git", ["diff", "--numstat", base, "--", "src/i18n/request.ts"], { cwd: ROOT }).toString().trim();

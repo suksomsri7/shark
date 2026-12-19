@@ -24,10 +24,14 @@ export function EventHeader({ unitSlug, vm, hp, tab }: { unitSlug: string; vm: E
   const base = `/app/u/${unitSlug}/ticket`;
   const eventHref = `${base}/event/${ev.id}`;
   const dates = [ev.startAt ? dayLabel(ymdOf(ev.startAt), cal, { weekday: false }) : null, ev.endAt ? dayLabel(ymdOf(ev.endAt), cal, { weekday: false }) : null].filter(Boolean);
-  const desc = [t(`mode.${ev.saleMode === "OPEN_DATED" ? "OPEN_DATED" : "SESSION"}`), ev.venue, dates.length === 2 && dates[0] !== dates[1] ? `${dates[0]} – ${dates[1]}` : dates[0]].filter(Boolean).join(" · ");
+  const od = ev.saleMode === "OPEN_DATED";
+  // K1.2 b1b ▸ แบบไม่ระบุวัน: คำอธิบายตามภาพ B2 #4 (ช่วงวันอยู่ในแท็บช่วงใช้ได้) ◂
+  const desc = od
+    ? [t("mode.OPEN_DATED"), ev.venue, t("event.odDesc")].filter(Boolean).join(" · ")
+    : [t("mode.SESSION"), ev.venue, dates.length === 2 && dates[0] !== dates[1] ? `${dates[0]} – ${dates[1]}` : dates[0]].filter(Boolean).join(" · ");
   const s = vm.summary;
   const tabs = [
-    { key: "sessions", label: t("tabs.event.sessions") },
+    { key: "sessions", label: od ? t("tabs.event.periods") : t("tabs.event.sessions") },
     { key: "types", label: t("tabs.event.types") },
     { key: "sell", label: t("tabs.event.sell") },
   ] as const;
@@ -49,6 +53,12 @@ export function EventHeader({ unitSlug, vm, hp, tab }: { unitSlug: string; vm: E
             <Link href={`${base}/checkin?event=${ev.id}`} className={`${BTN_GHOST} px-3`}>
               <Icon.Qr />
               {t("event.checkin")}
+            </Link>
+          )}
+          {(vm.perms.canSettings || vm.perms.canSettingsMoney) && (
+            <Link href={`${base}/settings?scope=PRODUCT&id=${ev.id}`} data-testid="ticket-event-settings" className={`${BTN_GHOST} px-3`}>
+              <Icon.Gear />
+              {t("event.settings")}
             </Link>
           )}
           {(hp.canSetStatus || hp.canArchive || hp.canEditEvent) && <StatusMenu unitSlug={unitSlug} vm={vm} hp={hp} />}
