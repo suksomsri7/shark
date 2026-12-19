@@ -510,7 +510,7 @@ try {
     const w = needB();
     await withPage({}, async (p) => {
       await openPanel(p, w, w.dep.d21 ?? "");
-      ok((await txt(p, tid("trips-dep-notonsale"))).includes(MSG.notOnSaleTh), "ป้าย");
+      ok((await txt(p, tid("trips-dep-notonsale"))).includes("ขายได้ที่หน้าร้าน · หน้าจองออนไลน์ยังไม่เปิด"), "ป้าย"); ok(String(await attr(p, tid("trips-dep-openmap"), "href")).endsWith(`/trips/departures/${w.dep.d21 ?? ""}/berths`), "ลิงก์เปิดผังเตียง"); // ORACLE-EDIT L1.4 b2 (B7 · ผู้คุมอนุญาต)
       eq([await attr(p, tid("trips-dep-plan"), "data-version"), await attr(p, tid("trips-dep-plan"), "data-sellable"), await attr(p, tid("trips-dep-plan"), "data-blocked")], ["2", "19", "1"], "ผัง");
       ok(await inert(p, tid("trips-dep-capacity")), "เปลี่ยนความจุ"); ok((await txt(p, tid("trips-dep-capacity-why"))).includes(MSG.berthMode), "เหตุ"); ok(await inert(p, tid("trips-dep-book")), "ปุ่มจอง");
       eq((await p.locator(tid("trips-dep-pricefrom")).evaluateAll((es: Element[]) => es.map((e) => e.getAttribute("data-type")))).map(String).sort(), [w.ty.MST, w.ty.DLX, w.ty.STD].map(String).sort(), "ราคาจาก");

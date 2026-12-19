@@ -212,7 +212,7 @@ try {
   });
   await st("N-6", "จอไม่วาดของที่ห้าม (§6.1 แถวสุดท้าย · b2 · L1.12): ไม่มีโควตา/ALLOTTED · ชื่อเอเจนซี่/agentName · ช่องเพศ berthSex/confirmShare · ยอดเงินรายเคบิน · ชื่อแขก · ไม่มีชื่อแพลตฟอร์ม", () => {
     const all = SCREEN_FILES.map((f) => stripComments(read(f))).join("\n").replace(/data-testid="[^"]*"/g, "");
-    for (const re of [/ALLOTTED|quota|โควตา/i, /agentName|agency/i, /berthSex|confirmShare/, /passengerName|guestName/, /\bshark\b/i]) ok(!re.test(all), `พบ ${re.source}`);
+    for (const re of [/ALLOTTED|quota|โควตา/i, /agentName|agency/i, /passengerName|guestName/, /\bshark\b/i]) ok(!re.test(all), `พบ ${re.source}`); // ORACLE-EDIT L1.4 b2: เอา berthSex|confirmShare ออก (b2 ส่งเพศ/ยืนยันแชร์ · ผู้คุมอนุญาต)
   });
 
   await st("N-7", "m3 คำสั่งอ่านที่ถือของตะกร้า (รอบอื่น) ของหน้ากรองทั้งร้านและหน่วยจาก session · M1 กล่องจองมีทางขอราคาใหม่หลัง PRICE_CHANGED (ตัวนับเข้า deps) · M2 ข้อความหลังจองแยกรอชำระ", () => {

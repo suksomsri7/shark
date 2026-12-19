@@ -360,7 +360,7 @@ function quoteC(q: Rec, codes: string[][]): QuoteResult {
   const pay = isRec(q.totals) ? q.totals.payable : null;
   const lines = (Array.isArray(q.lines) ? q.lines : []).filter(isRec).map((l, i) => {
     const items = (Array.isArray(l.items) ? l.items : []).filter(isRec).map((it) => ({ label: String(it.label ?? ""), qty: Number(it.qty ?? 0), amountMinor: minorOf(it.amount) }));
-    return { cabinCodes: codes[i] ?? [], amountMinor: items.reduce((n, it) => n + it.amountMinor, 0), items };
+    return { cabinCodes: codes[i] ?? [], amountMinor: items.reduce((n, it) => n + it.amountMinor, 0), items, fingerprint: typeof l.fingerprint === "string" ? l.fingerprint : "" };
   });
   const split = splitOf(q.splitImpacts);
   return { ok: true, quoteId: String(q.quoteId), expiresAt: String(q.expiresAt), currency: isRec(pay) ? String(pay.currency ?? "THB") : "THB", payableMinor: minorOf(pay), lines, split, needsAck: !!split && (split.repeatedFees.length > 0 || split.groupRulesLost.length > 0 || split.promoSingleBooking) };

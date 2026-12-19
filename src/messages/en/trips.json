@@ -5044,7 +5044,15 @@
         "holdBeds": "Hold {n} berths",
         "sellFree": "Sell the free berths in this cabin ({n})",
         "largeNote": "Selling by berth, gender and share confirmation are on a larger screen — on a phone you can view, hold, release and extend",
-        "toWhole": "Book the whole cabin instead"
+        "toWhole": "Book the whole cabin instead",
+        "sexMismatch": "A shared cabin takes one gender — make them match, or book the whole cabin",
+        "seqNote": "Several cabins by berth: held one cabin at a time · each cabin confirms sharing separately",
+        "seqPrice": "The price of {codes} changed since the quote — that cabin was not held; check the new total and press again",
+        "seqCancelled": "Sharing in {codes} was not confirmed — that cabin was not held",
+        "seqDone": "All cabins held: {held}",
+        "seqPartial": "Held: {held} · Not held: {left}",
+        "bookNowMulti": "Book now works with one cabin by berth — hold cabin by cabin, then confirm from the cabin panel",
+        "narrowDropped": "Small screen: cabins by berth were removed from the list — sell by berth on a larger screen"
       },
       "shareConfirm": {
         "title": {
@@ -5095,7 +5103,7 @@
         "BOOKER_REQUIRED": "Enter the booker name",
       "BASKET_OTHER_DEPARTURES": "This hold shares a basket with holds on another departure — it cannot be confirmed from this map",
         "SHARE_NOT_READY": "Shared berths are not open for this cabin — book the whole cabin",
-        "SHARE_GENDER": "This cabin is shared with guests of another gender — choose another cabin",
+        "SHARE_GENDER": "This cabin is shared with guests of another gender — choose another cabin or book the whole cabin",
         "SHARE_NEEDS_SHOP": "Staff confirmation is required to share this cabin",
         "SEX_REQUIRED": "Enter the gender for every shared berth",
         "SEX_NOT_NEEDED": "Gender is not needed for this cabin",
@@ -5254,7 +5262,8 @@
       "everyone": "Everyone",
       "loadFailed": "Could not load this trip's berths — capacity and price buttons are off; reload the page",
       "counterSale": "On sale at the counter · online booking page not open yet",
-      "openMap": "Open berth map · book at counter"
+      "openMap": "Open berth map · book at counter",
+      "openMapPlain": "Open berth map"
     },
     "create": {
       "capFromPlan": "From the deck plan",

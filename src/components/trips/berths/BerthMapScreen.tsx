@@ -4,7 +4,7 @@
 //   b2 ▸ B4 ขายแยกเตียง/แชร์ (ห้องที่มีผู้เข้าพักแล้วเลือกเตียงที่ว่าง · ห้องว่างสลับทั้งห้อง/แยกเตียงในกล่องจอง) · B4c · B6 · หนี้ b1: ไม่มีป้าย "แยกเตียง · เต็ม"
 //   🔴 ไม่วาด: hold เอเจนซี่ (L1.12) · โควตา · ยอดเงินรายเคบิน/ลำ · ชื่อแขก · ย้าย/อัปเกรด
 //   มือถือ (≤ 640): ดูผัง + ถือทีละห้อง / ต่ออายุ / ปล่อย เท่านั้น (ไม่มีแยกเตียง/ช่องเพศ/กล่องยืนยันแชร์ — บอกให้ใช้จอใหญ่)
-import { useCallback, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useLocale, useTranslations } from "next-intl";
 import { loadBerthsAction } from "@/app/app/u/[unitSlug]/trips/departures/[departureId]/berths/actions";
@@ -79,6 +79,17 @@ export default function BerthMapScreen({ unitSlug, initial }: { unitSlug: string
     return next;
   }, [unitSlug, h.departureId, map.header.versionId, t]);
 
+  // m4: ย่อเป็นจอเล็กขณะมีห้องแยกเตียงในรายการ ⇒ ตัดออก + แถบแจ้ง (มือถือขายแยกเตียงไม่ได้)
+  const hasBerthPick = Object.values(picks).some((v) => v.mode === "BERTH");
+  useEffect(() => {
+    if (!narrow || !hasBerthPick) return;
+    const z = setTimeout(() => {
+      setPicks((p) => Object.fromEntries(Object.entries(p).filter(([, v]) => v.mode !== "BERTH")));
+      setNotice({ tone: "err", text: t("lvb.berth.bybed.narrowDropped") });
+    }, 0);
+    return () => clearTimeout(z);
+  }, [narrow, hasBerthPick, t]);
+
   // แผงข้างอยู่ใต้ผัง (< xl) ⇒ แตะห้องแล้วเลื่อนให้เห็นแผง (ภาพ 08b มือถือ "แตะห้อง ⇒ แผงด้านล่าง")
   const sideRef = useRef<HTMLElement>(null);
   const showSide = () =>
@@ -91,6 +102,11 @@ export default function BerthMapScreen({ unitSlug, initial }: { unitSlug: string
   const onCabin = (c: CabinC) => {
     showSide();
     const holdId = c.berths.find((b) => b.status === "HELD" && b.holdId && map.holds[b.holdId])?.holdId;
+    // b2: กล่องจองเปิดอยู่ + ห้องนี้มีผู้เข้าพักแต่ขายเตียงที่เหลือได้ ⇒ เพิ่มเข้ากล่อง (แยกเตียง) แทนเปิดแผง hold
+    if (holdId && Object.keys(picks).length && !picks[c.cabinId] && canSell && !narrow && byBedOk(c)) {
+      pickBerths(c);
+      return;
+    }
     if (holdId) {
       setFocus({ kind: "hold", holdId, cabinId: c.cabinId });
       setPicks({});

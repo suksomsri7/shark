@@ -4,6 +4,8 @@
 //   🔴 ราคา/ยอดทุกตัวจาก server action (quoteTrips) · ทุกการเรียกผ่าน guarded() · คีย์กันซ้ำคงเดิมเมื่อลองซ้ำคำขอเดิม
 //   b2 ▸ B4 ห้องที่ขายแยกเตียงได้: สลับ ทั้งห้อง/แยกเตียง (จอใหญ่) · เลือกเตียง · เพศต่อเตียงเมื่อเพศเดียวกัน+เปิดเก็บเพศ · B4c กล่องยืนยันแชร์ (SHARE_NEEDS_SHOP) ·
 //      B6 ข้อความผิดบอกว่ายังไม่ได้ทำอะไร + ทางไปต่อ (เปลี่ยนเป็นจองทั้งห้อง)
+//   b2 รอบแก้ (ผู้ตรวจโค้ด M1): ห้องแยกเตียง > 1 ห้อง ⇒ ถือทีละห้อง (ขอราคาห้องนั้น · เทียบลายนิ้วมือราคากับใบที่แสดง · กล่องยืนยันแชร์ต่อห้อง · คีย์กันซ้ำต่อห้อง) ·
+//      ผลกลางทางบอกห้องที่ถือแล้ว/ยังไม่ได้ถือ + โหลดผังใหม่ · M2 ห้องเดียวกันเพศไม่ตรงกัน ⇒ จอบอกเองก่อนส่ง (ไม่เรียกบริการ)
 //   🔴 เพศ ⚖️: อยู่ใน state ของกล่องนี้ · ส่งเฉพาะ action ถือ/จองเลย (ไม่ส่งตอนขอราคา) · ไม่ลง URL/storage/log/data-*
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
@@ -17,6 +19,9 @@ import { ByBedSection, NotReadyNote, ShareConfirmDialog, byBedOk, sexOn } from "
 export type PickState = Record<string, { pax: Record<string, number>; extra: boolean; extraPax: string; mode?: "WHOLE" | "BERTH"; beds?: string[]; sex?: Record<string, ShareSex> }>;
 /** เหตุผิดของบรรทัดแยกเตียงที่ทางไปต่อคือ "จองทั้งห้อง" (ภาพ 08b §4 · share ⑤) */
 const TO_WHOLE = new Set(["SHARE_NOT_READY", "SHARE_GENDER", "SHARE_INFANT", "CABIN_WHOLE_ONLY"]);
+/** m2: เหตุแชร์/เพศ ⇒ กติกาหรือผู้เข้าพักอาจเปลี่ยนตั้งแต่โหลดผัง ⇒ โหลดผังใหม่ (ช่องเพศตามผังใหม่) */
+const RELOAD_REASONS = new Set(["SHARE_NOT_READY", "SHARE_GENDER", "SHARE_NEEDS_SHOP", "SEX_REQUIRED", "SEX_NOT_NEEDED", "SHARE_INFANT"]);
+const isWhy = (v: unknown): v is ShareWhy => v === "UNKNOWN_SEX" || v === "SHOP_CONFIRM" || v === "UNSPECIFIED";
 /** เตียงหลักที่ว่าง (= จำนวนคนที่ต้องใส่ของห้องที่เหมา) */
 export const bedsOf = (c: CabinC) => c.berths.filter((b) => b.bedKind !== "EXTRA" && b.status === "FREE").length;
 const extraOf = (c: CabinC) => c.berths.find((b) => b.bedKind === "EXTRA");
@@ -64,7 +69,11 @@ export default function BookBox({
   const counting = map.paxTypes.filter((p) => p.countsCapacity);
   // b2: B4c — ยืนยันแชร์แล้ว (ส่ง confirmShare กับทุกบรรทัดแยกเตียง) · เปิดกล่องเมื่อบริการตอบ SHARE_NEEDS_SHOP
   const [shareOk, setShareOk] = useState(false);
-  const [shareAsk, setShareAsk] = useState<{ why: ShareWhy; from: "hold" | "booknow" } | null>(null);
+  const [shareAsk, setShareAsk] = useState<{ why: ShareWhy; from: "hold" | "booknow" | "seq"; cabinIds: string[] } | null>(null);
+  /** ถือทีละห้อง: ตัวรอคำตอบของกล่องยืนยันแชร์ของห้องปัจจุบัน · คีย์กันซ้ำต่อคำขอของห้อง · ผลกลางทาง */
+  const askRef = useRef<((yes: boolean) => void) | null>(null);
+  const stepKeys = useRef(new Map<string, string>());
+  const [seqResult, setSeqResult] = useState<{ held: string[]; left: string[] } | null>(null);
   const [toWhole, setToWhole] = useState(false);
   const modeOf = (id: string): "WHOLE" | "BERTH" => (!narrow && picks[id]?.mode === "BERTH" ? "BERTH" : "WHOLE");
 
@@ -126,6 +135,11 @@ export default function BookBox({
     const z = setTimeout(() => setChangedFrom(null), 0);
     return () => clearTimeout(z);
   }, [sig]);
+  // m1: ผังโหลดใหม่ (ผู้เข้าพักอาจเปลี่ยน) ⇒ การยืนยันแชร์เดิมไม่ใช้ต่อ
+  useEffect(() => {
+    const z = setTimeout(() => setShareOk(false), 0);
+    return () => clearTimeout(z);
+  }, [map]);
   // คำขอเปลี่ยน (ห้อง/เตียง/คน/เพศ) ⇒ การยืนยันแชร์เดิมไม่ใช้ต่อ · ข้อเสนอ "จองทั้งห้อง" หาย
   useEffect(() => {
     const z = setTimeout(() => {
@@ -149,7 +163,14 @@ export default function BookBox({
   };
 
   const q = qs.s === "ok" ? qs.q : null;
-  const canHold = !!q && !busy && (!q.needsAck || ack);
+  // M2: ห้องแยกเตียงที่ต้องเก็บเพศ แต่เพศในคำขอห้องเดียวกันมีมากกว่าหนึ่งค่า (X นับเป็นค่าหนึ่ง แบบบริการ) ⇒ จอบอกเอง · ปิดปุ่มถือ
+  const sexMismatch = ids.filter((id) => {
+    const c = cabins.get(id);
+    const p = picks[id];
+    if (!c || modeOf(id) !== "BERTH" || !sexOn(c)) return false;
+    return new Set((p.beds ?? []).map((u) => p.sex?.[u]).filter(Boolean)).size > 1;
+  });
+  const canHold = !!q && !busy && (!q.needsAck || ack) && sexMismatch.length === 0;
   /** คีย์ของคำขอถือ: คงเดิมเมื่อคำขอเดิม (ลองซ้ำหลังไม่ทราบผล) · คำขอใหม่ ⇒ คีย์ใหม่ */
   const keyFor = (s: string) => {
     if (!keyRef.current || keyRef.current.sig !== s) keyRef.current = { sig: s, key: newKey("bh") };
@@ -157,25 +178,36 @@ export default function BookBox({
   };
 
   const berthIds = ids.filter((id) => modeOf(id) === "BERTH");
+  /** M1: ห้องแยกเตียงมากกว่าหนึ่งห้อง ⇒ ถือทีละห้อง (บริการคืน why ของห้องแรกเท่านั้น) · จองเลยปิด */
+  const seqMode = berthIds.length > 1;
   /** ผลผิดของบรรทัดแยกเตียง: SHARE_NEEDS_SHOP ⇒ กล่องยืนยันแชร์ (B4c) · เหตุที่ไปต่อด้วยจองทั้งห้อง ⇒ ปุ่มเปลี่ยน — คืน true เมื่อเปิดกล่องยืนยัน */
+  /** ผลผิดที่ไม่ใช่กล่องยืนยัน: ทางไปต่อ "จองทั้งห้อง" · m2 เหตุแชร์/เพศ ⇒ โหลดผังใหม่ */
+  const noteFail = (f: Fail, among: string[]) => {
+    setToWhole(!!f.reason && TO_WHOLE.has(f.reason) && among.some((id) => cabins.get(id)?.sale.canWhole));
+    if (f.reason && RELOAD_REASONS.has(f.reason)) void reload();
+  };
   const onShareFail = (f: Fail, from: "hold" | "booknow"): boolean => {
     const why = f.details?.why;
-    if (f.reason === "SHARE_NEEDS_SHOP" && (why === "UNKNOWN_SEX" || why === "SHOP_CONFIRM" || why === "UNSPECIFIED") && !shareOk) {
+    if (f.reason === "SHARE_NEEDS_SHOP" && isWhy(why) && !shareOk) {
       setErr(null);
-      setShareAsk({ why, from });
+      setShareAsk({ why, from, cabinIds: berthIds });
       return true;
     }
-    setToWhole(!!f.reason && TO_WHOLE.has(f.reason) && berthIds.some((id) => cabins.get(id)?.sale.canWhole));
+    noteFail(f, berthIds);
     return false;
   };
-  /** เปลี่ยนห้องแยกเตียงที่ยังเหมาได้เป็นจองทั้งห้อง (คนเท่าจำนวนเตียงของห้อง) */
-  const switchToWhole = () => {
+  /** เปลี่ยนห้องแยกเตียง (ทั้งหมด หรือเฉพาะ only) ที่ยังเหมาได้เป็นจองทั้งห้อง (คนเท่าจำนวนเตียงของห้อง) */
+  const switchToWhole = (only?: string[]) => {
+    if (askRef.current) {
+      askRef.current(false);
+      askRef.current = null;
+    }
     setShareAsk(null);
     setErr(null);
     setToWhole(false);
     setPicks((all) => {
       const next = { ...all };
-      for (const id of berthIds) {
+      for (const id of only ?? berthIds) {
         const c = cabins.get(id);
         if (!c?.sale.canWhole) continue;
         const first = counting[0];
@@ -216,6 +248,112 @@ export default function BookBox({
     onNotice({ tone: "ok", text: t("lvb.berth.book.held", { codes, time: at.near(r.expires, map.now.ymd) }) });
     await reload();
     onHeld(r.holdIds[0] ?? null, ids[0] ?? null);
+  };
+
+  /**
+   * M1 ถือทีละห้อง (ห้องแยกเตียง > 1 ห้อง): ขั้น = ห้องเหมาทั้งหมด (คำขอเดียว ถ้ามี) แล้วห้องแยกเตียงทีละห้อง ·
+   * แต่ละขั้นขอราคาของขั้นนั้น (ไม่มีเพศ) เทียบลายนิ้วมือราคากับใบที่แสดง (ต่าง ⇒ หยุด · ขอราคาใหม่) → ถือ ·
+   * SHARE_NEEDS_SHOP ⇒ กล่องยืนยันของห้องนั้น (หัวข้อ/คำเตือนตาม why ของห้องนั้น) → ยืนยัน = คำขอเดิมของห้องนั้น + confirmShare
+   */
+  const holdSeq = async () => {
+    if (!q || !canHold) return;
+    const shown = q;
+    setBusy(true);
+    setErr(null);
+    setSeqResult(null);
+    const wholeIds = ids.filter((id) => modeOf(id) === "WHOLE");
+    const steps: string[][] = [...(wholeIds.length ? [wholeIds] : []), ...berthIds.map((id) => [id])];
+    const full = body, bare = bodyOf(false);
+    const held: string[] = [];
+    let first: { holdId: string; cabinId: string } | null = null;
+    let stop: string | null = null;
+    let unknown = false;
+    let failed: Fail | null = null;
+    for (const step of steps) {
+      const codes = step.map((id) => cabins.get(id)?.code ?? "").join(" ");
+      const gq = await guarded(() => quoteCabinsAction(unitSlug, { departureId: map.header.departureId, picks: bare.filter((b) => step.includes(b.cabinId)) }));
+      if (gq.kind === "unknown") {
+        unknown = true;
+        break;
+      }
+      if (!gq.r.ok) {
+        failed = gq.r;
+        stop = writeErr(t, locale, gq.r);
+        break;
+      }
+      const sq = gq.r;
+      // ราคาของขั้นต้องเท่าที่แสดง (ลายนิ้วมือราคาต่อบรรทัดของบริการ) — ต่าง ⇒ ไม่ถือ ขอใบใหม่
+      if (!sq.lines.every((l) => !!l.fingerprint && shown.lines.some((x) => x.fingerprint === l.fingerprint))) {
+        stop = t("lvb.berth.bybed.seqPrice", { codes });
+        setRequoteN((n) => n + 1);
+        break;
+      }
+      let confirm = false;
+      for (;;) {
+        const send = full.filter((b) => step.includes(b.cabinId)).map((b) => (confirm && b.mode === "BERTH" ? { ...b, confirmShare: true as const } : b));
+        const sig = `${JSON.stringify(send)}|${purpose}|${sq.quoteId}|${ack ? 1 : 0}`;
+        if (!stepKeys.current.has(sig)) stepKeys.current.set(sig, newKey("bh"));
+        const key = stepKeys.current.get(sig) as string;
+        const g = await guarded(() =>
+          holdCabinsAction(unitSlug, { departureId: map.header.departureId, picks: send, quoteId: sq.quoteId, quoteExpiresAt: sq.expiresAt, purpose, ...(sq.needsAck && ack ? { acceptSplit: true } : {}), idempotencyKey: key }),
+        );
+        if (g.kind === "unknown") {
+          unknown = true; // คีย์คงไว้ (ลองซ้ำคำขอเดิม = คีย์เดิม)
+          break;
+        }
+        stepKeys.current.delete(sig);
+        if (g.r.ok) {
+          held.push(...step);
+          if (!first && g.r.holdIds[0]) first = { holdId: g.r.holdIds[0], cabinId: step[0] };
+          break;
+        }
+        const why = g.r.details?.why;
+        if (!confirm && g.r.reason === "SHARE_NEEDS_SHOP" && isWhy(why)) {
+          setBusy(false);
+          const yes = await new Promise<boolean>((res) => {
+            askRef.current = res;
+            setShareAsk({ why, from: "seq", cabinIds: step });
+          });
+          askRef.current = null;
+          setShareAsk(null);
+          setBusy(true);
+          if (yes) {
+            confirm = true;
+            continue;
+          }
+          stop = t("lvb.berth.bybed.seqCancelled", { codes });
+          break;
+        }
+        failed = g.r;
+        stop = `${codes}: ${writeErr(t, locale, g.r)}`;
+        break;
+      }
+      if (unknown || stop) break;
+    }
+    setBusy(false);
+    const left = ids.filter((id) => !held.includes(id));
+    const codesOf = (xs: string[]) => xs.map((id) => cabins.get(id)?.code ?? "").join(" ");
+    if (unknown) {
+      onNotice({ tone: "unknown", text: t("lvb.berth.unknown") });
+      await reload();
+      return;
+    }
+    if (!left.length) {
+      onNotice({ tone: "ok", text: t("lvb.berth.bybed.seqDone", { held: codesOf(held) }) });
+      await reload();
+      onHeld(first?.holdId ?? null, first?.cabinId ?? null);
+      return;
+    }
+    if (failed) noteFail(failed, left.filter((id) => modeOf(id) === "BERTH"));
+    if (held.length) {
+      // ผลกลางทาง: บอกชัดว่าห้องไหนถือแล้ว/ยังไม่ได้ถือ (ป้ายระดับหน้าคงอยู่ + ในกล่อง) · เอาห้องที่ถือแล้วออกจากรายการ · โหลดผังใหม่
+      const text = t("lvb.berth.bybed.seqPartial", { held: codesOf(held), left: codesOf(left) });
+      onNotice({ tone: "err", text: stop ? `${text} · ${stop}` : text });
+      setSeqResult({ held: held.map((id) => cabins.get(id)?.code ?? ""), left: left.map((id) => cabins.get(id)?.code ?? "") });
+      setPicks((all) => Object.fromEntries(Object.entries(all).filter(([id]) => !held.includes(id))));
+      await reload();
+    }
+    setErr(stop);
   };
 
   const holdM = map.holdDurations.holdMinutes;
@@ -290,6 +428,16 @@ export default function BookBox({
               </p>
             ) : null}
             {mode === "BERTH" ? <ByBedSection c={c} map={map} beds={p.beds ?? []} sex={p.sex ?? {}} setBeds={setBeds} setSex={(sx) => set({ sex: sx })} /> : null}
+            {sexMismatch.includes(id) ? (
+              <div data-testid="berth-sex-mismatch" data-cabin={c.code} role="alert" className="flex min-w-0 flex-col gap-2 rounded-lg border border-[color:var(--color-danger)] px-3 py-2 text-sm text-[color:var(--color-danger)] [overflow-wrap:anywhere]">
+                <span>{t("lvb.berth.bybed.sexMismatch")}</span>
+                {c.sale.canWhole ? (
+                  <button type="button" data-testid="berth-to-whole" className={BTN} onClick={() => switchToWhole([id])}>
+                    {t("lvb.berth.bybed.toWhole")}
+                  </button>
+                ) : null}
+              </div>
+            ) : null}
             {mode === "BERTH" && holdsHere.length ? (
               <div className="flex min-w-0 flex-wrap items-center gap-1.5 text-xs text-[color:var(--color-muted)]">
                 <span>{t("lvb.berth.bybed.holdsHere")}</span>
@@ -376,7 +524,7 @@ export default function BookBox({
           <p data-testid="berth-quote-error" data-code={qs.f.code} data-reason={qs.f.reason ?? ""} role="alert" className="rounded-lg border border-[color:var(--color-danger)] px-3 py-2 text-sm text-[color:var(--color-danger)]">
             {writeErr(t, locale, qs.f)}
             {qs.f.reason && TO_WHOLE.has(qs.f.reason) && berthIds.some((id) => cabins.get(id)?.sale.canWhole) ? (
-              <button type="button" data-testid="berth-to-whole" className={`${BTN} mt-2 w-full`} onClick={switchToWhole}>
+              <button type="button" data-testid="berth-to-whole" className={`${BTN} mt-2 w-full`} onClick={() => switchToWhole()}>
                 {t("lvb.berth.bybed.toWhole")}
               </button>
             ) : null}
@@ -419,26 +567,41 @@ export default function BookBox({
         <div data-testid="berth-book-error" role="alert" className="flex min-w-0 flex-col gap-2 rounded-lg border border-[color:var(--color-danger)] px-3 py-2 text-sm text-[color:var(--color-danger)] [overflow-wrap:anywhere]">
           <span>{err}</span>
           {toWhole ? (
-            <button type="button" data-testid="berth-to-whole" className={BTN} onClick={switchToWhole}>
+            <button type="button" data-testid="berth-to-whole" className={BTN} onClick={() => switchToWhole()}>
               {t("lvb.berth.bybed.toWhole")}
             </button>
           ) : null}
         </div>
       ) : null}
-      <button type="button" data-testid="berth-hold-btn" className={BTN_PRIMARY} disabled={!canHold} onClick={() => void hold()}>
+      {seqResult ? (
+        <p data-testid="berth-seq-result" data-held={seqResult.held.join(" ")} data-left={seqResult.left.join(" ")} role="status" className="rounded-lg border border-[color:var(--color-ink)] px-3 py-2 text-sm text-[color:var(--color-ink)] [overflow-wrap:anywhere]">
+          {t("lvb.berth.bybed.seqPartial", { held: seqResult.held.join(" "), left: seqResult.left.join(" ") })}
+        </p>
+      ) : null}
+      {seqMode ? (
+        <p data-testid="berth-seq-note" className="text-xs text-[color:var(--color-muted)]">
+          {t("lvb.berth.bybed.seqNote")}
+        </p>
+      ) : null}
+      <button type="button" data-testid="berth-hold-btn" className={BTN_PRIMARY} disabled={!canHold} onClick={() => void (seqMode ? holdSeq() : hold())}>
         {ids.length > 1 ? t("lvb.berth.book.holdN", { n: ids.length }) : berthIds.length === 1 ? t("lvb.berth.bybed.holdBeds", { n: (picks[berthIds[0]].beds ?? []).length }) : t("lvb.berth.book.hold")}
       </button>
       {shareAsk ? (
         <ShareConfirmDialog
           why={shareAsk.why}
-          codes={berthIds.map((id) => cabins.get(id)?.code ?? "").join(" ")}
-          unknownN={berthIds.map((id) => cabins.get(id)?.share.unknownSexOccupants ?? 0).reduce((a, b) => a + b, 0) || null}
+          codes={shareAsk.cabinIds.map((id) => cabins.get(id)?.code ?? "").join(" ")}
+          unknownN={shareAsk.cabinIds.map((id) => cabins.get(id)?.share.unknownSexOccupants ?? 0).reduce((a, b) => a + b, 0) || null}
           busy={busy}
-          canWhole={berthIds.some((id) => cabins.get(id)?.sale.canWhole)}
-          onCancel={() => setShareAsk(null)}
-          onWhole={switchToWhole}
+          canWhole={shareAsk.cabinIds.some((id) => cabins.get(id)?.sale.canWhole)}
+          onCancel={() => {
+            if (shareAsk.from === "seq" && askRef.current) askRef.current(false);
+            setShareAsk(null);
+            setShareOk(false); // m1
+          }}
+          onWhole={() => switchToWhole(shareAsk.cabinIds)}
           onConfirm={() => {
-            if (shareAsk.from === "hold") void hold(true);
+            if (shareAsk.from === "seq") askRef.current?.(true);
+            else if (shareAsk.from === "hold") void hold(true);
             else {
               setShareOk(true);
               setShareAsk(null);
@@ -448,10 +611,11 @@ export default function BookBox({
         />
       ) : null}
       {!narrow ? (
-        <button type="button" data-testid="berth-booknow-btn" className={BTN} disabled={!canHold} onClick={() => setBookOpen(true)}>
+        <button type="button" data-testid="berth-booknow-btn" className={BTN} disabled={!canHold || seqMode} onClick={() => setBookOpen(true)}>
           {t("lvb.berth.book.bookNow")}
         </button>
       ) : null}
+      {!narrow && seqMode ? <p className="text-xs text-[color:var(--color-muted)]">{t("lvb.berth.bybed.bookNowMulti")}</p> : null}
       {bookOpen && q ? (
         <BookNowDialog
           unitSlug={unitSlug}
@@ -463,7 +627,10 @@ export default function BookBox({
           setBooker={setBooker}
           unitIds={ids.flatMap((id) => (modeOf(id) === "BERTH" ? (picks[id].beds ?? []) : (cabins.get(id)?.berths ?? []).filter((b) => b.bedKind !== "EXTRA" || body.some((x) => x.extraUnitIds.includes(b.unitId))).map((b) => b.unitId)))}
           codes={ids.map((id) => cabins.get(id)?.code ?? "").join(" ")}
-          onClose={() => setBookOpen(false)}
+          onClose={() => {
+            setBookOpen(false);
+            setShareOk(false); // m1: ปิดโดยไม่สำเร็จ ⇒ ไม่ใช้การยืนยันแชร์ต่อ
+          }}
           onPriceFail={async (f) => {
             setBookOpen(false);
             return onPriceFail(f, q.payableMinor);

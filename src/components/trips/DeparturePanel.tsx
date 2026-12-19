@@ -126,7 +126,8 @@ export function DeparturePanel({ unitSlug, vm, base, q, resources, openDecide }:
       ) : null}
       {berthMode ? (
         <Link data-testid="trips-dep-openmap" href={`/app/u/${unitSlug}/trips/departures/${encodeURIComponent(d.departureId)}/berths`} className={`${BTN_PRIMARY} w-full`}>
-          {t("lvb.dep.openMap")}
+          {/* m3: รอบที่ขายไม่ได้แล้ว (ยกเลิก/ปิด/ผ่านไป) ⇒ "เปิดผังเตียง" เฉย ๆ · แผงรอบไม่มีธงสิทธิ์ขาย (หน้าผังกันสิทธิ์เอง) */}
+          {t(saleState ? "lvb.dep.openMap" : "lvb.dep.openMapPlain")}
         </Link>
       ) : null}
       <p className="text-sm text-[color:var(--color-ink-soft)] [overflow-wrap:anywhere]">

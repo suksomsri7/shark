@@ -113,7 +113,7 @@ export type QuoteC = {
   currency: string;
   payableMinor: number;
   /** บรรทัดต่อการจอง (ประเภทเคบิน) — รหัสห้อง + ยอดรวมรายการของบรรทัด */
-  lines: { cabinCodes: string[]; amountMinor: number; items: { label: string; qty: number; amountMinor: number }[] }[];
+  lines: { cabinCodes: string[]; amountMinor: number; items: { label: string; qty: number; amountMinor: number }[]; /** ลายนิ้วมือราคาของบรรทัด (บริการ · ใช้เทียบตอนถือทีละห้อง) */ fingerprint: string }[];
   split: SplitC | null;
   needsAck: boolean;
 };

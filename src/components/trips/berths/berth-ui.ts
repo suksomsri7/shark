@@ -39,15 +39,20 @@ export function newKey(prefix: string): string {
 
 /** b2: เหตุของบริการที่ใบ §4.8 กำหนดถ้อยคำไทยไว้ที่บริการ (REASON_TH / BERTH_LINE_TH / BERTH_TH) — ไทยใช้ messageTh · อังกฤษจาก messages */
 const SVC_TH = new Set(["SHARE_NOT_READY", "SHARE_GENDER", "SHARE_NEEDS_SHOP", "SEX_REQUIRED", "SEX_NOT_NEEDED", "SHARE_INFANT", "CABIN_WHOLE_ONLY", "EXTRA_PAX_INVALID"]);
+/** ⚖️ ข้อความของบริการที่จอยอมแสดง — มีคำบอกเพศ (ชาย/หญิง/male/female) ⇒ ไม่ใช้ (กลับไปใช้ข้อความของจอ) · ทุกทางของ errText ผ่านตัวนี้ (m5) */
+const SEX_WORD = /ชาย|หญิง|male|female/i;
+function svcMsg(f: Fail): string | null {
+  return f.messageTh && !SEX_WORD.test(f.messageTh) ? f.messageTh : null;
+}
 /** ข้อความผิดของจอ: เหตุ (details.reason) ก่อน → รหัส → ข้อความบริการ (ไทย) → ข้อความกลาง */
 export function errText(t: T, locale: string, f: Fail): string {
   const k = (x: string) => `lvb.berth.err.${x}`;
+  const svc = locale === "th" ? svcMsg(f) : null;
   if (f.code === "BERTH_TAKEN" && f.details?.status === "BLOCKED") return t(k("BERTH_BLOCKED"));
-  // ⚖️ ข้อความบริการต้องไม่บอกค่าเพศ (ชาย/หญิง) ของผู้อื่น — ถ้ามี ใช้ข้อความของจอแทน
-  if (locale === "th" && f.reason && SVC_TH.has(f.reason) && f.messageTh && !/ชาย|หญิง/.test(f.messageTh)) return f.messageTh;
+  if (svc && f.reason && SVC_TH.has(f.reason)) return svc;
   if (f.reason && t.has(k(f.reason))) return t(k(f.reason));
   if (t.has(k(f.code))) return t(k(f.code));
-  if (locale === "th" && f.messageTh) return f.messageTh;
+  if (svc) return svc;
   return t(k("generic"));
 }
 
