@@ -166,6 +166,8 @@ export const PUBLIC_SELL_CHANNELS: readonly SellChannel[] = ["WEB", "LIFF", "EMB
 export const PUBLIC_MAX_QTY = 20;
 /** ชื่อแทนเมื่อ PUBLIC ไม่กรอกชื่อ (M2) */
 export const PUBLIC_DEFAULT_NAME = "ผู้ซื้อออนไลน์";
+/** D-1 (คำตัดสินผู้คุม r1) ▸ PUBLIC confirm สำเร็จ ⇒ ยืด hold เป็น confirm + 30 นาที (ร้านรับเงินด้วยมือ) · ไม่ใช่ค่าตั้ง · STAFF ไม่ยืด */
+export const PUBLIC_PAY_WINDOW_MIN = 30;
 const sha256 = (s: string) => createHash("sha256").update(s).digest("hex");
 /** capKeyHash ของเครื่อง PUBLIC (B3 · clientKey ทึบจากผู้เรียก ไม่ใช่ IP) — ตัวเดียวกับ public-buy.releasePublicHold */
 export const publicCapKeyHash = (clientKey: string) => sha256(`ticket-holdcap:pu:${clientKey}`);
@@ -484,7 +486,8 @@ async function hold(ctx: unknown, req: HoldRequest): Promise<SellResult<Hold>> {
   if (!p.success || p.data.basketId !== undefined || p.data.holdMinutes !== undefined) return fail("VALIDATION", { fields: ["request"] });
   if (!IDEM_KEY.safeParse(p.data.idempotencyKey).success) return fail("VALIDATION", { fields: ["idempotencyKey"] });
   // K1.3 a1 ▸ สวิตช์ (หน่วย + อีเวนต์) ก่อนผลซ้ำ/ธุรกรรม · STAFF ไม่อ่าน ◂
-  const off = await onlineGate(c, firstProductIdOf(p.data.quote));
+  const gatedId = firstProductIdOf(p.data.quote);
+  const off = await onlineGate(c, gatedId);
   if (off) return off;
   const key = storedKey(c, p.data.idempotencyKey);
   const requestHash = hashOf({ quote: p.data.quote, quoteId: p.data.quoteId });
@@ -494,6 +497,11 @@ async function hold(ctx: unknown, req: HoldRequest): Promise<SellResult<Hold>> {
   if (isFail(b)) return b;
   if (b.quote.quoteId !== p.data.quoteId) return fail("PRICE_CHANGED", { quote: b.quote });
   if (b.priced.length !== 1) return fail("VALIDATION", { reason: "ONE_LINE_ONLY" });
+  // r1 ข้อ 10 ▸ อีเวนต์ที่ buildQuote ใช้จริง (productId ผ่าน trim) ต่างจากที่อ่านสวิตช์ ⇒ อ่านสวิตช์ซ้ำด้วยอีเวนต์จริง (กันเลี่ยงชั้น PRODUCT ด้วยช่องว่าง) ◂
+  if (isPublic(c) && b.priced[0].event.id !== gatedId) {
+    const off2 = await onlineGate(c, b.priced[0].event.id);
+    if (off2) return off2;
+  }
   const pl = b.priced[0];
   if (isPublic(c) && pl.items.reduce((s, i) => s + i.qty, 0) > PUBLIC_MAX_QTY) return fail("VALIDATION", { reason: "MAX_QTY" }); // K1.3 a1 (Q8) ◂
   const id = newId("tkh_");
@@ -620,7 +628,8 @@ async function confirm(ctx: unknown, req: ConfirmRequest): Promise<SellResult<Bo
   const pl = b.priced[0];
   const total = b.quote.totals.payable.satang;
   // OQ257 (K1.2 a1 §5.4): วันครบจ่าย = เวลาหมดของ hold จริง (ห้ามเลยเวลาที่ตัวกวาดยกเลิก)
-  const dues: DueSpec[] = [{ seq: 1, kind: "FULL", amount: { satang: total, currency: "THB" }, dueAt: h.expiresAt.toISOString() }];
+  const payBy = isPublic(c) ? addMin(c.now, PUBLIC_PAY_WINDOW_MIN) : null; // D-1 ▸ PUBLIC: ยืด hold ใน CAS เดียวกับ confirm ◂
+  const dues: DueSpec[] = [{ seq: 1, kind: "FULL", amount: { satang: total, currency: "THB" }, dueAt: (payBy && payBy > h.expiresAt ? payBy : h.expiresAt).toISOString() }];
   const refs = { unitId: c.g.unitId, productId: pl.event.id, slotId: pl.session.id };
   const policy = await snapshotPolicy({ tenantId: c.g.tenantId }, TICKET_SNAPSHOT_KIND, { unitId: c.g.unitId, productId: pl.event.id, departureId: pl.session.id }, c.now);
   const snapshot = buildTicketSnapshot({ at: c.now, refs, policy, lines: pl.items, dues, warnings: b.quote.warnings.map((w) => w.code) });
@@ -641,7 +650,7 @@ async function confirm(ctx: unknown, req: ConfirmRequest): Promise<SellResult<Bo
       await lockQuotaRowsTx(tx, c.g, s.id, lines.map((l) => l.ticketTypeId), [groupOfHoldChannel(h.channel)]);
       const iso = c.now.toISOString();
       const cas = await tx.$queryRaw<{ id: string }[]>`
-        UPDATE "TicketHold" SET "orderId" = ${orderId}, "updatedAt" = now()
+        UPDATE "TicketHold" SET "orderId" = ${orderId}, "expiresAt" = GREATEST("expiresAt", COALESCE(${payBy ? payBy.toISOString() : null}::timestamp, "expiresAt")), "updatedAt" = now()
          WHERE "id" = ${h.id} AND "tenantId" = ${c.g.tenantId} AND "unitId" = ${c.g.unitId} AND "status" = 'ACTIVE' AND "orderId" IS NULL AND "expiresAt" > ${iso}::timestamp
         RETURNING "id"`;
       if (!cas.length) throw new CapacityAbort("HOLD_EXPIRED", "HOLD");

@@ -1425,6 +1425,41 @@ async function convertPaidHoldTx(c: Ctx, orderId: string): Promise<void> {
   }
 }
 
+/** K1.3 a1 r1 (M-1 · m-3) ▸ ผูก Party ของออเดอร์ต้นทาง PUBLIC หลัง claim (เงื่อนไข status PAID ∧ partyId ว่าง) · คืน partyId ที่ผูกเอง · ล้มทุกชนิด ⇒ logOps WARN (id ล้วน) คืน null */
+async function linkPublicPartyAfterClaim(c: Ctx, orderId: string, o: { holdId: string | null; buyerName: string | null; buyerPhone: string | null }): Promise<string | null> {
+  try {
+    if (!o.holdId || normalizePartyPhone(o.buyerPhone).length < 9 || !(await publicOriginOf(c, orderId))) return null;
+    const partyId = await safeFindOrCreate(c.tenantId, { name: o.buyerName?.trim() || "ลูกค้าไม่ระบุชื่อ", phone: o.buyerPhone });
+    if (!partyId) return null;
+    const r = await prisma.ticketOrder.updateMany({ where: { id: orderId, tenantId: c.tenantId, unitId: c.unitId, partyId: null, status: "PAID" }, data: { partyId } });
+    return r.count > 0 ? partyId : null;
+  } catch (e) {
+    await logOps("WARN", "ticket.markPaid", "ผูก Party ของออเดอร์ตั๋วออนไลน์ไม่สำเร็จ — ปล่อยว่าง", { tenantId: c.tenantId, detail: `${orderId} ${e instanceof Error ? e.name : "error"}` }).catch(() => undefined);
+    return null;
+  }
+}
+/** K1.3 a1 r1 (m-2) ▸ ล้าง partyId ที่คำเรียกนี้ผูกเอง เมื่อออเดอร์ไม่ใช่ PAID แล้ว (ถอย/ยกเลิกแทรก) · ไม่ throw */
+async function unlinkPartyIfNotPaid(c: Ctx, orderId: string, partyId: string): Promise<void> {
+  try {
+    await prisma.ticketOrder.updateMany({ where: { id: orderId, tenantId: c.tenantId, unitId: c.unitId, partyId, status: { not: "PAID" } }, data: { partyId: null } });
+  } catch (e) {
+    await logOps("WARN", "ticket.markPaid", "ล้าง Party ของออเดอร์ที่ไม่จบ PAID ไม่สำเร็จ", { tenantId: c.tenantId, detail: `${orderId} ${e instanceof Error ? e.name : "error"}` }).catch(() => undefined);
+  }
+}
+/** K1.3 a1 r1 (m-4) ▸ ถอย PAID → PENDING เฉพาะเมื่อไม่มี hold หรือ hold ยัง ACTIVE · ล็อกแถว hold (2a) ก่อนเขียนออเดอร์ (2b) · คืนจำนวนแถวที่ถอย */
+async function revertClaimIfHoldActive(c: Ctx, orderId: string): Promise<number> {
+  return prisma.$transaction(async (raw) => {
+    const tx = raw as unknown as QuotaTx;
+    await tx.$queryRaw`
+      SELECT h."id" FROM "TicketOrder" o JOIN "TicketHold" h ON h."id" = o."holdId" AND h."tenantId" = o."tenantId" AND h."unitId" = o."unitId"
+       WHERE o."id" = ${orderId} AND o."tenantId" = ${c.tenantId} AND o."unitId" = ${c.unitId} FOR UPDATE OF h`;
+    return tx.$executeRaw`
+      UPDATE "TicketOrder" o SET "status" = 'PENDING', "paidAt" = NULL, "updatedAt" = now()
+       WHERE o."id" = ${orderId} AND o."tenantId" = ${c.tenantId} AND o."unitId" = ${c.unitId} AND o."status" = 'PAID'
+         AND (o."holdId" IS NULL OR EXISTS (SELECT 1 FROM "TicketHold" h WHERE h."id" = o."holdId" AND h."tenantId" = o."tenantId" AND h."status" = 'ACTIVE'))`;
+  }, E_TX_OPTS);
+}
+
 // ยืนยันชำระเงิน (P1 = mark paid ด้วยมือ)
 // K1.3 a1 ▸ opts.tender "PROMPTPAY" (เฉพาะผู้ส่ง: markPaidAs ต้นทาง PUBLIC · สลิป c) ⇒ บิล PROMPTPAY + shiftId null (ทางนอกกะเดิมของ POS) · ไม่ส่ง ⇒ CASH ไม่ส่ง shiftId (เดิมทุกไบต์) ◂
 export async function markPaid(ctx: Ctx, orderId: string, out?: { claimed: boolean }, opts?: MarkPaidOpts) { // K1.2h ▸ out.claimed = คำขอนี้เป็นผู้เปลี่ยน PENDING→PAID (ผู้ชนะ) ◂
@@ -1460,10 +1495,14 @@ export async function markPaid(ctx: Ctx, orderId: string, out?: { claimed: boole
   if (!paidNow) return; // แพ้แข่ง (อีกคนเพิ่งยืนยันไปแล้ว) — งานเส้นเงินเป็นของผู้ชนะ
   if (out) out.claimed = true;
   // ◂ CRM C2.9
-  // K1.3 a1 ▸ หลังจบบล็อก POS (ไม่ผูก POS / สำเร็จ / โยนแต่มีบิลแล้ว): แปลง hold + ผูก Party ของออเดอร์ต้นทาง PUBLIC · ไม่ throw ทั้งคู่ ◂
+  // K1.3 a1 r1 (M-1 · m-3) ▸ ออเดอร์ต้นทาง PUBLIC: ผูก Party ทันทีหลัง claim ก่อน createSale (POS ระบายคิว outbox เองหลัง commit ⇒ ตัวรับ CRM ต้องเห็น partyId) · ไม่ throw ◂
+  const linkedParty = await linkPublicPartyAfterClaim(ctx, orderId, order);
+  // K1.3 a1 r1 (m-2) ▸ ออเดอร์ไม่จบ PAID (ถอยเป็น PENDING / ยกเลิกแทรก) ⇒ ล้าง partyId ที่คำเรียกนี้ผูกเอง ◂
+  const unlinkIfNotPaid = async () => { if (linkedParty) await unlinkPartyIfNotPaid(ctx, orderId, linkedParty); };
+  // K1.3 a1 ▸ หลังจบบล็อก POS (ไม่ผูก POS / สำเร็จ / โยนแต่มีบิลแล้ว): แปลง hold (ไม่ throw) ◂
   const afterPaid = async () => {
     await convertPaidHoldTx(ctx, orderId);
-    if (order.holdId && (await publicOriginOf(ctx, orderId))) await linkPartyAfterCommit(ctx.tenantId, orderId, order.buyerName, order.buyerPhone);
+    await unlinkIfNotPaid();
   };
 
   // ต่อสายเข้าบัญชี: ถ้า unit ผูกระบบ POS ไว้ → บันทึกการขาย (POS จะ post บัญชีตาม contract)
@@ -1492,8 +1531,14 @@ export async function markPaid(ctx: Ctx, orderId: string, out?: { claimed: boole
       // POS P5.1 ▸ MA5 (F5): createSale ล้ม (เช่น SHIFT_REQUIRED) และไม่มีบิลของคีย์นี้จริง ⇒ คืน claim PAID → PENDING (แบบคลินิก) ให้ลองซ้ำได้ ·
       //   event ของ claim ที่ยิงไปแล้วคงอยู่ (คีย์เดิม · ลองซ้ำไม่ยิงซ้ำ) ◂
       if ((await pos.saleStatusByKey(ctx.tenantId, saleKey)) === null) {
-        const back = await prisma.ticketOrder.updateMany({ where: { id: orderId, tenantId: ctx.tenantId, unitId: ctx.unitId, status: "PAID" }, data: { status: "PENDING", paidAt: null } });
-        if (out && back.count > 0) out.claimed = false; // K1.2h ▸ คืน claim แล้ว — ผู้กดรายถัดไปเป็นผู้ชนะใหม่ได้ ◂
+        // K1.3 a1 r1 (m-4) ▸ ถอยเฉพาะเมื่อ hold ของออเดอร์ยัง ACTIVE (หรือไม่มี hold · H-7 เดิม) — ล็อก hold ก่อนออเดอร์ (2a → 2b แบบตัวกวาด) ·
+        //   ตัวกวาดแปลง hold ไปแล้ว ⇒ คง PAID (ผู้เรียกได้ UNCERTAIN) ไม่ให้เกิด PENDING + CONVERTED ◂
+        const back = await revertClaimIfHoldActive(ctx, orderId);
+        if (out && back > 0) out.claimed = false; // K1.2h ▸ คืน claim แล้ว — ผู้กดรายถัดไปเป็นผู้ชนะใหม่ได้ ◂
+        if (back === 0 && (await prisma.ticketOrder.findFirst({ where: { id: orderId, tenantId: ctx.tenantId, unitId: ctx.unitId }, select: { status: true } }))?.status === "PAID") {
+          await logOps("ERROR", "ticket.markPaid", "POS ล้มไม่มีบิล แต่ที่ถือแปลงไปแล้ว — คงสถานะ PAID (ไม่แน่ใจ) ตรวจรับเงิน/ออกบิลด้วยมือ", { tenantId: ctx.tenantId, detail: `${orderId} ${saleKey}` }).catch(() => undefined);
+        }
+        await unlinkIfNotPaid();
         // K1.3 a1 (B1) ▸ ไม่มีบิล ⇒ ไม่แปลง (hold ACTIVE · ตัวกวาดยกเลิกได้) ◂
       } else {
         await afterPaid(); // K1.3 a1 (B1) ▸ POS โยนแต่มีบิลแล้ว ⇒ แปลงก่อน rethrow (CAS ตัดสินด้วย EXISTS order PAID) ◂
@@ -1506,7 +1551,7 @@ export async function markPaid(ctx: Ctx, orderId: string, out?: { claimed: boole
       try {
         await pos.voidSale(ctx.tenantId, ctx.unitId, sale.saleId);
       } catch (e) {
-        if ((await pos.saleStatusByKey(ctx.tenantId, saleKey)) !== "VOIDED") throw e; // cancelOrder void ไปพร้อมกันแล้ว = จบ
+        if ((await pos.saleStatusByKey(ctx.tenantId, saleKey)) !== "VOIDED") { await unlinkIfNotPaid(); throw e; } // cancelOrder void ไปพร้อมกันแล้ว = จบ
       }
     }
   }

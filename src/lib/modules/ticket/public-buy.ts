@@ -35,7 +35,7 @@ import { cancelPendingOrderByBuyer, PUBLIC_CANCEL_REASON } from "./service";
 import { refundModeOf } from "./snapshot";
 
 // ═══════════════════════ ผลพลาด ═══════════════════════
-export type PublicBuyCode = "VALIDATION" | "NOT_FOUND" | "EVENT_CLOSED" | "STATE_CONFLICT" | "TOO_LATE" | "NO_RECEIVER" | "HOLD_NOT_FOUND" | "BUSY" | "UNKNOWN";
+export type PublicBuyCode = "VALIDATION" | "NOT_FOUND" | "EVENT_CLOSED" | "STATE_CONFLICT" | "TOO_LATE" | "NO_RECEIVER" | "NO_PAYMENT_NEEDED" | "HOLD_NOT_FOUND" | "BUSY" | "UNKNOWN";
 export type PublicBuyFail = { ok: false; code: PublicBuyCode; details?: Record<string, unknown> };
 const nope = (code: PublicBuyCode, details?: Record<string, unknown>): PublicBuyFail => (details ? { ok: false, code, details } : { ok: false, code });
 /** ไม่พบ (ทุกกรณี: token มั่ว · ร้าน/หน่วยอื่น) ⇒ รูปเดียวกันทุกไบต์ */
@@ -223,7 +223,7 @@ export async function publicOrderOf(gIn: unknown, token: unknown): Promise<{ ok:
       session: { startsAt: startsAt.toISOString(), localDate: o.localDate ?? thaiYmd(startsAt), endsAt: iso(o.startsAt ? o.endsAt : o.eventEndAt) },
       lines: [...lineBy.values()],
       totalSatang: o.totalSatang,
-      holdExpiresAt: o.holdStatus === "ACTIVE" ? iso(o.holdExpiresAt) : null,
+      holdExpiresAt: o.status === "PENDING" && o.holdStatus === "ACTIVE" ? iso(o.holdExpiresAt) : null, // r1 m-5 ▸ เฉพาะค้างจ่าย ◂
       phoneMasked: maskPhone(o.buyerPhone),
       policy: { changeSession: snap?.policy?.ticket?.values?.["ticket.change.session"] ?? null, refund: refundModeOf(o.policySnapshot) },
       slip: null,
@@ -251,6 +251,7 @@ export async function ticketPaymentIntent(gIn: unknown, token: unknown): Promise
     if (o.eventStatus === "CANCELLED" || o.eventStatus === "ENDED") return nope("EVENT_CLOSED");
     if (o.sessionStatus !== null && o.sessionStatus !== "OPEN") return nope("EVENT_CLOSED");
     if (o.status !== "PENDING") return nope("STATE_CONFLICT", { status: o.status });
+    if (o.totalSatang <= 0) return nope("NO_PAYMENT_NEEDED"); // r1 m-8 ▸ ยอด 0 ไม่ออก QR (ทางออกตั๋วฟรีอัตโนมัติ = หนี้) ◂
     const now = new Date();
     if (o.holdStatus !== "ACTIVE" || !o.holdExpiresAt || o.holdExpiresAt.getTime() - PAY_MARGIN_MS <= now.getTime()) return nope("TOO_LATE");
     const qr = await promptpayQrFor({ tenantId: g.tenantId }, { unitId: g.unitId, amountSatang: o.totalSatang, ref: o.code ?? o.orderNo });
@@ -317,14 +318,14 @@ export async function releasePublicHold(gIn: unknown, input: { holdId: string; c
 }
 
 // ═══════════════════════ cancelPublicOrder (M5) ═══════════════════════
-/** ลูกค้ายกเลิกออเดอร์ค้างจ่ายของตัวเอง: PENDING ⇒ แกนยกเลิกเดิม onlyPending (เหตุ SELF) · PAID/ยกเลิกแล้ว ⇒ STATE_CONFLICT{status} · ไม่พบ ⇒ NOT_FOUND */
+/** ลูกค้ายกเลิกออเดอร์ค้างจ่ายของตัวเอง (ต้นทาง PUBLIC เท่านั้น · อื่น ⇒ NOT_FOUND): PENDING ⇒ แกนยกเลิกเดิม onlyPending (เหตุ SELF) · PAID/ยกเลิกแล้ว ⇒ STATE_CONFLICT{status} · ไม่พบ ⇒ NOT_FOUND */
 export async function cancelPublicOrder(gIn: unknown, input: { token: string }): Promise<{ ok: true } | PublicBuyFail> {
   try {
     const g = gateOf(gIn);
     const token = input?.token;
     if (!g || !tokenOk(token)) return NOT_FOUND;
     const o = await orderByToken(g, token);
-    if (!o) return NOT_FOUND;
+    if (!o || sourceOf(o) === "STAFF") return NOT_FOUND; // r1 m-10 ▸ ลูกค้ายกเลิกได้เฉพาะออเดอร์ที่ตัวเองถือ/ยืนยันผ่านหน้าซื้อ ◂
     if (o.status !== "PENDING") return nope("STATE_CONFLICT", { status: o.status });
     try {
       const r = await cancelPendingOrderByBuyer(g, o.id);
