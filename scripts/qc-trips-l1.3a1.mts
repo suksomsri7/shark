@@ -400,7 +400,10 @@ try {
   /** สินค้าชั่วคราว (SQL ดิบ) · ตัวเลือก 3 คืน (durationMin null ⇒ ระยะ = nights × 1440) · vesselId ใส่ตรงฐานได้ (ฟิกซ์เจอร์ไม่ขึ้นกับ setProductVessel) */
   const mkProd = async (o: { t?: string; u?: string; type?: string; status?: string; vesselId?: string | null; sourceKind?: string; nights?: number } = {}): Promise<Prod> => {
     const t = o.t ?? tA, u = o.u ?? uA, id = rid("prd"), opt = rid("opt");
-    await insertRow(pool, "TripProduct", { id, tenantId: t, unitId: u, slug: `l13a1-${hex(5)}`, productType: o.type ?? "LIVEABOARD", sourceKind: o.sourceKind ?? "OWN", status: o.status ?? "DRAFT", title: JSON.stringify({ th: "ทริปทดสอบ L1.3", en: "QC L1.3" }), body: "{}", currency: "THB", deepDive: false, crossBorder: false, vesselId: o.vesselId ?? null, updatedAt: nowD() });
+    // ORACLE-EDIT S1.1 a1 (ผู้คุม 19 ธ.ค.): CHECK TripProduct_supplier_check (SUPPLIER ⇔ supplierId) ⇒ สินค้า SUPPLIER ผูกแถว TripSupplier จริง · สิ่งที่ข้อตรวจไม่เปลี่ยน (V-3 "ไม่ใช่ OWN")
+    const supplierId = o.sourceKind === "SUPPLIER" ? rid("sup") : null;
+    if (supplierId) await insertRow(pool, "TripSupplier", { id: supplierId, tenantId: t, name: "ผู้ให้บริการ L1.3", partyId: rid("pty"), payeeType: "TH_JURISTIC", status: "ACTIVE", updatedAt: nowD() });
+    await insertRow(pool, "TripProduct", { id, tenantId: t, unitId: u, slug: `l13a1-${hex(5)}`, productType: o.type ?? "LIVEABOARD", sourceKind: o.sourceKind ?? "OWN", supplierId, status: o.status ?? "DRAFT", title: JSON.stringify({ th: "ทริปทดสอบ L1.3", en: "QC L1.3" }), body: "{}", currency: "THB", deepDive: false, crossBorder: false, vesselId: o.vesselId ?? null, updatedAt: nowD() });
     await insertRow(pool, "TripOption", { id: opt, tenantId: t, unitId: u, productId: id, name: JSON.stringify({ th: "ห้องรวม" }), durationMin: null, nights: o.nights ?? 3, sortOrder: 1, active: true, updatedAt: nowD() });
     return { id, opt, t, u };
   };
