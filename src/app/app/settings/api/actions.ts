@@ -54,3 +54,22 @@ export async function revokeKeyAction(formData: FormData): Promise<void> {
   await revokeApiKey({ tenantId: auth.active.tenantId }, id);
   revalidatePath(SETTINGS_PATH);
 }
+
+// Leka MCP (19 ธ.ค.) ▸ เปิด/ปิดการใช้คีย์นี้กับผู้ช่วย AI ภายนอกทาง MCP (`ApiKey.mcpEnabledAt`) — ปลายทางกลาง /api/v1/mcp (และ /api/v1/account/mcp ของคีย์บัญชี)
+//   ด่านเดียวกับการออกคีย์ (`api.key.create` · แบบ setKeyMcpAction ของหน้าการเชื่อมต่อบัญชี) · tenant จาก session เท่านั้น · คีย์ที่เพิกถอนแล้ว = ไม่แก้
+export type McpToggleResult = { ok: true } | { ok: false; reason: string };
+export async function setKeyMcpGeneralAction(fd: FormData): Promise<McpToggleResult> {
+  const auth = await requireTenant();
+  assertApiKeyCan(auth, "api.key.create");
+  const id = String(fd.get("id") ?? "");
+  const on = String(fd.get("enabled") ?? "") === "1";
+  if (!id) return { ok: false, reason: "ไม่รู้ว่าจะตั้งค่าคีย์ไหน" };
+  const tenantId = auth.active.tenantId;
+  const { tenantDb } = await import("@/lib/core/db");
+  const res = await tenantDb({ tenantId }).apiKey.updateMany({ where: { id, revokedAt: null }, data: { mcpEnabledAt: on ? new Date() : null } });
+  if (res.count !== 1) return { ok: false, reason: "ไม่พบคีย์นี้ หรือคีย์ถูกเพิกถอนแล้ว" };
+  const { writeAudit } = await import("@/lib/core/audit");
+  await writeAudit({ tenantId, actorId: auth.user.id, action: "api.key.mcp", targetType: "ApiKey", targetId: id, after: { mcpEnabled: on } });
+  revalidatePath(SETTINGS_PATH);
+  return { ok: true };
+}

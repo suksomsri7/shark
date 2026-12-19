@@ -3,8 +3,10 @@ import { requireTenant } from "@/lib/core/context";
 import { prisma } from "@/lib/core/db";
 import { listApiKeys } from "@/lib/api-keys/service";
 import { bundleLabelForScopes } from "@/lib/api-keys/scopes";
-import { revokeKeyAction } from "./actions";
+import { revokeKeyAction, setKeyMcpGeneralAction } from "./actions";
 import { ApiKeyForm } from "./ApiKeyForm";
+import { LekaMcpCard } from "./LekaMcpCard"; // Leka MCP ◂
+import { publicOrigin } from "@/lib/core/origin"; // Leka MCP ◂
 import { PageHeader } from "@/components/ui/PageHeader";
 import { Section } from "@/components/ui/Section";
 import { EmptyState } from "@/components/ui/EmptyState";
@@ -23,6 +25,13 @@ export default async function ApiSettingsPage() {
     orderBy: { createdAt: "asc" },
     select: { id: true },
   });
+  // Leka MCP ▸ สถานะเปิด MCP ต่อคีย์ + ที่อยู่ปลายทางจากโดเมนของคำขอ (ไม่ผูกโดเมนตายตัว) ◂
+  const mcpOn = new Set(
+    keys.length
+      ? (await prisma.apiKey.findMany({ where: { tenantId, id: { in: keys.map((k) => k.id) }, mcpEnabledAt: { not: null } }, select: { id: true } })).map((k) => k.id)
+      : [],
+  );
+  const mcpEndpoint = `${await publicOrigin().catch(() => "")}/api/v1/mcp`;
 
   return (
     <div className="mx-auto flex w-full max-w-2xl flex-col gap-6">
@@ -114,6 +123,22 @@ export default async function ApiSettingsPage() {
             })}
           </div>
         )}
+      </Section>
+
+      <Section title="ผู้ช่วย AI ภายนอก (MCP)" card>
+        <LekaMcpCard
+          endpoint={mcpEndpoint}
+          keys={keys.map((k) => ({
+            id: k.id,
+            name: k.name,
+            prefix: k.prefix,
+            revoked: k.revokedAt != null,
+            enabled: mcpOn.has(k.id),
+            general: k.scopes.length === 0 && k.systemId == null,
+            scopeLabel: bundleLabelForScopes(k.scopes),
+          }))}
+          setMcp={setKeyMcpGeneralAction}
+        />
       </Section>
 
       <Section title="สร้างคีย์ใหม่" card>
