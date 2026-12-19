@@ -23,6 +23,8 @@ export type LineBerths = {
   mode: "WHOLE" | "BERTH";
   /** เตียงเสริมที่เลือก (WHOLE เท่านั้น · เรียง id) */
   extraUnitIds: string[];
+  /** TRIPS L1.5a1a r1 ▸ เตียงหลักทุกเตียงของเคบินที่เหมาเปิดขาย (ร้านไม่ได้ปิดเตียงใด) — BERTH = true · ช่องที่เปิดเฉพาะ WHOLE ต้อง true ◂ */
+  allMainSellable: boolean;
 };
 export type BerthLineFail = { ok: false; code: "VALIDATION" | "NOT_FOUND"; messageTh: string; details?: Record<string, unknown> };
 export type BerthLineResult = { ok: true; value: LineBerths } | BerthLineFail;
@@ -45,9 +47,33 @@ export function hasBerthFields(line: unknown): boolean {
   const l = line as { wholeCabinIds?: unknown; unitIds?: unknown };
   return (Array.isArray(l.wholeCabinIds) && l.wholeCabinIds.length > 0) || (Array.isArray(l.unitIds) && l.unitIds.length > 0);
 }
-/** ช่องทางที่ขายเตียงได้ในรอบนี้ (มติรอบ 3 ข้อ 5 · OQ-B6): พนักงาน + หน้าร้าน COUNTER เท่านั้น */
-export function berthChannelOpen(actorKind: string, channel: string): boolean {
-  return actorKind === "STAFF" && channel === "COUNTER";
+/** รูปบรรทัดเตียง: WHOLE = เหมาเคบิน · BERTH = แยกเตียง */
+export type BerthMode = "WHOLE" | "BERTH";
+/**
+ * TRIPS L1.5a1a ▸ ตัวตัดสินช่องทางขายเตียงตัวเดียวของทุกด่าน (SN-1 · M1 M2): STAFF+COUNTER ⇒ ทุก mode · PUBLIC+WEB ⇒ เฉพาะ WHOLE · อื่น ⇒ false
+ * 🔴 3 พารามิเตอร์ ไม่มีค่าเริ่ม (ผู้เรียกต้องส่ง mode ที่ตัดสินแล้ว) · ไม่มีคำสั่งฐาน ◂
+ */
+export function berthChannelOpen(actorKind: string, channel: string, mode: BerthMode): boolean {
+  if (actorKind === "STAFF" && channel === "COUNTER") return true;
+  return actorKind === "PUBLIC" && channel === "WEB" && mode === "WHOLE";
+}
+/** TRIPS L1.5a1a ▸ M3: mode จากรูปบรรทัด (ก่อนตัวแก้เตียง) — มี wholeCabinIds ⇒ WHOLE · ไม่มี ⇒ BERTH (ไม่ใช่จากการนับเตียง/ค่าที่ผู้เรียกส่ง) ◂ */
+export function berthLineModeOf(line: { wholeCabinIds?: unknown }): BerthMode {
+  return Array.isArray(line.wholeCabinIds) && line.wholeCabinIds.length > 0 ? "WHOLE" : "BERTH";
+}
+/**
+ * TRIPS L1.5a1a ▸ ขั้น 2 (หลังตัวแก้เตียง): mode ของผลตัวแก้เตียงต้องเปิด · ช่องที่เปิดเฉพาะ WHOLE (PUBLIC+WEB) ⇒ ไม่มีเตียงเสริม
+ * และไม่มี extraBerthPaxTypeId/berthSex/confirmShare (M4) · ช่องที่เปิดทุก mode (STAFF+COUNTER) ⇒ กติกาเดิมทุกบิต ◂
+ */
+export function berthLineChannelOpen(
+  actorKind: string,
+  channel: string,
+  b: { mode: BerthMode; extraUnitIds: readonly string[] },
+  line: { extraBerthPaxTypeId?: unknown; berthSex?: unknown; confirmShare?: unknown },
+): boolean {
+  if (!berthChannelOpen(actorKind, channel, b.mode)) return false;
+  if (berthChannelOpen(actorKind, channel, "BERTH")) return true;
+  return b.extraUnitIds.length === 0 && line.extraBerthPaxTypeId === undefined && line.berthSex === undefined && line.confirmShare === undefined;
 }
 
 type CabinRow = { id: string; cabinTypeId: string };
@@ -84,7 +110,7 @@ export async function resolveLineBerths(
     if (btypes.length !== 1) return vfail("MIXED_CABIN_TYPES");
     if (rows.some((r) => !r.sellPerBerth)) return vfail("CABIN_WHOLE_ONLY");
     const ids = rows.map((r) => r.id).sort();
-    return { ok: true, value: { tripUnitIds: ids, cabinIds: [...new Set(rows.map((r) => r.cabinId))].sort(), cabinTypeId: btypes[0], nBeds: ids.length, mode: "BERTH", extraUnitIds: [] } };
+    return { ok: true, value: { tripUnitIds: ids, cabinIds: [...new Set(rows.map((r) => r.cabinId))].sort(), cabinTypeId: btypes[0], nBeds: ids.length, mode: "BERTH", extraUnitIds: [], allMainSellable: true } };
   }
   const cabins = await db.$queryRaw<CabinRow[]>`
     SELECT "id", "cabinTypeId" FROM "VesselCabin" WHERE "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId} AND "versionId" = ${versionId} AND "id" = ANY(${whole}::text[])`;
@@ -101,8 +127,9 @@ export async function resolveLineBerths(
     if (!wholeSet.has(r.cabinId)) return vfail("EXTRA_WITHOUT_CABIN");
   }
   const main = rows.filter((r) => wholeSet.has(r.cabinId) && r.bedKind !== "EXTRA" && r.sellable).map((r) => r.id);
+  const allMainSellable = rows.every((r) => !wholeSet.has(r.cabinId) || r.bedKind === "EXTRA" || r.sellable); // L1.5a1a r1 (แถวเดิม · ไม่มีคำสั่งเพิ่ม)
   const tripUnitIds = [...new Set([...main, ...extra])].sort();
-  return { ok: true, value: { tripUnitIds, cabinIds: [...whole].sort(), cabinTypeId: types[0], nBeds: tripUnitIds.length, mode: "WHOLE", extraUnitIds: [...extra].sort() } };
+  return { ok: true, value: { tripUnitIds, cabinIds: [...whole].sort(), cabinTypeId: types[0], nBeds: tripUnitIds.length, mode: "WHOLE", extraUnitIds: [...extra].sort(), allMainSellable } };
 }
 
 /** TripUnit ของรอบ (ผังที่รอบชี้) ของเคบินที่เหมา + เตียงที่ระบุ พร้อมชนิดเตียงจากผัง (คำสั่งเดียว · ไม่ล็อก) */

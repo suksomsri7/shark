@@ -13,7 +13,7 @@ import { logOps } from "@/lib/core/ops";
 import { checkRateLimitDb } from "@/lib/core/rate-limit-db";
 import { SELL_CHANNELS, type AvailabilityRow, type CapacityRowRef, type LineRequest, type SellResult } from "@/lib/core/sellable";
 import { resolveSettings, resolveSettingsMany } from "@/lib/core/settings";
-import { berthChannelOpen, hasBerthFields } from "./liveaboard/berths"; // TRIPS L1.4a1b ◂
+import { berthChannelOpen, berthLineModeOf, hasBerthFields } from "./liveaboard/berths"; // TRIPS L1.4a1b ◂ · L1.5a1a
 import { AGENT_SELL_CHANNELS, LIST_SPAN_MAX_DAYS, LOCK_RETRIES, QTY_MAX, RATE_WINDOW_MS, agentAccountAdmits, inclusiveDaysBetween, publicLeftOf, type HoldDurations } from "./capacity-core";
 import {
   CapacityAbort,
@@ -615,7 +615,7 @@ export async function capacityRowsOf(ctx: unknown, line: LineRequest | { holdId:
   if (isPublic(pc.c) && !publicVisible(d)) return [];
   // TRIPS L1.4a1b ▸ บรรทัดเตียง (§3.4): ไม่ใช่ STAFF+COUNTER ⇒ [] · [1a รอบ] + [1c ทุก TripUnit ของทุกเคบินที่แตะ (เหมา + เคบินของเตียงเสริม) เรียง sortKey,id] ◂
   if (hasBerthFields(line)) {
-    if (!berthChannelOpen(pc.c.actor.kind, pc.c.channel)) return [];
+    if (!berthChannelOpen(pc.c.actor.kind, pc.c.channel, berthLineModeOf(line))) return []; // TRIPS L1.5a1a ▸ M3: mode จากรูปบรรทัด · ขั้น 1 ไม่มีคำสั่งเพิ่ม ◂
     const whole = Array.isArray(line.wholeCabinIds) ? line.wholeCabinIds.filter((x): x is string => typeof x === "string") : [];
     const extra = Array.isArray(line.unitIds) ? line.unitIds.filter((x): x is string => typeof x === "string") : [];
     const units = await unitClient(g).$queryRaw<{ id: string; sortKey: string }[]>`

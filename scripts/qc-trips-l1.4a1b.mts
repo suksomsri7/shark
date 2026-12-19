@@ -725,7 +725,11 @@ try {
     const { v, p } = await fx(); const d = await mkBerthDep(v, p, nextDate());
     failR(await qt(PUB(), [bl(p, d, [await cab(d, "D1")])]), "NOT_FOUND", "DRAFT เตียง"); failR(await qt(PUB(), [tl(p, d)]), "NOT_FOUND", "DRAFT ไม่มีเตียง");
     // ตัวควบคุมที่ทำให้ข้อนี้กัด: สินค้าเดียวกันเมื่อ ACTIVE ⇒ เหตุเตียงจริงโผล่ (BERTH_CHANNEL_CLOSED) — NOT_FOUND ข้างบนมาจากด่านสินค้าที่มาก่อน
-    await setProdStatus(p, "ACTIVE"); try { failR(await qt(PUB(), [bl(p, d, [await cab(d, "D1")])]), "SLOT_CLOSED", "ACTIVE เตียง", "BERTH_CHANNEL_CLOSED"); } finally { await setProdStatus(p, "DRAFT"); }
+    // ORACLE-EDIT L1.5 a1a (ผู้คุมอนุมัติ 19 ธ.ค. 2569 · SN-2): PUBLIC+WEB เหมาเคบินเปิดแล้ว ⇒ ตัวควบคุม "ช่องปิด" = PUBLIC บรรทัด BERTH (S1 เตียงเดียว) และ PUBLIC+LIFF เหมา D1 — ทั้งคู่ยัง BERTH_CHANNEL_CLOSED
+    await setProdStatus(p, "ACTIVE"); try {
+      failR(await qt(PUB(), [bl(p, d, [], { a: 1 }, { unitIds: (await ids(d, ["S1"])).slice(0, 1) })]), "SLOT_CLOSED", "ACTIVE เตียง PUBLIC BERTH", "BERTH_CHANNEL_CLOSED");
+      failR(await qt(SC({ ch: "LIFF", actor: { kind: "PUBLIC", clientKey: `ck${hex()}` } }), [bl(p, d, [await cab(d, "D1")])]), "SLOT_CLOSED", "ACTIVE เตียง PUBLIC+LIFF", "BERTH_CHANNEL_CLOSED");
+    } finally { await setProdStatus(p, "DRAFT"); }
     const r = await qt(SC(), [{ ...bl(p, d, [await cab(d, "D1")]), cabinTypeId: v.types.S }]); ok(r.ok === false && r.code === "VALIDATION", `cabinTypeId จากผู้เรียก ${fmt(r)}`);
   });
   await st2("S-9", "แผงราคารอบ: loadPricingInput บนรอบเตียงโดยไม่มีเตียง ⇒ ok ไม่มีคีย์ cabinTypeId (ไม่ใช่ BERTH_REQUIRED · departure-screens) · placeHold ไม่มี unitIds บนรอบเตียง ⇒ SLOT_CLOSED BERTH_MODE เดิม", async () => {
@@ -743,10 +747,12 @@ try {
   const SYS = (): Rec => SC({ actor: { kind: "SYSTEM", job: "qc.l14b" } });
   await st2("C-1", "quoteTrips + quoteTripLine บนสินค้า ACTIVE (STAND-IN ให้ผ่านด่านสินค้า): STAFF+WEB · STAFF+POS · PUBLIC+WEB · SYSTEM · AGENT ⇒ BERTH_CHANNEL_CLOSED · ตัวควบคุม STAFF+COUNTER ⇒ ok", async () => {
     const { v } = await fx(); const p = await mkProd(v, { status: "ACTIVE" }); const d = await mkBerthDep(v, p, nextDate()); const ln = bl(p, d, [await cab(d, "D1")]);
-    for (const [n, c] of [["STAFF+WEB", SC({ ch: "WEB" })], ["STAFF+POS", SC({ ch: "POS" })], ["PUBLIC", PUB()], ["SYSTEM", SYS()], ["AGENT", AG()]] as const) {
+    // ORACLE-EDIT L1.5 a1a (ผู้คุมอนุมัติ 19 ธ.ค. 2569 · SN-2): PUBLIC+WEB เหมาเคบินย้ายออกจากลูปปิด ⇒ ยืนยัน ok แยก (ด้านล่าง) · ช่องอื่นในลูปคงเดิม
+    for (const [n, c] of [["STAFF+WEB", SC({ ch: "WEB" })], ["STAFF+POS", SC({ ch: "POS" })], ["SYSTEM", SYS()], ["AGENT", AG()]] as const) {
       failR(await qt(c, [ln]), "SLOT_CLOSED", `quoteTrips ${n}`, "BERTH_CHANNEL_CLOSED"); failR(await qtl(c, ln), "SLOT_CLOSED", `quoteTripLine ${n}`, "BERTH_CHANNEL_CLOSED");
     }
     okR(await qt(SC(), [ln]), "STAFF+COUNTER");
+    okR(await qt(PUB(), [ln]), "PUBLIC+WEB WHOLE quoteTrips (SN-2)"); okR(await qtl(PUB(), ln), "PUBLIC+WEB WHOLE quoteTripLine (SN-2)");
   });
   await st2("C-2", "holdTrips/bookTripsNow ของ STAFF ช่อง WEB ⇒ BERTH_CHANNEL_CLOSED · ไม่มีตะกร้า/hold/การจอง", async () => {
     const { v, p } = await fx(); const d = await mkBerthDep(v, p, nextDate()); const ln = bl(p, d, [await cab(d, "D2")]); const s0 = await snap([d]);

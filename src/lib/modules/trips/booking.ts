@@ -76,7 +76,7 @@ import { LOCK_RETRIES, QTY_MAX, holdExpiresAt, idemKeyFor } from "./capacity-cor
 import { capacityRowsOf, gateOf, loadCapacityPolicies, runTx } from "./capacity-service";
 import { bookingPeriodOf, nextBookingCodeInTx } from "./numbering";
 import { buildTripBookingSnapshot, quoteTripLine, quoteTrips, quoteTripsDetailed, splitNeedsAck, type DetailedQuote, type TripQuoteLine, type TripQuoteOpts } from "./pricing";
-import { berthChannelOpen, hasBerthFields, resolveLineBerths, stripBerthSex } from "./liveaboard/berths"; // TRIPS L1.4a1b ◂ · L1.4a2 stripBerthSex (A2-M2)
+import { berthChannelOpen, berthLineModeOf, hasBerthFields, resolveLineBerths, stripBerthSex } from "./liveaboard/berths"; // TRIPS L1.4a1b ◂ · L1.4a2 stripBerthSex (A2-M2)
 import { PricingAbort } from "./pricing-core";
 import { TripProductNotSellableError, assertProductSellableInTx } from "./products";
 import { redeemPromosInTx, releasePromoInTx } from "./promo";
@@ -566,17 +566,24 @@ async function reserveBasketInTx(tx: Tx, sc: SellCtx, lines: readonly { departur
     await reserveHoldsInTx(tx, sc, lines, policies, capKey);
     return pre;
   }
-  const berthDeps = new Set(lines.filter((l) => l.berth).map((l) => l.departureId));
+  // TRIPS L1.5a1a ▸ mode ของรอบ = ผลตัวแก้เตียงของทุกบรรทัดเตียงบนรอบนั้น (ทั้งหมด WHOLE ⇒ WHOLE · มี BERTH ⇒ BERTH) ส่งเข้า lockBerthDeparturesInTx ◂
+  const depMode = new Map<string, "WHOLE" | "BERTH">();
+  for (const l of lines) if (l.berth) depMode.set(l.departureId, depMode.get(l.departureId) === "BERTH" || l.berth.mode === "BERTH" ? "BERTH" : "WHOLE");
   for (const id of [...new Set(lines.map((l) => l.departureId))].sort(byStr)) {
-    if (berthDeps.has(id)) await lockBerthDeparturesInTx(tx, sc, [id], policies);
+    const m = depMode.get(id);
+    if (m) await lockBerthDeparturesInTx(tx, sc, [id], policies, m);
     else await reserveHoldsInTx(tx, sc, lines.filter((l) => l.departureId === id), policies, capKey);
   }
   const order = lines.map((l, i) => ({ l, i })).filter((x) => x.l.berth).sort((a, b) => byStr(a.l.departureId, b.l.departureId) || a.i - b.i);
+  // TRIPS L1.5a1a ▸ B1: prior = เตียงของบรรทัดก่อนหน้าบนรอบเดียวกันในตะกร้านี้ (เพดาน PUBLIC นับใต้ 1a · ทางทัวร์ = reserveHoldsInTx เดิม) ◂
+  const priorOf = new Map<string, number>();
   for (const { l, i } of order) {
     const b = l.berth as BerthPick;
     const holdId = newId("th_");
-    const r = await holdBerthsForBasketInTx(tx, sc, { departureId: l.departureId, unitIds: b.unitIds, holdId, expectCabinTypeId: b.cabinTypeId, policy: policies.departures[l.departureId], ...shareOf(b) }); // L1.4a2 A2-M1
+    const prior = priorOf.get(l.departureId) ?? 0;
+    const r = await holdBerthsForBasketInTx(tx, sc, { departureId: l.departureId, unitIds: b.unitIds, holdId, expectCabinTypeId: b.cabinTypeId, policy: policies.departures[l.departureId], prior, ...shareOf(b) }); // L1.4a2 A2-M1
     if (!r.ok) throw new BookingAbort(r.code, r.details);
+    priorOf.set(l.departureId, prior + b.unitIds.length);
     pre.set(i, { holdId, unitIds: [...b.unitIds], cabinTypeId: r.value.cabinTypeId, pax: b.pax, payableSatang: b.payableSatang });
   }
   return pre;
@@ -1002,7 +1009,7 @@ async function prepareTripConfirmImpl(ctx: unknown, input: unknown, opts?: Booki
   for (let i = 0; i < req.quote.lines.length; i++) {
     const line = req.quote.lines[i];
     if (hasBerthFields(line) !== holdUnits[i].length > 0) return berthMismatch();
-    if (!holdUnits[i].length || !berthChannelOpen(c.actor.kind, c.channel)) continue;
+    if (!holdUnits[i].length || !berthChannelOpen(c.actor.kind, c.channel, berthLineModeOf(line))) continue; // TRIPS L1.5a1a ▸ M3 mode จากรูปบรรทัด ◂
     const rb = await resolveLineBerths(g, { id: line.slotId }, line);
     if (!rb.ok) return { ok: false, code: rb.code, messageTh: rb.messageTh, retryable: false, ...(rb.details ? { details: rb.details } : {}) };
     if (!sameSet(rb.value.tripUnitIds, holdUnits[i])) return berthMismatch();
