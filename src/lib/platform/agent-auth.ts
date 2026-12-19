@@ -89,6 +89,7 @@ import {
   portalStatementOf,
   portalPayOf,
   portalQuotaOf,
+  portalMediaOf,
   type PortalOpts,
   type PortalScope,
   type AccountWriteResult,
@@ -838,3 +839,10 @@ export async function portalQuota(token: string, input: { shopSlug: string; days
   return portalCall("portalQuota", token, input, meta, portalQuotaOf);
 }
 // ◂ TRIPS A2.3a
+
+// TRIPS A2.4a ▸ คลังสื่อการขาย (ใบ A2.4-current §2 ข้อ 12) — ทุกบทบาท · productId = กรองสินค้าเดียว ◂
+export type { PortalMedia, AgentMediaItem, AgentMediaKind } from "@/lib/modules/agency/agent-side";
+export async function portalMedia(token: string, input: { shopSlug: string; productId?: string }, meta?: { now?: Date }) {
+  return portalCall("portalMedia", token, input, meta, portalMediaOf);
+}
+// ◂ TRIPS A2.4a

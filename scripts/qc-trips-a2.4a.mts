@@ -1,0 +1,317 @@
+// QC — TRIPS A2.4a · คลังสื่อการขายของเอเจนซี่ (ระดับเบา · ชุดของผู้สร้าง ≤ 25 ข้อ · ใบ ledger/trips-briefs/A2.4-current.md §2 ข้อ 12 · OQ280)
+// กลุ่ม: C ซอร์ส/ข้อความ · P อัปโหลด/ที่อยู่ไฟล์ · T ชนิด/ขนาด/เพดาน · S สิทธิ์ร้าน · I แยกร้าน/บัญชี (ฝั่งเอเจนซี่) · U แก้/เลื่อน/ลบ · H หน้าจริง (ต้องมี --base)
+// ผล: ✅ · ❌ · ⏭️ SKIP (เฉพาะ H เมื่อไม่มี --base — ไม่นับ)
+// ฟิกซ์เจอร์ = buildPortalFixture ของ qc-trips-a2.1b (ร้าน A/B · บัญชีเอเจนซี่ · ผู้ใช้ own/sal/acct) + ผู้ใช้ร้านของชุดนี้ (อีเมล trips-a21b-a24a-* → กวาดพร้อมฟิกซ์เจอร์)
+// ที่เก็บไฟล์ = ตัวฉีด put/del/purge (ไม่ยิง Bunny จริง)
+// รัน: bash scripts/iso.sh bash scripts/qc-trips.sh bash scripts/with-gate-lock.sh pnpm exec tsx scripts/qc-trips-a2.4a.mts [--base http://127.0.0.1:<port>] [--app-url <url>]
+import { existsSync, readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { randomBytes } from "node:crypto";
+import { request as httpRequest } from "node:http";
+import { isDeepStrictEqual } from "node:util";
+import pg from "pg";
+import { loadTripsQcEnv } from "./trips-qc-env.mjs";
+import { buildPortalFixture, dropPortalFixture, type PortalFixture } from "./qc-trips-a2.1b.mjs";
+
+const LABEL = "qc-trips-a2.4a";
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
+loadTripsQcEnv(LABEL);
+if (process.env.CI) { console.error(`🔴 ${LABEL}: ห้าม export CI`); process.exit(4); }
+if (process.env.APP_ENV === "production" || process.env.VERCEL_ENV === "production") { console.error(`🔴 ${LABEL}: APP_ENV=production`); process.exit(4); }
+pg.defaults.parseInputDatesAsUTC = true;
+const argv = process.argv.slice(2);
+const argOf = (k: string) => { const i = argv.indexOf(k); return i >= 0 ? argv[i + 1] : undefined; };
+const BASE_URL = (argOf("--base") ?? process.env.QC_BASE_URL ?? "").replace(/\/+$/, "");
+
+type Rec = Record<string, unknown>;
+type AnyFn = (...a: unknown[]) => Promise<unknown>;
+type Res = "PASS" | "FAIL" | "SKIP";
+const cks: { id: string; res: Res; why: string }[] = [];
+class AssertFail extends Error {}
+class Skip extends Error {}
+const errMsg = (e: unknown) => (e instanceof Error ? e.message : String(e)).replace(/\s+/g, " ").slice(0, 300);
+const fmt = (v: unknown): string => { try { return (JSON.stringify(v) ?? String(v)).slice(0, 320); } catch { return String(v); } };
+function ok(cond: unknown, why: string): asserts cond { if (!cond) throw new AssertFail(why); }
+const eq = (act: unknown, exp: unknown, what: string): void => { if (!isDeepStrictEqual(act, exp)) throw new AssertFail(`${what}: ได้ ${fmt(act)} ต้องเป็น ${fmt(exp)}`); };
+const st = async (id: string, name: string, fn: () => unknown | Promise<unknown>) => {
+  let res: Res = "PASS", why = "";
+  try { await fn(); } catch (e) { res = e instanceof Skip ? "SKIP" : "FAIL"; why = e instanceof AssertFail || e instanceof Skip ? e.message : `throw: ${errMsg(e)}`; }
+  cks.push({ id, res, why });
+  console.log(`  ${res === "PASS" ? "✅" : res === "FAIL" ? "❌" : "⏭️ "} [${id}] ${name}${why ? ` — ${why}` : ""}`);
+};
+const section = (g: string, title: string) => console.log(`\n── ${g}: ${title} ──`);
+const R = (v: unknown): Rec => (v !== null && typeof v === "object" && !Array.isArray(v) ? (v as Rec) : {});
+const A = (v: unknown): Rec[] => (Array.isArray(v) ? v.map(R) : []);
+const hex = (n = 6) => randomBytes(n).toString("hex");
+const rid = (p: string) => `a24aqc${p}${Date.now().toString(36)}${hex(3)}`.toLowerCase();
+const read = (f: string) => readFileSync(join(ROOT, f), "utf8");
+
+// ── ไฟล์ตัวอย่าง ──
+const PNG = new Uint8Array(Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64"));
+const JPG = (() => { const b = new Uint8Array(400); b.set([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46]); b[398] = 0xff; b[399] = 0xd9; return b; })();
+const PDF = new Uint8Array(Buffer.from("%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n", "latin1"));
+const PDF_NOEOF = new Uint8Array(Buffer.from("%PDF-1.4\n<html><script>alert(1)</script></html>\n", "latin1"));
+const HTML = new Uint8Array(Buffer.from("<!doctype html><html><script>alert(document.cookie)</script></html>", "utf8"));
+const SVG = new Uint8Array(Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" onload="alert(1)"></svg>', "utf8"));
+const GIF = new Uint8Array(Buffer.from("R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7", "base64"));
+
+let pool: pg.Pool | null = null;
+const q = async <T extends pg.QueryResultRow = Rec>(sql: string, p: unknown[] = []) => (await (pool as pg.Pool).query<T>(sql, p)).rows;
+let fx: PortalFixture | null = null;
+let exitCode = 1;
+const puts: string[] = [];
+const dels: string[] = [];
+const storage = { put: async (path: string) => { puts.push(path); }, del: async (path: string) => { dels.push(path); return 200; }, purge: async () => undefined };
+
+try {
+  fx = await buildPortalFixture();
+  pool = new pg.Pool({ connectionString: process.env.DATABASE_URL, max: 6 });
+  const f = fx;
+  const M = R(await import("@/lib/modules/agency/media" as string));
+  const AU = R(await import("@/lib/platform/agent-auth" as string));
+  const PERM = R(await import("@/lib/core/permissions" as string));
+  const add = (ctx: Rec, input: Rec) => (M.addAgentMedia as AnyFn)(ctx, input, { storage }).then(R);
+  const upd = (ctx: Rec, input: Rec) => (M.updateAgentMedia as AnyFn)(ctx, input).then(R);
+  const mv = (ctx: Rec, input: Rec) => (M.moveAgentMedia as AnyFn)(ctx, input).then(R);
+  const rm = (ctx: Rec, input: Rec) => (M.removeAgentMedia as AnyFn)(ctx, input, { storage }).then(R);
+  const load = (ctx: Rec, unitId: string) => (M.loadAgentMediaVM as AnyFn)(ctx, { unitId }).then(R);
+  const media = (tag: string, shop: string, extra: Rec = {}) => (AU.portalMedia as AnyFn)(f.tok[tag], { shopSlug: shop, ...extra }).then(R);
+  // ผู้ใช้ร้าน
+  const ownerOf = async (t: string) => String((await q<{ userId: string }>(`SELECT "userId" FROM "Membership" WHERE "tenantId" = $1 AND role = 'OWNER' LIMIT 1`, [t]))[0]?.userId ?? "");
+  const uB = String((await q<{ id: string }>(`SELECT id FROM "BusinessUnit" WHERE "tenantId" = $1 LIMIT 1`, [f.tB]))[0]?.id ?? "");
+  const ctxA = { tenantId: f.tA, actorUserId: await ownerOf(f.tA) };
+  const ctxB = { tenantId: f.tB, actorUserId: await ownerOf(f.tB) };
+  const mkStaff = async (tag: string, role: string, unitAccess: string[], permissions: Rec) => {
+    const id = rid(`u${tag}`);
+    await q(`INSERT INTO "User" (id, email, name, "createdAt", "updatedAt") VALUES ($1, $2, $3, now(), now())`, [id, `trips-a21b-a24a-${tag}-${hex(3)}@qc.invalid`, `qc ${tag}`]);
+    await q(`INSERT INTO "Membership" (id, "userId", "tenantId", role, "unitAccess", permissions, "acceptedAt", "createdAt", "updatedAt") VALUES ($1, $2, $3, $4::"Role", $5::jsonb, $6::jsonb, now(), now(), now())`, [rid("mb"), id, f.tA, role, JSON.stringify(unitAccess), JSON.stringify(permissions)]);
+    return { tenantId: f.tA, actorUserId: id };
+  };
+  const ctxView = await mkStaff("view", "STAFF", ["*"], { "agency.account.view": true });
+  const ctxNone = await mkStaff("none", "STAFF", ["*"], {});
+  const ctxMgrU = await mkStaff("mgru", "MANAGER", [f.uA], {});
+  const ctxStaffMgr = await mkStaff("smg", "STAFF", ["*"], { "agency.media.manage": true });
+  // สินค้า Liveaboard ในหน่วย A (เอเจนซี่ไม่เห็นสื่อของสินค้านี้ — ไม่อยู่ในแค็ตตาล็อกพอร์ทัล)
+  const LVB = rid("plvb");
+  await q(`INSERT INTO "TripProduct" (id, "tenantId", "unitId", "productType", "sourceKind", slug, status, title, body, currency, "deepDive", "crossBorder", "createdAt", "updatedAt")
+    VALUES ($1, $2, $3, 'LIVEABOARD', 'OWN', $4, 'ACTIVE', $5::jsonb, '{}'::jsonb, 'THB', false, false, now(), now())`, [LVB, f.tA, f.uA, `a24aqc-lvb-${hex(3)}`, JSON.stringify({ th: "ไลฟ์อะบอร์ด qc", en: "LVB qc" })]);
+  const ids: Record<string, string> = {};
+  const titleOf = (k: string) => `a24a ${k} ${hex(2)}`;
+  const T: Record<string, string> = { G: titleOf("ทั่วไป"), R: titleOf("ราชา"), P: titleOf("พีพี pdf"), L: titleOf("lvb"), H: titleOf("ซ่อน"), B: titleOf("ร้านบี") };
+
+  // ═══════════════ C ═══════════════
+  section("C", "ซอร์ส/ข้อความ");
+  await st("C-1", "ไฟล์ใหม่ครบ · สิทธิ์ agency.media.manage ลงทะเบียน · media-actions \"use server\" บรรทัดแรก ส่งออกเฉพาะ async function · ข้อความ th/en คีย์ตรงกัน", () => {
+    const files = ["src/lib/modules/agency/media.ts", "src/lib/modules/agency/media-actions.ts", "src/app/agent/[shop]/media/page.tsx", "src/app/agent/_ui/portal-media.tsx", "src/app/app/u/[unitSlug]/trips/agents/media/page.tsx", "src/components/trips/AgentMedia.tsx"];
+    eq(files.filter((x) => !existsSync(join(ROOT, x))), [], "ไฟล์");
+    ok(JSON.stringify(PERM.PERMISSION_MODULES ?? PERM).includes("agency.media.manage") || read("src/lib/core/permissions.ts").includes('"agency.media.manage"'), "สิทธิ์");
+    const act = read("src/lib/modules/agency/media-actions.ts");
+    ok(act.startsWith('"use server";'), "use server");
+    eq([...act.matchAll(/^export (?!async function|type )(\S+)/gm)].map((m) => m[1]), [], "ส่งออกที่ไม่ใช่ async function");
+    const keys = (o: unknown, p = ""): string[] => Object.entries(R(o)).flatMap(([k, v]) => (typeof v === "object" && v !== null ? keys(v, `${p}${k}.`) : [`${p}${k}`])).sort();
+    const J = (l: string, n: string) => JSON.parse(read(`src/messages/${l}/${n}.json`)) as Rec;
+    eq(keys(J("th", "trips").agentMedia), keys(J("en", "trips").agentMedia), "trips.agentMedia th/en");
+    eq(keys(R(J("th", "agent").portal).media), keys(R(J("en", "agent").portal).media), "agent.portal.media th/en");
+    ok(keys(J("th", "trips").agentMedia).length > 20 && R(R(J("en", "agent").portal).home).media && R(R(J("th", "agent").portal).desk).mediaGo, "คีย์หลัก");
+  });
+  await st("C-2", "จอใหม่: ไม่มีที่เก็บของเบราว์เซอร์ (หมุด S4) · ไม่มี dangerouslySetInnerHTML · ลิงก์ไฟล์ rel=noopener noreferrer · หน้าเอเจนซี่ import เฉพาะ agent-auth/agent-web/ไฟล์ใต้ src/app/agent", () => {
+    const ui = ["src/app/agent/[shop]/media/page.tsx", "src/app/agent/_ui/portal-media.tsx", "src/components/trips/AgentMedia.tsx"].map(read).join("\n");
+    ok(!/localStorage|sessionStorage|indexedDB|document\.cookie/.test(ui), "ที่เก็บของเบราว์เซอร์");
+    ok(!/dangerouslySetInnerHTML/.test(ui), "HTML ดิบ");
+    const blank = [...ui.matchAll(/target="_blank"[^>]*/g)].map((m) => m[0]);
+    ok(blank.length >= 2 && blank.every((x) => x.includes('rel="noopener noreferrer"')), `ลิงก์แท็บใหม่ ${fmt(blank)}`);
+    const imps = [...read("src/app/agent/[shop]/media/page.tsx").matchAll(/from "([^"]+)"/g)].map((m) => m[1]).filter((s) => s.startsWith("@/") && !/^@\/lib\/platform\/agent-(auth|web)$/.test(s));
+    eq(imps, [], "import ของหน้าเอเจนซี่");
+  });
+
+  // ═══════════════ P ═══════════════
+  section("P", "อัปโหลด · ที่อยู่ไฟล์");
+  await st("P-1", "เจ้าของร้าน A เพิ่มรูป PNG (สื่อทั่วไป) + JPG (สินค้า R) + PDF (สินค้า P) — ชนิดเก็บตามเนื้อไฟล์ · audit ใน tx · path = t/<ร้าน A>/attachment/<32 hex>.<ext> (สุ่ม ไม่เดาได้ · ไม่มีชื่อไฟล์ผู้ส่ง)", async () => {
+    const n0 = puts.length;
+    const g = await add(ctxA, { unitId: f.uA, titleTh: T.G, captionTh: "บรรทัด 1\nบรรทัด 2", file: { contentType: "image/png", data: PNG, name: "../../../t/other/evil.png" } });
+    ok(g.ok === true, `PNG ${fmt(g)}`); ids.G = String(g.id);
+    const r = await add(ctxA, { unitId: f.uA, productId: f.prod.R.id, titleTh: T.R, titleEn: "Racha", file: { contentType: "image/jpeg", data: JPG } });
+    ok(r.ok === true, `JPG ${fmt(r)}`); ids.R = String(r.id);
+    const p = await add(ctxA, { unitId: f.uA, productId: f.prod.P.id, titleTh: T.P, file: { contentType: "application/pdf", data: PDF } });
+    ok(p.ok === true, `PDF ${fmt(p)}`); ids.P = String(p.id);
+    eq(puts.length - n0, 3, "ครั้งที่อัปโหลด");
+    const rows = await q<{ id: string; path: string; contentType: string; kind: string; tenantId: string }>(`SELECT m.id, f.path, f."contentType", f.kind::text AS kind, f."tenantId" FROM "AgentMediaAsset" m JOIN "FileAsset" f ON f.id = m."fileId" WHERE m.id = ANY($1::text[]) ORDER BY m."sortOrder"`, [[ids.G, ids.R, ids.P]]);
+    eq(rows.map((x) => [x.contentType, x.kind, x.tenantId]), [["image/png", "ATTACHMENT", f.tA], ["image/jpeg", "ATTACHMENT", f.tA], ["application/pdf", "ATTACHMENT", f.tA]], "ไฟล์");
+    const re = new RegExp(`^t/${f.tA}/attachment/[0-9a-f]{32}\\.(png|jpg|pdf)$`);
+    ok(rows.every((x) => re.test(x.path)) && new Set(rows.map((x) => x.path)).size === 3, `path ${fmt(rows.map((x) => x.path))}`);
+    ok(puts.slice(n0).every((x) => !x.includes("evil") && !x.includes("..")), "ชื่อไฟล์ผู้ส่งรั่วเข้าที่อยู่");
+    const au = await q<{ n: number }>(`SELECT count(*)::int AS n FROM "AuditLog" WHERE "tenantId" = $1 AND action = 'agency.media.added' AND "targetId" = ANY($2::text[])`, [f.tA, [ids.G, ids.R, ids.P]]);
+    eq(au[0]?.n, 3, "audit");
+  });
+
+  // ═══════════════ T ═══════════════
+  section("T", "ชนิด · ขนาด · เพดาน");
+  await st("T-1", "ชนิดจากเนื้อไฟล์: HTML ปลอมเป็น .png · SVG (onload) · PNG ประกาศเป็น jpeg · PDF ไม่มี %%EOF (polyglot) · GIF · ไฟล์ว่าง ⇒ VALIDATION MEDIA_TYPE/SIZE และไม่อัปโหลด", async () => {
+    const n0 = puts.length;
+    const bad: [string, Uint8Array, string][] = [["image/png", HTML, "MEDIA_TYPE"], ["image/svg+xml", SVG, "MEDIA_TYPE"], ["image/jpeg", PNG, "MEDIA_TYPE"], ["application/pdf", PDF_NOEOF, "MEDIA_TYPE"], ["image/gif", GIF, "MEDIA_TYPE"], ["text/html", HTML, "MEDIA_TYPE"], ["image/png", new Uint8Array(0), "MEDIA_SIZE"]];
+    const got: string[] = [];
+    for (const [ct, data] of bad) { const r = await add(ctxA, { unitId: f.uA, titleTh: "x", file: { contentType: ct, data, name: "a.png" } }); got.push(`${r.code}:${r.reason}`); }
+    eq(got, bad.map((b) => `VALIDATION:${b[2]}`), "ผล");
+    eq(puts.length, n0, "อัปโหลดแม้ถูกปฏิเสธ");
+  });
+  await st("T-2", "ขนาด: 8 MB + 1 ไบต์ ⇒ MEDIA_SIZE ก่อนอัปโหลด · ชื่อมีอักขระกลับทิศ (U+202E) / ว่าง / เกิน 120 ⇒ VALIDATION BAD_INPUT", async () => {
+    const n0 = puts.length;
+    const big = new Uint8Array(8 * 1024 * 1024 + 1); big.set(PNG);
+    const r = await add(ctxA, { unitId: f.uA, titleTh: "ใหญ่", file: { contentType: "image/png", data: big } });
+    eq([r.code, r.reason], ["VALIDATION", "MEDIA_SIZE"], "ใหญ่");
+    for (const t of ["abc\u202egnp.exe", "   ", "ก".repeat(121)]) { const x = await add(ctxA, { unitId: f.uA, titleTh: t, file: { contentType: "image/png", data: PNG } }); eq([x.code, x.reason], ["VALIDATION", "BAD_INPUT"], `ชื่อ ${JSON.stringify(t.slice(0, 12))}`); }
+    eq(puts.length, n0, "อัปโหลด");
+  });
+  await st("T-3", "เพดาน 200 ต่อร้าน: เติมแถวถึง 199 แล้วยิงพร้อมกัน 2 คำขอ ⇒ สำเร็จ 1 · MEDIA_LIMIT 1 (ไฟล์ของคำขอที่แพ้ถูกลบ) · ครบ 200 แล้วไม่อัปโหลดเลย", async () => {
+    const have = Number((await q<{ n: number }>(`SELECT count(*)::int AS n FROM "AgentMediaAsset" WHERE "tenantId" = $1`, [f.tA]))[0]?.n);
+    const fill = 199 - have; ok(fill > 0, `มีอยู่แล้ว ${have}`);
+    await q(`INSERT INTO "AgentMediaAsset" (id, "tenantId", "productKind", "productId", "fileId", title, "sortOrder", active, "createdAt", "updatedAt")
+      SELECT 'a24aqcfill' || g, $1, NULL, NULL, 'a24aqcnofile' || g, '{"th":"fill"}'::jsonb, 1000 + g, false, now(), now() FROM generate_series(1, $2::int) g`, [f.tA, fill]);
+    const n0 = puts.length, d0 = dels.length;
+    const rs = await Promise.all([0, 1].map(() => add(ctxA, { unitId: f.uA, titleTh: "แข่ง", file: { contentType: "image/png", data: PNG } })));
+    const okN = rs.filter((x) => x.ok === true).length, lim = rs.filter((x) => x.reason === "MEDIA_LIMIT").length;
+    eq([okN, lim], [1, 1], `ผล ${fmt(rs)}`);
+    eq(Number((await q<{ n: number }>(`SELECT count(*)::int AS n FROM "AgentMediaAsset" WHERE "tenantId" = $1`, [f.tA]))[0]?.n), 200, "จำนวน");
+    const lost = puts.length - n0 === 2 ? dels.length - d0 : 0; ok(puts.length - n0 === 1 || lost === 1, `ไฟล์ของผู้แพ้ไม่ถูกลบ (อัป ${puts.length - n0} ลบ ${dels.length - d0})`);
+    const n1 = puts.length; const x = await add(ctxA, { unitId: f.uA, titleTh: "เกิน", file: { contentType: "image/png", data: PNG } });
+    eq([x.code, x.reason, puts.length - n1], ["VALIDATION", "MEDIA_LIMIT", 0], "ครบแล้ว");
+    const win = rs.find((r) => r.ok === true); if (win) await rm(ctxA, { unitId: f.uA, id: String(win.id) });
+    await q(`DELETE FROM "AgentMediaAsset" WHERE "tenantId" = $1 AND id LIKE 'a24aqcfill%'`, [f.tA]);
+  });
+
+  // ═══════════════ S ═══════════════
+  section("S", "สิทธิ์ฝั่งร้าน");
+  await st("S-1", "STAFF มีแค่ agency.account.view: โหลดจอได้ (canManage false) · เพิ่ม/แก้/เลื่อน/ลบ = FORBIDDEN และแถวไม่เปลี่ยน · STAFF ไม่มีสิทธิ์ agency = FORBIDDEN แม้แต่อ่าน", async () => {
+    const v = await load(ctxView, f.uA); ok(v.ok === true && R(v.vm).canManage === false && A(R(v.vm).items).length >= 3, `โหลด ${fmt(v)}`);
+    const n0 = puts.length;
+    const r = [await add(ctxView, { unitId: f.uA, titleTh: "x", file: { contentType: "image/png", data: PNG } }), await upd(ctxView, { unitId: f.uA, id: ids.R, titleTh: "แฮก" }), await mv(ctxView, { unitId: f.uA, id: ids.R, dir: "up" }), await rm(ctxView, { unitId: f.uA, id: ids.R })];
+    eq(r.map((x) => x.code), ["FORBIDDEN", "FORBIDDEN", "FORBIDDEN", "FORBIDDEN"], "ผล");
+    eq(puts.length, n0, "อัปโหลด");
+    eq(R((await q<Rec>(`SELECT title FROM "AgentMediaAsset" WHERE id = $1`, [ids.R]))[0]?.title).th, T.R, "ชื่อไม่เปลี่ยน");
+    eq((await load(ctxNone, f.uA)).code, "FORBIDDEN", "ไม่มีสิทธิ์อ่าน");
+    eq((await add(ctxNone, { unitId: f.uA, titleTh: "x", file: { contentType: "image/png", data: PNG } })).code, "FORBIDDEN", "ไม่มีสิทธิ์เพิ่ม");
+  });
+  await st("S-2", "STAFF มี agency.media.manage เพิ่มได้ · ผู้จัดการจำกัดหน่วย: สื่อของสินค้าในหน่วยตัวเองได้ · สื่อทั่วไป เพิ่ม/แก้/ลบ = FORBIDDEN · หน่วยร้าน B = NOT_FOUND", async () => {
+    const s = await add(ctxStaffMgr, { unitId: f.uA, productId: f.prod.Q.id, titleTh: "สตาฟ", file: { contentType: "image/png", data: PNG } }); ok(s.ok === true, `STAFF manage ${fmt(s)}`); ids.S = String(s.id);
+    const m = await add(ctxMgrU, { unitId: f.uA, productId: f.prod.Q.id, titleTh: "ผู้จัดการ", file: { contentType: "image/png", data: PNG } }); ok(m.ok === true, `ผู้จัดการ สินค้า ${fmt(m)}`); ids.M = String(m.id);
+    eq([(await add(ctxMgrU, { unitId: f.uA, titleTh: "ทั่วไป", file: { contentType: "image/png", data: PNG } })).code, (await upd(ctxMgrU, { unitId: f.uA, id: ids.G, titleTh: "x" })).code, (await rm(ctxMgrU, { unitId: f.uA, id: ids.G })).code], ["FORBIDDEN", "FORBIDDEN", "FORBIDDEN"], "สื่อทั่วไป");
+    const vm = await load(ctxMgrU, f.uA); ok(vm.ok === true && A(R(vm.vm).items).find((x) => x.id === ids.G)?.canEdit === false && A(R(vm.vm).items).find((x) => x.id === ids.M)?.canEdit === true, "canEdit ของจอ");
+    eq((await load(ctxMgrU, uB)).code, "NOT_FOUND", "หน่วยร้าน B");
+  });
+
+  // ═══════════════ I ═══════════════
+  section("I", "แยกร้าน · แยกบัญชี");
+  await st("I-1", "ร้าน B (เจ้าของ) แตะ id สื่อร้าน A ทุกทาง = NOT_FOUND · ส่ง unitId ของร้าน A = NOT_FOUND · productId ร้าน B ในร้าน A = MEDIA_PRODUCT · แถวร้าน A ไม่เปลี่ยน", async () => {
+    const b = await add(ctxB, { unitId: uB, productId: f.prod.B.id, titleTh: T.B, file: { contentType: "image/png", data: PNG } }); ok(b.ok === true, `ร้าน B เพิ่ม ${fmt(b)}`); ids.B = String(b.id);
+    const r = [await upd(ctxB, { unitId: uB, id: ids.R, titleTh: "x" }), await mv(ctxB, { unitId: uB, id: ids.R, dir: "down" }), await rm(ctxB, { unitId: uB, id: ids.R }), await upd(ctxB, { unitId: f.uA, id: ids.R, titleTh: "x" }), await load(ctxB, f.uA)];
+    eq(r.map((x) => x.code), ["NOT_FOUND", "NOT_FOUND", "NOT_FOUND", "NOT_FOUND", "NOT_FOUND"], "ร้าน B");
+    const vB = await load(ctxB, uB); eq(A(R(vB.vm).items).map((x) => x.id), [ids.B], "จอร้าน B เห็นเฉพาะของตัวเอง");
+    const x = await add(ctxA, { unitId: f.uA, productId: f.prod.B.id, titleTh: "ข้าม", file: { contentType: "image/png", data: PNG } }); eq([x.code, x.reason], ["VALIDATION", "MEDIA_PRODUCT"], "สินค้าร้าน B");
+    eq(R((await q<Rec>(`SELECT title FROM "AgentMediaAsset" WHERE id = $1`, [ids.R]))[0]?.title).th, T.R, "แถวร้าน A");
+  });
+  await st("I-2", "เอเจนซี่ (own สมาชิกทั้งสองร้าน): slug ร้าน A เห็น ทั่วไป + R + P (+ Q) ไม่เห็นของร้าน B / Liveaboard / ที่ซ่อน · slug ร้าน B เห็นเฉพาะของร้าน B · ช่องผลตามรายการอนุญาต", async () => {
+    const l = await add(ctxA, { unitId: f.uA, productId: LVB, titleTh: T.L, file: { contentType: "image/png", data: PNG } }); ok(l.ok === true, `LVB ${fmt(l)}`); ids.L = String(l.id);
+    const h = await add(ctxA, { unitId: f.uA, titleTh: T.H, file: { contentType: "image/png", data: PNG } }); ok(h.ok === true, "H"); ids.H = String(h.id);
+    ok((await upd(ctxA, { unitId: f.uA, id: ids.H, active: false })).ok === true, "ซ่อน");
+    const a = await media("own", f.SA); ok(a.ok === true, `portalMedia A ${fmt(a)}`);
+    const seen = A(a.items).map((x) => String(x.id));
+    eq([ids.G, ids.R, ids.P, ids.S, ids.M].filter((x) => !seen.includes(x)), [], "ต้องเห็น");
+    eq([ids.B, ids.L, ids.H].filter((x) => seen.includes(x)), [], "ต้องไม่เห็น");
+    eq(Object.keys(A(a.items)[0] ?? {}).sort(), ["bytes", "caption", "id", "kind", "product", "title", "url"], "ช่อง");
+    ok(!/tenantId|fileId|agentAccountId|"path"/.test(JSON.stringify(a)), "คีย์ภายใน");
+    const it = A(a.items).find((x) => x.id === ids.P); eq([it?.kind, R(it?.product).id], ["PDF", f.prod.P.id], "PDF/สินค้า");
+    eq(R(A(a.items).find((x) => x.id === ids.G)?.caption).th, "บรรทัด 1\nบรรทัด 2", "คำบรรยาย");
+    const b = await media("own", f.SB); ok(b.ok === true, `portalMedia B ${fmt(b)}`); eq(A(b.items).map((x) => x.id), [ids.B], "ร้าน B");
+  });
+  await st("I-3", "ทุกบทบาทอ่านได้ (SALES · ACCOUNTING) · กรองสินค้า ?productId: R ⇒ เฉพาะ R · สินค้าร้าน B ⇒ ว่าง · productId ผิดรูป ⇒ VALIDATION", async () => {
+    for (const tag of ["sal", "acct"]) { const r = await media(tag, f.SA); ok(r.ok === true && A(r.items).some((x) => x.id === ids.R), `${tag} ${fmt(r)}`); }
+    eq(A((await media("own", f.SA, { productId: f.prod.R.id })).items).map((x) => x.id), [ids.R], "กรอง R");
+    eq(A((await media("own", f.SA, { productId: f.prod.B.id })).items), [], "สินค้าร้าน B");
+    eq((await media("own", f.SA, { productId: { $ne: 1 } })).code, "VALIDATION", "ผิดรูป");
+  });
+  await st("I-4", "บัญชีเอเจนซี่ SUSPENDED / PENDING (ยังไม่อนุมัติ) / สมาชิกถูกปิด ⇒ NOT_FOUND รูปเดียวกับร้านที่ไม่มี · กลับ ACTIVE ⇒ เห็น", async () => {
+    const none = await media("own", "trips-a24a-no-such-shop");
+    try {
+      for (const stt of ["SUSPENDED", "PENDING"]) {
+        await q(`UPDATE "AgentAccount" SET status = $2 WHERE id = $1`, [f.acc.A, stt]);
+        const r = await media("own", f.SA); eq([r.ok, r.code, r.message], [false, "NOT_FOUND", none.message], stt);
+      }
+      await q(`UPDATE "AgentAccount" SET status = 'ACTIVE' WHERE id = $1`, [f.acc.A]);
+      await q(`UPDATE "AgentAccountMember" SET active = false WHERE "agentAccountId" = $1 AND role = 'SALES'`, [f.acc.A]);
+      eq((await media("sal", f.SA)).code, "NOT_FOUND", "สมาชิกถูกปิด");
+    } finally {
+      await q(`UPDATE "AgentAccount" SET status = 'ACTIVE' WHERE id = $1`, [f.acc.A]);
+      await q(`UPDATE "AgentAccountMember" SET active = true WHERE "agentAccountId" = $1`, [f.acc.A]);
+    }
+    ok((await media("own", f.SA)).ok === true, "กลับมา");
+  });
+  await st("I-5", "ลิงก์ดาวน์โหลด: URL ของร้าน A อยู่ใต้ t/<ร้าน A>/ เท่านั้น · ส่วนสุ่ม 32 hex ไม่ซ้ำ · ไม่มีลิงก์ส่วนตัว (private:)", async () => {
+    const a = await media("own", f.SA);
+    const urls = A(a.items).map((x) => String(x.url));
+    ok(urls.length >= 5 && urls.every((u) => new RegExp(`/t/${f.tA}/attachment/[0-9a-f]{32}\\.(png|jpg|pdf)$`).test(u)), fmt(urls));
+    eq(new Set(urls).size, urls.length, "ซ้ำ");
+    const b = await media("own", f.SB); ok(A(b.items).every((x) => String(x.url).includes(`/t/${f.tB}/`)), "ร้าน B");
+  });
+
+  // ═══════════════ U ═══════════════
+  section("U", "แก้ · เลื่อน · ลบ");
+  await st("U-1", "แก้ชื่อ/คำบรรยาย (ล้างคำบรรยายด้วยค่าว่าง) · ซ่อน/แสดง · audit agency.media.updated · id ที่ไม่มี = NOT_FOUND", async () => {
+    ok((await upd(ctxA, { unitId: f.uA, id: ids.R, titleTh: `${T.R} ใหม่`, titleEn: "Racha new", captionTh: "คำบรรยาย" })).ok === true, "แก้");
+    ok((await upd(ctxA, { unitId: f.uA, id: ids.R, captionTh: "" })).ok === true, "ล้าง");
+    eq(R((await q<Rec>(`SELECT title FROM "AgentMediaAsset" WHERE id = $1`, [ids.R]))[0]?.title), { th: `${T.R} ใหม่`, en: "Racha new" }, "title");
+    ok((await upd(ctxA, { unitId: f.uA, id: ids.H, active: true })).ok === true && A((await media("own", f.SA)).items).some((x) => x.id === ids.H), "แสดงกลับ");
+    eq((await upd(ctxA, { unitId: f.uA, id: "a24aqcnope", titleTh: "x" })).code, "NOT_FOUND", "ไม่มี");
+    ok(Number((await q<{ n: number }>(`SELECT count(*)::int AS n FROM "AuditLog" WHERE "tenantId" = $1 AND action = 'agency.media.updated' AND "targetId" = $2`, [f.tA, ids.R]))[0]?.n) >= 2, "audit");
+  });
+  await st("U-2", "เลื่อนลำดับ: ลง 1 ⇒ ลำดับในจอร้านและพอร์ทัลเปลี่ยนตรงกัน · บนสุดเลื่อนขึ้น = ok ไม่เปลี่ยน", async () => {
+    const order = async () => A(R((await load(ctxA, f.uA)).vm).items).map((x) => String(x.id));
+    const o0 = await order(); const k = o0.indexOf(ids.G); ok(k >= 0 && k < o0.length - 1, "ตำแหน่ง");
+    ok((await mv(ctxA, { unitId: f.uA, id: ids.G, dir: "down" })).ok === true, "ลง");
+    const o1 = await order(); eq([o1[k], o1[k + 1]], [o0[k + 1], ids.G], "ลำดับใหม่");
+    const p = A((await media("own", f.SA)).items).map((x) => String(x.id)); eq(p, o1.filter((x) => p.includes(x)), "พอร์ทัลเรียงเหมือนจอร้าน");
+    ok((await mv(ctxA, { unitId: f.uA, id: o1[0], dir: "up" })).ok === true && isDeepStrictEqual(await order(), o1), "บนสุด");
+  });
+  await st("U-3", "ลบ: แถว + FileAsset หาย · เรียก del ด้วย path ของไฟล์ · audit agency.media.removed · พอร์ทัลไม่เห็น · ลบซ้ำ = NOT_FOUND", async () => {
+    const path = String((await q<{ path: string }>(`SELECT f.path FROM "AgentMediaAsset" m JOIN "FileAsset" f ON f.id = m."fileId" WHERE m.id = $1`, [ids.P]))[0]?.path ?? "");
+    ok(path, "path");
+    ok((await rm(ctxA, { unitId: f.uA, id: ids.P })).ok === true, "ลบ");
+    eq([(await q(`SELECT 1 FROM "AgentMediaAsset" WHERE id = $1`, [ids.P])).length, (await q(`SELECT 1 FROM "FileAsset" WHERE path = $1`, [path])).length], [0, 0], "แถว");
+    ok(dels.includes(path), "del");
+    ok((await q(`SELECT 1 FROM "AuditLog" WHERE "tenantId" = $1 AND action = 'agency.media.removed' AND "targetId" = $2`, [f.tA, ids.P])).length === 1, "audit");
+    ok(!A((await media("own", f.SA)).items).some((x) => x.id === ids.P), "พอร์ทัล");
+    eq((await rm(ctxA, { unitId: f.uA, id: ids.P })).code, "NOT_FOUND", "ซ้ำ");
+  });
+
+  // ═══════════════ H (ต้องมี --base) ═══════════════
+  section("H", "หน้าจริง (SSR)");
+  const page = async (path: string, tag: string | null): Promise<{ status: number; body: string; location: string }> => {
+    if (!BASE_URL) throw new Skip("ต้องมี --base (เซิร์ฟเวอร์ QC)");
+    const b = new URL(BASE_URL); const appUrl = argOf("--app-url");
+    const headers: Record<string, string> = { host: appUrl ? new URL(appUrl).host : f.appHost, "user-agent": "Mozilla/5.0 qc-a24a", "x-real-ip": `2001:db8:${hex(2)}::${(randomBytes(1)[0]! % 250) + 1}`, cookie: `${tag ? `${f.cookieName}=${f.tok[tag]}; ` : ""}LOCALE=th` };
+    return await new Promise((resolve, reject) => {
+      const rq = httpRequest({ host: b.hostname, port: b.port || 80, path, method: "GET", headers, timeout: 120_000 }, (res) => { const cs: Buffer[] = []; res.on("data", (c: Buffer) => cs.push(c)); res.on("end", () => resolve({ status: res.statusCode ?? 0, body: Buffer.concat(cs).toString("utf8"), location: String(res.headers.location ?? "") })); });
+      rq.on("error", reject); rq.on("timeout", () => rq.destroy(new Error("timeout"))); rq.end();
+    });
+  };
+  await st("H-1", "[http] /agent/<ร้าน A>/media (เจ้าของ): 200 มีชื่อสื่อ ทั่วไป + R · ไม่มีชื่อสื่อร้าน B/Liveaboard · ?p=<R> เหลือ R · /agent/<ร้าน B>/media มีแค่ของร้าน B · ไม่มีคุกกี้ ⇒ ไม่ใช่ 200", async () => {
+    const a = await page(`/agent/${f.SA}/media`, "own"); eq(a.status, 200, "A");
+    ok(a.body.includes(T.G) && a.body.includes(`${T.R} ใหม่`) && !a.body.includes(T.B) && !a.body.includes(T.L), "เนื้อหา A");
+    const fr = await page(`/agent/${f.SA}/media?p=${f.prod.R.id}`, "own"); ok(fr.status === 200 && fr.body.includes(`${T.R} ใหม่`) && !fr.body.includes(T.G), "กรอง");
+    const b = await page(`/agent/${f.SB}/media`, "own"); ok(b.status === 200 && b.body.includes(T.B) && !b.body.includes(T.G), "B");
+    const anon = await page(`/agent/${f.SA}/media`, null); ok(anon.status !== 200 || !anon.body.includes(T.G), `ไม่ล็อกอิน ${anon.status}`);
+  });
+
+  exitCode = cks.some((c) => c.res === "FAIL") ? 1 : 0;
+} catch (e) {
+  cks.push({ id: "FATAL", res: "FAIL", why: errMsg(e) }); console.log(`  ❌ FATAL ${errMsg(e)}`); exitCode = 1;
+} finally {
+  if (fx) await dropPortalFixture().catch(() => undefined);
+  await pool?.end().catch(() => undefined);
+}
+const by = (r: Res) => cks.filter((c) => c.res === r).map((c) => c.id);
+const groups: Record<string, string> = {};
+for (const c of cks) { const g = c.id.replace(/-\d+$/, ""); const [p0, t0] = (groups[g] ?? "0/0").split("/").map(Number); groups[g] = `${(p0 ?? 0) + (c.res === "PASS" ? 1 : 0)}/${(t0 ?? 0) + 1}`; }
+console.log(`\n===== QC TRIPS A2.4 รอบ a · คลังสื่อการขาย =====\nผ่าน ${by("PASS").length}/${cks.length} · พัง ${by("FAIL").length} · ข้าม ${by("SKIP").length}${BASE_URL ? "" : " (ไม่มี --base — H ไม่นับ)"}`);
+console.log(`JSON_SUMMARY ${JSON.stringify({ suite: LABEL, base: BASE_URL || null, total: cks.length, passed: by("PASS").length, failed: by("FAIL"), skipped: by("SKIP"), groups })}`);
+process.exit(exitCode);

@@ -2437,7 +2437,8 @@
   "agentLinks": {
     "nav": {
       "links": "Sales links",
-      "accounts": "Accounts & contracts"
+      "accounts": "Accounts & contracts",
+      "media": "Sales media"
     },
     "title": "Agent sales links",
     "subtitle": "Make links for agents to share — customers book and pay the shop directly, and the shop pays the agent's commission later",
@@ -5308,6 +5309,61 @@
     "editor": {
       "pricesInTab": "This trip's prices are cabin prices in the \"Vessel & cabins\" tab — prices without a cabin are not used for vessel trips",
       "paxPriceInTab": "See cabin prices"
+    }
+  },
+  "agentMedia": {
+    "title": "Sales media for agents",
+    "subtitle": "Photos and PDFs agents can view and download in the portal to resell your trips",
+    "publicNote": "Every agent of this shop sees these files, and anyone with a file link can open it — do not upload customer data or tier-specific net prices",
+    "addTitle": "Add media",
+    "count": "{n}/{max} items",
+    "upload": "Upload",
+    "uploading": "Uploading…",
+    "f": {
+      "file": "File",
+      "fileHint": "JPG · PNG · WebP image or PDF, up to {mb} MB",
+      "product": "Use for",
+      "titleTh": "Title (Thai)",
+      "titleEn": "Title (English)",
+      "captionTh": "Caption (Thai)",
+      "captionEn": "Caption (English)"
+    },
+    "general": "All products (general)",
+    "image": "Image",
+    "listTitle": "All media",
+    "readonly": "View only",
+    "hidden": "Hidden",
+    "emptyTitle": "No sales media yet",
+    "emptyBody": "Upload a photo or PDF and agents will see it in their portal right away",
+    "open": "Open file",
+    "up": "Move up",
+    "down": "Move down",
+    "edit": "Edit",
+    "save": "Save",
+    "cancel": "Cancel",
+    "hide": "Hide",
+    "show": "Show",
+    "delete": "Delete",
+    "deleteConfirm": "Confirm delete",
+    "added": "Media added",
+    "saved": "Saved",
+    "moved": "Order changed",
+    "hiddenDone": "Hidden",
+    "shownDone": "Shown",
+    "removed": "Deleted",
+    "err": {
+      "MEDIA_TYPE": "Only real JPG, PNG, WebP images or PDF files are accepted",
+      "MEDIA_SIZE": "The file is too large",
+      "MEDIA_LIMIT": "You already have 200 items — delete old ones first",
+      "MEDIA_PRODUCT": "This product is not in this unit",
+      "MEDIA_FILE": "Choose a file first",
+      "GENERAL_MEDIA_UNRESTRICTED_ONLY": "Only staff with access to every unit can change general media",
+      "UPLOAD_FAILED": "Upload failed — try again",
+      "FORBIDDEN": "You cannot manage sales media",
+      "NOT_FOUND": "Item not found — reload the page",
+      "VALIDATION": "Invalid input — check the title and caption",
+      "RATE_LIMITED": "Too many requests — wait a moment",
+      "BUSY": "The system is busy — try again"
     }
   }
 }
