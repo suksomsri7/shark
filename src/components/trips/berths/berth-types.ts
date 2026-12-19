@@ -1,4 +1,4 @@
-// TRIPS L1.4 b1 ▸ ชนิดข้อมูลของจอผังเตียง (ฉาก B1 B2 B3 · ภาพ 08b) — ใช้ร่วมระหว่าง server action ของหน้า กับคอมโพเนนต์ฝั่ง client
+// TRIPS L1.4 b1/b2 ▸ ชนิดข้อมูลของจอผังเตียง (ฉาก B1 B2 B3 · b2: B4 แยกเตียง/แชร์ · B4c ยืนยันแชร์ · B6 · ภาพ 08b) — ใช้ร่วมระหว่าง server action ของหน้า กับคอมโพเนนต์ฝั่ง client
 //   🔴 ชนิดล้วน (ไม่มีโค้ดทำงาน) · ข้อมูลที่ส่งเข้า client ถูกตัดตามสิทธิ์ที่ฝั่งเซิร์ฟเวอร์แล้ว (เลขจอง · เพศรายเตียง · ไม่มี userId ของผู้ถือ)
 //   🔴 วัน/เวลาจัดที่เซิร์ฟเวอร์ตามโซนเวลาของร้าน (ymd + hm) — client ใช้ชื่อวัน/เดือนจาก messages เท่านั้น
 
@@ -81,10 +81,25 @@ export type BerthMapC = {
 };
 
 export type Fail = { ok: false; code: string; messageTh?: string; reason?: string; details?: Record<string, unknown> };
+export type ShareWhy = "UNKNOWN_SEX" | "SHOP_CONFIRM" | "UNSPECIFIED";
 export type LoadResult = { ok: true; map: BerthMapC } | Fail;
 
-/** กลุ่มห้องที่เลือกในกล่องจอง (หนึ่งห้อง) — เซิร์ฟเวอร์รวมเป็นบรรทัดตามประเภทเคบินเอง */
-export type CabinPick = { cabinId: string; pax: { paxTypeId: string; qty: number }[]; extraUnitIds: string[]; extraPaxTypeId?: string };
+export type ShareSex = "M" | "F" | "X";
+/**
+ * กลุ่มห้องที่เลือกในกล่องจอง (หนึ่งห้อง) — เซิร์ฟเวอร์รวมเหมาเคบินเป็นบรรทัดตามประเภทเคบินเอง · แยกเตียง (b2) = หนึ่งบรรทัดต่อห้อง
+ * 🔴 berthSex = ข้อมูลส่วนบุคคล (§4.7): อยู่ในหน่วยความจำของกล่องจองแล้วส่งไป action ถือ/จองเลยเท่านั้น — ไม่ส่งตอนขอราคา · ไม่ลง URL/storage/log/data-*
+ */
+export type CabinPick = {
+  cabinId: string;
+  pax: { paxTypeId: string; qty: number }[];
+  extraUnitIds: string[];
+  extraPaxTypeId?: string;
+  /** b2: แยกเตียง (เตียงหลักที่เลือกของห้องนี้) */
+  mode?: "BERTH";
+  unitIds?: string[];
+  berthSex?: { unitId: string; sex: ShareSex }[];
+  confirmShare?: true;
+};
 export type SplitC = {
   bookings: number;
   repeatedFees: { name: string; perBookingMinor: number; extraBookings: number; repeatedMinor: number }[];

@@ -5011,6 +5011,10 @@
           "SHOP_CONFIRM": "Shop confirms every share",
           "UNSPECIFIED": "A guest did not state gender"
         },
+        "onlyRoom": {
+          "M": "This cabin takes men only",
+          "F": "This cabin takes women only"
+        },
         "notReady": "Shared berths not open — book the whole cabin",
         "byBedFull": "By bed · full",
         "byBed": "Whole or by bed",
@@ -5020,7 +5024,41 @@
         "M": "Male",
         "F": "Female",
         "X": "Not stated",
-        "none": "—"
+        "none": "—",
+        "label": "Guest gender (for room matching only)",
+        "whyTitle": "Why we ask",
+        "why": "[placeholder — waiting for the shop's wording] The shop uses gender only to keep shared cabins single-gender, and deletes it when the berth is released, refunded or the trip ends · prefer not to say? Choose \"Not stated\" or book the whole cabin",
+        "pickBedFirst": "Pick berths first, then the gender for each berth",
+        "xFirst": "Not stated: the cabin is empty, you can hold now — the next guest in this cabin needs staff confirmation",
+        "xBusy": "Not stated: this cabin already has guests — staff must confirm before holding"
+      },
+      "bybed": {
+        "modeLabel": "How to sell",
+        "whole": "Whole cabin",
+        "byBed": "By berth",
+        "pick": "Pick the berths to sell",
+        "chip": "By berth · {n}",
+        "noSex": "No gender needed · price per person same as whole cabin",
+        "notReadyBody": "The shop shares cabins by gender only, but has not turned on collecting guest gender",
+        "holdsHere": "Holds in this cabin:",
+        "holdBeds": "Hold {n} berths",
+        "sellFree": "Sell the free berths in this cabin ({n})",
+        "largeNote": "Selling by berth, gender and share confirmation are on a larger screen — on a phone you can view, hold, release and extend",
+        "toWhole": "Book the whole cabin instead"
+      },
+      "shareConfirm": {
+        "title": {
+          "SHOP_CONFIRM": "Confirm sharing this cabin",
+          "UNKNOWN_SEX": "This cabin has a guest of unknown gender — check the guest list first",
+          "UNSPECIFIED": "Guest gender not stated"
+        },
+        "body": {
+          "SHOP_CONFIRM": "The shop confirms every share when other guests are in the cabin · cabin {codes}",
+          "UNKNOWN_SEX": "Cabin {codes} has a guest with no gender on record (booked while the cabin was open to anyone, or the data was deleted on request) — check the list or ask the customer first",
+          "UNSPECIFIED": "A guest in cabin {codes} or in this request did not state gender — check the customer accepts sharing before confirming"
+        },
+        "hidden": "Other guests' gender is not shown · your name is recorded with the confirmation",
+        "go": "Confirm and hold"
       },
       "unknown": "Result unknown — check the map before trying again (map reloaded)",
       "unknownRetry": "Try again (same request)",
@@ -5056,6 +5094,13 @@
         "NOT_FOUND": "Cabin or departure not found — reload the map",
         "BOOKER_REQUIRED": "Enter the booker name",
       "BASKET_OTHER_DEPARTURES": "This hold shares a basket with holds on another departure — it cannot be confirmed from this map",
+        "SHARE_NOT_READY": "Shared berths are not open for this cabin — book the whole cabin",
+        "SHARE_GENDER": "This cabin is shared with guests of another gender — choose another cabin",
+        "SHARE_NEEDS_SHOP": "Staff confirmation is required to share this cabin",
+        "SEX_REQUIRED": "Enter the gender for every shared berth",
+        "SEX_NOT_NEEDED": "Gender is not needed for this cabin",
+        "SHARE_INFANT": "Infants cannot stay in a shared cabin — book the whole cabin",
+        "nothingDone": "nothing was held or booked",
         "generic": "Could not complete — try again"
       }
     },
@@ -5207,7 +5252,9 @@
       "pickCabin": "— pick a cabin type —",
       "setHint": "A trip price beats season and base prices of that cabin · vessel trips always need a cabin",
       "everyone": "Everyone",
-      "loadFailed": "Could not load this trip's berths — capacity and price buttons are off; reload the page"
+      "loadFailed": "Could not load this trip's berths — capacity and price buttons are off; reload the page",
+      "counterSale": "On sale at the counter · online booking page not open yet",
+      "openMap": "Open berth map · book at counter"
     },
     "create": {
       "capFromPlan": "From the deck plan",

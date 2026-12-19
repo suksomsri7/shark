@@ -6,12 +6,13 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { confirmBerthHoldsAction, extendBerthHoldAction, prepareConfirmAction, releaseBerthHoldAction } from "@/app/app/u/[unitSlug]/trips/departures/[departureId]/berths/actions";
 import { BTN, BTN_PRIMARY, Dialog, Field, INPUT } from "../ProductsScreenParts";
-import type { BerthMapC, Fail, HoldC, PrepareResult } from "./berth-types";
+import type { BerthMapC, CabinC, Fail, HoldC, PrepareResult } from "./berth-types";
 import { bookedNotice, errText, guarded, leftText, money, nameOf, newKey, useAt, useNowMs } from "./berth-ui";
 import { SplitPanel } from "./BerthBook";
 import type { Notice } from "./BerthMapScreen";
+import { byBedOk, freeMains } from "./BerthShare";
 
-export default function HoldPanel({ unitSlug, map, hold, narrow, onClose, onNotice, reload }: { unitSlug: string; map: BerthMapC; hold: HoldC; narrow: boolean; onClose: () => void; onNotice: (n: Notice) => void; reload: () => Promise<BerthMapC | null> }) {
+export default function HoldPanel({ unitSlug, map, hold, narrow, onClose, onNotice, reload, onSellBeds }: { unitSlug: string; map: BerthMapC; hold: HoldC; narrow: boolean; onClose: () => void; onNotice: (n: Notice) => void; reload: () => Promise<BerthMapC | null>; onSellBeds?: (c: CabinC) => void }) {
   const t = useTranslations("trips");
   const locale = useLocale();
   const at = useAt();
@@ -127,6 +128,24 @@ export default function HoldPanel({ unitSlug, map, hold, narrow, onClose, onNoti
         ) : null}
       </dl>
       {basketCodes.length ? <p className="text-xs text-[color:var(--color-muted)]">{t("lvb.berth.hold.sameBasket", { codes: basketCodes.join(" ") })}</p> : null}
+      {/* b2: เพศรายเตียงของห้องแชร์ — เฉพาะผู้มีสิทธิ์ดูผู้เดินทาง (Q6 · ไม่อยู่บนผัง) */}
+      {map.can.viewPassengers && first && first.berths.some((b) => b.shareSex) ? (
+        <div data-testid="berth-sex-list" className="rounded-lg bg-[color:var(--color-surface-2)] px-3 py-2 text-sm">
+          <b className="block text-xs text-[color:var(--color-muted)]">{t("lvb.berth.panel.sexTitle")}</b>
+          {first.berths
+            .filter((b) => b.shareSex)
+            .map((b) => (
+              <span key={b.unitId} className="mr-3">
+                {first.code}-{b.code} {t(`lvb.berth.sex.${b.shareSex === "M" || b.shareSex === "F" || b.shareSex === "X" ? b.shareSex : "none"}`)}
+              </span>
+            ))}
+        </div>
+      ) : null}
+      {onSellBeds && first && cabins.length === 1 && byBedOk(first) ? (
+        <button type="button" data-testid="berth-sell-free" className={BTN} disabled={busy} onClick={() => onSellBeds(first)}>
+          {t("lvb.berth.bybed.sellFree", { n: freeMains(first).length })}
+        </button>
+      ) : null}
       {err ? (
         <p data-testid="berth-hold-error" role="alert" className="rounded-lg border border-[color:var(--color-danger)] px-3 py-2 text-sm text-[color:var(--color-danger)] [overflow-wrap:anywhere]">
           {err}
