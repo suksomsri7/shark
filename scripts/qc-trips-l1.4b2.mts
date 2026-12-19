@@ -394,13 +394,15 @@ try {
   const until = async <T,>(fn: () => Promise<T>, pred: (v: T) => boolean, what: string, ms = 25_000): Promise<T> => { const t0 = Date.now(); let v = await fn(); while (!pred(v) && Date.now() - t0 < ms) { await sleep(300); v = await fn(); } if (!pred(v)) throw new AssertFail(`${what}: ${fmt(v)}`); return v; };
   const overflowOf = async (p: Any) => p.evaluate(() => { const Wd = document.documentElement.clientWidth; return [...document.querySelectorAll("body *")].filter((e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.right > Wd + 1 && getComputedStyle(e).position !== "fixed" && !e.closest("[class*='overflow-x-auto'],[class*='overflow-auto'],[class*='overflow-hidden'],[role='dialog']"); }).length; }) as Promise<number>;
   const overflowSample = async (p: Any) => p.evaluate(() => { const Wd = document.documentElement.clientWidth; return [...document.querySelectorAll("body *")].filter((e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.right > Wd + 1 && getComputedStyle(e).position !== "fixed"; }).slice(-3).map((e) => `${e.tagName.toLowerCase()}[${Math.round(e.getBoundingClientRect().right)}] ${String((e as HTMLElement).innerText ?? "").slice(0, 40)}`).join(" | "); }) as Promise<string>;
-  const replay = async (c: Cap, cookie: string, body = c.body): Promise<{ status: number; text: string }> => {
+  const replay = async (c: Cap, cookie: string, body = c.body): Promise<{ status: number; text: string; ctype: string }> => {
     const h: Record<string, string> = { cookie };
     for (const k of ["next-action", "next-router-state-tree", "content-type", "accept"]) if (c.headers[k]) h[k] = c.headers[k] as string;
-    const r = await fetch(c.url, { method: "POST", headers: h, body }); return { status: r.status, text: (await r.text()).slice(0, 4000) };
+    const r = await fetch(c.url, { method: "POST", headers: h, body }); return { status: r.status, text: (await r.text()).slice(0, 4000), ctype: String(r.headers.get("content-type") ?? "") };
   };
   const need = () => { if (!BASE) throw new SkipErr("ไม่มี --base"); return world(); };
   const CAPS: Cap[] = [];
+  /** ข้อความทั้งกล่อง (หัวข้อของ Dialog อยู่นอก berth-share-dialog) */
+  const dlgTxt = async (p: Any) => String(await p.$eval(tid("berth-share-dialog"), (e: Any) => (e.closest('[role="dialog"]') ?? e).innerText)).replace(/\s+/g, " ");
   const quoteOk = (p: Any) => p.waitForSelector(`${tid("berth-quote")}[data-state="ok"]`);
   const bedSel = (u: string) => `${tid("berth-bed-pick")}[data-unit="${u}"]`;
   const sexSel = (u: string, i: 0 | 1 | 2) => `${tid("berth-sex")}[data-unit="${u}"] ${tid("berth-sex-opt")}[data-i="${i}"]`;
@@ -417,6 +419,7 @@ try {
     try {
       await go(p, w, w.dep.A);
       eq(await attr(p, `${cabSel("S2")} ${tid("berth-share")}`, "data-state"), "NEEDS_SHOP", "ป้าย S2");
+      const head = await txt(p, tid("berth-share-mode")); ok(head.includes("แยกเตียง: เพศเดียวกัน") && !head.includes("เปิดเก็บเพศแล้ว"), `ป้ายหัวแยกเตียง: ${head}`);
       eq(await count(p, `${cabSel("S3")} ${tid("berth-share")}`), 0, "S3 ไม่มีป้ายแยกเตียง"); ok(!/เต็ม/.test(await txt(p, cabSel("S3"))), "S3 มีคำว่าเต็ม");
       await p.click(cabSel("S1")); await p.waitForSelector(tid("berth-bybed-notready"));
       eq(await p.$eval(`${tid("berth-mode")}[data-v="BERTH"]`, (e: Any) => e.disabled), true, "ปุ่มแยกเตียงต้องกดไม่ได้");
@@ -440,7 +443,7 @@ try {
   };
   await st("B-2", "ภาพทุกฉาก (ก่อนเขียนฐาน): B1 ผังแชร์ (ผู้ดูผู้เดินทาง) · B4 ① ② ③ ④ก · B4c · B6 · B7 แผงรอบ · มือถือ · อังกฤษ — 360/1024/1440 ไม่ล้น · ไม่มี pageerror · มือถือไม่มีช่องเพศ/กล่องแชร์", async () => {
     need(); const e0 = PAGE_ERRORS.length;
-    await shoot("b4-01-map-share", { dep: "C", who: "pax", act: async (p) => { await p.click(cabSel("S2")); await p.waitForSelector(tid("berth-holdpanel")); } });
+    await shoot("b4-01-map-share", { dep: "C", who: "pax", act: async (p) => { ok((await txt(p, tid("berth-share-mode"))).includes("เปิดเก็บเพศแล้ว"), "ป้ายหัว: เปิดเก็บเพศ"); ok(!/ไม่ทราบเพศ · มีผู้เข้าพักไม่ทราบเพศ/.test(await txt(p, cabSel("S4"))), "ป้าย S4 ซ้ำคำ"); await p.click(cabSel("S2")); await p.waitForSelector(tid("berth-holdpanel")); } });
     await shoot("b4-02-notready", { dep: "A", act: async (p) => { await p.click(cabSel("S1")); await p.waitForSelector(tid("berth-book")); } });
     await shoot("b4-03-any", { dep: "B", widths: [1440, 1024], act: async (p) => { await byBed(p, "S1"); await p.click(bedSel(await first(W?.dep.B ?? "", "S1"))); await quoteOk(p); } });
     await shoot("b4-04-sex", { dep: "C", who: "pax", widths: [1440, 1024], act: async (p) => { await sellFree(p, "S2"); const u = await second(W?.dep.C ?? "", "S2"); await p.click(bedSel(u)); await p.click(sexSel(u, 1)); await quoteOk(p); ok(await count(p, tid("berth-only-sex")), "ป้ายรับเฉพาะ"); } });
@@ -448,7 +451,7 @@ try {
     await shoot("b4c-06-unknown", { dep: "C", who: "pax", widths: [1440, 1024], viewport: true, act: async (p) => { await sellFree(p, "S4"); const u = await second(W?.dep.C ?? "", "S4"); await p.click(bedSel(u)); await p.click(sexSel(u, 1)); await quoteOk(p); await p.click(tid("berth-hold-btn")); await p.waitForSelector(`${tid("berth-share-dialog")}[data-why="UNKNOWN_SEX"]`); } });
     await shoot("b6-07-gender", { dep: "C", widths: [1440, 1024], act: async (p) => { await sellFree(p, "S2"); const u = await second(W?.dep.C ?? "", "S2"); await p.click(bedSel(u)); await p.click(sexSel(u, 0)); await quoteOk(p); await p.click(tid("berth-hold-btn")); await p.waitForSelector(tid("berth-book-error")); } });
     await shoot("b7-08-panel", { dep: "A", url: (w) => `/app/u/${w.slug}/trips/departures?view=trips&dep=${w.dep.A}`, act: async (p) => { await p.waitForSelector(tid("trips-dep-openmap")); } });
-    await shoot("b4-09-mobile", { dep: "C", who: "pax", widths: [360], act: async (p) => { await p.click(cabSel("S1")); await p.waitForSelector(tid("berth-book")); eq([await count(p, tid("berth-mode")), await count(p, tid("berth-sexbox")), await count(p, tid("berth-bybed-large"))], [0, 0, 1], "มือถือ: ไม่มีสลับ/ช่องเพศ · มีหมายเหตุจอใหญ่"); } });
+    await shoot("b4-09-mobile", { dep: "C", who: "pax", widths: [360], act: async (p) => { await p.click(cabSel("S1")); await p.waitForSelector(tid("berth-book")); eq([await count(p, tid("berth-mode")), await count(p, tid("berth-sexbox")), await count(p, tid("berth-bybed-large")), await count(p, tid("berth-bybed-large-map"))], [0, 0, 1, 1], "มือถือ: ไม่มีสลับ/ช่องเพศ · มีหมายเหตุจอใหญ่ (กล่อง + ผัง)"); } });
     await shoot("b4-10-en", { dep: "C", who: "pax", loc: "en", widths: [1440, 1024], act: async (p) => { await sellFree(p, "S2"); ok(/Women only|takes women/i.test(await txt(p, tid("berth-only-sex"))), "อังกฤษ"); } });
     eq(shots.filter((s) => s.over !== 0), [], "ภาพล้นแนวนอน/ถ่ายไม่ได้"); eq(shots.length, 21, "จำนวนภาพ (3 ฉาก × 3 · 5 ฉาก × 2 · 2 ฉาก × 1)");
     eq(PAGE_ERRORS.slice(e0), [], "pageerror/hydration");
@@ -513,7 +516,7 @@ try {
       await p.click(tid("berth-share-go"));
       await until(async () => (await unitsOf(w.dep.C, w.cab.S3))[1], (r) => r.status === "HELD", "S3-2 ถือแล้ว");
       eq((await unitsOf(w.dep.C, w.cab.S3))[1].shareSex, "M", "shareSex");
-      const au = await q<{ a: string }>(`SELECT "after"::text a FROM "AuditLog" WHERE "tenantId" = $1 AND action = 'trips.berth.share_confirmed' AND "after"->>'cabinId' = $2`, [w.tA, w.cab.S3]);
+      const au = await q<{ a: string }>(`SELECT "after"::text a FROM "AuditLog" WHERE "tenantId" = $1 AND action = 'trips.berth.share_confirmed' AND "after"->>'cabinId' = $2 AND "after"->>'departureId' = $3`, [w.tA, w.cab.S3, w.dep.C]);
       eq(au.length, 1, "audit ยืนยันแชร์"); ok(/UNSPECIFIED/.test(au[0].a) && !/"[MFX]"|sex/i.test(au[0].a), `audit: ${au[0].a}`);
       eq((p.__logs as string[]).length, 0, "pageerror");
     } finally { await close(p); }
@@ -526,7 +529,7 @@ try {
       try {
         await go(p, w, w.dep.C); await sellFree(p, "S4"); await p.click(bedSel(u)); await p.click(sexSel(u, 1)); await quoteOk(p); await p.click(tid("berth-hold-btn"));
         await p.waitForSelector(`${tid("berth-share-dialog")}[data-why="UNKNOWN_SEX"]`);
-        ok((await txt(p, tid("berth-share-dialog"))).includes("ตรวจรายชื่อก่อนยืนยัน"), "คำเตือน");
+        ok((await dlgTxt(p)).includes("ตรวจรายชื่อก่อนยืนยัน"), "คำเตือน");
         eq(await count(p, tid("berth-share-unknown")), who === "pax" ? 1 : 0, `จำนวนผู้ไม่ทราบเพศ (${who})`);
         await p.click(tid("berth-share-cancel")); await sleep(400); eq(await count(p, tid("berth-share-dialog")), 0, "ปิดกล่อง");
         eq((p.__logs as string[]).length, 0, "pageerror");
@@ -566,9 +569,11 @@ try {
       await go(p, w, w.dep.C); await sellFree(p, "S2"); await p.click(bedSel(u)); await p.click(sexSel(u, 0)); await quoteOk(p); await p.click(tid("berth-hold-btn"));
       await p.waitForSelector(tid("berth-book-error")); const e = await txt(p, tid("berth-book-error"));
       ok(e.includes(String(R(CAP.REASON_TH).SHARE_GENDER)) && e.includes("ยังไม่ได้ถือหรือจองอะไร"), `ข้อความ: ${e}`); ok(!/ชาย|หญิง/.test(e), "ข้อความบอกเพศ");
-      await sleep(500); const hc = caps.find((c) => /idempotencyKey/.test(c.body) && c.resp); ok(hc, "จับคำตอบของการถือ");
-      ok(/SHARE_GENDER/.test(String(hc?.resp)) && !/shareSex|berthSex|allowedSex|"sex"/.test(String(hc?.resp)), `คำตอบ: ${String(hc?.resp).slice(0, 200)}`);
-      GENDER_CAP = hc ?? null;
+      // คำตอบดิบของ action ถือ: ยิงคำขอเดิมซ้ำ (คีย์ใหม่ · ผลเดิม SHARE_GENDER · ไม่มีการเขียน) ด้วย session ผู้ขาย — เบราว์เซอร์ไม่ให้อ่านตัวคำตอบสตรีมของ action
+      const hq = caps.find((c) => /idempotencyKey/.test(c.body)); ok(hq, "จับคำขอถือ");
+      const rr = await replay(hq as Cap, cookieStr(await sess(w, "sell")), (hq as Cap).body.replace(/"idempotencyKey":"[^"]+"/, `"idempotencyKey":"qcb2g${hex(6)}"`));
+      ok(/SHARE_GENDER/.test(rr.text) && !/shareSex|berthSex|allowedSex|"sex"/.test(rr.text), `คำตอบ: ${rr.text.slice(0, 200)}`);
+      GENDER_CAP = { ...(hq as Cap), resp: rr.text, ctype: rr.ctype };
       eq(await holdsN(w.dep.C), n0, "ไม่ถือ");
     } finally { await close(p); }
     const p2 = await page(w, { who: "sell" });
@@ -608,16 +613,18 @@ try {
     ok(String(cp?.resp).includes('{"ok":false'), `รูปคำตอบต้นแบบ: ${String(cp?.resp).slice(0, 160)}`);
     const n0 = await n1(`SELECT count(*)::int n FROM "TripHold" WHERE "tenantId" = $1`, [w.tA]);
     for (const loc of ["th", "en"] as const) {
-      const p = await page(w, { who: "sell", loc }); let cur = cases[0];
+      const p = await page(w, { who: "sell", loc }); let cur = cases[0]; let hits = 0;
       try {
         await p.setRequestInterception(true);
-        p.on("request", (r: Any) => { const h = r.headers() as Record<string, string>; if (h["next-action"] && h["next-action"] === cp?.headers["next-action"]) void r.respond({ status: 200, contentType: cp?.ctype || "text/x-component", body: forge(cur) }); else void r.continue(); });
+        p.on("request", (r: Any) => { const h = r.headers() as Record<string, string>; if (h["next-action"] && h["next-action"] === cp?.headers["next-action"]) { hits++; void r.respond({ status: 200, contentType: cp?.ctype || "text/x-component", body: forge(cur) }); } else void r.continue(); });
         await go(p, w, w.dep.B); await byBed(p, "S4"); await p.click(bedSel(await first(w.dep.B, "S4"))); await quoteOk(p);
         const bad: string[] = []; let prev = "";
         for (const c of loc === "th" ? cases : cases.filter((x) => x.code === "BERTH_TAKEN" || x.reason === "CABIN_WHOLE_ONLY" || x.reason === "SEX_REQUIRED" || x.reason === "CABIN_CHANGED")) {
           cur = c;
           await until(() => p.$eval(tid("berth-hold-btn"), (e: Any) => e.disabled) as Promise<boolean>, (v) => v === false, "ปุ่มถือ");
-          await p.click(tid("berth-hold-btn"));
+          // คลิกแล้วต้องมีคำขอถือถูกดักจริง (กันคลิกหลุดระหว่างจอเรนเดอร์ใหม่) — ไม่ถึง ⇒ คลิกซ้ำครั้งเดียว
+          const h0 = hits; await p.click(tid("berth-hold-btn"));
+          if (!(await until(async () => hits, (v) => v > h0, "ส่งคำขอถือ", 8_000).catch(() => null))) { await sleep(500); await p.click(tid("berth-hold-btn")); await until(async () => hits, (v) => v > h0, `ส่งคำขอถือ ${c.reason || c.code}`); }
           if (c.dialog) { await p.waitForSelector(`${tid("berth-share-dialog")}[data-why="${c.dialog}"]`); await p.click(tid("berth-share-cancel")); await sleep(300); continue; }
           const sel = tid("berth-book-error");
           const got = await until(async () => ((await count(p, sel)) ? txt(p, sel) : ""), (v) => v.length > 0 && v !== prev, `ข้อความ ${c.reason || c.code}`); prev = got;
@@ -673,16 +680,16 @@ try {
       await p.click(cabSel("S3")); await p.waitForSelector(`${tid("berth-book-pax")}[data-cabin="S3"][data-mode="BERTH"]`); await p.click(bedSel(u3)); await p.click(sexSel(u3, 0));
       await quoteOk(p); await p.waitForSelector(tid("berth-seq-note")); eq(await p.$eval(tid("berth-booknow-btn"), (e: Any) => e.disabled), true, "จองเลยปิดเมื่อหลายห้องแยกเตียง");
       await p.click(tid("berth-hold-btn"));
-      await p.waitForSelector(`${tid("berth-share-dialog")}[data-why="UNSPECIFIED"]`); ok((await txt(p, tid("berth-share-dialog"))).includes("S2") && !(await txt(p, tid("berth-share-dialog"))).includes("S3"), "กล่องแรกต้องเป็นห้อง S2 เท่านั้น");
+      await p.waitForSelector(`${tid("berth-share-dialog")}[data-why="UNSPECIFIED"]`); ok((await dlgTxt(p)).includes("S2") && !(await dlgTxt(p)).includes("S3"), "กล่องแรกต้องเป็นห้อง S2 เท่านั้น");
       await p.click(tid("berth-share-go"));
-      await p.waitForSelector(`${tid("berth-share-dialog")}[data-why="UNKNOWN_SEX"]`); const d2 = await txt(p, tid("berth-share-dialog"));
+      await p.waitForSelector(`${tid("berth-share-dialog")}[data-why="UNKNOWN_SEX"]`); const d2 = await dlgTxt(p);
       ok(d2.includes("ตรวจรายชื่อก่อนยืนยัน") && d2.includes("S3") && !d2.includes("S2"), `กล่องที่สอง: ${d2.slice(0, 160)}`);
       eq((await unitsOf(w.dep.E, w.cab.S2))[1].status, "HELD", "S2-2 ถือแล้วก่อนกล่องที่สอง");
       await p.click(tid("berth-share-cancel"));
       await p.waitForSelector(tid("berth-seq-result")); eq([await attr(p, tid("berth-seq-result"), "data-held"), await attr(p, tid("berth-seq-result"), "data-left")], ["S2", "S3"], "ผลกลางทาง");
       ok((await count(p, tid("berth-error"))) === 1 && /ถือแล้ว: S2 · ยังไม่ได้ถือ: S3/.test(await txt(p, tid("berth-error"))), "ป้ายระดับหน้า");
       eq(await holdsN(w.dep.E), n0 + 1, "hold ใหม่ห้องเดียว"); eq((await unitsOf(w.dep.E, w.cab.S3))[1].status, "FREE", "S3-2 ยังว่าง");
-      eq((await q<{ c: string }>(`SELECT "after"->>'cabinId' c FROM "AuditLog" WHERE "tenantId" = $1 AND action = 'trips.berth.share_confirmed' AND "after"->>'cabinId' = ANY($2::text[])`, [w.tA, [w.cab.S2, w.cab.S3]])).map((r) => r.c), [w.cab.S2], "audit ยืนยันเฉพาะ S2");
+      eq((await q<{ c: string }>(`SELECT "after"->>'cabinId' c FROM "AuditLog" WHERE "tenantId" = $1 AND action = 'trips.berth.share_confirmed' AND "after"->>'cabinId' = ANY($2::text[]) AND "after"->>'departureId' = $3`, [w.tA, [w.cab.S2, w.cab.S3], w.dep.E])).map((r) => r.c), [w.cab.S2], "audit ยืนยันเฉพาะ S2");
       eq((p.__logs as string[]).length, 0, "pageerror");
     } finally { await close(p); }
   });

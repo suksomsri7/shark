@@ -5015,6 +5015,13 @@
           "M": "This cabin takes men only",
           "F": "This cabin takes women only"
         },
+        "modeChip": "By berth: {mode}",
+        "modeName": {
+          "SAME_GENDER": "same gender",
+          "ANY": "anyone",
+          "SHOP_CONFIRM": "shop confirms each"
+        },
+        "sexOn": "gender collection on",
         "notReady": "Shared berths not open — book the whole cabin",
         "byBedFull": "By bed · full",
         "byBed": "Whole or by bed",

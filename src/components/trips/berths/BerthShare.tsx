@@ -67,7 +67,7 @@ export function ByBedSection({
       </div>
       {c.share.needsShop ? (
         <p data-testid="berth-bybed-needsshop" className="rounded-lg border border-[color:var(--color-ink)] px-3 py-2 text-xs text-[color:var(--color-ink)] [overflow-wrap:anywhere]">
-          {[t("lvb.berth.share.needsShop"), ...(c.share.why ? [t(`lvb.berth.share.why.${c.share.why}`)] : []), ...(c.share.unknownSexOccupants ? [t("lvb.berth.share.unknownN", { n: c.share.unknownSexOccupants })] : [])].join(" · ")}
+          {[t("lvb.berth.share.needsShop"), ...(c.share.why && !(c.share.why === "UNKNOWN_SEX" && c.share.unknownSexOccupants) ? [t(`lvb.berth.share.why.${c.share.why}`)] : []), ...(c.share.unknownSexOccupants ? [t("lvb.berth.share.unknownN", { n: c.share.unknownSexOccupants })] : [])].join(" · ")}
         </p>
       ) : null}
       {ask ? (

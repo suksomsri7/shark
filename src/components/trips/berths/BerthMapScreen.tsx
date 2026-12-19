@@ -153,6 +153,8 @@ export default function BerthMapScreen({ unitSlug, initial }: { unitSlug: string
   };
 
   const s = map.summary;
+  // ป้ายหัว "แยกเตียง: เพศเดียวกัน · เปิดเก็บเพศแล้ว" (ภาพ 08b share #1) — ค่าตั้งของรอบเดียวกันทุกห้อง ⇒ อ่านจากห้องแยกเตียงห้องแรก
+  const shareHead = cabins.find((c) => c.sellPerBerth)?.share ?? null;
   const pickedIds = Object.keys(picks);
   return (
     <section data-testid="berth-screen" data-departure={h.departureId} data-version={h.version ?? ""} className="flex min-w-0 flex-col gap-4">
@@ -170,6 +172,11 @@ export default function BerthMapScreen({ unitSlug, initial }: { unitSlug: string
             <span data-testid="berth-chip" className="rounded-md border border-[color:var(--color-ink)] px-2 py-0.5 text-xs font-bold text-[color:var(--color-ink)]">
               {t("lvb.berth.chip")}
             </span>
+            {shareHead ? (
+              <span data-testid="berth-share-mode" className="rounded-md border border-[color:var(--color-line)] px-2 py-0.5 text-xs text-[color:var(--color-ink-soft)]">
+                {[t("lvb.berth.share.modeChip", { mode: t(`lvb.berth.share.modeName.${shareHead.mode === "ANY" || shareHead.mode === "SHOP_CONFIRM" ? shareHead.mode : "SAME_GENDER"}`) }), ...(shareHead.mode === "SAME_GENDER" && shareHead.switchOn ? [t("lvb.berth.share.sexOn")] : [])].join(" · ")}
+              </span>
+            ) : null}
             <button type="button" data-testid="berth-reload" className={`${BTN} ml-auto`} disabled={loading} onClick={() => void reload()}>
               ↻ {t("lvb.berth.reload")}
             </button>
@@ -207,7 +214,7 @@ export default function BerthMapScreen({ unitSlug, initial }: { unitSlug: string
         </p>
       ) : null}
 
-      <div data-testid="berth-kpi" data-sold={s.sold} data-held={s.held} data-free={s.free} data-blocked={s.blocked} data-whole={s.freeCabins} className="grid min-w-0 grid-cols-2 gap-px overflow-hidden rounded-xl border border-[color:var(--color-line)] bg-[color:var(--color-line)] sm:grid-cols-3 lg:grid-cols-5">
+      <div data-testid="berth-kpi" data-sold={s.sold} data-held={s.held} data-free={s.free} data-blocked={s.blocked} data-whole={s.freeCabins} className={`grid min-w-0 grid-cols-2 gap-px overflow-hidden rounded-xl border border-[color:var(--color-line)] bg-[color:var(--color-line)] sm:grid-cols-3 ${s.sharedOpen.length ? "lg:grid-cols-6" : "lg:grid-cols-5"}`}>
         <Kpi label={t("lvb.berth.kpi.sold")} value={t("lvb.berth.kpi.soldOf", { n: s.sold, total: s.total })} sub={t("lvb.berth.kpi.beds")} />
         <Kpi label={t("lvb.berth.kpi.held")} value={String(s.held)} sub={t("lvb.berth.kpi.heldRooms", { n: heldRooms })} />
         <Kpi label={t("lvb.berth.kpi.free")} value={String(s.free)} sub={t("lvb.berth.kpi.freeWhole", { n: s.freeCabins })} />
@@ -254,6 +261,11 @@ export default function BerthMapScreen({ unitSlug, initial }: { unitSlug: string
           </div>
         </div>
 
+        {narrow && canSell && cabins.some(byBedOk) ? (
+          <p data-testid="berth-bybed-large-map" className="rounded-lg bg-[color:var(--color-surface-2)] px-3 py-2 text-xs text-[color:var(--color-ink-soft)] xl:hidden">
+            {t("lvb.berth.bybed.largeNote")}
+          </p>
+        ) : null}
         <aside ref={sideRef} data-testid="berth-side" className="flex min-w-0 scroll-mt-4 flex-col gap-3">
           {focus?.kind === "hold" && map.holds[focus.holdId] ? (
             <HoldPanel
@@ -318,7 +330,8 @@ export function ShareBadge({ c }: { c: CabinC }) {
   else if (c.sale.berths.free === 0) return null; // หนี้ b1: ไม่มีเตียงว่าง ⇒ ไม่มีป้ายแยกเตียง (การ์ดบอกถือ/ขายอยู่แล้ว)
   else if (st === "NEEDS_SHOP") {
     const parts = [t("lvb.berth.share.needsShop")];
-    if (c.share.why) parts.push(t(`lvb.berth.share.why.${c.share.why}`));
+    // ไม่ซ้ำ: UNKNOWN_SEX ที่มีจำนวน ⇒ แสดง "มีผู้เข้าพักไม่ทราบเพศ n" ครั้งเดียว
+    if (c.share.why && !(c.share.why === "UNKNOWN_SEX" && c.share.unknownSexOccupants)) parts.push(t(`lvb.berth.share.why.${c.share.why}`));
     if (c.share.unknownSexOccupants) parts.push(t("lvb.berth.share.unknownN", { n: c.share.unknownSexOccupants }));
     text = parts.join(" · ");
   } else if (occ) text = [t("lvb.berth.share.sharedFree", { n: c.sale.berths.free }), ...(c.share.allowedSex ? [t(`lvb.berth.share.onlySex.${c.share.allowedSex}`)] : [])].join(" · ");
