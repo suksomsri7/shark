@@ -505,6 +505,16 @@ try {
     eq(await keyCount(accX), n0 + 1, "แถวหลังส่งซ้ำ");
     ok((await revoke("own", K.replay.id)).ok === true, "เพิกถอนคีย์ replay");
   });
+  // ORACLE-EDIT A2.4 b (ผู้คุม · คำตัดสินรอบ b): ชื่อคีย์ ≤ 80 ตัว — 81 ⇒ VALIDATION ไม่มีแถว · 80 ⇒ ออกได้ (เพิกถอนทันที ไม่กินเพดานของ I-7)
+  await st("I-10", "ชื่อคีย์ยาว 81 ตัว ⇒ VALIDATION ไม่มีแถวใหม่ · 80 ตัวพอดี ⇒ ออกได้ (ชื่อในแถว = 80 ตัว) แล้วเพิกถอน", async () => {
+    needSvc(); const n0 = await keyCount(accX);
+    const r81 = R(await (AU.portalCreateApiKey as AnyFn)(tok.own, { shopSlug: SA, name: "ก".repeat(81), formKey: formKey() }));
+    eq([r81.ok, r81.code, await keyCount(accX)], [false, "VALIDATION", n0], "ชื่อ 81");
+    const r80 = R(await (AU.portalCreateApiKey as AnyFn)(tok.own, { shopSlug: SA, name: "ก".repeat(80), formKey: formKey() }));
+    ok(r80.ok === true && typeof r80.id === "string", `ชื่อ 80: ${fmt(r80)}`); keyIds.add(String(r80.id));
+    eq([String((await keyRow(String(r80.id))).name).length, await keyCount(accX)], [80, n0 + 1], "แถวชื่อ 80");
+    ok((await revoke("own", String(r80.id))).ok === true, "เพิกถอนคีย์ชื่อ 80");
+  });
   await st("I-4", "K1 audit: agency.apikey.created ของ main/k90 (targetId = id) · agency.apikey.revoked ของ replay · AuditLog/OutboxEvent/OpsEvent ตั้งแต่เริ่มชุด ไม่มีคีย์ดิบ/ส่วนลับ/keyHash", async () => {
     needK("main", "k90", "replay");
     const rows = await q(`SELECT action, "targetId", to_jsonb(a)::text AS j FROM "AuditLog" a WHERE "tenantId" = $1 AND "createdAt" >= $2`, [tA, T0]);
@@ -808,6 +818,24 @@ try {
     const b4 = await fingerprint(t); if (a !== b4) { const pa = a.split(" "), pb = b4.split(" "); throw new AssertFail(`ฐานเปลี่ยน: ${pa.filter((x, i) => x !== pb[i]).map((x) => x.split(":")[0]).join(", ")}`); }
   });
 
+  // ORACLE-EDIT A2.4 b (ผู้คุม · คำตัดสินรอบ b): ซ่อนเรือ (Liveaboard) จากทางเอเจนซี่ทั้งหมดจนถึง L1.12 — การจองของสินค้า Liveaboard ไม่ออกทั้งรายการและรายละเอียด
+  //   (วางท้ายกลุ่ม E: แถวการจองนี้ถูกสร้างหลัง E-7/E-17 ⇒ ไม่กระทบข้อเทียบพอร์ทัลเดิม · ล้างพร้อมฟิกซ์เจอร์)
+  await st("E-18", "Liveaboard ซ่อนทั้งทาง: การจองของ X บนสินค้า Liveaboard (ตัวบวก: พอร์ทัลของ own เห็นในรายการ) ⇒ /bookings ไม่มีรหัสนี้ (ทุก status) · /bookings/{รหัส} ⇒ 404 body เท่ากับรหัสไม่มีจริง", async () => {
+    needK("main");
+    // ข้อนี้รันท้ายชุด: ถังต่อคีย์ (60/นาที) และถังอ่านของสมาชิก own ถูกใช้ไปมากโดยข้อก่อนหน้า ⇒ เริ่มถังใหม่ (แยกผลของข้อนี้จากเพดานอัตรา)
+    await q(`DELETE FROM "ChatRateBucket" WHERE key = ANY($1::text[])`, [[`agency:api:${K.main.id}`, `agency:portal:read:${tA}:${accX}:${String(ownX.id)}`, `agency:portal:read:${tA}:${accX}`]]);
+    const dep = R((await q(`SELECT id, "localDate"::text AS d FROM "TripDeparture" WHERE "productId" = $1 LIMIT 1`, [P.LVB]))[0]);
+    ok(dep.id, "ไม่มีรอบของสินค้า Liveaboard");
+    const lvbId = rid("bklvb"), lvbCode = `${codeX0.slice(0, Math.max(4, codeX0.length - 3))}${hex(1).toUpperCase()}V`.slice(0, 40);
+    await q(`INSERT INTO "TripBooking" SELECT (jsonb_populate_record(NULL::"TripBooking", to_jsonb(b) || jsonb_build_object('id', $2::text, 'code', $3::text, 'publicTokenHash', $4::text, 'productId', $5::text, 'departureId', $6::text, 'travelDate', $7::text, 'agentRef', 'LVB-REF'))).* FROM "TripBooking" b WHERE b.id = $1`,
+      [f.bookings[0], lvbId, lvbCode, sha256(`lvb-${lvbId}`), P.LVB, String(dep.id), String(dep.d)]);
+    const por = A(R(await (AU.portalBookings as AnyFn)(tok.own, { shopSlug: SA })).items).map((x) => x.code);
+    ok(por.includes(lvbCode), `ตัวบวก: พอร์ทัลไม่เห็นการจอง Liveaboard ${lvbCode} (${fmt(por)})`);
+    INFO.push(`E-18 ข้อเท็จจริง: พอร์ทัล (portalBookings) แสดงการจอง Liveaboard ของเอเจนซี่ (${lvbCode}) — API ซ่อน`);
+    for (const s0 of ["", "ALL", "ACTIVE"]) { const h = await GET(K.main.raw, SA, `bookings${s0 ? `?status=${s0}` : ""}`); okHit(h, `bookings ${s0}`); ok(!A(h.json.data).some((r) => r.code === lvbCode || r.agentRef === "LVB-REF"), `รายการ ${s0 || "(ค่าเริ่ม)"} มีการจอง Liveaboard`); }
+    const none = denial(await GET(K.main.raw, SA, `bookings/TR-${hex(4).toUpperCase()}`)), lv = denial(await GET(K.main.raw, SA, `bookings/${lvbCode}`));
+    eq([R(lv).status, R(lv).body], [404, R(none).body], "รายละเอียด Liveaboard");
+  });
   if (INFO.length) for (const x of INFO) console.log(`  ℹ️ ${x}`);
   exitCode = cks.some((c) => c.res !== "PASS") ? 1 : 0;
 } catch (e) {

@@ -29,13 +29,14 @@ type Chk = (id: string, name: string, ok: boolean, detail: string, sev?: "CRITIC
 const WEB = "src/lib/platform/agent-web.ts";
 const AUTH = "src/lib/platform/agent-auth.ts";
 const MINUTE_JOBS = "src/lib/platform/minute-jobs.ts";
+const API = "src/lib/platform/agent-api.ts"; // ORACLE-EDIT A2.4 b — REST เอเจนซี่ (ประตูคีย์ + จุดอ่าน) import agent-auth ได้
 const AGENT_SIDE = "src/lib/modules/agency/agent-side";
 const APP_AGENT = "src/app/agent/";
 const COMP_AGENT = "src/components/agent/";
 
 export const AGENT_FIT_NAMES: Record<string, string> = {
   "F-AG1": "src/app/agent/** import ได้เฉพาะ allowlist (agent-web · agent-auth · components/agent · next/* ยกเว้น next/headers · react · next-intl · messages/i18n · ไฟล์ใต้ src/app/agent)",
-  "F-AG2": "platform/agent-auth import ได้เฉพาะ src/app/agent/** · agent-web · minute-jobs · agent-web import ได้จาก src/app/agent/** เท่านั้น และไม่ import core/session",
+  "F-AG2": "platform/agent-auth import ได้เฉพาะ src/app/agent/** · agent-web · minute-jobs · agent-api (ORACLE-EDIT A2.4 b) · agent-web import ได้จาก src/app/agent/** เท่านั้น และไม่ import core/session",
   "F-AG3": "src/app/agent/** + agent-web.ts ไม่มี now: / deps: (meta จาก agentWebMeta เท่านั้น)",
   "F-AG4": "agency/agent-side import ได้จาก platform/agent-auth.ts เท่านั้น",
   "F-AG5": "ชื่อคุกกี้ shark_agent (ทุกรูป) อยู่ได้เฉพาะ agent-web.ts + agent-auth.ts",
@@ -111,7 +112,7 @@ export function agentFitnessCheck(input: AgentFitFile[]): AgentFitRow[] {
     for (const f of files) {
       if (inScripts(f.path)) continue;
       const imps = importsOf(f);
-      if (imps.some((r) => sameMod(r, "src/lib/platform/agent-auth")) && !(inAppAgent(f.path) || f.path === WEB || f.path === MINUTE_JOBS || f.path === AUTH)) bad.push(`${f.path} import agent-auth`);
+      if (imps.some((r) => sameMod(r, "src/lib/platform/agent-auth")) && !(inAppAgent(f.path) || f.path === WEB || f.path === MINUTE_JOBS || f.path === API || f.path === AUTH)) bad.push(`${f.path} import agent-auth`); // ORACLE-EDIT A2.4 b: + agent-api
       if (imps.some((r) => sameMod(r, "src/lib/platform/agent-web")) && !inAppAgent(f.path) && f.path !== WEB) bad.push(`${f.path} import agent-web`);
     }
     if (web && importsOf(web).some((r) => sameMod(r, "src/lib/core/session"))) bad.push(`${WEB} import core/session`);
