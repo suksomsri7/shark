@@ -7,22 +7,22 @@ import Link from "next/link";
 import { useLocale, useTranslations } from "next-intl";
 import { ModuleTabs } from "@/components/module-tabs";
 import CreateEventDialog from "./CreateEventDialog";
-import { addDays, baht, dayLabel, hm, todayYmd, ymdOf, type EventCard, type ListVM, useCal } from "./fmt";
+import { addDays, baht, dayLabel, hm, ymdOf, type EventCard, type ListVM, useCal } from "./fmt";
 import { Chip, ReadonlyBar, eventTone } from "./ui";
 
-export function useWhen() {
+export function useWhen(today: string) {
   const tw = useTranslations("ticket.when");
   const locale = useLocale();
   const cal = useCal();
   return (iso: string) => {
-    const d = ymdOf(iso), today = todayYmd();
+    const d = ymdOf(iso);
     if (d === today) return tw("today", { time: hm(iso) });
     if (d === addDays(today, 1)) return tw("tomorrow", { time: hm(iso) });
     return tw("date", { date: dayLabel(d, cal), time: hm(iso) });
   };
 }
 
-export default function EventList({ unitSlug, unitName, vm }: { unitSlug: string; unitName: string; vm: ListVM }) {
+export default function EventList({ unitSlug, unitName, vm, today }: { unitSlug: string; unitName: string; vm: ListVM; today: string }) {
   const t = useTranslations("ticket");
   const base = `/app/u/${unitSlug}/ticket`;
   const canCreate = vm.perms.canCreate;
@@ -54,7 +54,7 @@ export default function EventList({ unitSlug, unitName, vm }: { unitSlug: string
       ) : (
         <div className="flex flex-col gap-3">
           {vm.events.map((e) => (
-            <Card key={e.id} e={e} href={`${base}/event/${e.id}`} odEnabled={vm.openDatedEnabled} />
+            <Card key={e.id} e={e} href={`${base}/event/${e.id}`} odEnabled={vm.openDatedEnabled} today={today} />
           ))}
           <p className="text-xs text-[color:var(--color-muted)]">{t("list.note")}</p>
           {vm.hasMore && (
@@ -68,9 +68,9 @@ export default function EventList({ unitSlug, unitName, vm }: { unitSlug: string
   );
 }
 
-function Card({ e, href, odEnabled }: { e: EventCard; href: string; odEnabled: boolean }) {
+function Card({ e, href, odEnabled, today }: { e: EventCard; href: string; odEnabled: boolean; today: string }) {
   const t = useTranslations("ticket");
-  const when = useWhen();
+  const when = useWhen(today);
   const locale = useLocale();
   const cancelled = e.status === "CANCELLED";
   const odOff = e.saleMode === "OPEN_DATED" && !odEnabled;

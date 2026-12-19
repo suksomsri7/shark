@@ -10,7 +10,7 @@ import { useEffect, useState, useTransition } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { addTypeAction, previewTypeDefaultQuotaAction, removeTypeAction, setTypeDefaultQuotaAction, updateTypeAction } from "@/lib/modules/ticket/actions";
 import { ErrorNotice } from "./ErrorNotice";
-import { addDays, baht, bahtInput, dayLabel, hm, intOrNull, isFail, n0, satangOfInput, ymdOf, type EventVM, type Fail, type TypeRow, useCal } from "./fmt";
+import { addDays, baht, bahtInput, dayLabel, hm, intOrNull, isFail, n0, satangOfInput, ymdOf, type EventVM, type Fail, type TypeRow, useCal, callSafe } from "./fmt";
 import { BTN_GHOST, BTN_PRIMARY, Field, INPUT, Icon, LINK, Modal, Note, ReadonlyBar } from "./ui";
 
 export type TypePerms = { canTypeDelete: boolean };
@@ -30,7 +30,7 @@ export default function TypesTab({ unitSlug, vm, tp }: { unitSlug: string; vm: E
   const toggleOn = (x: TypeRow) =>
     start(async () => {
       setErr(null);
-      const r = await updateTypeAction(unitSlug, { ticketTypeId: x.id, active: true });
+      const r = await callSafe(() => updateTypeAction(unitSlug, { ticketTypeId: x.id, active: true }));
       if (isFail(r)) return setErr(r);
       router.refresh();
     });
@@ -122,7 +122,7 @@ export default function TypesTab({ unitSlug, vm, tp }: { unitSlug: string; vm: E
                 onClick={() =>
                   start(async () => {
                     setErr(null);
-                    const r = await removeTypeAction(unitSlug, { ticketTypeId: dlg.type.id });
+                    const r = await callSafe(() => removeTypeAction(unitSlug, { ticketTypeId: dlg.type.id }));
                     setDlg(null);
                     if (isFail(r)) return setErr(r);
                     router.refresh();
@@ -162,7 +162,7 @@ function TypeDialog({ unitSlug, vm, type, onClose }: { unitSlug: string; vm: Eve
     start(async () => {
       setErr(null);
       const common = { name: name.trim(), nameEn: nameEn.trim() || undefined, description: description.trim() || undefined, priceSatang: priceS ?? 0, sortOrder: sortN };
-      const r = type ? await updateTypeAction(unitSlug, { ticketTypeId: type.id, ...common, nameEn: nameEn.trim() || null, description: description.trim() || null }) : await addTypeAction(unitSlug, { eventId: vm.event.id, ...common, quota: quotaN ?? 0 });
+      const r = await callSafe(() => (type ? updateTypeAction(unitSlug, { ticketTypeId: type.id, ...common, nameEn: nameEn.trim() || null, description: description.trim() || null }) : addTypeAction(unitSlug, { eventId: vm.event.id, ...common, quota: quotaN ?? 0 })));
       if (isFail(r)) return setErr(r);
       onClose();
       router.refresh();
@@ -234,7 +234,7 @@ function QuotaDialog({ unitSlug, vm, type, name, onClose }: { unitSlug: string; 
     let live = true;
     setPvLoading(true);
     const h = setTimeout(async () => {
-      const r = await previewTypeDefaultQuotaAction(unitSlug, { ticketTypeId: type.id, quota: q });
+      const r = await callSafe(() => previewTypeDefaultQuotaAction(unitSlug, { ticketTypeId: type.id, quota: q }));
       if (!live) return;
       setPvLoading(false);
       if (isFail(r)) return setErr(r);
@@ -249,7 +249,7 @@ function QuotaDialog({ unitSlug, vm, type, name, onClose }: { unitSlug: string; 
   const save = () =>
     start(async () => {
       setErr(null);
-      const r = await setTypeDefaultQuotaAction(unitSlug, { ticketTypeId: type.id, quota: q, applyTo: apply });
+      const r = await callSafe(() => setTypeDefaultQuotaAction(unitSlug, { ticketTypeId: type.id, quota: q, applyTo: apply }));
       if (isFail(r)) return setErr(r);
       onClose();
       router.refresh();

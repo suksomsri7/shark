@@ -9,12 +9,12 @@ import { useEffect, useRef } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import BatchCreateDialog from "./BatchCreateDialog";
 import SessionPanel from "./SessionPanel";
-import { addDays, dayLabel, daysBetween, hm, n0, todayYmd, type EventVM, type PanelVM, type SessionRow, useCal } from "./fmt";
+import { addDays, dayLabel, daysBetween, hm, n0, type EventVM, type PanelVM, type SessionRow, useCal } from "./fmt";
 import { Bar, Chip, Icon, LINK, sessionTone } from "./ui";
 
 type Preset = "today" | "d7" | "d14" | "month" | "custom";
 
-export default function SessionsTable({ unitSlug, vm, selected, rangeError }: { unitSlug: string; vm: EventVM; selected: string | null; rangeError: boolean }) {
+export default function SessionsTable({ unitSlug, vm, selected, rangeError, today }: { unitSlug: string; vm: EventVM; selected: string | null; rangeError: boolean; today: string }) {
   const t = useTranslations("ticket");
   const locale = useLocale();
   const cal = useCal();
@@ -24,7 +24,6 @@ export default function SessionsTable({ unitSlug, vm, selected, rangeError }: { 
     for (const [k, v] of Object.entries(q)) (v === null ? p.delete(k) : p.set(k, v));
     return `/app/u/${unitSlug}/ticket/event/${ev.id}?${p.toString()}`;
   };
-  const today = todayYmd();
   const monthStart = `${today.slice(0, 8)}01`;
   const monthEnd = addDays(`${addDays(monthStart, 32).slice(0, 8)}01`, -1);
   const presets: Record<Exclude<Preset, "custom">, [string, string]> = { today: [today, today], d7: [today, addDays(today, 6)], d14: [today, addDays(today, 13)], month: [monthStart, monthEnd] };
@@ -75,7 +74,7 @@ export default function SessionsTable({ unitSlug, vm, selected, rangeError }: { 
           </span>
           {vm.perms.canSessions && evOpen && (
             <span className="sm:ml-auto">
-              <BatchCreateDialog unitSlug={unitSlug} vm={vm} />
+              <BatchCreateDialog unitSlug={unitSlug} vm={vm} today={today} />
             </span>
           )}
         </div>

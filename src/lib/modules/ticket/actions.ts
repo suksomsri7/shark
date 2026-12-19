@@ -24,7 +24,7 @@ import {
   type CheckInResult,
 } from "./service";
 import { createSessions, setChannelQuotaAs, setSessionCapacity, setSessionStatus, setTypeDefaultQuota, setTypeQuota, updateSession } from "./sessions";
-import { listSessionOrders, previewTypeDefaultQuota } from "./screens";
+import { previewTypeDefaultQuota } from "./screens"; // ออเดอร์ของรอบโหลดฝั่งหน้า server แล้วตัดช่อง (redact.ts) — ไม่มี action อ่านออเดอร์ (MAJOR-3)
 
 type Body = Record<string, unknown>;
 const isRec = (v: unknown): v is Body => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -123,11 +123,6 @@ export async function markPaidAction(unitSlug: string, input: unknown) {
 }
 export async function cancelOrderAction(unitSlug: string, input: unknown) {
   return write(unitSlug, input, cancelOrderAs);
-}
-/** ตัวอ่าน (ไม่เขียน) — ออเดอร์ของรอบ แบ่งหน้า */
-export async function listSessionOrdersAction(unitSlug: string, input: unknown) {
-  const e = await enter(unitSlug, input);
-  return listSessionOrders(e.ctx, e.input);
 }
 
 // ─────────────────────────── เช็กอิน (จอเดิม · b1b ทำจอใหม่) ───────────────────────────

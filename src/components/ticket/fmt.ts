@@ -4,11 +4,12 @@
 // 🔴 ไม่คิดเลขเงิน — ยอดเงินรับเป็นสตางค์จาก VM/ผลบริการแล้วจัดรูปอย่างเดียว
 // ─────────────────────────────────────────────────────────────
 import { useLocale, useTranslations } from "next-intl";
-import type { loadTicketEventVM, loadTicketListVM, listSessionOrders } from "@/lib/modules/ticket/screens";
+import type { loadTicketListVM } from "@/lib/modules/ticket/screens";
+import type { EventVM, OrdersVM } from "./redact";
+export type { EventVM, OrdersVM, OrderRow } from "./redact";
 
 type OkOf<T> = T extends { ok: true } ? T : never;
 export type ListVM = OkOf<Awaited<ReturnType<typeof loadTicketListVM>>>;
-export type EventVM = OkOf<Awaited<ReturnType<typeof loadTicketEventVM>>>;
 export type EventCard = ListVM["events"][number];
 export type SessionRow = EventVM["sessions"][number];
 export type DayRow = EventVM["days"][number];
@@ -24,8 +25,6 @@ export type PanelVM = {
   cancelReason: string | null;
   cancelledAt: string | null;
 };
-export type OrdersVM = OkOf<Awaited<ReturnType<typeof listSessionOrders>>>;
-export type OrderRow = OrdersVM["rows"][number];
 /** ผลล้มกลางของตัวห่อ/ตัวอ่าน */
 export type Fail = { ok: false; code: string; reason?: string; details?: Record<string, unknown> };
 export const isFail = (v: unknown): v is Fail => typeof v === "object" && v !== null && (v as { ok?: unknown }).ok === false;
@@ -87,4 +86,15 @@ export function intOrNull(v: string): number | null {
   const s = v.trim();
   if (s === "") return null;
   return /^\d+$/.test(s) ? Number(s) : Number.NaN;
+}
+
+/** ผลเมื่อเรียก action แล้วไม่ได้คำตอบ (เครือข่ายหลุด/หมดเวลา/เซิร์ฟเวอร์ throw) — ไม่รู้ว่าทำไปแล้วหรือยัง */
+export const UNKNOWN_RESULT: Fail = { ok: false, code: "UNKNOWN_RESULT", reason: "UNKNOWN_RESULT" };
+/** เรียก action แบบไม่ throw: ล้ม ⇒ UNKNOWN_RESULT (ห้ามให้หน้าพัง/เสีย requestId) */
+export async function callSafe<T>(fn: () => Promise<T>): Promise<T | Fail> {
+  try {
+    return await fn();
+  } catch {
+    return UNKNOWN_RESULT;
+  }
 }

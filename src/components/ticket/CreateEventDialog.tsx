@@ -9,7 +9,7 @@ import { useState, useTransition } from "react";
 import { useTranslations } from "next-intl";
 import { createEventAction } from "@/lib/modules/ticket/actions";
 import { ErrorNotice } from "./ErrorNotice";
-import { fromLocalInput, intOrNull, isFail, satangOfInput, type Fail, type ListVM } from "./fmt";
+import { fromLocalInput, intOrNull, isFail, satangOfInput, type Fail, type ListVM, callSafe } from "./fmt";
 import { BTN_GHOST, BTN_PRIMARY, Field, INPUT, Icon, LINK, Modal } from "./ui";
 
 type Row = { key: number; name: string; sub: string; price: string; quota: string; fixed?: boolean };
@@ -67,7 +67,7 @@ function Dialog({ unitSlug, defaults, onClose }: { unitSlug: string; defaults: L
     if (badSet.has("start")) return setLocal(t("create.needStart"));
     if (badSet.size) return setLocal(t("err.VALIDATION.title"));
     start(async () => {
-      const r = await createEventAction(unitSlug, {
+      const r = await callSafe(() => createEventAction(unitSlug, {
         name: name.trim(),
         ...(nameEn.trim() ? { nameEn: nameEn.trim() } : {}),
         ...(venue.trim() ? { venue: venue.trim() } : {}),
@@ -75,7 +75,7 @@ function Dialog({ unitSlug, defaults, onClose }: { unitSlug: string; defaults: L
         startAt: s,
         ...(e ? { endAt: e } : {}),
         ...(types.length ? { types } : {}),
-      });
+      }));
       if (isFail(r)) return setErr(r);
       onClose();
       router.push(`/app/u/${unitSlug}/ticket/event/${r.eventId}`);

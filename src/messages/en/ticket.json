@@ -345,7 +345,8 @@
     "okReservedSub": "Not paid · press \"Mark paid\" in the order list when the customer pays",
     "keepPending": "Save as unpaid",
     "readonly": "View only · selling at the counter needs the \"Sell tickets\" permission from the shop owner",
-    "noPayPerm": "No permission to record payments · reserve only"
+    "noPayPerm": "No permission to record payments · reserve only",
+    "newSale": "Start a new sale"
   },
   "orders": {
     "title": "Orders in this session",
@@ -488,7 +489,7 @@
     },
     "BUSY": {
       "title": "The system is busy with this event — please try again",
-      "hint": "Nothing was saved · press save again in 2–3 seconds"
+      "hint": "Check the session's order list first, then try again in 2–3 seconds"
     },
     "SOLD_OUT": {
       "title": "\"{name}\" tickets for this session are sold out",
@@ -537,7 +538,11 @@
     },
     "REQUEST_MISMATCH": {
       "title": "This request was already sent with different details",
-      "hint": "Reload the page and enter the sale again"
+      "hint": "Check the session's order list first · if this order is not there, press \"Start a new sale\""
+    },
+    "UNKNOWN_RESULT": {
+      "title": "Result unknown — check the session's order list before trying again",
+      "hint": "The connection dropped or the system did not answer, so it may already be saved · trying again from this form reuses the same request and will not sell twice"
     }
   },
   "cal": {

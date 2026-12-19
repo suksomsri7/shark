@@ -10,7 +10,7 @@ import { useEffect, useRef, useState, useTransition } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { archiveEventAction, setEventStatusAction, updateEventAction } from "@/lib/modules/ticket/actions";
 import { ErrorNotice } from "./ErrorNotice";
-import { baht, dayLabel, isFail, n0, ymdOf, type EventVM, type Fail, useCal } from "./fmt";
+import { baht, dayLabel, isFail, n0, ymdOf, type EventVM, type Fail, useCal, callSafe } from "./fmt";
 import { BTN_GHOST, BTN_PRIMARY, Chip, Field, INPUT, Icon, Modal, Note, eventTone } from "./ui";
 
 export type HeaderPerms = { canSetStatus: boolean; canArchive: boolean; canEditEvent: boolean; showMoney: boolean };
@@ -62,7 +62,7 @@ export function EventHeader({ unitSlug, vm, hp, tab }: { unitSlug: string; vm: E
       <section className={`grid grid-cols-2 gap-3 ${hp.showMoney ? "lg:grid-cols-4" : "lg:grid-cols-3"}`} data-testid="ticket-stats">
         <Stat testId="ticket-stat-sold" label={t("stats.sold")} value={n0(s.sold, locale)} sub={s.held > 0 ? t("stats.heldLine", { n: s.held }) : undefined} />
         <Stat testId="ticket-stat-left" label={t("stats.stillForSale")} value={n0(s.stillForSale, locale)} sub={s.openSessions > 0 ? t("stats.inSessions", { n: s.openSessions }) : t("stats.noOpen")} />
-        {hp.showMoney && <Stat testId="ticket-stat-revenue" label={t("stats.revenue")} value={baht(s.paidRevenueSatang)} />}
+        {hp.showMoney && s.paidRevenueSatang !== null && <Stat testId="ticket-stat-revenue" label={t("stats.revenue")} value={baht(s.paidRevenueSatang ?? 0)} />}
         <Stat testId="ticket-stat-checkin" label={t("stats.checkedIn")} value={`${n0(s.checkedIn, locale)}/${n0(s.admissionsTotal, locale)}`} />
       </section>
       <nav className="-mx-1 flex gap-1 overflow-x-auto border-b pb-px" data-testid="ticket-event-tabs">
@@ -111,7 +111,7 @@ function StatusMenu({ unitSlug, vm, hp }: { unitSlug: string; vm: EventVM; hp: H
   const run = (fn: () => Promise<unknown>, after?: () => void) =>
     start(async () => {
       setErr(null);
-      const r = await fn();
+      const r = await callSafe(fn);
       if (isFail(r)) return setErr(r);
       setConfirm(null);
       setOpen(false);
@@ -198,7 +198,7 @@ function EditEvent({ unitSlug, vm, onClose }: { unitSlug: string; vm: EventVM; o
   const save = () =>
     start(async () => {
       setErr(null);
-      const r = await updateEventAction(unitSlug, { eventId: ev.id, name: name.trim(), nameEn: nameEn.trim() || null, venue: venue.trim() || null, description: description.trim() || null });
+      const r = await callSafe(() => updateEventAction(unitSlug, { eventId: ev.id, name: name.trim(), nameEn: nameEn.trim() || null, venue: venue.trim() || null, description: description.trim() || null }));
       if (isFail(r)) return setErr(r);
       onClose();
       router.refresh();

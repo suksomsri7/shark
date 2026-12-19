@@ -10,7 +10,7 @@ import { useState, useTransition } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { setChannelQuotaAction, setSessionCapacityAction, setSessionStatusAction, setTypeQuotaAction, updateSessionAction } from "@/lib/modules/ticket/actions";
 import { ErrorNotice, useErrorText } from "./ErrorNotice";
-import { GROUPS, dateTimeLabel, dayLabel, fromLocalInput, hm, intOrNull, isFail, n0, toLocalInput, ymdOf, type EventVM, type Fail, type PanelVM, type SessionRow, useCal } from "./fmt";
+import { GROUPS, dateTimeLabel, dayLabel, fromLocalInput, hm, intOrNull, isFail, n0, toLocalInput, ymdOf, type EventVM, type Fail, type PanelVM, type SessionRow, useCal, callSafe } from "./fmt";
 import { BTN_GHOST, BTN_PRIMARY, Chip, Field, INPUT, Icon, Modal, Note, ReadonlyBar, sessionTone } from "./ui";
 
 type Where = "time" | "capacity" | "types" | "caps" | "status";
@@ -97,7 +97,7 @@ export default function SessionPanel({ unitSlug, vm, s, panel }: { unitSlug: str
           steps.push({ where: "caps", label: t("panel.part.cap", { group: t(`group.${g}`) }), run: () => setChannelQuotaAction(unitSlug, { sessionId: s.id, ticketTypeId: null, channel: g, quota: q }) });
         }
       for (const [i, st] of steps.entries()) {
-        const r = await st.run();
+        const r = await callSafe(st.run);
         if (isFail(r)) {
           // ทำทีละคำสั่ง หยุดที่ตัวแรกที่ล้ม ⇒ บอกชัดว่าส่วนไหนบันทึกแล้ว ส่วนไหนยังไม่ได้บันทึก (ค่าที่ยังไม่บันทึกยังอยู่ในช่อง)
           setPartial({ saved: steps.slice(0, i).map((x) => x.label), unsaved: steps.slice(i).map((x) => x.label) });
@@ -112,7 +112,7 @@ export default function SessionPanel({ unitSlug, vm, s, panel }: { unitSlug: str
   const setStatus = (status: "OPEN" | "CLOSED" | "CANCELLED") =>
     start(async () => {
       setErr(null);
-      const r = await setSessionStatusAction(unitSlug, { sessionId: s.id, status });
+      const r = await callSafe(() => setSessionStatusAction(unitSlug, { sessionId: s.id, status }));
       setConfirm(null);
       if (isFail(r)) return setErr({ where: "status", fail: r });
       router.refresh();

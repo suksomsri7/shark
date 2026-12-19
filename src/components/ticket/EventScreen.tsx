@@ -16,17 +16,18 @@ export default function EventScreen(props: {
   tab: "sessions" | "types" | "sell";
   selected: string | null;
   day: string;
+  today: string;
   orders: OrdersVM | null;
   sp: ScreenPerms;
   rangeError: boolean;
 }) {
-  const { unitSlug, vm, tab, selected, day, orders, sp, rangeError } = props;
+  const { unitSlug, vm, tab, selected, day, today, orders, sp, rangeError } = props;
   return (
     <div data-testid="ticket-event" data-event={vm.event.id} data-tab={tab} className="flex min-w-0 flex-col gap-5">
       <EventHeader unitSlug={unitSlug} vm={vm} hp={sp} tab={tab} />
-      {tab === "sessions" && <SessionsTable unitSlug={unitSlug} vm={vm} selected={selected} rangeError={rangeError} />}
+      {tab === "sessions" && <SessionsTable unitSlug={unitSlug} vm={vm} selected={selected} rangeError={rangeError} today={today} />}
       {tab === "types" && <TypesTab unitSlug={unitSlug} vm={vm} tp={{ canTypeDelete: sp.canTypeDelete }} />}
-      {tab === "sell" && <SellPanel unitSlug={unitSlug} vm={vm} day={day} selected={selected} panel={(vm.panel as PanelVM | null) ?? null} orders={orders} showMoney={sp.showMoney} canCancelOrder={sp.canCancelOrder} />}
+      {tab === "sell" && <SellPanel unitSlug={unitSlug} vm={vm} day={day} today={today} selected={selected} panel={(vm.panel as PanelVM | null) ?? null} orders={orders} showMoney={sp.showMoney} canCancelOrder={sp.canCancelOrder} />}
     </div>
   );
 }

@@ -128,3 +128,14 @@
 - ตารางรอบที่ 1440 ขณะเปิดแผง = คอลัมน์ (ไม่ใช่แถวสองบรรทัด) · 1024 "0 / 120" บรรทัดเดียว
 - แผง 360 แถวพับ · ปุ่ม "ใช้ที่ว่างรวม" · กล่องปิดขาย · แถบบันทึกบางส่วน (ภาพ `b3-08-quota-below-partial-1440.png`)
 - B-4 B-9 B-11 ผ่านหลังแก้ harness
+
+---
+## รอบแก้ผลตรวจโค้ดอิสระ (19 ธ.ค. · `/root/trips-runs/k12b1a-code-review.md` · ต่อจาก d0e198b35)
+- **MAJOR-1** ทุกจุดเรียก action ผ่าน `callSafe` (fmt.ts) → throw/คำตอบหาย = `UNKNOWN_RESULT` (ข้อความ "ไม่ทราบผล — ให้ดูรายการออเดอร์ของรอบก่อนทำซ้ำ") หน้าไม่พัง · ขายหน้าร้าน: คง requestId เดิม + เก็บ `sessionStorage` (`ticket-sell-req:<sessionId>` · `{requestId, unknown}`) ตั้งแต่ก่อนส่งจนได้ผลที่ตัดสินแล้ว ⇒ F5 กลางทางได้ requestId เดิม + กล่องไม่ทราบผล · ใช้กับ SellPanel SessionOrders SessionPanel (+ EventHeader CreateEventDialog BatchCreateDialog TypesTab) · ชุดตรวจ N-7 ห้าม `await xAction(` ตรง
+- **MAJOR-2** `PAYMENT_UNCERTAIN` และ `PAYMENT_FAILED orderCancelled:false` ⇒ ล้างจำนวน · ปิดปุ่มขาย/จอง · ปุ่ม "เริ่มรายการใหม่" (`ticket-sell-new`) จึงออก requestId ใหม่ · `DECIDED` ไม่รวม UNCERTAIN แล้ว
+- **MAJOR-3** `components/ticket/redact.ts` (บริสุทธิ์): `showMoneyOf` (ด่านเดียวกับ showMoney เดิม) · `redactEventVM` (ไม่มีสิทธิ์เงิน ⇒ `summary.paidRevenueSatang = null`) · `redactOrders` (แถวเฉพาะช่องที่จอใช้ · ไม่มี `buyerPhone` `code` · ไม่มีสิทธิ์เงิน ⇒ `totalSatang = null`) · หน้า event เรียกก่อนส่ง props · ลบ `listSessionOrdersAction`
+- MINOR (ก) `err.BUSY.hint` `err.REQUEST_MISMATCH.hint` = "ตรวจรายการออเดอร์ของรอบก่อน" th/en (ข) `today` (ymd ไทย) ส่งจากหน้า server เป็น prop (EventList SessionsTable SellPanel BatchCreateDialog) แทน `todayYmd()` ตอน render
+- ไม่ทำ (ผู้คุมจดหนี้): แผงหายเมื่อแก้เวลาออกนอกช่วง · เขียนทับค่าคนอื่น · idempotency สร้างอีเวนต์ · revalidatePath กว้าง
+- ไม่ได้ตัด: `sellAtCounterAction` ยังคืน `totalSatang` ของการขายนั้นให้ผู้ขาย (จอซ่อนเมื่อไม่มีสิทธิ์เงิน) — นอกรายการที่ผู้คุมสั่ง · ราคาประเภท (`priceSatang`) ยังส่ง (จอแสดง)
+- ชุดตรวจ (ยังรวม 25 ข้อ): N-6 + ตัวตัดช่อง (ผู้ใช้ขายอย่างเดียว ⇒ ไม่มียอดเงิน/เบอร์/รหัสตั๋ว · หน้า server ส่งเฉพาะค่าที่ตัดแล้ว · ไม่มี action อ่านออเดอร์) · N-7 + MAJOR-1/2 · B-11 + ตัดคำขอ server action (request interception) ⇒ ไม่ทราบผล · requestId เดิม · รอด F5 · B-13 + UNCERTAIN ⇒ ฟอร์มล้าง ปุ่มปิด จนกดเริ่มใหม่
+- ผล: N 8/8 · typecheck 0 error · ส่วนเบราว์เซอร์รอ build ใหม่

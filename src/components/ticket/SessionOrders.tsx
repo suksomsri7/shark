@@ -10,7 +10,7 @@ import { useState, useTransition } from "react";
 import { useTranslations } from "next-intl";
 import { cancelOrderAction, markPaidAction } from "@/lib/modules/ticket/actions";
 import { ErrorNotice } from "./ErrorNotice";
-import { baht, isFail, type EventVM, type Fail, type OrderRow, type OrdersVM } from "./fmt";
+import { baht, isFail, type EventVM, type Fail, type OrderRow, type OrdersVM, callSafe } from "./fmt";
 import { BTN_GHOST, BTN_PRIMARY, Chip, LINK, Modal, Note, Icon } from "./ui";
 
 const PAGE = 20;
@@ -33,7 +33,7 @@ export default function SessionOrders({ unitSlug, vm, sessionLabel, orders, day,
       setErr(null);
       setDone(null);
       try {
-        const r = kind === "pay" ? await markPaidAction(unitSlug, { orderId: o.id }) : await cancelOrderAction(unitSlug, { orderId: o.id });
+        const r = await callSafe((): Promise<unknown> => (kind === "pay" ? markPaidAction(unitSlug, { orderId: o.id }) : cancelOrderAction(unitSlug, { orderId: o.id })));
         setConfirm(null);
         if (isFail(r)) setErr(r);
         else setDone(kind === "pay" ? t("orders.paid") : t("orders.cancelled"));
@@ -73,9 +73,9 @@ export default function SessionOrders({ unitSlug, vm, sessionLabel, orders, day,
           </div>
           <span className="min-w-0 [overflow-wrap:anywhere]"><span className="text-xs text-[color:var(--color-muted)] @2xl:hidden">{t("orders.buyer")} · </span>{o.buyerName}</span>
           <span className="tabular-nums @2xl:text-right"><span className="text-xs text-[color:var(--color-muted)] @2xl:hidden">{t("orders.tickets")} · </span>{t("common.tickets", { n: o.qty })}</span>
-          {showMoney && (
+          {showMoney && o.totalSatang !== null && (
             <span data-testid="ticket-order-amount" className="tabular-nums @2xl:text-right">
-              <span className="text-xs text-[color:var(--color-muted)] @2xl:hidden">{t("orders.amount")} · </span>{baht(o.totalSatang)}
+              <span className="text-xs text-[color:var(--color-muted)] @2xl:hidden">{t("orders.amount")} · </span>{baht(o.totalSatang ?? 0)}
             </span>
           )}
           <span>
@@ -131,7 +131,7 @@ export default function SessionOrders({ unitSlug, vm, sessionLabel, orders, day,
           <p className="text-sm text-[color:var(--color-muted)]">{confirm.status === "PAID" ? t("orders.cancelPaid") : t("orders.cancelPending")}</p>
           <p className="mt-2 text-sm">
             {confirm.buyerName} · {t("common.tickets", { n: confirm.qty })}
-            {showMoney && ` · ${baht(confirm.totalSatang)}`}
+            {showMoney && confirm.totalSatang !== null && ` · ${baht(confirm.totalSatang)}`}
           </p>
         </Modal>
       )}

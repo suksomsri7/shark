@@ -15,7 +15,7 @@ import { useLocale, useTranslations } from "next-intl";
 import { sellAtCounterAction } from "@/lib/modules/ticket/actions";
 import { ErrorNotice } from "./ErrorNotice";
 import SessionOrders from "./SessionOrders";
-import { addDays, baht, dayLabel, hm, isFail, todayYmd, type EventVM, type Fail, type OrdersVM, type PanelVM, useCal } from "./fmt";
+import { UNKNOWN_RESULT, addDays, baht, callSafe, dayLabel, hm, isFail, type EventVM, type Fail, type OrdersVM, type PanelVM, useCal } from "./fmt";
 import { BTN_GHOST, BTN_PRIMARY, Chip, Field, INPUT, Icon, Note, ReadonlyBar } from "./ui";
 
 /** uuid v4 (crypto.randomUUID ถ้ามี) */
@@ -31,13 +31,33 @@ function uuid(): string {
 }
 
 type SellOk = { ok: true; orderId: string; orderNo: string; admissionCount: number; totalSatang: number; paid: boolean; outcome: "PAID" | "RESERVED" };
-/** ผลที่ "ออเดอร์ถูกสร้างแล้ว" — ฟอร์มถัดไปต้องเป็นคำขอใหม่ */
-const DECIDED = new Set(["PAYMENT_FAILED", "PAYMENT_UNCERTAIN", "STATE_CONFLICT", "REQUEST_MISMATCH"]);
+/** ผลที่ตัดสินแล้วและออเดอร์ถูกปิด/เปลี่ยนไปแล้ว — ฟอร์มถัดไปเป็นคำขอใหม่ได้ทันที */
+const DECIDED = new Set(["PAYMENT_FAILED", "STATE_CONFLICT", "REQUEST_MISMATCH"]);
+/** requestId ของฟอร์มต่อรอบ เก็บใน sessionStorage จนได้ผลที่ตัดสินแล้ว (รอด F5 · ผลตรวจโค้ด MAJOR-1) */
+const storeKey = (sessionId: string) => `ticket-sell-req:${sessionId}`;
+type Stored = { requestId: string; unknown: boolean };
+function readStored(sessionId: string): Stored | null {
+  try {
+    const v = JSON.parse(sessionStorage.getItem(storeKey(sessionId)) ?? "null") as Stored | null;
+    return v && typeof v.requestId === "string" ? v : null;
+  } catch {
+    return null;
+  }
+}
+function writeStored(sessionId: string, v: Stored | null) {
+  try {
+    if (v) sessionStorage.setItem(storeKey(sessionId), JSON.stringify(v));
+    else sessionStorage.removeItem(storeKey(sessionId));
+  } catch {
+    /* ไม่มี storage ⇒ เหลือแค่ state */
+  }
+}
 
 export default function SellPanel({
   unitSlug,
   vm,
   day,
+  today,
   selected,
   panel,
   orders,
@@ -47,6 +67,7 @@ export default function SellPanel({
   unitSlug: string;
   vm: EventVM;
   day: string;
+  today: string;
   selected: string | null;
   panel: PanelVM | null;
   orders: OrdersVM | null;
@@ -59,7 +80,6 @@ export default function SellPanel({
   const ev = vm.event;
   const evOpen = ev.status !== "CANCELLED" && ev.status !== "ENDED";
   const base = `/app/u/${unitSlug}/ticket/event/${ev.id}`;
-  const today = todayYmd();
   const sessions = vm.sessions.filter((s) => s.localDate === day);
   const s = selected ? vm.sessions.find((x) => x.id === selected) ?? null : null;
   const canSell = vm.perms.canSell;
@@ -161,19 +181,30 @@ function SellForm({ unitSlug, vm, sessionId, panel, showMoney }: { unitSlug: str
   const [qty, setQty] = useState<Record<string, number>>({});
   const [buyerName, setBuyerName] = useState("");
   const [buyerPhone, setBuyerPhone] = useState("");
-  const [requestId, setRequestId] = useState(""); // ครั้งเดียวต่อฟอร์ม (สร้างหลัง hydrate) · คงที่เมื่อกดซ้ำ
-  useEffect(() => setRequestId((r) => r || uuid()), []);
+  const [requestId, setRequestId] = useState(""); // ครั้งเดียวต่อฟอร์ม (สร้างหลัง hydrate · คืนจาก sessionStorage) · คงที่เมื่อกดซ้ำ
+  const [locked, setLocked] = useState(false); // MAJOR-2: ผลค้าง (UNCERTAIN · ค้างจ่าย) ⇒ ปุ่มหลักปิดจนกด "เริ่มรายการใหม่"
   const [pending, start] = useTransition();
   const inflight = useRef(false);
   const [ok, setOk] = useState<SellOk | null>(null);
   const [err, setErr] = useState<Fail | null>(null);
   const [local, setLocal] = useState<string | null>(null);
   const [lastPaid, setLastPaid] = useState(true);
+  useEffect(() => {
+    const st = readStored(sessionId);
+    if (st) {
+      setRequestId(st.requestId);
+      if (st.unknown) setErr(UNKNOWN_RESULT);
+    } else setRequestId((r) => r || uuid());
+  }, [sessionId]);
+  const fresh = () => {
+    writeStored(sessionId, null);
+    setRequestId(uuid());
+  };
   const count = Object.values(qty).reduce((a, n) => a + n, 0);
   const canPay = vm.canMarkPaid; // สิทธิ์รับเงิน ∧ อีเวนต์ไม่ยกเลิก (Q12)
 
   const submit = (paid: boolean, keepOnPayFail = false) => {
-    if (inflight.current) return;
+    if (inflight.current || (locked && !keepOnPayFail)) return;
     setLocal(null);
     if (!buyerName.trim()) return setLocal(t("sell.needName"));
     const lines = types.filter((x) => (qty[x.id] ?? 0) > 0).map((x) => ({ ticketTypeId: x.id, qty: qty[x.id] }));
@@ -181,10 +212,11 @@ function SellForm({ unitSlug, vm, sessionId, panel, showMoney }: { unitSlug: str
     inflight.current = true;
     const id = keepOnPayFail || !requestId ? uuid() : requestId; // "บันทึกเป็นค้างจ่าย" = คำขอใหม่
     if (id !== requestId) setRequestId(id);
+    writeStored(sessionId, { requestId: id, unknown: true }); // ระหว่างรอคำตอบ = ยังไม่ทราบผล (F5 กลางทางคืน requestId เดิม)
     setLastPaid(paid);
     start(async () => {
       try {
-        const r = await sellAtCounterAction(unitSlug, {
+        const r = await callSafe(() => sellAtCounterAction(unitSlug, {
           eventId: vm.event.id,
           sessionId,
           requestId: id,
@@ -193,16 +225,30 @@ function SellForm({ unitSlug, vm, sessionId, panel, showMoney }: { unitSlug: str
           lines,
           paid,
           ...(keepOnPayFail ? { keepOnPayFail: true } : {}),
-        });
-        if (isFail(r)) {
+        }));
+        const d = (isFail(r) ? r.details : undefined) as { orderCancelled?: unknown } | undefined;
+        if (isFail(r) && r.code === "UNKNOWN_RESULT") {
+          // MAJOR-1: ไม่ทราบผล ⇒ คง requestId เดิม (ส่งซ้ำ = เล่นซ้ำฝั่งบริการ ไม่ขายซ้ำ) · บอกให้ดูรายการออเดอร์ก่อน
           setOk(null);
           setErr(r);
-          if (DECIDED.has(r.code)) setRequestId(uuid());
+          writeStored(sessionId, { requestId: id, unknown: true });
+        } else if (isFail(r) && (r.code === "PAYMENT_UNCERTAIN" || (r.code === "PAYMENT_FAILED" && d?.orderCancelled === false))) {
+          // MAJOR-2: ออเดอร์ยังอยู่ (อาจรับเงินแล้ว/ค้างจ่าย) ⇒ ล้างฟอร์ม + ปิดปุ่มหลักจนผู้ใช้กด "เริ่มรายการใหม่"
+          setOk(null);
+          setErr(r);
+          setQty({});
+          setLocked(true);
+          writeStored(sessionId, null);
+        } else if (isFail(r)) {
+          setOk(null);
+          setErr(r);
+          if (DECIDED.has(r.code)) fresh();
+          else writeStored(sessionId, { requestId: id, unknown: false }); // ล้มก่อนสร้างออเดอร์ ⇒ คำขอเดิม
         } else {
           setErr(null);
           setOk(r as SellOk);
           setQty({});
-          setRequestId(uuid());
+          fresh();
         }
         router.refresh();
       } finally {
@@ -255,6 +301,11 @@ function SellForm({ unitSlug, vm, sessionId, panel, showMoney }: { unitSlug: str
         </Note>
       )}
       <ErrorNotice error={err} ctx={{ typeNames }} testId="ticket-sell-error" />
+      {locked && (
+        <button type="button" data-testid="ticket-sell-new" className={`${BTN_GHOST} self-start`} onClick={() => { setLocked(false); setErr(null); setOk(null); setBuyerName(""); setBuyerPhone(""); fresh(); }}>
+          {t("sell.newSale")}
+        </button>
+      )}
       {shiftFail && lastPaid && (
         <button type="button" data-testid="ticket-sell-keep" disabled={pending} className={`${BTN_GHOST} self-start`} onClick={() => submit(true, true)}>
           {t("sell.keepPending")}
@@ -263,7 +314,7 @@ function SellForm({ unitSlug, vm, sessionId, panel, showMoney }: { unitSlug: str
       <div className="flex flex-wrap items-start gap-2">
         {canPay && (
           <span className="flex flex-col items-start gap-1">
-            <button type="button" data-testid="ticket-sell-paid" disabled={pending} className={BTN_PRIMARY} onClick={() => submit(true)}>
+            <button type="button" data-testid="ticket-sell-paid" disabled={pending || locked} className={BTN_PRIMARY} onClick={() => submit(true)}>
               {pending && lastPaid ? t("common.saving") : t("sell.sellPaid")}
             </button>
             <span data-testid="ticket-sell-cash" className="px-1 text-xs text-[color:var(--color-muted)]">
@@ -271,7 +322,7 @@ function SellForm({ unitSlug, vm, sessionId, panel, showMoney }: { unitSlug: str
             </span>
           </span>
         )}
-        <button type="button" data-testid="ticket-sell-reserve" disabled={pending} className={BTN_GHOST} onClick={() => submit(false)}>
+        <button type="button" data-testid="ticket-sell-reserve" disabled={pending || locked} className={BTN_GHOST} onClick={() => submit(false)}>
           {pending && !lastPaid ? t("common.saving") : t("sell.reserve")}
         </button>
       </div>

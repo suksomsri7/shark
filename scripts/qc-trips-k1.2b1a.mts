@@ -83,7 +83,7 @@ const ACTIONS = "src/lib/modules/ticket/actions.ts";
 const GREP_SCOPE = [...walk("src/app/app/u/[unitSlug]/ticket"), ...walk("src/components/ticket"), ACTIONS].filter((f) => /\.(tsx?)$/.test(f));
 const CORE_CMDS = ["createOrder", "markPaid", "cancelOrder", "checkIn", "setChannelQuota", "createEvent", "addTicketType", "updateTicketType", "setEventStatus", "archiveEvent", "deactivateTicketType"];
 // รหัสของ b1a (§8.4.3 ยกเว้น OPEN_DATED/เช็กอิน) + ที่บริการส่งจริง (REQUEST_MISMATCH · VALIDATION.END_REQUIRED)
-const B1A_CODES = ["FORBIDDEN", "NOT_FOUND", "EVENT_NOT_FOUND", "VALIDATION", "EVENT_CLOSED", "SLOT_CLOSED", "SESSION_DUPLICATE", "SESSION_HAS_ORDERS", "STATE_CONFLICT", "CAPACITY_BELOW_SOLD", "QUOTA_BELOW_SOLD", "BUSY", "SOLD_OUT", "INSUFFICIENT_ALLOTMENT", "CUTOFF_PASSED", "SESSION_REQUIRED", "TYPE_NOT_FOUND", "TYPE_INACTIVE", "PAYMENT_UNCERTAIN", "PAYMENT_FAILED", "REQUEST_MISMATCH"];
+const B1A_CODES = ["FORBIDDEN", "NOT_FOUND", "EVENT_NOT_FOUND", "VALIDATION", "EVENT_CLOSED", "SLOT_CLOSED", "SESSION_DUPLICATE", "SESSION_HAS_ORDERS", "STATE_CONFLICT", "CAPACITY_BELOW_SOLD", "QUOTA_BELOW_SOLD", "BUSY", "SOLD_OUT", "INSUFFICIENT_ALLOTMENT", "CUTOFF_PASSED", "SESSION_REQUIRED", "TYPE_NOT_FOUND", "TYPE_INACTIVE", "PAYMENT_UNCERTAIN", "PAYMENT_FAILED", "REQUEST_MISMATCH", "UNKNOWN_RESULT"];
 const VALIDATION_REASONS = ["INVALID", "TOO_MANY", "PAST_SLOT", "END_BEFORE_START", "CUTOFF_AFTER_START", "SESSION_CANCELLED", "MODE_OPEN_DATED", "MODE_SESSION", "TOO_MANY_SESSIONS", "TYPE_NOT_IN_EVENT", "USE_SET_TYPE_DEFAULT_QUOTA", "USE_SELL_AT_COUNTER", "RANGE", "END_REQUIRED"];
 const SUBS: Record<string, string[]> = { SLOT_CLOSED: ["EVENT_CLOSED", "EVENT_NOT_PUBLISHED"], PAYMENT_FAILED: ["SHIFT_REQUIRED", "SHIFT_CLOSED"], VALIDATION: VALIDATION_REASONS };
 /** action → ตัวห่อ/ตัวอ่านที่ต้องส่งต่อ (§8.4.2) */
@@ -92,7 +92,7 @@ const ACTION_MAP: Record<string, string> = {
   createSessionsAction: "createSessions", updateSessionAction: "updateSession", setSessionStatusAction: "setSessionStatus", setSessionCapacityAction: "setSessionCapacity",
   setTypeQuotaAction: "setTypeQuota", setChannelQuotaAction: "setChannelQuotaAs", addTypeAction: "addTicketTypeAs", updateTypeAction: "updateTicketTypeAs", removeTypeAction: "updateTicketTypeAs",
   setTypeDefaultQuotaAction: "setTypeDefaultQuota", previewTypeDefaultQuotaAction: "previewTypeDefaultQuota", sellAtCounterAction: "sellAtCounterAs", markPaidAction: "markPaidAs",
-  cancelOrderAction: "cancelOrderAs", listSessionOrdersAction: "listSessionOrders", checkInAction: "checkInAs",
+  cancelOrderAction: "cancelOrderAs", checkInAction: "checkInAs",
 };
 
 const flat = (o: unknown, p = ""): Record<string, string> => { const out: Record<string, string> = {}; for (const [k, v] of Object.entries(R(o))) { const key = p ? `${p}.${k}` : k; if (typeof v === "string") out[key] = v; else Object.assign(out, flat(v, key)); } return out; };
@@ -195,7 +195,7 @@ try {
     for (const f of [...SCREEN_FILES, ACTIONS]) { const lines = stripComments(read(f)).split("\n"); lines.forEach((l, i) => { if (/[ก-ฺเ-๛]/.test(l)) bad.push(`${f.split("/").pop()}:${i + 1}`); }); }
     eq(bad, [], "บรรทัดที่มีอักษรไทย");
   });
-  await st("N-6", "actions.ts: \"use server\" · ทุก action ส่งต่อตัวห่อ/ตัวอ่านที่ถูก (ตาราง §8.4.2) ผ่าน enter() = requireUnit + ctx จาก session (auth.user.id) · ลบ actorUserId/tenantId จาก input · unitId จาก slug · ด่านหยาบระดับโมดูลที่เดียว (F6) ไม่ตรวจสิทธิ์รายคำสั่งซ้ำ · ไม่มี action ส่งออกเกินตาราง", () => {
+  await st("N-6", "actions.ts: \"use server\" · ทุก action ส่งต่อตัวห่อ/ตัวอ่านที่ถูก (ตาราง §8.4.2) ผ่าน enter() = requireUnit + ctx จาก session (auth.user.id) · ลบ actorUserId/tenantId จาก input · unitId จาก slug · ด่านหยาบระดับโมดูลที่เดียว (F6) ไม่ตรวจสิทธิ์รายคำสั่งซ้ำ · ไม่มี action ส่งออกเกินตาราง", async () => {
     const src = read(ACTIONS); const code = stripComments(src);
     ok(/^"use server";/.test(src.trimStart()), "use server");
     ok(/requireUnit\(unitSlug\)/.test(code) && /actorUserId:\s*auth\.user\.id/.test(code) && /tenantId:\s*auth\.active\.tenantId/.test(code), "ctx จาก session");
@@ -213,12 +213,27 @@ try {
       for (const other of Object.values(ACTION_MAP)) if (other !== want && new RegExp(`\\b${other}\\(`).test(body)) bad.push(`${name} เรียก ${other}`);
     }
     eq(bad, [], "action → ตัวห่อ");
+    // MAJOR-3 (ผลตรวจโค้ด): ตัดช่องฝั่งเซิร์ฟเวอร์ก่อนส่งเข้า client — ผู้ใช้สิทธิ์ขายอย่างเดียว ⇒ ไม่มียอดเงิน/เบอร์/รหัสตั๋วใน props
+    const RD = R(await import("@/components/ticket/redact")); const show = RD.showMoneyOf as AnyFn, rvm = RD.redactEventVM as AnyFn, rord = RD.redactOrders as AnyFn;
+    const sellOnly = { canMarkPaid: false, canSettingsMoney: false };
+    eq([show(sellOnly, "STAFF"), show({ canMarkPaid: true, canSettingsMoney: false }, "STAFF"), show({ canMarkPaid: false, canSettingsMoney: true }, "STAFF"), show(sellOnly, "OWNER"), show(sellOnly, "MANAGER")], [false, true, true, true, true], "ด่านเงิน (= showMoney เดิม)");
+    const rawVM = { ok: true, summary: { sold: 1, held: 0, paidRevenueSatang: 77_145_000, paidOrders: 3 }, sessions: [] };
+    const rawOrders = { ok: true, total: 1, page: 1, rows: [{ id: "o1", orderNo: "TO-1", code: "PUBCODE", buyerName: "ก", buyerPhone: "0812345678", qty: 2, totalSatang: 70_000, status: "PAID", paidAt: null, createdAt: "x", group: "COUNTER", canMarkPaid: false, canCancel: false }] };
+    const v0 = R(rvm(rawVM, false)), o0 = R(rord(rawOrders, false)), o1 = R(rord(rawOrders, true));
+    const leak = JSON.stringify([v0, o0]); ok(!/77145000|70000|0812345678|PUBCODE/.test(leak), `ข้อมูลหลุด: ${leak.slice(0, 200)}`);
+    eq([R(v0.summary).paidRevenueSatang, R(A(o0.rows)[0]).totalSatang, "buyerPhone" in R(A(o0.rows)[0]), "code" in R(A(o0.rows)[0]), R(A(o1.rows)[0]).totalSatang, "buyerPhone" in R(A(o1.rows)[0])], [null, null, false, false, 70_000, false], "ตัดช่อง");
+    const pg = stripComments(read("src/app/app/u/[unitSlug]/ticket/event/[id]/page.tsx"));
+    ok(/const ok = redactEventVM\(raw, showMoney\)/.test(pg) && /orders = redactOrders\(r as RawOrdersVM, showMoney\)/.test(pg) && /vm=\{ok\}/.test(pg) && /showMoney = showMoneyOf\(raw\.perms, auth\.active\.role\)/.test(pg), "หน้า server ส่งเฉพาะค่าที่ตัดแล้ว");
+    ok(!/listSessionOrders/.test(code), "ไม่มี action อ่านออเดอร์ (listSessionOrdersAction ถูกลบ)");
   });
   await st("N-7", "จอขายหน้าร้าน (SellPanel): เรียก sellAtCounterAction อย่างเดียว · requestId uuid สร้างครั้งเดียวต่อฟอร์ม (state) คงที่เมื่อกดซ้ำ · ตัวกันกดซ้อน (inflight) + ปุ่มปิดระหว่างส่ง · ป้าย sell.cashOnly ใต้ปุ่มรับเงิน · ค้างจ่าย = requestId ใหม่ + keepOnPayFail · PAYMENT_UNCERTAIN ไม่มีปุ่มรับซ้ำ · ปุ่มรับเงินผูก vm.canMarkPaid (Q12) · จอเงินไม่คิดยอดจากราคา×จำนวน", () => {
     const s = stripComments(read("src/components/ticket/SellPanel.tsx"));
     ok(/sellAtCounterAction\(/.test(s) && !/markPaidAction|createOrderAction/.test(s), "ตัวเรียก");
-    ok(/useState\(""\)/.test(s) && /setRequestId\(\(r\) => r \|\| uuid\(\)\)/.test(s) && /requestId: id/.test(s), "requestId ครั้งเดียวต่อฟอร์ม");
-    ok(/if \(inflight\.current\) return;/.test(s) && /data-testid="ticket-sell-paid" disabled=\{pending\}/.test(s) && /data-testid="ticket-sell-reserve" disabled=\{pending\}/.test(s), "กันกดซ้อน");
+    ok(/useState\(""\)/.test(s) && /setRequestId\(\(r\) => r \|\| uuid\(\)\)/.test(s) && /requestId: id/.test(s) && /readStored\(sessionId\)/.test(s) && /sessionStorage\.setItem/.test(s), "requestId ครั้งเดียวต่อฟอร์ม + คืนจาก sessionStorage (MAJOR-1)");
+    ok(/callSafe\(\(\) => sellAtCounterAction\(/.test(s) && /r\.code === "UNKNOWN_RESULT"/.test(s) && /writeStored\(sessionId, \{ requestId: id, unknown: true \}\)/.test(s), "ไม่ทราบผล ⇒ คง requestId เดิม (MAJOR-1)");
+    ok(/r\.code === "PAYMENT_UNCERTAIN" \|\| \(r\.code === "PAYMENT_FAILED" && d\?\.orderCancelled === false\)/.test(s) && /setLocked\(true\)/.test(s) && /disabled=\{pending \|\| locked\}/.test(s) && /ticket-sell-new/.test(s), "UNCERTAIN/ค้างจ่าย ⇒ ปิดปุ่มจนเริ่มใหม่ (MAJOR-2)");
+    eq(SCREEN_FILES.filter((f) => /await [a-zA-Z]+Action\(/.test(stripComments(read(f)))), [], "เรียก action โดยไม่ผ่าน callSafe (MAJOR-1)");
+    ok(/if \(inflight\.current \|\| \(locked && !keepOnPayFail\)\) return;/.test(s) && /data-testid="ticket-sell-paid" disabled=\{pending \|\| locked\}/.test(s) && /data-testid="ticket-sell-reserve" disabled=\{pending \|\| locked\}/.test(s), "กันกดซ้อน");
     ok(/data-testid="ticket-sell-cash"[\s\S]{0,120}sell\.cashOnly/.test(s), "ป้ายรับเป็นเงินสด");
     ok(/keepOnPayFail \|\| !requestId \? uuid\(\)/.test(s) && /keepOnPayFail: true/.test(s), "ค้างจ่าย = requestId ใหม่");
     ok(/shiftFail && lastPaid/.test(s) && !/PAYMENT_UNCERTAIN[^\n]*ticket-sell-keep/.test(s), "UNCERTAIN ไม่มีปุ่มรับซ้ำ");
@@ -552,7 +567,7 @@ try {
       ok(String(await p.$eval(tid("ticket-sell-form"), (e: Any) => e.getAttribute("data-request"))) !== lastReq, "ฟอร์มถัดไปได้ requestId ใหม่");
     } finally { await close(p); }
   });
-  await st("B-11", "คลิกสองครั้ง (dblclick + คลิกซ้อนจากสคริปต์ขณะส่ง) ⇒ ออเดอร์เดียว · audit create แถวเดียว · ปุ่มปิดระหว่างส่ง", async () => {
+  await st("B-11", "คลิกสองครั้ง (dblclick + คลิกซ้อนจากสคริปต์ขณะส่ง) ⇒ ออเดอร์เดียว · audit create แถวเดียว · ปุ่มปิดระหว่างส่ง · คำตอบหาย (ตัดคำขอ) ⇒ \"ไม่ทราบผล\" คง requestId เดิม รอด F5 (MAJOR-1)", async () => {
     const w = world(); const since = await dbNow(); const p = await page(w);
     try {
       await go(p, EVU(w, w.E1.id, `?tab=sell&day=${TOM}&session=${w.s.T13}`)); await p.waitForSelector(tid("ticket-sell-form")); await p.waitForFunction(() => !!document.querySelector('[data-testid="ticket-sell-form"]')?.getAttribute("data-request"));
@@ -560,6 +575,17 @@ try {
       const disabledDuring = await p.evaluate(() => { const b = document.querySelector('[data-testid="ticket-sell-reserve"]') as HTMLButtonElement; b.click(); b.click(); b.dispatchEvent(new MouseEvent("dblclick", { bubbles: true })); return new Promise<boolean>((res) => setTimeout(() => res(b.disabled), 50)); });
       await p.waitForSelector(`${tid("ticket-sell-ok")}, ${tid("ticket-sell-error")}`, { timeout: 45_000 }); await sleep(1500);
       eq([(await ordersOf(w.s.T13)).length, (await audits(w, "ticket.order.create", since)).length, disabledDuring], [1, 1, true], "ออเดอร์เดียว/ปุ่มปิดระหว่างส่ง");
+      // MAJOR-1: คำตอบหาย (ตัดคำขอ server action ด้วย request interception) ⇒ ไม่ทราบผล · คง requestId เดิม · รอด F5 (sessionStorage)
+      await go(p, EVU(w, w.E1.id, `?tab=sell&day=${TOM}&session=${w.s.T13}`)); await p.waitForFunction(() => !!document.querySelector('[data-testid="ticket-sell-form"]')?.getAttribute("data-request"));
+      const req0 = String(await p.$eval(tid("ticket-sell-form"), (e: Any) => e.getAttribute("data-request")));
+      let cut = true; await p.setRequestInterception(true);
+      p.on("request", (r: Any) => { if (cut && r.method() === "POST" && r.headers()["next-action"]) { cut = false; void r.abort(); } else void r.continue(); });
+      await setVal(p, tid("ticket-sell-qty"), "1", 0); await setVal(p, tid("ticket-sell-buyer"), "คุณเน็ตหลุด"); await click(p, tid("ticket-sell-reserve"));
+      await p.waitForSelector(`${tid("ticket-sell-error")}[data-code="UNKNOWN_RESULT"]`);
+      eq([String(await p.$eval(tid("ticket-sell-form"), (e: Any) => e.getAttribute("data-request"))), JSON.parse(String(await p.evaluate((k: string) => sessionStorage.getItem(k), `ticket-sell-req:${w.s.T13}`))).requestId], [req0, req0], "คง requestId เดิม + เก็บใน sessionStorage");
+      ok((await txt(p, tid("ticket-sell-error"))).includes("ไม่ทราบผล"), "ข้อความไม่ทราบผล");
+      await p.reload({ waitUntil: "networkidle0" }); await p.waitForSelector(`${tid("ticket-sell-error")}[data-code="UNKNOWN_RESULT"]`);
+      eq(String(await p.$eval(tid("ticket-sell-form"), (e: Any) => e.getAttribute("data-request"))), req0, "หลัง F5 ได้ requestId เดิม");
     } finally { await close(p); }
   });
   await st("B-12", "จองไว้ ⇒ RESERVED (PENDING) · ป้าย \"ค้างจ่าย n\" บนรอบ = pendingOrders · ออเดอร์ของรอบ = listSessionOrders (ลำดับ/สถานะ) · รับเงินแล้ว ⇒ markPaidAs (audit ticket.order.markPaid) · ยกเลิก ⇒ กล่องยืนยัน → cancelOrderAs (audit ticket.order.cancel · CANCELLED)", async () => {
@@ -579,7 +605,7 @@ try {
       await until(() => audits(w, "ticket.order.cancel", since), (r) => r.length === 1, "audit cancel"); eq(R((await q(`SELECT status::text s FROM "TicketOrder" WHERE id = $1`, [pendId]))[0]).s, "CANCELLED", "CANCELLED");
     } finally { await close(p); }
   });
-  await st("B-13", "B5/B7 ผลครึ่งทางของ sellAtCounterAs: INSUFFICIENT_ALLOTMENT (T12 เพดานหน้าร้าน 2 ⇒ \"เหลือ 2\") · SHIFT_REQUIRED (หน่วยบังคับกะ) ข้อความกะ + ยกเลิกชดเชย ⇒ \"บันทึกเป็นค้างจ่าย\" (requestId ใหม่ + keepOnPayFail) ⇒ PAYMENT_FAILED ค้างจ่าย (ออเดอร์ PENDING) · POS ล้มทั่วไป ⇒ PAYMENT_FAILED ยกเลิกชดเชย (CANCELLED) · PAYMENT_UNCERTAIN ⇒ ข้อความตรวจบิล + ไม่มีปุ่มรับซ้ำ · STATE_CONFLICT (หน้าค้างแล้วรับเงินซ้ำ)", async () => {
+  await st("B-13", "B5/B7 ผลครึ่งทางของ sellAtCounterAs: INSUFFICIENT_ALLOTMENT (T12 เพดานหน้าร้าน 2 ⇒ \"เหลือ 2\") · SHIFT_REQUIRED (หน่วยบังคับกะ) ข้อความกะ + ยกเลิกชดเชย ⇒ \"บันทึกเป็นค้างจ่าย\" (requestId ใหม่ + keepOnPayFail) ⇒ PAYMENT_FAILED ค้างจ่าย (ออเดอร์ PENDING) · POS ล้มทั่วไป ⇒ PAYMENT_FAILED ยกเลิกชดเชย (CANCELLED) · PAYMENT_UNCERTAIN ⇒ ข้อความตรวจบิล + ไม่มีปุ่มรับซ้ำ + ฟอร์มล้าง/ปุ่มขายปิดจนกด \"เริ่มรายการใหม่\" (MAJOR-2) · STATE_CONFLICT (หน้าค้างแล้วรับเงินซ้ำ)", async () => {
     const w = world(); const p = await page(w); const lit = (s: string) => `'${s.replace(/'/g, "")}'`;
     const trig = async (tag: string, table: string, timing: string, when: string, body: string) => {
       const fn = `_qc_k12b1a_f${tag}_${STAMP}`, tg = `_qc_k12b1a_t${tag}_${STAMP}`;
@@ -607,6 +633,11 @@ try {
       try { await sellOnce(p, w, { session: w.s.ep, qty: [[0, 1]], paid: true, unitSlug: w.slugP, ev: w.EP.id }); } finally { await d2(); await d3(); }
       const e4 = await errOf(); eq(e4.code, "PAYMENT_UNCERTAIN", "UNCERTAIN"); const ou = (await ordersOf(w.s.ep)).at(-1); ok(ou && e4.text.includes(ou.orderNo) && e4.text.includes("ก่อนทำต่อ"), `ข้อความ ${e4.text}`);
       eq([ou?.status, await count(p, tid("ticket-sell-keep"))], ["PAID", 0], "ไม่ยกเลิก + ไม่มีปุ่มรับซ้ำ");
+      // MAJOR-2: ฟอร์มถูกล้าง + ปุ่มขาย/จองปิดจนกด "เริ่มรายการใหม่" แล้วจึงได้ requestId ใหม่
+      const reqU = String(await p.$eval(tid("ticket-sell-form"), (e: Any) => e.getAttribute("data-request")));
+      eq([await p.$eval(tid("ticket-sell-paid"), (e: Any) => e.disabled), await p.$eval(tid("ticket-sell-reserve"), (e: Any) => e.disabled), await p.$$eval(tid("ticket-sell-qty"), (es: Any[]) => es.map((e) => e.value).join(",")), await count(p, tid("ticket-sell-new"))], [true, true, "0", 1], "ล็อกหลัง UNCERTAIN");
+      await click(p, tid("ticket-sell-new")); await p.waitForFunction((r: string) => document.querySelector('[data-testid="ticket-sell-form"]')?.getAttribute("data-request") !== r, {}, reqU);
+      eq([await p.$eval(tid("ticket-sell-paid"), (e: Any) => e.disabled), await count(p, tid("ticket-sell-error"))], [false, 0], "เริ่มใหม่ ⇒ ปุ่มกลับมา");
       if (SHOTS) await p.screenshot({ path: join(SHOTS, `b7-10-payment-uncertain-1440.png`), fullPage: true });
       await go(p, EVU(w, w.E1.id, `?tab=sell&day=${TOM}&session=${w.s.T14}`)); await p.waitForSelector(`${tid("ticket-order-row")}[data-order="${w.o.stale}"] ${tid("ticket-order-pay")}`);
       await (SVC.markPaid as AnyFn)({ tenantId: w.tA, unitId: w.uA }, w.o.stale);

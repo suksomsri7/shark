@@ -6,7 +6,7 @@ import { listSessionOrders, loadTicketEventVM } from "@/lib/modules/ticket";
 import { PageHeader } from "@/components/ui/PageHeader";
 import EventScreen from "@/components/ticket/EventScreen";
 import { ReadonlyBar } from "@/components/ticket/ui";
-import type { EventVM, OrdersVM } from "@/components/ticket/fmt";
+import { redactEventVM, redactOrders, showMoneyOf, type RawEventVM, type RawOrdersVM } from "@/components/ticket/redact";
 
 type SearchP = Promise<{ [k: string]: string | string[] | undefined }>;
 const one = (v: string | string[] | undefined): string | undefined => (typeof v === "string" && v.length > 0 ? v : undefined);
@@ -47,14 +47,17 @@ export default async function TicketEventPage({ params, searchParams }: { params
       </div>
     );
   }
-  const ok = vm as EventVM;
-  const selected = ok.panel ? session ?? null : null;
+  const raw = vm as RawEventVM;
+  const selected = raw.panel ? session ?? null : null;
+  // MAJOR-3: ตัดช่องเงิน/ข้อมูลบุคคลที่ฝั่งเซิร์ฟเวอร์ก่อนส่งเข้า client (ด่านเดียวกับที่จอซ่อนยอด)
+  const showMoney = showMoneyOf(raw.perms, auth.active.role);
+  const ok = redactEventVM(raw, showMoney);
 
-  let orders: OrdersVM | null = null;
+  let orders: ReturnType<typeof redactOrders> | null = null;
   if (tab === "sell" && selected) {
     const page = Math.max(1, Math.min(100_000, Number.parseInt(one(sp.opage) ?? "1", 10) || 1));
     const r = await listSessionOrders(ctx, { unitId: unit.id, sessionId: selected, page, pageSize: 20 });
-    if (r.ok) orders = r as OrdersVM;
+    if (r.ok) orders = redactOrders(r as RawOrdersVM, showMoney);
   }
 
   const m: MembershipCtx = { role: auth.active.role, unitAccess: auth.active.unitAccess as string[], permissions: auth.active.permissions as Record<string, unknown> };
@@ -63,10 +66,9 @@ export default async function TicketEventPage({ params, searchParams }: { params
     canSetStatus: can("ticket.event.setStatus"),
     canArchive: can("ticket.event.archive"),
     canEditEvent: ok.perms.canCreate,
-    // MINOR-9 (QA3-6): ยอดเงินเห็นเมื่อรับเงินได้ หรือมีสิทธิ์ค่าตั้งเงิน หรือ OWNER/MANAGER
-    showMoney: ok.perms.canMarkPaid || ok.perms.canSettingsMoney || auth.active.role === "OWNER" || auth.active.role === "MANAGER",
+    showMoney, // MINOR-9 (QA3-6) · ข้อมูลถูกตัดแล้วข้างบน
     canTypeDelete: can("ticket.type.delete"),
     canCancelOrder: can("ticket.order.cancel"),
   };
-  return <EventScreen unitSlug={unitSlug} vm={ok} tab={tab} selected={selected} day={day} orders={orders} sp={sp2} rangeError={rangeError} />;
+  return <EventScreen unitSlug={unitSlug} vm={ok} tab={tab} selected={selected} day={day} today={todayBkk()} orders={orders} sp={sp2} rangeError={rangeError} />;
 }

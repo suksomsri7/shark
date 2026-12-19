@@ -10,7 +10,7 @@ import { useMemo, useState, useTransition } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { createSessionsAction } from "@/lib/modules/ticket/actions";
 import { ErrorNotice } from "./ErrorNotice";
-import { GROUPS, addDays, dayLabel, daysBetween, hm, intOrNull, isFail, isoWeekday, todayYmd, ymdOf, type EventVM, type Fail, useCal } from "./fmt";
+import { GROUPS, addDays, dayLabel, daysBetween, hm, intOrNull, isFail, isoWeekday, ymdOf, type EventVM, type Fail, useCal, callSafe } from "./fmt";
 import { BTN_GHOST, BTN_PRIMARY, Field, INPUT, Icon, LINK, Modal, Note } from "./ui";
 
 type Slot = { sessionId: string; startsAt: string };
@@ -18,7 +18,7 @@ type Result = { created: Slot[]; skippedExisting: Slot[]; skippedCancelled: Slot
 const MAX = 500;
 const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
 
-export default function BatchCreateDialog({ unitSlug, vm }: { unitSlug: string; vm: EventVM }) {
+export default function BatchCreateDialog({ unitSlug, vm, today }: { unitSlug: string; vm: EventVM; today: string }) {
   const t = useTranslations("ticket");
   const [open, setOpen] = useState(false);
   return (
@@ -27,12 +27,12 @@ export default function BatchCreateDialog({ unitSlug, vm }: { unitSlug: string; 
         <Icon.Plus />
         {t("batch.open")}
       </button>
-      {open && <Dialog unitSlug={unitSlug} vm={vm} onClose={() => setOpen(false)} />}
+      {open && <Dialog unitSlug={unitSlug} vm={vm} today={today} onClose={() => setOpen(false)} />}
     </>
   );
 }
 
-function Dialog({ unitSlug, vm, onClose }: { unitSlug: string; vm: EventVM; onClose: () => void }) {
+function Dialog({ unitSlug, vm, today, onClose }: { unitSlug: string; vm: EventVM; today: string; onClose: () => void }) {
   const t = useTranslations("ticket");
   const locale = useLocale();
   const cal = useCal();
@@ -40,7 +40,7 @@ function Dialog({ unitSlug, vm, onClose }: { unitSlug: string; vm: EventVM; onCl
   const [pending, start] = useTransition();
   const first = vm.sessions.find((s) => s.status !== "CANCELLED") ?? null;
   const defTimes = useMemo(() => [...new Set(vm.sessions.filter((s) => s.status !== "CANCELLED").map((s) => hm(s.startsAt)))].sort(), [vm.sessions]);
-  const tomorrow = addDays(todayYmd(), 1);
+  const tomorrow = addDays(today, 1);
   const [from, setFrom] = useState(tomorrow);
   const [to, setTo] = useState(addDays(tomorrow, 6));
   const [wd, setWd] = useState<number[]>([1, 2, 3, 4, 5, 6, 7]);
@@ -72,7 +72,7 @@ function Dialog({ unitSlug, vm, onClose }: { unitSlug: string; vm: EventVM; onCl
   const submit = () =>
     start(async () => {
       setErr(null);
-      const r = await createSessionsAction(unitSlug, { eventId: vm.event.id, mode: "RULE", from, to, weekdays: [...wd].sort(), times, durationMin: durN, capacity: capN });
+      const r = await callSafe(() => createSessionsAction(unitSlug, { eventId: vm.event.id, mode: "RULE", from, to, weekdays: [...wd].sort(), times, durationMin: durN, capacity: capN }));
       if (isFail(r)) return setErr(r);
       setRes(r as unknown as Result);
       router.refresh();

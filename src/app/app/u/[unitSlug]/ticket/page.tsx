@@ -21,5 +21,5 @@ export default async function TicketPage({ params }: { params: Promise<{ unitSlu
       </div>
     );
   }
-  return <EventList unitSlug={unitSlug} unitName={unit.name} vm={vm} />;
+  return <EventList unitSlug={unitSlug} unitName={unit.name} vm={vm} today={new Date(Date.now() + 7 * 3_600_000).toISOString().slice(0, 10)} />;
 }
