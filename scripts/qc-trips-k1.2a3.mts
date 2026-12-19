@@ -408,7 +408,7 @@ try {
   await st("R-1", "SN-1: คีย์สวิตช์ bool · ชั้น UNIT · ค่าเริ่ม false ทุกแม่แบบ · แก้ได้ด้วย ticket.settings.money (MONEY) เท่านั้น · help มี OQ261 · ทะเบียน ticket 17 คีย์ · STAFF settings.edit แก้ไม่ได้ (NO_PERMISSION) · settings.money แก้ได้", async () => {
     needSetup(); needA31(); const d = getDef(OD_KEY) ?? {}; const dv = Object.values(asRec(d.defaults) ?? {});
     eq([d.type, d.chain, d.group, d.editPermission, d.sensitivity, dv.length >= 2 && dv.every((x) => x === false), /OQ261/.test(String(d.helpTh ?? ""))], ["bool", ["UNIT"], "sell", "ticket.settings.money", "MONEY", true, true], "นิยาม");
-    eq(asArr((SET.mod?.listDefs as AnyFn)("ticket")).length, 17, "จำนวนคีย์ ticket");
+    eq(asArr((SET.mod?.listDefs as AnyFn)("ticket")).length, 19, "จำนวนคีย์ ticket"); // ORACLE-EDIT K1.3 a1 (ผู้คุมอนุมัติ 19 ธ.ค.): 17 → 19 (+ticket.sell.onlineEnabled +ticket.sell.slipEnabled ใบ K1.3 §3.1)
     const w = (u: string, perms: Rec) => call(SET.mod?.setSettings as AnyFn, { role: "STAFF", unitAccess: ["*"], permissions: perms, userId: U[u] }, { tenantId: tA }, [{ key: OD_KEY, scope: "UNIT", scopeId: uOD2, value: true }], { ackLegalWarn: true });
     const r1 = await w("sedit", { "ticket.settings.edit": true }); ok(r1.ok !== true && /NO_PERMISSION/.test(fmt(r1)), `settings.edit ต้องไม่ผ่าน ${fmt(r1)}`);
     const r2 = await w("smoney", { "ticket.settings.money": true }); ok(r2.ok === true, `settings.money ${fmt(r2)}`); await setSw(uOD2, false);

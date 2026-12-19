@@ -351,7 +351,8 @@ try {
   console.log("\n── S: สวิตช์ ──");
   await st("S-1", "ลงทะเบียน ticket.sell.onlineEnabled (bool · ค่าเริ่ม false) และ ticket.sell.slipEnabled (bool · false)", async () => {
     needSetup(); needBuilt();
-    const r = asRec(await (SET.mod?.resolveSettings as AnyFn)({ tenantId: tA }, ["ticket.sell.onlineEnabled", "ticket.sell.slipEnabled"], { unitId: uA })) ?? {};
+    // ORACLE-EDIT K1.3 a1 (ผู้คุมอนุมัติ 19 ธ.ค.): G-10 เปิดสวิตช์ uA ไปก่อนแล้ว ⇒ ตรวจค่าเริ่มบนหน่วย uSh (ไม่มีข้อใดเปิดก่อน S-1) · ค่าที่ตรวจเท่าเดิม
+    const r = asRec(await (SET.mod?.resolveSettings as AnyFn)({ tenantId: tA }, ["ticket.sell.onlineEnabled", "ticket.sell.slipEnabled"], { unitId: uSh })) ?? {};
     eq([asRec(r["ticket.sell.onlineEnabled"])?.value, asRec(r["ticket.sell.slipEnabled"])?.value], [false, false], "ค่าเริ่ม");
     ok(getDef?.("ticket.sell.slipEnabled"), "slipEnabled");
   });
@@ -359,7 +360,8 @@ try {
     needSetup(); needBuilt(); const ev = await mkEvent("S2", { unitId: uPos });
     const h = await holdOf(pctx(`ck-${hex(3)}`, uPos), ev, 1);
     eq([h.qq.ok, h.h.ok, h.h.code, asRec(h.h.details)?.reason], [true, false, "FORBIDDEN", "PUBLIC_NOT_ENABLED"], "ผล");
-    eq((await q(`SELECT 1 FROM "TicketHold" WHERE "unitId" = $1`, [uPos])).length, 0, "ไม่มี hold");
+    // ORACLE-EDIT K1.3 a1 (ผู้คุมอนุมัติ 19 ธ.ค.): G-3/G-4 สร้าง hold STAFF บน uPos ไว้ก่อน ⇒ นับเฉพาะรอบของอีเวนต์ S2 (sessionId = ev.s)
+    eq((await q(`SELECT 1 FROM "TicketHold" WHERE "unitId" = $1 AND "sessionId" = $2`, [uPos, ev.s])).length, 0, "ไม่มี hold");
   });
   await st("S-3", "เปิดที่หน่วยแต่ปิดที่อีเวนต์ (PRODUCT) ⇒ FORBIDDEN · อีเวนต์อื่นของหน่วยเดียวกันถือได้ (MU-13)", async () => {
     needSetup(); await onlineOn(uA); const e1 = await mkEvent("S3 ปิด"), e2 = await mkEvent("S3 เปิด");
