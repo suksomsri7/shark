@@ -892,7 +892,7 @@ try {
     }
     // ORACLE-EDIT SN-2 (ผู้คุม 26 พ.ย. · มติ E1): ตัวรับการลบลูกค้า (ตัด booker) = ตัวเขียนที่ 4 ใน pdpa.ts หรือ public-booking.ts
     // ORACLE-EDIT T1.6a2 รอบ 3 (มติ A1): ตัวเขียนที่ 5 = ย้ายรอบของร้าน (moveCancelledBookingInTx · booking.ts · ในงบ a2 ตามตัวช่วยเลน) — ข้อแบบ SN-1 (booker เท่าเดิมทั้งก้อน · รวมป้ายลบผู้จอง) อยู่ที่ qc-trips-t1.6 MV-3 MV-16
-    const t16a2MoveLine = (h: string): boolean => { if (!fromT16a2Lane(ROOT, BOOKING) || !h.startsWith(`${BOOKING}:`)) return false; const t = stripComments(read(BOOKING)); const i0 = t.indexOf("function moveCancelledBookingInTx"); if (i0 < 0) return false;
+    const t16a2MoveLine = (h: string): boolean => { if (!h.startsWith(`${BOOKING}:`)) return false; /* ORACLE-EDIT SN-2 (ผู้คุม 19 ธ.ค. 2569): เลิกผูกตัวช่วยเลน T1.6a2 — ใบรวมเข้าฐานแล้ว ตัวเขียนที่ 5 (moveCancelledBookingInTx · มติ A1) ยกเว้นเสมอ (LEAN §2) */ const t = stripComments(read(BOOKING)); const i0 = t.indexOf("function moveCancelledBookingInTx"); if (i0 < 0) return false;
       const j0 = t.indexOf("\nexport async function", i0 + 10); const a = t.slice(0, i0).split("\n").length, z = t.slice(0, j0 < 0 ? t.length : j0).split("\n").length; const ln = Number(h.split(":").pop()); return ln >= a && ln <= z; };
     hits.splice(0, hits.length, ...hits.filter((h) => !t16a2MoveLine(h)));
     const fs4 = hits.map((h) => h.replace(/:\d+$/, "")).sort();
