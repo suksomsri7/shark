@@ -13,11 +13,20 @@
 | 5 | MINOR | `createEventAs` แบบรอบเวลา `startAt <= now` ⇒ `VALIDATION PAST_SLOT {startsAt}` (กติกาเดียวกับ createSessions) · จอสร้างอีเวนต์แสดงผ่าน ErrorNotice เดิม (ข้อความ `err.VALIDATION.PAST_SLOT` เดียวกับกล่องสร้างเป็นชุด) | service.ts |
 | 6 | MINOR | **ถอยกลับแล้ว — รอผู้คุม** (ดูด้านล่าง) | — |
 
-## รอผู้คุมตัดสิน
+## คำตัดสินผู้คุม (19 ธ.ค.)
+- ข้อ 6 cap0: **ไม่อนุมัติ** ORACLE-EDIT a2 R-4 · คงการถอย · OQ276 · H-6 คงข้าม
+- ช่องว่าง audit "ยกเลิกแทรกก่อนผู้ชนะเขียน audit": ยอมรับตามที่เป็น
+- ข้อ 8: ข้าม · OQ277
+- รอบแก้ผู้ตรวจโค้ด (A–D) ทำแล้ว: audit ล้ม/รอล็อกเกิน ⇒ อ่านผลจริง · ล้มหลัง claim ⇒ logOps · ล้มก่อนรู้ผล + UNCERTAIN ⇒ PAYMENT_UNCERTAIN · ข้อสอบ H-7 (พิสูจน์กัดตัวกลายพันธุ์ "ลบ out.claimed = false" แล้ว: แดง) H-4b H-5b · H-2 ต้องมีรอบ PAID
+
+## ที่เคยรอผู้คุม (ก่อนตัดสิน)
 - **ข้อ 6 ความจุ 0**: `scripts/qc-trips-k1.2a2.mts` R-4 กรณี `cap0` ตรึง `createSessions … capacity: 0` ⇒ `ok:true` (ไม่สร้างแถวเพดานกลุ่ม) — แก้แล้ว a2 แดง R-4 จึงถอยกลับ (commit c98ca9bce → revert 0fc8db808) · ถ้าอนุมัติ ORACLE-EDIT R-4 (cap0 ⇒ VALIDATION หรือตัดกรณี cap0) ⇒ `git revert 0fc8db808` แล้วรัน `K12H_CAP_MIN=1` ชุด k1.2h (H-6)
 - **ข้อ 1 ช่องว่าง audit**: ลำดับ "claim PAID → ยกเลิกถือแถวก่อนผู้ชนะเขียน audit" ⇒ ผู้ชนะได้ STATE_CONFLICT ไม่มีแถว `ticket.order.markPaid` แต่ `ticket.order.cancel` บันทึก `wasPaid:true` และ outbox `ticket.order.paid` 1 แถว (+ บิล POS ถูก void) — ร่องรอยเงินอยู่ที่ audit ยกเลิก + outbox · ถ้าต้องการแถว markPaid ด้วย ต้องย้าย audit เข้าธุรกรรม claim (ขัด W-4 ของ a3-0 ที่ตรึงว่า audit ล้มไม่ทับผลเงิน)
 
 ## หนี้ (ไม่แก้รอบนี้)
+- ทาง AI `src/lib/ai/proposals.ts:1377` เรียก `markPaid` ตรง — แพ้แข่งยังตอบสำเร็จ และไม่มี audit
+- เช็กอินแข่งกับยกเลิกงาน: UPDATE อะตอมของเช็กอินไม่มีเงื่อนไขสถานะงาน/รอบ (ด่านเป็นการอ่านก่อน)
+- ผู้แพ้ได้ `STATE_CONFLICT` details.status = PAID ขณะผู้ claim กำลังถอยสถานะ (POS ล้ม) — สถานะที่แสดงชั่วคราวไม่ใช่สถานะจบ
 - **ข้อ 7** VALIDATION ไม่บอกช่อง (ชื่อ > 200 · ความจุ 99999999999 · ยาวรอบ 100000 นาที) — จอแสดง "ข้อมูลไม่ถูกต้อง" ทั่วไป
 - **ข้อ 8** ขายประเภทเดียว 2 บรรทัด 3+3 ตอนเหลือ 5 ⇒ `SOLD_OUT` คู่ `details.left:5` — **ข้าม**: ชุดเดิมตรึง SOLD_OUT เมื่อ left > 0 แบบบรรทัดเดียว (a3-0 P-9 quota 3 ขอ 4 · a2 R-7a) ⇒ เปลี่ยนเฉพาะกรณีหลายบรรทัดจะได้รหัสต่างกันในสถานการณ์เดียวกัน · ต้องมีมติ (รหัสใหม่/ปรับข้อความ SOLD_OUT ให้แสดง left)
 - **ข้อ 9** STAFF ไม่มีสิทธิ์ตั๋วเลย เรียก action ได้ HTTP 500 แทน FORBIDDEN
