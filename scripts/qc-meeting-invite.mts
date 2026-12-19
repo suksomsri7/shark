@@ -63,7 +63,7 @@ try {
   chk("MI-1.1", "ก่อนเชิญ → target ไม่เห็นห้อง PRIVATE", !visBefore.some((c) => c.id === chId), "ไม่เห็น", visBefore.map((c) => c.id).join(","));
 
   console.log("\n── admin เชิญ target → เป็นสมาชิก ──");
-  const inv1 = await m.addChannelMember(systemId, chId, adminUser, targetUser);
+  const inv1 = await m.addChannelMember(tA.id, systemId, chId, adminUser, targetUser);
   chk("MI-2.1", "admin เชิญ target → ok", inv1.ok === true, "ok", JSON.stringify(inv1).slice(0, 60));
   chk("MI-2.2", "listChannelMembers เห็น target", (await memberIdsOf(systemId, chId)).has(targetUser), "มี target", "see");
   chk("MI-2.3", "isChannelMember(target)=true", (await m.isChannelMember(chId, targetUser)) === true, "true", "see");
@@ -74,7 +74,7 @@ try {
 
   console.log("\n── idempotent: เชิญซ้ำ target → ไม่เบิ้ล ──");
   const before = (await memberIdsOf(systemId, chId)).size;
-  const inv2 = await m.addChannelMember(systemId, chId, adminUser, targetUser);
+  const inv2 = await m.addChannelMember(tA.id, systemId, chId, adminUser, targetUser);
   const after = (await memberIdsOf(systemId, chId)).size;
   chk("MI-4.1", "เชิญซ้ำ → ok (no-op)", inv2.ok === true, "ok", JSON.stringify(inv2).slice(0, 40));
   chk("MI-4.2", "จำนวนสมาชิกไม่เพิ่ม", before === after, String(before), String(after));
@@ -82,21 +82,22 @@ try {
   chk("MI-4.3", "ไม่มีแถวสมาชิกซ้ำ (1 แถว/คน)", rowCount === 1, "1", String(rowCount));
 
   console.log("\n── re-invite: target ออกห้อง แล้วเชิญกลับ → leftAt=null ──");
-  await m.leaveChannel(systemId, chId, targetUser);
+  await m.leaveChannel(tA.id, systemId, chId, targetUser);
   chk("MI-5.1", "หลังออก isChannelMember=false", (await m.isChannelMember(chId, targetUser)) === false, "false", "see");
-  const inv3 = await m.addChannelMember(systemId, chId, adminUser, targetUser);
+  const inv3 = await m.addChannelMember(tA.id, systemId, chId, adminUser, targetUser);
   chk("MI-5.2", "เชิญกลับ → ok", inv3.ok === true, "ok", JSON.stringify(inv3).slice(0, 40));
   chk("MI-5.3", "กลับเข้าห้อง (leftAt=null, isChannelMember=true)", (await m.isChannelMember(chId, targetUser)) === true, "true", "see");
   chk("MI-5.4", "ยังเป็น 1 แถว (re-join ล้าง leftAt ไม่สร้างใหม่)", (await prisma.meetingChannelMember.count({ where: { channelId: chId, userId: targetUser } })) === 1, "1", String(await prisma.meetingChannelMember.count({ where: { channelId: chId, userId: targetUser } })));
 
   console.log("\n── policy: non-admin member เชิญ → ปฏิเสธ ──");
-  await m.joinChannel(tA.id, systemId, chId, memberUser); // member เข้าห้องเอง (ไม่ใช่ admin)
-  const invByMember = await m.addChannelMember(systemId, chId, memberUser, nonStaffUser);
+  // member ธรรมดา (ไม่ใช่ admin) ในห้อง PRIVATE — รีวิว MCP: joinChannel เข้าห้อง PRIVATE เองไม่ได้แล้ว ⇒ ตั้งแถวสมาชิกตรง (เท่ากับถูกเชิญมา)
+  await prisma.meetingChannelMember.create({ data: { tenantId: tA.id, systemId, channelId: chId, userId: memberUser, isAdmin: false } });
+  const invByMember = await m.addChannelMember(tA.id, systemId, chId, memberUser, nonStaffUser);
   chk("MI-6.1", "non-admin เชิญ → ปฏิเสธ", invByMember.ok === false, "false", JSON.stringify(invByMember).slice(0, 60));
-  chk("MI-6.2", "ผู้เชิญที่ไม่อยู่ในห้องเลย → ปฏิเสธ", (await m.addChannelMember(systemId, chId, "ไม่มี-user", targetUser)).ok === false, "false", "see");
+  chk("MI-6.2", "ผู้เชิญที่ไม่อยู่ในห้องเลย → ปฏิเสธ", (await m.addChannelMember(tA.id, systemId, chId, "ไม่มี-user", targetUser)).ok === false, "false", "see");
 
   console.log("\n── staff guard: target ไม่ใช่ staff accepted → ปฏิเสธ ──");
-  const invNonStaff = await m.addChannelMember(systemId, chId, adminUser, nonStaffUser);
+  const invNonStaff = await m.addChannelMember(tA.id, systemId, chId, adminUser, nonStaffUser);
   chk("MI-7.1", "เชิญคนที่ Membership ยังไม่ accept → ปฏิเสธ", invNonStaff.ok === false, "false", JSON.stringify(invNonStaff).slice(0, 60));
   chk("MI-7.2", "nonStaff ไม่ถูกเพิ่มเป็นสมาชิก", !(await memberIdsOf(systemId, chId)).has(nonStaffUser), "ไม่มี", "see");
 
@@ -107,9 +108,9 @@ try {
   // สร้างสมาชิกแบบ legacy: ทั้งหมด isAdmin=false (ไม่มี admin เลย)
   await prisma.meetingChannelMember.create({ data: { tenantId: tA.id, systemId, channelId: legacy.id, userId: adminUser, isAdmin: false } });
   await prisma.meetingChannelMember.create({ data: { tenantId: tA.id, systemId, channelId: legacy.id, userId: memberUser, isAdmin: false } });
-  const legacyByCreator = await m.addChannelMember(systemId, legacy.id, adminUser, targetUser);
+  const legacyByCreator = await m.addChannelMember(tA.id, systemId, legacy.id, adminUser, targetUser);
   chk("MI-8.1", "ห้องไม่มี admin → ผู้สร้างเชิญได้", legacyByCreator.ok === true, "ok", JSON.stringify(legacyByCreator).slice(0, 60));
-  const legacyByMember = await m.addChannelMember(systemId, legacy.id, memberUser, nonStaffUser);
+  const legacyByMember = await m.addChannelMember(tA.id, systemId, legacy.id, memberUser, nonStaffUser);
   chk("MI-8.2", "ห้องไม่มี admin + ผู้เชิญไม่ใช่ผู้สร้าง → ปฏิเสธ (conservative)", legacyByMember.ok === false, "false", JSON.stringify(legacyByMember).slice(0, 60));
 
   console.log("\n── cross-tenant: staff ร้าน A เชิญเข้าห้องร้าน B ไม่ได้ ──");
@@ -120,10 +121,10 @@ try {
   const chB = await m.createChannel({ tenantId: tB.id, systemId: sysB.id, name: `ห้อง-B-${stamp}`, kind: "PRIVATE", createdByUserId: adminB });
   if (!chB.ok) throw new Error("createChannel B failed");
   // adminB (admin ห้อง B) เชิญ targetUser (staff ของ A ไม่ใช่ B) → staff guard ปฏิเสธ
-  const crossStaff = await m.addChannelMember(sysB.id, chB.id, adminB, targetUser);
+  const crossStaff = await m.addChannelMember(tB.id, sysB.id, chB.id, adminB, targetUser);
   chk("MI-9.1", "เชิญ staff ต่างร้านเข้าห้อง → ปฏิเสธ (staff guard)", crossStaff.ok === false, "false", JSON.stringify(crossStaff).slice(0, 60));
   // adminUser (ร้าน A ไม่อยู่ห้อง B) เชิญ adminB → inviter ไม่ใช่สมาชิกห้อง B → ปฏิเสธ
-  const crossInviter = await m.addChannelMember(sysB.id, chB.id, adminUser, adminB);
+  const crossInviter = await m.addChannelMember(tB.id, sysB.id, chB.id, adminUser, adminB);
   chk("MI-9.2", "ผู้เชิญไม่ได้อยู่ในห้อง (ต่างร้าน) → ปฏิเสธ", crossInviter.ok === false, "false", JSON.stringify(crossInviter).slice(0, 60));
 } catch (e) {
   chk("CRASH", "harness ทำงานจนจบ", false, "จบปกติ", e instanceof Error ? e.message.slice(0, 140) : String(e));

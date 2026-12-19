@@ -160,7 +160,7 @@ try {
     const unknown = [...seen].filter((m) => !mods.has(m));
     chk("B-0", "AI_MODULES ∪ ALWAYS_ON ครอบทุก module ที่ด่านเครื่องมือ/kind รู้จัก", unknown.length === 0, `ไม่อยู่ในรายการ: ${unknown.join(", ")}`);
     const a0 = await acc.getAccess(tid);
-    chk("B-1", "getAccess ร้านใหม่: ทุกโมดูล DRAFT ยกเว้น chat READ · ครบทุก AI_MODULES", (acc.AI_MODULES as string[]).every((m) => a0[m] === (m === "chat" ? "READ" : "DRAFT")) && Object.keys(a0).length === (acc.AI_MODULES as string[]).length, JSON.stringify(a0).slice(0, 160));
+    chk("B-1", "getAccess ร้านใหม่: ทุกโมดูล DRAFT ยกเว้น chat READ · meeting OFF (มติเจ้าของ MCP) · ครบทุก AI_MODULES", (acc.AI_MODULES as string[]).every((m) => a0[m] === (m === "chat" ? "READ" : m === "meeting" ? "OFF" : "DRAFT")) && Object.keys(a0).length === (acc.AI_MODULES as string[]).length, JSON.stringify(a0).slice(0, 160));
     const e1 = await throws(() => acc.setAccess(tid, { userId: U.mgr, membership: MGR.membership }, "pos", "OFF"));
     const e2 = await throws(() => acc.setAccess(tid, { userId: U.staff, membership: STAFF.membership }, "pos", "OFF"));
     let fe = false; try { await acc.setAccess(tid, { userId: U.mgr, membership: MGR.membership }, "pos", "OFF"); } catch (e) { fe = e instanceof ForbiddenError; }

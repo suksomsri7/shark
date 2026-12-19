@@ -29,6 +29,17 @@ import { memberTools } from "./tools-member";
 import { crmTools } from "./tools-crm";
 import { posTools } from "./tools-pos"; // POS P3.9 ▸ R1 ◂
 import { hrTools } from "./tools-hr"; // HR H4.3 ▸ เครื่องมือ HR 6 ตัว (อ่าน 4 · เสนอ 2) ◂
+// MCP batch A (16 ธ.ค.) ▸ เครื่องมืออ่านของระบบบาง 7 ระบบ (นัด · คิว · แชทลูกค้า · แชทภายใน · คลังความรู้ · คูปอง · สินค้า/สต็อก) ◂
+import { bookingReadTools } from "./tools-booking";
+import { queueReadTools } from "./tools-queue";
+import { chatReadTools } from "./tools-chat";
+import { meetingReadTools } from "./tools-meeting";
+import { kbReadTools } from "./tools-kb";
+import { couponReadTools } from "./tools-coupon";
+import { inventoryReadTools } from "./tools-inventory";
+import { bookingWriteTools } from "./tools-write-booking"; // MCP batch B ▸ เสนอ (ข้อเสนอให้คนกด) ◂
+import { chatWriteTools, meetingWriteTools } from "./tools-write-chat";
+import { miscWriteTools } from "./tools-write-misc";
 import { createProposal, isKnownKind as isKnownKindName, type ProposalKind } from "./proposals";
 import { CHAT_SEND_BODY_MAX } from "./secretary/chat-send"; // SEC S1.12 (pure — ใช้ตอนโหลดโมดูล) ◂
 import { createPlan } from "./plans";
@@ -2802,6 +2813,19 @@ function registryTools(): AiTool[] {
     ...hrTools(),
     // CAL1.7 ▸ ปฏิทินส่วนตัวของผู้ใช้ (เตือนฉัน/นัดส่วนตัว · ไม่มีผู้รับ · ไม่ผ่านด่านอนุมัติ — สัญญา 32 §9) ◂
     ...calendarTools(),
+    // MCP batch A ▸ อ่านอย่างเดียว 29 ตัว — ด่านสิทธิ์ต่อชื่ออยู่ที่ tool-access.ts (HAND_TOOL_ACCESS · ประตูเว็บเดียวกับหน้านั้น) ◂
+    ...bookingReadTools(),
+    ...queueReadTools(),
+    ...chatReadTools(),
+    ...meetingReadTools(),
+    ...kbReadTools(),
+    ...couponReadTools(),
+    ...inventoryReadTools(),
+    // MCP batch B ▸ เสนอ 26 ตัว (action) — kind ชุด B (kind-tables BATCH_B_KINDS) · ลงมือที่ proposals-batch-b.ts ด้วยสิทธิ์ของคนกด ◂
+    ...bookingWriteTools(),
+    ...chatWriteTools(),
+    ...meetingWriteTools(),
+    ...miscWriteTools(),
   ];
 }
 

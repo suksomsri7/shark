@@ -74,11 +74,10 @@ export async function joinChannelAction(formData: FormData) {
   assertMeetingCan(auth, "meeting.channel.join");
   const systemId = String(formData.get("systemId") ?? "");
   const channelId = String(formData.get("channelId") ?? "");
-  if (systemId && channelId) {
-    await joinChannel(auth.active.tenantId, systemId, channelId, auth.user.id);
-  }
+  // ด่านห้อง (ร้าน/workspace · ไม่เก็บถาวร · PUBLIC เท่านั้น) อยู่ใน joinChannel
+  const res = systemId && channelId ? await joinChannel(auth.active.tenantId, systemId, channelId, auth.user.id) : { ok: false as const };
   revalidateMeeting(systemId);
-  redirect(meetingPath(systemId, channelId));
+  redirect(meetingPath(systemId, res.ok ? channelId : undefined));
 }
 
 export async function leaveChannelAction(formData: FormData) {
@@ -86,7 +85,7 @@ export async function leaveChannelAction(formData: FormData) {
   assertMeetingCan(auth, "meeting.channel.leave");
   const systemId = String(formData.get("systemId") ?? "");
   const channelId = String(formData.get("channelId") ?? "");
-  if (systemId && channelId) await leaveChannel(systemId, channelId, auth.user.id);
+  if (systemId && channelId) await leaveChannel(auth.active.tenantId, systemId, channelId, auth.user.id);
   revalidateMeeting(systemId);
   redirect(meetingPath(systemId));
 }
@@ -99,7 +98,7 @@ export async function addChannelMemberAction(formData: FormData) {
   const targetUserId = String(formData.get("targetUserId") ?? "");
   if (systemId && channelId && targetUserId) {
     // guard สิทธิ์ห้อง (แอดมิน/ผู้สร้าง) อยู่ใน addChannelMember
-    await addChannelMember(systemId, channelId, auth.user.id, targetUserId);
+    await addChannelMember(auth.active.tenantId, systemId, channelId, auth.user.id, targetUserId);
   }
   revalidateMeeting(systemId);
   redirect(meetingPath(systemId, channelId));
@@ -111,9 +110,8 @@ export async function archiveChannelAction(formData: FormData) {
   const systemId = String(formData.get("systemId") ?? "");
   const channelId = String(formData.get("channelId") ?? "");
   if (systemId && channelId) {
-    // เฉพาะแอดมินของห้อง
-    const member = await isChannelMember(channelId, auth.user.id);
-    if (member) await archiveChannel(systemId, channelId);
+    // ห้องของร้าน/workspace นี้ + ผู้สั่งเป็นสมาชิกห้อง — ตรวจใน archiveChannel
+    await archiveChannel(auth.active.tenantId, systemId, channelId, auth.user.id);
   }
   revalidateMeeting(systemId);
   redirect(meetingPath(systemId));
@@ -128,7 +126,7 @@ export async function postMessageAction(formData: FormData) {
   const body = String(formData.get("body") ?? "");
   const threadParentId = String(formData.get("threadParentId") ?? "").trim() || null;
   if (!systemId || !channelId || !body.trim()) return;
-  // ต้องเป็นสมาชิกห้องก่อนถึงโพสต์ได้
+  // ต้องเป็นสมาชิกห้องก่อนถึงโพสต์ได้ · ห้อง (ร้าน/workspace) + ต้นเธรด (ห้องเดียวกัน · ข้อความหลัก · ไม่ถูกลบ) ตรวจใน postMessage
   const member = await isChannelMember(channelId, auth.user.id);
   if (member) {
     await postMessage({
@@ -153,7 +151,7 @@ export async function editMessageAction(formData: FormData) {
   const body = String(formData.get("body") ?? "");
   const threadParentId = String(formData.get("threadParentId") ?? "").trim() || null;
   if (systemId && messageId && body.trim()) {
-    await editMessage({ systemId, messageId, userId: auth.user.id, body });
+    await editMessage({ tenantId: auth.active.tenantId, systemId, messageId, userId: auth.user.id, body });
   }
   revalidateMeeting(systemId);
   redirect(meetingPath(systemId, channelId, threadParentId ?? undefined));
@@ -167,7 +165,7 @@ export async function deleteMessageAction(formData: FormData) {
   const messageId = String(formData.get("messageId") ?? "");
   const threadParentId = String(formData.get("threadParentId") ?? "").trim() || null;
   if (systemId && messageId) {
-    await deleteMessage({ systemId, messageId, userId: auth.user.id });
+    await deleteMessage({ tenantId: auth.active.tenantId, systemId, messageId, userId: auth.user.id });
   }
   revalidateMeeting(systemId);
   redirect(meetingPath(systemId, channelId, threadParentId ?? undefined));

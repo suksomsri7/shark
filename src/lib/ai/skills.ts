@@ -336,8 +336,14 @@ export const SKILLS: Skill[] = [
   {
     id: "inventory",
     label: "สินค้า/บริการ",
-    summary: "Stock: low-stock alerts, receive goods, create items, adjust or consume stock.",
-    tools: ["low_stock", "inventory_receive", "inventory_create_item", "inventory_adjust", "inventory_consume"],
+    summary: "Products, services and stock: search items, item detail, movement history, stock summary, low stock; receive, create, adjust, consume or transfer stock; edit or archive an item.",
+    tools: [
+      "low_stock", "inventory_receive", "inventory_create_item", "inventory_adjust", "inventory_consume",
+      // MCP batch A ▸ อ่าน (คีย์ = canReadInventory ของหน้าคลัง) ◂
+      "inventory_search_items", "inventory_get_item", "inventory_item_movements", "inventory_stock_summary",
+      // MCP batch B ▸ เสนอ: แก้ข้อมูลสินค้า (ราคาบริการแยกบรรทัดในข้อเสนอ) · โอนระหว่างคลัง · เก็บถาวร ◂
+      "inventory_update_item", "inventory_transfer_stock", "inventory_archive_item",
+    ],
     systems: ["INVENTORY"],
   },
   {
@@ -383,8 +389,16 @@ export const SKILLS: Skill[] = [
   {
     id: "booking",
     label: "นัดหมายและคิว",
-    summary: "Appointments and walk-in queue: today's bookings, create an appointment, refund a deposit that is due, waiting queue, issue a queue ticket, upcoming schedule.",
-    tools: ["today_appointments", "booking_create_appointment", "refund_booking_deposit", "queue_waiting", "queue_issue_ticket", "upcoming_schedule"], // SEC S1.12 ▸ + refund_booking_deposit ◂
+    summary: "Appointments and walk-in queue: services, providers, free slots, opening hours and holidays, appointments by date/status/customer, one appointment, create, confirm, check in or reschedule an appointment, set holidays and which services are bookable, refund a due deposit; queue board, ticket status, daily queue stats, issue, call, serve, skip, finish, cancel or transfer tickets; upcoming schedule.",
+    tools: [
+      "today_appointments", "booking_create_appointment", "refund_booking_deposit", "queue_waiting", "queue_issue_ticket", "upcoming_schedule", // SEC S1.12 ▸ + refund_booking_deposit ◂
+      // MCP batch A ▸ อ่าน — นัด (requireUnit + lineAccess) · คิว (requireUnit) ◂
+      "booking_list_services", "booking_list_staff", "booking_available_slots", "booking_appointments", "booking_get_appointment", "booking_opening_hours", "booking_closures",
+      "queue_board", "queue_setup", "queue_ticket_status", "queue_day_stats",
+      // MCP batch B ▸ เสนอ — นัด (ยืนยัน/มาถึง · เลื่อน · วันพิเศษ · เปิด/ปิดรับจองบริการ) · คิว (ปุ่มของเคาน์เตอร์ทีละปุ่ม) ◂
+      "booking_set_appointment_status", "booking_reschedule_appointment", "booking_add_closure", "booking_remove_closure", "booking_set_service_offered",
+      "queue_call_next", "queue_recall_ticket", "queue_skip_ticket", "queue_serve_ticket", "queue_mark_done", "queue_cancel_ticket", "queue_recall_skipped", "queue_transfer_ticket",
+    ],
     systems: ["BOOKING", "QUEUE"],
   },
   {
@@ -507,15 +521,35 @@ export const SKILLS: Skill[] = [
   {
     id: "chat",
     label: "แชทลูกค้า",
-    summary: "Customer chat: conversations with unread messages; propose a message to a customer linked to a member/CRM record (sent only after approval).",
-    tools: ["chat_unread_conversations", "send_customer_message"], // SEC S1.12 ▸ + ข้อเสนอส่งถึงลูกค้า ◂
+    summary: "Customer chat: list and filter conversations, read a conversation, unread chats, connected channels, chat business hours; assign a conversation, change its status, label it or link the customer to a member; propose a message to a customer linked to a member/CRM record (sent only after approval).",
+    tools: [
+      "chat_unread_conversations", "send_customer_message", // SEC S1.12 ▸ + ข้อเสนอส่งถึงลูกค้า ◂
+      "chat_list_conversations", "chat_get_thread", "chat_channels", "chat_business_hours", // MCP batch A ▸ อ่าน (chat.conversation.read + สาขา) ◂
+      "chat_assign_conversation", "chat_set_conversation_status", "chat_link_customer", "chat_tag_conversation", // MCP batch B ▸ เสนอ ◂
+    ],
     systems: ["CHAT"],
   },
   {
     id: "knowledge",
     label: "คลังความรู้",
-    summary: "Knowledge base: write an article, save a durable business fact learned in conversation.",
-    tools: ["kb_create_article", "kb_auto_save"],
+    summary: "Knowledge base: list articles and categories, read one article in full, write or edit an article, save a durable business fact learned in conversation.",
+    tools: ["kb_create_article", "kb_auto_save", "kb_list_articles", "kb_list_categories", "kb_get_article", "kb_update_article"], // MCP batch A ▸ + อ่าน 3 ◂ · batch B ▸ + แก้บทความ ◂
+  },
+  {
+    // MCP batch A ▸ แชทภายในองค์กร (Meeting) — อ่านอย่างเดียว · เห็นตามตัวคน (ห้องสาธารณะ + ห้องที่เป็นสมาชิก) ◂
+    id: "meeting",
+    label: "แชทภายในองค์กร",
+    summary: "Internal team chat: rooms you can see, latest messages of a room you belong to, a thread, room members; post or reply, create a room, join a public room, invite a member.",
+    tools: ["meeting_list_channels", "meeting_channel_messages", "meeting_thread", "meeting_channel_members", "meeting_post_message", "meeting_create_channel", "meeting_join_channel", "meeting_invite_member"],
+    systems: ["MEETING"],
+  },
+  {
+    // MCP batch A ▸ คูปอง (อ่าน) — แยกจากสกิล members เพื่อไม่ปน tool รุ่นแรก (ก) ของสกิลนั้น · coupon_create คงอยู่ที่เดิม ◂
+    id: "coupons",
+    label: "คูปองส่วนลด",
+    summary: "Discount coupons: list coupons and their status, one coupon in full, check a code against a bill amount, switch a coupon on or off.",
+    tools: ["coupon_list", "coupon_get", "coupon_validate", "coupon_set_active"],
+    systems: ["COUPON"],
   },
   {
     id: "automation",

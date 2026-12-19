@@ -187,6 +187,7 @@ export async function MeetingContent({
             <p className="text-sm text-[color:var(--color-muted)]">ยังไม่มีห้อง</p>
           ) : threadParentId ? (
             <ThreadPane
+              tenantId={tenantId}
               systemId={systemId}
               channel={active}
               threadParentId={threadParentId}
@@ -507,6 +508,7 @@ function ChannelHeader({
 }
 
 async function ThreadPane({
+  tenantId,
   systemId,
   channel,
   threadParentId,
@@ -514,6 +516,7 @@ async function ThreadPane({
   nameOf,
   base,
 }: {
+  tenantId: string;
   systemId: string;
   channel: ChannelView;
   threadParentId: string;
@@ -521,7 +524,8 @@ async function ThreadPane({
   nameOf: (uid: string) => string;
   base: string;
 }) {
-  const { parent, replies } = await listThread(systemId, threadParentId);
+  // MCP รีวิว ▸ เธรดคืนเฉพาะเมื่อต้นเธรดอยู่ในห้องที่กำลังดู + ผู้ดูเป็นสมาชิกห้อง (ด่านอยู่ใน listThread) ◂
+  const { parent, replies } = await listThread({ tenantId, systemId, channelId: channel.id, threadParentId, viewerUserId: userId });
   return (
     <>
       <div className="flex items-center justify-between border-b pb-2">

@@ -22,7 +22,7 @@
 //
 // 🔴 ห้าม import บริการที่ลาก `@/lib/env` (fitness F10 โหลดทะเบียนนี้ในโหมดไร้ env)
 
-import { evaluate, type MembershipCtx } from "@/lib/core/rbac";
+import { canReadInventory, evaluate, type MembershipCtx } from "@/lib/core/rbac";
 import { crmCan, crmApi } from "@/lib/modules/crm";
 import { canReadMember, hasMemberPerm, isUnitScoped, toMemberActor } from "@/lib/modules/member/access";
 import { membershipCanAccount } from "@/lib/modules/account/api/actor";
@@ -32,6 +32,7 @@ import { accountToolInfos, accountToolScope } from "./account-ops";
 import { kanbanMembershipCan, kanbanToolInfos, kanbanToolScope } from "./kanban-ops";
 import { aiActorMembership, isGeneralKeyActor, type AiActor, type AiApiKeyActor } from "./actor";
 import { kindAccessOf } from "./proposals";
+import { kindAccessKeysOf, PERSON_ONLY_KIND_MODULES } from "./kind-tables";
 import { toolAllowedForApiKey } from "./skills";
 import { levelVerdict, type AccessMap } from "./secretary/access-rules"; // SEC S1.3 ▸ ระดับต่อระบบ (ไฟล์ pure ไม่ import อะไร) ◂
 
@@ -63,6 +64,9 @@ type HandRule = {
 const BRANCH: HandRule = { needs: [], branchScoped: true };
 
 const OPEN: HandRule = { needs: [] };
+
+/** MCP batch A ▸ ประตูอ่านของหน้าคลัง (inventory/guard.ts INVENTORY_READ_ACTION) — ตัดสินด้วย `canReadInventory` ใน membershipCan */
+const INVENTORY_READ: AccessQuery = { module: "inventory", action: "inventory.item.read" };
 
 /**
  * เครื่องมือเขียนมือที่ไม่ใช่ "เสนอ" (tools.ts) — ชื่อที่ไม่อยู่ที่นี่ / HAND_ACTION_KIND / ทะเบียนโมดูล = ปฏิเสธ (ปิดไว้ก่อน)
@@ -115,6 +119,43 @@ export const HAND_TOOL_ACCESS: Readonly<Record<string, HandRule>> = {
   hr_late_report: { needs: [], needsPerson: true, scopedData: true },
   hr_labor_percent: { needs: [], needsPerson: true, scopedData: true },
   hr_leave_balance: { needs: [], needsPerson: true, scopedData: true },
+  // ── MCP batch A (16 ธ.ค.) ▸ เครื่องมืออ่านของระบบบาง — คีย์/ขอบเขต = ประตูเว็บของหน้าที่แสดงข้อมูลเดียวกัน (หัวไฟล์ tools-<โมดูล>.ts) ──
+  // นัดหมาย: แท็บ /app/u/[unit]/booking/** = requireUnit (ไม่มีคีย์อ่าน) ⇒ BRANCH แบบ today_appointments · นัดของกิจการคิวแถวเดียวตรวจ lineAccess ในเครื่องมือ
+  booking_list_services: BRANCH,
+  booking_list_staff: BRANCH,
+  booking_available_slots: BRANCH,
+  booking_appointments: BRANCH,
+  booking_get_appointment: BRANCH,
+  booking_opening_hours: BRANCH,
+  booking_closures: BRANCH,
+  // บัตรคิว: /app/u/[unit]/queue = requireUnit ⇒ BRANCH แบบ queue_waiting
+  queue_board: BRANCH,
+  queue_setup: BRANCH,
+  queue_ticket_status: BRANCH,
+  queue_day_stats: BRANCH,
+  // แชทลูกค้า: chat/guard requireChatRead (กล่องแชท · ห้อง · หน้าเชื่อมช่องทาง) + unitAccessWhere/canAccessConvUnit ในเครื่องมือ
+  chat_list_conversations: { needs: [{ module: "chat", action: "chat.conversation.read" }] },
+  chat_get_thread: { needs: [{ module: "chat", action: "chat.conversation.read" }] },
+  chat_channels: { needs: [{ module: "chat", action: "chat.conversation.read" }] },
+  chat_business_hours: { needs: [{ module: "chat", action: "chat.conversation.read" }] },
+  // แชทภายใน: หน้า /app/sys/[id]/meeting ไม่มีคีย์อ่าน · เห็นห้อง/ข้อความตาม "ตัวคน" (listVisibleChannels · isChannelMember) ⇒ คนในร้านเท่านั้น
+  meeting_list_channels: { needs: [], memberOnly: true },
+  meeting_channel_messages: { needs: [], memberOnly: true },
+  meeting_thread: { needs: [], memberOnly: true },
+  meeting_channel_members: { needs: [], memberOnly: true },
+  // คลังความรู้: /app/kb · /app/kb/[id] = requireTenant ⇒ OPEN แบบ kb_search
+  kb_list_articles: OPEN,
+  kb_list_categories: OPEN,
+  kb_get_article: OPEN,
+  // คูปอง: /app/sys/[id]/coupon/list + testValidateAction = requireTenant ⇒ OPEN แบบ reward_list_redemptions
+  coupon_list: OPEN,
+  coupon_get: OPEN,
+  coupon_validate: OPEN,
+  // สินค้า/สต็อก: requireInventoryPage = canReadInventory (HF-INV-0) — membershipCan ตัดสินคีย์นี้ด้วยตัวเดียวกัน (ด้านล่าง)
+  inventory_search_items: { needs: [INVENTORY_READ] },
+  inventory_get_item: { needs: [INVENTORY_READ] },
+  inventory_item_movements: { needs: [INVENTORY_READ] },
+  inventory_stock_summary: { needs: [INVENTORY_READ] },
 };
 
 /** เครื่องมือเสนอการกระทำที่เขียนมือ → kind ของข้อเสนอ (ชื่อไม่ตรงกันเฉพาะ schedule_task) */
@@ -154,6 +195,33 @@ export const HAND_ACTION_KIND: Readonly<Record<string, string>> = {
   send_customer_message: "chat.send", // SEC S1.12 ▸ R-K14 chat.message.send ของคนกดอนุมัติ · ระดับ chat ต้อง DRAFT (ค่าเริ่มต้น READ ⇒ ไม่ยื่น) ◂
   hr_draft_roster: "hr_draft_roster", // HR H4.3 ▸ ร่างตารางกะ (คนกด = hr.employee.create + สาขาของทุกช่อง) ◂
   hr_flag_pattern: "hr_flag_pattern", // HR H4.3 ▸ บันทึกข้อสังเกตส่วนตัว (คนกด = ผู้ดูข้อมูลบันทึก) ◂
+  // MCP batch B ▸ ข้อเสนอเขียนของ 8 ระบบ — คีย์ของผู้เสนอ = คีย์ของคนกด (kindAccessOf · KIND_ACCESS_ANY_OF) · รายสาขา/รายแถวตรวจในเครื่องมือ ◂
+  booking_set_appointment_status: "booking_set_status",
+  booking_reschedule_appointment: "booking_reschedule",
+  booking_add_closure: "booking_add_closure",
+  booking_remove_closure: "booking_remove_closure",
+  booking_set_service_offered: "booking_set_service_offered",
+  queue_call_next: "queue_call_next",
+  queue_recall_ticket: "queue_recall",
+  queue_skip_ticket: "queue_skip",
+  queue_serve_ticket: "queue_serve",
+  queue_mark_done: "queue_mark_done",
+  queue_cancel_ticket: "queue_cancel_ticket",
+  queue_recall_skipped: "queue_recall_skipped",
+  queue_transfer_ticket: "queue_transfer",
+  chat_assign_conversation: "chat_assign",
+  chat_set_conversation_status: "chat_set_status",
+  chat_link_customer: "chat_link_customer",
+  chat_tag_conversation: "chat_tag",
+  meeting_post_message: "meeting_post",
+  meeting_create_channel: "meeting_create_channel",
+  meeting_join_channel: "meeting_join_channel",
+  meeting_invite_member: "meeting_invite",
+  kb_update_article: "kb_update_article",
+  coupon_set_active: "coupon_set_active",
+  inventory_update_item: "inventory_update_item",
+  inventory_transfer_stock: "inventory_transfer",
+  inventory_archive_item: "inventory_archive_item",
 };
 
 /**
@@ -180,6 +248,28 @@ export const HAND_TOOL_MODULE: Readonly<Record<string, string>> = {
   hr_leave_balance: "hr",
   hr_draft_roster: "hr",
   hr_flag_pattern: "hr",
+  // MCP batch A ▸ เครื่องมืออ่านของระบบบาง (needs ว่าง ⇒ ต้องประกาศโมดูลที่นี่ · แชท/คลังได้โมดูลจาก needs อยู่แล้ว) ◂
+  booking_list_services: "booking",
+  booking_list_staff: "booking",
+  booking_available_slots: "booking",
+  booking_appointments: "booking",
+  booking_get_appointment: "booking",
+  booking_opening_hours: "booking",
+  booking_closures: "booking",
+  queue_board: "queue",
+  queue_setup: "queue",
+  queue_ticket_status: "queue",
+  queue_day_stats: "queue",
+  meeting_list_channels: "meeting",
+  meeting_channel_messages: "meeting",
+  meeting_thread: "meeting",
+  meeting_channel_members: "meeting",
+  kb_list_articles: "kb",
+  kb_list_categories: "kb",
+  kb_get_article: "kb",
+  coupon_list: "coupon",
+  coupon_get: "coupon",
+  coupon_validate: "coupon",
 };
 
 /**
@@ -247,6 +337,10 @@ export function membershipCan(m: MembershipCtx, q: AccessQuery, userId = ""): bo
       return membershipCanAccount(m, q.action);
     case "kanban":
       return kanbanMembershipCan(m, q.action);
+    case "inventory":
+      // MCP batch A ▸ คีย์อ่านของคลัง = ตัวตัดสินเดียวกับหน้าเว็บ (`canReadInventory` · HF-INV-0: สิทธิ์เขียนคลังใด ๆ ⇒ อ่านได้) ·
+      //   คีย์อื่นของคลัง (ข้อเสนอ receive/adjust/consume/create/po) = evaluate ตามเดิมทุกไบต์ ◂
+      return q.action === INVENTORY_READ.action ? canReadInventory(m) : evaluate(m, q);
     default:
       return evaluate(m, q);
   }
@@ -310,6 +404,7 @@ function membershipToolVerdict(actor: AiActor, name: string, opts: { crmLegacyLe
     }
     if (hand?.memberOnly) return DENY_KEY; // calendar_b ▸ review b m2 ◂
     if (hand) return apiKeyHandOk(actor, hand) ? OK : DENY_KEY;
+    if (kind && kindNeedsPerson(kind)) return DENY_KEY; // MCP batch B ▸ แชทภายใน = คนในร้านเท่านั้น (แบบเครื่องมืออ่าน memberOnly) ◂
     if (kind) return actorCanConfirmKind(actor, kind) ? OK : DENY_KEY;
     return isGeneralKeyActor(actor) ? OK : DENY_KEY; // propose_plan
   }
@@ -321,6 +416,13 @@ function membershipToolVerdict(actor: AiActor, name: string, opts: { crmLegacyLe
     return { ok: false, reason: "คุณไม่มีสิทธิ์ดูข้อมูลส่วนนี้: ข้อมูลแยกตามสาขา และบัญชีนี้ยังไม่ได้รับสิทธิ์สาขาใดเลย (ไม่ได้แปลว่าไม่มีข้อมูล) — ขอให้เจ้าของร้านกำหนดสาขาให้ก่อน" };
   }
   if (hand?.memberOnly && actor.kind !== "member") return { ok: false, reason: "ปฏิทินส่วนตัวใช้ได้เฉพาะสมาชิกในแอป" }; // calendar_b ◂
+  if (kind && kindNeedsPerson(kind) && actor.kind !== "member") return { ok: false, reason: "รายการนี้ทำในนามคนในร้านเท่านั้น งานอัตโนมัติจึงเสนอไม่ได้" }; // MCP batch B ◂
+  // MCP batch B ▸ kind ที่ปุ่มเว็บยอมคีย์ใดคีย์หนึ่ง (KIND_ACCESS_ANY_OF) — ผ่านเมื่อถือคีย์ใดก็ได้ (ตัวเดียวคือ KIND_ACCESS เดิมทุกไบต์) ◂
+  if (kind && !hand) {
+    const keys = kindAccessKeysOf(kind);
+    if (keys.length === 0) return denyMember({ module: "ai", action: "__unknown_kind__" });
+    return membershipCanKind(m, kind, userId) ? OK : denyMember(keys[0]!);
+  }
   if (hand?.needsPerson && actor.kind !== "member") {
     return { ok: false, reason: "งานอัตโนมัติไม่มีสิทธิ์ดูรายการนี้: รายการรออนุมัติขึ้นกับว่าใครเป็นผู้อนุมัติ (ไม่ได้แปลว่าไม่มีรายการรออนุมัติ)" };
   }
@@ -340,16 +442,28 @@ function membershipToolVerdict(actor: AiActor, name: string, opts: { crmLegacyLe
   return OK;
 }
 
+/** MCP batch B ▸ kind นี้ลงมือ "ในนามคน" (แชทภายใน) — คีย์ API/งานภายในเสนอ/กดไม่ได้ ◂ */
+export function kindNeedsPerson(kind: string): boolean {
+  const q = kindAccessOf(kind);
+  return !!q && PERSON_ONLY_KIND_MODULES.has(q.module);
+}
+
+/** MCP batch B ▸ คน/งานภายในถือคีย์ของ kind นี้ไหม (คีย์ใดคีย์หนึ่งของ KIND_ACCESS_ANY_OF · ไม่มีชุด = คีย์เดียวเดิม) — ตัวตัดสินของโมดูลเดิม (membershipCan) ◂ */
+export function membershipCanKind(m: MembershipCtx, kind: string, userId = ""): boolean {
+  return kindAccessKeysOf(kind).some((q) => membershipCan(m, q, userId));
+}
+
 /** ผู้ถามกดยืนยันข้อเสนอ kind นี้เองได้ไหม — ด่านของเครื่องมือเสนอ + แต่ละขั้นของแผน */
 export function actorCanConfirmKind(actor: AiActor, kind: string): boolean {
   const q = kindAccessOf(kind);
   if (!q) return false;
+  if (kindNeedsPerson(kind) && actor.kind !== "member") return false; // MCP batch B ◂
   if (actor.kind === "apiKey") {
     // คีย์: kind ของโมดูลที่มีทะเบียน = เครื่องมือของทะเบียน (route + toolVerdict ตรวจ scope แล้ว) · kind เขียนมือ = คีย์กลางเท่านั้น
     return SCOPED_MODULES.has(q.module) ? false : isGeneralKeyActor(actor);
   }
   const m = aiActorMembership(actor);
-  return !!m && membershipCan(m, q, actor.kind === "member" ? actor.userId : "");
+  return !!m && membershipCanKind(m, kind, actor.kind === "member" ? actor.userId : "");
 }
 
 /**

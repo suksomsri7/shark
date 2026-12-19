@@ -951,7 +951,12 @@ export async function setAppointmentStatus(
   unitId: string,
   appointmentId: string,
   status: AppointmentStatus,
-  opts?: { actorUserId?: string | null }, // POS P5.1 ▸ RC F10a (CD-P51-O10b): ผู้สั่ง (ลง audit ของ void บิลริบ) ◂
+  opts?: {
+    actorUserId?: string | null; // POS P5.1 ▸ RC F10a (CD-P51-O10b): ผู้สั่ง (ลง audit ของ void บิลริบ) ◂
+    /** MCP batch B ▸ เปลี่ยนเฉพาะเมื่อสถานะที่อ่านอยู่ในรายการนี้ (ข้อเสนอ AI: สถานะตอนเสนอ) — CAS ด้านล่างผูกสถานะที่อ่าน ⇒ ตัดสินแบบอะตอมมิก ·
+     *  ไม่ส่ง = พฤติกรรมเดิมทุกไบต์ ◂ */
+    onlyFrom?: readonly AppointmentStatus[];
+  },
 ) {
   // 🔴 AUDIT M12: event ที่ทำให้ลูกค้า "ได้ของ" (ตราจากการมาตามนัด · แต้มโบนัส CHECKIN · journey · voucher)
   //    ต้องเขียนใน transaction เดียวกับการเปลี่ยนสถานะ (กติกา core/outbox.ts:69-72)
@@ -964,6 +969,10 @@ export async function setAppointmentStatus(
     where: { id: appointmentId, tenantId, unitId },
     select: { status: true, depositSaleId: true, staffId: true, startAt: true, endAt: true, queueTicketId: true, policySnapshot: true, cancelReason: true, serviceId: true, resourceId: true },
   });
+  // MCP batch B ▸ onlyFrom: ตัดสินก่อนผลข้างเคียงใด ๆ (คืนบิลริบ/ล็อก) · สถานะที่อ่านไม่อยู่ในรายการ = ไม่เปลี่ยน (ข้อความเดียวกับแพ้ CAS) ◂
+  if (opts?.onlyFrom && before && !opts.onlyFrom.includes(before.status)) {
+    return { ok: false as const, reason: "สถานะนัดเพิ่งถูกเปลี่ยนโดยรายการอื่น กรุณาโหลดหน้าใหม่แล้วลองอีกครั้ง" };
+  }
   // SVC B.10 ▸ ออกจาก DONE ขณะงานมีบิลจากคิวที่ยังมีผล (HELD = รอรับเงิน · จ่ายแล้วและยังไม่ถูกยกเลิก) ⇒ ok:false ไม่เปลี่ยนสถานะ (ไม่ทิ้งเงินเงียบ) ·
   //   fix Q4: ตัดสินใต้ล็อก (แถวนัด FOR UPDATE → advisory bq-bill ของ POS) ในธุรกรรมเดียวกับ CAS ด้านล่าง — ลำดับล็อกเดียวกับ finish/ensure ◂
   const leavingDone = before?.status === "DONE" && status !== "DONE";

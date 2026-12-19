@@ -17,6 +17,7 @@ export const AI_MODULES = [
   "pos", "crm", "member", "account", "kanban", "chat", "inventory", "hr", "booking", "queue", "hotel", "dorm",
   "rental", "school", "clinic", "shop", "kb", "approval", "automation", "system",
   "marketing", "coupon", "reward", "point", "ticket", "restaurant", "calendar",
+  "meeting", // MCP batch A ▸ แชทภายในองค์กร (เครื่องมือ meeting_*) — ค่าเริ่มต้น OFF (มติเจ้าของ: เลขาไม่อ่านแชทภายในทีมจนกว่าเจ้าของร้านจะเปิด) · เปิดเป็นดูอย่างเดียว/ร่างให้อนุมัติได้ที่ ตั้งค่าเลขา › สิทธิ์ต่อระบบ ◂
 ] as const;
 export type AiModule = (typeof AI_MODULES)[number];
 
@@ -27,8 +28,11 @@ export const ALWAYS_ON = ["ai", "support", "secretary"] as const;
 export type AccessMap = Readonly<Record<string, AccessLevel>>;
 
 export const DEFAULT_LEVEL: AccessLevel = "DRAFT";
-/** แชทลูกค้าเริ่มที่ดูอย่างเดียวจนกว่าเจ้าของจะเปิด (ส่งถึงลูกค้า = ต้องอนุมัติเสมอ) */
-export const DEFAULT_OVERRIDES = { chat: "READ" } as const;
+/**
+ * แชทลูกค้าเริ่มที่ดูอย่างเดียวจนกว่าเจ้าของจะเปิด (ส่งถึงลูกค้า = ต้องอนุมัติเสมอ) ·
+ * MCP ▸ แชทภายในองค์กร (meeting) เริ่มที่ปิด — เลขาไม่อ่าน/ไม่เสนออะไรในห้องทีมจนกว่าเจ้าของร้านจะเปิดเอง ◂
+ */
+export const DEFAULT_OVERRIDES = { chat: "READ", meeting: "OFF" } as const;
 
 export const MODULE_LABEL_TH: Readonly<Record<AiModule, string>> = {
   pos: "ขายหน้าร้าน (POS)",
@@ -58,6 +62,7 @@ export const MODULE_LABEL_TH: Readonly<Record<AiModule, string>> = {
   ticket: "ตั๋วอีเวนต์",
   restaurant: "ร้านอาหาร (โต๊ะ/บิล)",
   calendar: "ปฏิทิน",
+  meeting: "แชทภายในองค์กร",
 };
 
 export const isAiModule = (m: string): m is AiModule => (AI_MODULES as readonly string[]).includes(m);
