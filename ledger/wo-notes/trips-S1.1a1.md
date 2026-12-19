@@ -334,3 +334,6 @@ CREATE UNIQUE INDEX "HrPayrollRun_tenantId_systemId_periodKey_key" ON "HrPayroll
 | `qc-trips-l1.3a1` V-3 | 🔴 | ฟิกซ์เจอร์ `:567` `{sourceKind: "SUPPLIER"}` ไม่มี supplierId ⇒ ชน CHECK · ข้อตรวจ "LIVEABOARD ไม่ใช่ OWN ⇒ BAD_STATE" ยังใช้ได้ถ้าฟิกซ์เจอร์ผูก TripSupplier |
 | `qc-trips-l1.3b` | ⏭️ ไม่ได้รัน (ทุกข้อ SKIP "ไม่มี --base" — ชุดจอ ต้องมีเซิร์ฟเวอร์) | ฟิกซ์เจอร์ `:224` `{sourceKind: "SUPPLIER"}` ผ่าน `:210` จะชน CHECK แบบเดียวกัน (อนุมานจากโค้ด) |
 | `qc-trips-t0.1` | ✅ 96/96 | `:314` ตรวจชุดค่า CHECK เท่านั้น |
+
+### ORACLE-EDIT ฟิกซ์เจอร์ 3 ชุด (ผู้คุมอนุมัติ 19 ธ.ค. · 5be511d6d)
+`qc-trips-t1.7a2` PS · `qc-trips-l1.3a1` V-3 · `qc-trips-l1.3b` PSUP — สร้างแถว TripSupplier แล้วใส่ supplierId (ไม่มีชุดไหนขาย/ถือที่สินค้า SUPPLIER ผ่านทางขาย: t1.7a2 การจองเป็นแถวดิบ · l1.3a1/l1.3b ใช้แค่ด่านผูกเรือ/จอ) · ผล: t1.7a2 133/133 · l1.3a1 77/77 · l1.3b-svc 54/54 · s1.1a1 81/81 · `l1.3b` (ชุดจอ) ผู้คุมรันเองบน build · typecheck ไฟล์ข้อสอบที่แก้ (tsconfig ชั่วคราว) 0
