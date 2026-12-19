@@ -46,6 +46,8 @@ export {
   // r2 ▸ ด่าน "ขายได้" ในธุรกรรมของผู้เรียก (T0.3 กฎรอบ/รอบ · T0.5 ราคา) ◂
   assertProductSellableInTx,
   TripProductNotSellableError,
+  // TRIPS S1.1a1 ▸ ผูก/เปลี่ยน/ปลดผู้ให้บริการของสินค้าฉบับร่าง ◂
+  setProductSupplier,
 } from "./products";
 export type { ProductSellableCode as TripProductSellableCode } from "./products";
 export {

@@ -644,10 +644,11 @@ try {
     okR(await call("createProduct", ctxOf("ob"), { unitId: uB, slug: PSLUG("p1"), productType: "TOUR", title: TH("ร้าน B") }), "ร้าน B slug เดียวกัน");
     codeR(await call("createPaxType", OA(), { unitId: uA, productId: P1, code: "ADULT", label: TH("ซ้ำ"), ageMin: null, ageMax: null, countsCapacity: true }), "PAX_CODE_TAKEN", "ADULT ซ้ำ");
   });
-  await st("I-11", "หน่วยไม่ใช่ TRIPS ⇒ UNIT_NOT_TRIPS · sourceKind SUPPLIER ⇒ SOURCE_NOT_SUPPORTED · TOUR สกุล USD ⇒ CURRENCY_NOT_ALLOWED", async () => {
+  // ORACLE-EDIT S1.1 a1 (ผู้คุม 19 ธ.ค.): S1.1 เปิด createProduct SUPPLIER (ต้องมี supplierId) ⇒ SUPPLIER ไม่มี supplierId = INVALID_INPUT (แทน SOURCE_NOT_SUPPORTED) · ยังตรวจว่าไม่มีแถวเกิด
+  await st("I-11", "หน่วยไม่ใช่ TRIPS ⇒ UNIT_NOT_TRIPS · sourceKind SUPPLIER ไม่มี supplierId ⇒ INVALID_INPUT · TOUR สกุล USD ⇒ CURRENCY_NOT_ALLOWED", async () => {
     await needDb();
     codeR(await call("createProduct", OA(), { unitId: uBk, slug: PSLUG("bk"), productType: "TOUR", title: TH("หน่วยจองคิว") }), "UNIT_NOT_TRIPS", "BOOKING");
-    codeR(await call("createProduct", OA(), { unitId: uA, slug: PSLUG("sup"), productType: "TOUR", sourceKind: "SUPPLIER", title: TH("ของคนอื่น") }), "SOURCE_NOT_SUPPORTED", "SUPPLIER");
+    codeR(await call("createProduct", OA(), { unitId: uA, slug: PSLUG("sup"), productType: "TOUR", sourceKind: "SUPPLIER", title: TH("ของคนอื่น") }), "INVALID_INPUT", "SUPPLIER"); // ORACLE-EDIT S1.1 a1
     codeR(await call("createProduct", OA(), { unitId: uA, slug: PSLUG("usd"), productType: "TOUR", currency: "USD", title: TH("ดอลลาร์") }), "CURRENCY_NOT_ALLOWED", "TOUR USD");
     eq((await q<{ n: number }>(`SELECT count(*)::int AS n FROM "TripProduct" WHERE slug = ANY($1::text[])`, [[PSLUG("bk"), PSLUG("sup"), PSLUG("usd")]]))[0]?.n, 0, "แถว");
   });

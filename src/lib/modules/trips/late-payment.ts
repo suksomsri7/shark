@@ -173,7 +173,7 @@ async function decideOf(db: Tx, g: CGate, b: MoneyBooking, d: BerthDepRow, sella
 }
 async function sellableOf(db: Tx, g: CGate, d: { productId: string; optionId: string | null }): Promise<boolean> {
   try {
-    await assertProductSellableInTx(db, { tenantId: g.tenantId, unitId: g.unitId, productId: d.productId, optionId: d.optionId }); // FOR SHARE (ตัวเดียวกับ productGateInTx · พนักงานถือ DRAFT ได้)
+    await assertProductSellableInTx(db, { tenantId: g.tenantId, unitId: g.unitId, productId: d.productId, optionId: d.optionId }, { forSale: true }); // S1.1a1 ถือซ้ำ · FOR SHARE (ตัวเดียวกับ productGateInTx · พนักงานถือ DRAFT ได้)
     return true;
   } catch (e) {
     if (e instanceof TripProductNotSellableError) return false;

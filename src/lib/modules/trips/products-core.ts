@@ -50,6 +50,11 @@ export const TRIP_PRODUCT_ERROR_CODES = [
   "CURRENCY_LOCKED",
   "PRODUCT_ARCHIVED",
   "OPTION_INACTIVE",
+  // TRIPS S1.1a1 ▸ สินค้าของผู้ให้บริการ (setProductSupplier · createProduct SUPPLIER) + ด่านกันขาย forSale (S1.2 ถอด SUPPLIER_NOT_WIRED) ◂
+  "SUPPLIER_ARCHIVED",
+  "PRODUCT_HAS_BOOKINGS",
+  "SUPPLIER_HAS_COSTS",
+  "SUPPLIER_NOT_WIRED",
 ] as const;
 export type TripProductErrorCode = (typeof TRIP_PRODUCT_ERROR_CODES)[number];
 
@@ -153,6 +158,9 @@ export type ProductDTO = {
   slug: string;
   productType: ProductType;
   sourceKind: SourceKind;
+  /** TRIPS S1.1a1 ▸ ผู้ให้บริการที่ผูก (OWN ⇒ null) · ไม่มีตัวเลขต้นทุนใน DTO ◂ */
+  supplierId: string | null;
+  supplierName: string | null;
   status: ProductStatus;
   currency: string;
   deepDive: boolean;
@@ -174,6 +182,8 @@ export type ProductListItem = {
   id: string;
   slug: string;
   productType: ProductType;
+  sourceKind: SourceKind; // TRIPS S1.1a1 ▸ ป้าย "ของผู้ให้บริการ" ในรายการ ◂
+  supplierId: string | null;
   status: ProductStatus;
   title: Localized;
   optionCount: number;

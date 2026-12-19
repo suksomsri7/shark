@@ -402,7 +402,10 @@ try {
     await mkUser("rl", tA, "STAFF", [uA, uN], [DV, RV]); // เพดานความถี่ต่อคนต่อหน่วย (D5)
     const mkProd = async (key: string, tenantId: string, unitId: string, o: { title?: string; titleEn?: string; optTh?: string; optEn?: string; source?: string } = {}) => {
       const id = rid(`p${key}`), opt = rid(`o${key}`);
-      await insertRow("TripProduct", { id, tenantId, unitId, slug: `t17bqc-${key}-${STAMP}`.toLowerCase().replace(/[^a-z0-9-]/g, ""), productType: "TOUR", sourceKind: o.source ?? "OWN", status: "ACTIVE",
+      // ORACLE-EDIT S1.1 a1 (ผู้คุม 19 ธ.ค.): CHECK TripProduct_supplier_check (SUPPLIER ⇔ supplierId) ⇒ สินค้า SUPPLIER ผูกแถว TripSupplier จริง · สิ่งที่ข้อตรวจไม่เปลี่ยน
+      //   (การจองของ PS เป็นแถวดิบ mkBk — ไม่ผ่านทางขาย ⇒ ด่าน forSale ไม่เกี่ยว)
+      const supplierId = o.source === "SUPPLIER" ? await insertRow("TripSupplier", { id: rid(`s${key}`), tenantId, name: `ผู้ให้บริการ ${key}`, partyId: rid("pty"), payeeType: "TH_JURISTIC", status: "ACTIVE", updatedAt: new Date() }) : null;
+      await insertRow("TripProduct", { id, tenantId, unitId, slug: `t17bqc-${key}-${STAMP}`.toLowerCase().replace(/[^a-z0-9-]/g, ""), productType: "TOUR", sourceKind: o.source ?? "OWN", supplierId, status: "ACTIVE",
         title: JSON.stringify({ th: o.title ?? `ทดสอบ ${key}`, en: o.titleEn ?? `Test ${key}` }), body: "{}", currency: "THB", deepDive: false, crossBorder: false, updatedAt: new Date() });
       await insertRow("TripOption", { id: opt, tenantId, unitId, productId: id, name: JSON.stringify({ th: o.optTh ?? "ร่วมกลุ่ม", en: o.optEn ?? "Join-in" }), durationMin: 480, sortOrder: 1, active: true, updatedAt: new Date() });
       const pt = (code: string, thl: string, counts: boolean, order: number) => insertRow("TripPaxType", { id: rid(`pt${code}`), tenantId, unitId, productId: id, code, label: JSON.stringify({ th: thl, en: code }), countsCapacity: counts, active: true, sortOrder: order, updatedAt: new Date() });

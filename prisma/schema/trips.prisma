@@ -12,6 +12,7 @@
 // ─────────────────────────────────────────────────────────────
 
 // สินค้า (ทัวร์/Liveaboard/สถานที่) · SQL มือ: status · productType · sourceKind · TripProduct_thb_unless_liveaboard_check (currency = 'THB' OR productType = 'LIVEABOARD')
+//   TRIPS S1.1a1 ▸ TripProduct_supplier_check (OWN ⇔ supplierId NULL · SUPPLIER ⇔ supplierId NOT NULL) · migration trips_s11_supplier ◂
 model TripProduct {
   id           String   @id @default(cuid())
   tenantId     String
@@ -36,6 +37,7 @@ model TripProduct {
 
   @@unique([tenantId, slug])
   @@index([tenantId, unitId, status])
+  @@index([tenantId, supplierId]) // TRIPS S1.1a1 ▸ productCount ของทะเบียนผู้ให้บริการ ◂
 }
 
 model TripOption {

@@ -1003,7 +1003,7 @@ const publicRule = (c: Ctx) => isPublic(c) || c.actor.kind === "AGENT";
  */
 async function productGateInTx(tx: Tx, g: Gate, c: Ctx, d: { productId: string; optionId: string | null }): Promise<void> {
   try {
-    const p = await assertProductSellableInTx(tx, { tenantId: g.tenantId, unitId: g.unitId, productId: d.productId, optionId: d.optionId });
+    const p = await assertProductSellableInTx(tx, { tenantId: g.tenantId, unitId: g.unitId, productId: d.productId, optionId: d.optionId }, { forSale: true }); // S1.1a1 ทางถือที่
     if (publicRule(c) && p.status !== "ACTIVE") throw new CapacityAbort("NOT_FOUND");
   } catch (e) {
     if (e instanceof TripProductNotSellableError) throw new CapacityAbort(publicRule(c) || e.code === "NOT_FOUND" ? "NOT_FOUND" : "SLOT_CLOSED");
@@ -1442,9 +1442,11 @@ export async function offerNextInTx(tx: Tx, g: Gate, d: DepRow, pol: DeparturePo
   if (blockOf(d, pol, g.tz, WAITLIST_CHANNEL, clock.now, false) !== null) return { offered, dep: d };
   const exp = holdExpiresAt("WAITLIST_OFFER", pol.durations, clock.now);
   if (!exp || publicLeftOf(d) <= 0) return { offered, dep: d };
+  // TRIPS S1.1a1 r1 ▸ สินค้าของผู้ให้บริการ (กันขายจน S1.2) ⇒ ไม่เสนอที่ — เงื่อนไขอยู่ในคำสั่งเดิม (ไม่เพิ่มคำสั่ง · ไม่ล็อกสินค้าหลังล็อกรอบ ⇒ ลำดับล็อกเดิม) · S1.2 ถอด ◂
   const waiting = await tx.$queryRaw<{ id: string; qty: number }[]>`
     SELECT "id", "qty" FROM "TripWaitlist"
     WHERE "departureId" = ${d.id} AND "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId} AND "status" = 'WAITING'
+      AND NOT EXISTS (SELECT 1 FROM "TripProduct" p WHERE p."id" = ${d.productId} AND p."tenantId" = ${g.tenantId} AND p."sourceKind" = 'SUPPLIER')
     ORDER BY "createdAt", "id"`;
   let cur = d;
   for (const w of waiting) {
@@ -2111,13 +2113,19 @@ export async function joinWaitlistTx(tx: Tx, g: Gate, c: Ctx, v: { departureId: 
   const left = publicLeftOf(d);
   if (left >= v.qty) throw new CapacityAbort("STATE_CONFLICT", { publicLeft: left });
   const id = newId("tw_");
+  let inserted = 0;
   await tx.$executeRaw`SAVEPOINT trips_t04_join`;
   try {
-    await tx.$queryRaw<{ id: string }[]>`
+    // TRIPS S1.1a1 r1 ▸ รอบของสินค้าผู้ให้บริการ ⇒ ไม่เขียนแถว (NOT EXISTS ในคำสั่งเดิม · ไม่เพิ่มคำสั่ง SQL · ไม่ล็อกสินค้าหลังล็อกรอบ) แล้วปฏิเสธรหัสเดียวกับทางขายด้านล่าง
+    //   สินค้าของร้านเองผลเดิมทุกบิต · S1.2 ถอด ◂
+    inserted = (
+      await tx.$queryRaw<{ id: string }[]>`
       INSERT INTO "TripWaitlist" ("id", "tenantId", "unitId", "departureId", "partyId", "channel", "qty", "status", "createdAt", "updatedAt")
-      VALUES (${id}, ${g.tenantId}, ${g.unitId}, ${d.id}, ${v.partyId}, ${WAITLIST_CHANNEL}, ${v.qty}, 'WAITING',
-        GREATEST(clock_timestamp()::timestamp(3), (SELECT max("createdAt") + interval '1 millisecond' FROM "TripWaitlist" WHERE "departureId" = ${d.id} AND "tenantId" = ${g.tenantId})), clock_timestamp())
-      RETURNING "id"`;
+      SELECT ${id}, ${g.tenantId}, ${g.unitId}, ${d.id}, ${v.partyId}, ${WAITLIST_CHANNEL}, ${v.qty}, 'WAITING',
+        GREATEST(clock_timestamp()::timestamp(3), (SELECT max("createdAt") + interval '1 millisecond' FROM "TripWaitlist" WHERE "departureId" = ${d.id} AND "tenantId" = ${g.tenantId})), clock_timestamp()
+      WHERE NOT EXISTS (SELECT 1 FROM "TripProduct" p WHERE p."id" = ${d.productId} AND p."tenantId" = ${g.tenantId} AND p."sourceKind" = 'SUPPLIER')
+      RETURNING "id"`
+    ).length;
     await tx.$executeRaw`RELEASE SAVEPOINT trips_t04_join`;
   } catch (e) {
     await tx.$executeRaw`ROLLBACK TO SAVEPOINT trips_t04_join`;
@@ -2127,6 +2135,7 @@ export async function joinWaitlistTx(tx: Tx, g: Gate, c: Ctx, v: { departureId: 
     if (again) return { id: again.id, duplicated: true };
     throw new CapacityAbort("STATE_CONFLICT");
   }
+  if (inserted === 0) throw new CapacityAbort(publicRule(c) ? "NOT_FOUND" : "SLOT_CLOSED"); // S1.1a1 r1: สินค้าผู้ให้บริการ (S1.2 ถอด)
   await audit(tx, g, c, "trips.waitlist.join", "TripWaitlist", id, { departureId: d.id, qty: v.qty });
   return { id, duplicated: false };
 }

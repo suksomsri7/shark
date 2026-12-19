@@ -458,7 +458,7 @@ export async function lockProductsInTx(tx: Tx, sc: SellCtx, refs: readonly Produ
   for (const r of refs) uniq.set(`${r.productId}\u0001${r.optionId ?? ""}`, r);
   for (const r of [...uniq.values()].sort((a, b) => byStr(a.productId, b.productId) || byStr(a.optionId ?? "", b.optionId ?? ""))) {
     try {
-      const p = await assertProductSellableInTx(tx, { tenantId: sc.tenantId, unitId: sc.unitId, productId: r.productId, optionId: r.optionId });
+      const p = await assertProductSellableInTx(tx, { tenantId: sc.tenantId, unitId: sc.unitId, productId: r.productId, optionId: r.optionId }, { forSale: true }); // S1.1a1 ทางขาย
       if (pub && p.status !== "ACTIVE") throw new BookingAbort("NOT_FOUND");
     } catch (e) {
       if (e instanceof TripProductNotSellableError) throw new BookingAbort(pub || e.code === "NOT_FOUND" ? "NOT_FOUND" : "SLOT_CLOSED");

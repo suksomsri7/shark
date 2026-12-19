@@ -102,6 +102,11 @@ const MSG: Record<TripProductErrorCode, string> = {
   CURRENCY_LOCKED: "สินค้านี้เคยเปิดขายแล้ว สกุลเงินจึงเปลี่ยนไม่ได้ — สร้างสินค้าใหม่ถ้าต้องการขายในสกุลอื่น",
   PRODUCT_ARCHIVED: "สินค้านี้ถูกเก็บแล้ว — กู้คืนสินค้าก่อนสร้างรอบหรือราคาใหม่",
   OPTION_INACTIVE: "ตัวเลือกนี้ปิดใช้อยู่ — เปิดใช้ตัวเลือกก่อนสร้างรอบหรือราคาใหม่",
+  // TRIPS S1.1a1 ▸ สินค้าของผู้ให้บริการ ◂
+  SUPPLIER_ARCHIVED: "ผู้ให้บริการรายนี้ถูกเก็บแล้ว — คืนผู้ให้บริการก่อนผูกกับสินค้า",
+  PRODUCT_HAS_BOOKINGS: "สินค้านี้มีการจองแล้ว จึงเปลี่ยนผู้ให้บริการไม่ได้",
+  SUPPLIER_HAS_COSTS: "สินค้านี้มีต้นทุนของผู้ให้บริการเดิมอยู่ — ลบต้นทุนก่อนเปลี่ยนหรือปลดผู้ให้บริการ",
+  SUPPLIER_NOT_WIRED: "สินค้าของผู้ให้บริการยังเปิดขายไม่ได้จนกว่าระบบส่งคำขอจองจะพร้อม",
 };
 const fail = (code: TripProductErrorCode, extra?: { missing?: PublishMissing[]; message?: string }): Fail => ({
   ok: false,
@@ -167,6 +172,7 @@ const CREATE_PRODUCT = z.strictObject({
   unitId: ID,
   productType: z.enum(PRODUCT_TYPES),
   sourceKind: z.enum(SOURCE_KINDS).optional(),
+  supplierId: ID.nullable().optional(), // TRIPS S1.1a1 ▸ SUPPLIER ต้องมี · OWN ห้ามมี ◂
   defaultPaxTypes: z.boolean().optional(),
   ...PRODUCT_FIELDS,
 });
@@ -197,7 +203,9 @@ const SET_CONTENT = z
   .refine((v) => CONTENT_SECTIONS.some((s) => v[s] !== undefined));
 const PRODUCT_REF = z.strictObject({ unitId: ID, productId: ID });
 const ARCHIVE = z.strictObject({ unitId: ID, productId: ID, confirm: z.boolean().optional(), reason: z.string().max(TEXT_MAX).optional() });
-const LIST = z.strictObject({ unitId: ID, status: z.enum(PRODUCT_STATUSES).optional(), productType: z.enum(PRODUCT_TYPES).optional(), locale: LOCALE.optional() });
+const LIST = z.strictObject({ unitId: ID, status: z.enum(PRODUCT_STATUSES).optional(), productType: z.enum(PRODUCT_TYPES).optional(), source: z.enum(SOURCE_KINDS).optional(), locale: LOCALE.optional() });
+// TRIPS S1.1a1 ▸ ผูก/เปลี่ยน/ปลดผู้ให้บริการของสินค้า (ฉบับร่างเท่านั้น) ◂
+const SET_SUPPLIER = z.strictObject({ unitId: ID, productId: ID, sourceKind: z.enum(SOURCE_KINDS), supplierId: ID.nullable() });
 const GET = z.strictObject({ unitId: ID, productId: ID, locale: LOCALE.optional() });
 const GET_SLUG = z.strictObject({ unitId: ID, slug: z.string().min(1).max(60), locale: LOCALE.optional() });
 
@@ -510,7 +518,10 @@ export async function createProduct(ctx: Ctx, input: unknown): Res<{ id: string 
   if (isFail(g)) return g;
   const p = parse(CREATE_PRODUCT, input);
   if (isFail(p)) return p;
-  if ((p.sourceKind ?? "OWN") === "SUPPLIER") return fail("SOURCE_NOT_SUPPORTED");
+  // TRIPS S1.1a1 ▸ สินค้าของผู้ให้บริการ: คู่ sourceKind ↔ supplierId ต้องตรง (CHECK TripProduct_supplier_check) · ขายยังไม่ได้จน S1.2 (ด่าน forSale · publishProduct) ◂
+  const sourceKind: SourceKind = p.sourceKind ?? "OWN";
+  const supplierId = p.supplierId ?? null;
+  if ((sourceKind === "SUPPLIER") !== (supplierId !== null)) return fail("INVALID_INPUT");
   const lf = await checkLocales(g, p.title, p.body?.summary, p.body?.itinerary, p.body?.includes, p.meetingPoint?.text, p.disclosure?.accommodationMeals, p.disclosure?.guides);
   if (lf) return lf;
   const currency = await checkProductCurrency(g, p.productType, p.currency, { unitId: g.unitId });
@@ -520,13 +531,19 @@ export async function createProduct(ctx: Ctx, input: unknown): Res<{ id: string 
   const meetingPoint = p.meetingPoint ? cleanMeeting(p.meetingPoint) : null;
   const disclosure = p.disclosure ? cleanDisclosure(p.disclosure) : null;
   try {
-    const id = await inTx(g, async (tx) => {
+    const id = await inTx(g, async (tx): Promise<string | Fail> => {
+      if (supplierId !== null) {
+        const sup = await lockSupplierShared(tx, g, supplierId);
+        if (isFail(sup)) return sup;
+        if (sup.archived) return fail("SUPPLIER_ARCHIVED");
+      }
       const row = await tx.tripProduct.create({
         data: {
           tenantId: g.tenantId,
           unitId: g.unitId,
           productType: p.productType,
-          sourceKind: "OWN",
+          sourceKind,
+          supplierId,
           slug: p.slug,
           status: "DRAFT",
           title: asJson(p.title),
@@ -573,9 +590,11 @@ export async function createProduct(ctx: Ctx, input: unknown): Res<{ id: string 
         currency,
         status: "DRAFT",
         defaultPaxTypes: band !== null,
+        ...(supplierId !== null ? { sourceKind, supplierId } : {}),
       });
       return row.id;
     });
+    if (isFail(id)) return id;
     return { ok: true, id };
   } catch (e) {
     if (isUnique(e)) return fail("SLUG_TAKEN");
@@ -732,9 +751,11 @@ export async function publishProduct(ctx: Ctx, input: unknown): Res<{ id: string
     const lp = await lockProduct(tx, g, p.productId);
     if (!lp) return fail("NOT_FOUND");
     if (lp.status !== "DRAFT") return fail("BAD_STATE");
-    const row = await tx.tripProduct.findFirst({ where: { id: lp.id, tenantId: g.tenantId, unitId: g.unitId }, select: { title: true, vesselId: true } });
+    const row = await tx.tripProduct.findFirst({ where: { id: lp.id, tenantId: g.tenantId, unitId: g.unitId }, select: { title: true, vesselId: true, sourceKind: true } });
     // TRIPS L1.3a1 ▸ OQ3 · รอบ 2 ข้อ 1: สินค้าที่ผูกเรือยังเผยแพร่ไม่ได้จนระบบขายเตียงพร้อม (L1.5 ถอด) — ตรวจก่อนด่านครบเนื้อหา ◂
     if (row?.vesselId) return fail("BAD_STATE", { message: "ทริป Liveaboard ยังเปิดขายไม่ได้จนกว่าระบบขายเตียงจะพร้อม" });
+    // TRIPS S1.1a1 ▸ Q1 (OQ281) สินค้าของผู้ให้บริการเปิดขายไม่ได้จนมีคำขอจองไปผู้ให้บริการ ◂
+    if (row?.sourceKind === "SUPPLIER") return fail("BAD_STATE", { message: "สินค้าของผู้ให้บริการยังเปิดขายไม่ได้จนกว่าระบบส่งคำขอจองจะพร้อม" }); // S1.2 ถอด
     const missing: PublishMissing[] = [];
     if (!hasLocale(readI18n(row?.title), "th")) missing.push("TITLE_TH");
     const opts = await tx.tripOption.count({ where: { tenantId: g.tenantId, unitId: g.unitId, productId: lp.id, active: true } });
@@ -817,17 +838,90 @@ export async function archiveProduct(ctx: Ctx, input: unknown): Res<{ id: string
   });
 }
 
+// ═══════════════ ผู้ให้บริการของสินค้า (TRIPS S1.1a1 · ใบ S1.1 §2.2) ═══════════════
+/**
+ * ล็อกแถวผู้ให้บริการ FOR SHARE (ชนกับ FOR UPDATE ของ archiveSupplier) แล้วอ่านสถานะหลังได้ล็อก
+ * ลำดับล็อก: ผู้ให้บริการก่อน แล้วค่อยสินค้า · อ่านตารางตรง (trips ไม่ import supplier — CC :106 ทิศเดียว supplier ไม่ import trips)
+ */
+async function lockSupplierShared(tx: Tx, g: Gate, supplierId: string): Promise<{ id: string; name: string; archived: boolean } | Fail> {
+  const rows = await tx.$queryRaw<{ id: string; name: string; status: string }[]>`
+    SELECT id, name, status FROM "TripSupplier" WHERE id = ${supplierId} AND "tenantId" = ${g.tenantId} FOR SHARE`;
+  const s = rows[0];
+  if (!s) return fail("NOT_FOUND");
+  return { id: s.id, name: s.name, archived: s.status !== "ACTIVE" };
+}
+
+/**
+ * ผูก (OWN→SUPPLIER) · เปลี่ยน · ปลด (SUPPLIER→OWN) ผู้ให้บริการของสินค้า — สิทธิ์ trips.product.edit · เฉพาะฉบับร่าง
+ * ห้าม: ไม่ใช่ DRAFT / ผูกเรือ ⇒ BAD_STATE · มีการจอง (ทุกสถานะ) ⇒ PRODUCT_HAS_BOOKINGS · มีต้นทุนของคู่เดิม ⇒ SUPPLIER_HAS_COSTS
+ * ผู้ให้บริการเก็บแล้ว ⇒ SUPPLIER_ARCHIVED · ค่าเดิม ⇒ ok ไม่เขียน/ไม่ audit
+ */
+export async function setProductSupplier(ctx: Ctx, input: unknown): Res<{ id: string; sourceKind: SourceKind; supplierId: string | null }> {
+  const g = await gate(ctx, input, "edit");
+  if (isFail(g)) return g;
+  const p = parse(SET_SUPPLIER, input);
+  if (isFail(p)) return p;
+  if ((p.sourceKind === "SUPPLIER") !== (p.supplierId !== null)) return fail("INVALID_INPUT");
+  const want = { sourceKind: p.sourceKind, supplierId: p.supplierId };
+  return lockedTx(g, async (tx): Promise<Ok<{ id: string; sourceKind: SourceKind; supplierId: string | null }> | Fail> => {
+    let archived = false;
+    if (want.supplierId !== null) {
+      const sup = await lockSupplierShared(tx, g, want.supplierId);
+      if (isFail(sup)) return sup;
+      archived = sup.archived; // r1 ข้อ 5: ตัดสินหลังเช็กค่าเดิม (ขอค่าเดิมขณะผู้ให้บริการถูกเก็บ ⇒ ok ไม่เขียน)
+    }
+    const rows = await tx.$queryRaw<{ id: string; status: string; sourceKind: string; supplierId: string | null; vesselId: string | null }[]>`
+      SELECT id, status, "sourceKind", "supplierId", "vesselId" FROM "TripProduct"
+      WHERE id = ${p.productId} AND "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId}
+      FOR UPDATE`;
+    const cur = rows[0];
+    if (!cur) return fail("NOT_FOUND");
+    if (cur.sourceKind === want.sourceKind && cur.supplierId === want.supplierId) return { ok: true, id: cur.id, ...want };
+    if (archived) return fail("SUPPLIER_ARCHIVED");
+    if (cur.status !== "DRAFT") return fail("BAD_STATE");
+    if (cur.vesselId) return fail("BAD_STATE", { message: "สินค้าที่ผูกเรือขายแบบนับที่นั่งของร้านเอง — ปลดเรือก่อนผูกผู้ให้บริการ" });
+    const booked = await tx.tripBooking.findFirst({ where: { tenantId: g.tenantId, unitId: g.unitId, productId: cur.id }, select: { id: true } });
+    if (booked) return fail("PRODUCT_HAS_BOOKINGS");
+    // r1 ข้อ 3: ที่ถือ ACTIVE บนรอบของสินค้า (ไม่ผูกการจอง · โควตาเอเจนซี่ · ข้อเสนอรายการรอ) นับเป็นการจองด้วย
+    const held = await tx.$queryRaw<{ id: string }[]>`
+      SELECT h.id FROM "TripHold" h JOIN "TripDeparture" d ON d.id = h."departureId" AND d."tenantId" = h."tenantId"
+      WHERE d."productId" = ${cur.id} AND d."tenantId" = ${g.tenantId} AND d."unitId" = ${g.unitId} AND h."tenantId" = ${g.tenantId} AND h.status = 'ACTIVE' LIMIT 1`;
+    if (held.length) return fail("PRODUCT_HAS_BOOKINGS");
+    if (cur.supplierId !== null) {
+      const costs = await tx.$queryRaw<{ id: string }[]>`
+        SELECT id FROM "TripSupplierCost"
+        WHERE "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId} AND "productId" = ${cur.id} AND "supplierId" = ${cur.supplierId} LIMIT 1`;
+      if (costs.length) return fail("SUPPLIER_HAS_COSTS");
+    }
+    const n = await tx.tripProduct.updateMany({
+      where: { id: cur.id, tenantId: g.tenantId, unitId: g.unitId, status: "DRAFT" },
+      data: { sourceKind: want.sourceKind, supplierId: want.supplierId },
+    });
+    if (n.count !== 1) return fail("BAD_STATE");
+    await audit(tx, g, "trips.product.setSupplier", "TripProduct", cur.id, { sourceKind: cur.sourceKind, supplierId: cur.supplierId }, want);
+    return { ok: true, id: cur.id, ...want };
+  });
+}
+
 // ═══════════════ อ่าน ═══════════════
 type ProductRow = TripProduct;
+
+/** TRIPS S1.1a1 ▸ ชื่อผู้ให้บริการของสินค้า (ตารางแกนร้าน · กรอง tenantId) — ไม่มีตัวเลขต้นทุน ◂ */
+async function supplierNameOf(g: Gate, supplierId: string | null): Promise<string | null> {
+  if (supplierId === null) return null;
+  const rows = await g.db.$queryRaw<{ name: string }[]>`SELECT name FROM "TripSupplier" WHERE id = ${supplierId} AND "tenantId" = ${g.tenantId}`;
+  return rows[0]?.name ?? null;
+}
 
 async function buildDTO(g: Gate, row: ProductRow, locale: string): Promise<ProductDTO> {
   const where = { tenantId: g.tenantId, unitId: g.unitId, productId: row.id };
   const orderBy = [{ sortOrder: "asc" as const }, { createdAt: "asc" as const }, { id: "asc" as const }];
-  const [options, paxTypes, extras, st] = await Promise.all([
+  const [options, paxTypes, extras, st, supplierName] = await Promise.all([
     g.db.tripOption.findMany({ where, orderBy }),
     g.db.tripPaxType.findMany({ where, orderBy }),
     g.db.tripExtra.findMany({ where, orderBy }),
     resolveSettings({ tenantId: g.tenantId }, [T27, T44], { unitId: g.unitId, productId: row.id }),
+    supplierNameOf(g, row.supplierId),
   ]);
   const band = asT27(st[T27]?.value);
   const lines = asT44(st[T44]?.value);
@@ -842,6 +936,8 @@ async function buildDTO(g: Gate, row: ProductRow, locale: string): Promise<Produ
     slug: row.slug,
     productType: row.productType as ProductType,
     sourceKind: row.sourceKind as SourceKind,
+    supplierId: row.supplierId,
+    supplierName,
     status: row.status as ProductStatus,
     currency: row.currency,
     deepDive: row.deepDive,
@@ -928,9 +1024,9 @@ export async function listProducts(ctx: Ctx, input: unknown): Res<{ items: Produ
   if (isFail(p)) return p;
   const locale = p.locale ?? "th";
   const rows = await g.db.tripProduct.findMany({
-    where: { ...(p.status ? { status: p.status } : {}), ...(p.productType ? { productType: p.productType } : {}) },
+    where: { ...(p.status ? { status: p.status } : {}), ...(p.productType ? { productType: p.productType } : {}), ...(p.source ? { sourceKind: p.source } : {}) },
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-    select: { id: true, slug: true, productType: true, status: true, title: true, body: true, meetingPoint: true },
+    select: { id: true, slug: true, productType: true, sourceKind: true, supplierId: true, status: true, title: true, body: true, meetingPoint: true },
   });
   const counts = rows.length
     ? await g.db.tripOption.groupBy({ by: ["productId"], where: { productId: { in: rows.map((r) => r.id) }, active: true }, _count: { _all: true } })
@@ -942,6 +1038,8 @@ export async function listProducts(ctx: Ctx, input: unknown): Res<{ items: Produ
       id: r.id,
       slug: r.slug,
       productType: r.productType as ProductType,
+      sourceKind: r.sourceKind as SourceKind,
+      supplierId: r.supplierId,
       status: r.status as ProductStatus,
       title: localize(parts.title, locale),
       optionCount: countOf.get(r.id) ?? 0,
@@ -1432,7 +1530,7 @@ export async function setExtraActive(ctx: Ctx, input: unknown): Res<{ id: string
 }
 
 // ═══════════════ ด่าน "ขายได้" ภายในธุรกรรม (r2 · ให้ T0.3/T0.5 เรียกก่อนสร้างกฎรอบ/รอบ/ราคา) ═══════════════
-export type ProductSellableCode = "NOT_FOUND" | "PRODUCT_ARCHIVED" | "OPTION_INACTIVE";
+export type ProductSellableCode = "NOT_FOUND" | "PRODUCT_ARCHIVED" | "OPTION_INACTIVE" | "SUPPLIER_NOT_WIRED";
 /** สินค้าไม่พร้อมให้ผูกรอบ/ราคาใหม่ — `code` = รหัสใน TRIP_PRODUCT_ERROR_CODES · ข้อความไทย */
 export class TripProductNotSellableError extends Error {
   readonly code: ProductSellableCode;
@@ -1447,19 +1545,23 @@ export class TripProductNotSellableError extends Error {
  * ไม่ผ่าน ⇒ throw TripProductNotSellableError (ผู้เรียกแปลงเป็น Fail ของตัวเอง) · ผ่าน ⇒ คืนข้อมูลสินค้า
  * ล็อกแบบแชร์ชนกับ FOR UPDATE ของ archiveProduct ⇒ เก็บสินค้าไม่แทรกกลางการสร้างรอบ/ราคา (ผลตรวจ T0.2 ข้อ 8)
  * 🔴 tx ใดก็ได้ (prisma.$transaction หรือ tenantDb().$transaction) — SQL ใส่ tenantId/unitId เอง
+ * TRIPS S1.1a1 ▸ `opts.forSale` = ผู้เรียกเป็นทางขาย/ถือที่ (booking.ts lockProductsInTx · capacity.ts productGateInTx · late-payment.ts sellableOf)
+ *   ⇒ สินค้าของผู้ให้บริการ throw SUPPLIER_NOT_WIRED (Q1 · OQ281 กันทุกช่องทางจน S1.2 — S1.2 ถอด) · ผู้เรียกที่ไม่ใช่ทางขาย (สร้างรอบ/ตั้งราคา) ห้ามส่ง ◂
  */
 export async function assertProductSellableInTx(
   tx: Prisma.TransactionClient,
   ref: { tenantId: string; unitId: string; productId: string; optionId?: string | null },
+  opts?: { forSale?: true },
 ): Promise<{ id: string; status: "DRAFT" | "ACTIVE"; currency: string; productType: ProductType }> {
-  const rows = await tx.$queryRaw<LockedProduct[]>`
-    SELECT id, status, currency, "productType" FROM "TripProduct"
+  const rows = await tx.$queryRaw<(LockedProduct & { sourceKind: string })[]>`
+    SELECT id, status, currency, "productType", "sourceKind" FROM "TripProduct"
     WHERE id = ${ref.productId} AND "tenantId" = ${ref.tenantId} AND "unitId" = ${ref.unitId}
     FOR SHARE`;
   const p = rows[0];
   if (!p) throw new TripProductNotSellableError("NOT_FOUND");
   const status = p.status === "DRAFT" ? "DRAFT" : p.status === "ACTIVE" ? "ACTIVE" : null;
   if (status === null) throw new TripProductNotSellableError("PRODUCT_ARCHIVED");
+  if (opts?.forSale && p.sourceKind === "SUPPLIER") throw new TripProductNotSellableError("SUPPLIER_NOT_WIRED"); // S1.2 ถอด
   if (ref.optionId !== null && ref.optionId !== undefined) {
     // r3 (มติผู้คุม T0.3 r2 ข้อ A) ▸ ตรวจทุกครั้งที่ส่ง optionId มา — สตริงว่าง = ไม่มีตัวเลือกนี้ (NOT_FOUND) ไม่ใช่ "ไม่ส่ง" ◂
     if (!ref.optionId) throw new TripProductNotSellableError("NOT_FOUND");

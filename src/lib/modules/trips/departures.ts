@@ -272,7 +272,8 @@ async function sellableOptionInTx(tx: Tx, g: Gate, productId: string, optionId: 
     await assertProductSellableInTx(tx, { tenantId: g.tenantId, unitId: g.unitId, productId, optionId });
   } catch (e) {
     if (e instanceof TripProductNotSellableError) {
-      return e.code === "NOT_FOUND" ? failOf("NOT_FOUND", "ไม่พบสินค้าหรือตัวเลือกในหน่วยนี้") : failOf(e.code);
+      // TRIPS S1.1a1 (ผู้คุมปลดเฉพาะจุด): SUPPLIER_NOT_WIRED มาได้เฉพาะเมื่อส่ง forSale (ที่นี่ไม่ส่ง) ⇒ แปลงเป็น BAD_STATE ให้ชนิดครบเท่านั้น
+      return e.code === "NOT_FOUND" ? failOf("NOT_FOUND", "ไม่พบสินค้าหรือตัวเลือกในหน่วยนี้") : e.code === "SUPPLIER_NOT_WIRED" ? failOf("BAD_STATE") : failOf(e.code);
     }
     throw e;
   }
