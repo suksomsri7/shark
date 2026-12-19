@@ -136,7 +136,7 @@ export const K = {
   line: srt(["code", "amountSatang", "count", "qty"]),
   mine: srt(["ok", "years"]),
   year: srt(["taxYear", "count", "grossSatang", "incomeSatang", "taxSatang", "ssoSatang", "netSatang", "slips"]),
-  row: srt(["runId", "periodKey", "payDate", "netSatang", "href"]),
+  row: srt(["runId", "periodKey", "payDate", "netSatang", "href", "unpaid"]), // ORACLE-EDIT (audit 1214 POST3 · Q12): + unpaid (row listed but not in the year totals) ◂
   hist: srt(["ok", "employeeId", "name", "year"]),
   certRow: srt(["id", "employeeId", "name", "status", "purpose", "docNo", "issuedAt", "requestedAt", "voided", "downloads"]),
   myCert: srt(["id", "status", "purpose", "docNo", "issuedAt", "requestedAt", "canCancel"]),

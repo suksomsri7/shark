@@ -42,7 +42,7 @@ const MARKED = [F.perms, F.scopes, F.roster, F.board, F.priv, F.settings, F.devP
 const FORBID_TH = "คีย์นี้ออกโดยผู้ที่ไม่ได้เป็นเจ้าของร้านแล้ว — ออกคีย์ใหม่";
 const O1_LABEL = "ข้อมูลเงินเดือนจะออกจากระบบ";
 /** golden of base 38e3be6fa (filled from the RED run on the base — see notes §4) */
-const GOLD_BUNDLES = "2a9ab59cf12535230c18f65f7bcb712f5dee4c60762a1d4a7bc596468da39b78";
+const GOLD_BUNDLES = "a85c91fead4d81ee37e25c4367cf1a7b5bdad6d6a2aa48f5977fb83a582877e1"; // ORACLE-EDIT (audit 1214 POST3) ▸ re-pinned to the approved release on origin/main e07c29af6: the only change to non-HR bundles since HR's base 59c6128dc is in src/lib/api-keys/scopes.ts account bundles (7fec36275 account.expense.view|create|issue|approve · 6c2e334b5 account.contact.view / account.product.view) — same digest seen on an origin/main worktree (post3/logs/qc-hr-h4.8.main-wt.log) · was 2a9ab59c… · any later change to a non-HR bundle still fails ◂
 const GOLD_Q1 = "owner:11111 mgrAll:11011 mgrU1:11011 staff:00000 employee.create:11001 leave.read:01010 leave.decide:00000 leave.request:00000 payroll.read:01100 attendance.clock:00000 payadjust.request:00000"; // canReadRoster·openProfile·seeSensitive·readLeave·listRoster
 
 const SEV: Record<string, Sev> = { C: "CRITICAL", M: "MAJOR", m: "MINOR" };

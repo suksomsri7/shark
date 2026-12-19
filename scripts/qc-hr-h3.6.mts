@@ -274,10 +274,14 @@ function runStatic(): void {
     const en = jsonOf(F.en)?.hr?.filing ?? {};
     const mp = msgParity(th, en, ["title"]);
     const invRows = ((jsonOf(F.inv)?.rows ?? []) as Any[]).filter((r) => /^hr-(filing|taxcert|mytaxcert)/.test(String(r.testid ?? "")));
+    // ORACLE-EDIT (audit 1214 POST3 · B-I1 vs S1.8) ▸ hr-ui-inventory $fields.wo = "ใบที่สร้าง testid": these five ids were created by audit 1214 (B2 58e07633e PND1 box · POST2 notPaid),
+    //   not by H3.6 — REL/POST2 had tagged them wo H3.6 only to satisfy this check, which then made VIS-5e B-I1 (wo VIS-5e) red. Like h2.10 S8.2 (H4.5's hr-self-line-* rows),
+    //   a later ticket's rows under this prefix are named and keep their own wo; every other hr-filing/taxcert/mytaxcert row must still be wo H3.6 · oracle qc-hr-h3.6 ◂
+    const AUDIT1214_ROWS = ["hr-filing-pnd1-combined", "hr-filing-pnd1-payroll", "hr-filing-pnd1-docpart", "hr-filing-pnd1-total", "hr-taxcert-notpaid-*"];
     const u = stripComments(ui);
     ck("S1.8", {
       testids: TESTIDS.every((t) => ids.has(t)),
-      inv: invRows.length >= TESTIDS.length && invRows.every((r) => r.wo === "H3.6" && r.oracle === "qc-hr-h3.6"),
+      inv: invRows.length >= TESTIDS.length && invRows.every((r) => (r.wo === "H3.6" || (AUDIT1214_ROWS.includes(String(r.testid)) && r.wo === "AUDIT-1214")) && r.oracle === "qc-hr-h3.6") && AUDIT1214_ROWS.every((t) => invRows.some((r) => r.testid === t)), // ORACLE-EDIT (audit 1214 POST3) ▸ + the five rows audit 1214 created (B2 PND1 box · POST2 notPaid) with their own wo, named one by one ◂
       msg: Object.values(mp).every(Boolean),
       texts: /\.untestedSso\s*\}/.test(u) && /\.wageU\s*\}/.test(u) && /\.pdfNote\s*\}/.test(u),
     }, "ids · inventory · messages · notes", `missing: ${TESTIDS.filter((t) => !ids.has(t)).join(",") || "-"} · inv ${invRows.length}`);

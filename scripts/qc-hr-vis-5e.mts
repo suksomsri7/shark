@@ -5,6 +5,7 @@
 //   no DB in C0 (lanes that add DB sections: qc4Env + cleanup in finally + extend C0-Z1). Tapping/picker behaviour = walker NATIVE-PICKER (controller).
 import { D_DEFS, dRun } from "./qc-hr-vis-5e-d-lib.mjs"; // HR VIS-5e · D ◂ FIRST import (sets AsyncLocalStorage before any next/* module loads)
 import { retiredAt, retiredLine } from "./qc-hr-retired.mjs"; // ORACLE-EDIT (HR LEAVE-CAP · oracle pass 2 · COMMON §H.1) 8 Dec ▸ register of retired scope judges ◂
+import { mmIsMainFile } from "./qc-hr-main-merge-set.mjs"; // ORACLE-EDIT (audit 1214 POST3) ▸ main-merge set (pinned origin/main releases) for the C0-S1 file freeze ◂
 import { tv2Accepts } from "./qc-hr-tenant-v2-set.mjs"; // ORACLE-EDIT (HR TENANT-V2 · controller) 3 Dec ▸ shared predicate "TENANT-V2 change set" ◂
 import { F_DEFS, fRun } from "./qc-hr-vis-5e-fix-lib.mjs"; // ORACLE-EDIT (HR VIS-5e · controller) 2 Dec ◂
 import { A_SET_DEFS } from "./qc-hr-vis-5e-aset-lib.mjs"; // ORACLE-EDIT (HR VIS-5e · controller) 27 Nov ◂ settings-page checks of lane A
@@ -161,7 +162,7 @@ try {
 {
  const ch = [...new Set([...git(["diff", "--name-only", BASE, "--"]).split("\n"), ...git(["ls-files", "--others", "--exclude-standard", "--", "src", "scripts", "prisma"]).split("\n")].filter(Boolean))];
  const outside = ch.filter((f) => !f.startsWith("ledger/") && !C0_FILES.includes(f) && !ORACLES.includes(f) && !((C0_IN_BASE || VIS5E_ORACLE_EDITS.includes(f) || laneOf(f) === "T") && vis5eOk(BASE, f) === true) && !tv2Accepts(BASE, f)); // ORACLE-EDIT (HR VIS-5e · controller) 20 Nov C0-S1: the controller's marked oracle edits (VIS5E_ORACLE_EDITS) · once C0 is in base, a later lane's files under VIS5E_ALLOW (on the C0 lane itself: C0 files only) ◂ · ORACLE-EDIT (HR VIS-5e · controller) 20 Nov integration: + controller tools lane T (walk-hr · seed-hr-walk · walk-hr-lib · matrix — merged together with C0) under the same predicate ◂ /* ORACLE-EDIT (HR TENANT-V2 · controller) 3 Dec ▸ TENANT-V2 change set (qc-hr-tenant-v2-set) ◂ */
- const frozen = [F.uidate, F.plabel].filter((f) => (fileAt(BASE, f) ?? "∅") !== rd(f));
+ const frozen = [F.uidate, F.plabel].filter((f) => (fileAt(BASE, f) ?? "∅") !== rd(f) && !mmIsMainFile(f)); // ORACLE-EDIT (audit 1214 POST3) ▸ date.ts changed by the audited accounting release on origin/main (c1ad8526a · c4b3974a0): byte-equal to the pinned release = main's own (MM_MAINS) · any other edit still fails ◂
  const retC0 = retiredAt("qc-hr-vis-5e", "C0-S1"); if (retC0) console.log(retiredLine(retC0)); /* ORACLE-EDIT (HR LEAVE-CAP · oracle pass 2 · COMMON §H.1) 8 Dec ▸ C0-S1: the "only C0 files" scope (outside) is RETIRED once VIS-5e's merge ab48e25f3 is an ancestor of HEAD · date.ts + period-label.ts unchanged (frozen) keeps judging ◂ */
  chk("C0-S1", (!!retC0 || !outside.length) && !frozen.length, "C0 files only", `outside=${L(outside)} frozen=${L(frozen)} base=${BASE.slice(0, 9)}`);
  const head3 = (f: string) => rd(f).split("\n").slice(0, 3).join("\n");
@@ -190,6 +191,7 @@ try {
   const b = base(p), n = flat(jsonOf(p) ?? {}), moved = [...new Set([...Object.keys(b), ...Object.keys(n)])].filter((k) => JSON.stringify(b[k]) !== JSON.stringify(n[k]) && !k.startsWith("hr.datefield.") && !(C0_IN_BASE && vis5eKeyOk({ key: k, isNew: !(k in b) })) && !vis5eEnPluralOk(lc, k, b[k], n[k]) /* ORACLE-EDIT (HR VIS-5e · controller) 26 Nov R2: + en-only ICU plural of `{n} people` on the 12 ruled keys (vis5eEnPluralOk) ◂ */); // ORACLE-EDIT (HR VIS-5e · controller) 20 Nov C0-S5: later lanes' new keys under their blocks once C0 is in base ◂
   s5[`${lc}Only`] = !moved.length || moved.slice(0, 3).join(",");
  }
+ { const r5 = retiredAt("qc-hr-vis-5e", "C0-S5.keys"); if (r5) { s5.thOnly = s5.enOnly = true; console.log(retiredLine(r5)); } } /* ORACLE-EDIT (audit 1214 POST3 · COMMON §H.1) 19 Dec ▸ C0-S5: "no other message key changed vs BASE" is RETIRED once VIS-5e's merge ab48e25f3 is an ancestor (later tickets add their own keys — POST3 hr.slip.unpaid) · the hr.datefield block (exists · parity · non-empty · en no Thai · required keys) stays judged ◂ */
  chk("C0-S5", all(s5), "all", fails(s5));
  const rows = ((jsonOf(INV) ?? {}).rows ?? []) as Any[], bRows = ((() => { try { return JSON.parse(fileAt(BASE, INV) ?? "{}"); } catch { return {}; } })().rows ?? []) as Any[];
  const lit = [...new Set([...(stripComments(cs) + stripComments(rs)).matchAll(/data-testid=["']([^"']+)["']|testId[:=]\s*["']([^"']+)["']/g)].map((m) => (m[1] ?? m[2])!))];
@@ -197,6 +199,7 @@ try {
  const goneRows = bRows.filter((r) => !bSet.has(key(r)) && !rows.some((x) => x.page === r.page && x.testid === r.testid && x.wo === "VIS-5e"));
  const newRows = rows.filter((r) => !bRows.some((x) => key(x) === key(r)) && r.wo !== "VIS-5e");
  const s6 = { exists: !!cs, literalRows: !lit.filter((id) => !rows.some((r) => r.testid === id && r.wo === "VIS-5e")).length || lit.join("/"), passThrough: !!cs && /data-testid=\{\s*(\w+\.)?testId\s*\}/.test(cc), baseRows: !goneRows.length || goneRows.slice(0, 3).map((r) => r.testid).join("/"), onlyVis5e: !newRows.length || newRows.slice(0, 3).map((r) => r.testid).join("/") };
+ { const r6 = retiredAt("qc-hr-vis-5e", "C0-S6.rows"); if (r6) { s6.onlyVis5e = true; console.log(retiredLine(r6)); } } /* ORACLE-EDIT (audit 1214 POST3 · COMMON §H.1) 19 Dec ▸ C0-S6: "rows added/changed only with wo VIS-5e" is RETIRED once VIS-5e's merge ab48e25f3 is an ancestor (later tickets add rows with their own wo — the B2/POST2 filing rows) · literal rows of the C0 files · pass-through · every BASE row kept stay judged ◂ */
  chk("C0-S6", all(s6), "all", fails(s6));
 }
 

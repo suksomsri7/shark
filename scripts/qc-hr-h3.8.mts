@@ -84,10 +84,10 @@ S3.0|fix|C|G|[db] [control] fixture: 8 runs in system A (v1 PAID · v2 APPROVED/
 S3.1|R4 R10|C|R|[db] slipForViewer (owner) = vectors on stored rows: e1 RA2 = V2 · e2 RA3 = V3 · e3 RA7 = V5 · e4 RA1 = V7 · full DTO incl. payDate/taxYear/state/bankMasked "KBank •••4321"
 S3.2|R3|C|R|[db] snapshot only: a new HrSalaryProfile (99,999) changes nothing · tampered stored net ⇒ SLIP_DATA (in-app + PDF), never repaired · restored ⇒ ok
 S3.3|R5|C|R|[db] states: gate in-app DRAFT / NOT_FINAL / WITHDRAWN shown with state · PDF refuses NOT_ISSUED / NOT_FINAL / WITHDRAWN with fixed texts · self gets NO for all three
-S3.4|R6 R8|C|R|[db] mySlips (self e4): own ISSUED slips only grouped by tax year · 2031 count 2 · gross 31,400 · income 31,600 · SSO 1,500 · net 29,900 · rows newest first · href /app/me/hr/pay/<runId>
+S3.4|R6 R8|C|R|[db] mySlips (self e4): own ISSUED slips only grouped by tax year · 2031 lists RA2 (unpaid, not counted) + RA1 · totals count 1 · gross 15,400 · income 15,600 · SSO 750 · net 14,650 · rows newest first · href /app/me/hr/pay/<runId> — ORACLE-EDIT (audit 1214 POST3 · Q12): was count 2 · gross 31,400 · income 31,600 · SSO 1,500 · net 29,900
 S3.5|R6|C|R|[db] mySlip: own RA1/RA2 ok (= V7 / V1) · RA3 (not in run) · RA4 reversed · RA6 unfinalized · unknown id · unlinked member ⇒ NO (identical bytes)
-S3.6|R8|C|R|[db] slipHistory e1: 2031 = 4 slips · gross 105,150 · income 107,650 · tax 1,750 · SSO 3,125 · net 100,275 · 2032 = Dec run paid 5 Jan 2032 (1 slip · 18,000)
-S3.7|R8|C|R|[db] reconcile with H3.6: issueTaxCertificate ANNUAL 2031 for e1 (real H3.6 service) ⇒ contentJson total 90,000 · tax 1,750 · SSO fund 2,375 = slipHistory 2031 income/tax/SSO minus the APPROVED-unpaid RA2 slip (V2 17,650 / 0 / 750) · warns NOT_PAID — ORACLE-EDIT (audit 1214 POST2 · 50 ทวิ = PAID runs by actual pay date): was 107,650 / 1,750 / 3,125 = slipHistory
+S3.6|R8|C|R|[db] slipHistory e1: 2031 = 4 slips listed (RA2 flagged unpaid) · totals of the 3 PAID = gross 87,500 · income 90,000 · tax 1,750 · SSO 2,375 · net 83,375 · 2032 = Dec run paid 5 Jan 2032 (1 slip · 18,000) — ORACLE-EDIT (audit 1214 POST3 · ruling Q12: slip year = 50 ทวิ = PAID by actual pay date): was 4 slips in the totals · gross 105,150 · income 107,650 · tax 1,750 · SSO 3,125 · net 100,275
+S3.7|R8|C|R|[db] reconcile with H3.6: issueTaxCertificate ANNUAL 2031 for e1 (real H3.6 service) ⇒ contentJson total 90,000 · tax 1,750 · SSO fund 2,375 = slipHistory 2031 income/tax/SSO exactly (ORACLE-EDIT audit 1214 POST3: the APPROVED-unpaid RA2 slip is out of the slip totals too — POST2 had slips − V2 = cert) · warns NOT_PAID — ORACLE-EDIT (audit 1214 POST2 · 50 ทวิ = PAID runs by actual pay date): was 107,650 / 1,750 / 3,125 = slipHistory
 S3.8|R9 R11|C|R|[db] gate PDF: %PDF bytes · fileName payslip-<period>[-code].pdf without name/ID · audit hr.payslip.download after keys exact {runId, employeeId, periodKey, by:GATE} · no outbox · no stored bytes
 S3.9|R6 R11|C|R|[db] self PDF: own RA2 ok + audit by SELF · RA3 / RA6 / unknown / member ⇒ NO (identical) · nothing audited on refusal
 S3.10|R7|C|R|[db] matrix 12 viewers × (in-app · PDF · history) for e1: owner / payroll all-branch / read-only payroll / branch payroll ok · managers · HR staff · member · self · other tenant · 2 forged ⇒ NO · branch payroll ⇒ NO for e5 (home u2) and e6 (borrowed into u1)
@@ -129,6 +129,7 @@ S5.3|R14|M|R|[static] pages link with a highlighted <a download> to the PDF rout
 S6.1|hotfix|C|G|[db] [control] loadPayslipForViewer (HF-HR-0): self opens own APPROVED v1 slip · member null · owner opens a DRAFT
 S6.2|R5|C|R|[db] loadPayslipForViewer (marked hunk): self + v2 APPROVED unfinalized ⇒ null · self + REVERSED ⇒ null
 S6.3|R11 X11|C|R|[db] audit rows of H3.8 actions carry no national ID / name / ฿ key · no outbox event from any H3.8 call
+S3.26|POST3 Q12|C|R|[db] ORACLE-EDIT (audit 1214 POST3 · ruling Q12 "slip year = 50 ทวิ" · CWT §7 §8 §15 · ม.50(1)) — new check, own tenant with a book: PAID runs by actual pay date (pay entries) + one APPROVED-unpaid run ⇒ slipHistory year totals = issued 50 ทวิ (2031 and 2032) · the unpaid slip is listed flagged and still opens (slipForViewer ok) · the Dec run paid 5 Jan 2032 sits in 2032 (history row date = pay date · slip taxYear 2032) · tax-year report row = the certificate + unpaid note · old rule (APPROVED+PAID by planned payDate) fails every key
 S6.4|X11|C|R|[db] PDFs: slip shows no national ID, no full account (•••4321 only), no colleague's name · certificate shows no national ID
 X12.1|X12|M|G|[run] fitness + fitness-hr without env ⇒ exit 0
 Z1|house|C|G|no residue (HrSalaryCertificate · HrTaxCertificate · HrFilingPerson/Profile · AccountDocSequence of the QC tenants)
@@ -482,6 +483,7 @@ const PRIV = (await import("@/lib/modules/hr/privacy")) as Any;
 const SELF = (await import("@/lib/modules/hr/self")) as Any;
 const INBOX = (await import("@/lib/modules/hr/inbox")) as Any;
 const FIL = (await import("@/lib/modules/hr/filings/service")) as Any;
+const REP = (await import("@/lib/modules/hr/reports")) as Any; // ORACLE-EDIT (audit 1214 POST3): tax-year report for S3.26 ◂
 const T: Record<string, string> = (R && !R.__err ? R.SLIP_TEXT : null) ?? {};
 const TEN: Record<string, string> = (R && !R.__err ? R.SLIP_TEXT_EN : null) ?? {};
 console.log(`[${SUITE}] rules=${modState(R, F.rules)} · service=${modState(SV, F.svc)} · pdf=${modState(PDFM, F.pdf)} · route=${modState(RT, F.route)} · base=${BASE.slice(0, 9)}`);
@@ -632,11 +634,14 @@ async function runDb(): Promise<void> {
   const mine = await S("mySlips", actorOf(U.self));
   {
     const v = mine.value;
-    const want = { ok: true, years: [{ taxYear: 2031, count: 2, grossSatang: 3_140_000, incomeSatang: 3_160_000, taxSatang: 0, ssoSatang: 150_000, netSatang: 2_990_000, slips: [
-      { runId: RA.r2, periodKey: "2031-02", payDate: "2031-02-27", netSatang: 1_525_000, href: `/app/me/hr/pay/${RA.r2}` },
-      { runId: RA.r1, periodKey: "2031-01", payDate: "2031-01-30", netSatang: 1_465_000, href: `/app/me/hr/pay/${RA.r1}` },
+    // ORACLE-EDIT (audit 1214 POST3 · ruling Q12 slip year = 50 ทวิ: PAID runs, year by actual pay date) ▸ RA2 (2031-02, V1) is APPROVED, not paid ⇒ listed with unpaid: true
+    //   but out of the totals: count 1 · gross 15,400 · income 15,600 · tax 0 · SSO 750 · net 14,650 = RA1 (V7 v1) alone · every row carries unpaid (false for RA1).
+    //   Was: count 2 · 31,400 / 31,600 / 0 / 1,500 / 29,900 (RA1 + RA2) and rows without the unpaid key ◂
+    const want = { ok: true, years: [{ taxYear: 2031, count: 1, grossSatang: 1_540_000, incomeSatang: 1_560_000, taxSatang: 0, ssoSatang: 75_000, netSatang: 1_465_000, slips: [
+      { runId: RA.r2, periodKey: "2031-02", payDate: "2031-02-27", netSatang: 1_525_000, href: `/app/me/hr/pay/${RA.r2}`, unpaid: true },
+      { runId: RA.r1, periodKey: "2031-01", payDate: "2031-01-30", netSatang: 1_465_000, href: `/app/me/hr/pay/${RA.r1}`, unpaid: false },
     ] }] };
-    chk("S3.4", canon(v) === canon(want), "e4 2031 · 2 slips · net 29,900", short(v ?? mine.text, 220));
+    chk("S3.4", canon(v) === canon(want), "e4 2031 · RA2 listed unpaid · totals = RA1 · net 14,650", short(v ?? mine.text, 220)); // ORACLE-EDIT (audit 1214 POST3) ◂
   }
   // S3.5
   {
@@ -652,8 +657,12 @@ async function runDb(): Promise<void> {
     const y = h31.value?.year;
     const h32 = await hist(V.owner, E.e1, 2032);
     const y2 = h32.value?.year;
+    // ORACLE-EDIT (audit 1214 POST3 · ruling Q12 slip year = 50 ทวิ: PAID runs, year by actual pay date) ▸ RA2 (V2: gross 17,650 · income 17,650 · tax 0 · SSO 750 · net 16,900)
+    //   is APPROVED, not paid ⇒ still listed (order unchanged, flagged unpaid) but out of the totals: 105,150 − 17,650 = 87,500 · 107,650 − 17,650 = 90,000 · 1,750 · 3,125 − 750 = 2,375 ·
+    //   100,275 − 16,900 = 83,375 · count 3. Was count 4 · 10,515,000 / 10,765,000 / 175,000 / 312,500 / 10,027,500 ◂
     ck("S3.6", {
-      y2031: y?.taxYear === 2031 && y?.count === 4 && y?.grossSatang === 10_515_000 && y?.incomeSatang === 10_765_000 && y?.taxSatang === 175_000 && y?.ssoSatang === 312_500 && y?.netSatang === 10_027_500,
+      y2031: y?.taxYear === 2031 && y?.count === 3 && y?.grossSatang === 8_750_000 && y?.incomeSatang === 9_000_000 && y?.taxSatang === 175_000 && y?.ssoSatang === 237_500 && y?.netSatang === 8_337_500,
+      unpaid: canon((y?.slips ?? []).map((s: Any) => s.unpaid)) === canon([false, false, true, false]), // ORACLE-EDIT (audit 1214 POST3) ◂
       order: canon((y?.slips ?? []).map((s: Any) => s.runId)) === canon([RA.r7, RA.r3, RA.r2, RA.r1]), href: (y?.slips ?? []).every((s: Any) => s.href === `/app/sys/${sA}/payroll/${s.runId}/slip/${E.e1}`),
       y2032: y2?.count === 1 && y2?.netSatang === 1_725_000 && y2?.slips?.[0]?.periodKey === "2031-12",
     }, "hand totals", short(y ?? h31.text, 160));
@@ -668,9 +677,76 @@ async function runDb(): Promise<void> {
     // ORACLE-EDIT (audit 1214 POST2 · owner: annual 50 ทวิ = the 1ก's runs — PAID only, year by actual pay date; CWT §7 §15 · ม.50(1)) ▸ RA2 (2031-02) is APPROVED,
     //   not paid ⇒ its e1 slip (V2: income 17,650 · WHT 0 · SSO 750) is in the slip history (slips are issued on approval — kept) but not in the certificate:
     //   cert = 107,650 − 17,650 = 90,000 / 1,750 − 0 = 1,750 / 3,125 − 750 = 2,375 · slips − cert = exactly V2 · issue warns NOT_PAID. Was: slips = cert (10,765,000 / 175,000 / 312,500) ◂
-    const V2u = { inc: VEC.V2!.income, tax: 0, sso: 75_000 };
-    ck("S3.7", { h36: r.ok, total: c.totalSatang === 9_000_000, tax: c.totalTaxSatang === 175_000, sso: c.funds?.ssoSatang === 237_500, slipInc: y.incomeSatang - V2u.inc === c.totalSatang, slipTax: y.taxSatang - V2u.tax === c.totalTaxSatang, slipSso: y.ssoSatang - V2u.sso === c.funds?.ssoSatang, warn: canon(r.value?.warnings ?? null) === canon(["NOT_PAID"]), noOpening: !!h31.value?.year && !("opening" in h31.value.year) }, "slips − unpaid RA2 = 50 ทวิ", `h36=${shown(r)} cert=${c.totalSatang}/${c.totalTaxSatang}/${c.funds?.ssoSatang} slip=${y.incomeSatang}/${y.taxSatang}/${y.ssoSatang} w=${short(r.value?.warnings, 40)}`); // ORACLE-EDIT (H3.4-YTD · controller ruling): + noOpening ◂ · ORACLE-EDIT (audit 1214 POST2) ◂
+    // ORACLE-EDIT (audit 1214 POST3 · ruling Q12 "slip year figures = 50 ทวิ") ▸ the slip year totals now leave the unpaid RA2 out themselves ⇒ slips = cert exactly
+    //   (POST2 asserted slips − V2 = cert). Hand: 9,000,000 / 175,000 / 237,500 on both sides (S3.6 derivation) ◂
+    ck("S3.7", { h36: r.ok, total: c.totalSatang === 9_000_000, tax: c.totalTaxSatang === 175_000, sso: c.funds?.ssoSatang === 237_500, slipInc: y.incomeSatang === c.totalSatang, slipTax: y.taxSatang === c.totalTaxSatang, slipSso: y.ssoSatang === c.funds?.ssoSatang, warn: canon(r.value?.warnings ?? null) === canon(["NOT_PAID"]), noOpening: !!h31.value?.year && !("opening" in h31.value.year) }, "slip year = 50 ทวิ", `h36=${shown(r)} cert=${c.totalSatang}/${c.totalTaxSatang}/${c.funds?.ssoSatang} slip=${y.incomeSatang}/${y.taxSatang}/${y.ssoSatang} w=${short(r.value?.warnings, 40)}`); // ORACLE-EDIT (H3.4-YTD · controller ruling): + noOpening ◂ · ORACLE-EDIT (audit 1214 POST2) ◂
   }
+  // ORACLE-EDIT (audit 1214 POST3 · ruling Q12 "the payslip's year figures = the 50 ทวิ" · owner order 19 Dec) ▸ S3.26 — new check, its own tenant TP with a book
+  //   (pay entries = AccountJournalEntry hr-payroll#<run>#pay · POSTED, header rows inserted directly like qc-hr-h3.6 S3.18 — the reader only needs date/status/key).
+  //   Rule (skill shark-thai-law): 50 ทวิ certifies tax withheld, which happens on each payment (ม.50(1) · domain-labour-payroll "วิธีหัก ม.50(1)"); it carries the 1ก line and
+  //   "วันเดือนปีที่จ่าย" (common-withholding-tax §7); months/years go by the month PAID (§8 · §15) ⇒ PAID runs, year by the actual pay date.
+  //   y1 (V-vectors of the lib, slipView-valid): P1 2031-07 planned 07-31 PAID V5, paid 2031-08-02 · U1 2031-08 planned 08-29 APPROVED V6 (not paid) ·
+  //   P2 2031-09 planned 09-30 PAID V1 (no pay entry ⇒ planned date) · D 2031-12 planned 12-30 PAID V10, paid 2032-01-05.
+  //   Hand: 2031 = P1 + P2: count 2 · gross 66,000.00 · income 66,000.00 · tax 2,708.33 · SSO 875 + 750 = 1,625.00 · net 46,416.67 + 15,250.00 = 61,666.67;
+  //   2032 = D: count 1 · gross/income 18,000.00 · tax 0 · SSO 750.00 · net 17,250.00. Certificates (real H3.6 service): 2031 = 66,000.00 / 2,708.33 / SSO 1,625.00 (+ NOT_PAID for U1) ·
+  //   2032 = 18,000.00 / 0.00 / 750.00. Old rule (APPROVED+PAID by planned payDate): 2031 = P1+U1+P2+D = 4 slips · income 124,000 · tax 3,958.33 · SSO 3,250 — 2032 empty.
+  {
+    const TP = await fx.newTenant("-paid", "QC HR H3.8 จ่ายจริง");
+    const ownP = await fx.mkUser(TP, "ownerp", `QC38 ownerp ${tag}`, "OWNER", [], {});
+    const vP = vOf(ownP);
+    const sP = (await sysSvc.createSystem(TP, "HR", `ทีมจ่ายจริง ${tag}`)).id as string;
+    const sBk = (await sysSvc.createSystem(TP, "ACCOUNT", `บัญชี ${tag}`)).id as string;
+    const cP = { tenantId: TP, systemId: sP };
+    const y1 = await fx.mkEmp(TP, sP, `วายหนึ่ง ${tag}`, { code: "P01", startDate: "2030-01-01" });
+    await P.hrEmployee.update({ where: { id: y1 }, data: { nationalId: "1102000123454", subdistrict: "ทุ่งพญาไท", district: "ราชเทวี", province: "กรุงเทพมหานคร", postcode: "10400" } });
+    await P.hrFilingProfile.create({ data: { tenantId: TP, systemId: sP, taxId: "0105555000013", employerName: "บริษัท คิวซี จ่ายจริง จำกัด", employerAddress: "1 ถนนทดสอบ แขวงทุ่งพญาไท เขตราชเทวี กรุงเทพมหานคร 10400", signerName: "นายผู้ลงนาม ทดสอบ" } });
+    await P.hrFilingPerson.create({ data: { tenantId: TP, systemId: sP, employeeId: y1, title: "นาย", firstName: "วายหนึ่ง", lastName: "จ่ายจริง" } });
+    const P1 = await mkRun(cP, "2031-07", "2031-07-31", "PAID", 2, [{ e: y1, it: VEC.V5!.item }]);
+    const U1 = await mkRun(cP, "2031-08", "2031-08-29", "APPROVED", 2, [{ e: y1, it: VEC.V6!.item }]);
+    const P2 = await mkRun(cP, "2031-09", "2031-09-30", "PAID", 2, [{ e: y1, it: VEC.V1!.item }]);
+    const D = await mkRun(cP, "2031-12", "2031-12-30", "PAID", 2, [{ e: y1, it: V10 }]);
+    let n = 0;
+    for (const [runId, day] of [[P1, "2031-08-02"], [D, "2032-01-05"]] as const)
+      await P.accountJournalEntry.create({ data: { tenantId: TP, systemId: sBk, docNo: `QC38-PAY-${tag}-${++n}`, book: "PAYMENTS", journal: "PAYMENT", date: new Date(`${day}T05:00:00.000Z`), periodKey: day.slice(0, 7), refType: "hr-payroll", refId: runId, source: "AUTO", status: "POSTED", idempotencyKey: `hr-payroll#${runId}#pay` } });
+    const h1 = await S("slipHistory", cP, vP, { employeeId: y1, taxYear: 2031 });
+    const h2 = await S("slipHistory", cP, vP, { employeeId: y1, taxYear: 2032 });
+    const sU = await S("slipForViewer", cP, vP, { runId: U1, employeeId: y1 });
+    const sD = await S("slipForViewer", cP, vP, { runId: D, employeeId: y1 });
+    const c31 = await callMod(FIL, "issueTaxCertificate", [cP, vP, { employeeId: y1, taxYear: 2031, kind: "ANNUAL" }, NOW]);
+    const c32 = await callMod(FIL, "issueTaxCertificate", [cP, vP, { employeeId: y1, taxYear: 2032, kind: "ANNUAL" }, { now: new Date("2033-01-10T03:00:00Z") }]);
+    const k = async (r: RO) => (r.value?.ok ? ((await raw(`SELECT "contentJson" FROM "HrTaxCertificate" WHERE "id" = $1`, r.value.certId))[0]?.contentJson ?? {}) : {});
+    const k31 = await k(c31);
+    const k32 = await k(c32);
+    const ty31 = await callMod(REP, "loadReport", [cP, vP, { report: "tax-year", period: "2031" }]);
+    const ty32 = await callMod(REP, "loadReport", [cP, vP, { report: "tax-year", period: "2032" }]);
+    const tyEn = await callMod(REP, "loadReport", [cP, vP, { report: "tax-year", period: "2031" }, { locale: "en" }]);
+    const y = h1.value?.year ?? {};
+    const y2 = h2.value?.year ?? {};
+    const rowOf = (r: RO) => (((r.value?.rows ?? []) as Any[]).find((x) => x.employeeId === y1)?.values ?? {}) as Record<string, string>;
+    const r31 = rowOf(ty31);
+    const r32 = rowOf(ty32);
+    const amt = (x: number) => (x / 100).toFixed(2);
+    const certEq = (yy: Any, kk: Any) => yy.incomeSatang === kk.totalSatang && yy.taxSatang === kk.totalTaxSatang && yy.ssoSatang === kk.funds?.ssoSatang;
+    // the fixed note texts the oracle expects (written here, not read from the code) — {n} = people with an approved, not-paid run in the year
+    const REPORT_UNPAID = {
+      th: "ไม่รวมรอบที่อนุมัติแล้วแต่ยังไม่บันทึกว่าจ่าย ({n} คน) — ยอดทั้งปีนับเฉพาะเงินที่จ่ายแล้วตามวันที่จ่ายจริง ตรงกับ ภ.ง.ด.1ก และ 50 ทวิ",
+      en: "Approved runs not yet marked paid are not included ({n} people) — the year counts paid money by the actual pay date, as in PND 1A and the 50 Tawi certificate",
+    };
+    ck("S3.26", {
+      y31: h1.ok && y.count === 2 && y.grossSatang === 6_600_000 && y.incomeSatang === 6_600_000 && y.taxSatang === 270_833 && y.ssoSatang === 162_500 && y.netSatang === 6_166_667,
+      list31: canon((y.slips ?? []).map((x: Any) => [x.runId, x.payDate, x.unpaid])) === canon([[P2, "2031-09-30", false], [U1, "2031-08-29", true], [P1, "2031-08-02", false]]),
+      cert31: c31.value?.ok === true && k31.totalSatang === 6_600_000 && k31.totalTaxSatang === 270_833 && k31.funds?.ssoSatang === 162_500 && certEq(y, k31) && canon(c31.value?.warnings ?? null) === canon(["NOT_PAID"]),
+      y32: h2.ok && y2.count === 1 && y2.incomeSatang === 1_800_000 && y2.taxSatang === 0 && y2.ssoSatang === 75_000 && y2.netSatang === 1_725_000 && canon((y2.slips ?? []).map((x: Any) => [x.runId, x.payDate, x.unpaid])) === canon([[D, "2032-01-05", false]]),
+      cert32: c32.value?.ok === true && k32.totalSatang === 1_800_000 && certEq(y2, k32),
+      unpaidOpens: sU.ok && sU.value?.ok === true && sU.value?.status === "APPROVED" && sU.value?.state === "ISSUED" && sU.value?.netSatang === VEC.V6!.exp.netSatang && sU.value?.taxYear === 2031,
+      decSlip: sD.value?.ok === true && sD.value?.taxYear === 2032 && sD.value?.payDate === "2031-12-30",
+      report31: ty31.value?.ok === true && r31.income === amt(k31.totalSatang ?? -1) && r31.wht === amt(k31.totalTaxSatang ?? -1) && r31.ssoEmployee === amt(k31.funds?.ssoSatang ?? -1) && r31.months === "2" &&
+        ((ty31.value?.notes ?? []) as string[]).includes(REPORT_UNPAID.th.replace("{n}", "1")) && ((tyEn.value?.notes ?? []) as string[]).includes(REPORT_UNPAID.en.replace("{n}", "1")),
+      report32: ty32.value?.ok === true && r32.income === amt(k32.totalSatang ?? -1) && r32.months === "1" && !((ty32.value?.notes ?? []) as string[]).some((x) => x.startsWith(REPORT_UNPAID.th.slice(0, 20))),
+    }, "slip year = 50 ทวิ = tax-year · unpaid listed + opens · Dec paid Jan ⇒ 2032",
+      `h31 ${short({ c: y.count, g: y.grossSatang, i: y.incomeSatang, t: y.taxSatang, s: y.ssoSatang, n: y.netSatang, l: (y.slips ?? []).map((x: Any) => `${x.periodKey}/${x.payDate}/${x.unpaid}`) }, 220)} · cert31 ${k31.totalSatang}/${k31.totalTaxSatang}/${k31.funds?.ssoSatang} ${shown(c31)} · h32 ${y2.count}/${y2.incomeSatang} · cert32 ${k32.totalSatang} ${shown(c32)} · U1 ${shown(sU)} ${sU.value?.state} · D ${sD.value?.taxYear}/${sD.value?.payDate} · rep31 ${short(r31, 120)} notes ${short(ty31.value?.notes, 160)} · rep32 ${short(r32, 80)}`);
+  }
+  // ◂ ORACLE-EDIT (audit 1214 POST3) S3.26
   // S3.8
   {
     const a0 = await auditCount(TT, "hr.payslip.download");
@@ -927,7 +1003,7 @@ async function runDb(): Promise<void> {
     const y = (await hist(V.owner, E.e1, 2031)).value?.year;
     const p7 = await pdf(V.owner, RA.r7, E.e1);
     const p3 = await S("issueSalaryCertificate", cA, V.owner, { employeeId: E.e3, purpose: "BANK" }, NOW); // e3's only issued slip was RA7 (now reversed)
-    ck("S3.20", { hist: y?.count === 3 && y?.netSatang === 10_027_500 - 3_787_500, pdf: codeIs(p7, "WITHDRAWN", "withdrawn"), source: codeIs(p3, "CERT_NO_SLIP", "certNoSlip") }, "reversed excluded", `count=${y?.count} cert=${shown(p3)}`);
+    ck("S3.20", { hist: y?.count === 2 && y?.netSatang === 8_337_500 - 3_787_500, /* ORACLE-EDIT (audit 1214 POST3 · Q12): totals = PAID only (RA2 unpaid out) — was count 3 · 10,027,500 − 3,787,500 ◂ */ pdf: codeIs(p7, "WITHDRAWN", "withdrawn"), source: codeIs(p3, "CERT_NO_SLIP", "certNoSlip") }, "reversed excluded", `count=${y?.count} cert=${shown(p3)}`);
   }
   // S4.2 parallel request + parallel issue
   {
@@ -1123,7 +1199,8 @@ async function runDb(): Promise<void> {
     await P.hrPayrollRun.deleteMany({ where: { id: rx } });
     const y = (ms.value?.years ?? []).find((x: Any) => x.taxYear === 2031);
     const hy = hx.value?.year;
-    const okYear = (yy: Any, pre: string) => !!yy && yy.count === 2 && yy.grossSatang === 3_140_000 && yy.netSatang === 2_990_000 && canon(yy.slips.map((r: Any) => r.runId)) === canon([rx, RA.r2, RA.r1]) &&
+    // ORACLE-EDIT (audit 1214 POST3 · Q12): e4's totals = RA1 only (RA2 APPROVED unpaid is listed, not counted) — was count 2 · gross 3,140,000 · net 2,990,000 ◂
+    const okYear = (yy: Any, pre: string) => !!yy && yy.count === 1 && yy.grossSatang === 1_540_000 && yy.netSatang === 1_465_000 && canon(yy.slips.map((r: Any) => r.runId)) === canon([rx, RA.r2, RA.r1]) &&
       yy.slips[0]?.netSatang === null && yy.slips[0]?.periodKey === "2031-08" && yy.slips[0]?.href === `${pre}${rx}${pre.startsWith("/app/sys") ? `/slip/${E.e4}` : ""}` && yy.slips.every((r: Any) => srt(Object.keys(r)) === K.row);
     ck("S7.4", { mine: ms.ok && okYear(y, "/app/me/hr/pay/"), hist: hx.ok && okYear(hy, `/app/sys/${sA}/payroll/`) }, "healthy kept · neutral bad row", `mine=${short(y ?? ms.text, 160)} hist=${short(hy ?? hx.text, 100)}`);
   }
@@ -1191,6 +1268,8 @@ let crashed = "";
 const MINE = ["HrSalaryCertificate", "HrTaxCertificate", "HrFilingFile", "HrFilingPerson", "HrFilingProfile", "AccountDocSequence"];
 async function cleanMine(): Promise<void> {
   for (const tid of fx.tenants) for (const t of MINE) await fx.rawRows(`DELETE FROM "${t}" WHERE "tenantId" = $1`, tid);
+  // ORACLE-EDIT (audit 1214 POST3): S3.26 pay-entry headers — posted ledger rows are removed under the ledger guard's purge flag (as qc-hr-h3.6 cleanup) ◂
+  for (const tid of fx.tenants) await P.$transaction([P.$executeRawUnsafe(`SELECT set_config('shark.ledger_purge', $1, true)`, tid), P.$executeRawUnsafe(`DELETE FROM "AccountJournalEntry" WHERE "tenantId" = $1`, tid)]).catch((e: unknown) => console.log(`  ⚠ cleanup AccountJournalEntry: ${errText(e).slice(0, 90)}`));
 }
 try {
   runStatic();
@@ -1209,7 +1288,7 @@ await cleanupFx(P, fx, SLUG);
 {
   const res = await residueOf(P, fx, SLUG, SLUG_PREFIX);
   const mine: string[] = [];
-  for (const tid of fx.tenants) for (const t of MINE) {
+  for (const tid of fx.tenants) for (const t of [...MINE, "AccountJournalEntry"]) { // ORACLE-EDIT (audit 1214 POST3): + S3.26 pay-entry headers ◂
     const r = await fx.rawRows(`SELECT count(*)::int AS n FROM "${t}" WHERE "tenantId" = $1`, tid);
     if (r && Number(r[0]?.n ?? 0) !== 0) mine.push(`${t}=${r[0]?.n}`); // table absent (r = null) = nothing to leave behind
   }

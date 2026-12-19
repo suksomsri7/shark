@@ -6,6 +6,8 @@ import { join } from "node:path";
 import { type Any, type Def, ROOT, rd, errText, fileAt, srcFiles, qc4Env, makeFixtures, cleanupFx, residueOf, dbDate, tagOf } from "./qc-hr-lib.mjs";
 import { C_DIALOG, cDialogOk, VIS5E_PLURAL_BLOCKS, pinnedBase, vis5eOk, hunksAt, flatJ, TH, EN, type Hk } from "./qc-hr-vis-5e-lib.mjs";
 import { renderPage, renderTree, inScope, loadClientSet, h, textOfHtml, elOf, idsWith, type Rendered } from "./qc-hr-vis-5-lib.mjs";
+import { retiredAt, retiredLine } from "./qc-hr-retired.mjs"; // ORACLE-EDIT (audit 1214 POST3 · COMMON §H.1) ▸ F-C12 file freeze ◂
+import { mmIsMainFile } from "./qc-hr-main-merge-set.mjs"; // ORACLE-EDIT (audit 1214 POST3) ▸ F-N1 live freeze re-pinned through the main-merge set ◂
 import { F2_DEFS, f2Run } from "./qc-hr-vis-5e-fix2-lib.mjs"; // ORACLE-EDIT (HR VIS-5e · controller) 3 Dec ▸ fix round 2 (F2-*) rides on the F section: registered below, run at the end of fRun ◂
 
 /** head the fix round starts from (merge branch after the lane-D oracle) — env QC_VIS5E_FIX_BASE */
@@ -67,7 +69,13 @@ export function hmBad(cells: { min: number; text: string }[], lc: "th" | "en"): 
 async function dialogsOpen<T>(f: () => Promise<T>): Promise<T> {
  const R = req("react"), orig = R.useState;
  R.useState = (init: unknown) => { const r = orig(init); return init === false && /\bat ConfirmDialog\b/.test((new Error().stack ?? "").split("\n").slice(2, 4).join("\n")) ? [true, r[1]] : r; };
- try { return await f(); } finally { R.useState = orig; }
+ // ORACLE-EDIT (audit 1214 POST3 · test environment only) ▸ the shared dialog now renders through createPortal(…, document.body) once mounted (origin/main f8907e7ca · bc7cde314);
+ //   forcing its useState(false) flags open also forces "mounted", and server rendering has no document ⇒ ReferenceError before any text. While open-forced: a stand-in
+ //   document.body and createPortal = render in place (what the browser shows inside <body>). The judged texts are unchanged ◂
+ const RD = req("react-dom"), origPortal = RD.createPortal, g = globalThis as Any, hadDoc = "document" in g, origDoc = g.document;
+ RD.createPortal = (node: unknown) => node;
+ if (!hadDoc) g.document = { body: {} };
+ try { return await f(); } finally { R.useState = orig; RD.createPortal = origPortal; if (!hadDoc) delete g.document; else g.document = origDoc; }
 }
 const cancelOf = (sheet: string) => [...sheet.matchAll(/<button\b[^>]*type="button"[^>]*>([\s\S]*?)<\/button>/g)].map((m) => textOfHtml(m[1]!)).join("/") || "∅";
 
@@ -88,7 +96,7 @@ export async function fRun(x: { BASE: string; chk: Chk; imp: (s: string) => Prom
   const bad = [...([["default", ok1], ["nullish", ok2]] as const).filter(([, n]) => J(n) !== true).map(([k, n]) => `refused:${k}:${J(n)}`),
    ...([["same", src], ["otherDefault", put('cancelLabel = "Cancel"', "{cancelLabel}")], ["required", put('cancelLabel = "ยกเลิก"', "{cancelLabel}", "  cancelLabel: string;")], ["noDefault", put("cancelLabel", "{cancelLabel}")], ["labelKept", put('cancelLabel = "ยกเลิก"', "ยกเลิก")], ["pendingText", ok1.replace("กำลังทำรายการ…", "Working…")], ["classChanged", ok1.replace("btn btn-ghost text-sm\" onClick={() => setOpen(false)}", "btn text-sm\" onClick={() => setOpen(false)}")], ["overlayClose", ok1.replace("onClick={() => setOpen(false)}\n        >", ">")], ["extraProp", ok1.replace("  testId?: string;", "  testId?: string;\n  foo?: string;")]] as const).filter(([, n]) => J(n) === true).map(([k]) => `accepted:${k}`),
    ...(J(ok1, hs("x")) === true ? ["accepted:unmarked"] : []), ...(J(ok1, hs("HR VIS-5e · A ◂")) === true ? ["accepted:laneA"] : []), ...(new Set([src, ok1, ok2]).size !== 3 || !/cancelLabel\?/.test(ok1) ? ["control patch did not apply"] : [])];
-  const live = rd(C_DIALOG) === (fileAt(BASE, C_DIALOG) ?? "") || vis5eOk(BASE, C_DIALOG);
+  const live0 = rd(C_DIALOG) === (fileAt(BASE, C_DIALOG) ?? "") || vis5eOk(BASE, C_DIALOG), live = live0 === true || mmIsMainFile(C_DIALOG) ? true : live0; // ORACLE-EDIT (audit 1214 POST3) ▸ the shared dialog was rebuilt by the audited accounting release on origin/main (f8907e7ca · bc7cde314: portal to <body>, focus trap, controlled mode — the VIS-5e cancelLabel prop kept): byte-equal to the pinned release (MM_MAINS) = main's own · any other edit still fails ◂
   const hm = [hmBad([{ min: 0, text: "0 ชม." }, { min: 18, text: "0 ชม. 18 นาที" }, { min: 10080, text: "168 ชม." }], "th").length === 0, hmBad([{ min: 0, text: "0:00" }, { min: 3374, text: "56:14" }], "en").length === 0, hmBad([{ min: 60, text: "1 h 0 min" }, { min: 18, text: "0 h 18 min" }], "en").length === 0, hmBad([{ min: 0, text: "0" }, { min: 18, text: "18" }, { min: 60, text: "1 ชม. 0 นาที" }], "th").length > 0, hmBad([{ min: 10080, text: "10080 min" }], "en").length > 0, hmBad([{ min: 60, text: "1:00" }, { min: 18, text: "0 h 18 min" }], "en").length > 0, hmBad([{ min: 3374, text: "56 ชม. 41 นาที" }], "th").length > 0, hmBad([{ min: 90, text: "90 นาที" }], "th").length > 0];
   if (hm.includes(false)) bad.push(`hm judge ${hm.map(Number).join("")}`);
   chk("F-N1", !bad.length && live === true, "all controls", `${L(bad)} live=${live} hunks=${hunksAt(BASE, C_DIALOG).length}`);
@@ -134,7 +142,8 @@ export async function fRun(x: { BASE: string; chk: Chk; imp: (s: string) => Prom
    if (at < 0 || !VAL.every((n) => tb.some((l) => l[i0] === String(n))) || !csv.includes("10080") || /\d (ชม\.|h\b)|56:14/.test(csv)) c12.push(`${rep}/${lc}`);
    if (JSON.stringify(tb[0]) !== JSON.stringify(cols.map((c) => (lc === "en" ? c.en : c.th))) || !cols.every((c) => csv.split(/\r?\n/)[0]!.includes(String(lc === "en" ? c.en : c.th)))) c12.push(`${rep}/${lc}: file header changed`);
   }
-  for (const f of ["src/lib/modules/hr/reports.ts", "src/lib/modules/hr/reports-rules.ts"]) if (rd(f) !== (fileAt(PIN, f) ?? "∅")) c12.push(`${f.split("/").pop()} changed`);
+  const retC12 = retiredAt("qc-hr-vis-5e", "F-C12.files"); if (retC12) console.log(retiredLine(retC12)); /* ORACLE-EDIT (audit 1214 POST3 · COMMON §H.1) 19 Dec ▸ F-C12: the byte freeze of reports.ts · reports-rules.ts vs the fix base is RETIRED once VIS-5e's merge ab48e25f3 is an ancestor (POST3 tax-year = PAID by actual pay date) · raw minutes + catalog headers in reportTable/CSV (th + en) stay judged ◂ */
+  if (!retC12) for (const f of ["src/lib/modules/hr/reports.ts", "src/lib/modules/hr/reports-rules.ts"]) if (rd(f) !== (fileAt(PIN, f) ?? "∅")) c12.push(`${f.split("/").pop()} changed`);
   chk("F-R12a", !bad.length, "one hours/minutes format per column", `${bad.length}: ${L(bad, 8)}`);
   chk("F-C12", !c12.length, "raw minutes in the files", L(c12));
  }

@@ -43,6 +43,19 @@ const TE = (TX?.en ?? {}) as Record<string, string>;
 const CAT = (VEC?.catalog ?? {}) as Record<string, { period: string; totals: boolean; thaiOnly: boolean; columns: [string, string, boolean, string, string][] }>;
 const IDS = (VEC?.reportIds ?? []) as string[];
 const GOLD = (VEC?.golden ?? {}) as Record<string, Any>;
+// ORACLE-EDIT (audit 1214 POST3 · owner order 19 Dec: the HR tax-year report = the 50 ทวิ / ภ.ง.ด.1ก set — PAID runs, year by the actual pay date ·
+//   ruling Q12 · skill shark-thai-law common-withholding-tax §7 §8 §15 · domain-labour-payroll วิธีหัก ม.50(1)) ▸ the three tax-year goldens re-derived BY HAND from the fixture
+//   (the vectors file stays byte-unchanged; hr-H3.9-oracle §3 derivation with r9 / r12 taken out): r9 (2031-09, v1 APPROVED: e1 15,187.50 / 100.00 / SSO 750 · e5 12,000.00 / 0 / 600)
+//   and r12 (2030-12, v1 APPROVED: e1 14,000.00 / 90.00 / 700) are approved but not paid ⇒ not counted (they get the unpaid note instead). r10 (v2 PAID, no pay entry ⇒ planned
+//   2031-11-01 BKK) stays: e1 15,667.50 / 123.45 / 749.00 · e3 10,000.00 / 0 / 500.00 · e4 8,400.00 / 0 / 420.00, one month each.
+//   2031 owner: A01 2 months 30,855.00 / 223.45 / 1,499.00 → 1 · 15,667.50 / 123.45 / 749.00 · A03 (e5, r9 only) gone · totals 5 · 61,255.00 / 223.45 / 3,019.00 → 3 · 34,067.50 / 123.45 / 1,669.00
+//   2031 branch (สาขาเหนือ: A01 · A03): → A01 only · totals 1 · 15,667.50 / 123.45 / 749.00 · 2030 owner: r12 only ⇒ no row · totals 0 · 0.00 ◂
+const POST3_TAXYEAR: Record<string, Any> = {
+  "tax-year|2031|owner": { rows: [["A01", "QC39 เอ หนึ่ง", "QC39 สาขาเหนือ", "•••3451", "1", "15667.50", "123.45", "749.00", "749.00"], ["B01", "QC39 ซี สาม", "QC39 สาขาใต้", "", "1", "10000.00", "0.00", "500.00", "500.00"], ["", "QC39 ดี สี่", "", "•••1223", "1", "8400.00", "0.00", "420.00", "420.00"]], totals: ["รวม", "", "", "", "3", "34067.50", "123.45", "1669.00", "1669.00"] },
+  "tax-year|2031|branch": { rows: [["A01", "QC39 เอ หนึ่ง", "QC39 สาขาเหนือ", "•••3451", "1", "15667.50", "123.45", "749.00", "749.00"]], totals: ["รวม", "", "", "", "1", "15667.50", "123.45", "749.00", "749.00"] },
+  "tax-year|2030|owner": { rows: [], totals: ["รวม", "", "", "", "0", "0.00", "0.00", "0.00", "0.00"] },
+};
+for (const [k, g] of Object.entries(POST3_TAXYEAR)) if (k in GOLD) GOLD[k] = g; // ◂ ORACLE-EDIT (audit 1214 POST3)
 const FROZEN = [
   PAYROLL_RULES_FILE, `${H}payroll.ts`, `${H}payroll-actions.ts`, `${H}payroll-ui.tsx`, `${H}payroll-rules-v2.ts`, `${H}payroll-digest.ts`, `${H}privacy.ts`,
   `${H}privacy-shared.ts`, `${H}service.ts`, `${H}scope.ts`, `${H}judge.ts`, `${H}clock.ts`, `${H}leave.ts`, `${H}leave-rules.ts`, `${H}ot.ts`, `${H}ot-rules.ts`,
@@ -88,7 +101,7 @@ S3.1|R3a|C|R|[db] time 2031-10 owner = golden (rows · totals · order code→na
 S3.2|R3b|C|R|[db] leave 2031 = teamLeaveBalances rows 1:1 (owner) · e1/P1 row golden · ruling Q1: payroll all-branch = owner rows · payroll branch = u1 rows only · no reason anywhere
 S3.3|R3c|C|R|[db] ot 2031-10 owner = golden (status counts · settled segments by class · ฿) · CANCELLED / unsettled segments ignored
 S3.4|R3d|C|R|[db] payroll-month 2031-10 / 2031-09 / 2031-08 (REVERSED) / 2031-11 (DRAFT) + payroll-year 2031 = goldens · read stored item columns
-S3.5|R3e|C|R|[db] tax-month 2031-11 / 2031-10 / 2031-09 (Bangkok pay month) + tax-year 2031 / 2030 = goldens · income 40(1) rule v1/v2 · notes taxNote
+S3.5|R3e|C|R|[db] tax-month 2031-11 / 2031-10 / 2031-09 (Bangkok pay month) + tax-year 2031 / 2030 = goldens · income 40(1) rule v1/v2 · notes taxNote — ORACLE-EDIT (audit 1214 POST3): tax-year goldens = PAID runs by actual pay date (hand-derived, POST3_TAXYEAR) + unpaid note (2 people)
 S3.6|R3f|C|R|[db] wages (s.114) 2031-10 (v2-shaped lines) / 2031-09 (v1 snapshot) = goldens · notes s114Note
 S3.7|R3g|C|R|[db] register 2031-10-31 owner: page + export (setting OFF ⇒ IDs masked) = golden · leaver kept · warnings counts · notes duty/under-10/retention
 S3.8|R10|C|R|[db] saveRegisterFields: gates (owner · hr-admin in branch · benefits needs payroll) · out of branch/other ⇒ NO · limits ⇒ registerInput · audit fields only · loadRegisterFields keys by gate
@@ -821,6 +834,8 @@ async function runDb(): Promise<void> {
       m09: await goldOk("S3.5", V.owner, "tax-month", "2031-09", "tax-month|2031-09|owner"),
       y31: await goldOk("S3.5", V.owner, "tax-year", "2031", "tax-year|2031|owner"),
       y30: await goldOk("S3.5", V.owner, "tax-year", "2030", "tax-year|2030|owner"),
+      // ORACLE-EDIT (audit 1214 POST3) ▸ 2031: r9 (e1 · e5) approved, not paid ⇒ the fixed unpaid note with 2 people (text written here, not read from the code) ◂
+      y31unpaid: ((await load(V.owner, "tax-year", "2031")).value?.notes ?? []).includes("ไม่รวมรอบที่อนุมัติแล้วแต่ยังไม่บันทึกว่าจ่าย (2 คน) — ยอดทั้งปีนับเฉพาะเงินที่จ่ายแล้วตามวันที่จ่ายจริง ตรงกับ ภ.ง.ด.1ก และ 50 ทวิ"),
       note: (r.value?.notes ?? []).includes(T.taxNote),
     }, "goldens");
   }
@@ -1291,7 +1306,7 @@ async function runDb(): Promise<void> {
     for (let i = 0; i < rows.length; i += 2000) await P.hrAttendanceDay.createMany({ data: rows.slice(i, i + 2000) });
     for (let m = 1; m <= 12; m++) {
       const pk = `2032-${String(m).padStart(2, "0")}`;
-      const run = await P.hrPayrollRun.create({ data: { tenantId: TT, systemId: sP, periodKey: pk, payDate: new Date(`${pk}-25T12:00:00+07:00`), status: "APPROVED", engineVersion: 1, totalGrossSatang: N * 1_000_000, totalNetSatang: N * 950_000, totalSsoEmployeeSatang: N * 50_000, totalSsoEmployerSatang: N * 50_000 } });
+      const run = await P.hrPayrollRun.create({ data: { tenantId: TT, systemId: sP, periodKey: pk, payDate: new Date(`${pk}-25T12:00:00+07:00`), status: "PAID" /* ORACLE-EDIT (audit 1214 POST3): was APPROVED — tax-year counts PAID runs only; payroll-year counts both, figures unchanged ◂ */, engineVersion: 1, totalGrossSatang: N * 1_000_000, totalNetSatang: N * 950_000, totalSsoEmployeeSatang: N * 50_000, totalSsoEmployerSatang: N * 50_000 } });
       await P.hrPayrollItem.createMany({ data: ids.map((e) => ({ tenantId: TT, systemId: sP, runId: run.id, employeeId: e, grossSatang: 1_000_000, ssoBaseSatang: 1_000_000, ssoEmployeeSatang: 50_000, ssoEmployerSatang: 50_000, whtSatang: 0, netSatang: 950_000, snapshotJson: { baseSalarySatang: 1_000_000, addSatang: 0 } })) });
     }
     const measure = async (fn: () => Promise<RO>) => {
@@ -1370,7 +1385,7 @@ async function runDb(): Promise<void> {
     if (!HAS_H34 || !cols?.length) chk("S7.3", false, "H3.4 present", `n/a — H3.4 absent (${F.runRules}${cols?.length ? "" : " · no stepsJson column"})`);
     else {
       const mkV2 = async (pk: string, payDay: string, journal: string | null, finalized: boolean | null, net: number) => {
-        const run = await P.hrPayrollRun.create({ data: { tenantId: TT, systemId: sB, periodKey: pk, payDate: new Date(`${payDay}T12:00:00+07:00`), status: "APPROVED", engineVersion: 2, journalEntryId: journal, totalGrossSatang: net, totalNetSatang: net } });
+        const run = await P.hrPayrollRun.create({ data: { tenantId: TT, systemId: sB, periodKey: pk, payDate: new Date(`${payDay}T12:00:00+07:00`), status: "PAID" /* ORACLE-EDIT (audit 1214 POST3): was APPROVED — tax-year counts PAID only; Q5 (finalized) still decides, payroll-year/wages count both ◂ */, engineVersion: 2, journalEntryId: journal, totalGrossSatang: net, totalNetSatang: net } });
         if (finalized !== null) await P.$executeRawUnsafe(`UPDATE "HrPayrollRun" SET "stepsJson" = $1::jsonb WHERE "id" = $2`, JSON.stringify({ finalized }), run.id);
         const e = await fx.mkEmp(TT, sB, `QC39 V2 ${pk}`, { code: `V${pk.slice(5)}` });
         await P.hrPayrollItem.create({ data: { tenantId: TT, systemId: sB, runId: run.id, employeeId: e, grossSatang: net, ssoBaseSatang: 0, ssoEmployeeSatang: 0, ssoEmployerSatang: 0, whtSatang: 0, netSatang: net, snapshotJson: { engineVersion: 2, payType: "MONTHLY", whtIncomeSatang: net, lines: [{ code: "BASE", amountSatang: net }] } } });
@@ -1379,7 +1394,7 @@ async function runDb(): Promise<void> {
       await mkV2("2033-02", "2033-02-28", "qc39-jv-v2", null, 200_000); // journal only ⇒ counts
       await mkV2("2033-03", "2033-03-31", null, null, 300_000); // neither ⇒ excluded
       await mkV2("2033-04", "2033-04-30", null, false, 400_000); // flag false ⇒ excluded
-      const v1 = await P.hrPayrollRun.create({ data: { tenantId: TT, systemId: sB, periodKey: "2033-05", payDate: new Date("2033-05-31T12:00:00+07:00"), status: "APPROVED", engineVersion: 1, journalEntryId: null, totalGrossSatang: 500_000, totalNetSatang: 500_000 } });
+      const v1 = await P.hrPayrollRun.create({ data: { tenantId: TT, systemId: sB, periodKey: "2033-05", payDate: new Date("2033-05-31T12:00:00+07:00"), status: "PAID" /* ORACLE-EDIT (audit 1214 POST3) ◂ */, engineVersion: 1, journalEntryId: null, totalGrossSatang: 500_000, totalNetSatang: 500_000 } });
       const e5v1 = await fx.mkEmp(TT, sB, "QC39 V1 2033-05", { code: "V05" });
       await P.hrPayrollItem.create({ data: { tenantId: TT, systemId: sB, runId: v1.id, employeeId: e5v1, grossSatang: 500_000, ssoBaseSatang: 0, ssoEmployeeSatang: 0, ssoEmployerSatang: 0, whtSatang: 0, netSatang: 500_000, snapshotJson: { baseSalarySatang: 500_000, addSatang: 0 } } });
       const py = await load(V.owner, "payroll-year", "2033", {}, cB);
