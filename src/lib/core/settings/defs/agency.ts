@@ -403,6 +403,9 @@ const DEFS: SettingDef[] = [
   // ── ลิงก์ขาย ── TRIPS A1.8a ▸ A38 (ใบ A1.8 §3.1 · OQ159): อายุลิงก์ขายค่าเริ่มตอนสร้าง · 0 = ไม่หมดอายุ · ชั้น SHOP·AGENT ◂
   row({ key: "agency.link.defaultExpiryDays", type: "days", labelTh: "อายุลิงก์ขายของเอเจนซี่ (วัน)", helpTh: "0 = ไม่หมดอายุ", chain: U_A, schema: INT(0, 3650), d: all(365) }),
 
+  // ── API ของเอเจนซี่ ── TRIPS A2.4b ▸ (ใบ A2.4-current §2 · OQ280): คีย์ API อ่านอย่างเดียว · ค่าเริ่มปิดทุกแม่แบบ · ชั้นระดับ → บัญชี (บัญชีข้ามหน่วย ⇒ ไม่มี UNIT/PRODUCT) ◂
+  row({ key: "agency.api.enabled", type: "bool", labelTh: "เอเจนซี่ใช้คีย์ API (อ่านอย่างเดียว) ได้", helpTh: "ปิด = คีย์ทุกดอกของบัญชีใช้ไม่ได้ทันที · ออกคีย์ใหม่ไม่ได้ (เพิกถอนยังได้)", chain: AT_A, schema: BOOL, d: all(false) }),
+
   // ── ความเป็นส่วนตัว ──
   row({
     key: "agency.privacy.seeHealthForms", type: "bool", labelTh: "เอเจนซี่เปิดดูข้อมูลสุขภาพ/แบบแพทย์ของลูกค้าได้", chain: U_A, schema: BOOL, d: all(false),
@@ -453,6 +456,7 @@ const GROUP_LABELS_TH: Record<string, string> = {
   crm: "ลูกค้าของเอเจนซี่",
   link: "ลิงก์ขาย", // TRIPS A1.8a ◂
   msg: "ข้อความแจ้งเอเจนซี่", // TRIPS A2.3c ◂
+  api: "API ของเอเจนซี่", // TRIPS A2.4b ◂
   privacy: "ข้อมูลส่วนบุคคล",
   signup: "การสมัครเอเจนซี่",
   license: "ใบอนุญาตนำเที่ยว",
