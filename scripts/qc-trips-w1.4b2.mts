@@ -692,10 +692,24 @@ try {
   };
   const formOf = (o: Record<string, string>) => { const f = new FormData(); for (const [k, x] of Object.entries(o)) f.set(k, x); return f; };
   const lateAction = (tag: string, b: Bk, fields: Record<string, string>) => runAction(LAC.mod?.acceptLatePaymentAction, tag, b.unit, [UNIT_SLUG[b.unit], formOf(fields)]);
+  /** ORACLE-EDIT W1.4b2-harness (ผู้คุม 19 ธ.ค.): หน้า bookings ส่ง ImportEntry (async server component · T1.10d 4747f3466) ⇒ เครื่องเรนเดอร์ sync ต้อง resolve ก่อน — แบบเดียวกับ t1.9b */
+  const resolveAsyncEls = async (node: unknown, depth = 0): Promise<unknown> => {
+    const Rc = RX?.react; if (!Rc || depth > 60) return node;
+    if (Array.isArray(node)) return Promise.all(node.map((n) => resolveAsyncEls(n, depth + 1)));
+    if (!(Rc.isValidElement as AnyFn)(node)) return node;
+    const e = node as { type: unknown; props: Rec };
+    if (typeof e.type === "function" && (e.type as AnyFn).constructor?.name === "AsyncFunction") {
+      try { return await resolveAsyncEls(await (e.type as AnyFn)(e.props ?? {}), depth + 1); }
+      catch (x) { if (!/not supported in Client Components/.test(errMsg(x))) throw x; return (Rc.createElement as AnyFn)("span", { "data-qc-async-server": String((e.type as AnyFn).name || "anonymous") }); }
+    }
+    let changed = false; const np: Rec = {};
+    for (const [k, v] of Object.entries(e.props ?? {})) if (Array.isArray(v) || (Rc.isValidElement as AnyFn)(v)) { np[k] = await resolveAsyncEls(v, depth + 1); changed = true; }
+    return changed ? (Rc.cloneElement as AnyFn)(node, np) : node;
+  };
   const bookingsPage = async (tag: string, sp: Record<string, string>, locale: "th" | "en" = "th"): Promise<string> => {
     const PG = await tryImport("@/app/app/u/[unitSlug]/trips/bookings/page"); ok(typeof PG.mod?.default === "function", `ไม่มีหน้าการจอง (${PG.err.slice(0, 100)})`); ok(RX, `เรนเดอร์ไม่ได้ (${renderErr})`);
     const cookie = await sessionCookie(tag); let el: unknown;
-    try { el = await inRequest(BASE_PATH(uA), `?${new URLSearchParams(sp)}`, "render", { cookie }, () => (PG.mod?.default as AnyFn)({ params: Promise.resolve({ unitSlug: UNIT_SLUG[uA] }), searchParams: Promise.resolve(sp) })); }
+    try { el = await inRequest(BASE_PATH(uA), `?${new URLSearchParams(sp)}`, "render", { cookie }, async () => resolveAsyncEls(await (PG.mod?.default as AnyFn)({ params: Promise.resolve({ unitSlug: UNIT_SLUG[uA] }), searchParams: Promise.resolve(sp) }))); } // ORACLE-EDIT W1.4b2-harness
     catch (e) { throw new AssertFail(`หน้า throw: ${errMsg(e).slice(0, 80)} ${String(asRec(e)?.digest ?? "")}`); }
     return wrap(el, locale);
   };
