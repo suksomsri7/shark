@@ -965,6 +965,8 @@ async function agentNameOf(f: { identityId: string | null; legalName: string }):
 async function headOf(f: DeskFacts): Promise<{ agentName: string; shopName: string }> {
   return { agentName: await agentNameOf(f), shopName: f.shopName };
 }
+/** a-r2: สถานะการ์ดใบแจ้งยอดของ desk — NONE = บัญชีเครดิตไม่มีใบค้าง · OPEN = มีใบ (statement ไม่ null) · UNAVAILABLE = อ่านเงิน/ใบไม่ได้ (statement null แต่ห้ามแสดงว่า "ไม่มีใบค้าง") */
+export type PortalDeskStatementState = "NONE" | "OPEN" | "UNAVAILABLE";
 /**
  * แผงหน้าแรกจอใหญ่: ถังอ่านครั้งเดียว (MINOR 3) + แกน home/alerts เดิม + ช่องเพิ่ม · SALES: ช่องเงินระดับบัญชี/การ์ดใบแจ้งยอด = null (M1) ·
  * ACCOUNTING: alerts/todo/upcoming = null · ไม่มีคิวรีต่อแถว (คงที่ตามขนาดบัญชี)
@@ -986,6 +988,9 @@ export async function portalDeskOf(s: PortalScope, input: unknown, opts?: Portal
     const mm = h.mm;
     let money: Record<string, unknown> | null = null;
     let statement: Record<string, unknown> | null = null;
+    // a-r2: แยก "ไม่มีใบค้าง" กับ "อ่านใบไม่ได้" (statement เดิม = null ทั้งสองกรณี) · SALES / ไม่ใช่ CREDIT (ไม่ได้อ่านใบ) = null
+    let statementState: PortalDeskStatementState | null = null;
+    if (!mm.ok && !sales) statementState = "UNAVAILABLE";
     if (mm.ok) {
       if (sales) {
         money = { method: mm.method, creditLeftSatang: mm.creditLeftSatang, creditLimitSatang: null, balanceSatang: null, overdue: null, usedSatang: null, usedBp: null, termDays: null, payNowPending: null };
@@ -998,10 +1003,12 @@ export async function portalDeskOf(s: PortalScope, input: unknown, opts?: Portal
         };
         if (credit) {
           const o = await myOpenStatementsOf({ tenantId: s.tenantId, agentAccountId: s.agentAccountId }, { withDetail: true }, { now });
+          statementState = !o.ok ? "UNAVAILABLE" : o.first && o.rows.length ? "OPEN" : o.rows.length ? "UNAVAILABLE" : "NONE";
           if (o.ok && o.first && o.rows.length) {
             const L = o.first.lines;
             statement = {
               code: o.first.code, openCount: o.rows.length,
+              periodFrom: o.first.periodFrom, periodTo: o.first.periodTo, status: o.first.status, // a-r2 G-3: ของใบที่แสดง (แถวเดิมของ myOpenStatementsOf.first)
               lines: { salesSatang: L.salesSatang ?? 0, cancelledSatang: L.cancelledSatang ?? 0, paidDuringPeriodSatang: L.paidDuringPeriodSatang ?? 0, totalSatang: L.totalSatang ?? 0 },
               outstandingTotalSatang: o.outstandingSatang, dueDate: o.dueDate, dueInDays: o.dueDate ? portalDaysBetween(await ymdIn(z0.tz, now), o.dueDate) : null,
               overdue: o.first.overdue, complete: o.complete,
@@ -1020,6 +1027,7 @@ export async function portalDeskOf(s: PortalScope, input: unknown, opts?: Portal
       commission: { ...h.home.commission, awaitingSatang: h.sum.awaitingSatang },
       money,
       statement,
+      statementState,
       quota: q.rows.map(quotaRowOf),
       alerts,
       todo: h.home.todo,
@@ -1136,11 +1144,12 @@ const STATEMENT_IN = z.strictObject({ code: ST_CODE });
 const notSales = (s: PortalScope): void => {
   if (s.role === "SALES") halt("FORBIDDEN"); // M1: ก่อนแตะ id/ถัง ⇒ ผลเดียวกันทุกไบต์ไม่ว่าใบมีจริงหรือไม่
 };
-const stRowOf = async (r: { code: string; periodFrom: string; periodTo: string; status: string; dueAt: Date; totalSatang: number; chargeSatang: number; outstandingSatang: number }, tz: string | undefined, today: string, now: Date) => {
+const stRowOf = async (r: { code: string; periodFrom: string; periodTo: string; status: string; dueAt: Date; issuedAt: Date | null; totalSatang: number; chargeSatang: number; outstandingSatang: number }, tz: string | undefined, today: string, now: Date) => {
   const dueDate = await ymdIn(tz, new Date(r.dueAt.getTime() - 1));
   return {
     code: r.code, periodFrom: r.periodFrom, periodTo: r.periodTo, status: r.status, dueDate, dueInDays: portalDaysBetween(today, dueDate),
     overdue: r.outstandingSatang > 0 && r.dueAt.getTime() < now.getTime(), totalSatang: r.totalSatang, chargeSatang: r.chargeSatang, outstandingSatang: r.outstandingSatang,
+    issuedAt: r.issuedAt ? r.issuedAt.toISOString() : null, // a-r2 G-4: วันออกใบ (ISO UTC · แสดงตาม tz ของร้าน)
   };
 };
 /** รายการใบแจ้งยอดที่มองเห็น (ใหม่→เก่า · หน้าละ 20) · cursor = รหัสใบสุดท้าย (ไม่ใช่ id) · ใบที่มองไม่เห็น ⇒ VALIDATION */
@@ -1171,6 +1180,7 @@ export async function portalStatementOf(s: PortalScope, input: unknown, opts?: P
     return {
       ok: true as const,
       ...row,
+      tz: (await trips()).normalizeTimezone(r.tz), // a-r2 G-1: เขตเวลาร้านชุดเดียวกับที่คิด dueDate ของใบนี้ (myStatementOf.tz · normalize)
       lines: { ...r.lines },
       receivedSatang: r.receivedSatang,
       receipts: r.receipts.map((x) => ({ amountSatang: x.amountSatang, receivedAt: x.receivedAt ? x.receivedAt.toISOString() : null })),
@@ -1192,14 +1202,17 @@ export type PortalPay = { payload: string; receiverName: string; promptpayIdMask
  * ไอดีพร้อมเพย์ในผลแบบปิดบังเท่านั้น (payload มีไอดีโดยธรรมชาติของ QR) · ไม่เขียนฐาน
  */
 export async function portalPayOf(s: PortalScope, input: unknown, opts?: PortalOpts) {
-  return guarded("portalPay", s.tenantId, async (): Promise<{ ok: true; pay: PortalPay | null; block?: PortalPayBlock; tz: string } | AgencyFail> => {
+  return guarded("portalPay", s.tenantId, async (): Promise<{ ok: true; pay: PortalPay | null; block?: PortalPayBlock; tz: string; openCount: number | null } | AgencyFail> => {
     const i = parseIn(PAY_IN, input ?? {});
     if (i.code === undefined) notSales(s);
     const now = nowOf(opts);
     await readGate(s, now);
     // r1: tz = เขตเวลาร้านกติกาเดียวกับ portalDesk (ผลทุกแบบรวม block) — มาจากตัวอ่านเดิม ไม่มีคิวรีเพิ่ม
     let tz = "";
-    const blocked = (block: PortalPayBlock) => ({ ok: true as const, pay: null, block, tz });
+    // a-r2 G-6: openCount = จำนวนใบเปิดที่รวมในยอด o.outstandingSatang ({} · ผลทุกแบบรวม block) · {code} = null — มาจากผล myOpenStatementsOf เดิม ไม่มีคิวรีเพิ่ม
+    // (G-2 shopContact ไม่ทำ: ตัวอ่านค่าตั้ง +2 คิวรี ⇒ portalPay {} 11 > งบ 9 · ดู wo-notes รอบ a-r2)
+    let openCount: number | null = null;
+    const blocked = (block: PortalPayBlock) => ({ ok: true as const, pay: null, block, tz, openCount });
     let amount: number, unitId: string, ref: string;
     if (i.code !== undefined) {
       const b = await myBookingOf(s, i.code, now);
@@ -1212,6 +1225,7 @@ export async function portalPayOf(s: PortalScope, input: unknown, opts?: PortalO
       const o = await myOpenStatementsOf({ tenantId: s.tenantId, agentAccountId: s.agentAccountId }, {}, { now });
       if (!o.ok) return o;
       tz = o.portalTz;
+      openCount = o.rows.length;
       if (!o.rows.length || o.outstandingSatang <= 0) return blocked("NOTHING_DUE");
       if (!o.complete) return blocked("INCOMPLETE");
       if (new Set(o.rows.map((r) => r.receiveUnitId)).size > 1) return blocked("MULTI_RECEIVER");
@@ -1228,6 +1242,7 @@ export async function portalPayOf(s: PortalScope, input: unknown, opts?: PortalO
       ok: true as const,
       pay: { payload: promptpayPayload({ id: rc.promptpayId, amountSatang: amount }), receiverName: rc.displayName, promptpayIdMasked: maskPromptPayId(rc.promptpayId), amountSatang: amount, refText: ref, generatedAt: now.toISOString() },
       tz,
+      openCount,
     };
   });
 }
