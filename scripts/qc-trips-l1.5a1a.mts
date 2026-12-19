@@ -1185,6 +1185,108 @@ try {
   });
   groupLine("N");
 
+  // ═══════════════ Z รอบแก้ r1 (ORACLE-EDIT L1.5 a1a r1 · ผู้คุมอนุมัติ 19 ธ.ค. 2569 · ข้อพบผู้ตรวจโค้ดอิสระ) ═══════════════
+  // ORACLE-EDIT L1.5 a1a r1: กลุ่มใหม่ (ก)–(ซ) · ผู้สร้างเขียนตามคำสั่งผู้คุม · ข้อเดิม 59 ข้อไม่แตะ
+  section("Z", "รอบแก้ r1: สกุลเงิน · เข็มขัด holdBerthsForBasketInTx · X31 ก่อน 1c · BERTH ปิดก่อนตรวจ id · ลิงก์ตะกร้าผสม · แข่งกับแยกเตียง · เคบินปิดบางเตียง · insertHoldInTx");
+  const polsOf = async (d: string): Promise<Rec> => { const r = R(await trf("loadCapacityPolicies")(SC(), { departureIds: [d] })); return R(okR(r, "loadCapacityPolicies").value); };
+  const hbb = (ctx: Rec, input: Rec) => inTx((tx) => (CAP?.holdBerthsForBasketInTx as AnyFn)(tx, ctx, input) as Promise<unknown>);
+  const FAKEQ = () => ({ quoteId: "0".repeat(64), quoteExpiresAt: at(15 * MIN).toISOString() });
+  await st2("Z-1", "(ก) PUBLIC บนสินค้าเรือ USD และสินค้า THB ที่บรรทัดส่ง currency USD ⇒ CURRENCY_NOT_ALLOWED ทั้ง quote/hold · ไม่มีการเขียน · STAFF ไม่ได้เหตุนี้ (ผลเดิม)", async () => {
+    // ร้านเปิด USD ให้สินค้าเรือ (trips.general.currencies ระดับสินค้า) ⇒ ทางเดิมของแกนไม่ปิด USD — ผล CURRENCY_NOT_ALLOWED ของ PUBLIC มาจากด่านใหม่เท่านั้น · STAFF ต้องไม่ได้เหตุนี้
+    const { v } = await lafx();
+    const pu = await fixt("สินค้าเรือ USD", async () => { const p = await mkProd(v, { status: "ACTIVE" }); await q(`UPDATE "TripProduct" SET currency = 'USD' WHERE id = $1`, [p.id]); return p; });
+    const pt = await fixt("สินค้าเรือ THB", () => mkProd(v, { status: "ACTIVE" }));
+    await fixt("เปิด USD ระดับสินค้า", () => setS(tA, "oa", [pu, pt].map((p) => ({ key: "trips.general.currencies", scope: "PRODUCT", scopeId: p.id, value: ["THB", "USD"] }))));
+    const du = await fixt("รอบ USD", () => mkBerthDep(v, pu, laDate())); const dt = await fixt("รอบ THB", () => mkBerthDep(v, pt, laDate()));
+    const cases: [string, Rec, string][] = [["สินค้า USD", bl(pu, du, await cabs(du, ["D1"])), du], ["บรรทัด currency USD", { ...bl(pt, dt, await cabs(dt, ["D1"])), currency: "USD" }, dt]];
+    for (const [n, line, d] of cases) {
+      const s0 = await snap([d]);
+      failR(await qt(PUBC(), [line]), "CURRENCY_NOT_ALLOWED", `quote ${n}`);
+      failR(await tsoft("holdTrips", PUBC(), { quote: { lines: [line] }, ...FAKEQ(), idempotencyKey: `bh_${hex(8)}`, basketToken: bt() }, {}), "CURRENCY_NOT_ALLOWED", `hold ${n}`);
+      await sameSnap(s0, [d], n);
+      const rs = await qt(SC(), [line]); INFO.push(`Z-1 STAFF ${n}: ${fmt(resOf(rs))}`); ok(rs.code !== "CURRENCY_NOT_ALLOWED", `STAFF ${n}: ${fmt(rs)}`);
+    }
+  });
+  await st2("Z-2", "(ข) holdBerthsForBasketInTx ตรง PUBLIC+WEB WHOLE + เตียงเสริม F1/x · + berthSex ⇒ BERTH_CHANNEL_CLOSED · ไม่มีการเขียน · ตัวควบคุม PUBLIC WHOLE D1 ตรง ⇒ ok (rollback) · ข้อคงที่", async () => {
+    const f = await laDep(); const pol = R((await polsOf(f.d)).departures)[f.d]; const s0 = await snap([f.d]);
+    const f1 = [...(await ids(f.d, ["F1"])), await extraUnit(f.d, "F1")]; const d1 = await ids(f.d, ["D1"]);
+    closedCh(await hbb(PUBC(), { departureId: f.d, unitIds: f1, holdId: rid("th"), mode: "WHOLE", policy: pol }), "เตียงเสริม");
+    closedCh(await hbb(PUBC(), { departureId: f.d, unitIds: d1, holdId: rid("th"), mode: "WHOLE", policy: pol, berthSex: sexMap(d1, "F") }), "berthSex");
+    await sameSnap(s0, [f.d], "Z-2");
+    const r3 = await inTx(async (tx) => { const x = R(await (CAP?.holdBerthsForBasketInTx as AnyFn)(tx, PUBC(), { departureId: f.d, unitIds: d1, holdId: rid("th"), mode: "WHOLE", policy: pol })); throw Object.assign(new Error("qc-rollback"), { code: "QC_ROLLBACK", details: x }); });
+    eq([r3.code, R(r3.details).ok], ["QC_ROLLBACK", true], `ตัวควบคุม ${fmt(r3)}`); await sameSnap(s0, [f.d], "Z-2 ตัวควบคุม"); await binv(f.d, "Z-2");
+  });
+  await st2("Z-3", "(ค) X31 ก่อน 1c: มี PUBLIC 8 (S1–S4) · พนักงานถือ D1 · ตะกร้า PUBLIC [D1+D2] (8+4 > 11) ⇒ HOLD_LIMIT PUBLIC_UNPAID_SHARE (ไม่ใช่ BERTH_TAKEN) · ไม่มีการเขียน · ข้อคงที่", async () => {
+    const f = await laDep(); await pubHoldOk(PUBC(), [bl(f.p, f.d, await cabs(f.d, ["S1", "S2", "S3", "S4"]), { a: 8 })], "ตะกร้า 1");
+    okR(await hold(SC(), f.d, await ids(f.d, ["D1"])), "พนักงานถือ D1"); const s0 = await snap([f.d]);
+    const h = await pubHold(PUBC(), [bl(f.p, f.d, await cabs(f.d, ["D1", "D2"]), { a: 4 })]); okR(h.qr, "quote");
+    failR(h.r, "HOLD_LIMIT", "เคบินถูกถือ + เกินเพดาน", "PUBLIC_UNPAID_SHARE"); await sameSnap(s0, [f.d], "Z-3"); await binv(f.d, "Z-3");
+  });
+  await st2("Z-4", "(ง) PUBLIC รูป BERTH: id ปลอม / id เตียงหลักของเคบินขายทั้งห้อง (D1) / id ถูกต้อง (S1) ⇒ BERTH_CHANNEL_CLOSED เท่ากัน + จำนวน SQL เท่ากัน · ไม่แตะตารางเตียง", async () => {
+    await warm(); const f = await laDep(); await t31(f.d, "ANY");
+    const cand: [string, string][] = [["ปลอม", rid("tu")], ["ขายทั้งห้อง", (await ids(f.d, ["D1"]))[0] ?? ""], ["ถูกต้อง", (await ids(f.d, ["S1"]))[0] ?? ""]];
+    await qt(PUBC(), [sl(f.p, f.d, [cand[2][1]])]);
+    const out: unknown[] = [];
+    for (const [n, id] of cand) { const { r, sql } = await sqlOf(() => qt(PUBC(), [sl(f.p, f.d, [id])])); closedCh(r, n); eq(touchesBerth(sql), 0, `${n}: แตะตารางเตียง`); out.push(sql.length); }
+    INFO.push(`Z-4 sql ${fmt(out)}`); eq(new Set(out).size, 1, `จำนวน SQL ${fmt(out)}`);
+  });
+  await st2("Z-5", "(จ) ตะกร้าผสม [ทัวร์ + เตียง] + linkId ที่ใช้ได้ (ตัวควบคุม: ทัวร์อย่างเดียวได้ชั้นเอเจนซี่) ⇒ quote/hold BERTH_LINK_NOT_READY ทั้งคำขอ · ไม่มีตะกร้า/hold/แถวคอมฯ", async () => {
+    const t = await tourP(); const td = await mkSeatDep(t, laDate()); const f = await laDep();
+    const linkId = await fixt("ลิงก์เอเจนซี่ที่ใช้ได้", async () => {
+      const AGM = await tryImport("@/lib/modules/agency"); const ag = AGM.mod; if (!ag) throw new Error(`import agency: ${AGM.err}`);
+      await (ag.installAgencyPricingPort as AnyFn)();
+      const tr = R(await (ag.ensureAgentTiers as AnyFn)({ tenantId: tA, actorUserId: U.oa })); if (tr.ok !== true) throw new Error(`ensureAgentTiers ${fmt(tr)}`);
+      const tier = String(asArr(tr.tiers).find((x) => x.code === "B")?.id ?? asArr(tr.tiers)[0]?.id ?? "");
+      const AL = "23456789ABCDEFGHJKMNPQRSTVWXYZ"; const idn = rid("idn"); const acc = rid("acc");
+      await insertRow(pool, "AgentIdentity", { id: idn, displayName: `${IDN_MARK} Z5 ${STAMP}`, publicCode: `AG-${Array.from(randomBytes(6)).map((b) => AL[b % AL.length]).join("")}`, status: "ACTIVE", updatedAt: nowD() });
+      await insertRow(pool, "AgentAccount", { id: acc, tenantId: tA, identityId: idn, kind: "AGENT", code: `QZ5${hex(2)}`.toUpperCase(), status: "ACTIVE", tierId: tier || null, partyId: rid("party"), unitIds: [uA], legalName: `${IDN_MARK} บจก. Z5`, payeeType: "TH_JURISTIC", country: "TH", vatRegistered: false, approvedAt: nowD(), updatedAt: nowD() });
+      await insertRow(pool, "AgentBalance", { agentAccountId: acc, tenantId: tA, updatedAt: nowD() });
+      const lr = R(await (ag.createAgentLink as AnyFn)({ tenantId: tA, actorUserId: U.oa }, { agentAccountId: acc, showBrand: true, idempotencyKey: key() }));
+      const id = String(R(lr.link).id ?? ""); if (lr.ok !== true || !id) throw new Error(`createAgentLink ${fmt(lr)}`);
+      const ctl = R(await tsoft("quoteTrips", PUBC(), { lines: [tline(t, td)], attribution: { linkId: id } }, {}));
+      if (ctl.ok !== true || !R(ctl.value).agent) throw new Error(`ตัวควบคุม: ทัวร์ + ลิงก์ไม่ได้ชั้นเอเจนซี่ ${fmt(ctl)}`);
+      return id;
+    });
+    const lines = [tline(t, td), bl(f.p, f.d, await cabs(f.d, ["D1"]))]; const s0 = await snap([f.d]);
+    const comm0 = await n1(`SELECT count(*)::int AS n FROM "AgentCommission" WHERE "tenantId" = $1`, [tA]);
+    failR(await tsoft("quoteTrips", PUBC(), { lines, attribution: { linkId } }, {}), "VALIDATION", "quote ผสม", "BERTH_LINK_NOT_READY");
+    failR(await tsoft("holdTrips", PUBC(), { quote: { lines, attribution: { linkId } }, ...FAKEQ(), idempotencyKey: `bh_${hex(8)}`, basketToken: bt() }, {}), "VALIDATION", "hold ผสม", "BERTH_LINK_NOT_READY");
+    await sameSnap(s0, [f.d], "Z-5"); eq(await n1(`SELECT count(*)::int AS n FROM "AgentCommission" WHERE "tenantId" = $1`, [tA]), comm0, "แถวคอมฯ");
+  });
+  for (const order of ["PUBLIC ก่อน", "STAFF ก่อน"] as const) {
+    await st2(`Z-${order === "PUBLIC ก่อน" ? 6 : 7}`, `(ฉ) PUBLIC เหมา S1 ∥ STAFF แยกเตียง S1 (ANY) ใต้ตัวขวาง · ${order} ⇒ ผู้ชนะหนึ่ง · ฝ่ายแพ้ BERTH_TAKEN (PUBLIC แพ้ไม่มี details) · ข้อคงที่`, async () => {
+      const f = await laDep(); await t31(f.d, "ANY"); const c1 = await cabs(f.d, ["S1"]); const ctx = PUBC(); const qv = V(await qt(ctx, [bl(f.p, f.d, c1)]), "quote"); const one = (await ids(f.d, ["S1"])).slice(0, 1);
+      const pub = () => tsoft("holdTrips", ctx, { quote: { lines: [bl(f.p, f.d, c1)] }, quoteId: qv.quoteId, quoteExpiresAt: qv.expiresAt, idempotencyKey: `bh_${hex(8)}`, basketToken: bt() }, {});
+      const stf = () => holdS(f.d, one);
+      const b = await lockDep(f.d); let pa: Promise<Rec> | null = null, pb: Promise<Rec> | null = null;
+      try { if (order === "PUBLIC ก่อน") { pa = pub(); await mustWait(b, 1); pb = stf(); await mustWait(b, 2); } else { pb = stf(); await mustWait(b, 1); pa = pub(); await mustWait(b, 2); } } finally { await release(b); }
+      const [ra, rb] = await Promise.all([pa as Promise<Rec>, pb as Promise<Rec>]); noDead(ra, "PUBLIC"); noDead(rb, "STAFF");
+      eq([ra.ok, rb.ok].filter((x) => x === true).length, 1, `ผู้ชนะ ${fmt([resOf(ra), resOf(rb)])}`);
+      if (ra.ok !== true) { taken(ra, "PUBLIC แพ้"); eq([R(ra.details).status ?? null, R(ra.details).unitIds ?? null], [null, null], "PUBLIC แพ้: รายละเอียดรั่ว"); }
+      if (rb.ok !== true) taken(rb, "STAFF แพ้");
+      await binv(f.d, `Z ${order}`);
+    });
+  }
+  await st2("Z-8", "(ช) เคบิน Z1 ที่ร้านปิด 1 เตียงหลัก: PUBLIC เหมา ⇒ BERTH_TAKEN ไม่มี details (quote · hold · holdBerthsForBasketInTx ตรง) · ไม่มีการเขียน · STAFF ยังเหมาได้ · ข้อคงที่", async () => {
+    const vz = await fixt("เรือ Z1 ปิดเตียง", () => mkVes("LZ", { spec: [...SPEC08, cD("Z1", [["1", "SINGLE"], ["2", "SINGLE", false]])] }));
+    const pz = await fixt("สินค้า LZ", () => mkProd(vz, { status: "ACTIVE" })); const d = await fixt("รอบ LZ", () => mkBerthDep(vz, pz, laDate()));
+    const line = bl(pz, d, await cabs(d, ["Z1"]), { a: 1 }); const s0 = await snap([d]);
+    const rq = await qt(PUBC(), [line]); taken(rq, "quote PUBLIC"); eq(rq.details ?? null, null, "quote: details");
+    const rh = await tsoft("holdTrips", PUBC(), { quote: { lines: [line] }, ...FAKEQ(), idempotencyKey: `bh_${hex(8)}`, basketToken: bt() }, {}); taken(rh, "hold PUBLIC"); eq(rh.details ?? null, null, "hold: details");
+    const z1 = (await unitsOf(d)).filter((u) => u.cab === "Z1" && u.kind !== "EXTRA" && u.bc === "1").map((u) => u.id);
+    const pol = R((await polsOf(d)).departures)[d];
+    const rc = await hbb(PUBC(), { departureId: d, unitIds: z1, holdId: rid("th"), mode: "WHOLE", policy: pol }); taken(rc, "core PUBLIC"); eq(rc.details ?? null, null, "core: details");
+    await sameSnap(s0, [d], "Z-8"); okR((await holdB(SC(), [line])).r, "STAFF เหมา Z1"); await binv(d, "Z-8");
+  });
+  await st2("Z-9", "(ซ) insertHoldInTx PUBLIC unitIds ไม่ตรง pre (D1 กับ pre D2) · ไม่มี pre ⇒ BERTH_CHANNEL_CLOSED · ไม่มีการเขียน", async () => {
+    const f = await laDep(); const pols = await polsOf(f.d); const d1 = await ids(f.d, ["D1"]), d2 = await ids(f.d, ["D2"]); const s0 = await snap([f.d]);
+    const inp = () => ({ departureId: f.d, qty: 2, unitIds: d1, idempotencyKey: key(), purpose: "PAYMENT", capKey: `basket:${hex(16)}` });
+    closedCh(await inTx((tx) => (CAP?.insertHoldInTx as AnyFn)(tx, PUBC(), inp(), pols, { holdId: rid("th"), unitIds: d2 }) as Promise<unknown>), "pre ไม่ตรง");
+    closedCh(await inTx((tx) => (CAP?.insertHoldInTx as AnyFn)(tx, PUBC(), inp(), pols) as Promise<unknown>), "ไม่มี pre");
+    await sameSnap(s0, [f.d], "Z-9");
+  });
+  groupLine("Z");
+
   // ═══════════════ E ปิดท้าย ═══════════════
   section("E", "ปิดท้าย: เครือข่าย · 40P01 · ผลไม่รั่ว · ลบร้านชั่วคราว");
   await st("E-1", "[net] ไม่มีการยิงเครือข่ายออก · ไม่มี 40P01 ในกลุ่ม X/K", () => { eq([NET, DEAD], [[], []], "กับดัก/40P01"); });
