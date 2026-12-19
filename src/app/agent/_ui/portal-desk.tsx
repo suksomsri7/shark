@@ -195,6 +195,10 @@ export function PortalDesk(p: { shop: string; role: string; d: DeskData; table: 
             <Link className="lnk" href={`/agent/${p.shop}/links`} style={{ marginTop: 4 }}>
               {t("desk.linkGo")}
             </Link>
+            {/* TRIPS A2.4a ▸ คลังสื่อการขาย ◂ */}
+            <Link className="lnk" href={`/agent/${p.shop}/media`}>
+              {t("desk.mediaGo")}
+            </Link>
           </section>
           <DeskQuota shop={p.shop} rows={d.quota} tz={d.tz} />
         </div>

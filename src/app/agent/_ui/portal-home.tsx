@@ -224,6 +224,16 @@ export function PortalHome(p: { shop: string; shopName: string; role: string; da
           ›
         </span>
       </Link>
+      {/* TRIPS A2.4a ▸ คลังสื่อการขาย ◂ */}
+      <Link className="mcd" href={`/agent/${p.shop}/media`} style={{ flexDirection: "row", alignItems: "center", minHeight: 56 }}>
+        <span className="tx" style={{ flex: 1, minWidth: 0 }}>
+          <b style={{ display: "block" }}>{t("media")}</b>
+          <small className="mu2">{t("mediaSub")}</small>
+        </span>
+        <span className="ar" aria-hidden="true">
+          ›
+        </span>
+      </Link>
     </>
   );
 }

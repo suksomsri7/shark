@@ -51,6 +51,7 @@ import {
   type PortalRowMoney,
 } from "./portal-core";
 import { identityPublicByIds } from "./entry";
+import { agentMediaListOf, type AgentMediaItem } from "./media"; // TRIPS A2.4a ◂
 import {
   PORTAL_ALERTS_MAX,
   PORTAL_BOOKINGS_PAGE,
@@ -1261,3 +1262,17 @@ export async function portalQuotaOf(s: PortalScope, input: unknown, opts?: Porta
   });
 }
 // ◂ TRIPS A2.3a
+
+// TRIPS A2.4a ▸ คลังสื่อการขาย (ใบ A2.4-current §2 ข้อ 12 · OQ280) — ทุกบทบาท · ถังอ่านเดิม · สื่อของร้านใน URL เท่านั้น (ทั่วไป + สินค้าที่บัญชีขายได้) ◂
+const MEDIA_IN = z.strictObject({ productId: ID.optional() });
+export type PortalMedia = { ok: true; items: AgentMediaItem[]; products: { id: string; title: { th: string; en: string } }[] };
+export async function portalMediaOf(s: PortalScope, input: unknown, opts?: PortalOpts) {
+  return guarded("portalMedia", s.tenantId, async (): Promise<PortalMedia | AgencyFail> => {
+    await readGate(s, nowOf(opts));
+    const i = parseIn(MEDIA_IN, input ?? {});
+    const acc = await accountOf(s);
+    const r = await agentMediaListOf({ tenantId: s.tenantId, status: "ACTIVE", unitIds: acc.unitIds }, i.productId ?? null);
+    return { ok: true as const, items: r.items, products: r.products };
+  });
+}
+// ◂ TRIPS A2.4a

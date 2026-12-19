@@ -85,3 +85,7 @@ export type { PortalBookingRow, PortalVoucherVM, PortalAlert } from "./portal-co
 export { portalDeskOf, portalTableOf, portalExportOf, portalStatementsOf, portalStatementOf, portalPayOf, portalQuotaOf, PORTAL_EXPORT_LIMITS } from "./agent-portal";
 export type { PortalQuotaRow, PortalTableRow, PortalPay, PortalPayBlock } from "./agent-portal";
 export type { PortalRowMoney, PortalDeskAlert } from "./portal-core";
+// TRIPS A2.4a ▸ คลังสื่อการขาย — ผู้เรียก = platform/agent-auth.ts ◂
+export { portalMediaOf } from "./agent-portal";
+export type { PortalMedia } from "./agent-portal";
+export type { AgentMediaItem, AgentMediaKind } from "./media";

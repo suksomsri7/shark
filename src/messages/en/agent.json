@@ -411,6 +411,8 @@
       "upcomingNone": "No trips in the next 7 days",
       "links": "My sales links",
       "linksSub": "Customers book through links the shop made for you — see results and commission",
+      "media": "Sales media",
+      "mediaSub": "Photos and files from the shop to share with customers",
       "st": {
         "CONFIRMED": "Confirmed",
         "PAID": "Paid",
@@ -1022,6 +1024,7 @@
       "linkSub": "To be received (shop has not recorded the payout)",
       "linkMine": "Your links only",
       "linkGo": "My sales links ›",
+      "mediaGo": "View sales media ›",
       "quota": "My allotment",
       "quotaDays": "· next 7 days",
       "quotaUsed": "Used {taken} / {qty}",
@@ -1233,6 +1236,20 @@
       "fail": "Couldn’t open the payment panel",
       "bookingFail": "Couldn’t load the QR for this booking — reload the page before paying",
       "seenOther": "You opened a QR for this reference for {amount} at {when} — if you already paid, don’t pay the full amount again; contact the shop first"
+    },
+    "media": {
+      "title": "Sales media",
+      "backHome": "Back to summary",
+      "about": "Photos and files prepared by the shop — open, download or copy the link to send to customers",
+      "filter": "Product",
+      "all": "All products",
+      "apply": "Show",
+      "emptyTitle": "The shop has no sales media yet",
+      "emptyFiltered": "No media for this product",
+      "emptyBody": "Photos and files uploaded by the shop will appear here",
+      "general": "All products",
+      "image": "Image",
+      "open": "Open / download"
     }
   }
 }
