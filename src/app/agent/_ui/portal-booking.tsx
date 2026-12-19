@@ -67,7 +67,7 @@ export function missingList(t: ReturnType<typeof useTranslations>, keys: readonl
   return keys.map((k) => ((PAX_FIELD_ORDER as readonly string[]).includes(k) || k === "allergies" ? t(`px.f.${k}`) : k)).join(" · ");
 }
 
-export function PortalBooking(p: { shop: string; b: BookingDetailView; isNew: boolean }) {
+export function PortalBooking(p: { shop: string; b: BookingDetailView; isNew: boolean; payPanel?: ReactNode }) {
   const t = useTranslations("agent.portal");
   const locale = useLocale();
   const b = p.b;
@@ -100,6 +100,8 @@ export function PortalBooking(p: { shop: string; b: BookingDetailView; isNew: bo
           {t("bd.payNowLead")}
         </Bar>
       ) : null}
+      {/* A2.3 b2 (05ค-3d/e): แผง QR PAY_NOW ของการจองนี้ (portalPay({code}) วาดโดยหน้า) */}
+      {payNowWait ? p.payPanel : null}
       {b.status === "CANCELLED" ? <Bar tone="dg" icon="!" title={t("bd.cancelled")} /> : null}
       {b.departureCancelled && b.status !== "CANCELLED" ? <Bar tone="dg" icon="!" title={t("bd.depCancelled")} /> : null}
       {namesClosed ? <Bar tone="mu" icon="i" title={t("bd.closed")} /> : null}

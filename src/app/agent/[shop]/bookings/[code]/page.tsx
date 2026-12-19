@@ -5,7 +5,7 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { getLocale, getTranslations } from "next-intl/server";
-import { portalBooking } from "@/lib/platform/agent-auth";
+import { portalBooking, portalPay } from "@/lib/platform/agent-auth";
 import { agentPage, requireAgentShop, withAgentToken } from "@/lib/platform/agent-web";
 import { StateBox } from "@/components/agent/ui";
 import { AGENT_METADATA } from "../../../_lib/meta";
@@ -13,6 +13,7 @@ import { needAgent, shopSlugOf } from "../../../_lib/need";
 import { idOf, one } from "../../../_lib/portal";
 import { PortalHead } from "../../../_ui/portal-nav";
 import { PortalLoadFail } from "../../../_ui/portal-states";
+import { PayBlockBox, PayPanel, type PayView } from "../../../_ui/portal-pay";
 import { Bar, FIX_REASONS, PortalBooking, bookingHeadTitle, missingList, type BookingDetailView, type PaxView } from "../../../_ui/portal-booking";
 import { PaxForm, type PaxFormFields, type PaxFormInitial } from "../../../_ui/portal-pax";
 
@@ -82,11 +83,24 @@ export default agentPage(
         </>
       );
     }
+    // A2.3 b2 (05ค-3d/e): การจอง PAY_NOW ที่ยังถือที่ ⇒ QR ของการจองนี้จาก portalPay({code}) (ยอด = ยอดส่งร้านของบริการ · SALES เฉพาะของตัวเอง ตามขอบเขตบริการ) · หมดเวลา/รับยอดแล้ว ⇒ NOT_PAY_NOW
+    let payPanel = null;
+    if (b.payMethod === "PAY_NOW" && b.status === "HOLD") {
+      const pr = await withAgentToken(req, (t) => portalPay(t, { shopSlug: slug, code }));
+      const pv = pr.ok && pr.pay ? (pr.pay as PayView) : null;
+      payPanel = pv ? (
+        <PayPanel shop={slug} kind="booking" pay={pv} tz={pr.ok ? pr.tz : b.tz} openCount={null} refreshHref={here} />
+      ) : pr.ok ? (
+        <PayBlockBox shop={slug} kind="booking" block={pr.block ?? "OTHER"} retryHref={here} />
+      ) : (
+        <Bar tone="dg" icon="!" title={tr("pay.bookingFail")} />
+      );
+    }
     return (
       <>
         <PortalHead back={list} backLabel={tr("common.back")} title={bookingHeadTitle(b, locale)} sub={`${b.shopContact.name} · ${tr("bk.shopTime")}`} />
         <main className="pg">
-          <PortalBooking shop={slug} b={b} isNew={isNew} />
+          <PortalBooking shop={slug} b={b} isNew={isNew} payPanel={payPanel} />
         </main>
       </>
     );

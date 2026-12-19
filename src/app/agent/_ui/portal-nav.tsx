@@ -82,8 +82,7 @@ export function PortalHead(p: { back: string; backLabel: string; title: ReactNod
 
 // ── TRIPS A2.3 รอบ b1 ▸ หัวจอใหญ่ ≥ 1024 (ภาพ 05ง · .dtop) — < 1024 ซ่อนด้วย CSS (คง .agtop + แถบล่างเดิม) ──
 // เมนูตามบทบาท (สเปก 05b §3 · Q-5 · Q-20): OWNER/ADMIN = สรุป · จอง · การจอง · ใบแจ้งยอด · ลิงก์ขาย · ทีมงาน · SALES = ไม่มีใบแจ้งยอด/ทีมงาน · ACCOUNTING = ไม่มีจอง/ทีมงาน
-// ใบแจ้งยอด (/statements) เป็นรอบ b2 ⇒ STATEMENTS_READY = false วาดเป็นเมนูปิด (ไม่มีลิงก์ไปเส้นทางที่ยังไม่มี) · ไม่มีสื่อการขาย/ชิประดับ
-export const STATEMENTS_READY = false;
+// ใบแจ้งยอด (/statements) เปิดแล้วในรอบ b2 (เดิม b1 ปิดไว้ด้วย STATEMENTS_READY) · ไม่มีสื่อการขาย/ชิประดับ
 export type DeskTab = "home" | "book" | "bookings" | "statements" | "links" | "team";
 export function deskTabsOf(role: string): DeskTab[] {
   if (role === "SALES") return ["home", "book", "bookings", "links"];
@@ -124,17 +123,11 @@ export function PortalDeskTop(p: { shop: string; role: string; agentName: string
         <small>{t("portal.nav.agentOf", { shop: p.shopName })}</small>
       </span>
       <nav aria-label={t("portal.nav.label")}>
-        {deskTabsOf(p.role).map((k) =>
-          k === "statements" && !STATEMENTS_READY ? (
-            <span key={k} aria-disabled title={t("portal.nav.soon")}>
-              {label[k]}
-            </span>
-          ) : (
-            <Link key={k} href={href[k]} aria-current={p.on === k ? "page" : undefined}>
-              {label[k]}
-            </Link>
-          ),
-        )}
+        {deskTabsOf(p.role).map((k) => (
+          <Link key={k} href={href[k]} aria-current={p.on === k ? "page" : undefined}>
+            {label[k]}
+          </Link>
+        ))}
       </nav>
       <span className="sp" />
       <span className="who">

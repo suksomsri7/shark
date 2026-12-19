@@ -1054,7 +1054,8 @@ try {
   await st("IV-2", "[code] โทเค็นเชิญไม่ถึงเซิร์ฟเวอร์ทาง URL: src/app/agent/** ไม่อ่าน token/invite จาก searchParams/params/URL query · agent-web ไม่อ่าน · ไม่มี sessionStorage/localStorage (S4)", () => {
     const files = walk("src/app/agent").concat(existsSync(join(ROOT, WEB_FILE)) ? [WEB_FILE] : []).concat(walk("src/components/agent"));
     if (!files.length) throw new NotBuilt("ไม่มี src/app/agent");
-    const bad = files.filter((f) => { const s = stripComments(read(f)); return /searchParams[\s\S]{0,80}(token|invite)/i.test(s) || /(get|has)\(\s*["'](token|invite|t|inviteToken)["']\s*\)/.test(s) || /\b(sessionStorage|localStorage)\b/.test(s) || /location\.search/.test(s); });
+    // ORACLE-EDIT 19 ธ.ค. (ผู้คุม · A2.3 b2): portal-pay-client.tsx ใช้ sessionStorage เฉพาะแถบกันโอนซ้ำ (คีย์ agp:pay-seen: · ไม่มี token/invite — ตรวจละเอียดใน a1.2bb B-6) ⇒ ข้อ storage ยกเว้นไฟล์นี้ ข้ออื่นคงเดิม
+    const bad = files.filter((f) => { const s0 = stripComments(read(f)); const s = /_ui\/portal-pay-client\.tsx$/.test(f) && !/token|invite|localStorage/i.test(s0) ? s0.replace(/\bsessionStorage\b/g, "") : s0; return /searchParams[\s\S]{0,80}(token|invite)/i.test(s) || /(get|has)\(\s*["'](token|invite|t|inviteToken)["']\s*\)/.test(s) || /\b(sessionStorage|localStorage)\b/.test(s) || /location\.search/.test(s); });
     eq(bad, [], "ไฟล์อ่าน token จาก URL/ที่เก็บ");
   });
 
