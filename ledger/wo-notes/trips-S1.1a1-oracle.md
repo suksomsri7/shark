@@ -12,8 +12,9 @@ MIG = คอลัมน์ `TripSupplier.sellerRole` · SUP = `@/lib/modules/su
 | `createSupplier` | `{unitId, name, payeeType, code?, contact?, defaultChannel?, paymentTerms?, vatRegistered?, sellerRole?, note?}` (strict · ไม่มี `status`) | `{ok, id}` |
 | `updateSupplier` | `{unitId, supplierId, expectedUpdatedAt: ISO, …ช่องที่แก้}` | `{ok, id}` |
 | `archiveSupplier` / `restoreSupplier` | `{unitId, supplierId}` | `{ok, id, status}` · archive ซ้ำ = ok ไม่เขียน/ไม่ audit |
-| `getSupplier` | `{unitId, supplierId}` | `{ok, supplier: {id, name, code, status, sellerRole, updatedAt (ISO), productCount, …}}` |
-| `listSuppliers` | `{unitId, q?, status?}` | `{ok, items: [{id, name, code, status, productCount, …}]}` |
+| `getSupplier` | `{unitId, supplierId}` | `{ok, supplier: {id, name, code, status, payeeType, sellerRole, vatRegistered, hasContact, updatedAt (ISO), productCount, …}, canEdit}` |
+| `listSuppliers` | `{unitId, q?, status?}` | `{ok, items: [{id, name, code, status, productCount, hasContact, …}], canEdit, truncated}` |
+- ORACLE-EDIT S1.1 a1 r1 (มติผู้คุม 19 ธ.ค. · ผู้ตรวจโค้ดอิสระ MAJOR): `contact` · `paymentTerms` · `note` คืนเฉพาะเมื่อ `canEdit` (มี `trips.supplier.edit` / OWNER / MANAGER) · ผู้มีแค่ view ไม่มีสามคีย์นี้ (ได้ธง `hasContact`) — R-13 · audit ไม่เก็บ `paymentTerms.note` (ธง `termsNoteChanged`) — A-2 · `listSuppliers` เพดาน 500 ⇒ `truncated`
 - ไม่มี `deleteSupplier`/`removeSupplier` · `productCount` = TripProduct ที่ผูก ทุกหน่วยของร้าน
 - รหัส: `INVALID_INPUT` (ไม่ใช่ VALIDATION · แบบ products.ts) · `CODE_TAKEN` (code ซ้ำในร้าน · ต้องแปลง P2002 รวมกรณียิงพร้อมกัน) · `STATE_CONFLICT` (expectedUpdatedAt ไม่ตรง) · `FORBIDDEN` · `NOT_FOUND` (ไม่ใช่สมาชิกร้าน · หน่วยไม่อยู่ในสิทธิ์ · id ร้านอื่น)
 - ชื่อซ้ำ **ไม่บังคับ** (R-6 · OC-3) · Party = `findOrCreate(tenantId, {name, kind})` ชื่อ + kind เท่านั้น (TH_PERSON ⇒ PERSON อื่น COMPANY) · Party.phone/email/taxId = null
