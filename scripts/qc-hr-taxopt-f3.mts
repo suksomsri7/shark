@@ -153,12 +153,11 @@ async function runDb(): Promise<void> {
     const pe = await payEntry(newA);
     chk("S3.4", "(ก) รอบใหม่: จ่ายก่อนอนุมัติไม่ได้ · อนุมัติแล้วจ่าย 2032-01-05 ได้โดยไม่ถาม (ปีเดียวกัน) · รายการจ่ายลงวันที่ 2032-01-05", all({ refused: payDraft?.ok === false && payDraft?.code !== "PAY_YEAR_CHANGED", approved: ap?.ok === true, paid: pd?.ok === true, entry: !!pe && bkk(pe.date) === "2032-01-05" }), "paid", { payDraft, ap, pd, d: pe?.date });
     const pf = await payDraftPerm();
-    chk("S3.5", "(ก) ผู้มีสิทธิ์จ่ายอย่างเดียว ผ่านปุ่มหน้าจอ = ต้องมีสิทธิ์กลับรายการ+สร้างรอบ (ตรวจในตัว action — อ่านโค้ด)", pf, true, pf);
+    chk("S3.5", "(ก) action ของกล่อง (payRunV2YearAction): จ่าย = hr.payroll.pay · คำนวณใหม่ต้องมี hr.payroll.reverse + hr.payroll.create (อ่านโค้ด)", pf, true, pf);
   }
   async function payDraftPerm(): Promise<boolean> {
-    const src = (await import("node:fs")).readFileSync("src/lib/modules/hr/payroll-actions.ts", "utf8");
-    const body = src.slice(src.indexOf("export async function payRunV2Action"), src.indexOf("export async function reverseRunV2Action"));
-    return /yearChoice === "recalculate"[\s\S]{0,200}assertHrCan\(auth, "hr\.payroll\.reverse"\)[\s\S]{0,120}assertHrCan\(auth, "hr\.payroll\.create"\)/.test(body);
+    const body = (await import("node:fs")).readFileSync("src/lib/modules/hr/payroll-pay-year-actions.ts", "utf8");
+    return /can\(auth, "hr\.payroll\.pay"\)/.test(body) && /yearChoice === "recalculate"[\s\S]{0,120}can\(auth, "hr\.payroll\.reverse"\)[\s\S]{0,80}can\(auth, "hr\.payroll\.create"\)/.test(body);
   }
 
   // ── S4 (ข) pay_as_calculated ──

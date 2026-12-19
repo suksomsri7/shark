@@ -14,7 +14,9 @@ import { H37_CODE_TEXT, H37_TEXT, getPayrollAccounting, payAccountsOfRun } from 
 import { HrDateField } from "./date-fields"; // HR H3.7 ◂ // HR VIS-5e · B ◂ D11: the pay-date field (was the account-v2 Thai C.E. text field) = HrDateField, same name paidOn + ISO value
 import { OPENING_TEXT } from "./payroll-opening-rules"; // HR H3.4-YTD ▸ ข้อความคงที่ของ OPENING_OVERLAP (สร้าง/คิดใหม่) ◂
 // HR VIS-5e · B ◂ L11: the excluded-headcount note is hr.run2.excluded (th = PAY_SCOPE_EXCLUDED_TEXT) — the constant stays for the CSV (reports.ts)
-import { MONEY2_TEXT, PAY_YEAR_TEXT } from "./payroll"; // TAXOPT F3 ▸ PAY_YEAR_TEXT ◂ // HR MONEY-2 ▸ R7: ข้อความปฏิเสธ REFUND_BOUND · refundStuck · RUN_LIMIT ◂
+import { MONEY2_TEXT } from "./payroll"; // HR MONEY-2 ▸ R7: ข้อความปฏิเสธ REFUND_BOUND · refundStuck · RUN_LIMIT ◂
+import { PAY_YEAR_TEXT } from "./payroll"; // TAXOPT F3 ◂
+import { PayYearDialog, type PayYearAsk } from "./payroll-pay-year-ui"; // TAXOPT F3 ◂
 import { runFigures, workedDaysOf } from "./pay-run-view"; // HR VIS-5a ▸ stored-value figures of the run screen (Q1 · Q2) ◂
 import { dayLabel, periodLabel } from "./period-label"; // HR VIS-5a ◂
 import { canUseBankFiles } from "./bank-files/service"; // HR VIS-5a ▸ doc links only where the docs gates pass ◂
@@ -75,7 +77,7 @@ const stepOf = (status: string, journal: boolean) => (status === "DRAFT" ? 1 : s
 //   header (title · sub-line · sync/rebuild · add/deduct link) · period chips · stepper (390: "2/5 · review") ·
 //   KPI tiles (hero net) · one table (worked days · OT · status · totals row; columns hide by width, no scroller) · review <details> · action bar (sticky approve at 390) ·
 //   accounting callout (wording, no amounts) · drawer ?emp= (rows of the viewer's preview only) — figures = stored values (pay-run-view.ts) ◂
-export async function PayrollRunSection({ systemId, periodKey, runId, flash, flashOk, actions, emp = "", payYear = null }: { systemId: string; periodKey: string; runId: string; flash: string; flashOk: boolean; actions: Run2Actions; emp?: string; /** TAXOPT F3 ▸ กล่องเลือกเมื่อวันจ่ายจริงอยู่คนละปีภาษี (จาก ?r2=py) ◂ */ payYear?: PayYearAsk | null }) {
+export async function PayrollRunSection({ systemId, periodKey, runId, flash, flashOk, actions, emp = "", payYear = null }: { systemId: string; periodKey: string; runId: string; flash: string; flashOk: boolean; actions: Run2Actions; emp?: string; /** TAXOPT F3 ▸ กล่องเลือกเมื่อวันจ่ายจริงอยู่คนละปีภาษี (จาก ?r2=py) + action ของกล่อง ◂ */ payYear?: { ask: PayYearAsk; act: Act } | null }) {
   const auth = await requireTenant();
   const viewer = hrViewerOf(auth);
   const ctx = { tenantId: auth.active.tenantId, systemId };
@@ -545,7 +547,7 @@ export async function PayrollRunSection({ systemId, periodKey, runId, flash, fla
                     </button>
                   </form>
                 )}
-                {status === "APPROVED" && allRun && act.pay && payYear && <PayYearDialog systemId={systemId} runId={String(run.id)} periodKey={periodKey} ask={payYear} pay={act.pay} />}{/* TAXOPT F3 ◂ */}
+                {status === "APPROVED" && allRun && act.pay && payYear && <PayYearDialog systemId={systemId} runId={String(run.id)} periodKey={periodKey} ask={payYear.ask} pay={payYear.act} />}{/* TAXOPT F3 ◂ */}
                 {(status === "APPROVED" || status === "PAID") && allRun && act.reverse && (
                   <form action={act.reverse}>
                     {hidden({ runId: String(run.id), periodKey })}
@@ -664,63 +666,6 @@ async function PayFields({ ctx, runId, periodText }: { ctx: { tenantId: string; 
   );
 }
 // ◂ HR H3.7
-
-// TAXOPT F3 ▸ กล่องเลือกเมื่อวันจ่ายจริงอยู่คนละปีภาษีกับวันจ่ายตามแผน (บริการปฏิเสธ PAY_YEAR_CHANGED ⇒ หน้าเปิดกล่องนี้ · ไม่เลือก = ไม่จ่าย)
-//   (ก) คำนวณใหม่เป็นงวดของปีที่จ่าย = กลับรอบเดิม + สร้างรอบใหม่ (อนุมัติใหม่ก่อนจ่าย) · (ข) จ่ายตามที่คำนวณไว้ + เหตุผล (ลงประวัติ)
-//   ข้อความทั้งหมดจาก messages hr.payyear (th/en) — ไม่มีข้อความไทยในโค้ดหน้าจอ ◂
-export type PayYearAsk = { paidOn: string; acc: string; reasonErr: boolean };
-async function PayYearDialog({ systemId, runId, periodKey, ask, pay }: { systemId: string; runId: string; periodKey: string; ask: PayYearAsk; pay: Act }) {
-  const t = await getTranslations("hr.payyear");
-  const hiddenPay = (choice: string) => (
-    <>
-      <input type="hidden" name="systemId" value={systemId} />
-      <input type="hidden" name="runId" value={runId} />
-      <input type="hidden" name="periodKey" value={periodKey} />
-      <input type="hidden" name="paidOn" value={ask.paidOn} />
-      <input type="hidden" name="financeAccountId" value={ask.acc} />
-      <input type="hidden" name="yearChoice" value={choice} />
-    </>
-  );
-  return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 p-3 sm:items-center" data-testid="hr-payyear-overlay">
-      <div role="dialog" aria-modal="true" aria-labelledby="hr-payyear-title" className="flex max-h-[90vh] w-full max-w-lg flex-col gap-3 overflow-y-auto rounded-2xl bg-[color:var(--color-surface)] p-4 shadow-xl" data-testid="hr-payyear-dialog">
-        <h2 id="hr-payyear-title" className="text-lg font-semibold">
-          {t("title")}
-        </h2>
-        <p className="text-sm">{t("body", { paidOn: ask.paidOn, year: ask.paidOn.slice(0, 4) })}</p>
-        <form action={pay} className="flex flex-col gap-2 rounded-xl border border-[color:var(--color-line)] p-3">
-          {hiddenPay("recalculate")}
-          <p className="font-medium">{t("recalcTitle")}</p>
-          <p className={muted}>{t("recalcHelp")}</p>
-          <button type="submit" className={btn} data-testid="hr-payyear-recalc">
-            {t("recalc")}
-          </button>
-        </form>
-        <form action={pay} className="flex flex-col gap-2 rounded-xl border border-[color:var(--color-line)] p-3">
-          {hiddenPay("pay_as_calculated")}
-          <p className="font-medium">{t("keepTitle")}</p>
-          <p className={muted}>{t("keepHelp")}</p>
-          <label className="flex flex-col gap-1 text-sm">
-            {t("reason")}
-            <textarea name="yearReason" required minLength={5} maxLength={500} rows={2} className="input min-h-[44px]" data-testid="hr-payyear-reason" />
-          </label>
-          {ask.reasonErr && (
-            <p role="alert" className="text-sm text-[color:var(--color-danger)]" data-testid="hr-payyear-reason-error">
-              {t("reasonError")}
-            </p>
-          )}
-          <button type="submit" className={ghost} data-testid="hr-payyear-keep">
-            {t("keep")}
-          </button>
-        </form>
-        <Link href={`/app/sys/${systemId}/hr/payroll?period=${periodKey}&run=${encodeURIComponent(runId)}#hr-run2`} className={ghost} data-testid="hr-payyear-cancel">
-          {t("cancel")}
-        </Link>
-      </div>
-    </div>
-  );
-}
-// ◂ TAXOPT F3
 
 /** การ์ดรุ่นเครื่องคิดเงินเดือน (หน้าตั้งค่า) — เจ้าของร้านแก้ได้ · ผู้ตั้งค่าคนอื่นเห็นสรุป · แสดงช่วงที่กฎหักสาย/ขาดมีผล (H3.2 in-force) */
 export async function PayrollEngineCard({ systemId, flash, flashOk, onSave }: { systemId: string; flash: string; flashOk: boolean; onSave: Act | null }) {
