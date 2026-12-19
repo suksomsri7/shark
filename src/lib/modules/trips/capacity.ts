@@ -708,6 +708,8 @@ async function holdBerthsCoreTx(tx: Tx, g: Gate, c: Ctx, d: BerthDepRow, unitIds
   const paxOf = new Map<string, string>();
   let confirms: { cabinId: string; why: ShareWhy }[] = [];
   if (mode === "WHOLE") {
+    // TRIPS L1.5a1a r1 ข้อ 4 ▸ ช่องที่เปิดเฉพาะ WHOLE (PUBLIC+WEB): เคบินที่ร้านปิดบางเตียงหลัก ⇒ ไม่ว่าง (ไม่เผยเหตุ · แถวผังเดิม ไม่มีคำสั่งเพิ่ม) ◂
+    if (!berthChannelOpen(c.actor.kind, c.channel, "BERTH") && plan.some((b) => b.bedKind !== "EXTRA" && !b.sellable)) throw new CapacityAbort("BERTH_TAKEN");
     for (const b of plan) {
       if (!isMain(b)) continue;
       const u = unitOfBerth.get(b.berthId);
@@ -1318,6 +1320,11 @@ export async function insertHoldInTx(tx: unknown, ctx: unknown, input: unknown, 
   if (!pc.ok) abortOf(pc);
   const p = holdInput.safeParse(input);
   if (!p.success) abortOf(invalidInput(p.error));
+  // TRIPS L1.5a1a r1 ข้อ 3 ▸ PUBLIC ที่มี unitIds ต้องมาจากตะกร้า: pre (holdBerthsForBasketInTx ผูกเตียงแล้วใน tx นี้) และเซตเตียงตรงกัน — ไม่งั้นปิด (ไม่มีคำสั่ง) ◂
+  if (pc.c.actor.kind === "PUBLIC" && p.data.unitIds) {
+    const want = new Set(p.data.unitIds);
+    if (!pre || pre.unitIds.length !== want.size || new Set(pre.unitIds).size !== want.size || pre.unitIds.some((u) => !want.has(u))) throw new CapacityAbort("SLOT_CLOSED", { reason: "BERTH_CHANNEL_CLOSED" });
+  }
   const g = await gateOfTx(t, pc.c);
   if (!g) throw new CapacityAbort("NOT_FOUND");
   const policy = requirePolicy(policies, g, p.data.departureId);

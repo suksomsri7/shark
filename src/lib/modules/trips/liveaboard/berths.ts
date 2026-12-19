@@ -23,6 +23,8 @@ export type LineBerths = {
   mode: "WHOLE" | "BERTH";
   /** เตียงเสริมที่เลือก (WHOLE เท่านั้น · เรียง id) */
   extraUnitIds: string[];
+  /** TRIPS L1.5a1a r1 ▸ เตียงหลักทุกเตียงของเคบินที่เหมาเปิดขาย (ร้านไม่ได้ปิดเตียงใด) — BERTH = true · ช่องที่เปิดเฉพาะ WHOLE ต้อง true ◂ */
+  allMainSellable: boolean;
 };
 export type BerthLineFail = { ok: false; code: "VALIDATION" | "NOT_FOUND"; messageTh: string; details?: Record<string, unknown> };
 export type BerthLineResult = { ok: true; value: LineBerths } | BerthLineFail;
@@ -112,7 +114,7 @@ export async function resolveLineBerths(
     if (btypes.length !== 1) return vfail("MIXED_CABIN_TYPES");
     if (rows.some((r) => !r.sellPerBerth)) return vfail("CABIN_WHOLE_ONLY");
     const ids = rows.map((r) => r.id).sort();
-    return { ok: true, value: { tripUnitIds: ids, cabinIds: [...new Set(rows.map((r) => r.cabinId))].sort(), cabinTypeId: btypes[0], nBeds: ids.length, mode: "BERTH", extraUnitIds: [] } };
+    return { ok: true, value: { tripUnitIds: ids, cabinIds: [...new Set(rows.map((r) => r.cabinId))].sort(), cabinTypeId: btypes[0], nBeds: ids.length, mode: "BERTH", extraUnitIds: [], allMainSellable: true } };
   }
   const cabins = await db.$queryRaw<CabinRow[]>`
     SELECT "id", "cabinTypeId" FROM "VesselCabin" WHERE "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId} AND "versionId" = ${versionId} AND "id" = ANY(${whole}::text[])`;
@@ -129,8 +131,9 @@ export async function resolveLineBerths(
     if (!wholeSet.has(r.cabinId)) return vfail("EXTRA_WITHOUT_CABIN");
   }
   const main = rows.filter((r) => wholeSet.has(r.cabinId) && r.bedKind !== "EXTRA" && r.sellable).map((r) => r.id);
+  const allMainSellable = rows.every((r) => !wholeSet.has(r.cabinId) || r.bedKind === "EXTRA" || r.sellable); // L1.5a1a r1 (แถวเดิม · ไม่มีคำสั่งเพิ่ม)
   const tripUnitIds = [...new Set([...main, ...extra])].sort();
-  return { ok: true, value: { tripUnitIds, cabinIds: [...whole].sort(), cabinTypeId: types[0], nBeds: tripUnitIds.length, mode: "WHOLE", extraUnitIds: [...extra].sort() } };
+  return { ok: true, value: { tripUnitIds, cabinIds: [...whole].sort(), cabinTypeId: types[0], nBeds: tripUnitIds.length, mode: "WHOLE", extraUnitIds: [...extra].sort(), allMainSellable } };
 }
 
 /** TripUnit ของรอบ (ผังที่รอบชี้) ของเคบินที่เหมา + เตียงที่ระบุ พร้อมชนิดเตียงจากผัง (คำสั่งเดียว · ไม่ล็อก) */
