@@ -100,7 +100,7 @@ export function AppShell({
     const ids = chatKey ? chatKey.split(",") : [];
     loadNavBadgesAction(ids)
       .then((b) => {
-        setAiUnread(b.aiUnread);
+        setAiUnread(b.aiUnread + (b.aiPending ?? 0)); // รอบแก้ MCP (A1) ▸ + ข้อเสนอจากผู้ช่วยภายนอกที่รอยืนยัน ◂
         // NavItem ของระบบ feature ใช้คีย์ `s-<systemId>` — map ให้ตรงกับ layout
         setNavBadges(
           Object.fromEntries(Object.entries(b.chatUnread).map(([id, n]) => [`s-${id}`, n])),
