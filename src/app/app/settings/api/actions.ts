@@ -67,6 +67,7 @@ export async function revokeKeyAction(formData: FormData): Promise<void> {
 // Leka MCP (19 ธ.ค.) ▸ เปิด/ปิดการใช้คีย์นี้กับผู้ช่วย AI ภายนอกทาง MCP (`ApiKey.mcpEnabledAt`) — ปลายทางกลาง /api/v1/mcp (และ /api/v1/account/mcp ของคีย์บัญชี)
 //   ด่านเดียวกับการออกคีย์ (`api.key.create` · แบบ setKeyMcpAction ของหน้าการเชื่อมต่อบัญชี) · tenant จาก session เท่านั้น · คีย์ที่เพิกถอนแล้ว = ไม่แก้
 //   รอบแก้ MCP (A2) ▸ ไม่มีสิทธิ์ / คีย์ของร้านอื่น / คีย์ที่เพิกถอนแล้ว = { ok:false, message } (ไม่ throw)
+const ACCOUNT_KEY_ELSEWHERE = "คีย์นี้เป็นของระบบบัญชี — เปิด/ปิด MCP ที่หน้า การเชื่อมต่อ ของระบบบัญชี";
 export type McpToggleResult = { ok: true } | { ok: false; message: string };
 export async function setKeyMcpGeneralAction(fd: FormData): Promise<McpToggleResult> {
   const auth = await requireTenant();
@@ -75,6 +76,9 @@ export async function setKeyMcpGeneralAction(fd: FormData): Promise<McpToggleRes
   const on = String(fd.get("enabled") ?? "") === "1";
   if (!id) return { ok: false, message: "ไม่รู้ว่าจะตั้งค่าคีย์ไหน" };
   const tenantId = auth.active.tenantId;
+  // คีย์ของระบบบัญชี: สวิตช์เดียวกับหน้า "การเชื่อมต่อ" ของระบบบัญชี ซึ่งต้องมีสิทธิ์ตั้งค่าบัญชีด้วย ⇒ ให้เปิด/ปิดที่หน้านั้นที่เดียว (ไม่ให้ด่านที่นี่อ่อนกว่า)
+  const { accountManagedKey } = await import("@/lib/modules/account/connections");
+  if (await accountManagedKey(tenantId, id)) return { ok: false, message: ACCOUNT_KEY_ELSEWHERE };
   const { tenantDb } = await import("@/lib/core/db");
   const res = await tenantDb({ tenantId }).apiKey.updateMany({ where: { id, revokedAt: null }, data: { mcpEnabledAt: on ? new Date() : null } });
   if (res.count !== 1) return { ok: false, message: "ไม่พบคีย์นี้ หรือคีย์ถูกเพิกถอนแล้ว" };

@@ -25,6 +25,10 @@ export default async function ApiSettingsPage() {
   const auth = await requireTenant();
   const tenantId = auth.active.tenantId;
   const keys = await listApiKeys({ tenantId });
+  // คีย์ของระบบบัญชี: สวิตช์ MCP อยู่ที่หน้าการเชื่อมต่อของระบบบัญชีที่เดียว (ด่านสิทธิ์ของหน้านั้นเข้มกว่า)
+  const { accountManagedKey } = await import("@/lib/modules/account/connections");
+  const accountKeyIds = new Set<string>();
+  for (const k of keys) if (k.systemId && k.revokedAt == null && (await accountManagedKey(tenantId, k.id))) accountKeyIds.add(k.id);
   const accountSystem = await prisma.appSystem.findFirst({
     where: { tenantId, type: "ACCOUNT" },
     orderBy: { createdAt: "asc" },
@@ -148,6 +152,7 @@ export default async function ApiSettingsPage() {
             enabled: mcpOn.has(k.id),
             general: k.scopes.length === 0 && k.systemId == null,
             scopeLabel: bundleLabelForScopes(k.scopes),
+            accountManaged: accountKeyIds.has(k.id),
           }))}
           setMcp={setKeyMcpGeneralAction}
           canManage={canCreate}

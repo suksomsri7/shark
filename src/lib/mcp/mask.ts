@@ -55,7 +55,8 @@ export const REDACTED = "[ปิดบัง]";
 
 /** ข้อความอิสระ → ปิดอีเมล/เบอร์/ตัวเลขยาว · ยังเจอข้อมูลติดต่อ = ตัดตัวเลขทั้งหมด */
 export function maskText(s: string): string {
-  let out = maskLongDigits(String(crmApi.maskPiiDeep(anonymize(String(s ?? "")))));
+  // ตัวเลขยาวก่อน (เดิม anonymize จับ "0xxxxxxxxx" กลางเลขบัตร 13 หลักก่อน ⇒ เหลือ "11<PHONE>6" · เบอร์มีขีดเหลือ 3 ตัวท้าย)
+  let out = String(crmApi.maskPiiDeep(anonymize(maskLongDigits(String(s ?? "")))));
   if (findContactData(out).length > 0) out = out.replace(/[0-9๐-๙０-９]/g, "•");
   return out;
 }

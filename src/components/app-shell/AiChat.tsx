@@ -221,6 +221,7 @@ export function AiChat({ seed = null }: { seed?: { text: string; n: number } | n
     startTransition(async () => {
       const ackCodes = acks[id] ?? [];
       const res = await confirmProposalAction(id, { ...(confirm2x ? { confirm2x: true } : {}), ...(ackCodes.length ? { ackCodes } : {}) });
+      window.dispatchEvent(new Event("app:badges-refresh")); // MCP ▸ ตัวเลขบนปุ่มเลขาลดตามทันที (ท่าทางของคน ไม่ใช่ polling) ◂
       // server ยังกันชั้นสอง (เผื่อ risk ฝั่ง client ไม่ตรง) → arm ไว้ ไม่ลบการ์ด
       if (res.needsSecondConfirm) {
         setArmedId(id);
@@ -285,6 +286,7 @@ export function AiChat({ seed = null }: { seed?: { text: string; n: number } | n
     setNotice(null);
     startTransition(async () => {
       const res = await rejectProposalAction(id);
+      window.dispatchEvent(new Event("app:badges-refresh")); // MCP ▸ ตัวเลขบนปุ่มเลขาลดตามทันที ◂
       updateProposals((ps) => ps.filter((p) => p.id !== id));
       setArmedId((a) => (a === id ? null : a));
       setNotice(res.note);

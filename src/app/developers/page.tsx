@@ -166,7 +166,7 @@ export default function DevelopersPage() {
         <h2 className="text-lg font-semibold">Leka MCP — ต่อผู้ช่วย AI ของคุณเอง (Claude · ChatGPT · ผู้ช่วยที่รองรับ MCP)</h2>
         <p className="text-sm text-neutral-700">
           ปลายทาง <code>POST /api/v1/mcp</code> (Model Context Protocol แบบ HTTP) ให้ผู้ช่วย AI ที่คุณใช้อยู่เรียกเครื่องมือของเลขาด้วยคีย์ API ของร้าน
-          เปิดใช้ต่อคีย์ที่เมนู <strong>ตั้งค่า → API สำหรับนักพัฒนา → ผู้ช่วย AI ภายนอก (MCP)</strong> (หน้านั้นมีที่อยู่ปลายทางและคำสั่งให้คัดลอก)
+          เปิดใช้ต่อคีย์ที่เมนู <a href="/app/settings/api" className="font-semibold underline">ตั้งค่า → API สำหรับนักพัฒนา → ผู้ช่วย AI ภายนอก (MCP)</a> (หน้านั้นมีที่อยู่ปลายทางและคำสั่งให้คัดลอก)
           คีย์ของระบบบัญชี สมาชิก CRM บอร์ดงาน และขายหน้าร้านเปิดได้ที่เดียวกัน และเห็นเฉพาะเครื่องมือของระบบตัวเอง
         </p>
         <ul className="flex list-disc flex-col gap-1 pl-5 text-sm text-neutral-700">

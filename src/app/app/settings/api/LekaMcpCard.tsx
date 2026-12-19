@@ -5,7 +5,7 @@
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 
-export type LekaMcpKeyView = { id: string; name: string; prefix: string; revoked: boolean; enabled: boolean; general: boolean; scopeLabel: string };
+export type LekaMcpKeyView = { id: string; name: string; prefix: string; revoked: boolean; enabled: boolean; general: boolean; scopeLabel: string; accountManaged?: boolean };
 
 const helpCls = "text-xs text-[color:var(--color-muted)]";
 
@@ -102,7 +102,9 @@ export function LekaMcpCard({
                       : `คีย์เฉพาะระบบ: ${k.scopeLabel}`}
                   </div>
                 </div>
-                {canManage ? (
+                {canManage && k.accountManaged ? (
+                  <span className={helpCls} data-testid="leka-mcp-key-account-note">เปิด/ปิดที่หน้าการเชื่อมต่อของระบบบัญชี</span>
+                ) : canManage ? (
                   <button type="button" className={`btn btn-sm min-h-[36px] ${k.enabled ? "" : "btn-primary"}`} disabled={busy} onClick={() => toggle(k)} data-testid="leka-mcp-key-toggle">
                     {k.enabled ? "ปิด MCP" : "เปิด MCP"}
                   </button>

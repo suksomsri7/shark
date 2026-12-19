@@ -355,12 +355,18 @@ try {
   chk("S1", "พนักงานไม่มีสิทธิ์ api.key.create: สวิตช์ MCP ตอบ { ok:false, message ไทย } (ไม่ throw) · สร้างคีย์ = status error · เพิกถอน = ไม่ทำอะไร ไม่ throw · คีย์ไม่เปลี่ยน", s1?.ok === false && /สิทธิ์/.test(s1?.message ?? "") && s1c?.status === "error" && s1r === undefined && !!kGenRow?.mcpEnabledAt && !kGenRow?.revokedAt, "ok:false", JSON.stringify({ s1, s1c, s1r, kGenRow }));
   chk("S2", "เจ้าของร้าน A ส่งรหัสคีย์ของร้าน B / คีย์ที่เพิกถอนแล้ว → { ok:false, message } · คีย์ร้าน B ไม่เปลี่ยน", s2?.ok === false && typeof s2?.message === "string" && s3?.ok === false && typeof s3?.message === "string" && !!kGenBRow?.mcpEnabledAt, "ok:false", JSON.stringify({ s2, s3 }));
   // D2 ▸ สวิตช์เดียวกับ MCP ของบัญชี: ปิดจากหน้านี้ = คีย์บัญชีเรียก /api/v1/mcp ไม่ได้ · เปิดคืน = ได้
-  const d2off = await settingsActions.setKeyMcpGeneralAction(fdOf({ id: scopedKeys.account.id, enabled: "0" }));
+  //   รอบแก้ท้าย (19 ธ.ค.) ▸ หน้า API กลางไม่ให้สลับสวิตช์ของคีย์ระบบบัญชี (ด่านของหน้าการเชื่อมต่อบัญชีเข้มกว่า — ต้องมีสิทธิ์ตั้งค่าบัญชีด้วย)
+  //     ⇒ ปฏิเสธ + ค่าไม่เปลี่ยน · สลับจริง = ทางของหน้าบัญชี (ที่นี่ตั้งคอลัมน์ตรง ๆ แทนการเรียก action ที่ต้องมี session ของระบบบัญชี)
+  const d2refuse = await settingsActions.setKeyMcpGeneralAction(fdOf({ id: scopedKeys.account.id, enabled: "0" }));
+  const d2still = await prisma.apiKey.findUnique({ where: { id: scopedKeys.account.id }, select: { mcpEnabledAt: true } });
+  const d2off = { ok: !d2refuse.ok && d2still?.mcpEnabledAt != null };
+  await prisma.apiKey.update({ where: { id: scopedKeys.account.id }, data: { mcpEnabledAt: null } });
   const d2a = await call(scopedKeys.account.rawKey, "tools/list", {}, { keyId: scopedKeys.account.id });
-  const d2on = await settingsActions.setKeyMcpGeneralAction(fdOf({ id: scopedKeys.account.id, enabled: "1" }));
+  await prisma.apiKey.update({ where: { id: scopedKeys.account.id }, data: { mcpEnabledAt: new Date() } });
+  const d2on = { ok: true };
   const d2b = await call(scopedKeys.account.rawKey, "tools/list", {}, { keyId: scopedKeys.account.id });
   const d2tools = (d2b.json?.result?.tools ?? []).map((t: Any) => t.name).filter((n: string) => !n.startsWith("leka_"));
-  chk("S3", "คีย์บัญชี (เปิด MCP ด้วยสวิตช์ mcpEnabledAt เดียวกับ /api/v1/account/mcp) เรียก /api/v1/mcp ได้ เห็นเฉพาะเครื่องมือบัญชี (+ crm_create_lead ของร้าน CRM รุ่นเดิม ตามประตู REST) · ปิดจากหน้า API กลาง = 403 mcp_not_enabled", d2off.ok && d2a.status === 403 && d2a.json?.error?.data?.code === "mcp_not_enabled" && d2on.ok && d2b.status === 200 && d2tools.length > 0 && d2tools.every((n: string) => n.startsWith("account_") || n === "crm_create_lead" /* ร้าน CRM รุ่นเดิม: ประตู REST เปิด crm_create_lead ให้ทุกคีย์ (crmLegacyLead) */), "สวิตช์เดียว", JSON.stringify({ d2a: d2a.status, d2b: d2b.status, n: d2tools.length, other: d2tools.filter((n: string) => !n.startsWith("account_")).slice(0, 5) }));
+  chk("S3", "คีย์บัญชี (เปิด MCP ด้วยสวิตช์ mcpEnabledAt เดียวกับ /api/v1/account/mcp) เรียก /api/v1/mcp ได้ เห็นเฉพาะเครื่องมือบัญชี (+ crm_create_lead ของร้าน CRM รุ่นเดิม ตามประตู REST) · หน้า API กลางสลับคีย์บัญชีไม่ได้ (ปฏิเสธ · ค่าเดิม) · ปิดสวิตช์ = 403 mcp_not_enabled", d2off.ok && d2a.status === 403 && d2a.json?.error?.data?.code === "mcp_not_enabled" && d2on.ok && d2b.status === 200 && d2tools.length > 0 && d2tools.every((n: string) => n.startsWith("account_") || n === "crm_create_lead" /* ร้าน CRM รุ่นเดิม: ประตู REST เปิด crm_create_lead ให้ทุกคีย์ (crmLegacyLead) */), "สวิตช์เดียว", JSON.stringify({ d2a: d2a.status, d2b: d2b.status, n: d2tools.length, other: d2tools.filter((n: string) => !n.startsWith("account_")).slice(0, 5) }));
 
   // ═══ L บันทึกการเรียก ═══
   const before = new Date(Date.now() - 1000);

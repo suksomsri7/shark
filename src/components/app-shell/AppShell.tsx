@@ -169,6 +169,11 @@ export function AppShell({
     window.addEventListener("app:drawer-open", onOpen);
     return () => window.removeEventListener("app:drawer-open", onOpen);
   }, [refreshBadges]);
+  // MCP ▸ กดยืนยัน/ยกเลิกข้อเสนอในแผงผู้ช่วย (AiChat ส่ง "app:badges-refresh") = ท่าทางของคน ⇒ โหลดตัวเลขใหม่ 1 ครั้ง ◂
+  useEffect(() => {
+    window.addEventListener("app:badges-refresh", refreshBadges);
+    return () => window.removeEventListener("app:badges-refresh", refreshBadges);
+  }, [refreshBadges]);
 
   // ACC T1.1 ▸ โครงแอป (แถบบน · เมนู · ราง · ผู้ช่วย AI · แผ่นแจ้งปัญหา) ไม่ขึ้นบนกระดาษ — ต้นเหตุร่วมของ "เมนูแอปติดมาบนใบพิมพ์"
   //   ทุกหน้า /app (หน้าพิมพ์เอกสาร/รายงาน/50 ทวิ ใช้ window.print บนหน้าเดียวกับแอป) · กล่องห่อไม่มีสไตล์อื่น — ลูก fixed วางตำแหน่งเหมือนเดิม ◂
