@@ -18,6 +18,7 @@ import { listDeliveries, listEndpoints } from "@/lib/webhooks/service";
 import { MEMBER_OPS } from "@/lib/modules/member/api/registry";
 import { webhookEventLabel } from "@/lib/webhooks/labels";
 import { PageHeader } from "@/components/ui/PageHeader";
+import { McpSwitchHint } from "@/components/api-keys/McpSwitchHint"; // รอบแก้ MCP (C5) ◂
 import { MemberTabs } from "@/components/member/MemberTabs";
 import { MemberSettingsTabs } from "@/components/member/MemberSettingsTabs";
 import { MemberApiSettings, type MemberApiKeyRow, type MemberApiToolRow } from "@/components/member/MemberApiSettings";
@@ -119,6 +120,7 @@ export default async function MemberApiSettingsPage({ params }: { params: Promis
       />
       <MemberTabs systemId={id} actor={actor} />
       <MemberSettingsTabs systemId={id} actor={actor} />
+      <McpSwitchHint /* รอบแก้ MCP (C5) ◂ */ />
       <MemberApiSettings
         systemId={id}
         keys={keys}

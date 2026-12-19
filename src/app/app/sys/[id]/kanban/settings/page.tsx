@@ -13,6 +13,7 @@ import { NotifyPrefs } from "@/components/kanban/NotifyPrefs";
 import { getUserPreferences } from "@/lib/core/user-preferences";
 import { KanbanTabs } from "@/components/kanban/KanbanTabs";
 import { PageHeader } from "@/components/ui/PageHeader";
+import { McpSwitchHint } from "@/components/api-keys/McpSwitchHint"; // รอบแก้ MCP (C5) ◂
 
 // หน้า "ตั้งค่า" ของระบบบอร์ดงาน (K1.15 — เปิดหมวดนี้ด้วยส่วน API ก่อน)
 //
@@ -76,6 +77,7 @@ export default async function KanbanSettingsPage({ params }: { params: Promise<{
         boards={integrationBoards}
         canManage={canManageIntegrations}
       />
+      <McpSwitchHint /* รอบแก้ MCP (C5) ◂ */ />
       <ApiKeysPanel
         systemId={id}
         keys={keys}

@@ -161,6 +161,21 @@ export default function DevelopersPage() {
         </p>
       </section>
 
+      {/* รอบแก้ MCP (C5) ▸ ปลายทาง MCP ของผู้ช่วย AI ภายนอก (/api/v1/mcp · docs/api/MCP.md) ◂ */}
+      <section className="flex flex-col gap-3 rounded-lg border border-emerald-200 bg-emerald-50 p-4" data-testid="developers-mcp">
+        <h2 className="text-lg font-semibold">Leka MCP — ต่อผู้ช่วย AI ของคุณเอง (Claude · ChatGPT · ผู้ช่วยที่รองรับ MCP)</h2>
+        <p className="text-sm text-neutral-700">
+          ปลายทาง <code>POST /api/v1/mcp</code> (Model Context Protocol แบบ HTTP) ให้ผู้ช่วย AI ที่คุณใช้อยู่เรียกเครื่องมือของเลขาด้วยคีย์ API ของร้าน
+          เปิดใช้ต่อคีย์ที่เมนู <strong>ตั้งค่า → API สำหรับนักพัฒนา → ผู้ช่วย AI ภายนอก (MCP)</strong> (หน้านั้นมีที่อยู่ปลายทางและคำสั่งให้คัดลอก)
+          คีย์ของระบบบัญชี สมาชิก CRM บอร์ดงาน และขายหน้าร้านเปิดได้ที่เดียวกัน และเห็นเฉพาะเครื่องมือของระบบตัวเอง
+        </p>
+        <ul className="flex list-disc flex-col gap-1 pl-5 text-sm text-neutral-700">
+          <li>เครื่องมืออ่านตอบทันที · อะไรที่จะเปลี่ยนข้อมูลกลายเป็น <strong>ข้อเสนอ</strong> ให้เจ้าของร้านกดยืนยันบนเว็บ (แผงผู้ช่วย AI) หรือในแอป (กล่องงานเข้า) — หมดอายุใน 24 ชั่วโมง</li>
+          <li>ผู้ช่วยแจ้งปัญหาหรือขอฟีเจอร์ถึงทีมเลขาได้เอง (<code>leka_report_problem</code> · <code>leka_request_feature</code>) และได้เลขเรื่องกลับมา</li>
+          <li>ทุกการเรียกถูกบันทึกโดยปิดบังข้อมูลส่วนบุคคล · ปิด MCP หรือเพิกถอนคีย์ได้ทุกเมื่อ</li>
+        </ul>
+      </section>
+
       <section className="flex flex-col gap-3">
         <h2 className="text-lg font-semibold">1. การยืนยันตัวตน (Authentication)</h2>
         <p className="text-sm text-neutral-700">
