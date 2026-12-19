@@ -89,7 +89,7 @@ const q = async <T extends pg.QueryResultRow = Rec>(sql: string, p: unknown[] = 
 
 let exitCode = 1;
 let fx: PortalFixture | null = null, fxErr = "", stNote = "";
-let browser: Rec | null = null; let proxy: Server | null = null;
+let browser = null as Rec | null; let proxy = null as Server | null;
 try {
   console.log(`\n===== ${LABEL} · ${new Date().toISOString()} · base=${BASE_URL || "(ไม่มี — H/B = SKIP)"} =====`);
 
