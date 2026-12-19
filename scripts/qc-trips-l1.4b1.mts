@@ -582,6 +582,7 @@ try {
       eq([Number(await attr(p, tid("berth-book-price-changed"), "data-old")), Number(await attr(p, tid("berth-book-price-changed"), "data-new"))], [old, want], "ยอดเดิม → ใหม่");
       ok(want !== old, "ราคาต้องเปลี่ยนจริง");
       eq(Number(await attr(p, tid("berth-quote-total"), "data-minor")), want, "ยอดรวมใหม่");
+      if (SHOTS) { mkdirSync(SHOTS, { recursive: true }); await p.screenshot({ path: join(SHOTS, "b2-10-pricechanged-1440.png"), fullPage: true }); }
       await until(() => p.$eval(tid("berth-hold-btn"), (e: Any) => e.disabled) as Promise<boolean>, (v) => v === false, "ปุ่มถือกดได้อีกครั้ง");
       await p.click(tid("berth-hold-btn"));
       await until(() => activeHolds(w), (v) => v.length === n0 + 1, "ถือด้วยใบใหม่สำเร็จ");
@@ -599,6 +600,7 @@ try {
       await p.type(tid("berth-booker-name"), "คุณทดสอบ จองเลย"); await p.click(tid("berth-booknow-go"));
       const toast = await until(async () => ((await count(p, tid("berth-toast"))) ? txt(p, tid("berth-toast")) : ""), (v) => v.length > 0, "ข้อความสำเร็จ", 40_000);
       ok(/จองแล้ว .* รอชำระถึง \d{2}:\d{2}/.test(toast), `ข้อความ: ${toast}`);
+      if (SHOTS) { mkdirSync(SHOTS, { recursive: true }); await p.screenshot({ path: join(SHOTS, "b2-11-booknow-await-1440.png") }); }
       ok((await count(p, `${tid("berth-toast")} a[href*="/trips/bookings?b="]`)) === 1, "ลิงก์การจอง");
       const st2 = await q(`SELECT DISTINCT b.status FROM "TripUnit" u JOIN "TripHold" h ON h.id = u."holdId" JOIN "TripBooking" b ON b.id = h."bookingId" WHERE u."departureId" = $1 AND u."cabinId" = $2`, [w.dep, w.cab.F1]);
       eq(st2.map((r) => r.status), ["HOLD"], "สถานะการจอง F1");
