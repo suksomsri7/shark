@@ -7,7 +7,7 @@ import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import type { RemoveResult, SetResult } from "@/lib/core/settings/types";
 import SettingsForm from "@/components/settings/SettingsForm";
-import { formatFieldValue, reviewHintTh, type SettingsField, type SettingsFormModel } from "@/components/settings/settings-shared";
+import { formatCell, formatFieldValue, reviewHintTh, type SettingsField, type SettingsFormModel, type TableCellSpecTh } from "@/components/settings/settings-shared";
 import { FIELD_NOTES, GROUP_ORDER, NOT_IN_EFFECT, OPEN_DATED_KEY } from "./ticket-settings-notes";
 
 type Actions = {
@@ -29,7 +29,7 @@ type Props = {
 const EVENT_CARD = "__event";
 const CARD = "flex min-w-0 flex-col gap-1 rounded-2xl border border-[color:var(--color-line)] bg-[color:var(--color-surface)] p-5";
 const BTN = "inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg border border-[color:var(--color-line)] bg-[color:var(--color-surface)] px-3 py-2 text-sm text-[color:var(--color-ink)] hover:bg-[color:var(--color-surface-2)]";
-const CHIP = "inline-flex items-center whitespace-nowrap rounded-md px-2 py-0.5 text-xs";
+const CHIP = "inline-flex max-w-full items-center break-words rounded-md px-2 py-0.5 text-xs";
 const CHIP_DEFAULT = `${CHIP} border border-[color:var(--color-line)] text-[color:var(--color-ink-soft)]`;
 const CHIP_ADJ = `${CHIP} border border-[color:var(--color-accent)] text-[color:var(--color-accent)]`;
 const CHIP_NOTE = `${CHIP} border border-dashed border-[color:var(--color-note-line)] text-[color:var(--color-note-ink)]`;
@@ -240,7 +240,9 @@ function Note({ k }: { k: string }) {
 }
 
 function FieldRow({ f, source, isEvent, unitField }: { f: SettingsField; source: string; isEvent: boolean; unitField: SettingsField | null }) {
-  const hint = reviewHintTh(f);
+  // ป้ายหน่วยงานแบบสั้นตามภาพ ("ยังไม่ยืนยันกับ สคบ.") เมื่อชื่อหน่วยงานมีตัวย่อในวงเล็บ
+  const abbr = f.reviewHint === "AUTHORITY" ? /\(([^)]+)\)\s*$/.exec(f.reviewAuthorityTh ?? "")?.[1] : undefined;
+  const hint = abbr ? `ยังไม่ยืนยันกับ ${abbr}` : reviewHintTh(f);
   const notInEffect = Object.prototype.hasOwnProperty.call(NOT_IN_EFFECT, f.key);
   const notInEffectLine = NOT_IN_EFFECT[f.key] ?? null;
   const value = f.masked ? "ซ่อนไว้" : formatFieldValue(f, f.value);
@@ -254,9 +256,9 @@ function FieldRow({ f, source, isEvent, unitField }: { f: SettingsField; source:
       data-own={f.hasOwn ? "1" : "0"}
       className="flex min-w-0 flex-col gap-1 border-b border-[color:var(--color-line)] py-3 text-sm last:border-b-0"
     >
-      <div className="flex min-w-0 flex-wrap items-start justify-between gap-2">
-        <span className="min-w-0 font-bold text-[color:var(--color-ink)]">{f.labelTh}</span>
-        <span className="flex flex-wrap items-center justify-end gap-1">
+      <div className="flex min-w-0 flex-wrap items-start justify-between gap-x-2 gap-y-1">
+        <span className="min-w-0 flex-1 basis-48 font-bold text-[color:var(--color-ink)]">{f.labelTh}</span>
+        <span className="flex min-w-0 max-w-full flex-wrap items-center gap-1">
           {isEvent && f.hasOwn ? (
             <span data-badge="eventOwn" className={CHIP_ADJ}>ตั้งที่อีเวนต์นี้</span>
           ) : f.differsFromTemplate ? (
@@ -270,9 +272,13 @@ function FieldRow({ f, source, isEvent, unitField }: { f: SettingsField; source:
           {notInEffect ? <span data-badge="notInEffect" className={CHIP_MUTED}>ยังไม่มีผล</span> : null}
         </span>
       </div>
-      <span data-testid="ticket-settings-value" className="break-words text-base text-[color:var(--color-ink)]">
-        {value}
-      </span>
+      {f.masked ? (
+        <span data-testid="ticket-settings-value" className="break-words text-base text-[color:var(--color-ink)]">
+          {value}
+        </span>
+      ) : (
+        <TableValue f={f} text={value} />
+      )}
       {f.helpTh && f.key !== OPEN_DATED_KEY ? <span className="text-[color:var(--color-ink-soft)]">{f.helpTh}</span> : null}
       {notInEffectLine ? <span className="text-[color:var(--color-ink-soft)]">{notInEffectLine}</span> : null}
       <Note k={f.key} />
@@ -287,5 +293,55 @@ function FieldRow({ f, source, isEvent, unitField }: { f: SettingsField; source:
         </span>
       ) : null}
     </div>
+  );
+}
+
+/** ค่าชนิดตาราง: รายการของออบเจกต์ ⇒ ตาราง (ภาพ: ประเภทตั๋ว) · ออบเจกต์ ⇒ แถว ป้าย/ค่า (ภาพ: โควตาช่องทาง · ข้อความ) · อื่น ⇒ ข้อความสรุปของฟอร์มกลาง */
+function TableValue({ f, text }: { f: SettingsField; text: string }) {
+  const spec = f.tableSpec;
+  const isRec = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+  const cols = spec?.item?.kind === "object" ? spec.item.fields : undefined;
+  if (cols && Array.isArray(f.value) && f.value.length > 0) {
+    const entries = Object.entries(cols) as [string, TableCellSpecTh][];
+    return (
+      <div data-testid="ticket-settings-value" className="min-w-0 overflow-x-auto">
+        <table className="w-full min-w-0 text-sm">
+          <thead>
+            <tr className="bg-[color:var(--color-surface-2)] text-left text-[color:var(--color-ink-soft)]">
+              {entries.map(([k, cs]) => (
+                <th key={k} className="px-2 py-1.5 font-medium">{cs.labelTh}</th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {f.value.map((row, i) => (
+              <tr key={i} className="border-b border-[color:var(--color-line)] last:border-b-0">
+                {entries.map(([k, cs]) => (
+                  <td key={k} className="px-2 py-1.5 break-words">{isRec(row) && row[k] !== undefined ? formatCell(cs, row[k]) : "—"}</td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    );
+  }
+  if (spec?.fields && isRec(f.value)) {
+    const v = f.value;
+    return (
+      <ul data-testid="ticket-settings-value" className="flex min-w-0 flex-col">
+        {(Object.entries(spec.fields) as [string, TableCellSpecTh][]).filter(([k]) => Object.prototype.hasOwnProperty.call(v, k)).map(([k, cs]) => (
+          <li key={k} className="flex min-w-0 items-start justify-between gap-3 border-b border-[color:var(--color-line)] py-1.5 last:border-b-0">
+            <span className="min-w-0 text-[color:var(--color-ink-soft)]">{cs.labelTh}</span>
+            <span className={`min-w-0 text-right ${v[k] === null ? "text-[color:var(--color-muted)]" : "font-medium text-[color:var(--color-ink)]"}`}>{formatCell(cs, v[k])}</span>
+          </li>
+        ))}
+      </ul>
+    );
+  }
+  return (
+    <span data-testid="ticket-settings-value" className="break-words text-base text-[color:var(--color-ink)]">
+      {text}
+    </span>
   );
 }

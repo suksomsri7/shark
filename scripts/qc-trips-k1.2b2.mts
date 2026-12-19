@@ -241,6 +241,7 @@ try {
   const clickText = async (p: Any, scope: string, text: string) => { const ok2 = await p.$$eval(`${scope} button`, (bs: Any[], t: string) => { const b = bs.find((x) => x.innerText.trim() === t && !x.disabled); if (b) { b.click(); return true; } return false; }, text); ok(ok2, `ไม่มีปุ่ม "${text}" ที่กดได้ใน ${scope}`); };
   const until = async <T,>(fn: () => Promise<T>, pred: (v: T) => boolean, what: string, ms = 25_000): Promise<T> => { const t0 = Date.now(); let v = await fn(); while (!pred(v) && Date.now() - t0 < ms) { await sleep(300); v = await fn(); } if (!pred(v)) throw new AssertFail(`${what}: ${fmt(v)}`); return v; };
   const overflowOf = async (p: Any) => p.evaluate(() => { const Wd = document.documentElement.clientWidth; return [...document.querySelectorAll("body *")].filter((e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.right > Wd + 1 && getComputedStyle(e).position !== "fixed" && !e.closest("[class*='overflow-x-auto'],[class*='overflow-auto'],[class*='overflow-hidden']"); }).length; }) as Promise<number>;
+  const overflowSample = async (p: Any) => p.evaluate(() => { const Wd = document.documentElement.clientWidth; return [...document.querySelectorAll("body *")].filter((e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.right > Wd + 1 && getComputedStyle(e).position !== "fixed" && !e.closest("[class*='overflow-x-auto'],[class*='overflow-auto'],[class*='overflow-hidden']"); }).slice(-3).map((e) => `${e.tagName.toLowerCase()}[${Math.round(e.getBoundingClientRect().right)}] ${String((e as HTMLElement).innerText ?? "").slice(0, 40)}`).join(" | "); }) as Promise<string>;
   const URL_ = (w: World, qs = "") => `/app/u/${w.slug}/ticket/settings${qs}`;
   const need = () => { if (!browserOk) throw new SkipErr("ไม่มี --base"); return world(); };
 
@@ -316,7 +317,7 @@ try {
     const shoot = async (name: string, url: string, o: { who?: string; act?: (p: Any) => Promise<void> } = {}) => {
       for (const width of [1440, 1024, 360]) {
         const p = await page(w, { w: width, who: o.who });
-        try { await go(p, url); await p.waitForSelector(tid("ticket-settings")); if (o.act) { await o.act(p); await sleep(400); } const over = await overflowOf(p); shots.push({ name, width, over }); if (SHOTS) { mkdirSync(SHOTS, { recursive: true }); await p.screenshot({ path: join(SHOTS, `${name}-${width}.png`), fullPage: true }); } }
+        try { await go(p, url); await p.waitForSelector(tid("ticket-settings")); if (o.act) { await o.act(p); await sleep(400); } const over = await overflowOf(p); shots.push({ name, width, over }); if (over) console.log(`     ↳ ล้น ${name}-${width}: ${await overflowSample(p)}`); if (SHOTS) { mkdirSync(SHOTS, { recursive: true }); await p.screenshot({ path: join(SHOTS, `${name}-${width}.png`), fullPage: true }); } }
         catch (e) { shots.push({ name, width, over: -1 }); console.log(`  ⚠️ ภาพ ${name}-${width}: ${errMsg(e)}`); } finally { await close(p); }
       }
     };
