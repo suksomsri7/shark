@@ -434,7 +434,7 @@ try {
   console.error(`🔴 ${LABEL}: ${errMsg(e)}`);
   exitCode = 1;
 } finally {
-  try { if (browser) await (browser.close as () => Promise<void>)(); } catch { /* */ }
+  try { const b = browser as Rec | null; if (b) await (b.close as () => Promise<void>)(); } catch { /* */ }
   try { proxy?.close(); } catch { /* */ }
   if (fx) await dropPortalFixture();
   await pool?.end().catch(() => undefined);
