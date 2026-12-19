@@ -313,7 +313,8 @@ export async function myOpenStatementDue(q: { tenantId: string; agentAccountId: 
 // 🔴 ผู้เรียก = agency/agent-portal.ts หลังประตูพอร์ทัล + ตรวจบทบาทแล้ว (SALES ไม่ถึงที่นี่) — tenantId/agentAccountId จากขอบเขต · ctx SYSTEM ของชั้น trips แบบ myOpenStatementDue
 // 🔴 มองเห็น = ใบของบัญชีนี้ ∧ (ISSUED/PARTIAL/PAID ∨ VOID ที่เคยออก) — DRAFT/VOID ไม่เคยออก = ไม่มี · cursor/รหัสคือ code ของใบ (ไม่มี id ในผล)
 // 🔴 สถานะ/คงเหลือ/จ่ายแล้ว = statementsPageOf/statementDetailOf ตัวเดิม (คิดตอนอ่าน · ไม่ล็อก) · อ่านอย่างเดียว · ไม่มีสูตรเงินใหม่
-export type MyStatementRow = { code: string; periodFrom: string; periodTo: string; status: string; dueAt: Date; totalSatang: number; chargeSatang: number; outstandingSatang: number };
+/** a-r2 G-4: issuedAt = วันออกใบ (คอลัมน์ของแถวเดิมใน statementsPageOf/statementDetailOf · ไม่มีคิวรีเพิ่ม) */
+export type MyStatementRow = { code: string; periodFrom: string; periodTo: string; status: string; dueAt: Date; issuedAt: Date | null; totalSatang: number; chargeSatang: number; outstandingSatang: number };
 export type MyStatementDetail = MyStatementRow & {
   lines: Record<string, number>;
   overdue: boolean;
@@ -347,7 +348,7 @@ const okQ = (q: unknown): q is { tenantId: string; agentAccountId: string } =>
   isRec(q) && typeof q.tenantId === "string" && typeof q.agentAccountId === "string" && AGENCY_ID_RE.test(q.tenantId) && AGENCY_ID_RE.test(q.agentAccountId);
 const sysCtx = (q: { tenantId: string }, unitId: string, now: Date) => ({ tenantId: q.tenantId, unitId, channel: "COUNTER", actor: { kind: "SYSTEM" as const, job: "agency.portal" }, now, locale: "th" });
 const myRowOf = (r: StatementListRow): MyStatementRow => ({
-  code: r.code, periodFrom: r.periodFrom, periodTo: r.periodTo, status: r.status, dueAt: r.dueAt, totalSatang: r.totalSatang, chargeSatang: r.chargeSatang, outstandingSatang: r.outstandingSatang,
+  code: r.code, periodFrom: r.periodFrom, periodTo: r.periodTo, status: r.status, dueAt: r.dueAt, issuedAt: r.issuedAt, totalSatang: r.totalSatang, chargeSatang: r.chargeSatang, outstandingSatang: r.outstandingSatang,
 });
 /** วันครบกำหนดของใบ = วันท้องถิ่นของ (dueAt − 1 มิลลิวิ) แบบ myOpenStatementDue (m3) */
 export async function statementDueDateOf(tz: string | undefined, dueAt: Date): Promise<string> {

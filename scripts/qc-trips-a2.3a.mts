@@ -138,6 +138,12 @@ appPool.on("connect", (client: pg.PoolClient) => {
   cl.query = (...a: unknown[]) => { if (QLOGGING) { const x = a[0]; QLOG.push(typeof x === "string" ? x : String(R(x).text ?? "")); } return orig(...a); };
 });
 appPool.on("error", () => undefined);
+// a-r2 (เพิ่มโดยผู้สร้าง 19 ธ.ค.): ตัวฉีดคิวรีล้มบนพูลแอป — ใช้เฉพาะข้อ AR2-3 · ค่าเริ่ม null = ไม่มีผลกับข้อเดิม (ตัวนับ QLOG ยังนับทุกคิวรีเหมือนเดิม)
+let QFAULT: RegExp | null = null;
+appPool.on("connect", (client: pg.PoolClient) => {
+  const cl = client as unknown as Rec; const prev = cl.query as AnyFn;
+  cl.query = (...a: unknown[]) => { const x = a[0]; const text = typeof x === "string" ? x : String(R(x).text ?? ""); if (QFAULT && QFAULT.test(text)) { const e = new Error("QC_FAULT_INJECTED"); const cb = a.find((y) => typeof y === "function") as AnyFn | undefined; if (cb) { setImmediate(() => cb(e)); return undefined; } return Promise.reject(e); } return prev(...a); };
+});
 async function presetAppPrisma(): Promise<void> {
   try {
     const g = globalThis as unknown as { prisma?: unknown };
@@ -1105,6 +1111,52 @@ try {
     const sA = stFlat(await pin("portalStatement", "KA", { code: STC.KA2 })), sF = stFlat(await pin("portalStatement", "KF", { code: STC.KF2 }, "own", SF));
     eq([sA.agentName, sF.agentName], [R(dA.head).agentName, R(dF.head).agentName], "agentName = desk.head");
     eq([sA.agentName, sF.agentName], [AGY.KA.idnName, AGY.KF.idnName], "agentName = ชื่อตัวตน");
+  });
+
+  // ═══════════════ a-r2 (เพิ่มโดยผู้สร้าง 19 ธ.ค. ตามคำสั่งผู้คุม): ช่องที่จอ b2 ต้องใช้ — G-1 tz ใบ · G-4 issuedAt · G-3 งวด/สถานะการ์ดใบ · G-6 openCount · statementState (G-2 ไม่ทำ: เกินงบ) ═══════════════
+  section("AR2", "รอบ a-r2: tz/issuedAt ของใบ · งวด/สถานะในการ์ดใบ · openCount ของแผงจ่าย (ทุกผล ok รวม block) · statementState สามค่า · งบคิวรี");
+  const SHOP_F_NAME = `ร้านทดสอบ A23 f ${STAMP}`;
+  await st("AR2-1", "[service] G-1 portalStatement.tz = desk.tz (ร้าน A ไทย · ร้าน F เขตเวลาไกล) · G-4 issuedAt = AgentStatement.issuedAt (ISO) ทั้งรายละเอียดและทุกแถวของ portalStatements · G-3 desk.statement.{periodFrom, periodTo, status} = แถวฐานของใบที่การ์ดแสดง · ช่องเดิมของการ์ดไม่เปลี่ยน", async () => {
+    needP("portalDesk", "portalStatement", "portalStatements"); needFx(); ok(STC.KF2, `ไม่มีใบ KF (${FXW.join(" · ")})`);
+    const dA = await pin("portalDesk", "KA"), dF = await pin("portalDesk", "KF", {}, "own", SF);
+    const sA = stFlat(await pin("portalStatement", "KA", { code: STC.KA2 })), sF = stFlat(await pin("portalStatement", "KF", { code: STC.KF2 }, "own", SF));
+    eq([sA.tz, sF.tz, dA.tz, dF.tz], [BKK_TZ, FAR_TZ, BKK_TZ, FAR_TZ], "tz ของใบ = เขตเวลาร้าน");
+    const iso = async (code: string) => { const r = (await q<Rec>(`SELECT "issuedAt" FROM "AgentStatement" WHERE code = $1 AND "tenantId" = ANY($2::text[])`, [code, [tA, tF]]))[0]; return r?.issuedAt ? new Date(r.issuedAt as Date).toISOString() : null; };
+    const want = await iso(STC.KA2); ok(want, "ใบ KA2 ต้องมี issuedAt");
+    eq([sA.issuedAt, sF.issuedAt], [want, await iso(STC.KF2)], "issuedAt รายละเอียด");
+    const rows = asArr((await pin("portalStatements", "KA")).items); ok(rows.length >= 2, `แถวใบ KA ${rows.length}`);
+    const bad: string[] = []; for (const x of rows) { const w = await iso(String(x.code)); if (x.issuedAt !== w) bad.push(`${String(x.code)} ${fmt(x.issuedAt)} ≠ ${w}`); } eq(bad, [], "issuedAt ทุกแถว");
+    const c = R(dA.statement); const db = (await q<Rec>(`SELECT to_char("periodFrom", 'YYYY-MM-DD') AS pf, to_char("periodTo", 'YYYY-MM-DD') AS pt, status::text AS st FROM "AgentStatement" WHERE code = $1 AND "tenantId" = $2`, [c.code, tA]))[0] ?? {};
+    eq([c.periodFrom, c.periodTo, c.status, typeof c.code, num(c.openCount), num(c.outstandingTotalSatang)], [db.pf, db.pt, db.st, "string", 2, 2_154_450], "การ์ดใบ G-3");
+    ok(["ISSUED", "PARTIAL"].includes(String(c.status)), `สถานะใบเปิด ${fmt(c.status)}`);
+  });
+  await st("AR2-2", "[service] G-6 portalPay.openCount ในทุกผล ok — QR บัญชี · NOT_PAY_NOW/PAY_NOW {code} ⇒ null · MULTI_RECEIVER · TOO_LARGE · NOTHING_DUE (KN/KS) · NO_RECEIVER (ร้าน F) ⇒ = myOpenStatementDue.openStatements (KA 2 · KM 2 · KN 0) · ไม่มีคีย์ต้องห้าม · SALES {} ยัง FORBIDDEN", async () => {
+    needP("portalPay"); needFx();
+    const cases: [string, Rec, string | null, string][] = [["KA", {}, null, SA], ["KA", { code: BC.pn }, null, SA], ["KA", { code: BC.main }, "NOT_PAY_NOW", SA], ["KM", {}, "MULTI_RECEIVER", SA], ["KT", {}, "TOO_LARGE", SA], ["KN", {}, "NOTHING_DUE", SA], ["KS", {}, "NOTHING_DUE", SA], ["KF", {}, "NO_RECEIVER", SF]];
+    const out: Rec[] = []; for (const [k0, inp, , slug] of cases) out.push(await pin("portalPay", k0, inp, "own", slug));
+    eq(out.map((r) => [r.ok, r.block ?? null]), cases.map((c) => [true, c[2]]), "ผล (ครอบทุก block ที่ฟิกซ์เจอร์ทำได้)");
+    const oc: (number | null)[] = []; for (const [k0, inp] of cases) oc.push("code" in inp ? null : num((await openDue(k0)).openStatements));
+    eq(out.map((r) => (r.openCount === null ? null : num(r.openCount))), oc, "openCount = myOpenStatementDue.openStatements");
+    eq([oc[0], oc[3], oc[5], oc[6]], [2, 2, 0, 0], "openCount คิดมือ (KA 2 · KM 2 · KN 0 · KS จ่ายครบ 0)");
+    eq(forbiddenIn(out), [], "คีย์ต้องห้าม");
+    codeR(await pin("portalPay", "KA", {}, "sal"), "FORBIDDEN", "SALES {}");
+  });
+  await st("AR2-3", "[service] desk.statementState: OPEN (KA · statement ไม่ null) · NONE (KN ไม่มีใบ · KS จ่ายครบแล้ว · statement null) · UNAVAILABLE (ฉีดคิวรีใบเปิดล้ม ⇒ statement null · money เท่าเดิมทุกไบต์) · SALES / PAY_NOW (KP) ⇒ null", async () => {
+    needP("portalDesk"); needFx();
+    const a = await pin("portalDesk", "KA"), n = await pin("portalDesk", "KN"), s = await pin("portalDesk", "KS"), sal = await pin("portalDesk", "KA", {}, "sal"), kp = await pin("portalDesk", "KP");
+    let f: Rec = {}; QFAULT = /"receiveUnitId" FROM "AgentStatement"/; try { f = await pin("portalDesk", "KA"); } finally { QFAULT = null; }
+    eq([a.statementState, a.statement !== null, n.statementState, n.statement ?? null, s.statementState, s.statement ?? null, sal.statementState ?? null, sal.statement ?? null, kp.statementState ?? null, kp.statement ?? null],
+      ["OPEN", true, "NONE", null, "NONE", null, null, null, null, null], "สถานะการ์ด");
+    eq([f.ok, f.statementState, f.statement ?? null, isDeepStrictEqual(f.money, a.money), R(f.money).method], [true, "UNAVAILABLE", null, true, "CREDIT"], `ฉีดล้ม ${fmt(f).slice(0, 120)}`);
+    const back = await pin("portalDesk", "KA"); eq(back.statementState, "OPEN", "ถอนตัวฉีดแล้วกลับเป็น OPEN (ตัวควบคุม)");
+  });
+  await st("AR2-4", "[service] [ชั่วคราว: OC-5] งบคิวรี a-r2 (หัก ฐาน KZ): portalPay {code} (PAY_NOW) ≤ 10 · portalPay NOTHING_DUE (KN) ≤ 10 — คู่กับ R-3 ({} · statement · desk)", async () => {
+    needP("portalPay"); needFx(); ok(!APP_POOL_ERR, APP_POOL_ERR); const got: string[] = []; const bad: string[] = [];
+    for (const [k0, inp] of [["KA", { code: BC.pn }], ["KN", {}]] as [string, Rec][]) {
+      await bucketAt(`agency:portal:read:${tA}:${AGY.KZ.acc}:${AGY.KZ.u.own.memberId}`, 600); const base = await keep(() => qcount(() => pin("portalPay", "KZ", inp))); const full = await qcount(() => pin("portalPay", k0, inp)); got.push(`portalPay ${k0} ${fmt(inp)} ${full.n}−${base.n}`);
+      if (full.r.ok !== true || full.n - base.n > 9) bad.push(`${k0}: ${full.n} − ${base.n} > 9`);
+    }
+    INFO.push(`AR2-4: ${got.join(" · ")}`); eq(bad, [], "งบคิวรี");
   });
 
   // ═══════════════ R. ถัง/คิวรี/ภาระ/ไม่เขียนฐาน ═══════════════
