@@ -1187,7 +1187,8 @@
       "printOut": "Outstanding (when printed)",
       "printReceived": "Payment linked to this statement · {when}",
       "printEntries": "{n} items on this statement — see details in the portal",
-      "printFoot": "Outstanding changes when the shop records a payment · pay with the combined QR in the portal, then send proof with the statement number to the shop"
+      "printFoot": "Outstanding changes when the shop records a payment · pay with the combined QR in the portal, then send proof with the statement number to the shop",
+      "voidNoPrint": "This statement was voided by the shop and is not printed — see the reissued statement for the same period in the portal"
     },
     "pay": {
       "title": "Pay all outstanding",
@@ -1230,7 +1231,8 @@
         "OTHER_sub": "Contact the shop through the channel they gave you"
       },
       "fail": "Couldn’t open the payment panel",
-      "bookingFail": "Couldn’t load the QR for this booking — reload the page before paying"
+      "bookingFail": "Couldn’t load the QR for this booking — reload the page before paying",
+      "seenOther": "You opened a QR for this reference for {amount} at {when} — if you already paid, don’t pay the full amount again; contact the shop first"
     }
   }
 }

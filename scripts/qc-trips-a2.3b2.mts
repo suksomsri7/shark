@@ -86,7 +86,7 @@ const ST_KEYS = ["title", "sub", "payAll", "allocNote", "col.code", "col.period"
 const KINDS = ["CHARGE", "CHARGE_PASS_THROUGH", "COMMISSION_NETTED", "COMMISSION_VAT", "WHT_GROSSUP", "CANCELLATION", "PAYMENT", "WALLET_TOPUP", "ADJUSTMENT", "COMMISSION_CLAWBACK", "REFUND_TO_AGENT", "COMMISSION_EARNED", "COMMISSION_PAID", "WHT_WITHHELD", "OTHER"];
 const BLOCKS = ["NOTHING_DUE", "INCOMPLETE", "MULTI_RECEIVER", "NO_RECEIVER", "TOO_LARGE", "NOT_PAY_NOW", "OTHER"];
 const PAY_KEYS = ["title", "sub", "to", "pp", "asOf", "refresh", "noDouble", "noRef", "copy", "copied", "step1", "step2", "step3", "step3Booking", "allOpen", "seen", "contactShop", ...BLOCKS.flatMap((b) => [`b.${b}`, `b.${b}_sub`])].map((k) => `pay.${k}`);
-const KEYS = [...ST_KEYS, ...PAY_KEYS, ...KINDS.map((k) => `st.k.${k}`), "home.statementsLink", "home.pastStatements", "home.stUnavailable", "desk.stUnavailable", "desk.stPeriod"];
+const KEYS = [...ST_KEYS, ...PAY_KEYS, ...KINDS.map((k) => `st.k.${k}`), "home.statementsLink", "home.pastStatements", "home.stUnavailable", "desk.stUnavailable", "desk.stPeriod", "pay.seenOther", "st.voidNoPrint"];
 
 let pool = null as pg.Pool | null;
 const q = async <T extends pg.QueryResultRow = Rec>(sql: string, p: unknown[] = []) => { if (!pool) pool = new pg.Pool({ connectionString: process.env.DATABASE_URL, max: 4 }); return (await pool.query<T>(sql, p)).rows; };
@@ -123,7 +123,7 @@ try {
     let raw = -1; try { raw = Number(execFileSync("bash", ["-c", `grep -rnE '[-+*/]\\s*\\w*Satang' src/app/agent | wc -l`], { cwd: ROOT }).toString().trim()); } catch { raw = -1; }
     eq(raw, 0, "grep ของใบ");
     const cl = strip(read(`${UI}/portal-pay-client.tsx`));
-    ok(/^"use client";/.test(read(`${UI}/portal-pay-client.tsx`)) && !/\bIntl\.|new Date\(|Date\.now|toLocale/.test(cl), "client จัดรูปวัน");
+    ok(/^"use client";/.test(read(`${UI}/portal-pay-client.tsx`)) && !/\bIntl\.|new Date\(|toLocale/.test(cl), "client จัดรูปวัน"); // Date.now/Date.parse ใช้แค่วัดอายุผล (m2) หลัง mount — ไม่จัดรูป
     ok(/[+\-*/]\s*\w*Satang\b/.test("x = remitSatang - commissionSatang") && !/[+\-*/%]=?\s*\(?\s*[\w.?!]*Satang\b/.test("num2(m.remitSatang)"), "ตัวควบคุม regex");
   });
   await st("C-3", "[code] ความปลอดภัยจอ: withAgentToken รูปเดียวทุกจุด · ไม่มีลิงก์ /app · ไม่มี URL ภายนอก · ไม่มี id ภายใน/ชื่อแพลตฟอร์มในไฟล์ที่แตะ · ไม่มีข้อความไทยตรงในโค้ด (ทุกคำผ่าน messages)", () => {
@@ -149,9 +149,10 @@ try {
     if (/agent-auth|agent-web|@\/lib\/(modules|platform|core)/.test(cl)) bad.push("client import ฝั่งเซิร์ฟเวอร์");
     const pay = strip(read(`${UI}/portal-pay.tsx`));
     const uses = [...pay.matchAll(/<(CopyRef|PaySeen)\b([^>]*)\/>/g)].map((m) => `${m[1]}:${[...m[2].matchAll(/(\w+)=\{/g)].map((x) => x[1]).sort().join(",")}`).sort();
-    eq(uses, ["CopyRef:text", "PaySeen:amount,refText,shop,whenText"], "props ที่ส่งเข้า client");
-    ok(/paySeenKey = \(shop: string, ref: string, amount: number\): string => `\$\{SEEN_PREFIX\}\$\{shop\}:\$\{ref\}:\$\{String\(amount\)\}`/.test(cl) && !/generatedAt/.test(strip(cl)), "คีย์กันโอนซ้ำ");
-    ok(/sessionStorage\.getItem\(key\)/.test(cl) && /if \(!prev\) window\.sessionStorage\.setItem\(key, p\.whenText\)/.test(cl) && /catch \{/.test(cl), "จำครั้งแรก + catch");
+    eq(uses, ["CopyRef:text", "PaySeen:amount,amountText,generatedAt,refText,shop,whenText"], "props ที่ส่งเข้า client");
+    ok(/paySeenKey = \(shop: string, ref: string\): string => `\$\{SEEN_PREFIX\}\$\{shop\}:\$\{ref\}`/.test(cl) && /const key = paySeenKey\(p\.shop, p\.refText\)/.test(cl), "คีย์กันโอนซ้ำ = ร้าน + เลขอ้างอิง (m1)");
+    ok(/if \(!prev\) window\.sessionStorage\.setItem\(key, JSON\.stringify\(\{ amount: p\.amount, amountText: p\.amountText, when: p\.whenText \}\)\)/.test(cl) && /first\.amount === p\.amount/.test(cl) && /seenOther/.test(cl) && /catch \{/.test(cl), "จำยอดครั้งแรก + เทียบยอด + catch (m1)");
+    ok(/e\.persisted\) window\.location\.reload\(\)/.test(cl) && /router\.refresh\(\)/.test(cl), "กัน QR ค้างจากการย้อนกลับ (m2)");
     eq(bad, [], "ผิด");
   });
   await st("C-5", `[code] ข้อความ th/en: ${KEYS.length} คีย์ของสเปก §5 (st/pay + ชนิดรายการ 14+อื่น + บล็อก 6+อื่น) ครบไม่ว่าง · ทุกคีย์ portal.* คู่ th/en ตัวแปรตรง · t("…") คงที่ในไฟล์ที่แตะมีคีย์จริง · คีย์ "เร็ว ๆ นี้" (home.paySoon · desk.soon · nav.soon) ถูกลบและไม่ถูกอ้าง`, () => {
@@ -170,19 +171,31 @@ try {
     }
     eq(bad, [], "t() ไม่มีคีย์");
   });
-  await st("C-6", `[code] ขอบเขตไฟล์ (เทียบ ${BASE_SHA}): ไม่แตะ src/lib/** · prisma/** · scripts/fitness.mts · core/ฟอร์มกลาง (src/components/** นอก agent.css) · route ส่งออก · actions.ts · .env* · qc-*.mts เดิม`, () => {
+  await st("C-6", `[code] ขอบเขตไฟล์ (เทียบ ${BASE_SHA}): ไม่แตะ src/lib/** · prisma/** · scripts/fitness.mts · core/ฟอร์มกลาง (src/components/** นอก agent.css) · route ส่งออก · actions.ts · .env* · qc-*.mts เดิม (ยกเว้น a2.3b1 H-1/H-8 · ORACLE-EDIT ผู้คุม)`, () => {
     let names: string[] = [];
     try { names = execFileSync("git", ["diff", "--name-only", BASE_SHA], { cwd: ROOT }).toString().split("\n").filter(Boolean); names = names.concat(execFileSync("git", ["ls-files", "--others", "--exclude-standard"], { cwd: ROOT }).toString().split("\n").filter(Boolean)); } catch (e) { throw new AssertFail(`git: ${errMsg(e)}`); }
-    const bad = names.filter((f) => /^src\/lib\//.test(f) || /^prisma\//.test(f) || f === "scripts/fitness.mts" || (/^src\/components\//.test(f) && f !== "src/components/agent/agent.css") || /bookings\/export\/route\.ts$/.test(f) || /src\/app\/agent\/actions\.ts$/.test(f) || /(^|\/)\.env/.test(f) || (/^scripts\/qc-.*\.mts$/.test(f) && f !== "scripts/qc-trips-a2.3b2.mts"));
+    const bad = names.filter((f) => /^src\/lib\//.test(f) || /^prisma\//.test(f) || f === "scripts/fitness.mts" || (/^src\/components\//.test(f) && f !== "src/components/agent/agent.css") || /bookings\/export\/route\.ts$/.test(f) || /src\/app\/agent\/actions\.ts$/.test(f) || /(^|\/)\.env/.test(f) || (/^scripts\/qc-.*\.mts$/.test(f) && f !== "scripts/qc-trips-a2.3b2.mts" && f !== "scripts/qc-trips-a2.3b1.mts" /* ORACLE-EDIT H-1/H-8 ที่ผู้คุมอนุญาต 19 ธ.ค. */));
     eq(bad, [], "แตะไฟล์ต้องห้าม");
   });
   await st("C-7", "[code] เปิดสิ่งที่ b1 ปิด: ไม่มี STATEMENTS_READY · เมนู 'ใบแจ้งยอด' เป็นลิงก์เสมอ (ไม่มี aria-disabled) · ปุ่ม/ลิงก์บนหน้าสรุปเป็น Link ไป /statements · /statements/pay · /statements/[code] · มือถือไม่มีปุ่มจ่ายปิด · CSS: QR รูป · ใบพิมพ์ซ่อนบนจอ/แสดงตอนพิมพ์", () => {
     const nav = strip(read(`${UI}/portal-nav.tsx`)), desk = strip(read(`${UI}/portal-desk.tsx`)), home = strip(read(`${UI}/portal-home.tsx`));
     ok(![nav, desk, home].some((s) => /STATEMENTS_READY/.test(s)) && !/aria-disabled/.test(nav), "ยังมีตัวปิด");
     ok(/href = p\.kind === "pay" \? `\$\{base\}\/pay`/.test(desk) && /<Link className=\{p\.cls\} href=\{href\}>/.test(desk) && /statementState/.test(desk), "ปุ่มหน้าสรุป");
-    ok(!/inbtn off/.test(home) && /href=\{`\$\{stBase\}\/pay`\}/.test(home) && /statementsLink/.test(home), "มือถือ");
+    ok(!/inbtn off/.test(home) && /typeof m\.openCount === "number" && m\.openCount > 0 \? \(\s*<>\s*<a className="inbtn" href=\{`\$\{stBase\}\/pay`\}>/.test(home) && /statementsLink/.test(home), "มือถือ: ปุ่มจ่ายเมื่อ openCount > 0 · <a> (m5 m2)");
+    const pa = [strip(read(`${UI}/portal-statements.tsx`)), strip(read(ROUTES[0])), desk].join("\n");
+    ok(!/<Link[^>]*\/statements\/pay/.test(pa) && !/<Link[^>]*\/pay`/.test(pa) && /<a className="inbtn" href=\{`\$\{here\}\/pay`\}/.test(strip(read(ROUTES[0]))) && /if \(p\.kind === "pay"\)\s*return \(\s*<a /.test(desk), "ลิงก์เข้าแผงจ่ายเป็น <a> (m2)");
     const css = read("src/components/agent/agent.css");
-    ok(css.includes(".agp .payq svg{") && css.includes(".agp .stprint{display:none}") && /@media print\{\s*\.agp \.stprint\{display:block/.test(css) && /@page stA4\{size:A4/.test(css), "CSS");
+    ok(css.includes(".agp .payq svg{") && css.includes(".agp .stprint{display:none}") && /@media print\{\s*\.agp \.noprint\{display:none!important\}\s*\.agp \.stprint\{display:block/.test(css) && /@page stA4\{size:A4/.test(css), "CSS");
+  });
+
+  await st("C-8", "[unit] เครื่องหมายบรรทัดใบ (M1): บรรทัดหัก ค่า > 0 ⇒ '−' · ค่า < 0 (ยอดบวกเพิ่ม) ⇒ '+' · 0 ⇒ ไม่มีเครื่องหมาย · บรรทัดอื่นตามค่า (ลบ ⇒ '−') · ใช้ตัวเดียวทั้งจอและใบพิมพ์ · ตัวจัดรูปจริง (formatBaht)", async () => {
+    const SG = R(await import("../src/app/agent/_ui/portal-st-sign.ts" as string)); const f = SG.stSignText as (s: string, v: number | null | undefined, d: boolean) => string;
+    const MONEY0 = R(await import("@/lib/ui/money" as string)); const n2 = (v: number) => (MONEY0.formatBaht as (s: number, o?: { decimals?: boolean }) => string)(v, { decimals: true }).replace("฿", "");
+    const M = "\u2212";
+    eq([f(n2(105_000), 105_000, true), f(n2(-50_000), -50_000, true), f(n2(0), 0, true), f(n2(-718_150), -718_150, false), f(n2(5_000), 5_000, false), f(n2(0), 0, false), f("—", undefined, true)],
+      [`${M}1,050.00`, "+500.00", "0.00", `${M}7,181.50`, "50.00", "0.00", "—"], "เครื่องหมาย");
+    const ps = strip(read(`${UI}/portal-statements.tsx`));
+    ok(/const signed = \(v: number \| undefined, ded: boolean\): string => stSignText\(num2\(v\), v, ded\);/.test(ps) && (ps.match(/signed\(L\[x\.k\], !!x\.ded\)/g) ?? []).length === 2, "จอ + ใบพิมพ์ใช้ตัวเดียว");
   });
 
   // ═══════════════ ฟิกซ์เจอร์ + HTTP ═══════════════
@@ -223,6 +236,7 @@ try {
     } catch (e) { await c.query("ROLLBACK").catch(() => undefined); throw e; } finally { c.release(); }
   };
   const ST: Record<string, string> = {};
+  const BK = { code: "" };
   if (BASE_URL) {
     try {
       fx = await buildPortalFixture();
@@ -246,9 +260,12 @@ try {
       // ใบร่าง (มองไม่เห็น ⇒ NOT_FOUND)
       try {
         ST.draft = `ST-QC-D-${hex(3)}`.toUpperCase();
-        await q(`INSERT INTO "AgentStatement" (id, "tenantId", "agentAccountId", code, "periodKey", "periodFrom", "periodTo", status, "salesSatang", "passThroughSatang", "commissionSatang", "commissionVatSatang", "whtSatang", "cancelledSatang", "paidDuringPeriodSatang", "totalSatang", "openingSatang", "receiveUnitId", "dueAt", "updatedAt")
-          VALUES ($1,$2,$3,$4,$5,'2026-09-01','2026-09-15','DRAFT',5000,0,0,0,0,0,0,5000,0,$6,$7,now())`, [`a23b2qcst${hex(5)}`, fx.tA, fx.acc.A, ST.draft, `qc:d:${hex(2)}`, fx.uA, new Date("2026-09-22T17:00:00Z")]);
+        // ดัชนี AgentStatement_prev_key (บัญชี · prevStatementId) ของใบที่ไม่ VOID ⇒ ใบร่างชี้ใบล่าสุด (ไม่มีใบอื่นชี้)
+        const prev = String((await q<Rec>(`SELECT id FROM "AgentStatement" WHERE "agentAccountId" = $1 AND code = $2`, [fx.acc.A, ST.cur ?? ST.old ?? ""]))[0]?.id ?? "");
+        await q(`INSERT INTO "AgentStatement" (id, "tenantId", "agentAccountId", code, "periodKey", "periodFrom", "periodTo", status, "salesSatang", "passThroughSatang", "commissionSatang", "commissionVatSatang", "whtSatang", "cancelledSatang", "paidDuringPeriodSatang", "totalSatang", "openingSatang", "receiveUnitId", "dueAt", "prevStatementId", "updatedAt")
+          VALUES ($1,$2,$3,$4,$5,'2027-02-01','2027-02-15','DRAFT',5000,0,0,0,0,0,0,5000,0,$6,$7,$8,now())`, [`a23b2qcst${hex(5)}`, fx.tA, fx.acc.A, ST.draft, `qc:d:${hex(2)}`, fx.uA, new Date("2027-02-22T17:00:00Z"), prev || null]);
       } catch (e) { fxNote.push(`ใบร่าง: ${errMsg(e)}`); delete ST.draft; }
+      BK.code = String((await q<Rec>(`SELECT code FROM "TripBooking" WHERE id = $1`, [fx.bookings[0] ?? ""]))[0]?.code ?? "");
       for (const n of fxNote) console.log(`  ⚠️ ฟิกซ์เจอร์: ${n}`);
       console.log(`  ℹ️ ใบ: ${fmt(ST)}`);
     } catch (e) { fxErr = errMsg(e); console.log(`  ⚠️ ฟิกซ์เจอร์: ${fxErr}`); }
@@ -270,7 +287,7 @@ try {
   const mainOf = (html: string) => { const i = html.indexOf('<main class="pg wd stpg"'); ok(i > 0, "ไม่มี main ของหน้าใบ"); return html.slice(i, html.indexOf("</main>", i)); };
   const MINUS = "\u2212";
   /** เครื่องหมายแบบจอ (บรรทัดหักมีค่า > 0 ⇒ −) */
-  const signed = (v: unknown, ded: boolean) => { const s = N2(v); return s.startsWith("-") ? `${MINUS}${s.slice(1)}` : ded && num(v) > 0 ? `${MINUS}${s}` : s; };
+  const signed = (v: unknown, ded: boolean) => { const s = N2(v); const a = s.startsWith("-") || s.startsWith(MINUS) ? s.slice(1) : s; return num(v) === 0 ? a : ded ? (num(v) > 0 ? `${MINUS}${a}` : `+${a}`) : num(v) < 0 ? `${MINUS}${a}` : a; };
   const DED = new Set(["commissionSatang", "commissionVatSatang", "paidDuringPeriodSatang"]);
   const LINES = ["openingSatang", "salesSatang", "passThroughSatang", "commissionSatang", "commissionVatSatang", "whtSatang", "cancelledSatang", "adjustmentSatang", "otherSatang", "paidDuringPeriodSatang"];
   const ledgerCount = async () => num((await q<Rec>(`SELECT count(*)::int AS n FROM "AgentLedgerEntry" WHERE "agentAccountId" = $1`, [fx!.acc.A]))[0]?.n);
@@ -323,7 +340,7 @@ try {
     if (!ST.void) throw new Skip(`ไม่มีใบ VOID (${fxNote.join(" | ")})`);
     const v = await svc("portalStatement", "own", { code: ST.void }); ok(v.ok === true && v.status === "VOID", `VOID ${fmt(v)}`);
     const m = mainOf(await page200(P(`/statements/${ST.void}`)));
-    ok(/class="v stv">/.test(m) && text(m).includes(N2(v.totalSatang)) && text(m).includes(lit(T("st.voidNote"))) && !m.includes("/statements/pay") && !text(m).includes(T("st.print")), "ฉาก VOID");
+    ok(/class="v stv">/.test(m) && text(m).includes(N2(v.totalSatang)) && text(m).includes(lit(T("st.voidNote"))) && !m.includes("/statements/pay") && !text(m).includes(T("st.print")) && /data-void-print="1"/.test(m) && text(m).includes(lit(T("st.voidNoPrint"))), "ฉาก VOID (+ ข้อความไม่พิมพ์ m3)");
   });
   await st("H-4", "[http] แผงจ่าย (05ค-3): ยอด = portalPay.pay.amountSatang · ผู้รับ/ไอดีปิดบัง/เลขอ้างอิง = บริการ · รูป QR = QR ของ payload บริการ (สร้างซ้ำแล้วเทียบไบต์) · ถอด payload ได้ยอดเดียวกัน · 'อย่าโอนซ้ำ' + 'QR ไม่มีเลขอ้างอิง' · ไม่มีไอดีพร้อมเพย์เต็มในหน้า · เปิดซ้ำ 3 ครั้งไม่เขียนสมุด/ใบ", async () => {
     need(); const p = await svc("portalPay", "own", {}); ok(p.ok === true, `portalPay ${fmt(p)}`);
@@ -342,7 +359,7 @@ try {
     const qrBox = m.slice(m.indexOf('data-qr="pay"')); eq(/<path d="([^"]+)"/.exec(qrBox)?.[1], parts.join(""), "รูป QR ≠ payload ของบริการ");
     eq(decodePP(String(pay.payload)).amountSatang, num(pay.amountSatang), "ถอด payload");
     ok(tx.includes(T("pay.noDouble")) && tx.includes(T("pay.noRef")) && tx.includes(lit(T("pay.step2"))), "ข้อความกันโอนซ้ำ/เลขอ้างอิง");
-    const full = decodePP(String(pay.payload)).id ?? ""; ok(full.length > 4 && !html.includes(full), "ไอดีพร้อมเพย์เต็มหลุดในหน้า");
+    const full = decodePP(String(pay.payload)).id ?? ""; const vis = text(html); const at = vis.indexOf(full); ok(full.length > 4 && at < 0, `ไอดีพร้อมเพย์เต็มหลุดในหน้า (ข้อความที่มองเห็น · สคริปต์ข้อความ messages มีเบอร์ตัวอย่างเดียวกัน): …${vis.slice(Math.max(0, at - 160), at + 40).replace(/\s+/g, " ")}…`);
   });
   await st("H-5", "[http] บทบาท: ฝ่ายขายเปิด /statements · /statements/<ใบ> · /statements/pay ⇒ กล่อง 'ดูได้เฉพาะเจ้าของ ผู้ดูแล และฝ่ายบัญชี' ไม่มีเลขใบ/ยอด/QR (ตัดที่บริการ ก่อนถึง client) · บริการ (ทางเดียวที่หน้าใช้) คืน FORBIDDEN · ฝ่ายบัญชีเห็นรายการ/แผงจ่ายเท่าเจ้าของ", async () => {
     need(); const own = await svc("portalStatements", "own", {}); const codes = A(own.items).map((x) => String(x.code)); const pay = R(R(await svc("portalPay", "own", {})).pay);
@@ -359,7 +376,7 @@ try {
     need(); const d = await svc("portalDesk", "own", {}); ok(d.ok === true, `desk ${fmt(d)}`);
     const html = await page200(P()); const top = html.slice(html.indexOf('<header class="dtop"'), html.indexOf("</header>", html.indexOf('<header class="dtop"')));
     ok(top.includes(`href="/agent/${fx!.SA}/statements"`) && !/aria-disabled/.test(top), "เมนู");
-    ok(!/class="inbtn off"[^>]*disabled/.test(html) && !html.includes("เร็ว ๆ นี้"), "ยังมีปุ่มปิด");
+    ok(!/class="inbtn off"[^>]*disabled/.test(html) && !html.includes("จ่ายยอดค้างผ่านพอร์ทัลได้เร็ว") && !html.includes("จ่ายและดูใบแจ้งยอดผ่านพอร์ทัลได้เร็ว"), "ยังมีปุ่มปิด/ข้อความเร็ว ๆ นี้ของ b1");
     const stt = d.statement ? R(d.statement) : null;
     if (stt) {
       ok(html.includes(`href="/agent/${fx!.SA}/statements/pay"`) && html.includes(`href="/agent/${fx!.SA}/statements/${encodeURIComponent(String(stt.code))}"`), "ลิงก์จ่าย/ดูใบ");
@@ -370,7 +387,7 @@ try {
     ok(!st2.includes("/statements") && !sal.includes("/statements/pay"), "ฝ่ายขายไม่มีเมนู/ปุ่มจ่าย");
   });
   await st("H-7", "[http] QR PAY_NOW ในรายละเอียดการจอง (05ค-3d/e): การจอง HOLD+PAY_NOW ⇒ แผงตามผล portalPay({code}) — มี QR ⇒ ยอด/เลขอ้างอิง = บริการ + 'การจองจะยืนยันเอง' ไม่มีลิงก์ใบแจ้งยอด · block ⇒ 'ไม่ต้องโอนแล้ว' + โหลดหน้าใหม่ (ตั้งสถานะด้วย SQL แล้วคืนค่า)", async () => {
-    const f = need(); const code = f.bookings[0]; ok(code, "ไม่มีการจองในฟิกซ์เจอร์");
+    const f = need(); const code = BK.code; ok(code, "ไม่มีการจองในฟิกซ์เจอร์");
     const b0 = (await q<Rec>(`SELECT id, status::text AS s, "payMethod"::text AS pm FROM "TripBooking" WHERE "tenantId" = $1 AND code = $2`, [f.tA, code]))[0]; ok(b0, "หาแถวการจองไม่ได้");
     const ut = Object.fromEntries((await q<Rec>(`SELECT column_name AS c, udt_name AS u FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'TripBooking' AND column_name IN ('status', 'payMethod')`)).map((x) => [String(x.c), String(x.u)]));
     const cast = (c: string) => (ut[c] && ut[c] !== "text" && ut[c] !== "varchar" ? `::text::"${ut[c]}"` : "::text");
@@ -383,29 +400,6 @@ try {
       console.log(`     ℹ️ PAY_NOW {code}: ${p.pay ? "มี QR" : `block ${String(p.block)}`}`);
     } finally { await q(`UPDATE "TripBooking" SET status = $2${cast("status")}, "payMethod" = $3${cast("payMethod")} WHERE id = $1`, [b0.id, b0.s, b0.pm]); }
   });
-  await st("H-8", "[http] จ่ายจริง (ร้านบันทึกรับเงินผ่านบริการร้านเท่ายอดใน QR): แผงจ่าย ⇒ 'ไม่มียอดค้างให้จ่ายตอนนี้' (NOTHING_DUE) + ทางไปต่อ · รายการใบไม่มีปุ่มจ่าย · สถานะ/คงเหลือ = บริการ · ฐาน: แถวรับเงิน 1 แถว · ยอดเท่า QR · บล็อก NO_RECEIVER (ถอดผู้รับชั่วคราว) ⇒ ข้อความ + 'ติดต่อร้านตามช่องทางที่ร้านแจ้ง'", async () => {
-    need(); const p = await svc("portalPay", "own", {}); const pay = R(p.pay); ok(num(pay.amountSatang) > 0, `ไม่มียอดค้าง ${fmt(p)}`);
-    // NO_RECEIVER ก่อน (ยังมีใบค้าง)
-    const pp = await q<Rec>(`SELECT * FROM "PaymentProfile" WHERE "tenantId" = $1`, [fx!.tA]);
-    try {
-      await q(`DELETE FROM "PaymentProfile" WHERE "tenantId" = $1`, [fx!.tA]);
-      const b = await svc("portalPay", "own", {});
-      const m = text(mainOf(await page200(P("/statements/pay"))));
-      ok(b.ok === true && !b.pay && m.includes(T(`pay.b.${String(b.block)}`)) && m.includes(T("pay.contactShop")) && !m.includes(B2(pay.amountSatang)), `NO_RECEIVER ${fmt(b)}`);
-    } finally {
-      for (const r of pp) { const ks = Object.keys(r); await q(`INSERT INTO "PaymentProfile" (${ks.map((k) => `"${k}"`).join(", ")}) VALUES (${ks.map((_, i) => `$${i + 1}`).join(", ")})`, ks.map((k) => { const x = r[k]; return x !== null && typeof x === "object" && !(x instanceof Date) && !Array.isArray(x) ? JSON.stringify(x) : x; })); }
-    }
-    const l0 = await ledgerCount();
-    const r = await receipt(num(pay.amountSatang)); ok(r.ok === true, `recordAgentReceipt ${fmt(r)}`);
-    eq(await ledgerCount(), l0 + 1, "แถวรับเงิน");
-    const p2 = await svc("portalPay", "own", {}); eq([p2.ok, p2.pay ?? null, p2.block], [true, null, "NOTHING_DUE"], "บริการหลังจ่าย");
-    const m = mainOf(await page200(P("/statements/pay"))); ok(/data-block="NOTHING_DUE"/.test(m) && text(m).includes(T("pay.b.NOTHING_DUE")) && m.includes(`href="/agent/${fx!.SA}/statements"`) && !/data-qr=/.test(m), "ฉาก NOTHING_DUE");
-    const ls = await svc("portalStatements", "own", {}); const lm = mainOf(await page200(P("/statements")));
-    ok(!lm.includes(`href="/agent/${fx!.SA}/statements/pay"`), "ปุ่มจ่ายยังอยู่หลังจ่ายครบ");
-    for (const it of A(ls.items)) if (it.status !== "VOID") ok(text(lm).includes(N2(it.outstandingSatang)) && text(lm).includes(T(`st.s.${String(it.status)}`)), `${String(it.code)} หลังจ่าย`);
-    console.log(`     ℹ️ หลังจ่าย: ${A(ls.items).map((x) => `${String(x.code)}=${String(x.status)}`).join(" · ")}`);
-  });
-
   // ═══════════════ B. เบราว์เซอร์ ═══════════════
   section("B", "เบราว์เซอร์ (puppeteer-core · 390/1024/1440)");
   const PROXY_PORT = 3299;
@@ -438,10 +432,10 @@ try {
   const go = (p: PPage, path: string) => p.goto(`http://127.0.0.1:${PROXY_PORT}${path}`, { waitUntil: "networkidle0", timeout: 120_000 });
   const disp = (p: PPage, sel: string) => p.evaluate(`(() => { const e = document.querySelector(${JSON.stringify(sel)}); return e ? getComputedStyle(e).display : "missing"; })()`);
 
-  await st("B-1", "[browser] ทุกฉาก 390/1024/1440 ไม่ล้นแนวนอน (scrollWidth ≤ innerWidth) · ไม่มี pageerror/hydration error: รายการ (th/en · ฝ่ายบัญชี · ฝ่ายขาย=ห้าม) · รายละเอียด (th/en · VOID · ไม่พบ) · แผงจ่าย (th/en · NOTHING_DUE หลัง H-8) · หน้าสรุป · รายละเอียดการจอง — เก็บภาพลง --shots", async () => {
+  await st("B-1", "[browser] ทุกฉาก 390/1024/1440 ไม่ล้นแนวนอน (scrollWidth ≤ innerWidth) · ไม่มี pageerror/hydration error: รายการ (th/en · ฝ่ายบัญชี · ฝ่ายขาย=ห้าม) · รายละเอียด (th/en · VOID · ไม่พบ) · แผงจ่าย (th/en · มี QR) · หน้าสรุป · รายละเอียดการจอง — เก็บภาพลง --shots", async () => {
     need(); mkdirSync(SHOTS, { recursive: true }); const bad: string[] = []; errs.length = 0;
     const scenes: [string, string, string, string][] = [["own", "th", "st-list", "/statements"], ["own", "en", "st-list-en", "/statements"], ["acct", "th", "st-list-acct", "/statements"], ["sal", "th", "st-forbidden", "/statements"],
-      ["own", "th", "st-detail", `/statements/${firstOpen}`], ["own", "en", "st-detail-en", `/statements/${firstOpen}`], ["own", "th", "st-notfound", "/statements/ST-NOPE-1"], ["own", "th", "pay", "/statements/pay"], ["own", "en", "pay-en", "/statements/pay"], ["own", "th", "desk", ""], ["own", "th", "booking", `/bookings/${fx!.bookings[0] ?? ""}`]];
+      ["own", "th", "st-detail", `/statements/${firstOpen}`], ["own", "en", "st-detail-en", `/statements/${firstOpen}`], ["own", "th", "st-notfound", "/statements/ST-NOPE-1"], ["own", "th", "pay", "/statements/pay"], ["own", "en", "pay-en", "/statements/pay"], ["own", "th", "desk", ""], ["own", "th", "booking", `/bookings/${BK.code}`]];
     if (ST.void) scenes.push(["own", "th", "st-void", `/statements/${ST.void}`]);
     for (const w of [390, 1024, 1440]) {
       for (const [tag, lang, name, rest] of scenes) {
@@ -455,13 +449,9 @@ try {
     }
     eq([...bad, ...errs], [], "ล้น/ผิดพลาด");
   });
-  // B-2…B-5 ต้องมีใบค้าง ⇒ เปิดใบค้างใหม่ (สมุดดิบ ธ.ค. ต้น + ออกใบ S:2026-12:1) ถ้าหลัง H-8 ไม่มี QR แล้ว
+  // B-2/B-3 ต้องมีใบค้าง (H-8 ที่ทำให้จ่ายครบย้ายไปท้ายสุด)
   const ensureOpen = async (): Promise<Rec> => {
-    let p = await svc("portalPay", "own", {});
-    if (!p.pay) {
-      try { await seedLedger("2026-12-03"); ST.again = await genIssue("S:2026-12:1", new Date("2026-12-16T03:00:00Z")); } catch (e) { fxNote.push(`ใบค้างรอบ B: ${errMsg(e)}`); }
-      p = await svc("portalPay", "own", {});
-    }
+    const p = await svc("portalPay", "own", {});
     if (!p.pay) throw new Skip(`ไม่มีใบค้างให้ทดสอบแผง (${fmt(p)} · ${fxNote.join(" | ")})`);
     return R(p.pay);
   };
@@ -471,11 +461,17 @@ try {
     try {
       await go(p, P("/statements/pay"));
       ok(await p.evaluate("!!document.querySelector('[data-qr=pay]')") === true && await p.evaluate("!!document.querySelector('.pseen')") === false, "ครั้งแรกต้องไม่มีแถบ");
-      const key = `agp:pay-seen:v1:${fx!.SA}:${String(pay.refText)}:${String(pay.amountSatang)}`;
+      const key = `agp:pay-seen:v2:${fx!.SA}:${String(pay.refText)}`;
       const v1 = String(await p.evaluate(`sessionStorage.getItem(${JSON.stringify(key)})`)); ok(v1 && v1 !== "null", `ไม่มีคีย์ ${key}`);
+      const s1 = R(JSON.parse(v1)); eq([s1.amount, s1.amountText], [num(pay.amountSatang), B2(pay.amountSatang)], "ค่าที่จำ (ยอดครั้งแรก)");
       await sleep(1100); await p.reload({ waitUntil: "networkidle0" }); await p.waitForSelector(".pseen", { timeout: 15_000 });
-      ok(String(await p.evaluate("document.querySelector('.pseen').innerText")).includes(v1), "แถบไม่บอกเวลาครั้งแรก");
+      ok(String(await p.evaluate("document.querySelector('.pseen').innerText")).includes(String(s1.when)) && await p.evaluate("document.querySelector('.pseen').dataset.seen") === "same", "แถบไม่บอกเวลาครั้งแรก");
       await p.reload({ waitUntil: "networkidle0" }); eq(String(await p.evaluate(`sessionStorage.getItem(${JSON.stringify(key)})`)), v1, "คีย์เปลี่ยนหลัง F5");
+      // m1: ยอดที่จำ ≠ ยอดตอนนี้ (มีใบใหม่ก่อนร้านบันทึกรับ) ⇒ แถบแดงบอกยอดเดิม (ข้อความที่จำ ไม่คำนวณ)
+      await p.evaluate(`sessionStorage.setItem(${JSON.stringify(key)}, JSON.stringify({ amount: 1, amountText: "฿0.01", when: "09:00 · QC" }))`);
+      await p.reload({ waitUntil: "networkidle0" }); await p.waitForSelector(".pseen[data-seen=changed]", { timeout: 15_000 });
+      const ch = String(await p.evaluate("document.querySelector('.pseen').innerText")); ok(ch.includes("฿0.01") && ch.includes("09:00 · QC") && ch.includes(lit(T("pay.seenOther"))), `แถบยอดเปลี่ยน ${ch.slice(0, 120)}`);
+      await p.evaluate(`sessionStorage.setItem(${JSON.stringify(key)}, ${JSON.stringify(v1)})`);
       await p.click(".refb button"); await sleep(500);
       const cp = String(await p.evaluate("document.querySelector('.refb').innerText"));
       ok(cp.includes(T("pay.copied")) || cp.includes(T("pay.copyFail")), `ผลคัดลอก ${cp.slice(0, 80)}`);
@@ -522,7 +518,34 @@ try {
       eq([await disp(p, ".stprint"), await disp(p, ".stg"), await disp(p, ".dtop")], ["block", "none", "none"], "สื่อพิมพ์");
       const pdf = Buffer.from(await p.pdf({ format: "A4", preferCSSPageSize: true, printBackground: false }));
       const pages = (pdf.toString("latin1").match(/\/Type\s*\/Page(?!s)/g) ?? []).length; eq(pages, 1, "จำนวนหน้า PDF");
+      if (ST.void) { await p.emulateMediaType(null); await go(p, P(`/statements/${ST.void}`)); await p.emulateMediaType("print"); eq(await disp(p, "[data-void-print]"), "block", "ใบ VOID ตอนพิมพ์ (m3)"); }
     } finally { await p.close(); }
+  });
+
+  // H-8 รันหลังกลุ่ม B (ร้านรับเงินครบ ⇒ ไม่มีใบค้างให้แผงจ่ายของ B-2/B-3 และออกใบงวดย้อนหลังใหม่ไม่ได้ · PERIOD_BEFORE_LAST)
+  await st("H-8", "[http · รันท้ายสุด] จ่ายจริง (ร้านบันทึกรับเงินผ่านบริการร้านเท่ายอดใน QR): แผงจ่าย ⇒ 'ไม่มียอดค้างให้จ่ายตอนนี้' (NOTHING_DUE) + ทางไปต่อ · รายการใบไม่มีปุ่มจ่าย · สถานะ/คงเหลือ = บริการ · ฐาน: แถวรับเงิน 1 แถว · ยอดเท่า QR · บล็อก NO_RECEIVER (ถอดผู้รับชั่วคราว) ⇒ ข้อความ + 'ติดต่อร้านตามช่องทางที่ร้านแจ้ง'", async () => {
+    need(); const p = await svc("portalPay", "own", {}); const pay = R(p.pay); ok(num(pay.amountSatang) > 0, `ไม่มียอดค้าง ${fmt(p)}`);
+    // NO_RECEIVER ก่อน (ยังมีใบค้าง)
+    const pp = await q<Rec>(`SELECT * FROM "PaymentProfile" WHERE "tenantId" = $1`, [fx!.tA]);
+    try {
+      await q(`DELETE FROM "PaymentProfile" WHERE "tenantId" = $1`, [fx!.tA]);
+      const b = await svc("portalPay", "own", {});
+      const m = text(mainOf(await page200(P("/statements/pay"))));
+      ok(b.ok === true && !b.pay && m.includes(T(`pay.b.${String(b.block)}`)) && m.includes(T("pay.contactShop")) && !m.includes(B2(pay.amountSatang)), `NO_RECEIVER ${fmt(b)}`);
+    } finally {
+      for (const r of pp) { const ks = Object.keys(r); await q(`INSERT INTO "PaymentProfile" (${ks.map((k) => `"${k}"`).join(", ")}) VALUES (${ks.map((_, i) => `$${i + 1}`).join(", ")})`, ks.map((k) => { const x = r[k]; return x !== null && typeof x === "object" && !(x instanceof Date) && !Array.isArray(x) ? JSON.stringify(x) : x; })); }
+    }
+    const l0 = await ledgerCount();
+    const r = await receipt(num(pay.amountSatang)); ok(r.ok === true, `recordAgentReceipt ${fmt(r)}`);
+    eq(await ledgerCount(), l0 + 1, "แถวรับเงิน");
+    const p2 = await svc("portalPay", "own", {}); eq([p2.ok, p2.pay ?? null, p2.block], [true, null, "NOTHING_DUE"], "บริการหลังจ่าย");
+    const m = mainOf(await page200(P("/statements/pay"))); ok(/data-block="NOTHING_DUE"/.test(m) && text(m).includes(T("pay.b.NOTHING_DUE")) && m.includes(`href="/agent/${fx!.SA}/statements"`) && !/data-qr=/.test(m), "ฉาก NOTHING_DUE");
+    const ls = await svc("portalStatements", "own", {}); const lm = mainOf(await page200(P("/statements")));
+    ok(!lm.includes(`href="/agent/${fx!.SA}/statements/pay"`), "ปุ่มจ่ายยังอยู่หลังจ่ายครบ");
+    for (const it of A(ls.items)) if (it.status !== "VOID") ok(text(lm).includes(N2(it.outstandingSatang)) && text(lm).includes(T(`st.s.${String(it.status)}`)), `${String(it.code)} หลังจ่าย`);
+    console.log(`     ℹ️ หลังจ่าย: ${A(ls.items).map((x) => `${String(x.code)}=${String(x.status)}`).join(" · ")}`);
+    mkdirSync(SHOTS, { recursive: true });
+    for (const w of [390, 1024, 1440]) { const pg2 = await open("own", w); try { await go(pg2, P("/statements/pay")); await pg2.screenshot({ path: join(SHOTS, `pay-nothing-due-${w}.png`), fullPage: true }); } finally { await pg2.close(); } }
   });
 
   const fail = cks.filter((c) => c.res === "FAIL").length, pass = cks.filter((c) => c.res === "PASS").length, skip = cks.filter((c) => c.res === "SKIP").length;

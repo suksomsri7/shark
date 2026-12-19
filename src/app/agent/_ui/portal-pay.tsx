@@ -40,7 +40,7 @@ export function PayPanel(p: { shop: string; kind: "account" | "booking"; pay: Pa
         </a>
       </div>
       <div className="payx">
-        <PaySeen shop={p.shop} refText={x.refText} amount={x.amountSatang} whenText={`${time} · ${date}`} />
+        <PaySeen shop={p.shop} refText={x.refText} amount={x.amountSatang} amountText={amount} whenText={`${time} · ${date}`} generatedAt={x.generatedAt} />
         <div className="sbar dg" role="note">
           <span className="ic" aria-hidden="true">
             !

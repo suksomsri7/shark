@@ -209,6 +209,13 @@ function StPay(p: { shop: string; kind: "pay" | "list" | "view" | "past"; cls: s
   const label = p.kind === "pay" ? t("pay") : p.kind === "list" ? t("statements") : p.kind === "view" ? t("viewStatement") : t("pastStatements");
   const base = `/agent/${p.shop}/statements`;
   const href = p.kind === "pay" ? `${base}/pay` : p.kind === "view" && p.code ? `${base}/${encodeURIComponent(p.code)}` : base;
+  // รอบแก้ m2: แผงจ่ายเข้าด้วย <a> (โหลดเต็มหน้า · ไม่ใช้ผลแคชของเราเตอร์ตอนย้อนกลับ) · หน้าใบใช้ Link ตามเดิม
+  if (p.kind === "pay")
+    return (
+      <a className={p.cls} href={href}>
+        {label}
+      </a>
+    );
   return (
     <Link className={p.cls} href={href}>
       {label}

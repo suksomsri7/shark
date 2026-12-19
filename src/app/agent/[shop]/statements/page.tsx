@@ -3,7 +3,6 @@
 // 🔴 portalStatements ตัวเดียว (ขอบเขตบัญชีจาก session · SALES ⇒ FORBIDDEN ที่บริการ ก่อนแตะข้อมูลใด ⇒ หน้าไม่มีตัวเลข/เลขใบ) · หน้า GET ไม่เขียน
 // ปุ่ม "จ่ายยอดค้างทั้งหมด" ไม่มีตัวเลข (ยอดอยู่ที่แผงจ่าย — จอไม่รวมยอดเอง) · แสดงเมื่อหน้านี้มีใบที่ยังค้าง
 import type { Metadata } from "next";
-import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getTranslations } from "next-intl/server";
 import { portalLogo, portalStatements } from "@/lib/platform/agent-auth";
@@ -55,9 +54,9 @@ export default agentPage(
             <small>{tr("st.sub", { shop: g.shop.name })}</small>
           </span>
           {r.ok && anyOpen ? (
-            <Link className="inbtn" href={`${here}/pay`} style={{ width: "auto" }}>
+            <a className="inbtn" href={`${here}/pay`} style={{ width: "auto" }}>
               {tr("st.payAll")}
-            </Link>
+            </a>
           ) : null}
         </div>
         {!r.ok ? (

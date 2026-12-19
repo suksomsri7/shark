@@ -39,7 +39,7 @@ export default agentPage(
         title={tr("pay.title")}
         sub={tr("pay.subShort")}
       >
-        <div className="dh">
+        <div className="dh dkh">
           <span className="t dkt">
             <a className="mback" href={`/agent/${slug}/statements`}>
               ‹ {tr("st.title")}

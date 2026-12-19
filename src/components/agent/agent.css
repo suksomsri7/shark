@@ -687,6 +687,8 @@ html:has(.agp .pg.pb) { scroll-padding-bottom: 150px; }
 /* b2: ใบแจ้งยอด / แผงจ่าย (05ค) — QR = PortalQr (SVG) · ใบพิมพ์ A4 ซ่อนบนจอ แสดงตอนพิมพ์ (หัว/เมนู/ปุ่ม/ตัวใบบนจอซ่อน) */
 .agp .payq .qrbox{display:grid;place-items:center;min-height:220px;max-width:100%}
 .agp .refb .btn{flex:none}
+/* หัวหน้าที่มีแต่หัวจอใหญ่ (แผงจ่าย) ไม่กินที่บนมือถือ (มือถือใช้ .mh) */
+@media (max-width:1023px){.agp .dh.dkh{display:none}}
 .agp .xt.stx td.c1 a b{text-decoration:underline;text-decoration-color:var(--ag-line2);text-underline-offset:3px}
 .agp .stprint{display:none}
 .agp .stprint .ph{display:flex;justify-content:space-between;gap:16px;border-bottom:2px solid #000;padding-bottom:10px;margin-bottom:12px;flex-wrap:wrap}
@@ -698,5 +700,6 @@ html:has(.agp .pg.pb) { scroll-padding-bottom: 150px; }
 .agp .stprint tr.tt td{font-weight:700;font-size:13px;border-bottom:2px solid #000}
 .agp .stprint .pf{margin-top:14px;font-size:10.5px;border-top:1px solid #ccc;padding-top:8px}
 @media print{
+  .agp .noprint{display:none!important}
   .agp .stprint{display:block;font-size:12px;color:#000}
 }

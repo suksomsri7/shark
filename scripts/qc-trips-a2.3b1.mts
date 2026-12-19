@@ -222,7 +222,7 @@ try {
   const kpiOf = (dk: string) => dk.slice(dk.indexOf('class="dk4'), dk.indexOf('class="dcols"'));
 
   section("H", "หน้าสรุปจริง (SSR) ต่อบทบาท / วิธีจ่าย / ตาราง");
-  await st("H-1", "[http] OWNER เครดิต (05ก-1 · 05ง-1): KPI 4 = portalDesk (ยอดขาย · คอมฯ หักแล้ว/เดินทางแล้ว/รอเดินทาง · วงเงินเหลือ/ใช้/วงเงิน/เทอม · หลอด = usedBp) · การ์ดใบ (ถ้ามีใบเปิด) = statement · คอมฯ ลิงก์ = linkSatang · โควตา = quota · เมนู 6 (ใบแจ้งยอดปิดไว้ b2 · ทีมงาน /agent/me/team) · + จองใหม่", async () => {
+  await st("H-1", "[http] OWNER เครดิต (05ก-1 · 05ง-1): KPI 4 = portalDesk (ยอดขาย · คอมฯ หักแล้ว/เดินทางแล้ว/รอเดินทาง · วงเงินเหลือ/ใช้/วงเงิน/เทอม · หลอด = usedBp) · การ์ดใบ (ถ้ามีใบเปิด) = statement · คอมฯ ลิงก์ = linkSatang · โควตา = quota · เมนู 6 (ใบแจ้งยอดเปิดแล้ว b2 → /statements · ทีมงาน /agent/me/team · ORACLE-EDIT ผู้คุม 19 ธ.ค.) · + จองใหม่", async () => {
     need(); const d = await svc("portalDesk", "own", {}); ok(d.ok === true, `portalDesk ${fmt(d)}`);
     const html = await page200(P()); const dk = dkOf(html), kpi = text(kpiOf(dk)), tx = text(dk), m = R(d.money), c = R(d.commission), s = R(d.sales);
     for (const v of [s.saleSatang, c.nettedSatang, c.travelledSatang, c.awaitingSatang, m.creditLeftSatang]) ok(kpi.includes(B(v)), `KPI ไม่มี ${B(v)}`);
@@ -240,7 +240,7 @@ try {
     } else ok(kpi.includes(T("desk.noStatement")) && kpi.includes(B(m.balanceSatang)), `ไม่มีใบเปิด (05ก-6) · ${stNote}`);
     const top = topOf(html), tt = text(top);
     eq(["home", "book", "bookings", "statements", "links", "team"].map((k) => tt.includes(T(`nav.${k}`))), [true, true, true, true, true, true], "เมนู 6");
-    ok(/href="\/agent\/me\/team"/.test(top) && !/href="[^"]*\/statements"/.test(html) && /<span aria-disabled="true"[^>]*>[^<]*<\/span>/.test(top), "ทีมงาน/ใบแจ้งยอดปิด");
+    ok(/href="\/agent\/me\/team"/.test(top) && top.includes(`href="/agent/${fx!.SA}/statements"`) && !/aria-disabled/.test(top), "ทีมงาน/ใบแจ้งยอดเปิด (ORACLE-EDIT b2)");
     ok(tt.includes(String(R(d.head).agentName)) && tt.includes(T("nav.agentOf").replace("{shop}", String(R(d.head).shopName))), "ชื่อเอเจนซี่/ร้าน = head");
     ok(text(dk).includes(T("desk.newBooking")), "+ จองใหม่");
   });
@@ -315,12 +315,12 @@ try {
     const emp = dkOf(await page200(P("?from=2031-01-01&to=2031-01-31")));
     ok(text(emp).includes(T("bk.empty.ALL")) && text(emp).includes(T("bk.change")) && /<button[^>]*class="btn exb"[^>]*disabled/.test(emp), "ว่าง + ส่งออกปิด");
   });
-  await st("H-8", "[http] มือถือยังเป็นโครงเดิม (< 1024): .agtop + แถบล่าง 4 ปุ่ม · ส่วน .mb-only มาก่อน .dk-only และมี section.mcd แรก = การ์ดเงิน · คอมฯ 'รอเดินทาง' + ลิงก์ 'ที่จะได้รับ' (Q-16) · ปุ่มจ่ายยังปิด (b2) · การ์ดโควตา · แถว .al ≤ 3 ทั้งหน้า (จอใหญ่ใช้ .dal)", async () => {
+  await st("H-8", "[http] มือถือยังเป็นโครงเดิม (< 1024): .agtop + แถบล่าง 4 ปุ่ม · ส่วน .mb-only มาก่อน .dk-only และมี section.mcd แรก = การ์ดเงิน · คอมฯ 'รอเดินทาง' + ลิงก์ 'ที่จะได้รับ' (Q-16) · ปุ่มจ่ายเป็นลิงก์ /statements/pay เมื่อมีใบเปิด (ORACLE-EDIT b2) · การ์ดโควตา · แถว .al ≤ 3 ทั้งหน้า (จอใหญ่ใช้ .dal)", async () => {
     need(); const d = await svc("portalDesk", "own", {});
     const html = await page200(P()); const mb = mbOf(html);
     ok(/<header class="agtop"/.test(html) && /<nav class="tabs"/.test(html) && html.indexOf("mb-only") < html.indexOf("dk-only"), "โครง");
     ok(text(mb).includes(T("home.commAwaiting")) && text(mb).includes(T("home.commLink").replace("{amount}", B(R(d.commission).linkSatang))), "คอมฯ มือถือ");
-    ok(/<button[^>]*class="inbtn off"[^>]*disabled/.test(mb) && text(mb).includes(T("desk.quota")), "ปุ่มจ่ายปิด/โควตา");
+    ok((d.statement ? new RegExp(`<a class="inbtn" href="/agent/${fx!.SA}/statements/pay"`).test(mb) : !/statements\/pay/.test(mb)) && !/class="inbtn off"/.test(mb) && text(mb).includes(T("desk.quota")), "ปุ่มจ่าย (ลิงก์เมื่อมีใบเปิด)/โควตา");
     const als = (html.match(/class="[^"]*\bal\b[^"]*"/g) ?? []).length; ok(als <= 3, `.al ${als} แถว`);
   });
 

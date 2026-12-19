@@ -9,6 +9,7 @@ import { useLocale, useTranslations } from "next-intl";
 import { baht, dayMonth, timeOf, ymdOfIso } from "@/components/agent/portal-format";
 import { dateY } from "./portal-desk";
 import { num2 } from "./portal-desk-table";
+import { stSignText } from "./portal-st-sign";
 
 export type StRow = {
   code: string;
@@ -50,13 +51,8 @@ const LINES: { k: string; ded?: true; sub?: string; wht?: true }[] = [
   { k: "otherSatang" },
   { k: "paidDuringPeriodSatang", ded: true },
 ];
-const MINUS = "−";
-/** "−1,050.00" สำหรับบรรทัดหักที่มีค่า > 0 (ป้ายคงที่ ไม่ใช่การคำนวณ) · ค่าเครื่องหมายลบจากบริการ ⇒ U+2212 แทน "-" (รูปเดียวกับภาพ) */
-const signed = (v: number | undefined, ded: boolean): string => {
-  const s = num2(v);
-  if (s.startsWith("-")) return `${MINUS}${s.slice(1)}`;
-  return ded && typeof v === "number" && v > 0 ? `${MINUS}${s}` : s;
-};
+/** เครื่องหมายแบบป้ายคงที่ (Q-7 · รอบแก้ M1: บรรทัดหักที่ค่าติดลบ ⇒ "+") — ดู portal-st-sign.ts */
+const signed = (v: number | undefined, ded: boolean): string => stSignText(num2(v), v, ded);
 export const stStatusKey = (s: string): string => ((ST_STATUS as readonly string[]).includes(s) ? s : "OTHER");
 export const stOpen = (r: { status: string; outstandingSatang: number }): boolean => (r.status === "ISSUED" || r.status === "PARTIAL") && r.outstandingSatang > 0;
 const isoWhen = (iso: string | null, tz: string, locale: string, withYear: boolean): string => {
@@ -288,9 +284,9 @@ export function StDetail(p: { shop: string; d: StDetailView }) {
             <span className="mu2">{t("outNote")}</span>
             {d.payAccount ? (
               <>
-                <Link className="inbtn" href={`/agent/${p.shop}/statements/pay`} style={{ marginTop: 6 }}>
+                <a className="inbtn" href={`/agent/${p.shop}/statements/pay`} style={{ marginTop: 6 }}>
                   {t("payAllGo")}
-                </Link>
+                </a>
                 <span className="mu2" style={{ textAlign: "center" }}>
                   {t("oneQr")}
                 </span>
@@ -374,6 +370,22 @@ export function StDetail(p: { shop: string; d: StDetailView }) {
         ) : null}
       </section>
     </>
+  );
+}
+
+/** รอบแก้ m3: ใบ VOID กด Ctrl+P ⇒ ข้อความ "ใบนี้ถูกยกเลิก ไม่พิมพ์" (ภาพไม่ระบุตรา · ไม่พิมพ์ตัวเลขของใบที่ยกเลิก) แทนหน้าว่าง */
+export function StVoidPrint(p: { d: StDetailView }) {
+  const t = useTranslations("agent.portal.st");
+  return (
+    <div className="stprint" data-void-print="1">
+      <div className="ph">
+        <div>
+          <h1>{t("printTitle", { code: p.d.code })}</h1>
+          <small>{t("s.VOID")}</small>
+        </div>
+      </div>
+      <p>{t("voidNoPrint")}</p>
+    </div>
   );
 }
 

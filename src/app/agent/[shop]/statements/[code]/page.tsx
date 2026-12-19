@@ -14,7 +14,7 @@ import { dateY } from "../../../_ui/portal-desk";
 import { failText } from "../../../_ui/portal-fail";
 import { PrintButton } from "../../../_ui/portal-print";
 import { StShell } from "../../../_ui/portal-st-shell";
-import { StBox, StDetail, StDetailHead, StPrint, type StDetailView } from "../../../_ui/portal-statements";
+import { StBox, StDetail, StDetailHead, StPrint, StVoidPrint, type StDetailView } from "../../../_ui/portal-statements";
 
 export const metadata: Metadata = AGENT_METADATA;
 
@@ -60,7 +60,7 @@ export default agentPage(
       <>
         <StDetailHead shop={slug} d={d} printButton={<PrintButton label={tr("st.print")} disabled={false} />} />
         <StDetail shop={slug} d={d} />
-        {d.status === "VOID" ? null : <StPrint d={d} shopName={g.shop.name} printedAt={printedAt} />}
+        {d.status === "VOID" ? <StVoidPrint d={d} /> : <StPrint d={d} shopName={g.shop.name} printedAt={printedAt} />}
       </>,
     );
   },

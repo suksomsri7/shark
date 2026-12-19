@@ -149,11 +149,11 @@ export function PortalHome(p: { shop: string; shopName: string; role: string; da
               </div>
               {m.statementComplete === false ? <span className="mu2 dg">{t("partial")}</span> : null}
               {m.statementUnavailable ? <span className="mu2 dg">{t("stUnavailable")}</span> : null}
-              {m.dueDate && hasMoney(m.statementOutstandingSatang) ? (
+              {typeof m.openCount === "number" && m.openCount > 0 ? (
                 <>
-                  <Link className="inbtn" href={`${stBase}/pay`}>
+                  <a className="inbtn" href={`${stBase}/pay`}>
                     {t("pay")}
-                  </Link>
+                  </a>
                   {typeof m.openCount === "number" ? (
                     <Link className="lnk c" href={stBase}>
                       {t("statementsLink", { n: m.openCount })}
