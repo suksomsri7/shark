@@ -28,6 +28,6 @@ export async function loadBerthMapAction(unitSlug: string, input: { departureId:
   return loadBerthMapVM(ctx, { unitId: unit.id, departureId: typeof input?.departureId === "string" ? input.departureId : "" }, {
     canViewBookings: viewBookings,
     canViewPassengers: viewPassengers,
-    can: { hold: sell, release: sell, extend: sell, confirm: has("trips.booking.create"), viewBookings },
+    can: { hold: sell, release: sell, extend: sell, confirm: has("trips.booking.create"), viewBookings, viewPassengers },
   });
 }
