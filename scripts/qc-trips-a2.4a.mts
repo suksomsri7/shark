@@ -4,11 +4,12 @@
 // ฟิกซ์เจอร์ = buildPortalFixture ของ qc-trips-a2.1b (ร้าน A/B · บัญชีเอเจนซี่ · ผู้ใช้ own/sal/acct) + ผู้ใช้ร้านของชุดนี้ (อีเมล trips-a21b-a24a-* → กวาดพร้อมฟิกซ์เจอร์)
 // ที่เก็บไฟล์ = ตัวฉีด put/del/purge (ไม่ยิง Bunny จริง)
 // รัน: bash scripts/iso.sh bash scripts/qc-trips.sh bash scripts/with-gate-lock.sh pnpm exec tsx scripts/qc-trips-a2.4a.mts [--base http://127.0.0.1:<port>] [--app-url <url>]
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { randomBytes } from "node:crypto";
-import { request as httpRequest } from "node:http";
+import { createHash, randomBytes } from "node:crypto";
+import { execFileSync } from "node:child_process";
+import { request as httpRequest, createServer, type Server } from "node:http";
 import { isDeepStrictEqual } from "node:util";
 import pg from "pg";
 import { loadTripsQcEnv } from "./trips-qc-env.mjs";
@@ -23,6 +24,7 @@ pg.defaults.parseInputDatesAsUTC = true;
 const argv = process.argv.slice(2);
 const argOf = (k: string) => { const i = argv.indexOf(k); return i >= 0 ? argv[i + 1] : undefined; };
 const BASE_URL = (argOf("--base") ?? process.env.QC_BASE_URL ?? "").replace(/\/+$/, "");
+const SHOTS = argOf("--shots") ?? "/root/trips-runs/a24a-shots";
 
 type Rec = Record<string, unknown>;
 type AnyFn = (...a: unknown[]) => Promise<unknown>;
@@ -66,6 +68,7 @@ let pool: pg.Pool | null = null;
 const q = async <T extends pg.QueryResultRow = Rec>(sql: string, p: unknown[] = []) => (await (pool as pg.Pool).query<T>(sql, p)).rows;
 let fx: PortalFixture | null = null;
 let exitCode = 1;
+let browser = null as Rec | null; let proxy = null as Server | null;
 const puts: string[] = [];
 const dels: string[] = [];
 const storage = { put: async (path: string) => { puts.push(path); }, del: async (path: string) => { dels.push(path); return 200; }, purge: async () => undefined };
@@ -94,7 +97,7 @@ try {
     await q(`INSERT INTO "Membership" (id, "userId", "tenantId", role, "unitAccess", permissions, "acceptedAt", "createdAt", "updatedAt") VALUES ($1, $2, $3, $4::"Role", $5::jsonb, $6::jsonb, now(), now(), now())`, [rid("mb"), id, f.tA, role, JSON.stringify(unitAccess), JSON.stringify(permissions)]);
     return { tenantId: f.tA, actorUserId: id };
   };
-  const ctxView = await mkStaff("view", "STAFF", ["*"], { "agency.account.view": true });
+  const ctxView = await mkStaff("view", "STAFF", ["*"], { "agency.account.view": true, "trips.booking.view": true }); // trips.* ตัวใดก็ได้ ⇒ ผ่านด่านแท็บ trips (จอดูอย่างเดียว)
   const ctxNone = await mkStaff("none", "STAFF", ["*"], {});
   const ctxMgrU = await mkStaff("mgru", "MANAGER", [f.uA], {});
   const ctxStaffMgr = await mkStaff("smg", "STAFF", ["*"], { "agency.media.manage": true });
@@ -370,10 +373,153 @@ try {
     const anon = await page(`/agent/${f.SA}/media`, null); ok(anon.status !== 200 || !anon.body.includes(T.G), `ไม่ล็อกอิน ${anon.status}`);
   });
 
+  // ═══════════════ B (เบราว์เซอร์ · ต้องมี --base) ═══════════════
+  section("B", "เบราว์เซอร์ (puppeteer-core · ฟอร์มจริง · ภาพ 390/1024/1440 · ภาพคู่)");
+  const PROXY_PORT = 3298;
+  type PPage = Rec & { goto: (u: string, o?: unknown) => Promise<unknown>; evaluate: (f: string) => Promise<unknown>; waitForSelector: (s: string, o?: unknown) => Promise<unknown>; screenshot: (o: unknown) => Promise<unknown>; close: () => Promise<void>; setViewport: (v: unknown) => Promise<void>; setCookie: (...c: unknown[]) => Promise<void>; click: (s: string) => Promise<void>; type: (s: string, t: string) => Promise<void>; select: (s: string, v: string) => Promise<unknown>; $: (s: string) => Promise<Rec | null>; on: (e: string, fn: (r: Rec) => void) => void };
+  const errs: string[] = [];
+  const appHost = () => (argOf("--app-url") ? new URL(String(argOf("--app-url"))).host : f.appHost);
+  const appOrigin = () => (argOf("--app-url") ? new URL(String(argOf("--app-url"))).origin : f.appOrigin);
+  const staffCookie = async (userId: string, tenantId: string) => {
+    const token = `a24aqc${randomBytes(24).toString("base64url")}`;
+    await q(`INSERT INTO "Session" (id, "userId", "tokenHash", "userAgent", "expiresAt", "idleExpiresAt", "createdAt") VALUES ($1, $2, $3, 'a24aqc', now() + interval '2 hours', now() + interval '2 hours', now())`, [rid("se"), userId, createHash("sha256").update(token).digest("hex")]);
+    return [{ name: "shark_session", value: token }, { name: "shark_tenant", value: tenantId }];
+  };
+  const open = async (width: number, locale: string, cookies: { name: string; value: string }[]): Promise<PPage> => {
+    if (!BASE_URL) throw new Skip("ต้องมี --base (เซิร์ฟเวอร์ QC)");
+    if (!browser) {
+      const b = new URL(BASE_URL);
+      proxy = createServer((ri, ro) => {
+        const h: Record<string, unknown> = { ...ri.headers, host: appHost(), "x-real-ip": `2001:db8:${hex(2)}::${(randomBytes(1)[0]! % 250) + 1}` };
+        delete h["accept-encoding"]; if (h.origin) h.origin = appOrigin();
+        const o = httpRequest({ host: b.hostname, port: b.port || 80, path: ri.url, method: ri.method, headers: h as Record<string, string> }, (rs) => { ro.writeHead(rs.statusCode ?? 502, rs.headers); rs.pipe(ro); });
+        o.on("error", () => { ro.writeHead(502); ro.end(); }); ri.pipe(o);
+      });
+      await new Promise<void>((r) => proxy!.listen(PROXY_PORT, "127.0.0.1", r));
+      const PROFILE = `/root/snap/chromium/common/a24a-prof-${process.pid}`; mkdirSync(PROFILE, { recursive: true });
+      const pp = R(R(await import("/root/dive3d/node_modules/puppeteer-core/lib/esm/puppeteer/puppeteer-core.js" as string)).default);
+      browser = R(await (pp.launch as AnyFn)({ executablePath: "/usr/bin/chromium-browser", headless: true, args: ["--no-sandbox", "--disable-dev-shm-usage", "--disable-gpu", `--user-data-dir=${PROFILE}`] }));
+    }
+    const p = (await (browser.newPage as () => Promise<unknown>)()) as PPage;
+    p.on("pageerror", (e) => { errs.push(`pageerror: ${errMsg(e)}`); });
+    p.on("console", (c) => { const ty = String((c.type as () => string)()); const tx = String((c.text as () => string)()); if (ty === "error" && !/favicon/i.test(tx)) errs.push(`console: ${tx.slice(0, 200)}`); });
+    await p.setViewport({ width, height: 900 });
+    const url = `http://127.0.0.1:${PROXY_PORT}`;
+    await p.setCookie({ name: "LOCALE", value: locale, url }, ...cookies.map((c) => ({ ...c, url })));
+    return p;
+  };
+  const go = (p: PPage, path: string) => p.goto(`http://127.0.0.1:${PROXY_PORT}${path}`, { waitUntil: "networkidle0", timeout: 120_000 });
+  const until = async (fn: () => Promise<boolean>, what: string, ms = 30_000) => { const t0 = Date.now(); while (Date.now() - t0 < ms) { if (await fn()) return; await new Promise((r) => setTimeout(r, 500)); } throw new AssertFail(`รอ ${what} ไม่ทัน`); };
+  const unitSlug = async (id: string) => String((await q<{ slug: string }>(`SELECT slug FROM "BusinessUnit" WHERE id = $1`, [id]))[0]?.slug ?? "");
+  const shopPath = async (unit: string) => `/app/u/${await unitSlug(unit)}/trips/agents/media`;
+  const agentCk = (tag: string) => [{ name: f.cookieName, value: f.tok[tag]! }];
+  const FILES = join(SHOTS, "_files");
+  const titleRow = async (t: string) => (await q<{ id: string; active: boolean; sortOrder: number }>(`SELECT id, active, "sortOrder" FROM "AgentMediaAsset" WHERE "tenantId" = $1 AND title->>'th' = $2`, [f.tA, t]))[0];
+  // คลิกปุ่มในการ์ดที่มีชื่อ t (ตาม data-testid หรือ aria-label)
+  const clickIn = (p: PPage, t: string, sel: string) => p.evaluate(`(() => { const li = [...document.querySelectorAll('[data-testid="trips-agent-media-item"]')].find((e) => e.textContent.includes(${JSON.stringify(t)})); const b = li && li.querySelector(${JSON.stringify(sel)}); if (!b) return false; b.click(); return true; })()`);
+  await st("B-1", "[browser] ฟอร์มจริง (FormData → server action): อัปรูป 1 + PDF 1 (ผูกสินค้า R) · ไฟล์อันตรายเห็นข้อความ INVALID_FILE · ซ่อน · เลื่อน · ลบ · จอเอเจนซี่เห็น PDF ไม่เห็นรูปที่ซ่อน", async () => {
+    mkdirSync(FILES, { recursive: true });
+    writeFileSync(join(FILES, "photo.png"), PNG); writeFileSync(join(FILES, "price.pdf"), PDF); writeFileSync(join(FILES, "huge.png"), PNG_BIG);
+    const own = await staffCookie(ctxA.actorUserId, f.tA);
+    const path = await shopPath(f.uA);
+    const Tpng = `ฟอร์มรูป ${hex(2)}`, Tpdf = `ฟอร์มพีดีเอฟ ${hex(2)}`;
+    const p = await open(1440, "th", own);
+    try {
+      await go(p, path); await p.waitForSelector('[data-testid="trips-agent-media-form"]');
+      const up = async (file: string, title: string, product?: string) => {
+        const inp = await p.$('[data-testid="trips-agent-media-form"] input[type=file]'); ok(inp, "ช่องไฟล์");
+        await (inp.uploadFile as AnyFn)(join(FILES, file));
+        await p.evaluate(`(() => { const i = document.querySelector('[data-testid="trips-agent-media-form"] input[name="titleTh"]'); i.value = ""; })()`);
+        await p.type('[data-testid="trips-agent-media-form"] input[name="titleTh"]', title);
+        if (product) await p.select('[data-testid="trips-agent-media-form"] select[name="productId"]', product);
+        await p.click('[data-testid="trips-agent-media-submit"]');
+      };
+      await up("photo.png", Tpng); await until(async () => !!(await titleRow(Tpng)), "แถวรูป");
+      await go(p, path); await up("price.pdf", Tpdf, f.prod.R.id); await until(async () => !!(await titleRow(Tpdf)), "แถว PDF");
+      await go(p, path); await up("huge.png", `อันตราย ${hex(2)}`);
+      await p.waitForSelector('[data-testid="trips-agent-media-error"]', { timeout: 30_000 });
+      const err = String(await p.evaluate(`document.querySelector('[data-testid="trips-agent-media-error"]').textContent`));
+      ok(err.includes(String(R(R(JSON.parse(read("src/messages/th/trips.json")).agentMedia).err).INVALID_FILE)), `ข้อความผิด: ${err}`);
+      await p.screenshot({ path: join(SHOTS, "shop-error-th-1440.png"), fullPage: true });
+      await go(p, path);
+      ok(await clickIn(p, Tpng, '[data-testid="trips-agent-media-toggle"]'), "ปุ่มซ่อน"); await until(async () => (await titleRow(Tpng))?.active === false, "ซ่อน");
+      const s0 = (await titleRow(Tpdf))!.sortOrder;
+      await go(p, path); ok(await clickIn(p, Tpdf, 'button[aria-label="เลื่อนขึ้น"]'), "ปุ่มเลื่อน"); await until(async () => (await titleRow(Tpdf))!.sortOrder !== s0, "เลื่อน");
+      const ag = await open(390, "th", agentCk("own"));
+      try { await go(ag, `/agent/${f.SA}/media`); const html = String(await ag.evaluate("document.body.innerText")); ok(html.includes(Tpdf) && !html.includes(Tpng), "จอเอเจนซี่"); } finally { await ag.close(); }
+      await go(p, path); ok(await clickIn(p, Tpng, '[data-testid="trips-agent-media-delete"]'), "ปุ่มลบ");
+      await new Promise((r) => setTimeout(r, 300)); ok(await clickIn(p, Tpng, '[data-testid="trips-agent-media-delete-confirm"]'), "ยืนยันลบ"); await until(async () => !(await titleRow(Tpng)), "ลบ");
+    } finally { await p.close(); }
+  });
+  await st("B-2", "[browser] ภาพจริง 390/1024/1440 th+en (จอร้าน: มีรายการ · ว่าง · ข้อความผิด · ดูอย่างเดียว · ไม่มีสิทธิ์ | จอเอเจนซี่: มีรายการ · ว่าง | การ์ดหน้าแรก/เดสก์) · ไม่ล้นแนวนอน · ไม่มี console/page error · โหมดอังกฤษไม่มีไทยในส่วนจอ (ไม่นับข้อมูลผู้ใช้) · ภาพคู่ต้นแบบ|ของจริง", async () => {
+    if (!BASE_URL) throw new Skip("ต้องมี --base (เซิร์ฟเวอร์ QC)");
+    mkdirSync(join(SHOTS, "pairs"), { recursive: true }); errs.length = 0;
+    if (ids.B) await rm(ctxB, { unitId: uB, id: ids.B }); // ร้าน B ว่าง
+    const own = await staffCookie(ctxA.actorUserId, f.tA), ownB = await staffCookie(ctxB.actorUserId, f.tB), view = await staffCookie(ctxView.actorUserId, f.tA), none = await staffCookie(ctxNone.actorUserId, f.tA);
+    const pA = await shopPath(f.uA), pB = await shopPath(uB), links = `/app/u/${await unitSlug(f.uA)}/trips/agents/links`;
+    const bad: string[] = [];
+    const THAI = /[\u0E00-\u0E7F]/;
+    // ข้อมูลผู้ใช้ (ไม่ใช่ข้อความของจอ): ชื่อร้าน/หน่วย
+    const DATA = (await q<{ n: string }>(`SELECT name AS n FROM "Tenant" WHERE id = ANY($1::text[]) UNION SELECT name FROM "BusinessUnit" WHERE "tenantId" = ANY($1::text[])`, [[f.tA, f.tB]])).map((r) => r.n).sort((a, b) => b.length - a.length);
+    const shot = async (name: string, path: string, w: number, loc: string, ck: { name: string; value: string }[], uiSel?: string) => {
+      const p = await open(w, loc, ck);
+      try {
+        await go(p, path); await new Promise((r) => setTimeout(r, 400));
+        const over = Number(await p.evaluate("document.documentElement.scrollWidth - window.innerWidth"));
+        if (over > 0) bad.push(`${name}: ล้นแนวนอน ${over}px`);
+        if (loc === "en" && uiSel) { const tx = DATA.reduce((acc, d) => acc.split(d).join(""), String(await p.evaluate(`[...document.querySelectorAll(${JSON.stringify(uiSel)})].map((e) => e.innerText).join(" | ")`))); if (THAI.test(tx)) bad.push(`${name}: ไทยในโหมดอังกฤษ "${tx.match(/.{0,30}[\u0E00-\u0E7F].{0,30}/)?.[0]}"`); }
+        await p.screenshot({ path: join(SHOTS, `${name}.png`), fullPage: true });
+      } finally { await p.close(); }
+    };
+    const SHOP_UI = 'h1, h2, label > span, [data-testid="trips-agent-media-public-note"], [data-testid="trips-agent-media-empty"], [data-testid="trips-agent-media-submit"], [data-testid="trips-agent-media-toggle"], nav[data-testid="trips-agent-links-subnav"]';
+    const AGENT_UI = '.note, .soon, label > span, button[type=submit], [data-testid="agent-media-open"], h1';
+    for (const loc of ["th", "en"]) for (const w of [390, 1024, 1440]) {
+      await shot(`shop-items-${loc}-${w}`, pA, w, loc, own, SHOP_UI);
+      await shot(`agent-items-${loc}-${w}`, `/agent/${f.SA}/media`, w, loc, agentCk("own"), AGENT_UI);
+    }
+    for (const loc of ["th", "en"]) for (const w of [390, 1440]) {
+      await shot(`shop-empty-${loc}-${w}`, pB, w, loc, ownB, SHOP_UI);
+      await shot(`agent-empty-${loc}-${w}`, `/agent/${f.SB}/media`, w, loc, agentCk("own"), AGENT_UI);
+      await shot(`agent-home-${loc}-${w}`, `/agent/${f.SA}`, w, loc, agentCk("own"));
+    }
+    for (const w of [390, 1024, 1440]) {
+      const p = await open(w, "th", own);
+      try {
+        await go(p, pA);
+        const inp = await p.$('[data-testid="trips-agent-media-form"] input[type=file]'); ok(inp, "ช่องไฟล์");
+        await (inp.uploadFile as AnyFn)(join(FILES, "huge.png")); await p.type('[data-testid="trips-agent-media-form"] input[name="titleTh"]', "ภาพใหญ่เกิน"); await p.click('[data-testid="trips-agent-media-submit"]');
+        await p.waitForSelector('[data-testid="trips-agent-media-error"]', { timeout: 30_000 });
+        if (Number(await p.evaluate("document.documentElement.scrollWidth - window.innerWidth")) > 0) bad.push(`shop-error-${w}: ล้น`);
+        // ข้อผิดของฟอร์มเพิ่มอยู่ชิดปุ่มอัปโหลด (ไม่ต้องเลื่อนขึ้นไปหา · รอบจอ)
+        const gap = Number(await p.evaluate(`(() => { const e = document.querySelector('[data-testid="trips-agent-media-error"]').getBoundingClientRect(); const b = document.querySelector('[data-testid="trips-agent-media-submit"]').getBoundingClientRect(); return b.top - e.bottom; })()`));
+        if (!(gap >= 0 && gap <= 40)) bad.push(`shop-error-${w}: ข้อความผิดห่างปุ่มอัปโหลด ${gap}px`);
+        await p.screenshot({ path: join(SHOTS, `shop-error-th-${w}.png`), fullPage: true });
+      } finally { await p.close(); }
+      await shot(`shop-view-th-${w}`, pA, w, "th", view);
+      await shot(`shop-forbidden-th-${w}`, pA, w, "th", none);
+    }
+    // ปุ่ม "ซ่อนจากพอร์ทัล…" ไม่ล้นกรอบที่ 390
+    {
+      const p = await open(390, "th", own);
+      try { await go(p, pA); const o = String(await p.evaluate(`[...document.querySelectorAll('[data-testid="trips-agent-media-toggle"]')].filter((b) => b.scrollWidth > b.clientWidth + 1 || b.getBoundingClientRect().right > window.innerWidth).length`)); if (o !== "0") bad.push(`ปุ่มซ่อนล้น ${o}`); } finally { await p.close(); }
+    }
+    // ต้นแบบ + ภาพคู่ (ต้นแบบ | ของจริง)
+    for (const w of [390, 1440]) {
+      await shot(`proto-agent-links-th-${w}`, `/agent/${f.SA}/links`, w, "th", agentCk("own"));
+      await shot(`proto-shop-links-th-${w}`, links, w, "th", own);
+      for (const [pair, a, b] of [[`pair-agent-${w}`, `proto-agent-links-th-${w}`, `agent-items-th-${w}`], [`pair-shop-${w}`, `proto-shop-links-th-${w}`, `shop-items-th-${w}`]] as const) {
+        execFileSync("python3", ["-c", "import sys\nfrom PIL import Image\na,b=Image.open(sys.argv[1]),Image.open(sys.argv[2])\nh=max(a.height,b.height)\nc=Image.new('RGB',(a.width+b.width+24,h),(200,200,200))\nc.paste(a,(0,0));c.paste(b,(a.width+24,0))\nc.save(sys.argv[3])", join(SHOTS, `${a}.png`), join(SHOTS, `${b}.png`), join(SHOTS, "pairs", `${pair}.png`)]);
+      }
+    }
+    eq([...bad, ...errs], [], "ปัญหาที่พบ");
+  });
+
   exitCode = cks.some((c) => c.res === "FAIL") ? 1 : 0;
 } catch (e) {
   cks.push({ id: "FATAL", res: "FAIL", why: errMsg(e) }); console.log(`  ❌ FATAL ${errMsg(e)}`); exitCode = 1;
 } finally {
+  try { await (browser?.close as (() => Promise<void>) | undefined)?.call(browser); } catch { /* */ }
+  try { proxy?.close(); } catch { /* */ }
   if (fx) await dropPortalFixture().catch(() => undefined);
   await pool?.end().catch(() => undefined);
 }

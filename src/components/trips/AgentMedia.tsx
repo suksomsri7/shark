@@ -30,6 +30,7 @@ export default function AgentMedia({ vm, unitSlug, actions }: { vm: AgentMediaVM
   const canManage = vm.canManage && actions !== null;
   const [busy, setBusy] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  const [errAt, setErrAt] = useState<string | null>(null); // ข้อผิดของฟอร์มเพิ่ม ⇒ แสดงชิดปุ่มอัปโหลด (มือถือไม่ต้องเลื่อนหา)
   const [ok, setOk] = useState<string | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
   const [confirmDel, setConfirmDel] = useState<string | null>(null);
@@ -39,10 +40,14 @@ export default function AgentMedia({ vm, unitSlug, actions }: { vm: AgentMediaVM
     if (busy) return;
     setBusy(key);
     setErr(null);
+    setErrAt(null);
     setOk(null);
     try {
       const r = await fn();
-      if (!r.ok) setErr(errText(r));
+      if (!r.ok) {
+        setErr(errText(r));
+        setErrAt(key);
+      }
       else {
         setOk(done);
         router.refresh();
@@ -50,6 +55,7 @@ export default function AgentMedia({ vm, unitSlug, actions }: { vm: AgentMediaVM
       return r.ok;
     } catch {
       setErr(t("err.BUSY"));
+      setErrAt(key);
       return false;
     } finally {
       setBusy(null);
@@ -60,8 +66,12 @@ export default function AgentMedia({ vm, unitSlug, actions }: { vm: AgentMediaVM
     if (!actions || !form.current) return;
     const fd = new FormData(form.current);
     const f = fd.get("file");
-    if (!(f instanceof File) || f.size === 0) return setErr(t("err.MEDIA_FILE"));
-    if (f.size > vm.maxBytes) return setErr(t("err.MEDIA_SIZE"));
+    const early = !(f instanceof File) || f.size === 0 ? t("err.MEDIA_FILE") : f.size > vm.maxBytes ? t("err.MEDIA_SIZE") : null;
+    if (early) {
+      setErr(early);
+      setErrAt("add");
+      return;
+    }
     const done = await run("add", () => actions.add(fd), t("added"));
     if (done) form.current?.reset();
   };
@@ -193,7 +203,7 @@ export default function AgentMedia({ vm, unitSlug, actions }: { vm: AgentMediaVM
       <p role="status" aria-live="polite" className="sr-only">
         {ok ?? ""}
       </p>
-      <AlError text={err} testid="trips-agent-media-error" />
+      {errAt !== "add" ? <AlError text={err} testid="trips-agent-media-error" /> : null}
 
       {canManage ? (
         <section className={AL_CARD} data-testid="trips-agent-media-form-card">
@@ -239,7 +249,8 @@ export default function AgentMedia({ vm, unitSlug, actions }: { vm: AgentMediaVM
                 <span className={AL_LBL}>{t("f.captionEn")}</span>
                 <textarea name="captionEn" maxLength={1000} className={AREA} />
               </label>
-              <div className="sm:col-span-2">
+              <div className="flex min-w-0 flex-col gap-2 sm:col-span-2">
+                {errAt === "add" ? <AlError text={err} testid="trips-agent-media-error" /> : null}
                 <button type="submit" data-testid="trips-agent-media-submit" className={`${AL_BTN_PRIMARY} w-full sm:w-auto`} disabled={busy !== null}>
                   {busy === "add" ? t("uploading") : t("upload")}
                 </button>
