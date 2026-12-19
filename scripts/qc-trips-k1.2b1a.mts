@@ -370,7 +370,7 @@ try {
   const click = async (p: Any, sel: string, nth = 0) => { const hs = await p.$$(sel); ok(hs[nth], `ไม่มี ${sel}[${nth}]`); await hs[nth].click(); };
   const waitIdle = async (p: Any) => { await p.waitForNetworkIdle({ idleTime: 400, timeout: 30_000 }).catch(() => undefined); };
   const until = async <T,>(fn: () => Promise<T>, pred: (v: T) => boolean, what: string, ms = 25_000): Promise<T> => { const t0 = Date.now(); let v = await fn(); while (!pred(v) && Date.now() - t0 < ms) { await sleep(300); v = await fn(); } if (!pred(v)) throw new AssertFail(`${what}: ${fmt(v)}`); return v; };
-  const overflowOf = async (p: Any) => p.evaluate(() => { const Wd = document.documentElement.clientWidth; return [...document.querySelectorAll("body *")].filter((e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.right > Wd + 1 && getComputedStyle(e).position !== "fixed" && !e.closest("[class*='overflow-x-auto'],[class*='overflow-auto'],[class*='overflow-hidden']"); }).length; }) as Promise<number>;
+  const overflowOf = async (p: Any) => p.evaluate(() => { const Wd = document.documentElement.clientWidth; return [...document.querySelectorAll("body *")].filter((e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.right > Wd + 1 && getComputedStyle(e).position !== "fixed" && !e.closest("[class*='overflow-x-auto'],[class*='overflow-auto'],[class*='overflow-hidden']") && !e.closest("details:not([open]) > :not(summary)"); }).length; }) as Promise<number>; // เนื้อใน <details> ที่ปิดไม่ถูกวาด (ไม่ทำให้เลื่อน)
   /** เวลาฐาน (ตัดปัญหานาฬิกาเครื่องกับฐานต่างกัน + แถวของข้อก่อนหน้าที่เพิ่งเขียน) */
   const dbNow = async () => (await q<{ n: Date }>(`SELECT clock_timestamp() AS n`))[0]!.n;
   const audits = async (w: World, action: string, since: Date) => q<{ actorId: string | null; targetId: string | null; after: Any }>(`SELECT "actorId", "targetId", after FROM "AuditLog" WHERE "tenantId" = $1 AND action = $2 AND "createdAt" >= $3 ORDER BY "createdAt"`, [w.tA, action, since]);
@@ -584,6 +584,7 @@ try {
       await p.waitForSelector(`${tid("ticket-sell-error")}[data-code="UNKNOWN_RESULT"]`);
       eq([String(await p.$eval(tid("ticket-sell-form"), (e: Any) => e.getAttribute("data-request"))), JSON.parse(String(await p.evaluate((k: string) => sessionStorage.getItem(k), `ticket-sell-req:${w.s.T13}`))).requestId], [req0, req0], "คง requestId เดิม + เก็บใน sessionStorage");
       ok((await txt(p, tid("ticket-sell-error"))).includes("ไม่ทราบผล"), "ข้อความไม่ทราบผล");
+      if (SHOTS) { mkdirSync(SHOTS, { recursive: true }); await p.screenshot({ path: join(SHOTS, `b5-05-unknown-result-1440.png`), fullPage: true }); }
       await p.reload({ waitUntil: "networkidle0" }); await p.waitForSelector(`${tid("ticket-sell-error")}[data-code="UNKNOWN_RESULT"]`);
       eq(String(await p.$eval(tid("ticket-sell-form"), (e: Any) => e.getAttribute("data-request"))), req0, "หลัง F5 ได้ requestId เดิม");
     } finally { await close(p); }
@@ -634,11 +635,11 @@ try {
       const e4 = await errOf(); eq(e4.code, "PAYMENT_UNCERTAIN", "UNCERTAIN"); const ou = (await ordersOf(w.s.ep)).at(-1); ok(ou && e4.text.includes(ou.orderNo) && e4.text.includes("ก่อนทำต่อ"), `ข้อความ ${e4.text}`);
       eq([ou?.status, await count(p, tid("ticket-sell-keep"))], ["PAID", 0], "ไม่ยกเลิก + ไม่มีปุ่มรับซ้ำ");
       // MAJOR-2: ฟอร์มถูกล้าง + ปุ่มขาย/จองปิดจนกด "เริ่มรายการใหม่" แล้วจึงได้ requestId ใหม่
+      if (SHOTS) await p.screenshot({ path: join(SHOTS, `b7-10-payment-uncertain-1440.png`), fullPage: true });
       const reqU = String(await p.$eval(tid("ticket-sell-form"), (e: Any) => e.getAttribute("data-request")));
       eq([await p.$eval(tid("ticket-sell-paid"), (e: Any) => e.disabled), await p.$eval(tid("ticket-sell-reserve"), (e: Any) => e.disabled), await p.$$eval(tid("ticket-sell-qty"), (es: Any[]) => es.map((e) => e.value).join(",")), await count(p, tid("ticket-sell-new"))], [true, true, "0", 1], "ล็อกหลัง UNCERTAIN");
       await click(p, tid("ticket-sell-new")); await p.waitForFunction((r: string) => document.querySelector('[data-testid="ticket-sell-form"]')?.getAttribute("data-request") !== r, {}, reqU);
       eq([await p.$eval(tid("ticket-sell-paid"), (e: Any) => e.disabled), await count(p, tid("ticket-sell-error"))], [false, 0], "เริ่มใหม่ ⇒ ปุ่มกลับมา");
-      if (SHOTS) await p.screenshot({ path: join(SHOTS, `b7-10-payment-uncertain-1440.png`), fullPage: true });
       await go(p, EVU(w, w.E1.id, `?tab=sell&day=${TOM}&session=${w.s.T14}`)); await p.waitForSelector(`${tid("ticket-order-row")}[data-order="${w.o.stale}"] ${tid("ticket-order-pay")}`);
       await (SVC.markPaid as AnyFn)({ tenantId: w.tA, unitId: w.uA }, w.o.stale);
       await click(p, `${tid("ticket-order-row")}[data-order="${w.o.stale}"] ${tid("ticket-order-pay")}`); await p.waitForSelector(`${tid("ticket-order-error")}[data-code="STATE_CONFLICT"]`);

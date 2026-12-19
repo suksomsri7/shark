@@ -53,7 +53,7 @@ export default function SessionsTable({ unitSlug, vm, selected, rangeError, toda
               <summary data-testid="ticket-range-custom" className={`cursor-pointer list-none rounded-lg px-3 py-1.5 text-sm ${active === "custom" ? "bg-[color:var(--color-surface)] font-semibold shadow-sm" : "text-[color:var(--color-muted)]"}`}>
                 {t("range.custom")}
               </summary>
-              <form method="get" className="absolute left-0 z-20 mt-2 flex w-72 max-w-[calc(100vw-2rem)] flex-col gap-2 rounded-xl border bg-[color:var(--color-surface)] p-3 shadow-lg">
+              <form method="get" className="absolute right-0 z-20 mt-2 sm:left-0 sm:right-auto flex w-72 max-w-[calc(100vw-2rem)] flex-col gap-2 rounded-xl border bg-[color:var(--color-surface)] p-3 shadow-lg">
                 <input type="hidden" name="tab" value="sessions" />
                 <label className="flex flex-col gap-1 text-xs text-[color:var(--color-muted)]">
                   {t("range.from")}
