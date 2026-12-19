@@ -11,6 +11,7 @@
 //   [W5] คนกด      — ไม่มีคีย์ = ปฏิเสธ คง PENDING · คีย์คิวรายปุ่ม (skip ≠ serve) · คีย์นัดรายสถานะ (checkin ≠ confirm) · ไม่ใช่สมาชิกห้อง = ปฏิเสธ
 //   [W6] สถานะเก่า — แถวเปลี่ยนหลังเสนอ = ข้อความไทย ไม่ลงมือ (ไม่ crash ไม่เขียนผิด)
 //   [W7] กันซ้ำ    — tool call เดิมซ้ำ (กุญแจเดียวกัน) = ข้อเสนอใบเดียว
+//   [W9] meeting   — ไม่มีแถวระดับ = OFF: ไม่ยื่น · เรียกตรงปฏิเสธ · ข้อเสนอที่มีอยู่กดไม่ผ่าน · READ = อ่านได้ เสนอ/กดไม่ได้ · DRAFT = เสนอ+กดได้
 //
 // รัน: QC_ENV_FILE=.env.qc.local bash scripts/iso.sh bash scripts/with-gate-lock.sh pnpm exec tsx scripts/qc-ai-tools-batch-b.mts
 process.env.SHARK_AI_MOCK = "1";
@@ -239,6 +240,8 @@ try {
   };
   // ระดับเลขาของแชทลูกค้าค่าเริ่มต้น = READ (ข้อเสนอเขียนไม่ผ่าน) — ร้านทดสอบตั้ง DRAFT แบบที่เจ้าของร้านเปิดเอง · ค่าเริ่มต้นตรวจที่ W7.7
   await prisma.aiSystemAccess.create({ data: { tenantId: T, module: "chat", level: "DRAFT", setById: A.ownerId } });
+  // MCP ▸ แชทภายในองค์กรค่าเริ่มต้น = OFF (มติเจ้าของ) — ร้านทดสอบเปิด DRAFT เอง · ค่าเริ่มต้น/READ/DRAFT ตรวจที่ W9 ◂
+  await prisma.aiSystemAccess.create({ data: { tenantId: T, module: "meeting", level: "DRAFT", setById: A.ownerId } });
   const helper = await staff("helper", { role: "STAFF", unitAccess: ["*"], permissions: { "chat.conversation.read": true } });
   const convOf = new Map<string, string>();
   const convFor = async (actor: ReturnType<typeof actorMod.aiMemberActor>) => {
@@ -718,6 +721,56 @@ try {
     const xB = await props.executeProposal(OWNER_M as never, { tenantId: tB }, pB.id, { userId: B.ownerId });
     chk("W7.7", "ร้านที่ไม่ได้ตั้งระดับแชท (ค่าเริ่มต้น READ) = ข้อเสนอแชทกดไม่ผ่าน คง PENDING · ห้องไม่เปลี่ยน", !xB.ok && (await prisma.aiProposal.findFirst({ where: { id: pB.id } }))?.status === "PENDING" && (await prisma.chatConversation.findUnique({ where: { id: B.conv1 } }))?.status === "OPEN", "ปฏิเสธ", JSON.stringify(xB));
     chk("W7.6", "propose_plan ที่มีขั้น kind ชุด B = ปฏิเสธ (ทีละใบเท่านั้น)", isErr(plan) && plan.includes("แผนงาน") && (await prisma.aiPlan.count({ where: { tenantId: T } })) === 0, "ปฏิเสธ", plan.slice(0, 160));
+  }
+
+  // ─────────────────────────── [W9] ระดับเลขาของแชทภายใน: ค่าเริ่มต้น OFF (มติเจ้าของ) ───────────────────────────
+  console.log("── W9: meeting ค่าเริ่มต้น OFF · READ · DRAFT ──");
+  {
+    const accApi = await import("@/lib/ai/secretary/access");
+    const conv = await convFor(ownerA);
+    // ระดับจากฐานจริง (getAccess) ส่งเข้า runTool แบบที่ service.sendMessage / route เครื่องมือส่ง
+    const runAcc = async (name: string, args: Record<string, unknown>) =>
+      (tools.runTool as unknown as (c: unknown, n: string, a: unknown) => Promise<string>)({ tenantId: T, actor: ownerA, conversationId: conv, access: await accApi.getAccess(T) }, name, args);
+    const mtRead = ["meeting_list_channels", "meeting_channel_messages", "meeting_thread", "meeting_channel_members"];
+    const mtWrite = NEW.filter((n) => n.startsWith("meeting_"));
+    const skillShown = (acc: unknown) => sk.skillsForTenant(["MEETING"]).some((x) => x.id === "meeting" && ta.toolsOfferedTo(ownerA, x.tools, acc as never).length > 0);
+    await prisma.meetingMessage.create({ data: { tenantId: T, systemId: A.meetSys, channelId: A.pub, authorUserId: A.ownerId, body: "W9-TEAM-SECRET" } });
+    const setLevel = async (level: "OFF" | "READ" | "DRAFT" | null) => {
+      await prisma.aiSystemAccess.deleteMany({ where: { tenantId: T, module: "meeting" } });
+      if (level) await prisma.aiSystemAccess.create({ data: { tenantId: T, module: "meeting", level, setById: A.ownerId } });
+      return accApi.getAccess(T);
+    };
+    const posted = (body: string) => prisma.meetingMessage.count({ where: { tenantId: T, body } });
+
+    // 1) ไม่มีแถว = ค่าเริ่มต้น OFF
+    const d0 = await setLevel(null);
+    const r0 = await runAcc("meeting_channel_messages", { channelId: A.pub });
+    const w0 = await runAcc("meeting_post_message", { channelId: A.pub, body: "W9-OFF-POST" });
+    const id0 = await craft(ownerA, "meeting_post", { systemId: A.meetSys, channelId: A.pub, body: "W9-OFF-EXEC" });
+    const x0 = await exec(OWNER_M, A.ownerId, id0);
+    chk("W9.1", "ไม่มีแถวระดับ: meeting = OFF · เครื่องมือ meeting ทั้ง 8 ไม่ยื่น · สกิลไม่โผล่ · เรียกตรง (อ่าน/เสนอ) = ปฏิเสธ ไม่มีข้อความทีม ไม่มีข้อเสนอ",
+      d0.meeting === "OFF" && ta.toolsOfferedTo(ownerA, [...mtRead, ...mtWrite], d0).length === 0 && !skillShown(d0) && isErr(r0) && !r0.includes("W9-TEAM-SECRET") && isErr(w0) && P(w0) === "",
+      "ปฏิเสธ", `${r0.slice(0, 80)} | ${w0.slice(0, 80)}`);
+    chk("W9.2", "ไม่มีแถวระดับ: ข้อเสนอ meeting_post ที่มีอยู่แล้ว กดยืนยัน = ปฏิเสธ คง PENDING ไม่โพสต์", !x0.ok && (await status(id0)) === "PENDING" && (await posted("W9-OFF-EXEC")) === 0, "ปฏิเสธ", JSON.stringify(x0));
+
+    // 2) เจ้าของเปิด READ
+    const dR = await setLevel("READ");
+    const rR = await runAcc("meeting_channel_messages", { channelId: A.pub });
+    const wR = await runAcc("meeting_post_message", { channelId: A.pub, body: "W9-READ-POST" });
+    const xR = await exec(OWNER_M, A.ownerId, id0);
+    chk("W9.3", "meeting = READ: เครื่องมืออ่านยื่น+อ่านได้ · เครื่องมือเสนอไม่ยื่น · เรียกเสนอตรง = ปฏิเสธ",
+      ta.toolsOfferedTo(ownerA, mtRead, dR).length === mtRead.length && ta.toolsOfferedTo(ownerA, mtWrite, dR).length === 0 && skillShown(dR) && !isErr(rR) && rR.includes("W9-TEAM-SECRET") && isErr(wR) && P(wR) === "",
+      "อ่านได้ เสนอไม่ได้", `${rR.slice(0, 80)} | ${wR.slice(0, 80)}`);
+    chk("W9.4", "meeting = READ: กดข้อเสนอโพสต์ที่ค้าง = ปฏิเสธ คง PENDING ไม่โพสต์", !xR.ok && (await status(id0)) === "PENDING" && (await posted("W9-OFF-EXEC")) === 0, "ปฏิเสธ", JSON.stringify(xR));
+
+    // 3) เจ้าของเปิด DRAFT (positive control)
+    const dD = await setLevel("DRAFT");
+    const wD = await runAcc("meeting_post_message", { channelId: A.pub, body: "W9-DRAFT-POST" });
+    const xD = P(wD) ? await exec(OWNER_M, A.ownerId, P(wD)) : { ok: false, note: "no proposal" };
+    const xD0 = await exec(OWNER_M, A.ownerId, id0);
+    chk("W9.5", "meeting = DRAFT: เครื่องมือทั้ง 8 ยื่น · เสนอโพสต์ → กดยืนยัน → โพสต์จริง · ข้อเสนอที่ค้างจากตอน OFF กดได้แล้ว",
+      ta.toolsOfferedTo(ownerA, [...mtRead, ...mtWrite], dD).length === mtRead.length + mtWrite.length && xD.ok && (await posted("W9-DRAFT-POST")) === 1 && xD0.ok && (await posted("W9-OFF-EXEC")) === 1,
+      "ทำได้", `${wD.slice(0, 80)} | ${JSON.stringify(xD).slice(0, 80)} | ${JSON.stringify(xD0).slice(0, 80)}`);
   }
 } catch (e) {
   chk("CRASH", "ข้อสอบรันจบ", false, "จบ", e instanceof Error ? `${e.message}\n${e.stack?.slice(0, 800)}` : String(e));

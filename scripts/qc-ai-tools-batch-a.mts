@@ -4,7 +4,8 @@
 //   [R0] ทะเบียน   — ครบ 29 ชื่อ · อ่านอย่างเดียว (ไม่ action · toolIsWrite=false) · โมดูลของระดับเลขาถูกต้อง · คำอธิบายอังกฤษ · อยู่ในสกิลพอดี 1 ที่
 //   [R1] ข้ามร้าน   — ผู้ถามของร้าน A ใช้ id ของร้าน B ผ่านทุกเครื่องมือ = ไม่พบ · รายการของ A ไม่มีแถวของ B
 //   [R2] สิทธิ์    — คีย์เดียวกับประตูเว็บ: แชท = chat.conversation.read · คลัง = canReadInventory (คีย์เขียนคลังก็อ่านได้) ·
-//                    แชทภายใน = คนในร้านเท่านั้น · คีย์ API กลาง = เท่าพี่น้องเดิม · คีย์ที่มี scope = ปฏิเสธ · งานภายใน = ปฏิเสธ · ระดับเลขา OFF = ปฏิเสธ
+//                    แชทภายใน = คนในร้านเท่านั้น · คีย์ API กลาง = เท่าพี่น้องเดิม · คีย์ที่มี scope = ปฏิเสธ · งานภายใน = ปฏิเสธ · ระดับเลขา OFF = ปฏิเสธ ·
+//                    แชทภายใน: ไม่มีแถวระดับ = OFF (ไม่ยื่น/ไม่รัน) · เจ้าของเปิด READ = อ่านได้ เสนอไม่ได้
 //   [R3] รายแถว    — คนสาขา 1 ไม่เห็นนัด/คิว/ห้องแชทของสาขา 2 · ไม่ใช่สมาชิกห้องส่วนตัว = อ่านไม่ได้ · กิจการคิวแถวเดียวต้องผ่าน lineAccess
 //   [R4] ความลับ   — chat_channels ไม่คืน credentials / webhookKey / externalAccountId / widget key · เบอร์ในข้อความแชทถูกปิด · เบอร์นัดตามสิทธิ์
 //   [R5] เพดาน     — ค่าเริ่มต้น/สูงสุดของจำนวนแถว · ตัดความยาวข้อความ + บอกว่าถูกตัด
@@ -295,6 +296,29 @@ if (lag.length > 0) {
     chk("R2.10", "ระดับเลขา: meeting OFF = ปฏิเสธ · booking READ = อ่านยังได้ · inventory OFF = ปฏิเสธ", memberNames.every((n) => !ta.toolVerdict(inRoom, n, { access: off }).ok) && ta.toolVerdict(ownerA, "booking_appointments", { access: off }).ok && !ta.toolVerdict(ownerA, "inventory_get_item", { access: off }).ok, "ตามนั้น", "ไม่ตรง");
     const offered = ta.toolsOfferedTo(noPerm, [...NEW]);
     chk("R2.11", "รายการที่ยื่นให้คนไม่มีสิทธิ์แชท/คลัง ไม่มีเครื่องมือแชท/คลัง (ไม่ชวนเรียกสิ่งที่โดนปฏิเสธ)", !offered.some((n) => n.startsWith("chat_") || n.startsWith("inventory_")) && offered.includes("booking_appointments"), "ไม่มี", offered.join(","));
+    // MCP ▸ มติเจ้าของ: เลขาไม่อ่านแชทภายในจนกว่าเจ้าของร้านจะเปิด — ค่าเริ่มต้น meeting = OFF (ระดับจากฐานจริง ผ่าน getAccess แบบที่ service/route ใช้) ◂
+    const accApi = await import("@/lib/ai/secretary/access");
+    const runAcc = (actor: unknown, name: string, args: unknown, access: unknown) =>
+      (tools.runTool as unknown as (c: unknown, n: string, a: unknown) => Promise<string>)({ tenantId: A.tid, actor, access }, name, args);
+    const mtWrite = ["meeting_post_message", "meeting_create_channel", "meeting_join_channel", "meeting_invite_member"];
+    const skillOffered = (acc: unknown) => sk.skillsForTenant(["MEETING"]).some((s) => s.id === "meeting" && ta.toolsOfferedTo(inRoom, s.tools, acc as never).length > 0);
+    await prisma.aiSystemAccess.deleteMany({ where: { tenantId: A.tid, module: "meeting" } });
+    const d0 = await accApi.getAccess(A.tid);
+    const off0 = [await runAcc(inRoom, "meeting_channel_messages", { channelId: A.privCh }, d0), await runAcc(inRoom, "meeting_thread", { messageId: A.privMsg }, d0), await runAcc(inRoom, "meeting_list_channels", {}, d0)];
+    chk("R2.12", "ไม่มีแถวระดับ (ค่าเริ่มต้น) meeting = OFF: ไม่ยื่นเครื่องมือ/สกิล meeting · สมาชิกห้องเรียกตรง = ปฏิเสธ ไม่มีข้อความ",
+      d0.meeting === "OFF" && ta.toolsOfferedTo(inRoom, [...memberNames, ...mtWrite], d0).length === 0 && !skillOffered(d0) && off0.every((o) => isErr(o) && !o.includes("PRIVATE-SECRET") && !o.includes("Apriv-room")),
+      "ปฏิเสธ", `${d0.meeting} ${off0.map((o) => o.slice(0, 60)).join(" | ")}`);
+    chk("R2.13", "ค่าเริ่มต้นของโมดูลอื่นไม่เปลี่ยน (booking DRAFT · chat READ) — booking_appointments ยังใช้ได้", d0.booking === "DRAFT" && d0.chat === "READ" && !isErr(await runAcc(ownerA, "booking_appointments", {}, d0)), "ตามนั้น", JSON.stringify({ b: d0.booking, c: d0.chat }));
+    await prisma.aiSystemAccess.create({ data: { tenantId: A.tid, module: "meeting", level: "READ", setById: `u-owner-${A.tid}` } });
+    const dR = await accApi.getAccess(A.tid);
+    const rMsgs = await runAcc(inRoom, "meeting_channel_messages", { channelId: A.privCh }, dR);
+    const rThread = await runAcc(inRoom, "meeting_thread", { messageId: A.privMsg }, dR);
+    chk("R2.14", "เจ้าของเปิด meeting = READ: เครื่องมืออ่าน 4 ตัวยื่น+อ่านได้ (สมาชิกห้อง) · เครื่องมือเสนอ 4 ตัว ไม่ยื่น/ปฏิเสธ · สกิลโผล่",
+      dR.meeting === "READ" && ta.toolsOfferedTo(inRoom, memberNames, dR).length === memberNames.length && ta.toolsOfferedTo(inRoom, mtWrite, dR).length === 0 && mtWrite.every((n) => !ta.toolVerdict(inRoom, n, { access: dR }).ok) &&
+        skillOffered(dR) && !isErr(rMsgs) && rThread.includes("PRIVATE-REPLY"),
+      "อ่านได้ เสนอไม่ได้", `${rMsgs.slice(0, 80)} | ${rThread.slice(0, 80)}`);
+    chk("R2.15", "meeting = READ ไม่เปิดช่องให้คนนอกห้อง: ไม่ใช่สมาชิกห้องส่วนตัว = ยังอ่านไม่ได้", isErr(await runAcc(outRoom, "meeting_channel_messages", { channelId: A.privCh }, dR)), "ปฏิเสธ", "อ่านได้");
+    await prisma.aiSystemAccess.deleteMany({ where: { tenantId: A.tid, module: "meeting" } });
   }
 
   // ─────────────────────────── [R3] รายแถว ───────────────────────────
@@ -505,7 +529,7 @@ if (lag.length > 0) {
 } finally {
   // ลบทุกแถวที่สร้าง (ตามร้าน) — วนสองรอบเพื่อลำดับ FK
   const models = [
-    "aiProposal", "aiMessage", "aiConversation", "aiUsage",
+    "aiProposal", "aiMessage", "aiConversation", "aiUsage", "aiSystemAccess",
     "settingChange", "settingValue", "settingProfile",
     "chatMessage", "chatConversation", "chatContact", "chatChannelConnection", "chatSetting",
     "meetingMessage", "meetingChannelMember", "meetingChannel",
