@@ -267,7 +267,8 @@ try {
     eq("D6.3", "ใบพิมพ์ใบผสม: ฐาน 7% 3,970 · 0% 2,832 · ยกเว้น 4,720 · VAT 278 (รวม = 11,800)", rows2, [["base-700", 3970], ["base-0", 2832], ["base--1", 4720], ["vat-700", 278]]);
     // D7 ฝั่งซื้อ (ค่าใช้จ่าย) ใต้ DOCUMENT
     const ex = await exp.createExpenseDoc({ tenantId: tid, systemId: S, docType: "EXPENSE", contactId: vend.id, vatMode: "EXCLUDE", issueDate: today, dueDate: today, lines: L3.map((l) => ({ ...l, lineKind: null })), createdById: owner.id });
-    eq("D7.1", "บันทึกค่าใช้จ่ายใต้ DOCUMENT: 3,150 / 221 / 3,371 · สำเนา DOCUMENT", pick(await row(ex.id)), [3150, 221, 3371, "DOCUMENT"]);
+    // ORACLE-EDIT (TAXOPT-REVIEW ข้อ 10 · มติผู้คุม): เดิมคาด 221 · DOCUMENT — ฝั่งซื้อ/ค่าใช้จ่ายปัดต่อบรรทัดเสมอ (ภาษีซื้อต้องตรงใบกำกับผู้ขาย · CVI §17)
+    eq("D7.1", "บันทึกค่าใช้จ่ายใต้ DOCUMENT ⇒ ต่อบรรทัดเสมอ: 3,150 / 222 / 3,372 · สำเนา LINE (ฝั่งซื้อไม่ใช้วิธีปัดของสมุด)", pick(await row(ex.id)), [3150, 222, 3372, "LINE"]);
     await acc.setVatRounding(ctx, "LINE", owner.id);
     const exUp = await exp.updateExpenseDoc(tid, S, ex.id, { note: "แก้" });
     eq("D7.2", "แก้ร่างค่าใช้จ่ายหลังสมุดกลับ LINE ⇒ 222 · LINE", [exUp.ok, pick(await row(ex.id))], [true, [3150, 222, 3372, "LINE"]]);
@@ -298,6 +299,46 @@ try {
     const incNo = (await prisma.accountDocument.findUnique({ where: { id: inc.id }, select: { docNo: true } }))?.docNo;
     const rowsOf = (no: string) => rep.rows.filter((x: Any) => x.docNo === no).map((x: Any) => [x.base, x.vat]);
     eq("D9.1", "รายงานภาษีขาย: ใบ DOCUMENT 3,150 / 221 · ใบผสม (ฐานรวมทุกอัตรา 11,522 / 278) · ภาษีรวม = GL 2200", [rowsOf(invNo), rowsOf(incNo).reduce((s: number[], x: number[]) => [s[0] + x[0], s[1] + x[1]], [0, 0]), rep.total.vat === rep.glVat], [[[3150, 221]], [11522, 278], true]);
+
+    // ═══ รอบแก้ (TAXOPT-REVIEW) ═══
+    await acc.setVatRounding(ctx, "DOCUMENT", owner.id);
+    // D10 ข้อ 10 — ฝั่งซื้อทุกชนิดคิดต่อบรรทัด (สมุด DOCUMENT)
+    const inSide: Any[] = [];
+    for (const dt of ["PURCHASE", "EXPENSE", "PURCHASE_ORDER"]) {
+      const d = await exp.createExpenseDoc({ tenantId: tid, systemId: S, docType: dt, contactId: vend.id, vatMode: "EXCLUDE", issueDate: today, dueDate: today, lines: L3.map((l) => ({ ...l, lineKind: null })), createdById: owner.id });
+      inSide.push([dt, ...pick(await row(d.id))]);
+    }
+    eq("D10.1", "สมุด DOCUMENT: บันทึกซื้อ · ค่าใช้จ่าย · ใบสั่งซื้อ = ต่อบรรทัด 3,150 / 222 / 3,372 · สำเนา LINE (เท่าก่อน TAXOPT)", inSide, ["PURCHASE", "EXPENSE", "PURCHASE_ORDER"].map((dt) => [dt, 3150, 222, 3372, "LINE"]));
+    const outQ = await mkDoc("QUOTATION");
+    eq("D10.2", "positive control: ใบเสนอราคา (ฝั่งขาย) ใต้ DOCUMENT = 221 · DOCUMENT", pick(await row(outQ.id)), [3150, 221, 3371, "DOCUMENT"]);
+    // D11 ข้อ 11 — ใบลดหนี้บางส่วนหลายใบของใบ DOCUMENT ไม่เกิน VAT ใบเดิม
+    const ti = await mkDoc("TAX_INVOICE");
+    await acc.issueDocument(tid, S, ti.id);
+    const cns: Any[] = [];
+    for (let i = 0; i < 3; i++) {
+      const c = await acc.createDocument({ tenantId: tid, systemId: S, docType: "CREDIT_NOTE", contactId: cust.id, vatMode: "EXCLUDE", issueDate: today, dueDate: today, lines: [L3[i]], createdById: owner.id, sourceDocId: ti.id, adjustReason: `คืนรายการ ${i + 1}`, adjustReasonCode: "CN_SERVICE_DEFECT" });
+      const r = await acc.issueDocument(tid, S, c.id);
+      const x = await row(c.id);
+      cns.push([r.ok, x.vatAmount, x.grandTotal]);
+    }
+    eq("D11.1", "ใบกำกับ 3 × 1,050 (VAT 221) · ใบลดหนี้ทีละรายการ 3 ใบ ⇒ VAT 74 · 74 · 73 (ใบสุดท้ายถูกตัดให้ Σ = 221) · ยอด 1,124 · 1,124 · 1,123 (Σ 3,371 = ใบเดิม)", cns, [[true, 74, 1124], [true, 74, 1124], [true, 73, 1123]]);
+    const jCn = await prisma.accountJournalEntry.findMany({ where: { systemId: S, refId: { in: (await prisma.accountDocument.findMany({ where: { systemId: S, docType: "CREDIT_NOTE", sourceDocId: ti.id }, select: { id: true } })).map((d: Any) => d.id) } }, include: { lines: { include: { account: { select: { code: true } } } } } });
+    let cn2200 = 0;
+    for (const e of jCn) for (const l of e.lines) if (l.account.code === "2200") cn2200 += l.debit - l.credit;
+    eq("D11.2", "JV ใบลดหนี้ทั้งสาม: Dr 2200 รวม 221 (= VAT ใบเดิม · ไม่เกิน)", cn2200, 221);
+    // D12 ข้อ 5 — เอกสารของหอ = ต่อบรรทัดเสมอ (ตรงบิลค่าเช่า) · ยิงซ้ำหลังเปลี่ยนวิธีปัดไม่ชน
+    const DC: Any = await import("@/lib/modules/dorm/calc" as string);
+    const unit = await prisma.businessUnit.create({ data: { tenantId: tid, type: "DORM", name: "หอ F2", slug: `f2-dorm-${stamp}`, status: "ACTIVE" } });
+    await prisma.accountSystemLink.create({ data: { tenantId: tid, systemId: S, linkedKind: "BUSINESS", linkedId: unit.id } });
+    const bill = DC.computeBill({ lines: [1050, 1050, 1050].map((a, i) => ({ code: `ELEC${i}`, labelTh: `ค่าไฟ ${i}`, amountSatang: a, taxKind: "VAT7" })), vat: { registered: true, pricesIncludeVat: false } });
+    const dIn = { tenantId: tid, systemId: S, unitId: unit.id, docType: "INVOICE", refType: "DormBill", refId: `f2-${stamp}`, lines: L3.map((l) => ({ description: l.description, qty: 1, unitPrice: l.unitPrice, vatRateBp: 700 })), vatMode: "EXCLUDE", issueDate: today, dueDate: today, draft: false, note: null, adjustReason: null, sourceDocId: null, createdById: owner.id, resolveContactId: async () => cust.id };
+    const d1 = await acc.dormUpsertDocument(dIn);
+    eq("D12.1", "สมุด DOCUMENT: ใบแจ้งหนี้ที่หอสร้าง = ต่อบรรทัด 3,150 / 222 / 3,372 · สำเนา LINE · ตรงบิลค่าเช่า computeBill ทุกสตางค์", [d1.ok, d1.subTotal, d1.vatAmount, d1.grandTotal, d1.ok ? (await row(d1.docId)).vatRounding : null, bill.vatSatang, bill.totalSatang], [true, 3150, 222, 3372, "LINE", 222, 3372]);
+    await acc.setVatRounding(ctx, "LINE", owner.id);
+    const d2 = await acc.dormUpsertDocument(dIn);
+    await acc.setVatRounding(ctx, "DOCUMENT", owner.id);
+    const d3 = await acc.dormUpsertDocument(dIn);
+    eq("D12.2", "ยิงซ้ำเลขอ้างอิงเดิมหลังเปลี่ยนวิธีปัด (LINE แล้ว DOCUMENT) ⇒ ใบเดิม created:false ทั้งสองครั้ง (ไม่ใช่ IDEMPOTENCY_CONFLICT)", [d2.ok, d2.created, d2.docId === d1.docId, d3.ok, d3.created, d3.docId === d1.docId], [true, false, true, true, false, true]);
   }
 } catch (e) {
   chk("FATAL", "ชุดทดสอบล้มกลางทาง", false, "no throw", e instanceof Error ? `${e.message}\n${e.stack?.split("\n").slice(0, 6).join("\n")}` : String(e));

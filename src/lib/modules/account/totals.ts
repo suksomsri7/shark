@@ -74,6 +74,14 @@ export function isVatRounding(v: unknown): v is VatRounding {
 export function vatRoundingOf(v: string | null | undefined): VatRounding {
   return v === "DOCUMENT" ? "DOCUMENT" : "LINE";
 }
+/**
+ * TAXOPT-REVIEW ข้อ 10 (มติผู้คุม) ▸ ชนิดเอกสารที่ "ปัดต่อเอกสาร" ของสมุดมีผล = เอกสารฝั่งขาย (OUT) เท่านั้น ·
+ *   ฝั่งซื้อ/ค่าใช้จ่าย/ใบที่รับมา (IN · ใบสั่งซื้อ · ใบรับสินค้า) = ต่อบรรทัดเสมอ — ภาษีซื้อต้องตรงใบกำกับของผู้ขาย (skill CVI §17)
+ */
+export const VAT_ROUNDING_DOC_TYPES: readonly string[] = ["QUOTATION", "INVOICE", "RECEIPT", "TAX_INVOICE", "TAX_INVOICE_ABB", "DEPOSIT_RECEIPT", "CREDIT_NOTE", "DEBIT_NOTE", "BILLING_NOTE"];
+export function vatRoundingAppliesTo(docType: string): boolean {
+  return VAT_ROUNDING_DOC_TYPES.includes(docType);
+}
 
 /** ปัดครึ่งขึ้นของ num/den แบบตรงตัว (num ≥ 0 · den > 0) — floor((2·num + den) / (2·den)) */
 export function halfUpDiv(num: number | bigint, den: number | bigint): number {

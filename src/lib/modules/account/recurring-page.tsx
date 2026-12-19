@@ -342,7 +342,7 @@ export async function RecurringFormPage({
       expenseAccounts={expenseAccounts.map((a) => ({ id: a.id, code: a.code, name: a.name }))}
       vatRegistered={settings.vatRegistered}
       vatRateBp={settings.vatRateBp}
-      vatRounding={settings.vatRounding}
+      vatRounding={isRevenueType ? settings.vatRounding : "LINE" /* TAXOPT-REVIEW ข้อ 10 ▸ ฝั่งซื้อ = ต่อบรรทัด ◂ */}
       legal={await legalUiOptionsAt({ tenantId, systemId }, new Date(), settings.policy.whtDefaults)}
     />
   );

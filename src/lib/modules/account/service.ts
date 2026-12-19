@@ -388,7 +388,7 @@ export function isOverdue(
 // ─────────────────── ยอดเงิน ───────────────────
 
 // (import ตัวที่ไฟล์นี้เรียกใช้เองด้วย — `export … from` ไม่สร้าง binding ในไฟล์)
-import { computeTotals, computeDocTotals, lineAmount, vatRoundingOf } from "./totals";
+import { computeTotals, computeDocTotals, lineAmount, vatRoundingOf, vatRoundingAppliesTo } from "./totals";
 import type { LineInput, VatRounding } from "./totals";
 
 // สูตรเงินทั้งหมดย้ายไป `totals.ts` (WO 1.3) — ไฟล์นั้น "บริสุทธิ์" (ไม่ import prisma)
@@ -1941,6 +1941,9 @@ export async function draftVatRoundingFor(
   doc: { docType: AccountDocType | string; sourceDocId?: string | null },
   bookRounding: VatRounding,
 ): Promise<VatRounding> {
+  // TAXOPT-REVIEW ข้อ 10 (มติผู้คุม) ▸ ปัดต่อเอกสารใช้กับเอกสารฝั่งขาย (OUT) เท่านั้น — ฝั่งซื้อ/ค่าใช้จ่าย/ใบที่รับมา คิดต่อบรรทัดเสมอ
+  //   เพราะภาษีซื้อต้องตรงใบกำกับของผู้ขาย (CVI §17) ⇒ สำเนาบนใบฝั่งซื้อ = LINE · ตัวเลขเท่าเดิมทุกไบต์ ◂
+  if (!vatRoundingAppliesTo(doc.docType)) return "LINE";
   const adjust = doc.docType === "CREDIT_NOTE" || doc.docType === "DEBIT_NOTE" || doc.docType === "CREDIT_NOTE_RECEIVED" || doc.docType === "DEBIT_NOTE_RECEIVED";
   if (adjust && doc.sourceDocId) {
     const src = await db.accountDocument.findFirst({ where: { id: doc.sourceDocId, systemId }, select: { vatRounding: true } });
@@ -2015,6 +2018,32 @@ async function depositAvailable(
 // ยอดที่ยังลดหนี้ได้ของเอกสารเดิม (CN cap) = grandTotal ต้นทาง − Σ ใบลดหนี้ที่ออกแล้วอ้างต้นทางนี้
 // WO 1.6: export ให้ DocEditorPage เรียกอ่านอย่างเดียว (ส่ง `prisma` แทน `tx` ได้ — โครงสร้างเข้ากันได้)
 // สำหรับแสดง "cap-line" ก่อนอนุมัติ — ค่าจริงยังถูกตรวจซ้ำใน issueDocument ตอนอนุมัติเสมอ
+/**
+ * TAXOPT-REVIEW ข้อ 11 ▸ ตัด VAT ของใบลดหนี้ (โหมดปัดต่อเอกสาร) ไม่ให้ Σ VAT ใบลดหนี้ของใบเดิมเกิน VAT ของใบเดิม — แก้หัวเอกสารของ `doc` ในที่
+ *   (ใบสุดท้ายรับส่วนต่าง · กำหนดได้แน่นอน: ลำดับการออก) · EXCLUDE: ยอดรวมลดเท่าส่วนที่ตัด · INCLUDE: ยอดรวมเท่าเดิม ฐานเพิ่ม ◂
+ */
+async function capCreditNoteVatInTx(
+  tx: Prisma.TransactionClient,
+  systemId: string,
+  doc: { id: string; sourceDocId: string | null; vatMode: AccountVatMode; vatAmount: number; grandTotal: number; subTotal: number },
+): Promise<void> {
+  if (!doc.sourceDocId) return;
+  const src = await tx.accountDocument.findFirst({ where: { id: doc.sourceDocId, systemId }, select: { vatAmount: true } });
+  if (!src) return;
+  const other = await tx.accountDocument.aggregate({
+    where: { systemId, docType: "CREDIT_NOTE", sourceDocId: doc.sourceDocId, status: { notIn: ["DRAFT", "VOIDED", "CANCELLED"] }, id: { not: doc.id } },
+    _sum: { vatAmount: true },
+  });
+  const room = Math.max(0, src.vatAmount - (other._sum.vatAmount ?? 0));
+  if (doc.vatAmount <= room) return;
+  const cut = doc.vatAmount - room;
+  const next = doc.vatMode === "INCLUDE"
+    ? { vatAmount: room, grandTotal: doc.grandTotal, subTotal: doc.subTotal + cut }
+    : { vatAmount: room, grandTotal: doc.grandTotal - cut, subTotal: doc.subTotal };
+  await tx.accountDocument.update({ where: { id: doc.id }, data: next });
+  Object.assign(doc, next);
+}
+
 export async function creditAvailable(
   tx: Prisma.TransactionClient,
   systemId: string,
@@ -2754,6 +2783,9 @@ export async function issueDocumentInTx(
           await lockGroupHeadsOfDocsInTx(tx, tenantId, systemId, await creditNoteGroupChildIdsInTx(tx, systemId, doc.sourceDocId)); // round 11 · R10-10 (ขั้น 4)
           const srcProblem = await creditSourceProblemInTx(tx, systemId, doc.sourceDocId);
           if (srcProblem) throw new Error(srcProblem);
+          // TAXOPT-REVIEW ข้อ 11 ▸ ปัดต่อเอกสาร: ใบลดหนี้บางส่วนหลายใบปัดแยกกันอาจรวมเกิน VAT ของใบเดิม (3 × 1,050: 74 × 3 = 222 > 221) ⇒
+          //   VAT ของใบนี้ ≤ VAT ของใบเดิม − Σ VAT ใบลดหนี้อื่นที่ยังมีผล (ยอดรวมลดตาม · INCLUDE = ฐานเพิ่มแทน) — ใต้ล็อกสายต้นทางข้างบน ◂
+          if (vatRoundingOf(doc.vatRounding) === "DOCUMENT" && doc.vatAmount > 0) await capCreditNoteVatInTx(tx, systemId, doc);
           const cap = await creditAvailable(tx, systemId, doc.sourceDocId, id);
           // round 6 · F7: เผื่อปัดเศษ 1 สตางค์เฉพาะเมื่อยังมียอดคงเหลือ — คงเหลือ 0 = ไม่มีอะไรผ่าน (ไม่สะสมใบละ 1 สตางค์ได้ไม่จำกัด)
           if (doc.grandTotal > cap + (cap > 0 ? 1 : 0))
@@ -8438,7 +8470,7 @@ async function generateOneRecurringDocument(
     priceMode: template.priceMode,
     vatRegistered: settings.vatRegistered,
     vatRateBp: settings.vatRateBp,
-    vatRounding: settings.vatRounding, // TAXOPT F2 ◂
+    vatRounding: vatRoundingAppliesTo(rule.docType) ? settings.vatRounding : "LINE", // TAXOPT F2 ◂ · TAXOPT-REVIEW ข้อ 10 ◂
   });
 
   const issueDate = new Date(rule.nextRunAt.getTime());
@@ -9421,10 +9453,12 @@ const DORM_FINANCE_BAD = "บัญชีเงินที่เลือกไ
 const DORM_DOC_SELECT = {
   id: true, docType: true, status: true, docNo: true, source: true, refSystemId: true, sourceDocId: true, contactId: true,
   subTotal: true, vatAmount: true, grandTotal: true, paidTotal: true,
+  vatRounding: true, // TAXOPT-REVIEW ข้อ 5 ◂
 } as const;
 type DormDocRow = {
   id: string; docType: AccountDocType; status: AccountDocStatus; docNo: string | null; source: AccountDocSource; refSystemId: string | null;
   sourceDocId: string | null; contactId: string | null; subTotal: number; vatAmount: number; grandTotal: number; paidTotal: number;
+  vatRounding?: string | null; // TAXOPT-REVIEW ข้อ 5 ◂
 };
 
 /** เอกสารของหน่วยหอนี้ (§2) ชนิดที่กำหนด — ไม่ใช่ = ไม่มีในผล */
@@ -9510,14 +9544,18 @@ export async function dormUpsertDocument(input: {
   try {
     const settings = await getSettings(tenantId, systemId);
     const vatMode: AccountVatMode = !settings.vatRegistered ? "NONE" : input.vatMode;
-    const vatRounding = await draftVatRoundingFor(prisma, systemId, { docType, sourceDocId: input.sourceDocId }, settings.vatRounding); // TAXOPT F2 ◂
+    // TAXOPT-REVIEW ข้อ 5 (ตัดสิน) ▸ เอกสารที่ระบบหอสร้าง = ปัดต่อบรรทัดเสมอ (แบบ POS คงสูตรของตัวเอง) — บิลค่าเช่าที่ส่งผู้เช่า (`dorm/calc.ts computeBill`
+    //   ภาษีต่อบรรทัด) กับใบแจ้งหนี้ในสมุดต้องตรงกันทุกสตางค์ไม่ว่าสมุดตั้งวิธีปัดแบบไหน · บอกไว้ในข้อความหน้าตั้งค่า ◂
+    const vatRounding: VatRounding = "LINE";
     const totals = computeTotals({ lines: input.lines, vatMode, vatRegistered: settings.vatRegistered, vatRateBp: settings.vatRateBp, vatRounding });
     if (totals.grandTotal > 2_147_483_647)
       return dormReject("INVALID_LINE", "ยอดรวมของเอกสารสูงเกินกว่าที่ระบบเก็บได้ — แยกออกเป็นหลายใบ");
     const judge = (d: DormDocRow): DormDocResult | DormReject => {
       if (d.source !== "DORM" || d.refSystemId !== unitId || (input.sourceDocId ?? null) !== (d.sourceDocId ?? null))
         return dormReject("IDEMPOTENCY_CONFLICT", "เลขอ้างอิงนี้ถูกใช้กับเอกสารอื่นของสมุดบัญชีนี้แล้ว — ตรวจเลขอ้างอิงอีกครั้ง");
-      if (d.subTotal !== totals.subTotal || d.vatAmount !== totals.vatAmount || d.grandTotal !== totals.grandTotal)
+      // TAXOPT-REVIEW ข้อ 5 ▸ ยิงซ้ำเทียบด้วยวิธีปัดที่เก็บบนใบเดิม (ไม่ใช่ค่าปัจจุบันของสมุด) — เปลี่ยนวิธีปัดระหว่างการยิงซ้ำไม่ทำให้ "ยอดไม่ตรง" ◂
+      const t0 = vatRoundingOf(d.vatRounding) === vatRounding ? totals : computeTotals({ lines: input.lines, vatMode, vatRegistered: settings.vatRegistered, vatRateBp: settings.vatRateBp, vatRounding: d.vatRounding });
+      if (d.subTotal !== t0.subTotal || d.vatAmount !== t0.vatAmount || d.grandTotal !== t0.grandTotal)
         return dormReject("IDEMPOTENCY_CONFLICT", "เลขอ้างอิงนี้ออกเอกสารไปแล้วด้วยยอดอื่น — ยอดไม่ตรงกับเอกสารเดิม จึงไม่บันทึกซ้ำ");
       return { ok: true, docId: d.id, created: false, docNo: d.docNo, status: d.status, subTotal: d.subTotal, vatAmount: d.vatAmount, grandTotal: d.grandTotal };
     };
