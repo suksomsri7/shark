@@ -1,5 +1,6 @@
 // QC — TRIPS L1.4 รอบ a1a · Liveaboard แกนตัวนับเตียง: ถือ/ยืนยัน/ปล่อย/กวาด/คืนเตียง (ทาง placeHold ตรง) + ผู้เรียกทุกตัว (ตาราง 17 แถว §2.6)
-//   + REHOLD ชุดเตียงเดิม + รับเงินหลังหมดเวลา (NOT_SELLABLE ⇒ คืนเงิน) + ปิดทางแก้การจอง/ย้ายบนรอบเตียง · ขายเหมาเคบินเท่านั้น · ไม่มี migration
+//   + REHOLD ชุดเตียงเดิม + รับเงินหลังหมดเวลา (ฟิกซ์เจอร์ STAND-IN: snapshot ไม่มีผัง ⇒ NOT_SELLABLE ⇒ คืนเงิน · ฟื้นจริงอยู่ใน a3 หมวด L) + ปิดทางแก้การจอง/ย้ายบนรอบเตียง · ขายเหมาเคบินเท่านั้น · ไม่มี migration
+// ORACLE-EDIT L1.4 §5.9 (a3 · A3-M1 · ผู้เขียนข้อสอบ 19 ธ.ค. 2569): L-1 L-2 คงผลคาด REFUND NOT_SELLABLE — ฟิกซ์เจอร์ STAND-IN จองบนรอบนับที่นั่งแล้วแปลงเป็นรอบเตียง ⇒ policySnapshot.deckPlanVersionId = null ≠ ผังของรอบ ⇒ ตรงกรณีผังเปลี่ยนรุ่น (R7-T4) · แก้เฉพาะชื่อข้อ/หัวไฟล์ · ถ้าแดงเมื่อรันจริง = ผู้สร้างรายงาน
 // oracle ของผู้เขียนข้อสอบ (รอบ 0 · เขียนก่อนมีโค้ด) — ผู้สร้างห้ามแก้ไฟล์นี้ (แย้ง = wo-notes · ORACLE-EDIT เฉพาะผู้คุม/ผู้เขียนข้อสอบ)
 // ที่มา: ledger/trips-briefs/L1.4-current.md §1 §1.1 §2 (a1a ทั้งหมด = ขอบเขตชี้ขาด) §7 (ผู้รอล็อกจริงของ a1a: #1 #5 #6 #7 #8 #9 #10 #11)
 //        + reviews/L1.4-brief-review.md B-1 B-3 MJ-1 MJ-2 MJ-4 · TRIPS-PROCESS-LEAN.md (ไม่มีข้อ S ขอบเขต/งบบรรทัด)
@@ -27,7 +28,7 @@
 // SN-2 รหัส: BERTH_TAKEN · NOT_FOUND · VALIDATION {reason BERTH_QTY_MISMATCH|NOT_BERTH_MODE|CABIN_WHOLE_ONLY|BERTH_CHANGE_NOT_READY} · STATE_CONFLICT {reason BERTH_BOOKING_REQUIRED|BERTH_NONE_SOLD}
 //      · SLOT_CLOSED {reason BERTH_MODE} · id ซ้ำใน unitIds ⇒ VALIDATION (reason ไม่ตรึง · OC-1)
 // SN-3 returnSoldInTx / returnInput รับ bookingId? · รอบเตียง ⇒ คืน n = เตียง SOLD ของการจอง (ไม่ใช้ qty) · รอบนับที่นั่ง ⇒ qty เดิม (bookingId ไม่มีผล)
-// SN-4 ผลรับเงินหลังหมดเวลาบนรอบเตียง: outcome REFUND reason NOT_SELLABLE · คำขอคืน computed.path = "LATE_PAYMENT" (ค่าคงที่ LATE_PAYMENT_PATH ของ late-payment-core · ใบเขียน "LATE" · OC-2)
+// SN-4 ผลรับเงินหลังหมดเวลาบนรอบเตียงของฟิกซ์เจอร์ STAND-IN (snapshot ไม่มีผัง · a3 R7-T4): outcome REFUND reason NOT_SELLABLE · คำขอคืน computed.path = "LATE_PAYMENT" (ค่าคงที่ LATE_PAYMENT_PATH ของ late-payment-core · ใบเขียน "LATE" · OC-2)
 // SN-5 audit trips.hold.place ของทางเตียง after มี unitIds + cabinTypeId (m-8) — ชนิดค่าของ unitIds ไม่ตรึง (array หรือสตริงต่อ · OC-3)
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -1024,7 +1025,7 @@ try {
   groupLine("R");
 
   // ═══════════════ L รับเงินหลังหมดเวลา ═══════════════
-  section("L", `รับเงินหลังหมดเวลา (MJ-4): รอบเตียง ⇒ NOT_SELLABLE ⇒ คืนเงินอัตโนมัติ · ไม่ throw · สินค้า ACTIVE = ${STAND_IN}`);
+  section("L", `รับเงินหลังหมดเวลา (MJ-4 · ORACLE-EDIT a3 19 ธ.ค. 2569): รอบเตียงของฟิกซ์เจอร์ STAND-IN (snapshot ไม่มีผัง) ⇒ NOT_SELLABLE ⇒ คืนเงินอัตโนมัติ · ไม่ throw · สินค้า ACTIVE = ${STAND_IN}`);
   const lateIn = async (b: Bk): Promise<Rec> => ({ unitId: uA, bookingId: b.id, expectedVersion: num((await bkRow(b.id)).version), amountSatang: b.payable, tender: "TRANSFER", reference: `L14 ${hex(4)}`, idempotencyKey: `lt${hex(8)}` });
   const expiredBooking = async (berth: boolean): Promise<Bk & { p: Prod }> => {
     const { v } = await fx(); const p = await mkProd(v, { status: "ACTIVE" }); // STAND-IN(L1.4a1b)
@@ -1032,7 +1033,7 @@ try {
     sweepOk(await sweep(at(30 * MIN)), "กวาด"); eq((await bkRow(b.id)).status, "EXPIRED", "การจองหมดเวลา");
     return { ...b, p };
   };
-  await st2("L-1", "การจอง HOLD บนรอบเตียงหมดเวลา (เตียงว่างเหลือ) → acceptLatePayment ⇒ ok (ไม่ throw) · outcome REFUND reason NOT_SELLABLE · มีแถว TripMoneyEvent RECEIVED · มีคำขอคืน computed.path LATE_PAYMENT · การจองคง EXPIRED · ไม่มีเตียง HELD/SOLD ของการจอง · ข้อคงที่", async () => {
+  await st2("L-1", "การจอง HOLD บนรอบเตียงหมดเวลา (STAND-IN: snapshot ไม่มีผัง ⇒ NOT_SELLABLE · ฟื้นจริงอยู่ใน a3 หมวด L) → acceptLatePayment ⇒ ok (ไม่ throw) · outcome REFUND reason NOT_SELLABLE · มีแถว TripMoneyEvent RECEIVED · มีคำขอคืน computed.path LATE_PAYMENT · การจองคง EXPIRED · ไม่มีเตียง HELD/SOLD ของการจอง · ข้อคงที่", async () => {
     const b = await expiredBooking(true); await binv(b.dep, "ก่อนรับเงิน");
     const r = await fsoft(TR?.acceptLatePayment, "acceptLatePayment", OA(), await lateIn(b), { now: at(2 * HOUR) });
     const val = V(r, "acceptLatePayment");
@@ -1041,7 +1042,7 @@ try {
     eq((await q<Rec>(`SELECT computed FROM "TripRefundRequest" WHERE "bookingId" = $1`, [b.id])).map((x) => R(x.computed).path), ["LATE_PAYMENT"], "คำขอคืน");
     eq([(await bkRow(b.id)).status, (await counters(b.dep)).slice(1, 3)], ["EXPIRED", [0, 0]], "ไม่ฟื้น"); await binv(b.dep, "หลัง");
   });
-  await st2("L-2", "ทาง preview (quoteLatePayment) บนรอบเตียงทำนายผลเดียวกัน: predicted REFUND · NOT_SELLABLE", async () => {
+  await st2("L-2", "ทาง preview (quoteLatePayment) บนรอบเตียง (STAND-IN: snapshot ไม่มีผัง ⇒ NOT_SELLABLE · ฟื้นจริงอยู่ใน a3 หมวด L) ทำนายผลเดียวกัน: predicted REFUND · NOT_SELLABLE", async () => {
     const b = await expiredBooking(true);
     const val = V(await fsoft(TR?.quoteLatePayment, "quoteLatePayment", OA(), { unitId: uA, bookingId: b.id, amountSatang: b.payable }, { now: at(2 * HOUR) }), "quoteLatePayment");
     eq([R(val.predicted).outcome, R(val.predicted).reason], ["REFUND", "NOT_SELLABLE"], "ทำนาย");

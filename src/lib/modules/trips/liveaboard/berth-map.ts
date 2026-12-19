@@ -22,7 +22,9 @@ const K_T31 = "trips.pax.cabinSharing"; // TRIPS L1.4a2 ◂
 const K_SBS = "trips.pax.cabinShareBySex";
 const DEFAULT_TZ = "Asia/Bangkok";
 
-export type BerthSale = { canWhole: boolean; reason: null | "MAIN_BERTH_BLOCKED" | "TAKEN" | "PARTLY_HELD"; blockedBy?: "PLAN" | "PINNED" };
+/** TRIPS L1.4a3 ▸ ป้ายขายแยกเตียงของเคบิน (§5.7 · จอ b): free = เตียงหลักขายได้ที่ FREE · state ตามลำดับ WHOLE_ONLY → NOT_READY → NEEDS_SHOP → OPEN (free 0 ไม่มีค่าพิเศษ · A3-m9) ◂ */
+export type BerthSaleBerths = { free: number; state: "WHOLE_ONLY" | "NOT_READY" | "NEEDS_SHOP" | "OPEN" };
+export type BerthSale = { canWhole: boolean; reason: null | "MAIN_BERTH_BLOCKED" | "TAKEN" | "PARTLY_HELD"; blockedBy?: "PLAN" | "PINNED"; berths: BerthSaleBerths };
 export type BerthHoldVM = {
   holdId: string;
   basketId: string | null;
@@ -33,6 +35,10 @@ export type BerthHoldVM = {
   holdUnitIds: string[];
   heldBy: { userId: string; displayName: string } | null;
   quoted?: { pax: unknown; payableSatang: number };
+  /** L1.4a3: เลขจองของ hold ที่ผูกการจอง (รอชำระ) — null เมื่อไม่มีการจองหรือไม่มี canViewBookings */
+  bookingCode: string | null;
+  /** L1.4a3: เวลาที่ถือ = AuditLog.createdAt ของ trips.hold.place แถวแรก (ทุก hold) · ไม่มีแถว ⇒ null */
+  heldAt: string | null;
 };
 /** TRIPS L1.4a2 ▸ อนุพันธ์การแชร์ระดับเคบิน (OQ-A6 · ไม่มีเพศรายเตียง) — allowedSex = เพศเดียวที่รับได้ (SAME_GENDER + สวิตช์เปิด + ผู้อยู่ทุกคนรู้เพศเดียวกัน) ◂ */
 export type CabinShareVM = { mode: string; allowedSex: "M" | "F" | null; needsShop: boolean; why?: "UNKNOWN_SEX" | "SHOP_CONFIRM" | "UNSPECIFIED"; unknownSexOccupants: number | null; switchOn: boolean }; // r1: allowedSex/why/unknownSexOccupants เฉพาะ canViewPassengers
@@ -62,12 +68,13 @@ export type CabinVM = {
   berths: BerthVM[];
 };
 export type BerthMapVM = {
-  header: { departureId: string; productId: string; productTitle: unknown; status: string; localDate: string; startsAt: string; endsAt: string; vesselId: string; vesselCode: string | null; vesselName: unknown; versionId: string; version: number | null; tz: string };
-  summary: { total: number; sold: number; held: number; free: number; blocked: number; freeCabins: number };
+  header: { departureId: string; productId: string; productTitle: unknown; status: string; localDate: string; startsAt: string; endsAt: string; vesselId: string; vesselCode: string | null; vesselName: unknown; versionId: string; version: number | null; tz: string; homePort: string | null };
+  /** L1.4a3 sharedOpen: เคบินขายแยกเตียงที่มีผู้อยู่ (HELD/SOLD) ≥ 1 และเตียงหลัก FREE ≥ 1 · needsShop/allowedSex จาก cabin.share (allowedSex null เมื่อไม่มี canViewPassengers · R7-T7) */
+  summary: { total: number; sold: number; held: number; free: number; blocked: number; freeCabins: number; sharedOpen: { cabinId: string; cabinCode: string; freeBerths: number; needsShop: boolean; allowedSex: "M" | "F" | null }[] };
   decks: { deckId: string; name: unknown; sortOrder: number; cabins: CabinVM[] }[];
   paxTypes: { id: string; code: string; label: unknown; countsCapacity: boolean }[];
   holdDurations: { holdMinutes: number | null; shopConfirmHours: number | null };
-  can?: { hold: boolean; release: boolean; extend: boolean; confirm: boolean; viewBookings: boolean };
+  can?: { hold: boolean; release: boolean; extend: boolean; confirm: boolean; viewBookings: boolean; viewPassengers: boolean };
 };
 
 type ReaderCtx = { tenantId: string; unitId: string; actorKind: string };
@@ -80,7 +87,7 @@ function ctxOf(raw: unknown): ReaderCtx | null {
 
 type DepRow = {
   id: string; productId: string; status: string; localDate: Date; startsAt: Date; endsAt: Date; vesselId: string | null; deckPlanVersionId: string | null;
-  productTitle: unknown; productStatus: string; vesselCode: string | null; vesselName: unknown; version: number | null; settings: unknown; paxTypes: unknown;
+  productTitle: unknown; productStatus: string; vesselCode: string | null; vesselName: unknown; homePort: string | null; version: number | null; settings: unknown; paxTypes: unknown;
 };
 type CabinRow = { id: string; code: string; cabinTypeId: string; typeName: unknown; bedType: string; sellPerBerth: boolean; layout: unknown; sortOrder: number; deckId: string; deckName: unknown; deckSort: number };
 type UnitRow = { id: string; cabinId: string; status: string; holdId: string | null; bookingItemId: string | null; code: string; bedKind: string; sellable: boolean; shareSex: string | null };
@@ -90,7 +97,7 @@ async function depOf(c: ReaderCtx, departureId: string): Promise<DepRow | null> 
   const db = tenantDb({ tenantId: c.tenantId, unitId: c.unitId });
   const rows = await db.$queryRaw<DepRow[]>`
     SELECT d."id", d."productId", d."status", d."localDate", d."startsAt", d."endsAt", d."vesselId", d."deckPlanVersionId",
-      p."title" AS "productTitle", p."status" AS "productStatus", v."code" AS "vesselCode", v."name" AS "vesselName", pv."version" AS "version", bu."settings" AS "settings",
+      p."title" AS "productTitle", p."status" AS "productStatus", v."code" AS "vesselCode", v."name" AS "vesselName", v."homePort" AS "homePort", pv."version" AS "version", bu."settings" AS "settings",
       (SELECT COALESCE(json_agg(json_build_object('id', x."id", 'code', x."code", 'label', x."label", 'countsCapacity', x."countsCapacity") ORDER BY x."sortOrder", x."id"), '[]'::json)
          FROM "TripPaxType" x WHERE x."tenantId" = d."tenantId" AND x."unitId" = d."unitId" AND x."productId" = d."productId" AND x."active") AS "paxTypes"
     FROM "TripDeparture" d
@@ -122,14 +129,21 @@ async function unitsOf(c: ReaderCtx, departureId: string, versionId: string): Pr
     ORDER BY u."sortKey", u."id"`;
 }
 
-/** สถานะขายทั้งห้องของเคบิน (m-4): เตียงหลักที่ผังเปิดขายต้อง FREE ทั้งหมด · เตียงเสริมไม่นับ */
-function saleOf(units: readonly UnitRow[]): BerthSale {
+/** สถานะขายทั้งห้องของเคบิน (m-4): เตียงหลักที่ผังเปิดขายต้อง FREE ทั้งหมด · เตียงเสริมไม่นับ · L1.4a3: + berths (ป้ายแยกเตียง §5.7) */
+function saleOf(units: readonly UnitRow[], berths: BerthSaleBerths): BerthSale {
   const mains = units.filter((u) => u.bedKind !== "EXTRA" && u.sellable);
-  if (!mains.length) return { canWhole: false, reason: "MAIN_BERTH_BLOCKED", blockedBy: "PLAN" };
-  if (mains.some((u) => u.status === "BLOCKED")) return { canWhole: false, reason: "MAIN_BERTH_BLOCKED", blockedBy: "PINNED" };
+  if (!mains.length) return { canWhole: false, reason: "MAIN_BERTH_BLOCKED", blockedBy: "PLAN", berths };
+  if (mains.some((u) => u.status === "BLOCKED")) return { canWhole: false, reason: "MAIN_BERTH_BLOCKED", blockedBy: "PINNED", berths };
   const busy = mains.filter((u) => u.status !== "FREE");
-  if (!busy.length) return { canWhole: true, reason: null };
-  return { canWhole: false, reason: busy.length === mains.length || busy.some((u) => u.status === "SOLD") ? "TAKEN" : "PARTLY_HELD" };
+  if (!busy.length) return { canWhole: true, reason: null, berths };
+  return { canWhole: false, reason: busy.length === mains.length || busy.some((u) => u.status === "SOLD") ? "TAKEN" : "PARTLY_HELD", berths };
+}
+/** TRIPS L1.4a3 ▸ ป้ายขายแยกเตียง (§5.7): ลำดับ WHOLE_ONLY (sellPerBerth=false) → NOT_READY (SAME_GENDER + สวิตช์ปิด + ไม่มีผู้อยู่ = เหตุ SHARE_NOT_READY) → NEEDS_SHOP → OPEN ◂ */
+function berthSaleOf(units: readonly UnitRow[], sellPerBerth: boolean, mode: string, switchOn: boolean, needsShop: boolean): BerthSaleBerths {
+  const free = units.filter((u) => u.bedKind !== "EXTRA" && u.sellable && u.status === "FREE").length;
+  if (!sellPerBerth) return { free, state: "WHOLE_ONLY" };
+  if (mode === "SAME_GENDER" && !switchOn && !units.some((u) => u.status === "HELD" || u.status === "SOLD")) return { free, state: "NOT_READY" };
+  return { free, state: needsShop ? "NEEDS_SHOP" : "OPEN" };
 }
 /** TRIPS L1.4a2 ▸ อนุพันธ์การแชร์ของเคบิน (ตาราง §4.4 ระดับผู้ขาย · ไม่ใช่ผลตัดสินตอนถือ — ตัดสินจริงใต้ 1c) ◂ */
 function shareOfCabin(units: readonly UnitRow[], mode: string, switchOn: boolean, canPax: boolean): CabinShareVM {
@@ -172,14 +186,16 @@ export async function loadBerthMapVM(ctx: unknown, input: unknown, opts?: { canV
     cabinsOf(c, versionId),
     unitsOf(c, departureId, versionId),
     // คำสั่ง 4: hold ACTIVE ของรอบ + audit ตอนถือ (ผู้ถือ · ยอดตอนถือ) + ชื่อพนักงาน (คำสั่งเดียว)
-    db.$queryRaw<{ id: string; basketId: string | null; bookingId: string | null; purpose: string; expiresAt: Date; unitIds: string[]; actorId: string | null; after: unknown; actorName: string | null }[]>`
-      SELECT h."id", h."basketId", h."bookingId", h."purpose", h."expiresAt", h."unitIds", a."actorId", a."after", usr."name" AS "actorName"
+    // L1.4a3: + เลขจอง (JOIN การจองของ hold · ตั้ง null ในโค้ดเมื่อไม่มี canViewBookings) + เวลาที่ถือ (createdAt ของ audit แถวเดิม) — คำสั่งเดิม
+    db.$queryRaw<{ id: string; basketId: string | null; bookingId: string | null; purpose: string; expiresAt: Date; unitIds: string[]; actorId: string | null; after: unknown; heldAt: Date | null; actorName: string | null; bookingCode: string | null }[]>`
+      SELECT h."id", h."basketId", h."bookingId", h."purpose", h."expiresAt", h."unitIds", a."actorId", a."after", a."createdAt" AS "heldAt", usr."name" AS "actorName", bk."code" AS "bookingCode"
       FROM "TripHold" h
       LEFT JOIN LATERAL (
-        SELECT l."actorId", l."after" FROM "AuditLog" l
+        SELECT l."actorId", l."after", l."createdAt" FROM "AuditLog" l
         WHERE l."tenantId" = h."tenantId" AND l."action" = 'trips.hold.place' AND l."targetId" = h."id" ORDER BY l."createdAt" LIMIT 1
       ) a ON true
       LEFT JOIN "User" usr ON usr."id" = a."actorId"
+      LEFT JOIN "TripBooking" bk ON bk."id" = h."bookingId" AND bk."tenantId" = h."tenantId" AND bk."unitId" = h."unitId"
       WHERE h."tenantId" = ${c.tenantId} AND h."unitId" = ${c.unitId} AND h."departureId" = ${departureId} AND h."status" = 'ACTIVE'`,
     // คำสั่ง 5–7: เวลาถือ T5 / X2 (ชั้นรอบ → สินค้า → หน่วย) + L1.4a2 T31/สวิตช์ (ชั้นรอบ → เรือ → หน่วย · คำสั่งเดิม)
     resolveSettings({ tenantId: c.tenantId }, [K_HOLD, K_SHOP, K_T31, K_SBS], { unitId: c.unitId, productId: d.productId, departureId, ...(d.vesselId ? { vesselId: d.vesselId } : {}) }, now),
@@ -207,6 +223,8 @@ export async function loadBerthMapVM(ctx: unknown, input: unknown, opts?: { canV
         holdUnitIds: [...(h.unitIds ?? [])],
         heldBy: h.actorId ? { userId: h.actorId, displayName: h.actorName ?? "" } : null,
         ...(quoted ? { quoted } : {}),
+        bookingCode: canView ? h.bookingCode : null,
+        heldAt: h.heldAt ? new Date(h.heldAt).toISOString() : null,
       };
       return [h.id, vm] as [string, BerthHoldVM];
     }),
@@ -215,12 +233,17 @@ export async function loadBerthMapVM(ctx: unknown, input: unknown, opts?: { canV
   for (const u of units) unitsByCabin.set(u.cabinId, [...(unitsByCabin.get(u.cabinId) ?? []), u]);
   const decks = new Map<string, BerthMapVM["decks"][number]>();
   let freeCabins = 0;
+  const sharedOpen: BerthMapVM["summary"]["sharedOpen"] = [];
   const shareMode = typeof settings[K_T31]?.value === "string" ? String(settings[K_T31]?.value) : "SAME_GENDER";
   const switchOn = settings[K_SBS]?.value === true;
   for (const cb of cabins) {
     const us = unitsByCabin.get(cb.id) ?? [];
-    const sale = saleOf(us);
+    const share = shareOfCabin(us, shareMode, switchOn, canPax);
+    const sale = saleOf(us, berthSaleOf(us, cb.sellPerBerth, shareMode, switchOn, share.needsShop));
     if (sale.canWhole) freeCabins++;
+    if (cb.sellPerBerth && sale.berths.free > 0 && us.some((u) => u.status === "HELD" || u.status === "SOLD")) {
+      sharedOpen.push({ cabinId: cb.id, cabinCode: cb.code, freeBerths: sale.berths.free, needsShop: share.needsShop, allowedSex: share.allowedSex });
+    }
     const berths: BerthVM[] = us.map((u) => {
       const h = u.holdId && u.status === "HELD" ? holdOf.get(u.holdId) : undefined;
       const bk = canView && u.status === "SOLD" && u.bookingItemId ? bookingOf.get(u.bookingItemId) : undefined;
@@ -247,7 +270,7 @@ export async function loadBerthMapVM(ctx: unknown, input: unknown, opts?: { canV
       nMain: us.filter((u) => u.bedKind !== "EXTRA").length,
       nExtra: us.filter((u) => u.bedKind === "EXTRA").length,
       sale,
-      share: shareOfCabin(us, shareMode, switchOn, canPax),
+      share,
       berths,
     });
     decks.set(cb.deckId, deck);
@@ -271,8 +294,9 @@ export async function loadBerthMapVM(ctx: unknown, input: unknown, opts?: { canV
       versionId,
       version: d.version,
       tz: typeof tzRaw === "string" && tzRaw.trim() ? tzRaw.trim() : DEFAULT_TZ,
+      homePort: d.homePort ?? null,
     },
-    summary: { total: units.length, sold: n("SOLD"), held: n("HELD"), free: n("FREE"), blocked: n("BLOCKED"), freeCabins },
+    summary: { total: units.length, sold: n("SOLD"), held: n("HELD"), free: n("FREE"), blocked: n("BLOCKED"), freeCabins, sharedOpen },
     decks: [...decks.values()],
     paxTypes: pax.map((p) => ({ id: String(p.id), code: String(p.code), label: p.label, countsCapacity: p.countsCapacity === true })),
     holdDurations: { holdMinutes: numOf(settings[K_HOLD]?.value), shopConfirmHours: numOf(settings[K_SHOP]?.value) },

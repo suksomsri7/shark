@@ -750,6 +750,27 @@ export async function clearBookingShareSexInTx(tx: Tx, g: Gate, input: { booking
     UPDATE "TripUnit" SET "shareSex" = NULL, "updatedAt" = now()
     WHERE "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId} AND "departureId" = ${d.id} AND "id" = ANY(${ids}::text[]) AND "shareSex" IS NOT NULL`;
 }
+/**
+ * TRIPS L1.4a3 ▸ ข้อเท็จจริงของ "เตียงเดิม" ของการจองที่รับเงินหลังหมดเวลา (ใบ L1.4-current §5.3 · §5.11) — ผู้เรียกถือ 1a ของรอบเตียง (d.deckPlanVersionId ไม่ว่าง) แล้ว
+ * reviveable = ชุดครอบทุกเตียงหลักขายได้ (sellable ∧ ไม่ใช่ EXTRA) ของทุกเคบินที่แตะ ∧ ทุกเตียงอยู่ในผังที่รอบชี้ ∧ ประเภทเคบินเดียว (= เหมาเคบิน · สูตรเดียวกับ holdBerthsCoreTx)
+ * free = ทุกแถวที่ขอ FREE · lock ⇒ 1c ทุกเตียงของเคบินที่แตะ (lockBerthsTx {cabins} — ห้ามใช้ {holds} ของ hold เก่า) · unitIds ว่าง ⇒ ไม่มีคำสั่ง · ≤ 3 คำสั่ง · ไม่เขียน ◂
+ */
+export async function berthReviveFactsTx(tx: Tx, g: Gate, d: BerthDepRow, unitIds: readonly string[], opts: { lock: boolean }): Promise<{ reviveable: boolean; free: boolean; cabinTypeId: string | null }> {
+  const no = { reviveable: false, free: false, cabinTypeId: null };
+  const want = new Set(unitIds);
+  if (!unitIds.length || want.size !== unitIds.length || !d.deckPlanVersionId) return no;
+  const req = await tx.$queryRaw<{ id: string; cabinId: string; berthId: string; status: string }[]>`
+    SELECT "id", "cabinId", "berthId", "status" FROM "TripUnit" WHERE "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId} AND "departureId" = ${d.id} AND "id" = ANY(${[...want]}::text[])`;
+  if (req.length !== want.size) return no;
+  const cabins = [...new Set(req.map((r) => r.cabinId))].sort();
+  const rows = opts.lock ? (await lockBerthsTx(tx, g, d.id, { cabins })).filter((u) => want.has(u.id)) : req; // 1c
+  const plan = await planBerthsOf(tx, g, d.deckPlanVersionId, cabins);
+  const mine = new Set(rows.map((u) => u.berthId));
+  const planIds = new Set(plan.map((b) => b.berthId));
+  const types = [...new Set(plan.map((b) => b.cabinTypeId))];
+  const reviveable = rows.length === want.size && [...mine].every((b) => planIds.has(b)) && plan.filter((b) => b.sellable && b.bedKind !== "EXTRA").every((b) => mine.has(b.berthId)) && types.length === 1;
+  return { reviveable, free: rows.length === want.size && rows.every((u) => u.status === "FREE"), cabinTypeId: types.length === 1 ? types[0] : null };
+}
 async function berthAudit(tx: Tx, g: Gate, c: Ctx, action: string, holdId: string, after: Record<string, unknown>, targetType = "TripHold"): Promise<void> {
   if (c.actor.kind !== "STAFF" && c.actor.kind !== "SYSTEM") return;
   await tx.auditLog.create({

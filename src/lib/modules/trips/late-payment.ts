@@ -2,15 +2,15 @@
 // trips/late-payment.ts — ร้านรับเงินที่ลูกค้าโอนหลังถือที่หมดเวลา (RUN TRIPS W1.4b1 · ใบสั่ง ledger/trips-briefs/W1.4b.md §3–§12 · มติ P1–P12 Q-R1)
 //   acceptLatePayment — ธุรกรรมเดียว ตัดสินใต้ล็อก (สินค้า → รอบ) ด้วยเพรดิเคตเดียวกับตัวถือ (P8): ฟื้นการจองเดิม (EXPIRED → HOLD → PART_PAID/PAID)
 //     หรือบันทึกใบรับไม่ผูกงวด + คำขอคืนเต็มป้าย LATE_PAYMENT (QUOTED เสมอ · P6) · quoteLatePayment (อ่าน) · lateStateOf (ให้หน้า/จอ b2)
-// 🔴 ลำดับล็อก (D.5): 0 advisory เลขอ้างอิงของร้าน → 0 pay:<booking> → สินค้า FOR SHARE → 1a รอบ → [ฟื้น: 2a INSERT/CAS hold] → 2b การจอง → [โค้ด] → 2d → [2b′ คำขอ] → 2h
+// 🔴 ลำดับล็อก (D.5): 0 advisory เลขอ้างอิงของร้าน → 0 pay:<booking> → สินค้า FOR SHARE → 1a รอบ → [รอบเตียง: 1c เตียงเดิม (L1.4a3)] → [ฟื้น: (เตียง FREE→HELD) 2a INSERT/CAS hold] → 2b การจอง → [โค้ด] → 2d → [2b′ คำขอ] → 2h
 // 🔴 สิทธิ์ตรวจในบริการจาก membership สด (gateAll ของ T1.6a1) · เงินสตางค์จำนวนเต็ม · payload/audit ไม่มีข้อมูลบุคคล (เลขอ้างอิงอยู่ใน audit เท่านั้น)
 // ─────────────────────────────────────────────────────────────
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { z } from "zod";
 import { tenantDb } from "@/lib/core/db";
 import { BookingAbort, runTripsTx, transitionBookingInTx } from "./booking";
 import { contactKeyOf, seatsOfSnapshot, type SnapshotShape } from "./booking-core";
-import { blockOf, CapacityAbort, convertHoldForBookingInTx, departurePolicyOf, insertHoldInTx, lockDepartureWithPlan, parseCtx, readDepartureTx, readDepartureWithPlanTx, reserveInTx, type CapacityPolicies, type Ctx, type DeparturePolicy, type DepRow, type Gate as CGate, type Tx } from "./capacity";
+import { berthReviveFactsTx, blockOf, CapacityAbort, convertHoldForBookingInTx, departurePolicyOf, holdBerthsForBasketInTx, insertHoldInTx, lockDepartureWithPlan, parseCtx, readDepartureTx, readDepartureWithPlanTx, reserveInTx, type BerthDepRow, type CapacityPolicies, type Ctx, type DeparturePolicy, type Gate as CGate, type Tx } from "./capacity";
 import { publicLeftOf } from "./capacity-core";
 import { loadCapacityPolicies } from "./capacity-service";
 import { gateAll, type CancelFail } from "./cancel-departure";
@@ -143,15 +143,28 @@ function snapOf(b: MoneyBooking): Snap | null {
   if (!drafts.ok || !vatCtx || payable === null) return null;
   return { drafts: drafts.value, vatCtx, payable, grace: graceHoursOf(b.policySnapshot) ?? 0, seats: seatsOfSnapshot(b.policySnapshot as SnapshotShape) };
 }
-/** ตัดสิน D1–D8 จากแถวที่อ่าน (ในธุรกรรม = ใต้ล็อกสินค้า + รอบ) — ไม่ throw */
-async function decideOf(db: Tx, g: CGate, b: MoneyBooking, d: DepRow, sellable: boolean, policy: DeparturePolicy, s: Snap, amount: number, now: Date) {
+/** TRIPS L1.4a3 ▸ ข้อเท็จจริงเตียงเดิม (รอบเตียงเท่านั้น · §5.2): berthReviveFactsTx + ชุด unitIds ของ hold ล่าสุดของการจอง ◂ */
+type BerthFacts = { reviveable: boolean; free: boolean; cabinTypeId: string | null; unitIds: string[] };
+/** hold ล่าสุดของการจอง (ตัวเดียวกับ rowGate) ⇒ unitIds (คงหลังหมดเวลา) → ข้อเท็จจริงเตียงเดิม · lock ⇒ 1c (ผู้เรียกถือ 1a แล้ว) · เรียกเฉพาะรอบเตียง (A3-m1) */
+async function berthFactsOf(db: Tx, g: CGate, bookingId: string, d: BerthDepRow, lock: boolean): Promise<BerthFacts> {
+  const h = (await db.$queryRaw<{ unitIds: string[] | null }[]>`
+    SELECT "unitIds" FROM "TripHold" WHERE "bookingId" = ${bookingId} AND "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId} ORDER BY "createdAt" DESC, "id" DESC LIMIT 1`)[0];
+  const unitIds = [...(h?.unitIds ?? [])];
+  return { ...(await berthReviveFactsTx(db, g, d, unitIds, { lock })), unitIds };
+}
+/** ตัดสิน D1–D8 จากแถวที่อ่าน (ในธุรกรรม = ใต้ล็อกสินค้า + รอบ) — ไม่ throw · L1.4a3: bf (รอบเตียง) แปลง sellable/publicLeft ก่อนเข้า lateDecisionOf (ไม่แก้ core) */
+async function decideOf(db: Tx, g: CGate, b: MoneyBooking, d: BerthDepRow, sellable: boolean, policy: DeparturePolicy, s: Snap, amount: number, now: Date, bf?: BerthFacts) {
   const hadLate = (await db.$queryRaw<{ x: number }[]>`
     SELECT 1 AS "x" FROM "TripRefundRequest" WHERE "bookingId" = ${b.id} AND "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId} AND "computed"->>'path' = ${LATE_PAYMENT_PATH} LIMIT 1`).length > 0;
   const dues = await currentDues(db, g, b.id);
   const dueNow = dueNowOf(dues.length ? dues : s.drafts.map((x) => ({ status: "OPEN", amountSatang: x.amountSatang, paidSatang: 0, dueAt: x.dueAt })), now, s.grace) ?? INT4;
   // D5 + เงื่อนไขของ D.1(1) holdSeatsSql: คอลัมน์ cutoffAt เลยแล้ว ⇒ CUTOFF (ตัดสินแล้วถือต้องไม่ล้ม · P8)
   const block = blockOf(d, policy, g.tz, "COUNTER", now, false) ?? (d.cutoffAt && new Date(d.cutoffAt).getTime() <= now.getTime() ? "CUTOFF" : null);
-  const facts = { clean: b.paidSatang === 0 && b.refundedSatang === 0 && !hadLate, amountSatang: amount, payableSatang: s.payable, sellable, cancelKind: await departureCancelKindOf(db, g, d.id), block, depStatus: d.status, publicLeft: publicLeftOf(d), seats: s.seats, dueNowSatang: dueNow };
+  // L1.4a3 §5.2: ฟื้นได้ = ผังไม่เปลี่ยนรุ่นตั้งแต่คิดราคา (A3-m2) ∧ ชุดเดิมเหมาเคบิน ∧ |unitIds| = ที่นั่งของ snapshot · publicLeft = เตียงเดิมว่างครบ (s.seats) / ไม่ครบ (0 ⇒ SOLD_OUT · A3-m4)
+  //   r1 m1: + ตัวนับของรอบต้องรับได้ (เพรดิเคตเดียวกับ holdBerthCountersSql · P8) — ตัวนับเพี้ยน ⇒ REFUND SOLD_OUT (บันทึกเงินได้) ไม่ใช่ INTEGRITY
+  const snapPlan = isRec(b.policySnapshot) ? (b.policySnapshot.deckPlanVersionId ?? null) : null;
+  const revive = !bf || (bf.reviveable && snapPlan === d.deckPlanVersionId && bf.unitIds.length === s.seats);
+  const facts = { clean: b.paidSatang === 0 && b.refundedSatang === 0 && !hadLate, amountSatang: amount, payableSatang: s.payable, sellable: sellable && revive, cancelKind: await departureCancelKindOf(db, g, d.id), block, depStatus: d.status, publicLeft: bf ? (bf.free && publicLeftOf(d) >= s.seats ? s.seats : 0) : publicLeftOf(d), seats: s.seats, dueNowSatang: dueNow };
   // D8 อ่านเฉพาะเมื่อ D1–D7 ผ่าน (ลำดับตาราง)
   const pre = lateDecisionOf({ ...facts, promoOk: true });
   const promo = pre.ok && pre.outcome === "REVIVED" ? await promoPlanOf(db, g, b, now) : { ok: true, reopen: [] };
@@ -278,16 +291,23 @@ export async function acceptLatePayment(ctx: TripCtx, input: unknown, opts?: Tri
     const sellable = await sellableOf(tx, cg, d0); // สินค้า FOR SHARE (ก่อนรอบ · D.5)
     const d = await lockDepartureWithPlan(tx, cg, d0.id); // 1a (+ ผังเรือ ในคำสั่งเดิม)
     if (!d) return abort("NOT_FOUND");
-    // TRIPS L1.4a1a ▸ MJ-4: รอบเตียงถือคืนแบบนับที่นั่งไม่ได้ ⇒ ขายไม่ได้ (NOT_SELLABLE ⇒ คืนเงินอัตโนมัติ) · ถือเตียงเดิม = a3 ◂
-    const dec = await decideOf(tx, cg, pre, d, sellable && !d.deckPlanVersionId, pol.policy, s, v.amountSatang, now);
+    // TRIPS L1.4a3 ▸ §5.2 (แทน MJ-4 ของ a1a): รอบเตียง ⇒ 1c เตียงเดิม (ทั้งเคบินที่แตะ) ก่อนตัดสิน — ตัดสินกับถือจริงใต้ 1a + 1c ชุดเดียวกัน (P8) ◂
+    const bf = d.deckPlanVersionId ? await berthFactsOf(tx, cg, pre.id, d, true) : undefined;
+    const dec = await decideOf(tx, cg, pre, d, sellable, pol.policy, s, v.amountSatang, now, bf);
     if (!dec.decision.ok) return abort("VALIDATION", "SNAPSHOT_INVALID");
     const { outcome, reason } = dec.decision as Extract<typeof dec.decision, { ok: true }>;
     let holdId: string | null = null;
     if (outcome === "REVIVED") {
       // 2a: ถือแบบพนักงาน (STAFF/COUNTER · ไม่นับเพดานลูกค้า) แปลงเป็นขายทันที — ตัดสินแล้วถือล้ม = ข้อมูลไม่คงที่ ⇒ INTEGRITY ทั้งก้อน (P8)
       try {
-        await reserveInTx(tx, sc, [{ layer: "1a", table: "TripDeparture", id: d.id, sortKey: d.id }], { op: "HOLD", qtyPublic: s.seats, qtyAllot: 0, policies: pol.policies });
-        const h = await insertHoldInTx(tx, sc, { departureId: d.id, qty: s.seats, idempotencyKey: `late_${sha40}`, purpose: "PAYMENT", bookingId: pre.id }, pol.policies);
+        // L1.4a3: รอบเตียง ⇒ ถือชุดเตียงเดิมแบบเหมา (1a/1c ซ้ำของ tx เดียว = ไม่รอ · FREE→HELD + held+n) แล้ว INSERT hold ด้วย id/unitIds เดิม (แบบ REHOLD) · ทัวร์ทางเดิม
+        let berth: { holdId: string; unitIds: string[]; cabinTypeId: string | null } | undefined;
+        if (bf) {
+          const hb = await holdBerthsForBasketInTx(tx, sc, { departureId: d.id, unitIds: bf.unitIds, holdId: `th_${randomBytes(16).toString("hex")}`, mode: "WHOLE", policy: pol.policy, expectCabinTypeId: bf.cabinTypeId });
+          if (!hb.ok) throw new CapacityAbort(hb.code, hb.details);
+          berth = { holdId: hb.value.holdId, unitIds: bf.unitIds, cabinTypeId: hb.value.cabinTypeId };
+        } else await reserveInTx(tx, sc, [{ layer: "1a", table: "TripDeparture", id: d.id, sortKey: d.id }], { op: "HOLD", qtyPublic: s.seats, qtyAllot: 0, policies: pol.policies });
+        const h = await insertHoldInTx(tx, sc, { departureId: d.id, qty: s.seats, idempotencyKey: `late_${sha40}`, purpose: "PAYMENT", bookingId: pre.id }, pol.policies, berth);
         if (!h.ok) throw new CapacityAbort(h.code, h.details);
         holdId = h.value.holdId;
         await convertHoldForBookingInTx(tx, sc, { holdId }, pre.id);
@@ -392,10 +412,11 @@ export async function quoteLatePayment(ctx: TripCtx, input: unknown, opts?: Trip
   if (isFail(pol)) return pol;
   const d = await readDepartureWithPlanTx(db, cg, b.departureId); // L1.4a1a: อ่านผังในคำสั่งเดิม
   if (!d) return fail("NOT_FOUND");
-  const sellable = (await sellableOf(db, cg, d)) && !d.deckPlanVersionId; // L1.4a1a MJ-4
-  const probe = await decideOf(db, cg, b, d, sellable, pol.policy, s, 1, now);
+  const sellable = await sellableOf(db, cg, d);
+  const bf = d.deckPlanVersionId ? await berthFactsOf(db, cg, b.id, d, false) : undefined; // L1.4a3: ไม่ล็อก · ชุดเดียวใช้ทั้ง probe และรอบจริง (A3-m5)
+  const probe = await decideOf(db, cg, b, d, sellable, pol.policy, s, 1, now, bf);
   const amount = p.data.amountSatang ?? Math.max(1, Math.min(probe.dueNow, INT4));
-  const dec = p.data.amountSatang === undefined && amount === 1 ? probe : await decideOf(db, cg, b, d, sellable, pol.policy, s, amount, now);
+  const dec = p.data.amountSatang === undefined && amount === 1 ? probe : await decideOf(db, cg, b, d, sellable, pol.policy, s, amount, now, bf);
   if (!dec.decision.ok) return fail("VALIDATION", "SNAPSHOT_INVALID");
   const open = (await db.$queryRaw<{ id: string; status: string; amountSatang: number }[]>`
     SELECT "id", "status", "amountSatang" FROM "TripRefundRequest" WHERE "bookingId" = ${b.id} AND "tenantId" = ${cg.tenantId} AND "unitId" = ${cg.unitId} AND "status" = ANY(${OPEN_REFUND}::text[]) ORDER BY "createdAt" DESC LIMIT 1`)[0];
