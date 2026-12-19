@@ -1027,6 +1027,8 @@ async function payViaMarkPaid(c: Ctx, orderId: string): Promise<{ code: string |
     await markPaid(c, orderId, out);
     return { code: null, claimed: out.claimed };
   } catch (e) {
+    // K1.2h ▸ ล้มหลัง claim (เช่น void บิลล้มหลังยกเลิกแทรก · บิลค้าง) ⇒ บันทึกร่องรอยให้ตามเก็บ · ผลที่คืนเท่าเดิม ◂
+    if (out.claimed) await logOps("ERROR", "ticket.markPaid", "รับเงินล้มหลังเปลี่ยนสถานะ — ตรวจบิล POS ของออเดอร์", { tenantId: c.tenantId, detail: `${orderId} ticket-sale-${orderId} ${e instanceof Error ? e.message : String(e)}` });
     return { code: e instanceof pos.PosSaleError ? String(e.code) : "ERROR", claimed: out.claimed };
   }
 }
@@ -1240,7 +1242,7 @@ export async function markPaidAs(ctx: TicketScreenCtx, input: unknown) {
   const posCode = pay.code;
   const o = await resolvePaymentOutcome(c, orderId, posBound);
   // K1.2h (ข้อพบนักล่า 1) ▸ ตัดสินจาก "ฉันเป็นผู้เปลี่ยน PENDING→PAID" ไม่ใช่สถานะที่อ่านซ้ำ — ผู้แพ้แข่ง (คนอื่นรับเงิน/ยกเลิกไปก่อน) ⇒ STATE_CONFLICT ไม่เขียน audit ◂
-  if (!pay.claimed && o.kind !== "PENDING") return conflictResult(o);
+  if (!pay.claimed && o.kind !== "PENDING" && !(pay.code !== null && o.kind === "UNCERTAIN")) return conflictResult(o); // ล้มก่อนรู้ผล + ไม่แน่ใจ ⇒ UNCERTAIN เหมือนเดิม
   if (o.kind === "UNCERTAIN") return uncertainResult(o);
   if (o.kind === "CANCELLED") return conflictResult(o);
   if (o.kind === "PENDING") return payFailedResult(posCode ?? "ERROR", orderId, o.view.orderNo, false);
@@ -1257,6 +1259,9 @@ export async function markPaidAs(ctx: TicketScreenCtx, input: unknown) {
   } catch (e) {
     // MAJOR-2: เงินเข้าแล้ว — บันทึกล้มไม่ทับผล
     await logOps("ERROR", "ticket.markPaid", "บันทึก audit รับเงินไม่สำเร็จ — คืนผลจริง", { tenantId: c.tenantId, detail: `${orderId} ${e instanceof Error ? e.message : String(e)}` });
+    // K1.2h ▸ ล้ม/รอล็อกเกิน ⇒ อ่านผลจริงก่อนตอบ (ยกเลิกแทรกแล้ว ⇒ STATE_CONFLICT) ◂
+    const now = await resolvePaymentOutcome(c, orderId, posBound);
+    if (now.kind !== "PAID") return conflictResult(now);
   }
   return paidResult(o);
 }
