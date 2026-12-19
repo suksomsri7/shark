@@ -914,6 +914,10 @@ const MODULE_DEFS: readonly ModuleDef[] = [
       "trips.trip.close": "ปิดทริปและยืนยันลูกค้าที่ไม่มา",
       "trips.booking.fix": "แก้การจองที่บันทึกว่า \"ไม่มา\" เป็น \"เดินทางแล้ว\"",
       // ── /T1.5 ops ──
+      // ── S1.1 supplier ── TRIPS S1.1a1 ▸ ทะเบียนผู้ให้บริการ (ใบ S1.1 §2.1 · edit ⇒ ดูได้ · ต้นทุนใช้ trips.cost.* แยก) ◂
+      "trips.supplier.view": "ดูทะเบียนผู้ให้บริการ",
+      "trips.supplier.edit": "เพิ่ม/แก้/เก็บผู้ให้บริการ",
+      // ── /S1.1 supplier ──
     },
   },
   // TRIPS A1.1 ▸ ชั้นเอเจนซี่ — ค่าตั้งโดเมน agency (คีย์อื่นของโมดูลเพิ่มในใบของตัวเอง A1.2–A2.5) ◂
