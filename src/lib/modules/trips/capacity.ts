@@ -1003,7 +1003,7 @@ const publicRule = (c: Ctx) => isPublic(c) || c.actor.kind === "AGENT";
  */
 async function productGateInTx(tx: Tx, g: Gate, c: Ctx, d: { productId: string; optionId: string | null }): Promise<void> {
   try {
-    const p = await assertProductSellableInTx(tx, { tenantId: g.tenantId, unitId: g.unitId, productId: d.productId, optionId: d.optionId });
+    const p = await assertProductSellableInTx(tx, { tenantId: g.tenantId, unitId: g.unitId, productId: d.productId, optionId: d.optionId }, { forSale: true }); // S1.1a1 ทางถือที่
     if (publicRule(c) && p.status !== "ACTIVE") throw new CapacityAbort("NOT_FOUND");
   } catch (e) {
     if (e instanceof TripProductNotSellableError) throw new CapacityAbort(publicRule(c) || e.code === "NOT_FOUND" ? "NOT_FOUND" : "SLOT_CLOSED");
