@@ -779,7 +779,11 @@
     "SCHEDULE_PAUSED": "This rule is paused — resume it first",
     "HORIZON_OFF": "This product creates departures one trip at a time (not ahead from rules)",
     "STATE_CONFLICT": "This item was changed at the same time — reload and try again",
-    "CURRENCY_NOT_ALLOWED": "The price must use the product's currency"
+    "CURRENCY_NOT_ALLOWED": "The price must use the product's currency",
+    "SUPPLIER_ARCHIVED": "This supplier is archived — restore it before linking it to a product",
+    "PRODUCT_HAS_BOOKINGS": "This product already has bookings, so its supplier cannot change",
+    "SUPPLIER_HAS_COSTS": "This product still has costs from the current supplier — remove them before changing or unlinking the supplier",
+    "SUPPLIER_NOT_WIRED": "Supplier products cannot be sold until supplier booking requests are ready"
   },
   "dates": {
     "wd0": "Sun",
