@@ -65,6 +65,18 @@ export function Note({ tone = "muted", icon, title, children, testId, code }: { 
   );
 }
 
+/** K1.2 b1b ▸ กล่องคำเตือนข้อกฎหมาย ⚖️ (กรอบประ · ภาพ 26 B1#3 B4#3 · OQ261) */
+export function LawNote({ title, text, testId }: { title: string; text: string; testId?: string }) {
+  return (
+    <div data-testid={testId} className="flex gap-2.5 rounded-xl border border-dashed border-[color:var(--color-ink)] px-4 py-3 text-xs">
+      <span aria-hidden className="shrink-0">⚖︎</span>
+      <span className="min-w-0 [overflow-wrap:anywhere]">
+        <b className="text-[color:var(--color-ink)]">{title}</b> · <span className="text-[color:var(--color-muted)]">{text}</span>
+      </span>
+    </div>
+  );
+}
+
 export function Field({ label, hint, children, error }: { label: React.ReactNode; hint?: React.ReactNode; children: React.ReactNode; error?: React.ReactNode }) {
   return (
     <label className="flex min-w-0 flex-col gap-1.5">
@@ -142,6 +154,12 @@ export const Icon = {
   Chevron: () => (
     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden>
       <path d="m6 9 6 6 6-6" />
+    </svg>
+  ),
+  Gear: () => (
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden>
+      <circle cx="12" cy="12" r="3" />
+      <path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z" />
     </svg>
   ),
   People: () => (

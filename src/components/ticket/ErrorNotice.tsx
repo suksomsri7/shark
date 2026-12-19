@@ -5,7 +5,7 @@
 //   รหัสที่ไม่รู้จัก ⇒ ข้อความทั่วไป + รหัสดิบตัวเล็ก
 // ─────────────────────────────────────────────────────────────
 import { useLocale, useTranslations } from "next-intl";
-import { dateTimeLabel, hm, type Fail, useCal } from "./fmt";
+import { dateTimeLabel, dayLabel, hm, lastDayOf, ymdOf, type Fail, useCal } from "./fmt";
 import { Icon, Note } from "./ui";
 
 const UPPER = /^[A-Z][A-Z_]*$/;
@@ -71,6 +71,11 @@ export function useErrorText() {
       }
       case "INSUFFICIENT_ALLOTMENT":
         return { title: d.group === null || d.group === undefined ? t("err.INSUFFICIENT_ALLOTMENT.titleCapacity", { left: num(d.left) }) : t("err.INSUFFICIENT_ALLOTMENT.title", { left: num(d.left) }), hint: t("err.INSUFFICIENT_ALLOTMENT.hint"), known: true, sub };
+      case "SESSION_OVERLAP": {
+        // K1.2 b1b ▸ details {startsAt, endsAt} ของช่วงที่ทับ (ปลายเปิด ⇒ วันสุดท้าย = endsAt − 1 ms)
+        const a = str(d.startsAt), b = str(d.endsAt);
+        return { title: a && b ? t("err.SESSION_OVERLAP.title", { from: dayLabel(ymdOf(a), cal), to: dayLabel(lastDayOf(b), cal) }) : t("err.SESSION_OVERLAP.titleNoDates"), hint: t("err.SESSION_OVERLAP.hint"), known: true, sub };
+      }
       case "PAYMENT_UNCERTAIN":
         return { title: t("err.PAYMENT_UNCERTAIN.title", { orderNo: str(d.orderNo) }), hint: t("err.PAYMENT_UNCERTAIN.hint"), known: true, sub };
       case "PAYMENT_FAILED": {

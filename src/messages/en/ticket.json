@@ -48,8 +48,10 @@
     "event": {
       "sessions": "Sessions",
       "types": "Ticket types",
-      "sell": "Sell at counter"
-    }
+      "sell": "Sell at counter",
+      "periods": "Validity periods"
+    },
+    "settings": "Ticket settings"
   },
   "list": {
     "title": "Tickets / events",
@@ -66,7 +68,9 @@
     "emptyTitle": "No events yet",
     "emptyText": "Press \"Create event\" to start selling · default ticket types come from shop settings and can be changed in ticket settings",
     "emptyReadonly": "No events yet",
-    "readonly": "You can only view this list · creating events needs the \"Create event\" permission from the shop owner"
+    "readonly": "You can only view this list · creating events needs the \"Create event\" permission from the shop owner",
+    "nextWindow": "next period starts <b>{when}</b>",
+    "rowOd": "<b>{n, plural, one {# period} other {# periods}}</b> on sale · sold <b>{sold, number}</b> ({held, number} held) · still for sale <b>{left, number}</b> · {types, plural, one {# type} other {# types}}"
   },
   "when": {
     "today": "today {time}",
@@ -101,7 +105,14 @@
     "footer": "Created as a draft · put it on sale when ready",
     "submit": "Create event",
     "needName": "Enter the event name",
-    "needStart": "Pick the first session start"
+    "needStart": "Pick the first session start",
+    "odDesc": "Customers buy and come any day within the validity period · days valid and entries are set per ticket type",
+    "goSettings": "Go to settings",
+    "odFirstStart": "First validity period starts",
+    "odFirstEnd": "First validity period ends",
+    "odEndHint": "required · this day included",
+    "needOdDates": "Pick the first and the last day of the first validity period",
+    "quotaColOd": "Per period (tickets)"
   },
   "event": {
     "back": "Tickets / events",
@@ -123,7 +134,9 @@
     "editTitle": "Edit event details",
     "cancelledTitle": "This event is cancelled",
     "cancelledText": "No more sales · every session is closed · view only · a cancelled event cannot reopen",
-    "refundNote": "Event cancelled — contact customers about refunds"
+    "refundNote": "Event cancelled — contact customers about refunds",
+    "odDesc": "customers come any day within the validity period",
+    "settings": "Ticket settings"
   },
   "stats": {
     "sold": "Sold",
@@ -268,7 +281,18 @@
       "saved": "Saved:",
       "unsaved": "Not saved:",
       "hint": "Unsaved values are still in their fields — fix them as described and press Save again"
-    }
+    },
+    "odTime": "Validity period",
+    "odFirst": "First day",
+    "odLast": "Last day (included)",
+    "odCutoffHint": "empty = until the last day",
+    "odCutoffDefault": "Until the last day · closes at {time}",
+    "odTimeLocked": "{n, plural, one {# ticket} other {# tickets}} sold, so the period cannot change · only the sales close time can",
+    "odTimeOpen": "No buyers yet · the period can change (no overlaps)",
+    "moved": "The session moved to {date} — the dates on screen moved with it",
+    "movedLink": "Show this session",
+    "outside": "The selected session is not within these dates (its time may have changed)",
+    "outsideLink": "Close panel"
   },
   "types": {
     "intro": "Default quota = per-session quantity new sessions get · change per session in the session panel · one price for all sessions",
@@ -308,7 +332,23 @@
     "blockText": "All {n, number} sessions must pass to save · choose \"New sessions only\" or fix these {m, number} sessions one by one first",
     "tooMany": "{n, number} sessions not started yet, over 500 at a time · choose \"New sessions only\" and change sessions in the session panel",
     "deactivateTitle": "Stop selling \"{name}\"?",
-    "deactivateText": "This type will no longer be sold · sold tickets stay valid"
+    "deactivateText": "This type will no longer be sold · sold tickets stay valid",
+    "validCol": "Valid · entries",
+    "validVal": "{days, plural, one {# day} other {# days}} · {n, plural, one {# entry} other {# entries}}",
+    "validWhole": "whole period · {n, plural, one {# entry} other {# entries}}",
+    "defaultQuotaOd": "Default per period",
+    "quotaOd": "Per period (tickets)",
+    "validDays": "Days valid",
+    "validDaysHint": "from the purchase day (or the first day of the period if bought earlier)",
+    "validDaysEmpty": "empty = valid until the last day of the period",
+    "maxEntries": "Entries allowed",
+    "maxEntriesHint": "1 = a single entry like a normal ticket",
+    "exampleTitle": "Example (period {window})",
+    "exampleRow": "bought {buy} ⇒ valid {from} – {to}",
+    "exampleNone": "bought {buy} ⇒ no longer on sale (period ended)",
+    "exampleToday": "today",
+    "noWindow": "No open validity period yet — add one in the Validity periods tab to see an example",
+    "badValid": "Days valid 1–3,650 (or empty) · entries 1–30"
   },
   "sell": {
     "step1": "1 · Choose a session",
@@ -346,7 +386,19 @@
     "keepPending": "Save as unpaid",
     "readonly": "View only · selling at the counter needs the \"Sell tickets\" permission from the shop owner",
     "noPayPerm": "No permission to record payments · reserve only",
-    "newSale": "Start a new sale"
+    "newSale": "Start a new sale",
+    "step1Od": "1 · Choose a validity period",
+    "noWindows": "No validity periods in these dates",
+    "windowOf": "period {from} – {to}",
+    "validLine": "Valid {from} – {to} · {n, plural, one {# entry} other {# entries}}",
+    "validLineType": "{name}: valid {from} – {to} · {n, plural, one {# entry} other {# entries}}",
+    "validBefore": "Bought before the period starts, so {days, plural, one {# day counts} other {# days count}} from the first day of the period",
+    "validNoRefund": "No refund after expiry (tell the customer before taking payment)",
+    "validNone": "This period can no longer be sold (past the last day)",
+    "odOffTitle": "Open-dated tickets cannot be sold yet",
+    "odOffText": "\"Sell open-dated tickets\" is off in ticket settings (the default) · the owner can turn it on after checking the terms with an adviser",
+    "pickWindow": "Choose a validity period on the left first",
+    "goSettings": "Go to settings"
   },
   "orders": {
     "title": "Orders in this session",
@@ -376,7 +428,11 @@
     "next": "Next step",
     "FORBIDDEN": {
       "title": "You do not have permission for this",
-      "hint": "Ask the shop owner for permission"
+      "hint": "Ask the shop owner for permission",
+      "OPEN_DATED_NOT_ENABLED": {
+        "title": "Open-dated tickets are not enabled for this shop",
+        "hint": "The owner can enable it in Ticket settings › Selling"
+      }
     },
     "NOT_FOUND": {
       "title": "Not found (it may be deleted or belong to another branch)",
@@ -444,6 +500,10 @@
       "RANGE": {
         "title": "Up to 62 days at a time",
         "hint": "Choose a shorter date range"
+      },
+      "CUTOFF_OUTSIDE_WINDOW": {
+        "title": "Sales must close after the first day and no later than the end of the period",
+        "hint": "Pick a close time within the period, or leave it empty (= until the last day)"
       }
     },
     "EVENT_CLOSED": {
@@ -543,7 +603,103 @@
     "UNKNOWN_RESULT": {
       "title": "Result unknown — check the session's order list before trying again",
       "hint": "The connection dropped or the system did not answer, so it may already be saved · trying again from this form reuses the same request and will not sell twice"
+    },
+    "SESSION_OVERLAP": {
+      "title": "This validity period overlaps {from} – {to}",
+      "titleNoDates": "This validity period overlaps another period",
+      "hint": "Start the new period after the last day of the existing one"
+    },
+    "NOT_YET": {
+      "title": "This ticket is not valid yet",
+      "hint": "Ask the customer to come back within the valid dates"
+    },
+    "EXPIRED": {
+      "title": "This ticket has expired",
+      "hint": "No refund after expiry under the shop's terms"
+    },
+    "ALREADY": {
+      "title": "This ticket is already checked in",
+      "hint": "See the first entry time in the scan result"
+    },
+    "VOID": {
+      "title": "This ticket was cancelled",
+      "hint": "Check the customer's order"
+    },
+    "UNPAID": {
+      "title": "The order is not paid",
+      "hint": "Take payment in the Sell at counter tab first"
+    },
+    "WRONG_EVENT": {
+      "title": "This ticket belongs to another event",
+      "hint": "Switch to all events, or direct the customer to the right event"
     }
+  },
+  "law": {
+    "title": "Not legally confirmed",
+    "create": "Expired open-dated tickets are not refunded and days count from purchase — the shop sells them after taking advice; the system does not certify these terms as lawful",
+    "types": "Expired tickets are not refunded and days count from purchase (not from the first entry) · show these terms to customers before they buy · the system does not certify them as lawful"
+  },
+  "period": {
+    "intro": "Validity periods cannot overlap · the last day is included",
+    "add": "Add validity period",
+    "window": "Validity period",
+    "cutoff": "Sales close",
+    "bar": "Sold / capacity",
+    "cutoffEnd": "Until the last day",
+    "span": "{from} – {to}",
+    "empty": "No validity periods overlap these dates",
+    "showing": "Periods overlapping {from} – {to}",
+    "footer": "{n, plural, one {# period} other {# periods}} here · the event has {total, number} (excluding cancelled)",
+    "addTitle": "Add validity period",
+    "first": "First day",
+    "last": "Last day",
+    "lastHint": "included",
+    "needDates": "Pick the first and the last day",
+    "off": "Open-dated selling is switched off · periods cannot be added or sold until the owner turns it on in ticket settings",
+    "noLimit": "no limit"
+  },
+  "checkin": {
+    "title": "Check-in",
+    "descAll": "Check in tickets for any event of this unit",
+    "descEvent": "{name} · {n, number}/{total, number} tickets checked in",
+    "onlyEvent": "This event only · tickets of other events will not pass",
+    "allEvents": "Check in all events",
+    "code": "Ticket code",
+    "placeholder": "Type or scan a ticket code, e.g. TK-XXXXXX",
+    "submit": "Check in",
+    "help": "Type or scan the ticket code (scanners that type into the box work) · the box is ready for the next ticket right after each result",
+    "noPerm": "View only · checking in needs the \"scan check-in\" permission from the shop owner",
+    "pass": "✓ Passed",
+    "passEntry": "✓ Passed · entry",
+    "passLast": "✓ Passed · last entry",
+    "entries": "{n, number} / {max, number}",
+    "validUntil": "Valid until {date}",
+    "left": "{n, plural, one {# entry} other {# entries}} left",
+    "usedUp": "All entries used after this one",
+    "already": "✕ Duplicate — this ticket is already checked in",
+    "alreadyMulti": "✕ Duplicate — all {n, number} entries used",
+    "firstAt": "First entry {date}",
+    "notYet": "✕ Not valid yet",
+    "validFrom": "Valid from {date}",
+    "window": "This ticket is valid {from} – {to} · {n, plural, one {# entry} other {# entries}}",
+    "expired": "✕ Ticket expired",
+    "expiredSub": "Used {n, number} of {max, number} entries · no refund after expiry under the shop's terms",
+    "void": "✕ This ticket was cancelled",
+    "voidSub": "The order was cancelled · the ticket cannot be used",
+    "unpaid": "✕ The order is not paid",
+    "unpaidSub": "Take payment in the event's Sell at counter tab before entry",
+    "wrongEvent": "✕ This ticket belongs to another event",
+    "wrongEventSub": "This page checks in this event only · use \"Check in all events\" to accept every event",
+    "notFound": "✕ No ticket with this code",
+    "notFoundSub": "Check the code or scan again",
+    "unknown": "Result unknown — scan again (the system prevents double counting)",
+    "unknownSub": "Multi-entry passes: the next result shows the entry number — if it skips one, the previous scan was recorded",
+    "recent": "Recent scans",
+    "recentOk": "passed",
+    "recentOkMulti": "passed {n, number}/{max, number}",
+    "recentFail": "not passed",
+    "recentDup": "duplicate",
+    "recentUnknown": "unknown"
   },
   "cal": {
     "wd": {

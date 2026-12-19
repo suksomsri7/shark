@@ -5,8 +5,8 @@
 // ─────────────────────────────────────────────────────────────
 import Link from "next/link";
 import { useLocale, useTranslations } from "next-intl";
-import { ModuleTabs } from "@/components/module-tabs";
 import CreateEventDialog from "./CreateEventDialog";
+import TicketTabs from "./TicketTabs";
 import { addDays, baht, dayLabel, hm, ymdOf, type EventCard, type ListVM, useCal } from "./fmt";
 import { Chip, ReadonlyBar, eventTone } from "./ui";
 
@@ -35,21 +35,15 @@ export default function EventList({ unitSlug, unitName, vm, today }: { unitSlug:
           </Link>
           <h1 className="text-2xl font-semibold">{t("list.title")}</h1>
         </div>
-        {canCreate && <CreateEventDialog unitSlug={unitSlug} defaults={vm.defaultTypesFromK3} />}
+        {canCreate && <CreateEventDialog unitSlug={unitSlug} defaults={vm.defaultTypesFromK3} odEnabled={vm.openDatedEnabled} />}
       </div>
-      <ModuleTabs
-        data-testid="ticket-tabs"
-        items={[
-          { href: base, label: t("tabs.events") },
-          { href: `${base}/checkin`, label: t("tabs.checkin") },
-        ]}
-      />
+      <TicketTabs unitSlug={unitSlug} />
       {!canCreate && <ReadonlyBar>{t("list.readonly")}</ReadonlyBar>}
       {vm.events.length === 0 ? (
         <div data-testid="ticket-empty" className="flex flex-col items-center gap-3 rounded-xl border border-dashed px-5 py-12 text-center">
           <b className="text-base">{canCreate ? t("list.emptyTitle") : t("list.emptyReadonly")}</b>
           {canCreate && <p className="max-w-xl text-sm text-[color:var(--color-muted)]">{t("list.emptyText")}</p>}
-          {canCreate && <CreateEventDialog unitSlug={unitSlug} defaults={vm.defaultTypesFromK3} testId="ticket-create-open-empty" />}
+          {canCreate && <CreateEventDialog unitSlug={unitSlug} defaults={vm.defaultTypesFromK3} odEnabled={vm.openDatedEnabled} testId="ticket-create-open-empty" />}
         </div>
       ) : (
         <div className="flex flex-col gap-3">
@@ -72,8 +66,10 @@ function Card({ e, href, odEnabled, today }: { e: EventCard; href: string; odEna
   const t = useTranslations("ticket");
   const when = useWhen(today);
   const locale = useLocale();
+  const cal = useCal();
   const cancelled = e.status === "CANCELLED";
-  const odOff = e.saleMode === "OPEN_DATED" && !odEnabled;
+  const od = e.saleMode === "OPEN_DATED";
+  const odOff = od && !odEnabled;
   const muted = cancelled || odOff;
   const b = (c: React.ReactNode) => <b className="font-semibold text-[color:var(--color-ink)]">{c}</b>;
   const head = [t(`mode.${e.saleMode === "OPEN_DATED" ? "OPEN_DATED" : "SESSION"}`), e.venue].filter(Boolean).join(" · ");
@@ -98,7 +94,11 @@ function Card({ e, href, odEnabled, today }: { e: EventCard; href: string; odEna
           {!cancelled && (
             <>
               {" · "}
-              {e.nextSession ? t.rich("list.next", { when: when(e.nextSession.startsAt ?? ""), b }) : t("list.noNext")}
+              {e.nextSession
+                ? od
+                  ? t.rich("list.nextWindow", { when: dayLabel(ymdOf(e.nextSession.startsAt ?? ""), cal), b }) // K1.2 b1b ▸ ช่วงใช้ได้ถัดไป (VM มีแค่วันเริ่ม)
+                  : t.rich("list.next", { when: when(e.nextSession.startsAt ?? ""), b })
+                : t("list.noNext")}
             </>
           )}
         </div>
@@ -109,7 +109,7 @@ function Card({ e, href, odEnabled, today }: { e: EventCard; href: string; odEna
               ? t("list.openDatedOff")
               : (
                   <>
-                    {t.rich("list.row", { n: e.openSessions, sold: e.sold, held: e.held, left: e.stillForSale, types: e.typeCount, b })}
+                    {t.rich(od ? "list.rowOd" : "list.row", { n: e.openSessions, sold: e.sold, held: e.held, left: e.stillForSale, types: e.typeCount, b })}
                     {e.minPriceSatang !== null && <> · {t("list.from", { price: baht(e.minPriceSatang) })}</>}
                   </>
                 )}
