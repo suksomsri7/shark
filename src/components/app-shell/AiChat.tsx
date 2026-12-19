@@ -57,6 +57,7 @@ export function AiChat({ seed = null }: { seed?: { text: string; n: number } | n
   const [feedbackBusyId, setFeedbackBusyId] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
   const bottomRef = useRef<HTMLDivElement>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
   // อ่านไฟล์รูปเป็น base64 dataURL (cap ~2MB) — ข้ามไฟล์ที่ใหญ่/ไม่ใช่รูป
@@ -98,9 +99,16 @@ export function AiChat({ seed = null }: { seed?: { text: string; n: number } | n
       });
   }, []);
 
+  // MCP ▸ เลื่อนเฉพาะ "รายการข้อความ" ไปท้ายสุด — เดิม scrollIntoView เลื่อนทุกชั้น จึงดึงส่วนที่เลื่อนของแผง (การ์ดยืนยัน) กลับขึ้นบนสุดทุกครั้งที่กดยืนยัน/ส่ง ◂
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ block: "end" });
+    const list = bottomRef.current?.parentElement;
+    if (list) list.scrollTop = list.scrollHeight;
   }, [messages, proposals, plans, pending]);
+  // ผลของการกดยืนยัน/ยกเลิก (notice/error) อยู่ท้ายส่วนที่เลื่อน ⇒ เลื่อนลงให้เห็น
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (el && (notice || error)) el.scrollTop = el.scrollHeight;
+  }, [notice, error]);
 
   // POS P3.9U ▸ CD-P39U-2: อ่าน seed ครั้งเดียวต่อการเปิด (n) → ช่องพิมพ์ ◂
   useEffect(() => {
@@ -114,6 +122,8 @@ export function AiChat({ seed = null }: { seed?: { text: string; n: number } | n
     // ส่งได้เมื่อมีข้อความหรือมีรูปแนบ — แนบรูปอย่างเดียว ใช้ข้อความเริ่มต้นให้ AI ช่วยอ่าน
     if ((!t && imgs.length === 0) || pending) return;
     const sendText = t || "ช่วยอ่านรูป/ใบเสร็จนี้ให้หน่อย";
+    // MCP ▸ ส่งข้อความตอนเลื่อนลงไปอยู่ที่การ์ด ⇒ พากลับขึ้นไปที่รายการข้อความ (อยู่บนสุดของส่วนเลื่อน) ให้เห็นข้อความที่ส่งและคำตอบ ◂
+    if (scrollRef.current) scrollRef.current.scrollTop = 0;
     if (!override) {
       setText("");
       setImages([]);
@@ -337,9 +347,11 @@ export function AiChat({ seed = null }: { seed?: { text: string; n: number } | n
   }
 
   return (
-    <div className="flex flex-col gap-3">
+    <div className="flex min-h-0 flex-1 flex-col gap-3">
       <AiQuotaBar quota={state.quota} />
-      <div className="flex max-h-[50vh] min-h-40 flex-col gap-2 overflow-y-auto">
+      {/* MCP ▸ ส่วนที่เลื่อน = ข้อความ + การ์ดยืนยัน + ผลลัพธ์ · ช่องพิมพ์ด้านล่างอยู่กับที่เสมอ (แผงสูงไม่เกินจอ — ดู AiDock) ◂ */}
+      <div ref={scrollRef} data-testid="ai-scroll" className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto">
+      <div className="flex max-h-[50vh] min-h-40 shrink-0 flex-col gap-2 overflow-y-auto">
         {messages.length === 0 && (
           <p className="py-6 text-center text-sm text-[color:var(--color-muted)]">
             สวัสดีครับ ถามเรื่องการใช้งาน ให้ช่วยคิดเรื่องธุรกิจ หรือสั่งให้ช่วยทำรายการแทนได้เลย
@@ -508,7 +520,7 @@ export function AiChat({ seed = null }: { seed?: { text: string; n: number } | n
             >
               {destructive ? (p.fence?.irreversible ? "ผู้ช่วยขอยืนยันสองชั้น — งานนี้ย้อนกลับไม่ได้" : "ผู้ช่วยขอยืนยันการลบ/ยกเลิกถาวร") : "ผู้ช่วยขอยืนยันก่อนทำ"}
             </div>
-            <p className="mt-1 text-sm">{p.summary}</p>
+            <p className="mt-1 whitespace-pre-wrap break-words text-sm">{p.summary}</p>
             {p.fence?.irreversible && (
               <div data-testid="ai-fence-irreversible" className="mt-2 rounded-lg border p-2 text-xs" style={{ borderColor: "var(--color-danger)" }}>
                 <div className="font-semibold" style={{ color: "var(--color-danger)" }}>{p.fence.irreversible.titleTh}</div>
@@ -639,6 +651,7 @@ export function AiChat({ seed = null }: { seed?: { text: string; n: number } | n
         </p>
       )}
       {error && <p className="text-sm text-[color:var(--color-danger)]">{error}</p>}
+      </div>
 
       {/* รูปที่แนบไว้ (รอส่ง) — แตะกากบาทเพื่อลบ */}
       {images.length > 0 && (

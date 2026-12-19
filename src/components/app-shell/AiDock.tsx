@@ -35,8 +35,9 @@ export function AiDock() {
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center sm:items-center">
       <div className="absolute inset-0 bg-black/30" onClick={() => setOpen(false)} />
-      <div className="relative w-full rounded-t-2xl bg-[color:var(--color-surface)] p-5 shadow-[0_-4px_20px_rgba(0,0,0,0.12)] sm:max-w-md sm:rounded-2xl">
-        <div className="mb-3 flex items-start justify-between gap-2">
+      {/* MCP ▸ แผงสูงไม่เกินจอ + หัว (ปุ่มปิด) และช่องพิมพ์อยู่กับที่ · ข้อความ+การ์ดเลื่อนในตัว (ส่วนเลื่อนอยู่ใน AiChat) — เดิมการ์ดยืนยันหลายใบดันแผงล้นจอ ปุ่มปิด/ช่องพิมพ์/ปุ่มยืนยันกดไม่ถึง ◂ */}
+      <div className="relative flex max-h-[100dvh] w-full flex-col rounded-t-2xl bg-[color:var(--color-surface)] p-5 shadow-[0_-4px_20px_rgba(0,0,0,0.12)] sm:max-h-[90vh] sm:max-w-md sm:rounded-2xl">
+        <div className="mb-3 flex shrink-0 items-start justify-between gap-2">
           <div>
             <h2 className="text-base font-semibold">ผู้ช่วย AI</h2>
             <p className="text-xs text-[color:var(--color-muted)]">ผู้ช่วยอัจฉริยะประจำกิจการของคุณ</p>
@@ -50,7 +51,9 @@ export function AiDock() {
             ✕
           </button>
         </div>
-        <AiChat seed={seed} /* POS P3.9U ▸ CD-P39U-2 ◂ */ />
+        <div className="flex min-h-0 flex-1 flex-col">
+          <AiChat seed={seed} /* POS P3.9U ▸ CD-P39U-2 ◂ */ />
+        </div>
       </div>
     </div>
   );
