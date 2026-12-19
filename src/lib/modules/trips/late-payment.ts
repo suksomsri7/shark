@@ -161,9 +161,10 @@ async function decideOf(db: Tx, g: CGate, b: MoneyBooking, d: BerthDepRow, sella
   // D5 + เงื่อนไขของ D.1(1) holdSeatsSql: คอลัมน์ cutoffAt เลยแล้ว ⇒ CUTOFF (ตัดสินแล้วถือต้องไม่ล้ม · P8)
   const block = blockOf(d, policy, g.tz, "COUNTER", now, false) ?? (d.cutoffAt && new Date(d.cutoffAt).getTime() <= now.getTime() ? "CUTOFF" : null);
   // L1.4a3 §5.2: ฟื้นได้ = ผังไม่เปลี่ยนรุ่นตั้งแต่คิดราคา (A3-m2) ∧ ชุดเดิมเหมาเคบิน ∧ |unitIds| = ที่นั่งของ snapshot · publicLeft = เตียงเดิมว่างครบ (s.seats) / ไม่ครบ (0 ⇒ SOLD_OUT · A3-m4)
+  //   r1 m1: + ตัวนับของรอบต้องรับได้ (เพรดิเคตเดียวกับ holdBerthCountersSql · P8) — ตัวนับเพี้ยน ⇒ REFUND SOLD_OUT (บันทึกเงินได้) ไม่ใช่ INTEGRITY
   const snapPlan = isRec(b.policySnapshot) ? (b.policySnapshot.deckPlanVersionId ?? null) : null;
   const revive = !bf || (bf.reviveable && snapPlan === d.deckPlanVersionId && bf.unitIds.length === s.seats);
-  const facts = { clean: b.paidSatang === 0 && b.refundedSatang === 0 && !hadLate, amountSatang: amount, payableSatang: s.payable, sellable: sellable && revive, cancelKind: await departureCancelKindOf(db, g, d.id), block, depStatus: d.status, publicLeft: bf ? (bf.free ? s.seats : 0) : publicLeftOf(d), seats: s.seats, dueNowSatang: dueNow };
+  const facts = { clean: b.paidSatang === 0 && b.refundedSatang === 0 && !hadLate, amountSatang: amount, payableSatang: s.payable, sellable: sellable && revive, cancelKind: await departureCancelKindOf(db, g, d.id), block, depStatus: d.status, publicLeft: bf ? (bf.free && publicLeftOf(d) >= s.seats ? s.seats : 0) : publicLeftOf(d), seats: s.seats, dueNowSatang: dueNow };
   // D8 อ่านเฉพาะเมื่อ D1–D7 ผ่าน (ลำดับตาราง)
   const pre = lateDecisionOf({ ...facts, promoOk: true });
   const promo = pre.ok && pre.outcome === "REVIVED" ? await promoPlanOf(db, g, b, now) : { ok: true, reopen: [] };
@@ -302,7 +303,7 @@ export async function acceptLatePayment(ctx: TripCtx, input: unknown, opts?: Tri
         // L1.4a3: รอบเตียง ⇒ ถือชุดเตียงเดิมแบบเหมา (1a/1c ซ้ำของ tx เดียว = ไม่รอ · FREE→HELD + held+n) แล้ว INSERT hold ด้วย id/unitIds เดิม (แบบ REHOLD) · ทัวร์ทางเดิม
         let berth: { holdId: string; unitIds: string[]; cabinTypeId: string | null } | undefined;
         if (bf) {
-          const hb = await holdBerthsForBasketInTx(tx, sc, { departureId: d.id, unitIds: bf.unitIds, holdId: `th_${randomBytes(16).toString("hex")}`, mode: "WHOLE", policy: pol.policy });
+          const hb = await holdBerthsForBasketInTx(tx, sc, { departureId: d.id, unitIds: bf.unitIds, holdId: `th_${randomBytes(16).toString("hex")}`, mode: "WHOLE", policy: pol.policy, expectCabinTypeId: bf.cabinTypeId });
           if (!hb.ok) throw new CapacityAbort(hb.code, hb.details);
           berth = { holdId: hb.value.holdId, unitIds: bf.unitIds, cabinTypeId: hb.value.cabinTypeId };
         } else await reserveInTx(tx, sc, [{ layer: "1a", table: "TripDeparture", id: d.id, sortKey: d.id }], { op: "HOLD", qtyPublic: s.seats, qtyAllot: 0, policies: pol.policies });

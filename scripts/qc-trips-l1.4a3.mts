@@ -47,6 +47,7 @@
 // OC-13 L-x ใช้ทางคืนเงินเต็ม (requestTripRefund → decideTripRefund → executeTripRefund) ไม่ใช่ cancelTripBooking
 // OC-14 N: ค่าตรึงจำนวนคำสั่ง SQL วัดบนฐาน @4e419a894 หลังอุ่นเครื่องหนึ่งครั้ง (นับแบบ N-5: ไม่นับ BEGIN/COMMIT/SET/SAVEPOINT) · "ผลทุกไบต์" = value ทั้งก้อนเท่าค่าที่คิดจากฐาน
 // OC-15 seatsLeftNow ของผล NOT_SELLABLE ไม่ตรึง (ใบนิยามเฉพาะเตียงเดิมว่างครบ/ไม่ครบ)
+// r1 (19 ธ.ค. · มติผู้คุม · ผู้สร้างเพิ่มตามผลตรวจข้อสอบซ้ำด้วย mutant + ผลตรวจโค้ด m1): L-13 (M4b) L-14 (M19) R-11 (M11) R-12 (M12 ตรง+กลับ) R-13 (m1 ตัวนับเต็ม) V-9 (M15)
 // OC-16 ฟิกซ์เจอร์ใช้สินค้า DRAFT (§5.9: พนักงานขาย DRAFT ได้ · §3.1) — ไม่ตั้ง ACTIVE
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -888,6 +889,25 @@ try {
     ok(iDep >= 0 && iUnit > iDep && iRef > iUnit, `ลำดับ 1a ${iDep} · 1c ${iUnit} · ตัดสิน ${iRef}`);
     ok(!sql.slice(0, iRef).some((x) => /"TripUnit"/.test(x) && /"holdId"\s*=\s*ANY/i.test(x) && /FOR UPDATE/i.test(x)), "ล็อก TripUnit ด้วย holdId ก่อนตัดสิน");
   });
+  // ── r1 (ผลตรวจข้อสอบซ้ำด้วย mutant · M4b M19 รอด) ──
+  await st2("L-13", "r1 M4b: berthReviveFactsTx unitIds ซ้ำ [u1,u1,u2] ของ D1 (ใต้ 1a · lock) ⇒ {reviveable:false, free:false, cabinTypeId:null} · ไม่มีคำสั่ง SQL · ตัวควบคุมบวก [u1,u2] ⇒ true", async () => {
+    const { v, p } = await fx(); const d = await fixt("รอบ", () => mkBerthDep(v, p, nextDate()));
+    const d1 = sorted(await ids(d, ["D1"])); eq(d1.length, 2, "D1 สองเตียง");
+    const m = await bfCall(d, [d1[0], d1[0], d1[1]], true); eq([bfView(m.out), m.sql.length], [[false, false, null], 0], "unitIds ซ้ำ");
+    eq(bfView((await bfCall(d, d1, true)).out), [true, true, v.types.D], "ตัวควบคุมบวก");
+  });
+  await st2("L-14", "r1 M19: เตียงที่ไม่อยู่ในผังของเคบินที่แตะ (ตั้งตรงฐาน: แถวเตียงเสริม F1/x ย้าย cabinId ไป D1 · berthId ยังเป็นของ F1) ⇒ [D1 หลัก + แถวนั้น] reviveable false · ตัวควบคุมบวก D1 หลัก ⇒ true · คืนค่าแล้ว", async () => {
+    const { v, p } = await fx(); const d = await fixt("รอบ", () => mkBerthDep(v, p, nextDate()));
+    const d1 = sorted(await ids(d, ["D1"])); const x = await extraUnit(d, "F1"); ok(x !== "", "มีเตียงเสริม F1");
+    const d1cab = await cab(d, "D1"), f1cab = await cab(d, "F1");
+    eq(bfView((await bfCall(d, d1, true)).out), [true, true, v.types.D], "ตัวควบคุมบวก");
+    await fixt("ย้าย cabinId ของแถว F1/x ไป D1", async () => { await pool.query(`UPDATE "TripUnit" SET "cabinId" = $2 WHERE id = $1`, [x, d1cab]); });
+    try {
+      eq((await bfCall(d, sorted([...d1, x]), true)).out.reviveable, false, "เตียงนอกผังของเคบิน D1");
+      eq((await bfCall(d, sorted([...d1, x]), false)).out.reviveable, false, "เตียงนอกผังของเคบิน D1 (ไม่ล็อก)");
+    } finally { await pool.query(`UPDATE "TripUnit" SET "cabinId" = $2 WHERE id = $1`, [x, f1cab]); }
+    eq(await invOf(d), [], "คืนค่าแล้วสะอาด");
+  });
   groupLine("L");
 
   // ═══════════════ R ฟื้นไม่ได้ ═══════════════
@@ -950,6 +970,53 @@ try {
     eq(fmt([await moneyOf(b.id), await refundsOf(b.id), await holdsOfBk(b.id), await fpUnits(b.dep), await counters(b.dep), (await bkRow(b.id)).version]), s0, "ไม่มีการเขียน");
     // ตัวควบคุมบวก: ร้าน A รับได้ (ผลใดก็ได้ที่ ok) ⇒ ข้อนี้ไม่เขียวเพราะการจองรับเงินไม่ได้เลย
     const own = await acceptRaw(inp); ok(own.ok === true, `ร้าน A ${fmt(own)}`);
+  });
+  // ── r1 (ผลตรวจข้อสอบซ้ำด้วย mutant · M11 M12 รอด) + ผลตรวจโค้ด m1 ──
+  await st2("R-11", "r1 M11: |unitIds| ≠ ที่นั่ง (เหมา F1 2 คน แล้วต่อ TripHold.unitIds ด้วยเตียงเสริม F1/x ตรงฐาน ⇒ 3 id · ครอบเคบิน · ประเภทเดียว · อยู่ในผัง · ว่าง) ⇒ REFUND NOT_SELLABLE · ทำนายตรง · เตียง/ตัวนับไม่ถูกแตะ", async () => {
+    const b = await lateBooking({ cabins: ["F1"] }); const x = await extraUnit(b.dep, "F1"); ok(x !== "" && !b.unitIds.includes(x), "เตียงเสริม F1 ไม่อยู่ในชุดเดิม");
+    await fixt("ต่อ unitIds", async () => { await pool.query(`UPDATE "TripHold" SET "unitIds" = array_append("unitIds", $2) WHERE id = $1`, [b.holdId, x]); });
+    const qv = V(await quoteRaw(b.id, b.payable), "quote"); eq([R(qv.predicted).outcome, R(qv.predicted).reason], ["REFUND", "NOT_SELLABLE"], "ทำนาย");
+    const s = await state0(b.dep); const { inp, r } = await lateQA("R-11", b); await refundOk(b, r, inp, "NOT_SELLABLE", s.fp, s.c, "R-11");
+  });
+  /** hold เก่ากว่าของการจองเดียวกัน (ตัวควบคุม · ตั้งตรงฐาน): สำเนาแถว hold ล่าสุด · EXPIRED · createdAt − 1 ชม. · unitIds ที่ให้ */
+  const olderHold = async (srcId: string, unitIds: string[]): Promise<string> => {
+    const cl = (await cols("TripHold")).map((c) => c.column_name); const nid = rid("h0");
+    const sel = cl.map((k) => (k === "id" ? "$2" : k === "idempotencyKey" ? `"idempotencyKey" || '_h0'` : k === "createdAt" ? `"createdAt" - interval '1 hour'` : k === "unitIds" ? "$3::text[]" : k === "status" ? "'EXPIRED'" : `"${k}"`));
+    await pool.query(`INSERT INTO "TripHold" (${cl.map((k) => `"${k}"`).join(",")}) SELECT ${sel.join(",")} FROM "TripHold" WHERE id = $1`, [srcId, nid, unitIds]);
+    return nid;
+  };
+  await st2("R-12", "r1 M12: อ่าน hold ล่าสุด ไม่ใช่เก่าสุด — การจองมี hold เก่ากว่า (EXPIRED · unitIds = D2 · ตั้งตรงฐาน) · ฉากตรง: D2 ถูกคนอื่นถือ · D1 (hold ล่าสุด) ว่าง ⇒ ทำนาย+รับ REVIVED บน D1 · D2 ไม่ถูกแตะ · ฉากกลับ: D1 ถูกถือ · D2 ว่าง ⇒ ทำนาย+รับ REFUND SOLD_OUT (ไม่ฟื้นบน D2)", async () => {
+    // ฉากตรง
+    const a = await lateBooking({ cabins: ["D1"] }); const a2 = sorted(await ids(a.dep, ["D2"]));
+    const h0a = await fixt("hold เก่า D2 + ผู้อื่นถือ D2", async () => { const h0 = await olderHold(a.holdId, a2); await holdOk(SC({ now: at(HOUR) }), a.dep, a2); return h0; });
+    const d2fp0 = fmt(await unitRows(a2));
+    const qa = V(await quoteRaw(a.id, a.payable), "quote ตรง"); eq([R(qa.predicted).outcome, R(qa.predicted).reason ?? null], ["REVIVED", null], "ทำนาย ฉากตรง");
+    const ia = await lateIn(a); const ra = await acceptRaw(ia); noIntegrity([ra], "ฉากตรง");
+    const va = V(ra, "ฉากตรง"); eq([va.outcome, va.reason ?? null], ["REVIVED", null], "ผล ฉากตรง");
+    const nw = (await holdsOfBk(a.id)).filter((h) => h.id !== a.holdId && h.id !== h0a);
+    eq(nw.map((h) => [h.status, sorted(strs(h.unitIds))]), [["CONVERTED", a.unitIds]], "hold ใหม่ = เตียง D1 (hold ล่าสุด)");
+    eq((await unitRows(a.unitIds)).map((u) => u.status), a.unitIds.map(() => "SOLD"), "D1 SOLD");
+    eq(fmt(await unitRows(a2)), d2fp0, "D2 ไม่ถูกแตะ"); await binv(a.dep, "R-12 ฉากตรง");
+    // ฉากกลับ
+    const b = await lateBooking({ cabins: ["D1"] }); const b2 = sorted(await ids(b.dep, ["D2"]));
+    await fixt("hold เก่า D2 + ผู้อื่นถือ D1", async () => { await olderHold(b.holdId, b2); await holdOk(SC({ now: at(HOUR) }), b.dep, b.unitIds); });
+    const qb = V(await quoteRaw(b.id, b.payable), "quote กลับ"); eq([R(qb.predicted).outcome, R(qb.predicted).reason], ["REFUND", "SOLD_OUT"], "ทำนาย ฉากกลับ");
+    const s = await state0(b.dep); const ib = await lateIn(b); const rb = await acceptRaw(ib); noIntegrity([rb], "ฉากกลับ");
+    const vb = V(rb, "ฉากกลับ"); eq([vb.outcome, vb.reason], ["REFUND", "SOLD_OUT"], "ผล ฉากกลับ");
+    await refundMoneyOk(b, vb, num(ib.amountSatang), "R-12 ฉากกลับ");
+    eq([await fpUnits(b.dep), await counters(b.dep)], [s.fp, s.c], "ฉากกลับ: เตียง/ตัวนับไม่ถูกแตะ"); await binv(b.dep, "R-12 ฉากกลับ");
+  });
+  await st2("R-13", "ผลตรวจโค้ด m1: ตัวนับรอบเต็มตรงฐาน (held = capacity − sold − reserved · ตัวควบคุม) ขณะเตียงเดิมว่างครบ ⇒ ทำนาย+รับ ok REFUND SOLD_OUT · บันทึกเงิน RECEIVED 1 + คำขอคืน QUOTED · ไม่ throw · ไม่ INTEGRITY · เตียงไม่ถูกแตะ · คืนตัวนับแล้วข้อคงที่สะอาด", async () => {
+    const b = await lateBooking({ cabins: ["D2"] });
+    const held0 = await fixt("ตัวนับเต็ม", async () => { const h = num((await depRow(b.dep)).held); await pool.query(`UPDATE "TripDeparture" SET held = capacity - sold - reserved WHERE id = $1`, [b.dep]); return h; });
+    try {
+      const fp0 = await fpUnits(b.dep);
+      const qv = V(await quoteRaw(b.id, b.payable), "quote"); eq([R(qv.predicted).outcome, R(qv.predicted).reason, num(qv.seatsLeftNow)], ["REFUND", "SOLD_OUT", 0], "ทำนาย");
+      const inp = await lateIn(b); const r = await acceptRaw(inp); noIntegrity([r], "R-13");
+      ok(r.ok === true, `รับเงินไม่ได้ ${fmt(r)}`); const val = V(r, "R-13"); eq([val.outcome, val.reason], ["REFUND", "SOLD_OUT"], "ผล");
+      await refundMoneyOk(b, val, num(inp.amountSatang), "R-13"); eq((await holdsOfBk(b.id)).length, 1, "ไม่มี hold ใหม่"); eq(await fpUnits(b.dep), fp0, "เตียงไม่ถูกแตะ");
+    } finally { await pool.query(`UPDATE "TripDeparture" SET held = $2 WHERE id = $1`, [b.dep, held0]); }
+    await binv(b.dep, "R-13 หลังคืนตัวนับ");
   });
   groupLine("R");
 
@@ -1209,6 +1276,18 @@ try {
   await st2("V-8", `งบคำสั่ง (OC-8): VM (canViewBookings + canViewPassengers) ของเรือ 30 เคบิน (มีถือ/ขาย/การจองรอชำระ) ≤ 10 · เท่าเรือ 10 เคบิน · เท่าค่าบนฐาน (${VM_SQL_PIN}) — ไม่เพิ่มคำสั่ง`, async () => {
     const m = await vmBudget(); INFO.push(`V-8: คำสั่ง VM เรือเล็ก ${m.small} · เรือ 30 เคบิน ${m.big}`);
     ok(m.small <= 10 && m.big <= 10 && m.small === m.big, `คำสั่ง ${m.small} / ${m.big}`); eq(m.big, VM_SQL_PIN, "เท่าค่าบนฐาน");
+  });
+  await st2("V-9", "r1 M15: sharedOpen เฉพาะเคบิน sellPerBerth — D1 (ขายเหมาเท่านั้น) มีผู้อยู่ 1 เตียง (ตั้งตรงฐาน HELD ผูก hold ของ D2 · ตัวควบคุม) + FREE 1 ⇒ ไม่อยู่ใน sharedOpen · sale.berths [1, WHOLE_ONLY] · ตัวควบคุมบวก S1 ถือ 1 (ANY) อยู่", async () => {
+    const f = await fx(); const fr = await fixt("รอบ ANY + D1 ผู้อยู่ 1 + S1 ถือ 1", async () => {
+      const dd = (await shareDep("ANY", false, f)).d; const hD2 = await holdOk(SC(), dd, await ids(dd, ["D2"]));
+      okR(await holdS(dd, [await berthOf(dd, "S1", "ล่าง")]), "S1 ล่าง");
+      const u = sorted(await ids(dd, ["D1"]))[0]; await pool.query(`UPDATE "TripUnit" SET status = 'HELD', "holdId" = $2 WHERE id = $1`, [u, hD2]); return { dd, u };
+    });
+    try {
+      const vm = await vmOf(fr.dd, { bk: true, pax: true });
+      eq(sharedOf(vm).map((x) => x.cabinCode), ["S1"], "sharedOpen มีเฉพาะ S1");
+      eq(saleB(vm, "D1"), [1, "WHOLE_ONLY"], "D1 sale.berths");
+    } finally { await pool.query(`UPDATE "TripUnit" SET status = 'FREE', "holdId" = NULL WHERE id = $1`, [fr.u]); }
   });
   groupLine("V");
 
