@@ -19,7 +19,7 @@ export type AgentMediaActions = {
 
 const INPUT = "min-h-11 w-full min-w-0 rounded-lg border border-[color:var(--color-line)] bg-[color:var(--color-surface)] px-3 text-sm text-[color:var(--color-ink)]";
 const AREA = "min-h-20 w-full min-w-0 rounded-lg border border-[color:var(--color-line)] bg-[color:var(--color-surface)] px-3 py-2 text-sm text-[color:var(--color-ink)]";
-const ERR_REASONS = ["MEDIA_TYPE", "MEDIA_SIZE", "MEDIA_LIMIT", "MEDIA_PRODUCT", "MEDIA_FILE", "GENERAL_MEDIA_UNRESTRICTED_ONLY", "UPLOAD_FAILED"];
+const ERR_REASONS = ["MEDIA_TYPE", "INVALID_FILE", "MEDIA_SIZE", "MEDIA_LIMIT", "MEDIA_PRODUCT", "MEDIA_FILE", "GENERAL_MEDIA_UNRESTRICTED_ONLY", "UPLOAD_FAILED"];
 const pick = (v: { th: string; en: string }, locale: string) => (locale === "en" && v.en ? v.en : v.th || v.en);
 const sizeOf = (n: number) => (n >= 1024 * 1024 ? `${(n / (1024 * 1024)).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
 

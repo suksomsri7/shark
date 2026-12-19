@@ -5,7 +5,7 @@
 // 🔴 สิทธิ์ร้าน: จัดการ = agency.media.manage · อ่าน = agency.media.manage | agency.account.view · ตรวจจากสมาชิกภาพสดทุกคำขอ
 //    หน่วยของหน้าต้องเป็นหน่วย TRIPS ACTIVE ที่ผู้ใช้เข้าถึงได้ · สื่อของสินค้า = สินค้าของหน่วยนี้ · สื่อทั่วไป (ไม่ผูกสินค้า) แก้/ลบได้เฉพาะผู้ใช้ที่ไม่จำกัดหน่วย
 //    รายการ/id ที่ไม่อยู่ในขอบเขตของหน้า ⇒ NOT_FOUND (ไม่บอกว่ามีจริง)
-// 🔴 ไฟล์: ชนิดจากเนื้อไฟล์ (sniff + โครงสร้างรูป/ท้าย PDF) ไม่เชื่อชนิด/ชื่อที่ผู้ส่งประกาศ · jpeg png webp pdf ≤ 8 MB (เพดาน proxy 10 MB รวม multipart)
+// 🔴 ไฟล์: ชนิดจากเนื้อไฟล์ (sniff + โครงสร้างรูป/ท้าย PDF) ไม่เชื่อชนิด/ชื่อที่ผู้ส่งประกาศ · jpeg png webp pdf ≤ 8 MB (ผู้คุมรับรอง) · ภาพด้านใด > 10,000 px / PDF มี /JavaScript /JS /OpenAction /Launch ⇒ INVALID_FILE
 //    ชื่อไฟล์ของผู้ส่งไม่ถูกใช้/เก็บเลย (ที่เก็บตั้งชื่อสุ่ม t/<ร้าน>/attachment/<uuid>.<ext>) · FileKind ATTACHMENT สาธารณะ (สื่อสำหรับเผยแพร่ · Q7)
 //    ≤ 200 รายการต่อร้าน (ล็อก advisory ต่อร้านใน tx) · อัปโหลดสำเร็จแต่บันทึกแถวล้ม ⇒ ลบไฟล์ทิ้ง
 // 🔴 ตาราง tenant ผ่าน tenantDb เท่านั้น · audit ใน tx เดียวกับการเขียน · บริการไม่ throw (guarded)
@@ -53,7 +53,8 @@ const str = (v: unknown): string => (typeof v === "string" ? v : "");
 const textOf = (v: unknown, k: "th" | "en"): string => (isRec(v) && typeof v[k] === "string" ? (v[k] as string) : "");
 
 // ═══════════════ ไฟล์ ═══════════════
-/** ชนิดจริงของไฟล์สื่อ — sniff (ตระกูลเดียวกับที่ประกาศ) ∩ ชนิดที่รับ ∩ โครงสร้างจริง (รูป: หัวไฟล์ครบ · PDF: มี %%EOF ท้ายไฟล์) · null = ไม่รับ */
+/** ชนิดจริงของไฟล์สื่อ — sniff (ตระกูลเดียวกับที่ประกาศ) ∩ ชนิดที่รับ ∩ โครงสร้างจริง (รูป: หัวไฟล์ครบ · PDF: มี %%EOF ท้ายไฟล์) · null = ไม่รับ
+ *  (ไฟล์ที่ชนิดถูกแต่อันตราย — มิติภาพเกิน/PDF มีสคริปต์ — ตัดสินแยกที่ agentMediaDangerOf) */
 export function agentMediaTypeOf(data: Uint8Array, declared: string): string | null {
   const real = sniffedAttachmentType(data, declared);
   if (!real || !AGENT_MEDIA_TYPES.has(real)) return null;
@@ -62,6 +63,45 @@ export function agentMediaTypeOf(data: Uint8Array, declared: string): string | n
     return tail.includes("%%EOF") ? real : null;
   }
   return portalLogoTypeOf(data) === real ? real : null;
+}
+export const AGENT_MEDIA_MAX_DIMENSION = 10_000;
+/** มิติภาพจากหัวไฟล์ (PNG IHDR · JPEG SOFn · WebP VP8/VP8L/VP8X) — อ่านไม่ได้ ⇒ null */
+export function agentMediaDimsOf(b: Uint8Array, type: string): { w: number; h: number } | null {
+  const u16be = (i: number) => (b[i]! << 8) + b[i + 1]!;
+  const u16le = (i: number) => b[i]! + (b[i + 1]! << 8);
+  const u24le = (i: number) => b[i]! + (b[i + 1]! << 8) + (b[i + 2]! << 16);
+  const u32be = (i: number) => (b[i]! << 24 >>> 0) + (b[i + 1]! << 16) + (b[i + 2]! << 8) + b[i + 3]!;
+  if (type === "image/png") return b.length >= 24 ? { w: u32be(16), h: u32be(20) } : null;
+  if (type === "image/jpeg") {
+    let i = 2;
+    while (i + 9 < b.length) {
+      if (b[i] !== 0xff) return null;
+      const m = b[i + 1]!;
+      if (m === 0xff) { i++; continue; }
+      if (m === 0x01 || (m >= 0xd0 && m <= 0xd9)) { i += 2; continue; }
+      if (m >= 0xc0 && m <= 0xcf && m !== 0xc4 && m !== 0xc8 && m !== 0xcc) return { h: u16be(i + 5), w: u16be(i + 7) };
+      if (m === 0xda) return null; // ถึงข้อมูลภาพก่อนเจอ SOF
+      i += 2 + u16be(i + 2);
+    }
+    return null;
+  }
+  if (type === "image/webp" && b.length >= 30) {
+    const chunk = String.fromCharCode(...b.slice(12, 16));
+    if (chunk === "VP8X") return { w: u24le(24) + 1, h: u24le(27) + 1 };
+    if (chunk === "VP8 ") return { w: u16le(26) & 0x3fff, h: u16le(28) & 0x3fff };
+    if (chunk === "VP8L") { const v = b[21]! | (b[22]! << 8) | (b[23]! << 16) | (b[24]! << 24); return { w: (v & 0x3fff) + 1, h: ((v >>> 14) & 0x3fff) + 1 }; }
+  }
+  return null;
+}
+const PDF_ACTIVE = ["/JavaScript", "/JS", "/OpenAction", "/Launch"];
+/** ไฟล์ชนิดถูกแต่อันตรายแบบถูก ๆ: ภาพมิติอ่านไม่ได้/เป็น 0/ด้านใดเกิน 10,000 px · PDF ที่มีชื่อ /JavaScript /JS /OpenAction /Launch ในไฟล์ (ค้นตรงตัว — ชื่อที่เข้ารหัส #xx ไม่จับ · หนี้) ⇒ true */
+export function agentMediaDangerOf(data: Uint8Array, type: string): boolean {
+  if (type === "application/pdf") {
+    const s = Buffer.from(data).toString("latin1");
+    return PDF_ACTIVE.some((k) => s.includes(k));
+  }
+  const d = agentMediaDimsOf(data, type);
+  return !d || d.w < 1 || d.h < 1 || d.w > AGENT_MEDIA_MAX_DIMENSION || d.h > AGENT_MEDIA_MAX_DIMENSION;
 }
 const kindOf = (contentType: string): AgentMediaKind => (contentType === "application/pdf" ? "PDF" : "IMAGE");
 
@@ -154,6 +194,7 @@ export async function addAgentMedia(ctx: AgentMediaCtx, input: unknown, opts: Ag
     if (data.length < 8 || data.length > AGENT_MEDIA_MAX_BYTES) return halt("VALIDATION", "MEDIA_SIZE");
     const real = agentMediaTypeOf(data, i.file.contentType);
     if (!real) return halt("VALIDATION", "MEDIA_TYPE");
+    if (agentMediaDangerOf(data, real)) return halt("VALIDATION", "INVALID_FILE");
     const db = tenantDb({ tenantId: g.tenantId });
     if (i.productId !== undefined) {
       const p = await db.$queryRaw<{ id: string }[]>`
@@ -180,7 +221,13 @@ export async function addAgentMedia(ctx: AgentMediaCtx, input: unknown, opts: Ag
       });
       return { ok: true as const, id };
     } catch (e) {
-      await deleteFileAsset({ tenantId: g.tenantId }, up.assetId, delDeps(opts)).catch(() => undefined);
+      // ลบไฟล์ที่อัปแล้วแต่บันทึกแถวไม่ได้ (แพ้เพดาน/ฐานล้ม) — ลบล้ม = WARN (ไฟล์กำพร้า · ไม่มีตัวกวาด = หนี้)
+      try {
+        const d = await deleteFileAsset({ tenantId: g.tenantId }, up.assetId, delDeps(opts));
+        if (!d.ok) throw new Error("delete");
+      } catch {
+        await logOps("WARN", "agency.media", "ลบไฟล์สื่อการขายที่บันทึกไม่สำเร็จไม่ได้ (ไฟล์กำพร้า)", { tenantId: g.tenantId, detail: JSON.stringify({ fileAssetId: up.assetId }) }).catch(() => undefined);
+      }
       throw e;
     }
   });
@@ -209,7 +256,11 @@ export async function updateAgentMedia(ctx: AgentMediaCtx, input: unknown): Prom
 }
 
 // ═══════════════ เลื่อนลำดับ ═══════════════
-/** สลับกับรายการข้างเคียงในรายการของหน้านี้ แล้วเรียงเลขใหม่ทั้งชุดของหน้า (0..n-1 + ฐานเดิมต่ำสุด) · ขอบบน/ล่าง = ไม่เปลี่ยน (ok) */
+/**
+ * สลับ sortOrder กับรายการข้างเคียงในรายการของหน้านี้ — เขียนแค่สองแถว (ร้านหลายหน่วยไม่ชนลำดับกัน) · ขอบบน/ล่าง = ไม่เปลี่ยน (ok)
+ * ผู้ใช้จำกัดหน่วย: แถวที่เลื่อนและแถวข้างเคียงต้องเป็นสื่อของสินค้า (ข้างเคียงเป็นสื่อทั่วไป ⇒ FORBIDDEN · ไม่ข้ามไปแถวถัดไป — ผู้ดูแลทุกหน่วยจัดลำดับรอบสื่อทั่วไปเอง)
+ * รายการของหน้ามีแค่ สื่อทั่วไป + สื่อสินค้าในหน่วยนี้ ⇒ ข้างเคียงไม่มีทางเป็นสื่อของหน่วยอื่น
+ */
 export async function moveAgentMedia(ctx: AgentMediaCtx, input: unknown): Promise<{ ok: true } | AgencyFail> {
   return guarded("moveAgentMedia", ctx?.tenantId, async () => {
     const i = parseIn(MOVE, input);
@@ -222,10 +273,12 @@ export async function moveAgentMedia(ctx: AgentMediaCtx, input: unknown): Promis
       const k = rows.findIndex((r) => r.id === i.id);
       const j = i.dir === "up" ? k - 1 : k + 1;
       if (j < 0 || j >= rows.length) return;
-      const order = rows.map((r) => r.id);
-      [order[k], order[j]] = [order[j]!, order[k]!];
-      const base = Math.min(...rows.map((r) => r.sortOrder));
-      for (const [n, id] of order.entries()) await tx.agentMediaAsset.updateMany({ where: { id, tenantId: g.tenantId }, data: { sortOrder: base + n } });
+      const a = rows[k]!, b = rows[j]!;
+      if (b.productId === null && !g.unrestricted) return halt("FORBIDDEN", "GENERAL_MEDIA_UNRESTRICTED_ONLY");
+      // ค่าเท่ากัน (ลำดับตัดสินด้วย createdAt/id) ⇒ ดันแถวที่ต้องอยู่หลังไป +1 (ไม่ติดลบ · CHECK sortOrder ≥ 0)
+      const [sa, sb] = a.sortOrder !== b.sortOrder ? [b.sortOrder, a.sortOrder] : i.dir === "down" ? [a.sortOrder + 1, a.sortOrder] : [a.sortOrder, a.sortOrder + 1];
+      await tx.agentMediaAsset.updateMany({ where: { id: a.id, tenantId: g.tenantId }, data: { sortOrder: sa } });
+      await tx.agentMediaAsset.updateMany({ where: { id: b.id, tenantId: g.tenantId }, data: { sortOrder: sb } });
       await audit(tx, g, "agency.media.moved", i.id, { unitId: g.unitId, dir: i.dir });
     });
     return { ok: true as const };

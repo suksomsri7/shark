@@ -3,7 +3,8 @@
 // agency/media-actions.ts — server action ของจอ "สื่อการขายสำหรับเอเจนซี่" ของร้าน (RUN TRIPS A2.4a · ใบ A2.4 §2)
 // 🔴 ส่งออกเฉพาะ async function · ร้าน/ผู้ใช้/หน่วยจาก session + slug ของหน้า (requireUnit) — ไม่รับ tenantId/unitId/ผู้กระทำจากฟอร์ม
 // 🔴 สิทธิ์/ขอบเขตตัดสินที่บริการ (agency/media.ts) จากสมาชิกภาพสดทุกครั้ง · ผลล้ม = { ok:false, code, reason? } ไม่ throw
-// 🔴 ไฟล์ใหญ่เกินเพดานไม่อ่านเข้าหน่วยความจำ · ชนิดจริงตัดสินจากเนื้อไฟล์ที่บริการ · ชื่อไฟล์ของผู้ส่งไม่ถูกส่งต่อ
+// 🔴 Next อ่าน body ของ action ทั้งก้อนก่อนถึงโค้ดนี้ (เพดาน serverActions.bodySizeLimit 12mb ใน next.config) — ด่านขนาดตรงนี้แค่ปฏิเสธก่อนคัดลอกเป็น Uint8Array/ส่งบริการ
+//    ชนิดจริงตัดสินจากเนื้อไฟล์ที่บริการ · ชื่อไฟล์ของผู้ส่งไม่ถูกส่งต่อ
 // ─────────────────────────────────────────────────────────────
 import { requireUnit } from "@/lib/core/context";
 import { assertCan, ForbiddenError, type MembershipCtx } from "@/lib/core/rbac";
@@ -44,6 +45,7 @@ export async function addAgentMediaAction(unitSlug: string, fd: unknown): Promis
   if (!allowed) return FORBIDDEN;
   const file = fd.get("file");
   if (!(file instanceof File) || file.size === 0) return { ok: false, code: "VALIDATION", reason: "MEDIA_FILE" };
+  // body ทั้งก้อนอยู่ในหน่วยความจำแล้ว (Next) — ปฏิเสธก่อนคัดลอกซ้ำ · เพดานจริงของบริการ 8 MB
   if (file.size > AGENT_MEDIA_MAX_BYTES) return { ok: false, code: "VALIDATION", reason: "MEDIA_SIZE" };
   const data = new Uint8Array(await file.arrayBuffer());
   const contentType = typeof file.type === "string" && file.type ? file.type.slice(0, 100) : "application/octet-stream";
