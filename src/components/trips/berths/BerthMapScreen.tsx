@@ -1,9 +1,10 @@
 "use client";
 // TRIPS L1.4 b1 ▸ จอผังเตียงของรอบ ฝั่งร้าน (ภาพ 08b · ฉาก B1 ผังที่ว่าง · B2 กล่องจองเหมาเคบิน · B3 แผง hold) — ใบ L1.4-current §6.1 §6.2
 //   🔴 ตัวเลขทุกตัวมาจากบริการ (ผัง · ราคาตั้ง · ใบเสนอ) · ไม่คิดราคา/ความจุเอง · ทุกจุดเรียก action ผ่าน guarded() — ไม่ได้คำตอบ ⇒ "ไม่ทราบผล ให้ดูผังก่อนทำซ้ำ"
-//   🔴 ไม่วาด: ขายแยกเตียง/ช่องเพศ/กล่องยืนยันแชร์ (b2) · hold เอเจนซี่ (L1.12) · โควตา · ยอดเงินรายเคบิน/ลำ · ชื่อแขก · ย้าย/อัปเกรด
-//   มือถือ (≤ 640): ดูผัง + ถือทีละห้อง / ต่ออายุ / ปล่อย เท่านั้น
-import { useCallback, useMemo, useRef, useState, type ReactNode } from "react";
+//   b2 ▸ B4 ขายแยกเตียง/แชร์ (ห้องที่มีผู้เข้าพักแล้วเลือกเตียงที่ว่าง · ห้องว่างสลับทั้งห้อง/แยกเตียงในกล่องจอง) · B4c · B6 · หนี้ b1: ไม่มีป้าย "แยกเตียง · เต็ม"
+//   🔴 ไม่วาด: hold เอเจนซี่ (L1.12) · โควตา · ยอดเงินรายเคบิน/ลำ · ชื่อแขก · ย้าย/อัปเกรด
+//   มือถือ (≤ 640): ดูผัง + ถือทีละห้อง / ต่ออายุ / ปล่อย เท่านั้น (ไม่มีแยกเตียง/ช่องเพศ/กล่องยืนยันแชร์ — บอกให้ใช้จอใหญ่)
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useLocale, useTranslations } from "next-intl";
 import { loadBerthsAction } from "@/app/app/u/[unitSlug]/trips/departures/[departureId]/berths/actions";
@@ -13,6 +14,7 @@ import type { BerthMapC, CabinC } from "./berth-types";
 import { STRIPES, bedClass, guarded, money, nameOf, useAt } from "./berth-ui";
 import BookBox, { bedsOf, type PickState } from "./BerthBook";
 import HoldPanel from "./BerthHold";
+import { byBedOk, freeMains } from "./BerthShare";
 
 export type Notice = { tone: "ok" | "err" | "unknown"; text: string; link?: { href: string; label: string } } | null;
 type Focus = { kind: "hold"; holdId: string; cabinId: string } | { kind: "info"; cabinId: string } | null;
@@ -56,12 +58,37 @@ export default function BerthMapScreen({ unitSlug, initial }: { unitSlug: string
     const next = g.r.map;
     if (next.header.versionId !== map.header.versionId) setPlanChanged(next.header.version);
     setMap(next);
-    // เลือกไว้แต่ไม่ว่างแล้ว ⇒ เอาออก · hold ที่โฟกัสหายไป ⇒ ปิดแผง
-    const ok = new Set(next.decks.flatMap((d) => d.cabins).filter((c) => c.sale.canWhole).map((c) => c.cabinId));
-    setPicks((p) => Object.fromEntries(Object.entries(p).filter(([id]) => ok.has(id))));
+    // เลือกไว้แต่ไม่ว่างแล้ว ⇒ เอาออก (แยกเตียง: ตัดเตียงที่ไม่ว่างแล้ว) · hold ที่โฟกัสหายไป ⇒ ปิดแผง
+    const nc = new Map(next.decks.flatMap((d) => d.cabins).map((c) => [c.cabinId, c]));
+    setPicks((p) =>
+      Object.fromEntries(
+        Object.entries(p).flatMap(([id, v]) => {
+          const c = nc.get(id);
+          if (!c) return [];
+          if (v.mode === "BERTH") {
+            if (!byBedOk(c)) return [];
+            const free = new Set(freeMains(c).map((b) => b.unitId));
+            const beds = (v.beds ?? []).filter((u) => free.has(u));
+            return [[id, { ...v, beds, sex: Object.fromEntries(Object.entries(v.sex ?? {}).filter(([u]) => free.has(u))) }]];
+          }
+          return c.sale.canWhole ? [[id, v]] : [];
+        }),
+      ),
+    );
     setFocus((f) => (f?.kind === "hold" && !next.holds[f.holdId] ? null : f));
     return next;
   }, [unitSlug, h.departureId, map.header.versionId, t]);
+
+  // m4: ย่อเป็นจอเล็กขณะมีห้องแยกเตียงในรายการ ⇒ ตัดออก + แถบแจ้ง (มือถือขายแยกเตียงไม่ได้)
+  const hasBerthPick = Object.values(picks).some((v) => v.mode === "BERTH");
+  useEffect(() => {
+    if (!narrow || !hasBerthPick) return;
+    const z = setTimeout(() => {
+      setPicks((p) => Object.fromEntries(Object.entries(p).filter(([, v]) => v.mode !== "BERTH")));
+      setNotice({ tone: "err", text: t("lvb.berth.bybed.narrowDropped") });
+    }, 0);
+    return () => clearTimeout(z);
+  }, [narrow, hasBerthPick, t]);
 
   // แผงข้างอยู่ใต้ผัง (< xl) ⇒ แตะห้องแล้วเลื่อนให้เห็นแผง (ภาพ 08b มือถือ "แตะห้อง ⇒ แผงด้านล่าง")
   const sideRef = useRef<HTMLElement>(null);
@@ -75,9 +102,19 @@ export default function BerthMapScreen({ unitSlug, initial }: { unitSlug: string
   const onCabin = (c: CabinC) => {
     showSide();
     const holdId = c.berths.find((b) => b.status === "HELD" && b.holdId && map.holds[b.holdId])?.holdId;
+    // b2: กล่องจองเปิดอยู่ + ห้องนี้มีผู้เข้าพักแต่ขายเตียงที่เหลือได้ ⇒ เพิ่มเข้ากล่อง (แยกเตียง) แทนเปิดแผง hold
+    if (holdId && Object.keys(picks).length && !picks[c.cabinId] && canSell && !narrow && byBedOk(c)) {
+      pickBerths(c);
+      return;
+    }
     if (holdId) {
       setFocus({ kind: "hold", holdId, cabinId: c.cabinId });
       setPicks({});
+      return;
+    }
+    // b2: ห้องที่ขายแยกเตียงได้แต่เหมาไม่ได้ (มีผู้เข้าพักแล้ว) ⇒ เลือกเตียงที่ว่าง (จอใหญ่) · มือถือ ⇒ แผงข้อมูล + "ทำที่จอใหญ่"
+    if (!c.sale.canWhole && canSell && byBedOk(c) && !narrow) {
+      pickBerths(c);
       return;
     }
     if (c.sale.canWhole && canSell) {
@@ -96,6 +133,13 @@ export default function BerthMapScreen({ unitSlug, initial }: { unitSlug: string
     setFocus({ kind: "info", cabinId: c.cabinId });
   };
 
+  /** เลือกห้องแบบแยกเตียง (จากผังหรือปุ่ม "ขายเตียงที่ว่าง" ของแผง hold) */
+  function pickBerths(c: CabinC) {
+    setFocus(null);
+    const first = map.paxTypes.find((x) => x.countsCapacity);
+    setPicks((p) => ({ ...p, [c.cabinId]: { pax: first ? { [first.id]: 0 } : {}, extra: false, extraPax: "", mode: "BERTH", beds: [], sex: {} } }));
+  }
+
   const priceFrom = (c: CabinC): number | null | undefined => {
     if (!map.prices) return undefined;
     const row = map.prices.byType[c.cabinTypeId];
@@ -109,6 +153,8 @@ export default function BerthMapScreen({ unitSlug, initial }: { unitSlug: string
   };
 
   const s = map.summary;
+  // ป้ายหัว "แยกเตียง: เพศเดียวกัน · เปิดเก็บเพศแล้ว" (ภาพ 08b share #1) — ค่าตั้งของรอบเดียวกันทุกห้อง ⇒ อ่านจากห้องแยกเตียงห้องแรก
+  const shareHead = cabins.find((c) => c.sellPerBerth)?.share ?? null;
   const pickedIds = Object.keys(picks);
   return (
     <section data-testid="berth-screen" data-departure={h.departureId} data-version={h.version ?? ""} className="flex min-w-0 flex-col gap-4">
@@ -126,6 +172,11 @@ export default function BerthMapScreen({ unitSlug, initial }: { unitSlug: string
             <span data-testid="berth-chip" className="rounded-md border border-[color:var(--color-ink)] px-2 py-0.5 text-xs font-bold text-[color:var(--color-ink)]">
               {t("lvb.berth.chip")}
             </span>
+            {shareHead ? (
+              <span data-testid="berth-share-mode" className="rounded-md border border-[color:var(--color-line)] px-2 py-0.5 text-xs text-[color:var(--color-ink-soft)]">
+                {[t("lvb.berth.share.modeChip", { mode: t(`lvb.berth.share.modeName.${shareHead.mode === "ANY" || shareHead.mode === "SHOP_CONFIRM" ? shareHead.mode : "SAME_GENDER"}`) }), ...(shareHead.mode === "SAME_GENDER" && shareHead.switchOn ? [t("lvb.berth.share.sexOn")] : [])].join(" · ")}
+              </span>
+            ) : null}
             <button type="button" data-testid="berth-reload" className={`${BTN} ml-auto`} disabled={loading} onClick={() => void reload()}>
               ↻ {t("lvb.berth.reload")}
             </button>
@@ -163,7 +214,7 @@ export default function BerthMapScreen({ unitSlug, initial }: { unitSlug: string
         </p>
       ) : null}
 
-      <div data-testid="berth-kpi" data-sold={s.sold} data-held={s.held} data-free={s.free} data-blocked={s.blocked} data-whole={s.freeCabins} className="grid min-w-0 grid-cols-2 gap-px overflow-hidden rounded-xl border border-[color:var(--color-line)] bg-[color:var(--color-line)] sm:grid-cols-3 lg:grid-cols-5">
+      <div data-testid="berth-kpi" data-sold={s.sold} data-held={s.held} data-free={s.free} data-blocked={s.blocked} data-whole={s.freeCabins} className={`grid min-w-0 grid-cols-2 gap-px overflow-hidden rounded-xl border border-[color:var(--color-line)] bg-[color:var(--color-line)] sm:grid-cols-3 ${s.sharedOpen.length ? "lg:grid-cols-6" : "lg:grid-cols-5"}`}>
         <Kpi label={t("lvb.berth.kpi.sold")} value={t("lvb.berth.kpi.soldOf", { n: s.sold, total: s.total })} sub={t("lvb.berth.kpi.beds")} />
         <Kpi label={t("lvb.berth.kpi.held")} value={String(s.held)} sub={t("lvb.berth.kpi.heldRooms", { n: heldRooms })} />
         <Kpi label={t("lvb.berth.kpi.free")} value={String(s.free)} sub={t("lvb.berth.kpi.freeWhole", { n: s.freeCabins })} />
@@ -210,6 +261,11 @@ export default function BerthMapScreen({ unitSlug, initial }: { unitSlug: string
           </div>
         </div>
 
+        {narrow && canSell && cabins.some(byBedOk) ? (
+          <p data-testid="berth-bybed-large-map" className="rounded-lg bg-[color:var(--color-surface-2)] px-3 py-2 text-xs text-[color:var(--color-ink-soft)] xl:hidden">
+            {t("lvb.berth.bybed.largeNote")}
+          </p>
+        ) : null}
         <aside ref={sideRef} data-testid="berth-side" className="flex min-w-0 scroll-mt-4 flex-col gap-3">
           {focus?.kind === "hold" && map.holds[focus.holdId] ? (
             <HoldPanel
@@ -220,6 +276,7 @@ export default function BerthMapScreen({ unitSlug, initial }: { unitSlug: string
               onClose={() => setFocus(null)}
               onNotice={setNotice}
               reload={reload}
+              onSellBeds={canSell && !narrow ? (c) => pickBerths(c) : undefined}
             />
           ) : pickedIds.length ? (
             <BookBox
@@ -234,9 +291,13 @@ export default function BerthMapScreen({ unitSlug, initial }: { unitSlug: string
                 setPicks({});
                 setFocus(holdId && cabinId ? { kind: "hold", holdId, cabinId } : null);
               }}
+              onOpenHold={(holdId, cabinId) => {
+                setPicks({});
+                setFocus({ kind: "hold", holdId, cabinId });
+              }}
             />
           ) : focus?.kind === "info" && cabinById.get(focus.cabinId) ? (
-            <CabinInfo c={cabinById.get(focus.cabinId) as CabinC} map={map} onClose={() => setFocus(null)} />
+            <CabinInfo c={cabinById.get(focus.cabinId) as CabinC} map={map} narrow={narrow} canSell={canSell} onClose={() => setFocus(null)} />
           ) : (
             <p data-testid="berth-hint" className="rounded-xl bg-[color:var(--color-surface-2)] px-3 py-3 text-sm text-[color:var(--color-ink-soft)]">
               {t("lvb.berth.panel.hint")}
@@ -266,10 +327,11 @@ export function ShareBadge({ c }: { c: CabinC }) {
   const occ = c.berths.some((b) => b.bedKind !== "EXTRA" && (b.status === "HELD" || b.status === "SOLD"));
   let text: string;
   if (st === "NOT_READY") text = t("lvb.berth.share.notReady");
-  else if (c.sale.berths.free === 0) text = t("lvb.berth.share.byBedFull");
+  else if (c.sale.berths.free === 0) return null; // หนี้ b1: ไม่มีเตียงว่าง ⇒ ไม่มีป้ายแยกเตียง (การ์ดบอกถือ/ขายอยู่แล้ว)
   else if (st === "NEEDS_SHOP") {
     const parts = [t("lvb.berth.share.needsShop")];
-    if (c.share.why) parts.push(t(`lvb.berth.share.why.${c.share.why}`));
+    // ไม่ซ้ำ: UNKNOWN_SEX ที่มีจำนวน ⇒ แสดง "มีผู้เข้าพักไม่ทราบเพศ n" ครั้งเดียว
+    if (c.share.why && !(c.share.why === "UNKNOWN_SEX" && c.share.unknownSexOccupants)) parts.push(t(`lvb.berth.share.why.${c.share.why}`));
     if (c.share.unknownSexOccupants) parts.push(t("lvb.berth.share.unknownN", { n: c.share.unknownSexOccupants }));
     text = parts.join(" · ");
   } else if (occ) text = [t("lvb.berth.share.sharedFree", { n: c.sale.berths.free }), ...(c.share.allowedSex ? [t(`lvb.berth.share.onlySex.${c.share.allowedSex}`)] : [])].join(" · ");
@@ -339,7 +401,7 @@ function CabinCard({ c, map, picked, focused, price, onClick }: { c: CabinC; map
 }
 
 /** แผงของเคบินที่ไม่ว่างและไม่มี hold (ขายแล้ว/ปิด/บางส่วน) · เพศรายเตียงเฉพาะผู้มีสิทธิ์ดูผู้เดินทาง (Q6) */
-function CabinInfo({ c, map, onClose }: { c: CabinC; map: BerthMapC; onClose: () => void }) {
+function CabinInfo({ c, map, narrow, canSell, onClose }: { c: CabinC; map: BerthMapC; narrow: boolean; canSell: boolean; onClose: () => void }) {
   const t = useTranslations("trips");
   const locale = useLocale();
   const st = cabinState(c);
@@ -371,6 +433,11 @@ function CabinInfo({ c, map, onClose }: { c: CabinC; map: BerthMapC; onClose: ()
         ))}
       </ul>
       <ShareBadge c={c} />
+      {narrow && canSell && byBedOk(c) ? (
+        <p data-testid="berth-bybed-large" className="rounded-lg bg-[color:var(--color-surface-2)] px-3 py-2 text-xs text-[color:var(--color-ink-soft)]">
+          {t("lvb.berth.bybed.largeNote")}
+        </p>
+      ) : null}
       {sexes.length ? (
         <div data-testid="berth-sex" className="rounded-lg bg-[color:var(--color-surface-2)] px-3 py-2 text-sm">
           <b className="block text-xs text-[color:var(--color-muted)]">{t("lvb.berth.panel.sexTitle")}</b>

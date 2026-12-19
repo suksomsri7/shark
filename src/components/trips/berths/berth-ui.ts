@@ -37,14 +37,33 @@ export function newKey(prefix: string): string {
   return `${prefix}_${raw.replace(/[^A-Za-z0-9]/g, "")}`.slice(0, 60);
 }
 
+/** b2: เหตุของบริการที่ใบ §4.8 กำหนดถ้อยคำไทยไว้ที่บริการ (REASON_TH / BERTH_LINE_TH / BERTH_TH) — ไทยใช้ messageTh · อังกฤษจาก messages */
+const SVC_TH = new Set(["SHARE_NOT_READY", "SHARE_GENDER", "SHARE_NEEDS_SHOP", "SEX_REQUIRED", "SEX_NOT_NEEDED", "SHARE_INFANT", "CABIN_WHOLE_ONLY", "EXTRA_PAX_INVALID"]);
+/** ⚖️ ข้อความของบริการที่จอยอมแสดง — มีคำบอกเพศ (ชาย/หญิง/male/female) ⇒ ไม่ใช้ (กลับไปใช้ข้อความของจอ) · ทุกทางของ errText ผ่านตัวนี้ (m5) */
+const SEX_WORD = /ชาย|หญิง|male|female/i;
+function svcMsg(f: Fail): string | null {
+  return f.messageTh && !SEX_WORD.test(f.messageTh) ? f.messageTh : null;
+}
 /** ข้อความผิดของจอ: เหตุ (details.reason) ก่อน → รหัส → ข้อความบริการ (ไทย) → ข้อความกลาง */
 export function errText(t: T, locale: string, f: Fail): string {
   const k = (x: string) => `lvb.berth.err.${x}`;
+  const svc = locale === "th" ? svcMsg(f) : null;
   if (f.code === "BERTH_TAKEN" && f.details?.status === "BLOCKED") return t(k("BERTH_BLOCKED"));
+  if (svc && f.reason && SVC_TH.has(f.reason)) return svc;
   if (f.reason && t.has(k(f.reason))) return t(k(f.reason));
   if (t.has(k(f.code))) return t(k(f.code));
-  if (locale === "th" && f.messageTh) return f.messageTh;
+  if (svc) return svc;
   return t(k("generic"));
+}
+
+/**
+ * b2 (B6): ข้อความผิดของคำขอถือ/จอง/ขอราคา บอกความจริงว่ายังไม่ได้ทำอะไร — บริการ rollback ทั้งตะกร้าทุกเหตุ (ภาพ 08b §4 ท้าย) ·
+ * ข้อความที่บอกอยู่แล้ว (BERTH_TAKEN · PRICE_CHANGED · BUSY) ไม่เติมซ้ำ
+ */
+export function writeErr(t: T, locale: string, f: Fail): string {
+  const base = errText(t, locale, f);
+  const tail = t("lvb.berth.err.nothingDone");
+  return /ยังไม่ได้ถือ|ไม่ได้ถืออะไร|nothing was held/i.test(base) ? base : `${base} — ${tail}`;
 }
 
 /** วันที่/เวลาท้องถิ่น (จากเซิร์ฟเวอร์) → ข้อความ ด้วยชื่อวัน/เดือนจาก messages */

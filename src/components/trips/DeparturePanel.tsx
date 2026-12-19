@@ -118,10 +118,17 @@ export function DeparturePanel({ unitSlug, vm, base, q, resources, openDecide }:
         </div>
       </div>
       {/* รอบเตียง: ป้ายยังเปิดขายไม่ได้อยู่บรรทัดของตัวเองใต้ชื่อ (ไม่บีบชื่อรอบ) */}
+      {/* TRIPS L1.4 b2 ▸ B7: ปลดป้าย OQ259 — รอบเตียงขายได้ที่หน้าร้าน (หน้าจองลูกค้ารอ L1.5) + ปุ่มเปิดผังเตียง ◂ */}
       {berthMode && saleState ? (
         <span data-testid="trips-dep-status" data-status={d.state} data-berth="1" className="inline-flex w-fit max-w-full items-center rounded-md border-2 border-[color:var(--color-ink)] px-2 py-0.5 text-sm font-bold text-[color:var(--color-ink)] [overflow-wrap:anywhere]">
-          <span data-testid="trips-dep-notonsale">{t("lvb.notOnSale")}</span>
+          <span data-testid="trips-dep-notonsale">{t("lvb.dep.counterSale")}</span>
         </span>
+      ) : null}
+      {berthMode ? (
+        <Link data-testid="trips-dep-openmap" href={`/app/u/${unitSlug}/trips/departures/${encodeURIComponent(d.departureId)}/berths`} className={`${BTN_PRIMARY} w-full`}>
+          {/* m3: รอบที่ขายไม่ได้แล้ว (ยกเลิก/ปิด/ผ่านไป) ⇒ "เปิดผังเตียง" เฉย ๆ · แผงรอบไม่มีธงสิทธิ์ขาย (หน้าผังกันสิทธิ์เอง) */}
+          {t(saleState ? "lvb.dep.openMap" : "lvb.dep.openMapPlain")}
+        </Link>
       ) : null}
       <p className="text-sm text-[color:var(--color-ink-soft)] [overflow-wrap:anywhere]">
         {resLine}

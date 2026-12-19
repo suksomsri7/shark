@@ -1,11 +1,13 @@
 "use server";
 // ─────────────────────────────────────────────────────────────
-// TRIPS L1.4 b1 ▸ server action ของจอผังเตียงของรอบ (ฉาก B1 B2 B3 · ภาพ 08b · ใบ L1.4-current §6)
+// TRIPS L1.4 b1/b2 ▸ server action ของจอผังเตียงของรอบ (ฉาก B1 B2 B3 · b2: B4 แยกเตียง/แชร์ · B4c ยืนยันแชร์ · ภาพ 08b · ใบ L1.4-current §6)
 // 🔴 ร้าน/หน่วย/ผู้กระทำมาจาก session (requireUnit) เสมอ · ตรวจสิทธิ์ก่อนเรียกบริการ · ไม่รับเวลา/ราคา/ผู้กระทำจาก client
 // 🔴 บรรทัดขาย (สินค้า · ตัวเลือก · เคบิน · เตียงเสริม) ประกอบที่นี่จากผังของรอบที่บริการอ่าน — client ส่งแค่ id เคบิน + จำนวนคน ·
 //    id ที่ไม่ใช่ของรอบ/ร้านถูกบริการกรอง (resolveLineBerths) · ราคามาจาก quoteTrips เท่านั้น
 // 🔴 ข้อมูลเข้า client ตัดตามสิทธิ์ที่นี่ (เลขจอง/เพศรายเตียง = ค่าที่บริการตั้ง null ตามสิทธิ์แล้ว · ไม่ส่ง userId ผู้ถือ · ไม่ส่งช่องเกิน)
 // 🔴 วันเวลาจัดตามโซนของร้านที่นี่ (ฝั่งเซิร์ฟเวอร์) — client ไม่ใช้ Intl/Date จัดรูปวัน
+// 🔴 b2 เพศ (§4.7 ⚖️): เพศที่พนักงานกรอกรับเฉพาะ action ถือ/จองเลย แล้วส่งต่อบรรทัด BERTH ของบริการทันที (ไม่เก็บ · ไม่ log · ไม่ส่งตอนขอราคา) ·
+//    ผังที่ส่งเข้า client ตัด shareSex/allowedSex/why/จำนวนผู้ไม่ทราบเพศ อีกชั้นเมื่อผู้ดูไม่มี trips.passenger.view (บริการตัดแล้ว — ซ้ำเพื่อกันพลาด)
 // ไม่มีบริการใหม่: loadBerthMapAction · previewCabinPricesAction · quoteTrips · holdTrips/confirmTrips/bookTripsNow (ผ่าน action เดิม) · extendHold/releaseHold (ผ่าน action เดิม)
 // ─────────────────────────────────────────────────────────────
 import { requireUnit } from "@/lib/core/context";
@@ -16,7 +18,7 @@ import { loadBerthMapAction } from "@/lib/modules/trips/liveaboard/berths-action
 import { previewCabinPricesAction } from "@/lib/modules/trips/liveaboard/trips-actions";
 import { bookTripsNowAction, confirmTripsAction, holdTripsAction } from "@/lib/modules/trips/booking-actions";
 import { extendHoldAction, releaseHoldAction } from "@/lib/modules/trips/capacity-actions";
-import type { BerthC, BerthMapC, BookResult, CabinPick, ExtendResult, Fail, HoldC, HoldResult, L10n, LoadResult, LocalAt, PrepareResult, QuoteResult, ReleaseResult, SplitC } from "@/components/trips/berths/berth-types";
+import type { BerthC, BerthMapC, BookResult, CabinPick, CabinShare, ExtendResult, Fail, HoldC, HoldResult, L10n, LoadResult, LocalAt, PrepareResult, QuoteResult, ReleaseResult, ShareSex, SplitC } from "@/components/trips/berths/berth-types";
 
 type Rec = Record<string, unknown>;
 const isRec = (v: unknown): v is Rec => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -75,6 +77,10 @@ function failOf(r: unknown): Fail {
     keep.quote = { quoteId: String(q.quoteId ?? ""), expiresAt: String(q.expiresAt ?? ""), payableMinor: pay ? Number(pay.minor ?? pay.satang ?? 0) : null, currency: pay ? String(pay.currency ?? "THB") : "THB" };
   }
   if (typeof d.status === "string") keep.status = d.status;
+  // BERTH_TAKEN ของพนักงาน: status เป็นอาร์เรย์ต่อเตียง ⇒ BLOCKED ถ้ามีเตียงปิด (ข้อความ "เตียงนี้ปิดขาย")
+  else if (Array.isArray(d.status)) keep.status = d.status.includes("BLOCKED") ? "BLOCKED" : String(d.status[0] ?? "");
+  // b2: SHARE_NEEDS_SHOP.why (หัวข้อกล่องยืนยันแชร์ B4c) — ไม่ใช่ค่าเพศ · details อื่นของผลแชร์ไม่ส่ง
+  if (d.why === "UNKNOWN_SEX" || d.why === "SHOP_CONFIRM" || d.why === "UNSPECIFIED") keep.why = d.why;
   if (isRec(d.impacts)) keep.split = splitOf(d.impacts);
   return { ok: false, code: typeof x.code === "string" ? x.code : "UNKNOWN", ...(typeof x.messageTh === "string" ? { messageTh: x.messageTh } : typeof x.message === "string" ? { messageTh: x.message } : {}), ...(reason ? { reason } : {}), ...(Object.keys(keep).length ? { details: keep } : {}) };
 }
@@ -110,8 +116,21 @@ async function rawMap(unitSlug: string, departureId: string): Promise<{ ok: true
     throw e;
   }
 }
+/** อนุพันธ์แชร์ของเคบินที่ส่งเข้า client — ผู้ไม่มี trips.passenger.view ได้เฉพาะ mode · switchOn · needsShop (r1 MINOR 2 · OQ272) */
+function shareC(v: unknown, canPax: boolean): CabinShare {
+  const x = isRec(v) ? v : {};
+  const base = { mode: typeof x.mode === "string" ? x.mode : "", needsShop: x.needsShop === true, switchOn: x.switchOn === true };
+  if (!canPax) return { ...base, allowedSex: null, unknownSexOccupants: null };
+  return {
+    ...base,
+    allowedSex: x.allowedSex === "M" || x.allowedSex === "F" ? x.allowedSex : null,
+    ...(x.why === "UNKNOWN_SEX" || x.why === "SHOP_CONFIRM" || x.why === "UNSPECIFIED" ? { why: x.why } : {}),
+    unknownSexOccupants: typeof x.unknownSexOccupants === "number" ? x.unknownSexOccupants : null,
+  };
+}
 function shape(vm: VM, tz: string, optionId: string | null, prices: BerthMapC["prices"], now: Date): BerthMapC {
   const holds: Record<string, HoldC> = {};
+  const canPax = vm.can?.viewPassengers === true;
   const decks = vm.decks.map((dk) => ({
     deckId: dk.deckId,
     name: l10n(dk.name),
@@ -148,7 +167,7 @@ function shape(vm: VM, tz: string, optionId: string | null, prices: BerthMapC["p
           ...(b.blockedReason === "PLAN" || b.blockedReason === "PINNED" ? { blockedReason: b.blockedReason as "PLAN" | "PINNED" } : {}),
           ...(h && typeof h.holdId === "string" ? { holdId: h.holdId } : {}),
           ...(bk ? { booking: { bookingId: String(bk.bookingId), code: String(bk.code) } } : {}),
-          ...("shareSex" in b ? { shareSex: typeof b.shareSex === "string" ? b.shareSex : null } : {}),
+          ...(canPax && "shareSex" in b ? { shareSex: typeof b.shareSex === "string" ? b.shareSex : null } : {}),
         };
       });
       return {
@@ -161,7 +180,7 @@ function shape(vm: VM, tz: string, optionId: string | null, prices: BerthMapC["p
         nMain: Number(c.nMain ?? 0),
         nExtra: Number(c.nExtra ?? 0),
         sale: c.sale as BerthMapC["decks"][number]["cabins"][number]["sale"],
-        share: c.share as BerthMapC["decks"][number]["cabins"][number]["share"],
+        share: shareC(c.share, canPax),
         berths,
       };
     }),
@@ -183,7 +202,7 @@ function shape(vm: VM, tz: string, optionId: string | null, prices: BerthMapC["p
       tz,
       homePort: typeof h.homePort === "string" && h.homePort ? h.homePort : null,
     },
-    summary: vm.summary,
+    summary: { ...vm.summary, sharedOpen: (Array.isArray(vm.summary.sharedOpen) ? vm.summary.sharedOpen : []).map((x) => ({ cabinId: x.cabinId, cabinCode: x.cabinCode, freeBerths: x.freeBerths, needsShop: x.needsShop, allowedSex: canPax ? x.allowedSex : null })) },
     decks,
     holds,
     paxTypes: vm.paxTypes.map((p) => ({ id: p.id, code: p.code, label: l10n(p.label), countsCapacity: p.countsCapacity })),
@@ -230,7 +249,7 @@ export async function loadBerthsAction(unitSlug: string, input: unknown): Promis
 }
 
 // ═══════════════ B2: ประกอบบรรทัด · ราคา · ถือ · จองเลย ═══════════════
-type Line = { productKind: "TRIP"; unitId: string; productId: string; slotId: string; optionId?: string; pax: { paxTypeId: string; qty: number }[]; wholeCabinIds: string[]; unitIds?: string[]; extraBerthPaxTypeId?: string };
+type Line = { productKind: "TRIP"; unitId: string; productId: string; slotId: string; optionId?: string; pax: { paxTypeId: string; qty: number }[]; wholeCabinIds: string[]; unitIds?: string[]; extraBerthPaxTypeId?: string; berthSex?: { unitId: string; sex: ShareSex }[]; confirmShare?: true };
 type Built = { ok: true; lines: Line[]; cabinCodes: string[][] } | Fail;
 
 function picksOf(v: unknown): CabinPick[] | null {
@@ -249,17 +268,59 @@ function picksOf(v: unknown): CabinPick[] | null {
     if (extra.length > 4 || extra.some((e) => !idOf(e))) return null;
     const ep = x.extraPaxTypeId === undefined || x.extraPaxTypeId === null || x.extraPaxTypeId === "" ? undefined : idOf(x.extraPaxTypeId);
     if (ep === null) return null;
+    if (x.mode === "BERTH") {
+      // b2 แยกเตียง: เตียงหลักที่เลือก (1–20 · ไม่ซ้ำ) · เพศต่อเตียงเฉพาะเตียงที่เลือก (M/F/X) · ไม่มีเตียงเสริม
+      const { unitIds: rawUnits } = x; // (ชื่อ unitIds ของบรรทัด = id เตียง TripUnit · ไม่ใช่หน่วยธุรกิจ)
+      const units = Array.isArray(rawUnits) ? rawUnits : [];
+      if (units.length < 1 || units.length > 20 || units.some((u) => !idOf(u)) || new Set(units).size !== units.length || extra.length || ep) return null;
+      const sexIn = x.berthSex === undefined ? [] : Array.isArray(x.berthSex) ? x.berthSex : null;
+      if (!sexIn || sexIn.length > units.length) return null;
+      const sex: { unitId: string; sex: ShareSex }[] = [];
+      for (const v of sexIn) {
+        if (!isRec(v) || !units.includes(v.unitId) || (v.sex !== "M" && v.sex !== "F" && v.sex !== "X") || sex.some((z) => z.unitId === v.unitId)) return null;
+        sex.push({ unitId: String(v.unitId), sex: v.sex });
+      }
+      if (x.confirmShare !== undefined && x.confirmShare !== true) return null;
+      out.push({ cabinId, pax, extraUnitIds: [], mode: "BERTH", unitIds: units.map(String), ...(sex.length ? { berthSex: sex } : {}), ...(x.confirmShare === true ? { confirmShare: true as const } : {}) });
+      continue;
+    }
     out.push({ cabinId, pax, extraUnitIds: extra.map(String), ...(ep ? { extraPaxTypeId: ep } : {}) });
   }
   return new Set(out.map((p) => p.cabinId)).size === out.length ? out : null;
 }
-/** บรรทัดขายจากผังของรอบ: หนึ่งบรรทัดต่อประเภทเคบิน (MIXED_CABIN_TYPES) · คนรวมของห้องในบรรทัด · สินค้า/ตัวเลือกจากรอบ (ไม่ใช่จาก client) */
-function linesOf(map: BerthMapC, unitId: string, picks: CabinPick[]): Built {
+/**
+ * บรรทัดขายจากผังของรอบ: เหมาเคบิน = หนึ่งบรรทัดต่อประเภทเคบิน (MIXED_CABIN_TYPES) · คนรวมของห้องในบรรทัด · สินค้า/ตัวเลือกจากรอบ (ไม่ใช่จาก client)
+ * b2 แยกเตียง = หนึ่งบรรทัดต่อห้อง (unitIds เตียงหลักของห้องนั้นบนผังนี้ · กติกาแชร์ตัดสินต่อบรรทัดที่บริการ) · withShare=false (ขอราคา) ⇒ ไม่ใส่เพศ/ยืนยันแชร์
+ */
+function linesOf(map: BerthMapC, unitId: string, picks: CabinPick[], withShare: boolean): Built {
   const cabins = new Map(map.decks.flatMap((d) => d.cabins).map((c) => [c.cabinId, c]));
   const groups = new Map<string, { cabins: string[]; codes: string[]; pax: Map<string, number>; extra: string[]; extraPax?: string }>();
+  const berthLines: Line[] = [];
+  const berthCodes: string[][] = [];
   for (const p of picks) {
     const c = cabins.get(p.cabinId);
     if (!c) return { ok: false, code: "NOT_FOUND", reason: "CABIN_NOT_IN_MAP" };
+    if (p.mode === "BERTH") {
+      const mains = new Set(c.berths.filter((b) => b.bedKind !== "EXTRA").map((b) => b.unitId));
+      const units = p.unitIds ?? [];
+      if (!units.length || units.some((u) => !mains.has(u))) return { ok: false, code: "NOT_FOUND", reason: "CABIN_NOT_IN_MAP" };
+      const pax = p.pax.filter((x) => x.qty > 0);
+      if (!pax.length) return { ok: false, code: "VALIDATION", reason: "BERTH_PAX_MISMATCH" };
+      berthLines.push({
+        productKind: "TRIP",
+        unitId,
+        productId: map.header.productId,
+        slotId: map.header.departureId,
+        ...(map.header.optionId ? { optionId: map.header.optionId } : {}),
+        pax,
+        wholeCabinIds: [],
+        unitIds: units,
+        ...(withShare && p.berthSex?.length ? { berthSex: p.berthSex } : {}),
+        ...(withShare && p.confirmShare ? { confirmShare: true as const } : {}),
+      });
+      berthCodes.push([c.code]);
+      continue;
+    }
     const g = groups.get(c.cabinTypeId) ?? { cabins: [], codes: [], pax: new Map<string, number>(), extra: [] };
     g.cabins.push(c.cabinId);
     g.codes.push(c.code);
@@ -286,7 +347,9 @@ function linesOf(map: BerthMapC, unitId: string, picks: CabinPick[]): Built {
     });
     codes.push(g.codes);
   }
-  return { ok: true, lines, cabinCodes: codes };
+  // บรรทัดแยกเตียงไม่มี wholeCabinIds (รูปบรรทัด BERTH §4.3)
+  for (const l of berthLines) delete (l as Partial<Line>).wholeCabinIds;
+  return { ok: true, lines: [...lines, ...berthLines], cabinCodes: [...codes, ...berthCodes] };
 }
 async function mapFor(unitSlug: string, departureId: string, s: Awaited<ReturnType<typeof session>>): Promise<{ ok: true; map: BerthMapC } | Fail> {
   const raw = await rawMap(unitSlug, departureId);
@@ -297,7 +360,7 @@ function quoteC(q: Rec, codes: string[][]): QuoteResult {
   const pay = isRec(q.totals) ? q.totals.payable : null;
   const lines = (Array.isArray(q.lines) ? q.lines : []).filter(isRec).map((l, i) => {
     const items = (Array.isArray(l.items) ? l.items : []).filter(isRec).map((it) => ({ label: String(it.label ?? ""), qty: Number(it.qty ?? 0), amountMinor: minorOf(it.amount) }));
-    return { cabinCodes: codes[i] ?? [], amountMinor: items.reduce((n, it) => n + it.amountMinor, 0), items };
+    return { cabinCodes: codes[i] ?? [], amountMinor: items.reduce((n, it) => n + it.amountMinor, 0), items, fingerprint: typeof l.fingerprint === "string" ? l.fingerprint : "" };
   });
   const split = splitOf(q.splitImpacts);
   return { ok: true, quoteId: String(q.quoteId), expiresAt: String(q.expiresAt), currency: isRec(pay) ? String(pay.currency ?? "THB") : "THB", payableMinor: minorOf(pay), lines, split, needsAck: !!split && (split.repeatedFees.length > 0 || split.groupRulesLost.length > 0 || split.promoSingleBooking) };
@@ -312,7 +375,7 @@ export async function quoteCabinsAction(unitSlug: string, input: unknown): Promi
   if (!departureId || !picks) return INVALID;
   const m = await mapFor(unitSlug, departureId, s);
   if (!m.ok) return m;
-  const b = linesOf(m.map, s.unit.id, picks);
+  const b = linesOf(m.map, s.unit.id, picks, false);
   if (!b.ok) return b;
   const r = (await quoteTrips(s.sell, { lines: b.lines })) as Rec;
   if (r.ok !== true || !isRec(r.value)) return failOf(r);
@@ -330,7 +393,7 @@ export async function holdCabinsAction(unitSlug: string, input: unknown): Promis
   if (x.purpose !== "PAYMENT" && x.purpose !== "SHOP_CONFIRM") return INVALID;
   const m = await mapFor(unitSlug, departureId, s);
   if (!m.ok) return m;
-  const b = linesOf(m.map, s.unit.id, picks);
+  const b = linesOf(m.map, s.unit.id, picks, true);
   if (!b.ok) return b;
   const r = (await holdTripsAction(unitSlug, {
     quote: { lines: b.lines },
@@ -367,7 +430,7 @@ export async function bookCabinsNowAction(unitSlug: string, input: unknown): Pro
   if (!departureId || !picks || !booker || typeof x.quoteId !== "string" || typeof x.quoteExpiresAt !== "string" || typeof x.idempotencyKey !== "string" || !KEY_RE.test(x.idempotencyKey)) return INVALID;
   const m = await mapFor(unitSlug, departureId, s);
   if (!m.ok) return m;
-  const b = linesOf(m.map, s.unit.id, picks);
+  const b = linesOf(m.map, s.unit.id, picks, true);
   if (!b.ok) return b;
   const r = (await bookTripsNowAction(unitSlug, {
     quote: { lines: b.lines },

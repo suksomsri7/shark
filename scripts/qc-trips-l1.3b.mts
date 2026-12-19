@@ -510,7 +510,7 @@ try {
     const w = needB();
     await withPage({}, async (p) => {
       await openPanel(p, w, w.dep.d21 ?? "");
-      ok((await txt(p, tid("trips-dep-notonsale"))).includes(MSG.notOnSaleTh), "ป้าย");
+      ok((await txt(p, tid("trips-dep-notonsale"))).includes("ขายได้ที่หน้าร้าน · หน้าจองออนไลน์ยังไม่เปิด"), "ป้าย"); ok(String(await attr(p, tid("trips-dep-openmap"), "href")).endsWith(`/trips/departures/${w.dep.d21 ?? ""}/berths`), "ลิงก์เปิดผังเตียง"); // ORACLE-EDIT L1.4 b2 (B7 · ผู้คุมอนุญาต)
       eq([await attr(p, tid("trips-dep-plan"), "data-version"), await attr(p, tid("trips-dep-plan"), "data-sellable"), await attr(p, tid("trips-dep-plan"), "data-blocked")], ["2", "19", "1"], "ผัง");
       ok(await inert(p, tid("trips-dep-capacity")), "เปลี่ยนความจุ"); ok((await txt(p, tid("trips-dep-capacity-why"))).includes(MSG.berthMode), "เหตุ"); ok(await inert(p, tid("trips-dep-book")), "ปุ่มจอง");
       eq((await p.locator(tid("trips-dep-pricefrom")).evaluateAll((es: Element[]) => es.map((e) => e.getAttribute("data-type")))).map(String).sort(), [w.ty.MST, w.ty.DLX, w.ty.STD].map(String).sort(), "ราคาจาก");
@@ -675,7 +675,10 @@ try {
       ok(await p.locator(`${tid("trips-dep-cabinprices")} ${tid("trips-dep-cabinprice-fx")}`).first().isVisible(), "แถบเตือนต้องอยู่ในกล่องราคาเคบิน");
       if (await count(p, tid("trips-dep-pricefrom"))) ok((await count(p, `${tid("trips-dep-panel")} ${tid("trips-dep-cabinprice-fx")}`)) > 0, "ราคา จาก ไม่มีป้ายเตือนในแผง");
     }, "r1-fx");
-    const ln = { productKind: "TRIP", unitId: w.uA, productId: w.PEUR.id, slotId: w.dep.eur, pax: [{ paxTypeId: w.PEUR.pt.DIVER, qty: 1 }] };
+    // ORACLE-EDIT L1.4 b2 (B-32): quoteTrips รอบเตียงบังคับเลือกห้องตั้งแต่ L1.4 a1b — เลือกเคบินที่เหมาได้ของผังรอบ EUR (คน = เตียงหลักที่ขายได้) ให้ไปถึงด่านอัตราแลกเปลี่ยนตามเจตนาเดิม
+    const cb = R((await q(`SELECT c.id, count(b.id)::int AS n FROM "TripDeparture" d JOIN "VesselCabin" c ON c."versionId" = d."deckPlanVersionId" AND c."tenantId" = d."tenantId" JOIN "VesselBerth" b ON b."cabinId" = c.id AND b."bedKind" <> 'EXTRA' AND b.sellable JOIN "TripUnit" u ON u."berthId" = b.id AND u."departureId" = d.id AND u.status = 'FREE' WHERE d.id = $1 GROUP BY c.id, c."sortOrder" HAVING count(b.id) = (SELECT count(*) FROM "VesselBerth" x WHERE x."cabinId" = c.id AND x."bedKind" <> 'EXTRA' AND x.sellable) ORDER BY c."sortOrder", c.id LIMIT 1`, [w.dep.eur]))[0]);
+    ok(cb.id, "ไม่มีเคบินที่เหมาได้ในรอบ EUR");
+    const ln = { productKind: "TRIP", unitId: w.uA, productId: w.PEUR.id, slotId: w.dep.eur, pax: [{ paxTypeId: w.PEUR.pt.DIVER, qty: Number(cb.n) }], wholeCabinIds: [String(cb.id)] };
     const qr = await tcall("quoteTrips", { tenantId: w.tA, unitId: w.uA, channel: "COUNTER", actor: { kind: "STAFF", userId: w.U.own }, now: new Date(), locale: "th" }, { lines: [ln] }, {});
     ok(qr.ok === false && /FX_RATE_MISSING|SLOT_CLOSED|BERTH_MODE/.test(fmt(qr)), `quoteTrips: ${fmt(qr)}`);
     eq([fmt(await q(`SELECT value FROM "SettingValue" WHERE "tenantId" = $1 AND key = 'trips.fx.rates' ORDER BY id`, [w.tA])), await n1(`SELECT count(*)::int n FROM "TripPrice" WHERE "tenantId" = $1`, [w.tA])], [rates0, np0], "ค่าตั้ง/ราคา");
