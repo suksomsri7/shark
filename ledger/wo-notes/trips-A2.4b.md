@@ -55,3 +55,24 @@
 - `portalCreateApiKey(token, { shopSlug, name, ttlDays?: 90|365, formKey })` → `{ ok, id, rawKey, name, last4, expiresAt, createdAt }` (raw ครั้งเดียว) · formKey ซ้ำ ⇒ `{ ok, id, name, last4, expiresAt, createdAt, replayed: true }` ไม่มี rawKey · ล้ม: `VALIDATION` (ชื่อ/อายุ/formKey) · `BAD_STATE` reason `KEY_LIMIT` · `FORBIDDEN` (บทบาท · หรือ reason `API_DISABLED` เมื่อสวิตช์ปิด) · `RATE_LIMITED`
 - `portalRevokeApiKey(token, { shopSlug, id })` → `{ ok: true }` (ซ้ำ = ok · สวิตช์ปิดก็ได้) · ไม่ใช่ของบัญชี ⇒ `NOT_FOUND`
 - จอซ่อนแท็บเมื่อ `enabled:false` หรือบทบาท SALES/ACCOUNTING (ตัวห่อคืน FORBIDDEN) · base URL `https://<host>/api/v1/agent/<shop>/` · curl: `curl -H "Authorization: Bearer shark_ag_…" https://<host>/api/v1/agent/<shop>/products`
+
+## 6. รอบแก้ r1 (ผู้ตรวจโค้ดอิสระ · ผ่านมีเงื่อนไข)
+| ข้อ | ทำ |
+|---|---|
+| 1 ถังแยก | ประตูนับถังของ API: ต่อคีย์ `agency:api:<keyId>` 60/นาที → ต่อบัญชี `agency:api:read:<t>:<acc>` 3,000/ชม. · products/availability/booking/media ประกอบจากตัวอ่านชั้นในของพอร์ทัล (`accountOf requestFirstOf productMetaOf quoteOf startTimeOf myBookingOf availRangeOk isoOfDb` — **export อย่างเดียว** ใน agent-portal.ts) + `agentAvailabilityInScope` + `agentMediaListOf` ⇒ ไม่แตะถังอ่านพอร์ทัล · ⚠️ **`/bookings` (รายการ) ยังผ่าน `portalBookingsOf` (มีถังอ่านพอร์ทัลในตัว)** — ไม่มีตัวอ่านชั้นในใน agent-portal.ts และ `trips.agentBookingsOf` อ้างได้เฉพาะ agent-portal.ts/agent-notify.ts (fitness F18.5) ⇒ **ต้องคำตัดสิน**: (ก) ยอมแยกตัวอ่านใน agent-portal.ts แบบย้ายโค้ดไม่เปลี่ยนตรรกะ (`portalBookingsPageOf` ที่ไม่มี readGate + `portalBookingsOf` = readGate + เรียกตัวนั้น) หรือ (ข) ORACLE-EDIT F18.5 ให้ api-keys.ts อ้าง `agentBookingsOf` · ข้อ R1-6 แดงเฉพาะ /bookings จนกว่าจะตัดสิน |
+| 2 cursor ทึบ | AES-256-GCM (`sealAgentApiCursor`/`openAgentApiCursor` ใน tokens.ts · กุญแจ HMAC จาก SESSION_SECRET ป้าย `api-cursor` · ไม่เพิ่ม env) · AAD = ร้าน+บัญชี+จุดอ่าน · เสีย/ของบัญชีอื่น/ของจุดอ่านอื่น ⇒ 400 |
+| 3 ถัง IP | 120/นาที ก่อน `shopBySlug` (หลังตรวจรูป Bearer ⇒ Bearer ผิดรูปยัง 0 คิวรี) · IP = `clientIpFromHeaders` ของหน้าจองสาธารณะ (ลำดับหัวเดียวกัน · รูปมาตรฐาน · loopback นับนอก production เท่านั้น) · คีย์ถัง = agentAuthHash ของ IP · ไม่มี IP: นอก production ข้าม · production ⇒ ถังร่วม `none` · นับทุกคำขอที่มี Bearer รูปถูก (ก่อนรู้ผล) |
+| 4 HEAD/OPTIONS | HEAD 405 + Allow: GET · OPTIONS 204 + Allow: GET · ไม่รันประตู/ไม่กินถัง/ไม่แตะ lastUsedAt · ไม่มีหัว CORS |
+| 5 รายใบ | `myBookingOf` (trips.agentBookingOf — ไม่โหลดรายการผู้เดินทาง) แทน portalBookingOf · ผลพลาดของบริการ/รหัสผิดรูป ⇒ 404 · 503 เฉพาะ throw จริง |
+| 6 สวิตช์ | chain `TENANT → AGENT_TIER → AGENT` + หมายเหตุ "ห้ามแม่แบบใดตั้งค่าเริ่ม true" · แถว A39 ใน TRIPS-DEFAULTS · a1.1 EXPECT + parser R-1 รู้จัก TENANT (ORACLE-EDIT r1 — ผลตามข้อ 6) |
+| 7 เติมหน้า | /bookings หน้าว่างหลังกรอง ⇒ ดึงหน้าถัดไป ≤ 5 รอบ · ครบแล้วยังว่าง ⇒ หน้าว่าง + nextCursor |
+| 8 fitness | F-AG4 + `agency/api-keys` import ได้จาก agent-side เท่านั้น |
+| 9ก P2002 | `agencyTx` ส่ง error เดิมต่อ (ไม่ห่อ · ลองใหม่เฉพาะ 40001/40P01) ⇒ ทาง P2002 ได้ผลเดิม — ข้อ I-11 ยิงพร้อมกัน 2 คำขอ formKey เดียว: ok ทั้งคู่ · rawKey 1 · แถว +1 |
+| 9ข audit | `actorType: "SYSTEM"` + `actorId: memberId` + `after.actorKind: "AGENT"` = แบบเดียวกับ `portalSetLogoOf` (agency.agent.logo_set) และ `portalExportOf` ของโมดูล ⇒ ตรงแล้ว ไม่แก้ |
+
+### หนี้เพิ่ม (r1)
+- ADMIN เพิกถอนคีย์ที่ OWNER ออกได้ (ตั้งใจ — ผู้จัดการบัญชีเท่ากัน)
+- `safeEqualStr` หลังค้นด้วยแฮช (ไม่มีผลด้านเวลา — ค้นด้วยดัชนี unique อยู่แล้ว · คงไว้เป็นเข็มขัดนิรภัย)
+- ตัวอ่านรายใบของ trips (`agentBookingOf`) ยังมีคอลัมน์ย่อยชื่อผู้เดินทางคนแรก/โรงแรมใน SQL (ไม่ออกจากบริการ API) — ตัวอ่านที่ไม่แตะ TripPassenger เลยต้องแก้ trips
+- ตัวอ่าน products/availability/media ของ API ลอกเนื้อจาก agent-portal (ประกอบจากตัวชั้นใน) ⇒ ตรรกะซ้ำสองที่ (นอกจากเงื่อนไขแค็ตตาล็อก) จนกว่าจะแยกตัวอ่านไร้ถังในพอร์ทัล
+- ถัง IP นับคำขอที่สำเร็จด้วย (ก่อนรู้ผล) ⇒ IP เดียว ≤ 120/นาที รวมทุกคีย์

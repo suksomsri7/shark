@@ -515,6 +515,14 @@ try {
     eq([String((await keyRow(String(r80.id))).name).length, await keyCount(accX)], [80, n0 + 1], "แถวชื่อ 80");
     ok((await revoke("own", String(r80.id))).ok === true, "เพิกถอนคีย์ชื่อ 80");
   });
+  // ORACLE-EDIT A2.4 b r1 (ข้อ 9ก): ส่ง formKey เดียวกันพร้อมกัน 2 คำขอ ⇒ ทั้งคู่ ok · คีย์ดิบออกครั้งเดียว · แถวใหม่ 1 แถว (ไม่มี BUSY)
+  await st("I-11", "formKey เดียวกันพร้อมกัน 2 คำขอ ⇒ ok ทั้งคู่ (ไม่มี BUSY) · rawKey 1 ตัว · id เดียวกัน · แถวใหม่ 1 แถว · แล้วเพิกถอน", async () => {
+    needSvc(); const n0 = await keyCount(accX); const fk = formKey();
+    const call = () => (AU.portalCreateApiKey as AnyFn)(tok.own, { shopSlug: SA, name: "race", formKey: fk }).then(R);
+    const [a, b5] = await Promise.all([call(), call()]);
+    eq([a.ok, b5.ok, [a, b5].filter((x) => typeof x.rawKey === "string").length, a.id === b5.id, await keyCount(accX)], [true, true, 1, true, n0 + 1], `แข่ง ${fmt(a).slice(0, 120)} ${fmt(b5).slice(0, 120)}`);
+    keyIds.add(String(a.id)); ok((await revoke("own", String(a.id))).ok === true, "เพิกถอนคีย์ race");
+  });
   await st("I-4", "K1 audit: agency.apikey.created ของ main/k90 (targetId = id) · agency.apikey.revoked ของ replay · AuditLog/OutboxEvent/OpsEvent ตั้งแต่เริ่มชุด ไม่มีคีย์ดิบ/ส่วนลับ/keyHash", async () => {
     needK("main", "k90", "replay");
     const rows = await q(`SELECT action, "targetId", to_jsonb(a)::text AS j FROM "AuditLog" a WHERE "tenantId" = $1 AND "createdAt" >= $2`, [tA, T0]);
@@ -661,10 +669,12 @@ try {
       eq(c.log.filter((s) => /"(TripProduct|TripBooking|TripDeparture|AgentMediaAsset)"/.test(s)).length, 0, "คิวรีบริการตอน 429");
     } finally { await q(`DELETE FROM "ChatRateBucket" WHERE key = $1`, [bk]); }
   });
-  await st("V-19", "ถังอ่านพอร์ทัลของผู้สร้างเต็ม (600/ชม.) ⇒ จุดอ่าน 429 rate_limited (+ Retry-After) ไม่ใช่ 500/401", async () => {
-    needK("main"); const rk = `agency:portal:read:${tA}:${accX}:${String(ownX.id)}`; const before = await bucketCount(rk);
-    try { await bucketSet(rk, 600); const h = await GET(K.main.raw, SA, "media"); eq([h.status, codeOf(h), Number(h.headers.get("retry-after")) >= 1], [429, "rate_limited", true], h.text.slice(0, 120)); }
-    finally { await bucketSet(rk, before); }
+  // ORACLE-EDIT A2.4 b r1 (มติผู้คุม ข้อ 1): API ไม่นับถังอ่านพอร์ทัล — ถังของ API ต่อบัญชี agency:api:read:<t>:<acc> 3,000/ชม. เต็ม ⇒ 429 (เดิม: ถังอ่านพอร์ทัลของผู้สร้างเต็ม ⇒ 429)
+  await st("V-19", "ถัง API ต่อบัญชี (agency:api:read:<t>:<acc> 3,000/ชม.) เต็ม ⇒ จุดอ่าน 429 rate_limited (+ Retry-After) ไม่ใช่ 500/401 · คืนถัง ⇒ 200", async () => {
+    needK("main"); const ak = `agency:api:read:${tA}:${accX}`;
+    try { await bucketSet(ak, 3000); const h = await GET(K.main.raw, SA, "media"); eq([h.status, codeOf(h), Number(h.headers.get("retry-after")) >= 1], [429, "rate_limited", true], h.text.slice(0, 120)); }
+    finally { await q(`DELETE FROM "ChatRateBucket" WHERE key = $1`, [ak]); }
+    okHit(await GET(K.main.raw, SA, "media"), "คืนถัง");
   });
   await st("V-20", "K14 lastUsedAt ≤ 1 ครั้ง/5 นาที: null ⇒ ใช้ ⇒ ≈ now · ใช้อีก ⇒ ไม่เปลี่ยน · ถอยไป 4 นาที ⇒ ไม่เปลี่ยน · ถอยไป 6 นาที ⇒ ≈ now · รายการแสดง lastUsedAt", async () => {
     needK("main"); const lu = async () => { const v = (await keyRow(K.main.id)).lastUsedAt; return v ? new Date(String(v)).getTime() : null; };
@@ -866,6 +876,81 @@ try {
     for (const s0 of ["", "ALL", "ACTIVE"]) { const h = await GET(K.main.raw, SA, `bookings${s0 ? `?status=${s0}` : ""}`); okHit(h, `bookings ${s0}`); ok(!A(h.json.data).some((r) => r.code === lvbCode || r.agentRef === "LVB-REF"), `รายการ ${s0 || "(ค่าเริ่ม)"} มีการจอง Liveaboard`); }
     const none = denial(await GET(K.main.raw, SA, `bookings/TR-${hex(4).toUpperCase()}`)), lv = denial(await GET(K.main.raw, SA, `bookings/${lvbCode}`));
     eq([R(lv).status, R(lv).body], [404, R(none).body], "รายละเอียด Liveaboard");
+  });
+  // ═══════════════ ORACLE-EDIT A2.4 b r1 (ผู้คุม · รอบแก้จากผู้ตรวจโค้ดอิสระ) ═══════════════
+  section("R1", "รอบแก้ r1: hold Liveaboard · cursor ทึบ · แค็ตตาล็อก · ตัวตน/INVITED · HEAD/OPTIONS · ถังแยกจากพอร์ทัล · ถัง IP");
+  const yKey2 = async () => { if (!K.y2) await mustCreate("y2", "yown"); return K.y2.raw; }; // คีย์ y ถูกเพิกถอนใน E-16
+  const resetApiBuckets = async () => { await q(`DELETE FROM "ChatRateBucket" WHERE key = ANY($1::text[])`, [[`agency:api:${K.main?.id ?? "-"}`, `agency:api:read:${tA}:${accX}`]]); };
+  await st("R1-1", "hold ที่ไม่มีรหัสบนรอบ Liveaboard (ตัวบวก: พอร์ทัล HOLD เห็นแถวถือที่นี้) ไม่อยู่ใน /bookings?status=HOLD และ /bookings", async () => {
+    needK("main"); await resetApiBuckets();
+    const dep = R((await q(`SELECT id, "localDate"::text AS d FROM "TripDeparture" WHERE "productId" = $1 LIMIT 1`, [P.LVB]))[0]); ok(dep.id, "ไม่มีรอบ Liveaboard");
+    const exp = new Date(Math.floor((Date.now() + 6 * HOUR) / 1000) * 1000);
+    await ins("TripHold", { id: rid("hlvb"), tenantId: tA, unitId: uA, departureId: String(dep.id), channel: "AGENT_PORTAL", agentAccountId: accX, qtyPublic: 3, qtyAllot: 0, unitIds: [uA], purpose: "AGENT_HOLD", capKeyHash: `qc${hex(8)}`, requestHash: `qc${hex(8)}`, idempotencyKey: `qc-lvb-${hex(6)}`, status: "ACTIVE", expiresAt: exp });
+    const sig = (r: Rec) => r.code === null && r.travelDate === dep.d && Number(r.pax) === 3 && r.holdExpiresAt === exp.toISOString();
+    const por = A(R(await (AU.portalBookings as AnyFn)(tok.own, { shopSlug: SA, status: "HOLD" })).items);
+    ok(por.some(sig), `ตัวบวก: พอร์ทัลไม่เห็น hold Liveaboard ${fmt(por).slice(0, 200)}`);
+    for (const qs of ["bookings?status=HOLD", "bookings", "bookings?status=ALL"]) { const h = await GET(K.main.raw, SA, qs); okHit(h, qs); ok(!A(h.json.data).some(sig), `${qs} มี hold Liveaboard`); }
+  });
+  await st("R1-2", "nextCursor ทึบ: ถอด base64url แล้วไม่มี id สินค้าตัวท้ายหน้า/ร้าน/บัญชี · แก้ 1 ตัวอักษร ⇒ 400 · cursor ของบัญชี Y ใช้กับคีย์ X ⇒ 400 · cursor เดิม ⇒ 200", async () => {
+    needK("main"); await resetApiBuckets();
+    const h = await GET(K.main.raw, SA, "products"); okHit(h, "หน้า 1"); const cur = String(h.json.nextCursor ?? ""); ok(cur.length > 0, "ไม่มี nextCursor");
+    const lastId = String(A(h.json.data).slice(-1)[0]?.id ?? ""); const dec = Buffer.from(cur, "base64url").toString("latin1");
+    eq([cur.includes(lastId), dec.includes(lastId), [tA, accX, uA, lastId].filter((v) => v && (cur.includes(v) || dec.includes(v)))], [false, false, []], "cursor มี id ภายใน");
+    const i0 = Math.floor(cur.length / 2); const bad = `${cur.slice(0, i0)}${cur[i0] === "A" ? "B" : "A"}${cur.slice(i0 + 1)}`;
+    const hb = await GET(K.main.raw, SA, `products?cursor=${encodeURIComponent(bad)}`); eq([hb.status, codeOf(hb)], [400, "validation"], "cursor แก้ 1 ตัว");
+    const hy = await GET(await yKey2(), SA, "products"); const cy = String(hy.json.nextCursor ?? "");
+    if (cy) { const hx = await GET(K.main.raw, SA, `products?cursor=${encodeURIComponent(cy)}`); eq([hx.status, codeOf(hx)], [400, "validation"], "cursor ของ Y"); } else INFO.push("R1-2: Y ไม่มี nextCursor (ข้ามข้อ cursor ข้ามบัญชี)");
+    okHit(await GET(K.main.raw, SA, `products?cursor=${encodeURIComponent(cur)}`), "cursor เดิม");
+    const hbk = await GET(K.main.raw, SA, `bookings?cursor=${encodeURIComponent(cur)}`); eq([hbk.status, codeOf(hbk)], [400, "validation"], "cursor ของ products ใช้กับ bookings");
+  });
+  await st("R1-3", "แค็ตตาล็อก: สินค้าทัวร์ USD (ฐานไม่ยอม ⇒ ข้ามพร้อมเหตุผล) · สินค้าในหน่วยที่ปิด (PAUSED) ⇒ availability 404 รูปเดียว · ตัวบวก หน่วย ACTIVE ⇒ 200", async () => {
+    needK("main"); await resetApiBuckets(); const yk = await yKey2();
+    try { await mkProduct("usd", uA, { currency: "USD" }); throw new AssertFail("ฐานยอมสินค้าทัวร์ USD — ต้องทดสอบ availability 404"); }
+    catch (e) { if (e instanceof AssertFail) throw e; INFO.push(`R1-3: ข้ามสินค้าทัวร์ USD — CHECK TripProduct_thb_unless_liveaboard_check ปฏิเสธ (${errMsg(e).slice(0, 80)})`); }
+    const uC = rid("uc"); await ins("BusinessUnit", { id: uC, tenantId: tA, type: "TRIPS", status: "ACTIVE", name: "ทริป c", slug: `trips-a21b-uc-${STAMP}`, settings: { timezone: "Asia/Bangkok" } });
+    const pC = await mkProduct("closed", uC, { depDate: f.dates.d4 }); const qs = `from=${f.dates.d2}&to=${f.dates.d8}`;
+    okHit(await GET(yk, SA, `products/${pC}/availability?${qs}`), "ตัวบวก หน่วย ACTIVE");
+    await q(`UPDATE "BusinessUnit" SET status = 'PAUSED' WHERE id = $1`, [uC]);
+    const h = await GET(yk, SA, `products/${pC}/availability?${qs}`), none = await GET(yk, SA, `products/${rid("nopid")}/availability?${qs}`);
+    eq([h.status, R(denial(h)).body], [404, R(denial(none)).body], "หน่วยปิด");
+  });
+  await st("R1-4", "ตัวตนของบัญชี X (AgentIdentity) ถูกระงับ ⇒ คีย์ main 401 รูปเดียวกัน · บัญชี X เป็น INVITED ⇒ 401 รูปเดียวกัน · คืนค่า ⇒ 200", async () => {
+    needK("main"); await resetApiBuckets();
+    const st0 = String(R((await q(`SELECT status FROM "AgentIdentity" WHERE id = $1`, [idnX]))[0]).status ?? "ACTIVE");
+    try { await q(`UPDATE "AgentIdentity" SET status = 'SUSPENDED' WHERE id = $1`, [idnX]); await same401(await GET(K.main.raw, SA, "products"), "ตัวตนระงับ"); }
+    finally { await q(`UPDATE "AgentIdentity" SET status = $2 WHERE id = $1`, [idnX, st0]); }
+    try { await accStatus("INVITED"); await same401(await GET(K.main.raw, SA, "products"), "INVITED"); } finally { await accStatus("ACTIVE"); }
+    okHit(await GET(K.main.raw, SA, "products"), "คืนค่า");
+  });
+  await st("R1-5", "HEAD ⇒ 405 + Allow: GET · OPTIONS ⇒ 204 + Allow = GET · ทั้งคู่ไม่มีหัว CORS (แม้ส่ง Origin) · ไม่แตะถังคีย์ · ไม่เขียน lastUsedAt", async () => {
+    needK("main"); await resetApiBuckets(); await q(`UPDATE "AgentApiKey" SET "lastUsedAt" = NULL WHERE id = $1`, [K.main.id]);
+    const bk = `agency:api:${K.main.id}`; const b0 = await bucketCount(bk);
+    const o = { key: K.main.raw, headers: { origin: "https://evil.example", "access-control-request-method": "GET" } };
+    const hd = await hit("HEAD", SA, ["products"], "", o), op = await hit("OPTIONS", SA, ["products"], "", o);
+    eq([hd.status, /\bGET\b/.test(hd.headers.get("allow") ?? ""), op.status, op.headers.get("allow"), [...hd.headers.keys(), ...op.headers.keys()].filter((k) => /^access-control-/i.test(k))], [405, true, 204, "GET", []], "HEAD/OPTIONS");
+    eq([await bucketCount(bk), (await keyRow(K.main.id)).lastUsedAt ?? null], [b0, null], "ถังคีย์/lastUsedAt");
+  });
+  await st("R1-6", "ถังแยก: ยิงจุดอ่าน 60 ครั้งด้วยคีย์ (5 จุด) ⇒ ถังอ่านพอร์ทัลของสมาชิก own และของบัญชีไม่ขยับ · ถังอ่านพอร์ทัลเต็ม (600/2,000) ⇒ API ทั้ง 5 จุดยัง 200", async () => {
+    needK("main"); await resetApiBuckets();
+    const rm = `agency:portal:read:${tA}:${accX}:${String(ownX.id)}`, ra = `agency:portal:read:${tA}:${accX}`;
+    const paths = ["products", `products/${f.prod.R.id}/availability?from=${f.dates.d2}&to=${f.dates.d8}&date=${f.dates.d4}`, "bookings", `bookings/${codeX0}`, "media"];
+    const m0 = await bucketCount(rm), a0 = await bucketCount(ra); const bad: string[] = [];
+    for (let i = 0; i < 60; i++) { const p0 = paths[i % paths.length]; const h = await GET(K.main.raw, SA, p0); if (h.status !== 200) bad.push(`${p0.split("?")[0]} ${h.status}`); }
+    eq([bad.slice(0, 5), await bucketCount(rm), await bucketCount(ra)], [[], m0, a0], "ถังพอร์ทัลขยับ/คำขอล้ม");
+    await resetApiBuckets();
+    try {
+      await bucketSet(rm, 600); await bucketSet(ra, 2000); const got: string[] = [];
+      for (const p0 of paths) { const h = await GET(K.main.raw, SA, p0); if (h.status !== 200) got.push(`${p0.split("?")[0]} ${h.status}:${codeOf(h)}`); }
+      eq(got, [], "พอร์ทัลเต็ม ⇒ API ต้องไม่ติด");
+    } finally { await q(`DELETE FROM "ChatRateBucket" WHERE key = ANY($1::text[])`, [[rm, ra]]); }
+  });
+  await st("R1-7", "ถัง IP (120/นาที ก่อนหาร้าน): คีย์มั่วจาก IP เดียว 120 ครั้ง ⇒ 401 · ครั้งที่ 121 ⇒ 429 rate_limited + Retry-After และไม่มีคิวรีตาราง Tenant/BusinessUnit · IP อื่น ⇒ 401", async () => {
+    await route(); const ip = `10.${b()}.${b()}.${b()}`; const o = { headers: { "x-real-ip": ip } };
+    const codes = new Set<number>(); for (let i = 0; i < 120; i++) codes.add((await GET(fakeKey(), SA, "products", o)).status);
+    const c = await qcount(() => GET(fakeKey(), SA, "products", o)); const ra = Number(c.r.headers.get("retry-after"));
+    eq([[...codes], c.r.status, codeOf(c.r), ra >= 1 && ra <= 60, c.log.filter((x) => /"(Tenant|BusinessUnit)"/.test(x)).length], [[401], 429, "rate_limited", true, 0], `ถัง IP ${c.r.text.slice(0, 100)}`);
+    eq((await GET(fakeKey(), SA, "products", { headers: { "x-real-ip": `10.${b()}.${b()}.${b()}` } })).status, 401, "IP อื่น");
+    await q(`DELETE FROM "ChatRateBucket" WHERE key LIKE 'agency:api:ip:%' AND "createdAt" >= $1`, [T0]);
   });
   if (INFO.length) for (const x of INFO) console.log(`  ℹ️ ${x}`);
   exitCode = cks.some((c) => c.res !== "PASS") ? 1 : 0;
