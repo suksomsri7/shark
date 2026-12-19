@@ -1524,11 +1524,9 @@ export async function setExtraActive(ctx: Ctx, input: unknown): Res<{ id: string
 // ═══════════════ ด่าน "ขายได้" ภายในธุรกรรม (r2 · ให้ T0.3/T0.5 เรียกก่อนสร้างกฎรอบ/รอบ/ราคา) ═══════════════
 export type ProductSellableCode = "NOT_FOUND" | "PRODUCT_ARCHIVED" | "OPTION_INACTIVE" | "SUPPLIER_NOT_WIRED";
 /** สินค้าไม่พร้อมให้ผูกรอบ/ราคาใหม่ — `code` = รหัสใน TRIP_PRODUCT_ERROR_CODES · ข้อความไทย */
-// TRIPS S1.1a1 ▸ พารามิเตอร์ชนิด C: ผู้เรียกที่ไม่ใช่ทางขาย (departures.ts:272 · prices.ts — ไฟล์ต้องห้ามของใบ) ไม่ส่ง forSale จึงไม่มีวันได้ SUPPLIER_NOT_WIRED
-//   แต่ทุกจุดแปลง e.code เป็นรหัสของตัวเอง · instanceof ของคลาสมีพารามิเตอร์ชนิด ⇒ e.code ไม่ถูกบีบเป็นชุดใหม่ (หนี้: S1.2 ถอดรหัสนี้ หรือผู้คุมเพิ่มรหัสในชุดของ departures) ◂
-export class TripProductNotSellableError<C extends ProductSellableCode = ProductSellableCode> extends Error {
-  readonly code: C;
-  constructor(code: C) {
+export class TripProductNotSellableError extends Error {
+  readonly code: ProductSellableCode;
+  constructor(code: ProductSellableCode) {
     super(MSG[code]);
     this.name = "TripProductNotSellableError";
     this.code = code;
