@@ -35,7 +35,7 @@ export default function SessionOrders({ unitSlug, vm, sessionLabel, orders, day,
       try {
         const r = await callSafe((): Promise<unknown> => (kind === "pay" ? markPaidAction(unitSlug, { orderId: o.id }) : cancelOrderAction(unitSlug, { orderId: o.id })));
         setConfirm(null);
-        if (isFail(r)) setErr(r);
+        if (isFail(r)) setErr(r.code === "UNKNOWN_RESULT" ? { ...r, reason: "ORDERS" } : r); // K1.2h ▸ ข้อความคำตอบหายของตาราง (ไม่มี requestId) ◂
         else setDone(kind === "pay" ? t("orders.paid") : t("orders.cancelled"));
         router.refresh();
       } finally {

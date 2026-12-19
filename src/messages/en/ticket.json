@@ -602,7 +602,11 @@
     },
     "UNKNOWN_RESULT": {
       "title": "Result unknown — check the session's order list before trying again",
-      "hint": "The connection dropped or the system did not answer, so it may already be saved · trying again from this form reuses the same request and will not sell twice"
+      "hint": "The connection dropped or the system did not answer, so it may already be saved · trying again from this form reuses the same request and will not sell twice",
+      "ORDERS": {
+        "title": "No reply received — loading the latest status",
+        "hint": "Check the order's status before pressing again"
+      }
     },
     "SESSION_OVERLAP": {
       "title": "This validity period overlaps {from} – {to}",
