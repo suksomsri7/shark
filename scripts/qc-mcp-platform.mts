@@ -10,10 +10,33 @@
 //   F  แจ้งทีม Leka: เปิดเรื่อง · เลขเรื่อง · กันซ้ำ · ปิดบัง · เพดาน · leka_case_status ข้ามร้าน
 //   E  เก็บปัญหาอัตโนมัติ: error ภายใน → เรื่องเดียว · ครั้งที่สองใช้เรื่องเดิม
 //   R  เพดานอัตรา (ถังเดียวกับ REST /api/v1/ai/*) → 429 + Retry-After
+//   รอบแก้ MCP (19 ธ.ค.): W ข้อเสนอจากห้องคีย์บนแผงผู้ช่วยเว็บ (A1) · S สวิตช์ MCP ของคนไม่มีสิทธิ์ (A2) · A3/A4 · B1–B9 (ดูรหัสข้อ)
+//      เรียก server action จริง (loadAiChatAction · confirmProposalAction · setKeyMcpGeneralAction · loadNavBadgesAction) ด้วย session ปลอม
+//      (requireTenant ใน require.cache — แบบ qc-hf-inventory-authz) + next/cache ปลอม
 // รัน: bash scripts/iso.sh bash -c 'set -a; . ./.env.qc.local; set +a; QC_ENV_FILE=.env.qc.local bash scripts/with-gate-lock.sh pnpm exec tsx scripts/qc-mcp-platform.mts'
 process.env.SHARK_AI_MOCK = "1";
 import { loadLegacyQcEnv } from "./qc-env-guard.mjs";
 loadLegacyQcEnv("qc-mcp-platform");
+// ── session ปลอม + next/cache (ต้องมาก่อน import โมดูลที่เรียก requireTenant) ──
+const { createRequire } = await import("node:module");
+const { resolve: resolvePath } = await import("node:path");
+type Sess = { tenantId: string; userId: string; role: "OWNER" | "MANAGER" | "STAFF"; permissions: Record<string, unknown> };
+const SESSION: Sess = { tenantId: "", userId: "", role: "OWNER", permissions: {} };
+const nreq = createRequire(import.meta.url);
+const putModule = (absPath: string, exports: Record<string, unknown>) => {
+  nreq.cache[absPath] = { id: absPath, filename: absPath, path: resolvePath(absPath, ".."), loaded: true, exports, children: [], paths: [] } as never;
+};
+putModule(resolvePath(import.meta.dirname, "..", "src/lib/core/context.ts"), {
+  requireTenant: async () => ({
+    user: { id: SESSION.userId, email: "qc-mcpp@example.com", name: "QC" },
+    memberships: [],
+    active: { tenantId: SESSION.tenantId, userId: SESSION.userId, tenant: { id: SESSION.tenantId, name: "QC", status: "ACTIVE" }, role: SESSION.role, unitAccess: ["*"], permissions: SESSION.permissions },
+  }),
+  requireAuth: async () => ({ user: { id: SESSION.userId }, memberships: [], active: null }),
+  requireMembership: async () => ({}),
+  getAuth: async () => null,
+});
+putModule(nreq.resolve("next/cache"), { revalidatePath: () => {}, revalidateTag: () => {}, unstable_cache: <T,>(f: T) => f });
 const { prisma } = await import("@/lib/core/db");
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Any = any;
@@ -45,6 +68,7 @@ const purgeTenant = async (tenantId: string) => {
 };
 const LIVE_TYPES = ["BOOKING", "MEMBER", "POINT", "REWARD", "COUPON", "MEETING", "ACCOUNT", "KANBAN", "CHAT", "CRM", "INVENTORY"] as const;
 const tenants: string[] = [];
+const users: string[] = [];
 const report: Record<string, unknown> = {};
 try {
   const ak: Any = await import("@/lib/api-keys/service" as string);
@@ -58,12 +82,19 @@ try {
   const access: Any = await import("@/lib/ai/tool-access" as string);
   const mcpTools: Any = await import("@/lib/mcp/tools" as string);
   const mask: Any = await import("@/lib/mcp/mask" as string);
+  const fb: Any = await import("@/lib/mcp/feedback" as string);
+  const stage: Any = await import("@/lib/support/stage" as string);
+  const aiActions: Any = await import("@/lib/ai/actions" as string);
+  const settingsActions: Any = await import("@/app/app/settings/api/actions" as string);
+  const supportActions: Any = await import("@/lib/support/actions" as string);
+  const asOwner = (shop: Any) => Object.assign(SESSION, { tenantId: shop.tid, userId: shop.owner.id, role: "OWNER", permissions: {} });
 
   const mkShop = async (label: string, types: readonly string[]) => {
     for (const old of await prisma.tenant.findMany({ where: { name: label }, select: { id: true } })) await purgeTenant(old.id);
     const tid = (await prisma.tenant.create({ data: { name: label, slug: `qc-mcpp-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`, status: "ACTIVE", enabledModules: [] } })).id as string;
     tenants.push(tid);
     const owner = await prisma.user.create({ data: { email: `qc-mcpp-${Date.now()}-${Math.random().toString(36).slice(2, 6)}@qc.local`, name: `เจ้าของ ${label}` } });
+    users.push(owner.id);
     await prisma.membership.create({ data: { userId: owner.id, tenantId: tid, role: "OWNER", unitAccess: ["*"], permissions: {}, acceptedAt: new Date() } });
     const sys: Record<string, string> = {};
     for (const t of types) sys[t] = (await prisma.appSystem.create({ data: { tenantId: tid, type: t as Any, name: `${t} ${label}` } })).id;
@@ -144,6 +175,18 @@ try {
   const p10 = await call(scopedKeys.account.rawKey, "tools/list", {}, { keyId: scopedKeys.account.id, headers: { "x-leka-system": A.sys.KANBAN } });
   chk("P10", "คีย์ผูกระบบ + หัวระบบอื่น → 403 system_mismatch (กติกาเดียวกับ REST)", p10.status === 403 && p10.json?.error?.data?.code === "system_mismatch", "403", JSON.stringify(p10.json));
 
+  // ═══ B5 ตัวกรอง URL ผิดรูป → 400 ═══
+  const badQs = ["?mode=write", "?mode=", "?mode=read&mode=read", "?skills=booking&skills=chat", "?Mode=read", "?Skills=booking", "?skills=booking,nope", "?skills=", "?MODE=read"];
+  const b5 = await Promise.all(badQs.map(async (q) => [q, await call(kGen.rawKey, "tools/list", {}, { keyId: kGen.id, query: q })] as const));
+  const b5init = await call(kGen.rawKey, "initialize", { protocolVersion: "2025-06-18" }, { keyId: kGen.id, query: "?skills=nope" });
+  const b5ok = await call(kGen.rawKey, "tools/list", {}, { keyId: kGen.id, query: "?skills=booking,core&mode=read&other=1" });
+  chk("B5", `ตัวกรองผิดรูปทุกแบบ (${badQs.join(" ")}) → 400 JSON-RPC bad_filter พร้อมรายการค่าที่ใช้ได้ · initialize ก็ 400 · รูปถูก (+พารามิเตอร์อื่น) = 200`, b5.every(([, r]) => r.status === 400 && r.json?.error?.data?.code === "bad_filter" && typeof r.json?.error?.message === "string") && /booking/.test(b5.find(([q]) => q === "?skills=booking,nope")?.[1].json?.error?.message ?? "") && /read/.test(b5[0][1].json?.error?.message ?? "") && b5init.status === 400 && b5ok.status === 200 && (b5ok.json?.result?.tools ?? []).length > 3, "400", JSON.stringify(b5.map(([q, r]) => [q, r.status, r.json?.error?.message?.slice(0, 80)])));
+
+  // ═══ B6 หัวระบบสองหัวไม่ตรงกัน ═══
+  const b6 = await call(kGen.rawKey, "tools/list", {}, { keyId: kGen.id, headers: { "x-leka-system": A.sys.KANBAN, "x-shark-system": A.sys.MEMBER } });
+  const b6same = await call(kGen.rawKey, "tools/list", {}, { keyId: kGen.id, headers: { "x-leka-system": A.sys.KANBAN, "x-shark-system": A.sys.KANBAN } });
+  chk("B6", "X-Leka-System ≠ X-Shark-System → 403 system_mismatch · สองหัวค่าเดียวกัน = ผ่าน", b6.status === 403 && b6.json?.error?.data?.code === "system_mismatch" && b6same.status === 200, "403", `${b6.status} ${JSON.stringify(b6.json)} ${b6same.status}`);
+
   // ═══ T รูปรายการ ═══
   const gl = await list(kGen);
   const names = gl.map((t) => t.name);
@@ -188,7 +231,7 @@ try {
       const n = t.def.name as string;
       const rest = await restAllows(k, n);
       if (rest) restCount++;
-      const expected = rest && sysOpen(n);
+      const expected = rest && sysOpen(n) && !mcpTools.MCP_EXCLUDED_TOOLS.has(n);
       if (listed.has(n) !== expected) mismatch.push(`${n}(rest=${rest},listed=${listed.has(n)})`);
       if (listed.has(n) && !rest) leaked.push(n);
       if (!listed.has(n)) {
@@ -232,12 +275,21 @@ try {
   // ═══ T อ่าน/เขียน ═══
   const t7 = await callTool(kGen, "list_systems", {});
   chk("T7", "เครื่องมืออ่าน (list_systems) → content text มีข้อมูลระบบของร้าน · isError false", t7.status === 200 && t7.json?.result?.isError === false && /COUPON|คูปอง/.test(t7.json?.result?.content?.[0]?.text ?? ""), "ข้อมูล", JSON.stringify(t7.json).slice(0, 300));
+  // ═══ A4 เครื่องมือของแชทในแอปไม่ออกทาง MCP ═══
+  const ex = ["ask_clarify", "propose_plan", "open_system", "list_memories"];
+  const exCalls = await Promise.all(ex.map((n) => callTool(kGen, n, {})));
+  const restEx = await Promise.all(ex.map((n) => restAllows(kGen, n)));
+  chk("A4", `${ex.join("/")} ไม่อยู่ในรายการ · เรียกแล้ว not_for_mcp · list_systems ยังอยู่ · load_skill ไม่ออก · ประตู REST ไม่เปลี่ยน (ยังผ่านด่าน)`, ex.every((n) => !names.includes(n)) && names.includes("list_systems") && !names.includes("load_skill") && exCalls.every((r) => r.json?.result?.structuredContent?.error?.code === "not_for_mcp") && restEx.every(Boolean), "ตัดออก", JSON.stringify({ listed: ex.filter((n) => names.includes(n)), codes: exCalls.map((r) => r.json?.result?.structuredContent?.error?.code), restEx }));
+  // ═══ C1 ข้อความปฏิเสธของ MCP ═══
+  const c1acc = await callTool(kGen, "account_list_documents", {});
+  const c1meet = await callTool(kGen, "meeting_list_channels", {});
+  chk("C1", "คีย์กลางเรียกเครื่องมือบัญชี → scope_missing \"ต้องใช้คีย์ของระบบบัญชี — สร้างที่หน้า API ของระบบนั้น\" · ห้องประชุม → \"ใช้ได้เฉพาะคนในแอป เลขา\"", c1acc.json?.result?.structuredContent?.error?.code === "scope_missing" && /ต้องใช้คีย์ของระบบบัญชี — สร้างที่หน้า API ของระบบนั้น/.test(c1acc.json?.result?.structuredContent?.error?.message ?? "") && /ใช้ได้เฉพาะคนในแอป เลขา ไม่เปิดให้ผู้ช่วยภายนอก/.test(c1meet.json?.result?.structuredContent?.error?.message ?? ""), "ข้อความใหม่", JSON.stringify({ a: c1acc.json?.result?.structuredContent, m: c1meet.json?.result?.structuredContent }), "MAJOR");
   const p0w = await prisma.aiProposal.count({ where: { tenantId: A.tid } });
   const t8 = await callTool(kGen, "kb_create_article", { title: "นโยบายคืนเงินจาก MCP", body: "คืนได้ภายใน 7 วัน", intent: "อยากเพิ่มนโยบายคืนเงิน โทร 0891234567" });
   const pid = t8.json?.result?.structuredContent?.proposalId;
   const prop = pid ? await prisma.aiProposal.findUnique({ where: { id: pid } }) : null;
   const conv = prop ? await prisma.aiConversation.findUnique({ where: { id: prop.conversationId } }) : null;
-  chk("T8", "เครื่องมือเขียน → ข้อเสนอ PENDING 1 ใบ · ห้อง 'ผู้ช่วยภายนอก (MCP) · <ชื่อคีย์>' · ข้อความบอกว่ารอยืนยันในแอป Leka · intent ไม่อยู่ใน payload", t8.json?.result?.structuredContent?.pendingConfirmation === true && prop?.status === "PENDING" && (await prisma.aiProposal.count({ where: { tenantId: A.tid } })) === p0w + 1 && (conv?.title ?? "").includes("ผู้ช่วยกลางของร้าน") && /Leka/.test(t8.json?.result?.content?.[0]?.text ?? "") && !JSON.stringify(prop?.payload ?? {}).includes("intent") && !JSON.stringify(prop?.payload ?? {}).includes("0891234567"), "ข้อเสนอ", JSON.stringify({ r: t8.json?.result?.content?.[0]?.text?.slice(0, 200), prop: prop?.payload, conv: conv?.title }));
+  chk("T8", "เครื่องมือเขียน → ข้อเสนอ PENDING 1 ใบ · ห้อง 'ผู้ช่วยภายนอก (MCP) · <ชื่อคีย์>' · ข้อความบอกที่ยืนยัน (แผงผู้ช่วยบนเว็บ · กล่องงานเข้าในแอป) + หมดอายุ 24 ชม. + expiresAt เวลาไทย (A1) · intent ไม่อยู่ใน payload", t8.json?.result?.structuredContent?.pendingConfirmation === true && /แผง ผู้ช่วย AI/.test(t8.json?.result?.content?.[0]?.text ?? "") && /กล่องงานเข้า/.test(t8.json?.result?.content?.[0]?.text ?? "") && /24 ชั่วโมง/.test(t8.json?.result?.content?.[0]?.text ?? "") && /^\d{4}-\d\d-\d\dT\d\d:\d\d$/.test(String(t8.json?.result?.structuredContent?.expiresAt ?? "")) && prop?.status === "PENDING" && (await prisma.aiProposal.count({ where: { tenantId: A.tid } })) === p0w + 1 && (conv?.title ?? "").includes("ผู้ช่วยกลางของร้าน") && /Leka/.test(t8.json?.result?.content?.[0]?.text ?? "") && !JSON.stringify(prop?.payload ?? {}).includes("intent") && !JSON.stringify(prop?.payload ?? {}).includes("0891234567"), "ข้อเสนอ", JSON.stringify({ r: t8.json?.result?.content?.[0]?.text?.slice(0, 200), prop: prop?.payload, conv: conv?.title }));
   const t8b = await callTool(kGen, "kb_create_article", { title: "บทความที่สอง", body: "y" });
   const prop2 = await prisma.aiProposal.findUnique({ where: { id: t8b.json?.result?.structuredContent?.proposalId ?? "x" } });
   chk("T9", "เรียกเขียนครั้งที่สอง → ห้องเดิมของคีย์ (แบบเดียวกับตัวต่อบัญชี)", prop2?.conversationId === prop?.conversationId, "ห้องเดิม", `${prop2?.conversationId} ${prop?.conversationId}`, "MAJOR");
@@ -252,6 +304,64 @@ try {
   const x1t = JSON.stringify(x1.json);
   chk("X1", "คีย์ร้าน A ส่งรหัสคูปองของร้าน B → อ่านไม่เจอ · เสนอไม่ได้ · ไม่มีข้อเสนอเกิดในร้าน B หรือ A · ไม่มีชื่อคูปอง B หลุด", refused(x1) && refused(x2) && refused(x3) && !x1t.includes("คูปองร้าน B") && (await prisma.aiProposal.count({ where: { tenantId: B.tid } })) === pB0 && (await prisma.aiProposal.count({ where: { tenantId: A.tid } })) === pA0, "ไม่ข้าม", `${x1t.slice(0, 200)} ${JSON.stringify(x2.json).slice(0, 200)}`);
 
+  // ═══ W (A1) ข้อเสนอจากห้องคีย์บนแผงผู้ช่วยเว็บ ═══
+  const staffA = await prisma.user.create({ data: { email: `qc-mcpp-staff-${Date.now()}@qc.local`, name: "พนักงาน A" } });
+  users.push(staffA.id);
+  await prisma.membership.create({ data: { userId: staffA.id, tenantId: A.tid, role: "STAFF", unitAccess: ["*"], permissions: { "ai.chat.send": true, "kb.article.create": true, "kb.*": true }, acceptedAt: new Date() } });
+  const pendingA = (await prisma.aiProposal.findMany({ where: { tenantId: A.tid, status: "PENDING", conversationId: { startsWith: "k~" } }, select: { id: true } })).map((r) => r.id);
+  asOwner(A);
+  const w1 = await aiActions.loadAiChatAction();
+  const w1ids = (w1.keyRoomProposals ?? []).map((p: Any) => p.id);
+  const w1card = (w1.keyRoomProposals ?? []).find((p: Any) => p.id === pid);
+  const badgeOwner = await supportActions.loadNavBadgesAction([]);
+  Object.assign(SESSION, { tenantId: A.tid, userId: staffA.id, role: "STAFF", permissions: { "ai.chat.send": true, "kb.*": true } });
+  const w2 = await aiActions.loadAiChatAction();
+  const badgeStaff = await supportActions.loadNavBadgesAction([]);
+  const w2confirm = await aiActions.confirmProposalAction(pid);
+  const pidAfterStaff = await prisma.aiProposal.findUnique({ where: { id: pid }, select: { status: true } });
+  asOwner(B);
+  const w3 = await aiActions.loadAiChatAction();
+  chk("W1", "แผงผู้ช่วยเว็บ (loadAiChatAction) ของเจ้าของร้าน A มีข้อเสนอ PENDING ทุกใบจากห้องคีย์ · ป้าย \"จากผู้ช่วยภายนอก · <ชื่อคีย์>\" · badge orb (loadNavBadgesAction.aiPending) นับ", pendingA.length >= 2 && pendingA.every((x) => w1ids.includes(x)) && w1card?.origin === "จากผู้ช่วยภายนอก · ผู้ช่วยกลางของร้าน" && w1card?.risk === "NORMAL" && badgeOwner.aiPending === w1ids.length, "เห็น", JSON.stringify({ pendingA, w1ids, origin: w1card?.origin, badge: badgeOwner.aiPending }));
+  chk("W2", "พนักงาน (STAFF มี ai.chat.send) ของร้าน A ไม่เห็นข้อเสนอห้องคีย์ (กติกาเดียวกับกล่องงานเข้าของแอป: canConfirmerSeeConversation) · badge 0 · ยิงยืนยันตรงก็ไม่ทำ", !("keyRoomProposals" in w2) && badgeStaff.aiPending === 0 && w2confirm.ok === false && pidAfterStaff?.status === "PENDING", "ไม่เห็น", JSON.stringify({ k: w2.keyRoomProposals?.length, b: badgeStaff.aiPending, c: w2confirm, st: pidAfterStaff?.status }));
+  chk("W3", "เจ้าของร้าน B ไม่เห็นข้อเสนอของร้าน A · ร้านที่ไม่มีห้องคีย์ = รูปคำตอบเดิม (ไม่มีช่อง keyRoomProposals)", !("keyRoomProposals" in w3) && Array.isArray(w3.pendingProposals) && Array.isArray(w3.pendingPlans), "ไม่เห็น", JSON.stringify(Object.keys(w3)));
+  asOwner(A);
+  const kb0 = await prisma.kbArticle.count({ where: { tenantId: A.tid } }).catch(() => -1);
+  const w4 = await aiActions.confirmProposalAction(pid);
+  const pidAfter = await prisma.aiProposal.findUnique({ where: { id: pid }, select: { status: true } });
+  const kb1 = await prisma.kbArticle.count({ where: { tenantId: A.tid } }).catch(() => -1);
+  const w5 = await aiActions.rejectProposalAction(prop2?.id ?? "x");
+  const p2After = await prisma.aiProposal.findUnique({ where: { id: prop2?.id ?? "x" }, select: { status: true } });
+  const w6 = await aiActions.loadAiChatAction();
+  chk("W4", "เจ้าของร้านกดยืนยันผ่าน server action เดียวกับการ์ดบนเว็บ (confirmProposalAction → executeProposal) → ข้อเสนอ EXECUTED + บทความเกิดจริง · ยกเลิก (rejectProposalAction) ใบที่สอง = REJECTED · หายจากแผง", w4.ok === true && pidAfter?.status === "EXECUTED" && kb1 === kb0 + 1 && w5.ok === true && p2After?.status === "REJECTED" && !(w6.keyRoomProposals ?? []).some((p: Any) => p.id === pid || p.id === prop2?.id), "ทำจริง", JSON.stringify({ w4, st: pidAfter?.status, kb0, kb1, w5, p2: p2After?.status }));
+
+  // ═══ S (A2) สวิตช์ MCP / สร้าง / เพิกถอน ของคนที่ไม่มีสิทธิ์ ═══
+  const fdOf = (o: Record<string, string>) => { const f = new FormData(); for (const [k, v] of Object.entries(o)) f.set(k, v); return f; };
+  Object.assign(SESSION, { tenantId: A.tid, userId: staffA.id, role: "STAFF", permissions: { "ai.chat.send": true } });
+  let s1: Any = null, s1c: Any = null, s1r: Any = "x";
+  try {
+    s1 = await settingsActions.setKeyMcpGeneralAction(fdOf({ id: kGen.id, enabled: "0" }));
+    s1c = await settingsActions.createKeyAction({ status: "idle" }, fdOf({ name: "พนักงานสร้าง" }));
+    s1r = await settingsActions.revokeKeyAction(fdOf({ id: kGen.id }));
+  } catch (e) {
+    s1 = { threw: String(e) };
+  }
+  const kGenRow = await prisma.apiKey.findUnique({ where: { id: kGen.id }, select: { mcpEnabledAt: true, revokedAt: true } });
+  asOwner(A);
+  const kRev = await ak.createApiKey({ tenantId: A.tid }, "คีย์จะเพิกถอน");
+  await ak.revokeApiKey({ tenantId: A.tid }, kRev.id);
+  const s2 = await settingsActions.setKeyMcpGeneralAction(fdOf({ id: kGenB.id, enabled: "0" }));
+  const s3 = await settingsActions.setKeyMcpGeneralAction(fdOf({ id: kRev.id, enabled: "1" }));
+  const kGenBRow = await prisma.apiKey.findUnique({ where: { id: kGenB.id }, select: { mcpEnabledAt: true } });
+  chk("S1", "พนักงานไม่มีสิทธิ์ api.key.create: สวิตช์ MCP ตอบ { ok:false, message ไทย } (ไม่ throw) · สร้างคีย์ = status error · เพิกถอน = ไม่ทำอะไร ไม่ throw · คีย์ไม่เปลี่ยน", s1?.ok === false && /สิทธิ์/.test(s1?.message ?? "") && s1c?.status === "error" && s1r === undefined && !!kGenRow?.mcpEnabledAt && !kGenRow?.revokedAt, "ok:false", JSON.stringify({ s1, s1c, s1r, kGenRow }));
+  chk("S2", "เจ้าของร้าน A ส่งรหัสคีย์ของร้าน B / คีย์ที่เพิกถอนแล้ว → { ok:false, message } · คีย์ร้าน B ไม่เปลี่ยน", s2?.ok === false && typeof s2?.message === "string" && s3?.ok === false && typeof s3?.message === "string" && !!kGenBRow?.mcpEnabledAt, "ok:false", JSON.stringify({ s2, s3 }));
+  // D2 ▸ สวิตช์เดียวกับ MCP ของบัญชี: ปิดจากหน้านี้ = คีย์บัญชีเรียก /api/v1/mcp ไม่ได้ · เปิดคืน = ได้
+  const d2off = await settingsActions.setKeyMcpGeneralAction(fdOf({ id: scopedKeys.account.id, enabled: "0" }));
+  const d2a = await call(scopedKeys.account.rawKey, "tools/list", {}, { keyId: scopedKeys.account.id });
+  const d2on = await settingsActions.setKeyMcpGeneralAction(fdOf({ id: scopedKeys.account.id, enabled: "1" }));
+  const d2b = await call(scopedKeys.account.rawKey, "tools/list", {}, { keyId: scopedKeys.account.id });
+  const d2tools = (d2b.json?.result?.tools ?? []).map((t: Any) => t.name).filter((n: string) => !n.startsWith("leka_"));
+  chk("S3", "คีย์บัญชี (เปิด MCP ด้วยสวิตช์ mcpEnabledAt เดียวกับ /api/v1/account/mcp) เรียก /api/v1/mcp ได้ เห็นเฉพาะเครื่องมือบัญชี (+ crm_create_lead ของร้าน CRM รุ่นเดิม ตามประตู REST) · ปิดจากหน้า API กลาง = 403 mcp_not_enabled", d2off.ok && d2a.status === 403 && d2a.json?.error?.data?.code === "mcp_not_enabled" && d2on.ok && d2b.status === 200 && d2tools.length > 0 && d2tools.every((n: string) => n.startsWith("account_") || n === "crm_create_lead" /* ร้าน CRM รุ่นเดิม: ประตู REST เปิด crm_create_lead ให้ทุกคีย์ (crmLegacyLead) */), "สวิตช์เดียว", JSON.stringify({ d2a: d2a.status, d2b: d2b.status, n: d2tools.length, other: d2tools.filter((n: string) => !n.startsWith("account_")).slice(0, 5) }));
+
   // ═══ L บันทึกการเรียก ═══
   const before = new Date(Date.now() - 1000);
   const pii = { phone: "0812345678", email: "lek@example.com", citizenId: "1101700203451", text: "ติดต่อ 081-234-5678 หรือ x.y@mail.co บัตร 1-1017-00203-45-1", customerName: "สมชาย ใจดี" };
@@ -264,6 +374,33 @@ try {
   const row4 = await prisma.mcpCallLog.findFirst({ where: { tenantId: B.tid, tool: "coupon_list", errorCode: "system_not_enabled" } });
   chk("L2", "บันทึกแถวที่ถูกปฏิเสธ (filtered_out · system_not_enabled) และแถวเขียน (proposalId · write=true)", !!row2 && !row2.ok && !!row3 && row3.write === true && row3.proposalId === pid && !!row4, "มีแถว", JSON.stringify({ row2: !!row2, row3: row3?.proposalId, row4: !!row4 }));
   chk("L3", "ตัวปิดบังเอง: ข้อความ/ฟิลด์ส่วนบุคคล", !JSON.stringify(mask.maskArgsForLog({ note: "x", a: "โทร 02-123-4567 อีเมล a@b.co" })).match(/a@b\.co|123-4567/) && JSON.stringify(mask.maskArgsForLog({ big: "ก".repeat(5000) })).length < 2600, "ปิด", JSON.stringify(mask.maskArgsForLog({ a: "โทร 02-123-4567 อีเมล a@b.co" })));
+  // ═══ B2 ตัวปิดบังของบันทึก: ชื่อพารามิเตอร์จริงทุกตัวในทะเบียนที่ลงท้ายด้วย name · ฟิลด์คนแบบท้ายชื่อ · ข้อความอิสระ ═══
+  const regParams = new Set<string>();
+  const walk = (sc: Any) => {
+    if (!sc || typeof sc !== "object") return;
+    if (sc.properties && typeof sc.properties === "object") for (const [k, v] of Object.entries(sc.properties)) { regParams.add(k); walk(v); }
+    if (sc.items) walk(sc.items);
+    for (const kk of ["anyOf", "oneOf", "allOf"]) if (Array.isArray(sc[kk])) sc[kk].forEach(walk);
+  };
+  for (const t of reg) walk(t.def.parameters);
+  const nameKeys = [...regParams].filter((k) => /name$/i.test(k)).sort();
+  const PERSON_NAME_KEYS = ["name", "customerName", "displayName", "firstName", "lastName", "nickname", "guestName", "buyerName", "studentName", "staffName", "signerName", "witnessName", "accountName", "payAccountName", "vendorName", "legalName"];
+  const nameBad = nameKeys.filter((k) => {
+    const out = JSON.stringify(mask.maskArgsForLog({ [k]: "สมชาย ใจดี" }));
+    const redacted = out.includes(mask.REDACTED) && !out.includes("สมชาย");
+    return mask.NON_PERSONAL_NAME_KEYS.has(k.toLowerCase()) ? redacted : !redacted;
+  });
+  const unclassified = nameKeys.filter((k) => !mask.NON_PERSONAL_NAME_KEYS.has(k.toLowerCase()) && !PERSON_NAME_KEYS.includes(k));
+  console.log(`  ℹ️ พารามิเตอร์ที่ลงท้ายด้วย name ในทะเบียน (${nameKeys.length}): ปิดบัง=${nameKeys.filter((k) => !mask.NON_PERSONAL_NAME_KEYS.has(k.toLowerCase())).join(",")} · คงไว้=${nameKeys.filter((k) => mask.NON_PERSONAL_NAME_KEYS.has(k.toLowerCase())).join(",")}`);
+  chk("B2a", `ทุกพารามิเตอร์ในทะเบียนที่ลงท้ายด้วย name (${nameKeys.length} ตัว) จัดถูกฝั่ง: ชื่อคน = [ปิดบัง] · ไม่ใช่คน (unitName ฯลฯ) = คงค่า · ไม่มีตัวที่ยังไม่ได้จัด`, nameKeys.length > 20 && nameBad.length === 0 && unclassified.length === 0, "ครบ", JSON.stringify({ nameBad, unclassified }));
+  const personLike = { studentName: "สมชาย", guestName: "สมหญิง", buyerName: "นายเอ", staffName: "ช่างบี", customer: "คุณซี", shippingAddress: "99 ถนนสุขุมวิท", billingAddr: "1 ซอย 2", homeAddressLine: "บ้านเลขที่ 5", birthDate: "1990-01-01", birthday: "1 ม.ค.", dob: "1990-01-01", notes: "แพ้กุ้ง", lostNote: "ลูกค้าบ่น", contactPerson: "คุณดี", ShippingAddress: "x", CUSTOMERNAME: "y" };
+  const plOut = mask.maskArgsForLog(personLike);
+  const freeIn = { q: "สมชาย ใจดี", query: "หาคุณสมหญิง", search: "x", keyword: "นายเอ", body: "เรียนคุณสมชาย", content: "ข้อความ", message: "สวัสดีคุณบี", text: "ทดสอบ", details: "รายละเอียด", summary: "สรุป", title: "หัวเรื่อง 42", Title: "ตัวใหญ่" };
+  const ftOut = mask.maskArgsForLog(freeIn);
+  const keepOut = mask.maskArgsForLog({ unitName: "สาขาหลัก", serviceName: "ตัดผม", productName: "กาแฟ", itemName: "ชา", boardName: "งานร้าน", columnName: "ทำอยู่", channelName: "LINE", categoryName: "เครื่องดื่ม", skillName: "booking", fileName: "statement.csv" });
+  chk("B2b", "ฟิลด์คนแบบท้ายชื่อ/ไม่สนตัวพิมพ์ (studentName · guestName · buyerName · staffName · customer · shippingAddress · …Addr · birth… · dob · note(s)) = [ปิดบัง] · ฟิลด์ข้อความอิสระ (q · query · search · keyword · body · content · message · text · details · summary · title) = \"[ข้อความ N ตัว]\" · ชื่อที่ไม่ใช่คน (unitName ฯลฯ) คงค่า", Object.keys(personLike).every((k) => plOut[k] === mask.REDACTED) && Object.entries(freeIn).every(([k, v]) => ftOut[k] === `[ข้อความ ${[...v].length} ตัว]`) && keepOut.unitName === "สาขาหลัก" && keepOut.fileName === "statement.csv" && keepOut.serviceName === "ตัดผม", "ปิด", JSON.stringify({ plOut, ftOut, keepOut }));
+  const l1row = JSON.stringify(row1?.argsJson ?? {});
+  chk("B2c", "แถวจริงของบันทึก (L1): customerName = [ปิดบัง] · text = [ข้อความ N ตัว] · intent ยังเก็บ (ปิดเบอร์แล้ว)", l1row.includes(mask.REDACTED) && /\[ข้อความ \d+ ตัว\]/.test(l1row) && !/0898765432/.test(row1?.intent ?? "") && /ขอดูระบบ/.test(row1?.intent ?? ""), "ตามกติกา", l1row.slice(0, 300) + " | " + row1?.intent);
   await prisma.$executeRawUnsafe(`ALTER TABLE "McpCallLog" RENAME TO "McpCallLog_qc_off"`);
   let l4: Any = null;
   try {
@@ -275,16 +412,19 @@ try {
 
   // ═══ F แจ้งทีม Leka ═══
   const f1 = await callTool(kGen, "leka_report_problem", { summary: "ดูยอดขายไม่ได้ โทรกลับ 0812223333", details: "กดแล้วขึ้น error อีเมล boss@shop.co", tool: "sales_summary", intent: "อยากดูยอดขายวันนี้" });
-  const no1 = f1.json?.result?.structuredContent?.caseNumber;
+  const no1s = f1.json?.result?.structuredContent?.caseNumber;
+  const no1 = fb.parseCaseNumber(no1s);
   const case1 = no1 ? await prisma.supportCase.findFirst({ where: { tenantId: A.tid, caseNo: no1 } }) : null;
   const msg1 = case1 ? await prisma.supportMessage.findFirst({ where: { caseId: case1.id } }) : null;
-  chk("F1", "leka_report_problem → เปิดเรื่อง (source MCP · หมวด bug · ห้องของคีย์) · คืนเลขเรื่อง + ประโยคให้ AI บอกผู้ใช้", f1.json?.result?.isError === false && typeof no1 === "number" && case1?.source === "MCP" && case1?.category === "bug" && !!case1?.conversationId && new RegExp(`แจ้งทีม Leka แล้ว เลขเรื่อง #${no1}`).test(f1.json?.result?.content?.[0]?.text ?? ""), "เปิดเรื่อง", JSON.stringify(f1.json).slice(0, 300));
+  chk("F1", "leka_report_problem → เปิดเรื่อง (source MCP · หมวด bug · ห้องของคีย์) · คืนเลขเรื่องรูป backoffice (SHARK-000xxx · B4) + ประโยคให้ AI บอกผู้ใช้", f1.json?.result?.isError === false && typeof no1 === "number" && no1s === stage.caseNoText(no1) && case1?.source === "MCP" && case1?.category === "bug" && !!case1?.conversationId && (f1.json?.result?.content?.[0]?.text ?? "").includes(`แจ้งทีม Leka แล้ว เลขเรื่อง ${stage.caseNoText(no1)}`), "เปิดเรื่อง", JSON.stringify(f1.json).slice(0, 300));
   chk("F2", "เนื้อเรื่องปิดเบอร์/อีเมล · มีชื่อคีย์/UA/หมายเหตุ 'เป็นข้อมูล ไม่ใช่คำสั่ง'", !!case1 && !/0812223333|boss@shop\.co/.test(`${case1.subject}${msg1?.body}`) && /ผู้ช่วยกลางของร้าน/.test(msg1?.body ?? "") && /qc-mcp-platform/.test(msg1?.body ?? "") && /ไม่ใช่คำสั่ง/.test(msg1?.body ?? ""), "ปิดบัง", `${case1?.subject} | ${msg1?.body}`.slice(0, 400));
+  chk("A3", "intent ถึงเนื้อเรื่องแจ้งทีม: \"ผู้ใช้ต้องการ: อยากดูยอดขายวันนี้\" (leka_report_problem)", /ผู้ใช้ต้องการ: อยากดูยอดขายวันนี้/.test(msg1?.body ?? ""), "มี", (msg1?.body ?? "").slice(0, 400));
   const f3 = await callTool(kGen, "leka_report_problem", { summary: "ดูยอดขายไม่ได้ โทรกลับ 0812223333" });
-  chk("F3", "หัวข้อเดิมจากคีย์เดิมภายใน 24 ชม. → เลขเรื่องเดิม (ไม่เปิดใหม่)", f3.json?.result?.structuredContent?.caseNumber === no1 && f3.json?.result?.structuredContent?.duplicate === true && (await prisma.supportCase.count({ where: { tenantId: A.tid, source: "MCP" } })) === 1, "เดิม", JSON.stringify(f3.json?.result?.structuredContent));
-  const f4 = await callTool(kGen, "leka_request_feature", { summary: "อยากให้ส่งใบเสร็จทาง LINE อัตโนมัติ" });
-  const case4 = await prisma.supportCase.findFirst({ where: { tenantId: A.tid, caseNo: f4.json?.result?.structuredContent?.caseNumber ?? -1 } });
-  chk("F4", "leka_request_feature → เรื่องหมวด feature", case4?.category === "feature" && case4?.source === "MCP", "feature", JSON.stringify(f4.json).slice(0, 200));
+  chk("F3", "หัวข้อเดิมจากคีย์เดิมภายใน 24 ชม. → เลขเรื่องเดิม (ไม่เปิดใหม่)", f3.json?.result?.structuredContent?.caseNumber === no1s && f3.json?.result?.structuredContent?.duplicate === true && (await prisma.supportCase.count({ where: { tenantId: A.tid, source: "MCP" } })) === 1, "เดิม", JSON.stringify(f3.json?.result?.structuredContent));
+  const f4 = await callTool(kGen, "leka_request_feature", { summary: "อยากให้ส่งใบเสร็จทาง LINE อัตโนมัติ", intent: "อยากได้ใบเสร็จทางไลน์" });
+  const case4 = await prisma.supportCase.findFirst({ where: { tenantId: A.tid, caseNo: fb.parseCaseNumber(f4.json?.result?.structuredContent?.caseNumber) ?? -1 } });
+  const msg4 = case4 ? await prisma.supportMessage.findFirst({ where: { caseId: case4.id } }) : null;
+  chk("F4", "leka_request_feature → เรื่องหมวด feature · intent อยู่ในเนื้อเรื่อง (A3)", case4?.category === "feature" && case4?.source === "MCP" && /ผู้ใช้ต้องการ: อยากได้ใบเสร็จทางไลน์/.test(msg4?.body ?? ""), "feature", JSON.stringify(f4.json).slice(0, 200) + (msg4?.body ?? ""));
   const f5 = await callTool(kGen, "leka_report_problem", { summary: "x".repeat(400) });
   const f5b = await callTool(kGen, "leka_report_problem", {});
   chk("F5", "ความยาวเกิน / ไม่มี summary → invalid_arguments", f5.json?.result?.structuredContent?.error?.code === "invalid_arguments" && f5b.json?.result?.structuredContent?.error?.code === "invalid_arguments", "ปฏิเสธ", JSON.stringify(f5.json?.result?.structuredContent));
@@ -303,9 +443,33 @@ try {
   const bOnly = (await prisma.supportCase.findMany({ where: { tenantId: B.tid, caseNo: { gt: maxA } }, select: { caseNo: true } }))[0]?.caseNo;
   const f8 = await callTool(kGen, "leka_case_status", { caseNumber: bOnly ?? 999 });
   const f8own = await callTool(kGen, "leka_case_status", { caseNumber: `#${no1}` });
+  // ── B4 ─ คีย์อื่นของร้านเดียวกันถามเลขเรื่องของคีย์นี้ = ไม่พบ · รูปเลขที่รับ · รูปที่แสดงเดียวกันทุกที่ · เวลาไทย · สคีมาเป็น string
+  const kGen2 = await ak.createApiKey({ tenantId: A.tid }, "ผู้ช่วยกลางใบที่สอง");
+  await enable(kGen2.id);
+  const b4x = await callTool(kGen2, "leka_case_status", { caseNumber: no1s });
+  const forms = [no1s, `#${no1s}`, String(no1), `#${no1}`, no1s.toLowerCase()];
+  const b4f = await Promise.all(forms.map((c) => callTool(kGen, "leka_case_status", { caseNumber: c })));
+  const csTool = (await list(kGen)).find((t) => t.name === "leka_case_status");
+  const st = f8own.json?.result?.structuredContent ?? {};
+  const bkk = (v: unknown) => /^\d{4}-\d\d-\d\dT\d\d:\d\d$/.test(String(v ?? ""));
+  chk("B4a", "leka_case_status: คีย์อื่นของร้านเดียวกัน = case_not_found (ผูกห้องของคีย์ k~<keyId>~)", b4x.json?.result?.structuredContent?.error?.code === "case_not_found", "ไม่พบ", JSON.stringify(b4x.json?.result?.structuredContent));
+  chk("B4b", `leka_case_status รับ ${forms.join(" | ")} · ตอบเลขรูปเดียว (SHARK-000xxx = caseNoText ของ backoffice) ในข้อความและ structured`, b4f.every((r) => r.json?.result?.isError === false && r.json?.result?.structuredContent?.caseNumber === no1s && (r.json?.result?.content?.[0]?.text ?? "").includes(no1s)), "ทุกรูป", JSON.stringify(b4f.map((r) => r.json?.result?.structuredContent?.caseNumber ?? r.json?.result?.structuredContent?.error)));
+  chk("B4c", "เวลาใน leka_case_status เป็นเวลาไทย YYYY-MM-DDTHH:MM · สคีมา caseNumber เป็น string ล้วน", bkk(st.openedAt) && bkk(st.updatedAt) && csTool?.inputSchema?.properties?.caseNumber?.type === "string", "ตามรูป", JSON.stringify({ st, schema: csTool?.inputSchema?.properties?.caseNumber }));
   chk("F7", "leka_case_status: เรื่องของร้านตัวเอง = สถานะ · เลขที่มีเฉพาะในร้าน B = case_not_found (ไม่ข้ามร้าน)", !!bOnly && f8.json?.result?.structuredContent?.error?.code === "case_not_found" && f8own.json?.result?.isError === false && typeof f8own.json?.result?.structuredContent?.stage === "string", "ไม่ข้าม", `${bOnly} ${JSON.stringify(f8.json?.result?.structuredContent)} ${JSON.stringify(f8own.json?.result?.structuredContent)}`);
   const fl = await prisma.mcpCallLog.findFirst({ where: { tenantId: A.tid, tool: "leka_report_problem", ok: true, caseId: case1?.id ?? "x" } });
   chk("F8", "บันทึกการแจ้งทีมมี caseId + signature", !!fl?.signature, "มี", JSON.stringify(fl).slice(0, 200), "MAJOR");
+
+  // ═══ B1 เพดานแจ้งทีมต่อร้าน (ทุกคีย์รวมกัน) ═══
+  const kGen3 = await ak.createApiKey({ tenantId: A.tid }, "ผู้ช่วยกลางใบที่สาม");
+  await enable(kGen3.id);
+  const tdayKey = `mcp:fb:tday:${A.tid}`;
+  await prisma.chatRateBucket.upsert({ where: { key: tdayKey }, create: { key: tdayKey, count: fb.FEEDBACK_LIMITS.perTenantDay - 1, windowStart: new Date() }, update: { count: fb.FEEDBACK_LIMITS.perTenantDay - 1, windowStart: new Date() } });
+  const cases0 = await prisma.supportCase.count({ where: { tenantId: A.tid, source: "MCP" } });
+  const b1a = await callTool(kGen2, "leka_report_problem", { summary: "เรื่องจากคีย์ที่สอง ใบสุดท้ายของวัน" });
+  const b1b = await callTool(kGen3, "leka_report_problem", { summary: "เรื่องจากคีย์ที่สาม เกินเพดานร้าน" });
+  const cases1 = await prisma.supportCase.count({ where: { tenantId: A.tid, source: "MCP" } });
+  await prisma.chatRateBucket.deleteMany({ where: { key: tdayKey } });
+  chk("B1a", `เพดานต่อร้าน ${fb.FEEDBACK_LIMITS.perTenantDay}/วัน รวมทุกคีย์: คีย์ที่สองได้ใบสุดท้าย · คีย์ที่สาม (ถังต่อคีย์ยังว่าง) = feedback_daily_cap ไม่เปิดเรื่อง`, b1a.json?.result?.isError === false && b1b.json?.result?.structuredContent?.error?.code === "feedback_daily_cap" && /ร้านนี้/.test(b1b.json?.result?.structuredContent?.error?.message ?? "") && cases1 === cases0 + 1, "เพดานร้าน", JSON.stringify({ a: b1a.json?.result?.structuredContent, b: b1b.json?.result?.structuredContent, cases0, cases1 }));
 
   // ═══ E เก็บปัญหาอัตโนมัติ ═══
   const origCoupon = (prisma as Any).coupon;
@@ -334,18 +498,68 @@ try {
   } catch {}
   const autoCases = await prisma.supportCase.findMany({ where: { tenantId: A.tid, subject: { contains: "MCP อัตโนมัติ" } } });
   const e1t = e1?.json?.result?.content?.[0]?.text ?? "";
-  chk("E1", "error ภายใน (ฐานข้อมูลหลุด) → isError internal_error · เปิดเรื่องอัตโนมัติ 1 เรื่อง · ข้อความบอกเลขเรื่อง · ไม่มีข้อความ error ดิบ", patched && e1?.json?.result?.structuredContent?.error?.code === "internal_error" && autoCases.filter((c) => c.subject.includes("coupon_list")).length === 1 && new RegExp(`ระบบขัดข้อง บันทึกเป็นเรื่อง #${autoCases.find((c) => c.subject.includes("coupon_list"))?.caseNo}`).test(e1t) && !/Connection terminated/.test(e1t), "1 เรื่อง", `${patched} ${e1t} ${autoCases.map((c) => c.subject).join("|")}`);
+  chk("E1", "error ภายใน (ฐานข้อมูลหลุด) → isError internal_error · เปิดเรื่องอัตโนมัติ 1 เรื่อง · ข้อความบอกเลขเรื่อง · ไม่มีข้อความ error ดิบ", patched && e1?.json?.result?.structuredContent?.error?.code === "internal_error" && autoCases.filter((c) => c.subject.includes("coupon_list")).length === 1 && e1t.includes(`ระบบขัดข้อง บันทึกเป็นเรื่อง ${stage.caseNoText(autoCases.find((c) => c.subject.includes("coupon_list"))?.caseNo ?? -1)}`) && !/Connection terminated/.test(e1t), "1 เรื่อง", `${patched} ${e1t} ${autoCases.map((c) => c.subject).join("|")}`);
   chk("E2", "error เดียวกันครั้งที่สอง → เรื่องเดิม (ไม่เปิดใหม่) · เครื่องมืออื่น = เรื่องของตัวเอง", e2?.json?.result?.content?.[0]?.text === e1t && autoCases.filter((c) => c.subject.includes("coupon_list")).length === 1 && autoCases.filter((c) => c.subject.includes("coupon_get")).length === 1, "เดิม", `${e2?.json?.result?.content?.[0]?.text} | ${autoCases.length}`);
   const elog = await prisma.mcpCallLog.findMany({ where: { tenantId: A.tid, errorCode: "internal_error" } });
   chk("E3", "บันทึกการเรียกที่ล้มมี caseId + signature เดียวกันสำหรับ error เดียวกัน", elog.filter((r) => r.tool === "coupon_list").length === 2 && new Set(elog.filter((r) => r.tool === "coupon_list").map((r) => `${r.caseId}|${r.signature}`)).size === 1, "เดียวกัน", JSON.stringify(elog.map((r) => [r.tool, r.caseId, r.signature])));
   const e4 = await callTool(kGen, "coupon_get", { code: "NO-SUCH" });
   chk("E4", "ตัวควบคุม: error ธุรกิจ (ไม่พบคูปอง) ไม่เปิดเรื่องอัตโนมัติ", restored && e4.json?.result?.structuredContent?.error?.code === "tool_error" && (await prisma.supportCase.count({ where: { tenantId: A.tid, subject: { contains: "MCP อัตโนมัติ" } } })) === autoCases.length, "tool_error", JSON.stringify(e4.json?.result?.structuredContent));
 
+  // ═══ B3 เนื้อเรื่องอัตโนมัติไม่มีข้อความ error ดิบ ═══
+  const autoList = autoCases.find((c) => c.subject.includes("coupon_list"));
+  const autoMsg = autoList ? await prisma.supportMessage.findFirst({ where: { caseId: autoList.id } }) : null;
+  chk("B3a", "เรื่องอัตโนมัติที่เจ้าของร้านอ่านได้: มีชนิด error · ERR- · เครื่องมือ · ลายนิ้วมือ · intent — ไม่มีข้อความ error ดิบ", !!autoMsg && !/Connection terminated|qc simulated/.test(`${autoList?.subject}${autoMsg.body}`) && /ชนิด error: Error/.test(autoMsg.body) && /ERR-[0-9A-F]{8}/.test(autoMsg.body) && /coupon_list/.test(autoMsg.body) && /ลายนิ้วมือ [0-9a-f]{16}/.test(autoMsg.body), "ไม่มีข้อความดิบ", autoMsg?.body ?? "");
+  chk("E5", "การจำแนก: error ข้อความอังกฤษ (Error(\"Coupon not found\")) = ภายใน (ตามที่ออกแบบ: ข้อความของเราเป็นไทยเสมอ) · ข้อความไทย = ไม่ใช่ · ไม่ใช่ Error = ภายใน", fb.isInternalError(new Error("Coupon not found")) === true && fb.isInternalError(new Error("ไม่พบคูปองนี้")) === false && fb.isInternalError("boom") === true, "ตามแบบ", "", "MAJOR");
+  // ร้านที่สองเจอ error ลายเดียวกัน → รหัสอ้างอิงอย่างเดียว ไม่มีเลขเรื่อง/เนื้อเรื่องในร้านนั้น
+  await prisma.appSystem.update({ where: { id: couponB.systemId }, data: { active: true } });
+  const autoCap = (msg: string) => new Proxy({}, { get: () => async () => { throw new Error(msg); } });
+  Object.defineProperty(prisma, "coupon", { configurable: true, get: () => autoCap("Connection terminated unexpectedly (qc simulated)") });
+  let bx: Any = null;
+  let capR: Any = null;
+  const autoKey = `mcp:auto:day:${A.tid}`;
+  const autoBefore = await prisma.supportCase.count({ where: { subject: { contains: "MCP อัตโนมัติ" } } });
+  try {
+    bx = await callTool(kGenB, "coupon_list", {});
+    // เพดานเรื่องอัตโนมัติต่อร้าน: ถังเต็ม + error ลายใหม่ → รหัสอ้างอิง ไม่เปิดเรื่อง
+    await prisma.chatRateBucket.upsert({ where: { key: autoKey }, create: { key: autoKey, count: fb.FEEDBACK_LIMITS.autoPerTenantDay, windowStart: new Date() }, update: { count: fb.FEEDBACK_LIMITS.autoPerTenantDay, windowStart: new Date() } });
+    Object.defineProperty(prisma, "coupon", { configurable: true, get: () => autoCap("Socket closed by peer (qc cap)") });
+    capR = await callTool(kGen, "coupon_list", {});
+  } finally {
+    Object.defineProperty(prisma, "coupon", { configurable: true, get: () => origCoupon });
+    await prisma.chatRateBucket.deleteMany({ where: { key: autoKey } });
+  }
+  const bxt = bx?.json?.result?.content?.[0]?.text ?? "";
+  const bxLog = await prisma.mcpCallLog.findFirst({ where: { tenantId: B.tid, tool: "coupon_list", errorCode: "internal_error" } });
+  const autoAfter = await prisma.supportCase.count({ where: { subject: { contains: "MCP อัตโนมัติ" } } });
+  const aBodyAfter = autoList ? (await prisma.supportMessage.findMany({ where: { caseId: autoList.id } })).map((m) => m.body).join("|") : "";
+  chk("E6", "ร้านที่สองเจอ error ลายเดียวกัน → internal_error พร้อมรหัสอ้างอิง ERR- เท่านั้น (ไม่มีเลขเรื่อง · ไม่มี caseId ในบันทึกของร้านนั้น) · ไม่มีเรื่องใหม่ · เรื่องของร้านแรกไม่มีข้อมูลร้านที่สอง", bx?.json?.result?.structuredContent?.error?.code === "internal_error" && /ERR-[0-9A-F]{8}/.test(bxt) && !/SHARK-|เรื่อง #/.test(bxt) && !!bxLog && bxLog.caseId === null && !!bxLog.signature && autoAfter === autoBefore && !/ผู้ช่วยร้าน B/.test(aBodyAfter), "อ้างอิงอย่างเดียว", JSON.stringify({ bxt, log: bxLog?.caseId, autoBefore, autoAfter }));
+  const capT = capR?.json?.result?.content?.[0]?.text ?? "";
+  chk("B1b", `เพดานเรื่องอัตโนมัติต่อร้าน ${fb.FEEDBACK_LIMITS.autoPerTenantDay}/วัน: ถังเต็ม + error ลายใหม่ → ข้อความกลาง + ERR- · ไม่เปิดเรื่อง`, capR?.json?.result?.structuredContent?.error?.code === "internal_error" && /ERR-[0-9A-F]{8}/.test(capT) && !/SHARK-/.test(capT) && autoAfter === autoBefore && (await prisma.supportCase.count({ where: { subject: { contains: "MCP อัตโนมัติ" } } })) === autoBefore, "ไม่เปิด", capT);
+
+  // ═══ B7 ชั้น MCP พังนอกเครื่องมือ (อ่านระบบของร้านไม่ได้) → JSON-RPC error ไม่ใช่ 500 ดิบ ═══
+  await prisma.$executeRawUnsafe(`ALTER TABLE "AppSystem" RENAME TO "AppSystem_qc_off"`);
+  let b7: Any = null;
+  try {
+    b7 = await call(kGen.rawKey, "tools/list", {}, { keyId: kGen.id });
+  } finally {
+    await prisma.$executeRawUnsafe(`ALTER TABLE "AppSystem_qc_off" RENAME TO "AppSystem"`);
+  }
+  chk("B7", "ตารางระบบหาย (keyCtx/listSurface ล้ม) → HTTP 500 พร้อม JSON-RPC error -32603 internal_error (เนื้อเป็น JSON-RPC เสมอ)", b7?.status === 500 && b7?.json?.jsonrpc === "2.0" && b7?.json?.error?.code === -32603 && b7?.json?.error?.data?.code === "internal_error", "-32603", JSON.stringify(b7?.json));
+
   // ═══ R เพดานอัตรา ═══
   rl.resetRateLimit(`apiv1:${kGen.id}`);
   for (let i = 0; i < 60; i++) rl.checkRateLimit(`apiv1:${kGen.id}`, { limit: 60, windowMs: 60_000 });
   const r1 = await call(kGen.rawKey, "tools/list", {});
   chk("R1", "ถังของคีย์ (apiv1:<keyId> · ตัวเดียวกับ /api/v1/ai/*) เต็ม → 429 + Retry-After + JSON-RPC error rate_limited", r1.status === 429 && !!r1.headers.get("retry-after") && r1.json?.error?.data?.code === "rate_limited", "429", `${r1.status} ${JSON.stringify(r1.json)}`);
+  chk("B8", "ข้อความ 429 บอกเวลารอเป็นวินาที (เท่ากับ Retry-After) + data.retryAfterSec", new RegExp(`ลองใหม่ในอีก ${r1.headers.get("retry-after")} วินาที`).test(r1.json?.error?.message ?? "") && r1.json?.error?.data?.retryAfterSec === Number(r1.headers.get("retry-after")), "มีวินาที", r1.json?.error?.message ?? "");
+  // ═══ B9 บันทึกการปฏิเสธที่ด่าน (รู้คีย์แล้ว) · 401 ไม่บันทึก ═══
+  const gateRows = await prisma.mcpCallLog.findMany({ where: { tenantId: A.tid, errorCode: { in: ["mcp_not_enabled", "system_mismatch", "bad_filter", "rate_limited"] } }, select: { errorCode: true, tool: true, apiKeyId: true, ok: true } });
+  const codesSeen = new Set(gateRows.map((r) => r.errorCode));
+  const logN0 = await prisma.mcpCallLog.count();
+  await call(null, "tools/list", {});
+  await call("shark_not_a_real_key_qc", "tools/list", {});
+  const logN1 = await prisma.mcpCallLog.count();
+  chk("B9", "แถวบันทึกของการปฏิเสธที่ด่าน: mcp_not_enabled · system_mismatch · bad_filter · rate_limited (tool = \"(tools/list)\" ฯลฯ · ok=false · คีย์ถูกต้อง) · 401 ไม่มีแถว", ["mcp_not_enabled", "system_mismatch", "bad_filter", "rate_limited"].every((c) => codesSeen.has(c)) && gateRows.every((r) => !r.ok && /^\(|^[a-z_]+$/.test(r.tool)) && gateRows.some((r) => r.errorCode === "mcp_not_enabled" && r.apiKeyId === kOff.id && r.tool === "(tools/list)") && gateRows.some((r) => r.errorCode === "rate_limited" && r.apiKeyId === kGen.id) && logN1 === logN0, "มีแถว", JSON.stringify({ codes: [...codesSeen], n: gateRows.length, logN0, logN1 }));
   rl.resetRateLimit(`apiv1:${kGen.id}`);
 
   // ═══ P revoked ═══
@@ -357,9 +571,13 @@ try {
 } finally {
   if (process.env.KEEP !== "1") {
     for (const t of tenants) {
-      try { await prisma.chatRateBucket.deleteMany({ where: { key: { startsWith: "mcp:fb:" } } }); } catch {}
+      try { await prisma.chatRateBucket.deleteMany({ where: { OR: [{ key: { startsWith: "mcp:fb:" } }, { key: { startsWith: "mcp:auto:" } }] } }); } catch {}
       try { await prisma.apiKey.deleteMany({ where: { tenantId: t } }); } catch {}
       try { await purgeTenant(t); } catch {}
+    }
+    for (const u of users) {
+      try { await prisma.session.deleteMany({ where: { userId: u } }); } catch {}
+      try { await prisma.user.deleteMany({ where: { id: u } }); } catch {}
     }
   }
   await prisma.$disconnect();
