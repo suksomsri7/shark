@@ -410,7 +410,7 @@ async function hold(ctx: unknown, req: HoldRequest): Promise<SellResult<Hold>> {
   const expiresAt = addMin(c.now, pl.pol.holdMinutes);
   try {
     await inTx(c.g, async (tx) => {
-      // 1a → 1b (กลุ่มของช่องทาง) → 1b′ → อ่านอีเวนต์ซ้ำ → ตัวนับ + สำเนา → 2a INSERT hold (insertHoldTx เก็บช่องทางดิบ)
+      // 1a → 1b (กลุ่มของช่องทาง) → 1b′ → อ่านอีเวนต์ซ้ำ → ตัวนับ → 2a INSERT hold (insertHoldTx เก็บช่องทางดิบ)
       const group = quotaChannelOf(c.channel);
       const locked = await lockForSaleTx(tx, c.g, pl.session.id, pl.items.map((i) => i.ticketTypeId), group);
       if (!locked) throw new CapacityAbort("NOT_FOUND", "SESSION");

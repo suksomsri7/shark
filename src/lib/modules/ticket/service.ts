@@ -38,7 +38,7 @@ import {
   lockEventModeTx,
   lockForSaleTx,
   lockSessionsTx,
-  lockTypesTx,
+  lockTypesForUpdateTx,
   quotaChannelOf,
   sessionsOfEventTx,
   starTotalsTx,
@@ -348,7 +348,7 @@ export async function addTicketType(
   const event = await db.ticketEvent.findFirst({ where: { id: eventId, ...ctx } });
   if (!event) throw new Error("EVENT_NOT_FOUND");
   // TRIPS K1.1 ▸ ประเภทใหม่ + แถว (type,"*") ของทุกรอบ (quota = quota ของประเภท) ในธุรกรรมเดียว · ล็อกรอบ (1a) ก่อนแตะ TicketType ◂
-  // K1.2 a1 ▸ E → ensureDefaultSession → รอบ → 1a → INSERT ประเภท → แถว (type,"*") ยอด 0 (สำเนาไม่เปลี่ยน) ◂
+  // K1.2 a1 ▸ E → ensureDefaultSession → รอบ → 1a → INSERT ประเภท → แถว (type,"*") ยอด 0 ◂
   return withEventLock(ctx, eventId, async (tx) => addTicketTypeInTx(tx, ctx, eventId, input));
 }
 
@@ -399,7 +399,7 @@ export async function updateTicketType(
     const sessions = await sessionsOfEventTx(tx, ctx, head.eventId);
     await lockSessionsTx(tx, ctx, sessions.map((x) => x.id));
     await lockStarRowsTx(tx, ctx, null, typeId);
-    await lockTypesTx(tx, ctx, [typeId]);
+    await lockTypesForUpdateTx(tx, ctx, [typeId]); // K1.2 a4 ▸ คง FOR UPDATE (เส้นขาย 1b′ เป็น FOR SHARE) ◂
     const r = await tx.ticketType.updateMany({ where: { id: typeId, tenantId: ctx.tenantId, unitId: ctx.unitId }, data });
     if (r.count === 0) throw new Error("TYPE_NOT_FOUND");
     await tx.$queryRaw`UPDATE "TicketChannelQuota" SET "quota" = ${quota}, "updatedAt" = now()
@@ -628,7 +628,7 @@ async function createOrderCore(ctx: Ctx, input: CreateOrderInput, client: Client
         }
       }
 
-      // TRIPS K1.1 ▸ ตัดที่ด้วยคำสั่งอะตอม: รอบ → (type,"*") → (type,ch) → (null,ch) · สำเนา TicketType.sold += qty (มติ 2.10) ◂
+      // TRIPS K1.1 ▸ ตัดที่ด้วยคำสั่งอะตอม: รอบ → (type,"*") → (type,ch) → (null,ch) (K1.2 a4: ไม่เขียนสำเนา TicketType.sold แล้ว) ◂
       try {
         await applySaleTx(q, ctx, locked, lines, group, "SELL");
       } catch (e) {
@@ -880,6 +880,7 @@ export async function createEventAs(ctx: TicketScreenCtx, input: unknown): Promi
   if (od && !endAt) return { ok: false, code: "VALIDATION", reason: "END_REQUIRED", details: { fields: ["endAt"] } };
   if (endAt && endAt.getTime() <= startAt.getTime()) return { ok: false, code: "VALIDATION", reason: "END_BEFORE_START" };
   if (od && endAt && endAt.getTime() <= Date.now()) return { ok: false, code: "VALIDATION", reason: "PAST_SLOT", details: { endsAt: endAt.toISOString() } }; // ช่วงแรกจบแล้ว (ปลอดภัยกว่า · ตัดสินเอง)
+  if (!od && startAt.getTime() <= Date.now()) return { ok: false, code: "VALIDATION", reason: "PAST_SLOT", details: { startsAt: startAt.toISOString() } }; // K1.2h (ข้อพบนักล่า 5) ▸ รอบแรกอดีต = กติกาเดียวกับ createSessions ◂
   if (!od && (d.types ?? []).some(needsOpenDated)) return { ok: false, code: "VALIDATION", reason: "MODE_SESSION" };
   return asRun(() =>
     asTx(async (tx) => {
@@ -1019,13 +1020,16 @@ async function resolvePaymentOutcome(c: Ctx, orderId: string, posBound: boolean)
   if (view.status === "CANCELLED") return { kind: "CANCELLED", view, saleStatus };
   return { kind: "PENDING", view, saleStatus };
 }
-/** เรียก markPaid เดิม · จับรหัสของ POS (PosSaleError.code · อื่น ⇒ "ERROR") — ไม่ใช้ผลการ throw ตัดสิน */
-async function payViaMarkPaid(c: Ctx, orderId: string): Promise<string | null> {
+/** เรียก markPaid เดิม · จับรหัสของ POS (PosSaleError.code · อื่น ⇒ "ERROR") — ไม่ใช้ผลการ throw ตัดสิน · K1.2h ▸ claimed = คำขอนี้เป็นผู้เปลี่ยนสถานะ ◂ */
+async function payViaMarkPaid(c: Ctx, orderId: string): Promise<{ code: string | null; claimed: boolean }> {
+  const out = { claimed: false };
   try {
-    await markPaid(c, orderId);
-    return null;
+    await markPaid(c, orderId, out);
+    return { code: null, claimed: out.claimed };
   } catch (e) {
-    return e instanceof pos.PosSaleError ? String(e.code) : "ERROR";
+    // K1.2h ▸ ล้มหลัง claim (เช่น void บิลล้มหลังยกเลิกแทรก · บิลค้าง) ⇒ บันทึกร่องรอยให้ตามเก็บ · ผลที่คืนเท่าเดิม ◂
+    if (out.claimed) await logOps("ERROR", "ticket.markPaid", "รับเงินล้มหลังเปลี่ยนสถานะ — ตรวจบิล POS ของออเดอร์", { tenantId: c.tenantId, detail: `${orderId} ticket-sale-${orderId} ${e instanceof Error ? e.message : String(e)}` });
+    return { code: e instanceof pos.PosSaleError ? String(e.code) : "ERROR", claimed: out.claimed };
   }
 }
 const paidResult = (o: PayOutcome) => ({
@@ -1178,7 +1182,7 @@ async function replaySell(c: Ctx, actor: string, d: z.infer<typeof SELL_IN>, pri
 
 /** ข้อ 4–8: รับเงิน → อ่านซ้ำ → ตัดสิน · ล้ม ⇒ ยกเลิกชดเชย (onlyPending · ค่าเริ่ม) / keepOnPayFail คง PENDING · ผลที่ตัดสินแล้วไม่ถูกทับด้วยการบันทึกที่ล้ม */
 async function payAndSettle(c: Ctx, actor: string, d: z.infer<typeof SELL_IN>, orderId: string, posBound: boolean): Promise<SellResult> {
-  const posCode = await payViaMarkPaid(c, orderId);
+  const posCode = (await payViaMarkPaid(c, orderId)).code;
   let o = await resolvePaymentOutcome(c, orderId, posBound);
   if (o.kind === "PAID") return paidResult(o);
   if (o.kind === "UNCERTAIN") return uncertainResult(o);
@@ -1234,24 +1238,36 @@ export async function markPaidAs(ctx: TicketScreenCtx, input: unknown) {
   if (head.evStatus === "CANCELLED") return { ok: false as const, code: "EVENT_CLOSED", reason: "EVENT_CLOSED", details: { status: head.evStatus } };
   if (head.status !== "PENDING") return { ok: false as const, code: "STATE_CONFLICT", reason: "STATE_CONFLICT", details: { orderId, status: head.status } };
   const posBound = (await systemForUnit(c.tenantId, c.unitId, "POS")) !== null;
-  const posCode = await payViaMarkPaid(c, orderId);
+  const pay = await payViaMarkPaid(c, orderId);
+  const posCode = pay.code;
   const o = await resolvePaymentOutcome(c, orderId, posBound);
+  // K1.2h (ข้อพบนักล่า 1) ▸ ตัดสินจาก "ฉันเป็นผู้เปลี่ยน PENDING→PAID" ไม่ใช่สถานะที่อ่านซ้ำ — ผู้แพ้แข่ง (คนอื่นรับเงิน/ยกเลิกไปก่อน) ⇒ STATE_CONFLICT ไม่เขียน audit ◂
+  if (!pay.claimed && o.kind !== "PENDING" && !(pay.code !== null && o.kind === "UNCERTAIN")) return conflictResult(o); // ล้มก่อนรู้ผล + ไม่แน่ใจ ⇒ UNCERTAIN เหมือนเดิม
   if (o.kind === "UNCERTAIN") return uncertainResult(o);
   if (o.kind === "CANCELLED") return conflictResult(o);
   if (o.kind === "PENDING") return payFailedResult(posCode ?? "ERROR", orderId, o.view.orderNo, false);
   try {
-    await asTx(async (tx) => {
+    const still = await asTx(async (tx) => {
+      // K1.2h ▸ ล็อกแถวออเดอร์ก่อนเขียน audit (ยกเลิกถือแถวเดียวกันที่ 2b) — ยกเลิกชนะไปก่อน ⇒ ไม่เขียน audit รับเงินหลัง audit ยกเลิก ◂
+      const [row] = await tx.$queryRaw<{ status: string }[]>`
+        SELECT "status"::text AS "status" FROM "TicketOrder" WHERE "id" = ${orderId} AND "tenantId" = ${c.tenantId} AND "unitId" = ${c.unitId} FOR UPDATE`;
+      if (row?.status !== "PAID") return false;
       await auditTx(tx, c, g.actorUserId, "ticket.order.markPaid", "TicketOrder", orderId, { orderId, saleStatus: o.saleStatus });
+      return true;
     });
+    if (!still) return conflictResult(await resolvePaymentOutcome(c, orderId, posBound));
   } catch (e) {
     // MAJOR-2: เงินเข้าแล้ว — บันทึกล้มไม่ทับผล
     await logOps("ERROR", "ticket.markPaid", "บันทึก audit รับเงินไม่สำเร็จ — คืนผลจริง", { tenantId: c.tenantId, detail: `${orderId} ${e instanceof Error ? e.message : String(e)}` });
+    // K1.2h ▸ ล้ม/รอล็อกเกิน ⇒ อ่านผลจริงก่อนตอบ (ยกเลิกแทรกแล้ว ⇒ STATE_CONFLICT) ◂
+    const now = await resolvePaymentOutcome(c, orderId, posBound);
+    if (now.kind !== "PAID") return conflictResult(now);
   }
   return paidResult(o);
 }
 
 // ── cancelOrderAs ──
-/** ยกเลิกออเดอร์ (ticket.order.cancel) = cancelOrder เดิม (ตัวนับ/สำเนา/ตั๋ว/บิลคืนครบ) + audit ticket.order.cancel ในธุรกรรมของการยกเลิก · ผล {wasPaid, saleVoided} */
+/** ยกเลิกออเดอร์ (ticket.order.cancel) = cancelOrder เดิม (ตัวนับ/ตั๋ว/บิลคืนครบ) + audit ticket.order.cancel ในธุรกรรมของการยกเลิก · ผล {wasPaid, saleVoided} */
 export async function cancelOrderAs(ctx: TicketScreenCtx, input: unknown) {
   const g = await asGate(ctx, input, ["ticket.order.cancel"]);
   if (isAsFail(g)) return g;
@@ -1358,7 +1374,7 @@ async function createAdmissionWithUniqueCode(
 }
 
 // ยืนยันชำระเงิน (P1 = mark paid ด้วยมือ)
-export async function markPaid(ctx: Ctx, orderId: string) {
+export async function markPaid(ctx: Ctx, orderId: string, out?: { claimed: boolean }) { // K1.2h ▸ out.claimed = คำขอนี้เป็นผู้เปลี่ยน PENDING→PAID (ผู้ชนะ) ◂
   const db = tenantDb(ctx);
   const order = await db.ticketOrder.findFirst({
     where: { id: orderId, ...ctx },
@@ -1388,6 +1404,7 @@ export async function markPaid(ctx: Ctx, orderId: string) {
     return true;
   });
   if (!paidNow) return; // แพ้แข่ง (อีกคนเพิ่งยืนยันไปแล้ว) — งานเส้นเงินเป็นของผู้ชนะ
+  if (out) out.claimed = true;
   // ◂ CRM C2.9
 
   // ต่อสายเข้าบัญชี: ถ้า unit ผูกระบบ POS ไว้ → บันทึกการขาย (POS จะ post บัญชีตาม contract)
@@ -1415,7 +1432,8 @@ export async function markPaid(ctx: Ctx, orderId: string) {
       // POS P5.1 ▸ MA5 (F5): createSale ล้ม (เช่น SHIFT_REQUIRED) และไม่มีบิลของคีย์นี้จริง ⇒ คืน claim PAID → PENDING (แบบคลินิก) ให้ลองซ้ำได้ ·
       //   event ของ claim ที่ยิงไปแล้วคงอยู่ (คีย์เดิม · ลองซ้ำไม่ยิงซ้ำ) ◂
       if ((await pos.saleStatusByKey(ctx.tenantId, saleKey)) === null) {
-        await prisma.ticketOrder.updateMany({ where: { id: orderId, tenantId: ctx.tenantId, unitId: ctx.unitId, status: "PAID" }, data: { status: "PENDING", paidAt: null } });
+        const back = await prisma.ticketOrder.updateMany({ where: { id: orderId, tenantId: ctx.tenantId, unitId: ctx.unitId, status: "PAID" }, data: { status: "PENDING", paidAt: null } });
+        if (out && back.count > 0) out.claimed = false; // K1.2h ▸ คืน claim แล้ว — ผู้กดรายถัดไปเป็นผู้ชนะใหม่ได้ ◂
       }
       throw e;
     }
@@ -1453,7 +1471,7 @@ async function cancelOrderCore(
 
   // 1) คืนโควตา + void ตั๋ว + set CANCELLED (อะตอมมิกใน tx) → จับว่า "เคย PAID" ไว้กลับเส้นเงินต่อ
   // TRIPS K1.1 ▸ ตัวนับใหม่ (ticket/quota.ts cancelOrderInTx · มติ 2.8): อ่านไม่ล็อก → 1a → 1b → 1b′ → อ่านสถานะซ้ำ →
-  //   2a hold ACTIVE ⇒ RELEASED + คืน held · ไม่งั้นคืน sold ตามตั๋วไม่ VOID ต่อประเภท → 2b claim (CAS) → void ตั๋ว · สำเนา −n ◂
+  //   2a hold ACTIVE ⇒ RELEASED + คืน held · ไม่งั้นคืน sold ตามตั๋วไม่ VOID ต่อประเภท → 2b claim (CAS) → void ตั๋ว ◂
   const outcome = await withTx(client, async (tx): Promise<{ cancelled: boolean; wasPaid: boolean }> => {
     if (opts.lockTimeout) await (tx as unknown as QuotaTx).$executeRaw`SET LOCAL lock_timeout = '5s'`;
     const r = await cancelOrderInTx(tx as unknown as QuotaTx, ctx, orderId, { now: new Date(), onlyPending: opts.onlyPending === true, reason: "CANCELLED" });
@@ -1486,7 +1504,7 @@ async function cancelOrderCore(
 
 export type CheckInResult =
   | { ok: true; admission: { code: string; typeName: string; buyerName: string; eventName: string } }
-  | { ok: false; reason: string; code: "NOT_FOUND" | "ALREADY" | "VOID" | "UNPAID" | "WRONG_EVENT" | "NOT_YET" | "EXPIRED" }; // K1.2 a3-2 ▸ NOT_YET EXPIRED เกิดได้เฉพาะตั๋วที่มี validFrom/validTo ◂
+  | { ok: false; reason: string; code: "NOT_FOUND" | "ALREADY" | "VOID" | "UNPAID" | "WRONG_EVENT" | "NOT_YET" | "EXPIRED" | "EVENT_CANCELLED" }; // K1.2 a3-2 ▸ NOT_YET EXPIRED เกิดได้เฉพาะตั๋วที่มี validFrom/validTo ◂ · K1.2h ▸ EVENT_CANCELLED = งาน/รอบถูกยกเลิก ◂
 
 /** K1.2 a3-2 ▸ ข้อมูลตั๋วสำหรับผลขยายของ checkInAs (D10 · ไม่มี "เข้าครั้งล่าสุด" QA3-3) ◂ */
 type AdmInfo = { validFrom: Date | null; validTo: Date | null; entries: number; maxEntries: number; firstCheckedInAt: Date | null };
@@ -1523,6 +1541,11 @@ async function checkInCore(ctx: Ctx, code: string, opts: { eventId?: string; use
     const failWith = (reason: string, c: Exclude<CheckInResult, { ok: true }>["code"], i: AdmInfo = info): CheckInCore => ({ result: { ok: false, reason, code: c }, info: i, done: null });
     if (opts.eventId && adm.eventId !== opts.eventId) return failWith(`ตั๋วนี้เป็นของงาน "${adm.event.name}"`, "WRONG_EVENT");
     if (adm.status === "VOID") return failWith("ตั๋วนี้ถูกยกเลิกแล้ว", "VOID");
+    // K1.2h (ข้อพบนักล่า 2) ▸ งานหรือรอบถูกยกเลิก ⇒ ไม่ให้เข้า (ไม่เพิ่ม entries) ◂
+    const sessCancelled = adm.sessionId
+      ? (await (tx as unknown as QuotaTx).$queryRaw<{ x: number }[]>`SELECT 1 AS "x" FROM "TicketSession" WHERE "id" = ${adm.sessionId} AND "tenantId" = ${ctx.tenantId} AND "status" = 'CANCELLED'`).length > 0
+      : false;
+    if (adm.event.status === "CANCELLED" || sessCancelled) return failWith("งานนี้ยกเลิกแล้ว ไม่ให้เข้า — ติดต่อลูกค้าเรื่องคืนเงิน", "EVENT_CANCELLED");
     if (adm.status === "CHECKED_IN") {
       const t = adm.checkedInAt
         ? adm.checkedInAt.toLocaleTimeString("th-TH", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Bangkok" })
@@ -1661,7 +1684,7 @@ export async function listPublicEvents(tenantId: string, unitId: string): Promis
     startAt: e.startAt,
     endAt: e.endAt,
     types: e.ticketTypes.map((t) => {
-      const c = totals.get(t.id) ?? { quota: t.quota, sold: t.sold, held: 0 };
+      const c = totals.get(t.id) ?? { quota: t.quota, sold: 0, held: 0 }; // K1.2 a4 ▸ ไม่อ่านสำเนา (starTotalsTx คืนทุกประเภทอยู่แล้ว) ◂
       return {
         id: t.id,
         name: t.name,

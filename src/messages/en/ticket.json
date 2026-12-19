@@ -379,7 +379,7 @@
     "needQty": "Choose at least one ticket",
     "okPaid": "{n, plural, one {# ticket} other {# tickets}} issued · {orderNo} · total {amount}",
     "okPaidNoMoney": "{n, plural, one {# ticket} other {# tickets}} issued · {orderNo}",
-    "okPaidSub": "Paid · print tickets or send the QR from the order list below",
+    "okPaidSub": "Paid · tickets issued",
     "okReserved": "{n, plural, one {# ticket} other {# tickets}} reserved · {orderNo} · total {amount}",
     "okReservedNoMoney": "{n, plural, one {# ticket} other {# tickets}} reserved · {orderNo}",
     "okReservedSub": "Not paid · press \"Mark paid\" in the order list when the customer pays",
@@ -602,7 +602,11 @@
     },
     "UNKNOWN_RESULT": {
       "title": "Result unknown — check the session's order list before trying again",
-      "hint": "The connection dropped or the system did not answer, so it may already be saved · trying again from this form reuses the same request and will not sell twice"
+      "hint": "The connection dropped or the system did not answer, so it may already be saved · trying again from this form reuses the same request and will not sell twice",
+      "ORDERS": {
+        "title": "No reply received — loading the latest status",
+        "hint": "Check the order's status before pressing again"
+      }
     },
     "SESSION_OVERLAP": {
       "title": "This validity period overlaps {from} – {to}",
@@ -628,6 +632,10 @@
     "UNPAID": {
       "title": "The order is not paid",
       "hint": "Take payment in the Sell at counter tab first"
+    },
+    "EVENT_CANCELLED": {
+      "title": "This event was cancelled — no entry",
+      "hint": "Contact the customer about a refund"
     },
     "WRONG_EVENT": {
       "title": "This ticket belongs to another event",
@@ -694,6 +702,8 @@
     "unpaidSub": "Take payment in the event's Sell at counter tab before entry",
     "wrongEvent": "✕ This ticket belongs to another event",
     "wrongEventSub": "This page checks in this event only · use \"Check in all events\" to accept every event",
+    "eventCancelled": "✕ This event was cancelled — no entry",
+    "eventCancelledSub": "Contact the customer about a refund",
     "notFound": "✕ No ticket with this code",
     "notFoundSub": "Check the code or scan again",
     "unknown": "Result unknown — the reply was lost",

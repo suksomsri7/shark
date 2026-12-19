@@ -164,7 +164,6 @@ async function balance(eventId: string): Promise<string[]> {
     }
     if (s.sold !== ss || s.held !== sh) bad.push(`session ${s.id.slice(-5)} ${s.sold}/${s.held} ≠ Σ ${ss}/${sh}`);
   }
-  for (const [t, n] of copy) { const v = (await q<{ sold: number }>(`SELECT sold FROM "TicketType" WHERE id = $1`, [t]))[0]?.sold; if (v !== n) bad.push(`สำเนา ${v} ≠ ${n}`); }
   return bad;
 }
 
@@ -561,7 +560,7 @@ try {
     needSetup(); needA3(); const ev = await fx(uSh, "P5"); const vm0 = await call(A3("loadTicketEventVM"), as(), { unitId: uSh, eventId: ev.id, from: thaiDate(START), to: thaiDate(START) }, { now: T0 });
     const p0 = asArr(vm0.sessions).find((s) => s.id === ev.s)?.pendingOrders; const d0 = asArr(vm0.days).find((d) => d.localDate === thaiDate(START))?.pendingOrders;
     const r = await sell("op", sellIn(uSh, ev, 2, { keepOnPayFail: true })); const oid = failed(r, "SHIFT_REQUIRED", false, "ค้างจ่าย");
-    eq([(await ord(oid)).status, await admSt(oid), await zeroCounters(ev), await balance(ev.id), await saleOf(oid)], ["PENDING", ["VALID", "VALID"], [2, 0, [[2, 0]], 2], [], null], "คงที่นั่ง");
+    eq([(await ord(oid)).status, await admSt(oid), await zeroCounters(ev), await balance(ev.id), await saleOf(oid)], ["PENDING", ["VALID", "VALID"], [2, 0, [[2, 0]], 0], [], null], "คงที่นั่ง");
     const vm1 = await call(A3("loadTicketEventVM"), as(), { unitId: uSh, eventId: ev.id, from: thaiDate(START), to: thaiDate(START) }, { now: T0 });
     eq([p0, d0, asArr(vm1.sessions).find((s) => s.id === ev.s)?.pendingOrders, asArr(vm1.days).find((d) => d.localDate === thaiDate(START))?.pendingOrders], [0, 0, 1, 1], "pendingOrders");
   });
