@@ -25,7 +25,7 @@ type Scan = { seq: number; code: string; r: Res; knownMax?: number };
 type Dup = { n: number; code: string; kind: "pending" | "recent"; canAgain: boolean };
 const DUP_MS = 3_000;
 type Adm = { validFrom?: string | null; validTo?: string | null; entries?: number; maxEntries?: number; firstCheckedInAt?: string | null };
-const SCAN_CODES = new Set(["ALREADY", "NOT_YET", "EXPIRED", "VOID", "UNPAID", "WRONG_EVENT", "NOT_FOUND", "UNKNOWN_RESULT"]);
+const SCAN_CODES = new Set(["ALREADY", "NOT_YET", "EXPIRED", "VOID", "UNPAID", "WRONG_EVENT", "EVENT_CANCELLED", "NOT_FOUND", "UNKNOWN_RESULT"]);
 
 export default function CheckinForm({ unitSlug, eventId }: { unitSlug: string; eventId: string | null }) {
   const t = useTranslations("ticket");
@@ -236,6 +236,8 @@ function Result({ scan }: { scan: Scan }) {
       return box(false, code, a, <>{title(t("checkin.unpaid"), false)}{sub(t("checkin.unpaidSub"))}</>);
     case "WRONG_EVENT":
       return box(false, code, a, <>{title(t("checkin.wrongEvent"), false)}{sub(t("checkin.wrongEventSub"))}</>);
+    case "EVENT_CANCELLED": // K1.2h ▸ งาน/รอบถูกยกเลิก ◂
+      return box(false, code, a, <>{title(t("checkin.eventCancelled"), false)}{sub(t("checkin.eventCancelledSub"))}</>);
     case "NOT_FOUND":
       return box(false, code, a, <>{title(t("checkin.notFound"), false)}{sub(t("checkin.notFoundSub"))}</>);
     default:

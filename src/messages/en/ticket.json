@@ -629,6 +629,10 @@
       "title": "The order is not paid",
       "hint": "Take payment in the Sell at counter tab first"
     },
+    "EVENT_CANCELLED": {
+      "title": "This event was cancelled — no entry",
+      "hint": "Contact the customer about a refund"
+    },
     "WRONG_EVENT": {
       "title": "This ticket belongs to another event",
       "hint": "Switch to all events, or direct the customer to the right event"
@@ -694,6 +698,8 @@
     "unpaidSub": "Take payment in the event's Sell at counter tab before entry",
     "wrongEvent": "✕ This ticket belongs to another event",
     "wrongEventSub": "This page checks in this event only · use \"Check in all events\" to accept every event",
+    "eventCancelled": "✕ This event was cancelled — no entry",
+    "eventCancelledSub": "Contact the customer about a refund",
     "notFound": "✕ No ticket with this code",
     "notFoundSub": "Check the code or scan again",
     "unknown": "Result unknown — the reply was lost",

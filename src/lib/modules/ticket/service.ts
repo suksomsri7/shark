@@ -1498,7 +1498,7 @@ async function cancelOrderCore(
 
 export type CheckInResult =
   | { ok: true; admission: { code: string; typeName: string; buyerName: string; eventName: string } }
-  | { ok: false; reason: string; code: "NOT_FOUND" | "ALREADY" | "VOID" | "UNPAID" | "WRONG_EVENT" | "NOT_YET" | "EXPIRED" }; // K1.2 a3-2 ▸ NOT_YET EXPIRED เกิดได้เฉพาะตั๋วที่มี validFrom/validTo ◂
+  | { ok: false; reason: string; code: "NOT_FOUND" | "ALREADY" | "VOID" | "UNPAID" | "WRONG_EVENT" | "NOT_YET" | "EXPIRED" | "EVENT_CANCELLED" }; // K1.2 a3-2 ▸ NOT_YET EXPIRED เกิดได้เฉพาะตั๋วที่มี validFrom/validTo ◂ · K1.2h ▸ EVENT_CANCELLED = งาน/รอบถูกยกเลิก ◂
 
 /** K1.2 a3-2 ▸ ข้อมูลตั๋วสำหรับผลขยายของ checkInAs (D10 · ไม่มี "เข้าครั้งล่าสุด" QA3-3) ◂ */
 type AdmInfo = { validFrom: Date | null; validTo: Date | null; entries: number; maxEntries: number; firstCheckedInAt: Date | null };
@@ -1535,6 +1535,11 @@ async function checkInCore(ctx: Ctx, code: string, opts: { eventId?: string; use
     const failWith = (reason: string, c: Exclude<CheckInResult, { ok: true }>["code"], i: AdmInfo = info): CheckInCore => ({ result: { ok: false, reason, code: c }, info: i, done: null });
     if (opts.eventId && adm.eventId !== opts.eventId) return failWith(`ตั๋วนี้เป็นของงาน "${adm.event.name}"`, "WRONG_EVENT");
     if (adm.status === "VOID") return failWith("ตั๋วนี้ถูกยกเลิกแล้ว", "VOID");
+    // K1.2h (ข้อพบนักล่า 2) ▸ งานหรือรอบถูกยกเลิก ⇒ ไม่ให้เข้า (ไม่เพิ่ม entries) ◂
+    const sessCancelled = adm.sessionId
+      ? (await (tx as unknown as QuotaTx).$queryRaw<{ x: number }[]>`SELECT 1 AS "x" FROM "TicketSession" WHERE "id" = ${adm.sessionId} AND "tenantId" = ${ctx.tenantId} AND "status" = 'CANCELLED'`).length > 0
+      : false;
+    if (adm.event.status === "CANCELLED" || sessCancelled) return failWith("งานนี้ยกเลิกแล้ว ไม่ให้เข้า — ติดต่อลูกค้าเรื่องคืนเงิน", "EVENT_CANCELLED");
     if (adm.status === "CHECKED_IN") {
       const t = adm.checkedInAt
         ? adm.checkedInAt.toLocaleTimeString("th-TH", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Bangkok" })
