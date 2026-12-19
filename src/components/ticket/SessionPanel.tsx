@@ -89,6 +89,7 @@ export default function SessionPanel({ unitSlug, vm, s, panel }: { unitSlug: str
       if (canQ && capChanged) {
         const c = intOrNull(f.capacity);
         if (Number.isNaN(c)) return setErr({ where: "capacity", fail: local("capacity") });
+        if (c !== null && c < 1) return setErr({ where: "capacity", fail: { ...local("capacity"), reason: "CAP_MIN" } }); // K1.2h ▸ ต่ำสุด 1 ◂
         steps.push({ where: "capacity", label: t("panel.part.capacity"), run: () => setSessionCapacityAction(unitSlug, { sessionId: s.id, capacity: c }) });
       }
       if (canQ)
@@ -148,6 +149,7 @@ export default function SessionPanel({ unitSlug, vm, s, panel }: { unitSlug: str
   const inlineText = (w: Where) => {
     const e = errAt(w);
     if (!e) return null;
+    if (e.reason === "CAP_MIN") return t("batch.capacityMin"); // K1.2h ◂
     if (e.code === "CAPACITY_BELOW_SOLD") {
       const d = (e.details ?? {}) as Record<string, number>;
       const sold = Number(d.sold ?? 0), held = Number(d.held ?? 0), sum = sold + held + Number(d.reserved ?? 0);

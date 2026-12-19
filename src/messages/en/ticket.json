@@ -202,6 +202,7 @@
     "duration": "Length of each session",
     "capacity": "Capacity per session",
     "capacityHint": "optional · empty = no overall limit",
+    "capacityMin": "Capacity must be at least 1 · leave empty for no limit",
     "quotaInfo": "Each type uses its default quota: {list}",
     "capsInfo": "Channel caps from shop settings: {list} · other channels use the shared pool",
     "capItem": "{group} {pct, number}% = {n, number} seats",
