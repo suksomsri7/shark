@@ -50,6 +50,7 @@ import {
 import { cutoffsFor, normalizeTimezone, saleBlockReason, type SaleBlockReason, type T6Value } from "./departures-core";
 import { departureGuaranteedAtAfterCountersSql, departureStatusAfterCountersSql } from "./departures";
 import { TripProductNotSellableError, assertProductSellableInTx } from "./products";
+import { berthChannelOpen, berthLineChannelOpen, type BerthMode } from "./liveaboard/berths"; // TRIPS L1.5a1a ▸ ตัวตัดสินช่องทางตัวเดียว (ฟังก์ชันล้วน · ไม่มีคำสั่ง) ◂
 import { convertAllotTx, lockAllotsOfHoldsTx, releaseHeldSeatsTx, settleRequestsTx } from "./quota"; // TRIPS A1.4a1 ▸ ฝั่งโควตาของปล่อย/กวาด/แปลง (§1.7 · Q-9) ◂
 import { agentGateTx, agentStopSellsTx, allotLeftOf, holdFromAllotTx, insertAgentRequestTx, lockAllotOfAgent, requestIdOfHoldTx } from "./quota"; // TRIPS A1.4a2 ▸ ผู้กระทำ AGENT ◂
 
@@ -458,9 +459,13 @@ function noteBerthLocked(tx: Tx, departureId: string): void {
   BERTH_LOCKED.set(k, s);
 }
 const berthLockedIn = (tx: Tx, departureId: string): boolean => BERTH_LOCKED.get(tx as unknown as object)?.has(departureId) === true;
-/** ช่องทางขายเตียง (มติรอบ 3 ข้อ 5): STAFF + COUNTER เท่านั้น · อื่น ⇒ SLOT_CLOSED BERTH_CHANNEL_CLOSED (เข็มขัดของทุกทางเข้า capacity · a1b-m2) */
-function assertBerthChannel(c: Ctx): void {
-  if (!(c.actor.kind === "STAFF" && c.channel === "COUNTER")) throw new CapacityAbort("SLOT_CLOSED", { reason: "BERTH_CHANNEL_CLOSED" });
+/**
+ * ช่องทางขายเตียง (เข็มขัดของทุกทางเข้า capacity · a1b-m2) — TRIPS L1.5a1a ▸ ตัดสินด้วย berthChannelOpen(kind, channel, mode) ตัวเดียว (SN-1):
+ * STAFF+COUNTER ทุก mode · PUBLIC+WEB เฉพาะ WHOLE · อื่น ⇒ SLOT_CLOSED BERTH_CHANNEL_CLOSED (ไม่มีคำสั่ง) · ผู้เรียกส่ง mode ที่ตัดสินแล้ว
+ * (ทางที่ยังไม่รู้ mode ก่อนล็อก — placeHold ตรง · reserveInTx แถว 1c — ส่ง "BERTH" ⇒ เปิดเฉพาะช่องที่เปิดทุก mode) ◂
+ */
+function assertBerthChannel(c: Ctx, mode: BerthMode): void {
+  if (!berthChannelOpen(c.actor.kind, c.channel, mode)) throw new CapacityAbort("SLOT_CLOSED", { reason: "BERTH_CHANNEL_CLOSED" });
 }
 /** ผลพลาด "ที่ไม่พอ" ของทางเพิ่มที่นั่ง — รอบโหมดเตียง ⇒ SLOT_CLOSED BERTH_MODE (ไม่ใช่ SOLD_OUT) · อ่านเฉพาะทางล้ม */
 async function soldOutOrBerth(tx: Tx, g: Gate, d: DepRow): Promise<CapacityAbort> {
@@ -695,6 +700,8 @@ async function holdBerthsCoreTx(tx: Tx, g: Gate, c: Ctx, d: BerthDepRow, unitIds
   const unitOfBerth = new Map(locked.map((u) => [u.berthId, u.id] as [string, string]));
   const planOfUnit = new Map(locked.map((u) => [u.id, plan.find((b) => b.berthId === u.berthId)] as [string, PlanBerth | undefined]));
   const isMain = (b: PlanBerth) => b.sellable && b.bedKind !== "EXTRA";
+  // TRIPS L1.5a1a ▸ M4 เข็มขัดใต้ 1c (ไม่มีคำสั่งเพิ่ม): ช่องที่เปิดเฉพาะ WHOLE (PUBLIC+WEB) ⇒ เตียงเสริมไม่ได้ ◂
+  if (!berthChannelOpen(c.actor.kind, c.channel, "BERTH") && mine.some((u) => planOfUnit.get(u.id)?.bedKind === "EXTRA")) throw new CapacityAbort("SLOT_CLOSED", { reason: "BERTH_CHANNEL_CLOSED" });
   const covers = plan.filter(isMain).every((b) => want.has(unitOfBerth.get(b.berthId) ?? ""));
   const mode: BerthLineMode = share.mode ?? (covers ? "WHOLE" : "BERTH");
   let sexOf = new Map<string, ShareSex>();
@@ -1120,7 +1127,8 @@ export function holdShapeError(c: Ctx, v: HoldInput, opts: { trustRefs: boolean 
   const kind = c.actor.kind;
   if (kind === "AGENT") return sellFail("FORBIDDEN", { reason: "AGENCY_NOT_ENABLED" });
   // TRIPS L1.4a2 ▸ ทางเตียงเปิดเฉพาะ STAFF + COUNTER (มติรอบ 3 ข้อ 5) — ด่านช่องทางก่อนด่านรูปคำขออื่น (แบบด่านราคา: ช่องทางก่อนตัวแก้เตียง) · ไม่มีคำสั่ง ◂
-  if (v.unitIds && !(kind === "STAFF" && c.channel === "COUNTER")) return sellFail("SLOT_CLOSED", { reason: "BERTH_CHANNEL_CLOSED" });
+  // TRIPS L1.5a1a ▸ ทางตะกร้า (trustRefs · insertHoldInTx หลัง holdBerthsForBasketInTx ตัดสินเหมาเคบินแล้ว) = WHOLE · placeHold ตรง (mode ยังไม่รู้ก่อนล็อก) = BERTH ⇒ PUBLIC คงปิด ◂
+  if (v.unitIds && !berthChannelOpen(kind, c.channel, opts.trustRefs ? "WHOLE" : "BERTH")) return sellFail("SLOT_CLOSED", { reason: "BERTH_CHANNEL_CLOSED" });
   if (!PURPOSES_BY_ACTOR[kind].includes(purpose)) return sellFail("VALIDATION", { fields: ["purpose"] });
   if (!v.unitIds && (v.berthSex || v.confirmShare || v.extraBerthPaxTypeId)) return sellFail("VALIDATION", { fields: ["berthSex", "confirmShare", "extraBerthPaxTypeId"].filter((k) => (v as Record<string, unknown>)[k] !== undefined) }); // L1.4a2
   if (v.unitIds) {
@@ -1213,7 +1221,7 @@ export async function placeHoldTx(tx: Tx, g: Gate, c: Ctx, v: HoldInput, policy:
  * ตรวจ §2.1 → [ส่วนแบ่งสาธารณะ] → FREE→HELD → held + n → 2a INSERT hold (id สร้างก่อน · unitIds) → audit (unitIds · cabinTypeId) → event ◂
  */
 async function placeBerthHoldTx(tx: Tx, g: Gate, c: Ctx, v: HoldInput, unitIds: readonly string[], policy: DeparturePolicy, holdCap: number, plan: HoldPlan): Promise<{ dup: HoldRow } | { value: PlaceHoldValue }> {
-  assertBerthChannel(c); // TRIPS L1.4a1b ▸ a1b-m2: a1a เปิด PUBLIC ไว้ ⇒ ปิด (ไม่มีคำสั่ง) ◂
+  assertBerthChannel(c, "BERTH"); // TRIPS L1.4a1b ▸ a1b-m2: a1a เปิด PUBLIC ไว้ ⇒ ปิด (ไม่มีคำสั่ง) ◂ · L1.5a1a: placeHold ตรงของ PUBLIC คงปิด (MU-11)
   if (plan.counted) await lockCap(tx, plan.capKeyHash);
   const dup0 = await readHoldByKey(tx, g, plan.idemKey);
   if (dup0) return { dup: dup0 };
@@ -1253,18 +1261,24 @@ async function placeBerthHoldTx(tx: Tx, g: Gate, c: Ctx, v: HoldInput, unitIds: 
 export async function holdBerthsForBasketInTx(
   tx: unknown,
   ctx: unknown,
-  input: { departureId: string; unitIds: readonly string[]; holdId: string; expectCabinTypeId?: string | null; policy?: DeparturePolicy } & BerthShareInput,
+  input: { departureId: string; unitIds: readonly string[]; holdId: string; expectCabinTypeId?: string | null; policy?: DeparturePolicy; prior?: number } & BerthShareInput,
 ): Promise<SellResult<{ holdId: string; qty: number; cabinTypeId: string | null }>> {
   const t = asTx(tx);
   const pc = parseCtx(ctx);
   if (!pc.ok) abortOf(pc);
-  assertBerthChannel(pc.c); // TRIPS L1.4a1b ▸ a1b-m2 เข็มขัด (ส่งออก · ไม่เพิ่มคำสั่ง) ◂
+  // TRIPS L1.4a1b ▸ a1b-m2 เข็มขัด (ส่งออก · ไม่เพิ่มคำสั่ง) ◂ · L1.5a1a ▸ mode ที่ผู้เรียกตัดสินแล้ว (ไม่ส่ง ⇒ BERTH) + M4 ฟิลด์แชร์/เพศ/เตียงเสริมของช่องที่เปิดเฉพาะ WHOLE ◂
+  assertBerthChannel(pc.c, input.mode ?? "BERTH");
+  if (!berthLineChannelOpen(pc.c.actor.kind, pc.c.channel, { mode: input.mode ?? "BERTH", extraUnitIds: [] }, { extraBerthPaxTypeId: input.extraPaxTypeId, berthSex: input.berthSex, confirmShare: input.confirmShare })) {
+    throw new CapacityAbort("SLOT_CLOSED", { reason: "BERTH_CHANNEL_CLOSED" });
+  }
   const g = await gateOfTx(t, pc.c);
   if (!g) throw new CapacityAbort("NOT_FOUND");
   // TRIPS L1.4a2 ▸ A2-M1: ค่าตั้งของรอบบังคับ (กติกาแชร์ตัดสินใต้ 1c) · ไม่มี ⇒ POLICIES_REQUIRED ◂
   if (!input.policy || input.policy.departureId !== input.departureId) throw new CapacityAbort("VALIDATION", { reason: "POLICIES_REQUIRED", retryable: true, departureId: input.departureId });
   const d = await lockDepartureWithPlan(t, g, input.departureId); // 1a (ผู้เรียกถือแล้ว · ไม่รอ)
   if (!d) throw new CapacityAbort("NOT_FOUND");
+  // TRIPS L1.5a1a ▸ B1 เพดาน X31 ของ PUBLIC ใต้ 1a ก่อน 1c: qty = เตียงของบรรทัด · prior = เตียงของบรรทัดก่อนหน้าบนรอบเดียวกันในตะกร้านี้ (แบบ reserveHoldsInTx) · STAFF ไม่มีคำสั่งเพิ่ม ◂
+  if (isPublic(pc.c)) await assertPublicShareInTx(t, g, pc.c, d, input.unitIds.length, input.policy, input.prior ?? 0);
   const r = await holdBerthsCoreTx(t, g, pc.c, d, input.unitIds, input.holdId, input.policy, false, {
     ...(input.mode ? { mode: input.mode } : {}), ...(input.berthSex ? { berthSex: input.berthSex } : {}), ...(input.confirmShare ? { confirmShare: true } : {}), ...(input.extraPaxTypeId ? { extraPaxTypeId: input.extraPaxTypeId } : {}),
   });
@@ -1277,11 +1291,11 @@ export async function holdBerthsForBasketInTx(
  * TRIPS L1.4a1b ▸ 1a ของรอบเตียงในตะกร้า (§3.5): ช่องทาง → lockDepartureWithPlan (เติมชุด LOCK_ORDER) → ไม่ใช่เตียง ⇒ NOT_BERTH_MODE → blockOf ของช่องทาง
  * ไม่แตะตัวนับ (ตัวนับเปลี่ยนใน holdBerthsForBasketInTx ต่อบรรทัด) · ผู้เรียกเรียงทุกรอบของตะกร้าตาม id ร่วมกับรอบทัวร์ ◂
  */
-export async function lockBerthDeparturesInTx(tx: unknown, ctx: unknown, departureIds: readonly string[], policies: CapacityPolicies): Promise<void> {
+export async function lockBerthDeparturesInTx(tx: unknown, ctx: unknown, departureIds: readonly string[], policies: CapacityPolicies, mode: BerthMode): Promise<void> {
   const t = asTx(tx);
   const pc = parseCtx(ctx);
   if (!pc.ok) abortOf(pc);
-  assertBerthChannel(pc.c);
+  assertBerthChannel(pc.c, mode); // TRIPS L1.5a1a ▸ ไม่มี mode ในตัว ⇒ ผู้เรียกส่งผลที่ตัดสินแล้ว (ทุกบรรทัดเตียงของรอบ WHOLE ⇒ WHOLE · อื่น BERTH) ◂
   const g = await gateOfTx(t, pc.c);
   if (!g) throw new CapacityAbort("NOT_FOUND");
   for (const id of [...new Set(departureIds)].sort()) {
@@ -1884,7 +1898,7 @@ export async function reserveInTx(tx: unknown, ctx: unknown, rows: unknown, inte
  * ไม่แตะตัวนับ/สถานะเตียง (FREE→HELD + ตัวนับ = holdBerthsForBasketInTx หลังแถว 1c สุดท้ายของตะกร้า · CC N-8 ORACLE-EDIT) · Reservation.unitIds = เตียงของบรรทัด ◂
  */
 async function reserveBerthRowsTx(t: Tx, g: Gate, c: Ctx, rows: readonly { layer: string; table: string; id: string; sortKey: string }[], it: z.infer<typeof INTENT>, policies: CapacityPolicies | undefined): Promise<SellResult<Reservation>> {
-  assertBerthChannel(c);
+  assertBerthChannel(c, "BERTH"); // TRIPS L1.5a1a ▸ intent ไม่มีรูปบรรทัด ⇒ เปิดเฉพาะช่องที่เปิดทุก mode (ทาง Sellable ของ PUBLIC = a1b) ◂
   let slotId = "";
   const units: string[] = [];
   for (const r of rows) {

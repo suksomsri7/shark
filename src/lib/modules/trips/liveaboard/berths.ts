@@ -45,9 +45,37 @@ export function hasBerthFields(line: unknown): boolean {
   const l = line as { wholeCabinIds?: unknown; unitIds?: unknown };
   return (Array.isArray(l.wholeCabinIds) && l.wholeCabinIds.length > 0) || (Array.isArray(l.unitIds) && l.unitIds.length > 0);
 }
-/** ช่องทางที่ขายเตียงได้ในรอบนี้ (มติรอบ 3 ข้อ 5 · OQ-B6): พนักงาน + หน้าร้าน COUNTER เท่านั้น */
-export function berthChannelOpen(actorKind: string, channel: string): boolean {
-  return actorKind === "STAFF" && channel === "COUNTER";
+/** รูปบรรทัดเตียง: WHOLE = เหมาเคบิน · BERTH = แยกเตียง */
+export type BerthMode = "WHOLE" | "BERTH";
+/**
+ * TRIPS L1.5a1a ▸ ตัวตัดสินช่องทางขายเตียงตัวเดียวของทุกด่าน (SN-1 · M1 M2): STAFF+COUNTER ⇒ ทุก mode · PUBLIC+WEB ⇒ เฉพาะ WHOLE · อื่น ⇒ false
+ * 🔴 3 พารามิเตอร์ ไม่มีค่าเริ่ม (ผู้เรียกต้องส่ง mode ที่ตัดสินแล้ว) · ไม่มีคำสั่งฐาน ◂
+ */
+export function berthChannelOpen(actorKind: string, channel: string, mode: BerthMode): boolean {
+  if (actorKind === "STAFF" && channel === "COUNTER") return true;
+  return actorKind === "PUBLIC" && channel === "WEB" && mode === "WHOLE";
+}
+/** TRIPS L1.5a1a ▸ ขั้น 1 (ก่อนตัวแก้เตียง · ไม่มีคำสั่ง): ผู้กระทำ/ช่องนี้ขายเตียงได้สักรูปไหม — false ⇒ ปิดทันที (ผลและจำนวน SQL เท่าเดิม) ◂ */
+export function berthChannelAny(actorKind: string, channel: string): boolean {
+  return berthChannelOpen(actorKind, channel, "WHOLE") || berthChannelOpen(actorKind, channel, "BERTH");
+}
+/** TRIPS L1.5a1a ▸ M3: mode จากรูปบรรทัด (ก่อนตัวแก้เตียง) — มี wholeCabinIds ⇒ WHOLE · ไม่มี ⇒ BERTH (ไม่ใช่จากการนับเตียง/ค่าที่ผู้เรียกส่ง) ◂ */
+export function berthLineModeOf(line: { wholeCabinIds?: unknown }): BerthMode {
+  return Array.isArray(line.wholeCabinIds) && line.wholeCabinIds.length > 0 ? "WHOLE" : "BERTH";
+}
+/**
+ * TRIPS L1.5a1a ▸ ขั้น 2 (หลังตัวแก้เตียง): mode ของผลตัวแก้เตียงต้องเปิด · ช่องที่เปิดเฉพาะ WHOLE (PUBLIC+WEB) ⇒ ไม่มีเตียงเสริม
+ * และไม่มี extraBerthPaxTypeId/berthSex/confirmShare (M4) · ช่องที่เปิดทุก mode (STAFF+COUNTER) ⇒ กติกาเดิมทุกบิต ◂
+ */
+export function berthLineChannelOpen(
+  actorKind: string,
+  channel: string,
+  b: { mode: BerthMode; extraUnitIds: readonly string[] },
+  line: { extraBerthPaxTypeId?: unknown; berthSex?: unknown; confirmShare?: unknown },
+): boolean {
+  if (!berthChannelOpen(actorKind, channel, b.mode)) return false;
+  if (berthChannelOpen(actorKind, channel, "BERTH")) return true;
+  return b.extraUnitIds.length === 0 && line.extraBerthPaxTypeId === undefined && line.berthSex === undefined && line.confirmShare === undefined;
 }
 
 type CabinRow = { id: string; cabinTypeId: string };

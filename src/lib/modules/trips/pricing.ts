@@ -25,7 +25,7 @@ import {
   type TripPricingInput,
 } from "./pricing-core";
 import { SnapshotKeyMissing, toTripsSnapshot, type SnapshotFlags, type TripsBookingSnapshot } from "./snapshot";
-import { berthChannelOpen, hasBerthFields, resolveLineBerths, type LineBerths } from "./liveaboard/berths"; // TRIPS L1.4a1b ▸ ตัวแก้เตียงของบรรทัด (§3.2) ◂
+import { berthChannelAny, berthLineChannelOpen, hasBerthFields, resolveLineBerths, type LineBerths } from "./liveaboard/berths"; // TRIPS L1.4a1b ▸ ตัวแก้เตียงของบรรทัด (§3.2) ◂ · L1.5a1a สองขั้น
 
 // ═══════════════ port (ฉีดได้ · คืนตัวยกเลิกลงทะเบียน) ═══════════════
 export type AgencyPricingQuery = { agentAccountId?: string; linkId?: string; productId: string; departureId: string; travelDate: string; at: Date; currency?: string /* สกุลของการจอง (A1.3a Z1) */ };
@@ -111,6 +111,7 @@ type Loaded = { input: TripPricingInput; tripsPolicy: PolicySnapshot; berths?: L
 // TRIPS L1.4a1b ▸ ข้อความไทยของเหตุเตียงที่ตัวคิดราคาคืน (ใบ L1.4 §3.9) ◂
 const BERTH_TH: Record<string, string> = {
   BERTH_CHANNEL_CLOSED: "ทริปที่ขายเป็นเตียงเปิดจองได้เฉพาะพนักงานที่หน้าร้านในตอนนี้",
+  BERTH_LINK_NOT_READY: "ลิงก์ตัวแทนยังใช้จองห้องบนเรือไม่ได้ — จองผ่านหน้าร้านหรือหน้าเว็บโดยตรง", // TRIPS L1.5a1a ▸ M5 ◂
   BERTH_REQUIRED: "ทริปนี้ขายเป็นเตียงตามผังเรือ — เลือกห้องที่จะจองก่อน",
   BERTH_PAX_MISMATCH: "จำนวนผู้เดินทาง (ไม่นับทารก) ต้องเท่ากับจำนวนเตียงของห้องที่เลือก — ขายพักเดี่ยวใช้การแก้ราคา",
   SHARE_INFANT: "เด็กเล็กเข้าพักห้องแชร์กับผู้อื่นไม่ได้ — จองทั้งห้อง", // TRIPS L1.4a2 ◂
@@ -169,9 +170,12 @@ async function loadAll(ctx: SellCtx, line: LineRequest, opts?: QuoteLineOpts): P
   // TRIPS L1.4a1b ▸ บรรทัดเตียง (§3.2 · a1b-m1): หลังด่านสินค้า (DRAFT ของผู้ไม่ใช่พนักงาน ⇒ NOT_FOUND ก่อน) → ช่องทาง STAFF+COUNTER → ตัวแก้เตียง ◂
   let berths: LineBerths | undefined;
   if (hasBerthFields(L)) {
-    if (!berthChannelOpen(actor, c.data.channel)) return fail("SLOT_CLOSED", BERTH_TH.BERTH_CHANNEL_CLOSED, { reason: "BERTH_CHANNEL_CLOSED" });
+    // TRIPS L1.5a1a ▸ ขั้น 1 ก่อนตัวแก้เตียง (ไม่มีคำสั่ง) → ตัวแก้เตียง → ขั้น 2 (mode ของตัวแก้เตียง + M4) → M5 ลิงก์ (ก่อนอ่านลิงก์ที่ port) ◂
+    if (!berthChannelAny(actor, c.data.channel)) return fail("SLOT_CLOSED", BERTH_TH.BERTH_CHANNEL_CLOSED, { reason: "BERTH_CHANNEL_CLOSED" });
     const rb = await resolveLineBerths({ tenantId, unitId }, { id: dep.id, deckPlanVersionId: dep.deckPlanVersionId }, L);
     if (!rb.ok) return fail(rb.code, rb.messageTh, rb.details);
+    if (!berthLineChannelOpen(actor, c.data.channel, rb.value, L)) return fail("SLOT_CLOSED", BERTH_TH.BERTH_CHANNEL_CLOSED, { reason: "BERTH_CHANNEL_CLOSED" });
+    if (actor === "PUBLIC" && o.data.linkId) return fail("VALIDATION", BERTH_TH.BERTH_LINK_NOT_READY, { reason: "BERTH_LINK_NOT_READY" });
     berths = rb.value;
   }
   if (L.optionId !== undefined && dep.optionId !== null && L.optionId !== dep.optionId) return fail("VALIDATION", "ตัวเลือกไม่ตรงกับรอบที่เลือก");
