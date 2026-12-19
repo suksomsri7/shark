@@ -138,13 +138,26 @@ export type SupplierListItem = {
   payeeType: SupplierPayeeType;
   sellerRole: SupplierSellerRole;
   defaultChannel: string | null;
+  vatRegistered: boolean | null;
+  /** มีช่องติดต่อไหม (ผู้มีแค่ view เห็นแค่ธงนี้) */
+  hasContact: boolean;
   productCount: number;
   updatedAt: string;
 };
+/**
+ * r1 (มติผู้คุม · ผู้ตรวจโค้ดอิสระ MAJOR): ช่องติดต่อ (ข้อมูลบุคคล) · เงื่อนไขจ่าย · หมายเหตุ = เฉพาะผู้มี trips.supplier.edit
+ * ผู้มีแค่ view ⇒ ไม่มีสามคีย์นี้ในผล (ไม่ใช่ null)
+ */
 export type SupplierDTO = SupplierListItem & {
-  contact: SupplierContact | null;
-  paymentTerms: SupplierPaymentTerms | null;
-  vatRegistered: boolean | null;
-  note: string | null;
+  contact?: SupplierContact | null;
+  paymentTerms?: SupplierPaymentTerms | null;
+  note?: string | null;
   createdAt: string;
+};
+/** ค่าเงื่อนไขจ่ายที่ลง audit: ไม่มี note (ข้อความอิสระ) */
+export const termsForAudit = (t: SupplierPaymentTerms | null): Omit<SupplierPaymentTerms, "note"> | null => {
+  if (!t) return null;
+  const { note: _n, ...rest } = t;
+  void _n;
+  return rest;
 };

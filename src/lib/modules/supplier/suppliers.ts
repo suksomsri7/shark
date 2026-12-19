@@ -21,6 +21,7 @@ import {
   partyKindOfPayee,
   sameInstant,
   supplierFail,
+  termsForAudit,
   type SupplierContact,
   type SupplierDTO,
   type SupplierFail,
@@ -193,20 +194,21 @@ const listItem = (r: Row, count: number): SupplierListItem => ({
   payeeType: r.payeeType as SupplierPayeeType,
   sellerRole: r.sellerRole as SupplierSellerRole,
   defaultChannel: r.defaultChannel,
+  vatRegistered: r.vatRegistered,
+  hasContact: readContact(r.contact) !== null,
   productCount: count,
   updatedAt: r.updatedAt.toISOString(),
 });
-const dto = (r: Row, count: number): SupplierDTO => ({
+/** r1: contact/paymentTerms/note เฉพาะผู้มีสิทธิ์แก้ (ข้อมูลบุคคล · ข้อความอิสระ) */
+const dto = (r: Row, count: number, canEdit: boolean): SupplierDTO => ({
   ...listItem(r, count),
-  contact: readContact(r.contact),
-  paymentTerms: readTerms(r.paymentTerms),
-  vatRegistered: r.vatRegistered,
-  note: r.note,
+  ...(canEdit ? { contact: readContact(r.contact), paymentTerms: readTerms(r.paymentTerms), note: r.note } : {}),
   createdAt: r.createdAt.toISOString(),
 });
+const LIST_CAP = 500;
 
 /** รายการผู้ให้บริการของร้าน — q ค้นชื่อ/รหัส · status กรอง · canEdit ให้จอซ่อนปุ่ม */
-export async function listSuppliers(ctx: Ctx, input: unknown): Res<{ items: SupplierListItem[]; canEdit: boolean }> {
+export async function listSuppliers(ctx: Ctx, input: unknown): Res<{ items: SupplierListItem[]; canEdit: boolean; truncated: boolean }> {
   const g = await gate(ctx, input, "view");
   if (isFail(g)) return g;
   const p = parse(LIST_SUPPLIERS, input);
@@ -220,10 +222,12 @@ export async function listSuppliers(ctx: Ctx, input: unknown): Res<{ items: Supp
     },
     orderBy: [{ name: "asc" }, { id: "asc" }],
     select: SELECT,
-    take: 500,
+    take: LIST_CAP + 1,
   });
-  const counts = await productCounts(g, rows.map((r) => r.id));
-  return { ok: true, items: rows.map((r) => listItem(r, counts.get(r.id) ?? 0)), canEdit: g.canEdit };
+  const truncated = rows.length > LIST_CAP; // r1: ชนเพดาน ⇒ จอบอกให้ค้นแคบลง (ยังไม่มีแบ่งหน้า)
+  const page = truncated ? rows.slice(0, LIST_CAP) : rows;
+  const counts = await productCounts(g, page.map((r) => r.id));
+  return { ok: true, items: page.map((r) => listItem(r, counts.get(r.id) ?? 0)), canEdit: g.canEdit, truncated };
 }
 
 export async function getSupplier(ctx: Ctx, input: unknown): Res<{ supplier: SupplierDTO; canEdit: boolean }> {
@@ -234,12 +238,12 @@ export async function getSupplier(ctx: Ctx, input: unknown): Res<{ supplier: Sup
   const r = await g.db.tripSupplier.findFirst({ where: { id: p.supplierId, tenantId: g.tenantId }, select: SELECT });
   if (!r) return supplierFail("NOT_FOUND");
   const counts = await productCounts(g, [r.id]);
-  return { ok: true, supplier: dto(r, counts.get(r.id) ?? 0), canEdit: g.canEdit };
+  return { ok: true, supplier: dto(r, counts.get(r.id) ?? 0, g.canEdit), canEdit: g.canEdit };
 }
 
 // ═══════════════ เขียน ═══════════════
-/** ค่าที่ลง audit: ไม่มี contact/note (ข้อมูลบุคคล/ข้อความอิสระ) */
-type AuditView = { name?: string; code?: string | null; payeeType?: string; defaultChannel?: string | null; paymentTerms?: SupplierPaymentTerms | null; vatRegistered?: boolean | null; sellerRole?: string; status?: string };
+/** ค่าที่ลง audit: ไม่มี contact/note/paymentTerms.note (ข้อมูลบุคคล/ข้อความอิสระ — r1 ข้อ 4) */
+type AuditView = { name?: string; code?: string | null; payeeType?: string; defaultChannel?: string | null; paymentTerms?: Omit<SupplierPaymentTerms, "note"> | null; vatRegistered?: boolean | null; sellerRole?: string; status?: string };
 
 export async function createSupplier(ctx: Ctx, input: unknown): Res<{ id: string }> {
   const g = await gate(ctx, input, "edit");
@@ -270,12 +274,13 @@ export async function createSupplier(ctx: Ctx, input: unknown): Res<{ id: string
       },
       select: { id: true },
     });
-    const after: AuditView & { hasContact: boolean; hasNote: boolean } = {
+    const after: AuditView & { hasContact: boolean; hasNote: boolean; termsNoteChanged: boolean } = {
       name: p.name,
       code: p.code ?? null,
       payeeType: p.payeeType,
       defaultChannel: p.defaultChannel ?? null,
-      paymentTerms,
+      paymentTerms: termsForAudit(paymentTerms),
+      termsNoteChanged: paymentTerms?.note !== undefined,
       vatRegistered: p.vatRegistered ?? null,
       sellerRole,
       status: "ACTIVE",
@@ -330,6 +335,11 @@ export async function updateSupplier(ctx: Ctx, input: unknown): Res<{ id: string
     for (const k of changed) {
       if (k === "contact" || k === "note") {
         after[k === "contact" ? "contactChanged" : "noteChanged"] = true;
+      } else if (k === "paymentTerms") {
+        const b = curView.paymentTerms as SupplierPaymentTerms | null, a = next.paymentTerms ?? null;
+        before.paymentTerms = termsForAudit(b);
+        after.paymentTerms = termsForAudit(a);
+        if ((b?.note ?? null) !== (a?.note ?? null)) after.termsNoteChanged = true;
       } else {
         before[k] = curView[k];
         after[k] = next[k];

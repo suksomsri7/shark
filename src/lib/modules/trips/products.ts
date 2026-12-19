@@ -535,6 +535,7 @@ export async function createProduct(ctx: Ctx, input: unknown): Res<{ id: string 
       if (supplierId !== null) {
         const sup = await lockSupplierShared(tx, g, supplierId);
         if (isFail(sup)) return sup;
+        if (sup.archived) return fail("SUPPLIER_ARCHIVED");
       }
       const row = await tx.tripProduct.create({
         data: {
@@ -842,13 +843,12 @@ export async function archiveProduct(ctx: Ctx, input: unknown): Res<{ id: string
  * ล็อกแถวผู้ให้บริการ FOR SHARE (ชนกับ FOR UPDATE ของ archiveSupplier) แล้วอ่านสถานะหลังได้ล็อก
  * ลำดับล็อก: ผู้ให้บริการก่อน แล้วค่อยสินค้า · อ่านตารางตรง (trips ไม่ import supplier — CC :106 ทิศเดียว supplier ไม่ import trips)
  */
-async function lockSupplierShared(tx: Tx, g: Gate, supplierId: string): Promise<{ id: string; name: string } | Fail> {
+async function lockSupplierShared(tx: Tx, g: Gate, supplierId: string): Promise<{ id: string; name: string; archived: boolean } | Fail> {
   const rows = await tx.$queryRaw<{ id: string; name: string; status: string }[]>`
     SELECT id, name, status FROM "TripSupplier" WHERE id = ${supplierId} AND "tenantId" = ${g.tenantId} FOR SHARE`;
   const s = rows[0];
   if (!s) return fail("NOT_FOUND");
-  if (s.status !== "ACTIVE") return fail("SUPPLIER_ARCHIVED");
-  return { id: s.id, name: s.name };
+  return { id: s.id, name: s.name, archived: s.status !== "ACTIVE" };
 }
 
 /**
@@ -864,9 +864,11 @@ export async function setProductSupplier(ctx: Ctx, input: unknown): Res<{ id: st
   if ((p.sourceKind === "SUPPLIER") !== (p.supplierId !== null)) return fail("INVALID_INPUT");
   const want = { sourceKind: p.sourceKind, supplierId: p.supplierId };
   return lockedTx(g, async (tx): Promise<Ok<{ id: string; sourceKind: SourceKind; supplierId: string | null }> | Fail> => {
+    let archived = false;
     if (want.supplierId !== null) {
       const sup = await lockSupplierShared(tx, g, want.supplierId);
       if (isFail(sup)) return sup;
+      archived = sup.archived; // r1 ข้อ 5: ตัดสินหลังเช็กค่าเดิม (ขอค่าเดิมขณะผู้ให้บริการถูกเก็บ ⇒ ok ไม่เขียน)
     }
     const rows = await tx.$queryRaw<{ id: string; status: string; sourceKind: string; supplierId: string | null; vesselId: string | null }[]>`
       SELECT id, status, "sourceKind", "supplierId", "vesselId" FROM "TripProduct"
@@ -875,10 +877,16 @@ export async function setProductSupplier(ctx: Ctx, input: unknown): Res<{ id: st
     const cur = rows[0];
     if (!cur) return fail("NOT_FOUND");
     if (cur.sourceKind === want.sourceKind && cur.supplierId === want.supplierId) return { ok: true, id: cur.id, ...want };
+    if (archived) return fail("SUPPLIER_ARCHIVED");
     if (cur.status !== "DRAFT") return fail("BAD_STATE");
     if (cur.vesselId) return fail("BAD_STATE", { message: "สินค้าที่ผูกเรือขายแบบนับที่นั่งของร้านเอง — ปลดเรือก่อนผูกผู้ให้บริการ" });
     const booked = await tx.tripBooking.findFirst({ where: { tenantId: g.tenantId, unitId: g.unitId, productId: cur.id }, select: { id: true } });
     if (booked) return fail("PRODUCT_HAS_BOOKINGS");
+    // r1 ข้อ 3: ที่ถือ ACTIVE บนรอบของสินค้า (ไม่ผูกการจอง · โควตาเอเจนซี่ · ข้อเสนอรายการรอ) นับเป็นการจองด้วย
+    const held = await tx.$queryRaw<{ id: string }[]>`
+      SELECT h.id FROM "TripHold" h JOIN "TripDeparture" d ON d.id = h."departureId" AND d."tenantId" = h."tenantId"
+      WHERE d."productId" = ${cur.id} AND d."tenantId" = ${g.tenantId} AND d."unitId" = ${g.unitId} AND h."tenantId" = ${g.tenantId} AND h.status = 'ACTIVE' LIMIT 1`;
+    if (held.length) return fail("PRODUCT_HAS_BOOKINGS");
     if (cur.supplierId !== null) {
       const costs = await tx.$queryRaw<{ id: string }[]>`
         SELECT id FROM "TripSupplierCost"
