@@ -8,6 +8,7 @@
 // ─────────────────────────────────────────────────────────────
 
 // ผู้ให้บริการของร้าน (แกน tenant) · SQL มือ: TripSupplier_payeeType_check · TripSupplier_status_check · TripSupplier_defaultChannel_check
+//   TRIPS S1.1a1 ▸ TripSupplier_sellerRole_check (SHOP_PRINCIPAL | SHOP_AGENT) · migration trips_s11_supplier ◂
 model TripSupplier {
   id               String   @id @default(cuid())
   tenantId         String
@@ -20,6 +21,11 @@ model TripSupplier {
   status           String   @default("ACTIVE") // ACTIVE | ARCHIVED
   defaultChannel   String? // EMAIL | LINE | LINK | PEER
   paymentTerms     Json?
+  // TRIPS S1.1a1 ▸ ช่องติดต่อ (ข้อมูลบุคคลถ้า TH_PERSON · ไม่ลง audit) · หมายเหตุ · จด VAT · ร้านขายในฐานะ (⚖️ Q4 ค่าเริ่มซื้อมาขายไป) ◂
+  contact          Json? // {email?, phone?, lineId?, person?}
+  note             String?
+  vatRegistered    Boolean?
+  sellerRole       String   @default("SHOP_PRINCIPAL") // SHOP_PRINCIPAL | SHOP_AGENT
   createdAt        DateTime @default(now())
   updatedAt        DateTime @updatedAt
 
