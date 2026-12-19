@@ -86,6 +86,7 @@ try {
   const SVC = await tryImport("@/lib/modules/ticket/service");
   const FAC = await tryImport("@/lib/modules/ticket");
   const SYS = await tryImport("@/lib/modules/system/service");
+  const SET = await tryImport("@/lib/core/settings");
   const svcFn = (n: string): AnyFn => { const f = SVC.mod?.[n] ?? FAC.mod?.[n]; if (typeof f !== "function") throw new AssertFail(`ticket ไม่มี ${n}`); return f as AnyFn; };
   const call = async (f: AnyFn, ...a: unknown[]): Promise<Rec> => { try { const r = await f(...a); return asRec(r) ?? { ok: "VOID", v: fmt(r) }; } catch (e) { if (e instanceof AssertFail) throw e; return { ok: "THROW", e: errMsg(e) }; } };
   const svc = (n: string, ...a: unknown[]) => call(svcFn(n), ...a);
@@ -97,11 +98,11 @@ try {
     ok(SVC.mod && FAC.mod && SYS.mod, `${SVC.err} ${FAC.err} ${SYS.err}`);
   });
 
-  const tA = rid("tA"); const uA = rid("uA"), uPos = rid("uPos");
+  const tA = rid("tA"); const uA = rid("uA"), uPos = rid("uPos"), uSh = rid("uSh"), uOD = rid("uOD"); let posS = "";
   let setupErr = ""; const U: Record<string, string> = {};
   try {
     await insertRow("Tenant", { id: tA, name: "ทดสอบ K1.2h", slug: `${SLUG}${STAMP}`, updatedAt: new Date() }); tenantIds.push(tA);
-    for (const [id, tag] of [[uA, "a"], [uPos, "pos"]] as const) await insertRow("BusinessUnit", { id, tenantId: tA, type: "TICKET", name: `หน่วย ${tag}`, slug: `${SLUG}${tag}-${STAMP}`, settings: "{}", updatedAt: new Date() });
+    for (const [id, tag] of [[uA, "a"], [uPos, "pos"], [uSh, "sh"], [uOD, "od"]] as const) await insertRow("BusinessUnit", { id, tenantId: tA, type: "TICKET", name: `หน่วย ${tag}`, slug: `${SLUG}${tag}-${STAMP}`, settings: "{}", updatedAt: new Date() });
     for (const tag of ["oa", "ob"]) {
       const id = rid(`u${tag}`); U[tag] = id;
       await insertRow("User", { id, email: `${EMAIL_PREFIX}${tag}-${STAMP}@shark.local`, name: `ผู้ทดสอบ ${tag}`, updatedAt: new Date() });
@@ -110,6 +111,10 @@ try {
     const sys = SYS.mod ?? {};
     const posA = String(asRec(await (sys.createSystem as AnyFn)(tA, "POS", "POS ตั๋ว K12H"))?.id ?? "");
     await (sys.linkUnit as AnyFn)(tA, posA, uPos);
+    // ระบบ POS บังคับกะ (แบบชุด a3-0) — ไม่มีกะ OPEN ⇒ createSale ล้ม SHIFT_REQUIRED
+    posS = String(asRec(await (sys.createSystem as AnyFn)(tA, "POS", "POS บังคับกะ K12H"))?.id ?? "");
+    await pool.query(`UPDATE "AppSystem" SET settings = $2::jsonb WHERE id = $1`, [posS, JSON.stringify({ pos: { shift: { required: { otherSources: true } } } })]);
+    await (sys.linkUnit as AnyFn)(tA, posS, uSh);
     ok(posA, "ระบบ POS");
   } catch (e) { setupErr = errMsg(e); console.log(`  ⚠️ ตั้งร้านไม่สำเร็จ: ${setupErr}`); }
   const needSetup = () => ok(!setupErr, setupErr);
@@ -178,6 +183,7 @@ try {
       } else bad1(`สถานะจบ ${final}`);
     }
     console.log(`     ℹ️ H-2 ผลแต่ละรอบ (สถานะจบ/จำนวน PAID/ยกเลิก): ${seen.join(" · ")}`);
+    ok(seen.some((x) => /^[A-Z]+\/1\//.test(x)), "ต้องมีอย่างน้อย 1 รอบที่ได้คำตอบ PAID จริง");
     eq(bad, [], "ทุกรอบ");
   });
   await st("H-3", "(ค) ออเดอร์ยกเลิกแล้ว ⇒ markPaidAs STATE_CONFLICT · ไม่มี audit markPaid · ไม่มี outbox paid", async () => {
@@ -188,6 +194,26 @@ try {
   });
 
   // ═══════════════ H-4 ข้อ 2 เช็กอินงาน/รอบที่ยกเลิก ═══════════════
+  await st("H-7", "ผู้กด A: POS ล้ม (ไม่มีกะ) ⇒ ถอยสถานะแล้วค้างก่อนอ่านผล · ผู้กด B: เปิดกะแล้วรับเงินสำเร็จ ⇒ B PAID · A STATE_CONFLICT · audit markPaid 1 แถวของ B · บิล PAID 1", async () => {
+    needSetup(); ok(posS, "POS บังคับกะ"); const ev = await mkEvent(uSh, "H7"); const oid = await order(uSh, ev, 1);
+    // ตัวขวาง: ล็อก TicketAdmission (ACCESS EXCLUSIVE) — ทางรับเงินแตะตารางนี้ครั้งแรกที่ resolvePaymentOutcome ⇒ A/B ค้าง "หลังถอย/หลังรับเงิน ก่อนตัดสิน"
+    const bc = new pg.Client({ connectionString: process.env.DATABASE_URL }); await bc.connect(); let released = false; let shiftId = null as string | null;
+    const release = async () => { if (released) return; released = true; await bc.query("COMMIT").catch(() => undefined); await bc.end().catch(() => undefined); };
+    try {
+      await bc.query("BEGIN"); await bc.query(`LOCK TABLE "TicketAdmission" IN ACCESS EXCLUSIVE MODE`);
+      const bpid = Number((await bc.query<{ p: number }>("SELECT pg_backend_pid() AS p")).rows[0].p);
+      const waiters = async (n: number) => { const t0 = Date.now(); let w: number[] = []; while (Date.now() - t0 < 20_000) { w = (await q<{ pid: number }>(`SELECT pid FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock' AND $1 = ANY(pg_blocking_pids(pid))`, [bpid])).map((x) => x.pid); if (w.length >= n) break; await new Promise((r) => setTimeout(r, 30)); } return w.length; };
+      const pa = pay(uSh, oid, "oa"); ok((await waiters(1)) >= 1, "A ไม่ค้างที่ตัวขวาง");
+      eq(await ordSt(oid), "PENDING", "A ถอยสถานะแล้ว");
+      shiftId = await insertRow("PosShift", { id: rid("sh"), tenantId: tA, unitId: uSh, systemId: posS, deviceId: `qcdev${hex(4)}`, shiftNo: Math.floor(Math.random() * 1e6), status: "OPEN", openedByUserId: U.oa, floatSatang: 0, updatedAt: new Date() });
+      const pb = pay(uSh, oid, "ob"); ok((await waiters(2)) >= 2, "B ไม่ค้างที่ตัวขวาง");
+      await release(); const [ra, rb] = await Promise.all([pa, pb]);
+      const mp = await auditsOf("ticket.order.markPaid", oid);
+      const actor = (await q<{ actorId: string }>(`SELECT "actorId" FROM "AuditLog" WHERE "tenantId" = $1 AND action = 'ticket.order.markPaid' AND "targetId" = $2`, [tA, oid])).map((x) => x.actorId);
+      eq([tally([ra])[0], tally([rb])[0], await ordSt(oid), mp.length, actor, (await bills(oid)).map((b) => b.status)], ["STATE_CONFLICT", "PAID", "PAID", 1, [U.ob], ["PAID"]], "ผล");
+    } finally { await release(); }
+  });
+
   console.log("\n── H-4: ข้อ 2 เช็กอินงานที่ยกเลิก ──");
   await st("H-4", "เช็กอินตั๋วของงานที่ยกเลิก / รอบที่ยกเลิก ⇒ EVENT_CANCELLED (ไทย \"งานนี้ยกเลิกแล้ว\") · entries ไม่เพิ่ม · สถานะตั๋วคง VALID · ตัวควบคุมบวก: งานปกติเช็กอินได้", async () => {
     needSetup();
@@ -211,6 +237,23 @@ try {
     eq([s1, s2, await admSt(a1.id)], [{ status: "VALID", entries: 0 }, { status: "VALID", entries: 0 }, { status: "VALID", entries: 0 }], "ไม่นับเช็กอิน");
   });
 
+  await st("H-4b", "งานที่ยกเลิก: ตั๋วเช็กอินแล้ว ⇒ EVENT_CANCELLED (ก่อน ALREADY) · ตั๋วออเดอร์ยังไม่จ่าย ⇒ EVENT_CANCELLED (ก่อน UNPAID) · ตั๋ว VOID ⇒ VOID (ก่อน EVENT_CANCELLED) · ตั๋วแบบไม่ระบุวัน ⇒ EVENT_CANCELLED ไม่พัง · ไม่แตะ entries", async () => {
+    needSetup(); const ev = await mkEvent(uA, "H4b");
+    const admOf = async (oid: string) => (await q<{ id: string; code: string }>(`SELECT id, code FROM "TicketAdmission" WHERE "orderId" = $1 ORDER BY id LIMIT 1`, [oid]))[0];
+    const done = await admOf(await order(uA, ev, 1, { markPaid: true })); ok((await svc("checkInAs", as(), { unitId: uA, code: done.code })).ok === true, "เช็กอินก่อนยกเลิก");
+    const unpaid = await admOf(await order(uA, ev, 1));
+    const vo = await order(uA, ev, 1); const voidA = await admOf(vo); ok((await cancel(uA, vo)).ok === true, "ยกเลิกออเดอร์");
+    const odA = await admOf(await order(uA, ev, 1, { markPaid: true }));
+    await pool.query(`UPDATE "TicketAdmission" SET "validFrom" = now() - interval '1 day', "validTo" = now() + interval '5 day', "maxEntries" = 3 WHERE id = $1`, [odA.id]);
+    await svcFn("setEventStatus")(C(uA), ev.id, "CANCELLED");
+    await pool.query(`UPDATE "TicketEvent" SET "saleMode" = 'OPEN_DATED' WHERE id = $1`, [ev.id]); // ตั๋วแบบไม่ระบุวันของงานที่ยกเลิก
+    const before = await q(`SELECT id, status::text s, entries FROM "TicketAdmission" WHERE "eventId" = $1 ORDER BY id`, [ev.id]);
+    const got: unknown[] = [];
+    for (const a of [done, unpaid, voidA, odA]) { const r = await svc("checkInAs", as(), { unitId: uA, code: a.code }); got.push(r.ok === true ? "OK" : r.code); }
+    eq(got, ["EVENT_CANCELLED", "EVENT_CANCELLED", "VOID", "EVENT_CANCELLED"], "ลำดับด่าน");
+    eq(await q(`SELECT id, status::text s, entries FROM "TicketAdmission" WHERE "eventId" = $1 ORDER BY id`, [ev.id]), before, "ไม่แตะตั๋ว");
+  });
+
   // ═══════════════ H-5 ข้อ 5 createEventAs รอบแรกอดีต ═══════════════
   console.log("\n── H-5/H-6: ข้อ 5 ข้อ 6 ──");
   await st("H-5", "createEventAs แบบรอบเวลา startAt อดีต ⇒ VALIDATION PAST_SLOT ไม่สร้างอีเวนต์ · startAt อนาคต ⇒ ได้", async () => {
@@ -219,6 +262,14 @@ try {
     const n1 = (await q<{ n: number }>(`SELECT count(*)::int n FROM "TicketEvent" WHERE "tenantId" = $1`, [tA]))[0].n;
     const fut = await svc("createEventAs", as(), { unitId: uA, name: "H5 อนาคต", startAt: addMin(new Date(), 24 * 60).toISOString() });
     eq([past.ok, past.code, reasonOf(past), n1 - n0, fut.ok], [false, "VALIDATION", "PAST_SLOT", 0, true], "ผล");
+  });
+  await st("H-5b", "PAST_SLOT ไม่โดนแบบไม่ระบุวัน: createEventAs OPEN_DATED startAt อดีต endAt อนาคต ⇒ ได้ (เดิม) · แบบรอบเวลา startAt = now ⇒ PAST_SLOT (ขอบ <=)", async () => {
+    needSetup();
+    const w = asRec(await (SET.mod?.setSettings as AnyFn)({ role: "OWNER", unitAccess: ["*"], permissions: {}, userId: U.oa }, { tenantId: tA }, [{ key: "ticket.sell.openDatedEnabled", scope: "UNIT", scopeId: uOD, value: true }], { ackLegalWarn: true })) ?? {};
+    ok(w.ok === true, `เปิดสวิตช์ ${fmt(w)}`);
+    const od = await svc("createEventAs", as(), { unitId: uOD, name: "H5b OD", saleMode: "OPEN_DATED", startAt: addMin(new Date(), -3 * 1440).toISOString(), endAt: addMin(new Date(), 30 * 1440).toISOString() });
+    const edge = await svc("createEventAs", as(), { unitId: uA, name: "H5b ขอบ", startAt: new Date().toISOString() });
+    eq([od.ok, [edge.ok, edge.code, reasonOf(edge)]], [true, [false, "VALIDATION", "PAST_SLOT"]], "ผล");
   });
 
   // ═══════════════ H-6 ข้อ 6 ความจุ 0 ═══════════════
