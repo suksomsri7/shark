@@ -80,3 +80,40 @@
 - `publicEventsOf` ไม่กรองสวิตช์ชั้น PRODUCT (ข้อ 8)
 - `slip` คืน null (รอบ c) · email ไม่เก็บ · K14 ลบข้อมูลผู้ซื้อยังไม่มีงาน (OQ255)
 - ทางเดิม `getPublicOrder`/`promptpayForOrder`/`publicEventIds` ยังอยู่ (ปลดรอบ b1 ตามใบ §3.5) · `qc-ticket-public` ยังเขียว (ไม่ตรึงสิ่งที่ a1 เปลี่ยน)
+
+## ORACLE-EDIT 5 ข้อ (ผู้คุมอนุมัติ · commit 51ecbf525)
+- k1.3a1 S-1 ตรวจค่าเริ่มบน `uSh` · S-2 นับ hold เฉพาะ `sessionId = ev.s` · k1.2a3 R-1 17→19 · k1.1 E-1 R2-13 +`onlineEnabled` (UNIT true · PRODUCT false) +`slipEnabled` (UNIT true) · k1.1 BL-3 หลัง markPaid = PAID/CONVERTED + ตัวกวาด `converted = 0` · ทุกจุดมีคอมเมนต์ `// ORACLE-EDIT K1.3 a1`
+- ผลหลังแก้: k1.3a1 63/63 · k1.2a3 55/55 · k1.1 129/129
+
+## รอบแก้ r1 (ผู้ตรวจโค้ดอิสระ · ผ่านมีเงื่อนไข)
+| ข้อ | ทำอะไร | ที่ |
+|---|---|---|
+| M-1 | ผูก Party ของออเดอร์ต้นทาง PUBLIC **ทันทีหลัง claim ก่อน `createSale`** (`linkPublicPartyAfterClaim` · updateMany เงื่อนไข `status='PAID' ∧ partyId NULL`) แยกจากตัวแปลง hold | svc |
+| m-2 | ทางที่ง่ายกว่า: จำ partyId ที่คำเรียกนี้ผูกเอง (`linkedParty`) แล้ว `unlinkPartyIfNotPaid` ล้างเมื่อออเดอร์ไม่ใช่ PAID (เงื่อนไข `partyId = ที่ผูกเอง ∧ status ≠ PAID`) ที่ 3 จุด: ถอยเป็น PENDING · ท้าย `afterPaid` (ยกเลิกแทรกระหว่าง claim–POS) · ก่อน rethrow ของ void ล้ม · **แถว Party ที่ `safeFindOrCreate` สร้างใหม่ยังอยู่** (ไม่ลบ Party กลาง — ใช้ร่วมระบบอื่น · ไม่ผูกกับออเดอร์ใดแล้ว) | svc |
+| m-3 | ก้อนผูก Party ทั้งหมด (`publicOriginOf` + safeFindOrCreate + update) อยู่ใน try/catch ⇒ `logOps WARN` (id ล้วน) · ไม่ทับ error POS · ไม่ throw | svc |
+| m-4 | `revertClaimIfHoldActive`: ธุรกรรม = `SELECT … FOR UPDATE OF h` (ล็อก hold 2a ก่อนออเดอร์ 2b แบบตัวกวาด) → `UPDATE … PENDING WHERE status='PAID' AND (holdId IS NULL OR EXISTS hold ACTIVE)` · 0 แถว ∧ ยัง PAID ⇒ `logOps ERROR` (orderId + คีย์บิล) และคง PAID ⇒ markPaidAs ได้ `PAYMENT_UNCERTAIN` (resolvePaymentOutcome: PAID + ผูก POS + ไม่มีบิล) · ออเดอร์ไม่มี hold ถอยได้เหมือนเดิม (H-7 · G-9 เขียว) | svc |
+| m-5 | `holdExpiresAt` เฉพาะ `status='PENDING' ∧ hold ACTIVE` | public-buy |
+| m-8 | ยอด ≤ 0 ⇒ `NO_PAYMENT_NEEDED` (หลังตรวจ PENDING ก่อนตรวจเวลา) | public-buy |
+| m-10 | `cancelPublicOrder`: `sourceOf(o) === "STAFF"` ⇒ `NOT_FOUND` (รูปเดียวกับไม่พบ) | public-buy |
+| D-1 | `PUBLIC_PAY_WINDOW_MIN = 30` (si · ไม่ใช่ค่าตั้ง) · CAS ของ confirm: `"expiresAt" = GREATEST("expiresAt", confirm+30)` เฉพาะ PUBLIC (ไม่ย่นเมื่อ holdMinutes ยาวกว่า) · `dues.dueAt` ตามเวลาใหม่ · STAFF ส่ง null ⇒ เดิม · ไม่ชนเพดาน (นับ ACTIVE ต่อเครื่อง/รอบ — เวลาไม่เกี่ยว) · ตัวกวาดใช้ expiresAt ตามปกติ · ~8 บรรทัด | si |
+| ข้อ 9 | เพิ่ม 3 บรรทัดใน `K1.3.md` §3.6 (ห้าม IP เป็น clientKey · คอมเมนต์ `core/sellable.ts:30` ล้าสมัย · `publicEventsOf` คิวรีเดียว+กรองชั้น PRODUCT · D-1) — ไม่แตะ `core/sellable.ts` (ไฟล์ต้องห้ามรอบนี้) | ledger |
+| ข้อ 10 | ไล่แล้ว: `buildQuote` หา `slotId` ในรอบของ `event.id` เท่านั้น ⇒ slotId ของอีเวนต์อื่น = NOT_FOUND (ไม่รั่ว) · **แต่พบทางเลี่ยงจริงอีกทาง**: สวิตช์ hold อ่านจาก `productId` ดิบ ส่วน `buildQuote` ใช้ค่าหลัง zod `trim()` ⇒ `" <eventId> "` อ่านสวิตช์ชั้น PRODUCT ไม่เจอ (ตกไปชั้นหน่วย) แต่ถือได้บนอีเวนต์จริง · แก้: หลัง buildQuote ถ้าอีเวนต์จริง ≠ ที่อ่านสวิตช์ ⇒ อ่านซ้ำด้วยอีเวนต์จริง · confirm อ่านอีเวนต์จากรอบของ hold (ไม่รั่ว) · ข้อสอบ S-6 | si |
+
+### ข้อสอบเพิ่ม (ORACLE-EDIT K1.3 a1 r1 · คอมเมนต์ทุกข้อ)
+- S-6 (ข้อ 10) · O-13 (ง · m-5) · O-14 (ฉ · m-10) · O-15 (ช · m-8) · M-12 (ก · M-1) · M-13 (ข · m-2) · M-14 (ค · m-4) · M-15 (จ · D-1)
+- **ข้อ (ก) ทำแบบเทียบเท่า ไม่ใช่ `CrmActivity` ตรง**: ตั้งระบบ CRM + เปิดสะพาน + ผู้ติดต่อผูก Party เกิน ~40 บรรทัด · ตัวรับ CRM (`crm-bridges/business.ts:51`) อ่าน `partyId` จากแถว TicketOrder ตอนระบายคิวหลัง commit ของ createSale ⇒ M-12 ใช้ตัวกระตุ้น BEFORE INSERT บน `PosSale` ของออเดอร์นั้น RAISE ถ้า partyId ยังว่าง — พิสูจน์ลำดับ "ผูกก่อนบิล" ตรงกว่า (โค้ดเดิม ⇒ บิลล้ม ⇒ PAYMENT_FAILED)
+- M-14 ใช้ `LOCK TABLE "PosShift" IN EXCLUSIVE MODE` จากอีกการเชื่อมต่อให้ createSale ค้างที่ `bindSaleShift` แล้วให้ตัวกวาดแปลงระหว่างนั้น (ปลดล็อกใน finally) · M-15 เรียกตัวกวาดด้วย now+15/+31 นาที (กวาดทั้งฐาน QC — วางเป็นข้อท้ายของ M)
+- พิสูจน์ว่าข้อใหม่กัด: รัน 8 ข้อใหม่บนโค้ด @51ecbf525 (ก่อนรอบแก้) ⇒ แดงทั้ง 8 ด้วยเหตุที่ถูก (S-6 ถือได้ · O-13 คืนเวลา · O-14 ยกเลิกออเดอร์ STAFF ได้ · O-15 VALIDATION · M-12 PAYMENT_FAILED · M-13 partyId ค้าง · M-14 **PENDING+CONVERTED** · M-15 ไม่ยืด) · โค้ดใหม่ 71/71
+
+### หนี้เพิ่ม (r1)
+- m-6 ทาง AI (`ai/proposals.ts:1377`) / รับเงินสดของออเดอร์ PUBLIC ⇒ ได้ CASH + กะตามเดิม (tender/กะไม่ตรงต้นทางออนไลน์) — ใบสั่งให้ค่าเริ่ม CASH ทุกผู้เรียก
+- m-7 · m-9 (ตามรายการผู้ตรวจ — ไม่อยู่ในขอบเขตรอบแก้)
+- MU-14 เป็นตัวกลายพันธุ์เทียบเท่าในเส้นปัจจุบัน (convert เรียกหลัง claim เสมอ · EXISTS = กันอนาคต/ผู้เรียกใหม่)
+- OC-3 ทาง "POS โยนแต่มีบิล" ยังไม่มีข้อสอบ (ผู้ตรวจไล่ด้วยตาแล้วถูก)
+- ถือใหม่หลัง confirm ติด `HOLD_LIMIT` จนออเดอร์จ่าย/ยกเลิก หรือตัวกวาดวิ่ง (D-1 ทำให้นานขึ้นเป็น 30 นาที — ลูกค้าใช้ `cancelPublicOrder` ก่อนแล้วถือใหม่ได้)
+- ออเดอร์ยอด 0: ยังไม่มีทางออกตั๋วฟรีอัตโนมัติ (m-8)
+- Party ที่สร้างใหม่แล้วถูกล้างลิงก์ (m-2) ค้างเป็นแถวไม่มีออเดอร์
+
+### ผลตรวจ r1 (รันจริง · ฐาน QC trips)
+- typecheck ไฟล์ที่แตะ (tsconfig ชั่วคราว) 0 error · typecheck เต็ม rc=0 errors=0 (รอบแรกนับ 73 error จากสำเนาสำรองที่ผมวางไว้ใน `scratchpad/r1bak/*.ts` ระหว่างพิสูจน์ข้อสอบ — ไม่ใช่โค้ดสินค้า · ลบแล้วรันใหม่ 0)
+- k1.3a1 `{"total":71,"passed":71,"failed":[],"notBuilt":[]}` · k1.2h 10/11 (H-6 SKIP เดิม) · k1.2a4 19/19 · k1.2a3 55/55 · k1.2a3-0 48/48 · k1.2a2 57/57 · k1.1 129/129 · ticket-money 6/6 · ticket-public 24/24 · ticket-cancel 10/10 · fitness 73/73
