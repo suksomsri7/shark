@@ -147,3 +147,81 @@ QC4 confirmed before any write: lane guard `loadHrQcEnv` → host `ep-frosty-lab
 
 ### Final state
 3216 active on **ac32EGhVR1hInBRIc79b8** (this tree's QC DB) · clean reseed after all runs · no `.next/cache` · QC4 fixtures cleaned by each suite (Z1/residue checks green).
+
+## POST3 — HR leftovers after the release: slip year / tax-year = 50 ทวิ · HR freezes re-pinned (19 Dec 2569)
+Tree/branch as above, from e07c29af6 (= origin/main, live) · code fd9456f2c · tests/oracles 1bcb33259 · **not pushed · not deployed · production untouched · no `.env*` opened/printed**.
+Evidence: `/tmp/shark-acc-qc/audit1214/post3/` — `SUMMARY.txt` (one line per run) · `logs/<suite>.<tag>.log` (tags: `main-base` = HEAD = origin/main before any edit · `beforefix` = new tests on the old src (src restored from HEAD, then put back from `keep/src-fix.tar`) · `fix`/`fix2` = on the way · `final` = committed tree 1bcb33259 · `main-wt` = an origin/main worktree, removed) · `typecheck3.log` · `build.log` · `qc4-guard.log` · `look*.png|txt` · `patch/repin*.py` (the exact oracle edits) · runners `run-lane.sh` / `final-acc.sh` / `qc4-hr-base.sh` / `look.mts`.
+QC4 confirmed before any write: lane guard `loadHrQcEnv` → host `ep-frosty-lab` · prod mark absent (`post3/qc4-guard.log`).
+
+### Rule relied on (skill `shark-thai-law`, read for this job)
+- `common-withholding-tax.md` §7 [V] (50 ทวิ for ม.50(1): "ลำดับที่ในแบบ ภ.ง.ด.1ก" · "วันเดือนปีที่จ่าย · จำนวนเงิน · ภาษีที่หัก") · §8 [V] (filed by the month **paid**) · §15 [V] ("รายงานจัดตาม **เดือนที่จ่าย**" · ท.ป.4/2528 ข้อ 13).
+- `domain-labour-payroll.md` "วิธีหัก ม.50(1)" [V] + ป.96/2543 ข้อ 1(1)(6) · ข้อ 2 [V]: tax is computed and withheld per payment (annualised ×12, or cumulative crediting tax already withheld; December true-up).
+⇒ HR ruling Q12 (H3.4-YTD controller ruling, `qc-hr-h3.8` S3.7: "the payslip's year figures = the 50 ทวิ") now means: **PAID runs, year by the actual pay date** (pay entry `hr-payroll#<run>#pay` POSTED · none = planned date) — the set `pndRunsIn` already feeds to ภ.ง.ด.1/1ก (B2) and the 50 ทวิ (POST2).
+
+### Task 1 — what changed (fd9456f2c)
+| consumer | what it shows | decision |
+|---|---|---|
+| `payslip.ts issuedRows` → `slipHistory` (gate year card on the slip page · REST `payslips.history` totals) and `mySlips` (employee's year cards, `MySlipYears`) | year totals compared with the certificate | **changed**: totals (count · gross · income · tax · SSO · net) = PAID runs grouped by `taxYearOf(actual pay date)` · an APPROVED (issued, unpaid) slip **stays listed** in its planned year with `unpaid: true` and is left out of every total · row `payDate` = the date that places it in the year (pay date when paid). Lock: all APPROVED/PAID runs of the employee FOR SHARE (no planned-date range, since the actual date can sit in another year). |
+| `payslip-ui` YearCard + slip-page history list | the rows | **changed**: label `hr.slip.unpaid` "ยังไม่จ่าย — ไม่รวมในยอดปี" / "Not paid yet — not in the year totals" on unpaid rows (no new testid) |
+| `slipForViewer` / `mySlip` / `downloadPayslipPdf` (`SlipDto`) | one slip | `taxYear` = year of the actual pay date (so the slip page opens the year card that contains it — the December run paid 5 Jan opens 2032) · **`payDate` kept** (run's pay date; PDF bytes unchanged) |
+| `slipCardFromHotfix` (self slip page via frozen `privacy.ts`) | one slip | kept (no year figure; `privacy.ts` is sha-pinned by h3.8 S1.13) |
+| `mySlipHistory` (6 recent on the self slip page) | recent rows | inherits the rows (unpaid ones included, flagged) — kept |
+| salary certificate (`latestIssued`: latest APPROVED/PAID slip ≤ today) · `listSalaryCertificates.sourceWithdrawn` | salary rate, not withholding | kept |
+| `reports.ts taxRows` **tax-year** (screen · CSV/XLSX export · REST `reports` op — all through `loadReport`/`build`) | the yearly figures HR compares with the certificate | **changed**: PAID runs whose actual pay date is in the year (`paidRunsInYear`: PAID runs of the system → `payrollPayDatesInTx` → filter), months = distinct pay months; APPROVED runs planned in the year are not counted but a fixed note says so with the head count (`REPORT_UNPAID_NOTE`, beside `REPORT_YTD_NOTE`; REPORT_TEXT unchanged) |
+| tax-month · payroll-month · payroll-year · wages | monthly register / period registers | **kept** (tax-month: planned month, APPROVED+PAID — it pairs with the per-run SSO filing; the PND1 file itself is in the filings work). ⚠ tax-month can therefore differ from ภ.ง.ด.1 by unpaid / paid-in-another-month runs; owner may want it aligned later |
+| REST `payslips.history` row shape | `{runId, periodKey, payDate, netSatang}` | **kept** (whitelisting serializer; adding `unpaid` is an API contract change → owner first, COMMON §H.9). Totals follow the new rule; an unpaid slip is in `slips` without a flag — follow-up |
+| payroll engine YTD (`ytdPriorV2`, payroll-rules-v2.ts) | withholding computation | **kept — not shown wrong by the skill**: it credits prior APPROVED+PAID runs with planned pay day in the same year ≤ this run. ม.50(1) / ป.96/2543 ข้อ 1(6) credit "tax already withheld"; an approved run of an earlier month is withheld when it is paid (same cycle), so leaving it out at approval time would withhold twice. Edge case not covered by the skill: a run planned in December but paid in January belongs to the next tax year by ม.50(1), while the engine computed it on the old year's YTD — listed as an open question (RD / accountant), not changed (out of scope) |
+| `filings/ui.tsx` PND1 combined box (B2) | text | inline th/en ternaries → messages `hr.filing.pnd1*` (fixes VIS-5e B-L1; same words) |
+| `docs/api/HR-API.md` | generated doc | regenerated: the `legal_ack_required` row (09de4c4de added it to the generator but not to the file — h4.8 P3 red on origin/main) |
+No migration · no data write · `HrTaxCertificate`/salary-certificate snapshots untouched.
+
+### Task 3 — tests (1bcb33259) · hand verification · before-fix
+- **New `qc-hr-h3.8` S3.26** (own tenant TP with a book; pay entries inserted like h3.6 S3.18; cleanup purges them under `shark.ledger_purge`, Z1 counts them): y1 = P1 2031-07 PAID V5 paid 2031-08-02 · U1 2031-08 APPROVED V6 · P2 2031-09 PAID V1 (no entry) · D 2031-12 planned 12-30 PAID V10 paid 2032-01-05.
+
+| figure | hand (new rule) | old rule (seen in `beforefix`) |
+|---|---|---|
+| slip year 2031 | P1+P2: count 2 · gross 66,000.00 · income 66,000.00 · tax 2,708.33 · SSO 875+750 = 1,625.00 · net 46,416.67+15,250.00 = 61,666.67 · rows P2 (09-30) · U1 (08-29, unpaid) · P1 (08-02) | 4 slips · 124,000.00 / 3,958.33 / 3,250.00 |
+| 50 ทวิ 2031 (real H3.6 service) | 66,000.00 / 2,708.33 / SSO 1,625.00 + NOT_PAID = slip year | same cert (POST2), slip ≠ cert |
+| slip year 2032 / 50 ทวิ 2032 | D: 18,000.00 / 0 / 750.00 · net 17,250.00 = cert | slip year empty |
+| unpaid slip U1 | opens (status APPROVED · state ISSUED · net 37,875.00 · taxYear 2031) — control, green before too | — |
+| Dec slip D | taxYear 2032 · payDate 2031-12-30 | taxYear 2031 |
+| tax-year report 2031 / 2032 | row = cert (66000.00 · 2708.33 · 1625.00 · months 2) + note "(1 คน)" th/en / row 18000.00 · months 1 · no note | 124000.00 · months 4 / empty |
+  Before fix: S3.26 red on 8/9 keys (all but the control) + S3.4 S3.6 S3.7 S3.13 S3.20 S7.4 red (`logs/qc-hr-h3.8.beforefix.log`); h3.9 S3.5 + S4.3 red (`qc-hr-h3.9.beforefix.log`).
+- ORACLE-EDITs (each marked `ORACLE-EDIT (audit 1214 POST3 …)` with the reason), hand re-derived from the h3.8 vectors:
+  - h3.8 S3.4 (e4 mySlips): RA2 (V1, APPROVED) listed unpaid, totals = RA1 (V7) alone: count 1 · 15,400 / 15,600 / 0 / 750 / 14,650 (was 2 · 31,400 / 31,600 / 0 / 1,500 / 29,900).
+  - h3.8 S3.6 (e1 2031): RA2 (V2: 17,650 / 17,650 / 0 / 750 / 16,900) out: count 3 · gross 87,500 · income 90,000 · tax 1,750 · SSO 2,375 · net 83,375 (was 4 · 105,150 / 107,650 / 1,750 / 3,125 / 100,275); unpaid flags [false, false, true, false].
+  - h3.8 S3.7: slip year = cert exactly (9,000,000 / 175,000 / 237,500 both sides) — POST2 asserted slips − V2 = cert.
+  - h3.8 S3.20 (after RA7 reversed): count 2 · net 83,375 − 37,875 = 45,500 (was 3 · 100,275 − 37,875) · S7.4: e4 totals count 1 · 15,400 · 14,650 (was 2 · 31,400 · 29,900) · S3.13 / lib K.row + `unpaid`.
+  - h3.9 tax-year goldens (vectors file byte-unchanged; override `POST3_TAXYEAR` in the suite): r9 (2031-09 v1 APPROVED: e1 15,187.50 / 100.00 / 750 · e5 12,000.00 / 0 / 600) and r12 (2030-12 APPROVED) out; r10 (PAID, no entry ⇒ 2031-11-01 BKK) stays ⇒ 2031 owner A01 1 · 15,667.50 · 123.45 · 749.00 · 749.00 + B01 + ดี สี่ unchanged, A03 gone, totals 3 · 34,067.50 · 123.45 · 1,669.00 · 1,669.00 · branch A01 only · 2030 no rows, totals 0 · 0.00 — plus key `y31unpaid` (note "(2 คน)"). S6.2 / S7.3 fixture runs APPROVED → PAID (tax-year counts PAID only; payroll-year/wages count both, their assertions unchanged).
+
+### Task 2 — HR freezes re-pinned (procedure followed)
+Lane conventions used: **MAIN-MERGE-2** (`qc-hr-main-merge-set.mts`: an approved change from origin/main is accepted by pinning the merged origin/main commit by full sha — a file byte-equal to its blob there is "main's own", any later edit is judged again) and **COMMON §H.1** (`ledger/hr-briefs/hr-brief-COMMON.md`, register `scripts/qc-hr-retired.mts`: a file/hunk scope judge of a merged ticket retires — registered with the merge sha, each seen red first; behaviour/money/privacy/permission checks never retire).
+1. `MM_MAINS` + **e07c29af63856468c65c6643e171490fab6a3187** (the audited release as live on origin/main). Effects: **h3.6 S1.6** green (account/** etc. are main's own; payroll-rules sha still judged) · VIS-5e **C0-S1** `date.ts` (+ `mmIsMainFile` in its frozen filter) · **F-N1** live freeze of the shared `ConfirmDialog` (`live0 === true || mmIsMainFile`) · B-S1 companions · h3.9 S1.10 (`core/scope.ts`). `qc-hr-main-merge` P1 control "MM_MAINS.length === 2" → first two pins unchanged + a third, with 1 accepted / 1 refused control for it (`P1_WANT` 12/25 → 13/26).
+2. Retired (§H.1, ticket HR-VIS-5e merged ab48e25f3; red evidence `post3/logs/qc-hr-vis-5e.main-base.log` / `.fix.log`): **B-S1** hunks · companions (page/run-screen lane kept) · **B-I1.wo** (new ids still need a row · no BASE id gone kept) · **C0-S6.rows** (literal rows · pass-through · BASE rows kept) · **C0-S5.keys** (hr.datefield block kept; red on POST3's `hr.slip.unpaid`) · **F-C12.files** (raw minutes/headers in reportTable/CSV kept; red on POST3's reports.ts).
+3. **B-I1 vs h3.6 S1.8** (incompatible: VIS-5e vs H3.6 for the same row). Convention: `hr-ui-inventory.json $fields.wo` = "ใบที่สร้าง testid". The five rows (`hr-filing-pnd1-combined/-payroll/-docpart/-total` from B2, `hr-taxcert-notpaid-*` from POST2) were created by audit 1214 — REL/POST2 had tagged them `H3.6` only to satisfy S1.8. Now `wo: "AUDIT-1214"`, `oracle: qc-hr-h3.6`; **S1.8 was the check that was wrong** for later tickets' rows under its prefix → named exception list (as h2.10 S8.2 did for H4.5's `hr-self-line-*`); every other filing/taxcert row must still be H3.6. B-I1's "wo VIS-5e" retired (above).
+4. B-L1: fixed in code (texts to messages), not retired.
+5. Dialog renders **F-C5 / F-R5**: red on origin/main (`main-base` = HEAD = origin/main; also POST2 `vis-base`/`final`). Cause: the release rebuilt `ConfirmDialog` (f8907e7ca · bc7cde314: `createPortal(dialog, document.body)` once mounted); the harness forces every `useState(false)` of the dialog to true (also "mounted") and renders on the server ⇒ `ReferenceError: document is not defined`. Test-environment fix in `dialogsOpen` only (stand-in `document.body`, `createPortal` = render in place while open-forced) — judged texts unchanged; both green. F-N1 = the freeze above.
+6. Also found red on origin/main in `qc-hr-h4.8` (reads tax-year/slip history; proven on an origin/main worktree, `logs/qc-hr-h4.8.main-wt.log`, same digest): **S5** digest of non-HR API bundles — changed only by the release's account scopes (7fec36275 · 6c2e334b5, `src/lib/api-keys/scopes.ts`) → digest re-pinned (ORACLE-EDIT) · **P3** `HR-API.md` stale → regenerated (code commit).
+
+### Results
+- **QC4, final committed tree 1bcb33259** (`SUMMARY.txt` tag `final`): qc-hr-h3.8 **79/79** · h3.6 **64/64** (S1.6 green) · h3.9 **60/60** · main-merge **11/11** · h4.8 **48/48** · h3.4-ytd **44/44** · h3.7 **68/68** · h3.4 **85/85** · priv-2 **47/47** · vis-5e **143/143** (was 135/143). Every Z1/residue check green.
+- Seen red on origin/main (`main-base`): h3.6 63/64 (S1.6) · vis-5e 134/143 (8 known + C0-Z1 caused by my edit landing during that run — the other 8 = POST2's) · h4.8 46/48 (worktree).
+- **No-cache typecheck** (`tsc --noEmit --incremental false`, iso 14000M) on 1bcb33259: rc 0 · 0 errors (`typecheck3.log`; typecheck1/2 = timed out in the machine's lock queue / stopped).
+- **Build** `next build --webpack` (`SHARK_TSC_PREBUILD_OK=1`) on 1bcb33259: rc 0 · BUILD_ID **`XwWKThNSaTPozt1g-wtRe`** · `.next/cache` removed · 3216 restarted on it with `start.sh` (this tree's QC DB) · /login 200.
+- **This tree's QC DB** on that build (reseed first; the first attempt `acc-final` timed out in the machine's gate-lock queue — other lanes' builds — and was rerun as `acc-final2`): seed-acc-v2-qc rc 0 · seed-member-qc rc 0 · **fitness 57/57 · fitness-hr 9/9 · qc-payroll 19/19 · qc-payroll-reverse 14/14 · qc-pdpa 10/10 · qc-acc-v2-audit1214-b2 30/30 · qc-acc-v2-audit1214-rv3 49/49**. Final clean reseed afterwards (tag `final-reseed`).
+- **Playwright look** (puppeteer-core + chromium, 412×915, one browser) on a second `next start` of the same build on QC4 (`shark-acc-lane-3218`, systemd MemoryMax=3G, lane env; stopped afterwards), own temp tenant (residue none) — `post3/look-slip-year-th.png`: year card 2574 "2 สลิป · รับสุทธิรวม ฿61,666.67 · ยอดก่อนหัก… ฿66,000 · เงินได้ตาม 50 ทวิ ฿66,000 · ภาษี ฿2,708.33 · ประกันสังคม ฿1,625" with the August row "ยังไม่จ่าย — ไม่รวมในยอดปี ฿37,875" · the December slip page opens the 2575 card (฿18,000) · `look-cert-list-th.png`: candidate row with the POST2 notPaid notice. The `en` pass rendered Thai (the locale cookie I set is not the app's locale switch) — English text checked only through the suites (h3.8 S3.26 en note), not by eye.
+
+### Effect on existing data
+No migration, no write, nothing recomputed or rewritten. What changes on screen for real shops: (a) a shop with an approved-but-unpaid run sees smaller year totals on the slip year cards and in the tax-year report, the unpaid slip still listed with the label / the report note; (b) a run whose pay entry is dated in another year than planned moves to that year in both. Issued 50 ทวิ / salary certificates are frozen snapshots — untouched. Slip PDFs: same bytes (payDate kept).
+
+### Verified by running vs inferred
+- **Ran:** QC4 guard · baseline on origin/main · before-fix · every count above · origin/main worktree h4.8 · docs regeneration · typecheck · build · servers · Playwright look · reseeds.
+- **Inferred (code reading):** engine YTD analysis (skill text vs `ytdPriorV2`, not run) · that REST reports/exports follow `loadReport` (same builder, h4.8 green) · production behaviour.
+
+### Open / for owner or HR lane
+- REST `payslips.history` rows carry no `unpaid` flag (API contract change → owner) · tax-month still planned-month (pairs with SSO) · engine YTD for a December run paid in January (accountant/RD question).
+- When the HR lane merges main: these re-pins are already in `scripts/` (MM_MAINS third pin, register entries); POST3's own commits will need the next pin if a later freeze judges them.
+- Seed-rewritten oracle files left uncommitted. Nothing pushed, deployed or run against production.
+
+### Final state (POST3)
+3216 active on **XwWKThNSaTPozt1g-wtRe** (this tree's QC DB) · clean reseed after all runs (09:23Z: seed-acc-v2-qc rc 0 + seed-member-qc rc 0) · no `.next/cache` · `shark-acc-lane-3218` stopped · temporary worktree `shark-acc-post3base` removed + pruned · QC4 fixtures cleaned by each suite (Z1/residue green) and by the look (residue none) · seed-rewritten oracle files left uncommitted.

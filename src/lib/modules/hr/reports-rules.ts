@@ -251,6 +251,12 @@ export const REPORT_YTD_NOTE = {
   en: "Includes the opening year-to-date figures (income, tax and contributions paid before using the system) recorded on the payroll page",
 } as const;
 // ◂ HR H3.4-YTD
+// audit 1214 POST3 ▸ รายงานภาษีทั้งปี = รอบที่จ่ายแล้ว ตามวันจ่ายจริง (= ภ.ง.ด.1ก / 50 ทวิ) — หมายเหตุเมื่อมีรอบอนุมัติแล้วแต่ยังไม่จ่ายในปีนั้น ({n} = จำนวนคน) ·
+//   แยกจาก REPORT_TEXT (ชุดข้อความเดิมคงทุกไบต์) แบบเดียวกับ REPORT_YTD_NOTE ◂
+export const REPORT_UNPAID_NOTE = {
+  th: "ไม่รวมรอบที่อนุมัติแล้วแต่ยังไม่บันทึกว่าจ่าย ({n} คน) — ยอดทั้งปีนับเฉพาะเงินที่จ่ายแล้วตามวันที่จ่ายจริง ตรงกับ ภ.ง.ด.1ก และ 50 ทวิ",
+  en: "Approved runs not yet marked paid are not included ({n} people) — the year counts paid money by the actual pay date, as in PND 1A and the 50 Tawi certificate",
+} as const;
 export type ReportText = { readonly [K in keyof typeof REPORT_TEXT]: string };
 /** ข้อความตามภาษา (en = อังกฤษ · อื่น ๆ = ไทย) */
 export function reportTextFor(locale: string | null | undefined): ReportText {

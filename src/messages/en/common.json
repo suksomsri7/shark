@@ -2418,6 +2418,14 @@
       "done_bulk": "{issued} issued · {skipped} skipped",
       "formFlagHint": "[U] Check with the shop's accountant",
       "untestedRd": "Not yet tested with the real e-Filing",
+      "pnd1Combined": "PND 1 for the month = payroll + 40(1) paid through accounting documents",
+      "pnd1Payroll": "Payroll (this screen · by actual pay date)",
+      "pnd1Tax": "tax",
+      "pnd1DocPart": "Accounting documents",
+      "pnd1Open": "open in accounting",
+      "pnd1Filed": " · marked filed",
+      "pnd1Total": "Combined",
+      "pnd1FileNote": "The RD file from this screen holds payroll lines only — add the document lines from accounting before filing.",
       "contribTotal": "Total contribution (employee + employer) ฿{amount}",
       "stopped": "Stopped part-way — {issued} issued · {skipped} skipped: {reason}",
       "periodMonth": "Pay month",
@@ -2467,6 +2475,7 @@
       "mon11": "Nov",
       "mon12": "Dec",
       "rowProblem": "This period's slip data has a problem",
+      "unpaid": "Not paid yet — not in the year totals",
       "yearOpening": "Opening year-to-date (before the system · paid up to {asOf} · {months} months): income ฿{income} · tax ฿{tax} · social security ฿{sso} — included in the totals above"
     },
     "slipLine": {

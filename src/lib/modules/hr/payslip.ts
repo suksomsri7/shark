@@ -35,6 +35,7 @@ import {
 } from "./payslip-rules";
 import { renderPayslipPdf, renderSalaryCertPdf } from "./payslip-pdf";
 import { liveOpeningsIn } from "./payroll-opening-read"; // HR H3.4-YTD ▸ fix round (NOTE-5): ตัวอ่านยอดยกมาเดียว ◂
+import { payrollPayDatesInTx } from "@/lib/modules/account"; // audit 1214 POST3 ▸ วันจ่ายจริง (ตัวอ่านเดียวกับ ภ.ง.ด.1/1ก และ 50 ทวิ) ผ่าน facade ◂
 
 type Ctx = { tenantId: string; systemId: string };
 type Opts = { now?: Date };
@@ -62,8 +63,10 @@ export type SlipDto = {
   bankMasked: string | null;
   flags: string[];
 };
-/** fix round 2 (ruling E): netSatang = null ⇒ แถวกลาง "ข้อมูลสลิปงวดนี้มีปัญหา" ของงวดที่ข้อมูลเสีย (ไม่มีตัวเลข · ไม่รวมในยอดปี) */
-export type SlipRowDto = { runId: string; periodKey: string; payDate: string; netSatang: number | null; href: string };
+/** fix round 2 (ruling E): netSatang = null ⇒ แถวกลาง "ข้อมูลสลิปงวดนี้มีปัญหา" ของงวดที่ข้อมูลเสีย (ไม่มีตัวเลข · ไม่รวมในยอดปี)
+ *  audit 1214 POST3 ▸ unpaid = รอบอนุมัติแล้ว (ออกสลิปแล้ว) แต่ยังไม่บันทึกว่าจ่าย — แสดงในรายการ (ป้าย "ยังไม่จ่าย — ไม่รวมในยอดปี") แต่ไม่รวมในยอดปี ·
+ *  payDate = วันที่ที่จัดแถวเข้าปีนั้น (จ่ายแล้ว = วันจ่ายจริง · ยังไม่จ่าย = วันจ่ายตามแผน) ◂ */
+export type SlipRowDto = { runId: string; periodKey: string; payDate: string; netSatang: number | null; href: string; unpaid: boolean };
 export type YearDto = YearTotal<SlipRowDto> & { opening?: OpeningLineDto }; // HR H3.4-YTD ▸ Q12: บรรทัด "ยอดยกมา" (มีคีย์เฉพาะปีที่มียอดยกมา) ◂
 /** HR H3.4-YTD ▸ ยอดยกมาต้นปี (ก่อนใช้ระบบ) ของปีนั้น — รวมอยู่ใน income/tax/sso ของปีแล้ว (= 50 ทวิ) · ไม่ใช่สลิป ไม่อยู่ใน count/gross/net ◂ */
 export type OpeningLineDto = { asOfDay: string; months: number; incomeSatang: number; taxSatang: number; ssoSatang: number };
@@ -143,7 +146,7 @@ type RunRow = { id: string; periodKey: string; payDate: Date; status: string; en
 const ITEM_SELECT = { grossSatang: true, netSatang: true, ssoBaseSatang: true, ssoEmployeeSatang: true, ssoEmployerSatang: true, whtSatang: true, addSatang: true, deductSatang: true, snapshotJson: true } as const;
 const EMP_SELECT = { id: true, name: true, position: true, code: true, unitId: true, bankName: true, bankAccountNo: true, linkedUserId: true } as const;
 type EmpRow = { id: string; name: string; position: string | null; code: string | null; unitId: string | null; bankName: string | null; bankAccountNo: string | null; linkedUserId: string | null };
-type Loaded = { run: RunRow; item: Record<string, unknown>; emp: EmpRow };
+type Loaded = { run: RunRow; item: Record<string, unknown>; emp: EmpRow; yearDay?: Date }; // audit 1214 POST3 ▸ yearDay = วันจ่ายจริงของรอบ PAID (ปีของยอดรวมที่สลิปนี้อยู่) ◂
 
 /** แถวรอบ (FOR SHARE — รอการกลับรายการที่กำลังทำอยู่ แล้วเห็นสถานะใหม่) + รายการของพนักงาน + พนักงาน */
 async function loadSlip(tx: Db, ctx: Ctx, runId: string, employeeId: string): Promise<Loaded | null> {
@@ -160,7 +163,9 @@ async function loadSlip(tx: Db, ctx: Ctx, runId: string, employeeId: string): Pr
   if (!emp) return null;
   const item = await tx.hrPayrollItem.findFirst({ where: { runId: run.id, employeeId: emp.id, tenantId: ctx.tenantId, systemId: ctx.systemId }, select: ITEM_SELECT });
   if (!item) return null;
-  return { run, item: item as unknown as Record<string, unknown>, emp };
+  // audit 1214 POST3 ▸ ปีภาษีของสลิปที่จ่ายแล้ว = ปีของวันจ่ายจริง (ใบจ่ายเงินเดือนในสมุด) — ตรงกับยอดปีของประวัติ / 50 ทวิ · ไม่มีใบจ่าย = payDate ของรอบ ◂
+  const yearDay = run.status === "PAID" ? (await payrollPayDatesInTx(ctx.tenantId, [run.id], tx)).get(run.id) : undefined;
+  return { run, item: item as unknown as Record<string, unknown>, emp, ...(yearDay ? { yearDay } : {}) };
 }
 /** สลิป DTO (R10) — คีย์ตายตัว · ไม่มีเลขบัญชีเต็ม/เลขประจำตัว/หมายเหตุ */
 function dtoOf(L: Loaded): SlipDto | Refusal {
@@ -171,7 +176,7 @@ function dtoOf(L: Loaded): SlipDto | Refusal {
     runId: L.run.id,
     periodKey: L.run.periodKey,
     payDate: bkkDayOf(L.run.payDate),
-    taxYear: taxYearOf(L.run.payDate),
+    taxYear: taxYearOf(L.yearDay ?? L.run.payDate), // audit 1214 POST3 ▸ payDate ด้านบน = วันจ่ายของรอบ (คงเดิม) ◂
     status: L.run.status,
     state: slipState(L.run),
     engineVersion: L.run.engineVersion,
@@ -235,42 +240,51 @@ export async function downloadPayslipPdf(ctx: Ctx, viewer: PayslipViewer, input:
   return out;
 }
 
-/** รายการที่ออกแล้วของพนักงาน 1 คน (ทุกปี หรือปีเดียว) → แถวรายปี + งวดที่ข้อมูลเสีย (fix round 2 ruling E: ข้ามแถวเสีย ไม่ทิ้งทั้งรายการ) */
-type IssuedRows = { rows: YearRow<SlipRowDto>[]; bad: { payDate: Date; slip: SlipRowDto }[] };
+/** รายการที่ออกแล้วของพนักงาน 1 คน (ทุกปี หรือปีเดียว) → แถวรายปี + งวดที่ข้อมูลเสีย (fix round 2 ruling E: ข้ามแถวเสีย ไม่ทิ้งทั้งรายการ)
+ *  audit 1214 POST3 ▸ ยอดปี (count/gross/income/tax/sso/net) = รอบที่**จ่ายแล้ว (PAID)** จัดปีตาม**วันจ่ายจริง** — ชุดเดียวกับ ภ.ง.ด.1ก / 50 ทวิ
+ *    (filings/service.ts pndRunsIn · มติ Q12 "ยอดปีของสลิป = 50 ทวิ") · วันจ่ายจริง = ใบจ่ายเงินเดือนในสมุด (payrollPayDatesInTx) · ไม่มีใบจ่าย = payDate ของรอบ ·
+ *    สลิปของรอบ APPROVED (ออกแล้วตอนอนุมัติ ยังไม่จ่าย) ยังอยู่ในรายการของปีตามวันจ่ายตามแผน แต่เป็นแถว unpaid ไม่รวมในยอด (extra) ·
+ *    กฎ: 50 ทวิ รับรองภาษีที่หักแล้ว · หักทุกครั้งที่จ่าย (ม.50(1)) · ลำดับที่ในแบบ ภ.ง.ด.1ก + วันเดือนปีที่จ่าย — `common-withholding-tax.md` §7 §8 §15 · `domain-labour-payroll.md` วิธีหัก ม.50(1) ◂ */
+type IssuedRows = { rows: YearRow<SlipRowDto>[]; extra: { payDate: Date; slip: SlipRowDto }[] };
 async function issuedRows(tx: Db, ctx: Ctx, employeeId: string, href: (runId: string) => string, year?: number): Promise<IssuedRows> {
-  const range = year === undefined ? {} : { payDate: { gte: bkkYearStart(year), lt: bkkYearStart(year + 1) } };
   // merge round m6 + fix round 2 (ruling H): ถือ FOR SHARE เฉพาะรอบ APPROVED/PAID ของพนักงานคนนี้ (ไม่แตะรอบร่าง) เรียงตาม id ก่อนอ่านรายการ —
   //   การกลับรายการที่กำลังทำ = รอแล้วเห็น REVERSED (ไม่นับ) · ผู้เขียนรอบร่างไม่ขวางรายการสลิป
-  if (year === undefined)
-    await tx.$queryRaw`SELECT r."id" FROM "HrPayrollRun" r WHERE r."tenantId" = ${ctx.tenantId} AND r."systemId" = ${ctx.systemId} AND r."status" IN ('APPROVED'::"PayrollRunStatus", 'PAID'::"PayrollRunStatus") AND EXISTS (SELECT 1 FROM "HrPayrollItem" i WHERE i."runId" = r."id" AND i."employeeId" = ${employeeId}) ORDER BY r."id" FOR SHARE OF r`;
-  else
-    await tx.$queryRaw`SELECT r."id" FROM "HrPayrollRun" r WHERE r."tenantId" = ${ctx.tenantId} AND r."systemId" = ${ctx.systemId} AND r."status" IN ('APPROVED'::"PayrollRunStatus", 'PAID'::"PayrollRunStatus") AND r."payDate" >= ${bkkYearStart(year)} AND r."payDate" < ${bkkYearStart(year + 1)} AND EXISTS (SELECT 1 FROM "HrPayrollItem" i WHERE i."runId" = r."id" AND i."employeeId" = ${employeeId}) ORDER BY r."id" FOR SHARE OF r`;
+  //   audit 1214 POST3 ▸ ปีเดียวก็ถือทุกรอบ APPROVED/PAID ของคนนี้ (ไม่กรองตาม payDate ที่วางแผน — วันจ่ายจริงอาจอยู่คนละปี) แล้วกรองปีหลังรู้วันจ่ายจริง ◂
+  await tx.$queryRaw`SELECT r."id" FROM "HrPayrollRun" r WHERE r."tenantId" = ${ctx.tenantId} AND r."systemId" = ${ctx.systemId} AND r."status" IN ('APPROVED'::"PayrollRunStatus", 'PAID'::"PayrollRunStatus") AND EXISTS (SELECT 1 FROM "HrPayrollItem" i WHERE i."runId" = r."id" AND i."employeeId" = ${employeeId}) ORDER BY r."id" FOR SHARE OF r`;
   const items = await tx.hrPayrollItem.findMany({
-    where: { tenantId: ctx.tenantId, systemId: ctx.systemId, employeeId, run: { status: { in: ["APPROVED", "PAID"] }, ...range } },
+    where: { tenantId: ctx.tenantId, systemId: ctx.systemId, employeeId, run: { status: { in: ["APPROVED", "PAID"] } } },
     select: { ...ITEM_SELECT, runId: true, run: { select: { id: true, periodKey: true, payDate: true, status: true, engineVersion: true, stepsJson: true } } },
     orderBy: [{ run: { payDate: "desc" } }, { runId: "desc" }],
     take: 600,
   });
-  const out: IssuedRows = { rows: [], bad: [] };
+  const actual = await payrollPayDatesInTx(ctx.tenantId, items.filter((it) => String(it.run.status) === "PAID").map((it) => it.run.id), tx); // audit 1214 POST3 ◂
+  const out: IssuedRows = { rows: [], extra: [] };
   for (const it of items) {
     const r = it.run;
     if (slipState({ status: String(r.status), engineVersion: r.engineVersion, finalized: finalizedOf(r.stepsJson) }) !== "ISSUED") continue;
+    const paid = String(r.status) === "PAID"; // audit 1214 POST3 ◂
+    const day = paid ? (actual.get(r.id) ?? r.payDate) : r.payDate; // audit 1214 POST3 ▸ จ่ายแล้ว = วันจ่ายจริง · ยังไม่จ่าย = ตามแผน ◂
+    if (year !== undefined && taxYearOf(day) !== year) continue;
     const row = it as unknown as Record<string, unknown>;
     const v = slipView({ engineVersion: r.engineVersion, item: row });
     const income = slipIncome(r.engineVersion, row);
-    const slip = { runId: r.id, periodKey: r.periodKey, payDate: bkkDayOf(r.payDate), netSatang: it.netSatang, href: href(r.id) };
+    const slip: SlipRowDto = { runId: r.id, periodKey: r.periodKey, payDate: bkkDayOf(day), netSatang: it.netSatang, href: href(r.id), unpaid: !paid };
     if (!v.ok || income === null) {
-      out.bad.push({ payDate: r.payDate, slip: { ...slip, netSatang: null } }); // ไม่มีตัวเลข · ไม่รวมในยอดปี
+      out.extra.push({ payDate: day, slip: { ...slip, netSatang: null } }); // ไม่มีตัวเลข · ไม่รวมในยอดปี
       continue;
     }
-    out.rows.push({ payDate: r.payDate, grossSatang: it.grossSatang, netSatang: it.netSatang, whtSatang: it.whtSatang, ssoEmployeeSatang: it.ssoEmployeeSatang, incomeSatang: income, slip });
+    if (!paid) {
+      out.extra.push({ payDate: day, slip }); // audit 1214 POST3 ▸ ยังไม่จ่าย: แสดง (มีตัวเลขของสลิป) แต่ไม่รวมในยอดปี ◂
+      continue;
+    }
+    out.rows.push({ payDate: day, grossSatang: it.grossSatang, netSatang: it.netSatang, whtSatang: it.whtSatang, ssoEmployeeSatang: it.ssoEmployeeSatang, incomeSatang: income, slip });
   }
   return out;
 }
-/** ยอดรายปี (แถวดีเท่านั้น) + แถวกลางของงวดที่ข้อมูลเสีย แทรกตามวันที่จ่าย (ปีใหม่ก่อน · งวดใหม่ก่อน) */
+/** ยอดรายปี (แถวดีที่จ่ายแล้วเท่านั้น) + แถวที่ไม่รวมในยอด (ข้อมูลเสีย · ยังไม่จ่าย) แทรกตามวันที่ (ปีใหม่ก่อน · งวดใหม่ก่อน) */
 function yearsOf(r: IssuedRows): YearDto[] {
   const years = yearTotals(r.rows) as YearDto[];
-  for (const b of r.bad) {
+  for (const b of r.extra) {
     const ty = taxYearOf(b.payDate);
     let y = years.find((x) => x.taxYear === ty);
     if (!y) years.push((y = emptyYear(ty)));
