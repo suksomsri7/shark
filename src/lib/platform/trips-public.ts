@@ -25,7 +25,7 @@ import { rateBucketCte } from "@/lib/core/rate-limit-db";
 import { resolveSettings } from "@/lib/core/settings";
 import { getPublicBranding } from "@/lib/branding/tokens";
 import { storagePathFromCdnUrl } from "@/lib/storage/service";
-import { findPublicProduct, listAvailability, loadBookCatalog, loadBookDay, loadPublicCatalog, loadPublicProduct, loadSameDayProducts, normalizeTimezone, utcToLocal, type PublicRef, type PublicSlot } from "@/lib/modules/trips/public";
+import { findPublicLiveaboard, findPublicProduct, listAvailability, loadBookCatalog, loadBookDay, loadPublicCatalog, loadPublicProduct, loadSameDayProducts, normalizeTimezone, utcToLocal, type PublicRef, type PublicSlot } from "@/lib/modules/trips/public";
 import { bookErrorParam, bookSelectHref, parseBookSelection, selectionQuery } from "./trips-book-core"; // TRIPS W1.4a ▸ ◂
 import { embedPassSetCookie, embedTargetOf, issueEmbedPass } from "./trips-embed-pass";
 import { embedHostProblem } from "@/lib/modules/trips/embed-domains-core"; // TRIPS W3.2a K6 ▸ ไฟล์บริสุทธิ์ ◂ // TRIPS W3.1 ▸ ออกบัตรฝัง (ผ่าน issueBookEmbed เท่านั้น) ◂
@@ -132,7 +132,7 @@ const B32 = "abcdefghijklmnopqrstuvwxyz234567";
  * ref สาธารณะของแถว = 12 ตัวแรก base32 ตัวเล็กของ HMAC(กุญแจ, "trips.public.ref.v1:"+ร้าน+":"+ชนิด+":"+id) — ผูกร้าน · ย้อนเป็น id ไม่ได้
  * ใช้ทั้งเส้นจอง (สินค้า/รายการเสริม/โซน) และตัวอ้างรอบ `t` (ชนิด slot · W1.2a มติ W5)
  */
-export function bookPublicRef(secret: string, tenantId: string, kind: "product" | "extra" | "zone" | "slot" | "staff", id: string): string {
+export function bookPublicRef(secret: string, tenantId: string, kind: "product" | "extra" | "zone" | "slot" | "staff" | "cabin" /* TRIPS L1.5a1b ▸ เคบิน: id = `${departureId}:${cabinId}` (ผูกร้าน + รอบ) ◂ */, id: string): string {
   const buf = createHmac("sha256", secret).update(`trips.public.ref.v1:${tenantId}:${kind}:${id}`).digest();
   let out = "";
   let bits = 0;
@@ -816,6 +816,13 @@ export async function bookSaleState(ref: { tenantId: string; unitId: string; pro
 /** สินค้าทัวร์ที่มองเห็นของร้านนี้ + หน่วย (ตัวแก้เดียวกับหน้าสินค้า) — ไม่เห็น ⇒ null */
 export async function bookVisibleProduct(shop: BookShop, productSlug: unknown): Promise<{ productId: string; productSlug: string; unit: { id: string; tz: string } } | null> {
   return visibleProduct(shop, productSlug);
+}
+/** TRIPS L1.5a1b ▸ สินค้าเรือที่มองเห็นของร้านนี้ + หน่วย (ตัวหาเรือ findPublicLiveaboard อย่างเดียว · ไม่ถอยไปทัวร์) — ไม่เห็น ⇒ null ◂ */
+export async function bookVisibleLiveaboard(shop: BookShop, productSlug: unknown): Promise<{ productId: string; productSlug: string; unit: { id: string; tz: string } } | null> {
+  if (typeof productSlug !== "string") return null;
+  const found = await findPublicLiveaboard(refOf(shop), productSlug);
+  const unit = found ? shop.units.find((u) => u.id === found.unitId) : undefined;
+  return found && unit ? { productId: found.productId, productSlug, unit: { id: unit.id, tz: unit.tz } } : null;
 }
 /** คำขอที่หาไม่เจอของเส้นจอง: ถังเดาเดียวกับหน้าอ่าน (ผ่าน ⇒ ไม่พบ · ไม่ผ่าน ⇒ ถี่เกิน) */
 export async function bookMiss(clientKey: string, opts?: BookOpts): Promise<BookNotFound | BookRateLimited> {

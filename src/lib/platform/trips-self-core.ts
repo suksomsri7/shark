@@ -25,7 +25,7 @@ export const SELF_ERROR_CODES = [
 export type SelfErrorCode = (typeof SELF_ERROR_CODES)[number];
 
 /** เหตุที่ปุ่มจัดการการจองไม่เปิด (มติ K8 K10) */
-export const SELF_BLOCKS = ["AGENT", "PENDING", "ENDED", "STARTED", "REFUND_IN_PROGRESS", "REFUND_REJECTED"] as const;
+export const SELF_BLOCKS = ["AGENT", "PENDING", "ENDED", "STARTED", "REFUND_IN_PROGRESS", "REFUND_REJECTED", "CONTACT_SHOP" /* TRIPS L1.5a1b ▸ Q6: การจองเรือ ⇒ ยกเลิกเองไม่ได้ ติดต่อร้าน ◂ */] as const;
 export type SelfBlock = (typeof SELF_BLOCKS)[number];
 
 /** ชนิดการยกเลิกของลูกค้า: ยังไม่จ่าย = ยกเลิกทันที · จ่ายแล้ว = คำขอคืนเงิน · ขายแล้วแต่ยังไม่จ่าย = คำขอยกเลิก (มติ K10 K14) */
@@ -127,13 +127,15 @@ export function selfIsAgent(f: Pick<SelfFactsLike, "channel" | "collectMode" | "
  * ก้อน "จัดการการจอง" ของหน้า (selfManageOf + คำขอล่าสุด) — ไม่มีข้อเท็จจริง ⇒ ENDED · คำขอที่ถอนแล้วไม่แสดง
  * `mine` = ลูกค้ายื่นเอง (by CUSTOMER) · คำขอของร้าน/ระบบ ⇒ mine false (ข้อความกลาง · มติ K8)
  */
-export function selfManageVMOf(i: { status: string; startsAt: string | null; now: string; holdExpiresAt: string | null; paidSatang: number; facts: SelfFactsLike | null }): SelfManageVM {
+export function selfManageVMOf(i: { status: string; startsAt: string | null; now: string; holdExpiresAt: string | null; paidSatang: number; facts: SelfFactsLike | null; productType?: string | null }): SelfManageVM {
   const f = i.facts;
   if (!f) return { cancel: null, block: "ENDED", refund: null };
   const rf = f.refund;
   const mine = rf ? rf.by === "CUSTOMER" : false;
   const m = selfManageOf({ status: i.status, agent: selfIsAgent(f), startsAt: i.startsAt, now: i.now, holdExpiresAt: i.holdExpiresAt, paidSatang: i.paidSatang, refund: rf ? { status: rf.status, mine } : null });
   const show = rf && rf.status !== "WITHDRAWN" && Number.isSafeInteger(rf.amountSatang) ? { status: rf.status, amountSatang: rf.amountSatang, mine } : null;
+  // TRIPS L1.5a1b ▸ Q6: สินค้า LIVEABOARD ⇒ ปุ่มยกเลิกเองที่จะเปิดกลายเป็น "ติดต่อร้าน" (เหตุปิดอื่นคงเดิม) · ตัดสินก่อนแตะเงินทุกทาง (verify/quote/cancel ใช้ตัวนี้) ◂
+  if (i.productType === "LIVEABOARD" && m.cancel !== null) return { cancel: null, block: "CONTACT_SHOP", refund: show };
   return { cancel: m.cancel, block: m.block, refund: show };
 }
 

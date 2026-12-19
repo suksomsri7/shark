@@ -57,6 +57,7 @@ export const BOOK_ERROR_CODES = [
   "DONE",
   "BUSY",
   "UNAVAILABLE",
+  "CABIN_TAKEN", // TRIPS L1.5a1b ▸ หน้าเรือ: เคบินที่เลือกไม่ว่าง (ถือ/ขาย/ร้านปิดบางเตียง · ไม่บอกเหตุ/ผู้ถือ/เวลา) ◂
 ] as const;
 export type BookErrorCode = (typeof BOOK_ERROR_CODES)[number];
 /** สถานะของหน้าการจอง (AWAIT_SHOP = W1.2b · มติ R8) */
@@ -65,7 +66,7 @@ export type BookResState = (typeof BOOK_RES_STATES)[number];
 export const BOOK_TODO_KEYS = ["PAY", "PASSENGERS", "WAIVER"] as const;
 export type BookTodoKey = (typeof BOOK_TODO_KEYS)[number];
 /** ช่องของฟอร์มที่ INVALID.fields อ้างได้ (ไม่มีชื่อช่องอื่น) */
-export const BOOK_FORM_FIELDS = ["d", "t", "pax", "extras", "zone", "seen", "nonce", "name", "phone", "email"] as const;
+export const BOOK_FORM_FIELDS = ["d", "t", "pax", "extras", "zone", "seen", "nonce", "name", "phone", "email", "c" /* TRIPS L1.5a1b ▸ เคบินของหน้าเรือ ◂ */] as const;
 export type BookFormField = (typeof BOOK_FORM_FIELDS)[number];
 
 export const BOOK_PAX_CODE_RE = /^[A-Z0-9_]{1,32}$/;
@@ -75,6 +76,16 @@ export const BOOK_BASKET_TOKEN_RE = /^[A-Za-z0-9_-]{43}$/;
 export const BOOK_RES_TOKEN_RE = /^[A-Za-z0-9_-]{43}$/;
 /** ตัวอ้างการเลือก (`sel`) ยาวสุด (มติ R9) */
 export const BOOK_SEL_MAX = 1024;
+/** TRIPS L1.5a1b ▸ หน้าเรือ: ref เคบิน (bookPublicRef ชนิด cabin · 12 ตัว a-z2-7) · ต่อคำขอ 1–BOOK_CABIN_MAX ตัว ไม่ซ้ำ ◂ */
+export const BOOK_CABIN_REF_RE = /^[a-z2-7]{12}$/;
+export const BOOK_CABIN_MAX = 10;
+/** ช่อง `c` = ref เคบินคั่น "," (1–BOOK_CABIN_MAX ตัว · ไม่ซ้ำ · ไม่มีช่องว่าง/ตัวคั่นท้าย) ⇒ ref เรียงแล้ว · ผิดรูป/ไม่ใช่สตริง ⇒ null · ไม่ throw */
+export function parseBookCabins(v: unknown): string[] | null {
+  if (typeof v !== "string" || v.length === 0 || v.length > BOOK_CABIN_MAX * 13) return null;
+  const xs = v.split(",");
+  if (xs.length > BOOK_CABIN_MAX || !xs.every((x) => BOOK_CABIN_REF_RE.test(x)) || new Set(xs).size !== xs.length) return null;
+  return [...xs].sort(byStr);
+}
 const QTY_RE = /^(0|[1-9]\d{0,2})$/;
 
 const isRec = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -331,20 +342,23 @@ export function bookWaitMinutes(v: unknown): number | null {
   return Number.isInteger(n) && n >= 1 && n <= 1440 ? n : null;
 }
 export const bookWaitOfSec = (sec: unknown): number | null => (typeof sec === "number" && Number.isFinite(sec) && sec > 0 ? Math.min(1440, Math.max(1, Math.ceil(sec / 60))) : null);
-export function bookSelectHref(shopSlug: string, back: { productSlug: string; query: Record<string, string> }, e?: BookErrorCode | typeof BOOK_HOLD_LIMITED | null, r?: number | null): string {
+export function bookSelectHref(shopSlug: string, back: { kind?: "liveaboard"; productSlug: string; query: Record<string, string> }, e?: BookErrorCode | typeof BOOK_HOLD_LIMITED | null, r?: number | null): string {
   const parts: string[] = [];
   const q = isRec(back.query) ? back.query : {};
+  const la = back.kind === "liveaboard"; // TRIPS L1.5a1b ▸ หน้าเรือ: path l/ + ช่อง c (ไม่มี a) ◂
   for (const k of SELECT_ORDER) if (typeof q[k] === "string" && q[k] !== "") parts.push(`${k}=${enc(q[k])}`);
+  if (la && parseBookCabins(q.c) !== null) parts.push(`c=${enc(q.c ?? "")}`);
   for (const k of Object.keys(q).filter((x) => x.startsWith("n.") || x.startsWith("x.")).sort(byStr)) parts.push(`${enc(k)}=${enc(q[k] ?? "")}`);
   if (typeof q.z === "string" && q.z !== "") parts.push(`z=${enc(q.z)}`);
   // TRIPS A1.8b รอบแก้ ▸ มติรอบ 6 ข้อ 1: รหัสลิงก์ `a` / พนักงานขาย `s` อยู่ต่อทุกทางเด้งกลับ (ราคาเปลี่ยน · ที่เต็ม · ถือใหม่ ฯลฯ) — รูปเดียวกับ BOOK_CODE_RE ◂
   for (const k of ["a", "s"] as const) {
     const v = q[k];
+    if (la && k === "a") continue;
     if (typeof v === "string" && LINK_CODE_RE.test(v)) parts.push(`${k}=${enc(v)}`);
   }
   if (e && (isBookErrorCode(e) || e === BOOK_HOLD_LIMITED)) parts.push(`e=${e}`);
   if (e === "SLOT_BUSY" && bookWaitMinutes(r)) parts.push(`r=${r}`);
-  const path = `/book/${enc(shopSlug)}/t/${enc(back.productSlug)}`;
+  const path = `/book/${enc(shopSlug)}/${la ? "l" : "t"}/${enc(back.productSlug)}`;
   return parts.length ? `${path}?${parts.join("&")}` : path;
 }
 /** หน้ายืนยัน: token ตะกร้าใน path · `sel` · (ผิด) `e` + `f` เท่านั้น (มติ R11) · `lang` เฉพาะลิงก์สลับภาษาของหน้าเอง */
@@ -419,7 +433,8 @@ export type BookSummaryVM = {
   /** นาทีที่กรอก/ยืนยันได้จริงหลังถือ (bookFillMinutes · มติ Y1) — ข้อความ "ระบบจะถือที่ให้ N นาที" ใช้ค่านี้ */
   fillMinutes: number;
 };
-export type BookRehold = { productSlug: string; query: Record<string, string> };
+/** TRIPS L1.5a1b ▸ `kind: "liveaboard"` = หน้าเรือ (`/book/<ร้าน>/l/<slug>` · query มี `c` · ไม่มี `a`) · ไม่มี kind = หน้าทัวร์เดิม ◂ */
+export type BookRehold = { kind?: "liveaboard"; productSlug: string; query: Record<string, string> };
 export type BookCheckoutVM = {
   shop: BookShopInfo;
   /** ตราสินค้าของร้านสำหรับเปลือกหน้า (ชื่อ/โลโก้/สี · เดียวกับหน้าสินค้า) */
