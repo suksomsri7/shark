@@ -1,14 +1,13 @@
 // ก · หน้าสรุปจอใหญ่ ≥ 1024 (RUN TRIPS A2.3 รอบ b1 · ภาพ 05ก-1…9 · 05ง) — server component (ไม่ async)
 // 🔴 ตัวเลขทุกตัวมาจาก portalDesk (จอจัดรูปแบบเท่านั้น · ไม่บวก/ลบ/คูณ/หารเงิน) · SALES: ช่องเงินระดับบัญชี = null ⇒ ไม่มีการ์ดยอดต้องส่ง/ใบแจ้งยอด (ไม่เดา ไม่แสดง 0)
 // โครง: หัวหน้า (ช่วง เดือน/ปี · + จองใหม่) · KPI 4 (SALES 3) · สองคอลัมน์ ≥ 1200 (ตาราง | ข้าง: แจ้งเตือน · ต้องทำ · ใบแจ้งยอด · คอมฯ ลิงก์ · โควตา)
-// ใบแจ้งยอด/จ่าย (/statements · /statements/pay) = รอบ b2 ⇒ ปุ่ม/ลิงก์ปิดไว้ (STATEMENTS_READY)
+// ใบแจ้งยอด/จ่าย (/statements · /statements/[code] · /statements/pay) เปิดแล้วในรอบ b2 · statementState (a-r2) แยก "ไม่มีใบค้าง" (NONE) กับ "อ่านใบไม่ได้" (UNAVAILABLE)
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { addDays, baht, dateShort, dayMonth, hasMoney, ymdOfIso, type TripText } from "@/components/agent/portal-format";
 import { tripTitle, whenOf } from "./portal-bookings";
 import type { HomeData } from "./portal-home";
-import { STATEMENTS_READY } from "./portal-nav";
 import { PortalTodo, type TodoItem } from "./portal-todo";
 import { num2 } from "./portal-desk-table";
 
@@ -28,6 +27,10 @@ export type DeskStatement = {
   openCount: number;
   lines: { salesSatang: number; cancelledSatang: number; paidDuringPeriodSatang: number; totalSatang: number };
   outstandingTotalSatang: number;
+  /** a-r2 G-3: งวด/สถานะของใบที่การ์ดแสดง (อาจไม่มีในผลเก่า) */
+  periodFrom?: string;
+  periodTo?: string;
+  status?: string;
   dueDate: string | null;
   dueInDays: number | null;
   overdue: boolean;
@@ -42,6 +45,8 @@ export type DeskData = {
   commission: { nettedSatang: number; travelledSatang: number; awaitingSatang: number; linkSatang: number };
   money: DeskMoney | null;
   statement: DeskStatement | null;
+  /** a-r2: NONE = เครดิตไม่มีใบค้าง · OPEN = มีใบ · UNAVAILABLE = อ่านใบไม่ได้ (ห้ามแสดงว่าไม่มีใบค้าง) · null = SALES/ไม่ใช่เครดิต */
+  statementState?: "NONE" | "OPEN" | "UNAVAILABLE" | null;
   quota: DeskQuotaRow[];
   alerts: DeskAlert[] | null;
   todo: TodoItem[] | null;
@@ -72,7 +77,9 @@ export function homeDataOfDesk(d: DeskData, role: string): HomeData {
             statementComplete: st ? st.complete : null,
             usedBp: m.usedBp,
             payNowPending: m.payNowPending,
-            noStatement: m.method === "CREDIT" && !st,
+            noStatement: m.method === "CREDIT" && !st && d.statementState !== "UNAVAILABLE",
+            statementUnavailable: m.method === "CREDIT" && !st && d.statementState === "UNAVAILABLE",
+            openCount: st ? st.openCount : null,
           },
     todo: d.todo,
     upcoming: d.upcoming,
@@ -151,7 +158,7 @@ export function PortalDesk(p: { shop: string; role: string; d: DeskData; table: 
             <b>{baht(d.commission.awaitingSatang)}</b>
           </div>
         </div>
-        {sales ? <SalesCredit m={d.money} /> : <OweCard shop={p.shop} m={d.money} st={d.statement} />}
+        {sales ? <SalesCredit m={d.money} /> : <OweCard shop={p.shop} m={d.money} st={d.statement} state={d.statementState ?? null} />}
         {sales ? null : <CreditCard m={d.money} />}
       </div>
 
@@ -167,7 +174,7 @@ export function PortalDesk(p: { shop: string; role: string; d: DeskData; table: 
               {d.todo.length ? <PortalTodo shop={p.shop} items={d.todo} /> : <p className="mu2">{t("home.todoNone")}</p>}
             </section>
           )}
-          {!sales && d.statement ? <StatementCard st={d.statement} locale={locale} /> : null}
+          {!sales && d.statement ? <StatementCard shop={p.shop} st={d.statement} locale={locale} /> : null}
           {!sales && d.money?.overdue ? (
             <div className="sbar dg" role="note">
               <span className="ic" aria-hidden="true">
@@ -196,20 +203,20 @@ export function PortalDesk(p: { shop: string; role: string; d: DeskData; table: 
   );
 }
 
-/** ปุ่ม/ลิงก์ไปใบแจ้งยอดและแผงจ่าย (รอบ b2) — ยังไม่มีเส้นทาง ⇒ ปุ่มปิด + คำอธิบายใน title */
-function StPay(p: { kind: "pay" | "list" | "view" | "past"; cls: string }) {
+/** ปุ่ม/ลิงก์ไปใบแจ้งยอดและแผงจ่าย (เปิดในรอบ b2) — จ่าย ⇒ /statements/pay · ใบ ⇒ /statements/[code] · รายการ/ใบที่ผ่านมา ⇒ /statements */
+function StPay(p: { shop: string; kind: "pay" | "list" | "view" | "past"; cls: string; code?: string }) {
   const t = useTranslations("agent.portal.desk");
   const label = p.kind === "pay" ? t("pay") : p.kind === "list" ? t("statements") : p.kind === "view" ? t("viewStatement") : t("pastStatements");
-  if (!STATEMENTS_READY)
-    return (
-      <button type="button" className={p.cls} disabled title={t("soon")}>
-        {label}
-      </button>
-    );
-  return <span className={p.cls}>{label}</span>;
+  const base = `/agent/${p.shop}/statements`;
+  const href = p.kind === "pay" ? `${base}/pay` : p.kind === "view" && p.code ? `${base}/${encodeURIComponent(p.code)}` : base;
+  return (
+    <Link className={p.cls} href={href}>
+      {label}
+    </Link>
+  );
 }
 
-function OweCard(p: { shop: string; m: DeskMoney | null; st: DeskStatement | null }) {
+function OweCard(p: { shop: string; m: DeskMoney | null; st: DeskStatement | null; state: DeskData["statementState"] }) {
   const t = useTranslations("agent.portal.desk");
   const locale = useLocale();
   const m = p.m;
@@ -245,6 +252,17 @@ function OweCard(p: { shop: string; m: DeskMoney | null; st: DeskStatement | nul
       </div>
     );
   const st = p.st;
+  if (!st && p.state === "UNAVAILABLE")
+    return (
+      <div className="kc">
+        <span>{t("owe")}</span>
+        <b>—</b>
+        <small className="dg">{t("stUnavailable")}</small>
+        <div className="kf">
+          <StPay shop={p.shop} kind="list" cls="lnk" />
+        </div>
+      </div>
+    );
   if (!st)
     return (
       <div className="kc">
@@ -253,7 +271,7 @@ function OweCard(p: { shop: string; m: DeskMoney | null; st: DeskStatement | nul
         <small>{t("noStatement")}</small>
         {hasMoney(m.balanceSatang) ? <small>{t("ledgerUnbilled", { amount: baht(m.balanceSatang) })}</small> : null}
         <div className="kf">
-          <StPay kind="past" cls="lnk" />
+          <StPay shop={p.shop} kind="past" cls="lnk" />
         </div>
       </div>
     );
@@ -265,8 +283,8 @@ function OweCard(p: { shop: string; m: DeskMoney | null; st: DeskStatement | nul
       <small>{t("openCount", { n: st.openCount })}</small>
       {st.complete === false ? <small className="dg">{t("incomplete")}</small> : null}
       <div className="kf">
-        <StPay kind="pay" cls="btn sm" />
-        <StPay kind="list" cls="lnk" />
+        <StPay shop={p.shop} kind="pay" cls="btn sm" />
+        <StPay shop={p.shop} kind="list" cls="lnk" />
       </div>
     </div>
   );
@@ -340,7 +358,7 @@ function SalesCredit(p: { m: DeskMoney | null }) {
   );
 }
 
-function StatementCard(p: { st: DeskStatement; locale: string }) {
+function StatementCard(p: { shop: string; st: DeskStatement; locale: string }) {
   const t = useTranslations("agent.portal.desk");
   const st = p.st;
   const L = st.lines;
@@ -360,6 +378,7 @@ function StatementCard(p: { st: DeskStatement; locale: string }) {
         <span className="sp" style={{ border: 0 }} />
         {st.dueDate ? <span className="v mu2">{t("stDue", { date: dateY(st.dueDate, p.locale) })}</span> : null}
       </div>
+      {st.periodFrom && st.periodTo ? <span className="mu2">{t("stPeriod", { from: dayMonth(st.periodFrom, p.locale), to: dateY(st.periodTo, p.locale) })}</span> : null}
       <StLine k={t("stSales")} v={L.salesSatang} />
       <StLine k={t("stCancelled")} v={L.cancelledSatang} />
       <StLine k={t("stPaid")} v={L.paidDuringPeriodSatang} />
@@ -372,8 +391,8 @@ function StatementCard(p: { st: DeskStatement; locale: string }) {
       </div>
       {st.complete === false ? <span className="mu2 dg">{t("incomplete")}</span> : null}
       <div className="r" style={{ flexWrap: "wrap", marginTop: 4 }}>
-        <StPay kind="pay" cls="btn sm" />
-        <StPay kind="view" cls="btn sm" />
+        <StPay shop={p.shop} kind="pay" cls="btn sm" />
+        <StPay shop={p.shop} kind="view" cls="btn sm" code={st.code} />
       </div>
     </section>
   );

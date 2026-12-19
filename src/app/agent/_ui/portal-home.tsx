@@ -1,5 +1,6 @@
 // ก · สรุปของฉัน (RUN TRIPS A2.1 รอบ b · ภาพ 04 ก) — server component (ไม่ async) · ตัวเลขทุกตัวมาจาก portalHome (จอไม่คำนวณเงิน)
 // A2.2b: แถวเดินทางเร็ว ๆ นี้เป็นลิงก์ไปรายละเอียดการจอง (H1) · การ์ดแจ้งเตือนวาดโดยหน้า (portal-alerts)
+// A2.3 b2: ปุ่ม "จ่ายยอดค้าง" เปิดแล้ว (→ /statements/pay) + "ใบแจ้งยอด · ค้าง N ใบ" (05ค-4) · ไม่มีใบค้าง ⇒ ลิงก์ใบที่ผ่านมา
 // A2.3 b1 (Q-1 · Q-16): ป้อนจาก portalDesk แล้ว — คอมฯ = หักแล้ว · เดินทางแล้ว · รอเดินทาง (สามค่าแยก) + ลิงก์ "ที่จะได้รับ" · หลอดวงเงินใช้ usedBp ของบริการ · การ์ดโควตาจากหน้า
 // ยอดขาย · คอมฯ สองบรรทัด (หักแล้วในยอดส่งร้าน / ร้านจะจ่ายผ่านลิงก์ — ไม่รวมกัน) · ยอดต้องส่งร้าน + วงเงิน (แถบใช้ <meter> ให้เบราว์เซอร์คิดสัดส่วน) · ต้องทำ · เดินทางเร็ว ๆ นี้
 import Link from "next/link";
@@ -25,6 +26,10 @@ export type HomeMoney = {
   payNowPending?: { count: number; remitSatang: number } | null;
   /** A2.3 b1: บัญชีเครดิตที่ไม่มีใบแจ้งยอดค้าง (desk.statement = null) ⇒ ป้าย "ยอดในสมุด" */
   noStatement?: boolean;
+  /** A2.3 b2 (a-r2 statementState UNAVAILABLE): อ่านใบไม่ได้ ⇒ ไม่บอกว่า "ไม่มีใบ" และไม่แสดงยอดสมุดแทนยอดใบ */
+  statementUnavailable?: boolean;
+  /** A2.3 b2: จำนวนใบค้าง (desk.statement.openCount) สำหรับลิงก์ "ใบแจ้งยอด · ค้าง N ใบ" */
+  openCount?: number | null;
 };
 export type HomeData = {
   /** toYmd = วันแรกหลังช่วง (ไม่รวม) ตามบริการ ⇒ จอแสดงวันก่อนหน้า */
@@ -45,7 +50,8 @@ export function PortalHome(p: { shop: string; shopName: string; role: string; da
   const m = d.money;
   const sales = p.role === "SALES";
   const periodHref = (k: "MONTH" | "YEAR") => (k === "MONTH" ? `/agent/${p.shop}` : `/agent/${p.shop}?period=YEAR`);
-  const owe = m && hasMoney(m.statementOutstandingSatang) && m.dueDate ? m.statementOutstandingSatang : m?.balanceSatang;
+  const owe = m && hasMoney(m.statementOutstandingSatang) && m.dueDate ? m.statementOutstandingSatang : m?.statementUnavailable ? null : m?.balanceSatang;
+  const stBase = `/agent/${p.shop}/statements`;
   return (
     <>
       <div className="r">
@@ -142,12 +148,23 @@ export function PortalHome(p: { shop: string; shopName: string; role: string; da
                 <span>{t("leftShort", { amount: baht(m.creditLeftSatang) })}</span>
               </div>
               {m.statementComplete === false ? <span className="mu2 dg">{t("partial")}</span> : null}
-              <button type="button" className="inbtn off" disabled aria-describedby="pay-soon">
-                {t("pay")}
-              </button>
-              <span className="mu2" id="pay-soon" style={{ textAlign: "center" }}>
-                {t("paySoon")}
-              </span>
+              {m.statementUnavailable ? <span className="mu2 dg">{t("stUnavailable")}</span> : null}
+              {m.dueDate && hasMoney(m.statementOutstandingSatang) ? (
+                <>
+                  <Link className="inbtn" href={`${stBase}/pay`}>
+                    {t("pay")}
+                  </Link>
+                  {typeof m.openCount === "number" ? (
+                    <Link className="lnk c" href={stBase}>
+                      {t("statementsLink", { n: m.openCount })}
+                    </Link>
+                  ) : null}
+                </>
+              ) : (
+                <Link className="lnk c" href={stBase}>
+                  {t("pastStatements")}
+                </Link>
+              )}
             </>
           )}
         </section>
