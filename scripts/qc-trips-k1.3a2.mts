@@ -365,7 +365,9 @@ try {
     needBuilt();
     let base = ""; try { base = execFileSync("git", ["merge-base", "HEAD", "origin/session/trips"], { cwd: ROOT, encoding: "utf8" }).trim(); } catch (e) { throw new AssertFail(`git: ${errMsg(e)}`); }
     const names = execFileSync("git", ["diff", "--name-only", base], { cwd: ROOT, encoding: "utf8" }).split("\n").filter(Boolean);
-    const allowed = (f: string) => /^ledger\//.test(f) || f === "scripts/qc-trips-k1.3a2.mts" || /^src\/lib\/platform\/ticket-buy(-core)?\.ts$/.test(f) || f === "src/lib/modules/ticket/public-buy.ts" || f === "src/lib/modules/ticket/index.ts";
+    // ORACLE-EDIT K1.3 a2 r1 ▸ ผู้คุมอนุมัติ: M-2 ไฟล์ร่วมตัวอ่าน IP (platform/client-ip.ts) · M-3 ทาง PUBLIC ของ si รับ token จากผู้เรียก (ticket/sellable-impl.ts) ◂
+    const allowed = (f: string) => /^ledger\//.test(f) || f === "scripts/qc-trips-k1.3a2.mts" || /^src\/lib\/platform\/ticket-buy(-core)?\.ts$/.test(f) || f === "src/lib/modules/ticket/public-buy.ts" || f === "src/lib/modules/ticket/index.ts"
+      || f === "src/lib/platform/client-ip.ts" || f === "src/lib/modules/ticket/sellable-impl.ts";
     eq(names.filter((f) => !allowed(f)), [], "ไฟล์นอกขอบเขต");
   });
   groupLine("S");
@@ -742,6 +744,79 @@ try {
     eq([a.ok, b.code, o?.status, o?.cancelReason, await star(ev.s, ev.types[0])], [true, "STATE_CHANGED", "CANCELLED", "SELF", { sold: 0, held: 0 }], "ผล"); await bal(ev);
   });
   groupLine("O");
+
+  // ═══════════════ Y รอบแก้ r1 (ORACLE-EDIT K1.3 a2 r1 · ผู้คุมอนุมัติ 8 ข้อ) ═══════════════
+  console.log("\n── Y: รอบแก้ r1 (ผู้ตรวจโค้ดอิสระ) ──");
+  // ORACLE-EDIT K1.3 a2 r1 (1) M-1 ▸ ฟอร์มยืนยันผูก hold ที่หน้ายืนยันแสดง ◂
+  await st("Y-1", "ถือ X → เปิดหน้ายืนยัน X → ถือ Y ราคาเท่ากัน → ยืนยันด้วย nonce ของ X ⇒ STALE_FORM ไม่มีออเดอร์ (X และ Y) · nonce ของหน้ายืนยัน Y ยืนยันได้", async () => {
+    needSetup(); needBuilt(); const ex = await mkEvent("Y1x"), ey = await mkEvent("Y1y"); const j = new Jar(), ip = newIp();
+    ok((await hold(ex, j, ip, 1)).r.ok === true, "ถือ X"); const cx = await checkout(uA, j, ip); ok(cx.ok === true, fmt(cx));
+    ok((await hold(ey, j, ip, 1)).r.ok === true, "ถือ Y");
+    const a = await tb("confirmTicketHold", inp(uA, j, ip, { form: { phone: PHONE, nonce: cx.nonce, seen: String(asRec(cx.vm)?.totalSatang) } }), later(5)); failShapeOk(a, "nonce X");
+    eq([a.code, (await ordersOf(ex.s)).length, (await ordersOf(ey.s)).length], ["STALE_FORM", 0, 0], "ผล");
+    const b = await confirm(uA, j, ip, { now: later(6) }); eq([b.r.ok, (await ordersOf(ey.s)).length], [true, 1], `ยืนยัน Y ${fmt(b.r)}`); await bal(ex); await bal(ey);
+  });
+  // ORACLE-EDIT K1.3 a2 r1 (2) M-2 ▸ IP รูปมาตรฐาน: IPv6 ยุบ /64 · IPv4-mapped = IPv4 · รับรูป …::/64 ◂
+  await st("Y-2", "ถังอ่าน: IPv6 สองที่อยู่ใน /64 เดียวกัน = ถังเดียว · รูป x::/64 ไม่ได้ NO_CLIENT (นับถังเดียวกัน) · ::ffff:a.b.c.d = a.b.c.d · /64 อื่นไม่ติด", async () => {
+    needSetup(); needBuilt(); const now = new Date(); const ghost = { tenantSlug: `nope-${hex(3)}`, unitSlug: "nope", cookies: {} };
+    const call6 = (ip: string) => tb("loadTicketShop", { ...ghost, ip }, { now });
+    const pfx = `2001:db8:${hex(2)}:${hex(2)}`, pfx2 = `2001:db8:${hex(2)}:${hex(2)}`; const v4 = newIp();
+    const r6: unknown[] = [], r4: unknown[] = [];
+    for (let i = 0; i < 60; i++) r6.push((await call6(i % 2 ? `${pfx}::1` : `${pfx}:abcd:ef01:2345:6789`)).code);
+    for (let i = 0; i < 60; i++) r4.push((await call6(i % 2 ? `::ffff:${v4}` : v4)).code);
+    eq([r6.every((c) => c === "NOT_FOUND"), r4.every((c) => c === "NOT_FOUND")], [true, true], `60 ครั้งแรก ${fmt([r6.slice(0, 3), r4.slice(0, 3)])}`);
+    const x = await call6(`${pfx}::/64`), y = await call6(`::ffff:${v4}`), z = await call6(`${pfx2}::9`);
+    eq([[x.code, x.reason], [y.code, y.reason], z.code], [["RATE_LIMITED", "LIMIT"], ["RATE_LIMITED", "LIMIT"], "NOT_FOUND"], "ครั้งที่ 61");
+  });
+  // ORACLE-EDIT K1.3 a2 r1 (3) M-3 ▸ คำตอบยืนยันแรกหาย ⇒ คำตอบที่สอง (replay) เปิดออเดอร์ได้ + ลบ tk_hold ◂
+  await st("Y-3", "ยืนยันแล้วทิ้งคำตอบแรก ใช้เฉพาะคำตอบที่สอง ⇒ code เดิม เปิดออเดอร์ได้ · ออเดอร์เดียว · tk_hold ถูกลบ · หน้ายืนยันหลังนั้น (มี tk_hold เดิม) ⇒ พาไปออเดอร์", async () => {
+    needSetup(); needBuilt(); const ev = await mkEvent("Y3"); const j = new Jar(), ip = newIp(); await hold(ev, j, ip, 1);
+    const keepHold = j.clone();
+    const a = await confirm(uA, j, ip, { apply: false }); ok(a.r.ok === true, fmt(a.r));
+    const b = j.apply(await tb("confirmTicketHold", inp(uA, j, ip, { form: a.form }), later(4)));
+    const o = await order(uA, j, ip, String(b.code));
+    const c = await tb("loadTicketCheckout", inp(uA, keepHold, ip), later(5));
+    eq([b.ok, b.code === a.r.code, o.ok, j.m.has(CK().hold), (await ordersOf(ev.s)).length, c.ok, c.orderCode === a.r.code, cookiesOf(c, CK().hold).map((k) => k.maxAgeSec)], [true, true, true, false, 1, true, true, [0]], `ผล ${fmt([b, c])}`);
+    await bal(ev);
+  });
+  // ORACLE-EDIT K1.3 a2 r1 (4) M-4 ▸ ประเภทราคา 0 = ทางตัน ⇒ ไม่สร้าง hold ◂
+  await st("Y-4", "ประเภทราคา 0 ⇒ ถือได้ UNAVAILABLE (รูปผลพลาดเคร่ง) · ไม่มี hold/ออเดอร์ · ไม่ออก tk_hold", async () => {
+    needSetup(); needBuilt(); const ev = await mkEvent("Y4", { price: 0 }); const h = await hold(ev, new Jar(), newIp(), 1); failShapeOk(h.r, "ถือ");
+    eq([h.r.code, cookiesOf(h.r, CK().hold).length, (await holdsOf(ev.s)).length, (await ordersOf(ev.s)).length], ["UNAVAILABLE", 0, 0, 0], "ผล");
+  });
+  // ORACLE-EDIT K1.3 a2 r1 (5) m-4 ▸ tk_ord เต็ม 8 ⇒ ดันออเดอร์ที่ยกเลิกออกก่อน · ≤ 4KB ◂
+  await st("Y-5", "โถเดียวซื้อ 9 ออเดอร์ (ยกเลิกออเดอร์ที่ 3 ก่อนซื้อที่ 9) ⇒ tk_ord ≤ 4KB · ที่ 3 (ยกเลิก) ถูกดันออก · ที่ 1 2 4–9 ยังเปิดได้", async () => {
+    needSetup(); needBuilt(); const j = new Jar(); const codes: string[] = [];
+    for (let i = 0; i < 9; i++) {
+      const ev = await mkEvent(`Y5-${i}`);
+      if (i === 8) { const cx = await tb("cancelTicketOrder", inp(uA, j, newIp(), { code: codes[2] })); ok(cx.ok === true, `ยกเลิก ${fmt(cx)}`); j.apply(cx); }
+      codes.push((await buy(ev, j, newIp())).code);
+    }
+    const size = String(j.m.get(CK().ord) ?? "").length; const ip = newIp(); const open: unknown[] = [];
+    for (const c of codes) open.push((await order(uA, j, ip, c)).ok === true ? "ok" : "nf");
+    eq([size > 0 && size <= 4096, open], [true, ["ok", "ok", "nf", "ok", "ok", "ok", "ok", "ok", "ok"]], `ขนาด ${size}`);
+  });
+  // ORACLE-EDIT K1.3 a2 r1 (6) ▸ คุกกี้ผูกหน่วย (AAD มี unitId) ◂
+  await st("Y-6", "tk_hold/tk_ord ของหน่วย A ใช้ที่หน่วย B ร้านเดียวกัน ⇒ checkout/ปล่อย HOLD_EXPIRED · เปิดออเดอร์ NOT_FOUND", async () => {
+    needSetup(); needBuilt(); const ev = await mkEvent("Y6"); const v = await buy(ev); ok(v.jar.m.has(CK().hold) && v.jar.m.has(CK().ord), "ต้องมีทั้งสองคุกกี้");
+    const ip = newIp(); const bj = v.jar.clone();
+    const a = await tb("loadTicketCheckout", inp(uN1, bj, ip), later(3)), b = await tb("releaseTicketHold", inp(uN1, bj, ip)), c = await tb("loadTicketOrder", inp(uN1, bj, ip, { code: v.code }));
+    eq([a.code, b.code, c.code], ["HOLD_EXPIRED", "HOLD_EXPIRED", "NOT_FOUND"], "ผล"); await bal(ev);
+  });
+  // ORACLE-EDIT K1.3 a2 r1 (7) ▸ หน้ายืนยันตรวจเวลาหมดของ hold ◂
+  await st("Y-7", "หน้ายืนยันหลัง hold หมดเวลา (opts.now > expiresAt) ⇒ HOLD_EXPIRED ไม่ออก nonce", async () => {
+    needSetup(); needBuilt(); const ev = await mkEvent("Y7"); const j = new Jar(), ip = newIp(); const h = await hold(ev, j, ip, 1); ok(h.r.ok === true, fmt(h.r));
+    const c = await tb("loadTicketCheckout", inp(uA, j, ip), { now: new Date(Date.parse(String(h.r.expiresAt)) + 1000) }); failShapeOk(c, "checkout");
+    eq(c.code, "HOLD_EXPIRED", "ผล");
+  });
+  // ORACLE-EDIT K1.3 a2 r1 (8) ▸ ถังยืนยัน 10/ชม./IP/ร้าน ◂
+  await st("Y-8", "ถังยืนยัน: ยืนยัน 10 ครั้ง (ฟอร์มเสีย) จาก IP เดียว ⇒ INVALID ทุกครั้ง · ครั้งที่ 11 ⇒ RATE_LIMITED LIMIT", async () => {
+    needSetup(); needBuilt(); const ip = newIp(); const j = new Jar(); const now = new Date(); const res: unknown[] = [];
+    for (let i = 0; i < 10; i++) res.push((await tb("confirmTicketHold", inp(uA, j, ip, { form: { phone: PHONE, nonce: "x", seen: "1" } }), { now })).code);
+    const x = await tb("confirmTicketHold", inp(uA, j, ip, { form: { phone: PHONE, nonce: "x", seen: "1" } }), { now });
+    eq([res, x.code, x.reason], [Array(10).fill("INVALID"), "RATE_LIMITED", "LIMIT"], "ผล");
+  });
+  groupLine("Y");
 
   console.log("\n── I: ข้อคงที่ตัวนับทุกอีเวนต์ที่ชุดนี้แตะ ──");
   await st("I-1", "I-1/I-1c ตรงทุกอีเวนต์ของชุด", async () => {
