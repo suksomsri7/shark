@@ -21,3 +21,7 @@ export { loadTicketListVM, loadTicketEventVM, listSessionOrders, previewTypeDefa
 export type { ScreenOpts } from "./screens";
 export { validityOf } from "./validity"; // TRIPS K1.2 a2v ◂
 export type { Validity, ValidityInput } from "./validity";
+// TRIPS K1.3 a1 ▸ หน้าซื้อตั๋วออนไลน์ (ลูกค้าไม่ล็อกอิน · ไม่ throw) + รับเงินระบุ tender ◂
+export { publicEventsOf, publicOrderOf, ticketPaymentIntent, releasePublicHold, cancelPublicOrder } from "./public-buy";
+export type { PublicEventCard, PublicOrderView, PublicCancelReason, PublicOrderSource, TicketPaymentIntent, PublicBuyFail, PublicBuyCode } from "./public-buy";
+export type { MarkPaidOpts } from "./service";

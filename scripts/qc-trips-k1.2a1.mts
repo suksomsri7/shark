@@ -545,13 +545,14 @@ try {
     for (const arg of [[L], [L, L]]) { try { const r = await (sellable().capacityRowsOf as AnyFn).call(sellable(), sctx({ ch: "LIFF" }), arg); out.push(`คืน ${fmt(r).slice(0, 80)}`); } catch { out.push("throw"); } }
     eq(out, ["throw", "throw"], "อาร์เรย์ต้องถูกปฏิเสธ");
   });
-  await st("C-12", "M-1 จุดเดิม quota.ts :408/:416: ออเดอร์ sellable กลุ่ม OTA ยืนยันแล้ว markPaid (hold ยัง ACTIVE) แล้ว cancelOrder เดิมทันที (ไม่ผ่านตัวกวาด) ⇒ hold RELEASED · แถว OTA ทั้ง (type,OTA)/(null,OTA) กลับ 0 · COUNTER/WEB ไม่ถูกแตะ · สมดุล", async () => {
+  // ORACLE-EDIT K1.3 a1 (ผู้คุมอนุมัติ 19 ธ.ค.): markPaid แปลง hold ทันทีตั้งแต่ K1.3 a1 (ใบ K1.3 §3.4 B1) ⇒ ยกเลิกออเดอร์ PAID คืนตัวนับทางตั๋ว (UNSELL) · hold คง CONVERTED · ข้อยืนยันตัวนับ/สมดุลเดิมทุกตัว
+  await st("C-12", "M-1 จุดเดิม quota.ts :408/:416: ออเดอร์ sellable กลุ่ม OTA ยืนยันแล้ว markPaid (markPaid แปลง hold ทันทีตั้งแต่ K1.3 a1) แล้ว cancelOrder เดิมทันที (ไม่ผ่านตัวกวาด) ⇒ hold CONVERTED · แถว OTA ทั้ง (type,OTA)/(null,OTA) กลับ 0 · COUNTER/WEB ไม่ถูกแตะ · สมดุล", async () => {
     needC(); const ev = await mkEvent(ctxA, "C12", [{ name: "C12", quota: 20 }]); const base = nextBase(); await addRows(ev.s, ev.types[0], GROUPS);
     const h = await holdOf(sctx({ now: base, ch: "OTA" }), [line(ev.id, ev.s, [[ev.types[0], 3]])]); ok(h.h.ok === true, fmt(h.h));
     const b = asArr(V(await confirmOf(sctx({ now: addMin(base, 1), ch: "OTA" }), h.holdId, h.quoteId), "confirm"))[0] ?? {};
     ok((await call("markPaid", ctxA, b.bookingId)).ok !== "THROW", "markPaid");
     const c = await call("cancelOrder", ctxA, b.bookingId); ok(c.ok !== "THROW", `cancelOrder: ${fmt(c)}`);
-    eq(await holdSt(h.holdId), "RELEASED", "hold");
+    eq(await holdSt(h.holdId), "CONVERTED", "hold"); // ORACLE-EDIT K1.3 a1: RELEASED → CONVERTED
     for (const g of GROUPS) eq([(await row(ev.s, ev.types[0], g))?.sold, (await row(ev.s, ev.types[0], g))?.held, (await row(ev.s, null, g))?.sold, (await row(ev.s, null, g))?.held], [0, 0, 0, 0], `กลุ่ม ${g}`);
     eq(await balance(ev.id), [], "สมดุล");
   });

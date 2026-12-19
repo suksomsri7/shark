@@ -128,6 +128,10 @@ const K12_A1 = existsSync(join(ROOT, "prisma/migrations/20270212000000_ticket_k1
 //   ข้อที่วนตาม K (ชนิด/chain/ความไว ฯลฯ) ไม่เปลี่ยน · คีย์ใหม่ตรวจนิยามเต็มใน qc-trips-k1.2a3 R-1
 const K12_A3_OD = "ticket.sell.openDatedEnabled";
 const K12_A3 = /["']ticket\.sell\.openDatedEnabled["']/.test(existsSync(join(ROOT, "src/lib/core/settings/defs/ticket.ts")) ? readFileSync(join(ROOT, "src/lib/core/settings/defs/ticket.ts"), "utf8") : "");
+// ORACLE-EDIT K1.3 a1 (ผู้คุมอนุมัติ 19 ธ.ค. · ใบ K1.3 §3.1): a1 เพิ่มสวิตช์ ticket.sell.onlineEnabled (U_P) + ticket.sell.slipEnabled (U) ในทะเบียน ticket (17 ⇒ 19) ·
+//   ข้อ BL-3: markPaid แปลง hold ทันทีหลังจบบล็อก POS (ใบ §3.4 B1) ⇒ หลัง markPaid = PAID/CONVERTED และตัวกวาดไม่มีอะไรให้แปลง (converted = 0)
+const K13_ON = "ticket.sell.onlineEnabled", K13_SLIP = "ticket.sell.slipEnabled";
+const K13_A1 = /["']ticket\.sell\.onlineEnabled["']/.test(existsSync(join(ROOT, "src/lib/core/settings/defs/ticket.ts")) ? readFileSync(join(ROOT, "src/lib/core/settings/defs/ticket.ts"), "utf8") : "");
 
 // ═══════════════ สเปก ═══════════════
 const MIG_RE = /^(\d{14})_ticket_v2$/;
@@ -1527,10 +1531,11 @@ try {
     await needS(); const ex = facFn("expireHolds"); const base = new Date(TBL.getTime() + 2 * 3600_000);
     const x = await mkHeld("BL3", base, 2, 2);
     const m = await call("markPaid", ctxA, x.orderId); ok(m.ok !== "THROW", `markPaid: ${fmt(m)}`);
-    eq([await ordSt(x.orderId), await holdSt(x.holdId), ...(await ctr(x))], ["PAID", "ACTIVE", 0, 2, 0, 2, 2], "หลัง markPaid (ยังถือ)");
+    // ORACLE-EDIT K1.3 a1 (ผู้คุมอนุมัติ 19 ธ.ค. · ใบ K1.3 §3.4 B1): markPaid แปลง hold ทันที ⇒ CONVERTED + held −2 sold +2 ก่อนตัวกวาด
+    eq([await ordSt(x.orderId), await holdSt(x.holdId), ...(await ctr(x))], ["PAID", "CONVERTED", 2, 0, 2, 0, 2], "หลัง markPaid (แปลงแล้ว · ORACLE-EDIT K1.3 a1)");
     const res = asRec(await ex(prisma, addMin(base, 11))) ?? {};
     eq([await ordSt(x.orderId), await holdSt(x.holdId), await liveAdm(x.orderId), ...(await ctr(x))], ["PAID", "CONVERTED", 2, 2, 0, 2, 0, 2], "หลังกวาด");
-    ok(Number(res.converted) >= 1, `converted: ${fmt(res)}`);
+    eq(Number(res.converted), 0, `converted (ORACLE-EDIT K1.3 a1: แปลงไปแล้วตอน markPaid): ${fmt(res)}`); // ORACLE-EDIT K1.3 a1
     eq(await order(ctxA, x.ev.id, [[x.ev.types[0], 1]]), { ok: false, reason: SOLD_OUT_TXT("BL3") }, "ขายเกินไม่ได้");
     eq(await invariant(x.ev.id, x.ev.types), [], "I-1");
   });
@@ -1640,7 +1645,7 @@ try {
   const def = (k: keyof typeof K): Rec => { const d = defs().find((x) => x.key === K[k]); if (!d) throw new AssertFail(`ไม่มี ${K[k]}`); return d; };
   const dv = (k: keyof typeof K, tpl: string): unknown => { const d = asRec(def(k).defaults) ?? {}; return Object.prototype.hasOwnProperty.call(d, tpl) ? d[tpl] : d._fallback; };
   await st("E-1", "listDefs(\"ticket\") = 16 คีย์พอดี (K1–K15 + X4 · ORACLE-EDIT K1.2a3: +openDatedEnabled = 17) · domain ticket · unitTypes [\"TICKET\"] ทุกคีย์ · defs/ticket.ts import ใน settings/index.ts", () => {
-    eq(defs().map((d) => d.key).sort(), [...Object.values(K), ...(K12_A3 ? [K12_A3_OD] : [])].sort(), K12_A3 ? "คีย์ (ORACLE-EDIT K1.2a3: 17 คีย์ +openDatedEnabled)" : "คีย์");
+    eq(defs().map((d) => d.key).sort(), [...Object.values(K), ...(K12_A3 ? [K12_A3_OD] : []), ...(K13_A1 ? [K13_ON, K13_SLIP] : [])].sort(), K12_A3 ? "คีย์ (ORACLE-EDIT K1.2a3: 17 คีย์ +openDatedEnabled · ORACLE-EDIT K1.3 a1: 19 คีย์ +onlineEnabled +slipEnabled)" : "คีย์"); // ORACLE-EDIT K1.3 a1
     eq(defs().filter((d) => d.domain !== "ticket" || !isDeepStrictEqual(d.unitTypes, ["TICKET"])).map((d) => d.key), [], "domain/unitTypes");
     ok(/import\s+["']\.\/defs\/ticket["']/.test(read("src/lib/core/settings/index.ts")), "index.ts ไม่ import defs/ticket");
   });
@@ -1966,6 +1971,8 @@ try {
       [K.K10]: [{ minQty: 20, validityDays: 30 }, { minQty: 30, validityDays: 60 }, { minQty: 40, validityDays: 120 }], [K.K11]: [k11(50), k11(40)],
       [K.K13]: [{ confirmation: false, reminder: true, sessionCancelled: false }], [K.K14]: [100], [K.K15]: [true], [K.X4]: ["TT"],
       [K12_A3_OD]: [true], // ORACLE-EDIT K1.2a3: สวิตช์ OQ261 (bool · chain UNIT · ค่าเริ่ม false ⇒ true ต่างจากค่าสืบ)
+      [K13_ON]: [true, false], // ORACLE-EDIT K1.3 a1: chain UNIT → PRODUCT · ค่าเริ่ม false ⇒ UNIT true · PRODUCT false (ต่างจากค่าสืบ true)
+      [K13_SLIP]: [true], // ORACLE-EDIT K1.3 a1: chain UNIT · ค่าเริ่ม false ⇒ true
     }; // K12 มีค่าเดียว (FIRST_WINS_WARN_LATER) ⇒ ตั้งค่าที่ต่างจากค่าสืบไม่ได้ — ข้าม (ระบบไม่เก็บแถวที่เท่าค่าสืบ · settings/service.ts:1096)
     for (const d of defs()) for (const [i, sc] of (d.chain as string[]).entries()) {
       if (d.key === K.K12) continue;
