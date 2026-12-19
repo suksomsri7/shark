@@ -89,3 +89,20 @@ export type { PortalRowMoney, PortalDeskAlert } from "./portal-core";
 export { portalMediaOf } from "./agent-portal";
 export type { PortalMedia } from "./agent-portal";
 export type { AgentMediaItem, AgentMediaKind } from "./media";
+// TRIPS A2.4b ▸ คีย์ API ของเอเจนซี่ (บริการคีย์ · ตัวตรวจคีย์ในร้าน · จุดอ่าน 5 จุดที่ฉายผลใหม่) — ผู้เรียก = platform/agent-auth.ts ◂
+export {
+  AGENT_API_KEY_MAX,
+  AGENT_API_KEY_RE,
+  apiAvailabilityOf,
+  apiBookingOf,
+  apiBookingsOf,
+  apiKeyGateOf,
+  apiKeyRateOf,
+  apiKeyTouchOf,
+  apiMediaOf,
+  apiProductsOf,
+  portalApiKeysOf,
+  portalCreateApiKeyOf,
+  portalRevokeApiKeyOf,
+} from "./api-keys";
+export type { AgentApiKeyPass, AgentApiKeyRow, AgentApiKeyList, AgentApiKeyCreated, AgentApiKeyReplay, AgentApiOk, AgentApiProduct, AgentApiSlot, AgentApiBooking, AgentApiBookingDetail, AgentApiMedia } from "./api-keys";

@@ -90,6 +90,18 @@ import {
   portalPayOf,
   portalQuotaOf,
   portalMediaOf,
+  apiAvailabilityOf, // TRIPS A2.4b ▸ คีย์ API ของเอเจนซี่ (บล็อกท้ายไฟล์) ◂
+  apiBookingOf,
+  apiBookingsOf,
+  apiKeyGateOf,
+  apiKeyRateOf,
+  apiKeyTouchOf,
+  apiMediaOf,
+  apiProductsOf,
+  portalApiKeysOf,
+  portalCreateApiKeyOf,
+  portalRevokeApiKeyOf,
+  type AgentApiOk,
   type PortalOpts,
   type PortalScope,
   type AccountWriteResult,
@@ -846,3 +858,80 @@ export async function portalMedia(token: string, input: { shopSlug: string; prod
   return portalCall("portalMedia", token, input, meta, portalMediaOf);
 }
 // ◂ TRIPS A2.4a
+
+// ═══════════════ TRIPS A2.4b ▸ คีย์ API ของเอเจนซี่ (ใบ A2.4-current §1 §3 · สัญญา wo-notes/trips-A2.4b-oracle.md) ═══════════════
+// 🔴 ต่อท้ายบล็อก A2.4a · ตัวห่อบริการคีย์ = portalCall เดิม (ประตู session · ไม่ผ่าน = NOT_FOUND ทุกไบต์) · OWNER/ADMIN ตรวจในบริการก่อนแตะ id
+// 🔴 ประตูคีย์ (agentApiGate) ลำดับตายตัว: 1 Bearer ตรงรูป (ไม่ตรง ⇒ 0 คิวรี) → 2 ร้าน ACTIVE จาก slug → 3–6 คีย์ในร้านนี้เท่านั้น · ไม่เพิกถอน/หมดอายุ ·
+//    บัญชี ACTIVE · สวิตช์ · สมาชิกผู้สร้าง OWNER/ADMIN active (agency/api-keys.ts) → 6′ AgentUser + ตัวตนของผู้สร้าง ACTIVE และเป็นตัวตนของบัญชี (ตาราง global · F17.1) →
+//    ถังต่อคีย์ 60/60 วิ → lastUsedAt (≤ 1 ครั้ง/5 นาที) → PortalScope จริงของผู้สร้าง
+// 🔴 ไม่อ่านคุกกี้ · ไม่รับ meta.now (นาฬิกาจริงเสมอ) · ไม่ผ่านทุกเหตุ ⇒ UNAUTHORIZED รูปเดียว (ผู้เรียกตอบ 401 เดียวกัน) · คีย์ดิบไม่ขึ้น log
+// 🔴 ผลผ่าน = ตั๋วทึบ (ไม่มี tenantId/agentAccountId/agentUserId ให้ผู้เรียกเห็น) · agentApiRead รับเฉพาะตั๋วที่ประตูนี้ออก (WeakMap)
+/** รายการคีย์ของบัญชี (OWNER/ADMIN · รวมที่เพิกถอน · ไม่มีแฮช) */
+export async function portalApiKeys(token: string, input: { shopSlug: string }, meta?: { now?: Date }) {
+  return portalCall("portalApiKeys", token, input, meta, portalApiKeysOf);
+}
+/** ออกคีย์ (OWNER/ADMIN · สวิตช์เปิด · ≤ 5 active) — rawKey คืนครั้งเดียว */
+export async function portalCreateApiKey(token: string, input: { shopSlug: string; name: string; ttlDays?: 90 | 365; formKey: string }, meta?: { now?: Date }) {
+  return portalCall("portalCreateApiKey", token, input, meta, portalCreateApiKeyOf);
+}
+/** เพิกถอนคีย์ (OWNER/ADMIN · ซ้ำ = ok · ทำได้แม้สวิตช์ปิด) */
+export async function portalRevokeApiKey(token: string, input: { shopSlug: string; id: string }, meta?: { now?: Date }) {
+  return portalCall("portalRevokeApiKey", token, input, meta, portalRevokeApiKeyOf);
+}
+
+declare const AGENT_API_GATE: unique symbol;
+/** ตั๋วทึบของคำขอที่ผ่านประตูคีย์ */
+export type AgentApiGate = { readonly [AGENT_API_GATE]: true };
+export type AgentApiGateResult = { ok: true; gate: AgentApiGate } | { ok: false; kind: "UNAUTHORIZED" } | { ok: false; kind: "RATE_LIMITED"; retryAfterSec: number } | { ok: false; kind: "BUSY" };
+export type AgentApiOp = "products" | "availability" | "bookings" | "booking" | "media";
+export type AgentApiReadResult = AgentApiOk<unknown> | AgencyFail;
+const AGENT_API_BEARER_RE = /^Bearer (shark_ag_[A-Za-z0-9_-]{43})$/;
+const AGENT_API_GATES = new WeakMap<object, PortalScope>();
+const AGENT_API_DENY: AgentApiGateResult = Object.freeze({ ok: false as const, kind: "UNAUTHORIZED" as const });
+/** ประตูคีย์ของ /api/v1/agent/{shop}/… (ไม่ throw) */
+export async function agentApiGate(authorization: string | null, shopSlug: unknown): Promise<AgentApiGateResult> {
+  const m = typeof authorization === "string" ? AGENT_API_BEARER_RE.exec(authorization) : null;
+  if (!m) return AGENT_API_DENY; // ข้อ 1: ไม่แตะฐาน
+  try {
+    const shop = await shopBySlug(shopSlug);
+    if (!shop) return AGENT_API_DENY;
+    const k = await apiKeyGateOf(shop.tenantId, m[1]);
+    if (!k) return AGENT_API_DENY;
+    const live = await prisma.$queryRaw<{ id: string }[]>`
+      SELECT u.id FROM "AgentUser" u JOIN "AgentIdentity" i ON i.id = u."identityId"
+      WHERE u.id = ${k.creatorUserId} AND u."identityId" = ${k.identityId} AND u.status = 'ACTIVE' AND i.status = 'ACTIVE'`;
+    if (!live[0]) return AGENT_API_DENY;
+    const rl = await apiKeyRateOf(k.keyId);
+    if (!rl.ok) return { ok: false, kind: "RATE_LIMITED", retryAfterSec: rl.retryAfterSec };
+    await apiKeyTouchOf(shop.tenantId, k);
+    const scope: PortalScope = Object.freeze({ agentUserId: k.creatorUserId, tenantId: shop.tenantId, agentAccountId: k.agentAccountId, memberId: k.memberId, role: k.role });
+    const gate = Object.freeze({}) as AgentApiGate;
+    AGENT_API_GATES.set(gate, scope);
+    return { ok: true, gate };
+  } catch (e) {
+    await logUnexpected("agentApiGate", e);
+    return { ok: false, kind: "BUSY" };
+  }
+}
+/** จุดอ่าน 5 จุด (ผลฉายใหม่จาก agency/api-keys.ts) — ตั๋วที่ไม่ได้ออกจาก agentApiGate ⇒ NOT_FOUND */
+export async function agentApiRead(gate: AgentApiGate, op: AgentApiOp, input: Record<string, string>): Promise<AgentApiReadResult> {
+  return guard("agentApiRead", async () => {
+    const s = AGENT_API_GATES.get(gate as object);
+    if (!s) return portalNotFound();
+    switch (op) {
+      case "products":
+        return apiProductsOf(s, input);
+      case "availability":
+        return apiAvailabilityOf(s, input);
+      case "bookings":
+        return apiBookingsOf(s, input);
+      case "booking":
+        return apiBookingOf(s, input);
+      case "media":
+        return apiMediaOf(s, input);
+      default:
+        return portalNotFound();
+    }
+  });
+}
+// ◂ TRIPS A2.4b
