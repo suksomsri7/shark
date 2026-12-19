@@ -57,7 +57,8 @@ export async function ensureWorkspace(
     }
   }
   if (!general) throw new Error("สร้างห้อง #general ไม่สำเร็จ");
-  await joinChannel(tenantId, systemId, general.id, userId);
+  // MCP รีวิว ▸ ห้อง #general ของ workspace นี้ (หามาจาก tenantId + systemId + isDefault ข้างบน) = ทุกคนอยู่ — upsert ตรง ไม่ผ่านด่าน self-join ◂
+  await upsertMember(tenantId, systemId, general.id, userId);
   return { id: general.id };
 }
 
@@ -120,6 +121,12 @@ export async function listChannelMembers(systemId: string, channelId: string) {
   });
 }
 
+// MCP รีวิว ▸ systemId จากฟอร์มต้องเป็นระบบ MEETING ของร้านนี้ (กันสร้างห้องลง workspace ของร้านอื่น — ชื่อชนกับ unique [systemId, name] ของเขาได้) ◂
+async function isMeetingSystemOf(tenantId: string, systemId: string): Promise<boolean> {
+  if (!tenantId || !systemId) return false;
+  return !!(await prisma.appSystem.findFirst({ where: { id: systemId, tenantId, type: "MEETING" }, select: { id: true } }));
+}
+
 // สร้างห้อง — ผู้สร้างเป็นสมาชิก + admin
 export async function createChannel(input: {
   tenantId: string;
@@ -131,6 +138,7 @@ export async function createChannel(input: {
 }): Promise<{ ok: true; id: string } | { ok: false; reason: string }> {
   const name = input.name.trim().replace(/^#/, "");
   if (name.length < 1) return { ok: false, reason: "ตั้งชื่อห้องอย่างน้อย 1 ตัวอักษร" };
+  if (!(await isMeetingSystemOf(input.tenantId, input.systemId))) return { ok: false, reason: "ไม่พบระบบแชทภายในนี้" };
   const dup = await prisma.meetingChannel.findFirst({
     where: { systemId: input.systemId, name },
   });
@@ -161,13 +169,8 @@ export async function createChannel(input: {
   }
 }
 
-// join (idempotent) — re-join ล้าง leftAt
-export async function joinChannel(
-  tenantId: string,
-  systemId: string,
-  channelId: string,
-  userId: string,
-): Promise<void> {
+// สมาชิก (idempotent) — re-join ล้าง leftAt · ภายในไฟล์เท่านั้น: ผู้เรียกต้องตรวจห้องเองก่อน (ensureWorkspace · joinChannel)
+async function upsertMember(tenantId: string, systemId: string, channelId: string, userId: string): Promise<void> {
   await prisma.meetingChannelMember.upsert({
     where: { channelId_userId: { channelId, userId } },
     create: { tenantId, systemId, channelId, userId },
@@ -175,18 +178,41 @@ export async function joinChannel(
   });
 }
 
+// เข้าห้องเอง (self-join · idempotent) — re-join ล้าง leftAt
+// MCP รีวิว ▸ ห้องต้องเป็นของร้าน + workspace นี้ · ยังไม่เก็บถาวร · เป็นห้อง PUBLIC (ห้อง PRIVATE เข้าได้ทางเชิญ `addChannelMember` เท่านั้น)
+//   ไม่ผ่าน = ok:false "ไม่พบห้อง" (ไม่บอกว่ามีห้องส่วนตัว id นี้อยู่) ◂
+export async function joinChannel(
+  tenantId: string,
+  systemId: string,
+  channelId: string,
+  userId: string,
+): Promise<{ ok: true } | { ok: false; reason: string }> {
+  if (!tenantId || !systemId || !channelId || !userId) return { ok: false, reason: "ไม่พบห้อง" };
+  const channel = await prisma.meetingChannel.findFirst({
+    where: { id: channelId, tenantId, systemId },
+    select: { kind: true, archivedAt: true },
+  });
+  if (!channel || channel.kind !== "PUBLIC") return { ok: false, reason: "ไม่พบห้อง" };
+  if (channel.archivedAt) return { ok: false, reason: "ห้องนี้ถูกเก็บถาวรแล้ว" };
+  await upsertMember(tenantId, systemId, channelId, userId);
+  return { ok: true };
+}
+
 // เชิญ staff เข้าห้อง (idempotent) — ผู้ช่วยจัดการห้อง
 // policy: ผู้เชิญต้องเป็นสมาชิก active + isAdmin ของห้อง
 //   fallback (conservative): ถ้าห้องไม่มี admin active เลย (legacy ก่อนมีระบบ admin) → ผู้สร้างห้องเชิญได้
 //   target ต้องเป็น staff ของ tenant (Membership acceptedAt != null)
 //   กันเชิญซ้ำ: มี member active อยู่แล้ว → no-op · เคย leftAt → re-join (ล้าง leftAt)
+// MCP รีวิว ▸ ห้องหาด้วย tenantId + systemId (เดิม systemId อย่างเดียว) ◂
 export async function addChannelMember(
+  tenantId: string,
   systemId: string,
   channelId: string,
   byUserId: string,
   targetUserId: string,
 ): Promise<{ ok: true } | { ok: false; reason: string }> {
-  const channel = await prisma.meetingChannel.findFirst({ where: { id: channelId, systemId } });
+  if (!tenantId) return { ok: false, reason: "ไม่พบห้อง" };
+  const channel = await prisma.meetingChannel.findFirst({ where: { id: channelId, tenantId, systemId } });
   if (!channel) return { ok: false, reason: "ไม่พบห้อง" };
   if (channel.archivedAt) return { ok: false, reason: "ห้องนี้ถูกเก็บถาวรแล้ว" };
 
@@ -230,13 +256,15 @@ export async function addChannelMember(
   return { ok: true };
 }
 
-// leave — #general ออกไม่ได้
+// leave — #general ออกไม่ได้ · MCP รีวิว ▸ ห้องผูก tenantId ◂
 export async function leaveChannel(
+  tenantId: string,
   systemId: string,
   channelId: string,
   userId: string,
 ): Promise<{ ok: boolean; reason?: string }> {
-  const channel = await prisma.meetingChannel.findFirst({ where: { id: channelId, systemId } });
+  if (!tenantId) return { ok: false, reason: "ไม่พบห้อง" };
+  const channel = await prisma.meetingChannel.findFirst({ where: { id: channelId, tenantId, systemId } });
   if (!channel) return { ok: false, reason: "ไม่พบห้อง" };
   if (channel.isDefault) return { ok: false, reason: "ออกจากห้อง #general ไม่ได้" };
   await prisma.meetingChannelMember.updateMany({
@@ -247,12 +275,17 @@ export async function leaveChannel(
 }
 
 // archive ห้อง (แทนการลบ — ประวัติถาวร) — #general archive ไม่ได้
+// MCP รีวิว ▸ ห้องผูก tenantId + systemId · ผู้สั่งต้องเป็นสมาชิก active ของห้องนี้ (เดิมตรวจที่ action ด้วย isChannelMember — ย้ายเข้ามาให้ลืมไม่ได้) ◂
 export async function archiveChannel(
+  tenantId: string,
   systemId: string,
   channelId: string,
+  byUserId: string,
 ): Promise<{ ok: boolean; reason?: string }> {
-  const channel = await prisma.meetingChannel.findFirst({ where: { id: channelId, systemId } });
+  if (!tenantId) return { ok: false, reason: "ไม่พบห้อง" };
+  const channel = await prisma.meetingChannel.findFirst({ where: { id: channelId, tenantId, systemId } });
   if (!channel) return { ok: false, reason: "ไม่พบห้อง" };
+  if (!(await isChannelMember(channelId, byUserId))) return { ok: false, reason: "คุณไม่ได้อยู่ในห้องนี้" };
   if (channel.isDefault) return { ok: false, reason: "เก็บถาวรห้อง #general ไม่ได้" };
   await prisma.meetingChannel.update({
     where: { id: channelId },
@@ -274,14 +307,27 @@ export async function listMessages(systemId: string, channelId: string, limit = 
 }
 
 // reply ในเธรด (parent + ทั้งหมด) เรียงเก่า→ใหม่
-export async function listThread(systemId: string, threadParentId: string) {
-  const [parent, replies] = await Promise.all([
-    prisma.meetingMessage.findFirst({ where: { id: threadParentId, systemId } }),
-    prisma.meetingMessage.findMany({
-      where: { systemId, threadParentId },
-      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-    }),
-  ]);
+// MCP รีวิว ▸ เธรดคืนให้เฉพาะเมื่อ: ผู้ดูเป็นสมาชิก active ของห้อง (กติกาเดียวกับที่หน้าแสดงข้อความของห้อง) ·
+//   ข้อความต้นเธรดอยู่ในร้าน + workspace + ห้องที่กำลังดู และเป็นข้อความหลัก (ไม่ใช่คำตอบ) — ไม่ผ่าน = ไม่พบ (parent null · ไม่มีคำตอบ)
+//   (ต้นเธรดที่ถูกลบยังคืนได้ — หน้าแสดงเป็น "ข้อความถูกลบ" พร้อมคำตอบเหมือนเดิม) ◂
+export async function listThread(input: {
+  tenantId: string;
+  systemId: string;
+  channelId: string;
+  threadParentId: string;
+  viewerUserId: string;
+}) {
+  const none = { parent: null, replies: [] as Awaited<ReturnType<typeof prisma.meetingMessage.findMany>> };
+  const { tenantId, systemId, channelId, threadParentId, viewerUserId } = input;
+  if (!tenantId || !systemId || !channelId || !threadParentId || !viewerUserId) return none;
+  const channel = await prisma.meetingChannel.findFirst({ where: { id: channelId, tenantId, systemId }, select: { id: true } });
+  if (!channel || !(await isChannelMember(channelId, viewerUserId))) return none;
+  const parent = await prisma.meetingMessage.findFirst({ where: { id: threadParentId, tenantId, systemId, channelId, threadParentId: null } });
+  if (!parent) return none;
+  const replies = await prisma.meetingMessage.findMany({
+    where: { tenantId, systemId, channelId, threadParentId },
+    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+  });
   return { parent, replies };
 }
 
@@ -305,6 +351,14 @@ export async function postMessage(input: {
   if (channel.archivedAt) return { ok: false, reason: "ห้องนี้ถูกเก็บถาวรแล้ว" };
 
   const parentId = input.threadParentId || null;
+  // MCP รีวิว ▸ ต้นเธรดต้องอยู่ร้าน + workspace + ห้องเดียวกัน เป็นข้อความหลัก และยังไม่ถูกลบ (กันแนบคำตอบข้ามห้อง) ◂
+  if (parentId) {
+    const parent = await prisma.meetingMessage.findFirst({
+      where: { id: parentId, tenantId: input.tenantId, systemId: input.systemId, channelId: input.channelId, threadParentId: null, deletedAt: null },
+      select: { id: true },
+    });
+    if (!parent) return { ok: false, reason: "ไม่พบข้อความต้นเธรดในห้องนี้" };
+  }
   const msg = await prisma.$transaction(async (tx) => {
     const created = await tx.meetingMessage.create({
       data: {
@@ -333,6 +387,7 @@ export async function postMessage(input: {
 
 // แก้ข้อความตัวเอง → ป้าย "แก้ไขแล้ว"
 export async function editMessage(input: {
+  tenantId: string;
   systemId: string;
   messageId: string;
   userId: string;
@@ -341,7 +396,7 @@ export async function editMessage(input: {
   const body = input.body.trim();
   if (body.length < 1) return { ok: false, reason: "ข้อความว่าง" };
   const msg = await prisma.meetingMessage.findFirst({
-    where: { id: input.messageId, systemId: input.systemId },
+    where: { id: input.messageId, tenantId: input.tenantId, systemId: input.systemId }, // MCP รีวิว ▸ ผูก tenantId ◂
   });
   if (!msg) return { ok: false, reason: "ไม่พบข้อความ" };
   if (msg.deletedAt) return { ok: false, reason: "ข้อความถูกลบแล้ว" };
@@ -355,12 +410,13 @@ export async function editMessage(input: {
 
 // ลบข้อความ (soft) — เจ้าของ หรือ admin ของห้อง
 export async function deleteMessage(input: {
+  tenantId: string;
   systemId: string;
   messageId: string;
   userId: string;
 }): Promise<{ ok: boolean; reason?: string }> {
   const msg = await prisma.meetingMessage.findFirst({
-    where: { id: input.messageId, systemId: input.systemId },
+    where: { id: input.messageId, tenantId: input.tenantId, systemId: input.systemId }, // MCP รีวิว ▸ ผูก tenantId ◂
   });
   if (!msg) return { ok: false, reason: "ไม่พบข้อความ" };
   if (msg.deletedAt) return { ok: true };

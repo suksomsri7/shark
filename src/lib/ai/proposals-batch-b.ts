@@ -401,7 +401,8 @@ async function prepMeeting(c: BConf, kind: BatchBKind, p: P): Promise<Prepared> 
     if (member) return { note: STALE(`คุณอยู่ในห้อง #${ch.name} อยู่แล้ว`) };
     return {
       run: async () => {
-        await svc.joinChannel(c.tenantId, ch.systemId, ch.id, userId);
+        const r = await svc.joinChannel(c.tenantId, ch.systemId, ch.id, userId); // service ตรวจซ้ำ: ร้าน/workspace · ไม่เก็บถาวร · PUBLIC ◂
+        if (!r.ok) throw new Error(r.reason);
         return `เข้าร่วมห้อง #${ch.name} เรียบร้อยแล้ว`;
       },
     };
@@ -431,7 +432,7 @@ async function prepMeeting(c: BConf, kind: BatchBKind, p: P): Promise<Prepared> 
   if (await svc.isChannelMember(ch.id, target)) return { note: STALE("คนนี้อยู่ในห้องแล้ว") };
   return {
     run: async () => {
-      const r = await svc.addChannelMember(ch.systemId, ch.id, userId, target);
+      const r = await svc.addChannelMember(c.tenantId, ch.systemId, ch.id, userId, target);
       if (!r.ok) throw new Error(r.reason);
       return `เชิญ ${s(p.targetName, 80) || "สมาชิก"} เข้าห้อง #${ch.name} เรียบร้อยแล้ว`;
     },

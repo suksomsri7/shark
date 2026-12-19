@@ -7228,7 +7228,7 @@ async function ensureP38uFixture(): Promise<void> {
       else P38U.room = { meetingSystemId: meet.id, channelId: r.id };
       const a = (await find(P38U_ROOM_ARCH_NAME)) ?? (await make(P38U_ROOM_ARCH_NAME));
       if (!a.archivedAt) {
-        const ar = await archiveChannel(meet.id, a.id);
+        const ar = await archiveChannel(T.tenantId, meet.id, a.id, owner.userId);
         if (!ar.ok) throw new StepError(`เก็บถาวรห้อง ${P38U_ROOM_ARCH_NAME}: ${ar.reason ?? "?"}`);
       }
       P38U.roomArch = { meetingSystemId: meet.id, channelId: a.id };

@@ -120,11 +120,11 @@ const thread = readTool(
   async (ctx, a) => {
     const id = str(a.messageId, 60);
     const parent = id ? await prisma.meetingMessage.findFirst({ where: { id, tenantId: ctx.tenantId }, select: { channelId: true, systemId: true } }) : null;
-    // ห้องของข้อความต้นเธรดต้องเป็นห้องที่ผู้ถามเป็นสมาชิก (เว็บผูกเธรดกับห้องที่เปิดอยู่ — ดูรายงาน: ThreadPane ไม่ตรวจข้อนี้)
+    // ห้องของข้อความต้นเธรดต้องเป็นห้องที่ผู้ถามเป็นสมาชิก (กติกาเดียวกับ `listThread` ของเว็บ: ต้นเธรดอยู่ในห้องนั้น + ผู้ดูเป็นสมาชิก)
     const ch = parent ? await memberChannel(ctx, parent.channelId) : null;
     if (!parent || !ch) return NOT_MEMBER;
     // MCP batch A fix ▸ `listThread` ของ service โหลดคำตอบทั้งเธรดไม่จำกัด (ไม่มีช่องเพดาน) ⇒ query ของเครื่องมือเองแบบมีเพดาน
-    //   where เดียวกับ listThread (systemId + threadParentId) + ด่านสมาชิกห้องข้างบนเหมือนเดิม · เว็บไม่เปลี่ยน ◂
+    //   ด่านเดียวกับ listThread (ห้องของต้นเธรด + สมาชิกห้อง) ตรวจข้างบน · query นี้มีเพดาน ◂
     const MAX = 50;
     const [p, replies, total] = await Promise.all([
       prisma.meetingMessage.findFirst({ where: { id, systemId: ch.systemId } }),
