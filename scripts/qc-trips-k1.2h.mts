@@ -222,7 +222,9 @@ try {
   });
 
   // ═══════════════ H-6 ข้อ 6 ความจุ 0 ═══════════════
-  await st("H-6", "ความจุ 0 ⇒ VALIDATION (createSessions · setSessionCapacity) ไม่เขียน · 1 ได้ · null ได้", async () => {
+  // ข้อ 6 ค้างคำตัดสินผู้คุม: qc-trips-k1.2a2 R-4 ตรึง "createSessions capacity 0 ⇒ สำเร็จ" — แก้ข้อ 6 ถอยกลับแล้ว · ข้อนี้รันเมื่อ K12H_CAP_MIN=1 (หลังอนุมัติ ORACLE-EDIT R-4)
+  if (!process.env.K12H_CAP_MIN) record("H-6", "ความจุ 0 ⇒ VALIDATION", "SKIP", "รอผู้คุม: a2 R-4 ตรึง capacity 0 ใช้ได้ (ORACLE-EDIT)");
+  else await st("H-6", "ความจุ 0 ⇒ VALIDATION (createSessions · setSessionCapacity) ไม่เขียน · 1 ได้ · null ได้", async () => {
     needSetup(); const ev = await mkEvent(uA, "H6");
     const slot = (h: number) => [{ startsAt: addMin(START, 2 * DAY / 60_000 + h * 60).toISOString() }];
     const c0 = await svc("createSessions", as(), { unitId: uA, eventId: ev.id, mode: "SLOTS", slots: slot(1), capacity: 0 });
