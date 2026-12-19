@@ -669,7 +669,10 @@ try {
     for (const t of ["tg1", "tg2", "tg3", "tg4", "tg5", "tg6", "tg7"]) await mkUser(t, tA, "STAFF", [uA], []); // tg6/tg7 = ORACLE-EDIT รอบ 3 (U1)
     const mkProd = async (key: string, tenantId: string, unitId: string, o: { title?: string; source?: string } = {}) => {
       const id = rid(`p${key}`), opt = rid(`o${key}`);
-      await insertRow("TripProduct", { id, tenantId, unitId, slug: `t17qc-${key}-${STAMP}`.toLowerCase().replace(/[^a-z0-9-]/g, ""), productType: "TOUR", sourceKind: o.source ?? "OWN", status: "ACTIVE",
+      // ORACLE-EDIT S1.1 a1 (ผู้คุม 19 ธ.ค.): CHECK TripProduct_supplier_check (SUPPLIER ⇔ supplierId) ⇒ สินค้า SUPPLIER ต้องผูกแถว TripSupplier จริง
+      //   (ชุดนี้ไม่ขาย/ถือที่สินค้า PS ผ่านทางขาย — การจองเป็นแถวดิบ mkBk ⇒ ด่าน forSale ไม่เกี่ยว · ยังตรวจคำเตือน SUPPLIER_COSTS_NOT_INCLUDED เหมือนเดิม)
+      const supplierId = o.source === "SUPPLIER" ? await insertRow("TripSupplier", { id: rid(`s${key}`), tenantId, name: `ผู้ให้บริการ ${key}`, partyId: rid("pty"), payeeType: "TH_JURISTIC", status: "ACTIVE", updatedAt: new Date() }) : null;
+      await insertRow("TripProduct", { id, tenantId, unitId, slug: `t17qc-${key}-${STAMP}`.toLowerCase().replace(/[^a-z0-9-]/g, ""), productType: "TOUR", sourceKind: o.source ?? "OWN", supplierId, status: "ACTIVE",
         title: JSON.stringify({ th: o.title ?? `ทดสอบ ${key}`, en: o.title ?? `Test ${key}` }), body: "{}", currency: "THB", deepDive: false, crossBorder: false, updatedAt: new Date() });
       await insertRow("TripOption", { id: opt, tenantId, unitId, productId: id, name: JSON.stringify({ th: "ร่วมกลุ่ม", en: "Join-in" }), durationMin: 480, sortOrder: 1, active: true, updatedAt: new Date() });
       const pt = (code: string, th: string, counts: boolean, order: number) => insertRow("TripPaxType", { id: rid(`pt${code}`), tenantId, unitId, productId: id, code, label: JSON.stringify({ th, en: code }), countsCapacity: counts, active: true, sortOrder: order, updatedAt: new Date() });
@@ -1439,6 +1442,9 @@ try {
   //   ⇒ เพิ่ม trips.ops.checkin เข้า USE เท่านั้น (คีย์อื่นคงตรึงทุกตัว) + ข้อตรวจใหม่ใน R-20: สามคีย์ MJ-4 ไม่อยู่ในระดับใด + isSensitiveKey = true
   // ORACLE-EDIT ผู้คุม 11 ธ.ค. (L1.2 a1 · OQ241 สิทธิ์ผังเรือแบบกว้าง): trips.vessel.edit/publish เป็นคีย์ปกติ ⇒ อยู่ใน USE (ชุดเดิมถ่ายก่อนมีคีย์สองตัวนี้)
   LEVEL_SNAP.USE = [...(LEVEL_SNAP.USE ?? []), "trips.ops.checkin", "trips.vessel.edit", "trips.vessel.publish"].sort();
+  // ORACLE-EDIT S1.1 a1 (ผู้คุม 19 ธ.ค.): ทะเบียนผู้ให้บริการเป็นคีย์ปกติ (ต้นทุนผู้ให้บริการ = สิทธิ์แคบแยกในรอบ a2) ⇒ view อยู่ใน VIEW+USE · edit อยู่ใน USE
+  LEVEL_SNAP.VIEW = [...(LEVEL_SNAP.VIEW ?? []), "trips.supplier.view"].sort();
+  LEVEL_SNAP.USE = [...(LEVEL_SNAP.USE ?? []), "trips.supplier.view", "trips.supplier.edit"].sort();
   const MJ4K = ["trips.trip.close", "trips.booking.fix", "trips.ops.share"];
   await st("R-20", "U1 ระดับสำเร็จรูป (levels.ts · ใช้ทั้งตั้งระดับและคำเชิญของแอปเลขา): permissionsForLevel(\"trips\", OFF/VIEW/USE) ไม่มี trips.cost.view/edit · คีย์อื่นครบตามชุดเดิม · isSensitiveKey(สองคีย์) = true (คำเชิญจึงปฏิเสธคีย์ต้นทุนที่ใส่มาตรง) · ระดับที่มี = OFF/VIEW/USE เหมือนเดิม", () => {
     const pfl = LEVELS.mod?.permissionsForLevel as AnyFn | undefined, isS = LEVELS.mod?.isSensitiveKey as AnyFn | undefined, avail = LEVELS.mod?.levelsAvailableFor as AnyFn | undefined;
