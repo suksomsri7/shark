@@ -1,10 +1,11 @@
 // ค · แผงจ่าย QR พร้อมเพย์ (RUN TRIPS A2.3 รอบ b2 · ภาพ 05ค-3 · 05ค-3b · 05ค-3c · 05ค-3d · 05ค-3e) — server component (ไม่ async)
-// 🔴 ยอด/ผู้รับ/ไอดีปิดบัง/เลขอ้างอิง/เวลา = ผล portalPay ทั้งก้อน (จอไม่คิดยอด ไม่รวมใบเอง) · QR วาดจาก pay.payload ที่หน้า (qrSvgDataUrl) แล้วส่งเป็นรูป
+// 🔴 ยอด/ผู้รับ/ไอดีปิดบัง/เลขอ้างอิง/เวลา = ผล portalPay ทั้งก้อน (จอไม่คิดยอด ไม่รวมใบเอง) · QR วาดจาก pay.payload ด้วย PortalQr เดิม (A2.2 · SVG ฝั่งเซิร์ฟเวอร์ · F-AG9)
 // ไม่มี server action: ไม่มีปุ่ม "แจ้งโอนแล้ว" (ไม่มีโดเมนสลิป · A2.3x) · "โหลดยอดใหม่" = โหลดหน้า (generatedAt ใหม่จากบริการ)
 // block (pay = null) ⇒ ข้อความต่อชนิด + ทางไปต่อ (ไม่มีเบอร์ร้าน: บริการไม่คืน shopContact · G-2 ⇒ "ติดต่อร้านตามช่องทางที่ร้านแจ้ง")
 import Link from "next/link";
 import { useLocale, useTranslations } from "next-intl";
 import { baht, ymdOfIso, timeOf } from "@/components/agent/portal-format";
+import { PortalQr } from "@/components/agent/portal-qr";
 import { dateY } from "./portal-desk";
 import { CopyRef, PaySeen } from "./portal-pay-client";
 
@@ -12,7 +13,7 @@ export type PayView = { payload: string; receiverName: string; promptpayIdMasked
 export const PAY_BLOCKS = ["NOTHING_DUE", "INCOMPLETE", "MULTI_RECEIVER", "NO_RECEIVER", "TOO_LARGE", "NOT_PAY_NOW"] as const;
 
 /** แผง QR (บัญชี: kind "account" · การจอง PAY_NOW: kind "booking") */
-export function PayPanel(p: { shop: string; kind: "account" | "booking"; pay: PayView; tz: string; qr: string | null; openCount: number | null; refreshHref: string }) {
+export function PayPanel(p: { shop: string; kind: "account" | "booking"; pay: PayView; tz: string; openCount: number | null; refreshHref: string }) {
   const t = useTranslations("agent.portal.pay");
   const locale = useLocale();
   const x = p.pay;
@@ -23,13 +24,8 @@ export function PayPanel(p: { shop: string; kind: "account" | "booking"; pay: Pa
   return (
     <div className="payc">
       <div className="payq">
-        <div className="qrbox">
-          {p.qr ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img src={p.qr} alt={t("qrAlt", { amount })} width={220} height={220} data-qr="pay" />
-          ) : (
-            <span className="mu2">{t("b.OTHER")}</span>
-          )}
+        <div className="qrbox" data-qr="pay">
+          <PortalQr value={x.payload} label={t("qrAlt", { amount })} />
         </div>
         <span className="amt" data-amount="pay">
           {amount}

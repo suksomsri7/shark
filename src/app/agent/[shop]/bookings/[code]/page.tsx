@@ -13,7 +13,6 @@ import { needAgent, shopSlugOf } from "../../../_lib/need";
 import { idOf, one } from "../../../_lib/portal";
 import { PortalHead } from "../../../_ui/portal-nav";
 import { PortalLoadFail } from "../../../_ui/portal-states";
-import { qrSvgDataUrl } from "@/components/agent/portal-qr";
 import { PayBlockBox, PayPanel, type PayView } from "../../../_ui/portal-pay";
 import { Bar, FIX_REASONS, PortalBooking, bookingHeadTitle, missingList, type BookingDetailView, type PaxView } from "../../../_ui/portal-booking";
 import { PaxForm, type PaxFormFields, type PaxFormInitial } from "../../../_ui/portal-pax";
@@ -90,7 +89,7 @@ export default agentPage(
       const pr = await withAgentToken(req, (t) => portalPay(t, { shopSlug: slug, code }));
       const pv = pr.ok && pr.pay ? (pr.pay as PayView) : null;
       payPanel = pv ? (
-        <PayPanel shop={slug} kind="booking" pay={pv} tz={pr.ok ? pr.tz : b.tz} qr={await qrSvgDataUrl(pv.payload)} openCount={null} refreshHref={here} />
+        <PayPanel shop={slug} kind="booking" pay={pv} tz={pr.ok ? pr.tz : b.tz} openCount={null} refreshHref={here} />
       ) : pr.ok ? (
         <PayBlockBox shop={slug} kind="booking" block={pr.block ?? "OTHER"} retryHref={here} />
       ) : (

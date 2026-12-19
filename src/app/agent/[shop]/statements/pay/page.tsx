@@ -9,7 +9,6 @@ import { portalLogo, portalPay } from "@/lib/platform/agent-auth";
 import { agentPage, requireAgentShop, withAgentToken } from "@/lib/platform/agent-web";
 import { AGENT_METADATA } from "../../../_lib/meta";
 import { needAgent, shopSlugOf } from "../../../_lib/need";
-import { qrSvgDataUrl } from "@/components/agent/portal-qr";
 import { failText } from "../../../_ui/portal-fail";
 import { PayBlockBox, PayPanel, type PayView } from "../../../_ui/portal-pay";
 import { StShell } from "../../../_ui/portal-st-shell";
@@ -28,7 +27,6 @@ export default agentPage(
     const [r, logo] = await Promise.all([withAgentToken(req, (t) => portalPay(t, { shopSlug: slug })), withAgentToken(req, (t) => portalLogo(t, { shopSlug: slug }))]);
     if (!r.ok && r.code === "NOT_FOUND") notFound();
     const pay = r.ok && r.pay ? (r.pay as PayView) : null;
-    const qr = pay ? await qrSvgDataUrl(pay.payload) : null;
     return (
       <StShell
         shop={slug}
@@ -57,7 +55,7 @@ export default agentPage(
             <StBox shop={slug} kind="fail" retryHref={here} lead={failText(tr as unknown as Parameters<typeof failText>[0], r)} />
           )
         ) : pay ? (
-          <PayPanel shop={slug} kind="account" pay={pay} tz={r.tz} qr={qr} openCount={r.openCount} refreshHref={here} />
+          <PayPanel shop={slug} kind="account" pay={pay} tz={r.tz} openCount={r.openCount} refreshHref={here} />
         ) : (
           <PayBlockBox shop={slug} kind="account" block={r.block ?? "OTHER"} retryHref={here} />
         )}

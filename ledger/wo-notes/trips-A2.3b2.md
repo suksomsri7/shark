@@ -3,19 +3,19 @@
 ฐาน: `session/trips` @56001014f (รวม A2.3 a + a-r2 + c + b1) · กิ่ง `wip/trips-a2.3b2` · ใบ `ledger/trips-briefs/A2.3-current.md` §3 (b2 บรรทัด 126–128) · สเปก/ภาพ `ledger/design-trips/05b-agent-desk.md` + `05b-b2-*` · มติผู้คุม: รับ Q-1…Q-20 · G-2 ไม่มี (ไม่มีเบอร์ร้าน) · ตัวเลขว่าง "—" · หัวมือถือซ่อนเฉพาะหน้าที่มีหัวจอใหญ่
 
 ## ไฟล์
-- ใหม่: `src/app/agent/[shop]/statements/page.tsx` (05ค-1) · `statements/[code]/page.tsx` (05ค-2 + พิมพ์ A4) · `statements/pay/page.tsx` (05ค-3) · `_ui/portal-statements.tsx` (รายการ · รายละเอียด · ใบพิมพ์ · กล่องสถานะ) · `_ui/portal-pay.tsx` (แผง QR · บล็อก) · `_ui/portal-pay-client.tsx` (client: คัดลอกเลขอ้างอิง · แถบ "เปิด QR ยอดนี้แล้ว") · `_ui/portal-st-shell.tsx` (หัวจอใหญ่ + หัวมือถือ + แถบล่าง) · `src/components/agent/portal-qr.ts` (QR SVG จาก payload ฝั่งเซิร์ฟเวอร์ · อยู่ใต้ components/agent เพราะ fitness F-AG1 ห้าม src/app/agent import `qrcode` ตรง) · `scripts/qc-trips-a2.3b2.mts`
+- ใหม่: `src/app/agent/[shop]/statements/page.tsx` (05ค-1) · `statements/[code]/page.tsx` (05ค-2 + พิมพ์ A4) · `statements/pay/page.tsx` (05ค-3) · `_ui/portal-statements.tsx` (รายการ · รายละเอียด · ใบพิมพ์ · กล่องสถานะ) · `_ui/portal-pay.tsx` (แผง QR · บล็อก) · `_ui/portal-pay-client.tsx` (client: คัดลอกเลขอ้างอิง · แถบ "เปิด QR ยอดนี้แล้ว") · `_ui/portal-st-shell.tsx` (หัวจอใหญ่ + หัวมือถือ + แถบล่าง) · `scripts/qc-trips-a2.3b2.mts`
 - hunk: `_ui/portal-nav.tsx` (ลบ STATEMENTS_READY · เมนูเป็นลิงก์) · `_ui/portal-desk.tsx` (ปุ่ม/ลิงก์จ่าย-ใบเป็น Link · statementState UNAVAILABLE · งวดบนการ์ดใบ G-3) · `_ui/portal-home.tsx` (มือถือ: ปุ่มจ่ายเปิด + "ใบแจ้งยอด · ค้าง N ใบ" · ลบ paySoon · UNAVAILABLE ไม่แสดงยอดสมุดแทน) · `_ui/portal-booking.tsx` (ช่อง payPanel) · `bookings/[code]/page.tsx` (portalPay({code}) เมื่อ HOLD+PAY_NOW) · `agent.css` (QR รูป · ใบพิมพ์) · `messages/{th,en}/agent.json` (st.* · pay.* · ลบ home.paySoon/desk.soon/nav.soon)
-- ไม่แตะ: `src/lib/**` · `prisma/**` · `scripts/fitness.mts` · `src/components/**` (นอก agent.css + ไฟล์ใหม่ components/agent/portal-qr.ts) · route ส่งออก · actions.ts · `.env*` · qc เดิม (C-6)
+- ไม่แตะ: `src/lib/**` · `prisma/**` · `scripts/fitness.mts` · `src/components/**` (นอก agent.css) · route ส่งออก · actions.ts · `.env*` · qc เดิม (C-6)
 
 ## จุดเงิน
 - ยอดทุกตัวจากบริการ (portalStatements/portalStatement/portalPay) · จอจัดรูปแบบเท่านั้น · grep `[+\-*/]\s*\w*Satang` ใน src/app/agent = 0 (C-2) · เครื่องหมาย "−" ของบรรทัดหัก (คอมฯ · VAT คอมฯ · รับชำระระหว่างงวด) = ป้ายคงที่เมื่อค่า > 0 (Q-7 · บริการเก็บค่าบวกแล้วลบในสูตร `statementLinesOf`)
 - ผู้กระทำ/ร้าน/บัญชีจาก session (withAgentToken) · หน้าจ่ายส่งแค่ `{ shopSlug }` (ไม่อ่าน searchParams) · รหัสใบจาก URL ไปที่ portalStatement ที่กรองตามบัญชีเอง (ใบบัญชีอื่น/DRAFT/รหัสผิด ⇒ NOT_FOUND) · ยอดไม่รับจาก client
 - **การจ่ายกันซ้ำ:** `portalPay` ไม่เขียนฐานและไม่มีคีย์ idempotency (QR ล้วน · ไม่มีรายการจ่ายให้สร้างซ้ำ — ร้านบันทึกรับเงินเองหลังได้สลิป) ⇒ ไม่มี server action ในรอบนี้ · ความเสี่ยงจริง = **เอเจนซี่โอนซ้ำ** ⇒ (1) ข้อความถาวร "อย่าโอนซ้ำ" (2) `PaySeen` จำครั้งแรกที่เห็น QR ใน sessionStorage คีย์ `agp:pay-seen:v1:<ร้าน>:<เลขอ้างอิง>:<ยอด>` (ไม่ขึ้นกับ generatedAt ⇒ รอด F5/โหลดยอดใหม่) · เปิดซ้ำ ⇒ แถบ "คุณเปิด QR ยอดนี้ไปแล้วเมื่อ … อย่าโอนซ้ำ" · ยอด/เลขอ้างอิงเปลี่ยน (ร้านบันทึกรับแล้ว) ⇒ คีย์ใหม่ · ที่เก็บปิด ⇒ catch ไม่มีแถบ
 - บทบาท: SALES ⇒ บริการ FORBIDDEN ก่อนแตะข้อมูล ⇒ หน้าแสดงกล่อง "ดูได้เฉพาะเจ้าของ ผู้ดูแล และฝ่ายบัญชี" ไม่มีเลขใบ/ยอด/QR ใน HTML (ตัดที่เซิร์ฟเวอร์) · ไม่มี action ให้เรียกตรง
-- hydration: client component ไม่จัดรูปวัน · ข้อความเวลา (ยอด ณ …) มาจากเซิร์ฟเวอร์ · sessionStorage อ่านหลัง mount · QR = รูป data URL ที่เซิร์ฟเวอร์วาด (ไม่ใช่ qr-code.tsx ฝั่ง client — พิมพ์/ทดสอบได้ และไม่ขึ้นกับ JS)
+- hydration: client component ไม่จัดรูปวัน · ข้อความเวลา (ยอด ณ …) มาจากเซิร์ฟเวอร์ · sessionStorage อ่านหลัง mount · QR = `PortalQr` เดิมของวอเชอร์ A2.2 (SVG path ฝั่งเซิร์ฟเวอร์ · ไม่ขึ้นกับ JS · ไม่มี dangerouslySetInnerHTML)
 
 ## จุดเบี่ยงจากภาพ/สเปก
-1. QR วาดฝั่งเซิร์ฟเวอร์ด้วยแพ็กเกจ `qrcode` (`components/agent/portal-qr.ts` ค่าตั้งเดียวกับ QR อื่นของแอป) ไม่ใช่ `components/qr-code.tsx` (เป็น client + ข้อความไทยตายตัว "QR รับบัตรคิว")
+1. QR ใช้ `components/agent/portal-qr.tsx` (PortalQr ของวอเชอร์ A2.2 · SVG ฝั่งเซิร์ฟเวอร์) ไม่ใช่ `components/qr-code.tsx` ตาม Q-12 (เป็น client + ข้อความไทยตายตัว และ fitness F-AG1 ห้าม src/app/agent import นอก components/agent)
 2. แถบ "เปิด QR ยอดนี้แล้ว" (`.pseen`) ไม่มีในภาพ — เพิ่มตามคำสั่งผู้คุมข้อ 3 (กันซ้ำข้าม F5) · ใช้สี `.sbar.acc`
 3. บรรทัดรวมใบ: ใช้ `openCount` ของ portalPay (a-r2 G-6) ⇒ "ยอดนี้รวม N ใบที่ค้าง" เมื่อ > 1 (ภาพ/Q-8 ไม่มีตัวเลข เพราะตอนวาดยังไม่มีช่อง)
 4. บล็อกที่ต้องติดต่อร้าน (INCOMPLETE · MULTI_RECEIVER · NO_RECEIVER · TOO_LARGE) เพิ่มบรรทัด "ติดต่อร้านตามช่องทางที่ร้านแจ้ง" (ไม่มีเบอร์ · G-2) · NOT_PAY_NOW มีปุ่ม "โหลดหน้าใหม่" · ผลชนิดอื่น ⇒ "ออก QR ไม่ได้ตอนนี้" + ลองอีกครั้ง
@@ -36,3 +36,4 @@
 ## ผลรอบ 1 (ก่อน build)
 - ส่วนไม่ใช้เซิร์ฟเวอร์: C-1…C-7 ผ่าน 7/7 · เพื่อนบ้านส่วนซอร์ส: a2.2b C 4/4 · a2.1b 5/5 · a2.3b1 C 6/7 (C-6 แดงตั้งแต่ฐาน — ดูล่าง)
 - ข้อของ b1 ที่ต้อง ORACLE-EDIT (ไม่ได้แก้เอง): C-6 · H-1 (บรรทัด 243) · H-8 (บรรทัด 323) — รายละเอียดในรายงานถึงผู้คุม
+- typecheck (iso.sh 14000M · ผ่านตัวล็อก): รอบแรกแดง 2 (ไฟล์ QR ใหม่ชนชื่อ `components/agent/portal-qr` ของวอเชอร์ + ชนิดใน qc) ⇒ เปลี่ยนไปใช้ `PortalQr` เดิม · รอบสอง **0 error** · `pnpm fitness` 73/73 (รอบแรก F-AG1 แดงเพราะ `_lib/qr.ts` import qrcode — ถอดแล้ว)

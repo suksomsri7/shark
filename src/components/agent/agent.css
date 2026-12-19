@@ -684,9 +684,8 @@ html:has(.agp .pg.pb) { scroll-padding-bottom: 150px; }
 @media (min-width:1024px){.agp .xt td.c2{overflow-wrap:normal}}
 @media (min-width:1300px){.agp .xt td.c2{min-width:9em}}
 
-/* b2: ใบแจ้งยอด / แผงจ่าย (05ค) — QR เป็นรูปจากเซิร์ฟเวอร์ · ใบพิมพ์ A4 ซ่อนบนจอ แสดงตอนพิมพ์ (หัว/เมนู/ปุ่ม/ตัวใบบนจอซ่อน) */
+/* b2: ใบแจ้งยอด / แผงจ่าย (05ค) — QR = PortalQr (SVG) · ใบพิมพ์ A4 ซ่อนบนจอ แสดงตอนพิมพ์ (หัว/เมนู/ปุ่ม/ตัวใบบนจอซ่อน) */
 .agp .payq .qrbox{display:grid;place-items:center;min-height:220px;max-width:100%}
-.agp .payq img{width:220px;height:220px;max-width:100%;height:auto;aspect-ratio:1/1;image-rendering:pixelated}
 .agp .refb .btn{flex:none}
 .agp .xt.stx td.c1 a b{text-decoration:underline;text-decoration-color:var(--ag-line2);text-underline-offset:3px}
 .agp .stprint{display:none}

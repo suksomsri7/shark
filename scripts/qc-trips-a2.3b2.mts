@@ -78,7 +78,7 @@ const text = (html: string) => html.replace(/<script[\s\S]*?<\/script>/g, " ").r
 const UI = "src/app/agent/_ui";
 const APP = "src/app/agent/[shop]";
 const ROUTES = [`${APP}/statements/page.tsx`, `${APP}/statements/[code]/page.tsx`, `${APP}/statements/pay/page.tsx`];
-const NEW_UI = [`${UI}/portal-statements.tsx`, `${UI}/portal-pay.tsx`, `${UI}/portal-pay-client.tsx`, `${UI}/portal-st-shell.tsx`, "src/components/agent/portal-qr.ts"];
+const NEW_UI = [`${UI}/portal-statements.tsx`, `${UI}/portal-pay.tsx`, `${UI}/portal-pay-client.tsx`, `${UI}/portal-st-shell.tsx`];
 const TOUCHED = [...ROUTES, ...NEW_UI, `${UI}/portal-nav.tsx`, `${UI}/portal-desk.tsx`, `${UI}/portal-home.tsx`, `${UI}/portal-booking.tsx`, `${APP}/bookings/[code]/page.tsx`];
 const ST_KEYS = ["title", "sub", "payAll", "allocNote", "col.code", "col.period", "col.total", "col.out", "period", "s.ISSUED", "s.PARTIAL", "s.PAID", "s.VOID", "overdue", "more", "end", "empty", "emptySub", "forbidden", "forbiddenSub", "fail", "print", "lines",
   "l.openingSatang", "l.openingSub", "l.salesSatang", "l.passThroughSatang", "l.passThroughSub", "l.commissionSatang", "l.commissionVatSatang", "l.whtSatang", "l.cancelledSatang", "l.adjustmentSatang", "l.otherSatang", "l.paidDuringPeriodSatang", "l.totalSatang",
@@ -108,7 +108,7 @@ try {
     const pay = strip(read(ROUTES[2]));
     ok(/withAgentToken\(req, \(t\) => portalPay\(t, \{ shopSlug: slug \}\)\)/.test(pay) && !/searchParams/.test(pay) && !/amountSatang\s*:/.test(pay), "หน้าจ่ายรับค่าจากภายนอก");
     ok(/withAgentToken\(req, \(t\) => portalPay\(t, \{ shopSlug: slug, code \}\)\)/.test(strip(read(`${APP}/bookings/[code]/page.tsx`))), "QR PAY_NOW ในรายละเอียดการจอง");
-    ok(/QRCode\.toString\(payload, \{ type: "svg", margin: 1, errorCorrectionLevel: "M" \}\)/.test(read("src/components/agent/portal-qr.ts")), "QR วาดจาก payload ของบริการ");
+    ok(/<PortalQr value=\{x\.payload\} /.test(strip(read(`${UI}/portal-pay.tsx`))) && /from "@\/components\/agent\/portal-qr"/.test(read(`${UI}/portal-pay.tsx`)), "QR วาดจาก payload ของบริการ (PortalQr เดิม)");
   });
   await st("C-2", "[code] จอไม่คำนวณเงิน: grep [+-*/]\\s*\\w*Satang ใน src/app/agent = 0 (+ แบบเข้ม · .reduce · += บนเงิน) · client component ใหม่ไม่จัดรูปวัน (ไม่มี Intl/Date/toLocale)", () => {
     const files = [...walk("src/app/agent"), ...walk("src/components/agent")].filter((f) => /\.tsx?$/.test(f));
@@ -173,7 +173,7 @@ try {
   await st("C-6", `[code] ขอบเขตไฟล์ (เทียบ ${BASE_SHA}): ไม่แตะ src/lib/** · prisma/** · scripts/fitness.mts · core/ฟอร์มกลาง (src/components/** นอก agent.css) · route ส่งออก · actions.ts · .env* · qc-*.mts เดิม`, () => {
     let names: string[] = [];
     try { names = execFileSync("git", ["diff", "--name-only", BASE_SHA], { cwd: ROOT }).toString().split("\n").filter(Boolean); names = names.concat(execFileSync("git", ["ls-files", "--others", "--exclude-standard"], { cwd: ROOT }).toString().split("\n").filter(Boolean)); } catch (e) { throw new AssertFail(`git: ${errMsg(e)}`); }
-    const bad = names.filter((f) => /^src\/lib\//.test(f) || /^prisma\//.test(f) || f === "scripts/fitness.mts" || (/^src\/components\//.test(f) && !["src/components/agent/agent.css", "src/components/agent/portal-qr.ts"].includes(f)) || /bookings\/export\/route\.ts$/.test(f) || /src\/app\/agent\/actions\.ts$/.test(f) || /(^|\/)\.env/.test(f) || (/^scripts\/qc-.*\.mts$/.test(f) && f !== "scripts/qc-trips-a2.3b2.mts"));
+    const bad = names.filter((f) => /^src\/lib\//.test(f) || /^prisma\//.test(f) || f === "scripts/fitness.mts" || (/^src\/components\//.test(f) && f !== "src/components/agent/agent.css") || /bookings\/export\/route\.ts$/.test(f) || /src\/app\/agent\/actions\.ts$/.test(f) || /(^|\/)\.env/.test(f) || (/^scripts\/qc-.*\.mts$/.test(f) && f !== "scripts/qc-trips-a2.3b2.mts"));
     eq(bad, [], "แตะไฟล์ต้องห้าม");
   });
   await st("C-7", "[code] เปิดสิ่งที่ b1 ปิด: ไม่มี STATEMENTS_READY · เมนู 'ใบแจ้งยอด' เป็นลิงก์เสมอ (ไม่มี aria-disabled) · ปุ่ม/ลิงก์บนหน้าสรุปเป็น Link ไป /statements · /statements/pay · /statements/[code] · มือถือไม่มีปุ่มจ่ายปิด · CSS: QR รูป · ใบพิมพ์ซ่อนบนจอ/แสดงตอนพิมพ์", () => {
@@ -182,7 +182,7 @@ try {
     ok(/href = p\.kind === "pay" \? `\$\{base\}\/pay`/.test(desk) && /<Link className=\{p\.cls\} href=\{href\}>/.test(desk) && /statementState/.test(desk), "ปุ่มหน้าสรุป");
     ok(!/inbtn off/.test(home) && /href=\{`\$\{stBase\}\/pay`\}/.test(home) && /statementsLink/.test(home), "มือถือ");
     const css = read("src/components/agent/agent.css");
-    ok(css.includes(".agp .payq img{") && css.includes(".agp .stprint{display:none}") && /@media print\{\s*\.agp \.stprint\{display:block/.test(css) && /@page stA4\{size:A4/.test(css), "CSS");
+    ok(css.includes(".agp .payq svg{") && css.includes(".agp .stprint{display:none}") && /@media print\{\s*\.agp \.stprint\{display:block/.test(css) && /@page stA4\{size:A4/.test(css), "CSS");
   });
 
   // ═══════════════ ฟิกซ์เจอร์ + HTTP ═══════════════
@@ -310,7 +310,7 @@ try {
     ok(text(m).includes(T("st.entries").replace("{n}", String(A(d.entries).length))), "จำนวนรายการผูกใบ");
     for (const e of A(d.entries)) if (e.bookingCode) ok(m.includes(`/bookings/${encodeURIComponent(String(e.bookingCode))}"`), `ลิงก์ ${String(e.bookingCode)}`);
     eq(m.includes(`href="/agent/${fx!.SA}/statements/pay"`), d.payAccount === true, "ปุ่มไปแผงจ่าย = payAccount");
-    ok(!/data-qr=/.test(html) && !/data:image\/svg\+xml/.test(m.replace(/<div class="stprint"[\s\S]*$/, "")), "มี QR ในหน้ารายละเอียด");
+    ok(!/data-qr=/.test(html) && !/<svg[^>]*role="img"/.test(m), "มี QR ในหน้ารายละเอียด");
     const pr = m.slice(m.indexOf('<div class="stprint"')); ok(pr.length > 20 && text(pr).includes(lit(T("st.printCopy"))) && text(pr).includes(String(d.agentName)) && text(pr).includes(T("st.printEntries").replace("{n}", String(A(d.entries).length))), "ใบพิมพ์");
   });
   await st("H-3", "[http] รหัสใบจาก URL ผ่านบริการที่กรองตามบัญชี (IDOR): ใบร่างของบัญชีเดียวกัน · รหัสที่ไม่มี · รหัสผิดรูป ⇒ กล่อง 'ไม่พบใบแจ้งยอดนี้' ไม่มีตัวเลข · ใบ VOID (05ค-2b) ⇒ ยอดเดิมขีดฆ่า + คงเหลือ '—' + ไม่มีปุ่มจ่าย/พิมพ์", async () => {
@@ -334,11 +334,12 @@ try {
     const m = mainOf(html); const tx = text(m);
     eq(/data-amount="pay">([^<]*)</.exec(m)?.[1], B2(pay.amountSatang), "ยอด"); eq(/data-ref="pay">([^<]*)</.exec(m)?.[1], String(pay.refText), "เลขอ้างอิง");
     ok(tx.includes(String(pay.receiverName)) && (!pay.promptpayIdMasked || tx.includes(String(pay.promptpayIdMasked))), "ผู้รับ/ไอดีปิดบัง");
+    // เมทริกซ์ QR ของ payload บริการ → path แบบเดียวกับ PortalQr (สร้างซ้ำแล้วเทียบสตริง)
     const QRM = R(await import("qrcode" as string)); const QRD = R(QRM.default);
-    const toSvg = (typeof QRD.toDataURL === "function" ? QRD.toString : QRM.toString) as AnyFn;
-    const svg = String(await toSvg(String(pay.payload), { type: "svg", margin: 1, errorCorrectionLevel: "M" }));
-    const src = /<img[^>]*src="(data:image\/svg\+xml;base64,[^"]+)"[^>]*data-qr="pay"/.exec(m)?.[1] ?? /data-qr="pay"[^>]*src="([^"]+)"/.exec(m)?.[1];
-    eq(src, `data:image/svg+xml;base64,${Buffer.from(svg, "utf8").toString("base64")}`, "รูป QR ≠ payload ของบริการ");
+    const create = (typeof QRD.create === "function" ? QRD.create : QRM.create) as unknown as (v: string, o: unknown) => { modules: { size: number; get: (r: number, c: number) => unknown } };
+    const mx = create(String(pay.payload), { errorCorrectionLevel: "M" }).modules; const parts: string[] = [];
+    for (let r0 = 0; r0 < mx.size; r0++) for (let c0 = 0; c0 < mx.size; c0++) if (mx.get(r0, c0)) parts.push(`M${c0 + 2} ${r0 + 2}h1v1h-1z`);
+    const qrBox = m.slice(m.indexOf('data-qr="pay"')); eq(/<path d="([^"]+)"/.exec(qrBox)?.[1], parts.join(""), "รูป QR ≠ payload ของบริการ");
     eq(decodePP(String(pay.payload)).amountSatang, num(pay.amountSatang), "ถอด payload");
     ok(tx.includes(T("pay.noDouble")) && tx.includes(T("pay.noRef")) && tx.includes(lit(T("pay.step2"))), "ข้อความกันโอนซ้ำ/เลขอ้างอิง");
     const full = decodePP(String(pay.payload)).id ?? ""; ok(full.length > 4 && !html.includes(full), "ไอดีพร้อมเพย์เต็มหลุดในหน้า");
@@ -348,7 +349,7 @@ try {
     for (const path of ["/statements", `/statements/${codes[0] ?? "ST-X"}`, "/statements/pay"]) {
       const html = await page200(P(path), "sal"); const m = mainOf(html);
       ok(/data-stbox="forbidden"/.test(m) && text(m).includes(T("st.forbidden")), `${path}: ไม่ใช่กล่องห้าม`);
-      ok(!codes.filter((c) => !path.includes(c)).some((c) => html.includes(c)) && !(codes[0] && text(m).includes(codes[0])) && !/data-qr=|data:image\/svg/.test(html) && (!pay.amountSatang || !html.includes(N2(pay.amountSatang))), `${path}: ข้อมูลหลุดถึงฝ่ายขาย`);
+      ok(!codes.filter((c) => !path.includes(c)).some((c) => html.includes(c)) && !(codes[0] && text(m).includes(codes[0])) && !/data-qr=/.test(html) && (!pay.amountSatang || !html.includes(N2(pay.amountSatang))), `${path}: ข้อมูลหลุดถึงฝ่ายขาย`);
     }
     eq([R(await svc("portalStatements", "sal", {})).code, R(await svc("portalStatement", "sal", { code: codes[0] ?? "ST-X" })).code, R(await svc("portalPay", "sal", {})).code], ["FORBIDDEN", "FORBIDDEN", "FORBIDDEN"], "บริการ SALES");
     const ac = mainOf(await page200(P("/statements"), "acct")); ok(codes.every((c) => ac.includes(c)), "ฝ่ายบัญชีเห็นรายการ");
