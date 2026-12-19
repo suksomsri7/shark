@@ -87,7 +87,7 @@ async function availabilityImpl(actor: unknown, input: unknown, opts?: AgentSell
     const i = parseIn(AVAIL_INPUT, input);
     const now = nowOf(opts);
     const { seat: s, found: p } = await seatOf(actor, async (db, tenantId) =>
-      (await db.$queryRaw<{ id: string; unitId: string; productType: string }[]>`SELECT "id", "unitId", "productType"::text AS "productType" FROM "TripProduct" WHERE "tenantId" = ${tenantId} AND "id" = ${i.productId} AND "status" = 'ACTIVE'`)[0] ?? null, // Q1: ไม่เปิดขาย = ไม่มีจริง
+      (await db.$queryRaw<{ id: string; unitId: string; productType: string }[]>`SELECT "id", "unitId", "productType"::text AS "productType" FROM "TripProduct" WHERE "tenantId" = ${tenantId} AND "id" = ${i.productId} AND "status" = 'ACTIVE' AND "productType" <> 'LIVEABOARD'`)[0] ?? null, // Q1: ไม่เปิดขาย = ไม่มีจริง · TRIPS L1.5a1b ▸ M6: สินค้าเรือ = ไม่มีจริงทางเอเจนซี่ (จน L1.12) ◂
       (x) => x.unitId,
       scope,
       scope ? PORTAL_READ_ROLES : SELL_ROLES, // A2.1a ตาราง §3: พอร์ทัล ACCOUNTING ดูที่ว่างได้ (ทางเดิมคง OWNER ADMIN SALES)

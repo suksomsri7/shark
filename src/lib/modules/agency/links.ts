@@ -195,9 +195,9 @@ export async function createAgentLink(
     let productId: string | null = null;
     let refUnit: string | null = unitId;
     if (i.productId !== undefined) {
-      const p = (await g.db.$queryRaw<{ id: string; unitId: string; status: string }[]>`
-        SELECT "id", "unitId", "status" FROM "TripProduct" WHERE "id" = ${i.productId} AND "tenantId" = ${g.tenantId}`)[0];
-      if (!p || p.status === "ARCHIVED" || (unitId !== null && p.unitId !== unitId)) stop("NOT_FOUND");
+      const p = (await g.db.$queryRaw<{ id: string; unitId: string; status: string; productType: string }[]>`
+        SELECT "id", "unitId", "status", "productType"::text AS "productType" FROM "TripProduct" WHERE "id" = ${i.productId} AND "tenantId" = ${g.tenantId}`)[0];
+      if (!p || p.status === "ARCHIVED" || p.productType === "LIVEABOARD" || (unitId !== null && p.unitId !== unitId)) stop("NOT_FOUND"); // TRIPS L1.5a1b ▸ M6: ไม่รับสินค้าเรือ (จน L1.12) ◂
       if (!g.unrestricted && !g.member.unitAccess.includes(p.unitId)) stop("NOT_FOUND");
       productId = p.id;
       refUnit = p.unitId;

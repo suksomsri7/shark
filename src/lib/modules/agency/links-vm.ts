@@ -253,8 +253,8 @@ export async function loadAgentLinksVM(ctx: { tenantId: string; actorUserId: str
   const tenant = (await g.db.$queryRaw<{ slug: string }[]>`SELECT "slug" FROM "Tenant" WHERE "id" = ${g.tenantId}`)[0] ?? null;
   const origin = appOrigin();
 
-  const products = await g.db.$queryRaw<{ id: string; slug: string; title: unknown; status: string }[]>`
-    SELECT "id", "slug", "title", "status" FROM "TripProduct" WHERE "tenantId" = ${g.tenantId} AND "unitId" = ${unit.id} AND "status" <> 'ARCHIVED' ORDER BY "createdAt", "id" LIMIT 200`;
+  const products = await g.db.$queryRaw<{ id: string; slug: string; title: unknown; status: string; productType: string }[]>`
+    SELECT "id", "slug", "title", "status", "productType"::text AS "productType" FROM "TripProduct" WHERE "tenantId" = ${g.tenantId} AND "unitId" = ${unit.id} AND "status" <> 'ARCHIVED' ORDER BY "createdAt", "id" LIMIT 200`;
   const prodOf = new Map(products.map((x) => [x.id, x]));
   const allAccs = await g.db.agentAccount.findMany({ where: { tenantId: g.tenantId, status: { not: "CLOSED" } }, select: { id: true, code: true, legalName: true, status: true, tierId: true, unitIds: true, identityId: true }, orderBy: [{ legalName: "asc" }, { id: "asc" }], take: 500 });
   const seeAcc = (a: { unitIds: string[] }) => g.unrestricted || a.unitIds.length === 0 || a.unitIds.some((u) => g.member.unitAccess.includes(u));
@@ -384,7 +384,7 @@ export async function loadAgentLinksVM(ctx: { tenantId: string; actorUserId: str
       hasOrigin: origin !== "",
       links,
       agents,
-      products: products.filter((x) => x.status === "ACTIVE").map((x) => ({ id: x.id, slug: x.slug, titleTh: i18nOf(x.title, "th") ?? x.slug, titleEn: i18nOf(x.title, "en") })),
+      products: products.filter((x) => x.status === "ACTIVE" && x.productType !== "LIVEABOARD").map((x) => ({ id: x.id, slug: x.slug, titleTh: i18nOf(x.title, "th") ?? x.slug, titleEn: i18nOf(x.title, "en") })), // TRIPS L1.5a1b ▸ M6: ไม่มีสินค้าเรือ ◂
       results,
     },
   };
