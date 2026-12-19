@@ -3,7 +3,7 @@ import { lockHrSettings, writeHrSettingsKeys } from "./settings-lock"; // HR-SET
 import { Prisma } from "@prisma/client"; // HR H0.6 r3 ▸ ค่า (Prisma.join) ไม่ใช่แค่ type ◂
 // CRM C3.3 ▸ `hr.payroll.paid` ยิงใน tx เดียวกับการปิดรอบ (markPaid) ◂
 import { emitOutbox } from "@/lib/core/outbox";
-import { reverseEntry, payrollPayDatesInTx } from "@/lib/modules/account"; // TAXOPT F3 ▸ วันจ่ายจริงของรอบที่จ่ายข้ามปี (ยอดสะสม) ◂ // audit 1214 RV3 (M1) ▸ postPayrollJV (ไม่มีคีย์) ไม่มีผู้เรียกแล้ว ◂
+import { reverseEntry, payrollPayDatesInTx, bookDayOpen } from "@/lib/modules/account"; // TAXOPT F3 ▸ วันจ่ายจริงของรอบที่จ่ายข้ามปี (ยอดสะสม) ◂ // audit 1214 RV3 (M1) ▸ postPayrollJV (ไม่มีคีย์) ไม่มีผู้เรียกแล้ว ◂
 import { payrollBookOf, payrollLinkRemoved as payrollLinkRemovedOf, linkPayrollBook, postPayrollAccrualJV, postPayrollPayJV, reversePayrollRunJV, payrollPayAccountsOf, postPayrollV1KeyedJV } from "@/lib/modules/account";
 import { journalEntryBookOf, payrollEntryStateInTx, payrollOwnerOk, setPayrollLinkPosting } from "@/lib/modules/account"; // HR H3.7 ▸ fix r1 F1–F7 ◂ // HR H3.7 ▸ บัญชีเงินเดือนรุ่น 2 (ตั้งค้างจ่าย · จ่าย · กลับรายการ) ผ่าน facade บัญชีเท่านั้น ◂
 import { accrualAmountsV2, payrollAccrualDay, paidOnOk, REFUND_OF_PREFIX, refundClaimIdOf, type AccrualBound, type AccrualItem, type RefundClaim } from "./payroll-journal-rules"; // HR H3.7 ◂
@@ -1284,9 +1284,11 @@ export async function reverseRun(
   runId: string,
   reason?: string,
   actor?: PayrollActor,
+  /** TAXOPT-REVIEW ข้อ 8 ▸ onlyApproved = กลับได้เฉพาะรอบที่ยัง APPROVED (ตรวจใต้ล็อกแถว · PAID = BAD_STATUS) — ทาง "คำนวณใหม่" ของขั้นจ่ายข้ามปี ◂ */
+  rOpts?: { onlyApproved?: boolean },
 ): Promise<{ ok: boolean; note: string; code?: ReverseRefusalCode }> {
   const id = typeof runId === "string" ? runId.trim() : "";
-  { const h37 = id ? await reverseRunH37(ctx, id, reason, actor) : null; if (h37) return h37; } // HR H3.7 ▸ รอบที่ลงบัญชีแบบ 2 ขั้น (สมุดที่บันทึกไว้) · รอบรุ่น 2 ที่ไม่ได้ลงบัญชี (Q1) ◂
+  { const h37 = id ? await reverseRunH37(ctx, id, reason, actor, rOpts) : null; if (h37) return h37; } // HR H3.7 ▸ รอบที่ลงบัญชีแบบ 2 ขั้น (สมุดที่บันทึกไว้) · รอบรุ่น 2 ที่ไม่ได้ลงบัญชี (Q1) ◂
   const db = tenantDb(ctx);
   const pre = id ? await db.hrPayrollRun.findFirst({ where: { id, systemId: ctx.systemId }, select: { periodKey: true, journalEntryId: true } }) : null;
   if (!pre) return reverseRefused(ctx, actor, id, "NOT_FOUND");
@@ -1308,6 +1310,7 @@ export async function reverseRun(
     if (cur.status === "REVERSED") return { ok: false, code: "ALREADY_REVERSED" };
     if (!cur.journalEntryId) return { ok: false, code: "NO_JV" };
     if (cur.status !== "APPROVED" && cur.status !== "PAID") return { ok: false, code: "BAD_STATUS" };
+    if (rOpts?.onlyApproved && cur.status !== "APPROVED") return { ok: false, code: "BAD_STATUS" }; // TAXOPT-REVIEW ข้อ 8 ◂
     const claimed = await tx.$executeRaw`
       UPDATE "HrPayrollRun"
       SET "status" = 'REVERSED'::"PayrollRunStatus", "reversedAt" = (now() AT TIME ZONE 'UTC'), "reversedById" = ${actor?.userId ?? null},
@@ -1352,7 +1355,7 @@ export async function reverseRun(
       ? await tenantDb({ tenantId: ctx.tenantId, systemId: acct.id }).$transaction(work, REVERSE_TX_OPTS)
       : await tenantDb(ctx).$transaction(work, REVERSE_TX_OPTS);
   } catch (e) {
-    if (e instanceof H37Reroute) return (await reverseRunH37(ctx, id, reason, actor)) ?? reverseRefused(ctx, actor, id, "TX_FAILED"); // HR H3.7 ◂
+    if (e instanceof H37Reroute) return (await reverseRunH37(ctx, id, reason, actor, rOpts)) ?? reverseRefused(ctx, actor, id, "TX_FAILED"); // HR H3.7 ◂
     if (e instanceof CarryBoundRefusal) return { ...(await reverseRefused(ctx, actor, id, "CARRY_BOUND" as unknown as ReverseRefusalCode)), note: RUN2_TEXT.carryBound }; // HR H3.4 ◂
     if (e instanceof LaterRunRefusal) return { ...(await reverseRefused(ctx, actor, id, "LATER_RUN" as unknown as ReverseRefusalCode)), note: RUN2_TEXT.laterRun }; // HR H3.4 ▸ fix r1 F5 ◂
     if (e instanceof RefundBoundRefusal) return { ...(await reverseRefused(ctx, actor, id, "REFUND_BOUND" as unknown as ReverseRefusalCode)), note: e.note }; // HR MONEY-2 ▸ R1 (ข้อความตามสถานะของรอบที่ผูก — F3) ◂
@@ -3565,6 +3568,10 @@ export const PAY_YEAR_TEXT = {
   recalcDone: "กลับรายการรอบเดิมแล้ว และสร้างรอบใหม่ของงวดเดิมตามวันที่จ่ายจริง — ตรวจและอนุมัติรอบใหม่ก่อนจ่าย",
   recalcCreateFailed: "กลับรายการรอบเดิมแล้ว แต่สร้างรอบใหม่ไม่สำเร็จ — สร้างรอบของงวดนี้ใหม่ด้วยวันจ่ายจริงที่หน้ารอบจ่าย",
   recalcNoViewer: "ต้องเลือกจากหน้ารอบจ่าย",
+  // TAXOPT-REVIEW ข้อ 8 ◂
+  recalcPaid: "รอบนี้ถูกบันทึกจ่ายไปแล้ว (อาจจากอีกหน้าจอ) — คำนวณใหม่ไม่ได้ ไม่มีอะไรถูกกลับรายการ",
+  // TAXOPT-REVIEW ข้อ 9 ▸ ค่าใช้จ่ายเงินเดือนเป็นของงวดที่ทำงาน (เกณฑ์สิทธิ ม.65 ว.2) — รอบใหม่ของงวดเดิมตั้งค้างจ่ายในงวดเดิม · ภาษีหัก ณ ที่จ่ายตามวันจ่าย (ม.50(1)) ◂
+  recalcPeriodClosed: "งวดบัญชีของวันตั้งค้างจ่ายรอบใหม่ปิดแล้ว — รอบที่คำนวณใหม่ยังเป็นงวดเดิมจึงต้องตั้งค้างจ่ายในงวดบัญชีนั้น (ภาษีหัก ณ ที่จ่ายตามวันจ่ายจริง) · เปิดงวดบัญชีนั้นก่อน หรือเลือก \"จ่ายตามที่คำนวณไว้\" — ยังไม่มีอะไรถูกกลับรายการ",
 } as const;
 /** ปีภาษี (ปีปฏิทิน · ม.50(1)) ของวัน YYYY-MM-DD */
 const taxYearOfDay = (day: string): number => Number(day.slice(0, 4));
@@ -3584,6 +3591,12 @@ export async function markPaidRun(ctx: Ctx, runId: string, opts: MarkPaidRunOpts
     if (!run) return { ok: false, note: H37_NOT_APPROVED, code: "NOT_APPROVED" };
     if (run.status === "PAID") return { ok: false, note: H37_TEXT.alreadyPaid, code: "ALREADY_PAID" };
     if (!run.accountSystemId) {
+      // TAXOPT-REVIEW ข้อ 13 ▸ รอบที่ไม่มีสมุด จ่าย = วันนี้ ⇒ ด่านปีภาษีเดียวกัน (วันนี้ vs วันจ่ายตามแผน) · จ่ายตามที่คำนวณไว้ = วันจ่ายของรอบ (ไม่มี JV จ่าย)
+      //   ย้ายเป็นวันนี้ ให้ 1ก/50 ทวิ/ปีสลิป/ยอดสะสมนับในปีที่จ่ายจริงแบบเดียวกับรอบที่มีสมุด ◂
+      const nbToday = h37BkkDay(opts.now ?? new Date());
+      const nbGate = run.status === "APPROVED" ? await payYearGate(ctx, id, run.periodKey, nbToday, opts) : { keep: null }; // ร่าง/อื่น = ปฏิเสธเดิมใน tx ◂
+      if ("stop" in nbGate) return nbGate.stop;
+      const nbKeep = nbGate.keep;
       const r = await tenantDb(ctx).$transaction(async (t) => {
         const tx = t as unknown as Prisma.TransactionClient;
         await lockRunPeriod(tx, ctx, run.periodKey);
@@ -3592,7 +3605,11 @@ export async function markPaidRun(ctx: Ctx, runId: string, opts: MarkPaidRunOpts
         if (!cur || cur.status !== "APPROVED") return "NO" as const;
         if (!(await runFinalizedInTx(tx, ctx, id))) return "POSTING" as const;
         if ((await tx.$queryRaw<{ a: string | null }[]>`SELECT "accountSystemId" AS "a" FROM "HrPayrollRun" WHERE "id" = ${id} AND "tenantId" = ${ctx.tenantId} AND "systemId" = ${ctx.systemId}`)[0]?.a) return "BOOKED" as const;
-        const upd = await tx.$executeRaw`
+        const upd = nbKeep
+          ? await tx.$executeRaw`
+          UPDATE "HrPayrollRun" SET "status" = 'PAID'::"PayrollRunStatus", "payDate" = ${new Date(`${nbToday}T12:00:00+07:00`)}
+          WHERE "id" = ${id} AND "tenantId" = ${ctx.tenantId} AND "systemId" = ${ctx.systemId} AND "status" = 'APPROVED'::"PayrollRunStatus" AND "accountSystemId" IS NULL`
+          : await tx.$executeRaw`
           UPDATE "HrPayrollRun" SET "status" = 'PAID'::"PayrollRunStatus"
           WHERE "id" = ${id} AND "tenantId" = ${ctx.tenantId} AND "systemId" = ${ctx.systemId} AND "status" = 'APPROVED'::"PayrollRunStatus" AND "accountSystemId" IS NULL`;
         if (upd !== 1) return "NO" as const;
@@ -3603,6 +3620,8 @@ export async function markPaidRun(ctx: Ctx, runId: string, opts: MarkPaidRunOpts
       if (r === "PAID") return { ok: false, note: H37_TEXT.alreadyPaid, code: "ALREADY_PAID" };
       if (r === "POSTING") return { ok: false, note: RUN2_TEXT.posting, code: "POSTING" };
       if (r !== "OK") return { ok: false, note: H37_NOT_APPROVED, code: "NOT_APPROVED" };
+      if (nbKeep) // TAXOPT-REVIEW ข้อ 13 ▸ (ข) ของรอบที่ไม่มีสมุด: เหตุผล + ผู้กดจริง + วันจ่ายตามแผนเดิม ◂
+        await writeAudit({ tenantId: ctx.tenantId, actorType: "USER", actorId: opts.actor?.userId ?? null, action: "hr.payroll.pay.yearKeep", targetType: "HrPayrollRun", targetId: id, after: { runId: id, periodKey: run.periodKey, paidOn: nbToday, plannedYear: nbKeep.plannedYear, paidYear: nbKeep.paidYear, reason: nbKeep.reason, actorId: opts.actor?.userId ?? null, noBook: true } });
       return { ok: true, note: H37_PAID };
     }
     return markPaidBookedH37(ctx, id, run.periodKey, run.accountSystemId, opts);
@@ -3619,19 +3638,9 @@ async function markPaidBookedH37(ctx: Ctx, id: string, periodKey: string, book: 
   const paidOn = typeof opts.paidOn === "string" && opts.paidOn ? opts.paidOn : today;
   if (!paidOnOk(periodKey, paidOn, today)) return { ok: false, note: H37_TEXT.payDate, code: "PAY_DATE" };
   // TAXOPT F3 ▸ ปีภาษีของวันจ่ายจริง ≠ ของวันจ่ายตามแผน ⇒ ต้องเลือก (ไม่เลือก = ปฏิเสธ ไม่เขียนอะไร) ◂
-  const planned = await tenantDb(ctx).hrPayrollRun.findFirst({ where: { id, tenantId: ctx.tenantId, systemId: ctx.systemId }, select: { payDate: true } });
-  const plannedYear = planned ? taxYearOfDay(bkkDay(planned.payDate)) : taxYearOfDay(paidOn);
-  const paidYear = taxYearOfDay(paidOn);
-  let yearKeep: { plannedYear: number; paidYear: number; reason: string } | null = null;
-  if (plannedYear !== paidYear) {
-    const choice = opts.yearChoice;
-    if (choice !== "recalculate" && choice !== "pay_as_calculated") return { ok: false, note: PAY_YEAR_TEXT.changed, code: "PAY_YEAR_CHANGED" };
-    if (choice === "recalculate") return recalcRunForPayYear(ctx, id, periodKey, paidOn, plannedYear, paidYear, opts);
-    const reason = typeof opts.yearReason === "string" ? opts.yearReason.trim().slice(0, 500) : "";
-    if ([...reason].length < 5) return { ok: false, note: PAY_YEAR_TEXT.reason, code: "PAY_YEAR_REASON" };
-    if (!opts.actor?.userId) return { ok: false, note: PAY_YEAR_TEXT.recalcNoViewer, code: "PAY_YEAR_CHANGED" };
-    yearKeep = { plannedYear, paidYear, reason };
-  }
+  const gate = await payYearGate(ctx, id, periodKey, paidOn, opts);
+  if ("stop" in gate) return gate.stop;
+  const yearKeep = gate.keep;
   let r: "OK" | "NO" | "POSTING" | "PAID";
   try {
     r = await tenantDb({ tenantId: ctx.tenantId, systemId: book }).$transaction(async (t) => {
@@ -3675,10 +3684,37 @@ async function markPaidBookedH37(ctx: Ctx, id: string, periodKey: string, book: 
  *   ของงวดเดิม วันจ่าย = วันจ่ายจริง (createPayrollRunV2 ⇒ ยอดสะสม ytdPriorV2 ของปีที่จ่าย) — รอบใหม่เป็นร่าง ต้องอนุมัติตามขั้นปกติก่อนจ่าย
  *   ไม่แก้ตัวเลขของรอบที่อนุมัติแล้ว · โยงกันด้วยหมายเหตุของทั้งสองรอบ + AuditLog hr.payroll.pay.yearRecalc ◂
  */
+/**
+ * TAXOPT F3 ▸ ด่านปีภาษีของขั้นจ่าย (ทั้งรอบที่มีสมุด — วันจ่ายจริงที่กรอก — และรอบที่ไม่มีสมุด — วันนี้ · TAXOPT-REVIEW ข้อ 13):
+ *   ปีของ `paidOn` = ปีของวันจ่ายตามแผน ⇒ { keep: null } (ทางเดิม) · ต่างปี + ไม่เลือก ⇒ PAY_YEAR_CHANGED · recalculate ⇒ ผลของการคำนวณใหม่ ·
+ *   pay_as_calculated + เหตุผล ≥ 5 ⇒ { keep } (ผู้เรียกจ่ายแล้วลง AuditLog) ◂
+ */
+async function payYearGate(ctx: Ctx, id: string, periodKey: string, paidOn: string, opts: MarkPaidRunOpts): Promise<{ stop: { ok: boolean; note: string; code?: string; newRunId?: string } } | { keep: { plannedYear: number; paidYear: number; reason: string } | null }> {
+  const planned = await tenantDb(ctx).hrPayrollRun.findFirst({ where: { id, tenantId: ctx.tenantId, systemId: ctx.systemId }, select: { payDate: true } });
+  const plannedYear = planned ? taxYearOfDay(bkkDay(planned.payDate)) : taxYearOfDay(paidOn);
+  const paidYear = taxYearOfDay(paidOn);
+  if (plannedYear === paidYear) return { keep: null };
+  const choice = opts.yearChoice;
+  if (choice !== "recalculate" && choice !== "pay_as_calculated") return { stop: { ok: false, note: PAY_YEAR_TEXT.changed, code: "PAY_YEAR_CHANGED" } };
+  if (choice === "recalculate") return { stop: await recalcRunForPayYear(ctx, id, periodKey, paidOn, plannedYear, paidYear, opts) };
+  const reason = typeof opts.yearReason === "string" ? opts.yearReason.trim().slice(0, 500) : "";
+  if ([...reason].length < 5) return { stop: { ok: false, note: PAY_YEAR_TEXT.reason, code: "PAY_YEAR_REASON" } };
+  if (!opts.actor?.userId) return { stop: { ok: false, note: PAY_YEAR_TEXT.recalcNoViewer, code: "PAY_YEAR_CHANGED" } };
+  return { keep: { plannedYear, paidYear, reason } };
+}
+
 async function recalcRunForPayYear(ctx: Ctx, id: string, periodKey: string, paidOn: string, plannedYear: number, paidYear: number, opts: MarkPaidRunOpts): Promise<{ ok: boolean; note: string; code?: string; newRunId?: string }> {
   if (!opts.viewer || !opts.actor?.userId) return { ok: false, note: PAY_YEAR_TEXT.recalcNoViewer, code: "PAY_YEAR_CHANGED" };
+  const cur = await tenantDb(ctx).hrPayrollRun.findFirst({ where: { id, tenantId: ctx.tenantId, systemId: ctx.systemId }, select: { status: true, accountSystemId: true } });
+  if (cur?.status === "PAID") return { ok: false, note: PAY_YEAR_TEXT.recalcPaid, code: "ALREADY_PAID" }; // TAXOPT-REVIEW ข้อ 8 (ด่านเร็ว · ด่านจริงอยู่ใต้ล็อกใน reverseRun) ◂
+  // TAXOPT-REVIEW ข้อ 9 ▸ รอบใหม่ของงวดเดิมตั้งค้างจ่ายในงวดเดิม (วันตั้งค้าง = payrollAccrualDay) — งวดบัญชีปิด/ล็อก ⇒ บอกตอนนี้ ก่อนกลับอะไร ◂
+  if (cur?.accountSystemId) {
+    const day = payrollAccrualDay(periodKey, paidOn);
+    if (day && !(await bookDayOpen(ctx.tenantId, cur.accountSystemId, day)).ok) return { ok: false, note: PAY_YEAR_TEXT.recalcPeriodClosed, code: "PERIOD_CLOSED" };
+  }
   const why = `ปีภาษีที่จ่ายจริง (${paidYear}) ต่างจากแผน (${plannedYear}) — คำนวณใหม่เป็นงวดของปี ${paidYear}`;
-  const rv = await reverseRun(ctx, id, why, opts.actor);
+  const rv = await reverseRun(ctx, id, why, opts.actor, { onlyApproved: true }); // TAXOPT-REVIEW ข้อ 8 ▸ PAID (อีกแท็บจ่ายก่อน) = ไม่กลับ ◂
+  if (!rv.ok && rv.code === "BAD_STATUS") return { ok: false, note: PAY_YEAR_TEXT.recalcPaid, code: "ALREADY_PAID" };
   if (!rv.ok) return { ok: false, note: rv.note, code: rv.code };
   const created = await createPayrollRunV2(ctx, opts.viewer, { periodKey, payDate: new Date(`${paidOn}T12:00:00+07:00`) }, { actor: opts.actor });
   const newRunId = created.ok ? created.id : null;
@@ -3688,6 +3724,40 @@ async function recalcRunForPayYear(ctx: Ctx, id: string, periodKey: string, paid
   await writeAudit({ tenantId: ctx.tenantId, actorType: "USER", actorId: opts.actor.userId, action: "hr.payroll.pay.yearRecalc", targetType: "HrPayrollRun", targetId: id, after: { fromRunId: id, toRunId: newRunId, periodKey, paidOn, plannedYear, paidYear, createCode: created.ok ? null : created.code } });
   if (!created.ok) return { ok: false, note: PAY_YEAR_TEXT.recalcCreateFailed, code: "PAY_YEAR_RECALC_CREATE" };
   return { ok: true, note: PAY_YEAR_TEXT.recalcDone, code: "PAY_YEAR_RECALC", newRunId: created.id };
+}
+/**
+ * TAXOPT-REVIEW ข้อ 12 ▸ รอบก่อนหน้า (PAID · พนักงานร่วมกับรอบนี้) ที่ "จ่ายจริงในปีภาษีของรอบนี้แต่แผนอยู่ปีอื่น" และจ่ายก่อนวันจ่ายของรอบนี้
+ *   ⇒ ยอดสะสม (ytdPriorV2 · priorPayDayOf) ของรอบนี้รวมรอบเหล่านั้น — ภาษีของรอบนี้จึงรวมส่วนชดเชย (ม.50(1) หักต่อคราวที่จ่าย) · หน้ารอบแสดงหมายเหตุ
+ *   รอบที่มีสมุด: วันจ่ายจริง = วันที่ของรายการจ่าย (ตัวอ่านเดียวกับ 1ก/50 ทวิ) · รอบที่ไม่มีสมุด: AuditLog hr.payroll.pay.yearKeep (noBook — วันจ่ายถูกย้ายเป็นวันจ่ายจริงแล้ว)
+ *   อ่านอย่างเดียว · ไม่เข้าลายนิ้วมือของรอบ ◂
+ */
+export async function payYearCatchUpOf(ctx: Ctx, runId: string): Promise<{ periodKey: string; paidOn: string }[]> {
+  const db = tenantDb(ctx);
+  const me = await db.hrPayrollRun.findFirst({ where: { id: runId, tenantId: ctx.tenantId, systemId: ctx.systemId }, select: { payDate: true, engineVersion: true, status: true } });
+  if (!me || me.engineVersion !== 2 || me.status === "REVERSED") return [];
+  const myDay = bkkDay(me.payDate);
+  const year = myDay.slice(0, 4);
+  const emps = (await db.hrPayrollItem.findMany({ where: { tenantId: ctx.tenantId, systemId: ctx.systemId, runId }, select: { employeeId: true } })).map((i) => i.employeeId);
+  if (!emps.length) return [];
+  const prior = await db.hrPayrollItem.findMany({ where: { tenantId: ctx.tenantId, systemId: ctx.systemId, employeeId: { in: emps }, runId: { not: runId }, run: { status: "PAID" } }, select: { runId: true }, distinct: ["runId"] });
+  const ids = prior.map((p) => p.runId);
+  if (!ids.length) return [];
+  const runs = await db.hrPayrollRun.findMany({ where: { id: { in: ids }, tenantId: ctx.tenantId, systemId: ctx.systemId }, select: { id: true, periodKey: true, payDate: true } });
+  const actual = await payrollPayDatesInTx(ctx.tenantId, ids, db as never);
+  const noBookKeep = new Map<string, string>();
+  for (const a of await db.auditLog.findMany({ where: { tenantId: ctx.tenantId, action: "hr.payroll.pay.yearKeep", targetType: "HrPayrollRun", targetId: { in: ids } }, select: { targetId: true, after: true } })) {
+    const af = (a.after ?? {}) as { noBook?: unknown; paidOn?: unknown; plannedYear?: unknown };
+    if (af.noBook === true && typeof af.paidOn === "string" && a.targetId && String(af.plannedYear ?? "") !== af.paidOn.slice(0, 4)) noBookKeep.set(a.targetId, af.paidOn);
+  }
+  const out: { periodKey: string; paidOn: string }[] = [];
+  for (const r of runs) {
+    const plan = bkkDay(r.payDate);
+    const act = actual.get(r.id);
+    const paidOn = act ? bkkDay(act) : noBookKeep.get(r.id);
+    const crossed = act ? paidOn!.slice(0, 4) !== plan.slice(0, 4) : !!paidOn;
+    if (paidOn && crossed && paidOn.slice(0, 4) === year && paidOn < myDay) out.push({ periodKey: r.periodKey, paidOn });
+  }
+  return out.sort((a, b) => (a.paidOn < b.paidOn ? -1 : a.paidOn > b.paidOn ? 1 : a.periodKey < b.periodKey ? -1 : 1));
 }
 /** the recorded book still exists as an ACTIVE ACCOUNT system of this tenant (raw SQL — callable inside a book-scoped tx) */
 async function h37BookAlive(tenantId: string, book: string, tx?: Prisma.TransactionClient): Promise<boolean> {
@@ -3701,7 +3771,7 @@ async function h37BookAlive(tenantId: string, book: string, tx?: Prisma.Transact
  *       reversed pay first then accrual (reverseEntry: mirrored lines, its key, today or the first day of the next open period); book gone ⇒ JV_REVERSE_FAILED
  *   (b) a finalized v2 run that has no entry and no book ⇒ reversed without accounting, note reverseNoBook (Q1)
  */
-async function reverseRunH37(ctx: Ctx, id: string, reason: string | undefined, actor: PayrollActor | undefined): Promise<{ ok: boolean; note: string; code?: ReverseRefusalCode } | null> {
+async function reverseRunH37(ctx: Ctx, id: string, reason: string | undefined, actor: PayrollActor | undefined, rOpts?: { onlyApproved?: boolean } /* TAXOPT-REVIEW ข้อ 8 ◂ */): Promise<{ ok: boolean; note: string; code?: ReverseRefusalCode } | null> {
   const pre = await tenantDb(ctx).hrPayrollRun.findFirst({ where: { id, tenantId: ctx.tenantId, systemId: ctx.systemId }, select: { periodKey: true, accountSystemId: true, engineVersion: true, inputDigest: true, journalEntryId: true, stepsJson: true } });
   if (!pre) return null;
   const book = pre.accountSystemId;
@@ -3719,6 +3789,7 @@ async function reverseRunH37(ctx: Ctx, id: string, reason: string | undefined, a
     if (!cur || cur.periodKey !== periodKey) return { ok: false, code: "NOT_FOUND" };
     if (cur.status === "REVERSED") return { ok: false, code: "ALREADY_REVERSED" };
     if (cur.status !== "APPROVED" && cur.status !== "PAID") return { ok: false, code: "BAD_STATUS" };
+    if (rOpts?.onlyApproved && cur.status !== "APPROVED") return { ok: false, code: "BAD_STATUS" }; // TAXOPT-REVIEW ข้อ 8 ▸ จ่ายไปแล้ว (อีกแท็บ) = ไม่กลับ · ใต้ล็อกแถว ◂
     const claimed = await tx.$executeRaw`
       UPDATE "HrPayrollRun"
       SET "status" = 'REVERSED'::"PayrollRunStatus", "reversedAt" = (now() AT TIME ZONE 'UTC'), "reversedById" = ${actor?.userId ?? null},

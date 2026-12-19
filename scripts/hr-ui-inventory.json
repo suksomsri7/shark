@@ -11229,6 +11229,31 @@
    "note": "ยกเลิก ยังไม่จ่าย (ปิดกล่อง)"
   },
   {
+   "page": "/app/sys/[id]/hr/payroll",
+   "testid": "hr-payyear-catchup",
+   "kind": "display",
+   "interactive": false,
+   "file": "src/lib/modules/hr/payroll-pay-year-ui.tsx",
+   "conditional": "รอบรุ่น 2 ที่ยอดสะสมรวมรอบก่อนหน้าซึ่งจ่ายจริงข้ามปีภาษี (จ่ายตามที่คำนวณไว้)",
+   "roles": [
+    "owner",
+    "payroll"
+   ],
+   "hiddenFor": [
+    "kiosk",
+    "member",
+    "staff",
+    "payrollSelf",
+    "manager"
+   ],
+   "expect": {
+    "type": "display"
+   },
+   "wo": "TAXOPT",
+   "oracle": "qc-hr-taxopt-f3",
+   "note": "หมายเหตุ: ภาษีของรอบนี้รวมส่วนปรับจากรอบที่จ่ายข้ามปี (TAXOPT-REVIEW ข้อ 12)"
+  },
+  {
    "page": "/app/sys/[id]/hr/settings",
    "testid": "hr-pay-unlinked",
    "kind": "display",

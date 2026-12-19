@@ -2,6 +2,7 @@
 //   ข้อความทั้งหมดจาก messages hr.payyear (th/en) · ฟอร์มส่งไป action ของกล่อง (payRunV2YearAction ผ่านหน้า) · testid hr-payyear-* (inventory wo TAXOPT)
 import Link from "next/link";
 import { getTranslations } from "next-intl/server";
+import { payYearCatchUpOf } from "./payroll"; // TAXOPT-REVIEW ข้อ 12 ◂
 
 const btn = "btn btn-primary min-h-[44px] text-sm";
 const ghost = "btn btn-ghost min-h-[44px] text-sm";
@@ -64,3 +65,15 @@ export async function PayYearDialog({ systemId, runId, periodKey, ask, pay }: { 
   );
 }
 // ◂ TAXOPT F3
+
+// TAXOPT-REVIEW ข้อ 12 ▸ หมายเหตุในหน้ารอบ: ภาษีหัก ณ ที่จ่ายของรอบนี้รวมยอดสะสมของรอบที่จ่ายจริงข้ามปี (จ่ายตามที่คำนวณไว้) — ไม่มี = ไม่แสดงอะไร ◂
+export async function PayYearCatchUpNote({ tenantId, systemId, runId }: { tenantId: string; systemId: string; runId: string }) {
+  const rows = await payYearCatchUpOf({ tenantId, systemId }, runId);
+  if (!rows.length) return null;
+  const t = await getTranslations("hr.payyear");
+  return (
+    <p role="note" className="rounded-2xl border border-[color:var(--color-line)] p-3 text-sm" data-testid="hr-payyear-catchup">
+      {t("catchUp", { runs: rows.map((r) => `${r.periodKey} (${r.paidOn})`).join(", "), year: rows[0]!.paidOn.slice(0, 4) })}
+    </p>
+  );
+}

@@ -1,21 +1,26 @@
 "use server";
 
 // payroll-pay-year-actions.ts — TAXOPT F3: action ของกล่องเลือก "วันจ่ายจริงอยู่คนละปีภาษีกับวันจ่ายตามแผน" (payroll-pay-year-ui.tsx)
-//   ด่านเดียวกับ payRunV2Action (hr.payroll.pay · ทุกสาขา · ระบบ HR ของร้าน) + ทางเลือกปีภาษี (yearChoice · yearReason)
+//   ด่านเดียวกับ payRunV2Action (hr.payroll.pay + ความลับเงินเดือน canViewPayroll · ทุกสาขา · ระบบ HR ของร้าน) + ทางเลือกปีภาษี (yearChoice · yearReason)
 //   recalculate = กลับรอบ + สร้างรอบใหม่ ⇒ ต้องมี hr.payroll.reverse + hr.payroll.create ด้วย · ผลปฏิเสธ = ข้อความคงที่ของบริการ
 //   payRunV2Action (ปุ่มจ่ายเดิม) ไม่แตะ: ไม่ส่งทางเลือก ⇒ บริการตอบ PAY_YEAR_CHANGED ⇒ หน้าเปิดกล่องนี้
 //   🔴 ไฟล์ "use server": export async function เท่านั้น
 import { revalidatePath } from "next/cache";
 import { requireTenant } from "@/lib/core/context";
-import { assertCan, ForbiddenError } from "@/lib/core/rbac";
+import { assertCan, canViewPayroll, ForbiddenError } from "@/lib/core/rbac";
 import { h37PageText, markPaidRun, PAY_YEAR_CHOICES, RUN2_RESULT_TEXT, RUN2_TEXT, type PayYearChoice } from "./payroll";
 import { hrViewerOf } from "./privacy";
 import { HrBranchError, hrScopeOf, isAllBranches } from "./scope";
 import { hrTargetOwned } from "./hr-target";
 
 type Auth = Awaited<ReturnType<typeof requireTenant>>;
-const can = (auth: Auth, action: string) =>
-  assertCan({ role: auth.active.role, unitAccess: (Array.isArray(auth.active.unitAccess) ? auth.active.unitAccess : []) as string[], permissions: auth.active.permissions as Record<string, unknown> }, { module: "hr", action });
+// TAXOPT-REVIEW ข้อ 4 ▸ ด่านเดียวกับ assertHrCan ของ payRunV2Action: สิทธิ์ของ action + ด่านความลับเงินเดือน (canViewPayroll = OWNER หรือ hr.payroll.read)
+//   — เดิมตรวจแค่ assertCan ⇒ MANAGER ที่ไม่มี hr.payroll.read จ่าย/กลับ/สร้างรอบผ่านกล่องนี้ได้ ◂
+const can = (auth: Auth, action: string) => {
+  const membership = { role: auth.active.role, unitAccess: (Array.isArray(auth.active.unitAccess) ? auth.active.unitAccess : []) as string[], permissions: auth.active.permissions as Record<string, unknown> };
+  assertCan(membership, { module: "hr", action });
+  if (!canViewPayroll(membership)) throw new ForbiddenError({ module: "hr", action });
+};
 
 export async function payRunV2YearAction(formData: FormData): Promise<{ ok: boolean; reason?: string; code?: string; newRunId?: string }> {
   const auth = await requireTenant();

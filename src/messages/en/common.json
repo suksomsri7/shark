@@ -2845,7 +2845,8 @@
       "reasonError": "Enter a reason of at least 5 characters",
       "keep": "Pay as calculated",
       "cancel": "Cancel, do not pay yet",
-      "recalcDone": "The original run was reversed and a new run for the same period was created on the actual pay date — review and approve the new run before paying"
+      "recalcDone": "The original run was reversed and a new run for the same period was created on the actual pay date — review and approve the new run before paying",
+      "catchUp": "The withholding tax of this run uses the {year} year-to-date figures, which include run {runs} that was actually paid in {year} as originally calculated — this run's tax therefore includes the catch-up that keeps the whole {year} tax right by payment date"
     }
   }
 }

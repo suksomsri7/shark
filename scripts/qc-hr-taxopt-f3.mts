@@ -29,6 +29,8 @@ const chk = (id: string, name: string, ok: boolean, exp: unknown, act: unknown) 
 };
 const all = (o: Record<string, unknown>) => Object.values(o).every((v) => v === true);
 
+const { AsyncLocalStorage } = await import("node:async_hooks");
+(globalThis as Any).AsyncLocalStorage ??= AsyncLocalStorage; // รอบแก้ ▸ ก่อน next/* (ขอบเขตคำขอของ server action · เหมือน qc-hr-priv-2) ◂
 const { P, coreHash } = await qc4Env(SUITE);
 const PAY = (await import("@/lib/modules/hr/payroll")) as Any;
 const OPM = (await import("@/lib/modules/hr/payroll-opening")) as Any;
@@ -72,22 +74,26 @@ async function runDb(): Promise<void> {
     await P.$executeRawUnsafe(`UPDATE "AppSystem" SET settings = jsonb_set(COALESCE(settings, '{}'::jsonb), '{hrPayroll}', COALESCE(settings->'hrPayroll', '{}'::jsonb) || '{"engineVersion": 2}'::jsonb) WHERE id = $1`, id);
     return id;
   };
-  const S = { A: await hrSys("ทีมคำนวณใหม่"), B: await hrSys("ทีมจ่ายตามเดิม"), N: await hrSys("ทีมปฏิเสธ") };
+  // รอบแก้ (TAXOPT-REVIEW): M = ด่านความลับเงินเดือน (ข้อ 4) · R/W = จ่าย/คำนวณใหม่ชนกัน (ข้อ 8) · K = งวดบัญชีปิด (ข้อ 9) · Q = ไม่มีสมุด (ข้อ 13)
+  const S = { A: await hrSys("ทีมคำนวณใหม่"), B: await hrSys("ทีมจ่ายตามเดิม"), N: await hrSys("ทีมปฏิเสธ"), M: await hrSys("ทีมด่านสิทธิ์"), R: await hrSys("ทีมสองแท็บ"), W: await hrSys("ทีมพร้อมกัน"), K: await hrSys("ทีมงวดปิด"), Q: await hrSys("ทีมไม่มีสมุด") };
   const book = async (n: string) => (await SYS.createSystem(TT, "ACCOUNT", `${n} ${tag}`)).id as string;
-  const BK = { A: await book("สมุด A"), B: await book("สมุด B"), N: await book("สมุด N") };
+  const BK: Record<string, string> = { A: await book("สมุด A"), B: await book("สมุด B"), N: await book("สมุด N"), M: await book("สมุด M"), R: await book("สมุด R"), W: await book("สมุด W"), K: await book("สมุด K") };
+  const SYSKEYS = ["A", "B", "N", "M", "R", "W", "K", "Q"] as const;
   const c = (s: keyof typeof S) => ({ tenantId: TT, systemId: S[s] });
   const E: Record<string, string> = {};
-  for (const s of ["A", "B", "N"] as const) {
+  for (const s of SYSKEYS) {
     E[s] = await fx.mkEmp(TT, S[s], `QC TX3 ${s}01 ${tag}`, { startDate: "2030-01-01", code: `${s}01` });
     await P.hrSalaryProfile.create({ data: { tenantId: TT, systemId: S[s], employeeId: E[s], baseSalarySatang: M, ssoEligible: true, personalDeductionJson: { spouse: false, children: 0 } } });
-    const lk = await PAY.setPayrollBook(c(s), V, { accountSystemId: BK[s] });
-    if (!lk?.ok) throw new Error(`setPayrollBook ${s}: ${short(lk)}`);
+    if (BK[s]) {
+      const lk = await PAY.setPayrollBook(c(s), V, { accountSystemId: BK[s] });
+      if (!lk?.ok) throw new Error(`setPayrollBook ${s}: ${short(lk)}`);
+    }
     const sv = await OPM.saveOpeningYtd(c(s), V, { employeeId: E[s], taxYear: 2031, ...OPEN, expectRev: null }, { now: T("2031-09-10T05:00:00Z") });
     if (!sv?.ok) throw new Error(`opening ${s}: ${short(sv)}`);
   }
   const ledgerId = async (sys: string, code: string) => ((await P.accountLedger.findFirst({ where: { systemId: sys, code } }))?.id ?? null) as string | null;
   const FIN: Record<string, string> = {};
-  for (const s of ["A", "B", "N"] as const) FIN[s] = (await P.accountFinance.create({ data: { tenantId: TT, systemId: BK[s], type: "BANK", name: `ธนาคาร ${s} ${tag}`, ledgerAccountId: await ledgerId(BK[s], "1010") } })).id;
+  for (const s of ["A", "B", "N", "M", "R", "W", "K"] as const) FIN[s] = (await P.accountFinance.create({ data: { tenantId: TT, systemId: BK[s], type: "BANK", name: `ธนาคาร ${s} ${tag}`, ledgerAccountId: await ledgerId(BK[s], "1010") } })).id;
   chk("S0", "ฟิกซ์เจอร์: 3 ระบบ HR รุ่น 2 + สมุด + บัญชีจ่าย + ยอดยกมา 2031 + กฎหมาย QC", Object.values(FIN).every(Boolean) && Object.values(E).every(Boolean), "ok", FIN);
 
   const create = (s: keyof typeof S, pk: string, payIso = PLAN[pk]!) => PAY.createPayrollRunV2(c(s), V, { periodKey: pk, payDate: T(payIso) }, { now: NOW, actor }).catch((e: unknown) => ({ ok: false, code: "THROW", reason: errText(e) }));
@@ -105,7 +111,7 @@ async function runDb(): Promise<void> {
   const audits = async (action: string) => (await P.auditLog.findMany({ where: { tenantId: TT, action }, orderBy: { createdAt: "asc" } })) as Any[];
   // รอบ ก.ย.–ธ.ค. 2031 ต่อระบบ: สร้าง · อนุมัติ · จ่ายตามแผน (ก.ย.–พ.ย.) · ธ.ค. อนุมัติแล้วรอจ่าย
   const dec: Record<string, string> = {};
-  for (const s of ["A", "B", "N"] as const) {
+  for (const s of SYSKEYS) {
     const got: number[] = [];
     for (const pk of ["2031-09", "2031-10", "2031-11", "2031-12"]) {
       const r = await create(s, pk);
@@ -114,11 +120,11 @@ async function runDb(): Promise<void> {
       if (!ap?.ok) throw new Error(`approve ${s} ${pk}: ${short(ap)}`);
       got.push(Number((await item(r.id))?.whtSatang ?? -1));
       if (pk !== "2031-12") {
-        const pd = await pay(s, r.id, bkk(PLAN[pk]!));
+        const pd = await pay(s, r.id, bkk(PLAN[pk]!), { now: T(PLAN[pk]!) }); // จ่ายตามแผน ณ วันจ่าย (รอบไม่มีสมุดจ่าย = "วันนี้")
         if (!pd?.ok) throw new Error(`pay ${s} ${pk}: ${short(pd)}`);
       } else dec[s] = r.id;
     }
-    chk(`S1.${s}`, `ระบบ ${s}: ก.ย.–ธ.ค. 2031 = 17,084 × 4 (ยอดยกมา + 4 งวด = 205,000 · positive control)`, canon(got) === canon([17_084, 17_084, 17_084, 17_084]) && OPEN.whtSatang + 4 * 17_084 === LIT.annual, [17_084, 17_084, 17_084, 17_084], got);
+    if (s === "A" || s === "B" || s === "N") chk(`S1.${s}`, `ระบบ ${s}: ก.ย.–ธ.ค. 2031 = 17,084 × 4 (ยอดยกมา + 4 งวด = 205,000 · positive control)`, canon(got) === canon([17_084, 17_084, 17_084, 17_084]) && OPEN.whtSatang + 4 * 17_084 === LIT.annual, [17_084, 17_084, 17_084, 17_084], got);
   }
 
   // ── S2 ค่าเริ่ม: ปฏิเสธ ไม่เขียนอะไร ──
@@ -208,6 +214,72 @@ async function runDb(): Promise<void> {
     }), { inc32, tax32 }, { p32: [sumOf(p32, "amountSatang"), sumOf(p32, "taxSatang")], p31: [sumOf(p31, "amountSatang"), sumOf(p31, "taxSatang")], cert: [cert?.totalSatang, cert?.totalTaxSatang, is?.ok ? "" : is], slip: [h?.ok, y.incomeSatang, y.taxSatang, y.count] });
   }
   void payOnly;
+
+  // ═══ รอบแก้ (TAXOPT-REVIEW) ═══
+  // ── S7 ข้อ 4: action ของกล่อง ต้องผ่านด่านความลับเงินเดือน (OWNER หรือ hr.payroll.read) แบบเดียวกับปุ่มจ่าย ──
+  {
+    const mgr = await fx.mkUser(TT, "mgrnoread", `QC TX3 mgr ${tag}`, "MANAGER", ["*"], { "hr.payroll.pay": true, "hr.payroll.reverse": true, "hr.payroll.create": true });
+    const YA = (await import("@/lib/modules/hr/payroll-pay-year-actions")) as Any;
+    const form = (choice: string) => { const f = new FormData(); for (const [k, v] of Object.entries({ systemId: S.M, runId: dec.M!, paidOn: "2032-01-05", financeAccountId: FIN.M!, yearChoice: choice, yearReason: "ผู้จัดการจ่ายตามเดิม" })) f.set(k, v); return f; };
+    const asWho = (cookie: string, choice: string) => inScope(cookie, `/app/sys/${S.M}/hr/payroll`, () => YA.payRunV2YearAction(form(choice))).catch((e: unknown) => ({ ok: false, reason: `THROW ${errText(e)}` }));
+    const m1 = await asWho(mgr.cookie, "pay_as_calculated");
+    const m2 = await asWho(mgr.cookie, "recalculate");
+    const o1 = await asWho(owner.cookie, "pay_as_calculated");
+    const st = (await runOf(dec.M))?.status;
+    chk("S7.1", "MANAGER มี hr.payroll.pay/reverse/create แต่ไม่มี hr.payroll.read: กล่องเลือกปีภาษี (จ่ายตามเดิม · คำนวณใหม่) ⇒ RUN2_TEXT.no ทั้งสองทาง · รอบยัง APPROVED · control: เจ้าของผ่านด่านไปถึงบริการ (PAY_DATE ของวันจริง)", all({ m1: m1?.ok === false && m1?.reason === PAY.RUN2_TEXT?.no, m2: m2?.ok === false && m2?.reason === PAY.RUN2_TEXT?.no, owner: o1?.ok === false && o1?.code === "PAY_DATE", st: st === "APPROVED" }), "refused", { m1, m2, o1, st });
+  }
+  // ── S8 ข้อ 8: จ่าย (แท็บหนึ่ง) แล้ว "คำนวณใหม่" (อีกแท็บที่ยังเห็น APPROVED) ⇒ ปฏิเสธ ไม่กลับรอบที่จ่ายแล้ว ──
+  {
+    const k1 = await pay("R", dec.R!, "2032-01-05", { yearChoice: "pay_as_calculated", yearReason: "แท็บหนึ่งจ่ายตามเดิม" });
+    const k2 = await pay("R", dec.R!, "2032-01-05", { yearChoice: "recalculate" });
+    const run = await runOf(dec.R);
+    const drafts = (await rows(`SELECT count(*)::int AS n FROM "HrPayrollRun" WHERE "systemId" = $1 AND "periodKey" = '2031-12' AND status = 'DRAFT'::"PayrollRunStatus"`, S.R))[0]?.n;
+    chk("S8.1", "control (ทีละขั้น): จ่ายตามเดิมแล้ว ⇒ คำนวณใหม่: ปฏิเสธ ALREADY_PAID · รอบยัง PAID · รายการจ่ายยังอยู่ · ไม่มีร่างใหม่", all({ k1: k1?.ok === true, k2: k2?.ok === false && k2?.code === "ALREADY_PAID", paid: run?.status === "PAID", entry: !!(await payEntry(dec.R!)), drafts: Number(drafts) === 0 }), "refused", { k1, k2, st: run?.status, drafts });
+    const [w1, w2] = await Promise.all([pay("W", dec.W!, "2032-01-05", { yearChoice: "pay_as_calculated", yearReason: "พร้อมกันจ่ายตามเดิม" }), pay("W", dec.W!, "2032-01-05", { yearChoice: "recalculate" })]);
+    const wr = await runOf(dec.W);
+    const wDraft = Number((await rows(`SELECT count(*)::int AS n FROM "HrPayrollRun" WHERE "systemId" = $1 AND "periodKey" = '2031-12' AND status = 'DRAFT'::"PayrollRunStatus"`, S.W))[0]?.n);
+    const payWon = wr?.status === "PAID" && w1?.ok === true && w2?.ok === false && wDraft === 0;
+    const recalcWon = wr?.status === "REVERSED" && w2?.ok === true && w1?.ok === false && wDraft === 1 && !(await payEntry(dec.W!));
+    chk("S8.2", "จ่าย + คำนวณใหม่พร้อมกัน ⇒ ชนะทางเดียว (PAID ไม่มีร่างใหม่ หรือ REVERSED + ร่างใหม่ + ไม่มีรายการจ่าย) · ไม่มีรอบที่จ่ายแล้วถูกกลับ", payWon || recalcWon, "one winner", { w1, w2, st: wr?.status, wDraft });
+  }
+  // ── S9 ข้อ 9: งวดบัญชีของวันตั้งค้างรอบใหม่ (2031-12) ปิด ⇒ บอกตอนคำนวณใหม่ ก่อนกลับอะไร ──
+  {
+    await P.accountPeriod.create({ data: { tenantId: TT, systemId: BK.K, periodKey: "2031-12", status: "CLOSED", closedAt: new Date() } });
+    const r = await pay("K", dec.K!, "2032-01-05", { yearChoice: "recalculate" });
+    const run = await runOf(dec.K);
+    const n = Number((await rows(`SELECT count(*)::int AS n FROM "HrPayrollRun" WHERE "systemId" = $1 AND "periodKey" = '2031-12'`, S.K))[0]?.n);
+    chk("S9.1", "งวดบัญชี 2031-12 ปิด: คำนวณใหม่ ⇒ PERIOD_CLOSED ข้อความคงที่ (บอกให้เปิดงวดหรือจ่ายตามเดิม) · รอบเดิมยัง APPROVED · ไม่มีรอบใหม่", all({ code: r?.ok === false && r?.code === "PERIOD_CLOSED" && r?.note === PAY.PAY_YEAR_TEXT?.recalcPeriodClosed, st: run?.status === "APPROVED", none: n === 1 }), "refused before reversing", { r, st: run?.status, n });
+    const k2 = await pay("K", dec.K!, "2032-01-05", { yearChoice: "pay_as_calculated", yearReason: "งวดปิดแล้วจ่ายตามเดิม" });
+    chk("S9.2", "control: ทาง \"จ่ายตามที่คำนวณไว้\" ยังใช้ได้ (รายการจ่ายลง 2032-01-05 — งวด 2032-01 เปิด)", k2?.ok === true && (await runOf(dec.K))?.status === "PAID", "PAID", k2);
+  }
+  // ── S10 ข้อ 12: หมายเหตุในรอบที่ภาษีรวมยอดสะสมจากรอบที่จ่ายข้ามปี ──
+  {
+    const cb = typeof PAY.payYearCatchUpOf === "function" ? await PAY.payYearCatchUpOf(c("B"), jan.B) : "missing";
+    const ca = typeof PAY.payYearCatchUpOf === "function" ? await PAY.payYearCatchUpOf(c("A"), jan.A) : "missing";
+    const ui = (await import("node:fs")).readFileSync("src/lib/modules/hr/payroll-run-ui.tsx", "utf8");
+    chk("S10.1", "รอบ ม.ค. 2032 ระบบ B (รอบ ธ.ค. จ่ายตามเดิมเมื่อ 2032-01-05) ⇒ หมายเหตุ [{2031-12, 2032-01-05}] · ระบบ A (คำนวณใหม่ = วันจ่ายตามแผนปี 2032) ⇒ ไม่มี · หน้ารอบแสดง PayYearCatchUpNote", all({ b: canon(cb) === canon([{ periodKey: "2031-12", paidOn: "2032-01-05" }]), a: canon(ca) === canon([]), ui: /<PayYearCatchUpNote\b/.test(ui) }), { b: [{ periodKey: "2031-12", paidOn: "2032-01-05" }], a: [] }, { cb, ca });
+  }
+  // ── S11 ข้อ 13: รอบที่ไม่มีสมุด จ่าย "วันนี้" ข้ามปีภาษี ⇒ ต้องเลือกเหมือนกัน ──
+  {
+    const q0 = await PAY.markPaidRun(c("Q"), dec.Q!, { actor, viewer: V, now: NOW }).catch((e: unknown) => ({ ok: false, code: "THROW", note: errText(e) }));
+    const st0 = (await runOf(dec.Q))?.status;
+    const q1 = await PAY.markPaidRun(c("Q"), dec.Q!, { actor, viewer: V, now: NOW, yearChoice: "pay_as_calculated", yearReason: "ไม่มีสมุดจ่ายตามเดิม" }).catch((e: unknown) => ({ ok: false, code: "THROW", note: errText(e) }));
+    const run = await runOf(dec.Q);
+    const au = (await audits("hr.payroll.pay.yearKeep")).find((a) => a.targetId === dec.Q);
+    chk("S11.1", "รอบไม่มีสมุด (แผน 2031-12-25) ทำจ่ายวันที่ 2033-01-10 ⇒ PAY_YEAR_CHANGED ไม่เขียนอะไร · จ่ายตามเดิม + เหตุผล ⇒ PAID · วันจ่ายของรอบ = 2033-01-10 (นับในปีที่จ่าย) · AuditLog noBook", all({ ask: q0?.ok === false && q0?.code === "PAY_YEAR_CHANGED" && st0 === "APPROVED", paid: q1?.ok === true && run?.status === "PAID", day: bkk(run?.payDate) === "2033-01-10", audit: au?.after?.noBook === true && au?.after?.reason === "ไม่มีสมุดจ่ายตามเดิม" }), "asked then paid", { q0, st0, q1, st: run?.status, day: bkk(run?.payDate), au: au?.after });
+  }
+}
+
+// รอบแก้ ▸ ขอบเขตคำขอของ Next (cookie ของผู้ใช้) — เหมือน qc-hr-priv-2 · ใช้เรียก server action ตรง
+const NX = (await Promise.all(["app-render/work-async-storage.external.js", "app-render/work-unit-async-storage.external.js", "web/spec-extension/cookies.js"].map((p) => import(`next/dist/server/${p}` as string).catch(() => null)))) as Any[];
+async function inScope<R>(cookie: string, pathname: string, fn: () => Promise<R>): Promise<R> {
+  const [nw, nu, nc] = NX;
+  if (!nw?.workAsyncStorage || !nu?.workUnitAsyncStorage || !nc?.RequestCookies) throw new Error("no Next request scope");
+  const req = new Request(`http://qc.local${pathname}`, { headers: { cookie } });
+  const jar = new nc.RequestCookies(req.headers);
+  const ws = { route: pathname, page: `${pathname}/page`, forceStatic: false, dynamicShouldError: false, isStaticGeneration: false, fallbackRouteParams: null, incrementalCache: {}, pendingRevalidatedTags: [] };
+  const unit = { type: "request", phase: "action", implicitTags: [], cookies: jar, mutableCookies: jar, userspaceMutableCookies: jar, headers: req.headers, draftMode: undefined, rootParams: {}, url: { pathname, search: "" } };
+  return nw.workAsyncStorage.run(ws, () => nu.workUnitAsyncStorage.run(unit, fn));
 }
 
 async function cleanup(): Promise<string[]> {

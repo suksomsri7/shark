@@ -16,7 +16,7 @@ import { OPENING_TEXT } from "./payroll-opening-rules"; // HR H3.4-YTD ▸ ข�
 // HR VIS-5e · B ◂ L11: the excluded-headcount note is hr.run2.excluded (th = PAY_SCOPE_EXCLUDED_TEXT) — the constant stays for the CSV (reports.ts)
 import { MONEY2_TEXT } from "./payroll"; // HR MONEY-2 ▸ R7: ข้อความปฏิเสธ REFUND_BOUND · refundStuck · RUN_LIMIT ◂
 import { PAY_YEAR_TEXT } from "./payroll"; // TAXOPT F3 ◂
-import { PayYearDialog, type PayYearAsk } from "./payroll-pay-year-ui"; // TAXOPT F3 ◂
+import { PayYearDialog, PayYearCatchUpNote, type PayYearAsk } from "./payroll-pay-year-ui"; // TAXOPT F3 ◂ · TAXOPT-REVIEW ข้อ 12 ◂
 import { runFigures, workedDaysOf } from "./pay-run-view"; // HR VIS-5a ▸ stored-value figures of the run screen (Q1 · Q2) ◂
 import { dayLabel, periodLabel } from "./period-label"; // HR VIS-5a ◂
 import { canUseBankFiles } from "./bank-files/service"; // HR VIS-5a ▸ doc links only where the docs gates pass ◂
@@ -296,6 +296,7 @@ export async function PayrollRunSection({ systemId, periodKey, runId, flash, fla
               ) : null}
             </p>
           </div>
+          {canMoney && v2run && status !== "REVERSED" && <PayYearCatchUpNote tenantId={ctx.tenantId} systemId={systemId} runId={String(run.id)} />}{/* TAXOPT-REVIEW ข้อ 12 ◂ */}
           {status !== "REVERSED" && <p className={`text-sm font-semibold md:hidden ${top}`}>{t("stepNow", { i: step + 1, label: t(STEPS[step]!) })}</p>}
           {status !== "REVERSED" && (
             <ol className="hidden items-center gap-2 rounded-2xl border border-[color:var(--color-line)] bg-[color:var(--color-stage)] p-3 md:flex" data-testid="hr-run2-steps" aria-label={t("steps")}>

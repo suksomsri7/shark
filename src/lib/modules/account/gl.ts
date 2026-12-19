@@ -3132,6 +3132,19 @@ export async function journalEntryBookOf(tenantId: string, entryId: string): Pro
 }
 /** วันจ่ายจริงของรอบเงินเดือน = วันที่ของใบสำคัญจ่าย (refType hr-payroll · คีย์ …#pay · POSTED · ใบที่สร้างล่าสุด) ต่อ runId — ใน tx ของผู้เรียก
  *  (audit 1214 B2: ภ.ง.ด.1/1ก ตามวันจ่ายจริง) · รอบที่ไม่มีใบจ่าย = ไม่อยู่ใน Map */
+/**
+ * TAXOPT-REVIEW ข้อ 9 ▸ ลงรายการลงวันที่ `day` (YYYY-MM-DD) ในสมุดนี้ได้ไหม (อ่านอย่างเดียว · ด่านเดียวกับตอนลง: งวดปิด · ล็อกก่อนวันที่) —
+ *   ให้ HR บอกล่วงหน้าก่อนกลับรายการรอบเดิม แทนการไปล้มตอนอนุมัติรอบใหม่ ◂
+ */
+export async function bookDayOpen(tenantId: string, bookId: string, day: string): Promise<{ ok: true } | { ok: false; reason: "PERIOD_CLOSED" | "PERIOD_LOCKED" }> {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return { ok: true };
+  const p = await prisma.accountPeriod.findFirst({ where: { tenantId, systemId: bookId, periodKey: day.slice(0, 7) }, select: { status: true } });
+  if (p?.status === "CLOSED") return { ok: false, reason: "PERIOD_CLOSED" };
+  const s = await prisma.accountSettings.findFirst({ where: { tenantId, systemId: bookId }, select: { lockBeforeDate: true } });
+  if (s?.lockBeforeDate && isLockedDate(s.lockBeforeDate, new Date(`${day}T12:00:00+07:00`))) return { ok: false, reason: "PERIOD_LOCKED" };
+  return { ok: true };
+}
+
 export async function payrollPayDatesInTx(tenantId: string, runIds: string[], tx: RawReader): Promise<Map<string, Date>> {
   const ids = [...new Set(runIds.filter(Boolean))];
   if (!tenantId || ids.length === 0) return new Map();
