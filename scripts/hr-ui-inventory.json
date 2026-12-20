@@ -11254,6 +11254,56 @@
    "note": "หมายเหตุ: ภาษีของรอบนี้รวมส่วนปรับจากรอบที่จ่ายข้ามปี (TAXOPT-REVIEW ข้อ 12)"
   },
   {
+   "page": "/app/sys/[id]/hr/payroll",
+   "testid": "hr-payyear-recommended",
+   "kind": "display",
+   "interactive": false,
+   "file": "src/lib/modules/hr/payroll-pay-year-ui.tsx",
+   "conditional": "รอบอนุมัติแล้ว · ลงบัญชีในสมุดแล้ว · กดจ่ายด้วยวันที่จ่ายจริงคนละปีภาษีกับวันจ่ายตามแผน (?r2=py)",
+   "roles": [
+    "owner",
+    "payroll"
+   ],
+   "hiddenFor": [
+    "kiosk",
+    "member",
+    "staff",
+    "payrollSelf",
+    "manager"
+   ],
+   "expect": {
+    "type": "display"
+   },
+   "wo": "TAXOPT2",
+   "oracle": "qc-hr-taxopt-f3",
+   "note": "ป้าย \"แนะนำ\" ของทาง (ก) คำนวณใหม่เป็นงวดของปีที่จ่าย (TAXOPT2 · คำแนะนำนักบัญชี)"
+  },
+  {
+   "page": "/app/sys/[id]/hr/payroll",
+   "testid": "hr-payyear-keep-caution",
+   "kind": "display",
+   "interactive": false,
+   "file": "src/lib/modules/hr/payroll-pay-year-ui.tsx",
+   "conditional": "รอบอนุมัติแล้ว · ลงบัญชีในสมุดแล้ว · กดจ่ายด้วยวันที่จ่ายจริงคนละปีภาษีกับวันจ่ายตามแผน (?r2=py)",
+   "roles": [
+    "owner",
+    "payroll"
+   ],
+   "hiddenFor": [
+    "kiosk",
+    "member",
+    "staff",
+    "payrollSelf",
+    "manager"
+   ],
+   "expect": {
+    "type": "display"
+   },
+   "wo": "TAXOPT2",
+   "oracle": "qc-hr-taxopt-f3",
+   "note": "คำเตือนทาง (ข) จ่ายตามที่คำนวณไว้: ไม่แนะนำเป็นวิธีปกติ · ต้องมีเหตุผล (TAXOPT2)"
+  },
+  {
    "page": "/app/sys/[id]/hr/settings",
    "testid": "hr-pay-unlinked",
    "kind": "display",

@@ -18,7 +18,7 @@
 //   ปี 2031 หลังทั้งสองทาง: 1ก = ยอดยกมา + ก.ย.–พ.ย. = 33,000,000 / 136,664 + 3 × 17,084 = 187,916 (ไม่มีรอบ ธ.ค.)
 //   ทุกตัวเลขข้างบนคิดซ้ำด้วย oracleWht ของ lib (ไม่ใช่โค้ดที่ทดสอบ) ในข้อ X0
 import { type Any, errText, short, canon, tagOf, vOf, qc4Env, makeFixtures, cleanupFx, residueOf, jsonOf } from "./qc-hr-lib.mjs";
-import { OPEN, LIT, M, oracleWht } from "./qc-hr-h3.4-ytd-lib.mjs";
+import { OPEN, LIT, M, oracleWht, oracleTax } from "./qc-hr-h3.4-ytd-lib.mjs";
 
 const SUITE = "qc-hr-taxopt-f3";
 const SLUG_PREFIX = "qc-hr-tx3-";
@@ -75,9 +75,9 @@ async function runDb(): Promise<void> {
     return id;
   };
   // รอบแก้ (TAXOPT-REVIEW): M = ด่านความลับเงินเดือน (ข้อ 4) · R/W = จ่าย/คำนวณใหม่ชนกัน (ข้อ 8) · K = งวดบัญชีปิด (ข้อ 9) · Q = ไม่มีสมุด (ข้อ 13)
-  const S = { A: await hrSys("ทีมคำนวณใหม่"), B: await hrSys("ทีมจ่ายตามเดิม"), N: await hrSys("ทีมปฏิเสธ"), M: await hrSys("ทีมด่านสิทธิ์"), R: await hrSys("ทีมสองแท็บ"), W: await hrSys("ทีมพร้อมกัน"), K: await hrSys("ทีมงวดปิด"), Q: await hrSys("ทีมไม่มีสมุด") };
+  const S = { A: await hrSys("ทีมคำนวณใหม่"), B: await hrSys("ทีมจ่ายตามเดิม"), N: await hrSys("ทีมปฏิเสธ"), M: await hrSys("ทีมด่านสิทธิ์"), R: await hrSys("ทีมสองแท็บ"), W: await hrSys("ทีมพร้อมกัน"), K: await hrSys("ทีมงวดปิด"), Q: await hrSys("ทีมไม่มีสมุด"), F: await hrSys("ทีมจ่ายวันที่ 5") /* TAXOPT2 S14 ◂ */ };
   const book = async (n: string) => (await SYS.createSystem(TT, "ACCOUNT", `${n} ${tag}`)).id as string;
-  const BK: Record<string, string> = { A: await book("สมุด A"), B: await book("สมุด B"), N: await book("สมุด N"), M: await book("สมุด M"), R: await book("สมุด R"), W: await book("สมุด W"), K: await book("สมุด K") };
+  const BK: Record<string, string> = { A: await book("สมุด A"), B: await book("สมุด B"), N: await book("สมุด N"), M: await book("สมุด M"), R: await book("สมุด R"), W: await book("สมุด W"), K: await book("สมุด K"), F: await book("สมุด F") };
   const SYSKEYS = ["A", "B", "N", "M", "R", "W", "K", "Q"] as const;
   const c = (s: keyof typeof S) => ({ tenantId: TT, systemId: S[s] });
   const E: Record<string, string> = {};
@@ -91,9 +91,13 @@ async function runDb(): Promise<void> {
     const sv = await OPM.saveOpeningYtd(c(s), V, { employeeId: E[s], taxYear: 2031, ...OPEN, expectRev: null }, { now: T("2031-09-10T05:00:00Z") });
     if (!sv?.ok) throw new Error(`opening ${s}: ${short(sv)}`);
   }
+  // TAXOPT2 S14 ▸ ระบบ F: พนักงานเริ่ม 1 ธ.ค. 2031 · จ่ายทุกงวดวันที่ 5 ของเดือนถัดไป (ปี 2032 มี 12 คราว: งวด 2031-12 … 2032-11) ◂
+  E.F = await fx.mkEmp(TT, S.F, `QC TX3 F01 ${tag}`, { startDate: "2031-12-01", code: "F01" });
+  await P.hrSalaryProfile.create({ data: { tenantId: TT, systemId: S.F, employeeId: E.F, baseSalarySatang: M, ssoEligible: true, personalDeductionJson: { spouse: false, children: 0 } } });
+  { const lk = await PAY.setPayrollBook(c("F"), V, { accountSystemId: BK.F }); if (!lk?.ok) throw new Error(`setPayrollBook F: ${short(lk)}`); }
   const ledgerId = async (sys: string, code: string) => ((await P.accountLedger.findFirst({ where: { systemId: sys, code } }))?.id ?? null) as string | null;
   const FIN: Record<string, string> = {};
-  for (const s of ["A", "B", "N", "M", "R", "W", "K"] as const) FIN[s] = (await P.accountFinance.create({ data: { tenantId: TT, systemId: BK[s], type: "BANK", name: `ธนาคาร ${s} ${tag}`, ledgerAccountId: await ledgerId(BK[s], "1010") } })).id;
+  for (const s of ["A", "B", "N", "M", "R", "W", "K", "F"] as const) FIN[s] = (await P.accountFinance.create({ data: { tenantId: TT, systemId: BK[s], type: "BANK", name: `ธนาคาร ${s} ${tag}`, ledgerAccountId: await ledgerId(BK[s], "1010") } })).id;
   chk("S0", "ฟิกซ์เจอร์: 3 ระบบ HR รุ่น 2 + สมุด + บัญชีจ่าย + ยอดยกมา 2031 + กฎหมาย QC", Object.values(FIN).every(Boolean) && Object.values(E).every(Boolean), "ok", FIN);
 
   const create = (s: keyof typeof S, pk: string, payIso = PLAN[pk]!) => PAY.createPayrollRunV2(c(s), V, { periodKey: pk, payDate: T(payIso) }, { now: NOW, actor }).catch((e: unknown) => ({ ok: false, code: "THROW", reason: errText(e) }));
@@ -267,6 +271,100 @@ async function runDb(): Promise<void> {
     const run = await runOf(dec.Q);
     const au = (await audits("hr.payroll.pay.yearKeep")).find((a) => a.targetId === dec.Q);
     chk("S11.1", "รอบไม่มีสมุด (แผน 2031-12-25) ทำจ่ายวันที่ 2033-01-10 ⇒ PAY_YEAR_CHANGED ไม่เขียนอะไร · จ่ายตามเดิม + เหตุผล ⇒ PAID · วันจ่ายของรอบ = 2033-01-10 (นับในปีที่จ่าย) · AuditLog noBook", all({ ask: q0?.ok === false && q0?.code === "PAY_YEAR_CHANGED" && st0 === "APPROVED", paid: q1?.ok === true && run?.status === "PAID", day: bkk(run?.payDate) === "2033-01-10", audit: au?.after?.noBook === true && au?.after?.reason === "ไม่มีสมุดจ่ายตามเดิม" }), "asked then paid", { q0, st0, q1, st: run?.status, day: bkk(run?.payDate), au: au?.after });
+  }
+
+  // ═══ TAXOPT2 ═══
+  // ── S12 งาน 2: กล่องเลือกปีภาษี — ทาง (ก) ป้าย "แนะนำ" · ทาง (ข) คำเตือนไม่แนะนำเป็นวิธีปกติ (ข้อความจาก messages th/en · ไม่มีข้อความไทยในโค้ดหน้าจอ) ──
+  {
+    const fs = await import("node:fs");
+    const ui = fs.readFileSync("src/lib/modules/hr/payroll-pay-year-ui.tsx", "utf8");
+    const th = (JSON.parse(fs.readFileSync("src/messages/th/common.json", "utf8")) as Any).hr?.payyear ?? {};
+    const en = (JSON.parse(fs.readFileSync("src/messages/en/common.json", "utf8")) as Any).hr?.payyear ?? {};
+    const inv = ((JSON.parse(fs.readFileSync("scripts/hr-ui-inventory.json", "utf8")) as Any).rows ?? []) as Any[];
+    chk("S12.1", "ทาง (ก) มีป้าย \"แนะนำ\" (hr-payyear-recommended · t(\"recommended\") th แนะนำ / en Recommended) · ทาง (ข) มีคำเตือน (hr-payyear-keep-caution · ไม่แนะนำเป็นวิธีปกติ · ยังต้องมีเหตุผล) · ไม่มีอักษรไทยในโค้ดหน้าจอ · ทะเบียนปุ่ม 2 แถว wo TAXOPT2", all({
+      badge: /data-testid="hr-payyear-recommended"[\s\S]{0,40}t\("recommended"\)/.test(ui) && th.recommended === "แนะนำ" && en.recommended === "Recommended",
+      caution: /data-testid="hr-payyear-keep-caution"[\s\S]{0,40}t\("keepCaution"\)/.test(ui) && /ไม่แนะนำ/.test(th.keepCaution ?? "") && /เหตุผล/.test(th.keepCaution ?? "") && /Not recommended/.test(en.keepCaution ?? ""),
+      order: ui.indexOf("hr-payyear-recommended") < ui.indexOf("hr-payyear-recalc\"") && ui.indexOf("hr-payyear-keep-caution") < ui.indexOf("hr-payyear-keep\""),
+      noThai: !/[฀-๿]/.test(ui.replace(/\/\/[^\n]*/g, "").replace(/\{\/\*[\s\S]*?\*\/\}/g, "")),
+      inv: ["hr-payyear-recommended", "hr-payyear-keep-caution"].every((t) => inv.some((r) => r.testid === t && r.wo === "TAXOPT2")),
+      reasonStill: /name="yearReason" required minLength=\{5\}/.test(ui),
+    }), "wired", { th: [th.recommended, th.keepCaution], en: [en.recommended] });
+  }
+
+  // ── S13 งาน 3: ปีที่จ่ายมี 13 คราว (ธ.ค. 2031 จ่าย 5 ม.ค. 2032 + ม.ค.–ธ.ค. 2032 จ่ายวันที่ 25) — ภาษีหักทั้งปี = ภาษีของเงินได้ทั้งปีจริงไหม ──
+  //   ภาษีทั้งปีจริง 2032 = 13 × 30,000 = 390,000 ฿ ⇒ สุทธิ 221,000 ⇒ 3,550 ฿ = 355,000 (oracleTax) · ลำดับคาด = ห่วงโซ่ (ภาษีทั้งปี − หักแล้ว) ÷ (12 − m + 1) ปัดครึ่งขึ้น ·
+  //   รอบ ธ.ค. ที่คำนวณใหม่ (ก): เดือนที่ 1 · ประมาณการ 12 คราว (360,000 ฿ — ยังไม่รู้ว่าจะมีคราวที่ 13) · รอบ ม.ค. ปกติ: เดือนที่ 1 · ประมาณการ 13 คราว (สะสม + ปัจจุบัน + 11)
+  const T13 = oracleTax(13 * M, 2_000_000);
+  const chain = (first: number[], annual: number, fromM: number): number[] => {
+    const w = [...first];
+    for (let m = fromM; m <= 12; m++) {
+      const k = 12 - m;
+      const due = annual - w.reduce((n, x) => n + x, 0);
+      w.push(due <= 0 ? 0 : Math.floor((2 * due + (k + 1)) / (2 * (k + 1))));
+    }
+    return w;
+  };
+  // วันจ่ายจริง = วันที่ของรายการจ่าย (hr-payroll#<run>#pay) — ตัวอ่านเดียวกับ 1ก/50 ทวิ (รอบ ธ.ค. ของ B: แผน 2031-12-25 จ่ายจริง 2032-01-05)
+  const year32 = async (s: "A" | "B") => {
+    const rs = await rows(`SELECT r.id, r."periodKey", r."payDate", r.status::text AS status, i."whtSatang", i."ytdJson" FROM "HrPayrollRun" r JOIN "HrPayrollItem" i ON i."runId" = r.id WHERE r."systemId" = $1 AND r.status = 'PAID'::"PayrollRunStatus"`, S[s]);
+    for (const r of rs) r.paidDay = bkk((await payEntry(r.id))?.date ?? r.payDate);
+    return rs.filter((r) => r.paidDay.startsWith("2032")).sort((a, b) => (a.paidDay < b.paidDay ? -1 : a.paidDay > b.paidDay ? 1 : 0));
+  };
+  for (const [s, firstWht, label] of [["A", 17_083, "(ก) คำนวณใหม่"], ["B", 17_084, "(ข) จ่ายตามเดิม"]] as const) {
+    for (let mo = 2; mo <= 12; mo++) {
+      const pk = `2032-${String(mo).padStart(2, "0")}`;
+      const r = await create(s, pk, `${pk}-25T05:00:00Z`);
+      if (!r?.ok) throw new Error(`create ${s} ${pk}: ${short(r)}`);
+      const ap = await approve(s, r.id);
+      if (!ap?.ok) throw new Error(`approve ${s} ${pk}: ${short(ap)}`);
+      const pd = await pay(s, r.id, `${pk}-25`);
+      if (!pd?.ok) throw new Error(`pay ${s} ${pk}: ${short(pd)}`);
+    }
+    const ys = await year32(s);
+    const w = ys.map((r) => Number(r.whtSatang));
+    const exp = chain([firstWht, 28_160], T13, 2);
+    const first = ys[0];
+    const jan = ys[1];
+    const fy = first?.ytdJson ?? {};
+    const jy = jan?.ytdJson ?? {};
+    chk(`S13.${s}`, `${label}: ปี 2032 จ่าย 13 คราว · รอบแรก (งวด 2031-12 จ่าย 5 ม.ค.) ${s === "A" ? "เดือนที่ 1 ของ 2032 · คราวที่เหลือ 11 · ประมาณการ 12 คราว 360,000 ฿" : "คิดด้วยปี 2031 (เดือนที่ 12 · คราวที่เหลือ 0 · ยอดสะสม 2031)"} · รอบ ม.ค. ปกติ เดือนที่ 1 · คราวที่เหลือ 11 · ประมาณการ 13 คราว 390,000 ฿ · ลำดับ = ห่วงโซ่ · Σ ภาษีหักปี 2032 = ${T13.toLocaleString("en-US")} = ภาษีของเงินได้ทั้งปีจริง (ไม่มีการคูณ 12 ผิด/นับงวดซ้ำ — ธันวาคมปรับให้ตรง)`, all({
+      count: ys.length === 13,
+      firstRun: s === "A" ? fy.monthIndex === 1 && fy.remainingMonths === 11 && fy.projectedIncomeSatang === 12 * M && fy.prior?.incomeSatang === 0 : fy.monthIndex === 12 && fy.remainingMonths === 0,
+      janRun: jy.monthIndex === 1 && jy.remainingMonths === 11 && jy.projectedIncomeSatang === 13 * M && jy.prior?.incomeSatang === M,
+      laterProjected: ys.slice(2).every((r) => r.ytdJson?.projectedIncomeSatang === 13 * M),
+      dec: ys[12]?.ytdJson?.monthIndex === 12 && ys[12]?.ytdJson?.remainingMonths === 0,
+      seq: canon(w) === canon(exp),
+      total: w.reduce((n, x) => n + x, 0) === T13 && T13 === 355_000,
+    }), { exp, total: T13 }, { w, total: w.reduce((n, x) => n + x, 0), first: [fy.monthIndex, fy.remainingMonths, fy.projectedIncomeSatang], jan: [jy.monthIndex, jy.remainingMonths, jy.projectedIncomeSatang] });
+  }
+
+  // ── S14 งาน 3: จ่ายทุกงวดวันที่ 5 ของเดือนถัดไป — ปี 2032 มี 12 คราว (งวด 2031-12 … 2032-11) ──
+  //   ภาษีทั้งปีจริง = 12 × 30,000 = 360,000 ฿ ⇒ สุทธิ 191,000 ⇒ 2,050 ฿ = 205,000 · ทุกรอบเดือนที่ m (วันจ่าย) · ประมาณการ 12 คราว
+  {
+    const pks = ["2031-12", ...Array.from({ length: 11 }, (_, i) => `2032-${String(i + 1).padStart(2, "0")}`)];
+    const asked: string[] = [];
+    for (const pk of pks) {
+      const [y, mo] = pk.split("-").map(Number) as [number, number];
+      const payDay = `${mo === 12 ? y + 1 : y}-${String(mo === 12 ? 1 : mo + 1).padStart(2, "0")}-05`;
+      const r = await create("F", pk, `${payDay}T05:00:00Z`);
+      if (!r?.ok) throw new Error(`create F ${pk}: ${short(r)}`);
+      const ap = await approve("F", r.id);
+      if (!ap?.ok) throw new Error(`approve F ${pk}: ${short(ap)}`);
+      const pd = await pay("F", r.id, payDay);
+      if (!pd?.ok) asked.push(`${pk}:${pd?.code}`);
+    }
+    const T12 = oracleTax(12 * M, 2_000_000);
+    const ys = (await rows(`SELECT r."periodKey", r."payDate", i."whtSatang", i."ytdJson" FROM "HrPayrollRun" r JOIN "HrPayrollItem" i ON i."runId" = r.id WHERE r."systemId" = $1 AND r.status = 'PAID'::"PayrollRunStatus" ORDER BY r."payDate"`, S.F)).filter((r) => bkk(r.payDate).startsWith("2032"));
+    const w = ys.map((r) => Number(r.whtSatang));
+    const exp = chain([], T12, 1);
+    chk("S14.1", `จ่ายวันที่ 5 ของเดือนถัดไป: ปี 2032 = 12 คราว (ไม่ถามเลือกปี — วันจ่ายตามแผนอยู่ปี 2032 อยู่แล้ว) · เดือนที่ 1…12 ตามวันจ่าย · ประมาณการ 12 คราว 360,000 ฿ ทุกรอบ · ลำดับ = ห่วงโซ่ · Σ = ${T12.toLocaleString("en-US")} = ภาษีของเงินได้ทั้งปีจริง`, all({
+      noAsk: asked.length === 0,
+      count: ys.length === 12,
+      months: canon(ys.map((r) => r.ytdJson?.monthIndex)) === canon([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]),
+      projected: ys.every((r) => r.ytdJson?.projectedIncomeSatang === 12 * M),
+      seq: canon(w) === canon(exp),
+      total: w.reduce((n, x) => n + x, 0) === T12 && T12 === 205_000,
+    }), { exp, total: T12 }, { asked, w, total: w.reduce((n, x) => n + x, 0) });
   }
 }
 
