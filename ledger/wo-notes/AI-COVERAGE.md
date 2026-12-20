@@ -74,7 +74,16 @@ Branch `wip/ai-coverage` (จาก `origin/main` 93133f7fb) · tree `/root/proj
 
 ## 6) ผลด่านสุดท้าย
 
-(กรอกหลังรัน — ดูข้อความ commit ล่าสุด)
+หลักฐาน `/tmp/shark-acc-qc/aicov/SUMMARY.txt` + `logs/<suite>.<tag>.log` · ฐาน QC ของเลนนี้ · reseed acc + member ก่อนรัน
+
+- รอบ final (build cVLcDv8IZ4Yt_2Wl5EpeO · HEAD 3ca09b67c/5f8ebfc66): typecheck no-cache rc=0 · build rc=0 · seed rc=0 ·
+  ข้อสอบใหม่: qc-member-ai-coverage 37/37 · qc-account-api-ai-gaps 14/14 · qc-crm-ai-coverage 39/39 (หลังแก้ใน 7c7fa7193)
+  AI/MCP: qc-ai-* 28 ชุด — แดงเท่า baseline ของ main เท่านั้น (qc-ai-actions CRASH · qc-ai-analyst AN-2.1/AN-3.3 · qc-ai-growth GR-2.1/CRASH — ตรงกับรอบ audit1214 final 16 ธ.ค. ทุกตัว) · qc-mcp-platform 76/76 · qc-account-api-* 42 ชุด เขียวทั้งหมด (รวม ai-coverage · ai-fence · ai-skill · mcp · docs · openapi · keys · settings) ·
+  qc-acc-v2-audit1214-* 8 ชุด · guard · security · permissions · taxopt 68/68 · taxopt-f2 45/45 เขียว · fitness 61/61 · fitness-hr 9/9 · fitness-pos 8/8
+  สมาชิก (baseline ตามคำสั่งงานทุกตัว): m1.11 S3.3/S5.2 (+S4.1 → ORACLE-EDIT · รันซ้ำในรอบ final3) · m2.6 S1.1/S7.2 · m2.7 S4.2 · m2.8 S6.1/S7.x · m2.10 S1.2 · m3.10 S3.11/S3.12/S4.3 (รอบ QC_BASE=3216 ด้วย: S2.1 ที่แก้ผ่าน · 3 ตัวเดิมแดงเหมือนกัน) · m3.11 S3.2 (ภาพหน้าสมัครบนมือถือ — หน้า join ไม่ได้แตะ · ยังไม่ได้พิสูจน์บน main: ต้องมีเซิร์ฟเวอร์ของ main) · fix-s1 28/28
+  CRM: c2.7 = baseline พอดี (S7.3 S7.5 S7.6 S9.2 U.3) · c1.10 S0.2/X1.1/X1.2 → แก้ใน 5f8ebfc66 (รูปแบบ test id · 404 ก่อนด่านบัญชี) · c2.11 X9.1 (op danger ห้ามมีเครื่องมือ) → แก้ใน 7c7fa7193 ·
+  c3.8 S8.1 (deals.invoice 403 กับคีย์ CRM ล้วน) → ORACLE-EDIT 0a3e53be4 · c3.4 X2.2 / c3.8 K.1 S3.1 = ต้องมี seed CRM (`seed-crm-qc`) ที่เลนนี้ไม่ได้ seed · c3.8 S7.1 = SKILL.md (gitignored) ไม่มีในเครื่องนี้ · c3.8 S8.2 = 429 rate limit ของคีย์ทดสอบ (สิ่งแวดล้อม)
+- รอบ final3 (หลังแก้ CRM · ต้อง build ใหม่): ดู SUMMARY.txt หลัง `ALLDONE3`
 
 ## 7) ข้อสอบใหม่
 
@@ -84,7 +93,9 @@ Branch `wip/ai-coverage` (จาก `origin/main` 93133f7fb) · tree `/root/proj
 
 ## 8) ข้อสอบที่ต้องรันในเลนเจ้าของ
 
-(กรอกหลังรัน)
+- `qc-crm-c3.4` X2.2 และ `qc-crm-c3.8` K.1/S3.1 — ต้องมีร้าน seed ของ CRM (`scripts/seed-crm-qc.mts`) → รันในเลน CRM
+- `qc-crm-c3.8` S7.1 — ต้องมี `.claude/skills/shark-crm-api/SKILL.md` (gitignored) ของเลน CRM
+- `qc-member-m3.11` S3.2 · `qc-member-m3.10` S3.11/S3.12/S4.3 — หน้าสมัคร/ภาพหน้าจอของเลนสมาชิก (baseline)
 
 ## RESUME (checkpoint 20 ธ.ค. ~08:20 UTC)
 
@@ -97,3 +108,8 @@ Branch `wip/ai-coverage` (จาก `origin/main` 93133f7fb) · tree `/root/proj
 - เหลือ: ผลที่เหลือของ `final.sh` (CRM · acc-v2 audit1214/guard/security/permissions/taxopt · qc-ai-* + qc-account-api-* · mcp · ข้อสอบใหม่ · fitness ×3 · รอบ QC_BASE=3216 ของ m3.10/m2.10/m3.11) ·
   รันซ้ำ qc-member-m1.11 · ตรวจแดงที่ไม่ใช่ baseline ด้วย worktree ชั่วคราวของ origin/main · กรอกข้อ 6/8 · merge origin/main ถ้าขยับ (ยังไม่ทำ)
 - คำสั่งถัดไป: `cat /tmp/shark-acc-qc/aicov/SUMMARY.txt` (รอ `ALLDONE`) แล้ว `cd /root/projects/shark-acc && TAG=rerun SUITES="qc-member-m1.11" bash /tmp/shark-acc-qc/aicov/run.sh`
+
+### RESUME อัปเดต (หลังรอบ final)
+- เพิ่มคอมมิต 5f8ebfc66 · 7c7fa7193 (CRM danger ops ไม่เป็นเครื่องมือตามกติกา C2.11-X9.1 — `danger_rule` 9 ตัว · CRM เหลือ 90 เครื่องมือของ op + ไม่เปิด 40) · 0a3e53be4 (ORACLE-EDIT c3.8 S8.1)
+- กำลังรัน `/tmp/shark-acc-qc/aicov/final2.sh`: typecheck no-cache → build → restart 3216 → reseed → ชุดที่กระทบ (tag final3) · ผลใน SUMMARY.txt หลัง `ALLDONE3`
+- ถ้าถูกตัด: `nohup bash /tmp/shark-acc-qc/aicov/final2.sh > /tmp/shark-acc-qc/aicov/final2.out 2>&1 &` แล้วอ่าน SUMMARY.txt · ไม่ต้อง merge origin/main (ยังเป็น 93133f7fb ตอนเริ่ม — ตรวจด้วย `git fetch origin main && git log -1 origin/main`)
