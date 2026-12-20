@@ -87,7 +87,7 @@ Branch `wip/ai-coverage` (จาก `origin/main` 93133f7fb) · tree `/root/proj
 - รอบ final3 (typecheck rc=0 HEAD 93f284e62 · build rc=0 UznFBWTe7yRrJvJDq8gmO · reseed): c1.10 67/67 · c2.11 47/47 · c2.7 baseline 5 ตัวเดิม · c3.4 X2.2 (seed CRM) · c3.8 K.1/S3.1/S7.1/S8.2 (seed CRM · SKILL.md · 429) — S8.1 เขียวแล้ว ·
   qc-crm-ai-coverage 39/39 · qc-member-ai-coverage 37/37 · qc-account-api-ai-gaps 14/14 · qc-ai-skills 23/23 · account-api ai-coverage 32/32 · ai-skill 33/33 · docs 17/17 · openapi 26/26 · qc-mcp-platform 76/76 · batch-a 83/83 · batch-b 98/98 ·
   m1.11 S4.1 แดงจาก segment_delete ไม่มี risk → แก้ใน 900282112 · fitness แดง F13.8 ระหว่างแก้ (เอกสารสมาชิก) → สร้างใหม่ในคอมมิตเดียวกัน
-- รอบปิด (final4 บนคอมมิตสุดท้าย): ดู SUMMARY.txt ส่วน `final4`
+- **รอบปิด final4** (โค้ด = c6cc74947 · คอมมิตนี้แก้แค่ไฟล์นี้): typecheck no-cache rc=0 · build rc=0 (uBMDXAaUG1DWmFUMNcXY9) · 3216 รีสตาร์ตบน build นี้ · reseed acc + member rc=0 · m1.11 = baseline (S3.3/S5.2) · qc-member-ai-coverage 37/37 · qc-crm-ai-coverage 39/39 · qc-account-api-ai-gaps 14/14 · qc-ai-skills 23/23 · qc-mcp-platform 76/76 · batch-b 98/98 · fitness 61/61 · fitness-hr 9/9 · fitness-pos 8/8
 
 ## 7) ข้อสอบใหม่
 
@@ -117,3 +117,7 @@ Branch `wip/ai-coverage` (จาก `origin/main` 93133f7fb) · tree `/root/proj
 - เพิ่มคอมมิต 5f8ebfc66 · 7c7fa7193 (CRM danger ops ไม่เป็นเครื่องมือตามกติกา C2.11-X9.1 — `danger_rule` 9 ตัว · CRM เหลือ 90 เครื่องมือของ op + ไม่เปิด 40) · 0a3e53be4 (ORACLE-EDIT c3.8 S8.1)
 - กำลังรัน `/tmp/shark-acc-qc/aicov/final2.sh`: typecheck no-cache → build → restart 3216 → reseed → ชุดที่กระทบ (tag final3) · ผลใน SUMMARY.txt หลัง `ALLDONE3`
 - ถ้าถูกตัด: `nohup bash /tmp/shark-acc-qc/aicov/final2.sh > /tmp/shark-acc-qc/aicov/final2.out 2>&1 &` แล้วอ่าน SUMMARY.txt · ไม่ต้อง merge origin/main (ยังเป็น 93133f7fb ตอนเริ่ม — ตรวจด้วย `git fetch origin main && git log -1 origin/main`)
+
+### RESUME — สถานะสุดท้าย
+- ทุกส่วน (A · B · C1–C4 · แก้กิจกรรม) เสร็จและผ่านด่าน · origin/main ยังเป็น 93133f7fb (ไม่ต้อง merge) · ไม่ได้ push · ไฟล์ oracle ที่ seed เขียนทับ (acc-v2-expected/fixtures/member-expected) ค้างในงานแก้ — ไม่ commit
+- ยังไม่ได้พิสูจน์บน main: qc-member-m3.11 S3.2 (ภาพหน้าสมัคร — ต้องมีเซิร์ฟเวอร์ของ main) · แดงอื่นทั้งหมดตรง baseline ที่คำสั่งงานให้มา/รอบ audit1214 16 ธ.ค.
