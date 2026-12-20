@@ -15,7 +15,7 @@
 | เครื่องมือผู้ช่วย 55 ตัว + แก้ Meeting | อยู่ใน main แล้ว | เสร็จ |
 | ตัว MCP ระยะ 1 (ต่อด้วยคีย์) `POST /api/v1/mcp` | อยู่ใน main แล้ว | เสร็จ · บน prod ตอบ 401 realm="leka" ถูกต้อง |
 | **ระยะ 2 OAuth** | ทรี `/root/projects/shark-mcp` สาขา `wip/mcp-oauth-1220` ถึง `44a9a07e0` (+ ไฟล์นี้) | สร้าง + ผู้ตรวจความปลอดภัย + รอบแก้ เสร็จ · **ยังไม่ลองจริง · ยังไม่ push** |
-| **แก้กล่องงานเข้าแอปมือถือ** | ทรี `/root/projects/shark-mcp-mobile` สาขา `wip/mcp-mobile-1220` | รอบแรก 3 commit + รอบแก้ (ตัวแทนกำลังทำตอนส่งไม้ · ดูข้อ 4) · **ยังไม่ push · ห้าม build/OTA จนเจ้าของสั่ง** |
+| **แก้กล่องงานเข้าแอปมือถือ** | ทรี `/root/projects/shark-mcp-mobile` สาขา `wip/mcp-mobile-1220` | รอบแรก + รอบแก้เสร็จ ถึง `c15f8f9ae` (ดูข้อ 4) · รอผู้ตรวจรอบสอง + ภาพ 3 หน้า · **ยังไม่ push · ห้าม build/OTA จนเจ้าของสั่ง** |
 
 ## 3. สาขา OAuth — เหลืออะไร
 
@@ -37,18 +37,18 @@
 
 รอบแรก (3 commit): ข้อความยาวต้องเปิดอ่านเต็มก่อนอนุมัติ (แอป + ด่าน `seenFull` ที่ `POST /api/mobile/secretary/proposals/[id]/approve`) · เส้นทางใหม่ `GET /api/mobile/secretary/proposals/[id]` · DTO เพิ่ม `summaryTruncated` `summaryLength` `origin{kind,label,name}` `kindLabel` `moduleLabel` · ป้ายไทย 26 ชนิด (`src/lib/ai/kind-labels.ts`) · กันปุ่มเลขาลอยบัง · การ์ด "รอคุณอนุมัติ N" บนหน้าแรกเลขา · JS ล้วน (OTA ได้)
 
-รอบแก้ (สั่งไปแล้ว · ตอนส่งไม้ตัวแทนยังทำอยู่ · สาขา ahead 6): แผนหลายขั้นต้องเห็นทุกขั้นก่อนอนุมัติ + ด่านที่ plan approve · ข้อความปฏิเสธสำหรับแอปรุ่นเก่า · ตรวจการมองเห็นก่อนด่าน · ดึงข้อความเต็มใหม่เสมอ · ปิดส่งข้อความเข้าห้อง `k~` ฝั่งเซิร์ฟเวอร์ · ย้ายข้อความไทยที่ฝังในโค้ดเข้า i18n · ป้าย archive · ข้อสอบเพิ่ม · ลองหน้าจอซ้ำ (Expo web)
-
-**สิ่งแรกที่ต้องทำเมื่อรับไม้:** `cd /root/projects/shark-mcp-mobile && git status && git log --oneline -8`
-- ถ้ามีไฟล์แก้ค้างไม่ commit = ตัวแทนถูกตัดกลางทาง → อ่าน diff แล้วทำรอบแก้ให้จบตามรายการข้างบน
-- `apps/mobile/node_modules` ที่เห็นเป็น untracked = symlink ไป `/root/projects/shark-in-th/apps/mobile/node_modules` (ลบได้ สร้างใหม่ได้ · ห้าม commit)
-- เช็กงานค้างของตัวแทน: `systemctl list-units 'iso-*'` (หยุดเฉพาะ unit ที่ WorkingDirectory = ทรีนี้) · พอร์ต 3948/4748 · `.next` ในทรีนี้ลบได้
+**รอบแก้เสร็จแล้ว (ตัวแทนรายงานกลับก่อนส่งไม้)** — สาขาถึง `c15f8f9ae` (6 commit · working tree สะอาด): แผนหลายขั้นเปิดแผ่นแสดงทุกขั้นก่อนอนุมัติ + เส้นทาง `GET /api/mobile/secretary/plans/[id]` + ด่าน `seenFull` ที่ plan approve (ตรวจหลังด่านมองเห็น) · ข้อความปฏิเสธกลาง ๆ สำหรับแอปรุ่นเก่า · แผ่นข้อความดึงจากเซิร์ฟเวอร์ทุกครั้ง · ส่งข้อความเข้าห้อง `k~`/`s~` = 409 (มือถือ + เว็บ + ผู้ช่วยสมาชิก) · WORKING# = 404 · ไม่มีไทยฝังในไฟล์ที่สาขานี้แตะ · ป้าย archive
+ผล: mobile tsc ผ่าน · typecheck ผ่าน · `qc-mobile-inbox-mcp` 30/30 · authz-hotfix 12/12 · push-badge 48/48 · mcp-platform 76/76 · proposals 16/16 · plan 7/7 · fitness 57/57 · qc-sec 10 ชุด: ไม่มีข้อล้มใหม่ (s1.14 R-2 เดิม · s2.1 เหลือ T-1/I-1/I-2/E-1/U-1 เดิม · U-1 พิสูจน์แล้วว่า main ล้มไฟล์เดียวกัน `SecAttach.tsx` `BusinessSwitcherSheet.tsx`)
+**ยังไม่ผ่านผู้ตรวจอิสระรอบสอง** (รอบแรกตรวจแค่ 3 commit แรก) → ควรให้ผู้ตรวจอ่าน `ac7db24eb..c15f8f9ae` ก่อนรวม
+ยังไม่ได้ยืนยันด้วยภาพ: หน้าแรกเลขา + หน้าแรกภาษาอังกฤษ + หน้าตั้งค่าสิทธิ์ (ภาพ `r2-home` `r2-en-home` `r2-access` ถ่ายตอนกำลังโหลด เพราะดิสก์เต็มจน dev server ถูกหยุด) · บรรทัด "แตะเพื่อดูทุกขั้นก่อนอนุมัติ" บนแถวแผน · การปฏิเสธฝั่งเว็บของข้อ k~ ไม่มีข้อสอบ · เครื่องจริง
+ต้องให้เจ้าของรู้/ตัดสิน: (1) แอปรุ่นเก่าอนุมัติ "แผน" ไม่ได้เลยทั้งกล่องงานเข้าและในห้อง (ได้ข้อความให้ปรับรุ่น/ใช้เว็บ) (2) ข้อเสนอจากคีย์ที่ถูกเพิกถอนแล้วยังอนุมัติได้ (ไม่มีใครตรวจ `revokedAt`) (3) หน้า "ดู" ของห้องคีย์ยังมีปุ่มยืนยันแบบเก่า (เส้น `/api/mobile/proposals/confirm` ไม่มีด่าน seenFull แต่แสดงข้อความเต็ม)
+ภาพ: `/tmp/shark-mcp-mobilefix/shots/r2-*.png`
 
 baseline ข้อสอบห้องเลขา (รันบน `.env.qc-sec` ได้ เพราะสาขานี้ไม่มี migration): ผ่านหมด **ยกเว้น** ของเดิม: `qc-sec-s1.14` R-2 (เส้นทางปฏิทิน 6 เส้นไม่มี rate limit) · `qc-sec-s2.1` T-1/E-1/I-1/I-2/U-1/M-1 (I-2 ห้ามมีไทยฝังในจอ secretary — รอบแก้ต้องไม่เพิ่ม · M-1 ต้องมี node_modules) → หลังรอบแก้ต้องไม่มีข้อล้มใหม่
 
 ## 5. ขั้นถัดไปตามลำดับ
 
-1. รับ/ปิดรอบแก้แอปมือถือ → รัน qc-sec ซ้ำเทียบ baseline
+1. แอปมือถือ: ผู้ตรวจอิสระอ่านรอบแก้ (`ac7db24eb..c15f8f9ae`) + ถ่ายภาพ 3 หน้าที่ยังไม่ได้ยืนยัน (qc-sec รันซ้ำแล้ว ไม่มีข้อล้มใหม่)
 2. ลอง OAuth จริง (ข้อ 3.1) → แก้
 3. **รวมสองสาขา** (ชนกันที่ `src/lib/ai/secretary/inbox.ts` `dto.ts`): origin รูปเดียว `{kind:"external_key"|"external_app",label,name}` · รวม `keyRoomOrigins` (ไฟล์ `key-room-pending.ts`) ∪ `grantRoomOrigins` (ไฟล์ `grant-room-origins.ts`) · ฝั่ง mobile `inboxProposalFull` และ `api/mobile/proposals/route.ts` ต้องเรียก `grantRoomOrigins` ด้วย
 4. รันซ้ำ: typecheck · `qc-mcp-oauth` · `qc-mcp-platform` · `qc-mobile-inbox-mcp` · `qc-ai-proposals` · `qc-ai-plan` · `qc-mobile-authz-hotfix` · `qc-chat-push-badge` · fitness
