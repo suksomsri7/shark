@@ -835,7 +835,7 @@ export async function startBookHold(input: { shop: unknown; productSlug: unknown
     if (typeof seenRaw !== "string" || !/^\d{1,12}$/.test(seenRaw)) return withBack(fail("INVALID", { fields: ["seen"] }));
     const seen = Number(seenRaw);
     if (!d) return withBack(fail("INVALID", { fields: ["d"] }));
-    if (!selRaw) return withBack(fail("INVALID", { fields: selectionFieldsOf(plainSelection(form)) }));
+    if (!selRaw) return withBack(fail("INVALID", { fields: selectionFieldsOf(plainSelection(form, o.la)) })); // TRIPS L1.5a1b r1 ▸ m-2: ทางเรือไม่รายงานช่อง extras/zone ◂
     if (!selRaw.pax.length) return withBack(fail("INVALID", { fields: ["pax"] }));
     if (o.la && !cRefs) return withBack(fail("INVALID", { fields: ["c"] })); // TRIPS L1.5a1b ▸ ◂
     // มติ Y2 (ปิด W7): ฟอร์มถือต้องระบุรอบ — ไม่มี `t` ⇒ INVALID(t) · ไม่ถอยไปรอบแรกที่ขายได้ (ทางสำรองนั้นมีเฉพาะ GET · quoteBookSelection)

@@ -1208,6 +1208,59 @@ try {
   });
   groupLine("N");
 
+  // ═══════════════ R รอบแก้ r1 (ผลผู้ตรวจโค้ดอิสระ · ผู้คุมอนุมัติเฉพาะการเพิ่มข้อ) ═══════════════ // ORACLE-EDIT L1.5a1b r1
+  section("R", "r1: m-2 ช่องผิดของทางเรือ · nonce เดิม c ต่าง · kind ค่าอื่น · x.*/z ทิ้งจริง · expired.full · Q6 block เดิม"); // ORACLE-EDIT L1.5a1b r1
+  await st2("R-1", "m-2: ทางเรือ n.ADULT ผิดรูป + x.<ref>/z ผิดรูป ⇒ INVALID fields มี pax · ไม่มี extras/zone · ไม่มีการเขียน", async () => { // ORACLE-EDIT L1.5a1b r1
+    const f = await la(); const s0 = await snap([f.d]);
+    const r = await laHold({ slug: f.slug, dep: f.d, refs: await crefs(f.d, ["D1"]), extra: { "n.ADULT": "abc", [`x.${fakeRef()}`]: "!!", z: "!!" } });
+    invalid(r, "pax", "n.ADULT ผิดรูป"); const fs = fieldsOf(r) ?? []; ok(!fs.includes("extras") && !fs.includes("zone"), `fields ${fmt(fs)}`);
+    await sameSnap(s0, [f.d], "R-1");
+  });
+  await st2("R-2", "nonce เดิมแต่ c ต่าง (D1 → D2) ⇒ STALE_FORM · hold เดิมยังเป็นเตียง D1 · ไม่มีตะกร้า/hold ใหม่ · D2 FREE · ข้อคงที่", async () => { // ORACLE-EDIT L1.5a1b r1
+    const f = await la(); const o = { slug: f.slug, dep: f.d, refs: await crefs(f.d, ["D1"]) }; const form = await laFormOf(o);
+    const a = okHold(await laHoldF(o, form), "ครั้งแรก D1"); const n0 = [await nBaskets(), await nHolds()];
+    const r = await laHoldF(o, { ...form, c: (await crefs(f.d, ["D2"]))[0] ?? "" }); ERR(r, "STALE_FORM", "c ต่าง");
+    eq([await nBaskets(), await nHolds()], n0, "ไม่มีตะกร้า/hold ใหม่");
+    const hs = await holdsOfTok(a.basketToken); eq([hs.length, sorted(strs(hs[0]?.unitIds))], [1, sorted(await ids(f.d, ["D1"]))], "hold เดิม");
+    eq((await unitsOf(f.d)).filter((u) => u.cab === "D2").map((u) => u.status), ["FREE", "FREE"], "D2"); await binv(f.d, "R-2");
+  });
+  await st2("R-3", "kind ค่าอื่น (\"tour\" · null · \"LIVEABOARD\" · 1) บน slug เรือและ slug ทัวร์ ⇒ quoteBookSelection/startBookHold = {ok:false, code:NOT_FOUND} รูปเดียว · ไม่มีการเขียน", async () => { // ORACLE-EDIT L1.5a1b r1
+    const f = await la(); const { t, d } = await tourDep(); const s0 = await snap([f.d]); const out: unknown[] = [];
+    for (const kind of ["tour", null, "LIVEABOARD", 1] as unknown[]) for (const [slug, dep] of [[f.slug, f.d], [t.slug, d]] as const) {
+      out.push(await bk("quoteBookSelection", true, { shop: SA, productSlug: slug, kind, query: { d: await depDate(dep), t: slotT(tA, dep) }, acceptLanguage: "th", clientKey: pck() }));
+      out.push(await bk("startBookHold", true, { shop: SA, productSlug: slug, kind, form: { d: await depDate(dep), t: slotT(tA, dep), c: fakeRef(), "n.ADULT": "2", nonce: nonceOf(tA, "hold", NOW), seen: "1" }, acceptLanguage: "th", clientKey: pck() }));
+    }
+    eq(out.filter((x) => !isDeepStrictEqual(x, { ok: false, code: "NOT_FOUND" })), [], "ผลที่ไม่ใช่ NOT_FOUND รูปเดียว"); await sameSnap(s0, [f.d], "R-3");
+  });
+  await st2("R-4", "ทางเรือทิ้ง x.<ref เสริมจริง>=1 และ z=<ref โซนจริง>: quote ยอด 6,940,000 เท่าไม่ส่ง · ถือด้วย seen 6,940,000 ได้ (ถ้าส่งต่อบริการยอดจะเพิ่ม ⇒ PRICE_CHANGED)", async () => { // ORACLE-EDIT L1.5a1b r1
+    const f = await lafx(); const p = await fixt("สินค้าเรือ R-4", () => mkProd(f.v, { status: "ACTIVE" })); const dep = await fixt("รอบ R-4", () => mkBerthDep(f.v, p, laDate())); LA_DEPS.push(dep);
+    const xid = rid("xo"), zid = rid("zn");
+    await fixt("เสริม/โซนจริง", async () => {
+      await insertRow(pool, "TripExtra", { id: xid, tenantId: tA, unitId: uA, productId: p.id, kind: "EQUIPMENT", basis: "PER_PAX", mandatory: false, priceMinor: 50_000, currency: "THB", commissionable: false, discountable: false, passThrough: false, taxKind: "NONE", name: JSON.stringify({ th: "อุปกรณ์", en: "Gear" }), active: true, updatedAt: nowD() });
+      await insertRow(pool, "TripPickupZone", { id: zid, tenantId: tA, unitId: uA, name: "โซนทดสอบ R-4", pickupOffsetMin: 0, surchargeSatang: 30_000, updatedAt: nowD() });
+    });
+    const xr = String(pfn(TPUB, "bookPublicRef", TPI.err)(SECRET, tA, "extra", xid)), zr = String(pfn(TPUB, "bookPublicRef", TPI.err)(SECRET, tA, "zone", zid));
+    const refs = await crefs(dep, ["D1"]); const xz = { [`x.${xr}`]: "1", z: zr };
+    const qa = await laQuote({ slug: p.slug, dep, refs }); const qb = await laQuote({ slug: p.slug, dep, query: { d: await depDate(dep), t: slotT(tA, dep), c: refs.join(","), "n.ADULT": "2", ...xz } });
+    okR(qa, "quote ไม่ส่ง"); okR(qb, "quote ส่ง x/z"); eq([R(qa.summary).totalSatang, R(qb.summary).totalSatang], [IMG03.payable, IMG03.payable], "ยอด");
+    okHold(await laHold({ slug: p.slug, dep, refs, extra: xz }), "ถือด้วย x/z"); await binv(dep, "R-4");
+  });
+  await st2("R-5", "การจองเรือหมดเวลา: vm.expired.full === null · rehold.href หน้าเรือ (l/) · Q6: การจองที่จบแล้ว ⇒ manage.block ENDED (ไม่ใช่ CONTACT_SHOP)", async () => { // ORACLE-EDIT L1.5a1b r1
+    await payProfile(); const b = await laBooked(); sweepOk(await sweep(at(30 * MIN)), "กวาด");
+    const r = await pRes(b.token, at(31 * MIN)); okR(r, "openBookReservation"); const vm = R(r.vm); const ex = R(vm.expired);
+    eq([vm.state, "full" in ex, ex.full ?? "ไม่มีคีย์", String(R(ex.rehold).href ?? "").startsWith(`/book/${SA}/l/`)], ["EXPIRED", true, null, true], "expired");
+    eq([R(vm.manage).cancel ?? null, R(vm.manage).block ?? null], [null, "ENDED"], "manage ENDED"); await binv(b.d, "R-5");
+  });
+  await st2("R-6", "Q6 ลำดับเหตุ: การจองเรือ HOLD ที่มีคำขอคืน QUOTED ⇒ manage.block REFUND_IN_PROGRESS (ไม่ใช่ CONTACT_SHOP) · verifyBookSelf ⇒ NOT_ALLOWED block REFUND_IN_PROGRESS · ไม่มีคำขอเพิ่ม", async () => { // ORACLE-EDIT L1.5a1b r1
+    await payProfile(); const b = await laBooked();
+    await fixt("คำขอคืน QUOTED ของร้าน", () => insertRow(pool, "TripRefundRequest", { id: rid("rq"), tenantId: tA, unitId: uA, bookingId: b.id, by: "STAFF", reasonKind: "CUSTOMER", deductions: [], status: "QUOTED", computed: {}, choice: "MONEY", amountSatang: 0, updatedAt: nowD() }));
+    const r = await pRes(b.token, at(MIN)); okR(r, "openBookReservation"); const m = R(R(r.vm).manage);
+    eq([m.cancel ?? null, m.block ?? null], [null, "REFUND_IN_PROGRESS"], "manage");
+    const v = await verify(b.token, at(2 * MIN), true); eq([v.ok, v.code, v.block], [false, "NOT_ALLOWED", "REFUND_IN_PROGRESS"], `verify ${fmt(v)}`);
+    eq(await n1(`SELECT count(*)::int AS n FROM "TripRefundRequest" WHERE "bookingId" = $1`, [b.id]), 1, "คำขอ"); await binv(b.d, "R-6");
+  });
+  groupLine("R"); // ORACLE-EDIT L1.5a1b r1
+
   // ═══════════════ D ข้อมูล/id ภายในของผลสาธารณะ ═══════════════
   section("D", "ผลของทางเรือทุกครั้งที่ชุดนี้เรียก: ไม่มี id ภายใน · ไม่มีคีย์ต้องห้าม · คีย์ผลไม่สำเร็จในสัญญา");
   const FORBID = ["extraId", "ruleId", "impacts", "unitIds", "holdId", "holdIds", "bookingId", "basketId", "cabinId", "cabinIds", "wholeCabinIds", "departureId", "tenantId", "unitId", "productId", "vesselId", "shareSex", "allowedSex", "berthSex", "sex", "nBeds", "nPax", "heldUntil", "quote", "details", "status"];
