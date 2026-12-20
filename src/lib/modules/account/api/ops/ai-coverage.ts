@@ -39,7 +39,7 @@ const postingsList = defineOp({
   kind: "read",
   action: "account.report.view",
   summary:
-    "Postings from other systems (POS sales, refunds and voids, gift card sales, deposit slips, online orders, CRM) that failed or are stuck before reaching this book, newest first: state (FAILED · RETRYING · STUCK · ACKED), attempts, the last error with a Thai hint, whether the row blocks closing its month, and a reference. Also lists approved payroll runs that were never posted to this book (net amount only for callers who may see payroll).",
+    "Postings from other systems (POS sales, refunds and voids, gift card sales, deposit slips, online orders, CRM) that failed or are stuck before reaching this book, newest first: state (FAILED, RETRYING, STUCK or ACKED), attempts, the last error with a Thai hint, whether the row blocks closing its month, and a reference. Also lists approved payroll runs that were never posted to this book (net amount only for callers who may see payroll).",
   label: "รายการลงบัญชีจากระบบอื่นที่ค้าง",
   tool: { name: "account_posting_issues", skill: "account_close", hint: "Use for 'why can't I close the month', 'are POS sales reaching the books' or before proposing a retry or an acknowledgement." },
   input: z.object({ limit: z.coerce.number().int().min(1).max(500).optional().describe("Most recent rows to return (default 200).") }).strict(),
@@ -175,7 +175,7 @@ const documentPdf = defineOp({
   label: "PDF ของเอกสาร",
   input: z
     .object({
-      request: z.enum(["COPY", "PRINT", "REPRINT_ORIGINAL"]).optional().describe("COPY (default) · PRINT = the original if none was printed yet · REPRINT_ORIGINAL = reprint the original (acknowledge the warning)."),
+      request: z.enum(["COPY", "PRINT", "REPRINT_ORIGINAL"]).optional().describe("COPY (default); PRINT = the original if none was printed yet; REPRINT_ORIGINAL = reprint the original (acknowledge the warning)."),
       ack: z.array(z.enum(LEGAL_WARNING_CODES)).max(20).optional().describe("Warning codes the user has read and accepted (after a 409 legal_ack_required)."),
     })
     .strict(),

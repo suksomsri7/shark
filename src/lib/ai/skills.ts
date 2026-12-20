@@ -34,6 +34,11 @@ export type Skill = {
   systems?: string[];
   /** ACC T7.9 ▸ โหลดสกิลนี้ = โหลดสกิลเหล่านี้ด้วย (หมวดบัญชี `account_*` → แกน `account`) · ไม่ระบุ = โหลดตัวเดียว ◂ */
   alsoLoads?: string[];
+  /**
+   * AI-COVERAGE (20 ธ.ค.) ▸ false = ไม่ขึ้นบรรทัดของตัวเองในสารบัญสกิล (ติดทุกคำขอ — qc-ai-skills SK-3.3 เพดาน 1,500 ตัวอักษร) ·
+   * ชื่อหมวดไปต่อท้ายบรรทัดของสกิลที่มัน alsoLoads ("More tools: …") · ยังอยู่ใน enum ของ load_skill + manifest /api/v1/ai/skills ตามเดิม ◂
+   */
+  listed?: false;
 };
 
 /**
@@ -402,6 +407,7 @@ export const SKILLS: Skill[] = [
     ],
     systems: ["MEMBER", "POINT", "REWARD", "COUPON"],
     alsoLoads: ["members"],
+    listed: false,
   },
   {
     id: "members_offers",
@@ -414,6 +420,7 @@ export const SKILLS: Skill[] = [
     ],
     systems: ["MEMBER", "POINT", "REWARD", "COUPON"],
     alsoLoads: ["members"],
+    listed: false,
   },
   {
     id: "members_marketing",
@@ -427,6 +434,7 @@ export const SKILLS: Skill[] = [
     ],
     systems: ["MEMBER", "POINT", "REWARD", "COUPON"],
     alsoLoads: ["members"],
+    listed: false,
   },
   {
     id: "members_setup",
@@ -440,6 +448,7 @@ export const SKILLS: Skill[] = [
     ],
     systems: ["MEMBER", "POINT", "REWARD", "COUPON"],
     alsoLoads: ["members"],
+    listed: false,
   },
   {
     id: "members_records",
@@ -451,6 +460,7 @@ export const SKILLS: Skill[] = [
     ],
     systems: ["MEMBER", "POINT", "REWARD", "COUPON"],
     alsoLoads: ["members"],
+    listed: false,
   },
   {
     id: "booking",
@@ -561,6 +571,7 @@ export const SKILLS: Skill[] = [
     ],
     systems: ["CRM"],
     alsoLoads: ["crm"],
+    listed: false,
   },
   {
     id: "crm_work",
@@ -574,6 +585,7 @@ export const SKILLS: Skill[] = [
     ],
     systems: ["CRM"],
     alsoLoads: ["crm"],
+    listed: false,
   },
   {
     id: "crm_sales",
@@ -586,6 +598,7 @@ export const SKILLS: Skill[] = [
     ],
     systems: ["CRM"],
     alsoLoads: ["crm"],
+    listed: false,
   },
   {
     id: "crm_automation",
@@ -599,6 +612,7 @@ export const SKILLS: Skill[] = [
     ],
     systems: ["CRM"],
     alsoLoads: ["crm"],
+    listed: false,
   },
   {
     id: "tasks",
@@ -775,7 +789,12 @@ export function skillToolsForApiKey(skill: Skill, scopes: string[], opts: { crmL
  */
 export function skillIndexPrompt(skills: Skill[]): string {
   if (skills.length === 0) return "";
-  const lines = skills.map((s) => `- ${s.id}: ${s.summary}`);
+  const lines = skills
+    .filter((s) => s.listed !== false)
+    .map((s) => {
+      const subs = skills.filter((x) => x.listed === false && (x.alsoLoads ?? [])[0] === s.id).map((x) => x.id);
+      return `- ${s.id}: ${s.summary}${subs.length ? ` More tools: ${subs.join(", ")}.` : ""}`;
+    });
   return [
     "AVAILABLE SKILLS (tools are not loaded yet — call load_skill first, then use the tools it returns):",
     ...lines,

@@ -19,7 +19,7 @@ const KINDS = ["OPEN", "WON", "LOST"] as const;
 const stageIn = z
   .object({
     name: z.string().trim().min(1).max(60).describe("Stage name as the team says it, e.g. 'Site visit booked'."),
-    kind: z.enum(KINDS).nullable().optional().describe("OPEN (default) · WON · LOST."),
+    kind: z.enum(KINDS).nullable().optional().describe("OPEN (default), WON or LOST."),
     probability: z.number().int().min(0).max(100).nullable().optional().describe("Win probability in percent (0-100)."),
     staleDays: z.number().int().min(1).max(365).nullable().optional().describe("Days without activity before a deal in this stage counts as stale."),
     requireFields: z.array(z.string().min(1).max(80)).max(30).nullable().optional().describe("Deal fields that must be filled before entering the stage."),
