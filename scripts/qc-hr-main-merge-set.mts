@@ -57,7 +57,20 @@ export const mmSha16 = (s: string) => createHash("sha256").update(s).digest("hex
 export const MM_MAIN_DELETED: readonly string[] = ["apps/mobile/app/(app)/secretary/staff/invite.tsx"];
 /** (b) text-level: main's file = byte-equal to main's blob · both absent = main's deletion, only for a listed path (a V2 file deleted later is NOT main's) */
 export const mmMainTexts = (mainText: string | null, now: string | null, f = "") => (mainText === null ? now === null && MM_MAIN_DELETED.includes(f) : mainText === now);
-export const mmMainEither = (f: string, now: string | null) => MM_MAINS.some((rev) => mmMainTexts(at(rev, f), now, f)); // ORACLE-EDIT (HR MAIN-MERGE-2 · controller) 8 Dec ▸ (b) main's file = byte-equal to its blob at EITHER merged origin/main commit (58c828d82 · cdaa9b39f) ◂
+/** ORACLE-EDIT (TAXOPT-REVIEW 16 · controller) ▸ a pin that is not an origin/main release is SCOPED: it accepts only the files that pinned work changed vs its own base (git diff --name-only base..pin) — never the rest of the tree ◂ */
+export const MM_PIN_SCOPE: Readonly<Record<string, string>> = { "490e96ab1c165b3b3b89c850d3491944fc72412a": "df2d639057cb3b18406dd93b050db30c18d1ccc7" };
+const mmScopeCache = new Map<string, Set<string>>();
+const mmPinCovers = (rev: string, f: string): boolean => {
+  const base = MM_PIN_SCOPE[rev];
+  if (!base) return true;
+  let set = mmScopeCache.get(rev);
+  if (!set) {
+    try { set = new Set(execFileSync("git", ["diff", "--name-only", base, rev], { cwd: ROOT, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 }).split("\n").filter(Boolean)); } catch { set = new Set(); }
+    mmScopeCache.set(rev, set);
+  }
+  return set.has(f);
+};
+export const mmMainEither = (f: string, now: string | null) => MM_MAINS.some((rev) => mmPinCovers(rev, f) && mmMainTexts(at(rev, f), now, f)); // ORACLE-EDIT (HR MAIN-MERGE-2 · controller) 8 Dec ▸ (b) main's file = byte-equal to its blob at EITHER merged origin/main commit (58c828d82 · cdaa9b39f) ◂
 export const mmIsMainFile = (f: string) => !mmIsPort(f) && !(f in MM_MIG) && mmMainEither(f, nowText(f)); // ORACLE-EDIT (HR MAIN-MERGE-2 · controller) 8 Dec ▸ was: MM_MAIN only ◂
 /** (c) */
 export const mmIsResolved = (f: string) => MM_RESOLVED.includes(f) && nowText(f) !== null && nowText(f) === at(MM_MERGE, f);
@@ -112,7 +125,9 @@ export function mmControls(): { accepted: string[]; refused: string[]; problems:
     say(mmMainEither(f3, `${t3 ?? ""}\n// touched after the release\n`), false, "main-3 file altered after the release"); }
   { const f4 = "src/lib/modules/hr/payroll-pay-year-actions.ts", r4 = MM_MAINS[3] ?? "", t4 = r4 ? at(r4, f4) : null; // ORACLE-EDIT (TAXOPT-REVIEW 16 · controller) ◂
     say(/^[0-9a-f]{40}$/.test(r4) && t4 !== null && at(MM_MAINS[2]!, f4) === null && mmMainEither(f4, t4), true, "main-4 (TAXOPT): a file new in the pinned source, byte-equal to it"); // ORACLE-EDIT (TAXOPT-REVIEW 16 · controller) ◂
-    say(mmMainEither(f4, `${t4 ?? ""}\n// touched after the pin\n`), false, "main-4 file altered after the pin"); } // ORACLE-EDIT (TAXOPT-REVIEW 16 · controller) ◂ // ORACLE-EDIT (HR MAIN-MERGE-2 · controller) 8 Dec ◂
+    say(mmMainEither(f4, `${t4 ?? ""}\n// touched after the pin\n`), false, "main-4 file altered after the pin"); }
+  { const u4 = "scripts/qc-hr-h4.8.mts", r4 = MM_MAINS[3] ?? "", tu = r4 ? at(r4, u4) : null; // ORACLE-EDIT (TAXOPT-REVIEW 16 · controller) ▸ scoped pin control ◂
+    say(tu !== null && !MM_MAINS.slice(0, 3).some((r) => at(r, u4) === tu) && mmMainEither(u4, tu), false, "main-4 is scoped: a file TAXOPT did not change, byte-equal at the pin, is not accepted through it"); } // ORACLE-EDIT (TAXOPT-REVIEW 16 · controller) ◂ // ORACLE-EDIT (HR MAIN-MERGE-2 · controller) 8 Dec ◂
   // (c) resolved
   for (const f of MM_RESOLVED) { const m = at(MM_MERGE, f), a = at(MM_OURS, f), b = at(MM_MAIN, f); if (m === null || m === a || m === b) problems.push(`${f}: not a both-sided file at the merge commit`); }
   say(MM_RESOLVED.length === 16, true, "resolved list = the 16 files differing from both parents");
