@@ -538,6 +538,8 @@ async function hold(ctx: unknown, req: HoldRequest): Promise<SellResult<Hold>> {
 
 // ═══════════════════════ confirm ═══════════════════════
 const BOOKER = z.object({ name: z.string().trim().min(1).max(200), phone: z.string().max(40).optional(), email: z.string().max(200).optional(), lineUserId: z.string().max(200).optional(), partyId: z.string().max(128).optional() }).strict();
+/** K1.3 a2 r1 (M-3) ▸ token ของออเดอร์ PUBLIC ที่ผู้เรียกคำนวณเอง (HMAC ผูกร้าน+hold+เครื่อง · เก็บเฉพาะ hash เหมือนเดิม) ◂ */
+const PUBLIC_TOKEN = z.string().regex(/^[A-Za-z0-9_-]{32,128}$/);
 const CONFIRM_REQ = z
   .object({
     holdIds: z.array(ID).length(1),
@@ -545,6 +547,7 @@ const CONFIRM_REQ = z
     quoteId: z.string().min(1).max(200),
     booker: BOOKER,
     pay: z.object({ method: z.enum(["PAY_NOW", "PAY_LATER", "WALLET", "CREDIT"]) }).strict(),
+    publicToken: PUBLIC_TOKEN.optional(), // K1.3 a2 r1 (M-3) ▸ PUBLIC เท่านั้น: token กำหนดได้จากชั้นหน้าเว็บ (คำนวณซ้ำได้ตอน replay) ◂
   })
   .strict();
 
@@ -597,6 +600,7 @@ async function confirm(ctx: unknown, req: ConfirmRequest): Promise<SellResult<Bo
   if (!p.success) return fail("VALIDATION", { fields: [...new Set(p.error.issues.map((i) => i.path.join(".") || "(root)"))].slice(0, 10) });
   if (p.data.pay.method !== "PAY_NOW") return fail("VALIDATION", { reason: "PAY_NOW_ONLY" }); // มติ 2.12
   if (!IDEM_KEY.safeParse(p.data.idempotencyKey).success) return fail("VALIDATION", { fields: ["idempotencyKey"] });
+  if (p.data.publicToken !== undefined && !isPublic(c)) return fail("VALIDATION", { fields: ["publicToken"] }); // K1.3 a2 r1 ▸ ช่องนี้ของ PUBLIC เท่านั้น ◂
   let publicPhone: string | null = null;
   if (isPublic(c)) {
     const ph = publicPhoneOf(p.data.booker);
@@ -633,7 +637,7 @@ async function confirm(ctx: unknown, req: ConfirmRequest): Promise<SellResult<Bo
   const refs = { unitId: c.g.unitId, productId: pl.event.id, slotId: pl.session.id };
   const policy = await snapshotPolicy({ tenantId: c.g.tenantId }, TICKET_SNAPSHOT_KIND, { unitId: c.g.unitId, productId: pl.event.id, departureId: pl.session.id }, c.now);
   const snapshot = buildTicketSnapshot({ at: c.now, refs, policy, lines: pl.items, dues, warnings: b.quote.warnings.map((w) => w.code) });
-  const token = randomBytes(24).toString("base64url");
+  const token = p.data.publicToken ?? randomBytes(24).toString("base64url"); // K1.3 a2 r1 (M-3) ▸ PUBLIC ส่ง token กำหนดได้ · อื่นสุ่มเดิม ◂
   const orderId = newId("tko_");
   const booker = p.data.booker;
   let code = "";

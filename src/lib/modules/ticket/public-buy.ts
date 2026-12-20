@@ -9,10 +9,12 @@
 // ─────────────────────────────────────────────────────────────
 import { createHash } from "node:crypto";
 import { tenantDb } from "@/lib/core/db";
-import { resolveSettings } from "@/lib/core/settings";
+import { Prisma } from "@prisma/client";
+import { resolveSettingsMany } from "@/lib/core/settings";
 import { promptpayQrFor } from "@/lib/payment/receiver";
 import {
   CapacityAbort,
+  OPEN_DATED_KEY,
   SALE_MODE_OPEN_DATED,
   applyHoldLinesTx,
   effectiveCutoffOf,
@@ -23,14 +25,14 @@ import {
   lockQuotaRowsTx,
   lockSessionsTx,
   lockTypesTx,
-  openDatedEnabledOf,
-  sessionsOfEventTx,
-  typesOfEventTx,
+  openDatedOf,
   windowLastDayOf,
   type Gate,
+  type SessionRow,
   type Tx,
+  type TypeRow,
 } from "./quota";
-import { publicCapKeyHash, PUBLIC_SELL_CHANNELS } from "./sellable-impl";
+import { ONLINE_KEY, publicCapKeyHash, PUBLIC_SELL_CHANNELS } from "./sellable-impl";
 import { cancelPendingOrderByBuyer, PUBLIC_CANCEL_REASON } from "./service";
 import { refundModeOf } from "./snapshot";
 
@@ -63,9 +65,15 @@ async function unitIsTicket(g: Gate): Promise<boolean> {
 
 // ═══════════════════════ publicEventsOf ═══════════════════════
 export type PublicEventCard = { id: string; name: string; nameEn: string | null; venue: string | null; cover: string | null; minPriceSatang: number; nextSession: { startsAt: string } };
+// K1.3 a2 ▸ หนี้ a1 ข้อ 8 + r1: คำสั่ง SQL คงที่ (ไม่วนต่ออีเวนต์) + สวิตช์ ticket.sell.onlineEnabled (หน่วยปิด ⇒ NOT_FOUND · ชั้น PRODUCT ปิด ⇒ ไม่แสดง) ◂
+const SESSION_COLS_ALL = Prisma.raw(
+  `"id", "eventId", "startsAt", "endsAt", to_char("localDate", 'YYYY-MM-DD') AS "localDate", "status", "capacity", "sold", "held", "reserved", "cutoffAt"`,
+);
+const TYPE_COLS_ALL = Prisma.raw(`"id", "eventId", "name", "nameEn", "description", "priceSatang", "quota", "active", "sortOrder", "validDays", "maxEntries"`);
 /**
- * อีเวนต์ที่ขายออนไลน์ได้ในช่วงวันไทย [from, to] (รวมปลาย): PUBLISHED ∧ ไม่เก็บถาวร ∧ มีรอบ OPEN ที่ยังไม่ถึงเวลาปิดขาย ∧ มีประเภท active ·
- * OPEN_DATED แสดงเมื่อสวิตช์ ticket.sell.openDatedEnabled ของหน่วยเปิด (ช่วงใช้ได้ทับ [from, to]) · แทน service.publicEventIds (หลายรอบได้)
+ * อีเวนต์ที่ขายออนไลน์ได้ในช่วงวันไทย [from, to] (รวมปลาย): PUBLISHED ∧ ไม่เก็บถาวร ∧ มีรอบ OPEN ที่ยังไม่ถึงเวลาปิดขาย ∧ มีประเภท active ∧ สวิตช์ชั้น PRODUCT เปิด ·
+ * OPEN_DATED แสดงเมื่อสวิตช์ ticket.sell.openDatedEnabled ของหน่วยเปิด (ช่วงใช้ได้ทับ [from, to]) · สวิตช์ ticket.sell.onlineEnabled ของหน่วยปิด ⇒ NOT_FOUND ·
+ * จำนวนคำสั่ง SQL คงที่: หน่วย 1 · อีเวนต์ 1 · รอบ 1 · ประเภท 1 · ค่าตั้งทุกอีเวนต์ชุดเดียว (resolveSettingsMany ≤ 2) — ไม่ขึ้นกับจำนวนอีเวนต์
  */
 export async function publicEventsOf(gIn: unknown, range: { from: string; to: string }): Promise<{ ok: true; events: PublicEventCard[] } | PublicBuyFail> {
   try {
@@ -74,39 +82,56 @@ export async function publicEventsOf(gIn: unknown, range: { from: string; to: st
     const from = range?.from, to = range?.to;
     if (typeof from !== "string" || typeof to !== "string" || !YMD_RE.test(from) || !YMD_RE.test(to) || from > to) return nope("VALIDATION", { fields: ["range"] });
     if (!(await unitIsTicket(g))) return NOT_FOUND;
+    const now = new Date();
+    // r1 (m-1) ▸ กรองก่อน LIMIT 200 ด้วยเงื่อนไขจำเป็นใน SQL (รอบ OPEN ในช่วง · ยังไม่ถึง cutoffAt/startsAt (OPEN_DATED: endsAt) · มีประเภท active) — K2/สวิตช์/ช่วง OPEN_DATED ตัดสินละเอียดด้านล่าง ◂
     const events = await raw(g).$queryRaw<{ id: string; name: string; nameEn: string | null; venue: string | null; coverImageUrl: string | null; saleMode: string }[]>`
       SELECT "id", "name", "nameEn", "venue", "coverImageUrl", "saleMode" FROM "TicketEvent"
        WHERE "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId} AND "status"::text = 'PUBLISHED' AND "archivedAt" IS NULL
+         AND EXISTS (SELECT 1 FROM "TicketType" t WHERE t."eventId" = "TicketEvent"."id" AND t."tenantId" = "TicketEvent"."tenantId" AND t."active")
+         AND EXISTS (
+           SELECT 1 FROM "TicketSession" s
+            WHERE s."eventId" = "TicketEvent"."id" AND s."tenantId" = "TicketEvent"."tenantId" AND s."status" = 'OPEN'
+              AND CASE WHEN "TicketEvent"."saleMode" = ${SALE_MODE_OPEN_DATED}
+                       THEN s."localDate" <= ${to}::date AND COALESCE(s."cutoffAt", s."endsAt", s."startsAt") > ${now.toISOString()}::timestamp
+                       ELSE s."localDate" BETWEEN ${from}::date AND ${to}::date AND COALESCE(s."cutoffAt", s."startsAt") > ${now.toISOString()}::timestamp END)
        ORDER BY "startAt", "id" LIMIT 200`;
-    const now = new Date();
-    let openDated: boolean | null = null;
+    const ids = events.map((e) => e.id);
+    const [settings, sessions, types] = await Promise.all([
+      resolveSettingsMany({ tenantId: g.tenantId }, [ONLINE_KEY, K2_KEY, OPEN_DATED_KEY], [{ unitId: g.unitId }, ...ids.map((productId) => ({ unitId: g.unitId, productId }))], now),
+      raw(g).$queryRaw<SessionRow[]>`
+        SELECT ${SESSION_COLS_ALL} FROM "TicketSession" WHERE "eventId" = ANY(${ids}::text[]) AND "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId} ORDER BY "startsAt", "id"`,
+      raw(g).$queryRaw<TypeRow[]>`
+        SELECT ${TYPE_COLS_ALL} FROM "TicketType" WHERE "eventId" = ANY(${ids}::text[]) AND "tenantId" = ${g.tenantId} AND "unitId" = ${g.unitId} ORDER BY "sortOrder", "createdAt", "id"`,
+    ]);
+    if (settings[0]?.[ONLINE_KEY]?.value !== true) return NOT_FOUND;
+    const openDated = openDatedOf(settings[0] ?? {});
+    const sessBy = new Map<string, SessionRow[]>();
+    for (const s of sessions) sessBy.set(s.eventId, [...(sessBy.get(s.eventId) ?? []), s]);
+    const typesBy = new Map<string, TypeRow[]>();
+    for (const t of types) if (t.active) typesBy.set(t.eventId, [...(typesBy.get(t.eventId) ?? []), t]);
     const out: PublicEventCard[] = [];
-    for (const e of events) {
+    events.forEach((e, i) => {
+      const r = settings[i + 1] ?? {};
+      if (r[ONLINE_KEY]?.value !== true) return;
       const od = e.saleMode === SALE_MODE_OPEN_DATED;
-      if (od) {
-        if (openDated === null) openDated = await openDatedEnabledOf(g);
-        if (!openDated) continue;
-      }
-      const ss = (await sessionsOfEventTx(raw(g), g, e.id)).filter(
-        (s) => s.status === "OPEN" && (od ? s.localDate <= to && windowLastDayOf(s) >= from : s.localDate >= from && s.localDate <= to),
-      );
-      if (!ss.length) continue;
-      const r = await resolveSettings({ tenantId: g.tenantId }, [K2_KEY], { unitId: g.unitId, productId: e.id }, now);
+      if (od && !openDated) return;
+      const ss = (sessBy.get(e.id) ?? []).filter((s) => s.status === "OPEN" && (od ? s.localDate <= to && windowLastDayOf(s) >= from : s.localDate >= from && s.localDate <= to));
+      if (!ss.length) return;
       const k2 = typeof r[K2_KEY]?.value === "number" ? (r[K2_KEY].value as number) : 0;
       const live = ss.filter((s) => effectiveCutoffOf(s, e.saleMode, k2).getTime() > now.getTime());
-      if (!live.length) continue;
-      const types = (await typesOfEventTx(raw(g), g, e.id)).filter((t) => t.active);
-      if (!types.length) continue;
+      if (!live.length) return;
+      const ts = typesBy.get(e.id) ?? [];
+      if (!ts.length) return;
       out.push({
         id: e.id,
         name: e.name,
         nameEn: e.nameEn,
         venue: e.venue,
         cover: e.coverImageUrl,
-        minPriceSatang: Math.min(...types.map((t) => t.priceSatang)),
+        minPriceSatang: Math.min(...ts.map((t) => Number(t.priceSatang))),
         nextSession: { startsAt: live[0].startsAt.toISOString() },
       });
-    }
+    });
     return { ok: true, events: out };
   } catch (e) {
     console.error("[ticket.public-buy] publicEventsOf", e instanceof Error ? e.name : "error");
@@ -125,6 +150,7 @@ type OrderRow = {
   policySnapshot: unknown;
   eventName: string;
   eventStatus: string;
+  eventArchivedAt: Date | null;
   eventStartAt: Date;
   eventEndAt: Date | null;
   startsAt: Date | null;
@@ -143,7 +169,7 @@ async function orderByToken(g: Gate, token: string): Promise<OrderRow | null> {
   const hash = sha256(token);
   const rows = await raw(g).$queryRaw<OrderRow[]>`
     SELECT o."id", o."code", o."orderNo", o."status"::text AS "status", o."totalSatang", o."buyerPhone", o."policySnapshot",
-           e."name" AS "eventName", e."status"::text AS "eventStatus", e."startAt" AS "eventStartAt", e."endAt" AS "eventEndAt",
+           e."name" AS "eventName", e."status"::text AS "eventStatus", e."archivedAt" AS "eventArchivedAt", e."startAt" AS "eventStartAt", e."endAt" AS "eventEndAt",
            s."startsAt", s."endsAt", to_char(s."localDate", 'YYYY-MM-DD') AS "localDate", s."status" AS "sessionStatus",
            h."id" AS "holdId", h."status" AS "holdStatus", h."expiresAt" AS "holdExpiresAt", h."channel" AS "holdChannel", h."idempotencyKey" AS "holdKey", h."releasedReason"
       FROM "TicketOrder" o
@@ -248,7 +274,7 @@ export async function ticketPaymentIntent(gIn: unknown, token: unknown): Promise
     if (!g || !tokenOk(token)) return NOT_FOUND;
     const o = await orderByToken(g, token);
     if (!o) return NOT_FOUND;
-    if (o.eventStatus === "CANCELLED" || o.eventStatus === "ENDED") return nope("EVENT_CLOSED");
+    if (o.eventStatus !== "PUBLISHED" || o.eventArchivedAt !== null) return nope("EVENT_CLOSED"); // K1.3 a2 r1 (m-9) ▸ ไม่ PUBLISHED (รวม CANCELLED/ENDED/DRAFT) หรือเก็บถาวร ⇒ ไม่ออก QR ◂
     if (o.sessionStatus !== null && o.sessionStatus !== "OPEN") return nope("EVENT_CLOSED");
     if (o.status !== "PENDING") return nope("STATE_CONFLICT", { status: o.status });
     if (o.totalSatang <= 0) return nope("NO_PAYMENT_NEEDED"); // r1 m-8 ▸ ยอด 0 ไม่ออก QR (ทางออกตั๋วฟรีอัตโนมัติ = หนี้) ◂
