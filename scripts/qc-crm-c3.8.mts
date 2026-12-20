@@ -599,6 +599,9 @@ try {
     for (const o of order) {
       const r = await callOp(o, kAD.raw, I_SAC);
       if (r.status >= 200 && r.status < 300) ok2xx += 1;
+      // ORACLE-EDIT AI-COVERAGE (20 ธ.ค. · wip/ai-coverage) C3.8-S8.1: `deals.invoice` (op ใหม่) ต้องมีสิทธิ์ฝั่งบัญชี account.doc.create ด้วย — คีย์ crm.admin ล้วนไม่มีคีย์ของโมดูลบัญชี
+      //   ⇒ 403 scope_missing คือคำตอบที่ถูก (ไม่ใช่ข้อบกพร่องของประตู CRM) · ด่านนี้พิสูจน์ใน qc-crm-ai-coverage AICC-S7.2 (คีย์ที่มีสิทธิ์บัญชี = 200 · ล้วน = 403)
+      else if (o.id === "deals.invoice" && r?.status === 403 && /scope_missing/.test(sr(r))) ok2xx += 0;
       else if (!refusedBiz(r)) badW.push(`${o.id}:${sr(r)}`);
     }
     chk("C3.8-S8.1", `smoke (valid call): every op of the LIVE registry (${OPS.length}) called once with an admin key and a request built from its own path + input schema — every READ op answers 200 (${reads.length}) and every write/danger op answers 2xx or a documented business refusal (400/404/409/422 with a Thai message) — never 401/403/429/5xx/unreachable`,
