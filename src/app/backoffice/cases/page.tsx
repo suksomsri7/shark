@@ -15,7 +15,7 @@ const TAB_LABEL: Record<CaseTab | "all", string> = {
   all: "ทั้งหมด",
 };
 
-const SOURCES = ["APP", "WEB", "AI"] as const;
+const SOURCES = ["APP", "WEB", "AI", "MCP"] as const; // รอบแก้ MCP (C4) ▸ + เรื่องจากผู้ช่วย AI ภายนอก ◂
 
 type SP = { tab?: string; source?: string; category?: string };
 

@@ -139,6 +139,12 @@ try {
   const RV = (await import("@/lib/modules/reward" as string)) as Record<string, (...a: Any[]) => Any>;
   const rctx = { tenantId: tid, systemId: scope.systems.REWARD as string, memberSystemId: SYS, pointSystemId: PT, actorUserId: E.users.owner.userId as string };
   const rw = await RV.createRewardV2(rctx, owner, { name: `API reward ${tag}`, kind: "ITEM", pointsCost: 50, stock: 3, tierDefIds: [], unitIds: [], pickupDays: 14, showToCustomer: true });
+  // 19 ธ.ค. ▸ คีย์ชุดอ่านอย่างเดียวแลกของรางวัลไม่ได้ (เดิมสิทธิ์ของคำสั่ง = member.loyalty.read ซึ่งชุดอ่านอย่างเดียวมี ⇒ ตัดแต้มได้ทันที)
+  const balBeforeRo = await bal(X);
+  const rRo = await call("POST", `/members/${X}/rewards/redeem`, kRead, { rewardId: rw.id }, { "idempotency-key": `${ik}-redeem-ro` });
+  chk("M2.10-S2.5b", "rewards.redeem ด้วยคีย์ชุดอ่านอย่างเดียว → 403 scope_missing · แต้มไม่ลด · ไม่มีรายการแลก",
+    rRo.status === 403 && rRo.body?.error?.code === "scope_missing" && (await bal(X)) === balBeforeRo && !rRo.body?.data?.redemptionId,
+    "403 แต้มเท่าเดิม", `${rRo.status} ${JSON.stringify(rRo.body).slice(0, 160)} bal=${await bal(X)}/${balBeforeRo}`);
   const r1 = await call("POST", `/members/${X}/rewards/redeem`, kOp, { rewardId: rw.id }, { "idempotency-key": `${ik}-redeem` });
   const r2 = await call("POST", `/members/${X}/rewards/redeem`, kOp, { rewardId: rw.id }, { "idempotency-key": `${ik}-redeem` });
   const r3 = await call("POST", `/members/${X}/rewards/redeem`, kOp, { rewardId: "no-such" }, { "idempotency-key": `${ik}-redeem` });

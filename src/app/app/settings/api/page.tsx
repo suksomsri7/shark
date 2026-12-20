@@ -3,32 +3,56 @@ import { requireTenant } from "@/lib/core/context";
 import { prisma } from "@/lib/core/db";
 import { listApiKeys } from "@/lib/api-keys/service";
 import { bundleLabelForScopes } from "@/lib/api-keys/scopes";
-import { revokeKeyAction } from "./actions";
+import { revokeKeyAction, setKeyMcpGeneralAction } from "./actions";
 import { ApiKeyForm } from "./ApiKeyForm";
+import { LekaMcpCard } from "./LekaMcpCard"; // Leka MCP ◂
+import { publicOrigin } from "@/lib/core/origin"; // Leka MCP ◂
 import { PageHeader } from "@/components/ui/PageHeader";
 import { Section } from "@/components/ui/Section";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { StatusChip } from "@/components/ui/StatusChip";
 import ConfirmDialog from "@/components/ui/ConfirmDialog";
 import { formatThaiDateTime, formatDateTh } from "@/lib/ui/date";
+import { evaluate } from "@/lib/core/rbac"; // รอบแก้ MCP (A2) ◂
+import { keyRoomPendingProposals } from "@/lib/ai/key-room-pending"; // รอบแก้ MCP (A1) ◂
 
-// ตั้งค่า API สำหรับนักพัฒนา (WO-0061): ออก/เพิกถอนคีย์ให้ระบบอื่นดึงข้อมูลร้านผ่าน REST
+// ตั้งค่า API สำหรับนักพัฒนา (WO-0061): ออก/เพิกถอนคีย์ให้ระบบอื่นดึงข้อมูลร้านผ่าน REST · ผู้ช่วย AI ภายนอก (MCP) — อ่านทันที · เขียน = ข้อเสนอให้คนยืนยัน
 // WO A2: เพิ่มคอลัมน์ขอบเขต/หมดอายุของคีย์ (มาจาก A1) + ลิงก์ไปหน้าคีย์ผูกสมุดบัญชี (เพิ่งมีในหน้าบัญชี)
+// รอบแก้ MCP (C2) ▸ ป้ายของคีย์กลางบนหน้านี้ (ป้ายกลาง "อ่าน API กลาง (คีย์รุ่นเดิม)" ของ scopes.ts ใช้หลายหน้า — ไม่แตะ)
+const GENERAL_KEY_LABEL = "คีย์กลางของร้าน — อ่านข้อมูลได้ · งานที่เปลี่ยนข้อมูลเป็นข้อเสนอให้คนยืนยัน";
+
 export default async function ApiSettingsPage() {
   const auth = await requireTenant();
   const tenantId = auth.active.tenantId;
   const keys = await listApiKeys({ tenantId });
+  // คีย์ของระบบบัญชี: สวิตช์ MCP อยู่ที่หน้าการเชื่อมต่อของระบบบัญชีที่เดียว (ด่านสิทธิ์ของหน้านั้นเข้มกว่า)
+  const { accountManagedKey } = await import("@/lib/modules/account/connections");
+  const accountKeyIds = new Set<string>();
+  for (const k of keys) if (k.systemId && k.revokedAt == null && (await accountManagedKey(tenantId, k.id))) accountKeyIds.add(k.id);
   const accountSystem = await prisma.appSystem.findFirst({
     where: { tenantId, type: "ACCOUNT" },
     orderBy: { createdAt: "asc" },
     select: { id: true },
   });
+  // Leka MCP ▸ สถานะเปิด MCP ต่อคีย์ + ที่อยู่ปลายทางจากโดเมนของคำขอ (ไม่ผูกโดเมนตายตัว) ◂
+  const mcpOn = new Set(
+    keys.length
+      ? (await prisma.apiKey.findMany({ where: { tenantId, id: { in: keys.map((k) => k.id) }, mcpEnabledAt: { not: null } }, select: { id: true } })).map((k) => k.id)
+      : [],
+  );
+  const mcpEndpoint = `${await publicOrigin().catch(() => "")}/api/v1/mcp`;
+  // รอบแก้ MCP (A2) ▸ ปุ่มที่ต้องใช้สิทธิ์ แสดงเฉพาะคนที่มีสิทธิ์ (ด่านเดียวกับ action — evaluate ของ assertCan) · หน้านี้เปิดได้ทุกคนในร้านแบบหน้าตั้งค่าอื่น (ไม่มีด่านระดับหน้า)
+  const m = { role: auth.active.role, unitAccess: auth.active.unitAccess as string[], permissions: auth.active.permissions as Record<string, unknown> };
+  const canCreate = evaluate(m, { module: "api", action: "api.key.create" });
+  const canRevoke = evaluate(m, { module: "api", action: "api.key.revoke" });
+  // รอบแก้ MCP (A1) ▸ จำนวนข้อเสนอจากผู้ช่วยภายนอกที่ผู้ใช้นี้ยืนยันได้ (กติกาเดียวกับแผงผู้ช่วย/กล่องงานเข้า) ◂
+  const mcpPending = (await keyRoomPendingProposals(tenantId, auth.user.id, { role: auth.active.role }, 100).catch(() => [])).length;
 
   return (
     <div className="mx-auto flex w-full max-w-2xl flex-col gap-6">
       <PageHeader
         title="API สำหรับนักพัฒนา"
-        desc="ออกคีย์ให้ระบบอื่น (เช่น ระบบบัญชี เว็บไซต์ หรือแอปภายนอก) ดึงข้อมูลร้านของคุณผ่าน REST API แบบอ่านอย่างเดียว"
+        desc="ออกคีย์ให้ระบบอื่นหรือผู้ช่วย AI ที่คุณใช้ (เช่น เว็บไซต์ แอปภายนอก Claude หรือ ChatGPT) เชื่อมกับร้าน — คีย์อ่านข้อมูลได้ทันที ส่วนอะไรที่จะเปลี่ยนข้อมูลจะกลายเป็นข้อเสนอให้คนในร้านกดยืนยันก่อนเสมอ"
       />
 
       <Section title="เอกสารการเชื่อมต่อ" card>
@@ -37,7 +61,8 @@ export default async function ApiSettingsPage() {
           <Link href="/developers" className="font-medium underline" target="_blank">
             คู่มือนักพัฒนา
           </Link>
-          . แต่ละคีย์เรียกได้สูงสุด 60 ครั้งต่อนาที
+          . แต่ละคีย์เรียกได้สูงสุด 60 ครั้งต่อนาที · REST API ของหน้านี้อ่านอย่างเดียว ส่วนเครื่องมือของผู้ช่วย AI (รวม MCP ด้านล่าง) เสนอการเปลี่ยนแปลงได้
+          แต่ทุกอย่างที่เปลี่ยนข้อมูลต้องมีคนในร้านกดยืนยันก่อน
         </p>
         <p className="mt-2 text-sm text-[color:var(--color-muted)]">
           {accountSystem ? (
@@ -90,13 +115,13 @@ export default async function ApiSettingsPage() {
                       {k.lastUsedAt ? `ใช้ล่าสุด ${formatThaiDateTime(k.lastUsedAt)}` : "ยังไม่เคยใช้"}
                     </div>
                     <div className="text-xs text-[color:var(--color-muted)]" data-testid={`api-key-row-scopes-${k.id}`}>
-                      ขอบเขต: {bundleLabelForScopes(k.scopes)}
+                      ขอบเขต: {k.scopes.length === 0 && k.systemId == null ? GENERAL_KEY_LABEL : bundleLabelForScopes(k.scopes)}
                       {" · "}
                       {k.expiresAt ? `หมดอายุ ${formatDateTh(k.expiresAt)}` : "ไม่หมดอายุ"}
                     </div>
                   </div>
                   <div className="flex shrink-0 items-center gap-2">
-                    {!revoked && (
+                    {!revoked && canRevoke && (
                       <ConfirmDialog
                         triggerLabel="เพิกถอน"
                         triggerClassName="btn-sm"
@@ -116,8 +141,33 @@ export default async function ApiSettingsPage() {
         )}
       </Section>
 
+      <Section title="ผู้ช่วย AI ภายนอก (MCP)" card>
+        <LekaMcpCard
+          endpoint={mcpEndpoint}
+          keys={keys.map((k) => ({
+            id: k.id,
+            name: k.name,
+            prefix: k.prefix,
+            revoked: k.revokedAt != null,
+            enabled: mcpOn.has(k.id),
+            general: k.scopes.length === 0 && k.systemId == null,
+            scopeLabel: bundleLabelForScopes(k.scopes),
+            accountManaged: accountKeyIds.has(k.id),
+          }))}
+          setMcp={setKeyMcpGeneralAction}
+          canManage={canCreate}
+          pendingCount={mcpPending}
+        />
+      </Section>
+
       <Section title="สร้างคีย์ใหม่" card>
-        <ApiKeyForm />
+        {canCreate ? (
+          <ApiKeyForm />
+        ) : (
+          <p className="text-sm text-[color:var(--color-muted)]" data-testid="api-key-no-permission">
+            บัญชีนี้ไม่มีสิทธิ์ออกคีย์ API — ขอให้เจ้าของร้านสร้างให้ หรือเปิดสิทธิ์ &quot;ออกคีย์ API&quot; ให้ก่อน
+          </p>
+        )}
       </Section>
     </div>
   );

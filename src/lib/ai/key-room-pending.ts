@@ -1,0 +1,63 @@
+// key-room-pending.ts — ข้อเสนอที่รอยืนยันจาก "ห้องของคีย์ API" (ผู้ช่วยภายนอก: Leka MCP · ประตู REST /api/v1/ai/*) ที่ผู้ใช้นี้เห็น
+//
+// รอบแก้ MCP (19 ธ.ค. · A1) ▸ เดิมข้อเสนอจากคีย์ไปอยู่ในห้อง `k~<keyId>~…` ซึ่งแผงผู้ช่วยบนเว็บไม่โหลด (โหลดแค่ห้องของผู้ใช้เอง)
+//   ⇒ บนเว็บไม่มีที่ยืนยัน · แอปมือถือเห็นผ่านกล่องงานเข้า (`secretary/inbox.ts`)
+//   กติกาการมองเห็น = ตัวเดียวกับกล่องงานเข้าของแอป: `canConfirmerSeeConversation` (ด่านผู้อนุมัติ — ห้องที่ไม่ได้สร้างโดยคนในร้าน
+//   เช่นห้องของคีย์ = เจ้าของร้าน (role OWNER) · หรือสมาชิกห้องเลขาถ้าห้องนั้นมีแถว AiRoom) — ไม่มีกติกาใหม่
+//   การกดยืนยัน/ยกเลิกยังผ่าน `confirmProposalAction` → `executeProposal` (ด่านทั้งหมดเดิม) · `rejectProposalAction` เหมือนข้อเสนอในห้องตัวเอง
+// ต้นทุน: 1 query (ข้อเสนอ PENDING ที่ยังไม่หมดอายุของห้องคีย์) · ไม่มี = จบ · มี = ตรวจการมองเห็นต่อห้อง + ชื่อคีย์ 1 query
+import { tenantDb } from "@/lib/core/db";
+import type { MembershipCtx } from "@/lib/core/rbac";
+import { canConfirmerSeeConversation } from "./conversations";
+import { conversationCreatorOf } from "./conversation-owner";
+
+/** ห้องของคีย์ API ขึ้นต้นด้วยแท็กนี้เสมอ (conversation-owner.ts: `k~<apiKeyId>~<สุ่ม>`) */
+const KEY_ROOM_PREFIX = "k~";
+const SCAN = 100;
+
+export type KeyRoomPending = {
+  id: string;
+  summary: string;
+  risk: string;
+  payload: unknown;
+  conversationId: string;
+  createdAt: Date;
+  expiresAt: Date;
+  /** ชื่อคีย์ที่สร้างข้อเสนอ ("" = คีย์ถูกลบไปแล้ว) */
+  keyName: string;
+};
+
+/** ข้อเสนอ PENDING (ยังไม่หมดอายุ) ในห้องของคีย์ API ที่ผู้ใช้นี้เห็นในฐานะผู้อนุมัติ — เรียงเก่า→ใหม่ */
+export async function keyRoomPendingProposals(tenantId: string, userId: string, m: Pick<MembershipCtx, "role">, take = 30): Promise<KeyRoomPending[]> {
+  if (!tenantId || !userId) return [];
+  const db = tenantDb({ tenantId });
+  const rows = await db.aiProposal.findMany({
+    where: { status: "PENDING", expiresAt: { gt: new Date() }, conversationId: { startsWith: KEY_ROOM_PREFIX } },
+    orderBy: { createdAt: "asc" },
+    take: SCAN,
+    select: { id: true, summary: true, risk: true, payload: true, conversationId: true, createdAt: true, expiresAt: true, resultNote: true },
+  });
+  const live = rows.filter((r) => r.conversationId.startsWith(KEY_ROOM_PREFIX) && !(typeof r.resultNote === "string" && r.resultNote.startsWith("WORKING#")));
+  if (live.length === 0) return [];
+  const convIds = [...new Set(live.map((r) => r.conversationId))];
+  const seen = new Map<string, boolean>();
+  for (const c of convIds) seen.set(c, await canConfirmerSeeConversation(tenantId, m, userId, c));
+  const visible = live.filter((r) => seen.get(r.conversationId) === true).slice(0, take);
+  if (visible.length === 0) return [];
+  const keyIds = [...new Set(visible.map((r) => conversationCreatorOf(r.conversationId)?.id).filter((x): x is string => !!x))];
+  const keys = keyIds.length ? await db.apiKey.findMany({ where: { id: { in: keyIds } }, select: { id: true, name: true } }) : [];
+  const nameOf = new Map(keys.map((k) => [k.id, k.name]));
+  return visible.map((r) => ({
+    id: r.id,
+    summary: r.summary,
+    risk: r.risk,
+    payload: r.payload,
+    conversationId: r.conversationId,
+    createdAt: r.createdAt,
+    expiresAt: r.expiresAt,
+    keyName: nameOf.get(conversationCreatorOf(r.conversationId)?.id ?? "") ?? "",
+  }));
+}
+
+/** ป้ายที่มาบนการ์ด */
+export const keyRoomOriginLabel = (keyName: string) => `จากผู้ช่วยภายนอก · ${keyName || "คีย์ API"}`;

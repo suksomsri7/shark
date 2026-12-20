@@ -23,7 +23,7 @@ import { jsonSchemaOf, type JsonSchema } from "@/lib/api/openapi";
 import type { ApiOp } from "@/lib/api/op";
 import { mapError } from "@/lib/api/respond";
 import { detailsMessageTh, runOpAsActor, validateOpInput } from "@/lib/api/run";
-import { MEMBER_DENY_TH, memberScopesCan } from "./actor";
+import { MEMBER_DENY_TH, memberApiRoleForScopes, memberScopesCan } from "./actor";
 import { MEMBER_OPS } from "./registry";
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -335,6 +335,8 @@ export function memberToolAllowedForScopes(toolName: string, scopes: string[]): 
     if (LEGACY_MEMBER_TOOLS.has(toolName)) return false;
     return true;
   }
+  // 🔴 19 ธ.ค.: แลกของรางวัลใช้สิทธิ์ระดับอ่านตามปุ่มบนเว็บ แต่เป็นการเขียน ⇒ คีย์ชุดอ่านอย่างเดียวไม่ได้เครื่องมือนี้ (คู่กับด่านใน ops/rewards.ts)
+  if (toolName === "member_rewards_redeem" && memberApiRoleForScopes(scopes) === "READONLY") return false;
   return memberScopesCan(scopes, action);
 }
 

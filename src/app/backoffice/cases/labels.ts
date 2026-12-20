@@ -24,6 +24,7 @@ export const SOURCE_LABEL: Record<string, string> = {
   APP: "จากแอป",
   WEB: "จากเว็บ",
   AI: "ผู้ช่วย AI เปิดให้",
+  MCP: "ผู้ช่วย AI ภายนอก (MCP)", // Leka MCP ▸ leka_report_problem · leka_request_feature · ตัวเก็บปัญหาอัตโนมัติ ◂
 };
 
 /** หมวด (`SupportCase.category` · ชุดเดียวกับ CASE_CATEGORIES ของ support/service.ts) */

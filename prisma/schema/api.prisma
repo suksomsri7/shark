@@ -38,3 +38,33 @@ model ApiIdempotency {
   @@index([expiresAt])
   @@index([tenantId])
 }
+
+// Leka MCP (19 ธ.ค.) ▸ บันทึกการเรียกเครื่องมือผ่านปลายทาง MCP (1 แถวต่อ tools/call · รวมที่ถูกปฏิเสธ + การปฏิเสธที่ด่านซึ่งรู้คีย์แล้ว 403/429/400 · tool = "(method)" เมื่อไม่ใช่ tools/call) — ไว้ดูว่าผู้ช่วยภายนอกใช้อะไร/ล้มตรงไหน
+//   ผู้เขียนเดียว = src/lib/mcp/call-log.ts (เขียนแบบกลืน error — ล้มไม่กระทบคำขอ) · อาร์กิวเมนต์/intent ถูกปิดบังข้อมูลส่วนบุคคลก่อนเก็บ (≤ 2 KB / ≤ 300 ตัว)
+//   `signature` = ลายนิ้วมือของ error ภายใน (ตัวเก็บปัญหาอัตโนมัติ) หรือของหัวข้อที่แจ้ง (กันแจ้งซ้ำ 24 ชม.) · `caseId` = SupportCase ที่เกี่ยวข้อง
+//   อายุการเก็บ: ยังไม่มีงานลบ (บันทึกไว้ใน docs/api/MCP.md)
+model McpCallLog {
+  id            String   @id @default(cuid())
+  tenantId      String
+  apiKeyId      String // ApiKey.id (ไม่ทำ relation — เก็บต่อได้หลังคีย์ถูกลบ)
+  keyName       String // ชื่อคีย์ ณ ตอนเรียก
+  endpoint      String // "leka" (/api/v1/mcp) | "account" (/api/v1/account/mcp)
+  tool          String
+  write         Boolean  @default(false)
+  ok            Boolean
+  errorCode     String? // รหัสคงที่ภาษาอังกฤษ เช่น not_allowed · internal_error
+  latencyMs     Int      @default(0)
+  proposalId    String?
+  caseId        String?
+  signature     String?
+  userAgent     String?
+  clientName    String?
+  clientVersion String?
+  intent        String?
+  argsJson      Json?
+  createdAt     DateTime @default(now())
+
+  @@index([tenantId, createdAt])
+  @@index([tenantId, tool, ok])
+  @@index([signature, createdAt])
+}

@@ -40,6 +40,12 @@ export function AiChat({ seed = null }: { seed?: { text: string; n: number } | n
   const [state, setState] = useState<AiChatState | null>(null);
   const [messages, setMessages] = useState<Msg[]>([]);
   const [proposals, setProposals] = useState<PendingProposal[]>([]);
+  // รอบแก้ MCP (A1) ▸ ข้อเสนอจากผู้ช่วยภายนอก (ห้องของคีย์ API) — การ์ด/ปุ่มเดียวกัน · ไม่ถูกแทนที่ตอน refresh ห้องตัวเองหลังส่งข้อความ ◂
+  const [keyProposals, setKeyProposals] = useState<PendingProposal[]>([]);
+  const updateProposals = (fn: (ps: PendingProposal[]) => PendingProposal[]) => {
+    setProposals(fn);
+    setKeyProposals(fn);
+  };
   const [plans, setPlans] = useState<PendingPlan[]>([]);
   const [text, setText] = useState("");
   const [images, setImages] = useState<string[]>([]);
@@ -91,6 +97,7 @@ export function AiChat({ seed = null }: { seed?: { text: string; n: number } | n
         setState(s);
         setMessages(s.messages);
         setProposals(s.pendingProposals);
+        setKeyProposals(s.keyRoomProposals ?? []);
         setPlans(s.pendingPlans);
       })
       .catch(() => {
@@ -214,6 +221,7 @@ export function AiChat({ seed = null }: { seed?: { text: string; n: number } | n
     startTransition(async () => {
       const ackCodes = acks[id] ?? [];
       const res = await confirmProposalAction(id, { ...(confirm2x ? { confirm2x: true } : {}), ...(ackCodes.length ? { ackCodes } : {}) });
+      window.dispatchEvent(new Event("app:badges-refresh")); // MCP ▸ ตัวเลขบนปุ่มเลขาลดตามทันที (ท่าทางของคน ไม่ใช่ polling) ◂
       // server ยังกันชั้นสอง (เผื่อ risk ฝั่ง client ไม่ตรง) → arm ไว้ ไม่ลบการ์ด
       if (res.needsSecondConfirm) {
         setArmedId(id);
@@ -223,13 +231,13 @@ export function AiChat({ seed = null }: { seed?: { text: string; n: number } | n
       // ACC T7.6 ▸ ต้องรับทราบคำเตือนก่อน → การ์ดคงอยู่ + แสดงคำเตือนพร้อมช่องติ๊ก ◂
       if (res.needsAck) {
         const ws = res.warnings ?? [];
-        setProposals((ps) => ps.map((p) => (p.id === id ? { ...p, fence: { irreversible: p.fence?.irreversible ?? null, batch: p.fence?.batch ?? null, amountSatang: p.fence?.amountSatang ?? 0, warnings: ws } } : p)));
+        updateProposals((ps) => ps.map((p) => (p.id === id ? { ...p, fence: { irreversible: p.fence?.irreversible ?? null, batch: p.fence?.batch ?? null, amountSatang: p.fence?.amountSatang ?? 0, warnings: ws } } : p)));
         setArmedId(null);
         setError(res.note);
         setBusyId(null);
         return;
       }
-      setProposals((ps) => ps.filter((p) => p.id !== id));
+      updateProposals((ps) => ps.filter((p) => p.id !== id));
       setArmedId((a) => (a === id ? null : a));
       if (res.ok) {
         setNotice(res.note);
@@ -260,7 +268,7 @@ export function AiChat({ seed = null }: { seed?: { text: string; n: number } | n
         return;
       }
       const done = new Set(res.items.filter((i) => i.ok).map((i) => i.id));
-      setProposals((ps) => ps.filter((p) => !done.has(p.id)));
+      updateProposals((ps) => ps.filter((p) => !done.has(p.id)));
       setArmedId(null);
       emitProposalDone(done.size); // ACC T7.9 ◂
       // ACC T7c ▸ ใบที่ไม่ได้ทำเพราะขึ้นกับใบที่ล้ม — บอกชื่อใบและเหตุผลในข้อความผล (ใบยังรอยืนยันบนการ์ด) ◂
@@ -278,7 +286,8 @@ export function AiChat({ seed = null }: { seed?: { text: string; n: number } | n
     setNotice(null);
     startTransition(async () => {
       const res = await rejectProposalAction(id);
-      setProposals((ps) => ps.filter((p) => p.id !== id));
+      window.dispatchEvent(new Event("app:badges-refresh")); // MCP ▸ ตัวเลขบนปุ่มเลขาลดตามทันที ◂
+      updateProposals((ps) => ps.filter((p) => p.id !== id));
       setArmedId((a) => (a === id ? null : a));
       setNotice(res.note);
       setBusyId(null);
@@ -330,6 +339,8 @@ export function AiChat({ seed = null }: { seed?: { text: string; n: number } | n
       setBusyId(null);
     });
   }
+
+  const allProposals = [...proposals, ...keyProposals];
 
   if (!state) {
     return <p className="py-6 text-center text-sm text-[color:var(--color-muted)]">กำลังโหลด…</p>;
@@ -463,8 +474,8 @@ export function AiChat({ seed = null }: { seed?: { text: string; n: number } | n
       </div>
 
       {/* ACC T7.6 ▸ หัวชุดข้อเสนอ: รายการทั้งหมด + ปุ่มยืนยันทั้งชุด (ยืนยันทีละใบที่การ์ดของใบนั้น) ◂ */}
-      {[...new Map(proposals.filter((p) => p.fence?.batch).map((p) => [p.fence!.batch!.id, p.fence!.batch!])).values()].map((b) => {
-        const items = proposals.filter((p) => p.fence?.batch?.id === b.id);
+      {[...new Map(allProposals.filter((p) => p.fence?.batch).map((p) => [p.fence!.batch!.id, p.fence!.batch!])).values()].map((b) => {
+        const items = allProposals.filter((p) => p.fence?.batch?.id === b.id);
         if (items.length < 2) return null; // ชุดใบเดียว = การ์ดของใบนั้นพอ (ไม่ต้องมีปุ่มทั้งชุดซ้ำ)
         const irr = items.some((p) => p.risk === "DESTRUCTIVE");
         const key = `batch:${b.id}`;
@@ -493,7 +504,7 @@ export function AiChat({ seed = null }: { seed?: { text: string; n: number } | n
       })}
 
       {/* การ์ดยืนยัน — AI เสนอ user ตัดสินใจ · DESTRUCTIVE = ยืนยัน 2 จังหวะ */}
-      {proposals.map((p) => {
+      {allProposals.map((p) => {
         const destructive = p.risk === "DESTRUCTIVE";
         const armed = armedId === p.id;
         const confirmLabel =
@@ -513,7 +524,13 @@ export function AiChat({ seed = null }: { seed?: { text: string; n: number } | n
             key={p.id}
             className="rounded-xl border bg-[color:var(--color-surface-2)] p-3"
             style={destructive ? { borderColor: "var(--color-danger)" } : { borderColor: "var(--color-ink)" }}
+            data-testid={p.origin ? "ai-key-room-card" : undefined}
           >
+            {p.origin && (
+              <div className="mb-1 text-xs font-semibold" data-testid="ai-card-origin">
+                {p.origin}
+              </div>
+            )}
             <div
               className="text-xs font-medium"
               style={destructive ? { color: "var(--color-danger)" } : { color: "var(--color-muted)" }}

@@ -15,6 +15,7 @@ import { crmWebhookEvents, isCrmWebhookEndpoint } from "@/lib/modules/crm/api/we
 import { privateTargetsAllowed } from "@/lib/webhooks/private-targets"; // C4.4-fix I3 ▸ ช่องทดสอบ http://loopback (dev/QC เท่านั้น) ◂
 import { crmKeysRefusedByGuard } from "@/lib/modules/crm/api/key-guard";
 import { PageHeader } from "@/components/ui/PageHeader";
+import { McpSwitchHint } from "@/components/api-keys/McpSwitchHint"; // รอบแก้ MCP (C5) ◂
 import { ModuleTabs } from "@/components/module-tabs";
 import { createCrmApiKeyAction, createCrmWebhookAction, deleteCrmWebhookAction, revokeCrmApiKeyAction, toggleCrmWebhookAction } from "./actions";
 import { CrmApiSettings } from "./_components/CrmApiSettings";
@@ -115,6 +116,7 @@ export default async function CrmApiSettingsPage({ params }: { params: Promise<{
     <div className="flex w-full max-w-3xl min-w-0 flex-col gap-5">
       <PageHeader title="API และ webhook" back={{ href: `/app/sys/${id}/crm/settings`, label: "ตั้งค่า CRM" }} desc={`${sys.name} — คีย์สำหรับระบบภายนอกและผู้ช่วย AI · ปลายทาง webhook`} />
       <ModuleTabs items={crmNavItems(id)} />
+      <McpSwitchHint /* รอบแก้ MCP (C5) ◂ */ />
       <CrmApiSettings
         systemId={id}
         keys={keys}

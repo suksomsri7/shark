@@ -15,6 +15,7 @@ import { checkRateLimitDb } from "@/lib/core/rate-limit-db"; // SEC S3a.1-S1 R-Z
 import { isSecretaryRoomConversation } from "./secretary/rooms"; // SEC S3a.1-S1 R-Z9
 // CRM C3.4 ▸ ประตูข้อเสนอของ CRM (ยกเลิกได้เฉพาะคนที่ยืนยันได้) ผ่าน facade ◂
 import { aiBridges, wakeOutbox } from "@/lib/modules/crm";
+import { keyRoomOriginLabel, keyRoomPendingProposals } from "./key-room-pending"; // รอบแก้ MCP (A1) ◂
 
 // convention action = "ai.<entity>.<verb>" — OWNER/MANAGER ผ่าน · STAFF ต้องมี ai.chat.send หรือ ai.*
 function assertAiCan(auth: Awaited<ReturnType<typeof requireTenant>>, action: string) {
@@ -29,7 +30,7 @@ function assertAiCan(auth: Awaited<ReturnType<typeof requireTenant>>, action: st
 }
 
 /** ข้อเสนอที่รอ user ยืนยัน (การ์ดใต้แชท) · risk=DESTRUCTIVE → การ์ดยืนยัน 2 ชั้น */
-export type PendingProposal = { id: string; summary: string; risk: "NORMAL" | "DESTRUCTIVE"; fence?: PendingFence };
+export type PendingProposal = { id: string; summary: string; risk: "NORMAL" | "DESTRUCTIVE"; fence?: PendingFence; /** รอบแก้ MCP (A1) ▸ ป้ายที่มาของข้อเสนอจากห้องคีย์ API ("จากผู้ช่วยภายนอก · <ชื่อคีย์>") — ข้อเสนอในห้องตัวเองไม่มีช่องนี้ ◂ */ origin?: string };
 
 /** ACC T7.6 ▸ ส่วนของรั้วที่การ์ดแสดง (งานที่กลับไม่ได้ · คำเตือนที่ต้องรับทราบ · ชุดข้อเสนอ) — ไม่มี path/ป้ายภายใน ◂ */
 export type PendingFence = {
@@ -94,6 +95,8 @@ export type AiChatState = {
   pendingProposals: PendingProposal[];
   pendingPlans: PendingPlan[];
   quota: AiQuotaView | null;
+  /** รอบแก้ MCP (A1) ▸ ข้อเสนอที่รอยืนยันจากผู้ช่วยภายนอก (ห้องของคีย์ API) ที่ผู้ใช้นี้ยืนยันได้ — ไม่มี = ไม่มีช่องนี้ (รูปคำตอบเดิม) ◂ */
+  keyRoomProposals?: PendingProposal[];
 };
 
 // แถบสถานะเครดิต (prepaid) — แสดงยอดคงเหลือ ไม่ใช่ % ของโควตารอบแล้ว
@@ -147,9 +150,12 @@ export async function loadAiChatAction(): Promise<AiChatState> {
     ? await Promise.all([listMessages(ctx, conv.id), listPendingProposals(ctx, conv.id), listPendingPlans(ctx, conv.id)])
     : [[], [], []];
   const quota = await creditView(ctx.tenantId).catch(() => null);
+  // รอบแก้ MCP (A1) ▸ ข้อเสนอจากห้องของคีย์ API — กติกาเดียวกับกล่องงานเข้าของแอป (canConfirmerSeeConversation) · อ่านล้ม = ไม่แสดง (แชทไม่พัง) ◂
+  const keyRoom = await keyRoomPendingProposals(ctx.tenantId, auth.user.id, membershipOf(auth)).catch(() => []);
   return {
     enabled: aiEnabled(),
     quota,
+    ...(keyRoom.length ? { keyRoomProposals: keyRoom.map((p) => ({ ...toPending(p), origin: keyRoomOriginLabel(p.keyName) })) } : {}),
     conversationId: conv?.id ?? null,
     messages: messages.map((m) => ({ id: m.id, role: m.role, content: m.content })),
     pendingProposals: pending.map(toPending),
