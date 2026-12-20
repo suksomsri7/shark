@@ -11,7 +11,7 @@ Branch `wip/ai-coverage` (จาก `origin/main` 93133f7fb) · tree `/root/proj
 - ชุดอ่านของผู้ช่วย (`ASSISTANT_READ_SCOPES`) เพิ่มคีย์ "จัดการ" ของ op อ่านที่เปิดใหม่ — ยังตัดกับสิทธิ์จริงของคนที่ถามทุกครั้ง (`memberMembershipCan` · `crmCan`) ⇒ ผู้ช่วยไม่เห็นเกินหน้าจอของคนนั้น (พิสูจน์ใน AICM-S4.3 · AICC-S4.3) · ผู้จัดการยังไม่ได้ `member.settings.manage` โดยปริยาย (§6.1 · AICM-S4.2)
 - เครื่องมืออ่านของ CRM ยังไม่ยื่นให้คีย์ API/MCP (กติกาเดิม `DENY_KEY_CRM_READ` — อ่านด้วยสิทธิ์ของคนเท่านั้น · คีย์อ่านทาง REST) · เครื่องมือเขียนของ CRM ใช้ผ่าน MCP ได้ตาม scope
 - สกิลใหม่ (เพดาน ≤25 เครื่องมือ · ≤8k token ต่อหมวด แบบบัญชี T7.9 · ทุกหมวด `alsoLoads` สกิลหลัก):
-  `members_loyalty` 21 · `members_offers` 16 · `members_marketing` 19 · `members_setup` 19 · `members_records` 13 · `crm_records` 16 · `crm_work` 22 · `crm_sales` 14 · `crm_automation` 15
+  `members_loyalty` 21 · `members_offers` 16 · `members_marketing` 19 · `members_setup` 19 · `members_records` 13 · `crm_records` 12 · `crm_work` 20 · `crm_sales` 12 · `crm_automation` 14
 - ตัวบังคับ (แบบบัญชี F13.16/F13.17):
   - ทะเบียน `src/lib/modules/member/api/assistant-coverage.ts` · `src/lib/modules/crm/api/assistant-coverage.ts` (ตัวตัดสินกลาง `src/lib/api/assistant-coverage.ts`) — ทุก op = tool · ผ่านเครื่องมืออื่น (VIA) · ไม่เปิด + รหัสเหตุผล
   - ตัวสร้าง `scripts/gen-module-ai-coverage.mts` → `ledger/wo-notes/MEMBER-AI-coverage.md` · `CRM-AI-coverage.md` (ห้ามแก้มือ)
@@ -24,7 +24,7 @@ Branch `wip/ai-coverage` (จาก `origin/main` 93133f7fb) · tree `/root/proj
 | ระบบ | op ทั้งหมด | op ที่มีเครื่องมือ ก่อน → หลัง | ผ่านเครื่องมืออื่น | ไม่เปิด (เหตุผล) | ความสามารถบนจอที่เลขา/MCP ทำได้ (ตัวหารของ audit) |
 |---|---|---|---|---|---|
 | สมาชิก | 212 | **54 → 142** | 5 | 65 | **24 → 75 / 120** |
-| CRM | 123 → 130 (+7 op ใหม่) | **32 → 99** | 0 | 31 | **27 → 74 / 189** (REST 77 → 85) |
+| CRM | 123 → 130 (+7 op ใหม่) | **32 → 90** | 0 | 40 | **27 → 64 / 189** (REST 77 → 85) |
 | บัญชี | 361 → 366 (+5 op ใหม่) | 298 → 302 | 10 | 53 → 54 | 227 → 230 / 277 (REST 260 → 263) |
 
 ที่เหลือบนจอของสมาชิก/CRM ส่วนใหญ่ = ไม่มี REST เลย (SCREEN-ONLY ของ audit · นอกขอบเขตใบนี้ยกเว้นข้อ 2 3 7 8) หรืออยู่ในรายการไม่เปิดข้างล่าง
@@ -52,13 +52,14 @@ Branch `wip/ai-coverage` (จาก `origin/main` 93133f7fb) · tree `/root/proj
 
 - สมาชิก (65): `ledger/wo-notes/MEMBER-AI-coverage.md` — public_lane 4 · customer_lane 14 · credentials 3 (คีย์ API) · developer 6 (webhook) · policy_text 3 · access 3 (สิทธิ์ข้อมูลอ่อนไหว) · pdpa 4 (ลบถาวร · ส่งออกรายคน · บันทึกการเข้าถึง · รายการคำขอ) · people_export 1 (`members.export`) · bulk_send 1 (`campaigns.send`) · giftcard_lane 7 · checkout 4 · layout 5 · dup 4 · อื่น ๆ (customer_only · document_flow · settings_blob · beacon · test)
 - VIA (สมาชิก 5 — ทางเดียวต่อความสามารถ ไม่เปิดชื่อที่สอง): `points.adjust` → `point_adjust` · `rewards.redemptions.list` → `reward_list_redemptions` · `coupons.list/create/validate` → `coupon_list` / `coupon_create` / `coupon_validate` (เครื่องมือรุ่นแรก — ใช้ได้เฉพาะเลขาในแอป · คีย์/MCP ใช้ `member_points_credit` แทนการปรับแต้ม)
-- CRM (31): `ledger/wo-notes/CRM-AI-coverage.md` — people_export 2 (`contacts.export` `records.export`) · file_export 2 (ส่งออกรายงาน) · bulk_send 2 (`emails.sendBulk` `sequences.bulkEnroll`) · portal_access 1 (`portal.revoke`) · credentials 1 (`emails.inbound.rotate`) · access 6 (ทีม = การมองเห็น) · email_setup 4 · integration_setup 3 · personal_prefs 2 · settings_blob 2 · dup_search 5 · test 1
+- CRM (40): `ledger/wo-notes/CRM-AI-coverage.md` — danger_rule 9 (กติกา CRM C2.11-X9.1: op danger ไม่เป็นเครื่องมือ — รวม/เก็บผู้ติดต่อและบริษัท · ลบดีล · ลบกิจกรรม · ลบแม่แบบอีเมล · คิดคะแนนใหม่ · ปฏิเสธคอมมิชชัน) · people_export 2 (`contacts.export` `records.export`) · file_export 2 (ส่งออกรายงาน) · bulk_send 2 (`emails.sendBulk` `sequences.bulkEnroll`) · portal_access 1 (`portal.revoke`) · credentials 1 (`emails.inbound.rotate`) · access 6 (ทีม = การมองเห็น) · email_setup 4 · integration_setup 3 · personal_prefs 2 · settings_blob 2 · dup_search 5 · test 1
 - บัญชี: `documents.pdf` (`binary_pdf` — เลขาให้ลิงก์แทน) · "ลงบัญชีรอบเงินเดือนที่ค้าง" ไม่มี op (ลงบัญชีเงินเดือนย้อนหลัง = คนกดบนจอ · รายการรอบที่ค้างอยู่ในผล `postings.list` ยอดเฉพาะผู้ดูเงินเดือนได้)
 - คงบนจอ (ไม่มี op): ลบขั้น · เก็บ/คืนไปป์ไลน์ (ดีลในขั้นต้องย้าย/ซ่อนทั้งไปป์ไลน์)
 - HIGH/MEDIUM ของ audit ที่ **ตั้งใจไม่เปิด**:
   - บัตรกำนัล (`giftcards.settings.set` HIGH · `giftcards.suspend` HIGH · `list/get/reload/transfer` MEDIUM) — เลนภาษีบัตรกำนัลเป็นเจ้าของ (คำสั่งงาน: ห้ามแตะ gift-card settings/vatTiming/การตัดสินรายใบ)
   - `reports.export` สมาชิก (HIGH) — ไฟล์ CSV ชุดเดียวกับ `report_overview/rfm/tiers/points/promotions/cohort` ที่เลขาอ่านเป็นข้อมูลได้แล้ว · ไฟล์ดาวน์โหลดจากหน้ารายงาน
   - ตั้งส่งรายงานตามรอบ (MEDIUM — ผ่าน `settings.set`) — `settings.set` เป็นก้อนรวมที่ปนค่าบัตรกำนัล ⇒ ไม่เปิด (settings_blob) · แต่ละเรื่องมีเครื่องมือของตัวเอง
+  - CRM op danger ที่ audit ให้เป็น "ข้อเสนอสองชั้น" (MEDIUM: เก็บ/รวมผู้ติดต่อ บริษัท · ลบดีล · ลบกิจกรรม · ปฏิเสธคอมมิชชัน) — กติกาที่มีอยู่ของเลน CRM (C2.11-X9.1 มติผู้คุมงาน) ห้าม op danger มีเครื่องมือ · ไม่ ORACLE-EDIT กติกานั้น ⇒ คงบนจอ/REST
   - CRM `reports.export.start/get` (MEDIUM) — ข้อมูลออกนอกระบบ (file_export) · ตัวเลขอ่านได้ด้วย `crm_reports`
   - `campaigns.send` / `sequences.bulkEnroll` / ส่งออกรายชื่อ / PDPA / คีย์ / webhook / สิทธิ์ — ตามรายการ "ห้ามเปิด" ของคำสั่งงาน
 

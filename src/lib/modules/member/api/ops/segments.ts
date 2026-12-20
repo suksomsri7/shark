@@ -173,7 +173,7 @@ const remove = defineMemberOp({
   action: "member.promo.manage",
   summary: "Delete a saved segment. Campaigns already built from it keep their frozen audience; journeys never referenced it by id.",
   label: "ลบกลุ่มลูกค้า",
-  tool: { name: "segment_delete", hint: "Deletes a saved segment. Destructive: needs a two-step confirmation and a reason." },
+  tool: { name: "segment_delete", hint: "Deletes a saved segment. Destructive: needs a two-step confirmation and a reason.", risk: "DESTRUCTIVE" },
   input: z.object({ reason: z.string().trim().min(5).max(500) }).strict(),
   test: TEST,
   async handler({ actor, params }) {

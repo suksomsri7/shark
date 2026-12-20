@@ -3769,7 +3769,7 @@ Read tools run straight away. Write and danger tools never run by themselves: th
 
 The assistant reads member data as a plain staff member with no HR position, so it **never sees sensitive fields**, whatever the key that started the conversation holds.
 
-Tools carrying the destructive flag: `member_merge`, `member_tier_set_manual`, `journey_toggle`, `review_request`.
+Tools carrying the destructive flag: `member_merge`, `member_tier_set_manual`, `segment_delete`, `journey_toggle`, `review_request`.
 
 | Tool | Operation | Class | Scope |
 | --- | --- | --- | --- |
