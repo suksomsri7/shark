@@ -7,12 +7,12 @@
 //   และตัวกรองของ URL `?skills=` / `?mode=read` ที่เจ้าของใช้ส่ง "พื้นผิวที่เล็กลง" ให้ AI
 // รูปเครื่องมือ (annotations) มาจากทะเบียน: `AiTool.action` · `toolIsWrite` · op.kind ของทะเบียน 5 โมดูล (danger/batch) · kind ของเครื่องมือเขียนมือ × DESTRUCTIVE_KINDS
 import { toolRegistry, type AiTool } from "@/lib/ai/tools";
-import { CORE_TOOLS, SKILLS, estimateTokens, expandSkillIds, skillOfTool, skillsForTenant, toolAllowedForApiKey } from "@/lib/ai/skills";
+import { CORE_TOOLS, SKILLS, estimateTokens, expandSkillIds, skillOfTool, skillsForTenant, toolAllowedForApiKey, toolNamesOfSkills } from "@/lib/ai/skills";
 import { HAND_ACTION_KIND, HAND_TOOL_ACCESS, toolIsWrite, toolVerdict } from "@/lib/ai/tool-access";
 import { irreversibleCategoryOf } from "@/lib/ai/account-fence";
 import { ACCOUNT_OPS } from "@/lib/modules/account/api/registry";
 import { DESTRUCTIVE_KINDS } from "@/lib/ai/kind-tables";
-import { aiApiKeyActor } from "@/lib/ai/actor";
+import { aiApiKeyActor, type AiMemberActor } from "@/lib/ai/actor";
 import type { AccessMap } from "@/lib/ai/secretary/access-rules";
 import { accountToolInfos } from "@/lib/ai/account-ops";
 import { kanbanToolInfos } from "@/lib/ai/kanban-ops";
@@ -134,6 +134,55 @@ export function surfaceVerdict(name: string, k: McpKeyCtx, filter: McpSurfaceFil
   if (filter.skills && !filter.skills.has(skillIdOf(name))) return { ok: false, code: "filtered_out", message: "เครื่องมือนี้อยู่นอกชุดที่เปิดให้ผู้ช่วยนี้ใช้ (ตัวกรอง ?skills= ของปลายทาง)" };
   if (filter.readOnly && !annotationsOf(name).readOnlyHint) return { ok: false, code: "filtered_out", message: "ปลายทางนี้เปิดแบบอ่านอย่างเดียว (?mode=read) — เครื่องมือที่เสนอการเปลี่ยนแปลงใช้ไม่ได้" };
   return { ok: true };
+}
+
+// ── Leka MCP phase 2 ▸ พื้นผิวของ "คน" ที่เชื่อมด้วย OAuth ─────────────────────────────────────────────
+//   = สิ่งที่แผงผู้ช่วยในแอปยื่นให้คนคนนี้ในร้านนี้ (ห้องเลขา — ชุดที่กว้างที่สุดของแอป): แกนกลาง (CORE_TOOLS) ∪ เครื่องมือของสกิลที่ร้านเปิด
+//     (`skillsForTenant` · รวมปฏิทินส่วนตัว) แล้วกรองด้วย **ฟังก์ชันเดียวกับ service.sendMessage**: `toolVerdict(actor คน, ชื่อ, { access })`
+//     (= `toolsOfferedTo`) — ไม่มีตารางกติกาใหม่ · ระดับต่อระบบของร้าน (getAccess) ตัดเหมือนในแอป
+//   แล้ว MCP ตัดเพิ่ม (แคบลงเท่านั้น):
+//     • MCP_EXCLUDED_TOOLS (เครื่องมือของหน้าแชทในแอป)
+//     • เครื่องมือที่ "เขียนทันที" ไม่ผ่านข้อเสนอ (`HAND_TOOL_ACCESS[*].writesNow` — ความจำ · คลังความรู้อัตโนมัติ · เปิดเคส · ปฏิทินเพิ่ม/แก้/ยกเลิก)
+//       ⇒ ผู้ช่วยภายนอกเปลี่ยนข้อมูลเองไม่ได้เลย (ผู้เขียนทันทีมีแต่ leka_* แจ้งทีม)
+//     • ขอบเขต leka:read ⇒ ไม่มีเครื่องมือเขียน/เสนอ
+//     • ตัวกรอง URL ?skills= / ?mode=read
+export type McpPersonCtx = {
+  tenantId: string;
+  actor: AiMemberActor;
+  access: AccessMap;
+  openedSystemTypes: string[];
+  /** ขอบเขตมี leka:propose ไหม */
+  propose: boolean;
+};
+
+/** เครื่องมือที่เขียนทันที (ไม่ผ่านข้อเสนอ) — ไม่เปิดให้คนทาง OAuth (คีย์ API ถูกปฏิเสธอยู่แล้วที่ toolVerdict) */
+export function toolWritesNow(name: string): boolean {
+  return Object.prototype.hasOwnProperty.call(HAND_TOOL_ACCESS, name) && HAND_TOOL_ACCESS[name]!.writesNow === true;
+}
+export const WRITES_NOW_MESSAGE = "เครื่องมือนี้บันทึกข้อมูลทันทีโดยไม่ผ่านการยืนยัน จึงใช้ได้เฉพาะในแอปเลขา ไม่เปิดให้ผู้ช่วยภายนอก";
+
+/** ชื่อที่แผงผู้ช่วยในแอปอาจยื่นในร้านนี้ (ก่อนกรองด้วยสิทธิ์ของคน) */
+export function inAppCandidateNames(openedSystemTypes: string[]): Set<string> {
+  return new Set<string>([...CORE_TOOLS, ...toolNamesOfSkills(skillsForTenant(openedSystemTypes).map((s) => s.id))]);
+}
+
+export function personSurfaceVerdict(name: string, p: McpPersonCtx, filter: McpSurfaceFilter = NO_FILTER): Verdict {
+  if (!registryByName().has(name)) return { ok: false, code: "unknown_tool", message: `ไม่รู้จักเครื่องมือ "${name}"` };
+  if (MCP_EXCLUDED_TOOLS.has(name)) return { ok: false, code: "not_for_mcp", message: "เครื่องมือนี้ใช้ได้เฉพาะในแชทของแอป เลขา ไม่เปิดให้ผู้ช่วยภายนอก" };
+  if (toolWritesNow(name)) return { ok: false, code: "not_for_mcp", message: WRITES_NOW_MESSAGE };
+  if (!inAppCandidateNames(p.openedSystemTypes).has(name)) return { ok: false, code: "system_not_enabled", message: "ร้านนี้ยังไม่ได้เปิดระบบที่ใช้เครื่องมือนี้" };
+  const v = toolVerdict(p.actor, name, { access: p.access });
+  if (!v.ok) return { ok: false, code: "not_allowed", message: v.reason };
+  const write = !annotationsOf(name).readOnlyHint;
+  if (write && !p.propose) return { ok: false, code: "insufficient_scope", message: "การเชื่อมนี้ได้รับอนุญาตแบบอ่านอย่างเดียว (leka:read) — ถ้าต้องการให้เสนอการเปลี่ยนแปลงได้ ให้ตัดการเชื่อมแล้วเชื่อมใหม่โดยไม่เลือก \"อ่านอย่างเดียว\"" };
+  if (filter.skills && !filter.skills.has(skillIdOf(name))) return { ok: false, code: "filtered_out", message: "เครื่องมือนี้อยู่นอกชุดที่เปิดให้ผู้ช่วยนี้ใช้ (ตัวกรอง ?skills= ของปลายทาง)" };
+  if (filter.readOnly && write) return { ok: false, code: "filtered_out", message: "ปลายทางนี้เปิดแบบอ่านอย่างเดียว (?mode=read) — เครื่องมือที่เสนอการเปลี่ยนแปลงใช้ไม่ได้" };
+  return { ok: true };
+}
+
+/** เครื่องมือทั้งหมดที่คนนี้เห็นทาง MCP (เรียงตามทะเบียน) */
+export function listPersonSurface(p: McpPersonCtx, filter: McpSurfaceFilter = NO_FILTER): McpToolDef[] {
+  return [...registryByName().values()].filter((t) => TOOL_NAME_RE.test(t.def.name) && personSurfaceVerdict(t.def.name, p, filter).ok).map(mcpToolDefOf);
 }
 
 type RegInfo = { write: boolean; danger: boolean; batch?: boolean };

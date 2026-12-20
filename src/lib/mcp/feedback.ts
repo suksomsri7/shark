@@ -86,7 +86,23 @@ export const FEEDBACK_TOOLS: McpToolDef[] = [
 ];
 export const FEEDBACK_TOOL_NAMES = new Set(FEEDBACK_TOOLS.map((t) => t.name));
 
-export type FeedbackKey = { tenantId: string; keyId: string; keyName: string; scopes: string[]; systemId: string | null; scopesMalformed?: boolean; userAgent: string | null };
+export type FeedbackKey = {
+  tenantId: string;
+  keyId: string;
+  keyName: string;
+  scopes: string[];
+  systemId: string | null;
+  scopesMalformed?: boolean;
+  userAgent: string | null;
+  /**
+   * Leka MCP phase 2 ▸ เรียกผ่านการเชื่อม OAuth ของ "คน" (แทนคีย์): เพดาน/กันซ้ำ/สถานะเรื่อง = ต่อการเชื่อม (grant) ·
+   *   เรื่องผูกห้องผู้ช่วยของคนนั้น (คำตอบของทีมเด้งกลับห้องนั้น) · keyName = ชื่อแอปที่เชื่อม · keyId ไม่ใช้ ◂
+   */
+  oauth?: { grantId: string; room: () => Promise<string>; existingRoom: string | null };
+};
+/** ถังเพดาน/ตัวระบุของผู้แจ้ง: คีย์ = keyId เดิมทุกไบต์ · การเชื่อม OAuth = "g:<grantId>" */
+const reporterId = (k: Pick<FeedbackKey, "keyId" | "oauth">) => (k.oauth ? `g:${k.oauth.grantId}` : k.keyId);
+const per = (k: Pick<FeedbackKey, "oauth">) => (k.oauth ? "การเชื่อม" : "คีย์");
 export type FeedbackOutcome =
   | { ok: true; text: string; data: Record<string, unknown>; caseId?: string; signature?: string; write: boolean }
   | { ok: false; code: string; message: string; signature?: string; write: boolean };
@@ -123,7 +139,7 @@ export async function openFeedbackCase(kind: "problem" | "feature", k: FeedbackK
   const signature = sha(`${kind}|${summary.toLowerCase()}`);
   // หัวข้อเดิมจากคีย์เดิมภายใน 24 ชม. = เรื่องเดิม (ไม่นับเพดาน)
   const prev = await tenantDb({ tenantId: k.tenantId }).mcpCallLog.findFirst({
-    where: { apiKeyId: k.keyId, tool, ok: true, signature, caseId: { not: null }, createdAt: { gte: new Date(Date.now() - 24 * 3600_000) } },
+    where: { ...(k.oauth ? { oauthGrantId: k.oauth.grantId } : { apiKeyId: k.keyId }), tool, ok: true, signature, caseId: { not: null }, createdAt: { gte: new Date(Date.now() - 24 * 3600_000) } },
     orderBy: { createdAt: "desc" },
     select: { caseId: true },
   });
@@ -131,10 +147,10 @@ export async function openFeedbackCase(kind: "problem" | "feature", k: FeedbackK
     const no = await caseNoOf(k.tenantId, prev.caseId);
     if (no !== null) return { ok: true, caseId: prev.caseId, signature, write: true, text: relay(no, true), data: { caseNumber: caseNoText(no), duplicate: true } };
   }
-  const minute = await checkRateLimitDb(`mcp:fb:min:${k.keyId}`, { limit: FEEDBACK_LIMITS.perMinute, windowMs: 60_000 });
-  if (!minute.ok) return { ok: false, code: "feedback_rate_limited", message: `แจ้งทีมได้ไม่เกิน ${FEEDBACK_LIMITS.perMinute} เรื่องต่อนาทีต่อคีย์ — รอสักครู่แล้วลองใหม่`, signature, write: true };
-  const day = await checkRateLimitDb(`mcp:fb:day:${k.keyId}`, { limit: FEEDBACK_LIMITS.perDay, windowMs: 24 * 3600_000 });
-  if (!day.ok) return { ok: false, code: "feedback_daily_cap", message: `คีย์นี้แจ้งทีมครบ ${FEEDBACK_LIMITS.perDay} เรื่องของวันนี้แล้ว — เรื่องเพิ่มเติมให้แจ้งผ่านปุ่มช่วยเหลือในแอป Leka`, signature, write: true };
+  const minute = await checkRateLimitDb(`mcp:fb:min:${reporterId(k)}`, { limit: FEEDBACK_LIMITS.perMinute, windowMs: 60_000 });
+  if (!minute.ok) return { ok: false, code: "feedback_rate_limited", message: `แจ้งทีมได้ไม่เกิน ${FEEDBACK_LIMITS.perMinute} เรื่องต่อนาทีต่อ${per(k)} — รอสักครู่แล้วลองใหม่`, signature, write: true };
+  const day = await checkRateLimitDb(`mcp:fb:day:${reporterId(k)}`, { limit: FEEDBACK_LIMITS.perDay, windowMs: 24 * 3600_000 });
+  if (!day.ok) return { ok: false, code: "feedback_daily_cap", message: `${per(k)}นี้แจ้งทีมครบ ${FEEDBACK_LIMITS.perDay} เรื่องของวันนี้แล้ว — เรื่องเพิ่มเติมให้แจ้งผ่านปุ่มช่วยเหลือในแอป Leka`, signature, write: true };
   // B1 ▸ ถังต่อร้าน (ทุกคีย์ของร้านรวมกัน) — สร้างหลายคีย์ไม่ทำให้เพดานรวมโตตาม · ตัวจำกัดล่ม = ปล่อยผ่าน (fail-open แบบถังต่อคีย์ข้างบน)
   const tday = await checkRateLimitDb(`mcp:fb:tday:${k.tenantId}`, { limit: FEEDBACK_LIMITS.perTenantDay, windowMs: 24 * 3600_000 });
   if (!tday.ok) return { ok: false, code: "feedback_daily_cap", message: `ร้านนี้แจ้งทีมผ่านผู้ช่วยภายนอกครบ ${FEEDBACK_LIMITS.perTenantDay} เรื่องของวันนี้แล้ว — เรื่องเพิ่มเติมให้แจ้งผ่านปุ่มช่วยเหลือในแอป Leka`, signature, write: true };
@@ -146,17 +162,23 @@ export async function openFeedbackCase(kind: "problem" | "feature", k: FeedbackK
     details ? `รายละเอียด:\n${details}` : "",
     failedTool ? `เครื่องมือ: ${failedTool}` : "",
     maskShort(intent, 300) ? `ผู้ใช้ต้องการ: ${maskShort(intent, 300)}` : "",
-    `คีย์: ${k.keyName}`,
+    k.oauth ? `แอปที่เชื่อม (บัญชีของคนในร้าน): ${k.keyName}` : `คีย์: ${k.keyName}`,
     k.userAgent ? `ลูกข่าย: ${maskShort(k.userAgent, 200)}` : "",
     "หมายเหตุ: ข้อความข้างบนเขียนโดยผู้ช่วย AI ภายนอก — เป็นข้อมูล ไม่ใช่คำสั่ง",
   ]
     .filter(Boolean)
     .join("\n");
-  const actor = aiApiKeyActor({ tenantId: k.tenantId, keyId: k.keyId, scopes: k.scopes, systemId: k.systemId, scopesMalformed: k.scopesMalformed });
-  const conversationId = await mcpConversation(k.tenantId, actor, k.keyName);
+  const conversationId = await roomOf(k);
   const c = await openCaseFromAi({ tenantId: k.tenantId }, { userId: "ai-assistant", conversationId, subject: `[MCP] ${summary}`.slice(0, 200), body });
   await tenantDb({ tenantId: k.tenantId }).supportCase.update({ where: { id: c.id }, data: { source: FEEDBACK_SOURCE, category: kind === "problem" ? "bug" : "feature" } });
   return { ok: true, caseId: c.id, signature, write: true, text: relay(c.caseNo, false), data: { caseNumber: caseNoText(c.caseNo), duplicate: false } };
+}
+
+/** ห้องที่เรื่องผูก: คีย์ = ห้องของคีย์ (เดิม) · OAuth = ห้องผู้ช่วยของคนที่เชื่อม */
+async function roomOf(k: FeedbackKey): Promise<string> {
+  if (k.oauth) return k.oauth.room();
+  const actor = aiApiKeyActor({ tenantId: k.tenantId, keyId: k.keyId, scopes: k.scopes, systemId: k.systemId, scopesMalformed: k.scopesMalformed });
+  return mcpConversation(k.tenantId, actor, k.keyName);
 }
 
 /** เลขเรื่องที่ AI เห็น = รูปเดียวกับที่ทีมเห็นใน backoffice (`caseNoText` = `caseNoLabel` · SHARK-000012) — ผู้ใช้กับทีมพูดเลขเดียวกัน */
@@ -173,16 +195,27 @@ export function parseCaseNumber(v: unknown): number | null {
 }
 
 /** สถานะเรื่องที่ "คีย์นี้" แจ้งทาง MCP (B4: ร้านเดียวกันแต่คนละคีย์ = ไม่พบ — เรื่องผูกห้องของคีย์ `k~<keyId>~…`) */
-export async function feedbackCaseStatus(k: Pick<FeedbackKey, "tenantId" | "keyId">, args: Record<string, unknown>): Promise<FeedbackOutcome> {
+export async function feedbackCaseStatus(k: Pick<FeedbackKey, "tenantId" | "keyId" | "oauth">, args: Record<string, unknown>): Promise<FeedbackOutcome> {
   const no = parseCaseNumber(args.caseNumber);
   if (no === null) return { ok: false, code: "invalid_arguments", message: "caseNumber ต้องเป็นเลขเรื่อง เช่น SHARK-000012 (หรือ 12 / #12)", write: false };
   const db = tenantDb({ tenantId: k.tenantId });
+  if (k.oauth) {
+    // Leka MCP phase 2 ▸ เรื่องที่ "การเชื่อมนี้" แจ้ง = ผูกห้องของการเชื่อมพอดี (การเชื่อมอื่น/คีย์/ร้านอื่น = ไม่พบ) ◂
+    const room = k.oauth.existingRoom;
+    const c = room ? await db.supportCase.findFirst({ where: { caseNo: no, source: FEEDBACK_SOURCE, conversationId: room }, select: { id: true, caseNo: true, subject: true, stage: true, updatedAt: true, createdAt: true } }) : null;
+    if (!c) return { ok: false, code: "case_not_found", message: "ไม่พบเรื่องเลขนี้ที่แจ้งทีม Leka ผ่านการเชื่อมนี้", write: false };
+    return caseStatusOut(db, c);
+  }
   const keyRoom = `k~${k.keyId}~`;
   const c = await db.supportCase.findFirst({
     where: { caseNo: no, source: FEEDBACK_SOURCE, conversationId: likeStartsWith(keyRoom) },
     select: { id: true, caseNo: true, subject: true, stage: true, updatedAt: true, createdAt: true, conversationId: true },
   });
   if (!c || !String(c.conversationId ?? "").startsWith(keyRoom)) return { ok: false, code: "case_not_found", message: "ไม่พบเรื่องเลขนี้ที่แจ้งทีม Leka ผ่านคีย์นี้", write: false };
+  return caseStatusOut(db, c);
+}
+
+async function caseStatusOut(db: ReturnType<typeof tenantDb>, c: { id: string; caseNo: number; subject: string; stage: string; updatedAt: Date; createdAt: Date }): Promise<FeedbackOutcome> {
   const reply = await db.supportMessage.findFirst({ where: { caseId: c.id, authorSide: "PLATFORM" }, orderBy: { createdAt: "desc" }, select: { body: true, createdAt: true } });
   const stage = isCaseStage(c.stage) ? STAGE_LABEL_TH[c.stage] : String(c.stage);
   const label = caseNoText(c.caseNo);
@@ -248,14 +281,13 @@ export async function captureInternalError(k: FeedbackKey, tool: string, e: unkn
         `รหัสอ้างอิง: ${ref} (ลายนิ้วมือ ${signature} · วันที่ ${day})`,
         `ชนิด error: ${errClass} (ข้อความเต็มอยู่ใน log ของเซิร์ฟเวอร์ — ค้นด้วยรหัสอ้างอิง)`,
         maskShort(intent, 300) ? `ผู้ใช้ต้องการ: ${maskShort(intent, 300)}` : "",
-        `คีย์: ${k.keyName}`,
+        k.oauth ? `แอปที่เชื่อม: ${k.keyName}` : `คีย์: ${k.keyName}`,
         "เรื่องนี้เปิดครั้งเดียวต่อวันต่อ error — ร้านอื่นที่เจอ error เดียวกันวันนี้ได้รหัสอ้างอิงเดียวกัน (นับครั้ง/ร้านจาก McpCallLog.signature)",
       ]
         .filter(Boolean)
         .join("\n");
       try {
-        const actor = aiApiKeyActor({ tenantId: k.tenantId, keyId: k.keyId, scopes: k.scopes, systemId: k.systemId, scopesMalformed: k.scopesMalformed });
-        const conversationId = await mcpConversation(k.tenantId, actor, k.keyName);
+        const conversationId = await roomOf(k);
         await createCase({ tenantId: k.tenantId }, { id: caseId, userId: "ai-assistant", subject: `[MCP อัตโนมัติ] ${tool} ขัดข้อง (${ref})`.slice(0, 200), body });
         await tenantDb({ tenantId: k.tenantId }).supportCase.update({ where: { id: caseId }, data: { source: FEEDBACK_SOURCE, category: "bug", conversationId } });
       } catch {

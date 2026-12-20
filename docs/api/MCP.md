@@ -1,4 +1,4 @@
-# Leka MCP — connect your own AI assistant (phase 1)
+# Leka MCP — connect your own AI assistant (phase 1: API keys · phase 2: OAuth sign-in)
 
 Leka exposes one [Model Context Protocol](https://modelcontextprotocol.io) endpoint for the whole platform, so a shop owner can plug the AI they already use (Claude Code, Claude Desktop, ChatGPT, any MCP client that speaks remote HTTP) into their shop.
 
@@ -126,7 +126,7 @@ These are the only tools that write immediately. Guard rails: per key 3 per minu
 ## 6. Errors
 
 - Transport/auth: JSON-RPC `error` with HTTP status and `error.data.code` — 401 (missing/invalid/revoked/expired key, `WWW-Authenticate: Bearer`), 403 (`mcp_not_enabled`, `system_mismatch`), 429 (`rate_limited`, with `Retry-After` and the wait in seconds in the message and `data.retryAfterSec`), 400 (`bad_filter`; unsupported `MCP-Protocol-Version`), -32601 unknown method, -32602 unknown tool. If the MCP layer itself fails outside a tool (key lookup, listing), the answer is still a JSON-RPC error: HTTP 500, code -32603, `data.code = "internal_error"` — never a bare framework 500.
-- **Forgetting the `Authorization` header**: the 401 carries `WWW-Authenticate: Bearer`, and some clients (e.g. Claude Code) then try OAuth discovery (`/.well-known/oauth-…`), which Leka does not offer yet (phase 2), and show a confusing OAuth error instead of "missing key". Check the header first.
+- **No `Authorization` header**: the 401 carries `WWW-Authenticate: Bearer realm="leka", resource_metadata="<origin>/.well-known/oauth-protected-resource/api/v1/mcp", scope="leka:read leka:propose"` — OAuth-capable clients (claude.ai, Claude Code) start the sign-in of §9 from there. A client that meant to use an API key but forgot the header will therefore offer to sign in instead of saying "missing key".
 - Tool results: `isError: true`, a Thai message plus `(code: …)` in the text and `structuredContent.error.code`: `not_allowed`, `scope_missing`, `key_not_general`, `pos_scope_required`, `system_not_enabled`, `filtered_out`, `not_for_mcp`, `invalid_arguments`, `tool_error`, `internal_error`, `feedback_rate_limited`, `feedback_daily_cap`, `case_not_found`.
   - `invalid_arguments` comes from the MCP layer only: `arguments` is not a JSON object, or a `leka_*` tool's own checks (missing/too long `summary`, unreadable `caseNumber`).
   - `tool_error` is every refusal the tool itself returns (`{ error: "…" }`) — including bad or missing arguments that the tool validates (e.g. a required id missing), records not found and business rules. Arguments are not validated against `inputSchema` by the MCP layer; tools that ignore a wrongly-typed optional argument just run without it.
@@ -151,8 +151,86 @@ Each row: shop, key id and key name, endpoint, tool, read/write, ok, error code,
 
 Logging never fails or slows the call (errors are swallowed). Retention: no clean-up job yet — to be decided before general release.
 
-## 9. Not yet (phase 2)
+## 9. OAuth sign-in (phase 2) — a person connects Claude without a key
 
-- **OAuth sign-in.** claude.ai / Claude Desktop "custom connectors", ChatGPT connectors and directory listings need OAuth 2.1 authorization instead of a pasted API key. Until then use clients that accept a header (see the note on a missing `Authorization` header in §6).
+A **person** of the shop (not the shop's key) can connect claude.ai (web, desktop, mobile), Claude Code, ChatGPT or any MCP client that does OAuth: they paste the endpoint URL, sign in to Leka, pick a shop and press **อนุญาต**. The assistant then acts **as that person, with that person's permissions in that shop — never more**. Code: `src/lib/oauth/*` (config, clients, authorize, token-endpoint, tokens, grants, metadata, redirect, return-to), consent page `src/app/oauth/authorize/*`, MCP side `src/lib/mcp/server.ts` (`handleOAuthRpc`) + `src/lib/mcp/tools.ts` (`personSurfaceVerdict`). Test: `scripts/qc-mcp-oauth.mts`.
+
+Specs followed: MCP Authorization 2025-11-25 (and the 2025-06-18 rules it keeps), OAuth 2.1 (draft-ietf-oauth-v2-1-13), RFC 8414, RFC 9728, RFC 8707, RFC 7591, RFC 7636 (S256 only), RFC 7009, RFC 9207 (`iss` in the redirect), RFC 8252 (loopback redirects), draft-ietf-oauth-client-id-metadata-document (CIMD), and Claude's connector auth notes (claude.com/docs/connectors/building/authentication).
+
+### How a person connects
+
+- **claude.ai / Claude Desktop / Claude mobile**: Settings › Connectors › Add › **Add custom connector**, paste `<origin>/api/v1/mcp` (shown in the MCP card on `/app/settings/api`), leave the OAuth fields empty, press **Connect**, sign in, choose the shop, **อนุญาต**.
+- **Claude Code**: `claude mcp add --transport http leka <origin>/api/v1/mcp`, then `/mcp` to sign in. Claude Code identifies itself with its CIMD `https://claude.ai/oauth/claude-code-client-metadata` and a loopback redirect on a random port.
+- **ChatGPT and others**: register through DCR with their own https redirect.
+
+Who may connect: any **accepted member** of the shop who may use the in-app assistant (`ai.chat.send` — owners and managers always; staff when granted), in a shop that is not suspended. Checked when they press อนุญาต, at every token exchange/refresh, and on **every** MCP request. There is no separate shop-level on/off switch yet (follow-up); an owner controls it through the `ai.chat.send` permission and can disconnect anyone's connection.
+
+### Endpoints (all on the canonical origin)
+
+| | |
+|---|---|
+| `GET /.well-known/oauth-protected-resource/api/v1/mcp` (and `/.well-known/oauth-protected-resource`) | RFC 9728 metadata: `resource = <origin>/api/v1/mcp`, `authorization_servers = [<origin>]`, `scopes_supported`, `bearer_methods_supported: ["header"]` |
+| `GET /.well-known/oauth-authorization-server` | RFC 8414 metadata: issuer, endpoints below, `code_challenge_methods_supported: ["S256"]`, `token_endpoint_auth_methods_supported: ["none"]`, `client_id_metadata_document_supported: true`, `authorization_response_iss_parameter_supported: true`, grant types `authorization_code` + `refresh_token` |
+| `GET /oauth/authorize` | consent page (a page, not an API) |
+| `POST /api/oauth/token` | `application/x-www-form-urlencoded` (JSON also accepted); `authorization_code` and `refresh_token` only |
+| `POST /api/oauth/register` | RFC 7591 DCR, `application/json` |
+| `POST /api/oauth/revoke` | RFC 7009 |
+
+`/.well-known/openid-configuration` is **not** served: Leka is not an OpenID Provider (no id_token, userinfo or JWKS); MCP clients try RFC 8414 first and Claude only needs it. Metadata, token, register and revoke answer CORS `Access-Control-Allow-Origin: *` without credentials (they never read cookies — the secret material is in the request body — so browser-based MCP clients work and no CSRF surface is added); token/register/revoke responses are `Cache-Control: no-store`. The MCP endpoint itself keeps phase 1's behaviour (no CORS).
+
+### Scopes, lifetimes, tokens
+
+- Scopes: `leka:read` (read tools only) and `leka:propose` (also tools that create proposals; implies read). Unknown scopes (e.g. `openid`, `offline_access`) are ignored; asking for none = both, and the person can still tick **อ่านอย่างเดียว** (read only) on the consent page. The granted scope is returned in the token response. A refresh may narrow the scope but not widen it (`invalid_scope`).
+- Authorization code: `leka_ac_…`, 256 random bits, valid **3 minutes**, **single use** (atomic claim), bound to client, exact `redirect_uri`, PKCE challenge, resource, user, shop and scope. Exchanging a used code is treated as a leak: the connection created from it is revoked.
+- Access token `leka_at_…` (256 bits), **1 hour**. Refresh token `leka_rt_…` (256 bits), **60 days**, rotated on every use (new expiry each time). Presenting an already-rotated refresh token revokes the **whole connection** (all its tokens) — so two parallel refreshes by the same client also end the connection; the client must sign in again.
+- Only SHA-256 hashes of codes and tokens are stored; lookups are by hash and re-compared in constant time; PKCE is compared in constant time. No token, code, verifier or secret is ever written to `McpCallLog`, `AuditLog`, case bodies or server logs.
+- Token audience: tokens are issued for exactly `<origin>/api/v1/mcp` (RFC 8707). The MCP endpoint rejects a token whose resource is not the current canonical resource. `resource` is **required** in the authorization request (`invalid_target` otherwise); in the token request it is optional but must match if sent. A pasted URL with `?skills=`/`?mode=` or upper-case host or a trailing `/` is accepted as a resource and normalised to the canonical one (the filters still apply per request).
+
+### Clients: DCR and CIMD
+
+- All clients are **public** (`token_endpoint_auth_method: none`); PKCE S256 is mandatory for everyone. A DCR request asking for `client_secret_*` gets `none` back (RFC 7591 lets the server change requested values); `grant_types` other than `authorization_code`/`refresh_token` and `response_types` other than `code` are refused.
+- DCR: `client_id = lkc_…`. Limits: 20 per minute and 500 per day per IP, 5,000 per day for the whole platform (Postgres buckets, fail-open like the rest of `checkRateLimitDb`). The per-IP numbers are deliberately not tiny: hosted assistants (ChatGPT) register from their providers' shared egress IPs on behalf of every user. DCR clients never used for 7 days are deleted (opportunistically when someone registers).
+- Other limits: token endpoint 300/minute per IP, 60/minute per DCR client, 1,200/minute per CIMD client (one CIMD such as Claude Code's is shared by all its users, and hosted Claude calls from Anthropic's shared egress range); revoke 120/minute per IP; the consent page 60/minute per IP. Over a limit: `429` with `Retry-After` (`slow_down` on the token endpoint).
+- CIMD: `client_id` is an https URL with a path (no fragment, userinfo, dot segments or non-443 port). The document is fetched through the platform's SSRF-safe outbound fetcher (`src/lib/webhooks/service.ts`: DNS resolved and every address checked against private/loopback/link-local/ULA ranges, connection pinned to the checked IP, **no redirects followed**, 5 s timeout, 16 KB cap). It must be JSON with `client_id` **exactly equal** to its URL, valid `redirect_uris`, no `client_secret`, and `token_endpoint_auth_method` absent or `none`. Cached per `Cache-Control: max-age`, clamped to 5 minutes – 24 hours.
+
+### Redirect URIs
+
+- Registration: `https://…` or `http://` on a loopback host (`127.x.x.x`, `[::1]`, `localhost`) only; no fragment, no userinfo. Custom schemes are refused (MCP: "localhost or https").
+- Matching: exact string match, except loopback `http` redirects where the **port is ignored** (RFC 8252 §7.3); scheme, host name (`127.0.0.1` ≠ `localhost`), path and query must still match. Hosted Claude uses `https://claude.ai/api/mcp/auth_callback` (`https://claude.com/api/mcp/auth_callback` works the same way when registered).
+- An unknown client or a `redirect_uri` that does not match is shown as an error **on the page**; Leka never redirects to it. Every other error (`response_type` ≠ `code` → `unsupported_response_type`; missing PKCE or method ≠ `S256` → `invalid_request`; missing/foreign `resource` → `invalid_target`; `prompt=none` → `consent_required`; **อนุญาต** declined → `access_denied`) goes back to the validated redirect with `error`, `error_description`, `state` and `iss`.
+
+### The consent page
+
+- Requires a signed-in Leka user. If not signed in, `/api/oauth/login` stores the **whole** authorize URL (path must be `/oauth/authorize?…`, re-checked when used — no open redirect) in a 15-minute httpOnly cookie and sends the person to `/login`; after OTP, magic link (same browser) or Google/LINE/Facebook sign-in they return to the same request.
+- Shows the app name, **the redirect host in bold**, a "known app" line only when the redirect host is `claude.ai`/`claude.com`/`chatgpt.com`/`chat.openai.com` or the CIMD is Claude Code's own document, a red warning for any other client ("the name is self-chosen"), an extra warning when the name looks like a known app but the host is not theirs, and a note for loopback redirects ("a program on this computer"). Then the shop picker (default = active shop; shops where the person may not use the assistant are listed disabled with the reason), what the app can do in plain Thai, the **อ่านอย่างเดียว** checkbox and **อนุญาต / ไม่อนุญาต**.
+- Every new connection needs the click: the page (GET) never issues a code; the decision is a server action (Next's Origin check = CSRF protection) that re-validates the whole request from scratch. The page cannot be framed (`Content-Security-Policy: frame-ancestors 'none'` + `X-Frame-Options: DENY`) and is `Cache-Control: no-store`.
+
+### What the connected assistant can do
+
+- **Actor**: on every request the token is resolved to its connection, then the person's **current** membership is loaded (`resolveAccessToken` in `src/lib/oauth/grants.ts`) and turned into the same `member` actor the in-app assistant uses (`aiMemberActor`). Removed from the shop → 401 `invalid_token`; lost `ai.chat.send` → 403; shop suspended → 403; connection revoked or token expired → 401 with `WWW-Authenticate: Bearer error="invalid_token", resource_metadata=…`. The shop comes only from the connection row — a token for shop A can never act in shop B, even for a person who belongs to both.
+- **Tools** = what the in-app assistant panel would offer **this person in this shop** (secretary-room surface): core tools + tools of the skills of the systems the shop runs, filtered by the same `toolVerdict(actor, name, { access })` as `service.sendMessage`/`toolsOfferedTo` (membership permissions, branch scope, the shop's per-system assistant levels) and re-checked inside `runTool` and the tools themselves. So person-only tools (internal team chat `meeting_*`, the personal calendar `calendar_list`/`calendar_agenda`) and module tools (accounting, members, CRM, task boards, POS) appear exactly when the person may use them in the app. Then MCP removes: `MCP_EXCLUDED_TOOLS` (in-app chat helpers); **every tool that writes immediately** (`HAND_TOOL_ACCESS[*].writesNow`: `remember_fact`, `forget_fact`, `kb_auto_save`, `support_open_case`, `calendar_add`, `calendar_update`, `calendar_cancel` → `not_for_mcp`); with `leka:read`, every write/proposal tool (`insufficient_scope`, returned as a tool error rather than an HTTP 403 step-up challenge, because the person chose read-only deliberately); and the URL filters `?skills=`/`?mode=read`. The three `leka_*` feedback tools are always there and remain the only immediate writers.
+- **Proposals** are created in a conversation **owned by the person** (`u~<userId>~…`, title *"ผู้ช่วยภายนอก · <app name>"*, one per connection, remembered on the connection). Because it is the person's own room, `listPendingProposals`, `executeProposal`, `confirmProposalAction` and the mobile inbox apply their existing gates unchanged: **only that person** sees and confirms them (the shop owner does not see another member's room — the same as the in-app assistant). On the web they appear in the assistant panel with the label *"จากผู้ช่วยภายนอก · <app name>"*; in the mobile inbox (กล่องงานเข้า) as the person's own items, with an `origin` field in the API (the app does not show it yet). Confirmation is always a human action inside Leka.
+- `X-Leka-System` is ignored for OAuth calls (the in-app panel does not lock a system either). Rate limit: 60 requests per minute per connection (in-process, like keys). Feedback caps: 3/minute and 20/day **per connection**, 40/day per shop (all keys and connections together); `leka_case_status` finds only cases opened through the same connection; the team's reply goes to the person's room.
+
+### Connections and revocation
+
+- `/app/settings/api` › **แอปที่เชื่อมไว้**: everyone sees their own connections in the current shop (app, redirect host, read-only or not, connected at, last used) and can **ตัดการเชื่อม** each; **owners** see all connections of the shop (with the person's name) and can disconnect any. Disconnecting revokes the connection and all its tokens at once (next request 401). The same card has the "เชื่อมกับ Claude" how-to with the URL to paste.
+- A client can revoke with RFC 7009: revoking a refresh token ends the connection; revoking an access token kills that token only.
+- `AuditLog`: `mcp.oauth.connect` (connection created at code exchange) and `mcp.oauth.revoke` (disconnected from the settings page). Revocations by the system are on the connection row (`revokeReason`: `refresh_reuse`, `code_reuse`, `client_revoke`, `user`, `owner`).
+
+### What is logged
+
+`McpCallLog` rows of OAuth calls have `apiKeyId = null`, `oauthGrantId`, `oauthClientId`, `userId`, and `keyName` = the app name; everything else (masking, which calls are logged, 401 not logged) is as in §8. A 401/403 from token resolution is not logged (the connection is not trusted yet).
+
+### Canonical origin and moving the domain
+
+Issuer, resource identifier and every metadata URL come from **one configured origin**, never from the request's `Host`/`X-Forwarded-Host` (`publicOrigin()` trusts forwarded headers, so it is not used here): env `LEKA_OAUTH_ORIGIN` if set, else `APP_URL`. It must be `https`, or `http` on a loopback host for local development/QC; on `APP_ENV=production` it must be public https. If it is not valid, OAuth is switched off: metadata answer 503, the 401 of the MCP endpoint has no `resource_metadata`, the consent page says so, and the card hides the how-to. **Before enabling in production, check that `APP_URL` on Vercel is `https://shark.in.th`** (an older note in `src/lib/core/origin.ts` says it once pointed at a dead domain) or set `LEKA_OAUTH_ORIGIN=https://shark.in.th`.
+
+Moving the domain (planned `leka.plus`) changes the issuer and the resource. Tokens are bound to the old resource and will be refused (401), and clients have cached the old metadata, so **every person must reconnect** unless a transition is prepared. To make a transition: (1) keep serving the old domain (the same deployment answering on both hosts); (2) keep `LEKA_OAUTH_ORIGIN` = the old origin until people have moved, so existing tokens keep working while new connections made with the new URL fail the audience check — therefore (3) a code change is needed to accept a **list** of resources (old and new) and to publish metadata per host (issuer must equal the host the client used for discovery); then (4) switch `LEKA_OAUTH_ORIGIN` to the new origin, and after the refresh-token lifetime (60 days) drop the old one. Without that change, switching the variable is a clean cut: everybody reconnects once.
+
+## 10. Not yet
+
 - Resources, prompts, sampling, server-to-client notifications, sessions.
+- Shop-level switch "allow people in this shop to connect external assistants" (today: the `ai.chat.send` permission).
+- Showing the `origin` label of OAuth proposals in the mobile app's inbox.
 - Call-log retention job and an owner-facing view of the log.

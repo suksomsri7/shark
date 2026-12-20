@@ -16,6 +16,7 @@ import { isSecretaryRoomConversation } from "./secretary/rooms"; // SEC S3a.1-S1
 // CRM C3.4 ▸ ประตูข้อเสนอของ CRM (ยกเลิกได้เฉพาะคนที่ยืนยันได้) ผ่าน facade ◂
 import { aiBridges, wakeOutbox } from "@/lib/modules/crm";
 import { keyRoomOriginLabel, keyRoomPendingProposals } from "./key-room-pending"; // รอบแก้ MCP (A1) ◂
+import { grantRoomsOf } from "@/lib/oauth/grants"; // Leka MCP phase 2 ◂
 
 // convention action = "ai.<entity>.<verb>" — OWNER/MANAGER ผ่าน · STAFF ต้องมี ai.chat.send หรือ ai.*
 function assertAiCan(auth: Awaited<ReturnType<typeof requireTenant>>, action: string) {
@@ -152,13 +153,23 @@ export async function loadAiChatAction(): Promise<AiChatState> {
   const quota = await creditView(ctx.tenantId).catch(() => null);
   // รอบแก้ MCP (A1) ▸ ข้อเสนอจากห้องของคีย์ API — กติกาเดียวกับกล่องงานเข้าของแอป (canConfirmerSeeConversation) · อ่านล้ม = ไม่แสดง (แชทไม่พัง) ◂
   const keyRoom = await keyRoomPendingProposals(ctx.tenantId, auth.user.id, membershipOf(auth)).catch(() => []);
+  // Leka MCP phase 2 ▸ ข้อเสนอจากแอปที่ "ผู้ใช้นี้" เชื่อมด้วย OAuth — อยู่ในห้องผู้ช่วยของเขาเอง (u~<userId>~…) ⇒ listPendingProposals ด่านเดิม · ป้าย "จากผู้ช่วยภายนอก · <ชื่อแอป>" ◂
+  const grantRooms = await grantRoomsOf(ctx.tenantId, auth.user.id).catch(() => new Map<string, string>());
+  const oauthPending: PendingProposal[] = [];
+  for (const [roomId, clientName] of grantRooms) {
+    if (roomId === conv?.id) continue; // ห้องที่เปิดอยู่แสดงในรายการหลักแล้ว
+    const rows = await listPendingProposals(ctx, roomId).catch(() => []);
+    for (const p of rows) oauthPending.push({ ...toPending(p), origin: keyRoomOriginLabel(clientName) });
+  }
+  const external = [...keyRoom.map((p) => ({ ...toPending(p), origin: keyRoomOriginLabel(p.keyName) })), ...oauthPending];
   return {
     enabled: aiEnabled(),
     quota,
-    ...(keyRoom.length ? { keyRoomProposals: keyRoom.map((p) => ({ ...toPending(p), origin: keyRoomOriginLabel(p.keyName) })) } : {}),
+    ...(external.length ? { keyRoomProposals: external } : {}),
     conversationId: conv?.id ?? null,
     messages: messages.map((m) => ({ id: m.id, role: m.role, content: m.content })),
-    pendingProposals: pending.map(toPending),
+    // Leka MCP phase 2 ▸ ห้องที่เปิดอยู่เป็นห้องของแอปที่เชื่อม (ห้องล่าสุดของผู้ใช้) ⇒ การ์ดมีป้ายที่มาเหมือนกัน ◂
+    pendingProposals: pending.map((p) => (conv && grantRooms.has(conv.id) ? { ...toPending(p), origin: keyRoomOriginLabel(grantRooms.get(conv.id) ?? "") } : toPending(p))),
     pendingPlans: plans.map((p) => ({ id: p.id, title: p.title, hasDestructive: p.hasDestructive, steps: toPlanSteps(p.stepsJson) })),
   };
 }

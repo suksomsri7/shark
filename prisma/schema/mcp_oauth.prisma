@@ -1,0 +1,85 @@
+// Leka MCP phase 2 (20 ธ.ค.) ▸ OAuth 2.1 ให้ "คน" เชื่อมผู้ช่วยภายนอก (Claude · ChatGPT · Claude Code ฯลฯ) โดยไม่ต้องวางคีย์ API
+//   เซิร์ฟเวอร์อนุญาต (authorization server) อยู่ในแอปเดียวกัน · ปลายทาง MCP `/api/v1/mcp` เป็น resource server
+//   ตรรกะทั้งหมดอยู่ที่ src/lib/oauth/* · เอกสาร docs/api/MCP.md (ส่วน OAuth)
+//   🔴 ไม่มีโทเคน/รหัส/ตัวยืนยัน PKCE ใดเก็บแบบอ่านได้ — เก็บ sha256 เท่านั้น (แบบ ApiKey.keyHash · Session.tokenHash)
+
+// ลูกข่าย OAuth — ลงทะเบียนเอง (DCR · RFC 7591) หรือเอกสารเมทาดาทาของลูกข่าย (CIMD · client_id เป็น URL https) ที่ดึงมาแคชไว้
+//   ไม่ผูกร้าน: ลูกข่ายเดียวกันต่อได้หลายร้าน/หลายคน (สิทธิ์อยู่ที่ McpOAuthGrant)
+model McpOAuthClient {
+  id            String    @id @default(cuid())
+  clientId      String    @unique // DCR = "lkc_<สุ่ม>" · CIMD = URL ของเอกสาร (ตรงตัว)
+  kind          String // "dcr" | "cimd"
+  name          String // client_name (ตัดความยาวแล้ว) — เป็นคำที่ลูกข่าย "อ้างเอง" หน้าความยินยอมโชว์โฮสต์ปลายทางกำกับเสมอ
+  redirectUris  Json // string[] ที่ผ่านกติกาแล้ว
+  metadataJson  Json? // สำเนาเมทาดาทาที่ยอมรับ (ตัดฟิลด์ที่ไม่รู้จักออก)
+  registeredIp  String? // sha256(ip) ตัดสั้น — ใช้นับเพดานการลงทะเบียนต่อ IP (DCR) · ไม่เก็บ IP ดิบ
+  fetchedAt     DateTime? // CIMD: ดึงเอกสารล่าสุดเมื่อ
+  cacheUntil    DateTime? // CIMD: ใช้สำเนานี้ได้ถึงเมื่อ (เลยแล้วดึงใหม่)
+  createdAt     DateTime  @default(now())
+  lastUsedAt    DateTime? // ออกรหัส/โทเคนล่าสุด — DCR ที่ไม่เคยใช้ถูกลบอัตโนมัติ (src/lib/oauth/clients.ts)
+
+  @@index([kind, createdAt])
+  @@index([registeredIp, createdAt])
+}
+
+// รหัสอนุญาต (authorization code) — ใช้ได้ครั้งเดียว · อายุสั้น · ผูกลูกข่าย + redirect_uri + PKCE + resource + คน + ร้าน + ขอบเขต
+//   ค้นด้วย hash ตอนแลกโทเคน (ยังไม่รู้ร้าน) ⇒ แกน global
+model McpOAuthCode {
+  id            String    @id @default(cuid())
+  codeHash      String    @unique
+  clientId      String
+  redirectUri   String
+  codeChallenge String // S256 เท่านั้น (base64url ของ sha256(verifier)) — ไม่ใช่ความลับ
+  resource      String
+  scope         String
+  userId        String
+  tenantId      String
+  expiresAt     DateTime
+  usedAt        DateTime?
+  grantId       String? // การเชื่อมที่เกิดจากรหัสนี้ — รหัสถูกแลกซ้ำ = เพิกถอนการเชื่อมนั้น (OAuth 2.1 §4.1.3)
+  createdAt     DateTime  @default(now())
+
+  @@index([expiresAt])
+}
+
+// การเชื่อม (grant) = คนหนึ่ง × ร้านหนึ่ง × ลูกข่ายหนึ่ง — "ครอบครัว" ของโทเคน · เพิกถอน = โทเคนทุกใบใช้ไม่ได้ทันที
+//   conversationId = ห้องผู้ช่วยของคนนั้น (u~<userId>~…) ที่ข้อเสนอจากแอปนี้ไปอยู่ (เจ้าของห้อง = คนที่เชื่อม)
+model McpOAuthGrant {
+  id             String    @id @default(cuid())
+  tenantId       String
+  userId         String
+  clientId       String // McpOAuthClient.clientId (ไม่ทำ relation — เก็บประวัติได้แม้ลูกข่ายถูกลบ)
+  clientName     String // ชื่อ ณ ตอนเชื่อม
+  redirectHost   String // โฮสต์ของ redirect_uri ตอนเชื่อม (โชว์ในรายการการเชื่อมต่อ)
+  scope          String // "leka:read" | "leka:read leka:propose"
+  resource       String // ปลายทางที่โทเคนของการเชื่อมนี้ใช้ได้ (audience)
+  conversationId String?
+  createdAt      DateTime  @default(now())
+  lastUsedAt     DateTime?
+  revokedAt      DateTime?
+  revokedById    String? // User.id คนกดตัดการเชื่อม · null = ระบบ (เช่น ใช้ refresh token ซ้ำ)
+  revokeReason   String? // "user" | "owner" | "refresh_reuse" | "client_revoke"
+
+  @@index([tenantId, userId])
+  @@index([tenantId, revokedAt])
+}
+
+// โทเคน (access · refresh) — hash เท่านั้น · ค้นด้วย hash ตอนใช้ (ยังไม่รู้ร้าน) ⇒ แกน global (มี tenantId ไว้กรอง/ล้าง)
+//   refresh: ใช้แล้ว (usedAt) = ถูกหมุนแล้ว · มาใช้ซ้ำ = ถือว่ารั่ว ⇒ เพิกถอนทั้งการเชื่อม
+model McpOAuthToken {
+  id        String    @id @default(cuid())
+  tokenHash String    @unique
+  kind      String // "access" | "refresh"
+  grantId   String
+  tenantId  String
+  clientId  String
+  scope     String
+  resource  String
+  expiresAt DateTime
+  usedAt    DateTime? // refresh: หมุนไปแล้วเมื่อ
+  revokedAt DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([grantId])
+  @@index([expiresAt])
+}

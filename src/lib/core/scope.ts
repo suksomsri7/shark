@@ -340,6 +340,11 @@ const MODULE_SCOPES: Record<string, ScopeDescriptor> = {
   ApiKey: tenant,
   ApiIdempotency: tenant, // กันคำสั่งซ้ำของ REST บัญชี (WO A1) — คิวรีด้วย keyId+idemKey ภายใต้ tenant
   McpCallLog: tenant, // Leka MCP (19 ธ.ค.) ▸ บันทึกการเรียกเครื่องมือผ่าน MCP — ผู้เขียนเดียว src/lib/mcp/call-log.ts (tenantDb) ◂
+  // Leka MCP phase 2 (20 ธ.ค.) ▸ OAuth ให้คนเชื่อมผู้ช่วยภายนอก — ผู้เขียนเดียว src/lib/oauth/* ◂
+  McpOAuthClient: g("ลูกข่าย OAuth (DCR/CIMD) ใช้ได้หลายร้าน — สิทธิ์อยู่ที่ McpOAuthGrant ซึ่งผูกร้าน"),
+  McpOAuthCode: g("ค้นด้วย hash ตอนแลกโทเคน (ยังไม่รู้ร้าน) — แถวมี tenantId และผู้แลกต้องถือ verifier ของ PKCE"),
+  McpOAuthGrant: tenant,
+  McpOAuthToken: g("ค้นด้วย hash ตอนรับคำขอ (ยังไม่รู้ร้าน) — แถวพา tenantId/grantId ไปตรวจการเชื่อมของร้านต่อ"),
   WebhookEndpoint: tenant,
   WebhookDelivery: tenant,
   // Form builder (WO-0054)

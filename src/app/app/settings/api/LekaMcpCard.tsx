@@ -15,6 +15,7 @@ export function LekaMcpCard({
   setMcp,
   canManage = true,
   pendingCount = 0,
+  oauthEndpoint = null,
 }: {
   endpoint: string;
   keys: LekaMcpKeyView[];
@@ -23,6 +24,8 @@ export function LekaMcpCard({
   canManage?: boolean;
   /** รอบแก้ MCP (A1) ▸ ข้อเสนอจากผู้ช่วยภายนอกที่ผู้ใช้นี้ยืนยันได้ ◂ */
   pendingCount?: number;
+  /** Leka MCP phase 2 ▸ ที่อยู่ปลายทางตามแบบสำหรับเชื่อมแบบล็อกอิน (OAuth) · null = ระบบยังไม่ได้ตั้ง origin ◂ */
+  oauthEndpoint?: string | null;
 }) {
   const router = useRouter();
   const [busy, start] = useTransition();
@@ -68,8 +71,32 @@ export function LekaMcpCard({
           {msg.text}
         </p>
       )}
+      {oauthEndpoint && (
+        <div className="flex flex-col gap-2 rounded-lg border p-3" data-testid="leka-mcp-oauth-howto">
+          <h3 className="text-sm font-medium">เชื่อมกับ Claude แบบเข้าสู่ระบบ (ไม่ต้องใช้คีย์)</h3>
+          <p className={helpCls}>
+            วิธีนี้ผู้ช่วยทำงานในนามของคุณ ด้วยสิทธิ์เท่าที่คุณมีในร้านเท่านั้น — ทุกคนในร้านที่ใช้ผู้ช่วยเลขาได้ เชื่อมของตัวเองได้ ไม่ต้องขอคีย์จากเจ้าของร้าน
+          </p>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-xs font-medium">ที่อยู่สำหรับวาง (URL ของ connector)</span>
+            <button type="button" className="btn btn-ghost btn-sm min-h-[36px]" onClick={() => copy("oauth", oauthEndpoint)} data-testid="leka-mcp-oauth-copy">
+              {copied === "oauth" ? "คัดลอกแล้ว" : "คัดลอก"}
+            </button>
+          </div>
+          <code className="block break-all rounded-lg bg-[color:var(--color-surface-2)] p-3 text-xs" data-testid="leka-mcp-oauth-endpoint">
+            {oauthEndpoint}
+          </code>
+          <ol className={`${helpCls} flex list-decimal flex-col gap-1 pl-4`}>
+            <li>ใน Claude (เว็บ claude.ai แอปมือถือ หรือแอปบนคอมพิวเตอร์) ไปที่ ตั้งค่า › Connectors (ตัวเชื่อมต่อ) แล้วกด เพิ่ม › Add custom connector</li>
+            <li>ตั้งชื่อว่า เลขา แล้ววางที่อยู่ด้านบน กด Add — ไม่ต้องใส่คีย์หรือรหัสใด ๆ</li>
+            <li>กด Connect แล้ว Claude จะเปิดหน้าเลขาให้เข้าสู่ระบบ เลือกร้าน แล้วกด อนุญาต</li>
+            <li>Claude Code: รันคำสั่ง <code>claude mcp add --transport http leka {oauthEndpoint}</code> แล้วพิมพ์ <code>/mcp</code> เพื่อเข้าสู่ระบบ</li>
+          </ol>
+          <p className={helpCls}>ตัดการเชื่อมได้ทุกเมื่อในหัวข้อ แอปที่เชื่อมไว้ ด้านล่าง · ข้อเสนอจากแอปที่คุณเชื่อมเป็นของคุณ — กดยืนยันเองที่แผงผู้ช่วยหรือกล่องงานเข้า</p>
+        </div>
+      )}
       <div className="flex flex-col gap-2">
-        <h3 className="text-sm font-medium">1. เปิดใช้ต่อคีย์</h3>
+        <h3 className="text-sm font-medium">{oauthEndpoint ? "หรือใช้คีย์ API — " : ""}1. เปิดใช้ต่อคีย์</h3>
         {!canManage && (
           <p className={helpCls} data-testid="leka-mcp-readonly">
             ดูสถานะได้อย่างเดียว — การเปิด/ปิด MCP ต้องมีสิทธิ์ &quot;ออกคีย์ API&quot; (เจ้าของร้านมีสิทธิ์นี้)
@@ -150,7 +177,7 @@ export function LekaMcpCard({
         <li>ข้อเสนอจากผู้ช่วยภายนอก: เจ้าของร้านกดยืนยันหรือยกเลิกได้บนเว็บที่แผง ผู้ช่วย AI (ปุ่มเลขามุมขวาบน — การ์ดมีป้าย &quot;จากผู้ช่วยภายนอก · ชื่อคีย์&quot;) หรือในแอปเลขาที่กล่องงานเข้า · ข้อเสนอหมดอายุใน 24 ชั่วโมง</li>
         <li>อยากให้ผู้ช่วยเห็นเครื่องมือน้อยลง: ต่อท้ายที่อยู่ด้วย <code>?skills=booking,chat</code> (เฉพาะบางระบบ) หรือ <code>?mode=read</code> (อ่านอย่างเดียว) — เป็นความสะดวกให้ AI เห็นน้อยลงเท่านั้น ไม่ใช่การจำกัดสิทธิ์ (คนที่ถือคีย์ละตัวกรองได้) · จะจำกัดจริงให้ใช้สิทธิ์ของคีย์และระดับผู้ช่วยต่อระบบ</li>
         <li>ถ้าผู้ช่วยทำไม่ได้หรือเจอปัญหา ผู้ช่วยจะแจ้งทีมเลขาให้เองพร้อมเลขเรื่อง — ระบบบันทึกการเรียกแต่ละครั้งไว้ (ปิดบังชื่อคน ที่อยู่ เบอร์ อีเมล และเลขบัตรก่อนเก็บ · ข้อความค้นหา/เนื้อความเก็บแค่ความยาว)</li>
-        <li>ยังเชื่อมแบบกดล็อกอินจากหน้าเว็บของผู้ช่วย (เช่น connector ของ claude.ai) ไม่ได้ — ตอนนี้ต้องใช้คีย์ API</li>
+        {!oauthEndpoint && <li>ตอนนี้ยังเชื่อมแบบเข้าสู่ระบบ (ไม่ใช้คีย์) ไม่ได้ เพราะระบบยังไม่ได้ตั้งที่อยู่หลักของเว็บ — ใช้คีย์ API ไปก่อน</li>}
         <li>ปิด MCP หรือเพิกถอนคีย์ได้ทุกเมื่อ — ผู้ช่วยที่ใช้คีย์นั้นจะต่อไม่ได้ทันที</li>
       </ul>
     </div>
