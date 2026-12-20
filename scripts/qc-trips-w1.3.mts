@@ -144,7 +144,7 @@ const SCORE_NAMES = ["SELF_ERROR_CODES", "SELF_BLOCKS", "SELF_CANCEL_KINDS", "SE
 const SSVC_FNS = ["issueSelfFormNonce", "verifyBookSelf", "quoteBookSelfCancel", "cancelBookSelf"];
 const ACTION_NAMES = ["verifySelfAction", "cancelSelfAction"];
 const ERROR_CODES = ["NOT_FOUND", "RATE_LIMITED", "INVALID", "VERIFY_FAILED", "VERIFY_REQUIRED", "NOT_ALLOWED", "ACCEPT_REQUIRED", "AMOUNT_CHANGED", "STATE_CHANGED", "TOO_FAST", "STALE_FORM", "DONE", "BUSY", "UNAVAILABLE"];
-const BLOCKS = ["AGENT", "PENDING", "ENDED", "STARTED", "REFUND_IN_PROGRESS", "REFUND_REJECTED"];
+const BLOCKS = ["AGENT", "PENDING", "ENDED", "STARTED", "REFUND_IN_PROGRESS", "REFUND_REJECTED", "CONTACT_SHOP"]; // ORACLE-EDIT L1.5a1b P-1 (ผู้คุม · มติ Q6): เรือ = ติดต่อร้าน
 const CANCEL_KINDS = ["UNPAID", "REFUND_REQUEST", "CANCEL_REQUEST"];
 const GRANT_TTL_MIN = 15; // K7 ค่าคงที่ของหน้า (ไม่อ่าน X9)
 const WRONG_LIMIT = 20; // K6 ผิดได้ 20 ครั้ง / 24 ชม. / การจอง

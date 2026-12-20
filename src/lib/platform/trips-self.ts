@@ -292,7 +292,7 @@ async function openSelf(input: unknown, opts: SelfOpts | undefined, count = true
 /** ก้อนจัดการ ณ นาฬิกาของคำขอ (ตัวตัดสินเดียวกับหน้าการจอง) + ข้อเท็จจริงของการจอง */
 async function manageOf(o: Opened): Promise<{ m: SelfManageVM; facts: BookSelfFacts | null; startsAt: string | null; localDate: string | null }> {
   const [facts, dep] = await Promise.all([findBookSelfFacts({ tenantId: o.shop.tenantId, unitId: o.unit.id }, o.row.bookingId), loadBookDeparture({ tenantId: o.shop.tenantId, unitId: o.unit.id, tz: o.unit.tz }, o.row.departureId, "th")]);
-  const m = selfManageVMOf({ status: o.row.status, startsAt: dep?.startsAt ?? null, now: o.now.toISOString(), holdExpiresAt: o.row.holdExpiresAt, paidSatang: o.row.paidSatang, facts });
+  const m = selfManageVMOf({ status: o.row.status, startsAt: dep?.startsAt ?? null, now: o.now.toISOString(), holdExpiresAt: o.row.holdExpiresAt, paidSatang: o.row.paidSatang, facts, productType: dep?.product.productType ?? null }); // TRIPS L1.5a1b ▸ Q6 ◂
   return { m, facts, startsAt: dep?.startsAt ?? null, localDate: dep?.localDate ?? null };
 }
 /** ปุ่มปิด ⇒ คำขอเปิดของลูกค้า/ร้าน = DONE{refund} · อื่น = NOT_ALLOWED{block} */

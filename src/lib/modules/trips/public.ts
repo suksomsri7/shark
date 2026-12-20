@@ -8,6 +8,7 @@ export { findPublicProduct, loadPublicCatalog, loadPublicProduct } from "./publi
 export type { PublicRef, PublicSlot } from "./public-catalog";
 export { loadBookCatalog, loadBookDay, loadBookDeparture, findBookBasket, findBookReservation, loadSameDayProducts, findBookSelfFacts, findBookDepCancel } from "./public-booking";
 export type { BookCatalog, BookDaySlot, BookDepartureRow, BookReservationRow, BookSelfFacts } from "./public-booking";
+export { findPublicLiveaboard, loadBookCabins, loadBookingCabinIds, type BookCabinRow } from "./public-booking"; // TRIPS L1.5a1b ▸ หน้าจองลูกค้าเรือ ◂
 export { getAvailability, listAvailability, releaseHold } from "./capacity-service";
 export { normalizeTimezone, utcToLocal, hhmm as tripsHhmm } from "./departures-core";
 export { bookingPublicToken, holdTrips, confirmTrips, cancelTripBooking, selfReplayOf, TRIPS_PUBLIC_SELF_REASON } from "./booking";

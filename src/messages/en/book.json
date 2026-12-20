@@ -356,6 +356,7 @@
     "SLOT_CLOSED": "This departure is no longer on sale. Please choose another date or time.",
     "HOLD_LIMIT": "This phone number already holds several bookings. Finish paying one of them or wait until it expires.",
     "SLOT_BUSY": "Seats on this departure are currently being held awaiting payment. Try again in about {minutes} min, or contact the shop: {contact}.",
+    "CABIN_TAKEN": "The cabin you selected has just been taken. Please choose another cabin.",
     "slotBusyLater": "Seats on this departure are currently being held awaiting payment. Try again later, or contact the shop: {contact}.",
     "slotBusyBare": "Seats on this departure are currently being held awaiting payment. Try again in about {minutes} min.",
     "slotBusyLaterBare": "Seats on this departure are currently being held awaiting payment. Try again later.",
@@ -461,7 +462,8 @@
       "ENDED": "This booking can no longer be managed on this page",
       "STARTED": "The trip has already departed — it cannot be cancelled on this page",
       "REFUND_IN_PROGRESS": "A refund request is being reviewed by the shop",
-      "REFUND_REJECTED": "The shop did not approve the request for this booking"
+      "REFUND_REJECTED": "The shop did not approve the request for this booking",
+      "CONTACT_SHOP": "Liveaboard bookings cannot be cancelled or changed online. Please contact the shop."
     }
   },
   "agent": { "bar": "Booking via {agent}", "seller": "{shop} is the seller and receives your payment" }
