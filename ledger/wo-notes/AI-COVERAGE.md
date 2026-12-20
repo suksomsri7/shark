@@ -84,7 +84,10 @@ Branch `wip/ai-coverage` (จาก `origin/main` 93133f7fb) · tree `/root/proj
   สมาชิก (baseline ตามคำสั่งงานทุกตัว): m1.11 S3.3/S5.2 (+S4.1 → ORACLE-EDIT · รันซ้ำในรอบ final3) · m2.6 S1.1/S7.2 · m2.7 S4.2 · m2.8 S6.1/S7.x · m2.10 S1.2 · m3.10 S3.11/S3.12/S4.3 (รอบ QC_BASE=3216 ด้วย: S2.1 ที่แก้ผ่าน · 3 ตัวเดิมแดงเหมือนกัน) · m3.11 S3.2 (ภาพหน้าสมัครบนมือถือ — หน้า join ไม่ได้แตะ · ยังไม่ได้พิสูจน์บน main: ต้องมีเซิร์ฟเวอร์ของ main) · fix-s1 28/28
   CRM: c2.7 = baseline พอดี (S7.3 S7.5 S7.6 S9.2 U.3) · c1.10 S0.2/X1.1/X1.2 → แก้ใน 5f8ebfc66 (รูปแบบ test id · 404 ก่อนด่านบัญชี) · c2.11 X9.1 (op danger ห้ามมีเครื่องมือ) → แก้ใน 7c7fa7193 ·
   c3.8 S8.1 (deals.invoice 403 กับคีย์ CRM ล้วน) → ORACLE-EDIT 0a3e53be4 · c3.4 X2.2 / c3.8 K.1 S3.1 = ต้องมี seed CRM (`seed-crm-qc`) ที่เลนนี้ไม่ได้ seed · c3.8 S7.1 = SKILL.md (gitignored) ไม่มีในเครื่องนี้ · c3.8 S8.2 = 429 rate limit ของคีย์ทดสอบ (สิ่งแวดล้อม)
-- รอบ final3 (หลังแก้ CRM · ต้อง build ใหม่): ดู SUMMARY.txt หลัง `ALLDONE3`
+- รอบ final3 (typecheck rc=0 HEAD 93f284e62 · build rc=0 UznFBWTe7yRrJvJDq8gmO · reseed): c1.10 67/67 · c2.11 47/47 · c2.7 baseline 5 ตัวเดิม · c3.4 X2.2 (seed CRM) · c3.8 K.1/S3.1/S7.1/S8.2 (seed CRM · SKILL.md · 429) — S8.1 เขียวแล้ว ·
+  qc-crm-ai-coverage 39/39 · qc-member-ai-coverage 37/37 · qc-account-api-ai-gaps 14/14 · qc-ai-skills 23/23 · account-api ai-coverage 32/32 · ai-skill 33/33 · docs 17/17 · openapi 26/26 · qc-mcp-platform 76/76 · batch-a 83/83 · batch-b 98/98 ·
+  m1.11 S4.1 แดงจาก segment_delete ไม่มี risk → แก้ใน 900282112 · fitness แดง F13.8 ระหว่างแก้ (เอกสารสมาชิก) → สร้างใหม่ในคอมมิตเดียวกัน
+- รอบปิด (final4 บนคอมมิตสุดท้าย): ดู SUMMARY.txt ส่วน `final4`
 
 ## 7) ข้อสอบใหม่
 
