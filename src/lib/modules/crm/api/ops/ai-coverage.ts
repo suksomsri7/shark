@@ -41,8 +41,10 @@ const invoice = defineCrmOp({
   label: "ออกใบแจ้งหนี้จากดีล",
   tool: { name: "crm_issue_invoice", hint: "Use when a won deal should be billed; read crm_deal_360 first (lines and value). Creates a document in the accounting book, so it needs a human to confirm. Calling it again never creates a second invoice." },
   input: z.object({}).strict(),
-  test: "AIC-C1",
+  test: "C6.0-S1",
   async handler({ actor, params }) {
+    // ดีลต้องเห็นได้ก่อน (ของระบบอื่น/ร้านอื่น/มองไม่เห็น = 404 — AUDIT-CLASS X1 · C1.10-X1.x) แล้วจึงตรวจสิทธิ์ฝั่งบัญชี
+    await deals.getDeal360(crmCtxOf(actor), crmActorOf(actor), params.id ?? "");
     // ฝั่งบัญชี: ใบแจ้งหนี้เกิดในสมุดบัญชี ⇒ ผู้เรียกต้องสร้างเอกสารบัญชีได้ด้วย (ตาราง IMPLIES เดียวกับหน้าบัญชี)
     const { accountCanMember } = await import("@/lib/modules/account");
     if (!accountCanMember(actor.membership, "account.doc.create")) {
@@ -63,7 +65,7 @@ const pipelineCreate = defineCrmOp({
   label: "สร้าง pipeline",
   tool: { name: "crm_create_pipeline", hint: "Use to set up a new sales pipeline (for example one per product line). Needs a human to confirm." },
   input: z.object({ name: z.string().trim().min(1).max(60), stages: z.array(stageIn).min(1).max(30), isDefault: z.boolean().nullable().optional() }).strict(),
-  test: "AIC-C2",
+  test: "C6.0-S2",
   async handler({ actor, input }) {
     const p = await pipelines.createPipeline(crmCtxOf(actor), crmActorOf(actor), input);
     return { pipelineId: p.id, pipeline: p };
@@ -87,7 +89,7 @@ const pipelineUpdate = defineCrmOp({
       stageOnQuoteRejectedId: idStr.nullable().optional(),
     })
     .strict(),
-  test: "AIC-C3",
+  test: "C6.0-S3",
   async handler({ actor, params, input }) {
     const p = await pipelines.updatePipeline(crmCtxOf(actor), crmActorOf(actor), params.id ?? "", input);
     return { pipelineId: p.id, pipeline: p };
@@ -104,7 +106,7 @@ const stageAdd = defineCrmOp({
   label: "เพิ่มขั้นในไปป์ไลน์",
   tool: { name: "crm_add_stage", hint: "Use for requests like 'add a Site visit stage'; read crm_pipelines first for the pipeline id. Needs a human to confirm." },
   input: stageIn,
-  test: "AIC-C4",
+  test: "C6.0-S4",
   async handler({ actor, params, input }) {
     const s = await pipelines.addStage(crmCtxOf(actor), crmActorOf(actor), params.id ?? "", input);
     return { stageId: s.id, stage: s };
@@ -121,7 +123,7 @@ const stageUpdate = defineCrmOp({
   label: "แก้ขั้น",
   tool: { name: "crm_update_stage", hint: "Use to rename a stage or change its probability or entry rules (stage id from crm_pipelines). Needs a human to confirm." },
   input: stageIn.partial().strict(),
-  test: "AIC-C5",
+  test: "C6.0-S5",
   async handler({ actor, params, input }) {
     const s = await pipelines.updateStage(crmCtxOf(actor), crmActorOf(actor), params.id ?? "", input);
     return { stageId: s.id, stage: s };
@@ -138,7 +140,7 @@ const stageReorder = defineCrmOp({
   label: "เรียงขั้น",
   tool: { name: "crm_reorder_stages", hint: "Send the full list of the pipeline's stage ids in the new order (from crm_pipelines). Needs a human to confirm." },
   input: z.object({ stageIds: z.array(idStr).min(1).max(60) }).strict(),
-  test: "AIC-C6",
+  test: "C6.0-S6",
   async handler({ actor, params, input }) {
     const p = await pipelines.reorderStages(crmCtxOf(actor), crmActorOf(actor), params.id ?? "", input.stageIds);
     return { pipelineId: p.id, pipeline: p };
@@ -163,7 +165,7 @@ const activityUpdate = defineCrmOp({
       mentions: z.array(idStr).max(20).nullable().optional(),
     })
     .strict(),
-  test: "AIC-C7",
+  test: "C6.0-S7",
   async handler({ actor, params, input }) {
     const a = await activities.updateActivity(crmCtxOf(actor), crmActorOf(actor), params.id ?? "", input);
     return { activityId: a.id, activity: a };

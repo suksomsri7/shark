@@ -1,7 +1,7 @@
 // QC — AI-COVERAGE (20 ธ.ค.): เลขา (AI) + MCP ครอบคลุมคำสั่ง REST ของ CRM + op ใหม่ (ออกใบแจ้งหนี้จากดีล · ไปป์ไลน์/ขั้น · แก้กิจกรรม)
 //
 //   S1 ทะเบียน   — ทุก op ตัดสินแล้ว · ตาราง ledger ไม่ stale · รายการไม่เปิด (ส่งออก · ส่งหลายคน · ถอนพอร์ทัล · กุญแจรับเมล · ทีม/การมองเห็น · ตั้งค่ารวม) ไม่มีเครื่องมือ ·
-//                  ถึงลูกค้า/เงิน = ยืนยันสองชั้น · op ใหม่ 7 ตัวอยู่ในทะเบียน (test id AIC-C1..C7)
+//                  ถึงลูกค้า/เงิน = ยืนยันสองชั้น · op ใหม่ 7 ตัวอยู่ในทะเบียน (test id C6.0-S1..S7 — "C6.0" = AI-COVERAGE · รูปแบบที่ C1.10-S0.2 บังคับ)
 //   S2 ไม่ลงมือเอง — เครื่องมือเขียนทุกตัว = ข้อเสนอ/ข้อผิดพลาด · AuditLog ไม่เพิ่ม
 //   S3 ทางผู้ช่วย — ≥10 เครื่องมือ: เสนอ → ยืนยัน → มีผล (รวม op ใหม่) · อ่านทำทันที
 //   S4 สิทธิ์     — พนักงานไม่มี crm.settings.manage เพิ่มขั้นไม่ได้ · ออกใบแจ้งหนี้ต้องมีสิทธิ์บัญชีด้วย · อ่านด้วยคีย์จัดการที่ไม่มี = ปฏิเสธ
@@ -70,7 +70,7 @@ try {
   const docOk = existsSync(gen.MODULE_COVERAGE_DOC.crm) && readFileSync(gen.MODULE_COVERAGE_DOC.crm, "utf8") === (await gen.renderModuleCoverage("crm"));
   const statuses = OPS.map((o) => coverageStatusOf(o, cov.CRM_COVERAGE));
   const nTool = statuses.filter((s: Any) => s.kind === "tool").length;
-  const NEW_OPS = { "deals.invoice": "AIC-C1", "pipelines.create": "AIC-C2", "pipelines.update": "AIC-C3", "stages.add": "AIC-C4", "stages.update": "AIC-C5", "stages.reorder": "AIC-C6", "activities.update": "AIC-C7" } as Record<string, string>;
+  const NEW_OPS = { "deals.invoice": "C6.0-S1", "pipelines.create": "C6.0-S2", "pipelines.update": "C6.0-S3", "stages.add": "C6.0-S4", "stages.update": "C6.0-S5", "stages.reorder": "C6.0-S6", "activities.update": "C6.0-S7" } as Record<string, string>;
   chk("AICC-S1.1", `ทุก op ของ CRM (${OPS.length}) ตัดสินแล้ว · tool มีบ้านในหมวดสกิลพอดี 1 ที่ · หมวดไม่เกินเพดาน · ตาราง ledger ตรง · มีเครื่องมือ ≥ 95 (เดิม 32) · op ใหม่ 7 ตัวพร้อม test id + tool`, problems.length === 0 && docOk && statuses.every((s: Any) => s.kind !== "undecided") && nTool >= 95 && Object.entries(NEW_OPS).every(([id, t]) => opById.get(id)?.test === t && !!opById.get(id)?.tool), "ครบ", `problems=${problems.slice(0, 5).join(" | ")} doc=${docOk} tools=${nTool}`);
   const MUST_STAY = ["contacts.export", "records.export", "reports.export.start", "emails.sendBulk", "sequences.bulkEnroll", "portal.revoke", "emails.inbound.rotate", "teams.create", "teams.members.set", "settings.set"];
   const notExposedIds = Object.keys(cov.CRM_COVERAGE.notExposed);
