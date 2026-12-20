@@ -3593,9 +3593,13 @@ export async function markPaidRun(ctx: Ctx, runId: string, opts: MarkPaidRunOpts
     if (!run.accountSystemId) {
       // TAXOPT-REVIEW ข้อ 13 ▸ รอบที่ไม่มีสมุด จ่าย = วันนี้ ⇒ ด่านปีภาษีเดียวกัน (วันนี้ vs วันจ่ายตามแผน) · จ่ายตามที่คำนวณไว้ = วันจ่ายของรอบ (ไม่มี JV จ่าย)
       //   ย้ายเป็นวันนี้ ให้ 1ก/50 ทวิ/ปีสลิป/ยอดสะสมนับในปีที่จ่ายจริงแบบเดียวกับรอบที่มีสมุด ◂
-      const nbToday = h37BkkDay(opts.now ?? new Date());
+      // วันจ่าย = วันที่ผู้กดกรอก (หน้าจอ/กล่องเลือกส่ง paidOn) ไม่งั้นวันนี้ — ตัวเดียวกับทางที่มีสมุด ◂
+      const nbNow = h37BkkDay(opts.now ?? new Date());
+      const nbToday = typeof opts.paidOn === "string" && /^\d{4}-\d{2}-\d{2}$/.test(opts.paidOn) ? opts.paidOn : nbNow;
       //   เฉพาะจ่าย "ช้ากว่าแผนจนข้ามปี" (ปีของวันนี้ > ปีของวันจ่ายตามแผน) — จ่ายก่อนวันตามแผน = วันจ่ายของรอบคงตามแผน (ทางเดิม) · ร่าง/อื่น = ปฏิเสธเดิมใน tx ◂
-      const nbGate = run.status === "APPROVED" && taxYearOfDay(nbToday) > taxYearOfDay(bkkDay(run.payDate)) ? await payYearGate(ctx, id, run.periodKey, nbToday, opts) : { keep: null };
+      const nbCross = run.status === "APPROVED" && taxYearOfDay(nbToday) > taxYearOfDay(bkkDay(run.payDate));
+      if (nbCross && !paidOnOk(run.periodKey, nbToday, nbNow)) return { ok: false, note: H37_TEXT.payDate, code: "PAY_DATE" };
+      const nbGate = nbCross ? await payYearGate(ctx, id, run.periodKey, nbToday, opts) : { keep: null };
       if ("stop" in nbGate) return nbGate.stop;
       const nbKeep = nbGate.keep;
       const r = await tenantDb(ctx).$transaction(async (t) => {
