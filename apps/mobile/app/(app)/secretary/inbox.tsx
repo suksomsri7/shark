@@ -9,6 +9,9 @@
 //     เมื่อถูกตัด · เลื่อนอ่านได้ · ขึ้นบรรทัดตามเดิม) แล้วค่อยอนุมัติ/ตีกลับจากชีต (ยืนยัน 2 ชั้นเดิม) · อนุมัติที่เห็นเต็มแล้วส่ง `seenFull` ·
 //     เซิร์ฟเวอร์ตอบ needsFullView ⇒ เปิดชีตอ่านเต็มให้เอง · ป้ายที่มา "จากผู้ช่วยภายนอก · <คีย์>" · "ดู" ห้องของคีย์ = จอแชทแบบอ่านอย่างเดียว ·
 //     เว้นท้ายรายการเท่าปุ่มลอย Lekaa (แถวสุดท้ายไม่โดนบัง)
+//   รอบ 2: ชีตอ่านเต็มโหลดฉบับเต็มจากเซิร์ฟเวอร์ทุกครั้ง (ไม่ใช้ข้อความ 200 ตัวของแถวแทน) · ปุ่มอนุมัติเปิดเมื่อข้อความที่โหลดมาอยู่บนจอแล้ว ·
+//     แผน = ไม่อนุมัติจากแถวเลย: แตะ/อนุมัติ ⇒ ชีตแสดงทุกขั้น (GET secretary/plans/[id] · ป้ายชนิด · ข้อความ · เครื่องหมายลบถาวร) แล้วค่อยอนุมัติ
+//     (ยืนยัน 2 ชั้นเดิมของแผนที่มีขั้นลบถาวร) · อนุมัติที่เห็นเต็มแล้วส่ง `seenFull` ทั้งข้อเสนอและแผน
 // ข้อความผ่าน i18n (sec.inbox.*) · สีจากธีม · สเกล R-UI1
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, View } from "react-native";
@@ -29,6 +32,9 @@ import {
   isDenied,
   isKeyConversation,
   normalizeFullProposal,
+  normalizeFullPlan,
+  fullPlanToApproval,
+  type FullPlan,
   secGet,
   secGetId,
   secPostId,
@@ -71,8 +77,8 @@ const AP_IDS: ApprovalIds = {
 
 const inTab = (r: InboxRow, tab: Tab) => (tab === "money" ? r.cls.money : tab === "customer" ? r.cls.customer : tab === "delete" ? r.cls.destructive : true);
 
-/** ชีตอ่านเต็ม: ข้อความที่ใช้ (ไม่ถูกตัด = ข้อความของแถว · ถูกตัด = โหลดฉบับเต็ม) */
-type Detail = { row: InboxRow; full: FullProposal | null; state: "ready" | "loading" | "error" | "gone" };
+/** ชีตอ่านเต็ม: ฉบับเต็มที่โหลดจากเซิร์ฟเวอร์เสมอ (ข้อเสนอ = full · แผน = plan) — ยังไม่ได้ = ปุ่มอนุมัติปิด */
+type Detail = { row: InboxRow; full: FullProposal | null; plan: FullPlan | null; state: "ready" | "loading" | "error" | "gone" };
 
 export default function SecretaryInboxScreen() {
   const { c } = useTheme();
@@ -130,9 +136,14 @@ export default function SecretaryInboxScreen() {
       approve: async (item, confirm2x) => {
         const row = byId.current.get(item.id);
         const tenantId = row?.tenantId;
-        const body = confirm2x ? { confirm2x: true } : {};
-        if (item.type === "plan") return secPostId("secretary/plans/[id]/approve", item.id, body, { tenantId });
-        const res = await secPostId("secretary/proposals/[id]/approve", item.id, seen.current.has(item.id) ? { ...body, seenFull: true } : body, { tenantId });
+        const base = confirm2x ? { confirm2x: true } : {};
+        const body = seen.current.has(item.id) ? { ...base, seenFull: true } : base;
+        if (item.type === "plan") {
+          const res = await secPostId("secretary/plans/[id]/approve", item.id, body, { tenantId });
+          if (!res.ok && res.needsFullView && row) openDetailRef.current(row);
+          return res;
+        }
+        const res = await secPostId("secretary/proposals/[id]/approve", item.id, body, { tenantId });
         // เซิร์ฟเวอร์บอกว่าต้องอ่านเต็มก่อน (จอประเมินว่าเห็นครบแต่ข้อความยาวเกินที่กล่องตัด) ⇒ เปิดชีตอ่านเต็มให้เลย
         if (!res.ok && res.needsFullView && row) openDetailRef.current(row);
         return res;
@@ -196,47 +207,55 @@ export default function SecretaryInboxScreen() {
     router.push(target);
   };
 
-  // ชีตอ่านเต็ม: ถูกตัดโดยเซิร์ฟเวอร์ ⇒ โหลดฉบับเต็มในนามกิจการของรายการ · ไม่ถูกตัด (จอตัดบรรทัด) ⇒ ใช้ข้อความของแถวเลย
+  // ชีตอ่านเต็ม: โหลดฉบับเต็มในนามกิจการของรายการทุกครั้ง (ข้อเสนอ = ข้อความทั้งหมด · แผน = ทุกขั้น) — ไม่ใช้ข้อความที่ตัดของแถวแทน
   const openDetail = useCallback(
     (r: InboxRow) => {
       setOpenErr(null);
-      if (!r.summaryTruncated || r.type === "plan") {
-        setDetail({ row: r, full: null, state: "ready" });
-        return;
-      }
-      setDetail({ row: r, full: null, state: "loading" });
-      secGetId("secretary/proposals/[id]", r.id, undefined, { tenantId: r.tenantId })
-        .then((v) => {
-          const full = normalizeFullProposal(v);
-          setDetail((d) => {
-            if (!d || d.row.id !== r.id) return d;
-            if (!full) return { ...d, state: "error" };
-            return { ...d, full, state: full.status && full.status !== "PENDING" ? "gone" : "ready" };
-          });
-          if (full && full.status && full.status !== "PENDING") void load(); // ถูกทำไปแล้ว ⇒ โหลดรายการใหม่
-        })
-        .catch(() => {
-          setDetail((d) => (d && d.row.id === r.id ? { ...d, state: "error" } : d));
-          void load(); // ไม่พบ (ถูกทำ/หมดอายุ) ⇒ โหลดรายการใหม่
+      setDetail({ row: r, full: null, plan: null, state: "loading" });
+      const done = (st: { full?: FullProposal | null; plan?: FullPlan | null; status: string } | null) => {
+        setDetail((d) => {
+          if (!d || d.row.id !== r.id) return d;
+          if (!st) return { ...d, state: "error" };
+          if (st.status && st.status !== "PENDING") return { ...d, state: "gone" };
+          return { ...d, full: st.full ?? null, plan: st.plan ?? null, state: "ready" };
         });
+        if (st && st.status && st.status !== "PENDING") void load(); // ถูกทำไปแล้ว/หมดอายุ ⇒ โหลดรายการใหม่
+      };
+      const req =
+        r.type === "plan"
+          ? secGetId("secretary/plans/[id]", r.id, undefined, { tenantId: r.tenantId }).then((v) => {
+              const plan = normalizeFullPlan(v);
+              return plan ? { plan, status: plan.status } : null;
+            })
+          : secGetId("secretary/proposals/[id]", r.id, undefined, { tenantId: r.tenantId }).then((v) => {
+              const full = normalizeFullProposal(v);
+              return full ? { full, status: full.status } : null;
+            });
+      req.then(done).catch(() => {
+        setDetail((d) => (d && d.row.id === r.id ? { ...d, state: "error" } : d));
+        void load(); // ไม่พบ (ถูกทำ/หมดอายุ) ⇒ โหลดรายการใหม่
+      });
     },
     [load],
   );
   openDetailRef.current = openDetail;
   const closeDetail = useCallback(() => setDetail(null), []);
-  const detailText = detail ? (detail.full?.summary ?? (detail.row.summaryTruncated ? null : detail.row.summary)) : null;
+  const detailText = detail && detail.state === "ready" && detail.row.type !== "plan" ? (detail.full?.summary ?? null) : null;
+  const detailPlan = detail && detail.state === "ready" && detail.row.type === "plan" ? detail.plan : null;
+  const detailShown = !!detailText || !!detailPlan;
   const detailApprove = () => {
-    if (!detail || !detailText || detail.state !== "ready") return;
+    if (!detail || !detailShown || detail.state !== "ready") return;
     const r = detail.row;
     seen.current.add(r.id);
     setDetail(null);
-    if (r.canApprove) void flow.approve(inboxToApproval(r), false);
+    if (!r.canApprove) return;
+    void flow.approve(detailPlan ? fullPlanToApproval(r, detailPlan) : inboxToApproval(r), false);
   };
   const detailReject = () => {
     if (!detail) return;
     const r = detail.row;
     setDetail(null);
-    if (r.canApprove) flow.startReject(inboxToApproval(r));
+    if (r.canApprove) flow.startReject(detailPlan ? fullPlanToApproval(r, detailPlan) : inboxToApproval(r));
   };
 
   const back = () => {
@@ -343,15 +362,20 @@ export default function SecretaryInboxScreen() {
             <View style={styles.dHead}>
               {detail.row.module ? <SysBadge sys={sysColor(detail.row.module)} label={t(sysShortKey(detail.row.module))} solid /> : null}
               <Text style={[styles.dTitle, { color: c.text }]} numberOfLines={2}>
-                {detail.row.type === "plan" ? t("sec.inbox.plan") : kindLabel(t, detail.row.kind, detail.row.module, detail.row.kindLabel)}
+                {detail.row.type === "plan" ? detailPlan?.title || detail.row.summary || t("sec.inbox.plan") : kindLabel(t, detail.row.kind, detail.row.module, detail.row.kindLabel)}
               </Text>
             </View>
-            {originText(t, detail.full?.origin ?? detail.row.origin) ? (
+            {originText(t, detail.full?.origin ?? detail.plan?.origin ?? detail.row.origin) ? (
               <Text testID="sec-inbox-detail-origin" style={[styles.dOrigin, { color: c.textMuted }]} numberOfLines={1}>
-                {originText(t, detail.full?.origin ?? detail.row.origin)}
+                {originText(t, detail.full?.origin ?? detail.plan?.origin ?? detail.row.origin)}
               </Text>
             ) : null}
-            <Text style={[styles.dHint, { color: c.textMuted }]}>{detail.row.tenantName ? `${detail.row.tenantName} · ${t("sec.inbox.detail.hint")}` : t("sec.inbox.detail.hint")}</Text>
+            <Text style={[styles.dHint, { color: c.textMuted }]}>
+              {(() => {
+                const hint = detail.row.type === "plan" ? t("sec.inbox.detail.planHint", { n: detailPlan?.steps.length ?? 0 }) : t("sec.inbox.detail.hint");
+                return detail.row.tenantName ? `${detail.row.tenantName} · ${hint}` : hint;
+              })()}
+            </Text>
             <ScrollView testID="sec-inbox-detail-scroll" style={[glassStyle(c, radii.k + 4), styles.dScroll]} contentContainerStyle={styles.dScrollIn}>
               {detail.state === "loading" ? <ActivityIndicator color={c.textMuted} /> : null}
               {detail.state === "error" ? <Text style={[styles.dBody, { color: c.warn.fg }]}>{t("sec.room.ap.err")}</Text> : null}
@@ -360,6 +384,29 @@ export default function SecretaryInboxScreen() {
                 <Text testID="sec-inbox-detail-text" style={[styles.dBody, { color: c.text }]} selectable>
                   {detailText}
                 </Text>
+              ) : null}
+              {detailPlan ? (
+                <View testID="sec-inbox-detail-steps">
+                  {detailPlan.steps.map((s, i) => (
+                    <View key={`${i}-${s.kind}`} testID="sec-inbox-detail-step" style={[styles.dStep, i > 0 ? { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: c.textMuted } : null]}>
+                      <View style={styles.dStepHead}>
+                        <Text style={[styles.dStepN, { color: c.textMuted }]}>{t("sec.inbox.detail.stepN", { n: i + 1 })}</Text>
+                        {s.module ? <SysBadge sys={sysColor(s.module)} label={t(sysShortKey(s.module))} /> : null}
+                        <Text style={[styles.dStepK, { color: c.text }]} numberOfLines={2}>
+                          {kindLabel(t, s.kind, s.module, s.kindLabel)}
+                        </Text>
+                      </View>
+                      {s.destructive ? (
+                        <Text testID="sec-inbox-detail-step-destructive" style={[styles.dStepX, { color: c.bad.fg, backgroundColor: c.warn.bg }]}>
+                          {t("sec.inbox.detail.stepDestructive")}
+                        </Text>
+                      ) : null}
+                      <Text style={[styles.dBody, { color: c.text }]} selectable>
+                        {s.summary}
+                      </Text>
+                    </View>
+                  ))}
+                </View>
               ) : null}
             </ScrollView>
             {detail.row.why && detail.row.canApprove ? <Text style={[styles.dWhy, { color: c.warn.fg, backgroundColor: c.warn.bg }]}>{t("sec.inbox.why", { why: detail.row.why })}</Text> : null}
@@ -379,7 +426,7 @@ export default function SecretaryInboxScreen() {
                 <Text style={[styles.dBtnT, { color: detail.row.canApprove ? c.text : c.btnOff.fg }]}>{t("sec.inbox.reject")}</Text>
               </Pressable>
               {(() => {
-                const off = !detail.row.canApprove || detail.state !== "ready" || !detailText || flow.busyId !== null;
+                const off = !detail.row.canApprove || detail.state !== "ready" || !detailShown || flow.busyId !== null;
                 return (
                   <Pressable
                     testID="sec-inbox-detail-approve"
@@ -390,7 +437,7 @@ export default function SecretaryInboxScreen() {
                     style={[styles.dBtn, styles.dMain, off ? { backgroundColor: c.btnOff.bg } : [{ backgroundColor: c.accent }, shadow(c.accentShadow)]]}
                   >
                     <Text style={[styles.dBtnT, { color: off ? c.btnOff.fg : c.onAccent }]} numberOfLines={1}>
-                      {detail.row.cls.customer ? t("sec.inbox.approveSend") : t("sec.inbox.approve")}
+                      {detail.row.type === "plan" ? t("sec.room.ap.approvePlan") : detail.row.cls.customer ? t("sec.inbox.approveSend") : t("sec.inbox.approve")}
                     </Text>
                   </Pressable>
                 );
@@ -425,6 +472,11 @@ const styles = StyleSheet.create({
   dScroll: { flex: 1, minHeight: 0, marginTop: spacing.md },
   dScrollIn: { paddingVertical: 12, paddingHorizontal: 14 },
   dBody: { fontSize: T.sub + 0.5, lineHeight: 23 },
+  dStep: { paddingVertical: 10 },
+  dStepHead: { flexDirection: "row", alignItems: "center", gap: 8, marginBottom: 6 },
+  dStepN: { fontSize: T.cap, fontWeight: "700" },
+  dStepK: { flex: 1, minWidth: 0, fontSize: T.sub, fontWeight: "700", lineHeight: 20 },
+  dStepX: { alignSelf: "flex-start", fontSize: T.cap, fontWeight: "700", lineHeight: 18, borderRadius: 8, paddingHorizontal: 8, paddingVertical: 2, marginBottom: 6, overflow: "hidden" },
   dWhy: { fontSize: 13, lineHeight: 19.5, borderRadius: radii.k + 2, paddingVertical: 8, paddingHorizontal: 12, marginTop: 10, overflow: "hidden" },
   dActs: { flexDirection: "row", gap: 8, marginTop: 14 },
   dBtn: { flex: 1, height: size.iconBtn, borderRadius: size.iconBtn / 2, alignItems: "center", justifyContent: "center", paddingHorizontal: 8 },

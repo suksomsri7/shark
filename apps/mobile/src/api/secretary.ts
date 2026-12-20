@@ -90,6 +90,8 @@ const PATH_ID = {
   "secretary/rooms/[id]/page-context": "/api/mobile/secretary/rooms/[id]/page-context",
   // MCP มือถือ (20 ธ.ค.) ▸ ข้อเสนอเดียวแบบข้อความเต็ม (หน้าอ่านเต็มของกล่องรวม)
   "secretary/proposals/[id]": "/api/mobile/secretary/proposals/[id]",
+  // MCP มือถือ (รอบ 2) ▸ แผนเดียวแบบเต็ม (ทุกขั้น) — ชีตอ่านเต็มของกล่องรวมก่อนอนุมัติแผน
+  "secretary/plans/[id]": "/api/mobile/secretary/plans/[id]",
   "secretary/proposals/[id]/approve": "/api/mobile/secretary/proposals/[id]/approve",
   "secretary/proposals/[id]/reject": "/api/mobile/secretary/proposals/[id]/reject",
   "secretary/proposals/[id]/edit": "/api/mobile/secretary/proposals/[id]/edit",
@@ -308,6 +310,7 @@ type GetIdMap = {
   "secretary/rooms/[id]/messages": { items?: unknown[]; nextBefore?: string | null };
   "secretary/rooms/[id]/proposals": { items?: unknown[] };
   "secretary/proposals/[id]": { proposal?: unknown };
+  "secretary/plans/[id]": { plan?: unknown };
   "secretary/rooms/[id]/members": { items?: unknown[]; max?: number };
   "secretary/support/cases/[id]": { case?: unknown; messages?: unknown[] };
 };
@@ -319,7 +322,7 @@ type PostIdMap = {
   "secretary/proposals/[id]/approve": { body: { confirm2x?: boolean; seenFull?: boolean }; res: ApproveRes };
   "secretary/proposals/[id]/reject": { body: RejectBody; res: { ok: boolean; memoryId?: string } };
   "secretary/proposals/[id]/edit": { body: { patch: Record<string, unknown> }; res: { ok: boolean; input?: Record<string, unknown> | null } };
-  "secretary/plans/[id]/approve": { body: { confirm2x?: boolean }; res: ApproveRes };
+  "secretary/plans/[id]/approve": { body: { confirm2x?: boolean; seenFull?: boolean }; res: ApproveRes };
   "secretary/plans/[id]/reject": { body: Record<string, never>; res: { ok: boolean } };
   "secretary/log/[id]/undo": { body: Record<string, never>; res: { ok: boolean; note?: string } };
   "secretary/lessons/[id]/confirm": { body: Record<string, never>; res: { ok: boolean } };
@@ -351,11 +354,49 @@ export function secGetId<P extends keyof GetIdMap>(path: P, id: string, q?: Quer
 
 /** MCP มือถือ ▸ ข้อเสนอฉบับเต็ม (GET secretary/proposals/[id]) — summary ทั้งหมด (ขึ้นบรรทัดตามเดิม) + สถานะ */
 export type FullProposal = { id: string; summary: string; summaryLength: number; status: string; origin: Origin | null; kindLabel: string | null };
+/** ไม่ PENDING / หมดอายุ ⇒ เซิร์ฟเวอร์ส่งแค่ status (summary ว่าง — จอแสดงสถานะ "ถูกจัดการแล้ว") */
 export function normalizeFullProposal(v: unknown): FullProposal | null {
   const o = rec(rec(v).proposal);
   const id = str(o.id);
-  if (!id || typeof o.summary !== "string") return null;
-  return { id, summary: o.summary, summaryLength: Number(o.summaryLength) || o.summary.length, status: str(o.status).toUpperCase(), origin: originOf(o.origin), kindLabel: strOrNull(o.kindLabel) };
+  const status = str(o.status).toUpperCase();
+  if (!id) return null;
+  if (typeof o.summary !== "string") return status && status !== "PENDING" ? { id, summary: "", summaryLength: 0, status, origin: null, kindLabel: null } : null;
+  return { id, summary: o.summary, summaryLength: Number(o.summaryLength) || o.summary.length, status, origin: originOf(o.origin), kindLabel: strOrNull(o.kindLabel) };
+}
+
+/** MCP มือถือ (รอบ 2) ▸ แผนฉบับเต็ม (GET secretary/plans/[id]) — ชื่อ + ทุกขั้น (ชนิด · ระบบ · ลบถาวรไหม · ข้อความเต็ม) */
+export type FullPlanStep = { kind: string; module: string; kindLabel: string | null; destructive: boolean; summary: string };
+export type FullPlan = { id: string; title: string; status: string; destructive: boolean; steps: FullPlanStep[]; origin: Origin | null };
+export function normalizeFullPlan(v: unknown): FullPlan | null {
+  const o = rec(rec(v).plan);
+  const id = str(o.id);
+  const status = str(o.status).toUpperCase();
+  if (!id) return null;
+  if (!Array.isArray(o.steps)) return status && status !== "PENDING" ? { id, title: "", status, destructive: false, steps: [], origin: null } : null;
+  const steps = o.steps
+    .map((x) => rec(x))
+    .filter((x) => typeof x.summary === "string")
+    .map((x) => {
+      const kind = str(x.kind);
+      return { kind, module: str(x.module) || moduleOfKind(kind), kindLabel: strOrNull(x.kindLabel), destructive: str(x.risk).toUpperCase() === "DESTRUCTIVE", summary: x.summary as string };
+    });
+  if (steps.length === 0) return null; // แผนที่อ่านขั้นไม่ได้ = ไม่ให้อนุมัติจากชีต
+  return { id, title: str(o.title), status, destructive: o.hasDestructive === true || steps.some((s) => s.destructive), steps, origin: originOf(o.origin) };
+}
+
+/** ชีตอ่านเต็มของแผน → รูปการ์ดอนุมัติ (ขั้นครบ · ใช้กับยืนยัน 2 ชั้นเดิม) */
+export function fullPlanToApproval(r: InboxRow, p: FullPlan): PlanItem {
+  return {
+    type: "plan",
+    id: r.id,
+    title: p.title || r.summary,
+    steps: p.steps.map((s) => ({ kind: s.kind, module: s.module, summary: s.summary, status: "wait" as const })),
+    destructive: p.destructive || r.cls.destructive,
+    why: r.why,
+    pending: true,
+    canApprove: r.canApprove,
+    at: r.createdAt,
+  };
 }
 
 /** opts.tenantId = ยิงในนามกิจการของรายการ (กล่องรวม S2.5) แทนกิจการ active */

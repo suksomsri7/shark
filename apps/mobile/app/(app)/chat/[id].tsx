@@ -232,7 +232,7 @@ export default function ChatScreen() {
       }
       if (res.ok === false) {
         // ไม่ผ่าน (ข้อมูลเปลี่ยน/สิทธิ์ไม่พอ ฯลฯ) — ยังไม่ได้ทำ: แสดงเหตุผลบนการ์ด แล้วโหลดใหม่ (หายไป = ถูกจัดการแล้ว · ยังรอ = คงไว้)
-        const why = res.note ?? res.resultNote ?? "ทำรายการไม่สำเร็จ";
+        const why = res.note ?? res.resultNote ?? tr("chat.approve.failed");
         setProposals((ps) => ps.map((p) => (p.id === id ? { ...p, note: why } : p)));
         setArmedId((a) => (a === id ? null : a));
         await loadProposals();
