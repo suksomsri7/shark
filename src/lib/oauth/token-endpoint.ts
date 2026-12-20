@@ -3,12 +3,15 @@
 //   รับ application/x-www-form-urlencoded (RFC 6749 §4.1.3 · Claude ส่งแบบนี้) · ตอบ JSON + Cache-Control: no-store
 //   ลูกข่ายสาธารณะ: client_id ในเนื้อคำขอ (หรือ HTTP Basic ที่มีแค่ client_id) — ไม่มี client_secret ให้ตรวจ ⇒ PKCE คือสิ่งพิสูจน์
 //   CORS: `*` ไม่มี credentials — ปลายทางนี้ไม่อ่านคุกกี้เลย (โทเคน/รหัสอยู่ในเนื้อคำขอ) ⇒ ลูกข่ายบนเบราว์เซอร์เรียกได้โดยไม่เปิดช่อง CSRF
-//   เพดาน: ต่อ IP 300/นาที · ต่อ client_id (DCR 60 · CIMD 1200)/นาที (ถังใน Postgres ข้าม instance) — ดูเหตุผลที่ config.LIMITS
+//   เพดาน: ต่อ IP 300/นาที (ก่อนทุกอย่าง) · ต่อ client_id (DCR 60 · CIMD 1200)/นาที นับเฉพาะคำขอที่รหัส/refresh เป็นของลูกข่ายนั้นจริง (A5)
+//         (ถังใน Postgres ข้าม instance) — ดูเหตุผลที่ config.LIMITS
+//   refresh ที่หมุนแล้วจากลูกข่ายเดิมภายใน 30 วิ = invalid_grant ไม่ตัดการเชื่อม (B2) · แลกรหัส = transaction เดียว (A11)
 //   🔴 ทุกความผิดของรหัส/refresh = invalid_grant คำเดียว (ไม่บอกว่าผิดเพราะอะไร) · ไม่มีค่าโทเคน/รหัส/verifier ใน log ใด ๆ
 import { prisma } from "@/lib/core/db";
 import { checkRateLimitDb } from "@/lib/core/rate-limit-db";
 import { writeAudit } from "@/lib/core/audit";
-import { LIMITS, REFRESH_PREFIX, ACCESS_PREFIX, normalizeResource, oauthOrigin, parseScope, scopeAllowsPropose, scopeString } from "./config";
+import { LIMITS, REFRESH_GRACE_MS, REFRESH_PREFIX, ACCESS_PREFIX, TOKEN_SWEEP_AFTER_MS, normalizeResource, oauthOrigin, parseScope, scopeAllowsPropose, scopeString } from "./config";
+import { grantTooOld } from "./grants";
 import { clientFromDb, ipKey, touchClient } from "./clients";
 import { memberCanConnect } from "./authorize";
 import { redirectHostOf } from "./redirect";
@@ -96,8 +99,8 @@ export async function handleToken(req: Request): Promise<Response> {
   const cid = clientIdOf(req, b);
   if (cid === "conflict") return oerr("invalid_client", "client_id in the body and in Authorization differ", 401);
   if (!cid) return oerr("invalid_client", "client_id is required (public client, token_endpoint_auth_method none)", 401);
-  const cLimit = await limited(`oauth:tok:cl:${hashSecret(cid).slice(0, 32)}`, cid.startsWith("https://") ? LIMITS.tokenPerCimdClientPerMin : LIMITS.tokenPerDcrClientPerMin);
-  if (cLimit) return cLimit;
+  // A5 ▸ ลูกข่ายต้องมีจริงก่อน (ไม่สร้างแถวถังจากสตริงที่ผู้โจมตีเลือก) · ถังต่อลูกข่ายนับเฉพาะ "ความพยายามที่เป็นไปได้"
+  //   (รหัส/refresh ที่ส่งมามีอยู่จริงและเป็นของลูกข่ายนี้) — ขยะที่อ้าง client_id ร่วมของ Claude Code จึงกินถังของผู้ใช้จริงไม่ได้
   const client = await clientFromDb(cid);
   if (!client) return oerr("invalid_client", "unknown client_id", 401);
   const gt = b.grant_type;
@@ -107,45 +110,94 @@ export async function handleToken(req: Request): Promise<Response> {
   return oerr("unsupported_grant_type", "only authorization_code and refresh_token are supported");
 }
 
+/** ถังต่อลูกข่าย (เรียกหลังพบว่ารหัส/refresh ที่ส่งมาเป็นของลูกข่ายนี้จริง · client_id ตรวจแล้วว่ามีในฐาน) */
+const chargeClient = (clientId: string) => limited(`oauth:tok:cl:${hashSecret(clientId).slice(0, 32)}`, clientId.startsWith("https://") ? LIMITS.tokenPerCimdClientPerMin : LIMITS.tokenPerDcrClientPerMin);
+
 const INVALID_GRANT = () => oerr("invalid_grant", "the authorization code or refresh token is invalid, expired, revoked, or was issued to another client");
+/** สัญญาณภายใน transaction: รหัสถูกอ้างไปแล้วโดยคำขออื่น */
+class CodeAlreadyUsed extends Error {}
+
+/** ทำให้รหัสใช้ไม่ได้อีก (ความพยายามที่ผิด = เผารหัส · ใช้ครั้งเดียว) */
+const burnCode = (id: string) => prisma.mcpOAuthCode.updateMany({ where: { id, usedAt: null }, data: { usedAt: new Date() } }).catch(() => undefined);
 
 async function exchangeCode(b: Record<string, string>, clientId: string, clientName: string, origin: string): Promise<Response> {
   if (!b.code || !b.redirect_uri || !b.code_verifier) return oerr("invalid_request", "code, redirect_uri and code_verifier are required");
   const h = hashSecret(b.code);
-  const now = new Date();
-  // ใช้ครั้งเดียวแบบ atomic: ตั้ง usedAt ได้เฉพาะแถวที่ยังไม่ใช้และยังไม่หมดอายุ
-  const claimed = await prisma.mcpOAuthCode.updateMany({ where: { codeHash: h, usedAt: null, expiresAt: { gt: now } }, data: { usedAt: now } });
   const row = await prisma.mcpOAuthCode.findUnique({ where: { codeHash: h } });
-  if (!row) return INVALID_GRANT();
-  if (claimed.count !== 1) {
+  // รหัสไม่มี / เป็นของลูกข่ายอื่น ⇒ invalid_grant เฉย ๆ (ไม่แตะรหัส ไม่นับถังของลูกข่าย)
+  if (!row || row.clientId !== clientId) return INVALID_GRANT();
+  const cLimit = await chargeClient(clientId);
+  if (cLimit) return cLimit;
+  if (row.usedAt) {
     // รหัสถูกใช้ไปแล้ว ⇒ ถือว่ารั่ว: เพิกถอนการเชื่อมที่เกิดจากรหัสนี้ (OAuth 2.1 §4.1.3)
-    if (row.usedAt && row.grantId) await revokeGrantFamily(row.tenantId, row.grantId, { userId: null, reason: "code_reuse" });
+    if (row.grantId) await revokeGrantFamily(row.tenantId, row.grantId, { userId: null, reason: "code_reuse" });
     return INVALID_GRANT();
   }
-  if (row.clientId !== clientId || row.redirectUri !== b.redirect_uri || !pkceOk(b.code_verifier, row.codeChallenge)) return INVALID_GRANT();
+  if (row.expiresAt.getTime() <= Date.now() || row.redirectUri !== b.redirect_uri || !pkceOk(b.code_verifier, row.codeChallenge)) {
+    await burnCode(row.id);
+    return INVALID_GRANT();
+  }
   if (b.resource !== undefined) {
     const r = normalizeResource(b.resource, origin);
-    if (!r || r !== row.resource) return oerr("invalid_target", "resource does not match the authorization request");
+    if (!r || r !== row.resource) {
+      await burnCode(row.id);
+      return oerr("invalid_target", "resource does not match the authorization request");
+    }
   }
   const can = await memberCanConnect(row.userId, row.tenantId);
-  if (!can.ok) return INVALID_GRANT();
+  if (!can.ok) {
+    await burnCode(row.id);
+    return INVALID_GRANT();
+  }
+  // A10 ▸ เพดานการเชื่อมต่อคนต่อร้าน: เต็ม ⇒ ตัดการเชื่อมที่ไม่ได้ใช้นานที่สุดให้มีที่ (ไม่ปฏิเสธ — คนเพิ่งกดอนุญาตเอง)
+  await makeRoomForGrant(row.tenantId, row.userId);
   const client = await clientFromDb(clientId);
-  const grant = await prisma.mcpOAuthGrant.create({
-    data: {
-      tenantId: row.tenantId,
-      userId: row.userId,
-      clientId,
-      clientName: clientName.slice(0, 100) || "แอปภายนอก",
-      redirectHost: redirectHostOf(row.redirectUri),
-      scope: row.scope,
-      resource: row.resource,
-    },
-  });
-  await prisma.mcpOAuthCode.update({ where: { id: row.id }, data: { grantId: grant.id } });
-  const tokens = await issueTokens(prisma, { grantId: grant.id, tenantId: row.tenantId, clientId, scope: row.scope, resource: row.resource });
+  // A11 ▸ อ้างรหัส + สร้างการเชื่อม + ผูกรหัส + ออกโทเคน ใน transaction เดียว:
+  //   คำขอซ้ำ/แข่งกันรอแถวรหัสจนอันแรก commit แล้วเห็น usedAt + grantId เสมอ (⇒ เพิกถอนได้ทุกครั้ง) · ล้มกลางทาง = ไม่เหลืออะไร (รหัสยังไม่ถูกใช้)
+  let out: { grantId: string; redirectHost: string; tokens: Awaited<ReturnType<typeof issueTokens>> };
+  try {
+    out = await prisma.$transaction(async (tx) => {
+      const claimed = await tx.mcpOAuthCode.updateMany({ where: { id: row.id, usedAt: null, expiresAt: { gt: new Date() } }, data: { usedAt: new Date() } });
+      if (claimed.count !== 1) throw new CodeAlreadyUsed();
+      const grant = await tx.mcpOAuthGrant.create({
+        data: {
+          tenantId: row.tenantId,
+          userId: row.userId,
+          clientId,
+          clientName: clientName.slice(0, 100) || "แอปภายนอก",
+          redirectHost: redirectHostOf(row.redirectUri),
+          scope: row.scope,
+          resource: row.resource,
+          ...(row.skills !== null && row.skills !== undefined ? { skills: row.skills as never } : {}),
+        },
+      });
+      await tx.mcpOAuthCode.update({ where: { id: row.id }, data: { grantId: grant.id } });
+      const tokens = await issueTokens(tx, { grantId: grant.id, tenantId: row.tenantId, clientId, scope: row.scope, resource: row.resource, grantCreatedAt: grant.createdAt });
+      return { grantId: grant.id, redirectHost: grant.redirectHost, tokens };
+    });
+  } catch (e) {
+    if (!(e instanceof CodeAlreadyUsed)) throw e;
+    const again = await prisma.mcpOAuthCode.findUnique({ where: { id: row.id }, select: { grantId: true, tenantId: true } });
+    if (again?.grantId) await revokeGrantFamily(again.tenantId, again.grantId, { userId: null, reason: "code_reuse" });
+    return INVALID_GRANT();
+  }
   await touchClient(clientId);
-  await writeAudit({ tenantId: row.tenantId, actorId: row.userId, action: "mcp.oauth.connect", targetType: "McpOAuthGrant", targetId: grant.id, after: { client: client?.name || clientName, clientId: clientId.slice(0, 200), scope: row.scope, redirectHost: grant.redirectHost } });
-  return oauthJson(tokens);
+  await writeAudit({ tenantId: row.tenantId, actorId: row.userId, action: "mcp.oauth.connect", targetType: "McpOAuthGrant", targetId: out.grantId, after: { client: client?.name || clientName, clientId: clientId.slice(0, 200), scope: row.scope, redirectHost: out.redirectHost, skills: row.skills ?? null } });
+  // A10 ▸ ล้างโทเคนที่หมดอายุเกิน 7 วัน (ฉวยโอกาส · ล้มไม่เป็นไร)
+  await prisma.mcpOAuthToken.deleteMany({ where: { expiresAt: { lt: new Date(Date.now() - TOKEN_SWEEP_AFTER_MS) } } }).catch(() => undefined);
+  return oauthJson(out.tokens);
+}
+
+/** A10 ▸ คนนี้มีการเชื่อมที่ยังใช้งานในร้านนี้ครบเพดานแล้ว ⇒ ตัดอันที่ไม่ได้ใช้นานที่สุด (lastUsedAt ว่าง = นับจากวันเชื่อม) + audit */
+async function makeRoomForGrant(tenantId: string, userId: string): Promise<void> {
+  const live = await prisma.mcpOAuthGrant.findMany({ where: { tenantId, userId, revokedAt: null }, select: { id: true, clientName: true, createdAt: true, lastUsedAt: true } });
+  const over = live.length - (LIMITS.grantsPerUserPerTenant - 1);
+  if (over <= 0) return;
+  const oldest = live.sort((a, b) => (a.lastUsedAt ?? a.createdAt).getTime() - (b.lastUsedAt ?? b.createdAt).getTime()).slice(0, over);
+  for (const g of oldest) {
+    await revokeGrantFamily(tenantId, g.id, { userId: null, reason: "cap" });
+    await writeAudit({ tenantId, actorType: "SYSTEM", action: "mcp.oauth.revoke", targetType: "McpOAuthGrant", targetId: g.id, after: { client: g.clientName, ofUser: userId, reason: "cap", cap: LIMITS.grantsPerUserPerTenant } });
+  }
 }
 
 async function refresh(b: Record<string, string>, clientId: string, origin: string): Promise<Response> {
@@ -153,12 +205,15 @@ async function refresh(b: Record<string, string>, clientId: string, origin: stri
   if (!raw) return oerr("invalid_request", "refresh_token is required");
   if (!raw.startsWith(REFRESH_PREFIX)) return INVALID_GRANT();
   const row = await findToken(raw, "refresh");
-  if (!row || row.clientId !== clientId) return INVALID_GRANT();
-  if (row.usedAt) {
-    // 🔴 refresh token ที่หมุนไปแล้วถูกใช้อีก = รั่ว ⇒ เพิกถอนทั้งครอบครัว (การเชื่อม + โทเคนทุกใบ)
-    await revokeGrantFamily(row.tenantId, row.grantId, { userId: null, reason: "refresh_reuse" });
+  if (!row) return INVALID_GRANT();
+  if (row.clientId !== clientId) {
+    // refresh ของลูกข่ายอื่น: ถ้าเป็นใบที่หมุนไปแล้ว = รั่วแน่ ⇒ เพิกถอนทั้งครอบครัว (B2) · ใบที่ยังใช้ได้ = ปฏิเสธเฉย ๆ · ไม่นับถังของลูกข่ายนี้
+    if (row.usedAt) await revokeGrantFamily(row.tenantId, row.grantId, { userId: null, reason: "refresh_reuse" });
     return INVALID_GRANT();
   }
+  const cLimit = await chargeClient(clientId);
+  if (cLimit) return cLimit;
+  if (row.usedAt) return reusedRefresh(row);
   if (row.revokedAt || row.expiresAt.getTime() <= Date.now()) return INVALID_GRANT();
   if (b.resource !== undefined) {
     const r = normalizeResource(b.resource, origin);
@@ -173,15 +228,31 @@ async function refresh(b: Record<string, string>, clientId: string, origin: stri
   }
   const grant = await prisma.mcpOAuthGrant.findFirst({ where: { id: row.grantId, tenantId: row.tenantId } });
   if (!grant || grant.revokedAt) return INVALID_GRANT();
+  if (grantTooOld(grant.createdAt)) {
+    // A10 ▸ ครบอายุสูงสุดของการเชื่อม ⇒ ต้องอนุญาตใหม่
+    await revokeGrantFamily(grant.tenantId, grant.id, { userId: null, reason: "max_age" });
+    return INVALID_GRANT();
+  }
   const claimed = await prisma.mcpOAuthToken.updateMany({ where: { id: row.id, usedAt: null, revokedAt: null }, data: { usedAt: new Date() } });
   if (claimed.count !== 1) {
-    await revokeGrantFamily(row.tenantId, row.grantId, { userId: null, reason: "refresh_reuse" });
-    return INVALID_GRANT();
+    const now = await prisma.mcpOAuthToken.findUnique({ where: { id: row.id } });
+    return now ? reusedRefresh(now) : INVALID_GRANT();
   }
   const can = await memberCanConnect(grant.userId, grant.tenantId);
   if (!can.ok) return INVALID_GRANT();
-  const tokens = await issueTokens(prisma, { grantId: grant.id, tenantId: grant.tenantId, clientId, scope, resource: row.resource });
+  const tokens = await issueTokens(prisma, { grantId: grant.id, tenantId: grant.tenantId, clientId, scope, resource: row.resource, grantCreatedAt: grant.createdAt });
   return oauthJson(tokens);
+}
+
+/**
+ * refresh ที่หมุนไปแล้วถูกส่งมาอีกโดยลูกข่ายเดิม (B2):
+ *   ภายใน 30 วินาทีหลังหมุน = คำขอขนานของลูกข่ายเอง (อีกคำขอได้คู่ใหม่ไปแล้ว) ⇒ invalid_grant เฉย ๆ ไม่ตัดการเชื่อม ไม่ออกโทเคน
+ *   เกินนั้น = ถือว่ารั่ว ⇒ เพิกถอนทั้งครอบครัว (การเชื่อม + โทเคนทุกใบ)
+ */
+async function reusedRefresh(row: { tenantId: string; grantId: string; usedAt: Date | null; revokedAt: Date | null }): Promise<Response> {
+  const inGrace = !!row.usedAt && !row.revokedAt && Date.now() - row.usedAt.getTime() <= REFRESH_GRACE_MS;
+  if (!inGrace) await revokeGrantFamily(row.tenantId, row.grantId, { userId: null, reason: "refresh_reuse" });
+  return INVALID_GRANT();
 }
 
 /** RFC 7009 — ตอบ 200 เสมอเมื่อคำขอถูกรูป (ไม่บอกว่ามีโทเคนนี้ไหม) · refresh = ตัดการเชื่อมทั้งหมด · access = ใบนั้นใบเดียว */

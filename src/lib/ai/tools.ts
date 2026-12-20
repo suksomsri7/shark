@@ -84,7 +84,7 @@ export type ToolCtx = {
    */
   sight?: ConvSight;
   /** ACC T6.12 ▸ คำขอจากผู้ช่วยภายนอกทาง MCP (คีย์ API) — ติดไปกับข้อเสนอบัญชีเพื่อร่องรอย "ผ่านผู้ช่วยภายนอก <ชื่อคีย์>" ◂ */
-  external?: { keyId: string; keyName: string; channel: "mcp" };
+  external?: import("./account-fence").ExternalVia; // Leka MCP phase 2 (A7) ▸ หรือการเชื่อม OAuth ของคน { grantId, clientName } ◂
   /** Leka MCP ▸ ผู้เรียกอยากรู้ว่าเครื่องมือ "โยน" (ไม่ใช่ error ที่เครื่องมือตอบเอง) — แจ้งก่อนคืน JSON error เดิม · ไม่ส่ง = เดิมทุกไบต์ ◂ */
   onThrow?: (e: unknown) => void;
 };

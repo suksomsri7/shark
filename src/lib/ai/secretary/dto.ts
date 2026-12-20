@@ -230,6 +230,7 @@ export function inboxItemDto(i: InboxItem) {
     roomId: i.roomId,
     conversationId: i.conversationId,
     summary: i.summary,
+    ...(i.origin ? { origin: i.origin } : {}), // Leka MCP phase 2 (B5) ▸ { kind: "external_app", label, name } — รูปเดียวกับสาขามือถือ ◂
     ...(i.kind ? { kind: i.kind } : {}),
     ...(i.kinds ? { kinds: i.kinds } : {}),
     classes: classesOf(i.kind ? [i.kind] : (i.kinds ?? [])),
@@ -237,7 +238,6 @@ export function inboxItemDto(i: InboxItem) {
     canApprove: i.canApprove,
     canOpenRoom: i.canOpenRoom, // Lekaa FAB: false = ผู้อนุมัติไม่ได้อ่านห้อง (แอปไม่เปิดห้อง)
     ...(i.why ? { why: i.why } : {}),
-    ...(i.origin ? { origin: i.origin } : {}), // Leka MCP phase 2 ▸ ป้ายที่มา (แอปที่เชื่อม OAuth) — แอปมือถือยังไม่แสดง (ช่องเสริม) ◂
     createdAt: i.createdAt,
     expiresAt: i.expiresAt,
   };

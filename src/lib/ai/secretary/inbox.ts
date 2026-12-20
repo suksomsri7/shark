@@ -18,7 +18,7 @@ import { actorCanConfirmKind } from "../tool-access";
 import { getAccess, kindAllowedByAccess } from "./access";
 import { approvalGate, planApprovalGate } from "./approval-gate";
 import { visibleSinceForUser, withinSight } from "./members";
-import { grantRoomsOf } from "@/lib/oauth/grants"; // Leka MCP phase 2 ▸ ป้ายที่มาของข้อเสนอจากแอปที่เชื่อม OAuth ◂
+import { grantRoomOrigins, type ExternalOrigin } from "../grant-room-origins"; // Leka MCP phase 2 ▸ ที่มาของข้อเสนอจากแอปที่เชื่อม OAuth (B5 · รูปเดียวกับสาขามือถือ) ◂
 
 export type InboxItem = {
   tenantId: string;
@@ -38,8 +38,8 @@ export type InboxItem = {
   kinds?: string[];
   /** Lekaa FAB ▸ ผู้ใช้อ่านห้องนี้ได้ไหม (ผู้สั่ง/สมาชิก) — false = ผู้อนุมัติเห็นแค่รายการ (แอปไม่เปิดห้อง) ◂ */
   canOpenRoom: boolean;
-  /** Leka MCP phase 2 ▸ ข้อเสนอ/แผนจากแอปที่ผู้ใช้เชื่อมด้วย OAuth ("จากผู้ช่วยภายนอก · <ชื่อแอป>") — อื่น ๆ ไม่มีช่องนี้ ◂ */
-  origin?: string;
+  /** Leka MCP phase 2 ▸ ที่มาของรายการ `{ kind: "external_app", label: "จากผู้ช่วยภายนอก · <ชื่อแอป>", name }` (แอปที่เชื่อม OAuth) — อื่น ๆ ไม่มีช่องนี้ ◂ */
+  origin?: ExternalOrigin;
 };
 
 const TAKE_DEFAULT = 50;
@@ -103,8 +103,8 @@ async function tenantItems(t: Tenancy, userId: string, kind: "proposal" | "plan"
   const roomOf = new Map(rooms.map((r) => [r.conversationId, r.id]));
   const access = await getAccess(t.tenantId);
   const actor = { kind: "member" as const, tenantId: t.tenantId, userId, membership: t.m };
-  const grantRooms = await grantRoomsOf(t.tenantId, userId).catch(() => new Map<string, string>()); // Leka MCP phase 2 ◂
-  const originOf = (c: string) => (grantRooms.has(c) ? { origin: `จากผู้ช่วยภายนอก · ${grantRooms.get(c)}` } : {});
+  const grantOrigins = await grantRoomOrigins(t.tenantId, userId, convIds); // Leka MCP phase 2 (B5) ◂
+  const originOf = (c: string) => (grantOrigins.has(c) ? { origin: grantOrigins.get(c)! } : {});
 
   // การมองเห็นต่อบทสนทนา (คำนวณครั้งเดียวต่อห้อง)
   const sight = new Map<string, { visible: boolean; since: { gte: Date } | null; readable: boolean }>();

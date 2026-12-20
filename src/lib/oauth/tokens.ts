@@ -2,7 +2,7 @@
 //   access 1 ชม. · refresh 60 วัน (หมุนทุกครั้ง · ใช้ซ้ำ = เพิกถอนทั้งการเชื่อม) · การเชื่อม (grant) = ครอบครัวของโทเคน
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { prisma } from "@/lib/core/db";
-import { ACCESS_PREFIX, ACCESS_TTL_MS, REFRESH_PREFIX, REFRESH_TTL_MS } from "./config";
+import { ACCESS_PREFIX, ACCESS_TTL_MS, GRANT_MAX_AGE_MS, REFRESH_PREFIX, REFRESH_TTL_MS } from "./config";
 
 /** สุ่ม 32 ไบต์ (256 บิต) + แท็ก */
 export const newSecret = (prefix: string) => `${prefix}${randomBytes(32).toString("base64url")}`;
@@ -26,18 +26,20 @@ export const CHALLENGE_RE = /^[A-Za-z0-9\-_]{43}$/;
 
 export type IssuedTokens = { access_token: string; token_type: "Bearer"; expires_in: number; refresh_token: string; scope: string };
 
-/** ออก access + refresh ใหม่ของการเชื่อมนี้ (ใน transaction ของผู้เรียกได้) */
+/** ออก access + refresh ใหม่ของการเชื่อมนี้ (ใน transaction ของผู้เรียกได้) · refresh ไม่เกินอายุสูงสุดของการเชื่อม (A10 · grantCreatedAt + 365 วัน) */
 export async function issueTokens(
   db: Pick<typeof prisma, "mcpOAuthToken">,
-  g: { grantId: string; tenantId: string; clientId: string; scope: string; resource: string },
+  g: { grantId: string; tenantId: string; clientId: string; scope: string; resource: string; grantCreatedAt?: Date },
   now = Date.now(),
 ): Promise<IssuedTokens> {
+  const grantEnd = g.grantCreatedAt ? g.grantCreatedAt.getTime() + GRANT_MAX_AGE_MS : Infinity;
   const access = newSecret(ACCESS_PREFIX);
   const refresh = newSecret(REFRESH_PREFIX);
   const base = { grantId: g.grantId, tenantId: g.tenantId, clientId: g.clientId, scope: g.scope, resource: g.resource };
-  await db.mcpOAuthToken.create({ data: { ...base, kind: "access", tokenHash: hashSecret(access), expiresAt: new Date(now + ACCESS_TTL_MS) } });
-  await db.mcpOAuthToken.create({ data: { ...base, kind: "refresh", tokenHash: hashSecret(refresh), expiresAt: new Date(now + REFRESH_TTL_MS) } });
-  return { access_token: access, token_type: "Bearer", expires_in: Math.floor(ACCESS_TTL_MS / 1000), refresh_token: refresh, scope: g.scope };
+  const accessEnd = Math.min(now + ACCESS_TTL_MS, grantEnd);
+  await db.mcpOAuthToken.create({ data: { ...base, kind: "access", tokenHash: hashSecret(access), expiresAt: new Date(accessEnd) } });
+  await db.mcpOAuthToken.create({ data: { ...base, kind: "refresh", tokenHash: hashSecret(refresh), expiresAt: new Date(Math.min(now + REFRESH_TTL_MS, grantEnd)) } });
+  return { access_token: access, token_type: "Bearer", expires_in: Math.max(1, Math.floor((accessEnd - now) / 1000)), refresh_token: refresh, scope: g.scope };
 }
 
 /** หาโทเคนด้วย hash (index ตรง) แล้วเทียบ hash ซ้ำแบบเวลาคงที่ */

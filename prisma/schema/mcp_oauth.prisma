@@ -36,6 +36,7 @@ model McpOAuthCode {
   tenantId      String
   expiresAt     DateTime
   usedAt        DateTime?
+  skills        Json? // รอบแก้ 20 ธ.ค. (B1) ▸ string[] ระบบ (สกิล) ที่คนเลือกบนหน้าความยินยอม — ส่งต่อไปที่การเชื่อม
   grantId       String? // การเชื่อมที่เกิดจากรหัสนี้ — รหัสถูกแลกซ้ำ = เพิกถอนการเชื่อมนั้น (OAuth 2.1 §4.1.3)
   createdAt     DateTime  @default(now())
 
@@ -54,11 +55,12 @@ model McpOAuthGrant {
   scope          String // "leka:read" | "leka:read leka:propose"
   resource       String // ปลายทางที่โทเคนของการเชื่อมนี้ใช้ได้ (audience)
   conversationId String?
-  createdAt      DateTime  @default(now())
+  skills         Json? // รอบแก้ 20 ธ.ค. (B1) ▸ string[] ระบบ (สกิล) ที่แอปนี้ใช้ได้ — null = การเชื่อมรุ่นก่อนมีตัวเลือก (ทุกระบบที่คนนั้นใช้ได้) · แก้ = เชื่อมใหม่
+  createdAt      DateTime  @default(now()) // A10 ▸ อายุการเชื่อมสูงสุด 365 วันนับจากนี้ (config.GRANT_MAX_AGE_MS)
   lastUsedAt     DateTime?
   revokedAt      DateTime?
   revokedById    String? // User.id คนกดตัดการเชื่อม · null = ระบบ (เช่น ใช้ refresh token ซ้ำ)
-  revokeReason   String? // "user" | "owner" | "refresh_reuse" | "client_revoke"
+  revokeReason   String? // "user" | "owner" | "refresh_reuse" | "code_reuse" | "client_revoke" | "max_age" | "cap" | "membership_removed" | "ai_permission_removed" | "account_deleted"
 
   @@index([tenantId, userId])
   @@index([tenantId, revokedAt])

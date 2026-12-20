@@ -27,7 +27,8 @@ import { INTENT_PROPERTY } from "./tools";
 
 export const FEEDBACK_SOURCE = "MCP";
 /** perMinute/perDay = ต่อคีย์ · perTenantDay = ต่อร้าน (ทุกคีย์รวมกัน · B1) · autoPerTenantDay = เรื่องอัตโนมัติใหม่ต่อร้านต่อวัน (B1) */
-export const FEEDBACK_LIMITS = { perMinute: 3, perDay: 20, perTenantDay: 40, autoPerTenantDay: 10, summaryMax: 200, detailsMax: 2000, toolMax: 64 } as const;
+//   Leka MCP phase 2 (A14) ▸ perUserDay = ต่อ "คน" ที่เชื่อมด้วย OAuth (ทุกการเชื่อมของคนนั้นในร้านรวมกัน) — พนักงานคนเดียวใช้เพดานของร้านหมดไม่ได้ ◂
+export const FEEDBACK_LIMITS = { perMinute: 3, perDay: 20, perUserDay: 10, perTenantDay: 40, autoPerTenantDay: 10, summaryMax: 200, detailsMax: 2000, toolMax: 64 } as const;
 
 const ro = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false };
 const wr = { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false };
@@ -98,7 +99,7 @@ export type FeedbackKey = {
    * Leka MCP phase 2 ▸ เรียกผ่านการเชื่อม OAuth ของ "คน" (แทนคีย์): เพดาน/กันซ้ำ/สถานะเรื่อง = ต่อการเชื่อม (grant) ·
    *   เรื่องผูกห้องผู้ช่วยของคนนั้น (คำตอบของทีมเด้งกลับห้องนั้น) · keyName = ชื่อแอปที่เชื่อม · keyId ไม่ใช้ ◂
    */
-  oauth?: { grantId: string; room: () => Promise<string>; existingRoom: string | null };
+  oauth?: { grantId: string; userId: string; room: () => Promise<string>; existingRoom: string | null };
 };
 /** ถังเพดาน/ตัวระบุของผู้แจ้ง: คีย์ = keyId เดิมทุกไบต์ · การเชื่อม OAuth = "g:<grantId>" */
 const reporterId = (k: Pick<FeedbackKey, "keyId" | "oauth">) => (k.oauth ? `g:${k.oauth.grantId}` : k.keyId);
@@ -151,6 +152,10 @@ export async function openFeedbackCase(kind: "problem" | "feature", k: FeedbackK
   if (!minute.ok) return { ok: false, code: "feedback_rate_limited", message: `แจ้งทีมได้ไม่เกิน ${FEEDBACK_LIMITS.perMinute} เรื่องต่อนาทีต่อ${per(k)} — รอสักครู่แล้วลองใหม่`, signature, write: true };
   const day = await checkRateLimitDb(`mcp:fb:day:${reporterId(k)}`, { limit: FEEDBACK_LIMITS.perDay, windowMs: 24 * 3600_000 });
   if (!day.ok) return { ok: false, code: "feedback_daily_cap", message: `${per(k)}นี้แจ้งทีมครบ ${FEEDBACK_LIMITS.perDay} เรื่องของวันนี้แล้ว — เรื่องเพิ่มเติมให้แจ้งผ่านปุ่มช่วยเหลือในแอป Leka`, signature, write: true };
+  if (k.oauth) {
+    const uday = await checkRateLimitDb(`mcp:fb:uday:${k.tenantId}:${k.oauth.userId}`, { limit: FEEDBACK_LIMITS.perUserDay, windowMs: 24 * 3600_000 });
+    if (!uday.ok) return { ok: false, code: "feedback_daily_cap", message: `บัญชีของคุณแจ้งทีมผ่านผู้ช่วยภายนอกครบ ${FEEDBACK_LIMITS.perUserDay} เรื่องของวันนี้แล้ว — เรื่องเพิ่มเติมให้แจ้งผ่านปุ่มช่วยเหลือในแอป Leka`, signature, write: true };
+  }
   // B1 ▸ ถังต่อร้าน (ทุกคีย์ของร้านรวมกัน) — สร้างหลายคีย์ไม่ทำให้เพดานรวมโตตาม · ตัวจำกัดล่ม = ปล่อยผ่าน (fail-open แบบถังต่อคีย์ข้างบน)
   const tday = await checkRateLimitDb(`mcp:fb:tday:${k.tenantId}`, { limit: FEEDBACK_LIMITS.perTenantDay, windowMs: 24 * 3600_000 });
   if (!tday.ok) return { ok: false, code: "feedback_daily_cap", message: `ร้านนี้แจ้งทีมผ่านผู้ช่วยภายนอกครบ ${FEEDBACK_LIMITS.perTenantDay} เรื่องของวันนี้แล้ว — เรื่องเพิ่มเติมให้แจ้งผ่านปุ่มช่วยเหลือในแอป Leka`, signature, write: true };
@@ -280,7 +285,8 @@ export async function captureInternalError(k: FeedbackKey, tool: string, e: unkn
         `[อัตโนมัติ] เครื่องมือ ${tool} ขัดข้องเมื่อเรียกผ่าน Leka MCP`,
         `รหัสอ้างอิง: ${ref} (ลายนิ้วมือ ${signature} · วันที่ ${day})`,
         `ชนิด error: ${errClass} (ข้อความเต็มอยู่ใน log ของเซิร์ฟเวอร์ — ค้นด้วยรหัสอ้างอิง)`,
-        maskShort(intent, 300) ? `ผู้ใช้ต้องการ: ${maskShort(intent, 300)}` : "",
+        // A14 ▸ เรื่องอัตโนมัติเจ้าของร้านอ่านได้ — ทาง OAuth ไม่ใส่ intent (คำขอของพนักงานคนหนึ่ง) · ยังอยู่ใน McpCallLog ตามเดิม · ทางคีย์เหมือน phase 1
+        !k.oauth && maskShort(intent, 300) ? `ผู้ใช้ต้องการ: ${maskShort(intent, 300)}` : "",
         k.oauth ? `แอปที่เชื่อม: ${k.keyName}` : `คีย์: ${k.keyName}`,
         "เรื่องนี้เปิดครั้งเดียวต่อวันต่อ error — ร้านอื่นที่เจอ error เดียวกันวันนี้ได้รหัสอ้างอิงเดียวกัน (นับครั้ง/ร้านจาก McpCallLog.signature)",
       ]

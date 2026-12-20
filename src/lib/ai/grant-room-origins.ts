@@ -1,0 +1,26 @@
+// grant-room-origins.ts — ที่มาของข้อเสนอจาก "ห้องของแอปที่คนเชื่อมด้วย OAuth" (Leka MCP phase 2 · รอบแก้ 20 ธ.ค. B5)
+//
+//   รูปกลางเดียวกับสาขามือถือ (wip/mcp-mobile-1220 · key-room-pending.ts `ProposalOrigin`): `{ kind, label, name }`
+//     • external_key = ห้องของคีย์ API (สาขามือถือ · keyRoomOrigins)
+//     • external_app = ห้องของแอปที่เชื่อม OAuth (ไฟล์นี้) — label "จากผู้ช่วยภายนอก · <ชื่อแอป>" · name = ชื่อแอป ณ ตอนเชื่อม
+//   แยกไฟล์ (ไม่แก้บรรทัดเดียวกับสาขามือถือ) — ตอนรวม: origins = keyRoomOrigins ∪ grantRoomOrigins (ห้องไม่ทับกัน: k~ กับ u~)
+//   ห้องของการเชื่อมเป็นห้องส่วนตัวของคนที่เชื่อม (u~<userId>~…) ⇒ หาเฉพาะการเชื่อมของ userId นั้น
+import { grantRoomsOf } from "@/lib/oauth/grants";
+
+export type ExternalOrigin = { kind: "external_key" | "external_app"; label: string; name: string };
+
+/** ป้ายที่มาบนการ์ด (เว็บ: สตริงนี้ · แอป: ช่อง label) */
+export const grantRoomOriginLabel = (clientName: string) => `จากผู้ช่วยภายนอก · ${clientName || "แอปภายนอก"}`;
+
+/** ที่มาของห้องของการเชื่อม OAuth ของผู้ใช้นี้ในร้านนี้ (ส่ง conversationIds = จำกัดเฉพาะห้องเหล่านั้น) · อ่านล้ม = Map ว่าง */
+export async function grantRoomOrigins(tenantId: string, userId: string, conversationIds?: readonly string[]): Promise<Map<string, ExternalOrigin>> {
+  const out = new Map<string, ExternalOrigin>();
+  if (!tenantId || !userId) return out;
+  if (conversationIds && !conversationIds.some((c) => c.startsWith(`u~${userId}~`))) return out;
+  const rooms = await grantRoomsOf(tenantId, userId).catch(() => new Map<string, string>());
+  for (const [c, name] of rooms) {
+    if (conversationIds && !conversationIds.includes(c)) continue;
+    out.set(c, { kind: "external_app", label: grantRoomOriginLabel(name), name });
+  }
+  return out;
+}

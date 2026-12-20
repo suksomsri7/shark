@@ -153,12 +153,18 @@ export type McpPersonCtx = {
   openedSystemTypes: string[];
   /** ขอบเขตมี leka:propose ไหม */
   propose: boolean;
+  /**
+   * รอบแก้ 20 ธ.ค. (B1) ▸ ระบบ (สกิล) ที่คนเลือกให้การเชื่อมนี้บนหน้าความยินยอม (McpOAuthGrant.skills) — แคบลงเท่านั้น ·
+   *   แกนกลาง (CORE_TOOLS) ผ่านเสมอ · null = การเชื่อมรุ่นก่อนมีตัวเลือก (ไม่จำกัดเพิ่ม) · ?skills= กรองต่อได้ภายในชุดนี้เท่านั้น ◂
+   */
+  grantSkills: ReadonlySet<string> | null;
 };
 
 /** เครื่องมือที่เขียนทันที (ไม่ผ่านข้อเสนอ) — ไม่เปิดให้คนทาง OAuth (คีย์ API ถูกปฏิเสธอยู่แล้วที่ toolVerdict) */
 export function toolWritesNow(name: string): boolean {
   return Object.prototype.hasOwnProperty.call(HAND_TOOL_ACCESS, name) && HAND_TOOL_ACCESS[name]!.writesNow === true;
 }
+export const NOT_IN_CONNECTION_MESSAGE = "เครื่องมือนี้อยู่ในระบบที่ไม่ได้เลือกให้แอปนี้ตอนเชื่อม — ถ้าต้องการ ให้ตัดการเชื่อมแล้วเชื่อมใหม่โดยติ๊กระบบนั้นด้วย";
 export const WRITES_NOW_MESSAGE = "เครื่องมือนี้บันทึกข้อมูลทันทีโดยไม่ผ่านการยืนยัน จึงใช้ได้เฉพาะในแอปเลขา ไม่เปิดให้ผู้ช่วยภายนอก";
 
 /** ชื่อที่แผงผู้ช่วยในแอปอาจยื่นในร้านนี้ (ก่อนกรองด้วยสิทธิ์ของคน) */
@@ -171,6 +177,10 @@ export function personSurfaceVerdict(name: string, p: McpPersonCtx, filter: McpS
   if (MCP_EXCLUDED_TOOLS.has(name)) return { ok: false, code: "not_for_mcp", message: "เครื่องมือนี้ใช้ได้เฉพาะในแชทของแอป เลขา ไม่เปิดให้ผู้ช่วยภายนอก" };
   if (toolWritesNow(name)) return { ok: false, code: "not_for_mcp", message: WRITES_NOW_MESSAGE };
   if (!inAppCandidateNames(p.openedSystemTypes).has(name)) return { ok: false, code: "system_not_enabled", message: "ร้านนี้ยังไม่ได้เปิดระบบที่ใช้เครื่องมือนี้" };
+  if (p.grantSkills) {
+    const sid = skillIdOf(name);
+    if (sid !== CORE_SKILL_ID && !p.grantSkills.has(sid)) return { ok: false, code: "not_in_connection", message: NOT_IN_CONNECTION_MESSAGE };
+  }
   const v = toolVerdict(p.actor, name, { access: p.access });
   if (!v.ok) return { ok: false, code: "not_allowed", message: v.reason };
   const write = !annotationsOf(name).readOnlyHint;

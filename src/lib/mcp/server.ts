@@ -19,6 +19,8 @@ import { json, mcpConversation, mcpKeyEnabled, negotiateProtocolVersion, readMcp
 import { logMcpCall } from "./call-log";
 import { annotationsOf, filterFromUrl, listPersonSurface, listSurface, personSurfaceVerdict, surfaceVerdict, type McpKeyCtx, type McpPersonCtx, type McpSurfaceFilter } from "./tools";
 import { checkRateLimit } from "@/lib/core/rate-limit";
+import { checkRateLimitDb } from "@/lib/core/rate-limit-db";
+import { ipKey } from "@/lib/oauth/clients";
 import { bearerChallenge } from "@/lib/oauth/metadata";
 import { grantConversation, isOAuthAccessToken, resolveAccessToken, type OAuthPrincipal } from "@/lib/oauth/grants";
 import { LIMITS as OAUTH_LIMITS } from "@/lib/oauth/config";
@@ -289,6 +291,15 @@ const CONFIRM_PERSON: ConfirmWhere = { th: CONFIRM_WHERE_PERSON_TH, en: "the con
 
 async function handleOAuthRpc(req: Request, id: JsonRpcId, method: string, params: Record<string, unknown>, bearer: string, t0: number, toolName: string): Promise<Response> {
   const r = await resolveAccessToken(bearer);
+  if (!r.ok && r.unknown) {
+    // A13 ▸ โทเคน leka_at_ ที่ไม่มีในระบบเลย: นับต่อ IP (ถังใน Postgres) · เกิน = 429 แทน 401 · โทเคนจริงที่หมดอายุ/ถูกตัด ไม่นับ (ลูกข่ายที่โฮสต์ใช้ IP ร่วมกัน)
+    const ip = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || req.headers.get("x-real-ip") || null;
+    const bad = await checkRateLimitDb(`oauth:mcpbad:ip:${ipKey(ip)}`, { limit: OAUTH_LIMITS.mcpBadTokenPerIpPerMin, windowMs: 60_000 });
+    if (!bad.ok) {
+      const sec = bad.retryAfterSec ?? 60;
+      return gateError(id, 429, "rate_limited", `โทเคนไม่ถูกต้องถี่เกินไป — ลองใหม่ในอีก ${sec} วินาที (retry after ${sec} s)`, { "retry-after": String(sec) }, { retryAfterSec: sec });
+    }
+  }
   if (!r.ok) {
     // 401 = โทเคนใช้ไม่ได้ ⇒ ลูกข่ายรีเฟรช/เชื่อมใหม่ตามหัว WWW-Authenticate · 403 = คนนี้ไม่มีสิทธิ์แล้ว (ไม่มีอะไรให้เชื่อมใหม่) · ไม่บันทึก (ยังไม่รู้ว่าใคร/ร้านไหน)
     const challenge = r.status === 401 ? bearerChallenge({ error: "invalid_token", description: "The access token is invalid, expired or revoked" }) : null;
@@ -299,6 +310,7 @@ async function handleOAuthRpc(req: Request, id: JsonRpcId, method: string, param
   const base = { tenantId: p.tenantId, apiKeyId: null, keyName: p.clientName, oauthGrantId: p.grantId, oauthClientId: p.clientId, userId: p.userId, endpoint: "leka" as const };
   const logGate = (errorCode: string) => logMcpCall({ ...base, tool: toolName || `(${method})`, write: false, ok: false, errorCode, latencyMs: Date.now() - t0, ...client });
   // เพดานต่อการเชื่อม = เท่าคีย์ API (60/นาที · ตัวจำกัดในโปรเซสแบบถัง apiv1:<keyId>)
+  //   A13 ▸ คงตัวจำกัดในโปรเซสไว้ "เท่ากับทางคีย์" (route-auth.authenticateApiRequest ใช้ checkRateLimit ในโปรเซสเหมือนกัน) — ย้ายทั้งสองทางพร้อมกันเมื่อย้ายคีย์
   const rl = checkRateLimit(`mcpoauth:${p.grantId}`, { limit: OAUTH_LIMITS.mcpPerGrantPerMin, windowMs: 60_000 });
   if (!rl.ok) {
     await logGate("rate_limited");
@@ -318,7 +330,7 @@ async function handleOAuthRpc(req: Request, id: JsonRpcId, method: string, param
   if (method !== "tools/list" && method !== "tools/call") return rpcError(id, -32601, `Method not found: ${method}`);
 
   const [access, systems] = await Promise.all([getAccess(p.tenantId), tenantDb({ tenantId: p.tenantId }).appSystem.findMany({ where: { active: true }, select: { type: true } })]);
-  const pc: McpPersonCtx = { tenantId: p.tenantId, actor: p.actor, access, openedSystemTypes: systems.map((s) => s.type), propose: p.propose };
+  const pc: McpPersonCtx = { tenantId: p.tenantId, actor: p.actor, access, openedSystemTypes: systems.map((s) => s.type), propose: p.propose, grantSkills: p.skills ? new Set(p.skills) : null };
   if (method === "tools/list") return rpcResult(id, { tools: [...listPersonSurface(pc, filter), ...FEEDBACK_TOOLS] });
 
   const name = toolName;
@@ -326,9 +338,10 @@ async function handleOAuthRpc(req: Request, id: JsonRpcId, method: string, param
   const argsObj = rawArgs && typeof rawArgs === "object" && !Array.isArray(rawArgs) ? { ...(rawArgs as Record<string, unknown>) } : null;
   const intent = argsObj?.intent;
   if (argsObj) delete argsObj.intent;
-  let room: string | null = p.conversationId;
+  // A12 ▸ ห้องที่จำไว้ต้องตรวจว่ายังอยู่ (grantConversation) — ไม่ใช้ค่าจากแถวการเชื่อมตรง ๆ
+  let room: string | null = null;
   const roomOnce = async () => (room ??= await grantConversation(p));
-  const fbKey: FeedbackKey = { tenantId: p.tenantId, keyId: "", keyName: p.clientName, scopes: [], systemId: null, userAgent: client.userAgent, oauth: { grantId: p.grantId, room: roomOnce, existingRoom: p.conversationId } };
+  const fbKey: FeedbackKey = { tenantId: p.tenantId, keyId: "", keyName: p.clientName, scopes: [], systemId: null, userAgent: client.userAgent, oauth: { grantId: p.grantId, userId: p.userId, room: roomOnce, existingRoom: p.conversationId } };
   const log: LogFn = (x) => logMcpCall({ ...base, tool: name || "(none)", latencyMs: Date.now() - t0, intent, args: argsObj ?? rawArgs ?? {}, ...client, ...x });
   try {
     if (FEEDBACK_TOOL_NAMES.has(name)) {
@@ -359,7 +372,8 @@ async function handleOAuthRpc(req: Request, id: JsonRpcId, method: string, param
       actor: p.actor,
       access,
       ...(conversationId ? { conversationId } : {}),
-      external: { keyId: `oauth:${p.grantId}`, keyName: p.clientName, channel: "mcp" },
+      // A7 ▸ เครื่องหมายของการเชื่อม OAuth เอง (ไม่แกล้งเป็นคีย์) — ร่องรอยบัญชี "ผ่านผู้ช่วยภายนอก <ชื่อแอป>" · หน้าการเชื่อมต่อของบัญชีนับเฉพาะห้องคีย์
+      external: { grantId: p.grantId, clientName: p.clientName, channel: "mcp" },
     });
   } catch (e) {
     const cap = isInternalError(e) ? await captureInternalError(fbKey, name || "(none)", e, intent) : null;

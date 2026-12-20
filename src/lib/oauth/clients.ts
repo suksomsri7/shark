@@ -1,7 +1,7 @@
 // clients.ts — ลูกข่าย OAuth ของ Leka MCP: ลงทะเบียนเอง (DCR · RFC 7591) + เอกสารเมทาดาทาของลูกข่าย (CIMD · draft-ietf-oauth-client-id-metadata-document)
 //
 //   ลูกข่ายทุกตัวเป็น public client (token_endpoint_auth_method = "none") — ความปลอดภัยของการแลกรหัสมาจาก PKCE S256 ที่บังคับ
-//   DCR: เพดานต่อ IP (นาที/วัน) + ทั้งระบบต่อวัน · ลูกข่ายที่ไม่เคยใช้เกิน 7 วันถูกลบ (ล้างแบบฉวยโอกาสตอนมีการลงทะเบียนใหม่)
+//   DCR: เพดานต่อ IP (นาที/วัน) · ทั้งระบบเกินระดับกดดัน = ต่อ IP แคบลง (A4 · ไม่มีเพดานแข็งทั้งระบบ) · ลูกข่ายที่ไม่เคยใช้เกิน 7 วันถูกลบ (ล้างแบบฉวยโอกาสตอนมีการลงทะเบียนใหม่)
 //   CIMD: client_id = URL https ที่มี path · ดึงผ่านตัวส่งออกกัน SSRF ของแพลตฟอร์ม (webhooks/service.ts — ตรวจ IP หลังแปลงชื่อ ·
 //         ตรึง IP ตอนต่อ · ไม่ตาม redirect · จำกัดเวลา/ขนาด) · เอกสารต้องมี client_id ตรงกับ URL ทุกตัวอักษร · แคชตาม max-age (5 นาที–24 ชม.)
 //   🔴 ชื่อ (client_name) เป็นคำที่ลูกข่าย "อ้างเอง" — หน้าความยินยอมตัดสินว่ารู้จักหรือไม่จากโฮสต์ของ redirect / client_id ของ CIMD เท่านั้น
@@ -9,7 +9,8 @@ import { createHash, randomBytes } from "node:crypto";
 import { prisma } from "@/lib/core/db";
 import { checkRateLimitDb } from "@/lib/core/rate-limit-db";
 import type { WebhookDeps } from "@/lib/webhooks/service";
-import { CIMD_CACHE_MS, CIMD_MIN_CACHE_MS, DCR_CLIENT_PREFIX, DCR_UNUSED_TTL_MS, KNOWN_CIMD_CLIENTS, KNOWN_REDIRECT_HOSTS, LIMITS } from "./config";
+import { logOps } from "@/lib/core/ops";
+import { CIMD_CACHE_MS, CIMD_MIN_CACHE_MS, DCR_CLIENT_PREFIX, DCR_UNUSED_TTL_MS, KNOWN_CALLBACKS, KNOWN_CALLBACK_PATTERNS, KNOWN_CIMD_CLIENTS, LIMITS, type KnownVendor } from "./config";
 import { isLoopbackRedirect, redirectHostOf, redirectUriProblem } from "./redirect";
 
 export type OAuthClient = {
@@ -68,14 +69,39 @@ export function displayNameOf(c: Pick<OAuthClient, "name" | "redirectUris" | "cl
 }
 
 /**
- * ลูกข่ายนี้ "รู้จัก" ไหม (ตามที่ redirect_uri ที่ขอมาชี้ไป) → ชื่อที่ระบบยืนยันได้ · null = ไม่รู้จัก
- *   https: โฮสต์ของ redirect อยู่ในรายการ (claude.ai · claude.com · chatgpt.com …)
+ * ที่อยู่เรียกกลับนี้เป็นของแอปที่รู้จักไหม (รอบแก้ 20 ธ.ค. · A3) — ต้องตรงตัวทั้งสตริงกับที่อยู่ในเอกสารของผู้ให้บริการ
+ *   ไม่มี query / fragment / userinfo / พอร์ต · สตริงดิบต้องเท่ากับรูปที่ URL แปลงแล้ว (กัน \\ · จุดท้ายโฮสต์ · IDN · ตัวพิมพ์ใหญ่ · %-encode ที่ทำให้ "หน้าตาเหมือน")
+ */
+export function knownCallback(raw: string): KnownVendor | null {
+  if (typeof raw !== "string" || raw.length > LIMITS.uriMax) return null;
+  let u: URL;
+  try {
+    u = new URL(raw);
+  } catch {
+    return null;
+  }
+  if (u.search || u.hash || u.username || u.password || u.port || raw.includes("#") || raw.includes("?")) return null;
+  const canon = `${u.origin}${u.pathname}`;
+  if (raw !== canon) return null;
+  if (Object.prototype.hasOwnProperty.call(KNOWN_CALLBACKS, canon)) return KNOWN_CALLBACKS[canon]!;
+  for (const [re, v] of KNOWN_CALLBACK_PATTERNS) if (re.test(canon)) return v;
+  return null;
+}
+
+/**
+ * ลูกข่ายนี้ "รู้จัก" ไหม (ตามที่ redirect_uri ที่ขอมาชี้ไป) → ผู้ให้บริการที่ระบบยืนยันได้ · null = ไม่รู้จัก
+ *   https: redirect_uri ที่ขอ "และทุกตัวที่ลงทะเบียนไว้" ต้องเป็นที่อยู่เรียกกลับที่รู้จักตรงตัว (KNOWN_CALLBACKS)
  *   loopback: รู้จักเฉพาะ CIMD ของ Claude Code (เอกสารบนโดเมนของ Anthropic) — DCR ที่ใช้ loopback อ้างชื่ออะไรก็ได้ = ไม่รู้จัก
  */
-export function knownClientName(c: Pick<OAuthClient, "kind" | "clientId">, redirectUri: string): string | null {
-  if (isLoopbackRedirect(redirectUri)) return c.kind === "cimd" ? (KNOWN_CIMD_CLIENTS[c.clientId] ?? null) : null;
-  const host = redirectHostOf(redirectUri).split(":")[0] ?? "";
-  return KNOWN_REDIRECT_HOSTS[host] ?? null;
+export function knownClientVendor(c: Pick<OAuthClient, "kind" | "clientId" | "redirectUris">, redirectUri: string): KnownVendor | null {
+  if (isLoopbackRedirect(redirectUri)) return c.kind === "cimd" && Object.prototype.hasOwnProperty.call(KNOWN_CIMD_CLIENTS, c.clientId) ? KNOWN_CIMD_CLIENTS[c.clientId]! : null;
+  const v = knownCallback(redirectUri);
+  if (!v) return null;
+  if (c.redirectUris.length === 0 || !c.redirectUris.every((r) => knownCallback(r) !== null)) return null;
+  return v;
+}
+export function knownClientName(c: Pick<OAuthClient, "kind" | "clientId" | "redirectUris">, redirectUri: string): string | null {
+  return knownClientVendor(c, redirectUri)?.name ?? null;
 }
 
 /** ชื่อที่อ้างคล้ายแอปที่รู้จัก (ใช้เตือนแรง ๆ เมื่อโฮสต์ไม่ใช่ของแอปนั้น) */
@@ -94,13 +120,18 @@ export async function registerClient(body: unknown, ip: string | null): Promise<
   const iph = ipKey(ip);
   const minute = await checkRateLimitDb(`oauth:reg:min:${iph}`, { limit: LIMITS.registerPerIpPerMin, windowMs: 60_000 });
   const day = minute.ok ? await checkRateLimitDb(`oauth:reg:day:${iph}`, { limit: LIMITS.registerPerIpPerDay, windowMs: 24 * 3600_000 }) : minute;
-  const all = day.ok ? await checkRateLimitDb("oauth:reg:day:all", { limit: LIMITS.registerGlobalPerDay, windowMs: 24 * 3600_000 }) : day;
-  if (!all.ok) {
-    const ra = String(all.retryAfterSec ?? 60);
-    return { status: 429, json: { error: "invalid_client_metadata", error_description: "too many registrations — try again later" }, headers: { "retry-after": ra } };
+  if (!day.ok) return tooMany(day.retryAfterSec);
+  // A4 ▸ ตัวนับทั้งระบบ "ไม่ใช่เพดานแข็ง" (คนนอกยิงจนเต็มแล้วทุกคนลงทะเบียนไม่ได้) — เกินระดับกดดันต่อวัน ⇒ ต่อ IP แคบลงมาก (นาทีละ 2 · วันละ 20) + log WARN
+  //   IP ใหม่ยังลงทะเบียนได้เสมอ · ตัวจำกัดล่ม = ปล่อยผ่าน (fail-open แบบถังอื่น)
+  const all = await checkRateLimitDb("oauth:reg:day:all", { limit: Number.MAX_SAFE_INTEGER, windowMs: 24 * 3600_000 });
+  if ((all.count ?? 0) > LIMITS.registerGlobalPressurePerDay) {
+    if ((all.count ?? 0) % 500 === 1) void logOps("WARN", "oauth-dcr", "ลงทะเบียนลูกข่าย OAuth (DCR) ทั้งระบบเกินระดับกดดันของวัน — ใช้เพดานต่อ IP แบบแคบ", { detail: `count=${all.count}` }).catch(() => {});
+    const pm = await checkRateLimitDb(`oauth:reg:pmin:${iph}`, { limit: LIMITS.registerPressurePerIpPerMin, windowMs: 60_000 });
+    const pd = pm.ok ? await checkRateLimitDb(`oauth:reg:pday:${iph}`, { limit: LIMITS.registerPressurePerIpPerDay, windowMs: 24 * 3600_000 }) : pm;
+    if (!pd.ok) return tooMany(pd.retryAfterSec);
   }
-  // ล้างลูกข่ายที่ไม่เคยใช้ (ฉวยโอกาส · ล้มไม่เป็นไร)
-  await prisma.mcpOAuthClient.deleteMany({ where: { kind: "dcr", lastUsedAt: null, createdAt: { lt: new Date(Date.now() - DCR_UNUSED_TTL_MS) } } }).catch(() => undefined);
+  // ล้างลูกข่ายที่ไม่เคยใช้ (ฉวยโอกาส · ล้มไม่เป็นไร) — DCR ไม่เคยใช้ 7 วัน · CIMD ไม่เคยใช้และสำเนาหมดอายุแล้ว (A6)
+  await sweepUnusedClients();
   const clientId = `${DCR_CLIENT_PREFIX}${randomBytes(18).toString("base64url")}`;
   const row = await prisma.mcpOAuthClient.create({
     data: { clientId, kind: "dcr", name: v.name, redirectUris: v.redirectUris, metadataJson: v.snapshot as never, registeredIp: iph },
@@ -117,6 +148,15 @@ export async function registerClient(body: unknown, ip: string | null): Promise<
       token_endpoint_auth_method: "none",
     },
   };
+}
+
+const tooMany = (retryAfterSec?: number) => ({ status: 429, json: { error: "invalid_client_metadata", error_description: "too many registrations — try again later" }, headers: { "retry-after": String(retryAfterSec ?? 60) } });
+
+/** ล้างลูกข่ายที่ไม่เคยใช้ (ฉวยโอกาส · ไม่ throw): DCR สร้างเกิน 7 วันไม่เคยออกรหัส · CIMD ไม่เคยออกรหัสและสำเนาหมดอายุแล้ว (ดึงใหม่ได้เสมอเมื่อมีคนใช้) */
+export async function sweepUnusedClients(now = Date.now()): Promise<void> {
+  await prisma.mcpOAuthClient
+    .deleteMany({ where: { lastUsedAt: null, OR: [{ kind: "dcr", createdAt: { lt: new Date(now - DCR_UNUSED_TTL_MS) } }, { kind: "cimd", cacheUntil: { lt: new Date(now) } }] } })
+    .catch(() => undefined);
 }
 
 // ── CIMD ────────────────────────────────────────────────────────────────────────
@@ -180,17 +220,28 @@ export async function fetchCimd(clientId: string, deps?: ClientDeps): Promise<{ 
   return { ok: true, name: v.name, redirectUris: v.redirectUris, snapshot: v.snapshot, ttlMs: maxAgeMs(res.headers.get("cache-control")) };
 }
 
-/** หาลูกข่ายจาก client_id (CIMD = ใช้สำเนาที่ยังไม่หมดอายุ หรือดึงใหม่) · ไม่พบ/ใช้ไม่ได้ = { ok:false } */
-export async function resolveClient(clientId: unknown, deps?: ClientDeps): Promise<{ ok: true; client: OAuthClient } | { ok: false; reason: string }> {
+/**
+ * หาลูกข่ายจาก client_id (CIMD = ใช้สำเนาที่ยังไม่หมดอายุ หรือดึงใหม่) · ไม่พบ/ใช้ไม่ได้ = { ok:false }
+ *   A6 ▸ การดึงเอกสาร CIMD จริง (แคชไม่มี/หมดอายุ) นับเพดานต่อ IP (นาที/วัน) · แถวที่บันทึกแล้วแต่ไม่เคยออกรหัส ถูกล้างหลังสำเนาหมดอายุ (sweepUnusedClients)
+ *   เลือก "บันทึกแล้วล้าง" แทน "ไม่บันทึกจนกว่าคำขอจะผ่าน": หน้าอนุญาตต้องมีสำเนาไว้ตรวจซ้ำตอนกด (server action) โดยไม่ดึงซ้ำ
+ */
+export async function resolveClient(clientId: unknown, deps?: ClientDeps, opts: { ip?: string | null } = {}): Promise<{ ok: true; client: OAuthClient } | { ok: false; reason: string }> {
   if (typeof clientId !== "string" || !clientId || clientId.length > LIMITS.uriMax) return { ok: false, reason: "ไม่มี client_id" };
   const row = await prisma.mcpOAuthClient.findUnique({ where: { clientId } });
   const now = Date.now();
   if (isCimdClientId(clientId)) {
     if (row && row.kind === "cimd" && row.cacheUntil && row.cacheUntil.getTime() > now) return { ok: true, client: toClient(row) };
+    const bad = cimdUrlProblem(clientId);
+    if (bad) return { ok: false, reason: bad };
+    const iph = ipKey(opts.ip);
+    const m = await checkRateLimitDb(`oauth:cimd:min:${iph}`, { limit: LIMITS.cimdFetchPerIpPerMin, windowMs: 60_000 });
+    const d = m.ok ? await checkRateLimitDb(`oauth:cimd:day:${iph}`, { limit: LIMITS.cimdFetchPerIpPerDay, windowMs: 24 * 3600_000 }) : m;
+    if (!d.ok) return { ok: false, reason: "มีการดึงเอกสารของแอปถี่เกินไป — รอสักครู่แล้วเริ่มเชื่อมจากแอปอีกครั้ง" };
     const f = await fetchCimd(clientId, deps);
     if (!f.ok) return { ok: false, reason: f.reason };
     const data = { name: f.name, redirectUris: f.redirectUris, metadataJson: f.snapshot as never, fetchedAt: new Date(now), cacheUntil: new Date(now + f.ttlMs) };
     const saved = await prisma.mcpOAuthClient.upsert({ where: { clientId }, create: { clientId, kind: "cimd", ...data }, update: { kind: "cimd", ...data } });
+    if (!row) await sweepUnusedClients(now);
     return { ok: true, client: toClient(saved) };
   }
   if (!row || row.kind !== "dcr") return { ok: false, reason: "ไม่รู้จักแอปนี้ (client_id)" };

@@ -20,6 +20,9 @@ export const REFRESH_TTL_MS = 60 * 24 * 3600_000; // refresh token 60 วัน 
 export const CIMD_CACHE_MS = 24 * 3600_000; // สำเนาเอกสารลูกข่าย (CIMD) ใช้ได้ 24 ชม. (หรือสั้นกว่าตาม Cache-Control max-age)
 export const CIMD_MIN_CACHE_MS = 5 * 60_000;
 export const DCR_UNUSED_TTL_MS = 7 * 24 * 3600_000; // ลูกข่าย DCR ที่ไม่เคยใช้ 7 วัน = ลบทิ้ง
+export const GRANT_MAX_AGE_MS = 365 * 24 * 3600_000; // A10 ▸ การเชื่อมหนึ่งใช้ได้นานสุด 365 วันนับจากวันที่อนุญาต (refresh ไม่ต่ออายุเกินนี้) ⇒ ต้องอนุญาตใหม่
+export const REFRESH_GRACE_MS = 30_000; // B2 ▸ refresh ใบเดิมจากลูกข่ายเดิมภายใน 30 วิหลังหมุน = invalid_grant เฉย ๆ (คำขอขนาน) ไม่ตัดการเชื่อม
+export const TOKEN_SWEEP_AFTER_MS = 7 * 24 * 3600_000; // A10 ▸ โทเคนที่หมดอายุเกิน 7 วัน = ลบ (ฉวยโอกาสตอนแลกรหัส)
 
 /** เพดาน (ตัวจำกัดถังใน Postgres · ข้าม instance) */
 //   🔴 ลูกข่ายที่โฮสต์ (claude.ai · ChatGPT) ยิงปลายทางโทเคน/ลงทะเบียนจาก IP ขาออกชุดเดียวของผู้ให้บริการ "แทนผู้ใช้ทุกคน" และ CIMD หนึ่งใบ
@@ -27,7 +30,14 @@ export const DCR_UNUSED_TTL_MS = 7 * 24 * 3600_000; // ลูกข่าย DCR
 export const LIMITS = {
   registerPerIpPerMin: 20,
   registerPerIpPerDay: 500,
-  registerGlobalPerDay: 5000,
+  // A4 ▸ ทั้งระบบไม่ใช่เพดานแข็งแล้ว (คนนอกยิงจนเต็มได้ ⇒ ทุกคนลงทะเบียนไม่ได้) — เกินระดับนี้ต่อวัน = "โหมดกดดัน": เพดานต่อ IP แคบลงมาก + log WARN
+  registerGlobalPressurePerDay: 2000,
+  registerPressurePerIpPerMin: 2,
+  registerPressurePerIpPerDay: 20,
+  cimdFetchPerIpPerMin: 30, // A6 ▸ ดึงเอกสาร CIMD (แคชไม่มี/หมดอายุ) ต่อ IP
+  cimdFetchPerIpPerDay: 300,
+  mcpBadTokenPerIpPerMin: 120, // A13 ▸ โทเคน leka_at_ ที่ไม่มีในระบบเลย ต่อ IP (โทเคนหมดอายุ/ถูกตัด ไม่นับ — ลูกข่ายที่โฮสต์ใช้ IP ร่วมกัน)
+  grantsPerUserPerTenant: 20, // A10 ▸ การเชื่อมที่ยังใช้งานต่อคนต่อร้าน — เชื่อมใหม่เกิน = ตัดอันที่ไม่ได้ใช้นานที่สุด
   tokenPerIpPerMin: 300,
   tokenPerDcrClientPerMin: 60,
   tokenPerCimdClientPerMin: 1200,
@@ -58,16 +68,25 @@ export const PATHS = {
   prm: "/.well-known/oauth-protected-resource",
 } as const;
 
-/** ลูกข่ายที่รู้จัก (โชว์ป้าย "รู้จัก" บนหน้าความยินยอม) — ตัดสินจาก "โฮสต์ของ redirect_uri" ไม่ใช่ชื่อที่ลูกข่ายอ้าง */
-export const KNOWN_REDIRECT_HOSTS: Readonly<Record<string, string>> = {
-  "claude.ai": "Claude",
-  "claude.com": "Claude",
-  "chatgpt.com": "ChatGPT",
-  "chat.openai.com": "ChatGPT",
+/**
+ * ลูกข่ายที่รู้จัก (ป้าย "ระบบยืนยันได้" บนหน้าความยินยอม + ส่ง error กลับแอปอัตโนมัติได้) — รอบแก้ 20 ธ.ค. (A3)
+ *   ตัดสินจาก "ที่อยู่เรียกกลับตรงตัว" (origin + path ตามเอกสารของผู้ให้บริการ) ไม่ใช่แค่โฮสต์ และไม่ใช่ชื่อที่ลูกข่ายอ้าง
+ *   ✔ Claude (Anthropic · support.anthropic.com/en/articles/11503834): https://claude.ai/api/mcp/auth_callback + https://claude.com/api/mcp/auth_callback
+ *   ✔ ChatGPT (OpenAI · developers.openai.com/apps-sdk/build/auth · ตรวจ 20 ธ.ค. 2026): ที่อยู่คงที่ https://chatgpt.com/connector_platform_oauth_redirect
+ *       (ใช้เมื่อเซิร์ฟเวอร์รองรับ RFC 9207 iss — ของเรารองรับ) + แบบต่อการเชื่อม https://chatgpt.com/connector/oauth/{callback_id}
+ *   ลูกข่ายที่มีหลาย redirect_uri = รู้จักเฉพาะเมื่อ "ทุกตัว" เป็นที่อยู่เรียกกลับที่รู้จัก (clients.knownClientName)
+ */
+export type KnownVendor = { name: string; vendor: string };
+export const KNOWN_CALLBACKS: Readonly<Record<string, KnownVendor>> = {
+  "https://claude.ai/api/mcp/auth_callback": { name: "Claude", vendor: "Anthropic" },
+  "https://claude.com/api/mcp/auth_callback": { name: "Claude", vendor: "Anthropic" },
+  "https://chatgpt.com/connector_platform_oauth_redirect": { name: "ChatGPT", vendor: "OpenAI" },
 };
-/** CIMD ของ Claude Code (เอกสารของ Anthropic เอง) — redirect เป็น loopback ⇒ รู้จักด้วย client_id ไม่ใช่โฮสต์ */
-export const KNOWN_CIMD_CLIENTS: Readonly<Record<string, string>> = {
-  "https://claude.ai/oauth/claude-code-client-metadata": "Claude Code",
+/** แบบที่มีตัวแปรในเอกสาร (ทั้งสตริงต้องตรง · ไม่มี query/fragment/พอร์ต) */
+export const KNOWN_CALLBACK_PATTERNS: readonly (readonly [RegExp, KnownVendor])[] = [[/^https:\/\/chatgpt\.com\/connector\/oauth\/[A-Za-z0-9_-]{1,128}$/, { name: "ChatGPT", vendor: "OpenAI" }]];
+/** CIMD ของ Claude Code (เอกสารบนโดเมนของ Anthropic เอง) — redirect เป็น loopback ⇒ รู้จักด้วย client_id ไม่ใช่ที่อยู่เรียกกลับ */
+export const KNOWN_CIMD_CLIENTS: Readonly<Record<string, KnownVendor>> = {
+  "https://claude.ai/oauth/claude-code-client-metadata": { name: "Claude Code", vendor: "Anthropic" },
 };
 
 export function isLoopbackHost(hostname: string): boolean {

@@ -7,8 +7,8 @@ import type { ConnectionView } from "@/lib/oauth/grants";
 
 const muted = "text-xs text-[color:var(--color-muted)]";
 
-export function OAuthConnections({ rows, owner, revoke }: { rows: ConnectionView[]; owner: boolean; revoke: (fd: FormData) => Promise<void> }) {
-  if (rows.length === 0) return <EmptyState text="ยังไม่มีแอปที่เชื่อมไว้ — เชื่อม Claude ได้ตามขั้นตอนในหัวข้อผู้ช่วย AI ภายนอกด้านบน" />;
+export function OAuthConnections({ rows, owner, revoke, tenantId }: { rows: ConnectionView[]; owner: boolean; revoke: (fd: FormData) => Promise<void>; /** หน้า /oauth/connections (หลายร้าน) ส่งร้านไปกับฟอร์ม */ tenantId?: string }) {
+  if (rows.length === 0) return <EmptyState text={tenantId ? "ยังไม่มีแอปที่เชื่อมไว้ในร้านนี้" : "ยังไม่มีแอปที่เชื่อมไว้ — เชื่อม Claude ได้ตามขั้นตอนในหัวข้อผู้ช่วย AI ภายนอกด้านบน"} />;
   return (
     <div className="flex flex-col gap-2" data-testid="oauth-connections">
       {owner && <p className={muted}>คุณเป็นเจ้าของร้าน จึงเห็นแอปที่ทุกคนในร้านเชื่อมไว้ และตัดได้ทุกรายการ</p>}
@@ -22,6 +22,9 @@ export function OAuthConnections({ rows, owner, revoke }: { rows: ConnectionView
             <div className={muted}>
               ส่งกลับไปที่ {c.redirectHost} · เชื่อมเมื่อ {formatThaiDateTime(c.createdAt)} · {c.lastUsedAt ? `ใช้ล่าสุด ${formatThaiDateTime(c.lastUsedAt)}` : "ยังไม่เคยใช้"}
             </div>
+            <div className={muted} data-testid="oauth-connection-systems">
+              ระบบที่ใช้ได้: {c.systems === null ? "ทุกระบบที่บัญชีนั้นใช้ได้ (เชื่อมก่อนมีตัวเลือก)" : c.systems.length ? c.systems.join(" · ") : "พื้นฐานเท่านั้น"} · เปลี่ยนระบบ = ตัดแล้วเชื่อมใหม่
+            </div>
             {owner && <div className={muted}>{c.mine ? "ของคุณ" : `ของ ${c.userLabel || "คนในร้าน"}`}</div>}
           </div>
           <div className="flex shrink-0 items-center gap-2">
@@ -33,7 +36,7 @@ export function OAuthConnections({ rows, owner, revoke }: { rows: ConnectionView
               confirmLabel="ยืนยันตัดการเชื่อม"
               danger
               action={revoke}
-              fields={{ id: c.id }}
+              fields={tenantId ? { id: c.id, tenantId } : { id: c.id }}
               testId={`oauth-connection-revoke-${c.id}`}
             />
           </div>

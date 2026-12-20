@@ -7,7 +7,7 @@ import { prisma, tenantDb } from "@/lib/core/db";
 import { evaluate } from "@/lib/core/rbac";
 import { writeAudit } from "@/lib/core/audit";
 import { aiMemberActor, type AiMemberActor } from "@/lib/ai/actor";
-import { ACCESS_PREFIX, mcpResource, oauthOrigin, scopeAllowsPropose } from "./config";
+import { ACCESS_PREFIX, GRANT_MAX_AGE_MS, mcpResource, oauthOrigin, scopeAllowsPropose } from "./config";
 import { findToken, revokeGrantFamily, sameHex, hashSecret } from "./tokens";
 
 export type OAuthPrincipal = {
@@ -20,9 +20,17 @@ export type OAuthPrincipal = {
   propose: boolean;
   actor: AiMemberActor;
   conversationId: string | null;
+  /** B1 ▸ ระบบที่เลือกตอนเชื่อม · null = การเชื่อมรุ่นก่อนมีตัวเลือก */
+  skills: string[] | null;
 };
 
-export type ResolveFail = { ok: false; status: 401 | 403; code: string; message: string };
+/** unknown = ไม่มีโทเคนนี้ในระบบเลย (ใช้นับเพดานต่อ IP ของโทเคนปลอม — A13) */
+export type ResolveFail = { ok: false; status: 401 | 403; code: string; message: string; unknown?: boolean };
+
+/** string[] จากคอลัมน์ JSON (อื่น ๆ = null) */
+export const skillsOfJson = (v: unknown): string[] | null => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : null);
+/** การเชื่อมเกินอายุสูงสุด (A10) */
+export const grantTooOld = (createdAt: Date, now = Date.now()) => now - createdAt.getTime() >= GRANT_MAX_AGE_MS;
 
 export const isOAuthAccessToken = (raw: string | null | undefined) => !!raw && raw.startsWith(ACCESS_PREFIX);
 
@@ -32,11 +40,17 @@ export async function resolveAccessToken(raw: string): Promise<{ ok: true; p: OA
   if (!o.ok) return { ok: false, status: 401, code: "invalid_token", message: "OAuth ยังไม่ได้ตั้งค่าบนเซิร์ฟเวอร์นี้" };
   const t = await findToken(raw, "access");
   const dead: ResolveFail = { ok: false, status: 401, code: "invalid_token", message: "โทเคนไม่ถูกต้อง หมดอายุ หรือการเชื่อมถูกตัดแล้ว — เชื่อมใหม่อีกครั้ง" };
-  if (!t || t.revokedAt || t.expiresAt.getTime() <= Date.now()) return dead;
+  if (!t) return { ...dead, unknown: true };
+  if (t.revokedAt || t.expiresAt.getTime() <= Date.now()) return dead;
   // audience (RFC 8707): โทเคนต้องออกให้ปลายทางนี้ ณ origin ตามแบบปัจจุบัน
   if (!sameHex(hashSecret(t.resource), hashSecret(mcpResource(o.origin)))) return dead;
   const g = await prisma.mcpOAuthGrant.findFirst({ where: { id: t.grantId, tenantId: t.tenantId } });
   if (!g || g.revokedAt || g.clientId !== t.clientId) return dead;
+  if (grantTooOld(g.createdAt)) {
+    // A10 ▸ เกิน 365 วันนับจากอนุญาต = ต้องอนุญาตใหม่ (ตัดการเชื่อมพร้อมเหตุผล)
+    await revokeGrantFamily(g.tenantId, g.id, { userId: null, reason: "max_age" });
+    return { ...dead, message: "การเชื่อมนี้ครบอายุ 1 ปีแล้ว — เชื่อมใหม่และกดอนุญาตอีกครั้ง" };
+  }
   const m = await prisma.membership.findUnique({ where: { userId_tenantId: { userId: g.userId, tenantId: g.tenantId } }, include: { tenant: { select: { status: true } } } });
   if (!m || !m.acceptedAt) return { ok: false, status: 401, code: "invalid_token", message: "บัญชีที่เชื่อมไว้ไม่ได้เป็นสมาชิกของร้านนี้แล้ว" };
   if (m.tenant.status === "SUSPENDED" || m.tenant.status === "CLOSED") return { ok: false, status: 403, code: "tenant_suspended", message: "ร้านนี้ถูกระงับการใช้งาน" };
@@ -50,7 +64,7 @@ export async function resolveAccessToken(raw: string): Promise<{ ok: true; p: OA
   }
   return {
     ok: true,
-    p: { tenantId: g.tenantId, userId: g.userId, grantId: g.id, clientId: g.clientId, clientName: g.clientName, scope: t.scope, propose: scopeAllowsPropose(t.scope), actor, conversationId: g.conversationId },
+    p: { tenantId: g.tenantId, userId: g.userId, grantId: g.id, clientId: g.clientId, clientName: g.clientName, scope: t.scope, propose: scopeAllowsPropose(t.scope), actor, conversationId: g.conversationId, skills: skillsOfJson(g.skills) },
   };
 }
 
@@ -62,13 +76,18 @@ export const grantRoomTitle = (clientName: string) => `ผู้ช่วยภ�
  *   รหัสห้อง = `u~<userId>~…` (newConversationId ของ actor คน) ⇒ เจ้าของห้อง = คนที่เชื่อม · การมองเห็น/การกดยืนยันใช้ด่านเดิมทุกข้อ
  */
 export async function grantConversation(p: Pick<OAuthPrincipal, "tenantId" | "grantId" | "clientName" | "actor" | "conversationId">): Promise<string> {
-  if (p.conversationId) return p.conversationId;
-  const { newConversationId } = await import("@/lib/ai/conversation-owner");
   const db = tenantDb({ tenantId: p.tenantId });
+  // A12 ▸ ห้องที่จำไว้ต้องยังอยู่ (ไม่ถูกลบ/ไม่ถูกปัดลบในแอป deletedAt) และเป็นห้องของคนนี้ในร้านนี้ (u~<userId>~…) — ไม่ใช่ ⇒ สร้างใหม่เงียบ ๆ แล้วจำห้องใหม่
+  if (p.conversationId) {
+    const mine = p.conversationId.startsWith(`u~${p.actor.userId}~`);
+    const alive = mine ? await db.aiConversation.findFirst({ where: { id: p.conversationId, deletedAt: null }, select: { id: true } }) : null;
+    if (alive) return p.conversationId;
+  }
+  const { newConversationId } = await import("@/lib/ai/conversation-owner");
   const id = newConversationId({ tenantId: p.tenantId, actor: p.actor });
   await db.aiConversation.create({ data: { id, tenantId: p.tenantId, title: grantRoomTitle(p.clientName) } });
-  // แข่งกันสร้าง: ผู้ชนะคือคนแรกที่ตั้งค่า · ห้องของผู้แพ้ไม่มีอะไรอยู่ (ไม่ใช้)
-  const set = await prisma.mcpOAuthGrant.updateMany({ where: { id: p.grantId, tenantId: p.tenantId, conversationId: null }, data: { conversationId: id } });
+  // แข่งกันสร้าง: ผู้ชนะคือคนแรกที่ตั้งค่า (ค่าเดิม = ห้องที่หาย/ไม่มี) · ห้องของผู้แพ้ไม่มีอะไรอยู่ (ไม่ใช้)
+  const set = await prisma.mcpOAuthGrant.updateMany({ where: { id: p.grantId, tenantId: p.tenantId, conversationId: p.conversationId ?? null }, data: { conversationId: id } });
   if (set.count === 1) return id;
   const g = await prisma.mcpOAuthGrant.findFirst({ where: { id: p.grantId, tenantId: p.tenantId }, select: { conversationId: true } });
   return g?.conversationId ?? id;
@@ -92,6 +111,8 @@ export type ConnectionView = {
   lastUsedAt: Date | null;
   mine: boolean;
   userLabel: string;
+  /** B1 ▸ ชื่อระบบที่แอปนี้ใช้ได้ · null = ทุกระบบที่คนนั้นใช้ได้ (การเชื่อมรุ่นก่อนมีตัวเลือก) */
+  systems: string[] | null;
 };
 
 /** การเชื่อมที่ยังใช้งานของร้านนี้ที่ผู้ดูเห็น: ของตัวเองเสมอ · เจ้าของร้าน (OWNER) เห็นของทุกคนในร้าน */
@@ -105,6 +126,7 @@ export async function listConnections(tenantId: string, viewer: { userId: string
   const userIds = [...new Set(rows.map((r) => r.userId))];
   const users = userIds.length ? await prisma.user.findMany({ where: { id: { in: userIds } }, select: { id: true, name: true, email: true } }) : [];
   const label = new Map(users.map((u) => [u.id, u.name || u.email]));
+  const { skillLabels } = await import("./skill-choice"); // โหลดทะเบียนเครื่องมือเฉพาะตอนแสดงรายการ (ไฟล์นี้ถูก import จากกล่องงานเข้า/แผงแชท)
   return rows.map((r) => ({
     id: r.id,
     clientName: r.clientName,
@@ -115,6 +137,7 @@ export async function listConnections(tenantId: string, viewer: { userId: string
     lastUsedAt: r.lastUsedAt,
     mine: r.userId === viewer.userId,
     userLabel: label.get(r.userId) ?? "",
+    systems: skillLabels(skillsOfJson(r.skills)),
   }));
 }
 
@@ -127,4 +150,25 @@ export async function revokeConnection(tenantId: string, grantId: string, by: { 
   await revokeGrantFamily(tenantId, grantId, { userId: by.userId, reason: mine ? "user" : "owner" });
   await writeAudit({ tenantId, actorId: by.userId, action: "mcp.oauth.revoke", targetType: "McpOAuthGrant", targetId: grantId, after: { client: g.clientName, ofUser: g.userId, byOwner: !mine } });
   return { ok: true };
+}
+
+/**
+ * A9 ▸ ตัดการเชื่อมทั้งหมดของคนหนึ่ง (ในร้านหนึ่ง หรือทุกร้านเมื่อ tenantId = null) + audit ต่อการเชื่อม — ไม่ throw
+ *   เรียกจาก: ถอนสิทธิ์สมาชิก (staff/service.revokeStaffAccess · HR สิ้นสุดการจ้างที่ถอนสิทธิ์แอป) · ลดสิทธิ์จนไม่มี ai.chat.send (updateStaffAccess) · ลบบัญชี
+ *   คำขอของโทเคนเดิมล้มอยู่แล้วตั้งแต่ถอน (โหลดสมาชิกภาพทุกคำขอ) — ตรงนี้ปิด "ช่องเชิญกลับ": เชิญกลับแล้วต้องอนุญาตใหม่
+ */
+export async function revokeUserGrants(tenantId: string | null, userId: string, by: { actorId: string | null; reason: string }): Promise<number> {
+  try {
+    const rows = await prisma.mcpOAuthGrant.findMany({ where: { userId, revokedAt: null, ...(tenantId ? { tenantId } : {}) }, select: { id: true, tenantId: true, clientName: true } });
+    let n = 0;
+    for (const g of rows) {
+      if (await revokeGrantFamily(g.tenantId, g.id, { userId: by.actorId, reason: by.reason })) {
+        n++;
+        await writeAudit({ tenantId: g.tenantId, actorId: by.actorId, ...(by.actorId ? {} : { actorType: "SYSTEM" as const }), action: "mcp.oauth.revoke", targetType: "McpOAuthGrant", targetId: g.id, after: { client: g.clientName, ofUser: userId, reason: by.reason } });
+      }
+    }
+    return n;
+  } catch {
+    return 0;
+  }
 }

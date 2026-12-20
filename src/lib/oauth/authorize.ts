@@ -2,13 +2,17 @@
 //
 // ลำดับการตรวจ (OAuth 2.1 §4.1.2.1 · RFC 6749 §4.1.2.1):
 //   1) client_id / redirect_uri ใช้ไม่ได้ ⇒ "แสดงข้อผิดพลาดบนหน้า" เท่านั้น — 🔴 ไม่มีวัน redirect ไปที่อยู่ที่ไม่ได้ลงทะเบียน
-//   2) อย่างอื่นผิด (response_type ≠ code · ไม่มี PKCE / ไม่ใช่ S256 · resource ไม่ใช่ปลายทางของเรา · prompt=none) ⇒ redirect กลับ
-//      redirect_uri ที่ตรวจแล้วพร้อม error + state + iss (RFC 9207)
+//   2) อย่างอื่นผิด (response_type ≠ code · ไม่มี PKCE / ไม่ใช่ S256 · resource ไม่ใช่ปลายทางของเรา · prompt=none) ⇒ error + state + iss (RFC 9207)
+//      ไปที่ redirect_uri ที่ตรวจแล้ว — รอบแก้ 20 ธ.ค. (A1): ส่งกลับ "อัตโนมัติ" เฉพาะลูกข่ายที่รู้จัก (ที่อยู่เรียกกลับตรงตัว · clients.knownClientVendor)
+//      ลูกข่ายอื่น (ใครก็ลงทะเบียน DCR ด้วย redirect ไปเว็บตัวเองได้) ⇒ แสดงข้อผิดพลาดบนหน้า + โฮสต์ปลายทาง + ปุ่ม "กลับไปที่แอป" ที่คนต้องกดเอง
+//      (ไม่เช่นนั้นหน้านี้กลายเป็นตัวเด้งไปเว็บใดก็ได้โดยไม่ต้องล็อกอิน/ไม่ต้องกด) · ไม่อนุญาตหลังคนกดบนหน้าความยินยอม = ส่งกลับเสมอ
+//   resource ไม่ส่งมา ⇒ ใช้ปลายทางเดียวของเรา (B3 · เซิร์ฟเวอร์นี้มี audience เดียว) · ส่งมาแต่ไม่ใช่ของเรา = invalid_target
 //   ทุกการตัดสินของคน (server action ของหน้าความยินยอม) ตรวจคำขอซ้ำทั้งชุดก่อนออกรหัส — ไม่เชื่อค่าในฟอร์ม
 import { prisma } from "@/lib/core/db";
 import { evaluate } from "@/lib/core/rbac";
-import { CODE_PREFIX, CODE_TTL_MS, normalizeResource, oauthOrigin, parseScope, scopeString } from "./config";
-import { claimsKnownName, displayNameOf, knownClientName, resolveClient, touchClient, type ClientDeps, type OAuthClient } from "./clients";
+import { CODE_PREFIX, CODE_TTL_MS, mcpResource, normalizeResource, oauthOrigin, parseScope, scopeString } from "./config";
+import { claimsKnownName, displayNameOf, knownClientVendor, resolveClient, touchClient, type ClientDeps, type OAuthClient } from "./clients";
+import { sanitizeSkillChoice } from "./skill-choice";
 import { isLoopbackRedirect, redirectHostOf, redirectMatches } from "./redirect";
 import { CHALLENGE_RE, hashSecret, newSecret } from "./tokens";
 
@@ -19,8 +23,10 @@ export type AuthorizeParams = Partial<Record<(typeof AUTHORIZE_PARAMS)[number], 
 export type AuthorizeRequest = {
   client: OAuthClient;
   clientName: string;
-  /** ชื่อที่ระบบยืนยันได้จากโฮสต์ redirect / CIMD ที่รู้จัก · null = ไม่รู้จัก */
+  /** ชื่อที่ระบบยืนยันได้จากที่อยู่เรียกกลับ / CIMD ที่รู้จัก · null = ไม่รู้จัก */
   knownAs: string | null;
+  /** ผู้ให้บริการของแอปที่รู้จัก (Anthropic · OpenAI) */
+  knownVendor: string | null;
   /** ชื่อที่อ้างคล้ายแอปดัง แต่ระบบยืนยันไม่ได้ ⇒ เตือนแรง */
   impersonationRisk: boolean;
   redirectUri: string;
@@ -37,7 +43,9 @@ export type AuthorizeRequest = {
 export type AuthorizeCheck =
   | { ok: true; req: AuthorizeRequest }
   | { ok: false; kind: "display"; title: string; detail: string }
-  | { ok: false; kind: "redirect"; url: string };
+  | { ok: false; kind: "redirect"; url: string }
+  /** A1 ▸ ลูกข่ายที่ไม่รู้จัก: แสดงบนหน้า + โฮสต์ + ปุ่มให้คนกดเองไป url (ไม่เด้งอัตโนมัติ) */
+  | { ok: false; kind: "confirm_redirect"; url: string; host: string; title: string; detail: string };
 
 const first = (v: unknown): string | undefined => (typeof v === "string" ? v : Array.isArray(v) && typeof v[0] === "string" ? v[0] : undefined);
 
@@ -68,14 +76,14 @@ export function errorRedirect(redirectUri: string, error: string, description: s
   return u.toString();
 }
 
-export async function checkAuthorizeRequest(raw: AuthorizeParams | { duplicate: string }, deps?: ClientDeps): Promise<AuthorizeCheck> {
+export async function checkAuthorizeRequest(raw: AuthorizeParams | { duplicate: string }, deps?: ClientDeps, opts: { ip?: string | null } = {}): Promise<AuthorizeCheck> {
   const o = oauthOrigin();
   if (!o.ok) return { ok: false, kind: "display", title: "ยังเชื่อมผู้ช่วยภายนอกไม่ได้", detail: "ระบบยังไม่ได้ตั้งที่อยู่หลักของเว็บสำหรับการเชื่อมต่อ — แจ้งทีมเลขา" };
   const issuer = o.origin;
   if ("duplicate" in raw) return { ok: false, kind: "display", title: "คำขอไม่ถูกต้อง", detail: `พารามิเตอร์ ${raw.duplicate} ถูกส่งมาซ้ำ` };
   const p = raw;
   if (!p.client_id) return { ok: false, kind: "display", title: "คำขอไม่ถูกต้อง", detail: "ไม่ได้ระบุแอปที่ขอเชื่อม (client_id)" };
-  const c = await resolveClient(p.client_id, deps);
+  const c = await resolveClient(p.client_id, deps, { ip: opts.ip });
   if (!c.ok) return { ok: false, kind: "display", title: "ไม่รู้จักแอปนี้", detail: c.reason };
   if (!p.redirect_uri) return { ok: false, kind: "display", title: "คำขอไม่ถูกต้อง", detail: "ไม่ได้ระบุที่อยู่ที่จะส่งกลับ (redirect_uri)" };
   if (!redirectMatches(p.redirect_uri, c.client.redirectUris)) {
@@ -83,17 +91,22 @@ export async function checkAuthorizeRequest(raw: AuthorizeParams | { duplicate: 
   }
   const redirectUri = p.redirect_uri;
   const state = p.state ?? null;
-  const bad = (error: string, d: string): AuthorizeCheck => ({ ok: false, kind: "redirect", url: errorRedirect(redirectUri, error, d, state, issuer) });
+  const vendor = knownClientVendor(c.client, redirectUri);
+  const bad = (error: string, d: string): AuthorizeCheck => {
+    const url = errorRedirect(redirectUri, error, d, state, issuer);
+    if (vendor) return { ok: false, kind: "redirect", url };
+    return { ok: false, kind: "confirm_redirect", url, host: redirectHostOf(redirectUri), title: "คำขอเชื่อมต่อไม่ถูกต้อง", detail: ERROR_TH[error] ?? "แอปส่งคำขอที่ระบบรับไม่ได้" };
+  };
   if (p.response_type !== "code") return bad("unsupported_response_type", "only response_type=code is supported");
   if (!p.code_challenge) return bad("invalid_request", "PKCE is required: send code_challenge with code_challenge_method=S256");
   if (p.code_challenge_method !== "S256") return bad("invalid_request", "code_challenge_method must be S256");
   if (!CHALLENGE_RE.test(p.code_challenge)) return bad("invalid_request", "code_challenge must be base64url(SHA-256(code_verifier)) (43 characters)");
-  if (!p.resource) return bad("invalid_target", `the resource parameter (RFC 8707) is required — use ${issuer}/api/v1/mcp`);
-  const resource = normalizeResource(p.resource, issuer);
+  // B3 ▸ ไม่ส่ง resource = ปลายทางเดียวของเรา · ส่งมาแต่ไม่ใช่ของเรา = invalid_target
+  const resource = p.resource ? normalizeResource(p.resource, issuer) : mcpResource(issuer);
   if (!resource) return bad("invalid_target", "this authorization server only issues tokens for its own MCP endpoint");
   if (p.prompt === "none") return bad("consent_required", "the user must approve this connection");
   const sc = parseScope(p.scope);
-  const knownAs = knownClientName(c.client, redirectUri);
+  const knownAs = vendor?.name ?? null;
   const clientName = displayNameOf(c.client);
   return {
     ok: true,
@@ -101,6 +114,7 @@ export async function checkAuthorizeRequest(raw: AuthorizeParams | { duplicate: 
       client: c.client,
       clientName,
       knownAs,
+      knownVendor: vendor?.vendor ?? null,
       impersonationRisk: !knownAs && claimsKnownName(clientName),
       redirectUri,
       redirectHost: redirectHostOf(redirectUri),
@@ -114,6 +128,14 @@ export async function checkAuthorizeRequest(raw: AuthorizeParams | { duplicate: 
   };
 }
 
+/** ข้อความไทยของ error ที่หน้าแสดงเมื่อไม่ส่งกลับอัตโนมัติ (A1) */
+const ERROR_TH: Record<string, string> = {
+  unsupported_response_type: "แอปขอรูปแบบการเชื่อมที่ระบบไม่รองรับ",
+  invalid_request: "คำขอของแอปไม่มีการป้องกันที่จำเป็น (PKCE) หรือส่งค่ามาไม่ครบ",
+  invalid_target: "แอปขอเชื่อมกับปลายทางที่ไม่ใช่ของเลขา",
+  consent_required: "แอปขอเชื่อมโดยไม่ให้คุณกดอนุญาต ซึ่งระบบไม่ยอม",
+};
+
 // ── การตัดสินของคน ─────────────────────────────────────────────────────────────
 
 /** คนนี้เชื่อมผู้ช่วยภายนอกกับร้านนี้ได้ไหม = เป็นสมาชิกที่รับคำเชิญแล้ว · ร้านไม่ถูกระงับ · ใช้ผู้ช่วยในแอปได้ (`ai.chat.send` ด่านเดียวกับแผงผู้ช่วย) */
@@ -126,7 +148,8 @@ export async function memberCanConnect(userId: string, tenantId: string): Promis
   return { ok: true, tenantName: m.tenant.name };
 }
 
-export type Decision = { userId: string; tenantId: string; allow: boolean; readOnly: boolean };
+/** skills: ระบบที่คนเลือกบนหน้าความยินยอม (B1) — null = ฟอร์มไม่ได้ส่งมา ⇒ ใช้ชุดเริ่มต้น (ไม่ใช่ "ทุกอย่าง") */
+export type Decision = { userId: string; tenantId: string; allow: boolean; readOnly: boolean; skills?: string[] | null; ip?: string | null };
 
 /**
  * ผลการกดของคน → URL ที่ต้องพาเบราว์เซอร์ไป
@@ -134,14 +157,16 @@ export type Decision = { userId: string; tenantId: string; allow: boolean; readO
  *   ร้านที่เลือกต้องผ่าน `memberCanConnect` ณ ตอนกด · คำขอผิดชนิด "แสดงบนหน้า" = { display }
  */
 export async function decideAuthorization(params: AuthorizeParams | { duplicate: string }, d: Decision, deps?: ClientDeps): Promise<{ url: string } | { display: { title: string; detail: string } }> {
-  const chk = await checkAuthorizeRequest(params, deps);
-  if (!chk.ok) return chk.kind === "redirect" ? { url: chk.url } : { display: { title: chk.title, detail: chk.detail } };
+  const chk = await checkAuthorizeRequest(params, deps, { ip: d.ip });
+  if (!chk.ok) return chk.kind === "redirect" ? { url: chk.url } : { display: { title: chk.title, detail: chk.kind === "confirm_redirect" ? `${chk.detail} (แอปปลายทาง ${chk.host})` : chk.detail } };
   const r = chk.req;
   if (!d.allow) return { url: errorRedirect(r.redirectUri, "access_denied", "the user denied the request", r.state, r.issuer) };
   const can = await memberCanConnect(d.userId, d.tenantId);
   if (!can.ok) return { display: { title: "เชื่อมกับร้านนี้ไม่ได้", detail: can.reason } };
   const code = newSecret(CODE_PREFIX);
   const scope = scopeString(!(d.readOnly || r.readOnlyRequested));
+  // B1 ▸ ระบบที่เลือก ∩ ระบบที่คนนี้ใช้ได้จริงในร้านนี้ (ค่าในฟอร์มแก้ได้ — ไม่เชื่อ) · ขยายสกิลที่ติดมา (account_* → account)
+  const skills = await sanitizeSkillChoice(d.userId, d.tenantId, d.skills ?? null);
   await prisma.mcpOAuthCode.create({
     data: {
       codeHash: hashSecret(code),
@@ -150,6 +175,7 @@ export async function decideAuthorization(params: AuthorizeParams | { duplicate:
       codeChallenge: r.codeChallenge,
       resource: r.resource,
       scope,
+      skills,
       userId: d.userId,
       tenantId: d.tenantId,
       expiresAt: new Date(Date.now() + CODE_TTL_MS),
