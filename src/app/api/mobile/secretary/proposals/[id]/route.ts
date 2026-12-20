@@ -1,6 +1,7 @@
 // GET /api/mobile/secretary/proposals/[id] — ข้อเสนอเดียวแบบข้อความเต็ม (MCP มือถือ 20 ธ.ค.) · x-tenant-id = ร้านของรายการ
 //   หน้าอ่านเต็มของกล่องรออนุมัติ: กล่องรวมตัด summary ที่ 200 ตัวอักษร (`summaryTruncated`) ⇒ แอปโหลดฉบับเต็มที่นี่ก่อนให้กดอนุมัติ
-//   ด่านมองเห็น = ตัวเดียวกับกล่องรวม (`inboxProposalFull`) · ไม่เห็น/ไม่พบ = 404 · ไม่มี payload · `status` บอกว่ายังรออยู่ไหม
+//   ด่านมองเห็น = ตัวเดียวกับกล่องรวม (`inboxProposalFull`) · ไม่เห็น/ไม่พบ/ยังเตรียมไม่เสร็จ (WORKING#) = 404 · ไม่มี payload ·
+//   ไม่ PENDING หรือหมดอายุ = ส่งแค่ `status` (ไม่มี summary)
 import { inboxProposalFull } from "@/lib/ai/secretary/inbox";
 import { kindLabelsOf } from "@/lib/ai/secretary/dto";
 import { gate, idParam, notFound, ok, withRateLimit, type RouteCtx, withErrors } from "../../_shared";

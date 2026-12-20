@@ -87,3 +87,14 @@ export async function keyRoomOrigins(tenantId: string, conversationIds: readonly
   }
   return out;
 }
+
+/**
+ * MCP มือถือ (20 ธ.ค. รอบ 2) ▸ บทสนทนาที่ไม่ได้สร้างโดยคนในร้าน (ห้องของคีย์ API `k~…` · งานภายใน `s~…`) — ดูจากรหัสอย่างเดียว ·
+ *   คนในร้าน (เจ้าของร้านเห็นห้องเหล่านี้ได้) ห้ามส่งข้อความต่อในห้องนี้: ข้อเสนอที่เกิดในเทิร์นนั้นจะถูกนับเป็นของคีย์/งานภายใน
+ *   ⇒ ประตูส่งแชทของคน (แอป `chat/send` · เว็บ `sendAiMessageAction` · ผู้ช่วยหน้าสมาชิก) ตอบ 409/ข้อความ `NON_MEMBER_ROOM_NOTE`
+ */
+export const isNonMemberConversation = (conversationId: string | null | undefined): boolean => {
+  const c = conversationCreatorOf(typeof conversationId === "string" ? conversationId.trim() : "");
+  return c?.kind === "apiKey" || c?.kind === "system";
+};
+export const NON_MEMBER_ROOM_NOTE = "ห้องนี้เป็นของผู้ช่วยภายนอกหรืองานอัตโนมัติ — ดูได้อย่างเดียว ส่งข้อความต่อในห้องนี้ไม่ได้ (เริ่มแชทใหม่แทน)";

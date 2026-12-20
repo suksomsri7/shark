@@ -77,7 +77,7 @@ export const KIND_LABEL_TH: Readonly<Record<StaticProposalKind, string>> = {
   coupon_set_active: "เปิด/ปิดคูปอง",
   inventory_update_item: "แก้ข้อมูลสินค้า",
   inventory_transfer: "โอนสต็อก",
-  inventory_archive_item: "เก็บสินค้าเข้ากรุ",
+  inventory_archive_item: "เก็บสินค้าถาวร (เลิกขาย)",
 };
 
 const has = (k: string): k is StaticProposalKind => Object.prototype.hasOwnProperty.call(KIND_LABEL_TH, k);
