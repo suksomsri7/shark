@@ -23,6 +23,7 @@ const COLOR: Record<string, SysKey> = {
   kanban: "kb",
   kb: "kb",
   chat: "chat",
+  meeting: "chat", // แชทภายในองค์กร — สีแชท ป้าย "ทีม" (sec.ks.meeting)
   booking: "bk",
   queue: "bk",
   calendar: "bk",
@@ -45,7 +46,11 @@ export function sysLabelKey(module: string): I18nKey | null {
   return k in th ? (k as I18nKey) : null;
 }
 
-/** คีย์ป้ายย่อของกล่องสี (SysBadge solid · .k ของแบบ: CRM/POS/บัญชี/งาน/แชท …) ตามสีระบบของโมดูล */
+/**
+ * คีย์ป้ายย่อของกล่องสี (SysBadge solid · .k ของแบบ: CRM/POS/บัญชี/งาน/แชท …) ตามสีระบบของโมดูล ·
+ *   โมดูลที่ใช้สีร่วมแต่ชื่อป้ายของสีไม่ตรง (สต็อกใช้สี POS · คลังความรู้ใช้สีบอร์ดงาน · แชททีมใช้สีแชท …) มีป้ายของตัวเอง `sec.ks.<module>` (สีเดิม)
+ */
 export function sysShortKey(module: string): I18nKey {
-  return `sec.k.${sysColor(module)}` as I18nKey;
+  const own = `sec.ks.${module}`;
+  return (own in th ? own : `sec.k.${sysColor(module)}`) as I18nKey;
 }

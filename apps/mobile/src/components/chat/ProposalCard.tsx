@@ -52,6 +52,8 @@ export function ProposalCard({
         {destructive ? "ผู้ช่วยขอยืนยันการลบ/ยกเลิกถาวร" : "ผู้ช่วยขอยืนยันก่อนทำ"}
       </Text>
       <Text style={styles.summary}>{proposal.summary}</Text>
+      {/* ยืนยันแล้วไม่ผ่าน (ข้อมูลเปลี่ยน/สิทธิ์ไม่พอ) — การ์ดยังรออยู่ + เหตุผลจากเซิร์ฟเวอร์ */}
+      {proposal.note ? <Text style={[styles.doneNote, { color: C.danger }]}>{proposal.note}</Text> : null}
       <View style={styles.actions}>
         <Pressable
           onPress={onConfirm}

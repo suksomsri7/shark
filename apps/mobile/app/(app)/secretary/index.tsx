@@ -9,6 +9,8 @@
 //     ไม่มีปุ่ม + บนแถบบนแล้ว (สั่งงานใหม่ = ปุ่มลอย Lekaa ทุกจอ)
 // 14 พ.ย. (เจ้าของสั่ง): ไม่มีชื่อกิจการใหญ่/บรรทัดสถานะ (ไอคอนกิจการอยู่ซ้ายของแถบบนแล้ว) · ไม่มีช่องสั่งงานล่าง (หน้ารวมห้อง · สั่งใหม่ = ปุ่ม + บนแถบ)
 // CAL2.5 (แบบ cal-1.png จอ 2): การ์ด "วันนี้" ของปฏิทิน (TodayCard · GET calendar/today) ใต้ช่องค้นหา · หน้าว่าง (C3) = บนสุด · ไม่มีเรื่อง = ไม่แสดง
+// MCP มือถือ (20 ธ.ค.): มีรายการรออนุมัติ (badge เลขา = รายการที่ฉันอนุมัติได้ของกิจการนี้) ⇒ การ์ด "รอคุณอนุมัติ N รายการ" บนสุด → /secretary/inbox
+//   (งานจากผู้ช่วยภายนอกไม่มีห้อง — เดิมหน้านี้ขึ้น "สั่งงานแรกได้เลย" ทั้งที่มีงานรอ)
 // ข้อความทั้งหมดผ่าน i18n · สเกล R-UI1: ระยะแนวตั้ง = แบบ × 0.73 (F.v) · ตัวอักษรตาม tokens.type
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Pressable, RefreshControl, ScrollView, StyleSheet, View } from "react-native";
@@ -28,6 +30,7 @@ import {
   normalizeSuggestions,
   refreshZoneBadges,
   secGet,
+  useZoneBadgeCounts,
   type RoomCard as Room,
   type RoomStatus,
 } from "@/src/api/secretary";
@@ -60,6 +63,7 @@ export default function SecretaryHome() {
   const insets = useSafeAreaInsets();
   const { activeTenantId, user } = useAuth();
   const userId = user?.id ?? null;
+  const pending = useZoneBadgeCounts().secretary;
 
   const [rooms, setRooms] = useState<Room[] | null>(null);
   const [denied, setDenied] = useState(false);
@@ -183,6 +187,28 @@ export default function SecretaryHome() {
       >
         {wide ? null : topBar}
 
+        {!denied && pending > 0 ? (
+          <Pressable
+            testID="sec-home-pending"
+            accessibilityRole="button"
+            onPress={() => router.push("/secretary/inbox")}
+            style={[glassStyle(c, radii.sugg), styles.pending, { borderColor: c.approval.border }]}
+          >
+            <View style={[styles.pendingN, { backgroundColor: c.warn.bg }]}>
+              <Text style={[styles.pendingNT, { color: c.warn.fg }]}>{pending > 99 ? "99+" : pending}</Text>
+            </View>
+            <View style={styles.sx}>
+              <Text style={[styles.pendingT, { color: c.text }]} numberOfLines={1}>
+                {t("sec.home.pendingTitle", { n: pending })}
+              </Text>
+              <Text style={[styles.ss, { color: c.textMuted }]} numberOfLines={1}>
+                {t("sec.home.pendingSub")}
+              </Text>
+            </View>
+            <Icon name="chevron-right" size={16} />
+          </Pressable>
+        ) : null}
+
         {denied ? (
           <Glass testID="sec-home-denied" style={styles.denied}>
             <Icon name="lock" size={22} color={c.textMuted} />
@@ -268,6 +294,10 @@ const styles = StyleSheet.create({
   sec: { marginTop: 22, fontSize: 12, lineHeight: 16, letterSpacing: 1 },
   sugg: { flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 10, paddingHorizontal: 14, marginTop: 8 },
   sx: { flex: 1, minWidth: 0 },
+  pending: { flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 12, paddingHorizontal: 14, marginTop: F.v(22), borderWidth: 1 },
+  pendingN: { minWidth: 34, height: 34, borderRadius: 17, paddingHorizontal: 8, alignItems: "center", justifyContent: "center" },
+  pendingNT: { fontSize: T.sub + 1, fontWeight: "700" },
+  pendingT: { fontSize: F.row, lineHeight: 20, fontWeight: "700" },
   st: { fontSize: F.row, lineHeight: 20 },
   ss: { fontSize: F.rowSub, lineHeight: 17 },
 });

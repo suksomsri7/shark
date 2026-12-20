@@ -88,6 +88,8 @@ const PATH_ID = {
   "secretary/rooms/[id]/retry": "/api/mobile/secretary/rooms/[id]/retry",
   // Lekaa FAB ▸ คำตอบการ์ด "หมายถึงหน้านี้ใช่ไหม" (CONTEXT_CONFIRM)
   "secretary/rooms/[id]/page-context": "/api/mobile/secretary/rooms/[id]/page-context",
+  // MCP มือถือ (20 ธ.ค.) ▸ ข้อเสนอเดียวแบบข้อความเต็ม (หน้าอ่านเต็มของกล่องรวม)
+  "secretary/proposals/[id]": "/api/mobile/secretary/proposals/[id]",
   "secretary/proposals/[id]/approve": "/api/mobile/secretary/proposals/[id]/approve",
   "secretary/proposals/[id]/reject": "/api/mobile/secretary/proposals/[id]/reject",
   "secretary/proposals/[id]/edit": "/api/mobile/secretary/proposals/[id]/edit",
@@ -164,7 +166,8 @@ export type RoomCard = {
 
 export type Suggestion = { key: string; system: string; title: string; instruction: string };
 export type Frequent = { title: string; instruction: string };
-export type AccessItem = { module: string; level: "OFF" | "READ" | "DRAFT" | "AUTO" | string };
+/** `label` = ชื่อไทยของเซิร์ฟเวอร์ (ใช้เมื่อแอปไม่มีคำของตัวเอง) · `alwaysOn` = แถวที่ปิดไม่ได้ (เช่น `ai`) — แสดงแบบอ่านอย่างเดียว */
+export type AccessItem = { module: string; level: "OFF" | "READ" | "DRAFT" | "AUTO" | string; label?: string; alwaysOn?: boolean };
 export type InboxCount = { total: number; canApprove: number };
 /** GET secretary/badges (S1.14c) — approvals = รออนุมัติของกิจการนี้ · customers = ห้องลูกค้าที่ยังไม่อ่าน · team = คำเชิญ + ขอให้ช่วย + เรื่องช่วยเหลือ */
 export type ZoneBadgesRes = { approvals: number; customers: number; team: { invites: number; help: number; support: number; /** B27 ข้อความแชททีมที่ยังไม่อ่าน · เซิร์ฟเวอร์เก่าไม่ส่ง = 0 */ messages?: number }; total: number; /** CAL (R-CAL-19 · สัญญา 32 §8.1): เรื่องวันนี้ที่ยังไม่เสร็จ · ไม่รวมใน total · เซิร์ฟเวอร์เก่าไม่ส่ง = 0 */ calendar?: number };
@@ -296,7 +299,7 @@ function afterAction<T>(path: string, p: Promise<T>): Promise<T> {
 
 // ───────── เส้นที่มี [id] (S2.4 ห้องงาน · ชื่อ/รูปตาม S1.14 docs/api/SECRETARY-API.md) ─────────
 /** ผลอนุมัติ (200 เสมอ · ไม่ผ่าน = ok:false + note ไทย) · DESTRUCTIVE ที่ยังไม่ยืนยัน 2 ชั้น ⇒ needsSecondConfirm */
-export type ApproveRes = { ok: boolean; note?: string; needsSecondConfirm?: boolean; why?: string; doneCount?: number; results?: { summary?: string; ok?: boolean; note?: string }[] };
+export type ApproveRes = { ok: boolean; note?: string; needsSecondConfirm?: boolean; needsFullView?: boolean; why?: string; doneCount?: number; results?: { summary?: string; ok?: boolean; note?: string }[] };
 export type RejectBody = { note?: string; remember?: "JOB" | "RULE" };
 /** POST/PUT งานประจำ (สัญญา SECRETARY-API · รุ่นแรกแอปตั้งได้แค่ DAILY/WEEKLY) */
 export type ScheduleBody = { instruction: string; hourBkk: number; frequency: "DAILY" | "WEEKLY"; days?: number[]; channels: ("push" | "room")[] };
@@ -304,6 +307,7 @@ type GetIdMap = {
   "secretary/rooms/[id]": Record<string, unknown>;
   "secretary/rooms/[id]/messages": { items?: unknown[]; nextBefore?: string | null };
   "secretary/rooms/[id]/proposals": { items?: unknown[] };
+  "secretary/proposals/[id]": { proposal?: unknown };
   "secretary/rooms/[id]/members": { items?: unknown[]; max?: number };
   "secretary/support/cases/[id]": { case?: unknown; messages?: unknown[] };
 };
@@ -312,7 +316,7 @@ type PostIdMap = {
   "secretary/rooms/[id]/close": { body: Record<string, never>; res: { ok: boolean } };
   "secretary/rooms/[id]/retry": { body: { jobId?: string }; res: { ok: boolean; jobId?: string } };
   "secretary/rooms/[id]/page-context": { body: { answer: "yes" | "no" }; res: { ok: boolean; state?: string } };
-  "secretary/proposals/[id]/approve": { body: { confirm2x?: boolean }; res: ApproveRes };
+  "secretary/proposals/[id]/approve": { body: { confirm2x?: boolean; seenFull?: boolean }; res: ApproveRes };
   "secretary/proposals/[id]/reject": { body: RejectBody; res: { ok: boolean; memoryId?: string } };
   "secretary/proposals/[id]/edit": { body: { patch: Record<string, unknown> }; res: { ok: boolean; input?: Record<string, unknown> | null } };
   "secretary/plans/[id]/approve": { body: { confirm2x?: boolean }; res: ApproveRes };
@@ -340,8 +344,18 @@ function urlId(path: SecIdPath, id: string, q?: Query): string {
   return qs ? `${base}?${qs}` : base;
 }
 
-export function secGetId<P extends keyof GetIdMap>(path: P, id: string, q?: Query): Promise<GetIdMap[P]> {
-  return api<GetIdMap[P]>(urlId(path, id, q));
+/** opts.tenantId = อ่านในนามกิจการของรายการ (กล่องรวม) แทนกิจการ active */
+export function secGetId<P extends keyof GetIdMap>(path: P, id: string, q?: Query, opts?: { tenantId?: string }): Promise<GetIdMap[P]> {
+  return api<GetIdMap[P]>(urlId(path, id, q), opts?.tenantId ? { tenantId: opts.tenantId } : undefined);
+}
+
+/** MCP มือถือ ▸ ข้อเสนอฉบับเต็ม (GET secretary/proposals/[id]) — summary ทั้งหมด (ขึ้นบรรทัดตามเดิม) + สถานะ */
+export type FullProposal = { id: string; summary: string; summaryLength: number; status: string; origin: Origin | null; kindLabel: string | null };
+export function normalizeFullProposal(v: unknown): FullProposal | null {
+  const o = rec(rec(v).proposal);
+  const id = str(o.id);
+  if (!id || typeof o.summary !== "string") return null;
+  return { id, summary: o.summary, summaryLength: Number(o.summaryLength) || o.summary.length, status: str(o.status).toUpperCase(), origin: originOf(o.origin), kindLabel: strOrNull(o.kindLabel) };
 }
 
 /** opts.tenantId = ยิงในนามกิจการของรายการ (กล่องรวม S2.5) แทนกิจการ active */
@@ -552,9 +566,29 @@ export type ProposalItem = {
   /** dry-run ของด่านจริงสำหรับผู้ดู (S1.14 · ไม่ส่งมา = ถือว่าได้ แล้วให้ผล approve ตัดสิน) */
   canApprove: boolean;
   at: string;
+  /** MCP มือถือ ▸ ชื่อไทยของชนิดงานจากเซิร์ฟเวอร์ (ใช้เมื่อแอปไม่มีคำของตัวเอง) · ไม่ส่ง = null */
+  kindLabel?: string | null;
+  /** MCP มือถือ ▸ ที่มา (ผู้ช่วยภายนอก ฯลฯ) · ไม่ส่ง = null */
+  origin?: Origin | null;
 };
 export type PlanItem = { type: "plan"; id: string; title: string; steps: StepRow[]; destructive: boolean; why: string | null; pending: boolean; canApprove: boolean; at: string };
 export type ApprovalItem = ProposalItem | PlanItem;
+
+/**
+ * MCP มือถือ (20 ธ.ค.) ▸ ที่มาของรายการจากเซิร์ฟเวอร์ `{kind, label, name}` — `external_key` = ห้องของคีย์ API (แอปแปลเองพร้อมชื่อคีย์) ·
+ *   ชนิดอื่น (เช่น `external_app` ของแอปที่เชื่อม OAuth) = แสดง `label` ของเซิร์ฟเวอร์ตรง ๆ
+ */
+export type Origin = { kind: string; label: string; name: string };
+export function originOf(v: unknown): Origin | null {
+  const o = rec(v);
+  const kind = str(o.kind);
+  const label = str(o.label);
+  if (!kind || !label) return null;
+  return { kind, label, name: str(o.name) };
+}
+/** ห้องของคีย์ API (ผู้ช่วยภายนอก) ดูจากรหัสบทสนทนา `k~<keyId>~…` */
+export const isKeyConversation = (id: string | null | undefined): boolean => typeof id === "string" && /^k~[^~]+~./.test(id);
+const strOrNull = (v: unknown): string | null => (typeof v === "string" && v.trim() ? v.trim() : null);
 
 const whyOf = (v: unknown): string | null => (typeof v === "string" && v.trim() ? v.trim() : Array.isArray(v) ? v.filter((x) => typeof x === "string" && x.trim()).join(" · ") || null : null);
 
@@ -595,6 +629,8 @@ export function normalizeApprovals(v: unknown): ApprovalItem[] {
         edited: o.edited === true,
         canApprove: o.canApprove !== false,
         at: isoOf(o.createdAt),
+        kindLabel: strOrNull(o.kindLabel),
+        origin: originOf(o.origin),
       };
     })
     .filter((x): x is ApprovalItem => !!x);
@@ -1086,7 +1122,20 @@ export type InboxRow = {
   cls: InboxClass;
   createdAt: string;
   expiresAt: string | null;
+  /**
+   * MCP มือถือ (20 ธ.ค.) ▸ เซิร์ฟเวอร์ตัด summary (ที่ 200 ตัวอักษร) — true ⇒ ปุ่มอนุมัติเปิดหน้าอ่านเต็มก่อน (ไม่ลงมือทันที) ·
+   *   เซิร์ฟเวอร์เก่าไม่ส่ง ⇒ เดาจากความยาว (≥ 200 = ถือว่าถูกตัด) · `summaryLength` = ความยาวเต็ม (ไม่รู้ = ความยาวที่ได้)
+   */
+  summaryTruncated: boolean;
+  summaryLength: number;
+  /** ชื่อไทยของชนิดงาน/ระบบจากเซิร์ฟเวอร์ (ใช้เมื่อแอปไม่มีคำของตัวเอง) */
+  kindLabel: string | null;
+  moduleLabel: string | null;
+  /** ที่มา (ผู้ช่วยภายนอก ฯลฯ) — null = งานจากคนในร้าน */
+  origin: Origin | null;
 };
+/** ความยาวที่กล่องรวมของเซิร์ฟเวอร์ตัด summary (INBOX_SUMMARY_MAX) */
+export const INBOX_SUMMARY_CUT = 200;
 
 // กระจกของ src/lib/ai/secretary/kind-class.ts (แอปอ่านโค้ดเซิร์ฟเวอร์ไม่ได้) — ใช้เฉพาะเมื่อ DTO ไม่ส่ง `class` มาเอง
 //   destructive = risk DESTRUCTIVE ของแถว (ชุดเดียวกับยืนยัน 2 ชั้น) · เงิน/ส่งลูกค้า = โมดูล + prefix ของ kind
@@ -1132,6 +1181,11 @@ export function normalizeInbox(v: unknown): InboxRow[] {
         cls: inboxClassOf(kind, risk, o.class ?? o.classes),
         createdAt: isoOf(o.createdAt),
         expiresAt: isoOrNull(o.expiresAt),
+        summaryTruncated: typeof o.summaryTruncated === "boolean" ? o.summaryTruncated : str(o.summary).length >= INBOX_SUMMARY_CUT,
+        summaryLength: Math.max(Number(o.summaryLength) || 0, str(o.summary).length),
+        kindLabel: strOrNull(o.kindLabel),
+        moduleLabel: strOrNull(o.moduleLabel),
+        origin: originOf(o.origin),
       };
     })
     .filter((x): x is InboxRow => !!x);
@@ -1156,6 +1210,8 @@ export function inboxToApproval(r: InboxRow): ApprovalItem {
     edited: false,
     canApprove: r.canApprove,
     at: r.createdAt,
+    kindLabel: r.kindLabel,
+    origin: r.origin,
   };
 }
 

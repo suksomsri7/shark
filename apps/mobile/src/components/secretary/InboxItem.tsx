@@ -2,6 +2,10 @@
 // ส่วนบน (หัว + สรุป) แตะได้ = เปิดห้องงานของรายการ (จอสลับกิจการให้ก่อน) · แถวล่าง = ดู / ตีกลับ / อนุมัติ
 // canApprove=false ⇒ ปุ่มตีกลับ/อนุมัติปิด (aria-disabled) + บรรทัดเหตุผล · ไม่แต่ง why เอง (มาจากเซิร์ฟเวอร์เท่านั้น)
 // testID ทุกตัวมาจากจอ (spec s2.5 ตรวจในไฟล์จอ) · สีจากธีมเท่านั้น
+// MCP มือถือ (20 ธ.ค.) ▸ ข้อความไม่ครบบนการ์ด (เซิร์ฟเวอร์ตัด `summaryTruncated` หรือจอตัดบรรทัด) ⇒ ปุ่มอนุมัติ/แตะการ์ด = `onReadFull`
+//   (จอเปิดหน้าอ่านเต็มที่มีปุ่มอนุมัติ/ตีกลับ) ไม่ลงมือทันที · ข้อความเห็นครบ = อนุมัติแตะเดียวเหมือนเดิม ·
+//   วัด "จอตัดบรรทัดไหม" ด้วยสำเนาข้อความแบบไม่จำกัดบรรทัดที่มองไม่เห็นซ้อนอยู่ (onTextLayout ใช้บนเว็บไม่ได้) · ป้ายที่มา (ผู้ช่วยภายนอก) ใต้หัว
+import { useState } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 import { Text } from "@/src/components/ui/text";
 import { SysBadge } from "@/src/components/airy";
@@ -9,7 +13,7 @@ import type { InboxRow } from "@/src/api/secretary";
 import { useT } from "@/src/i18n";
 import { glassStyle, shadow, useTheme } from "@/src/theme/index";
 import { radii, size, type as T } from "@/src/theme/tokens";
-import { kindLabel } from "./ApprovalCard";
+import { kindLabel, originText } from "./ApprovalCard";
 import { sysColor, sysShortKey } from "./sys";
 
 export type InboxItemIds = { item: string; open: string; reject: string; approve: string; why: string; cannot: string; note: string };
@@ -32,6 +36,7 @@ export function InboxItem({
   onOpen,
   onReject,
   onApprove,
+  onReadFull,
 }: {
   row: InboxRow;
   /** จอตัดสิน (canApprove ของเซิร์ฟเวอร์) — false ⇒ ปุ่มตีกลับ/อนุมัติปิด + บรรทัดเหตุผล */
@@ -47,16 +52,36 @@ export function InboxItem({
   onOpen: () => void;
   onReject: () => void;
   onApprove: () => void;
+  /** ข้อความไม่ครบบนการ์ด — เปิดหน้าอ่านเต็ม (ไม่ส่ง = ใช้ onApprove เดิม) */
+  onReadFull?: () => void;
 }) {
   const { c } = useTheme();
   const t = useT();
-  const head = row.type === "plan" ? t("sec.inbox.plan") : kindLabel(t, row.kind, row.module);
+  const head = row.type === "plan" ? t("sec.inbox.plan") : kindLabel(t, row.kind, row.module, row.kindLabel);
+  const origin = originText(t, row.origin);
+  // ความสูงจริงของข้อความที่ตัดบรรทัด vs ฉบับไม่จำกัดบรรทัด (สำเนาที่มองไม่เห็น) — ต่างกัน = จอตัดข้อความ
+  const [hShown, setHShown] = useState(0);
+  const [hFull, setHFull] = useState(0);
+  const clamped = hFull > hShown + 2 && hShown > 0;
+  const partial = !!onReadFull && (row.summaryTruncated || clamped);
   const off = !canApprove || busy;
   const { title, desc } = splitSummary(row.summary);
+  const texts = (lines: boolean) => (
+    <>
+      <Text style={[styles.summary, { color: c.text }]} numberOfLines={lines ? (desc ? 2 : 3) : undefined}>
+        {title}
+      </Text>
+      {desc ? (
+        <Text style={[styles.desc, { color: c.textDim }]} numberOfLines={lines ? 3 : undefined}>
+          {desc}
+        </Text>
+      ) : null}
+    </>
+  );
   const approveLabel = row.cls.customer ? t("sec.inbox.approveSend") : t("sec.inbox.approve");
   return (
     <View style={[glassStyle(c, radii.card), styles.card]}>
-      <Pressable testID={ids.item} accessibilityRole="button" onPress={onOpen} style={styles.body}>
+      <Pressable testID={ids.item} accessibilityRole="button" onPress={partial ? onReadFull : onOpen} style={styles.body}>
         <View style={styles.head}>
           {row.module ? <SysBadge sys={sysColor(row.module)} label={t(sysShortKey(row.module))} /> : null}
           <Text style={[styles.headT, { color: c.textMuted }]} numberOfLines={1}>
@@ -64,12 +89,23 @@ export function InboxItem({
           </Text>
           <Text style={[styles.time, { color: c.textMuted }]}>{time}</Text>
         </View>
-        <Text style={[styles.summary, { color: c.text }]} numberOfLines={desc ? 2 : 3}>
-          {title}
-        </Text>
-        {desc ? (
-          <Text style={[styles.desc, { color: c.textDim }]} numberOfLines={3}>
-            {desc}
+        {origin ? (
+          <Text testID="sec-inbox-origin" style={[styles.origin, { color: c.textMuted }]} numberOfLines={1}>
+            {origin}
+          </Text>
+        ) : null}
+        <View style={styles.textBox}>
+          <View testID="sec-inbox-summary" onLayout={(e) => setHShown(e.nativeEvent.layout.height)}>
+            {texts(true)}
+          </View>
+          {/* สำเนาไม่จำกัดบรรทัด (มองไม่เห็น · ไม่รับแตะ · โปรแกรมอ่านจอข้าม) ใช้วัดว่าจอตัดข้อความไหม */}
+          <View style={styles.measure} pointerEvents="none" aria-hidden accessibilityElementsHidden importantForAccessibility="no-hide-descendants" onLayout={(e) => setHFull(e.nativeEvent.layout.height)}>
+            {texts(false)}
+          </View>
+        </View>
+        {partial ? (
+          <Text testID="sec-inbox-more" style={[styles.more, { color: c.textDim }]}>
+            {row.summaryTruncated ? t("sec.inbox.moreChars", { n: row.summaryLength }) : t("sec.inbox.readFull")}
           </Text>
         ) : null}
         {canApprove && row.why ? (
@@ -108,7 +144,7 @@ export function InboxItem({
           accessibilityRole="button"
           accessibilityState={{ disabled: off, busy: mine }}
           disabled={off}
-          onPress={onApprove}
+          onPress={partial ? onReadFull : onApprove}
           style={[styles.main, off ? { backgroundColor: c.btnOff.bg } : [{ backgroundColor: c.accent }, shadow(c.accentShadow)]]}
         >
           <Text style={[styles.mainT, { color: off ? c.btnOff.fg : c.onAccent }]} numberOfLines={1}>
@@ -128,6 +164,10 @@ const styles = StyleSheet.create({
   time: { fontSize: T.cap },
   summary: { fontSize: T.body, fontWeight: "600", lineHeight: 23, marginTop: 8 },
   desc: { fontSize: T.sub, lineHeight: 20, marginTop: 4 },
+  origin: { fontSize: T.cap, lineHeight: 18, marginTop: 4 },
+  textBox: { position: "relative", overflow: "hidden" },
+  measure: { position: "absolute", left: 0, right: 0, top: 0, opacity: 0 },
+  more: { fontSize: T.cap, lineHeight: 18, marginTop: 6, fontWeight: "600" },
   box: { fontSize: 13, lineHeight: 19.5, borderRadius: radii.k + 2, paddingVertical: 8, paddingHorizontal: 12, marginTop: 10, overflow: "hidden" },
   acts: { flexDirection: "row", alignItems: "center", justifyContent: "flex-end", gap: 18, marginTop: 12 },
   link: { paddingVertical: 6 },
