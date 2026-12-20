@@ -24,6 +24,7 @@ import {
 } from "@/lib/modules/member";
 import { prisma } from "./db";
 import {
+  decidePreRegUseVat, // TAXOPT2 ◂
   getSettings,
   list,
   reload,
@@ -162,6 +163,26 @@ export async function setGiftCardSettingsAction(
     if (isLegalAckRequiredError(e))
       return { ok: false, reason: LEGAL_ACK_REASON_TH, legal: { code: LEGAL_ACK_REQUIRED, warnings: e.warnings } };
     return { ok: false, reason: safeReason(e, "บันทึกการตั้งค่าบัตรกำนัลไม่สำเร็จ — ลองใหม่อีกครั้ง") };
+  }
+}
+
+// ───────────────────────── TAXOPT2 ▸ เลือกการคิด VAT ของบัตรแลกบริการที่ขายก่อนจด VAT ─────────────────────────
+
+export async function decidePreRegUseVatAction(input: {
+  systemId: string;
+  giftCardId?: string | null;
+  allUndecided?: boolean;
+  decision: "CHARGE" | "NO_VAT";
+  reason: string;
+}): Promise<GiftCardActionResult<{ decided: number; skipped: number }>> {
+  try {
+    const { ctx, actor } = await gate(input.systemId);
+    requireKey(actor, "member.giftcard.manage");
+    const r = await decidePreRegUseVat(ctx, actor, { giftCardId: input.giftCardId ?? null, allUndecided: input.allUndecided === true, decision: input.decision, reason: String(input.reason ?? "") });
+    revalidatePath(PATH(input.systemId));
+    return { ok: true, data: r };
+  } catch (e) {
+    return { ok: false, reason: safeReason(e, "บันทึกการเลือกไม่สำเร็จ — ลองใหม่อีกครั้ง") };
   }
 }
 

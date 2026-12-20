@@ -215,6 +215,7 @@ export type PosSaleErrorCode =
   | "GIFT_CARD_LOCKED"
   | "GIFT_CARD_CHANGED"
   | "STORE_CREDIT_NOT_OWNER"
+  | "GIFT_CARD_DECISION_REQUIRED" // TAXOPT2 ▸ บัตรแลกบริการที่ขายก่อนจด VAT ยังไม่ได้เลือกการคิด VAT ◂
   // POS P2.9b ▸ R10: มัดจำเป็นวิธีชำระ — ไม่พบ (รวมสาขา/ร้านอื่น · X2 ข้อความเดียว) · ไม่ใช่ของสมาชิกในบิล · เกินคงเหลือ/แข่งแพ้ · ใช้หมด/คืนแล้ว ◂
   | "DEPOSIT_NOT_FOUND"
   | "DEPOSIT_NOT_OWNER"
@@ -1037,7 +1038,7 @@ async function createSaleOnce(input: CreateSaleInput, client: Client, ownsTx: bo
     // TAXOPT F1 ▸ แถวบัตรแลกบริการที่ระบุ: ส่วนภาษีที่ออกแล้วตอนขายบัตร (อ่านใต้ล็อกแถวบัตร) ⇒ หักจาก VAT ของบิล (ตอนใช้ไม่มี VAT ซ้ำ) · บัตรมูลค่าเงิน = 0 ◂
     if (tenders.length) {
       const member = await import("@/lib/modules/member");
-      for (const t of tenders) t.vatSatang = await tenderStep(member, () => member.giftCardTenderVat(tx as Prisma.TransactionClient, t.giftCardId, t.satang, input.systemId)); // TAXOPT-REVIEW ข้อ 14 ▸ ข้ามสมุด = GIFT_CARD_CHANGED ◂
+      for (const t of tenders) t.vatSatang = await tenderStep(member, () => member.giftCardTenderVat(tx as Prisma.TransactionClient, t.giftCardId, t.satang, input.systemId, vatRateBp)); // TAXOPT-REVIEW ข้อ 14 ▸ ข้ามสมุด = GIFT_CARD_CHANGED ◂ · TAXOPT2 ▸ อัตราของบิล ◂
     }
     const tenderVat = tenders.reduce((n, t) => n + (t.vatSatang ?? 0), 0);
     // POS P2.9b ▸ R4 มติ 11: ล็อกแถวมัดจำ **หลัง** บัตร (สต็อก → ตัวนับ → บัตร → มัดจำ) + ส่วน VAT ของแต่ละแถว (มติ 1) ◂

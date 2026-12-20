@@ -147,6 +147,7 @@ export {
   giftCardTenderVat, // TAXOPT F1 ◂
   giftCardServiceTenderOfSale, // TAXOPT F1 ◂
   giftCardIsSpecifiedService, // TAXOPT F1 ◂
+  giftCardUseExcludedFromVat, // TAXOPT2 ◂
   giftCardServiceRestoreOfRefund, // TAXOPT F1 ◂
   refundGiftCardTender,
   giftCardRefundable,

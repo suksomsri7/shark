@@ -31,6 +31,12 @@ enum GiftCardVatTiming {
   SPECIFIED_SERVICE
 }
 
+/// TAXOPT2 ▸ บัตรแลกบริการที่ขายตอนสมุดยังไม่จด VAT แล้วใช้หลังจด: เจ้าของตัดสินต่อใบ (ยังไม่มีข้อหารือยืนยัน — ถามนักบัญชี) ◂
+enum GiftCardPreRegUseVat {
+  CHARGE // มี VAT ตอนใช้ (แบบบัตรมูลค่าเงิน)
+  NO_VAT // ไม่มี VAT ตอนใช้ (บริการที่ชำระครบก่อนจดทะเบียน)
+}
+
 enum GiftCardTxnType {
   SELL
   USE
@@ -66,6 +72,11 @@ model GiftCard {
   vatTiming     GiftCardVatTiming @default(MONEY_VALUE)
   /// TAXOPT ▸ ภาษีขายที่ออกตอนขายบัตร (สตางค์ · SPECIFIED_SERVICE ที่สมุดจด VAT เท่านั้น · อื่น ๆ = 0) ◂
   saleVatSatang Int               @default(0)
+  /// TAXOPT2 ▸ บัตรแลกบริการที่ไม่มีภาษีตอนขาย (saleVat 0) ใช้ที่สมุดที่จด VAT: null = ยังไม่ตัดสิน (ปฏิเสธการใช้) ◂
+  preRegUseVat         GiftCardPreRegUseVat?
+  preRegDecidedAt      DateTime?
+  preRegDecidedById    String? // User.id ผู้ตัดสิน (คนจริง)
+  preRegDecisionReason String?
 
   saleId          String? // PosSale.id ของบิลขายบัตร
   accountingDocId String? // AccountJournalEntry.id ตอนขาย — null = ขายตอน accountingLink ปิด (ห้ามลงบัญชีย้อนหลัง §11.6)

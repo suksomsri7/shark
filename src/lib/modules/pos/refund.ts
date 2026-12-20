@@ -408,7 +408,7 @@ async function planRefundTenders(tx: Tx, s: Scope, sale: { id: string; memberId:
       }
       if (!x.reason) return refuse("REASON_REQUIRED", "คืนส่วนของบัตรที่ใช้ไม่ได้เป็นเงินสด ต้องระบุเหตุผล");
       // TAXOPT F1 ▸ บัตรแลกบริการที่ระบุ: ภาษีออกตอนขายบัตร — คืนส่วนของบัตรเป็นเงินไม่ได้ (ต้องออกใบลดหนี้ของใบกำกับตอนขายบัตร · ยังไม่มีทางนี้) ◂
-      for (const cardId of paidBy.keys()) if (await member.giftCardIsSpecifiedService(s.tenantId, cardId, tx)) return refuse("REFUND_METHOD_INVALID", SS_CARD_REFUND_MSG);
+      for (const cardId of paidBy.keys()) if (await member.giftCardUseExcludedFromVat(s.tenantId, cardId, sale.id, tx)) return refuse("REFUND_METHOD_INVALID", SS_CARD_REFUND_MSG); // TAXOPT2 ▸ + บัตรก่อนจด VAT ที่ไม่คิด VAT ◂
       plan.cardShareToCash = excess;
     }
   }
@@ -655,7 +655,7 @@ async function refundInTxInner(tx: Tx, s: Scope, x: CleanInput, preShiftId: stri
   if (ssPaid.grossSatang > 0) {
     const member = await import("@/lib/modules/member");
     let ssBack = 0;
-    for (const g of tenderPlan.gift) if (await member.giftCardIsSpecifiedService(s.tenantId, g.giftCardId, tx)) ssBack += g.satang;
+    for (const g of tenderPlan.gift) if (await member.giftCardUseExcludedFromVat(s.tenantId, g.giftCardId, sale.id, tx)) ssBack += g.satang; // TAXOPT2 ◂
     const basis = sale.vatSatang + (depVatAgg._sum.vatSatang ?? 0);
     const left = Math.max(0, basis - prior.docs.reduce((t, d) => t + d.vatSatang, 0));
     const nonCardBill = sale.grandTotalSatang - ssPaid.grossSatang;

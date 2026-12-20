@@ -46,8 +46,8 @@ export function useGiftCardTender(tenantId: string, input: { giftCardId: string;
 }
 
 /** TAXOPT F1 ▸ ส่วนภาษีขาย (ออกแล้วตอนขายบัตรแลกบริการ) ที่แถวชำระ `satang` จากบัตรนี้พาไป — ผู้เรียกถือล็อกแถวบัตร (lockTenderCards) · บัตรมูลค่าเงิน = 0 ◂ */
-export function giftCardTenderVat(tx: Tx, giftCardId: string, satang: number, usePosSystemId?: string | null /* TAXOPT-REVIEW ข้อ 14 ◂ */): Promise<number> {
-  return giftcard.serviceVatOnUse(tx, giftCardId, satang, usePosSystemId);
+export function giftCardTenderVat(tx: Tx, giftCardId: string, satang: number, usePosSystemId?: string | null /* TAXOPT-REVIEW ข้อ 14 ◂ */, useVatRateBp?: number /* TAXOPT2 ▸ อัตรา VAT ของบิล (0 = ไม่จด) · บัตรก่อนจด VAT ที่ยังไม่เลือก = GIFT_CARD_DECISION_REQUIRED ◂ */): Promise<number> {
+  return giftcard.serviceVatOnUse(tx, giftCardId, satang, usePosSystemId, useVatRateBp);
 }
 
 /** TAXOPT F1 ▸ บิลนี้ชำระด้วยบัตรแลกบริการที่ระบุเท่าไร (Σ ยอด/ภาษีของ USE แถวชำระ − ที่คืนเข้าบัตรด้วย void) — อ่านอย่างเดียว · ไม่มี = 0/0 ◂ */
@@ -58,6 +58,11 @@ export function giftCardServiceTenderOfSale(tenantId: string, saleId: string, db
 /** TAXOPT F1 ▸ ใบคืน POS นี้คืนเข้าบัตรแลกบริการที่ระบุเท่าไร (ยอด + ส่วนภาษีที่กลับเข้าบัตร) — อ่านอย่างเดียว ◂ */
 export function giftCardServiceRestoreOfRefund(tenantId: string, refundSaleId: string, db?: Tx) {
   return giftcard.serviceRestoreOfRefund(tenantId, refundSaleId, db);
+}
+
+/** TAXOPT2 ▸ ส่วนที่บัตรใบนี้จ่ายบิลนี้ไม่มีภาษีขาย (SS ที่พาภาษีขาย · บัตรก่อนจด VAT ที่เลือก NO_VAT) — ใบคืน: คืนเข้าบัตรแบบไม่มี VAT · ห้ามคืนเป็นเงิน ◂ */
+export function giftCardUseExcludedFromVat(tenantId: string, giftCardId: string, saleId: string, db?: Tx) {
+  return giftcard.useExcludedFromVatOnSale(tenantId, giftCardId, saleId, db);
 }
 
 /** TAXOPT F1 ▸ บัตรใบนี้เป็นบัตรแลกบริการที่ระบุไหม (อ่านอย่างเดียว) ◂ */
