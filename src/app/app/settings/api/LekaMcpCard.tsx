@@ -92,6 +92,9 @@ export function LekaMcpCard({
             <li>กด Connect แล้ว Claude จะเปิดหน้าเลขาให้เข้าสู่ระบบ เลือกร้าน แล้วกด อนุญาต</li>
             <li>Claude Code: รันคำสั่ง <code>claude mcp add --transport http leka {oauthEndpoint}</code> แล้วพิมพ์ <code>/mcp</code> เพื่อเข้าสู่ระบบ</li>
           </ol>
+          <p className={helpCls}>
+            ผู้ช่วยเห็นเครื่องมือทุกอย่างที่คุณใช้ได้ในแอป — ร้านที่เปิดระบบบัญชี รายการของเจ้าของร้านยาวมาก ถ้าผู้ช่วยช้าหรือต่อไม่ติด ลองวางที่อยู่แบบเลือกระบบ เช่น <code>{oauthEndpoint}?skills=booking,chat</code>
+          </p>
           <p className={helpCls}>ตัดการเชื่อมได้ทุกเมื่อในหัวข้อ แอปที่เชื่อมไว้ ด้านล่าง · ข้อเสนอจากแอปที่คุณเชื่อมเป็นของคุณ — กดยืนยันเองที่แผงผู้ช่วยหรือกล่องงานเข้า</p>
         </div>
       )}

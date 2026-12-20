@@ -162,7 +162,7 @@ try {
     return { status: res.status, json, headers: res.headers };
   };
   const callTool = (tok: string, name: string, args: Any = {}, query = "") => mcp(tok, "tools/call", { name, arguments: args }, query);
-  const listNames = async (tok: string, query = "") => ((await mcp(tok, "tools/list", {}, query)).json?.result?.tools ?? []).map((t: Any) => t.name as string);
+  const listNames = async (tok: string, query = ""): Promise<string[]> => ((await mcp(tok, "tools/list", {}, query)).json?.result?.tools ?? []).map((t: Any) => t.name as string);
   const refused = (r: Any) => r.json?.result?.isError === true || typeof r.json?.error?.code === "number";
   const errCode = (r: Any) => r.json?.result?.structuredContent?.error?.code;
   const pkce = () => {
@@ -243,6 +243,13 @@ try {
   const okRet = returnTo.safeReturnPath("/oauth/authorize?client_id=x&state=y");
   const badRets = ["//evil.com/oauth/authorize?", "https://evil.com/oauth/authorize?x", "/oauth/authorize/../../app?x", "/oauth/authorizex?x", "/oauth/authorize?\\@evil", "/\\evil.com", "/oauth/authorize?a=1\nb", "/app"];
   chk("U2", "กลับหน้าอนุญาตหลังล็อกอิน: รับเฉพาะ /oauth/authorize?… · ทาง // · scheme · .. · \\ · ขึ้นบรรทัด = ไม่รับ (ไม่มี open redirect)", okRet === "/oauth/authorize?client_id=x&state=y" && badRets.every((b) => returnTo.safeReturnPath(b) === null), "null", JSON.stringify(badRets.map((b) => [b, returnTo.safeReturnPath(b)])));
+
+  const { proxy } = await import("@/proxy");
+  const { NextRequest } = await import("next/server");
+  const px = proxy(new NextRequest(`${ORIGIN}/oauth/authorize?client_id=x`));
+  const pxOther = proxy(new NextRequest(`${ORIGIN}/login`));
+  chk("U3", "หน้าอนุญาต /oauth/* ฝัง iframe ไม่ได้ (CSP frame-ancestors 'none' + X-Frame-Options DENY) + Cache-Control no-store · หน้าอื่นไม่ถูกแตะ",
+    px.headers.get("content-security-policy") === "frame-ancestors 'none'" && px.headers.get("x-frame-options") === "DENY" && px.headers.get("cache-control") === "no-store" && !pxOther.headers.get("content-security-policy"), "กัน", JSON.stringify([...px.headers.entries()]));
 
   // ═══ D DCR ═══
   const CLAUDE_CB = "https://claude.ai/api/mcp/auth_callback";
@@ -509,7 +516,7 @@ try {
   };
   const FB = ["leka_case_status", "leka_report_problem", "leka_request_feature"];
   const cmp = async (label: string, tok: string, u: { id: string }, tid: string) => {
-    const listed = (await listNames(tok)).sort();
+    const listed: string[] = (await listNames(tok)).sort();
     const exp = [...(await expectedFor(u, tid)), ...FB].sort();
     const extra = listed.filter((n) => !exp.includes(n));
     const missing = exp.filter((n) => !listed.includes(n));
@@ -644,6 +651,7 @@ try {
   const caseNo = f1.json?.result?.structuredContent?.caseNumber;
   const liveGrant = await prisma.mcpOAuthGrant.findFirst({ where: { tenantId: A.tid, userId: owner.id, revokedAt: null }, orderBy: { createdAt: "desc" } });
   const caseRow = await prisma.supportCase.findFirst({ where: { tenantId: A.tid, source: "MCP" }, orderBy: { createdAt: "desc" } });
+  const caseMsgs = caseRow ? (await prisma.supportMessage.findMany({ where: { caseId: caseRow.id }, select: { body: true } })).map((m) => m.body).join("\n") : "";
   const f2 = await callTool(tokLive, "leka_case_status", { caseNumber: caseNo });
   const tokOther = (await connect(owner, A.tid)).access_token;
   const f3 = await callTool(tokOther, "leka_case_status", { caseNumber: caseNo });
@@ -651,7 +659,7 @@ try {
   for (let i = 2; i <= 4; i++) caps.push(errCode(await callTool(tokLive, "leka_report_problem", { summary: `ทดสอบแจ้งปัญหา ${RUN} ${i}` })) ?? "ok");
   const otherGrantOk = await callTool(tokOther, "leka_request_feature", { summary: `ขอฟีเจอร์ ${RUN}` });
   chk("F1", "แจ้งทีมผ่านโทเคน: เปิดเรื่อง (ห้องของการเชื่อม · ปิดบังเบอร์) · สถานะเรื่องดูได้จากการเชื่อมเดิมเท่านั้น · เพดานต่อการเชื่อม (นาทีละ 3) · การเชื่อมอื่นมีถังของตัวเอง",
-    !!caseNo && caseRow?.conversationId === liveGrant?.conversationId && !(caseRow?.body ?? "").includes("0891234567") && !refused(f2) && errCode(f3) === "case_not_found" && caps[0] === "ok" && caps[1] === "ok" && caps[2] === "feedback_rate_limited" && !refused(otherGrantOk),
+    !!caseNo && caseRow?.conversationId === liveGrant?.conversationId && caseMsgs.includes("ทดสอบแจ้งปัญหา") && !caseMsgs.includes("0891234567") && !refused(f2) && errCode(f3) === "case_not_found" && caps[0] === "ok" && caps[1] === "ok" && caps[2] === "feedback_rate_limited" && !refused(otherGrantOk),
     "ต่อการเชื่อม", JSON.stringify({ caseNo, conv: [caseRow?.conversationId, liveGrant?.conversationId], f3: errCode(f3), caps }));
 
   // ═══ L บันทึก + ไม่มีค่าลับ ═══
