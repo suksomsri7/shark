@@ -64,3 +64,21 @@
 - ฟังก์ชันของ b1 (route `/book/[shop]/l/[productSlug]`): `quoteBookSelection({…, kind:"liveaboard", query:{d, t, c, n.*}})` · `startBookHold({…, kind:"liveaboard", form:{d, t, c, n.*, nonce, seen, [s], [lang]}})` · หน้ายืนยัน/ยืนยัน/ปล่อย/หน้าการจอง ไม่รับ kind (ตัดสินจากตะกร้า/การจอง) · `back`/`rehold` ของเรือมี `kind:"liveaboard"` ⇒ ใช้ `bookSelectHref` ได้ตรง (path `l/` · `c`)
 - `quoteBookSelection` ทางเรือ: `options.pax` ว่าง (a2 เติม) · `summary` + `nonce` เมื่อมี `c` + คน · ไม่มี `c` ⇒ summary null
 - รหัสใหม่ที่จอต้องแปล: `CABIN_TAKEN` (ไม่มีช่องเสริม) · `INVALID fields ["c"]` · `NOT_ALLOWED block CONTACT_SHOP` · `SLOT_BUSY retryAfterSec` (พหุคูณ 300)
+
+---
+## รอบแก้เดียว r1 (ผลผู้ตรวจโค้ดอิสระ `/root/trips-runs/reviews-L1.5a1b-code.md` · คำตัดสินผู้คุม 20 ธ.ค.)
+| ข้อ | คำตัดสิน | ทำ |
+|---|---|---|
+| m-2 | แก้ | `trips-book.ts:838` `selectionFieldsOf(plainSelection(form, o.la))` ⇒ ทางเรือไม่รายงานช่อง extras/zone |
+| m-1 | ไม่แก้ (พฤติกรรมเดียวกับทัวร์) | หนี้ข้างล่าง |
+| m-3 | ไม่แก้ (ยังไม่มีทางเกิดจริง) | หนี้ข้างล่าง |
+
+ข้อสอบเพิ่ม (ORACLE-EDIT L1.5a1b r1 · ผู้คุมอนุมัติเฉพาะการเพิ่มข้อ · กลุ่ม R 6 ข้อ): R-1 m-2 · R-2 nonce เดิม c ต่าง ⇒ STALE_FORM · R-3 kind ค่าอื่น ⇒ NOT_FOUND · R-4 ทางเรือทิ้ง x.*/z จริง (ยอดไม่เปลี่ยน) · R-5 `expired.full === null` + การจองเรือจบแล้ว ⇒ ENDED · R-6 Q6 คำขอคืนเปิดอยู่ ⇒ REFUND_IN_PROGRESS (verify + selfManageVMOf) — แก้ตัวช่วยของ R-5/R-6 ที่ผู้สร้างเขียนผิดในข้อที่เพิ่มเอง (commit แยก) · R-6 เดิมเปิดหน้าการจอง HOLD ที่มีคำขอคืน ⇒ BUSY จาก `tripPaymentIntent` (ฟิกซ์เจอร์ไม่สมจริง) จึงเปลี่ยนเป็นตรวจผ่าน verify + ตัวบริสุทธิ์
+ผล (รันจริง): `qc-trips-l1.5a1b` **70/70** · mutant ถอด `o.la` บรรทัด m-2 ⇒ แดง R-1 (คืนด้วย git checkout · src สะอาด) · typecheck ไฟล์ที่แตะ (trips-book.ts + ข้อสอบ) = 0
+
+### หนี้ r1 (ส่ง a2 / b1)
+- **m-1** เคบินที่ถือ/ขายแล้วกินถังถือของเครื่อง (`hb` + `sb` ต่อรอบ 3/ชม.) ก่อนได้ CABIN_TAKEN จากบริการ (ใบเสนอไม่ดูสถานะเตียง · สถานะตรวจใต้ล็อก) — เหมือนทัวร์ (SOLD_OUT หลังถัง) แต่บนเรือชนง่ายกว่า · ถ้าจะแก้: `laCabinsOf` อ่าน `TripUnit.status` ของเตียงหลักในคำสั่งเดียวกับ `loadBookCabins` ยกเว้น hold ของตะกร้า nonce นี้ (รักษา F-12)
+- **m-3** `loadBookingCabinIds` รวมเคบินจากทุก hold ของการจอง — ถ้าวันหนึ่งการจองมีหลาย hold ต่างเคบิน ให้เอา hold ล่าสุดอย่างเดียว
+- **เฟรมฝัง**: route `/book/[shop]/l/[productSlug]` ของ b1 ต้องปฏิเสธเมื่อเปิดในเฟรม (บัตรฝังระดับร้านเปิดหน้าใต้ `/book/<ร้าน>/…` ได้ · ชั้นนี้ใช้ channel WEB ตายตัว)
+- **`options.left`** (= `slot.publicLeft`) และการแยก "ร้านปิดเตียง" (GET ได้ CABIN_TAKEN) กับ "มีคนถือ" (GET ได้ summary) = a2 ตัดสินใน `loadBookLiveaboardVM`
+- **ห้ามปล่อยหน้าเรือจริงก่อน a2** — `options` ของทางเรือยังเป็นเปลือก (pax/extras/zones ว่าง)
