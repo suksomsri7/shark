@@ -400,11 +400,19 @@ h3.6 S1.6 แดง (`logs/qc-hr-h3.6.h36a.log`): `account/api/mcp.ts` (origin/m
 14. งาน 3: คราวแรกของปีที่มี 13 คราว (รอบที่คำนวณใหม่) ใช้ตัวหาร 12 — ยอดทั้งปีตรง แต่ภาษีคราวแรกต่ำกว่าวิธี "จำนวนคราวจริง" · ต้องการให้แก้ไหม
 15. ปีเดิมที่รอบ ธ.ค. ย้ายไปจ่ายปีถัดไป หักเกิน (ไม่มีคราว ธ.ค. ให้ปรับ) — ลูกจ้างขอคืนเอง (อนุมาน)
 
-## RESUME (TAXOPT2 · อัปเดตล่าสุด 20 ธ.ค. ~08:15Z)
-- ทำแล้ว + commit: งาน 1 (bb48865fa) · งาน 2–3 (b2b3b807d) · งาน 4 (6adbbb349) · หมุด HR (3d439eb44) · บันทึกนี้
-- ด่านสุดท้ายบน 3d439eb44: typecheck ไม่ใช้แคช rc 0 (`logs/tc-final.log`) · build rc 0 BUILD_ID yZKHKTPBs3YU8O14d9Pz2 · 3217 รันบน build นี้ (/login 200) · `.next/cache` ลบแล้ว
-- QC4 HR (tag gate-hr): taxopt-f3 32/32 · h3.4 85 · h3.4-ytd 44 · h3.6 64 · h3.7 68 · h3.8 79 · **h3.9 59/60 (S1.10 — ยังไม่ได้ตรวจสาเหตุ)** · h4.8 48 · main-merge 11 · vis-5e 143 · priv-2 (กำลังรัน)
-- ฐาน QC ทรีนี้ (tag gate · reseed ก่อน): กำลังรัน `/tmp/shark-acc-qc/taxopt5/gate.sh` (ผลทีละบรรทัดใน SUMMARY.txt) — ผ่านแล้ว: taxopt 90/90 · f2 45/45 · taxopt2-api 11/11 · audit1214-a2 67
-- ภาพ: `look-giftcard-prereg-*.jpg` + `look-acc.txt` (ทำแล้ว) · ยังไม่ทำ: กล่องปีภาษี (`look-hr.mts` ต้องเปิด 3218: `systemd-run --unit=shark-acc-qc-3218 --collect -p MemoryMax=3G --working-directory=/root/projects/shark-acc-l2 --setenv=PATH="$PATH" --setenv=HOME=/root bash /tmp/shark-acc-qc/taxopt5/start-3218.sh` แล้ว `bash scripts/iso.sh bash /tmp/shark-acc-qc/taxopt5/qc4-hr.sh bash scripts/with-gate-lock.sh pnpm exec tsx /tmp/shark-acc-qc/taxopt5/look-hr.mts` แล้วหยุด 3218)
-- ยังไม่ทำ: QC4 POS `TAG=gate-pos WRAP=qc4-pos.sh SUITES="qc-pos-p2.9 qc-pos-p2.9b qc-pos-p1.12 qc-hf-tx" bash /tmp/shark-acc-qc/taxopt5/run-qc4.sh` · ตรวจ h3.9 S1.10 · reseed สะอาดสุดท้าย (`TAG=final-reseed SEED=1 SUITES= bash /tmp/shark-acc-qc/taxopt5/run-acc.sh`) · ไม่ต้อง merge origin/main (origin/main = 93133f7fb ฐานเดิม)
-- ห้าม commit ไฟล์ oracle ที่ seed เขียนทับ (scripts/acc-v2-expected.json · fixtures/acc-v2 · member-expected.json)
+## ผล TAXOPT2 (ด่านสุดท้าย · หลักฐาน `/tmp/shark-acc-qc/taxopt5/SUMMARY.txt`)
+คอมมิต: bb48865fa (งาน 1) · b2b3b807d (งาน 2–3) · 6adbbb349 (งาน 4) · 3d439eb44 + 038882e8a (หมุด HR) · 9a389a03b + คอมมิตนี้ (บันทึก)
+- **ก่อนแก้**: taxopt `beforefix` 47/49 (G7.6b + FATAL ที่ G8 — ไม่มี decidePreRegUseVat) · `beforefix-G13` 7/12 ตก G13.1–G13.4 (POS/REST ใช้บัตรได้เงียบ ๆ และคิด VAT เอง) · f3 `beforefix` S12.1 แดง (S13 แดงจาก SQL ของข้อสอบเอง) · taxopt2-api `beforefix` 1/11 (M1 = control: REST vatTiming มีอยู่แล้ว) · h3.6 `h36a` S1.6 แดง (mcp.ts + ไฟล์บัญชี TAXOPT2) · h3.9 `gate-hr` S1.10 แดง (core/scope.ts ของ origin/main 2011690d5 — ปักแล้ว 038882e8a)
+- **typecheck ไม่ใช้แคช** บน 3d439eb44: rc 0 · 0 error (`logs/tc-final.log`) · 038882e8a + บันทึก = scripts/ledger เท่านั้น
+- **build** `next build --webpack` บน 3d439eb44: rc 0 · BUILD_ID **yZKHKTPBs3YU8O14d9Pz2** · `.next/cache` ลบ · 3217 รันบน build นี้ /login 200
+- **ฐาน QC ทรีนี้** (tag `gate` · reseed ก่อน): taxopt **90/90** · taxopt-f2 45/45 · **taxopt2-api 11/11** · audit1214 a2 67 · b2 30 · fin 27 · r2 39 · rv2 62 · rv3 49 · s2a 65 · s2b 39 · posvat 61 · taxpoint 53 · salestax 59 · pp30 52 · editor ✅ · guard ✅ · security ✅ · openapi 26/26 · docs 17/17 · keys 55 · ai-fence 45 · ai-coverage 32 · account mcp 27 · pos-account 16 · restaurant-pay 19 · payroll 19 · payroll-reverse 14 · pdpa 10 · mcp-platform 76 · fitness 57 · fitness-hr 9 · fitness-pos 8 · settings (เบราว์เซอร์ · QC_BASE 3217) 37/37 · สมาชิกแดงฐานเดิมเท่านั้น: m2.6 23/25 (S1.1 S7.2) · m2.7 22/23 (S4.2) · m2.8 22/31 (S6.1 S7.x) · m2.10 20/21 (S1.2) · m1.11 24/26 (S3.3 S5.2) · m3.10 18/21 (S3.11 S3.12 S4.3)
+- **QC4** HR (`gate-hr` + `pin2`): taxopt-f3 **32/32** · h3.4 85 · h3.4-ytd 44 · h3.6 64 · h3.7 68 · h3.8 79 · h3.9 60 (หลังปัก) · h4.8 48 (S5 ไม่ต้องแก้) · main-merge 11 · vis-5e 143 · priv-2 47 · POS (`gate-pos`): p2.9 62 · p2.9b 53 · p1.12 72 · hf-tx 22 · residue 0
+- **ภาพ 412×915** (ทีละเบราว์เซอร์ · JPEG): `look-giftcard-prereg-list/row/panel/filled/saved.jpg` + `look-acc.txt` (แบนเนอร์ 2 ใบ · แถว "ยังไม่ได้เลือก… ใช้ที่จุดขายที่จด VAT ไม่ได้" · เหตุผลสั้น = ข้อความ · บันทึก NO_VAT จริง (DB + AuditLog ผู้กด) · ไม่มีเลื่อนแนวนอน · ไม่มี pageerror · ข้อความปฏิเสธของแคชเชียร์จาก createSale บันทึกใน look-acc.txt) · `look-payyear-dialog-th*.jpg` + `look-hr.txt` (3218 ชั่วคราว QC4 env · ป้าย "แนะนำ" + คำเตือนทาง (ข) · กล่อง 388×756 · หยุด 3218 แล้ว) · **ไม่ได้ถ่าย**: หน้าจอหน้าขาย POS ตอนปฏิเสธ (ยืนยันด้วยข้อสอบ G13.1/G13.2 + ข้อความใน look-acc.txt) · ภาษาอังกฤษของกล่อง (คุกกี้ภาษาไม่เปลี่ยนในสคริปต์ — ตรวจด้วยไฟล์ messages + S12.1)
+- reseed สะอาดสุดท้าย (tag `final-reseed` 08:54Z: seed-acc-v2-qc rc 0 · seed-member-qc rc 0) · ไฟล์ oracle ที่ seed เขียนทับไม่ได้ commit · ไม่ได้ merge origin/main (ยัง 93133f7fb)
+
+### ยืนยันด้วยการรัน vs อนุมาน
+- **รันจริง**: ข้อสอบก่อน/หลังแก้ · typecheck · build · ทุกชุดข้างบน · migration ฐาน QC ทรีนี้ + QC4 · generator เอกสาร · ภาพ · reseed
+- **อนุมาน**: การหักเกินของปีเดิมเมื่อรอบ ธ.ค. ย้ายปี (คิดมือ) · แดงฐานเดิมของสมาชิก (ตรงรายการในใบงาน) · หน้าขายใหม่แสดงข้อความ errors.giftCardDecisionRequired (โค้ด + ข้อสอบไฟล์ ไม่ใช่ภาพ)
+
+## RESUME (TAXOPT2 · เสร็จ 20 ธ.ค. ~09:00Z)
+งานทั้ง 4 เสร็จ + ด่านสุดท้ายผ่าน (ดู §ผล TAXOPT2) · 3217 รันบน yZKHKTPBs3YU8O14d9Pz2 · ไม่มี `.next/cache` · reseed สะอาด · ไม่ push · ขั้นต่อไป: ผู้คุมตรวจ/merge (ห้าม commit ไฟล์ oracle ที่ seed เขียนทับ)
