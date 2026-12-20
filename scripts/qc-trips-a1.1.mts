@@ -298,6 +298,7 @@ const EXPECT: Exp[] = [
   E("A31", "agency.crm.addToShopMarketing", "bool", [U, A]), E("A32", "agency.crm.whoMessagesCustomer", "enum", [AT, A]), E("A33", "agency.crm.customerContactRoute", "enum", [A]),
   E("A34", "agency.privacy.seeHealthForms", "bool", [U, A]), E("A35", "agency.privacy.customerSelfFillLink", "bool", [U, A]), E("A36", "agency.signup.requireApproval", "bool", [U]),
   E("A37", "agency.license.fields", "table", [U]),
+  E("A39", "agency.api.enabled", "bool", ["TENANT", AT, A]), // ORACLE-EDIT A2.4 b r1 (ข้อ 6 ผู้คุม): chain TENANT → AGENT_TIER → AGENT · // ORACLE-EDIT A2.4 b: ค่าตั้งใหม่ A39 สวิตช์คีย์ API ของเอเจนซี่ (ใบ A2.4-current §2 · OQ280 · agency 38 → 39 · ค่าเริ่มปิด) — R-1 ต้องการแถว A39 ใน ledger/TRIPS-DEFAULTS.md
   E("A38", "agency.link.defaultExpiryDays", "days", [U, A]), // ORACLE-EDIT A1.8a: ค่าตั้งใหม่ A38 (ใบ A1.8 §3.7 · agency 37 → 38) — R-1 ต้องการแถว A38 ใน ledger/TRIPS-DEFAULTS.md (ผู้คุมเติม)
   E("X24", "agency.quota.requestFirst", "bool", [U, AT, A, P]), E("X25", "agency.quota.returnCancelledToQuota", "bool", [U, AT, A]), E("X26", "agency.comm.vatMode", "enum", [U, AT, A]),
 ];
@@ -331,6 +332,7 @@ const DEF: Record<string, { v: unknown[]; at?: unknown }> = {
   [KEY("A28")]: { v: all({ enabled: false, rateBp: 100, untilPaidOn: "2027-12-31" }) }, [KEY("A29")]: { v: all(true) }, [KEY("A30")]: { v: all("SHOP") },
   [KEY("A31")]: { v: all(false) }, [KEY("A32")]: { v: all("SHOP_OPS_ONLY") }, [KEY("A33")]: { v: all("VIA_AGENT") }, [KEY("A34")]: { v: all(false) },
   [KEY("A35")]: { v: all(true) }, [KEY("A36")]: { v: all(true) }, [KEY("A37")]: { v: all({ visible: true, expiryReminder: false }) }, [KEY("A38")]: { v: all(365) }, // ORACLE-EDIT A1.8a
+  [KEY("A39")]: { v: all(false) }, // ORACLE-EDIT A2.4 b: agency.api.enabled ค่าเริ่มปิดทุกแม่แบบ
   [KEY("X24")]: { v: all(false) }, [KEY("X25")]: { v: all(true) }, [KEY("X26")]: { v: all("NONE") },
 };
 /** ตัวเลือก enum ตาม schema (A5 A22 = เฉพาะค่าที่เปิดในรุ่นแรก · A12 = ข้อความ) */
@@ -1222,7 +1224,7 @@ try {
       if (!m) continue;
       const cells = line.split(/(?<!\\)\|/).map((c) => c.trim());
       const keys = [...(cells[2] ?? "").matchAll(/`(agency\.[^`]+)`/g)].map((x) => x[1]).filter((k) => !k.startsWith("agency.msg"));
-      const chain = [...(cells[6] ?? "").replace(/\([^)]*\)/g, "").matchAll(/\b(SHOP|PRODUCT|DEPARTURE|AGENT_TIER|AGENT|VESSEL)\b/g)].map((x) => (x[1] === "SHOP" ? U : x[1]));
+      const chain = [...(cells[6] ?? "").replace(/\([^)]*\)/g, "").matchAll(/\b(TENANT|SHOP|PRODUCT|DEPARTURE|AGENT_TIER|AGENT|VESSEL)\b/g)].map((x) => (x[1] === "SHOP" ? U : x[1])); // ORACLE-EDIT A2.4 b r1: + TENANT (A39 chain ร้าน → ระดับ → บัญชี · ข้อ 6 ผู้คุม)
       for (const k of keys) got[k] = { chain, type: typeWord(cells[4] ?? "") };
     }
     ok(Object.keys(got).length >= 38, `parse ได้แค่ ${Object.keys(got).length} คีย์ (positive control ของ parser)`);

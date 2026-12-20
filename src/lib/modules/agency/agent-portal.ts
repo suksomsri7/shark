@@ -120,7 +120,7 @@ const sellRoleOrStop = (s: PortalScope): void => {
 };
 /** ctx ผู้กระทำ AGENT ของ trips — ช่องทาง AGENT_PORTAL เสมอ */
 const agentCtxOf = (s: PortalScope, unitId: string, now: Date) => ({ tenantId: s.tenantId, unitId, channel: "AGENT_PORTAL" as const, actor: { kind: "AGENT" as const, agentAccountId: s.agentAccountId, agentUserId: s.agentUserId }, now, locale: "th" as const });
-async function accountOf(s: PortalScope): Promise<{ unitIds: string[]; tierId: string | null }> {
+export async function accountOf(s: PortalScope): Promise<{ unitIds: string[]; tierId: string | null }> {
   const a = await tenantDb({ tenantId: s.tenantId }).agentAccount.findFirst({ where: { id: s.agentAccountId, tenantId: s.tenantId }, select: { unitIds: true, tierId: true } });
   return a ?? halt("NOT_FOUND");
 }
@@ -133,7 +133,7 @@ async function slotIn(s: PortalScope, departureId: string): Promise<SlotFacts> {
   return d;
 }
 /** ใบเสนอราคาของเอเจนซี่ — บรรทัดเดียวกับ prepareAgencyConfirm ทุกช่อง (D3: productKind unitId productId slotId optionId pax extras []) */
-async function quoteOf(s: PortalScope, d: SlotFacts, pax: { paxTypeId: string; qty: number }[], now: Date): Promise<PricedQuote> {
+export async function quoteOf(s: PortalScope, d: SlotFacts, pax: { paxTypeId: string; qty: number }[], now: Date): Promise<PricedQuote> {
   await installAgencyPricingPort();
   const t = await trips();
   const r = await t.quoteTripLine(agentCtxOf(s, d.unitId, now), { productKind: "TRIP", unitId: d.unitId, productId: d.productId, slotId: d.id, ...(d.optionId ? { optionId: d.optionId } : {}), pax, extras: [] });
@@ -157,9 +157,9 @@ async function blockOrStop(n: Numbers): Promise<void> {
 const tooMany = (input: unknown, allowed: readonly string[]): boolean => isRec(input) && Object.keys(input).some((k) => !allowed.includes(k));
 /** งานเสริมหลังจอ b ▸ วันที่ (date/timestamp ของฐาน) ⇒ "YYYY-MM-DD" · ISO */
 const ymdOfDb = (v: unknown): string | null => (v instanceof Date ? v.toISOString().slice(0, 10) : typeof v === "string" ? v.slice(0, 10) : null);
-const isoOfDb = (v: unknown): string | null => (v instanceof Date && Number.isFinite(v.getTime()) ? v.toISOString() : null);
+export const isoOfDb = (v: unknown): string | null => (v instanceof Date && Number.isFinite(v.getTime()) ? v.toISOString() : null);
 /** เวลาออกเป็นเวลาร้าน "HH:mm" (เขตเวลาของหน่วย) */
-async function startTimeOf(tz: string, v: unknown): Promise<string | null> {
+export async function startTimeOf(tz: string, v: unknown): Promise<string | null> {
   if (!(v instanceof Date) || !Number.isFinite(v.getTime())) return null;
   return portalHhmm((await trips()).utcToLocal(tz, v).minutes);
 }
@@ -296,7 +296,7 @@ export async function portalCatalogOf(s: PortalScope, input: unknown, opts?: Por
   });
 }
 /** ป้าย "ต้องขอก่อน" ต่อสินค้า (ป้ายเท่านั้น · ความจริงตัดสินตอนถือ): แม่แบบที่เปิดอยู่ของบัญชี (ตัวแรก) ชนะค่าตั้ง A19 ณ {หน่วย สินค้า ระดับ เอเจนซี่} */
-async function requestFirstOf(s: PortalScope, acc: { tierId: string | null }, page: { id: string; unitId: string }[], now: Date): Promise<Map<string, boolean>> {
+export async function requestFirstOf(s: PortalScope, acc: { tierId: string | null }, page: { id: string; unitId: string }[], now: Date): Promise<Map<string, boolean>> {
   const out = new Map<string, boolean>();
   if (!page.length) return out;
   const key = SELL_POLICY_KEYS.requestFirst;
@@ -319,7 +319,7 @@ const AVAIL_MAX_DAYS = 14;
 const ymdMs = (v: string): number => Date.UTC(Number(v.slice(0, 4)), Number(v.slice(5, 7)) - 1, Number(v.slice(8, 10)));
 const realYmd = (v: string): boolean => new Date(ymdMs(v)).toISOString().slice(0, 10) === v;
 /** m6: วันจริง · from ≤ to · ช่วง ≤ 14 วัน (นับรวมทั้งสองปลาย) · date ∈ [from, to] */
-const availRangeOk = (i: { from: string; to: string; date: string }): boolean =>
+export const availRangeOk = (i: { from: string; to: string; date: string }): boolean =>
   realYmd(i.from) && realYmd(i.to) && realYmd(i.date) && i.from <= i.to && (ymdMs(i.to) - ymdMs(i.from)) / 86_400_000 + 1 <= AVAIL_MAX_DAYS && i.date >= i.from && i.date <= i.to;
 /** งานเสริมหลังจอ b: startsAt (ISO) + startTime (เวลาร้าน "HH:mm" ตาม tz ของผล) — แยกหลายรอบในวันเดียว */
 export type PortalSlot = {
@@ -329,7 +329,7 @@ export type PortalSlot = {
 /** ผลระดับบน: items (เดิม) + tz (เขตเวลาของหน่วยของสินค้า) + paxTypes (ประเภทที่ขายได้ · ลำดับของร้าน) — งานเสริมหลังจอ b */
 export type PortalAvailability = { ok: true; items: PortalSlot[]; tz: string; paxTypes: PortalPaxType[] };
 /** เขตเวลาของหน่วย + ประเภทผู้เดินทาง active ของสินค้า (เรียง sortOrder, id — ลำดับเดียวกับ adultPaxTypeOf) · คิวรีเดียว */
-async function productMetaOf(s: PortalScope, productId: string): Promise<{ tz: string; paxTypes: PortalPaxType[] }> {
+export async function productMetaOf(s: PortalScope, productId: string): Promise<{ tz: string; paxTypes: PortalPaxType[] }> {
   const rows = await tenantDb({ tenantId: s.tenantId }).$queryRaw<{ settings: unknown; id: string | null; label: unknown; ageMin: number | null; ageMax: number | null; countsCapacity: boolean | null }[]>`
     SELECT u."settings", t."id", t."label", t."ageMin", t."ageMax", t."countsCapacity" FROM "TripProduct" p
       LEFT JOIN "BusinessUnit" u ON u."id" = p."unitId" AND u."tenantId" = p."tenantId"
@@ -605,7 +605,7 @@ function paxFailOf(r: { code: string; messageTh: string; details?: Record<string
 }
 const mineOf = (s: PortalScope): string | null => (s.role === "SALES" ? s.agentUserId : null);
 /** การจองของฉันตามรหัส (ขอบเขตเต็ม) — ไม่พบ ⇒ NOT_FOUND รูปประตู */
-async function myBookingOf(s: PortalScope, code: string, now: Date) {
+export async function myBookingOf(s: PortalScope, code: string, now: Date) {
   const t = await trips();
   const b = await t.agentBookingOf({ tenantId: s.tenantId, agentAccountId: s.agentAccountId, agentUserId: mineOf(s), now, code });
   return b ?? halt("NOT_FOUND");
@@ -627,6 +627,11 @@ export async function portalBookingsOf(s: PortalScope, input: unknown, opts?: Po
   return guarded("portalBookings", s.tenantId, async (): Promise<{ ok: true; items: PortalBookingRow[]; nextCursor: string | null; tz: string } | AgencyFail> => {
     const now = nowOf(opts);
     await readGate(s, now);
+    return portalBookingsPageOf(s, input, now);
+  });
+}
+/** TRIPS A2.4b (คำตัดสินผู้คุม ทาง ก) ▸ ตัวอ่านชั้นในของ portalBookingsOf — ย้ายโค้ดอย่างเดียว (ไม่นับถังอ่าน · ผู้เรียกห่อ guarded เอง) · REST เอเจนซี่นับถังของ API เอง ◂ */
+export async function portalBookingsPageOf(s: PortalScope, input: unknown, now: Date): Promise<{ ok: true; items: PortalBookingRow[]; nextCursor: string | null; tz: string }> {
     const i = parseIn(BOOKINGS_IN, input ?? {});
     const t = await trips();
     let from: string | null = i.from ?? null;
@@ -656,7 +661,6 @@ export async function portalBookingsOf(s: PortalScope, input: unknown, opts?: Po
       }),
     );
     return { ok: true as const, items, nextCursor, tz: r.tz };
-  });
 }
 
 // ── รายละเอียด (SN-1 portalBooking) ──
