@@ -179,7 +179,6 @@ const archive = defineCrmOp({
   action: "crm.company.delete",
   summary: "Archive a company (hidden from lists; contacts, deals and history are kept). Needs confirm: true and a reason.",
   label: "เก็บถาวรบริษัท",
-  tool: { name: "crm_archive_company", hint: "Archives a company. Needs a two-step confirmation and a reason." },
   input: z.object({ reason }).strict(),
   test: "C1.10-X9.2",
   async handler({ actor, params, input }) {
@@ -212,7 +211,6 @@ const merge = defineCrmOp({
   action: "crm.company.merge",
   summary: "Merge another company (mergeId) into this one; contacts, deals and records move over. Needs confirm: true and a reason.",
   label: "รวมบริษัท",
-  tool: { name: "crm_merge_companies", hint: "Merges a duplicate company into the one that stays (find pairs with crm_company_duplicates). Cannot be undone: two-step confirmation and a reason." },
   input: z
     .object({
       mergeId: idStr,

@@ -71,15 +71,16 @@ try {
   const statuses = OPS.map((o) => coverageStatusOf(o, cov.CRM_COVERAGE));
   const nTool = statuses.filter((s: Any) => s.kind === "tool").length;
   const NEW_OPS = { "deals.invoice": "C6.0-S1", "pipelines.create": "C6.0-S2", "pipelines.update": "C6.0-S3", "stages.add": "C6.0-S4", "stages.update": "C6.0-S5", "stages.reorder": "C6.0-S6", "activities.update": "C6.0-S7" } as Record<string, string>;
-  chk("AICC-S1.1", `ทุก op ของ CRM (${OPS.length}) ตัดสินแล้ว · tool มีบ้านในหมวดสกิลพอดี 1 ที่ · หมวดไม่เกินเพดาน · ตาราง ledger ตรง · มีเครื่องมือ ≥ 95 (เดิม 32) · op ใหม่ 7 ตัวพร้อม test id + tool`, problems.length === 0 && docOk && statuses.every((s: Any) => s.kind !== "undecided") && nTool >= 95 && Object.entries(NEW_OPS).every(([id, t]) => opById.get(id)?.test === t && !!opById.get(id)?.tool), "ครบ", `problems=${problems.slice(0, 5).join(" | ")} doc=${docOk} tools=${nTool}`);
+  chk("AICC-S1.1", `ทุก op ของ CRM (${OPS.length}) ตัดสินแล้ว · tool มีบ้านในหมวดสกิลพอดี 1 ที่ · หมวดไม่เกินเพดาน · ตาราง ledger ตรง · มีเครื่องมือ ≥ 90 (เดิม 32 · danger ไม่เปิดตามกติกา C2.11) · op ใหม่ 7 ตัวพร้อม test id + tool`, problems.length === 0 && docOk && statuses.every((s: Any) => s.kind !== "undecided") && nTool >= 90 && Object.entries(NEW_OPS).every(([id, t]) => opById.get(id)?.test === t && !!opById.get(id)?.tool), "ครบ", `problems=${problems.slice(0, 5).join(" | ")} doc=${docOk} tools=${nTool}`);
   const MUST_STAY = ["contacts.export", "records.export", "reports.export.start", "emails.sendBulk", "sequences.bulkEnroll", "portal.revoke", "emails.inbound.rotate", "teams.create", "teams.members.set", "settings.set"];
   const notExposedIds = Object.keys(cov.CRM_COVERAGE.notExposed);
   const leaked = MUST_STAY.filter((id) => opById.get(id)?.tool || infos.some((t) => t.opId === id) || !notExposedIds.includes(id));
   const screenOnly = ["pipelines.archive", "stages.delete"].filter((id) => opById.has(id));
   chk("AICC-S1.2", `รายการไม่เปิด ${MUST_STAY.length} ตัวอยู่ในรายการพร้อมเหตุผลและไม่มีเครื่องมือ · ลบขั้น/เก็บไปป์ไลน์ไม่มี op (คงอยู่บนจอ) · ไม่มีเครื่องมือใดผูก op ที่ไม่เปิด`, leaked.length === 0 && screenOnly.length === 0 && infos.every((t) => !notExposedIds.includes(t.opId)), "ไม่เปิด", `leaked=${leaked.join(",")} screenOnly=${screenOnly.join(",")}`);
   const destr: string[] = ct.crmDestructiveKinds();
-  const twoStep = ["commissions.approve", "emails.schedule", "portal.invite", "contacts.merge", "companies.merge", "deals.delete", "activities.delete", "contacts.archive"];
-  chk("AICC-S1.3", "ยืนยันสองชั้น: ถึงลูกค้า (ตั้งเวลาอีเมล · เชิญพอร์ทัล) · เงิน (อนุมัติคอมมิชชัน) · danger (รวม/ลบ/เก็บ) = DESTRUCTIVE_KINDS · ออกใบแจ้งหนี้/ไปป์ไลน์ = ชั้นเดียว", twoStep.every((id) => destr.includes(ct.crmKindOf(id)) && kt.DESTRUCTIVE_KINDS.has(ct.crmKindOf(id))) && !destr.includes(ct.crmKindOf("deals.invoice")) && !destr.includes(ct.crmKindOf("stages.add")), "ตามกติกา", twoStep.filter((id) => !destr.includes(ct.crmKindOf(id))).join(","));
+  const twoStep = ["commissions.approve", "emails.schedule", "portal.invite"];
+  const dangerWithTool = OPS.filter((o) => o.kind === "danger" && o.tool).map((o) => o.id);
+  chk("AICC-S1.3", "ยืนยันสองชั้น: ถึงลูกค้า (ตั้งเวลาอีเมล · เชิญพอร์ทัล) · เงิน (อนุมัติคอมมิชชัน) = DESTRUCTIVE_KINDS · ออกใบแจ้งหนี้/ไปป์ไลน์ = ชั้นเดียว · op danger ของ CRM ไม่มีเครื่องมือ (กติกา C2.11-X9.1)", dangerWithTool.length === 0 && twoStep.every((id) => destr.includes(ct.crmKindOf(id)) && kt.DESTRUCTIVE_KINDS.has(ct.crmKindOf(id))) && !destr.includes(ct.crmKindOf("deals.invoice")) && !destr.includes(ct.crmKindOf("stages.add")), "ตามกติกา", `${twoStep.filter((id) => !destr.includes(ct.crmKindOf(id))).join(",")} dangerWithTool=${dangerWithTool.join(",")}`);
   const fam = skills.SKILLS.filter((s: Any) => s.id === "crm" || s.id.startsWith("crm_"));
   chk("AICC-S1.4", "หมวด crm_* โหลดคู่ crm · assertSkillRegistryComplete ผ่าน · คำอธิบายอังกฤษล้วน", fam.length >= 5 && fam.filter((s: Any) => s.id !== "crm").every((s: Any) => (s.alsoLoads ?? []).includes("crm") && /^[\x20-\x7E]+$/.test(s.summary)) && (() => { try { skills.assertSkillRegistryComplete(); return true; } catch { return false; } })(), "ครบ", fam.map((s: Any) => s.id).join(","));
 
@@ -120,6 +121,7 @@ try {
   const contact = await mkContact(A.tid, A.crm, `คุณทดสอบ ${TAG}`, ownerA.id);
   const contact2 = await mkContact(A.tid, A.crm, `คุณสอง ${TAG}`, ownerA.id);
   const deal = (await P.crmDeal.create({ data: { tenantId: A.tid, systemId: A.crm, pipelineId: A.pipe, stageId: A.stages[2], contactId: contact, companyId: null, title: `ดีลออกใบแจ้งหนี้ ${TAG}`, valueSatang: 1_234_500, kind: "WON", ownerUserId: ownerA.id, collaboratorUserIds: [], closedAt: new Date() } })).id as string;
+  const deal3 = async () => (await P.crmDeal.create({ data: { tenantId: A.tid, systemId: A.crm, pipelineId: A.pipe, stageId: A.stages[2], contactId: contact2, title: `ดีลของพนักงาน ${TAG}`, valueSatang: 300_000, kind: "WON", ownerUserId: rep.id, collaboratorUserIds: [], closedAt: new Date() } })).id as string;
   const deal2 = (await P.crmDeal.create({ data: { tenantId: A.tid, systemId: A.crm, pipelineId: A.pipe, stageId: A.stages[2], contactId: contact2, title: `ดีลสอง ${TAG}`, valueSatang: 500_000, kind: "WON", ownerUserId: ownerA.id, collaboratorUserIds: [], closedAt: new Date() } })).id as string;
   const mkAct = async (title: string, own: string) => (await P.crmActivity.create({ data: { tenantId: A.tid, systemId: A.crm, type: "TASK", title, contactId: contact, dueAt: new Date(Date.now() + 86_400_000), ownerUserId: own } })).id as string;
   const act1 = await mkAct(`งานแก้ ${TAG}`, ownerA.id);
@@ -231,15 +233,14 @@ try {
   note("14", "crm_issue_invoice (op ใหม่ · ซ้ำ = ใบเดิม)", c14.r.ok && doc14?.docType === "INVOICE" && doc14?.systemId === acc && c14b.r.ok && invCount === 1, { r: c14.r, r2: c14b.r, doc14, invCount });
   const c15 = await pc("crm_save_email_template", { name: `แม่แบบ ${TAG}`, subject: "สวัสดี {{firstName}}", body: "ข้อความทดสอบ" });
   note("15", "crm_save_email_template", c15.r.ok, c15.r);
-  // ลบกิจกรรม = สองชั้น
-  const out16 = await run(A.tid, ownerA, "crm_delete_activity", { activityId: act4, reason: "QC ลบงานทดสอบ" });
+  // ข้อเสนอที่ส่งถึงลูกค้า = สองชั้น (ตั้งเวลาอีเมล) — กดชั้นเดียวไม่มีผล
+  const out16 = await run(A.tid, ownerA, "crm_schedule_email", { contactId: contact, subject: `QC ${TAG}`, body: "ทดสอบ", scheduledAt: new Date(Date.now() + 7 * 86_400_000).toISOString() });
   const pid16 = String(out16.proposalId ?? "");
   const risk16 = (await P.aiProposal.findFirst({ where: { id: pid16 }, select: { risk: true } }))?.risk;
   const f16 = await exec(A.tid, ownerA, pid16, false);
-  const still16 = await P.crmActivity.count({ where: { id: act4 } });
-  const s16 = await exec(A.tid, ownerA, pid16, true);
-  const gone16 = await P.crmActivity.count({ where: { id: act4 } });
-  note("16", "crm_delete_activity (สองชั้น)", risk16 === "DESTRUCTIVE" && f16.ok === false && f16.needsSecondConfirm === true && still16 === 1 && s16.ok && gone16 === 0, { risk16, f16, s16, gone16 });
+  const st16 = (await P.aiProposal.findFirst({ where: { id: pid16 }, select: { status: true } }))?.status;
+  note("16", "crm_schedule_email (สองชั้น · ชั้นแรกไม่มีผล)", risk16 === "DESTRUCTIVE" && f16.ok === false && f16.needsSecondConfirm === true && st16 === "PENDING", { risk16, f16, st16 });
+  void act4;
   // อ่าน
   const rds: Record<string, Any> = {};
   for (const [n, a] of [["crm_pipelines", {}], ["crm_list_activities", {}], ["crm_list_deals", {}], ["crm_activity_get", { activityId: act1 }], ["crm_contact_duplicates", {}], ["crm_email_templates", {}], ["crm_objects", {}], ["crm_quotas", {}], ["crm_sequences", {}], ["crm_calendar", { from: new Date().toISOString().slice(0, 10), to: new Date(Date.now() + 7 * 86_400_000).toISOString().slice(0, 10) }]] as [string, Any][]) rds[n] = await read(A.tid, ownerA, n, a);
@@ -253,9 +254,10 @@ try {
   const p41 = await run(A.tid, rep, "crm_add_stage", { pipelineId: A.pipe, name: `ห้ามเพิ่ม ${TAG}` });
   const e41 = p41.proposalId ? await exec(A.tid, rep, String(p41.proposalId)) : { ok: false, note: p41.error };
   chk("AICC-S4.1", "พนักงานขาย (ไม่มี crm.settings.manage) เสนอเพิ่มขั้นแล้วกดยืนยันไม่ผ่าน (หรือถูกปฏิเสธตั้งแต่เสนอ) · ไม่มีขั้นเกิด", e41.ok === false && (await P.crmStage.count({ where: { pipelineId: A.pipe } })) === before41, "ปฏิเสธ", JSON.stringify(e41));
-  const p42 = await run(A.tid, rep, "crm_issue_invoice", { dealId: deal2 });
+  const dealRep = await deal3();
+  const p42 = await run(A.tid, rep, "crm_issue_invoice", { dealId: dealRep });
   const e42 = p42.proposalId ? await exec(A.tid, rep, String(p42.proposalId)) : { ok: false, note: p42.error };
-  const d42 = await P.crmDeal.findFirst({ where: { id: deal2 }, select: { invoiceDocId: true } });
+  const d42 = await P.crmDeal.findFirst({ where: { id: dealRep }, select: { invoiceDocId: true } });
   chk("AICC-S4.2", "ออกใบแจ้งหนี้จากดีล: พนักงานที่มี crm.deal.quote แต่ไม่มีสิทธิ์สร้างเอกสารบัญชี = ไม่ผ่าน (ด่านฝั่งบัญชี) · ไม่มีใบเกิด", e42.ok === false && !d42?.invoiceDocId && /บัญชี|account/.test(String(e42.note)), "ปฏิเสธ", `${JSON.stringify(e42)} inv=${d42?.invoiceDocId}`);
   const r43 = await read(A.tid, reader, "crm_quota_board", {});
   const r43b = await read(A.tid, reader, "crm_list_deals", {});

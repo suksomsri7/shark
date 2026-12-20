@@ -2,7 +2,7 @@
 
 <!-- Generated from the operation registry (src/lib/modules/crm/api/registry.ts) by `pnpm exec tsx scripts/gen-crm-api-docs.mts`. Do not edit by hand: fitness F13.11 fails when this file and the generator disagree. -->
 
-Base URL: `https://shark.in.th/api/v1/crm` · OpenAPI 3.1: `https://shark.in.th/api/v1/crm/openapi.json` (no key needed) · manifest: `https://shark.in.th/api/v1/crm/manifest.json` · 130 operations (58 read, 56 write, 16 danger) + 16 customer-portal operations · 99 AI tools.
+Base URL: `https://shark.in.th/api/v1/crm` · OpenAPI 3.1: `https://shark.in.th/api/v1/crm/openapi.json` (no key needed) · manifest: `https://shark.in.th/api/v1/crm/manifest.json` · 130 operations (58 read, 56 write, 16 danger) + 16 customer-portal operations · 90 AI tools.
 
 ## Conventions
 
@@ -313,7 +313,7 @@ Body:
 
 #### `POST /contacts/{id}/archive` — contacts.archive
 
-Archive a contact (hidden from lists; history is kept). Needs confirm: true and a reason. (เก็บถาวรผู้ติดต่อ) AI tool: `crm_archive_contact`.
+Archive a contact (hidden from lists; history is kept). Needs confirm: true and a reason. (เก็บถาวรผู้ติดต่อ)
 
 Body:
 
@@ -336,7 +336,7 @@ Body:
 
 #### `POST /contacts/{id}/merge` — contacts.merge
 
-Merge another contact (mergeId) into this one; deals, activities, companies and records move over. Needs confirm: true and a reason. (รวมผู้ติดต่อ) AI tool: `crm_merge_contacts`.
+Merge another contact (mergeId) into this one; deals, activities, companies and records move over. Needs confirm: true and a reason. (รวมผู้ติดต่อ)
 
 Body:
 
@@ -479,7 +479,7 @@ Unlink a contact from the company (the contact itself is kept). (นำผู้
 
 #### `POST /companies/{id}/archive` — companies.archive
 
-Archive a company (hidden from lists; contacts, deals and history are kept). Needs confirm: true and a reason. (เก็บถาวรบริษัท) AI tool: `crm_archive_company`.
+Archive a company (hidden from lists; contacts, deals and history are kept). Needs confirm: true and a reason. (เก็บถาวรบริษัท)
 
 Body:
 
@@ -490,7 +490,7 @@ Body:
 
 #### `POST /companies/{id}/merge` — companies.merge
 
-Merge another company (mergeId) into this one; contacts, deals and records move over. Needs confirm: true and a reason. (รวมบริษัท) AI tool: `crm_merge_companies`.
+Merge another company (mergeId) into this one; contacts, deals and records move over. Needs confirm: true and a reason. (รวมบริษัท)
 
 Body:
 
@@ -682,7 +682,7 @@ Body:
 
 #### `DELETE /deals/{id}` — deals.delete
 
-Delete a deal for good. Needs confirm: true and a reason. (ลบดีล) AI tool: `crm_delete_deal`.
+Delete a deal for good. Needs confirm: true and a reason. (ลบดีล)
 
 Body:
 
@@ -890,7 +890,7 @@ Body:
 
 #### `DELETE /activities/{id}` — activities.delete
 
-Delete an activity. Needs confirm: true and a reason. (ลบกิจกรรม) AI tool: `crm_delete_activity`.
+Delete an activity. Needs confirm: true and a reason. (ลบกิจกรรม)
 
 Body:
 
@@ -1288,7 +1288,7 @@ Body:
 
 #### `DELETE /emails/templates/{id}` — emails.templates.delete
 
-Delete an e-mail template. A sequence step or an e-mail that is queued for later and points at it stops working, so this needs confirm: true and a reason. The answer reports what still used it as inUse: { sequences, scheduled } - the same counts land in the audit log. (ลบแม่แบบอีเมล) AI tool: `crm_delete_email_template`.
+Delete an e-mail template. A sequence step or an e-mail that is queued for later and points at it stops working, so this needs confirm: true and a reason. The answer reports what still used it as inUse: { sequences, scheduled } - the same counts land in the audit log. (ลบแม่แบบอีเมล)
 
 Body:
 
@@ -1470,7 +1470,7 @@ Body:
 
 #### `POST /scoring/recompute` — scoring.recompute
 
-Add the points up again from the log: for one contact (contactId) or for the whole shop (all: true). Needs confirm: true and a reason of at least 5 characters. Send dryRun: true (together with confirm) to see what would change without writing. (คิดคะแนนใหม่) Uses the report rate bucket. AI tool: `crm_scoring_recompute`.
+Add the points up again from the log: for one contact (contactId) or for the whole shop (all: true). Needs confirm: true and a reason of at least 5 characters. Send dryRun: true (together with confirm) to see what would change without writing. (คิดคะแนนใหม่) Uses the report rate bucket.
 
 Body:
 
@@ -1764,7 +1764,7 @@ Body:
 
 #### `POST /commissions/{id}/reject` — commissions.reject
 
-Reject one PENDING commission row. Needs confirm: true and a reason (at least 5 characters) - the salesperson sees the reason. (ไม่อนุมัติคอมมิชชัน) AI tool: `crm_reject_commission`.
+Reject one PENDING commission row. Needs confirm: true and a reason (at least 5 characters) - the salesperson sees the reason. (ไม่อนุมัติคอมมิชชัน)
 
 Body:
 
@@ -1917,7 +1917,7 @@ Body:
 
 ## Machine-readable contract
 
-- `GET https://shark.in.th/api/v1/crm/manifest.json` (no key): every shop operation (id, method, path, kind, scope, AI tool), the portal lane, the 99 AI tools and the webhook events - generated from the same registry as this page.
+- `GET https://shark.in.th/api/v1/crm/manifest.json` (no key): every shop operation (id, method, path, kind, scope, AI tool), the portal lane, the 90 AI tools and the webhook events - generated from the same registry as this page.
 - `GET https://shark.in.th/api/v1/crm/openapi.json` (no key): OpenAPI 3.1 of the shop operations with `x-shark-webhooks`. Called with a CRM key it also lists the concrete `/objects/<key>/records` paths and value schemas of that key's system.
 - `GET /objects/{key}/schema`: the JSON schema of one custom object's record values (live - a new object or field shows up at once).
 
@@ -1938,9 +1938,7 @@ The in-app assistant and outside agents (`POST https://shark.in.th/api/v1/ai/too
 | `crm_set_contact_tags` | write (proposal) | `contacts.setTags` | `crm.contact.update` |
 | `crm_set_contact_opt_out` | write (proposal) | `contacts.setOptOut` | `crm.contact.update` |
 | `crm_set_tracking_opt_out` | write (proposal) | `contacts.setTrackingOptOut` | `crm.contact.update` |
-| `crm_archive_contact` | write (proposal) | `contacts.archive` | `crm.contact.delete` |
 | `crm_convert` | write (proposal) | `contacts.convert` | `crm.contact.convert` |
-| `crm_merge_contacts` | write (proposal) | `contacts.merge` | `crm.contact.merge` |
 | `crm_company_duplicates` | read (runs at once) | `companies.duplicates.list` | `crm.company.merge` |
 | `crm_company_360` | read (runs at once) | `companies.get` | `crm.company.read` |
 | `crm_create_company` | write (proposal) | `companies.create` | `crm.company.create` |
@@ -1948,8 +1946,6 @@ The in-app assistant and outside agents (`POST https://shark.in.th/api/v1/ai/too
 | `crm_set_company_owner` | write (proposal) | `companies.setOwner` | `crm.company.update` |
 | `crm_company_add_contact` | write (proposal) | `companies.contacts.add` | `crm.company.update` |
 | `crm_company_remove_contact` | write (proposal) | `companies.contacts.remove` | `crm.company.update` |
-| `crm_archive_company` | write (proposal) | `companies.archive` | `crm.company.delete` |
-| `crm_merge_companies` | write (proposal) | `companies.merge` | `crm.company.merge` |
 | `crm_list_deals` | read (runs at once) | `deals.list` | `crm.deal.read` |
 | `crm_pipeline_summary` | read (runs at once) | `deals.board` | `crm.deal.read` |
 | `crm_forecast` | read (runs at once) | `deals.forecast` | `crm.report.view` |
@@ -1961,14 +1957,12 @@ The in-app assistant and outside agents (`POST https://shark.in.th/api/v1/ai/too
 | `crm_reassign_deal` | write (proposal) | `deals.reassign` | `crm.deal.reassign` |
 | `crm_set_deal_lines` | write (proposal) | `deals.lines.set` | `crm.deal.lines` |
 | `crm_issue_quotation` | write (proposal) | `deals.quote` | `crm.deal.quote` |
-| `crm_delete_deal` | write (proposal) | `deals.delete` | `crm.deal.delete` |
 | `crm_list_activities` | read (runs at once) | `activities.list` | `crm.activity.read` |
 | `crm_calendar` | read (runs at once) | `calendar.list` | `crm.activity.read` |
 | `crm_activity_get` | read (runs at once) | `activities.get` | `crm.activity.read` |
 | `crm_log_activity` | write (proposal) | `activities.log` | `crm.activity.create` |
 | `crm_complete_activity` | write (proposal) | `activities.complete` | `crm.activity.complete` |
 | `crm_reschedule_activity` | write (proposal) | `activities.reschedule` | `crm.activity.complete` |
-| `crm_delete_activity` | write (proposal) | `activities.delete` | `crm.activity.delete` |
 | `crm_objects` | read (runs at once) | `objects.list` | `crm.record.read` |
 | `crm_records_query` | read (runs at once) | `records.list` | `crm.record.read` |
 | `crm_record_get` | read (runs at once) | `records.get` | `crm.record.read` |
@@ -1982,7 +1976,6 @@ The in-app assistant and outside agents (`POST https://shark.in.th/api/v1/ai/too
 | `crm_draft_email` | read (runs at once) | `emails.draft` | `crm.email.read` |
 | `crm_email_templates` | read (runs at once) | `emails.templates.list` | `crm.email.read` |
 | `crm_save_email_template` | write (proposal) | `emails.templates.upsert` | `crm.email.settings` |
-| `crm_delete_email_template` | write (proposal) | `emails.templates.delete` | `crm.email.settings` |
 | `crm_sequences` | read (runs at once) | `sequences.list` | `crm.sequence.manage` |
 | `crm_sequence_get` | read (runs at once) | `sequences.get` | `crm.sequence.manage` |
 | `crm_create_sequence` | write (proposal) | `sequences.create` | `crm.sequence.manage` |
@@ -1995,7 +1988,6 @@ The in-app assistant and outside agents (`POST https://shark.in.th/api/v1/ai/too
 | `crm_scoring_rules` | read (runs at once) | `scoring.rules.list` | `crm.score.manage` |
 | `crm_create_scoring_rule` | write (proposal) | `scoring.rules.create` | `crm.score.manage` |
 | `crm_score_explain` | read (runs at once) | `scoring.explain` | `crm.contact.read` |
-| `crm_scoring_recompute` | write (proposal) | `scoring.recompute` | `crm.score.manage` |
 | `crm_tracking_links` | read (runs at once) | `tracking.links.list` | `crm.tracking.manage` |
 | `crm_create_tracking_link` | write (proposal) | `tracking.links.create` | `crm.tracking.manage` |
 | `crm_tracking_link_stats` | read (runs at once) | `tracking.links.stats` | `crm.tracking.manage` |
@@ -2015,7 +2007,6 @@ The in-app assistant and outside agents (`POST https://shark.in.th/api/v1/ai/too
 | `crm_commissions` | read (runs at once) | `commissions.list` | `crm.commission.view` |
 | `crm_commissions_pending` | read (runs at once) | `commissions.pending` | `crm.commission.approve` |
 | `crm_approve_commission` | write (proposal) | `commissions.approve` | `crm.commission.approve` |
-| `crm_reject_commission` | write (proposal) | `commissions.reject` | `crm.commission.approve` |
 | `crm_portal_access` | read (runs at once) | `portal.access.list` | `crm.portal.manage` |
 | `crm_portal_invite` | write (proposal) | `portal.invite` | `crm.portal.manage` |
 | `crm_object_schema` | read (runs at once) | `objects.schema.get` | `crm.record.read` |

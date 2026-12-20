@@ -300,7 +300,6 @@ const archive = defineCrmOp({
   action: "crm.contact.delete",
   summary: "Archive a contact (hidden from lists; history is kept). Needs confirm: true and a reason.",
   label: "เก็บถาวรผู้ติดต่อ",
-  tool: { name: "crm_archive_contact", hint: "Archives a contact (hidden from lists, restorable on screen). Needs a two-step confirmation and a reason." },
   // AUDIT-CLASS X9: confirm ถูกถอดโดย dispatch ก่อนถึงสคีมา · เหตุผลส่งต่อให้บริการ (และลง audit ของ REST)
   input: z.object({ reason }).strict(),
   test: "C1.10-X9.2",
@@ -376,7 +375,6 @@ const merge = defineCrmOp({
   action: "crm.contact.merge",
   summary: "Merge another contact (mergeId) into this one; deals, activities, companies and records move over. Needs confirm: true and a reason.",
   label: "รวมผู้ติดต่อ",
-  tool: { name: "crm_merge_contacts", hint: "Merges a duplicate contact into the one that stays (find pairs with crm_contact_duplicates). Cannot be undone: two-step confirmation and a reason." },
   input: z
     .object({
       mergeId: idStr,

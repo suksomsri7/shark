@@ -252,7 +252,6 @@ const commissionsReject = defineCrmOp({
   action: "crm.commission.approve",
   summary: "Reject one PENDING commission row. Needs confirm: true and a reason (at least 5 characters) - the salesperson sees the reason.",
   label: "ไม่อนุมัติคอมมิชชัน",
-  tool: { name: "crm_reject_commission", hint: "Rejects one commission entry. Two-step confirmation and a reason." },
   input: z.object({ reason }).strict(),
   test: "C3.8-S1.1",
   async handler({ actor, params, input }) {

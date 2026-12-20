@@ -22,6 +22,7 @@ export const CRM_NOT_EXPOSED_REASON_TH = {
   personal_prefs: "ช่องทาง/เวลาเงียบของการแจ้งเตือนส่วนตัวของคนนั้นเอง — ตั้งเองบนหน้าแจ้งเตือน",
   portal_access: "ถอนสิทธิ์เข้าพอร์ทัลของลูกค้า (สิทธิ์เข้าระบบ) — คนทำเองบนจอ/ผ่าน REST",
   settings_blob: "ตั้งค่ารวมของระบบ CRM ในก้อนเดียว (รุ่นหน้าจอ · ระยะเก็บข้อมูล · ช่วงคะแนน ฯลฯ) — ตั้งบนหน้าตั้งค่า",
+  danger_rule: "กติกาของ CRM (C2.11-X9.1 · มติผู้คุมงาน 24 ก.ย.): op ชนิด danger (ลบ · รวม · เก็บ · ปฏิเสธคอมมิชชัน · คิดคะแนนใหม่ทั้งร้าน) ไม่เป็นเครื่องมือของผู้ช่วย — คนทำบนจอหรือผ่าน REST (confirm + เหตุผล)",
   access: "ทีมขายกำหนดว่าใครเห็นข้อมูลของใคร (การมองเห็น) — เจ้าของร้านจัดเองบนจอ เลขาไม่แตะการควบคุมสิทธิ์",
 } as const;
 export type CrmNotExposedReason = keyof typeof CRM_NOT_EXPOSED_REASON_TH;
@@ -58,6 +59,15 @@ export const CRM_OPS_NOT_EXPOSED: Readonly<Record<string, CrmNotExposedReason>> 
   "teams.update": "access",
   "teams.members.set": "access",
   "teams.archive": "access",
+  "contacts.archive": "danger_rule",
+  "contacts.merge": "danger_rule",
+  "companies.archive": "danger_rule",
+  "companies.merge": "danger_rule",
+  "deals.delete": "danger_rule",
+  "activities.delete": "danger_rule",
+  "emails.templates.delete": "danger_rule",
+  "scoring.recompute": "danger_rule",
+  "commissions.reject": "danger_rule",
 };
 
 export const CRM_OPS_VIA_TOOL: Readonly<Record<string, string>> = {};

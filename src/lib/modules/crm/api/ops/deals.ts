@@ -288,7 +288,6 @@ const del = defineCrmOp({
   action: "crm.deal.delete",
   summary: "Delete a deal for good. Needs confirm: true and a reason.",
   label: "ลบดีล",
-  tool: { name: "crm_delete_deal", hint: "Deletes a deal. Destructive: two-step confirmation and a reason." },
   input: z.object({ reason }).strict(),
   test: "C1.10-X9.2",
   async handler({ actor, params, input }) {

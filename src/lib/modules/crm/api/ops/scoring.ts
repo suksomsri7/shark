@@ -111,7 +111,6 @@ const recompute = defineCrmOp({
     "Add the points up again from the log: for one contact (contactId) or for the whole shop (all: true). " +
     "Needs confirm: true and a reason of at least 5 characters. Send dryRun: true (together with confirm) to see what would change without writing.",
   label: "คิดคะแนนใหม่",
-  tool: { name: "crm_scoring_recompute", hint: "Recomputes lead scores for one contact or the whole shop (use dryRun true to preview). Two-step confirmation." },
   input: z.object({ contactId: idStr.optional(), all: z.boolean().optional(), dryRun: z.boolean().optional(), reason }).strict(),
   rate: "report",
   test: "C2.11-S2.10",

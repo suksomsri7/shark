@@ -467,7 +467,6 @@ const templatesDelete = defineCrmOp({
     "Delete an e-mail template. A sequence step or an e-mail that is queued for later and points at it stops working, so this needs confirm: true and a reason. " +
     "The answer reports what still used it as inUse: { sequences, scheduled } - the same counts land in the audit log.",
   label: "ลบแม่แบบอีเมล",
-  tool: { name: "crm_delete_email_template", hint: "Deletes an e-mail template. Two-step confirmation and a reason." },
   input: z.object({ reason }).strict(),
   test: "C2.11-X9.1",
   async handler({ actor, params }) {

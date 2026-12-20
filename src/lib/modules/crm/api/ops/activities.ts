@@ -166,7 +166,6 @@ const del = defineCrmOp({
   action: "crm.activity.delete",
   summary: "Delete an activity. Needs confirm: true and a reason.",
   label: "ลบกิจกรรม",
-  tool: { name: "crm_delete_activity", hint: "Deletes an activity. Destructive: two-step confirmation and a reason." },
   input: z.object({ reason }).strict(),
   test: "C1.10-X9.2",
   async handler({ actor, params, input }) {

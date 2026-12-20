@@ -563,11 +563,11 @@ export const SKILLS: Skill[] = [
   {
     id: "crm_records",
     label: "CRM: แก้ผู้ติดต่อและบริษัท",
-    summary: "Keep CRM contacts and companies tidy: edit a contact or company, lead status, tags, marketing and tracking opt-out, company owner, link or unlink contacts and companies, find and merge duplicates, archive, import contact rows.",
+    summary: "Keep CRM contacts and companies tidy: edit a contact or company, lead status, tags, marketing and tracking opt-out, company owner, link or unlink contacts and companies, find duplicates, import contact rows.",
     tools: [
-      "crm_update_contact", "crm_set_lead_status", "crm_set_contact_tags", "crm_set_contact_opt_out", "crm_set_tracking_opt_out", "crm_archive_contact",
-      "crm_merge_contacts", "crm_contact_duplicates", "crm_import_contacts",
-      "crm_update_company", "crm_set_company_owner", "crm_company_add_contact", "crm_company_remove_contact", "crm_archive_company", "crm_merge_companies", "crm_company_duplicates",
+      "crm_update_contact", "crm_set_lead_status", "crm_set_contact_tags", "crm_set_contact_opt_out", "crm_set_tracking_opt_out",
+      "crm_contact_duplicates", "crm_import_contacts",
+      "crm_update_company", "crm_set_company_owner", "crm_company_add_contact", "crm_company_remove_contact", "crm_company_duplicates",
     ],
     systems: ["CRM"],
     alsoLoads: ["crm"],
@@ -576,11 +576,11 @@ export const SKILLS: Skill[] = [
   {
     id: "crm_work",
     label: "CRM: ดีล ไปป์ไลน์ กิจกรรม วัตถุ",
-    summary: "Day-to-day CRM work: list deals, reassign deals, set deal product lines, issue an invoice from a won deal, delete a deal; pipelines and stages (create, rename, add, change, reorder); list, read, edit, complete, reschedule or delete activities, calendar; custom object types, their fields, read or archive a record.",
+    summary: "Day-to-day CRM work: list deals, reassign deals, set deal product lines, issue an invoice from a won deal; pipelines and stages (create, rename, add, change, reorder); list, read, edit, complete or reschedule activities, calendar; custom object types, their fields, read or archive a record.",
     tools: [
-      "crm_list_deals", "crm_reassign_deal", "crm_set_deal_lines", "crm_delete_deal", "crm_issue_invoice", "crm_pipelines",
+      "crm_list_deals", "crm_reassign_deal", "crm_set_deal_lines", "crm_issue_invoice", "crm_pipelines",
       "crm_create_pipeline", "crm_update_pipeline", "crm_add_stage", "crm_update_stage", "crm_reorder_stages",
-      "crm_list_activities", "crm_calendar", "crm_activity_get", "crm_update_activity", "crm_complete_activity", "crm_reschedule_activity", "crm_delete_activity",
+      "crm_list_activities", "crm_calendar", "crm_activity_get", "crm_update_activity", "crm_complete_activity", "crm_reschedule_activity",
       "crm_record_get", "crm_archive_record", "crm_objects", "crm_object_schema",
     ],
     systems: ["CRM"],
@@ -590,10 +590,10 @@ export const SKILLS: Skill[] = [
   {
     id: "crm_sales",
     label: "CRM: เป้า คอมมิชชัน อีเมล พอร์ทัล",
-    summary: "Sales management: quotas (read, set, leaderboard), commissions (list, pending, approve, reject), e-mail threads and templates (read, save, delete), schedule an e-mail to a contact, customer portal access and invitations.",
+    summary: "Sales management: quotas (read, set, leaderboard), commissions (list, pending, approve), e-mail threads and templates (read, save), schedule an e-mail to a contact, customer portal access and invitations.",
     tools: [
-      "crm_quotas", "crm_set_quota", "crm_quota_board", "crm_commissions", "crm_commissions_pending", "crm_approve_commission", "crm_reject_commission",
-      "crm_email_thread_get", "crm_email_templates", "crm_save_email_template", "crm_delete_email_template", "crm_schedule_email",
+      "crm_quotas", "crm_set_quota", "crm_quota_board", "crm_commissions", "crm_commissions_pending", "crm_approve_commission",
+      "crm_email_thread_get", "crm_email_templates", "crm_save_email_template", "crm_schedule_email",
       "crm_portal_access", "crm_portal_invite",
     ],
     systems: ["CRM"],
@@ -603,11 +603,11 @@ export const SKILLS: Skill[] = [
   {
     id: "crm_automation",
     label: "CRM: ลำดับติดตาม แจกลีด คะแนน ลิงก์ กฎอัตโนมัติ",
-    summary: "CRM automation setup: follow-up sequences (list, read, stats, create), lead assignment rules (list, add, simulate), lead scoring rules (list, add, recompute), tracked links (list, create, clicks), automation rules (list, dry run).",
+    summary: "CRM automation setup: follow-up sequences (list, read, stats, create), lead assignment rules (list, add, simulate), lead scoring rules (list, add), tracked links (list, create, clicks), automation rules (list, dry run).",
     tools: [
       "crm_sequences", "crm_sequence_get", "crm_sequence_stats", "crm_create_sequence",
       "crm_assignment_rules", "crm_create_assignment_rule", "crm_assignment_simulate",
-      "crm_scoring_rules", "crm_create_scoring_rule", "crm_scoring_recompute",
+      "crm_scoring_rules", "crm_create_scoring_rule",
       "crm_tracking_links", "crm_create_tracking_link", "crm_tracking_link_stats", "crm_automation_rules", "crm_automation_dry_run",
     ],
     systems: ["CRM"],

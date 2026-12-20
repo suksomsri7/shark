@@ -6,11 +6,11 @@
 ## สรุป
 
 - คำสั่งทั้งหมด **130**
-- เปิดเป็นเครื่องมือของตัวเอง **99** — อ่าน 43 · เขียน (ข้อเสนอ) 44 · ยืนยันสองชั้น 12
+- เปิดเป็นเครื่องมือของตัวเอง **90** — อ่าน 43 · เขียน (ข้อเสนอ) 44 · ยืนยันสองชั้น 3
 - ใช้ผ่านเครื่องมืออื่น **0**
-- ไม่เปิด (มีเหตุผล) **31** — test 1 · dup_search 5 · people_export 2 · access 6 · settings_blob 2 · bulk_send 2 · email_setup 4 · credentials 1 · personal_prefs 2 · file_export 2 · portal_access 1 · integration_setup 3
+- ไม่เปิด (มีเหตุผล) **40** — test 1 · dup_search 5 · people_export 2 · danger_rule 9 · access 6 · settings_blob 2 · bulk_send 2 · email_setup 4 · credentials 1 · personal_prefs 2 · file_export 2 · portal_access 1 · integration_setup 3
 - ยังไม่ตัดสิน **0**
-- สกิล: `crm` 35 · `crm_records` 16 · `crm_work` 22 · `crm_sales` 14 · `crm_automation` 15
+- สกิล: `crm` 35 · `crm_records` 12 · `crm_work` 20 · `crm_sales` 12 · `crm_automation` 14
 - op ไดนามิกต่อวัตถุ (`/objects/<key>/records…` ใน OpenAPI ของร้าน · id `<op>.<key>`) = op ต้นแบบ 6 ตัวข้างล่าง (`records.list` `records.export` `records.get` `records.create` `records.update` `records.archive`) ตัวเดียวกัน — สถานะตามต้นแบบ: `records.list` crm_records_query · `records.export` ไม่เปิด (people_export) · `records.get` crm_record_get · `records.create` crm_create_record · `records.update` crm_update_record · `records.archive` crm_archive_record · เครื่องมือรับ `objectKey` จึงใช้ได้กับวัตถุใหม่ทันที
 
 ## เหตุผลที่ไม่เปิด
@@ -26,6 +26,7 @@
 - `personal_prefs` — ช่องทาง/เวลาเงียบของการแจ้งเตือนส่วนตัวของคนนั้นเอง — ตั้งเองบนหน้าแจ้งเตือน
 - `portal_access` — ถอนสิทธิ์เข้าพอร์ทัลของลูกค้า (สิทธิ์เข้าระบบ) — คนทำเองบนจอ/ผ่าน REST
 - `settings_blob` — ตั้งค่ารวมของระบบ CRM ในก้อนเดียว (รุ่นหน้าจอ · ระยะเก็บข้อมูล · ช่วงคะแนน ฯลฯ) — ตั้งบนหน้าตั้งค่า
+- `danger_rule` — กติกาของ CRM (C2.11-X9.1 · มติผู้คุมงาน 24 ก.ย.): op ชนิด danger (ลบ · รวม · เก็บ · ปฏิเสธคอมมิชชัน · คิดคะแนนใหม่ทั้งร้าน) ไม่เป็นเครื่องมือของผู้ช่วย — คนทำบนจอหรือผ่าน REST (confirm + เหตุผล)
 - `access` — ทีมขายกำหนดว่าใครเห็นข้อมูลของใคร (การมองเห็น) — เจ้าของร้านจัดเองบนจอ เลขาไม่แตะการควบคุมสิทธิ์
 
 ## ตาราง
@@ -49,9 +50,9 @@
 | `contacts.setTags` | PUT `/contacts/{id}/tags` | write | `crm_set_contact_tags` (crm_records) · เขียน — ข้อเสนอให้คนยืนยัน |
 | `contacts.setOptOut` | PUT `/contacts/{id}/opt-out` | write | `crm_set_contact_opt_out` (crm_records) · เขียน — ข้อเสนอให้คนยืนยัน |
 | `contacts.setTrackingOptOut` | PUT `/contacts/{id}/tracking-opt-out` | write | `crm_set_tracking_opt_out` (crm_records) · เขียน — ข้อเสนอให้คนยืนยัน |
-| `contacts.archive` | POST `/contacts/{id}/archive` | danger | `crm_archive_contact` (crm_records) · ยืนยันสองชั้น |
+| `contacts.archive` | POST `/contacts/{id}/archive` | danger | ไม่เปิด · `danger_rule` |
 | `contacts.convert` | POST `/contacts/{id}/convert` | write | `crm_convert` (crm) · เขียน — ข้อเสนอให้คนยืนยัน |
-| `contacts.merge` | POST `/contacts/{id}/merge` | danger | `crm_merge_contacts` (crm_records) · ยืนยันสองชั้น |
+| `contacts.merge` | POST `/contacts/{id}/merge` | danger | ไม่เปิด · `danger_rule` |
 | `companies.list` | GET `/companies` | read | ไม่เปิด · `dup_search` |
 | `companies.duplicates.list` | GET `/companies/duplicates` | read | `crm_company_duplicates` (crm_records) · อ่าน — ทำทันที |
 | `companies.get` | GET `/companies/{id}` | read | `crm_company_360` (crm) · อ่าน — ทำทันที |
@@ -60,8 +61,8 @@
 | `companies.setOwner` | PUT `/companies/{id}/owner` | write | `crm_set_company_owner` (crm_records) · เขียน — ข้อเสนอให้คนยืนยัน |
 | `companies.contacts.add` | POST `/companies/{id}/contacts` | write | `crm_company_add_contact` (crm_records) · เขียน — ข้อเสนอให้คนยืนยัน |
 | `companies.contacts.remove` | DELETE `/companies/{id}/contacts/{contactId}` | write | `crm_company_remove_contact` (crm_records) · เขียน — ข้อเสนอให้คนยืนยัน |
-| `companies.archive` | POST `/companies/{id}/archive` | danger | `crm_archive_company` (crm_records) · ยืนยันสองชั้น |
-| `companies.merge` | POST `/companies/{id}/merge` | danger | `crm_merge_companies` (crm_records) · ยืนยันสองชั้น |
+| `companies.archive` | POST `/companies/{id}/archive` | danger | ไม่เปิด · `danger_rule` |
+| `companies.merge` | POST `/companies/{id}/merge` | danger | ไม่เปิด · `danger_rule` |
 | `deals.list` | GET `/deals` | read | `crm_list_deals` (crm_work) · อ่าน — ทำทันที |
 | `deals.board` | GET `/deals/board` | read | `crm_pipeline_summary` (crm) · อ่าน — ทำทันที |
 | `deals.forecast` | GET `/deals/forecast` | read | `crm_forecast` (crm) · อ่าน — ทำทันที |
@@ -73,14 +74,14 @@
 | `deals.reassign` | PUT `/deals/{id}/owner` | write | `crm_reassign_deal` (crm_work) · เขียน — ข้อเสนอให้คนยืนยัน |
 | `deals.lines.set` | PUT `/deals/{id}/lines` | write | `crm_set_deal_lines` (crm_work) · เขียน — ข้อเสนอให้คนยืนยัน |
 | `deals.quote` | POST `/deals/{id}/quotation` | write | `crm_issue_quotation` (crm) · เขียน — ข้อเสนอให้คนยืนยัน |
-| `deals.delete` | DELETE `/deals/{id}` | danger | `crm_delete_deal` (crm_work) · ยืนยันสองชั้น |
+| `deals.delete` | DELETE `/deals/{id}` | danger | ไม่เปิด · `danger_rule` |
 | `activities.list` | GET `/activities` | read | `crm_list_activities` (crm_work) · อ่าน — ทำทันที |
 | `calendar.list` | GET `/calendar` | read | `crm_calendar` (crm_work) · อ่าน — ทำทันที |
 | `activities.get` | GET `/activities/{id}` | read | `crm_activity_get` (crm_work) · อ่าน — ทำทันที |
 | `activities.log` | POST `/activities` | write | `crm_log_activity` (crm) · เขียน — ข้อเสนอให้คนยืนยัน |
 | `activities.complete` | POST `/activities/{id}/complete` | write | `crm_complete_activity` (crm_work) · เขียน — ข้อเสนอให้คนยืนยัน |
 | `activities.reschedule` | PUT `/activities/{id}/schedule` | write | `crm_reschedule_activity` (crm_work) · เขียน — ข้อเสนอให้คนยืนยัน |
-| `activities.delete` | DELETE `/activities/{id}` | danger | `crm_delete_activity` (crm_work) · ยืนยันสองชั้น |
+| `activities.delete` | DELETE `/activities/{id}` | danger | ไม่เปิด · `danger_rule` |
 | `objects.list` | GET `/objects` | read | `crm_objects` (crm_work) · อ่าน — ทำทันที |
 | `records.list` | GET `/objects/{key}/records` | read | `crm_records_query` (crm) · อ่าน — ทำทันที |
 | `records.export` | POST `/objects/{key}/records/export` | danger | ไม่เปิด · `people_export` |
@@ -109,7 +110,7 @@
 | `emails.inbound.rotate` | POST `/emails/inbound/rotate-key` | danger | ไม่เปิด · `credentials` |
 | `emails.templates.list` | GET `/emails/templates` | read | `crm_email_templates` (crm_sales) · อ่าน — ทำทันที |
 | `emails.templates.upsert` | PUT `/emails/templates` | write | `crm_save_email_template` (crm_sales) · เขียน — ข้อเสนอให้คนยืนยัน |
-| `emails.templates.delete` | DELETE `/emails/templates/{id}` | danger | `crm_delete_email_template` (crm_sales) · ยืนยันสองชั้น |
+| `emails.templates.delete` | DELETE `/emails/templates/{id}` | danger | ไม่เปิด · `danger_rule` |
 | `sequences.list` | GET `/sequences` | read | `crm_sequences` (crm_automation) · อ่าน — ทำทันที |
 | `sequences.get` | GET `/sequences/{id}` | read | `crm_sequence_get` (crm_automation) · อ่าน — ทำทันที |
 | `sequences.create` | POST `/sequences` | write | `crm_create_sequence` (crm_automation) · เขียน — ข้อเสนอให้คนยืนยัน |
@@ -123,7 +124,7 @@
 | `scoring.rules.list` | GET `/scoring/rules` | read | `crm_scoring_rules` (crm_automation) · อ่าน — ทำทันที |
 | `scoring.rules.create` | POST `/scoring/rules` | write | `crm_create_scoring_rule` (crm_automation) · เขียน — ข้อเสนอให้คนยืนยัน |
 | `scoring.explain` | GET `/contacts/{id}/score` | read | `crm_score_explain` (crm) · อ่าน — ทำทันที |
-| `scoring.recompute` | POST `/scoring/recompute` | danger | `crm_scoring_recompute` (crm_automation) · ยืนยันสองชั้น |
+| `scoring.recompute` | POST `/scoring/recompute` | danger | ไม่เปิด · `danger_rule` |
 | `tracking.links.list` | GET `/tracking/links` | read | `crm_tracking_links` (crm_automation) · อ่าน — ทำทันที |
 | `tracking.links.create` | POST `/tracking/links` | write | `crm_create_tracking_link` (crm_automation) · เขียน — ข้อเสนอให้คนยืนยัน |
 | `tracking.links.stats` | GET `/tracking/links/{id}/stats` | read | `crm_tracking_link_stats` (crm_automation) · อ่าน — ทำทันที |
@@ -147,7 +148,7 @@
 | `commissions.list` | GET `/commissions` | read | `crm_commissions` (crm_sales) · อ่าน — ทำทันที |
 | `commissions.pending` | GET `/commissions/pending` | read | `crm_commissions_pending` (crm_sales) · อ่าน — ทำทันที |
 | `commissions.approve` | POST `/commissions/{id}/approve` | write | `crm_approve_commission` (crm_sales) · ยืนยันสองชั้น |
-| `commissions.reject` | POST `/commissions/{id}/reject` | danger | `crm_reject_commission` (crm_sales) · ยืนยันสองชั้น |
+| `commissions.reject` | POST `/commissions/{id}/reject` | danger | ไม่เปิด · `danger_rule` |
 | `portal.access.list` | GET `/companies/{id}/portal-access` | read | `crm_portal_access` (crm_sales) · อ่าน — ทำทันที |
 | `portal.invite` | POST `/companies/{id}/portal-invites` | write | `crm_portal_invite` (crm_sales) · ยืนยันสองชั้น |
 | `portal.revoke` | POST `/portal-access/{id}/revoke` | danger | ไม่เปิด · `portal_access` |
