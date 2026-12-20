@@ -3587,14 +3587,15 @@ export async function markPaidRun(ctx: Ctx, runId: string, opts: MarkPaidRunOpts
   // fix r1 F1: the book is decided UNDER the period lock + row lock — a pay that read "no book" while finalize held the lock re-reads it and
   //   switches to the booked path (at most once: the book of a finalized run never changes)
   for (let attempt = 0; attempt < 2; attempt += 1) {
-    const run = await tenantDb(ctx).hrPayrollRun.findFirst({ where: { id, tenantId: ctx.tenantId, systemId: ctx.systemId }, select: { periodKey: true, accountSystemId: true, status: true } });
+    const run = await tenantDb(ctx).hrPayrollRun.findFirst({ where: { id, tenantId: ctx.tenantId, systemId: ctx.systemId }, select: { periodKey: true, accountSystemId: true, status: true, payDate: true } });
     if (!run) return { ok: false, note: H37_NOT_APPROVED, code: "NOT_APPROVED" };
     if (run.status === "PAID") return { ok: false, note: H37_TEXT.alreadyPaid, code: "ALREADY_PAID" };
     if (!run.accountSystemId) {
       // TAXOPT-REVIEW ข้อ 13 ▸ รอบที่ไม่มีสมุด จ่าย = วันนี้ ⇒ ด่านปีภาษีเดียวกัน (วันนี้ vs วันจ่ายตามแผน) · จ่ายตามที่คำนวณไว้ = วันจ่ายของรอบ (ไม่มี JV จ่าย)
       //   ย้ายเป็นวันนี้ ให้ 1ก/50 ทวิ/ปีสลิป/ยอดสะสมนับในปีที่จ่ายจริงแบบเดียวกับรอบที่มีสมุด ◂
       const nbToday = h37BkkDay(opts.now ?? new Date());
-      const nbGate = run.status === "APPROVED" ? await payYearGate(ctx, id, run.periodKey, nbToday, opts) : { keep: null }; // ร่าง/อื่น = ปฏิเสธเดิมใน tx ◂
+      //   เฉพาะจ่าย "ช้ากว่าแผนจนข้ามปี" (ปีของวันนี้ > ปีของวันจ่ายตามแผน) — จ่ายก่อนวันตามแผน = วันจ่ายของรอบคงตามแผน (ทางเดิม) · ร่าง/อื่น = ปฏิเสธเดิมใน tx ◂
+      const nbGate = run.status === "APPROVED" && taxYearOfDay(nbToday) > taxYearOfDay(bkkDay(run.payDate)) ? await payYearGate(ctx, id, run.periodKey, nbToday, opts) : { keep: null };
       if ("stop" in nbGate) return nbGate.stop;
       const nbKeep = nbGate.keep;
       const r = await tenantDb(ctx).$transaction(async (t) => {
