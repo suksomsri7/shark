@@ -680,6 +680,7 @@ try {
   const TPI = await tryImport("@/lib/platform/trips-public"), TSI = await tryImport("@/lib/platform/trips-self");
   const AGSI = await tryImport("@/lib/modules/agency/agent-sell"), APTI = await tryImport("@/lib/modules/agency/agent-portal"), ALVI = await tryImport("@/lib/modules/agency/links-vm"), AGMI = await tryImport("@/lib/modules/agency");
   const BKM = BKI.mod, TPUB = TPI.mod, TSELF = TSI.mod;
+  const TSCI = await tryImport("@/lib/platform/trips-self-core"); // ORACLE-EDIT L1.5a1b r1
   const SECRET = String(process.env.SESSION_SECRET ?? "");
   const sha256h = (s: string) => createHash("sha256").update(s).digest("hex");
   type PLog = { name: string; la: boolean; r: Rec };
@@ -1248,14 +1249,17 @@ try {
   await st2("R-5", "การจองเรือหมดเวลา: vm.expired.full === null · rehold.href หน้าเรือ (l/) · Q6: การจองที่จบแล้ว ⇒ manage.block ENDED (ไม่ใช่ CONTACT_SHOP)", async () => { // ORACLE-EDIT L1.5a1b r1
     await payProfile(); const b = await laBooked(); sweepOk(await sweep(at(30 * MIN)), "กวาด");
     const r = await pRes(b.token, at(31 * MIN)); okR(r, "openBookReservation"); const vm = R(r.vm); const ex = R(vm.expired);
-    eq([vm.state, "full" in ex, ex.full ?? "ไม่มีคีย์", String(R(ex.rehold).href ?? "").startsWith(`/book/${SA}/l/`)], ["EXPIRED", true, null, true], "expired");
+    eq([vm.state, "full" in ex, ex.full === null, String(R(ex.rehold).href ?? "").startsWith(`/book/${SA}/l/`)], ["EXPIRED", true, true, true], "expired");
     eq([R(vm.manage).cancel ?? null, R(vm.manage).block ?? null], [null, "ENDED"], "manage ENDED"); await binv(b.d, "R-5");
   });
-  await st2("R-6", "Q6 ลำดับเหตุ: การจองเรือ HOLD ที่มีคำขอคืน QUOTED ⇒ manage.block REFUND_IN_PROGRESS (ไม่ใช่ CONTACT_SHOP) · verifyBookSelf ⇒ NOT_ALLOWED block REFUND_IN_PROGRESS · ไม่มีคำขอเพิ่ม", async () => { // ORACLE-EDIT L1.5a1b r1
+  await st2("R-6", "Q6 ลำดับเหตุ: การจองเรือ HOLD ที่มีคำขอคืน QUOTED ⇒ verifyBookSelf NOT_ALLOWED block REFUND_IN_PROGRESS (ไม่ใช่ CONTACT_SHOP) · ไม่มีคำขอเพิ่ม · selfManageVMOf LIVEABOARD: คำขอเปิด/จบแล้ว ⇒ block เดิม · เปิดได้ ⇒ CONTACT_SHOP", async () => { // ORACLE-EDIT L1.5a1b r1
     await payProfile(); const b = await laBooked();
     await fixt("คำขอคืน QUOTED ของร้าน", () => insertRow(pool, "TripRefundRequest", { id: rid("rq"), tenantId: tA, unitId: uA, bookingId: b.id, by: "STAFF", reasonKind: "CUSTOMER", deductions: [], status: "QUOTED", computed: {}, choice: "MONEY", amountSatang: 0, updatedAt: nowD() }));
-    const r = await pRes(b.token, at(MIN)); okR(r, "openBookReservation"); const m = R(R(r.vm).manage);
-    eq([m.cancel ?? null, m.block ?? null], [null, "REFUND_IN_PROGRESS"], "manage");
+    const smv = pfn(TSCI.mod, "selfManageVMOf", TSCI.err);
+    const base = { status: "PAID", startsAt: "2027-07-20T01:00:00.000Z", now: NOW.toISOString(), holdExpiresAt: null, paidSatang: 100, productType: "LIVEABOARD" };
+    const facts = (refund: Rec | null) => ({ channel: "WEB", collectMode: "SHOP", agentAccountId: null, refund });
+    const mv = (o: Rec) => { const x = R(smv({ ...base, ...o })); return [x.cancel ?? null, x.block ?? null]; };
+    eq([mv({ facts: facts({ status: "QUOTED", amountSatang: 0, by: "STAFF" }) }), mv({ status: "CANCELLED", facts: facts(null) }), mv({ facts: facts(null) })], [[null, "REFUND_IN_PROGRESS"], [null, "ENDED"], [null, "CONTACT_SHOP"]], "selfManageVMOf");
     const v = await verify(b.token, at(2 * MIN), true); eq([v.ok, v.code, v.block], [false, "NOT_ALLOWED", "REFUND_IN_PROGRESS"], `verify ${fmt(v)}`);
     eq(await n1(`SELECT count(*)::int AS n FROM "TripRefundRequest" WHERE "bookingId" = $1`, [b.id]), 1, "คำขอ"); await binv(b.d, "R-6");
   });
