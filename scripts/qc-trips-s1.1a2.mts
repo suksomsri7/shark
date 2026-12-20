@@ -39,6 +39,8 @@
 // ORACLE-EDIT S1.1 a1 r1 (ผู้คุม 19 ธ.ค. · รอบแก้จากผู้ตรวจโค้ดอิสระ): + R-13 R-14 P-13 P-14 G-13 G-14 G-15 X-5 X-6 · A-2 เพิ่ม paymentTerms.note
 //   MU-17 joinWaitlistTx ไม่ตรวจ sourceKind ⇒ G-13 · MU-18 offerNextInTx ไม่กรอง SUPPLIER ⇒ G-14 · MU-19 setProductSupplier ไม่นับ hold ACTIVE ⇒ P-13
 //   MU-20 getSupplier/listSuppliers คืน contact ให้ผู้มีแค่ view ⇒ R-13 · MU-21 productCounts/supplierNameOf ไม่กรอง tenantId ⇒ R-14 P-14
+// ORACLE-EDIT S1.1a2 r1 (ผู้คุม 20 ธ.ค. · ผลผู้ตรวจโค้ดอิสระ /root/trips-runs/reviews-S1.1a2-code.md · เพิ่มข้ออย่างเดียว): + K-21 (m2/G3) · C-21 (M1/G1) · C-22 (G6) · C-23 (G7) · S-11 (G5) · F-3 ตัดคอมเมนต์ก่อนตรวจแบบ F-2
+//   MU-24 เทียบ "เนื้อหาเท่าเดิม" ไม่รวมสกุล ⇒ C-21 · MU-25 ตัวอย่างไม่ดูสกุลของแถว ⇒ C-21 · MU-26 แถว PCT คิดไม่ได้แล้วตกมิติถัดไป ⇒ K-21
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -500,6 +502,12 @@ try {
     const tails: Rec[][] = [[], [T("RULE", 90_000, "EARLY_BIRD")], [T("TIER", 85_000)], [T("TIER", 85_000), T("CONTRACT", 70_000)], [T("PROMO", 5_000, "PROMO_CODE")], [T("RULE", 0, "FREE_LEADER")], [T("MANUAL", 50_000, "OVERRIDE")]];
     eq(tails.map((t) => costOf([PCT(2000)], QY({ retailUnitMinor: base([...head, ...t]) }))), tails.map(() => 80_000), "ต้นทุน");
   });
+  // ORACLE-EDIT S1.1a2 r1
+  await stK("K-21", "m2 ตรึง: แถว PCT (คน) ถูกเลือกแต่ราคาปลีกไม่ใช่จำนวนเต็ม (NaN · 1.5 · null) ⇒ null ไม่ throw ไม่ถอยไปแถว NET ทั้งสินค้า · ตัวควบคุม ปลีก 100,000 ⇒ 80,000", () => {
+    const rows = [PCT(2000, { paxTypeId: "pA" }), NET(7)];
+    eq([Number.NaN, 1.5, null].map((x) => resolve(rows, QY({ retailUnitMinor: x }))), [null, null, null], "คิดไม่ได้");
+    eq(costOf(rows, QY()), 80_000, "ตัวควบคุม"); eq(costOf(rows, QY({ paxTypeId: "pX", retailUnitMinor: Number.NaN })), 7, "คนอื่น ⇒ NET ทั้งสินค้า");
+  });
   groupLine("K");
 
   // ═══════════════ C บริการ ═══════════════
@@ -622,6 +630,33 @@ try {
     const byPax = Object.fromEntries((await dbCosts(p)).map((x) => [String(x.paxTypeId), [x.mode, x.valueMinor, x.valueBp]]));
     eq([byPax.null, byPax[p.adult], byPax[p.child]], [["NET", 0, null], ["PCT_OF_RETAIL", null, 10_000], ["PCT_OF_RETAIL", null, 0]], "ค่า");
   });
+  // ORACLE-EDIT S1.1a2 r1
+  await stC("C-21", "M1: สินค้า LIVEABOARD (ไม่มีราคา) ตั้งต้นทุน NET แล้วเปลี่ยนสกุล ⇒ ตัวอย่างของแถวสกุลเก่า cost/shopGets null · บันทึกเนื้อหาเดิม (ไม่ส่งสกุล) ⇒ applied true ฐานเป็นสกุลใหม่ · ตัวอย่างคิดได้", async () => {
+    needSetup(); const p = await mkProd({ usd: true }); await pool.query(`DELETE FROM "TripPrice" WHERE "productId" = $1`, [p.id]);
+    await setOk(p, [iNET(500_000)]); eq((await dbCosts(p)).map((x) => x.currency), ["USD"], "ฐานก่อน");
+    const up = await tr("updateProduct", OA(), { unitId: uA, productId: p.id, currency: "THB" });
+    if (up.ok !== true) await fixt("เปลี่ยนสกุลตรงฐาน", async () => { await pool.query(`UPDATE "TripProduct" SET currency = 'THB' WHERE id = $1`, [p.id]); });
+    eq(String((await q<Rec>(`SELECT currency FROM "TripProduct" WHERE id = $1`, [p.id]))[0]?.currency), "THB", "สกุลสินค้า");
+    await fixt("ราคาปลีก THB", () => insertRow(pool, "TripPrice", { id: rid("pr"), tenantId: p.t, unitId: p.u, productId: p.id, optionId: null, paxTypeId: p.adult, cabinTypeId: null, seasonId: null, departureId: null, currency: "THB", amountMinor: ADULT, weekdayMask: null, priority: 0, updatedAt: new Date() }));
+    const g0 = okR(await getC(p), "get ก่อน"); const e0 = asArr(g0.examples)[0] ?? {};
+    eq([e0.retailUnitMinor, e0.costUnitMinor ?? null, e0.shopGetsUnitMinor ?? null], [ADULT, null, null], "ตัวอย่างแถวสกุลเก่า");
+    const r = okR(await setC(p, [iNET(500_000)], String(g0.key)), "บันทึกซ้ำ"); eq(r.applied, true, "applied");
+    eq((await dbCosts(p)).map((x) => [x.currency, x.valueMinor]), [["THB", 500_000]], "ฐานหลัง");
+    const e1 = asArr(okR(await getC(p), "get หลัง").examples)[0] ?? {}; eq([e1.retailUnitMinor, e1.costUnitMinor, e1.shopGetsUnitMinor], [ADULT, 500_000, -400_000], "ตัวอย่างหลัง");
+  });
+  await stC("C-22", "G6: ผู้ให้บริการถูกเก็บ + ส่งชุดเดิมที่ไม่ว่างซ้ำ ⇒ SUPPLIER_ARCHIVED (ไม่ใช่ ok applied:false) · แถวคง · ไม่มี audit", async () => {
+    needSetup(); const p = await mkProd(); await setOk(p, [iNET(11, { paxTypeId: p.adult })]); const s0 = await dbSnap(p); const a0 = (await costAudits(p)).length;
+    await pool.query(`UPDATE "TripSupplier" SET status = 'ARCHIVED' WHERE id = $1`, [p.sup]);
+    failR(await setC(p, [iNET(11, { paxTypeId: p.adult })], await keyOf(p)), "SUPPLIER_ARCHIVED", "ชุดเดิม"); eq(await dbSnap(p), s0, "ฐาน"); eq((await costAudits(p)).length, a0, "audit");
+  });
+  await stC("C-23", "G7 กุญแจ: key ที่ set applied:true คืน = key ของ get ถัดไป · applied:false key ไม่เปลี่ยน · เปลี่ยนผู้ให้บริการ (ชุดว่างทั้งคู่) ⇒ key เปลี่ยน · key ของผู้ให้บริการเดิมใช้ไม่ได้กับชุดใหม่", async () => {
+    needSetup(); const p = await mkProd(); const k0 = await keyOf(p);
+    const r1 = await setOk(p, [iNET(21)]); const k1 = await keyOf(p); eq(r1.key, k1, "set = get"); ok(k1 !== k0, "เปลี่ยน");
+    const r2 = await setOk(p, [iNET(21)]); eq([r2.applied, r2.key, await keyOf(p)], [false, k1, k1], "ซ้ำ");
+    await setOk(p, []); const kE = await keyOf(p); const s2 = await rawSupplier();
+    okR(await tr("setProductSupplier", OA(), { unitId: uA, productId: p.id, sourceKind: "SUPPLIER", supplierId: s2 }), "เปลี่ยนผู้ให้บริการ");
+    ok((await keyOf(p)) !== kE, "key หลังเปลี่ยนผู้ให้บริการ"); failR(await setC(p, [iNET(22)], kE), "STATE_CONFLICT", "key เก่า"); eq((await dbCosts(p)).length, 0, "ฐาน");
+  });
   groupLine("C");
 
   // ═══════════════ S สิทธิ์ ═══════════════
@@ -676,6 +711,13 @@ try {
     needSetup(); const p = await mkProd();
     const rs = [await setC(p, [iNET(S_NET), iNET(S_NET)], await keyOf(p)), await setC(p, [iPCT(S_PCT), iNET(-S_NET)], await keyOf(p)), await setC(p, [iNET(S_NET, { currency: "USD" })], await keyOf(p))];
     eq(rs.map((r) => String(r.code)), ["COST_OVERLAP", "INVALID_INPUT", "CURRENCY_MISMATCH"], "รหัส"); eq(rs.flatMap((r) => leaks(r)), [], "รั่ว");
+  });
+  // ORACLE-EDIT S1.1a2 r1
+  await stC("S-11", "G5 ด่านจริง: STAFF trips.cost.edit ที่ unitAccess ไม่รวมหน่วย ⇒ NOT_FOUND · สมาชิกยังไม่ตอบรับ (acceptedAt null · OWNER) ⇒ NOT_FOUND · ไม่เขียน", async () => {
+    needSetup(); const p = await mkProd(); await setOk(p, [iNET(31)]); const s0 = await dbSnap(p);
+    await fixt("ผู้ใช้ G5", async () => { await mkUser("ceditu2", tA, "STAFF", [uA2], { "trips.cost.edit": true }); await mkUser("pend", tA, "OWNER", ["*"], {}); await pool.query(`UPDATE "Membership" SET "acceptedAt" = NULL WHERE "userId" = $1 AND "tenantId" = $2`, [U.pend, tA]); });
+    for (const who of ["ceditu2", "pend"]) { failR(await getC(p, cx(who)), "NOT_FOUND", `${who} get`); failR(await setC(p, [iNET(1)], await keyOf(p), cx(who)), "NOT_FOUND", `${who} set`); }
+    eq(await dbSnap(p), s0, "ฐาน");
   });
   groupLine("S");
 
@@ -771,7 +813,7 @@ try {
     ok(!/\$queryRaw|\$executeRaw|\$transaction|tenantDb|\bawait\b/.test(COSTS_CORE.replace(/\/\/.*$/gm, "")), "มีการเรียกฐาน/await");
   });
   await stF("F-3", "facade supplier ส่งออก getSupplierCosts · setSupplierCosts · resolveSupplierCost · supplierRetailBaseOf · supplierCostAccessOf (ไม่มี export *)", () => {
-    const s = srcOf("src/lib/modules/supplier/index.ts"); ok(!/export\s+\*/.test(s), "export *");
+    const s = srcOf("src/lib/modules/supplier/index.ts").replace(/\/\/.*$/gm, ""); ok(!/export\s+\*/.test(s), "export *"); // ORACLE-EDIT S1.1a2 r1: ตัดคอมเมนต์ก่อนตรวจ (แบบ F-2)
     for (const n of ["getSupplierCosts", "setSupplierCosts", "resolveSupplierCost", "supplierRetailBaseOf", "supplierCostAccessOf"]) ok(typeof SUP?.[n] === "function", `ไม่มี ${n}`);
   });
   groupLine("F");

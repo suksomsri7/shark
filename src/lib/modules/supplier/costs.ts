@@ -89,7 +89,7 @@ const dtoOf = (r: DbCost): SupplierCostRowDTO => ({
   travelFrom: r.travelFrom,
   travelTo: r.travelTo,
 });
-const normOf = (r: DbCost): NormalizedSupplierCostRow => ({ optionId: r.optionId, paxTypeId: r.paxTypeId, mode: r.mode as SupplierCostMode, valueMinor: r.valueMinor, valueBp: r.valueBp, travelFrom: r.travelFrom, travelTo: r.travelTo });
+const normOf = (r: DbCost): NormalizedSupplierCostRow => ({ optionId: r.optionId, paxTypeId: r.paxTypeId, mode: r.mode as SupplierCostMode, valueMinor: r.valueMinor, valueBp: r.valueBp, travelFrom: r.travelFrom, travelTo: r.travelTo, currency: r.currency });
 /** กุญแจชุด = sha256 hex 32 ตัวแรกของ [supplierId, แถวเรียงตาม id] (ชุดเปลี่ยน ⇒ id ใหม่ ⇒ กุญแจใหม่ · ไม่มี ABA) */
 function keyOf(supplierId: string, rows: readonly DbCost[]): string {
   const sorted = [...rows].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)).map((r) => [r.id, r.optionId, r.paxTypeId, r.mode, r.valueMinor, r.valueBp, r.currency, r.travelFrom, r.travelTo]);
@@ -144,7 +144,8 @@ export async function getSupplierCosts(ctx: Ctx, input: unknown, opts?: Opts): R
   const dtos = rows.map(dtoOf);
   const examples: SupplierCostExample[] = dtos.map((r) => {
     const retail = retailOf(r.optionId, r.paxTypeId);
-    const cost = supplierCostUnitOf(r, retail);
+    // r1 M1: แถวสกุลไม่ตรงสินค้า (สินค้าเปลี่ยนสกุลหลังตั้งต้นทุน) ⇒ ไม่คิดตัวอย่าง (ห้ามเอาสตางค์ไปคิดเป็นเซนต์)
+    const cost = r.currency === prod.currency ? supplierCostUnitOf(r, retail) : null;
     return { rowId: r.id, retailUnitMinor: retail, costUnitMinor: cost, shopGetsUnitMinor: retail !== null && cost !== null ? retail - cost : null };
   });
   return {

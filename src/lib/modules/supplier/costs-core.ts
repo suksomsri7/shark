@@ -234,6 +234,8 @@ export type NormalizedSupplierCostRow = {
   valueBp: number | null;
   travelFrom: string | null;
   travelTo: string | null;
+  /** r1 M1: สกุลของแถว (แถวใหม่ = สกุลสินค้าเสมอ) — ร่วมในการเทียบ "เนื้อหาเท่าเดิม" */
+  currency: string;
 };
 
 /** ตรวจ+แปลงแถวเข้า (ไม่แตะฐาน) · ลำดับ: เพดาน → รูปทีละแถว → สกุล → (ฐาน: ตัวเลือก/คน) → ซ้อน */
@@ -250,7 +252,7 @@ export function normalizeSupplierCostRows(rows: readonly unknown[], productCurre
     const from = r.travelFrom ?? null;
     const to = r.travelTo ?? null;
     if (to !== null && (from === null || to < from)) return supplierCostFail("INVALID_INPUT", i);
-    out.push({ optionId: r.optionId ?? null, paxTypeId: r.paxTypeId ?? null, mode: r.mode, valueMinor: r.mode === "NET" ? vm : null, valueBp: r.mode === "PCT_OF_RETAIL" ? BP - (pct as number) : null, travelFrom: from, travelTo: to });
+    out.push({ optionId: r.optionId ?? null, paxTypeId: r.paxTypeId ?? null, mode: r.mode, valueMinor: r.mode === "NET" ? vm : null, valueBp: r.mode === "PCT_OF_RETAIL" ? BP - (pct as number) : null, travelFrom: from, travelTo: to, currency: productCurrency });
   }
   for (let i = 0; i < rows.length; i++) {
     const c = (rows[i] as { currency?: unknown }).currency;
@@ -278,9 +280,9 @@ export function supplierCostOverlapRow(rows: readonly NormalizedSupplierCostRow[
   return null;
 }
 
-/** รูปเทียบ "เนื้อหาเท่าเดิม" (ไม่สนลำดับ/id) */
+/** รูปเทียบ "เนื้อหาเท่าเดิม" (ไม่สนลำดับ/id) · r1 M1: รวมสกุล — แถวที่ค้างสกุลเก่า (สินค้าเปลี่ยนสกุล) ไม่ถือว่าเท่าเดิม ⇒ บันทึกซ้ำแล้วเขียนสกุลใหม่ */
 export function supplierCostContentOf(rows: readonly NormalizedSupplierCostRow[]): string {
-  return JSON.stringify(rows.map((r) => [r.optionId, r.paxTypeId, r.mode, r.valueMinor, r.valueBp, r.travelFrom, r.travelTo]).map((x) => JSON.stringify(x)).sort());
+  return JSON.stringify(rows.map((r) => [r.optionId, r.paxTypeId, r.mode, r.valueMinor, r.valueBp, r.travelFrom, r.travelTo, r.currency]).map((x) => JSON.stringify(x)).sort());
 }
 
 /** สรุปลง audit — ไม่มีตัวเลขเงิน/bp */
