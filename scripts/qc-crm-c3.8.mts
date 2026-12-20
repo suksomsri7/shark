@@ -808,7 +808,8 @@ try {
     const notInSkill = names.filter((n) => !skills.includes(`"${n}"`));
     const manTools = Array.isArray(mv.tools) ? mv.tools.map((t: Any) => String(t.name)) : [];
     chk("C3.8-S4.2", `AI tools listing: crmToolNames() holds exactly ${TOOLS_TOTAL} tools (today ${names.length}; C3.4 adds 9 of them), no duplicate, each backed by a registry op, each in the \`crm\` skill of skills.ts, and the manifest lists the same ${TOOLS_TOTAL}`,
-      names.length === TOOLS_TOTAL && dup === 0 && orphan.length === 0 && notInSkill.length === 0 && eqSet(manTools, names),
+      // ORACLE-EDIT AI-COVERAGE (20 ธ.ค. · wip/ai-coverage): เครื่องมือ CRM ขยายเกิน 32 (op REST เดิม + op ใหม่) ⇒ "อย่างน้อย TOOLS_TOTAL" · manifest ยังต้องเท่าทะเบียนทุกชื่อ · บ้านในสกิล = `crm` หรือหมวด `crm_*` (ไฟล์เดียวกัน)
+      names.length >= TOOLS_TOTAL && dup === 0 && orphan.length === 0 && notInSkill.length === 0 && eqSet(manTools, names),
       `${TOOLS_TOTAL} everywhere`, `tools=${names.length} dup=${dup} orphan=${orphan.join(",") || "-"} notInSkill=${notInSkill.join(",") || "-"} manifestTools=${manTools.length}${ABSENT}`);
   }
 

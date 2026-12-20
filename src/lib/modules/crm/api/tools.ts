@@ -32,7 +32,13 @@ import { CRM_OPS } from "./registry";
 //   มีสิทธิ์นั้นจริง (ตัดกับสิทธิ์ของเขาทุกครั้ง — พนักงานที่ไม่มีคีย์อ่านอีเมล ผู้ช่วยก็อ่านให้ไม่ได้ · ข้อสอบ X2.5) ◂
 // CRM C3.4 ▸ + `crm.commission.view` — tool `crm_commissions_mine` (op `commissions.mine`) · ตัดกับสิทธิ์ของคนที่ถามเสมอ (พนักงานที่ไม่มีคีย์นี้
 //   ผู้ช่วยก็อ่านให้ไม่ได้) และบริการคืนเฉพาะแถวของ "คนที่ถาม" เอง ◂
-const ASSISTANT_READ_SCOPES = ["crm.contact.read", "crm.company.read", "crm.deal.read", "crm.activity.read", "crm.record.read", "crm.report.view", "crm.email.read", "crm.commission.view"] as const;
+// AI-COVERAGE (20 ธ.ค.) ▸ + คีย์ "จัดการ" ของ op อ่านที่เปิดเพิ่ม (คนซ้ำ · โควตา · คอมมิชชันรออนุมัติ · ลำดับติดตาม · กฎแจกลีด/คะแนน/อัตโนมัติ ·
+//   ลิงก์ติดตาม · พอร์ทัล) — ยังตัดกับสิทธิ์จริงของคนที่ถาม (`crmCan`) ทุกครั้ง และผู้ช่วยรันเองได้เฉพาะ op read ⇒ ไม่เห็นเกินหน้าจอของคนนั้น ◂
+const ASSISTANT_READ_SCOPES = [
+  "crm.contact.read", "crm.company.read", "crm.deal.read", "crm.activity.read", "crm.record.read", "crm.report.view", "crm.email.read", "crm.commission.view",
+  "crm.contact.merge", "crm.company.merge", "crm.quota.manage", "crm.commission.approve", "crm.sequence.manage", "crm.assignment.manage",
+  "crm.score.manage", "crm.tracking.manage", "crm.automation.manage", "crm.portal.manage",
+] as const;
 
 /** "ใครกำลังเรียก tool นี้" — ก้อนเดียวใช้ทั้งตอนผู้ช่วยเสนอและตอนคนกดยืนยัน */
 export type CrmToolCtx = {
@@ -181,7 +187,7 @@ export function crmToolInfos(): CrmToolInfo[] {
     name: op.tool!.name,
     opId: op.id,
     write: op.kind !== "read",
-    danger: op.kind === "danger",
+    danger: op.kind === "danger" || op.tool!.risk === "DESTRUCTIVE",
     description: [op.summary, op.tool!.hint ?? ""].filter(Boolean).join(" "),
     parameters: parametersOf(op),
   }));
@@ -210,9 +216,9 @@ export function crmKindAccess(): Record<string, { module: string; action: string
   return out;
 }
 
-/** kind ที่ต้องยืนยัน 2 ชั้น = op ชนิด danger ที่เปิดเป็น tool */
+/** kind ที่ต้องยืนยัน 2 ชั้น = op ชนิด danger ที่เปิดเป็น tool + AI-COVERAGE ▸ op เขียนที่ประกาศ `tool.risk: "DESTRUCTIVE"` (ถึงลูกค้า · เงิน) ◂ */
 export function crmDestructiveKinds(): string[] {
-  return crmToolOps().filter((o) => o.kind === "danger").map((o) => crmKindOf(o.id));
+  return crmToolOps().filter((o) => o.kind === "danger" || o.tool?.risk === "DESTRUCTIVE").map((o) => crmKindOf(o.id));
 }
 
 /** scope ที่ต้องมีเพื่อเรียก tool นี้ (= op.action) · null = ไม่ใช่ tool ของ CRM */

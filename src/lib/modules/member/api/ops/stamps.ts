@@ -66,6 +66,7 @@ const cardsCreate = defineMemberOp({
   action: "member.loyalty.manage",
   summary: "Create a stamp card. It starts active, so members can collect on it from the next qualifying sale.",
   label: "สร้างบัตรสะสมตรา",
+  tool: { name: "member_stamp_card_create", hint: "Use to set up a new stamp card (how stamps are earned, how many fill a card, what a full card pays). Needs a human to confirm." },
   input: z.object(cardInput).strict(),
   test: "M2.10-S1.1",
   async handler({ actor, input }) {
@@ -81,6 +82,7 @@ const cardsUpdate = defineMemberOp({
   action: "member.loyalty.manage",
   summary: "Change a stamp card. Cards members already hold keep the stamps they have; the new rules apply from now on.",
   label: "แก้ไขบัตรสะสมตรา",
+  tool: { name: "member_stamp_card_update", hint: "Use to change a stamp card by its id (from member_stamp_cards). Needs a human to confirm." },
   input: z
     .object({
       name: cardInput.name.optional(),
@@ -111,6 +113,7 @@ const cardsToggle = defineMemberOp({
   action: "member.loyalty.manage",
   summary: "Turn a stamp card on or off. Turning it off stops new stamps but never removes stamps members already earned.",
   label: "เปิด/ปิดบัตรสะสมตรา",
+  tool: { name: "member_stamp_card_toggle", hint: "Use to switch a stamp card on or off by its id. Needs a human to confirm." },
   input: z.object({ active: z.boolean() }).strict(),
   test: "M2.10-S1.1",
   async handler({ actor, params, input }) {
@@ -126,6 +129,7 @@ const progress = defineMemberOp({
   action: "member.loyalty.read",
   summary: "How far this member is on every stamp card they can collect: stamps so far, slots to fill, which cycle and when the card expires.",
   label: "ตราสะสมของสมาชิก",
+  tool: { name: "member_stamp_progress", hint: "Use to answer \"how many stamps does this member have\" for every card they collect." },
   test: "M2.10-S5.3",
   async handler({ actor, params }) {
     const items = await stamp.progressFor(memberScopedCtx(memberCtxOf(actor)), idOf(params.id));
@@ -176,6 +180,7 @@ const voidEvent = defineMemberOp({
   action: "member.loyalty.manage",
   summary: "Cancel one stamping. The stamps go back off the card; a reward already paid out for that cycle is not clawed back automatically.",
   label: "ยกเลิกตราที่ประทับ",
+  tool: { name: "member_stamp_void", hint: "Use to cancel a stamping made by mistake (the stamp event id comes from member_stamp_progress or member_activity). Needs a human to confirm." },
   test: "M2.10-S1.1",
   async handler({ actor, params }) {
     return jsonSafe(
@@ -193,6 +198,7 @@ const stats = defineMemberOp({
   action: "member.loyalty.read",
   summary: "Counts for one stamp card: members collecting right now, cards completed and rewards handed out.",
   label: "สถิติบัตรสะสมตรา",
+  tool: { name: "member_stamp_stats", hint: "Use to report how a stamp card is doing: members collecting, cards completed, rewards paid." },
   test: "M2.10-S1.1",
   async handler({ actor, params }) {
     return jsonSafe(await stamp.cardStats(memberScopedCtx(memberCtxOf(actor)), idOf(params.id)));

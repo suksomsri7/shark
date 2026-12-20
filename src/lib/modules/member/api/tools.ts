@@ -50,6 +50,14 @@ const ASSISTANT_READ_SCOPES = [
   "member.promo.read",
   // M3.10 — ชุดสาม: ผู้ช่วยต้องอ่านรีวิว (สรุป/สถิติ/รายการ) ได้ ส่วนการตอบรีวิวยังเป็นข้อเสนอให้คนกดเหมือนเดิม
   "member.review.read",
+  // AI-COVERAGE (20 ธ.ค.) ▸ เครื่องมืออ่านของหน้าตั้งค่า/ผู้ดูแลโปรแกรม (กฎแต้ม · ค่าตั้งแต้ม · แบบ voucher · ลิงก์สมัคร · ค่าตั้งระบบ ·
+  //   ค้นรหัสแลกรางวัล · สถานะนำเข้า · เทียบคนซ้ำ) — คีย์ของ op อ่านเหล่านี้เป็นคีย์ "จัดการ" · ยังตัดกับสิทธิ์จริงของคนที่ถามทุกครั้ง
+  //   (`memberMembershipCan` ⇒ MANAGER ไม่ได้ settings.manage โดยปริยาย §6.1) และผู้ช่วยรันได้เฉพาะ op read ⇒ ไม่ขยายสิทธิ์เกินหน้าจอ ◂
+  "member.settings.manage",
+  "member.promo.manage",
+  "member.loyalty.fulfil",
+  "member.customer.import",
+  "member.customer.merge",
 ] as const;
 
 /**
@@ -263,7 +271,7 @@ export function memberToolInfos(): MemberToolInfo[] {
       name: tool.name,
       opId: op.id,
       write: op.kind !== "read",
-      danger: op.kind === "danger",
+      danger: op.kind === "danger" || tool.risk === "DESTRUCTIVE",
       description: [op.summary, tool.hint ?? ""].filter(Boolean).join(" "),
       parameters: parametersOf(op),
     };
@@ -296,9 +304,12 @@ export function memberKindAccess(): Record<string, { module: string; action: str
   return out;
 }
 
-/** kind ที่ต้องยืนยัน 2 ชั้น = op ชนิด `danger` ทุกตัวที่เปิดเป็น tool */
+/**
+ * kind ที่ต้องยืนยัน 2 ชั้น = op ชนิด `danger` ทุกตัวที่เปิดเป็น tool
+ * + AI-COVERAGE (20 ธ.ค.) ▸ op เขียนที่ประกาศ `tool.risk: "DESTRUCTIVE"` (ส่งข้อความถึงลูกค้า เช่น ขอรีวิว · เปิด journey) ◂
+ */
 export function memberDestructiveKinds(): string[] {
-  return memberToolOps().filter((o) => o.kind === "danger").map((o) => memberKindOf(o.id));
+  return memberToolOps().filter((o) => o.kind === "danger" || o.tool?.risk === "DESTRUCTIVE").map((o) => memberKindOf(o.id));
 }
 
 /** scope ที่ต้องมีเพื่อเรียก tool นี้ (= `op.action`) · null = ไม่ใช่ tool ของสกิลสมาชิก */

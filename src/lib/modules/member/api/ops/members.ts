@@ -233,6 +233,7 @@ const membersIdentitiesList = defineMemberOp({
   action: "member.customer.read",
   summary: "Outside channels linked to this member (LINE, WhatsApp, a marketplace account). Identifiers come back masked.",
   label: "ช่องทางที่ผูกกับสมาชิก",
+  tool: { name: "member_identities", hint: "Use to see which LINE, WhatsApp or other chat accounts are linked to a member." },
   test: "M1.11-S2.8",
   async handler({ actor, params }) {
     const id = idParam(params.id);
@@ -273,6 +274,7 @@ const membersDuplicatesCompare = defineMemberOp({
   action: "member.customer.merge",
   summary: "One duplicate pair side by side, so a human (or an agent asking one) can decide which value to keep before merging.",
   label: "เปรียบเทียบคนซ้ำ",
+  tool: { name: "member_duplicate_compare", hint: "Use to compare two suspected duplicate members side by side before proposing member_merge or member_duplicate_dismiss." },
   test: "M1.11-S1.2",
   async handler({ actor, params }) {
     const pairId = idParam(params.pairId, "คู่ที่อาจซ้ำ");
@@ -378,6 +380,7 @@ const membersSetStatus = defineMemberOp({
   action: "member.customer.update",
   summary: "Suspend, close or reopen a membership. The reason is written to the member's timeline.",
   label: "เปลี่ยนสถานะสมาชิก",
+  tool: { name: "member_set_status", hint: "Use to suspend or reactivate a member. Needs a human to confirm; say why." },
   input: z
     .object({
       status: z.enum(["ACTIVE", "SUSPENDED", "CLOSED"]),
@@ -421,6 +424,7 @@ const membersSetOwner = defineMemberOp({
   action: "member.customer.update",
   summary: "Set or clear the staff member who looks after this customer. Send `ownerUserId: null` to clear it.",
   label: "ตั้งผู้ดูแลสมาชิก",
+  tool: { name: "member_set_owner", hint: "Use to set or clear the staff member who looks after a customer. Needs a human to confirm." },
   input: z.object({ ownerUserId: z.string().trim().max(40).nullable() }).strict(),
   test: "M1.11-S1.2",
   async handler({ actor, params, input }) {
@@ -437,6 +441,7 @@ const membersDuplicatesDismiss = defineMemberOp({
   action: "member.customer.merge",
   summary: "Mark a duplicate pair as two different people, so it stops coming back in the duplicates list.",
   label: "ยืนยันว่าไม่ใช่คนเดียวกัน",
+  tool: { name: "member_duplicate_dismiss", hint: "Use to mark two members as not the same person so they stop showing as duplicates. Needs a human to confirm." },
   test: "M1.11-S1.2",
   async handler({ actor, params }) {
     return profile.dismissDuplicate(memberCtxOf(actor), memberActorOf(actor), idParam(params.pairId, "คู่ที่อาจซ้ำ"));
@@ -476,6 +481,7 @@ const membersIdentitiesUnlink = defineMemberOp({
   action: "member.customer.update",
   summary: "Detach a channel account from a member. Needs a key of the admin bundle: unlinking the wrong one hands a customer's chat history to somebody else.",
   label: "ถอดการผูกช่องทาง",
+  tool: { name: "member_unlink_identity", hint: "Use to unlink a chat account from a member. Needs a human to confirm." },
   test: "M1.11-S1.2",
   async handler({ actor, params }) {
     return profile.unlinkIdentity(memberCtxOf(actor), memberActorOf(actor), idParam(params.identityId, "การผูกช่องทาง"));
@@ -571,6 +577,7 @@ const membersImportStatus = defineMemberOp({
   summary:
     "Status of an import. Imports through this API finish inside the POST that started them, so this always answers DONE and the real counters are the ones POST /members/import already returned.",
   label: "สถานะการนำเข้า",
+  tool: { name: "member_import_status", hint: "Use to check how a member import is going (rows done, failed) by its id." },
   test: "M1.11-S1.2",
   async handler({ params }) {
     return {

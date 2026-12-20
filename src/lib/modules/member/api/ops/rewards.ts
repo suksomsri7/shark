@@ -60,6 +60,7 @@ const create = defineMemberOp({
   action: "member.loyalty.manage",
   summary: "Add a reward to the catalogue.",
   label: "เพิ่มของรางวัล",
+  tool: { name: "member_reward_create", hint: "Use to add a reward to the catalogue (cost in points or stamps). Needs a human to confirm." },
   input: z.object(rewardFields).strict(),
   test: "M2.10-S1.1",
   async handler({ actor, input }) {
@@ -76,6 +77,7 @@ const update = defineMemberOp({
   action: "member.loyalty.manage",
   summary: "Change a reward. Redemptions already made keep the cost they were made at.",
   label: "แก้ไขของรางวัล",
+  tool: { name: "member_reward_update", hint: "Use to change a reward's name, cost or stock by its id (from member_rewards_list). Needs a human to confirm." },
   input: z
     .object({
       name: rewardFields.name.optional(),
@@ -110,6 +112,7 @@ const toggle = defineMemberOp({
   action: "member.loyalty.manage",
   summary: "Show or hide a reward. Hiding it stops new redemptions; ones already waiting can still be collected.",
   label: "เปิด/ปิดของรางวัล",
+  tool: { name: "member_reward_toggle", hint: "Use to show or hide a reward by its id. Needs a human to confirm." },
   input: z.object({ active: z.boolean() }).strict(),
   test: "M2.10-S1.1",
   async handler({ actor, params, input }) {
@@ -194,6 +197,7 @@ const redemptionsLookup = defineMemberOp({
   summary:
     "Find one redemption by the code on the member's phone (QR content or the short code). Unknown or another shop's code answers `null` - it never hints that a code exists.",
   label: "ค้นรายการแลกจากรหัส",
+  tool: { name: "member_reward_lookup", hint: "Use when staff read out or scan a redemption code, to see what the member is collecting before handing it over." },
   input: z.object({ code: z.string().trim().min(1).max(60) }).strict(),
   test: "M2.10-S1.1",
   async handler({ actor, input }) {
@@ -210,6 +214,7 @@ const fulfil = defineMemberOp({
   action: "member.loyalty.fulfil",
   summary: "Mark a redemption as collected. Calling it twice is safe; the second call changes nothing.",
   label: "ส่งมอบของรางวัล",
+  tool: { name: "member_reward_fulfil", hint: "Use to mark a redemption as handed over (find it with member_reward_lookup). Needs a human to confirm." },
   input: z.object({ unitId: z.string().trim().max(40).optional().describe("Branch that handed the item over.") }).strict(),
   test: "M2.10-S1.1",
   async handler({ actor, params, input }) {
@@ -231,6 +236,7 @@ const cancel = defineMemberOp({
   action: "member.loyalty.fulfil",
   summary: "Cancel a redemption and give the points, stamps and stock back to the member.",
   label: "ยกเลิกการแลกของรางวัล",
+  tool: { name: "member_reward_cancel", hint: "Use to cancel a redemption and give the points or stamps and stock back. Needs a human to confirm; say why." },
   input: z.object({ reason: z.string().trim().min(1).max(300) }).strict(),
   test: "M2.10-S1.1",
   async handler({ actor, params, input }) {

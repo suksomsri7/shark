@@ -20,6 +20,7 @@ const list = defineCrmOp({
   action: "crm.activity.read",
   summary: "List activities (calls, meetings, tasks, notes, ...) this key can see, filtered by status, type, record or date range. An EMAIL item with unverifiedFrom = true is inbound mail whose sender the system could not authenticate (the From can be forged).",
   label: "รายการกิจกรรม",
+  tool: { name: "crm_list_activities", hint: "Use to list calls, meetings, notes and tasks with filters (contact, deal, owner, type, date range, open or done)." },
   input: z
     .object({
       take,
@@ -55,6 +56,7 @@ const calendar = defineCrmOp({
     "The answer also carries `appointments` (read-only bookings, clinic visits and school classes of the same Party) and `appointmentsTruncated`; " +
     "for API keys `appointments` is always empty - those rows belong to the booking, clinic and school modules, so ask those modules with their own key.",
   label: "ปฏิทินกิจกรรม",
+  tool: { name: "crm_calendar", hint: "Use to show the meetings and tasks in a date range as a calendar." },
   input: z.object({ from: isoDate, to: isoDate, mine: flag }).strict(),
   test: "C1.10-X1.1",
   async handler({ actor, input }) {
@@ -70,6 +72,7 @@ const get = defineCrmOp({
   action: "crm.activity.read",
   summary: "One activity.",
   label: "กิจกรรม",
+  tool: { name: "crm_activity_get", hint: "Read one activity in full by its id." },
   test: "C1.10-X1.2",
   async handler({ actor, params }) {
     return activities.getActivity(crmCtxOf(actor), crmActorOf(actor), params.id ?? "");
@@ -129,6 +132,7 @@ const complete = defineCrmOp({
   action: "crm.activity.complete",
   summary: "Mark an activity or task done, optionally with its outcome.",
   label: "ปิดกิจกรรม",
+  tool: { name: "crm_complete_activity", hint: "Use to mark a task or meeting as done by its id (optionally with an outcome note). Needs a human to confirm." },
   input: z.object({ outcome: optText(60) }).strict(),
   test: "C1.10-S2.3",
   async handler({ actor, params, input }) {
@@ -145,6 +149,7 @@ const reschedule = defineCrmOp({
   action: "crm.activity.complete", // CRM C5.5 ▸ L55-3: คีย์เดียวกับหน้าจอและบริการ (พิมพ์เขียว §5.5) ◂
   summary: "Move an activity to another start/end or due time.",
   label: "เลื่อนนัด/กำหนดส่ง",
+  tool: { name: "crm_reschedule_activity", hint: "Use to move a task or meeting to a new date and time by its id. Needs a human to confirm." },
   input: z.object({ dueAt: when.nullable().optional(), startAt: when.nullable().optional(), endAt: when.nullable().optional() }).strict(),
   test: "C1.10-S2.3",
   async handler({ actor, params, input }) {
@@ -161,6 +166,7 @@ const del = defineCrmOp({
   action: "crm.activity.delete",
   summary: "Delete an activity. Needs confirm: true and a reason.",
   label: "ลบกิจกรรม",
+  tool: { name: "crm_delete_activity", hint: "Deletes an activity. Destructive: two-step confirmation and a reason." },
   input: z.object({ reason }).strict(),
   test: "C1.10-X9.2",
   async handler({ actor, params, input }) {

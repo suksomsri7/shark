@@ -1278,6 +1278,26 @@ console.log("\n── F13: ทะเบียน API (op ทุกตัวม�
   );
 }
 
+// AI-COVERAGE (20 ธ.ค.) ▸ F13.19–F13.22: เลขา/MCP ครอบคลุมคำสั่ง REST ของระบบสมาชิกและ CRM — กลไกเดียวกับบัญชี F13.16/F13.17
+//   F13.19/F13.21 ทุก op มีสถานะ (tool · ผ่านเครื่องมืออื่น · ไม่เปิด+เหตุผล) + tool มีบ้านในหมวดสกิลของโมดูลพอดี 1 ที่ + หมวด `members_*`/`crm_*` ไม่เกินเพดาน
+//   F13.20/F13.22 ตาราง ledger/wo-notes/{MEMBER,CRM}-AI-coverage.md ตรงกับตัวสร้าง (ห้ามแก้มือ) ◂
+{
+  for (const [mod, idA, idB, th] of [["member", "F13.19", "F13.20", "ระบบสมาชิก"], ["crm", "F13.21", "F13.22", "CRM"]] as const) {
+    let problems: string[] = [];
+    let docOk = true;
+    try {
+      const { moduleCoverageProblems, renderModuleCoverage, MODULE_COVERAGE_DOC } = await import("./gen-module-ai-coverage.mjs");
+      problems = await moduleCoverageProblems(mod);
+      const docPath = join(ROOT, MODULE_COVERAGE_DOC[mod]);
+      docOk = existsSync(docPath) && readFileSync(docPath, "utf8") === (await renderModuleCoverage(mod));
+    } catch (e) {
+      problems = [e instanceof Error ? e.message.slice(0, 300) : String(e)];
+    }
+    chk(idA, `ทุก op ของ${th}มีสถานะของเลขา (tool · ผ่านเครื่องมืออื่น · ไม่เปิด+เหตุผล) และ tool มีบ้านในสกิล`, problems.length === 0, problems.length ? `${problems.length} ข้อ: ${problems.slice(0, 5).join(" | ")}` : "ครบ");
+    chk(idB, `ตารางความครอบคลุมของเลขา (${th}) ตรงกับทะเบียน (ไม่ stale)`, docOk, docOk ? "ตรง" : "ไม่ตรง — รัน: pnpm exec tsx scripts/gen-module-ai-coverage.mts --write");
+  }
+}
+
 // POS P2.13 ▸ F13 (ต่อ): ทะเบียน API ของระบบขายหน้าร้าน — เงื่อนไขเดียวกับบัญชี/บอร์ดงาน/สมาชิก/CRM
 //   F13.13 ทุก op มี test id ที่อ้างถึงจริงใน scripts/qc-pos-*.mts · F13.14 docs/api/POS-API.md ตรงกับ generator (gen-pos-api-docs · import ฟังก์ชันบริสุทธิ์)
 //   F13.15 op ที่ประกาศ tool = ชื่อในสกิล `sales` (ORACLE-EDIT ผู้คุม POS 17 ต.ค. (P3.9 F13.15) — สลับ tool แล้ว: 11 op · เดิม "ไม่มี op ไหนประกาศ tool" มติ 7 P2.13)

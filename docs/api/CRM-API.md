@@ -2,7 +2,7 @@
 
 <!-- Generated from the operation registry (src/lib/modules/crm/api/registry.ts) by `pnpm exec tsx scripts/gen-crm-api-docs.mts`. Do not edit by hand: fitness F13.11 fails when this file and the generator disagree. -->
 
-Base URL: `https://shark.in.th/api/v1/crm` · OpenAPI 3.1: `https://shark.in.th/api/v1/crm/openapi.json` (no key needed) · manifest: `https://shark.in.th/api/v1/crm/manifest.json` · 123 operations (58 read, 49 write, 16 danger) + 16 customer-portal operations · 32 AI tools.
+Base URL: `https://shark.in.th/api/v1/crm` · OpenAPI 3.1: `https://shark.in.th/api/v1/crm/openapi.json` (no key needed) · manifest: `https://shark.in.th/api/v1/crm/manifest.json` · 130 operations (58 read, 56 write, 16 danger) + 16 customer-portal operations · 99 AI tools.
 
 ## Conventions
 
@@ -169,7 +169,7 @@ Query:
 
 #### `GET /contacts/duplicates` — contacts.duplicates.list
 
-Pairs of contacts that look like the same person (same phone, e-mail or name). (ผู้ติดต่อที่อาจซ้ำ)
+Pairs of contacts that look like the same person (same phone, e-mail or name). (ผู้ติดต่อที่อาจซ้ำ) AI tool: `crm_contact_duplicates`.
 
 Query:
 
@@ -179,7 +179,7 @@ Query:
 
 #### `POST /contacts/import` — contacts.import.start
 
-Import up to 5,000 contact rows: rows are objects of column -> text, mapping says which column feeds which field. (นำเข้าผู้ติดต่อ)
+Import up to 5,000 contact rows: rows are objects of column -> text, mapping says which column feeds which field. (นำเข้าผู้ติดต่อ) AI tool: `crm_import_contacts`.
 
 Body:
 
@@ -240,7 +240,7 @@ Body:
 
 #### `PATCH /contacts/{id}` — contacts.update
 
-Change a contact's details or custom fields. moveOpenDeals also moves the open deals when the main company changes. (แก้ไขผู้ติดต่อ)
+Change a contact's details or custom fields. moveOpenDeals also moves the open deals when the main company changes. (แก้ไขผู้ติดต่อ) AI tool: `crm_update_contact`.
 
 Body:
 
@@ -260,7 +260,7 @@ Body:
 
 #### `PUT /contacts/{id}/lead-status` — contacts.setLeadStatus
 
-Set the lead status (NEW, CONTACTED, QUALIFIED, UNQUALIFIED, NURTURE). (ตั้งสถานะ lead)
+Set the lead status (NEW, CONTACTED, QUALIFIED, UNQUALIFIED, NURTURE). (ตั้งสถานะ lead) AI tool: `crm_set_lead_status`.
 
 Body:
 
@@ -280,7 +280,7 @@ Body:
 
 #### `PUT /contacts/{id}/tags` — contacts.setTags
 
-Add and remove tags on a contact in one call. (ตั้งแท็กผู้ติดต่อ)
+Add and remove tags on a contact in one call. (ตั้งแท็กผู้ติดต่อ) AI tool: `crm_set_contact_tags`.
 
 Body:
 
@@ -291,7 +291,7 @@ Body:
 
 #### `PUT /contacts/{id}/opt-out` — contacts.setOptOut
 
-Record that the contact does (true) or no longer does (false) refuse marketing messages. (ตั้งไม่รับข่าวสาร)
+Record that the contact does (true) or no longer does (false) refuse marketing messages. (ตั้งไม่รับข่าวสาร) AI tool: `crm_set_contact_opt_out`.
 
 Body:
 
@@ -302,7 +302,7 @@ Body:
 
 #### `PUT /contacts/{id}/tracking-opt-out` — contacts.setTrackingOptOut
 
-Record that the contact does (true) or no longer does (false) refuse e-mail open/click and web tracking. E-mail can still be sent under the existing consent. (ตั้งไม่ให้ติดตาม)
+Record that the contact does (true) or no longer does (false) refuse e-mail open/click and web tracking. E-mail can still be sent under the existing consent. (ตั้งไม่ให้ติดตาม) AI tool: `crm_set_tracking_opt_out`.
 
 Body:
 
@@ -313,7 +313,7 @@ Body:
 
 #### `POST /contacts/{id}/archive` — contacts.archive
 
-Archive a contact (hidden from lists; history is kept). Needs confirm: true and a reason. (เก็บถาวรผู้ติดต่อ)
+Archive a contact (hidden from lists; history is kept). Needs confirm: true and a reason. (เก็บถาวรผู้ติดต่อ) AI tool: `crm_archive_contact`.
 
 Body:
 
@@ -336,7 +336,7 @@ Body:
 
 #### `POST /contacts/{id}/merge` — contacts.merge
 
-Merge another contact (mergeId) into this one; deals, activities, companies and records move over. Needs confirm: true and a reason. (รวมผู้ติดต่อ)
+Merge another contact (mergeId) into this one; deals, activities, companies and records move over. Needs confirm: true and a reason. (รวมผู้ติดต่อ) AI tool: `crm_merge_contacts`.
 
 Body:
 
@@ -393,7 +393,7 @@ Query:
 
 #### `GET /companies/duplicates` — companies.duplicates.list
 
-Pairs of companies that look like the same business (tax id, e-mail domain or name). (บริษัทที่อาจซ้ำ)
+Pairs of companies that look like the same business (tax id, e-mail domain or name). (บริษัทที่อาจซ้ำ) AI tool: `crm_company_duplicates`.
 
 Query:
 
@@ -431,7 +431,7 @@ Body:
 
 #### `PATCH /companies/{id}` — companies.update
 
-Change a company's details or custom fields. A tax id that belongs to another company fails with 409. (แก้ไขบริษัท)
+Change a company's details or custom fields. A tax id that belongs to another company fails with 409. (แก้ไขบริษัท) AI tool: `crm_update_company`.
 
 Body:
 
@@ -452,7 +452,7 @@ Body:
 
 #### `PUT /companies/{id}/owner` — companies.setOwner
 
-Give the company to another owner (a user of this shop), or null for no owner. (ตั้งผู้ดูแลบริษัท)
+Give the company to another owner (a user of this shop), or null for no owner. (ตั้งผู้ดูแลบริษัท) AI tool: `crm_set_company_owner`.
 
 Body:
 
@@ -462,7 +462,7 @@ Body:
 
 #### `POST /companies/{id}/contacts` — companies.contacts.add
 
-Link a contact to the company with a role; isPrimary makes it the contact's main company. (เพิ่มผู้ติดต่อเข้าบริษัท)
+Link a contact to the company with a role; isPrimary makes it the contact's main company. (เพิ่มผู้ติดต่อเข้าบริษัท) AI tool: `crm_company_add_contact`.
 
 Body:
 
@@ -475,11 +475,11 @@ Body:
 
 #### `DELETE /companies/{id}/contacts/{contactId}` — companies.contacts.remove
 
-Unlink a contact from the company (the contact itself is kept). (นำผู้ติดต่อออกจากบริษัท)
+Unlink a contact from the company (the contact itself is kept). (นำผู้ติดต่อออกจากบริษัท) AI tool: `crm_company_remove_contact`.
 
 #### `POST /companies/{id}/archive` — companies.archive
 
-Archive a company (hidden from lists; contacts, deals and history are kept). Needs confirm: true and a reason. (เก็บถาวรบริษัท)
+Archive a company (hidden from lists; contacts, deals and history are kept). Needs confirm: true and a reason. (เก็บถาวรบริษัท) AI tool: `crm_archive_company`.
 
 Body:
 
@@ -490,7 +490,7 @@ Body:
 
 #### `POST /companies/{id}/merge` — companies.merge
 
-Merge another company (mergeId) into this one; contacts, deals and records move over. Needs confirm: true and a reason. (รวมบริษัท)
+Merge another company (mergeId) into this one; contacts, deals and records move over. Needs confirm: true and a reason. (รวมบริษัท) AI tool: `crm_merge_companies`.
 
 Body:
 
@@ -520,10 +520,15 @@ Body:
 | `deals.stale.list` | `GET /deals/stale` | read | `crm.deal.read` | Open deals that have gone quiet: no activity (or no stage change) for longer than the shop's stale threshold, newest activity last. Same list and same visibility as GET /deals?stale=true - this door only fixes the filter so one call answers 'what needs a nudge'. |
 | `deals.nextStep.set` | `PUT /deals/{id}/next-step` | write | `crm.deal.update` | Write the next step of one deal (a short note of what happens next, up to 300 characters). An empty value clears it. |
 | `deals.atRisk.list` | `GET /deals/at-risk` | read | `crm.deal.read` | Open deals at risk in a Thai calendar month (default: this month): expected to close before the month ends (overdue ones included) and stalled, past their close date, without a next activity, or still at forecast PIPELINE within 7 days of closing. Each item lists its reasons. Same set as the CRM home page table; only deals the caller can see. |
+| `deals.invoice` | `POST /deals/{id}/invoice` | write | `crm.deal.quote` | Issue the invoice of a deal in the accounting book: converts the deal's issued quotation when there is one, otherwise creates the invoice from the deal's lines (or value). A repeat call returns the same document (created: false). The caller also needs the accounting right to create documents (account.doc.create). |
+| `pipelines.create` | `POST /pipelines` | write | `crm.settings.manage` | Create a pipeline with its stages in order (at least one OPEN stage; WON and LOST stages are added when missing). |
+| `pipelines.update` | `PATCH /pipelines/{id}` | write | `crm.settings.manage` | Rename a pipeline, make it the default, or set the stage deals move to when the customer accepts or rejects the quotation (a stage of this pipeline; null = do not move). |
+| `stages.add` | `POST /pipelines/{id}/stages` | write | `crm.settings.manage` | Add a stage to a pipeline (placed before the WON/LOST stages). Use stages.reorder to move it. |
+| `stages.reorder` | `PUT /pipelines/{id}/stage-order` | write | `crm.settings.manage` | Set the order of a pipeline's stages: send every stage id of the pipeline, first stage first. |
 
 #### `GET /deals` — deals.list
 
-List the deals this key can see (all pipelines unless pipelineId is given), with filters and cursor paging. (รายการดีล)
+List the deals this key can see (all pipelines unless pipelineId is given), with filters and cursor paging. (รายการดีล) AI tool: `crm_list_deals`.
 
 Query:
 
@@ -574,7 +579,7 @@ Query:
 
 #### `GET /pipelines` — pipelines.list
 
-The pipelines of this CRM system with their stages (id, name, kind, probability, requirements) and open deal counts. (pipeline และขั้น)
+The pipelines of this CRM system with their stages (id, name, kind, probability, requirements) and open deal counts. (pipeline และขั้น) AI tool: `crm_pipelines`.
 
 Query:
 
@@ -644,7 +649,7 @@ Body:
 
 #### `PUT /deals/{id}/owner` — deals.reassign
 
-Give the deal to another owner, optionally in another team. (โอนดีล)
+Give the deal to another owner, optionally in another team. (โอนดีล) AI tool: `crm_reassign_deal`.
 
 Body:
 
@@ -655,7 +660,7 @@ Body:
 
 #### `PUT /deals/{id}/lines` — deals.lines.set
 
-Replace the product lines of a deal; the deal value is recalculated. A discount above the shop's cap waits for approval (409 approval_required). (ตั้งรายการสินค้าในดีล)
+Replace the product lines of a deal; the deal value is recalculated. A discount above the shop's cap waits for approval (409 approval_required). (ตั้งรายการสินค้าในดีล) AI tool: `crm_set_deal_lines`.
 
 Body:
 
@@ -677,7 +682,7 @@ Body:
 
 #### `DELETE /deals/{id}` — deals.delete
 
-Delete a deal for good. Needs confirm: true and a reason. (ลบดีล)
+Delete a deal for good. Needs confirm: true and a reason. (ลบดีล) AI tool: `crm_delete_deal`.
 
 Body:
 
@@ -722,6 +727,63 @@ Query:
 | `team` | string |  | max 64 chars |
 | `owner` | string |  | max 64 chars |
 
+#### `POST /deals/{id}/invoice` — deals.invoice
+
+Issue the invoice of a deal in the accounting book: converts the deal's issued quotation when there is one, otherwise creates the invoice from the deal's lines (or value). A repeat call returns the same document (created: false). The caller also needs the accounting right to create documents (account.doc.create). (ออกใบแจ้งหนี้จากดีล) AI tool: `crm_issue_invoice`.
+
+#### `POST /pipelines` — pipelines.create
+
+Create a pipeline with its stages in order (at least one OPEN stage; WON and LOST stages are added when missing). (สร้าง pipeline) AI tool: `crm_create_pipeline`.
+
+Body:
+
+| Field | Type | Required | Limits |
+| --- | --- | --- | --- |
+| `name` | string | yes | max 60 chars, min 1 |
+| `stages` | object[] | yes | max 30 items |
+| `isDefault` | boolean \| null |  |  |
+
+#### `PATCH /pipelines/{id}` — pipelines.update
+
+Rename a pipeline, make it the default, or set the stage deals move to when the customer accepts or rejects the quotation (a stage of this pipeline; null = do not move). (แก้ pipeline) AI tool: `crm_update_pipeline`.
+
+Body:
+
+| Field | Type | Required | Limits |
+| --- | --- | --- | --- |
+| `name` | string \| null |  | max 60 chars, min 1 |
+| `isDefault` | boolean \| null |  |  |
+| `stageOnQuoteAcceptedId` | string \| null |  | max 64 chars, min 1 |
+| `stageOnQuoteRejectedId` | string \| null |  | max 64 chars, min 1 |
+
+#### `POST /pipelines/{id}/stages` — stages.add
+
+Add a stage to a pipeline (placed before the WON/LOST stages). Use stages.reorder to move it. (เพิ่มขั้นในไปป์ไลน์) AI tool: `crm_add_stage`.
+
+Body:
+
+| Field | Type | Required | Limits |
+| --- | --- | --- | --- |
+| `name` | string | yes | max 60 chars, min 1 |
+| `kind` | `OPEN` \| `WON` \| `LOST` \| null |  |  |
+| `probability` | integer \| null |  | <= 100 |
+| `staleDays` | integer \| null |  | <= 365 |
+| `requireFields` | string[] \| null |  | max 30 items |
+| `requireLines` | boolean \| null |  |  |
+| `requireQuotation` | boolean \| null |  |  |
+| `color` | string \| null |  | max 20 chars |
+| `description` | string \| null |  | max 300 chars |
+
+#### `PUT /pipelines/{id}/stage-order` — stages.reorder
+
+Set the order of a pipeline's stages: send every stage id of the pipeline, first stage first. (เรียงขั้น) AI tool: `crm_reorder_stages`.
+
+Body:
+
+| Field | Type | Required | Limits |
+| --- | --- | --- | --- |
+| `stageIds` | string[] | yes | max 60 items |
+
 ### Activities and calendar
 
 | Operation | Method and path | Kind | Scope | Summary |
@@ -735,10 +797,11 @@ Query:
 | `activities.delete` | `DELETE /activities/{id}` | **danger** | `crm.activity.delete` | Delete an activity. Needs confirm: true and a reason. |
 | `activities.due.list` | `GET /activities/due` | read | `crm.activity.read` | Tasks and appointments that are waiting: status pending (default), today, week or overdue. Same list and same visibility as GET /activities?status=... - this door only fixes the filter so one call answers 'what is due'. |
 | `activities.taskCard.open` | `POST /activities/{id}/task-card` | write | `crm.activity.create` | Open (or reuse) a task-board card for one CRM activity on a board the caller can see; the card links back to the deal, contact and company of the activity. |
+| `activities.update` | `PATCH /activities/{id}` | write | `crm.activity.create` | Edit an activity: title, body, outcome, pin a note, or the colleagues mentioned in a note. Only the activity's owner (or a manager) may edit it. Send only what changes. |
 
 #### `GET /activities` — activities.list
 
-List activities (calls, meetings, tasks, notes, ...) this key can see, filtered by status, type, record or date range. An EMAIL item with unverifiedFrom = true is inbound mail whose sender the system could not authenticate (the From can be forged). (รายการกิจกรรม)
+List activities (calls, meetings, tasks, notes, ...) this key can see, filtered by status, type, record or date range. An EMAIL item with unverifiedFrom = true is inbound mail whose sender the system could not authenticate (the From can be forged). (รายการกิจกรรม) AI tool: `crm_list_activities`.
 
 Query:
 
@@ -758,7 +821,7 @@ Query:
 
 #### `GET /calendar` — calendar.list
 
-Activities whose start (or due) time falls in [from, to), for a calendar view. mine=true limits to the key holder's own. The answer also carries `appointments` (read-only bookings, clinic visits and school classes of the same Party) and `appointmentsTruncated`; for API keys `appointments` is always empty - those rows belong to the booking, clinic and school modules, so ask those modules with their own key. (ปฏิทินกิจกรรม)
+Activities whose start (or due) time falls in [from, to), for a calendar view. mine=true limits to the key holder's own. The answer also carries `appointments` (read-only bookings, clinic visits and school classes of the same Party) and `appointmentsTruncated`; for API keys `appointments` is always empty - those rows belong to the booking, clinic and school modules, so ask those modules with their own key. (ปฏิทินกิจกรรม) AI tool: `crm_calendar`.
 
 Query:
 
@@ -770,7 +833,7 @@ Query:
 
 #### `GET /activities/{id}` — activities.get
 
-One activity. (กิจกรรม)
+One activity. (กิจกรรม) AI tool: `crm_activity_get`.
 
 #### `POST /activities` — activities.log
 
@@ -805,7 +868,7 @@ Body:
 
 #### `POST /activities/{id}/complete` — activities.complete
 
-Mark an activity or task done, optionally with its outcome. (ปิดกิจกรรม)
+Mark an activity or task done, optionally with its outcome. (ปิดกิจกรรม) AI tool: `crm_complete_activity`.
 
 Body:
 
@@ -815,7 +878,7 @@ Body:
 
 #### `PUT /activities/{id}/schedule` — activities.reschedule
 
-Move an activity to another start/end or due time. (เลื่อนนัด/กำหนดส่ง)
+Move an activity to another start/end or due time. (เลื่อนนัด/กำหนดส่ง) AI tool: `crm_reschedule_activity`.
 
 Body:
 
@@ -827,7 +890,7 @@ Body:
 
 #### `DELETE /activities/{id}` — activities.delete
 
-Delete an activity. Needs confirm: true and a reason. (ลบกิจกรรม)
+Delete an activity. Needs confirm: true and a reason. (ลบกิจกรรม) AI tool: `crm_delete_activity`.
 
 Body:
 
@@ -863,6 +926,20 @@ Body:
 | `boardId` | string | yes | max 64 chars, min 1 |
 | `columnId` | string \| null |  | max 64 chars, min 1 |
 
+#### `PATCH /activities/{id}` — activities.update
+
+Edit an activity: title, body, outcome, pin a note, or the colleagues mentioned in a note. Only the activity's owner (or a manager) may edit it. Send only what changes. (แก้กิจกรรม) AI tool: `crm_update_activity`.
+
+Body:
+
+| Field | Type | Required | Limits |
+| --- | --- | --- | --- |
+| `title` | string \| null |  | max 200 chars |
+| `body` | string \| null |  | max 8000 chars |
+| `outcome` | string \| null |  | max 60 chars |
+| `pinned` | boolean \| null |  |  |
+| `mentions` | string[] \| null |  | max 20 items |
+
 ### Custom objects and records
 
 | Operation | Method and path | Kind | Scope | Summary |
@@ -878,7 +955,7 @@ Body:
 
 #### `GET /objects` — objects.list
 
-The custom objects of this CRM system (key, labels, parent type, title field, record count). (วัตถุกำหนดเอง)
+The custom objects of this CRM system (key, labels, parent type, title field, record count). (วัตถุกำหนดเอง) AI tool: `crm_objects`.
 
 #### `GET /objects/{key}/records` — records.list
 
@@ -910,7 +987,7 @@ Body:
 
 #### `GET /objects/{key}/records/{id}` — records.get
 
-One record with its field values (sensitive values follow the shop's policy). (รายการ 1 รายการ)
+One record with its field values (sensitive values follow the shop's policy). (รายการ 1 รายการ) AI tool: `crm_record_get`.
 
 #### `POST /objects/{key}/records` — records.create
 
@@ -939,11 +1016,11 @@ Body:
 
 #### `POST /objects/{key}/records/{id}/archive` — records.archive
 
-Archive one record (kept for history, hidden from lists). (เก็บถาวรรายการ)
+Archive one record (kept for history, hidden from lists). (เก็บถาวรรายการ) AI tool: `crm_archive_record`.
 
 #### `GET /objects/{key}/schema` — objects.schema.get
 
-JSON schema of one custom object's record values (what `values` of POST/PATCH /objects/{key}/records accepts): every live field with its type, choices and whether it is required. Works for objects created a moment ago. Sensitive fields appear only for callers allowed to see them. (รูปแบบข้อมูลของวัตถุ)
+JSON schema of one custom object's record values (what `values` of POST/PATCH /objects/{key}/records accepts): every live field with its type, choices and whether it is required. Works for objects created a moment ago. Sensitive fields appear only for callers allowed to see them. (รูปแบบข้อมูลของวัตถุ) AI tool: `crm_object_schema`.
 
 ### Sales teams (also at /api/v1/teams)
 
@@ -1048,7 +1125,7 @@ Query:
 
 #### `GET /emails/threads/{threadKey}` — emails.thread.get
 
-One e-mail thread: every message of it this key may see, oldest first. A thread nobody of this key's scope may see answers 404. A message with unverifiedFrom = true has a sender the system could not authenticate. (เธรดอีเมล)
+One e-mail thread: every message of it this key may see, oldest first. A thread nobody of this key's scope may see answers 404. A message with unverifiedFrom = true has a sender the system could not authenticate. (เธรดอีเมล) AI tool: `crm_email_thread_get`.
 
 #### `POST /emails/send` — emails.send
 
@@ -1088,7 +1165,7 @@ Body:
 
 #### `POST /emails/schedule` — emails.schedule
 
-Queue one e-mail to one contact for a time in the future (scheduledAt, ISO-8601). The minute job sends it; a time in the past is sent at once. (ตั้งเวลาส่งอีเมล)
+Queue one e-mail to one contact for a time in the future (scheduledAt, ISO-8601). The minute job sends it; a time in the past is sent at once. (ตั้งเวลาส่งอีเมล) AI tool: `crm_schedule_email`.
 
 Body:
 
@@ -1184,7 +1261,7 @@ Body:
 
 #### `GET /emails/templates` — emails.templates.list
 
-The shop's e-mail templates (name, subject, body with {{contact.firstName}}-style variables, category and whether they are active). (รายการแม่แบบอีเมล)
+The shop's e-mail templates (name, subject, body with {{contact.firstName}}-style variables, category and whether they are active). (รายการแม่แบบอีเมล) AI tool: `crm_email_templates`.
 
 Query:
 
@@ -1195,7 +1272,7 @@ Query:
 
 #### `PUT /emails/templates` — emails.templates.upsert
 
-Create an e-mail template, or change one by sending its id. The body is sanitised before it is stored; two templates cannot share a name. (บันทึกแม่แบบอีเมล)
+Create an e-mail template, or change one by sending its id. The body is sanitised before it is stored; two templates cannot share a name. (บันทึกแม่แบบอีเมล) AI tool: `crm_save_email_template`.
 
 Body:
 
@@ -1211,7 +1288,7 @@ Body:
 
 #### `DELETE /emails/templates/{id}` — emails.templates.delete
 
-Delete an e-mail template. A sequence step or an e-mail that is queued for later and points at it stops working, so this needs confirm: true and a reason. The answer reports what still used it as inUse: { sequences, scheduled } - the same counts land in the audit log. (ลบแม่แบบอีเมล)
+Delete an e-mail template. A sequence step or an e-mail that is queued for later and points at it stops working, so this needs confirm: true and a reason. The answer reports what still used it as inUse: { sequences, scheduled } - the same counts land in the audit log. (ลบแม่แบบอีเมล) AI tool: `crm_delete_email_template`.
 
 Body:
 
@@ -1234,7 +1311,7 @@ Body:
 
 #### `GET /sequences` — sequences.list
 
-List the shop's follow-up sequences: name, live version, whether they accept new people, how many steps and how many contacts are in each state. (รายการลำดับการติดตาม)
+List the shop's follow-up sequences: name, live version, whether they accept new people, how many steps and how many contacts are in each state. (รายการลำดับการติดตาม) AI tool: `crm_sequences`.
 
 Query:
 
@@ -1245,11 +1322,11 @@ Query:
 
 #### `GET /sequences/{id}` — sequences.get
 
-One sequence with its steps in order (e-mail, LINE, SMS, task and wait steps) and its sending rules. (ลำดับการติดตาม)
+One sequence with its steps in order (e-mail, LINE, SMS, task and wait steps) and its sending rules. (ลำดับการติดตาม) AI tool: `crm_sequence_get`.
 
 #### `POST /sequences` — sequences.create
 
-Create a follow-up sequence (version 1) with its steps: EMAIL, LINE, SMS, TASK and WAIT. Sending rules: business days only, a send window in Thai time, a cap on how many contacts may walk it at once, and which outcomes stop it. (สร้างลำดับการติดตาม)
+Create a follow-up sequence (version 1) with its steps: EMAIL, LINE, SMS, TASK and WAIT. Sending rules: business days only, a send window in Thai time, a cap on how many contacts may walk it at once, and which outcomes stop it. (สร้างลำดับการติดตาม) AI tool: `crm_create_sequence`.
 
 Body:
 
@@ -1303,7 +1380,7 @@ Body:
 
 #### `GET /sequences/{id}/stats` — sequences.stats
 
-Per-step counters of one sequence version: sent, skipped, failed and how many contacts sit on each step, plus totals per state. (สถิติลำดับการติดตาม) Uses the report rate bucket.
+Per-step counters of one sequence version: sent, skipped, failed and how many contacts sit on each step, plus totals per state. (สถิติลำดับการติดตาม) Uses the report rate bucket. AI tool: `crm_sequence_stats`.
 
 Query:
 
@@ -1321,7 +1398,7 @@ Query:
 
 #### `GET /assignment/rules` — assignment.rules.list
 
-The shop's lead assignment rules in the order they are tried: mode, the people or team they hand to, their conditions and the open-work cap. (รายการกฎแจกลีด)
+The shop's lead assignment rules in the order they are tried: mode, the people or team they hand to, their conditions and the open-work cap. (รายการกฎแจกลีด) AI tool: `crm_assignment_rules`.
 
 Query:
 
@@ -1332,7 +1409,7 @@ Query:
 
 #### `POST /assignment/rules` — assignment.rules.create
 
-Add a lead assignment rule at the end of the order. mode FIXED (always these people), ROUND_ROBIN (take turns), TEAM_LEAD (the team's lead) or LEAST_OPEN (whoever has the fewest open deals). Conditions decide which leads the rule catches. (เพิ่มกฎแจกลีด)
+Add a lead assignment rule at the end of the order. mode FIXED (always these people), ROUND_ROBIN (take turns), TEAM_LEAD (the team's lead) or LEAST_OPEN (whoever has the fewest open deals). Conditions decide which leads the rule catches. (เพิ่มกฎแจกลีด) AI tool: `crm_create_assignment_rule`.
 
 Body:
 
@@ -1348,7 +1425,7 @@ Body:
 
 #### `POST /assignment/simulate` — assignment.simulate
 
-Dry run: for each draft lead in rows[], answer who would get it, through which rule and why. Writes nothing at all - no contact, no move of the round-robin cursor - so it is safe to call before importing a list. At most 200 rows per call. (ทดลองแจกลีด) Uses the report rate bucket.
+Dry run: for each draft lead in rows[], answer who would get it, through which rule and why. Writes nothing at all - no contact, no move of the round-robin cursor - so it is safe to call before importing a list. At most 200 rows per call. (ทดลองแจกลีด) Uses the report rate bucket. AI tool: `crm_assignment_simulate`.
 
 Body:
 
@@ -1366,7 +1443,7 @@ Body:
 
 #### `GET /scoring/rules` — scoring.rules.list
 
-The shop's scoring rules in order: which event gives how many points, for how long they count, the per-day cap and whether the rule is on. (รายการกฎคะแนน)
+The shop's scoring rules in order: which event gives how many points, for how long they count, the per-day cap and whether the rule is on. (รายการกฎคะแนน) AI tool: `crm_scoring_rules`.
 
 Query:
 
@@ -1377,7 +1454,7 @@ Query:
 
 #### `POST /scoring/rules` — scoring.rules.create
 
-Add a scoring rule: the event that earns the points (only events that really reach the scorer can be chosen), the points (-1000..1000), how many days a point stays alive, a cap per contact per day and optional conditions. (เพิ่มกฎคะแนน)
+Add a scoring rule: the event that earns the points (only events that really reach the scorer can be chosen), the points (-1000..1000), how many days a point stays alive, a cap per contact per day and optional conditions. (เพิ่มกฎคะแนน) AI tool: `crm_create_scoring_rule`.
 
 Body:
 
@@ -1393,7 +1470,7 @@ Body:
 
 #### `POST /scoring/recompute` — scoring.recompute
 
-Add the points up again from the log: for one contact (contactId) or for the whole shop (all: true). Needs confirm: true and a reason of at least 5 characters. Send dryRun: true (together with confirm) to see what would change without writing. (คิดคะแนนใหม่) Uses the report rate bucket.
+Add the points up again from the log: for one contact (contactId) or for the whole shop (all: true). Needs confirm: true and a reason of at least 5 characters. Send dryRun: true (together with confirm) to see what would change without writing. (คิดคะแนนใหม่) Uses the report rate bucket. AI tool: `crm_scoring_recompute`.
 
 Body:
 
@@ -1415,7 +1492,7 @@ Body:
 
 #### `GET /tracking/links` — tracking.links.list
 
-The shop's tracked short links (newest first): code, destination, name, channel, whether it is on, total clicks and unique clicks. (รายการลิงก์ติดตาม)
+The shop's tracked short links (newest first): code, destination, name, channel, whether it is on, total clicks and unique clicks. (รายการลิงก์ติดตาม) AI tool: `crm_tracking_links`.
 
 Query:
 
@@ -1426,7 +1503,7 @@ Query:
 
 #### `POST /tracking/links` — tracking.links.create
 
-Make a tracked short link to an http or https address. A code of 6-32 letters, digits, - and _ can be asked for; otherwise one is generated. Clicks are counted per link and, when the visitor is known, land on the contact's timeline. The destination host must be on the shop's allowed destination list (Settings > Tracked links: exact hosts or *.domain), one of the shop's web-tracking domains, or the Lekaa host itself; IP addresses, local/internal hosts and URLs with a user name are refused (422 validation). A link whose host is later removed from the list stops redirecting. (สร้างลิงก์ติดตาม)
+Make a tracked short link to an http or https address. A code of 6-32 letters, digits, - and _ can be asked for; otherwise one is generated. Clicks are counted per link and, when the visitor is known, land on the contact's timeline. The destination host must be on the shop's allowed destination list (Settings > Tracked links: exact hosts or *.domain), one of the shop's web-tracking domains, or the Lekaa host itself; IP addresses, local/internal hosts and URLs with a user name are refused (422 validation). A link whose host is later removed from the list stops redirecting. (สร้างลิงก์ติดตาม) AI tool: `crm_create_tracking_link`.
 
 Body:
 
@@ -1440,7 +1517,7 @@ Body:
 
 #### `GET /tracking/links/{id}/stats` — tracking.links.stats
 
-Clicks of one tracked link: the totals and the clicks per day (Thai calendar day) over the last `days` days (1-365, 30 by default). (สถิติลิงก์ติดตาม) Uses the report rate bucket.
+Clicks of one tracked link: the totals and the clicks per day (Thai calendar day) over the last `days` days (1-365, 30 by default). (สถิติลิงก์ติดตาม) Uses the report rate bucket. AI tool: `crm_tracking_link_stats`.
 
 Query:
 
@@ -1457,7 +1534,7 @@ Query:
 
 #### `GET /automation/rules` — automation.rules.list
 
-The CRM automation rules of this system: name, whether they are on, their trigger and conditions, the steps they run, how many times they ran in total and this month, and when they last ran. (รายการกฎอัตโนมัติ)
+The CRM automation rules of this system: name, whether they are on, their trigger and conditions, the steps they run, how many times they ran in total and this month, and when they last ran. (รายการกฎอัตโนมัติ) AI tool: `crm_automation_rules`.
 
 Query:
 
@@ -1468,7 +1545,7 @@ Query:
 
 #### `POST /automation/dry-run` — automation.dryRun
 
-Try a draft rule against real data of the last `days` days (1-90, 30 by default) and answer which records it would have caught. Writes nothing: no run row, no event, no message - so it is safe to call before switching a rule on. (ทดลองกฎอัตโนมัติ) Uses the report rate bucket.
+Try a draft rule against real data of the last `days` days (1-90, 30 by default) and answer which records it would have caught. Writes nothing: no run row, no event, no message - so it is safe to call before switching a rule on. (ทดลองกฎอัตโนมัติ) Uses the report rate bucket. AI tool: `crm_automation_dry_run`.
 
 Body:
 
@@ -1592,7 +1669,7 @@ Query:
 
 #### `GET /quotas` — quotas.list
 
-Sales quotas of this CRM system (target in satang, target deals and activities per person or team and period). periodKey is "2026-09", "2026-Q3" or "2026" (a Thai Buddhist year such as "2569-09" is accepted too). For a person without crm.quota.manage only their own and their teams' quotas are listed; an API key sees the quotas of the whole system (narrowed by its team/owner filter). (โควตา)
+Sales quotas of this CRM system (target in satang, target deals and activities per person or team and period). periodKey is "2026-09", "2026-Q3" or "2026" (a Thai Buddhist year such as "2569-09" is accepted too). For a person without crm.quota.manage only their own and their teams' quotas are listed; an API key sees the quotas of the whole system (narrowed by its team/owner filter). (โควตา) AI tool: `crm_quotas`.
 
 Query:
 
@@ -1605,7 +1682,7 @@ Query:
 
 #### `PUT /quotas` — quotas.set
 
-Set the quota of one person (USER) or team (TEAM) for one period: creates it or changes it (one row per owner and period). targetSatang is required; targetDeals, targetActivities and note are optional (omit = keep, null = clear). Changing a period that has ended needs a manager-level key. (ตั้งโควตา)
+Set the quota of one person (USER) or team (TEAM) for one period: creates it or changes it (one row per owner and period). targetSatang is required; targetDeals, targetActivities and note are optional (omit = keep, null = clear). Changing a period that has ended needs a manager-level key. (ตั้งโควตา) AI tool: `crm_set_quota`.
 
 Body:
 
@@ -1621,7 +1698,7 @@ Body:
 
 #### `GET /quotas/board` — quotas.board
 
-The quota table of one period (default: this month): every staff member and team with target, achieved amount and percent - the same rows as the quota settings page. (ตารางโควตา) Uses the report rate bucket.
+The quota table of one period (default: this month): every staff member and team with target, achieved amount and percent - the same rows as the quota settings page. (ตารางโควตา) Uses the report rate bucket. AI tool: `crm_quota_board`.
 
 Query:
 
@@ -1652,7 +1729,7 @@ Query:
 
 #### `GET /commissions` — commissions.list
 
-Commission rows of this CRM system, newest first, limited to deals the caller can see. Optional filters: status, periodKey ("2026-09" or "2569-09") and userId. (คอมมิชชัน)
+Commission rows of this CRM system, newest first, limited to deals the caller can see. Optional filters: status, periodKey ("2026-09" or "2569-09") and userId. (คอมมิชชัน) AI tool: `crm_commissions`.
 
 Query:
 
@@ -1666,7 +1743,7 @@ Query:
 
 #### `GET /commissions/pending` — commissions.pending
 
-Commission rows waiting for approval (oldest first) that the caller may decide on; an approver never sees their own rows here. (คอมมิชชันรออนุมัติ)
+Commission rows waiting for approval (oldest first) that the caller may decide on; an approver never sees their own rows here. (คอมมิชชันรออนุมัติ) AI tool: `crm_commissions_pending`.
 
 Query:
 
@@ -1677,7 +1754,7 @@ Query:
 
 #### `POST /commissions/{id}/approve` — commissions.approve
 
-Approve one PENDING commission row (optional reason). Above the approver's cap (an API key uses the current cap of the person who created it) it answers 409 approval_required and nothing changes; approving your own row is refused; a row that was already decided answers 409 state_conflict. (อนุมัติคอมมิชชัน)
+Approve one PENDING commission row (optional reason). Above the approver's cap (an API key uses the current cap of the person who created it) it answers 409 approval_required and nothing changes; approving your own row is refused; a row that was already decided answers 409 state_conflict. (อนุมัติคอมมิชชัน) AI tool: `crm_approve_commission`.
 
 Body:
 
@@ -1687,7 +1764,7 @@ Body:
 
 #### `POST /commissions/{id}/reject` — commissions.reject
 
-Reject one PENDING commission row. Needs confirm: true and a reason (at least 5 characters) - the salesperson sees the reason. (ไม่อนุมัติคอมมิชชัน)
+Reject one PENDING commission row. Needs confirm: true and a reason (at least 5 characters) - the salesperson sees the reason. (ไม่อนุมัติคอมมิชชัน) AI tool: `crm_reject_commission`.
 
 Body:
 
@@ -1706,11 +1783,11 @@ Body:
 
 #### `GET /companies/{id}/portal-access` — portal.access.list
 
-Who can sign in to the customer portal of one company: each contact's portal role, sign-in methods, invite/accept/last-login times and status (ACTIVE, INVITED, EXPIRED, REVOKED), plus whether the shop's portal is switched on. No tokens or hashes. (สิทธิ์พอร์ทัลของบริษัท)
+Who can sign in to the customer portal of one company: each contact's portal role, sign-in methods, invite/accept/last-login times and status (ACTIVE, INVITED, EXPIRED, REVOKED), plus whether the shop's portal is switched on. No tokens or hashes. (สิทธิ์พอร์ทัลของบริษัท) AI tool: `crm_portal_access`.
 
 #### `POST /companies/{id}/portal-invites` — portal.invite
 
-Invite one contact of the company to the customer portal (role VIEW, PAY, APPROVE or ADMIN; sign-in EMAIL_OTP and/or LINE). A one-time link valid 7 days is e-mailed to the contact and returned once as inviteUrl (a replay with the same Idempotency-Key returns inviteUrl: null). Inviting again renews the link. (เชิญเข้าพอร์ทัลลูกค้า)
+Invite one contact of the company to the customer portal (role VIEW, PAY, APPROVE or ADMIN; sign-in EMAIL_OTP and/or LINE). A one-time link valid 7 days is e-mailed to the contact and returned once as inviteUrl (a replay with the same Idempotency-Key returns inviteUrl: null). Inviting again renews the link. (เชิญเข้าพอร์ทัลลูกค้า) AI tool: `crm_portal_invite`.
 
 Body:
 
@@ -1760,6 +1837,30 @@ Body:
 | `kanbanSystemId` | string \| null |  | max 64 chars, min 1 |
 | `chatSystemId` | string \| null |  | max 64 chars, min 1 |
 | `inventorySystemId` | string \| null |  | max 64 chars, min 1 |
+
+### Other
+
+| Operation | Method and path | Kind | Scope | Summary |
+| --- | --- | --- | --- | --- |
+| `stages.update` | `PATCH /stages/{id}` | write | `crm.settings.manage` | Change a stage: name, win probability, stale days, entry requirements (fields, lines, quotation), colour or description. Send only what changes. |
+
+#### `PATCH /stages/{id}` — stages.update
+
+Change a stage: name, win probability, stale days, entry requirements (fields, lines, quotation), colour or description. Send only what changes. (แก้ขั้น) AI tool: `crm_update_stage`.
+
+Body:
+
+| Field | Type | Required | Limits |
+| --- | --- | --- | --- |
+| `name` | string |  | max 60 chars, min 1 |
+| `kind` | `OPEN` \| `WON` \| `LOST` \| null |  |  |
+| `probability` | integer \| null |  | <= 100 |
+| `staleDays` | integer \| null |  | <= 365 |
+| `requireFields` | string[] \| null |  | max 30 items |
+| `requireLines` | boolean \| null |  |  |
+| `requireQuotation` | boolean \| null |  |  |
+| `color` | string \| null |  | max 20 chars |
+| `description` | string \| null |  | max 300 chars |
 
 ## Customer portal lane (`/portal/*`)
 
@@ -1816,7 +1917,7 @@ Body:
 
 ## Machine-readable contract
 
-- `GET https://shark.in.th/api/v1/crm/manifest.json` (no key): every shop operation (id, method, path, kind, scope, AI tool), the portal lane, the 32 AI tools and the webhook events - generated from the same registry as this page.
+- `GET https://shark.in.th/api/v1/crm/manifest.json` (no key): every shop operation (id, method, path, kind, scope, AI tool), the portal lane, the 99 AI tools and the webhook events - generated from the same registry as this page.
 - `GET https://shark.in.th/api/v1/crm/openapi.json` (no key): OpenAPI 3.1 of the shop operations with `x-shark-webhooks`. Called with a CRM key it also lists the concrete `/objects/<key>/records` paths and value schemas of that key's system.
 - `GET /objects/{key}/schema`: the JSON schema of one custom object's record values (live - a new object or field shows up at once).
 
@@ -1827,29 +1928,79 @@ The in-app assistant and outside agents (`POST https://shark.in.th/api/v1/ai/too
 | Tool | Kind | Operation | Scope |
 | --- | --- | --- | --- |
 | `crm_search` | read (runs at once) | `search` | `crm.contact.read` |
+| `crm_contact_duplicates` | read (runs at once) | `contacts.duplicates.list` | `crm.contact.merge` |
+| `crm_import_contacts` | write (proposal) | `contacts.import.start` | `crm.contact.import` |
 | `crm_contact_360` | read (runs at once) | `contacts.get` | `crm.contact.read` |
 | `crm_create_lead` | write (proposal) | `contacts.create` | `crm.contact.create` |
+| `crm_update_contact` | write (proposal) | `contacts.update` | `crm.contact.update` |
+| `crm_set_lead_status` | write (proposal) | `contacts.setLeadStatus` | `crm.contact.update` |
 | `crm_assign` | write (proposal) | `contacts.assign` | `crm.contact.update` |
+| `crm_set_contact_tags` | write (proposal) | `contacts.setTags` | `crm.contact.update` |
+| `crm_set_contact_opt_out` | write (proposal) | `contacts.setOptOut` | `crm.contact.update` |
+| `crm_set_tracking_opt_out` | write (proposal) | `contacts.setTrackingOptOut` | `crm.contact.update` |
+| `crm_archive_contact` | write (proposal) | `contacts.archive` | `crm.contact.delete` |
 | `crm_convert` | write (proposal) | `contacts.convert` | `crm.contact.convert` |
+| `crm_merge_contacts` | write (proposal) | `contacts.merge` | `crm.contact.merge` |
+| `crm_company_duplicates` | read (runs at once) | `companies.duplicates.list` | `crm.company.merge` |
 | `crm_company_360` | read (runs at once) | `companies.get` | `crm.company.read` |
 | `crm_create_company` | write (proposal) | `companies.create` | `crm.company.create` |
+| `crm_update_company` | write (proposal) | `companies.update` | `crm.company.update` |
+| `crm_set_company_owner` | write (proposal) | `companies.setOwner` | `crm.company.update` |
+| `crm_company_add_contact` | write (proposal) | `companies.contacts.add` | `crm.company.update` |
+| `crm_company_remove_contact` | write (proposal) | `companies.contacts.remove` | `crm.company.update` |
+| `crm_archive_company` | write (proposal) | `companies.archive` | `crm.company.delete` |
+| `crm_merge_companies` | write (proposal) | `companies.merge` | `crm.company.merge` |
+| `crm_list_deals` | read (runs at once) | `deals.list` | `crm.deal.read` |
 | `crm_pipeline_summary` | read (runs at once) | `deals.board` | `crm.deal.read` |
 | `crm_forecast` | read (runs at once) | `deals.forecast` | `crm.report.view` |
+| `crm_pipelines` | read (runs at once) | `pipelines.list` | `crm.deal.read` |
 | `crm_deal_360` | read (runs at once) | `deals.get` | `crm.deal.read` |
 | `crm_create_deal` | write (proposal) | `deals.create` | `crm.deal.create` |
 | `crm_update_deal` | write (proposal) | `deals.update` | `crm.deal.update` |
 | `crm_move_deal` | write (proposal) | `deals.move` | `crm.deal.move` |
+| `crm_reassign_deal` | write (proposal) | `deals.reassign` | `crm.deal.reassign` |
+| `crm_set_deal_lines` | write (proposal) | `deals.lines.set` | `crm.deal.lines` |
 | `crm_issue_quotation` | write (proposal) | `deals.quote` | `crm.deal.quote` |
+| `crm_delete_deal` | write (proposal) | `deals.delete` | `crm.deal.delete` |
+| `crm_list_activities` | read (runs at once) | `activities.list` | `crm.activity.read` |
+| `crm_calendar` | read (runs at once) | `calendar.list` | `crm.activity.read` |
+| `crm_activity_get` | read (runs at once) | `activities.get` | `crm.activity.read` |
 | `crm_log_activity` | write (proposal) | `activities.log` | `crm.activity.create` |
+| `crm_complete_activity` | write (proposal) | `activities.complete` | `crm.activity.complete` |
+| `crm_reschedule_activity` | write (proposal) | `activities.reschedule` | `crm.activity.complete` |
+| `crm_delete_activity` | write (proposal) | `activities.delete` | `crm.activity.delete` |
+| `crm_objects` | read (runs at once) | `objects.list` | `crm.record.read` |
 | `crm_records_query` | read (runs at once) | `records.list` | `crm.record.read` |
+| `crm_record_get` | read (runs at once) | `records.get` | `crm.record.read` |
 | `crm_create_record` | write (proposal) | `records.create` | `crm.record.create` |
 | `crm_update_record` | write (proposal) | `records.update` | `crm.record.update` |
+| `crm_archive_record` | write (proposal) | `records.archive` | `crm.record.delete` |
 | `crm_email_thread` | read (runs at once) | `emails.threads.list` | `crm.email.read` |
+| `crm_email_thread_get` | read (runs at once) | `emails.thread.get` | `crm.email.read` |
 | `crm_send_email` | write (proposal) | `emails.send` | `crm.email.send` |
+| `crm_schedule_email` | write (proposal) | `emails.schedule` | `crm.email.send` |
 | `crm_draft_email` | read (runs at once) | `emails.draft` | `crm.email.read` |
+| `crm_email_templates` | read (runs at once) | `emails.templates.list` | `crm.email.read` |
+| `crm_save_email_template` | write (proposal) | `emails.templates.upsert` | `crm.email.settings` |
+| `crm_delete_email_template` | write (proposal) | `emails.templates.delete` | `crm.email.settings` |
+| `crm_sequences` | read (runs at once) | `sequences.list` | `crm.sequence.manage` |
+| `crm_sequence_get` | read (runs at once) | `sequences.get` | `crm.sequence.manage` |
+| `crm_create_sequence` | write (proposal) | `sequences.create` | `crm.sequence.manage` |
 | `crm_enroll_sequence` | write (proposal) | `sequences.enroll` | `crm.sequence.enroll` |
 | `crm_stop_sequence` | write (proposal) | `sequences.stop` | `crm.sequence.enroll` |
+| `crm_sequence_stats` | read (runs at once) | `sequences.stats` | `crm.sequence.manage` |
+| `crm_assignment_rules` | read (runs at once) | `assignment.rules.list` | `crm.assignment.manage` |
+| `crm_create_assignment_rule` | write (proposal) | `assignment.rules.create` | `crm.assignment.manage` |
+| `crm_assignment_simulate` | read (runs at once) | `assignment.simulate` | `crm.assignment.manage` |
+| `crm_scoring_rules` | read (runs at once) | `scoring.rules.list` | `crm.score.manage` |
+| `crm_create_scoring_rule` | write (proposal) | `scoring.rules.create` | `crm.score.manage` |
 | `crm_score_explain` | read (runs at once) | `scoring.explain` | `crm.contact.read` |
+| `crm_scoring_recompute` | write (proposal) | `scoring.recompute` | `crm.score.manage` |
+| `crm_tracking_links` | read (runs at once) | `tracking.links.list` | `crm.tracking.manage` |
+| `crm_create_tracking_link` | write (proposal) | `tracking.links.create` | `crm.tracking.manage` |
+| `crm_tracking_link_stats` | read (runs at once) | `tracking.links.stats` | `crm.tracking.manage` |
+| `crm_automation_rules` | read (runs at once) | `automation.rules.list` | `crm.automation.manage` |
+| `crm_automation_dry_run` | read (runs at once) | `automation.dryRun` | `crm.automation.manage` |
 | `crm_stale_deals` | read (runs at once) | `deals.stale.list` | `crm.deal.read` |
 | `crm_activities_due` | read (runs at once) | `activities.due.list` | `crm.activity.read` |
 | `crm_set_next_step` | write (proposal) | `deals.nextStep.set` | `crm.deal.update` |
@@ -1858,6 +2009,23 @@ The in-app assistant and outside agents (`POST https://shark.in.th/api/v1/ai/too
 | `crm_reports` | read (runs at once) | `reports.get` | `crm.report.view` |
 | `crm_quota_progress` | read (runs at once) | `quotas.progress` | `crm.report.view` |
 | `crm_commissions_mine` | read (runs at once) | `commissions.mine` | `crm.commission.view` |
+| `crm_quotas` | read (runs at once) | `quotas.list` | `crm.report.view` |
+| `crm_set_quota` | write (proposal) | `quotas.set` | `crm.quota.manage` |
+| `crm_quota_board` | read (runs at once) | `quotas.board` | `crm.quota.manage` |
+| `crm_commissions` | read (runs at once) | `commissions.list` | `crm.commission.view` |
+| `crm_commissions_pending` | read (runs at once) | `commissions.pending` | `crm.commission.approve` |
+| `crm_approve_commission` | write (proposal) | `commissions.approve` | `crm.commission.approve` |
+| `crm_reject_commission` | write (proposal) | `commissions.reject` | `crm.commission.approve` |
+| `crm_portal_access` | read (runs at once) | `portal.access.list` | `crm.portal.manage` |
+| `crm_portal_invite` | write (proposal) | `portal.invite` | `crm.portal.manage` |
+| `crm_object_schema` | read (runs at once) | `objects.schema.get` | `crm.record.read` |
+| `crm_issue_invoice` | write (proposal) | `deals.invoice` | `crm.deal.quote` |
+| `crm_create_pipeline` | write (proposal) | `pipelines.create` | `crm.settings.manage` |
+| `crm_update_pipeline` | write (proposal) | `pipelines.update` | `crm.settings.manage` |
+| `crm_add_stage` | write (proposal) | `stages.add` | `crm.settings.manage` |
+| `crm_update_stage` | write (proposal) | `stages.update` | `crm.settings.manage` |
+| `crm_reorder_stages` | write (proposal) | `stages.reorder` | `crm.settings.manage` |
+| `crm_update_activity` | write (proposal) | `activities.update` | `crm.activity.create` |
 
 `crm_create_lead` keeps its old name. On a shop that still runs the previous CRM screens it proposes the old `crm_create_lead` action (name, phone, e-mail) exactly as before.
 
@@ -1937,8 +2105,8 @@ These operations are designed but not registered yet; calling them answers 404. 
 | --- | --- | --- |
 | C1.11 / C2.11 | Contacts | `contacts.setLifecycle`, `contacts.timeline`, `contacts.duplicates.dismiss`, `contacts.import.status` |
 | C2.11 | Companies | `companies.setParent`, `companies.contacts.setPrimary`, `companies.contacts.setRole`, `companies.import.start`, `companies.importFromAccount`, `companies.outstanding` |
-| C2.11 | Deals | `deals.reopen`, `deals.setCollaborators`, `deals.invoice`, `deals.history`, `pipelines.create`, `pipelines.update`, `stages.upsert`, `lostReasons.list` |
-| C2.11 | Activities | `activities.update`, `activities.outcomes`, `activities.transcribe` |
+| C2.11 | Deals | `deals.reopen`, `deals.setCollaborators`, `deals.history`, `stages.upsert`, `lostReasons.list` |
+| C2.11 | Activities | `activities.outcomes`, `activities.transcribe` |
 | C2.11 | E-mail | `emails.attach`, `emails.sendTest`, `emails.domain.status` |
 | C2.11 | Sequences and assignment | `sequences.update`, `sequences.archive`, `sequences.enrollments.list`, `assignment.rules.update`, `assignment.rules.delete`, `assignment.rules.reorder` |
 | C2.11 | Scoring | `scoring.rules.update`, `scoring.rules.delete`, `scoring.rules.reorder`, `scoring.seed`, `scoring.settings.get`, `scoring.settings.set` |

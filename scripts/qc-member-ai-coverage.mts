@@ -1,0 +1,369 @@
+// QC — AI-COVERAGE (20 ธ.ค.): เลขา (AI) + MCP ครอบคลุมคำสั่ง REST ของระบบสมาชิก
+//
+//   S1 ทะเบียน   — ทุก op (212) ตัดสินแล้ว (tool · ผ่านเครื่องมืออื่น · ไม่เปิด+เหตุผล) · tool มีบ้านในหมวดสกิลพอดี 1 ที่ · ตาราง ledger ไม่ stale ·
+//                  รายการ "ห้ามเปิด" (คีย์ API · webhook · PDPA ลบ/ส่งออก · ส่งออกรายชื่อ · ส่งแคมเปญ · สิทธิ์ข้อมูลอ่อนไหว) ไม่มีเครื่องมือจริง ·
+//                  ส่งถึงลูกค้า (ขอรีวิว · เปิด journey) = ยืนยันสองชั้น
+//   S2 ไม่ลงมือเอง — เครื่องมือเขียนทุกตัว (ใส่อาร์กิวเมนต์ตามสคีมา) = ข้อเสนอ/ข้อผิดพลาดเท่านั้น · AuditLog/แถวในฐานไม่เปลี่ยนเลย
+//   S3 ทางผู้ช่วย — ≥12 เครื่องมือ: เสนอ → ยืนยัน (เจ้าของร้าน) → แถวเปลี่ยนจริง · อ่านทำทันที
+//   S4 สิทธิ์     — พนักงานไม่มีคีย์ (กดยืนยันไม่ผ่าน · แถวไม่เกิด) · ผู้จัดการไม่ได้ settings.manage โดยปริยาย · อ่านด้วยคีย์จัดการที่ไม่มี = ปฏิเสธ
+//   S5 ข้ามร้าน   — id ของร้านอื่น: อ่าน = ไม่พบ · ข้อเสนอของร้าน B ที่ชี้แถวร้าน A กดแล้วไม่ผ่าน แถวร้าน A ไม่เปลี่ยน
+//   S6 MCP        — /api/v1/mcp (ในโปรเซส): tools/list มีเครื่องมือใหม่ · tools/call เขียน = ข้อเสนอ PENDING → เจ้าของกด → มีผล ·
+//                  คีย์อ่านอย่างเดียวไม่เห็น/เรียกไม่ได้ · คีย์ร้าน B ชี้แถวร้าน A = ไม่มีผล · ชื่อที่ไม่เปิดไม่อยู่ในรายการ
+// requires: member-seed (scripts/seed-member-qc.mts) · ฐาน QC ของเลนนี้เท่านั้น · SHARK_AI_MOCK=1
+// รัน: bash scripts/iso.sh bash scripts/with-gate-lock.sh bash /tmp/shark-acc-qc/audit1214/withenv.sh pnpm exec tsx scripts/qc-member-ai-coverage.mts
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type Any = any;
+process.env.SHARK_AI_MOCK = "1";
+const accEnv = (await import("./acc-v2-env.mts" as string)) as { loadQcEnv: () => { host: string } };
+accEnv.loadQcEnv();
+const { prisma } = await import("@/lib/core/db");
+const P = prisma as Any;
+const mq = (await import("./member-qc-env.mts" as string)) as { MQC: Any; resolveMemberScope: (p: Any) => Promise<{ tenantId: string; systemId: string; systems: Record<string, string> } | null> };
+
+type Sev = "CRITICAL" | "MAJOR" | "MINOR";
+const cks: { id: string; ok: boolean; sev: Sev }[] = [];
+const chk = (id: string, n: string, ok: unknown, e: string, a: string, s: Sev = "CRITICAL") => {
+  cks.push({ id, ok: !!ok, sev: s });
+  console.log(`  ${ok ? "✅" : "❌"} [${id}] ${n}${ok ? "" : ` — exp ${e} | act ${String(a).slice(0, 700)}`}`);
+};
+const J = (s: string): Any => { try { return JSON.parse(s); } catch { return { _raw: s }; } };
+const TAG = `aic${Date.now().toString(36)}`;
+const cleanup: (() => Promise<unknown>)[] = [];
+const tenantsToPurge: string[] = [];
+const usersToDelete: string[] = [];
+
+const purgeTenant = async (tenantId: string) => {
+  const rows: { table_name: string }[] = await prisma.$queryRaw`
+    SELECT c.table_name FROM information_schema.columns c
+    JOIN information_schema.tables t ON t.table_name = c.table_name AND t.table_schema = c.table_schema
+    WHERE c.table_schema = 'public' AND c.column_name = 'tenantId' AND t.table_type = 'BASE TABLE'`;
+  let pending = rows.map((r) => r.table_name);
+  for (let pass = 0; pass < 12 && pending.length > 0; pass++) {
+    const still: string[] = [];
+    for (const t of pending) {
+      try { await prisma.$executeRawUnsafe(`DELETE FROM "${t}" WHERE "tenantId" = $1`, tenantId); } catch { still.push(t); }
+    }
+    if (still.length === pending.length) break;
+    pending = still;
+  }
+  await prisma.tenant.deleteMany({ where: { id: tenantId } });
+};
+
+console.log(`\n═══ QC AI-COVERAGE · ระบบสมาชิก (tag ${TAG}) ═══\n`);
+try {
+  const scope = await mq.resolveMemberScope(prisma);
+  if (!scope) throw new Error("ยังไม่ได้ seed ระบบสมาชิก (scripts/seed-member-qc.mts)");
+  const T = scope.tenantId;
+  const SYS = scope.systemId;
+  const reg = (await import("@/lib/modules/member/api/registry")) as Any;
+  const mt = (await import("@/lib/modules/member/api/tools")) as Any;
+  const cov = (await import("@/lib/modules/member/api/assistant-coverage")) as Any;
+  const gen = (await import("./gen-module-ai-coverage.mts" as string)) as Any;
+  const tools = (await import("@/lib/ai/tools")) as Any;
+  const skills = (await import("@/lib/ai/skills")) as Any;
+  const props = (await import("@/lib/ai/proposals")) as Any;
+  const actorMod = (await import("@/lib/ai/actor")) as Any;
+  const owner = (await import("@/lib/ai/conversation-owner")) as Any;
+  const kt = (await import("@/lib/ai/kind-tables")) as Any;
+  const OPS: Any[] = reg.MEMBER_OPS;
+  const infos: Any[] = mt.memberToolInfos();
+  const byName = new Map(infos.map((t) => [t.name, t]));
+
+  // ═══ S1 ทะเบียน ═══
+  const problems: string[] = await gen.moduleCoverageProblems("member");
+  const { readFileSync, existsSync } = await import("node:fs");
+  const docOk = existsSync(gen.MODULE_COVERAGE_DOC.member) && readFileSync(gen.MODULE_COVERAGE_DOC.member, "utf8") === (await gen.renderModuleCoverage("member"));
+  const { coverageStatusOf } = (await import("@/lib/api/assistant-coverage")) as Any;
+  const statuses = OPS.map((o) => coverageStatusOf(o, cov.MEMBER_COVERAGE));
+  const nTool = statuses.filter((s: Any) => s.kind === "tool").length;
+  chk("AICM-S1.1", `ทุก op ของระบบสมาชิก (${OPS.length}) ตัดสินแล้ว · tool มีบ้านในหมวดสกิลพอดี 1 ที่ · หมวดไม่เกินเพดาน · ตาราง ledger ตรงกับทะเบียน · มีเครื่องมือ ≥ 140 (เดิม 54)`, problems.length === 0 && docOk && statuses.every((s: Any) => s.kind !== "undecided") && nTool >= 140, "ครบ", `problems=${problems.slice(0, 5).join(" | ")} doc=${docOk} tools=${nTool}`);
+  const MUST_STAY = ["apikeys.create", "apikeys.revoke", "apikeys.list", "webhooks.create", "webhooks.update", "webhooks.delete", "webhooks.test", "privacy.erase", "privacy.export", "privacy.sensitive.set", "privacy.policies.publish", "members.export", "campaigns.send"];
+  const opById = new Map(OPS.map((o) => [o.id, o]));
+  const leaked = MUST_STAY.filter((id) => opById.get(id)?.tool || infos.some((t) => t.opId === id) || cov.MEMBER_COVERAGE.notExposed[id] === undefined);
+  const notExposedIds = Object.keys(cov.MEMBER_COVERAGE.notExposed);
+  const regNames = new Set(tools.toolRegistry().map((t: Any) => t.def.name));
+  const badName = [...regNames].filter((n) => /(^|_)(api_?key|webhook|erase|pdpa|export_members|members_export|campaign_send|send_campaign|sensitive)/i.test(String(n)));
+  chk("AICM-S1.2", `รายการไม่เปิด ${MUST_STAY.length} ตัว (คีย์ API · webhook · PDPA · ส่งออกรายชื่อ · ส่งแคมเปญ · สิทธิ์ข้อมูลอ่อนไหว) อยู่ในรายการไม่เปิดพร้อมเหตุผล · ไม่มี tool · ไม่มีเครื่องมือของเลขาชื่อแนวนี้ · ไม่มีเครื่องมือใดผูก op ที่ไม่เปิด (${notExposedIds.length})`, leaked.length === 0 && badName.length === 0 && infos.every((t) => !notExposedIds.includes(t.opId)), "ไม่เปิด", `leaked=${leaked.join(",")} names=${badName.join(",")}`);
+  const destr: string[] = mt.memberDestructiveKinds();
+  const twoStepNeed = ["reviews.request", "journeys.toggle", "segments.delete", "members.merge", "tiers.setManual"];
+  chk("AICM-S1.3", "ยืนยันสองชั้น: ส่งถึงลูกค้า (review_request · journey_toggle) + ลบกลุ่ม + danger เดิม = kind ใน DESTRUCTIVE_KINDS · เครื่องมืออ่านทุกตัว write=false · เขียนทุกตัว action=true", twoStepNeed.every((id) => destr.includes(mt.memberKindOf(id)) && kt.DESTRUCTIVE_KINDS.has(mt.memberKindOf(id))) && infos.every((t) => (opById.get(t.opId)?.kind === "read") === !t.write) && tools.toolRegistry().filter((t: Any) => byName.get(t.def.name)?.write).every((t: Any) => t.action === true), "สองชั้น", `destr=${twoStepNeed.filter((id) => !destr.includes(mt.memberKindOf(id))).join(",")}`);
+  const famSkills = skills.SKILLS.filter((s: Any) => s.id === "members" || s.id.startsWith("members_"));
+  chk("AICM-S1.4", "หมวดใหม่ members_* โหลดคู่ members (alsoLoads) · assertSkillRegistryComplete ผ่าน · คำอธิบายสกิลเป็นอังกฤษล้วน", famSkills.length >= 6 && famSkills.filter((s: Any) => s.id !== "members").every((s: Any) => (s.alsoLoads ?? []).includes("members") && /^[\x20-\x7E]+$/.test(s.summary)) && (() => { try { skills.assertSkillRegistryComplete(); return true; } catch { return false; } })(), "ครบ", famSkills.map((s: Any) => s.id).join(","));
+
+  // ═══ ผู้กระทำ ═══
+  const uid = async (email: string) => (await P.user.findFirst({ where: { email }, select: { id: true } }))?.id as string | undefined;
+  const memOf = async (userId: string) => P.membership.findFirst({ where: { userId, tenantId: T }, select: { role: true, unitAccess: true, permissions: true } });
+  const ownerId = (await uid(mq.MQC.ownerEmail))!;
+  const ownerM = await memOf(ownerId);
+  const ownerA = actorMod.aiMemberActor(T, ownerId, ownerM);
+  const mgrId = (await uid(mq.MQC.managerEmail))!;
+  const mgrM = await memOf(mgrId);
+  const mgrA = actorMod.aiMemberActor(T, mgrId, mgrM);
+  const thanaId = (await uid(mq.MQC.staff.find((s: Any) => s.key === "thana").email))!;
+  const thanaM = await memOf(thanaId);
+  const thanaA = actorMod.aiMemberActor(T, thanaId, thanaM);
+  if (!ownerId || !mgrId || !thanaId) throw new Error("ไม่พบผู้ใช้ของชุดข้อมูลสมาชิก — seed ใหม่ก่อน");
+  const convOf = new Map<string, string>();
+  const convFor = async (tid: string, actor: Any) => {
+    const key = `${tid}:${actor.userId ?? actor.keyId}`;
+    if (!convOf.has(key)) {
+      const id = owner.newConversationId({ tenantId: tid, actor });
+      await P.aiConversation.create({ data: { id, tenantId: tid, title: `qc-aic ${TAG}` } });
+      convOf.set(key, id);
+      cleanup.push(() => P.aiConversation.deleteMany({ where: { id } }));
+    }
+    return convOf.get(key)!;
+  };
+  const run = async (tid: string, actor: Any, name: string, args: Any) => J(await tools.runTool({ tenantId: tid, actor, conversationId: await convFor(tid, actor) }, name, args));
+  const exec = (tid: string, m: Any, userId: string, id: string, confirm2x = true) => props.executeProposal(m, { tenantId: tid }, id, { userId, confirm2x });
+  const status = async (id: string) => (await P.aiProposal.findFirst({ where: { id }, select: { status: true } }))?.status;
+  const proposeAndConfirm = async (name: string, args: Any, actor = ownerA, m = ownerM, userId = ownerId) => {
+    const out = await run(T, actor, name, args);
+    const pid = String(out.proposalId ?? "");
+    const before = pid ? await status(pid) : null;
+    const r = pid ? await exec(T, m, userId, pid) : { ok: false, note: JSON.stringify(out).slice(0, 300) };
+    return { out, pid, before, r, after: pid ? await status(pid) : null };
+  };
+  const auditCount = () => P.auditLog.count({ where: { tenantId: T } });
+
+  // ═══ S2 เครื่องมือเขียนทุกตัวไม่ลงมือเอง ═══
+  const someMember = await P.customer.findFirst({ where: { tenantId: T, memberSystemId: SYS }, orderBy: { createdAt: "asc" }, select: { id: true, status: true } });
+  const dummyOf = (schema: Any, key: string): Any => {
+    if (!schema || typeof schema !== "object") return "x";
+    if (schema.enum) return schema.enum[0];
+    if (schema.anyOf) return dummyOf(schema.anyOf.find((s: Any) => s.type !== "null") ?? schema.anyOf[0], key);
+    switch (schema.type) {
+      case "string": return /customerId/.test(key) ? someMember?.id : `qc-${TAG}-${key}`.slice(0, Math.max(1, schema.maxLength ?? 40));
+      case "integer": case "number": return Math.max(schema.minimum ?? 1, 1);
+      case "boolean": return false;
+      case "array": return Array.from({ length: schema.minItems ?? 0 }, () => dummyOf(schema.items, key));
+      case "object": return Object.fromEntries((schema.required ?? []).map((k: string) => [k, dummyOf(schema.properties?.[k], k)]));
+      default: return "x";
+    }
+  };
+  const writeInfos = infos.filter((t) => t.write);
+  const a0 = await auditCount();
+  const s2: { name: string; mode: string }[] = [];
+  const s2Props: string[] = [];
+  for (const t of writeInfos) {
+    const args = Object.fromEntries((t.parameters.required ?? []).map((k: string) => [k, dummyOf(t.parameters.properties[k], k)]));
+    const out = await run(T, ownerA, t.name, args);
+    if (out.proposalId) s2Props.push(String(out.proposalId));
+    s2.push({ name: t.name, mode: out.proposalId ? "propose" : out.error ? "error" : "other" });
+  }
+  const a1 = await auditCount();
+  const s2Pending = s2Props.length ? await P.aiProposal.count({ where: { id: { in: s2Props }, status: "PENDING" } }) : 0;
+  chk("AICM-S2.1", `เครื่องมือเขียนทั้ง ${writeInfos.length} ตัว เรียกด้วยอาร์กิวเมนต์ตามสคีมา: ไม่มีตัวไหนลงมือเอง (AuditLog ของร้านไม่เพิ่ม) · ผล = ข้อเสนอ PENDING หรือข้อผิดพลาดภาษาไทยเท่านั้น`, a1 === a0 && s2.every((x) => x.mode !== "other") && s2Pending === s2Props.length, "ไม่ลงมือ", `audit ${a0}→${a1} other=${s2.filter((x) => x.mode === "other").map((x) => x.name).join(",")} pending=${s2Pending}/${s2Props.length}`);
+  chk("AICM-S2.2", `≥ 80% ของเครื่องมือเขียนได้ข้อเสนอจริงจากอาร์กิวเมนต์ขั้นต่ำ (ที่เหลือ = สคีมาซ้อนที่ต้องกรอกเอง)`, s2Props.length >= Math.ceil(writeInfos.length * 0.8), "≥80%", `${s2Props.length}/${writeInfos.length} errors=${s2.filter((x) => x.mode === "error").map((x) => x.name).join(",")}`, "MAJOR");
+  if (s2Props.length) await P.aiProposal.deleteMany({ where: { id: { in: s2Props } } });
+
+  // ═══ S3 ทางผู้ช่วย: เสนอ → ยืนยัน → มีผล ═══
+  const e2e: { id: string; tool: string; ok: boolean; detail: string }[] = [];
+  const note = (id: string, tool: string, ok: boolean, detail: Any) => e2e.push({ id, tool, ok, detail: typeof detail === "string" ? detail : JSON.stringify(detail).slice(0, 300) });
+
+  // 1 · 2 ของรางวัล: สร้าง → ปิด
+  const rName = `QC-AIC รางวัล ${TAG}`;
+  const r1 = await proposeAndConfirm("member_reward_create", { name: rName, kind: "ITEM", pointsCost: 123 });
+  const reward = await P.reward.findFirst({ where: { tenantId: T, name: rName }, select: { id: true, active: true, pointsCost: true } });
+  if (reward) cleanup.push(() => P.reward.deleteMany({ where: { id: reward.id } }));
+  note("1", "member_reward_create", r1.before === "PENDING" && r1.r.ok && r1.after === "EXECUTED" && reward?.pointsCost === 123, { r: r1.r, reward });
+  const r2 = reward ? await proposeAndConfirm("member_reward_toggle", { rewardId: reward.id, active: false }) : null;
+  note("2", "member_reward_toggle", !!r2?.r.ok && (await P.reward.findFirst({ where: { id: reward?.id }, select: { active: true } }))?.active === false, r2?.r ?? "no reward");
+  // 3 · 4 ระดับ: สร้าง → แก้ชื่อ
+  const tierKey = `qcaic${Date.now().toString(36).slice(-5)}`;
+  const r3 = await proposeAndConfirm("member_tier_create", { key: tierKey, name: `QC AIC ${TAG}`, color: "BLUE" });
+  const tier = await P.memberTierDef.findFirst({ where: { tenantId: T, key: tierKey }, select: { id: true, name: true } });
+  if (tier) cleanup.push(async () => { await P.memberTierBenefit.deleteMany({ where: { tierDefId: tier.id } }).catch(() => null); await P.memberTierDef.deleteMany({ where: { id: tier.id } }).catch(() => null); });
+  note("3", "member_tier_create", r3.r.ok && !!tier, r3.r);
+  const r4 = tier ? await proposeAndConfirm("member_tier_update", { tierId: tier.id, name: `QC AIC แก้ ${TAG}` }) : null;
+  note("4", "member_tier_update", !!r4?.r.ok && (await P.memberTierDef.findFirst({ where: { id: tier?.id }, select: { name: true } }))?.name === `QC AIC แก้ ${TAG}`, r4?.r ?? "no tier");
+  // 5 · 6 แบบ voucher: สร้าง → ปิด
+  const vName = `QC-AIC voucher ${TAG}`;
+  const r5 = await proposeAndConfirm("member_voucher_template_create", { name: vName, kind: "FIXED", value: 5000, validDays: 30, origin: "MANUAL" });
+  const vt = await P.voucherTemplate.findFirst({ where: { tenantId: T, name: vName }, select: { id: true, value: true, active: true } });
+  if (vt) cleanup.push(() => P.voucherTemplate.deleteMany({ where: { id: vt.id } }));
+  note("5", "member_voucher_template_create", r5.r.ok && vt?.value === 5000, { r: r5.r, vt });
+  const r6 = vt ? await proposeAndConfirm("member_voucher_template_toggle", { templateId: vt.id, active: false }) : null;
+  note("6", "member_voucher_template_toggle", !!r6?.r.ok && (await P.voucherTemplate.findFirst({ where: { id: vt?.id }, select: { active: true } }))?.active === false, r6?.r ?? "no vt");
+  // 7 บัตรแสตมป์
+  const sName = `QC-AIC stamp ${TAG}`;
+  const r7 = await proposeAndConfirm("member_stamp_card_create", { name: sName, slots: 5, ruleKind: "MANUAL", rewardKind: "POINTS", rewardConfig: { points: 10 } });
+  const card = await P.stampCard.findFirst({ where: { tenantId: T, name: sName }, select: { id: true, slots: true } });
+  if (card) cleanup.push(() => P.stampCard.deleteMany({ where: { id: card.id } }));
+  note("7", "member_stamp_card_create", r7.r.ok && card?.slots === 5, r7.r);
+  // 8 ลิงก์สมัครตามแหล่ง
+  const lName = `QC-AIC link ${TAG}`;
+  const r8 = await proposeAndConfirm("member_source_link_create", { name: lName, source: "OTHER", target: "WEB_FORM" });
+  const linkRow: Any[] = await (prisma as Any).$queryRawUnsafe(`SELECT id FROM "MemberSourceLink" WHERE "tenantId" = $1 AND name = $2`, T, lName).catch(() => []);
+  if (linkRow[0]) cleanup.push(() => prisma.$executeRawUnsafe(`DELETE FROM "MemberSourceLink" WHERE id = $1`, linkRow[0].id));
+  const links = J(await tools.runTool({ tenantId: T, actor: ownerA }, "member_source_links", {}));
+  note("8", "member_source_link_create", r8.r.ok && JSON.stringify(links).includes(lName), { r: r8.r, rows: linkRow.length });
+  // 9 หมวดฟิลด์
+  const secKey = `qcaic_${Date.now().toString(36).slice(-5)}`;
+  const r9 = await proposeAndConfirm("member_field_section_create", { key: secKey, label: `QC AIC ${TAG}` });
+  const layout = J(await tools.runTool({ tenantId: T, actor: ownerA }, "member_field_layout", {}));
+  note("9", "member_field_section_create", r9.r.ok && JSON.stringify(layout).includes(secKey), r9.r);
+  cleanup.push(async () => { const secRows: Any[] = await (prisma as Any).$queryRawUnsafe(`SELECT id FROM "MemberFieldSection" WHERE "tenantId" = $1 AND key = $2`, T, secKey).catch(() => []); for (const s of secRows) await prisma.$executeRawUnsafe(`DELETE FROM "MemberFieldSection" WHERE id = $1`, s.id).catch(() => null); });
+  // 10 · 11 สถานะสมาชิก: ระงับ → คืน
+  const victim = await P.customer.findFirst({ where: { tenantId: T, memberSystemId: SYS, status: "ACTIVE" }, orderBy: { createdAt: "desc" }, select: { id: true } });
+  const r10 = await proposeAndConfirm("member_set_status", { customerId: victim.id, status: "SUSPENDED", reason: `QC ${TAG}` });
+  const st10 = (await P.customer.findFirst({ where: { id: victim.id }, select: { status: true } }))?.status;
+  const r11 = await proposeAndConfirm("member_set_status", { customerId: victim.id, status: "ACTIVE", reason: `QC ${TAG} คืน` });
+  const st11 = (await P.customer.findFirst({ where: { id: victim.id }, select: { status: true } }))?.status;
+  note("10", "member_set_status (ระงับ)", r10.r.ok && st10 === "SUSPENDED", { r: r10.r, st10 });
+  note("11", "member_set_status (คืน)", r11.r.ok && st11 === "ACTIVE", { r: r11.r, st11 });
+  // 12 ตั้งค่ารีวิว (คืนค่าเดิมท้ายข้อสอบ)
+  const revBefore = J(await tools.runTool({ tenantId: T, actor: ownerA }, "review_settings", {}));
+  const oldPts = Number(revBefore.rewardPoints ?? revBefore.data?.rewardPoints ?? 0);
+  const newPts = oldPts === 77 ? 78 : 77;
+  const r12 = await proposeAndConfirm("review_settings_set", { rewardPoints: newPts });
+  const revAfter = J(await tools.runTool({ tenantId: T, actor: ownerA }, "review_settings", {}));
+  note("12", "review_settings_set", r12.r.ok && Number(revAfter.rewardPoints ?? revAfter.data?.rewardPoints) === newPts, { r: r12.r, revAfter });
+  const restoreRev = await proposeAndConfirm("review_settings_set", { rewardPoints: oldPts });
+  // 13 · 14 กลุ่มลูกค้า: บันทึก (เครื่องมือเดิม) → แก้ชื่อ (ใหม่) → ลบ (ใหม่ · สองชั้น)
+  const segName = `QC-AIC seg ${TAG}`;
+  const fields = J(await tools.runTool({ tenantId: T, actor: ownerA }, "segment_fields", {}));
+  const segSave = await proposeAndConfirm("segment_save", { name: segName, definition: { groups: [{ conditions: [{ field: "tier", op: "in", value: ["GOLD"] }] }] } });
+  const seg = await P.memberSegment.findFirst({ where: { tenantId: T, name: segName }, select: { id: true } });
+  if (seg) cleanup.push(() => P.memberSegment.deleteMany({ where: { id: seg.id } }));
+  const r13 = seg ? await proposeAndConfirm("segment_update", { segmentId: seg.id, name: `${segName} แก้` }) : null;
+  note("13", "segment_update", !!r13?.r.ok && (await P.memberSegment.findFirst({ where: { id: seg?.id }, select: { name: true } }))?.name === `${segName} แก้`, r13?.r ?? `segSave=${JSON.stringify(segSave.r)} fields=${JSON.stringify(fields).slice(0, 80)}`);
+  let r14note: Any = "no seg";
+  let r14ok = false;
+  if (seg) {
+    const out = await run(T, ownerA, "segment_delete", { segmentId: seg.id, reason: "QC ลบกลุ่มทดสอบ" });
+    const pid = String(out.proposalId ?? "");
+    const risk = (await P.aiProposal.findFirst({ where: { id: pid }, select: { risk: true } }))?.risk;
+    const first = await exec(T, ownerM, ownerId, pid, false);
+    const still = await P.memberSegment.count({ where: { id: seg.id } });
+    const second = await exec(T, ownerM, ownerId, pid, true);
+    const gone = await P.memberSegment.count({ where: { id: seg.id } });
+    r14ok = risk === "DESTRUCTIVE" && first.ok === false && first.needsSecondConfirm === true && still === 1 && second.ok === true && gone === 0;
+    r14note = { risk, first, still, second, gone };
+  }
+  note("14", "segment_delete (สองชั้น)", r14ok, r14note);
+  // 15 journey จากแบบสำเร็จ (ปิดไว้)
+  const presets = J(await tools.runTool({ tenantId: T, actor: ownerA }, "journey_presets", {}));
+  const presetKey = (presets.items ?? presets.data ?? presets)?.[0]?.key ?? "birthday";
+  const jName = `QC-AIC journey ${TAG}`;
+  const r15 = await proposeAndConfirm("journey_create", { presetKey, name: jName, enabled: false });
+  const jRow = await P.automationRule.findFirst({ where: { tenantId: T, name: jName }, select: { id: true, enabled: true } }).catch(() => null);
+  if (jRow) cleanup.push(() => P.automationRule.deleteMany({ where: { id: jRow.id } }));
+  note("15", "journey_create", r15.r.ok && !!jRow, { r: r15.r, jRow });
+  // อ่านทำทันที (ไม่มีข้อเสนอ)
+  const rd: Record<string, Any> = {};
+  for (const [n, a] of [["member_point_rules", {}], ["member_point_settings", {}], ["member_voucher_templates", {}], ["member_points_ledger", { customerId: someMember.id }], ["member_stamp_progress", { customerId: someMember.id }], ["notification_templates", {}], ["segment_fields", {}], ["member_identities", { customerId: someMember.id }], ["member_consents", { customerId: someMember.id }], ["report_tiers", {}]] as [string, Any][]) {
+    rd[n] = J(await tools.runTool({ tenantId: T, actor: ownerA }, n, a));
+  }
+  const readBad = Object.entries(rd).filter(([, v]) => v.error || v.proposalId);
+  note("R", "อ่าน 10 ตัว (กฎแต้ม · ค่าตั้งแต้ม · แบบ voucher · ประวัติแต้ม · แสตมป์ · ข้อความแจ้งเตือน · ฟิลด์กลุ่ม · บัญชีแชท · ความยินยอม · รายงานระดับ)", readBad.length === 0, readBad.map(([k, v]) => `${k}:${JSON.stringify(v).slice(0, 120)}`).join(" | ") || "ok");
+  for (const x of e2e) chk(`AICM-S3.${x.id}`, `ทางผู้ช่วย ${x.tool}: เสนอ → เจ้าของร้านยืนยัน → มีผลจริงในฐาน`, x.ok, "มีผล", x.detail);
+  chk("AICM-S3.0", "ตัวอย่างทางผู้ช่วยครบ ≥ 12 เครื่องมือเขียนใหม่ที่ผ่าน + อ่าน", e2e.filter((x) => x.ok && x.id !== "R").length >= 12, "≥12", String(e2e.filter((x) => x.ok).length));
+  chk("AICM-S3.99", "คืนค่าตั้งรีวิวเดิมสำเร็จ", restoreRev.r.ok, "ok", JSON.stringify(restoreRev.r), "MINOR");
+
+  // ═══ S4 สิทธิ์ ═══
+  const before4 = await P.reward.count({ where: { tenantId: T } });
+  const p4 = await run(T, thanaA, "member_reward_create", { name: `QC-AIC ห้าม ${TAG}`, kind: "ITEM", pointsCost: 1 });
+  const e4 = p4.proposalId ? await exec(T, thanaM, thanaId, String(p4.proposalId)) : { ok: false, note: `refused at offer: ${p4.error}` };
+  const after4 = await P.reward.count({ where: { tenantId: T } });
+  chk("AICM-S4.1", "พนักงาน (ไม่มี member.loyalty.manage) เสนอสร้างของรางวัลได้แต่กดยืนยันไม่ผ่าน (หรือถูกปฏิเสธตั้งแต่เสนอ) · ไม่มีแถวเกิด", e4.ok === false && after4 === before4, "ปฏิเสธ", `${JSON.stringify(p4).slice(0, 160)} exec=${JSON.stringify(e4)} ${before4}→${after4}`);
+  const ptsBefore = J(await tools.runTool({ tenantId: T, actor: ownerA }, "member_point_settings", {}));
+  const p42 = await run(T, mgrA, "member_point_settings_set", { burnMinPoints: 4321 });
+  const e42 = p42.proposalId ? await exec(T, mgrM, mgrId, String(p42.proposalId)) : { ok: false, note: `refused at offer: ${p42.error}` };
+  const ptsAfter = J(await tools.runTool({ tenantId: T, actor: ownerA }, "member_point_settings", {}));
+  chk("AICM-S4.2", "ผู้จัดการ (ไม่ได้รับมอบ member.settings.manage — §6.1) เปลี่ยนค่าตั้งแต้มผ่านเลขาไม่ได้ · ค่าเดิมไม่เปลี่ยน", e42.ok === false && JSON.stringify(ptsBefore) === JSON.stringify(ptsAfter), "ปฏิเสธ", `exec=${JSON.stringify(e42)}`);
+  const r43 = J(await tools.runTool({ tenantId: T, actor: thanaA }, "member_point_rules", {}));
+  const r43b = J(await tools.runTool({ tenantId: T, actor: mgrA }, "member_voucher_templates", {}));
+  chk("AICM-S4.3", "อ่านด้วยคีย์จัดการ: พนักงานไม่มี settings.manage อ่านกฎแต้มไม่ได้ (ผู้ช่วยไม่ขยายสิทธิ์) · ผู้จัดการอ่านแบบ voucher ได้ (promo.manage โดยปริยาย)", !!r43.error && !r43b.error, "ตามสิทธิ์", `thana=${JSON.stringify(r43).slice(0, 160)} mgr=${JSON.stringify(r43b).slice(0, 120)}`);
+
+  // ═══ S5 ข้ามร้าน ═══
+  const mkShop = async (label: string) => {
+    const tid = (await P.tenant.create({ data: { name: label, slug: `qc-aicm-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`, status: "ACTIVE", enabledModules: [] } })).id as string;
+    tenantsToPurge.push(tid);
+    const u = await P.user.create({ data: { email: `qc-aicm-${Date.now()}-${Math.random().toString(36).slice(2, 6)}@qc.local`, name: `เจ้าของ ${label}` } });
+    usersToDelete.push(u.id);
+    await P.membership.create({ data: { userId: u.id, tenantId: tid, role: "OWNER", unitAccess: ["*"], permissions: {}, acceptedAt: new Date() } });
+    for (const t of ["MEMBER", "POINT", "REWARD", "COUPON"]) await P.appSystem.create({ data: { tenantId: tid, type: t, name: `${t} ${label}` } });
+    return { tid, ownerId: u.id as string, m: { role: "OWNER", unitAccess: ["*"], permissions: {} } };
+  };
+  const B = await mkShop(`QC AIC สมาชิก ร้าน B ${TAG}`);
+  const ownerB = actorMod.aiMemberActor(B.tid, B.ownerId, B.m);
+  const x1 = J(await tools.runTool({ tenantId: B.tid, actor: ownerB }, "member_points_ledger", { customerId: someMember.id }));
+  const x1b = J(await tools.runTool({ tenantId: B.tid, actor: ownerB }, "member_tier_rules", { tierId: tier?.id ?? "x" }));
+  chk("AICM-S5.1", "ร้าน B อ่านด้วย id ของร้าน A (ประวัติแต้มของสมาชิก = ว่าง · ระดับ = ไม่พบ) — ไม่รั่วข้อมูลของร้าน A", (!!x1.error || (Array.isArray(x1.items) && x1.items.length === 0 && Number(x1.total ?? 0) === 0)) && !!x1b.error, "ไม่พบ/ว่าง", `${JSON.stringify(x1).slice(0, 150)} | ${JSON.stringify(x1b).slice(0, 150)}`);
+  const vtBefore = vt ? (await P.voucherTemplate.findFirst({ where: { id: vt.id }, select: { active: true } }))?.active : null;
+  const x2 = vt ? await run(B.tid, ownerB, "member_voucher_template_toggle", { templateId: vt.id, active: true }) : {};
+  const x2e = x2.proposalId ? await exec(B.tid, B.m, B.ownerId, String(x2.proposalId)) : { ok: false, note: x2.error };
+  const vtAfter = vt ? (await P.voucherTemplate.findFirst({ where: { id: vt.id }, select: { active: true } }))?.active : null;
+  const x3 = await run(B.tid, ownerB, "member_set_status", { customerId: victim.id, status: "SUSPENDED", reason: "ข้ามร้าน" });
+  const x3e = x3.proposalId ? await exec(B.tid, B.m, B.ownerId, String(x3.proposalId)) : { ok: false, note: x3.error };
+  const victimSt = (await P.customer.findFirst({ where: { id: victim.id }, select: { status: true } }))?.status;
+  chk("AICM-S5.2", "ข้อเสนอของร้าน B ที่ชี้แบบ voucher / สมาชิกของร้าน A: กดแล้วไม่ผ่าน · แถวร้าน A ไม่เปลี่ยน", !!vt && x2e.ok === false && vtBefore === vtAfter && x3e.ok === false && victimSt === "ACTIVE", "ไม่มีผล", `x2e=${JSON.stringify(x2e)} ${vtBefore}→${vtAfter} x3e=${JSON.stringify(x3e)} st=${victimSt}`);
+  const ownerAonB = await exec(B.tid, ownerM, ownerId, String(x3.proposalId ?? ""));
+  chk("AICM-S5.3", "เจ้าของร้าน A กดข้อเสนอของร้าน B ไม่ได้ (ข้อเสนอผูกร้าน)", ownerAonB.ok === false, "ปฏิเสธ", JSON.stringify(ownerAonB));
+
+  // ═══ S6 MCP ═══
+  const ak = (await import("@/lib/api-keys/service")) as Any;
+  const scopesMod = (await import("@/lib/api-keys/scopes")) as Any;
+  const rl = (await import("@/lib/core/rate-limit")) as Any;
+  const route = (await import("@/app/api/v1/mcp/route" as string)) as Any;
+  const mkKey = async (tid: string, name: string, scopes: string[], sys: string | null) => {
+    const k = await ak.createApiKey({ tenantId: tid }, name, { scopes, ...(sys ? { systemId: sys } : {}) });
+    await P.apiKey.update({ where: { id: k.id }, data: { mcpEnabledAt: new Date() } });
+    cleanup.push(() => P.apiKey.deleteMany({ where: { id: k.id } }));
+    return k;
+  };
+  const kAdmin = await mkKey(T, `QC AIC member admin ${TAG}`, scopesMod.expandBundles(["member-admin"]), SYS);
+  const kRead = await mkKey(T, `QC AIC member read ${TAG}`, scopesMod.expandBundles(["member-read"]), SYS);
+  const bSys = (await P.appSystem.findFirst({ where: { tenantId: B.tid, type: "MEMBER" }, select: { id: true } })).id;
+  const kB = await mkKey(B.tid, `QC AIC member B ${TAG}`, scopesMod.expandBundles(["member-admin"]), bSys);
+  let rid = 0;
+  const mcp = async (k: Any, method: string, params: Any = {}) => {
+    rl.resetRateLimit?.(`apiv1:${k.id}`);
+    const res: Response = await route.POST(new Request("http://qc.local/api/v1/mcp", { method: "POST", headers: { authorization: `Bearer ${k.rawKey}`, "content-type": "application/json", accept: "application/json, text/event-stream", "user-agent": "qc-aic/1.0" }, body: JSON.stringify({ jsonrpc: "2.0", id: ++rid, method, params }) }));
+    const text = await res.text();
+    return { status: res.status, json: J(text) };
+  };
+  const listNames = async (k: Any) => ((await mcp(k, "tools/list")).json?.result?.tools ?? []).map((t: Any) => t.name as string);
+  const adminNames: string[] = await listNames(kAdmin);
+  const readNames: string[] = await listNames(kRead);
+  const SAMPLE = ["member_reward_create", "member_voucher_template_create", "member_tier_rules_set", "campaign_preview", "journey_create", "member_point_rules", "review_request", "segment_delete", "member_set_status", "report_cohort", "member_source_link_create", "notification_template_set"];
+  const newTools = infos.filter((t) => !["member_search"].includes(t.name)).map((t) => t.name);
+  chk("AICM-S6.1", `MCP tools/list (คีย์ member-admin) มีเครื่องมือตัวอย่าง ${SAMPLE.length} ตัว และเครื่องมือของทะเบียนสมาชิกที่คีย์ได้ scope ทุกตัว · ไม่มีชื่อเครื่องมือรุ่นแรกที่ไม่มี scope`, SAMPLE.every((n) => adminNames.includes(n)) && newTools.filter((n) => mt.memberToolAllowedForScopes(n, kAdmin.scopes ?? scopesMod.expandBundles(["member-admin"]))).every((n) => adminNames.includes(n)) && !adminNames.includes("point_adjust"), "ครบ", `missing=${SAMPLE.filter((n) => !adminNames.includes(n)).join(",")} total=${adminNames.length}`);
+  chk("AICM-S6.2", "คีย์อ่านอย่างเดียว (member-read): ไม่เห็นเครื่องมือเขียนใหม่ (member_reward_create · member_tier_rules_set · journey_create) แต่เห็นเครื่องมืออ่านที่ scope ครอบ (report_cohort)", !readNames.includes("member_reward_create") && !readNames.includes("member_tier_rules_set") && !readNames.includes("journey_create") && readNames.includes("report_cohort"), "ตาม scope", `read=${readNames.length} hasCreate=${readNames.includes("member_reward_create")}`);
+  const mName = `QC-AIC mcp voucher ${TAG}`;
+  const c1 = await mcp(kAdmin, "tools/call", { name: "member_voucher_template_create", arguments: { name: mName, kind: "PERCENT", value: 10, validDays: 14, origin: "API" } });
+  const c1text = JSON.stringify(c1.json?.result ?? c1.json);
+  const pidM = (c1text.match(/c[a-z0-9]{20,}/g) ?? []).find(Boolean);
+  const mProp = await P.aiProposal.findFirst({ where: { tenantId: T, kind: mt.memberKindOf("vouchers.templates.create"), summary: { contains: mName } }, orderBy: { createdAt: "desc" }, select: { id: true, status: true } });
+  const beforeMcp = await P.voucherTemplate.count({ where: { tenantId: T, name: mName } });
+  const eM = mProp ? await exec(T, ownerM, ownerId, mProp.id) : { ok: false, note: "no proposal" };
+  const vtM = await P.voucherTemplate.findFirst({ where: { tenantId: T, name: mName }, select: { id: true, kind: true, value: true } });
+  if (vtM) cleanup.push(() => P.voucherTemplate.deleteMany({ where: { id: vtM.id } }));
+  chk("AICM-S6.3", "MCP tools/call เขียน (member_voucher_template_create) = ข้อเสนอ PENDING ไม่มีแถว → เจ้าของร้านกดยืนยันในแอป → แบบ voucher เกิดจริง", c1.status === 200 && mProp?.status === "PENDING" && beforeMcp === 0 && eM.ok === true && vtM?.value === 10, "ข้อเสนอ→มีผล", `status=${c1.status} prop=${JSON.stringify(mProp)} before=${beforeMcp} exec=${JSON.stringify(eM)} pid=${pidM}`);
+  const c2 = await mcp(kAdmin, "tools/call", { name: "member_point_rules", arguments: {} });
+  chk("AICM-S6.4", "MCP tools/call อ่าน (member_point_rules) = ข้อมูลทันที (ไม่มีข้อเสนอ)", c2.status === 200 && c2.json?.result?.isError !== true && !/proposalId/.test(JSON.stringify(c2.json)), "ข้อมูล", JSON.stringify(c2.json).slice(0, 200));
+  const c3 = await mcp(kRead, "tools/call", { name: "member_reward_create", arguments: { name: "x", kind: "ITEM", pointsCost: 1 } });
+  chk("AICM-S6.5", "คีย์อ่านอย่างเดียวเรียกเครื่องมือเขียนผ่าน MCP = ปฏิเสธ (ไม่มีข้อเสนอ)", c3.json?.result?.isError === true || typeof c3.json?.error?.code === "number", "ปฏิเสธ", JSON.stringify(c3.json).slice(0, 200));
+  const rwBefore = reward ? (await P.reward.findFirst({ where: { id: reward.id }, select: { active: true } }))?.active : null;
+  await mcp(kB, "tools/call", { name: "member_reward_toggle", arguments: { rewardId: reward?.id ?? "x", active: true } });
+  const bProp = await P.aiProposal.findFirst({ where: { tenantId: B.tid, kind: mt.memberKindOf("rewards.toggle") }, orderBy: { createdAt: "desc" }, select: { id: true } });
+  const eB = bProp ? await exec(B.tid, B.m, B.ownerId, bProp.id) : { ok: false, note: "no proposal" };
+  const rwAfter = reward ? (await P.reward.findFirst({ where: { id: reward.id }, select: { active: true } }))?.active : null;
+  chk("AICM-S6.6", "MCP ข้ามร้าน: คีย์ร้าน B เสนอเปิดของรางวัลของร้าน A → เจ้าของร้าน B กด = ไม่ผ่าน · ของรางวัลร้าน A ไม่เปลี่ยน", eB.ok === false && rwBefore === rwAfter && !!reward, "ไม่มีผล", `exec=${JSON.stringify(eB)} ${rwBefore}→${rwAfter}`);
+  const stayNames = ["campaign_send", "member_export", "members_export", "privacy_erase", "member_privacy_erase", "apikeys_create", "member_api_key_create", "webhooks_create", "member_webhook_create"];
+  chk("AICM-S6.7", "MCP ไม่มีเครื่องมือของรายการไม่เปิด (ส่งแคมเปญ · ส่งออกรายชื่อ · ลบ PDPA · คีย์ API · webhook) และไม่มีเครื่องมือใดในรายการที่ผูก op ไม่เปิด", stayNames.every((n) => !adminNames.includes(n)) && adminNames.every((n) => { const t = byName.get(n); return !t || !notExposedIds.includes(t.opId); }), "ไม่มี", adminNames.filter((n) => /send|export|erase|key|webhook/.test(n)).join(","));
+} catch (e) {
+  console.error(e);
+  chk("AICM-FATAL", "ข้อสอบรันจบ", false, "ไม่ล้ม", e instanceof Error ? `${e.message}\n${e.stack?.split("\n").slice(0, 4).join(" | ")}` : String(e));
+} finally {
+  for (const f of cleanup.reverse()) await f().catch(() => null);
+  for (const t of tenantsToPurge) await purgeTenant(t).catch(() => null);
+  if (usersToDelete.length) await P.user.deleteMany({ where: { id: { in: usersToDelete } } }).catch(() => null);
+  const passed = cks.filter((c) => c.ok).length;
+  const findings = cks.filter((c) => !c.ok).map((c) => ({ id: c.id, sev: c.sev }));
+  console.log(`\nผ่าน ${passed}/${cks.length}${findings.length ? ` · ตก ${findings.map((f) => f.id).join(" ")}` : ""}`);
+  console.log(`JSON_SUMMARY ${JSON.stringify({ total: cks.length, passed, findings })}`);
+  await prisma.$disconnect();
+  process.exit(findings.length ? 1 : 0);
+}

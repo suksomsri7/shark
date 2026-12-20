@@ -25,6 +25,7 @@ const linksList = defineMemberOp({
   action: "member.settings.manage",
   summary: "The shop's acquisition links and QR codes, newest first, with how many times each was opened and how many members it brought in.",
   label: "ลิงก์/QR ที่มา",
+  tool: { name: "member_source_links", hint: "Read the signup links and QR codes per acquisition source." },
   test: "M1.11-S1.2",
   async handler({ actor }) {
     const items = await sources.listLinks(memberCtxOf(actor));
@@ -41,6 +42,7 @@ const linksCreate = defineMemberOp({
   summary:
     "Create a trackable link with its QR code: a poster at the shop, a Facebook ad, a partner page. Everybody who signs up through it is attributed to it, so the report can tell you what each channel really costs per member.",
   label: "สร้างลิงก์/QR ที่มา",
+  tool: { name: "member_source_link_create", hint: "Use to make a signup link or QR code for a source such as a flyer or a booth. Needs a human to confirm." },
   input: z
     .object({
       name: z.string().trim().min(1).max(120).describe("What this link is, as it will read in the report."),
@@ -68,6 +70,7 @@ const linksUpdate = defineMemberOp({
   action: "member.settings.manage",
   summary: "Change a link's name, channel, target, campaign or cost. The code in the URL never changes, so printed QR codes keep working.",
   label: "แก้ไขลิงก์ที่มา",
+  tool: { name: "member_source_link_update", hint: "Use to change a signup link by its id. Needs a human to confirm." },
   input: z
     .object({
       name: z.string().trim().min(1).max(120).nullish(),
@@ -94,6 +97,7 @@ const linksToggle = defineMemberOp({
   action: "member.settings.manage",
   summary: "Turn a link on or off. A link that is off stops accepting signups but keeps its history in the report.",
   label: "เปิด/ปิดลิงก์ที่มา",
+  tool: { name: "member_source_link_toggle", hint: "Use to switch a signup link on or off by its id. Needs a human to confirm." },
   input: z.object({ active: z.boolean() }).strict(),
   test: "M1.11-S1.2",
   async handler({ actor, params, input }) {

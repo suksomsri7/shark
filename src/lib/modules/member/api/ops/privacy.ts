@@ -26,6 +26,7 @@ const consentsGet = defineMemberOp({
   action: "member.customer.read",
   summary: "Marketing consent of one member, one row per channel the shop can ask consent for, with when it was given or withdrawn.",
   label: "ความยินยอมของสมาชิก",
+  tool: { name: "member_consents", hint: "Use to read a member's marketing consents per channel before proposing a message." },
   test: "M1.11-S2.7",
   async handler({ actor, params }) {
     const items = await privacy.getConsents(memberCtxOf(actor), requiredId(params.id));

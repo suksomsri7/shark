@@ -113,6 +113,7 @@ const update = defineCrmOp({
   action: "crm.company.update",
   summary: "Change a company's details or custom fields. A tax id that belongs to another company fails with 409.",
   label: "แก้ไขบริษัท",
+  tool: { name: "crm_update_company", hint: "Use to correct a company's name, tax id, address, industry or other fields by its id. Needs a human to confirm." },
   input: z.object({ name: optText(200), ...body }).strict(),
   test: "C1.10-S4.3",
   async handler({ actor, params, input }) {
@@ -129,6 +130,7 @@ const setOwner = defineCrmOp({
   action: "crm.company.update",
   summary: "Give the company to another owner (a user of this shop), or null for no owner.",
   label: "ตั้งผู้ดูแลบริษัท",
+  tool: { name: "crm_set_company_owner", hint: "Use to hand a company to another salesperson (user id) by its id. Needs a human to confirm." },
   input: z.object({ userId: idStr.nullable() }).strict(),
   test: "C1.10-S2.3",
   async handler({ actor, params, input }) {
@@ -146,6 +148,7 @@ const addContact = defineCrmOp({
   action: "crm.company.update",
   summary: "Link a contact to the company with a role; isPrimary makes it the contact's main company.",
   label: "เพิ่มผู้ติดต่อเข้าบริษัท",
+  tool: { name: "crm_company_add_contact", hint: "Use to link a contact to a company (both ids from crm_search). Needs a human to confirm." },
   input: z.object({ contactId: idStr, role: z.enum(ROLES).nullable().optional(), jobTitle: optText(200), isPrimary: z.boolean().nullable().optional() }).strict(),
   test: "C1.10-X1.3",
   async handler({ actor, params, input }) {
@@ -161,6 +164,7 @@ const removeContact = defineCrmOp({
   action: "crm.company.update",
   summary: "Unlink a contact from the company (the contact itself is kept).",
   label: "นำผู้ติดต่อออกจากบริษัท",
+  tool: { name: "crm_company_remove_contact", hint: "Use to unlink a contact from a company. Needs a human to confirm." },
   test: "C1.10-S2.3",
   async handler({ actor, params }) {
     return companies.removeContact(crmCtxOf(actor), crmActorOf(actor), params.id ?? "", params.contactId ?? "");
@@ -175,6 +179,7 @@ const archive = defineCrmOp({
   action: "crm.company.delete",
   summary: "Archive a company (hidden from lists; contacts, deals and history are kept). Needs confirm: true and a reason.",
   label: "เก็บถาวรบริษัท",
+  tool: { name: "crm_archive_company", hint: "Archives a company. Needs a two-step confirmation and a reason." },
   input: z.object({ reason }).strict(),
   test: "C1.10-X9.2",
   async handler({ actor, params, input }) {
@@ -191,6 +196,7 @@ const duplicates = defineCrmOp({
   action: "crm.company.merge",
   summary: "Pairs of companies that look like the same business (tax id, e-mail domain or name).",
   label: "บริษัทที่อาจซ้ำ",
+  tool: { name: "crm_company_duplicates", hint: "Use to list likely duplicate companies before proposing a merge." },
   input: z.object({ limit: z.coerce.number().int().min(1).max(500).optional() }).strict(),
   test: "C1.10-X2.1",
   async handler({ actor, input }) {
@@ -206,6 +212,7 @@ const merge = defineCrmOp({
   action: "crm.company.merge",
   summary: "Merge another company (mergeId) into this one; contacts, deals and records move over. Needs confirm: true and a reason.",
   label: "รวมบริษัท",
+  tool: { name: "crm_merge_companies", hint: "Merges a duplicate company into the one that stays (find pairs with crm_company_duplicates). Cannot be undone: two-step confirmation and a reason." },
   input: z
     .object({
       mergeId: idStr,

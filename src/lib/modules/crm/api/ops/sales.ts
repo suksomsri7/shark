@@ -103,6 +103,7 @@ const quotasList = defineCrmOp({
     "Sales quotas of this CRM system (target in satang, target deals and activities per person or team and period). periodKey is \"2026-09\", \"2026-Q3\" or \"2026\" " +
     "(a Thai Buddhist year such as \"2569-09\" is accepted too). For a person without crm.quota.manage only their own and their teams' quotas are listed; an API key sees the quotas of the whole system (narrowed by its team/owner filter).",
   label: "โควตา",
+  tool: { name: "crm_quotas", hint: "Read sales quotas per salesperson or team and period (amounts in satang)." },
   input: z.object({ periodKey: periodKeyText.optional(), ownerType: z.enum(OWNER_TYPES).optional(), take, cursor }).strict(),
   test: "C3.8-S1.1",
   async handler({ actor, input }) {
@@ -127,6 +128,7 @@ const quotasSet = defineCrmOp({
     "Set the quota of one person (USER) or team (TEAM) for one period: creates it or changes it (one row per owner and period). targetSatang is required; " +
     "targetDeals, targetActivities and note are optional (omit = keep, null = clear). Changing a period that has ended needs a manager-level key.",
   label: "ตั้งโควตา",
+  tool: { name: "crm_set_quota", hint: "Use to set a sales target for a salesperson or team for a period (amount in satang). Needs a human to confirm." },
   input: z
     .object({
       ownerType: z.enum(OWNER_TYPES),
@@ -157,6 +159,7 @@ const quotasBoard = defineCrmOp({
   summary:
     "The quota table of one period (default: this month): every staff member and team with target, achieved amount and percent - the same rows as the quota settings page.",
   label: "ตารางโควตา",
+  tool: { name: "crm_quota_board", hint: "Use for the quota leaderboard of a period: target, achieved and gap per salesperson." },
   input: z.object({ periodKey: periodKeyText.optional() }).strict(),
   rate: "report",
   test: "C3.8-S8.1",
@@ -178,6 +181,7 @@ const commissionsList = defineCrmOp({
   summary:
     "Commission rows of this CRM system, newest first, limited to deals the caller can see. Optional filters: status, periodKey (\"2026-09\" or \"2569-09\") and userId.",
   label: "คอมมิชชัน",
+  tool: { name: "crm_commissions", hint: "Use to list commission entries (amounts in satang) with filters." },
   input: z.object({ status: z.enum(COMMISSION_STATUSES).optional(), periodKey: periodKeyText.optional(), userId: idStr.optional(), take, cursor }).strict(),
   test: "C3.8-S1.1",
   async handler({ actor, input }) {
@@ -201,6 +205,7 @@ const commissionsPending = defineCrmOp({
   action: "crm.commission.approve",
   summary: "Commission rows waiting for approval (oldest first) that the caller may decide on; an approver never sees their own rows here.",
   label: "คอมมิชชันรออนุมัติ",
+  tool: { name: "crm_commissions_pending", hint: "Use to list commissions waiting for approval." },
   input: z.object({ take, cursor }).strict(),
   test: "C3.8-S8.1",
   async handler({ actor, input }) {
@@ -229,6 +234,7 @@ const commissionsApprove = defineCrmOp({
     "Approve one PENDING commission row (optional reason). Above the approver's cap (an API key uses the current cap of the person who created it) it answers 409 approval_required and nothing changes; " +
     "approving your own row is refused; a row that was already decided answers 409 state_conflict.",
   label: "อนุมัติคอมมิชชัน",
+  tool: { name: "crm_approve_commission", hint: "Approves one commission entry so it can be paid. Money: two-step confirmation.", risk: "DESTRUCTIVE" },
   input: z.object({ reason: optText(500) }).strict(),
   test: "C3.8-S1.1",
   async handler({ actor, params, input }) {
@@ -246,6 +252,7 @@ const commissionsReject = defineCrmOp({
   action: "crm.commission.approve",
   summary: "Reject one PENDING commission row. Needs confirm: true and a reason (at least 5 characters) - the salesperson sees the reason.",
   label: "ไม่อนุมัติคอมมิชชัน",
+  tool: { name: "crm_reject_commission", hint: "Rejects one commission entry. Two-step confirmation and a reason." },
   input: z.object({ reason }).strict(),
   test: "C3.8-S1.1",
   async handler({ actor, params, input }) {

@@ -649,7 +649,8 @@ try {
     const dup = names.filter((t, i) => names.indexOf(t) !== i);
     const info = (() => { try { return (TL.crmToolInfos?.() as Any[]).find((x) => x.name === "crm_deals_at_risk"); } catch { return null; } })();
     chk("C3.4-S3.1", `the registry reaches 32 tools: today's ${names.length} + the C3.4 set (${NEW_TOOLS.join(" · ")}) — no duplicate, every one has a home in the \`crm\` skill, and crm_deals_at_risk is a READ tool`,
-      names.length === 32 && missing.length === 0 && notInSkill.length === 0 && dup.length === 0 && info?.write === false,
+      // ORACLE-EDIT AI-COVERAGE (20 ธ.ค. · wip/ai-coverage): ทะเบียนเครื่องมือ CRM ขยายจาก 32 → 99 ตัว (op REST เดิมที่เปิดเป็นเครื่องมือ + op ใหม่ ไปป์ไลน์/ขั้น/ใบแจ้งหนี้/แก้กิจกรรม) ⇒ "อย่างน้อย 32" แทน "พอดี 32" · ข้อกำหนดอื่นคงเดิม (ชุด C3.4 ครบ · ไม่ซ้ำ · มีบ้านในสกิล · at-risk อ่าน)
+      names.length >= 32 && missing.length === 0 && notInSkill.length === 0 && dup.length === 0 && info?.write === false,
       "32 · in skill · at-risk read", `count=${names.length} missing=${missing.join(",") || "-"} notInSkill=${notInSkill.join(",") || "-"} dup=${dup.join(",") || "-"} atRiskWrite=${info?.write}`);
   }
   const run = TL.runCrmTool as Any;
