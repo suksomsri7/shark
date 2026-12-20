@@ -61,3 +61,29 @@ export async function keyRoomPendingProposals(tenantId: string, userId: string, 
 
 /** ป้ายที่มาบนการ์ด */
 export const keyRoomOriginLabel = (keyName: string) => `จากผู้ช่วยภายนอก · ${keyName || "คีย์ API"}`;
+
+/**
+ * ที่มาของข้อเสนอสำหรับ DTO ของแอป (กล่องรออนุมัติ · การ์ดข้อเสนอ) — รูปกลาง `{kind, label, name}` ·
+ *   `external_key` = ห้องของคีย์ API (label = ป้ายเดียวกับการ์ดเว็บ · name = ชื่อคีย์ "" = คีย์ถูกลบ) ·
+ *   ชนิดอื่น (เช่น `external_app` ของแอปที่เชื่อมผ่าน OAuth) เพิ่มทีหลังได้ — แอปแสดง `label` ของชนิดที่ไม่รู้จักตรง ๆ
+ */
+export type ProposalOrigin = { kind: "external_key" | (string & {}); label: string; name: string };
+
+/** บทสนทนานี้เป็นห้องของคีย์ API ไหม (ดูจากรหัสอย่างเดียว) */
+export const isKeyRoomConversation = (conversationId: string | null | undefined): boolean =>
+  typeof conversationId === "string" && conversationId.startsWith(KEY_ROOM_PREFIX) && conversationCreatorOf(conversationId)?.kind === "apiKey";
+
+/** ที่มาของบทสนทนาหลายห้องในร้านเดียว — ไม่มีห้องของคีย์ = Map ว่าง (ไม่ query) · มี = อ่านชื่อคีย์ 1 query */
+export async function keyRoomOrigins(tenantId: string, conversationIds: readonly string[]): Promise<Map<string, ProposalOrigin>> {
+  const out = new Map<string, ProposalOrigin>();
+  const keyConvs = [...new Set(conversationIds.filter(isKeyRoomConversation))];
+  if (!tenantId || keyConvs.length === 0) return out;
+  const keyIds = [...new Set(keyConvs.map((c) => conversationCreatorOf(c)?.id).filter((x): x is string => !!x))];
+  const keys = await tenantDb({ tenantId }).apiKey.findMany({ where: { id: { in: keyIds } }, select: { id: true, name: true } });
+  const nameOf = new Map(keys.map((k) => [k.id, k.name]));
+  for (const c of keyConvs) {
+    const name = nameOf.get(conversationCreatorOf(c)?.id ?? "") ?? "";
+    out.set(c, { kind: "external_key", label: keyRoomOriginLabel(name), name });
+  }
+  return out;
+}

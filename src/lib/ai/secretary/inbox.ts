@@ -14,6 +14,7 @@ import type { MembershipCtx } from "@/lib/core/rbac";
 import * as crmSvc from "@/lib/modules/crm";
 import { aiMemberActor } from "../actor";
 import { canConfirmerSeeConversation, canSeeConversationById } from "../conversations";
+import { keyRoomOrigins, type ProposalOrigin } from "../key-room-pending";
 import { actorCanConfirmKind } from "../tool-access";
 import { getAccess, kindAllowedByAccess } from "./access";
 import { approvalGate, planApprovalGate } from "./approval-gate";
@@ -37,16 +38,23 @@ export type InboxItem = {
   kinds?: string[];
   /** Lekaa FAB ▸ ผู้ใช้อ่านห้องนี้ได้ไหม (ผู้สั่ง/สมาชิก) — false = ผู้อนุมัติเห็นแค่รายการ (แอปไม่เปิดห้อง) ◂ */
   canOpenRoom: boolean;
+  /** MCP มือถือ (20 ธ.ค.) ▸ summary ถูกตัดที่ INBOX_SUMMARY_MAX ไหม + ความยาวเต็ม (หลังปิดเบอร์/อีเมล) — แอปรุ่นใหม่เปิดหน้าอ่านเต็มก่อนอนุมัติ ◂ */
+  summaryTruncated: boolean;
+  summaryLength: number;
+  /** MCP มือถือ ▸ ที่มาของรายการ (ห้องของคีย์ API = external_key) · ไม่มี = งานจากคนในร้าน/เลขาในแอป ◂ */
+  origin?: ProposalOrigin;
 };
 
 const TAKE_DEFAULT = 50;
 const TAKE_MAX = 100;
 const PER_TENANT_SCAN = 200; // แถวล่าสุดต่อร้านต่อชนิดที่นำมาตรวจการมองเห็น
 const SUMMARY_MAX = 200;
+/** ความยาวที่กล่องรวมตัด summary (ตัวอักษร) — ประตูอนุมัติของแอปใช้ตัวเดียวกันตัดสินว่า "ต้องเปิดอ่านเต็มก่อน" */
+export const INBOX_SUMMARY_MAX = SUMMARY_MAX;
 const SIGHT_BATCH = 8; // ตรวจการมองเห็นทีละ 8 ห้อง (ไม่แย่ง pool)
 
-/** ปิดเบอร์/อีเมลในข้อความ (ตัวปิดล้ม = ปิดแบบหยาบไว้ก่อน) */
-function maskSummary(raw: unknown): string {
+/** ปิดเบอร์/อีเมลในข้อความ (ตัวปิดล้ม = ปิดแบบหยาบไว้ก่อน) — ฉบับเต็ม (ยังไม่ตัด) */
+function maskFull(raw: unknown): string {
   const s = String(raw ?? "");
   let out = s;
   try {
@@ -55,7 +63,56 @@ function maskSummary(raw: unknown): string {
   } catch {
     out = s.replace(/\S+@\S+/g, "***").replace(/\+?\d[\d\s.-]{7,}\d/g, "***");
   }
-  return out.slice(0, SUMMARY_MAX);
+  return out;
+}
+
+/** summary ของกล่องรวม: ข้อความที่ส่ง (ตัดที่ INBOX_SUMMARY_MAX) + ถูกตัดไหม + ความยาวเต็ม */
+export function inboxSummaryOf(raw: unknown): { text: string; truncated: boolean; length: number } {
+  const full = maskFull(raw);
+  return { text: full.slice(0, SUMMARY_MAX), truncated: full.length > SUMMARY_MAX, length: full.length };
+}
+
+/** ข้อความถึงผู้ใช้เมื่อยังไม่ได้เปิดอ่านเต็ม (ประตู approve ของแอป · แอปรุ่นเก่าแสดงข้อความนี้บนการ์ด) */
+export const NEEDS_FULL_VIEW_NOTE =
+  "รายการนี้ข้อความยาว ต้องเปิดอ่านให้ครบก่อนอนุมัติ — แตะที่รายการเพื่ออ่านทั้งหมดแล้วกดอนุมัติจากหน้านั้น (ถ้าแอปยังไม่มีหน้าอ่านเต็ม ให้อัปเดตแอปเลขา หรืออนุมัติจากหน้าเว็บ)";
+
+/**
+ * MCP มือถือ (20 ธ.ค.) ▸ ข้อเสนอนี้ต้อง "เปิดอ่านเต็มก่อน" ไหม = PENDING และ summary ยาวเกินที่กล่องรวมตัด (1 query) ·
+ *   ไม่พบ/ไม่ PENDING = false (ให้ประตูเดิมตอบข้อความของมันเอง) ◂
+ */
+export async function needsFullView(tenantId: string, proposalId: string): Promise<boolean> {
+  const row = await tenantDb({ tenantId }).aiProposal.findFirst({ where: { id: proposalId }, select: { summary: true, status: true } });
+  return !!row && row.status === "PENDING" && inboxSummaryOf(row.summary).truncated;
+}
+
+/**
+ * MCP มือถือ (20 ธ.ค.) ▸ ข้อเสนอเดียวแบบข้อความเต็ม สำหรับหน้าอ่านเต็มของกล่องรวม (GET secretary/proposals/[id]) —
+ *   ด่านมองเห็น = ตัวเดียวกับกล่องรวม (`canConfirmerSeeConversation` + `withinSight`) · summary ปิดเบอร์/อีเมลแบบเดียวกับกล่องรวม (ไม่ตัด) ·
+ *   ไม่เห็น/ไม่พบ = null · ส่ง `status` (แอปรู้ว่ารายการถูกทำไปแล้ว) · ไม่มี payload
+ */
+export async function inboxProposalFull(tenantId: string, m: MembershipCtx, userId: string, id: string) {
+  const row = await tenantDb({ tenantId }).aiProposal.findFirst({
+    where: { id },
+    select: { id: true, conversationId: true, kind: true, summary: true, risk: true, status: true, createdAt: true, expiresAt: true },
+  });
+  if (!row) return null;
+  if (!(await canConfirmerSeeConversation(tenantId, m, userId, row.conversationId))) return null;
+  const roomId = (await tenantDb({ tenantId }).aiRoom.findFirst({ where: { conversationId: row.conversationId }, select: { id: true } }))?.id ?? null;
+  const since = roomId ? await visibleSinceForUser(tenantId, m.role, userId, row.conversationId) : null;
+  if (!withinSight(since, row.createdAt)) return null;
+  const origin = (await keyRoomOrigins(tenantId, [row.conversationId])).get(row.conversationId);
+  const summary = maskFull(row.summary);
+  return {
+    id: row.id,
+    kind: row.kind,
+    risk: row.risk,
+    status: row.status,
+    summary,
+    summaryLength: summary.length,
+    createdAt: row.createdAt,
+    expiresAt: row.expiresAt,
+    ...(origin ? { origin } : {}),
+  };
 }
 
 type Tenancy = { tenantId: string; tenantName: string; m: MembershipCtx };
@@ -98,7 +155,7 @@ async function tenantItems(t: Tenancy, userId: string, kind: "proposal" | "plan"
   const convIds = [...new Set([...props.map((p) => p.conversationId), ...plans.map((p) => p.conversationId)])];
   const rooms = await db.aiRoom.findMany({ where: { conversationId: { in: convIds } }, select: { id: true, conversationId: true } });
   const roomOf = new Map(rooms.map((r) => [r.conversationId, r.id]));
-  const access = await getAccess(t.tenantId);
+  const [access, origins] = await Promise.all([getAccess(t.tenantId), keyRoomOrigins(t.tenantId, convIds)]);
   const actor = { kind: "member" as const, tenantId: t.tenantId, userId, membership: t.m };
 
   // การมองเห็นต่อบทสนทนา (คำนวณครั้งเดียวต่อห้อง)
@@ -136,6 +193,8 @@ async function tenantItems(t: Tenancy, userId: string, kind: "proposal" | "plan"
         canApprove = actorCanConfirmKind(actor, p.kind);
       }
     }
+    const sum = inboxSummaryOf(p.summary);
+    const origin = origins.get(p.conversationId);
     out.push({
       tenantId: t.tenantId,
       tenantName: t.tenantName,
@@ -143,7 +202,10 @@ async function tenantItems(t: Tenancy, userId: string, kind: "proposal" | "plan"
       id: p.id,
       roomId,
       conversationId: p.conversationId,
-      summary: maskSummary(p.summary),
+      summary: sum.text,
+      summaryTruncated: sum.truncated,
+      summaryLength: sum.length,
+      ...(origin ? { origin } : {}),
       kind: p.kind,
       risk: p.risk,
       createdAt: p.createdAt,
@@ -161,6 +223,8 @@ async function tenantItems(t: Tenancy, userId: string, kind: "proposal" | "plan"
     // ทุกขั้นต้องผ่านระดับเลขา + สิทธิ์ของคนกด (แบบ executePlan) · ห้องเลขา = ด่านผู้อนุมัติต่อทุกขั้น (R-S1.7a)
     let canApprove = kinds.length > 0 && kinds.every((k) => kindAllowedByAccess(access, k).ok && actorCanConfirmKind(actor, k));
     if (canApprove && roomId) canApprove = (await planApprovalGate(t.tenantId, t.m, p.conversationId, steps, userId)) === null;
+    const sum = inboxSummaryOf(p.title);
+    const origin = origins.get(p.conversationId);
     out.push({
       tenantId: t.tenantId,
       tenantName: t.tenantName,
@@ -168,7 +232,10 @@ async function tenantItems(t: Tenancy, userId: string, kind: "proposal" | "plan"
       id: p.id,
       roomId,
       conversationId: p.conversationId,
-      summary: maskSummary(p.title),
+      summary: sum.text,
+      summaryTruncated: sum.truncated,
+      summaryLength: sum.length,
+      ...(origin ? { origin } : {}),
       createdAt: p.createdAt,
       expiresAt: p.expiresAt,
       canApprove,
