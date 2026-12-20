@@ -1,7 +1,7 @@
 # Lekaa Member API
 
 Machine readable contract: `/api/v1/member/openapi.json` (OpenAPI 3.1.0, no API key needed).
-Base URL: `https://shark.in.th/api/v1/member` - contract version 1.0.0 - 212 operations.
+Base URL: `https://shark.in.th/api/v1/member` - contract version 1.0.0 - 213 operations.
 Generated from the operation registry by `scripts/gen-member-api-docs.mts`. Do not edit by hand: run the script.
 
 ## Who this is for
@@ -128,7 +128,7 @@ Branch on `error.code`, never on the message text. The list is shared by every S
 
 ### Read operations
 
-Safe to call at any time. No `Idempotency-Key`, nothing is written, nothing is audited. 98 of the 212 operations.
+Safe to call at any time. No `Idempotency-Key`, nothing is written, nothing is audited. 98 of the 213 operations.
 
 #### `apikeys.list`
 
@@ -1446,7 +1446,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/member/webhooks" \
 
 ### Write operations
 
-Change data. `Idempotency-Key` is required and every success is written to the audit log with the key name. 106 of the 212 operations.
+Change data. `Idempotency-Key` is required and every success is written to the audit log with the key name. 107 of the 213 operations.
 
 #### `apikeys.create`
 
@@ -1913,7 +1913,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/member/giftcards/123/transfer" \
 
 #### `giftcards.use`
 
-**POST /giftcards/{number}/use** - Charge a sale to a gift card. The PIN is required and too many wrong tries lock the card for a while. What is booked depends on the card's type, fixed when it was sold (`vatTiming`): a money-value card (MONEY_VALUE) is booked with output VAT at use when the shop's book is VAT registered, but no tax invoice is issued by this call - the calling system must issue the tax invoice for the sale itself; a specified-service card (SPECIFIED_SERVICE) already carried output VAT and its tax invoice when it was sold, so the use books no VAT and needs no second tax invoice. For a sale made in SHARK POS, pay with the gift card as a tender at the register instead. · scope: `member.giftcard.sell` · write
+**POST /giftcards/{number}/use** - Charge a sale to a gift card. The PIN is required and too many wrong tries lock the card for a while. What is booked depends on the card's type, fixed when it was sold (`vatTiming`): a money-value card (MONEY_VALUE) is booked with output VAT at use when the shop's book is VAT registered, but no tax invoice is issued by this call - the calling system must issue the tax invoice for the sale itself; a specified-service card (SPECIFIED_SERVICE) already carried output VAT and its tax invoice when it was sold, so the use books no VAT and needs no second tax invoice. A specified-service card sold while the book was not VAT registered and used after it registered is refused (409) until the owner chooses, per card, whether its use carries VAT (`giftcards.preRegVat`): CHARGE books it like a money-value card, NO_VAT books the full amount as revenue without output VAT. For a sale made in SHARK POS, pay with the gift card as a tender at the register instead. · scope: `member.giftcard.sell` · write
 
 Path parameters: `number` (required).
 
@@ -1931,9 +1931,28 @@ curl -sS -X POST "https://shark.in.th/api/v1/member/giftcards/123/use" \
   -d '{"pin":"example pin","satang":1,"saleId":"example saleId"}'
 ```
 
+#### `giftcards.preRegVat`
+
+**POST /giftcards/pre-registration-vat** - Choose, for a specified-service card sold while the shop's book was not VAT registered, whether its use now carries VAT: CHARGE (VAT at use, like a money-value card) or NO_VAT (the service was fully paid before registration; the full amount is revenue without output VAT and the card's share is left out of the bill's tax invoice). Until chosen, such a card cannot be used at a VAT-registered point of sale. Send `number` for one card or `allUndecided: true` for every card still waiting. A reason of at least 5 characters is required and kept in the audit log under the person behind the key or the person who confirmed. A choice can be changed only while the card has not been used since. Not confirmed by a Revenue Department ruling - check with the shop's accountant. · scope: `member.giftcard.manage` · write · AI tool: `member_giftcards_prereg_vat`
+
+| Field | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `number` | string | no | Card number (GC-… or the digits). Leave out with allUndecided. · min length 1 · max length 40 |
+| `allUndecided` | boolean | no | True = every such card of this shop that has no choice yet. |
+| `decision` | enum("CHARGE", "NO_VAT") | yes | - |
+| `reason` | string | yes | Why. At least 5 characters. Kept in the audit log. · min length 5 · max length 500 |
+
+```bash
+curl -sS -X POST "https://shark.in.th/api/v1/member/giftcards/pre-registration-vat" \
+  -H "Authorization: Bearer $SHARK_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{"decision":"CHARGE","reason":"reason for the audit log"}'
+```
+
 #### `giftcards.settings.set`
 
-**PUT /giftcards/settings** - Change gift card settings. Send only what you want to move. Cards already sold keep the expiry they were sold with. · scope: `member.giftcard.manage` · write
+**PUT /giftcards/settings** - Change gift card settings. Send only what you want to move. Cards already sold keep the expiry they were sold with. · scope: `member.giftcard.manage` · write · AI tool: `member_giftcards_settings_set`
 
 | Field | Type | Required | Rules |
 | --- | --- | --- | --- |
@@ -3602,7 +3621,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/member/webhooks" \
 
 ### Danger operations
 
-Hard or impossible to undo. On top of the write rules they need `confirm: true` and a `reason` of at least 5 characters. An AI agent must ask a human before calling these. 8 of the 212 operations.
+Hard or impossible to undo. On top of the write rules they need `confirm: true` and a `reason` of at least 5 characters. An AI agent must ask a human before calling these. 8 of the 213 operations.
 
 #### `apikeys.revoke`
 
@@ -3764,7 +3783,7 @@ curl -sS -X DELETE "https://shark.in.th/api/v1/member/webhooks/123" \
 
 ## AI tools
 
-54 of these operations are also exposed to the SHARK assistant as tools of the `members` skill.
+56 of these operations are also exposed to the SHARK assistant as tools of the `members` skill.
 Read tools run straight away. Write and danger tools never run by themselves: they create a proposal that the shop owner confirms in the app, and only then the very same operation below is executed, with the confirming person's permissions and their name in the audit log. Danger tools need a second confirmation.
 
 The assistant reads member data as a plain staff member with no HR position, so it **never sees sensitive fields**, whatever the key that started the conversation holds.
@@ -3787,7 +3806,9 @@ Tools carrying the destructive flag: `member_merge`, `member_tier_set_manual`.
 | `member_field_layout` | `fields.layout` | read | `member.customer.read` |
 | `member_get` | `members.get` | read | `member.customer.read` |
 | `member_giftcard_balance` | `giftcards.balance` | read | `member.customer.read` |
+| `member_giftcards_prereg_vat` | `giftcards.preRegVat` | write | `member.giftcard.manage` |
 | `member_giftcards_sell` | `giftcards.sell` | write | `member.giftcard.sell` |
+| `member_giftcards_settings_set` | `giftcards.settings.set` | write | `member.giftcard.manage` |
 | `member_history` | `members.history` | read | `member.customer.read` |
 | `member_import_preview` | `members.import.start` | write | `member.customer.import` |
 | `member_link_identity` | `members.identities.link` | write | `member.customer.update` |
@@ -3841,7 +3862,7 @@ curl -sS "https://shark.in.th/api/v1/ai/skills/members" -H "Authorization: Beare
 
 `GET https://shark.in.th/api/v1/ai/skills` lists the skills this shop can use. The member skill is listed only when the shop has an active member system and the key is allowed to call at least one of its tools. A shop without a member system, or a key whose scopes reach none of the tools, gets 404 from `https://shark.in.th/api/v1/ai/skills/members` - the same answer as a skill that does not exist, so nothing leaks about what is behind the wall.
 
-`GET https://shark.in.th/api/v1/ai/skills/members` returns the tools in OpenAI function-calling shape, so they can be handed to the model without conversion. 54 of them come from the operations in this document (35 read, 19 write or danger), and for a key that holds member scopes that is the whole list. The in-app assistant also keeps a few older loyalty tools that predate this API; they have no scope of their own, so a member-scoped key neither sees nor calls them (each has a scoped equivalent here).
+`GET https://shark.in.th/api/v1/ai/skills/members` returns the tools in OpenAI function-calling shape, so they can be handed to the model without conversion. 56 of them come from the operations in this document (35 read, 21 write or danger), and for a key that holds member scopes that is the whole list. The in-app assistant also keeps a few older loyalty tools that predate this API; they have no scope of their own, so a member-scoped key neither sees nor calls them (each has a scoped equivalent here).
 
 ```text
 { "id": "members", "label": "สมาชิก แต้ม และรางวัล", "summary": "...", "tools": [

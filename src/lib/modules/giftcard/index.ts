@@ -60,6 +60,7 @@ export {
   decidePreRegUseVat,
   isPreRegServiceCard,
   PRE_REG_DECISION_MSG,
+  SPECIFIED_SERVICE_NEEDS_LINK_MSG, // TAXOPT2 งาน 4 ◂
   /** ขายบัตรใบใหม่ผ่าน POS (ไม่ให้แต้ม · ลงบัญชีเป็นเงินรับล่วงหน้าเมื่อเปิดสวิตช์ผูกบัญชี) */
   sell,
   /** POS HF-GC ▸ ตาข่ายลงบัญชีหนี้สิน 2110 ของบัตรที่ขายแล้ว (idempotent · consumer giftcard.sold เรียก) ◂ */

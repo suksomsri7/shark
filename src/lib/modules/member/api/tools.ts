@@ -468,6 +468,21 @@ async function summarize(prepared: Prepared, tenantId: string, systemId: string)
       parts.push(`ต้นทุนสูงสุด ฿${((value * count) / 100).toLocaleString("th-TH")}`);
     }
   }
+  // TAXOPT2 งาน 4 ▸ ชนิดบัตร (จุดเกิด VAT) ก่อน → หลัง + ผลที่ตามมา · การเลือกการคิด VAT ของบัตรขายก่อนจด VAT ◂
+  if (op.id === "giftcards.settings.set" && (body.vatTiming === "MONEY_VALUE" || body.vatTiming === "SPECIFIED_SERVICE")) {
+    const gc = await import("@/lib/modules/giftcard");
+    const cur = await gc.getSettings({ tenantId, systemId });
+    const label = (v: string) => (v === "SPECIFIED_SERVICE" ? "บัตรแลกบริการที่ระบุ (VAT ตอนขาย)" : "บัตรมูลค่าเงิน (VAT ตอนใช้)");
+    parts.push(`ชนิดบัตร ${label(cur.vatTiming)} → ${label(body.vatTiming)}${cur.vatTiming === body.vatTiming ? " (เท่าเดิม)" : ""}`);
+    parts.push("มีผลกับบัตรที่ขายหลังจากนี้ · บัตรที่ขายแล้วคงชนิดเดิม");
+    const linkAfter = typeof body.accountingLink === "boolean" ? body.accountingLink : cur.accountingLink;
+    if (body.vatTiming === "SPECIFIED_SERVICE" && !linkAfter) parts.push(`จะไม่สำเร็จ: ${gc.SPECIFIED_SERVICE_NEEDS_LINK_MSG}`);
+  }
+  if (op.id === "giftcards.preRegVat") {
+    parts.push(typeof body.number === "string" ? `บัตร ${body.number}` : "ทุกใบที่ยังไม่ได้เลือก");
+    parts.push(body.decision === "NO_VAT" ? "ไม่คิด VAT ตอนใช้ (ส่วนที่จ่ายด้วยบัตรไม่อยู่ในใบกำกับภาษี/ภ.พ.30)" : "คิด VAT ตอนใช้ (แบบบัตรมูลค่าเงิน)");
+    parts.push("ยังไม่มีคำวินิจฉัยของกรมสรรพากรยืนยัน — ควรถามนักบัญชีก่อน");
+  }
   if (typeof body.reason === "string") parts.push(`เหตุผล: ${body.reason}`);
   return parts.join(" · ");
 }

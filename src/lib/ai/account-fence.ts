@@ -50,6 +50,7 @@ const IRREVERSIBLE_OPS: Record<string, IrreversibleCategory> = {
   "settings.documents.update": "SHOP_SETTINGS",
   "settings.policy.update": "SHOP_SETTINGS",
   "settings.tax.update": "SHOP_SETTINGS",
+  "settings.vat-rounding.update": "SHOP_SETTINGS", // TAXOPT2 ◂
   "settings.compliance.update": "SHOP_SETTINGS",
   "settings.statement-meeting": "SHOP_SETTINGS",
   "settings.assistant-limits.update": "SHOP_SETTINGS",

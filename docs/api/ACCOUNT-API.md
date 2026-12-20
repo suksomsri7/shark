@@ -1,7 +1,7 @@
 # Lekaa Accounting API
 
 Machine readable contract: `/api/v1/account/openapi.json` (OpenAPI 3.1.0, no API key needed).
-Base URL: `https://shark.in.th/api/v1/account` - contract version 1.0.0 - 361 operations.
+Base URL: `https://shark.in.th/api/v1/account` - contract version 1.0.0 - 362 operations.
 Generated from the operation registry by `scripts/gen-account-api-docs.mts`. Do not edit by hand: run the script.
 
 ## Who this is for
@@ -5485,6 +5485,22 @@ curl -sS -X PATCH "https://shark.in.th/api/v1/account/settings/tax" \
   -d '{}'
 ```
 
+#### `settings.vat-rounding.update`
+
+**PATCH /settings/vat-rounding** - Choose how output VAT is rounded on the sales documents of this book: LINE (default; VAT per line) or DOCUMENT (VAT per document and rate group, spread back to the lines). It applies to sales documents created afterwards and to sales drafts when they are next saved; issued documents never change; purchase/expense documents, dormitory bills and POS bills keep their own rounding. Sending the current value changes nothing. No rule was found either way - check with the shop's accountant. Recorded in the audit log under the person behind the key or the person who confirmed. · scope: `account.settings.manage` · write · AI tool: `account_set_vat_rounding`
+
+| Field | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `vatRounding` | enum("LINE", "DOCUMENT") | yes | LINE = round VAT per line (default) · DOCUMENT = round per document and rate group. |
+
+```bash
+curl -sS -X PATCH "https://shark.in.th/api/v1/account/settings/vat-rounding" \
+  -H "Authorization: Bearer $SHARK_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{"vatRounding":"LINE"}'
+```
+
 #### `settings.update`
 
 **PATCH /settings** - Update the company details printed on documents. Only sent fields change. The company stamp, signature and logo images are managed from the app only, never through this API. · scope: `account.settings.manage` · write · AI tool: `account_update_business_settings`
@@ -6148,7 +6164,7 @@ curl -sS -X DELETE "https://shark.in.th/api/v1/account/wht/filings/123/123" \
 
 ## AI tools
 
-298 of these operations are also exposed to the Lekaa assistant as tools. The core bookkeeping tools form the `account` skill; the others are split by area into `account_accountant`, `account_advanced`, `account_approvals`, `account_close`, `account_daily`, `account_documents`, `account_ledger`, `account_marketplace`, `account_money`, `account_payments`, `account_reconcile`, `account_records`, `account_sending`, `account_settings`, `account_stock`, `account_tax`, `account_vat`, `account_wht` so the assistant loads only the tools a request needs. Operations without a tool are listed with the reason in the coverage table kept with the source (T7.1).
+299 of these operations are also exposed to the Lekaa assistant as tools. The core bookkeeping tools form the `account` skill; the others are split by area into `account_accountant`, `account_advanced`, `account_approvals`, `account_close`, `account_daily`, `account_documents`, `account_ledger`, `account_marketplace`, `account_money`, `account_payments`, `account_reconcile`, `account_records`, `account_sending`, `account_settings`, `account_stock`, `account_tax`, `account_vat`, `account_wht` so the assistant loads only the tools a request needs. Operations without a tool are listed with the reason in the coverage table kept with the source (T7.1).
 Read tools run straight away. Write and danger tools never run by themselves: they create a proposal that the shop owner confirms in the app, and only then the very same operation below is executed, with the confirming person's permissions and their name in the audit log. Danger tools need a second confirmation.
 
 `account_report` covers all seven reporting operations through its `kind` argument (`trial-balance`, `profit-loss`, `balance-sheet`, `cash-flow`, `vat-pp30`, `aging`, `general-ledger`).
@@ -6386,6 +6402,7 @@ Read tools run straight away. Write and danger tools never run by themselves: th
 | `account_set_statement_meeting` | `account_close` | `settings.statement-meeting` | write | `account.settings.manage` |
 | `account_set_tax_add_back` | `account_tax` | `chart.set-tax-add-back` | write | `account.chart.manage` |
 | `account_set_vat_credit_carry` | `account_vat` | `periods.vat-credit-carry` | write | `account.period.close` |
+| `account_set_vat_rounding` | `account_tax` | `settings.vat-rounding.update` | write | `account.settings.manage` |
 | `account_set_waste_evidence` | `account_stock` | `stock.waste-evidence` | write | `account.doc.create` |
 | `account_settings` | `account` | `settings.get` | read | `account.doc.view` |
 | `account_settings_audit` | `account_settings` | `audit.list` | read | `account.settings.manage` |
@@ -6467,7 +6484,7 @@ curl -sS "https://shark.in.th/api/v1/ai/skills/account" -H "Authorization: Beare
 
 `GET https://shark.in.th/api/v1/ai/skills` lists the skills this shop can use. The accounting skill is listed only when the shop has an active accounting book and the key is allowed to call at least one of its tools: a key created with an explicit scope list needs at least one `account.*` scope, a key created without any scope list (the older, unrestricted kind) sees them all. A shop without accounting, or a key without the scopes, gets 404 from `https://shark.in.th/api/v1/ai/skills/account` - the same answer as a skill that does not exist.
 
-`GET https://shark.in.th/api/v1/ai/skills/account` returns the 14 core tools in OpenAI function-calling shape, so they can be handed to the model without conversion; the area skills (`account_accountant`, `account_advanced`, `account_approvals`, `account_close`, `account_daily`, `account_documents`, `account_ledger`, `account_marketplace`, `account_money`, `account_payments`, `account_reconcile`, `account_records`, `account_sending`, `account_settings`, `account_stock`, `account_tax`, `account_vat`, `account_wht`) are served the same way at `https://shark.in.th/api/v1/ai/skills/<id>`. Across all of them there are 298 tools (128 read, 170 write or danger):
+`GET https://shark.in.th/api/v1/ai/skills/account` returns the 14 core tools in OpenAI function-calling shape, so they can be handed to the model without conversion; the area skills (`account_accountant`, `account_advanced`, `account_approvals`, `account_close`, `account_daily`, `account_documents`, `account_ledger`, `account_marketplace`, `account_money`, `account_payments`, `account_reconcile`, `account_records`, `account_sending`, `account_settings`, `account_stock`, `account_tax`, `account_vat`, `account_wht`) are served the same way at `https://shark.in.th/api/v1/ai/skills/<id>`. Across all of them there are 299 tools (128 read, 171 write or danger):
 
 ```text
 { "id": "account", "label": "บัญชี", "summary": "...", "tools": [
@@ -6538,7 +6555,7 @@ Model Context Protocol server over the same registry: `POST https://shark.in.th/
 
 Authentication, book selection, scopes and rate limits are the REST ones: `Authorization: Bearer <API key>`, `X-Shark-System` for keys not bound to a book, one call of `tools/call` counts once in the read/write/report bucket of its operation. In addition the shop owner must switch the key on for MCP (Settings > Connections > External apps/API); a key that is not switched on answers 403 `mcp_not_enabled`.
 
-Methods: `initialize`, `ping`, `tools/list`, `tools/call`. `tools/list` returns the tools of this registry that the key's scopes allow (up to 298 tools) with `inputSchema` = the operation's input schema and `annotations.readOnlyHint`. Read tools run at once. **Write and danger tools only create a proposal** that a person in the shop confirms inside SHARK, with the same assistant safety fence (asker's permission, per-role amount limit, two-step confirmation for irreversible work, legal warnings acknowledged only by the person). An `acknowledge` field sent by the client is dropped. The audit log and the change report show "via external assistant <key name>". Not implemented: resources, prompts, sampling, elicitation, server-initiated messages, sessions, OAuth (API keys only).
+Methods: `initialize`, `ping`, `tools/list`, `tools/call`. `tools/list` returns the tools of this registry that the key's scopes allow (up to 299 tools) with `inputSchema` = the operation's input schema and `annotations.readOnlyHint`. Read tools run at once. **Write and danger tools only create a proposal** that a person in the shop confirms inside SHARK, with the same assistant safety fence (asker's permission, per-role amount limit, two-step confirmation for irreversible work, legal warnings acknowledged only by the person). An `acknowledge` field sent by the client is dropped. The audit log and the change report show "via external assistant <key name>". Not implemented: resources, prompts, sampling, elicitation, server-initiated messages, sessions, OAuth (API keys only).
 
 ```json
 {

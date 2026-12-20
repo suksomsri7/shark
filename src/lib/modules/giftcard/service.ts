@@ -1413,7 +1413,7 @@ export async function expireDue(now: Date = new Date()): Promise<{ expired: numb
 
 // ───────────────────────── TAXOPT2 ▸ เจ้าของเลือกการคิด VAT ของบัตรแลกบริการที่ขายก่อนจด VAT ─────────────────────────
 
-export type PreRegDecisionInput = { giftCardId?: string | null; allUndecided?: boolean; decision: GiftCardPreRegUseVat; reason: string };
+export type PreRegDecisionInput = { giftCardId?: string | null; number?: string | null /* TAXOPT2 งาน 4 ▸ REST/ผู้ช่วยอ้างด้วยหมายเลขบัตร ◂ */; allUndecided?: boolean; decision: GiftCardPreRegUseVat; reason: string };
 export const PRE_REG_REASON_MIN = 5;
 /** มีการใช้บัตรหลังการเลือกครั้งล่าสุดแล้วหรือยัง (เลือกแล้วเปลี่ยนได้จนกว่าจะมีการใช้หลังเลือก) */
 async function usedAfterDecision(db: Db, c: { id: string; preRegUseVat: GiftCardPreRegUseVat | null; preRegDecidedAt: Date | null }): Promise<boolean> {
@@ -1427,7 +1427,12 @@ async function usedAfterDecision(db: Db, c: { id: string; preRegUseVat: GiftCard
  */
 export async function decidePreRegUseVat(ctx: GiftCardCtx, actor: MemberActor, input: PreRegDecisionInput): Promise<{ decided: number; skipped: number }> {
   assertManage(actor);
-  if (actor.apiRole || !actor.userId) throw new GiftCardForbiddenError("การเลือกนี้ต้องทำโดยเจ้าของร้าน/ผู้ดูแลที่ล็อกอินเอง — คีย์ API เลือกแทนไม่ได้");
+  // คนจริงเบื้องหลัง: ผู้ใช้ที่ล็อกอิน/ผู้ยืนยันข้อเสนอ · คีย์ API = ผู้ออกคีย์ (AuditLog API_KEY + byUserId · TAXOPT2 งาน 4) ◂
+  const keyId = actor.apiRole ? (actor.keyId ?? null) : null;
+  const humanId = actor.apiRole
+    ? ((keyId ? (await prisma.apiKey.findFirst({ where: { id: keyId, tenantId: ctx.tenantId }, select: { createdById: true } }))?.createdById : null) ?? null)
+    : actor.userId || null;
+  if (!humanId) throw new GiftCardForbiddenError("การเลือกนี้ต้องมีผู้รับผิดชอบที่เป็นคน — ใช้บัญชีผู้ใช้ของเจ้าของร้าน/ผู้ดูแล หรือคีย์ที่มีผู้ออกคีย์");
   const decision = input?.decision;
   if (!PRE_REG_USE_VATS.includes(decision)) throw new GiftCardInputError("เลือก \"คิด VAT ตอนใช้\" หรือ \"ไม่คิด VAT ตอนใช้\" ก่อนบันทึก");
   const reason = String(input?.reason ?? "").trim();
@@ -1438,7 +1443,12 @@ export async function decidePreRegUseVat(ctx: GiftCardCtx, actor: MemberActor, i
     ids = (await prisma.giftCard.findMany({ where: { ...base, preRegUseVat: null }, select: { id: true }, orderBy: { id: "asc" } })).map((c) => c.id);
   } else {
     const id = String(input.giftCardId ?? "").trim();
-    const one = id ? await prisma.giftCard.findFirst({ where: { id, tenantId: ctx.tenantId, systemId: ctx.systemId, kind: "GIFT" }, select: { id: true, vatTiming: true, saleVatSatang: true } }) : null;
+    const num = String(input.number ?? "").trim().toUpperCase();
+    const one = id
+      ? await prisma.giftCard.findFirst({ where: { id, tenantId: ctx.tenantId, systemId: ctx.systemId, kind: "GIFT" }, select: { id: true, vatTiming: true, saleVatSatang: true } })
+      : num
+        ? await prisma.giftCard.findFirst({ where: { number: { in: [num, num.replace(/^GC-/, ""), `GC-${num.replace(/^GC-/, "")}`] }, tenantId: ctx.tenantId, systemId: ctx.systemId, kind: "GIFT" }, select: { id: true, vatTiming: true, saleVatSatang: true } })
+        : null;
     if (!one) throw new GiftCardNotFoundError("ไม่พบบัตรกำนัลใบนี้ในระบบสมาชิกนี้ — รีเฟรชหน้าแล้วลองใหม่");
     if (!isPreRegServiceCard(one)) throw new GiftCardStateError("บัตรใบนี้ไม่ต้องเลือก — เลือกได้เฉพาะบัตรแลกบริการที่ขายตอนร้านยังไม่จด VAT");
     ids = [one.id];
@@ -1456,17 +1466,17 @@ export async function decidePreRegUseVat(ctx: GiftCardCtx, actor: MemberActor, i
         throw new GiftCardStateError("เปลี่ยนการเลือกไม่ได้แล้ว — บัตรใบนี้ถูกใช้หลังการเลือกครั้งก่อน (การใช้นั้นลงบัญชีตามที่เลือกไว้)");
       }
       const at = new Date();
-      await tx.giftCard.update({ where: { id }, data: { preRegUseVat: decision, preRegDecidedAt: at, preRegDecidedById: actor.userId, preRegDecisionReason: reason.slice(0, 500) } });
+      await tx.giftCard.update({ where: { id }, data: { preRegUseVat: decision, preRegDecidedAt: at, preRegDecidedById: humanId, preRegDecisionReason: reason.slice(0, 500) } });
       await tx.auditLog.create({
         data: {
           tenantId: ctx.tenantId,
-          actorType: "USER",
-          actorId: actor.userId,
+          actorType: keyId ? "API_KEY" : "USER",
+          actorId: keyId ?? humanId,
           action: "member.giftcard.preRegUseVat",
           targetType: "GiftCard",
           targetId: id,
           before: { preRegUseVat: c.preRegUseVat, decidedAt: c.preRegDecidedAt?.toISOString() ?? null, decidedById: c.preRegDecidedById, reason: c.preRegDecisionReason } as Prisma.InputJsonValue,
-          after: { preRegUseVat: decision, decidedAt: at.toISOString(), decidedById: actor.userId, reason: reason.slice(0, 500), bulk: !!input.allUndecided } as Prisma.InputJsonValue,
+          after: { preRegUseVat: decision, decidedAt: at.toISOString(), decidedById: humanId, reason: reason.slice(0, 500), bulk: !!input.allUndecided, ...(keyId ? { byUserId: humanId } : {}) } as Prisma.InputJsonValue,
         },
       });
       return true;
