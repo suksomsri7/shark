@@ -2860,7 +2860,7 @@ export async function createPayrollRunV2(ctx: Ctx, viewer: Run2Viewer, input: { 
   return { ok: true, id: out.id, employees: out.employees };
 }
 
-async function runEngineVersion(ctx: Ctx, runId: string): Promise<number | null> {
+export async function runEngineVersion(ctx: Ctx, runId: string): Promise<number | null> {
   if (typeof runId !== "string" || !runId.trim()) return null;
   // รอบที่ H3.4 สร้าง = engineVersion 2 + inputDigest · แถวรุ่น 2 ที่ไม่มีลายนิ้วมือ (ข้อมูลทดสอบของ H3.1 ที่ตั้งคอลัมน์เอง) คงทางเดิม (ด่าน H3.1/H3.2)
   const r = await tenantDb(ctx).hrPayrollRun.findFirst({ where: { id: runId.trim(), tenantId: ctx.tenantId, systemId: ctx.systemId }, select: { engineVersion: true, inputDigest: true } });
