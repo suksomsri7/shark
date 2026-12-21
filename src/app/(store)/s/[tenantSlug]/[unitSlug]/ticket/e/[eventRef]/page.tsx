@@ -10,7 +10,7 @@ import { TbPickForm } from "@/components/ticket-buy/TbPickForm";
 import { TbError, TbShell } from "@/components/ticket-buy/TbShell";
 import { addDays, dayText, hmTh, monName, tbT, wdName, ymdTh } from "@/components/ticket-buy/tb-i18n";
 import { holdTicketAction } from "../../actions";
-import { buyInput, buyLocale, ticketBase } from "../../_buy/req";
+import { buyInput, buyLocale, lastOrderCode, ticketBase } from "../../_buy/req";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { robots: { index: false, follow: false } };
@@ -33,6 +33,8 @@ export default async function TicketPickPage(props: Props) {
   const base = ticketBase(tenantSlug, unitSlug);
   const self = `${base}/e/${encodeURIComponent(eventRef)}`;
   const err = (TICKET_BUY_ERROR_CODES as readonly string[]).includes(one(sp.err)) ? one(sp.err) : null;
+  // HOLD_LIMIT ⇒ ทางไปออเดอร์ค้างจ่าย: รหัสล่าสุดของเครื่อง (tk_last) ⇒ หน้าออเดอร์ · ไม่มี ⇒ หน้ายืนยัน (tk_hold ที่เป็นออเดอร์แล้วพาไปต่อเอง)
+  const last = err === "HOLD_LIMIT" ? await lastOrderCode() : null;
   const keep = (l: string, extra: Record<string, string | null> = {}) => {
     const q = new URLSearchParams();
     for (const [k, v] of Object.entries({ from: fromQ, d: one(sp.d) || null, s: one(sp.s) || null, lang: l, ...extra })) if (v) q.set(k, v);
@@ -90,7 +92,7 @@ export default async function TicketPickPage(props: Props) {
             </h1>
             {r.event.venue ? <p className="break-words text-sm text-[color:var(--color-muted)]">{r.event.venue}</p> : null}
           </div>
-          {err ? <TbError code={err} t={t}>{err === "HOLD_LIMIT" ? <a data-testid="tb-go-order" href={`${base}/checkout?e=${encodeURIComponent(r.event.ref)}&lang=${locale}`} className="font-semibold underline">{t("err.goOrder")}</a> : null}</TbError> : null}
+          {err ? <TbError code={err} t={t}>{err === "HOLD_LIMIT" ? <a data-testid="tb-go-order" href={last ? `${base}/order/${encodeURIComponent(last)}?lang=${locale}` : `${base}/checkout?e=${encodeURIComponent(r.event.ref)}&lang=${locale}`} className="font-semibold underline">{t("err.goOrder")}</a> : null}</TbError> : null}
 
           <section aria-label={t("pick.days")} className="flex flex-col gap-2">
             <div className="grid grid-cols-5 gap-2">
