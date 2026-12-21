@@ -43,7 +43,7 @@ export type HomeData = {
 
 const STATUS_CHIP: Record<string, string> = { CONFIRMED: "ink", PAID: "ink", PART_PAID: "ink", HOLD: "", TRAVELLED: "mu", NO_SHOW: "dg" };
 
-export function PortalHome(p: { shop: string; shopName: string; role: string; data: HomeData; alerts?: ReactNode; quota?: ReactNode }) {
+export function PortalHome(p: { shop: string; shopName: string; role: string; data: HomeData; alerts?: ReactNode; quota?: ReactNode; dev?: boolean }) {
   const t = useTranslations("agent.portal.home");
   const locale = useLocale();
   const d = p.data;
@@ -234,6 +234,18 @@ export function PortalHome(p: { shop: string; shopName: string; role: string; da
           ›
         </span>
       </Link>
+      {/* TRIPS A2.4 b-จอ ▸ นักพัฒนา (API) — เฉพาะ OWNER/ADMIN + สวิตช์ร้านเปิด (หน้าแรกตัดสินจาก portalApiKeys) ◂ */}
+      {p.dev ? (
+        <Link className="mcd" href={`/agent/${p.shop}/developers`} style={{ flexDirection: "row", alignItems: "center", minHeight: 56 }} data-testid="agent-dev-entry">
+          <span className="tx" style={{ flex: 1, minWidth: 0 }}>
+            <b style={{ display: "block" }}>{t("dev")}</b>
+            <small className="mu2">{t("devSub")}</small>
+          </span>
+          <span className="ar" aria-hidden="true">
+            ›
+          </span>
+        </Link>
+      ) : null}
     </>
   );
 }

@@ -450,7 +450,9 @@
       "payNowRow": "Awaiting remittance · {n, plural, one {# booking} other {# bookings}}",
       "statementsLink": "Statements · {n} open ›",
       "pastStatements": "Past statements ›",
-      "stUnavailable": "Couldn’t read statements right now — reload the page and try again"
+      "stUnavailable": "Couldn’t read statements right now — reload the page and try again",
+      "dev": "Developers (API)",
+      "devSub": "Keys for your own system to read products, availability and bookings"
     },
     "err": {
       "NETWORK": "Couldn't send. Check your connection and try again",
@@ -1040,7 +1042,8 @@
       "moneyNone": "No credit details for this account yet — ask the shop",
       "acctOnly": "Accounting sees totals and statements · bookings and to-dos belong to sales",
       "stUnavailable": "Couldn’t read statements right now — reload the page and try again",
-      "stPeriod": "Period {from} – {to}"
+      "stPeriod": "Period {from} – {to}",
+      "devGo": "API keys for developers ›"
     },
     "tbl": {
       "title": "Bookings",
@@ -1250,6 +1253,59 @@
       "general": "All products",
       "image": "Image",
       "open": "Open / download"
+    },
+    "dev": {
+      "title": "Developers (API)",
+      "backHome": "Back to summary",
+      "about": "Let your agency's own system read products, availability with your prices, and your bookings at {shop} using an API key — read-only; it cannot book or cancel.",
+      "keysTitle": "API keys",
+      "count": "{n} of {max} keys active",
+      "emptyTitle": "No keys yet",
+      "emptyBody": "Create your first key below and add it to your system.",
+      "created": "Created",
+      "expires": "Expires",
+      "lastUsed": "Last used",
+      "never": "Never used",
+      "st": {
+        "ACTIVE": "Active",
+        "REVOKED": "Revoked",
+        "EXPIRED": "Expired"
+      },
+      "revoke": "Revoke",
+      "revokeTitle": "Revoke key “{name}”?",
+      "revoke1": "Any system using this key stops working immediately.",
+      "revoke2": "This can't be undone — create a new key if you still need access.",
+      "revokeBtn": "Revoke key",
+      "revoked": "Key revoked",
+      "cancel": "Cancel",
+      "working": "Working…",
+      "newTitle": "Create a new key",
+      "name": "Key name",
+      "namePh": "e.g. Booking website",
+      "ttl": "Valid for",
+      "ttl365": "365 days",
+      "ttl90": "90 days",
+      "create": "Create key",
+      "creating": "Creating…",
+      "nameFirst": "Give the key a name first",
+      "full": "You already have {max} active keys — revoke one you no longer use to create another.",
+      "err": {
+        "NAME": "Key name must be 1–80 characters",
+        "API_DISABLED": "The shop has turned API access off for this account",
+        "GONE": "This key no longer exists — reload the page",
+        "REPLAYED": "Key “{name}” was already created but can't be shown again — revoke it and create a new one"
+      },
+      "oneTitle": "New key “{name}”",
+      "oneWarnTitle": "Shown only once",
+      "oneWarn": "Copy it now — once you close this box or leave the page, you can't see this key again.",
+      "oneKeep": "Keep it secret — never put it in a web page or app your customers can open.",
+      "oneClose": "I've copied it — close",
+      "guideTitle": "How to call the API",
+      "baseUrl": "Base URL",
+      "guideAuth": "Send the key in the Authorization header as a Bearer token · GET only · up to 60 requests per minute per key",
+      "guidePaths": "Available paths",
+      "guideEx": "Example",
+      "guideNoPii": "Responses never include customer names, phone numbers or emails — see travellers in the portal."
     }
   }
 }

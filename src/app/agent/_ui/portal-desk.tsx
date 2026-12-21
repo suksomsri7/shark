@@ -106,7 +106,7 @@ const ALERT_ICON: Record<string, { ic: string; cls: string }> = {
 };
 const ALERTS_ON_DESK = 3;
 
-export function PortalDesk(p: { shop: string; role: string; d: DeskData; table: ReactNode }) {
+export function PortalDesk(p: { shop: string; role: string; d: DeskData; table: ReactNode; dev?: boolean }) {
   const t = useTranslations("agent.portal");
   const locale = useLocale();
   const d = p.d;
@@ -199,6 +199,12 @@ export function PortalDesk(p: { shop: string; role: string; d: DeskData; table: 
             <Link className="lnk" href={`/agent/${p.shop}/media`}>
               {t("desk.mediaGo")}
             </Link>
+            {/* TRIPS A2.4 b-จอ ▸ นักพัฒนา (API) — เฉพาะ OWNER/ADMIN + สวิตช์ร้านเปิด ◂ */}
+            {p.dev ? (
+              <Link className="lnk" href={`/agent/${p.shop}/developers`} data-testid="agent-dev-entry">
+                {t("desk.devGo")}
+              </Link>
+            ) : null}
           </section>
           <DeskQuota shop={p.shop} rows={d.quota} tz={d.tz} />
         </div>
