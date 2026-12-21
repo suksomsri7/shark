@@ -6,7 +6,7 @@
 //   เช่นห้องของคีย์ = เจ้าของร้าน (role OWNER) · หรือสมาชิกห้องเลขาถ้าห้องนั้นมีแถว AiRoom) — ไม่มีกติกาใหม่
 //   การกดยืนยัน/ยกเลิกยังผ่าน `confirmProposalAction` → `executeProposal` (ด่านทั้งหมดเดิม) · `rejectProposalAction` เหมือนข้อเสนอในห้องตัวเอง
 // ต้นทุน: 1 query (ข้อเสนอ PENDING ที่ยังไม่หมดอายุของห้องคีย์) · ไม่มี = จบ · มี = ตรวจการมองเห็นต่อห้อง + ชื่อคีย์ 1 query
-import { tenantDb } from "@/lib/core/db";
+import { prisma, tenantDb } from "@/lib/core/db";
 import type { MembershipCtx } from "@/lib/core/rbac";
 import { canConfirmerSeeConversation } from "./conversations";
 import { conversationCreatorOf } from "./conversation-owner";
@@ -97,4 +97,39 @@ export const isNonMemberConversation = (conversationId: string | null | undefine
   const c = conversationCreatorOf(typeof conversationId === "string" ? conversationId.trim() : "");
   return c?.kind === "apiKey" || c?.kind === "system";
 };
-export const NON_MEMBER_ROOM_NOTE = "ห้องนี้เป็นของผู้ช่วยภายนอกหรืองานอัตโนมัติ — ดูได้อย่างเดียว ส่งข้อความต่อในห้องนี้ไม่ได้ (เริ่มแชทใหม่แทน)";
+/**
+ * รอบแก้ 21 ธ.ค. (a) ▸ ที่มาของห้องนี้ "ตายแล้ว" ไหม — ข้อเสนอ/แผนที่ผู้ช่วยภายนอกเขียนไว้ก่อนคีย์/การเชื่อมถูกเพิกถอน ห้ามยืนยันแล้วทำจริง
+ *   • ห้องของคีย์ API (`k~<keyId>~…`): คีย์ถูกลบ · ถูกเพิกถอน (รวมถูกหมุนไปเป็นคีย์ใหม่) · หมดอายุ ·
+ *     ห้องของ MCP (ชื่อห้องขึ้นต้น `MCP_CONVERSATION_TITLE`) แต่คีย์ถูกปิด MCP แล้ว — ห้องของประตู REST `/api/v1/ai/tools` ไม่ต้องเปิด MCP จึงไม่ตรวจข้อนี้
+ *   • ห้องของการเชื่อม OAuth (`u~…` ที่เป็น `McpOAuthGrant.conversationId` — 1 การเชื่อม = 1 ห้อง): การเชื่อมถูกตัด · เกินอายุสูงสุด
+ *   คืนเหตุ (ไทย) = ปฏิเสธการยืนยัน (ใบ/แผน **คง PENDING** ให้กดปฏิเสธได้) · null = ไม่ใช่ห้องภายนอก หรือที่มายังใช้ได้
+ *   ห้องปกติของคนในร้าน: 1 query (หาแถวการเชื่อมของห้องนั้น · ไม่มี = null) · ห้องงานภายใน `s~` / ห้องรุ่นเดิม = ไม่ query
+ */
+export async function originRevokedNote(tenantId: string, conversationId: string | null | undefined): Promise<string | null> {
+  if (!tenantId || typeof conversationId !== "string" || !conversationId) return null;
+  const c = conversationCreatorOf(conversationId);
+  if (c?.kind === "apiKey") {
+    const db = tenantDb({ tenantId });
+    const k = await db.apiKey.findFirst({ where: { id: c.id }, select: { revokedAt: true, expiresAt: true, mcpEnabledAt: true } });
+    if (!k) return ORIGIN_GONE_NOTE("คีย์ API ที่สร้างรายการนี้ถูกลบไปแล้ว");
+    if (k.revokedAt) return ORIGIN_GONE_NOTE("คีย์ API ที่สร้างรายการนี้ถูกเพิกถอนแล้ว");
+    if (k.expiresAt && k.expiresAt.getTime() <= Date.now()) return ORIGIN_GONE_NOTE("คีย์ API ที่สร้างรายการนี้หมดอายุแล้ว");
+    if (!k.mcpEnabledAt) {
+      const { MCP_CONVERSATION_TITLE } = await import("@/lib/mcp/protocol");
+      const conv = await db.aiConversation.findFirst({ where: { id: conversationId }, select: { title: true } });
+      if (conv?.title?.startsWith(MCP_CONVERSATION_TITLE)) return ORIGIN_GONE_NOTE("คีย์ API ที่สร้างรายการนี้ถูกปิดการใช้กับผู้ช่วยภายนอก (MCP) แล้ว");
+    }
+    return null;
+  }
+  if (c?.kind === "member") {
+    const g = await prisma.mcpOAuthGrant.findFirst({ where: { tenantId, conversationId }, orderBy: { createdAt: "desc" }, select: { revokedAt: true, createdAt: true } });
+    if (!g) return null;
+    if (g.revokedAt) return ORIGIN_GONE_NOTE("แอปภายนอกที่สร้างรายการนี้ถูกตัดการเชื่อมแล้ว");
+    const { grantTooOld } = await import("@/lib/oauth/grants");
+    if (grantTooOld(g.createdAt)) return ORIGIN_GONE_NOTE("การเชื่อมของแอปภายนอกที่สร้างรายการนี้หมดอายุแล้ว");
+  }
+  return null;
+}
+const ORIGIN_GONE_NOTE = (why: string) => `${why} — ยืนยันรายการนี้ไม่ได้ (กดปฏิเสธเพื่อปิดรายการได้)`;
+
+export const NON_MEMBER_ROOM_NOTE ="ห้องนี้เป็นของผู้ช่วยภายนอกหรืองานอัตโนมัติ — ดูได้อย่างเดียว ส่งข้อความต่อในห้องนี้ไม่ได้ (เริ่มแชทใหม่แทน)";

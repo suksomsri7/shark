@@ -12,7 +12,7 @@ import { useLocalSearchParams, useRouter } from "expo-router";
 import FontAwesome6 from "@expo/vector-icons/FontAwesome6";
 import { ChatStreamError, api, apiErrorText, sendChat } from "@/src/api/client";
 import { useT } from "@/src/i18n";
-import { isKeyConversation, originOf } from "@/src/api/secretary";
+import { isNonMemberConversation, originOf } from "@/src/api/secretary";
 import { originText } from "@/src/components/secretary/ApprovalCard";
 import { ChatBubble } from "@/src/components/chat/ChatBubble";
 import { ProposalCard, type ProposalView } from "@/src/components/chat/ProposalCard";
@@ -40,7 +40,7 @@ export default function ChatScreen() {
   const brand = useBrand();
   const params = useLocalSearchParams<{ id: string; title?: string; chips?: string; ro?: string }>();
   const conversationId = params.id;
-  const readOnly = params.ro === "1" || isKeyConversation(conversationId);
+  const readOnly = params.ro === "1" || isNonMemberConversation(conversationId); // (b) k~ + s~ ตรงกับเซิร์ฟเวอร์
   const [originLabel, setOriginLabel] = useState<string | null>(null);
   const headerTitle =
     params.title && params.title.trim() ? params.title : readOnly ? (originLabel ?? tr("sec.origin.keyUnknown")) : "แชท";
@@ -284,6 +284,8 @@ export default function ChatScreen() {
           armed={armedId === item.p.id}
           onConfirm={() => onConfirm(item.p)}
           onReject={() => onReject(item.p.id)}
+          // รอบแก้ 21 ธ.ค. (f) ▸ ห้องดูอย่างเดียว: ไม่มีปุ่มยืนยัน/ไม่ทำแบบเดิม — ชี้ไปกล่องรออนุมัติ (มีด่านอ่านเต็ม + ที่มา)
+          readOnly={readOnly ? { hint: tr("chat.readonly.proposalHint"), action: tr("chat.readonly.openInbox"), onOpen: () => router.push("/secretary/inbox") } : undefined}
         />
       );
     }

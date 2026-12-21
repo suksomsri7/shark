@@ -107,8 +107,9 @@ export async function needsFullView(tenantId: string, m: Pick<MembershipCtx, "ro
  *   ไม่พบ/มองไม่เห็น/ไม่ PENDING = false (executePlan ตอบแบบเดิม) ◂
  */
 export async function planNeedsFullView(tenantId: string, m: Pick<MembershipCtx, "role">, userId: string, planId: string): Promise<boolean> {
-  const row = await tenantDb({ tenantId }).aiPlan.findFirst({ where: { id: planId }, select: { status: true, conversationId: true, createdAt: true } });
+  const row = await tenantDb({ tenantId }).aiPlan.findFirst({ where: { id: planId }, select: { status: true, conversationId: true, createdAt: true, expiresAt: true } });
   if (!row || row.status !== "PENDING") return false;
+  if (row.expiresAt && row.expiresAt.getTime() <= Date.now()) return false; // รอบแก้ 21 ธ.ค. (e) ▸ หมดอายุ = ไม่มีอะไรให้อนุมัติ (executePlan ตอบ/ปิด EXPIRED เอง) ◂
   return approverSees(tenantId, m, userId, row.conversationId, row.createdAt);
 }
 

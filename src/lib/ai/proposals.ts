@@ -42,6 +42,7 @@ import { CHAT_SEND_BODY_MAX, CHAT_SEND_SENDER_NAME, CHAT_SEND_SIGNATURE, chatSen
 import type { DispatchOut } from "./secretary/actions"; // SEC S1.8 (type เท่านั้น — ไม่มีวงโหลด) ◂
 import { logOps } from "@/lib/core/ops";
 import { canActOnApproval, canConfirmerSeeConversation, canSeeConversationById, findVisibleConversation } from "./conversations";
+import { originRevokedNote } from "./key-room-pending"; // รอบแก้ 21 ธ.ค. (a) ◂
 import { visibleSinceFor, visibleSinceForUser, withinSight } from "./secretary/members";
 import {
   accountDestructiveKinds,
@@ -362,6 +363,9 @@ export async function executeProposal(
   if (row.status !== "PENDING") {
     return { ok: false, note: "รายการนี้ถูกดำเนินการหรือปิดไปแล้ว" };
   }
+  // รอบแก้ 21 ธ.ค. (a) ▸ คีย์ API / การเชื่อม OAuth ที่สร้างใบนี้ถูกเพิกถอน/หมดอายุแล้ว ⇒ ไม่ทำ (ใบคง PENDING ให้กดปฏิเสธได้) · ห้องของคนในร้าน = ผ่าน ◂
+  const goneNote = await originRevokedNote(ctx.tenantId, row.conversationId);
+  if (goneNote) return { ok: false, note: goneNote };
 
   // หมดอายุ → ตั้งสถานะ EXPIRED (กันกดของเก่า)
   if (row.expiresAt.getTime() <= Date.now()) {
