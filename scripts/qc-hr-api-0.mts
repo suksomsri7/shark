@@ -258,7 +258,10 @@ async function db(): Promise<void> {
     const nA = (await audits("hr.api.payslip.read")).length;
     const [s1, r1, ot, s2, s3] = [await g("hr_payslips_get", slip), await g("hr_reports_get", { report: "payroll-month", period: "2026-06" }), await g("hr_reports_get", { report: "ot", period: "2026-06" }), await tool(W.payA, "hr_payslips_get", slip), await tool(W.payA, "hr_payslips_history", { employeeId: E.e2, taxYear: 2026 })];
     const au = await audits("hr.api.payslip.read");
-    ck("M3", { mgr: isErr(s1) && isErr(r1), ot: !isErr(ot) && !JSON.stringify(ot.columns).match(/satang|amount|baht/i), pay: s2.runId === runA && s2.netSatang > 0, other: isErr(s3), audit: au.length === nA + 1 && au[0].actorType === "USER" && au[0].actorId === W.payA.id }, JSON.stringify([s1, r1, ot.columns, s2, s3]).slice(0, 300));
+    // the bridge's own gate, not only the service behind it: pay tools are never offered to a MANAGER without the pay right
+    const payTools = ["hr_payslips_get", "hr_payslips_history"];
+    const offer = async (w: Any) => (ACC.toolsOfferedTo(AIA.aiMemberActor(TA, w.id, await mem(w)), payTools) as string[]).length;
+    ck("M3", { gate: (await offer(W.mgrA)) === 0 && (await offer(W.payA)) === 2, mgr: isErr(s1) && isErr(r1), ot: !isErr(ot) && !JSON.stringify(ot.columns).match(/satang|amount|baht/i), pay: s2.runId === runA && s2.netSatang > 0, other: isErr(s3), audit: au.length === nA + 1 && au[0].actorType === "USER" && au[0].actorId === W.payA.id }, JSON.stringify([s1, r1, ot.columns, s2, s3]).slice(0, 300));
     const no: string[] = [];
     for (const w of [W.staff, W.fake]) for (const [id, , a] of [...Q, ["leaves.create", "", { employeeId: E.eS, policyId: polP, fromDate: "2032-01-07", toDate: "2032-01-07" }] as [string, string, Any]]) if (!isErr(await tool(w, TOOL_OF[id]!, a))) no.push(id);
     const lied = await tool({ ...W.staff, as: { role: "OWNER", unitAccess: ["*"], permissions: {} } }, "hr_employees_list");
