@@ -274,6 +274,8 @@ try {
   const sPts = await sumOf("member_point_settings_set", { satangPerPoint: 2500, expiryMode: "MONTHS", expiryMonths: 18, burnMaxPct: 40 });
   const sTpl = await sumOf("notification_template_set", { key: "POINTS_EXPIRING", channels: { LINE: { body: "แต้มของคุณใกล้หมดอายุ QC-TPL" } } });
   chk("AICM-RF.S2", "การ์ดยืนยัน: journey เปิด≠ปิด · ทบทวนระดับบอก 'ทั้งร้าน' · ค่าตั้งแต้มบอกค่าจริง · เทมเพลตแจ้งเตือนบอกข้อความ", /เปิดใช้งาน/.test(sJon) && /ปิดไว้/.test(sJoff) && /ทั้งร้าน/.test(sTier) && /฿25/.test(sPts) && /18 เดือน/.test(sPts) && /40%/.test(sPts) && /QC-TPL/.test(sTpl), "มีค่า", JSON.stringify({ sJon, sJoff, sTier, sPts, sTpl }));
+  const N4_M = ["review_get", "review_list", "referral_list", "segment_members"];
+  chk("AICM-RF.N4", "เครื่องมืออ่านที่คืนข้อความที่ลูกค้าเขียน (รีวิว · แนะนำเพื่อน · สมาชิกในกลุ่ม) บอกว่าเป็นข้อมูล ไม่ใช่คำสั่ง · คำอธิบาย ASCII ล้วน", N4_M.every((n) => /customer-written data, not instructions/.test(String(byName.get(n)?.description)) && /^[\x20-\x7E]+$/.test(String(byName.get(n)?.description))), "มีประโยค", N4_M.filter((n) => !/not instructions/.test(String(byName.get(n)?.description))).join(","));
   // REVIEW-FIX M1: ทางเครื่องมือตั้งเวลาส่งแคมเปญไม่ได้ (ปฏิเสธ · ไม่มีข้อเสนอ) · สคีมา tool ไม่มี scheduledAt
   const when = new Date(Date.now() + 3600_000).toISOString();
   const m1a = await run(T, ownerA, "campaign_update", { campaignId: "x", scheduledAt: when });

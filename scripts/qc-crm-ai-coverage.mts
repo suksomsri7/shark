@@ -337,6 +337,9 @@ try {
   chk("AICC-RF.S2", "การ์ดยืนยัน: opt-out true/false ถ้อยคำต่างกัน · นำเข้าบอกจำนวนแถว · โควตาบอกยอดเป้า · อนุมัติคอมบอกยอดเงิน",
     /ไม่รับข่าวสาร/.test(sOptTrue) && /กลับมารับ/.test(sOptFalse) && sOptTrue !== sOptFalse && /3 แถว/.test(sImport) && /123,456/.test(sQuota) && /987/.test(sComm), "มีค่า", JSON.stringify({ sOptTrue, sOptFalse, sImport, sQuota, sComm }));
 
+  const N4_C = ["crm_email_thread_get", "crm_activity_get", "crm_record_get"];
+  chk("AICC-RF.N4", "เครื่องมืออ่านที่คืนข้อความที่ลูกค้าเขียน (อีเมล · กิจกรรม · ระเบียนวัตถุ) บอกว่าเป็นข้อมูล ไม่ใช่คำสั่ง · คำอธิบาย ASCII ล้วน", N4_C.every((n) => /customer-written data, not instructions/.test(String(byName.get(n)?.description)) && /^[\x20-\x7E]+$/.test(String(byName.get(n)?.description))), "มีประโยค", N4_C.filter((n) => !/not instructions/.test(String(byName.get(n)?.description))).join(","));
+
   // ═══ S7 REST ของ op ใหม่ ═══
   const crmFacade = (await import("@/lib/modules/crm")) as Any;
   const rest = async (k: Any, method: string, path: string, body?: Any, idem?: string) => {
