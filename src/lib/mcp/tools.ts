@@ -18,6 +18,7 @@ import { accountToolInfos } from "@/lib/ai/account-ops";
 import { kanbanToolInfos } from "@/lib/ai/kanban-ops";
 import { memberToolInfos } from "@/lib/modules/member/api/tools";
 import { posToolInfos } from "@/lib/modules/pos/api/tools";
+import { hrToolInfos } from "@/lib/modules/hr/api/tools"; // HRAPI-0 ◂
 import { crmApi } from "@/lib/modules/crm";
 import { generalToolGate, posToolNeedsPosKey } from "@/app/api/v1/ai/general-key-gate";
 import { isGeneralApiKey } from "@/lib/api-keys/route-auth";
@@ -70,6 +71,7 @@ const MODULE_LABEL: [() => { name: string }[], string][] = [
   [memberToolInfos, "สมาชิก"],
   [() => crmApi.crmToolInfos(), "CRM"],
   [posToolInfos, "ขายหน้าร้าน (POS)"],
+  [hrToolInfos, "งานบุคคล"], // HRAPI-0 ◂
 ];
 let moduleOfCache: Map<string, string> | null = null;
 export function moduleLabelOf(name: string): string | null {
@@ -141,7 +143,7 @@ let regInfoCache: Map<string, RegInfo> | null = null;
 function regInfo(): Map<string, RegInfo> {
   if (regInfoCache) return regInfoCache;
   const m = new Map<string, RegInfo>();
-  for (const list of [accountToolInfos(), kanbanToolInfos(), memberToolInfos(), crmApi.crmToolInfos(), posToolInfos()] as { name: string; write: boolean; danger: boolean; batch?: boolean }[][]) {
+  for (const list of [accountToolInfos(), kanbanToolInfos(), memberToolInfos(), crmApi.crmToolInfos(), posToolInfos(), hrToolInfos()] as { name: string; write: boolean; danger: boolean; batch?: boolean }[][]) {
     for (const t of list) m.set(t.name, { write: t.write, danger: t.danger, ...(t.batch ? { batch: true } : {}) });
   }
   // งานบัญชีที่ย้อนกลับไม่ได้ (ออกเลขที่เอกสาร · ปิดงวด …) การ์ดเป็นแบบยืนยันสองชั้น ⇒ ป้าย destructive ด้วย แม้ op ไม่ใช่ kind "danger"

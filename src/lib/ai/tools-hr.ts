@@ -7,7 +7,8 @@
 
 import { capHrToolResult, HR_AI_TEXT } from "@/lib/modules/hr/ai-rules";
 import type { HrToolOut } from "@/lib/modules/hr/ai";
-import { createProposal } from "./proposals";
+import { hrToolInfos, runHrTool, type HrToolCtx } from "@/lib/modules/hr/api/tools"; // HRAPI-0 ◂
+import { createProposal, type ProposalKind } from "./proposals";
 import type { AiTool, ToolCtx } from "./tools";
 import { actorProblem } from "./actor";
 
@@ -37,7 +38,34 @@ function hrTool(def: AiTool["def"], exec: (ctx: ToolCtx, args: unknown) => Promi
   };
 }
 
-/** เครื่องมือ HR 6 ตัว (อ่าน 4 · เสนอ 2) — ลงทะเบียนใน tools.ts ด้วย `...hrTools()` */
+// HRAPI-0 ▸ เครื่องมือจากทะเบียน op ของ REST HR (hr/api/tools.ts) — เพิ่ม op ที่มี `tool` = เครื่องมือเพิ่มเอง ◂
+function registryCtx(ctx: ToolCtx): HrToolCtx {
+  const a = ctx.actor;
+  return {
+    tenantId: ctx.tenantId,
+    systemId: ctx.systemId ?? null,
+    key: a.kind === "apiKey" ? { keyId: a.keyId } : null,
+    person: a.kind === "member" ? { userId: a.userId, role: a.membership.role } : null,
+  };
+}
+export function hrRegistryTools(): AiTool[] {
+  return hrToolInfos().map((info): AiTool => ({
+    ...(info.write ? { action: true as const } : {}),
+    def: { name: info.name, description: info.description, parameters: info.parameters },
+    async execute(ctx: ToolCtx, args: unknown): Promise<string> {
+      const bad = actorProblem(ctx);
+      if (bad) return JSON.stringify({ error: bad });
+      const out = await runHrTool(registryCtx(ctx), info.name, args);
+      if (out.mode === "error") return JSON.stringify({ error: out.error });
+      if (out.mode === "read") return JSON.stringify(out.body);
+      if (!ctx.conversationId) return JSON.stringify({ error: HR_AI_TEXT.th.conversation });
+      const p = await createProposal({ tenantId: ctx.tenantId }, { conversationId: ctx.conversationId, kind: out.kind as ProposalKind, summary: out.summary, payload: out.payload });
+      return JSON.stringify({ proposalId: p.id, summary: out.say, waiting: "user_confirm" });
+    },
+  }));
+}
+
+/** เครื่องมือ HR เขียนมือ 6 ตัว (อ่าน 4 · เสนอ 2) — ลงทะเบียนใน tools.ts ด้วย `...hrTools()` */
 export function hrTools(): AiTool[] {
   return [
     hrTool(

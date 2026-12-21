@@ -177,7 +177,7 @@ export const STATIC_KIND_ACCESS: Record<StaticProposalKind, { module: string; ac
  * MCP batch B ▸ kind ที่ปุ่มเว็บยอม "คีย์ใดคีย์หนึ่ง" (booking/access.ts `bookingActionKeys`) — คนกด/ผู้เสนอผ่านเมื่อถือคีย์ใดก็ได้ในชุด
  *   (ชุดนี้ = ด่านหยาบระดับร้าน · ด่านจริงรายสถานะ/รายสาขา = `canBookingAction` ใน proposals-batch-b.ts) · kind ที่ไม่อยู่ที่นี่ = คีย์เดียวตาม KIND_ACCESS ◂
  */
-export const KIND_ACCESS_ANY_OF: Readonly<Record<string, readonly string[]>> = {
+export const KIND_ACCESS_ANY_OF: Record<string, readonly string[]> = {
   // setStatusAction → CONFIRMED [setStatus | reschedule] · ARRIVED [setStatus | checkin] (เครื่องมือเสนอได้เฉพาะ 2 สถานะนี้)
   booking_set_status: ["booking.appointment.setStatus", "booking.appointment.reschedule", "booking.checkin"],
 };
@@ -221,9 +221,10 @@ export const KIND_ACCESS: Record<string, KindAccess> = { ...STATIC_KIND_ACCESS }
  * เติมส่วนที่ derive จากทะเบียน op — เรียกจาก proposals.ts ตอนโหลดโมดูลเท่านั้น
  * ลำดับเดียวกับของเดิม (ชุดคงที่ก่อน · ทะเบียนทับเมื่อชื่อชน) · เรียกซ้ำได้ (ผลเท่าเดิม)
  */
-export function registerDerivedKinds(input: { access: Readonly<Record<string, KindAccess>>; destructive: readonly string[] }): void {
+export function registerDerivedKinds(input: { access: Readonly<Record<string, KindAccess>>; destructive: readonly string[]; anyOf?: Readonly<Record<string, readonly string[]>> }): void {
   for (const [k, v] of Object.entries(input.access)) KIND_ACCESS[k] = v;
   for (const k of input.destructive) DESTRUCTIVE_KINDS.add(k);
+  for (const [k, v] of Object.entries(input.anyOf ?? {})) KIND_ACCESS_ANY_OF[k] = v; // HRAPI-0 ▸ ปุ่มที่ยอมหลายคีย์ของทะเบียน HR ◂
 }
 
 /** kind นี้รู้จักจริงไหม (มีใน KIND_ACCESS) */

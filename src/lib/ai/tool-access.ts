@@ -28,6 +28,8 @@ import { canReadMember, hasMemberPerm, isUnitScoped, toMemberActor } from "@/lib
 import { membershipCanAccount } from "@/lib/modules/account/api/actor";
 import { memberToolInfos, memberToolScope } from "@/lib/modules/member/api/tools";
 import { posToolInfos, posToolScope } from "@/lib/modules/pos/api/tools"; // POS P3.9 ▸ R1 ◂
+import { hrPersonToolRefusal, hrToolInfos, hrToolScope } from "@/lib/modules/hr/api/tools"; // HRAPI-0 ◂
+import { hrViewerFrom } from "@/lib/modules/hr/api/access"; // HRAPI-0 ◂
 import { accountToolInfos, accountToolScope } from "./account-ops";
 import { kanbanMembershipCan, kanbanToolInfos, kanbanToolScope } from "./kanban-ops";
 import { aiActorMembership, isGeneralKeyActor, type AiActor, type AiApiKeyActor } from "./actor";
@@ -315,6 +317,9 @@ function moduleToolQuery(name: string): AccessQuery | null {
   // POS P3.9 ▸ R1: tool ของทะเบียน POS → op.action (อ่าน = คีย์อ่าน · เขียน = คีย์ของคนกดยืนยัน = posKindAccess) ◂
   const pos = posToolScope(name);
   if (pos) return { module: "pos", action: pos };
+  // HRAPI-0 ▸ เครื่องมือของทะเบียน HR (คีย์ = scope · คน = ด่านของหน้าจอ — membershipToolVerdict) ◂
+  const hr = hrToolScope(name);
+  if (hr) return { module: "hr", action: hr };
   return null;
 }
 
@@ -429,6 +434,11 @@ function membershipToolVerdict(actor: AiActor, name: string, opts: { crmLegacyLe
   if (hand?.memberWholeShop && isUnitScoped(toMemberActor(userId, m))) {
     return { ok: false, reason: "คุณไม่มีสิทธิ์ดูตัวเลขนี้: จำนวนสมาชิกเป็นตัวเลขรวมทั้งร้าน แต่บัญชีนี้เห็นสมาชิกเฉพาะบางสาขา — ค้นสมาชิกรายคนได้ตามปกติ" };
   }
+  // HRAPI-0 ▸ op.action ของ HR เป็น scope ของคีย์ (คนถือไม่ได้) ⇒ คนตัดสินด้วยด่านของหน้าจอ (hr/api/access.ts) ◂
+  if (mod?.module === "hr") {
+    const no = hrPersonToolRefusal(name, hrViewerFrom(m, userId));
+    return no === null ? OK : { ok: false, reason: no };
+  }
   const needs: readonly AccessQuery[] = hand
     ? hand.needs
     : kind
@@ -510,7 +520,7 @@ export function toolModuleOf(name: string): string | null {
 
 /** เครื่องมือของทะเบียน op ที่เป็นการเขียน (op.kind ≠ read) · null = ไม่ใช่เครื่องมือของทะเบียน */
 function registryToolWrite(name: string): boolean | null {
-  for (const infos of [accountToolInfos(), kanbanToolInfos(), memberToolInfos(), crmApi.crmToolInfos(), posToolInfos()]) {
+  for (const infos of [accountToolInfos(), kanbanToolInfos(), memberToolInfos(), crmApi.crmToolInfos(), posToolInfos(), hrToolInfos()]) {
     const t = infos.find((i) => i.name === name);
     if (t) return t.write;
   }

@@ -58,6 +58,8 @@ const humanOnlyNote = (kind: unknown): string | null =>
       ? PLAN_HUMAN_ONLY.void_sale!
       : typeof kind === "string" && kind.startsWith("account.") // ACC T7c ▸ งานบัญชีทุกตัวต้องผ่านรั้วบัญชี (ผู้สั่ง · วงเงิน · สองชั้น · คำเตือน) ทีละใบ — แผนงานรันขั้นผ่าน runKind ซึ่งไม่มีรั้วนี้ ◂
         ? ACCOUNT_PLAN_NOTE
+        : typeof kind === "string" && kind.startsWith("hr.") // HRAPI-0 ▸ kind `hr.*` ทุกตัวต้องผ่านด่านก่อนจองของ HR ทีละใบ ◂
+          ? "ทำรายการงานบุคคลผ่านแผนงานอัตโนมัติไม่ได้ — ให้ผู้ช่วยเสนอทีละรายการแล้วผู้มีสิทธิ์กดยืนยันเอง"
         : typeof kind === "string" && isBatchBKind(kind) // MCP batch B ▸ สรุปของข้อเสนอสร้างจากฐานตอนเสนอ (ขั้นของแผน = ข้อความโมเดล) ⇒ ทีละใบเท่านั้น ◂
           ? "ทำรายการนี้ผ่านแผนงานอัตโนมัติไม่ได้ — ให้ผู้ช่วยเสนอทีละรายการแล้วผู้มีสิทธิ์กดยืนยันเอง"
           : null;

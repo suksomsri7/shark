@@ -28,7 +28,7 @@ import { memberTools } from "./tools-member";
 // CRM C1.10 ▸ สกิล crm (14 tool จากทะเบียน op ของ REST CRM · แทน crm_create_lead รุ่นเขียนมือ) ◂
 import { crmTools } from "./tools-crm";
 import { posTools } from "./tools-pos"; // POS P3.9 ▸ R1 ◂
-import { hrTools } from "./tools-hr"; // HR H4.3 ▸ เครื่องมือ HR 6 ตัว (อ่าน 4 · เสนอ 2) ◂
+import { hrRegistryTools, hrTools } from "./tools-hr"; // HR H4.3 ▸ เครื่องมือ HR 6 ตัว (อ่าน 4 · เสนอ 2) ◂
 // MCP batch A (16 ธ.ค.) ▸ เครื่องมืออ่านของระบบบาง 7 ระบบ (นัด · คิว · แชทลูกค้า · แชทภายใน · คลังความรู้ · คูปอง · สินค้า/สต็อก) ◂
 import { bookingReadTools } from "./tools-booking";
 import { queueReadTools } from "./tools-queue";
@@ -2813,6 +2813,7 @@ function registryTools(): AiTool[] {
     ...posTools(),
     // HR H4.3 ▸ สกิล hr: ใครทำงานวันนี้ · มาสาย · ค่าแรงต่อยอดขาย · วันลาคงเหลือ (อ่านด้วยสิทธิ์ของคนถาม) + ร่างตารางกะ · บันทึกข้อสังเกต (ข้อเสนอ) ◂
     ...hrTools(),
+    ...hrRegistryTools(), // HRAPI-0 ▸ จากทะเบียน op ของ REST HR (kind `hr.*`) ◂
     // CAL1.7 ▸ ปฏิทินส่วนตัวของผู้ใช้ (เตือนฉัน/นัดส่วนตัว · ไม่มีผู้รับ · ไม่ผ่านด่านอนุมัติ — สัญญา 32 §9) ◂
     ...calendarTools(),
     // MCP batch A ▸ อ่านอย่างเดียว 29 ตัว — ด่านสิทธิ์ต่อชื่ออยู่ที่ tool-access.ts (HAND_TOOL_ACCESS · ประตูเว็บเดียวกับหน้านั้น) ◂

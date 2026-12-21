@@ -10,6 +10,7 @@ import { kanbanToolScope } from "@/lib/ai/kanban-ops";
 import { memberToolScope } from "@/lib/modules/member/api/tools";
 import { crmApi } from "@/lib/modules/crm";
 import { isPosHandTool, posToolScope } from "@/lib/modules/pos/api/tools"; // POS P5.2 ▸ fix C (K3 · CD-P52-O2-2) · R1 F1 (CD-P52-O3-1) ◂
+import { hrToolScope } from "@/lib/modules/hr/api/tools"; // HRAPI-0 ◂
 import { isPosFilterScope } from "@/lib/api-keys/scopes"; // POS P5.2 ▸ fix C ◂
 
 type KeyShape = { scopes: readonly string[]; systemId: string | null; scopesMalformed?: boolean };
@@ -21,6 +22,7 @@ export function isModuleScopedTool(toolName: string): boolean {
     kanbanToolScope(toolName) !== null ||
     memberToolScope(toolName) !== null ||
     crmApi.crmToolScope(toolName) !== null ||
+    hrToolScope(toolName) !== null || // HRAPI-0 ▸ คีย์ HR ผูกระบบเสมอ — ตัดสินด้วย scope (toolAllowedForApiKey) ◂
     isPosScopedTool(toolName) // POS P5.2 ▸ fix C: เครื่องมือของทะเบียน POS ตัดสินด้วย scope ของคีย์ (คีย์ pos-read + pos.report.view เรียกได้) ◂
   );
 }

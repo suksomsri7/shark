@@ -20,6 +20,7 @@ import { memberToolAllowedForScopes, memberToolNames } from "@/lib/modules/membe
 // CRM C1.10 ▸ สกิล `crm` — 14 tool จากทะเบียน op ของ REST CRM (R-E.4) ◂
 import { crmApi } from "@/lib/modules/crm";
 import { posToolAllowedForScopes, posToolInfos } from "@/lib/modules/pos/api/tools"; // POS P3.9 ▸ R1 ◂
+import { HR_OP_SKILLS, hrToolAllowedForScopes, hrToolInfos } from "@/lib/modules/hr/api/tools"; // HRAPI-0 ◂
 import { toolRegistry } from "./tools";
 
 /** สกิล 1 ชุด — โครงนี้คือสิ่งที่จะกลายเป็น manifest สาธารณะสำหรับ AI ภายนอก */
@@ -51,7 +52,8 @@ export const CORE_TOOLS = [
   "support_open_case",
 ] as const;
 
-export const SKILLS: Skill[] = [
+// HRAPI-0 ▸ สกิลที่ยังไม่มีเครื่องมือ (บ้านที่เตรียมไว้ให้ใบถัดไป) ไม่ถูกยื่น/โฆษณา — ใส่ชื่อเครื่องมือตัวแรกเมื่อไร สกิลโผล่เอง ◂
+const SKILL_TABLE: Skill[] = [
   {
     id: "sales",
     label: "ขายหน้าร้านและการเงิน",
@@ -455,8 +457,42 @@ export const SKILLS: Skill[] = [
     label: "พนักงานและการลา",
     // HR H4.3 ▸ + 6 เครื่องมือ (อ่าน 4 · เสนอ 2) · ข้อเสนอต้องมีคนยืนยัน ◂
     // HR H4.9 ▸ summary ต้องเป็นอังกฤษล้วน (qc-ai-skills SK-4.2) — "(ข้อเสนอต้องมีคนยืนยัน)" → "(proposals need a human to confirm)" ◂
-    summary: "Staff: who is on today, lateness report, labour cost % of sales, leave balances, pending leave requests, approve or reject leave, add an employee, draft a roster or a private attendance note (proposals need a human to confirm).",
-    tools: ["pending_leaves", "hr_decide_leave", "hr_create_employee", "hr_who_is_on_today", "hr_late_report", "hr_labor_percent", "hr_leave_balance", "hr_draft_roster", "hr_flag_pattern"],
+    summary: "Staff: branches, employee list and profile, HR reports, who is on today, lateness report, labour cost % of sales, leave balances, pending leave requests, approve or reject leave, add an employee, draft a roster or a private attendance note (proposals need a human to confirm).",
+    tools: ["pending_leaves", "hr_decide_leave", "hr_create_employee", "hr_who_is_on_today", "hr_late_report", "hr_labor_percent", "hr_leave_balance", "hr_draft_roster", "hr_flag_pattern",
+      // HRAPI-0 ▸ จากทะเบียน op ของ REST HR — รายชื่อต้องตรงกับ `tool.skill` ของ op เป๊ะ (assertSkillRegistryComplete · fitness F13.21) ◂
+      "hr_units_list", "hr_employees_list", "hr_employees_get", "hr_reports_get"],
+    systems: ["HR"],
+  },
+  // HRAPI-0 ▸ งานบุคคลแบ่งตามหมวด (มติ R5) — คีย์/ผู้ถามไม่ต้องแบกเครื่องมือทั้ง ~170 ตัวพร้อมกัน ◂
+  {
+    id: "hr_time",
+    label: "งานบุคคล: กะ เวลา และการลา",
+    summary: "HR time: shifts, published roster, daily and monthly attendance, leave types, leave requests and balances, file a leave for an employee (a human confirms).",
+    tools: [
+      "hr_shifts_list", "hr_roster_list", "hr_attendance_day", "hr_attendance_month",
+      "hr_leave_policies_list", "hr_leaves_list", "hr_leave_balances_list", "hr_leaves_create",
+    ],
+    systems: ["HR"],
+  },
+  {
+    id: "hr_payroll",
+    label: "งานบุคคล: เงินเดือน",
+    summary: "HR payroll: payslips and yearly payslip history of an employee (pay viewers only, every read is logged).",
+    tools: ["hr_payslips_history", "hr_payslips_get"],
+    systems: ["HR"],
+  },
+  {
+    id: "hr_settings",
+    label: "งานบุคคล: ตั้งค่า",
+    summary: "HR settings: change shifts, leave types, holidays, attendance and payroll settings (a human confirms).",
+    tools: [],
+    systems: ["HR"],
+  },
+  {
+    id: "hr_self",
+    label: "งานบุคคล: ของฉัน",
+    summary: "HR self-service of the signed-in employee: own shifts, attendance, leave, requests and payslips.",
+    tools: [],
     systems: ["HR"],
   },
   {
@@ -572,6 +608,7 @@ export const SKILLS: Skill[] = [
     tools: ["forget_fact"],
   },
 ];
+export const SKILLS: Skill[] = SKILL_TABLE.filter((s) => s.tools.length > 0); // HRAPI-0 ◂
 
 /**
  * เครื่องมือ meta สำหรับโหลดสกิล — อยู่ชั้น service ไม่ใช่ tool ธุรกิจ (ไม่แตะฐานข้อมูล)
@@ -639,7 +676,8 @@ export function toolAllowedForApiKey(
     ((opts.crmLegacyLead === true && toolName === "crm_create_lead") || crmApi.crmToolAllowedForScopes(toolName, scopes)) &&
     // POS P3.9 ▸ R1 มติ 1 (แทนตาราง POS P2.13): tool ของสกิล `sales` ⇐ `op.action` ของทะเบียน POS (sales_summary/sales_by_day ⇐ pos.report.view ·
     //   void_sale ⇐ pos.sale.void · …) · pos_create_sale (เขียนมือ) ⇐ pos.sale.create · คีย์กลางรุ่นเดิม (scope []) ใช้ชื่อเดิมได้ตามเดิม (CD-7) ◂
-    posToolAllowedForScopes(toolName, scopes)
+    posToolAllowedForScopes(toolName, scopes) &&
+    hrToolAllowedForScopes(toolName, scopes) // HRAPI-0 ▸ op.action + scope เพิ่มของ op · ของตัวพนักงานเอง = ไม่ได้ทุกคีย์ ◂
   );
 }
 
@@ -820,6 +858,12 @@ export function assertSkillRegistryComplete(): void {
   const declaredPos = new Set(SKILLS.find((s) => s.id === "sales")?.tools ?? []);
   const missingPos = posToolInfos().map((t) => t.name).filter((n) => !declaredPos.has(n));
   if (missingPos.length > 0) problems.push(`สกิล sales ขาด tool ของทะเบียน POS: ${missingPos.join(", ")}`);
+
+  // HRAPI-0 ▸ เครื่องมือของทะเบียน HR ต้องอยู่ในสกิลที่ op ประกาศ (`tool.skill`) — สกิล hr ถือเครื่องมือเขียนมือด้วยจึงตรวจทางเดียว ◂
+  for (const t of hrToolInfos()) {
+    if (!(HR_OP_SKILLS as readonly string[]).includes(t.skill)) problems.push(`${t.name}: op ประกาศสกิล ${t.skill} ที่ไม่ใช่สกิลของ HR`);
+    else if (!SKILL_TABLE.find((s) => s.id === t.skill)?.tools.includes(t.name)) problems.push(`สกิล ${t.skill} ขาด tool ของทะเบียน HR: ${t.name}`);
+  }
 
   if (problems.length > 0) {
     throw new Error(`ทะเบียนสกิลไม่ครบ/ขัดกัน:\n  - ${problems.join("\n  - ")}`);

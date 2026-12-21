@@ -69,6 +69,7 @@ import {
 // CRM C1.10 ▸ kind `crm.*` เดินผ่านทะเบียน op ของ REST CRM (สะพานอยู่ในโมดูล `crm/api/tools.ts`) ◂
 // POS P3.9 ▸ R1 R3 R4 R5: kind `pos.*` + void_sale (เดิม) + pos_draft_po เดินผ่านสะพานในโมดูล (`pos/api/tools.ts`) · ด่าน R3 ของ pos_create_sale ◂
 import { assertLegacySaleAllowed, dispatchPosKind, isPosKind, posDestructiveKinds, posKindAccess } from "@/lib/modules/pos/api/tools";
+import { dispatchHrOpKind, hrDestructiveKinds, hrKindAccess, hrKindAnyOf, hrOpPreClaim, isHrOpKind } from "@/lib/modules/hr/api/tools"; // HRAPI-0 ▸ kind `hr.*` จากทะเบียน op ของ HR ◂
 import * as scheduledSvc from "./scheduled";
 import { AVAILABLE_FEATURE, systemDef } from "@/lib/systems";
 import { fenceOf, isFenceAckNeeded, type FenceWarning } from "./account-fence"; // ACC T7.6 ◂
@@ -81,7 +82,7 @@ import { DESTRUCTIVE_KINDS, KIND_ACCESS, isBatchBKind, kindAccessKeysOf, isKnown
  * kind ทั้งหมด — รวมของโมดูลบัญชีที่ derive จากทะเบียน op (`account.documents.create` ฯลฯ)
  * ไม่พิมพ์รายชื่อบัญชีซ้ำที่นี่: op เปลี่ยน/เพิ่มเมื่อไร ข้อเสนอเปลี่ยนตามทันที
  */
-export type ProposalKind = StaticProposalKind | `account.${string}` | `kanban.${string}` | `member.${string}` | `crm.${string}` | `pos.${string}`; // POS P3.9 ▸ + pos.* ◂
+export type ProposalKind = StaticProposalKind | `account.${string}` | `kanban.${string}` | `member.${string}` | `crm.${string}` | `pos.${string}` | `hr.${string}`; // POS P3.9 ▸ + pos.* ◂ · HRAPI-0 ▸ + hr.* ◂
 
 type Ctx = { tenantId: string };
 
@@ -100,7 +101,9 @@ registerDerivedKinds({
     ...crmSvc.crmApi.crmKindAccess(),
     // POS P3.9 ▸ R1 มติ 7: kind `pos.*` → op.action ของทะเบียน REST POS (setPrice → pos.product.setPrice · 86 → pos.sale.create · void → pos.sale.void) ◂
     ...posKindAccess(),
+    ...hrKindAccess(), // HRAPI-0 ▸ kind `hr.*` → คีย์ RBAC ของปุ่มจริง ◂
   },
+  anyOf: hrKindAnyOf(), // HRAPI-0 ◂
   destructive: [
     // บัญชี: ทุก op ชนิด `danger` ที่เปิดเป็นเครื่องมือ (ยกเลิกเอกสาร/ยกเลิกการชำระ/เปิดงวด/รวมผู้ติดต่อ)
     ...accountDestructiveKinds(),
@@ -111,6 +114,7 @@ registerDerivedKinds({
     // CRM C1.10 ▸ ทุก op ชนิด danger ของ CRM ที่เปิดเป็นเครื่องมือ ◂
     ...crmSvc.crmApi.crmDestructiveKinds(),
     ...posDestructiveKinds(), // POS P3.9 ▸ R4: pos.sales.void ◂
+    ...hrDestructiveKinds(), // HRAPI-0 ▸ op danger + งานเงิน (tool.risk DESTRUCTIVE) ◂
   ],
 });
 export { DESTRUCTIVE_KINDS } from "./kind-tables";
@@ -431,6 +435,12 @@ export async function executeProposal(
     if (hrNote) return { ok: false, note: hrNote };
   }
 
+  // HRAPI-0 ▸ kind `hr.*`: คนกดไม่มีสิทธิ์ของปุ่มนั้น / มองไม่เห็นพนักงานหรือสาขาของข้อเสนอ ⇒ ปฏิเสธก่อนจอง (คง PENDING · audit) ◂
+  if (isHrOpKind(row.kind)) {
+    const hrOpNote = await hrOpPreClaim({ tenantId: ctx.tenantId, proposalId: row.id, userId: opts?.userId ?? null, role: m.role }, row.kind, row.payload);
+    if (hrOpNote) return { ok: false, note: hrOpNote };
+  }
+
   // MCP batch B ▸ ด่านก่อนจองของ kind ชุด B: แถวยังอยู่ในร้าน · คนกดมองเห็นแถว (สาขา/ห้อง/สมาชิกห้อง) · คีย์รายสาขา/รายสถานะของปุ่มเว็บ ·
   //   สถานะไม่เปลี่ยนตั้งแต่เสนอ — ไม่ผ่าน = ข้อความไทย คง PENDING (คนที่มีสิทธิ์กดทีหลังได้) · dispatch ตรวจซ้ำทุกข้อก่อนลงมือ ◂
   if (isBatchBKind(row.kind)) {
@@ -748,6 +758,12 @@ async function dispatch(
   if (isPosKind(kind)) {
     if (!m) throw new Error("ต้องรู้สิทธิ์ของผู้กดยืนยันก่อนจึงจะทำรายการของระบบขายหน้าร้านได้");
     return dispatchPosKind({ tenantId, ...m, userId: userId ?? "", proposalId }, kind, payload);
+  }
+
+  // HRAPI-0 ▸ kind `hr.*` เดินผ่านทะเบียน op เดียวกับ REST — สิทธิ์ของคนกดอ่านจากฐานใหม่ · idempotencyKey = id ข้อเสนอ ◂
+  if (isHrOpKind(kind)) {
+    if (!m) throw new Error("ต้องรู้สิทธิ์ของผู้กดยืนยันก่อนจึงจะทำรายการพนักงานได้");
+    return dispatchHrOpKind({ tenantId, proposalId, userId: userId ?? null, role: m.role }, kind, payload);
   }
 
   // HR H4.3 ▸ ร่างตารางกะ / บันทึกข้อสังเกต — ลงมือด้วยสิทธิ์ของคนกด (ผู้ดูจากแถว Membership ในฐาน) ผ่าน service ของ HR (stale ⇒ โยน = FAILED ไม่มีแถว) ◂
