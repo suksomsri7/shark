@@ -34,18 +34,25 @@
       "bundle": {
         "hr-read": "Read only",
         "hr-leave": "Read + file leave",
+        "hr-operate": "Day-to-day work",
+        "hr-admin": "HR administrator",
         "hr-payroll-read": "Read + pay data",
+        "hr-payroll-manage": "Payroll work (a person confirms)",
         "custom": "Custom"
       },
       "bundleDesc": {
         "hr-read": "Staff list, roster, attendance, leave (no pay data)",
         "hr-leave": "Read only, plus filing leave for employees (always waits for normal approval)",
-        "hr-payroll-read": "Read only, plus payslips and pay reports (every read is logged)"
+        "hr-operate": "File leave, plus write the roster, file time corrections, overtime and shift swaps, and approve or reject those requests and leave (no pay data)",
+        "hr-admin": "Day-to-day work, plus add and edit employees and change HR settings (no pay data)",
+        "hr-payroll-read": "Read only, plus payslips and pay reports (every read is logged)",
+        "hr-payroll-manage": "Read pay data, plus download files that already exist and propose payroll work — a person in the shop must confirm every proposal before it takes effect"
       },
       "ttl": "Key lifetime",
       "days": "{n} days",
       "noExpiry": "Never expires",
       "consent": "Pay data will leave SHARK — I confirm that the outside system using this key can read the payslips, pay totals, withholding tax and social security of employees",
+      "consentManage": "Pay data will leave SHARK — I confirm that the outside system using this key can read payslips, pay totals, tax, social security and bank transfer files with employees' account numbers, and can propose payroll work for a person in the shop to confirm",
       "issue": "Create key",
       "rawOnce": "Copy this key now — it will not be shown again",
       "done": "Done",

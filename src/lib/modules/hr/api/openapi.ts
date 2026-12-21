@@ -3,7 +3,7 @@
 // 🔴 ไม่มีรายชื่อ endpoint ของตัวเอง — อ่านจาก `HR_OPS` ล้วน ๆ (ทะเบียนเดียว หลายทางออก)
 //    ที่นี่มีแค่ "คำนำของ HR": คีย์ผูกระบบ · ความเป็นส่วนตัว · วันที่ · หน้า · กันซ้ำ · เพดานอัตรา
 import { buildOpenApi as coreBuildOpenApi, type ApiDocInfo, type OpenApiDocument } from "@/lib/api/openapi";
-import type { ApiOp } from "@/lib/api/op";
+import type { HrApiOp } from "./access";
 import { API_RATE_LIMITS } from "@/lib/api/require";
 
 export { jsonSchemaOf } from "@/lib/api/openapi";
@@ -11,14 +11,14 @@ export type { ApiDocInfo, JsonSchema, OpenApiDocument } from "@/lib/api/openapi"
 
 const SERVER_URL = "https://shark.in.th/api/v1/hr";
 /** เวอร์ชันของ "สัญญา" ไม่ใช่ของ build */
-const API_VERSION = "1.0.0";
+const API_VERSION = "1.1.0"; // HRAPI-0: + ช่องทางเครื่องมือ (x-shark-tool-only-operations) · 2 รหัส error
 
 const INFO_DESCRIPTION = [
   "REST API for the SHARK HR system (staff list, shifts, published roster, attendance, leave, and - with a pay key - payslips and pay reports). One API key works inside one HR system (AppSystem of type HR). This first version is read-mostly: the only write is filing a leave request, which always waits for the shop's normal approval.",
   "",
   "Conventions that apply to every operation:",
   "1. Authentication is `Authorization: Bearer <api key>`. Only the shop owner can issue HR keys, from HR > Settings > API keys, and every key is bound to that one HR system. A key not bound to this HR system is refused on every operation, even if it carries hr.* scopes: a shop-wide (unbound) key answers 400 `system_required` without `X-Shark-System` and 403 `scope_missing` with it; a key bound to another system answers 403 `system_mismatch`. If the person who issued the key is no longer the shop owner, every operation answers 403 `forbidden`; ask the owner for a new key.",
-  "2. Bundles: `hr-read` (default: staff list, shifts, roster, attendance, leave - no pay data), `hr-leave` (adds filing a leave request), `hr-payroll-read` (adds payslips and pay reports; the owner must confirm that pay data will leave SHARK). An operation returns 403 `scope_missing` when the key lacks the scope listed as `x-shark-scope` (the missing scope is in `hint`). Reports and filing a leave re-check a second scope inside the operation and answer the same way.",
+  "2. Bundles: `hr-read` (default: staff list, shifts, roster, attendance, leave - no pay data), `hr-leave` (adds filing a leave request), `hr-operate` (adds day-to-day writes and decisions), `hr-admin` (adds employees and settings), `hr-payroll-read` (adds payslips and pay reports), `hr-payroll-manage` (adds existing pay files and payroll proposals). The two payroll bundles need the owner's explicit consent that pay data will leave SHARK, and always expire. A bundle may carry scopes that no operation uses yet; the operations listed here are the whole API. An operation returns 403 `scope_missing` when the key lacks the scope listed as `x-shark-scope` (the missing scope is in `hint`). Reports and filing a leave re-check a second scope inside the operation and answer the same way.",
   "3. Privacy. The API never returns national id or social security numbers, addresses, bank details, phone numbers or e-mail, PINs, photos, GPS positions, devices, notes, leave reasons or who filed a leave. Report columns with statutory ids are always left out; money columns appear only for keys with `hr.payroll.read`. Every payslip and payslip history read, and every report answer that carries money columns (pay reports, and the OT report read with a pay key), is written to the shop's audit log. Never put names or other personal data in a URL: paths and query strings carry ids, dates and filters only.",
   "4. Not found and not allowed look the same: an id of another HR system or shop, an id the key may not see and an unknown id all answer 404 `not_found` with identical bodies. Ended (former) employees: `GET /employees` does not list them; their profile, attendance month, payslips and payslip history answer 404 like an unknown id; they are left out of the attendance day board, `GET /leaves` and `GET /leave-balances`; and no new leave can be filed for them (404). They still appear where history needs them: past published roster rows (`GET /roster`) and the rows of every report, with the same fields as other employees. Do not guess ids; read them from the list operations.",
   "5. Dates are `YYYY-MM-DD` and months `YYYY-MM` in the Asia/Bangkok calendar; a date that does not exist (2026-02-31) answers 422 `validation`. Clock in/out times are ISO-8601 strings in UTC. Times of day in shifts and roster entries are minutes after midnight (`startMin`, `endMin`). Leave days and balances are decimal strings (`\"1.0\"`, `\"0.5\"`).",
@@ -28,6 +28,7 @@ const INFO_DESCRIPTION = [
   "9. Success is `{ data, page?, truncated?, requestId }`. Failure is `{ error: { code, message_th, message_en, hint?, details? }, requestId }` - branch on `error.code`; `message_th` is already worded for a Thai shop owner.",
   `10. Rate limits are per key: ${API_RATE_LIMITS.read.limit} reads, ${API_RATE_LIMITS.write.limit} writes and ${API_RATE_LIMITS.report.limit} report-class reads (reports, payslips, payslip history) per minute (namespace hr, separate from other SHARK modules). A 429 response carries \`Retry-After\`.`,
   "11. Not available through the API on purpose: approving or rejecting anything, clocking in or out, editing employees, PINs and documents, payroll runs, bank transfer files, tax and social security filings, salary certificates, PDFs and CSV/XLSX exports, and the statutory employee register. Those stay in the HR app.",
+  "12. Channels. The same operations are tools for AI assistants over MCP (endpoint `/api/v1/mcp`, same key, after the owner switches MCP on for it): `x-shark-tool` names the tool. A read tool answers at once; every tool that writes only creates a proposal, and nothing changes until a person in the shop confirms it in the app (24 hours). Operations that move money, are statutory or cannot be undone have no REST endpoint: they are listed under `x-shark-tool-only-operations`, and calling their path directly answers 403 `human_confirmation_required` with the tool name in `hint`. Operations that belong to an individual employee answer 403 `person_required` to every key.",
 ].join("\n");
 
 /** ส่วนหัวเอกสารของ API ระบบงานบุคคล */
@@ -47,9 +48,14 @@ const HR_RESPONSE_DESCRIPTIONS: Record<string, string> = {
   "404": "No such operation, or the record does not exist in this HR system or is not available to this key - the same answer for both (`not_found`).",
 };
 
+/** op ที่คีย์เรียก REST ตรงได้จริง — ที่เหลือ (เสนอให้คนยืนยัน · ของตัวพนักงานเอง) ไม่อยู่ใน `paths` */
+export const hrRestOps = (ops: readonly HrApiOp[]): HrApiOp[] => ops.filter((o) => o.hr.channel !== "tool");
+export type HrToolOnlyDoc = { operationId: string; tool: string; scope: string; summary: string; twoStepConfirm: boolean; personOnly: boolean };
+export type HrOpenApiDocument = OpenApiDocument & { "x-shark-tool-only-operations": HrToolOnlyDoc[] };
+
 /** ทะเบียน op ของ HR → เอกสาร OpenAPI 3.1 (บริสุทธิ์ · เรียกซ้ำได้ผลเท่ากันทุกไบต์) */
-export function buildOpenApi(ops: readonly ApiOp[]): OpenApiDocument {
-  const doc = coreBuildOpenApi(ops, HR_DOC_INFO);
+export function buildOpenApi(ops: readonly HrApiOp[]): HrOpenApiDocument {
+  const doc = coreBuildOpenApi(hrRestOps(ops), HR_DOC_INFO);
   for (const item of Object.values(doc.paths)) {
     for (const operation of Object.values(item)) {
       for (const param of operation.parameters) if (param.in === "header" && param.name === "X-Shark-System") param.description = HR_SYSTEM_HEADER_DESCRIPTION;
@@ -59,5 +65,6 @@ export function buildOpenApi(ops: readonly ApiOp[]): OpenApiDocument {
       }
     }
   }
-  return doc;
+  const toolOnly = ops.filter((o) => o.hr.channel === "tool").map((o) => ({ operationId: o.id, tool: o.tool!.name, scope: o.action, summary: o.summary, twoStepConfirm: o.kind === "danger" || o.tool!.risk === "DESTRUCTIVE", personOnly: o.hr.person }));
+  return { ...doc, "x-shark-tool-only-operations": toolOnly };
 }

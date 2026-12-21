@@ -7,6 +7,7 @@
 // 🔴 คำปฏิเสธที่เกิดก่อนเขียนทุกอย่างติดธง nothingWritten (ปล่อยการจองกันซ้ำ — ลองใหม่ด้วยคีย์เดิมได้)
 import { ApiError, nothingWritten } from "@/lib/api/respond";
 import { LEAVE_TEXT } from "../leave";
+import type { HrOpMeta } from "./access";
 
 const NOT_FOUND_TH = "ไม่พบข้อมูลนี้ในระบบงานบุคคล หรือคีย์นี้ไม่มีสิทธิ์ดู";
 const NOT_FOUND_EN = "Not found in this HR system, or not available to this key.";
@@ -20,6 +21,24 @@ export const hrScopeMissing = (scope: string): ApiError =>
 
 /** ปฏิเสธตามกติกาของ HR ที่ scope แก้ไม่ได้ (ใบลาของเจ้าของร้าน · ของผู้ออกคีย์เอง) */
 export const hrForbidden = (th: string, en: string): ApiError => nothingWritten(new ApiError(403, "forbidden", th, en));
+
+/** คนที่กด/ถามไม่มีสิทธิ์ของปุ่มนี้บนหน้าจอ (HRAPI-0) */
+export const hrPersonForbidden = (): ApiError =>
+  hrForbidden("บัญชีนี้ยังไม่มีสิทธิ์ทำรายการนี้ในระบบงานบุคคล — ขอสิทธิ์จากเจ้าของร้าน", "This person does not have the right to do this in the HR system.");
+
+/**
+ * HRAPI-0 · มติ R1 — ด่านช่องทางที่เดียวของทุก op (dispatch.ts เรียกก่อนอ่านเนื้อคำขอ · defineHrOp เรียกซ้ำก่อน handler) · null = ผ่าน
+ *   คีย์ + ของตัวพนักงานเอง = person_required · คีย์ยิง REST ตรงกับ op ที่ต้องมีคนยืนยัน / คีย์เขียนผ่านเครื่องมือเอง = human_confirmation_required
+ */
+export function hrChannelRefusal(op: { kind: string; tool?: { name: string }; hr: Pick<HrOpMeta, "channel" | "person"> }, who: { key: boolean; via: "rest" | "tool" }): ApiError | null {
+  if (!who.key) return null;
+  if (op.hr.person) return nothingWritten(new ApiError(403, "person_required", "รายการนี้เป็นของพนักงานแต่ละคน ต้องทำด้วยบัญชีของตัวเองในแอป คีย์ API ทำแทนไม่ได้", "This belongs to an individual employee and needs that person's own account. API keys cannot do it."));
+  if (op.hr.channel === "tool" || (who.via === "tool" && op.kind !== "read"))
+    return nothingWritten(
+      new ApiError(403, "human_confirmation_required", "รายการนี้ต้องมีคนในร้านกดยืนยันในแอปก่อนเสมอ — คีย์ API สั่งตรงไม่ได้ ให้เสนอผ่านเครื่องมือ MCP แทน", "A person in the shop must confirm this in the app. API keys cannot run it directly; propose it with the MCP tool named in hint.", op.tool ? `ใช้เครื่องมือ ${op.tool.name} (MCP /api/v1/mcp)` : undefined),
+    );
+  return null;
+}
 
 /** ค่าที่ส่งมาใช้ไม่ได้ (ตรวจใน handler — คู่กับ 422 validation ของ zod) */
 export const hrValidation = (th: string, en: string, path: string): ApiError => nothingWritten(new ApiError(422, "validation", th, en, undefined, [{ path, message: th }]));

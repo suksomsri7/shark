@@ -2,9 +2,9 @@
 //   ตัวอ่านเดียวกับหน้าจอ: settings.ts listShifts · roster.ts listRoster · judge.ts loadAttendanceBoard / loadAttendanceMonth
 //   ไม่มีพิกัด · รูป · อุปกรณ์ · หมายเหตุ · คำเตือนของตารางร่าง (serializer R4)
 import { z } from "zod";
-import { endedEmployeeIds, hrKeyViewer } from "../actor";
+import { endedEmployeeIds, hrReadViewer } from "../actor";
 import { hrNotFound, hrUnprocessable } from "../http-errors";
-import { defineHrOp, HR_DAY, HR_MONTH, type ApiOp } from "../op";
+import { defineHrOp, HR_DAY, HR_MONTH, type HrApiOp } from "../op";
 import { serializeAttendanceDay, serializeAttendanceMonth, serializeRosterEntry, serializeShift } from "../serialize";
 import { loadAttendanceBoard, loadAttendanceMonth } from "../../judge";
 import { listRoster } from "../../roster";
@@ -23,11 +23,12 @@ const shiftsList = defineHrOp({
   action: "hr.roster.read",
   summary: "Active shifts of the HR system. With unitId: the shifts of that branch plus the shop-wide ones. Times are minutes after midnight.",
   label: "กะทำงาน",
+  tool: { name: "hr_shifts_list", skill: "hr_time" },
   test: TEST,
   input: z.object({ unitId: ID.optional().describe("Branch id: its shifts plus the shop-wide ones.") }).strict(),
   async handler({ actor, input }) {
     const ctx = { tenantId: actor.tenantId, systemId: actor.systemId };
-    const rows = await listShifts(ctx, { scope: hrScopeOf(hrKeyViewer(actor)) });
+    const rows = await listShifts(ctx, { scope: hrScopeOf(hrReadViewer(actor)) });
     return rows.filter((r) => !input.unitId || r.unitId === null || r.unitId === input.unitId).map(serializeShift);
   },
 });
@@ -40,6 +41,7 @@ const rosterList = defineHrOp({
   action: "hr.roster.read",
   summary: "Published roster entries between from and to (Thai dates, inclusive, at most 31 days), ordered by date and employee. Draft (unpublished) entries are never returned.",
   label: "ตารางกะที่ประกาศแล้ว",
+  tool: { name: "hr_roster_list", skill: "hr_time", hint: "Use hr_shifts_list and hr_employees_list to name the shifts and people." },
   test: TEST,
   input: z
     .object({
@@ -50,7 +52,7 @@ const rosterList = defineHrOp({
     .strict(),
   async handler({ actor, input }) {
     const ctx = { tenantId: actor.tenantId, systemId: actor.systemId };
-    const r = await listRoster(ctx, hrKeyViewer(actor), { from: input.from, to: input.to, unitId: input.unitId ?? null });
+    const r = await listRoster(ctx, hrReadViewer(actor), { from: input.from, to: input.to, unitId: input.unitId ?? null });
     if (!r.ok) throw hrUnprocessable(r.reason);
     return r.entries.filter((e) => e.published === true).map(serializeRosterEntry);
   },
@@ -64,6 +66,8 @@ const attendanceDay = defineHrOp({
   action: "hr.roster.read",
   summary: "Attendance board of one day: per employee the shift slots with clock in/out times (ISO UTC), status and minutes, plus totals. No GPS, photos, devices or notes.",
   label: "การมาทำงานรายวัน",
+  tool: { name: "hr_attendance_day", skill: "hr_time" },
+  hr: { handTool: "hr_who_is_on_today" },
   test: TEST,
   input: z
     .object({
@@ -73,7 +77,7 @@ const attendanceDay = defineHrOp({
     .strict(),
   async handler({ actor, input }) {
     const ctx = { tenantId: actor.tenantId, systemId: actor.systemId };
-    const b = await loadAttendanceBoard(ctx, hrKeyViewer(actor), { day: input.day, unit: input.unitId });
+    const b = await loadAttendanceBoard(ctx, hrReadViewer(actor), { day: input.day, unit: input.unitId });
     if (!b) throw hrNotFound();
     // สาขาที่ขอแต่บอร์ดไม่รู้จัก (สาขาของร้านอื่น/ไม่มีจริง) = ไม่พบ — ไม่ตกไปเป็น "ทุกสาขา" เงียบ ๆ
     if (input.unitId && b.unitSel !== input.unitId) throw hrNotFound();
@@ -100,6 +104,7 @@ const attendanceMonth = defineHrOp({
   action: "hr.roster.read",
   summary: "Attendance calendar of one employee for one month (YYYY-MM) with the monthly summary. An ended employee or an employee of another HR system or shop answers 404 not_found like an unknown id.",
   label: "การมาทำงานรายเดือนของพนักงาน",
+  tool: { name: "hr_attendance_month", skill: "hr_time", hint: "For the whole team use hr_reports_get with report time." },
   test: TEST,
   input: z
     .object({
@@ -110,10 +115,10 @@ const attendanceMonth = defineHrOp({
   async handler({ actor, input }) {
     const ctx = { tenantId: actor.tenantId, systemId: actor.systemId };
     if ((await endedEmployeeIds(ctx)).has(input.employeeId)) throw hrNotFound();
-    const m = await loadAttendanceMonth(ctx, hrKeyViewer(actor), { employeeId: input.employeeId, month: input.month });
+    const m = await loadAttendanceMonth(ctx, hrReadViewer(actor), { employeeId: input.employeeId, month: input.month });
     if (!m) throw hrNotFound();
     return serializeAttendanceMonth(m);
   },
 });
 
-export const ROSTER_OPS: ApiOp[] = [shiftsList, rosterList, attendanceDay, attendanceMonth];
+export const ROSTER_OPS: HrApiOp[] = [shiftsList, rosterList, attendanceDay, attendanceMonth];

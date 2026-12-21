@@ -3,7 +3,7 @@
 // ApiKeysCard.tsx — การ์ด "คีย์ API ของระบบงานบุคคล" ในหน้าตั้งค่า HR (ใบ H4.8 · brief R3 · มติ Q3 · O1)
 //   แสดงเฉพาะเจ้าของร้าน (หน้าเลือกแสดง · เซิร์ฟเวอร์ตรวจซ้ำทุกครั้งใน api/keys.ts)
 //   รายการคีย์ (ชื่อ · prefix · ชุดสิทธิ์ · ป้ายข้อมูลเงินเดือน · วันที่ · สถานะ · ปุ่มเพิกถอนพร้อมยืนยัน)
-//   ฟอร์มออกคีย์: ชื่อ · ชุดสิทธิ์ 3 แบบ (ค่าปริยาย = อ่านอย่างเดียว ไม่มีเงินเดือน) · อายุ 30/90/365/ไม่หมดอายุ ·
+//   ฟอร์มออกคีย์: ชื่อ · ชุดสิทธิ์ 6 แบบ (ค่าปริยาย = อ่านอย่างเดียว ไม่มีเงินเดือน) · อายุ 30/90/365/ไม่หมดอายุ ·
 //     ชุดข้อมูลเงินเดือน ⇒ ช่องยินยอม (O1 "ข้อมูลเงินเดือนจะออกจากระบบ" — ปิดไว้ก่อน) + ห้ามไม่หมดอายุ
 //   สำเร็จ ⇒ คีย์ดิบแสดงครั้งเดียว (state ของการ์ดเท่านั้น · ไม่เก็บ · ไม่ log)
 // 🔴 ข้อความทั้งหมดผ่านคีย์ hr.apiKeys.* · คำปฏิเสธของเซิร์ฟเวอร์แสดงตามรหัส · ปุ่ม ≥ 44px · data-testid ตัวอักษรตรง
@@ -14,7 +14,9 @@ import { formatShortDate } from "@/lib/ui/date";
 
 type ListOk = Extract<Awaited<ReturnType<typeof listHrApiKeysAction>>, { ok: true }>;
 type KeyRow = ListOk["keys"][number];
-const BUNDLES = ["hr-read", "hr-leave", "hr-payroll-read"] as const;
+const BUNDLES = ["hr-read", "hr-leave", "hr-operate", "hr-admin", "hr-payroll-read", "hr-payroll-manage"] as const; // HRAPI-0 ▸ ลำดับ: งานทั่วไปก่อน · เงินเดือน (ต้องยินยอม) ท้ายสุด ◂
+/** ชุดที่แตะข้อมูลเงินเดือน — ต้องติ๊กยินยอม + มีวันหมดอายุ (เซิร์ฟเวอร์ตรวจซ้ำ: HR_CONSENT_SCOPES) */
+const CONSENT_BUNDLES: readonly string[] = ["hr-payroll-read", "hr-payroll-manage"]; // HRAPI-0 ◂
 type BundleId = (typeof BUNDLES)[number];
 const TTLS = [30, 90, 365, 0] as const;
 const btn = "btn btn-primary min-h-[44px] text-sm";
@@ -35,7 +37,7 @@ export function ApiKeysCard({ systemId }: { systemId: string }) {
   const [rawKey, setRawKey] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [confirmId, setConfirmId] = useState<string | null>(null);
-  const pay = bundle === "hr-payroll-read";
+  const pay = CONSENT_BUNDLES.includes(bundle); // HRAPI-0 ◂
 
   const load = useCallback(async () => {
     const r = await listHrApiKeysAction({ systemId });
@@ -170,7 +172,7 @@ export function ApiKeysCard({ systemId }: { systemId: string }) {
         {pay && (
           <label className="flex min-h-[44px] items-start gap-2 text-xs" data-testid="hr-apikeys-consent-label">
             <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} data-testid="hr-apikeys-consent" />
-            <span>{t("consent")}</span>
+            <span>{t(bundle === "hr-payroll-manage" ? "consentManage" : "consent")}</span>{/* HRAPI-0 ◂ */}
           </label>
         )}
         <button type="submit" className={`${btn} self-start`} disabled={busy || !name.trim() || (pay && !consent)} aria-describedby={why ? "hr-apikeys-why" : undefined} data-testid="hr-apikeys-issue">{/* HR VIS-5d ◂ */}

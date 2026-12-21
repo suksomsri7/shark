@@ -3,9 +3,9 @@
 // แยกจาก `../api-key-actions.ts` ("use server" — export ได้เฉพาะ action และข้อสอบเรียก requireTenant() ไม่ได้) — แบบเดียวกับ pos/api/keys.ts
 // กติกาการออกคีย์ (ทางเดียวที่ออกคีย์ที่ REST ของ HR ยอมรับได้ — ดู dispatch.ts):
 //   - ผู้ออก = เจ้าของร้านเท่านั้น (บทบาทใน session + สมาชิกภาพจริงในฐาน · ยอมรับแล้ว) + สิทธิ์แพลตฟอร์ม api.key.create / api.key.revoke
-//   - ผูกระบบ HR นี้เสมอ · ชุดสิทธิ์ต้องเป็น hr-read (ค่าปริยาย) / hr-leave / hr-payroll-read หรือ scope ที่อยู่ในชุดเหล่านี้เท่านั้น
-//     (hr.payroll.create/approve/pay ฯลฯ ไม่มีทางออกเป็นคีย์)
-//   - มี hr.payroll.read ⇒ ต้องติ๊กยินยอม "ข้อมูลเงินเดือนจะออกจากระบบ" (payConsent) และต้องมีวันหมดอายุ (ไม่มี "ไม่หมดอายุ")
+//   - ผูกระบบ HR นี้เสมอ · ชุดสิทธิ์ต้องเป็นชุดใน HR_BUNDLE_IDS (ค่าปริยาย hr-read) หรือ scope ที่อยู่ในชุดเหล่านี้เท่านั้น
+//     (hr.payroll.create/approve/reverse ฯลฯ ไม่มีทางออกเป็นคีย์ — งานเงินเดือนของคีย์ = hr.payroll.write/pay ซึ่ง "เสนอ" ได้อย่างเดียว)
+//   - มี scope เงินเดือน/ไฟล์ (HR_CONSENT_SCOPES) ⇒ ต้องติ๊กยินยอม "ข้อมูลเงินเดือนจะออกจากระบบ" (payConsent) และต้องมีวันหมดอายุ (ไม่มี "ไม่หมดอายุ")
 //   - อายุ 30 / 90 / 365 วัน (0 = ไม่หมดอายุ เฉพาะคีย์ที่ไม่มีข้อมูลเงินเดือน)
 //   - ประวัติ: hr.apikey.issue {keyId, scopes} · hr.apikey.revoke {keyId} (ไม่มีคีย์ดิบ/ชื่อคน) · คีย์ดิบคืนครั้งเดียว ไม่ลงที่ไหน
 import { createApiKey, revokeApiKey } from "@/lib/api-keys/service";
@@ -18,11 +18,13 @@ import { evaluate, type MembershipCtx } from "@/lib/core/rbac";
 export type HrKeyAuth = { user: { id: string }; active: { tenantId: string; role: string; unitAccess: unknown; permissions: unknown } };
 export type HrKeyRefusal = { ok: false; code: "PERMISSION_DENIED" | "VALIDATION" | "NOT_FOUND"; message: string };
 
-export const HR_BUNDLE_IDS: readonly string[] = ["hr-read", "hr-leave", "hr-payroll-read"];
-/** scope ทั้งหมดที่คีย์ของ HR ถือได้ = รวมของ 3 ชุด */
+export const HR_BUNDLE_IDS: readonly string[] = ["hr-read", "hr-leave", "hr-operate", "hr-admin", "hr-payroll-read", "hr-payroll-manage"];
+/** scope ทั้งหมดที่คีย์ของ HR ถือได้ = รวมของทุกชุดข้างบน */
 export const HR_ISSUABLE_SCOPES: readonly string[] = [...new Set(API_SCOPE_BUNDLES.filter((b) => HR_BUNDLE_IDS.includes(b.id)).flatMap((b) => [...b.scopes]))];
 export const HR_KEY_TTL_DAYS: readonly number[] = [30, 90, 365, 0];
-const PAY_SCOPE = "hr.payroll.read";
+/** scope ที่ทำให้ข้อมูลเงินเดือนออกจากระบบ/แตะงานเงินเดือน — ต้องมีคำยินยอมของเจ้าของร้าน + วันหมดอายุ (HRAPI-0) */
+export const HR_CONSENT_SCOPES: readonly string[] = ["hr.payroll.read", "hr.payroll.write", "hr.payroll.pay", "hr.files.read"];
+const needsConsent = (scopes: readonly string[]): boolean => scopes.some((s) => HR_CONSENT_SCOPES.includes(s));
 const NAME_MAX = 60;
 const DAY_MS = 86_400_000;
 /** อักขระที่ห้ามอยู่ในชื่อคีย์ (มติรอบแก้ ข้อ 4): ควบคุม C0/C1 รวม NUL · bidi override/isolate/mark · ตัวแบ่งบรรทัด/ย่อหน้า Unicode */
@@ -67,13 +69,13 @@ export async function issueHrApiKey(auth: HrKeyAuth, input: IssueHrApiKeyInput):
     scopes = expandBundles([bundle]);
   }
   for (const sc of scopes) {
-    if (!isApiScope(sc) || !HR_ISSUABLE_SCOPES.includes(sc)) return refuse("VALIDATION", `คีย์ของระบบงานบุคคลถือสิทธิ์ "${sc}" ไม่ได้ — เลือกจากชุดอ่าน / ยื่นใบลา / ข้อมูลเงินเดือน`);
+    if (!isApiScope(sc) || !HR_ISSUABLE_SCOPES.includes(sc)) return refuse("VALIDATION", `คีย์ของระบบงานบุคคลถือสิทธิ์ "${sc}" ไม่ได้ — เลือกจากชุดสิทธิ์ในหน้าออกคีย์`);
   }
-  const pay = scopes.includes(PAY_SCOPE);
+  const pay = needsConsent(scopes);
   const ttlDays = input.ttlDays;
   if (typeof ttlDays !== "number" || !HR_KEY_TTL_DAYS.includes(ttlDays)) return refuse("VALIDATION", "อายุคีย์ต้องเป็น 30 / 90 / 365 วัน หรือไม่หมดอายุ");
-  if (pay && input.payConsent !== true) return refuse("VALIDATION", "คีย์ที่อ่านข้อมูลเงินเดือนได้ ต้องติ๊กยืนยันว่าข้อมูลเงินเดือนจะออกจากระบบก่อน");
-  if (pay && ttlDays === 0) return refuse("VALIDATION", "คีย์ที่อ่านข้อมูลเงินเดือนได้ต้องมีวันหมดอายุ — เลือก 30 / 90 / 365 วัน");
+  if (pay && input.payConsent !== true) return refuse("VALIDATION", "คีย์ที่ใช้กับข้อมูลเงินเดือนได้ ต้องติ๊กยืนยันว่าข้อมูลเงินเดือนจะออกจากระบบก่อน");
+  if (pay && ttlDays === 0) return refuse("VALIDATION", "คีย์ที่ใช้กับข้อมูลเงินเดือนได้ต้องมีวันหมดอายุ — เลือก 30 / 90 / 365 วัน");
   const expiresAt = ttlDays === 0 ? null : new Date(Date.now() + ttlDays * DAY_MS);
   const made = await createApiKey({ tenantId: g.tenantId }, name, { scopes, systemId: g.systemId, expiresAt, createdById: g.userId });
   await writeAudit({ tenantId: g.tenantId, actorId: g.userId, action: "hr.apikey.issue", targetType: "ApiKey", targetId: made.id, after: { keyId: made.id, scopes } });
@@ -114,7 +116,7 @@ export async function listHrApiKeys(auth: HrKeyAuth, input: { systemId: string }
       name: displayKeyName(r.name),
       prefix: r.prefix,
       bundle: hit ? hit.id : "custom",
-      pay: scopes.includes(PAY_SCOPE),
+      pay: needsConsent(scopes),
       createdAt: r.createdAt.toISOString(),
       lastUsedAt: r.lastUsedAt?.toISOString() ?? null,
       expiresAt: r.expiresAt?.toISOString() ?? null,

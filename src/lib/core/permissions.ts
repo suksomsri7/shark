@@ -601,6 +601,14 @@ const MODULE_DEFS: readonly ModuleDef[] = [
       //   ด่านอ่านของ HR ยอมรับคีย์สองตัวนี้เฉพาะผู้ดูสังเคราะห์ของคีย์ API (userId "apikey:…") — คนที่ถือไว้ไม่ได้อะไรเพิ่ม ◂
       "hr.employee.read": "คีย์ API: อ่านรายชื่อพนักงานแบบไม่มีข้อมูลส่วนตัว (ไม่มีเลขบัตร ที่อยู่ บัญชี เบอร์โทร)", // HR H4.8 ◂
       "hr.roster.read": "คีย์ API: อ่านตารางกะที่ประกาศแล้วและการมาทำงาน", // HR H4.8 ◂
+      // HRAPI-0 ▸ scope งานเขียนของ "คีย์ API" (ให้คนไม่ได้ · ไม่โผล่หน้าตั้งสิทธิ์) — คนใช้คีย์ของปุ่มจริงเสมอ (hr/api/access.ts) ◂
+      "hr.roster.write": "คีย์ API: จัดตารางกะ",
+      "hr.time.write": "คีย์ API: ยื่นคำขอแก้เวลา โอที และสลับกะแทนพนักงาน",
+      "hr.time.decide": "คีย์ API: อนุมัติ/ไม่อนุมัติใบลา แก้เวลา โอที และสลับกะ",
+      "hr.employee.write": "คีย์ API: เพิ่มและแก้ทะเบียนพนักงาน",
+      "hr.settings.write": "คีย์ API: แก้ค่าตั้งของระบบงานบุคคล",
+      "hr.payroll.write": "คีย์ API: เสนองานเงินเดือนให้คนยืนยัน (ทำเองไม่ได้)",
+      "hr.files.read": "คีย์ API: ดาวน์โหลดไฟล์เงินเดือน ไฟล์โอน และแบบยื่นที่สร้างไว้แล้ว",
       "hr.attendance.clock": "ลงเวลาเข้า-ออกแทนพนักงาน",
       "hr.leave.request": "ยื่นใบลา",
       "hr.leave.read": "ดูข้อมูลการลาของทั้งร้าน",
@@ -964,7 +972,10 @@ export type PermissionModuleView = {
 
 // HR H4.8 ▸ permission ที่เป็นของ "คีย์ API" เท่านั้น — อยู่ในทะเบียน (ใช้เป็น scope ได้) แต่ไม่โผล่ในหน้าตั้งสิทธิ์/ระดับของคน
 //   และทางเขียน Membership.permissions ปฏิเสธ (staff/service.ts validatePermissionInput) ◂
-export const API_KEY_ONLY_PERMISSIONS: ReadonlySet<string> = new Set(["hr.employee.read", "hr.roster.read"]); // HR H4.8 ◂
+export const API_KEY_ONLY_PERMISSIONS: ReadonlySet<string> = new Set([
+  "hr.employee.read", "hr.roster.read", // HR H4.8 ◂
+  "hr.roster.write", "hr.time.write", "hr.time.decide", "hr.employee.write", "hr.settings.write", "hr.payroll.write", "hr.files.read", // HRAPI-0 ◂
+]);
 /** HR H4.8 ▸ คีย์นี้ให้ "คน" ได้ไหม (คีย์ของคีย์ API เท่านั้น = ไม่ได้) ◂ */
 export const isApiKeyOnlyPermission = (key: string): boolean => API_KEY_ONLY_PERMISSIONS.has(key); // HR H4.8 ◂
 

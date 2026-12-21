@@ -53,6 +53,10 @@ export const API_ERROR_CODES = [
   // T0.4 — การกระทำมีคำเตือนตามกฎหมายที่ต้องกดยืนยันก่อน (ไม่ใช่การบล็อก) ⇒ 409 + `error.warnings[]` (รูปเดียวกับจอ/เลขา AI)
   //   ส่งซ้ำพร้อม `acknowledge: [code…]` ใน body (ใช้ Idempotency-Key เดิมได้ — ยังไม่ได้เขียนอะไร)
   "legal_ack_required",
+  // HRAPI-0 — งานที่ต้องมี "คน" กดยืนยันในแอปเสมอ (เงินเดือน · แบบยื่น · ย้อนกลับไม่ได้): คีย์ API เรียก REST ตรงไม่ได้ ใช้เครื่องมือ MCP เสนอแทน
+  "human_confirmation_required",
+  // HRAPI-0 — op ของ "ตัวพนักงานเอง" (`/me/*`): คีย์ API ไม่ใช่คน จึงไม่มีสิทธิ์ใดเปิดทางนี้ได้
+  "person_required",
 ] as const;
 
 export type ApiErrorCode = (typeof API_ERROR_CODES)[number];

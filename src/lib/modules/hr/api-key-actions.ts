@@ -46,7 +46,7 @@ export async function listHrApiKeysAction(input: { systemId: string }) {
   }
 }
 
-/** ออกคีย์ — {systemId, name, bundle (hr-read|hr-leave|hr-payroll-read), ttlDays (30|90|365|0), payConsent?} */
+/** ออกคีย์ — {systemId, name, bundle (HR_BUNDLE_IDS), ttlDays (30|90|365|0), payConsent?} */
 export async function issueHrApiKeyAction(input: { systemId: string; name: string; bundle: string; ttlDays: number; payConsent?: boolean }) {
   try {
     if (!isRecord(input)) return { ok: false as const, code: "VALIDATION" as const, message: "ข้อมูลที่ส่งมาไม่ถูกต้อง" };

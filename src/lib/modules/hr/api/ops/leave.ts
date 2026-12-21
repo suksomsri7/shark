@@ -5,12 +5,14 @@
 //   🔴 ไม่มีช่องเหตุผล (อาจเป็นข้อมูลสุขภาพ — Q5) · ไม่มีไฟล์แนบ · ช่องที่ไม่รู้จัก = 422 · ต้องมี Idempotency-Key (แกน)
 import { z } from "zod";
 import { withExtra } from "@/lib/api/respond";
-import { endedEmployeeIds, hrIssuerId, hrKeyCan, hrKeyViewer, isEndedEmployee, isShopOwner } from "../actor";
-import { hrForbidden, hrNotFound, hrScopeMissing, hrValidation, leaveRefusalHttp } from "../http-errors";
-import { defineHrOp, HR_DAY, type ApiOp } from "../op";
+import { evaluate } from "@/lib/core/rbac";
+import { endedEmployeeIds, hrOpUserId, hrPersonOf, hrReadViewer, isEndedEmployee, isShopOwner } from "../actor";
+import { hrForbidden, hrNotFound, hrValidation, leaveRefusalHttp } from "../http-errors";
+import { defineHrOp, HR_DAY, type HrApiOp, type HrTargetCtx } from "../op";
 import { serializeLeave, serializeLeavePolicy, serializeLeaveBalances } from "../serialize";
 import { leaveDetailsMany, teamLeaveBalances, LEAVE_TEXT } from "../../leave";
-import { leaveItemsForViewer } from "../../privacy";
+import { plainText } from "../../ai-rules";
+import { hrPageAccessOf, leaveItemsForViewer } from "../../privacy";
 import { employeeUnitsOf, hrScopeOf, unitTargetOf } from "../../scope";
 import { getEmployee, HrLeaveRequestError, requestLeave } from "../../service";
 import { listLeavePolicies } from "../../settings";
@@ -32,11 +34,12 @@ const policiesList = defineHrOp({
   action: "hr.leave.read",
   summary: "Active leave types of the HR system (category, quota, half-day and hour rules). Use id as policyId when filing a leave.",
   label: "ประเภทการลา",
+  tool: { name: "hr_leave_policies_list", skill: "hr_time" },
   test: TEST,
   input: z.object({}).strict(),
   async handler({ actor }) {
     const ctx = { tenantId: actor.tenantId, systemId: actor.systemId };
-    return (await listLeavePolicies(ctx, { scope: hrScopeOf(hrKeyViewer(actor)) })).map(serializeLeavePolicy);
+    return (await listLeavePolicies(ctx, { scope: hrScopeOf(hrReadViewer(actor)) })).map(serializeLeavePolicy);
   },
 });
 
@@ -48,11 +51,12 @@ const leavesList = defineHrOp({
   action: "hr.leave.read",
   summary: "Leave requests. status=PENDING (default): the requests waiting for a decision. status=HISTORY: the 100 most recently filed requests of any status. Ordered by fromDate (newest first) then id. Leave of ended employees, reasons, who filed and attachments are never returned. truncated: true when the list hit its limit of 100.",
   label: "ใบลา",
+  tool: { name: "hr_leaves_list", skill: "hr_time" },
   test: TEST,
   input: z.object({ status: z.enum(["PENDING", "HISTORY"]).optional().describe("PENDING (default) or HISTORY.") }).strict(),
   async handler({ actor, input }) {
     const ctx = { tenantId: actor.tenantId, systemId: actor.systemId };
-    const viewer = hrKeyViewer(actor);
+    const viewer = hrReadViewer(actor);
     const all = await leaveItemsForViewer(ctx, viewer);
     const items = input.status === "HISTORY" ? all.history : all.pending;
     const details = await leaveDetailsMany(ctx, viewer, items.map((i) => i.id));
@@ -74,6 +78,8 @@ const balancesList = defineHrOp({
   action: "hr.leave.read",
   summary: "Leave balances of every working employee for one leave year, per leave type: granted, carried, used, adjusted, expired, balance, pending and available days (decimal strings).",
   label: "ยอดวันลาคงเหลือ",
+  tool: { name: "hr_leave_balances_list", skill: "hr_time" },
+  hr: { handTool: "hr_leave_balance" },
   test: TEST,
   input: z
     .object({
@@ -84,7 +90,7 @@ const balancesList = defineHrOp({
   async handler({ actor, input }) {
     const ctx = { tenantId: actor.tenantId, systemId: actor.systemId };
     const year = input.year ?? Number(new Date(Date.now() + 7 * 3_600_000).toISOString().slice(0, 4));
-    const t = await teamLeaveBalances(ctx, hrKeyViewer(actor), { year, unitId: input.unitId ?? null });
+    const t = await teamLeaveBalances(ctx, hrReadViewer(actor), { year, unitId: input.unitId ?? null });
     if (!t) throw hrNotFound();
     const data = serializeLeaveBalances(t);
     return t.rows.length >= TEAM_CAP ? withExtra(data, { truncated: true }) : data;
@@ -108,6 +114,21 @@ const OWNER_EN = "Leave of the shop owner cannot be filed through the API (it wo
 const NEED_KIND_TH = "ต้องระบุประเภทการลา (policyId) หรือหมวดการลา (type)";
 const KIND_MISMATCH_TH = "หมวดการลา (type) ไม่ตรงกับประเภทการลาที่เลือก (policyId)";
 
+/**
+ * พนักงานของใบลาในสายตาของผู้กระทำ (กติกายื่นแทนของหน้าจอ — actions.ts requestLeaveAction): ในระบบนี้ · ยังทำงานอยู่ · สาขา ณ วันเริ่มลา + คีย์ ณ สาขานั้น
+ *   null = ไม่พบ/ไม่มีสิทธิ์ (คำตอบเดียวกัน)
+ */
+async function leaveEmployeeOf(c: Pick<HrTargetCtx, "actor" | "ctx">, employeeId: string, fromDate: string) {
+  const emp = await getEmployee(c.ctx, employeeId);
+  if (!emp || isEndedEmployee(emp)) return null; // พ้นสภาพแล้ว = เหมือน id ที่ไม่มี (มติรอบแก้ ข้อ 5)
+  const units = await employeeUnitsOf(c.ctx, emp.id);
+  const t = units ? unitTargetOf(hrScopeOf(hrReadViewer(c.actor)), units, new Date(`${fromDate}T00:00:00Z`)) : null;
+  if (!t?.ok) return null;
+  const person = hrPersonOf(c.actor);
+  if (person && !evaluate(person, { module: "hr", action: "hr.leave.request", ...(t.unitId ? { unitId: t.unitId } : {}) })) return null;
+  return emp;
+}
+
 const leavesCreate = defineHrOp({
   id: "leaves.create",
   method: "POST",
@@ -116,6 +137,18 @@ const leavesCreate = defineHrOp({
   action: "hr.leave.request",
   summary: "File a leave request for an employee. It is created PENDING (the answer carries the stored status) and goes through the shop's normal approval; nothing is approved here. Needs hr.leave.request and hr.leave.decide (the app's rule for filing on someone's behalf). No reason field: medical details stay out of the API. Requires Idempotency-Key and Content-Type: application/json (415 otherwise).",
   label: "ยื่นใบลาแทนพนักงาน",
+  tool: { name: "hr_leaves_create", skill: "hr_time", hint: "Read hr_leave_policies_list first for the policyId." },
+  hr: {
+    // กติกายื่นแทนของหน้าจอ (actions.ts requestLeaveAction): hr.leave.request + (hr.employee.create | hr.leave.decide) + สาขา ณ วันเริ่มลา
+    needs: ["hr.leave.decide"],
+    personGate: (v) => hrPageAccessOf(v).leaveOnBehalf,
+    target: async ({ actor, ctx, input }) => {
+      const emp = await leaveEmployeeOf({ actor, ctx }, String(input.employeeId), String(input.fromDate));
+      if (emp && (await isShopOwner(actor.tenantId, emp.linkedUserId ?? null))) throw hrForbidden(OWNER_TH, OWNER_EN);
+      return emp ? { ok: true, label: `${plainText(emp.name)} · ${input.fromDate === input.toDate ? input.fromDate : `${input.fromDate} ถึง ${input.toDate}`}` } : { ok: false };
+    },
+    doneTh: "ยื่นใบลาแล้ว — รออนุมัติตามขั้นตอนปกติ",
+  },
   test: TEST,
   input: createInput,
   auditTarget: ({ data }) => {
@@ -123,22 +156,15 @@ const leavesCreate = defineHrOp({
     return typeof id === "string" ? { targetType: "HrLeave", targetId: id } : null;
   },
   async handler({ actor, input }) {
-    // กติกายื่นแทนของหน้าจอ (actions.ts requestLeaveAction): hr.leave.request + (hr.employee.create | hr.leave.decide) + สาขา ณ วันเริ่มลา
-    if (!hrKeyCan(actor, "hr.leave.decide")) throw hrScopeMissing("hr.leave.decide");
     if (!input.policyId && !input.type) throw hrValidation(NEED_KIND_TH, "Send policyId or type.", "policyId");
     const ctx = { tenantId: actor.tenantId, systemId: actor.systemId };
-    const issuer = hrIssuerId(actor);
-    const emp = await getEmployee(ctx, input.employeeId);
-    // พ้นสภาพแล้ว = 404 เหมือน id ที่ไม่มี (มติรอบแก้ ข้อ 5 — ไม่ใช่ 422 "พ้นสภาพ")
-    if (!emp || isEndedEmployee(emp)) throw hrNotFound();
-    if (emp.linkedUserId && (emp.linkedUserId === issuer || (await isShopOwner(actor.tenantId, emp.linkedUserId)))) throw hrForbidden(OWNER_TH, OWNER_EN);
-    const units = await employeeUnitsOf(ctx, emp.id);
-    if (!units) throw hrNotFound();
-    const t = unitTargetOf(hrScopeOf(hrKeyViewer(actor)), units, new Date(`${input.fromDate}T00:00:00Z`));
-    if (!t.ok) throw hrNotFound();
+    const filer = await hrOpUserId(actor); // ผู้ยื่นแทน = ผู้ออกคีย์ / คนที่กดยืนยัน
+    const emp = await leaveEmployeeOf({ actor, ctx }, input.employeeId, input.fromDate);
+    if (!emp) throw hrNotFound();
+    if (await isShopOwner(actor.tenantId, emp.linkedUserId ?? null)) throw hrForbidden(OWNER_TH, OWNER_EN);
     let type = input.type;
     if (input.policyId) {
-      const pol = (await listLeavePolicies(ctx, { scope: hrScopeOf(hrKeyViewer(actor)) })).find((p) => p.id === input.policyId);
+      const pol = (await listLeavePolicies(ctx, { scope: hrScopeOf(hrReadViewer(actor)) })).find((p) => p.id === input.policyId);
       if (!pol) throw leaveRefusalHttp(LEAVE_TEXT.policyNf);
       if (type && type !== pol.category) throw hrValidation(KIND_MISMATCH_TH, "type does not match the category of policyId.", "type");
       type = pol.category;
@@ -153,10 +179,10 @@ const leavesCreate = defineHrOp({
         halfDay: input.halfDay ?? null,
         hours: input.hours ?? null,
         reason: null,
-        actorUserId: issuer,
+        actorUserId: filer,
       });
       // สถานะที่บันทึกจริง (ไม่ใช่ค่าคงที่ — มติรอบแก้ ข้อ 6) · ผู้ดูสังเคราะห์ถือ hr.leave.decide ⇒ เห็นแถวนี้เสมอ
-      const stored = (await leaveDetailsMany(ctx, hrKeyViewer(actor), [made.id])).get(made.id);
+      const stored = (await leaveDetailsMany(ctx, hrReadViewer(actor), [made.id])).get(made.id);
       return { id: made.id, status: stored && stored.ok ? String(stored.item.status) : "PENDING" };
     } catch (e) {
       if (e instanceof HrLeaveRequestError) throw leaveRefusalHttp(e.message);
@@ -165,4 +191,4 @@ const leavesCreate = defineHrOp({
   },
 });
 
-export const LEAVE_OPS: ApiOp[] = [policiesList, leavesList, balancesList, leavesCreate];
+export const LEAVE_OPS: HrApiOp[] = [policiesList, leavesList, balancesList, leavesCreate];

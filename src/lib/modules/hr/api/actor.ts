@@ -1,18 +1,23 @@
-// actor.ts — "คีย์ API" ของระบบงานบุคคลกลายเป็นผู้อ่านของ HR ได้อย่างไร (ใบ H4.8 · brief R2 · มติ Q2 · มติ 14 พ.ย. ข้อ 4)
+// actor.ts — ผู้กระทำของ op งานบุคคล → ผู้ดู/ผู้ใช้ที่บริการของ HR รู้จัก (ใบ H4.8 · HRAPI-0 มติ R2)
 //
-// สองแบบของผู้อ่าน (เลือกตามชนิดของตัวอ่านของ HR — brief F5):
-//   1) ตัวอ่านที่ตัดสินจาก "ผู้ดูที่ส่งมา" (ตารางกะ · บอร์ดลงเวลา · โปรไฟล์ · ใบลา · ยอดวันลา · ค่าตั้ง) ⇒ ผู้ดูสังเคราะห์ต่อคีย์
+// ผู้กระทำ 3 แบบ (ทุก op ใช้ฟังก์ชันชุดเดียวกัน):
+//   (ก) คีย์ API ทาง REST · (ข) คีย์ API ทาง MCP/ประตูเครื่องมือ (`hrToolKeyActor` โหลดผู้ออกจากแถวคีย์) → ผู้ออกคีย์ต้องยังเป็นเจ้าของร้าน (ยอมรับแล้ว)
+//       ไม่ใช่ = 403 forbidden ข้อความคงที่ · scope ของคีย์ตรวจก่อนเสมอ (แกน + `needs`)
+//   (ค) คน (`assistant` = ถามผู้ช่วย · `user` = กดยืนยันข้อเสนอ) → แถว Membership ในฐาน ณ คำขอนี้ (`loadHrPerson`) — ไม่เชื่อสิทธิ์ที่ส่งมา
+//
+// ผู้ดูที่ส่งให้บริการ:
+//   `hrOpViewer(actor)`   สมาชิกภาพจริง: คีย์ = เจ้าของร้านผู้ออก · คน = คนนั้น — **งานเขียนทุกตัว + ตัวอ่านใหม่** (ผลต้องผ่าน serializer แบบ allow-list เสมอ)
+//   `hrOpUserId(actor)`   User.id จริงของคนนั้น (คอลัมน์ …ById ไม่มี FK ในฐาน แต่ห้ามใส่ "apikey:…" — ประวัติต้องชี้คนจริง)
+//   `hrReadViewer(actor)` ตัวอ่าน 10 ตัวของ H4.8 ที่ตัดสินจาก "ผู้ดูที่ส่งมา": คน = คนนั้น (สาขา/เงินเดือนเท่าหน้าจอ) · คีย์ = ผู้ดูสังเคราะห์เดิม
 //      `{ role: "STAFF", unitAccess: ["*"], permissions: scope ของคีย์ (ตัด hr.payroll.read), userId: "apikey:<keyId>" }`
-//      ไม่ใช่คนจริง ⇒ ไม่มีแถว "ของตัวเอง" · ไม่มีวันเป็น MANAGER/OWNER · ไม่เห็นข้อมูลอ่อนไหว (seeSensitive ต้องมี hr.payroll.read)
-//   2) ตัวอ่านที่อ่านสมาชิกภาพจริงจากฐาน (รายงาน · สลิป) ⇒ `hrIssuerViewer` = สมาชิกภาพปัจจุบันของผู้ออกคีย์ (createdById)
-//      ใช้เฉพาะ ops/reports.ts + ops/payslips.ts · ผลผ่าน serializer แบบ allow-list ตาม scope ของคีย์เสมอ (มติ Q2)
-// ด่านร่วมของทุก op (`assertHrIssuer` ใน op.ts): ผู้ออกคีย์ต้องยังเป็นเจ้าของร้านที่ยอมรับแล้ว — ไม่ใช่ = 403 forbidden (ข้อความคงที่)
+//      (คงไว้เพื่อให้คำตอบ REST เดิมไม่เปลี่ยน และไม่เห็นข้อมูลอ่อนไหวแม้ก่อนถึง serializer) · ห้ามใช้กับงานเขียน
 // 🔴 คีย์ที่ไม่ได้ผูกระบบ HR นี้ (คีย์กลาง · คีย์ของระบบอื่น) ได้ actor ที่ `can()` เป็นเท็จทุกตัว ⇒ แกนตอบ 403 scope_missing
 //    ไบต์เดียวกับคีย์ผูกระบบที่ไม่มี scope ของ HR (dispatch.ts เป็นผู้บอกว่าผูกหรือไม่)
-import { membershipFromScopes, type ApiActor } from "@/lib/api/actor";
+import { actorAuditId, actorAuditType, membershipFromScopes, type ApiActor } from "@/lib/api/actor";
 import { ApiError, nothingWritten } from "@/lib/api/respond";
 import { tenantDb } from "@/lib/core/db";
 import { listRemovedEmployees } from "../service";
+import { hrPersonCan, hrPersonCanOp, type HrApiOp, type HrViewer } from "./access";
 
 /** ข้อความไทยเมื่อคีย์ไม่มีสิทธิ์ทำ op ของระบบงานบุคคล */
 export const HR_DENY_TH = "คีย์นี้ไม่มีสิทธิ์ทำรายการนี้ในระบบงานบุคคล";
@@ -24,9 +29,9 @@ const NOT_ON_SYNTHETIC = new Set(["hr.payroll.read"]);
 
 /** ผลตรวจเนื้อคำขอเขียนที่ dispatch.ts อ่านไว้ก่อน (ยังไม่ปฏิเสธ — ปฏิเสธใน op หลังด่านระบบ/เพดาน/สิทธิ์ของแกน · รอบแก้ 2 ข้อ 3) */
 export type HrWriteVerdict = { badContentType: boolean; poisonKey: string | null } | null;
-type ActorInput = { tenantId: string; systemId: string; keyId: string; keyName: string; scopes: string[]; createdById?: string | null; bound: boolean; write?: HrWriteVerdict };
+type ActorInput = { tenantId: string; systemId: string; keyId: string; keyName: string; scopes: string[]; createdById?: string | null; bound: boolean; write?: HrWriteVerdict; via?: "rest" | "tool" };
 type IssuerRow = { role: string; unitAccess: unknown; permissions: unknown } | null;
-type ActorExtra = { issuerId: string | null; bound: boolean; issuer?: Promise<IssuerRow>; write: HrWriteVerdict };
+type ActorExtra = { issuerId: string | null; bound: boolean; issuer?: Promise<IssuerRow>; write: HrWriteVerdict; via: "rest" | "tool"; person?: HrViewer };
 
 /** ข้อมูลที่แกนไม่มีช่องให้ (ผู้ออกคีย์ · ผูกระบบไหม) — ผูกกับ object ของ actor ต่อคำขอ */
 const EXTRA = new WeakMap<ApiActor, ActorExtra>();
@@ -48,15 +53,65 @@ export function hrApiKeyActor(input: ActorInput): ApiActor {
     can: (action) => input.bound && scopes.includes(action),
     denyMessageTh: HR_DENY_TH,
   };
-  EXTRA.set(actor, { issuerId: input.createdById ?? null, bound: input.bound, write: input.write ?? null });
+  EXTRA.set(actor, { issuerId: input.createdById ?? null, bound: input.bound, write: input.write ?? null, via: input.via ?? "rest" });
   return actor;
 }
 
-/** คีย์ถือ scope นี้ (และผูกระบบนี้) ไหม — ใช้ตรวจซ้ำใน handler (รายงานแต่ละชนิด · hr.leave.decide) */
-export const hrKeyCan = (actor: ApiActor, scope: string): boolean => actor.can(scope);
+/**
+ * (ข) คีย์ API ทางเครื่องมือ (MCP · /api/v1/ai/tools) — actor ของ AI ไม่มีผู้ออกคีย์ ⇒ อ่านจากแถวคีย์ (ร้านนี้ · ยังไม่ถูกเพิกถอน/หมดอายุ)
+ * scope/ระบบ = ค่าในแถว · คีย์ที่ไม่ได้ผูกระบบ HR ของร้านนี้ = null (กติกาเดียวกับ REST)
+ */
+export async function hrToolKeyActor(tenantId: string, keyId: string): Promise<ApiActor | null> {
+  const db = tenantDb({ tenantId });
+  const k = await db.apiKey.findFirst({ where: { id: keyId, revokedAt: null }, select: { id: true, name: true, systemId: true, scopesJson: true, expiresAt: true, createdById: true } });
+  if (!k?.systemId || (k.expiresAt && k.expiresAt.getTime() <= Date.now())) return null;
+  if (!(await db.appSystem.findFirst({ where: { id: k.systemId, type: "HR" }, select: { id: true } }))) return null;
+  const scopes = Array.isArray(k.scopesJson) && (k.scopesJson as unknown[]).every((s) => typeof s === "string") ? (k.scopesJson as string[]) : [];
+  return hrApiKeyActor({ tenantId, systemId: k.systemId, keyId: k.id, keyName: k.name, scopes, createdById: k.createdById, bound: true, via: "tool" });
+}
 
-/** ผู้ดูสังเคราะห์ของตัวอ่านแบบ "ตัดสินจากผู้ดูที่ส่งมา" */
-export function hrKeyViewer(actor: ApiActor): { role: "STAFF"; unitAccess: string[]; permissions: Record<string, boolean>; userId: string } {
+/** (ค) คนในร้านจากฐาน — ยอมรับแล้ว · `role` (ของ session) ต้องตรงกับฐาน · ไม่ผ่าน = null */
+export async function loadHrPerson(tenantId: string, userId: string | null | undefined, role?: string): Promise<HrViewer | null> {
+  if (!userId) return null;
+  const m = await tenantDb({ tenantId }).membership.findFirst({ where: { tenantId, userId, acceptedAt: { not: null } }, select: { role: true, unitAccess: true, permissions: true } });
+  if (!m || (role !== undefined && String(m.role) !== role)) return null;
+  return {
+    role: m.role,
+    unitAccess: Array.isArray(m.unitAccess) ? (m.unitAccess as unknown[]).filter((u): u is string => typeof u === "string") : [],
+    permissions: m.permissions && typeof m.permissions === "object" && !Array.isArray(m.permissions) ? (m.permissions as Record<string, unknown>) : {},
+    userId,
+  };
+}
+
+/** actor ของคน (ผลของ `loadHrPerson` เท่านั้น) — `can` = ด่านของหน้าจอ (access.ts) · `op` = งานที่กำลังทำ */
+export function hrPersonActor(kind: "assistant" | "user", ctx: { tenantId: string; systemId: string }, person: HrViewer, op?: HrApiOp): ApiActor {
+  const actor: ApiActor = {
+    kind,
+    module: "hr",
+    tenantId: ctx.tenantId,
+    systemId: ctx.systemId,
+    userId: person.userId,
+    keyName: kind === "user" ? "ผู้ช่วย AI (ผู้ใช้ยืนยัน)" : "ผู้ช่วย AI",
+    scopes: [],
+    membership: { role: person.role, unitAccess: [...person.unitAccess], permissions: { ...person.permissions } },
+    can: (action) => (op && action === op.action ? hrPersonCanOp(person, op) : hrPersonCan(person, action)),
+    denyMessageTh: "บัญชีนี้ยังไม่มีสิทธิ์ทำรายการนี้ในระบบงานบุคคล — ขอสิทธิ์จากเจ้าของร้าน",
+  };
+  EXTRA.set(actor, { issuerId: null, bound: true, write: null, via: "tool", person });
+  return actor;
+}
+
+export const hrActorVia = (actor: ApiActor): "rest" | "tool" => EXTRA.get(actor)?.via ?? "rest";
+/** คนใน actor (null = คีย์ / actor ที่ไม่ได้สร้างจากไฟล์นี้) */
+export const hrPersonOf = (actor: ApiActor): HrViewer | null => EXTRA.get(actor)?.person ?? null;
+
+/** ผู้กระทำมีสิทธิ์นี้ไหม (คีย์ = scope ตรงตัวของคีย์ที่ผูกระบบนี้ · คน = ด่านหน้าจอ) — ใช้ตรวจซ้ำใน handler */
+export const hrCan = (actor: ApiActor, scope: string): boolean => actor.can(scope);
+
+/** ผู้ดูของตัวอ่าน H4.8 แบบ "ตัดสินจากผู้ดูที่ส่งมา" (ดูหัวไฟล์) — คน = ตัวเขาเอง · คีย์ = ผู้ดูสังเคราะห์ */
+export function hrReadViewer(actor: ApiActor): HrViewer {
+  const person = hrPersonOf(actor);
+  if (person) return person;
   const bound = EXTRA.get(actor)?.bound === true;
   const perms: Record<string, boolean> = {};
   if (bound) for (const s of actor.scopes) if (s.startsWith("hr.") && !NOT_ON_SYNTHETIC.has(s)) perms[s] = true;
@@ -76,24 +131,24 @@ function issuerRow(actor: ApiActor): Promise<IssuerRow> {
   return x.issuer;
 }
 
-/** ด่านของทุก op: ผู้ออกคีย์ต้องยังเป็นเจ้าของร้าน (ยอมรับแล้ว) — ไม่ใช่ = 403 forbidden ข้อความคงที่ (ยังไม่เขียนอะไร) */
-export async function assertHrIssuer(actor: ApiActor): Promise<void> {
-  const m = await issuerRow(actor);
-  if (!m || m.role !== "OWNER") throw nothingWritten(new ApiError(403, "forbidden", HR_ISSUER_FORBIDDEN_TH, HR_ISSUER_FORBIDDEN_EN));
+/**
+ * สมาชิกภาพจริงที่บริการของ HR ใช้ตัดสิน (มติ R2) — คน = ตัวเขา · คีย์ = เจ้าของร้านผู้ออกคีย์ (ไม่ใช่แล้ว = 403 forbidden ข้อความคงที่) ·
+ * actor ที่ไม่ได้สร้างจากไฟล์นี้ = ปฏิเสธ (ปิดไว้ก่อน)
+ */
+export async function hrOpViewer(actor: ApiActor): Promise<HrViewer> {
+  const person = hrPersonOf(actor);
+  if (person) return person;
+  const m = actor.kind === "apikey" ? await issuerRow(actor) : null;
+  const uid = EXTRA.get(actor)?.issuerId;
+  if (!m || m.role !== "OWNER" || !uid) throw nothingWritten(new ApiError(403, "forbidden", HR_ISSUER_FORBIDDEN_TH, HR_ISSUER_FORBIDDEN_EN));
+  return { role: "OWNER", unitAccess: Array.isArray(m.unitAccess) ? (m.unitAccess as string[]) : [], permissions: (m.permissions ?? {}) as Record<string, unknown>, userId: uid };
 }
-
-/** user id ของผู้ออกคีย์ (ผู้ยื่นแทนของใบลาที่ยื่นผ่าน API) — ผ่าน assertHrIssuer แล้วเท่านั้น */
-export function hrIssuerId(actor: ApiActor): string | null {
-  return EXTRA.get(actor)?.issuerId ?? null;
+/** ด่านของทุก op (op.ts) — ผู้กระทำต้องมีสมาชิกภาพจริงอยู่เบื้องหลัง */
+export async function assertHrActor(actor: ApiActor): Promise<void> {
+  await hrOpViewer(actor);
 }
-
-/** ผู้ดูของตัวอ่านที่อ่านสมาชิกภาพจริงจากฐาน (รายงาน · สลิป) = ผู้ออกคีย์ · null = ไม่ใช่เจ้าของร้านที่ยอมรับแล้ว */
-export async function hrIssuerViewer(actor: ApiActor): Promise<{ role: string; unitAccess: unknown; permissions: unknown; userId: string } | null> {
-  const m = await issuerRow(actor);
-  const uid = hrIssuerId(actor);
-  if (!m || m.role !== "OWNER" || !uid) return null;
-  return { role: m.role, unitAccess: m.unitAccess, permissions: m.permissions, userId: uid };
-}
+/** User.id ของคนจริงที่รับผิดชอบงานนี้ (ผู้ออกคีย์ · คนกดยืนยัน) */
+export const hrOpUserId = async (actor: ApiActor): Promise<string> => (await hrOpViewer(actor)).userId;
 
 /** user id ของคนที่ผูกกับพนักงาน เป็นเจ้าของร้าน (ยอมรับแล้ว) ไหม — ใบลาของเจ้าของร้านอนุมัติทันที (F6) จึงห้ามยื่นผ่าน API */
 export async function isShopOwner(tenantId: string, userId: string | null): Promise<boolean> {
@@ -102,9 +157,9 @@ export async function isShopOwner(tenantId: string, userId: string | null): Prom
   return !!m;
 }
 
-/** ประวัติการอ่านข้อมูลเงินเดือนผ่านคีย์ (R8 — id/ชนิด/งวดเท่านั้น ไม่มีชื่อ/ยอดเงิน) · เขียนไม่ได้ = โยน ⇒ ไม่ส่งข้อมูลออก (ปิดไว้ก่อน) */
+/** ประวัติการอ่านข้อมูลเงินเดือนผ่านคีย์/ผู้ช่วย (R8 — id/ชนิด/งวดเท่านั้น ไม่มีชื่อ/ยอดเงิน) · เขียนไม่ได้ = โยน ⇒ ไม่ส่งข้อมูลออก (ปิดไว้ก่อน) */
 export async function auditPayRead(actor: ApiActor, action: string, targetType: string, targetId: string, after: Record<string, string | number | null>): Promise<void> {
-  await tenantDb({ tenantId: actor.tenantId }).auditLog.create({ data: { tenantId: actor.tenantId, actorType: "API_KEY", actorId: actor.keyId ?? null, action, targetType, targetId, after } });
+  await tenantDb({ tenantId: actor.tenantId }).auditLog.create({ data: { tenantId: actor.tenantId, actorType: actorAuditType(actor), actorId: actorAuditId(actor), action, targetType, targetId, after } });
 }
 
 /** พนักงานที่พ้นสภาพแล้ว (active=false) ของระบบนี้ — API รอบแรกซ่อนทุกที่ (มติรอบแก้ ข้อ 5): รายคน · การมาทำงาน · ใบลา · สลิป · ยื่นใบลา = 404 เหมือน id ที่ไม่มี */

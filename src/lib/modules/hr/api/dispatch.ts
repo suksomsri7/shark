@@ -13,6 +13,8 @@ import type { ApiModuleConfig } from "@/lib/api/require";
 import { verifyApiKeyDetailed } from "@/lib/api-keys/service";
 import { hrApiKeyActor, type HrWriteVerdict } from "./actor";
 import { HR_API_CONFIG } from "./config";
+import { hrChannelRefusal } from "./http-errors";
+import type { HrApiOp } from "./op";
 import { HR_OPS } from "./registry";
 
 /** คีย์ใน Authorization ใช้ได้ไหม + ผูกระบบไหน (null = ไม่ผูก) — ไม่ใช้ได้ = แกนตัดสินเอง (401) */
@@ -58,6 +60,17 @@ export async function dispatch(method: ApiMethod, req: Request, params: { path?:
   const key = await keyOf(req);
   const write = key.ok ? await writeVerdict(method, req, params.path ?? []) : null;
   const bound = key.systemId;
-  const cfg: ApiModuleConfig = { ...HR_API_CONFIG, makeActor: (input) => hrApiKeyActor({ ...input, bound: bound !== null && bound === input.systemId, write }) };
+  const cfg: ApiModuleConfig = {
+    ...HR_API_CONFIG,
+    // แกนเรียกหลังด่านคีย์/ระบบ/เพดาน และก่อนด่าน scope + อ่านเนื้อคำขอ — โยน ApiError ที่นี่ = ซองปฏิเสธปกติ
+    makeActor: (input) => {
+      const actor = hrApiKeyActor({ ...input, bound: bound !== null && bound === input.systemId, write });
+      // HRAPI-0 มติ R1: op ที่คีย์เรียกตรงไม่ได้ ตอบก่อน confirm/schema — ขาด scope ยังได้ scope_missing ของแกนตามเดิม
+      const op = matchOpIn(HR_OPS, method, params.path ?? [])?.op as HrApiOp | undefined;
+      const no = op && (op.hr.person || actor.can(op.action)) ? hrChannelRefusal(op, { key: true, via: "rest" }) : null;
+      if (no) throw no;
+      return actor;
+    },
+  };
   return coreDispatch(HR_OPS, method, req, params, cfg);
 }

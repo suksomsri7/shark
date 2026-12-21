@@ -1,11 +1,11 @@
 // ops/employees.ts — สาขา · รายชื่อพนักงาน · พนักงานรายคน (ใบ H4.8 · brief §4 ข้อ 1–3)
 //   ตัวอ่านเดียวกับหน้าจอ: scope.ts unitsForScope · service.ts listEmployees · privacy.ts loadEmployeeProfileForViewer
-//   ผู้ดู = ผู้ดูสังเคราะห์ของคีย์ (ทุกสาขา · ไม่เห็นข้อมูลอ่อนไหว) · คำตอบผ่าน serializeEmployee (allow-list R4)
+//   ผู้ดู = hrReadViewer (คีย์ = ผู้ดูสังเคราะห์ ทุกสาขา ไม่เห็นข้อมูลอ่อนไหว · คน = ตัวเขาเอง) · คำตอบผ่าน serializeEmployee (allow-list R4)
 import { z } from "zod";
 import { paged } from "@/lib/api/respond";
-import { hrKeyViewer, isEndedEmployee } from "../actor";
+import { hrReadViewer, isEndedEmployee } from "../actor";
 import { hrNotFound } from "../http-errors";
-import { defineHrOp, type ApiOp } from "../op";
+import { defineHrOp, type HrApiOp } from "../op";
 import { serializeEmployee, serializeUnit } from "../serialize";
 import { loadEmployeeProfileForViewer } from "../../privacy";
 import { hrScopeOf, unitNamesOf, unitsForScope } from "../../scope";
@@ -25,10 +25,11 @@ const unitsList = defineHrOp({
   action: "hr.employee.read",
   summary: "Branches (business units) of the shop, oldest first. Use an id as unitId in the other operations.",
   label: "สาขาของร้าน",
+  tool: { name: "hr_units_list", skill: "hr", hint: "Call this first when a branch id is needed." },
   test: TEST,
   input: z.object({}).strict(),
   async handler({ actor }) {
-    const units = await unitsForScope(actor.tenantId, hrScopeOf(hrKeyViewer(actor)));
+    const units = await unitsForScope(actor.tenantId, hrScopeOf(hrReadViewer(actor)));
     return units.map(serializeUnit);
   },
 });
@@ -58,11 +59,12 @@ const employeesList = defineHrOp({
   paged: true,
   summary: "Employees still working (no ended staff), ordered by name then id, paged with page and pageSize. Sensitive fields (national id, bank, address, phone, e-mail, PIN, photos) are never returned. truncated: true means the shop has more than 500 working employees and only the first 500 (by registration) were ordered.",
   label: "รายชื่อพนักงาน",
+  tool: { name: "hr_employees_list", skill: "hr", hint: "Use it to turn a person's name into an employeeId; page through when hasMore is true." },
   test: TEST,
   input: listInput,
   async handler({ actor, input }) {
     const ctx = { tenantId: actor.tenantId, systemId: actor.systemId };
-    const rows = await listEmployees(ctx, EMP_CAP + 1, hrScopeOf(hrKeyViewer(actor)));
+    const rows = await listEmployees(ctx, EMP_CAP + 1, hrScopeOf(hrReadViewer(actor)));
     const truncated = rows.length > EMP_CAP;
     const kept = rows.slice(0, EMP_CAP).filter((r) => (!input.unitId || r.unitId === input.unitId) && (!input.status || r.employmentStatus === input.status));
     kept.sort(byNameId);
@@ -90,15 +92,16 @@ const employeesGet = defineHrOp({
   action: "hr.employee.read",
   summary: "One working employee (same fields as the list). An ended employee, an employee of another HR system or shop, and an unknown id answer the same 404 not_found.",
   label: "พนักงานรายคน",
+  tool: { name: "hr_employees_get", skill: "hr" },
   test: TEST,
   input: z.object({}).strict(),
   async handler({ actor, params }) {
     const ctx = { tenantId: actor.tenantId, systemId: actor.systemId };
-    const r = await loadEmployeeProfileForViewer(ctx, hrKeyViewer(actor), params.employeeId ?? "");
+    const r = await loadEmployeeProfileForViewer(ctx, hrReadViewer(actor), params.employeeId ?? "");
     // พนักงานที่พ้นสภาพแล้ว = 404 ไบต์เดียวกับ id ที่ไม่มี (รายการก็ไม่แสดง — มติรอบแก้ ข้อ 5)
     if (!r || isEndedEmployee(r.profile)) throw hrNotFound();
     return serializeEmployee(r.profile);
   },
 });
 
-export const EMPLOYEES_OPS: ApiOp[] = [unitsList, employeesList, employeesGet];
+export const EMPLOYEES_OPS: HrApiOp[] = [unitsList, employeesList, employeesGet];

@@ -114,7 +114,11 @@ export type ApiScopeBundleId =
   // HR H4.8 ▸ งานบุคคล (hr-read ⊂ hr-leave · hr-read ⊂ hr-payroll-read — ชุดเงินเดือนต้องติ๊กยินยอมของเจ้าของร้าน) ◂
   | "hr-read"
   | "hr-leave"
-  | "hr-payroll-read";
+  | "hr-payroll-read"
+  // HRAPI-0 ▸ hr-leave ⊂ hr-operate ⊂ hr-admin · hr-payroll-read ⊂ hr-payroll-manage (ยินยอมของเจ้าของร้าน) ◂
+  | "hr-operate"
+  | "hr-admin"
+  | "hr-payroll-manage";
 
 export type ApiScopeBundle = {
   id: ApiScopeBundleId;
@@ -311,6 +315,11 @@ const POS_ADMIN_SCOPES = [
 const HR_READ_SCOPES = ["hr.employee.read", "hr.roster.read", "hr.leave.read"] as const; // HR H4.8 ◂
 const HR_LEAVE_SCOPES = [...HR_READ_SCOPES, "hr.leave.request", "hr.leave.decide"] as const; // HR H4.8 ◂
 const HR_PAYROLL_READ_SCOPES = [...HR_READ_SCOPES, "hr.payroll.read"] as const; // HR H4.8 ◂
+// HRAPI-0 ▸ ชุดงานเขียน — 🔴 op ที่ "ตัดสินใบลา" ต้องใช้ hr.time.decide ห้ามใช้ hr.leave.decide (คีย์ hr-leave รุ่นเดิมถือ hr.leave.decide
+//   ไว้แค่ยื่นใบลาแทน ⇒ ถ้าใช้คีย์นั้น คีย์เก่าทุกใบจะอนุมัติใบลาได้เอง) · งานเงินเดือน/ไฟล์ = เฉพาะ hr-payroll-manage (ยินยอม + มีวันหมดอายุ) ◂
+const HR_OPERATE_SCOPES = [...HR_LEAVE_SCOPES, "hr.roster.write", "hr.time.write", "hr.time.decide"] as const;
+const HR_ADMIN_SCOPES = [...HR_OPERATE_SCOPES, "hr.employee.write", "hr.settings.write"] as const;
+const HR_PAYROLL_MANAGE_SCOPES = [...HR_PAYROLL_READ_SCOPES, "hr.files.read", "hr.payroll.write", "hr.payroll.pay"] as const;
 
 /**
  * ชุดสำเร็จรูป 5 ชุด — ซ้อนกันเป็นชั้น: read-only ⊂ issue-and-collect ⊂ accountant
@@ -463,6 +472,27 @@ export const API_SCOPE_BUNDLES: readonly ApiScopeBundle[] = [
     summary:
       "Everything in hr-read plus payslips, the yearly payslip history and the pay reports. Only the shop owner can issue it, after confirming that pay data will leave SHARK. Every pay read is audited.",
     scopes: HR_PAYROLL_READ_SCOPES,
+  },
+  // HRAPI-0 ▸ ชุดงานเขียนของงานบุคคล ◂
+  {
+    id: "hr-operate",
+    label: "งานบุคคล — งานประจำวัน",
+    summary:
+      "Everything in hr-leave plus the day-to-day work: write the roster, file time corrections, overtime and shift swaps, and approve or reject leave, corrections, overtime and swaps. No pay data.",
+    scopes: HR_OPERATE_SCOPES,
+  },
+  {
+    id: "hr-admin",
+    label: "งานบุคคล — ผู้ดูแล",
+    summary: "Everything in hr-operate plus adding and editing employees and changing the HR settings. No pay data.",
+    scopes: HR_ADMIN_SCOPES,
+  },
+  {
+    id: "hr-payroll-manage",
+    label: "งานบุคคล — เงินเดือน (เสนอให้คนยืนยัน)",
+    summary:
+      "Everything in hr-payroll-read plus downloading pay files that already exist and proposing payroll work through the MCP / assistant tools. A payroll proposal does nothing until a person in the shop confirms it; a direct REST call is refused. Only the shop owner can issue it, after confirming that pay data will leave SHARK.",
+    scopes: HR_PAYROLL_MANAGE_SCOPES,
   },
 ];
 
