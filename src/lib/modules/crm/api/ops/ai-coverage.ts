@@ -1,6 +1,6 @@
 // ops/ai-coverage.ts — op ของงาน AI-COVERAGE (20 ธ.ค.): ความสามารถของจอ CRM ที่เดิมไม่มี REST (GAP-AUDIT ข้อ 4 · 7 · 8)
 //   · ออกใบแจ้งหนี้จากดีล (= ปุ่มบนหน้าดีล `deals-actions.ts:issueInvoiceAction` · บริการ `deals.issueInvoice` ตัวเดียวกัน)
-//       สิทธิ์ CRM = crm.deal.quote (เท่าปุ่ม) **และ** สิทธิ์ฝั่งบัญชี account.doc.create ของผู้เรียก (ใบแจ้งหนี้เกิดในสมุดบัญชี)
+//       สิทธิ์ CRM = crm.deal.quote (เท่าปุ่ม) **และ** สิทธิ์ฝั่งบัญชี account.doc.create (คนกดยืนยัน = ของเขาเอง · คีย์ API = Membership สดของผู้ออกคีย์ — คีย์ CRM ถือ account.* ไม่ได้) (ใบแจ้งหนี้เกิดในสมุดบัญชี)
 //       idempotent: บริการล็อกต่อดีลแล้วคืนใบเดิม (`invoiceDocId` · ใบที่แปลงจากใบเสนอราคาเดิม · คีย์อ้างอิง CrmDeal/<id> ของ createExternalInvoice — audit 1214)
 //   · ไปป์ไลน์และขั้น: สร้าง/แก้ไปป์ไลน์ · เพิ่ม/แก้/เรียงขั้น (= `pipelines-actions.ts` · บริการ `pipelines.ts`) — สิทธิ์ crm.settings.manage เท่าหน้าตั้งค่า
 //       🔴 ลบขั้น/เก็บไปป์ไลน์ **ไม่เปิด** (ดีลในขั้นต้องย้าย · ซ่อนทั้งไปป์ไลน์) — คนทำเองบนหน้าตั้งค่า
@@ -10,6 +10,7 @@ import { z } from "zod";
 import * as activities from "../../activities";
 import * as deals from "../../deals";
 import * as pipelines from "../../pipelines";
+import { tenantDb } from "@/lib/core/db";
 import { ApiError } from "@/lib/api/respond";
 import { crmActorOf, crmCtxOf } from "../actor";
 import { defineCrmOp, type ApiOp } from "../op";
@@ -37,7 +38,7 @@ const invoice = defineCrmOp({
   kind: "write",
   action: "crm.deal.quote",
   summary:
-    "Issue the invoice of a deal in the accounting book: converts the deal's issued quotation when there is one, otherwise creates the invoice from the deal's lines (or value). A repeat call returns the same document (created: false). The caller also needs the accounting right to create documents (account.doc.create).",
+    "Issue the invoice of a deal in the accounting book: converts the deal's issued quotation when there is one, otherwise creates the invoice from the deal's lines (or value). A repeat call returns the same document (created: false). The accounting right to create documents (account.doc.create) is also needed: a person (assistant/MCP confirmation) needs it themselves; an API key uses the live rights of the person who created the key, and a key with no recorded creator is refused.",
   label: "ออกใบแจ้งหนี้จากดีล",
   tool: { name: "crm_issue_invoice", hint: "Use when a won deal should be billed; read crm_deal_360 first (lines and value). Creates a document in the accounting book, so it needs a human to confirm. Calling it again never creates a second invoice." },
   input: z.object({}).strict(),
@@ -45,10 +46,23 @@ const invoice = defineCrmOp({
   async handler({ actor, params }) {
     // ดีลต้องเห็นได้ก่อน (ของระบบอื่น/ร้านอื่น/มองไม่เห็น = 404 — AUDIT-CLASS X1 · C1.10-X1.x) แล้วจึงตรวจสิทธิ์ฝั่งบัญชี
     await deals.getDeal360(crmCtxOf(actor), crmActorOf(actor), params.id ?? "");
-    // ฝั่งบัญชี: ใบแจ้งหนี้เกิดในสมุดบัญชี ⇒ ผู้เรียกต้องสร้างเอกสารบัญชีได้ด้วย (ตาราง IMPLIES เดียวกับหน้าบัญชี)
+    // ฝั่งบัญชี: ใบแจ้งหนี้เกิดในสมุดบัญชี ⇒ ต้องมีสิทธิ์สร้างเอกสารบัญชี (ตาราง IMPLIES เดียวกับหน้าบัญชี)
+    //   REVIEW-FIX S1: คีย์ CRM ถือสิทธิ์บัญชีไม่ได้ (ห้ามมี account.* บนคีย์ CRM) ⇒ ตัดสินจาก Membership **ปัจจุบัน** ของคนออกคีย์ (อ่านสดทุกคำขอ)
+    //   · คีย์ที่ไม่รู้ผู้ออก = ปฏิเสธพร้อมข้อความชัด · คนกดยืนยัน (ผู้ช่วย/MCP) ใช้สิทธิ์ของตัวเองเหมือนเดิม
     const { accountCanMember } = await import("@/lib/modules/account");
-    if (!accountCanMember(actor.membership, "account.doc.create")) {
-      throw new ApiError(403, "scope_missing", "ไม่มีสิทธิ์สร้างเอกสารในสมุดบัญชี — ขอให้เจ้าของร้านเปิดสิทธิ์สร้างเอกสารบัญชีให้ก่อน", "Issuing an invoice also needs the accounting permission account.doc.create.", "ต้องการสิทธิ์ account.doc.create");
+    let mayCreateDoc: boolean;
+    if (actor.kind === "apikey") {
+      const issuer = actor.userId ?? "";
+      if (!issuer) {
+        throw new ApiError(403, "scope_missing", "คีย์นี้ไม่ระบุผู้ออกคีย์ จึงตรวจสิทธิ์สร้างเอกสารบัญชีไม่ได้ — ให้เจ้าของร้านออกคีย์ใหม่ (ผู้ออกคีย์ต้องมีสิทธิ์สร้างเอกสารบัญชี)", "This API key has no issuer on record, so the accounting right account.doc.create cannot be checked. Create a new key.", "ต้องมีผู้ออกคีย์ที่มีสิทธิ์ account.doc.create");
+      }
+      const m = await tenantDb({ tenantId: actor.tenantId }).membership.findFirst({ where: { userId: issuer, tenantId: actor.tenantId, acceptedAt: { not: null } }, select: { role: true, unitAccess: true, permissions: true } });
+      mayCreateDoc = !!m && accountCanMember({ role: m.role, unitAccess: Array.isArray(m.unitAccess) ? (m.unitAccess as string[]) : [], permissions: (m.permissions && typeof m.permissions === "object" && !Array.isArray(m.permissions) ? m.permissions : {}) as Record<string, unknown> }, "account.doc.create");
+    } else {
+      mayCreateDoc = accountCanMember(actor.membership, "account.doc.create");
+    }
+    if (!mayCreateDoc) {
+      throw new ApiError(403, "scope_missing", "ไม่มีสิทธิ์สร้างเอกสารในสมุดบัญชี — ขอให้เจ้าของร้านเปิดสิทธิ์สร้างเอกสารบัญชีให้ก่อน (สำหรับคีย์ API คือสิทธิ์ของผู้ออกคีย์)", "Issuing an invoice also needs the accounting permission account.doc.create (for an API key: held by the person who created the key).", "ต้องการสิทธิ์ account.doc.create");
     }
     const r = await deals.issueInvoice(crmCtxOf(actor), crmActorOf(actor), params.id ?? "");
     return { dealId: params.id ?? "", documentId: r.docId, created: r.created };

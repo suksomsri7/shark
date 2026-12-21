@@ -520,7 +520,7 @@ Body:
 | `deals.stale.list` | `GET /deals/stale` | read | `crm.deal.read` | Open deals that have gone quiet: no activity (or no stage change) for longer than the shop's stale threshold, newest activity last. Same list and same visibility as GET /deals?stale=true - this door only fixes the filter so one call answers 'what needs a nudge'. |
 | `deals.nextStep.set` | `PUT /deals/{id}/next-step` | write | `crm.deal.update` | Write the next step of one deal (a short note of what happens next, up to 300 characters). An empty value clears it. |
 | `deals.atRisk.list` | `GET /deals/at-risk` | read | `crm.deal.read` | Open deals at risk in a Thai calendar month (default: this month): expected to close before the month ends (overdue ones included) and stalled, past their close date, without a next activity, or still at forecast PIPELINE within 7 days of closing. Each item lists its reasons. Same set as the CRM home page table; only deals the caller can see. |
-| `deals.invoice` | `POST /deals/{id}/invoice` | write | `crm.deal.quote` | Issue the invoice of a deal in the accounting book: converts the deal's issued quotation when there is one, otherwise creates the invoice from the deal's lines (or value). A repeat call returns the same document (created: false). The caller also needs the accounting right to create documents (account.doc.create). |
+| `deals.invoice` | `POST /deals/{id}/invoice` | write | `crm.deal.quote` | Issue the invoice of a deal in the accounting book: converts the deal's issued quotation when there is one, otherwise creates the invoice from the deal's lines (or value). A repeat call returns the same document (created: false). The accounting right to create documents (account.doc.create) is also needed: a person (assistant/MCP confirmation) needs it themselves; an API key uses the live rights of the person who created the key, and a key with no recorded creator is refused. |
 | `pipelines.create` | `POST /pipelines` | write | `crm.settings.manage` | Create a pipeline with its stages in order (at least one OPEN stage; WON and LOST stages are added when missing). |
 | `pipelines.update` | `PATCH /pipelines/{id}` | write | `crm.settings.manage` | Rename a pipeline, make it the default, or set the stage deals move to when the customer accepts or rejects the quotation (a stage of this pipeline; null = do not move). |
 | `stages.add` | `POST /pipelines/{id}/stages` | write | `crm.settings.manage` | Add a stage to a pipeline (placed before the WON/LOST stages). Use stages.reorder to move it. |
@@ -729,7 +729,7 @@ Query:
 
 #### `POST /deals/{id}/invoice` — deals.invoice
 
-Issue the invoice of a deal in the accounting book: converts the deal's issued quotation when there is one, otherwise creates the invoice from the deal's lines (or value). A repeat call returns the same document (created: false). The caller also needs the accounting right to create documents (account.doc.create). (ออกใบแจ้งหนี้จากดีล) AI tool: `crm_issue_invoice`.
+Issue the invoice of a deal in the accounting book: converts the deal's issued quotation when there is one, otherwise creates the invoice from the deal's lines (or value). A repeat call returns the same document (created: false). The accounting right to create documents (account.doc.create) is also needed: a person (assistant/MCP confirmation) needs it themselves; an API key uses the live rights of the person who created the key, and a key with no recorded creator is refused. (ออกใบแจ้งหนี้จากดีล) AI tool: `crm_issue_invoice`.
 
 #### `POST /pipelines` — pipelines.create
 

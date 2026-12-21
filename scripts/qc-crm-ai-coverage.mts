@@ -330,7 +330,12 @@ try {
     return { status: res.status, body: j?.data ?? j };
   };
   const kRest = await mkKey(A.tid, `QC AIC crm rest ${TAG}`, bundle("crm.admin"), A.crm, ownerA.id);
-  const kRestAcc = await mkKey(A.tid, `QC AIC crm+acc rest ${TAG}`, [...bundle("crm.admin"), "account.doc.create", "account.doc.view"], A.crm, ownerA.id);
+  // REVIEW-FIX S1: คีย์ CRM ล้วน (ไม่มี account.*) — สิทธิ์บัญชีตัดสินจาก Membership สดของ "ผู้ออกคีย์"
+  const kRestAcc = kRest; // ผู้ออก = เจ้าของร้าน A (มี account.doc.create) · คีย์ crm.admin ล้วน
+  const kNoIssuer = await mkKey(A.tid, `QC AIC crm no-issuer ${TAG}`, bundle("crm.admin"), A.crm);
+  const kOutsider = await mkKey(A.tid, `QC AIC crm outsider-issuer ${TAG}`, bundle("crm.admin"), A.crm, ownerB.id);
+  const staffA = await mkUser(A.tid, "staffnoacc", "STAFF", {});
+  const kStaffIssuer = await mkKey(A.tid, `QC AIC crm staff-issuer ${TAG}`, bundle("crm.admin"), A.crm, staffA.id);
   const s71 = await rest(kRest, "POST", `pipelines/${A.pipe}/stages`, { name: `ขั้น REST ${TAG}`, probability: 15 });
   const s71id = s71.body?.stageId;
   const s72 = s71id ? await rest(kRest, "PATCH", `stages/${s71id}`, { probability: 25 }) : { status: 0, body: null };
@@ -342,14 +347,20 @@ try {
   const audit7 = await P.auditLog.count({ where: { tenantId: A.tid, action: { in: ["crm.activity.update", "crm.stage.create", "crm.stage.update", "crm.pipeline.create", "crm.pipeline.update", "crm.stage.reorder"] } } }).catch(() => -1);
   const auditApi = await P.auditLog.count({ where: { tenantId: A.tid, actorType: "API_KEY" } });
   chk("AICC-S7.1", "REST ไปกลับ: POST /pipelines/{id}/stages · PATCH /stages/{id} · POST /pipelines · PATCH /pipelines/{id} · PUT /pipelines/{id}/stage-order · PATCH /activities/{id} = 200 และมีผล · มีแถว audit (ผู้กระทำ API_KEY)", s71.status === 200 && !!s71id && s72.status === 200 && (await P.crmStage.findFirst({ where: { id: s71id }, select: { probability: true } }))?.probability === 25 && s73.status === 200 && s74.status === 200 && s75.status === 200 && s76.status === 200 && auditApi > 0, "200", JSON.stringify({ s71: s71.status, s72: s72.status, s73: s73.status, s74: s74.status, s75: [s75.status, JSON.stringify(s75.body).slice(0, 100)], s76: [s76.status, JSON.stringify(s76.body).slice(0, 100)], audit7, auditApi }));
-  const s77 = await rest(kRest, "POST", `deals/${deal2}/invoice`, {});
+  const s77 = await rest(kNoIssuer, "POST", `deals/${deal2}/invoice`, {});
+  const s77b = await rest(kOutsider, "POST", `deals/${deal2}/invoice`, {});
+  const s77c = await rest(kStaffIssuer, "POST", `deals/${deal2}/invoice`, {});
+  const s77d = await rest(kRest, "POST", `deals/${deal2}/invoice`, {});
+  const noKeyHasAcc = ![kRest, kNoIssuer, kOutsider, kStaffIssuer].some((k: Any) => (k.scopes ?? []).some((x: string) => x.startsWith("account.")));
   const idem = `aic-inv-${TAG}`;
-  const s78 = await rest(kRestAcc, "POST", `deals/${deal2}/invoice`, {}, idem);
+  // s77d (ผู้ออก = เจ้าของ) = ครั้งแรกที่ออกจริง ⇒ ใช้ผลนั้นเป็น s78 · ส่งซ้ำด้วยคีย์กันซ้ำของตัวเองต้องได้ใบเดิม
+  const s78 = s77d;
   const s78b = await rest(kRestAcc, "POST", `deals/${deal2}/invoice`, {}, idem);
+  const s78b2 = await rest(kRestAcc, "POST", `deals/${deal2}/invoice`, {}, idem);
   const s78c = await rest(kRestAcc, "POST", `deals/${deal2}/invoice`, {});
   const inv2 = await P.accountDocument.count({ where: { tenantId: A.tid, docType: "INVOICE" } });
   const auditInv = await P.auditLog.count({ where: { tenantId: A.tid, action: "crm.deal.invoice", targetId: deal2 } });
-  chk("AICC-S7.2", "REST POST /deals/{id}/invoice: คีย์ crm.admin ล้วน = 403 (ต้องมี account.doc.create) · คีย์ที่มีสิทธิ์บัญชี = 200 created true · ส่งซ้ำ Idempotency-Key เดิม = ผลเดิม · ส่งใหม่ = created false ใบเดิม · ใบแจ้งหนี้ทั้งร้าน 2 ใบ (ดีลละใบ) · audit crm.deal.invoice 1 แถว", s77.status === 403 && s78.status === 200 && s78.body?.created === true && s78b.status === 200 && s78b.body?.documentId === s78.body?.documentId && s78c.status === 200 && s78c.body?.created === false && s78c.body?.documentId === s78.body?.documentId && inv2 === 2 && auditInv === 1, "ตามสัญญา", JSON.stringify({ s77: [s77.status, JSON.stringify(s77.body).slice(0, 120)], s78: [s78.status, s78.body], s78b: s78b.body, s78c: s78c.body, inv2, auditInv }));
+  chk("AICC-S7.2", "REST POST /deals/{id}/invoice (คีย์ CRM ล้วน ไม่มี account.*): คีย์ไม่ระบุผู้ออก / ผู้ออกไม่ได้อยู่ในร้าน / ผู้ออกเป็นพนักงานไม่มีสิทธิ์บัญชี = 403 · ผู้ออกเป็นเจ้าของร้าน = 200 created true · ส่งซ้ำ Idempotency-Key เดิม = ผลเดิม · ส่งใหม่ = created false ใบเดิม · ใบแจ้งหนี้ทั้งร้าน 2 ใบ (ดีลละใบ) · audit crm.deal.invoice 1 แถว", noKeyHasAcc && s77.status === 403 && /ผู้ออกคีย์/.test(JSON.stringify(s77.body)) && s77b.status === 403 && s77c.status === 403 && s78.status === 200 && s78.body?.created === true && s78b.status === 200 && s78b2.status === 200 && s78b.body?.documentId === s78.body?.documentId && s78b2.body?.documentId === s78b.body?.documentId && s78c.status === 200 && s78c.body?.created === false && s78c.body?.documentId === s78.body?.documentId && inv2 === 2 && auditInv === 1, "ตามสัญญา", JSON.stringify({ s77: [s77.status, JSON.stringify(s77.body).slice(0, 120)], s77b: s77b.status, s77c: s77c.status, s78: [s78.status, s78.body], s78b: s78b.body, s78c: s78c.body, inv2, auditInv }));
   const kReadRest = await mkKey(A.tid, `QC AIC crm ro rest ${TAG}`, bundle("crm.readonly"), A.crm, ownerA.id);
   const s79 = await rest(kReadRest, "POST", `pipelines/${A.pipe}/stages`, { name: "ห้าม" });
   const s79b = await rest(kB, "PATCH", `stages/${s71id ?? "x"}`, { name: "ร้านบี" });

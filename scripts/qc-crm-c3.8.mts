@@ -105,7 +105,8 @@ const MUST: Must[] = [
   { id: "integrations.targets.set", m: "PUT", p: "/integrations/targets", action: "crm.settings.manage", kind: "write" },
 ];
 const C34_OPS = ["deals.atRisk.list", "activities.taskCard.open"];
-const TOOLS_TOTAL = 32;
+// ORACLE-EDIT AI-COVERAGE (REVIEW-FIX N5): เดิม 32 · AI-COVERAGE เพิ่มเครื่องมือของ op REST เดิม + op ใหม่ = 90 ตัวพอดี (ตรึงเลขตรง ๆ เพื่อให้เครื่องมือที่หายไปจับได้) — เพิ่ม/ลดเครื่องมือ CRM ต้องแก้เลขนี้และ c3.4 S3.1 พร้อมกัน
+const TOOLS_TOTAL = 90;
 const OPS_MIN = 117;
 // every test id a C3.8 op may carry (fitness F13.10 finds the literals here)
 const TEST_IDS = [
@@ -594,18 +595,19 @@ try {
     for (const o of reads) { const r = await callOp(o, kAD.raw, I); if (r.status !== 200) badR.push(`${o.id}:${sr(r)}`); }
     const badW: string[] = [];
     let ok2xx = 0;
+    let invoiceStatus = -1;
     // destructive ops run last so they cannot pull rows from under the others
     const order = [...writesSafe].sort((a, b) => Number(/archive|delete|merge|revoke|reject/.test(String(a.id))) - Number(/archive|delete|merge|revoke|reject/.test(String(b.id))));
     for (const o of order) {
       const r = await callOp(o, kAD.raw, I_SAC);
       if (r.status >= 200 && r.status < 300) ok2xx += 1;
-      // ORACLE-EDIT AI-COVERAGE (20 ธ.ค. · wip/ai-coverage) C3.8-S8.1: `deals.invoice` (op ใหม่) ต้องมีสิทธิ์ฝั่งบัญชี account.doc.create ด้วย — คีย์ crm.admin ล้วนไม่มีคีย์ของโมดูลบัญชี
-      //   ⇒ 403 scope_missing คือคำตอบที่ถูก (ไม่ใช่ข้อบกพร่องของประตู CRM) · ด่านนี้พิสูจน์ใน qc-crm-ai-coverage AICC-S7.2 (คีย์ที่มีสิทธิ์บัญชี = 200 · ล้วน = 403)
-      else if (o.id === "deals.invoice" && r?.status === 403 && /scope_missing/.test(sr(r))) ok2xx += 0;
-      else if (!refusedBiz(r)) badW.push(`${o.id}:${sr(r)}`);
+      // REVIEW-FIX S1 (AI-COVERAGE): ไม่มีข้อยกเว้นสำหรับ deals.invoice แล้ว — สิทธิ์บัญชีตัดสินจาก Membership สดของผู้ออกคีย์ (เจ้าของร้านของ fixture นี้)
+      //   ⇒ ต้องตอบ 2xx หรือปฏิเสธเชิงธุรกิจเหมือน op อื่น · 403 scope_missing ถือว่าล้ม
+      if (o.id === "deals.invoice") invoiceStatus = r?.status ?? 0;
+      if (!(r.status >= 200 && r.status < 300) && !refusedBiz(r)) badW.push(`${o.id}:${sr(r)}`);
     }
     chk("C3.8-S8.1", `smoke (valid call): every op of the LIVE registry (${OPS.length}) called once with an admin key and a request built from its own path + input schema — every READ op answers 200 (${reads.length}) and every write/danger op answers 2xx or a documented business refusal (400/404/409/422 with a Thai message) — never 401/403/429/5xx/unreachable`,
-      OPS.length >= OPS_MIN && badR.length === 0 && badW.length === 0, "reads 200 · writes 2xx|refusal", `ops=${OPS.length} readsBad=${cut(badR.join(" "), 300) || "-"} writesBad=${cut(badW.join(" "), 200) || "-"} writes2xx=${ok2xx}/${writesSafe.length}${ABSENT}`);
+      OPS.length >= OPS_MIN && badR.length === 0 && badW.length === 0 && (!OPS.some((o) => o.id === "deals.invoice") || (invoiceStatus !== -1 && invoiceStatus !== 403)), "reads 200 · writes 2xx|refusal", `invoice=${invoiceStatus} ops=${OPS.length} readsBad=${cut(badR.join(" "), 300) || "-"} writesBad=${cut(badW.join(" "), 200) || "-"} writes2xx=${ok2xx}/${writesSafe.length}${ABSENT}`);
   }
   {
     const bad: string[] = [];
@@ -810,9 +812,9 @@ try {
     const skills = read(SKILLS_FILE);
     const notInSkill = names.filter((n) => !skills.includes(`"${n}"`));
     const manTools = Array.isArray(mv.tools) ? mv.tools.map((t: Any) => String(t.name)) : [];
-    chk("C3.8-S4.2", `AI tools listing: crmToolNames() holds exactly ${TOOLS_TOTAL} tools (today ${names.length}; C3.4 adds 9 of them), no duplicate, each backed by a registry op, each in the \`crm\` skill of skills.ts, and the manifest lists the same ${TOOLS_TOTAL}`,
+    chk("C3.8-S4.2", `AI tools listing: crmToolNames() holds exactly ${TOOLS_TOTAL} tools (32 before AI-COVERAGE; C3.4 added 9 of those), no duplicate, each backed by a registry op, each in the \`crm\` skill of skills.ts, and the manifest lists the same ${TOOLS_TOTAL}`,
       // ORACLE-EDIT AI-COVERAGE (20 ธ.ค. · wip/ai-coverage): เครื่องมือ CRM ขยายเกิน 32 (op REST เดิม + op ใหม่) ⇒ "อย่างน้อย TOOLS_TOTAL" · manifest ยังต้องเท่าทะเบียนทุกชื่อ · บ้านในสกิล = `crm` หรือหมวด `crm_*` (ไฟล์เดียวกัน)
-      names.length >= TOOLS_TOTAL && dup === 0 && orphan.length === 0 && notInSkill.length === 0 && eqSet(manTools, names),
+      names.length === TOOLS_TOTAL && dup === 0 && orphan.length === 0 && notInSkill.length === 0 && eqSet(manTools, names),
       `${TOOLS_TOTAL} everywhere`, `tools=${names.length} dup=${dup} orphan=${orphan.join(",") || "-"} notInSkill=${notInSkill.join(",") || "-"} manifestTools=${manTools.length}${ABSENT}`);
   }
 
