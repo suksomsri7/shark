@@ -204,17 +204,17 @@ function CreateDialog({ unitSlug, onClose, base }: { unitSlug: string; onClose: 
         </Field>
       ) : null}
       <Field label={t("create.nameTh")}>
-        <input className={INPUT} value={th} onChange={(e) => setTh(e.target.value)} />
+        <input data-testid="trips-product-create-th" className={INPUT} value={th} onChange={(e) => setTh(e.target.value)} />
       </Field>
       <Field label={t("create.nameEn")}>
         <input className={INPUT} value={en} onChange={(e) => setEn(e.target.value)} />
       </Field>
       <Field label={t("create.slug")} hint={t("create.slugHint")}>
-        <input className={INPUT} value={slug} onChange={(e) => setSlug(e.target.value.toLowerCase())} />
+        <input data-testid="trips-product-create-slug" className={INPUT} value={slug} onChange={(e) => setSlug(e.target.value.toLowerCase())} />
       </Field>
       <ErrorLine text={error} />
       <div className="flex flex-wrap gap-2">
-        <button type="button" className={BTN_PRIMARY} disabled={busy || !th.trim() || !slug.trim() || (source === "SUPPLIER" && !supplierId)} onClick={() => void submit()}>
+        <button type="button" data-testid="trips-product-create-submit" className={BTN_PRIMARY} disabled={busy || !th.trim() || !slug.trim() || (source === "SUPPLIER" && !supplierId)} onClick={() => void submit()}>
           {t("create.submit")}
         </button>
         <button type="button" className={BTN} onClick={onClose}>
