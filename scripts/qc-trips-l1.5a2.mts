@@ -805,7 +805,6 @@ try {
   const staffBook = async (p: Prod, dep: string, codes: string[]) => fixt(`STAFF จอง ${codes.join(",")}`, async () => { okR(await bookNowB(SC(), [bl(p, dep, await cabs(dep, codes), { a: 2 * codes.length })]), "bookTripsNow"); });
   const SPEC_ORDER = ["D1", "D2", "D3", "D4", "F1", "S1", "S2", "S3", "S4", "S5"];
   const addDays = (ymd: string, n: number) => new Date(Date.parse(`${ymd}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
-  const seatItems = (qv: Rec) => asArr(asArr(qv.lines)[0]?.items).filter((i) => i.kind === "SEAT");
   const svcQuote = async (ctx: Rec, p: Prod, dep: string, codes: string[], pax: Pax) => V(await qt(ctx, [bl(p, dep, await cabs(dep, codes), pax)]), "quoteTrips PUBLIC");
   const payableOf = (qv: Rec) => num(R(R(qv.totals).payable).satang);
   const PRIV = ["closed", "busy", "sellable", "holdId", "holdIds", "expiresAt", "heldUntil", "holdUntil", "main", "cabinId", "cabinTypeId", "departureId", "productId", "tenantId", "unitIds", "bookingId", "status", "sex", "shareSex", "allowedSex", "publicLeft", "saleBlock"];
@@ -856,8 +855,11 @@ try {
     eq(ts.map((t) => [R(t.name).text, t.free]), [["D", 5], ["S", 5]], "ประเภท");
     eq([byCode(vm, "D1").type, byCode(vm, "S1").type], [0, 1], "type");
     for (const [k, code] of [[0, "D1"], [1, "S1"]] as const) {
-      const qv = await svcQuote(PUBC(), f.p, f.d, [code], { a: 1, c: 1, i: 1 });
-      const want = Object.fromEntries(seatItems(qv).map((i) => [i.paxTypeId === f.p.adult ? "ADULT" : i.paxTypeId === f.p.child ? "CHILD" : "INFANT", num(R(i.unitPrice).satang ?? i.unitMinor)]));
+      // ใบเสนอของบริการ (quoteTripLine · ทางเต็มที่มีตัวแก้เตียง · บรรทัดเหมาเคบินจริง) — ราคาต่อคนของ SEAT ต่อประเภทคน
+      const qv = V(await qtl(PUBC(), bl(f.p, f.d, await cabs(f.d, [code]), { a: 1, c: 1, i: 1 })), `quoteTripLine ${code}`);
+      const nameOf = (id: unknown) => (id === f.p.adult ? "ADULT" : id === f.p.child ? "CHILD" : id === f.p.infant ? "INFANT" : `?${String(id)}`);
+      const want = Object.fromEntries(asArr(qv.items).filter((i) => i.kind === "SEAT").map((i) => [nameOf(i.paxTypeId), num(i.unitMinor)]));
+      eq(Object.keys(want).sort(), ["ADULT", "CHILD", "INFANT"], `${code} ประเภทคนในใบเสนอ`);
       const got = Object.fromEntries(asArr(ts[k]?.pax).map((x) => [String(x.code), num(x.unitSatang)]));
       for (const c of Object.keys(want)) eq(got[c], want[c], `${code} ${c}`);
     }
