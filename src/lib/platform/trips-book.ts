@@ -801,7 +801,7 @@ async function laCabinsOf(o: Opened, unitId: string, departureId: string, refs: 
   for (const p of sel.pax) if (seatCodes.includes(p.code)) seats += p.qty;
   if (seats !== got.reduce((n, x) => n + x.main, 0)) return fail("INVALID", { fields: ["pax"] });
   if (got.some((x) => x.closed || x.busy)) return fail("CABIN_TAKEN"); // L1.5a2 ▸ ปิด/ถือ/ขาย = รูปเดียว ◂
-  return { ids: got.map((x) => x.cabinId).sort(), refs, picked: got };
+  return { ids: got.map((x) => x.cabinId).sort(), refs, picked: rows.filter((r) => got.includes(r)) }; // picked เรียงตามผัง (ไม่ใช่ลำดับ ref)
 }
 
 // ═══════════════ TRIPS L1.5a2 ▸ ผังเคบินที่ลูกค้าเห็น + ราคาต่อประเภทเคบิน (ใบ L1.5 §2.6 · Q2 · §5) ◂ ═══════════════
@@ -1123,7 +1123,7 @@ async function lineOfHeld(h: Held, locale: BookLocale): Promise<{ ok: true; line
   const rows = await loadBookCabins({ tenantId: h.o.shop.tenantId, unitId: h.unit.id }, h.dep.departureId, { locale });
   const got = (h.payload.c ?? []).map((r) => rows.find((x) => cabinRefOf(h.o.secret, h.o.shop.tenantId, h.dep.departureId, x.cabinId) === r));
   if (!got.length || got.some((x) => x === undefined)) return { ok: false, fields: ["c"] };
-  const picked = got as BookCabinRow[];
+  const picked = rows.filter((r) => got.includes(r)); // เรียงตามผัง (ไม่ใช่ลำดับ ref)
   return { ok: true, line: { ...line, wholeCabinIds: picked.map((x) => x.cabinId).sort() }, cat, cabins: picked.map(laLine) }; // TRIPS L1.5a2 ▸ + เคบินของสรุป ◂
 }
 
