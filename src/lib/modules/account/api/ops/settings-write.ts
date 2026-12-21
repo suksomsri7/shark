@@ -874,7 +874,10 @@ const vatRoundingUpdate = defineOp({
   test: "TAXOPT2-A1",
   async handler({ actor, input }) {
     const ctx = ctxOf(actor);
-    const res = await setVatRounding(ctx, input.vatRounding, actorHumanId(actor));
+    // TAXOPT2 REVIEW-FIX N2 ▸ การตั้งค่าภาษีต้องมีผู้รับผิดชอบที่เป็นคน (กติกาเดียวกับการเลือกการคิด VAT ของบัตรกำนัล) — คีย์ที่ไม่รู้ผู้ออกคีย์ = ปฏิเสธ (เดิมเขียน AuditLog ผู้กด null) ◂
+    const humanId = actorHumanId(actor);
+    if (!humanId) throw new ApiError(403, "forbidden", "คีย์นี้ไม่มีผู้ออกคีย์ที่ระบุตัวได้ จึงเปลี่ยนวิธีปัด VAT ผ่าน API ไม่ได้ — การตั้งค่านี้ต้องมีผู้รับผิดชอบที่เป็นคน · ใช้คีย์ที่มีผู้ออกคีย์ หรือให้เจ้าของร้านตั้งที่หน้า ตั้งค่า › อัตราภาษีและกำหนดยื่น", "This key has no identifiable issuer, so it cannot change the VAT rounding setting. Use a key with a known issuer or change it on the settings page.");
+    const res = await setVatRounding(ctx, input.vatRounding, humanId);
     if (!res.ok) throw invalid(res.reason);
     return { vatRounding: input.vatRounding, changed: res.changed, effect_th: VAT_ROUNDING_EFFECT_TH };
   },

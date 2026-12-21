@@ -469,17 +469,45 @@ async function summarize(prepared: Prepared, tenantId: string, systemId: string)
     }
   }
   // TAXOPT2 งาน 4 ▸ ชนิดบัตร (จุดเกิด VAT) ก่อน → หลัง + ผลที่ตามมา · การเลือกการคิด VAT ของบัตรขายก่อนจด VAT ◂
-  if (op.id === "giftcards.settings.set" && (body.vatTiming === "MONEY_VALUE" || body.vatTiming === "SPECIFIED_SERVICE")) {
+  // TAXOPT2 REVIEW-FIX S6 ▸ การ์ดบอก ก่อน → หลัง ของ **ทุกช่องที่ส่งมา** (เดิมบอกเฉพาะชนิดบัตร — ปิดลงบัญชี/ปิดใช้บัตรผ่านได้โดยคนกดยืนยันมองไม่เห็น) + คำเตือนเมื่อปิด ◂
+  if (op.id === "giftcards.settings.set") {
     const gc = await import("@/lib/modules/giftcard");
     const cur = await gc.getSettings({ tenantId, systemId });
-    const label = (v: string) => (v === "SPECIFIED_SERVICE" ? "บัตรแลกบริการที่ระบุ (VAT ตอนขาย)" : "บัตรมูลค่าเงิน (VAT ตอนใช้)");
-    parts.push(`ชนิดบัตร ${label(cur.vatTiming)} → ${label(body.vatTiming)}${cur.vatTiming === body.vatTiming ? " (เท่าเดิม)" : ""}`);
-    parts.push("มีผลกับบัตรที่ขายหลังจากนี้ · บัตรที่ขายแล้วคงชนิดเดิม");
-    const linkAfter = typeof body.accountingLink === "boolean" ? body.accountingLink : cur.accountingLink;
-    if (body.vatTiming === "SPECIFIED_SERVICE" && !linkAfter) parts.push(`จะไม่สำเร็จ: ${gc.SPECIFIED_SERVICE_NEEDS_LINK_MSG}`);
+    const same = (a: unknown, b: unknown) => (JSON.stringify(a) === JSON.stringify(b) ? " (เท่าเดิม)" : "");
+    const onOff = (v: boolean) => (v ? "เปิด" : "ปิด");
+    const can = (v: boolean) => (v ? "ได้" : "ไม่ได้");
+    const bahts = (v: unknown) => (Array.isArray(v) && v.length ? v.map((x) => `฿${(Number(x) / 100).toLocaleString("th-TH")}`).join(", ") : "ไม่มี");
+    if (typeof body.enabled === "boolean") parts.push(`เปิดใช้บัตรกำนัล: ${onOff(cur.enabled)} → ${onOff(body.enabled)}${same(cur.enabled, body.enabled)}`);
+    if (typeof body.accountingLink === "boolean") parts.push(`ลงบัญชีการขายบัตร: ${onOff(cur.accountingLink)} → ${onOff(body.accountingLink)}${same(cur.accountingLink, body.accountingLink)}`);
+    if (body.expiryMonths !== undefined) parts.push(`อายุบัตร: ${cur.expiryMonths} เดือน → ${Number(body.expiryMonths)} เดือน${same(cur.expiryMonths, Number(body.expiryMonths))}`);
+    if (body.denominations !== undefined) parts.push(`มูลค่าบัตรสำเร็จรูป: ${bahts(cur.denominations)} → ${bahts(body.denominations)}${same(cur.denominations, Array.isArray(body.denominations) ? body.denominations.map(Number) : body.denominations)}`);
+    if (typeof body.transferable === "boolean") parts.push(`โอนบัตรให้คนอื่น: ${can(cur.transferable)} → ${can(body.transferable)}${same(cur.transferable, body.transferable)}`);
+    if (typeof body.reloadable === "boolean") parts.push(`เติมเงินบัตร: ${can(cur.reloadable)} → ${can(body.reloadable)}${same(cur.reloadable, body.reloadable)}`);
+    if (body.vatTiming === "MONEY_VALUE" || body.vatTiming === "SPECIFIED_SERVICE") {
+      const label = (v: string) => (v === "SPECIFIED_SERVICE" ? "บัตรแลกบริการที่ระบุ (VAT ตอนขาย)" : "บัตรมูลค่าเงิน (VAT ตอนใช้)");
+      parts.push(`ชนิดบัตร ${label(cur.vatTiming)} → ${label(body.vatTiming)}${cur.vatTiming === body.vatTiming ? " (เท่าเดิม)" : ""}`);
+      parts.push("มีผลกับบัตรที่ขายหลังจากนี้ · บัตรที่ขายแล้วคงชนิดเดิม");
+      const linkAfter = typeof body.accountingLink === "boolean" ? body.accountingLink : cur.accountingLink;
+      if (body.vatTiming === "SPECIFIED_SERVICE" && !linkAfter) parts.push(`จะไม่สำเร็จ: ${gc.SPECIFIED_SERVICE_NEEDS_LINK_MSG}`);
+    }
+    if (body.accountingLink === false && cur.accountingLink) parts.push("คำเตือน: ปิดลงบัญชี — บัตรที่ขายหลังจากนี้จะไม่เข้าสมุดบัญชีเลย (ไม่มีหนี้สินเงินรับล่วงหน้า · ตอนใช้/หมดอายุก็ไม่ลง) เปิดกลับภายหลังก็ไม่ลงย้อนหลังให้ · การใช้/หมดอายุของบัตรที่ขายไปแล้วจะหยุดลงบัญชีระหว่างที่ปิด");
+    if (body.enabled === false && cur.enabled) parts.push("คำเตือน: ปิดใช้บัตรกำนัล — ร้านจะขายบัตรใบใหม่ไม่ได้ และจอชำระเงินจะไม่รับบัตรกำนัลจนกว่าจะเปิดอีกครั้ง");
   }
   if (op.id === "giftcards.preRegVat") {
-    parts.push(typeof body.number === "string" ? `บัตร ${body.number}` : "ทุกใบที่ยังไม่ได้เลือก");
+    // TAXOPT2 REVIEW-FIX ▸ N4/S3: "ทุกใบ" = บอกจำนวน ณ ตอนเสนอ + ชัดว่ามีผลกับทุกใบที่ยังไม่เลือก ณ ตอนกดยืนยัน · S2(b): บัตรหนึ่งใบ = วันที่ขาย + สมุดที่ขาย + สถานะ VAT ปัจจุบัน ◂
+    const gc = await import("@/lib/modules/giftcard");
+    if (typeof body.number === "string") {
+      parts.push(`บัตร ${body.number}`);
+      const info = await gc.preRegCardSaleInfo({ tenantId, systemId }, body.number).catch(() => null);
+      if (info) {
+        parts.push(`ขายเมื่อ ${new Date(info.soldAt).toLocaleDateString("th-TH", { day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Bangkok" })} · สมุดที่ขาย: ${info.sellingBookName ?? "ไม่พบสมุดของจุดขายที่ขายบัตร"} (${info.sellingBookVatRegistered === null ? "ไม่ทราบสถานะ VAT" : info.sellingBookVatRegistered ? "ตอนนี้จด VAT แล้ว" : "ตอนนี้ยังไม่จด VAT"}) · ระบบไม่มีประวัติวันที่จด VAT — ตรวจว่าขายก่อนวันจด VAT จริง`);
+        if (body.decision === "NO_VAT" && !info.noVatAllowed) parts.push(`จะไม่สำเร็จ: ${gc.PRE_REG_NO_EVIDENCE_MSG}`);
+      }
+    } else {
+      const n = await gc.preRegUndecidedCount({ tenantId, systemId }).catch(() => null);
+      parts.push(`ทุกใบที่ยังไม่ได้เลือกทั้งระบบ${n === null ? "" : ` (ตอนนี้ ${n.toLocaleString("th-TH")} ใบ)`} — มีผลกับทุกใบที่ยังไม่ได้เลือก ณ เวลาที่กดยืนยัน (จำนวนอาจต่างจากตอนนี้)`);
+      if (body.decision === "NO_VAT") parts.push("ใบที่ไม่มีหลักฐานว่าขายตอนสมุดยังไม่จด VAT จะถูกข้าม");
+    }
     parts.push(body.decision === "NO_VAT" ? "ไม่คิด VAT ตอนใช้ (ส่วนที่จ่ายด้วยบัตรไม่อยู่ในใบกำกับภาษี/ภ.พ.30)" : "คิด VAT ตอนใช้ (แบบบัตรมูลค่าเงิน)");
     parts.push("ยังไม่มีคำวินิจฉัยของกรมสรรพากรยืนยัน — ควรถามนักบัญชีก่อน");
   }
