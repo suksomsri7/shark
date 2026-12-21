@@ -88,7 +88,8 @@ const create = defineMemberOp({
   input: z.object(fields).strict(),
   tool: {
     name: "campaign_draft_message",
-    hint: "Draft a campaign with its message for the owner to review. It is created as a draft only; sending is a separate step. Write the message in Thai and use {ชื่อ} for the member name.",
+    hint: "Draft a campaign with its message for the owner to review. It is created as a draft only (no send time can be set here); sending and scheduling are done on screen. Write the message in Thai and use {ชื่อ} for the member name.",
+    omit: ["scheduledAt"],
   },
   test: TEST,
   async handler({ actor, input }) {
@@ -105,7 +106,7 @@ const update = defineMemberOp({
   action: "member.promo.manage",
   summary: "Change a draft or scheduled campaign. Fields you leave out keep their value. A sent or cancelled campaign cannot change.",
   label: "แก้แคมเปญ",
-  tool: { name: "campaign_update", hint: "Use to change a draft or scheduled campaign by its id. Never sends anything. Needs a human to confirm." },
+  tool: { name: "campaign_update", hint: "Use to change a draft campaign's wording or audience by its id. It cannot set or change a send time (scheduling is done on screen) and never sends anything. Needs a human to confirm.", omit: ["scheduledAt"] },
   input: z
     .object({
       name: fields.name.optional(),

@@ -227,6 +227,7 @@ function pathArgsOf(op: ApiOp): { arg: string; param: string }[] {
 /** สคีมา JSON ของ tool = path param + สคีมา input ของ op */
 function parametersOf(op: ApiOp): JsonSchema {
   const base = op.input ? jsonSchemaOf(op.input, "input") : {};
+  const hidden = new Set<string>([...(op.tool?.omit ?? []), ...Object.keys(op.tool?.force ?? {})]);
   const properties: Record<string, unknown> = {};
   const required: string[] = [];
   for (const { arg } of pathArgsOf(op)) {
@@ -238,8 +239,8 @@ function parametersOf(op: ApiOp): JsonSchema {
     required.push(arg);
   }
   const baseProps = isRecord(base.properties) ? base.properties : {};
-  for (const [k, v] of Object.entries(baseProps)) properties[k] = v;
-  if (Array.isArray(base.required)) for (const r of base.required) required.push(String(r));
+  for (const [k, v] of Object.entries(baseProps)) if (!hidden.has(k)) properties[k] = v;
+  if (Array.isArray(base.required)) for (const r of base.required) if (!hidden.has(String(r))) required.push(String(r));
   const schema: JsonSchema = { type: "object", properties, additionalProperties: false };
   if (required.length > 0) schema.required = required;
   if (base.$defs !== undefined) schema.$defs = base.$defs;
@@ -377,6 +378,11 @@ function prepareCall(op: ApiOp, rawArgs: unknown): PrepareResult {
   const missing = pathArgs.filter((p) => params[p.param] === undefined).map((p) => p.arg);
   if (missing.length > 0) return { ok: false, error: `ต้องระบุ ${missing.join(", ")} ด้วย` };
 
+  // REVIEW-FIX M1/M2: ฟิลด์ที่ทางเครื่องมือห้ามส่ง (ตั้งเวลาส่ง · เปิด journey) ⇒ ปฏิเสธชัดเจน · ค่าที่บังคับ ⇒ ทับเสมอ
+  for (const k of op.tool?.omit ?? []) {
+    if (rest[k] !== undefined) return { ok: false, error: `ผู้ช่วยตั้งค่า "${k}" ไม่ได้ — ทำบนหน้าจอเองหรือใช้ขั้นตอนเฉพาะที่ให้คนกดยืนยัน 2 ชั้น` };
+  }
+  for (const [k, v] of Object.entries(op.tool?.force ?? {})) rest[k] = v;
   const parsed = validateOpInput(op, rest);
   if (!parsed.ok) return { ok: false, error: detailsMessageTh(parsed.details) };
   return { ok: true, prepared: { op, input: parsed.input, params } };
@@ -654,7 +660,15 @@ export async function dispatchMemberKind(...args: unknown[]): Promise<string> {
   const system = await findMemberSystem(tenantId, { systemId: boundSystemId });
   if (!system) throw new Error(boundSystemId ? NO_BOUND_SYSTEM : NO_SYSTEM);
 
-  const parsed = validateOpInput(op, payload.input);
+  // REVIEW-FIX M1/M2: ข้อเสนอเก่า/ปลอมที่พก ฟิลด์ต้องห้ามของทางเครื่องมือ (ตั้งเวลาส่ง · เปิด journey) มาด้วย = ไม่ลงมือ
+  const rawInput = isRecord(payload.input) ? { ...payload.input } : payload.input;
+  if (isRecord(rawInput)) {
+    for (const k of op.tool?.omit ?? []) {
+      if (rawInput[k] !== undefined) throw new Error(`ข้อเสนอนี้พก "${k}" มาด้วย ซึ่งผู้ช่วยตั้งไม่ได้ — ทำบนหน้าจอเอง`);
+    }
+    for (const [k, v] of Object.entries(op.tool?.force ?? {})) rawInput[k] = v;
+  }
+  const parsed = validateOpInput(op, rawInput);
   if (!parsed.ok) throw new Error(detailsMessageTh(parsed.details));
   const params: Record<string, string> = {};
   for (const [k, v] of Object.entries(isRecord(payload.params) ? payload.params : {})) {

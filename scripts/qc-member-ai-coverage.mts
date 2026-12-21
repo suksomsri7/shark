@@ -250,6 +250,24 @@ try {
   const jRow = await P.automationRule.findFirst({ where: { tenantId: T, name: jName }, select: { id: true, enabled: true } }).catch(() => null);
   if (jRow) cleanup.push(() => P.automationRule.deleteMany({ where: { id: jRow.id } }));
   note("15", "journey_create", r15.r.ok && !!jRow, { r: r15.r, jRow });
+  // REVIEW-FIX M2: ไม่ส่ง enabled ⇒ ทางเครื่องมือต้องสร้างแบบปิดเสมอ (เดิมค่าปริยาย = เปิด) · ส่ง enabled: true ⇒ ถูกบังคับเป็นปิด · journey_update ไม่รับ enabled
+  const jName2 = `QC-AIC journey default ${TAG}`;
+  const r15b = await proposeAndConfirm("journey_create", { presetKey, name: jName2 });
+  const jRow2 = await P.automationRule.findFirst({ where: { tenantId: T, name: jName2 }, select: { id: true, enabled: true } }).catch(() => null);
+  if (jRow2) cleanup.push(() => P.automationRule.deleteMany({ where: { id: jRow2.id } }));
+  const jName3 = `QC-AIC journey forced ${TAG}`;
+  const r15c = await proposeAndConfirm("journey_create", { presetKey, name: jName3, enabled: true });
+  const jRow3 = await P.automationRule.findFirst({ where: { tenantId: T, name: jName3 }, select: { id: true, enabled: true } }).catch(() => null);
+  if (jRow3) cleanup.push(() => P.automationRule.deleteMany({ where: { id: jRow3.id } }));
+  const updTry = jRow2 ? await run(T, ownerA, "journey_update", { journeyId: jRow2.id, enabled: true }) : { error: "" };
+  const updStill = jRow2 ? (await P.automationRule.findFirst({ where: { id: jRow2.id }, select: { enabled: true } }))?.enabled : null;
+  chk("AICM-RF.M2", "journey_create ไม่ส่ง enabled / ส่ง true ⇒ สร้างแบบปิดเสมอ · journey_update ไม่รับ enabled (ไม่มีข้อเสนอ · แถวยังปิด) · สคีมา tool ไม่มี enabled ของ update", r15b.r.ok && jRow2?.enabled === false && r15c.r.ok && jRow3?.enabled === false && !!updTry.error && !updTry.proposalId && updStill === false && !("enabled" in (byName.get("journey_update")?.parameters?.properties ?? {})) && !("enabled" in (byName.get("journey_create")?.parameters?.properties ?? {})), "ปิด", JSON.stringify({ r15b: r15b.r, jRow2, r15c: r15c.r, jRow3, updTry, updStill }).slice(0, 500));
+  // REVIEW-FIX M1: ทางเครื่องมือตั้งเวลาส่งแคมเปญไม่ได้ (ปฏิเสธ · ไม่มีข้อเสนอ) · สคีมา tool ไม่มี scheduledAt
+  const when = new Date(Date.now() + 3600_000).toISOString();
+  const m1a = await run(T, ownerA, "campaign_update", { campaignId: "x", scheduledAt: when });
+  const m1b = await run(T, ownerA, "campaign_draft_message", { name: `QC-AIC sched ${TAG}`, channels: ["line"], content: { line: "ทดสอบ" }, scheduledAt: when });
+  const nCampBefore = await P.mktCampaign.count({ where: { tenantId: T, name: { contains: TAG } } }).catch(() => -1);
+  chk("AICM-RF.M1", "campaign_update / campaign_draft_message ที่ส่ง scheduledAt ⇒ ถูกปฏิเสธ (ไม่มีข้อเสนอ · ไม่มีแคมเปญเกิด) · สคีมา tool ไม่มี scheduledAt", !!m1a.error && !m1a.proposalId && !!m1b.error && !m1b.proposalId && nCampBefore <= 0 && !("scheduledAt" in (byName.get("campaign_update")?.parameters?.properties ?? {})) && !("scheduledAt" in (byName.get("campaign_draft_message")?.parameters?.properties ?? {})), "ปฏิเสธ", JSON.stringify({ m1a, m1b, nCampBefore }).slice(0, 400));
   // อ่านทำทันที (ไม่มีข้อเสนอ)
   const rd: Record<string, Any> = {};
   for (const [n, a] of [["member_point_rules", {}], ["member_point_settings", {}], ["member_voucher_templates", {}], ["member_points_ledger", { customerId: someMember.id }], ["member_stamp_progress", { customerId: someMember.id }], ["notification_templates", {}], ["segment_fields", {}], ["member_identities", { customerId: someMember.id }], ["member_consents", { customerId: someMember.id }], ["report_tiers", {}]] as [string, Any][]) {

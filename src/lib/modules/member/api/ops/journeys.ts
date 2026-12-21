@@ -94,7 +94,7 @@ const create = defineMemberOp({
   action: "member.promo.manage",
   summary: "Create a journey, either from a ready-made one (`presetKey`, optionally with `templateId` for its voucher step) or from `trigger` + `conditions` + `actions`. The journey limit of the shop's plan applies.",
   label: "สร้าง journey",
-  tool: { name: "journey_create", hint: "Use to set up an automated journey such as a birthday or win-back flow, usually from a preset key (journey_presets). Create it switched off unless asked. Needs a human to confirm." },
+  tool: { name: "journey_create", hint: "Use to set up an automated journey such as a birthday or win-back flow, usually from a preset key (journey_presets). It is always created switched off; switching on is a separate confirmed step (journey_toggle). Needs a human to confirm.", force: { enabled: false } },
   input: z
     .object({
       presetKey: z.string().trim().max(40).optional().describe("Key from GET /journeys/presets. When sent, trigger/conditions/actions are taken from the preset."),
@@ -143,7 +143,7 @@ const update = defineMemberOp({
   action: "member.promo.manage",
   summary: "Change a journey. Fields you leave out keep their value. Disabling it cancels every step that is still waiting.",
   label: "แก้ journey",
-  tool: { name: "journey_update", hint: "Use to change a journey's steps or name by its id. Needs a human to confirm." },
+  tool: { name: "journey_update", hint: "Use to change a journey's steps or name by its id. It cannot switch the journey on or off (use journey_toggle). Needs a human to confirm.", omit: ["enabled"] },
   input: z
     .object({
       name: z.string().trim().min(1).max(120).optional(),
