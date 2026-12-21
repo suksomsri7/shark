@@ -39,6 +39,8 @@ export type Skill = {
    * ชื่อหมวดไปต่อท้ายบรรทัดของสกิลที่มัน alsoLoads ("More tools: …") · ยังอยู่ใน enum ของ load_skill + manifest /api/v1/ai/skills ตามเดิม ◂
    */
   listed?: false;
+  /** (REVIEW-FIX S7) 3–6 คำอังกฤษบอกว่าหมวดย่อยนี้ครอบอะไร — ต่อท้ายชื่อในสารบัญ ("members_offers (tiers, vouchers, coupons)") ให้โมเดลเลือกโหลดถูกโดยไม่ต้องเดา */
+  keywords?: string;
 };
 
 /**
@@ -60,7 +62,7 @@ export const SKILLS: Skill[] = [
   {
     id: "sales",
     label: "ขายหน้าร้านและการเงิน",
-    summary: "Point of sale: open bills, void sales, sales figures by day, best sellers, shifts, busiest hours, anomalies, prices and sold out items, draft purchase orders, expenses, financial summary.",
+    summary: "Point of sale: bills, voids, sales by day, best sellers, shifts, prices, sold-out items, purchase orders, expenses, finances.",
     // POS P3.9 ▸ R1 มติ 1: 6 ตัวเดิม (ชื่อคงที่) + 9 ตัวใหม่ — 11 ตัวมาจาก op ที่ประกาศ tool ใน POS_OPS (assertSkillRegistryComplete ตรวจไม่ขาด) · pos_draft_po เขียนมือ ◂
     tools: [
       "sales_summary", "sales_by_day", "pos_create_sale", "void_sale", "record_expense", "financial_summary",
@@ -343,7 +345,7 @@ export const SKILLS: Skill[] = [
   {
     id: "inventory",
     label: "สินค้า/บริการ",
-    summary: "Products, services and stock: search items, item detail, movement history, stock summary, low stock; receive, create, adjust, consume or transfer stock; edit or archive an item.",
+    summary: "Products and stock: search items, movements, low stock; receive, create, adjust, transfer; edit or archive.",
     tools: [
       "low_stock", "inventory_receive", "inventory_create_item", "inventory_adjust", "inventory_consume",
       // MCP batch A ▸ อ่าน (คีย์ = canReadInventory ของหน้าคลัง) ◂
@@ -356,7 +358,7 @@ export const SKILLS: Skill[] = [
   {
     id: "members",
     label: "สมาชิก แต้ม และรางวัล",
-    summary: "Customers and loyalty: find and summarise members, what to offer them, points, rewards, vouchers, coupons; customer segments, campaign drafts, journeys, reviews, referrals and membership reports.",
+    summary: "Customers and loyalty: find members, what to offer, campaign drafts, journeys, reviews, referrals, reports.",
     // 🔴 สองชุดในสกิลเดียว (M1.11):
     //   (ก) 8 ตัวแรก = tool รุ่นแรกที่เขียนมือใน `tools.ts` — **คงชื่อไว้ตลอดไป** (โมเดล/สกิลของลูกค้าอ้างอยู่)
     //   (ข) ที่เหลือ = generate จากทะเบียน op ของ REST ระบบสมาชิก (`MEMBER_OPS`) — เขียนเป็นตัวหนังสือ
@@ -407,6 +409,7 @@ export const SKILLS: Skill[] = [
     ],
     systems: ["MEMBER", "POINT", "REWARD", "COUPON"],
     alsoLoads: ["members"],
+    keywords: "points, rewards, stamps",
     listed: false,
   },
   {
@@ -420,6 +423,7 @@ export const SKILLS: Skill[] = [
     ],
     systems: ["MEMBER", "POINT", "REWARD", "COUPON"],
     alsoLoads: ["members"],
+    keywords: "tiers, vouchers, coupons",
     listed: false,
   },
   {
@@ -434,6 +438,7 @@ export const SKILLS: Skill[] = [
     ],
     systems: ["MEMBER", "POINT", "REWARD", "COUPON"],
     alsoLoads: ["members"],
+    keywords: "campaigns, journeys, segments",
     listed: false,
   },
   {
@@ -448,6 +453,7 @@ export const SKILLS: Skill[] = [
     ],
     systems: ["MEMBER", "POINT", "REWARD", "COUPON"],
     alsoLoads: ["members"],
+    keywords: "reviews, notices, signup links",
     listed: false,
   },
   {
@@ -460,6 +466,7 @@ export const SKILLS: Skill[] = [
     ],
     systems: ["MEMBER", "POINT", "REWARD", "COUPON"],
     alsoLoads: ["members"],
+    keywords: "duplicates, consents, reports",
     listed: false,
   },
   {
@@ -538,7 +545,7 @@ export const SKILLS: Skill[] = [
   {
     id: "crm",
     label: "ลูกค้ามุ่งหวังและการตลาด",
-    summary: "Leads and marketing: recent leads, create a lead, launch a campaign, growth suggestions.",
+    summary: "Leads and marketing: recent leads, create a lead, launch a campaign, growth ideas.",
     // CRM C1.10 ▸ label/summary/ลำดับ 4 ตัวแรก = ของเดิมทุกไบต์ (ร้าน CRM รุ่นเดิม + คีย์รุ่นเก่าเห็น manifest เดิม — มติผู้คุมงาน "Production v1")
     //   ต่อท้ายด้วย tool ของทะเบียน op REST CRM อีก 13 ตัว (R-E.4 รวม crm_create_lead = 14) — คีย์ต้องมี scope `crm.*` จึงเห็น ◂
     tools: [
@@ -571,6 +578,7 @@ export const SKILLS: Skill[] = [
     ],
     systems: ["CRM"],
     alsoLoads: ["crm"],
+    keywords: "contacts, companies, opt-out",
     listed: false,
   },
   {
@@ -585,6 +593,7 @@ export const SKILLS: Skill[] = [
     ],
     systems: ["CRM"],
     alsoLoads: ["crm"],
+    keywords: "deals, pipelines, invoice, activities",
     listed: false,
   },
   {
@@ -598,6 +607,7 @@ export const SKILLS: Skill[] = [
     ],
     systems: ["CRM"],
     alsoLoads: ["crm"],
+    keywords: "quotas, commissions, emails, portal",
     listed: false,
   },
   {
@@ -612,6 +622,7 @@ export const SKILLS: Skill[] = [
     ],
     systems: ["CRM"],
     alsoLoads: ["crm"],
+    keywords: "sequences, lead rules, links",
     listed: false,
   },
   {
@@ -647,7 +658,7 @@ export const SKILLS: Skill[] = [
   {
     id: "approvals",
     label: "สายอนุมัติ",
-    summary: "Approval flow: requests waiting on me, approve or reject a request.",
+    summary: "Approvals: requests waiting on me; approve or reject.",
     tools: ["approvals_pending", "approval_decide"],
   },
   {
@@ -664,7 +675,7 @@ export const SKILLS: Skill[] = [
   {
     id: "knowledge",
     label: "คลังความรู้",
-    summary: "Knowledge base: list articles and categories, read one article in full, write or edit an article, save a durable business fact learned in conversation.",
+    summary: "Knowledge base: list, read, write or edit articles; save a business fact.",
     tools: ["kb_create_article", "kb_auto_save", "kb_list_articles", "kb_list_categories", "kb_get_article", "kb_update_article"], // MCP batch A ▸ + อ่าน 3 ◂ · batch B ▸ + แก้บทความ ◂
   },
   {
@@ -686,14 +697,14 @@ export const SKILLS: Skill[] = [
   {
     id: "automation",
     label: "งานประจำและระบบอัตโนมัติ",
-    summary: "Automation: schedule a recurring AI task, create an event-triggered rule.",
+    summary: "Automation: schedule a recurring AI task or an event-triggered rule.",
     tools: ["schedule_task", "automation_create_rule"],
   },
   {
     // CAL1.7 ▸ ปฏิทินส่วนตัว (เตือนฉัน/นัดส่วนตัว) — เฉพาะห้องเลขา ◂
     id: "calendar",
     label: "ปฏิทินส่วนตัว",
-    summary: "Personal calendar: change, cancel or list the user's own reminders and appointments (confirm a draft repeating reminder).",
+    summary: "Personal calendar: change, cancel or list own reminders and appointments.",
     // calendar_b ▸ review b m1: ทั้ง 5 ตัวอยู่สกิลนี้ — ห้องเลขา (AiRoom) เท่านั้นที่เห็นสกิล · service ยื่น calendar_add/calendar_agenda ตั้งแต่รอบแรกในห้องเลขา (CALENDAR_ROOM_CORE) ◂
     tools: ["calendar_add", "calendar_agenda", "calendar_update", "calendar_cancel", "calendar_list"],
   },
@@ -789,16 +800,22 @@ export function skillToolsForApiKey(skill: Skill, scopes: string[], opts: { crmL
  */
 export function skillIndexPrompt(skills: Skill[]): string {
   if (skills.length === 0) return "";
+  const shown = new Set(skills.filter((s) => s.listed !== false).map((s) => s.id));
+  const tag = (x: Skill) => (x.keywords ? `${x.id} (${x.keywords})` : x.id);
   const lines = skills
     .filter((s) => s.listed !== false)
     .map((s) => {
-      const subs = skills.filter((x) => x.listed === false && (x.alsoLoads ?? [])[0] === s.id).map((x) => x.id);
+      const subs = skills.filter((x) => x.listed === false && (x.alsoLoads ?? [])[0] === s.id).map(tag);
       return `- ${s.id}: ${s.summary}${subs.length ? ` More tools: ${subs.join(", ")}.` : ""}`;
     });
+  // REVIEW-FIX S7: หมวดย่อยที่สกิลแม่ไม่อยู่ในรายการของผู้ใช้นี้ (ถูกกรองด้วยระบบที่เปิด) ต้องไม่หาย — ขึ้นบรรทัดของตัวเอง
+  for (const x of skills) {
+    if (x.listed === false && !shown.has((x.alsoLoads ?? [])[0] ?? "")) lines.push(`- ${tag(x)}: ${x.summary.split(/[:;]/)[0]}.`);
+  }
   return [
     "AVAILABLE SKILLS (tools are not loaded yet — call load_skill first, then use the tools it returns):",
     ...lines,
-    'Load only what the current request needs. You may load several at once: load_skill({"skills":["sales","inventory"]}).',
+    'Load only what the request needs; several at once: load_skill({"skills":["sales","inventory"]}).',
   ].join("\n");
 }
 
