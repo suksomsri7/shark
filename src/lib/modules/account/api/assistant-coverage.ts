@@ -94,6 +94,7 @@ export const ACCOUNT_OPS_NOT_EXPOSED: Readonly<Record<string, NotExposedReason>>
   "payment-files.templates.update": "bank_layout",
   "payment-files.content": "file_download",
   "documents.pdf": "binary_pdf", // AI-COVERAGE ◂
+  "documents.pdf.original": "binary_pdf", // REVIEW-FIX S4 ◂
 };
 
 /** op ที่เลขาใช้ผ่านเครื่องมือของ op อื่น → ชื่อเครื่องมือนั้น (เครื่องมือต้องมีจริงในทะเบียน) */

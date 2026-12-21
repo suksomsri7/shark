@@ -46,14 +46,15 @@ try {
     "postings.retry": ["POST", "write", "account.journal.adjust", "account_retry_postings"],
     "postings.acknowledge": ["POST", "write", "account.period.close", "account_acknowledge_postings"],
     "documents.pdf": ["GET", "read", "account.doc.view", null],
+    "documents.pdf.original": ["POST", "write", "account.doc.view", null], // REVIEW-FIX S4
     "documents.print-link": ["GET", "read", "account.doc.view", "account_document_print_link"],
   };
   const bad = Object.entries(want).filter(([id, [m, k, a, t]]) => { const o = byId.get(id); return !o || o.method !== m || o.kind !== k || o.action !== a || (o.tool?.name ?? null) !== t; });
   // test id ที่ op อ้าง (fitness F13.1): AIC-P1 · AIC-P2 · AIC-P3 · AIC-D1 · AIC-D2
-  const TEST_OF: Record<string, string> = { "postings.list": "AIC-P1", "postings.retry": "AIC-P2", "postings.acknowledge": "AIC-P3", "documents.pdf": "AIC-D1", "documents.print-link": "AIC-D2" };
+  const TEST_OF: Record<string, string> = { "postings.list": "AIC-P1", "postings.retry": "AIC-P2", "postings.acknowledge": "AIC-P3", "documents.pdf": "AIC-D1", "documents.pdf.original": "AIC-D1", "documents.print-link": "AIC-D2" };
   for (const [id, t] of Object.entries(TEST_OF)) if (byId.get(id)?.test !== t) bad.push([id, ["", "", "", null]]);
   const payrollOp = OPS.filter((o) => /payroll/i.test(o.id) && /post/i.test(o.id));
-  chk("AICG-R1", "op ใหม่ 5 ตัว: method/kind/สิทธิ์ตรงปุ่มบนจอ (ดู report.view · ลองใหม่ journal.adjust · รับทราบ period.close · PDF doc.view) · PDF ไบต์ไม่เปิดให้เลขา (binary_pdf) · ลิงก์หน้าพิมพ์เป็นเครื่องมือ · ลงบัญชีเงินเดือนย้อนหลังไม่มี op", bad.length === 0 && cov.ACCOUNT_OPS_NOT_EXPOSED["documents.pdf"] === "binary_pdf" && payrollOp.length === 0, "ตามสัญญา", `bad=${bad.map(([id]) => id).join(",")} payroll=${payrollOp.map((o: Any) => o.id).join(",")}`);
+  chk("AICG-R1", "op ใหม่ 6 ตัว: method/kind/สิทธิ์ตรงปุ่มบนจอ (ดู report.view · ลองใหม่ journal.adjust · รับทราบ period.close · PDF doc.view) · PDF ไบต์ไม่เปิดให้เลขา (binary_pdf) · ลิงก์หน้าพิมพ์เป็นเครื่องมือ · ลงบัญชีเงินเดือนย้อนหลังไม่มี op", bad.length === 0 && cov.ACCOUNT_OPS_NOT_EXPOSED["documents.pdf"] === "binary_pdf" && cov.ACCOUNT_OPS_NOT_EXPOSED["documents.pdf.original"] === "binary_pdf" && payrollOp.length === 0, "ตามสัญญา", `bad=${bad.map(([id]) => id).join(",")} payroll=${payrollOp.map((o: Any) => o.id).join(",")}`);
   const { DESTRUCTIVE_KINDS } = (await import("@/lib/ai/kind-tables")) as Any;
   const fence = (await import("@/lib/ai/account-fence")) as Any;
   chk("AICG-R2", "รับทราบรายการลงบัญชี = งานกลับไม่ได้หมวดงวด (ยืนยันสองชั้น) · ลองใหม่ = ข้อเสนอชั้นเดียว", fence.irreversibleCategoryOf?.(byId.get("postings.acknowledge")) === "PERIOD" && !fence.irreversibleCategoryOf?.(byId.get("postings.retry")), "PERIOD", `${fence.irreversibleCategoryOf?.(byId.get("postings.acknowledge"))} ${fence.irreversibleCategoryOf?.(byId.get("postings.retry"))} ${DESTRUCTIVE_KINDS.size}`);
@@ -160,13 +161,33 @@ try {
   chk("AICG-D1.1", "REST GET /documents/{id}/pdf ปริยาย: 200 ไฟล์ PDF จริง (%PDF-) · บันทึกการพิมพ์ = COPY ช่องทาง PDF ผู้กระทำ API_KEY · ไม่มีต้นฉบับถูกบันทึก (ไม่กินต้นฉบับ)", iss.status === 200 && d1.status === 200 && pdfOk && d1.body?.printKind === "COPY" && pr1.length === 1 && pr1[0].kind === "COPY" && pr1[0].channel === "PDF" && pr1[0].actorType === "API_KEY", "สำเนา", JSON.stringify({ cr: cr.status, iss: iss.status, d1: { s: d1.status, k: d1.body?.printKind, b: d1.body?.bytes }, pr1 }));
   const lk = await run(ownerA, "account_document_print_link", { documentId: docId }, false);
   const pr2 = await prints();
-  chk("AICG-D1.2", "ผู้ช่วย account_document_print_link = ลิงก์หน้าพิมพ์ (?p=) ไม่มีไบต์ · บันทึกเป็น COPY · ยังไม่มีต้นฉบับ", !lk.error && /\/account\/print\/.+\?p=/.test(String(lk.path)) && !/pdfBase64/.test(JSON.stringify(lk)) && lk.printKind === "COPY" && pr2.length === 2 && pr2.every((p: Any) => p.kind === "COPY"), "ลิงก์สำเนา", JSON.stringify({ lk, pr2 }));
-  const d2 = await rest(kOwner, "GET", `documents/${docId}/pdf`, { request: "PRINT" });
-  const d3 = await rest(kOwner, "GET", `documents/${docId}/pdf`, { request: "PRINT" });
-  const d4 = await rest(kOwner, "GET", `documents/${docId}/pdf`, { request: "REPRINT_ORIGINAL" });
+  chk("AICG-D1.2", "ผู้ช่วย account_document_print_link = ลิงก์หน้าพิมพ์ติด ?copy=1 ไม่มีไบต์ · ไม่เขียนแถวการพิมพ์/audit เลย (อ่านล้วน) · ยังไม่มีต้นฉบับ", !lk.error && /\/account\/print\/[^?]+\?copy=1$/.test(String(lk.path)) && !/pdfBase64/.test(JSON.stringify(lk)) && !lk.printId && pr2.length === 1 && pr2.every((p: Any) => p.kind === "COPY"), "ลิงก์สำเนา ไม่เขียน", JSON.stringify({ lk, pr2 }));
+  // REVIEW-FIX S4: ต้นฉบับ = POST + Idempotency-Key · GET ขอต้นฉบับไม่ได้ (422 ไม่มีแถวใหม่)
+  const dGet = await rest(kOwner, "GET", `documents/${docId}/pdf`, { request: "PRINT" });
+  const prAfterGet = await prints();
+  const idemO = `aicg-orig-${TAG}`;
+  const d2 = await rest(kOwner, "POST", `documents/${docId}/pdf`, { request: "PRINT" }, idemO);
+  const d2r = await rest(kOwner, "POST", `documents/${docId}/pdf`, { request: "PRINT" }, idemO);
+  const d3 = await rest(kOwner, "POST", `documents/${docId}/pdf`, { request: "PRINT" });
+  const d4 = await rest(kOwner, "POST", `documents/${docId}/pdf`, { request: "REPRINT_ORIGINAL" });
   const pr3 = await prints();
   const auds = await P.auditLog.findMany({ where: { tenantId: T, targetId: docId, action: { startsWith: "account.doc.print." } }, select: { action: true } });
-  chk("AICG-D1.3", "ขอต้นฉบับชัดเจน (request=PRINT) = ORIGINAL ครั้งเดียว · ขอซ้ำ = COPY · พิมพ์ต้นฉบับซ้ำโดยไม่รับทราบคำเตือน = 409 · ทุกครั้งมี AuditLog account.doc.print.<kind>", d2.status === 200 && d2.body?.printKind === "ORIGINAL" && d3.body?.printKind === "COPY" && d4.status === 409 && pr3.filter((p: Any) => p.kind === "ORIGINAL").length === 1 && auds.length === pr3.length, "ตามกติกา", JSON.stringify({ d2: d2.body?.printKind, d3: d3.body?.printKind, d4: [d4.status, JSON.stringify(d4.raw).slice(0, 120)], pr3, auds: auds.length }));
+  chk("AICG-D1.3", "ขอต้นฉบับ: GET ขอไม่ได้ (422 ไม่เขียนแถว) · POST request=PRINT + Idempotency-Key = ORIGINAL ครั้งเดียว · ส่งซ้ำคีย์เดิม = printId เดิม · ขอซ้ำ = COPY · พิมพ์ต้นฉบับซ้ำโดยไม่รับทราบคำเตือน = 409 · ทุกครั้งมี AuditLog account.doc.print.<kind>", dGet.status === 422 && prAfterGet.length === pr2.length && d2.status === 200 && d2.body?.printKind === "ORIGINAL" && d2r.status === 200 && d2r.body?.printId === d2.body?.printId && d3.body?.printKind === "COPY" && d4.status === 409 && pr3.filter((p: Any) => p.kind === "ORIGINAL").length === 1 && auds.length === pr3.length, "ตามกติกา", JSON.stringify({ d2: d2.body?.printKind, d3: d3.body?.printKind, d4: [d4.status, JSON.stringify(d4.raw).slice(0, 120)], pr3, auds: auds.length }));
+  // REVIEW-FIX S4: สร้างไฟล์ไม่สำเร็จ = ไม่มีแถวการพิมพ์ (ต้นฉบับไม่ถูกใช้ไปเปล่า)
+  const crTwo = await rest(kOwner, "POST", "documents", { type: "INVOICE", contactId: shop.cust.id ?? shop.cust, lines: [{ description: "ทดสอบสร้างไฟล์ล้ม", qty: 1, unitPriceSatang: 500_000 }] });
+  const docTwo = crTwo.body?.id ?? crTwo.body?.document?.id ?? crTwo.body?.documentId;
+  if (docTwo) await rest(kOwner, "POST", `documents/${docTwo}/issue`, {});
+  const etaxMod = (await import("@/lib/modules/account/etax-pdf")) as Any;
+  const origGen = etaxMod.pdfkitEtaxGenerator.generate;
+  etaxMod.pdfkitEtaxGenerator.generate = async () => { throw new Error("QC: pdf generation failed"); };
+  const dFail = docTwo ? await rest(kOwner, "POST", `documents/${docTwo}/pdf`, { request: "PRINT" }) : { status: 0 };
+  etaxMod.pdfkitEtaxGenerator.generate = origGen;
+  const prTwoFail = docTwo ? await P.accountDocumentPrint.count({ where: { documentId: docTwo } }) : -1;
+  const dOkAfter = docTwo ? await rest(kOwner, "POST", `documents/${docTwo}/pdf`, { request: "PRINT" }) : { status: 0, body: null };
+  chk("AICG-D1.6", "สร้างไฟล์ PDF ล้ม (จำลอง) ⇒ ตอบ error · ไม่มีแถวการพิมพ์ค้าง · ครั้งถัดไปยังได้ต้นฉบับ (ไม่ถูกใช้ไปเปล่า)", !!docTwo && dFail.status >= 400 && prTwoFail === 0 && dOkAfter.status === 200 && dOkAfter.body?.printKind === "ORIGINAL", "ถอยกลับ", JSON.stringify({ dFail: dFail.status, prTwoFail, after: [dOkAfter.status, dOkAfter.body?.printKind] }));
+  // REVIEW-FIX S5: ป้าย — เอกสารที่ไม่ใช่ใบกำกับภาษีไม่มีป้ายสำเนา · ต้นฉบับพิมพ์ซ้ำบอกครั้งที่
+  const { markFor } = (await import("@/lib/modules/account/api/ops/ai-coverage")) as Any;
+  chk("AICG-D1.7", "ป้ายใต้ชื่อเอกสาร: ไม่ใช่ใบกำกับภาษี = ไม่มีป้าย (COPY/ORIGINAL ก็ไม่ติด) · ใบกำกับภาษี COPY = ป้ายสำเนา · ต้นฉบับพิมพ์ซ้ำ = มีครั้งที่ · ร่าง/ยกเลิก = ป้ายของมัน", markFor("PRINTED", false, { kind: "COPY", reprintNo: null }) === null && markFor("PRINTED", false, { kind: "ORIGINAL_REPRINT", reprintNo: 2 }) === null && /สำเนา/.test(String(markFor("PRINTED", true, { kind: "COPY", reprintNo: null }))) && /ครั้งที่ 3/.test(String(markFor("PRINTED", true, { kind: "ORIGINAL_REPRINT", reprintNo: 3 }))) && /ร่าง/.test(String(markFor("DRAFT", false, null))) && /ยกเลิก/.test(String(markFor("VOID", true, null))), "ตามหน้าจอ", JSON.stringify({ a: markFor("PRINTED", false, { kind: "COPY", reprintNo: null }), b: markFor("PRINTED", true, { kind: "ORIGINAL_REPRINT", reprintNo: 3 }) }));
   const dx = await rest(kB, "GET", `documents/${docId}/pdf`);
   const lx = J(await tools.runTool({ tenantId: shopB.tid, actor: actorMod.aiMemberActor(shopB.tid, shopB.owner.id, ownerM) }, "account_document_print_link", { documentId: docId }));
   const dn = await rest(kNo, "GET", `documents/${docId}/pdf`);
