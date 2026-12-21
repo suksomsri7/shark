@@ -178,7 +178,7 @@ try {
     }
     await ins("PaymentProfile", { id: rid("pp"), tenantId: tA, promptpayId: "0812345678", displayName: "อควาเรียมอันดามัน จำกัด", updatedAt: new Date() });
     await ins("PaymentProfile", { id: rid("pp"), tenantId: tB, promptpayId: "0898765432", displayName: "ร้านอื่น จำกัด", updatedAt: new Date() });
-    const ev = await mkEvent(tA, uA, own, { name: "บัตรเข้าชม + โชว์ให้อาหารฉลาม", nameEn: "Entry + shark feeding show", venue: "อาคารหลัก ชั้น 2", types: [["ผู้ใหญ่", "Adult", 35_000, 200], ["เด็ก", "Child", 20_000, 200], ["ผู้สูงอายุ 60+", "Senior 60+", 20_000, 200], ["ผู้ติดตามคนพิการ", "Disability companion", 0, 50]], slots: [["13:00", 8], ["15:30", 0], ["17:00", null]] });
+    const ev = await mkEvent(tA, uA, own, { name: "บัตรเข้าชม + โชว์ให้อาหารฉลาม", nameEn: "Entry + reef feeding show", venue: "อาคารหลัก ชั้น 2", types: [["ผู้ใหญ่", "Adult", 35_000, 200], ["เด็ก", "Child", 20_000, 200], ["ผู้สูงอายุ 60+", "Senior 60+", 20_000, 200], ["ผู้ติดตามคนพิการ", "Disability companion", 0, 50]], slots: [["13:00", 8], ["15:30", 0], ["17:00", null]] });
     const evFull = await mkEvent(tA, uA, own, { name: "ทัวร์หลังบ้านรอบพิเศษ", nameEn: "Backstage tour special", venue: "อาคารวิจัย", types: [["ผู้ใหญ่", "Adult", 50_000, 0]], slots: [] });
     const evB = await mkEvent(tB, uB, ownB, { name: "นิทรรศการของร้านอื่น", nameEn: "Other shop exhibition", venue: "ห้อง B", types: [["ทั่วไป", "General", 10_000, 100]], slots: [] });
     const w: World = { tA, uA, tSlug, uSlug, tB, uB, tSlugB, uSlugB, own, ownB, ev, evFull, evB, day: day1, names: [] };
@@ -205,10 +205,10 @@ try {
   const tid = (k: string) => `[data-testid="${k}"]`;
   const base = (w: World, b = false) => `/s/${b ? w.tSlugB : w.tSlug}/${b ? w.uSlugB : w.uSlug}/ticket`;
   const go = async (p: Any, url: string) => p.goto(`${BASE}${url}`, { waitUntil: "networkidle0" });
-  const txt = async (p: Any, sel = "body") => String(await p.$eval(sel, (e: Any) => e.innerText)).replace(/\s+/g, " ");
+  const txt = async (p: Any, sel = "body") => String(await p.$eval(sel, (e: Any) => e.innerText)).replace(/\s+/g, " ").replace(/\u0E4D\u0E32/g, "\u0E33"); // ชื่อผู้รับจากชั้นพร้อมเพย์ใช้ "ํา" แยกตัว ⇒ เทียบแบบ "ำ"
   const count = async (p: Any, sel: string) => Number((await p.$$(sel)).length);
   const attr = async (p: Any, sel: string, a: string) => String(await p.$eval(sel, (e: Any, n: string) => e.getAttribute(n), a));
-  const click = async (p: Any, sel: string) => { const h = await p.$(sel); ok(h, `ไม่มี ${sel}`); await h.click(); };
+  const click = async (p: Any, sel: string) => { const h = await p.$(sel); ok(h, `ไม่มี ${sel}`); await h.evaluate((e: Any) => e.scrollIntoView({ block: "center" })); await h.click(); };
   const until = async <T,>(fn: () => Promise<T>, pred: (v: T) => boolean, what: string, ms = 30_000): Promise<T> => { const t0 = Date.now(); let v = await fn(); while (!pred(v) && Date.now() - t0 < ms) { await sleep(300); v = await fn(); } if (!pred(v)) throw new AssertFail(`${what}: ${fmt(v)}`); return v; };
   const waitUrl = async (p: Any, re: RegExp, sel: string) => { await until(async () => String(p.url()), (u) => re.test(u), `URL ${re}`); await p.waitForSelector(sel); await sleep(300); };
   const overflowOf = async (p: Any) => p.evaluate(() => { const Wd = document.documentElement.clientWidth; return [...document.querySelectorAll("body *")].filter((e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.right > Wd + 1 && getComputedStyle(e).position !== "fixed" && !e.closest("[class*='overflow-x-auto'],[class*='overflow-auto'],[class*='overflow-hidden'],details:not([open])"); }).length + (document.documentElement.scrollWidth > Wd + 1 ? 1000 : 0); }) as Promise<number>;
@@ -224,7 +224,9 @@ try {
     if (!ref) { await go(p, `${base(w)}?lang=${lang}`); const cards = await p.$$eval(tid("tb-event-card"), (es: Any[]) => es.map((e) => [e.getAttribute("data-ref"), e.innerText])); const c = cards.find((c2: string[]) => c2[1]?.includes((o.ev ?? w.ev).name) || c2[1]?.includes("Entry")); ok(c, `ไม่พบการ์ดงาน ${fmt(cards)}`); ref = String(c[0]); }
     await go(p, `${base(w)}/e/${ref}?from=${w.day}&d=${w.day}${o.session ? `&s=${o.session}` : ""}&lang=${lang}`);
     await p.waitForSelector(tid("tb-pick-form"));
-    for (const [i, n] of o.plus ?? [[0, 2], [1, 1]]) for (let k = 0; k < n; k++) { const bs = await p.$$(`${tid("tb-type")} ${tid("tb-type-plus")}`); ok(bs[i], `ไม่มีปุ่ม + ลำดับ ${i}`); await bs[i].click(); }
+    for (const [i, n] of o.plus ?? [[0, 2], [1, 1]]) for (let k = 0; k < n; k++) { const bs = await p.$$(`${tid("tb-type")} ${tid("tb-type-plus")}`); ok(bs[i], `ไม่มีปุ่ม + ลำดับ ${i}`); await bs[i].evaluate((e: Any) => e.scrollIntoView({ block: "center" })); await bs[i].click(); } // แถบล่าง fixed ทับปุ่มแถวล่างที่ 390 ถ้าเลื่อนแค่พอเห็น
+    const want = (o.plus ?? [[0, 2], [1, 1]]).reduce((a, [, n]) => a + n, 0);
+    eq(Number(await attr(p, tid("tb-bar"), "data-count")), want, "จำนวนใบที่เลือกบนแถบล่าง");
     await sleep(1_300); // nonce อายุ ≥ 1 วิ (TOO_FAST)
     await click(p, tid("tb-submit"));
     return { p, ref };
