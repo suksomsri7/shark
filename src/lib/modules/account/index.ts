@@ -944,7 +944,7 @@ export async function posBookVatRateBp(tenantId: string, posSystemId: string): P
 }
 
 // TAXOPT2 REVIEW-FIX S2(b)/S5 ▸ ตัวอ่านของโมดูลบัตรกำนัล (สมุดของจุดขาย + หลักฐาน JV ขายบัตร) ◂
-export { posBooksOfTenant, journalEntryRefs } from "./service";
+export { posBooksOfTenant, journalEntryRefs, bookVatRegisteredChanges } from "./service";
 
 export async function posSalePosted(input: { tenantId: string; sourceSystemId: string; refId: string }): Promise<boolean | null> {
   const link = await findAccountLinkForPos(input.tenantId, input.sourceSystemId);

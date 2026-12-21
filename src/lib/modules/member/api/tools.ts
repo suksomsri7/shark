@@ -500,7 +500,7 @@ async function summarize(prepared: Prepared, tenantId: string, systemId: string)
       parts.push(`บัตร ${body.number}`);
       const info = await gc.preRegCardSaleInfo({ tenantId, systemId }, body.number).catch(() => null);
       if (info) {
-        parts.push(`ขายเมื่อ ${new Date(info.soldAt).toLocaleDateString("th-TH", { day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Bangkok" })} · สมุดที่ขาย: ${info.sellingBookName ?? "ไม่พบสมุดของจุดขายที่ขายบัตร"} (${info.sellingBookVatRegistered === null ? "ไม่ทราบสถานะ VAT" : info.sellingBookVatRegistered ? "ตอนนี้จด VAT แล้ว" : "ตอนนี้ยังไม่จด VAT"}) · ระบบไม่มีประวัติวันที่จด VAT — ตรวจว่าขายก่อนวันจด VAT จริง`);
+        parts.push(`ขายเมื่อ ${new Date(info.soldAt).toLocaleDateString("th-TH", { day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Bangkok" })} · สมุดที่ขาย: ${info.sellingBookName ?? "ไม่พบสมุดของจุดขายที่ขายบัตร"} (${info.sellingBookVatRegistered === null ? "ไม่ทราบสถานะ VAT" : info.sellingBookVatRegistered ? "ตอนนี้จด VAT แล้ว" : "ตอนนี้ยังไม่จด VAT"}) · ${info.sellingBookVatSince ? `ค่าตั้งของสมุดถูกเปลี่ยนเป็นจด VAT ในระบบเมื่อ ${new Date(info.sellingBookVatSince).toLocaleDateString("th-TH", { day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Bangkok" })} (วันที่ตั้งค่า ไม่ใช่วันจดทะเบียนจริง)` : "ระบบไม่มีประวัติวันที่จด VAT"} — ตรวจว่าขายก่อนวันจด VAT จริง`);
         if (body.decision === "NO_VAT" && !info.noVatAllowed) parts.push(`จะไม่สำเร็จ: ${gc.PRE_REG_NO_EVIDENCE_MSG}`);
       }
     } else {

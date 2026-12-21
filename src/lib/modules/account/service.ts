@@ -735,6 +735,27 @@ export async function posBooksOfTenant(tenantId: string): Promise<{ posSystemId:
     vatRegistered: byId.get(l.systemId)?.vatRegistered ?? SETTINGS_DEFAULT.vatRegistered,
   }));
 }
+/**
+ * ประวัติการเปลี่ยนค่าตั้ง "จด VAT" ของสมุด เท่าที่ระบบมี = AuditLog `account.settings.manage` ของหน้า นโยบายบัญชี (policy-actions เก็บ before/after ของคีย์ที่เปลี่ยน) เรียงเก่า → ใหม่ ·
+ * 🔴 ไม่ครบ: ทางอื่นที่ตั้งค่านี้ได้ (หน้าข้อมูลกิจการ · ตอนสร้างสมุด · สคริปต์) ไม่เก็บ before/after ⇒ ไม่มีแถว = "ไม่รู้" ไม่ใช่ "ไม่เคยเปลี่ยน" · เป็นวันที่ตั้งค่าในระบบ ไม่ใช่วันจดทะเบียนจริง
+ */
+export async function bookVatRegisteredChanges(tenantId: string, systemIds: string[]): Promise<{ systemId: string; at: Date; to: boolean }[]> {
+  const ids = [...new Set(systemIds.filter(Boolean))];
+  if (!ids.length) return [];
+  const rows = await prisma.auditLog.findMany({
+    where: { tenantId, action: "account.settings.manage", targetType: "AccountSettings", targetId: { in: ids } },
+    orderBy: { createdAt: "asc" },
+    select: { targetId: true, createdAt: true, before: true, after: true },
+    take: 2000,
+  });
+  const out: { systemId: string; at: Date; to: boolean }[] = [];
+  for (const r of rows) {
+    const b = (r.before ?? null) as { vatRegistered?: unknown } | null;
+    const a = (r.after ?? null) as { vatRegistered?: unknown } | null;
+    if (r.targetId && typeof a?.vatRegistered === "boolean" && typeof b?.vatRegistered === "boolean" && a.vatRegistered !== b.vatRegistered) out.push({ systemId: r.targetId, at: r.createdAt, to: a.vatRegistered });
+  }
+  return out;
+}
 /** JV ตาม id (ของร้านนี้): สมุดที่ลง · คีย์กันซ้ำ · เวลาที่ลง — หลักฐานว่าการขายบัตรลงสมุดเล่มไหนเมื่อไร */
 export async function journalEntryRefs(tenantId: string, entryIds: string[]): Promise<{ id: string; systemId: string; idempotencyKey: string | null; createdAt: Date }[]> {
   const ids = [...new Set(entryIds.filter(Boolean))];

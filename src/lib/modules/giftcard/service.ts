@@ -1456,6 +1456,8 @@ export type PreRegSaleInfo = {
   sellingBookName: string | null;
   /** สถานะจด VAT **ปัจจุบัน** ของสมุดนั้น (ระบบไม่มีประวัติวันที่จด) · null = ไม่ทราบ */
   sellingBookVatRegistered: boolean | null;
+  /** วันที่ค่าตั้งของสมุดถูกเปลี่ยนเป็น "จด VAT" ครั้งล่าสุด เท่าที่ระบบมีประวัติ (AuditLog หน้า นโยบายบัญชี) · null = ไม่มีประวัติ — เป็นวันที่ตั้งค่าในระบบ ไม่ใช่วันจดทะเบียนจริง */
+  sellingBookVatSince: Date | null;
   /** มีหลักฐานว่าขายผ่านสมุดที่เชื่อมอยู่และไม่จด VAT ตอนขาย ⇒ เลือก "ไม่คิด VAT" ได้ */
   noVatAllowed: boolean;
 };
@@ -1472,16 +1474,22 @@ async function preRegSaleInfo(tenantId: string, cards: PreRegCardRef[]): Promise
   ]);
   const posOfSale = new Map(sales.map((x) => [x.id, x.systemId]));
   const entryById = new Map(entries.map((e) => [e.id, e]));
+  // ประวัติค่าตั้ง "จด VAT" ของสมุด (เท่าที่มี): ใช้ (ก) แสดงวันที่ตั้งเป็นจด VAT (ข) ค้านหลักฐาน — ประวัติบอกว่าตอนขายสมุดตั้งเป็นจด VAT อยู่แล้ว = ไม่ให้เลือก "ไม่คิด VAT"
+  const changes = await account.bookVatRegisteredChanges(tenantId, [...new Set([...books.map((b) => b.bookSystemId), ...entries.map((e) => e.systemId)])]);
   for (const c of cards) {
     const e = c.accountingDocId ? entryById.get(c.accountingDocId) : undefined;
     const pos = c.saleId ? posOfSale.get(c.saleId) : undefined;
     const bookId = e?.systemId ?? books.find((b) => b.posSystemId === pos)?.bookSystemId ?? null;
     const book = bookId ? books.find((b) => b.bookSystemId === bookId) : undefined;
+    const hist = bookId ? changes.filter((x) => x.systemId === bookId) : [];
+    const atSale = hist.filter((x) => x.at.getTime() <= c.createdAt.getTime()).pop(); // การเปลี่ยนครั้งล่าสุดก่อนขาย (ไม่มี = ไม่รู้จากประวัติ)
+    const since = hist.filter((x) => x.to).pop()?.at ?? null;
     byCard.set(c.id, {
       soldAt: c.createdAt,
       sellingBookName: book ? book.bookName || null : null,
       sellingBookVatRegistered: book ? book.vatRegistered : null,
-      noVatAllowed: !!e && !!c.saleId && e.idempotencyKey === `PosSale#${c.saleId}#GIFTCARD_SOLD` && Math.abs(e.createdAt.getTime() - c.createdAt.getTime()) <= PRE_REG_SALE_POST_WINDOW_MS,
+      sellingBookVatSince: since,
+      noVatAllowed: !!e && !!c.saleId && e.idempotencyKey === `PosSale#${c.saleId}#GIFTCARD_SOLD` && Math.abs(e.createdAt.getTime() - c.createdAt.getTime()) <= PRE_REG_SALE_POST_WINDOW_MS && atSale?.to !== true,
     });
   }
   return { byCard, anyBookRegistered };
@@ -1691,7 +1699,7 @@ export async function list(
             reason: c.preRegDecisionReason,
             locked: lockedIds.has(c.id),
             needsDecision: !c.preRegUseVat && preRegInfo.anyBookRegistered,
-            ...(preRegInfo.byCard.get(c.id) ?? { soldAt: c.createdAt, sellingBookName: null, sellingBookVatRegistered: null, noVatAllowed: false }),
+            ...(preRegInfo.byCard.get(c.id) ?? { soldAt: c.createdAt, sellingBookName: null, sellingBookVatRegistered: null, sellingBookVatSince: null, noVatAllowed: false }),
           }
         : null, // TAXOPT2 ◂
     })),

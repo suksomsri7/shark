@@ -237,7 +237,7 @@ export function GiftCardsBoard(props: GiftCardsBoardProps) {
                                 : "ร้านยังไม่จด VAT — ยังไม่ต้องเลือกการคิด VAT"}
                         </span>
                         {canManage && !r.preReg.locked && (r.preReg.needsDecision || r.preReg.decision) && (
-                          <button type="button" data-testid={`giftcards-row-prereg-decide-${r.id}`} className="underline" style={{ color: "var(--color-ink)" }} onClick={() => setDecide({ giftCardId: r.id, label: r.numberMasked, info: { soldAt: r.preReg!.soldAt, sellingBookName: r.preReg!.sellingBookName, sellingBookVatRegistered: r.preReg!.sellingBookVatRegistered, noVatAllowed: r.preReg!.noVatAllowed } })}>
+                          <button type="button" data-testid={`giftcards-row-prereg-decide-${r.id}`} className="underline" style={{ color: "var(--color-ink)" }} onClick={() => setDecide({ giftCardId: r.id, label: r.numberMasked, info: { soldAt: r.preReg!.soldAt, sellingBookName: r.preReg!.sellingBookName, sellingBookVatRegistered: r.preReg!.sellingBookVatRegistered, sellingBookVatSince: r.preReg!.sellingBookVatSince, noVatAllowed: r.preReg!.noVatAllowed } })}>
                             {r.preReg.decision ? "เปลี่ยน" : "เลือกการคิด VAT"}
                           </button>
                         )}
@@ -295,7 +295,7 @@ type PreRegTarget = {
   giftCardId: string | null;
   label: string;
   count?: number;
-  info?: { soldAt: Date | string; sellingBookName: string | null; sellingBookVatRegistered: boolean | null; noVatAllowed: boolean };
+  info?: { soldAt: Date | string; sellingBookName: string | null; sellingBookVatRegistered: boolean | null; sellingBookVatSince: Date | string | null; noVatAllowed: boolean };
 };
 
 function PreRegDecisionPanel({
@@ -358,7 +358,11 @@ function PreRegDecisionPanel({
         <p data-testid="giftcards-prereg-saleinfo" className="rounded-lg p-3 text-xs leading-relaxed" style={{ border: "1px solid var(--color-line)", color: "var(--color-ink)" }}>
           ขายบัตรเมื่อ {formatThaiDate(target.info.soldAt)} · สมุดบัญชีที่ขาย: {target.info.sellingBookName ?? "ไม่พบสมุดบัญชีของจุดขายที่ขายบัตร"} ·{" "}
           {target.info.sellingBookVatRegistered === null ? "ไม่ทราบสถานะ VAT ของสมุด" : target.info.sellingBookVatRegistered ? "ตอนนี้สมุดนี้จด VAT แล้ว" : "ตอนนี้สมุดนี้ยังไม่จด VAT"}
-          . ระบบไม่มีประวัติวันที่จด VAT ของสมุด — โปรดตรวจว่าวันที่ขายบัตรอยู่ก่อนวันที่ร้านจด VAT จริง
+          .{" "}
+          {target.info.sellingBookVatSince
+            ? `ค่าตั้งของสมุดถูกเปลี่ยนเป็นจด VAT ในระบบเมื่อ ${formatThaiDate(target.info.sellingBookVatSince)} (วันที่ตั้งค่าในระบบ ไม่ใช่วันจดทะเบียนจริง)`
+            : "ระบบไม่มีประวัติวันที่จด VAT ของสมุด"}{" "}
+          — โปรดตรวจว่าวันที่ขายบัตรอยู่ก่อนวันที่ร้านจด VAT จริง
         </p>
       )}
       {target.giftCardId === null && (

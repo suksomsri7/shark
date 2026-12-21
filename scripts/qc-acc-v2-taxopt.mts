@@ -786,6 +786,18 @@ try {
       const ch = await refusal(() => G.decidePreRegUseVat(gctx, ownerActor, { giftCardId: Q.e1!.giftCardId, decision: "CHARGE", reason: "คิด VAT ตอนใช้" }));
       return [[/หลักฐาน/.test(eNo), re?.noVatAllowed, rs?.noVatAllowed, !!rs?.soldAt, /ภาษีทดสอบ/.test(rs?.sellingBookName ?? ""), rs?.sellingBookVatRegistered, ch, (await card(Q.e1!.giftCardId))?.preRegUseVat], [true, false, true, true, true, true, "", "CHARGE"]];
     });
+    // S2(b): ประวัติค่าตั้ง "จด VAT" ของสมุด (AuditLog หน้า นโยบายบัญชี — รูปเดียวกับ policy-actions: before/after ของคีย์ที่เปลี่ยน) = แสดงวันที่ตั้งเป็นจด VAT + ค้านหลักฐาน
+    await tryEq("G14.3b", "S2(b): มีประวัติว่าสมุดถูกตั้งเป็นจด VAT **หลัง** ขายบัตร ⇒ แถวบอกวันที่นั้น · ยังเลือกไม่คิด VAT ได้ · มีประวัติว่าตั้งเป็นจด VAT **ก่อน** ขายบัตร ⇒ เลือกไม่คิด VAT ไม่ได้", async () => {
+      const soldAt = (await card(Q.u2!.giftCardId))!.createdAt as Date;
+      const mk = (at: Date) => prisma.auditLog.create({ data: { tenantId: tid, actorType: "USER", actorId: owner.id, action: "account.settings.manage", targetType: "AccountSettings", targetId: SYS, before: { section: "นโยบายบัญชี", vatRegistered: false }, after: { section: "นโยบายบัญชี", changed: ["vatRegistered"], vatRegistered: true }, createdAt: at } });
+      const after = await mk(new Date(soldAt.getTime() + 60_000));
+      const p1 = (await svc.list(gctx, { take: 200 })).rows.find((r: Any) => r.id === Q.u2!.giftCardId)?.preReg;
+      const before = await mk(new Date(soldAt.getTime() - 60_000));
+      const p2 = (await svc.list(gctx, { take: 200 })).rows.find((r: Any) => r.id === Q.u2!.giftCardId)?.preReg;
+      const x = await refusal(() => G.decidePreRegUseVat(gctx, ownerActor, { giftCardId: Q.u2!.giftCardId, decision: "NO_VAT", reason: "ประวัติค้านหลักฐาน" }));
+      await prisma.auditLog.deleteMany({ where: { id: { in: [after.id, before.id] } } });
+      return [[p1?.noVatAllowed, new Date(p1?.sellingBookVatSince ?? 0).getTime() === after.createdAt.getTime(), p2?.noVatAllowed, /หลักฐาน/.test(x), (await card(Q.u2!.giftCardId))?.preRegUseVat ?? null], [true, true, false, true, null]];
+    });
     for (const k of ["s1", "r1", "t1", "t2", "dsc", "f1", "f2", "dr1", "dr2", "lk", "tn", "sp", "mb", "ti"]) await noVat(k);
     await G.decidePreRegUseVat(gctx, ownerActor, { giftCardId: Q.cc!.giftCardId, decision: "CHARGE", reason: "คิด VAT ตอนใช้" });
     // ── S1: NO_VAT ใช้ได้เฉพาะสมุดที่ขายบัตร ──
