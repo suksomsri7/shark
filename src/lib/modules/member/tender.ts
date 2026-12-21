@@ -41,13 +41,16 @@ export function lockTenderCards(tx: Tx, giftCardIds: string[]) {
 }
 
 /** R3 R7 — ตัดยอดของแถวชำระใน tx ของบิล (USE refType PosPayment · ไม่ลงบัญชีเอง — มติ 1) */
-export function useGiftCardTender(tenantId: string, input: { giftCardId: string; satang: number; saleId: string; paymentId: string; byUserId?: string | null; vatSatang?: number }, tx: Tx) {
+export function useGiftCardTender(tenantId: string, input: { giftCardId: string; satang: number; saleId: string; paymentId: string; byUserId?: string | null; vatSatang?: number; preRegUseVat?: "CHARGE" | "NO_VAT" | null /* TAXOPT2 REVIEW-FIX ◂ */ }, tx: Tx) {
   return giftcard.useTender(tenantId, input, tx);
 }
 
-/** TAXOPT F1 ▸ ส่วนภาษีขาย (ออกแล้วตอนขายบัตรแลกบริการ) ที่แถวชำระ `satang` จากบัตรนี้พาไป — ผู้เรียกถือล็อกแถวบัตร (lockTenderCards) · บัตรมูลค่าเงิน = 0 ◂ */
-export function giftCardTenderVat(tx: Tx, giftCardId: string, satang: number, usePosSystemId?: string | null /* TAXOPT-REVIEW ข้อ 14 ◂ */, useVatRateBp?: number /* TAXOPT2 ▸ อัตรา VAT ของบิล (0 = ไม่จด) · บัตรก่อนจด VAT ที่ยังไม่เลือก = GIFT_CARD_DECISION_REQUIRED ◂ */): Promise<number> {
-  return giftcard.serviceVatOnUse(tx, giftCardId, satang, usePosSystemId, useVatRateBp);
+/**
+ * TAXOPT F1 ▸ ผลทางภาษีของแถวชำระ `satang` จากบัตรนี้ — ผู้เรียกถือล็อกแถวบัตร (lockTenderCards) · บัตรมูลค่าเงิน = kind null / 0 ◂
+ * TAXOPT2 REVIEW-FIX ▸ คืนชนิด (SS · NO_VAT · CHARGE) + ส่วนภาษีของบัตร SS · ส่วนของ NO_VAT ผู้เรียกคิดตามสัดส่วนของบิลเอง (S4) · NO_VAT ข้ามสมุด = GIFT_CARD_CHANGED (S1) ◂
+ */
+export function giftCardTenderTax(tx: Tx, giftCardId: string, satang: number, usePosSystemId?: string | null /* TAXOPT-REVIEW ข้อ 14 ◂ */, useVatRateBp?: number /* TAXOPT2 ▸ อัตรา VAT ของบิล (0 = ไม่จด) · บัตรก่อนจด VAT ที่ยังไม่เลือก = GIFT_CARD_DECISION_REQUIRED ◂ */): Promise<giftcard.TenderTax> {
+  return giftcard.serviceTenderTax(tx, giftCardId, satang, usePosSystemId, useVatRateBp);
 }
 
 /** TAXOPT F1 ▸ บิลนี้ชำระด้วยบัตรแลกบริการที่ระบุเท่าไร (Σ ยอด/ภาษีของ USE แถวชำระ − ที่คืนเข้าบัตรด้วย void) — อ่านอย่างเดียว · ไม่มี = 0/0 ◂ */

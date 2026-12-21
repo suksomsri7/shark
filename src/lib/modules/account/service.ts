@@ -716,6 +716,32 @@ export async function findAccountLinkForPos(
   });
 }
 
+// TAXOPT2 REVIEW-FIX S2(b)/S5 ▸ ตัวอ่านของโมดูลบัตรกำนัล (อ่านอย่างเดียว) ◂
+/** จุดขายที่เชื่อมสมุดอยู่ของร้าน + ชื่อ/สถานะจด VAT ปัจจุบันของสมุด (ไม่มีแถวตั้งค่า = จด VAT ตามค่าเริ่ม แบบเดียวกับ vatConfigOf) */
+export async function posBooksOfTenant(tenantId: string): Promise<{ posSystemId: string; bookSystemId: string; bookName: string; vatRegistered: boolean }[]> {
+  const links = await prisma.accountSystemLink.findMany({ where: { tenantId, linkedKind: "POS", archivedAt: null, enabled: true }, select: { systemId: true, linkedId: true } });
+  if (!links.length) return [];
+  const ids = [...new Set(links.map((l) => l.systemId))];
+  const [st, sys] = await Promise.all([
+    prisma.accountSettings.findMany({ where: { tenantId, systemId: { in: ids } }, select: { systemId: true, orgName: true, vatRegistered: true } }),
+    prisma.appSystem.findMany({ where: { tenantId, id: { in: ids } }, select: { id: true, name: true } }),
+  ]);
+  const byId = new Map(st.map((x) => [x.systemId, x]));
+  const nameById = new Map(sys.map((x) => [x.id, x.name]));
+  return links.map((l) => ({
+    posSystemId: l.linkedId,
+    bookSystemId: l.systemId,
+    bookName: byId.get(l.systemId)?.orgName || nameById.get(l.systemId) || "",
+    vatRegistered: byId.get(l.systemId)?.vatRegistered ?? SETTINGS_DEFAULT.vatRegistered,
+  }));
+}
+/** JV ตาม id (ของร้านนี้): สมุดที่ลง · คีย์กันซ้ำ · เวลาที่ลง — หลักฐานว่าการขายบัตรลงสมุดเล่มไหนเมื่อไร */
+export async function journalEntryRefs(tenantId: string, entryIds: string[]): Promise<{ id: string; systemId: string; idempotencyKey: string | null; createdAt: Date }[]> {
+  const ids = [...new Set(entryIds.filter(Boolean))];
+  if (!ids.length) return [];
+  return prisma.accountJournalEntry.findMany({ where: { tenantId, id: { in: ids } }, select: { id: true, systemId: true, idempotencyKey: true, createdAt: true } });
+}
+
 // ─────────────────── ราคาขายสินค้า (master data — POS หน้า "สินค้า/ราคา") ───────────────────
 // ราคาขายเก็บที่ AccountProduct.salePrice เท่านั้น — เป็น master data ไม่กระทบ GL/ledger
 // (POS อ่านผ่าน register.posCatalog · หน้า "สินค้า/ราคา" เขียนผ่าน facade index → ที่นี่)

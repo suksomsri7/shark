@@ -103,6 +103,8 @@ model GiftCardTxn {
   balanceAfter Int // ยอดคงเหลือหลังรายการนี้ (ไม่ต้องบวกย้อนทั้งสาย)
   /// TAXOPT ▸ ส่วนของภาษีขายตอนขายบัตรที่รายการนี้ปล่อย (USE) / คืนกลับเข้าบัตร (REFUND) — บัตร SPECIFIED_SERVICE เท่านั้น · อื่น ๆ = 0 ◂
   vatSatang    Int @default(0)
+  /// TAXOPT2 REVIEW-FIX ▸ การคิด VAT ที่ใช้จริงกับการใช้ครั้งนี้ของบัตรแลกบริการที่ขายก่อนจด VAT ณ สมุดที่จด VAT (USE เท่านั้น · null = ไม่ใช่บัตรชนิดนี้/ใช้ตอนสมุดไม่จด VAT) — ล็อกการเลือก · คืนเงิน · ลงบัญชี อ่านจากช่องนี้ ◂
+  preRegUseVat GiftCardPreRegUseVat?
 
   refType        String? // PosSale | Customer | SUSPEND | GiftCardTxn
   refId          String?

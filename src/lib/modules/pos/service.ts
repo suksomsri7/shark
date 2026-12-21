@@ -10,6 +10,7 @@ import { emitOutbox } from "@/lib/core/outbox";
 import { scheduleDrain } from "@/lib/outbox-consumers";
 // POS P1.6 ▸ ถอด VAT สูตรเดียวกับสะพานบัญชี (R1) ◂
 import { splitIncludedVat } from "@/lib/money/vat";
+import { proRataVatShares } from "@/lib/money/prepaid-vat"; // TAXOPT2 REVIEW-FIX S4 ◂
 import { isVatTreatment, productVatTreatment, splitBillVat, type VatTreatment } from "@/lib/money/vat-lines"; // ACC T1.8 ◂
 import { parsePosPaymentSettings, tipLedgerOk } from "./payment-settings";
 // POS P1.9 ▸ ค่าตั้งกะ (otherSources) — ตัวอ่านเดียวกับ shift.ts ◂
@@ -215,6 +216,7 @@ export type PosSaleErrorCode =
   | "GIFT_CARD_LOCKED"
   | "GIFT_CARD_CHANGED"
   | "STORE_CREDIT_NOT_OWNER"
+  | "TAX_INVOICE_NO_VAT_CARD" // TAXOPT2 REVIEW-FIX N6 ▸ ขอใบกำกับภาษีเต็มรูปกับบิลที่ไม่มี VAT เพราะบัตร "ไม่คิด VAT ตอนใช้" จ่ายครบ ◂
   | "GIFT_CARD_DECISION_REQUIRED" // TAXOPT2 ▸ บัตรแลกบริการที่ขายก่อนจด VAT ยังไม่ได้เลือกการคิด VAT ◂
   // POS P2.9b ▸ R10: มัดจำเป็นวิธีชำระ — ไม่พบ (รวมสาขา/ร้านอื่น · X2 ข้อความเดียว) · ไม่ใช่ของสมาชิกในบิล · เกินคงเหลือ/แข่งแพ้ · ใช้หมด/คืนแล้ว ◂
   | "DEPOSIT_NOT_FOUND"
@@ -388,7 +390,14 @@ function validateTenderRows(input: CreateSaleInput): void {
   }
 }
 
-type SaleTender = { index: number; giftCardId: string; satang: number; vatSatang?: number /* TAXOPT F1 ▸ ส่วนภาษีที่บัตรแลกบริการออกไปแล้วตอนขาย ◂ */ };
+type SaleTender = {
+  index: number;
+  giftCardId: string;
+  satang: number;
+  vatSatang?: number /* TAXOPT F1 ▸ ส่วนภาษีที่บัตรแลกบริการออกไปแล้วตอนขาย ◂ · TAXOPT2 REVIEW-FIX ▸ NO_VAT = ส่วนของ VAT บิลตามสัดส่วน (คิดเมื่อรู้ยอดสุดท้าย) ◂ */;
+  /** TAXOPT2 REVIEW-FIX ▸ ชนิดทางภาษีของแถว (member.giftCardTenderTax): SS · NO_VAT · CHARGE · null = บัตรมูลค่าเงิน/เครดิตร้าน ◂ */
+  taxKind?: "SS" | "NO_VAT" | "CHARGE" | null;
+};
 type MemberTenderFacade = Pick<typeof import("@/lib/modules/member"), "tenderErrorCode">;
 /** ข้อผิดพลาดที่มีรหัสของบัตร → PosSaleError (ไม่มีบิล) · อื่น = โยนต่อ */
 async function tenderStep<T>(member: MemberTenderFacade, fn: () => Promise<T>): Promise<T> {
@@ -480,7 +489,8 @@ async function useSaleTenders(tx: Client, input: CreateSaleInput, saleId: string
   const db = tx as Prisma.TransactionClient;
   for (const t of tenders) {
     const paymentId = paymentIds[t.index]!;
-    const used = await tenderStep(member, () => member.useGiftCardTender(input.tenantId, { giftCardId: t.giftCardId, satang: t.satang, saleId, paymentId, byUserId: input.soldByUserId ?? null, ...(t.vatSatang ? { vatSatang: t.vatSatang } : {}) }, db));
+    const mark = t.taxKind === "NO_VAT" || t.taxKind === "CHARGE" ? t.taxKind : null; // TAXOPT2 REVIEW-FIX N1/N5 ▸ เครื่องหมายบนรายการ USE ◂
+    const used = await tenderStep(member, () => member.useGiftCardTender(input.tenantId, { giftCardId: t.giftCardId, satang: t.satang, saleId, paymentId, byUserId: input.soldByUserId ?? null, ...(t.vatSatang ? { vatSatang: t.vatSatang } : {}), ...(mark ? { preRegUseVat: mark } : {}) }, db));
     await db.posPayment.update({ where: { id: paymentId }, data: { giftCardId: t.giftCardId, giftCardTxnId: used.txnId } });
   }
 }
@@ -1038,9 +1048,12 @@ async function createSaleOnce(input: CreateSaleInput, client: Client, ownsTx: bo
     // TAXOPT F1 ▸ แถวบัตรแลกบริการที่ระบุ: ส่วนภาษีที่ออกแล้วตอนขายบัตร (อ่านใต้ล็อกแถวบัตร) ⇒ หักจาก VAT ของบิล (ตอนใช้ไม่มี VAT ซ้ำ) · บัตรมูลค่าเงิน = 0 ◂
     if (tenders.length) {
       const member = await import("@/lib/modules/member");
-      for (const t of tenders) t.vatSatang = await tenderStep(member, () => member.giftCardTenderVat(tx as Prisma.TransactionClient, t.giftCardId, t.satang, input.systemId, vatRateBp)); // TAXOPT-REVIEW ข้อ 14 ▸ ข้ามสมุด = GIFT_CARD_CHANGED ◂ · TAXOPT2 ▸ อัตราของบิล ◂
+      for (const t of tenders) {
+        const r = await tenderStep(member, () => member.giftCardTenderTax(tx as Prisma.TransactionClient, t.giftCardId, t.satang, input.systemId, vatRateBp)); // TAXOPT-REVIEW ข้อ 14 ▸ ข้ามสมุด = GIFT_CARD_CHANGED ◂ · TAXOPT2 ▸ อัตราของบิล ◂
+        t.taxKind = r.kind;
+        t.vatSatang = r.vatSatang;
+      }
     }
-    const tenderVat = tenders.reduce((n, t) => n + (t.vatSatang ?? 0), 0);
     // POS P2.9b ▸ R4 มติ 11: ล็อกแถวมัดจำ **หลัง** บัตร (สต็อก → ตัวนับ → บัตร → มัดจำ) + ส่วน VAT ของแต่ละแถว (มติ 1) ◂
     const deposits = await lockSaleDeposits(tx, input, depositRows, vatRateBp); // POS P2.9b ▸ fix1 มติ 1: อัตราของบิล (เพดาน VAT ต่อแถว) ◂
     const depositVat = deposits.reduce((t, d) => t + d.vatSatang, 0);
@@ -1056,7 +1069,23 @@ async function createSaleOnce(input: CreateSaleInput, client: Client, ownsTx: bo
       return { zeroRatedSatang: g.zeroRated, exemptSatang: g.exempt, onBehalfSatang: g.onBehalf };
     };
     const vatOfGross = (gross: number) => (t18Mixed ? t18Split(gross).vat : splitIncludedVat(gross, vatRateBp).vatSatang);
-    const billVat = (gross: number) => (deposits.length || tenderVat > 0 ? Math.max(0, vatOfGross(gross) - depositVat - tenderVat) : vatOfGross(gross)); // TAXOPT F1 ▸ tenderVat ◂
+    // TAXOPT2 REVIEW-FIX S4 ▸ ภาษีที่แถวบัตรพาไป: บัตร SS = ส่วนที่ออกแล้วตอนขายบัตร (ค่าคงที่) · บัตร NO_VAT = VAT ของบิล × ยอดบัตร ÷ ยอดบิล (ตามส่วนประกอบจริงของบิล —
+    //   เดิมถอด 7/107 จากยอดบัตรเสมอ ⇒ บิลที่มีรายการยกเว้น/0% ถูกหัก VAT ของรายการที่จ่ายเงินสดไปด้วย) · ปัดครึ่งขึ้นจากยอดสะสม · จ่ายครบบิล = Σ ส่วน = VAT บิลพอดี ◂
+    const ssTenderVat = tenders.reduce((n, t) => n + (t.taxKind === "NO_VAT" ? 0 : (t.vatSatang ?? 0)), 0);
+    const noVatTenders = tenders.filter((t) => t.taxKind === "NO_VAT");
+    const noVatShares = (gross: number): number[] => (noVatTenders.length ? proRataVatShares(vatOfGross(gross), gross, noVatTenders.map((t) => t.satang)) : []);
+    const tenderVatOf = (gross: number) => ssTenderVat + noVatShares(gross).reduce((n, v) => n + v, 0);
+    // TAXOPT2 REVIEW-FIX ▸ ยอดที่บัตรที่ไม่มี VAT ตอนใช้ (SS · NO_VAT) จ่าย — ใช้ตัดสิน "บิลไม่มีมูลค่าขายใหม่" ข้างล่าง ◂
+    const vatFreeTenderGross = tenders.reduce((n, t) => n + (t.taxKind === "SS" || t.taxKind === "NO_VAT" ? t.satang : 0), 0);
+    // TAXOPT2 REVIEW-FIX ▸ บิลที่บัตรที่ไม่มี VAT ตอนใช้ (+ มัดจำ) จ่ายครบมูลค่าขาย = ไม่มีมูลค่าขายใหม่ ⇒ VAT บิล 0 พอดี (กติกาเดียวกับชั้นเอกสารของสะพานบัญชี:
+    //   ไม่มีใบกำกับของบิลนี้) — เดิมเศษปัด (ส่วนภาษีสะสมของบัตร SS 1,962 กับ VAT ของบิล 1,963) ค้างเป็นภาษีขาย 1 สตางค์ที่ไม่มีใบกำกับ ·
+    //   เศษนั้นอยู่ในรายได้แทน (สะพานบัญชีใช้เงื่อนไขเดียวกัน) · บิลที่ไม่มีแถวบัตรชนิดนี้ = เดิมทุกไบต์ ◂
+    const depositGrossUsed = depositRows.reduce((n, d) => n + d.satang, 0);
+    const billVat = (gross: number) => {
+      if (vatFreeTenderGross > 0 && vatFreeTenderGross + depositGrossUsed >= gross - (t18Mixed ? t18Split(gross).onBehalf : 0)) return 0;
+      const tv = tenderVatOf(gross);
+      return deposits.length || tv > 0 ? Math.max(0, vatOfGross(gross) - depositVat - tv) : vatOfGross(gross); // TAXOPT F1 ▸ ภาษีของแถวบัตร ◂
+    };
 
     const sale = await tx.posSale.create({
       data: {
@@ -1241,6 +1270,12 @@ async function createSaleOnce(input: CreateSaleInput, client: Client, ownsTx: bo
         };
       }),
     });
+    // TAXOPT2 REVIEW-FIX S4 ▸ ส่วนของ VAT บิลของแต่ละแถว NO_VAT ที่ยอดสุดท้ายของบิล (หลังสิทธิ์สมาชิก) → เก็บบน USE ◂
+    if (noVatTenders.length) noVatShares(grandTotal).forEach((v, i) => (noVatTenders[i]!.vatSatang = v));
+    // TAXOPT2 REVIEW-FIX N6 ▸ ผู้ซื้อขอใบกำกับภาษีเต็มรูป แต่บิลไม่มี VAT เพราะบัตร "ไม่คิด VAT ตอนใช้" จ่าย ⇒ ไม่มีใบกำกับให้ออก — ปฏิเสธตอนชำระ (เดิม: ขายผ่านแล้วไม่มีเอกสาร) ◂
+    if (input.taxInvoice && noVatTenders.length && billVat(grandTotal) === 0) {
+      throw new PosSaleError("TAX_INVOICE_NO_VAT_CARD", "บิลนี้ออกใบกำกับภาษีเต็มรูปไม่ได้ — ยอดทั้งบิลจ่ายด้วยบัตรแลกบริการที่เจ้าของเลือก \"ไม่คิด VAT ตอนใช้\" จึงไม่มี VAT ในบิล · เอาคำขอใบกำกับภาษีออกแล้วชำระใหม่ · ยังไม่ได้เก็บเงิน");
+    }
     await useSaleTenders(tx, input, sale.id, tenders, payIds as string[]); // POS P2.9 ▸ R3 R7 ตัดยอดบัตร/เครดิตใน tx ของบิล ◂
     await useSaleDeposits(tx, input, sale.id, deposits, payIds as string[]); // POS P2.9b ▸ R4 ตัดยอดมัดจำใน tx ของบิล ◂
 

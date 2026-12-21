@@ -479,6 +479,7 @@
       "giftCardPin": "Wrong card PIN — ask the customer to try again (5 wrong tries lock the card for a while)",
       "giftCardLocked": "This card is locked after too many wrong PINs — wait 15 minutes or take another payment method",
       "giftCardChanged": "The card balance or status changed (used, suspended or expired) — look the card up again and pay again; nothing was charged",
+      "taxInvoiceNoVatCard": "A full tax invoice cannot be issued for this bill — it is paid entirely by a service gift card the owner set to \"no VAT when used\", so the bill carries no VAT. Remove the tax invoice request and pay again. No money was taken.",
       "giftCardDecisionRequired": "This service gift card was sold before the shop registered for VAT — the owner must choose whether its use carries VAT (Members › Promotions › Gift Card) before it can pay. No money was taken; take another payment method.",
       "storeCreditNotOwner": "Store credit can only be used by the member who owns it — attach the right member to the bill first",
       "depositNotFound": "No deposit with this receipt was found at this branch — check the deposit receipt number",

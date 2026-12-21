@@ -92,6 +92,7 @@ export const POS_REFUSAL_HTTP: Record<PosRefusalCode, PosRefusalHttp> = {
   DISCOUNT_EXCEEDS_LIMIT: { status: 403, code: "forbidden", en: "The discount is larger than this seller is allowed to give." },
   DRAWER_INSUFFICIENT: { status: 409, code: "state_conflict", en: "There is not enough cash in the drawer." },
   GIFT_CARD_CHANGED: { status: 409, code: "state_conflict", en: "The gift card balance or status changed. Read it again and retry." },
+  TAX_INVOICE_NO_VAT_CARD: { status: 409, code: "state_conflict", en: "A full tax invoice cannot be issued for this bill — it is paid entirely by a service gift card the owner set to \"no VAT when used\", so the bill carries no VAT. Remove the tax invoice request and pay again. No money was taken." }, // TAXOPT2 REVIEW-FIX N6 ◂
   GIFT_CARD_DECISION_REQUIRED: { status: 409, code: "state_conflict", en: "This service gift card was sold before the shop registered for VAT. The owner must choose in the gift card list whether its use carries VAT before it can be used." }, // TAXOPT2 ◂
   GIFT_CARD_LOCKED: { status: 409, code: "state_conflict", en: "The gift card is locked after too many wrong PIN attempts." },
   GIFT_CARD_NOT_FOUND: { status: 404, code: "not_found", en: "The gift card was not found." },

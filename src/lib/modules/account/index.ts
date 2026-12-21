@@ -225,10 +225,15 @@ export async function applyExternalSale(input: {
   const svRows = input.payMethods.filter((p) => p.channel === "STORED_VALUE").reduce((n, p) => n + p.amountSatang, 0);
   const svVat = Number.isInteger(input.storedValueVatSatang) && input.storedValueVatSatang! > 0 ? Math.min(input.storedValueVatSatang!, svRows) : 0;
   const prepaidVat = depositVat + svVat;
-  const vat = Math.max(0, vatFull - prepaidVat);
+  // TAXOPT2 REVIEW-FIX ▸ บิลที่บัตรที่ไม่มี VAT ตอนใช้ (บัตรแลกบริการ · บัตรก่อนจด VAT ที่ไม่คิด VAT) + มัดจำ จ่ายครบมูลค่าขาย = ไม่มีมูลค่าขายใหม่ (ไม่มีชั้นเอกสารของบิลนี้ — เงื่อนไขเดียวกับข้างล่าง
+  //   และกับ PosSale.vatSatang ของ createSale) ⇒ ภาษีขายของบิล 0 พอดี · เศษปัดที่เหลือ (ภาษีสะสมของบัตร 1,962 กับ VAT ของบิล 1,963) ไปอยู่ในฐานรายได้ —
+  //   เดิมค้างเป็น Cr 2200 1 สตางค์ที่ไม่มีใบกำกับ (รายงานภาษีขายถูกธงฐาน×อัตรา) · บิลที่ไม่ส่ง storedValueGrossSatang = เดิมทุกไบต์ ◂
+  const svCovers = (input.storedValueGrossSatang ?? 0) > 0 && (input.storedValueGrossSatang ?? 0) + (input.depositGrossSatang ?? 0) >= gross - onBehalf;
+  const vatRest = Math.max(0, vatFull - prepaidVat);
+  const vat = svCovers ? 0 : vatRest;
   // TAXOPT2 ▸ ส่วน NO_VAT: ไม่ตัด 2110 → เพิ่มฐานรายได้เท่ากัน (สมดุล: Dr ลดเท่า SS เท่านั้น) ◂
   const svNoVat = Number.isInteger(input.storedValueNoVatSatang) && input.storedValueNoVatSatang! > 0 ? Math.min(input.storedValueNoVatSatang!, svVat) : 0;
-  const base = baseFull - Math.max(0, prepaidVat - vatFull) + svNoVat;
+  const base = baseFull - Math.max(0, prepaidVat - vatFull) + svNoVat + (svCovers ? vatRest : 0);
 
   // ── WO 4.2: ตรวจบรรทัดก่อนแตะอะไรทั้งสิ้น — ไม่ตรงยอด = ไม่โพสต์ ไม่สร้างเอกสาร (บิลเพี้ยนห้ามเข้าบัญชี) ──
   const lines = input.lines;
@@ -937,6 +942,9 @@ export async function posBookVatRateBp(tenantId: string, posSystemId: string): P
   const { vatRegistered, vatRateBp } = await vatConfigOf(link.systemId);
   return vatRegistered && Number.isInteger(vatRateBp) && vatRateBp > 0 ? vatRateBp : 0;
 }
+
+// TAXOPT2 REVIEW-FIX S2(b)/S5 ▸ ตัวอ่านของโมดูลบัตรกำนัล (สมุดของจุดขาย + หลักฐาน JV ขายบัตร) ◂
+export { posBooksOfTenant, journalEntryRefs } from "./service";
 
 export async function posSalePosted(input: { tenantId: string; sourceSystemId: string; refId: string }): Promise<boolean | null> {
   const link = await findAccountLinkForPos(input.tenantId, input.sourceSystemId);

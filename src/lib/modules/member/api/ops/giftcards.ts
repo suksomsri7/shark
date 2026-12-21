@@ -288,7 +288,7 @@ const preRegVat = defineMemberOp({
   kind: "write",
   action: "member.giftcard.manage",
   summary:
-    "Choose, for a specified-service card sold while the shop's book was not VAT registered, whether its use now carries VAT: CHARGE (VAT at use, like a money-value card) or NO_VAT (the service was fully paid before registration; the full amount is revenue without output VAT and the card's share is left out of the bill's tax invoice). Until chosen, such a card cannot be used at a VAT-registered point of sale. Send `number` for one card or `allUndecided: true` for every card still waiting. A reason of at least 5 characters is required and kept in the audit log under the person behind the key or the person who confirmed. A choice can be changed only while the card has not been used since. Not confirmed by a Revenue Department ruling - check with the shop's accountant.",
+    "Choose, for a specified-service card sold while the shop's book was not VAT registered, whether its use now carries VAT: CHARGE (VAT at use, like a money-value card) or NO_VAT (the service was fully paid before registration; the full amount is revenue without output VAT and the card's share is left out of the bill's tax invoice). Until chosen, such a card cannot be used at a VAT-registered point of sale. Send `number` for one card or `allUndecided: true` for every card still waiting. A reason of at least 5 characters is required and kept in the audit log under the person behind the key or the person who confirmed. A choice can be changed only while the card has not been used at a VAT-registered point of sale under it. NO_VAT is accepted only for a card whose sale was posted, at the time of sale, to a linked book that was not VAT registered (otherwise only CHARGE; with `allUndecided` such cards are skipped), and a NO_VAT card can then only be used at points of sale of the book that sold it. The answer gives `total` (cards matched on the server), `decided` and `skipped`. Not confirmed by a Revenue Department ruling - check with the shop's accountant.",
   label: "เลือกการคิด VAT ของบัตรแลกบริการที่ขายก่อนจด VAT",
   tool: {
     name: "member_giftcards_prereg_vat",
@@ -302,7 +302,7 @@ const preRegVat = defineMemberOp({
       reason: z.string().trim().min(5).max(500).describe("Why. At least 5 characters. Kept in the audit log."),
     })
     .strict(),
-  test: "M2.10-S1.1", // TAXOPT2 ▸ ข้อสอบจริง: scripts/qc-account-api-taxopt2.mts M3–M5 ◂
+  test: "TAXOPT2-M3", // TAXOPT2 REVIEW-FIX N10 ▸ test id ของตัวเอง (scripts/qc-account-api-taxopt2.mts M3–M5 M7–M9) — เดิมยืม M2.10-S1.1 ◂
   async handler({ actor, input }) {
     if (!!input.number === (input.allUndecided === true)) throw new giftcard.GiftCardInputError("ส่ง number ของบัตรหนึ่งใบ หรือ allUndecided: true อย่างใดอย่างหนึ่ง");
     const b = await loyaltyCtx(actor);
