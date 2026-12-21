@@ -377,8 +377,12 @@ export async function loadBookingCabinIds(ref: { tenantId: string; unitId: strin
   return rows.map((r) => r.id);
 }
 
-/** TRIPS L1.5a2 ▸ รอบของสินค้าเรือในช่วงวัน (หน้าเรือ: รายการรอบของเดือน) = loadBookDay หลายวัน เฉพาะรอบที่มีผัง · listAvailability ตัวกรองสาธารณะเดิม + คำสั่งเดียว ◂ */
-export type BookBerthDepRow = BookDaySlot & { localDate: string; endDate: string };
+/**
+ * TRIPS L1.5a2 ▸ รอบของสินค้าเรือในช่วงวัน (หน้าเรือ: รายการรอบของเดือน) = loadBookDay หลายวัน เฉพาะรอบที่มีผัง · listAvailability ตัวกรองสาธารณะเดิม
+ * + รอบ/ตัวเลือก + จำนวนเคบินว่าง (`freeCabins`) ของทุกรอบในคำสั่งเดียว — นิยามเดียวกับสถานะ FREE ของผัง (loadBookCabins: มีเตียงหลัก · ทุกเตียงหลักขายได้และ FREE)
+ * ⇒ "เต็ม" ของรอบตัดสินจากเคบิน ไม่ใช่ publicLeft (นับเตียง · แยกร้านปิดบางเตียงกับมีคนถือได้ · Q2) ◂
+ */
+export type BookBerthDepRow = BookDaySlot & { localDate: string; endDate: string; freeCabins: number };
 export async function loadBookBerthRange(ref: { tenantId: string; unitId: string; productId: string; tz: string }, from: string, to: string, opts: { now: Date; locale: "th" | "en" }): Promise<BookBerthDepRow[] | null> {
   const { tenantId, unitId, productId } = ref;
   const tz = normalizeTimezone(ref.tz);
@@ -388,10 +392,22 @@ export async function loadBookBerthRange(ref: { tenantId: string; unitId: string
   const rows = [...av.value].sort((a, b) => (a.startsAt < b.startsAt ? -1 : a.startsAt > b.startsAt ? 1 : a.slotId < b.slotId ? -1 : 1));
   if (!rows.length) return [];
   const db = dbOf(tenantId, unitId);
-  const [deps, options] = await Promise.all([
-    db.tripDeparture.findMany({ where: { tenantId, unitId, productId, id: { in: rows.map((r) => r.slotId) }, deckPlanVersionId: { not: null } }, select: { id: true, optionId: true, localDate: true, startsAt: true, endsAt: true } }),
+  const depIds = rows.map((r) => r.slotId);
+  const [deps, options, free] = await Promise.all([
+    db.tripDeparture.findMany({ where: { tenantId, unitId, productId, id: { in: depIds }, deckPlanVersionId: { not: null } }, select: { id: true, optionId: true, localDate: true, startsAt: true, endsAt: true } }),
     db.tripOption.findMany({ where: { tenantId, unitId, productId }, select: { id: true, name: true } }),
+    db.$queryRaw<{ id: string; n: number }[]>`
+      SELECT x."d" AS "id", count(*) FILTER (WHERE x."free")::int AS "n" FROM (
+        SELECT u."departureId" AS "d", u."cabinId" AS "c",
+          coalesce(bool_and(b."sellable" AND u."status" = 'FREE') FILTER (WHERE b."bedKind" <> 'EXTRA'), false) AS "free"
+        FROM "TripDeparture" d
+          JOIN "TripUnit" u ON u."departureId" = d."id" AND u."tenantId" = d."tenantId" AND u."unitId" = d."unitId"
+          JOIN "VesselBerth" b ON b."id" = u."berthId" AND b."tenantId" = u."tenantId" AND b."versionId" = d."deckPlanVersionId"
+        WHERE d."id" = ANY(${depIds}::text[]) AND d."tenantId" = ${tenantId} AND d."unitId" = ${unitId} AND d."productId" = ${productId} AND d."deckPlanVersionId" IS NOT NULL
+        GROUP BY 1, 2) x
+      GROUP BY 1`,
   ]);
+  const freeOf = new Map(free.map((r) => [r.id, Number(r.n)]));
   const byId = new Map(deps.map((d) => [d.id, d]));
   const optById = new Map(options.map((o) => [o.id, o]));
   const out: BookBerthDepRow[] = [];
@@ -410,7 +426,44 @@ export async function loadBookBerthRange(ref: { tenantId: string; unitId: string
       saleBlock: r.saleBlock,
       localDate: ymdOf(d.localDate),
       endDate: utcToLocal(tz, d.endsAt).ymd,
+      freeCabins: freeOf.get(d.id) ?? 0,
     });
   }
   return out;
+}
+
+/**
+ * TRIPS L1.5a2 ▸ ก้อนเรือของหน้าการจอง (ใบ L1.5 §2.6) — คำสั่งเดียว:
+ * cabins = เคบินของ hold ล่าสุดของการจอง (กติกาเดียวกับ loadBookingCabinIds · m-3) เรียงดาดฟ้า → เคบิน · dues = งวดของการจอง (TripPaymentDue · ไม่รวม CANCELLED · เรียง seq)
+ * · linked = มีผู้ติดต่อแชตที่ผูกกับการจองแล้ว (ChatLinkCode TRIP_BOOKING ใช้แล้ว = ทางเดียวที่ข้อความเตือนงวดของการจอง WEB ถึงลูกค้า · notify.ts pickRecipient)
+ */
+export type BookResLaRow = {
+  cabins: { code: string; deck: BookText; typeName: BookText }[];
+  dues: { kind: string; amountSatang: number; paidSatang: number; status: string; dueAt: Date }[];
+  linked: boolean;
+};
+export async function loadBookReservationLa(ref: { tenantId: string; unitId: string }, bookingId: string, locale: string): Promise<BookResLaRow> {
+  if (!isId(bookingId) || !isId(ref.unitId)) return { cabins: [], dues: [], linked: false };
+  const { tenantId, unitId } = ref;
+  const rows = await dbOf(tenantId, unitId).$queryRaw<{ cabins: unknown; dues: unknown; linked: boolean }[]>`
+    SELECT
+      (SELECT coalesce(json_agg(json_build_object('code', c."code", 'deck', dk."name", 'tn', ct."name") ORDER BY dk."sortOrder", dk."id", c."sortOrder", c."id"), '[]'::json)
+        FROM (SELECT DISTINCT u."cabinId" FROM (
+            SELECT h."unitIds", h."departureId" FROM "TripHold" h
+            WHERE h."bookingId" = ${bookingId} AND h."tenantId" = ${tenantId} AND h."unitId" = ${unitId} ORDER BY h."createdAt" DESC, h."id" DESC LIMIT 1) h
+          JOIN "TripUnit" u ON u."id" = ANY(h."unitIds") AND u."tenantId" = ${tenantId} AND u."departureId" = h."departureId"
+          WHERE u."cabinId" IS NOT NULL) x
+        JOIN "VesselCabin" c ON c."id" = x."cabinId" AND c."tenantId" = ${tenantId}
+        JOIN "VesselDeck" dk ON dk."id" = c."deckId" AND dk."tenantId" = c."tenantId"
+        LEFT JOIN "VesselCabinType" ct ON ct."id" = c."cabinTypeId" AND ct."tenantId" = c."tenantId") AS "cabins",
+      (SELECT coalesce(json_agg(json_build_object('kind', p."kind", 'amount', p."amountSatang", 'paid', p."paidSatang", 'status', p."status", 'at', (extract(epoch FROM p."dueAt") * 1000)::bigint) ORDER BY p."seq"), '[]'::json)
+        FROM "TripPaymentDue" p WHERE p."bookingId" = ${bookingId} AND p."tenantId" = ${tenantId} AND p."unitId" = ${unitId} AND p."status" <> 'CANCELLED') AS "dues",
+      EXISTS (SELECT 1 FROM "ChatLinkCode" l WHERE l."tenantId" = ${tenantId} AND l."purpose" = 'TRIP_BOOKING' AND l."refId" = ${bookingId} AND l."usedAt" IS NOT NULL AND l."usedByChatContactId" IS NOT NULL) AS "linked"`;
+  const r = rows[0];
+  const arr = (v: unknown): Record<string, unknown>[] => (Array.isArray(v) ? v.filter((x): x is Record<string, unknown> => !!x && typeof x === "object") : []);
+  return {
+    cabins: arr(r?.cabins).map((c) => ({ code: String(c.code ?? ""), deck: textOf(c.deck, locale), typeName: textOf(c.tn, locale) })),
+    dues: arr(r?.dues).map((d) => ({ kind: String(d.kind ?? ""), amountSatang: Number(d.amount), paidSatang: Number(d.paid), status: String(d.status ?? ""), dueAt: new Date(Number(d.at)) })),
+    linked: r?.linked === true,
+  };
 }
