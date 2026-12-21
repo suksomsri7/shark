@@ -321,6 +321,22 @@ try {
   chk("AICC-S6.5", "MCP ข้ามร้าน: คีย์ร้าน B เสนอแก้กิจกรรมของร้าน A → เจ้าของร้าน B กด = ไม่ผ่าน · กิจกรรมร้าน A ไม่เปลี่ยน", eB.ok === false && (await P.crmActivity.findFirst({ where: { id: act3 }, select: { title: true } }))?.title === actBefore, "ไม่มีผล", JSON.stringify(eB));
   chk("AICC-S6.6", "MCP ไม่มีเครื่องมือของรายการไม่เปิด (ส่งออก · ส่งหลายคน · ถอนพอร์ทัล · ทีม · ตั้งค่ารวม)", adminN.every((n) => { const t = byName.get(n); return !t || !notExposedIds.includes(t.opId); }) && !adminN.some((n) => /export|bulk|revoke|team_|crm_settings/.test(n)), "ไม่มี", adminN.filter((n) => /export|bulk|revoke|team|settings/.test(n)).join(","));
 
+  // ═══ REVIEW-FIX S2: การ์ดยืนยันต้องแสดงค่าที่ตัดสินใจ ═══
+  const sumOf = async (name: string, args: Any) => {
+    const out = await run(A.tid, ownerA, name, args);
+    const pid = String(out.proposalId ?? "");
+    return pid ? String((await P.aiProposal.findFirst({ where: { id: pid }, select: { summary: true } }))?.summary ?? "") : `ERR:${JSON.stringify(out).slice(0, 120)}`;
+  };
+  const sOptTrue = await sumOf("crm_set_contact_opt_out", { contactId: contact, optOut: true });
+  const sOptFalse = await sumOf("crm_set_contact_opt_out", { contactId: contact, optOut: false });
+  const sImport = await sumOf("crm_import_contacts", { rows: [{ ชื่อ: "ก" }, { ชื่อ: "ข" }, { ชื่อ: "ค" }], mapping: { ชื่อ: "firstName" } });
+  const sQuota = await sumOf("crm_set_quota", { ownerType: "USER", ownerId: ownerA.id, periodKey: "2027-01", targetSatang: 12_345_600 });
+  const commId = (await P.crmCommission.create({ data: { tenantId: A.tid, systemId: A.crm, dealId: deal2, ruleId: `qc-rule-${TAG}`, userId: ownerA.id, amountSatang: 98_700, basisSatang: 987_000, basis: "WON", periodKey: "2027-01" } }).catch(() => null))?.id as string | undefined;
+  if (commId) cleanup.push(() => P.crmCommission.deleteMany({ where: { id: commId } }));
+  const sComm = commId ? await sumOf("crm_approve_commission", { commissionId: commId }) : "NOROW";
+  chk("AICC-RF.S2", "การ์ดยืนยัน: opt-out true/false ถ้อยคำต่างกัน · นำเข้าบอกจำนวนแถว · โควตาบอกยอดเป้า · อนุมัติคอมบอกยอดเงิน",
+    /ไม่รับข่าวสาร/.test(sOptTrue) && /กลับมารับ/.test(sOptFalse) && sOptTrue !== sOptFalse && /3 แถว/.test(sImport) && /123,456/.test(sQuota) && /987/.test(sComm), "มีค่า", JSON.stringify({ sOptTrue, sOptFalse, sImport, sQuota, sComm }));
+
   // ═══ S7 REST ของ op ใหม่ ═══
   const crmFacade = (await import("@/lib/modules/crm")) as Any;
   const rest = async (k: Any, method: string, path: string, body?: Any, idem?: string) => {

@@ -283,7 +283,7 @@ function trimResult(value: unknown): unknown {
 const baht = (satang: number) => `฿${(satang / 100).toLocaleString("th-TH")}`;
 
 /** สรุปภาษาไทยของข้อเสนอ (การ์ดยืนยัน) — บอกว่ากำลังจะทำอะไร ไม่อ่านข้อมูลของร้านเพิ่ม */
-function summarize(p: Prepared): string {
+async function summarize(p: Prepared, tenantId: string, systemId: string): Promise<string> {
   const b = isRecord(p.input) ? p.input : {};
   const parts: string[] = [p.op.label];
   const name = [b.firstName, b.lastName].filter((x) => typeof x === "string" && x).join(" ");
@@ -302,6 +302,21 @@ function summarize(p: Prepared): string {
   if (typeof b.sequenceId === "string" && b.sequenceId) parts.push("เข้าลำดับการติดตามที่เลือก");
   if (typeof b.userId === "string" && b.userId) parts.push("มอบให้ผู้ดูแลที่เลือก");
   if (b.userId === null) parts.push("เอาผู้ดูแลออก");
+  // REVIEW-FIX S2 ▸ การ์ดต้องบอก "ค่าที่ตัดสินใจ" ให้ชัด — ไม่ใช่แค่ชื่อคำสั่ง (ภาษาคนทั่วไป ไม่ใช้ศัพท์เทคนิค) ◂
+  if (typeof b.optOut === "boolean") {
+    if (p.op.id === "contacts.setTrackingOptOut") parts.push(b.optOut ? "ลูกค้าไม่ต้องการให้ติดตามการเปิดอ่านอีเมลและการกดลิงก์" : "ให้ติดตามการเปิดอ่านอีเมลและการกดลิงก์ได้อีก");
+    else parts.push(b.optOut ? "ตั้งเป็น ไม่รับข่าวสาร (ลูกค้าไม่ต้องการรับการตลาด)" : "ตั้งเป็น กลับมารับข่าวสารได้ (เปิดรับการตลาดอีกครั้ง)");
+  }
+  if (Array.isArray(b.rows)) parts.push(`นำเข้า ${b.rows.length.toLocaleString("th-TH")} แถว`);
+  if (typeof b.targetSatang === "number") parts.push(`เป้าขาย ${baht(b.targetSatang)}`);
+  if (typeof b.targetDeals === "number") parts.push(`เป้าจำนวนดีล ${b.targetDeals.toLocaleString("th-TH")} ดีล`);
+  if (b.ownerType === "TEAM" || b.ownerType === "USER") parts.push(`${b.ownerType === "TEAM" ? "ของทีมที่เลือก" : "ของพนักงานที่เลือก"}${typeof b.periodKey === "string" ? ` งวด ${b.periodKey}` : ""}`);
+  if (p.op.id === "commissions.approve") {
+    const id = p.params.id;
+    const row = id ? await tenantDb({ tenantId, systemId }).crmCommission.findFirst({ where: { id }, select: { amountSatang: true } }).catch(() => null) : null;
+    if (row) parts.push(`ยอดค่าคอมมิชชัน ${baht(Number(row.amountSatang))}`);
+  }
+  if (typeof b.enabled === "boolean") parts.push(b.enabled ? "เปิดใช้งาน" : "ปิดไว้");
   return parts.join(" · ");
 }
 
@@ -351,7 +366,7 @@ export async function runCrmTool(ctx: CrmToolCtx, name: string, rawArgs: unknown
       return {
         mode: "propose",
         kind: crmKindOf(prepared.op.id),
-        summary: summarize(prepared),
+        summary: await summarize(prepared, ctx.tenantId, system.id),
         payload: { ...flatPayload(prepared), opId: prepared.op.id, input: prepared.input, params: prepared.params, systemId: system.id },
       };
     }

@@ -262,6 +262,18 @@ try {
   const updTry = jRow2 ? await run(T, ownerA, "journey_update", { journeyId: jRow2.id, enabled: true }) : { error: "" };
   const updStill = jRow2 ? (await P.automationRule.findFirst({ where: { id: jRow2.id }, select: { enabled: true } }))?.enabled : null;
   chk("AICM-RF.M2", "journey_create ไม่ส่ง enabled / ส่ง true ⇒ สร้างแบบปิดเสมอ · journey_update ไม่รับ enabled (ไม่มีข้อเสนอ · แถวยังปิด) · สคีมา tool ไม่มี enabled ของ update", r15b.r.ok && jRow2?.enabled === false && r15c.r.ok && jRow3?.enabled === false && !!updTry.error && !updTry.proposalId && updStill === false && !("enabled" in (byName.get("journey_update")?.parameters?.properties ?? {})) && !("enabled" in (byName.get("journey_create")?.parameters?.properties ?? {})), "ปิด", JSON.stringify({ r15b: r15b.r, jRow2, r15c: r15c.r, jRow3, updTry, updStill }).slice(0, 500));
+  // REVIEW-FIX S2: การ์ดยืนยันแสดงค่าที่ตัดสินใจ (journey เปิด/ปิด · ขอบเขตทบทวนระดับ · ค่าตั้งแต้ม · ข้อความแจ้งเตือน)
+  const sumOf = async (name: string, args: Any) => {
+    const out = await run(T, ownerA, name, args);
+    const pid = String(out.proposalId ?? "");
+    return pid ? String((await P.aiProposal.findFirst({ where: { id: pid }, select: { summary: true } }))?.summary ?? "") : `ERR:${JSON.stringify(out).slice(0, 120)}`;
+  };
+  const sJon = jRow2 ? await sumOf("journey_toggle", { journeyId: jRow2.id, enabled: true }) : "NOROW";
+  const sJoff = jRow2 ? await sumOf("journey_toggle", { journeyId: jRow2.id, enabled: false }) : "NOROW";
+  const sTier = await sumOf("member_tier_review_now", {});
+  const sPts = await sumOf("member_point_settings_set", { satangPerPoint: 2500, expiryMode: "MONTHS", expiryMonths: 18, burnMaxPct: 40 });
+  const sTpl = await sumOf("notification_template_set", { key: "POINTS_EXPIRING", channels: { LINE: { body: "แต้มของคุณใกล้หมดอายุ QC-TPL" } } });
+  chk("AICM-RF.S2", "การ์ดยืนยัน: journey เปิด≠ปิด · ทบทวนระดับบอก 'ทั้งร้าน' · ค่าตั้งแต้มบอกค่าจริง · เทมเพลตแจ้งเตือนบอกข้อความ", /เปิดใช้งาน/.test(sJon) && /ปิดไว้/.test(sJoff) && /ทั้งร้าน/.test(sTier) && /฿25/.test(sPts) && /18 เดือน/.test(sPts) && /40%/.test(sPts) && /QC-TPL/.test(sTpl), "มีค่า", JSON.stringify({ sJon, sJoff, sTier, sPts, sTpl }));
   // REVIEW-FIX M1: ทางเครื่องมือตั้งเวลาส่งแคมเปญไม่ได้ (ปฏิเสธ · ไม่มีข้อเสนอ) · สคีมา tool ไม่มี scheduledAt
   const when = new Date(Date.now() + 3600_000).toISOString();
   const m1a = await run(T, ownerA, "campaign_update", { campaignId: "x", scheduledAt: when });

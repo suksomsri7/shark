@@ -36,7 +36,7 @@ import { MEMBER_OPS } from "./registry";
  * ที่ยอมรันทันทีเฉพาะ `op.kind === "read"`
  * 🔴 ไม่มี `member.sensitive.read` และไม่มี `apiRole` ⇒ ข้อมูลอ่อนไหวปิดสนิทสำหรับผู้ช่วย
  */
-const ASSISTANT_READ_SCOPES = [
+export const ASSISTANT_READ_SCOPES = [
   "member.customer.read",
   "member.tier.read",
   // `member_tier_simulate` (op `tiers.rules.dryRun`) เป็นการอ่านล้วน แต่คีย์สิทธิ์ของมันคือ tier.manage
@@ -90,7 +90,12 @@ function assistantActor(tenantId: string, systemId: string, viewer: AssistantVie
     membership: m
       ? { role: "STAFF", unitAccess: m.role === "OWNER" ? ["*"] : m.unitAccess, permissions: Object.fromEntries(scopes.map((s) => [s, true])) }
       : membershipFromScopes(scopes),
-    can: (action) => memberScopesCan(scopes, action) && (m ? memberMembershipCan(m, action) : true),
+    // REVIEW-FIX S3: ตัดสินด้วย "อยู่ในรายชื่อพอดี" (ไม่เดินผ่านตารางนัยของบทบาท — เจ้าของ/ผู้ถือ settings.manage จะกลายเป็น MANAGER ที่ผ่านเกือบทุกคีย์
+    //   ทำให้รายชื่ออ่านไม่จำกัดอะไรเลย) + กฎอ่านโดยนัยแบบชัดเจน: `X.read` ผ่านได้เมื่อรายชื่อมี `X.manage`
+    can: (action) => {
+      const listed = (scopes as readonly string[]).includes(action) || (action.endsWith(".read") && (scopes as readonly string[]).includes(`${action.slice(0, -5)}.manage`));
+      return listed && (m ? memberMembershipCan(m, action) : true);
+    },
     denyMessageTh: MEMBER_DENY_TH,
   };
 }
@@ -483,6 +488,42 @@ async function summarize(prepared: Prepared, tenantId: string, systemId: string)
     const value = tpl?.value ?? (typeof adhoc?.value === "number" ? adhoc.value : null);
     if (kind === "FIXED" && typeof value === "number" && count > 0) {
       parts.push(`ต้นทุนสูงสุด ฿${((value * count) / 100).toLocaleString("th-TH")}`);
+    }
+  }
+  // REVIEW-FIX S2 ▸ การ์ดต้องบอก "ค่าที่ตัดสินใจ" ให้ชัด (เปิด/ปิด · ขอบเขต · ค่าที่ตั้ง · ข้อความ) ภาษาคนทั่วไป ◂
+  if (typeof body.enabled === "boolean") parts.push(body.enabled ? "เปิดใช้งาน (เริ่มส่งข้อความถึงสมาชิก)" : "ปิดไว้ (ยังไม่ส่งอะไรถึงสมาชิก)");
+  if (typeof body.scheduledAt === "string") parts.push(`ตั้งเวลาส่ง ${body.scheduledAt}`);
+  if (op.id === "tiers.reviewNow" && !Array.isArray(body.customerIds)) parts.push("ทบทวนระดับสมาชิกทั้งร้าน (ทุกคน)");
+  if (op.id === "points.settings.set") {
+    const yesNo = (v: unknown) => (v ? "เปิด" : "ปิด");
+    const bahtOf = (v: number) => `฿${(v / 100).toLocaleString("th-TH")}`;
+    const L: [string, (v: unknown) => string][] = [
+      ["satangPerPoint", (v) => `ยอดซื้อ ${bahtOf(Number(v))} ต่อ 1 แต้ม`],
+      ["active", (v) => `ระบบแต้ม${yesNo(v)}`],
+      ["expiryMode", (v) => `แต้มหมดอายุแบบ ${v === "MONTHS" ? "ตามจำนวนเดือน" : v === "END_OF_YEAR" ? "สิ้นปี" : "ไม่หมดอายุ"}`],
+      ["expiryMonths", (v) => `หมดอายุใน ${v} เดือน`],
+      ["remindDays", (v) => `เตือนก่อนหมดอายุ ${Array.isArray(v) ? v.join(", ") : v} วัน`],
+      ["burnRateSatang", (v) => `ใช้แต้มได้แต้มละ ${bahtOf(Number(v))}`],
+      ["burnMinPoints", (v) => `ใช้ขั้นต่ำ ${v} แต้ม`],
+      ["burnMaxPct", (v) => `ใช้แต้มลดได้ไม่เกิน ${v}% ของบิล`],
+      ["transferEnabled", (v) => `โอนแต้ม${yesNo(v)}`],
+      ["transferMonthlyCap", (v) => `เพดานโอนต่อเดือน ${v ?? "ไม่จำกัด"}`],
+      ["adjustApprovalOver", (v) => `ปรับแต้มเกิน ${v ?? "ไม่ตั้ง"} ต้องมีผู้อนุมัติ`],
+      ["earnBase", (v) => `คิดแต้มจากยอด${v === "NET" ? "สุทธิ" : "ก่อนหักส่วนลด"}`],
+      ["excludeGiftCard", (v) => `ไม่นับบัตรกำนัลเป็นยอดสะสมแต้ม: ${yesNo(v)}`],
+      ["excludeVoucher", (v) => `ไม่นับ voucher เป็นยอดสะสมแต้ม: ${yesNo(v)}`],
+      ["dailyCap", (v) => `เพดานแต้มต่อวัน ${v ?? "ไม่จำกัด"}`],
+    ];
+    for (const [k, f] of L) if (k in body) parts.push(f(body[k]));
+  }
+  if (isRecord(body.channels)) {
+    const NAME: Record<string, string> = { LINE: "LINE", EMAIL: "อีเมล", SMS: "SMS", PUSH: "แจ้งเตือนแอป" };
+    for (const [ch, cfg] of Object.entries(body.channels)) {
+      if (!isRecord(cfg)) continue;
+      const txt = typeof cfg.body === "string" && cfg.body.trim() ? cfg.body.trim() : null;
+      if (txt) parts.push(`${NAME[ch] ?? ch}: "${txt.length > 80 ? `${txt.slice(0, 80)}…` : txt}"`);
+      if (typeof cfg.subject === "string" && cfg.subject.trim()) parts.push(`หัวข้อ ${NAME[ch] ?? ch}: "${cfg.subject.trim().slice(0, 60)}"`);
+      if (typeof cfg.enabled === "boolean") parts.push(`${NAME[ch] ?? ch} ${cfg.enabled ? "เปิด" : "ปิด"}`);
     }
   }
   if (typeof body.reason === "string") parts.push(`เหตุผล: ${body.reason}`);
