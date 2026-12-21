@@ -415,7 +415,33 @@ export type BookOptionsVM = {
   maxSeats: number;
   left: number;
   slot: { token: string | null; timeText: string };
+  /** TRIPS L1.5a2 ▸ หน้าเรือเท่านั้น (ทัวร์ไม่มีคีย์): ผังเคบินของรอบ + ราคาต่อประเภทเคบิน — รูปเดียวกับ BookLiveaboardVM · `left` = จำนวนเคบิน FREE ◂ */
+  cabins?: BookCabinVM[];
+  cabinTypes?: BookCabinTypeVM[];
 };
+/**
+ * TRIPS L1.5a2 ▸ เคบินที่ลูกค้าเห็น (ใบ L1.5 §2.6 · Q2 · §5): ref = bookCabinRef (ผูกร้าน + รอบ) · state FREE = เตียงหลักขายได้ทุกเตียงและ FREE ทุกเตียง ·
+ * UNAVAILABLE = อย่างอื่นทั้งหมด (ร้านปิดเตียง/ถือ/ขาย/กัน ⇒ รูปเดียว · ไม่มีเวลา/ผู้ถือ) · `type` = ลำดับใน cabinTypes (ไม่ใช่ id) ·
+ * nMain = เตียงหลักตามผัง (รวมที่ปิด) = จำนวนคนที่ต้องนับที่ · cabinSatang = ยอดจ่ายของเคบินนี้เมื่อผู้ใหญ่ (ประเภทนับที่แรกที่มีราคา) เต็มเตียงหลัก จากบริการราคา (null = ไม่มีราคา)
+ */
+export type BookCabinVM = { ref: string; code: string; deck: BookText; type: number; typeName: BookText; nMain: number; state: "FREE" | "UNAVAILABLE"; cabinSatang: number | null };
+/** ราคาต่อคนตามประเภทคนของประเภทเคบินหนึ่ง (unitSatang ตามกติกาเดียวกับหน้าทัวร์) · free = จำนวนเคบิน FREE ของประเภทนี้ */
+export type BookCabinTypeVM = { name: BookText; pax: BookOptionsVM["pax"]; free: number };
+/** รอบของหน้าเรือ (รายการของเดือน) · token = `t` · state: OPEN ขายได้ · FULL ไม่มีที่ · CLOSED ปิดขาย/เลยเวลา (ไม่บอกจำนวน) */
+export type BookLaDepartureVM = { token: string | null; date: string; endDate: string; timeText: string; optionName: BookText; state: "OPEN" | "FULL" | "CLOSED" };
+export type BookLiveaboardVM = {
+  shop: BookShopInfo;
+  month: string;
+  departures: BookLaDepartureVM[];
+  /** รอบที่เลือก (`d` + `t` · กติกาเดียวกับ quoteBookSelection) — ไม่มี `d` ⇒ null */
+  slot: { date: string; token: string | null; timeText: string } | null;
+  cabins: BookCabinVM[];
+  cabinTypes: BookCabinTypeVM[];
+  left: number;
+  maxSeats: number;
+};
+/** TRIPS L1.5a2 ▸ งวดของใบเสนอ (หน้าเรือ): dueLocal = วันครบตามเวลาร้าน · null = จ่ายตอนจอง ◂ */
+export type BookDueVM = { kind: "DEPOSIT" | "BALANCE"; amountSatang: number; dueLocal: string | null };
 export type BookLineKind = "SEAT" | "EXTRA" | "PICKUP" | "VAT" | "AGENT_DISCOUNT"; // TRIPS A1.8b ▸ AGENT_DISCOUNT = ส่วนลดจากคอมฯ ของลิงก์ (ยอดติดลบ · label.text = ชื่อเอเจนซี่เมื่อ showBrand · null ⇒ "ส่วนลดพิเศษ") ◂
 export type BookLineVM = { kind: BookLineKind; label: BookText; qty: number; unitSatang: number; amountSatang: number; passThrough: boolean };
 export type BookVatNoteVM = "INCLUDED" | "ADDED" | "NONE";
@@ -432,6 +458,9 @@ export type BookSummaryVM = {
   holdMinutes: number;
   /** นาทีที่กรอก/ยืนยันได้จริงหลังถือ (bookFillMinutes · มติ Y1) — ข้อความ "ระบบจะถือที่ให้ N นาที" ใช้ค่านี้ */
   fillMinutes: number;
+  /** TRIPS L1.5a2 ▸ หน้าเรือเท่านั้น: เคบินที่เลือก (code · ประเภท) + งวดจากใบเสนอของบริการ (ทัวร์ไม่มีคีย์) ◂ */
+  cabins?: { code: string; typeName: BookText }[];
+  schedule?: BookDueVM[];
 };
 /** TRIPS L1.5a1b ▸ `kind: "liveaboard"` = หน้าเรือ (`/book/<ร้าน>/l/<slug>` · query มี `c` · ไม่มี `a`) · ไม่มี kind = หน้าทัวร์เดิม ◂ */
 export type BookRehold = { kind?: "liveaboard"; productSlug: string; query: Record<string, string> };

@@ -31,6 +31,7 @@ import {
   getAvailability,
   holdTrips,
   lateStateOf, // TRIPS W1.4b ◂
+  loadBookBerthRange, // TRIPS L1.5a2 ◂
   loadBookCabins, // TRIPS L1.5a1b ◂
   loadBookCatalog,
   loadBookDay,
@@ -45,12 +46,14 @@ import {
   tripPaymentIntent,
   tripsHhmm,
   utcToLocal,
+  type BookBerthDepRow, // TRIPS L1.5a2 ◂
+  type BookCabinRow, // TRIPS L1.5a2 ◂
   type BookCatalog,
   type BookDaySlot,
   type BookDepartureRow,
   type BookReservationRow,
 } from "@/lib/modules/trips/public";
-import { bookBrandOf, bookFullOf, bookLinkOf, bookMiss, bookPublicRef, bookSaleState, bookSlotToken, bookVisibleLiveaboard, bookVisibleProduct, resolveBookShop, resolveBookStaff, type BookShop } from "./trips-public";
+import { bookBrandOf, bookCabinRef, bookFullOf, bookLinkOf, bookMiss, bookPublicRef, bookSaleState, bookSlotToken, bookVisibleLiveaboard, bookVisibleProduct, resolveBookShop, resolveBookStaff, type BookShop } from "./trips-public";
 import { BOOK_CODE_RE, BOOK_LIMITER_DOWN_RETRY_SEC, BOOK_READ_LIMIT, BOOK_SLOT_TOKEN_RE, bookLocaleOf, cancelRowsOf, isBookYmd, type BookLocale, type BookText } from "./trips-public-core";
 import {
   BOOK_BASKET_TOKEN_RE,
@@ -85,6 +88,11 @@ import {
   selectionFieldsOf,
   selectionQuery,
   selectionSeatsOk,
+  type BookCabinTypeVM, // TRIPS L1.5a2 ◂
+  type BookCabinVM, // TRIPS L1.5a2 ◂
+  type BookDueVM, // TRIPS L1.5a2 ◂
+  type BookLaDepartureVM, // TRIPS L1.5a2 ◂
+  type BookLiveaboardVM, // TRIPS L1.5a2 ◂
   type BookCheckoutVM,
   type BookErrorCode,
   type BookFormField,
@@ -200,7 +208,7 @@ const mac = (secret: string, msg: string): Buffer => createHmac("sha256", secret
 /** ref สาธารณะของแถว (12 ตัว a-z2-7) — ผูกร้าน + ชนิด · ไม่ย้อนกลับเป็น id ได้ (สูตรเดียวกับตัวอ้างรอบ `t` ของหน้าสินค้า) */
 const refOf = (secret: string, tenantId: string, kind: "product" | "extra" | "zone", id: string): string => bookPublicRef(secret, tenantId, kind, id);
 /** TRIPS L1.5a1b ▸ ref เคบินของหน้าเรือ = ผูกร้าน + รอบ (ref ของรอบอื่น/ร้านอื่นที่ใช้ผังเดียวกันไม่ตรง) ◂ */
-const cabinRefOf = (secret: string, tenantId: string, departureId: string, cabinId: string): string => bookPublicRef(secret, tenantId, "cabin", `${departureId}:${cabinId}`);
+const cabinRefOf = (secret: string, tenantId: string, departureId: string, cabinId: string): string => bookCabinRef(secret, tenantId, departureId, cabinId); // TRIPS L1.5a2 ▸ ตัวช่วยเดียวจาก trips-public ◂
 const safeEq = (a: string, b: string): boolean => {
   const x = Buffer.from(a);
   const y = Buffer.from(b);
@@ -650,7 +658,7 @@ async function holdMinutesOf(tenantId: string, unitId: string, productId: string
 }
 
 /** สรุปยอดของการเลือก (quoteTripLine · บรรทัดมี id ให้ติดป้ายตามภาษา) */
-async function summaryOf(ctx: QuoteCtx, line: LineReq, cat: BookCatalog, meta: { date: string; token: string | null; timeText: string; tenantId: string }, linkId: string | null = null, la = false): Promise<{ ok: true; s: BookSummaryVM } | BookFail> {
+async function summaryOf(ctx: QuoteCtx, line: LineReq, cat: BookCatalog, meta: { date: string; token: string | null; timeText: string; tenantId: string; tz?: string }, linkId: string | null = null, la = false): Promise<{ ok: true; s: BookSummaryVM } | BookFail> {
   const r = await quoteTripLine(ctx, line, linkId ? { linkId } : undefined); // TRIPS A1.8a ▸ ราคาทางลิงก์ = ลิงก์ที่เซิร์ฟเวอร์ผูกเอง (L2) ◂
   if (!r.ok) return mapService(r, la);
   const v = r.value;
@@ -674,8 +682,13 @@ async function summaryOf(ctx: QuoteCtx, line: LineReq, cat: BookCatalog, meta: {
       cancelRows: cancelRowsOf(v.cancelLadder),
       holdMinutes: hm,
       fillMinutes: bookFillMinutes(hm),
+      ...(la ? { schedule: dueVMs(v.paymentSchedule, meta.tz ?? "") } : {}), // TRIPS L1.5a2 ▸ งวดจากใบเสนอของบริการ (หน้าเรือ) ◂
     },
   };
+}
+/** TRIPS L1.5a2 ▸ งวดของใบเสนอ ⇒ VM (ยอดของบริการตรงตัว · วันครบ = วันตามเวลาร้านของ dueAt · จ่ายตอนจอง ⇒ null) ◂ */
+function dueVMs(rows: Priced["paymentSchedule"], tz: string): BookDueVM[] {
+  return rows.map((r) => ({ kind: r.kind, amountSatang: r.amountSatang, dueLocal: r.dueAtBooking ? null : utcToLocal(tz, new Date(r.dueAt)).ymd }));
 }
 
 /**
@@ -711,7 +724,7 @@ export async function quoteBookSelection(input: { shop: unknown; productSlug: un
     const mapped = mapSelection(o.secret, o.shop.tenantId, cat, sel);
     if (!mapped.ok) return fail("INVALID", { fields: mapped.fields });
     if (sel.pax.length && !selectionSeatsOk(sel, mapped.m.seatCodes, BOOK_MAX_SEATS)) return fail("INVALID", { fields: ["pax"] });
-    if (o.la) return await laQuoteOf(o, ctx, q, { date: d, slot: chosen.slot, token: chosen.token }, cat, sel, mapped.m); // TRIPS L1.5a1b ▸ หน้าเรือ ◂
+    if (o.la) return await laQuoteOf(o, ctx, q, { date: d, slot: chosen.slot, token: chosen.token }, cat, sel, mapped.m, locale); // TRIPS L1.5a1b ▸ หน้าเรือ ◂
     const options = await optionsOf(o, ctx, { unitId: o.unit.id, productId: o.productId, slot: chosen.slot, token: chosen.token }, cat);
     if (!options) return fail("UNAVAILABLE");
     const { info } = await shopInfoOf(o.shop, o.unit.id, o.now);
@@ -771,10 +784,12 @@ async function openProduct(input: unknown, opts: BookFlowOpts | undefined, extra
 /**
  * `c` (ref คั่น ",") → id เคบินของผังที่รอบชี้ · ref ผิดทุกเหตุ (รูป/ปลอม/รอบอื่น/ร้านอื่น) หรือต่างประเภท ⇒ INVALID[c] รูปเดียว ·
  * คนที่นับที่ ≠ Σ เตียงหลัก (Q4 · ทารกไม่นับ) ⇒ INVALID[pax] (ไม่บอกจำนวน) · ร้านปิดบางเตียงหลัก ⇒ CABIN_TAKEN (ไม่บอกเหตุ)
+ * TRIPS L1.5a2 ▸ m-1: เตียงหลักที่ขายได้ซึ่งไม่ FREE (ถือ/ขาย/กัน) ⇒ CABIN_TAKEN ที่นี่ (ก่อนถังถือ) — ยกเว้นเตียงของ hold ใน `mine`
+ *   (ตะกร้าของ nonce เดิม · ส่งซ้ำได้ผลเดิม F-12) · `rows` = แถวที่ผู้เรียกอ่านแล้ว (GET ใช้แถวของผังชุดเดียว · ไม่อ่านซ้ำ) ◂
  */
-async function laCabinsOf(o: Opened, unitId: string, departureId: string, refs: string[] | null, sel: BookSelection, seatCodes: readonly string[]): Promise<{ ids: string[]; refs: string[] } | BookFail> {
+async function laCabinsOf(o: Opened, unitId: string, departureId: string, refs: string[] | null, sel: BookSelection, seatCodes: readonly string[], src: { rows?: BookCabinRow[]; mine?: readonly string[] } = {}): Promise<{ ids: string[]; refs: string[]; picked: BookCabinRow[] } | BookFail> {
   if (!refs) return fail("INVALID", { fields: ["c"] });
-  const rows = await loadBookCabins({ tenantId: o.shop.tenantId, unitId }, departureId);
+  const rows = src.rows ?? (await loadBookCabins({ tenantId: o.shop.tenantId, unitId }, departureId, { mine: src.mine ?? [] }));
   const byRef = new Map(rows.map((r) => [cabinRefOf(o.secret, o.shop.tenantId, departureId, r.cabinId), r] as const));
   const picked = refs.map((r) => byRef.get(r));
   const got = picked.filter((x): x is NonNullable<typeof x> => x !== undefined);
@@ -782,21 +797,138 @@ async function laCabinsOf(o: Opened, unitId: string, departureId: string, refs: 
   let seats = 0;
   for (const p of sel.pax) if (seatCodes.includes(p.code)) seats += p.qty;
   if (seats !== got.reduce((n, x) => n + x.main, 0)) return fail("INVALID", { fields: ["pax"] });
-  if (got.some((x) => x.closed)) return fail("CABIN_TAKEN");
-  return { ids: got.map((x) => x.cabinId).sort(), refs };
+  if (got.some((x) => x.closed || x.busy)) return fail("CABIN_TAKEN"); // L1.5a2 ▸ ปิด/ถือ/ขาย = รูปเดียว ◂
+  return { ids: got.map((x) => x.cabinId).sort(), refs, picked: got };
 }
-/** หน้าเรือ (GET): ตัวเลือกยังไม่มีราคาต่อประเภท (a2 · loadBookLiveaboardVM) · มี `c` + คน ⇒ สรุปยอดของบริการ + nonce ฟอร์มถือ · ไม่มี `c` ⇒ สรุป null · ไม่ผูกลิงก์ (Q7) */
-async function laQuoteOf(o: OpenedProduct, ctx: QuoteCtx, q: unknown, at: { date: string; slot: BookDaySlot; token: string | null }, cat: BookCatalog, sel: BookSelection, m: Mapped): Promise<BookQuoteResult> {
-  const options: BookOptionsVM = { pax: [], extras: [], zones: [], maxSeats: BOOK_MAX_SEATS, left: at.slot.publicLeft, slot: { token: at.token, timeText: at.slot.timeText } };
-  const { info } = await shopInfoOf(o.shop, o.unit.id, o.now);
+
+// ═══════════════ TRIPS L1.5a2 ▸ ผังเคบินที่ลูกค้าเห็น + ราคาต่อประเภทเคบิน (ใบ L1.5 §2.6 · Q2 · §5) ◂ ═══════════════
+type LaMap = { cabins: BookCabinVM[]; cabinTypes: BookCabinTypeVM[]; left: number; rows: BookCabinRow[]; typeIds: string[] };
+/**
+ * ผังของรอบ: แถวเคบินคำสั่งเดียว (loadBookCabins) + ราคา = ขั้นเดียวกับ quoteTripLine (loadPricingInput ครั้งเดียวต่อคำขอ → resolveTripPrice ต่อประเภทเคบิน
+ * · แบบ optionsOf W1.5c · ไม่มีสูตรเงินใหม่) ⇒ จำนวนคำสั่งไม่ขึ้นกับจำนวนเคบิน/ประเภท
+ * cabinSatang = ยอดจ่ายของ "ผู้ใหญ่" (ประเภทนับที่แรกที่มีราคา) × เตียงหลักของเคบิน รวมรายการบังคับ = ยอดใบเสนอ/ยอดถือของเคบินนั้นเมื่อเลือกคนแบบนั้น
+ * state: FREE ⇔ ไม่มีเตียงหลักที่ร้านปิด และเตียงหลักทุกเตียง FREE · อย่างอื่น UNAVAILABLE (ไม่แยกเหตุ · Q2)
+ */
+async function laMapOf(o: Opened, ctx: QuoteCtx, base: { unitId: string; productId: string; slot: BookDaySlot }, cat: BookCatalog, locale: BookLocale): Promise<LaMap> {
+  const rows = await loadBookCabins({ tenantId: o.shop.tenantId, unitId: base.unitId }, base.slot.departureId, { locale });
+  const typeIds: string[] = [];
+  for (const r of rows) if (!typeIds.includes(r.cabinTypeId)) typeIds.push(r.cabinTypeId);
+  let input: ReturnType<typeof loadPricingInput> | null = null;
+  const q = async (cabinTypeId: string, pax: { paxTypeId: string; qty: number }[]): Promise<Priced | null> => {
+    const b = await (input ??= loadPricingInput(ctx, lineOf(base.unitId, base.productId, base.slot.departureId, base.slot.optionId, { pax, extras: [], zoneId: null })));
+    const r = b.ok ? resolveTripPrice({ ...b.value, pax, requestedExtras: [], cabinTypeId }) : b;
+    return r.ok && r.value.currency === "THB" ? r.value : null;
+  };
+  const active = cat.paxTypes.filter((p) => p.active);
+  const types: BookCabinTypeVM[] = [];
+  const cabinPrice = new Map<string, number | null>();
+  for (const t of typeIds) {
+    const solo = rows.length ? await Promise.all(active.map((p) => (p.seat ? q(t, [{ paxTypeId: p.id, qty: 1 }]) : Promise.resolve(null)))) : [];
+    const lead = active.find((p, k) => p.seat && solo[k]?.items.some((i) => i.kind === "SEAT" && i.paxTypeId === p.id)) ?? null;
+    const pax: BookOptionsVM["pax"] = [];
+    for (let k = 0; k < active.length; k++) {
+      const p = active[k];
+      if (!p) continue;
+      const v = p.seat ? (solo[k] ?? null) : lead ? await q(t, [{ paxTypeId: lead.id, qty: 1 }, { paxTypeId: p.id, qty: 1 }]) : null;
+      const it = v?.items.find((i) => i.kind === "SEAT" && i.paxTypeId === p.id && i.qty === 1);
+      if (!v || !it) continue;
+      pax.push({ code: p.code, label: p.label, ageMin: p.ageMin, ageMax: p.ageMax, seat: p.seat, unitSatang: unitShown(it, addedOf(v)) });
+    }
+    for (const n of [...new Set(rows.filter((r) => r.cabinTypeId === t).map((r) => r.main))]) {
+      const v = lead && n > 0 ? await q(t, [{ paxTypeId: lead.id, qty: n }]) : null;
+      cabinPrice.set(`${t}:${n}`, v ? v.totals.payableSatang : null);
+    }
+    const first = rows.find((r) => r.cabinTypeId === t);
+    types.push({ name: first ? first.typeName : { text: null, fallback: false }, pax, free: rows.filter((r) => r.cabinTypeId === t && !r.closed && !r.busy).length });
+  }
+  const cabins: BookCabinVM[] = rows.map((r) => ({
+    ref: cabinRefOf(o.secret, o.shop.tenantId, base.slot.departureId, r.cabinId),
+    code: r.code,
+    deck: r.deck,
+    type: typeIds.indexOf(r.cabinTypeId),
+    typeName: r.typeName,
+    nMain: r.main,
+    state: r.closed || r.busy ? "UNAVAILABLE" : "FREE",
+    cabinSatang: cabinPrice.get(`${r.cabinTypeId}:${r.main}`) ?? null,
+  }));
+  return { cabins, cabinTypes: types, left: cabins.filter((c) => c.state === "FREE").length, rows, typeIds };
+}
+/** ตัวเลือกของหน้าเรือ: pax = ราคาต่อคนของประเภทเคบินที่เลือก (`c` ถูกต้องประเภทเดียว) · ไม่งั้นประเภทแรกที่มีเคบิน FREE · ไม่งั้นประเภทแรก */
+function laOptionsOf(map: LaMap, at: { slot: BookDaySlot; token: string | null }, typeId: string | null): BookOptionsVM {
+  const k = typeId !== null && map.typeIds.includes(typeId) ? map.typeIds.indexOf(typeId) : Math.max(0, map.cabinTypes.findIndex((t) => t.free > 0));
+  return { pax: map.cabinTypes[k]?.pax ?? [], extras: [], zones: [], maxSeats: BOOK_MAX_SEATS, left: map.left, slot: { token: at.token, timeText: at.slot.timeText }, cabins: map.cabins, cabinTypes: map.cabinTypes };
+}
+/** หน้าเรือ (GET): ตัวเลือก + ผังของรอบ (laMapOf) · มี `c` + คน ⇒ สรุปยอดของบริการ + nonce ฟอร์มถือ · ไม่มี `c` ⇒ สรุป null · ไม่ผูกลิงก์ (Q7) */
+async function laQuoteOf(o: OpenedProduct, ctx: QuoteCtx, q: unknown, at: { date: string; slot: BookDaySlot; token: string | null }, cat: BookCatalog, sel: BookSelection, m: Mapped, locale: BookLocale): Promise<BookQuoteResult> {
+  const map = await laMapOf(o, ctx, { unitId: o.unit.id, productId: o.productId, slot: at.slot }, cat, locale);
   const raw = field(q, "c");
+  const refs = raw === undefined ? null : parseBookCabins(raw);
+  const at0 = refs ? map.cabins.findIndex((c) => c.ref === refs[0]) : -1; // ประเภทของเคบินแรกที่เลือก (ref ผิด ⇒ ค่าเริ่ม) · ผังกับแถวเรียงตรงกัน
+  const typeId = at0 >= 0 ? (map.rows[at0]?.cabinTypeId ?? null) : null;
+  const options = laOptionsOf(map, at, typeId);
+  const { info } = await shopInfoOf(o.shop, o.unit.id, o.now);
   if (raw === undefined || !sel.pax.length) return { ok: true, options, summary: null, nonce: null, shop: info };
-  const cab = await laCabinsOf(o, o.unit.id, at.slot.departureId, parseBookCabins(raw), sel, m.seatCodes);
+  const cab = await laCabinsOf(o, o.unit.id, at.slot.departureId, refs, sel, m.seatCodes, { rows: map.rows });
   if (isFail(cab)) return cab;
   const line: LineReq = { ...lineOf(o.unit.id, o.productId, at.slot.departureId, at.slot.optionId, m), wholeCabinIds: cab.ids };
-  const s = await summaryOf(ctx, line, cat, { date: at.date, token: at.token, timeText: at.slot.timeText, tenantId: o.shop.tenantId }, null, true);
+  const s = await summaryOf(ctx, line, cat, { date: at.date, token: at.token, timeText: at.slot.timeText, tenantId: o.shop.tenantId, tz: o.unit.tz }, null, true);
   if (!s.ok) return s.code === "NOT_FOUND" ? NOT_FOUND() : s;
-  return { ok: true, options, summary: s.s, nonce: issueBookFormNonce({ now: o.now, scope: { tenantId: o.shop.tenantId, purpose: "hold" } }), shop: info };
+  return { ok: true, options, summary: { ...s.s, cabins: cab.picked.map((x) => ({ code: x.code, typeName: x.typeName })) }, nonce: issueBookFormNonce({ now: o.now, scope: { tenantId: o.shop.tenantId, purpose: "hold" } }), shop: info };
+}
+
+/**
+ * TRIPS L1.5a2 ▸ หน้าเรือ (GET · อ่านอย่างเดียว · ใบ L1.5 §2.6): รอบที่มีผังของเดือน `m` (YYYY-MM · ไม่ส่ง ⇒ เดือนของ `d` · ไม่งั้นเดือนปัจจุบันตามเวลาร้าน)
+ * + ผังเคบินของรอบที่เลือก (`d` + `t` · กติกาเลือกรอบเดียวกับ quoteBookSelection) — ด่านเดียวกับ quoteBookSelection ทางเรือ (ร้าน/สินค้า/ถังอ่าน/ปุ่มจอง/เวลาถือ)
+ * ไม่มี id ภายใน · ไม่มีจำนวนเตียง/เหตุไม่ว่าง/ผู้ถือ/เวลา · ทัวร์/สินค้าที่มองไม่เห็น ⇒ NOT_FOUND รูปเดียว (ตัวหาเรือ)
+ */
+export type BookLiveaboardResult = { ok: true; vm: BookLiveaboardVM } | BookFail;
+export async function loadBookLiveaboardVM(input: { shop: unknown; productSlug: unknown; query?: unknown; acceptLanguage?: unknown; clientKey: unknown }, opts?: BookFlowOpts): Promise<BookLiveaboardResult> {
+  try {
+    const o = await openProduct({ shop: field(input, "shop"), productSlug: field(input, "productSlug"), kind: "liveaboard", clientKey: field(input, "clientKey") }, opts);
+    if (isFail(o)) return o;
+    const short = await holdTimeGate(o);
+    if (short) return { ...short, shopSlug: o.shop.slug };
+    const q = field(input, "query");
+    const locale = bookLocaleOf(str(q, "lang"), field(input, "acceptLanguage"));
+    const dRaw = str(q, "d");
+    const d = dRaw === null ? null : isBookYmd(dRaw) ? dRaw : undefined;
+    if (d === undefined) return fail("INVALID", { fields: ["d"] });
+    const mRaw = str(q, "m");
+    const month = mRaw !== null && /^\d{4}-(0[1-9]|1[0-2])$/.test(mRaw) ? mRaw : d ? d.slice(0, 7) : utcToLocal(o.unit.tz, o.now).ymd.slice(0, 7);
+    const ref = { tenantId: o.shop.tenantId, unitId: o.unit.id, productId: o.productId, tz: o.unit.tz };
+    const range = await loadBookBerthRange(ref, `${month}-01`, laMonthEnd(month), { now: o.now, locale });
+    if (!range) return fail("UNAVAILABLE");
+    const { info } = await shopInfoOf(o.shop, o.unit.id, o.now);
+    const vm: BookLiveaboardVM = { shop: info, month, departures: laDeparturesOf(o.shop.tenantId, range), slot: null, cabins: [], cabinTypes: [], left: 0, maxSeats: BOOK_MAX_SEATS };
+    if (d === null) return { ok: true, vm };
+    const day = await loadBookDay(ref, d, { now: o.now, locale, berthOnly: true });
+    if (!day) return fail("UNAVAILABLE");
+    const chosen = chooseSlot(o.shop.tenantId, day, slotParam(q));
+    if (!chosen) return fail("INVALID", { fields: ["d"] });
+    const cat = await loadBookCatalog({ tenantId: o.shop.tenantId, unitId: o.unit.id, productId: o.productId }, locale);
+    const map = await laMapOf(o, ctxOf(o, o.unit.id, locale), { unitId: o.unit.id, productId: o.productId, slot: chosen.slot }, cat, locale);
+    return { ok: true, vm: { ...vm, slot: { date: d, token: chosen.token, timeText: chosen.slot.timeText }, cabins: map.cabins, cabinTypes: map.cabinTypes, left: map.left } };
+  } catch {
+    return fail("BUSY");
+  }
+}
+const laMonthEnd = (month: string): string => {
+  const [y, m] = month.split("-").map(Number);
+  return new Date(Date.UTC(y ?? 1970, m ?? 1, 0)).toISOString().slice(0, 10);
+};
+/** รอบของเดือน ⇒ VM (token ตามกติกา Y3 ของ chooseSlot: รอบที่แยกกันไม่ได้ในวันเดียวกัน ⇒ token null) · state ไม่บอกจำนวน */
+function laDeparturesOf(tenantId: string, rows: BookBerthDepRow[]): BookLaDepartureVM[] {
+  const keyOf = (s: BookBerthDepRow): string => JSON.stringify([s.localDate, Date.parse(s.startsAt), s.timeText, s.optionName.text, s.optionName.fallback]);
+  const seen = new Map<string, number>();
+  for (const s of rows) seen.set(keyOf(s), (seen.get(keyOf(s)) ?? 0) + 1);
+  return rows.map((s) => ({
+    token: (seen.get(keyOf(s)) ?? 0) > 1 ? null : bookSlotToken(tenantId, s.departureId),
+    date: s.localDate,
+    endDate: s.endDate,
+    timeText: s.timeText,
+    optionName: s.optionName,
+    state: s.saleBlock !== null ? "CLOSED" : s.publicLeft > 0 ? "OPEN" : "FULL",
+  }));
 }
 
 // ═══════════════ 2) ถือที่ ═══════════════
@@ -854,14 +986,16 @@ export async function startBookHold(input: { shop: unknown; productSlug: unknown
     const mapped = mapSelection(o.secret, o.shop.tenantId, cat, selRaw);
     if (!mapped.ok) return withBack(fail("INVALID", { fields: mapped.fields }));
     if (!selectionSeatsOk(selRaw, mapped.m.seatCodes, BOOK_MAX_SEATS)) return withBack(fail("INVALID", { fields: ["pax"] }));
-    const cab = o.la ? await laCabinsOf(o, o.unit.id, chosen.slot.departureId, cRefs, selRaw, mapped.m.seatCodes) : null; // TRIPS L1.5a1b ▸ ด่าน platform ก่อนบริการ ◂
+    // TRIPS L1.5a2 ▸ m-1: หน้าเรืออ่านตะกร้าของ nonce นี้ก่อนด่านเคบิน (เตียงที่ตะกร้าเดิมถืออยู่ไม่นับว่าไม่ว่าง ⇒ ส่งซ้ำได้ผลเดิม) · ทัวร์อ่านที่เดิม ◂
+    const basketToken = mac(o.secret, `trips.public.basket.v1:${o.shop.tenantId}:${nc.nonce}`).toString("base64url");
+    const early = o.la ? await findBookBasket({ tenantId: o.shop.tenantId, unitIds: o.shop.units.map((u) => u.id) }, sha256hex(basketToken)) : undefined;
+    const cab = o.la ? await laCabinsOf(o, o.unit.id, chosen.slot.departureId, cRefs, selRaw, mapped.m.seatCodes, { mine: early ? early.holds.map((x) => x.id) : [] }) : null; // TRIPS L1.5a1b ▸ ด่าน platform ก่อนบริการ ◂
     if (cab && isFail(cab)) return withBack(cab);
     const blocked = blockCode(chosen.slot.saleBlock);
     if (blocked) return withBack(fail(blocked));
     // ตะกร้าของ nonce นี้ (มติ W2): มีแล้ว ⇒ ส่งซ้ำ/ดับเบิลคลิก — ข้ามถัง แล้ววิ่งเส้นผลซ้ำของ holdTrips (คีย์เดิม ⇒ ผลเดิม · คำขอต่าง ⇒ STALE_FORM)
     // มติ Y7: ตะกร้ายังไม่ยืนยันแต่ไม่มีที่ถือที่ยังมีผล (ปล่อยแล้วด้วย "ถือใหม่"/หมดเวลา) ⇒ ฟอร์มนี้ใช้ไม่ได้แล้ว STALE_FORM กลับหน้าสินค้า
-    const basketToken = mac(o.secret, `trips.public.basket.v1:${o.shop.tenantId}:${nc.nonce}`).toString("base64url");
-    const existing = await findBookBasket({ tenantId: o.shop.tenantId, unitIds: o.shop.units.map((u) => u.id) }, sha256hex(basketToken));
+    const existing = early !== undefined ? early : await findBookBasket({ tenantId: o.shop.tenantId, unitIds: o.shop.units.map((u) => u.id) }, sha256hex(basketToken));
     if (existing && existing.status !== "CHECKED_OUT" && !existing.holds.some((x) => x.status === "ACTIVE" && Date.parse(x.expiresAt) > o.now.getTime())) {
       return withBack(fail("STALE_FORM"));
     }
@@ -972,17 +1106,18 @@ function holdUntilOf(h: Held): string | null {
   if (live.length !== h.basket.holds.length || !live.length) return null;
   return live.map((x) => x.expiresAt).sort()[0] ?? null;
 }
-async function lineOfHeld(h: Held, locale: BookLocale): Promise<{ ok: true; line: LineReq; cat: BookCatalog } | { ok: false; fields: BookFormField[] }> {
+async function lineOfHeld(h: Held, locale: BookLocale): Promise<{ ok: true; line: LineReq; cat: BookCatalog; cabins?: { code: string; typeName: BookText }[] } | { ok: false; fields: BookFormField[] }> {
   const cat = await loadBookCatalog({ tenantId: h.o.shop.tenantId, unitId: h.unit.id, productId: h.dep.productId }, locale);
   const mapped = mapSelection(h.o.secret, h.o.shop.tenantId, cat, selectionOfSel(h.payload));
   if (!mapped.ok) return mapped;
   const line = lineOf(h.unit.id, h.dep.productId, h.dep.departureId, h.dep.optionId, mapped.m);
   if (!h.la) return { ok: true, line, cat };
   // TRIPS L1.5a1b ▸ ref ของ sel → เคบินของรอบ (ref ที่ไม่ตรงแล้ว ⇒ ช่อง c) ◂
-  const rows = await loadBookCabins({ tenantId: h.o.shop.tenantId, unitId: h.unit.id }, h.dep.departureId);
-  const ids = (h.payload.c ?? []).map((r) => rows.find((x) => cabinRefOf(h.o.secret, h.o.shop.tenantId, h.dep.departureId, x.cabinId) === r)?.cabinId);
-  if (!ids.length || ids.some((x) => x === undefined)) return { ok: false, fields: ["c"] };
-  return { ok: true, line: { ...line, wholeCabinIds: (ids as string[]).sort() }, cat };
+  const rows = await loadBookCabins({ tenantId: h.o.shop.tenantId, unitId: h.unit.id }, h.dep.departureId, { locale });
+  const got = (h.payload.c ?? []).map((r) => rows.find((x) => cabinRefOf(h.o.secret, h.o.shop.tenantId, h.dep.departureId, x.cabinId) === r));
+  if (!got.length || got.some((x) => x === undefined)) return { ok: false, fields: ["c"] };
+  const picked = got as BookCabinRow[];
+  return { ok: true, line: { ...line, wholeCabinIds: picked.map((x) => x.cabinId).sort() }, cat, cabins: picked.map((x) => ({ code: x.code, typeName: x.typeName })) }; // TRIPS L1.5a2 ▸ + เคบินของสรุป ◂
 }
 
 // ═══════════════ 3) หน้ายืนยัน ═══════════════
@@ -1013,8 +1148,9 @@ export async function loadBookCheckout(input: { shop: unknown; basketToken: unkn
     const linkGone = linkId !== null && !qt.value.agent;
     const changed = (): BookFail => fail("PRICE_CHANGED", { heldTotalSatang: h.payload.t, totalSatang: payable, rehold: h.rehold, shopSlug: o.shop.slug, ...(linkGone ? { reason: "LINK" } : {}) });
     if (qt.value.quoteId !== h.payload.q) return changed();
-    const s = await summaryOf(ctx, l.line, l.cat, { date: h.dep.localDate, token: h.payload.s, timeText: h.dep.timeText, tenantId: o.shop.tenantId }, linkId, h.la);
-    if (!s.ok) return s.code === "NOT_FOUND" ? NOT_FOUND() : { ...s, shopSlug: o.shop.slug };
+    const s0 = await summaryOf(ctx, l.line, l.cat, { date: h.dep.localDate, token: h.payload.s, timeText: h.dep.timeText, tenantId: o.shop.tenantId, ...(h.la ? { tz: h.unit.tz } : {}) }, linkId, h.la);
+    if (!s0.ok) return s0.code === "NOT_FOUND" ? NOT_FOUND() : { ...s0, shopSlug: o.shop.slug };
+    const s = l.cabins ? { ...s0, s: { ...s0.s, cabins: l.cabins } } : s0; // TRIPS L1.5a2 ▸ หน้าเรือ: เคบินของสรุป ◂
     if (s.s.totalSatang !== payable) return changed();
     const bar = linkId && !linkGone ? await linkBrandOf(o.shop.tenantId, linkId) : null; // TRIPS A1.8b ▸ แถบจากตะกร้า (ไม่ใช่ URL · L2) ◂
     const nonce = issueBookFormNonce({ now: o.now, scope: { tenantId: o.shop.tenantId, purpose: "confirm" } });
@@ -1306,7 +1442,7 @@ async function expiredVMOf(o: Opened, unit: { id: string; tz: string }, dep: Boo
   const slot: BookDaySlot = { departureId: row.departureId, optionId: dep.optionId, optionName: { text: null, fallback: false }, startsAt: dep.startsAt, startTime: dep.startTime, timeText: dep.timeText, status: "OPEN", publicLeft: now?.left ?? 0, saleBlock: null };
   // TRIPS L1.5a1b ▸ การจองเรือ: ลิงก์ถือใหม่ = หน้าเรือ (path l/) + ref เคบินเดิมของรอบ (c) + n.* · ไม่มีเสริม/โซน/a · ไม่มีก้อนรอบเต็ม (ทางเลือกของก้อนนั้นเป็นหน้าทัวร์) ◂
   const la = dep.product.productType === "LIVEABOARD";
-  const laC = la && open ? (await loadBookingCabinIds({ tenantId, unitId: unit.id }, row.bookingId).catch(() => [] as string[])).map((id) => bookPublicRef(secret, tenantId, "cabin", `${row.departureId}:${id}`)).sort() : [];
+  const laC = la && open ? (await loadBookingCabinIds({ tenantId, unitId: unit.id }, row.bookingId).catch(() => [] as string[])).map((id) => cabinRefOf(secret, tenantId, row.departureId, id)).sort() : [];
   if (la) {
     const lsel = open && laC.length ? reholdSelectionOf(items, { paxCodes: cat.paxTypes.filter((p) => p.active).map((p) => p.code), extras: [], zones: [], skipExtras: cat.extras.map((e) => e.id) }) : null;
     const lt = bookSlotToken(tenantId, row.departureId);
