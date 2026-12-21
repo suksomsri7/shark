@@ -259,8 +259,8 @@ function CostTable({ unitSlug, view, canEdit, reload }: { unitSlug: string; view
         setFail(r as VFail & { row?: number });
         return;
       }
+      await reload(); // ตัวอย่างใหม่มาจากบริการ — แสดง "บันทึกแล้ว" หลังโหลดชุดใหม่เสร็จ
       setSaved(true);
-      await reload();
     } catch {
       setFail({ ok: false, code: "UNKNOWN" });
     } finally {

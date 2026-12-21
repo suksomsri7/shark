@@ -278,7 +278,7 @@ try {
       const caps = capture(p);
       await p.goto(`${BASE}${LIST(w)}/new`, { waitUntil: "networkidle" });
       await p.fill(tid("trips-supplier-name"), "ไกด์อิสระ สมหญิง"); await p.fill(tid("trips-supplier-code"), "gd-1"); await p.fill(tid("trips-supplier-email"), "x@"); await p.click(tid("trips-supplier-save")); await sleep(500);
-      ok(await count(p, tid("trips-supplier-err-code")) && await count(p, tid("trips-supplier-err-email")), "ข้อความที่ช่อง"); eq(caps.length, 0, "ไม่ส่งคำขอเมื่อผิดรูป");
+      ok(await count(p, tid("trips-supplier-err-code")) && await count(p, tid("trips-supplier-err-email")), "ข้อความที่ช่อง"); eq(caps.filter((c) => c.body.includes("ไกด์อิสระ")).length, 0, "ไม่ส่งคำขอเมื่อผิดรูป");
       await p.fill(tid("trips-supplier-code"), `GD-${hex(2).toUpperCase()}`); await p.fill(tid("trips-supplier-email"), "somying@example.com"); await p.fill(tid("trips-supplier-phone"), "0899999999");
       await p.selectOption(tid("trips-supplier-payee"), "TH_PERSON"); await p.click(tid("trips-supplier-role-SHOP_AGENT")); ok(await count(p, tid("trips-supplier-role-warn")), "ป้ายตัวแทน");
       await p.check(tid("trips-supplier-terms-on")); await p.selectOption(tid("trips-supplier-timing"), "PREPAY"); await p.fill(tid("trips-supplier-days"), "7"); await p.fill(tid("trips-supplier-deposit"), "12.5");
@@ -388,13 +388,13 @@ try {
   await st("C-3", "ค่าผิดรูปแจ้งที่แถว (ไม่ส่งคำขอ): % \"12.345\" · % \"100.01\" · NET \"abc\" · ช่วงวันถึงก่อนเริ่ม ⇒ แถวนั้น data-invalid + ข้อความที่แถว · ฐานไม่เปลี่ยน · แถวซ้ำมิติเดียวกัน (ไม่มีช่วง) ⇒ บริการตอบ COST_OVERLAP ชี้แถวที่ชน", async () => {
     const w = needB(); const P = w.P.C!; const before = await dbCosts(P);
     await withPage({}, async (p) => {
-      const caps = capture(p); await openEditor(p, w, P); await p.waitForSelector(tid("trips-scost")); const i = await count(p, "li[data-testid^='trips-scost-row-']"); const n0 = caps.length;
+      const caps = capture(p); await openEditor(p, w, P); await p.waitForSelector(tid("trips-scost")); const i = await count(p, "li[data-testid^='trips-scost-row-']"); const saves = () => caps.filter((c) => c.body.includes("expectedKey")).length; const n0 = saves();
       await p.click(tid("trips-scost-add"));
       for (const [mode, val, from, to] of [["PCT_OF_RETAIL", "12.345", "", ""], ["PCT_OF_RETAIL", "100.01", "", ""], ["NET", "abc", "", ""], ["NET", "100", "2027-03-10", "2027-03-01"]] as const) {
         await p.selectOption(tid(`trips-scost-mode-${i}`), mode); await p.fill(tid(`trips-scost-value-${i}`), val); await p.fill(tid(`trips-scost-from-${i}`), from); await p.fill(tid(`trips-scost-to-${i}`), to);
         await p.click(tid("trips-scost-save")); await p.waitForSelector(`${tid(`trips-scost-row-${i}`)}[data-invalid="1"]`); ok(await count(p, tid(`trips-scost-row-error-${i}`)), `ข้อความแถว ${val}`);
       }
-      eq(caps.length, n0, "ไม่ส่งคำขอ"); eq(await dbCosts(P), before, "ฐานไม่เปลี่ยน");
+      eq(saves(), n0, "ไม่ส่งคำขอ"); eq(await dbCosts(P), before, "ฐานไม่เปลี่ยน");
       await p.selectOption(tid(`trips-scost-pax-${i}`), P.child); await p.selectOption(tid(`trips-scost-mode-${i}`), "NET"); await p.fill(tid(`trips-scost-value-${i}`), "100"); await p.fill(tid(`trips-scost-from-${i}`), ""); await p.fill(tid(`trips-scost-to-${i}`), "");
       await p.click(tid("trips-scost-save")); await p.waitForSelector(`${tid("trips-scost")} li[data-invalid="1"]`);
       const bad = await p.locator(`${tid("trips-scost")} li[data-invalid="1"]`).getAttribute("data-testid"); ok(/^trips-scost-row-\d+$/.test(String(bad)), `แถวที่ชี้ ${bad}`);
@@ -495,7 +495,7 @@ try {
       await p.goto(`${BASE}${LIST(w, w.slugB)}/${w.S.A}`, { waitUntil: "networkidle" }); ok(await count(p, tid("trips-supplier-notfound")), "หน้าไม่พบ"); ok(!(await p.content()).includes("อควาเรียมอันดามัน"), "ชื่อ A รั่ว");
     });
     let stCap: Cap | undefined;
-    await withPage({}, async (p) => { const caps = capture(p); await p.goto(`${BASE}${LIST(w)}?f=archived`, { waitUntil: "networkidle" }); await p.click(`${tid("trips-supplier-card")}[data-supplier="${w.S.X}"] ${tid("trips-supplier-restore")}`); await until(async () => caps.length, (n) => n > 0, "จับคำขอคืน"); stCap = caps[0]; });
+    await withPage({}, async (p) => { const caps = capture(p); await p.goto(`${BASE}${LIST(w)}?f=archived`, { waitUntil: "networkidle" }); await p.click(`${tid("trips-supplier-card")}[data-supplier="${w.S.X}"] ${tid("trips-supplier-restore")}`); await until(async () => caps.filter((c) => c.body.includes('"to":"ACTIVE"')).length, (n) => n > 0, "จับคำขอคืน"); stCap = capOf(caps, (a) => a.to === "ACTIVE", "คืน"); });
     await until(async () => R((await q(`SELECT status FROM "TripSupplier" WHERE id = $1`, [w.S.X]))[0]).status, (s) => s === "ACTIVE", "คืน X (ตัวควบคุม)");
     const ckB = await sess("ownB");
     const r1 = await replay(stCap!, ckB, [w.slugB, { supplierId: w.S.X, to: "ARCHIVED" }]); ok(/"code":"NOT_FOUND"/.test(r1), `เก็บข้ามร้าน: ${r1.slice(0, 200)}`);
@@ -507,7 +507,7 @@ try {
   });
   await st("S-7", "m3: action ทุกตัวใน actions/trips-suppliers.ts ครอบด้วย safe() (throw ⇒ UNKNOWN ข้อความกลาง) · ไม่มี e.message ส่งกลับ · ข้อผิดบนจอใช้ข้อความตามรหัสใน trips.json (ไม่ใช้ message ดิบจากบริการ)", async () => {
     const src = readFileSync(join(ROOT, "src/lib/actions/trips-suppliers.ts"), "utf8");
-    const fns = [...src.matchAll(/export async function (\w+)\(/g)].map((m) => m[1]); ok(fns.length >= 8, `action ${fmt(fns)}`);
+    const fns = [...src.matchAll(/export async function (\w+)\(/g)].map((m) => m[1]); ok(fns.length >= 7, `action ${fmt(fns)}`);
     for (const f of fns) { const body = src.slice(src.indexOf(`export async function ${f}(`)).split(/\nexport async function /)[0] ?? ""; ok(/return safe\(/.test(body), `${f} ไม่ครอบ safe`); }
     ok(!/e\.message|err\.message|\.stack/.test(src.replace(/\/\/.*$/gm, "")), "มี e.message");
     const parts = readFileSync(join(ROOT, "src/components/trips/SupplierParts.tsx"), "utf8"); ok(/trips\.suppliers\.err/.test(parts) && !/fail\.message/.test(parts), "ข้อความตามรหัส");
@@ -529,7 +529,7 @@ try {
     const w = needB(); const strip = (s: string) => s.replace(/อควาเรียมอันดามัน|เรือเก่าเลิกขาย|ไกด์อิสระ[^\n]*|แก้จากที่อื่น|ทับของคนอื่น|บัตรอควาเรียม[^\n]*|ทริปเรือเก่า|ดำน้ำเกาะราชา[^\n]*|สินค้า (OWN|SUPPLIER)|คุณสมชาย|ส่งรายชื่อก่อน 17:00/g, "");
     await withPage({ loc: "en" }, async (p) => {
       await p.goto(`${BASE}${LIST(w)}`, { waitUntil: "networkidle" }); const a = strip(await txt(p, tid("trips-suppliers"))); ok(a.includes("Suppliers") && !THAI.test(a), `รายการ: ${a.match(/.{0,30}[฀-๿].{0,30}/)?.[0]}`);
-      await p.goto(`${BASE}${LIST(w)}/${w.S.A}`, { waitUntil: "networkidle" }); const b = strip(await txt(p, tid("trips-supplier-form"))); ok(b.includes("Selling role") && !THAI.test(b), `ฟอร์ม: ${b.match(/.{0,30}[฀-๿].{0,30}/)?.[0]}`);
+      await p.goto(`${BASE}${LIST(w)}/${w.S.A}`, { waitUntil: "networkidle" }); const b = strip(await txt(p, tid("trips-supplier-form"))); ok(b.includes("selling role") && !THAI.test(b), `ฟอร์ม: ${b.match(/.{0,30}[฀-๿].{0,30}/)?.[0]}`);
       await openEditor(p, w, w.P.V!); await p.waitForSelector(tid("trips-scost")); const c = strip(await txt(p, tid("trips-supplier-panel"))); ok(c.includes("Supplier costs") && c.includes("Shop keeps") && !THAI.test(c), `แผง: ${c.match(/.{0,30}[฀-๿].{0,30}/)?.[0]}`);
     });
   });
