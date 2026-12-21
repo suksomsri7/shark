@@ -934,6 +934,7 @@ function laDeparturesOf(tenantId: string, rows: BookBerthDepRow[]): BookLaDepart
     timeText: s.timeText,
     optionName: s.optionName,
     state: s.saleBlock !== null ? "CLOSED" : s.freeCabins > 0 ? "OPEN" : "FULL", // นับเคบินว่าง ไม่ใช่เตียง (Q2) ◂
+    freeCabins: s.saleBlock !== null ? 0 : s.freeCabins, // มติผู้คุม 03ก ข้อ 1 ◂
   }));
 }
 

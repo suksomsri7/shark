@@ -427,8 +427,11 @@ export type BookOptionsVM = {
 export type BookCabinVM = { ref: string; code: string; deck: BookText; type: number; typeName: BookText; nMain: number; state: "FREE" | "UNAVAILABLE"; cabinSatang: number | null };
 /** ราคาต่อคนตามประเภทคนของประเภทเคบินหนึ่ง (unitSatang ตามกติกาเดียวกับหน้าทัวร์) · free = จำนวนเคบิน FREE ของประเภทนี้ */
 export type BookCabinTypeVM = { name: BookText; pax: BookOptionsVM["pax"]; free: number };
-/** รอบของหน้าเรือ (รายการของเดือน) · token = `t` · state: OPEN มีเคบินว่าง ≥ 1 · FULL ไม่มีเคบินว่าง (นิยามเดียวกับผัง) · CLOSED ปิดขาย/เลยเวลา (ไม่บอกจำนวน) */
-export type BookLaDepartureVM = { token: string | null; date: string; endDate: string; timeText: string; optionName: BookText; state: "OPEN" | "FULL" | "CLOSED" };
+/**
+ * รอบของหน้าเรือ (รายการของเดือน) · token = `t` · state: OPEN มีเคบินว่าง ≥ 1 · FULL ไม่มีเคบินว่าง (นิยามเดียวกับผัง) · CLOSED ปิดขาย/เลยเวลา
+ * · freeCabins = จำนวน**เคบิน**ว่าง (การ์ด "ว่าง n เคบิน" · มติผู้คุม 03ก ข้อ 1 · ไม่ใช่เตียง · เคบินที่ร้านปิดบางเตียงไม่นับ) · CLOSED ⇒ 0
+ */
+export type BookLaDepartureVM = { token: string | null; date: string; endDate: string; timeText: string; optionName: BookText; state: "OPEN" | "FULL" | "CLOSED"; freeCabins: number };
 export type BookLiveaboardVM = {
   shop: BookShopInfo;
   month: string;
