@@ -30,8 +30,16 @@ export const HR_PAY = [...READ3, "hr.payroll.read"];
 /** query names a GET op may take (no PII in URLs — R7) */
 export const QUERY_OK = ["unitId", "status", "page", "pageSize", "from", "to", "day", "employeeId", "month", "year", "period", "taxYear"];
 export const POST_FIELDS = ["employeeId", "policyId", "type", "fromDate", "toDate", "halfDay", "hours"];
-/** words no op id/path may carry (brief §4 "left out on purpose") */
-export const LEFT_OUT = /approv|decid|reject|clock|punch|correction|swap|overtime|\/ot\b|payroll|bank|filing|50|cert|pdf|csv|xlsx|register|pin\b|document|webhook|labou?r|opening|ytd|employees\/\{employeeId\}\/(?!payslips$)/i;
+// ORACLE-EDIT (HRAPI-0): the registry grows (R6) — "exactly 14 ops / no tool / one write / left-out words" became ratchets: the 14 ops above never change,
+//   their tool names never change, and the NEVER list (ruling R3) never appears in any op, whatever its channel ◂
+export const TOOL_OF: Record<string, string> = {
+  "units.list": "hr_units_list", "employees.list": "hr_employees_list", "employees.get": "hr_employees_get", "shifts.list": "hr_shifts_list", "roster.list": "hr_roster_list",
+  "attendance.day": "hr_attendance_day", "attendance.month": "hr_attendance_month", "leavePolicies.list": "hr_leave_policies_list", "leaves.list": "hr_leaves_list",
+  "leaveBalances.list": "hr_leave_balances_list", "leaves.create": "hr_leaves_create", "reports.get": "hr_reports_get", "payslips.history": "hr_payslips_history", "payslips.get": "hr_payslips_get",
+};
+/** R3 — setting a PIN · kiosk/GPS/POS clocking · issuing keys · LINE link code · leave attachment · full national id switch */
+const NEVER: RegExp[] = [/^(POST|PUT|PATCH) .*\bpins?\b/i, /kiosk|\bgps\b/i, /\/(clock|punch)(\/|\b)/i, /^(POST|PUT|PATCH) \S*api-?keys?(\s|$)/i, /link-?code/i, /attachment/i, /full-?id|national/i];
+export const neverHit = (o: { method: string; path: string; id: string; tool?: { name: string } }): boolean => NEVER.some((re) => re.test(`${o.method} ${o.path} ${o.id} ${o.tool?.name ?? ""}`));
 export const REPORT_SCOPE = (r: string) => (r === "time" || r === "ot" ? "hr.roster.read" : r === "leave" ? "hr.leave.read" : "hr.payroll.read");
 export const REPORTS8 = ["time", "ot", "leave", "payroll-month", "payroll-year", "wages", "tax-month", "tax-year"];
 export const periodOf = (kind: string) => (kind === "year" ? "2026" : kind === "day" ? "2026-06-10" : "2026-06");
@@ -297,7 +305,7 @@ export function orTermProblems(BASE: string, list: readonly (readonly [string, s
   return bad;
 }
 /** P4: SKILL.md contract (§7) + every curl of SKILL.md/recipes.md = a registered op with documented fields + Error branch (recipes) */
-export function skillProblems(md: string, recMd: string, opById: (id: string) => Any): { p: string[]; n: number; size: number } {
+export function skillProblems(md: string, recMd: string, opById: (id: string) => Any, table: { id: string; method: string; path: string }[] = OPS.map(([id, m, pp]) => ({ id, method: m, path: pp })) /* ORACLE-EDIT (HRAPI-0): any registered REST op ◂ */): { p: string[]; n: number; size: number } {
   const fm = /^---\n([\s\S]*?)\n---/.exec(md)?.[1] ?? "";
   const desc = /description:\s*(.+)/.exec(fm)?.[1] ?? "";
   const sec = (h: string) => {
@@ -314,7 +322,6 @@ export function skillProblems(md: string, recMd: string, opById: (id: string) =>
   for (const re of [/national id/i, /bank/i, /address/i, /phone/i, /\bPIN\b/, /photo/i, /approv/i, /\b404\b/, /\b403\b|forbidden/, /payroll|bank file|filing|certificate/i]) if (!re.test(priv)) p.push(`privacy ${re.source}`);
   const recs = recipesOf(recMd);
   const dummy = Object.fromEntries(SKILL_VARS.map((v) => [v, v === "FROM" || v === "TO" ? "2031-05-04" : `x${v.toLowerCase()}`]));
-  const table = OPS.map(([id, m, pp]) => ({ id, method: m, path: pp }));
   const idOf = (raw: string) => {
     const c = parseCurl(substitute(raw, dummy, () => "u-1").out);
     return { c, hit: matchOp(c.method, c.path, table) };

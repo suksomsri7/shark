@@ -27,8 +27,11 @@ API at all: tell the user to do them in the SHARK HR app.
 - Every request needs `Authorization: Bearer <api key>`. Only the shop owner
   can issue an HR key, in HR > Settings > API keys; it is shown once. Bundles:
   `hr-read` (default - staff, roster, attendance, leave, no pay data),
-  `hr-leave` (adds filing leave), `hr-payroll-read` (adds payslips and pay
-  reports; the owner must confirm that pay data will leave SHARK).
+  `hr-leave` (adds filing leave), `hr-operate` (day-to-day work), `hr-admin`
+  (employees and settings), `hr-payroll-read` (adds payslips and pay reports),
+  `hr-payroll-manage` (payroll proposals). The payroll bundles need the
+  owner's consent that pay data will leave SHARK. `references/endpoints.md`
+  lists what exists today; a bundle may be wider than the current operations.
 - Every HR key is bound to one HR system, so you never need `X-Shark-System`.
   The HR API accepts no other key, whatever scopes it carries: a shop-wide key
   gets 400 `system_required` without `X-Shark-System` and 403 `scope_missing`
@@ -37,6 +40,11 @@ API at all: tell the user to do them in the SHARK HR app.
   `GET https://shark.in.th/api/v1/hr/openapi.json`. Human readable contract with
   field tables and a curl example per operation:
   `GET https://shark.in.th/developers/hr.md`.
+- The same key also works over MCP (`POST https://shark.in.th/api/v1/mcp`) after
+  the owner switches MCP on for it. Read tools (`hr_...`) answer at once; every
+  tool that writes only creates a proposal that a person in the shop confirms
+  in the app. 403 `human_confirmation_required` on a REST call means: use the
+  MCP tool named in `hint`. 403 `person_required`: no key can do this.
 - Open `references/endpoints.md` for the exact `METHOD path` and scope of the
   14 operations, then `references/recipes.md` for worked examples.
 - Start with `GET /units` (branches), then `GET /employees` (ids). Every other

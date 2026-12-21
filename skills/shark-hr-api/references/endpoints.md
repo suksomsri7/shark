@@ -8,26 +8,26 @@ Base URL: `https://shark.in.th/api/v1/hr`. 14 operations. Full prose, field tabl
 
 Safe to call at any time. No `Idempotency-Key`, nothing is written. Payslip and pay report reads are audited.
 
-| Operation id | Method + path | Scope | Notes |
-| --- | --- | --- | --- |
-| `units.list` | `GET /units` | `hr.employee.read` | - |
-| `employees.list` | `GET /employees` | `hr.employee.read` | paged |
-| `employees.get` | `GET /employees/{employeeId}` | `hr.employee.read` | - |
-| `shifts.list` | `GET /shifts` | `hr.roster.read` | - |
-| `roster.list` | `GET /roster` | `hr.roster.read` | - |
-| `attendance.day` | `GET /attendance/day` | `hr.roster.read` | - |
-| `attendance.month` | `GET /attendance/month` | `hr.roster.read` | - |
-| `leavePolicies.list` | `GET /leave-policies` | `hr.leave.read` | - |
-| `leaves.list` | `GET /leaves` | `hr.leave.read` | - |
-| `leaveBalances.list` | `GET /leave-balances` | `hr.leave.read` | - |
-| `reports.get` | `GET /reports/{report}` | `hr.employee.read` | report rate, audited when it carries pay data · second scope per report |
-| `payslips.history` | `GET /employees/{employeeId}/payslips` | `hr.payroll.read` | report rate, audited when it carries pay data |
-| `payslips.get` | `GET /payslips/{runId}/{employeeId}` | `hr.payroll.read` | report rate, audited when it carries pay data |
+| Operation id | Method + path | Scope | MCP tool | Notes |
+| --- | --- | --- | --- | --- |
+| `units.list` | `GET /units` | `hr.employee.read` | `hr_units_list` | - |
+| `employees.list` | `GET /employees` | `hr.employee.read` | `hr_employees_list` | paged |
+| `employees.get` | `GET /employees/{employeeId}` | `hr.employee.read` | `hr_employees_get` | - |
+| `shifts.list` | `GET /shifts` | `hr.roster.read` | `hr_shifts_list` | - |
+| `roster.list` | `GET /roster` | `hr.roster.read` | `hr_roster_list` | - |
+| `attendance.day` | `GET /attendance/day` | `hr.roster.read` | `hr_attendance_day` | - |
+| `attendance.month` | `GET /attendance/month` | `hr.roster.read` | `hr_attendance_month` | - |
+| `leavePolicies.list` | `GET /leave-policies` | `hr.leave.read` | `hr_leave_policies_list` | - |
+| `leaves.list` | `GET /leaves` | `hr.leave.read` | `hr_leaves_list` | - |
+| `leaveBalances.list` | `GET /leave-balances` | `hr.leave.read` | `hr_leave_balances_list` | - |
+| `reports.get` | `GET /reports/{report}` | `hr.employee.read` | `hr_reports_get` | report rate, audited when it carries pay data · second scope per report |
+| `payslips.history` | `GET /employees/{employeeId}/payslips` | `hr.payroll.read` | `hr_payslips_history` | report rate, audited when it carries pay data |
+| `payslips.get` | `GET /payslips/{runId}/{employeeId}` | `hr.payroll.read` | `hr_payslips_get` | report rate, audited when it carries pay data |
 
 ## Write operations
 
 `Idempotency-Key` is required and every success is written to the audit log with the key name.
 
-| Operation id | Method + path | Scope | Notes |
-| --- | --- | --- | --- |
-| `leaves.create` | `POST /leaves` | `hr.leave.request` | also needs hr.leave.decide |
+| Operation id | Method + path | Scope | MCP tool | Notes |
+| --- | --- | --- | --- | --- |
+| `leaves.create` | `POST /leaves` | `hr.leave.request` | `hr_leaves_create` | also needs hr.leave.decide |

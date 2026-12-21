@@ -13,7 +13,7 @@ import {
   makeFixtures, cleanupFx, residueOf, commitInBase, vOf, authOf, importsOf, tagOf, HR_FORBIDDEN_DTO_KEYS, loadOpt, holdAdvisory, PAYROLL_RULES_FILE, PAYROLL_RULES_SHA, spawnTsx, isThai, srcFiles, addDay, jsonOf,
 } from "./qc-hr-lib.mjs";
 import {
-  OPS, HR_READ, HR_LEAVE, HR_PAY, READ3, QUERY_OK, POST_FIELDS, LEFT_OUT, REPORT_SCOPE, REPORTS8, periodOf, EMP, UNIT, SHIFT, ROSTER, DAY, MONTH, POLICY, LEAVE, BAL, SLIP, HIST, POSTED,
+  OPS, HR_READ, HR_LEAVE, HR_PAY, READ3, QUERY_OK, POST_FIELDS, TOOL_OF, neverHit, REPORT_SCOPE, REPORTS8, periodOf, EMP, UNIT, SHIFT, ROSTER, DAY, MONTH, POLICY, LEAVE, BAL, SLIP, HIST, POSTED,
   reportShape, dataBad, BAD_KEY, type Sh, substitute, parseCurl, recipesOf, zodKeys, seedH48, markedProblems, orTermProblems, skillProblems, serializerProblems,
   runFixRound, // ORACLE-EDIT (H4.8 fix round · controller ruling 1–6) ◂
 } from "./qc-hr-h4.8-lib.mjs";
@@ -48,21 +48,21 @@ const GOLD_Q1 = "owner:11111 mgrAll:11011 mgrU1:11011 staff:00000 employee.creat
 const SEV: Record<string, Sev> = { C: "CRITICAL", M: "MAJOR", m: "MINOR" };
 const CHECKS = `
 S1|A1|C|R|[static] route [...path] = 5 thin exports → hr/api/dispatch (no prisma/if) · openapi.json route · developers/hr.md route exist
-S2|A1 §4|C|R|[static] HR_OPS = the 14 pinned ops (id·method·path·action·rate·kind) · module hr · auditAction hr.api.<id> · no tool · (method,path) unique · employees.list paged · GET query keys ⊆ ids/filters (R7) · POST fields = brief, strict
-S3|§4|C|R|[static] nothing left out is exposed (decide/approve/clock/swap/correction/payroll action/bank/filing/cert/PDF/CSV/register/labour/YTD) · exactly one write op
+S2|A1 §4|C|R|[static] ORACLE-EDIT (HRAPI-0) HR_OPS ⊇ the 14 pinned ops (id·method·path·action·rate·kind·tool name·channel rest+tool) · module hr · auditAction hr.api.<id> · (method,path) unique · employees.list paged · GET query keys ⊆ ids/filters (R7) · POST fields = brief, strict
+S3|§4|C|R|[static] ORACLE-EDIT (HRAPI-0) the R3 NEVER list is not registered in any channel · every payroll/pay-adjust write is tool-only (no REST)
 S4|R1|C|R|[static] scopes.ts HR_SCOPE_KEYS ∋ every op.action · bundles hr-read (no pay) / hr-leave / hr-payroll-read exact
 S5|R1|C|G|[static] [control] every non-HR bundle byte-identical to base (golden digest)
 S6|R1 Q1|C|R|[static] permissions.ts: hr.employee.read / hr.roster.read, module hr, the brief's Thai labels
 S7|D2|M|R|[static] HR_API_CONFIG {module hr · systemType HR · scopePrefix hr. · rateNs hr} + Thai messages
-S8|A1 R2 Q2|C|R|[static] hr/api/**: no prisma. / $transaction · ops import only §4 readers from hr/ · hrIssuerViewer only in ops/reports+ops/payslips · serialize.ts never spreads an object
+S8|A1 R2 Q2|C|R|[static] ORACLE-EDIT (HRAPI-0) hr/api/**: no prisma. / $transaction · ops import services, never *-actions / pin / clock, and never the env-loading payslip/self/ai at the top · the synthetic reader (hrReadViewer) only in the H4.8 op files · serialize.ts never spreads an object
 S9|§5|C|G|[static] [control] frozen files unchanged vs base (core api, api-keys service/route-auth, ai, other modules' api, payroll*/payslip*/reports*/filings/bank-files/service/leave/judge/settings/scope, prisma, package.json, sync-skills) · payroll-rules sha
 S10|§5|M|R|[static] marked hunks "HR H4.8 ▸ … ◂" in the 8 code files · messages th/en change only hr.apiKeys.* (th = en) · inventory adds only rows wo H4.8
 S11|Q1 R1|C|R|[static] gate hunks = one OR-term each: roster.ts canRead + roster-board.ts canReadRoster add hr.roster.read · privacy.ts openProfile adds hr.employee.read · nothing else in the 3 files
 S12|R3 O1|C|R|[static] ApiKeysCard.tsx + settings page slot + O1 label "${O1_LABEL}" · api-key-actions.ts "use server" → requireTenant + issueHrApiKey/revokeHrApiKey of hr/api/keys.ts
 S13|D4|M|R|[static] developers page links /developers/hr.md
 P1|Q2|C|R|[pure] serializer probe: serializeEmployee / serializeSlip / serializeReport keep exactly the allow-list of poisoned rows (unknown + sensitive keys dropped)
-P2|A15|C|R|[route] GET /api/v1/hr/openapi.json (no key) = the 14 (method, path) of the registry
-P3|A15|C|R|[run] gen-hr-api-docs --check exit 0 · HR-API.md + endpoints.md name exactly the 14 ops
+P2|A15|C|R|[route] ORACLE-EDIT (HRAPI-0) GET /api/v1/hr/openapi.json (no key): paths = the REST-callable ops of the registry (⊇ 14) · tool-only ops only under x-shark-tool-only-operations
+P3|A15|C|R|[run] gen-hr-api-docs --check exit 0 · HR-API.md + endpoints.md name the 14 ops and no unregistered one (ORACLE-EDIT (HRAPI-0))
 P4|A16 §7|C|R|[static] SKILL.md ≤ 14 KB · name shark-hr-api · ASCII description · §7 sections + privacy rules · recipes ≥ 6 (6 tasks) · every curl = registered op with documented fields · valid Error branch
 P5|D4|M|R|[route] GET /developers/hr.md = text naming every op path
 D0|seed|C|G|[db] [control] seed carries every PII (OWNER profile: national id/phone/address/bank · SICK reason · GPS+photo punch) so A3/A4 are not vacuous
@@ -161,7 +161,7 @@ function runStatic(): void {
   {
     const p: string[] = [];
     if (!ok(REG)) p.push(`registry ${REG?.__err ?? "absent"}`);
-    if (HR_OPS.length !== OPS.length) p.push(`${HR_OPS.length} ops`);
+    if (HR_OPS.length < OPS.length) p.push(`${HR_OPS.length} ops`); // ORACLE-EDIT (HRAPI-0): ≥ (was exactly 14) ◂
     for (const [id, m, path, act, rate] of OPS) {
       const op = opById(id);
       if (!op) {
@@ -172,7 +172,7 @@ function runStatic(): void {
       if (op.method !== m || op.path !== path) p.push(`${id}:${op.method} ${op.path}`);
       if (act === "*read" ? !READ3.includes(op.action) : op.action !== act) p.push(`${id}:action ${op.action}`);
       if (op.kind !== kind || (op.rate ?? (kind === "read" ? "read" : "write")) !== rate) p.push(`${id}:kind/rate ${op.kind}/${op.rate}`);
-      if (op.module !== "hr" || op.auditAction !== `hr.api.${id}` || op.tool) p.push(`${id}:module/audit/tool`);
+      if (op.module !== "hr" || op.auditAction !== `hr.api.${id}` || op.tool?.name !== TOOL_OF[id] || op.hr?.channel !== "rest+tool") p.push(`${id}:module/audit/tool`); // ORACLE-EDIT (HRAPI-0) ◂
       const keys = zodKeys(op.input);
       if (m === "GET" && keys.some((k) => !QUERY_OK.includes(k))) p.push(`${id}:query ${keys.filter((k) => !QUERY_OK.includes(k))}`);
       if (m === "POST") {
@@ -183,12 +183,14 @@ function runStatic(): void {
     }
     if (opById("employees.list") && opById("employees.list").paged !== true) p.push("employees.list not paged");
     if (new Set(HR_OPS.map((x) => `${x.method} ${x.path}`)).size !== HR_OPS.length) p.push("dup method+path");
-    chk("S2", p.length === 0 && HR_OPS.length > 0, "14 pinned ops", p.slice(0, 6).join(" ") || "ok");
+    chk("S2", p.length === 0 && HR_OPS.length > 0, "14 pinned ops kept", p.slice(0, 6).join(" ") || "ok");
   }
   {
-    const bad = HR_OPS.filter((x) => LEFT_OUT.test(`${x.id} ${x.path}`)).map((x) => `${x.method} ${x.path}`);
-    const writes = HR_OPS.filter((x) => x.method !== "GET").map((x) => `${x.method} ${x.path}`);
-    ck("S3", { reg: HR_OPS.length > 0, none: bad.length === 0, oneWrite: srt(writes) === "POST /leaves" }, "no left-out op · one write", `${bad.join(",")} writes=${writes}`);
+    // ORACLE-EDIT (HRAPI-0) ▸ was: no "left out" word at all + exactly one write ◂
+    const bad = HR_OPS.filter(neverHit).map((x) => `${x.method} ${x.path}`);
+    const payRest = HR_OPS.filter((x) => x.kind !== "read" && /^hr\.(payroll|payadjust)\./.test(x.action) && x.hr?.channel !== "tool").map((x) => x.id);
+    const probe = [{ method: "PUT", path: "/employees/{employeeId}/pin", id: "pin.set" }, { method: "POST", path: "/api-keys", id: "apiKeys.create" }, { method: "POST", path: "/line-link-code", id: "x" }]; // positive control ◂
+    ck("S3", { reg: HR_OPS.length > 0, none: bad.length === 0, payRest: payRest.length === 0, control: probe.every(neverHit) }, "NEVER list absent · pay writes tool-only", `${bad.join(",")} payRest=${payRest}`);
   }
   {
     const keys: string[] = SC.HR_SCOPE_KEYS ?? [];
@@ -214,17 +216,16 @@ function runStatic(): void {
   }
   {
     const files = exists(A) ? srcFiles(A.slice(0, -1)) : [];
-    const READERS = ["scope", "service", "privacy", "settings", "roster", "judge", "leave", "reports", "reports-rules", "payslip", "payslip-rules", "privacy-shared"];
+    const BANNED = /-actions$|^(pin|clock|payslip|self|ai)$/; // ORACLE-EDIT (HRAPI-0): was an allow-list of 12 reader files ◂
     const p: string[] = [];
     for (const f of files) {
       const s = stripComments(rd(f));
       if (/\bprisma\./.test(s) || /\$transaction/.test(s)) p.push(`${f.slice(A.length)}:db`);
       for (const i of importsOf(s)) {
         const m = /^(?:@\/lib\/modules\/hr\/|\.\.\/\.\.\/|\.\.\/)([\w-]+)$/.exec(i.spec);
-        if (m && !i.type && f.includes("/ops/") && !READERS.includes(m[1]!) && !["op", "actor", "serialize", "http-errors", "config"].includes(m[1]!)) p.push(`${f.slice(A.length)}→${m[1]}`);
-        if (!i.type && /hr\/(payroll|bank-files|filings|clock|approval|ot|swap|correction|pin)\b/.test(i.spec)) p.push(`${f.slice(A.length)}→${i.spec}`);
+        if (m && !i.type && f.includes("/ops/") && BANNED.test(m[1]!)) p.push(`${f.slice(A.length)}→${m[1]}`); // ORACLE-EDIT (HRAPI-0) ◂
       }
-      if (f.includes("/ops/") && /hrIssuerViewer/.test(s) && !/ops\/(reports|payslips)\.ts$/.test(f)) p.push(`${f.slice(A.length)}:issuer`);
+      if (f.includes("/ops/") && /hrReadViewer/.test(s) && !/ops\/(employees|roster|leave)\.ts$/.test(f)) p.push(`${f.slice(A.length)}:synthetic-reader`); // ORACLE-EDIT (HRAPI-0) ◂
     }
     const ser = stripComments(rd(F.serialize));
     if (!ser) p.push("serialize.ts absent");
@@ -264,29 +265,32 @@ async function runPure(): Promise<void> {
   {
     let got: string[] = [];
     let st = 0;
+    let toolOnly: string[] = []; // ORACLE-EDIT (HRAPI-0) ◂
     if (typeof OA?.GET === "function") {
       try {
         const r: Response = await OA.GET(new Request("http://x/api/v1/hr/openapi.json"));
         st = r.status;
         const j = await r.json();
+        toolOnly = ((j?.["x-shark-tool-only-operations"] ?? []) as Any[]).map((x) => x.operationId); // ORACLE-EDIT (HRAPI-0) ◂
         got = Object.entries(j?.paths ?? {}).flatMap(([p, v]) => Object.keys(v as Any).filter((m) => /^(get|post|put|patch|delete)$/.test(m)).map((m) => `${m.toUpperCase()} ${p.replace(/^\/api\/v1\/hr/, "")}`));
       } catch (e) {
         got = [`throw ${errText(e)}`];
       }
     }
-    const want = OPS.map(([, m, p]) => `${m} ${p}`);
-    ck("P2", { route: st === 200, same: srt(got) === srt(want) }, "14 operations", `${st} ${got.length} ops ${srt(got.filter((g) => !want.includes(g))).slice(0, 80)}`);
+    // ORACLE-EDIT (HRAPI-0) ▸ was: exactly the 14 ◂
+    const want = HR_OPS.filter((x) => x.hr?.channel !== "tool").map((x) => `${x.method} ${x.path}`);
+    ck("P2", { route: st === 200, same: srt(got) === srt(want), pinned: OPS.every(([, m, p]) => got.includes(`${m} ${p}`)), toolOnly: srt(toolOnly) === srt(HR_OPS.filter((x) => x.hr?.channel === "tool").map((x) => x.id)) }, "REST ops = registry", `${st} ${got.length} ops ${srt(got.filter((g) => !want.includes(g))).slice(0, 80)}`);
   }
   {
     const r = exists(F.gen) ? await spawnTsx([F.gen, "--check"], process.env as Record<string, string>, 240_000) : { code: -9, out: "absent" };
     const lists = (t: string) => OPS.filter(([, m, p]) => new RegExp(`${m}\\s+(/api/v1/hr)?${esc(p)}(?![\\w/{-])`).test(t)).length;
-    const extra = (t: string) => [...t.matchAll(/\b(GET|POST|PUT|PATCH|DELETE)\s+(?:\/api\/v1\/hr)?(\/[a-z][\w/{}-]*)/g)].map((m) => `${m[1]} ${m[2]}`).filter((x) => !OPS.some(([, m, p]) => `${m} ${p}` === x));
+    const extra = (t: string) => [...t.matchAll(/\b(GET|POST|PUT|PATCH|DELETE)\s+(?:\/api\/v1\/hr)?(\/[a-z][\w/{}-]*)/g)].map((m) => `${m[1]} ${m[2]}`).filter((x) => !HR_OPS.some((o) => o.hr?.channel !== "tool" && `${o.method} ${o.path}` === x)); // ORACLE-EDIT (HRAPI-0): registered REST ops (was the 14) ◂
     const doc = rd(F.doc);
     const ep = rd(F.endpoints);
-    ck("P3", { gen: r.code === 0, doc: lists(doc) === 14, ep: lists(ep) === 14, noExtra: extra(doc).length + extra(ep).length === 0 }, "--check 0 · 14 = 14 = 14", `exit=${r.code} ${short(r.out.trim().split("\n").slice(-1)[0], 60)} doc=${lists(doc)} ep=${lists(ep)} extra=${[...new Set([...extra(doc), ...extra(ep)])].slice(0, 3)}`);
+    ck("P3", { gen: r.code === 0, doc: lists(doc) === 14, ep: lists(ep) === 14, noExtra: extra(doc).length + extra(ep).length === 0 }, "--check 0 · 14 listed · none unregistered", `exit=${r.code} ${short(r.out.trim().split("\n").slice(-1)[0], 60)} doc=${lists(doc)} ep=${lists(ep)} extra=${[...new Set([...extra(doc), ...extra(ep)])].slice(0, 3)}`);
   }
   {
-    const { p, n, size } = skillProblems(rd(F.skill), rd(F.recipes), opById);
+    const { p, n, size } = skillProblems(rd(F.skill), rd(F.recipes), opById, HR_OPS.filter((x) => x.hr?.channel !== "tool")); // ORACLE-EDIT (HRAPI-0) ◂
     chk("P4", p.length === 0 && size > 0, "skill contract", p.slice(0, 5).join(" · ") || `${n} recipes ok`);
   }
   {

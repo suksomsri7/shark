@@ -2,15 +2,10 @@
 // ⚠️ Oracle under change control — builder: ask for an ORACLE-EDIT (check id · exact hunk · reason), never edit.
 // Notes: ledger/wo-notes/hr-H4.3-oracle.md (names/shapes pinned where the brief left them open)
 import { existsSync } from "node:fs";
-import { retiredAt, retiredLine } from "./qc-hr-retired.mjs"; // ORACLE-EDIT (HR LEAVE-CAP · oracle pass 2 · COMMON §H.1) 8 Dec ▸ register of retired scope judges ◂
-import { mmFileAccepts } from "./qc-hr-main-merge-set.mjs"; // ORACLE-EDIT (HR MAIN-MERGE · controller R5) 4 Dec ▸ "main-merge port set" ◂
-import { tv2Accepts } from "./qc-hr-tenant-v2-set.mjs"; // ORACLE-EDIT (HR TENANT-V2 · controller) 3 Dec ▸ shared predicate "TENANT-V2 change set" ◂
-import { vis5eFrozen as v5eFrozen } from "./qc-hr-vis-5e-lib.mjs"; // ORACLE-EDIT (HR VIS-5e · A · mop-up round 21 Nov) ▸ shared helper for "unchanged / marked since base" checks ◂
-import { vis5eOk } from "./qc-hr-vis-5e-lib.mjs"; // ORACLE-EDIT (HR VIS-5e · controller) 20 Nov: VIS5E_ALLOW (brief §7.8) ◂
 import { execFileSync } from "node:child_process";
 import { createRequire } from "node:module";
 import { join } from "node:path";
-import { type Any, ROOT, rd, canon, isThai, stripComments, importsOf, baseRef, commitInBase, pathInBase, changedVsBase, diffHunks, srcFiles, errText, short } from "./qc-hr-lib.mjs"; // ORACLE-EDIT (H4.3 fix round · controller ruling): + short ◂
+import { type Any, ROOT, rd, canon, isThai, stripComments, importsOf, baseRef, commitInBase, pathInBase, errText, short } from "./qc-hr-lib.mjs"; // ORACLE-EDIT (H4.3 fix round · controller ruling): + short ◂
 
 type Chk = (id: string, ok: unknown, expected: unknown, actual: unknown) => boolean;
 type Ck = (id: string, r: Record<string, unknown>, exp: string, extra?: string) => boolean;
@@ -27,9 +22,6 @@ export const TOOLS = { T1: "hr_who_is_on_today", T2: "hr_late_report", T3: "hr_l
 export const READ_TOOLS = [TOOLS.T1, TOOLS.T2, TOOLS.T3, TOOLS.T4];
 export const PROP_TOOLS = [TOOLS.T5, TOOLS.T6];
 export const ALL_TOOLS = [...READ_TOOLS, ...PROP_TOOLS];
-const MARK = /HR H4\.3/;
-const FIX1 = /H4\.2-FIX1/;
-const FIX1_ORACLE = /ORACLE-EDIT \((H4\.2-FIX1 via )?H4\.3/; // ORACLE-EDIT (H4.3 · oracle author + controller ruling): also the r2 edits of qc-hr-h4.2 marked "ORACLE-EDIT (H4.3 · …)" ◂
 
 const git = (a: string[]) => {
   try {
@@ -186,105 +178,8 @@ export function runStatic(chk: Chk, ck: Ck, BASE: string, IN_BASE: boolean): voi
       names: ["fenceUntrusted", "capHrToolResult", "patternFacts", "rosterFingerprint", "briefLine", "HR_AI_TEXT"].every((n) => new RegExp(`export\\s+(const|function|async function)\\s+${n}\\b`).test(src)),
     }, "pure ai-rules.ts", `imports=${imps.map((i) => i.spec).join(",") || "∅"}`);
   }
-  // S1.6 frozen
-  {
-    const hrFrozen = srcFiles(H.replace(/\/$/, "")).filter((f) => /\/(reports[^/]*|judge[^/]*|leave[^/]*|lifecycle\.ts|inbox[^/]*|privacy[^/]*|self\.ts|payroll[^/]*|payslip[^/]*)$/.test(f));
-    const laborOther = srcFiles(H.replace(/\/$/, "")).filter((f) => /\/labor[^/]*$/.test(f) && f !== F.labor && f !== F.laborUi);
-    const oracles = git(["diff", "--name-only", BASE, "--", "scripts"]).split("\n").filter((f) => /^scripts\/qc-.*\.mts$/.test(f) && !/^scripts\/qc-hr-h4\.3/.test(f) && f !== F.o42 && f !== F.o42lib);
-    const frozen = [`${AI}actor.ts`, `${AI}service.ts`, `${AI}persona.ts`, "src/lib/modules/pos", "src/lib/modules/account", "src/lib/modules/crm", "prisma", "src/lib/core/permissions.ts", "scripts/qc-hr-lib.mts", "package.json"];
-    // ORACLE-EDIT (HF-SSO-2569 · later-ticket static, pre-authorised) S1.6: once H4.3 is in the base, a file whose every hunk carries "HF-SSO" on an ADDED line
-    //   (hotfix HF-SSO-2569 — payroll*.ts · qc-hr-lib · ORACLE-EDITs in older oracles) is a later ticket's change · unmarked hunks still fail ◂
-    // ORACLE-EDIT (HR HF-SSO · controller fix2) S1.6: explicit allowlist (as M2_ALLOW / P2_ALLOW) — HF-SSO product files this check covers + the oracles HF-SSO edited + its own oracle ◂
-    const HF_ALLOW = new Set([`${H}payroll.ts`, `${H}payroll-actions.ts`, `${H}payroll-opening.ts`, `${H}payroll-rules-sso.ts`, "scripts/qc-hr-lib.mts", ...["h0.1", "h0.2", "h0.6", "h1.1", "h1.2", "h1.3", "h2.1", "h3.2", "h3.3", "h3.4-ytd", "h3.4-lib", "h3.6", "h3.7", "h3.9", "set-1", "payadjust", "hf-sso", "priv-2"].map((n) => `scripts/qc-hr-${n}.mts`), "scripts/qc-payroll.mts"]); // ORACLE-EDIT (HR HF-SSO · controller fix2): + qc-hr-priv-2 (its S4 fix2 acceptance) ◂
-    const hfOk = (f: string) => IN_BASE && HF_ALLOW.has(f) && (diffHunks(BASE, f) ?? []).length > 0 && (diffHunks(BASE, f) ?? []).every((h) => h.added.some((l) => /HF-SSO/.test(l)));
-    // ORACLE-EDIT (HR-MONEY-2 builder · pre-authorised · narrowed by controller F1): in base only — exactly these files may differ, and only when every
-    //   hunk carries "HR MONEY-2" on an added line (new oracle files = one hunk): hr leave.ts · payroll.ts · payroll-run-ui.tsx (ruling R7) · the six older oracles it edited · its own oracle ◂
-    const M2_ALLOW = new Set([`${H}leave.ts`, `${H}payroll.ts`, `${H}payroll-run-ui.tsx`, "scripts/qc-hr-h1.3.mts", "scripts/qc-hr-h3.2.mts", "scripts/qc-hr-h3.4-lib.mts", "scripts/qc-hr-h3.6.mts", "scripts/qc-hr-h3.9.mts", "scripts/qc-hr-h4.3-lib.mts", "scripts/qc-hr-money-2.mts", "scripts/qc-hr-money-2-lib.mts"]);
-    const m2Marked = (f: string) => IN_BASE && M2_ALLOW.has(f) && (diffHunks(BASE, f) ?? []).length > 0 && (diffHunks(BASE, f) ?? []).every((h) => h.added.some((l) => /HR MONEY-2/.test(l)));
-    // ORACLE-EDIT (HR-PRIV-2 · controller): in base only — exactly these files may differ, and only when every hunk carries "HR PRIV-2" / "ORACLE-EDIT (HR-PRIV-2" on an added line: hr privacy · privacy-shared · payroll · payroll-ui · payroll-run-ui · payslip · reports · reports-rules · the older oracles PRIV-2 edited · its own two oracle files ◂
-    const P2_ALLOW = new Set([`${H}privacy.ts`, `${H}privacy-shared.ts`, `${H}payroll.ts`, `${H}payroll-ui.tsx`, `${H}payroll-run-ui.tsx`, `${H}payslip.ts`, `${H}reports.ts`, `${H}reports-rules.ts`, "scripts/qc-hr-h3.2.mts", "scripts/qc-hr-h3.4-lib.mts", "scripts/qc-hr-h3.6.mts", "scripts/qc-hr-h3.8.mts", "scripts/qc-hr-h3.9.mts", "scripts/qc-hr-h4.3-lib.mts", "scripts/qc-hr-priv-2.mts", "scripts/qc-hr-priv-2-lib.mts"]); // ORACLE-EDIT (HR-PRIV-2 · controller) ◂
-    const p2Marked = (f: string) => IN_BASE && P2_ALLOW.has(f) && (diffHunks(BASE, f) ?? []).length > 0 && (diffHunks(BASE, f) ?? []).every((h) => h.added.some((l) => /HR PRIV-2|ORACLE-EDIT \(HR-PRIV-2/.test(l))); // ORACLE-EDIT (HR-PRIV-2 · controller) ◂
-    // ORACLE-EDIT (HR H4.9 · controller) S1.6: explicit allowlist — the oracles H4.9-FIX1 edited (qc-nav-functions IN_PAGE_ENTRIES row · qc-hr-priv-2 S4/S5 acceptances); every hunk must add this marker ◂
-    const H49_ALLOW = new Set(["scripts/qc-nav-functions.mts", "scripts/qc-hr-priv-2.mts"]); // ORACLE-EDIT (HR H4.9 · controller) ◂
-    const h49Ok = (f: string) => H49_ALLOW.has(f) && (diffHunks(BASE, f) ?? []).length > 0 && (diffHunks(BASE, f) ?? []).every((h) => h.added.some((l) => l.includes("ORACLE-EDIT (HR H4.9 · controller)"))); // ORACLE-EDIT (HR H4.9 · controller) ◂
-    // ORACLE-EDIT (HR VIS-5a · controller) S1.6: explicit allowlist (as M2_ALLOW / P2_ALLOW / H49_ALLOW) — the VIS-5a product files this check covers + the older oracles VIS-5a edited + its own two oracle files;
-    //   in base only; every hunk must add a line with "HR VIS-5a" (product hunks "HR VIS-5a ◂" · oracle edits "ORACLE-EDIT (HR VIS-5a · controller)" · the new oracle files carry it in line 1) ◂
-    const VIS5A_ALLOW = new Set([`${H}payroll-ui.tsx`, `${H}payroll-run-ui.tsx`, `${H}reports-ui.tsx`, "scripts/qc-hr-h3.6.mts", "scripts/qc-hr-h3.9.mts", "scripts/qc-hr-priv-2.mts", "scripts/qc-hr-vis-5a.mts", "scripts/qc-hr-vis-5a-lib.mts", "scripts/qc-hr-leave-3.mts", "scripts/qc-hr-preprod-1.mts", "scripts/qc-hr-vis-5-lib.mts"]); // ORACLE-EDIT (HR VIS-5a · controller) ◂ · ORACLE-EDIT (HR VIS-5a · controller) re-merge 2: + vis-5-lib (VIS-5b S1/S5 acceptance of VIS-5a files) ◂ · ORACLE-EDIT (HR VIS-5a · controller) r4: + leave-3 · preprod-1 (their VIS-5a acceptances) ◂
-    const vis5aOk = (f: string) => IN_BASE && VIS5A_ALLOW.has(f) && (diffHunks(BASE, f) ?? []).length > 0 && (diffHunks(BASE, f) ?? []).every((h) => h.added.some((l) => l.includes("HR VIS-5a"))); // ORACLE-EDIT (HR VIS-5a · controller) ◂
-    // ORACLE-EDIT (HR VIS-5b · controller) S1.6: explicit allowlist — the HR VIS-5b/5c oracle files (tests first) + the older oracles VIS-5b edited; every hunk (new file: the whole file) must add "HR VIS-5b" or "HR VIS-5c" ◂
-    const VIS5_ORACLES = new Set(["scripts/qc-hr-vis-5b.mts", "scripts/qc-hr-vis-5c.mts", "scripts/qc-hr-vis-5-lib.mts", "scripts/qc-hr-priv-2.mts", "scripts/qc-hr-h4.3-lib.mts", "scripts/qc-hr-h2.11.mts", "scripts/qc-hr-h4.2-lib.mts", "scripts/qc-hr-priv-3.mts", "scripts/qc-hr-priv-3-lib.mts", "scripts/qc-hr-h1.1.mts", "scripts/qc-hr-leave-3.mts", "scripts/qc-hr-vis-5a.mts"]); // ORACLE-EDIT (HR VIS-5b · controller) ◂ · ORACLE-EDIT (HR VIS-5c · controller r2): + vis-5a (S2 lane acceptance, every hunk "HR VIS-5c") ◂ · ORACLE-EDIT (HR VIS-5c · controller): + priv-3 · priv-3-lib · h1.1 · leave-3 (edited for VIS-5c, every hunk "HR VIS-5c") ◂
-    const vis5Ok = (f: string) => VIS5_ORACLES.has(f) && (diffHunks(BASE, f) ?? []).length > 0 && (diffHunks(BASE, f) ?? []).every((h) => h.added.some((l) => /HR VIS-5[bc]/.test(l))); // ORACLE-EDIT (HR VIS-5b · controller) ◂
-    // ORACLE-EDIT (HR VIS-5d · controller) S1.6: explicit allowlist — the VIS-5d product files this check covers (payroll-run-ui · payroll-accounting-ui · leave-presets-ui: every hunk "HR VIS-5d" + "◂") · its oracle + the older oracles it edited (every hunk "HR VIS-5d") ◂
-    const V5D_H43 = new Set([`${H}payroll-run-ui.tsx`, `${H}payroll-accounting-ui.tsx`, `${H}leave-presets-ui.tsx`]), V5D_OR = new Set(["vis-5d", "vis-5-lib", "vis-5a", "h3.6", "h3.9", "h4.2-lib", "h4.3-lib", "priv-2", "leave-3", "preprod-1", "h4.4"].map((x) => `scripts/qc-hr-${x}.mts`)); // ORACLE-EDIT (HR VIS-5d · controller) ◂ // ORACLE-EDIT (HR VIS-5d · controller) 19 Nov: + h4.4 (S13.2 hr-life-save) ◂
-    const vis5dOk = (f: string) => (V5D_H43.has(f) || V5D_OR.has(f)) && (diffHunks(BASE, f) ?? []).length > 0 && (diffHunks(BASE, f) ?? []).every((h) => h.added.some((l) => l.includes("HR VIS-5d") && (V5D_OR.has(f) || l.includes("◂")))); // ORACLE-EDIT (HR VIS-5d · controller) ◂
-    // ORACLE-EDIT (HR PRIV-3 · controller) S1.6: explicit allowlist — hr privacy.ts (page gates) · the older oracles PRIV-3 edited · its own two oracle files; every hunk must add "HR PRIV-3" on an ADDED line ◂
-    const P3_ALLOW = new Set([`${H}privacy.ts`, "scripts/qc-hr-priv-3.mts", "scripts/qc-hr-priv-3-lib.mts", "scripts/qc-hr-h2.10.mts", "scripts/qc-hr-h3.9.mts", "scripts/qc-hr-priv-2.mts", "scripts/qc-hr-leave-3.mts", "scripts/qc-hr-preprod-1.mts", "scripts/qc-hr-h3.6.mts", "scripts/qc-hr-priv-3b.mts", "scripts/qc-hr-h0.6.mts", "scripts/qc-hr-h1.3.mts", `${H}payroll-actions.ts`, `${H}payroll-opening-actions.ts`, `${H}work-entries-actions.ts`, `${H}stock-charge-actions.ts`, `${H}attendance-pay-actions.ts`, `${H}payslip-actions.ts`, `${H}bank-files/actions.ts`, `${H}filings/actions.ts`, "prisma/schema/payroll.prisma", "prisma/migrations/20270112000000_hr_tenant_scoped_unique_keys/migration.sql"]); // ORACLE-EDIT (HR PRIV-3 · controller) ◂ · ORACLE-EDIT (HR PRIV-3 · controller r2): + priv-3b · payroll-actions (R6) · R10 schema + migration ◂
-    const p3Ok = (f: string) => P3_ALLOW.has(f) && (diffHunks(BASE, f) ?? []).length > 0 && (diffHunks(BASE, f) ?? []).every((h) => h.added.some((l) => l.includes("HR PRIV-3"))); // ORACLE-EDIT (HR PRIV-3 · controller) ◂
-    // ORACLE-EDIT (HR PREPROD-1 · controller): in base only — exactly these files may differ, and only when every hunk carries "HR PREPROD-1" on an added line: hr leave · privacy · self · payroll · payroll-actions · payroll-ui · the older oracles PREPROD-1 edited · its own two oracle files ◂
-    const PP1_ALLOW = new Set([`${H}leave.ts`, `${H}privacy.ts`, `${H}self.ts`, `${H}payroll.ts`, `${H}payroll-actions.ts`, `${H}payroll-ui.tsx`, "scripts/qc-hr-h1.3.mts", "scripts/qc-hr-h3.2.mts", "scripts/qc-hr-h3.4-lib.mts", "scripts/qc-hr-h3.6.mts", "scripts/qc-hr-h3.8.mts", "scripts/qc-hr-h3.9.mts", "scripts/qc-hr-priv-2.mts"]); // ORACLE-EDIT (HR PREPROD-1 · controller) ◂
-    const PP1_OWN = new Set(["scripts/qc-hr-preprod-1.mts", "scripts/qc-hr-preprod-1b.mts", "scripts/qc-hr-preprod-1c.mts", "scripts/qc-hr-preprod-1-lib.mts"]); // ORACLE-EDIT (HR PREPROD-1 · controller): the ticket's own oracle files, by name (the lib carries no source mark) ◂
-    const pp1Marked = (f: string) => IN_BASE && (PP1_OWN.has(f) || (PP1_ALLOW.has(f) && (diffHunks(BASE, f) ?? []).length > 0 && (diffHunks(BASE, f) ?? []).every((h) => h.added.some((l) => /HR PREPROD-1/.test(l))))); // ORACLE-EDIT (HR PREPROD-1 · controller) ◂
-    // ORACLE-EDIT (HR LEAVE-3 · controller) S1.6: in base only — exactly these files may differ, and only when every hunk carries "HR LEAVE-3" / "HR-LEAVE-3" / "ORACLE-EDIT (HR LEAVE-3" on an added line: hr judge.ts · the older oracles LEAVE-3 edited (h3.2 · h3.4-lib · h3.9 · priv-2) · its own two oracle files ◂
-    const L3_ALLOW = new Set([`${H}judge.ts`, `${H}self.ts`, `${H}ot.ts`, "scripts/qc-hr-h3.2.mts", "scripts/qc-hr-h3.4-lib.mts", "scripts/qc-hr-h3.9.mts", "scripts/qc-hr-priv-2.mts", "scripts/qc-hr-leave-3.mts", "scripts/qc-hr-leave-3-lib.mts", "scripts/qc-hr-leave-3b.mts", "scripts/qc-hr-h3.6.mts"]); // ORACLE-EDIT (HR LEAVE-3 · controller): + qc-hr-leave-3b (r3 W9) ◂ // ORACLE-EDIT (HR LEAVE-3 · controller merge): + h3.6 ◂ // ORACLE-EDIT (HR LEAVE-3 · controller r3b): + self.ts · ot.ts (W3 · W4.2) ◂
-    const l3Marked = (f: string) => IN_BASE && L3_ALLOW.has(f) && (diffHunks(BASE, f) ?? []).length > 0 && (diffHunks(BASE, f) ?? []).every((h) => h.added.some((l) => /HR[ -]LEAVE-3|ORACLE-EDIT \(HR LEAVE-3/.test(l))); // ORACLE-EDIT (HR LEAVE-3 · controller) ◂
-    // ORACLE-EDIT (HR LEAVE-3 · controller merge): a file changed by several later tickets passes when EVERY hunk carries the marker of one ticket allowed for that file (L3_ALLOW · PP1_ALLOW · H49_ALLOW) · unmarked still fails ◂
-    const mixMarked = (f: string) => IN_BASE && (L3_ALLOW.has(f) || PP1_ALLOW.has(f) || H49_ALLOW.has(f) || P3_ALLOW.has(f)) && (diffHunks(BASE, f) ?? []).length > 0 && (diffHunks(BASE, f) ?? []).every((h) => h.added.some((l) => (P3_ALLOW.has(f) && l.includes("HR PRIV-3")) || (L3_ALLOW.has(f) && /HR[ -]LEAVE-3|ORACLE-EDIT \(HR LEAVE-3/.test(l)) || (PP1_ALLOW.has(f) && /HR PREPROD-1/.test(l)) || (H49_ALLOW.has(f) && l.includes("ORACLE-EDIT (HR H4.9 · controller)")))); // ORACLE-EDIT (HR LEAVE-3 · controller merge) ◂ · ORACLE-EDIT (HR PRIV-3 · controller merge): + P3_ALLOW/"HR PRIV-3" ◂
-    const frozenLeft = frozen.filter((f) => !(/\.(ts|mts|json)$/.test(f) && hfOk(f)));
-    const v5e = (f: string) => vis5eOk(BASE, f) === true; // ORACLE-EDIT (HR VIS-5e · controller) 20 Nov S1.6: VIS5E_ALLOW — VIS-5e lane files (every hunk "HR VIS-5e … ◂") · its oracle files (new, marker in lines 1–3) · older oracles edited for it ("ORACLE-EDIT (HR VIS-5e … ◂") ◂
-    const hrLeft = hrFrozen.filter((f) => !tv2Accepts(BASE, f) && !vis5dOk(f) /* ORACLE-EDIT (HR VIS-5d · controller) ◂ */ && !hfOk(f) && !m2Marked(f) && !p2Marked(f) && !pp1Marked(f) && !l3Marked(f) && !mixMarked(f) && !p3Ok(f) && !vis5aOk(f) && !v5e(f)); /* ORACLE-EDIT (HR VIS-5e · controller) 20 Nov S1.6: + v5e ◂ */ /* ORACLE-EDIT (HR VIS-5e · controller) 20 Nov re-merge: VIS-5d + VIS-5e both kept ◂ */ // ORACLE-EDIT (HR PREPROD-1 · controller): + pp1Marked ◂ // HR-MONEY-2 ORACLE-EDIT ◂ // ORACLE-EDIT (HR-PRIV-2 · controller): + p2Marked ◂ // ORACLE-EDIT (HR LEAVE-3 · controller merge): + l3Marked · mixMarked ◂ · ORACLE-EDIT (HR PRIV-3 · controller merge): + p3Ok ◂ // ORACLE-EDIT (HR VIS-5a · controller): + vis5aOk (re-merge: both sides kept) ◂ /* ORACLE-EDIT (HR MAIN-MERGE · controller R5) 4 Dec ▸ S1.6 hr: payroll-actions.ts changed by its one port line only ◂ */
-    const oraclesLeft = oracles.filter((f) => !tv2Accepts(BASE, f) && !vis5dOk(f) /* ORACLE-EDIT (HR VIS-5d · controller) ◂ */ && !hfOk(f) && !m2Marked(f) && !p2Marked(f) && !h49Ok(f) && !pp1Marked(f) && !l3Marked(f) && !mixMarked(f) && !p3Ok(f) && !vis5Ok(f) && !vis5aOk(f) && !v5e(f)); /* ORACLE-EDIT (HR VIS-5e · controller) 20 Nov S1.6: + v5e ◂ */ /* ORACLE-EDIT (HR VIS-5e · controller) 20 Nov re-merge: VIS-5d + VIS-5e both kept ◂ */ // ORACLE-EDIT (HR H4.9 · controller): + h49Ok ◂ // ORACLE-EDIT (HR PREPROD-1 · controller): + pp1Marked ◂ // HR-MONEY-2 ORACLE-EDIT ◂ // ORACLE-EDIT (HR-PRIV-2 · controller): + p2Marked ◂ // ORACLE-EDIT (HR LEAVE-3 · controller merge): + l3Marked · mixMarked ◂ · ORACLE-EDIT (HR PRIV-3 · controller merge): + p3Ok ◂ · ORACLE-EDIT (HR VIS-5b · controller re-merge): + vis5Ok ◂ · ORACLE-EDIT (HR VIS-5a · controller): + vis5aOk (re-merge 2: both sides kept) ◂ /* ORACLE-EDIT (HR TENANT-V2 · controller) 3 Dec ▸ TENANT-V2 change set (qc-hr-tenant-v2-set) ◂ */
-    const aiRaw = changedVsBase(BASE, frozenLeft), aiLeft = aiRaw.startsWith("changed: ") ? aiRaw.slice(9).split(",").filter((f) => !p3Ok(f) && !mmFileAccepts(f)) : null; // ORACLE-EDIT (HR PRIV-3 · controller r2): R10 schema/migration accepted file-by-file ◂ /* ORACLE-EDIT (HR MAIN-MERGE · controller R5) 4 Dec ▸ S1.6 ai/frozen: main's own files (pos · account · crm · prisma folders) and the item-4 migrations ◂ */
-    const aiCh = aiLeft === null ? aiRaw : aiLeft.length ? `changed: ${aiLeft.join(",")}` : "unchanged"; // ORACLE-EDIT (HR PRIV-3 · controller r2) ◂
-    const r = {
-      ai: aiCh === "unchanged", // HF-SSO ORACLE-EDIT · ORACLE-EDIT (HR PRIV-3 · controller r2): aiCh ◂
-      hr: hrLeft.length === 0 || changedVsBase(BASE, hrLeft) === "unchanged", // HF-SSO ORACLE-EDIT
-      labor: changedVsBase(BASE, laborOther) === "unchanged",
-      oracles: oraclesLeft.length === 0, // HF-SSO ORACLE-EDIT
-    };
-    { const ret = retiredAt("qc-hr-h4.3", "S1.6"); if (ret) { r.hr = r.oracles = true; console.log(retiredLine(ret)); } } /* ORACLE-EDIT (HR LEAVE-CAP · oracle pass 2 · COMMON §H.1) 8 Dec ▸ S1.6: the H4.3 freeze of the hr files and of the other oracles is RETIRED once H4.3's merge dace682c8 is an ancestor of HEAD · ai (actor · service · persona · pos/account/crm · prisma · permissions) and labor keep judging ◂ */
-    ck("S1.6", r, "frozen files unchanged", `ai=${aiCh} hr=${hrLeft.length ? changedVsBase(BASE, hrLeft) : "unchanged"} labor=${changedVsBase(BASE, laborOther)} oracles=${oraclesLeft.join(",") || "0"}`); // HF-SSO ORACLE-EDIT · ORACLE-EDIT (HR PRIV-3 · controller r2): ai=${aiCh} ◂
-  }
-  // S1.7 marked hunks
-  {
-    const marked = [F.tools, F.access, F.kinds, F.props, F.plans, F.skills, F.digest, F.roster];
-    const need = [F.tools, F.access, F.kinds, F.props, F.plans, F.skills, F.digest, F.roster];
-    const bad: string[] = [];
-    const anyMark = /HR H\d+\.\d+|HR-SET-\d+|POS P\d|CRM C\d|SEC S\d|H4\.2-FIX1|ORACLE-EDIT|HR MONEY-2/; // ORACLE-EDIT (HF-SSO-2569 · later-ticket static, pre-authorised) S1.7: + "HR HF-SSO" (labor.ts ssoLawForPeriod) ◂ // ORACLE-EDIT (HR-MONEY-2 builder · pre-authorised): + "HR MONEY-2" (in base only) ◂ // ORACLE-EDIT (HR HF-SSO · controller fix2) ◂
-    // ORACLE-EDIT (HR LEAVE-3 · controller · r3 W9): anchored regions — every added line (current file) and removed line (base file) of the hunk lies inside
-    //   tools.ts `const approvalDecide` … `const inventoryConsume` · proposals.ts `type ApprovalDecidePayload` … `type InventoryConsumePayload` and `kind === "approval_decide"` … `kind === "inventory_consume"` ◂
-    const L3_REGIONS: Record<string, [string, string][]> = { [F.tools]: [["const approvalDecide", "const inventoryConsume"]], [F.props]: [["type ApprovalDecidePayload", "type InventoryConsumePayload"], ['kind === "approval_decide"', 'kind === "inventory_consume"']] }; // ORACLE-EDIT (HR LEAVE-3 · controller) ◂
-    const atBaseL3 = (f: string) => { try { return execFileSync("git", ["show", `${BASE}:${f}`], { cwd: ROOT, encoding: "utf8", maxBuffer: 64 << 20 }); } catch { return ""; } }; // ORACLE-EDIT (HR LEAVE-3 · controller) ◂
-    const regionL3 = (src: string, a: string, b: string) => { const i = src.indexOf(a), j = i < 0 ? -1 : src.indexOf(b, i + a.length); return i < 0 || j < 0 ? "" : src.slice(i, j); }; // ORACLE-EDIT (HR LEAVE-3 · controller) ◂
-    const l3InDecide = (f: string, h: { added: string[]; removed: string[] }) => { // ORACLE-EDIT (HR LEAVE-3 · controller) ◂
-      const regs = L3_REGIONS[f];
-      if (!IN_BASE || !regs || !h.added.some((l) => /HR LEAVE-3/.test(l))) return false;
-      if (f === F.tools && h.removed.length === 0 && h.added.length === 1 && h.added[0]!.startsWith('import { entityLabel as approvalEntityLabel } from "@/lib/modules/approval/labels"; // HR LEAVE-3 ▸ W10')) return true; // ORACLE-EDIT (HR LEAVE-3 · controller W10): exactly this one import line in tools.ts (label of the resolved request in the approval_decide proposal text) ◂
-      const now = regs.map(([a, b]) => regionL3(rd(f), a, b)), was = regs.map(([a, b]) => regionL3(atBaseL3(f), a, b));
-      return h.added.every((l) => now.some((r) => r.includes(l))) && h.removed.every((l) => was.some((r) => r.includes(l)));
-    }; // ORACLE-EDIT (HR LEAVE-3 · controller) ◂
-    const judge = (f: string, re: RegExp, mustHave: boolean) => {
-      const hs = diffHunks(BASE, f);
-      if (!hs) return void bad.push(`${f.split("/").pop()}:git`);
-      if (!IN_BASE && mustHave && hs.length === 0) bad.push(`${f.split("/").pop()}:noHunk`);
-      hs.forEach((h, i) => {
-        // ORACLE-EDIT (HR-PRIV-2 · controller) S1.7: in base only — labor.ts hunks carrying "HR PRIV-2" (pay-scope helper) are accepted; no other file, unmarked still fails ◂
-        if (IN_BASE && f === F.labor && h.added.some((l) => /HR PRIV-2/.test(l))) return; // ORACLE-EDIT (HR-PRIV-2 · controller) ◂
-        if (IN_BASE && f === F.laborUi && h.added.some((l) => l.includes("HR VIS-5d") && l.includes("◂"))) return; // ORACLE-EDIT (HR VIS-5d · controller) S1.7: labor-ui.tsx LaborSettingsCard hunks of VIS-5d (in base only · no other file) ◂
-        if (IN_BASE && v5eFrozen("h4.3 S1.7", f, BASE)) return; // ORACLE-EDIT (HR VIS-5e · A · mop-up round 21 Nov) S1.7 ▸ controller ruling: labor-ui.tsx (NAMED for this check in VIS5E_FROZEN_SRC — no other file) may carry lane-A hunks for Y10 / VIS-5d r1 N5 when EVERY hunk of the file adds a line "HR VIS-5e · A … ◂" (vis5eOk) — an unmarked hunk or another lane's marker still falls through to the old rule and fails ◂
-        if (l3InDecide(f, h)) return; // ORACLE-EDIT (HR LEAVE-3 · controller) S1.7 (r3 W9): in base only — tools.ts / proposals.ts hunks carrying "HR LEAVE-3" accepted only inside the approval_decide tool / payload type / dispatch; no other file ◂
-        if (!h.added.some((l) => (IN_BASE ? anyMark : re).test(l) || (IN_BASE && f === F.labor && /HR HF-SSO/.test(l)))) bad.push(`${f.split("/").pop()}#${i}:unmarked`); // ORACLE-EDIT (HR HF-SSO · controller fix2) S1.7: "HR HF-SSO" counts only in labor.ts (was: any judged file via anyMark) ◂
-      });
-    };
-    for (const f of marked) if (!mmFileAccepts(f)) judge(f, MARK, need.includes(f)); /* ORACLE-EDIT (HR MAIN-MERGE · controller R5) 4 Dec ▸ S1.7: ai tools / tool-access / proposals / plans / skills as resolved at the merge (calendar tools next to the hr tools) ◂ */
-    judge(F.labor, FIX1, true);
-    judge(F.laborUi, FIX1, true);
-    judge(F.o42, FIX1_ORACLE, true);
-    judge(F.o42lib, FIX1_ORACLE, false);
-    // proposals.ts: only the dispatch branch (+ optional Q3 pre-claim hook) — no removed line outside marked hunks
-    const ph = mmFileAccepts(F.props) ? [] : diffHunks(BASE, F.props) ?? []; /* ORACLE-EDIT (HR MAIN-MERGE · controller R5) 4 Dec ▸ S1.7: proposals.ts exactly as resolved at the merge — main's removed lines are not H4.3's ◂ */
-    const propsRemoved = ph.filter((h) => h.removed.length > 0 && !h.added.some((l) => MARK.test(l)) && !l3InDecide(F.props, h)).length; // ORACLE-EDIT (HR LEAVE-3 · controller · r3 W9): + LEAVE-3 hunks inside the approval_decide regions only (in base only) ◂
-    chk("S1.7", bad.length === 0 && propsRemoved === 0, "every hunk marked (HR H4.3 · labor H4.2-FIX1 · qc-hr-h4.2 ORACLE-EDIT (H4.2-FIX1 via H4.3)) · each shared file touched", bad.join(" ") || "ok");
-  }
+  // ORACLE-EDIT (HRAPI-0): S1.6 (files frozen vs base) and S1.7 (every hunk carries a ticket marker) are RETIRED — diff-vs-base judges of the H4.3 merge, already red on
+  //   origin/main 93133f7fb for unrelated work (Leka MCP, accounting) and no longer saying anything about H4.3 (ruling R6) ◂
 }
 
 // ═════════════════════════ pure (ai-rules) ═════════════════════════

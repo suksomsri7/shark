@@ -13,11 +13,11 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { API_SCOPE_BUNDLES } from "@/lib/api-keys/scopes";
 import type { JsonSchema, OpenApiOperation } from "@/lib/api/openapi";
-import type { ApiOp, ApiOpKind } from "@/lib/api/op";
+import type { ApiOpKind } from "@/lib/api/op";
 import { API_RATE_LIMITS } from "@/lib/api/require";
 import { API_ERROR_CODES, type ApiErrorCode } from "@/lib/api/respond";
-import { buildOpenApi } from "@/lib/modules/hr/api/openapi";
-import { HR_OPS } from "@/lib/modules/hr/api/registry";
+import { buildOpenApi, hrRestOps } from "@/lib/modules/hr/api/openapi";
+import { HR_OPS, type HrApiOp } from "@/lib/modules/hr/api/registry";
 
 const ROOT = resolve(fileURLToPath(import.meta.url), "..", "..");
 const DOC_PATH = resolve(ROOT, "docs/api/HR-API.md");
@@ -52,6 +52,8 @@ const ERROR_CODE_DOCS: Record<ApiErrorCode, CodeDoc> = {
   forbidden: { status: 403, meaning: "An HR rule refused it: the key's issuer is no longer the shop owner, or the leave is for the shop owner or the key's issuer.", action: "Stop and tell the user; do not retry. A new key from the owner fixes the first case." },
   unprocessable: { status: 422, meaning: "The HR rules refused the request (leave type closed, half day or hours not allowed, outside employment, balance too low, range too long, report too big).", action: "Show `message_th` to the shop owner as is; it is the app's own wording." },
   upstream_unavailable: { status: 503, meaning: "Temporarily unavailable.", action: "Retry shortly (with the same `Idempotency-Key` for a write)." },
+  human_confirmation_required: { status: 403, meaning: "The operation moves money, is statutory or cannot be undone, so a person in the shop must confirm it. A direct REST call never runs it.", action: "Call the MCP tool named in `hint`; it creates a proposal that a person confirms in the app." },
+  person_required: { status: 403, meaning: "The operation belongs to an individual employee. No key can do it, whatever its scopes.", action: "Tell the employee to do it in the app." },
   legal_ack_required: { status: 409, meaning: NOT_HR, action: "Nothing to do here." }, // merge: ACC T0.4 code (accounting/POS legal warnings)
 };
 
@@ -143,7 +145,7 @@ function queryTable(operation: OpenApiOperation): string[] {
   for (const p of query) lines.push(`| \`${p.name}\` | ${schemaTypeLabel(p.schema)} | ${p.required ? "yes" : "no"} | ${schemaRules(p.schema)} |`);
   return lines;
 }
-function curlExample(op: ApiOp, operation: OpenApiOperation): string[] {
+function curlExample(op: HrApiOp, operation: OpenApiOperation): string[] {
   const path = op.path.replace(/\{(\w+)\}/g, (_m, n: string) => (n === "report" ? "time" : `${n.replace(/Id$/, "")}_123`));
   const req = operation.parameters.filter((p) => p.in === "query" && p.required);
   const qs = req.length ? "?" + req.map((p) => `${p.name}=${encodeURIComponent(String(sampleValue(p.name, p.schema)))}`).join("&") : "";
@@ -162,11 +164,26 @@ function curlExample(op: ApiOp, operation: OpenApiOperation): string[] {
 const KIND_SECTIONS: { kind: ApiOpKind; title: string; blurb: string }[] = [
   { kind: "read", title: "Read operations", blurb: "Safe to call at any time. No `Idempotency-Key`, nothing is written. Payslip and pay report reads are audited." },
   { kind: "write", title: "Write operations", blurb: "`Idempotency-Key` is required and every success is written to the audit log with the key name." },
+  // HRAPI-0 ▸ op อันตรายที่ยังเรียก REST ได้ (Tier 2 เช่นสิ้นสุดการจ้าง)
+  { kind: "danger", title: "Danger operations", blurb: "Hard to undo: `Idempotency-Key`, `confirm: true` and a `reason` of at least 5 characters are required." },
 ];
-const opsOf = (ops: ApiOp[], kind: ApiOpKind) => ops.filter((o) => o.kind === kind);
+const opsOf = (ops: HrApiOp[], kind: ApiOpKind) => ops.filter((o) => o.kind === kind);
+/** HRAPI-0 ▸ ตาราง op ที่ไม่มี endpoint REST (เสนอให้คนยืนยัน / ของตัวพนักงานเอง) — ว่าง = ไม่มีหัวข้อ */
+function toolOnlySection(ops: HrApiOp[], level: string): string[] {
+  const list = ops.filter((o) => o.hr.channel === "tool");
+  if (!list.length) return [];
+  return [
+    `${level} Tool-only operations (not callable over REST)`, "",
+    "These exist only as MCP / assistant tools. A proposal does nothing until a person in the shop confirms it; calling the operation over REST answers 403 `human_confirmation_required` (or `person_required`).", "",
+    "| Tool | Operation id | Scope | Confirmation | What it does |", "| --- | --- | --- | --- | --- |",
+    ...list.map((o) => `| \`${o.tool!.name}\` | \`${o.id}\` | \`${o.action}\` | ${o.hr.person ? "employee's own account" : o.kind === "danger" || o.tool!.risk === "DESTRUCTIVE" ? "two steps" : "one step"} | ${o.summary} |`),
+    "",
+  ];
+}
 
 // ── endpoints.md ของสกิล ─────────────────────────────────────────────────
-export function renderEndpointsReference(ops: ApiOp[] = HR_OPS): string {
+export function renderEndpointsReference(all: HrApiOp[] = HR_OPS): string {
+  const ops = hrRestOps(all);
   const out: string[] = [
     "# SHARK HR API - endpoint reference",
     "",
@@ -178,19 +195,21 @@ export function renderEndpointsReference(ops: ApiOp[] = HR_OPS): string {
   for (const section of KIND_SECTIONS) {
     const group = opsOf(ops, section.kind);
     if (group.length === 0) continue;
-    out.push(`## ${section.title}`, "", section.blurb, "", "| Operation id | Method + path | Scope | Notes |", "| --- | --- | --- | --- |");
+    out.push(`## ${section.title}`, "", section.blurb, "", "| Operation id | Method + path | Scope | MCP tool | Notes |", "| --- | --- | --- | --- | --- |");
     for (const op of group) {
-      const notes = [op.paged ? "paged" : "", op.rate === "report" ? "report rate, audited when it carries pay data" : "", op.id === "reports.get" ? "second scope per report" : "", op.id === "leaves.create" ? "also needs hr.leave.decide" : ""].filter(Boolean).join(" · ") || "-";
-      out.push(`| \`${op.id}\` | \`${op.method} ${op.path}\` | \`${op.action}\` | ${notes} |`);
+      const notes = [op.paged ? "paged" : "", op.rate === "report" ? "report rate, audited when it carries pay data" : "", op.id === "reports.get" ? "second scope per report" : "", op.hr.needs.length ? `also needs ${op.hr.needs.join(", ")}` : ""].filter(Boolean).join(" · ") || "-";
+      out.push(`| \`${op.id}\` | \`${op.method} ${op.path}\` | \`${op.action}\` | ${op.tool ? `\`${op.tool.name}\`` : "-"} | ${notes} |`);
     }
     out.push("");
   }
+  out.push(...toolOnlySection(all, "##"));
   return out.join("\n");
 }
 
 // ── คู่มือเต็ม ─────────────────────────────────────────────────────────────
-export function renderDocs(ops: ApiOp[] = HR_OPS): string {
-  const spec = buildOpenApi(ops);
+export function renderDocs(all: HrApiOp[] = HR_OPS): string {
+  const ops = hrRestOps(all);
+  const spec = buildOpenApi(all);
   const out: string[] = [];
   const push = (...lines: string[]) => out.push(...lines);
   push(
@@ -215,7 +234,7 @@ export function renderDocs(ops: ApiOp[] = HR_OPS): string {
   for (const b of HR_BUNDLES) push(`| \`${b.id}\` | ${b.summary} | ${b.scopes.map((s) => `\`${s}\``).join(" ")} |`);
   push(
     "",
-    "`hr.leave.decide` in `hr-leave` only mirrors the app's rule for filing leave on someone's behalf; no operation approves or rejects anything. Keys with `hr.payroll.read` always expire (30, 90 or 365 days) and need the owner's explicit consent.",
+    "`hr.leave.decide` in `hr-leave` only mirrors the app's rule for filing leave on someone's behalf; it never allows approving leave - decisions need `hr.time.decide`. Keys with a payroll or files scope always expire (30, 90 or 365 days) and need the owner's explicit consent.",
     "",
     "## Conventions",
     "",
@@ -237,7 +256,7 @@ export function renderDocs(ops: ApiOp[] = HR_OPS): string {
       const operation = spec.paths[op.path]?.[op.method.toLowerCase()];
       if (!operation) continue;
       const notes = [op.paged ? "paged" : "", op.rate === "report" ? `report rate (${API_RATE_LIMITS.report.limit}/min)` : ""].filter(Boolean);
-      push(`#### \`${op.id}\``, "", `**${op.method} ${op.path}** - ${op.summary} · scope: \`${op.action}\` · ${op.kind}${notes.length ? ` · ${notes.join(" · ")}` : ""}`, "");
+      push(`#### \`${op.id}\``, "", `**${op.method} ${op.path}** - ${op.summary} · scope: \`${op.action}\` · ${op.kind}${notes.length ? ` · ${notes.join(" · ")}` : ""}${op.tool ? ` · MCP tool: \`${op.tool.name}\`` : ""}`, "");
       const pathParams = operation.parameters.filter((p) => p.in === "path");
       if (pathParams.length > 0) push(`Path parameters: ${pathParams.map((p) => `\`${p.name}\``).join(", ")} (required).`, "");
       const table = op.method === "GET" ? queryTable(operation) : fieldTable(bodySchemaOf(operation) ?? {});
@@ -245,6 +264,7 @@ export function renderDocs(ops: ApiOp[] = HR_OPS): string {
       push("```bash", ...curlExample(op, operation), "```", "");
     }
   }
+  push(...toolOnlySection(all, "###"));
   push("## Glossary (Thai <-> English HR terms)", "", "| ไทย | English | In the API |", "| --- | --- | --- |");
   for (const [th, en, field] of GLOSSARY) push(`| ${th} | ${en} | ${field} |`);
   push("");

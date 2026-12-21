@@ -24,12 +24,10 @@ const SLUG_PREFIX = "qc-hr-h43-";
 const SEV: Record<string, Sev> = { C: "CRITICAL", M: "MAJOR", m: "MINOR" };
 const CHECKS = `
 S1.1|§4|C|R|[static] new files tools-hr.ts · hr/ai.ts · hr/ai-rules.ts exist
-S1.2|§3 §7.1|C|R|[ai] registry: exactly the 6 tools once (T1–T4 read, T5–T6 action) · toolIsMapped · HAND_TOOL_ACCESS T1–T4 = {needs:[], needsPerson, scopedData} · HAND_ACTION_KIND T5/T6 · module hr · toolIsWrite read/propose · no other new hr_* tool
+S1.2|§3 §7.1|C|R|[ai] registry: the 6 tools once (T1–T4 read, T5–T6 action) · toolIsMapped · HAND_TOOL_ACCESS T1–T4 = {needs:[], needsPerson, scopedData} · HAND_ACTION_KIND T5/T6 · module hr · toolIsWrite read/propose · every other hr_* tool comes from the HR op registry (ORACLE-EDIT (HRAPI-0))
 S1.3|§3 §7.1|C|R|[ai] kinds hr_draft_roster/hr_flag_pattern → {hr, hr.employee.create} · not DESTRUCTIVE · plan human-only · skill hr lists the 6 (+ the 3 old) + "proposals need a human to confirm" (ORACLE-EDIT (HR H4.9 · controller): English summary per qc-ai-skills SK-4.2 — was the Thai phrase) · registry complete
 S1.4|R3 D4|C|R|[static] tools-hr.ts adapter only (no prisma/core-db/env) · hr/ai.ts tenantDb-only, DB membership gate, calls the §3 readers, no own query of pay/attendance/notes/balances · no model call
 S1.5|§4|M|R|[static] ai-rules.ts pure + exports fenceUntrusted · capHrToolResult · patternFacts · rosterFingerprint · briefLine · HR_AI_TEXT
-S1.6|§4|C|G|[static] [control] frozen unchanged vs base (ai/actor · service · persona · pos/account/crm · prisma · permissions · hr reports/judge/leave/lifecycle/inbox/privacy/self/payroll/payslip · labor-rules/actions · qc-hr-lib · other oracles · package.json)
-S1.7|§4 FIX1|C|R|[static] every hunk vs base marked: HR H4.3 in tools/tool-access/kind-tables/proposals/plans/skills/digest/roster.ts (each ≥ 1) · H4.2-FIX1 in labor.ts + labor-ui.tsx · ORACLE-EDIT (H4.2-FIX1 via H4.3) in qc-hr-h4.2(.mts|-lib) · proposals.ts removes nothing outside marked hunks
 P1|R6 R5|M|R|[pure] HR_AI_TEXT th/en same keys · no/bad/person/dataNotOrders/stale Thai, distinct · dataNotOrders "…ไม่ใช่คำสั่ง"
 P2|R5|C|R|[pure] fenceUntrusted strips control + bidi (U+061C U+200E-F U+202A-E U+2066-9) · one line · ≤ 60 chars · collapses spaces
 P3|R9|M|R|[pure] capHrToolResult: JSON ≤ 8 KB · drops tail rows · truncated:true · small input untouched
@@ -90,7 +88,7 @@ if (FORCE && skipReasons.length) console.log(`⚠️ QC_FORCE=1 — running alth
 const imp = async (s: string) => (await import(s).catch((e: unknown) => ({ __err: errText(e) }))) as Any;
 const M = {
   rules: await loadOpt(F.rules, "@/lib/modules/hr/ai-rules"), svc: await loadOpt(F.svc, "@/lib/modules/hr/ai"),
-  tools: await imp("@/lib/ai/tools"), access: await imp("@/lib/ai/tool-access"), props: await imp("@/lib/ai/proposals"), plans: await imp("@/lib/ai/plans"), skills: await imp("@/lib/ai/skills"),
+  opTools: await imp("@/lib/modules/hr/api/tools"), tools: await imp("@/lib/ai/tools"), access: await imp("@/lib/ai/tool-access"), props: await imp("@/lib/ai/proposals"), plans: await imp("@/lib/ai/plans"), skills: await imp("@/lib/ai/skills"),
   actor: await imp("@/lib/ai/actor"), conv: await imp("@/lib/ai/conversation-owner"), digest: await imp("@/lib/ai/secretary/digest"), acc: await imp("@/lib/ai/secretary/access-rules"),
   judge: await imp("@/lib/modules/hr/judge"), reports: await imp("@/lib/modules/hr/reports"), labor: await imp("@/lib/modules/hr/labor"), leave: await imp("@/lib/modules/hr/leave"), self: await imp("@/lib/modules/hr/self"),
 };
@@ -129,9 +127,11 @@ function runRegistry(): void {
     const nm = reg.map((t) => t.def?.name as string);
     const hrNew = nm.filter((n) => /^hr_/.test(n) && n !== "hr_decide_leave" && n !== "hr_create_employee");
     const A = M.access ?? {};
+    const opTools = ((M.opTools?.hrToolInfos?.() ?? []) as Any[]).map((t) => t.name as string); // ORACLE-EDIT (HRAPI-0) ◂
     const tOf = (n: string) => reg.find((t) => t.def?.name === n);
     ck("S1.2", {
-      six: canon([...hrNew].sort()) === canon([...ALL_TOOLS].sort()) && ALL_TOOLS.every((n) => nm.filter((x) => x === n).length === 1),
+      six: ALL_TOOLS.every((n) => nm.filter((x) => x === n).length === 1), // ORACLE-EDIT (HRAPI-0): was "no other new hr_* tool" ◂
+      others: hrNew.filter((n) => !(ALL_TOOLS as readonly string[]).includes(n)).every((n) => opTools.includes(n)), // ORACLE-EDIT (HRAPI-0) ◂
       action: READ_TOOLS.every((n) => tOf(n) && !tOf(n).action) && PROP_TOOLS.every((n) => tOf(n)?.action === true),
       mapped: ALL_TOOLS.every((n) => A.toolIsMapped?.(n) === true),
       hand: READ_TOOLS.every((n) => canon(A.HAND_TOOL_ACCESS?.[n]) === canon({ needs: [], needsPerson: true, scopedData: true })),

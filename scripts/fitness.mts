@@ -1323,6 +1323,50 @@ console.log("\n── F13: ทะเบียน API (op ทุกตัวม�
 }
 // ◂ POS P2.13
 
+// HRAPI-0 ▸ F13 (ต่อ): ทะเบียน API ของระบบงานบุคคล — เงื่อนไขเดียวกับโมดูลอื่น + ช่องทาง (มติ R1) + ของที่ห้ามเปิด (มติ R3)
+//   F13.19 test id จริง · F13.20 คู่มือไม่เก่า (HR-API.md + endpoints.md ของสกิล) · F13.21 เครื่องมืออยู่ในสกิลที่ op ประกาศ · F13.22 ช่องทาง/ของต้องห้าม ◂
+{
+  const { HR_OPS } = await import("@/lib/modules/hr/api/registry");
+  const hrQcSrc = walk(join(ROOT, "scripts"), (f) => /qc-hr-.*\.mts$/.test(f)).map((f) => readFileSync(f, "utf8")).join("\n");
+  const untestedHr = HR_OPS.filter((o) => !o.test || !hrQcSrc.includes(`"${o.test}"`));
+  chk("F13.19", `ทุก op ของงานบุคคล (${HR_OPS.length}) มี test id ที่อ้างถึงจริงใน scripts/qc-hr-*.mts`, untestedHr.length === 0, untestedHr.map((o) => `${o.id}(test=${o.test || "-"})`).join(", ") || "ครบ");
+  const stale: string[] = [];
+  try {
+    const { renderDocs, renderEndpointsReference } = await import("./gen-hr-api-docs.mjs");
+    const onDisk = (...p: string[]) => (existsSync(join(ROOT, ...p)) ? readFileSync(join(ROOT, ...p), "utf8") : "");
+    if (onDisk("docs", "api", "HR-API.md") !== renderDocs()) stale.push("docs/api/HR-API.md");
+    if (onDisk("skills", "shark-hr-api", "references", "endpoints.md") !== renderEndpointsReference()) stale.push("skills/shark-hr-api/references/endpoints.md");
+  } catch (e) {
+    stale.push(e instanceof Error ? e.message.slice(0, 300) : String(e));
+  }
+  chk("F13.20", "คู่มือ HR API ตรงกับ generator (ไม่ stale)", stale.length === 0, stale.length ? `${stale.join(" · ")} — รัน: pnpm exec tsx scripts/gen-hr-api-docs.mts` : "ตรง");
+  const hrTools = HR_OPS.filter((o) => o.tool);
+  const skillsSrcHr = readFileSync(join(ROOT, "src", "lib", "ai", "skills.ts"), "utf8");
+  const blockOf = (id: string) => {
+    const at = skillsSrcHr.indexOf(`id: "${id}",`);
+    return at < 0 ? "" : skillsSrcHr.slice(at, skillsSrcHr.indexOf("\n  },", at));
+  };
+  const orphans = hrTools.filter((o) => !blockOf(o.tool!.skill ?? "hr").includes(`"${o.tool!.name}"`)).map((o) => `${o.id}:${o.tool!.name}→${o.tool!.skill ?? "hr"}`);
+  const dup = hrTools.map((o) => o.tool!.name).filter((n, i, a) => a.indexOf(n) !== i);
+  chk("F13.21", `เครื่องมือของ op งานบุคคล (${hrTools.length} ตัว) อยู่ในสกิลที่ op ประกาศ · ชื่อไม่ซ้ำ`, hrTools.length > 0 && !orphans.length && !dup.length, [...orphans, ...dup.map((n) => `ซ้ำ ${n}`)].join(", ") || "ครบ");
+  // 🔴 ตั้ง PIN · ลงเวลาที่จอ/GPS/POS · ออกคีย์ · รหัสผูก LINE · ไฟล์แนบใบลา · เลขบัตรเต็ม ไม่มีวันเป็น op ·
+  //    op ที่ "ตัดสิน" ห้ามใช้ hr.leave.decide เป็น scope (คีย์ hr-leave รุ่นเดิมถือไว้แค่ยื่นแทน) · danger ต้องรับ reason
+  const never = [/^(POST|PUT|PATCH) .*\bpins?\b/i, /kiosk|\bgps\b/i, /\/(clock|punch)(\/|\b)/i, /^(POST|PUT|PATCH) \S*api-?keys?(\s|$)/i, /link-?code/i, /attachment/i, /full-?id|national/i];
+  const wrong = HR_OPS.flatMap((o) => {
+    const at = `${o.method} ${o.path} ${o.id} ${o.tool?.name ?? ""}`;
+    const pathArgs = [...o.path.matchAll(/\{(\w+)\}/g)].map((m) => m[1]!);
+    const fields = Object.keys((o.input as { shape?: Record<string, unknown> } | undefined)?.shape ?? {});
+    return [
+      never.some((re) => re.test(at)) ? `${o.id}: ห้ามเปิด (R3)` : "",
+      o.action === "hr.leave.decide" ? `${o.id}: ใช้ hr.time.decide แทน hr.leave.decide` : "",
+      o.kind === "danger" && !fields.includes("reason") ? `${o.id}: danger ต้องมีช่อง reason` : "",
+      fields.some((f) => pathArgs.includes(f) || f === "hrSystemId" || f === "opId") ? `${o.id}: ชื่อช่อง input ชนกับตัวแปรของ path/ระบบ` : "",
+    ].filter(Boolean);
+  });
+  chk("F13.22", "op งานบุคคลไม่มีของต้องห้าม · scope ตัดสินใบลาถูกตัว · danger มี reason", wrong.length === 0, wrong.join(" · ") || "ผ่าน");
+}
+// ◂ HRAPI-0
+
 // ═══════════════════════════════════════════════════════════════
 // F14 — ทะเบียนปุ่ม CRM (CRM-MASTER-PLAN §7 · ด่าน D8 ของทุกใบ UI)
 //   เจตนา: "ทุกปุ่ม/ลิงก์/ฟอร์มของ CRM ถูกกดจริงด้วยข้อสอบ" เริ่มจากการมีทะเบียนที่ตรงกับโค้ดเสมอ
