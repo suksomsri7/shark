@@ -174,7 +174,7 @@ export async function decidePreRegUseVatAction(input: {
   allUndecided?: boolean;
   decision: "CHARGE" | "NO_VAT";
   reason: string;
-}): Promise<GiftCardActionResult<{ decided: number; skipped: number }>> {
+}): Promise<GiftCardActionResult<{ decided: number; skipped: number; total: number }>> {
   try {
     const { ctx, actor } = await gate(input.systemId);
     requireKey(actor, "member.giftcard.manage");

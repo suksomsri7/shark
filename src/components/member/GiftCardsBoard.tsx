@@ -31,7 +31,7 @@ export type GiftCardsBoardProps = {
   defaultUnitId: string;
   canSell: boolean;
   canManage: boolean;
-  filter: { status: string | null; q: string };
+  filter: { status: string | null; q: string; preReg?: "UNDECIDED" | null };
 };
 
 const STATUS_LABEL: Record<string, string> = {
@@ -72,8 +72,19 @@ export function GiftCardsBoard(props: GiftCardsBoardProps) {
     router.refresh();
   };
   // TAXOPT2 ▸ บัตรแลกบริการที่ขายก่อนจด VAT — เจ้าของเลือกการคิด VAT (ต่อใบ / ทุกใบที่ยังไม่เลือก) ◂
-  const [decide, setDecide] = useState<{ giftCardId: string | null; label: string } | null>(null);
-  const undecided = rows.filter((r) => r.preReg && !r.preReg.decision).length;
+  const [decide, setDecide] = useState<PreRegTarget | null>(null);
+  // TAXOPT2 REVIEW-FIX S3/S5 ▸ จำนวนจากคิวรีแยกของเซิร์ฟเวอร์ (ทั้งระบบ · ไม่ขึ้นกับคำค้น/100 ใบแรก) · เตือนเฉพาะเมื่อมีสมุดที่จด VAT ◂
+  const undecided = kpi.preRegUndecided;
+  const promptActive = kpi.preRegPromptActive;
+  const onlyUndecided = props.filter.preReg === "UNDECIDED";
+  const listHref = (preReg: boolean) => {
+    const qs = new URLSearchParams();
+    if (props.filter.status) qs.set("status", props.filter.status);
+    if (props.filter.q) qs.set("q", props.filter.q);
+    if (preReg) qs.set("prereg", "undecided");
+    const t = qs.toString();
+    return `/app/sys/${systemId}/member/promotions/giftcards${t ? `?${t}` : ""}`;
+  };
 
   return (
     <div data-testid="giftcards-page" className="flex flex-col gap-4">
@@ -134,15 +145,20 @@ export function GiftCardsBoard(props: GiftCardsBoardProps) {
       </div>
 
       {/* TAXOPT2 ▸ บัตรแลกบริการที่ขายก่อนจด VAT ที่ยังไม่ได้เลือกการคิด VAT ◂ */}
-      {undecided > 0 && (
+      {promptActive && undecided > 0 && (
         <div data-testid="giftcards-prereg-banner" className="card flex flex-wrap items-center gap-2 p-4 text-sm" style={{ borderColor: "var(--color-danger)" }}>
           <MemberIcon name="doc" size="sm" />
           <span className="min-w-0 flex-1">
-            มีบัตรแลกบริการที่ขายตอนร้านยังไม่จด VAT และยังไม่ได้เลือกการคิด VAT {undecided.toLocaleString("th-TH")} ใบ — บัตรเหล่านี้ใช้ที่จุดขายที่จด VAT ไม่ได้จนกว่าจะเลือก
+            มีบัตรแลกบริการที่ขายตอนร้านยังไม่จด VAT และยังไม่ได้เลือกการคิด VAT <span data-testid="giftcards-prereg-count">{undecided.toLocaleString("th-TH")}</span> ใบ (นับทั้งระบบ) — บัตรเหล่านี้ใช้ที่จุดขายที่จด VAT ไม่ได้จนกว่าจะเลือก
           </span>
+          {!onlyUndecided && (
+            <Link href={listHref(true)} data-testid="giftcards-prereg-filter" className="text-xs underline" style={{ color: "var(--color-ink)" }}>
+              ดูเฉพาะที่ยังไม่ได้เลือก
+            </Link>
+          )}
           {canManage && (
-            <button type="button" data-testid="giftcards-prereg-all" className="btn btn-secondary" onClick={() => setDecide({ giftCardId: null, label: `ทุกใบที่ยังไม่ได้เลือก (${undecided.toLocaleString("th-TH")} ใบ)` })}>
-              เลือกให้ทุกใบที่ยังไม่ได้เลือก
+            <button type="button" data-testid="giftcards-prereg-all" className="btn btn-secondary" onClick={() => setDecide({ giftCardId: null, label: `ทุกใบที่ยังไม่ได้เลือกทั้งระบบ (${undecided.toLocaleString("th-TH")} ใบ)`, count: undecided })}>
+              เลือกให้ทุกใบที่ยังไม่ได้เลือก ({undecided.toLocaleString("th-TH")} ใบ)
             </button>
           )}
         </div>
@@ -167,6 +183,17 @@ export function GiftCardsBoard(props: GiftCardsBoardProps) {
           <span className="text-xs" style={{ color: "var(--color-muted)" }}>
             {rows.length.toLocaleString("th-TH")} ใบ
           </span>
+          {/* TAXOPT2 REVIEW-FIX S3 ▸ ตัวกรอง "ยังไม่ได้เลือก" ◂ */}
+          {(undecided > 0 || onlyUndecided) && (
+            <span className="ml-auto flex items-center gap-2 text-xs">
+              <Link href={listHref(false)} data-testid="giftcards-filter-all" className={onlyUndecided ? "underline" : "font-semibold"} style={{ color: "var(--color-ink)" }}>
+                ทั้งหมด
+              </Link>
+              <Link href={listHref(true)} data-testid="giftcards-filter-undecided" className={onlyUndecided ? "font-semibold" : "underline"} style={{ color: "var(--color-ink)" }}>
+                ยังไม่ได้เลือก ({undecided.toLocaleString("th-TH")})
+              </Link>
+            </span>
+          )}
         </div>
         <div className="overflow-x-auto">
           <table data-testid="giftcards-table" className="w-full text-sm" style={{ borderCollapse: "collapse" }}>
@@ -200,11 +227,17 @@ export function GiftCardsBoard(props: GiftCardsBoardProps) {
                     {/* TAXOPT2 ▸ การเลือกการคิด VAT ตอนใช้ ◂ */}
                     {r.preReg && (
                       <span data-testid={`giftcards-row-prereg-${r.id}`} className="mt-1 flex flex-wrap items-center gap-1.5 text-xs font-normal">
-                        <span style={{ color: r.preReg.decision ? "var(--color-ink)" : "var(--color-danger)" }}>
-                          {r.preReg.decision === "NO_VAT" ? "เลือกแล้ว: ไม่คิด VAT ตอนใช้" : r.preReg.decision === "CHARGE" ? "เลือกแล้ว: คิด VAT ตอนใช้" : "ยังไม่ได้เลือกการคิด VAT — ใช้ที่จุดขายที่จด VAT ไม่ได้"}
+                        <span style={{ color: r.preReg.decision ? "var(--color-ink)" : r.preReg.needsDecision ? "var(--color-danger)" : "var(--color-muted)" }}>
+                          {r.preReg.decision === "NO_VAT"
+                            ? "เลือกแล้ว: ไม่คิด VAT ตอนใช้"
+                            : r.preReg.decision === "CHARGE"
+                              ? "เลือกแล้ว: คิด VAT ตอนใช้"
+                              : r.preReg.needsDecision
+                                ? "ยังไม่ได้เลือกการคิด VAT — ใช้ที่จุดขายที่จด VAT ไม่ได้"
+                                : "ร้านยังไม่จด VAT — ยังไม่ต้องเลือกการคิด VAT"}
                         </span>
-                        {canManage && !r.preReg.locked && (
-                          <button type="button" data-testid={`giftcards-row-prereg-decide-${r.id}`} className="underline" style={{ color: "var(--color-ink)" }} onClick={() => setDecide({ giftCardId: r.id, label: r.numberMasked })}>
+                        {canManage && !r.preReg.locked && (r.preReg.needsDecision || r.preReg.decision) && (
+                          <button type="button" data-testid={`giftcards-row-prereg-decide-${r.id}`} className="underline" style={{ color: "var(--color-ink)" }} onClick={() => setDecide({ giftCardId: r.id, label: r.numberMasked, info: { soldAt: r.preReg!.soldAt, sellingBookName: r.preReg!.sellingBookName, sellingBookVatRegistered: r.preReg!.sellingBookVatRegistered, noVatAllowed: r.preReg!.noVatAllowed } })}>
                             {r.preReg.decision ? "เปลี่ยน" : "เลือกการคิด VAT"}
                           </button>
                         )}
@@ -257,6 +290,14 @@ export function GiftCardsBoard(props: GiftCardsBoardProps) {
 
 // ───────────────────────── TAXOPT2 ▸ แผงเลือกการคิด VAT ของบัตรแลกบริการที่ขายก่อนจด VAT ─────────────────────────
 
+/** เป้าของแผงเลือก: บัตรหนึ่งใบ (พร้อมข้อมูลตอนขาย) หรือ ทุกใบที่ยังไม่เลือกทั้งระบบ (giftCardId null + จำนวนจากเซิร์ฟเวอร์) */
+type PreRegTarget = {
+  giftCardId: string | null;
+  label: string;
+  count?: number;
+  info?: { soldAt: Date | string; sellingBookName: string | null; sellingBookVatRegistered: boolean | null; noVatAllowed: boolean };
+};
+
 function PreRegDecisionPanel({
   systemId,
   target,
@@ -264,7 +305,7 @@ function PreRegDecisionPanel({
   onDone,
 }: {
   systemId: string;
-  target: { giftCardId: string | null; label: string };
+  target: PreRegTarget;
   onClose: () => void;
   onDone: (msg: string) => void;
 }) {
@@ -280,11 +321,17 @@ function PreRegDecisionPanel({
     const res = await decidePreRegUseVatAction({ systemId, giftCardId: target.giftCardId, allUndecided: target.giftCardId === null, decision, reason: reason.trim() });
     setBusy(false);
     if (!res.ok) return setError(res.reason);
-    onDone(`บันทึกการเลือกแล้ว ${res.data.decided.toLocaleString("th-TH")} ใบ`);
+    const n = (v: number) => v.toLocaleString("th-TH");
+    onDone(
+      target.giftCardId === null
+        ? `บันทึกการเลือกแล้ว ${n(res.data.decided)} ใบ จากที่ยังไม่ได้เลือกทั้งระบบ ${n(res.data.total)} ใบ${res.data.skipped > 0 ? ` · ข้าม ${n(res.data.skipped)} ใบ (มีคนเลือกไปก่อน หรือเลือก "ไม่คิด VAT" ไม่ได้เพราะไม่มีหลักฐานว่าขายตอนสมุดยังไม่จด VAT)` : ""}`
+        : `บันทึกการเลือกแล้ว ${n(res.data.decided)} ใบ`,
+    );
   };
-  const opt = (v: "CHARGE" | "NO_VAT", title: string, body: string) => (
-    <label className="flex cursor-pointer items-start gap-2 rounded-lg p-3" style={{ border: `1px solid ${decision === v ? "var(--color-ink)" : "var(--color-line)"}` }}>
-      <input type="radio" name="prereg-decision" data-testid={`giftcards-prereg-opt-${v}`} checked={decision === v} onChange={() => setDecision(v)} className="mt-1" />
+  const noVatOff = target.info ? !target.info.noVatAllowed : false;
+  const opt = (v: "CHARGE" | "NO_VAT", title: string, body: string, disabled = false) => (
+    <label className={`flex items-start gap-2 rounded-lg p-3 ${disabled ? "" : "cursor-pointer"}`} style={{ border: `1px solid ${decision === v ? "var(--color-ink)" : "var(--color-line)"}`, opacity: disabled ? 0.6 : 1 }}>
+      <input type="radio" name="prereg-decision" data-testid={`giftcards-prereg-opt-${v}`} checked={decision === v} disabled={disabled} onChange={() => setDecision(v)} className="mt-1" />
       <span className="flex min-w-0 flex-col gap-0.5">
         <span className="font-medium">{title}</span>
         <span className="text-xs" style={{ color: "var(--color-muted)" }}>
@@ -306,8 +353,29 @@ function PreRegDecisionPanel({
         เรื่องนี้ยังไม่มีคำวินิจฉัยของกรมสรรพากรยืนยันตรงกรณี &ldquo;จ่ายก่อนจด VAT แล้วมาใช้บริการหลังจด&rdquo; — โปรดถามนักบัญชีของร้านก่อนเลือก.
         เลือกแล้วเปลี่ยนได้จนกว่าจะมีการใช้บัตรหลังการเลือก.
       </p>
+      {/* TAXOPT2 REVIEW-FIX S2(b) ▸ ข้อมูลตอนขายของบัตร (ให้เจ้าของตรวจเองว่าขายก่อนจด VAT จริง) ◂ */}
+      {target.info && (
+        <p data-testid="giftcards-prereg-saleinfo" className="rounded-lg p-3 text-xs leading-relaxed" style={{ border: "1px solid var(--color-line)", color: "var(--color-ink)" }}>
+          ขายบัตรเมื่อ {formatThaiDate(target.info.soldAt)} · สมุดบัญชีที่ขาย: {target.info.sellingBookName ?? "ไม่พบสมุดบัญชีของจุดขายที่ขายบัตร"} ·{" "}
+          {target.info.sellingBookVatRegistered === null ? "ไม่ทราบสถานะ VAT ของสมุด" : target.info.sellingBookVatRegistered ? "ตอนนี้สมุดนี้จด VAT แล้ว" : "ตอนนี้สมุดนี้ยังไม่จด VAT"}
+          . ระบบไม่มีประวัติวันที่จด VAT ของสมุด — โปรดตรวจว่าวันที่ขายบัตรอยู่ก่อนวันที่ร้านจด VAT จริง
+        </p>
+      )}
+      {target.giftCardId === null && (
+        <p data-testid="giftcards-prereg-bulkinfo" className="rounded-lg p-3 text-xs leading-relaxed" style={{ border: "1px solid var(--color-line)", color: "var(--color-ink)" }}>
+          การเลือกนี้มีผลกับบัตรทุกใบที่ยังไม่ได้เลือกทั้งระบบ ({(target.count ?? 0).toLocaleString("th-TH")} ใบ ณ ตอนนี้ — รวมใบที่ไม่อยู่ในรายการด้านล่าง) ไม่ทับใบที่เลือกแล้ว.
+          ถ้าเลือก &ldquo;ไม่คิด VAT&rdquo; ระบบจะข้ามใบที่ไม่มีหลักฐานว่าขายตอนสมุดยังไม่จด VAT (ใบเหล่านั้นเลือกได้เฉพาะ &ldquo;คิด VAT&rdquo;)
+        </p>
+      )}
       {opt("CHARGE", "คิด VAT ตอนใช้", "ส่วนที่จ่ายด้วยบัตรมี VAT และอยู่ในใบกำกับภาษีของบิล (ทางที่ไม่ทำให้ภาษีขาด)")}
-      {opt("NO_VAT", "ไม่คิด VAT ตอนใช้", "ถือว่าลูกค้าจ่ายค่าบริการครบตั้งแต่ก่อนร้านจด VAT — ส่วนที่จ่ายด้วยบัตรไม่มี VAT ไม่อยู่ในใบกำกับภาษีและ ภ.พ.30")}
+      {opt(
+        "NO_VAT",
+        "ไม่คิด VAT ตอนใช้",
+        noVatOff
+          ? "เลือกทางนี้ไม่ได้กับบัตรใบนี้ — ไม่มีหลักฐานในระบบว่าบัตรขายผ่านสมุดบัญชีที่ยังไม่จด VAT ตอนขาย (เช่น ตอนขายจุดขายยังไม่ได้เชื่อมสมุดบัญชี)"
+          : "ถือว่าลูกค้าจ่ายค่าบริการครบตั้งแต่ก่อนร้านจด VAT — ส่วนที่จ่ายด้วยบัตรไม่มี VAT ไม่อยู่ในใบกำกับภาษีและ ภ.พ.30 · ใช้ได้เฉพาะจุดขายของสมุดบัญชีที่ขายบัตร",
+        noVatOff,
+      )}
       <label className="flex flex-col gap-1">
         <span className="text-xs" style={{ color: "var(--color-muted)" }}>
           เหตุผล (อย่างน้อย 5 ตัวอักษร · เก็บในประวัติการแก้ไข)
