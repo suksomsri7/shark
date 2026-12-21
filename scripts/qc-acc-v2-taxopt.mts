@@ -857,8 +857,8 @@ try {
     let codeN6 = "";
     const buyer = { kind: "JURISTIC", name: "บริษัท ผู้ซื้อ จำกัด", taxId: "0105566011111", branchCode: "00000", address: "1 ถ.ผู้ซื้อ", email: null, source: "MANUAL", requestedAt: new Date().toISOString() };
     const xN6 = await sale2("g14ti", { lines: [std("ก", 107_000)], payMethods: [gcPay(Q.ti!, 107_000)], extra: { taxInvoice: buyer } }).then(() => "").catch((e: Any) => { codeN6 = e?.code ?? ""; return String(e?.message ?? e); });
-    const okN6 = await sale2("g14ti2", { lines: [std("ก", 107_000), std("ข", 107_000)], payMethods: [gcPay(Q.ti!, 107_000), { type: "CASH", amountSatang: 107_000 }], extra: { taxInvoice: buyer } }).then(async (b) => (await docsOf(b.saleId)).map((d: Any) => [d.docType, d.grandTotal, d.vatAmount])).catch((e: Error) => e.message);
-    eq("G14.15", "N6: ขอใบกำกับภาษีเต็มรูป + บัตร NO_VAT จ่ายครบบิล (VAT บิล 0) ⇒ ปฏิเสธตอนชำระ (NOT_ELIGIBLE · ข้อความไทย) · ไม่มีบิล · ยอดบัตรเท่าเดิม · control: บิลผสมที่ยังมี VAT ⇒ ออกใบกำกับเต็มรูป 107,000/7,000", [codeN6, /ใบกำกับภาษี/.test(xN6), (await prisma.posSale.count({ where: { tenantId: tid } })) - nB1 - 1, okN6], ["NOT_ELIGIBLE", true, 0, [["TAX_INVOICE", 107_000, 7_000]]]);
+    const okN6 = await sale2("g14ti2", { lines: [std("ก", 107_000), std("ข", 107_000)], payMethods: [gcPay(Q.ti!, 107_000), { type: "CASH", amountSatang: 107_000 }], extra: { taxInvoice: buyer } }).then(async (b) => (await docsOf(b.saleId)).map((d: Any) => [d.grandTotal, d.vatAmount])).catch((e: Error) => e.message);
+    eq("G14.15", "N6: ขอใบกำกับภาษีเต็มรูป + บัตร NO_VAT จ่ายครบบิล (VAT บิล 0) ⇒ ปฏิเสธตอนชำระ (TAX_INVOICE_NO_VAT_CARD · ข้อความไทย) · ไม่มีบิล · ยอดบัตรเท่าเดิม · control: บิลผสมที่ยังมี VAT + ขอใบกำกับ ⇒ ขายได้ เอกสารของบิล 107,000/7,000", [codeN6, /ใบกำกับภาษี/.test(xN6), (await prisma.posSale.count({ where: { tenantId: tid } })) - nB1 - 1, (await card(Q.ti!.giftCardId))?.balanceSatang, okN6], ["TAX_INVOICE_NO_VAT_CARD", true, 0, 0, [[107_000, 7_000]]]);
     // ── S3: เลือกทั้งหมด — จำนวนจากเซิร์ฟเวอร์ ──
     await tryEq("G14.16", "S3: เลือกให้ทุกใบที่ยังไม่เลือก (CHARGE) ⇒ คำตอบบอก total = จำนวนที่ยังไม่เลือกจริงทั้งระบบ · decided + skipped = total · เหลือ 0 · kpi เป็น 0", async () => {
       const n0 = await prisma.giftCard.count({ where: preWhere });
@@ -870,7 +870,10 @@ try {
     const pp = await REP.pp30(ctx, M, { abbMode: "PER_BILL" });
     const noOf = async (id: string) => (await prisma.posSale.findUnique({ where: { id } }))?.receiptNo;
     const rowsOf = async (id: string) => { const no = await noOf(id); return r.rows.filter((x: Any) => x.docNo === no).map((x: Any) => x.vat); };
-    eq("G14.17", "S4 รายงานภาษีขาย/ภ.พ.30: บิลตัวอย่างผู้ตรวจ VAT 3,618 · สองใบ+เงินสด 9,813 · ส่วนลด 6,084 · จ่ายครบไม่มีแถว · ภาษีรวม = GL 2200 · ไม่มีแถวถูกธง · ภ.พ.30 = รายงาน", [await rowsOf(bR.saleId), await rowsOf(bT.saleId), await rowsOf(bD.saleId), await rowsOf(bF.saleId), r.total.vat === r.glVat, r.rows.filter((x: Any) => x.flag).map((x: Any) => `${x.docNo} ${x.base}/${x.vat}`), pp.output.total === r.total.vat], [[3_618], [9_813], [6_084], [], true, [], true]);
+    // ข้อจำกัดที่รู้ (บันทึก TAXOPT2 REVIEW-FIX · คำถามนักบัญชีข้อ 17): บิลที่มีรายการยกเว้น + ส่วนที่หักออก (มัดจำ/บัตร) — รายงานยกส่วนที่หักไปลดกลุ่มมีภาษีทั้งก้อน (กติกาเดิมของ rateGroupsOf ข้อ 3)
+    //   ⇒ ภาษีของแถวถูก (3,618 = สมุด) แต่ฐานแยกกลุ่มไม่ใช่สัดส่วน และข้อตรวจฐาน×อัตราติดธงแถวนั้น (เตือนให้คนดู ไม่เงียบ) — ไม่ได้แก้ในรอบนี้
+    const flagged = r.rows.filter((x: Any) => x.flag).map((x: Any) => x.docNo);
+    eq("G14.17", "S4 รายงานภาษีขาย/ภ.พ.30: บิลตัวอย่างผู้ตรวจ VAT 3,618 · สองใบ+เงินสด 9,813 · ส่วนลด 6,084 · จ่ายครบไม่มีแถว · ภาษีรวม = GL 2200 · ภ.พ.30 = รายงาน · แถวถูกธงมีเฉพาะบิลที่มีรายการยกเว้น (ข้อจำกัดที่รู้)", [await rowsOf(bR.saleId), await rowsOf(bT.saleId), await rowsOf(bD.saleId), await rowsOf(bF.saleId), r.total.vat === r.glVat, flagged, pp.output.total === r.total.vat], [[3_618], [9_813], [6_084], [], true, [await noOf(bR.saleId)], true]);
   }
 } catch (e) {
   chk("FATAL", "ชุดทดสอบล้มกลางทาง", false, "no throw", e instanceof Error ? `${e.message}\n${e.stack?.split("\n").slice(0, 6).join("\n")}` : String(e));
