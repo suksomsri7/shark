@@ -32,9 +32,10 @@ import { hrViewerOf } from "./privacy"; // HR H3.4 ◂
 import { GIVE_BACK_TEXT, H37_TEXT, RUN2_RESULT_TEXT } from "./payroll"; // HR PRIV-3 ▸ R11: คำตอบคงที่เดิมของรหัสระบบที่ไม่มี ◂
 import { giveBackClaim, h37PageText, markPaidRun, setPayrollBook, setPayrollPayAccount, setPayrollPosting } from "./payroll"; // HR H3.7 ▸ จ่าย = ลงบัญชีจ่าย (สมุดของรอบ) · ตั้งสมุด/บัญชีจ่ายเงินเดือน (เจ้าของร้าน) ◂
 // HR H1.1 ▸ R5 ขอบเขตสาขา — สาขาของพนักงานเป้าหมายอ่านจาก DB · รอบจ่ายเป็นของทั้งระบบ HR (HQ20 · มติ 8) ◂
-import { employeeIdOfAdjustment, employeeUnitsOf, HrBranchError, hrScopeOf, isAllBranches, unitTargetOf } from "./scope";
+import { employeeIdOfAdjustment, employeeUnitsOf, hrScopeOf, isAllBranches } from "./scope";
+import { assertRunAllBranches, branchText, payTarget } from "./action-gates"; // HRAPI-SVC ◂
 import { hrTargetOwned } from "./hr-target"; // HR PRIV-3 ▸ R6 ระบบ HR + แถวที่ระบุต้องเป็นของร้านผู้กด (resolver เดียว) ◂
-import { inPayScope, PAY_SCOPE_NO_ACCESS_TEXT } from "./scope"; // HR PREPROD-1 ▸ R4: รายการเงิน = ขอบเขตค่าจ้าง (สาขาประจำ) ◂
+import { inPayScope } from "./scope"; // HR PREPROD-1 ▸ R4: รายการเงิน = ขอบเขตค่าจ้าง (สาขาประจำ) ◂
 
 // Actions โมดูล Payroll (system-scoped HR) — assertCan "hr.payroll.<verb>" ทุกจุดที่แตะเงิน
 // convention action = "hr.<entity>.<verb>" · OWNER/MANAGER ผ่าน · STAFF ตาม permission
@@ -50,29 +51,7 @@ function assertHrCan(auth: Awaited<ReturnType<typeof requireTenant>>, action: st
   if (!canViewPayroll(membership)) throw new ForbiddenError({ module: "hr", action });
 }
 
-/** HR H1.1 ▸ ข้อความไทยคงที่ของ HrBranchError (ข้อความที่ scope.ts เขียนเอง — ไม่ใช่ข้อความระบบ) · อื่น ๆ = null ⇒ ผู้เรียก throw ต่อ ◂ */
-function branchText(x: unknown): string | null {
-  return x instanceof HrBranchError ? x.message : null;
-}
-// HR H1.1 R12 ▸ R12.3 (M-2): รอบจ่าย = ทั้งระบบ HR (HQ20 · มติ 8 = รูปร่างของรอบ) ⇒ สร้าง/อนุมัติ/จ่าย/กลับรายการ/ลบร่าง/คำนวณใหม่
-//   ต้องเป็นผู้ดูแลทุกสาขา (OWNER · "*" · []) · ผู้ดูเงินเดือนที่จำกัดสาขาเป็นรายการ ⇒ ข้อความคงที่ ไม่เขียนอะไร ◂
-const RUN_ALL_BRANCHES_TH = "รอบจ่ายเงินเดือนครอบคลุมทุกสาขา — ต้องเป็นผู้ดูแลทุกสาขาจึงทำรายการได้";
-function assertRunAllBranches(auth: Awaited<ReturnType<typeof requireTenant>>): void {
-  if (!isAllBranches(hrScopeOf({ role: auth.active.role, unitAccess: auth.active.unitAccess }))) throw new HrBranchError(RUN_ALL_BRANCHES_TH);
-}
-/** HR H1.1 ▸ สาขาของพนักงานเป้าหมาย (ระดับพนักงาน = สาขาประจำ · `day` = รวมยืมตัวที่ครอบวันนั้น) — นอกสาขา = HrBranchError ◂ */
-async function payTarget(auth: Awaited<ReturnType<typeof requireTenant>>, ctx: Ctx, employeeId: string | null, day?: Date, pay = false): Promise<{ unitId?: string }> { // HR PREPROD-1 ▸ + pay (R4) ◂
-  const emp = employeeId ? await employeeUnitsOf(ctx, employeeId) : null;
-  // HR PREPROD-1 ▸ R4 (`pay` = แตะรายการเงินของแถวที่มีอยู่: ตัดสิน · ลบ · ย้ายงวด): ผู้ดูที่จำกัดสาขา — ไม่พบแถว/พนักงาน หรือสาขาประจำนอกขอบเขต (ยืมตัวไม่นับ)
-  //   ⇒ คำตอบเดียวกัน PAY_SCOPE_NO_ACCESS_TEXT · ผู้ดูทุกสาขา = ทางเดิม ◂
-  const pscope = hrScopeOf({ role: auth.active.role, unitAccess: auth.active.unitAccess }); // HR PREPROD-1 ◂
-  if (pay && !isAllBranches(pscope)) { if (!emp || !inPayScope(pscope, emp.unitId)) throw new HrBranchError(PAY_SCOPE_NO_ACCESS_TEXT); return { unitId: emp.unitId! }; } // HR PREPROD-1 ◂
-  if (!emp) return {};
-  const t = unitTargetOf(hrScopeOf({ role: auth.active.role, unitAccess: auth.active.unitAccess }), emp, day);
-  if (!t.ok) throw new HrBranchError(t.reason);
-  return t.unitId ? { unitId: t.unitId } : {};
-}
-
+// HRAPI-SVC ▸ branchText · assertRunAllBranches · payTarget ย้ายไป ./action-gates (ตัวห่อ payroll-gated.ts ใช้ตัวเดียวกัน) — ตัวฟังก์ชันไม่เปลี่ยน ◂
 const revalidate = (systemId: string) => revalidatePath(`/app/sys/${systemId}`);
 
 // ── ตั้งเงินเดือนพนักงาน (บาท → สตางค์) ──
