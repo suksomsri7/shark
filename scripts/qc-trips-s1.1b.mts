@@ -80,7 +80,7 @@ async function cleanup() {
   const stale = (await q<{ id: string }>(`SELECT id FROM "Tenant" WHERE slug LIKE $1`, [`${SLUG}%`])).map((r) => r.id);
   const tids = [...new Set([...tenantIds, ...stale])];
   if (tids.length) {
-    for (const t of ["TripSupplierCost", "TripPrice", "TripPaxType", "TripOption", "TripProduct", "TripSupplier"]) await pool.query(`DELETE FROM "${t}" WHERE "tenantId" = ANY($1::text[])`, [tids]).catch(() => undefined);
+    for (const t of ["TripDeparture", "TripSupplierCost", "TripPrice", "TripPaxType", "TripOption", "TripProduct", "TripSupplier"]) await pool.query(`DELETE FROM "${t}" WHERE "tenantId" = ANY($1::text[])`, [tids]).catch(() => undefined);
     const tables = (await q<{ t: string }>(`SELECT c.table_name AS t FROM information_schema.columns c JOIN information_schema.tables t ON t.table_name = c.table_name AND t.table_schema = c.table_schema WHERE c.table_schema = current_schema() AND c.column_name = 'tenantId' AND t.table_type = 'BASE TABLE'`)).map((r) => r.t).filter((t) => t !== "Tenant");
     let pending = tables;
     for (let i = 0; i < 14 && pending.length; i++) { const next: string[] = []; for (const t of pending) { try { await pool.query(`DELETE FROM "${t}" WHERE "tenantId" = ANY($1::text[])`, [tids]); } catch { next.push(t); } } pending = next; }
@@ -101,7 +101,7 @@ try {
 
   // ═══════════════ F ฟิกซ์เจอร์ ═══════════════
   type Prod = { id: string; opt: string; adult: string; child: string; currency: string };
-  type World = { tA: string; uA: string; slug: string; tB: string; uB: string; slugB: string; U: Record<string, string>; S: Record<string, string>; codeA: string; emailA: string; phoneA: string; P: Record<string, Prod> };
+  type World = { tA: string; uA: string; slug: string; tB: string; uB: string; slugB: string; U: Record<string, string>; S: Record<string, string>; dep: string; codeA: string; emailA: string; phoneA: string; P: Record<string, Prod> };
   let W: World | null = null; let worldErr = "";
   const buildWorld = async (): Promise<World> => {
     const tA = rid("tA"), uA = rid("uA"), tB = rid("tB"), uB = rid("uB"), slug = `${SLUG}u-${STAMP}`, slugB = `${SLUG}b-${STAMP}`;
@@ -146,12 +146,16 @@ try {
     await mkProd("U", "Similan Blue 4D3N", "Similan Blue 4D3N", { sup: S.B, currency: "USD", type: "LIVEABOARD" });
     await mkProd("O", "ดำน้ำเกาะราชา (ของร้าน)", "Racha dive (own)");
     await mkProd("X", "ทริปเรือเก่า", "Old boat trip", { sup: S.X });
+    await mkProd("R", "เกาะไผ่ (ภาพต้นแบบต้นทุนรอบ T1.7)", "Phi Phi (T1.7 reference)");
+    // รอบของสินค้า R — ใช้ถ่ายจอต้นทุนรอบ T1.7 (CostEditor) เป็น "จอต้นแบบ" ของตารางต้นทุน (ใบ §7) เท่านั้น
+    const dep = rid("dep"), dDate = new Date(Date.now() + 20 * 86_400_000).toISOString().slice(0, 10), startsAt = new Date(`${dDate}T01:00:00Z`);
+    await ins(pool, "TripDeparture", { id: dep, tenantId: tA, unitId: uA, productId: P.R!.id, optionId: P.R!.opt, localDate: dDate, startsAt, endsAt: new Date(startsAt.getTime() + 4 * 3_600_000), status: "OPEN", capacity: 20, sold: 0, held: 0, reserved: 0, cutoffAt: startsAt, version: 0, updatedAt: new Date() });
     const setC = async (p: Prod, rows: Rec[]) => { const g = okR(await scall("getSupplierCosts", OA, { unitId: uA, productId: p.id }), "getSupplierCosts"); okR(await scall("setSupplierCosts", OA, { unitId: uA, productId: p.id, expectedKey: g.key, rows }), "setSupplierCosts"); };
     await setC(P.V!, [{ paxTypeId: P.V!.adult, mode: "PCT_OF_RETAIL", pctToShopBp: 1234 }, { paxTypeId: P.V!.child, mode: "NET", valueMinor: 777_731 }]);
     await setC(P.U!, [{ mode: "NET", valueMinor: 80_000 }]);
     await setC(P.X!, [{ mode: "NET", valueMinor: 50_000 }]);
     okR(await scall("archiveSupplier", OA, { unitId: uA, supplierId: S.X }), "archive X");
-    return { tA, uA, slug, tB, uB, slugB, U, S, codeA, emailA, phoneA, P };
+    return { tA, uA, slug, tB, uB, slugB, U, S, dep, codeA, emailA, phoneA, P };
   };
   const world = (): World => { if (!W) throw new AssertFail(`ฟิกซ์เจอร์ไม่สำเร็จ: ${worldErr || "ยังไม่สร้าง"}`); return W; };
   const needB = () => { if (!BASE) throw new SkipErr("ไม่มี --base"); return world(); };
@@ -233,6 +237,7 @@ try {
         catch (e) { console.log(`  ⚠️ ${name}-${width}: ${errMsg(e)}`); } finally { await p.context().close(); }
       }
     };
+    await shot("ref-t17-costs", `/app/u/${w.slug}/trips/departures/${w.dep}/costs`, { widths: [390, 1440], wait: "trips-cost-editor", act: async (p) => { await p.click(tid("trips-cost-add")).catch(() => undefined); } });
     for (const loc of ["th", "en"]) {
       const L = loc === "th" ? "" : "en-";
       await shot(`${L}b1-01-list`, LIST(w), { loc }); await shot(`${L}b1-02-list-archived`, `${LIST(w)}?f=archived`, { loc });
