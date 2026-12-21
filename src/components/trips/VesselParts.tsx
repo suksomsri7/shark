@@ -70,7 +70,7 @@ export function Icon({ name, className = "h-4 w-4" }: { name: keyof typeof IC | 
 }
 
 // ═══════════════ แถบย่อย "สินค้า" (มติภาพ 09b ข้อ 5.1 · ไม่เพิ่มแท็บใน TripsNav) ═══════════════
-export type ProductsSubKey = "products" | "vessels" | "cabinTypes";
+export type ProductsSubKey = "products" | "vessels" | "cabinTypes" | "suppliers"; // TRIPS S1.1 b1 ▸ + ผู้ให้บริการ (Q9 ใต้แท็บสินค้า) ◂
 export function ProductsSubNav({ unitSlug, active }: { unitSlug: string; active: ProductsSubKey }) {
   const t = useTranslations("trips.vessels");
   const base = `/app/u/${unitSlug}/trips/products`;
@@ -78,6 +78,7 @@ export function ProductsSubNav({ unitSlug, active }: { unitSlug: string; active:
     { key: "products", href: base },
     { key: "vessels", href: `${base}/vessels` },
     { key: "cabinTypes", href: `${base}/vessels/cabin-types` },
+    { key: "suppliers", href: `${base}/suppliers` }, // TRIPS S1.1 b1 ◂
   ];
   return (
     <nav data-testid="trips-products-subnav" aria-label={t("sub.aria")} className="flex min-w-0 items-end gap-1 overflow-x-auto border-b border-[color:var(--color-line)]">

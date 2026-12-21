@@ -5,6 +5,7 @@ import { useState, type ReactNode } from "react";
 import { useTranslations } from "next-intl";
 import type { ProductEditorVM, ProductListVM } from "@/lib/modules/trips";
 import { createProductAction } from "@/lib/modules/trips/product-actions";
+import { listActiveSuppliersAction } from "@/lib/actions/trips-suppliers"; // TRIPS S1.1 b2 ◂
 import { BTN, CARD, Dialog, ErrorLine, Field, INPUT, BTN_PRIMARY, Pill, statusShape, useRunner } from "./ProductsScreenParts";
 import ProductsScreenEditor from "./ProductsScreenEditor";
 import ProductsScreenPanels from "./ProductsScreenPanels";
@@ -145,9 +146,27 @@ function CreateDialog({ unitSlug, onClose, base }: { unitSlug: string; onClose: 
   const [slug, setSlug] = useState("");
   const [th, setTh] = useState("");
   const [en, setEn] = useState("");
+  // TRIPS S1.1 b2 ▸ ของร้าน / ของผู้ให้บริการ (ผู้ให้บริการที่ใช้งานอยู่ · โหลดเมื่อเลือก) — ของร้านส่งอินพุตเดิมทุกบิต ◂
+  const [source, setSource] = useState<"OWN" | "SUPPLIER">("OWN");
+  const [sups, setSups] = useState<{ id: string; name: string; code: string | null }[] | null>(null);
+  const [supErr, setSupErr] = useState(false);
+  const [supplierId, setSupplierId] = useState("");
+  const chooseSource = async (v: "OWN" | "SUPPLIER") => {
+    setSource(v);
+    if (v !== "SUPPLIER" || sups) return;
+    const r = await listActiveSuppliersAction(unitSlug).catch(() => ({ ok: false as const, code: "UNKNOWN" }));
+    if (r.ok && "items" in r) {
+      setSups(r.items);
+      setSupplierId(r.items[0]?.id ?? "");
+    } else {
+      setSups([]);
+      setSupErr(true);
+    }
+  };
   const submit = () =>
     run(async () => {
-      const r = await createProductAction(unitSlug, { productType: type, slug: slug.trim(), title: { th: th.trim(), ...(en.trim() ? { en: en.trim() } : {}) } });
+      const src = source === "SUPPLIER" ? { sourceKind: "SUPPLIER", supplierId } : {};
+      const r = await createProductAction(unitSlug, { productType: type, slug: slug.trim(), title: { th: th.trim(), ...(en.trim() ? { en: en.trim() } : {}) }, ...src });
       if (r.ok && "id" in r) router.push(`${base}?p=${encodeURIComponent(String(r.id))}`);
       return r;
     }, onClose);
@@ -159,6 +178,31 @@ function CreateDialog({ unitSlug, onClose, base }: { unitSlug: string; onClose: 
           <option value="LIVEABOARD">{t("create.typeLiveaboard")}</option>
         </select>
       </Field>
+      <Field label={t("suppliers.create.source")}>
+        <select data-testid="trips-product-create-source" className={INPUT} value={source} onChange={(e) => void chooseSource(e.target.value === "SUPPLIER" ? "SUPPLIER" : "OWN")}>
+          <option value="OWN">{t("suppliers.create.own")}</option>
+          <option value="SUPPLIER">{t("suppliers.create.supplier")}</option>
+        </select>
+      </Field>
+      {source === "SUPPLIER" ? (
+        <Field label={t("suppliers.create.pick")} hint={t("suppliers.create.hint")}>
+          {sups === null ? (
+            <span className="text-sm text-[color:var(--color-muted)]">{t("suppliers.common.loading")}</span>
+          ) : sups.length === 0 ? (
+            <span data-testid="trips-product-create-nosupplier" className="text-sm text-[color:var(--color-ink-soft)]">
+              {supErr ? t("suppliers.create.noAccess") : t("suppliers.create.none")}
+            </span>
+          ) : (
+            <select data-testid="trips-product-create-supplier" className={INPUT} value={supplierId} onChange={(e) => setSupplierId(e.target.value)}>
+              {sups.map((x) => (
+                <option key={x.id} value={x.id}>
+                  {x.code ? `${x.name} (${x.code})` : x.name}
+                </option>
+              ))}
+            </select>
+          )}
+        </Field>
+      ) : null}
       <Field label={t("create.nameTh")}>
         <input className={INPUT} value={th} onChange={(e) => setTh(e.target.value)} />
       </Field>
@@ -170,7 +214,7 @@ function CreateDialog({ unitSlug, onClose, base }: { unitSlug: string; onClose: 
       </Field>
       <ErrorLine text={error} />
       <div className="flex flex-wrap gap-2">
-        <button type="button" className={BTN_PRIMARY} disabled={busy || !th.trim() || !slug.trim()} onClick={() => void submit()}>
+        <button type="button" className={BTN_PRIMARY} disabled={busy || !th.trim() || !slug.trim() || (source === "SUPPLIER" && !supplierId)} onClick={() => void submit()}>
           {t("create.submit")}
         </button>
         <button type="button" className={BTN} onClick={onClose}>
