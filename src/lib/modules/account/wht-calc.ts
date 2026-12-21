@@ -134,13 +134,14 @@ export type DocWhtBase = {
  *   2) ไม่มีธง ⇒ ฐาน = Σ บรรทัดที่ไม่ใช่สินค้า (lineKind GOODS ไม่นับ) — เอกสารเก่าไม่มีชนิดบรรทัด = ทุกบรรทัด
  *   ส่วนลดท้ายบิลกระจายตามสัดส่วน (computeTotals ตัวเดียวกับฟอร์ม)
  */
-export function docWhtBase(doc: { lines: readonly WhtBaseLine[]; discountAmount: number; vatMode: "INCLUDE" | "EXCLUDE" | "NONE" | string; vatRateBp?: number }): DocWhtBase {
+export function docWhtBase(doc: { lines: readonly WhtBaseLine[]; discountAmount: number; vatMode: "INCLUDE" | "EXCLUDE" | "NONE" | string; vatRateBp?: number; vatRounding?: string | null }): DocWhtBase {
   const t = computeTotals({
     lines: doc.lines.map((l) => ({ description: "", qty: 1, unitPrice: l.amount, vatRateBp: l.vatRateBp ?? undefined })),
     discountAmount: doc.discountAmount,
     vatMode: (doc.vatMode === "INCLUDE" || doc.vatMode === "EXCLUDE" ? doc.vatMode : "NONE") as "INCLUDE" | "EXCLUDE" | "NONE",
     vatRegistered: doc.vatMode !== "NONE",
     vatRateBp: doc.vatRateBp ?? 0,
+    vatRounding: doc.vatRounding, // TAXOPT F2 ◂
   });
   const nets = t.lines.map((b) => b.net);
   const flagged = (l: WhtBaseLine) => !!(l.whtIncomeCode || l.whtIncomeType || (l.whtRateBp ?? 0) > 0);

@@ -128,7 +128,7 @@ export async function loadPrintView(tenantId: string, systemId: string, docId: s
 
   // T1.8b ▸ VAT ตามกลุ่มอัตรา · เอกสาร VAT 0 (ใบรับมัดจำ ฯลฯ) = ไม่มีแถว/คอลัมน์ "7%" (จอนอกข้อ 7)
   const noVatDoc = doc.vatMode === "NONE" || doc.vatAmount === 0;
-  const groups = s.vatRegistered && !isGroup ? docVatRateGroups({ lines: doc.lines.map((l) => ({ amount: l.amount, vatRateBp: l.vatRateBp })), discountAmount: doc.discountAmount, vatMode: doc.vatMode, vatRegistered: true, vatRateBp: s.vatRateBp }) : [];
+  const groups = s.vatRegistered && !isGroup ? docVatRateGroups({ lines: doc.lines.map((l) => ({ amount: l.amount, vatRateBp: l.vatRateBp })), discountAmount: doc.discountAmount, vatMode: doc.vatMode, vatRegistered: true, vatRateBp: s.vatRateBp, vatRounding: doc.vatRounding }) : [];
   const vatRows = vatSummaryRows(groups, po.language, doc.vatAmount)
     .filter((r) => !(r.kind === "vat" && noVatDoc && r.satang === 0))
     .map((r) => ({ ...r, text: baht(r.satang) }));

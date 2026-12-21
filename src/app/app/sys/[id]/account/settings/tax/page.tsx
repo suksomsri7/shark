@@ -6,6 +6,8 @@ import { SettingsNav } from "@/components/account-v2/SettingsNav";
 import { LegalValuesPanel } from "@/components/account-v2/LegalValuesPanel";
 import { EtaxSettingsCard } from "@/components/account-v2/EtaxTsBlocks"; // ACC T5.4 ◂
 import { DEFAULT_TIP_TREATMENT } from "@/lib/core/settings/defs/account";
+import { VatRoundingCard } from "@/components/account-v2/VatRoundingCard"; // TAXOPT F2 ◂
+import { getSettings } from "@/lib/modules/account/service";
 
 // หน้า "ตั้งค่า › ข้อมูลกิจการ › อัตราภาษีและกำหนดยื่น" (ACC T0.2)
 // ตารางค่ากฎหมายมีวันที่มีผล: แถวของระบบ (จาก skill shark-thai-law · ที่มา + ป้าย + วันที่ตรวจ) + แถวที่ร้านเพิ่ม/ทับ
@@ -17,7 +19,7 @@ export default async function AccountTaxSettingsPage({ params, searchParams }: {
   const sp = (await searchParams) ?? {};
   const { tenantId, systemId } = await requireAccountPage(id, "account.settings.manage");
   const base = `/app/sys/${id}/account`;
-  const [view, deadlines, legal] = await Promise.all([bookTaxView({ tenantId, systemId }, new Date()), upcomingDeadlines({ tenantId, systemId }, new Date()), loadBookLegal({ tenantId, systemId })]);
+  const [view, deadlines, legal, settings] = await Promise.all([bookTaxView({ tenantId, systemId }, new Date()), upcomingDeadlines({ tenantId, systemId }, new Date()), loadBookLegal({ tenantId, systemId }), getSettings(tenantId, systemId)]);
   const tip = legal.tipTreatment ?? DEFAULT_TIP_TREATMENT;
 
   return (
@@ -29,6 +31,9 @@ export default async function AccountTaxSettingsPage({ params, searchParams }: {
         <SettingsNav base={base} activeGroup="org" activeSub="tax" />
         <div className="min-w-0 flex-1">
           <LegalValuesPanel systemId={systemId} orgSettingsHref={`${base}/settings`} view={view} save={saveLegalRowsAction} saveWht={saveWhtSettingsAction} deadlines={deadlines} calendarHref={`${base}/tax/calendar`} />
+          <div className="mt-4">
+            <VatRoundingCard systemId={systemId} value={settings.vatRounding} />
+          </div>
           <div className="mt-4">
             <ComplianceValuesSection systemId={systemId} view={complianceViewFrom(legal, new Date())} tip={tip} tipWarning={tipTreatmentWarning(tip)} msg={sp.msg} err={sp.err} />
           </div>

@@ -70,6 +70,7 @@ export function RecurringRuleForm({
   expenseAccounts,
   vatRegistered,
   vatRateBp,
+  vatRounding,
   legal,
 }: {
   systemId: string;
@@ -80,6 +81,8 @@ export function RecurringRuleForm({
   expenseAccounts: LedgerOption[];
   vatRegistered: boolean;
   vatRateBp: number;
+  /** TAXOPT F2 ▸ วิธีปัด VAT ของสมุด (ไม่ส่ง = LINE) ◂ */
+  vatRounding?: "LINE" | "DOCUMENT";
   /** ACC T0.2 ▸ ตัวเลือก VAT/หัก ณ ที่จ่ายจากตารางค่ากฎหมายของสมุด ◂ */
   legal: LegalUiOptions;
 }) {
@@ -119,8 +122,9 @@ export function RecurringRuleForm({
         priceMode,
         vatRegistered,
         vatRateBp,
+        vatRounding,
       }),
-    [lines, priceMode, vatRegistered, vatRateBp],
+    [lines, priceMode, vatRegistered, vatRateBp, vatRounding],
   );
 
   // "รอบถัดไป" คิดด้วยสูตรเดียวกับที่ cron ใช้ (recurring-shared) — จอกับเครื่องต้องพูดตรงกัน

@@ -250,6 +250,8 @@ export type DocEditorV2Props = {
   steps: StepView[];
   vatRegistered: boolean;
   vatRateBp: number;
+  /** TAXOPT F2 — วิธีปัด VAT ที่ server จะใช้กับร่างนี้ (ค่าของสมุด · ใบลด/เพิ่มหนี้ = ของใบต้นทาง) · ไม่ส่ง = LINE */
+  vatRounding?: "LINE" | "DOCUMENT";
   /** ACC T1.2 — ค่าตั้งใบกำกับอัตโนมัติ (สินค้า: พร้อมใบแจ้งหนี้ · บริการ: โหมด) ใช้คำนวณค่าเริ่มของสวิตช์ "ออกใบกำกับภาษีพร้อมกัน" */
   taxInvoiceSettings?: { goodsOnIssue: boolean; mode: "MANUAL" | "ON_PAYMENT" | "ON_INVOICE" };
   /** ACC T2.8 — ค่าตั้ง "ออกใบเสร็จทุกครั้งที่รับเงิน" (docConfig.receipt.autoOnPayment) · ไม่ส่ง = เปิด */

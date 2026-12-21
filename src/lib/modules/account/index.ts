@@ -187,6 +187,13 @@ export async function applyExternalSale(input: {
    */
   depositVatSatang?: number;
   depositGrossSatang?: number;
+  /**
+   * TAXOPT F1 (เพิ่มล้วน · ไม่ส่ง = เดิมทุกไบต์) — บิลที่ชำระด้วยบัตรแลกบริการที่ระบุ (แถว STORED_VALUE ของบัตร SPECIFIED_SERVICE):
+   *   storedValueVatSatang = Σ ส่วนภาษีที่ออกแล้วตอนขายบัตร ⇒ Dr 2110 ลดเท่านี้ · ภาษีขายของบิลลดเท่านี้ (ไม่มี VAT ซ้ำตอนใช้ · CVI §8 [V]) ·
+   *   storedValueGrossSatang = ยอดที่บัตรจ่าย (รวม VAT) → ชั้นเอกสารหักออกแบบเดียวกับมัดจำ (ใบกำกับของบิลไม่รวมส่วนของบัตร) ◂
+   */
+  storedValueVatSatang?: number;
+  storedValueGrossSatang?: number;
 }): Promise<{ posted: boolean; reason?: string; docId?: string; fullTaxInvoice?: boolean; zeroEntry?: true; creditInvoice?: true /* POS P3.6 ▸ F2 ใบแจ้งหนี้ของบิลวางบิล ◂ */ }> {
   const link = await findAccountLinkForPos(input.tenantId, input.sourceSystemId);
   if (!link) return { posted: false, reason: "unlinked" };
@@ -209,8 +216,12 @@ export async function applyExternalSale(input: {
   // POS P2.9b ▸ fix1 มติ 3 (hunt D2): หักตามที่บันทึก/ลงไว้ตอนรับมัดจำเสมอ (สมุดเลิกจด VAT ภายหลัง = ไม่คิดใหม่ — ส่วนเกิน VAT ของบิลลดฐานรายได้) ◂
   const depositVat = Number.isInteger(input.depositVatSatang) && input.depositVatSatang! > 0 ? Math.min(input.depositVatSatang!, depositRows) : 0;
   // POS P2.9b ▸ fix1 มติ 1 (R1 F2): VAT มัดจำที่ปล่อยเกิน VAT ของบิล (เศษสตางค์ที่ออกกับแถวสุดท้าย) = ส่วนที่ "รวม VAT ไปแล้ว" ⇒ ลดฐานรายได้ของบิล (ไม่ตัดทิ้ง) ⇒ 2110 สุทธิ 0 ◂
-  const vat = Math.max(0, vatFull - depositVat);
-  const base = baseFull - Math.max(0, depositVat - vatFull);
+  // TAXOPT F1 ▸ ส่วนภาษีของบัตรแลกบริการ (ไม่เกินยอดแถว STORED_VALUE) — รวมกับมัดจำเป็น "ภาษีที่ออกไปแล้ว" ชุดเดียว ◂
+  const svRows = input.payMethods.filter((p) => p.channel === "STORED_VALUE").reduce((n, p) => n + p.amountSatang, 0);
+  const svVat = Number.isInteger(input.storedValueVatSatang) && input.storedValueVatSatang! > 0 ? Math.min(input.storedValueVatSatang!, svRows) : 0;
+  const prepaidVat = depositVat + svVat;
+  const vat = Math.max(0, vatFull - prepaidVat);
+  const base = baseFull - Math.max(0, prepaidVat - vatFull);
 
   // ── WO 4.2: ตรวจบรรทัดก่อนแตะอะไรทั้งสิ้น — ไม่ตรงยอด = ไม่โพสต์ ไม่สร้างเอกสาร (บิลเพี้ยนห้ามเข้าบัญชี) ──
   const lines = input.lines;
@@ -268,16 +279,22 @@ export async function applyExternalSale(input: {
   const creditContactId = input.onAccount && input.payMethods.some((p) => p.channel === "ON_ACCOUNT") ? await posCreditContact(ctx, input.onAccount.partyId, input.buyer) : null;
   // POS P2.9b ▸ R5: ขา Dr 2110 ของแถวมัดจำลดด้วย depositVat (ส่วนที่เป็น VAT จ่ายไปแล้วตอนรับมัดจำ) · depositVat 0 = บรรทัดเดิม ◂
   let depVatLeft = depositVat;
+  let svVatLeft = svVat; // TAXOPT F1 ◂
   const drLines = input.payMethods.map((p) => {
-    const cut = p.channel === "DEPOSIT" ? Math.min(depVatLeft, p.amountSatang) : 0;
+    let cut = p.channel === "DEPOSIT" ? Math.min(depVatLeft, p.amountSatang) : 0;
     depVatLeft -= cut;
+    if (p.channel === "STORED_VALUE" && svVatLeft > 0) {
+      const c2 = Math.min(svVatLeft, p.amountSatang);
+      svVatLeft -= c2;
+      cut += c2;
+    }
     return {
       key: channelToKey(p.channel),
       amountSatang: p.amountSatang - cut,
       ...(p.channel === "PLATFORM" && platformContactId ? { contactId: platformContactId } : {}),
       ...(p.channel === "ON_ACCOUNT" && creditContactId ? { contactId: creditContactId } : {}), // POS P3.6 ◂
     };
-  }).filter((l) => l.amountSatang > 0 || depositVat === 0);
+  }).filter((l) => l.amountSatang > 0 || prepaidVat === 0);
 
   // ถอด VAT จากฝั่งบริการด้วยอัตราส่วนเดียวกับทั้งบิล แล้ว clamp ไม่ให้เกินฐานรวม
   const svcGross = Math.min(Math.max(0, Math.round(input.serviceGrossSatang ?? 0)), gross - onBehalf);
@@ -350,6 +367,8 @@ export async function applyExternalSale(input: {
   if (creditContactId && input.onAccount) return { posted, ...(await posCreditInvoiceLayer(ctx, input, lines, creditContactId, { vatRegistered, vatRateBp, ...(t18 && vatRegistered ? { vatSatang: vatFull } : {}) })), creditInvoice: true as const, ...zeroMark };
   const full = !!input.buyer && vatRegistered && posAbbreviatedInvoice && vat > 0 && (await bookTaxIdOf(link.systemId)) !== "";
   if (!lines || lines.length === 0 || (!posAbbreviatedInvoice && !full)) return { posted, ...zeroMark };
+  // TAXOPT F1 ▸ บิลที่บัตรแลกบริการจ่ายครบ = ไม่มีมูลค่าขายใหม่/ใบกำกับใบที่สอง (ใบกำกับออกตอนขายบัตรแล้ว · CVI §8 "ตอนใช้ไม่ออกซ้ำ") ⇒ ไม่มีชั้นเอกสาร ◂
+  if ((input.storedValueGrossSatang ?? 0) > 0 && (input.storedValueGrossSatang ?? 0) + (input.depositGrossSatang ?? 0) >= gross - onBehalf) return { posted, ...zeroMark };
 
   const contactId = full ? await resolveBuyerContact(ctx, input.buyer!) : await resolveExternalSaleContact(ctx, input.customer);
   const map = await resolveProductIdsForExternalSale(ctx.systemId, {
@@ -390,6 +409,9 @@ export async function applyExternalSale(input: {
     ...(full ? { fullTaxInvoice: true, buyer: input.buyer } : {}), // POS P1.13 ▸ R2 · fix F4 สำเนาผู้ซื้อตามที่กรอก ◂
     // POS P2.9b ▸ มติ 15: หักมัดจำ (gross) + VAT สุทธิ ◂
     ...(input.depositGrossSatang && input.depositGrossSatang > 0 ? { depositDeductedSatang: input.depositGrossSatang, depositVatSatang: depositVat } : {}),
+    // TAXOPT F1 ▸ ส่วนที่บัตรแลกบริการจ่าย = หักออกจากเอกสารแบบมัดจำ (ภาษีของส่วนนั้นอยู่ในใบกำกับตอนขายบัตร) ◂
+    ...(input.storedValueGrossSatang && input.storedValueGrossSatang > 0 && !(input.depositGrossSatang && input.depositGrossSatang > 0) ? { depositDeductedSatang: input.storedValueGrossSatang, depositVatSatang: svVat } : {}),
+    ...(input.storedValueGrossSatang && input.storedValueGrossSatang > 0 && input.depositGrossSatang && input.depositGrossSatang > 0 ? { depositDeductedSatang: input.depositGrossSatang + input.storedValueGrossSatang, depositVatSatang: prepaidVat } : {}),
   });
   // POS P2.9b ▸ fix4 มติ 3 (R4 F1 / hunter N4): บิล zero entry ไม่มี JV — เอกสารคือร่องรอยเดียวของบิลในบัญชี ⇒ สร้างเอกสารไม่สำเร็จ = โยน (คิวลองใหม่ · upsert idempotent ต่อ refId ·
   //   เครื่องหมาย zero entry มีแล้วไม่เขียนซ้ำ) แทนการจบ DONE โดยไม่มีเอกสาร · "ไม่โยน" ของ fix3 มติ 1 ใช้กับ JV ว่างเท่านั้น · บิลอื่น = ทางเดิม ◂
@@ -670,6 +692,13 @@ export async function applyExternalRefund(input: {
   vatSatang?: number;
   /** POS P2.9b ▸ fix4 มติ 2 (เพิ่มล้วน): บิลเดิมจ่ายด้วยมัดจำ (VAT ส่วนนั้นออกไปแล้วตอนรับมัดจำ) — VAT ของใบคืนใช้ตามที่ส่งมาแม้สมุดเลิกจด VAT ภายหลัง ◂ */
   depositPaid?: boolean;
+  /**
+   * TAXOPT F1 (เพิ่มล้วน · ไม่ส่ง = เดิมทุกไบต์) — ส่วนที่คืนกลับเข้าบัตรแลกบริการที่ระบุ: storedValueGrossSatang = ยอด (รวม VAT) ที่คืนเข้าบัตร SS ·
+   *   storedValueVatSatang = ส่วนภาษีที่ออกตอนขายบัตรซึ่งกลับไปค้างกับบัตร ⇒ Cr 2110 / Dr รายได้ ลดเท่านี้ (ไม่แตะภาษีขาย) ·
+   *   ใบลดหนี้ไม่รวมส่วนของบัตร (ใบกำกับของบิลก็ไม่รวม — ภาษีส่วนนั้นอยู่ในใบกำกับตอนขายบัตร) ◂
+   */
+  storedValueGrossSatang?: number;
+  storedValueVatSatang?: number;
 }): Promise<{ posted: boolean; reason?: string; docId?: string }> {
   // ไม่ผูก = จบเงียบ · ความล้มของ GL (งวดปิด/ผังไม่ครบ) โยนต่อแบบ applyExternalSale ⇒ คิวลองใหม่ ไม่ปิดเงียบ ๆ
   const link = await findAccountLinkForPos(input.tenantId, input.sourceSystemId);
@@ -698,7 +727,10 @@ export async function applyExternalRefund(input: {
   const onBehalf = t18 ? lines.filter((l) => treatmentOf(l.vatTreatment) === "ON_BEHALF").reduce((n, l) => n + t18Amt(l), 0) : 0;
   const stdGross = t18 ? lines.filter((l) => treatmentOf(l.vatTreatment) === "STANDARD").reduce((n, l) => n + t18Amt(l), 0) : gross;
   const vat = explicitVat !== null ? explicitVat : vatRegistered ? splitIncludedVat(stdGross, vatRateBp).vatSatang : 0;
-  const base = gross - onBehalf - vat;
+  // TAXOPT F1 ▸ ส่วนภาษีที่กลับไปค้างกับบัตรแลกบริการ (ไม่เกินแถว STORED_VALUE) ◂
+  const svRowsR = input.payMethods.filter((p) => p.channel === "STORED_VALUE").reduce((n, p) => n + p.amountSatang, 0);
+  const svVatR = Number.isInteger(input.storedValueVatSatang) && input.storedValueVatSatang! > 0 ? Math.min(input.storedValueVatSatang!, svRowsR) : 0;
+  const base = gross - onBehalf - vat - svVatR;
   const svcGross = Math.min(Math.max(0, Math.round(input.serviceGrossSatang ?? 0)), gross - onBehalf);
   const svcBase = gross - onBehalf > 0 ? Math.min(base, Math.round((base * svcGross) / (gross - onBehalf))) : 0;
   // คืนได้เฉพาะเงินสด/ธนาคาร (มัดจำ/ลงห้อง ถูกปฏิเสธตั้งแต่ POS — R5) · ที่เหลือ = ธนาคาร
@@ -720,6 +752,13 @@ export async function applyExternalRefund(input: {
         ? { key: "DEPOSIT_RECEIVED" as const, amountSatang: p.amountSatang }
         : { key: (p.channel === "CASH" ? "CASH" : "BANK") as "CASH" | "BANK", amountSatang: p.amountSatang },
   );
+  // TAXOPT F1 ▸ ตัดส่วนภาษีของบัตรแลกบริการออกจากขา Cr 2110 (ตามลำดับแถว) ◂
+  for (let left = svVatR, i = 0; left > 0 && i < crLines.length; i++) {
+    if (input.payMethods[i]!.channel !== "STORED_VALUE") continue;
+    const cut = Math.min(left, crLines[i]!.amountSatang);
+    crLines[i]!.amountSatang -= cut;
+    left -= cut;
+  }
   if (onBehalf > 0) await ensureAccounting(ctx);
   const drExtra = onBehalf > 0 ? [{ accountId: await resolveMapping(ctx, "COLLECTED_ON_BEHALF"), amountSatang: onBehalf, note: "คืนเงินเก็บแทน (นอกฐาน VAT)" }] : undefined;
   const res = await postExternalRefund(ctx, { refId: input.refId, date: input.occurredAt, baseSatang: base, vatSatang: vat, serviceBaseSatang: svcBase, crLines, ...(drExtra ? { drExtra } : {}) });
@@ -731,11 +770,15 @@ export async function applyExternalRefund(input: {
   const map = await resolveProductIdsForExternalSale(ctx.systemId, { itemIds: lines.map((l) => l.itemId ?? "").filter(Boolean), productIds: [] });
   const docSrc = t18 ? lines.filter((l) => treatmentOf(l.vatTreatment) !== "ON_BEHALF") : lines; // ACC T1.8 ◂
   if (docSrc.length === 0) return { posted };
-  const docLines: ExternalSaleDocLine[] = docSrc.map((l) => ({
+  // TAXOPT F1 ▸ ส่วนที่คืนเข้าบัตรแลกบริการ = ไม่อยู่ในใบลดหนี้ (เกลี่ยเป็นส่วนลดของบรรทัดตามสัดส่วน · ครบทั้งใบ = ไม่มีใบลดหนี้) ◂
+  const svGrossR = Math.max(0, Math.min(gross - onBehalf, Math.round(input.storedValueGrossSatang ?? 0)));
+  if (svGrossR > 0 && svGrossR >= gross - onBehalf) return { posted };
+  const svCut = svGrossR > 0 ? allocateLargestRemainder(docSrc.map((l) => l.qty * l.unitPriceSatang - (l.discountSatang ?? 0)), svGrossR) : docSrc.map(() => 0);
+  const docLines: ExternalSaleDocLine[] = docSrc.map((l, i) => ({
     description: l.name,
     qty: l.qty,
     unitPrice: l.unitPriceSatang,
-    discount: l.discountSatang ?? 0,
+    discount: (l.discountSatang ?? 0) + svCut[i]!,
     vatRateBp: t18 ? docRateOfTreatment(treatmentOf(l.vatTreatment)) : null,
     productId: (l.itemId ? map.byItemId.get(l.itemId) : undefined) ?? null,
   }));
@@ -752,7 +795,7 @@ export async function applyExternalRefund(input: {
     vatMode: cnVat ? "INCLUDE" : "NONE",
     vatRegistered: cnVat,
     vatRateBp,
-    grandTotalSatang: gross - onBehalf,
+    grandTotalSatang: gross - onBehalf - svGrossR, // TAXOPT F1 ◂
     ...(explicitVat !== null ? { vatSatang: explicitVat } : t18 && cnVat ? { vatSatang: vat } : {}), // POS P1.16 ▸ CD-O8: เอกสาร = ใบคืน POS = JV ◂ · ACC T1.8 ◂
     reason,
     note: input.docNo ? `คืนเงินหน้าร้าน POS · ใบคืน ${input.docNo}${abb?.docNo ? ` · อ้างใบเสร็จ ${abb.docNo}` : ""}` : "คืนเงินหน้าร้าน POS",
@@ -760,6 +803,21 @@ export async function applyExternalRefund(input: {
   });
   if (!doc.ok) return { posted, reason: doc.reason };
   return { posted, docId: doc.docId };
+}
+
+/** TAXOPT F1 ▸ เกลี่ย total ตามสัดส่วน weights (largest remainder · Σ = total พอดี · ไม่เกิน weight) */
+function allocateLargestRemainder(weights: number[], total: number): number[] {
+  const W = weights.reduce((n, w) => n + Math.max(0, w), 0);
+  if (W <= 0) return weights.map(() => 0);
+  const raw = weights.map((w) => (Math.max(0, w) * total) / W);
+  const out = raw.map((x) => Math.floor(x));
+  let rest = total - out.reduce((n, x) => n + x, 0);
+  const order = raw.map((x, i) => [x - Math.floor(x), i] as const).sort((a, b) => b[0] - a[0] || a[1] - b[1]);
+  for (let k = 0; rest > 0 && k < order.length; k++, rest--) {
+    const j = order[k]![1];
+    out[j] = out[j]! + 1;
+  }
+  return out;
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -860,6 +918,11 @@ export async function applyExternalChannelCommission(input: {
  * POS P1.8 F8 — บิล POS นี้ลง JV ขายแล้วหรือยัง (คีย์ PosSale#<refId>#PAID ของสมุดที่ผูกกับ POS)
  * null = ไม่ผูกบัญชี (ไม่มีอะไรให้ลง) · ใช้ตัดสินว่าตัวรับคืนเงินต้องลงบิลเดิมแทน pos.sale.paid ที่ข้ามไปหรือไม่
  */
+/** TAXOPT-REVIEW ข้อ 14 ▸ สมุดบัญชีที่จุดขายนี้ลงอยู่ (null = ไม่ผูก/ตัดการเชื่อม) — ใช้ตัดสินบัตรแลกบริการข้ามสมุด ◂ */
+export async function posBookId(tenantId: string, posSystemId: string): Promise<string | null> {
+  return (await findAccountLinkForPos(tenantId, posSystemId))?.systemId ?? null;
+}
+
 export async function posSalePosted(input: { tenantId: string; sourceSystemId: string; refId: string }): Promise<boolean | null> {
   const link = await findAccountLinkForPos(input.tenantId, input.sourceSystemId);
   if (!link) return null;
@@ -930,11 +993,62 @@ export async function postGiftCardSale(input: {
 export async function giftCardSaleEntryId(input: {
   tenantId: string;
   sourceSystemId: string;
-  refType?: "GiftCard" | "GiftCardTxn";
+  refType?: "GiftCard" | "GiftCardTxn" | "PosSale"; // TAXOPT F1 ▸ PosSale = บัตรแลกบริการที่ระบุ ◂
   refId: string;
 }): Promise<string | null> {
   const ctx = await giftCardCtx(input.tenantId, input.sourceSystemId);
   return ctx ? giftCardSaleEntryIdGl(ctx, input.refType ?? "GiftCard", input.refId) : null;
+}
+
+/**
+ * TAXOPT F1 ▸ ขายบัตรแลกบริการที่ระบุ (CVI §8 แถวแรก [V] — ภาษีขาย + ใบกำกับตอนรับเงินขายบัตร):
+ *   JV คีย์ PosSale#<บิลขายบัตร>#GIFTCARD_SOLD = Dr ช่องทางเงิน G / Cr 2110 (G − V) / Cr ภาษีขาย V (V = VAT บนบิล POS ที่ createSale ถอดไว้)
+ *   ชั้นเอกสาร = ใบกำกับภาษีอย่างย่อของบิลขายบัตร (กติกาเดียวกับบิล POS: สมุดจด VAT + เปิดใบกำกับอย่างย่อจาก POS + มีเลขผู้เสียภาษี + V > 0) —
+ *   รายงานภาษีขาย/ภ.พ.30 อ่านแถวนี้ในเดือนที่ขาย (ต้นทาง PosSale) · ไม่ผูกสมุด = unlinked ◂
+ */
+export async function postGiftCardServiceSale(input: {
+  tenantId: string;
+  sourceSystemId: string;
+  saleId: string;
+  receiptNo?: string | null;
+  cardNumber?: string | null;
+  occurredAt: Date;
+  satang: number;
+  vatSatang: number;
+  payMethods: GiftCardPayMethod[];
+}): Promise<GiftCardPostResult> {
+  const ctx = await giftCardCtx(input.tenantId, input.sourceSystemId);
+  if (!ctx) return { posted: false, reason: "unlinked" };
+  const { vatRegistered, vatRateBp, posAbbreviatedInvoice } = await vatConfigOf(ctx.systemId);
+  // สมุดเลิกจด VAT หลังขาย (คิวมาลงช้า) = ไม่มีภาษีขายในสมุด แต่ใช้ตามที่บิลถอดไว้ (กติกาเดียวกับมัดจำ POS P2.9b fix1 มติ 3)
+  const vat = Math.max(0, Math.min(input.satang, Math.round(input.vatSatang)));
+  const res = await postGiftCardSaleGl(ctx, {
+    refType: "PosSale",
+    refId: input.saleId,
+    date: input.occurredAt,
+    satang: input.satang,
+    vatSatang: vat,
+    drLines: input.payMethods.map((p) => ({ key: giftCardChannelKey(p.channel), amountSatang: p.amountSatang })),
+  });
+  if (vat > 0 && vatRegistered && posAbbreviatedInvoice && (await bookTaxIdOf(ctx.systemId)) !== "") {
+    await upsertExternalSaleDocument({
+      tenantId: ctx.tenantId,
+      systemId: ctx.systemId,
+      refSystemId: input.sourceSystemId,
+      refId: input.saleId,
+      docNo: input.receiptNo ?? null,
+      occurredAt: input.occurredAt,
+      contactId: null,
+      vatMode: "INCLUDE",
+      vatRegistered: true,
+      vatRateBp,
+      grandTotalSatang: input.satang,
+      note: `ขายบัตรแลกบริการ${input.cardNumber ? ` ${input.cardNumber}` : ""}${input.receiptNo ? ` · ใบเสร็จ ${input.receiptNo}` : ""} (ภาษีขายตอนขายบัตร · ตอนใช้ไม่ออกใบกำกับซ้ำ)`,
+      lines: [{ description: `บัตรแลกบริการ${input.cardNumber ? ` ${input.cardNumber}` : ""}`, qty: 1, unitPrice: input.satang, discount: 0, vatRateBp: null, productId: null }],
+      vatSatang: vat,
+    });
+  }
+  return "entryId" in res ? { posted: true, entryId: res.entryId } : { posted: false, reason: "posted-before" };
 }
 
 /** ใช้บัตรกำนัลชำระบิล → รับรู้รายได้ (Dr 2110 · Cr 4030) */
@@ -944,10 +1058,12 @@ export async function postGiftCardUse(input: {
   refId: string; // GiftCardTxn.id
   occurredAt: Date;
   satang: number;
+  /** TAXOPT F1 ▸ บัตรแลกบริการที่ระบุ: ส่วนภาษีที่ออกแล้วตอนขาย (ไม่ส่ง = บัตรมูลค่าเงิน · VAT ตอนใช้ตามเดิม) ◂ */
+  prepaidVatSatang?: number;
 }, tx?: Prisma.TransactionClient): Promise<GiftCardPostResult> {
   const ctx = await giftCardCtx(input.tenantId, input.sourceSystemId);
   if (!ctx) return { posted: false, reason: "unlinked" };
-  const res = await postGiftCardUseGl(ctx, { refId: input.refId, date: input.occurredAt, satang: input.satang }, tx);
+  const res = await postGiftCardUseGl(ctx, { refId: input.refId, date: input.occurredAt, satang: input.satang, ...(input.prepaidVatSatang !== undefined ? { prepaidVatSatang: input.prepaidVatSatang } : {}) }, tx);
   return "entryId" in res ? { posted: true, entryId: res.entryId } : { posted: false, reason: "posted-before" };
 }
 
@@ -1364,7 +1480,7 @@ export { PAYROLL_REF_TYPE, PAYROLL_ACCOUNTS, payrollAccrualTemplate, ensurePayro
 export { inventoryBookOf } from "./connections"; // audit 1214 R2 กลาง 17 ◂
 export { payrollBookOf, payrollLinkRemoved, linkPayrollBook, setPayrollLinkPosting, payrollOwnerOk, HR_LINK_OWNER, type PayrollBook } from "./connections"; // HR H3.7
 export { payrollEntryStateInTx, payrollMappingTypeOk } from "./gl"; // HR H3.7 ▸ fix r1 F3/F7 ◂
-export { journalEntryBookOf, payrollPayDatesInTx } from "./gl"; // audit 1214 REL §5 ▸ hr อ่านใบสำคัญผ่าน facade (H3.7 S1.4) ◂
+export { journalEntryBookOf, payrollPayDatesInTx, bookDayOpen /* TAXOPT-REVIEW ข้อ 9 ◂ */ } from "./gl"; // audit 1214 REL §5 ▸ hr อ่านใบสำคัญผ่าน facade (H3.7 S1.4) ◂
 
 // Perpetual inventory (WO Inventory→Account) — จุดเดียวที่ inventory เรียกลงบัญชีต้นทุนสต็อก
 // (idempotent ต่อ movementId · Dr=Cr เสมอ · ไม่มีระบบ ACCOUNT → inventory ข้ามก่อนถึงที่นี่)

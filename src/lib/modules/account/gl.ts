@@ -693,7 +693,7 @@ function splitByWeight(total: number, weights: number[]): number[] {
 async function invoiceParkSplit(
   ctx: GlCtx,
   db: Db,
-  doc: { id: string; vatMode: string; discountAmount: number; vatTiming: string; taxPointBasis: string | null },
+  doc: { id: string; vatMode: string; discountAmount: number; vatTiming: string; taxPointBasis: string | null; vatRounding?: string | null },
   total: number,
   vatRateBp: number,
 ): Promise<KindSplit> {
@@ -703,7 +703,7 @@ async function invoiceParkSplit(
     orderBy: { sortOrder: "asc" },
     select: { amount: true, vatRateBp: true, lineKind: true },
   });
-  const raw = rawVatByKind({ lines, vatMode: doc.vatMode, discountAmount: doc.discountAmount, vatRateBp, docTiming: timing });
+  const raw = rawVatByKind({ lines, vatMode: doc.vatMode, discountAmount: doc.discountAmount, vatRateBp, docTiming: timing, vatRounding: doc.vatRounding });
   return splitByKind(total, raw, kindFromTiming(timing));
 }
 
@@ -2703,6 +2703,8 @@ export async function postGiftCardSale(
     satang: number;
     drLines: { key: "CASH" | "BANK" | "DEPOSIT_RECEIVED" | "AR"; amountSatang: number }[];
     memo?: string;
+    /** TAXOPT F1 ▸ บัตรแลกบริการที่ระบุ: ภาษีขายตอนขาย (CVI §8 [V]) ⇒ Cr 2110 = satang − vat · Cr ภาษีขาย vat · ไม่ส่ง/0 = เดิมทุกไบต์ ◂ */
+    vatSatang?: number;
   },
   tx?: Tx,
 ): Promise<{ entryId: string } | { skipped: true }> {
@@ -2710,9 +2712,11 @@ export async function postGiftCardSale(
     const event = "GIFTCARD_SOLD";
     if (await alreadyPosted(ctx, `${o.refType}#${o.refId}#${event}`, db)) return { skipped: true };
 
+    const vat = Math.max(0, Math.min(o.satang, Math.round(o.vatSatang ?? 0)));
     const b = new Book(ctx, db);
     for (const l of o.drLines) b.dr(await b.id(l.key), l.amountSatang);
-    b.cr(await b.id("DEPOSIT_RECEIVED"), o.satang);
+    b.cr(await b.id("DEPOSIT_RECEIVED"), o.satang - vat);
+    if (vat > 0) b.cr(await b.id("VAT_OUTPUT"), vat);
 
     const entry = await commitEntry(
       ctx,
@@ -2723,7 +2727,7 @@ export async function postGiftCardSale(
         refType: o.refType,
         refId: o.refId,
         event,
-        memo: o.memo ?? "ขายบัตรกำนัล (รับเงินล่วงหน้า)",
+        memo: o.memo ?? (vat > 0 ? "ขายบัตรแลกบริการ (รับเงินล่วงหน้า · ภาษีขายตอนขาย)" : "ขายบัตรกำนัล (รับเงินล่วงหน้า)"),
       },
       b,
       db,
@@ -2745,12 +2749,27 @@ export async function giftCardSaleEntryId(ctx: GlCtx, refType: string, refId: st
 /** ใช้บัตรกำนัลชำระค่าสินค้า/บริการ → รับรู้รายได้ (Dr 2110 · Cr 4030) */
 export async function postGiftCardUse(
   ctx: GlCtx,
-  o: { refId: string; date: Date; satang: number; memo?: string },
+  o: { refId: string; date: Date; satang: number; memo?: string; /** TAXOPT F1 ▸ บัตรแลกบริการที่ระบุ: ส่วนภาษีที่ออกแล้วตอนขาย ⇒ Dr 2110 / Cr รายได้ = satang − ส่วนนี้ · ไม่มีภาษีขายตอนใช้ ◂ */ prepaidVatSatang?: number },
   tx?: Tx,
 ): Promise<{ entryId: string } | { skipped: true }> {
   return withTx(tx, async (db) => {
     const event = "GIFTCARD_USED";
     if (await alreadyPosted(ctx, `GiftCardTxn#${o.refId}#${event}`, db)) return { skipped: true };
+    // TAXOPT F1 ▸ บัตรแลกบริการที่ระบุ: การใช้ = ชำระบริการที่จ่ายล่วงหน้า (ภาษีขาย + ใบกำกับออกไปแล้วตอนขาย · CVI §8 [V]) ⇒ ไม่มี VAT ตอนใช้ ◂
+    if (o.prepaidVatSatang !== undefined) {
+      const net = o.satang - Math.max(0, Math.min(o.satang, o.prepaidVatSatang));
+      const b = new Book(ctx, db);
+      b.dr(await b.id("DEPOSIT_RECEIVED"), net);
+      b.cr(await b.id("INCOME_SERVICE"), net);
+      if (net === 0) return { skipped: true };
+      const entry = await commitEntry(
+        ctx,
+        { book: "GENERAL", journal: "DOC", date: o.date, refType: "GiftCardTxn", refId: o.refId, event, memo: o.memo ?? "ใช้บัตรแลกบริการ (รับรู้รายได้ · ภาษีออกแล้วตอนขายบัตร)" },
+        b,
+        db,
+      );
+      return { entryId: entry.id };
+    }
 
     // audit 1214 B2 ▸ ใช้บัตรนอก POS (REST giftcards.use) = VAT ตอนใช้ ฐานเต็มยอดที่ใช้ — กติกาเดียวกับแถวชำระ GIFT_CARD ของหน้าขาย (S2-B · P2.9 มติ 1)
     //   CVI §8 แถวสุดท้าย [U] ไม่มีข้อหารือ ⇒ เลือกทางที่ไม่ทำให้ภาษีขาด + DSC §3.5 (ขาย = หนี้สิน 2110 · ใช้ = รายได้) · เดิม Cr 4030 ทั้งก้อนไม่มี VAT
@@ -3113,6 +3132,19 @@ export async function journalEntryBookOf(tenantId: string, entryId: string): Pro
 }
 /** วันจ่ายจริงของรอบเงินเดือน = วันที่ของใบสำคัญจ่าย (refType hr-payroll · คีย์ …#pay · POSTED · ใบที่สร้างล่าสุด) ต่อ runId — ใน tx ของผู้เรียก
  *  (audit 1214 B2: ภ.ง.ด.1/1ก ตามวันจ่ายจริง) · รอบที่ไม่มีใบจ่าย = ไม่อยู่ใน Map */
+/**
+ * TAXOPT-REVIEW ข้อ 9 ▸ ลงรายการลงวันที่ `day` (YYYY-MM-DD) ในสมุดนี้ได้ไหม (อ่านอย่างเดียว · ด่านเดียวกับตอนลง: งวดปิด · ล็อกก่อนวันที่) —
+ *   ให้ HR บอกล่วงหน้าก่อนกลับรายการรอบเดิม แทนการไปล้มตอนอนุมัติรอบใหม่ ◂
+ */
+export async function bookDayOpen(tenantId: string, bookId: string, day: string): Promise<{ ok: true } | { ok: false; reason: "PERIOD_CLOSED" | "PERIOD_LOCKED" }> {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return { ok: true };
+  const p = await prisma.accountPeriod.findFirst({ where: { tenantId, systemId: bookId, periodKey: day.slice(0, 7) }, select: { status: true } });
+  if (p?.status === "CLOSED") return { ok: false, reason: "PERIOD_CLOSED" };
+  const s = await prisma.accountSettings.findFirst({ where: { tenantId, systemId: bookId }, select: { lockBeforeDate: true } });
+  if (s?.lockBeforeDate && isLockedDate(s.lockBeforeDate, new Date(`${day}T12:00:00+07:00`))) return { ok: false, reason: "PERIOD_LOCKED" };
+  return { ok: true };
+}
+
 export async function payrollPayDatesInTx(tenantId: string, runIds: string[], tx: RawReader): Promise<Map<string, Date>> {
   const ids = [...new Set(runIds.filter(Boolean))];
   if (!tenantId || ids.length === 0) return new Map();

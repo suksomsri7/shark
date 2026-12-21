@@ -48,6 +48,7 @@ import {
   WHT_CERT_VOID_REFUSAL, // audit 1214 S2-A (S2-H2) ◂
   assertDocRefs, // audit 1214 S2-A (R2 กลาง 2) ◂
   GROUP_HEAD_PAYMENT_REASON, // audit 1214 S3-H1 ◂
+  draftVatRoundingFor,
 } from "./service";
 // WO 8.1 — เครื่องออกเลขที่เอกสารร่วม (ที่เดียวทั้งรายรับ/รายจ่าย) + ตารางคำนำหน้ากลาง
 import { issueDocNo, peekDocNo, openDocNumbering, deferDocNo, finalizeDocNos } from "./doc-numbering";
@@ -663,6 +664,7 @@ export async function setExpenseDocDeposits(
         throw new Error("เอกสารชนิดนี้หักเงินมัดจำไม่ได้");
 
       await tx.accountDocumentRelation.deleteMany({ where: { systemId, toId: docId, type: "DEPOSIT_APPLY" } });
+      const vatRounding = await draftVatRoundingFor(tx, systemId, doc, settings.vatRounding); // TAXOPT F2 ◂
 
       const lineInputs = doc.lines.map((l) => ({
         description: l.description,
@@ -678,6 +680,7 @@ export async function setExpenseDocDeposits(
         vatMode: doc.vatMode,
         vatRegistered: settings.vatRegistered,
         vatRateBp: settings.vatRateBp,
+        vatRounding,
       }).grandTotal;
 
       let total = 0;
@@ -710,10 +713,12 @@ export async function setExpenseDocDeposits(
         vatMode: doc.vatMode,
         vatRegistered: settings.vatRegistered,
         vatRateBp: settings.vatRateBp,
+        vatRounding,
       });
       await tx.accountDocument.update({
         where: { id: docId },
         data: {
+          vatRounding,
           depositDeducted: total,
           subTotal: totals.subTotal,
           vatAmount: totals.vatAmount,
@@ -792,6 +797,7 @@ export async function createExpenseDoc(input: {
         depositDocId = depositDeducted > 0 ? dep.id : null;
       }
     }
+    const vatRounding = await draftVatRoundingFor(tx, input.systemId, { docType: input.docType, sourceDocId: input.sourceDocId }, settings.vatRounding); // TAXOPT F2 ◂
     const totals = computeTotals({
       lines: input.lines,
       discountAmount: input.discountAmount,
@@ -799,6 +805,7 @@ export async function createExpenseDoc(input: {
       vatMode,
       vatRegistered: settings.vatRegistered,
       vatRateBp: settings.vatRateBp,
+      vatRounding,
     });
     const doc = await tx.accountDocument.create({
       data: {
@@ -811,6 +818,7 @@ export async function createExpenseDoc(input: {
         dueDate: input.dueDate ?? null,
         contactId: input.contactId ?? null,
         vatMode,
+        vatRounding,
         vatTiming,
         taxPointBasis: vatTiming,
         discountAmount: input.discountAmount ?? 0,
@@ -1001,6 +1009,7 @@ export async function updateExpenseDoc(
       // WO 1.2: ยอดหักมัดจำที่เลือกไว้ตอนสร้างต้องอยู่ในสูตรด้วย ไม่งั้นแก้ร่างแล้ว grandTotal เด้งกลับเป็นยอดก่อนหัก
       // (แก้บรรทัดจนยอดเอกสารเล็กกว่ามัดจำ → clamp ทั้งเอกสารและ relation ให้เท่ากัน กัน GL ไม่ balance ตอนออก)
       let depositDeducted = doc.depositDeducted;
+      const vatRounding = await draftVatRoundingFor(tx, systemId, doc, settings.vatRounding); // TAXOPT F2 ▸ ร่างคิดใหม่ตามค่าปัจจุบันของสมุด ◂
       if (depositDeducted > 0) {
         const gross = computeTotals({
           lines: lineInputs,
@@ -1008,6 +1017,7 @@ export async function updateExpenseDoc(
           vatMode,
           vatRegistered: settings.vatRegistered,
           vatRateBp: settings.vatRateBp,
+          vatRounding,
         }).grandTotal;
         if (depositDeducted > gross) {
           depositDeducted = gross;
@@ -1024,10 +1034,12 @@ export async function updateExpenseDoc(
         vatMode,
         vatRegistered: settings.vatRegistered,
         vatRateBp: settings.vatRateBp,
+        vatRounding,
       });
       await tx.accountDocument.update({
         where: { id },
         data: {
+          vatRounding,
           depositDeducted,
           subTotal: totals.subTotal,
           vatAmount: totals.vatAmount,
@@ -1937,6 +1949,7 @@ export async function convertPurchaseOrder(
           docType: toDocType,
           status: "DRAFT",
           direction: "IN",
+          vatRounding: source.vatRounding, // TAXOPT F2 ▸ ยอดคัดลอกจากใบสั่งซื้อ = วิธีปัดเดียวกัน ◂
           issueDate: new Date(),
           contactId: source.contactId,
           vatMode: source.vatMode,

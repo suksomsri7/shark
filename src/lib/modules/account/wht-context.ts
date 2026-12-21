@@ -47,7 +47,7 @@ export function whtPanelContextFrom(legal: BookLegal, doc: WhtDocContext, date: 
       ewht: cellOf(legal, date, c.code, payer, recipient, "EWHT"),
     };
   }
-  const b = docWhtBase({ lines: doc.lines, discountAmount: doc.discountAmount, vatMode: doc.vatMode });
+  const b = docWhtBase({ lines: doc.lines, discountAmount: doc.discountAmount, vatMode: doc.vatMode, vatRounding: doc.vatRounding });
   const full = doc.depositDeducted > 0 && doc.grandTotal + doc.depositDeducted > 0 ? Math.round((b.base * doc.grandTotal) / (doc.grandTotal + doc.depositDeducted)) : b.base;
   const min = whtMinimumAt(bkkYmd(date));
   return {

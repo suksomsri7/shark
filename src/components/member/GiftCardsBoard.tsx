@@ -161,7 +161,13 @@ export function GiftCardsBoard(props: GiftCardsBoardProps) {
               )}
               {rows.map((r) => (
                 <tr key={r.id} data-testid={`giftcards-row-${r.id}`} style={{ borderTop: "1px solid var(--color-line)" }}>
-                  <td className="px-4 py-2 font-medium">{r.numberMasked}</td>
+                  <td className="px-4 py-2 font-medium">
+                    {r.numberMasked}
+                    {/* TAXOPT F1 ▸ ชนิดบัตรตอนขาย ◂ */}
+                    <span data-testid={`giftcards-row-type-${r.id}`} className="block text-xs font-normal" style={{ color: "var(--color-muted)" }}>
+                      {r.vatTiming === "SPECIFIED_SERVICE" ? "บัตรแลกบริการ · VAT ตอนขาย" : "บัตรมูลค่าเงิน · VAT ตอนใช้"}
+                    </span>
+                  </td>
                   <td className="px-4 py-2">{r.buyerName}</td>
                   <td className="px-4 py-2">{r.ownerName}</td>
                   <td className="px-4 py-2 text-right">{formatBaht(r.initialSatang)}</td>

@@ -208,7 +208,7 @@ export async function invoiceTaxPointView(ctx: Ctx, docId: string): Promise<Invo
   if (!settings.vatRegistered || doc.vatMode === "NONE") return null;
   const st = { goodsOnIssue: settings.doc.autoTaxInvoice.goodsOnIssue, mode: settings.doc.autoTaxInvoice.mode };
   const timing = doc.taxPointBasis ?? doc.vatTiming;
-  const raw = rawVatByKind({ lines: doc.lines, vatMode: doc.vatMode, discountAmount: doc.discountAmount, vatRateBp: settings.vatRateBp, docTiming: timing });
+  const raw = rawVatByKind({ lines: doc.lines, vatMode: doc.vatMode, discountAmount: doc.discountAmount, vatRateBp: settings.vatRateBp, docTiming: timing, vatRounding: doc.vatRounding });
   const kinds = { goods: doc.lines.some((l) => (l.lineKind ?? kindFromTiming(timing)) === "GOODS"), service: doc.lines.some((l) => (l.lineKind ?? kindFromTiming(timing)) === "SERVICE") };
   const hint = doc.docType === "INVOICE" ? taxPointHintTh(doc.autoTaxInvoice, st, kinds) : "";
   if (doc.status === "DRAFT") {

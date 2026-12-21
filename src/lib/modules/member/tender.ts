@@ -41,8 +41,28 @@ export function lockTenderCards(tx: Tx, giftCardIds: string[]) {
 }
 
 /** R3 R7 — ตัดยอดของแถวชำระใน tx ของบิล (USE refType PosPayment · ไม่ลงบัญชีเอง — มติ 1) */
-export function useGiftCardTender(tenantId: string, input: { giftCardId: string; satang: number; saleId: string; paymentId: string; byUserId?: string | null }, tx: Tx) {
+export function useGiftCardTender(tenantId: string, input: { giftCardId: string; satang: number; saleId: string; paymentId: string; byUserId?: string | null; vatSatang?: number }, tx: Tx) {
   return giftcard.useTender(tenantId, input, tx);
+}
+
+/** TAXOPT F1 ▸ ส่วนภาษีขาย (ออกแล้วตอนขายบัตรแลกบริการ) ที่แถวชำระ `satang` จากบัตรนี้พาไป — ผู้เรียกถือล็อกแถวบัตร (lockTenderCards) · บัตรมูลค่าเงิน = 0 ◂ */
+export function giftCardTenderVat(tx: Tx, giftCardId: string, satang: number, usePosSystemId?: string | null /* TAXOPT-REVIEW ข้อ 14 ◂ */): Promise<number> {
+  return giftcard.serviceVatOnUse(tx, giftCardId, satang, usePosSystemId);
+}
+
+/** TAXOPT F1 ▸ บิลนี้ชำระด้วยบัตรแลกบริการที่ระบุเท่าไร (Σ ยอด/ภาษีของ USE แถวชำระ − ที่คืนเข้าบัตรด้วย void) — อ่านอย่างเดียว · ไม่มี = 0/0 ◂ */
+export function giftCardServiceTenderOfSale(tenantId: string, saleId: string, db?: Tx) {
+  return giftcard.serviceTenderOfSale(tenantId, saleId, db);
+}
+
+/** TAXOPT F1 ▸ ใบคืน POS นี้คืนเข้าบัตรแลกบริการที่ระบุเท่าไร (ยอด + ส่วนภาษีที่กลับเข้าบัตร) — อ่านอย่างเดียว ◂ */
+export function giftCardServiceRestoreOfRefund(tenantId: string, refundSaleId: string, db?: Tx) {
+  return giftcard.serviceRestoreOfRefund(tenantId, refundSaleId, db);
+}
+
+/** TAXOPT F1 ▸ บัตรใบนี้เป็นบัตรแลกบริการที่ระบุไหม (อ่านอย่างเดียว) ◂ */
+export function giftCardIsSpecifiedService(tenantId: string, giftCardId: string, db?: Tx) {
+  return giftcard.isSpecifiedService(tenantId, giftCardId, db);
 }
 
 /** R5 (มติ 10) — void บิล: ย้อน USE ของแถวชำระทุกรายการ (idempotent ต่อ USE · walk-in ได้ · ไม่มี JV) */
@@ -61,7 +81,7 @@ export function giftCardRefundable(tenantId: string, giftCardId: string, db?: Tx
 }
 
 /** R6 — คืนเงินเข้าบัตรเดิมใน tx ของใบคืน */
-export function refundToGiftCard(tenantId: string, input: { giftCardId: string; satang: number; idempotencyKey: string; refundSaleId: string; byUserId?: string | null }, tx: Tx) {
+export function refundToGiftCard(tenantId: string, input: { giftCardId: string; satang: number; idempotencyKey: string; refundSaleId: string; byUserId?: string | null; sourceSaleId?: string | null /* TAXOPT-REVIEW ข้อ 7 ◂ */ }, tx: Tx) {
   return giftcard.refundToCard(tenantId, input, tx);
 }
 

@@ -37,6 +37,10 @@ export {
   storeCreditCardOf,
   lockTenderCards,
   useTender,
+  serviceVatOnUse, // TAXOPT F1 ◂
+  serviceTenderOfSale, // TAXOPT F1 ◂
+  serviceRestoreOfRefund, // TAXOPT F1 ◂
+  isSpecifiedService, // TAXOPT F1 ◂
   refundTenderUse,
   tenderRefundable,
   refundToCard,
@@ -83,5 +87,7 @@ export {
   GIFTCARD_PIN_MAX_FAIL,
   GIFTCARD_PIN_LOCK_MINUTES,
   GIFTCARD_SETTINGS_DEFAULT,
+  GIFTCARD_VAT_TIMINGS, // TAXOPT F1 ◂
+  SPECIFIED_SERVICE_RELOAD_MSG, // TAXOPT F1 ◂
   maskNumber,
 } from "./service";

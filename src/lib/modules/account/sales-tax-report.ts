@@ -295,6 +295,7 @@ export async function salesTaxReport(
     status: true,
     issueDate: true,
     vatMode: true,
+    vatRounding: true, // TAXOPT F2 ◂
     discountAmount: true,
     grandTotal: true,
     voidedAt: true,
@@ -440,11 +441,11 @@ export async function salesTaxReport(
 
     let parts: RatePart[];
     if (sameMonthCancel) {
-      const p = rateGroupsOf(doc ? { vatMode: doc.vatMode, discountAmount: doc.discountAmount, grandTotal: doc.grandTotal + tipGross, lines: doc.lines } : null, 0, stdRateBp, { sign, grossFallback: meta ? meta.grandTotalSatang + tipGross : undefined });
+      const p = rateGroupsOf(doc ? { vatMode: doc.vatMode, discountAmount: doc.discountAmount, grandTotal: doc.grandTotal + tipGross, lines: doc.lines, vatRounding: doc.vatRounding } : null, 0, stdRateBp, { sign, grossFallback: meta ? meta.grandTotalSatang + tipGross : undefined });
       parts = (p.length ? p : [{ rateBp: stdRateBp, base: 0, vat: 0 }]).map((x) => ({ rateBp: x.rateBp, base: 0, vat: 0 }));
     } else {
       parts = rateGroupsOf(
-        doc ? { vatMode: doc.vatMode, discountAmount: doc.discountAmount, grandTotal: doc.grandTotal + tipGross, lines: doc.lines } : null,
+        doc ? { vatMode: doc.vatMode, discountAmount: doc.discountAmount, grandTotal: doc.grandTotal + tipGross, lines: doc.lines, vatRounding: doc.vatRounding } : null,
         s.vat,
         stdRateBp,
         { sign, grossFallback: meta ? meta.grandTotalSatang + tipGross : undefined },

@@ -15,6 +15,8 @@ import { HrDateField } from "./date-fields"; // HR H3.7 ◂ // HR VIS-5e · B �
 import { OPENING_TEXT } from "./payroll-opening-rules"; // HR H3.4-YTD ▸ ข้อความคงที่ของ OPENING_OVERLAP (สร้าง/คิดใหม่) ◂
 // HR VIS-5e · B ◂ L11: the excluded-headcount note is hr.run2.excluded (th = PAY_SCOPE_EXCLUDED_TEXT) — the constant stays for the CSV (reports.ts)
 import { MONEY2_TEXT } from "./payroll"; // HR MONEY-2 ▸ R7: ข้อความปฏิเสธ REFUND_BOUND · refundStuck · RUN_LIMIT ◂
+import { PAY_YEAR_TEXT } from "./payroll"; // TAXOPT F3 ◂
+import { PayYearDialog, PayYearCatchUpNote, type PayYearAsk } from "./payroll-pay-year-ui"; // TAXOPT F3 ◂ · TAXOPT-REVIEW ข้อ 12 ◂
 import { runFigures, workedDaysOf } from "./pay-run-view"; // HR VIS-5a ▸ stored-value figures of the run screen (Q1 · Q2) ◂
 import { dayLabel, periodLabel } from "./period-label"; // HR VIS-5a ◂
 import { canUseBankFiles } from "./bank-files/service"; // HR VIS-5a ▸ doc links only where the docs gates pass ◂
@@ -41,6 +43,7 @@ export const RUN2_MSG: Record<string, string> = Object.fromEntries([
   ...Object.entries(H37_TEXT).map(([k, v]) => [`b.${k}`, v]), // HR H3.7 ◂
   ...Object.entries(H37_CODE_TEXT).map(([k, v]) => [`c.${k}`, v]), // HR H3.7 ◂
   ...Object.entries(OPENING_TEXT).map(([k, v]) => [`y.${k}`, v]), // HR H3.4-YTD ◂
+  ...Object.entries(PAY_YEAR_TEXT).map(([k, v]) => [`t.${k}`, v]), // TAXOPT F3 ◂
   ...Object.entries(MONEY2_TEXT).map(([k, v]) => [`m.${k}`, v]), // HR MONEY-2 ▸ R7: กลับรายการ (REFUND_BOUND · refundStuck) · สร้าง/ดึงข้อมูลใหม่ (RUN_LIMIT) ◂
 ]);
 export const run2MsgCode = (reason: string | undefined) => (reason ? (Object.entries(RUN2_MSG).find(([, v]) => v === reason)?.[0] ?? "failed") : "failed");
@@ -74,7 +77,7 @@ const stepOf = (status: string, journal: boolean) => (status === "DRAFT" ? 1 : s
 //   header (title · sub-line · sync/rebuild · add/deduct link) · period chips · stepper (390: "2/5 · review") ·
 //   KPI tiles (hero net) · one table (worked days · OT · status · totals row; columns hide by width, no scroller) · review <details> · action bar (sticky approve at 390) ·
 //   accounting callout (wording, no amounts) · drawer ?emp= (rows of the viewer's preview only) — figures = stored values (pay-run-view.ts) ◂
-export async function PayrollRunSection({ systemId, periodKey, runId, flash, flashOk, actions, emp = "" }: { systemId: string; periodKey: string; runId: string; flash: string; flashOk: boolean; actions: Run2Actions; emp?: string }) {
+export async function PayrollRunSection({ systemId, periodKey, runId, flash, flashOk, actions, emp = "", payYear = null }: { systemId: string; periodKey: string; runId: string; flash: string; flashOk: boolean; actions: Run2Actions; emp?: string; /** TAXOPT F3 ▸ กล่องเลือกเมื่อวันจ่ายจริงอยู่คนละปีภาษี (จาก ?r2=py) + action ของกล่อง ◂ */ payYear?: { ask: PayYearAsk; act: Act } | null }) {
   const auth = await requireTenant();
   const viewer = hrViewerOf(auth);
   const ctx = { tenantId: auth.active.tenantId, systemId };
@@ -293,6 +296,7 @@ export async function PayrollRunSection({ systemId, periodKey, runId, flash, fla
               ) : null}
             </p>
           </div>
+          {canMoney && v2run && status !== "REVERSED" && <PayYearCatchUpNote tenantId={ctx.tenantId} systemId={systemId} runId={String(run.id)} />}{/* TAXOPT-REVIEW ข้อ 12 ◂ */}
           {status !== "REVERSED" && <p className={`text-sm font-semibold md:hidden ${top}`}>{t("stepNow", { i: step + 1, label: t(STEPS[step]!) })}</p>}
           {status !== "REVERSED" && (
             <ol className="hidden items-center gap-2 rounded-2xl border border-[color:var(--color-line)] bg-[color:var(--color-stage)] p-3 md:flex" data-testid="hr-run2-steps" aria-label={t("steps")}>
@@ -544,6 +548,7 @@ export async function PayrollRunSection({ systemId, periodKey, runId, flash, fla
                     </button>
                   </form>
                 )}
+                {status === "APPROVED" && allRun && act.pay && payYear && <PayYearDialog systemId={systemId} runId={String(run.id)} periodKey={periodKey} ask={payYear.ask} pay={payYear.act} />}{/* TAXOPT F3 ◂ */}
                 {(status === "APPROVED" || status === "PAID") && allRun && act.reverse && (
                   <form action={act.reverse}>
                     {hidden({ runId: String(run.id), periodKey })}

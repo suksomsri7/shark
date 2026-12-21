@@ -22,6 +22,15 @@ enum GiftCardKind {
   STORE_CREDIT
 }
 
+// TAXOPT ▸ จุดเกิดภาษีขายของบัตร (common-vat-invoice §8):
+//   MONEY_VALUE = บัตรมูลค่าเงิน ใช้กับร้านผู้ออกเท่านั้น ไม่ระบุบริการ — ไม่มีข้อหารือ [U] ⇒ ทางเดิม: ขาย = หนี้สิน 2110 ไม่มี VAT · VAT ตอนใช้
+//   SPECIFIED_SERVICE = บัตร/คูปองแลกบริการที่ระบุของผู้ออกเอง — VAT + ใบกำกับตอนรับเงินขายบัตร · ตอนใช้ไม่ออกซ้ำ [V] (กค 0811/พ.02289 · กค 0811/พ.13044)
+//   ค่าของร้าน (GiftCardSettings) = ใช้กับบัตรที่จะขายต่อจากนี้ · ค่าบนบัตร (GiftCard) = สำเนาตอนขาย ไม่เปลี่ยนตามค่าของร้านภายหลัง ◂
+enum GiftCardVatTiming {
+  MONEY_VALUE
+  SPECIFIED_SERVICE
+}
+
 enum GiftCardTxnType {
   SELL
   USE
@@ -53,6 +62,10 @@ model GiftCard {
   status    GiftCardStatus @default(ACTIVE)
   expiresAt DateTime?
   kind      GiftCardKind   @default(GIFT) // POS P2.9 ▸ มติ 5 ◂
+  /// TAXOPT ▸ สำเนาชนิดภาษีตอนขาย (ค่าร้านเปลี่ยนภายหลังไม่กระทบ) · บัตรเดิมทั้งหมด = MONEY_VALUE ◂
+  vatTiming     GiftCardVatTiming @default(MONEY_VALUE)
+  /// TAXOPT ▸ ภาษีขายที่ออกตอนขายบัตร (สตางค์ · SPECIFIED_SERVICE ที่สมุดจด VAT เท่านั้น · อื่น ๆ = 0) ◂
+  saleVatSatang Int               @default(0)
 
   saleId          String? // PosSale.id ของบิลขายบัตร
   accountingDocId String? // AccountJournalEntry.id ตอนขาย — null = ขายตอน accountingLink ปิด (ห้ามลงบัญชีย้อนหลัง §11.6)
@@ -77,6 +90,8 @@ model GiftCardTxn {
   type         GiftCardTxnType
   satang       Int // มูลค่าของรายการ (TRANSFER/ADJUST = 0)
   balanceAfter Int // ยอดคงเหลือหลังรายการนี้ (ไม่ต้องบวกย้อนทั้งสาย)
+  /// TAXOPT ▸ ส่วนของภาษีขายตอนขายบัตรที่รายการนี้ปล่อย (USE) / คืนกลับเข้าบัตร (REFUND) — บัตร SPECIFIED_SERVICE เท่านั้น · อื่น ๆ = 0 ◂
+  vatSatang    Int @default(0)
 
   refType        String? // PosSale | Customer | SUSPEND | GiftCardTxn
   refId          String?
@@ -100,6 +115,8 @@ model GiftCardSettings {
   denominations  Int[]   @default([100000, 200000, 500000]) // ชิปมูลค่าบนหน้าขาย (สตางค์)
   transferable   Boolean @default(true)
   reloadable     Boolean @default(true)
+  /// TAXOPT ▸ ชนิดบัตรที่ร้านขาย (จุดเกิดภาษีขาย) — ค่าเริ่ม MONEY_VALUE = พฤติกรรมเดิม ◂
+  vatTiming      GiftCardVatTiming @default(MONEY_VALUE)
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt

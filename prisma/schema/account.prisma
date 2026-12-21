@@ -144,6 +144,8 @@ model AccountDocument {
   // ── ยอดเงิน (สตางค์) ──
   vatMode         AccountVatMode        @default(EXCLUDE)
   vatTiming       AccountVatTiming      @default(ON_ISSUE) // จุดรับรู้ภาษีขาย (สินค้า/บริการ)
+  /// TAXOPT F2 — วิธีปัด VAT ที่ใช้คิดยอดของใบนี้ (สำเนาจากสมุดตอนบันทึกร่าง · ใบที่ออกแล้วไม่เปลี่ยน) · null = ใบก่อน TAXOPT = LINE
+  vatRounding     AccountVatRounding?
   subTotal        Int                   @default(0) // Σ บรรทัดหลังส่วนลดบรรทัด (ฐานก่อน VAT)
   discountAmount  Int                   @default(0) // ส่วนลดท้ายบิล
   vatAmount       Int                   @default(0)
@@ -677,6 +679,8 @@ model AccountSettings {
   periodCloseDay       Int?
   /** จุดรับรู้ภาษีขายเริ่มต้น — ย้ายมาจาก docConfig.taxPointBasis (migration backfill ให้แล้ว) */
   vatTiming            AccountVatTiming @default(ON_ISSUE)
+  /** TAXOPT F2 ▸ วิธีปัด VAT ของเอกสารบัญชี (LINE = ต่อบรรทัด · ค่าเริ่ม = พฤติกรรมเดิม · DOCUMENT = ต่อเอกสาร) — มีผลกับเอกสารที่บันทึกหลังเปลี่ยน · บิล POS ใช้สูตรของ POS ◂ */
+  vatRounding          AccountVatRounding @default(LINE)
   /** ประเภทราคาเริ่มต้นของฟอร์มเอกสาร (null = ตามสถานะจด VAT เหมือนเดิม) */
   defaultPriceMode     AccountPriceMode?
   /** ล็อกข้อมูลก่อนวันที่นี้ (null = ไม่ล็อก) — บันทึก/แก้ไข/ยกเลิก รายการที่ลงวันที่ "ก่อน" วันนี้ไม่ได้ */
@@ -992,4 +996,10 @@ model AccountDocApproval {
 
   @@index([documentId, createdAt])
   @@index([systemId, action])
+}
+
+/// TAXOPT F2 — วิธีปัด VAT ของเอกสารบัญชี (skill CVI §20: ต่อบรรทัด/ต่อเอกสาร ไม่พบกฎ [U])
+enum AccountVatRounding {
+  LINE // VAT ต่อบรรทัด แล้วรวม (พฤติกรรมเดิม)
+  DOCUMENT // VAT ของฐานรวมต่ออัตรา แล้วเกลี่ยกลับลงบรรทัด
 }

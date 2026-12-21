@@ -252,8 +252,9 @@ function EditorBody(props: DocEditorV2Props) {
         vatRateBp: props.vatRateBp,
         docDiscount: value.docDiscount,
         depositDeductedSatang: depositDeducted,
+        vatRounding: props.vatRounding, // TAXOPT F2 ◂
       }),
-    [value.lines, value.priceMode, value.docDiscount, props.vatRegistered, props.vatRateBp, depositDeducted],
+    [value.lines, value.priceMode, value.docDiscount, props.vatRegistered, props.vatRateBp, props.vatRounding, depositDeducted],
   );
 
   // ── validation (inline + toast รวม) ──
