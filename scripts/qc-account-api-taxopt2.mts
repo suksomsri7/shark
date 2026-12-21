@@ -235,6 +235,52 @@ try {
     pending: /proposal|ข้อเสนอ/i.test(JSON.stringify(mc.json ?? {})) && !mc.json?.result?.isError,
     notApplied: (await prisma.giftCard.findUnique({ where: { id: cards[1].giftCardId } }))?.preRegUseVat === null,
   }), "listed + proposal", { m: [...mNames].filter((n) => /giftcard/.test(String(n))), a: aNames.has("account_set_vat_rounding"), mc: JSON.stringify(mc.json).slice(0, 400) });
+
+  // ═══ TAXOPT2 REVIEW-FIX — N2 · S6 · N4/S3 · S2(b) · N10 ═══
+  console.log("\n── R รอบแก้ตามผู้ตรวจ ──");
+  const kNoIssuer = await ak.createApiKey({ tenantId: tid }, "คีย์บัญชีไม่มีผู้ออก", { scopes: [...scopesMod.ACCOUNT_SCOPE_KEYS], systemId: SYS, createdById: owner.id });
+  await prisma.apiKey.update({ where: { id: kNoIssuer.id }, data: { createdById: null } });
+  const vrBefore = await vr();
+  const nAud = (await vrAudits()).length;
+  const pN = await accRest(kNoIssuer, "PATCH", "/settings/vat-rounding", { vatRounding: vrBefore === "LINE" ? "DOCUMENT" : "LINE" });
+  chk("TAXOPT2-A7", "N2: คีย์ที่ไม่รู้ผู้ออกคีย์ PATCH /settings/vat-rounding ⇒ 403 ข้อความไทย (ต้องมีผู้รับผิดชอบที่เป็นคน) · ค่าไม่เปลี่ยน · ไม่มี AuditLog ผู้กด null", all({
+    refused: pN.status === 403 && /ผู้ออกคีย์/.test(pN.json?.error?.message_th ?? ""),
+    same: (await vr()) === vrBefore,
+    noAudit: (await vrAudits()).length === nAud,
+  }), 403, { s: pN.status, e: pN.json?.error, vr: await vr() });
+
+  await G.setSettings(gctx, ownerMember, { vatTiming: "MONEY_VALUE", accountingLink: true, enabled: true, expiryMonths: 24, transferable: true, reloadable: true, denominations: [100_000, 200_000] });
+  const t6 = await runTool("member_giftcards_settings_set", { enabled: false, accountingLink: false, expiryMonths: 36, denominations: [50_000], transferable: false, reloadable: false });
+  const row6 = t6.proposalId ? await prisma.aiProposal.findUnique({ where: { id: t6.proposalId } }) : null;
+  const s6 = String(row6?.summary ?? "");
+  const cur6 = await G.getSettings(gctx);
+  chk("TAXOPT2-M6", "S6: การ์ดข้อเสนอ member_giftcards_settings_set บอก ก่อน → หลัง ของทุกช่องที่ส่ง (ภาษาไทย) + บรรทัดคำเตือนเมื่อปิดลงบัญชี / ปิดใช้บัตรกำนัล · ยังไม่เปลี่ยนจนกดยืนยัน", all({
+    enabled: /เปิดใช้บัตรกำนัล: เปิด → ปิด/.test(s6),
+    link: /ลงบัญชีการขายบัตร: เปิด → ปิด/.test(s6),
+    expiry: /อายุบัตร: 24 เดือน → 36 เดือน/.test(s6),
+    denoms: /มูลค่าบัตรสำเร็จรูป: ฿1,000, ฿2,000 → ฿500/.test(s6),
+    transfer: /โอนบัตรให้คนอื่น: ได้ → ไม่ได้/.test(s6),
+    reload: /เติมเงินบัตร: ได้ → ไม่ได้/.test(s6),
+    warnLink: /คำเตือน: ปิดลงบัญชี/.test(s6),
+    warnEnabled: /คำเตือน: ปิดใช้บัตรกำนัล/.test(s6),
+    pending: cur6.enabled === true && cur6.accountingLink === true,
+  }), "before → after", { s6 });
+  const t6b = await runTool("member_giftcards_settings_set", { expiryMonths: 24 });
+  const row6b = t6b.proposalId ? await prisma.aiProposal.findUnique({ where: { id: t6b.proposalId } }) : null;
+  chk("TAXOPT2-M6b", "S6: ช่องที่ไม่ได้ส่งไม่ขึ้นการ์ด · ค่าเท่าเดิมบอก (เท่าเดิม) · ไม่มีคำเตือนเมื่อไม่ได้ปิดอะไร", /อายุบัตร: 24 เดือน → 24 เดือน \(เท่าเดิม\)/.test(row6b?.summary ?? "") && !/คำเตือน|ลงบัญชีการขายบัตร|เปิดใช้บัตรกำนัล/.test(row6b?.summary ?? ""), "only sent fields", row6b?.summary);
+
+  // N4 / S3: การ์ด "ทุกใบที่ยังไม่เลือก" บอกจำนวน ณ ตอนเสนอ + มีผลกับทุกใบ ณ ตอนกดยืนยัน
+  chk("TAXOPT2-M7", "N4: การ์ดข้อเสนอ \"ทุกใบที่ยังไม่ได้เลือก\" (M4) บอกจำนวนตอนเสนอ (2 ใบ) และบอกว่ามีผลกับทุกใบที่ยังไม่เลือก ณ เวลาที่กดยืนยัน", /ตอนนี้ 2 ใบ/.test(row4?.summary ?? "") && /ณ เวลาที่กดยืนยัน/.test(row4?.summary ?? ""), "count on card", row4?.summary);
+  const prAll = await memRest(kMem, "POST", "/giftcards/pre-registration-vat", { allUndecided: true, decision: "CHARGE", reason: "เลือกทั้งหมดผ่าน REST" });
+  chk("TAXOPT2-M8", "S3: REST allUndecided ⇒ คำตอบบอกจำนวนจากเซิร์ฟเวอร์ (total 1 = ใบที่ยังไม่เลือกจริง · decided 1 · skipped 0)", prAll.status === 200 && prAll.json?.data?.total === 1 && prAll.json?.data?.decided === 1 && prAll.json?.data?.skipped === 0, { total: 1, decided: 1, skipped: 0 }, prAll.json);
+  // S2(b): การ์ดข้อเสนอของบัตรหนึ่งใบบอกวันที่ขาย + สมุดที่ขาย + สถานะ VAT ปัจจุบันของสมุด
+  await prisma.giftCard.update({ where: { id: cards[2].giftCardId }, data: { preRegUseVat: null, preRegDecidedAt: null, preRegDecidedById: null, preRegDecisionReason: null } });
+  const t9 = await runTool("member_giftcards_prereg_vat", { number: cards[2].number, decision: "NO_VAT", reason: "ถามนักบัญชีแล้ว" });
+  const row9 = t9.proposalId ? await prisma.aiProposal.findUnique({ where: { id: t9.proposalId } }) : null;
+  chk("TAXOPT2-M9", "S2(b): การ์ดข้อเสนอของบัตรหนึ่งใบบอก วันที่ขายบัตร + สมุดที่ขาย + สถานะจด VAT ปัจจุบันของสมุด", /ขายเมื่อ \d/.test(row9?.summary ?? "") && /ภาษีผ่านแชท/.test(row9?.summary ?? "") && /ตอนนี้จด VAT แล้ว/.test(row9?.summary ?? ""), "sale date + book + status", row9?.summary);
+  // N10: test id ของ op
+  const gops: Any = await import("@/lib/modules/member/api/ops/giftcards" as string);
+  chk("TAXOPT2-M10", "N10: giftcards.preRegVat มี test id ของตัวเอง (TAXOPT2-M3) ไม่ยืม M2.10-S1.1", (gops.GIFTCARDS_OPS as Any[]).find((o) => o.id === "giftcards.preRegVat")?.test === "TAXOPT2-M3", "TAXOPT2-M3", (gops.GIFTCARDS_OPS as Any[]).find((o) => o.id === "giftcards.preRegVat")?.test);
 } catch (e) {
   chk("FATAL", "ชุดทดสอบล้มกลางทาง", false, "no throw", e instanceof Error ? `${e.message}\n${e.stack?.split("\n").slice(0, 6).join("\n")}` : String(e));
 } finally {
