@@ -5539,7 +5539,7 @@
       "allPax": "All guest types",
       "mode": "Type",
       "modeNET": "Net cost",
-      "modePCT": "Shop keeps % of price",
+      "modePCT": "Shop keeps (%)",
       "valueNET": "Net cost per person ({c})",
       "valuePCT": "Shop keeps (%)",
       "from": "Travel from",

@@ -230,14 +230,14 @@ try {
   // ═══════════════ ภาพจริง (--shots · ไม่แก้ข้อมูล) ═══════════════
   if (SHOTS && BASE && W) {
     const w = W; console.log(`\n── ภาพจริง → ${SHOTS} ──`); mkdirSync(SHOTS, { recursive: true });
-    const shot = async (name: string, url: string, o: { who?: string; loc?: string; widths?: number[]; wait?: string; act?: (p: Pg) => Promise<void> } = {}) => {
+    const shot = async (name: string, url: string, o: { who?: string; loc?: string; widths?: number[]; wait?: string; el?: string; act?: (p: Pg) => Promise<void> } = {}) => {
       for (const width of o.widths ?? [390, 1024, 1440]) {
         const p = await page({ w: width, cookie: await sess(o.who ?? "own", o.loc ?? "th") });
-        try { await p.goto(`${BASE}${url}`, { waitUntil: "networkidle" }); if (o.wait) await p.waitForSelector(tid(o.wait)); await sleep(400); if (o.act) { await o.act(p); await sleep(500); } const over = await overflowOf(p); await p.screenshot({ path: join(SHOTS, `${name}-${width}.png`), fullPage: true }); console.log(`  📷 ${name}-${width}${over ? ` ⚠️ ล้นแนวนอน ${over}` : ""}`); }
+        try { await p.goto(`${BASE}${url}`, { waitUntil: "networkidle" }); if (o.wait) await p.waitForSelector(tid(o.wait)); await sleep(400); if (o.act) { await o.act(p); await sleep(500); } const over = await overflowOf(p); await p.screenshot({ path: join(SHOTS, `${name}-${width}.png`), fullPage: true }); if (o.el) await p.locator(tid(o.el)).first().screenshot({ path: join(SHOTS, `${name}-${width}-el.png`) }); console.log(`  📷 ${name}-${width}${over ? ` ⚠️ ล้นแนวนอน ${over}` : ""}`); }
         catch (e) { console.log(`  ⚠️ ${name}-${width}: ${errMsg(e)}`); } finally { await p.context().close(); }
       }
     };
-    await shot("ref-t17-costs", `/app/u/${w.slug}/trips/departures/${w.dep}/costs`, { widths: [390, 1440], wait: "trips-cost-editor", act: async (p) => { await p.click(tid("trips-cost-add")).catch(() => undefined); } });
+    await shot("ref-t17-costs", `/app/u/${w.slug}/trips/departures/${w.dep}/costs`, { widths: [390, 1440], wait: "trips-cost-editor", el: "trips-cost-editor", act: async (p) => { await p.click(tid("trips-cost-add")).catch(() => undefined); } });
     for (const loc of ["th", "en"]) {
       const L = loc === "th" ? "" : "en-";
       await shot(`${L}b1-01-list`, LIST(w), { loc }); await shot(`${L}b1-02-list-archived`, `${LIST(w)}?f=archived`, { loc });
@@ -246,8 +246,8 @@ try {
       await shot(`${L}b1-07-form-archived`, `${LIST(w)}/${w.S.X}`, { loc }); await shot(`${L}b1-08-notfound`, `${LIST(w)}/nope-${hex(3)}`, { loc });
       await shot(`${L}b1-09-form-errors`, `${LIST(w)}/new`, { loc, act: async (p) => { await p.fill(tid("trips-supplier-code"), "ab"); await p.fill(tid("trips-supplier-email"), "x@"); await p.click(tid("trips-supplier-save")); } });
       await shot(`${L}b2-01-create-dialog`, `/app/u/${w.slug}/trips/products`, { loc, act: async (p) => { await p.click(tid("trips-product-add")); await p.selectOption(tid("trips-product-create-source"), "SUPPLIER"); await p.waitForSelector(tid("trips-product-create-supplier")); } });
-      await shot(`${L}b2-02-costs-edit`, PP(w, w.P.V!.id), { loc, wait: "trips-scost", act: async (p) => { await p.locator(tid("trips-supplier-panel")).scrollIntoViewIfNeeded(); } });
-      await shot(`${L}b2-03-costs-viewonly`, PP(w, w.P.V!.id), { loc, who: "cview", wait: "trips-scost" });
+      await shot(`${L}b2-02-costs-edit`, PP(w, w.P.V!.id), { loc, wait: "trips-scost", el: "trips-supplier-panel", act: async (p) => { await p.locator(tid("trips-supplier-panel")).scrollIntoViewIfNeeded(); } });
+      await shot(`${L}b2-03-costs-viewonly`, PP(w, w.P.V!.id), { loc, who: "cview", wait: "trips-scost", el: "trips-supplier-panel" });
       await shot(`${L}b2-04-nocost`, PP(w, w.P.V!.id), { loc, who: "nocost", wait: "trips-supplier-panel" });
       await shot(`${L}b2-05-usd`, PP(w, w.P.U!.id), { loc, wait: "trips-scost" });
       await shot(`${L}b2-06-archived-supplier`, PP(w, w.P.X!.id), { loc, wait: "trips-scost" });

@@ -184,7 +184,7 @@ export default function SupplierForm({ unitSlug, supplier, canEdit }: { unitSlug
           )
         ) : null}
       </div>
-      {supplier ? <p className="text-sm text-[color:var(--color-ink-soft)]">{t("list.productsVal", { n: supplier.productCount })}</p> : null}
+      {supplier ? <p data-testid="trips-supplier-productcount" className="text-sm text-[color:var(--color-ink-soft)]">{t("list.products")} · {t("list.productsVal", { n: supplier.productCount })}</p> : null}
       {archived ? (
         <Note icon="archive" testid="trips-supplier-archived-note" title={t("form.archivedTitle")}>
           {t("form.archivedBody")}
