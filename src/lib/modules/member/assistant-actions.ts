@@ -15,6 +15,7 @@ import { requireTenant } from "@/lib/core/context";
 import { safeReason } from "@/lib/core/errors";
 import { sendMessage } from "@/lib/ai/service";
 import { isSecretaryRoomConversation } from "@/lib/ai/secretary/rooms"; // SEC S3a.1-S2 R-Z34 ◂
+import { isNonMemberConversation, NON_MEMBER_ROOM_NOTE } from "@/lib/ai/key-room-pending"; // MCP มือถือ รอบ 2
 import { aiMemberActor } from "@/lib/ai/actor";
 import { executeProposal, rejectProposal } from "@/lib/ai/proposals";
 import { prisma } from "./db";
@@ -64,6 +65,7 @@ export async function sendMemberAssistantAction(
     if (conversationId && (await isSecretaryRoomConversation(tenantId, conversationId))) {
       return { ok: false, reason: "ห้องนี้เป็นห้องงานของเลขา — ส่งข้อความจากหน้าห้องงานแทน" };
     }
+    if (conversationId && isNonMemberConversation(conversationId)) return { ok: false, reason: NON_MEMBER_ROOM_NOTE }; // MCP มือถือ รอบ 2
     const current = conversationId ? await assistantState(tenantId, conversationId, aiActor) : null;
     const used: string[] = [];
     const res = await sendMessage(

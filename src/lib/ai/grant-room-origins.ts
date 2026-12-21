@@ -24,3 +24,14 @@ export async function grantRoomOrigins(tenantId: string, userId: string, convers
   }
   return out;
 }
+
+/**
+ * รวมสองสาขา (21 ธ.ค.) ▸ ที่มาของบทสนทนาเดียว — ห้องของคีย์ API (`k~`) หรือห้องของแอปที่เชื่อม OAuth (`u~` ของผู้ดูเอง) · ไม่ใช่ทั้งคู่ = undefined
+ *   ห้องสองแบบไม่ซ้อนกัน (คำนำหน้ารหัสต่างกัน) จึงดูทีละแบบได้
+ */
+export async function roomOriginOf(tenantId: string, userId: string, conversationId: string): Promise<ExternalOrigin | { kind: string; label: string; name: string } | undefined> {
+  const { keyRoomOrigins } = await import("./key-room-pending");
+  const k = (await keyRoomOrigins(tenantId, [conversationId])).get(conversationId);
+  if (k) return k;
+  return (await grantRoomOrigins(tenantId, userId, [conversationId])).get(conversationId);
+}

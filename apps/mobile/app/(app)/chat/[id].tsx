@@ -1,5 +1,8 @@
 // จอแชท (id = conversationId) — bubble USER/ASSISTANT + การ์ด proposal + แนบรูป + SSE
 // ส่งผ่าน sendChat() (SSE) · ระหว่างรอโชว์ "กำลังคิด…" · error = bubble แดง + ปุ่มส่งใหม่
+// MCP มือถือ (20 ธ.ค.): ห้องของคีย์ API (ผู้ช่วยภายนอก · รหัส `k~<keyId>~…` หรือ ?ro=1 จากกล่องรออนุมัติ) = อ่านอย่างเดียว —
+//   ไม่มีช่องพิมพ์/แนบ/ปุ่มชวนเริ่ม · หัวจอ = ป้ายที่มา (?title= หรือ origin ของข้อเสนอ) · ย้อนกลับ = จอก่อนหน้า
+//   ยืนยันแล้วเซิร์ฟเวอร์ตอบไม่ผ่าน (ok:false เช่น ข้อมูลเปลี่ยนหลังเสนอ) ⇒ การ์ดยังรออยู่ + แสดงเหตุผล แล้วโหลดรายการใหม่ (ไม่ทำเป็นว่าเสร็จ)
 import { useCallback, useEffect, useState } from "react";
 import { ActivityIndicator, FlatList, Image, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { Text, TextInput } from "@/src/components/ui/text";
@@ -9,6 +12,8 @@ import { useLocalSearchParams, useRouter } from "expo-router";
 import FontAwesome6 from "@expo/vector-icons/FontAwesome6";
 import { ChatStreamError, api, apiErrorText, sendChat } from "@/src/api/client";
 import { useT } from "@/src/i18n";
+import { isKeyConversation, originOf } from "@/src/api/secretary";
+import { originText } from "@/src/components/secretary/ApprovalCard";
 import { ChatBubble } from "@/src/components/chat/ChatBubble";
 import { ProposalCard, type ProposalView } from "@/src/components/chat/ProposalCard";
 import { TypingIndicator } from "@/src/components/chat/TypingIndicator";
@@ -33,9 +38,12 @@ export default function ChatScreen() {
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const brand = useBrand();
-  const params = useLocalSearchParams<{ id: string; title?: string; chips?: string }>();
+  const params = useLocalSearchParams<{ id: string; title?: string; chips?: string; ro?: string }>();
   const conversationId = params.id;
-  const headerTitle = params.title && params.title.trim() ? params.title : "แชท";
+  const readOnly = params.ro === "1" || isKeyConversation(conversationId);
+  const [originLabel, setOriginLabel] = useState<string | null>(null);
+  const headerTitle =
+    params.title && params.title.trim() ? params.title : readOnly ? (originLabel ?? tr("sec.origin.keyUnknown")) : "แชท";
 
   // ปุ่มชวนเริ่ม (welcome) — parse ครั้งเดียวจาก param · เพี้ยน = ไม่โชว์
   const [chips] = useState<string[]>(() => {
@@ -68,13 +76,16 @@ export default function ChatScreen() {
 
   const loadProposals = useCallback(async () => {
     try {
-      const res = await api<{ proposals: { id: string; summary: string; risk: "NORMAL" | "DESTRUCTIVE" }[] }>(
-        "/api/mobile/proposals?conversationId=" + conversationId,
+      const res = await api<{ proposals: { id: string; summary: string; risk: "NORMAL" | "DESTRUCTIVE"; origin?: unknown }[] }>(
+        "/api/mobile/proposals?conversationId=" + encodeURIComponent(conversationId),
       );
+      const o = res.proposals.map((p) => originOf(p.origin)).find((x) => !!x);
+      if (o) setOriginLabel(originText(tr, o));
       setProposals((prev) => {
-        // คงสถานะ resolved/note ของการ์ดเดิมไว้ (server ส่งเฉพาะ PENDING)
+        // คงสถานะ resolved/note ของการ์ดเดิมไว้ (server ส่งเฉพาะ PENDING) · การ์ดที่ยังรออยู่คงเหตุผลล่าสุด (note) ไว้
         const done = prev.filter((p) => p.resolved);
-        const fresh = res.proposals.map((p) => ({ id: p.id, summary: p.summary, risk: p.risk }));
+        const noteOf = new Map(prev.filter((p) => !p.resolved && p.note).map((p) => [p.id, p.note]));
+        const fresh = res.proposals.map((p) => ({ id: p.id, summary: p.summary, risk: p.risk, ...(noteOf.has(p.id) ? { note: noteOf.get(p.id) } : {}) }));
         return [...done, ...fresh];
       });
     } catch {
@@ -219,6 +230,14 @@ export default function ChatScreen() {
         setBusyId(null);
         return;
       }
+      if (res.ok === false) {
+        // ไม่ผ่าน (ข้อมูลเปลี่ยน/สิทธิ์ไม่พอ ฯลฯ) — ยังไม่ได้ทำ: แสดงเหตุผลบนการ์ด แล้วโหลดใหม่ (หายไป = ถูกจัดการแล้ว · ยังรอ = คงไว้)
+        const why = res.note ?? res.resultNote ?? tr("chat.approve.failed");
+        setProposals((ps) => ps.map((p) => (p.id === id ? { ...p, note: why } : p)));
+        setArmedId((a) => (a === id ? null : a));
+        await loadProposals();
+        return;
+      }
       const note = res.resultNote ?? res.note ?? "ทำรายการเรียบร้อยแล้ว";
       setProposals((ps) => ps.map((p) => (p.id === id ? { ...p, resolved: true, note } : p)));
       setArmedId((a) => (a === id ? null : a));
@@ -286,7 +305,11 @@ export default function ChatScreen() {
     <View style={[styles.screen, { paddingTop: insets.top }]}>
       <PageColumn>
       <View style={styles.header}>
-        <Pressable onPress={() => router.replace("/sessions")} hitSlop={10} style={styles.backBtn}>
+        <Pressable
+          onPress={() => (readOnly && router.canGoBack() ? router.back() : router.replace("/sessions"))}
+          hitSlop={10}
+          style={styles.backBtn}
+        >
           <Text style={styles.backText}>‹</Text>
         </Pressable>
         <Text style={styles.headerTitle} numberOfLines={1}>
@@ -318,7 +341,13 @@ export default function ChatScreen() {
 
         {error && !failed && <Text style={styles.errorBar}>{error}</Text>}
 
-        {images.length > 0 && (
+        {readOnly ? (
+          <Text testID="chat-readonly" style={[styles.readOnly, { paddingBottom: insets.bottom + S.sm }]}>
+            {tr("chat.readonly.note")}
+          </Text>
+        ) : null}
+
+        {!readOnly && images.length > 0 && (
           <View style={styles.attachRow}>
             {images.map((src, i) => (
               <View key={i} style={styles.attachThumbWrap}>
@@ -331,7 +360,7 @@ export default function ChatScreen() {
           </View>
         )}
 
-        {showChips && (
+        {!readOnly && showChips && (
           <ScrollView
             horizontal
             showsHorizontalScrollIndicator={false}
@@ -346,6 +375,7 @@ export default function ChatScreen() {
           </ScrollView>
         )}
 
+        {readOnly ? null : (
         <View style={[styles.inputBar, { paddingBottom: insets.bottom + S.sm }]}>
           <Pressable onPress={pickImage} style={styles.clipBtn} hitSlop={6}>
             <Text style={styles.clip}>📎</Text>
@@ -366,6 +396,7 @@ export default function ChatScreen() {
             {sending ? <ActivityIndicator color="#ffffff" size="small" /> : <FontAwesome6 name="paper-plane" size={16} color="#ffffff" solid />}
           </Pressable>
         </View>
+        )}
       </KeyboardAvoidingView>
       </PageColumn>
     </View>
@@ -398,6 +429,16 @@ const styles = StyleSheet.create({
     paddingVertical: S.sm,
     marginRight: 40,
     gap: S.xs,
+  },
+  readOnly: {
+    color: C.textDim,
+    fontSize: 13,
+    lineHeight: 19,
+    textAlign: "center",
+    paddingHorizontal: S.md,
+    paddingTop: S.sm,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: C.border,
   },
   errorBar: { color: C.danger, fontSize: 13, paddingHorizontal: S.md, paddingBottom: S.sm },
   errorText: { color: C.text, fontSize: 14 },
