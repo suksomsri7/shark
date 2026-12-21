@@ -3744,7 +3744,8 @@
       "aria": "Products sub-menu",
       "products": "Products",
       "vessels": "Vessels",
-      "cabinTypes": "Cabin types"
+      "cabinTypes": "Cabin types",
+      "suppliers": "Suppliers"
     },
     "crumb": {
       "products": "Products",
@@ -5369,6 +5370,269 @@
       "VALIDATION": "Invalid input — check the title and caption",
       "RATE_LIMITED": "Too many requests — wait a moment",
       "BUSY": "The system is busy — try again"
+    }
+  },
+  "suppliers": {
+    "crumb": {
+      "products": "Products",
+      "suppliers": "Suppliers"
+    },
+    "common": {
+      "cancel": "Cancel",
+      "dash": "—",
+      "loading": "Loading…",
+      "reload": "Reload",
+      "working": "Working…"
+    },
+    "status": {
+      "ACTIVE": "Active",
+      "ARCHIVED": "Archived"
+    },
+    "payee": {
+      "TH_JURISTIC": "Thai company",
+      "TH_FOUNDATION": "Thai foundation or association",
+      "TH_PERSON": "Thai individual",
+      "FOREIGN": "Overseas supplier"
+    },
+    "role": {
+      "SHOP_PRINCIPAL": "Shop buys and resells",
+      "SHOP_PRINCIPALHint": "The shop issues the full-price receipt to the guest and pays the supplier its cost (default)",
+      "SHOP_AGENT": "Shop sells as agent",
+      "SHOP_AGENTHint": "The shop sells on the supplier's behalf; the shop's income is the margin",
+      "agentWarnTitle": "Check with the shop's accountant first",
+      "agentNote": "Selling as an agent affects tax invoices and bookkeeping — nothing is posted to the books yet; check with the shop's accountant before using it"
+    },
+    "channel": {
+      "EMAIL": "Email",
+      "LINE": "LINE",
+      "LINK": "Confirmation link for the supplier",
+      "OTHER": "Other"
+    },
+    "timing": {
+      "PREPAY": "Pay before travel",
+      "ON_CONFIRM": "Pay when the supplier confirms",
+      "AFTER_TRAVEL": "Pay after travel"
+    },
+    "list": {
+      "title": "Suppliers",
+      "add": "Add supplier",
+      "segAria": "Supplier status filter",
+      "segActive": "Active {n}",
+      "segArchived": "Archived {n}",
+      "segAll": "All {n}",
+      "search": "Search name or code",
+      "intro": "Shops or boats whose products the shop resells — for example an aquarium, attraction tickets or another operator's liveaboard",
+      "code": "Code",
+      "products": "Linked products",
+      "productsVal": "{n} products",
+      "payee": "Payee type",
+      "role": "Selling role",
+      "channel": "Request channel",
+      "contact": "Contact details",
+      "hasContact": "Added",
+      "noContact": "Not yet",
+      "edit": "Edit",
+      "view": "View",
+      "archive": "Archive",
+      "restore": "Restore",
+      "archived": "{name} archived",
+      "restored": "{name} restored",
+      "emptyTitle": "No suppliers yet",
+      "emptyBody": "Add a supplier first, then create a \"Supplier's product\" on the products page",
+      "emptyFilter": "No suppliers match this filter or search",
+      "truncated": "Showing part of the list — search to find a specific supplier"
+    },
+    "archive": {
+      "title": "Archive {name}?",
+      "confirm": "Archive supplier",
+      "b1": "The {n} linked products stay as they are",
+      "b1None": "No products are linked to this supplier yet",
+      "b2": "Archived suppliers cannot be linked to new products or given new costs",
+      "b3": "You can restore it at any time"
+    },
+    "form": {
+      "addTitle": "Add supplier",
+      "secMain": "Main details",
+      "name": "Supplier name",
+      "code": "Code",
+      "codeHint": "Optional · capital letters, digits and hyphens, 2–20 characters",
+      "payee": "Payee type",
+      "personPii": "An individual's contact details are personal data — enter only what is needed",
+      "vat": "VAT registered",
+      "vatUnknown": "Not known",
+      "vatYes": "Registered",
+      "vatNo": "Not registered",
+      "secRole": "Shop's selling role",
+      "secRoleSub": "Set per supplier",
+      "secContact": "Contact",
+      "secContactSub": "Used to send booking requests to the supplier (coming soon)",
+      "email": "Email",
+      "phone": "Phone",
+      "lineId": "LINE ID",
+      "person": "Contact person",
+      "channel": "Main request channel",
+      "channelHint": "Optional",
+      "channelNone": "Not chosen",
+      "secTerms": "Payment terms",
+      "secTermsSub": "Used for supplier payables (coming soon)",
+      "termsOn": "Set payment terms",
+      "termsOff": "No payment terms set",
+      "timing": "When to pay",
+      "days": "Within (days)",
+      "deposit": "Deposit (%)",
+      "depositHint": "Optional · 0–100, up to 2 decimals",
+      "termsNote": "Payment note",
+      "note": "Note",
+      "noteHint": "Visible only to people who can edit suppliers",
+      "errName": "Enter the supplier name",
+      "errCode": "Use capital letters, digits and hyphens only, 2–20 characters",
+      "errEmail": "Email format is not valid",
+      "errDays": "Enter 0–365 days",
+      "errPct": "Enter a percentage 0–100 with up to 2 decimals",
+      "save": "Save",
+      "create": "Add supplier",
+      "saved": "Saved",
+      "back": "Back to list",
+      "archivedTitle": "This supplier is archived",
+      "archivedBody": "Existing products remain, but new products and new costs cannot be linked until it is restored",
+      "viewOnlyTitle": "View only",
+      "viewOnlyBody": "Contact details, payment terms and notes are visible only to people who can edit suppliers"
+    },
+    "create": {
+      "source": "This product is",
+      "own": "The shop's own",
+      "supplier": "A supplier's product",
+      "pick": "Supplier",
+      "hint": "Supplier products cannot go on sale until booking requests to suppliers are ready",
+      "none": "No active suppliers yet — add one under Products › Suppliers first",
+      "noAccess": "This account cannot view the supplier list"
+    },
+    "panel": {
+      "title": "Supplier and costs",
+      "titleOwn": "Product source",
+      "own": "The shop's own product",
+      "fromSupplier": "Product of",
+      "ownHint": "If this product belongs to a supplier, you can change it while it is still a draft",
+      "notOnSale": "Not on sale yet (waiting for booking requests)",
+      "notOnSaleLong": "Supplier products cannot be sold or published until booking requests to suppliers are ready — you can set up departures, prices and costs now",
+      "change": "Change supplier",
+      "toSupplier": "Make it a supplier's product",
+      "toOwn": "Make it the shop's own",
+      "draftOnly": "The supplier can only be changed on draft products",
+      "noSuppliers": "No other active suppliers",
+      "openRegistry": "Go to suppliers",
+      "pick": "Choose supplier",
+      "pickConfirm": "Use this supplier"
+    },
+    "cost": {
+      "title": "Supplier costs ({c})",
+      "estimate": "Estimate — check with the shop's accountant",
+      "howto": "Enter a net cost per person, or the percentage of the selling price the shop keeps — per option, guest type and travel dates",
+      "basis": "Examples use the product's regular selling price (not seasonal or per-departure prices, and before discounts)",
+      "readOnly": "View only — this account cannot edit costs",
+      "archived": "The supplier is archived — costs cannot be edited, only cleared",
+      "empty": "No costs entered yet",
+      "row": "Cost row {n}",
+      "option": "Option",
+      "allOptions": "All options",
+      "pax": "Guest type",
+      "allPax": "All guest types",
+      "mode": "Type",
+      "modeNET": "Net cost",
+      "modePCT": "Shop keeps % of price",
+      "valueNET": "Net cost per person ({c})",
+      "valuePCT": "Shop keeps (%)",
+      "from": "Travel from",
+      "to": "To",
+      "range": "{from} to {to}",
+      "rangeOpen": "from {from}",
+      "netVal": "Cost {v} {c}",
+      "pctVal": "Shop keeps {v}%",
+      "example": "Sell {sell} · cost {cost} · shop keeps {shop}",
+      "loss": "Loss",
+      "exampleNoRetail": "Cost {cost} · no regular price for this guest type to compare",
+      "exampleNone": "No regular price for this guest type — no example",
+      "examplePending": "Save to see the example",
+      "add": "Add row",
+      "remove": "Remove row",
+      "removeAria": "Remove cost row {n}",
+      "save": "Save costs",
+      "saved": "Costs saved",
+      "clear": "Clear all costs",
+      "conflict": "Someone changed this product's costs first — reload to see the latest, then edit again",
+      "rowErr": {
+        "INVALID_INPUT": "This row is not valid — net cost is a non-negative number with up to 2 decimals · percentage 0–100 · an end date needs a start date and cannot be before it",
+        "COST_OVERLAP": "This row overlaps another row with the same option and guest type — adjust the dates so they do not overlap",
+        "NOT_FOUND": "The option or guest type in this row no longer exists — reload and choose again",
+        "CURRENCY_MISMATCH": "This row's currency does not match the product — remove the row and enter it again"
+      }
+    },
+    "notFound": {
+      "title": "Supplier not found",
+      "body": "This supplier does not exist or is not in this shop",
+      "back": "Back to suppliers"
+    },
+    "err": {
+      "INVALID_INPUT": {
+        "title": "Some details are not valid",
+        "next": "Check the fields and try again"
+      },
+      "NOT_FOUND": {
+        "title": "Not found",
+        "next": "It may have been removed or is not in this shop — reload the page"
+      },
+      "FORBIDDEN": {
+        "title": "This account is not allowed to do this",
+        "next": "Ask the shop owner or a manager for access"
+      },
+      "UNIT_NOT_TRIPS": {
+        "title": "This unit is not a tours unit",
+        "next": "Open it from the shop's tours unit"
+      },
+      "CODE_TAKEN": {
+        "title": "Another supplier already uses this code",
+        "next": "Change the code or leave it blank"
+      },
+      "STATE_CONFLICT": {
+        "title": "Someone changed this first",
+        "next": "Reload to see the latest, then edit again"
+      },
+      "BUSY": {
+        "title": "The system is busy with another change",
+        "next": "Wait a moment and try again"
+      },
+      "BAD_STATE": {
+        "title": "Not possible for a product in this state",
+        "next": "The supplier can only be changed on draft products without a vessel"
+      },
+      "SUPPLIER_ARCHIVED": {
+        "title": "This supplier is archived",
+        "next": "Restore the supplier first, or choose another"
+      },
+      "CURRENCY_MISMATCH": {
+        "title": "Currency does not match the product",
+        "next": "Enter costs in the product's currency"
+      },
+      "COST_OVERLAP": {
+        "title": "Cost date ranges overlap",
+        "next": "Adjust the dates so they do not overlap, then save again"
+      },
+      "COST_ROWS_LIMIT": {
+        "title": "Too many cost rows",
+        "next": "Merge duplicate rows (up to 200 rows per product)"
+      },
+      "PRODUCT_HAS_BOOKINGS": {
+        "title": "This product already has bookings",
+        "next": "The supplier of a product with bookings cannot be changed"
+      },
+      "SUPPLIER_HAS_COSTS": {
+        "title": "This product still has the previous supplier's costs",
+        "next": "Ask someone who can edit costs to clear them first, then change again"
+      },
+      "UNKNOWN": {
+        "title": "Could not complete this",
+        "next": "Try again; if it still fails, contact your system administrator"
+      }
     }
   }
 }
