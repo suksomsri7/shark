@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="th"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>SHARK · ทริป · 03ก ผังเคบิน</title><style>
+:root{--ink:#0a0a0a;--ink2:#404040;--mut:#737373;--mut2:#a3a3a3;--line:#e5e5e5;--line2:#d4d4d4;
+--sf:#fff;--sf2:#fafafa;--stage:#f4f5f7;--acc:#1d4ed8;--acc-bg:#e9eefc;--dg:#b91c1c}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:'Noto Sans Thai','Sarabun',system-ui,sans-serif;color:var(--ink);background:var(--stage);font-size:14px;line-height:1.5;-webkit-font-smoothing:antialiased}
+.top{padding:14px 18px;border-bottom:1px solid var(--line);background:#fff;font-size:12.5px;color:var(--ink2)}
+.top b{color:var(--ink)}
+.sec{padding:22px 18px 8px}
+.cap{font-size:13px;font-weight:700;margin:0 0 4px}
+.cap .tg{font:500 11px ui-monospace,monospace;background:var(--acc-bg);color:var(--acc);border-radius:4px;padding:1px 5px;margin-left:6px;display:inline-block;max-width:100%;overflow-wrap:anywhere}
+.sub{font-size:12px;color:var(--mut);margin:0 0 12px;max-width:1100px}
+.frame{background:var(--sf2);border:1px solid var(--line);border-radius:14px;overflow:hidden}
+/* เปลือกหน้าจองสาธารณะ (BookShell) */
+.hd{background:#fff;border-bottom:1px solid var(--line)}
+.hd .in{max-width:1360px;margin:0 auto;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 16px}
+.logo{display:flex;align-items:center;gap:10px;min-width:0}
+.logo i{width:40px;height:40px;border-radius:9px;background:var(--ink);color:#fff;font-style:normal;font-weight:700;font-size:13px;display:flex;align-items:center;justify-content:center;flex:none}
+.logo b{font-size:16px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.lng{display:flex;gap:8px;flex:none}
+.lng span{min-width:44px;min-height:44px;display:inline-flex;align-items:center;justify-content:center;border:1px solid var(--line);border-radius:8px;padding:0 12px;font-size:14px;font-weight:500;background:#fff}
+.lng span.on{background:var(--ink);color:#fff;border-color:var(--ink)}
+.main{max-width:1360px;margin:0 auto;padding:20px 16px 24px}
+.art{display:grid;grid-template-columns:minmax(0,1fr);gap:20px}
+.col{display:flex;flex-direction:column;gap:20px;min-width:0}
+h1{font-size:24px;font-weight:600;line-height:1.3}
+.meta{display:flex;flex-wrap:wrap;gap:4px 12px;color:var(--ink2);font-size:15px;margin-top:6px}
+.card{background:#fff;border:1px solid var(--line);border-radius:16px;padding:16px}
+.card h2{font-size:18px;font-weight:600;margin-bottom:4px}
+.card .hint{font-size:13.5px;color:var(--ink2);margin-bottom:12px}
+/* รอบออกเรือ */
+.mon{display:flex;align-items:center;gap:10px;margin:6px 0 12px}
+.mon .nv{width:44px;height:44px;border:1px solid var(--line);border-radius:8px;display:flex;align-items:center;justify-content:center;font-size:16px;color:var(--ink2)}
+.mon b{font-size:16px;flex:1;text-align:center}
+.rounds{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.rd{border:1px solid var(--line);border-radius:12px;padding:10px 12px;display:flex;flex-direction:column;gap:2px;min-width:0}
+.rd b{font-size:15px}
+.rd small{font-size:13px;color:var(--ink2)}
+.rd .st{font-size:13px;font-weight:500}
+.rd.on{border:2px solid var(--acc);background:var(--acc-bg);padding:9px 11px}
+.rd.on .st{color:var(--acc)}
+.rd.full{background:repeating-linear-gradient(135deg,#fafafa 0 6px,#f0f0f0 6px 12px)}
+.rd.full b,.rd.full small{color:var(--mut)}
+.rd.full .st{color:var(--dg)}
+/* ผังเคบิน */
+.deck{display:grid;grid-template-columns:1fr;gap:6px;margin-bottom:14px}
+.dkn{font-size:14px;font-weight:600}
+.dkn small{display:block;font-weight:400;font-size:12.5px;color:var(--mut)}
+.hull{border:1px solid var(--line);border-radius:14px 60px 60px 14px;padding:10px 46px 10px 10px;position:relative;background:var(--sf2)}
+.hull:after{content:"หัวเรือ ›";position:absolute;right:12px;top:50%;transform:translateY(-50%);font-size:11.5px;color:var(--mut)}
+.en .hull:after{content:"Bow ›"}
+.cabs{display:grid;grid-template-columns:repeat(auto-fill,minmax(128px,1fr));gap:8px}
+.cab{position:relative;background:#fff;border:1px solid var(--line2);border-radius:12px;padding:9px 11px;min-height:78px;display:flex;flex-direction:column;gap:1px}
+.cab b{font-size:16px}
+.cab .ty{font-size:13px;color:var(--ink2)}
+.cab .bd{font-size:12.5px;color:var(--mut)}
+.cab .s{font-size:12.5px;font-weight:600;margin-top:auto}
+.cab.free .s{color:var(--ink)}
+.cab.sel{border:2px solid var(--acc);background:var(--acc-bg);padding:8px 10px}
+.cab.sel .s{color:var(--acc)}
+.cab.sel:after{content:"✓";position:absolute;top:7px;right:9px;width:20px;height:20px;border-radius:50%;background:var(--acc);color:#fff;font-size:12px;font-weight:700;display:flex;align-items:center;justify-content:center}
+.cab.na{background:repeating-linear-gradient(135deg,#fafafa 0 6px,#efefef 6px 12px);border-color:var(--line)}
+.cab.na b,.cab.na .ty,.cab.na .bd{color:var(--mut2)}
+.cab.na .s{color:var(--mut)}
+.cab.dim{opacity:.45}
+.cab.gone{outline:2px solid var(--dg);outline-offset:1px}
+.lgd{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:13px;color:var(--ink2);margin-top:2px}
+.lgd span{display:inline-flex;align-items:center;gap:6px}
+.lgd i{width:18px;height:14px;border-radius:4px;border:1px solid var(--line2);background:#fff;display:inline-block}
+.lgd i.o{border:2px solid var(--acc);background:var(--acc-bg)}
+.lgd i.n{background:repeating-linear-gradient(135deg,#fafafa 0 3px,#e5e5e5 3px 6px);border-color:var(--line)}
+.rule{font-size:13px;color:var(--ink2);margin-top:10px;padding-top:10px;border-top:1px solid var(--line)}
+/* ประเภท/ราคา */
+.types{display:flex;flex-direction:column}
+.trow{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:2px 16px;align-items:start;padding:10px 0;border-top:1px solid var(--line)}
+.trow:first-child{border-top:0;padding-top:2px}
+.trow b{font-size:15px}
+.trow .nm small{display:block;font-size:13px;color:var(--ink2)}
+.trow .p{text-align:right;font-size:14px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.trow .p small{display:block;color:var(--mut)}
+.trow.on b{color:var(--acc)}
+.note{font-size:13px;color:var(--mut);margin-top:8px}
+/* จำนวนคน */
+.px{display:flex;align-items:center;gap:10px;padding:10px 0;border-top:1px solid var(--line)}
+.px:first-of-type{border-top:0}
+.px .l{flex:1;min-width:0}
+.px .l b{display:block;font-size:15px;font-weight:500}
+.px .l small{font-size:13px;color:var(--mut)}
+.stp{display:flex;align-items:center;gap:6px;flex:none}
+.stp span{width:44px;height:44px;border:1px solid var(--line);border-radius:10px;display:flex;align-items:center;justify-content:center;font-size:18px}
+.stp span.off{color:var(--mut2)}
+.stp b{width:24px;text-align:center;font-size:18px}
+.need{display:flex;justify-content:space-between;gap:10px;font-size:13.5px;padding:10px 12px;background:var(--sf2);border-radius:10px;margin-top:6px}
+.need b{white-space:nowrap}
+.need.bad{background:#fff;border:1px solid var(--dg);color:var(--dg)}
+.err{border:1px solid var(--dg);border-radius:12px;background:#fff;color:var(--dg);padding:12px 14px;font-size:14px}
+.card .err{margin-bottom:12px}.err p+p{margin-top:4px;color:var(--ink2)}
+.info{border:1px solid var(--line2);border-radius:12px;background:#fff;padding:12px 14px;font-size:14px}
+.info b{display:block;margin-bottom:2px}
+.info small{color:var(--ink2);font-size:13.5px}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.chips span{border:1px solid var(--line2);border-radius:8px;padding:2px 8px;font-size:13px;background:#fff}
+.chips span.a{border-color:var(--acc);color:var(--acc);background:var(--acc-bg);font-weight:600}
+.sect{background:#fff;border:1px solid var(--line);border-radius:16px;padding:14px 16px;display:flex;justify-content:space-between;align-items:center;font-size:15px;font-weight:600}
+.sect span{font-weight:400;color:var(--mut);font-size:13px}
+/* แผงสรุป */
+.sum{background:#fff;border:1px solid var(--line);border-radius:16px;padding:20px;display:flex;flex-direction:column;gap:14px}
+.sum h2{font-size:18px;font-weight:600}
+.sum .dt{font-size:19px;font-weight:600;line-height:1.35}
+.sum .dt small{display:block;font-size:13.5px;font-weight:400;color:var(--ink2)}
+.ln{display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding:8px 0;border-top:1px solid var(--line);font-size:14px}
+.ln:first-child{border-top:0}
+.ln .k{min-width:0}
+.ln .k small{display:block;color:var(--mut);font-size:13px}
+.ln .k em{font-style:normal;color:var(--mut)}
+.ln .v{font-weight:500;white-space:nowrap;font-variant-numeric:tabular-nums}
+.tot{display:flex;justify-content:space-between;align-items:baseline;gap:12px;border-top:1px solid var(--line);padding-top:12px}
+.tot span{font-size:15px;font-weight:600}
+.tot b{font-size:24px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.due{display:flex;flex-direction:column;gap:6px;background:var(--sf2);border-radius:12px;padding:10px 12px}
+.due .r{display:flex;justify-content:space-between;gap:10px;font-size:14px}
+.due .r b{font-variant-numeric:tabular-nums;white-space:nowrap}
+.due .r small{display:block;color:var(--mut);font-size:12.5px;font-weight:400}
+.due .r.now{font-weight:600}
+.cta{min-height:48px;border-radius:12px;background:var(--ink);color:#fff;font-size:16px;font-weight:600;display:flex;align-items:center;justify-content:center;padding:0 18px;text-align:center}
+.cta.off{opacity:.35}
+.cta.sec2{background:#fff;color:var(--ink);border:1px solid var(--line2)}
+.small{font-size:13px;color:var(--ink2)}
+.muted{font-size:13px;color:var(--mut)}
+.cxl{border-top:1px solid var(--line);padding-top:14px;font-size:13.5px;color:var(--ink2)}
+.cxl b{display:block;color:var(--ink);font-size:15px;margin-bottom:4px}
+.tz{border-top:1px solid var(--line);padding-top:12px;font-size:13px;color:var(--mut)}
+.bbar{border-top:1px solid var(--line);background:#fff;padding:10px 16px;display:flex;align-items:center;justify-content:space-between;gap:12px}
+.bbar .a small{display:block;font-size:13px;color:var(--ink2)}
+.bbar .a b{font-size:19px;font-variant-numeric:tabular-nums}
+.bbar .cta{flex:none}
+.bblbl{font-size:11.5px;color:var(--mut);padding:6px 16px 0;background:#fff;border-top:1px dashed var(--line2)}
+.aside-only{display:none}
+.grid2{display:grid;grid-template-columns:1fr;gap:18px}
+.mini{background:#fff;border:1px solid var(--line);border-radius:14px;overflow:hidden}
+.mini .hd .in{padding:10px 14px}
+.mini .body{padding:14px;display:flex;flex-direction:column;gap:12px}
+.box{background:#fff;border:1px solid var(--line);border-radius:14px;padding:14px;display:flex;flex-direction:column;gap:10px}
+table.cat{border-collapse:collapse;width:100%;font-size:13px;background:#fff}
+table.cat td,table.cat th{border:1px solid var(--line);padding:7px 9px;text-align:left;vertical-align:top}
+table.cat th{background:var(--sf2);font-weight:600}
+table.cat code{font:12px ui-monospace,monospace}
+@media (min-width:700px){.rounds{grid-template-columns:repeat(4,1fr)}.deck{grid-template-columns:110px minmax(0,1fr);align-items:start}.sec{padding:26px 26px 10px}.main{padding:24px 40px 28px}.hd .in{padding:12px 40px}h1{font-size:30px}}
+@media (min-width:1000px){.grid2{grid-template-columns:1fr 1fr}}
+@media (min-width:1280px){.art{grid-template-columns:minmax(0,1fr) 430px;gap:40px}.bbar,.bblbl{display:none}.aside-only{display:flex}.below{display:none}.grid2{grid-template-columns:1fr 1fr 1fr}}
+@media (max-width:699px){.trow{grid-template-columns:minmax(0,1fr) auto auto;gap:2px 10px}.trow .p{font-size:13px}.sec{padding:18px 0 6px}.cap,.sub{padding:0 14px}.frame{border-radius:0;border-left:0;border-right:0}.hull{border-radius:14px;padding:10px}.hull:after{display:none}.cabs{grid-template-columns:1fr 1fr}.top{padding:12px 14px}.grid2{padding:0}}
+</style></head><body><div class="top"><b>03ก · หน้าจองลูกค้า Liveaboard — ผังเคบิน + เลือกเหมาเคบิน</b> (L1.5 รอบ b1 · route <code>/book/[shop]/l/[productSlug]</code>) — แทนภาพ 03 ส่วน ก · ยึด L1.5 §7 :85 + OQ278 + OQ284 · ตัวเลข README :34 (฿69,400 / มัดจำ ฿19,740 / งวด 2 ฿49,660) · โครงหน้า = หน้าจองทัวร์จริง (BookShell + BookProduct: สองคอลัมน์ + แผงสรุป 430 ที่ ≥1280 · คอลัมน์เดียว + แถบล่างติดจอ ที่เล็กกว่า) · ภาษาผังเคบิน = 08b (ดาดฟ้า → ตัวเรือ → เคบิน) · ภาพร่าง ไม่ใช่โค้ด</div><section class="sec"><p class="cap">ก.1 · ปกติ — เปิดหน้า ยังไม่เลือกเคบิน<span class="tg">loadBookLiveaboardVM</span><span class="tg">cabins[].state FREE|UNAVAILABLE</span></p><p class="sub">ลูกค้าเห็นแค่ ว่าง / ไม่ว่าง ต่อเคบิน (Q2) — M1 D2 S3 ขายแล้ว · D4 ถืออยู่ · S1 ขายไป 1 เตียง ⇒ แสดง "ไม่ว่าง" เหมือนกันหมด ไม่มีเวลาถือ/ชื่อผู้ถือ/เพศ · ไม่มีปุ่มแชร์ห้อง (Q1/OQ240) · ไม่มีสกุลเงินอื่น/中文 (Q3) · ราคาต่อคนแสดงที่ตารางประเภท ไม่ใช่บนเคบิน</p><div class="frame th"><div class="hd"><div class="in"><div class="logo"><i>อด</i><b>อันดามันไดฟ์</b></div><div class="lng"><span class="on">ไทย</span><span>English</span></div></div></div><div class="main"><article class="art"><div class="col"><header><h1>สิมิลัน · เกาะบอน · ริเชลิว 4 คืน</h1><div class="meta"><span>เรือ MV อันดามัน เอ็กซ์พลอเรอร์</span><span>ขึ้นเรือท่าทับละมุ</span><span>14 ไดฟ์</span></div></header><section class="card"><h2>เลือกรอบออกเรือ</h2><p class="hint">แสดงเฉพาะรอบที่เลือกเคบินออนไลน์ได้</p>
+<div class="mon"><span class="nv">‹</span><b>กุมภาพันธ์ 2570</b><span class="nv">›</span></div>
+<div class="rounds"><div class="rd full"><b>อา. 7 – พฤ. 11 ก.พ.</b><small>4 คืน</small><span class="st">เต็มแล้ว</span></div><div class="rd on"><b>อา. 14 – พฤ. 18 ก.พ.</b><small>4 คืน</small><span class="st">รอบที่เลือก · ว่าง 5 เคบิน</span></div><div class="rd"><b>อา. 21 – พฤ. 25 ก.พ.</b><small>4 คืน</small><span class="st">ว่าง 6 เคบิน</span></div><div class="rd"><b>อา. 28 ก.พ. – พฤ. 4 มี.ค.</b><small>4 คืน</small><span class="st">ว่าง 10 เคบิน</span></div></div></section><section class="card" id="cabins"><h2>เลือกเคบิน</h2><p class="hint">แตะเคบินที่ว่าง — จองทั้งห้อง เลือกได้หลายห้องถ้าเป็นประเภทเดียวกัน</p>
+<div class="deck"><div class="dkn">ดาดฟ้าบน<small>4 เคบิน</small></div><div class="hull"><div class="cabs"><div class="cab na"><b>M1</b><span class="ty">มาสเตอร์</span><span class="bd">2 เตียง</span><span class="s">ไม่ว่าง</span></div><div class="cab free"><b>M2</b><span class="ty">มาสเตอร์</span><span class="bd">2 เตียง</span><span class="s">ว่าง</span></div><div class="cab free"><b>D1</b><span class="ty">ดีลักซ์</span><span class="bd">2 เตียง</span><span class="s">ว่าง</span></div><div class="cab na"><b>D2</b><span class="ty">ดีลักซ์</span><span class="bd">2 เตียง</span><span class="s">ไม่ว่าง</span></div></div></div></div>
+<div class="deck"><div class="dkn">ดาดฟ้าล่าง<small>6 เคบิน</small></div><div class="hull"><div class="cabs"><div class="cab free"><b>D3</b><span class="ty">ดีลักซ์</span><span class="bd">2 เตียง</span><span class="s">ว่าง</span></div><div class="cab na"><b>D4</b><span class="ty">ดีลักซ์</span><span class="bd">2 เตียง</span><span class="s">ไม่ว่าง</span></div><div class="cab na"><b>S1</b><span class="ty">สแตนดาร์ด</span><span class="bd">2 เตียง</span><span class="s">ไม่ว่าง</span></div><div class="cab free"><b>S2</b><span class="ty">สแตนดาร์ด</span><span class="bd">2 เตียง</span><span class="s">ว่าง</span></div><div class="cab na"><b>S3</b><span class="ty">สแตนดาร์ด</span><span class="bd">2 เตียง</span><span class="s">ไม่ว่าง</span></div><div class="cab free"><b>S4</b><span class="ty">สแตนดาร์ด</span><span class="bd">2 เตียง</span><span class="s">ว่าง</span></div></div></div></div>
+<div class="lgd"><span><i></i>ว่าง</span><span><i class="o"></i>เลือกแล้ว</span><span><i class="n"></i>ไม่ว่าง</span></div>
+<p class="rule">จองออนไลน์ได้เฉพาะทั้งห้อง จำนวนผู้เดินทางต้องเท่ากับจำนวนเตียง (ไม่นับทารก) · ไปคนเดียวหรือต้องการแชร์ห้อง ติดต่อร้าน</p></section><section class="card"><h2>ประเภทเคบินและราคาต่อคน</h2><div class="types"><div class="trow"><div class="nm"><b>มาสเตอร์</b><small>2 เตียง · ว่าง 1 ห้อง</small></div><div class="p">฿38,900.00<small>นักดำน้ำ</small></div><div class="p">฿34,900.00<small>ไม่ดำน้ำ</small></div></div><div class="trow"><div class="nm"><b>ดีลักซ์</b><small>2 เตียง · ว่าง 2 ห้อง</small></div><div class="p">฿32,900.00<small>นักดำน้ำ</small></div><div class="p">฿28,900.00<small>ไม่ดำน้ำ</small></div></div><div class="trow"><div class="nm"><b>สแตนดาร์ด</b><small>2 เตียง · ว่าง 2 ห้อง</small></div><div class="p">฿27,900.00<small>นักดำน้ำ</small></div><div class="p">฿23,900.00<small>ไม่ดำน้ำ</small></div></div></div><p class="note">ราคาเป็นเงินบาท ต่อคนตลอดทริป · ค่าอุทยาน ฿1,800.00 ต่อคน ร้านเก็บแทนหน่วยงาน</p></section><section class="card"><h2>จำนวนผู้เดินทาง</h2><p class="hint" style="margin:0">เลือกเคบินก่อน แล้วระบุจำนวนผู้เดินทาง</p></section><div class="below"><div class="sum"><h2>สรุปการจอง</h2><div class="dt">อา. 14 – พฤ. 18 ก.พ. 2570<small>4 คืน · ออกเรือ 08:00 ท่าทับละมุ</small></div><p class="small">เลือกเคบินที่ว่างจากผังเพื่อดูราคารวม</p><div class="cta off">ถือเคบินและกรอกข้อมูล</div><div class="cxl"><b>เงื่อนไขการยกเลิก</b>30 วันขึ้นไปก่อนออกเรือ — คืน 100% ของยอดที่จ่ายแล้ว<br>15 วันขึ้นไปก่อนออกเรือ — คืน 50% ของยอดที่จ่ายแล้ว<br>หลังจากนั้นไม่คืนเงิน</div><p class="tz">เวลาทั้งหมดเป็นเวลาของร้าน (Asia/Bangkok · GMT+7)</p></div></div><div class="sect">กำหนดการ<span>เนื้อหาของร้าน ›</span></div><div class="sect">รวมในราคา<span>เนื้อหาของร้าน ›</span></div><div class="sect">จุดนัดพบ<span>เนื้อหาของร้าน ›</span></div></div><aside class="aside-only" style="flex-direction:column;align-self:start"><div class="sum"><h2>สรุปการจอง</h2><div class="dt">อา. 14 – พฤ. 18 ก.พ. 2570<small>4 คืน · ออกเรือ 08:00 ท่าทับละมุ</small></div><p class="small">เลือกเคบินที่ว่างจากผังเพื่อดูราคารวม</p><div class="cta off">ถือเคบินและกรอกข้อมูล</div><div class="cxl"><b>เงื่อนไขการยกเลิก</b>30 วันขึ้นไปก่อนออกเรือ — คืน 100% ของยอดที่จ่ายแล้ว<br>15 วันขึ้นไปก่อนออกเรือ — คืน 50% ของยอดที่จ่ายแล้ว<br>หลังจากนั้นไม่คืนเงิน</div><p class="tz">เวลาทั้งหมดเป็นเวลาของร้าน (Asia/Bangkok · GMT+7)</p></div></aside></article></div><div class="bblbl">แถบล่างติดจอ (จอเล็กกว่า 1280)</div><div class="bbar"><div class="a"><small>เลือกเคบินเพื่อดูราคา</small><b>—</b></div><div class="cta off">ถือเคบิน</div></div></div></section><section class="sec"><p class="cap">ก.2 · เลือกแล้ว — D1 ดีลักซ์ · นักดำน้ำ 2 คน<span class="tg">c=&lt;ref&gt;</span><span class="tg">n.&lt;CODE&gt;</span><span class="tg">BookSummaryVM.schedule</span><span class="tg">startBookHold kind:liveaboard</span></p><p class="sub">ยอดทุกตัวจากใบเสนอของบริการ (quoteTrips เหมาเคบิน) — จอไม่คิดเงินเอง · ห้องประเภทอื่นที่ว่างถูกทำจาง (Q8 ประเภทเดียวต่อการจอง) · ปุ่มส่งฟอร์มถือเคบิน (nonce/seen เดิม) → หน้าผู้จอง = 03ข (b2) · ไม่มี "บนเรือ ตามใช้จริง" / "ไนตร็อกซ์เพิ่มทีหลังได้" / "เตือน 7 และ 1 วัน" (Q9)</p><div class="frame th"><div class="hd"><div class="in"><div class="logo"><i>อด</i><b>อันดามันไดฟ์</b></div><div class="lng"><span class="on">ไทย</span><span>English</span></div></div></div><div class="main"><article class="art"><div class="col"><header><h1>สิมิลัน · เกาะบอน · ริเชลิว 4 คืน</h1><div class="meta"><span>เรือ MV อันดามัน เอ็กซ์พลอเรอร์</span><span>ขึ้นเรือท่าทับละมุ</span><span>14 ไดฟ์</span></div></header><section class="card"><h2>เลือกรอบออกเรือ</h2><p class="hint">แสดงเฉพาะรอบที่เลือกเคบินออนไลน์ได้</p>
+<div class="mon"><span class="nv">‹</span><b>กุมภาพันธ์ 2570</b><span class="nv">›</span></div>
+<div class="rounds"><div class="rd full"><b>อา. 7 – พฤ. 11 ก.พ.</b><small>4 คืน</small><span class="st">เต็มแล้ว</span></div><div class="rd on"><b>อา. 14 – พฤ. 18 ก.พ.</b><small>4 คืน</small><span class="st">รอบที่เลือก · ว่าง 5 เคบิน</span></div><div class="rd"><b>อา. 21 – พฤ. 25 ก.พ.</b><small>4 คืน</small><span class="st">ว่าง 6 เคบิน</span></div><div class="rd"><b>อา. 28 ก.พ. – พฤ. 4 มี.ค.</b><small>4 คืน</small><span class="st">ว่าง 10 เคบิน</span></div></div></section><section class="card" id="cabins"><h2>เลือกเคบิน</h2><p class="hint">แตะเคบินที่ว่าง — จองทั้งห้อง เลือกได้หลายห้องถ้าเป็นประเภทเดียวกัน</p>
+<div class="deck"><div class="dkn">ดาดฟ้าบน<small>4 เคบิน</small></div><div class="hull"><div class="cabs"><div class="cab na"><b>M1</b><span class="ty">มาสเตอร์</span><span class="bd">2 เตียง</span><span class="s">ไม่ว่าง</span></div><div class="cab free dim"><b>M2</b><span class="ty">มาสเตอร์</span><span class="bd">2 เตียง</span><span class="s">ว่าง</span></div><div class="cab sel"><b>D1</b><span class="ty">ดีลักซ์</span><span class="bd">2 เตียง</span><span class="s">เลือกแล้ว</span></div><div class="cab na"><b>D2</b><span class="ty">ดีลักซ์</span><span class="bd">2 เตียง</span><span class="s">ไม่ว่าง</span></div></div></div></div>
+<div class="deck"><div class="dkn">ดาดฟ้าล่าง<small>6 เคบิน</small></div><div class="hull"><div class="cabs"><div class="cab free"><b>D3</b><span class="ty">ดีลักซ์</span><span class="bd">2 เตียง</span><span class="s">ว่าง</span></div><div class="cab na"><b>D4</b><span class="ty">ดีลักซ์</span><span class="bd">2 เตียง</span><span class="s">ไม่ว่าง</span></div><div class="cab na"><b>S1</b><span class="ty">สแตนดาร์ด</span><span class="bd">2 เตียง</span><span class="s">ไม่ว่าง</span></div><div class="cab free dim"><b>S2</b><span class="ty">สแตนดาร์ด</span><span class="bd">2 เตียง</span><span class="s">ว่าง</span></div><div class="cab na"><b>S3</b><span class="ty">สแตนดาร์ด</span><span class="bd">2 เตียง</span><span class="s">ไม่ว่าง</span></div><div class="cab free dim"><b>S4</b><span class="ty">สแตนดาร์ด</span><span class="bd">2 เตียง</span><span class="s">ว่าง</span></div></div></div></div>
+<div class="lgd"><span><i></i>ว่าง</span><span><i class="o"></i>เลือกแล้ว</span><span><i class="n"></i>ไม่ว่าง</span></div>
+<p class="rule">เลือกได้ประเภทเดียวต่อการจอง — ห้องประเภทอื่นจะกดได้เมื่อเอาห้องที่เลือกออกหมด</p><p class="rule">จองออนไลน์ได้เฉพาะทั้งห้อง จำนวนผู้เดินทางต้องเท่ากับจำนวนเตียง (ไม่นับทารก) · ไปคนเดียวหรือต้องการแชร์ห้อง ติดต่อร้าน</p></section><section class="card"><h2>ประเภทเคบินและราคาต่อคน</h2><div class="types"><div class="trow"><div class="nm"><b>มาสเตอร์</b><small>2 เตียง · ว่าง 1 ห้อง</small></div><div class="p">฿38,900.00<small>นักดำน้ำ</small></div><div class="p">฿34,900.00<small>ไม่ดำน้ำ</small></div></div><div class="trow on"><div class="nm"><b>ดีลักซ์</b><small>2 เตียง · ว่าง 2 ห้อง</small></div><div class="p">฿32,900.00<small>นักดำน้ำ</small></div><div class="p">฿28,900.00<small>ไม่ดำน้ำ</small></div></div><div class="trow"><div class="nm"><b>สแตนดาร์ด</b><small>2 เตียง · ว่าง 2 ห้อง</small></div><div class="p">฿27,900.00<small>นักดำน้ำ</small></div><div class="p">฿23,900.00<small>ไม่ดำน้ำ</small></div></div></div><p class="note">ราคาเป็นเงินบาท ต่อคนตลอดทริป · ค่าอุทยาน ฿1,800.00 ต่อคน ร้านเก็บแทนหน่วยงาน</p></section><section class="card"><h2>จำนวนผู้เดินทาง</h2><p class="hint">ราคาตามประเภทเคบินที่เลือก · ดีลักซ์</p>
+<div class="px"><div class="l"><b>นักดำน้ำ</b><small>฿32,900.00 ต่อคน</small></div><div class="stp"><span class="">−</span><b>2</b><span class="off">+</span></div></div>
+<div class="px"><div class="l"><b>ไม่ดำน้ำ</b><small>฿28,900.00 ต่อคน</small></div><div class="stp"><span class="off">−</span><b>0</b><span class="off">+</span></div></div>
+<div class="need"><span>ครบ 2 คนตามจำนวนเตียง</span><b>D1</b></div></section><div class="below"><div class="sum"><h2>สรุปการจอง</h2><div class="dt">อา. 14 – พฤ. 18 ก.พ. 2570<small>4 คืน · ออกเรือ 08:00 ท่าทับละมุ</small></div><div><div class="ln"><span class="k">เคบิน D1 · ดีลักซ์<small>2 เตียง · จองทั้งห้อง</small></span><span class="v"></span></div>
+<div class="ln"><span class="k">นักดำน้ำ <em>จำนวน 2 × ฿32,900.00</em></span><span class="v">฿65,800.00</span></div>
+<div class="ln"><span class="k">ค่าอุทยาน <em>จำนวน 2 × ฿1,800.00</em><small>เงินเก็บแทน · ไม่หักตามตารางยกเลิก</small></span><span class="v">฿3,600.00</span></div></div>
+<div class="tot"><span>รวมทั้งหมด</span><b>฿69,400.00</b></div><div class="due"><div class="small" style="font-weight:600;color:var(--ink)">กำหนดจ่าย</div>
+<div class="r now"><span>มัดจำ · จ่ายวันนี้<small>30% ของค่าเคบิน ไม่รวมค่าอุทยาน</small></span><b>฿19,740.00</b></div>
+<div class="r"><span>ส่วนที่เหลือ<small>ภายใน 16 ธ.ค. 2569</small></span><b>฿49,660.00</b></div></div><div class="cta">ถือเคบินและกรอกข้อมูล</div><p class="muted">ระบบจะถือเคบินให้ 30 นาทีสำหรับกรอกข้อมูลและยืนยันการจอง</p><div class="cxl"><b>เงื่อนไขการยกเลิก</b>30 วันขึ้นไปก่อนออกเรือ — คืน 100% ของยอดที่จ่ายแล้ว<br>15 วันขึ้นไปก่อนออกเรือ — คืน 50% ของยอดที่จ่ายแล้ว<br>หลังจากนั้นไม่คืนเงิน</div><p class="tz">เวลาทั้งหมดเป็นเวลาของร้าน (Asia/Bangkok · GMT+7)</p></div></div><div class="sect">กำหนดการ<span>เนื้อหาของร้าน ›</span></div><div class="sect">รวมในราคา<span>เนื้อหาของร้าน ›</span></div><div class="sect">จุดนัดพบ<span>เนื้อหาของร้าน ›</span></div></div><aside class="aside-only" style="flex-direction:column;align-self:start"><div class="sum"><h2>สรุปการจอง</h2><div class="dt">อา. 14 – พฤ. 18 ก.พ. 2570<small>4 คืน · ออกเรือ 08:00 ท่าทับละมุ</small></div><div><div class="ln"><span class="k">เคบิน D1 · ดีลักซ์<small>2 เตียง · จองทั้งห้อง</small></span><span class="v"></span></div>
+<div class="ln"><span class="k">นักดำน้ำ <em>จำนวน 2 × ฿32,900.00</em></span><span class="v">฿65,800.00</span></div>
+<div class="ln"><span class="k">ค่าอุทยาน <em>จำนวน 2 × ฿1,800.00</em><small>เงินเก็บแทน · ไม่หักตามตารางยกเลิก</small></span><span class="v">฿3,600.00</span></div></div>
+<div class="tot"><span>รวมทั้งหมด</span><b>฿69,400.00</b></div><div class="due"><div class="small" style="font-weight:600;color:var(--ink)">กำหนดจ่าย</div>
+<div class="r now"><span>มัดจำ · จ่ายวันนี้<small>30% ของค่าเคบิน ไม่รวมค่าอุทยาน</small></span><b>฿19,740.00</b></div>
+<div class="r"><span>ส่วนที่เหลือ<small>ภายใน 16 ธ.ค. 2569</small></span><b>฿49,660.00</b></div></div><div class="cta">ถือเคบินและกรอกข้อมูล</div><p class="muted">ระบบจะถือเคบินให้ 30 นาทีสำหรับกรอกข้อมูลและยืนยันการจอง</p><div class="cxl"><b>เงื่อนไขการยกเลิก</b>30 วันขึ้นไปก่อนออกเรือ — คืน 100% ของยอดที่จ่ายแล้ว<br>15 วันขึ้นไปก่อนออกเรือ — คืน 50% ของยอดที่จ่ายแล้ว<br>หลังจากนั้นไม่คืนเงิน</div><p class="tz">เวลาทั้งหมดเป็นเวลาของร้าน (Asia/Bangkok · GMT+7)</p></div></aside></article></div><div class="bblbl">แถบล่างติดจอ (จอเล็กกว่า 1280)</div><div class="bbar"><div class="a"><small>จ่ายวันนี้ (มัดจำ) · รวม ฿69,400.00</small><b>฿19,740.00</b></div><div class="cta">ถือเคบิน</div></div></div></section></body></html>
