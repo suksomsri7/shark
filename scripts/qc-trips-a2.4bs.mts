@@ -212,6 +212,12 @@ try {
   const RAW_SEL = '[data-testid="agent-dev-raw"]';
   const rawOn = async (p: PPage) => String(await p.evaluate(`document.querySelector('${RAW_SEL}')?.textContent ?? ""`)).trim();
   const uiMake = async (p: PPage, name: string) => { await p.type("#agent-dev-name", name); await p.click('[data-testid="agent-dev-create"]'); await p.waitForSelector(RAW_SEL, { timeout: 30_000 }); const raw = await rawOn(p); raws.push(raw); return raw; };
+  // กดปิดกล่องคีย์แบบคน: เลื่อนปุ่มมากลางจอก่อน (แถบล่างติดจอบังปุ่มที่โผล่ครึ่งเดียว ⇒ คลิกไปโดนแท็บ "การจอง" แล้วออกจากหน้า) · ยืนยันว่าไม่มีอะไรบัง
+  const closeBox = async (p: PPage) => {
+    const sel = '[data-testid="agent-dev-fresh-close"]';
+    ok(await p.evaluate(`(() => { const b = document.querySelector('${sel}'); b.scrollIntoView({ block: "center" }); const r = b.getBoundingClientRect(); return b.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)); })()`), "ปุ่มปิดกล่องถูกบัง");
+    await p.click(sel);
+  };
   const DEV = (s: string) => `/agent/${s}/developers`;
   const each = async (fn: (loc: string, w: number) => Promise<void>, widths = [390, 1024, 1440]) => { for (const loc of ["th", "en"]) for (const w of widths) await fn(loc, w); };
   if (BASE_URL) mkdirSync(SHOTS, { recursive: true });
@@ -325,7 +331,7 @@ try {
       ok((await q(`SELECT 1 FROM "AgentApiKey" WHERE "keyHash" = $1 OR name = $1 OR last4 = $1`, [uiRaw])).length === 0, "ฐานมีคีย์ดิบ");
       for (const w of [390, 1024, 1440]) { await p.setViewport({ width: w, height: 900 }); await new Promise((r) => setTimeout(r, 250)); await inspect(p, `fresh-th-${w}`, "th"); }
       eq(await api(uiRaw), 200, "API ก่อนเพิกถอน");
-      await p.click('[data-testid="agent-dev-fresh-close"]');
+      await closeBox(p);
       await p.waitForSelector('[data-testid="agent-dev-form"]');
       await until(async () => String(await p.evaluate(`[...document.querySelectorAll('[data-testid="agent-dev-key"]')].map((e) => e.textContent).join("|")`)).includes(`••••${uiRaw.slice(-4)}`), "การ์ดหลังปิดกล่อง");
       const html = String(await p.evaluate("document.documentElement.outerHTML"));
@@ -379,7 +385,7 @@ try {
       await new Promise((r) => setTimeout(r, 4000));
       ok((await rawOn(p)) === raw, "กล่องคีย์หายหลังถังเต็ม"); ok((await rowOfRaw(raw)).id, "แถว");
       eq(await p.evaluate(`[...document.querySelectorAll('[data-testid="agent-dev-revoke"]')].map((b) => b.disabled)`), [true], "ปุ่มเพิกถอนระหว่างกล่องเปิด");
-      await p.click('[data-testid="agent-dev-fresh-close"]');
+      await closeBox(p);
       await until(async () => (await p.evaluate(`!document.querySelector('[data-testid="agent-dev-form"]')`)) === true, "ตัวบวก: หน้าโหลดซ้ำล้มหลังปิดกล่อง");
     } finally { await p.close(); await q(`DELETE FROM "ChatRateBucket" WHERE key LIKE $1`, [like]); if (raw) await revokeRaw(raw); await revokeRaw(String(other.rawKey)); }
   });
