@@ -807,7 +807,7 @@ try {
   const ratePax = (vm: Rec, code: string): Rec[] => { const c = byCode(vm, code); const t = asArr(vm.cabinTypes)[num(c.type)] ?? {}; const r = asArr(t.rates).find((x) => x.nMain === c.nMain); return asArr(r ? r.pax : t.pax); };
   const unitOf = (vm: Rec, code: string, pax = "ADULT") => num(ratePax(vm, code).find((x) => x.code === pax)?.unitSatang);
   /** ร้านภาษีเพิ่ม (มติ X12 · r1b): ราคาต่อคนที่แสดง = ราคาต่อหน่วยก่อน VAT + VAT 7% ของหนึ่งคน (ตัวคิด VAT ของแกน) */
-  const grossOne = (net: number): number => { const f = PCORE?.vatOfExclusive; if (typeof f !== "function") throw new AssertFail("ไม่มี vatOfExclusive"); return net + Number((f as AnyFn)(net, 700)); };
+  const grossOne = (net: number): number => { const f = TR?.vatOfExclusive; if (typeof f !== "function") throw new AssertFail("ไม่มี vatOfExclusive"); return net + Number((f as AnyFn)(net, 700)); };
   const SPEC_ORDER = ["D1", "D2", "D3", "D4", "F1", "S1", "S2", "S3", "S4", "S5"];
   const addDays = (ymd: string, n: number) => new Date(Date.parse(`${ymd}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
   const svcQuote = async (ctx: Rec, p: Prod, dep: string, codes: string[], pax: Pax) => V(await qt(ctx, [bl(p, dep, await cabs(dep, codes), pax)]), "quoteTrips PUBLIC");
