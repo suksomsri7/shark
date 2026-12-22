@@ -30,7 +30,13 @@ export const TICKET_BUY_ERROR_CODES = [
   "BUSY",
   "UNAVAILABLE",
 ] as const;
-export type TicketBuyErrorCode = (typeof TICKET_BUY_ERROR_CODES)[number];
+/**
+ * K1.3 c2 ▸ รหัสของเส้นสลิป (แยกรายการ — 19 ตัวบนเป็นสัญญาของ a2 · จอที่กรองรหัสต้องรับทั้งสองรายการ):
+ *   SLIP_LIMIT ส่งครบเพดานต่อออเดอร์ · SLIP_PENDING ยกเลิกเองไม่ได้เพราะมีสลิปที่ร้านรับไว้ ·
+ *   SLIP_CONTACT_SHOP ใบที่ส่งไม่เข้าคิวร้าน (ระบบตีซ้ำ/ตัวตรวจปฏิเสธ/ร้านตัดสินใบก่อนไปแล้ว) ⇒ โอนจริงต้องติดต่อร้าน ◂
+ */
+export const TICKET_SLIP_ERROR_CODES = ["SLIP_LIMIT", "SLIP_PENDING", "SLIP_CONTACT_SHOP"] as const;
+export type TicketBuyErrorCode = (typeof TICKET_BUY_ERROR_CODES)[number] | (typeof TICKET_SLIP_ERROR_CODES)[number];
 
 /** คุกกี้ที่ผู้เรียก (route) ต้องตั้ง · maxAgeSec 0 = ลบ */
 export type TicketCookie = { name: string; value: string; maxAgeSec: number; path: string; httpOnly: true; sameSite: "lax"; secure: true };
@@ -44,6 +50,8 @@ export type TicketBuyFail = {
   totalSatang?: number;
   retryAfterSec?: number;
   reason?: TicketRateReason;
+  /** K1.3 c2 ▸ STATE_CHANGED ของการส่งสลิป: ออเดอร์ถูกยกเลิกระหว่างอัป แต่ร้านได้รับสลิปแล้ว ⇒ ติดต่อร้าน ◂ */
+  slipReceived?: true;
 };
 
 // ── ค่าคงที่ของด่าน (ใบ §3 §4 §5 · OQ279) ──
@@ -53,6 +61,9 @@ export const TICKET_READ_LIMIT = Object.freeze({ limit: 60, windowMs: 60_000 });
 export const TICKET_HOLD_LIMIT = Object.freeze({ limit: 10, windowMs: 3_600_000 });
 /** ถังยืนยัน: 10 ครั้ง/ชม./IP/ร้าน */
 export const TICKET_CONFIRM_LIMIT = Object.freeze({ limit: 10, windowMs: 3_600_000 });
+/** K1.3 c2 ▸ ถังส่งสลิป: 10 ครั้ง/ชม./IP/ร้าน (นับก่อนอ่านไฟล์) · qrPayload ยาวเกินนี้ถูกทิ้ง (เท่าเพดานของชั้นสลิปกลาง) ◂ */
+export const TICKET_SLIP_SEND_LIMIT = Object.freeze({ limit: 10, windowMs: 3_600_000 });
+export const TICKET_SLIP_QR_MAX = 4096;
 /** ตัวจำกัดล่ม/อ่าน IP ไม่ได้ ⇒ บอกให้ลองใหม่หลังกี่วินาที */
 export const TICKET_LIMITER_DOWN_RETRY_SEC = 30;
 /** nonce ของฟอร์ม: อายุขั้นต่ำ (กันบอต) · อายุสูงสุด */
@@ -101,14 +112,15 @@ const MAP: Readonly<Record<string, TicketBuyErrorCode>> = Object.freeze({
   CREDIT_LIMIT: "UNAVAILABLE",
   REQUIRES_APPROVAL: "UNAVAILABLE",
   UNKNOWN: "BUSY",
+  STORAGE_NOT_CONFIGURED: "UNAVAILABLE",
 });
 const isRec = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
 /**
- * ผลพลาดของบริการ (si `SellResult` หรือ public-buy `PublicBuyFail`) ⇒ `{ ok:false, code }` ของลูกค้า (+ `fields:["phone"]` กรณีเบอร์ผิด)
+ * ผลพลาดของบริการ (si `SellResult` หรือ public-buy `PublicBuyFail`) ⇒ `{ ok:false, code }` ของลูกค้า (+ `fields:["phone"]` กรณีเบอร์ผิด · `fields:["file"]` ไฟล์สลิปเสีย · `slipReceived` ออเดอร์ถูกยกเลิกแต่ร้านได้สลิปแล้ว)
  * ไม่ส่งค่าอื่นของบริการต่อ · รหัสไม่รู้จัก/อินพุตเสีย/อ่านแล้วโยน ⇒ BUSY
  */
-export function ticketBuyFailOf(r: unknown): { ok: false; code: TicketBuyErrorCode; fields?: string[] } {
+export function ticketBuyFailOf(r: unknown): { ok: false; code: TicketBuyErrorCode; fields?: string[]; slipReceived?: true } {
   try {
     if (!isRec(r)) return { ok: false, code: "BUSY" };
     const code = r.code;
@@ -119,8 +131,16 @@ export function ticketBuyFailOf(r: unknown): { ok: false; code: TicketBuyErrorCo
       const fields = isRec(d) ? d.fields : undefined;
       if (reason === "MAX_QTY") return { ok: false, code: "TOO_MANY" };
       if (Array.isArray(fields) && fields.includes("booker.phone")) return { ok: false, code: "INVALID", fields: ["phone"] };
+      if (Array.isArray(fields) && fields.includes("file")) return { ok: false, code: "INVALID", fields: ["file"] };
       return { ok: false, code: "UNAVAILABLE" };
     }
+    // K1.3 c2 ▸ เหตุของสลิป (เทียบค่าคงที่เท่านั้น ไม่ส่ง details ต่อ) ◂
+    const d = isRec(r.details) ? r.details : {};
+    if (code === "STATE_CONFLICT") {
+      if (d.reason === "SLIP_LIMIT" || d.reason === "SLIP_PENDING") return { ok: false, code: d.reason };
+      if (d.slipReceived === true) return { ok: false, code: "STATE_CHANGED", slipReceived: true };
+    }
+    if (code === "FORBIDDEN" && d.reason === "SLIP_NOT_ENABLED") return { ok: false, code: "UNAVAILABLE" };
     if (SAME.has(code)) return { ok: false, code: code as TicketBuyErrorCode };
     const m = Object.prototype.hasOwnProperty.call(MAP, code) ? MAP[code] : undefined;
     return { ok: false, code: m ?? "BUSY" };

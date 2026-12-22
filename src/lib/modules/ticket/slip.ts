@@ -59,6 +59,30 @@ async function slipsOf(g: Gate, orderId: string): Promise<SlipLite[]> {
 }
 
 /**
+ * K1.3 c2 ▸ สถานะสลิปของออเดอร์ให้จอลูกค้า · ไม่ throw · ไม่พบ/ต้นทาง STAFF ⇒ NOT_FOUND (เท่าทางส่ง)
+ *   canSubmit = PENDING ∧ ยอด > 0 ∧ สวิตช์เปิด ∧ ไม่มีสลิปที่ยังไม่ถูกปฏิเสธ ∧ ไม่ครบ TICKET_SLIP_LIMIT — เงื่อนไขเดียวกับ submitTicketSlip (ซึ่งตรวจซ้ำเองเสมอ) ◂
+ */
+export async function ticketSlipStateOf(gIn: unknown, token: unknown): Promise<{ ok: true; enabled: boolean; canSubmit: boolean; slip: PublicSlipView | null } | TicketSlipFail> {
+  try {
+    const g = gateOf(gIn);
+    const o = g && tokenOk(token) ? await orderByToken(g, token) : null;
+    if (!g || !o || sourceOf(o) === "STAFF") return nope("NOT_FOUND");
+    const [sw, rows] = await Promise.all([resolveSettings({ tenantId: g.tenantId }, [SLIP_KEY], { unitId: g.unitId }), slipsOf(g, o.id)]);
+    const enabled = sw[SLIP_KEY]?.value === true;
+    const last = rows.at(-1);
+    return {
+      ok: true,
+      enabled,
+      canSubmit: enabled && o.status === "PENDING" && o.totalSatang > 0 && rows.length < TICKET_SLIP_LIMIT && rows.every((s) => s.status === "REJECTED"),
+      slip: last ? { status: last.status, at: last.createdAt.toISOString() } : null,
+    };
+  } catch (e) {
+    console.error("[ticket.slip] state", errName(e));
+    return nope("UNKNOWN");
+  }
+}
+
+/**
  * ลูกค้าส่งสลิปของออเดอร์ค้างจ่ายของตัวเอง · ไม่ throw · ผลไม่มี id ภายใน
  *   token ไม่พบ/ต้นทาง STAFF ⇒ NOT_FOUND · สวิตช์ปิด ⇒ FORBIDDEN · ไม่ PENDING ⇒ STATE_CONFLICT{status} · ยอด 0 ⇒ NO_PAYMENT_NEEDED · ไฟล์เสีย ⇒ VALIDATION ·
  *   ครบ 5 ใบ ⇒ STATE_CONFLICT{reason:"SLIP_LIMIT"}
@@ -171,7 +195,7 @@ export type PaidAfterCancelReason = "ORDER_CANCELLED" | "DUPLICATE_PAYMENT" | "E
 type SlipRow = { id: string; unitId: string; domain: string; refType: string; refId: string; status: string; amountSatang: number | null; checks: unknown };
 
 /** ยอดที่อนุมัติ + ขาดไหมเทียบยอดออเดอร์: บางส่วน/ไม่รู้ยอด ⇒ ขาดเสมอ · อนุมัติอัตโนมัติ ⇒ ยอมขาดไม่เกิน tolerance ที่ใช้ตัดสินตอนนั้น */
-function approvedOf(s: SlipRow, totalSatang: number): { amountSatang: number; short: boolean } {
+export function approvedOf(s: Pick<SlipRow, "status" | "amountSatang" | "checks">, totalSatang: number): { amountSatang: number; short: boolean } {
   const checks = isRec(s.checks) ? s.checks : {};
   const int = (v: unknown): number | null => (typeof v === "number" && Number.isSafeInteger(v) && v >= 0 ? v : null);
   if (s.status === "AUTO_APPROVED") {
