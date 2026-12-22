@@ -22,6 +22,9 @@ import { SETTINGS_POLICY_OPS } from "./ops/settings-policies"; // HRAPI-5 ◂
 import { CHECKLIST_WRITE_OPS } from "./ops/checklist-write"; // HRAPI-2 ◂
 import { REQUESTS_WRITE_OPS } from "./ops/requests-write"; // HRAPI-2 ◂
 import { ROSTER_WRITE_OPS } from "./ops/roster-write"; // HRAPI-2 ◂
+import { API_KEYS_OPS } from "./ops/api-keys"; // HRAPI-4 ◂
+import { EMPLOYEES_WRITE_OPS } from "./ops/employees-write"; // HRAPI-4 ◂
+import { LIFECYCLE_WRITE_OPS } from "./ops/lifecycle-write"; // HRAPI-4 ◂
 
 export * from "./op";
 
@@ -31,6 +34,7 @@ export const HR_OPS: HrApiOp[] = [
   ...PEOPLE_READ_OPS, ...TIME_READ_OPS, ...REQUESTS_READ_OPS, ...SETTINGS_READ_OPS, // HRAPI-1 ◂
   ...SETTINGS_ROW_OPS, ...SETTINGS_POLICY_OPS, // HRAPI-5 ◂
   ...ROSTER_WRITE_OPS, ...REQUESTS_WRITE_OPS, ...CHECKLIST_WRITE_OPS, // HRAPI-2 ◂
+  ...EMPLOYEES_WRITE_OPS, ...LIFECYCLE_WRITE_OPS, ...API_KEYS_OPS, // HRAPI-4 ◂
 ];
 
 /** หา op ที่ตรงทั้ง method และ path */

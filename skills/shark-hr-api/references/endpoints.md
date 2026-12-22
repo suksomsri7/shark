@@ -2,7 +2,7 @@
 
 Generated from the operation registry by `scripts/gen-hr-api-docs.mts` (`--check` covers this file too). Do not edit by hand.
 
-Base URL: `https://shark.in.th/api/v1/hr`. 61 operations. Full prose, field tables and curl examples: `docs/api/HR-API.md` (also served at `https://shark.in.th/developers/hr.md`). Machine readable contract: `/api/v1/hr/openapi.json`.
+Base URL: `https://shark.in.th/api/v1/hr`. 69 operations. Full prose, field tables and curl examples: `docs/api/HR-API.md` (also served at `https://shark.in.th/developers/hr.md`). Machine readable contract: `/api/v1/hr/openapi.json`.
 
 ## Read operations
 
@@ -41,6 +41,7 @@ Safe to call at any time. No `Idempotency-Key`, nothing is written. Payslip and 
 | `law.get` | `GET /law` | `hr.settings.read` | `hr_law_get` | - |
 | `leavePresets.list` | `GET /leave-policies/presets` | `hr.settings.read` | `hr_leave_presets_list` | - |
 | `lifecycleBoards.list` | `GET /settings/lifecycle/boards` | `hr.settings.read` | `hr_lifecycle_boards_list` | - |
+| `apiKeys.list` | `GET /api-keys` | `hr.settings.read` | `hr_api_keys_list` | - |
 
 ## Write operations
 
@@ -78,6 +79,13 @@ Safe to call at any time. No `Idempotency-Key`, nothing is written. Payslip and 
 | `leaves.cancel` | `POST /leaves/{leaveId}/cancel` | `hr.time.write` | `hr_leaves_cancel` | - |
 | `checklists.start` | `POST /employees/{employeeId}/checklists` | `hr.time.write` | `hr_checklists_start` | - |
 | `checklistTasks.update` | `PATCH /checklist-tasks/{taskId}` | `hr.time.write` | `hr_checklist_tasks_update` | - |
+| `employees.create` | `POST /employees` | `hr.employee.write` | `hr_employees_create` | - |
+| `employees.update` | `PATCH /employees/{employeeId}` | `hr.employee.write` | `hr_employees_update` | - |
+| `employees.restore` | `POST /employees/{employeeId}/restore` | `hr.employee.write` | `hr_employees_restore` | - |
+| `schedule.put` | `PUT /employees/{employeeId}/schedule` | `hr.employee.write` | `hr_schedule_set` | - |
+| `lineLink.delete` | `DELETE /employees/{employeeId}/line` | `hr.employee.write` | `hr_line_link_delete` | - |
+| `employees.confirmProbation` | `POST /employees/{employeeId}/probation/confirm` | `hr.employee.write` | `hr_employees_confirm_probation` | - |
+| `notes.create` | `POST /employees/{employeeId}/notes` | `hr.employee.write` | `hr_notes_create` | - |
 
 ## Tool-only operations (not callable over REST)
 
@@ -88,3 +96,6 @@ These exist only as MCP / assistant tools. A proposal does nothing until a perso
 | `hr_leave_policies_set_paid` | `leavePolicies.setPaid` | `hr.settings.write` | two steps | Switch a leave type between paid and unpaid. Changes pay for leave in every month whose payroll is not approved yet. Refused when approved leave of this type falls in a month whose payroll is approved. |
 | `hr_ot_policy_update` | `otPolicy.put` | `hr.settings.write` | two steps | Set the shop-wide overtime request rules: how late and how far ahead a request may be filed, and the step paid overtime minutes are rounded down to (changes overtime pay not settled yet). Only the fields sent change. |
 | `hr_normal_minutes_update` | `normalMinutes.put` | `hr.settings.write` | two steps | Set the normal working minutes per day (60 to 720). It is the divisor of hourly pay: overtime, late and absence deductions of periods not approved yet change. Only the shop owner can confirm it. Work hours of open periods must be pulled again afterwards. |
+| `hr_pin_clear` | `pin.clear` | `hr.employee.write` | two steps | Clear the clock-in code of a working employee. They cannot clock in or confirm themselves with it until a manager sets a new one on screen; it can never be read or set through the API. |
+| `hr_employees_offboard` | `employees.offboard` | `hr.employee.write` | two steps | End the employment of a working employee (also the way to remove somebody from the staff list: reasonCode OTHER). Clears the clock-in code and the app access as the shop is set, cancels leave, shift swaps and shifts after the last day and starts the offboarding checklist. Pay is worked out up to the last day. |
+| `hr_api_keys_revoke` | `apiKeys.revoke` | `hr.settings.write` | two steps | Revoke an API key of this HR system. It stops working at once and cannot be turned on again. A key cannot propose its own revocation. |

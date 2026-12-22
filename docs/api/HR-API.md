@@ -1,7 +1,7 @@
 # SHARK HR API
 
 Machine readable contract: `/api/v1/hr/openapi.json` (OpenAPI 3.1.0, no API key needed).
-Base URL: `https://shark.in.th/api/v1/hr` - contract version 1.1.0 - 61 operations.
+Base URL: `https://shark.in.th/api/v1/hr` - contract version 1.1.0 - 69 operations.
 Generated from the operation registry by `scripts/gen-hr-api-docs.mts`. Do not edit by hand: run the script.
 
 ## Who this is for
@@ -81,7 +81,7 @@ Branch on `error.code`, never on the message text. The list is shared by every S
 
 ### Read operations
 
-Safe to call at any time. No `Idempotency-Key`, nothing is written. Payslip and pay report reads are audited. 31 of the 61 operations.
+Safe to call at any time. No `Idempotency-Key`, nothing is written. Payslip and pay report reads are audited. 32 of the 69 operations.
 
 #### `units.list`
 
@@ -497,9 +497,20 @@ curl -sS -X GET "https://shark.in.th/api/v1/hr/settings/lifecycle/boards" \
   -H "Authorization: Bearer $SHARK_API_KEY"
 ```
 
+#### `apiKeys.list`
+
+**GET /api-keys** - API keys of this HR system, newest first: name, permission bundle (custom = not one of the bundles), whether it can reach pay data, dates, last use and status (ACTIVE, EXPIRED, REVOKED). The key itself or any part of it is never returned. Keys are created on screen by the shop owner only. truncated: true at 200 keys. · scope: `hr.settings.read` · read · MCP tool: `hr_api_keys_list`
+
+No query parameters.
+
+```bash
+curl -sS -X GET "https://shark.in.th/api/v1/hr/api-keys" \
+  -H "Authorization: Bearer $SHARK_API_KEY"
+```
+
 ### Write operations
 
-`Idempotency-Key` is required and every success is written to the audit log with the key name. 30 of the 61 operations.
+`Idempotency-Key` is required and every success is written to the audit log with the key name. 37 of the 69 operations.
 
 #### `leaves.create`
 
@@ -1098,6 +1109,140 @@ curl -sS -X PATCH "https://shark.in.th/api/v1/hr/checklist-tasks/task_123" \
   -d '{"done":true}'
 ```
 
+#### `employees.create`
+
+**POST /employees** - Register a new employee (name, position, home branch). The employee starts as ACTIVE without a PIN, app account, schedule or salary. Use PATCH /employees/{employeeId} for the other fields. Contact, identity and bank details are not accepted through the API. · scope: `hr.employee.write` · write · MCP tool: `hr_employees_create`
+
+| Field | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `name` | string | yes | Full name. |
+| `position` | string | no | Job title. |
+| `unitId` | string | no | Home branch (from GET /units). Leave it out only when the branch is not decided yet. |
+
+```bash
+curl -sS -X POST "https://shark.in.th/api/v1/hr/employees" \
+  -H "Authorization: Bearer $SHARK_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{"name":"Morning"}'
+```
+
+#### `employees.update`
+
+**PATCH /employees/{employeeId}** - Change the basic record of an employee: only the fields sent are changed, null clears a field. employmentStatus sets PROBATION or ACTIVE; passing probation has its own operation and ending employment is proposed with the tool hr_employees_offboard. A former employee needs employmentStatus here before POST /employees/{employeeId}/restore. Contact, identity, address and bank details are not accepted (422). · scope: `hr.employee.write` · write · MCP tool: `hr_employees_update`
+
+Path parameters: `employeeId` (required).
+
+| Field | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `name` | string | no | Full name. |
+| `nickname` | string or null | no | Nickname. |
+| `code` | string or null | no | Employee code of the shop. |
+| `position` | string or null | no | Job title. |
+| `department` | string or null | no | Department. |
+| `employmentType` | enum("FULL_TIME", "PART_TIME", "CONTRACT", "DAILY", "PROBATION") or null | no | Kind of employment. |
+| `startDate` | string or null | no | First working day, YYYY-MM-DD. |
+| `unitId` | string or null | no | Home branch (from GET /units). null = not decided. |
+| `employmentStatus` | enum("PROBATION", "ACTIVE") | no | PROBATION or ACTIVE. |
+
+```bash
+curl -sS -X PATCH "https://shark.in.th/api/v1/hr/employees/employee_123" \
+  -H "Authorization: Bearer $SHARK_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{"name":"Morning"}'
+```
+
+#### `employees.restore`
+
+**POST /employees/{employeeId}/restore** - Bring a former employee back to work. Set employmentStatus with PATCH /employees/{employeeId} first (409 while it is still ENDED). The status becomes ACTIVE; dates, app access, leave and shifts removed when the employment ended do not come back. clockCodeCleared: true means the old clock-in code is used by somebody else now and must be set again on screen. · scope: `hr.employee.write` · write · MCP tool: `hr_employees_restore`
+
+Path parameters: `employeeId` (required).
+
+No body fields.
+
+```bash
+curl -sS -X POST "https://shark.in.th/api/v1/hr/employees/employee_123/restore" \
+  -H "Authorization: Bearer $SHARK_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{}'
+```
+
+#### `schedule.put`
+
+**PUT /employees/{employeeId}/schedule** - Replace the fixed weekly schedule of a working employee. Send all 7 weekdays (0 = Sunday), so no day is dropped by accident: set: false leaves a day without a schedule, dayOff: true is a weekly day off, otherwise startMin and endMin are minutes after midnight. graceMin applies to the whole week. Does not touch the dated roster. · scope: `hr.employee.write` · write · MCP tool: `hr_schedule_set`
+
+Path parameters: `employeeId` (required).
+
+| Field | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `graceMin` | integer | yes | Minutes a late arrival is forgiven, for every day of the week. · min 0 · max 120 |
+| `days` | array of object | yes | All 7 weekdays. |
+
+```bash
+curl -sS -X PUT "https://shark.in.th/api/v1/hr/employees/employee_123/schedule" \
+  -H "Authorization: Bearer $SHARK_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{"graceMin":1,"days":"example-days"}'
+```
+
+#### `lineLink.delete`
+
+**DELETE /employees/{employeeId}/line** - End the LINE link of an employee: staff messages stop reaching that LINE account. Only the employee can link again, from their own app. unlinked: false means there was no active link. · scope: `hr.employee.write` · write · MCP tool: `hr_line_link_delete`
+
+Path parameters: `employeeId` (required).
+
+No body fields.
+
+```bash
+curl -sS -X DELETE "https://shark.in.th/api/v1/hr/employees/employee_123/line" \
+  -H "Authorization: Bearer $SHARK_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{}'
+```
+
+#### `employees.confirmProbation`
+
+**POST /employees/{employeeId}/probation/confirm** - Pass the probation of an employee: PROBATION becomes ACTIVE. Refused when the employee is not on probation and for the acting person's own record. Failing probation is ending the employment (tool hr_employees_offboard, reasonCode PROBATION_FAILED). · scope: `hr.employee.write` · write · MCP tool: `hr_employees_confirm_probation`
+
+Path parameters: `employeeId` (required).
+
+No body fields.
+
+```bash
+curl -sS -X POST "https://shark.in.th/api/v1/hr/employees/employee_123/probation/confirm" \
+  -H "Authorization: Bearer $SHARK_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{}'
+```
+
+#### `notes.create`
+
+**POST /employees/{employeeId}/notes** - Add an HR note, warning or performance review to an employee's file. Entries can never be changed or deleted. A WRITTEN_WARNING is always visible to the employee; warnings and reviews are visible unless visibleToEmployee is false; a NOTE is private unless it is true. The text is never returned. Refused for the acting person's own record. · scope: `hr.employee.write` · write · MCP tool: `hr_notes_create`
+
+Path parameters: `employeeId` (required).
+
+| Field | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `kind` | enum("NOTE", "VERBAL_WARNING", "WRITTEN_WARNING", "REVIEW") | yes | Kind of entry. |
+| `title` | string | yes | Heading, up to 120 characters. |
+| `body` | string | yes | Text, up to 4,000 characters. |
+| `periodLabel` | string | no | Quarter such as 2026-Q4. Required for REVIEW, not allowed otherwise. · pattern `^\d{4}-Q[1-4]$` |
+| `score` | integer | no | 1 to 5, REVIEW only. · min 1 · max 5 |
+| `visibleToEmployee` | boolean | no | Whether the employee sees it. false is refused for WRITTEN_WARNING. |
+
+```bash
+curl -sS -X POST "https://shark.in.th/api/v1/hr/employees/employee_123/notes" \
+  -H "Authorization: Bearer $SHARK_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{"kind":"NOTE","title":"example-title","body":"example-body"}'
+```
+
 ### Tool-only operations (not callable over REST)
 
 These exist only as MCP / assistant tools. A proposal does nothing until a person in the shop confirms it; calling the operation over REST answers 403 `human_confirmation_required` (or `person_required`).
@@ -1107,6 +1252,9 @@ These exist only as MCP / assistant tools. A proposal does nothing until a perso
 | `hr_leave_policies_set_paid` | `leavePolicies.setPaid` | `hr.settings.write` | two steps | Switch a leave type between paid and unpaid. Changes pay for leave in every month whose payroll is not approved yet. Refused when approved leave of this type falls in a month whose payroll is approved. |
 | `hr_ot_policy_update` | `otPolicy.put` | `hr.settings.write` | two steps | Set the shop-wide overtime request rules: how late and how far ahead a request may be filed, and the step paid overtime minutes are rounded down to (changes overtime pay not settled yet). Only the fields sent change. |
 | `hr_normal_minutes_update` | `normalMinutes.put` | `hr.settings.write` | two steps | Set the normal working minutes per day (60 to 720). It is the divisor of hourly pay: overtime, late and absence deductions of periods not approved yet change. Only the shop owner can confirm it. Work hours of open periods must be pulled again afterwards. |
+| `hr_pin_clear` | `pin.clear` | `hr.employee.write` | two steps | Clear the clock-in code of a working employee. They cannot clock in or confirm themselves with it until a manager sets a new one on screen; it can never be read or set through the API. |
+| `hr_employees_offboard` | `employees.offboard` | `hr.employee.write` | two steps | End the employment of a working employee (also the way to remove somebody from the staff list: reasonCode OTHER). Clears the clock-in code and the app access as the shop is set, cancels leave, shift swaps and shifts after the last day and starts the offboarding checklist. Pay is worked out up to the last day. |
+| `hr_api_keys_revoke` | `apiKeys.revoke` | `hr.settings.write` | two steps | Revoke an API key of this HR system. It stops working at once and cannot be turned on again. A key cannot propose its own revocation. |
 
 ## Glossary (Thai <-> English HR terms)
 
