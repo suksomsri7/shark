@@ -7,7 +7,7 @@
 
 import { capHrToolResult, HR_AI_TEXT } from "@/lib/modules/hr/ai-rules";
 import type { HrToolOut } from "@/lib/modules/hr/ai";
-import { HR_PRIVATE_CHAT_TH, hrToolInfos, isPrivateHrChat, runHrTool, type HrToolCtx } from "@/lib/modules/hr/api/tools"; // HRAPI-0 ◂
+import { HR_PRIVATE_CHAT_TH, hrCallerSystem, hrToolInfos, isPrivateHrChat, runHrTool, type HrToolCtx } from "@/lib/modules/hr/api/tools"; // HRAPI-0 ◂
 import { conversationCreatorOf } from "./conversation-owner";
 import { createProposal, type ProposalKind } from "./proposals";
 import type { AiTool, ToolCtx } from "./tools";
@@ -56,6 +56,14 @@ function ownChat(ctx: ToolCtx): boolean {
   const by = conversationCreatorOf(ctx.conversationId);
   return ctx.actor.kind === "member" && by?.kind === "member" && by.id === ctx.actor.userId;
 }
+/** HRAPI-10-FIX (F8) ▸ เครื่องมือเขียนมือที่ตอบเรื่องลา/เงิน: ห้องที่มีคนอื่น = ข้อความปฏิเสธ · null = ตอบได้ (ไม่มีบทสนทนา = คำตอบกลับถึงผู้เรียกคนเดียว) ◂ */
+export const hrSharedChatRefusal = async (ctx: ToolCtx): Promise<string | null> => (ctx.conversationId && !(await isPrivateHrChat(registryCtx(ctx))) ? HR_PRIVATE_CHAT_TH : null);
+/** HRAPI-10-FIX (F8) ▸ ระบบ HR ของผู้ถาม (pending_leaves ใน tools.ts) ◂ */
+export const hrSystemForCaller = (ctx: ToolCtx, own: boolean): Promise<string | null> => hrCallerSystem(registryCtx(ctx), own);
+const privateOnly = (exec: (ctx: ToolCtx, args: unknown) => Promise<HrToolOut>) => async (ctx: ToolCtx, args: unknown): Promise<HrToolOut> => {
+  const no = await hrSharedChatRefusal(ctx);
+  return no ? { mode: "json", body: { error: no } } : exec(ctx, args);
+};
 export function hrRegistryTools(): AiTool[] {
   return hrToolInfos().map((info): AiTool => ({
     ...(info.write ? { action: true as const } : {}),
@@ -67,7 +75,7 @@ export function hrRegistryTools(): AiTool[] {
       if (out.mode === "error") return JSON.stringify({ error: out.error });
       if (out.mode === "read") return JSON.stringify(out.body);
       if (!ctx.conversationId) return JSON.stringify({ error: HR_AI_TEXT.th.conversation });
-      const p = await createProposal({ tenantId: ctx.tenantId }, { conversationId: ctx.conversationId, kind: out.kind as ProposalKind, summary: out.summary, payload: out.payload });
+      const p = await createProposal({ tenantId: ctx.tenantId }, { conversationId: ctx.conversationId, kind: out.kind as ProposalKind, summary: out.summary, payload: out.payload, ...(out.risk ? { risk: out.risk } : {}) });
       return JSON.stringify({ proposalId: p.id, summary: out.say, waiting: "user_confirm" });
     },
   }));
@@ -115,20 +123,20 @@ export function hrTools(): AiTool[] {
         },
       },
       // HRAPI-0 รอบแก้ (F2) ▸ ค่าแรง/ยอดขายเป็นตัวเลขเงิน = แชทส่วนตัวเท่านั้น (ไม่มีบทสนทนา = คำตอบกลับถึงผู้เรียกคนเดียว) ◂
-      async (ctx, args) => (ctx.conversationId && !(await isPrivateHrChat(registryCtx(ctx))) ? { mode: "json", body: { error: HR_PRIVATE_CHAT_TH } } : run((m) => m.hrLaborPercent)(ctx, args)),
+      privateOnly(run((m) => m.hrLaborPercent)),
     ),
     hrTool(
       {
         name: "hr_leave_balance",
         description:
-          "Leave balances for a year: for team readers every employee in their branches (or one employee with employeeId), for other staff their own balance only. Per leave type: granted, used and remaining days. Leave reasons are never shown.",
+          "Leave balances for a year: for team readers every employee in their branches (or one employee with employeeId), for other staff their own balance only. Per leave type: granted, used and remaining days. Leave reasons are never shown. Private chat only.",
         parameters: {
           type: "object",
           properties: { year: { type: "integer", description: "Leave year (e.g. 2026). Absent = this year." }, employeeId: { type: "string", description: "Only this employee." }, hrSystemId: HR_SYSTEM_ARG },
           additionalProperties: false,
         },
       },
-      run((m) => m.hrLeaveBalance),
+      privateOnly(run((m) => m.hrLeaveBalance)), // HRAPI-10-FIX (F8) ▸ ยอดลารายคนบอกเรื่องสุขภาพได้ — กติกาเดียวกับ /me/leave-balances ◂
     ),
     hrTool(
       {

@@ -527,7 +527,14 @@ const SKILL_TABLE: Skill[] = [
     id: "hr_self",
     label: "งานบุคคล: ของฉัน",
     summary: "HR self-service of the signed-in employee: own shifts, attendance, leave, requests and payslips.",
-    tools: [],
+    // HRAPI-10/11 ▸ คนที่ผูกกับพนักงานเท่านั้น (คีย์ API ใช้ไม่ได้ทุกตัว) ◂
+    tools: [
+      "hr_me_get", "hr_me_today", "hr_me_week", "hr_me_shifts_list", "hr_me_punches_list", "hr_me_leave_balances_list", "hr_me_leaves_preview", "hr_me_requests_list", "hr_me_swaps_targets", "hr_me_stock_charges_list", "hr_me_notes_list",
+      "hr_me_payslips_list", "hr_me_payslips_get", "hr_me_certs_list",
+      "hr_me_advances_create", "hr_me_advances_cancel", "hr_me_salary_certs_request", "hr_me_salary_certs_cancel",
+      "hr_me_leaves_create", "hr_me_leaves_cancel", "hr_me_ot_create", "hr_me_ot_cancel", "hr_me_swaps_create", "hr_me_swaps_respond", "hr_me_swaps_cancel",
+      "hr_me_corrections_create", "hr_me_corrections_cancel", "hr_me_notes_ack", "hr_me_line_delete",
+    ],
     systems: ["HR"],
   },
   {
