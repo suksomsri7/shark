@@ -28,6 +28,8 @@ export type BookDepartureRow = {
   productId: string;
   optionId: string | null;
   localDate: string;
+  /** TRIPS L1.5b2 ▸ วันสุดท้ายของทริป (เวลาร้านของ endsAt · ทริปเรือหลายคืน) ◂ */
+  endDate: string;
   startsAt: string;
   startTime: string;
   timeText: string;
@@ -167,6 +169,7 @@ export async function loadBookDeparture(ref: { tenantId: string; unitId: string;
     productId: d.productId,
     optionId: d.optionId,
     localDate: ymdOf(d.localDate),
+    endDate: utcToLocal(tz, d.endsAt).ymd,
     startsAt: d.startsAt.toISOString(),
     startTime: local(tz, d.startsAt),
     timeText: timeTextOf(tz, d.startsAt, d.endsAt),
@@ -437,6 +440,18 @@ export async function loadBookBerthRange(ref: { tenantId: string; unitId: string
     });
   }
   return out;
+}
+/**
+ * TRIPS L1.5b2 ▸ เดือนแรกหลัง `after` (YYYY-MM-DD) ที่มีรอบเรือเปิดขาย (มีผัง · OPEN/GUARANTEED · ตัวเลือกยังเปิด) ⇒ "YYYY-MM" · ไม่มี ⇒ null · คำสั่งเดียว
+ * ใช้เปิดหน้าเรือที่เดือนนี้ไม่มีรอบให้เลือก — ที่ว่าง/ปิดรับจริงยังตัดสินที่ loadBookBerthRange ◂
+ */
+export async function findFirstBerthMonth(ref: { tenantId: string; unitId: string; productId: string }, after: string): Promise<string | null> {
+  const { tenantId, unitId, productId } = ref;
+  const rows = await dbOf(tenantId, unitId).$queryRaw<{ m: string | null }[]>`
+    SELECT to_char(min(d."localDate"), 'YYYY-MM') AS "m" FROM "TripDeparture" d LEFT JOIN "TripOption" o ON o."id" = d."optionId" AND o."tenantId" = d."tenantId"
+    WHERE d."productId" = ${productId} AND d."tenantId" = ${tenantId} AND d."unitId" = ${unitId} AND d."deckPlanVersionId" IS NOT NULL
+      AND d."status" IN ('OPEN', 'GUARANTEED') AND (d."optionId" IS NULL OR o."active") AND d."localDate" > ${after}::date`;
+  return rows[0]?.m ?? null;
 }
 
 /**
