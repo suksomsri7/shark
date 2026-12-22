@@ -47,7 +47,6 @@ const { P, coreHash } = await qc4Env(SUITE);
 const REG = (await import("@/lib/modules/hr/api/registry")) as Any;
 const OP = (await import("@/lib/modules/hr/api/op")) as Any;
 const ACT = (await import("@/lib/modules/hr/api/actor")) as Any;
-const SGATE = (await import("@/lib/ai/secretary/approval-gate")) as Any; // HRAPI-INT ◂
 const real = [...REG.HR_OPS] as Any[];
 
 // ── test-only ops ──
@@ -220,7 +219,7 @@ async function db(): Promise<void> {
     const g2 = await cardGaps(BR, tcOf(K.admin), op("leaves.create"), lv, alts);
     const am = await BR.runHrTool(tcOf(U.owner), "hr_leaves_create", { ...lv, halfDay: "AM" });
     const byType = await BR.runHrTool(tcOf(U.owner), "hr_leaves_create", { ...lv, policyId: undefined, type: "SICK" });
-    ck("C1", { person: g1.length === 0, key: g2.length === 0, text: ["สมชาย", "รหัส A03", "ลากิจ", "ครึ่งวันเช้า", "10 ม.ค. 2576"].every((x) => am.summary?.includes(x)), type: byType.summary?.includes("ลาป่วย") && byType.summary?.includes("เต็มวัน") }, JSON.stringify([g1, g2, am.summary]).slice(0, 500));
+    ck("C1", { person: g1.length === 0, key: g2.length === 0, text: ["สมชาย", "รหัส «A03»" /* ORACLE-EDIT (HRAPI-INT · typed values in «…») */, "ลากิจ", "ครึ่งวันเช้า", "10 ม.ค. 2576"].every((x) => am.summary?.includes(x)), type: byType.summary?.includes("ลาป่วย") && byType.summary?.includes("เต็มวัน") }, JSON.stringify([g1, g2, am.summary]).slice(0, 500));
     const n0 = await nProps();
     const [miss, leak, long] = [await tool(U.owner, "hr_qb_save", { name: "ใหม่", rate: 666 }), await tool(U.owner, "hr_qb_sick", { day: "2033-01-01", reason: "ผ่าตัดไส้ติ่ง", bad: true }), await tool(U.owner, "hr_qb_save", { name: "ก".repeat(1600) })];
     const n1 = await nProps();
@@ -231,7 +230,7 @@ async function db(): Promise<void> {
     ck("C2", { miss: isErr(miss) && /rate/.test(miss.error), leak: isErr(leak) && !leak.error.includes("ไส้ติ่ง"), long: isErr(long) && /แบ่งเสนอ/.test(long.error), none: n1 === n0, change: cOk?.includes("ชื่อ: เดิม → ใหม่") && cOk?.includes("อัตรา: 100 → 120") && cOk.split("\n").length === 3 && /รายละเอียด 2 บรรทัด/.test(cOk), say: ok.summary === cOk, key: cKey?.includes("100 → 130") && !JSON.stringify({ ...byKey, proposalId: "" }).includes("100") /* ORACLE-EDIT (HRAPI-1-FIX): a random proposalId may contain "100" */ && !JSON.stringify(byKey).includes("เดิม"), gaps: gaps.length === 0 }, JSON.stringify([miss, leak, long, cOk, byKey, gaps]).slice(0, 600));
     const kB = await AK.createApiKey({ tenantId: TB }, `QC API0B b ${tag}`, { scopes: ADMIN, systemId: sB, createdById: U.ownerB.id });
     const one = await BR.runHrTool({ tenantId: TB, systemId: sB, key: { keyId: kB.id }, person: null }, "hr_qb_save", { name: "บี" });
-    ck("C3", { many: cOk?.includes(`ระบบ HR A ${tag}`), one: one.mode === "propose" && !one.summary.includes("ระบบ") }, `${cOk} | ${one.summary ?? one.error}`);
+    ck("C3", { many: cOk?.includes(`ระบบ «HR A ${tag}»` /* ORACLE-EDIT (HRAPI-INT · typed) */), one: one.mode === "propose" && !one.summary.includes("ระบบ") }, `${cOk} | ${one.summary ?? one.error}`);
     const long2 = await tool(U.owner, "hr_qb_save", { name: `${"ข".repeat(400)}จบ` });
     const other = await P.aiProposal.create({ data: { tenantId: TA, conversationId: await chat(U.owner), kind: "kanban_create_card", summary: "ค".repeat(400), payload: {}, expiresAt: new Date(Date.now() + 3_600_000) } });
     const box = (await INBOX.inboxForUser(U.owner.id, { tenantId: TA, take: 100 })) as Any[];
@@ -279,6 +278,7 @@ async function db(): Promise<void> {
     const c = await tool(staff, "hr_qb_self", { day: "2033-03-03" }, staffRoom);
     const rcO = await confirm(U.owner, c.proposalId ?? "");
     const [stC, codeC] = [(await prop(c.proposalId ?? ""))?.status, await refusedCode(c.proposalId ?? "")];
+    const SGATE = (await import("@/lib/ai/secretary/approval-gate")) as Any; // loaded here: after the test ops joined the registry (HRAPI-INT) ◂
     const gateOf = (who: Any) => SGATE.approvalGate(TA, { role: who.role, unitAccess: ["*"], permissions: {} }, { kind: "hr.qb.self", conversationId: staffRoom, payload: { requestedByUserId: staff.id } }, who.id);
     const gates = [(await gateOf(staff)).ok, (await gateOf(U.owner)).ok, (await SGATE.approvalGate(TA, { role: "STAFF", unitAccess: ["*"], permissions: {} }, { kind: "hr.qb.self", conversationId: staffRoom, payload: {} }, staff.id)).ok, (await SGATE.approvalGate(TA, { role: "STAFF", unitAccess: ["*"], permissions: { "hr.*": true } }, { kind: "hr.qb.save", conversationId: staffRoom, payload: { requestedByUserId: staff.id } }, staff.id)).ok].join();
     const rcS = await confirm(staff, c.proposalId ?? "");
