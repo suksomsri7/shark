@@ -32,8 +32,9 @@ const tag = tagOf(String(Date.now())) + Math.random().toString(36).slice(2, 5).r
 const SLUG = `${SLUG_PREFIX}${Date.now()}${tag}`;
 const fx = makeFixtures(P, coreHash, SLUG);
 const sha = (b: Uint8Array) => createHash("sha256").update(b).digest("hex");
-/** ตัวสร้าง PDF ใส่เวลาสร้าง · รหัสเอกสาร · ป้ายชุดฟอนต์ (สุ่ม 6 ตัว) ใหม่ทุกครั้ง — แทนสามอย่างนี้ด้วยค่าคงที่ ที่เหลือต้องตรงทุกไบต์ */
-const still = (b: Buffer) => b.toString("latin1").replace(/D:\d{14}Z?/g, "D:0").replace(/\/ID \[[^\]]*\]/g, "/ID []").replace(/\b[A-Z]{6}\+/g, "AAAAAA+");
+/** ตัวสร้าง PDF ใส่เวลาสร้าง · รหัสเอกสาร · ป้ายชุดฟอนต์ (สุ่ม 6 ตัว) ใหม่ทุกครั้ง และเขียนก้อนวัตถุสลับลำดับได้ (สตรีมเสร็จไม่พร้อมกัน ⇒ ตารางตำแหน่งท้ายไฟล์ต่างตาม) —
+ *  เทียบวัตถุทุกก้อน (เรียงตามเลข) หลังแทนสามอย่างแรกด้วยค่าคงที่: ทุกไบต์ของทุกก้อนต้องตรง */
+const still = (b: Buffer) => b.toString("latin1").replace(/D:\d{14}Z?/g, "D:0").replace(/\/ID \[[^\]]*\]/g, "/ID []").replace(/\b[A-Z]{6}\+/g, "AAAAAA+").split(/(?<=endobj\n)/).filter((x) => x.endsWith("endobj\n")).map((x) => x.replace(/^%PDF[^\n]*\n[^\n]*\n/, "")).sort().join("");
 const firstDiff = (x: string, y: string) => { let i = 0; while (i < x.length && x[i] === y[i]) i++; return i === x.length && i === y.length ? "" : `@${i} ${JSON.stringify(x.slice(i - 30, i + 30))} / ${JSON.stringify(y.slice(i - 30, i + 30))}`; };
 
 async function db(): Promise<void> {
@@ -76,7 +77,7 @@ async function db(): Promise<void> {
       const pdf = k === "tax" || k === "sal";
       const name = /filename="([^"]+)"/.exec(s.headers.get("content-disposition") ?? "")?.[1];
       const row = k === "bank" ? await P.hrBankFile.findFirst({ where: { id } }) : k === "fil" ? await P.hrFilingFile.findFirst({ where: { id } }) : null;
-      const okBytes = pdf ? got.subarray(0, 5).toString() === "%PDF-" && still(got) === still(want) : got.equals(want) && row.sha256 === d.sha256;
+      const okBytes = pdf ? got.subarray(0, 5).toString() === "%PDF-" && still(got).length > 5_000 && still(got) === still(want) : got.equals(want) && row.sha256 === d.sha256;
       if (s.status !== 200 || r.st !== 200 || !okBytes || d.contentType !== s.headers.get("content-type") || d.filename !== name || d.sha256 !== sha(got) || d.bytes !== got.length || got.length < 50 || srt(Object.keys(d)) !== srt(["filename", "contentType", "contentBase64", "sha256", "bytes"])) bad.push(`${n}: ${s.status}/${r.code} ${got.length}/${want.length} ${d.contentType} ${d.filename}/${name} ${pdf ? firstDiff(still(got), still(want)) : ""}`);
       const text = got.toString("latin1");
       if ((n === "csv" && text.includes(ACCT.e1)) || (n === "kbank" && text.includes(ACCT.debit)) || (n === "pnd1" && text.includes(NID.e1))) personal++;
