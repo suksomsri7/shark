@@ -471,7 +471,7 @@ const SKILL_TABLE: Skill[] = [
   {
     id: "hr_time",
     label: "งานบุคคล: กะ เวลา และการลา",
-    summary: "HR time: shifts, published roster, daily and monthly attendance, leave types, leave requests and balances, requests waiting for approval (leave, overtime, swaps, time corrections), clock rows, work entries, labour cost and staffing, file a leave for an employee, set the fixed weekly schedule (a human confirms).",
+    summary: "HR time: shifts, published roster, daily and monthly attendance, leave types, leave requests and balances, requests waiting for approval (leave, overtime, swaps, time corrections), clock rows, work entries, labour cost and staffing, file a leave for an employee, set the fixed weekly schedule, decide leave, time corrections, shift swaps and overtime, publish the roster, clock an employee in or out, recompute an attendance day (a human confirms).",
     tools: [
       "hr_shifts_list", "hr_roster_list", "hr_attendance_day", "hr_attendance_month",
       "hr_leave_policies_list", "hr_leaves_list", "hr_leave_balances_list", "hr_leaves_create",
@@ -480,6 +480,9 @@ const SKILL_TABLE: Skill[] = [
       "hr_roster_generate", "hr_roster_copy_week", "hr_roster_entries_create", "hr_roster_entries_update", "hr_roster_entries_delete",
       "hr_corrections_create", "hr_corrections_cancel", "hr_ot_requests_create", "hr_ot_requests_cancel", "hr_leaves_cancel",
       "hr_schedule_set", // HRAPI-4 ◂
+      // HRAPI-3 ▸ ตัดสินคำขอ · เผยแพร่ตารางกะ · ลงเวลาแทน · คิดผลใหม่ ◂
+      "hr_leaves_decide", "hr_leaves_decide_batch", "hr_leaves_revoke", "hr_corrections_decide", "hr_swaps_decide", "hr_ot_requests_decide", "hr_ot_requests_revoke", "hr_requests_decide_batch",
+      "hr_roster_publish", "hr_attendance_clock_for", "hr_attendance_recompute",
     ],
     systems: ["HR"],
   },
