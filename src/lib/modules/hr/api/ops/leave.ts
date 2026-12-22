@@ -6,9 +6,10 @@
 import { z } from "zod";
 import { withExtra } from "@/lib/api/respond";
 import { evaluate } from "@/lib/core/rbac";
+import { formatThaiDateFull } from "@/lib/ui/date";
 import { endedEmployeeIds, hrOpUserId, hrPersonOf, hrReadViewer, isEndedEmployee, isShopOwner } from "../actor";
 import { hrForbidden, hrNotFound, hrValidation, leaveRefusalHttp } from "../http-errors";
-import { defineHrOp, HR_DAY, type HrApiOp, type HrTargetCtx } from "../op";
+import { defineHrOp, HR_DAY, line, type HrApiOp, type HrTargetCtx } from "../op";
 import { serializeLeave, serializeLeavePolicy, serializeLeaveBalances } from "../serialize";
 import { leaveDetailsMany, teamLeaveBalances, LEAVE_TEXT } from "../../leave";
 import { plainText } from "../../ai-rules";
@@ -129,6 +130,30 @@ async function leaveEmployeeOf(c: Pick<HrTargetCtx, "actor" | "ctx">, employeeId
   return emp;
 }
 
+const CATEGORY_TH: Readonly<Record<string, string>> = { SICK: "ลาป่วย", PERSONAL: "ลากิจ", VACATION: "ลาพักร้อน", OTHER: "อื่น ๆ" };
+/** ประเภทของใบ (policyId ชนะ type · สองช่องต้องตรงกัน) — ตัวเดียวกับตอนเสนอ (การ์ด) และตอนยื่น */
+async function leaveKindOf(c: Pick<HrTargetCtx, "actor" | "ctx">, input: { policyId?: unknown; type?: unknown }): Promise<{ type: (typeof CATEGORIES)[number]; policyName: string | null }> {
+  if (!input.policyId && !input.type) throw hrValidation(NEED_KIND_TH, "Send policyId or type.", "policyId");
+  if (!input.policyId) return { type: input.type as (typeof CATEGORIES)[number], policyName: null };
+  const pol = (await listLeavePolicies(c.ctx, { scope: hrScopeOf(hrReadViewer(c.actor)) })).find((p) => p.id === input.policyId);
+  if (!pol) throw leaveRefusalHttp(LEAVE_TEXT.policyNf);
+  if (input.type && input.type !== pol.category) throw hrValidation(KIND_MISMATCH_TH, "type does not match the category of policyId.", "type");
+  return { type: pol.category, policyName: pol.name };
+}
+/** การ์ดยืนยัน: พนักงาน · ประเภทการลา · วันที่ · เต็มวัน/ครึ่งวัน/ชั่วโมง */
+async function leaveCard(input: Record<string, unknown>, c: HrTargetCtx) {
+  const [emp, kind] = [await getEmployee(c.ctx, String(input.employeeId)), await leaveKindOf(c, input)];
+  const from = formatThaiDateFull(String(input.fromDate));
+  const to = formatThaiDateFull(String(input.toDate));
+  const part = [input.halfDay === "AM" ? "ครึ่งวันเช้า" : input.halfDay === "PM" ? "ครึ่งวันบ่าย" : "", typeof input.hours === "number" ? `${input.hours} ชั่วโมง` : ""].filter(Boolean).join(" + ") || "เต็มวัน";
+  return [
+    line("employeeId", "พนักงาน", [emp?.name ?? "", emp?.code ? `รหัส ${emp.code}` : ""].filter(Boolean).join(" · ")),
+    line(["policyId", "type"], "ประเภทการลา", kind.policyName ? `${kind.policyName} (${CATEGORY_TH[kind.type] ?? kind.type})` : (CATEGORY_TH[kind.type] ?? kind.type)),
+    line(["fromDate", "toDate"], "วันที่ลา", from === to ? from : `${from} ถึง ${to}`),
+    line(["halfDay", "hours"], "ช่วงเวลา", part),
+  ];
+}
+
 const leavesCreate = defineHrOp({
   id: "leaves.create",
   method: "POST",
@@ -140,13 +165,17 @@ const leavesCreate = defineHrOp({
   tool: { name: "hr_leaves_create", skill: "hr_time", hint: "Read hr_leave_policies_list first for the policyId." },
   hr: {
     // กติกายื่นแทนของหน้าจอ (actions.ts requestLeaveAction): hr.leave.request + (hr.employee.create | hr.leave.decide) + สาขา ณ วันเริ่มลา
+    channel: "rest+tool",
+    tier: 2,
     needs: ["hr.leave.decide"],
+    personKeys: ["hr.leave.request"],
     personGate: (v) => hrPageAccessOf(v).leaveOnBehalf,
     target: async ({ actor, ctx, input }) => {
       const emp = await leaveEmployeeOf({ actor, ctx }, String(input.employeeId), String(input.fromDate));
       if (emp && (await isShopOwner(actor.tenantId, emp.linkedUserId ?? null))) throw hrForbidden(OWNER_TH, OWNER_EN);
-      return emp ? { ok: true, label: `${plainText(emp.name)} · ${input.fromDate === input.toDate ? input.fromDate : `${input.fromDate} ถึง ${input.toDate}`}` } : { ok: false };
+      return emp ? { ok: true, label: plainText(emp.name) } : { ok: false };
     },
+    card: leaveCard,
     doneTh: "ยื่นใบลาแล้ว — รออนุมัติตามขั้นตอนปกติ",
   },
   test: TEST,
@@ -156,23 +185,17 @@ const leavesCreate = defineHrOp({
     return typeof id === "string" ? { targetType: "HrLeave", targetId: id } : null;
   },
   async handler({ actor, input }) {
-    if (!input.policyId && !input.type) throw hrValidation(NEED_KIND_TH, "Send policyId or type.", "policyId");
+    if (!input.policyId && !input.type) throw hrValidation(NEED_KIND_TH, "Send policyId or type.", "policyId"); // ก่อนหาพนักงาน (ลำดับคำตอบเดิม)
     const ctx = { tenantId: actor.tenantId, systemId: actor.systemId };
     const filer = await hrOpUserId(actor); // ผู้ยื่นแทน = ผู้ออกคีย์ / คนที่กดยืนยัน
     const emp = await leaveEmployeeOf({ actor, ctx }, input.employeeId, input.fromDate);
     if (!emp) throw hrNotFound();
     if (await isShopOwner(actor.tenantId, emp.linkedUserId ?? null)) throw hrForbidden(OWNER_TH, OWNER_EN);
-    let type = input.type;
-    if (input.policyId) {
-      const pol = (await listLeavePolicies(ctx, { scope: hrScopeOf(hrReadViewer(actor)) })).find((p) => p.id === input.policyId);
-      if (!pol) throw leaveRefusalHttp(LEAVE_TEXT.policyNf);
-      if (type && type !== pol.category) throw hrValidation(KIND_MISMATCH_TH, "type does not match the category of policyId.", "type");
-      type = pol.category;
-    }
+    const { type } = await leaveKindOf({ actor, ctx }, input);
     try {
       const made = await requestLeave(ctx, {
         employeeId: emp.id,
-        type: type!,
+        type,
         policyId: input.policyId ?? null,
         fromDate: input.fromDate,
         toDate: input.toDate,

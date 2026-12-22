@@ -1324,7 +1324,7 @@ console.log("\n── F13: ทะเบียน API (op ทุกตัวม�
 // ◂ POS P2.13
 
 // HRAPI-0 ▸ F13 (ต่อ): ทะเบียน API ของระบบงานบุคคล — เงื่อนไขเดียวกับโมดูลอื่น + ช่องทาง (มติ R1) + ของที่ห้ามเปิด (มติ R3)
-//   F13.19 test id จริง · F13.20 คู่มือไม่เก่า (HR-API.md + endpoints.md ของสกิล) · F13.21 เครื่องมืออยู่ในสกิลที่ op ประกาศ · F13.22 ช่องทาง/ของต้องห้าม ◂
+//   F13.19 test id จริง · F13.20 คู่มือไม่เก่า (HR-API.md + endpoints.md ของสกิล) · F13.21 เครื่องมืออยู่ในสกิลที่ op ประกาศ · F13.22 ช่องทาง/ของต้องห้าม · F13.23 scope รุ่นเดิม · F13.24 บริการไม่มีด่าน ◂
 {
   const { HR_OPS } = await import("@/lib/modules/hr/api/registry");
   const hrQcSrc = walk(join(ROOT, "scripts"), (f) => /qc-hr-.*\.mts$/.test(f)).map((f) => readFileSync(f, "utf8")).join("\n");
@@ -1364,6 +1364,13 @@ console.log("\n── F13: ทะเบียน API (op ทุกตัวม�
     ].filter(Boolean);
   });
   chk("F13.22", "op งานบุคคลไม่มีของต้องห้าม · scope ตัดสินใบลาถูกตัว · danger มี reason", wrong.length === 0, wrong.join(" · ") || "ผ่าน");
+  // HRAPI-0 รอบแก้ ▸ F13.23 คีย์ที่ออกไปแล้วไม่ได้อำนาจเพิ่มเงียบ ๆ (F4) · F13.24 ไฟล์ op ไม่เรียกบริการเขียนที่ไม่มีด่าน (R4) ◂
+  const { legacyScopeProblems, ungatedWriters } = await import("./hr-api-ratchet.mjs");
+  const grown = legacyScopeProblems(HR_OPS);
+  chk("F13.23", "scope รุ่นเดิมของงานบุคคล = op ตามรายการตรึง (scripts/hr-api-ratchet.mts) · งานเขียนใช้ไม่ได้นอกจาก leaves.create", grown.length === 0, grown.join(" · ") || "ตรง");
+  const noComment = (src: string) => src.replace(/\/\*[\s\S]*?\*\//g, " ").replace(/(^|[^:"'`])\/\/[^\n]*/g, "$1");
+  const raw = walk(join(ROOT, "src", "lib", "modules", "hr", "api", "ops"), (f) => f.endsWith(".ts")).flatMap((f) => ungatedWriters(f, noComment(readFileSync(f, "utf8"))));
+  chk("F13.24", "ไฟล์ op ของงานบุคคลไม่เรียกบริการเขียนที่ไม่มีด่านในตัว", raw.length === 0, raw.join(" · ") || "ผ่าน");
 }
 // ◂ HRAPI-0
 

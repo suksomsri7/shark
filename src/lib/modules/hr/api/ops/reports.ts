@@ -27,7 +27,8 @@ const reportsGet = defineHrOp({
   summary: "One HR report as JSON: time, ot, leave, payroll-month, payroll-year, wages, tax-month or tax-year. period is YYYY-MM for monthly reports and YYYY for yearly ones (leave, payroll-year, tax-year). time and ot also need hr.roster.read, leave needs hr.leave.read, the pay reports need hr.payroll.read. Money columns appear only for keys with hr.payroll.read; statutory id columns never. Every answer that carries money columns is audited.",
   label: "รายงานงานบุคคล",
   tool: { name: "hr_reports_get", skill: "hr", hint: "Narrow with unitId when the answer says truncated." },
-  hr: { params: { report: { enum: [...HR_API_REPORTS], description: "Which report." } } },
+  // money: คอลัมน์ชั้น $ ออกจริงไหม (คนเห็นได้เฉพาะแชทส่วนตัว) · notes = หมายเหตุคงที่ของรายงาน ไม่ใช่ข้อความของคน
+  hr: { money: ({ actor, params }) => reportCarriesMoney(params.report, hrCan(actor, "hr.payroll.read")), exposes: ["notes"], params: { report: { enum: [...HR_API_REPORTS], description: "Which report." } } },
   test: TEST,
   input: z
     .object({

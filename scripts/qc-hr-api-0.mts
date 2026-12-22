@@ -1,6 +1,7 @@
 // QC — HRAPI-0: actor/viewer resolver · channels (rest / tool / person) · AI+MCP tool bridge · scopes and bundles (rulings R1 R2 R5, ledger/hr-briefs/hr-brief-HRAPI-COMMON.md)
 //   Behaviour through the real doors: REST route · runTool · /api/v1/mcp · executeProposal, on the lane DB. Fixture = seedH48 (two shops, employee full of PII).
 //   Channel cases that no shipped op has yet (tool-only danger · person · file) use 5 ops pushed into THIS process's registry before the AI modules load — never shipped.
+//   Fix round (B1–B6 F1–F8 N1–N6): scripts/qc-hr-api-0b.mts
 // Run: bash scripts/iso.sh bash scripts/qc-hr.sh bash scripts/with-gate-lock.sh env QC_FORCE=1 SHARK_AI_MOCK=1 pnpm exec tsx scripts/qc-hr-api-0.mts
 import { z } from "zod";
 import { type Any, type Base, type Sev, HR_FORBIDDEN_DTO_KEYS, authOf, canon, cleanupFx, dbDate, errText, failedKeys, makeFixtures, makeRegistry, qc4Env, residueOf, srt, tagOf } from "./qc-hr-lib.mjs";
@@ -10,7 +11,7 @@ import { sweepResidue, sweepTenants } from "./qc-hr-h4.3-lib.mjs";
 const SUITE = "qc-hr-api-0";
 const SLUG_PREFIX = "qc-hr-api0-";
 const CHECKS = `
-S1|C|[pure] declaration rules refuse: tool on rest · tool channel without tool · bad tool name · person off tool channel · tool-only read · payroll write on REST · ambiguous scope without personKeys
+S1|C|[pure] channel rules refuse: tool on rest · tool channel without tool · bad tool name · person off tool channel · tool-only read · payroll write on REST · any write without personKeys (tier / gate / card rules = qc-hr-api-0b)
 S2|C|[pure] registry: 14 ops keep id + tool name · NEVER list absent · only leaves.create needs hr.leave.decide and no op uses it as action (old hr-leave keys must never gain decisions)
 S3|C|[ai] kinds: hr.leaves.create → {hr, hr.leave.request} NORMAL · tool-only danger = DESTRUCTIVE · hr.* human-only in plans · the 8 older HR tools still registered once · skills complete
 R1|C|[rest] tool-only op + key with the scope ⇒ 403 human_confirmation_required, hint names the tool, before confirm/schema/idempotency, handler never runs · without the scope ⇒ scope_missing · revoked ⇒ 401
@@ -50,16 +51,19 @@ const REG = (await import("@/lib/modules/hr/api/registry")) as Any;
 const OP = (await import("@/lib/modules/hr/api/op")) as Any;
 const ACT = (await import("@/lib/modules/hr/api/actor")) as Any;
 const ran = { approve: [] as string[], me: 0, file: 0 };
-let basis = "v1";
+let basis = { netSatang: 100, count: 1, digest: "v1" };
 const fake = [
   OP.defineHrOp({
     id: "qc.approve", method: "POST", path: "/qc/runs/{runId}/approve", kind: "danger", action: "hr.payroll.write", summary: "QC only.", label: "ทดสอบอนุมัติรอบ", test: SUITE,
     tool: { name: "hr_qc_approve", risk: "DESTRUCTIVE", skill: "hr_payroll" },
-    hr: { channel: "tool", personKeys: ["hr.payroll.approve"], personGate: (v: Any) => v.role === "OWNER" || v.permissions?.["hr.payroll.read"] === true, basis: async () => basis },
+    hr: {
+      channel: "tool", tier: 3, personKeys: ["hr.payroll.approve"], personGate: OP.payView, target: async (c: Any) => ({ ok: true, label: `รอบ ${c.params.runId}` }), card: () => [],
+      basis: async () => ({ ...basis }), expect: ["netSatang", "count", "digest"],
+    },
     input: z.object({ reason: z.string().min(5) }).strict(),
-    handler: async (c: Any) => (ran.approve.push(String(c.idempotencyKey)), { runId: c.params.runId }),
+    handler: async (c: Any) => (ACT.hrExpected(c.actor), ran.approve.push(String(c.idempotencyKey)), { runId: c.params.runId }),
   }),
-  OP.defineHrOp({ id: "qc.me", method: "GET", path: "/qc/me", kind: "read", action: "hr.leave.request", summary: "QC only.", label: "ทดสอบของฉัน", test: SUITE, tool: { name: "hr_qc_me", skill: "hr_self" }, hr: { channel: "tool", person: true }, input: z.object({}).strict(), handler: async (c: Any) => (ran.me++, { userId: await ACT.hrOpUserId(c.actor) }) }),
+  OP.defineHrOp({ id: "qc.me", method: "GET", path: "/qc/me", kind: "read", action: "hr.self.use", summary: "QC only.", label: "ทดสอบของฉัน", test: SUITE, tool: { name: "hr_qc_me", skill: "hr_self" }, hr: { channel: "tool", person: true }, input: z.object({}).strict(), handler: async (c: Any) => (ran.me++, { userId: await ACT.hrOpUserId(c.actor) }) }),
   OP.defineHrOp({ id: "qc.file", method: "GET", path: "/qc/file", kind: "read", action: "hr.files.read", summary: "QC only.", label: "ทดสอบไฟล์", test: SUITE, input: z.object({}).strict(), handler: async () => (ran.file++, { filename: "a.txt" }) }),
   OP.defineHrOp({
     id: "qc.big", method: "GET", path: "/qc/big", kind: "read", action: "hr.employee.read", summary: "QC only.", label: "ทดสอบผลยาว", test: SUITE, tool: { name: "hr_qc_big", skill: "hr" }, input: z.object({}).strict(),
@@ -102,18 +106,18 @@ const OUT: { who: string; s: string }[] = [];
 const op = (id: string) => REG.HR_OPS.find((o: Any) => o.id === id);
 
 function statics(): void {
-  const hr = { person: false, needs: [] };
-  const bad = (d: Any) => typeof OP.hrDeclarationProblem(d) === "string";
+  const hr = { needs: [], tier: 2, personKeys: ["hr.employee.create"], personGate: () => true, target: async () => ({ ok: true, label: "x" }), card: () => [] };
+  const bad = (d: Any) => typeof OP.hrDeclarationProblem({ method: d.kind === "read" ? "GET" : "POST", path: "/x", ...d }) === "string";
   const t = { name: "hr_x_y" };
   ck("S1", {
     toolOnRest: bad({ id: "a", kind: "read", action: "hr.leave.read", tool: t, hr: { ...hr, channel: "rest" } }),
     noTool: bad({ id: "a", kind: "write", action: "hr.leave.request", hr: { ...hr, channel: "tool" } }),
     name: bad({ id: "a", kind: "read", action: "hr.leave.read", tool: { name: "leave_list" }, hr: { ...hr, channel: "rest+tool" } }),
-    person: bad({ id: "a", kind: "read", action: "hr.leave.read", tool: t, hr: { ...hr, person: true, channel: "rest+tool" } }),
+    person: bad({ id: "a", kind: "read", action: "hr.leave.read", tool: t, hr: { needs: [], person: true, channel: "rest+tool" } }),
     toolRead: bad({ id: "a", kind: "read", action: "hr.leave.read", tool: t, hr: { ...hr, channel: "tool" } }),
     payRest: bad({ id: "a", kind: "write", action: "hr.payroll.pay", tool: t, hr: { ...hr, channel: "rest+tool" } }) && bad({ id: "a", kind: "write", action: "hr.payadjust.request", hr: { ...hr, channel: "rest" } }),
-    keys: bad({ id: "a", kind: "write", action: "hr.time.decide", tool: t, hr: { ...hr, channel: "rest+tool" } }) && !bad({ id: "a", kind: "write", action: "hr.time.decide", tool: t, hr: { ...hr, channel: "rest+tool", personKeys: ["hr.leave.decide"] } }),
-    ok: !bad({ id: "a", kind: "write", action: "hr.roster.write", tool: t, hr: { ...hr, channel: "rest+tool" } }),
+    // ORACLE-EDIT (HRAPI-0 fix round · F5): was "hr.roster.write needs no personKeys" — the fail-open BUTTON_KEY default is gone ◂
+    keys: ["hr.time.decide", "hr.roster.write", "hr.employee.write", "hr.settings.write"].every((action) => bad({ id: "a", kind: "write", action, tool: t, hr: { ...hr, personKeys: undefined, channel: "rest+tool" } }) && !bad({ id: "a", kind: "write", action, tool: t, hr: { ...hr, channel: "rest+tool" } })),
   });
   const real = REG.HR_OPS.filter((o: Any) => !fake.includes(o)) as Any[];
   ck("S2", {
@@ -199,15 +203,18 @@ async function db(): Promise<void> {
   }
   // ── V1 V2 ──
   {
+    const noOp = (() => { try { return ACT.hrReadViewer(ACT.hrApiKeyActor({ tenantId: TA, systemId: sA, keyId: "x", keyName: "k", scopes: HR_READ, createdById: U.owner.id, bound: true })), false; } catch { return true; } })();
     const restA = ACT.hrApiKeyActor({ tenantId: TA, systemId: sA, keyId: K.read.id, keyName: "k", scopes: HR_READ, createdById: U.owner.id, bound: true });
     const mcpA = await ACT.hrToolKeyActor(TA, K.read.id);
     const pv = await ACT.loadHrPerson(TA, W.mgrA.id, "MANAGER");
     const pa = ACT.hrPersonActor("user", cA, pv);
+    ACT.bindHrOp(mcpA, "units.list");
+    ACT.bindHrOp(pa, "units.list");
     const [v1, v2, v3] = [await ACT.hrOpViewer(restA), await ACT.hrOpViewer(mcpA), await ACT.hrOpViewer(pa)];
     const forged = await ACT.hrOpViewer({ ...pa }).then(() => "open", (x: Any) => x.code);
     ck("V1", {
       keys: [v1, v2].every((v: Any) => v.role === "OWNER" && v.userId === U.owner.id), person: v3.userId === W.mgrA.id && v3.role === "MANAGER" && canon(v3.unitAccess) === canon([u1]), ids: (await ACT.hrOpUserId(mcpA)) === U.owner.id,
-      synthetic: ACT.hrReadViewer(mcpA).role === "STAFF" && String(ACT.hrReadViewer(mcpA).userId).startsWith("apikey:") && ACT.hrReadViewer(pa).userId === W.mgrA.id, forged: forged === "forbidden",
+      synthetic: ACT.hrReadViewer(mcpA).role === "STAFF" && String(ACT.hrReadViewer(mcpA).userId).startsWith("apikey:") && ACT.hrReadViewer(pa).userId === W.mgrA.id, forged: forged === "forbidden", noOp,
     }, `${v1.role} ${v2.role} ${v3.role} ${forged}`);
     await P.membership.updateMany({ where: { tenantId: TA, userId: U.owner.id }, data: { role: "MANAGER" } });
     const dem = await tool(K.read, "hr_units_list");
@@ -331,7 +338,7 @@ async function db(): Promise<void> {
     const r3 = await confirm(W.payA, b.proposalId, { confirm2x: true });
     ck("D1", { reason: isErr(noReason), risk: (await prop(a.proposalId))?.risk === "DESTRUCTIVE", first: !r1.ok && r1.needsSecondConfirm === true && after1 === 0, second: r2.ok && canon(ran.approve) === canon([a.proposalId]), noPay: !r3.ok && (await prop(b.proposalId))?.status === "PENDING", mgr: isErr(await tool(W.mgrA, "hr_qc_approve", args)) }, JSON.stringify([noReason, a, r1, r2, b, r3]).slice(0, 300));
     const c = await tool(K.pay, "hr_qc_approve", args);
-    basis = "v2";
+    basis = { ...basis, digest: "v2" };
     const r4 = await confirm(W.owner, c.proposalId, { confirm2x: true });
     ck("D2", { stale: !r4.ok && r4.note.includes(T.stale), failed: (await prop(c.proposalId))?.status === "FAILED", notRun: ran.approve.length === 1, audit: (await audits("hr.ai.proposal.stale", c.proposalId)).length === 1 }, JSON.stringify(r4));
   }

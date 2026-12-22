@@ -2,16 +2,18 @@
 //
 // `op.action` = scope ของ "คีย์ API" (บางตัวไม่มีคนถือได้เลย — API_KEY_ONLY_PERMISSIONS) ⇒ คนต้องตัดสินด้วย **ด่านของหน้าจอ** ไม่ใช่ชื่อ scope:
 //   hr.employee.read → หน้าทะเบียนพนักงาน (hrPageAccessOf.register) · hr.roster.read → ผู้อ่านตารางกะ (canReadRoster)
-//   hr.payroll.read  → ผู้ดูเงินเดือน (canViewPayroll — MANAGER ไม่ผ่านเอง · แคบกว่า evaluate โดยตั้งใจ)
-//   hr.{roster,employee,settings}.write → ปุ่มของหน้านั้น = hr.employee.create
-//   hr.{time.write,time.decide,payroll.write} · hr.files.read → แต่ละ op ใช้คีย์ต่างกัน ⇒ op ต้องประกาศ `personKeys` เอง (ไม่ประกาศ = ปฏิเสธคน)
-//   คีย์ RBAC จริง (hr.leave.* · hr.payroll.create/approve/pay/reverse · hr.payadjust.*) → evaluate ตรงตัว
+//   hr.payroll.read · hr.payrun.read → ผู้ดูเงินเดือน (canViewPayroll — MANAGER ไม่ผ่านเอง · แคบกว่า evaluate โดยตั้งใจ)
+//   hr.payroll.* · hr.payadjust.* → คีย์ RBAC **และ** ผู้ดูเงินเดือน (เท่าหน้าจอ — payroll-actions.ts) · ยกเว้น op ที่ประกาศ `noPayGate` (ขอปรับเงิน)
+//   scope งานเขียนของคีย์ (hr.*.write · hr.time.* · hr.files.read …) ไม่แปลงเป็นคีย์ของคนให้ ⇒ op ต้องประกาศ `personKeys` เอง (ไม่ประกาศ = โหลดไม่ขึ้น)
+//   op ของตัวพนักงานเอง (`person`) → ไม่มีคีย์ RBAC · ต้องเป็นบัญชีที่ผูกกับพนักงาน (actor.ts hrSelfEmployee — อ่านฐานข้อมูล)
 // 🔴 ห้าม import ของที่ลาก `@/lib/env` (ทะเบียน AI โหลดไฟล์นี้ในโหมดไร้ env — fitness F10)
 import { canViewPayroll, evaluate, type MembershipCtx } from "@/lib/core/rbac";
 import { API_KEY_ONLY_PERMISSIONS } from "@/lib/core/permissions";
 import type { ApiOp } from "@/lib/api/op";
 import { hrPageAccessOf, type HrViewer } from "../privacy";
 import { canReadRoster } from "../roster-board";
+import { hrScopeOf, isAllBranches } from "../scope";
+import type { HrCardLine } from "./card";
 
 export type { HrViewer } from "../privacy";
 
@@ -20,59 +22,94 @@ export type { HrViewer } from "../privacy";
  * human_confirmation_required) · `rest` = REST เท่านั้น (ไฟล์ · ของที่ไม่ให้ผู้ช่วยเห็น)
  */
 export type HrChannel = "rest+tool" | "tool" | "rest";
-export type HrTarget = { ok: true; label: string } | { ok: false; gone?: boolean };
+/** `covers` = ช่องของ input ที่ label บอกครบแล้ว (ไม่ต้องมีบรรทัดซ้ำใน `card`) */
+export type HrTarget = { ok: true; label: string; covers?: readonly string[] } | { ok: false; gone?: boolean };
+/** ตัวเลข/ลายนิ้วมือที่คนเห็นตอนกด — สตริง = ลายนิ้วมือ · object = ค่าที่ handler ส่งต่อให้บริการเทียบเอง (`hrExpected`) */
+export type HrBasis = string | Readonly<Record<string, string | number | boolean | null>>;
 export type HrOpMeta = {
+  /** บังคับทุก op ที่ไม่ใช่การอ่าน */
   channel: HrChannel;
-  /** ของ "ตัวพนักงานเอง" — คีย์ API (REST และ MCP) = 403 person_required */
+  /** ของ "ตัวพนักงานเอง" — คีย์ API (REST และ MCP) = 403 person_required · action = HR_SELF_ACTION · ไม่มี personKeys */
   person: boolean;
   /** scope ที่คีย์ต้องถือเพิ่มจาก `action` */
   needs: readonly string[];
-  /** คีย์ RBAC ของปุ่มจริง (มีตัวใดตัวหนึ่ง) — ไม่ระบุ = แปลงจาก `action` */
+  /** ระดับของงานเขียน (มติ R1) — บังคับทุก op ที่ไม่ใช่การอ่าน · 3 = เสนอให้คนยืนยันเท่านั้น */
+  tier?: 1 | 2 | 3;
+  /** การอ่านที่ต้องส่งเนื้อคำขอ (POST) และ **ไม่เขียนอะไรเลย** — เช่น คำนวณให้ดูก่อน */
+  preview?: true;
+  /** คีย์ RBAC ของปุ่มจริง (มีตัวใดตัวหนึ่ง) — บังคับทุก op เขียน และ op อ่านที่ scope ไม่มีด่านหน้าจอให้แปลง */
   personKeys?: readonly string[];
-  /** กติกาของหน้าจอที่คีย์ตัวเดียวบอกไม่ได้ (ตรวจเพิ่มจาก personKeys) */
+  /** กติกาของหน้าจอที่คีย์ตัวเดียวบอกไม่ได้ (ตรวจเพิ่มจาก personKeys) — งานเขียนเงินเดือน/ไฟล์ ต้องมี (`payView` · `allBranches` · `ownerOnly` · `gates(...)`) */
   personGate?: (v: HrViewer) => boolean;
+  /** งานเขียนฝั่งเงินที่หน้าจอ **ไม่** บังคับให้เห็นเงินเดือน (ขอปรับเงินเท่านั้น) — เหตุผล ≥ 10 ตัวอักษร แทน personGate */
+  noPayGate?: string;
+  /** Tier 3 ที่ยืนยันชั้นเดียวพอ — ต้องบอกเหตุผล (ไม่ประกาศ = ต้องเป็น danger หรือ tool.risk "DESTRUCTIVE") */
+  risk?: { level: "NORMAL"; reason: string };
+  /** คำตอบ/การ์ดมีตัวเลขเงิน ⇒ คนใช้ได้เฉพาะแชทส่วนตัว · ไม่ระบุ = op ที่แตะ scope เงินเดือน/ไฟล์ (สะพานสแกนผลซ้ำอีกชั้น) */
+  money?: boolean | ((c: HrTargetCtx) => boolean);
+  /** ชื่อช่องในรายการต้องห้าม (output.ts) ที่ op นี้ตั้งใจส่งออก */
+  exposes?: readonly string[];
   /** เครื่องมือเขียนมือของเดิมที่ครอบ op นี้ให้ "คน" แล้ว ⇒ เครื่องมือของทะเบียนยื่นให้คีย์ API เท่านั้น (คนไม่เห็นของซ้ำ) */
   handTool?: string;
   /** คำอธิบาย/ค่าที่ใช้ได้ของตัวแปรใน path (JSON Schema) — ให้โมเดลไม่ต้องเดา */
   params?: Readonly<Record<string, Record<string, unknown>>>;
-  /** ข้อเสนอ: ของที่จะถูกแตะ ในสายตาของผู้กระทำ — label ขึ้นการ์ดยืนยัน · ok:false = มองไม่เห็น/ไม่มีสิทธิ์ (`gone` = ข้อมูลหายไปหลังเสนอ) */
+  /** ข้อเสนอ (บังคับ): ของที่จะถูกแตะ ในสายตาของผู้กระทำ — label ขึ้นหัวการ์ด · ok:false = มองไม่เห็น/ไม่มีสิทธิ์ (`gone` = ข้อมูลหายไปหลังเสนอ) */
   target?: (c: HrTargetCtx) => Promise<HrTarget>;
-  /** ข้อเสนอ: ลายนิ้วมือของข้อมูลที่ใช้ตัดสินใจ — ตอนยืนยันไม่ตรงกับตอนเสนอ = ข้อมูลเปลี่ยน ไม่เขียนอะไร */
-  basis?: (c: HrTargetCtx) => Promise<string>;
-  /** ข้อความไทยเมื่อยืนยันแล้วทำสำเร็จ (ไม่ระบุ = "<label>เรียบร้อยแล้ว") */
-  doneTh?: string;
+  /** ข้อเสนอ (บังคับ): บรรทัดไทยของ **ทุกช่อง** ใน input (เดิม → ใหม่ เมื่ออ่านค่าเดิมได้) — ช่องที่ไม่มีบรรทัด = เสนอไม่ได้ */
+  card?: (input: Record<string, unknown>, c: HrTargetCtx) => readonly HrCardLine[] | Promise<readonly HrCardLine[]>;
+  /** ข้อเสนอ (บังคับใน Tier 3): ข้อมูลที่ใช้ตัดสินใจ — ตอนยืนยันไม่ตรงกับตอนเสนอ = ข้อมูลเปลี่ยน ไม่เขียนอะไร */
+  basis?: (c: HrTargetCtx) => Promise<HrBasis>;
+  /** ชื่อค่าใน `basis` ที่ handler ต้องหยิบด้วย `hrExpected(actor)` ส่งให้บริการเทียบในธุรกรรมเดียวกับการเขียน (บังคับกับอนุมัติ/จ่าย/กลับรายการ) */
+  expect?: readonly string[];
+  /** ข้อความไทยเมื่อยืนยันแล้วทำสำเร็จ (ไม่ระบุ = "<label>เรียบร้อยแล้ว") — ฟังก์ชัน = จากผลดิบของ handler (เช่น "อนุมัติแล้ว แต่ยังไม่ลงบัญชี") */
+  doneTh?: string | ((data: unknown) => string);
 };
 export type HrTargetCtx = { actor: import("@/lib/api/actor").ApiActor; ctx: { tenantId: string; systemId: string }; params: Record<string, string>; input: Record<string, unknown> };
 export type HrApiOp = ApiOp & { readonly hr: HrOpMeta };
 
-/** scope งานเขียนที่ปุ่มบนจอใช้คีย์เดียวกันทั้งหน้า */
-const BUTTON_KEY: Readonly<Record<string, string>> = { "hr.roster.write": "hr.employee.create", "hr.employee.write": "hr.employee.create", "hr.settings.write": "hr.employee.create" };
+/** action ของทุก op ที่เป็น "ของตัวพนักงานเอง" — ไม่มีคีย์/คนถือได้ (ไม่อยู่ในชุดใด) · ด่านจริง = บัญชีผูกกับพนักงาน */
+export const HR_SELF_ACTION = "hr.self.use";
+/** scope/คีย์ที่แตะเงินเดือนหรือไฟล์เงินเดือน */
+export const isHrPayKey = (k: string): boolean => /^hr\.(payroll|payrun|payadjust|files)\./.test(k);
+const NEEDS_PAY_VIEW = /^hr\.(payroll|payadjust)\./;
 
-/** คนถือสิทธิ์ที่ตรงกับ scope/คีย์นี้ไหม (ด่านของหน้าจอ) */
-export function hrPersonCan(v: HrViewer | null | undefined, key: string): boolean {
-  if (!v || !v.userId || v.userId.startsWith("apikey:")) return false;
+/** คนถือสิทธิ์ที่ตรงกับ scope/คีย์นี้ไหม (ด่านของหน้าจอ) · `noPay` = op ที่ประกาศ noPayGate */
+export function hrPersonCan(v: HrViewer | null | undefined, key: string, opts: { noPay?: boolean } = {}): boolean {
+  if (!isRealPerson(v)) return false;
   if (key === "hr.employee.read") return hrPageAccessOf(v).register;
   if (key === "hr.roster.read") return canReadRoster(v);
-  if (key === "hr.payroll.read") return canViewPayroll(v);
-  const real = Object.prototype.hasOwnProperty.call(BUTTON_KEY, key) ? BUTTON_KEY[key]! : key;
-  if (API_KEY_ONLY_PERMISSIONS.has(real)) return false; // hr.time.* · hr.payroll.write · hr.files.read ต้องมี personKeys ของ op
-  return evaluate(v, { module: "hr", action: real });
+  if (key === "hr.payroll.read" || key === "hr.payrun.read") return canViewPayroll(v);
+  if (API_KEY_ONLY_PERMISSIONS.has(key)) return false; // scope ของคีย์ ไม่มีคนถือ — op ต้องประกาศ personKeys
+  if (NEEDS_PAY_VIEW.test(key) && !opts.noPay && !canViewPayroll(v)) return false; // MANAGER ผ่าน evaluate ทุกคีย์ แต่ไม่ใช่ผู้ดูเงินเดือน
+  return evaluate(v, { module: "hr", action: key });
 }
+const isRealPerson = (v: HrViewer | null | undefined): v is HrViewer => !!v && !!v.userId && !v.userId.startsWith("apikey:");
 
-/** คีย์ RBAC ของคนที่กดปุ่มนี้บนจอได้ (ตัวแรก = คีย์หลักของตารางข้อเสนอ) */
+// ── ด่านสำเร็จรูปของ `personGate` ──
+export const payView = (v: HrViewer): boolean => canViewPayroll(v);
+export const allBranches = (v: HrViewer): boolean => isAllBranches(hrScopeOf(v));
+export const ownerOnly = (v: HrViewer): boolean => v.role === "OWNER";
+/** ต้องผ่านทุกด่าน เช่น `gates(payView, allBranches)` = รอบเงินเดือน */
+export const gates = (...g: ((v: HrViewer) => boolean)[]) => (v: HrViewer): boolean => g.length > 0 && g.every((f) => f(v) === true);
+
+/** คีย์ของคนกดยืนยัน (ตัวแรก = คีย์หลักของตารางข้อเสนอ) · ของตัวพนักงานเอง = HR_SELF_ACTION (ไม่ใช่คีย์ RBAC) */
 export function hrPersonKeysOf(op: Pick<HrApiOp, "action" | "hr">): readonly string[] {
-  return op.hr.personKeys ?? [BUTTON_KEY[op.action] ?? op.action];
+  return op.hr.person ? [HR_SELF_ACTION] : (op.hr.personKeys ?? [op.action]);
 }
 
-/** คนนี้ทำ op นี้ได้ไหม (ระดับร้าน — สาขา/แถวตรวจใน op/บริการ) */
+/** คนนี้ทำ op นี้ได้ไหม (ระดับร้าน — สาขา/แถวตรวจใน op/บริการ · ของตัวพนักงานเอง: ผูกกับพนักงานไหม ตรวจที่ assertHrSelf) */
 export function hrPersonCanOp(v: HrViewer | null | undefined, op: Pick<HrApiOp, "action" | "hr">): boolean {
-  if (!v || !hrPersonKeysOf(op).some((k) => hrPersonCan(v, k))) return false;
+  if (!isRealPerson(v)) return false;
+  if (!op.hr.person && !hrPersonKeysOf(op).some((k) => hrPersonCan(v, k, { noPay: !!op.hr.noPayGate }))) return false;
   return op.hr.personGate ? op.hr.personGate(v) === true : true;
 }
 
-/** scope ที่ไม่มีคีย์ของปุ่มเดียวให้แปลง — op ที่เปิดเป็นเครื่องมือด้วย scope เหล่านี้ต้องประกาศ personKeys */
-export const hrScopeNeedsPersonKeys = (action: string): boolean =>
-  API_KEY_ONLY_PERMISSIONS.has(action) && !(action in BUTTON_KEY) && action !== "hr.employee.read" && action !== "hr.roster.read";
+/** scope ที่ไม่มีด่านหน้าจอให้แปลง — op อ่านที่เปิดเป็นเครื่องมือด้วย scope เหล่านี้ต้องประกาศ personKeys (op เขียนต้องประกาศเสมอ) */
+const MAPPED_READS: ReadonlySet<string> = new Set(["hr.employee.read", "hr.roster.read", "hr.payrun.read"]);
+export const hrScopeNeedsPersonKeys = (action: string): boolean => API_KEY_ONLY_PERMISSIONS.has(action) && !MAPPED_READS.has(action);
+
+/** op ที่แตะ scope เงินเดือน/ไฟล์ (ของคีย์หรือของคน) */
+export const isHrPayOp = (op: Pick<HrApiOp, "action" | "hr">): boolean => [op.action, ...op.hr.needs, ...(op.hr.personKeys ?? [])].some(isHrPayKey);
 
 /** Membership ของคนใน actor ของ AI → ผู้ดูของ HR */
 export const hrViewerFrom = (m: MembershipCtx, userId: string): HrViewer => ({ role: m.role, unitAccess: Array.isArray(m.unitAccess) ? [...m.unitAccess] : [], permissions: { ...(m.permissions ?? {}) }, userId });

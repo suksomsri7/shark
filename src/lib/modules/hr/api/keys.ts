@@ -21,9 +21,10 @@ export type HrKeyRefusal = { ok: false; code: "PERMISSION_DENIED" | "VALIDATION"
 export const HR_BUNDLE_IDS: readonly string[] = ["hr-read", "hr-leave", "hr-operate", "hr-admin", "hr-payroll-read", "hr-payroll-manage"];
 /** scope ทั้งหมดที่คีย์ของ HR ถือได้ = รวมของทุกชุดข้างบน */
 export const HR_ISSUABLE_SCOPES: readonly string[] = [...new Set(API_SCOPE_BUNDLES.filter((b) => HR_BUNDLE_IDS.includes(b.id)).flatMap((b) => [...b.scopes]))];
+// 🔴 หน้าจอออกคีย์ซ่อนชุดใหม่ 3 ชุดไว้ก่อน (api-bundles.ts HR_NEW_BUNDLES_VISIBLE) — ที่นี่ยังรู้จักครบ (ข้อสอบ/คีย์ที่ออกไปแล้ว) ◂
 export const HR_KEY_TTL_DAYS: readonly number[] = [30, 90, 365, 0];
 /** scope ที่ทำให้ข้อมูลเงินเดือนออกจากระบบ/แตะงานเงินเดือน — ต้องมีคำยินยอมของเจ้าของร้าน + วันหมดอายุ (HRAPI-0) */
-export const HR_CONSENT_SCOPES: readonly string[] = ["hr.payroll.read", "hr.payroll.write", "hr.payroll.pay", "hr.files.read"];
+export const HR_CONSENT_SCOPES: readonly string[] = ["hr.payroll.read", "hr.payrun.read", "hr.payroll.write", "hr.payroll.pay", "hr.files.read"];
 const needsConsent = (scopes: readonly string[]): boolean => scopes.some((s) => HR_CONSENT_SCOPES.includes(s));
 const NAME_MAX = 60;
 const DAY_MS = 86_400_000;
