@@ -109,6 +109,7 @@ const clockFor = defineHrOp({
     channel: "tool", // การลงเวลา/นาทีที่ตัดสิน = ค่าจ้าง ⇒ ต้องมีคนยืนยัน (มติ 22 ธ.ค.)
     tier: 3,
     risk: { level: "NORMAL", reason: "แก้กลับได้ด้วยคำขอแก้เวลา จนกว่าเงินเดือนของเดือนนั้นจะอนุมัติ" },
+    private: { none: "การ์ดบอกแค่ว่ามีหมายเหตุกี่ตัวอักษร ไม่แสดงเนื้อ" },
     personKeys: ["hr.attendance.clock"],
     personGate: (v) => evaluate(memberOfViewer(v), { module: "hr", action: "hr.employee.create" }), // หน้าจอบังคับทั้งสองคีย์
     target: async (c) => {
@@ -160,6 +161,7 @@ const recompute = defineHrOp({
     tier: 3,
     risk: { level: "NORMAL", reason: "คิดจากข้อมูลจริงที่มีอยู่ ทำซ้ำได้ผลเดิม และทำไม่ได้เมื่อเงินเดือนของเดือนนั้นอนุมัติแล้ว" },
     personKeys: ["hr.employee.create"],
+    private: { none: "การ์ดบอกแค่ว่ามีเหตุผลกี่ตัวอักษร ไม่แสดงเนื้อ" },
     params: { dayId: { description: "Stored attendance day id." } },
     target: async (c) => {
       const f = await dayFactsOf(c, c.params.dayId!);

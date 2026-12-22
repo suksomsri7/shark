@@ -62,6 +62,7 @@ const revoke = defineHrOp({
   hr: {
     channel: "tool",
     tier: 3,
+    private: { none: "เหตุผลของการปิดคีย์ ไม่ใช่เรื่องของพนักงาน" },
     personKeys: ["api.key.revoke"],
     personGate: ownerOnly,
     params: { keyId: { type: "string", description: "Key id (from hr_api_keys_list)." } },

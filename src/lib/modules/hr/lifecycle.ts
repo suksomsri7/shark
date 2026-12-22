@@ -367,7 +367,7 @@ export type LifeDueKind = Milestone | "ONBOARDING_OPEN" | "OFFBOARDING_OPEN";
 export type LifeDueItem = { employeeId: string; name: string; kind: LifeDueKind; date: string | null; open: number };
 
 /** รายการที่ต้องจัดการของผู้ดู (ตามขอบเขตสาขา) — ไม่มีสิทธิ์ = null */
-export async function lifecycleDue(ctx: Ctx, viewer: LifeViewer, opts: { now?: Date } = {}): Promise<{ items: LifeDueItem[] } | null> {
+export async function lifecycleDue(ctx: Ctx, viewer: LifeViewer, opts: { now?: Date } = {}): Promise<{ items: LifeDueItem[]; capped?: true } | null> { // HRAPI-1-FIX ▸ capped = งานค้างอ่านถึงเพดาน หรือรายการเกิน 200 ◂
   if (!canSeeLifecycleOps(viewer)) return null;
   const now = nowOf(opts);
   const scope = scopeOf(viewer);
@@ -396,7 +396,7 @@ export async function lifecycleDue(ctx: Ctx, viewer: LifeViewer, opts: { now?: D
       items.push({ employeeId: e.id, name: e.name, kind: v.kind === "ONBOARDING" ? "ONBOARDING_OPEN" : "OFFBOARDING_OPEN", date: v.date, open: v.open });
     }
   }
-  return { items: items.slice(0, 200) };
+  return { items: items.slice(0, 200), ...(items.length > 200 || tasks.length >= 2_000 ? { capped: true as const } : {}) }; // HRAPI-1-FIX ◂
 }
 
 /** ผ่านทดลองงาน: PROBATION → ACTIVE (นับแถวที่เปลี่ยน · ผู้ดูข้อมูลบันทึก) — ไม่ผ่าน = สิ้นสุดการจ้างเหตุผล PROBATION_FAILED */

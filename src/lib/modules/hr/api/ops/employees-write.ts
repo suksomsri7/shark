@@ -57,6 +57,7 @@ const create = defineHrOp({
     channel: "rest+tool",
     tier: 2,
     personKeys: KEYS,
+    private: { none: "ชื่อ ตำแหน่ง และรหัสในทะเบียน — ทุกคนที่กดยืนยันได้เห็นอยู่แล้ว" },
     target: async (c) => {
       await assertHomeUnit(c, c.input.unitId);
       return { ok: true, label: String(c.input.name) };
@@ -113,6 +114,7 @@ const update = defineHrOp({
     channel: "rest+tool",
     tier: 2,
     personKeys: KEYS,
+    private: { none: "ชื่อ ตำแหน่ง และรหัสในทะเบียน — ทุกคนที่กดยืนยันได้เห็นอยู่แล้ว" },
     target: employeeTarget({ rights: async (c) => (c.input.unitId === undefined ? undefined : assertHomeUnit(c, c.input.unitId)) }),
     basis: employeeBasis((c, r) => {
       assertStatusStep(r, c.input.employmentStatus);
@@ -294,6 +296,7 @@ const pinClear = defineHrOp({
     channel: "tool",
     tier: 3,
     personKeys: KEYS,
+    private: true, // เหตุผลเต็มอยู่บนการ์ด (danger)
     target: workingTarget,
     basis: employeeBasis(async (c, r) => [r.active, await pinStateOf(c)]),
     card: async (i, c) => {

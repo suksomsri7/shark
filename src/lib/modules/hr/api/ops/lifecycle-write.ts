@@ -50,6 +50,7 @@ const offboard = defineHrOp({
     channel: "tool",
     tier: 3,
     personKeys: KEYS,
+    private: true, // เหตุผลเลิกจ้าง
     target: employeeTarget({ notSelf: true, rights: async (c, row) => assertAccountRights(await offboardPlan(c, row), (await hrOpViewer(c.actor)).role === "OWNER") }),
     basis: employeeBasis(async (c, row) => {
       const p = await offboardPlan(c, row);
@@ -155,6 +156,7 @@ const noteCreate = defineHrOp({
     tier: 2,
     personKeys: KEYS,
     personGate: canSeeLifecycle,
+    private: true, // เนื้อบันทึก/หนังสือเตือน/คะแนน
     target: employeeTarget({ notSelf: true }),
     card: (i) => [
       line("kind", "ชนิด", KIND_TH[String(i.kind)] ?? i.kind),

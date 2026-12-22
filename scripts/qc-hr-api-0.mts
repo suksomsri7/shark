@@ -57,6 +57,7 @@ const fake = [
     id: "qc.approve", method: "POST", path: "/qc/runs/{runId}/approve", kind: "danger", action: "hr.payroll.write", summary: "QC only.", label: "ทดสอบอนุมัติรอบ", test: SUITE,
     tool: { name: "hr_qc_approve", risk: "DESTRUCTIVE", skill: "hr_payroll" },
     hr: {
+      private: true, // ORACLE-EDIT (HRAPI-1-FIX): free-text reason ⇒ hr.private is mandatory
       channel: "tool", tier: 3, personKeys: ["hr.payroll.approve"], personGate: OP.payView, target: async (c: Any) => ({ ok: true, label: `รอบ ${c.params.runId}` }), card: () => [],
       basis: async () => ({ ...basis }), expect: ["netSatang", "count", "digest"],
     },

@@ -78,6 +78,7 @@ const correctionsCreate = defineHrOp({
     channel: "rest+tool",
     tier: 1,
     needs: ["hr.time.decide"],
+    private: true, // เหตุผล (requestNote) เป็นเรื่องของพนักงาน
     personKeys: ["hr.employee.create"], // correction-actions.ts keyGate
     target: async (c) => {
       const e = await employeeLite(c.ctx, String(c.input.employeeId));
@@ -189,6 +190,7 @@ const otCreate = defineHrOp({
     //   ⇒ ใช้ hr.employee.create + ด่านจริง = แคบกว่าหน้าจอสำหรับพนักงานกลุ่มนั้นกลุ่มเดียว (ledger/wo-notes/hrapi-2.md)
     personKeys: ["hr.employee.create"],
     personGate: mayRequestOt,
+    private: true, // เหตุผล (requestNote) เป็นเรื่องของพนักงาน
     target: async (c) => {
       const e = await employeeLite(c.ctx, String(c.input.employeeId));
       if (!e) return { ok: false, gone: true };

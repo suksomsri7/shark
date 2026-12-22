@@ -29,7 +29,7 @@ const reportsGet = defineHrOp({
   label: "รายงานงานบุคคล",
   tool: { name: "hr_reports_get", skill: "hr", hint: "Narrow with unitId when the answer says truncated." },
   // money: คอลัมน์ชั้น $ ออกจริงไหม (คนเห็นได้เฉพาะแชทส่วนตัว) · notes = หมายเหตุคงที่ของรายงาน ไม่ใช่ข้อความของคน
-  hr: { money: ({ actor, params }) => reportCarriesMoney(params.report, hrCan(actor, "hr.payroll.read")), exposes: ["notes"], params: { report: { enum: [...HR_API_REPORTS], description: "Which report." } } },
+  hr: { money: ({ actor, params }) => reportCarriesMoney(params.report, hrCan(actor, "hr.payroll.read")), exposes: ["notes"], private: { none: "หมายเหตุคงที่ของรายงาน ไม่มีข้อความของคน" }, params: { report: { enum: [...HR_API_REPORTS], description: "Which report." } } },
   test: TEST,
   input: z
     .object({

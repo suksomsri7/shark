@@ -99,6 +99,7 @@ const leavesDecide = defineHrOp({
     channel: "tool",
     tier: 3,
     risk: { level: "NORMAL", reason: "ถอนอนุมัติได้ (leaves.revoke) จนกว่าเงินเดือนของเดือนนั้นจะอนุมัติ" },
+    private: true, // การ์ดบอกประเภทการลา (ลาป่วย)
     handTool: "hr_decide_leave", // คนใช้เครื่องมือเดิม · ตัวนี้ยื่นให้คีย์เท่านั้น
     personKeys: ["hr.leave.decide"],
     params: { leaveId: { description: "Leave request id (hr_leaves_list)." } },
@@ -130,6 +131,7 @@ const leavesRevoke = defineHrOp({
   hr: {
     channel: "tool",
     tier: 3,
+    private: true, // การ์ดบอกประเภทการลา (ลาป่วย)
     personKeys: ["hr.leave.decide"],
     params: { leaveId: { description: "Id of an APPROVED leave (hr_leaves_list status=HISTORY)." } },
     target: async (c) => targetOf(await leaveOf(c, c.params.leaveId!), c.actor),
@@ -219,6 +221,7 @@ const leavesDecideBatch = defineHrOp({
     channel: "tool",
     tier: 3,
     risk: { level: "NORMAL", reason: "ถอนอนุมัติทีละใบได้ (leaves.revoke) จนกว่าเงินเดือนของเดือนนั้นจะอนุมัติ" },
+    private: true, // การ์ดบอกประเภทการลา (ลาป่วย)
     personKeys: ["hr.leave.decide"],
     target: (c) => batchTarget(c, leaveItems(c.input)),
     card: async (input, c) => [decisionLine(input.decision), ...(await batchCard(c, leaveItems(input), "leaveIds", "leaveIds"))],
@@ -266,6 +269,7 @@ const requestsDecideBatch = defineHrOp({
     channel: "tool",
     tier: 3,
     risk: { level: "NORMAL", reason: "แต่ละรายการแก้กลับได้ด้วยทางของชนิดนั้น จนกว่าเงินเดือนของเดือนนั้นจะอนุมัติ" },
+    private: ({ input }) => input.reason !== undefined || inboxItems(input).some((i) => i.type === "LEAVE"), // เหตุผลที่ไม่อนุมัติ · ประเภทการลาบนการ์ด
     // ตัวใดตัวหนึ่งเปิดกล่องได้ — แต่ละชนิดตรวจคีย์ของตัวเองต่อรายการ (facts + บริการ)
     personKeys: ["hr.leave.decide", "hr.employee.create"],
     target: (c) => batchTarget(c, inboxItems(c.input)),
@@ -427,6 +431,7 @@ const otRevoke = defineHrOp({
     channel: "tool",
     tier: 3,
     money: false,
+    private: true, // เหตุผลเต็มอยู่บนการ์ด (danger)
     personKeys: ["hr.payadjust.approve"],
     personGate: payView,
     params: { otRequestId: { description: "Id of an APPROVED overtime request." } },

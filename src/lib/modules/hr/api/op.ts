@@ -9,16 +9,18 @@
 // 🔴 ไฟล์ใน ops/* ห้าม import บริการที่ลาก `@/lib/env` ที่หัวไฟล์ (`payslip` · `self` · `ai` …) — โหลดใน handler (`await import(...)`) · fitness F10
 // ⚠️ ห้าม import `./registry` จากที่นี่ (registry → ops/* → op.ts เป็นวงกลม)
 import { z, type ZodType } from "zod";
+import { jsonSchemaOf } from "@/lib/api/openapi";
 import { defineOp, type ApiOpCtx } from "@/lib/api/op";
 import { ENVELOPE, unwrapEnvelope, type ApiEnvelope } from "@/lib/api/respond";
 import { HR_SELF_ACTION, hrPersonCanOp, hrScopeNeedsPersonKeys, isHrPayKey, type HrApiOp, type HrOpMeta } from "./access";
 import { assertHrActor, assertHrSelf, assertHrWriteBody, bindHrOp, hrActorVia, hrExpectedUnread, hrPersonOf } from "./actor";
+import { isPrivateContentKey } from "./card";
 import { hrChannelRefusal, hrPersonForbidden, hrResultRefusal, hrScopeMissing } from "./http-errors";
 import { neverExposable, stripBlocked } from "./output";
 
 export type { ApiOp, ApiOpCtx, ApiOpKind, ApiMethod, ApiRateKind } from "@/lib/api/op";
 export { allBranches, gates, HR_SELF_ACTION, ownerOnly, payView } from "./access";
-export type { HrApiOp, HrBasis, HrChannel, HrOpMeta, HrTarget, HrTargetCtx } from "./access";
+export type { HrApiOp, HrBasis, HrChannel, HrOpMeta, HrPrivate, HrTarget, HrTargetCtx } from "./access";
 export { bahtTh, change, line, privateLine, type HrCardLine } from "./card";
 
 type HrOpDefinition<S extends ZodType | undefined> = Omit<Parameters<typeof defineOp<S>>[0], "module" | "auditAction"> & {
@@ -40,6 +42,37 @@ type Declared = {
   id: string; method: string; path: string; kind: string; action: string; tool?: { name: string; risk?: string };
   altActions?: readonly string[]; idempotency?: string; csvAlways?: boolean; input?: ZodType; hr?: Partial<HrOpMeta>;
 };
+
+/** ข้อความที่ยาวได้ขนาดนี้ = ช่องข้อความอิสระ ไม่ว่าชื่ออะไร */
+const FREE_TEXT_OVER = 100;
+/** ช่องข้อความอิสระใน input ทุกชั้น: ชื่อเข้าข่าย (card.ts) หรือเป็นข้อความไม่มีรูปแบบที่ยาวเกิน 100 ตัว */
+function freeTextInputs(input: ZodType | undefined): string[] {
+  const out = new Set<string>();
+  const walk = (s: unknown, key: string): void => {
+    if (!s || typeof s !== "object") return;
+    const n = s as Record<string, unknown>;
+    const types = [n.type].flat();
+    if (key && types.includes("string") && !n.enum && n.const === undefined && !n.pattern && !n.format && (isPrivateContentKey(key) || (typeof n.maxLength === "number" && n.maxLength > FREE_TEXT_OVER))) out.add(key);
+    for (const [k, x] of Object.entries((n.properties ?? {}) as Record<string, unknown>)) walk(x, k);
+    for (const x of [n.items, n.additionalProperties, ...[n.anyOf, n.oneOf, n.allOf, n.prefixItems].flat()]) walk(x, key);
+  };
+  if (input) walk(jsonSchemaOf(input, "input"), "");
+  return [...out];
+}
+/** กติกา `hr.private` (HRAPI-1-FIX · B1): ข้อความอิสระในคำตอบ (`exposes`) หรือใน input ของงานเขียน ⇒ ต้องบอกว่าห้องที่มีคนอื่นทำอย่างไร */
+function privateProblem(def: Declared, write: boolean): string | null {
+  const p = def.hr?.private;
+  const open = (def.hr?.exposes ?? []).filter(isPrivateContentKey);
+  const found = def.tool ? [...new Set([...open, ...(write ? freeTextInputs(def.input) : [])])] : [];
+  if (p === undefined) return found.length ? `ต้องประกาศ hr.private — มีช่องข้อความอิสระ ${found.join(", ")} (true = เฉพาะแชทส่วนตัว · { strip: [...] } = การอ่านที่ตัดช่องในห้องที่มีคนอื่น · { none: "เหตุผล" } = ไม่ใช่เรื่องของคน)` : null;
+  if (p === true || typeof p === "function") return null;
+  if (typeof p !== "object" || p === null || ("strip" in p) === ("none" in p)) return "hr.private ต้องเป็น true · ฟังก์ชัน · { strip } · { none }";
+  if ("none" in p) return longEnough(p.none) ? null : `hr.private.none ต้องบอกเหตุผล ≥ ${REASON_MIN} ตัวอักษร`;
+  if (write) return "hr.private { strip } ใช้กับการอ่านเท่านั้น — งานเขียนใช้ true หรือ { none }";
+  if (!p.strip.length) return "hr.private.strip ว่าง";
+  const miss = open.filter((k) => !p.strip.includes(k));
+  return miss.length ? `hr.private.strip ขาด ${miss.join(", ")} (อยู่ใน hr.exposes)` : null;
+}
 
 /** ประกาศขัดกติกา (มติ R1 R4 + รอบแก้ B1 B2 B3 B5 B6 F4 F5 F7) → ข้อความแรกที่ผิด · null = ผ่าน */
 export function hrDeclarationProblem(def: Declared): string | null {
@@ -80,6 +113,8 @@ export function hrDeclarationProblem(def: Declared): string | null {
   const fields = Object.keys((def.input as { shape?: Record<string, unknown> } | undefined)?.shape ?? {});
   const taken = fields.filter((f) => (HR_RESERVED_INPUT as readonly string[]).includes(f) || def.path.includes(`{${f}}`));
   if (taken.length) return `ชื่อช่อง input ชนกับชื่อที่ระบบใช้: ${taken.join(", ")}`;
+  const priv = privateProblem(def, write);
+  if (priv) return priv;
   if (!write) return null;
   // ── ระดับ + ข้อเสนอ ──
   if (hr.tier !== 1 && hr.tier !== 2 && hr.tier !== 3) return "งานเขียนต้องประกาศ hr.tier 1 | 2 | 3";

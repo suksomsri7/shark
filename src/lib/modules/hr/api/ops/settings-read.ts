@@ -29,10 +29,10 @@ const settings = defineHrOp({
   path: "/settings",
   kind: "read",
   action: "hr.settings.read",
-  summary: "HR settings of the shop: normal minutes per day, clock-in window and clock sites (whether a position is set, never the coordinates), attendance and overtime rules, late and absence deduction rule, labour cost target, LINE staff messages (staffMessaging) and the employee lifecycle rules. A part the viewer cannot see on the settings screen is null. Shifts, leave types and holidays have their own operations; payroll, bank and filing settings are not included.",
+  summary: "HR settings of the shop: normal minutes per day, clock-in window and clock sites (whether a position is set, never the coordinates), attendance and overtime rules, late and absence deduction rule, labour cost target, LINE messages to staff (lineNotify) and the employee lifecycle rules. A part the viewer cannot see on the settings screen is null. Shifts, leave types and holidays have their own operations; payroll, bank and filing settings are not included.",
   label: "ค่าตั้งงานบุคคล",
   tool: { name: "hr_settings_get", skill: "hr_settings" },
-  hr: PAGE,
+  hr: { ...PAGE, exposes: ["lineNotify"] },
   test: TEST,
   input: z.object({}).strict(),
   async handler({ actor }) {
