@@ -1,5 +1,5 @@
 // QC TAXOPT2 งาน 4 — ตั้งค่าภาษีผ่าน REST / ผู้ช่วย AI / MCP (ไม่ต้องเปิดหน้าจอ)
-// test id ของทะเบียน op: TAXOPT2-A1 (settings.vat-rounding.update) · giftcards.preRegVat / giftcards.settings.set = M2.10-S1.1 (ทะเบียนสมาชิก) — ข้อ A1–A6 · M1–M5 ของชุดนี้
+// test id ของทะเบียน op: TAXOPT2-A1 (settings.vat-rounding.update) · giftcards.settings.set = M2.10-S1.1 (ทะเบียนสมาชิก) · giftcards.preRegVat = M2.6-S20.1 (ข้อ REST ของชุดนี้ · เดิมชื่อ TAXOPT2-M3) — ข้อ A1–A7 · M1–M10 ของชุดนี้
 //   A วิธีปัด VAT ของสมุด (`settings.vat-rounding.update` · tool `account_set_vat_rounding`) + อ่านใน `settings.get`
 //   M ชนิดบัตรกำนัล (`giftcards.settings.set` · tool `member_giftcards_settings_set`) + การเลือกการคิด VAT ของบัตรแลกบริการที่ขายก่อนจด VAT
 //     (`giftcards.preRegVat` · tool `member_giftcards_prereg_vat`)
@@ -205,7 +205,7 @@ try {
   const prRead = await memRest(kMemRead, "POST", "/giftcards/pre-registration-vat", { number: cards[1].number, decision: "NO_VAT", reason: "คีย์อ่านอย่างเดียว" });
   const c0 = await prisma.giftCard.findUnique({ where: { id: cards[0].giftCardId } });
   const pAudit = await prisma.auditLog.findFirst({ where: { tenantId: tid, action: "member.giftcard.preRegUseVat", targetId: cards[0].giftCardId } });
-  chk("TAXOPT2-M3", "REST สมาชิก POST /giftcards/pre-registration-vat: เลือก NO_VAT ด้วยหมายเลขบัตร ⇒ บันทึก (ผู้รับผิดชอบ = ผู้ออกคีย์ · AuditLog API_KEY + byUserId) · เหตุผลสั้น ⇒ 422 · คีย์ไม่มีสิทธิ์ดูแลบัตร ⇒ 403", all({
+  chk("M2.6-S20.1", "(เดิม TAXOPT2-M3 · test id ของ op giftcards.preRegVat) REST สมาชิก POST /giftcards/pre-registration-vat: เลือก NO_VAT ด้วยหมายเลขบัตร ⇒ บันทึก (ผู้รับผิดชอบ = ผู้ออกคีย์ · AuditLog API_KEY + byUserId) · เหตุผลสั้น ⇒ 422 · คีย์ไม่มีสิทธิ์ดูแลบัตร ⇒ 403", all({
     ok: pr1.status === 200 && pr1.json?.data?.decided === 1 && c0?.preRegUseVat === "NO_VAT" && c0?.preRegDecidedById === owner.id,
     audit: pAudit?.actorType === "API_KEY" && pAudit?.actorId === kMem.id && pAudit?.after?.byUserId === owner.id,
     short: prShort.status === 422,
@@ -280,7 +280,7 @@ try {
   chk("TAXOPT2-M9", "S2(b): การ์ดข้อเสนอของบัตรหนึ่งใบบอก วันที่ขายบัตร + สมุดที่ขาย + สถานะจด VAT ปัจจุบันของสมุด", /ขายเมื่อ \d/.test(row9?.summary ?? "") && /ภาษีผ่านแชท/.test(row9?.summary ?? "") && /ตอนนี้จด VAT แล้ว/.test(row9?.summary ?? ""), "sale date + book + status", row9?.summary);
   // N10: test id ของ op
   const gops: Any = await import("@/lib/modules/member/api/ops/giftcards" as string);
-  chk("TAXOPT2-M10", "N10: giftcards.preRegVat มี test id ของตัวเอง (TAXOPT2-M3) ไม่ยืม M2.10-S1.1", (gops.GIFTCARDS_OPS as Any[]).find((o) => o.id === "giftcards.preRegVat")?.test === "TAXOPT2-M3", "TAXOPT2-M3", (gops.GIFTCARDS_OPS as Any[]).find((o) => o.id === "giftcards.preRegVat")?.test);
+  chk("TAXOPT2-M10", "N10: giftcards.preRegVat มี test id ของตัวเอง (M2.6-S20.1 = ข้อ REST ของชุดนี้) ไม่ยืม M2.10-S1.1", (gops.GIFTCARDS_OPS as Any[]).find((o) => o.id === "giftcards.preRegVat")?.test === "M2.6-S20.1", "M2.6-S20.1", (gops.GIFTCARDS_OPS as Any[]).find((o) => o.id === "giftcards.preRegVat")?.test);
 } catch (e) {
   chk("FATAL", "ชุดทดสอบล้มกลางทาง", false, "no throw", e instanceof Error ? `${e.message}\n${e.stack?.split("\n").slice(0, 6).join("\n")}` : String(e));
 } finally {

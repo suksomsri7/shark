@@ -79,8 +79,9 @@ export function GiftCardsBoard(props: GiftCardsBoardProps) {
   const onlyUndecided = props.filter.preReg === "UNDECIDED";
   const listHref = (preReg: boolean) => {
     const qs = new URLSearchParams();
-    if (props.filter.status) qs.set("status", props.filter.status);
-    if (props.filter.q) qs.set("q", props.filter.q);
+    // ตัวกรอง "ยังไม่ได้เลือก" = ทุกใบที่ยังไม่เลือกของระบบ (ไม่พกคำค้น/สถานะ — ไม่งั้นเห็นไม่ครบเท่าจำนวนบนแบนเนอร์)
+    if (!preReg && props.filter.status) qs.set("status", props.filter.status);
+    if (!preReg && props.filter.q) qs.set("q", props.filter.q);
     if (preReg) qs.set("prereg", "undecided");
     const t = qs.toString();
     return `/app/sys/${systemId}/member/promotions/giftcards${t ? `?${t}` : ""}`;
@@ -367,7 +368,7 @@ function PreRegDecisionPanel({
       )}
       {target.giftCardId === null && (
         <p data-testid="giftcards-prereg-bulkinfo" className="rounded-lg p-3 text-xs leading-relaxed" style={{ border: "1px solid var(--color-line)", color: "var(--color-ink)" }}>
-          การเลือกนี้มีผลกับบัตรทุกใบที่ยังไม่ได้เลือกทั้งระบบ ({(target.count ?? 0).toLocaleString("th-TH")} ใบ ณ ตอนนี้ — รวมใบที่ไม่อยู่ในรายการด้านล่าง) ไม่ทับใบที่เลือกแล้ว.
+          การเลือกนี้มีผลกับบัตรทุกใบที่ยังไม่ได้เลือกทั้งระบบ ({`${(target.count ?? 0).toLocaleString("th-TH")} ใบ ณ ตอนนี้`} — รวมใบที่ไม่อยู่ในรายการด้านล่าง) ไม่ทับใบที่เลือกแล้ว.
           ถ้าเลือก &ldquo;ไม่คิด VAT&rdquo; ระบบจะข้ามใบที่ไม่มีหลักฐานว่าขายตอนสมุดยังไม่จด VAT (ใบเหล่านั้นเลือกได้เฉพาะ &ldquo;คิด VAT&rdquo;)
         </p>
       )}

@@ -302,7 +302,7 @@ const preRegVat = defineMemberOp({
       reason: z.string().trim().min(5).max(500).describe("Why. At least 5 characters. Kept in the audit log."),
     })
     .strict(),
-  test: "TAXOPT2-M3", // TAXOPT2 REVIEW-FIX N10 ▸ test id ของตัวเอง (scripts/qc-account-api-taxopt2.mts M3–M5 M7–M9) — เดิมยืม M2.10-S1.1 ◂
+  test: "M2.6-S20.1", // TAXOPT2 REVIEW-FIX N10 ▸ test id ของตัวเอง (รูป M<x>.<y>-S… ตามกติกาทะเบียนสมาชิก M1.11-S1.1/M2.10-S1.1 · ข้อสอบ: scripts/qc-account-api-taxopt2.mts ข้อ M2.6-S20.1 + TAXOPT2-M4 M5 M7–M9 · ทางเข้า scripts/qc-member-taxopt2.mts) — เดิมยืม M2.10-S1.1 ◂
   async handler({ actor, input }) {
     if (!!input.number === (input.allUndecided === true)) throw new giftcard.GiftCardInputError("ส่ง number ของบัตรหนึ่งใบ หรือ allUndecided: true อย่างใดอย่างหนึ่ง");
     const b = await loyaltyCtx(actor);
