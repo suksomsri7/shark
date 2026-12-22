@@ -344,7 +344,7 @@ try {
   });
   await st("U-8", "สวิตช์สลิปปิด ⇒ UNAVAILABLE ไม่อัป ไม่มีแถว · loadTicketSlip enabled false canSubmit false · เปิดออเดอร์ยังได้", async () => {
     needSetup(); await slipOn(uN1, false); const o = await bought("U8", { unitId: uN1 }); needBuilt(); const p0 = puts.length; try {
-      const r = await send(uN1, o.jar, o.ip, o.code), s = await state(uN1, o.jar, o.code); failShapeOk(r, "ปิด"); eq([r.code, puts.length - p0, (await slipsOf(o.orderId)).length, body(s), (await order(uN1, o.jar, o.ip, o.code)).ok], ["UNAVAILABLE", 0, 0, { ok: true, enabled: false, canSubmit: false, slip: null }, true], "ผล");
+      const r = await send(uN1, o.jar, o.ip, o.code), s = await state(uN1, o.jar, o.code); failShapeOk(r, "ปิด"); eq([r.code, puts.length - p0, (await slipsOf(o.orderId)).length, body(s), (await order(uN1, o.jar, o.ip, o.code)).ok], ["UNAVAILABLE", 0, 0, { ok: true, enabled: false, canSubmit: false, remaining: 5, slip: null }, true], "ผล");
     } finally { await slipOn(uN1); }
   });
   await st("U-9", "ครบ 5 สลิป (ปฏิเสธทั้งหมด) ⇒ SLIP_LIMIT ไม่อัป ไม่มีแถวที่ 6 · canSubmit false · ใบที่ 5 ยังส่งได้", async () => {
