@@ -8,5 +8,5 @@ export default async function TripsSupplierNewPage({ params }: { params: Promise
   const p = await supplierPage(unitSlug);
   if (!p) return <TripsForbidden />;
   if (!p.canEdit) return <TripsForbidden />;
-  return <SupplierForm unitSlug={unitSlug} supplier={null} canEdit />;
+  return <SupplierForm unitSlug={unitSlug} supplier={null} />;
 }

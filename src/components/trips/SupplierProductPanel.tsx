@@ -4,7 +4,7 @@
 //   ตารางต้นทุน NET / "ร้านได้ x%" ต่อ ตัวเลือก × ประเภทคน × ช่วงวันเดินทาง · ตัวอย่าง "ขาย ฿X · ทุน ฿Y · ร้านได้ ฿Z" จาก examples ของ getSupplierCosts เท่านั้น
 //   🔴 จอไม่คิดเลขเงิน: แถวที่ยังไม่บันทึกไม่มีตัวอย่าง ("บันทึกแล้วจะเห็นตัวอย่าง") · แปลงข้อความเป็นจำนวนเต็มด้วยสตริง (SupplierParts)
 //   🔴 ไม่มีสิทธิ์ดูต้นทุน ⇒ action ไม่คืนคีย์ costs ⇒ ไม่มีส่วนต้นทุนเลย · ดูได้แก้ไม่ได้ ⇒ อ่านอย่างเดียว · บันทึกด้วย key ของชุด (ชนกัน ⇒ ให้โหลดใหม่)
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import type { SupplierCostsView } from "@/lib/modules/supplier";
 import { listActiveSuppliersAction, loadProductSupplierAction, setProductSupplierAction, setSupplierCostsAction } from "@/lib/actions/trips-suppliers";
@@ -27,38 +27,47 @@ type Loaded = {
 };
 export type SupplierPanelState = { supplier: boolean } | null;
 
-export default function SupplierProductPanel({ unitSlug, productId, onState }: { unitSlug: string; productId: string; onState?: (s: SupplierPanelState) => void }) {
+export default function SupplierProductPanel({ unitSlug, productId, syncKey, onState }: { unitSlug: string; productId: string; /** r1 m4: เปลี่ยนเมื่อข้อมูลของหน้าเปลี่ยน ⇒ โหลดแผงใหม่ (แถวที่แก้ค้างยังอยู่) */ syncKey?: string; onState?: (s: SupplierPanelState) => void }) {
   const t = useTranslations("trips.suppliers");
   const [vm, setVm] = useState<Loaded | null>(null);
   const [loadErr, setLoadErr] = useState<VFail | null>(null);
-  const load = useCallback(async () => {
+  const turn = useRef(0);
+  const load = useCallback(async (): Promise<Loaded | null> => {
+    const mine = ++turn.current; // คำตอบที่มาช้ากว่าคำขอใหม่ ⇒ ทิ้ง
+    let r: Loaded | VFail;
     try {
-      const r = (await loadProductSupplierAction(unitSlug, { productId })) as Loaded | VFail;
-      if (isFail(r)) {
-        setLoadErr(r);
-        onState?.(null);
-        return;
-      }
-      setVm(r);
-      setLoadErr(null);
-      onState?.({ supplier: r.sourceKind === "SUPPLIER" });
+      r = (await loadProductSupplierAction(unitSlug, { productId })) as Loaded | VFail;
     } catch {
-      setLoadErr({ ok: false, code: "UNKNOWN" });
+      r = { ok: false, code: "UNKNOWN" };
     }
+    if (mine !== turn.current) return null;
+    if (isFail(r)) {
+      setLoadErr(r);
+      if (r.code === "FORBIDDEN" || r.code === "NOT_FOUND") {
+        setVm(null);
+        onState?.(null);
+      }
+      return null;
+    }
+    setVm(r);
+    setLoadErr(null);
+    onState?.({ supplier: r.sourceKind === "SUPPLIER" });
+    return r;
   }, [unitSlug, productId, onState]);
   useEffect(() => {
     void load();
-  }, [load]);
-  if (loadErr) return loadErr.code === "FORBIDDEN" ? null : <SupplierErr fail={loadErr} testid="trips-supplier-panel-error" />;
+  }, [load, syncKey]);
+  if (loadErr && !vm) return loadErr.code === "FORBIDDEN" ? null : <SupplierErr fail={loadErr} testid="trips-supplier-panel-error" />;
   if (!vm) return null;
   const isSup = vm.sourceKind === "SUPPLIER";
   const draft = vm.status === "DRAFT";
   if (!isSup && !(vm.canChange && draft)) return null;
   return (
     <section id="supplier" data-testid="trips-supplier-panel" data-source={vm.sourceKind} className={`${CARD} min-w-0`}>
+      <SupplierErr fail={loadErr} testid="trips-supplier-panel-load-error" />
       <SourceBlock unitSlug={unitSlug} vm={vm} reload={load} />
-      {isSup && vm.costs ? <CostTable unitSlug={unitSlug} view={vm.costs} canEdit={vm.costAccess === "edit"} reload={load} /> : null}
-      {isSup && vm.costAccess === "error" ? <SupplierErr fail={{ ok: false, code: vm.costError ?? "UNKNOWN" }} testid="trips-scost-load-error" /> : null}
+      {isSup && vm.costs ? <CostTable unitSlug={unitSlug} view={vm.costs} canEdit={vm.costAccess === "edit"} productArchived={vm.status === "ARCHIVED"} reload={load} /> : null}
+      {isSup && vm.costAccess === "error" ? <SupplierErr fail={{ ok: false, code: costCode(vm.costError ?? "UNKNOWN") }} testid="trips-scost-load-error" /> : null}
       {isSup ? null : <p className="text-sm text-[color:var(--color-muted)]">{t("panel.ownHint")}</p>}
       <span className="sr-only">{t("panel.title")}</span>
     </section>
@@ -66,7 +75,7 @@ export default function SupplierProductPanel({ unitSlug, productId, onState }: {
 }
 
 // ═══════════════ ที่มาของสินค้า ═══════════════
-function SourceBlock({ unitSlug, vm, reload }: { unitSlug: string; vm: Loaded; reload: () => Promise<void> }) {
+function SourceBlock({ unitSlug, vm, reload }: { unitSlug: string; vm: Loaded; reload: () => Promise<Loaded | null> }) {
   const t = useTranslations("trips.suppliers");
   const [picking, setPicking] = useState(false);
   const [opts, setOpts] = useState<{ id: string; name: string; code: string | null }[] | null>(null);
@@ -77,11 +86,12 @@ function SourceBlock({ unitSlug, vm, reload }: { unitSlug: string; vm: Loaded; r
   const can = vm.canChange && vm.status === "DRAFT";
   const openPick = async () => {
     setPicking(true);
+    setOpts(null);
     setFail(null);
     const r = await listActiveSuppliersAction(unitSlug).catch(() => ({ ok: false as const, code: "UNKNOWN" }));
     if (isFail(r)) {
-      setFail(r);
-      setOpts([]);
+      setFail(r); // r1 m7: โหลดรายชื่อล้ม ⇒ ปิดกล่องเลือก (กดปุ่มเดิมเพื่อลองใหม่) — ไม่บอกว่า "ไม่มีผู้ให้บริการ"
+      setPicking(false);
       return;
     }
     const items = (r as { items: { id: string; name: string; code: string | null }[] }).items.filter((x) => x.id !== vm.supplierId);
@@ -182,37 +192,49 @@ function SourceBlock({ unitSlug, vm, reload }: { unitSlug: string; vm: Loaded; r
 
 // ═══════════════ ตารางต้นทุน ═══════════════
 type Row = SupplierCostsView["rows"][number];
-type Draft = { key: string; id: string | null; optionId: string; paxTypeId: string; mode: "NET" | "PCT_OF_RETAIL"; value: string; from: string; to: string };
+type Draft = { key: string; id: string | null; optionId: string; paxTypeId: string; mode: "NET" | "PCT_OF_RETAIL"; value: string; from: string; to: string; /** r1 m1: แถวที่บันทึกไว้คนละสกุลกับสินค้า */ oldCurrency: string | null };
 let seq = 0;
-const draftOf = (r: Row): Draft => ({
+/** r1 m5: BAD_STATE ของส่วนต้นทุนมีข้อความของตัวเอง (ไม่ใช่เรื่องเปลี่ยนผู้ให้บริการ) */
+const costCode = (code: string) => (code === "BAD_STATE" ? "COST_BAD_STATE" : code);
+const valueText = (r: Row): string => (r.mode === "NET" ? (r.valueMinor === null ? "" : minorToAmountText(r.valueMinor)) : r.pctToShopBp === null ? "" : bpToPctText(r.pctToShopBp));
+/** 🔴 r1 m1: สกุลของแถว ≠ สกุลสินค้า ⇒ ช่องค่าว่าง ต้องกรอกใหม่ (ห้ามบันทึกตัวเลขเดิมข้ามสกุล) */
+const draftOf = (r: Row, currency: string): Draft => ({
   key: r.id,
   id: r.id,
   optionId: r.optionId ?? "",
   paxTypeId: r.paxTypeId ?? "",
   mode: r.mode,
-  value: r.mode === "NET" ? (r.valueMinor === null ? "" : minorToAmountText(r.valueMinor)) : r.pctToShopBp === null ? "" : bpToPctText(r.pctToShopBp),
+  value: r.currency === currency ? valueText(r) : "",
   from: r.travelFrom ?? "",
   to: r.travelTo ?? "",
+  oldCurrency: r.currency === currency ? null : r.currency,
 });
 const same = (a: Draft, b: Draft) => a.optionId === b.optionId && a.paxTypeId === b.paxTypeId && a.mode === b.mode && a.value === b.value && a.from === b.from && a.to === b.to;
 const ROWS_MAX = 200;
 
-function CostTable({ unitSlug, view, canEdit, reload }: { unitSlug: string; view: SupplierCostsView; canEdit: boolean; reload: () => Promise<void> }) {
+function CostTable({ unitSlug, view, canEdit, productArchived, reload }: { unitSlug: string; view: SupplierCostsView; canEdit: boolean; productArchived: boolean; reload: () => Promise<Loaded | null> }) {
   const t = useTranslations("trips.suppliers");
   const nm = useName();
-  const [rows, setRows] = useState<Draft[]>(() => view.rows.map(draftOf));
-  const [seenKey, setSeenKey] = useState(view.key);
+  // base = ชุดที่ร่างบนจออ้างอยู่ (กุญแจที่ส่งตอนบันทึก) · view = ชุดล่าสุดที่แผงโหลดมา
+  const [base, setBase] = useState(view);
+  const [rows, setRows] = useState<Draft[]>(() => view.rows.map((r) => draftOf(r, view.currency)));
   const [busy, setBusy] = useState(false);
   const [fail, setFail] = useState<(VFail & { row?: number }) | null>(null);
   const [saved, setSaved] = useState(false);
-  if (seenKey !== view.key) {
-    setSeenKey(view.key);
-    setRows(view.rows.map(draftOf));
+  const orig = new Map(base.rows.map((r) => [r.id, draftOf(r, base.currency)]));
+  const dirty = rows.length !== base.rows.length || rows.some((x) => !x.id || !orig.has(x.id) || !same(orig.get(x.id)!, x));
+  const adopt = (v: SupplierCostsView) => {
+    setBase(v);
+    setRows(v.rows.map((r) => draftOf(r, v.currency)));
     setFail(null);
-  }
+  };
+  // r1 m4: แผงโหลดใหม่เพราะหน้าเปลี่ยน — ไม่มีแถวแก้ค้าง ⇒ รับชุดใหม่เลย · มีแถวแก้ค้างแต่ชุด/สกุลเปลี่ยน ⇒ คงแถวไว้ ห้ามบันทึกทับ (กล่องให้โหลดใหม่)
+  const moved = base.key !== view.key || base.currency !== view.currency;
+  if (moved && !dirty && !busy) adopt(view);
+  const outdated = moved && dirty && !busy;
   const archived = view.supplierStatus !== "ACTIVE";
-  const editable = canEdit && !archived;
-  const orig = new Map(view.rows.map((r) => [r.id, draftOf(r)]));
+  const editable = canEdit && !archived && !productArchived;
+  const rowOf = new Map(base.rows.map((r) => [r.id, r]));
   const ex = new Map(view.examples.map((e) => [e.rowId, e]));
   const optName = (id: string) => (id ? nm(view.options.find((o) => o.id === id)?.name, "—") : t("cost.allOptions"));
   const paxName = (id: string) => {
@@ -231,7 +253,7 @@ function CostTable({ unitSlug, view, canEdit, reload }: { unitSlug: string; view
   const add = () => {
     if (rows.length >= ROWS_MAX) return;
     touch();
-    setRows((xs) => [...xs, { key: `n${++seq}`, id: null, optionId: "", paxTypeId: "", mode: "NET", value: "", from: "", to: "" }]);
+    setRows((xs) => [...xs, { key: `n${++seq}`, id: null, optionId: "", paxTypeId: "", mode: "NET", value: "", from: "", to: "", oldCurrency: null }]);
   };
   const remove = (key: string) => {
     touch();
@@ -254,12 +276,13 @@ function CostTable({ unitSlug, view, canEdit, reload }: { unitSlug: string; view
     }
     setBusy(true);
     try {
-      const r = await setSupplierCostsAction(unitSlug, { productId: view.productId, expectedKey: view.key, rows: out });
+      const r = await setSupplierCostsAction(unitSlug, { productId: view.productId, expectedKey: base.key, rows: out });
       if (isFail(r)) {
         setFail(r as VFail & { row?: number });
         return;
       }
-      await reload(); // ตัวอย่างใหม่มาจากบริการ — แสดง "บันทึกแล้ว" หลังโหลดชุดใหม่เสร็จ
+      const next = await reload(); // ตัวอย่างใหม่มาจากบริการ — แสดง "บันทึกแล้ว" หลังโหลดชุดใหม่เสร็จ
+      if (next?.costs) adopt(next.costs);
       setSaved(true);
     } catch {
       setFail({ ok: false, code: "UNKNOWN" });
@@ -267,10 +290,30 @@ function CostTable({ unitSlug, view, canEdit, reload }: { unitSlug: string; view
       setBusy(false);
     }
   };
-  const conflict = fail?.code === "STATE_CONFLICT";
+  /** ผู้ใช้สั่งโหลดใหม่เอง ⇒ ทิ้งแถวที่แก้ค้าง ใช้ชุดล่าสุด (โหลดล้ม ⇒ แถวยังอยู่) */
+  const reloadNow = async () => {
+    if (busy) return;
+    setBusy(true);
+    setSaved(false);
+    try {
+      const next = await reload();
+      if (next?.costs) adopt(next.costs);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const conflict = outdated || fail?.code === "STATE_CONFLICT";
+  const valueLabel = (r: Row) => (r.mode === "NET" ? t("cost.netVal", { v: valueText(r), c: r.currency }) : t("cost.pctVal", { v: valueText(r) }));
   const badRow = typeof fail?.row === "number" ? fail.row : null;
 
   const example = (x: Draft, i: number) => {
+    const src = x.id ? rowOf.get(x.id) : undefined;
+    if (x.oldCurrency && src)
+      return (
+        <p data-testid={`trips-scost-currency-${i}`} data-currency={x.oldCurrency} data-state="currency" role="status" className="min-w-0 text-[13px] font-bold text-[color:var(--color-danger)] [overflow-wrap:anywhere]">
+          {t(editable ? "cost.currencyChanged" : "cost.currencyChangedView", { old: valueLabel(src), from: x.oldCurrency, to: view.currency })}
+        </p>
+      );
     const o = x.id ? orig.get(x.id) : undefined;
     const e = x.id && o && same(o, x) ? ex.get(x.id) : undefined;
     if (!e)
@@ -309,7 +352,11 @@ function CostTable({ unitSlug, view, canEdit, reload }: { unitSlug: string; view
           {t("cost.readOnly")}
         </p>
       ) : null}
-      {canEdit && archived ? (
+      {canEdit && productArchived ? (
+        <p data-testid="trips-scost-product-archived" role="status" className="rounded-lg border border-dashed border-[color:var(--color-line)] px-3 py-2 text-sm text-[color:var(--color-ink-soft)]">
+          {t("cost.productArchived")}
+        </p>
+      ) : canEdit && archived ? (
         <p data-testid="trips-scost-archived" role="status" className="rounded-lg border border-dashed border-[color:var(--color-line)] px-3 py-2 text-sm text-[color:var(--color-ink-soft)]">
           {t("cost.archived")}
         </p>
@@ -385,7 +432,7 @@ function CostTable({ unitSlug, view, canEdit, reload }: { unitSlug: string; view
                   {x.from ? ` · ${x.to ? t("cost.range", { from: x.from, to: x.to }) : t("cost.rangeOpen", { from: x.from })}` : ""}
                 </span>
                 <b data-testid={`trips-scost-value-${i}`} className="whitespace-nowrap tabular-nums text-[color:var(--color-ink)]">
-                  {x.mode === "NET" ? t("cost.netVal", { v: x.value, c: view.currency }) : t("cost.pctVal", { v: x.value })}
+                  {x.id && rowOf.has(x.id) ? valueLabel(rowOf.get(x.id)!) : ""}
                 </b>
               </div>
             )}
@@ -415,12 +462,12 @@ function CostTable({ unitSlug, view, canEdit, reload }: { unitSlug: string; view
           </button>
         </div>
       ) : null}
-      {canEdit && archived && view.rows.length ? (
+      {canEdit && archived && !productArchived && view.rows.length ? (
         <button type="button" data-testid="trips-scost-clear" className={`${BTN_DANGER} w-fit`} disabled={busy} onClick={() => void save([])}>
           {t("cost.clear")}
         </button>
       ) : null}
-      {saved && !fail ? (
+      {saved && !fail && !conflict ? (
         <p role="status" data-testid="trips-scost-saved" className="text-sm text-[color:var(--color-ink-soft)]">
           {t("cost.saved")}
         </p>
@@ -428,12 +475,19 @@ function CostTable({ unitSlug, view, canEdit, reload }: { unitSlug: string; view
       {conflict ? (
         <div data-testid="trips-scost-conflict" role="alert" className="flex min-w-0 flex-wrap items-center justify-between gap-2 rounded-lg border border-[color:var(--color-danger)] px-3 py-2 text-sm text-[color:var(--color-danger)]">
           <span className="min-w-0 [overflow-wrap:anywhere]">{t("cost.conflict")}</span>
-          <button type="button" data-testid="trips-scost-reload" className={BTN} onClick={() => void reload().then(() => setFail(null))}>
+          <button type="button" data-testid="trips-scost-reload" className={BTN} disabled={busy} onClick={() => void reloadNow()}>
             {t("common.reload")}
           </button>
         </div>
       ) : fail ? (
-        <SupplierErr fail={fail} testid="trips-scost-error" />
+        <div className="flex min-w-0 flex-col gap-2">
+          <SupplierErr fail={{ ...fail, code: costCode(fail.code) }} testid="trips-scost-error" />
+          {fail.code === "BAD_STATE" ? (
+            <button type="button" data-testid="trips-scost-reload" className={`${BTN} w-fit`} disabled={busy} onClick={() => void reloadNow()}>
+              {t("common.reload")}
+            </button>
+          ) : null}
+        </div>
       ) : null}
     </div>
   );

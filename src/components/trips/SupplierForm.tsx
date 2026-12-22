@@ -2,13 +2,14 @@
 // TRIPS S1.1 b1 ▸ ฟอร์มผู้ให้บริการ (ต้นแบบ AgentsAccounts + ภาพ 04c-shop-agents) — สร้าง/แก้/เก็บ/คืน · ⚖️ ฐานะการขาย (OQ281 ข้อ 3) · ช่องติดต่อสำหรับ S1.2 · เงื่อนไขจ่ายสำหรับ S1.3
 //   🔴 เขียนผ่าน actions/trips-suppliers เท่านั้น · แก้ด้วย expectedUpdatedAt (ชนกัน ⇒ ข้อความให้โหลดใหม่) · บริการตรวจรูปซ้ำทุกช่อง
 //   🔴 ผู้มีแค่สิทธิ์ดู: เห็นชื่อ รหัส สถานะ จำนวนสินค้า (บริการไม่คืนช่องติดต่อ/เงื่อนไขจ่าย/หมายเหตุ) · ไม่มีฟอร์ม
-import { useState, type ReactNode } from "react";
+import { useState, useTransition, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import type { SupplierDTO } from "@/lib/modules/supplier";
 import { createSupplierAction, setSupplierStatusAction, updateSupplierAction } from "@/lib/actions/trips-suppliers";
 import { BTN, BTN_PRIMARY, ChoiceCard, Crumbs, FieldErr, FieldHint, FieldLabel, Icon, KV, Note, ProductsSubNav, Tag, V_CARD, V_H1, V_H2, V_INPUT, isFail, useAct, type VFail } from "./VesselParts";
-import { SupplierErr, bpToPctText, pctTextToBp } from "./SupplierParts";
+import { ArchiveDialog } from "./SupplierList";
+import { SupplierErr, bpToPctText, pctTextToBp, type SupplierViewRow } from "./SupplierParts";
 
 const PAYEES = ["TH_JURISTIC", "TH_FOUNDATION", "TH_PERSON", "FOREIGN"] as const;
 const ROLES = ["SHOP_PRINCIPAL", "SHOP_AGENT"] as const;
@@ -54,7 +55,39 @@ function Section({ title, sub, children, testid }: { title: string; sub?: string
   );
 }
 
-export default function SupplierForm({ unitSlug, supplier, canEdit }: { unitSlug: string; supplier: SupplierDTO | null; canEdit: boolean }) {
+function SupplierCrumbs({ unitSlug, name }: { unitSlug: string; name: string }) {
+  const t = useTranslations("trips.suppliers");
+  return <Crumbs items={[{ label: t("crumb.products"), href: `/app/u/${unitSlug}/trips/products` }, { label: t("crumb.suppliers"), href: `/app/u/${unitSlug}/trips/products/suppliers` }, { label: name }]} />;
+}
+
+/** ผู้มีแค่สิทธิ์ดู (r1 m6: รับเฉพาะคีย์ที่หน้าตัดแล้ว) */
+export function SupplierView({ unitSlug, supplier }: { unitSlug: string; supplier: SupplierViewRow }) {
+  const t = useTranslations("trips.suppliers");
+  const archived = supplier.status === "ARCHIVED";
+  return (
+    <div data-testid="trips-supplier-form" data-mode="view" className="flex min-w-0 flex-col gap-6">
+      <div className="flex flex-col gap-4">
+        <SupplierCrumbs unitSlug={unitSlug} name={supplier.name} />
+        <ProductsSubNav unitSlug={unitSlug} active="suppliers" />
+      </div>
+      <div className="flex min-w-0 flex-wrap items-center gap-3">
+        <h1 className={`${V_H1} [overflow-wrap:anywhere]`}>{supplier.name}</h1>
+        <Tag tone={archived ? "muted" : "ink"} testid="trips-supplier-status">
+          {t(`status.${archived ? "ARCHIVED" : "ACTIVE"}`)}
+        </Tag>
+      </div>
+      <section className={V_CARD}>
+        <KV k={t("list.code")} v={supplier.code ?? t("common.dash")} />
+        <KV k={t("list.products")} v={t("list.productsVal", { n: supplier.productCount })} />
+      </section>
+      <Note icon="lock" testid="trips-supplier-viewonly" title={t("form.viewOnlyTitle")}>
+        {t("form.viewOnlyBody")}
+      </Note>
+    </div>
+  );
+}
+
+export default function SupplierForm({ unitSlug, supplier }: { unitSlug: string; supplier: SupplierDTO | null }) {
   const t = useTranslations("trips.suppliers");
   const router = useRouter();
   const base = `/app/u/${unitSlug}/trips/products/suppliers`;
@@ -62,7 +95,11 @@ export default function SupplierForm({ unitSlug, supplier, canEdit }: { unitSlug
   const [seen, setSeen] = useState(supplier?.updatedAt ?? null);
   const [errs, setErrs] = useState<Errs>({});
   const [saved, setSaved] = useState(false);
+  const [archiving, setArchiving] = useState(false);
   const a = useAct();
+  // r1 m2: รีเฟรชใน transition ⇒ ช่องทุกช่องปิดจนข้อมูลใหม่ (updatedAt ใหม่) มาถึง — พิมพ์ต่อระหว่างนั้นแล้วหายไม่ได้
+  const [refreshing, startRefresh] = useTransition();
+  const refresh = () => startRefresh(() => router.refresh());
   // รับข้อมูลใหม่หลังบันทึก/โหลดใหม่ (refresh) — แบบ "ปรับ state ตาม prop"
   if (supplier && seen !== supplier.updatedAt) {
     setSeen(supplier.updatedAt);
@@ -74,31 +111,7 @@ export default function SupplierForm({ unitSlug, supplier, canEdit }: { unitSlug
   };
   const archived = supplier?.status === "ARCHIVED";
   const title = supplier ? supplier.name : t("form.addTitle");
-  const crumbs = <Crumbs items={[{ label: t("crumb.products"), href: `/app/u/${unitSlug}/trips/products` }, { label: t("crumb.suppliers"), href: base }, { label: supplier ? supplier.name : t("form.addTitle") }]} />;
-
-  if (supplier && !canEdit) {
-    return (
-      <div data-testid="trips-supplier-form" data-mode="view" className="flex min-w-0 flex-col gap-6">
-        <div className="flex flex-col gap-4">
-          {crumbs}
-          <ProductsSubNav unitSlug={unitSlug} active="suppliers" />
-        </div>
-        <div className="flex min-w-0 flex-wrap items-center gap-3">
-          <h1 className={`${V_H1} [overflow-wrap:anywhere]`}>{supplier.name}</h1>
-          <Tag tone={archived ? "muted" : "ink"} testid="trips-supplier-status">
-            {t(`status.${archived ? "ARCHIVED" : "ACTIVE"}`)}
-          </Tag>
-        </div>
-        <section className={V_CARD}>
-          <KV k={t("list.code")} v={supplier.code ?? t("common.dash")} />
-          <KV k={t("list.products")} v={t("list.productsVal", { n: supplier.productCount })} />
-        </section>
-        <Note icon="lock" testid="trips-supplier-viewonly" title={t("form.viewOnlyTitle")}>
-          {t("form.viewOnlyBody")}
-        </Note>
-      </div>
-    );
-  }
+  const crumbs = <SupplierCrumbs unitSlug={unitSlug} name={title} />;
 
   const validate = (): Errs => {
     const e: Errs = {};
@@ -128,20 +141,28 @@ export default function SupplierForm({ unitSlug, supplier, canEdit }: { unitSlug
       paymentTerms: f.termsOn ? { timing: f.timing, days: Number(f.days), depositBp: dep, note: f.termsNote.trim() || null } : null,
       note: f.note.trim() || null,
     };
+    // ช่องบนจอ = รูปที่บันทึกจริง (ตัดช่องว่าง · ปิดเงื่อนไขจ่าย ⇒ ค่าเริ่ม) — ไม่ค้างเป็น "แก้แล้วยังไม่บันทึก" หลังบันทึก
+    setF((x) => ({ ...x, ...contact, name: body.name, code: body.code ?? "", note: body.note ?? "", ...(x.termsOn ? { days: String(Number(x.days)), deposit: dep === null ? "" : bpToPctText(dep), termsNote: x.termsNote.trim() } : { timing: "ON_CONFIRM", days: "0", deposit: "", termsNote: "" }) }));
     if (!supplier) {
       const r = await a.run("save", () => createSupplierAction(unitSlug, body), { refresh: false });
       if (!isFail(r) && "id" in r) router.push(`${base}/${encodeURIComponent(String(r.id))}`);
       return;
     }
-    const r = await a.run("save", () => updateSupplierAction(unitSlug, { ...body, supplierId: supplier.id, expectedUpdatedAt: supplier.updatedAt }));
-    if (!isFail(r)) setSaved(true);
+    const r = await a.run("save", () => updateSupplierAction(unitSlug, { ...body, supplierId: supplier.id, expectedUpdatedAt: supplier.updatedAt }), { refresh: false });
+    if (isFail(r)) return;
+    setSaved(true);
+    refresh();
   };
-  const status = async (to: "ACTIVE" | "ARCHIVED") => {
+  const restore = async () => {
     if (!supplier) return;
-    await a.run(to, () => setSupplierStatusAction(unitSlug, { supplierId: supplier.id, to }));
+    const r = await a.run("restore", () => setSupplierStatusAction(unitSlug, { supplierId: supplier.id, to: "ACTIVE" }), { refresh: false });
+    if (!isFail(r)) refresh();
   };
   const conflict = (a.fail as VFail | null)?.code === "STATE_CONFLICT";
-  const dis = a.busy !== null;
+  const dis = a.busy !== null || refreshing;
+  const saved0 = formOf(supplier);
+  const dirty = (Object.keys(saved0) as (keyof Form)[]).some((k) => f[k] !== saved0[k]);
+  const statusLocked = dis || dirty; // r1 m2: มีช่องแก้ค้าง ⇒ บันทึกก่อน (เก็บ/คืนโหลดข้อมูลใหม่ทับช่อง)
   const inp = (k: keyof Form, o: { id: string; testid: string; invalid?: boolean; type?: string; max?: number; placeholder?: string }) => (
     <input
       id={o.id}
@@ -174,17 +195,22 @@ export default function SupplierForm({ unitSlug, supplier, canEdit }: { unitSlug
         </div>
         {supplier ? (
           archived ? (
-            <button type="button" data-testid="trips-supplier-restore" className={BTN} disabled={dis} onClick={() => void status("ACTIVE")}>
+            <button type="button" data-testid="trips-supplier-restore" className={BTN} disabled={statusLocked} onClick={() => void restore()}>
               {t("list.restore")}
             </button>
           ) : (
-            <button type="button" data-testid="trips-supplier-archive" className={BTN} disabled={dis} onClick={() => void status("ARCHIVED")}>
+            <button type="button" data-testid="trips-supplier-archive" className={BTN} disabled={statusLocked} onClick={() => setArchiving(true)}>
               <Icon name="archive" /> {t("list.archive")}
             </button>
           )
         ) : null}
       </div>
       {supplier ? <p data-testid="trips-supplier-productcount" className="text-sm text-[color:var(--color-ink-soft)]">{t("list.products")} · {t("list.productsVal", { n: supplier.productCount })}</p> : null}
+      {supplier && dirty && !dis ? (
+        <p data-testid="trips-supplier-dirty" role="status" className="text-[13px] text-[color:var(--color-ink-soft)]">
+          {t("form.dirtyStatus")}
+        </p>
+      ) : null}
       {archived ? (
         <Note icon="archive" testid="trips-supplier-archived-note" title={t("form.archivedTitle")}>
           {t("form.archivedBody")}
@@ -316,7 +342,7 @@ export default function SupplierForm({ unitSlug, supplier, canEdit }: { unitSlug
       <div className="flex min-w-0 flex-col gap-3">
         <SupplierErr fail={a.fail} />
         {conflict ? (
-          <button type="button" data-testid="trips-supplier-reload" className={`${BTN} w-fit`} onClick={() => router.refresh()}>
+          <button type="button" data-testid="trips-supplier-reload" className={`${BTN} w-fit`} disabled={dis} onClick={() => { a.setFail(null); refresh(); }}>
             <Icon name="reload" /> {t("common.reload")}
           </button>
         ) : null}
@@ -334,6 +360,18 @@ export default function SupplierForm({ unitSlug, supplier, canEdit }: { unitSlug
           </a>
         </div>
       </div>
+      {supplier && archiving ? (
+        <ArchiveDialog
+          unitSlug={unitSlug}
+          item={supplier}
+          refresh={false}
+          onClose={() => setArchiving(false)}
+          onDone={() => {
+            setArchiving(false);
+            refresh();
+          }}
+        />
+      ) : null}
     </div>
   );
 }

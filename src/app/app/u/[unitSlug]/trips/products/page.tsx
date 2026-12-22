@@ -1,6 +1,6 @@
 import { notFound } from "next/navigation";
 import { requireUnit } from "@/lib/core/context";
-import { canImportTripKind, loadProductEditorVM, loadProductListVM, tripsPageGate } from "@/lib/modules/trips";
+import { canImportTripKind, getProduct, loadProductEditorVM, loadProductListVM, tripsPageGate } from "@/lib/modules/trips";
 import ImportEntry from "@/components/trips/import/ImportEntry"; // T1.10d ◂
 import TripsForbidden from "@/components/trips/TripsForbidden";
 import ProductsScreen from "@/components/trips/ProductsScreen";
@@ -32,6 +32,7 @@ export default async function TripsProductsPage({ params, searchParams }: { para
   }
   const productId = one(sp.p) ?? list.vm.items[0]?.id ?? null;
   let editor = null;
+  let editorSource: string | null = null; // TRIPS S1.1 b r1 m8 ▸ ที่มาของสินค้า (ปุ่มเผยแพร่ปิดตั้งแต่ HTML แรก) ◂
   if (productId) {
     const ex = one(sp.ex);
     const r = await loadProductEditorVM(ctx, { unitId: unit.id, productId, ...(ex ? { exampleDepartureId: ex } : {}) });
@@ -40,10 +41,12 @@ export default async function TripsProductsPage({ params, searchParams }: { para
       notFound();
     }
     editor = r.vm;
+    const src = await getProduct(ctx, { unitId: unit.id, productId });
+    editorSource = src.ok ? src.product.sourceKind : null;
   }
   // TRIPS T1.9b ▸ ปุ่ม "เริ่มด้วยตัวช่วยเปิดร้าน" ในกล่องว่าง (M-1): canSetup จากด่านของตัวช่วย (ไม่คิดสิทธิ์เอง · ไม่แตะตัวโหลด T1.1) ◂
   const setup = await loadSetupGate(ctx, { unitId: unit.id });
   Object.assign(list.vm, { canSetup: setup.ok && setup.canSetup });
   const canImport = await canImportTripKind(ctx, { unitId: unit.id, kind: "PRODUCTS" }); // T1.10d r2 ▸ ปุ่มทางเข้าเฉพาะผู้นำเข้าชนิดนี้ได้ (มติรอบ 8 ข้อ 6) ◂
-  return <ProductsScreen unitSlug={unitSlug} list={list.vm} editor={editor} filters={{ type, q, archived, productId }} importEntry={canImport ? <ImportEntry unitSlug={unitSlug} kind="PRODUCTS" /> : null} />;
+  return <ProductsScreen unitSlug={unitSlug} list={list.vm} editor={editor} editorSource={editorSource} filters={{ type, q, archived, productId }} importEntry={canImport ? <ImportEntry unitSlug={unitSlug} kind="PRODUCTS" /> : null} />;
 }

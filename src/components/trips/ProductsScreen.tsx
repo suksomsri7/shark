@@ -25,7 +25,7 @@ const hrefOf = (base: string, f: ProductsFilters, patch: Partial<ProductsFilters
   return s ? `${base}?${s}` : base;
 };
 
-export default function ProductsScreen({ unitSlug, list, editor, filters, importEntry }: { unitSlug: string; list: ProductListVM; editor: ProductEditorVM | null; filters: ProductsFilters; importEntry?: ReactNode /* T1.10d ◂ */ }) {
+export default function ProductsScreen({ unitSlug, list, editor, filters, importEntry, editorSource }: { unitSlug: string; list: ProductListVM; editor: ProductEditorVM | null; filters: ProductsFilters; importEntry?: ReactNode /* T1.10d ◂ */; editorSource?: string | null /* S1.1 b r1 m8 ◂ */ }) {
   const t = useTranslations("trips");
   const base = `/app/u/${unitSlug}/trips/products`;
   const [creating, setCreating] = useState(false);
@@ -124,7 +124,7 @@ export default function ProductsScreen({ unitSlug, list, editor, filters, import
       {/* ── กลาง + ขวา ── */}
       {editor ? (
         <>
-          <ProductsScreenEditor unitSlug={unitSlug} vm={editor} />
+          <ProductsScreenEditor unitSlug={unitSlug} vm={editor} sourceKind={editorSource ?? null} />
           <ProductsScreenPanels unitSlug={unitSlug} vm={editor} exampleHref={(ex) => hrefOf(base, filters, { productId: editor.product.id, ex })} />
         </>
       ) : (
@@ -149,19 +149,23 @@ function CreateDialog({ unitSlug, onClose, base }: { unitSlug: string; onClose: 
   // TRIPS S1.1 b2 ▸ ของร้าน / ของผู้ให้บริการ (ผู้ให้บริการที่ใช้งานอยู่ · โหลดเมื่อเลือก) — ของร้านส่งอินพุตเดิมทุกบิต ◂
   const [source, setSource] = useState<"OWN" | "SUPPLIER">("OWN");
   const [sups, setSups] = useState<{ id: string; name: string; code: string | null }[] | null>(null);
-  const [supErr, setSupErr] = useState(false);
+  const [supErr, setSupErr] = useState<"FORBIDDEN" | "OTHER" | null>(null); // r1 m7: ไม่มีสิทธิ์ ≠ โหลดล้ม (ลองใหม่ได้)
   const [supplierId, setSupplierId] = useState("");
-  const chooseSource = async (v: "OWN" | "SUPPLIER") => {
-    setSource(v);
-    if (v !== "SUPPLIER" || sups) return;
+  const loadSups = async () => {
+    setSups(null);
+    setSupErr(null);
     const r = await listActiveSuppliersAction(unitSlug).catch(() => ({ ok: false as const, code: "UNKNOWN" }));
     if (r.ok && "items" in r) {
       setSups(r.items);
       setSupplierId(r.items[0]?.id ?? "");
     } else {
       setSups([]);
-      setSupErr(true);
+      setSupErr(!r.ok && r.code === "FORBIDDEN" ? "FORBIDDEN" : "OTHER");
     }
+  };
+  const chooseSource = (v: "OWN" | "SUPPLIER") => {
+    setSource(v);
+    if (v === "SUPPLIER" && (!sups || supErr === "OTHER")) void loadSups();
   };
   const submit = () =>
     run(async () => {
@@ -179,7 +183,7 @@ function CreateDialog({ unitSlug, onClose, base }: { unitSlug: string; onClose: 
         </select>
       </Field>
       <Field label={t("suppliers.create.source")}>
-        <select data-testid="trips-product-create-source" className={INPUT} value={source} onChange={(e) => void chooseSource(e.target.value === "SUPPLIER" ? "SUPPLIER" : "OWN")}>
+        <select data-testid="trips-product-create-source" className={INPUT} value={source} onChange={(e) => chooseSource(e.target.value === "SUPPLIER" ? "SUPPLIER" : "OWN")}>
           <option value="OWN">{t("suppliers.create.own")}</option>
           <option value="SUPPLIER">{t("suppliers.create.supplier")}</option>
         </select>
@@ -190,7 +194,7 @@ function CreateDialog({ unitSlug, onClose, base }: { unitSlug: string; onClose: 
             <span className="text-sm text-[color:var(--color-muted)]">{t("suppliers.common.loading")}</span>
           ) : sups.length === 0 ? (
             <span data-testid="trips-product-create-nosupplier" className="text-sm text-[color:var(--color-ink-soft)]">
-              {supErr ? t("suppliers.create.noAccess") : t("suppliers.create.none")}
+              {supErr === "FORBIDDEN" ? t("suppliers.create.noAccess") : supErr ? t("suppliers.create.loadFailed") : t("suppliers.create.none")}
             </span>
           ) : (
             <select data-testid="trips-product-create-supplier" className={INPUT} value={supplierId} onChange={(e) => setSupplierId(e.target.value)}>
@@ -202,6 +206,11 @@ function CreateDialog({ unitSlug, onClose, base }: { unitSlug: string; onClose: 
             </select>
           )}
         </Field>
+      ) : null}
+      {source === "SUPPLIER" && supErr === "OTHER" ? (
+        <button type="button" data-testid="trips-product-create-supplier-retry" className={`${BTN} w-fit`} onClick={() => void loadSups()}>
+          {t("suppliers.create.retry")}
+        </button>
       ) : null}
       <Field label={t("create.nameTh")}>
         <input data-testid="trips-product-create-th" className={INPUT} value={th} onChange={(e) => setTh(e.target.value)} />

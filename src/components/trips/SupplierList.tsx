@@ -8,15 +8,16 @@ import type { SupplierListItem } from "@/lib/modules/supplier";
 import { setSupplierStatusAction } from "@/lib/actions/trips-suppliers";
 import { Toast } from "./VesselList";
 import { BTN, BTN_DANGER, BTN_PRIMARY, Crumbs, Icon, KV, ProductsSubNav, Tag, VDialog, V_H1, isFail, useAct } from "./VesselParts";
-import { SupplierErr } from "./SupplierParts";
+import { SupplierErr, type SupplierViewRow } from "./SupplierParts";
 
 export type SupplierFilter = "active" | "archived" | "all";
 
-function ArchiveDialog({ unitSlug, item, onClose, onDone }: { unitSlug: string; item: SupplierListItem; onClose: () => void; onDone: (msg: string) => void }) {
+/** r1 m2: ใช้ร่วมกับหน้าฟอร์ม · refresh=false ⇒ ผู้เรียกรีเฟรชหน้าเอง */
+export function ArchiveDialog({ unitSlug, item, refresh = true, onClose, onDone }: { unitSlug: string; item: SupplierViewRow; refresh?: boolean; onClose: () => void; onDone: (msg: string) => void }) {
   const t = useTranslations("trips.suppliers");
   const a = useAct();
   const go = async () => {
-    const r = await a.run("archive", () => setSupplierStatusAction(unitSlug, { supplierId: item.id, to: "ARCHIVED" }));
+    const r = await a.run("archive", () => setSupplierStatusAction(unitSlug, { supplierId: item.id, to: "ARCHIVED" }), { refresh });
     if (!isFail(r)) onDone(t("list.archived", { name: item.name }));
   };
   return (
@@ -50,10 +51,11 @@ function ArchiveDialog({ unitSlug, item, onClose, onDone }: { unitSlug: string; 
   );
 }
 
-function SupplierCard({ unitSlug, item, canEdit, onArchive, onRestored }: { unitSlug: string; item: SupplierListItem; canEdit: boolean; onArchive: () => void; onRestored: (msg: string) => void }) {
+function SupplierCard({ unitSlug, item, canEdit, onArchive, onRestored }: { unitSlug: string; item: SupplierListItem | SupplierViewRow; canEdit: boolean; onArchive: () => void; onRestored: (msg: string) => void }) {
   const t = useTranslations("trips.suppliers");
   const a = useAct();
   const archived = item.status !== "ACTIVE";
+  const full = canEdit && "payeeType" in item ? item : null; // ผู้ดูอย่างเดียว: หน้าไม่ส่งคีย์เหล่านี้มา (r1 m6)
   const restore = async () => {
     const r = await a.run("restore", () => setSupplierStatusAction(unitSlug, { supplierId: item.id, to: "ACTIVE" }));
     if (!isFail(r)) onRestored(t("list.restored", { name: item.name }));
@@ -69,16 +71,16 @@ function SupplierCard({ unitSlug, item, canEdit, onArchive, onRestored }: { unit
       <div className="flex flex-col gap-2">
         <KV k={t("list.code")} v={item.code ?? t("common.dash")} />
         <KV k={t("list.products")} v={t("list.productsVal", { n: item.productCount })} testid="trips-supplier-products" />
-        {canEdit ? (
+        {full ? (
           <>
-            <KV k={t("list.payee")} v={t(`payee.${item.payeeType}`)} />
-            <KV k={t("list.role")} v={t(`role.${item.sellerRole}`)} testid="trips-supplier-role" />
-            <KV k={t("list.channel")} v={item.defaultChannel ? t(`channel.${item.defaultChannel === "EMAIL" || item.defaultChannel === "LINE" || item.defaultChannel === "LINK" ? item.defaultChannel : "OTHER"}`) : t("common.dash")} />
-            <KV k={t("list.contact")} v={item.hasContact ? t("list.hasContact") : t("list.noContact")} testid="trips-supplier-hascontact" />
+            <KV k={t("list.payee")} v={t(`payee.${full.payeeType}`)} />
+            <KV k={t("list.role")} v={t(`role.${full.sellerRole}`)} testid="trips-supplier-role" />
+            <KV k={t("list.channel")} v={full.defaultChannel ? t(`channel.${full.defaultChannel === "EMAIL" || full.defaultChannel === "LINE" || full.defaultChannel === "LINK" ? full.defaultChannel : "OTHER"}`) : t("common.dash")} />
+            <KV k={t("list.contact")} v={full.hasContact ? t("list.hasContact") : t("list.noContact")} testid="trips-supplier-hascontact" />
           </>
         ) : null}
       </div>
-      {canEdit && item.sellerRole === "SHOP_AGENT" ? <p className="rounded-lg border border-dashed border-[color:var(--color-line)] px-3 py-2 text-[13px] text-[color:var(--color-ink-soft)]">{t("role.agentNote")}</p> : null}
+      {full?.sellerRole === "SHOP_AGENT" ? <p className="rounded-lg border border-dashed border-[color:var(--color-line)] px-3 py-2 text-[13px] text-[color:var(--color-ink-soft)]">{t("role.agentNote")}</p> : null}
       <div className="mt-auto flex flex-wrap items-center gap-2 pt-1">
         <a href={`/app/u/${unitSlug}/trips/products/suppliers/${item.id}`} data-testid="trips-supplier-open" className={archived ? BTN : `${BTN_PRIMARY} max-sm:flex-1`}>
           {canEdit && !archived ? t("list.edit") : t("list.view")}
@@ -99,10 +101,10 @@ function SupplierCard({ unitSlug, item, canEdit, onArchive, onRestored }: { unit
   );
 }
 
-export default function SupplierList({ unitSlug, items, canEdit, truncated, filter, q }: { unitSlug: string; items: SupplierListItem[]; canEdit: boolean; truncated: boolean; filter: SupplierFilter; q: string }) {
+export default function SupplierList({ unitSlug, items, canEdit, truncated, filter, q }: { unitSlug: string; items: (SupplierListItem | SupplierViewRow)[]; canEdit: boolean; truncated: boolean; filter: SupplierFilter; q: string }) {
   const t = useTranslations("trips.suppliers");
   const base = `/app/u/${unitSlug}/trips/products/suppliers`;
-  const [archiving, setArchiving] = useState<SupplierListItem | null>(null);
+  const [archiving, setArchiving] = useState<SupplierViewRow | null>(null);
   const [toast, setToast] = useState<{ msg: string } | null>(null);
   const active = items.filter((c) => c.status === "ACTIVE");
   const archived = items.filter((c) => c.status !== "ACTIVE");

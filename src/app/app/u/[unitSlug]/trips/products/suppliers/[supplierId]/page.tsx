@@ -1,8 +1,8 @@
 import { notFound } from "next/navigation";
 import TripsForbidden from "@/components/trips/TripsForbidden";
-import SupplierForm from "@/components/trips/SupplierForm";
+import SupplierForm, { SupplierView } from "@/components/trips/SupplierForm";
 import { getSupplier } from "@/lib/modules/supplier";
-import { supplierPage } from "../_vm";
+import { supplierPage, viewRowOf } from "../_vm";
 
 // TRIPS S1.1 b1 ▸ หน้า "ข้อมูลผู้ให้บริการ" (แก้/เก็บ/คืน · updateSupplier) — ของร้านอื่น/ไม่มีจริง ⇒ not-found ในกรอบแอป · ผู้ดูอย่างเดียวเห็นชื่อ รหัส สถานะ (OQ281)
 export default async function TripsSupplierEditPage({ params }: { params: Promise<{ unitSlug: string; supplierId: string }> }) {
@@ -14,5 +14,6 @@ export default async function TripsSupplierEditPage({ params }: { params: Promis
     if (r.code === "FORBIDDEN") return <TripsForbidden />;
     notFound();
   }
-  return <SupplierForm unitSlug={unitSlug} supplier={r.supplier} canEdit={r.canEdit} />;
+  if (!r.canEdit) return <SupplierView unitSlug={unitSlug} supplier={viewRowOf(r.supplier)} />;
+  return <SupplierForm unitSlug={unitSlug} supplier={r.supplier} />;
 }

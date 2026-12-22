@@ -1,4 +1,4 @@
-// QC — TRIPS S1.1 รอบ b · จอทะเบียนผู้ให้บริการ (b1) + แผงผู้ให้บริการและต้นทุนในตัวแก้สินค้า (b2) บนเบราว์เซอร์จริง — ชุดของผู้สร้าง (LEAN §9(ข) · ≤ 30 ข้อ)
+// QC — TRIPS S1.1 รอบ b · จอทะเบียนผู้ให้บริการ (b1) + แผงผู้ให้บริการและต้นทุนในตัวแก้สินค้า (b2) บนเบราว์เซอร์จริง — ชุดของผู้สร้าง (LEAN §9(ข) · ≤ 36 ข้อ — รอบแก้ r1 เพิ่ม R-5 P-4 C-8..C-11 S-8..S-10)
 // ใบ ledger/trips-briefs/S1.1.md §3 §4 §7 แถว b · §8 · OQ281 (ช่องติดต่อเห็นเฉพาะผู้มีสิทธิ์แก้) · OQ283 · หนี้จาก a2: m1 (ตัวอย่างไม่มีราคาปกติ ⇒ ข้อความ) · m3 (ข้อผิดดิบห้ามถึงผู้ใช้)
 // กลุ่ม: F ฟิกซ์เจอร์ (ร้านชั่วคราว 2 ร้าน + ผู้ให้บริการผ่านบริการจริง) · R ทะเบียน · P สินค้า · C ต้นทุน · S สิทธิ์/แยกร้าน · L ภาษา/ล้น/คีย์ดิบ · E ปิดท้าย
 // 🔴 ค่าที่คาดของตัวอย่าง "ขาย · ทุน · ร้านได้" มาจาก getSupplierCosts (บริการจริง) — ชุดนี้ไม่คิดสูตรเงินเอง · ตัวเลขทุนที่ตั้งไว้ (777731 / 12.34%) ใช้ grep หาในหน้า/RSC/ผล action ของผู้ไม่มี trips.cost.view
@@ -51,6 +51,7 @@ const argOf = (k: string) => { const i = process.argv.indexOf(k); return i > 0 ?
 const BASE = argOf("--base").replace(/\/$/, "");
 if (BASE && !/^http:\/\/127\.0\.0\.1:\d+$/.test(BASE)) { console.error(`🔴 ${LABEL}: --base ต้องเป็น http://127.0.0.1:<port>`); process.exit(2); }
 const SHOTS = argOf("--shots");
+const SHOTS_R1 = process.argv.includes("--shots-r1"); // ถ่ายเฉพาะสถานะที่รอบแก้ r1 เปลี่ยน (390 · ไทย+อังกฤษ)
 const sha256hex = (s: string) => createHash("sha256").update(s).digest("hex");
 const THAI = /[\u0E01-\u0E3A\u0E40-\u0E5B]/; // อักษรไทย (ไม่นับ ฿ U+0E3F ซึ่งเป็นสัญลักษณ์สกุลเงิน)
 // ตัวเลขทุนที่ตั้งไว้ใน PV (ต้องไม่โผล่ให้ผู้ไม่มี trips.cost.view): NET เด็ก 7,777.31 · ร้านได้ผู้ใหญ่ 12.34% (ทุน = 876,600 จากบริการ)
@@ -101,14 +102,15 @@ try {
 
   // ═══════════════ F ฟิกซ์เจอร์ ═══════════════
   type Prod = { id: string; opt: string; adult: string; child: string; currency: string };
-  type World = { tA: string; uA: string; slug: string; tB: string; uB: string; slugB: string; U: Record<string, string>; S: Record<string, string>; dep: string; codeA: string; emailA: string; phoneA: string; P: Record<string, Prod> };
+  type World = { tA: string; uA: string; slug: string; tB: string; uB: string; slugB: string; U: Record<string, string>; S: Record<string, string>; dep: string; codeA: string; emailA: string; phoneA: string; P: Record<string, Prod>; uA2: string; slug2: string };
   let W: World | null = null; let worldErr = "";
   const buildWorld = async (): Promise<World> => {
-    const tA = rid("tA"), uA = rid("uA"), tB = rid("tB"), uB = rid("uB"), slug = `${SLUG}u-${STAMP}`, slugB = `${SLUG}b-${STAMP}`;
+    const uA2 = rid("uA2"), slug2 = `${SLUG}u2-${STAMP}`; const tA = rid("tA"), uA = rid("uA"), tB = rid("tB"), uB = rid("uB"), slug = `${SLUG}u-${STAMP}`, slugB = `${SLUG}b-${STAMP}`;
     await ins(pool, "Tenant", { id: tA, name: "อันดามันทัวร์ (QC S1.1b)", slug: `${SLUG}${STAMP}`, updatedAt: new Date() }); tenantIds.push(tA);
     await ins(pool, "Tenant", { id: tB, name: "ร้าน B (QC S1.1b)", slug: `${SLUG}${STAMP}-b`, updatedAt: new Date() }); tenantIds.push(tB);
     await ins(pool, "BusinessUnit", { id: uA, tenantId: tA, type: "TRIPS", name: "ทัวร์", slug, settings: JSON.stringify({ timezone: "Asia/Bangkok" }), updatedAt: new Date() });
     await ins(pool, "BusinessUnit", { id: uB, tenantId: tB, type: "TRIPS", name: "ทัวร์ B", slug: slugB, settings: JSON.stringify({ timezone: "Asia/Bangkok" }), updatedAt: new Date() });
+    await ins(pool, "BusinessUnit", { id: uA2, tenantId: tA, type: "TRIPS", name: "ทัวร์ 2", slug: slug2, settings: JSON.stringify({ timezone: "Asia/Bangkok" }), updatedAt: new Date() });
     const U: Record<string, string> = {};
     const mkUser = async (tag: string, t: string, u: string, role: string, perms: Rec) => { const id = rid(`u${tag}`); await ins(pool, "User", { id, email: `${EMAIL}${tag}-${STAMP}@shark.local`, name: `ผู้ทดสอบ ${tag}`, updatedAt: new Date() }); await ins(pool, "Membership", { id: rid("mb"), userId: id, tenantId: t, role, unitAccess: JSON.stringify(role === "OWNER" ? ["*"] : [u]), permissions: JSON.stringify(perms), acceptedAt: new Date(), updatedAt: new Date() }); U[tag] = id; };
     const allButCost = Object.fromEntries(["trips.product.view", "trips.product.edit", "trips.product.publish", "trips.supplier.view", "trips.supplier.edit", "trips.price.edit", "trips.departure.view", "trips.departure.edit", "trips.booking.view", "trips.report.view", "trips.settings.edit"].map((k) => [k, true]));
@@ -119,6 +121,10 @@ try {
     await mkUser("sview", tA, uA, "STAFF", { "trips.product.view": true, "trips.supplier.view": true });
     await mkUser("pview", tA, uA, "STAFF", { "trips.product.view": true }); // ไม่มีสิทธิ์ทะเบียน
     await mkUser("ownB", tB, uB, "OWNER", {});
+    // r1: ดาวรวม · ระดับจริงจากหน้าจัดการพนักงาน (VIEW/USE) · ผู้จัดการ/ผู้แก้ต้นทุนของหน่วยอื่นในร้านเดียวกัน
+    const LV = R(await import("@/lib/staff/levels")); const lvl = (l: string) => R((LV.permissionsForLevel as AnyFn)("trips", l, {}));
+    await mkUser("star", tA, uA, "STAFF", { "trips.*": true }); await mkUser("lvView", tA, uA, "STAFF", lvl("VIEW")); await mkUser("lvUse", tA, uA, "STAFF", lvl("USE"));
+    await mkUser("mgr2", tA, uA2, "MANAGER", {}); await mkUser("cedit2", tA, uA2, "STAFF", { "trips.cost.edit": true, "trips.product.view": true, "trips.product.edit": true, "trips.supplier.edit": true });
     const setS = SET.setSettings as AnyFn;
     for (const [t, u, who] of [[tA, uA, "own"], [tB, uB, "ownB"]] as const) {
       const sr = R(await setS({ role: "OWNER", unitAccess: ["*"], permissions: {}, userId: U[who] }, { tenantId: t }, [{ key: "trips.general.currencies", scope: "UNIT", scopeId: u, value: ["THB", "USD"] }, { key: "trips.sell.departureHorizonDays", scope: "UNIT", scopeId: u, value: 365 }], { ackLegalWarn: true }));
@@ -146,6 +152,8 @@ try {
     await mkProd("U", "Similan Blue 4D3N", "Similan Blue 4D3N", { sup: S.B, currency: "USD", type: "LIVEABOARD" });
     await mkProd("O", "ดำน้ำเกาะราชา (ของร้าน)", "Racha dive (own)");
     await mkProd("X", "ทริปเรือเก่า", "Old boat trip", { sup: S.X });
+    await mkProd("D", "บัตรล่องแก่ง (ค่าขอบ)", "Rafting ticket (edge values)", { sup: S.A });
+    await mkProd("N", "ทริปเปลี่ยนสกุล", "Currency change trip", { sup: S.B, currency: "USD", type: "LIVEABOARD", retail: false });
     await mkProd("R", "เกาะไผ่ (ภาพต้นแบบต้นทุนรอบ T1.7)", "Phi Phi (T1.7 reference)");
     // รอบของสินค้า R — ใช้ถ่ายจอต้นทุนรอบ T1.7 (CostEditor) เป็น "จอต้นแบบ" ของตารางต้นทุน (ใบ §7) เท่านั้น
     const dep = rid("dep"), dDate = new Date(Date.now() + 20 * 86_400_000).toISOString().slice(0, 10), startsAt = new Date(`${dDate}T01:00:00Z`);
@@ -153,9 +161,11 @@ try {
     const setC = async (p: Prod, rows: Rec[]) => { const g = okR(await scall("getSupplierCosts", OA, { unitId: uA, productId: p.id }), "getSupplierCosts"); okR(await scall("setSupplierCosts", OA, { unitId: uA, productId: p.id, expectedKey: g.key, rows }), "setSupplierCosts"); };
     await setC(P.V!, [{ paxTypeId: P.V!.adult, mode: "PCT_OF_RETAIL", pctToShopBp: 1234 }, { paxTypeId: P.V!.child, mode: "NET", valueMinor: 777_731 }]);
     await setC(P.U!, [{ mode: "NET", valueMinor: 80_000 }]);
+    await setC(P.N!, [{ mode: "NET", valueMinor: 80_000 }, { paxTypeId: P.N!.child, mode: "PCT_OF_RETAIL", pctToShopBp: 2000 }]);
+    await pool.query(`UPDATE "TripProduct" SET currency = 'THB' WHERE id = $1`, [P.N!.id]); // = ผลของ updateProduct ตอนยังไม่มีราคา (หนี้ a2: ยังไม่ล็อกสกุล)
     await setC(P.X!, [{ mode: "NET", valueMinor: 50_000 }]);
     okR(await scall("archiveSupplier", OA, { unitId: uA, supplierId: S.X }), "archive X");
-    return { tA, uA, slug, tB, uB, slugB, U, S, dep, codeA, emailA, phoneA, P };
+    return { tA, uA, slug, tB, uB, slugB, U, S, dep, codeA, emailA, phoneA, P, uA2, slug2 };
   };
   const world = (): World => { if (!W) throw new AssertFail(`ฟิกซ์เจอร์ไม่สำเร็จ: ${worldErr || "ยังไม่สร้าง"}`); return W; };
   const needB = () => { if (!BASE) throw new SkipErr("ไม่มี --base"); return world(); };
@@ -216,6 +226,14 @@ try {
     } finally { await p.context().close(); }
     return bodies.join("\n");
   };
+  /** รหัส server action จาก manifest ของ build ที่เสิร์ฟอยู่ (.next ของทรีนี้) — ใช้ยิงตรงโดยไม่ต้องจับคำขอ */
+  const actionId = (name: string): string => { const man = R(JSON.parse(readFileSync(join(ROOT, ".next/server/server-reference-manifest.json"), "utf8")).node); const id = Object.entries(man).find(([, v]) => R(v).exportedName === name && String(R(v).filename).endsWith("actions/trips-suppliers.ts"))?.[0]; if (!id) throw new AssertFail(`ไม่พบ action ${name} ใน manifest`); return id; };
+  const cookieOf = new Map<string, string>();
+  const act = async (who: string, name: string, args: unknown[], pageSlug = world().slug): Promise<string> => {
+    if (!cookieOf.has(who)) cookieOf.set(who, await sess(who));
+    const r = await fetch(`${BASE}/app/u/${pageSlug}/trips/products`, { method: "POST", redirect: "manual", headers: { cookie: cookieOf.get(who) ?? "", "next-action": actionId(name), "content-type": "text/plain;charset=UTF-8", accept: "text/x-component" }, body: JSON.stringify(args) });
+    const t = await r.text(); return `${r.status} ${t.split("\n").find((l) => /^1:/.test(l)) ?? t.slice(0, 200)}`;
+  };
   const hits = (s: string, toks: string[]) => toks.filter((t) => s.includes(t));
   const dbCosts = async (p: Prod) => q<Rec>(`SELECT "paxTypeId" pax, "optionId" opt, mode, "valueMinor" v, "valueBp" bp, "travelFrom"::text f, "travelTo"::text t FROM "TripSupplierCost" WHERE "productId" = $1 ORDER BY "paxTypeId" NULLS FIRST, "travelFrom" NULLS FIRST`, [p.id]);
   /** ตัวอย่างบนจอ (data-retail/cost/shop ต่อ rowId) เทียบ examples ของ getSupplierCosts */
@@ -237,8 +255,18 @@ try {
         catch (e) { console.log(`  ⚠️ ${name}-${width}: ${errMsg(e)}`); } finally { await p.context().close(); }
       }
     };
-    await shot("ref-t17-costs", `/app/u/${w.slug}/trips/departures/${w.dep}/costs`, { widths: [390, 1440], wait: "trips-cost-editor", el: "trips-cost-editor", act: async (p) => { await p.click(tid("trips-cost-add")).catch(() => undefined); } });
+    if (!SHOTS_R1) await shot("ref-t17-costs", `/app/u/${w.slug}/trips/departures/${w.dep}/costs`, { widths: [390, 1440], wait: "trips-cost-editor", el: "trips-cost-editor", act: async (p) => { await p.click(tid("trips-cost-add")).catch(() => undefined); } });
     for (const loc of ["th", "en"]) {
+      const L1 = loc === "th" ? "r1-" : "r1-en-", W3 = [390];
+      await shot(`${L1}row-errors`, PP(w, w.P.D!.id), { loc, widths: W3, wait: "trips-scost", el: "trips-scost", act: async (p) => { await p.click(tid("trips-scost-add")); await p.fill(tid("trips-scost-value-0"), "12,34"); await p.click(tid("trips-scost-save")); await p.waitForSelector(tid("trips-scost-row-error-0")); } });
+      await shot(`${L1}currency`, PP(w, w.P.N!.id), { loc, widths: W3, wait: "trips-scost", el: "trips-scost" }); await shot(`${L1}currency-view`, PP(w, w.P.N!.id), { loc, who: "cview", widths: W3, wait: "trips-scost", el: "trips-scost" });
+      await shot(`${L1}archive-dialog`, `${LIST(w)}/${w.S.A}`, { loc, widths: W3, act: async (p) => { await p.click(tid("trips-supplier-archive")); await p.waitForSelector(tid("trips-supplier-archive-dialog")); } });
+      await shot(`${L1}form-dirty`, `${LIST(w)}/${w.S.A}`, { loc, widths: W3, act: async (p) => { await p.fill(tid("trips-supplier-code"), "AQ-NEW"); } });
+      const child = R((await q(`SELECT * FROM "TripPrice" WHERE "productId" = $1 AND "paxTypeId" = $2`, [w.P.V!.id, w.P.V!.child]))[0]); await pool.query(`DELETE FROM "TripPrice" WHERE id = $1`, [child.id]);
+      await shot(`${L1}child-price`, PP(w, w.P.V!.id), { loc, widths: W3, wait: "trips-scost", el: "trips-scost" }); await ins(pool, "TripPrice", child);
+      await shot(`${L1}cost-badstate`, PP(w, w.P.V!.id), { loc, widths: W3, wait: "trips-scost", el: "trips-scost", act: async (p) => { await pool.query(`UPDATE "TripProduct" SET status = 'ARCHIVED' WHERE id = $1`, [w.P.V!.id]); await p.fill(tid("trips-scost-value-0"), "5"); await p.click(tid("trips-scost-save")); await p.waitForSelector(tid("trips-scost-error")); } });
+      await shot(`${L1}cost-product-archived`, PP(w, w.P.V!.id), { loc, widths: W3, wait: "trips-scost", el: "trips-scost" }); await pool.query(`UPDATE "TripProduct" SET status = 'DRAFT' WHERE id = $1`, [w.P.V!.id]);
+      if (SHOTS_R1) continue;
       const L = loc === "th" ? "" : "en-";
       await shot(`${L}b1-01-list`, LIST(w), { loc }); await shot(`${L}b1-02-list-archived`, `${LIST(w)}?f=archived`, { loc });
       await shot(`${L}b1-03-form-add`, `${LIST(w)}/new`, { loc }); await shot(`${L}b1-04-form-edit`, `${LIST(w)}/${w.S.A}`, { loc });
@@ -280,9 +308,10 @@ try {
       await p.fill(tid("trips-supplier-name"), "ไกด์อิสระ สมหญิง"); await p.fill(tid("trips-supplier-code"), "gd-1"); await p.fill(tid("trips-supplier-email"), "x@"); await p.click(tid("trips-supplier-save")); await sleep(500);
       ok(await count(p, tid("trips-supplier-err-code")) && await count(p, tid("trips-supplier-err-email")), "ข้อความที่ช่อง"); eq(caps.filter((c) => c.body.includes("ไกด์อิสระ")).length, 0, "ไม่ส่งคำขอเมื่อผิดรูป");
       await p.fill(tid("trips-supplier-code"), `GD-${hex(2).toUpperCase()}`); await p.fill(tid("trips-supplier-email"), "somying@example.com"); await p.fill(tid("trips-supplier-phone"), "0899999999");
-      await p.selectOption(tid("trips-supplier-payee"), "TH_PERSON"); await p.click(tid("trips-supplier-role-SHOP_AGENT")); ok(await count(p, tid("trips-supplier-role-warn")), "ป้ายตัวแทน");
+      await p.selectOption(tid("trips-supplier-payee"), "TH_PERSON"); await p.click(tid("trips-supplier-role-SHOP_AGENT")); ok(await count(p, tid("trips-supplier-role-warn")), "ป้ายตัวแทน"); eq(caps.filter((c) => c.body.includes("ไกด์อิสระ")).length, 0, "ยังไม่ส่งก่อนกดบันทึก");
       await p.check(tid("trips-supplier-terms-on")); await p.selectOption(tid("trips-supplier-timing"), "PREPAY"); await p.fill(tid("trips-supplier-days"), "7"); await p.fill(tid("trips-supplier-deposit"), "12.5");
       await p.click(tid("trips-supplier-save")); await p.waitForURL((u: URL) => /\/suppliers\/[^/?]+$/.test(u.pathname) && !u.pathname.endsWith("/new"), { timeout: 20_000 });
+      eq(caps.filter((c) => c.body.includes("ไกด์อิสระ")).length, 1, "ตัวควบคุมบวก: ครบรูปแล้วส่งคำขอ 1 ครั้ง (ตัวจับคำขอใช้ได้)");
       newSup = decodeURIComponent(String(p.url()).split("/").pop() ?? "");
     });
     const r = R((await q(`SELECT "sellerRole", "payeeType", contact, "paymentTerms" pt, "tenantId" FROM "TripSupplier" WHERE id = $1`, [newSup]))[0]);
@@ -317,6 +346,24 @@ try {
       ok(!opts.includes(newSup) && !opts.includes(w.S.X) && opts.includes(w.S.A), `ตัวเลือก ${fmt(opts)}`);
       await p.goto(`${BASE}${LIST(w)}?f=archived`, { waitUntil: "networkidle" }); await p.click(`${tid("trips-supplier-card")}[data-supplier="${newSup}"] ${tid("trips-supplier-restore")}`);
       await until(async () => R((await q(`SELECT status FROM "TripSupplier" WHERE id = $1`, [newSup]))[0]).status, (s) => s === "ACTIVE", "คืน");
+    });
+  });
+
+  await st("R-5", "r1 m2 m3 ฟอร์ม: ชน → กดโหลดใหม่ ⇒ กล่องข้อผิดหาย + ช่องเป็นค่าล่าสุด · มีช่องแก้ค้าง ⇒ ปุ่มเก็บกดไม่ได้ (ข้อความบอก) ช่องไม่หาย · บันทึกแล้วช่องปิดจนข้อมูลใหม่มา (พิมพ์แล้วไม่หาย) · ไม่มีช่องค้าง ⇒ เก็บต้องผ่านกล่องยืนยัน", async () => {
+    const w = needB(); const id = w.S.B ?? ""; const status = async () => R((await q(`SELECT status FROM "TripSupplier" WHERE id = $1`, [id]))[0]).status;
+    await withPage({}, async (p) => {
+      await p.goto(`${BASE}${LIST(w)}/${id}`, { waitUntil: "networkidle" });
+      const g = okR(await scall("getSupplier", OAc(w), { unitId: w.uA, supplierId: id }), "getSupplier");
+      okR(await scall("updateSupplier", OAc(w), { unitId: w.uA, supplierId: id, expectedUpdatedAt: R(g.supplier).updatedAt, note: "จากอีกคน" }), "updateSupplier");
+      await p.fill(tid("trips-supplier-note"), "ของฉัน"); await p.click(tid("trips-supplier-save")); await p.waitForSelector(tid("trips-supplier-reload")); await p.click(tid("trips-supplier-reload"));
+      await until(async () => count(p, tid("trips-supplier-error")), (n) => n === 0, "กล่องข้อผิดหาย"); await until(async () => String(await p.locator(tid("trips-supplier-note")).inputValue()), (v) => v === "จากอีกคน", "ช่องเป็นค่าล่าสุด");
+      await p.fill(tid("trips-supplier-note"), "ยังไม่บันทึก"); ok(await p.locator(tid("trips-supplier-archive")).isDisabled(), "มีช่องค้าง ⇒ ปุ่มเก็บปิด"); ok(await count(p, tid("trips-supplier-dirty")), "ข้อความบอก"); eq(await status(), "ACTIVE", "ยังไม่ถูกเก็บ");
+      await p.route("**/*", async (r: Pg) => { const h = r.request().headers(); if (h["rsc"] && !h["next-action"]) await sleep(1500); await r.continue(); });
+      await p.click(tid("trips-supplier-save")); await p.waitForSelector(tid("trips-supplier-saved")); ok(await p.locator(tid("trips-supplier-note")).isDisabled(), "ช่องปิดระหว่างรอข้อมูลใหม่");
+      await p.fill(tid("trips-supplier-note"), "พิมพ์ต่อ"); await sleep(2500); eq(String(await p.locator(tid("trips-supplier-note")).inputValue()), "พิมพ์ต่อ", "ที่พิมพ์ต่อไม่หาย"); await p.unroute("**/*");
+      await p.fill(tid("trips-supplier-note"), "ยังไม่บันทึก"); await p.click(tid("trips-supplier-archive")); await p.waitForSelector(tid("trips-supplier-archive-dialog")); eq(await status(), "ACTIVE", "กล่องยืนยันก่อน");
+      await p.click(tid("trips-supplier-archive-confirm")); await p.waitForSelector(tid("trips-supplier-restore")); eq(await status(), "ARCHIVED", "เก็บหลังยืนยัน");
+      await until(async () => p.locator(tid("trips-supplier-restore")).isEnabled(), (x) => x === true, "ปุ่มคืนพร้อม"); await p.click(tid("trips-supplier-restore")); await until(status, (s) => s === "ACTIVE", "คืน");
     });
   });
 
@@ -355,6 +402,21 @@ try {
       await openEditor(p, w, w.P.V!); await p.waitForSelector(tid("trips-supplier-unlink")); await p.click(tid("trips-supplier-unlink"));
       await p.waitForSelector(`${tid("trips-supplier-panel-error")}[data-code="SUPPLIER_HAS_COSTS"]`); ok(!(await txt(p, tid("trips-supplier-panel-error"))).includes("SUPPLIER_HAS_COSTS"), "รหัสดิบ");
       eq(await row(w.P.V!.id), ["SUPPLIER", w.S.A], "PV ไม่เปลี่ยน");
+    });
+  });
+
+  await st("P-4", "r1 m7 m8: โหลดรายชื่อผู้ให้บริการล้ม (ตัดเครือข่าย) ⇒ \"โหลด…ไม่สำเร็จ\" ไม่ใช่ \"ไม่มีสิทธิ์\" · กดลองใหม่ได้รายชื่อ · ผู้ไม่มีสิทธิ์ทะเบียนยังเห็น \"ไม่มีสิทธิ์\" · ปุ่มเผยแพร่ของสินค้าผู้ให้บริการปิดตั้งแต่ก่อนแผงตอบ (หน่วงคำตอบแผง)", async () => {
+    const w = needB(); const isAct = (r: Pg, f: string) => r.request().headers()["next-action"] === actionId(f);
+    await withPage({}, async (p) => {
+      await p.goto(`${BASE}/app/u/${w.slug}/trips/products`, { waitUntil: "networkidle" }); await p.click(tid("trips-product-add"));
+      await p.route("**/*", async (r: Pg) => (isAct(r, "listActiveSuppliersAction") ? r.abort() : r.continue()));
+      await p.selectOption(tid("trips-product-create-source"), "SUPPLIER"); await p.waitForSelector(tid("trips-product-create-nosupplier")); const m = await txt(p, tid("trips-product-create-nosupplier")); ok(m.includes("ไม่สำเร็จ") && !m.includes("ไม่มีสิทธิ์"), `ข้อความ ${m}`);
+      await p.unroute("**/*"); await p.click(tid("trips-product-create-supplier-retry")); await p.waitForSelector(tid("trips-product-create-supplier"));
+    });
+    await withPage({}, async (p) => {
+      let held = 0; await p.route("**/*", async (r: Pg) => { if (isAct(r, "loadProductSupplierAction")) { held++; await sleep(4000); } await r.continue(); });
+      await p.goto(`${BASE}${PP(w, w.P.V!.id)}`, { waitUntil: "domcontentloaded" }); await p.waitForSelector(tid("trips-product-publish")); await until(async () => held, (n) => n > 0, "แผงเริ่มโหลด");
+      eq(await count(p, tid("trips-supplier-panel")), 0, "แผงยังไม่ตอบ"); ok(await p.locator(tid("trips-product-publish")).isDisabled(), "ปุ่มเผยแพร่ปิดก่อนแผงตอบ"); await p.waitForSelector(tid("trips-supplier-panel"));
     });
   });
 
@@ -427,7 +489,7 @@ try {
       await p.click(tid("trips-scost-clear")); await until(async () => (await dbCosts(w.P.X!)).length, (n) => n === 0, "ล้าง");
     });
   });
-  await st("C-7", "m1 (หนี้ a2): แถวต้นทุนที่ไม่มีราคาปกติให้เทียบ (ฐานลบราคาเด็กของ PV ชั่วคราว) ⇒ ตัวอย่างบอก \"ไม่มีราคาขายปกติของประเภทนี้\" แทนการเว้นว่าง · ค่า cost ยังมาจากบริการ (data-cost = costUnitMinor)", async () => {
+  await st("C-7", "m1 (หนี้ a2): แถวต้นทุนที่ไม่มีราคาปกติให้เทียบ (ฐานลบราคาเด็กของ PV ชั่วคราว) ⇒ ตัวอย่างบอก \"ยังไม่ได้ตั้งราคาขายของประเภทนี้โดยตรง\" แทนการเว้นว่าง · ค่า cost ยังมาจากบริการ (data-cost = costUnitMinor)", async () => {
     const w = needB(); const P = w.P.V!;
     const pr = R((await q(`SELECT * FROM "TripPrice" WHERE "productId" = $1 AND "paxTypeId" = $2`, [P.id, P.child]))[0]);
     await pool.query(`DELETE FROM "TripPrice" WHERE id = $1`, [pr.id]);
@@ -435,9 +497,60 @@ try {
       await withPage({}, async (p) => {
         await openEditor(p, w, P); await p.waitForSelector(tid("trips-scost")); const v = await view(w, P); await sameExamples(p, v, "ไม่มีราคาเด็ก");
         const row = A(v.rows).find((r) => r.paxTypeId === P.child); const k = (await screenExamples(p)).findIndex((x: Rec) => x.rowId === R(row).id);
-        eq(await attr(p, tid(`trips-scost-example-${k}`), "data-state"), "noretail", "สถานะ"); ok((await txt(p, tid(`trips-scost-example-${k}`))).includes("ไม่มีราคาขายปกติของประเภทนี้"), "ข้อความ");
+        eq(await attr(p, tid(`trips-scost-example-${k}`), "data-state"), "noretail", "สถานะ"); ok((await txt(p, tid(`trips-scost-example-${k}`))).includes("ยังไม่ได้ตั้งราคาขายของประเภทนี้โดยตรง"), "ข้อความ");
       });
     } finally { await ins(pool, "TripPrice", pr); }
+  });
+
+  await st("C-8", "r1 M1 ค่าขอบของช่อง (กดบันทึกจริง): ผิดรูป ⇒ แจ้งที่แถว ไม่ส่งคำขอ ฐานไม่เปลี่ยน — NET 12,34 · 1,5 · 1 2 · 10 000 · 0,123 · 1,2345 · $5 · ฿100 · 100. · -1 · 1e2 / % 1 2 · 1%2 · %12 · 12,5 · 100.01 · -1 | รับ — NET 1,234.50 · 10,000,000 · 0 / % 12.34% · 100 · 0", async () => {
+    const w = needB(); const P = w.P.D!; const wrong: string[] = [];
+    await withPage({}, async (p) => {
+      const caps = capture(p); const sent = () => caps.filter((c) => c.body.includes("expectedKey")).length; await openEditor(p, w, P); await p.waitForSelector(tid("trips-scost")); await p.click(tid("trips-scost-add"));
+      const table: [string, string, number | null][] = [
+        ...["12,34", "1,5", "1 2", "10 000", "0,123", "1,2345", "$5", "฿100", "100.", "-1", "1e2"].map((v): [string, string, null] => ["NET", v, null]), ["NET", "1,234.50", 123_450], ["NET", "10,000,000", 1_000_000_000], ["NET", "0", 0],
+        ...["1 2", "1%2", "%12", "12,5", "100.01", "-1"].map((v): [string, string, null] => ["PCT_OF_RETAIL", v, null]), ["PCT_OF_RETAIL", "12.34%", 8766], ["PCT_OF_RETAIL", "100", 0], ["PCT_OF_RETAIL", "0", 10_000],
+      ];
+      for (const [mode, text, want] of table) {
+        await p.selectOption(tid("trips-scost-mode-0"), mode); await p.fill(tid("trips-scost-value-0"), text); const before = await dbCosts(P), n0 = sent(); await p.click(tid("trips-scost-save"));
+        await p.waitForSelector(`${tid("trips-scost-saved")}, ${tid("trips-scost-row-error-0")}`); const errored = (await count(p, tid("trips-scost-row-error-0"))) > 0; const db = await dbCosts(P);
+        if (want === null) { if (!errored || sent() !== n0 || !isDeepStrictEqual(db, before)) wrong.push(`${mode} "${text}" ควรผิดรูป แต่ฐาน=${fmt(db.map((r) => r.v ?? r.bp))}`); }
+        else if (errored || db.length !== 1 || (mode === "NET" ? db[0]?.v : db[0]?.bp) !== want) wrong.push(`${mode} "${text}" ต้องได้ ${want} แต่ฐาน=${fmt(db.map((r) => r.v ?? r.bp))}`);
+      }
+    });
+    eq(wrong, [], "ตารางค่าขอบ");
+  });
+  await st("C-9", "r1 M2 ราคาเด็กมาจากค่าเริ่ม 70% ของผู้ใหญ่ (ไม่มีแถวราคาเด็ก): ตารางราคาในหน้าเดียวกันแสดง ฿7,000 \"70% ของผู้ใหญ่\" ⇒ แผงต้นทุนต้องไม่บอกว่า \"ไม่มีราคาขาย\" แต่บอกว่ายังไม่ได้ตั้งโดยตรง (ทั้งแถว NET และ %)", async () => {
+    const w = needB(); const P = w.P.D!; await pool.query(`DELETE FROM "TripPrice" WHERE "productId" = $1 AND "paxTypeId" = $2`, [P.id, P.child]);
+    const g = await view(w, P); okR(await scall("setSupplierCosts", OAc(w), { unitId: w.uA, productId: P.id, expectedKey: g.key, rows: [{ paxTypeId: P.child, mode: "NET", valueMinor: 500_000 }, { paxTypeId: P.child, optionId: P.opt, mode: "PCT_OF_RETAIL", pctToShopBp: 2000 }] }), "ตั้งต้นทุน");
+    await withPage({}, async (p) => {
+      await openEditor(p, w, P); await p.waitForSelector(tid("trips-scost")); const tbl = (await p.locator("table tr").allInnerTexts()).map((x: string) => x.replace(/\s+/g, " ")).find((x: string) => x.includes("เด็ก") && x.includes("70%")) ?? "";
+      ok(tbl.includes("฿7,000"), `ตัวควบคุม: ตารางราคาแสดงราคาเด็กจาก 70% — ${tbl}`);
+      const ex = (await p.locator("[data-testid^='trips-scost-example-']").allInnerTexts()) as string[]; eq(ex.length, 2, "สองแถว"); for (const x of ex) ok(!x.includes("ไม่มีราคาขาย") && x.includes("ยังไม่ได้ตั้งราคาขายของประเภทนี้โดยตรง"), `ขัดกับตารางราคา: ${x}`);
+    });
+  });
+  await st("C-10", "r1 m1 แถวค้างสกุลเก่า (บันทึกเป็น USD 800 แล้วสินค้าเปลี่ยนเป็น THB): เตือนพร้อมสกุล/ค่าจริง · ช่องค่าว่าง · กดบันทึกเฉย ๆ ⇒ แจ้งที่แถว ไม่ส่ง ฐานยังเป็น USD · ผู้ดูเห็น \"800 USD\" ไม่ใช่ THB · กรอกใหม่ครบ ⇒ ฐานเป็น THB ค่าใหม่", async () => {
+    const w = needB(); const P = w.P.N!; const cur = async () => (await q(`SELECT currency c, "valueMinor" v, "valueBp" bp FROM "TripSupplierCost" WHERE "productId" = $1 ORDER BY mode`, [P.id])).map((r) => [r.c, r.v, r.bp]);
+    await withPage({ who: "cview" }, async (p) => { await openEditor(p, w, P); await p.waitForSelector(tid("trips-scost")); const s = await txt(p, tid("trips-scost")); ok(s.includes("800 USD") && !s.includes("800 THB"), `ผู้ดู: ${s.slice(0, 400)}`); });
+    await withPage({}, async (p) => {
+      await openEditor(p, w, P); await p.waitForSelector(tid("trips-scost")); eq(await count(p, "[data-testid^='trips-scost-currency-']"), 2, "คำเตือนทุกแถว"); eq([await p.locator(tid("trips-scost-value-0")).inputValue(), await p.locator(tid("trips-scost-value-1")).inputValue()], ["", ""], "ช่องค่าว่าง");
+      await p.click(tid("trips-scost-save")); await p.waitForSelector(tid("trips-scost-row-error-0")); eq(await cur(), [["USD", 80_000, null], ["USD", null, 8000]], "ฐานไม่เปลี่ยน");
+      for (const i of [0, 1]) await p.fill(tid(`trips-scost-value-${i}`), (await p.locator(tid(`trips-scost-mode-${i}`)).inputValue()) === "NET" ? "25,000" : "20");
+      await p.click(tid("trips-scost-save")); await p.waitForSelector(tid("trips-scost-saved")); eq(await cur(), [["THB", 2_500_000, null], ["THB", null, 8000]], "ฐานหลังกรอกใหม่"); eq(await count(p, "[data-testid^='trips-scost-currency-']"), 0, "คำเตือนหาย");
+    });
+  });
+  await st("C-11", "r1 m4 m5: หน้าเปลี่ยน (เพิ่มตัวเลือกแล้วรีเฟรช) ⇒ ช่องเลือกในตารางมีของใหม่ แถวที่แก้ค้างไม่หาย · คนอื่นเปลี่ยนชุดระหว่างแก้ค้าง + รีเฟรช ⇒ กล่องโหลดใหม่ แถวยังอยู่ บันทึกทับไม่ได้ · สินค้าถูกเก็บระหว่างเปิด ⇒ ข้อความของต้นทุน + ปุ่มโหลดใหม่ ⇒ แก้ไม่ได้", async () => {
+    const w = needB(); const P = w.P.D!; const TR = R(await import("@/lib/modules/trips")); const refresh = (p: Pg) => p.evaluate(() => (window as unknown as { next: { router: { refresh(): void } } }).next.router.refresh());
+    await withPage({}, async (p) => {
+      await openEditor(p, w, P); await p.waitForSelector(tid("trips-scost")); const n = await count(p, "li[data-testid^='trips-scost-row-']"); await p.click(tid("trips-scost-add")); await p.fill(tid(`trips-scost-value-${n}`), "321.5");
+      okR(R(await (TR.createOption as AnyFn)(OAc(w), { unitId: w.uA, productId: P.id, name: { th: "รอบบ่ายใหม่", en: "New afternoon" }, durationMin: 60 })), "createOption"); await refresh(p);
+      await until(async () => (await p.locator(`${tid(`trips-scost-option-${n}`)} option`).allInnerTexts()) as string[], (xs) => xs.includes("รอบบ่ายใหม่"), "ตัวเลือกใหม่ในตาราง"); eq(await p.locator(tid(`trips-scost-value-${n}`)).inputValue(), "321.5", "แถวค้างยังอยู่");
+      const g = await view(w, P); okR(await scall("setSupplierCosts", OAc(w), { unitId: w.uA, productId: P.id, expectedKey: g.key, rows: [{ mode: "NET", valueMinor: 11_100 }] }), "อีกคนบันทึก"); okR(R(await (TR.createOption as AnyFn)(OAc(w), { unitId: w.uA, productId: P.id, name: { th: "รอบค่ำ", en: "Evening" }, durationMin: 60 })), "createOption 2"); await refresh(p);
+      await p.waitForSelector(tid("trips-scost-conflict")); eq(await p.locator(tid(`trips-scost-value-${n}`)).inputValue(), "321.5", "แถวค้างยังอยู่ (ชุดเปลี่ยน)"); ok(await p.locator(tid("trips-scost-save")).isDisabled(), "บันทึกทับไม่ได้");
+      await p.click(tid("trips-scost-reload")); await until(async () => count(p, "li[data-testid^='trips-scost-row-']"), (x) => x === 1, "ชุดล่าสุด"); eq(await count(p, tid("trips-scost-conflict")), 0, "กล่องหาย");
+      const before = await dbCosts(P); await pool.query(`UPDATE "TripProduct" SET status = 'ARCHIVED' WHERE id = $1`, [P.id]); await p.fill(tid("trips-scost-value-0"), "5"); await p.click(tid("trips-scost-save")); await p.waitForSelector(tid("trips-scost-error"));
+      const m = await txt(p, tid("trips-scost-error")); ok(m.includes("ต้นทุน") && !m.includes("เปลี่ยนผู้ให้บริการ"), `ข้อความ ${m}`); eq(await dbCosts(P), before, "ฐานไม่เปลี่ยน");
+      await p.click(tid("trips-scost-reload")); await p.waitForSelector(tid("trips-scost-product-archived")); eq([await count(p, `${tid("trips-scost")} input`), await count(p, tid("trips-scost-save"))], [0, 0], "สินค้าเก็บแล้วแก้ไม่ได้");
+    });
   });
 
   // ═══════════════ S สิทธิ์ · แยกร้าน ═══════════════
@@ -481,6 +594,9 @@ try {
     });
     const urls = [LIST(w), `${LIST(w)}/${w.S.A}`]; const own = await grab("own", urls), sv = await grab("sview", urls);
     ok(hits(own, [w.emailA, w.phoneA]).length === 2, "ตัวควบคุมบวก"); eq(hits(sv, toks), [], "ผู้ดูเห็นข้อมูลติดต่อ");
+    // r1 m6: คีย์ที่ OQ281 ไม่ให้ (จับเฉพาะ "คีย์: ค่าข้อมูล" — ไม่นับคีย์ข้อความ hasContact)
+    const extra = (s: string) => ["payeeType", "sellerRole", "defaultChannel", "vatRegistered", "hasContact"].filter((k) => new RegExp(`${k}\\\\?":(true|false|null|\\\\?"[A-Z_]+\\\\?")`).test(s));
+    eq(extra(own).length, 5, `ตัวควบคุมบวก: เจ้าของเจอคีย์ ${fmt(extra(own))}`); eq(extra(sv), [], "ผู้ดูได้คีย์เกิน ชื่อ/รหัส/สถานะ");
   });
   await st("S-5", "ไม่มีสิทธิ์ทะเบียน (มีแค่ trips.product.view): หน้ารายการ ⇒ หน้าไม่มีสิทธิ์ (ไม่มีการ์ด) · ตัวแก้สินค้า PV ไม่มีตารางต้นทุน และไม่มีปุ่มผูก/ปลด", async () => {
     const w = needB();
@@ -501,9 +617,9 @@ try {
     const r1 = await replay(stCap!, ckB, [w.slugB, { supplierId: w.S.X, to: "ARCHIVED" }]); ok(/"code":"NOT_FOUND"/.test(r1), `เก็บข้ามร้าน: ${r1.slice(0, 200)}`);
     eq(R((await q(`SELECT status FROM "TripSupplier" WHERE id = $1`, [w.S.X]))[0]).status, "ACTIVE", "X ไม่ถูกเก็บโดยร้าน B");
     const load = capOf(ownCaps, (a) => a.productId === w.P.V!.id && !("expectedKey" in a), "load"), save = capOf(ownCaps, (a) => "expectedKey" in a, "save");
-    const r2 = await replay(load, ckB, [w.slugB, { productId: w.P.V!.id }]); ok(/"ok":false/.test(r2) && !/"ok":true/.test(r2), `โหลดข้ามร้าน: ${r2.slice(0, 200)}`); eq(hits(r2, COST_TOKENS), [], "ตัวเลข");
+    const r2 = await replay(load, ckB, [w.slugB, { productId: w.P.V!.id }]); ok(/"code":"NOT_FOUND"/.test(r2) && !/"ok":true/.test(r2), `โหลดข้ามร้าน: ${r2.slice(0, 200)}`); eq(hits(r2, COST_TOKENS), [], "ตัวเลข");
     const before = await dbCosts(w.P.V!); const r3 = await replay(save, ckB, [w.slugB, { productId: w.P.V!.id, expectedKey: String((await view(w, w.P.V!)).key), rows: [] }]);
-    ok(/"ok":false/.test(r3), `บันทึกข้ามร้าน: ${r3.slice(0, 200)}`); eq(await dbCosts(w.P.V!), before, "ฐานไม่เปลี่ยน");
+    ok(/"code":"NOT_FOUND"/.test(r3), `บันทึกข้ามร้าน: ${r3.slice(0, 200)}`); eq(await dbCosts(w.P.V!), before, "ฐานไม่เปลี่ยน");
   });
   await st("S-7", "m3: action ทุกตัวใน actions/trips-suppliers.ts ครอบด้วย safe() (throw ⇒ UNKNOWN ข้อความกลาง) · ไม่มี e.message ส่งกลับ · ข้อผิดบนจอใช้ข้อความตามรหัสใน trips.json (ไม่ใช้ message ดิบจากบริการ)", async () => {
     const src = readFileSync(join(ROOT, "src/lib/actions/trips-suppliers.ts"), "utf8");
@@ -513,6 +629,34 @@ try {
     const parts = readFileSync(join(ROOT, "src/components/trips/SupplierParts.tsx"), "utf8"); ok(/trips\.suppliers\.err/.test(parts) && !/fail\.message/.test(parts), "ข้อความตามรหัส");
   });
 
+  const LEAK = (w: World) => [...COST_TOKENS, w.emailA, w.phoneA];
+  const world0 = async (w: World) => JSON.stringify([await dbCosts(w.P.V!), await q(`SELECT id, name, status, "updatedAt" FROM "TripSupplier" WHERE "tenantId" = $1 ORDER BY id`, [w.tA]), await q(`SELECT id, "sourceKind", "supplierId", status FROM "TripProduct" WHERE "tenantId" = $1 ORDER BY id`, [w.tA])]);
+  await st("S-8", "r1 เมทริกซ์ยิงตรง action 7 ตัว × 9 บทบาทในหน่วย (รวม trips.* · ระดับดู/ใช้งานจริง) = รหัสที่คาดทุกช่อง · trips.* และระดับ VIEW/USE ไม่ได้ต้นทุน · ผู้ไม่มีสิทธิ์ต้นทุนไม่ได้ตัวเลข · ฐานไม่เปลี่ยน", async () => {
+    const w = needB(); const V = w.P.V!, X = w.S.A ?? "", bad: string[] = [], s0 = await world0(w);
+    const calls: [string, unknown[]][] = [["loadProductSupplierAction", [{ productId: V.id }]], ["setSupplierCostsAction", [{ productId: V.id, expectedKey: "ผิด", rows: [{ mode: "NET", valueMinor: 1 }] }]], ["setProductSupplierAction", [{ productId: V.id, sourceKind: "SUPPLIER", supplierId: w.S.A }]], ["listActiveSuppliersAction", []], ["createSupplierAction", [{ name: "" }]], ["updateSupplierAction", [{ supplierId: X, expectedUpdatedAt: "2020-01-01T00:00:00.000Z", name: "x" }]], ["setSupplierStatusAction", [{ supplierId: X, to: "ACTIVE" }]]];
+    const F = "FORBIDDEN", ED = ["INVALID_INPUT", "STATE_CONFLICT", "ok"], NO = [F, F, F];
+    const want: Record<string, string[]> = {
+      own: ["ok:edit", "STATE_CONFLICT", "ok", "ok", ...ED], nocost: ["ok:none", F, "ok", "ok", ...ED], cview: ["ok:view", F, F, "ok", ...NO], cedit: ["ok:edit", "STATE_CONFLICT", F, "ok", ...NO],
+      sview: ["ok:none", F, F, "ok", ...NO], pview: ["ok:none", F, F, F, ...NO], star: ["ok:none", F, "ok", "ok", ...ED], lvView: ["ok:none", F, F, "ok", ...NO], lvUse: ["ok:none", F, "ok", "ok", ...ED],
+    };
+    for (const [who, exp] of Object.entries(want)) for (const [i, [name, args]] of calls.entries()) {
+      const r = await act(who, name, [w.slug, ...args]); const acc = /"costAccess":"(\w+)"/.exec(r)?.[1]; const got = /"ok":true/.test(r) ? `ok${acc ? `:${acc}` : ""}` : (/"code":"(\w+)"/.exec(r)?.[1] ?? r.slice(0, 80));
+      if (got !== exp[i]) bad.push(`${who}/${name}: ${got} ≠ ${exp[i]}`); if (/^(ok:none|FORBIDDEN)$/.test(got) && (hits(r, LEAK(w)).length || /"costs":/.test(r))) bad.push(`${who}/${name} รั่ว`);
+      if (i === 0 && /edit|view/.test(acc ?? "") && !hits(r, COST_TOKENS).length) bad.push(`${who} ตัวควบคุมบวก: ไม่เจอตัวเลข`);
+    }
+    eq(bad, [], "เมทริกซ์"); eq(await world0(w), s0, "ฐานไม่เปลี่ยน");
+  });
+  await st("S-9", "r1 ข้ามหน่วยในร้านเดียวกัน: ผู้จัดการ/ผู้แก้ต้นทุนของหน่วย 2 ยิงด้วย slug หน่วย 2 + สินค้าของหน่วย 1 (โหลด · บันทึกต้นทุน · ผูกผู้ให้บริการ · แอบส่ง unitId หน่วย 1) ⇒ NOT_FOUND ไม่มีตัวเลข · ยิง slug หน่วย 1 หรือเปิดหน้าหน่วย 1 ⇒ 404 · ฐานไม่เปลี่ยน", async () => {
+    const w = needB(); const V = w.P.V!, key = String((await view(w, V)).key), s0 = await world0(w);
+    for (const who of ["mgr2", "cedit2", "own"]) for (const [name, a] of [["loadProductSupplierAction", { productId: V.id }], ["loadProductSupplierAction", { productId: V.id, unitId: w.uA }], ["setSupplierCostsAction", { productId: V.id, expectedKey: key, rows: [], unitId: w.uA }], ["setProductSupplierAction", { productId: w.P.O!.id, sourceKind: "SUPPLIER", supplierId: w.S.B, unitId: w.uA }]] as const) { const r = await act(who, name, [w.slug2, a], w.slug2); ok(/"code":"NOT_FOUND"/.test(r), `${who}/${name}: ${r.slice(0, 160)}`); eq(hits(r, LEAK(w)), [], `${who}/${name} ตัวเลข`); }
+    for (const who of ["mgr2", "cedit2"]) { const r = await act(who, "loadProductSupplierAction", [w.slug, { productId: V.id }]); ok(r.startsWith("404") && !hits(r, LEAK(w)).length, `${who} slug หน่วย 1: ${r.slice(0, 120)}`); const h = await fetch(`${BASE}${PP(w, V.id)}`, { redirect: "manual", headers: { cookie: await sess(who) } }); eq([h.status, hits(await h.text(), LEAK(w))], [404, []], `${who} หน้าหน่วย 1`); }
+    eq(await world0(w), s0, "ฐานไม่เปลี่ยน");
+  });
+  await st("S-10", "r1 m3 ข้อผิดฐานจริง: ส่งอักขระ null ให้บริการ throw (ตัวควบคุม: เรียกบริการตรงแล้ว throw จริง) ⇒ action ตอบ UNKNOWN ข้อความกลาง ไม่มีข้อความ Prisma/Postgres", async () => {
+    const w = needB(); const bad = { name: "ก\u0000ข", payeeType: "FOREIGN" }; const direct = await scall("createSupplier", OAc(w), { ...bad, unitId: w.uA }); eq(direct.ok, "THROW", `ตัวควบคุม: ${fmt(direct)}`);
+    for (const [name, a] of [["createSupplierAction", bad], ["loadProductSupplierAction", { productId: "a\u0000" }]] as const) { const r = await act("own", name, [w.slug, a]); ok(/"code":"UNKNOWN"/.test(r), `${name}: ${r.slice(0, 200)}`); ok(!/prisma|postgres|invalid byte|0x00|22021|TripSupplier/i.test(r), `${name} ข้อความดิบ: ${r.slice(0, 300)}`); }
+  });
+
   // ═══════════════ L ภาษา · ล้น · คีย์ดิบ ═══════════════
   console.log("\n── L: สองภาษา · 390/1024/1440 · คีย์ดิบ ──");
   await st("L-1", "ข้อความ trips.suppliers ไทย/อังกฤษ คีย์ตรงกันทุกตัว · อังกฤษไม่มีอักษรไทย · คีย์ที่จอใช้ (t(\"…\")) มีครบทั้งสองภาษา", async () => {
@@ -520,6 +664,9 @@ try {
     const keys = (o: Rec, p = ""): string[] => Object.entries(o).flatMap(([k, v]) => (v && typeof v === "object" ? keys(v as Rec, `${p}${k}.`) : [`${p}${k}`])).sort();
     eq(keys(en), keys(th), "คีย์"); ok(!THAI.test(JSON.stringify(en)), "อังกฤษมีอักษรไทย");
     const kset = new Set(keys(th));
+    let created = 0;
+    for (const f of ["ProductsScreen", "ProductsScreenEditor"]) for (const m of readFileSync(join(ROOT, `src/components/trips/${f}.tsx`), "utf8").matchAll(/\bt\("suppliers\.([a-zA-Z.]+)"/g)) { if (m[1]?.startsWith("create.")) created++; ok(kset.has(m[1] ?? ""), `${f}: ไม่มีคีย์ suppliers.${m[1]}`); }
+    ok(created >= 6, `ตัวควบคุมบวก: เจอคีย์ suppliers.create.* ${created}`);
     for (const f of ["SupplierForm", "SupplierList", "SupplierProductPanel", "SupplierParts"]) {
       const s = readFileSync(join(ROOT, `src/components/trips/${f}.tsx`), "utf8");
       for (const m of s.matchAll(/\bt\("([a-zA-Z.]+)"/g)) { const k = m[1] ?? ""; if (!kset.has(k) && !kset.has(`err.${k}`)) throw new AssertFail(`${f}: ไม่มีคีย์ ${k}`); }
@@ -532,6 +679,7 @@ try {
       await p.goto(`${BASE}${LIST(w)}/${w.S.A}`, { waitUntil: "networkidle" }); const b = strip(await txt(p, tid("trips-supplier-form"))); ok(b.includes("selling role") && !THAI.test(b), `ฟอร์ม: ${b.match(/.{0,30}[฀-๿].{0,30}/)?.[0]}`);
       await openEditor(p, w, w.P.V!); await p.waitForSelector(tid("trips-scost")); const c = strip(await txt(p, tid("trips-supplier-panel"))); ok(c.includes("Supplier costs") && c.includes("Shop keeps") && !THAI.test(c), `แผง: ${c.match(/.{0,30}[฀-๿].{0,30}/)?.[0]}`);
     });
+    await withPage({ loc: "en", who: "nocost" }, async (p) => { await openEditor(p, w, w.P.V!); await p.waitForSelector(tid("trips-supplier-panel")); eq(await count(p, tid("trips-scost")), 0, "ไม่มีตาราง"); const d = strip(await txt(p, tid("trips-supplier-panel"))); ok(d.includes("Not on sale yet") && !THAI.test(d), `แผงผู้ไม่มีสิทธิ์: ${d}`); });
   });
   await st("L-3", "ไม่ล้นแนวนอน 390/1024/1440 (ไทย+อังกฤษ): รายการ · ฟอร์มแก้ · ฟอร์มดูอย่างเดียว · ตัวแก้สินค้าที่มีตารางต้นทุน (แก้ได้/ดูอย่างเดียว) · และไม่มีคีย์ข้อความดิบ (trips.suppliers. / suppliers.) หรือรหัสข้อผิดดิบในข้อความบนจอ", async () => {
     const w = needB(); const bad: string[] = [];

@@ -737,6 +737,7 @@
   },
   "loading": "Loading…",
   "errors": {
+    "SUPPLIER_ARCHIVED": "This supplier is archived — restore it first or choose another",
     "RANGE_TOO_LARGE": "Choose a range of at most 366 days",
     "REPORT_TOO_LARGE": "This range has too many departures or bookings — choose a shorter range or a product",
     "RATE_LIMITED": "Too many exports — try again in {min, plural, one {# minute} other {# minutes}}",
@@ -5492,6 +5493,7 @@
       "save": "Save",
       "create": "Add supplier",
       "saved": "Saved",
+      "dirtyStatus": "Some changes are not saved — save them before archiving or restoring",
       "back": "Back to list",
       "archivedTitle": "This supplier is archived",
       "archivedBody": "Existing products remain, but new products and new costs cannot be linked until it is restored",
@@ -5505,7 +5507,9 @@
       "pick": "Supplier",
       "hint": "Supplier products cannot go on sale until booking requests to suppliers are ready",
       "none": "No active suppliers yet — add one under Products › Suppliers first",
-      "noAccess": "This account cannot view the supplier list"
+      "noAccess": "This account cannot view the supplier list",
+      "loadFailed": "Could not load the supplier list",
+      "retry": "Try again"
     },
     "panel": {
       "title": "Supplier and costs",
@@ -5550,9 +5554,12 @@
       "pctVal": "Shop keeps {v}%",
       "example": "Sell {sell} · cost {cost} · shop keeps {shop}",
       "loss": "Loss",
-      "exampleNoRetail": "Cost {cost} · no regular price for this guest type to compare",
-      "exampleNone": "No regular price for this guest type — no example",
+      "exampleNoRetail": "Cost {cost} · no price set directly for this guest type — examples do not yet include prices worked out as a % of the adult price",
+      "exampleNone": "No price set directly for this guest type — examples do not yet include prices worked out as a % of the adult price",
       "examplePending": "Save to see the example",
+      "currencyChanged": "This row was saved in {from} ({old}) but the product is now in {to} — enter a new value before saving",
+      "currencyChangedView": "This row was saved in {from} ({old}) but the product is now in {to} — someone who can edit costs needs to enter a new value",
+      "productArchived": "This product is archived — restore the product before editing its costs",
       "add": "Add row",
       "remove": "Remove row",
       "removeAria": "Remove cost row {n}",
@@ -5561,7 +5568,7 @@
       "clear": "Clear all costs",
       "conflict": "Someone changed this product's costs first — reload to see the latest, then edit again",
       "rowErr": {
-        "INVALID_INPUT": "This row is not valid — net cost is a non-negative number with up to 2 decimals · percentage 0–100 · an end date needs a start date and cannot be before it",
+        "INVALID_INPUT": "This row is not valid — enter numbers only, such as 1234.50 or 1,234.50 (no currency symbols or spaces) · percentage 0–100 · up to 2 decimals · an end date needs a start date and cannot be before it",
         "COST_OVERLAP": "This row overlaps another row with the same option and guest type — adjust the dates so they do not overlap",
         "NOT_FOUND": "The option or guest type in this row no longer exists — reload and choose again",
         "CURRENCY_MISMATCH": "This row's currency does not match the product — remove the row and enter it again"
@@ -5604,6 +5611,10 @@
       "BAD_STATE": {
         "title": "Not possible for a product in this state",
         "next": "The supplier can only be changed on draft products without a vessel"
+      },
+      "COST_BAD_STATE": {
+        "title": "This product's costs can no longer be changed",
+        "next": "The product may have been archived or made the shop's own — reload to see the latest"
       },
       "SUPPLIER_ARCHIVED": {
         "title": "This supplier is archived",
