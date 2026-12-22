@@ -3793,7 +3793,7 @@ async function payYearGate(ctx: Ctx, id: string, periodKey: string, paidOn: stri
 
 /**
  * HRAPI-78 ▸ FIX-1: คำนวณใหม่ข้ามปี = กลับรอบเดิม (commit) แล้วค่อยสร้างรอบใหม่ คนละธุรกรรม ⇒ เหตุที่ createPayrollRunV2 จะปฏิเสธแน่ ๆ ต้องตรวจ **ก่อนกลับ**
- *   ไม่งั้นงวดเหลือแต่รอบที่กลับแล้ว (สลิปถูกถอน JV ถูกกลับ) · อ่านอย่างเดียว · การ์ดของ op เรียกตัวเดียวกัน · เหตุที่ขึ้นกับเวลา/การแข่งกันยังล้มทีหลังได้ (PAY_YEAR_RECALC_CREATE)
+ *   ไม่งั้นงวดเหลือแต่รอบที่กลับแล้ว (สลิปถูกถอน JV ถูกกลับ) · อ่านอย่างเดียว · การ์ดของ op เรียกตัวเดียวกัน · เหตุที่ขึ้นกับเวลา/การแข่งกันยังล้มทีหลังได้ (PAY_YEAR_RECALC_CREATE) ◂ HRAPI-78
  */
 export async function payYearRecalcRefusal(ctx: Ctx, viewer: Run2Viewer, input: { runId: string; periodKey: string; paidOn: string }): Promise<{ code: string; reason: string } | null> {
   const { runId, periodKey, paidOn } = input;
