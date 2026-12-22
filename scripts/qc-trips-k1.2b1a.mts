@@ -91,9 +91,12 @@ const ACTION_MAP: Record<string, string> = {
   createEventAction: "createEventAs", updateEventAction: "updateEventAs", setEventStatusAction: "setEventStatusAs", archiveEventAction: "archiveEventAs",
   createSessionsAction: "createSessions", updateSessionAction: "updateSession", setSessionStatusAction: "setSessionStatus", setSessionCapacityAction: "setSessionCapacity",
   setTypeQuotaAction: "setTypeQuota", setChannelQuotaAction: "setChannelQuotaAs", addTypeAction: "addTicketTypeAs", updateTypeAction: "updateTicketTypeAs", removeTypeAction: "updateTicketTypeAs",
-  setTypeDefaultQuotaAction: "setTypeDefaultQuota", previewTypeDefaultQuotaAction: "previewTypeDefaultQuota", sellAtCounterAction: "sellAtCounterAs", markPaidAction: "markPaidAs",
+  setTypeDefaultQuotaAction: "setTypeDefaultQuota", previewTypeDefaultQuotaAction: "previewTypeDefaultQuota", sellAtCounterAction: "sellAtCounterAs", markPaidAction: "markPaidNoSlipAs",
   cancelOrderAction: "cancelOrderAs", checkInAction: "checkInAs",
+  decideSlipAction: "decideTicketSlipAs", resolveUnappliedAction: "resolveTicketSlipUnapplied", slipImageAction: "ticketSlipImageAs", // ORACLE-EDIT K1.3 b2a r1 ข้อ 2 (มติผู้คุม 23 ธ.ค.)
 };
+/** ทางเข้า enterSlip (ไม่มีด่านหยาบ ticket.* · J-5) ยอมเฉพาะ 3 action ของสลิป — action อื่นต้องผ่าน enter()/write() */
+const SLIP_ACTIONS = ["decideSlipAction", "resolveUnappliedAction", "slipImageAction"];
 
 const flat = (o: unknown, p = ""): Record<string, string> => { const out: Record<string, string> = {}; for (const [k, v] of Object.entries(R(o))) { const key = p ? `${p}.${k}` : k; if (typeof v === "string") out[key] = v; else Object.assign(out, flat(v, key)); } return out; };
 const TH_MSG = JSON.parse(read("src/messages/th/ticket.json")) as Rec, EN_MSG = JSON.parse(read("src/messages/en/ticket.json")) as Rec;
@@ -209,7 +212,7 @@ try {
       const start = code.indexOf(`export async function ${name}`); const end = i + 1 < exported.length ? code.indexOf(`export async function ${exported[i + 1]}`) : code.length;
       const body = code.slice(start, end); const want = ACTION_MAP[name]!;
       if (!new RegExp(`\\b${want}\\b`).test(body)) bad.push(`${name}→${want}`);
-      if (!/\benter\(|\bwrite\(/.test(body)) bad.push(`${name}: ไม่ผ่าน enter/write`);
+      if (SLIP_ACTIONS.includes(name) ? !/\benterSlip\(/.test(body) : !/\benter\(|\bwrite\(/.test(body)) bad.push(`${name}: ไม่ผ่าน ${SLIP_ACTIONS.includes(name) ? "enterSlip" : "enter/write"}`);
       for (const other of Object.values(ACTION_MAP)) if (other !== want && new RegExp(`\\b${other}\\(`).test(body)) bad.push(`${name} เรียก ${other}`);
     }
     eq(bad, [], "action → ตัวห่อ");

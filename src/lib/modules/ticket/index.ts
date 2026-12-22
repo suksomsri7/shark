@@ -29,6 +29,7 @@ export type { MarkPaidOpts } from "./service";
 export { submitTicketSlip, ticketSlipStateOf, TICKET_SLIP_LIMIT, TICKET_SLIP_HOLD_MIN } from "./slip";
 export type { TicketSlipCode, TicketSlipFail, TicketSlipFile, TicketSlipOpts, PaidAfterCancelReason } from "./slip";
 export type { PublicSlipView } from "./public-buy";
-// TRIPS K1.3 c2 ▸ ตัวอ่านสลิปฝั่งร้าน (ตัดสินสลิป = payment/slip-verify.decideSlip แล้วต้อง scheduleDrain) ◂
-export { listTicketSlipQueue, ticketSlipFlags, listTicketSlipUnapplied } from "./slip-review";
+// TRIPS K1.3 c2 ▸ ตัวอ่านสลิปฝั่งร้าน · b2a ▸ คำสั่งของคิว (ตัดสิน = decideTicketSlipAs แล้วผู้เรียกต้อง scheduleDrain) ◂
+export { listTicketSlipQueue, ticketSlipFlags, ticketSlipOrderFlags, ticketSlipBlocksPay, listTicketSlipUnapplied, ticketSlipWaitingCount, decideTicketSlipAs, resolveTicketSlipUnapplied, ticketSlipImageAs, markPaidNoSlipAs } from "./slip-review";
+export type { TicketSlipCmdFail } from "./slip-review";
 export type { TicketSlipQueueItem, TicketSlipUnappliedItem, TicketSlipUnappliedReason } from "./slip-review";

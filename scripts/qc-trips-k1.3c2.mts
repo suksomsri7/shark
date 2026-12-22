@@ -344,7 +344,7 @@ try {
   });
   await st("U-8", "สวิตช์สลิปปิด ⇒ UNAVAILABLE ไม่อัป ไม่มีแถว · loadTicketSlip enabled false canSubmit false · เปิดออเดอร์ยังได้", async () => {
     needSetup(); await slipOn(uN1, false); const o = await bought("U8", { unitId: uN1 }); needBuilt(); const p0 = puts.length; try {
-      const r = await send(uN1, o.jar, o.ip, o.code), s = await state(uN1, o.jar, o.code); failShapeOk(r, "ปิด"); eq([r.code, puts.length - p0, (await slipsOf(o.orderId)).length, body(s), (await order(uN1, o.jar, o.ip, o.code)).ok], ["UNAVAILABLE", 0, 0, { ok: true, enabled: false, canSubmit: false, slip: null }, true], "ผล");
+      const r = await send(uN1, o.jar, o.ip, o.code), s = await state(uN1, o.jar, o.code); failShapeOk(r, "ปิด"); eq([r.code, puts.length - p0, (await slipsOf(o.orderId)).length, body(s), (await order(uN1, o.jar, o.ip, o.code)).ok], ["UNAVAILABLE", 0, 0, { ok: true, enabled: false, canSubmit: false, remaining: 5, slip: null }, true], "ผล");
     } finally { await slipOn(uN1); }
   });
   await st("U-9", "ครบ 5 สลิป (ปฏิเสธทั้งหมด) ⇒ SLIP_LIMIT ไม่อัป ไม่มีแถวที่ 6 · canSubmit false · ใบที่ 5 ยังส่งได้", async () => {
@@ -382,7 +382,7 @@ try {
       const cnt = last === null ? 0 : last === "FULL" ? 5 : 2; const real = last === "FULL" ? "REJECTED" : last; for (let i = 0; i < cnt; i++) await mkSlip({ orderId: o.orderId, status: i === cnt - 1 ? String(real) : "REJECTED", at: new Date(Date.now() - 60_000 + i * 1000), amount: 1 }); // ยอด 1 สต. ⇒ ใบ AUTO_APPROVED ไม่ลงเงินตอนส่งจริง
       for (const status of ["PENDING", "PAID", "CANCELLED"]) {
         await pool.query(`UPDATE "TicketOrder" SET status = $2::"TicketOrderStatus" WHERE id = $1`, [o.orderId, status]); const r = await state(uA, o.jar, o.code); n++; const want = status === "PENDING" && on && (last === null || last === "REJECTED"); if (want) yes++;
-        keysEq(r, ["ok", "enabled", "canSubmit", "slip", "setCookies"], "ผล"); if (r.slip !== null) keysEq(r.slip, ["status", "at"], "slip"); if (r.canSubmit !== want || r.enabled !== on || (asRec(r.slip)?.status ?? null) !== real) bad.push(`${status}/${on}/${last} ⇒ ${fmt(body(r))}`);
+        keysEq(r, ["ok", "enabled", "canSubmit", "remaining", "slip", "setCookies"], "ผล"); if (r.slip !== null) keysEq(r.slip, ["status", "at"], "slip"); if (r.canSubmit !== want || r.enabled !== on || (asRec(r.slip)?.status ?? null) !== real) bad.push(`${status}/${on}/${last} ⇒ ${fmt(body(r))}`);
         const t = await tryReal(o, r); if (t) bad.push(`${status}/${on}/${last} ${t}`);
       }
       await pool.query(`DELETE FROM "PaymentSlip" WHERE "refId" = $1`, [o.orderId]);

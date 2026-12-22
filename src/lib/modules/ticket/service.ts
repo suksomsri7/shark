@@ -1273,8 +1273,9 @@ export async function markPaidAs(ctx: TicketScreenCtx, input: unknown) {
 }
 
 // ── cancelOrderAs ──
-/** ยกเลิกออเดอร์ (ticket.order.cancel) = cancelOrder เดิม (ตัวนับ/ตั๋ว/บิลคืนครบ) + audit ticket.order.cancel ในธุรกรรมของการยกเลิก · ผล {wasPaid, saleVoided} */
-export async function cancelOrderAs(ctx: TicketScreenCtx, input: unknown) {
+/** ยกเลิกออเดอร์ (ticket.order.cancel) = cancelOrder เดิม (ตัวนับ/ตั๋ว/บิลคืนครบ) + audit ticket.order.cancel ในธุรกรรมของการยกเลิก · ผล {wasPaid, saleVoided}
+ *   K1.3 b2a ▸ opts.onlyPending (ผู้เรียกฝั่งเซิร์ฟเวอร์เท่านั้น — ห้ามอยู่ใน input) = ยกเลิกเฉพาะออเดอร์ค้างจ่าย · เงินเข้าแทรกหลังตรวจสถานะ ⇒ แกนโยน CapacityAbort (ย้อนทั้งธุรกรรม) ผู้เรียกต้องรับ ◂ */
+export async function cancelOrderAs(ctx: TicketScreenCtx, input: unknown, opts: { onlyPending?: boolean } = {}) {
   const g = await asGate(ctx, input, ["ticket.order.cancel"]);
   if (isAsFail(g)) return g;
   const p = ORDER_REF_IN.safeParse(input);
@@ -1283,10 +1284,11 @@ export async function cancelOrderAs(ctx: TicketScreenCtx, input: unknown) {
   const { orderId } = p.data;
   const head = await orderViewOf(c, orderId);
   if (!head) return NOT_FOUND_FAIL;
-  if (head.status === "CANCELLED") return { ok: false as const, code: "STATE_CONFLICT", reason: "STATE_CONFLICT", details: { orderId, status: head.status } };
+  if (head.status === "CANCELLED" || (opts.onlyPending === true && head.status !== "PENDING")) return { ok: false as const, code: "STATE_CONFLICT", reason: "STATE_CONFLICT", details: { orderId, status: head.status } };
   return asRun(async () => {
     const r = await cancelOrderCore(c, orderId, prisma, {
       lockTimeout: true,
+      onlyPending: opts.onlyPending === true,
       inTx: async (tx, x) => auditTx(tx, c, g.actorUserId, "ticket.order.cancel", "TicketOrder", orderId, { orderId, wasPaid: x.wasPaid }),
     });
     if (!r.cancelled) {

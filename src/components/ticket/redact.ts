@@ -13,7 +13,8 @@ type RawOrderRow = RawOrdersVM["rows"][number];
 
 export type EventVM = Omit<RawEventVM, "summary"> & { summary: Omit<RawEventVM["summary"], "paidRevenueSatang"> & { paidRevenueSatang: number | null } };
 export type OrderRow = Omit<RawOrderRow, "buyerPhone" | "code" | "totalSatang"> & { totalSatang: number | null };
-export type OrdersVM = Omit<RawOrdersVM, "rows"> & { rows: OrderRow[] };
+/** slipWaiting/slipApplying = id ออเดอร์ในหน้านี้ที่มีสลิปรอตรวจ / อนุมัติแล้วรอคิวลงเงิน (หน้า server เติมจาก ticketSlipOrderFlags · K1.3 b2a) */
+export type OrdersVM = Omit<RawOrdersVM, "rows"> & { rows: OrderRow[]; slipWaiting?: string[]; slipApplying?: string[] };
 
 /** ด่านเห็นยอดเงินบนจอ: รับเงินได้ หรือสิทธิ์ค่าตั้งเงิน หรือ OWNER/MANAGER */
 export function showMoneyOf(perms: { canMarkPaid: boolean; canSettingsMoney: boolean }, role: string): boolean {

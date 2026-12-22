@@ -2,7 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getLocale, getTranslations } from "next-intl/server";
 import { requireUnit } from "@/lib/core/context";
-import { loadTicketEventVM, ticketUnitGate } from "@/lib/modules/ticket";
+import { loadTicketEventVM, ticketSlipWaitingCount, ticketUnitGate } from "@/lib/modules/ticket";
 import CheckinForm from "@/components/ticket/CheckinForm";
 import TicketTabs from "@/components/ticket/TicketTabs";
 import { ReadonlyBar } from "@/components/ticket/ui";
@@ -27,6 +27,7 @@ export default async function CheckinPage({ params, searchParams }: { params: Pr
   const wantEvent = one(sp.event)?.slice(0, 128);
   const vm = wantEvent ? await loadTicketEventVM(ctx, { unitId: unit.id, eventId: wantEvent, from: todayBkk(), to: todayBkk() }) : null;
   const ev = vm && vm.ok ? vm : null;
+  const waiting = await ticketSlipWaitingCount(ctx, { unitId: unit.id }); // K1.3 b2a ▸ ตัวเลขบนแท็บสลิป ◂
   const base = `/app/u/${unitSlug}/ticket`;
   const name = ev ? (locale === "en" && ev.event.nameEn ? ev.event.nameEn : ev.event.name) : null;
   return (
@@ -40,7 +41,7 @@ export default async function CheckinPage({ params, searchParams }: { params: Pr
           {ev ? t("checkin.descEvent", { name: name ?? "", n: ev.summary.checkedIn, total: ev.summary.admissionsTotal }) : t("checkin.descAll")}
         </p>
       </div>
-      <TicketTabs unitSlug={unitSlug} />
+      <TicketTabs unitSlug={unitSlug} slips={waiting.ok ? waiting.total : undefined} />
       {wantEvent && !ev && (
         <p data-testid="ticket-checkin-event-missing" role="alert" className="rounded-xl border border-[color:var(--color-danger)] px-4 py-3 text-sm font-semibold text-[color:var(--color-danger)]">
           {t("checkin.eventMissing")} ·{" "}

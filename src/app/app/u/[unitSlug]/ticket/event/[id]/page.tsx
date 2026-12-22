@@ -2,11 +2,11 @@ import { notFound } from "next/navigation";
 import { getTranslations } from "next-intl/server";
 import { requireUnit } from "@/lib/core/context";
 import { evaluate, type MembershipCtx } from "@/lib/core/rbac";
-import { listSessionOrders, loadTicketEventVM } from "@/lib/modules/ticket";
+import { listSessionOrders, loadTicketEventVM, ticketSlipOrderFlags } from "@/lib/modules/ticket";
 import { PageHeader } from "@/components/ui/PageHeader";
 import EventScreen from "@/components/ticket/EventScreen";
 import { ReadonlyBar } from "@/components/ticket/ui";
-import { redactEventVM, redactOrders, showMoneyOf, type RawEventVM, type RawOrdersVM } from "@/components/ticket/redact";
+import { redactEventVM, redactOrders, showMoneyOf, type OrdersVM, type RawEventVM, type RawOrdersVM } from "@/components/ticket/redact";
 
 type SearchP = Promise<{ [k: string]: string | string[] | undefined }>;
 const one = (v: string | string[] | undefined): string | undefined => (typeof v === "string" && v.length > 0 ? v : undefined);
@@ -60,11 +60,17 @@ export default async function TicketEventPage({ params, searchParams }: { params
   const showMoney = showMoneyOf(raw.perms, auth.active.role);
   const ok = redactEventVM(raw, showMoney);
 
-  let orders: ReturnType<typeof redactOrders> | null = null;
+  let orders: OrdersVM | null = null;
   if (tab === "sell" && selected) {
     const page = Math.max(1, Math.min(100_000, Number.parseInt(one(sp.opage) ?? "1", 10) || 1));
     const r = await listSessionOrders(ctx, { unitId: unit.id, sessionId: selected, page, pageSize: 20 });
-    if (r.ok) orders = redactOrders(r as RawOrdersVM, showMoney);
+    if (r.ok) {
+      orders = redactOrders(r as RawOrdersVM, showMoney);
+      // K1.3 b2a ▸ ออเดอร์ที่มีสลิปรอตรวจ/รอคิวลงเงิน ⇒ ธง + ลิงก์ไปคิวแทนปุ่มรับเงิน (บริการกันซ้ำที่ markPaidNoSlipAs) ◂
+      const flags = await ticketSlipOrderFlags(ctx, { unitId: unit.id, orderIds: orders.rows.map((o) => o.id) });
+      orders.slipWaiting = flags.ok ? flags.waiting : [];
+      orders.slipApplying = flags.ok ? flags.applying : [];
+    }
   }
 
   const m: MembershipCtx = { role: auth.active.role, unitAccess: auth.active.unitAccess as string[], permissions: auth.active.permissions as Record<string, unknown> };

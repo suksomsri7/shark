@@ -2,7 +2,7 @@ import { notFound } from "next/navigation";
 import { requireUnit } from "@/lib/core/context";
 import { loadSettingsForm } from "@/lib/core/settings/form";
 import { resetSettingAction, saveSettingsAction } from "@/lib/core/settings/actions";
-import { loadTicketListVM } from "@/lib/modules/ticket";
+import { loadTicketListVM, ticketSlipWaitingCount } from "@/lib/modules/ticket";
 import { PageHeader } from "@/components/ui/PageHeader";
 import TicketTabs from "@/components/ticket/TicketTabs"; // K1.2 b1b ▸ แท็บชุดเดียวกับรายการ/เช็กอิน ◂
 import TicketSettings from "./TicketSettings";
@@ -21,11 +21,12 @@ export default async function TicketSettingsPage({ params, searchParams }: { par
   const { auth, unit } = await requireUnit(unitSlug);
   const ctx = { tenantId: auth.active.tenantId, actorUserId: auth.user.id };
   const list = await loadTicketListVM(ctx, { unitId: unit.id });
+  const waiting = await ticketSlipWaitingCount(ctx, { unitId: unit.id }); // K1.3 b2a ▸ ตัวเลขบนแท็บสลิป ◂
   const base = `/app/u/${unitSlug}/ticket`;
   const header = (
     <>
       <PageHeader title="ค่าตั้งตั๋ว" back={{ href: base, label: "ตั๋ว / อีเวนต์" }} />
-      <TicketTabs unitSlug={unitSlug} testId="ticket-settings-tabs" />
+      <TicketTabs unitSlug={unitSlug} testId="ticket-settings-tabs" slips={waiting.ok ? waiting.total : undefined} />
     </>
   );
   if (!list.ok) {

@@ -22,7 +22,7 @@ export function useWhen(today: string) {
   };
 }
 
-export default function EventList({ unitSlug, unitName, vm, today }: { unitSlug: string; unitName: string; vm: ListVM; today: string }) {
+export default function EventList({ unitSlug, unitName, vm, today, slips }: { unitSlug: string; unitName: string; vm: ListVM; today: string; slips?: number }) {
   const t = useTranslations("ticket");
   const base = `/app/u/${unitSlug}/ticket`;
   const canCreate = vm.perms.canCreate;
@@ -37,7 +37,7 @@ export default function EventList({ unitSlug, unitName, vm, today }: { unitSlug:
         </div>
         {canCreate && <CreateEventDialog unitSlug={unitSlug} defaults={vm.defaultTypesFromK3} odEnabled={vm.openDatedEnabled} />}
       </div>
-      <TicketTabs unitSlug={unitSlug} />
+      <TicketTabs unitSlug={unitSlug} slips={slips} />
       {!canCreate && <ReadonlyBar>{t("list.readonly")}</ReadonlyBar>}
       {vm.events.length === 0 ? (
         <div data-testid="ticket-empty" className="flex flex-col items-center gap-3 rounded-xl border border-dashed px-5 py-12 text-center">

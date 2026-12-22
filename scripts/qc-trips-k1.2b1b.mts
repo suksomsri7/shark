@@ -181,7 +181,7 @@ try {
   });
   await st("N-4", "แท็บสามหน้าเดียวกัน: TicketTabs (อีเวนต์ → เช็กอิน → ค่าตั้งตั๋ว · href /ticket · /ticket/checkin · /ticket/settings) ใช้ในรายการ · เช็กอิน · ค่าตั้ง · หน้าอีเวนต์มีลิงก์ค่าตั้งรายอีเวนต์ (?scope=PRODUCT&id=)", () => {
     const tt = stripComments(read("src/components/ticket/TicketTabs.tsx"));
-    ok(/\{ href: base, label: t\("tabs\.events"\) \},\s*\{ href: `\$\{base\}\/checkin`, label: t\("tabs\.checkin"\) \},\s*\{ href: `\$\{base\}\/settings`, label: t\("tabs\.settings"\) \}/.test(tt), "ลำดับ/ปลายทางแท็บ");
+    ok(/\{ href: base, label: t\("tabs\.events"\) \},\s*\{ href: `\$\{base\}\/slips`, label: t\("tabs\.slips"\), badge: slips \},\s*\{ href: `\$\{base\}\/checkin`, label: t\("tabs\.checkin"\) \},\s*\{ href: `\$\{base\}\/settings`, label: t\("tabs\.settings"\) \}/.test(tt), "ลำดับ/ปลายทางแท็บ");
     for (const f of ["src/components/ticket/EventList.tsx", CHECKIN_PAGE, "src/app/app/u/[unitSlug]/ticket/settings/page.tsx"]) ok(/<TicketTabs unitSlug=\{unitSlug\}/.test(stripComments(read(f))) && !/<ModuleTabs/.test(stripComments(read(f))), `${f}: TicketTabs`);
     ok(/settings\?scope=PRODUCT&id=\$\{ev\.id\}/.test(stripComments(read("src/components/ticket/EventHeader.tsx"))), "ลิงก์ค่าตั้งรายอีเวนต์");
   });
@@ -342,7 +342,7 @@ try {
     try {
       await go(p, L(w)); await p.waitForSelector(tid("ticket-list"));
       const tabs = await p.$$eval(`${tid("ticket-tabs")} a`, (as: Any[]) => as.map((a) => [a.innerText.trim(), new URL(a.href).pathname]));
-      eq(tabs, [["อีเวนต์", L(w)], ["เช็กอิน", `${L(w)}/checkin`], ["ค่าตั้งตั๋ว", `${L(w)}/settings`]], "แท็บ");
+      eq(tabs, [["อีเวนต์", L(w)], ["สลิป", `${L(w)}/slips`], ["เช็กอิน", `${L(w)}/checkin`], ["ค่าตั้งตั๋ว", `${L(w)}/settings`]], "แท็บ");
       const e = A(vm.events).find((x) => x.id === w.OD) ?? {}; const card = R((await attrs(p, `${tid("ticket-event-card")}[data-event="${w.OD}"]`, ["mode", "open", "sold", "left", "types"]))[0]);
       eq(card, { mode: "OPEN_DATED", open: String(e.openSessions), sold: String(e.sold), left: String(e.stillForSale), types: String(e.typeCount) }, "การ์ด OD = VM");
       ok((await txt(p, `${tid("ticket-event-card")}[data-event="${w.OD}"]`)).includes("ช่วงใช้ได้"), "ข้อความช่วงใช้ได้");
@@ -376,7 +376,7 @@ try {
       await setVal(p, tid("ticket-period-from"), addD(TODAY, 10)); await setVal(p, tid("ticket-period-to"), addD(TODAY, 12)); await click(p, tid("ticket-period-submit"));
       await p.waitForSelector(`${tid("ticket-period-dialog")} ${tid("ticket-error")}[data-code="SESSION_OVERLAP"]`);
       const e = await txt(p, `${tid("ticket-period-dialog")} ${tid("ticket-error")}`); ok(e.includes("ทับกับช่วง") && /\d{4}/.test(e), `ข้อความทับ ${e}`);
-      await setVal(p, tid("ticket-period-from"), addD(TODAY, 80)); await setVal(p, tid("ticket-period-to"), addD(TODAY, 90)); await setVal(p, tid("ticket-period-capacity"), "300"); await click(p, tid("ticket-period-submit"));
+      await p.waitForFunction((s: string) => (document.querySelector(s) as Any)?.disabled === false, {}, tid("ticket-period-submit")); await setVal(p, tid("ticket-period-from"), addD(TODAY, 80)); await setVal(p, tid("ticket-period-to"), addD(TODAY, 90)); await setVal(p, tid("ticket-period-capacity"), "300"); await click(p, tid("ticket-period-submit"));
       await p.waitForSelector(tid("ticket-panel"), { timeout: 60_000 });
       const nw = R((await q(`SELECT id, "startsAt", "endsAt", capacity FROM "TicketSession" WHERE "eventId" = $1 AND "startsAt" = $2`, [w.OD, TH(addD(TODAY, 80), "00:00")]))[0]);
       eq([R(nw).endsAt instanceof Date ? (nw.endsAt as Date).toISOString() : null, nw.capacity, await p.$eval(tid("ticket-panel"), (x: Any) => x.getAttribute("data-session"))], [TH(addD(TODAY, 91), "00:00").toISOString(), 300, nw.id], "ช่วงใหม่ + แผง");

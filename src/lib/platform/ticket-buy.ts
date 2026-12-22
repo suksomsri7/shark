@@ -88,7 +88,7 @@ export type TicketPayResult = Ok<{ amountSatang: number; qrSvgDataUrl: string; r
 /** K1.3 c2 ▸ ok = ร้านรับสลิปไว้แล้ว (ไม่ใช่ "จ่ายสำเร็จ" — ดูจาก order.status = PAID เท่านั้น) ◂ */
 /** existing = ร้านมีสลิปใบก่อนรอตรวจอยู่ ⇒ รูปที่ส่งครั้งนี้ไม่ถูกเก็บ (at = เวลาของใบเดิม) ◂ */
 export type TicketSlipSendResult = Ok<{ slip: PublicSlipView; existing?: true }> | TicketBuyFail;
-export type TicketSlipStateResult = Ok<{ enabled: boolean; canSubmit: boolean; slip: PublicSlipView | null }> | TicketBuyFail;
+export type TicketSlipStateResult = Ok<{ enabled: boolean; canSubmit: boolean; remaining: number; slip: PublicSlipView | null }> | TicketBuyFail;
 export type TicketNamesResult = Ok<{ eventNameEn: string | null; types: { typeName: string; nameEn: string }[] }> | TicketBuyFail;
 export type TicketDoneResult = Ok<Record<never, never>> | TicketBuyFail;
 
@@ -733,7 +733,7 @@ export async function submitTicketSlip(input: Base & { code: unknown; file: unkn
   });
 }
 
-/** สถานะสลิปของออเดอร์สำหรับจอ: รับสลิปได้ไหม (สวิตช์ + ที่เก็บไฟล์) · ส่งได้ตอนนี้ไหม · สลิปล่าสุด (ไม่มี id/รูป/เหตุ) */
+/** สถานะสลิปของออเดอร์สำหรับจอ: รับสลิปได้ไหม (สวิตช์ + ที่เก็บไฟล์) · ส่งได้ตอนนี้ไหม · ส่งได้อีกกี่ใบ · สลิปล่าสุด (ไม่มี id/รูป/เหตุ) */
 export async function loadTicketSlip(input: Base & { code: unknown }, opts?: TicketBuyOpts): Promise<TicketSlipStateResult> {
   return safe("loadTicketSlip", async () => {
     const a = await openAfter(input, opts);
@@ -742,7 +742,7 @@ export async function loadTicketSlip(input: Base & { code: unknown }, opts?: Tic
     if (!token) return fail("NOT_FOUND", a.dev.set);
     const r = await ticketSlipStateOf(gOf(a.o), token, { deps: opts?.deps });
     if (!r.ok) return fromService(r, a.dev.set);
-    return { ok: true as const, enabled: r.enabled, canSubmit: r.canSubmit, slip: r.slip, setCookies: a.dev.set };
+    return { ok: true as const, enabled: r.enabled, canSubmit: r.canSubmit, remaining: r.remaining, slip: r.slip, setCookies: a.dev.set };
   });
 }
 
