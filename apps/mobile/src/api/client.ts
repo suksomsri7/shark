@@ -94,7 +94,19 @@ export async function sendChat(
     },
     body: JSON.stringify(input),
   });
-  if (!res.ok || !res.body) throw new ApiError(res.status, "chat_failed");
+  if (!res.ok || !res.body) {
+    // ปฏิเสธก่อนเริ่มสตรีม (เช่น 409 ห้องดูอย่างเดียว) = JSON `{ error, message }` — ส่งรหัส+ข้อความไทยของ server ให้จอ
+    let code = "chat_failed";
+    let detail: string | undefined;
+    try {
+      const b = (await res.json()) as { error?: unknown; message?: unknown };
+      if (typeof b.error === "string") code = b.error;
+      if (typeof b.message === "string") detail = b.message;
+    } catch {
+      /* ไม่ใช่ JSON — ใช้รหัสกลาง */
+    }
+    throw new ApiError(res.status, code, detail);
+  }
 
   const reader = res.body.getReader();
   const decoder = new TextDecoder();

@@ -11,7 +11,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import * as ImagePicker from "expo-image-picker";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import FontAwesome6 from "@expo/vector-icons/FontAwesome6";
-import { ChatStreamError, api, apiErrorText, sendChat } from "@/src/api/client";
+import { ApiError, ChatStreamError, api, apiErrorText, sendChat } from "@/src/api/client";
 import { useT } from "@/src/i18n";
 import { isExternalOrigin, isNonMemberConversation, originOf } from "@/src/api/secretary";
 import { originText } from "@/src/components/secretary/ApprovalCard";
@@ -183,7 +183,11 @@ export default function ChatScreen() {
       // ผิดพลาด — โชว์ bubble แดง + ปุ่มส่งใหม่ (เก็บข้อความไว้ retry)
       // SSE error (§Z.4): ข้อความไทยของ server (`message`) · ไม่มี ⇒ ข้อความกลางของ i18n
       setError(e instanceof ChatStreamError ? (e.detail ?? tr("chat.sse.error")) : apiErrorText(e));
-      setFailed({ text: sendText, images: imgs });
+      if (e instanceof ApiError && e.code === "system_room") {
+        // ห้องดูอย่างเดียว (เซิร์ฟเวอร์ปฏิเสธ) ⇒ ซ่อนช่องพิมพ์ · ไม่มีปุ่มส่งใหม่ (ส่งกี่ครั้งก็ถูกปฏิเสธ)
+        setServerReadOnly(true);
+        setFailed(null);
+      } else setFailed({ text: sendText, images: imgs });
     } finally {
       setSending(false);
     }
