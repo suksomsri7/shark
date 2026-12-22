@@ -153,6 +153,7 @@ async function run(): Promise<void> {
     const none = await same(s0);
     // บัญชีเดิมถูกย้ายไปผูกกับพนักงานอีกคน
     const other = await fx.mkEmp(TA, x.sA, `คนใหม่ ${tag}`, { linkedUserId: S.id, startDate: "2025-01-01", unitId: x.u1 });
+    await P.hrSalaryProfile.create({ data: { ...base, employeeId: other, payType: "MONTHLY", baseSalarySatang: 2_000_000 } }); // ขอ OT ผ่านด่านค่าจ้างได้ ⇒ ถูกปฏิเสธเพราะบัญชีถูกย้ายเท่านั้น
     const rm: Any[] = [];
     for (const i of ids) rm.push(await confirm(S, i));
     const none2 = await same(s0);
