@@ -541,7 +541,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/hr/payroll/tax-certs?taxYear=2026" \
 
 #### `bankFiles.download`
 
-**GET /payroll/bank-files/{fileId}/content** - Download a bank transfer file already made (fileId from GET /payroll/runs/{runId}/bank-files). 409 with hint code=EXPIRED after 7 days, code=CHANGED when the run or a bank account changed since, code=STATUS when the run was reversed, code=FORMAT_OFF when the owner turned the format off: make a new file. This does not mark the run paid as { filename, contentType, contentBase64, sha256, bytes }. The content is personal data (names with bank accounts, national ids or pay): store it safely. Files over 3 MB answer 422. Every download is audited and counted like the button on the screen. · scope: `hr.files.read` · read · report rate (30/min)
+**GET /payroll/bank-files/{fileId}/content** - Download a bank transfer file already made (fileId from bankFiles.list). 409 with hint code=EXPIRED after 7 days, code=CHANGED when the run or a bank account changed since, code=STATUS when the run was reversed, code=FORMAT_OFF when the owner turned the format off: make a new file. This does not mark the run paid as { filename, contentType, contentBase64, sha256, bytes }. The content is personal data (names with bank accounts, national ids or pay): store it safely. Files over 3 MB answer 422. Every download is audited and counted like the button on the screen. · scope: `hr.files.read` · read · report rate (30/min)
 
 Path parameters: `fileId` (required).
 
@@ -554,7 +554,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/hr/payroll/bank-files/file_123/conte
 
 #### `filings.download`
 
-**GET /payroll/filings/{fileId}/content** - Download a statutory filing file already made: PND1, PND1A or SSO110 (fileId from GET /payroll/filings). 409 with hint code=EXPIRED after 7 days, code=CHANGED when the figures or details changed since: make a new file as { filename, contentType, contentBase64, sha256, bytes }. The content is personal data (names with bank accounts, national ids or pay): store it safely. Files over 3 MB answer 422. Every download is audited and counted like the button on the screen. · scope: `hr.files.read` · read · report rate (30/min)
+**GET /payroll/filings/{fileId}/content** - Download a statutory filing file already made: PND1, PND1A or SSO110 (fileId from filings.list). 409 with hint code=EXPIRED after 7 days, code=CHANGED when the figures or details changed since: make a new file as { filename, contentType, contentBase64, sha256, bytes }. The content is personal data (names with bank accounts, national ids or pay): store it safely. Files over 3 MB answer 422. Every download is audited and counted like the button on the screen. · scope: `hr.files.read` · read · report rate (30/min)
 
 Path parameters: `fileId` (required).
 
@@ -567,7 +567,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/hr/payroll/filings/file_123/content"
 
 #### `taxCerts.download`
 
-**GET /payroll/tax-certs/{certId}/pdf** - Download the PDF of an issued 50 Tawi certificate (certId from GET /payroll/tax-certs). A voided certificate answers 409 with hint code=VOIDED as { filename, contentType, contentBase64, sha256, bytes }. The content is personal data (names with bank accounts, national ids or pay): store it safely. Files over 3 MB answer 422. Every download is audited and counted like the button on the screen. · scope: `hr.files.read` · read · report rate (30/min)
+**GET /payroll/tax-certs/{certId}/pdf** - Download the PDF of an issued 50 Tawi certificate (certId from taxCerts.list). A voided certificate answers 409 with hint code=VOIDED as { filename, contentType, contentBase64, sha256, bytes }. The content is personal data (names with bank accounts, national ids or pay): store it safely. Files over 3 MB answer 422. Every download is audited and counted like the button on the screen. · scope: `hr.files.read` · read · report rate (30/min)
 
 Path parameters: `certId` (required).
 
@@ -580,7 +580,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/hr/payroll/tax-certs/cert_123/pdf" \
 
 #### `salaryCerts.download`
 
-**GET /payroll/salary-certs/{certId}/pdf** - Download the PDF of an issued salary certificate (certId from GET /payroll/salary-certs). A voided certificate answers 409 with hint code=VOIDED as { filename, contentType, contentBase64, sha256, bytes }. The content is personal data (names with bank accounts, national ids or pay): store it safely. Files over 3 MB answer 422. Every download is audited and counted like the button on the screen. · scope: `hr.files.read` · read · report rate (30/min)
+**GET /payroll/salary-certs/{certId}/pdf** - Download the PDF of an issued salary certificate (certId from salaryCerts.list). A voided certificate answers 409 with hint code=VOIDED as { filename, contentType, contentBase64, sha256, bytes }. The content is personal data (names with bank accounts, national ids or pay): store it safely. Files over 3 MB answer 422. Every download is audited and counted like the button on the screen. · scope: `hr.files.read` · read · report rate (30/min)
 
 Path parameters: `certId` (required).
 

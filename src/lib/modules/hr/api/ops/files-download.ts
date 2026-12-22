@@ -52,24 +52,24 @@ const download = (d: Def): HrApiOp =>
 export const FILE_DOWNLOAD_OPS: HrApiOp[] = [
   download({
     id: "bankFiles.download", path: "/payroll/bank-files/{fileId}/content", param: "fileId", label: "ดาวน์โหลดไฟล์โอนเงินเดือน", target: "HrBankFile",
-    what: "a bank transfer file already made (fileId from GET /payroll/runs/{runId}/bank-files). 409 with hint code=EXPIRED after 7 days, code=CHANGED when the run or a bank account changed since, code=STATUS when the run was reversed, code=FORMAT_OFF when the owner turned the format off: make a new file. This does not mark the run paid",
+    what: "a bank transfer file already made (fileId from bankFiles.list). 409 with hint code=EXPIRED after 7 days, code=CHANGED when the run or a bank account changed since, code=STATUS when the run was reversed, code=FORMAT_OFF when the owner turned the format off: make a new file. This does not mark the run paid",
     get: (ctx, v, fileId) => downloadBankFile(ctx, v, { fileId }),
     size: async (ctx, id) => (await tenantDb(ctx).hrBankFile.findFirst({ where: { id }, select: { byteLength: true } }))?.byteLength,
   }),
   download({
     id: "filings.download", path: "/payroll/filings/{fileId}/content", param: "fileId", label: "ดาวน์โหลดไฟล์แบบยื่น", target: "HrFilingFile",
-    what: "a statutory filing file already made: PND1, PND1A or SSO110 (fileId from GET /payroll/filings). 409 with hint code=EXPIRED after 7 days, code=CHANGED when the figures or details changed since: make a new file",
+    what: "a statutory filing file already made: PND1, PND1A or SSO110 (fileId from filings.list). 409 with hint code=EXPIRED after 7 days, code=CHANGED when the figures or details changed since: make a new file",
     get: async (ctx, v, fileId) => (await import("../../filings/service")).downloadFiling(ctx, v, { fileId }),
     size: async (ctx, id) => (await tenantDb(ctx).hrFilingFile.findFirst({ where: { id }, select: { byteLength: true } }))?.byteLength,
   }),
   download({
     id: "taxCerts.download", path: "/payroll/tax-certs/{certId}/pdf", param: "certId", label: "ดาวน์โหลดหนังสือรับรองการหักภาษี (50 ทวิ)", target: "HrTaxCertificate",
-    what: "the PDF of an issued 50 Tawi certificate (certId from GET /payroll/tax-certs). A voided certificate answers 409 with hint code=VOIDED",
+    what: "the PDF of an issued 50 Tawi certificate (certId from taxCerts.list). A voided certificate answers 409 with hint code=VOIDED",
     get: async (ctx, v, certId) => (await import("../../filings/service")).downloadTaxCertificate(ctx, v, { certId }),
   }),
   download({
     id: "salaryCerts.download", path: "/payroll/salary-certs/{certId}/pdf", param: "certId", label: "ดาวน์โหลดหนังสือรับรองเงินเดือน", target: "HrSalaryCertificate",
-    what: "the PDF of an issued salary certificate (certId from GET /payroll/salary-certs). A voided certificate answers 409 with hint code=VOIDED",
+    what: "the PDF of an issued salary certificate (certId from salaryCerts.list). A voided certificate answers 409 with hint code=VOIDED",
     get: async (ctx, v, certId) => (await import("../../payslip")).downloadSalaryCertificate(ctx, v, { certId }),
   }),
 ];
