@@ -4,7 +4,7 @@
 // รัน: bash scripts/iso.sh bash scripts/qc-hr.sh bash scripts/with-gate-lock.sh env QC_FORCE=1 SHARK_AI_MOCK=1 pnpm exec tsx scripts/qc-hr-api-svc.mts  (--list · --only=<คำในรหัสข้อ>)
 // ข้อมูล: ร้านชั่วคราวของตัวเอง (qc-hr-api-svc-*) สร้างด้วย service จริง แล้วกวาดทิ้ง — ไม่แตะร้าน seed (qc-hr-v2)
 import { type Any, type Def, type Who, cleanupFx, errText, makeFixtures, makeRegistry, qc4Env, rd, residueOf, vOf } from "./qc-hr-lib.mjs";
-import { auditIds, buildWorld, diffState, fd, grant, nextScope, settle, stateOf, tenantDigest, type World } from "./qc-hr-api-svc-lib.mjs";
+import { auditIds, buildWorld, diffState, fd, grant, nextScope, round2, ROUND2, settle, stateOf, tenantDigest, type World } from "./qc-hr-api-svc-lib.mjs";
 
 const SUITE = "qc-hr-api-svc";
 const H = "src/lib/modules/hr/";
@@ -18,6 +18,7 @@ type Case = {
   /** ผู้ดูผูกกับพนักงานเป้าหมาย */ self?: boolean; x?: Any;
   /** คีย์ของผู้ใช้ staff/staffA/staffBlind เฉพาะกรณีนี้ */ keys?: string[];
   /** บริการลงประวัติคำปฏิเสธ (เหมือน action) — เทียบเท่ากันสองฝั่ง แต่ไม่ใช่ "ไม่เขียนอะไร" */ audits?: boolean;
+  /** ตัวห่อเข้มกว่าหน้าจอโดยมติผู้คุม: action เขียน แต่ตัวห่อต้องปฏิเสธและไม่เขียนอะไร */ drift?: boolean;
 };
 type Call = { ctx: { tenantId: string; systemId: string }; e: string; h: Any; n: number; x: Any; who: Who };
 type Op = {
@@ -240,6 +241,21 @@ const OPS: Op[] = [
     runId: async (k) => k.h.id, same: (a, w) => a?.ok === undefined || (a.ok === w.ok && (a.ok || (a.code === w.code && (!w.reason || a.reason === w.reason)))),
   },
 ];
+for (const [id, action, keys, setup, form, wrap] of [
+  ["offboardEmployee", "offboardEmployeeAction", ["hr.employee.create"], async () => undefined, (k: Call) => ({ reason: "RESIGNED", note: " ลาออก ", endDate: k.x ?? "", revokeAccess: "on" }), (k: Call, v: Any) => M.life.offboardEmployeeAs(k.ctx, v, { employeeId: k.e, reason: "RESIGNED", note: " ลาออก ", endDate: k.x ?? null, revokeAccess: true })],
+  ["confirmProbation", "confirmProbationAction", ["hr.employee.create"], async (k: Call) => { if (!isForeign(k)) await P.hrEmployee.update({ where: { id: k.e }, data: { employmentStatus: "PROBATION" } }); }, () => ({}), (k: Call, v: Any) => M.life.confirmProbationAs(k.ctx, v, { employeeId: k.e })],
+  ["addReviewNote", "addReviewNoteAction", ["hr.employee.create"], async () => undefined, (k: Call) => ({ kind: "REVIEW", title: ` ประเมิน ${k.n}`, body: "ดี", periodLabel: "2026-Q4", score: "4", visibleToEmployee: "no" }), (k: Call, v: Any) => M.life.addReviewNoteAs(k.ctx, v, { employeeId: k.e, kind: "REVIEW", title: ` ประเมิน ${k.n}`, body: "ดี", periodLabel: "2026-Q4", score: 4, visibleToEmployee: false })],
+  ["startChecklist", "startChecklistAction", ["hr.employee.create"], async (k: Call) => { await P.hrOnboardingTask.deleteMany({ where: { employeeId: k.e } }); }, () => ({ kind: "ONBOARDING" }), (k: Call, v: Any) => M.life.startChecklistAs(k.ctx, v, { employeeId: k.e, kind: "ONBOARDING" })],
+] as [string, string, string[], (k: Call) => Promise<Any>, (k: Call) => Any, (k: Call, v: Any) => Promise<Any>][]) {
+  const off = id === "offboardEmployee";
+  OPS.push({
+    id, file: "lifecycle-actions.ts", action, keys, setup, wrap,
+    act: (k) => M.lact[action](fd({ systemId: k.ctx.systemId, employeeId: k.e, ...form(k) })),
+    // คีย์: สิ้นสุดการจ้าง = canOffboard (MANAGER ผ่านด้วยบทบาท) · อื่น ๆ = OWNER หรือคีย์ที่ให้ชัด
+    cases: [c("owner", "B", "ok"), c("mgrAll", "N", off ? "ok" : "FORBIDDEN"), c("staff", "B", "ok"), c("staffA", "A", "ok"), c("staffA", "L", "OTHER_BRANCH", { drift: true }), c("staffA", "B", "OTHER_BRANCH"), c("staffA", "N", "BRANCH_UNASSIGNED"), c("staffNo", "A", "FORBIDDEN"),
+      c("staff", "A", "SELF", { id: "self", self: true }), c("owner", "X", "NOT_FOUND"), c("owner", "XS", "NOT_FOUND"), ...(off ? [c("mgrA", "L", "OTHER_BRANCH", { drift: true }), c("owner", "A", "END_FUTURE", { id: "future", x: "2099-01-01" })] : [])],
+  });
+}
 const isForeign = (k: Call) => k.ctx.systemId === W.foreignSys || k.e === W.foreignEmp;
 const unitArg = (x: string) => (x === "uA" ? W.uA : x === "uB" ? W.uB : x);
 const profileArg = (k: Call) => { const x = { ...FULL_PROFILE(k.n), ...(k.x ?? {}) } as Any; if (x.unitId !== undefined) x.unitId = unitArg(x.unitId); return x; };
@@ -257,12 +273,13 @@ const EXTRA: [string, string][] = [
   ["X.v2Flow", `รอบรุ่น 2 คู่แฝด: สร้าง/ดึงใหม่/อนุมัติ/จ่าย/กลับ ผ่าน action V2 (${lineOf("payroll-actions.ts", "createPayrollRunV2Action")}…) = ตัวห่อ ทุกขั้นผลเดียวกัน แถวรอบ+รายการ+ประวัติเท่ากัน`],
   ["X.v2Gates", "รอบรุ่น 2: 5 ตัวห่อ × ผู้ดู 5 แบบ (ไม่เห็นเงินเดือน · จำกัดสาขา · ไม่มีคีย์ · คีย์ไม่เห็นเงินเดือน · recalculate ไม่มีคีย์ reverse/create) = ปฏิเสธ ไม่เขียนอะไร"],
   ["X.inboxKeyDrift", "decideAdjustmentAs (กล่องคำขอ) ใช้คีย์ approve ตอนไม่อนุมัติ — คนมีแต่ approve ไม่อนุมัติได้ แต่ action/ตัวห่อปฏิเสธ (บันทึกความต่างที่มีอยู่ ไม่ใช่ข้อกำหนด)"],
-  ["X.screenSsoTaxId", `ลักษณะที่มีอยู่ของหน้าจอ (${lineOf("payroll-actions.ts", "setSalaryProfileAction")} — รายงาน ไม่ใช่ข้อกำหนด): ไม่ติ๊กประกันสังคม + ฟอร์มไม่มีช่อง taxId ⇒ ssoEligible กลับเป็น true และ taxId ถูกล้าง · ตัวห่อส่ง false = false`],
+  ["X.screenSsoTaxId", `ลักษณะที่มีอยู่ของหน้าจอ (${lineOf("payroll-actions.ts", "setSalaryProfileAction")} — รายงาน ไม่ใช่ข้อกำหนด): ไม่ติ๊กประกันสังคม + ฟอร์มไม่มีช่อง taxId ⇒ ssoEligible กลับเป็น true และ taxId ถูกล้าง (ตัวห่อไม่ทำตาม — X.salaryKeep)`],
+  ...ROUND2,
   ["X.offboardLoanDrift", "ลักษณะที่มีอยู่ (รายงาน): ผู้จัดการสาขาที่ยืมตัวพนักงานมา — removeEmployeeAs ปฏิเสธ OTHER_BRANCH แต่ offboardEmployee (ปุ่มสิ้นสุดการจ้าง) ยอม"],
   ["Z.residue", "กวาดร้านชั่วคราวหมด"],
 ];
 const DEFS: Def[] = [
-  ...OPS.flatMap((o) => o.cases.map((k) => [`${o.id}/${k.id}`, o.id, k.want === "ok" ? "MAJOR" : "CRITICAL", "RED", `${o.action} ${lineOf(o.file, o.action)} · ${k.v} → ${k.t}${k.self ? " (ของตัวเอง)" : ""} ⇒ ${k.want}`] as Def)),
+  ...OPS.flatMap((o) => o.cases.map((k) => [`${o.id}/${k.id}`, o.id, k.want === "ok" ? "MAJOR" : "CRITICAL", "RED", `${o.action} ${lineOf(o.file, o.action)} · ${k.v} → ${k.t}${k.self ? " (ของตัวเอง)" : ""} ⇒ ${k.want}${k.drift ? " (เข้มกว่าหน้าจอ: action ยอม)" : ""}`] as Def)),
   ...EXTRA.map(([id, t]) => [id, "extra", "CRITICAL", "RED", t] as Def),
 ];
 const reg = makeRegistry(SUITE, "", DEFS);
@@ -279,6 +296,7 @@ M = {
   sys: await imp("@/lib/modules/system/service"), svc: await imp("@/lib/modules/hr/service"), pay: await imp("@/lib/modules/hr/payroll"),
   act: await imp("@/lib/modules/hr/actions"), pact: await imp("@/lib/modules/hr/payroll-actions"), yact: await imp("@/lib/modules/hr/payroll-pay-year-actions"),
   emp: await imp("@/lib/modules/hr/employees-gated"), att: await imp("@/lib/modules/hr/attendance-gated"), lv: await imp("@/lib/modules/hr/leave-gated"), pg: await imp("@/lib/modules/hr/payroll-gated"),
+  life: await imp("@/lib/modules/hr/lifecycle-gated"), lact: await imp("@/lib/modules/hr/lifecycle-actions"), common: await imp("@/lib/modules/hr/gated-common"),
 };
 const { norm } = await import("./qc-hr-api-svc-lib.mjs");
 let crashed = "";
@@ -338,8 +356,8 @@ try {
       const bad = [
         got !== k.want ? `code=${got}` : "",
         k.want === "ok" && !(wroteA && wroteW) ? `no change A=${wroteA} W=${wroteW}` : "",
-        k.want !== "ok" && !k.audits && (wroteA || wroteW || w.tenantSame !== true) ? `wrote on refusal A=${wroteA} W=${wroteW} tenantSame=${w.tenantSame}` : "",
-        a.before !== w.before ? `twin setup differs ${diffState(a.before, w.before)}` : a.after !== w.after ? `rows differ ${diffState(a.after, w.after)}` : "",
+        k.want !== "ok" && !k.audits && ((k.drift ? !wroteA : wroteA) || wroteW || w.tenantSame !== true) ? `wrote on refusal A=${wroteA} W=${wroteW} tenantSame=${w.tenantSame}` : "",
+        a.before !== w.before ? `twin setup differs ${diffState(a.before, w.before)}` : !k.drift && a.after !== w.after ? `rows differ ${diffState(a.after, w.after)}` : "",
         op.same && a.res !== undefined && !op.same(a.res, w.res) ? `reply differs A=${JSON.stringify(a.res).slice(0, 200)} W=${JSON.stringify(w.res).slice(0, 200)}` : "",
       ].filter(Boolean);
       reg.chk(id, !bad.length, k.want, `${bad.join(" · ")}${a.err ? ` [action: ${a.err}]` : ""} ${w.res?.reason ?? ""}`);
@@ -358,18 +376,18 @@ async function extras(): Promise<void> {
   const guard = async (id: string, fn: () => Promise<[boolean, string]>) => { try { const [ok, note] = await fn(); reg.chk(id, ok, "as titled", note); } catch (e) { reg.chk(id, false, "as titled", `CRASH ${errText(e)}`); } };
   const unchanged = async (fn: () => Promise<void>) => { const b = await tenantDigest(P, [W.T, W.T2]); await fn(); return b === (await tenantDigest(P, [W.T, W.T2])); };
   const e = W.emp.A.W, own = vOf(W.who.owner!);
-  const ALL: [string, (v: Any, i: Any) => Promise<Any>][] = Object.entries({ ...M.emp, ...M.att, ...M.lv, ...M.pg }).filter(([n, f]) => n.endsWith("As") && typeof f === "function").map(([n, f]) => [n, (v, i) => (f as Any)(ctxW, v, i)]);
+  const ALL: [string, (v: Any, i: Any) => Promise<Any>][] = Object.entries({ ...M.emp, ...M.att, ...M.lv, ...M.pg, ...M.life }).filter(([n, f]) => n.endsWith("As") && typeof f === "function").map(([n, f]) => [n, (v, i) => (f as Any)(ctxW, v, i)]);
   await guard("X.apikeyActor", async () => {
     const bad: string[] = [];
     const same = await unchanged(async () => { for (const [n, f] of ALL) for (const uid of ["", "apikey:k1"]) { const r = await f({ ...own, userId: uid }, { employeeId: e, name: "x" }); if (r?.code !== "ACTOR_REQUIRED") bad.push(`${n}(${uid || "∅"})=${r?.code}`); } });
-    return [!bad.length && same && ALL.length >= 21, `${ALL.length} wrappers bad=${bad.join(",")} same=${same}`];
+    return [!bad.length && same && ALL.length === 37, `${ALL.length} wrappers bad=${bad.join(",")} same=${same}`];
   });
   await guard("X.badInput", async () => {
     const bad: string[] = [];
     const cases: [string, Any][] = [
       ["createEmployeeAs", { name: "  " }], ["createEmployeeAs", { name: "x", pin: "1234" }], ["updateEmployeeAs", { employeeId: e }], ["saveEmployeeProfileAs", { employeeId: e, profile: { active: false } }], ["addEmployeeDocAs", { employeeId: e, title: "", url: "https://x" }],
       ["setWorkScheduleAs", { employeeId: e, days: [{ weekday: 1 }, { weekday: 1 }] }], ["setWorkScheduleAs", { employeeId: e, graceMin: 121, days: [] }], ["clockForEmployeeAs", { employeeId: e, kind: "BREAK_START" }], ["requestLeaveAs", { employeeId: e, fromDate: "" , toDate: "2027-01-01" }],
-      ["decideLeaveGatedAs", { leaveId: "x", status: "CANCELLED" }], ["bulkDecideLeaveAs", { leaveIds: [], status: "APPROVED" }], ["setSalaryProfileAs", { employeeId: e, baseSalarySatang: -1, spouse: false, children: 0, ssoEligible: true }], ["setSalaryProfileAs", { employeeId: e, baseSalarySatang: 100 }],
+      ["decideLeaveGatedAs", { leaveId: "x", status: "CANCELLED" }], ["bulkDecideLeaveAs", { leaveIds: [], status: "APPROVED" }], ["setSalaryProfileAs", { employeeId: e, baseSalarySatang: -1, spouse: false, children: 0, ssoEligible: true }], ["setSalaryProfileAs", { employeeId: e, baseSalarySatang: 1.5 }], ["setSalaryProfileAs", { employeeId: e, ssoEligible: null }], ["offboardEmployeeAs", { employeeId: e }], ["startChecklistAs", { employeeId: e, kind: "x" }], ["listPayrollRunsAs", { take: 51 }],
       ["createPayrollRunAs", { periodKey: "2031-13", payDate: "2031-01-31" }], ["createPayrollRunAs", { periodKey: "2031-02", payDate: "2031-02-31" }], ["approvePayrollRunAs", { runId: "x" }], ["payPayrollRunAs", { runId: "x", paidOn: "2026-02-31" }], ["requestPayAdjustmentAs", { employeeId: e, periodKey: "2030-01", kind: "REFUND", amountSatang: 100 }],
       ["requestPayAdjustmentAs", { employeeId: e, periodKey: "2030-01", kind: "BONUS", amountSatang: 3_000_000_000 }], ["decidePayAdjustmentAs", { adjustmentId: "x", status: "PAID" }], ["cancelPayAdjustmentAs", {}], ["deleteDraftPayrollRunAs", { runId: "" }],
     ];
@@ -432,6 +450,7 @@ async function extras(): Promise<void> {
     const a = await M.emp.removeEmployeeAs(ctxW, m, { employeeId: L }), b = await life.offboardEmployee(ctxW, m, L, { reason: "OTHER" });
     return [a.code === "OTHER_BRANCH" && b.ok === true, `remove=${a.code} offboard=${JSON.stringify(b).slice(0, 80)}`];
   });
+  await round2({ P, M, W, own, ctxW, guard, unchanged, vOf, grant });
   // ── เครื่องรุ่น 2 ── (ต้องมีตารางกฎหมาย ACTIVE — ใส่แถวของตัวเอง ลบตอนจบ เหมือน qc-hr-taxopt-f3)
   const LAWJ = JSON.parse(rd("scripts/fixtures/hr-h3.4-vectors.json")).law as Any;
   for (const kind of ["SSO", "TAX_BRACKET", "DEDUCTION"]) await P.$executeRawUnsafe(`INSERT INTO "HrLawTable" (id, kind, "effectiveFrom", json, status, "sourceKey", note, "approvedByName", "approvedAt") VALUES ($1, $2::"HrLawKind", '2026-01-01'::date, $3::jsonb, 'ACTIVE'::"HrLawStatus", $1, 'qc hr api svc', 'QC', now())`, `${slug}-${kind}`, kind, JSON.stringify(LAWJ[kind]));
@@ -495,7 +514,7 @@ async function extras(): Promise<void> {
 
 if (!process.argv.includes("--keep")) {
   await P.chatRateBucket?.deleteMany({ where: { key: { startsWith: "hr-setpin:", contains: W?.T ?? "∅" } } }).catch(() => undefined);
-  for (const t of ["HrWorkEntryLine", "HrWorkEntry", "HrAttendanceDay"]) for (const tid of fx.tenants) await P.$executeRawUnsafe(`DELETE FROM "${t}" WHERE "tenantId" = $1`, tid).catch(() => undefined);
+  for (const t of ["HrReviewNote", "HrOnboardingTask", "HrWorkEntryLine", "HrWorkEntry", "HrAttendanceDay"]) for (const tid of fx.tenants) await P.$executeRawUnsafe(`DELETE FROM "${t}" WHERE "tenantId" = $1`, tid).catch(() => undefined);
   await P.$executeRawUnsafe(`DELETE FROM "HrLawTable" WHERE "sourceKey" LIKE $1`, `${slug}-%`).catch(() => undefined);
   await cleanupFx(P, fx, slug);
   const left = await residueOf(P, fx, slug, "qc-hr-api-svc-");
