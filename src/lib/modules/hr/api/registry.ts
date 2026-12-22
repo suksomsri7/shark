@@ -22,6 +22,9 @@ import { SETTINGS_POLICY_OPS } from "./ops/settings-policies"; // HRAPI-5 ◂
 import { PAYROLL_RUN_WRITE_OPS } from "./ops/payroll-run-write"; // HRAPI-7 ◂
 import { PAYROLL_SETTINGS_WRITE_OPS } from "./ops/payroll-settings-write"; // HRAPI-7 ◂
 import { SALARY_PROFILE_WRITE_OPS } from "./ops/salary-profile-write"; // HRAPI-7 ◂
+import { PAY_ADJUST_WRITE_OPS } from "./ops/pay-adjust-write"; // HRAPI-8 ◂
+import { STOCK_CHARGE_WRITE_OPS } from "./ops/stock-charge-write"; // HRAPI-8 ◂
+import { OPENING_YTD_WRITE_OPS } from "./ops/opening-ytd-write"; // HRAPI-8 ◂
 
 export * from "./op";
 
@@ -31,6 +34,7 @@ export const HR_OPS: HrApiOp[] = [
   ...PEOPLE_READ_OPS, ...TIME_READ_OPS, ...REQUESTS_READ_OPS, ...SETTINGS_READ_OPS, // HRAPI-1 ◂
   ...SETTINGS_ROW_OPS, ...SETTINGS_POLICY_OPS, // HRAPI-5 ◂
   ...SALARY_PROFILE_WRITE_OPS, ...PAYROLL_RUN_WRITE_OPS, ...PAYROLL_SETTINGS_WRITE_OPS, // HRAPI-7 ◂
+  ...PAY_ADJUST_WRITE_OPS, ...STOCK_CHARGE_WRITE_OPS, ...OPENING_YTD_WRITE_OPS, // HRAPI-8 ◂
 ];
 
 /** หา op ที่ตรงทั้ง method และ path */

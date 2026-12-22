@@ -45,6 +45,8 @@ import {
   runExclusions,
   setSalaryProfile,
   strandedAdjustments,
+  type AdjustDry, // HRAPI-8 ◂
+  type AdjustOpts, // HRAPI-8 ◂
   type PayrollActor,
   type RecomputeV2Opts,
   type RunExpect,
@@ -69,7 +71,7 @@ const DAY = z.string().trim().refine((v) => {
 
 // ── ด่าน ──
 /** assertHrCan ของ payroll-actions: คีย์ (+ สาขา) และผู้ดูเงินเดือน */
-const payCan = (v: HrViewer, action: string, unitId?: string): boolean => canHr(v, action, unitId) && canViewPayroll(memberOfViewer(v));
+export const payCan = (v: HrViewer, action: string, unitId?: string): boolean => canHr(v, action, unitId) && canViewPayroll(memberOfViewer(v));
 /** ด่านรอบจ่าย: คนจริง → คีย์ทุกตัว + ผู้ดูเงินเดือน → ทุกสาขา (assertRunAllBranches) */
 async function runGate(v: HrViewer, actions: string[]): Promise<GatedFail | null> {
   const no = actorRefusal(v);
@@ -345,6 +347,8 @@ const ADJ_CODES = [
   ["งวดต้องเป็นรูปแบบ", "PERIOD"],
   ["ชั่วโมง OT ต่อรายการต้องไม่เกิน", "HOURS_LIMIT"],
   ["ระบุจำนวนเงิน", "AMOUNT_REQUIRED"],
+  ["พนักงานคนนี้มีเบิกล่วงหน้าอีกรายการ", "ADVANCE_OPEN"], // HRAPI-8 ◂
+  ["ย้ายเงินคืนรายการนี้ไม่ได้", "REFUND_AFTER_LEAVING"], // HRAPI-8 ◂
 ] as const;
 const adjFail = (reason: string | undefined, code?: unknown): GatedFail => deny(typeof code === "string" && code ? code : (branchCodeOf(reason) ?? codeFromPrefix(ADJ_CODES, reason)), reason);
 
@@ -363,7 +367,7 @@ export type RequestPayAdjustmentResult =
   /** amountSatang มีเฉพาะผู้ดูเงินเดือนที่พนักงานอยู่ในขอบเขตค่าจ้าง */
   | { ok: true; adjustmentId: string; status: "PENDING"; message: string; amountSatang?: number }
   | GatedFail;
-export async function requestPayAdjustmentAs(ctx: Ctx, viewer: HrViewer, input: z.input<typeof requestPayAdjustmentInput>): Promise<RequestPayAdjustmentResult> {
+export async function requestPayAdjustmentAs(ctx: Ctx, viewer: HrViewer, input: z.input<typeof requestPayAdjustmentInput>, opts: AdjustDry & { expectAmountSatang?: number } = {} /* HRAPI-8 ◂ */): Promise<RequestPayAdjustmentResult> {
   const KEY = "hr.payadjust.request";
   const no = actorRefusal(viewer);
   if (no) return no;
@@ -381,7 +385,7 @@ export async function requestPayAdjustmentAs(ctx: Ctx, viewer: HrViewer, input: 
   const payView = canViewPayroll(memberOfViewer(viewer)) && inPay;
   const offGrid = screenOtHoursForViewer(payView, { kind, hours }); // ก่อนอ่านอะไรที่ขึ้นกับเงินเดือน (HF-HR-0 R5.2)
   if (offGrid) return deny("NOT_AVAILABLE", offGrid.message);
-  const res = await requestAdjustment(ctx, { employeeId, periodKey, kind, ...(amountSatang !== undefined ? { amountSatang } : {}), ...(hours !== undefined ? { hours } : {}), note: note ?? "", requestedById: viewer.userId });
+  const res = await requestAdjustment(ctx, { employeeId, periodKey, kind, ...(amountSatang !== undefined ? { amountSatang } : {}), ...(hours !== undefined ? { hours } : {}), note: note ?? "", requestedById: viewer.userId }, opts);
   const reply = inPay ? adjustmentReplyForViewer(payView, res, { byHours: kind === "OT" && hours !== undefined }) : adjustmentReplyOutOfPayScope(res);
   if (res.ok) return { ok: true, adjustmentId: res.id!, status: "PENDING", message: reply.message, ...(payView ? { amountSatang: res.amountSatang } : {}) };
   // ข้อความถูกแทนด้วยข้อความกลาง = ผู้ยื่นห้ามรู้เหตุจริง ⇒ รหัสกลางเดียวกัน (รหัสจริงจะเป็นช่องเดาค่าจ้าง)
@@ -389,7 +393,7 @@ export async function requestPayAdjustmentAs(ctx: Ctx, viewer: HrViewer, input: 
 }
 
 /** ด่านรายการที่มีอยู่แล้ว: คีย์ + ผู้ดูเงินเดือน → ระบบ → ขอบเขตค่าจ้างของเจ้าของรายการ (payTarget pay=true) → คีย์ ณ สาขา */
-async function adjustmentGate(ctx: Ctx, v: HrViewer, id: string, action: string): Promise<GatedFail | null> {
+export async function adjustmentGate(ctx: Ctx, v: HrViewer, id: string, action: string): Promise<GatedFail | null> {
   if (!(await hrTargetOwned(ctx))) return deny(GATE_CODE.notFound);
   const owner = await employeeIdOfAdjustment(ctx, id);
   const t = await branchGate(() => payTarget(gateAuthOf(v), ctx, owner, new Date(), true));
@@ -405,7 +409,7 @@ const unexpected = (tag: string, e: unknown): GatedFail => {
  * ⚠️ ต่างจาก decideAdjustmentAs (payroll.ts · กล่องคำขอรวม) ที่ใช้คีย์ approve ทั้งสองทางและไม่รับแถวจากคำขอ OT
  */
 export const decidePayAdjustmentInput = z.object({ adjustmentId: ID, status: z.enum(["APPROVED", "REJECTED"]) }).strict();
-export async function decidePayAdjustmentAs(ctx: Ctx, viewer: HrViewer, input: z.input<typeof decidePayAdjustmentInput>): Promise<Gated<{ adjustmentId: string; status: "APPROVED" | "REJECTED"; movedTo?: string; message?: string }>> {
+export async function decidePayAdjustmentAs(ctx: Ctx, viewer: HrViewer, input: z.input<typeof decidePayAdjustmentInput>, opts: AdjustOpts = {} /* HRAPI-8 ◂ */): Promise<Gated<{ adjustmentId: string; status: "APPROVED" | "REJECTED"; movedTo?: string; message?: string }>> {
   const no = actorRefusal(viewer);
   if (no) return no;
   const key = (input as { status?: unknown } | null)?.status === "REJECTED" ? "hr.payadjust.reject" : "hr.payadjust.approve";
@@ -416,8 +420,9 @@ export async function decidePayAdjustmentAs(ctx: Ctx, viewer: HrViewer, input: z
   const g = await adjustmentGate(ctx, viewer, adjustmentId, key);
   if (g) return g;
   try {
-    const r = await decideAdjustment(ctx, adjustmentId, status, actorOf(viewer));
+    const r = await decideAdjustment(ctx, adjustmentId, status, actorOf(viewer), opts);
     if (!r.ok) return adjFail(r.reason);
+    if (opts.dryRun) return { ok: true, adjustmentId, status, ...(r.movedTo ? { movedTo: r.movedTo } : {}) }; // HRAPI-8 ◂
     await writeAudit({
       tenantId: ctx.tenantId,
       actorId: viewer.userId,
@@ -435,7 +440,7 @@ export async function decidePayAdjustmentAs(ctx: Ctx, viewer: HrViewer, input: z
 const adjustmentIdInput = z.object({ adjustmentId: ID }).strict();
 /** ลบรายการ — cancelAdjustmentAction (บริการลงประวัติเอง) */
 export const cancelPayAdjustmentInput = adjustmentIdInput;
-export async function cancelPayAdjustmentAs(ctx: Ctx, viewer: HrViewer, input: z.input<typeof adjustmentIdInput>): Promise<Gated<{ adjustmentId: string }>> {
+export async function cancelPayAdjustmentAs(ctx: Ctx, viewer: HrViewer, input: z.input<typeof adjustmentIdInput>, opts: AdjustOpts = {} /* HRAPI-8 ◂ */): Promise<Gated<{ adjustmentId: string }>> {
   const no = actorRefusal(viewer);
   if (no) return no;
   if (!payCan(viewer, "hr.payadjust.approve")) return deny(GATE_CODE.forbidden);
@@ -445,7 +450,7 @@ export async function cancelPayAdjustmentAs(ctx: Ctx, viewer: HrViewer, input: z
   const g = await adjustmentGate(ctx, viewer, adjustmentId, "hr.payadjust.approve");
   if (g) return g;
   try {
-    const r = await cancelAdjustment(ctx, adjustmentId, actorOf(viewer));
+    const r = await cancelAdjustment(ctx, adjustmentId, actorOf(viewer), opts);
     return r.ok ? { ok: true, adjustmentId } : adjFail(r.reason);
   } catch (e) {
     return unexpected("[hr.payadjust.delete]", e);
@@ -454,7 +459,7 @@ export async function cancelPayAdjustmentAs(ctx: Ctx, viewer: HrViewer, input: z
 
 /** ย้ายรายการค้างไปงวดถัดไป — moveStrandedAdjustmentAction (บริการลงประวัติเอง) */
 export const moveStrandedPayAdjustmentInput = adjustmentIdInput;
-export async function moveStrandedPayAdjustmentAs(ctx: Ctx, viewer: HrViewer, input: z.input<typeof adjustmentIdInput>): Promise<Gated<{ adjustmentId: string; movedFrom?: string; movedTo?: string }>> {
+export async function moveStrandedPayAdjustmentAs(ctx: Ctx, viewer: HrViewer, input: z.input<typeof adjustmentIdInput>, opts: AdjustOpts = {} /* HRAPI-8 ◂ */): Promise<Gated<{ adjustmentId: string; movedFrom?: string; movedTo?: string }>> {
   const no = actorRefusal(viewer);
   if (no) return no;
   if (!payCan(viewer, "hr.payadjust.approve")) return deny(GATE_CODE.forbidden);
@@ -463,7 +468,7 @@ export async function moveStrandedPayAdjustmentAs(ctx: Ctx, viewer: HrViewer, in
   const { adjustmentId } = p.data;
   const g = await adjustmentGate(ctx, viewer, adjustmentId, "hr.payadjust.approve");
   if (g) return g;
-  const r = await moveStrandedAdjustment(ctx, adjustmentId, actorOf(viewer));
+  const r = await moveStrandedAdjustment(ctx, adjustmentId, actorOf(viewer), opts);
   return r.ok ? { ok: true, adjustmentId, movedFrom: r.movedFrom, movedTo: r.movedTo } : adjFail(r.reason);
 }
 

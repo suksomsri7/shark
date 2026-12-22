@@ -1265,7 +1265,7 @@ for (const f of srcFiles) {
   // ORACLE-EDIT H2.10 r2 (controller ruling 12 Nov): delete/deleteMany are writes too — a self-service path bypassed the single writer with deleteMany ◂
   if (f !== "src/lib/modules/hr/payroll.ts" && /hrPayAdjustment\.(update|updateMany|upsert|create|createMany|createManyAndReturn|delete|deleteMany)\(/.test(txt)) adjWriters.push(f);
 }
-const decAdjCalls = dropGated(decAdjCallsAll, "decideAdjustment(ctx, adjustmentId, status, actorOf(viewer));"); // ORACLE-EDIT (HRAPI-SVC) ◂
+const decAdjCalls = dropGated(decAdjCallsAll, "decideAdjustment(ctx, adjustmentId, status, actorOf(viewer), opts);"); // ORACLE-EDIT (HRAPI-SVC) ◂ // ORACLE-EDIT (HRAPI-8): + opts (dryRun / expect) ◂
 chk("S-20", "อนุมัติรายการเงินมีทางเดียว: decideAdjustment ถูกเรียกใน src จุดเดียว (decideAdjustmentAction · userId = ผู้ใช้ใน session · isOwner = บทบาท OWNER) · ไม่มีไฟล์อื่นเขียนแถวรายการเงินตรง",
   // ORACLE-EDIT (builder H2.11 · brief R2 "decideAdjustmentAs = body of decideAdjustmentAction" in payroll.ts): exactly one more call site — the marked
   //   wrapper in payroll.ts with the viewer's userId (uid from the session viewer) + isOwner from the role · the action stays the only other one ◂
@@ -1311,7 +1311,7 @@ chk("F3-3", "ปุ่มรายการเงิน: ข้อผิดพ�
 // F1: ทางลบในหน้าเงินเดือนส่งผู้ใช้จริง + สิทธิ์เดียวกับอนุมัติ · ไม่มีจุดอื่นใน src เรียก cancelAdjustment (facade = ทางระบบ ไม่มีผู้เรียกใน src)
 const canCallsAll: string[] = [];
 for (const f of srcFiles) for (const m of rd(f).matchAll(/(?<!function )\bcancelAdjustment\(([^;]*?)\);/g)) canCallsAll.push(`${f}: ${m[0].replace(/\s+/g, " ").slice(0, 160)}`);
-const canCalls = dropGated(canCallsAll, "cancelAdjustment(ctx, adjustmentId, actorOf(viewer));"); // ORACLE-EDIT (HRAPI-SVC) ◂
+const canCalls = dropGated(canCallsAll, "cancelAdjustment(ctx, adjustmentId, actorOf(viewer), opts);"); // ORACLE-EDIT (HRAPI-SVC) ◂ // ORACLE-EDIT (HRAPI-8): + opts (dryRun / expect) ◂
 chk("F1-10", "ลบรายการเงินมีทางเดียวใน src: cancelAdjustmentAction (สิทธิ์ hr.payadjust.approve เดียวกับอนุมัติ) ส่ง userId = ผู้ใช้ใน session · isOwner = บทบาท OWNER",
   canCalls.length === 1 && canCalls[0]!.startsWith("src/lib/modules/hr/payroll-actions.ts") && /userId: auth\.active\.userId/.test(canCalls[0]!) && /isOwner: auth\.active\.role === "OWNER"/.test(canCalls[0]!) &&
     /assertHrCan\(auth, "hr\.payadjust\.approve"\)/.test(canAdjActBody) && /assertHrCan\(auth, "hr\.payadjust\.approve"\)/.test(decAdjActBody),

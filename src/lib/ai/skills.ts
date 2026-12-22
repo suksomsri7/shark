@@ -479,12 +479,14 @@ const SKILL_TABLE: Skill[] = [
   {
     id: "hr_payroll",
     label: "งานบุคคล: เงินเดือน",
-    summary: "HR payroll: payslips and yearly payslip history of an employee; set salaries, create, approve, pay and reverse payroll runs, payroll settings (pay viewers only, every read is logged, a human confirms every change twice when money moves).",
+    summary: "HR payroll: payslips and payslip history; set salaries; create, approve, pay and reverse payroll runs; payroll settings; file, approve, move or give back pay additions and deductions; charge staff for goods or damage; opening year-to-date figures (pay viewers only, every read is logged, a human confirms every change).",
     tools: [
       "hr_payslips_history", "hr_payslips_get",
       "hr_salary_profiles_update", "hr_payroll_runs_create", "hr_payroll_runs_recompute", "hr_payroll_runs_delete", "hr_payroll_runs_approve", "hr_payroll_runs_pay", // HRAPI-7 ◂
       "hr_payroll_runs_pay_as_calculated", "hr_payroll_runs_recalculate_pay_year", "hr_payroll_runs_reverse", "hr_attendance_deductions_sync", "hr_payroll_work_entries_finalize", // HRAPI-7 ◂
       "hr_payroll_settings_engine_update", "hr_payroll_settings_book_update", "hr_payroll_settings_pay_account_update", "hr_payroll_settings_posting_update", "hr_payroll_settings_attendance_pay_update", // HRAPI-7 ◂
+      "hr_pay_adjustments_create", "hr_pay_adjustments_approve", "hr_pay_adjustments_reject", "hr_pay_adjustments_delete", "hr_pay_adjustments_move", "hr_pay_adjustments_give_back", "hr_pay_adjustments_give_back_period", // HRAPI-8 ◂
+      "hr_stock_charges_create", "hr_stock_charges_withdraw", "hr_stock_charges_withdraw_mine", "hr_stock_charges_mark_repaid", "hr_stock_charges_mine", "hr_opening_ytd_update", "hr_opening_ytd_none", "hr_opening_ytd_bulk_update", // HRAPI-8 ◂
     ],
     systems: ["HR"],
   },

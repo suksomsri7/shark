@@ -1,7 +1,7 @@
 # SHARK HR API
 
 Machine readable contract: `/api/v1/hr/openapi.json` (OpenAPI 3.1.0, no API key needed).
-Base URL: `https://shark.in.th/api/v1/hr` - contract version 1.1.0 - 50 operations.
+Base URL: `https://shark.in.th/api/v1/hr` - contract version 1.1.0 - 52 operations.
 Generated from the operation registry by `scripts/gen-hr-api-docs.mts`. Do not edit by hand: run the script.
 
 ## Who this is for
@@ -81,7 +81,7 @@ Branch on `error.code`, never on the message text. The list is shared by every S
 
 ### Read operations
 
-Safe to call at any time. No `Idempotency-Key`, nothing is written. Payslip and pay report reads are audited. 32 of the 50 operations.
+Safe to call at any time. No `Idempotency-Key`, nothing is written. Payslip and pay report reads are audited. 34 of the 52 operations.
 
 #### `units.list`
 
@@ -512,9 +512,33 @@ curl -sS -X GET "https://shark.in.th/api/v1/hr/settings/lifecycle/boards" \
   -H "Authorization: Bearer $SHARK_API_KEY"
 ```
 
+#### `payAdjustments.giveBackPeriod`
+
+**GET /payroll/adjustments/{adjustmentId}/give-back-period** - The first period in which a deduction already taken in a run can be given back (first period after the employee's latest run that has no run yet). period null = it cannot be given back through payroll (not in a run, or the employee has left). Audited. · scope: `hr.payrun.read` · read · MCP tool: `hr_pay_adjustments_give_back_period`
+
+Path parameters: `adjustmentId` (required).
+
+No query parameters.
+
+```bash
+curl -sS -X GET "https://shark.in.th/api/v1/hr/payroll/adjustments/adjustment_123/give-back-period" \
+  -H "Authorization: Bearer $SHARK_API_KEY"
+```
+
+#### `stockCharges.mine`
+
+**GET /payroll/stock-charges/mine** - Stock charges the asking person filed that still wait for approval (they can take these back). No amounts. It is about a person, so API keys get 403 person_required; keys use the stock charge list. Audited. · scope: `hr.payrun.read` · read · MCP tool: `hr_stock_charges_mine`
+
+No query parameters.
+
+```bash
+curl -sS -X GET "https://shark.in.th/api/v1/hr/payroll/stock-charges/mine" \
+  -H "Authorization: Bearer $SHARK_API_KEY"
+```
+
 ### Write operations
 
-`Idempotency-Key` is required and every success is written to the audit log with the key name. 18 of the 50 operations.
+`Idempotency-Key` is required and every success is written to the audit log with the key name. 18 of the 52 operations.
 
 #### `leaves.create`
 
@@ -921,6 +945,19 @@ These exist only as MCP / assistant tools. A proposal does nothing until a perso
 | `hr_payroll_settings_pay_account_update` | `payrollSettings.payAccount` | `hr.payroll.write` | two steps | Choose the default money account salaries are paid from (an account of the linked book that is allowed for payments), or null to clear it. Used when a payment does not name an account. Shop owner only. |
 | `hr_payroll_settings_posting_update` | `payrollSettings.posting` | `hr.payroll.write` | two steps | Switch posting of payroll to the linked accounting book on or off without removing the link. While off, approved runs are not posted, and they are not posted later when it is switched on. Shop owner only. |
 | `hr_payroll_settings_attendance_pay_update` | `payrollSettings.attendancePay` | `hr.payroll.write` | two steps | Change the shop's rule that turns late, early leave and absence minutes into pay deductions (pro rata only, no fines). Fields not sent stay as they are. Switching it off withdraws every deduction of the rule that still waits for approval. Shop owner only. |
+| `hr_pay_adjustments_create` | `payAdjustments.create` | `hr.payroll.write` | one step | File one pay addition or deduction for one employee in one payroll period: OT, COMMISSION, BONUS, ALLOWANCE (added) or DEDUCTION, ADVANCE (taken off). One-off, not recurring. Send amountSatang (1 baht = 100 satang), or hours for OT priced from the employee's own rate. It waits for an approver; nothing is paid before that. A period that already has a payroll run is refused. A DEDUCTION needs the employee's signed consent on paper. Proposal only: a person confirms it in the app. |
+| `hr_pay_adjustments_approve` | `payAdjustments.approve` | `hr.payroll.write` | two steps | Approve one waiting pay addition or deduction. It enters the payroll run of its period; when that period already has a run it moves to the next period without one (movedTo). A person cannot approve what they filed themselves or their own pay (the shop owner can). Proposal only: a person confirms it in the app. |
+| `hr_pay_adjustments_reject` | `payAdjustments.reject` | `hr.payroll.write` | one step | Turn down one waiting pay addition or deduction. It never enters payroll. A person cannot turn down what they filed themselves, or a deduction from their own pay (the shop owner can). Final: a new request is needed afterwards. Proposal only: a person confirms it in the app. |
+| `hr_pay_adjustments_delete` | `payAdjustments.delete` | `hr.payroll.write` | two steps | Delete one pay addition or deduction that is not in an approved or paid run. In a draft run the run is recomputed at once. Items made by CRM commissions, overtime requests, the late and absence rules, or a stock charge with a refund recorded are refused (change them at their source). Proposal only: a person confirms it in the app. |
+| `hr_pay_adjustments_move` | `payAdjustments.move` | `hr.payroll.write` | two steps | Move a left-behind pay addition or deduction (its period already has a run without it) to the next period without a run, so it gets paid or deducted there. Items that are not left behind are refused. Proposal only: a person confirms it in the app. |
+| `hr_pay_adjustments_give_back` | `payAdjustments.giveBack` | `hr.payroll.write` | one step | Give money back for a DEDUCTION already taken in an approved or paid run: files a REFUND in a later period, up to the amount not given back yet. It waits for an approver. Payroll engine 2 only. Proposal only: a person confirms it in the app. |
+| `hr_stock_charges_create` | `stockCharges.create` | `hr.payroll.write` | two steps | Ask to take the cost of goods issued to an employee (ISSUE) or damaged by them (DAMAGE) from their pay. Send itemId with inventorySystemId and qty, or a description with amountSatang. takeStock true also takes the goods out of stock at once and is not undone later. The deduction waits for a pay approver. Refused unless the employee has already signed a consent letter: give its number and signing date. Proposal only: a person confirms it in the app. |
+| `hr_stock_charges_withdraw` | `stockCharges.withdraw` | `hr.payroll.write` | two steps | Take back a stock charge as a pay approver, at any stage: waiting or approved = nothing is deducted; in a draft run = removed and the run recomputed; in an approved or paid run = payroll stays and the shop owes the amount to the employee (REFUND_OWED), to be paid outside payroll. Stock already taken is not returned. Proposal only: a person confirms it in the app. |
+| `hr_stock_charges_withdraw_mine` | `stockCharges.withdrawMine` | `hr.payroll.write` | one step | Take back a stock charge the confirming person filed themselves while it still waits for approval. Nothing is deducted. Works without the right to see pay, so no amount is shown. Stock already taken is not returned. Proposal only: a person confirms it in the app. |
+| `hr_stock_charges_mark_repaid` | `stockCharges.repaid` | `hr.payroll.write` | two steps | Record that the shop has paid back, outside payroll, the amount it owes an employee for a withdrawn stock charge (status REFUND_OWED). Moves no money by itself. Needs a proof number. Cannot be undone. Proposal only: a person confirms it in the app. |
+| `hr_opening_ytd_update` | `openingYtd.put` | `hr.payroll.write` | two steps | Set the opening year-to-date figures of one employee: what this employer already paid and withheld in the tax year before payroll moved to this system. Used for withholding tax of the rest of the year, PND1Kor and the 50 Tawi certificate. Replaces the earlier figures (kept in history). Refused when a certificate of that year was issued or a run was already paid inside the period covered. Proposal only: a person confirms it twice in the app. |
+| `hr_opening_ytd_none` | `openingYtd.none` | `hr.payroll.write` | two steps | State that one employee had no income from this employer in the tax year before payroll moved to this system: records zero opening figures. Replaces the earlier figures (kept in history). Proposal only: a person confirms it twice in the app. |
+| `hr_opening_ytd_bulk_update` | `openingYtd.putBulk` | `hr.payroll.write` | two steps | Set the opening year-to-date figures of several employees at once, all or nothing, at most 20 per proposal (fewer when the confirmation card cannot show every row; then split). Rows equal to what is stored are left alone. Every wrong row is reported. Proposal only: a person confirms it twice in the app. |
 
 ## Glossary (Thai <-> English HR terms)
 

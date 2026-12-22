@@ -204,12 +204,20 @@ export type RequestAdjustInput = {
   crmCommissionId?: string | null;
 };
 
+// HRAPI-8 ▸ ข้อเสนอที่คนยืนยัน: `dryRun` = ตรวจครบทุกข้อแล้วหยุดก่อนเขียน (การ์ดยืนยัน) · `expect` = แถวที่คนเห็นบนการ์ด เทียบในคำสั่ง/ธุรกรรมเดียวกับการเขียน ·
+//   ไม่ส่ง = ทางเดิมทุกอย่าง (หน้าจอไม่ส่ง) ◂
+export type AdjustDry = { dryRun?: boolean };
+export type AdjustExpect = { status: string; amountSatang: number; periodKey: string; runId: string | null; /** งวดที่การ์ดบอกว่ารายการจะไปเข้า (อนุมัติ · ย้าย) */ landsIn?: string };
+export type AdjustOpts = AdjustDry & { expect?: AdjustExpect };
+const ADJ_CHANGED = "รายการนี้เปลี่ยนไปแล้ว กรุณาเปิดดูใหม่";
+const adjustSeen = (row: { status: unknown; amountSatang: number; periodKey: string; runId: string | null }, e: AdjustExpect | undefined): boolean =>
+  !e || (String(row.status) === e.status && row.amountSatang === e.amountSatang && row.periodKey === e.periodKey && row.runId === e.runId);
 /** ยื่นรายการ — สถานะเริ่มต้น PENDING เสมอ (แม้ผู้ยื่นจะเป็นเจ้าของ) เพื่อให้มีร่องรอยการอนุมัติ */
 export async function requestAdjustment(
   ctx: Ctx,
   input: RequestAdjustInput,
   // CRM C3.3 ▸ `tx` = ผู้เรียก (คอมมิชชัน CRM) ถือล็อกแถวคอมมิชชันอยู่ ⇒ เขียนใน tx เดียวกัน (ห้ามเปิด connection ที่สองใต้ล็อก) ◂
-  opts: { tx?: Prisma.TransactionClient } = {},
+  opts: { tx?: Prisma.TransactionClient } & AdjustDry & { expectAmountSatang?: number } = {}, // HRAPI-8 ▸ + dryRun · expectAmountSatang ◂
 ): Promise<{ ok: boolean; reason?: string; id?: string; amountSatang?: number; code?: string }> {
   if ((input.kind as string) === "REFUND") return requestRefundAdjustment(ctx, input); // HR H3.4 ▸ R12: REFUND (คืนเงินรายการหัก — ไม่ใช่เงินได้ 40(1)/ค่าจ้าง ปสส.) ทางแยกของตัวเอง · ร้านรุ่น 1 = refundV1 ◂
   if (!ADJUST_KINDS.includes(input.kind)) return { ok: false, reason: "ชนิดรายการไม่ถูกต้อง" };
@@ -241,6 +249,8 @@ export async function requestAdjustment(
     amount = otAmountSatang(input.hours, rate);
   }
   if (amount <= 0) return { ok: false, reason: "ระบุจำนวนเงิน (หรือชั่วโมง OT) ให้มากกว่า 0", ...(rate !== null ? { code: "PAY_OT_ZERO" } : {}) }; // HR PREPROD-1 ▸ V7b: ยอด OT ตามชั่วโมงปัดเป็น 0 = มาจากอัตราค่าจ้าง ◂
+  if (opts.expectAmountSatang !== undefined && opts.expectAmountSatang !== amount) return { ok: false, code: "STALE", reason: ADJ_CHANGED }; // HRAPI-8 ▸ ยอดที่จะเขียน = ยอดที่คนยืนยันเห็น ◂
+  if (opts.dryRun) return { ok: true, id: "", amountSatang: amount }; // HRAPI-8 ◂
 
   const row = await tenantDb(ctx).hrPayAdjustment.create({
     data: {
@@ -269,11 +279,13 @@ export async function decideAdjustment(
   id: string,
   status: "APPROVED" | "REJECTED",
   decider: { userId?: string | null; isOwner: boolean },
+  opts: AdjustOpts = {}, // HRAPI-8 ◂
 ): Promise<{ ok: boolean; reason?: string; movedFrom?: string; movedTo?: string }> {
   const row = await tenantDb(ctx).hrPayAdjustment.findFirst({ where: { id } });
   if (!row) return { ok: false, reason: "ไม่พบรายการ" };
   if (row.status !== "PENDING") return { ok: false, reason: "รายการนี้ตัดสินไปแล้ว" };
   if (row.runId) return { ok: false, reason: "รายการนี้เข้ารอบจ่ายแล้ว" };
+  if (!adjustSeen(row, opts.expect)) return { ok: false, reason: ADJ_CHANGED }; // HRAPI-8 ◂
   if (!decider.isOwner && decider.userId && row.requestedById === decider.userId) {
     return { ok: false, reason: "อนุมัติรายการที่ตัวเองยื่นไม่ได้ — ให้เจ้าของหรือผู้มีสิทธิ์อนุมัติแทน" };
   }
@@ -313,8 +325,10 @@ export async function decideAdjustment(
         if (taken) return { ok: false, reason: "รอบจ่ายเพิ่งเปลี่ยนระหว่างอนุมัติ — กรุณาลองอีกครั้ง" };
       }
       if (isAttRow(row)) { const att = await (await import("./attendance-pay")).attendanceAdjustmentApproveCheckInTx(tx, ctx, row.id); if (!att.ok) return { ok: false, reason: att.reason }; } // HR H3.2 ◂ ข้อมูลเวลาเปลี่ยนหลังคำนวณ ⇒ ไม่อนุมัติ (stale)
+      if (opts.expect?.landsIn !== undefined && opts.expect.landsIn !== (moveTo ?? row.periodKey)) return { ok: false, reason: ADJ_CHANGED }; // HRAPI-8 ▸ งวดที่จะเข้าต่างจากที่คนเห็น ◂
+      if (opts.dryRun) return moveTo ? { ok: true, movedFrom: row.periodKey, movedTo: moveTo } : { ok: true }; // HRAPI-8 ◂
       const claim = await tx.hrPayAdjustment.updateMany({
-        where: { ...scope, id, status: "PENDING", runId: null, periodKey: row.periodKey },
+        where: { ...scope, id, status: "PENDING", runId: null, periodKey: row.periodKey, ...(opts.expect ? { amountSatang: opts.expect.amountSatang } : {}) /* HRAPI-8 ◂ */ },
         data: { status, decidedById: decider.userId ?? null, decidedAt: new Date(), ...(moveTo ? { periodKey: moveTo } : {}) },
       });
       if (claim.count === 0) return { ok: false, reason: "รายการนี้ตัดสินไปแล้ว" };
@@ -322,8 +336,9 @@ export async function decideAdjustment(
       return moveTo ? { ok: true, reason: `งวด ${row.periodKey} มีรอบจ่ายแล้ว — อนุมัติและย้ายรายการไปงวด ${moveTo}`, movedFrom: row.periodKey, movedTo: moveTo } : { ok: true };
     }, { maxWait: 20_000, timeout: 60_000 });
   }
+  if (opts.dryRun) return { ok: true }; // HRAPI-8 ◂
   const claim = await tenantDb(ctx).hrPayAdjustment.updateMany({
-    where: { id, status: "PENDING", runId: null },
+    where: { id, status: "PENDING", runId: null, ...(opts.expect ? { periodKey: opts.expect.periodKey, amountSatang: opts.expect.amountSatang } : {}) /* HRAPI-8 ◂ */ },
     data: { status, decidedById: decider.userId ?? null, decidedAt: new Date() },
   });
   if (claim.count === 0) return { ok: false, reason: "รายการนี้ตัดสินไปแล้ว" };
@@ -397,7 +412,7 @@ const CANCEL_BOUND_DRAFT_SYSTEM = "รายการนี้อยู่ใน
 //   ทั้งทางมี actor และไม่มี actor — ไม่ลบอะไร · CrmCommission.hrPayAdjustmentId คงเดิม · ไม่ลง audit (ไม่มีอะไรเปลี่ยน) ·
 //   ทางถอน/ย้ายงวดของ CRM = withdrawCommissionAdjustment / moveCommissionAdjustmentPeriod (ไม่ผ่านฟังก์ชันนี้) ◂
 const CANCEL_FROM_CRM = "รายการนี้มาจาก CRM — ถอนหรือแก้ที่ CRM แล้วระบบจะถอนออกจากรอบจ่ายให้เอง";
-export async function cancelAdjustment(ctx: Ctx, id: string, actor?: { userId?: string | null; isOwner: boolean }): Promise<{ ok: boolean; reason?: string }> {
+export async function cancelAdjustment(ctx: Ctx, id: string, actor?: { userId?: string | null; isOwner: boolean }, opts: AdjustOpts = {} /* HRAPI-8 ◂ */): Promise<{ ok: boolean; reason?: string }> {
   const row = await tenantDb(ctx).hrPayAdjustment.findFirst({ where: { id } });
   if (!row) return { ok: false, reason: "ไม่พบรายการ" };
   if (row.crmCommissionId != null) return { ok: false, reason: CANCEL_FROM_CRM };
@@ -418,6 +433,8 @@ export async function cancelAdjustment(ctx: Ctx, id: string, actor?: { userId?: 
     const ownPendingAdd = row.status === "PENDING" && row.requestedById === uid && isAddKind(row.kind);
     if (subject?.linkedUserId === uid && !ownPendingAdd) return { ok: false, reason: "ลบรายการของตัวเองไม่ได้ — ให้ผู้อนุมัติคนอื่นหรือเจ้าของร้านดำเนินการ" };
   }
+  if (!adjustSeen(row, opts.expect)) return { ok: false, reason: ADJ_CHANGED }; // HRAPI-8 ▸ แถวที่อ่านนี้ถูกตรวจซ้ำในคำสั่งลบ (สถานะ + รอบ · ยอดไม่มีทางแก้ในที่เดิม) ◂
+  if (opts.dryRun) return { ok: true }; // HRAPI-8 ◂
   if (boundDraft) return cancelBoundDraftAdjustment(ctx, row, boundDraft, { userId: uid || null, isOwner: !!actor?.isOwner });
   const del = row.kind === "DEDUCTION" ? await money2DeleteClaim(ctx, id, row.status, actor ? uid || null : null) : await tenantDb(ctx).hrPayAdjustment.deleteMany({ where: { id, runId: null, status: row.status } }); // HR MONEY-2 ▸ R1: ลบรายการหัก = การคืนเงิน (refund:<id>) ที่ยังไม่เข้ารอบถูกยกเลิกใน tx เดียวกัน (CLAIM_CANCELLED) ◂
   if (del.count === 0) return { ok: false, reason: "รายการนี้เปลี่ยนไปแล้ว กรุณาเปิดดูใหม่" };
@@ -1542,9 +1559,9 @@ const REFUND_BEHIND_ENDED = "ย้ายเงินคืนรายการ
  * ปลายทาง = เดือนแรกหลังงวดเดิมที่ยังไม่มีรอบ — tx เดียว ใต้ล็อกงวดเดิมแล้วงวดปลายทาง (น้อยไปมาก) ⇒ ไม่ชนกับสร้างรอบปลายทาง ·
  * ผู้ใช้ที่ไม่ใช่เจ้าของร้าน ย้ายรายการของแถวพนักงานที่ผูกกับบัญชีตัวเองไม่ได้ (กติกาเดียวกับลบ) · ประวัติ `hr.payadjust.move`
  */
-export async function moveStrandedAdjustment(ctx: Ctx, id: string, actor: PayrollActor): Promise<{ ok: boolean; reason?: string; movedFrom?: string; movedTo?: string }> {
+export async function moveStrandedAdjustment(ctx: Ctx, id: string, actor: PayrollActor, opts: AdjustOpts = {} /* HRAPI-8 ◂ */): Promise<{ ok: boolean; reason?: string; movedFrom?: string; movedTo?: string }> {
   const scope = { tenantId: ctx.tenantId, systemId: ctx.systemId };
-  const row = await tenantDb(ctx).hrPayAdjustment.findFirst({ where: { id }, select: { id: true, employeeId: true, periodKey: true, status: true, runId: true, crmCommissionId: true, kind: true, sourceRef: true } }); // HR PREPROD-1 ▸ + ชนิด/ที่มา (เงินคืนที่ค้าง R2) ◂
+  const row = await tenantDb(ctx).hrPayAdjustment.findFirst({ where: { id }, select: { id: true, employeeId: true, periodKey: true, status: true, runId: true, crmCommissionId: true, kind: true, sourceRef: true, amountSatang: true /* HRAPI-8 ◂ */ } }); // HR PREPROD-1 ▸ + ชนิด/ที่มา (เงินคืนที่ค้าง R2) ◂
   if (!row) return { ok: false, reason: "ไม่พบรายการ" };
   if (row.crmCommissionId) return { ok: false, reason: "รายการคอมมิชชันจาก CRM ระบบ CRM ย้ายงวดให้เอง" };
   { const stockLock = await stockChargeAdjustmentLock(ctx, row.id); if (stockLock) return { ok: false, reason: stockLock }; } // HR H4.6 ▸ ย้ายงวดก็ไม่ได้ (ดูที่ส่วน "หักค่าของ") ◂
@@ -1584,14 +1601,17 @@ export async function moveStrandedAdjustment(ctx: Ctx, id: string, actor: Payrol
     if (!to) return { ok: false as const, reason: `หางวดถัดไปที่ยังไม่มีรอบจ่ายหลังงวด ${row.periodKey} ไม่พบ — ตรวจรอบจ่ายเงินเดือน` };
     await lockRunPeriod(tx, ctx, to);
     if (intoDraft ? !(await tx.hrPayrollRun.findFirst({ where: { ...scope, periodKey: to, status: "DRAFT" }, select: { id: true } })) : await tx.hrPayrollRun.findFirst({ where: { ...scope, periodKey: to, ...liveRunWhere() }, select: { id: true } })) return { ok: false as const, reason: "รอบจ่ายเพิ่งเปลี่ยน — กรุณาลองอีกครั้ง" }; // HR PREPROD-1 ▸ V9: ปลายทางรอบร่าง = ต้องยังเป็นร่าง ◂
+    if (!adjustSeen(row, opts.expect) || (opts.expect?.landsIn !== undefined && opts.expect.landsIn !== to)) return { ok: false as const, reason: ADJ_CHANGED }; // HRAPI-8 ◂
+    if (opts.dryRun) return { ok: true as const, to }; // HRAPI-8 ◂
     const n = await tx.hrPayAdjustment.updateMany({
-      where: { ...scope, id, runId: null, crmCommissionId: null, periodKey: row.periodKey, status: { in: ["PENDING", "APPROVED"] } },
+      where: { ...scope, id, runId: null, crmCommissionId: null, periodKey: row.periodKey, status: opts.expect ? row.status : { in: ["PENDING", "APPROVED"] } /* HRAPI-8 ◂ */ },
       data: { periodKey: to },
     });
     if (n.count !== 1) return { ok: false as const, reason: "รายการนี้เปลี่ยนไปแล้ว กรุณาเปิดดูใหม่" };
     return { ok: true as const, to };
   }, { maxWait: 20_000, timeout: 60_000 });
   if (!res.ok) return { ok: false, reason: res.reason };
+  if (opts.dryRun) return { ok: true, movedFrom: row.periodKey, movedTo: res.to }; // HRAPI-8 ◂
   await writeAudit({
     tenantId: ctx.tenantId,
     actorType: "USER",
@@ -4026,7 +4046,7 @@ export async function giveBackPeriodOf(ctx: Ctx, claimId: string): Promise<strin
   for (let i = 0; i < 36 && live.has(p); i += 1) p = nextPeriodOf(p);
   return win.endPeriod && p > win.endPeriod ? null : p;
 }
-export async function giveBackClaim(ctx: Ctx, viewer: { userId?: string | null }, input: { claimId: string; amountSatang: number; periodKey: string; note?: string | null }): Promise<{ ok: true; id: string } | { ok: false; code: string; reason: string }> {
+export async function giveBackClaim(ctx: Ctx, viewer: { userId?: string | null }, input: { claimId: string; amountSatang: number; periodKey: string; note?: string | null }, opts: AdjustDry & { expect?: { remainingSatang: number } } = {} /* HRAPI-8 ◂ */): Promise<{ ok: true; id: string; remainingSatang?: number } | { ok: false; code: string; reason: string }> {
   const NO = { ok: false as const, code: "NO", reason: GIVE_BACK_TEXT.no };
   const uid = typeof viewer?.userId === "string" ? viewer.userId : "";
   const claimId = typeof input?.claimId === "string" ? input.claimId.trim() : "";
@@ -4049,7 +4069,7 @@ export async function giveBackClaim(ctx: Ctx, viewer: { userId?: string | null }
   if (!Number.isSafeInteger(amount) || amount <= 0 || amount > HR_INT_MAX) return { ok: false, code: "AMOUNT", reason: GIVE_BACK_TEXT.amount };
   const p = typeof input?.periodKey === "string" ? input.periodKey.trim() : "";
   if (!PERIOD_RE.test(p)) return { ok: false, code: "PERIOD", reason: GIVE_BACK_TEXT.period };
-  type R = { ok: true; id: string } | { ok: false; code: string; reason: string };
+  type R = { ok: true; id: string; remainingSatang?: number } | { ok: false; code: string; reason: string };
   const out = await tenantDb(ctx).$transaction(async (t): Promise<R> => {
     const tx = t as unknown as Prisma.TransactionClient;
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`hr:giveback:${ctx.systemId}:${claimId}`}, 0))`;
@@ -4069,6 +4089,7 @@ export async function giveBackClaim(ctx: Ctx, viewer: { userId?: string | null }
     const prior = Number((await tx.$queryRaw<{ n: bigint | number | null }[]>`
       SELECT COALESCE(SUM("amountSatang"), 0) AS "n" FROM "HrPayAdjustment"
       WHERE "tenantId" = ${ctx.tenantId} AND "systemId" = ${ctx.systemId} AND "kind"::text = 'REFUND' AND ("sourceRef" = ${`${REFUND_OF_PREFIX}${claimId}`} OR "sourceRef" LIKE ${`${REFUND_OF_PREFIX}${claimId}#%`}) AND "status"::text <> 'REJECTED'`)[0]?.n ?? 0);
+    if (opts.expect && opts.expect.remainingSatang !== deducted - prior) return { ok: false, code: "STALE", reason: ADJ_CHANGED }; // HRAPI-8 ▸ ยอดที่ยังคืนได้ต่างจากที่คนเห็น ◂
     if (!Number.isSafeInteger(deducted) || amount > deducted - prior) return { ok: false, code: "AMOUNT", reason: GIVE_BACK_TEXT.amount };
     const live = await tx.$queryRaw<{ n: number }[]>`SELECT 1 AS "n" FROM "HrPayrollRun" WHERE "tenantId" = ${ctx.tenantId} AND "systemId" = ${ctx.systemId} AND "periodKey" = ${p} AND "status" <> 'REVERSED'::"PayrollRunStatus" LIMIT 1`;
     if (live.length) return { ok: false, code: "PERIOD", reason: GIVE_BACK_TEXT.period };
@@ -4077,6 +4098,7 @@ export async function giveBackClaim(ctx: Ctx, viewer: { userId?: string | null }
     const win = await giveBackWindowInTx(tx, ctx, c.e);
     const dedP = (await tx.$queryRaw<{ p: string }[]>`SELECT "periodKey" AS "p" FROM "HrPayrollRun" WHERE "id" = ${c.r} AND "tenantId" = ${ctx.tenantId} AND "systemId" = ${ctx.systemId}`)[0]?.p ?? "";
     if (p <= dedP || (win.lastCovered && p <= win.lastCovered) || (win.endPeriod && p > win.endPeriod)) return { ok: false, code: "PERIOD", reason: GIVE_BACK_TEXT.period };
+    if (opts.dryRun) return { ok: true, id: "", remainingSatang: deducted - prior }; // HRAPI-8 ◂
     const id = `rf${randomUUID().replace(/-/g, "")}`;
     await tx.$executeRaw`
       INSERT INTO "HrPayAdjustment" ("id", "tenantId", "systemId", "employeeId", "periodKey", "kind", "amountSatang", "note", "status", "requestedById", "sourceType", "sourceRef", "createdAt")
@@ -4084,7 +4106,7 @@ export async function giveBackClaim(ctx: Ctx, viewer: { userId?: string | null }
         'MANUAL'::"HrPaySource", ${`${REFUND_OF_PREFIX}${claimId}#${id}`}, (now() AT TIME ZONE 'UTC'))`;
     return { ok: true, id };
   }, H34_TX);
-  if (!out.ok) return out;
+  if (!out.ok || opts.dryRun) return out; // HRAPI-8 ▸ + dryRun ◂
   await writeAudit({ tenantId: ctx.tenantId, actorType: "USER", actorId: uid, action: "hr.payadjust.request", targetType: "HrPayAdjustment", targetId: out.id, after: { kind: "REFUND", claimId, periodKey: p, amountSatang: amount } });
   return out;
 }
