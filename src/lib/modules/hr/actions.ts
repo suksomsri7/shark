@@ -33,7 +33,6 @@ import { kioskClock } from "./clock"; // HR H2.4 ▸ R9 kiosk · r2 ▸ R1 ช�
 import { PIN_TEXT } from "./pin"; // HR HF-TENANT ▸ merge port — คำตอบของด่านระบบที่จอลงเวลา (มติ R3) ◂
 import { canRunKiosk, KIOSK_REFUSED_TEXT } from "./clock-settings"; // VIS-1 C ▸ ด่านจอลงเวลา ◂
 import { LIFE_TEXT, offboardEmployee } from "./lifecycle"; // HR PRIV-3 ▸ + LIFE_TEXT (R12) ◂ // HR H4.4 ▸ R9 ลบ/สถานะสิ้นสุด = สิ้นสุดการจ้างทางเดียว (PIN · สิทธิ์แอป · คำขอค้าง ในธุรกรรมเดียว) ◂
-import { thaiDateKey } from "@/lib/ui/date"; // HR H4.4 ◂
 import thMessages from "@/messages/th/common.json"; // HR VIS-5e · D ◂
 import { employeeProfileInputFromForm, hrPageAccessOf, hrViewerOf } from "./privacy"; // HR PRIV-3 ▸ + hrPageAccessOf (ยื่นใบลาแทน) ◂
 import { hrTargetOwned } from "./hr-target"; // HR PRIV-3 ▸ R12 ◂
@@ -42,14 +41,11 @@ import { LEAVE_TEXT } from "./leave"; // HR TENANT-V2 ◂
 // HR H1.1 ▸ R5 ขอบเขตสาขาของผู้กด — สาขาของเป้าหมายอ่านจากแถวใน DB เสมอ (ไม่เชื่อฟอร์ม) ◂
 import {
   employeeIdOfDoc,
-  employeeUnitsOf,
-  homeUnitTarget,
   HrBranchError,
   hrScopeOf,
-  isAllBranches, // HR H1.1 R12 ◂
   leaveTargetOf,
-  unitTargetOf,
 } from "./scope";
+import { branchText, hrHomeTarget, hrTarget, keptEndDate } from "./action-gates"; // HRAPI-SVC ◂
 
 type Auth = Awaited<ReturnType<typeof requireTenant>>;
 const memberOf = (auth: Auth) => ({
@@ -66,31 +62,7 @@ function assertHrCan(auth: Auth, action: string, unitId?: string) {
   assertCan(memberOf(auth), { module: "hr", action, ...(unitId ? { unitId } : {}) });
 }
 
-/**
- * HR H1.1 ▸ R5 สาขาของพนักงานเป้าหมาย: ระดับพนักงาน (ไม่มี `day`) = สาขาประจำ · แถวที่มีวันที่ = สาขาประจำ หรือยืมตัวที่ครอบวันนั้น
- * นอกสาขา / ยังไม่ระบุสาขา (ผู้กดไม่ใช่ผู้ดูแลทุกสาขา) ⇒ HrBranchError ข้อความไทยคงที่ · ไม่พบ ⇒ {} (service ตอบ "ไม่พบพนักงาน" ตามเดิม) ◂
- */
-async function hrTarget(auth: Auth, ctx: Ctx, employeeId: string, day?: Date): Promise<{ unitId?: string }> {
-  const emp = await employeeUnitsOf(ctx, employeeId);
-  if (!emp) return {};
-  const t = unitTargetOf(hrScopeOf(memberOf(auth)), emp, day);
-  if (!t.ok) throw new HrBranchError(t.reason);
-  return t.unitId ? { unitId: t.unitId } : {};
-}
-/** HR H1.1 ▸ ข้อความไทยคงที่ของ HrBranchError (ข้อความที่ scope.ts เขียนเอง — ไม่ใช่ข้อความระบบ) · อื่น ๆ = null ⇒ ผู้เรียก throw ต่อ ◂ */
-function branchText(x: unknown): string | null {
-  return x instanceof HrBranchError ? x.message : null;
-}
-/** HR H1.1 ▸ สาขาประจำที่ผู้กดเลือกให้พนักงาน (สร้างใหม่ / ย้าย) — ต้องอยู่ในสาขาของผู้กด · ไม่ระบุ = เฉพาะผู้ดูแลทุกสาขา ◂ */
-// HR H1.1 R12 ▸ R12.1: unitId = ค่าที่เก็บลงแถว · checkUnit = ค่าที่ส่งเข้า assertCan (เฉพาะผู้ที่จำกัดสาขาเป็นรายการ — ทุกสาขาไม่ส่ง) ◂
-async function hrHomeTarget(auth: Auth, ctx: Ctx, unitId: string | null): Promise<{ unitId?: string; checkUnit?: string }> {
-  const scope = hrScopeOf(memberOf(auth));
-  const t = await homeUnitTarget(ctx, scope, unitId);
-  if (!t.ok) throw new HrBranchError(t.reason);
-  if (!t.unitId) return {};
-  return isAllBranches(scope) ? { unitId: t.unitId } : { unitId: t.unitId, checkUnit: t.unitId };
-}
-
+// HRAPI-SVC ▸ hrTarget · hrHomeTarget · branchText · keptEndDate ย้ายไป ./action-gates (ตัวห่อ *-gated.ts ใช้ตัวเดียวกัน) — ตัวฟังก์ชันไม่เปลี่ยน ◂
 // HR H1.1 R12 ▸ ข้อความคงที่ (ไม่มีชื่อ) ◂
 const RESTORE_ENDED_TEXT = "พนักงานคนนี้มีสถานะสิ้นสุดการจ้าง — เปลี่ยนสถานะที่หน้าโปรไฟล์ก่อนจึงจะกู้คืนได้";
 
@@ -208,15 +180,6 @@ export async function removeEmployeeAction(formData: FormData) {
   revalidatePath(`/app/sys/${systemId}/hr/employees`);
   // HR H4.4 r3 ▸ ร้านปิดการถอนสิทธิ์ (เจ้าของร้าน) ⇒ บอกว่า "เก็บสิทธิ์บัญชีไว้" ที่หน้าโปรไฟล์ (?life=ok.kept → savedKept) ◂
   if (r.accessKept) redirect(`/app/sys/${encodeURIComponent(systemId)}/hr/employees/${encodeURIComponent(employeeId)}?life=ok.kept#hr-life`);
-}
-
-/** HR H4.4 ▸ วันสิ้นสุดที่บันทึกไว้ (ไม่เกินวันนี้ตามเวลาไทย) — ไม่มี/อนาคต = undefined (lifecycle ใช้วันนี้) ◂ */
-async function keptEndDate(ctx: Ctx, employeeId: string, fromForm?: string | null): Promise<string | undefined> {
-  const today = thaiDateKey(new Date());
-  if (typeof fromForm === "string" && fromForm.trim()) return fromForm.trim();
-  const d = (await getEmployee(ctx, employeeId))?.endDate;
-  const day = d ? d.toISOString().slice(0, 10) : "";
-  return day && day <= today ? day : undefined;
 }
 
 export async function restoreEmployeeAction(formData: FormData) {

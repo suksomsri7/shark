@@ -264,7 +264,7 @@ function runStatic(): void {
     const callsOf = (name: string) => srcFiles.filter((f) => new RegExp(`(?<!function )\\b${name}\\(`).test(stripComments(rd(f))));
     const acts = stripComments(rd(F.acts));
     const r = {
-      leaveAs: callsOf("decideLeaveAs").join() === F.inbox,
+      leaveAs: callsOf("decideLeaveAs").join() === [F.inbox, "src/lib/modules/hr/leave-gated.ts"].join(), // ORACLE-EDIT (HRAPI-SVC) ▸ closed list + the API wrapper file (same viewer gate · qc-hr-api-svc) ◂
       adjAs: callsOf("decideAdjustmentAs").join() === F.inbox,
       inbox: callsOf("decideInbox").filter((f) => f !== F.inbox).join() === F.acts,
       actor: /const\s+(\w+)\s*=\s*hrViewerOf\(auth\)/.test(acts) && new RegExp(`decideInbox\\((?:\\{[^}]*\\}|[^,{]+),\\s*${/const\s+(\w+)\s*=\s*hrViewerOf\(auth\)/.exec(acts)?.[1] ?? "∅"}\\s*,`).test(acts),
