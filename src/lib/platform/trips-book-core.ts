@@ -446,7 +446,7 @@ export type BookLiveaboardVM = {
   /** TRIPS L1.5b1 ▸ ช่องแสดงผลอ่านอย่างเดียว: ตราสินค้า · ภาษา · เนื้อหาที่เผยแพร่ (ชุดเดียวกับหน้าทัวร์) · เขตเวลาของร้าน (ส่วนต่างคิด ณ เวลาออกของรอบที่เลือก) ◂ */
   brand: BookBrandVM;
   locale: BookLocale;
-  product: { slug: string; title: BookText; summary: BookText; itinerary: BookText; includes: BookText; meeting: BookText };
+  product: { title: BookText; summary: BookText; itinerary: BookText; includes: BookText; meeting: BookText };
   tz: { name: string; offsetMin: number };
   /** เงื่อนไขยกเลิกของรอบที่เลือก (จากใบเสนอที่คิดราคาในผัง) · ยังไม่เลือกรอบ/คิดใบเสนอไม่ได้ ⇒ [] (จอซ่อนทั้งส่วน) */
   cancelRows: BookCancelRow[];

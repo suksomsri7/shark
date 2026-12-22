@@ -931,14 +931,14 @@ async function laQuoteOf(o: OpenedProduct, ctx: QuoteCtx, q: unknown, at: { date
  * อ่านด้วยเงื่อนไขมองเห็นชุดเดิม (ACTIVE + LIVEABOARD + ร้าน/หน่วยนี้) อีกครั้ง · ไม่พบ ⇒ null · คำสั่งเดียว ◂
  */
 async function laContentOf(o: OpenedProduct, locale: BookLocale): Promise<BookLiveaboardVM["product"] | null> {
-  const p = await prisma.tripProduct.findFirst({ where: { id: o.productId, tenantId: o.shop.tenantId, unitId: o.unit.id, status: "ACTIVE", productType: "LIVEABOARD" }, select: { slug: true, title: true, body: true, meetingPoint: true } });
+  const p = await prisma.tripProduct.findFirst({ where: { id: o.productId, tenantId: o.shop.tenantId, unitId: o.unit.id, status: "ACTIVE", productType: "LIVEABOARD" }, select: { title: true, body: true, meetingPoint: true } });
   if (!p) return null;
   const text = (v: unknown): BookText => {
     const l = localize(isRec(v) ? (v as I18nText) : null, locale);
     return { text: l.text, fallback: l.fallback };
   };
   const part = (v: unknown, k: string): BookText => text(isRec(v) ? v[k] : null);
-  return { slug: p.slug, title: text(p.title), summary: part(p.body, "summary"), itinerary: part(p.body, "itinerary"), includes: part(p.body, "includes"), meeting: part(p.meetingPoint, "text") };
+  return { title: text(p.title), summary: part(p.body, "summary"), itinerary: part(p.body, "itinerary"), includes: part(p.body, "includes"), meeting: part(p.meetingPoint, "text") };
 }
 export type BookLiveaboardResult = { ok: true; vm: BookLiveaboardVM } | BookFail;
 export async function loadBookLiveaboardVM(input: { shop: unknown; productSlug: unknown; query?: unknown; acceptLanguage?: unknown; clientKey: unknown }, opts?: BookFlowOpts): Promise<BookLiveaboardResult> {
