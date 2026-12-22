@@ -201,7 +201,7 @@ function Rounds({ vm, badDate, href }: BookCabinsData & { href: (q: Record<strin
               <>
                 <span className={`text-[15px] font-semibold ${off && !on ? "text-[color:var(--color-muted)]" : ""}`}>{bookRangeText(d.date, d.endDate, vm.locale)}</span>
                 <span className="text-sm text-[color:var(--color-ink-soft)]">{[n ? t("la.nights", { n }) : d.timeText, nameOf(d.optionName)].filter(Boolean).join(" · ")}</span>
-                <span className={`text-sm font-medium ${on ? INK : off ? "text-[color:var(--color-danger)]" : ""}`}>{on ? t("la.chosenRound", { state: stateOf(d) }) : stateOf(d)}</span>
+                <span className={`text-sm font-medium ${off ? "text-[color:var(--color-danger)]" : on ? INK : ""}`}>{on ? t("la.chosenRound", { state: stateOf(d) }) : stateOf(d)}</span>
               </>
             );
             const cls = `flex h-full flex-col gap-0.5 rounded-xl px-3 py-2.5 ${on ? ON : `border ${off ? HATCH : ""}`}`;
@@ -276,7 +276,7 @@ function Plan(p: BookCabinsData & { href: (q: Record<string, string>) => string 
                 </li>
               ))}
             </ul>
-            <span aria-hidden="true" className="absolute right-3 top-1/2 hidden -translate-y-1/2 text-xs text-[color:var(--color-muted)] md:block">
+            <span aria-hidden="true" className="absolute right-3 top-1/2 hidden -translate-y-1/2 text-sm text-[color:var(--color-muted)] md:block">
               {t("la.bow")} ›
             </span>
           </div>
@@ -320,7 +320,7 @@ function Cabin({ c, on, gone, vm, pick, href }: { c: BookCabinVM; on: boolean; g
       <span className="text-[color:var(--color-muted)]">{beds(t, c.nMain)}</span>
       <span className={`mt-auto font-semibold ${on ? INK : na ? "text-[color:var(--color-muted)]" : ""}`}>{word}</span>
       {on ? (
-        <span aria-hidden="true" className="absolute right-2 top-2 grid h-5 w-5 place-items-center rounded-full bg-[color:var(--color-accent)] text-xs font-bold text-[color:var(--color-accent-fg)]">
+        <span aria-hidden="true" className="absolute right-2 top-2 grid h-5 w-5 place-items-center rounded-full bg-[color:var(--color-accent)] text-sm font-bold text-[color:var(--color-accent-fg)]">
           ✓
         </span>
       ) : null}
@@ -436,7 +436,7 @@ function Travellers({ vm, pick, summary, formQuery, path, codes }: BookCabinsDat
           </ul>
           {pick.problem === "PAX" ? (
             <p data-testid="book-pax-need" role="status" className="mt-2 rounded-xl border border-[color:var(--color-danger)] px-3 py-2.5 text-sm text-[color:var(--color-danger)]">
-              {t("la.need", { codes, n: pick.beds, contact: bookContactText(vm.shop) })}
+              {t("la.need", { codes, beds: beds(t, pick.beds), n: pick.beds, contact: bookContactText(vm.shop) })}
             </p>
           ) : (
             <p data-testid="book-pax-full" className="mt-2 flex justify-between gap-3 rounded-xl bg-[color:var(--color-surface-2)] px-3 py-2.5 text-sm">
