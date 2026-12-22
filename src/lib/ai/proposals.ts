@@ -71,6 +71,7 @@ import {
 // CRM C1.10 ▸ kind `crm.*` เดินผ่านทะเบียน op ของ REST CRM (สะพานอยู่ในโมดูล `crm/api/tools.ts`) ◂
 // POS P3.9 ▸ R1 R3 R4 R5: kind `pos.*` + void_sale (เดิม) + pos_draft_po เดินผ่านสะพานในโมดูล (`pos/api/tools.ts`) · ด่าน R3 ของ pos_create_sale ◂
 import { assertLegacySaleAllowed, dispatchPosKind, isPosKind, posDestructiveKinds, posKindAccess } from "@/lib/modules/pos/api/tools";
+import { isHrApprovalEntity } from "@/lib/modules/hr/api/caller"; // HRAPI-INT-2B ◂
 import { dispatchHrOpKind, hrActionSummary, hrDestructiveKinds, hrKindAccess, hrKindAnyOf, hrOpPreClaim, isHrOpKind, isHrSelfKind } from "@/lib/modules/hr/api/tools"; // HRAPI-0 ▸ kind `hr.*` จากทะเบียน op ของ HR ◂
 import * as scheduledSvc from "./scheduled";
 import { AVAILABLE_FEATURE, systemDef } from "@/lib/systems";
@@ -194,6 +195,7 @@ type ApprovalDecidePayload = {
   decision: "APPROVED" | "REJECTED";
   note?: string;
   expectedStep?: number; // HR LEAVE-3 ▸ R2: ขั้นที่เห็นตอนเสนอ (ข้อเสนอรุ่นเก่าไม่มี) ◂
+  notHr?: boolean; // HRAPI-INT-2B ▸ แอปที่เสนอไม่ได้รับอนุญาตเรื่องงานบุคคล ◂
 };
 type InventoryConsumePayload = { sku: string; qty: number; note?: string };
 type RewardRedeemPayload = {
@@ -1419,7 +1421,7 @@ async function dispatch(
       // ค้นจาก summary → เทียบ entityType/entityId ใน PENDING (ไม่มี field summary ในตาราง)
       const summary = String(p.requestSummary ?? "").trim();
       // POS P5.2 ▸ fix A (F1): ค้นเฉพาะคำขอที่ "คนกดยืนยัน" ตัดสินได้ (listPending · สาขาของคำขอ) — ข้อความ "มีหลายคำขอ" ไม่เปิดคำขอของสาขาอื่น ◂
-      const pending = await approvalSvc.listPending({ tenantId }, { ...m, userId: uid });
+      const pending = (await approvalSvc.listPending({ tenantId }, { ...m, userId: uid })).filter((r) => p.notHr !== true || !isHrApprovalEntity(r.entityType)); // HRAPI-INT-2B ◂
       const matched = summary
         ? pending.filter((r) => r.entityType.includes(summary) || r.entityId.includes(summary))
         : pending;
@@ -1430,6 +1432,11 @@ async function dispatch(
       }
       requestId = matched[0].id;
       expectedStep = matched[0].currentStepOrder; // HR LEAVE-3 ▸ R2: ขั้นที่เพิ่งค้นเจอ ◂
+    }
+    // HRAPI-INT-2B ▸ เสนอโดยแอปภายนอกที่คนไม่ได้อนุญาตเรื่องงานบุคคล = ไม่ตัดสินคำขอของงานบุคคลแทน ◂
+    if (p.notHr === true) {
+      const req = await prisma.approvalRequest.findFirst({ where: { id: requestId, tenantId }, select: { entityType: true } });
+      if (req && isHrApprovalEntity(req.entityType)) throw new Error("คำขอนี้เป็นงานบุคคล ซึ่งแอปที่เสนอไม่ได้รับอนุญาตให้ใช้ — ตัดสินได้ที่หน้า “อนุมัติ” ในแอปเลขา");
     }
     // decide ตรวจสิทธิ์ตาม step ด้วย (m ต้องมี userId ตอน runtime — คนกดยืนยันจริง)
     const res = await approvalSvc.decide(

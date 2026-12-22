@@ -3,7 +3,7 @@
 //   🔴 เลขผู้เสียภาษีของร้าน (เจ้าของกิจการบุคคลธรรมดา = เลขบัตรของเขา) ขึ้นการ์ดของเจ้าของร้านเท่านั้น — ไม่อยู่ใน label/คำตอบ
 import { z } from "zod";
 import { hrOpViewer } from "../actor";
-import { bahtTh, change, defineHrOp, HR_MONTH, line, type HrApiOp, type HrCardLine, type HrTargetCtx } from "../op";
+import { bahtTh, change, defineHrOp, HR_MONTH, line, typed, type HrApiOp, type HrCardLine, type HrTargetCtx } from "../op";
 import { ctxOf } from "../read-scope";
 import { serializeFilingMade } from "../serialize-statutory";
 import { assertDone, byWeight, employeeName, fingerprint, groupedTh, liveFiles, note, OWNER_WRITER, periodTh, PERSONAL_FILE, refuse, runRow, seenDigest, seesNames, STATUTORY_TEST, STATUTORY_WRITER, TH } from "../statutory-card";
@@ -153,9 +153,11 @@ async function profileNow(c: Pick<HrTargetCtx, "actor" | "ctx">): Promise<Profil
   return r.profile ?? S.EMPTY_FILING_PROFILE;
 }
 const sentOf = <T extends object>(input: T): Partial<T> => Object.fromEntries(Object.entries(input).filter(([, v]) => v !== undefined)) as Partial<T>;
-const FIELDS: readonly [keyof ProfileIn, string, ((v: unknown) => string)?][] = [
-  ["taxId", L.taxId!], ["branchNo", L.branchNo!], ["employerName", L.employerName!], ["employerAddress", L.employerAddress!], ["deptName", L.deptName!], ["rdUserId", L.rdUserId!],
-  ["ssoAccountNo", L.ssoAccountNo!], ["ssoBranchNo", L.ssoBranchNo!], ["signerName", L.signerName!], ["certPrefix", L.certPrefix!],
+/** ข้อความที่คนพิมพ์เอง = «…» */
+const human = (v: unknown): string | null => typed(v);
+const FIELDS: readonly [keyof ProfileIn, string, ((v: unknown) => string | null)?][] = [
+  ["taxId", L.taxId!], ["branchNo", L.branchNo!], ["employerName", L.employerName!, human], ["employerAddress", L.employerAddress!, human], ["deptName", L.deptName!, human], ["rdUserId", L.rdUserId!],
+  ["ssoAccountNo", L.ssoAccountNo!], ["ssoBranchNo", L.ssoBranchNo!], ["signerName", L.signerName!, human], ["certPrefix", L.certPrefix!],
   ["rdFormFlag", L.formFlag!, (v) => (v === 1 ? "สื่อบันทึกข้อมูล" : "อินเทอร์เน็ต")],
   ["rdSlashMode", L.slashMode!, (v) => (v === "EXCLUDE" ? T.slashExclude : T.slashDash)],
   ["ssoEncoding", L.encoding!, (v) => (v === "UTF8" ? "UTF-8" : "TIS-620")],
@@ -257,7 +259,7 @@ const person = defineHrOp({
       const cur = await personNow(c);
       const i = raw as PersonIn;
       return [
-        ...PERSON_FIELDS.filter(([k]) => i[k] !== undefined).map(([k, label]) => change(k, label, cur?.[k], i[k])),
+        ...PERSON_FIELDS.filter(([k]) => i[k] !== undefined).map(([k, label]) => change(k, label, typed(cur?.[k]), typed(i[k]))),
         note("ใช้ในแบบ ภ.ง.ด.1 / 1ก / สปส.1-10 และ 50 ทวิ ที่สร้างหลังจากนี้ — ต้องตรงกับบัตรประชาชน"),
         note("ไม่เปลี่ยนชื่อในทะเบียนพนักงาน เลขบัตร หรือที่อยู่ · ไฟล์แบบยื่นที่สร้างไว้ด้วยชื่อเดิมต้องสร้างใหม่"),
       ];

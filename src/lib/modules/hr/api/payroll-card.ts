@@ -11,7 +11,7 @@ import { payrollHoursFactsAs, payrollRunFactsAs, payrollRunPayAccountsAs, payrol
 import { dayLabel, periodLabel } from "../period-label";
 import { hrExpected, hrOpViewer } from "./actor";
 import { hrNotFound, hrResultRefusal } from "./http-errors";
-import { bahtTh, line, type HrBasis, type HrCardLine, type HrTarget, type HrTargetCtx } from "./op";
+import { bahtTh, line, typed, type HrBasis, type HrCardLine, type HrTarget, type HrTargetCtx } from "./op";
 
 export const periodTh = (k: string): string => `${periodLabel(k, "th")} (${k})`;
 export const yearTh = (day: string): string => `ปีภาษี ${Number(day.slice(0, 4)) + 543}`;
@@ -19,7 +19,7 @@ export const dayTh = (day: string): string => `${dayLabel(day, "th")} (${day})`;
 export const todayBkk = (now = new Date()): string => new Date(now.getTime() + 7 * 3_600_000).toISOString().slice(0, 10);
 /** บรรทัดที่ไม่ใช่ช่องของ input */
 export const info = (th: string): HrCardLine => ({ f: [], th });
-/** รายชื่อสั้น ๆ — ตัดแล้วบอกจำนวนที่เหลือเสมอ */
+/** รายชื่อสั้น ๆ (ผู้เรียกใส่ typed() ให้ชื่อแล้ว) — ตัดแล้วบอกจำนวนที่เหลือเสมอ */
 export const some = (names: readonly string[], max = 5): string => `${names.slice(0, max).join(", ")}${names.length > max ? ` และอีก ${names.length - max} คน` : ""}`;
 /** ชื่อบัญชีเงินของร้านมักมีเลขบัญชีพิมพ์ไว้ ⇒ เหลือ 4 ตัวท้าย */
 export const maskDigits = (s: string): string => s.replace(/\d(?:[\d\- ]{4,}\d)/g, (m) => `•••${m.replace(/\D/g, "").slice(-4)}`);
@@ -75,7 +75,7 @@ export const engineTh = (e: 1 | 2): string => (e === 1 ? "เครื่อง�
 export function runLines(f: PayrollRunFacts): HrCardLine[] {
   return [
     info(`สถานะ: ${STATUS_TH[f.status] ?? f.status} · ${engineTh(f.engine)}`),
-    info(`พนักงาน: ${f.count} คน${f.units.length ? ` — ${f.units.slice(0, 6).map((u) => `${u.name} ${u.count}`).join(" · ")}${f.units.length > 6 ? ` · อีก ${f.units.length - 6} สาขา` : ""}` : ""}`),
+    info(`พนักงาน: ${f.count} คน${f.units.length ? ` — ${f.units.slice(0, 6).map((u) => `${typed(u.name) ?? "สาขาที่ไม่มีชื่อ"} ${u.count}`).join(" · ")}${f.units.length > 6 ? ` · อีก ${f.units.length - 6} สาขา` : ""}` : ""}`),
     info(`รวมจ่ายสุทธิ: ${bahtTh(f.netSatang)}`),
     info(`ยอดก่อนภาษี/ประกันสังคม (ค่าจ้างฐาน + เพิ่ม − หัก): ${bahtTh(f.grossSatang)}`),
     info(`รายการเพิ่ม ${bahtTh(f.addSatang)} · รายการหัก ${bahtTh(f.deductSatang)}`),
@@ -101,7 +101,7 @@ export async function ownRunTh(c: HrTargetCtx): Promise<string | null> {
 /** สิ่งที่จะลงบัญชีเมื่ออนุมัติ — รุ่นเดิมลงครั้งเดียวและตัดเงินฝากทันที · รุ่นใหม่ตั้งค้างจ่ายก่อน */
 export function approvePostingLine(f: PayrollRunFacts): HrCardLine {
   const { posting: p } = f;
-  const book = p.bookId ? `สมุด ${p.bookName ?? "ที่เชื่อมไว้"}` : "";
+  const book = p.bookId ? `สมุด ${typed(p.bookName) ?? "ที่เชื่อมไว้"}` : "";
   if (f.engine === 1)
     return info(
       p.bookId
@@ -188,7 +188,7 @@ export async function payPlan(c: Pick<HrTargetCtx, "actor" | "ctx" | "params" | 
   // คำนวณใหม่ (recalc) ไม่มีการจ่าย แต่บริการถามบัญชีก่อนถึงด่านปีภาษี ⇒ ส่งบัญชีที่ใช้ได้ของสมุดไป ไม่ถูกใช้ลงรายการใด
   const id = asked ?? (accs.accounts.some((a) => a.id === set.payFinanceAccountId) || !recalc ? set.payFinanceAccountId : (accs.accounts[0]?.id ?? null));
   const acc = accs.accounts.find((a) => a.id === id);
-  if (!acc) refuse("PAY_ACCOUNT", `${H37_TEXT.payAccount}${isPerson(c.actor) && accs.accounts.length ? ` — ที่เลือกได้: ${accs.accounts.slice(0, 8).map((a) => `${maskDigits(a.name)} (id ${a.id})`).join(" · ")}` : ""}`);
+  if (!acc) refuse("PAY_ACCOUNT", `${H37_TEXT.payAccount}${isPerson(c.actor) && accs.accounts.length ? ` — ที่เลือกได้: ${accs.accounts.slice(0, 8).map((a) => `${typed(maskDigits(a.name))} (id ${a.id})`).join(" · ")}` : ""}`);
   if (recalc && year !== plannedYear) await assertRecalc(c, f, paidOn);
   return { f, way: "BOOKED", paidOn, accountId: acc!.id, accountName: maskDigits(acc!.name), crossYear: year !== plannedYear, v1YearTh: null };
 }
@@ -203,8 +203,8 @@ export function payLines(p: PayPlan): HrCardLine[] {
   if (p.way === "BOOKED")
     return [
       line("paidOn", "วันที่จ่ายจริง", `${dayTh(p.paidOn!)} · ${yearTh(p.paidOn!)}`),
-      line("financeAccountId", "จ่ายจากบัญชี", p.accountName),
-      info(`ลงบัญชีในสมุด ${f.booked?.name ?? "ของรอบนี้"}: ล้างเงินเดือนค้างจ่ายและตัดเงินออกจากบัญชีนี้ ${bahtTh(f.netSatang)}`),
+      line("financeAccountId", "จ่ายจากบัญชี", typed(p.accountName)),
+      info(`ลงบัญชีในสมุด ${typed(f.booked?.name) ?? "ของรอบนี้"}: ล้างเงินเดือนค้างจ่ายและตัดเงินออกจากบัญชีนี้ ${bahtTh(f.netSatang)}`),
     ];
   const booked = f.engine === 1 && f.hasEntry;
   return [

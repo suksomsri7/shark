@@ -43,6 +43,19 @@ async function liveGrant(tenantId: string, grantId: string, userId: string): Pro
   return { skills: Array.isArray(g.skills) ? (g.skills as unknown[]).filter((x): x is string => typeof x === "string") : null, propose: g.scope.split(/\s+/).includes("leka:propose") };
 }
 
+/** คำขอในสายอนุมัติที่เป็นงานบุคคล (ApprovalRequest.entityType = ชื่อตารางของ HR: HrLeave · HrShiftSwapRequest · HrTimeCorrection …) */
+export const isHrApprovalEntity = (entityType: string): boolean => /^hr([A-Z._]|$)/i.test(entityType);
+/**
+ * มติผู้คุม (HRAPI-INT-2B) ▸ แอปที่คนเชื่อมด้วย OAuth แต่ไม่ได้ติ๊กงานบุคคล ต้องไม่รู้ว่ามีคำขอของงานบุคคลรออยู่ (จำนวน · รหัส · วันที่ · ยอด)
+ *   — ใช้กับเครื่องมือของแพลตฟอร์มที่รวมคำขอทุกชนิด (approvals_pending · approval_decide) · คนในแอป / ไม่ได้มาทางการเชื่อม = ไม่ซ่อน
+ *   ติ๊ก "งานบุคคล" หรือ "เวลาและการลา" = เห็น (คำขอที่เข้าสายอนุมัติวันนี้ = ลา · สลับกะ · แก้เวลา)
+ */
+export async function hrApprovalsHidden(tc: Pick<HrCallerCtx, "tenantId" | "person" | "grant">): Promise<boolean> {
+  if (!tc.grant) return false;
+  const g = tc.person ? await liveGrant(tc.tenantId, tc.grant.grantId, tc.person.userId) : null;
+  return !g || !(hrGrantHasSkill(g.skills, "hr") || hrGrantHasSkill(g.skills, "hr_time"));
+}
+
 export async function hrCallerOf(tc: HrCallerCtx, need: { skill: string; write: boolean }): Promise<HrCaller> {
   if (tc.key) return { ok: true, grantId: null, card: "name", sensitive: async () => true, sensitiveReply: async () => true, kind: async () => "key" };
   let priv: Promise<boolean> | null = null;

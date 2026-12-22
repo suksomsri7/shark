@@ -11,8 +11,8 @@ const SUITE = "qc-hr-api-9-pending";
 const SLUG_PREFIX = "qc-hr-api9p-";
 const ON = process.env.QC_INTEGRATED !== "0"; // HRAPI-INT-2: platform edits are in — enforced by default
 const CHECKS = `
-INT4|C|[db] inbox DTO for the OWNER who may approve: payer account starting with 0, employer SSO account starting with 0 and a preset constant starting with 0 are readable in full (not masked as phone numbers)
-INT5|C|[db] OWNER sends 5 HR proposals back with a reason (once only / remember as rule): AiTrainingSample and AiLesson rows hold no account number, tax id, employer or signer name, employee name, void reason or amount; no "before" copy
+INT4|C|[db] OWNER who may approve: payer account starting with 0, employer SSO account starting with 0 and a preset constant starting with 0 are readable in full in the full-card reader (inboxProposalFull — ORACLE-EDIT (HRAPI-INT-2B): main's inbox); the row keeps them masked and the approve door demands the full card
+INT5|C|[db] OWNER sends 5 pay or private HR proposals back with a reason (once only / remember as rule): no training sample, no lesson and no shop memory at all (ORACLE-EDIT (HRAPI-INT-2B): controller ruling 22 Dec — before: rows without content) · a plain HR proposal sent back with a rule does store them, without the card or the input
 Z1|C|no residue
 `.trim().split("\n").map((l) => {
   const [id, sv, t] = l.split("|");
@@ -48,7 +48,9 @@ async function db(): Promise<void> {
     const full = (await prop(p.proposalId)).summary as string;
     const item = ((await INBOX.inboxForUser(W.owner.id, { tenantId: TA })) as Any[]).find((x) => x.id === p.proposalId);
     if (!full.includes(secret)) bad.push(`${o}: fixture`);
-    if (!item?.canApprove || !item.summary.includes(secret)) bad.push(`${o}: canApprove=${item?.canApprove} ${String(item?.summary).slice(0, 200)}`);
+    const m = await w.mem(W.owner);
+    const card = await INBOX.inboxProposalFull(TA, m, W.owner.id, p.proposalId);
+    if (!item?.canApprove || card?.summary !== full || item.requiresFullView !== true || item.summary.includes(secret) || !(await INBOX.needsFullView(TA, m, W.owner.id, p.proposalId))) bad.push(`${o}: canApprove=${item?.canApprove} row=${String(item?.summary).slice(0, 120)} card=${String(card?.summary).slice(0, 200)}`);
   }
   chk("INT4", bad.length === 0, "readable", bad.join(" | ") || "ok");
 
@@ -66,7 +68,13 @@ async function db(): Promise<void> {
   const secrets = [...Object.values(ZERO), PAYER.taxId, PAYER.ssoAccountNo, ...Object.values(NID), "ลับเฉพาะ", "นางลับ", "นามสกุลลับ", "ลับสุดยอด", "เอกชัย", "บาท", "หนึ่งดี"];
   const leaked = secrets.filter((s) => text.includes(s));
   const before = samples.filter((s) => s.stepsJson?.before !== null && s.stepsJson?.before !== undefined).length;
-  ck("INT5", { sent: sent.every((r) => r.ok), rows: samples.length >= ids.length && lessons.length >= 2, clean: leaked.length === 0, before: before === 0 }, `${JSON.stringify(sent)} samples=${samples.length} lessons=${lessons.length} before=${before} leaked=${leaked}`);
+  const facts = await P.aiMemory.count({ where: { tenantId: TA } });
+  const states = ((await P.aiProposal.findMany({ where: { id: { in: ids } } })) as Any[]).map((x) => x.status);
+  // positive control: ordinary HR work does store them — so the zero above is the rule, not a dead recorder
+  const plain = await tool(W.owner, nm("holidays.create"), { date: "2027-03-03", name: "วันหยุดทดสอบ", kind: "SHOP" });
+  const back = await TEACH.rejectFor(ctx, plain.proposalId ?? "", { note: "กติกาวันหยุดของร้าน", remember: "RULE" });
+  const [s2, l2, f2] = [(await P.aiTrainingSample.findMany({ where: { tenantId: TA } })) as Any[], (await P.aiLesson.findMany({ where: { tenantId: TA } })) as Any[], await P.aiMemory.count({ where: { tenantId: TA } })];
+  ck("INT5", { sent: sent.every((r) => r.ok && !r.memoryId) && states.every((x) => x === "REJECTED"), none: samples.length === 0 && lessons.length === 0 && facts === 0, clean: leaked.length === 0, before: before === 0, control: back.ok && s2.length === 1 && l2.length === 1 && f2 === 1 && s2[0].stepsJson?.before === null && !JSON.stringify(l2).includes("วันหยุดทดสอบ") }, `${JSON.stringify(sent)} samples=${samples.length} lessons=${lessons.length} facts=${facts} leaked=${leaked} control=${JSON.stringify([plain, back, s2.length, l2.length, f2])}`);
 }
 
 let crashed = "";
@@ -76,7 +84,7 @@ try {
   crashed = `${errText(e)} ${e instanceof Error ? (e.stack ?? "").split("\n").slice(1, 5).join(" ") : ""}`;
   console.log(`💥 ${crashed}`);
 }
-for (const m of ["aiTrainingSample", "aiLesson"]) await P[m].deleteMany({ where: { tenantId: { in: fx.tenants } } });
+for (const m of ["aiTrainingSample", "aiLesson", "aiMemory"]) await P[m].deleteMany({ where: { tenantId: { in: fx.tenants } } });
 const keys = ((await fx.rawRows(`SELECT "id" FROM "ApiKey" WHERE "tenantId" = ANY($1::text[])`, fx.tenants)) ?? []).map((r: Any) => String(r.id));
 for (const id of keys) await fx.rawRows(`DELETE FROM "ChatRateBucket" WHERE "key" LIKE $1`, `%:${id}`);
 await sweepTenants(P, fx.tenants);

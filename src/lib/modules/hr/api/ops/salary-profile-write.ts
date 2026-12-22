@@ -3,7 +3,7 @@
 //   ช่องที่ไม่ส่ง = คงเดิม (รวมเลขผู้เสียภาษีที่เก็บไว้) · การอ่าน-เทียบ-เขียนอยู่ใต้ล็อกแถวเดียวกัน (setSalaryProfileAs) ⇒ สองคนแก้พร้อมกันไม่ทับกัน
 import { z } from "zod";
 import { hrExpected, hrOpViewer } from "../actor";
-import { bahtTh, change, defineHrOp, line, payView, type HrApiOp, type HrCardLine, type HrTargetCtx } from "../op";
+import { bahtTh, change, defineHrOp, line, payView, typed, type HrApiOp, type HrCardLine, type HrTargetCtx } from "../op";
 import { info, isPerson, must, refuse, targetOf } from "../payroll-card";
 import { ctxOf } from "../read-scope";
 import { serializeSalarySaved } from "../serialize-payroll-write";
@@ -50,7 +50,7 @@ const salaryProfilePut = defineHrOp({
     target: async (c) => {
       const p = await now(c);
       if (p.ok && p.ended && c.actor.kind === "user") return { ok: false, gone: true }; // พ้นสภาพหลังเสนอ = ล้มครั้งเดียว · ตอนเสนอ = card บอกเหตุผล
-      return targetOf(p, () => `${(p as SalaryProfileNow).name}${(p as SalaryProfileNow).unitName ? ` · ${(p as SalaryProfileNow).unitName}` : ""}`);
+      return targetOf(p, () => `${typed((p as SalaryProfileNow).name) ?? "ไม่มีชื่อ"}${(p as SalaryProfileNow).unitName ? ` · ${typed((p as SalaryProfileNow).unitName) ?? ""}` : ""}`);
     },
     card: async (i, c) => {
       const p = await now(c);

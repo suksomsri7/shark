@@ -16,14 +16,14 @@ C1|consent page data: 4 HR topics shown apart, never ticked, Thai and English te
 C2|consent result: nothing sent = no HR topic · picked = stored with the mark · a topic the person cannot use, the mark alone or a made-up id is dropped
 C3|old connections (systems null, or "hr" ticked before this page) get no HR tool in the list and every call is refused, other systems still work · the list of connections does not show HR for them
 V1|the viewer is the person, not the owner: a branch manager's app sees exactly what that manager sees in the app (staff of one branch), has no tool that reads pay, and cannot read a payslip
-W1|a proposal by a connected app: the app gets only the head (work + name), our card is whole, payload and room name the person and the connection, the approvals box marks it external and wants the whole card · another person cannot confirm · the person can, and the app has no tool to confirm
+W1|a proposal by a connected app: the app gets only the name of the work (ORACLE-EDIT (HRAPI-INT-2B): no target name), our card is whole, payload and room name the person and the connection, the approvals box marks it external and wants the whole card · another person cannot confirm · the person can, and the app has no tool to confirm
 W2|hand-written HR proposals: the app gets only the name of the work and how many were skipped
 R1|read-only connection: no writing HR tool in the list, call refused at the door, and refused again inside HR code
 S1|self-service seam: an app reads and proposes for the person it is connected to · the owner cannot confirm it · the person can and it runs as that person · person ops never open to a key
 L1|call log: HR pay, private and own-record tools keep neither arguments nor what the user typed, on the connection path and the key path · a plain HR tool keeps both · an internal error of a secret tool opens a case without what the user typed
 D1|dead origin: proposal of a disconnected app and of a revoked key are refused once with the platform's text, stay PENDING, and HR writes no second refusal · a key that only lost its scope is refused by HR's own check
 O1|ending employment cuts the person's connected apps after the write (token refused at once) and the card says so · keeping the app access keeps them and the card says nothing · the cut runs after the write and cannot turn a finished write into a failure
-T1|sending an HR card back: the note is kept as training only when the work has no pay and nothing private · "remember as a rule" for pay or private work stores no shop memory and no lesson
+T1|sending an HR card back: a training row (and the note) is kept only when the work has no pay and nothing private (ORACLE-EDIT (HRAPI-INT-2B): pay/private = no row at all) · "remember as a rule" for pay or private work stores no shop memory and no lesson
 I1|digits that start with 0 on a short HR card: the row is masked but asks for the whole card, and the person who may approve reads them there · another module's short masked card keeps main's rule
 U1|names shown to people: server label for hr.* kinds · mobile two-step wording is neutral for hr.* and unchanged for others · web button is below the whole text, not sticky
 Z1|no residue
@@ -139,7 +139,7 @@ async function db(): Promise<void> {
     const staffChoices = ((await CHOICE.skillChoicesFor(U.staff.id, TA)).skills as Any[]).map((s) => s.id);
     ck("C1", {
       ids: HRS.every((x) => hr.some((s) => s.id === x)), off: hr.every((s) => !s.defaultOn) && !ch.defaults.some((x: string) => CON.isHrSkillId(x)), others: rest.some((s) => s.defaultOn) && rest.every((s) => !s.descEn),
-      text: /เงินเดือน/.test(by.hr_payroll) && /Salaries/.test(by.hr_payroll) && /เหตุผล/.test(by.hr_time) && /reasons/.test(by.hr_time) && CON.HR_CONSENT_TEXT.hr_self.th === "สลิปเงินเดือน ใบเตือน เหตุผลการลา ตารางงานของคุณ", number: page === real,
+      text: /เงินเดือน/.test(by.hr_payroll) && /Salaries/.test(by.hr_payroll) && /เหตุผล/.test(by.hr_time) && /reasons/.test(by.hr_time) && [/สลิปเงินเดือน/, /หนังสือรับรอง/, /ใบเตือน/, /เหตุผล/, /เวลาเข้าออก/, /เพื่อนร่วมงาน/].every((x) => x.test(CON.HR_CONSENT_TEXT.hr_self.th)) /* ORACLE-EDIT (HRAPI-INT-2B): the text names everything hr_me_* reads */, number: page === real,
       form: form.includes('data-testid="oauth-consent-skill-group-hr"') && form.includes("HR_CONSENT_NOTICE.th") && form.includes("HR_CONSENT_NOTICE.en") && /ส่งออกจากเลขา/.test(CON.HR_CONSENT_NOTICE.th) && !/setPicked[^;]*inHrGroup/.test(form), staff: staffChoices.includes("hr_self") && !staffChoices.includes("hr_payroll"),
     }, JSON.stringify([page, real, by, ch.defaults, staffChoices]).slice(0, 900));
     const [none, staffTry, markOnly] = [await connect(payer, null), await connect(U.staff, ["hr_payroll", "hr_self", "hr_nope"]), await connect(payer, [MARK, "knowledge"])];
@@ -181,7 +181,7 @@ async function db(): Promise<void> {
     const names = await list(gPay);
     const grant = await P.mcpOAuthGrant.findUnique({ where: { id: gPay.id } });
     ck("W1", {
-      head: String(r.s?.summary).includes("สิ้นสุดการจ้าง") && r.s.summary.includes(name.split(" ")[0]!) && r.s.summary.split("\n").length === 1, hidden: !/เลิกจ้าง|วันสุดท้าย|เงินเดือน|PIN/.test(r.text), card: /เหตุผล: เลิกจ้าง/.test(row?.summary) && row.summary.split("\n").length > 5, full: full?.summary === row?.summary,
+      head: r.s?.summary === "สิ้นสุดการจ้าง" && !r.text.includes(name.split(" ")[0]!), hidden: !/เลิกจ้าง|วันสุดท้าย|เงินเดือน|PIN/.test(r.text), card: /เหตุผล: เลิกจ้าง/.test(row?.summary) && row.summary.split("\n").length > 5, full: full?.summary === row?.summary,
       payload: row?.payload?.requestedByUserId === payer.id && row?.payload?.viaGrantId === gPay.id && !row?.payload?.proposedByKeyId, room: row?.conversationId === grant?.conversationId, box: item?.origin?.kind === "external_app" && item?.requiresFullView === true && item?.canApprove === true && dtoRow?.kindLabel === "สิ้นสุดการจ้าง",
       other: !other.ok && !ownersBox && st === "PENDING", second: second.needsSecondConfirm === true, person: done.ok && (await P.hrEmployee.findUnique({ where: { id: e } })).active === false, noConfirmTool: !names.some((x) => /confirm_proposal|approve_proposal|execute/.test(x)),
     }, JSON.stringify([r.s, row?.payload, item, other, done]).slice(0, 1200));
@@ -289,7 +289,7 @@ async function db(): Promise<void> {
     const secret = await send("hr_leaves_create", { employeeId: E.e1, policyId: polP, fromDate: addDay(today, 18), toDate: addDay(today, 18) });
     const facts = await P.aiMemory.count({ where: { tenantId: TA } });
     const plain = await send("hr_qs_code", { acct: "55" });
-    ck("T1", { secret: secret.r.ok && !secret.r.memoryId && !!secret.s && secret.s.editedReply === null && canon(secret.s.stepsJson) === canon({ before: null, after: null }) && !secret.l && facts === 0, plain: plain.r.ok && !!plain.r.memoryId && plain.s?.editedReply?.includes("ข้อความตีกลับ") && canon(plain.s.stepsJson) === canon({ before: null, after: null }) && plain.l?.example === "", kinds: ["hr.payrollRuns.confirmBranch", "hr.notes.create", "hr.unknown.op", "hr_flag_pattern"].every(BR.isHrSecretKind) && !BR.isHrSecretKind("hr.roster.generate") && !BR.isHrSecretKind("kanban.cards.create") }, JSON.stringify([secret.p, secret.r, secret.s?.editedReply, secret.l, plain.p, plain.r, plain.s?.editedReply]).slice(0, 900));
+    ck("T1", { secret: secret.r.ok && !secret.r.memoryId && secret.s === null && !secret.l && facts === 0, plain: plain.r.ok && !!plain.r.memoryId && plain.s?.editedReply?.includes("ข้อความตีกลับ") && canon(plain.s.stepsJson) === canon({ before: null, after: null }) && plain.l?.example === "", kinds: ["hr.payrollRuns.confirmBranch", "hr.notes.create", "hr.unknown.op", "hr_flag_pattern"].every(BR.isHrSecretKind) && !BR.isHrSecretKind("hr.roster.generate") && !BR.isHrSecretKind("kanban.cards.create") }, JSON.stringify([secret.p, secret.r, secret.s?.editedReply, secret.l, plain.p, plain.r, plain.s?.editedReply]).slice(0, 900));
   }
   // ── I1 ──
   {

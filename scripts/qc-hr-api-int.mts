@@ -11,7 +11,7 @@ Y2|the text of a note that holds « or » is refused (the card could not show it
 P1|hr_leaves_create names a person and a leave type: refused in a room with other people with the private-content text (no word about pay), proposed in the own chat, REST by a key unchanged
 G1|[pay] a key makes a very lenient shift: no way for it to become effective without a person — published entry update, delete, publish, weekly schedule and shift times are 403 or tool-only, a draft on it changes no pay · after a person confirms the move the lateness is gone
 C1|corrections.create ADD: somebody else adds a punch to that day while the card waits = FAILED, nothing written · CHANGE of a punch that was changed meanwhile = FAILED
-T1|rejecting an HR proposal with a rule: the training sample keeps kind and outcome but neither the input, the card nor (private work · ORACLE-EDIT HRAPI-SYNC) the typed note, and no lesson is stored · another module's outcome still keeps its input
+T1|rejecting a private HR proposal with a rule stores nothing: no training sample (ORACLE-EDIT (HRAPI-INT-2B) controller ruling: before, a content-free row), no lesson · another module's outcome still keeps its input
 T2|which HR tools are secret (money or private) · the assistant turn that used one is not recorded as a sample · other modules' tools are not affected
 M1|MCP call log: intent of a private or money HR tool is not stored, intent of a plain HR tool is
 D1|second confirmation of an HR kind: neutral note, label of the op for the web card, no "delete for good" wording · other modules keep theirs
@@ -150,7 +150,7 @@ async function db(): Promise<void> {
     const viaCrmDoor = await LEARN.recordOutcome(TA, { proposalId: "qc-hr2", conversationId: "", kind: "hr.employees.offboard", outcome: "APPROVED", before: { note: secret }, after: { note: secret } });
     void viaCrmDoor;
     const all = JSON.stringify([await P.aiTrainingSample.findMany({ where: { tenantId: TA } }), await P.aiLesson.findMany({ where: { tenantId: TA } })]);
-    ck("T1", { rejected: r.ok, sample: sample?.outcome === "REJECTED" && sample.editedReply === null && canon(sample.stepsJson) === canon({ before: null, after: null }), lesson: !lesson, clean: !all.includes(secret), control: other?.stepsJson?.before?.title === "งานอื่น" }, JSON.stringify([r, sample, lesson, other?.stepsJson]).slice(0, 900));
+    ck("T1", { rejected: r.ok, sample: sample === null, hook: all.includes("hr.employees.offboard"), lesson: !lesson, clean: !all.includes(secret), control: other?.stepsJson?.before?.title === "งานอื่น" }, JSON.stringify([r, sample, lesson, other?.stepsJson]).slice(0, 900));
     for (const t of ["AiTrainingSample", "AiLesson"]) await D.fx.rawRows(`DELETE FROM "${t}" WHERE "tenantId" = $1`, TA);
   }
   // ── M1 ──

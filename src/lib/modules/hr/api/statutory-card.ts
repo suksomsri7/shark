@@ -9,7 +9,7 @@ import { bankGateOf } from "../bank-files/service";
 import { dayLabel, periodLabel } from "../period-label";
 import type { HrOpMeta, HrTargetCtx, HrViewer } from "./access";
 import { hrExpected } from "./actor";
-import { bahtTh, type HrCardLine } from "./card";
+import { bahtTh, typed, type HrCardLine } from "./card";
 import { hrForbidden, hrNotFound, hrResultRefusal, RESULT_CODE_HINT } from "./http-errors";
 
 export const STATUTORY_TEST = "qc-hr-api-9";
@@ -57,7 +57,11 @@ export const liveFiles = (items: readonly { expiresAt: string }[]): number => it
 // ── แถวที่การ์ดต้องรู้ ──
 const dbOf = (c: HrTargetCtx) => tenantDb(c.ctx);
 export const runRow = (c: HrTargetCtx, runId: string) => dbOf(c).hrPayrollRun.findFirst({ where: { id: runId }, select: { id: true, periodKey: true, status: true, payDate: true } });
-export const employeeName = async (c: HrTargetCtx, id: string): Promise<string | null> => (await dbOf(c).hrEmployee.findFirst({ where: { id }, select: { name: true } }))?.name ?? null;
+/** ชื่อพนักงานสำหรับหัว/บรรทัดการ์ด = «ชื่อ» (คนพิมพ์เอง) · ไม่พบ = null */
+export const employeeName = async (c: HrTargetCtx, id: string): Promise<string | null> => {
+  const e = await dbOf(c).hrEmployee.findFirst({ where: { id }, select: { name: true } });
+  return e ? (typed(e.name) ?? "ไม่มีชื่อ") : null;
+};
 
 // ── ข้อความ (ป้ายชุดเดียวกับหน้าจอ) ──
 export const TH = { bank: thMessages.hr.bank, filing: thMessages.hr.filing, cert: thMessages.hr.salaryCert };
@@ -78,7 +82,7 @@ export function groupedTh(rows: readonly GroupRow[], max: number, o: { names?: b
   const by = new Map<string, string[]>();
   const sum = new Map<string, number>();
   for (const r of rows) {
-    by.set(r.cause, [...(by.get(r.cause) ?? []), ...(r.name === null ? [] : [r.name || "ไม่ทราบชื่อ"])]);
+    by.set(r.cause, [...(by.get(r.cause) ?? []), ...(r.name === null ? [] : [typed(r.name) ?? "ไม่ทราบชื่อ"])]);
     if (r.satang !== undefined) sum.set(r.cause, (sum.get(r.cause) ?? 0) + r.satang);
   }
   const text = (shown: number): string =>

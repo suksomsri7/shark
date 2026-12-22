@@ -5,7 +5,7 @@ import { z } from "zod";
 import { withExtra } from "@/lib/api/respond";
 import { tenantDb } from "@/lib/core/db";
 import { auditPayRead, hrOpViewer } from "../actor";
-import { bahtTh, defineHrOp, line, type HrApiOp, type HrCardLine, type HrTargetCtx } from "../op";
+import { bahtTh, defineHrOp, line, typed, type HrApiOp, type HrCardLine, type HrTargetCtx } from "../op";
 import { ctxOf } from "../read-scope";
 import { serializeBulk, serializeTaxCertRow } from "../serialize-statutory";
 import { assertDone, assertSeen, dayTh, employeeName, fingerprint, groupedTh, note, OWNER_WRITER, periodTh, refuse, seenDigest, seesNames, STATUTORY_TEST, STATUTORY_WRITER, TH, yearTh } from "../statutory-card";
@@ -182,7 +182,7 @@ const voidTax = defineHrOp({
       const r = await taxRow(c);
       return [
         ...(r ? [note(`ปีภาษี ${yearTh(r.taxYear)} · แบบ${KIND_TH[r.kind as "ANNUAL"] ?? r.kind} · ออกเมื่อ ${dayTh(r.issuedAt)}`)] : []),
-        line("voidReason", TH.filing.voidReason, raw.voidReason),
+        line("voidReason", TH.filing.voidReason, typed(raw.voidReason)),
         note(`ยกเลิกแล้วกู้คืนไม่ได้ · ${NUMBER_KEPT} · ถ้าส่งใบให้พนักงานไปแล้วต้องแจ้งเขาเอง`),
       ];
     },
@@ -378,7 +378,7 @@ const voidSalary = defineHrOp({
       const r = await salaryRow(c, c.params.certId ?? "");
       return [
         ...(r ? [note(`${TH.cert.purpose}: ${PURPOSE_TH[r.purpose] ?? r.purpose} · ออกเมื่อ ${r.issuedAt ? dayTh(r.issuedAt) : "ไม่ทราบ"}`)] : []),
-        line("voidReason", TH.cert.voidReason, raw.voidReason),
+        line("voidReason", TH.cert.voidReason, typed(raw.voidReason)),
         note(`ยกเลิกแล้วกู้คืนไม่ได้ · ${NUMBER_KEPT} · ผู้ที่ได้รับเอกสารไปแล้วยังถือสำเนาอยู่`),
       ];
     },

@@ -9,7 +9,7 @@ import { hrExpected, hrOpViewer } from "../actor";
 import type { HrViewer } from "../access";
 import { dayTh, info, isPerson, refuse } from "../adjust-card";
 import { hrForbidden, hrNotFound, hrUnprocessable } from "../http-errors";
-import { allBranches, bahtTh, change, defineHrOp, gates, HR_DAY, line, payView, type HrApiOp, type HrCardLine, type HrTarget, type HrTargetCtx } from "../op";
+import { allBranches, bahtTh, change, defineHrOp, gates, HR_DAY, line, payView, personTh, typed, type HrApiOp, type HrCardLine, type HrTarget, type HrTargetCtx } from "../op";
 import { ctxOf } from "../read-scope";
 import { serializeOpeningBulk, serializeOpeningSaved } from "../serialize-adjust";
 import type { OpeningFail, OpeningRowDto } from "../../payroll-opening";
@@ -72,7 +72,7 @@ async function oneTarget(c: HrTargetCtx): Promise<HrTarget> {
   const row = (await rowsOf(c, taxYear)).get(id);
   if (!row) return { ok: false };
   await assertNotOwn(c, await hrOpViewer(c.actor), [id]);
-  return { ok: true, label: `${row.name}${row.code ? ` (${row.code})` : ""} · ปีภาษี ${taxYear + 543}`, covers: ["taxYear"] };
+  return { ok: true, label: `${personTh(row)} · ปีภาษี ${taxYear + 543}`, covers: ["taxYear"] };
 }
 const saveArgs = (employeeId: string, taxYear: number, v: OpeningInput, rev: number) => ({ employeeId, taxYear, asOfDay: v.asOfDay, months: v.months, incomeSatang: v.incomeSatang, whtSatang: v.whtSatang, ssoSatang: v.ssoSatang, expectRev: rev || null });
 async function dryOne(c: HrTargetCtx, v: OpeningInput, rev: number): Promise<readonly string[]> {
@@ -175,7 +175,7 @@ async function bulkCheck(c: HrTargetCtx, rows: Map<string, OpeningRowDto>): Prom
   const [bad, high, used]: [string[], Set<string>, Set<string>] = [[], new Set(), new Set()];
   for (const [n, r] of bulkRows(c).entries()) {
     const row = rows.get(r.employeeId);
-    const at = `แถวที่ ${n + 1}${names && row ? ` (${row.name})` : ""}`;
+    const at = `แถวที่ ${n + 1}${names && row ? ` (${typed(row.name) ?? "ไม่มีชื่อ"})` : ""}`;
     if (used.has(r.employeeId)) bad.push(`${at}: พนักงานซ้ำกับแถวก่อนหน้า`);
     else if (!row) bad.push(`${at}: ไม่พบพนักงานคนนี้ในรายชื่อของปีนี้`);
     else if (!same(row, r)) {
@@ -218,8 +218,8 @@ const putBulk = defineHrOp({
         info("ตัวเลขเรียงเป็น เงินได้ / ภาษีหัก ณ ที่จ่าย / ประกันสังคม (บาท)"),
         ...list.map((r) => {
           const row = rows.get(r.employeeId)!;
-          if (same(row, r)) return line("rows", row.name, `${figTh(r)} (เท่าเดิม ไม่บันทึกซ้ำ)`);
-          return line("rows", row.name, `${row.opening ? `${figTh(row.opening)} → ` : "ใหม่ "}${figTh(r)}${high.has(r.employeeId) ? " (ระวัง ปสส. เกินเพดาน)" : ""}`);
+          if (same(row, r)) return line("rows", typed(row.name) ?? "ไม่มีชื่อ", `${figTh(r)} (เท่าเดิม ไม่บันทึกซ้ำ)`);
+          return line("rows", typed(row.name) ?? "ไม่มีชื่อ", `${row.opening ? `${figTh(row.opening)} → ` : "ใหม่ "}${figTh(r)}${high.has(r.employeeId) ? " (ระวัง ปสส. เกินเพดาน)" : ""}`);
         }),
         ...(await filedLines(c, Number(i.taxYear))),
         ...downstream(Number(i.taxYear)),

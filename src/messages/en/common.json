@@ -46,13 +46,13 @@
         "hr-operate": "File leave, plus write the draft roster, file overtime and cancel waiting requests directly. Publishing the roster, correcting time, clocking someone in or out, and approving or rejecting requests are only proposed — a person in the shop must confirm (no pay data)",
         "hr-admin": "Day-to-day work, plus add employees, edit their basic record and change general HR settings directly. Anything that affects pay or access — leave types, holidays, overtime and lateness rules, fixed schedules, ending employment, clearing a PIN, revoking a key — is only proposed for a person in the shop to confirm (no pay data)",
         "hr-payroll-read": "Read only, plus payslips and pay reports (every read is logged)",
-        "hr-payroll-manage": "Read pay data, plus payroll runs, additions and deductions, and the lists of files and filings already made (lists only, the files cannot be downloaded yet). Payroll work is only proposed — a person in the shop must confirm every proposal before it takes effect"
+        "hr-payroll-manage": "Read pay data, plus payroll runs, additions and deductions, and downloading bank transfer files, tax and social security filings and certificates that people in the shop already made (every read or download is logged). Payroll work is only proposed — a person in the shop must confirm every proposal before it takes effect"
       },
       "ttl": "Key lifetime",
       "days": "{n} days",
       "noExpiry": "Never expires",
       "consent": "Pay data will leave SHARK — I confirm that the outside system using this key can read the payslips, pay totals, withholding tax and social security of employees",
-      "consentManage": "Pay data will leave SHARK — I confirm that the outside system using this key can read payslips, pay totals, tax, social security and bank transfer files with employees' account numbers, and can propose payroll work for a person in the shop to confirm",
+      "consentManage": "Pay data will leave SHARK — I confirm that the outside system using this key can read payslips, pay totals, tax, social security, and download bank transfer files and filings with employees' account numbers and national ids, and can propose payroll work for a person in the shop to confirm",
       "issue": "Create key",
       "rawOnce": "Copy this key now — it will not be shown again",
       "done": "Done",

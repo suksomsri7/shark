@@ -10,7 +10,7 @@ import type { AdjustExpect } from "../payroll";
 import { dayLabel, periodLabel } from "../period-label";
 import type { HrViewer } from "./access";
 import { hrForbidden, hrNotFound, hrResultRefusal } from "./http-errors";
-import { cardText } from "./card";
+import { typed } from "./card";
 import { bahtTh, type HrBasis, type HrCardLine, type HrTarget } from "./op";
 
 export const periodTh = (k: string): string => `${periodLabel(k, "th")} (${k})`;
@@ -41,11 +41,11 @@ export function targetOf(r: { ok: true } | GatedFail, label: () => string): HrTa
   }
   return { ok: true, label: label() };
 }
-export const personTh = (p: { employeeName: string; unitName: string | null }): string => `${p.employeeName}${p.unitName ? ` · ${p.unitName}` : ""}`;
+export const personTh = (p: { employeeName: string; unitName: string | null }): string => `${typed(p.employeeName) ?? "ไม่มีชื่อ"}${p.unitName ? ` · ${typed(p.unitName) ?? ""}` : ""}`;
 
 /** เลขที่หนังสือ/หลักฐานที่คนรับรอง: ต้องแสดงบนการ์ดได้ตรงทุกตัว (การ์ดตัดอักขระจัดรูปแบบ) ⇒ มีอักขระที่ถูกตัด = ไม่รับ — คนรับรองค่าที่ถูกเก็บจริง (HRAPI-78 · N3) */
-export const cardExact = (s: string): boolean => cardText(s) === s;
-export const CARD_EXACT_MSG = { message: "เลขที่เอกสารใช้อักขระ * _ # | ~ \\ [ ] { } < > ` หรือเว้นวรรคซ้อนกันไม่ได้ — การ์ดยืนยันแสดงไม่ครบ ใส่เฉพาะตัวอักษร ตัวเลข ขีด และจุด" };
+export const cardExact = (s: string): boolean => s === "" || typed(s) === `«${s}»`;
+export const CARD_EXACT_MSG = { message: "เลขที่เอกสารใช้อักขระ * _ # | ~ \\ [ ] { } < > « » ` หรือเว้นวรรคซ้อนกันไม่ได้ — การ์ดยืนยันแสดงไม่ครบ ใส่เฉพาะตัวอักษร ตัวเลข ขีด และจุด" };
 /** ลบ/ถอนรายการที่อยู่ในรอบร่างรุ่น 2 (HRAPI-78 · F6) */
 export const DRAFT_V2_TH = "รอบร่างนี้ใช้เครื่องคิดรุ่น 2: ระบบดึงข้อมูลล่าสุดมาคิดใหม่ทั้งรอบ (ยอดของคนอื่นอาจเปลี่ยน) และผู้กดยืนยันจะนับเป็นผู้สร้างรอบ จึงอนุมัติรอบนี้เองไม่ได้ (เว้นเจ้าของร้าน)";
 /** งวดเก่ากว่ารอบล่าสุดของคนนี้ = อาจไม่มีรอบมารับรายการ (HRAPI-78 · F5) */
@@ -75,11 +75,11 @@ export function adjustmentLines(f: AdjustmentFacts, person: boolean): HrCardLine
     info(`รายการ: ${signTh(f.kind)} · ${KIND_TH[f.kind] ?? f.kind}${f.hours !== null ? ` · ${f.hours} ชั่วโมง` : ""} · ${ONE_OFF}`),
     info(`จำนวนเงิน: ${signedBaht(f.kind, f.amountSatang)}`),
     info(`งวด: ${periodTh(f.periodKey)} · สถานะ ${STATUS_TH[f.status] ?? f.status}${f.runStatus ? ` · อยู่ในรอบงวด ${f.runPeriodKey} (${RUN_TH[f.runStatus] ?? f.runStatus})` : " · ยังไม่เข้ารอบจ่าย"}`),
-    info(`ผู้ยื่น: ${f.requesterName ?? (f.sourceType || f.fromCrm ? "ระบบ" : "ไม่ทราบ")}${person && f.requestedByViewer ? " (คุณเป็นผู้ยื่นเอง)" : ""}`),
+    info(`ผู้ยื่น: ${typed(f.requesterName) ?? (f.sourceType || f.fromCrm ? "ระบบ" : "ไม่ทราบ")}${person && f.requestedByViewer ? " (คุณเป็นผู้ยื่นเอง)" : ""}`),
     ...ownMoneyLines(person && f.ownRow),
     ...(source ? [info(`ที่มา: ${source}`)] : []),
     ...(f.hasNote ? [info("มีหมายเหตุของผู้ยื่น — อ่านได้ที่หน้าเงินเดือน")] : []),
-    ...(f.kind === "DEDUCTION" ? [info(f.consent ? `หนังสือยินยอมให้หัก: มี${f.consent.ref ? ` เลขที่ ${f.consent.ref}` : ""} · ${dayTh(f.consent.day)}` : "หนังสือยินยอมให้หัก: ระบบไม่มีบันทึก — ตรวจเอกสารของพนักงานก่อน")] : []),
+    ...(f.kind === "DEDUCTION" ? [info(f.consent ? `หนังสือยินยอมให้หัก: มี${f.consent.ref ? ` เลขที่ ${typed(f.consent.ref) ?? ""}` : ""} · ${dayTh(f.consent.day)}` : "หนังสือยินยอมให้หัก: ระบบไม่มีบันทึก — ตรวจเอกสารของพนักงานก่อน")] : []),
   ];
 }
 /** ลายนิ้วมือของแถวที่คนเห็น — `amountSatang`/`status`/`periodKey`/`runId`/`landsIn` ถูกส่งต่อให้บริการเทียบเอง */

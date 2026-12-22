@@ -9,7 +9,7 @@ import { nothingWritten } from "@/lib/api/respond";
 import { hrPersonCan, type HrViewer } from "../access";
 import { hrOpViewer } from "../actor";
 import { hrForbidden, hrNotFound, hrResultRefusal } from "../http-errors";
-import { allBranches, assertNearPeriod, bahtTh, defineHrOp, gates, HR_DAY, HR_MONTH, line, payView, type HrApiOp, type HrTargetCtx } from "../op";
+import { allBranches, assertNearPeriod, bahtTh, defineHrOp, gates, HR_DAY, HR_MONTH, line, payView, typed, type HrApiOp, type HrTargetCtx } from "../op";
 import {
   approvePostingLine, assertPostable, assertYear, dayTh, engineTh, factsAfter, hoursLines, info, isPerson, must, NOT_A_TRANSFER, payBasis, payLines, payPlan, periodTh, refuse, RUN_EXPECT, runBasis, runExpect, runFactsOf, runLines, runTarget,
   ownRunTh, runWarnings, some, targetOf, TAX_YEAR_FIELD, totalsTh, v1YearLines, yearTh,
@@ -94,8 +94,8 @@ const runsCreate = defineHrOp({
         info(`รายการที่อนุมัติแล้วและจะเข้ารอบ: เพิ่ม ${bahtTh(f.addSatang)} · หัก ${bahtTh(f.deductSatang)}`),
         info("ภาษี ประกันสังคม และยอดสุทธิ คิดตอนสร้าง — ระบบจะบอกยอดหลังสร้าง ยังไม่อนุมัติ ไม่จ่าย และไม่ลงบัญชี"),
         ...(f.pendingAdjustments ? [info(`ระวัง: รายการเพิ่ม/หักที่ยังรออนุมัติ ${f.pendingAdjustments} รายการจะไม่เข้ารอบ`)] : []),
-        ...(f.noProfile.length ? [info(`ระวัง: ยังไม่ได้ตั้งเงินเดือน จึงไม่เข้ารอบ ${f.noProfile.length} คน — ${some(f.noProfile)}`)] : []),
-        ...(f.excluded.length ? [info(`ไม่เข้ารอบ ${f.excluded.length} คน — ${some(f.excluded.map((x) => `${x.name} ${EXCLUDE_TH[x.reason] ?? x.reason}`))}`)] : []),
+        ...(f.noProfile.length ? [info(`ระวัง: ยังไม่ได้ตั้งเงินเดือน จึงไม่เข้ารอบ ${f.noProfile.length} คน — ${some(f.noProfile.map((n) => typed(n) ?? "ไม่มีชื่อ"))}`)] : []),
+        ...(f.excluded.length ? [info(`ไม่เข้ารอบ ${f.excluded.length} คน — ${some(f.excluded.map((x) => `${typed(x.name) ?? "ไม่มีชื่อ"} ${EXCLUDE_TH[x.reason] ?? x.reason}`))}`)] : []),
         ...(f.engine === 2 ? await hoursLines(c, String(i.period)) : []),
         ...(f.draftPeriods.length ? [info(`มีรอบร่างค้างอยู่: งวด ${f.draftPeriods.join(", ")}`)] : []),
       ];
@@ -261,7 +261,7 @@ const runsApprove = defineHrOp({
         ...(await reviewLines(c, f)),
         ...(f.carry.people ? [info(`หักไม่หมดเพราะติดเพดาน ${f.carry.people} คน รวม ${bahtTh(f.carry.satang)} — อนุมัติแล้วระบบเขียนเป็นรายการหักที่อนุมัติแล้วของงวดถัดไปทันที`)] : []),
         // รุ่นเดิม (และเจ้าของร้านทุกรุ่น) สร้างเองอนุมัติเองได้ — คนกดต้องเห็นว่าไม่มีคนที่สองตรวจ (มติผู้คุม HRAPI-78) · ข้อเสนอจากคีย์ไม่รู้ว่าใครจะกด จึงบอกชื่อผู้สร้างเสมอ
-        info(`ผู้สร้างรอบนี้: ${f.makerName ?? "ไม่ทราบ (เครื่องคิดรุ่นเดิมไม่บันทึกชื่อเมื่อสร้างจากหน้าจอ)"}${isPerson(c.actor) && f.madeByViewer ? " — คุณเป็นคนสร้างรอบนี้เองด้วย ไม่มีคนที่สองตรวจ" : ""}`),
+        info(`ผู้สร้างรอบนี้: ${typed(f.makerName) ?? "ไม่ทราบ (เครื่องคิดรุ่นเดิมไม่บันทึกชื่อเมื่อสร้างจากหน้าจอ)"}${isPerson(c.actor) && f.madeByViewer ? " — คุณเป็นคนสร้างรอบนี้เองด้วย ไม่มีคนที่สองตรวจ" : ""}`),
         ...runWarnings(f, { person: isPerson(c.actor) }),
         info("หลังอนุมัติแก้ยอดไม่ได้ ต้องกลับรายการทั้งรอบ"),
       ];
@@ -412,7 +412,7 @@ const runsRecalcYear = defineHrOp({
         ...runLines(p.f),
         line("paidOn", "วันที่จะจ่ายจริง", `${dayTh(p.paidOn!)} · ${yearTh(p.paidOn!)}`),
         info(`ข้ามปีภาษี: แผน ${yearTh(p.f.payDate)} จ่ายจริง ${yearTh(p.paidOn!)} — กลับรายการรอบนี้ แล้วสร้างร่างใหม่ของงวดเดิม คิดภาษีเป็นของปีที่จ่าย`),
-        info(p.f.booked ? `กลับรายการบัญชีของรอบนี้ในสมุด ${p.f.booked.name ?? "เดิม"} · รอบใหม่ตั้งค้างจ่ายเมื่ออนุมัติ` : "รอบนี้ไม่ได้ลงบัญชีไว้ จึงไม่มีรายการบัญชีให้กลับ"),
+        info(p.f.booked ? `กลับรายการบัญชีของรอบนี้ในสมุด ${typed(p.f.booked.name) ?? "เดิม"} · รอบใหม่ตั้งค้างจ่ายเมื่ออนุมัติ` : "รอบนี้ไม่ได้ลงบัญชีไว้ จึงไม่มีรายการบัญชีให้กลับ"),
         info("ยังไม่จ่าย — ต้องตรวจ อนุมัติ และบันทึกจ่ายรอบใหม่อีกครั้ง"),
         info("รอบใหม่ดึงข้อมูลล่าสุดทั้งหมด รวมรายการเพิ่ม/หักที่อนุมัติหลังรอบเดิม ยอดจึงอาจต่างจากเดิมมากกว่าภาษี — ระบบจะบอกยอดใหม่หลังทำ"),
         info("ผู้กดยืนยันจะนับเป็นผู้สร้างรอบใหม่ จึงอนุมัติรอบใหม่เองไม่ได้ (เว้นเจ้าของร้าน)"),
@@ -458,7 +458,7 @@ const runsReverse = defineHrOp({
       if (f.status === "DRAFT" || !(f.hasEntry || f.booked || (f.engine === 2 && f.finalized))) refuse("NO_JV", RUN2_REVERSE_TEXT.NO_JV!);
       return [
         ...runLines(f),
-        info(f.booked ? `กลับรายการบัญชีในสมุด ${f.booked.name ?? "ของรอบนี้"}: ${f.status === "PAID" ? "รายการจ่ายและรายการตั้งค้างจ่าย" : "รายการตั้งค้างจ่าย"}` : f.hasEntry ? "กลับรายการบัญชีที่ลงไว้ตอนอนุมัติ" : "รอบนี้ไม่ได้ลงบัญชีไว้ จึงไม่มีรายการบัญชีให้กลับ"),
+        info(f.booked ? `กลับรายการบัญชีในสมุด ${typed(f.booked.name) ?? "ของรอบนี้"}: ${f.status === "PAID" ? "รายการจ่ายและรายการตั้งค้างจ่าย" : "รายการตั้งค้างจ่าย"}` : f.hasEntry ? "กลับรายการบัญชีที่ลงไว้ตอนอนุมัติ" : "รอบนี้ไม่ได้ลงบัญชีไว้ จึงไม่มีรายการบัญชีให้กลับ"),
         info(`รายการเพิ่ม/หัก ${f.adjustments} รายการกลับไปรอเข้ารอบใหม่ · สลิปของรอบนี้ถูกถอน`),
         ...(f.hasEntry || f.booked ? [info("รายการกลับลงวันที่วันนี้ — ถ้างวดบัญชีของวันนี้ปิดแล้ว ลงวันแรกของงวดถัดไปที่ยังเปิด")] : []),
         ...(f.refunds.open ? [info(`คำขอคืนเงินที่อ้างรายการหักของรอบนี้ ${f.refunds.open} รายการจะถูกยกเลิกด้วย`)] : []),
@@ -525,7 +525,7 @@ const attSync = defineHrOp({
       const stuck = rows.filter((r) => r.code !== null).length;
       return [
         line("period", "งวดที่ทำงาน", periodTh(String(i.period))),
-        ...(i.after !== undefined ? [line("after", "ทำต่อจากพนักงาน", from?.name)] : []),
+        ...(i.after !== undefined ? [line("after", "ทำต่อจากพนักงาน", typed(from?.name))] : []),
         info(`พนักงานในสาขาที่คุณดูแล${i.after === undefined ? "" : "ที่ยังเหลือ"} ${rows.length} คน — คนที่กดยืนยันทำได้เฉพาะสาขาของตัวเอง`),
         info(`ควรหักตามกฎ: สาย/ออกก่อน ${bahtTh(sum("lateSatang"))} · ขาดงาน ${bahtTh(sum("absentSatang"))}`),
         info(`มีรายการอยู่แล้ว: รออนุมัติ ${bahtTh(sum("pendingSatang"))} · อนุมัติแล้ว ${bahtTh(sum("approvedSatang"))}`),

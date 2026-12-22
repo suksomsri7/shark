@@ -12,7 +12,7 @@ import { auditPayRead, hrExpected, hrOpViewer } from "../actor";
 import type { HrViewer } from "../access";
 import { CARD_EXACT_MSG, cardExact, CONSENT_LAW_TH, dayTh, DRAFT_V2_TH, info, isPerson, must, ONE_OFF, periodTh, personTh, refuse, targetOf } from "../adjust-card";
 import { hrForbidden, hrNotFound } from "../http-errors";
-import { bahtTh, defineHrOp, HR_DAY, line, payView, privateLine, type HrApiOp, type HrCardLine, type HrTargetCtx } from "../op";
+import { bahtTh, defineHrOp, HR_DAY, line, payView, privateLine, typed, type HrApiOp, type HrCardLine, type HrTargetCtx } from "../op";
 import { ctxOf } from "../read-scope";
 import { serializeMyFiled, serializeStockRequested, serializeStockWithdrawn } from "../serialize-adjust";
 import { adjustPersonAs, type AdjustPersonFacts } from "../../adjustment-facts-gated";
@@ -113,12 +113,12 @@ const create = defineHrOp({
       const lines: HrCardLine[] = [
         line("employeeId", "พนักงาน", personTh(p)),
         line("kind", "ชนิด", `หักเงิน · ${KIND_TH[i.kind]} · ${ONE_OFF}`),
-        ...(i.itemId ? [line(["itemId", "inventorySystemId"], "สินค้า", `${plan.itemName ?? "ไม่ทราบชื่อ"} · รหัส ${i.itemId} · คลัง ${i.inventorySystemId}`), line("qty", "จำนวน", `${i.qty} ชิ้น`)] : []),
-        ...(i.description === undefined ? [] : [line("description", "รายละเอียด", i.description)]),
+        ...(i.itemId ? [line(["itemId", "inventorySystemId"], "สินค้า", `${typed(plan.itemName) ?? "ไม่ทราบชื่อ"} · รหัส ${i.itemId} · คลัง ${i.inventorySystemId}`), line("qty", "จำนวน", `${i.qty} ชิ้น`)] : []),
+        ...(i.description === undefined ? [] : [line("description", "รายละเอียด", typed(i.description))]),
         i.amountSatang !== undefined ? line("amountSatang", "ยอดหัก", amount) : info(`ยอดหัก: ${amount}`),
         info(`เข้างวด: ${periodTh(plan.periodKey)}`),
         ...(i.takeStock === undefined ? [] : [line("takeStock", "ตัดสต็อก", i.takeStock ? "ตัดออกจากคลังทันทีที่ยืนยัน — ถอนรายการภายหลังไม่คืนของเข้าคลัง" : "ไม่ตัด")]),
-        line(["signedConsentOnFile", "consentRef", "consentSignedOn"], "หนังสือยินยอมที่พนักงานลงนามแล้ว", `เลขที่/ที่เก็บ ${i.consentRef} · ลงนาม ${dayTh(i.consentSignedOn)}`),
+        line(["signedConsentOnFile", "consentRef", "consentSignedOn"], "หนังสือยินยอมที่พนักงานลงนามแล้ว", `เลขที่/ที่เก็บ ${typed(i.consentRef) ?? "ไม่มี"} · ลงนาม ${dayTh(i.consentSignedOn)}`),
         info("ผู้กดยืนยันเป็นผู้รับรองว่ามีหนังสือยินยอมฉบับนี้จริง — ถ้ายังไม่ได้เซ็น อย่ายืนยัน"),
         info("หลังยืนยันยังเป็น รออนุมัติ — ยังไม่หักเงินจนกว่าผู้อนุมัติรายการเงินเดือนจะอนุมัติ"),
         info(CONSENT_LAW_TH),
@@ -182,12 +182,12 @@ const chargeTargetOf = (check: (f: StockChargeFacts, person: boolean) => string 
   if (!r.ok) return r.reason === STOCK_TEXT.noAccess ? { ok: false as const } : noRight(r.reason);
   const no = check(r, isPerson(c.actor));
   if (no) noRight(no);
-  return { ok: true as const, label: `${KIND_TH[r.kind]} ของ ${r.employeeName}` };
+  return { ok: true as const, label: `${KIND_TH[r.kind]} ของ ${typed(r.employeeName) ?? "ไม่มีชื่อ"}` };
 };
 const STATUS_TH: Readonly<Record<string, string>> = { PENDING: "รออนุมัติ", APPROVED: "อนุมัติแล้ว", PAID: "หักในรอบที่จ่ายแล้ว", REJECTED: "ไม่อนุมัติ", WITHDRAWN: "ถอนแล้ว", CANCELLING: "กำลังยกเลิก", CANCELLED: "ยกเลิกแล้ว", REFUND_OWED: "ค้างคืนพนักงาน", REPAID: "คืนเงินแล้ว", REMOVED: "ถูกลบที่หน้าเงินเดือน" };
-const goodsTh = (f: StockChargeFacts): string => `${KIND_TH[f.kind]} · ${f.itemName ?? f.description ?? "ไม่ระบุ"}${f.qty === null ? "" : ` × ${f.qty}`}`;
+const goodsTh = (f: StockChargeFacts): string => `${KIND_TH[f.kind]} · ${typed(f.itemName) ?? typed(f.description) ?? "ไม่ระบุ"}${f.qty === null ? "" : ` × ${f.qty}`}`;
 const chargeLines = (f: StockChargeFacts, money: boolean): HrCardLine[] => [
-  info(`พนักงาน: ${f.employeeName}`),
+  info(`พนักงาน: ${typed(f.employeeName) ?? "ไม่มีชื่อ"}`),
   info(`รายการ: หักเงิน · ${goodsTh(f)}`),
   ...(money ? [info(`ยอดหัก: ${bahtTh(f.amountSatang)}`)] : []),
   info(`สถานะ: ${STATUS_TH[f.status] ?? f.status}${f.periodKey ? ` · งวด ${periodTh(f.periodKey)}` : ""}`),
@@ -320,7 +320,7 @@ const repaid = defineHrOp({
         ...(f.returnedAfterReversal ? [info(`ระวัง: รอบที่หักเงินก้อนนี้ถูกกลับรายการแล้ว และรายการหัก${f.runPeriodKey ? `เข้ารอบงวด ${f.runPeriodKey} อีกครั้ง` : "กลับไปรอเข้ารอบจ่ายถัดไป"} — พนักงานจะถูกหักอีก ตรวจก่อนบันทึกว่าคืนแล้ว`)] : []),
         ...(f.refundFiled ? [info("ระวัง: มีการคืนเงินรายการนี้ผ่านเงินเดือนด้วย — ตรวจว่าไม่ได้คืนเงินก้อนเดียวกันสองครั้ง")] : []),
         ...trailLines(f),
-        line("proofRef", "หลักฐานการคืนเงิน", i.proofRef),
+        line("proofRef", "หลักฐานการคืนเงิน", typed(i.proofRef)),
         info("ระบบไม่ได้โอนเงินให้ — ยืนยันเมื่อคืนเงินพนักงานจริงแล้วเท่านั้น · แก้กลับไม่ได้"),
       ];
     },

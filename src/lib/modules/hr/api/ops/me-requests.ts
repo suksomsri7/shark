@@ -12,7 +12,7 @@ import { formatThaiDateFull } from "@/lib/ui/date";
 import { ApiError } from "@/lib/api/respond";
 import { hrNotFound, hrStateConflict, hrUnprocessable, hrValidation } from "../http-errors";
 import { change, defineHrOp, HR_DAY, HR_SELF_ACTION, line, type HrApiOp, type HrTargetCtx } from "../op";
-import { renderCard } from "../card";
+import { renderCard, typed } from "../card";
 import { bkkOf, cannotNow, GONE, hmOf, isOwnerSelf, leavePlan, mineForWrite, oncePerCall, ownCorrection, ownLeave, ownOt, ownPunch, ownSwap, selfResult, selfSvc, swapTodayFacts, todayTh, type LeaveIn, type Mine, type SwapSide } from "../self-actor";
 import { myReviewNotes } from "../../lifecycle";
 import { myLineStatus, unlinkMyLine } from "../../line-link";
@@ -57,7 +57,7 @@ const leaveCreate = defineHrOp({
   hr: {
     ...ME, tier: 3, private: true, risk: { level: "NORMAL", reason: "เป็นคำขอที่คนอื่นตัดสิน และถอนเองได้ระหว่างรอ · ของเจ้าของร้าน (อนุมัติทันที) ยกเป็นสองชั้นด้วย escalate" },
     escalate: async ({ actor }) => isOwnerSelf(await mineForWrite(actor)),
-    target: async (c) => { const m = await mineForWrite(c.actor); return orCannot(c, () => planOf(c, m, c.input as LeaveIn), (p) => ({ ok: true, label: p.name })); },
+    target: async (c) => { const m = await mineForWrite(c.actor); return orCannot(c, () => planOf(c, m, c.input as LeaveIn), (p) => ({ ok: true, label: typed(p.name) ?? "" })); },
     basis: async ({ actor, input }) => {
       const m = await mineForWrite(actor);
       const p = await planOf({ actor }, m, input as LeaveIn).catch((e: unknown) => { if (e instanceof ApiError) return null; throw e; });
@@ -69,12 +69,12 @@ const leaveCreate = defineHrOp({
       const m = await mineForWrite(actor);
       const [p, owner] = [await planOf({ actor }, m, i), await isOwnerSelf(m)];
       return [
-        line("policyId", "ประเภทการลา", p.name === LEAVE_TH[p.category] ? p.name : `${p.name} (${LEAVE_TH[p.category] ?? p.category})`),
+        line("policyId", "ประเภทการลา", p.name === LEAVE_TH[p.category] ? typed(p.name) : `${typed(p.name) ?? ""} (${LEAVE_TH[p.category] ?? p.category})`),
         line(["fromDate", "toDate"], "วันที่ลา", daysTh(i.fromDate, i.toDate)),
         line(["halfDay", "hours"], "ช่วงเวลา", partTh(i.halfDay, i.hours)),
         line([], "นับเป็นวันลา", `${p.days} วัน${p.after === null ? (p.unlimited ? " · ประเภทนี้ไม่จำกัดวัน" : "") : ` · คงเหลือหลังลา ${p.after} วัน`}${p.after?.startsWith("-") ? " (เกินวันที่เหลือ — ส่วนที่เกินอาจไม่ได้ค่าจ้าง หรือยื่นไม่ผ่าน)" : ""}`),
-        line([], "กะของคุณที่ทับ", p.shifts.length ? `${p.shifts.length} กะ (${p.shifts.slice(0, 5).map((x) => `${dayTh(x.date)} ${x.shiftName}`).join(", ")}${p.shifts.length > 5 ? " …" : ""})` : "ไม่มี"),
-        line("reason", "เหตุผลของคุณ", i.reason),
+        line([], "กะของคุณที่ทับ", p.shifts.length ? `${p.shifts.length} กะ (${p.shifts.slice(0, 5).map((x) => `${dayTh(x.date)} ${typed(x.shiftName) ?? ""}`).join(", ")}${p.shifts.length > 5 ? " …" : ""})` : "ไม่มี"),
+        line("reason", "เหตุผลของคุณ", typed(i.reason)),
         owner
           ? line([], NOW, "คุณเป็นเจ้าของร้าน ใบลานี้อนุมัติทันทีเมื่อกดยืนยัน ไม่มีใครตรวจอีก — หักวันลาและนับเป็นวันลาเลย")
           : line([], WHEN, "ส่งคำขอให้ผู้อนุมัติ ยังไม่ถือว่าได้ลาจนกว่าจะอนุมัติ"),
@@ -112,7 +112,7 @@ const leaveCancel = defineHrOp({
       const l = await ownLeave(m, params.leaveId);
       if (!l) return GONE;
       if (!leaveCancelOpen({ status: l.status, decidedById: l.decidedById, fromDate: l.from }, { isOwner: m.role === "OWNER", today: todayTh() })) return cannotNow(actor, closed("ใบลา", l.status));
-      return { ok: true, label: `${l.policyName ?? LEAVE_TH[l.type] ?? l.type} ${daysTh(l.from, l.to)}` };
+      return { ok: true, label: `${typed(l.policyName) ?? LEAVE_TH[l.type] ?? l.type} ${daysTh(l.from, l.to)}` };
     },
     basis: async ({ actor, params }) => JSON.stringify((await ownLeave(await mineForWrite(actor), params.leaveId)) ?? "gone"),
     card: async (_i, { actor, params }) => {
@@ -150,7 +150,7 @@ const otCreate = defineHrOp({
     card: (i) => [
       line("date", "วันที่", dayTh(String(i.date))),
       line(["start", "end"], "เวลา", `${i.start} ถึง ${i.end} น.${String(i.end) <= String(i.start) ? " (เลิกวันถัดไป)" : ""}`),
-      line("reason", "เหตุผลของคุณ", i.reason),
+      line("reason", "เหตุผลของคุณ", typed(i.reason)),
       line([], WHEN, "ส่งคำขอให้ผู้อนุมัติ ยังไม่นับเป็น OT จนกว่าจะอนุมัติ"),
     ],
     doneTh: (d) => ((d as { warnWeek?: unknown } | null)?.warnWeek === true ? "ส่งคำขอ OT แล้ว — รออนุมัติ · OT ของสัปดาห์นี้เกิน 36 ชั่วโมงแล้ว" : "ส่งคำขอ OT แล้ว — รออนุมัติ"),
@@ -186,7 +186,7 @@ const otCancel = defineHrOp({
 });
 
 // ═════════════ สลับกะ ═════════════
-const sideTh = (s: SwapSide | null): string => (s ? `${dayTh(s.day)} ${s.shiftName} ${hmOf(s.startMin)}–${hmOf(s.endMin)}${s.crossesMidnight ? " (เลิกวันถัดไป)" : ""}` : "ไม่มีกะนี้แล้ว");
+const sideTh = (s: SwapSide | null): string => (s ? `${dayTh(s.day)} ${typed(s.shiftName) ?? ""} ${hmOf(s.startMin)}–${hmOf(s.endMin)}${s.crossesMidnight ? " (เลิกวันถัดไป)" : ""}` : "ไม่มีกะนี้แล้ว");
 type SwapIn = { fromEntryId: string; targetEmployeeId: string; toEntryId?: string };
 /** กะของตัวเอง + เพื่อนที่บริการยอมรับ (ไม่ใช่กะของตัวเอง / เพื่อนที่เลือกไม่ได้ = 404 เดียวกัน) */
 async function swapPlan(m: Mine, i: SwapIn) {
@@ -217,10 +217,10 @@ const swapCreate = defineHrOp({
       const i = raw as SwapIn & { reason?: string };
       const p = await swapOf({ actor }, await mineForWrite(actor), i);
       return [
-        line("fromEntryId", "กะของคุณที่จะยกให้", `${dayTh(p.from.date)} ${p.from.shiftName} ${hmOf(p.from.startMin)}–${hmOf(p.from.endMin)}`),
-        line("targetEmployeeId", "ถึง", [p.peer.name, p.peer.position].filter(Boolean).join(" · ")),
-        line("toEntryId", "แลกกับ", i.toEntryId ? `กะ ${p.peer.shiftName ?? ""} ของเพื่อนในวันเดียวกัน` : "ไม่แลก — ยกกะให้เพื่อน"),
-        line("reason", "เหตุผลของคุณ", i.reason),
+        line("fromEntryId", "กะของคุณที่จะยกให้", `${dayTh(p.from.date)} ${typed(p.from.shiftName) ?? ""} ${hmOf(p.from.startMin)}–${hmOf(p.from.endMin)}`),
+        line("targetEmployeeId", "ถึง", [typed(p.peer.name), typed(p.peer.position)].filter(Boolean).join(" · ")),
+        line("toEntryId", "แลกกับ", i.toEntryId ? `กะ ${typed(p.peer.shiftName) ?? ""} ของเพื่อนในวันเดียวกัน` : "ไม่แลก — ยกกะให้เพื่อน"),
+        line("reason", "เหตุผลของคุณ", typed(i.reason)),
         line([], WHEN, "ส่งถึงเพื่อนให้ตอบก่อน แล้วผู้จัดตารางอนุมัติ — ระหว่างนี้กะยังเป็นของคุณ · ถ้าฝ่ายใดเป็นเจ้าของร้าน กะย้ายทันทีที่เพื่อนตอบรับ"),
       ];
     },
@@ -245,7 +245,7 @@ const swapRespond = defineHrOp({
     target: async ({ actor, params }) => {
       const s = await ownSwap(await mineForWrite(actor), params.swapId, "TARGET");
       if (!s) return GONE;
-      return s.status === "AWAITING_PEER" ? { ok: true, label: `จาก ${s.peerName}` } : cannotNow(actor, closed("คำขอเปลี่ยนกะ", s.status));
+      return s.status === "AWAITING_PEER" ? { ok: true, label: `จาก ${typed(s.peerName) ?? "เพื่อนร่วมงาน"}` } : cannotNow(actor, closed("คำขอเปลี่ยนกะ", s.status));
     },
     basis: async ({ actor, params, input }) => { const m = await mineForWrite(actor); const s = await ownSwap(m, params.swapId, "TARGET"); return s ? JSON.stringify([s, input.accept === true ? await swapTodayFacts(m, s) : null]) : "gone"; },
     card: async (i, { actor, params }) => {
@@ -287,7 +287,7 @@ const swapCancel = defineHrOp({
     target: async ({ actor, params }) => {
       const s = await ownSwap(await mineForWrite(actor), params.swapId, "REQUESTER");
       if (!s) return GONE;
-      return s.status === "AWAITING_PEER" || s.status === "PENDING" ? { ok: true, label: `ที่ขอ ${s.peerName}` } : cannotNow(actor, closed("คำขอเปลี่ยนกะ", s.status));
+      return s.status === "AWAITING_PEER" || s.status === "PENDING" ? { ok: true, label: `ที่ขอ ${typed(s.peerName) ?? "เพื่อนร่วมงาน"}` } : cannotNow(actor, closed("คำขอเปลี่ยนกะ", s.status));
     },
     basis: async ({ actor, params }) => JSON.stringify((await ownSwap(await mineForWrite(actor), params.swapId, "REQUESTER")) ?? "gone"),
     card: async (_i, { actor, params }) => {
@@ -349,7 +349,7 @@ const corrCreate = defineHrOp({
         line("action", "ต้องการ", ACTION_TH[i.action]),
         line("kind", "ชนิด", PUNCH_TH[p?.kind ?? i.kind ?? ""] ?? i.kind),
         i.action === "ADD" ? line(["date", "time", "attendanceId"], "เวลาที่จะเพิ่ม", next) : i.action === "CHANGE" ? change(["attendanceId", "date", "time"], "เวลา", p ? atTh(p.at) : null, next) : line(["attendanceId", "date", "time"], "เวลาที่จะยกเลิก", p ? atTh(p.at) : null),
-        line("reason", "เหตุผลของคุณ", i.reason),
+        line("reason", "เหตุผลของคุณ", typed(i.reason)),
         m.role === "OWNER"
           ? line([], NOW, "คุณเป็นเจ้าของร้าน บันทึกเวลาเปลี่ยนทันทีเมื่อกดยืนยัน ไม่มีใครตรวจอีก · ชั่วโมงทำงานและค่าจ้างของงวดที่ยังไม่อนุมัติคิดใหม่ตามนี้ · ติดป้ายว่าแก้โดยเจ้าของเอง")
           : line([], WHEN, "ส่งคำขอให้ผู้อนุมัติ เวลาเดิมยังใช้อยู่จนกว่าจะอนุมัติ"),
@@ -403,12 +403,12 @@ const NOTE_TH: Readonly<Record<string, string>> = { NOTE: "บันทึก", 
 /** รับทราบ = หลักฐานถาวรว่าได้อ่าน ⇒ การ์ดต้องมีเนื้อครบทุกตัวอักษร ใส่ไม่ครบ = ไม่เสนอเลย (HRAPI-10-FIX · F2) */
 const NOTE_LONG_TH = "บันทึกนี้ยาวเกินกว่าจะแสดงครบบนการ์ดยืนยัน จึงรับทราบผ่านผู้ช่วยไม่ได้ — เปิดหน้า ของฉัน อ่านให้ครบ แล้วกดรับทราบที่นั่น";
 type MyNote = NonNullable<Awaited<ReturnType<typeof noteOf>>>;
-const noteLabel = (n: MyNote): string => `${NOTE_TH[String(n.kind)] ?? String(n.kind)} · ${n.title}`;
+const noteLabel = (n: MyNote): string => `${NOTE_TH[String(n.kind)] ?? String(n.kind)} · ${typed(n.title) ?? ""}`;
 const noteLines = (n: MyNote | null) => [
   line([], "วันที่ออกบันทึก", n ? dayTh(bkkOf(n.createdAt).day) : null),
-  ...(n?.periodLabel ? [line([], "รอบ", n.periodLabel)] : []),
-  ...(n?.score != null ? [line([], "คะแนน", n.score)] : []),
-  line([], "เนื้อหา", n?.body ?? null),
+  ...(n?.periodLabel ? [line([], "รอบ", typed(n.periodLabel))] : []),
+  ...(n?.score != null ? [line([], "คะแนน", typed(n.score))] : []),
+  line([], "เนื้อหา", typed(n?.body)),
   line([], NOW, "บันทึกวันเวลาที่คุณรับทราบไว้ถาวร ใช้เป็นหลักฐานว่าคุณได้รับแจ้งแล้ว ยกเลิกไม่ได้"),
 ];
 /** การ์ดเต็มใบอยู่ในเพดานไหม (เผื่อชื่อระบบที่หัวการ์ด · ถ้าเผื่อไม่พอ สะพานปฏิเสธเองเมื่อประกอบการ์ดจริง) */

@@ -7,7 +7,7 @@ import { formatThaiDateFull, formatThaiPeriodBE } from "@/lib/ui/date";
 import { auditPayRead } from "../actor";
 import { cannotNow, GONE, mineForWrite, mineOf, openAdvances, ownAdvance, ownSalaryCert, bkkOf, selfResult, selfSvc, slipSvc } from "../self-actor";
 import { hrNotFound, hrStateConflict, hrUnprocessable } from "../http-errors";
-import { bahtTh, defineHrOp, HR_SELF_ACTION, line, type HrApiOp } from "../op";
+import { bahtTh, defineHrOp, HR_SELF_ACTION, line, typed, type HrApiOp } from "../op";
 import { serializeMySalaryCert, serializeMySlip, serializeMySlipYear, serializeMyTaxCert } from "../serialize-me";
 import { SLIP_PURPOSES, SLIP_TEXT } from "../../payslip-rules";
 import { ME_TEST } from "./me-read";
@@ -80,7 +80,7 @@ const advanceCreate = defineHrOp({
     basis: async ({ actor }) => { const m = await mineForWrite(actor); return { employee: m.employeeId, open: await openAdvances(m) }; },
     card: (i) => [
       line("amountBaht", "ยอดที่ขอเบิก", bahtTh(Number(i.amountBaht) * 100)),
-      line("note", "หมายเหตุของคุณ", i.note),
+      line("note", "หมายเหตุของคุณ", typed(i.note)),
       line([], "เมื่อยืนยัน", "ส่งคำขอให้ผู้ดูแลเงินเดือนอนุมัติ ยังไม่มีเงินออก · อนุมัติแล้วยอดนี้หักจากเงินเดือนเดือนนี้ หรือเดือนหน้าถ้าเดือนนี้ทำรอบจ่ายแล้ว"),
     ],
     doneTh: (d) => { const p = (d as { periodKey?: unknown } | null)?.periodKey; return `ส่งคำขอเบิกล่วงหน้าแล้ว — รออนุมัติ${typeof p === "string" ? ` · งวดที่จะหัก ${formatThaiPeriodBE(p)}` : ""}`; },

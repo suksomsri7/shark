@@ -28,7 +28,8 @@ import { memberTools } from "./tools-member";
 // CRM C1.10 ▸ สกิล crm (14 tool จากทะเบียน op ของ REST CRM · แทน crm_create_lead รุ่นเขียนมือ) ◂
 import { crmTools } from "./tools-crm";
 import { posTools } from "./tools-pos"; // POS P3.9 ▸ R1 ◂
-import { hrRegistryTools, hrSharedChatRefusal, hrSystemForCaller, hrTools } from "./tools-hr"; // HR H4.3 ▸ เครื่องมือ HR 6 ตัว (อ่าน 4 · เสนอ 2) ◂
+import { isHrApprovalEntity } from "@/lib/modules/hr/api/caller"; // HRAPI-INT-2B ◂
+import { hrApprovalsHiddenFrom, hrRegistryTools, hrSharedChatRefusal, hrSystemForCaller, hrTools } from "./tools-hr"; // HR H4.3 ▸ เครื่องมือ HR 6 ตัว (อ่าน 4 · เสนอ 2) ◂
 // MCP batch A (16 ธ.ค.) ▸ เครื่องมืออ่านของระบบบาง 7 ระบบ (นัด · คิว · แชทลูกค้า · แชทภายใน · คลังความรู้ · คูปอง · สินค้า/สต็อก) ◂
 import { bookingReadTools } from "./tools-booking";
 import { queueReadTools } from "./tools-queue";
@@ -1827,6 +1828,9 @@ const approvalDecide: AiTool = {
     const payload: Record<string, unknown> = { decision };
     if (requestId) payload.requestId = requestId;
     if (requestSummary) payload.requestSummary = requestSummary;
+    // HRAPI-INT-2B ▸ แอปที่เชื่อมโดยไม่ได้ติ๊กงานบุคคล: ตอบเหมือนกันทุกกรณี (ไม่บอกว่ามีคำขอของงานบุคคล) และตอนคนกดยืนยัน = ไม่ตัดสินคำขอของงานบุคคล (proposals.ts) ◂
+    const noHr = await hrApprovalsHiddenFrom(ctx);
+    if (noHr) payload.notHr = true;
     // HR LEAVE-3 ▸ R2: จดขั้นปัจจุบันตอนเสนอ (อ่านผูกร้าน) — กดยืนยันหลังคำขอเลื่อนขั้นแล้ว = ไม่ตัดสินขั้นถัดไปแทน ◂
     if (requestId) {
       const cur = await tenantDb({ tenantId: ctx.tenantId }).approvalRequest.findFirst({ where: { id: requestId }, select: { currentStepOrder: true } });
@@ -1837,7 +1841,7 @@ const approvalDecide: AiTool = {
       // HR LEAVE-3 ▸ W2 (r3): ค้นจากคำค้นตอนเสนอ (ชุดเดียวกับหน้าอนุมัติ = listPending ของผู้เสนอ) — เจอใบเดียว ⇒ จด requestId + ขั้นที่เห็นไว้ในข้อเสนอ ·
       //   กดยืนยันหลังมีคนเลื่อนขั้นไปแล้ว = ไม่ตัดสินอะไร · ไม่เจอ/หลายใบ/ไม่รู้ตัวผู้เสนอ = เหมือนเดิม (ค้นตอนยืนยัน) ◂
       const am = aiActorMembership(ctx.actor), uid = aiActorUserId(ctx.actor);
-      const hit = am && uid ? (await approvalListPending({ tenantId: ctx.tenantId }, { ...am, userId: uid })).filter((r) => r.entityType.includes(requestSummary) || r.entityId.includes(requestSummary)) : [];
+      const hit = am && uid ? (await approvalListPending({ tenantId: ctx.tenantId }, { ...am, userId: uid })).filter((r) => (!noHr || !isHrApprovalEntity(r.entityType)) && (r.entityType.includes(requestSummary) || r.entityId.includes(requestSummary))) : [];
       if (hit.length === 1) {
         payload.requestId = hit[0].id;
         payload.expectedStep = hit[0].currentStepOrder;
@@ -1909,7 +1913,9 @@ const approvalsPending: AiTool = {
         : new Set(
             (await approvalListPending({ tenantId: ctx.tenantId }, { ...(aiActorMembership(actor) ?? { role: "STAFF" as const, unitAccess: [], permissions: {} }), userId: aiActorUserId(actor) ?? "" })).map((r) => r.id),
           );
-    const rows = mine ? all.filter((r) => mine.has(r.id)) : all;
+    // HRAPI-INT-2B ▸ แอปที่เชื่อมโดยไม่ได้ติ๊กงานบุคคล: ไม่นับ ไม่แสดงคำขอของงานบุคคล ◂
+    const noHr = await hrApprovalsHiddenFrom(ctx);
+    const rows = (mine ? all.filter((r) => mine.has(r.id)) : all).filter((r) => !noHr || !isHrApprovalEntity(r.entityType));
     const byType = new Map<string, { เอกสาร: string; ยอดบาท: number | null; วันที่: string | null }[]>();
     for (const r of rows) {
       const arr = byType.get(r.entityType) ?? [];

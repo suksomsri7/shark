@@ -8,7 +8,7 @@
 import { capHrToolResult, HR_AI_TEXT } from "@/lib/modules/hr/ai-rules";
 import type { HrToolOut } from "@/lib/modules/hr/ai";
 import { HR_PRIVATE_CHAT_TH, hrCallerSystem, hrToolInfos, runHrTool, type HrToolCtx } from "@/lib/modules/hr/api/tools"; // HRAPI-0 ◂
-import { hrCallerOf } from "@/lib/modules/hr/api/caller"; // HRAPI-SYNC ◂
+import { hrApprovalsHidden, hrCallerOf } from "@/lib/modules/hr/api/caller"; // HRAPI-SYNC ◂
 import { conversationCreatorOf } from "./conversation-owner";
 import { kindLabelTh } from "./kind-labels";
 import { createProposal, type ProposalKind } from "./proposals";
@@ -73,6 +73,8 @@ export async function hrSharedChatRefusal(ctx: ToolCtx): Promise<string | null> 
   const caller = await hrCallerOf(registryCtx(ctx), { skill: "hr", write: false });
   return !caller.ok ? caller.error : (await caller.sensitiveReply()) ? null : HR_PRIVATE_CHAT_TH;
 }
+/** HRAPI-INT-2B ▸ ผู้เรียกนี้ต้องไม่เห็นคำขอของงานบุคคลในเครื่องมือสายอนุมัติไหม (tools.ts · กติกาอยู่ที่ caller.ts) ◂ */
+export const hrApprovalsHiddenFrom = (ctx: ToolCtx): Promise<boolean> => hrApprovalsHidden(registryCtx(ctx));
 /** HRAPI-10-FIX (F8) ▸ ระบบ HR ของผู้ถาม (pending_leaves ใน tools.ts) ◂ */
 export const hrSystemForCaller = (ctx: ToolCtx, own: boolean): Promise<string | null> => hrCallerSystem(registryCtx(ctx), own);
 export function hrRegistryTools(): AiTool[] {

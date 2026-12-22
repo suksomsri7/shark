@@ -3,8 +3,8 @@
 //   🔴 เลขบัญชีต้นทางขึ้นการ์ดของเจ้าของร้านเท่านั้น (เป็นค่าที่กำลังแก้) — ไม่อยู่ใน label (ข้อความที่คืนคีย์) คำตอบ ผลหลังทำ หรือบันทึก MCP
 import { z } from "zod";
 import { auditPayRead, hrExpected, hrOpViewer } from "../actor";
-import { cardText, renderCard } from "../card";
-import { bahtTh, change, defineHrOp, HR_DAY, line, type HrApiOp, type HrCardLine, type HrTargetCtx } from "../op";
+import { renderCard } from "../card";
+import { bahtTh, change, defineHrOp, HR_DAY, line, typed, type HrApiOp, type HrCardLine, type HrTargetCtx } from "../op";
 import { ctxOf } from "../read-scope";
 import { serializeBankMade, serializeBankSettings } from "../serialize-statutory";
 import { assertDone, assertSeen, byWeight, dayTh, fingerprint, groupedTh, liveFiles, note, OWNER_WRITER, periodTh, PERSONAL_FILE, refuse, runRow, seenDigest, seesNames, STATUTORY_TEST, STATUTORY_WRITER, TH } from "../statutory-card";
@@ -50,13 +50,13 @@ const FIELD_TH: Record<string, string> = { seq: T.fSeq, employeeCode: T.fEmploye
 const AMOUNT_TH: Record<string, string> = { BAHT_2DP: "หน่วยบาท ทศนิยม 2 ตำแหน่ง (15000.00)", SATANG: "หน่วยสตางค์ ไม่มีจุดทศนิยม (1500000 = 15,000.00)" };
 const DATE_TH: Record<string, string> = { ISO_CE: T.dateIso, DMY_CE: T.dateDmyCe, DMY_BE: T.dateDmyBe };
 const ENC_TH: Record<string, string> = { UTF8_BOM: T.encUtf8, TIS620: T.encTis620 };
-/** การ์ดแสดงข้อความนี้ได้ตรงตัวไหม (card.ts ตัด _ | * # < > [ ] { } ` ~ \\ และช่องว่างซ้ำ/หัวท้าย · เครื่องหมาย " คือกรอบของค่าบนการ์ด) */
-const showable = (s: string): boolean => cardText(s) === s && !s.includes('"');
-/** `1. "หัวคอลัมน์" = ข้อมูล` (หัวและค่าคงที่อยู่ในเครื่องหมายคำพูดเสมอ — ข้อความที่แต่งมาเลียนแบบบรรทัดอื่นไม่ได้) · อักขระที่การ์ดแสดงไม่ได้ (ชุดที่บันทึกจากหน้าจอ) = บอกว่ามี ไม่ตัดเงียบ */
+/** การ์ดแสดงข้อความนี้ได้ตรงตัวไหม (card.ts ตัด _ | * # < > [ ] { } ` ~ \\ และช่องว่างซ้ำ/หัวท้าย · « » คือกรอบของค่าบนการ์ด) */
+const showable = (s: string): boolean => s === "" || (typed(s) === `«${s}»` && !s.includes('"'));
+/** `1. «หัวคอลัมน์» = ข้อมูล` (หัวและค่าคงที่อยู่ใน « » เสมอ — ข้อความที่แต่งมาเลียนแบบบรรทัดอื่นไม่ได้) · อักขระที่การ์ดแสดงไม่ได้ (ชุดที่บันทึกจากหน้าจอ) = บอกว่ามี ไม่ตัดเงียบ */
 const colTh = ([field, header]: readonly [string, string], n: number): string => {
   const isConst = field.startsWith("const:");
   const shown = !showable(header) || (isConst && !showable(field.slice(6)));
-  return `${n + 1}. ${header ? `"${header}"` : "(ไม่มีหัว)"} = ${isConst ? `${T.fConst} "${field.slice(6)}"` : FIELD_TH[field]}${shown ? " (มีอักขระที่การ์ดแสดงไม่ได้ ดูที่หน้าตั้งค่า)" : ""}`;
+  return `${n + 1}. ${typed(header) ?? "(ไม่มีหัว)"} = ${isConst ? `${T.fConst} ${typed(field.slice(6)) ?? ""}` : FIELD_TH[field]}${shown ? " (มีอักขระที่การ์ดแสดงไม่ได้ ดูที่หน้าตั้งค่า)" : ""}`;
 };
 /** ค่าคงที่ที่หน้าตาเป็นเลขบัญชี (มีตัวเลขรวม ≥ 9 ตัว ไม่ว่าคั่นด้วยอะไร · รวมเลขไทย) */
 const likeAccount = (v: string): boolean => v.replace(/\P{Nd}/gu, "").length >= 9;
@@ -67,7 +67,7 @@ const presetRisks = (columns: readonly (readonly [string, string])[]): HrCardLin
   return [
     ...(has("accountNo") ? [] : [note("คำเตือนเรื่องเงิน: ชุดนี้ไม่มีคอลัมน์เลขบัญชีของพนักงาน — ไฟล์จะไม่บอกว่าโอนเข้าบัญชีใคร")]),
     ...(has("amount") ? [] : [note("คำเตือนเรื่องเงิน: ชุดนี้ไม่มีคอลัมน์จำนวนเงิน")]),
-    ...(fixed.length ? [note(`คำเตือนเรื่องเงิน: คอลัมน์ ${fixed.map(([x, h]) => `${h || "(ไม่มีหัว)"} = ${x.slice(6)}`).join(", ")} เป็นค่าคงที่ที่ดูเหมือนเลขบัญชี — ทุกแถวจะเป็นเลขเดียวกัน เงินทั้งหมดอาจเข้าบัญชีเดียว`)] : []),
+    ...(fixed.length ? [note(`คำเตือนเรื่องเงิน: คอลัมน์ ${fixed.map(([x, h]) => `${typed(h) ?? "(ไม่มีหัว)"} = ${typed(x.slice(6)) ?? ""}`).join(", ")} เป็นค่าคงที่ที่ดูเหมือนเลขบัญชี — ทุกแถวจะเป็นเลขเดียวกัน เงินทั้งหมดอาจเข้าบัญชีเดียว`)] : []),
   ];
 };
 /** ลำดับคำเตือน (N10): เรื่องเงินก่อน */
@@ -78,7 +78,7 @@ const formatTh = (i: GenIn, presets: readonly BankPresetDto[]): string => {
   const kind = i.format === "CSV" ? "CSV" : "Excel";
   if (!i.presetId || i.presetId === "GENERIC") return T.fmtGeneric.replace("{kind}", kind);
   if (i.presetId === "KTB_BUSINESS") return T.fmtKtbBiz.replace("{kind}", kind);
-  return T.fmtPreset.replace("{kind}", kind).replace("{name}", presets.find((p) => p.id === i.presetId)?.name ?? "ชุดที่ไม่พบ");
+  return T.fmtPreset.replace("{kind}", kind).replace("{name}", typed(presets.find((p) => p.id === i.presetId)?.name) ?? "ชุดที่ไม่พบ");
 };
 
 const generate = defineHrOp({
@@ -246,8 +246,8 @@ const profile = defineHrOp({
         ...f("debitBankCode", T.debitBank, bankTh),
         ...f("debitAccountNo", "เลขบัญชีต้นทาง"),
         ...f("debitBranchCode", T.debitBranch),
-        ...f("companyNameEn", "ชื่อบริษัทภาษาอังกฤษ"),
-        ...f("ktbCompanyId", "รหัสบริษัท Krungthai iPay"),
+        ...f("companyNameEn", "ชื่อบริษัทภาษาอังกฤษ", typed),
+        ...f("ktbCompanyId", "รหัสบริษัท Krungthai iPay", typed),
         ...f("formatsEnabled", T.formats, fmtsTh),
         ...(i.acknowledgeUntested === undefined ? [] : [added.length ? line("acknowledgeUntested", "ผู้กดยืนยันรับทราบ", BANK_TEXT.untestedLong) : line("acknowledgeUntested", "รับทราบเรื่องรูปแบบที่ยังไม่ทดสอบ", i.acknowledgeUntested)]),
         note("ไฟล์โอนที่สร้างไว้แล้วในรูปแบบของธนาคารจะดาวน์โหลดไม่ได้ถ้าค่าที่ใช้ในไฟล์เปลี่ยน — ต้องสร้างใหม่"),
@@ -270,7 +270,7 @@ const COLUMN = z.object({ field: z.enum([...GENERIC_FIELDS, "const"]), header: z
 type Column = z.infer<typeof COLUMN>;
 const tuple = (c: Column): [string, string] => [c.field === "const" ? `const:${c.value ?? ""}` : c.field, c.header];
 /** N11: การ์ดต้องเท่ากับสิ่งที่บันทึก — อักขระที่การ์ดตัดทิ้งจึงไม่รับทาง API (บันทึกที่หน้าจอได้) */
-const UNSHOWABLE = 'มีอักขระที่การ์ดยืนยันแสดงไม่ได้ (_ | * # < > [ ] { } ` ~ \\ " หรือช่องว่างซ้ำ/หัวท้าย) — เอาออก หรือบันทึกชุดนี้ที่หน้าตั้งค่า';
+const UNSHOWABLE = 'มีอักขระที่การ์ดยืนยันแสดงไม่ได้ (_ | * # < > [ ] { } ` ~ \\ " « » หรือช่องว่างซ้ำ/หัวท้าย) — เอาออก หรือบันทึกชุดนี้ที่หน้าตั้งค่า';
 const PRESET_INPUT = z
   .object({
     name: z.string().trim().min(1).max(60),
@@ -306,7 +306,7 @@ const presetCreate = defineHrOp({
   action: PAY,
   summary: "Save a column preset for CSV or XLSX salary transfer files, to match the template of the shop's bank. The name must be new in this HR system. There is no edit: delete it and create it again.",
   label: "บันทึกชุดคอลัมน์ไฟล์โอนเงินเดือน",
-  tool: { name: "hr_bank_presets_create", skill: "hr_payroll", risk: "DESTRUCTIVE", hint: "The columns decide which account every salary goes to: map accountNo and amount to real fields, never to a const. Headers and const values cannot contain _ | * # < > [ ] { } ` ~ a backslash or a double quote." },
+  tool: { name: "hr_bank_presets_create", skill: "hr_payroll", risk: "DESTRUCTIVE", hint: "The columns decide which account every salary goes to: map accountNo and amount to real fields, never to a const. Headers and const values cannot contain _ | * # < > [ ] { } ` ~ « » a backslash or a double quote." },
   test: STATUTORY_TEST,
   input: PRESET_INPUT,
   hr: {
@@ -314,7 +314,7 @@ const presetCreate = defineHrOp({
     tier: 3,
     ...STATUTORY_WRITER,
     expect: ["nameFree"],
-    target: async (c) => ({ ok: true, label: String(c.input.name), covers: ["name"] }),
+    target: async (c) => ({ ok: true, label: typed(c.input.name) ?? "", covers: ["name"] }),
     basis: async (c) => {
       if ((await presetsNow(c)).some((p) => p.name === c.input.name)) refuse("DUPLICATE_NAME", BANK_TEXT.presetName);
       return { nameFree: true };
@@ -361,12 +361,12 @@ const presetDelete = defineHrOp({
     expect: ["digest"],
     target: async (c) => {
       const p = (await presetsNow(c)).find((x) => x.id === c.params.presetId);
-      return p ? { ok: true, label: p.name } : { ok: false, gone: true };
+      return p ? { ok: true, label: typed(p.name) ?? "ชุดที่ไม่มีชื่อ" } : { ok: false, gone: true };
     },
     basis: async (c) => ({ digest: fingerprint((await presetsNow(c)).find((x) => x.id === c.params.presetId) ?? null) }),
     card: async (_i, c) => {
       const p = (await presetsNow(c)).find((x) => x.id === c.params.presetId);
-      return p ? [note(`${p.kind === "CSV" ? "CSV" : "Excel"} ${T.presetCols.replace("{n}", String(p.columns.length))}: ${p.columns.map(([, h]) => h).filter(Boolean).join(" · ")}`), note("ไฟล์โอนที่สร้างไว้แล้วยังดาวน์โหลดได้ตามเดิม")] : [];
+      return p ? [note(`${p.kind === "CSV" ? "CSV" : "Excel"} ${T.presetCols.replace("{n}", String(p.columns.length))}: ${p.columns.map(([, h]) => typed(h)).filter(Boolean).join(" · ")}`), note("ไฟล์โอนที่สร้างไว้แล้วยังดาวน์โหลดได้ตามเดิม")] : [];
     },
   },
   async handler({ actor, params }) {

@@ -7,7 +7,7 @@ import type { ApiActor } from "@/lib/api/actor";
 import { tenantDb } from "@/lib/core/db";
 import { hrOpViewer } from "../actor";
 import { hrResultRefusal } from "../http-errors";
-import { change, defineHrOp, gates, ownerOnly, payView, type HrApiOp, type HrCardLine, type HrTargetCtx } from "../op";
+import { change, defineHrOp, gates, ownerOnly, payView, typed, type HrApiOp, type HrCardLine, type HrTargetCtx } from "../op";
 import { info, maskDigits, must, refuse } from "../payroll-card";
 import { ctxOf } from "../read-scope";
 import { serializeAttendancePay, serializeBookState, serializeEngine } from "../serialize-payroll-write";
@@ -41,13 +41,13 @@ async function booksOf(c: Pick<HrTargetCtx, "actor" | "ctx">) {
 }
 type Books = Awaited<ReturnType<typeof booksOf>>;
 const NO_BOOK = "ไม่ลงบัญชี";
-const bookTh = (a: Books, id: string | null): string => (id === null ? NO_BOOK : (a.books.find((b) => b.id === id)?.name ?? "สมุดที่ปิดอยู่หรือไม่พบ"));
+const bookTh = (a: Books, id: string | null): string => (id === null ? NO_BOOK : (typed(a.books.find((b) => b.id === id)?.name) ?? "สมุดที่ปิดอยู่หรือไม่พบ"));
 const linkedTh = (a: Books): string => (a.link === "MANY" ? "เชื่อมไว้หลายสมุด" : `${bookTh(a, a.linkedBookId)}${a.link === "OFF" ? " (ปิดการลงไว้)" : ""}`);
 const bookBasis = async (c: HrTargetCtx) => {
   const a = await booksOf(c);
   return { link: a.link, bookId: a.linkedBookId, payFinanceAccountId: a.payFinanceAccountId };
 };
-const accountName = (a: Books, id: string | null): string => (id === null ? "ยังไม่ตั้ง" : maskDigits(a.payAccounts.find((x) => x.id === id)?.name ?? "บัญชีเดิมที่ใช้ไม่ได้แล้ว"));
+const accountName = (a: Books, id: string | null): string => (id === null ? "ยังไม่ตั้ง" : (typed(maskDigits(a.payAccounts.find((x) => x.id === id)?.name ?? "")) ?? "บัญชีเดิมที่ใช้ไม่ได้แล้ว"));
 /** รอบที่ยังไม่จบ (ร่าง/รอจ่าย) — ให้เจ้าของเห็นว่าค่าตั้งใหม่กระทบอะไร */
 async function openRuns(c: HrTargetCtx) {
   const rows = await tenantDb(c.ctx).hrPayrollRun.findMany({ where: { systemId: c.ctx.systemId, status: { in: ["DRAFT", "APPROVED"] } }, select: { periodKey: true, status: true, engineVersion: true, inputDigest: true }, orderBy: { periodKey: "asc" }, take: 24 });

@@ -20,7 +20,7 @@ M1|[db] one bonus through four tickets: filed and approved by tool (8), run crea
 M2|[db] the bank file of that run holds one line for that person, with that person's account
 L1|[db] leave filed by the employee (10) is decided by another person through hr_leaves_decide (3): the employee sees it approved, the quota is used once
 L2|[db] the person who filed it cannot decide it even with the decide key: his own card is refused before it is claimed (stays PENDING, ticket 3 rule), and so is a card a key proposed · another person can still press it
-B1|[db] the shared inbox shows the full card only to a person who may approve it, everybody else in the room keeps the masked text · other modules' cards stay masked for everybody
+B1|[db] the full-card reader shows the digits only to a person who may approve the card, everybody else in the room keeps the masked text · the inbox row stays masked and asks for the full card · other modules' rows stay masked (ORACLE-EDIT (HRAPI-INT-2B): main's inbox)
 C1|[db] an HR pay tool that throws inside MCP: neither the support case nor the call log keeps the intent the client typed · an ordinary HR tool keeps it
 Z1|no residue
 `.trim().split("\n").map((l) => { const [id, t] = l.split("|"); return [`APINT2-${id}`, "HRAPI-INT-2", "CRITICAL" as Sev, "GREEN" as Base, t!] as const; });
@@ -177,8 +177,9 @@ async function db(): Promise<void> {
     const mk = async (kind: string) => (await P.aiProposal.create({ data: { tenantId: TA, conversationId: conv, kind, summary: `ทดสอบ ${kind} เลข ${ZERO}`, payload: {}, status: "PENDING", expiresAt: new Date(Date.now() + 3_600_000) } })).id as string;
     const [h, o] = [await mk("hr.shifts.create"), await mk("create_item")];
     const see = async (u: Any, id: string) => ((await INBOX.inboxForUser(u.id, { tenantId: TA, take: 100 })) as Any[]).find((x) => x.id === id);
-    const [oh, oo, sh] = [await see(W.owner, h), await see(W.owner, o), await see(emp1, h)];
-    ck("B1", { owner: oh?.canApprove === true && oh.summary.includes(ZERO), member: !!sh && sh.canApprove === false && !sh.summary.includes(ZERO), other: !!oo && !oo.summary.includes(ZERO) }, JSON.stringify([oh, oo, sh].map((x) => [x?.canApprove, x?.summary])));
+    const full = async (u: Any, id: string) => INBOX.inboxProposalFull(TA, await w.mem(u), u.id, id);
+    const [oh, oo, sh, fo, fs] = [await see(W.owner, h), await see(W.owner, o), await see(emp1, h), await full(W.owner, h), await full(emp1, h)];
+    ck("B1", { owner: oh?.canApprove === true && String(fo?.summary).includes(ZERO), row: !oh?.summary.includes(ZERO) && oh?.requiresFullView === true, member: !!sh && sh.canApprove === false && !sh.summary.includes(ZERO) && !!fs?.summary && !fs.summary.includes(ZERO), other: !!oo && !oo.summary.includes(ZERO) }, JSON.stringify([oh, oo, sh, fo, fs].map((x) => [x?.canApprove, x?.summary])));
   }
 
   // ── C1 ──

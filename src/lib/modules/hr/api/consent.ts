@@ -28,22 +28,22 @@ export const HR_CONSENT_TEXT: Readonly<Record<HrSkillId, { th: string; en: strin
     en: "Shifts, clock-in and clock-out times, leave and its type (including sick leave), overtime, time corrections and shift swaps with their reasons, of the staff you manage",
   },
   hr_payroll: {
-    th: "เงินเดือน สลิป รอบเงินเดือน เงินเพิ่มและเงินหัก ของพนักงานที่คุณมีสิทธิ์ดู",
-    en: "Salaries, payslips, payroll runs, additions and deductions of the staff whose pay you may see",
+    th: "เงินเดือน สลิป รอบเงินเดือน เงินเพิ่มและเงินหัก ยอดยกมาต้นปี หนังสือรับรอง และรายการไฟล์โอนกับแบบยื่นที่สร้างไว้ (ไม่ใช่ตัวไฟล์) ของพนักงานที่คุณมีสิทธิ์ดู",
+    en: "Salaries, payslips, payroll runs, additions and deductions, opening year-to-date figures, certificates, and the list of bank and filing files already made (not the files themselves), of the staff whose pay you may see",
   },
   hr_settings: {
     th: "ค่าตั้งงานบุคคล วันหยุด ประเภทการลา กติกาโอทีและมาสาย จุดลงเวลา และรายชื่อคีย์ API",
     en: "HR settings, holidays, leave types, overtime and lateness rules, clock-in points and the list of API keys",
   },
   hr_self: {
-    th: "สลิปเงินเดือน ใบเตือน เหตุผลการลา ตารางงานของคุณ",
-    en: "Your own payslips, warnings, leave reasons and work schedule",
+    th: "ข้อมูลของคุณเอง: สลิปเงินเดือน หนังสือรับรอง ใบเตือนและบันทึกถึงคุณ วันลาและคำขอต่าง ๆ พร้อมเหตุผล ตารางงาน เวลาเข้าออก และชื่อเพื่อนร่วมงานในกะ",
+    en: "Your own data: payslips, certificates, warnings and notes to you, leave and other requests with their reasons, work schedule, clock-in and clock-out times, and the names of colleagues on your shifts",
   },
 };
 /** ข้อความรวมเหนือรายการ — `{app}` = ชื่อแอป */
 export const HR_CONSENT_NOTICE = {
-  th: "ข้อมูลที่แอปอ่านจะถูกส่งออกจากเลขาไปยัง “{app}” ซึ่งเป็นบริการของผู้อื่น — ติ๊กเฉพาะเรื่องที่คุณยอมให้แอปนี้เห็น",
-  en: "What the app reads leaves Leka and goes to “{app}”, a service run by someone else. Tick only what you want it to see.",
+  th: "ข้อมูลที่แอปอ่านจะถูกส่งออกจากเลขาไปยัง “{app}” ซึ่งเป็นบริการของผู้อื่น — ติ๊กเฉพาะเรื่องที่คุณยอมให้แอปนี้เห็น · แอปเสนองานในเรื่องที่ติ๊กได้ด้วย แต่จะมีผลเมื่อคุณกดยืนยันในแอปเลขาเท่านั้น",
+  en: "What the app reads leaves Leka and goes to “{app}”, a service run by someone else. Tick only what you want it to see. The app can also propose work in the topics you tick; nothing takes effect until you confirm it in the Leka app.",
 } as const;
 /** เครื่องมือของสกิลที่การเชื่อมนี้ไม่ได้รับอนุญาต */
 export const HR_GRANT_SKILL_TH = "แอปนี้ยังไม่ได้รับอนุญาตให้ใช้ข้อมูลงานบุคคลส่วนนี้ — ตัดการเชื่อมแล้วเชื่อมใหม่ โดยติ๊กหัวข้องานบุคคลที่ต้องการบนหน้าอนุญาต";
