@@ -1,7 +1,7 @@
 # SHARK HR API
 
 Machine readable contract: `/api/v1/hr/openapi.json` (OpenAPI 3.1.0, no API key needed).
-Base URL: `https://shark.in.th/api/v1/hr` - contract version 1.1.0 - 30 operations.
+Base URL: `https://shark.in.th/api/v1/hr` - contract version 1.1.0 - 49 operations.
 Generated from the operation registry by `scripts/gen-hr-api-docs.mts`. Do not edit by hand: run the script.
 
 ## Who this is for
@@ -81,7 +81,7 @@ Branch on `error.code`, never on the message text. The list is shared by every S
 
 ### Read operations
 
-Safe to call at any time. No `Idempotency-Key`, nothing is written. Payslip and pay report reads are audited. 29 of the 30 operations.
+Safe to call at any time. No `Idempotency-Key`, nothing is written. Payslip and pay report reads are audited. 31 of the 49 operations.
 
 #### `units.list`
 
@@ -475,9 +475,31 @@ curl -sS -X GET "https://shark.in.th/api/v1/hr/law" \
   -H "Authorization: Bearer $SHARK_API_KEY"
 ```
 
+#### `leavePresets.list`
+
+**GET /leave-policies/presets** - Leave types set by Thai labour law that the shop can add: suggested name and values, the section of the Act, and existingPolicyId when the shop already has one. supported=false cannot be added yet. · scope: `hr.settings.read` · read · MCP tool: `hr_leave_presets_list`
+
+No query parameters.
+
+```bash
+curl -sS -X GET "https://shark.in.th/api/v1/hr/leave-policies/presets" \
+  -H "Authorization: Bearer $SHARK_API_KEY"
+```
+
+#### `lifecycleBoards.list`
+
+**GET /settings/lifecycle/boards** - Active task boards of the shop that the lifecycle rules can create cards on (id and name). Use id as kanban.boardId. · scope: `hr.settings.read` · read · MCP tool: `hr_lifecycle_boards_list`
+
+No query parameters.
+
+```bash
+curl -sS -X GET "https://shark.in.th/api/v1/hr/settings/lifecycle/boards" \
+  -H "Authorization: Bearer $SHARK_API_KEY"
+```
+
 ### Write operations
 
-`Idempotency-Key` is required and every success is written to the audit log with the key name. 1 of the 30 operations.
+`Idempotency-Key` is required and every success is written to the audit log with the key name. 18 of the 49 operations.
 
 #### `leaves.create`
 
@@ -500,6 +522,374 @@ curl -sS -X POST "https://shark.in.th/api/v1/hr/leaves" \
   -H "Content-Type: application/json" \
   -d '{"employeeId":"emp_123","policyId":"pol_123","fromDate":"2026-12-01","toDate":"2026-12-01"}'
 ```
+
+#### `shifts.create`
+
+**POST /shifts** - Add a shift (name, times, break, late grace). A name already used by an active shift of the same branch answers 409 duplicate. · scope: `hr.settings.write` · write · MCP tool: `hr_shifts_create`
+
+| Field | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `name` | string | yes | - |
+| `startMin` | integer | yes | Start, minutes after midnight (480 = 08:00). · min 0 · max 1439 |
+| `endMin` | integer | yes | End, minutes after midnight. Smaller than startMin = ends the next day. · min 0 · max 1440 |
+| `unitId` | string or null | no | Branch id, or null for the whole shop (people limited to branches must send their own branch). |
+| `code` | string or null | no | Short code shown on the roster, at most 20 characters. |
+| `breakMin` | integer | no | Break in minutes. · min 0 · max 720 |
+| `graceMin` | integer | no | Minutes after the start that do not count as late. Default 15 on a new shift. · min 0 · max 240 |
+| `crossesMidnight` | boolean | no | Leave out to derive it from the times (end before start). |
+| `colour` | string or null | no | Theme colour key shift-1 to shift-12. |
+| `sortOrder` | integer | no | Position in lists, lowest first. · min -9999 · max 9999 |
+
+```bash
+curl -sS -X POST "https://shark.in.th/api/v1/hr/shifts" \
+  -H "Authorization: Bearer $SHARK_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{"name":"Morning","startMin":480,"endMin":1020}'
+```
+
+#### `shifts.update`
+
+**PATCH /shifts/{shiftId}** - Change a shift. Only the fields sent change. Roster entries already planned keep the times they were planned with; the late grace is read live, so it also affects days that are not closed yet. · scope: `hr.settings.write` · write · MCP tool: `hr_shifts_update`
+
+Path parameters: `shiftId` (required).
+
+| Field | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `name` | string | no | - |
+| `startMin` | integer | no | Start, minutes after midnight (480 = 08:00). · min 0 · max 1439 |
+| `endMin` | integer | no | End, minutes after midnight. Smaller than startMin = ends the next day. · min 0 · max 1440 |
+| `unitId` | string or null | no | Branch id, or null for the whole shop (people limited to branches must send their own branch). |
+| `code` | string or null | no | Short code shown on the roster, at most 20 characters. |
+| `breakMin` | integer | no | Break in minutes. · min 0 · max 720 |
+| `graceMin` | integer | no | Minutes after the start that do not count as late. Default 15 on a new shift. · min 0 · max 240 |
+| `crossesMidnight` | boolean | no | Leave out to derive it from the times (end before start). |
+| `colour` | string or null | no | Theme colour key shift-1 to shift-12. |
+| `sortOrder` | integer | no | Position in lists, lowest first. · min -9999 · max 9999 |
+
+```bash
+curl -sS -X PATCH "https://shark.in.th/api/v1/hr/shifts/shift_123" \
+  -H "Authorization: Bearer $SHARK_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{"name":"Morning"}'
+```
+
+#### `shifts.archive`
+
+**POST /shifts/{shiftId}/archive** - Stop using a shift. Roster entries that use it stay. There is no way to switch it back on; add a new shift instead. Archiving twice changes nothing. · scope: `hr.settings.write` · write · MCP tool: `hr_shifts_archive`
+
+Path parameters: `shiftId` (required).
+
+No body fields.
+
+```bash
+curl -sS -X POST "https://shark.in.th/api/v1/hr/shifts/shift_123/archive" \
+  -H "Authorization: Bearer $SHARK_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{}'
+```
+
+#### `leavePolicies.create`
+
+**POST /leave-policies** - Add a leave type. paid defaults to true and quotaDays to no limit. The answer carries legalWarnings when it is below the Thai labour law minimum (it is saved anyway, like on the screen). · scope: `hr.settings.write` · write · MCP tool: `hr_leave_policies_create`
+
+| Field | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `name` | string | yes | - |
+| `category` | enum("SICK", "PERSONAL", "VACATION", "OTHER") | yes | - |
+| `paid` | boolean | no | true = paid leave. |
+| `unitId` | string or null | no | Branch id, or null for the whole shop (people limited to branches must send their own branch). |
+| `quotaDays` | number or null | no | Days per leave year in half days, null = no limit. |
+| `minServiceDays` | integer | no | Days employed before the leave can be used. · min 0 · max 3650 |
+| `firstYearProrata` | boolean | no | First year quota in proportion to the days employed. |
+| `carryMaxDays` | number | no | Days that may be carried over, not more than quotaDays. · min 0 · max 365 |
+| `carryExpiresMonthDay` | string or null | no | MM-DD on which carried days expire, null = never. |
+| `allowHalfDay` | boolean | no | - |
+| `attachmentAfterDays` | integer or null | no | A document is required from this many days, null = never. |
+| `yearStartMonth` | integer | no | First month of the leave year. · min 1 · max 12 |
+
+```bash
+curl -sS -X POST "https://shark.in.th/api/v1/hr/leave-policies" \
+  -H "Authorization: Bearer $SHARK_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{"name":"Morning","category":"SICK"}'
+```
+
+#### `leavePolicies.update`
+
+**PATCH /leave-policies/{policyId}** - Change a leave type. Only the fields sent change. Whether it is paid is a separate operation (it changes pay). Refused with 409 state_conflict when the new quota would leave someone below zero or the leave year start is already in use. · scope: `hr.settings.write` · write · MCP tool: `hr_leave_policies_update`
+
+Path parameters: `policyId` (required).
+
+| Field | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `name` | string | no | - |
+| `category` | enum("SICK", "PERSONAL", "VACATION", "OTHER") | no | - |
+| `unitId` | string or null | no | Branch id, or null for the whole shop (people limited to branches must send their own branch). |
+| `quotaDays` | number or null | no | Days per leave year in half days, null = no limit. |
+| `minServiceDays` | integer | no | Days employed before the leave can be used. · min 0 · max 3650 |
+| `firstYearProrata` | boolean | no | First year quota in proportion to the days employed. |
+| `carryMaxDays` | number | no | Days that may be carried over, not more than quotaDays. · min 0 · max 365 |
+| `carryExpiresMonthDay` | string or null | no | MM-DD on which carried days expire, null = never. |
+| `allowHalfDay` | boolean | no | - |
+| `attachmentAfterDays` | integer or null | no | A document is required from this many days, null = never. |
+| `yearStartMonth` | integer | no | First month of the leave year. · min 1 · max 12 |
+
+```bash
+curl -sS -X PATCH "https://shark.in.th/api/v1/hr/leave-policies/policy_123" \
+  -H "Authorization: Bearer $SHARK_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{"name":"Morning"}'
+```
+
+#### `leavePolicies.archive`
+
+**POST /leave-policies/{policyId}/archive** - Stop using a leave type. Existing leave and balances stay. There is no way to switch it back on. Archiving twice changes nothing. · scope: `hr.settings.write` · write · MCP tool: `hr_leave_policies_archive`
+
+Path parameters: `policyId` (required).
+
+No body fields.
+
+```bash
+curl -sS -X POST "https://shark.in.th/api/v1/hr/leave-policies/policy_123/archive" \
+  -H "Authorization: Bearer $SHARK_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{}'
+```
+
+#### `leavePolicies.addPreset`
+
+**POST /leave-policies/presets** - Add one leave type set by Thai labour law to the whole shop (key from GET /leave-policies/presets). Values left out use the preset; the shop may override them. Already present answers 409 duplicate. · scope: `hr.settings.write` · write · MCP tool: `hr_leave_policies_add_preset`
+
+| Field | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `key` | enum("sick", "personal", "annual", "maternityPaid", "maternityUnpaid", "paternity", "military", "unpaid", "childcare") | yes | Preset key. |
+| `name` | string | no | Default: the suggested Thai name. Keep its key word, the app recognises the type by it. |
+| `quotaDays` | number or null | no | Days per leave year in half days, null = no limit. |
+| `paid` | boolean | no | true = paid leave. |
+| `minServiceDays` | integer | no | Days employed before the leave can be used. · min 0 · max 3650 |
+| `attachmentAfterDays` | integer or null | no | A document is required from this many days, null = never. |
+
+```bash
+curl -sS -X POST "https://shark.in.th/api/v1/hr/leave-policies/presets" \
+  -H "Authorization: Bearer $SHARK_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{"key":"sick"}'
+```
+
+#### `holidays.create`
+
+**POST /holidays** - Add a holiday for the whole shop or one branch. One holiday per day and branch: a second one answers 409 duplicate. · scope: `hr.settings.write` · write · MCP tool: `hr_holidays_create`
+
+| Field | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `date` | string | yes | YYYY-MM-DD. · pattern `^\d{4}-\d{2}-\d{2}$` |
+| `name` | string | yes | - |
+| `kind` | enum("PUBLIC", "SHOP") | no | PUBLIC = public holiday, SHOP = the shop's own (default). |
+| `shopOpen` | boolean | no | true = the shop opens although it is a holiday. |
+| `unitId` | string or null | no | Branch id, or null for the whole shop (people limited to branches must send their own branch). |
+
+```bash
+curl -sS -X POST "https://shark.in.th/api/v1/hr/holidays" \
+  -H "Authorization: Bearer $SHARK_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{"date":"2026-12-31","name":"Morning"}'
+```
+
+#### `holidays.update`
+
+**PATCH /holidays/{holidayId}** - Change a holiday. Only the fields sent change. · scope: `hr.settings.write` · write · MCP tool: `hr_holidays_update`
+
+Path parameters: `holidayId` (required).
+
+| Field | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `date` | string | no | YYYY-MM-DD. · pattern `^\d{4}-\d{2}-\d{2}$` |
+| `name` | string | no | - |
+| `kind` | enum("PUBLIC", "SHOP") | no | PUBLIC = public holiday, SHOP = the shop's own (default). |
+| `shopOpen` | boolean | no | true = the shop opens although it is a holiday. |
+| `unitId` | string or null | no | Branch id, or null for the whole shop (people limited to branches must send their own branch). |
+
+```bash
+curl -sS -X PATCH "https://shark.in.th/api/v1/hr/holidays/holiday_123" \
+  -H "Authorization: Bearer $SHARK_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{"date":"2026-12-31"}'
+```
+
+#### `holidays.delete`
+
+**DELETE /holidays/{holidayId}** - Delete a holiday. The day becomes a normal working day. Can be added again. · scope: `hr.settings.write` · write · MCP tool: `hr_holidays_delete`
+
+Path parameters: `holidayId` (required).
+
+No body fields.
+
+```bash
+curl -sS -X DELETE "https://shark.in.th/api/v1/hr/holidays/holiday_123" \
+  -H "Authorization: Bearer $SHARK_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{}'
+```
+
+#### `holidays.applyPreset`
+
+**POST /holidays/preset** - Add the fixed-date Thai public holidays of one year to the whole shop. Days that already have a shop-wide holiday are skipped. Lunar, substitution and special holidays are not included; add them one by one. Years available: 2026, 2027. · scope: `hr.settings.write` · write · MCP tool: `hr_holidays_apply_preset`
+
+| Field | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `year` | integer | yes | Year, e.g. 2026 (or 2569). · min 2000 · max 2999 |
+
+```bash
+curl -sS -X POST "https://shark.in.th/api/v1/hr/holidays/preset" \
+  -H "Authorization: Bearer $SHARK_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{"year":2026}'
+```
+
+#### `clockSites.put`
+
+**PATCH /settings/mobile-clock-sites/{unitId}** - Set the mobile clock-in point of one branch, or of the whole shop (unitId = all). Only the fields sent change. Switching mobile clock-in on for the first time answers 403 human_confirmation_required: a person must tick the staff privacy notice in the app. Stored coordinates are never returned, only locationSet. · scope: `hr.settings.write` · write · MCP tool: `hr_clock_sites_update`
+
+Path parameters: `unitId` (required).
+
+| Field | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `mobileEnabled` | boolean | no | - |
+| `gpsRequired` | boolean | no | true = staff must be inside the radius. Needs the shop location. |
+| `centerLat` | number or null | no | Shop latitude. Send together with centerLng, null clears both. |
+| `centerLng` | number or null | no | Shop longitude. |
+| `radiusM` | integer | no | min 30 · max 2000 |
+| `minAccuracyM` | integer | no | Worst phone accuracy accepted, metres. · min 10 · max 500 |
+
+```bash
+curl -sS -X PATCH "https://shark.in.th/api/v1/hr/settings/mobile-clock-sites/unit_123" \
+  -H "Authorization: Bearer $SHARK_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{"mobileEnabled":true}'
+```
+
+#### `clockPolicy.put`
+
+**PATCH /settings/time-clock** - Set the shop-wide clock-in window: how early staff may clock in before a shift and how long after it an open round closes by itself. Only the fields sent change. · scope: `hr.settings.write` · write · MCP tool: `hr_clock_policy_update`
+
+| Field | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `earlyInMin` | integer | no | min 0 · max 240 |
+| `closeGraceMin` | integer | no | min 30 · max 720 |
+
+```bash
+curl -sS -X PATCH "https://shark.in.th/api/v1/hr/settings/time-clock" \
+  -H "Authorization: Bearer $SHARK_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{"earlyInMin":1}'
+```
+
+#### `attendancePolicy.put`
+
+**PATCH /settings/attendance** - Set the shop-wide rules that judge a day (absent after, early leave, overtime step) and the not-clocked-in alerts. Only the fields sent change. Applies to days not judged yet; late and absence figures feed the deduction rules of open pay periods. · scope: `hr.settings.write` · write · MCP tool: `hr_attendance_policy_update`
+
+| Field | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `notInAlertMin` | integer | no | min 0 · max 240 |
+| `absentAfterMin` | integer or null | no | null = only at the end of the shift. |
+| `earlyOutGraceMin` | integer | no | min 0 · max 60 |
+| `flagEarlyOut` | boolean | no | - |
+| `otStepMin` | one of several shapes | no | - |
+| `alertsOn` | boolean | no | Alert the managers. |
+| `alertEmployee` | boolean | no | Alert the employee too. |
+
+```bash
+curl -sS -X PATCH "https://shark.in.th/api/v1/hr/settings/attendance" \
+  -H "Authorization: Bearer $SHARK_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{"notInAlertMin":1}'
+```
+
+#### `laborSettings.put`
+
+**PUT /settings/labor** - Set the labour-cost targets of the dashboards and the roster: target labour cost of sales in tenths of a percent (280 = 28%), sales per staff-hour in satang (whole baht, null = not used) and minimum staff per hour. Send all three. Does not change anyone's pay. · scope: `hr.settings.write` · write · MCP tool: `hr_labor_settings_update`
+
+| Field | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `targetTenths` | integer | yes | min 50 · max 600 |
+| `splhSatang` | integer or null | yes | - |
+| `minStaff` | integer | yes | min 0 · max 20 |
+
+```bash
+curl -sS -X PUT "https://shark.in.th/api/v1/hr/settings/labor" \
+  -H "Authorization: Bearer $SHARK_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{"targetTenths":280,"splhSatang":65000,"minStaff":1}'
+```
+
+#### `lifecyclePolicy.put`
+
+**PATCH /settings/lifecycle** - Set the shop-wide employee lifecycle rules: reminder days, task-board cards, what happens to the PIN and the SHARK account when employment ends, and the joining and leaving checklists. Only the fields sent change; a checklist sent replaces the whole checklist. Only the shop owner can switch the two automatic revocations off. · scope: `hr.settings.write` · write · MCP tool: `hr_lifecycle_policy_update`
+
+| Field | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `probationLeadDays` | integer | no | min 0 · max 90 |
+| `contractLeadDays` | integer | no | min 0 · max 180 |
+| `assignTo` | enum("UNIT_MANAGER", "OWNER") | no | Who gets the reminder cards. |
+| `kanban` | object | no | boardId from GET /settings/lifecycle/boards; required when enabled. |
+| `autoRevokePin` | boolean | no | - |
+| `revokeAppAccess` | boolean | no | - |
+| `onboardingTemplate` | array of object | no | - |
+| `offboardingTemplate` | array of object | no | - |
+
+```bash
+curl -sS -X PATCH "https://shark.in.th/api/v1/hr/settings/lifecycle" \
+  -H "Authorization: Bearer $SHARK_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{"probationLeadDays":1}'
+```
+
+#### `linePolicy.put`
+
+**PUT /settings/line** - Set LINE notifications to staff for the whole shop. Send every field. Switching off (or switching one kind off) drops the messages of that kind that are still waiting. Messages use the LINE quota of the shop. · scope: `hr.settings.write` · write · MCP tool: `hr_line_policy_update`
+
+| Field | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `enabled` | boolean | yes | - |
+| `events` | object | yes | What to send: roster, leave result, overtime result, shift swap, payslip. |
+| `mode` | enum("IMMEDIATE", "DIGEST") | yes | - |
+| `digestAt` | string | yes | HH:MM of the daily summary (used in DIGEST mode). · pattern `^([01]\d/2[0-3]):[0-5]\d$` |
+| `monthlyCap` | integer | yes | Messages per month; sending stops at the cap. · min 0 · max 5000 |
+| `unitId` | string or null | yes | Branch whose LINE account is used when an employee's branch has none, null = none. |
+
+```bash
+curl -sS -X PUT "https://shark.in.th/api/v1/hr/settings/line" \
+  -H "Authorization: Bearer $SHARK_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{"enabled":true,"events":{"ROSTER":true,"LEAVE":true,"OT":true,"SWAP":true,"SLIP":true},"mode":"IMMEDIATE","digestAt":"17:30","monthlyCap":200,"unitId":"unit_123"}'
+```
+
+### Tool-only operations (not callable over REST)
+
+These exist only as MCP / assistant tools. A proposal does nothing until a person in the shop confirms it; calling the operation over REST answers 403 `human_confirmation_required` (or `person_required`).
+
+| Tool | Operation id | Scope | Confirmation | What it does |
+| --- | --- | --- | --- | --- |
+| `hr_leave_policies_set_paid` | `leavePolicies.setPaid` | `hr.settings.write` | two steps | Switch a leave type between paid and unpaid. Changes pay for leave in every month whose payroll is not approved yet. Refused when approved leave of this type falls in a month whose payroll is approved. |
+| `hr_ot_policy_update` | `otPolicy.put` | `hr.settings.write` | two steps | Set the shop-wide overtime request rules: how late and how far ahead a request may be filed, and the step paid overtime minutes are rounded down to (changes overtime pay not settled yet). Only the fields sent change. |
+| `hr_normal_minutes_update` | `normalMinutes.put` | `hr.settings.write` | two steps | Set the normal working minutes per day (60 to 720). It is the divisor of hourly pay: overtime, late and absence deductions of periods not approved yet change. Only the shop owner can confirm it. Work hours of open periods must be pulled again afterwards. |
 
 ## Glossary (Thai <-> English HR terms)
 
