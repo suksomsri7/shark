@@ -14,6 +14,7 @@
 //  M6 เชื่อ agentAccountId จาก payload → E-3 E-4                                   M7 ไม่จอง CAS ก่อนส่ง → D-5     M8 สร้าง Event-Id ใหม่ตอนส่งซ้ำ → D-2
 //  M9 ส่ง payload ดิบ / เพิ่ม unitId เงิน → P-1                                    M10 status จากแถว ณ เวลาส่ง → P-3
 //  M11 failCount ไม่รีเซ็ตเมื่อ OK / นับแถวที่ปิด → D-4 D-6                        M12 นับเพดานนอกล็อก → H-5       M13 secret ใน audit/ops/รายการ → H-2
+//  (r1) ไม่มีตัวจับเวลาของตัวเองรอบตัวส่ง → D-14 · ฮุคช้าแต่สำเร็จไม่ถูกพัก → D-15 · ไม่มีอายุสูงสุดของแถว → D-16 · ไม่ตรวจบัญชีซ้ำก่อนส่ง → D-13 · ไม่มีเวลาขั้นต่ำของ CONNECT → N-7
 //  M14 ไม่มีกุญแจแล้วเผาครั้ง → D-8                                               M15 ไม่เคารพ signal/deadline → D-9 D-10     M16 แทน agent-notify → E-8
 //
 // ═══════════════ สัญญาย่อ ═══════════════
@@ -51,6 +52,7 @@ const cks: { id: string; res: Res; why: string }[] = [];
 class AssertFail extends Error {}
 class NotBuilt extends Error {}
 const PROVISIONAL: string[] = [];
+const INFO: string[] = [];
 const errMsg = (e: unknown) => (e instanceof Error ? e.message : String(e)).replace(/\s+/g, " ").slice(0, 300);
 const fmt = (v: unknown): string => { try { return (JSON.stringify(v, (_k, x) => (typeof x === "bigint" ? `${x}n` : x)) ?? String(v)).slice(0, 320); } catch { return String(v); } };
 function ok(cond: unknown, why: string): asserts cond { if (!cond) throw new AssertFail(why); }
@@ -62,6 +64,7 @@ const record = (id: string, name: string, res: Res, why: string) => {
 };
 let beforeEach: () => Promise<void> = async () => undefined;
 const st = async (id: string, name: string, fn: () => unknown | Promise<unknown>) => {
+  if (process.env.QC_ONLY && !process.env.QC_ONLY.split(",").includes(id)) return; // เครื่องมือพิสูจน์กัด (ไม่ตั้ง = รันครบ · JSON_SUMMARY บอก total)
   if (/\[ชั่วคราว/.test(name)) PROVISIONAL.push(id);
   try { await beforeEach(); await fn(); record(id, name, "PASS", ""); } catch (e) {
     if (e instanceof NotBuilt) record(id, name, "NOTBUILT", e.message);
@@ -320,7 +323,7 @@ try {
     needSwitch(); const d = R(DEF); eq([d.type, Object.values(R(d.defaults)).every((v) => v === false), d.chain], ["bool", true, ["TENANT", "AGENT_TIER", "AGENT"]], "นิยาม");
   });
   await st("S-3", "outbox-consumers: 9 เหตุมี onAgentWebhookEvent ในบรรทัดของตัวเอง · onAgencyNotifyEvent ยังอยู่ 2 เหตุเดิม · onTripsNotifyEvent ของ confirmed ยังอยู่ · เหตุอื่นไม่ถูกเสียบ", () => {
-    const src = read("src/lib/outbox-consumers.ts"); if (!/onAgentWebhookEvent/.test(src)) nb("ยังไม่เสียบ consumer");
+    const src = strip(read("src/lib/outbox-consumers.ts")); if (!/onAgentWebhookEvent/.test(src)) nb("ยังไม่เสียบ consumer");
     const blocks = [...src.matchAll(/^ {2}"([a-z_.]+)":/gm)].map((m, i, a) => ({ t: m[1], s: src.slice(m.index!, a[i + 1]?.index ?? m.index! + 2000) }));
     eq(blocks.filter((x) => /onAgentWebhookEvent/.test(x.s)).map((x) => x.t).sort(), [...TYPES].sort(), "เหตุที่เสียบ");
     eq(blocks.filter((x) => /^(trips|agency)\./.test(x.t) && /onAgencyNotifyEvent/.test(x.s)).map((x) => x.t).sort(), ["trips.booking.cancel_choice_offered", "trips.booking.cancelled"], "อีเมลเดิม");
@@ -407,7 +410,7 @@ try {
     await reset(); svc("portalCreateWebhook"); const h = newHost([PUBLIC_IP]); const bad: string[] = [];
     for (const url of [`http://${h}/`, `ftp://${h}/`, "javascript:alert(1)", "", "nope", `https://${h}/${"a".repeat(520)}`, `https://user:pass@${h}/`]) { const r = await call("portalCreateWebhook", "own", { url, events: TYPES, formKey: formKey() }); if (r.code !== "VALIDATION") bad.push(`${url.slice(0, 40)} ${r.code ?? "ok"}`); } eq([bad, await hookCount(accX)], [[], 0], "รูปแบบ");
   });
-  await st("N-3", "[ชั่วคราว CQ4] บันทึก: พอร์ตนอก 443 (22 5432 6379 8080) ⇒ VALIDATION · :443 ชัดเจนผ่าน", async () => {
+  await st("N-3", "(CQ4) บันทึก: พอร์ตนอก 443 (22 5432 6379 8080) ⇒ VALIDATION · :443 ชัดเจนผ่าน", async () => {
     await reset(); svc("portalCreateWebhook"); const h = newHost([PUBLIC_IP]); const got: unknown[] = []; for (const p of [22, 5432, 6379, 8080]) got.push((await call("portalCreateWebhook", "own", { url: `https://${h}:${p}/`, events: TYPES, formKey: formKey() })).code); eq([got, (await call("portalCreateWebhook", "own", { url: `https://${h}:443/`, events: TYPES, formKey: formKey() })).ok], [Array(4).fill("VALIDATION"), true], "พอร์ต");
   });
   await st("N-4", "ส่ง: DNS เปลี่ยนเป็น 127.0.0.1 หลังบันทึก (ก) ก่อนส่ง (ข) ระหว่างตรวจกับต่อจริง (rebinding) · ทั้งงานส่งและปุ่มทดสอบ ⇒ 0 TCP · แถว FAILED/CONNECT ไม่มี responseCode", async () => {
@@ -422,6 +425,11 @@ try {
   });
   await st("N-6", "3xx ไปที่อยู่ภายใน ⇒ OK + REDIRECT_302 · ไม่ตาม (1 คำขอ) · ไม่ลองซ้ำ", async () => {
     await reset(); const h = await hook(); const inner = newHost(); BEHAVE.set(h.host, { status: 302, location: `https://${inner}:${PORT}/admin` }); const { e } = await fire("trips.booking.confirmed", bookingPayload(X0, "CONFIRMED")); await run({ now: new Date(Date.now() + DAY) }); const r = R((await rowsOf(e.id))[0]); eq([r.status, r.lastError, num(r.responseCode), hitsOf(h.host).length, hitsOf(inner).length], ["OK", "REDIRECT_302", 302, 1, 0], "redirect");
+  });
+
+  await st("N-7", "เวลาตอบของปุ่มทดสอบเมื่อ CONNECT ≥ 2 วิ ทุกสาเหตุ (ปลายทางภายใน · ปฏิเสธการต่อ · ไม่มีชื่อ) — วัดเครือข่ายจากเวลาไม่ได้ · ตัวบวก: ส่งถึงตอบเร็วกว่า 2 วิ", async () => {
+    await reset(); const h = await hook(); const go = async () => { const t = Date.now(); const r = await call("portalTestWebhook", "own", { id: h.id }); return [r.error ?? null, Date.now() - t] as const; }; const okRun = await go(); const got: (readonly [unknown, number])[] = []; closePriv(); got.push(await go()); openPriv(); await q(`UPDATE "AgentWebhook" SET url = $2 WHERE id = $1`, [h.id, `https://${h.host}:1/`]); got.push(await go()); HOSTS.delete(h.host); got.push(await go());
+    eq([okRun[0], okRun[1] < 2_000, got.map(([e, ms]) => [e, ms >= 2_000 && ms < 4_000])], [null, true, Array(3).fill(["CONNECT", true])], `เวลา ${fmt([okRun, got])}`);
   });
 
   // ═══════════════ E ═══════════════
@@ -445,7 +453,7 @@ try {
   await st("E-6", "การจอง Liveaboard และ hold บนรอบ Liveaboard ⇒ ไม่มีแถว (กติกาเดียวกับ API รอบ b · จนถึง L1.12)", async () => {
     await reset(); await hook(); const a = await fire("trips.booking.confirmed", bookingPayload(LVB, "CONFIRMED")); const hid = rid("hl"); await cloneRow("TripHold", f.holdId, { id: hid, departureId: dLvb, idempotencyKey: `qc-${hex(8)}`, status: "EXPIRED" }); const c = await fire("trips.hold.expired", { holdId: hid, departureId: dLvb, qty: 2, channel: "AGENT_PORTAL", agentAccountId: accX }); eq([(await rowsOf(a.e.id)).length, (await rowsOf(c.e.id)).length], [0, 0], "Liveaboard");
   });
-  await st("E-7", "[ชั่วคราว CQ3] hold/คำขอ: hold เดี่ยวหมดเวลา ⇒ 1 ฉบับ (วัน/สินค้า/จำนวน) · hold ของการจอง และ hold ของคำขอ ⇒ ไม่ส่ง hold.expired · agency.request.decided และ .expired ⇒ ส่งพร้อม requestStatus", async () => {
+  await st("E-7", "(CQ3) hold/คำขอ: hold เดี่ยวหมดเวลา ⇒ 1 ฉบับ (วัน/สินค้า/จำนวน) · hold ของการจอง และ hold ของคำขอ ⇒ ไม่ส่ง hold.expired · agency.request.decided และ .expired ⇒ ส่งพร้อม requestStatus", async () => {
     await reset(); const h = await hook(); const H = R((await q(`SELECT h.purpose, h."bookingId", d."localDate"::text AS d, d."productId" FROM "TripHold" h JOIN "TripDeparture" d ON d.id = h."departureId" WHERE h.id = $1`, [f.holdId]))[0]); eq([H.purpose, H.bookingId], ["AGENT_HOLD", null], "ฟิกซ์เจอร์ hold"); const bh = rid("hb"); await cloneRow("TripHold", f.holdId, { id: bh, bookingId: X0.id, purpose: "PAYMENT", idempotencyKey: `qc-${hex(8)}`, status: "EXPIRED" });
     const hp = (id: string) => ({ holdId: id, departureId: f.dep.P4, qty: 2, channel: "AGENT_PORTAL", agentAccountId: accX }); for (const id of [f.holdId, bh, String(reqRow.holdId)]) await fire("trips.hold.expired", hp(id)); await fire("agency.request.decided", { requestId: reqRow.id, status: "REJECTED" }); await fire("agency.request.expired", { requestId: reqRow.id });
     const bs = hitsOf(h.host).map((x) => R(JSON.parse(x.body))); eq(bs.map((x) => x.type), ["trips.hold.expired", "agency.request.decided", "agency.request.expired"], "ฉบับ"); const d0 = R(bs[0]?.data); eq([d0.travelDate, d0.productId, d0.pax, R(bs[1]?.data).requestStatus, R(bs[2]?.data).requestStatus, R(bs[1]?.data).pax], [String(H.d).slice(0, 10), H.productId, 2, "REJECTED", "EXPIRED", 3], "ข้อมูล"); await q(`DELETE FROM "TripHold" WHERE id = $1`, [bh]);
@@ -461,6 +469,12 @@ try {
     await setSwitch(tA, "AGENT", accX, false); const e = await mkEvt("trips.booking.confirmed", bookingPayload(X0, "CONFIRMED")); ids.push(e.id); await on(e); eq(num(R((await q(`SELECT count(*)::int AS n FROM "AgentWebhookDelivery" WHERE "eventId" = ANY($1::text[])`, [ids]))[0]).n), 0, "แถว");
   });
 
+  await st("E-10", "ส่วน webhook โยนทั้งก้อน (อ่าน id ของเหตุแล้วโยน) ⇒ consumer ไม่โยน · อีเมลเอเจนซี่ยังเกิด · ไม่มีแถวฮุค", async () => {
+    await reset(); await hook(); const c = await clone("T", { status: "CANCELLED", cancelledAt: new Date() }); const e = await mkEvt("trips.booking.cancelled", bookingPayload(c, "CANCELLED")); let boom = 0;
+    const bad = new Proxy(e, { get: (t, k) => { if (k === "id") { boom++; throw new Error("boom"); } return Reflect.get(t, k) as unknown; } }); let threw: string | null = null; try { await consumers[e.type](bad); } catch (x) { threw = errMsg(x); }
+    const ml = num(R((await q(`SELECT count(*)::int AS n FROM "ServiceMessageLog" WHERE "tenantId" = $1 AND "dedupeKey" LIKE $2`, [tA, `agency:${c.id}:%`]))[0]).n); eq([threw, boom > 0, ml >= 2, (await rowsOf(e.id)).length], [null, true, true, 0], `แถวอีเมล ${ml}`);
+  });
+
   // ═══════════════ P ═══════════════
   section("P", "body ที่ออกนอกระบบ");
   await st("P-1", "ทุกเหตุ 9 ชนิด: ชุดคีย์ body เคร่ง · data ⊆ 8 ช่องอนุญาต · สแกนลึกไม่มีคีย์ต้องห้าม · ไม่มีค่า id ภายใน (ร้าน/หน่วย/บัญชี/การจอง/รอบ/hold/คำขอ) ชื่อ เบอร์ ยอดเงิน · รวมหัวคำขอ", async () => {
@@ -468,7 +482,7 @@ try {
     for (const t of TYPES) await fire(t, PAY[t]); const hs = hitsOf(h.host); eq(hs.map((x) => x.headers["x-shark-event"]), TYPES, "ครบ 9"); const bad: string[] = [];
     for (const x of hs) { const b = R(JSON.parse(x.body)); if (!isDeepStrictEqual(Object.keys(b).sort(), BODY_KEYS)) bad.push(`${b.type} คีย์ ${Object.keys(b)}`); for (const k of Object.keys(R(b.data))) if (!DATA_KEYS.has(k)) bad.push(`${b.type}.data.${k}`); bad.push(...forbiddenIn(b)); const all = x.body + JSON.stringify(x.headers) + x.path; for (const v of [tA, uA, accX, X0.id, X0.departureId, f.holdId, f.dep.P4, String(reqRow.id), PII.booker, PII.bookerPhone, "777123", "2100000"]) if (all.includes(v)) bad.push(`${b.type} มีค่า ${v}`); } eq(bad, [], "ของต้องห้าม");
   });
-  await st("P-2", "[ชั่วคราว CQ2] ค่าตรงแถว: v 1 · id = OutboxEvent.id · shop slug · occurredAt = เวลาของเหตุ · bookingCode agentRef travelDate productId pax status", async () => {
+  await st("P-2", "(CQ2) ค่าตรงแถว: v 1 · id = OutboxEvent.id · shop slug · occurredAt = เวลาของเหตุ · bookingCode agentRef travelDate productId pax status", async () => {
     await reset(); const h = await hook(); const at = new Date(Date.now() - 7 * MIN); const { e } = await fire("trips.booking.confirmed", bookingPayload(X0, "CONFIRMED"), { createdAt: at }); const b = R(JSON.parse(hitsOf(h.host)[0]?.body ?? "{}")); const d = { ...R(b.data) }; for (const k of Object.keys(d)) if (d[k] === null) delete d[k];
     eq({ ...b, data: d }, { v: 1, id: e.id, type: e.type, shop: SA, occurredAt: at.toISOString(), data: { bookingCode: X0.code, agentRef: "PTD-2291", status: "CONFIRMED", travelDate: X0.travelDate, productId: X0.productId, pax: X0.pax } }, "body");
   });
@@ -485,7 +499,7 @@ try {
   await st("D-2", "ส่งซ้ำ: ก่อนถึงเวลาไม่ยิง · ถึงเวลายิงด้วย Event-Id และ body.id เดิม body ชุดเดิม ลายเซ็นใหม่ถูกต้อง · สำเร็จแล้วไม่ยิงอีก", async () => {
     await reset(); const h = await hook(); BEHAVE.set(h.host, { status: 503 }); const n0 = Date.now(); const { e } = await fire("trips.booking.confirmed", bookingPayload(X0, "CONFIRMED")); await run({ now: new Date(n0 + MIN) }); eq(hitsOf(h.host).length, 1, "ก่อนเวลา"); BEHAVE.delete(h.host); await run({ now: new Date(n0 + 3 * MIN) }); await run({ now: new Date(n0 + DAY) }); const [a, b, ...rest] = hitsOf(h.host); ok(b, "ไม่ส่งซ้ำ"); eq([rest.length, b.headers["x-shark-event-id"], a.headers["x-shark-event-id"], b.body === a.body, b.headers["x-shark-signature-v2"]], [0, e.id, e.id, true, hmac(h.secret, `${b.headers["x-shark-timestamp"]}.${b.body}`)], "ส่งซ้ำ");
   });
-  await st("D-3", "[ชั่วคราว CQ5] backoff 2/5/15/60 นาที แล้ว DEAD ครั้งที่ 5 · lastError อยู่ในชุดปิด (HTTP_500 · TIMEOUT ที่ตอบช้าเกิน 5 วิ) · DEAD ไม่ถูกหยิบอีก", async () => {
+  await st("D-3", "(CQ5) backoff 2/5/15/60 นาที แล้ว DEAD ครั้งที่ 5 · lastError อยู่ในชุดปิด (HTTP_500 · TIMEOUT ที่ตอบช้าเกิน 5 วิ) · DEAD ไม่ถูกหยิบอีก", async () => {
     await reset(); const h = await hook(); BEHAVE.set(h.host, { status: 500 }); let now = Date.now(); openPriv(); const e = await mkEvt("trips.booking.confirmed", bookingPayload(X0, "CONFIRMED")); await feed(e); const gaps: number[] = []; const seen: string[] = [];
     for (let i = 0; i < 5; i++) { if (i === 1) BEHAVE.set(h.host, { delay: 8000 }); else BEHAVE.set(h.host, { status: 500 }); now += i ? gaps[i - 1] * MIN + 5_000 : 5_000; await run({ now: new Date(now) }); const r = R((await rowsOf(e.id))[0]); seen.push(`${r.status}:${r.attempts}:${r.lastError}`); ok(ERR_RE.test(String(r.lastError)), `lastError ${r.lastError}`); if (r.status === "FAILED") gaps.push(Math.round(((r.nextAttemptAt as Date).getTime() - now) / MIN)); }
     eq([gaps, seen], [[2, 5, 15, 60], ["FAILED:1:HTTP_500", "FAILED:2:TIMEOUT", "FAILED:3:HTTP_500", "FAILED:4:HTTP_500", "DEAD:5:HTTP_500"]], "ลำดับ"); const n = hitsOf(h.host).length; await run({ now: new Date(now + 5 * DAY) }); eq([hitsOf(h.host).length, num((await hookRow(h.id)).failCount)], [n, 1], "หลัง DEAD");
@@ -505,7 +519,7 @@ try {
     const nop = async () => undefined; const got = [await one(() => q(`UPDATE "AgentWebhook" SET active = false WHERE "agentAccountId" = $1`, [accX]), nop), await one(() => setSwitch(tA, "AGENT", accX, false), nop), await one(() => q(`UPDATE "AgentAccount" SET status = 'SUSPENDED' WHERE id = $1`, [accX]), () => q(`UPDATE "AgentAccount" SET status = 'ACTIVE' WHERE id = $1`, [accX])), await one(nop, nop, true)];
     eq(got, [["DEAD", "CLOSED", 0, 0], ["DEAD", "CLOSED", 0, 0], ["DEAD", "CLOSED", 0, 0], ["DEAD", "EVENT_GONE", 0, 0]], "ระหว่างรอ");
   });
-  await st("D-7", "[ชั่วคราว CQ1] ผู้สร้างฮุคถูกลดเป็น SALES / ออกจากทีม ⇒ ฮุคยังส่ง (เป็นของบัญชี) · ผู้สร้างเดิมจัดการไม่ได้ · OWNER ลบได้", async () => {
+  await st("D-7", "(CQ1) ผู้สร้างฮุคถูกลดเป็น SALES / ออกจากทีม ⇒ ฮุคยังส่ง (เป็นของบัญชี) · ผู้สร้างเดิมจัดการไม่ได้ · OWNER ลบได้", async () => {
     await reset(); const h = await hook("adm"); try { await q(`UPDATE "AgentAccountMember" SET role = 'SALES' WHERE "agentUserId" = $1`, [uid.adm]); await fire("trips.booking.confirmed", bookingPayload(X0, "CONFIRMED")); await q(`UPDATE "AgentAccountMember" SET active = false WHERE "agentUserId" = $1`, [uid.adm]); await fire("trips.booking.changed", bookingPayload(X0, "CONFIRMED")); eq([hitsOf(h.host).length, (await call("portalDeleteWebhook", "adm", { id: h.id })).ok, (await call("portalDeleteWebhook", "own", { id: h.id })).ok], [2, false, true], "ผู้สร้าง"); } finally { await q(`UPDATE "AgentAccountMember" SET role = 'ADMIN', active = true WHERE "agentUserId" = $1`, [uid.adm]); }
   });
   await st("D-8", "กุญแจกล่องลับหาย/คนละค่าตอนส่ง ⇒ 0 คำขอ · ไม่ DEAD · attempts ไม่เพิ่มถาวร · OpsEvent ERROR · คืนกุญแจ ⇒ ส่งได้", async () => {
@@ -522,9 +536,40 @@ try {
     for (const [id, b] of e.flatMap((z) => [[z.x, X0], [z.y, Yb]] as const)) await ins("OutboxEvent", { id, tenantId: tA, unitId: uA, type: "trips.booking.confirmed", payload: bookingPayload(b, "CONFIRMED"), idempotencyKey: `qc:${id}`, status: "DONE", createdAt: new Date() }); let n = 0; for (const z of e) for (const [k, h] of hs.entries()) if (n < 130) { n++; await ins("AgentWebhookDelivery", { tenantId: tA, webhookId: h.id, eventId: k < 3 ? z.x : z.y, eventType: "trips.booking.confirmed", status: "PENDING", attempts: 0, nextAttemptAt: new Date(Date.now() - MIN) }); }
     if (typeof AG.runAgentWebhookDeliveries !== "function") nb("agency.runAgentWebhookDeliveries"); const r = await run(); const per = hs.map((h) => hitsOf(h.host).length); ok(num(r.scanned) <= 100 && HITS.length > 0 && HITS.length <= 100 && per.every((c) => c <= 10) && r.more === true, `รอบแรก ${fmt(r)} ${per}`); for (let i = 0; i < 12 && HITS.length < 130; i++) await run(); eq([HITS.length, new Set(HITS.map((x) => `${x.host}|${x.headers["x-shark-event-id"]}`)).size], [130, 130], "ครบไม่ซ้ำ");
   });
-  await st("D-12", "[ชั่วคราว CQ6] ประวัติ: แถว OK/DEAD เก่ากว่า 30 วันถูกลบโดยงาน · อายุ 29 วันและแถวที่ยังรอส่งไม่ถูกลบ · รายการล่าสุด ≤ 20 รูปตามสัญญา", async () => {
-    await reset(); const h = await hook(); const mk = (status: string, days: number, extra: Rec = {}) => ins("AgentWebhookDelivery", { id: rid("dl"), tenantId: tA, webhookId: h.id, eventId: rid("old"), eventType: "trips.booking.confirmed", status, attempts: 1, createdAt: new Date(Date.now() - days * DAY), updatedAt: new Date(Date.now() - days * DAY), ...extra }); const o1 = await mk("OK", 31), o2 = await mk("DEAD", 40), k1 = await mk("OK", 29), k2 = await mk("PENDING", 31, { nextAttemptAt: new Date(Date.now() + HOUR) }); await run(); eq((await q(`SELECT id FROM "AgentWebhookDelivery" WHERE id = ANY($1::text[]) ORDER BY id`, [[o1, o2, k1, k2]])).map((r) => r.id), [k1, k2].sort(), "ลบ"); for (let i = 0; i < 22; i++) await mk("OK", 1); const l = await call("portalWebhookDeliveries", "own", { id: h.id }); eq([A(l.items).length, Object.keys(A(l.items)[0]).sort()], [20, ["at", "attempts", "error", "eventId", "responseCode", "status", "type"]], "รายการ");
+  await st("D-12", "(CQ6) ประวัติ: แถว OK/DEAD เก่ากว่า 30 วันถูกลบโดยงานในนาทีแรกของชั่วโมง (นาทีอื่นไม่ลบ) · อายุ 29 วันและแถวที่ยังรอส่งไม่ถูกลบ · รายการล่าสุด ≤ 20 รูปตามสัญญา", async () => {
+    await reset(); const h = await hook(); const mk = (status: string, days: number, extra: Rec = {}) => ins("AgentWebhookDelivery", { id: rid("dl"), tenantId: tA, webhookId: h.id, eventId: rid("old"), eventType: "trips.booking.confirmed", status, attempts: 1, createdAt: new Date(Date.now() - days * DAY), updatedAt: new Date(Date.now() - days * DAY), ...extra }); const o1 = await mk("OK", 31), o2 = await mk("DEAD", 40), k1 = await mk("OK", 29), k2 = await mk("PENDING", 31, { nextAttemptAt: new Date(Date.now() + HOUR) }); const h0 = Math.floor(Date.now() / HOUR) * HOUR; const left = async () => num(R((await q(`SELECT count(*)::int AS n FROM "AgentWebhookDelivery" WHERE id = ANY($1::text[])`, [[o1, o2, k1, k2]]))[0]).n); await run({ now: new Date(h0 - 30 * MIN) }); eq(await left(), 4, "นาทีอื่นไม่ล้าง (r1 m4)"); await run({ now: new Date(h0) }); eq((await q(`SELECT id FROM "AgentWebhookDelivery" WHERE id = ANY($1::text[]) ORDER BY id`, [[o1, o2, k1, k2]])).map((r) => r.id), [k1, k2].sort(), "ลบ"); for (let i = 0; i < 22; i++) await mk("OK", 1); const l = await call("portalWebhookDeliveries", "own", { id: h.id }); eq([A(l.items).length, Object.keys(A(l.items)[0]).sort()], [20, ["at", "attempts", "error", "eventId", "responseCode", "status", "type"]], "รายการ");
   });
+
+  await st("D-13", "แถวของฮุค Y ที่อ้างเหตุของการจอง X (แถวผิดเจ้าของ) ⇒ DEAD/CLOSED · 0 คำขอ · failCount 0", async () => {
+    await reset(); const y = await hook("yown"); openPriv(); const e = await mkEvt("trips.booking.confirmed", bookingPayload(X0, "CONFIRMED")); await ins("AgentWebhookDelivery", { id: rid("dl"), tenantId: tA, webhookId: y.id, eventId: e.id, eventType: e.type, status: "PENDING", attempts: 0, nextAttemptAt: new Date(Date.now() - 1000) }); await run(); const d = R((await rowsOf(e.id))[0]); eq([d.status, d.lastError, HITS.length, num((await hookRow(y.id)).failCount)], ["DEAD", "CLOSED", 0, 0], "ข้ามบัญชี");
+  });
+  /** ปลายทาง TLS ดิบ: ตอบ 101 แล้วนิ่ง (Node ปิด socket โดยไม่ยิง response/error) */
+  const tlsM = await import("node:tls"); const rawSocks = new Set<import("node:tls").TLSSocket>();
+  const rawSrv = tlsM.createServer({ cert: CERT, key: KEY }, (s) => { rawSocks.add(s); s.on("error", () => undefined); s.once("data", () => s.write("HTTP/1.1 101 Switching Protocols\r\nUpgrade: x\r\nConnection: Upgrade\r\n\r\n")); });
+  await new Promise<void>((r) => rawSrv.listen(0, "127.0.0.1", r)); const RAWPORT = (rawSrv.address() as { port: number }).port;
+  /** รอผลไม่เกิน ms · ไม่จบ = null */
+  const within = async <V,>(p: Promise<V>, ms: number): Promise<{ v: V | null; ms: number }> => { const t = Date.now(); let tm: NodeJS.Timeout | undefined; const v = await Promise.race([p, new Promise<null>((r) => { tm = setTimeout(() => r(null), ms); })]); clearTimeout(tm); return { v, ms: Date.now() - t }; };
+  await st("D-14", "ปลายทางตอบ 101 Switching Protocols ⇒ งานส่ง · ส่งซ้ำครั้งสุดท้าย · ปุ่มทดสอบ จบ ≤ 8 วิ เป็น TIMEOUT (FAILED นับครั้ง → DEAD นับ failCount) · ฮุคอื่นได้ข่าวในรอบเดียวกัน", async () => {
+    await reset(); const x = await hook(), y = await hook("yown"); await q(`UPDATE "AgentWebhook" SET url = $2 WHERE id = $1`, [x.id, `https://${x.host}:${RAWPORT}/`]); openPriv(); const e = await mkEvt("trips.booking.confirmed", bookingPayload(X0, "CONFIRMED")); await feed(e); await feed(await mkEvt("trips.booking.confirmed", bookingPayload(Yb, "CONFIRMED")));
+    const one = async (o: Rec = {}) => within(run({ deadline: Date.now() + 12_000, ...o }), 15_000); const a = await one(); ok(a.v !== null && a.ms <= 8_000, `งานส่งไม่จบใน ${a.ms} มิลลิวิ`); let d = R((await rowsOf(e.id))[0]); eq([d.status, num(d.attempts), d.lastError, d.responseCode, hitsOf(y.host).length], ["FAILED", 1, "TIMEOUT", null, 1], "ครั้งแรก");
+    await q(`UPDATE "AgentWebhookDelivery" SET attempts = 4, "nextAttemptAt" = now() - interval '1 minute' WHERE "eventId" = $1`, [e.id]); const b = await one(); ok(b.v !== null && b.ms <= 8_000, `ส่งซ้ำไม่จบใน ${b.ms} มิลลิวิ`); d = R((await rowsOf(e.id))[0]); eq([d.status, num(d.attempts), d.lastError, num((await hookRow(x.id)).failCount)], ["DEAD", 5, "TIMEOUT", 1], "ครั้งสุดท้าย");
+    const t = await within(call("portalTestWebhook", "own", { id: x.id }), 15_000); ok(t.v !== null && t.ms <= 8_000, `ปุ่มทดสอบไม่จบใน ${t.ms} มิลลิวิ`); eq([t.v!.delivered, t.v!.error, t.v!.responseCode], [false, "TIMEOUT", null], "ปุ่มทดสอบ");
+  });
+  await st("D-15", "ฮุคช้าแต่สำเร็จ 5 ตัว/3 บัญชี (ตอบ 200 ใน 4.95 วิ · คิวละ 6 แถวเก่า) ⇒ บัญชีที่ 4 ได้ข่าวภายใน 2 รอบ · รอบต่อ ๆ ไปข่าวใหม่ของบัญชีที่ 4 ได้ก่อนแถวพักของฮุคช้า · ฮุคช้ายังได้ส่งต่อเนื่อง", async () => {
+    await reset(); const mkAcc = async (tag: string) => { const idn = rid("idn"); await ins("AgentIdentity", { id: idn, displayName: `a21bqc ${tag}`, publicCode: `AG-${Array.from(randomBytes(6)).map((x) => AL[x % AL.length]).join("")}`, status: "ACTIVE" }); const acc = rid(`acc${tag}`); await cloneRow("AgentAccount", accY, { id: acc, identityId: idn, code: `Q${tag}${hex(2)}`.toUpperCase(), partyId: rid("party") }); await ins("AgentBalance", { agentAccountId: acc, tenantId: tA }); await mkUser(tA, acc, idn, `${tag}own`, "OWNER"); await setSwitch(tA, "AGENT", acc, true); return clone(tag.toUpperCase(), { agentAccountId: acc, agentRef: tag }); };
+    const Zb = await mkAcc("z"), Wb = await mkAcc("w"); const z = await hook("zown"); const slow: [Hook, string][] = [[await hook(), X0.id], [await hook(), X0.id], [await hook("yown"), Yb.id], [await hook("yown"), Yb.id], [await hook("wown"), Wb.id]]; for (const [h] of slow) BEHAVE.set(h.host, { delay: 4_950 }); openPriv();
+    const old = new Date(Date.now() - 30 * MIN); for (const [h, b] of slow) for (let i = 0; i < 6; i++) { const id = rid("sl"); await ins("OutboxEvent", { id, tenantId: tA, unitId: uA, type: "trips.booking.confirmed", payload: bookingPayload({ id: b }, "CONFIRMED"), idempotencyKey: `qc:${id}`, status: "DONE", createdAt: old }); await ins("AgentWebhookDelivery", { id: rid("dl"), tenantId: tA, webhookId: h.id, eventId: id, eventType: "trips.booking.confirmed", status: "PENDING", attempts: 0, nextAttemptAt: old, createdAt: old }); }
+    await feed(await mkEvt("trips.booking.confirmed", bookingPayload(Zb, "CONFIRMED"))); const seen: unknown[] = []; const go = async (now: number) => { await run({ now: new Date(now), deadline: Date.now() + 12_000 }); seen.push([hitsOf(z.host).length, slow.map(([h]) => hitsOf(h.host).length)]); }; const t0 = Date.now();
+    await go(Date.now()); await go(Date.now()); INFO.push(`D-15: [Z, ช้า×5] ต่อรอบ ${fmt(seen)}`); eq(hitsOf(z.host).length, 1, `Z ใน 2 รอบ ${fmt(seen)}`);
+    for (const k of [3, 6]) { const e = await mkEvt("trips.booking.changed", bookingPayload(Zb, "CONFIRMED")); await feed(e); await q(`UPDATE "AgentWebhookDelivery" SET "nextAttemptAt" = $2 WHERE "eventId" = $1`, [e.id, new Date(t0 + k * MIN)]); await go(t0 + k * MIN); }
+    INFO.push(`D-15: หลังรอบ +3/+6 นาที ${fmt(seen)}`); eq([hitsOf(z.host).length, slow.map(([h]) => hitsOf(h.host).length).every((n) => n >= 3)], [3, true], `ต่อเนื่อง ${fmt(seen)}`);
+  });
+  await st("D-16", "อายุสูงสุดของแถว 72 ชม. นับจากเวลาของเหตุ: 73 ชม. ⇒ DEAD/CLOSED 0 คำขอ failCount 0 · 71 ชม. ⇒ ส่ง · กล่องลับเปิดไม่ได้ + แถวเกิน 72 ชม. ⇒ DEAD/CLOSED (ไม่ค้างตลอด)", async () => {
+    await reset(); const h = await hook(); openPriv(); const mk = async (hours: number) => { const at = new Date(Date.now() - hours * HOUR); const e = await mkEvt("trips.booking.confirmed", bookingPayload(X0, "CONFIRMED"), { createdAt: at }); await ins("AgentWebhookDelivery", { id: rid("dl"), tenantId: tA, webhookId: h.id, eventId: e.id, eventType: e.type, status: "PENDING", attempts: 0, nextAttemptAt: at, createdAt: at }); return e; };
+    const a = await mk(73), b = await mk(71); await run(); const st1 = async (e: Evt) => { const d = R((await rowsOf(e.id))[0]); return [d.status, d.lastError]; }; eq([await st1(a), await st1(b), hitsOf(h.host).map((x) => x.headers["x-shark-event-id"]), num((await hookRow(h.id)).failCount)], [["DEAD", "CLOSED"], ["OK", null], [b.id], 0], "72 ชม.");
+    await q(`UPDATE "AgentWebhook" SET "secretBox" = 'broken' WHERE id = $1`, [h.id]); const c = await mk(73), d = await mk(1); await run(); eq([await st1(c), await st1(d)], [["DEAD", "CLOSED"], ["PENDING", null]], "กล่องเสีย");
+  });
+  for (const s of rawSocks) s.destroy(); rawSrv.close();
 
   // ═══════════════ X หนี้ ═══════════════
   section("X", "หนี้จากรอบ b-จอ (ฝั่งบริการ c1)");
@@ -540,7 +585,11 @@ try {
   await st("X-3", "portalDesk.dev: OWNER/ADMIN ได้ { api, webhook } ตามสวิตช์แต่ละตัว (webhook เปิดอย่างเดียว ⇒ api false webhook true) · SALES/ACCOUNTING = null", async () => {
     const desk = async (t: string) => R(await (AU.portalDesk as AnyFn)(tok[t], { shopSlug: SA })); const d0 = await desk("own"); ok(d0.ok === true, fmt(d0)); if (!("dev" in d0)) nb("portalDesk ไม่มี dev"); await reset(); const s = await setV(tA, [{ key: "agency.api.enabled", scope: "AGENT", scopeId: accX, value: false }]); ok(s.ok === true, fmt(s)); eq([(await desk("own")).dev, (await desk("adm")).dev, (await desk("sal")).dev ?? null, (await desk("acct")).dev ?? null], [{ api: false, webhook: true }, { api: false, webhook: true }, null, null], "dev"); await setSwitch(tA, "AGENT", accX, false); eq((await desk("own")).dev, { api: false, webhook: false }, "ปิดทั้งคู่");
   });
+  await st("X-4", "portalDesk.money ของ OWNER (อ่านค่าตั้งรวมชุดกับสวิตช์) = ของ ACCOUNTING ทุกช่อง เมื่อเทอมเครดิตไม่ใช่ค่าเริ่ม (37 วัน)", async () => {
+    const s = await setV(tA, [{ key: "agency.money.creditTermDays", scope: "AGENT", scopeId: accX, value: 37 }]); ok(s.ok === true, fmt(s)); const d = async (t: string) => R(await (AU.portalDesk as AnyFn)(tok[t], { shopSlug: SA })); const a = await d("own"), b = await d("acct"); eq(a.money, b.money, "money"); eq(R(a.money).termDays, 37, "termDays");
+  });
 
+  for (const i of INFO) console.log(`  ℹ️ ${i}`);
   exitCode = cks.some((c) => c.res !== "PASS") ? 1 : 0;
 } catch (e) {
   record("FATAL", "ข้อสอบล้มกลางทาง (ไม่ควรเกิด)", "FAIL", e instanceof Error ? `${errMsg(e)} ${String(e.stack).split("\n")[1] ?? ""}` : errMsg(e));
