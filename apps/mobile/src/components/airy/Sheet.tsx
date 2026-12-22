@@ -10,7 +10,7 @@ import { useLekaaSuppress } from "@/src/components/lekaa/core";
 //   (มือถือที่ไม่รองรับ experimental_backgroundImage ก็ยังได้พื้นทึบ)
 const WEB_BLUR = (Platform.OS === "web" ? { backdropFilter: "blur(24px) saturate(180%)" } : {}) as ViewStyle;
 
-export function Sheet({ visible, onClose, testID, children, top = 120 }: { visible: boolean; onClose?: () => void; testID: string; children?: ReactNode; top?: number }) {
+export function Sheet({ visible, onClose, testID, children, top = 120, fit = false }: { visible: boolean; onClose?: () => void; testID: string; children?: ReactNode; top?: number; /** สูงตามเนื้อหา ชิดล่าง (ไม่เกิน 88% ของกรอบ) — ใช้กับเนื้อหาสั้น */ fit?: boolean }) {
   const { c } = useTheme();
   useLekaaSuppress(visible); // Lekaa FAB: ชีตเปิดอยู่ = ซ่อนปุ่มลอย Lekaa (ไม่บังปุ่มของชีต)
   // R-S2.1f: ปุ่มย้อนของ Android ปิดชีตก่อน (ไม่ย้อนจอข้างหลัง) · เว็บ/iOS ไม่มีผล
@@ -26,7 +26,7 @@ export function Sheet({ visible, onClose, testID, children, top = 120 }: { visib
   return (
     <View testID={testID} style={StyleSheet.absoluteFill}>
       <Pressable testID={`${testID}-dim`} onPress={onClose} accessibilityRole="button" style={[StyleSheet.absoluteFill, { backgroundColor: c.dim }]} />
-      <View style={[styles.panel, { top, backgroundColor: c.surface }, WEB_BLUR, bgImage(linear(c.sheet.from, c.sheet.to, 160))]}>
+      <View style={[styles.panel, fit ? styles.fit : { top }, { backgroundColor: c.surface }, WEB_BLUR, bgImage(linear(c.sheet.from, c.sheet.to, 160))]}>
         <View style={[styles.grab, { backgroundColor: c.sheet.grab }]} />
         {children}
       </View>
@@ -36,5 +36,6 @@ export function Sheet({ visible, onClose, testID, children, top = 120 }: { visib
 
 const styles = StyleSheet.create({
   panel: { position: "absolute", left: 8, right: 8, bottom: 8, borderRadius: radii.sheet, paddingVertical: 14, paddingHorizontal: 24, overflow: "hidden" },
+  fit: { maxHeight: "88%" },
   grab: { alignSelf: "center", width: 44, height: size.grab, borderRadius: 3, marginBottom: 12 },
 });

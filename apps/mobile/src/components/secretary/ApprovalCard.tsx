@@ -9,25 +9,32 @@
 // S2.10 (RESOLUTIONS §S): ok ⇒ จอเอาการ์ดออกทันที (onDone removed=true) · ok:false/409/410 ⇒ โหลดใหม่ทันที (removed=false) · กดซ้ำกันด้วย ref ·
 //   แผน: ผล "ทำแล้ว N/M" + note ของขั้นที่ล้มตัวแรก (doneCount>0 ⇒ โหลดใหม่) · แก้แล้ว = แสดงช่องที่แก้จาก `res.input` (allowlist sec.field.*) ·
 //   chat.send แสดงบรรทัดลงชื่อที่เซิร์ฟเวอร์ต่อท้ายจริง (R-S1.12c) · canApprove=false ⇒ ปุ่มอนุมัติปิด + บอกว่ารอผู้มีสิทธิ์ · ห้องร่วม = ป้าย "รออนุมัติ · <ผู้มีสิทธิ์>" (D2)
+// MOBILE-CARDS (22 ธ.ค.): "ต้องเห็นทั้งใบก่อนอนุมัติ" อยู่ที่นี่ที่เดียว —
+//   • ข้อเสนอหลายบรรทัด/ยาว · แผนที่ขั้นรวมกันยาว (needsFullCard) ⇒ approve() ไม่ยิง แต่เปิดใบเต็ม (FullCardSheet mode read) · ปุ่มอนุมัติในใบเปิดเมื่อเลื่อนอ่านถึงท้าย
+//   • เซิร์ฟเวอร์ตอบ needsFullView ⇒ เปิดใบเต็มให้เอง · จอที่มีข้อความไม่ครบ (กล่องรวม) ส่ง `actions.loadFull` ให้โหลดฉบับเต็มตอนเปิด
+//   • ยืนยันครั้งที่ 2 = ใบเต็มอีกครั้ง (mode confirm · ต้องเลื่อนถึงท้ายอีกรอบ) + ข้อความของเซิร์ฟเวอร์ว่าจะเกิดอะไร/ย้อนอะไรไม่ได้
 // การยิง API อยู่ที่จอ (ส่ง `actions` มา · ชื่อเส้นอยู่ในตาราง src/api/secretary.ts) · sheets ต้องวาดที่รากจอ (absolute ทับทั้งจอ) ⇒ คืน `sheets` ให้จอวาง
 import { useCallback, useMemo, useRef, useState, type ReactNode } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 import { Text } from "@/src/components/ui/text";
-import { Icon, Sheet, SysBadge } from "@/src/components/airy";
+import { Icon, SysBadge } from "@/src/components/airy";
 import { ApiError } from "@/src/api/client";
-import type { ApprovalItem, ApproveRes, Origin, ProposalItem, RejectBody } from "@/src/api/secretary";
-import { getLang, useT, type I18nKey } from "@/src/i18n";
-import th from "@/src/i18n/th";
+import { needsFullCard, type ApprovalItem, type ApproveRes, type LoadedFull, type ProposalItem, type RejectBody } from "@/src/api/secretary";
+import { useT } from "@/src/i18n";
 import { glassStyle, shadow, useTheme } from "@/src/theme/index";
-import { radii, size, spacing, type as T } from "@/src/theme/tokens";
+import { radii, size, type as T } from "@/src/theme/tokens";
 import { EditSheet, editableFields, fieldLabel, hasFieldLabel } from "./EditSheet";
 import { RejectSheet, type RejectChoice } from "./RejectSheet";
 import { StepList } from "./StepCard";
-import { sysName } from "./RoomCard";
+import { CHAT_SIGNATURE_KIND, FullCardSheet, type FullCardState } from "./FullCardSheet";
+import { kindLabel, originText } from "./labels";
 import { sysColor, sysShortKey } from "./sys";
 
 export type ApprovalActions = {
-  approve: (item: ApprovalItem, confirm2x: boolean) => Promise<ApproveRes>;
+  /** seen = ผู้ใช้เปิดใบเต็มและอ่านถึงท้ายแล้ว (จอส่ง `seenFull` ต่อผ่าน secApprove) */
+  approve: (item: ApprovalItem, confirm2x: boolean, seen: boolean) => Promise<ApproveRes>;
+  /** จอที่มีข้อความไม่ครบ (กล่องรวม) — โหลดฉบับเต็มตอนเปิดใบเต็ม · ไม่ใส่ = item มีข้อความครบแล้ว */
+  loadFull?: (item: ApprovalItem) => Promise<LoadedFull>;
   reject: (item: ApprovalItem, body: RejectBody) => Promise<{ ok?: boolean; memoryId?: string }>;
   edit: (item: ProposalItem, patch: Record<string, unknown>) => Promise<{ ok?: boolean; input?: Record<string, unknown> | null }>;
 };
@@ -49,16 +56,21 @@ export type ApprovalIds = {
   confirm2x: string;
   rejectSheet: string;
   editSheet: string;
+  /** ใบเต็ม (FullCardSheet mode read) */
+  full: string;
 };
 
-type Open = { kind: "confirm2x" | "reject" | "edit"; item: ApprovalItem } | null;
+type Open = { kind: "read" | "confirm2x" | "reject" | "edit"; item: ApprovalItem; note?: string | null; context?: string | null } | null;
 
 const omit = (o: Record<string, string>, k: string) => Object.fromEntries(Object.entries(o).filter(([x]) => x !== k));
 const errText = (e: unknown, fallback: string) => (e instanceof ApiError && e.detail ? e.detail : fallback);
 /** สถานะที่แปลว่ารายการเปลี่ยนไปแล้ว (ไม่พบ/ไม่ PENDING/หมดอายุ) ⇒ โหลดใหม่ */
 const stale = (e: unknown) => e instanceof ApiError && (e.status === 404 || e.status === 409 || e.status === 410);
-/** บรรทัดลงชื่อที่เซิร์ฟเวอร์ต่อท้าย chat.send (CHAT_SEND_SIGNATURE · R-S1.12c) — ข้อความจริงที่ลูกค้าเห็น */
-export const CHAT_SIGNATURE_KIND = "chat.send";
+/** ข้อความกลางของ executeProposal ตอนขอยืนยันครั้งที่ 2 — ซ้ำกับหัวชีตแล้ว ไม่ต้องแสดง */
+const GENERIC_2X_NOTE = "ต้องยืนยันอีกครั้งเพื่อดำเนินการที่ลบข้อมูลถาวร";
+
+/** การ์ดยาวในห้อง: ย่อเท่านี้บรรทัด แล้วแตะเพื่อเปิดใบเต็ม (อนุมัติได้จากใบเต็มเท่านั้น) */
+const LONG_PREVIEW_LINES = 8;
 
 export type ApprovalFlow = ReturnType<typeof useApprovalFlow>;
 
@@ -91,22 +103,58 @@ export function useApprovalFlow({ actions, onDone, name, ids }: { actions: Appro
     setBusyId(null);
   };
 
+  const [readState, setReadState] = useState<FullCardState>("ready");
+  /** รอบโหลดใบเต็ม — ปิด/เปิดใบอื่นแล้ว ผลของรอบเก่าทิ้ง */
+  const readSeq = useRef(0);
+
   const close = useCallback(() => {
+    readSeq.current++;
     setOpen(null);
     setSheetErr(null);
   }, []);
 
+  /** เปิดใบเต็ม (อ่านก่อนอนุมัติ) — แตะการ์ด/ปุ่มอนุมัติของรายการยาว/เซิร์ฟเวอร์ขอ */
+  const openFull = useCallback(
+    (item: ApprovalItem, context?: string | null) => {
+      const seq = ++readSeq.current;
+      setSheetErr(null);
+      setOpen({ kind: "read", item, context });
+      setReadState(actions.loadFull ? "loading" : "ready");
+      if (!actions.loadFull) return;
+      actions
+        .loadFull(item)
+        .then((r) => {
+          if (readSeq.current !== seq) return;
+          if (r.status === "ok") setOpen({ kind: "read", item: r.item, context });
+          setReadState(r.status === "ok" ? "ready" : r.status);
+          if (r.status === "gone") onDone(item, false);
+        })
+        .catch(() => {
+          if (readSeq.current === seq) setReadState("error");
+        });
+    },
+    [actions, onDone],
+  );
+
   const approve = useCallback(
-    async (item: ApprovalItem, confirm2x: boolean) => {
+    async (item: ApprovalItem, confirm2x: boolean, seen = false) => {
+      if (!seen && needsFullCard(item)) {
+        openFull(item);
+        return;
+      }
       if (!take()) return;
       setBusyId(item.id);
       setSheetErr(null);
       setNotes((n) => omit(n, item.id));
       try {
-        const r = await actions.approve(item, confirm2x);
+        const r = await actions.approve(item, confirm2x, seen);
         if (r.why) setWhyBack((w) => ({ ...w, [item.id]: r.why as string }));
         if (!r.ok && r.needsSecondConfirm && !confirm2x) {
-          setOpen({ kind: "confirm2x", item });
+          setOpen({ kind: "confirm2x", item, note: r.note && r.note !== GENERIC_2X_NOTE ? r.note : null });
+          return;
+        }
+        if (!r.ok && r.needsFullView && !seen) {
+          openFull(item);
           return;
         }
         setOpen(null);
@@ -144,7 +192,7 @@ export function useApprovalFlow({ actions, onDone, name, ids }: { actions: Appro
         release();
       }
     },
-    [actions, onDone, setFlash, t],
+    [actions, onDone, openFull, setFlash, t],
   );
 
   const reject = useCallback(
@@ -225,18 +273,26 @@ export function useApprovalFlow({ actions, onDone, name, ids }: { actions: Appro
   const busy = busyId !== null;
   const sheets: ReactNode = (
     <>
-      <Sheet visible={open?.kind === "confirm2x"} onClose={busy ? undefined : close} testID={ids.confirm2x} top={430}>
-        <Text style={[styles.sh, { color: c.text }]}>{t("sec.room.c2.title")}</Text>
-        <ConfirmBody item={open?.kind === "confirm2x" ? open.item : null} error={sheetErr} />
-        <ConfirmActions
-          testID={ids.confirm2x}
+      {open?.kind === "read" ? (
+        <FullCardSheet
+          mode="read"
+          testID={ids.full}
+          item={open.item}
+          state={readState}
+          context={open.context}
           busy={busy}
-          onCancel={close}
-          onOk={() => {
-            if (open?.kind === "confirm2x") void approve(open.item, true);
+          onClose={close}
+          onApprove={() => {
+            const it = open.item;
+            close();
+            void approve(it, false, true);
           }}
+          onReject={() => startReject(open.item)}
         />
-      </Sheet>
+      ) : null}
+      {open?.kind === "confirm2x" ? (
+        <FullCardSheet mode="confirm" testID={ids.confirm2x} item={open.item} note={open.note} error={sheetErr} busy={busy} onClose={close} onApprove={() => void approve(open.item, true, true)} />
+      ) : null}
       <RejectSheet
         visible={open?.kind === "reject"}
         mode={open?.item.type === "plan" ? "plan" : "proposal"}
@@ -268,7 +324,7 @@ export function useApprovalFlow({ actions, onDone, name, ids }: { actions: Appro
   );
 
   const clearFlash = useCallback(() => setFlashState(null), []);
-  return { ids, name, busyId, notes, whyBack, editedInput, flash, setFlash, clearFlash, approve, startReject, startEdit, sheets };
+  return { ids, name, busyId, notes, whyBack, editedInput, flash, setFlash, clearFlash, approve, openFull, startReject, startEdit, sheets };
 }
 
 /** ป้ายชั้นความเสี่ยงของการ์ด: "รออนุมัติ · เงิน + ส่งถึงลูกค้า" (+ "· แก้แล้ว") */
@@ -282,24 +338,6 @@ function tagOf(t: ReturnType<typeof useT>, item: ApprovalItem, approver: string 
   if (item.destructive) cls.push(t("sec.room.ap.cls.destructive"));
   const parts = [approver ? t("sec.room.ap.pendingBy", { who: approver }) : t("sec.room.ap.pending"), ...(cls.length ? [cls.join(" + ")] : []), ...(item.type === "proposal" && item.edited ? [t("sec.room.ap.edited")] : [])];
   return parts.join(" · ");
-}
-
-/**
- * ชื่อชนิดงาน (ไทย/อังกฤษตาม i18n) · แอปไม่มีคำของ kind นี้ ⇒ ชื่อไทยที่เซิร์ฟเวอร์ส่งมา (`kindLabel` ของ DTO · เฉพาะภาษาไทย —
- *   kind ใหม่ไม่ต้องรอออกแอป) ⇒ ไม่มีอีก = "งานใน <ระบบ>"
- */
-export function kindLabel(t: ReturnType<typeof useT>, kind: string, module: string, server?: string | null): string {
-  const k = `sec.kind.${kind}`;
-  if (k in th) return t(k as I18nKey);
-  if (server && getLang() === "th") return server;
-  return t("sec.kind.fallback", { sys: sysName(t, module) });
-}
-
-/** ป้ายที่มาของรายการ: ห้องของคีย์ API = "จากผู้ช่วยภายนอก · <ชื่อคีย์>" (แปลตามภาษา) · ชนิดอื่น = ป้ายของเซิร์ฟเวอร์ · ไม่มี = null */
-export function originText(t: ReturnType<typeof useT>, o: Origin | null | undefined): string | null {
-  if (!o) return null;
-  if (o.kind === "external_key") return o.name ? t("sec.origin.key", { name: o.name }) : t("sec.origin.keyUnknown");
-  return o.label || null;
 }
 
 /** ช่องที่แก้แล้ว (allowlist) สำหรับแสดงบนการ์ด */
@@ -321,7 +359,8 @@ export function ApprovalCard({ item, flow, showPolicy = false, approver = null }
   const module = item.type === "proposal" ? item.module : (item.steps[0]?.module ?? "");
   const head = item.type === "proposal" ? kindLabel(t, item.kind, item.module, item.kindLabel) : item.title || t("sec.room.ap.plan", { n: item.steps.length });
   const origin = item.type === "proposal" ? originText(t, item.origin) : null;
-  const approveLabel = item.type === "plan" ? t("sec.room.ap.approvePlan") : item.customerFacing ? t("sec.room.ap.approveSend") : t("sec.room.ap.approve");
+  const long = needsFullCard(item);
+  const approveLabel = long ? t("sec.full.readApprove") : item.type === "plan" ? t("sec.room.ap.approvePlan") : item.customerFacing ? t("sec.room.ap.approveSend") : t("sec.room.ap.approve");
   const tag = useMemo(() => tagOf(t, item, approver), [t, item, approver]);
   const editedIn = flow.editedInput[item.id] ?? (item.type === "proposal" && item.edited ? item.input : null);
   const fields = item.type === "proposal" ? editedRows(t, editedIn) : [];
@@ -344,9 +383,18 @@ export function ApprovalCard({ item, flow, showPolicy = false, approver = null }
         ) : null}
         {item.type === "proposal" ? (
           <>
-            <Text testID={`${ids.card}-summary`} style={[styles.summary, { color: c.text }]} selectable>
-              {item.summary}
-            </Text>
+            {long ? (
+              <Pressable testID={`${ids.card}-open`} accessibilityRole="button" onPress={() => flow.openFull(item)}>
+                <Text testID={`${ids.card}-summary`} style={[styles.summary, { color: c.text }]} numberOfLines={LONG_PREVIEW_LINES}>
+                  {item.summary}
+                </Text>
+                <Text style={[styles.more, { color: c.textDim }]}>{t("sec.inbox.moreChars", { n: item.summary.length })}</Text>
+              </Pressable>
+            ) : (
+              <Text testID={`${ids.card}-summary`} style={[styles.summary, { color: c.text }]} selectable>
+                {item.summary}
+              </Text>
+            )}
             {item.kind === CHAT_SIGNATURE_KIND ? (
               <View testID={`${ids.card}-signature`} style={[styles.sig, { borderTopColor: c.divider }]}>
                 <Text style={[styles.sigL, { color: c.textMuted }]}>{t("sec.room.ap.sigLabel")}</Text>
@@ -421,37 +469,6 @@ export function ApprovalCard({ item, flow, showPolicy = false, approver = null }
   );
 }
 
-function ConfirmBody({ item, error }: { item: ApprovalItem | null; error: string | null }) {
-  const { c } = useTheme();
-  const t = useT();
-  return (
-    <View>
-      <Text style={[styles.cb, { color: c.textMuted }]}>{t("sec.room.c2.body")}</Text>
-      {item ? (
-        <Text style={[styles.cs, { color: c.text, backgroundColor: c.chip.bg }]} numberOfLines={6}>
-          {item.type === "proposal" ? item.summary : item.title}
-        </Text>
-      ) : null}
-      {error ? <Text style={[styles.why, { color: c.warn.fg, backgroundColor: c.warn.bg }]}>{error}</Text> : null}
-    </View>
-  );
-}
-
-function ConfirmActions({ testID, busy, onCancel, onOk }: { testID: string; busy: boolean; onCancel: () => void; onOk: () => void }) {
-  const { c } = useTheme();
-  const t = useT();
-  return (
-    <View style={styles.acts}>
-      <Pressable testID={`${testID}-cancel`} accessibilityRole="button" disabled={busy} onPress={onCancel} style={[glassStyle(c, size.iconBtn / 2), styles.btn]}>
-        <Text style={[styles.btnT, { color: c.text }]}>{t("sec.room.c2.cancel")}</Text>
-      </Pressable>
-      <Pressable testID={`${testID}-ok`} accessibilityRole="button" disabled={busy} onPress={onOk} style={[styles.btn, styles.main, { backgroundColor: c.accent }, shadow(c.accentShadow)]}>
-        <Text style={[styles.btnT, { color: c.onAccent }]}>{t("sec.room.c2.ok")}</Text>
-      </Pressable>
-    </View>
-  );
-}
-
 const styles = StyleSheet.create({
   card: { marginTop: 12, paddingVertical: 16, paddingHorizontal: 16 },
   tag: { fontSize: T.cap, fontWeight: "600", lineHeight: 18 },
@@ -459,6 +476,7 @@ const styles = StyleSheet.create({
   headT: { flex: 1, minWidth: 0, fontSize: T.h, fontWeight: "700", lineHeight: 23 },
   origin: { fontSize: T.cap, lineHeight: 18, marginTop: 6 },
   summary: { fontSize: T.sub + 0.5, lineHeight: 22, marginTop: 10 },
+  more: { fontSize: T.cap, lineHeight: 18, marginTop: 6, fontWeight: "600" },
   sig: { marginTop: 8, paddingTop: 6, borderTopWidth: StyleSheet.hairlineWidth },
   sigL: { fontSize: 11.5, lineHeight: 16 },
   sigT: { fontSize: T.cap, lineHeight: 18, fontStyle: "italic" },
@@ -477,7 +495,4 @@ const styles = StyleSheet.create({
   track: { width: 40, height: 24, borderRadius: 12, padding: 2, justifyContent: "center" },
   knob: { width: 20, height: 20, borderRadius: 10 },
   policy: { fontSize: T.cap, lineHeight: 19, marginTop: 10 },
-  sh: { fontSize: T.h + 1, fontWeight: "700", lineHeight: 26 },
-  cb: { fontSize: T.sub, lineHeight: 21, marginTop: 6 },
-  cs: { fontSize: T.sub, lineHeight: 20, borderRadius: radii.k + 2, paddingVertical: 8, paddingHorizontal: 12, marginTop: spacing.md, overflow: "hidden" },
 });

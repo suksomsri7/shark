@@ -62,6 +62,7 @@ import {
   normalizeMessages,
   normalizeRoomDetail,
   retryPending,
+  secApprove,
   secGet,
   secGetId,
   secPostId,
@@ -99,6 +100,7 @@ const AP_IDS: ApprovalIds = {
   confirm2x: "sec-room-confirm2x",
   rejectSheet: "sec-room-reject-sheet",
   editSheet: "sec-room-edit-sheet",
+  full: "sec-room-full",
 };
 const DONE_IDS: DoneIds = { card: "sec-room-done", link: "sec-room-open-link", undo: "sec-room-undo", teach: "sec-room-teach", repeat: "sec-room-repeat" };
 /** ห้องร่วม D2/D3 (spec s2.10) */
@@ -308,12 +310,9 @@ export function RoomView({ id, seed, lead, embedded }: { id: string; seed?: Room
   // ───────── การกระทำ (ชื่อเส้นในตาราง PATH ของ src/api/secretary.ts) ─────────
   const actions: ApprovalActions = useMemo(
     () => ({
-      approve: (item, confirm2x) =>
-        item.type === "plan"
-          ? // MCP มือถือ (รอบ 2) ▸ การ์ดแผนในห้องแสดงชื่อ + ทุกขั้น (StepList · ข้อความเต็ม) ⇒ seenFull เสมอ (ประตูอนุมัติแผนขอทุกครั้ง)
-            secPostId("secretary/plans/[id]/approve", item.id, confirm2x ? { confirm2x: true, seenFull: true } : { seenFull: true })
-          : // MCP มือถือ ▸ การ์ดในห้องแสดง summary ทั้งฉบับ (ไม่ตัด) ⇒ seenFull เสมอ (ประตูอนุมัติขอเมื่อข้อความยาวเกินที่กล่องรวมตัด)
-            secPostId("secretary/proposals/[id]/approve", item.id, confirm2x ? { confirm2x: true, seenFull: true } : { seenFull: true }),
+      // MOBILE-CARDS (22 ธ.ค.) ▸ seen เสมอ: การ์ดสั้นแสดงทั้งใบบนการ์ดเองแล้ว (ไม่ตัด · แผนแสดงทุกขั้น) · ใบยาวถูก useApprovalFlow
+      //   บังคับผ่านใบเต็มที่ต้องเลื่อนถึงท้ายก่อนถึงบรรทัดนี้
+      approve: (item, confirm2x) => secApprove(item.type, item.id, { confirm2x, seen: true }),
       reject: (item, body) => (item.type === "plan" ? secPostId("secretary/plans/[id]/reject", item.id, {}) : secPostId("secretary/proposals/[id]/reject", item.id, body)),
       edit: (item, patch) => secPostId("secretary/proposals/[id]/edit", item.id, { patch }),
     }),

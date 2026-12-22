@@ -3,7 +3,10 @@
 // MCP มือถือ (20 ธ.ค.): ห้องของคีย์ API (ผู้ช่วยภายนอก · รหัส `k~<keyId>~…` หรือ ?ro=1 จากกล่องรออนุมัติ) = อ่านอย่างเดียว —
 //   ไม่มีช่องพิมพ์/แนบ/ปุ่มชวนเริ่ม · หัวจอ = ป้ายที่มา (?title= หรือ origin ของข้อเสนอ) · ย้อนกลับ = จอก่อนหน้า
 //   ยืนยันแล้วเซิร์ฟเวอร์ตอบไม่ผ่าน (ok:false เช่น ข้อมูลเปลี่ยนหลังเสนอ) ⇒ การ์ดยังรออยู่ + แสดงเหตุผล แล้วโหลดรายการใหม่ (ไม่ทำเป็นว่าเสร็จ)
-import { useCallback, useEffect, useState } from "react";
+// MOBILE-CARDS (22 ธ.ค.): อนุมัติผ่าน useApprovalFlow ตัวเดียวกับกล่องรออนุมัติ/ห้องงาน (ยังยิงเส้นเดิม /api/mobile/proposals/confirm) —
+//   การ์ดหลายบรรทัด/ยาว = เปิดใบเต็ม เลื่อนถึงท้ายก่อนปุ่มอนุมัติจะกดได้ · งาน DESTRUCTIVE = ยืนยันครั้งที่ 2 ในใบเต็มอีกครั้ง (confirm2x) · ส่ง `seenFull`
+//   (เซิร์ฟเวอร์เก่าไม่สนใจช่องนี้)
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, FlatList, Image, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { Text, TextInput } from "@/src/components/ui/text";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -12,8 +15,9 @@ import { useLocalSearchParams, useRouter } from "expo-router";
 import FontAwesome6 from "@expo/vector-icons/FontAwesome6";
 import { ChatStreamError, api, apiErrorText, sendChat } from "@/src/api/client";
 import { useT } from "@/src/i18n";
-import { isKeyConversation, originOf } from "@/src/api/secretary";
-import { originText } from "@/src/components/secretary/ApprovalCard";
+import { DEFAULT_SECRETARY_NAME, isKeyConversation, moduleOfKind, needsFullCard, originOf, type ApprovalItem, type ApproveRes, type Origin } from "@/src/api/secretary";
+import { useApprovalFlow, type ApprovalActions, type ApprovalDone, type ApprovalIds } from "@/src/components/secretary/ApprovalCard";
+import { originText } from "@/src/components/secretary/labels";
 import { ChatBubble } from "@/src/components/chat/ChatBubble";
 import { ProposalCard, type ProposalView } from "@/src/components/chat/ProposalCard";
 import { TypingIndicator } from "@/src/components/chat/TypingIndicator";
@@ -23,6 +27,42 @@ import { useBrand } from "@/src/lib/brand";
 
 type Message = { key: string; role: "USER" | "ASSISTANT"; content: string; images?: string[] };
 type ServerMessage = { id?: string; role: "USER" | "ASSISTANT"; content: string; images?: string[] };
+
+/** testID ของใบเต็ม/ชีตยืนยัน (การ์ดของจอนี้ = ProposalCard) */
+const AP_IDS: ApprovalIds = {
+  card: "chat-approval",
+  approve: "chat-approve",
+  reject: "chat-reject",
+  edit: "chat-edit",
+  why: "chat-why",
+  auto: "chat-auto",
+  steps: "chat-steps",
+  step: "chat-step",
+  confirm2x: "chat-confirm2x",
+  rejectSheet: "chat-reject-sheet",
+  editSheet: "chat-edit-sheet",
+  full: "chat-full",
+};
+/** การ์ดของจอนี้ → รูปกลางของการอนุมัติ (สิทธิ์ให้เซิร์ฟเวอร์ตัดสินตอนกด) */
+const toItem = (p: ProposalView): ApprovalItem => ({
+  type: "proposal",
+  id: p.id,
+  kind: p.kind,
+  module: moduleOfKind(p.kind),
+  summary: p.summary,
+  destructive: p.risk === "DESTRUCTIVE",
+  money: false,
+  customerFacing: false,
+  piiExport: false,
+  why: null,
+  editable: false,
+  input: null,
+  edited: false,
+  canApprove: true,
+  at: "",
+  kindLabel: p.kindLabel ?? null,
+  origin: p.origin ?? null,
+});
 
 const MAX_IMAGE_BYTES = 2 * 1024 * 1024;
 
@@ -70,13 +110,12 @@ export default function ChatScreen() {
   const [error, setError] = useState<string | null>(null);
   // proposal actions
   const [busyId, setBusyId] = useState<string | null>(null);
-  const [armedId, setArmedId] = useState<string | null>(null);
   // ข้อความล่าสุดที่ส่งไม่สำเร็จ (สำหรับปุ่ม "ส่งใหม่")
   const [failed, setFailed] = useState<{ text: string; images: string[] } | null>(null);
 
   const loadProposals = useCallback(async () => {
     try {
-      const res = await api<{ proposals: { id: string; summary: string; risk: "NORMAL" | "DESTRUCTIVE"; origin?: unknown }[] }>(
+      const res = await api<{ proposals: { id: string; kind?: string; kindLabel?: string; summary: string; risk: "NORMAL" | "DESTRUCTIVE"; origin?: unknown }[] }>(
         "/api/mobile/proposals?conversationId=" + encodeURIComponent(conversationId),
       );
       const o = res.proposals.map((p) => originOf(p.origin)).find((x) => !!x);
@@ -85,7 +124,7 @@ export default function ChatScreen() {
         // คงสถานะ resolved/note ของการ์ดเดิมไว้ (server ส่งเฉพาะ PENDING) · การ์ดที่ยังรออยู่คงเหตุผลล่าสุด (note) ไว้
         const done = prev.filter((p) => p.resolved);
         const noteOf = new Map(prev.filter((p) => !p.resolved && p.note).map((p) => [p.id, p.note]));
-        const fresh = res.proposals.map((p) => ({ id: p.id, summary: p.summary, risk: p.risk, ...(noteOf.has(p.id) ? { note: noteOf.get(p.id) } : {}) }));
+        const fresh = res.proposals.map((p) => ({ id: p.id, kind: p.kind ?? "", kindLabel: p.kindLabel ?? null, origin: originOf(p.origin), summary: p.summary, risk: p.risk, ...(noteOf.has(p.id) ? { note: noteOf.get(p.id) } : {}) }));
         return [...done, ...fresh];
       });
     } catch {
@@ -208,53 +247,42 @@ export default function ChatScreen() {
   }
 
   // ── proposal confirm/reject ──
-  function onConfirm(p: ProposalView) {
-    if (busyId) return;
-    if (p.risk === "DESTRUCTIVE" && armedId !== p.id) {
-      setArmedId(p.id); // จังหวะแรก — arm ไว้ ยังไม่ยิง
-      return;
-    }
-    void doConfirm(p.id, p.risk === "DESTRUCTIVE");
-  }
-
-  async function doConfirm(id: string, confirm2x: boolean) {
-    setBusyId(id);
-    try {
-      const res = await api<{ ok?: boolean; needsSecondConfirm?: boolean; note?: string; resultNote?: string }>(
-        "/api/mobile/proposals/confirm",
-        { body: confirm2x ? { id, confirm2x: true } : { id } },
-      );
-      // server บังคับยืนยันชั้นสองเสมอสำหรับ DESTRUCTIVE → คงสถานะรอ arm
-      if (res.needsSecondConfirm) {
-        setArmedId(id);
-        setBusyId(null);
-        return;
-      }
-      if (res.ok === false) {
-        // ไม่ผ่าน (ข้อมูลเปลี่ยน/สิทธิ์ไม่พอ ฯลฯ) — ยังไม่ได้ทำ: แสดงเหตุผลบนการ์ด แล้วโหลดใหม่ (หายไป = ถูกจัดการแล้ว · ยังรอ = คงไว้)
-        const why = res.note ?? res.resultNote ?? tr("chat.approve.failed");
-        setProposals((ps) => ps.map((p) => (p.id === id ? { ...p, note: why } : p)));
-        setArmedId((a) => (a === id ? null : a));
-        await loadProposals();
-        return;
-      }
-      const note = res.resultNote ?? res.note ?? "ทำรายการเรียบร้อยแล้ว";
-      setProposals((ps) => ps.map((p) => (p.id === id ? { ...p, resolved: true, note } : p)));
-      setArmedId((a) => (a === id ? null : a));
-    } catch (e) {
-      setError(apiErrorText(e));
-    } finally {
-      setBusyId(null);
-    }
-  }
+  /** ข้อความผลสำเร็จของเซิร์ฟเวอร์ต่อรายการ (แสดงใต้การ์ดที่ทำแล้ว) */
+  const doneNote = useRef(new Map<string, string>());
+  const actions: ApprovalActions = useMemo(
+    () => ({
+      // เส้นเดิมของห้องแชท 1.0 — การ์ดแสดงข้อความทั้งใบ (ใบยาวผ่านใบเต็มแล้ว) ⇒ seenFull เสมอ
+      approve: async (item, confirm2x) => {
+        const res = await api<ApproveRes & { resultNote?: string }>("/api/mobile/proposals/confirm", { body: { id: item.id, seenFull: true, ...(confirm2x ? { confirm2x: true } : {}) } });
+        const note = res.resultNote ?? res.note;
+        const ok = res.ok !== false && !res.needsSecondConfirm;
+        if (ok && note) doneNote.current.set(item.id, note);
+        return { ...res, ok, note };
+      },
+      reject: async (item) => {
+        const res = await api<{ ok?: boolean; error?: string }>("/api/mobile/proposals/reject", { body: { id: item.id } });
+        return { ok: res.ok !== false };
+      },
+      edit: async () => ({ ok: false }),
+    }),
+    [],
+  );
+  const onDone: ApprovalDone = useCallback(
+    (item, removed) => {
+      // สำเร็จ = การ์ดคงอยู่พร้อมผลของเซิร์ฟเวอร์ · ไม่ผ่าน = โหลดใหม่ (หายไป = ถูกจัดการแล้ว · ยังรอ = คงไว้พร้อมเหตุผล)
+      if (removed) setProposals((ps) => ps.map((p) => (p.id === item.id ? { ...p, resolved: true, note: doneNote.current.get(item.id) } : p)));
+      else void loadProposals();
+    },
+    [loadProposals],
+  );
+  const flow = useApprovalFlow({ actions, onDone, name: DEFAULT_SECRETARY_NAME, ids: AP_IDS });
 
   async function onReject(id: string) {
-    if (busyId) return;
+    if (busyId || flow.busyId) return;
     setBusyId(id);
     try {
       await api("/api/mobile/proposals/reject", { body: { id } });
       setProposals((ps) => ps.filter((p) => p.id !== id));
-      setArmedId((a) => (a === id ? null : a));
     } catch (e) {
       setError(apiErrorText(e));
     } finally {
@@ -279,10 +307,11 @@ export default function ChatScreen() {
     if (item.kind === "proposal") {
       return (
         <ProposalCard
-          proposal={item.p}
-          busy={busyId === item.p.id}
-          armed={armedId === item.p.id}
-          onConfirm={() => onConfirm(item.p)}
+          proposal={{ ...item.p, note: flow.notes[item.p.id] ?? item.p.note }}
+          long={needsFullCard(toItem(item.p))}
+          busy={busyId === item.p.id || flow.busyId === item.p.id}
+          onOpen={() => flow.openFull(toItem(item.p))}
+          onConfirm={() => void flow.approve(toItem(item.p), false)}
           onReject={() => onReject(item.p.id)}
         />
       );
@@ -399,6 +428,7 @@ export default function ChatScreen() {
         )}
       </KeyboardAvoidingView>
       </PageColumn>
+      {flow.sheets}
     </View>
   );
 }
