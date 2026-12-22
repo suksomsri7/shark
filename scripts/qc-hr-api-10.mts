@@ -148,7 +148,7 @@ async function run(): Promise<void> {
     const aud = await audits({ action: "hr.api.me.requests" });
     const nLeave = aud.length; await tool(S, "hr_me_requests_list", { type: "leaves" });
     ck("R4", {
-      audit: aud.length > 0 && aud.every((y: Any) => y.actorId === S.id && y.targetId === e.S && !/satang|375|1500/i.test(JSON.stringify(y.after))) && (await audits({ action: "hr.api.me.requests" })).length === nLeave,
+      audit: aud.length > 0 && aud.every((y: Any) => y.actorId === S.id && y.targetId === e.S && Object.keys(y.after).sort().join() === "by,count,employeeId" && y.after.count <= 2) && (await audits({ action: "hr.api.me.requests" })).length === nLeave,
       same: same.every(Boolean), counts: canon(r.counts) === canon({ leaves: 2, ot: 1, swaps: 2, corrections: 1, advances: 1 }), wait: canon(wait.counts) === canon({ leaves: 1, ot: 0, swaps: 1, corrections: 1, advances: 1 }), closed: canon(closed.counts) === canon({ leaves: 1, ot: 1, swaps: 1, corrections: 0, advances: 0 }),
       page: p2.leaves.length === 1 && p2.leaves[0].id === l.leaves[1].id && p2.page.hasMore === false && p2.page.total === 2, mine: !JSON.stringify(r).includes(lvP.id) && !JSON.stringify(r).includes("777700"), reason: !JSON.stringify([r, wait, closed]).includes(REASON), respond: r.swaps.some((y: Any) => y.role === "TARGET" && y.canRespond),
     }, `${same} ${JSON.stringify([r.counts, wait.counts, closed.counts, p2]).slice(0, 500)}`);

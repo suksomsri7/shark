@@ -177,13 +177,13 @@ async function run(): Promise<void> {
   await guard("X.valid", async () => {
     await mkOt(S);
     await P.hrLeave.create({ data: { ...base, employeeId: e.S, policyId: polS, type: "SICK", fromDate: new Date(`${day(5)}T00:00:00Z`), toDate: new Date(`${day(5)}T00:00:00Z`), status: "APPROVED", days: 1 } });
-    const [pu, puO] = [await x.punch(e.S, "IN", at(day(-1), "09:10")), await x.punch(e.O, "IN", at(day(-1), "09:10"))];
+    const [pu, puO] = [await x.punch(e.S, "IN", at(day(-6), "09:10")), await x.punch(e.O, "IN", at(day(-1), "09:10"))];
     const dup = await mkCorr(S, e.S);
     const why = { reason: "ลืมลงเวลา" };
     const [s0, n0] = [await now(), await P.aiProposal.count({ where: { tenantId: TA } })];
     const list: [string, Any, string, Any, RegExp][] = [
       ["ot short", S, "hr_me_ot_create", { date: day(4), start: "20:30", end: "20:35" }, /นาที/], ["ot overlap", S, "hr_me_ot_create", { date: day(4), start: "19:00", end: "21:00" }, /./], ["ot far", S, "hr_me_ot_create", { date: day(60), start: "18:00", end: "20:00" }, /ล่วงหน้า/], ["ot leave", S, "hr_me_ot_create", { date: day(5), start: "18:00", end: "20:00" }, /ลา/],
-      ["co old", S, "hr_me_corrections_create", { action: "ADD", kind: "IN", date: day(-40), time: "08:00", ...why }, /35 วัน/], ["co future", S, "hr_me_corrections_create", { action: "ADD", kind: "IN", date: day(2), time: "08:00", ...why }, /ไม่เกินเวลาปัจจุบัน/], ["co order", S, "hr_me_corrections_create", { action: "ADD", kind: "OUT", date: day(-10), time: "17:00", ...why }, /ลำดับ/], ["co same", S, "hr_me_corrections_create", { action: "CHANGE", attendanceId: pu, date: day(-1), time: "09:10", ...why }, /./], ["co dup", S, "hr_me_corrections_create", { action: "VOID", attendanceId: dup.p, ...why }, /รออนุมัติอยู่แล้ว/],
+      ["co old", S, "hr_me_corrections_create", { action: "ADD", kind: "IN", date: day(-40), time: "08:00", ...why }, /35 วัน/], ["co future", S, "hr_me_corrections_create", { action: "ADD", kind: "IN", date: day(2), time: "08:00", ...why }, /ไม่เกินเวลาปัจจุบัน/], ["co order", S, "hr_me_corrections_create", { action: "ADD", kind: "OUT", date: day(-10), time: "17:00", ...why }, /ลำดับ/], ["co same", S, "hr_me_corrections_create", { action: "CHANGE", attendanceId: pu, date: day(-6), time: "09:10", ...why }, /เท่ากับเวลาเดิม/], ["co dup", S, "hr_me_corrections_create", { action: "VOID", attendanceId: dup.p, ...why }, /รออนุมัติอยู่แล้ว/],
       ["owner order", O, "hr_me_corrections_create", { action: "ADD", kind: "OUT", date: day(-10), time: "17:00", ...why }, /ลำดับ/],
     ];
     const bad: string[] = [];
@@ -407,7 +407,7 @@ async function run(): Promise<void> {
       ...(await g("me.leaves.create", { policyId: polQ, fromDate: day(20), toDate: day(20) }, { policyId: polS, fromDate: day(19), toDate: day(21), halfDay: "PM", hours: 3, reason: "ไปธุระ" })),
       ...(await g("me.ot.create", { date: day(2), start: "18:00", end: "20:00" }, { date: day(3), start: "18:30", end: "21:00", reason: "งานด่วน" })),
       ...(await g("me.swaps.create", { fromEntryId: a1, targetEmployeeId: e.P }, { fromEntryId: a2, targetEmployeeId: e.M, toEntryId: p1, reason: "ติดเรียน" })), ...respond,
-      ...(await g("me.corrections.create", { action: "CHANGE", attendanceId: p2, date: day(-1), time: "09:00", reason: "ลืม" }, { action: { value: "VOID", $with: { date: undefined, time: undefined } }, attendanceId: p3, kind: { value: "OUT", $with: { action: "ADD", attendanceId: undefined } }, date: day(-2), time: "09:05", reason: "ลืมจริง" })),
+      ...(await g("me.corrections.create", { action: "CHANGE", attendanceId: p2, date: day(-1), time: "09:00", reason: "ลืม" }, { action: { value: "VOID", $with: { date: undefined, time: undefined } }, attendanceId: { value: p3, $with: { date: day(-5) } }, kind: { value: "OUT", $with: { action: "ADD", attendanceId: undefined, time: "17:00" } }, date: day(-2), time: "09:05", reason: "ลืมจริง" })),
       ...(await g("me.advances.create", { amountBaht: 100 }, { amountBaht: 200, note: "ค่าเทอม" })),
       ...(await g("me.salaryCerts.request", { purpose: "BANK" }, { purpose: "VISA" })),
     ];
