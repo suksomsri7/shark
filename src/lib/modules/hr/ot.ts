@@ -235,7 +235,7 @@ export async function requestOt(
   ctx: Ctx,
   actor: OtViewer,
   input: { employeeId?: unknown; date?: unknown; start?: unknown; end?: unknown; reason?: unknown },
-  opts: { now?: Date } = {},
+  opts: { now?: Date; check?: boolean } = {}, // HRAPI-10-FIX (N8) ▸ check = ตรวจทุกกติกาเหมือนยื่นจริง แต่ไม่เขียนอะไร (id ว่าง) ◂
 ): Promise<{ ok: true; id: string; timing: OtTiming; warnWeek: boolean } | Fail> {
   const now = nowOf(opts);
   const uid = str(actor?.userId);
@@ -280,12 +280,14 @@ export async function requestOt(
         const same = await tx.hrOtRequest.findFirst({ where: { tenantId: ctx.tenantId, systemId: ctx.systemId, employeeId: e.id, status: { in: LIVE }, date: dbDate(date) }, select: { id: true } });
         if (same) throw new OtRefusal(T.dayOffOne);
       }
+      if (opts.check === true) return null; // HRAPI-10-FIX (N8) ◂
       const row = await tx.hrOtRequest.create({
         data: { tenantId: ctx.tenantId, systemId: ctx.systemId, employeeId: e.id, date: dbDate(date), startAt, endAt, minutes, timing: w.timing, reason, status: "PENDING", requestedByUserId: uid },
         select: { id: true },
       });
       return { id: row.id, warnWeek: (await weekMinutes(tx, ctx, e.id, date)) > OT_WEEK_WARN_MIN };
     }, TX_OPTS);
+    if (!out) return { ok: true, id: "", timing: w.timing, warnWeek: false }; // HRAPI-10-FIX (N8) ◂
     await writeAudit({ tenantId: ctx.tenantId, actorType: "USER", actorId: uid, action: "hr.ot.request", targetType: "HrOtRequest", targetId: out.id, after: { otRequestId: out.id, employeeId: e.id, systemId: ctx.systemId, date, minutes, timing: w.timing } });
     return { ok: true, id: out.id, timing: w.timing, warnWeek: out.warnWeek };
   } catch (err) {

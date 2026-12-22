@@ -1,9 +1,10 @@
 // output.ts — ชั้นที่สองของคำตอบทุก op งานบุคคล (HRAPI-0 รอบแก้ · F7) — หลัง serialize.ts · ใช้ทั้ง REST และเครื่องมือ
 //
 // HRAPI-1-FIX: + `body` (เนื้อบันทึก) · `…reasonCode` (รหัสเหตุผล) · `lineNotify` `lineName` … (LINE) — ค่าตั้งแจ้งเตือน LINE เปิดเป็นชื่อที่ settings.get
+// HRAPI-9-FIX: + `contentBase64` (เนื้อไฟล์ — ตัวกรองชื่อช่องมองไม่เห็นข้างใน) เปิดได้เฉพาะ op ดาวน์โหลด (กติกาใน op.ts)
 // ชื่อช่องในรายการนี้ถูกตัดออกจากคำตอบเสมอ เว้นแต่ op ประกาศชื่อนั้นตรงตัวใน `hr.exposes` · ชุด NEVER ประกาศก็ไม่ได้ (โหลดทะเบียนไม่ขึ้น)
 const BLOCKED =
-  /^(nationalId|citizenId|taxId|sso(No|Number)|bank\w*|accountNo|accountNumber|pin(Code|Hash)?|hasPin|phone\w*|email|address\w*|houseReg\w*|birthDate|emergency\w*|photo\w*|lat|lng|device\w*|ip|ipAddress|userAgent|linkedUserId|lineUserId|filedBy\w*|url|\w+Url|href|notes?|\w*Note|body|reason|\w*Reason|\w*reasonCode|remarks?|comments?|line(Notify|User\w*|Id|Name|Link\w*|Contact\w*|Display\w*|Account\w*))$/i;
+  /^(nationalId|citizenId|taxId|sso(No|Number)|bank\w*|accountNo|accountNumber|pin(Code|Hash)?|hasPin|phone\w*|email|contentBase64|address\w*|houseReg\w*|birthDate|emergency\w*|photo\w*|lat|lng|device\w*|ip|ipAddress|userAgent|linkedUserId|lineUserId|filedBy\w*|url|\w+Url|href|notes?|\w*Note|body|reason|\w*Reason|\w*reasonCode|remarks?|comments?|line(Notify|User\w*|Id|Name|Link\w*|Contact\w*|Display\w*|Account\w*))$/i;
 const NEVER = /^(nationalId|citizenId|sso(No|Number)|bankAccount\w*|pin(Code|Hash)?|hasPin|linkedUserId|lineUserId|lat|lng)$/i;
 
 export const isBlockedKey = (k: string, exposes: readonly string[] = []): boolean => NEVER.test(k) || (BLOCKED.test(k) && !exposes.includes(k));

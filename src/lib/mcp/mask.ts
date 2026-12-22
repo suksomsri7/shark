@@ -35,7 +35,7 @@ export const NON_PERSONAL_NAME_KEYS = new Set(
   [
     "unitName", "serviceName", "productName", "itemName", "boardName", "columnName", "channelName", "categoryName", "skillName", "fileName",
     "assetName", "bankName", "payBankName", "branchName", "className", "courseName", "eventName", "orgName", "rewardName", "roomTypeName",
-    "systemName", "tableName", "typeName",
+    "systemName", "tableName", "typeName", "deptName",
   ].map((k) => k.toLowerCase()),
 );
 export function isPersonalKey(k: string): boolean {

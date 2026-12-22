@@ -26,6 +26,7 @@ import { grantConversation, isOAuthAccessToken, resolveAccessToken, type OAuthPr
 import { LIMITS as OAUTH_LIMITS } from "@/lib/oauth/config";
 import type { ToolCtx } from "@/lib/ai/tools";
 import { clientOf } from "./call-log";
+import { isHrSecretTool } from "@/lib/modules/hr/api/tools"; // HRAPI-INT-2 ◂
 import { FEEDBACK_TOOLS, FEEDBACK_TOOL_NAMES, bkkDateTime, captureInternalError, feedbackCaseStatus, isInternalError, openFeedbackCase, type FeedbackKey, type FeedbackOutcome } from "./feedback";
 
 export const LEKA_SERVER_INFO = { name: "leka", title: "Leka", version: "1.0.0" };
@@ -203,7 +204,7 @@ async function handleRpc(req: Request, id: JsonRpcId, method: string, params: Re
     });
   } catch (e) {
     // ชั้น MCP เองพัง (ไม่ใช่ในเครื่องมือ) — ตอบเป็นผลของเครื่องมือที่อ่านได้ ไม่ใช่ 500 ดิบ
-    const cap = isInternalError(e) ? await captureInternalError(fbKey, name || "(none)", e, intent) : null;
+    const cap = isInternalError(e) ? await captureInternalError(fbKey, name || "(none)", e, caseIntentOf(name, intent)) : null;
     await log({ write: false, ok: false, errorCode: "internal_error", caseId: cap?.caseId ?? null, signature: cap?.signature ?? null });
     return toolResult(id, refusal("internal_error", cap?.text ?? "ระบบขัดข้อง — ลองใหม่อีกครั้ง"));
   }
@@ -213,6 +214,9 @@ type LogFn = (r: { write: boolean; ok: boolean; errorCode?: string | null; propo
 /** ที่ยืนยันข้อเสนอ (ข้อความในคำตอบของเครื่องมือเขียน) — คีย์ = เจ้าของร้าน · OAuth = คนที่เชื่อมเอง */
 type ConfirmWhere = { th: string; en: string };
 const CONFIRM_KEY: ConfirmWhere = { th: CONFIRM_WHERE_TH, en: CONFIRM_WHERE_EN };
+
+/** HRAPI-INT-2 ▸ เรื่องแจ้งทีมอัตโนมัติไม่เก็บเจตนาของเครื่องมือ HR เรื่องเงิน/ส่วนตัว — ทั้งสามจุด (ทางคีย์ · ในเครื่องมือ · ทาง OAuth) · กติกาเดียวกับ call-log.ts ◂ */
+const caseIntentOf = (tool: string, intent: unknown): unknown => (isHrSecretTool(tool) ? null : intent);
 
 /** รันเครื่องมือ 1 ครั้ง (ผ่านด่านแล้ว) → ผลแบบ MCP · ทางคีย์และทาง OAuth ใช้ร่วมกัน (เนื้อเดิมของทางคีย์ทุกไบต์) */
 async function runAndRespond(
@@ -248,7 +252,7 @@ async function runAndRespond(
     } catch {}
 
     if (th.hit && isInternalError(th.e)) {
-      const cap = await captureInternalError(fbKey, name, th.e, intent);
+      const cap = await captureInternalError(fbKey, name, th.e, caseIntentOf(name, intent));
       await log({ write, ok: false, errorCode: "internal_error", caseId: cap?.caseId ?? null, signature: cap?.signature ?? null });
       return toolResult(id, refusal("internal_error", cap?.text ?? "ระบบขัดข้อง — ลองใหม่อีกครั้ง หรือแจ้งทีมด้วย leka_report_problem"));
     }
@@ -376,7 +380,7 @@ async function handleOAuthRpc(req: Request, id: JsonRpcId, method: string, param
       external: { grantId: p.grantId, clientName: p.clientName, channel: "mcp" },
     });
   } catch (e) {
-    const cap = isInternalError(e) ? await captureInternalError(fbKey, name || "(none)", e, intent) : null;
+    const cap = isInternalError(e) ? await captureInternalError(fbKey, name || "(none)", e, caseIntentOf(name, intent)) : null;
     await log({ write: false, ok: false, errorCode: "internal_error", caseId: cap?.caseId ?? null, signature: cap?.signature ?? null });
     return toolResult(id, refusal("internal_error", cap?.text ?? "ระบบขัดข้อง — ลองใหม่อีกครั้ง"));
   }

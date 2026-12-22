@@ -401,7 +401,7 @@ try {
   };
   for (const t of reg) walk(t.def.parameters);
   const nameKeys = [...regParams].filter((k) => /name$/i.test(k)).sort();
-  const PERSON_NAME_KEYS = ["name", "customerName", "displayName", "firstName", "lastName", "nickname", "guestName", "buyerName", "studentName", "staffName", "signerName", "witnessName", "accountName", "payAccountName", "vendorName", "legalName"];
+  const PERSON_NAME_KEYS = ["name", "customerName", "displayName", "firstName", "lastName", "nickname", "guestName", "buyerName", "studentName", "staffName", "signerName", "witnessName", "accountName", "payAccountName", "vendorName", "legalName", "employerName"]; // ORACLE-EDIT (HRAPI-9): + employerName (ผู้จ่ายเงินอาจเป็นบุคคลธรรมดา = ปิดบัง) · deptName = ไม่ใช่คน (mask.ts)
   const nameBad = nameKeys.filter((k) => {
     const out = JSON.stringify(mask.maskArgsForLog({ [k]: "สมชาย ใจดี" }));
     const redacted = out.includes(mask.REDACTED) && !out.includes("สมชาย");

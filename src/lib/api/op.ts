@@ -143,7 +143,9 @@ export type ApiOp = {
    *    (ชื่อ op ไม่หายไปไหน: ยังอยู่ใน `action` = `auditAction` และใน `after.opId`)
    * คืน `null` = ไม่รู้เป้าหมายรอบนี้ → ใช้ค่าปริยาย
    */
-  auditTarget?: (a: { params: Record<string, string>; input: unknown; data: unknown }) => { targetType: string; targetId: string } | null;
+  auditTarget?: (a: { params: Record<string, string>; input: unknown; data: unknown; systemId: string }) => { targetType: string; targetId: string } | null;
+  /** ช่องเสริมใน `AuditLog.after` ที่รู้หลังทำเสร็จ (เช่น ชื่อช่องที่เปลี่ยน) — ห้ามใส่ยอดเงิน/ข้อมูลส่วนตัว (HRAPI-78) */
+  auditExtra?: (a: { params: Record<string, string>; input: unknown; data: unknown }) => Record<string, unknown> | null;
   handler: (ctx: ApiOpCtx<unknown>) => Promise<unknown>;
 };
 

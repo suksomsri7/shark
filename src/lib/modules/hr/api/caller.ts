@@ -1,10 +1,10 @@
 // caller.ts — จุดตัดสินเดียว: "ผู้เรียกเครื่องมืองานบุคคลคนนี้ เห็นเรื่องเงิน/เรื่องส่วนตัวได้ไหม และได้ข้อความการ์ดกลับไปแค่ไหน" (HRAPI-SYNC)
 //
 //   ผู้เรียก                                   | เงิน/ส่วนตัว (อ่าน+เสนอ)              | ข้อความที่คืนหลังเสนอ | ใครกดยืนยัน
-//   คีย์ API (REST เครื่องมือ · MCP)              | ได้ตาม scope ของคีย์                  | หัวการ์ด             | คนในแอป
+//   คีย์ API (REST เครื่องมือ · MCP)              | ได้ตาม scope ของคีย์                  | ชื่องานเท่านั้น         | คนในแอป
 //   คนในแอป — แชทส่วนตัวที่ตัวเองสร้าง             | ได้                                 | การ์ดเต็ม             | คนนั้น/ผู้มีสิทธิ์
 //   คนในแอป — ห้องที่มีคนอื่น (มีแถว AiRoom) / ไม่รู้ห้อง | ไม่ได้                               | การ์ดเต็ม (ไม่มีเงิน)     | เดิม
-//   แอปที่คนเชื่อมด้วย OAuth + ติ๊กสกิลนั้นไว้           | ได้ (ช่องส่วนตัวของคนนั้นกับแอปของเขาเอง)     | หัวการ์ดเท่านั้น          | คนนั้นในแอปเลขาเท่านั้น
+//   แอปที่คนเชื่อมด้วย OAuth + ติ๊กสกิลนั้นไว้           | ได้ (ช่องส่วนตัวของคนนั้นกับแอปของเขาเอง)     | ชื่องานเท่านั้น          | คนนั้นในแอปเลขาเท่านั้น
 //   แอปที่คนเชื่อมด้วย OAuth ไม่ได้ติ๊ก / การเชื่อมเก่า     | ใช้เครื่องมือไม่ได้เลย                     | —                    | —
 //   แอปที่เชื่อมแบบอ่านอย่างเดียว                    | อ่านได้ · เสนอไม่ได้                      | —                    | —
 //
@@ -24,7 +24,7 @@ export type HrCallerCtx = {
 };
 export type HrCallerKind = "key" | "app_private" | "app_shared" | "grant";
 export type HrCaller =
-  | { ok: true; grantId: string | null; card: "full" | "head"; /** true = เรื่องเงิน/เรื่องส่วนตัวออกทางนี้ได้ (ถามฐานครั้งเดียวต่อการเรียก) */ sensitive: () => Promise<boolean>; kind: () => Promise<HrCallerKind> }
+  | { ok: true; grantId: string | null; card: "full" | "name"; /** true = เรื่องเงิน/เรื่องส่วนตัวออกทางนี้ได้ (ถามฐานครั้งเดียวต่อการเรียก) */ sensitive: () => Promise<boolean>; /** แบบเดียวกัน สำหรับเครื่องมืออ่านเขียนมือรุ่นเดิม: ในแอปที่ไม่มีบทสนทนาเลย = คำตอบกลับถึงผู้เรียกคนเดียว ⇒ ได้ */ sensitiveReply: () => Promise<boolean>; kind: () => Promise<HrCallerKind> }
   | { ok: false; error: string };
 
 /**
@@ -44,13 +44,14 @@ async function liveGrant(tenantId: string, grantId: string, userId: string): Pro
 }
 
 export async function hrCallerOf(tc: HrCallerCtx, need: { skill: string; write: boolean }): Promise<HrCaller> {
-  if (tc.key) return { ok: true, grantId: null, card: "head", sensitive: async () => true, kind: async () => "key" };
+  if (tc.key) return { ok: true, grantId: null, card: "name", sensitive: async () => true, sensitiveReply: async () => true, kind: async () => "key" };
   let priv: Promise<boolean> | null = null;
   const isPrivate = () => (priv ??= isPrivateHrChat(tc));
-  if (!tc.grant) return { ok: true, grantId: null, card: "full", sensitive: isPrivate, kind: async () => ((await isPrivate()) ? "app_private" : "app_shared") };
+  if (!tc.grant) return { ok: true, grantId: null, card: "full", sensitive: isPrivate, sensitiveReply: async () => !tc.conversationId || (await isPrivate()), kind: async () => ((await isPrivate()) ? "app_private" : "app_shared") };
   const g = tc.person ? await liveGrant(tc.tenantId, tc.grant.grantId, tc.person.userId) : null;
   if (!g || !hrGrantHasSkill(g.skills, need.skill)) return { ok: false, error: HR_GRANT_SKILL_TH };
   if (need.write && !g.propose) return { ok: false, error: HR_GRANT_READ_ONLY_TH };
   // อ่าน = ไม่มีห้อง (คำตอบกลับถึงแอปของเขาเอง) · มีห้อง (งานเสนอ) = ต้องเป็นห้องของการเชื่อมซึ่งเป็นห้องส่วนตัวของคนนั้น — ห้องร่วม = ไม่ได้
-  return { ok: true, grantId: tc.grant.grantId, card: "head", sensitive: async () => !tc.conversationId || (await isPrivate()), kind: async () => "grant" };
+  const own = async () => !tc.conversationId || (await isPrivate());
+  return { ok: true, grantId: tc.grant.grantId, card: "name", sensitive: own, sensitiveReply: own, kind: async () => "grant" };
 }

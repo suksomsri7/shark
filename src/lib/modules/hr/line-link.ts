@@ -286,13 +286,14 @@ export async function adminUnlinkLine(ctx: Ctx, viewer: LineLinkViewer, input: {
 export type MyLineStatus = { ok: true; state: "NONE" | "PENDING" | "ACTIVE" | "NOT_AVAILABLE"; linkedAt: string | null; shopEnabled: boolean };
 
 /** การผูก ACTIVE ที่ใช้ได้ของตัวเอง (ออกให้บัญชีนี้ + ยังใช้ได้ · D2) — ภายใน: myLineStatus + myLineContactId */
-async function myValidActive(me: { tenantId: string; userId: string; employeeId: string; ctx: Ctx }): Promise<ActiveRow | null> {
+async function myValidActive(me: { tenantId: string; userId: string; employeeId: string; ctx: Ctx }, readOnly = false /* HRAPI-10 ▸ อ่านอย่างเดียว: ไม่ปิดการผูก ◂ */): Promise<ActiveRow | null> {
   const a = await tenantDb(me.ctx).hrLineLink.findFirst({ where: { employeeId: me.employeeId, status: "ACTIVE" }, select: { id: true, systemId: true, employeeId: true, issuedForUserId: true, linkedAt: true, chatContactId: true } });
   if (a && a.issuedForUserId !== me.userId) {
+    if (readOnly) return null; // HRAPI-10 ◂
     await endLineLinks({ tenantId: me.tenantId, systemId: a.systemId, employeeId: a.employeeId }, "ACCOUNT"); // ออกให้บัญชีอื่น (บัญชีของแถวพนักงานถูกเปลี่ยน)
     return null;
   }
-  return validActive(me.tenantId, a);
+  return validActive(me.tenantId, a, readOnly); // HRAPI-10 ◂
 }
 
 /** HR H4.5 fix ▸ MJ-2: ผู้ติดต่อ LINE ของการผูกที่ใช้ได้ของตัวเอง (id เท่านั้น) — ผู้เรียก = กาวแพลตฟอร์ม (อ่านชื่อ LINE ผ่านฝั่งแชท) · ไม่ส่งถึงหน้า */
@@ -304,11 +305,11 @@ export async function myLineContactId(actor: SelfActor): Promise<{ tenantId: str
 }
 
 /** สถานะ LINE ของตัวเอง (ไม่มีชื่อ LINE — กาว platform/hr-line.ts#myHrLineStatus เติมชื่อของตัวเองให้หน้า · Q14) */
-export async function myLineStatus(actor: SelfActor): Promise<MyLineStatus | { ok: false; reason: string }> {
+export async function myLineStatus(actor: SelfActor, opts: { readOnly?: true } = {} /* HRAPI-10 ▸ API อ่าน: ไม่เขียนอะไร (การผูกที่ใช้ไม่ได้ = ไม่ ACTIVE) ◂ */): Promise<MyLineStatus | { ok: false; reason: string }> {
   const me = await (await import("./self")).resolveSelf(actor); // H2.10 resolveSelf — โหลดตอนเรียก (self.ts พา UI สลิป → core/context → env มาด้วย · facade HR ต้องโหลดได้โดยไม่มี env: fitness F10.1) ◂
   if (!me) return { ok: false, reason: LINE_LINK_TEXT.NO_EMPLOYEE };
   const policy = await linePolicyOf(me.ctx);
-  const a = await myValidActive(me); // HR H4.5 fix ▸ D2: ออกให้บัญชีนี้ + พนักงาน/บัญชี/สมาชิกภาพยังตรง ◂
+  const a = await myValidActive(me, opts.readOnly === true); // HR H4.5 fix ▸ D2: ออกให้บัญชีนี้ + พนักงาน/บัญชี/สมาชิกภาพยังตรง ◂
   if (a) return { ok: true, state: "ACTIVE", linkedAt: a.linkedAt ? a.linkedAt.toISOString() : null, shopEnabled: policy.enabled };
   const pending = (await tenantDb(me.ctx).hrLineLink.findMany({ where: { employeeId: me.employeeId, status: "PENDING", issuedForUserId: me.userId }, select: { expiresAt: true }, take: 2 })).some((r) => r.expiresAt.getTime() > Date.now());
   const oa = pending ? "x" : await lineOaOf(me.tenantId, me.homeUnitId, policy);

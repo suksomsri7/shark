@@ -7,7 +7,7 @@
 
 import { capHrToolResult, HR_AI_TEXT } from "@/lib/modules/hr/ai-rules";
 import type { HrToolOut } from "@/lib/modules/hr/ai";
-import { HR_PRIVATE_CHAT_TH, hrToolInfos, runHrTool, type HrToolCtx } from "@/lib/modules/hr/api/tools"; // HRAPI-0 ◂
+import { HR_PRIVATE_CHAT_TH, hrCallerSystem, hrToolInfos, runHrTool, type HrToolCtx } from "@/lib/modules/hr/api/tools"; // HRAPI-0 ◂
 import { hrCallerOf } from "@/lib/modules/hr/api/caller"; // HRAPI-SYNC ◂
 import { conversationCreatorOf } from "./conversation-owner";
 import { kindLabelTh } from "./kind-labels";
@@ -32,7 +32,7 @@ async function finish(ctx: ToolCtx, out: HrToolOut, external: boolean): Promise<
   return JSON.stringify(capHrToolResult({ proposalId: p.id, summary: summaryHead(out.summary), waiting: "user_confirm", ...out.extra }));
 }
 
-/** `secret` = คำตอบมีตัวเลขเงิน (ห้องที่มีคนอื่น = ปฏิเสธ) */
+/** `secret` = คำตอบมีตัวเลขเงินหรือยอดลารายคน (ห้องที่มีคนอื่น = ปฏิเสธ) */
 function hrTool(def: AiTool["def"], exec: (ctx: ToolCtx, args: unknown) => Promise<HrToolOut>, action?: true, secret = false): AiTool {
   return {
     ...(action ? { action: true as const } : {}),
@@ -43,8 +43,8 @@ function hrTool(def: AiTool["def"], exec: (ctx: ToolCtx, args: unknown) => Promi
       // HRAPI-SYNC ▸ จุดตัดสินเดียวกับเครื่องมือของทะเบียน (hr/api/caller.ts) ◂
       const caller = await hrCallerOf(registryCtx(ctx), { skill: "hr", write: !!action });
       if (!caller.ok) return JSON.stringify({ error: caller.error });
-      // HRAPI-0 รอบแก้ (F2) ▸ ตัวเลขเงิน = แชทส่วนตัวเท่านั้น (ไม่มีบทสนทนา = คำตอบกลับถึงผู้เรียกคนเดียว) ◂
-      if (secret && ctx.conversationId && !(await caller.sensitive())) return JSON.stringify({ error: HR_PRIVATE_CHAT_TH });
+      // HRAPI-0 รอบแก้ (F2) ▸ ตัวเลขเงิน/ยอดลา = แชทส่วนตัวเท่านั้น (caller.ts) ◂
+      if (secret && !(await caller.sensitiveReply())) return JSON.stringify({ error: HR_PRIVATE_CHAT_TH });
       return finish(ctx, await exec(ctx, args), caller.grantId !== null);
     },
   };
@@ -68,6 +68,13 @@ function ownChat(ctx: ToolCtx): boolean {
   const by = conversationCreatorOf(ctx.conversationId);
   return ctx.actor.kind === "member" && by?.kind === "member" && by.id === ctx.actor.userId;
 }
+/** HRAPI-10-FIX (F8) · INT-2B (B2) ▸ เครื่องมืออ่านเขียนมือที่ตอบเรื่องลา/เงิน (pending_leaves · hr_leave_balance · hr_labor_percent): ข้อความปฏิเสธ · null = ตอบได้ — กติกาทั้งหมดอยู่ที่ hr/api/caller.ts (แอปที่เชื่อมโดยไม่ได้ติ๊กงานบุคคล = ปฏิเสธ แม้ไม่มีบทสนทนา) ◂ */
+export async function hrSharedChatRefusal(ctx: ToolCtx): Promise<string | null> {
+  const caller = await hrCallerOf(registryCtx(ctx), { skill: "hr", write: false });
+  return !caller.ok ? caller.error : (await caller.sensitiveReply()) ? null : HR_PRIVATE_CHAT_TH;
+}
+/** HRAPI-10-FIX (F8) ▸ ระบบ HR ของผู้ถาม (pending_leaves ใน tools.ts) ◂ */
+export const hrSystemForCaller = (ctx: ToolCtx, own: boolean): Promise<string | null> => hrCallerSystem(registryCtx(ctx), own);
 export function hrRegistryTools(): AiTool[] {
   return hrToolInfos().map((info): AiTool => ({
     ...(info.write ? { action: true as const } : {}),
@@ -79,7 +86,7 @@ export function hrRegistryTools(): AiTool[] {
       if (out.mode === "error") return JSON.stringify({ error: out.error });
       if (out.mode === "read") return JSON.stringify(out.body);
       if (!ctx.conversationId) return JSON.stringify({ error: HR_AI_TEXT.th.conversation });
-      const p = await createProposal({ tenantId: ctx.tenantId }, { conversationId: ctx.conversationId, kind: out.kind as ProposalKind, summary: out.summary, payload: out.payload });
+      const p = await createProposal({ tenantId: ctx.tenantId }, { conversationId: ctx.conversationId, kind: out.kind as ProposalKind, summary: out.summary, payload: out.payload, ...(out.risk ? { risk: out.risk } : {}) });
       return JSON.stringify({ proposalId: p.id, summary: out.say, waiting: "user_confirm" });
     },
   }));
@@ -134,7 +141,7 @@ export function hrTools(): AiTool[] {
       {
         name: "hr_leave_balance",
         description:
-          "Leave balances for a year: for team readers every employee in their branches (or one employee with employeeId), for other staff their own balance only. Per leave type: granted, used and remaining days. Leave reasons are never shown.",
+          "Leave balances for a year: for team readers every employee in their branches (or one employee with employeeId), for other staff their own balance only. Per leave type: granted, used and remaining days. Leave reasons are never shown. Private chat only.",
         parameters: {
           type: "object",
           properties: { year: { type: "integer", description: "Leave year (e.g. 2026). Absent = this year." }, employeeId: { type: "string", description: "Only this employee." }, hrSystemId: HR_SYSTEM_ARG },
@@ -142,6 +149,8 @@ export function hrTools(): AiTool[] {
         },
       },
       run((m) => m.hrLeaveBalance),
+      undefined,
+      true, // HRAPI-10-FIX (F8) ▸ ยอดลารายคนบอกเรื่องสุขภาพได้ — กติกาเดียวกับ /me/leave-balances ◂
     ),
     hrTool(
       {

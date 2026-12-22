@@ -34,7 +34,7 @@ const CARD = await D.imp("@/lib/modules/hr/api/card");
 function statics(): void {
   const w = REG.HR_OPS.filter((o: Any) => o.kind !== "read") as Any[];
   ck("O1", {
-    split: w.every((o) => (o.hr.tier === 3 ? o.hr.channel === "tool" : o.hr.channel === "rest+tool")), corr: w.find((o) => o.id === "corrections.create")?.hr.channel === "tool",
+    split: w.every((o) => (o.hr.person /* ORACLE-EDIT (HRAPI-INT-2): self-service ops (tickets 10–11) have no key at all — tool channel whatever the tier */ ? o.hr.channel === "tool" && o.action === "hr.self.use" : o.hr.tier === 3 ? o.hr.channel === "tool" : o.hr.channel === "rest+tool")), corr: w.find((o) => o.id === "corrections.create")?.hr.channel === "tool",
     punch: RAT.punchOpProblems(REG.HR_OPS).length === 0 && RAT.punchServiceUse("time-decide.ts", rd("src/lib/modules/hr/api/ops/time-decide.ts")).length === 0 && RAT.punchServiceUse("time-decide.ts", `${rd("src/lib/modules/hr/api/ops/time-decide.ts")}\nawait clockForEmployeeAs(a);`).length === 1,
   });
   const S = BR.isHrSecretTool as (n: string) => boolean;

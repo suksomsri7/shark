@@ -182,10 +182,11 @@ export async function rejectWithNote(
     return true;
   });
   if (!done) return { ok: false, error: "not_pending", message: MSG.not_pending }; // แพ้การแข่ง (มีคนอนุมัติ/ปิดก่อน)
+  // HRAPI-INT-2B ▸ งานบุคคลที่มีเรื่องเงิน/เรื่องส่วนตัว (รวมงานของตัวพนักงานเองทุกชนิด): ตีกลับแล้วจบ — ไม่มีแถวชุดฝึก ความจำของร้าน หรือบทเรียน ◂
+  if (isHrSecretKind(row.kind)) return { ok: true };
 
   await recordOutcome(ctx.tenantId, { proposalId: row.id, conversationId: row.conversationId, kind: row.kind, outcome: "REJECTED", note, before: isRec(row.payload) ? row.payload.input : undefined });
-  // HRAPI-SYNC ▸ งานบุคคลที่มีเรื่องเงิน/เรื่องส่วนตัว: "จำเป็นกฎ" = ความจำของร้านที่ทุกคนอ่านได้ + บทเรียน ⇒ ไม่จด (ตีกลับแล้วตามปกติ · ผู้เรียกเห็นว่าไม่มี memoryId) ◂
-  if (!rule || isHrSecretKind(row.kind)) return { ok: true };
+  if (!rule) return { ok: true };
 
   let memoryId: string | undefined;
   try {

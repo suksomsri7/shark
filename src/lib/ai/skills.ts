@@ -577,13 +577,22 @@ const SKILL_TABLE: Skill[] = [
   {
     id: "hr_payroll",
     label: "งานบุคคล: เงินเดือน",
-    summary: "HR payroll: payslips, payroll runs and pay per employee, salaries, pay additions and deductions, stock charges, late and absence deductions, work hours of a period, payroll settings, bank and filing files made, salary certificates, opening year figures; pull work hours or confirm a branch's hours (a human confirms). Pay viewers only, every read is logged.",
+    summary: "HR payroll: payslips, payroll runs and pay per employee; set salaries; create, approve, pay and reverse payroll runs; pull work hours or confirm a branch's hours; payroll settings; file, approve, move or give back pay additions and deductions; charge staff for goods or damage; late and absence deductions; make bank transfer files and tax or social security filing files; issue or void 50 Tawi and salary certificates; opening year-to-date figures (pay viewers only, every read is logged, a human confirms every change).",
     tools: [
       "hr_payslips_history", "hr_payslips_get",
       // HRAPI-6 ▸ อ่านงวดเงินเดือน + เตรียมงวด (เสนอให้คนยืนยัน) ◂
       "hr_payroll_runs_list", "hr_payroll_runs_get", "hr_payroll_runs_employee_get", "hr_payroll_left_out_list", "hr_salary_profiles_list", "hr_pay_adjustments_list", "hr_payroll_settings_get", "hr_stock_charges_list",
       "hr_payroll_work_entries_list", "hr_attendance_deductions_list", "hr_attendance_deductions_get", "hr_payroll_work_entries_build", "hr_payroll_runs_confirm_branch",
       "hr_bank_files_list", "hr_filings_list", "hr_tax_certs_summary", "hr_salary_certs_list", "hr_opening_ytd_list",
+      "hr_salary_profiles_update", "hr_payroll_runs_create", "hr_payroll_runs_recompute", "hr_payroll_runs_delete", "hr_payroll_runs_approve", "hr_payroll_runs_pay", // HRAPI-7 ◂
+      "hr_payroll_runs_pay_as_calculated", "hr_payroll_runs_recalculate_pay_year", "hr_payroll_runs_reverse", "hr_attendance_deductions_sync", "hr_payroll_work_entries_finalize", // HRAPI-7 ◂
+      "hr_payroll_settings_engine_update", "hr_payroll_settings_book_update", "hr_payroll_settings_pay_account_update", "hr_payroll_settings_posting_update", "hr_payroll_settings_attendance_pay_update", // HRAPI-7 ◂
+      "hr_pay_adjustments_create", "hr_pay_adjustments_approve", "hr_pay_adjustments_reject", "hr_pay_adjustments_delete", "hr_pay_adjustments_move", "hr_pay_adjustments_give_back", "hr_pay_adjustments_give_back_period", // HRAPI-8 ◂
+      "hr_stock_charges_create", "hr_stock_charges_withdraw", "hr_stock_charges_withdraw_mine", "hr_stock_charges_mark_repaid", "hr_stock_charges_mine", "hr_opening_ytd_update", "hr_opening_ytd_none", "hr_opening_ytd_bulk_update", // HRAPI-8 ◂
+      // HRAPI-9 ▸ ไฟล์โอน · แบบยื่น · 50 ทวิ · หนังสือรับรองเงินเดือน (เสนอให้คนยืนยัน — ดาวน์โหลดไฟล์ไม่มีเครื่องมือ) ◂
+      "hr_bank_settings_get", "hr_bank_files_create", "hr_bank_profile_update", "hr_bank_presets_create", "hr_bank_presets_delete",
+      "hr_filings_create", "hr_filing_profile_update", "hr_filing_person_update", "hr_tax_certs_list", "hr_tax_certs_create", "hr_tax_certs_create_bulk", "hr_tax_certs_void",
+      "hr_salary_certs_create", "hr_salary_certs_reject", "hr_salary_certs_void",
     ],
     systems: ["HR"],
     keywords: "payslips, salaries, runs",
@@ -610,7 +619,14 @@ const SKILL_TABLE: Skill[] = [
     id: "hr_self",
     label: "งานบุคคล: ของฉัน",
     summary: "My HR: self-service of the signed-in employee - own shifts, attendance, leave, requests and payslips.",
-    tools: [],
+    // HRAPI-10/11 ▸ คนที่ผูกกับพนักงานเท่านั้น (คีย์ API ใช้ไม่ได้ทุกตัว) ◂
+    tools: [
+      "hr_me_get", "hr_me_today", "hr_me_week", "hr_me_shifts_list", "hr_me_punches_list", "hr_me_leave_balances_list", "hr_me_leaves_preview", "hr_me_requests_list", "hr_me_swaps_targets", "hr_me_stock_charges_list", "hr_me_notes_list",
+      "hr_me_payslips_list", "hr_me_payslips_get", "hr_me_certs_list",
+      "hr_me_advances_create", "hr_me_advances_cancel", "hr_me_salary_certs_request", "hr_me_salary_certs_cancel",
+      "hr_me_leaves_create", "hr_me_leaves_cancel", "hr_me_ot_create", "hr_me_ot_cancel", "hr_me_swaps_create", "hr_me_swaps_respond", "hr_me_swaps_cancel",
+      "hr_me_corrections_create", "hr_me_corrections_cancel", "hr_me_notes_ack", "hr_me_line_delete",
+    ],
     systems: ["HR"],
     keywords: "my shifts, leave, payslips",
     listed: false,

@@ -11,6 +11,7 @@ import { createHash } from "node:crypto";
 import type { Prisma } from "@prisma/client";
 import { tenantDb } from "@/lib/core/db";
 import { writeAudit } from "@/lib/core/audit";
+import { logOps } from "@/lib/core/ops"; // HRAPI-9-FIX ◂
 import { reserveSeq } from "@/lib/modules/account/doc-numbering";
 import { payrollPayDatesInTx } from "@/lib/modules/account"; // audit 1214 REL §5 ▸ วันจ่ายจริงผ่าน facade (H3.7 S1.4) ◂
 import { bankGateOf, type BankViewer } from "../bank-files/service";
@@ -40,6 +41,10 @@ import { openingFilingItem } from "../payroll-opening-rules"; // HR H3.4-YTD ▸
 type Ctx = { tenantId: string; systemId: string };
 export type FilingViewer = BankViewer;
 type Opts = { now?: Date };
+/** HRAPI-9 ▸ ลายนิ้วมือของข้อมูลที่คนเห็นตอนกดยืนยัน (quote… ข้างล่าง) — ไม่ตรงกับในธุรกรรม = STALE ไม่เขียนอะไร · หน้าจอไม่ส่ง = เดิมทุกอย่าง ◂ */
+type ExpectOpts = Opts & { expectDigest?: string };
+const STALE = Symbol("stale");
+const STALE_FAIL = (): FilingFail => ({ ok: false, code: "STALE", reason: "ข้อมูลเปลี่ยนไปหลังเสนอรายการนี้ ระบบจึงยังไม่ได้ทำ — เสนอใหม่อีกครั้ง" });
 type Db = Prisma.TransactionClient;
 type TxRunner = { $transaction: <T>(fn: (tx: Db) => Promise<T>, o: typeof TX_OPTS) => Promise<T> };
 export type FilingNo = { ok: false; code: "NO"; reason: string };
@@ -123,12 +128,8 @@ export async function getFilingProfile(ctx: Ctx, viewer: FilingViewer): Promise<
 
 const CONTROL = /[\u0000-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]/; // fix r1 F5: + U+2028/U+2029
 export type SaveProfileInput = Partial<Record<keyof ProfileDto, unknown>>;
-export async function saveFilingProfile(ctx: Ctx, viewer: FilingViewer, input: SaveProfileInput, opts?: Opts): Promise<{ ok: true } | FilingFail> {
-  void opts;
-  const m = await gate(ctx, viewer);
-  if (!m) return NO();
-  if (m.role !== "OWNER" || viewer.role !== "OWNER") return failOf("PROFILE_OWNER", "profileOwner");
-  const i = obj(input);
+// HRAPI-9-FIX ▸ ตัวตรวจของ saveFilingProfile (ย้ายมาทั้งท่อน) — ใช้ร่วมกับ patchFilingProfile และตอนเสนอของ API (ตรวจหลักตรวจสอบของเลขภาษีก่อนมีการ์ด) ◂
+function validFilingProfile(i: Record<string, unknown>): { bad: string[]; data: ProfileDto } {
   const bad: string[] = [];
   const opt = (k: string, max: number, test?: (v: string) => boolean): string | null => {
     const raw = i[k];
@@ -162,8 +163,19 @@ export async function saveFilingProfile(ctx: Ctx, viewer: FilingViewer, input: S
   const ssoWageMode = en("ssoWageMode", ["CLAMPED", "ACTUAL"], "CLAMPED", "wageMode");
   const rdSlashMode = en("rdSlashMode", ["DASH", "EXCLUDE"], "DASH", "slashMode");
   const lto = i.lto === true || i.lto === "on" || i.lto === "true";
-  if (bad.length) return failOf("PROFILE", "profile", { fields: bad });
-  const data = { taxId, branchNo, employerName, employerAddress, deptName, lto, branchType: branchType as string, rdUserId, rdFormFlag: flag, ssoAccountNo, ssoBranchNo, ssoEncoding, ssoWageMode, rdSlashMode, signerName, certPrefix, updatedById: m.userId };
+  return { bad, data: { taxId, branchNo, employerName, employerAddress, deptName, lto, branchType: branchType as string, rdUserId, rdFormFlag: flag, ssoAccountNo, ssoBranchNo, ssoEncoding, ssoWageMode, rdSlashMode, signerName, certPrefix } };
+}
+/** ค่าที่จะบันทึกผิดช่องไหน (pure) — [] = ใช้ได้ */
+export const filingProfileProblems = (next: SaveProfileInput): string[] => validFilingProfile(obj(next)).bad;
+const filingProfileAudit = (ctx: Ctx, userId: string) => writeAudit({ tenantId: ctx.tenantId, actorType: "USER", actorId: userId, action: "hr.filing.profile", targetType: "AppSystem", targetId: ctx.systemId, after: { op: "save" } });
+export async function saveFilingProfile(ctx: Ctx, viewer: FilingViewer, input: SaveProfileInput, opts?: Opts): Promise<{ ok: true } | FilingFail> {
+  void opts;
+  const m = await gate(ctx, viewer);
+  if (!m) return NO();
+  if (m.role !== "OWNER" || viewer.role !== "OWNER") return failOf("PROFILE_OWNER", "profileOwner");
+  const v = validFilingProfile(obj(input));
+  if (v.bad.length) return failOf("PROFILE", "profile", { fields: v.bad });
+  const data = { ...v.data, updatedById: m.userId };
   const db = tenantDb(ctx) as unknown as Db;
   const write = async () => {
     const ex = await db.hrFilingProfile.findFirst({ where: { tenantId: ctx.tenantId, systemId: ctx.systemId }, select: { id: true } });
@@ -176,8 +188,34 @@ export async function saveFilingProfile(ctx: Ctx, viewer: FilingViewer, input: S
     if ((e as { code?: string })?.code !== "P2002") throw e;
     await write(); // แถวของระบบนี้ถูกสร้างพร้อมกัน — ครั้งที่สองเป็น update
   }
-  await writeAudit({ tenantId: ctx.tenantId, actorType: "USER", actorId: m.userId, action: "hr.filing.profile", targetType: "AppSystem", targetId: ctx.systemId, after: { op: "save" } });
+  await filingProfileAudit(ctx, m.userId);
   return { ok: true };
+}
+/** ค่าตั้งต้นของแถวที่ยังไม่เคยบันทึก (ค่าเดียวกับที่ฟอร์มแสดง) */
+export const EMPTY_FILING_PROFILE: ProfileDto = { taxId: null, branchNo: "000000", employerName: null, employerAddress: null, deptName: "สำนักงานใหญ่", lto: false, branchType: "", rdUserId: null, rdFormFlag: 2, ssoAccountNo: null, ssoBranchNo: "000000", ssoEncoding: "TIS620", ssoWageMode: "CLAMPED", rdSlashMode: "DASH", signerName: null, certPrefix: "HR50" };
+/** แถวแรกถูกสร้างพร้อมกัน (unique) = ค่าที่คนเห็นเปลี่ยนไปแล้ว */
+const staleOnDup = (e: unknown): FilingFail => {
+  if ((e as { code?: string })?.code === "P2002") return STALE_FAIL();
+  throw e;
+};
+/** HRAPI-9-FIX (N6) ▸ แก้เฉพาะช่องที่ส่งมา (API เท่านั้น): ล็อกแถว → เทียบกับที่คนเห็น (`same`) → ตรวจค่ารวม → เขียนเฉพาะช่องที่ส่ง ในธุรกรรมเดียว ◂ */
+export async function patchFilingProfile(ctx: Ctx, viewer: FilingViewer, set: Partial<ProfileDto>, same: (now: ProfileDto) => boolean): Promise<{ ok: true } | FilingFail> {
+  const m = await gate(ctx, viewer);
+  if (!m) return NO();
+  if (m.role !== "OWNER" || viewer.role !== "OWNER") return failOf("PROFILE_OWNER", "profileOwner");
+  const out = await runTx(ctx, async (tx): Promise<{ ok: true } | FilingFail> => {
+    const [row] = await tx.$queryRaw<{ id: string }[]>`SELECT "id" FROM "HrFilingProfile" WHERE "tenantId" = ${ctx.tenantId} AND "systemId" = ${ctx.systemId} FOR UPDATE`;
+    const now = (await profileOf(tx, ctx)) ?? EMPTY_FILING_PROFILE;
+    if (!same(now)) return STALE_FAIL();
+    const v = validFilingProfile({ ...now, ...set });
+    if (v.bad.length) return failOf("PROFILE", "profile", { fields: v.bad });
+    const sent = Object.fromEntries(Object.entries(v.data).filter(([k]) => k in set)) as Partial<ProfileDto>;
+    if (row) await tx.hrFilingProfile.updateMany({ where: { id: row.id, tenantId: ctx.tenantId, systemId: ctx.systemId }, data: { ...sent, updatedById: m.userId } });
+    else await tx.hrFilingProfile.create({ data: { tenantId: ctx.tenantId, systemId: ctx.systemId, ...v.data, updatedById: m.userId } });
+    return { ok: true };
+  }).catch(staleOnDup);
+  if (out.ok) await filingProfileAudit(ctx, m.userId);
+  return out;
 }
 
 // ═════════════ ข้อมูลยื่นของพนักงาน (ชื่อ/ที่อยู่แยกช่อง) ═════════════
@@ -197,13 +235,8 @@ export async function getFilingPerson(ctx: Ctx, viewer: FilingViewer, input: { e
   const row = await db.hrFilingPerson.findFirst({ where: { employeeId, tenantId: ctx.tenantId, systemId: ctx.systemId }, select: PERSON_SELECT });
   return { ok: true, person: (row as PersonDto | null) ?? null };
 }
-export async function saveFilingPerson(ctx: Ctx, viewer: FilingViewer, input: Record<string, unknown>): Promise<{ ok: true } | FilingFail> {
-  const m = await gate(ctx, viewer);
-  if (!m) return NO();
-  const i = obj(input);
-  const employeeId = str(i.employeeId);
-  const db = tenantDb(ctx) as unknown as Db;
-  if (!(await employeeIn(db, ctx, employeeId))) return NO();
+// HRAPI-9-FIX ▸ ตัวตรวจของ saveFilingPerson (ย้ายมาทั้งท่อน — 🔴 ช่องที่ไม่มีใน input = null) — ใช้ร่วมกับ patchFilingPerson ◂
+function validFilingPerson(i: Record<string, unknown>): { bad: string[]; data: Record<string, string | null> } {
   const bad: string[] = [];
   const data: Record<string, string | null> = {};
   for (const k of PERSON_KEYS) {
@@ -227,6 +260,16 @@ export async function saveFilingPerson(ctx: Ctx, viewer: FilingViewer, input: Re
     if (CONTROL.test(v)) bad.push(`${label}:char`);
     else if (v.length > PERSON_WIDTH[k]) bad.push(`${label}:long`);
   }
+  return { bad, data };
+}
+export async function saveFilingPerson(ctx: Ctx, viewer: FilingViewer, input: Record<string, unknown>): Promise<{ ok: true } | FilingFail> {
+  const m = await gate(ctx, viewer);
+  if (!m) return NO();
+  const i = obj(input);
+  const employeeId = str(i.employeeId);
+  const db = tenantDb(ctx) as unknown as Db;
+  if (!(await employeeIn(db, ctx, employeeId))) return NO();
+  const { bad, data } = validFilingPerson(i);
   if (bad.length) return failOf("PERSON", "person", { fields: bad });
   const write = async () => {
     const ex = await db.hrFilingPerson.findFirst({ where: { employeeId, tenantId: ctx.tenantId, systemId: ctx.systemId }, select: { id: true } });
@@ -239,8 +282,37 @@ export async function saveFilingPerson(ctx: Ctx, viewer: FilingViewer, input: Re
     if ((e as { code?: string })?.code !== "P2002") throw e;
     await write();
   }
-  await writeAudit({ tenantId: ctx.tenantId, actorType: "USER", actorId: m.userId, action: "hr.filing.person", targetType: "HrEmployee", targetId: employeeId, after: { employeeId } });
+  await filingPersonAudit(ctx, m.userId, employeeId);
   return { ok: true };
+}
+const filingPersonAudit = (ctx: Ctx, userId: string, employeeId: string) => writeAudit({ tenantId: ctx.tenantId, actorType: "USER", actorId: userId, action: "hr.filing.person", targetType: "HrEmployee", targetId: employeeId, after: { employeeId } });
+/** ช่องชื่อที่ API แก้ได้ (ไม่มีเลขบัตร ไม่มีที่อยู่ — มติผู้คุม F3) */
+export type FilingPersonNames = Partial<Pick<PersonDto, "title" | "firstName" | "lastName" | "ssoPrefix">>;
+/** ค่าใหม่ผิดช่องไหน (pure) — ข้อความเดียวกับตอนบันทึก · null = ใช้ได้ */
+export function filingPersonProblem(set: FilingPersonNames): FilingFail | null {
+  const { bad } = validFilingPerson({ ...set });
+  return bad.length ? failOf("PERSON", "person", { fields: bad }) : null;
+}
+/** HRAPI-9-FIX (F3) ▸ แก้ชื่อแยกช่องของแบบยื่นเฉพาะช่องที่ส่งมา — ช่องอื่น (บ้านเลขที่/ถนน ฯลฯ) คงเดิม · ล็อกแถวพนักงาน → เทียบกับที่คนเห็น → เขียน ในธุรกรรมเดียว ◂ */
+export async function patchFilingPerson(ctx: Ctx, viewer: FilingViewer, input: { employeeId: string; set: FilingPersonNames }, same: (now: PersonDto | null) => boolean): Promise<{ ok: true } | FilingFail> {
+  const m = await gate(ctx, viewer);
+  const { employeeId, set } = input;
+  if (!m || !ID_RE.test(employeeId)) return NO();
+  const { bad, data } = validFilingPerson({ ...set });
+  if (bad.length) return failOf("PERSON", "person", { fields: bad });
+  const sent = Object.fromEntries((["title", "firstName", "lastName", "ssoPrefix"] as const).filter((k) => set[k] !== undefined).map((k) => [k, data[k] ?? null]));
+  const out = await runTx(ctx, async (tx): Promise<{ ok: true } | FilingFail | FilingNo> => {
+    const emp = await tx.$queryRaw<{ id: string }[]>`SELECT "id" FROM "HrEmployee" WHERE "id" = ${employeeId} AND "tenantId" = ${ctx.tenantId} AND "systemId" = ${ctx.systemId} FOR NO KEY UPDATE`;
+    if (!emp.length) return NO();
+    const [row] = await tx.$queryRaw<{ id: string }[]>`SELECT "id" FROM "HrFilingPerson" WHERE "employeeId" = ${employeeId} AND "tenantId" = ${ctx.tenantId} AND "systemId" = ${ctx.systemId} FOR UPDATE`;
+    const now = row ? ((await tx.hrFilingPerson.findFirst({ where: { id: row.id }, select: PERSON_SELECT })) as PersonDto | null) : null;
+    if (!same(now)) return STALE_FAIL();
+    if (row) await tx.hrFilingPerson.updateMany({ where: { id: row.id, tenantId: ctx.tenantId, systemId: ctx.systemId }, data: { ...sent, updatedById: m.userId } });
+    else await tx.hrFilingPerson.create({ data: { tenantId: ctx.tenantId, systemId: ctx.systemId, employeeId, ...sent, updatedById: m.userId } });
+    return { ok: true };
+  }).catch(staleOnDup);
+  if (out.ok) await filingPersonAudit(ctx, m.userId, employeeId);
+  return out;
 }
 
 // ═════════════ โหลดข้อมูลของงวด (ใน tx · รอบ FOR SHARE) ═════════════
@@ -483,6 +555,17 @@ export async function previewFiling(ctx: Ctx, viewer: FilingViewer, req: FilingR
   const p = await prepare(ctx, req);
   if (p.st === "no") return NO();
   if (p.st === "fail") return p.fail;
+  return previewOf(p);
+}
+// HRAPI-9 ▸ ตัวอย่าง (เนื้อเดิมของ previewFiling) + sha ของไฟล์ที่จะได้ (ไบต์ไม่ขึ้นกับเวลา) ให้การ์ดยืนยันของ API ◂
+export async function quoteFiling(ctx: Ctx, viewer: FilingViewer, req: FilingRequest): Promise<(PreviewDto & { digest: string; resolved: Record<string, unknown> }) | FilingFail> {
+  if (!(await gate(ctx, viewer))) return NO();
+  const p = await prepare(ctx, req);
+  if (p.st === "no") return NO();
+  if (p.st === "fail") return p.fail;
+  return { ...previewOf(p), digest: sha256(p.r.bytes), resolved: p.options }; // HRAPI-9-FIX ▸ N3: + ตัวเลือกหลังเติมค่าตั้งของร้าน ◂
+}
+function previewOf(p: Built): PreviewDto {
   return {
     ok: true,
     kind: p.kind,
@@ -498,11 +581,12 @@ export async function previewFiling(ctx: Ctx, viewer: FilingViewer, req: FilingR
 }
 
 export type GenerateOk = { ok: true; fileId: string; fileName: string; contentType: string; bytes: Uint8Array; lineCount: number; totalSatang: number; taxSatang: number; notIncluded: NotIncludedDto[]; warnings: WarningDto[] };
-export async function generateFiling(ctx: Ctx, viewer: FilingViewer, req: FilingRequest, opts?: Opts): Promise<GenerateOk | FilingFail> {
+export async function generateFiling(ctx: Ctx, viewer: FilingViewer, req: FilingRequest, opts?: ExpectOpts): Promise<GenerateOk | FilingFail> {
   const m = await gate(ctx, viewer);
   if (!m) return NO();
   const now = nowOf(opts);
-  const p = await prepare(ctx, req, async (tx, b) => {
+  const p: Awaited<ReturnType<typeof prepare>> = await prepare(ctx, req, async (tx, b) => {
+    if (opts?.expectDigest !== undefined && sha256(b.r.bytes) !== opts.expectDigest) throw STALE; // HRAPI-9 ◂
     const row = await tx.hrFilingFile.create({
       data: {
         tenantId: ctx.tenantId, systemId: ctx.systemId, kind: b.kind, period: b.period, runId: b.runId, optionsJson: b.options as Prisma.InputJsonValue,
@@ -512,6 +596,9 @@ export async function generateFiling(ctx: Ctx, viewer: FilingViewer, req: Filing
       select: { id: true },
     });
     return row.id;
+  }).catch((e: unknown) => {
+    if (e === STALE) return { st: "fail" as const, fail: STALE_FAIL() }; // HRAPI-9 ◂
+    throw e;
   });
   if (p.st === "no") return NO();
   if (p.st === "fail") return p.fail;
@@ -640,37 +727,50 @@ function certProfileFields(e: FilingEmployer): string[] {
 /** audit 1214 POST2 ▸ warnings: ["NOT_PAID"] = ออกแล้ว แต่คนนี้ยังมีรอบที่อนุมัติแล้วยังไม่จ่ายในปีนี้ (ไม่อยู่ในใบ — จะไปอยู่ในปีที่จ่ายจริง) ◂ */
 type IssueOk = { ok: true; certId: string; docNo: string; formSeq: number; warnings: "NOT_PAID"[] };
 type IssueOut = IssueOk | FilingFail | FilingNo;
+// HRAPI-9 ▸ การตรวจก่อนออกเลขของ issueOne (ย้ายมาทั้งท่อน ลำดับ/ข้อความเดิม) — ใช้ร่วมกับ quoteTaxCertificate เพื่อให้การ์ดยืนยันตัดสินด้วยกติกาเดียวกับตอนออกจริง ◂
+type CertReady = { ok: true; figures: CertFigures; person: FilingPerson; Y: Awaited<ReturnType<typeof yearFigures>> };
+async function certReadyInTx(tx: Db, ctx: Ctx, employeeId: string, taxYear: number, kind: "ANNUAL" | "LEAVER", now: Date): Promise<CertReady | FilingFail | FilingNo> {
+  const emp = await tx.hrEmployee.findFirst({ where: { id: employeeId, tenantId: ctx.tenantId, systemId: ctx.systemId }, select: { id: true, endDate: true } });
+  if (!emp) return NO();
+  // fix r1 F6: LEAVER = วันสิ้นสุดการจ้างอยู่ในปีภาษีและผ่านมาแล้ว (ออกได้ระหว่างปี — ม.50 ทวิ ภายใน 1 เดือนหลังออก) · ANNUAL = หลังสิ้นปีภาษี (เวลาไทย)
+  if (kind === "LEAVER" && !(emp.endDate && emp.endDate.getUTCFullYear() === taxYear && emp.endDate.toISOString().slice(0, 10) <= bkkDay(now))) return failOf("CERT_NOT_LEFT", "certNotLeft");
+  if (kind === "ANNUAL" && now.getTime() < bkkStart(taxYear + 1, 0).getTime()) return failOf("CERT_TOO_EARLY", "certTooEarly");
+  const live = await tx.hrTaxCertificate.findFirst({ where: { tenantId: ctx.tenantId, systemId: ctx.systemId, employeeId, taxYear, voidedAt: null }, select: { docNo: true } });
+  if (live) return failOf("CERT_EXISTS", "certExists", { docNo: live.docNo });
+  // 2) ยอดของปี (รอบ FOR SHARE) — ค่าที่เก็บไว้เท่านั้น
+  const Y = await yearFigures(tx, ctx, taxYear, employeeId);
+  if (Y.badRuns.length) return failOf("RUN_DATA", "runData", { runs: Y.badRuns });
+  const fig = Y.by.get(employeeId);
+  if (!fig || (fig.incomeSatang === 0 && fig.taxSatang === 0)) return Y.unpaid.has(employeeId) ? failOf("NOT_PAID", "notPaid") : failOf("CERT_NONE", "certNone"); // audit 1214 POST2 ▸ มีแต่รอบที่ยังไม่จ่าย ⇒ NOT_PAID (ไม่ใช่ "ไม่มีเงินได้") ◂
+  const pf = certProfileFields(Y.L.employer);
+  if (pf.length) return failOf("PROFILE", "profile", { fields: pf });
+  const person = Y.L.persons.find((p) => p.employeeId === employeeId);
+  const missing = certPersonFields(person);
+  if (missing.length) return failOf("CERT_INCOMPLETE", "certIncomplete", { fields: missing });
+  return { ok: true, figures: fig, person: person!, Y };
+}
+/** ลายนิ้วมือของเนื้อหาที่จะลงใบ (ยอด · ผู้จ่าย · ผู้ถูกหัก · ยังมีรอบที่ไม่จ่ายไหม) */
+const certDigest = (Y: Pick<CertReady["Y"], "by" | "L" | "unpaid">, employeeId: string): string =>
+  sha256(canon([Y.by.get(employeeId) ?? null, Y.L.employer, Y.L.persons.find((p) => p.employeeId === employeeId) ?? null, Y.unpaid.has(employeeId)]));
+// ◂ HRAPI-9
 /** ออก 1 ใบ ในธุรกรรมของตัวเอง (ผู้เรียกผ่านด่านแล้ว) */
-async function issueOne(ctx: Ctx, actorId: string, employeeId: string, taxYear: number, kind: "ANNUAL" | "LEAVER", now: Date): Promise<IssueOut> {
+async function issueOne(ctx: Ctx, actorId: string, employeeId: string, taxYear: number, kind: "ANNUAL" | "LEAVER", now: Date, expectDigest?: string): Promise<IssueOut> {
   const existing = async () => (await (tenantDb(ctx) as unknown as Db).hrTaxCertificate.findFirst({ where: { tenantId: ctx.tenantId, systemId: ctx.systemId, employeeId, taxYear, voidedAt: null }, select: { docNo: true } }))?.docNo ?? null;
   try {
     const out = await runTx(ctx, async (tx): Promise<IssueOut> => {
       // 1) คิวต่อ (ระบบ, พนักงาน, ปี) — ผู้แพ้รอแล้วเห็นใบของผู้ชนะ (certExists) ไม่กินเลข
       await tx.$queryRaw`SELECT 1 AS "x" FROM (SELECT pg_advisory_xact_lock(hashtextextended(${`hr50:${ctx.systemId}:${employeeId}:${taxYear}`}, 36))) AS "l"`;
       await lockYtdInTx(tx, ctx, taxYear); // HR H3.4-YTD ▸ R4: hr50 → hr:ytd (ลำดับเดียวกับผู้บันทึกยอดยกมา) ◂
-      const emp = await tx.hrEmployee.findFirst({ where: { id: employeeId, tenantId: ctx.tenantId, systemId: ctx.systemId }, select: { id: true, endDate: true } });
-      if (!emp) return NO();
-      // fix r1 F6: LEAVER = วันสิ้นสุดการจ้างอยู่ในปีภาษีและผ่านมาแล้ว (ออกได้ระหว่างปี — ม.50 ทวิ ภายใน 1 เดือนหลังออก) · ANNUAL = หลังสิ้นปีภาษี (เวลาไทย)
-      if (kind === "LEAVER" && !(emp.endDate && emp.endDate.getUTCFullYear() === taxYear && emp.endDate.toISOString().slice(0, 10) <= bkkDay(now))) return failOf("CERT_NOT_LEFT", "certNotLeft");
-      if (kind === "ANNUAL" && now.getTime() < bkkStart(taxYear + 1, 0).getTime()) return failOf("CERT_TOO_EARLY", "certTooEarly");
-      const live = await tx.hrTaxCertificate.findFirst({ where: { tenantId: ctx.tenantId, systemId: ctx.systemId, employeeId, taxYear, voidedAt: null }, select: { docNo: true } });
-      if (live) return failOf("CERT_EXISTS", "certExists", { docNo: live.docNo });
-      // 2) ยอดของปี (รอบ FOR SHARE) — ค่าที่เก็บไว้เท่านั้น
-      const Y = await yearFigures(tx, ctx, taxYear, employeeId);
-      if (Y.badRuns.length) return failOf("RUN_DATA", "runData", { runs: Y.badRuns });
-      const fig = Y.by.get(employeeId);
-      if (!fig || (fig.incomeSatang === 0 && fig.taxSatang === 0)) return Y.unpaid.has(employeeId) ? failOf("NOT_PAID", "notPaid") : failOf("CERT_NONE", "certNone"); // audit 1214 POST2 ▸ มีแต่รอบที่ยังไม่จ่าย ⇒ NOT_PAID (ไม่ใช่ "ไม่มีเงินได้") ◂
-      const pf = certProfileFields(Y.L.employer);
-      if (pf.length) return failOf("PROFILE", "profile", { fields: pf });
-      const person = Y.L.persons.find((p) => p.employeeId === employeeId);
-      const missing = certPersonFields(person);
-      if (missing.length) return failOf("CERT_INCOMPLETE", "certIncomplete", { fields: missing });
+      const ready = await certReadyInTx(tx, ctx, employeeId, taxYear, kind, now); // HRAPI-9 ▸ ตรวจพนักงาน/ช่วงเวลา/ใบเดิม/ยอด/ข้อมูลครบ (ย้ายไป certReadyInTx) ◂
+      if (!ready.ok) return ready;
+      const { Y, figures: fig, person } = ready;
+      if (expectDigest !== undefined && certDigest(Y, employeeId) !== expectDigest) return STALE_FAIL(); // HRAPI-9 ◂
       // 3) เลขที่ — ตัวนับของเครื่องออกเลข = ล็อกสุดท้าย (หลังจากนี้เขียนแถวหนังสือรับรองของตัวเองเท่านั้น)
       const prefix = String(Y.L.employer.certPrefix);
       const seq = await reserveSeq(tx, { tenantId: ctx.tenantId, systemId: ctx.systemId, docType: "WHT_CERT", prefix, periodKey: `HR50:${taxYear}`, startNo: 1 });
       const lower = await tx.hrTaxCertificate.count({ where: { tenantId: ctx.tenantId, systemId: ctx.systemId, taxYear, voidedAt: null, docSeq: { lt: seq } } });
       const formSeq = lower + 1;
-      const content = taxCertContent({ kind, taxYear, seq, formSeq, issueDate: bkkDay(now), employer: Y.L.employer, person: person!, figures: fig });
+      const content = taxCertContent({ kind, taxYear, seq, formSeq, issueDate: bkkDay(now), employer: Y.L.employer, person, figures: fig });
       const row = await tx.hrTaxCertificate.create({
         data: { tenantId: ctx.tenantId, systemId: ctx.systemId, employeeId, taxYear, kind, docSeq: seq, docNo: content.docNo, formSeq, contentJson: content as unknown as Prisma.InputJsonValue, contentSha256: sha256(canon(content)), issuedAt: now, issuedById: actorId },
         select: { id: true },
@@ -687,7 +787,7 @@ async function issueOne(ctx: Ctx, actorId: string, employeeId: string, taxYear: 
 }
 const yearOk = (y: unknown): y is number => typeof y === "number" && Number.isInteger(y) && y >= 2000 && y <= 2400;
 
-export async function issueTaxCertificate(ctx: Ctx, viewer: FilingViewer, input: { employeeId: unknown; taxYear: unknown; kind: unknown }, opts?: Opts): Promise<IssueOk | FilingFail> {
+export async function issueTaxCertificate(ctx: Ctx, viewer: FilingViewer, input: { employeeId: unknown; taxYear: unknown; kind: unknown }, opts?: ExpectOpts): Promise<IssueOk | FilingFail> {
   const m = await gate(ctx, viewer);
   if (!m) return NO();
   const i = obj(input);
@@ -696,7 +796,18 @@ export async function issueTaxCertificate(ctx: Ctx, viewer: FilingViewer, input:
   const taxYear = typeof i.taxYear === "string" && /^\d{4}$/.test(i.taxYear) ? Number(i.taxYear) : i.taxYear;
   if (!yearOk(taxYear)) return failOf("OPTIONS", "options", { fields: ["taxYear"] });
   if (i.kind !== "ANNUAL" && i.kind !== "LEAVER") return failOf("OPTIONS", "options", { fields: ["taxYear"] });
-  return issueOne(ctx, m.userId, employeeId, taxYear, i.kind, nowOf(opts));
+  return issueOne(ctx, m.userId, employeeId, taxYear, i.kind, nowOf(opts), opts?.expectDigest);
+}
+/** HRAPI-9 ▸ ยอดที่จะลงใบ (อ่านอย่างเดียว ไม่กินเลข) — ปฏิเสธด้วยรหัสเดียวกับตอนออกจริง · ให้การ์ดยืนยันของ API ◂ */
+export type CertQuote = CertFigures & { ok: true; name: string; notPaid: boolean; digest: string };
+export async function quoteTaxCertificate(ctx: Ctx, viewer: FilingViewer, input: { employeeId: string; taxYear: number; kind: "ANNUAL" | "LEAVER" }, opts?: Opts): Promise<CertQuote | FilingFail> {
+  if (!(await gate(ctx, viewer)) || !ID_RE.test(input.employeeId)) return NO();
+  if (!yearOk(input.taxYear)) return failOf("OPTIONS", "options", { fields: ["taxYear"] });
+  return runTx(ctx, async (tx): Promise<CertQuote | FilingFail> => {
+    const r = await certReadyInTx(tx, ctx, input.employeeId, input.taxYear, input.kind, nowOf(opts));
+    if (!r.ok) return r;
+    return { ok: true, ...r.figures, name: r.Y.L.names.get(input.employeeId) ?? "", notPaid: r.Y.unpaid.has(input.employeeId), digest: certDigest(r.Y, input.employeeId) };
+  });
 }
 
 export type BulkOk = {
@@ -708,15 +819,14 @@ export type BulkOk = {
   notPaid: string[];
   /** fix r1 F4: ปัญหาที่ต้องหยุดทั้งชุดกลางทาง (เช่น ข้อมูลผู้จ่ายเงินถูกแก้ระหว่างออก) — ใบที่ออกไปแล้วอยู่ใน issued เสมอ */
   stopped?: { code: string; reason: string; fields?: string[] };
+  /** HRAPI-9-FIX ▸ คนที่ควรได้ใบแต่รอบนี้ยังไม่ได้ออก (หยุดกลางทาง หรือเกินจำนวนต่อครั้งของ API) — มีเฉพาะเมื่อมีคนค้าง ◂ */
+  notIssued?: string[];
 };
-/** opts.__afterIssue = ตะขอทดสอบเท่านั้น (ข้อสอบ S3.17 จำลองการแก้ข้อมูลผู้จ่ายเงินกลางชุด) — action ไม่ส่ง */
-export async function issueTaxCertificatesBulk(ctx: Ctx, viewer: FilingViewer, input: { taxYear: unknown }, opts?: Opts & { __afterIssue?: (n: number) => Promise<void> }): Promise<BulkOk | FilingFail> {
-  const m = await gate(ctx, viewer);
-  if (!m) return NO();
-  const raw = obj(input).taxYear;
-  const taxYear = typeof raw === "string" && /^\d{4}$/.test(raw) ? Number(raw) : raw;
-  if (!yearOk(taxYear)) return failOf("OPTIONS", "options", { fields: ["taxYear"] });
-  const now = nowOf(opts);
+/** HRAPI-9-FIX ▸ ฐานข้อมูลสะดุดกลางชุด (ไม่ใช่คำปฏิเสธ) ◂ */
+const STOP_ERROR_TH = "ระบบสะดุดระหว่างออกใบ ยังไม่ทราบผลของใบที่กำลังทำ";
+// HRAPI-9 ▸ ส่วนตรวจของการออกทั้งชุด (ย้ายจาก issueTaxCertificatesBulk ทั้งท่อน) + แผนที่การ์ดยืนยันของ API แสดง ◂
+type BulkPre = { ok: true; Y: Awaited<ReturnType<typeof yearFigures>>; live: Set<string> };
+async function bulkPre(ctx: Ctx, taxYear: number, now: Date): Promise<BulkPre | FilingFail> {
   if (now.getTime() < bkkStart(taxYear + 1, 0).getTime()) return failOf("CERT_TOO_EARLY", "certTooEarly"); // fix r1 F6
   // รายชื่อ = ทุกคนที่มีรายการในปี (ลำดับคน) — อ่านอย่างเดียว · แต่ละคนออกในธุรกรรมของตัวเอง
   const pre = await runTx(ctx, async (tx) => {
@@ -727,9 +837,63 @@ export async function issueTaxCertificatesBulk(ctx: Ctx, viewer: FilingViewer, i
   if (pre.Y.badRuns.length) return failOf("RUN_DATA", "runData", { runs: pre.Y.badRuns });
   const pf = certProfileFields(pre.Y.L.employer);
   if (pf.length) return failOf("PROFILE", "profile", { fields: pf });
+  return { ok: true, ...pre };
+}
+type BulkPlan = { issue: ({ employeeId: string; name: string; notPaid: boolean } & CertFigures)[]; skip: { employeeId: string; name: string; cause: "ALREADY" | "INCOMPLETE" | "NO_INCOME" | "NOT_PAID"; fields: string[] }[]; per: Map<string, string>; digest: string };
+function bulkPlan({ Y, live }: BulkPre): BulkPlan {
+  const issue: BulkPlan["issue"] = [];
+  const skip: BulkPlan["skip"] = [];
+  const per = new Map<string, string>();
+  for (const employeeId of [...Y.order, ...[...Y.unpaid].filter((id) => !Y.order.includes(id)).sort()]) {
+    const who = { employeeId, name: Y.L.names.get(employeeId) ?? "" };
+    const fig = Y.by.get(employeeId);
+    const missing = certPersonFields(Y.L.persons.find((p) => p.employeeId === employeeId));
+    if (live.has(employeeId)) skip.push({ ...who, cause: "ALREADY", fields: [] });
+    else if (!fig || (fig.incomeSatang === 0 && fig.taxSatang === 0)) skip.push({ ...who, cause: Y.unpaid.has(employeeId) ? "NOT_PAID" : "NO_INCOME", fields: [] });
+    else if (missing.length) skip.push({ ...who, cause: "INCOMPLETE", fields: missing });
+    else {
+      issue.push({ ...who, notPaid: Y.unpaid.has(employeeId), ...fig });
+      per.set(employeeId, certDigest(Y, employeeId));
+    }
+  }
+  return { issue, skip, per, digest: sha256(canon([[...per], skip.map((s) => [s.employeeId, s.cause, s.fields])])) };
+}
+/** `later` = คนที่ออกได้แต่เกินจำนวนต่อครั้ง (`max`) — ต้องเสนออีกครั้ง */
+export type BulkQuote = { ok: true; later: number } & Omit<BulkPlan, "per">;
+/** ใครจะได้ใบ ใครถูกข้าม (อ่านอย่างเดียว) */
+export async function quoteTaxCertificatesBulk(ctx: Ctx, viewer: FilingViewer, input: { taxYear: number }, opts?: Opts & { max?: number }): Promise<BulkQuote | FilingFail> {
+  if (!(await gate(ctx, viewer))) return NO();
+  if (!yearOk(input.taxYear)) return failOf("OPTIONS", "options", { fields: ["taxYear"] });
+  const pre = await bulkPre(ctx, input.taxYear, nowOf(opts));
+  if (!pre.ok) return pre;
+  const { issue, skip, digest } = bulkPlan(pre);
+  const now = issue.slice(0, opts?.max ?? issue.length);
+  return { ok: true, issue: now, later: issue.length - now.length, skip, digest };
+}
+// ◂ HRAPI-9
+/** opts.__afterIssue = ตะขอทดสอบเท่านั้น (ข้อสอบ S3.17 จำลองการแก้ข้อมูลผู้จ่ายเงินกลางชุด) — action ไม่ส่ง */
+export async function issueTaxCertificatesBulk(ctx: Ctx, viewer: FilingViewer, input: { taxYear: unknown }, opts?: ExpectOpts & { max?: number; __afterIssue?: (n: number) => Promise<void> }): Promise<BulkOk | FilingFail> {
+  const m = await gate(ctx, viewer);
+  if (!m) return NO();
+  const raw = obj(input).taxYear;
+  const taxYear = typeof raw === "string" && /^\d{4}$/.test(raw) ? Number(raw) : raw;
+  if (!yearOk(taxYear)) return failOf("OPTIONS", "options", { fields: ["taxYear"] });
+  const now = nowOf(opts);
+  const pre = await bulkPre(ctx, taxYear, now); // HRAPI-9 ▸ ตรวจช่วงเวลา · รายชื่อ/ยอดของปี · ข้อมูลผู้จ่ายเงิน (ย้ายไป bulkPre) ◂
+  if (!pre.ok) return pre;
+  const plan = bulkPlan(pre);
+  const seen = opts?.expectDigest === undefined ? null : plan; // HRAPI-9 ◂
+  if (seen && seen.digest !== opts?.expectDigest) return STALE_FAIL(); // HRAPI-9 ◂
   const issued: BulkOk["issued"] = [];
   const skipped: BulkOk["skipped"] = [];
   const notPaid: string[] = [];
+  // HRAPI-9-FIX ▸ max = จำนวนใบต่อครั้ง (API เท่านั้น — หน้าจอไม่ส่ง = ทุกคน) · คนที่เกินไม่ถูกแตะรอบนี้ · ผลบอกเสมอว่าใครยังไม่ได้ใบ ◂
+  const later = new Set(plan.issue.slice(opts?.max ?? plan.issue.length).map((x) => x.employeeId));
+  const rest = (): Pick<BulkOk, "notIssued"> => {
+    const done = new Set([...issued, ...skipped].map((x) => x.employeeId));
+    const left = plan.issue.map((x) => x.employeeId).filter((id) => !done.has(id));
+    return left.length ? { notIssued: left } : {};
+  };
   // audit 1214 POST2 ▸ + คนที่มีแต่รอบยังไม่จ่าย (ต่อท้ายตามรหัสคน) ⇒ ข้ามด้วยเหตุ NOT_PAID — ไม่หายเงียบ ◂
   const onlyUnpaid = [...pre.Y.unpaid].filter((id) => !pre.Y.order.includes(id)).sort();
   for (const employeeId of [...pre.Y.order, ...onlyUnpaid]) {
@@ -737,7 +901,19 @@ export async function issueTaxCertificatesBulk(ctx: Ctx, viewer: FilingViewer, i
       skipped.push({ employeeId, cause: "ALREADY", fields: [] });
       continue;
     }
-    const r = await issueOne(ctx, m.userId, employeeId, taxYear, "ANNUAL", now);
+    if (later.has(employeeId)) continue; // HRAPI-9-FIX ◂
+    let r: IssueOut;
+    try {
+      r = await issueOne(ctx, m.userId, employeeId, taxYear, "ANNUAL", now, seen ? (seen.per.get(employeeId) ?? "-") : undefined); // HRAPI-9 ▸ + ยอดรายคนที่คนกดเห็น ◂
+    } catch (e) {
+      // HRAPI-9-FIX (FIX-3) ▸ ฐานข้อมูลสะดุดกลางชุด: ออกไปแล้วบางใบ = คืนผลบางส่วน (เดิมโยน ⇒ ขึ้นว่าล้มเหลวทั้งที่ออกไปแล้ว) · ยังไม่ออกสักใบ = โยนเหมือนเดิม
+      //   ใบของคนนี้อาจบันทึกสำเร็จแล้วก่อนสะดุด (คำตอบของ commit หาย / ลงประวัติไม่ได้) — ถามฐานซ้ำด้วยเวลา+ผู้ออกของชุดนี้ ◂
+      const made = await (tenantDb(ctx) as unknown as Db).hrTaxCertificate.findFirst({ where: { tenantId: ctx.tenantId, systemId: ctx.systemId, employeeId, taxYear, voidedAt: null, issuedById: m.userId, issuedAt: now }, select: { id: true, docNo: true } }).catch(() => null);
+      if (made) issued.push({ employeeId, certId: made.id, docNo: made.docNo });
+      if (!issued.length) throw e;
+      await logOps("ERROR", "hr", "ออกหนังสือรับรอง 50 ทวิ ทั้งชุดหยุดกลางทางเพราะระบบสะดุด", { tenantId: ctx.tenantId, detail: `issued=${issued.length} ${(e as { name?: string })?.name ?? "Error"} ${(e as { code?: string })?.code ?? ""}`.trim() }).catch(() => {});
+      return { ok: true, issued, skipped, notPaid, stopped: { code: "ERROR", reason: STOP_ERROR_TH }, ...rest() };
+    }
     if (r.ok) {
       issued.push({ employeeId, certId: r.certId, docNo: r.docNo });
       if (r.warnings.includes("NOT_PAID")) notPaid.push(employeeId); // audit 1214 POST2 ◂
@@ -751,10 +927,10 @@ export async function issueTaxCertificatesBulk(ctx: Ctx, viewer: FilingViewer, i
     else {
       // fix r1 F4: ห้ามคืนคำปฏิเสธเปล่าหลังออกไปแล้วบางใบ — หยุดชุด แล้วคืนสิ่งที่ออกไปแล้ว + เหตุที่หยุด
       const f = r as FilingFail;
-      return { ok: true, issued, skipped, notPaid, stopped: { code: f.code, reason: f.reason, ...(f.fields ? { fields: f.fields } : {}) } };
+      return { ok: true, issued, skipped, notPaid, stopped: { code: f.code, reason: f.reason, ...(f.fields ? { fields: f.fields } : {}) }, ...rest() };
     }
   }
-  return { ok: true, issued, skipped, notPaid };
+  return { ok: true, issued, skipped, notPaid, ...rest() };
 }
 
 export async function voidTaxCertificate(ctx: Ctx, viewer: FilingViewer, input: { certId: unknown; reason: unknown }, opts?: Opts): Promise<{ ok: true } | FilingFail> {
@@ -776,6 +952,12 @@ export async function voidTaxCertificate(ctx: Ctx, viewer: FilingViewer, input: 
   return { ok: true };
 }
 
+/** ใบที่ยังใช้อยู่แต่ยอดของปีไม่ตรงกับที่ลงใบแล้ว */
+function certStale(r: { employeeId: string; voidedAt: Date | null; contentJson: unknown }, by: Map<string, CertFigures>): boolean {
+  const c = obj(r.contentJson) as Partial<TaxCertContent>;
+  const now = by.get(r.employeeId) ?? { incomeSatang: 0, taxSatang: 0, ssoSatang: 0 };
+  return !r.voidedAt && (c.totalSatang !== now.incomeSatang || c.totalTaxSatang !== now.taxSatang || c.funds?.ssoSatang !== now.ssoSatang);
+}
 export async function listTaxCertificates(ctx: Ctx, viewer: FilingViewer, input: { taxYear: unknown }): Promise<{ ok: true; items: CertRowDto[] } | FilingFail> {
   if (!(await gate(ctx, viewer))) return NO();
   const raw = obj(input).taxYear;
@@ -794,9 +976,7 @@ export async function listTaxCertificates(ctx: Ctx, viewer: FilingViewer, input:
   return {
     ok: true,
     items: rows.map((r) => {
-      const c = obj(r.contentJson) as Partial<TaxCertContent>;
-      const now = Y.by.get(r.employeeId) ?? { incomeSatang: 0, taxSatang: 0, ssoSatang: 0 };
-      const stale = !r.voidedAt && (c.totalSatang !== now.incomeSatang || c.totalTaxSatang !== now.taxSatang || c.funds?.ssoSatang !== now.ssoSatang);
+      const stale = certStale(r, Y.by);
       return { id: r.id, employeeId: r.employeeId, name: names.get(r.employeeId) ?? "", taxYear: r.taxYear, kind: r.kind, docNo: r.docNo, formSeq: r.formSeq, issuedAt: r.issuedAt.toISOString(), voided: !!r.voidedAt, downloads: r.downloads, stale };
     }),
   };
@@ -823,6 +1003,15 @@ export async function downloadTaxCertificate(ctx: Ctx, viewer: FilingViewer, inp
   if (!r.ok) return r;
   await writeAudit({ tenantId: ctx.tenantId, actorType: "USER", actorId: m.userId, action: "hr.taxcert.download", targetType: "HrTaxCertificate", targetId: r.certId, after: { certId: r.certId, by: "GATE" } });
   return { ok: true, fileName: r.fileName, contentType: r.contentType, bytes: r.bytes };
+}
+
+/** HRAPI-9-FIX (N12) ▸ ยอดของปีเปลี่ยนไปหลังออกใบนี้ไหม (เกณฑ์เดียวกับ `stale` ใน listTaxCertificates) — ดาวน์โหลดผ่าน API บอกผู้รับ ◂ */
+export async function taxCertOutdated(ctx: Ctx, viewer: FilingViewer, certId: string): Promise<boolean> {
+  if (!(await gate(ctx, viewer)) || !ID_RE.test(certId)) return false;
+  return runTx(ctx, async (tx) => {
+    const r = await tx.hrTaxCertificate.findFirst({ where: { id: certId, tenantId: ctx.tenantId, systemId: ctx.systemId }, select: { employeeId: true, taxYear: true, voidedAt: true, contentJson: true } });
+    return !!r && certStale(r, (await yearFigures(tx, ctx, r.taxYear, r.employeeId)).by);
+  });
 }
 
 // ═════════════ ของฉัน (H2.10 self — ใบของตัวเองที่ยังไม่ยกเลิกเท่านั้น) ═════════════

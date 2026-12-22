@@ -28,7 +28,7 @@ import { memberTools } from "./tools-member";
 // CRM C1.10 ▸ สกิล crm (14 tool จากทะเบียน op ของ REST CRM · แทน crm_create_lead รุ่นเขียนมือ) ◂
 import { crmTools } from "./tools-crm";
 import { posTools } from "./tools-pos"; // POS P3.9 ▸ R1 ◂
-import { hrRegistryTools, hrTools } from "./tools-hr"; // HR H4.3 ▸ เครื่องมือ HR 6 ตัว (อ่าน 4 · เสนอ 2) ◂
+import { hrRegistryTools, hrSharedChatRefusal, hrSystemForCaller, hrTools } from "./tools-hr"; // HR H4.3 ▸ เครื่องมือ HR 6 ตัว (อ่าน 4 · เสนอ 2) ◂
 // MCP batch A (16 ธ.ค.) ▸ เครื่องมืออ่านของระบบบาง 7 ระบบ (นัด · คิว · แชทลูกค้า · แชทภายใน · คลังความรู้ · คูปอง · สินค้า/สต็อก) ◂
 import { bookingReadTools } from "./tools-booking";
 import { queueReadTools } from "./tools-queue";
@@ -222,11 +222,15 @@ const lowStock: AiTool = {
 const pendingLeaves: AiTool = {
   def: {
     name: "pending_leaves",
-    description: "ดูใบลาของพนักงานที่ยังรออนุมัติ พร้อมชื่อพนักงานและช่วงวันลา",
+    description: "ดูใบลาของพนักงานที่ยังรออนุมัติ พร้อมชื่อพนักงานและช่วงวันลา (เฉพาะแชทส่วนตัว)",
     parameters: NO_ARGS,
   },
   async execute(ctx) {
-    const hr = await findSystem(ctx.tenantId, "HR");
+    // HRAPI-10-FIX (F8) ▸ ชื่อ + ประเภทลา (ป่วย) + วันที่ = เรื่องส่วนตัว: ห้องที่มีคนอื่น = ปฏิเสธ · ระบบ HR ของบทสนทนา/ของผู้ถาม ไม่ใช่ระบบแรกของร้านเสมอ ◂
+    const shared = await hrSharedChatRefusal(ctx);
+    if (shared) return JSON.stringify({ error: shared });
+    const hrId = await hrSystemForCaller(ctx, !("all" in leaveListScopeOf(aiActorMembership(ctx.actor), aiActorUserId(ctx.actor))));
+    const hr = hrId ? { id: hrId } : null;
     if (!hr) return JSON.stringify({ error: "ร้านนี้ยังไม่ได้เปิดระบบพนักงาน (HR)" });
 
     // HR H0.7 R10 ▸ R10.3: ขอบเขตแถวตามสมาชิกภาพของผู้ถาม (กติกาเดียวกับหน้าใบลา) — คีย์ API/ผู้ถามที่ไม่มีสมาชิกภาพ ⇒ 0 แถว

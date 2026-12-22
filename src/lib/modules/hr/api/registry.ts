@@ -8,7 +8,11 @@
 // 🔴 ไม่มีวันลงทะเบียน (มติ R3): ตั้ง PIN · ลงเวลา (จอลงเวลา/GPS/POS) · ออกคีย์ · รหัสผูก LINE · ไฟล์แนบใบลา · เลขบัตรเต็มในทะเบียนลูกจ้าง
 import { allowedMethodsIn, matchOpIn } from "@/lib/api/dispatch";
 import type { HrApiOp } from "./op";
+import { BANK_FILE_OPS } from "./ops/bank-files"; // HRAPI-9 ◂
+import { CERT_WRITE_OPS } from "./ops/certs-write"; // HRAPI-9 ◂
 import { EMPLOYEES_OPS } from "./ops/employees";
+import { FILE_DOWNLOAD_OPS } from "./ops/files-download"; // HRAPI-9 ◂
+import { FILING_WRITE_OPS } from "./ops/filings-write"; // HRAPI-9 ◂
 import { LEAVE_OPS } from "./ops/leave";
 import { PAYSLIPS_OPS } from "./ops/payslips";
 import { PEOPLE_READ_OPS } from "./ops/people-read"; // HRAPI-1 ◂
@@ -30,6 +34,15 @@ import { TIME_DECIDE_OPS } from "./ops/time-decide"; // HRAPI-3 ◂
 import { PAYROLL_PREP_OPS } from "./ops/payroll-prep"; // HRAPI-6 ◂
 import { PAYROLL_READ_OPS } from "./ops/payroll-read"; // HRAPI-6 ◂
 import { STATUTORY_READ_OPS } from "./ops/statutory-read"; // HRAPI-6 ◂
+import { PAYROLL_RUN_WRITE_OPS } from "./ops/payroll-run-write"; // HRAPI-7 ◂
+import { PAYROLL_SETTINGS_WRITE_OPS } from "./ops/payroll-settings-write"; // HRAPI-7 ◂
+import { SALARY_PROFILE_WRITE_OPS } from "./ops/salary-profile-write"; // HRAPI-7 ◂
+import { PAY_ADJUST_WRITE_OPS } from "./ops/pay-adjust-write"; // HRAPI-8 ◂
+import { STOCK_CHARGE_WRITE_OPS } from "./ops/stock-charge-write"; // HRAPI-8 ◂
+import { OPENING_YTD_WRITE_OPS } from "./ops/opening-ytd-write"; // HRAPI-8 ◂
+import { ME_READ_OPS } from "./ops/me-read"; // HRAPI-10 ◂
+import { ME_PAY_OPS } from "./ops/me-pay"; // HRAPI-10 ◂
+import { ME_REQUESTS_OPS } from "./ops/me-requests"; // HRAPI-11 ◂
 
 export * from "./op";
 
@@ -42,6 +55,10 @@ export const HR_OPS: HrApiOp[] = [
   ...EMPLOYEES_WRITE_OPS, ...LIFECYCLE_WRITE_OPS, ...API_KEYS_OPS, // HRAPI-4 ◂
   ...REQUESTS_DECIDE_OPS, ...TIME_DECIDE_OPS, // HRAPI-3 ◂
   ...PAYROLL_READ_OPS, ...PAYROLL_PREP_OPS, ...STATUTORY_READ_OPS, // HRAPI-6 ◂
+  ...SALARY_PROFILE_WRITE_OPS, ...PAYROLL_RUN_WRITE_OPS, ...PAYROLL_SETTINGS_WRITE_OPS, // HRAPI-7 ◂
+  ...PAY_ADJUST_WRITE_OPS, ...STOCK_CHARGE_WRITE_OPS, ...OPENING_YTD_WRITE_OPS, // HRAPI-8 ◂
+  ...BANK_FILE_OPS, ...FILING_WRITE_OPS, ...CERT_WRITE_OPS, ...FILE_DOWNLOAD_OPS, // HRAPI-9 ◂
+  ...ME_READ_OPS, ...ME_PAY_OPS, ...ME_REQUESTS_OPS, // HRAPI-10/11 ◂
 ];
 
 /** หา op ที่ตรงทั้ง method และ path */

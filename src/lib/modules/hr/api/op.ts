@@ -11,7 +11,7 @@
 import { z, type ZodType } from "zod";
 import { jsonSchemaOf } from "@/lib/api/openapi";
 import { defineOp, type ApiOpCtx } from "@/lib/api/op";
-import { ENVELOPE, unwrapEnvelope, type ApiEnvelope } from "@/lib/api/respond";
+import { ENVELOPE, nothingWritten, unwrapEnvelope, type ApiEnvelope } from "@/lib/api/respond";
 import { HR_SELF_ACTION, hrPersonCanOp, hrScopeNeedsPersonKeys, isHrPayKey, type HrApiOp, type HrOpMeta } from "./access";
 import { assertHrActor, assertHrSelf, assertHrWriteBody, bindHrOp, hrActorVia, hrExpectedUnread, hrPersonOf } from "./actor";
 import { isPrivateContentKey } from "./card";
@@ -86,6 +86,7 @@ export function hrDeclarationProblem(def: Declared): string | null {
   // ── ชนิด ↔ method ──
   if (write && (def.method === "GET" || hr.preview)) return "GET / preview ต้องเป็น kind read";
   if (!write && def.method !== "GET" && hr.preview !== true) return `kind read ใช้กับ GET เท่านั้น (${def.method} ที่ไม่เขียนอะไรเลย ต้องประกาศ hr.preview: true)`;
+  if (!write && hr.escalate) return "hr.escalate ใช้กับงานเขียนเท่านั้น";
   if (hr.preview && def.method === "GET") return "hr.preview ใช้กับ POST เท่านั้น";
   // ── ของแกนที่ห้ามใช้ ──
   if (def.altActions?.length && !CORE_OPTION_ALLOW.altActions.includes(def.id)) return "ห้ามใช้ altActions — ใช้ hr.needs / hr.personKeys";
@@ -111,6 +112,8 @@ export function hrDeclarationProblem(def: Declared): string | null {
   // ── คำตอบ/ช่องของ input ──
   const never = neverExposable(hr.exposes ?? []);
   if (never.length) return `hr.exposes เปิด ${never.join(", ")} ไม่ได้`;
+  if (hr.exposes?.includes("contentBase64") && (def.tool || channel !== "rest" || def.action !== "hr.files.read")) return "เนื้อไฟล์ (contentBase64) ส่งได้เฉพาะ op ดาวน์โหลดของ hr.files.read ที่ไม่มีเครื่องมือ";
+  if (hr.cardShows?.length && hr.private !== true) return "hr.cardShows ใช้กับ op ที่ hr.private: true เท่านั้น (การ์ดออกในแชทส่วนตัว)";
   const fields = Object.keys((def.input as { shape?: Record<string, unknown> } | undefined)?.shape ?? {});
   const taken = fields.filter((f) => (HR_RESERVED_INPUT as readonly string[]).includes(f) || def.path.includes(`{${f}}`));
   if (taken.length) return `ชื่อช่อง input ชนกับชื่อที่ระบบใช้: ${taken.join(", ")}`;
@@ -124,6 +127,11 @@ export function hrDeclarationProblem(def: Declared): string | null {
   if (channel !== "rest" && !hr.card) return "งานเขียนที่เสนอได้ต้องมี hr.card (บรรทัดของทุกช่องใน input)";
   if (hr.risk && (hr.risk.level !== "NORMAL" || !longEnough(hr.risk.reason))) return `hr.risk ต้องเป็น { level: "NORMAL", reason ≥ ${REASON_MIN} ตัวอักษร }`;
   if (hr.risk && (def.kind === "danger" || def.tool?.risk === "DESTRUCTIVE")) return "ประกาศ hr.risk NORMAL พร้อม danger/DESTRUCTIVE ไม่ได้";
+  if (hr.escalate) {
+    if (channel === "rest") return "hr.escalate ใช้กับงานที่เสนอได้เท่านั้น";
+    if (!hr.basis) return "hr.escalate ต้องมี hr.basis (สิ่งที่ใช้ตัดสินเปลี่ยนระหว่างรอ = ข้อเสนอเก่าใช้ไม่ได้)";
+    if (def.kind === "danger" || def.tool?.risk === "DESTRUCTIVE") return "hr.escalate ซ้ำกับ danger/DESTRUCTIVE ที่ยืนยันสองชั้นทุกใบอยู่แล้ว";
+  }
   if (hr.tier === 3) {
     if (channel !== "tool") return 'tier 3 ต้องเป็น channel "tool" (คีย์เรียก REST ตรงไม่ได้)';
     if (!hr.basis) return "tier 3 ต้องมี hr.basis";
@@ -169,7 +177,7 @@ export function defineHrOp<S extends ZodType | undefined = undefined>(def: HrOpD
       if (actor.kind === "apikey") {
         for (const s of hr.needs) if (!actor.can(s)) throw hrScopeMissing(s);
       } else if (!hrPersonCanOp(hrPersonOf(actor), gate)) throw hrPersonForbidden();
-      if (hr.person) await assertHrSelf(actor);
+      if (hr.person) await assertHrSelf(actor, { ended: def.kind === "read" });
       const badParam = Object.entries(ctx.params ?? {}).find(([, v]) => !HR_ID_RE.test(String(v)));
       if (badParam) throw hrValidation(`${badParam[0]} ใน path ไม่ถูกต้อง`, `The path parameter ${badParam[0]} is not a valid id.`, badParam[0]);
       bindHrOp(actor, def.id);
@@ -207,4 +215,21 @@ export const isRealMonth = (v: string): boolean => isRealDay(`${v}-01`) && /^\d{
 export const isRealPeriod = (v: string): boolean => (/^\d{4}$/.test(v) ? isRealDay(`${v}-01-01`) : /^\d{4}-\d{2}$/.test(v) ? isRealMonth(v) : isRealDay(v));
 export const HR_DAY = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(isRealDay, { message: "วันที่ไม่มีอยู่จริงในปฏิทิน (YYYY-MM-DD)" });
 export const HR_MONTH = z.string().regex(/^\d{4}-\d{2}$/).refine(isRealMonth, { message: "เดือนไม่ถูกต้อง (YYYY-MM)" });
+/**
+ * งวดเงินเดือนที่ข้อเสนอเขียนต้องอยู่ไม่เกิน 12 เดือนจากเดือนนี้ (เวลาไทย) — จับปี พ.ศ. (2569-12) และงวดที่ไม่มีวันมีรอบจ่าย (HRAPI-78 · F5)
+ * เรียกในการ์ดเท่านั้น (ตอนเสนอ) ⇒ ข้อเสนอที่ถูกแล้วไม่ล้มเพราะเดือนเปลี่ยนระหว่างรอกด
+ */
+export const PERIOD_REACH_MONTHS = 12;
+export function assertNearPeriod(period: string, now = new Date()): void {
+  const [y, m] = period.split("-").map(Number) as [number, number];
+  const today = new Date(now.getTime() + 7 * 3_600_000);
+  const far = Math.abs(y * 12 + m - (today.getUTCFullYear() * 12 + today.getUTCMonth() + 1));
+  if (far <= PERIOD_REACH_MONTHS) return;
+  const ce = `${y - 543}-${String(m).padStart(2, "0")}`;
+  const buddhist = Math.abs(y - 543 - today.getUTCFullYear()) <= 5;
+  throw nothingWritten(hrResultRefusal({
+    ok: false, code: "PERIOD_TOO_FAR",
+    reason: buddhist ? `งวด ${period} เป็นปี พ.ศ. — ส่งงวดเป็นปี ค.ศ. เช่น ${ce}` : `งวด ${period} ห่างจากเดือนนี้เกิน ${PERIOD_REACH_MONTHS} เดือน — ตรวจปีและเดือนอีกครั้ง (ใช้ปี ค.ศ.)`,
+  }));
+}
 export const HR_PERIOD = z.string().regex(/^\d{4}(-\d{2}(-\d{2})?)?$/).refine(isRealPeriod, { message: "ช่วงเวลาไม่ถูกต้อง (YYYY หรือ YYYY-MM)" });
