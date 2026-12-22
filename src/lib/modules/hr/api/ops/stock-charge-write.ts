@@ -197,16 +197,11 @@ const EFFECT_TH: Readonly<Record<StockWithdrawEffect, (f: StockChargeFacts) => s
   REJECTED: () => "ปิดคำขอที่ยังรออนุมัติ — ไม่หักเงิน",
   CANCELLED: () => "ยกเลิกรายการที่อนุมัติแล้วแต่ยังไม่เข้ารอบ — ไม่หักเงิน",
   DRAFT_BOUND: (f) => `เอาออกจากรอบร่างงวด ${f.runPeriodKey} และคำนวณรอบร่างใหม่ทันที — ยอดสุทธิของคนนี้เพิ่มตามยอดหัก`,
-  // HR-SCREENFIX-1223 ▸ B3: ค้างคืน = ที่หักจริง · ส่วนที่ยังไม่ได้หักถูกยกเลิก (dropLines) ◂
-  RUN_LOCKED: (f) => (f.share?.owedSatang === 0
-    ? `รอบงวด ${f.runPeriodKey} อนุมัติหรือจ่ายแล้ว แต่ยังไม่ได้หักเงินของรายการนี้เลย — ยกเลิกรายการ ไม่มีเงินต้องคืน`
-    : `รอบงวด ${f.runPeriodKey} อนุมัติหรือจ่ายแล้ว จึงไม่แก้เงินเดือน — บันทึกว่าร้านค้างคืนพนักงาน ${bahtTh(f.share?.owedSatang ?? f.amountSatang)} ให้คืนนอกเงินเดือน แล้วบันทึกว่าคืนแล้ว`),
+  // ยอดเต็ม = ที่บริการบันทึก · หักจริงกับส่วนที่ยกไปแยกบอกใน trailLines
+  RUN_LOCKED: (f) => `รอบงวด ${f.runPeriodKey} อนุมัติหรือจ่ายแล้ว จึงไม่แก้เงินเดือน — บันทึกว่าร้านค้างคืนพนักงาน ${bahtTh(f.amountSatang)} ให้คืนนอกเงินเดือน แล้วบันทึกว่าคืนแล้ว`,
   RESUME: () => "การถอนก่อนหน้านี้ค้างกลางทาง — ทำต่อให้จบ",
 };
-/** HR-SCREENFIX-1223 ▸ B3: หักจริงแค่บางส่วน ⇒ ส่วนที่เหลือ (รวมที่ยกไปงวดหลัง) ถูกยกเลิกพร้อมการถอน */
-const dropLines = (f: StockChargeFacts): HrCardLine[] => (f.share && f.share.dropSatang > 0 ? [info(`หักจริงแล้ว ${bahtTh(f.share.owedSatang)} จาก ${bahtTh(f.amountSatang)} (ติดเพดานหัก) · อีก ${bahtTh(f.share.dropSatang)} ที่ยังไม่ได้หักถูกยกเลิก ไม่หักงวดถัดไป`)] : []);
-const OWED_NONE = -1;
-/** รายการที่ถอนไปก่อน HR-SCREENFIX-1223: ยอดค้างคืนที่บันทึกคือยอดเต็ม ทั้งที่หักจริงแค่บางส่วน และส่วนที่ยกไปยังถูกหักต่อ (การ์ดบันทึกว่าคืนแล้ว · HRAPI-78 · F1) */
+/** รอบรุ่น 2 หักได้ไม่ครบเพราะติดเพดาน ⇒ ยอดค้างคืนที่บันทึกคือยอดเต็ม ทั้งที่หักจริงแค่บางส่วน (HRAPI-78 · F1) */
 function trailLines(f: StockChargeFacts): HrCardLine[] {
   const t = f.trail;
   if (!t || t.restSatang <= 0) return [];
@@ -218,15 +213,15 @@ function trailLines(f: StockChargeFacts): HrCardLine[] {
 const trailBasis = (f: StockChargeFacts) => ({ taken: f.trail?.takenSatang ?? -1, carry: f.trail?.carry ? `${f.trail.carry.periodKey}|${f.trail.carry.runStatus ?? ""}` : "" });
 const DONE_TH: Readonly<Record<string, string>> = { REJECTED: "ถอนคำขอแล้ว — ไม่หักเงิน", CANCELLED: "ยกเลิกรายการหักแล้ว — ไม่หักเงิน", REFUND_OWED: "บันทึกยอดค้างคืนพนักงานแล้ว — คืนนอกเงินเดือน แล้วบันทึกว่าคืนแล้ว", NOOP: "บันทึกว่าถอนแล้ว — รายการหักถูกปิดไปก่อนหน้านี้" };
 const withdrawDone = (d: unknown): string => DONE_TH[(d as { outcome?: string }).outcome ?? ""] ?? "ถอนรายการแล้ว";
-const assertWithdrawable = (f: StockChargeFacts): StockWithdrawEffect => (f.effect === "RUN_LOCKED" && f.refundFiled ? refuse("REFUND_FILED", STOCK_TEXT.refundFiled) : f.share?.blocked ? refuse(f.share.blocked.why === "DRAFT" ? "CARRY_IN_DRAFT" : "POSTING", f.share.blocked.why === "DRAFT" ? STOCK_TEXT.carryDraft : STOCK_TEXT.posting) /* HR-SCREENFIX-1223 ◂ */ : f.effect) ?? (f.status === "CANCELLING" ? refuse("IN_PROGRESS", "รายการนี้กำลังถูกถอนอยู่ — รอสักครู่แล้วลองใหม่") : refuse("ALREADY_WITHDRAWN", STOCK_TEXT.withdrawn));
+const assertWithdrawable = (f: StockChargeFacts): StockWithdrawEffect => (f.effect === "RUN_LOCKED" && f.refundFiled ? refuse("REFUND_FILED", STOCK_TEXT.refundFiled) : f.effect) ?? (f.status === "CANCELLING" ? refuse("IN_PROGRESS", "รายการนี้กำลังถูกถอนอยู่ — รอสักครู่แล้วลองใหม่") : refuse("ALREADY_WITHDRAWN", STOCK_TEXT.withdrawn));
 const withdrawBasis = async (c: HrTargetCtx) => {
   const f = await chargeOf(c);
-  return { amountSatang: f.amountSatang, effect: assertWithdrawable(f), status: f.status, run: f.runPeriodKey ?? "", draftV2: f.draftV2, owedSatang: f.share?.owedSatang ?? OWED_NONE /* HR-SCREENFIX-1223 ◂ */, ...trailBasis(f) };
+  return { amountSatang: f.amountSatang, effect: assertWithdrawable(f), status: f.status, run: f.runPeriodKey ?? "", draftV2: f.draftV2, ...trailBasis(f) };
 };
 const WITHDRAW_INPUT = z.object({ reason: z.string().trim().max(120).optional().describe("Optional reason, kept with the charge.") }).strict();
 async function doWithdraw(actor: Parameters<typeof hrExpected>[0], chargeId: string, reason: string | undefined, money: boolean) {
-  const e = hrExpected<{ amountSatang: number; effect: string; owedSatang: number }>(actor);
-  const r = await withdrawStockCharge(ctxOf(actor), await hrOpViewer(actor), chargeId, { reason, expect: { amountSatang: e.amountSatang, effect: e.effect as StockWithdrawEffect, ...(e.owedSatang === OWED_NONE ? {} : { owedSatang: e.owedSatang }) } });
+  const e = hrExpected<{ amountSatang: number; effect: string }>(actor);
+  const r = await withdrawStockCharge(ctxOf(actor), await hrOpViewer(actor), chargeId, { reason, expect: { amountSatang: e.amountSatang, effect: e.effect as StockWithdrawEffect } });
   if (!r.ok) stockRefused(r);
   return serializeStockWithdrawn(chargeId, r, money);
 }
@@ -235,7 +230,7 @@ const withdraw = defineHrOp({
   id: "stockCharges.withdraw",
   method: "POST",
   path: "/payroll/stock-charges/{chargeId}/withdraw",
-  summary: `Take back a stock charge as a pay approver, at any stage: waiting or approved = nothing is deducted; in a draft run = removed and the run recomputed; in an approved or paid run = payroll stays, the shop owes the employee what was really deducted (REFUND_OWED, to be paid outside payroll) and the part not deducted yet is cancelled; while that part sits in a draft run it is refused until the draft is deleted. Stock already taken is not returned. ${HOW_CONFIRMED}`,
+  summary: `Take back a stock charge as a pay approver, at any stage: waiting or approved = nothing is deducted; in a draft run = removed and the run recomputed; in an approved or paid run = payroll stays and the shop owes the amount to the employee (REFUND_OWED), to be paid outside payroll. Stock already taken is not returned. ${HOW_CONFIRMED}`,
   label: "ถอนรายการหักค่าของ",
   tool: { name: "hr_stock_charges_withdraw", skill: SKILL, risk: "DESTRUCTIVE", hint: "The card says what will happen to pay." },
   hr: {
@@ -249,10 +244,10 @@ const withdraw = defineHrOp({
     card: async (i, c) => {
       const f = await chargeOf(c);
       const effect = assertWithdrawable(f);
-      return [...chargeLines(f, true), info(`หลังยืนยัน: ${EFFECT_TH[effect](f)}`), ...(effect === "RUN_LOCKED" ? dropLines(f) : []), ...(effect === "DRAFT_BOUND" && f.draftV2 ? [info(DRAFT_V2_TH)] : []), ...(f.takeStock ? [info("ของที่ตัดสต็อกไปแล้วไม่ถูกคืนเข้าคลัง")] : []), ...(i.reason === undefined ? [] : [privateLine("reason", "เหตุผล", i.reason)])];
+      return [...chargeLines(f, true), info(`หลังยืนยัน: ${EFFECT_TH[effect](f)}`), ...(effect === "RUN_LOCKED" ? trailLines(f) : []), ...(effect === "DRAFT_BOUND" && f.draftV2 ? [info(DRAFT_V2_TH)] : []), ...(f.takeStock ? [info("ของที่ตัดสต็อกไปแล้วไม่ถูกคืนเข้าคลัง")] : []), ...(i.reason === undefined ? [] : [privateLine("reason", "เหตุผล", i.reason)])];
     },
     basis: withdrawBasis,
-    expect: ["amountSatang", "effect", "owedSatang"],
+    expect: ["amountSatang", "effect"],
     doneTh: withdrawDone,
   },
   input: WITHDRAW_INPUT,

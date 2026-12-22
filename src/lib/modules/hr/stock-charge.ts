@@ -23,7 +23,6 @@ import { canReadInventory, canViewPayroll, evaluate, type MembershipCtx } from "
 import { thaiDateKey } from "@/lib/ui/date";
 import { consumeBatch, getItem, listItems, searchItems } from "@/lib/modules/inventory";
 import { claimRefundFiled, claimTrailOf, type ClaimTrail } from "./payroll"; // HRAPI-78 ▸ F1 ◂
-import { dropStockShareInTx, lockStockShareInTx, stockShareOf, type StockShare } from "./payroll"; // HR-SCREENFIX-1223 ▸ B2 B3 ◂
 import { cancelStockChargeAdjustmentInTx, cancelStockChargeDraftAdjustment, stockChargeTargetPeriod, writeStockChargeAdjustmentInTx } from "./payroll"; // ทางเขียนเดียวของ HrPayAdjustment อยู่ที่ payroll.ts
 import { employeeOfUser } from "./service";
 import { hrScopeOf, unitWhere, isAllBranches, payScopeWhere } from "./scope"; // HR PRIV-2 ▸ + ขอบเขตค่าจ้าง ◂
@@ -78,12 +77,9 @@ export const STOCK_TEXT = {
   failed: "บันทึกไม่สำเร็จ — กรุณาลองอีกครั้ง",
   stock: "สต็อกไม่พอ — ตัดสต็อกได้ไม่เกินยอดคงเหลือ (หรือยื่นแบบไม่ตัดสต็อก)",
   draftRefused: "รอบร่างเปลี่ยนระหว่างถอนรายการ — รายการกลับเป็นสถานะเดิม กรุณาลองอีกครั้ง",
-  // HRAPI-78 ▸ F1 (ทาง op เท่านั้น)
+  // HRAPI-78 ▸ F1 (HR-SCREENFIX-1223 ▸ ทุกทาง รวมหน้าจอ)
   refundFiled: "มีการคืนเงินรายการนี้ผ่านเงินเดือนแล้ว — ถอนซ้ำจะบันทึกค้างคืนเงินก้อนเดิมอีกครั้ง ตรวจรายการคืนเงินที่หน้าเงินเดือนก่อน",
   // ◂ HRAPI-78
-  // HR-SCREENFIX-1223 ▸ B3 ◂
-  carryDraft: "ส่วนที่ยังหักไม่หมดของรายการนี้อยู่ในรอบร่างงวดถัดไปแล้ว — ลบร่างรอบนั้นก่อน ถอนรายการนี้ แล้วสร้างร่างใหม่",
-  posting: "รอบจ่ายที่หักรายการนี้กำลังลงบัญชีอยู่ — รอสักครู่แล้วลองอีกครั้ง",
   retryOther: "คำขอนี้ยื่นโดยผู้ใช้อื่น — ให้ผู้ยื่นเดิมหรือเจ้าของร้านดำเนินการต่อ",
 } as const;
 const T = STOCK_TEXT;
@@ -93,7 +89,6 @@ export const STOCK_MSG: Record<string, string> = {
   "ok.request": "ยื่นรายการหักแล้ว — รอผู้อนุมัติรายการเงินเดือน",
   "ok.withdraw": "ถอนรายการแล้ว",
   "ok.refund": "บันทึกยอดค้างคืนพนักงานแล้ว — คืนนอกเงินเดือน แล้วกด “คืนแล้ว”",
-  "ok.refundPart": "บันทึกยอดค้างคืนเท่าที่หักจากเงินเดือนจริงแล้ว และยกเลิกส่วนที่ยังไม่ได้หัก — คืนนอกเงินเดือน แล้วกด “คืนแล้ว”", // HR-SCREENFIX-1223 ▸ B3 ◂
   "ok.repaid": "บันทึกการคืนเงินแล้ว",
 };
 const MSG_CODE = new Map(Object.entries(STOCK_MSG).map(([k, v]) => [v, k]));
@@ -460,7 +455,7 @@ async function replayOf(ctx: Ctx, c: ChargeRow): Promise<RequestStockChargeResul
 
 // ═══════════════════════════ ถอน / คืนเงิน (R7 · มติผู้คุม Q8 ทาง 2) ═══════════════════════════
 export type WithdrawOutcome = "REJECTED" | "CANCELLED" | "REFUND_OWED" | "NOOP";
-export type WithdrawStockChargeResult = { ok: true; outcome: WithdrawOutcome; refundOwedSatang?: number; /** HR-SCREENFIX-1223 ▸ ส่วนที่ยังไม่ได้หักซึ่งถูกยกเลิก ◂ */ droppedSatang?: number } | Fail;
+export type WithdrawStockChargeResult = { ok: true; outcome: WithdrawOutcome; refundOwedSatang?: number } | Fail;
 
 type Gate = { charge: { id: string; employeeId: string; adjustmentId: string; requestedById: string }; emp: EmpRow; m: MembershipCtx; uid: string } | Fail;
 /** ด่านของแถวที่มีอยู่: แถว + พนักงานในขอบเขต + คีย์ (ยื่น หรือ อนุมัติ) · ไม่ผ่าน = noAccess · แถวของตัวเอง = self */
@@ -483,9 +478,9 @@ async function chargeGate(ctx: Ctx, viewer: StockViewer, chargeId: unknown, at: 
 /**
  * ถอนรายการ: ผู้ยื่นขณะยังรออนุมัติ หรือผู้อนุมัติรายการเงินเดือน — tx เดียวใต้ล็อก hr:stock:<ระบบ>:<chargeId>
  *   รออนุมัติ ⇒ REJECTED · อนุมัติแล้วยังไม่เข้ารอบ ⇒ ยกเลิกในที่ (CANCELLED) · รอบร่าง ⇒ ทางลบเดิม (CANCELLED) ·
- *   รอบอนุมัติ/จ่ายแล้ว ⇒ ค้างคืนนอกเงินเดือนเท่าที่หักจริง + ยกเลิกส่วนที่ยกไป (REFUND_OWED · รอบ/สลิปไม่ถูกแตะ) · ไม่อนุมัติ/ถูกลบไปแล้ว ⇒ NOOP · ถอนซ้ำ = withdrawn
+ *   รอบอนุมัติ/จ่ายแล้ว ⇒ ค้างคืนนอกเงินเดือน (REFUND_OWED · เงินเดือนไม่ถูกแตะ) · ไม่อนุมัติ/ถูกลบไปแล้ว ⇒ NOOP · ถอนซ้ำ = withdrawn
  */
-export async function withdrawStockCharge(ctx: Ctx, viewer: StockViewer, chargeId: unknown, opts: { now?: Date; reason?: unknown; /** HRAPI-8 ▸ ยอดและผลที่คนยืนยันเห็น — เทียบในธุรกรรมเดียวกับการถอน · owedSatang = ยอดค้างคืนบนการ์ด (−1 = ไม่มี) ◂ */ expect?: { amountSatang: number; effect: StockWithdrawEffect; owedSatang?: number } } = {}): Promise<WithdrawStockChargeResult> {
+export async function withdrawStockCharge(ctx: Ctx, viewer: StockViewer, chargeId: unknown, opts: { now?: Date; reason?: unknown; /** HRAPI-8 ▸ ยอดและผลที่คนยืนยันเห็น — เทียบในธุรกรรมเดียวกับการถอน ◂ */ expect?: { amountSatang: number; effect: StockWithdrawEffect } } = {}): Promise<WithdrawStockChargeResult> {
   const now = nowOf(opts);
   const g = await chargeGate(ctx, viewer, chargeId, now);
   if (!("charge" in g)) return g;
@@ -494,7 +489,7 @@ export async function withdrawStockCharge(ctx: Ctx, viewer: StockViewer, chargeI
   const { charge, emp, m, uid } = g;
   const approver = isPayApprover(m, emp.unitId);
   const scope = { tenantId: ctx.tenantId, systemId: ctx.systemId };
-  type Step = { outcome: WithdrawOutcome | "CANCELLING"; refund?: number; dropped?: number };
+  type Step = { outcome: WithdrawOutcome | "CANCELLING"; refund?: number };
   let step: Step;
   try {
     step = await tenantDb(ctx).$transaction(async (t) => {
@@ -532,8 +527,10 @@ export async function withdrawStockCharge(ctx: Ctx, viewer: StockViewer, chargeI
           await mark("CANCELLING");
           return { outcome: "CANCELLING" as const };
         case "RUN_LOCKED":
-          // รอบอนุมัติ/จ่าย (หรือกลับรายการ) แล้ว — ค้างคืนนอกเงินเดือน = ยอดที่หักจริง · ส่วนที่ยังไม่ได้หัก = ยกเลิก (HR-SCREENFIX-1223 ▸ B2 B3: ทุกทาง รวมหน้าจอ)
-          return settleLocked(tx, ctx, cur, uid, now, mark, r.runId ?? null, opts.expect?.owedSatang);
+          // รอบอนุมัติ/จ่าย (หรือกลับรายการ) แล้ว — ค้างคืนนอกเงินเดือน = ยอดที่หักไป
+          if (/* HR-SCREENFIX-1223 ▸ B2: ทุกทาง รวมหน้าจอ (เดิมเฉพาะทาง op) ◂ */ (await claimRefundFiled(tx, ctx, (await claimTrailOf(tx, ctx, cur.adjustmentId))?.rowIds ?? [cur.adjustmentId], true))) throw new StockRefusal(T.refundFiled); // HRAPI-78 ▸ F1: คืนผ่านเงินเดือนไปแล้ว ⇒ ไม่บันทึกค้างคืนซ้ำ (ล็อกแถวหัก) ◂
+          await mark("REFUND_OWED", { refundOwedSatang: cur.amountSatang, refundRunId: r.runId ?? null });
+          return { outcome: "REFUND_OWED" as const, refund: cur.amountSatang };
         default:
           throw new StockRefusal(T.changed);
       }
@@ -549,31 +546,14 @@ export async function withdrawStockCharge(ctx: Ctx, viewer: StockViewer, chargeI
   }
   await writeAudit({
     tenantId: ctx.tenantId, actorId: uid, action: "hr.stock_charge.withdraw", targetType: "HrStockCharge", targetId: charge.id,
-    after: { chargeId: charge.id, employeeId: charge.employeeId, adjustmentId: charge.adjustmentId, outcome: step.outcome, ...(step.dropped ? { refundOwedSatang: step.refund ?? 0, droppedSatang: step.dropped } : {}) },
+    after: { chargeId: charge.id, employeeId: charge.employeeId, adjustmentId: charge.adjustmentId, outcome: step.outcome },
   });
   const outcome = step.outcome as WithdrawOutcome;
-  const dropped = step.dropped ? { droppedSatang: step.dropped } : {};
-  return outcome === "REFUND_OWED" ? { ok: true, outcome, refundOwedSatang: step.refund ?? 0, ...dropped } : { ok: true, outcome, ...dropped };
-}
-/** HR-SCREENFIX-1223 ▸ B2 B3: ปิดการถอนของรายการที่รอบอนุมัติ/จ่ายแล้ว (tx ของผู้เรียก) — คืนผ่านเงินเดือนไปแล้ว = ปฏิเสธ · หักจริง > 0 = ค้างคืนเท่านั้น · ยังไม่ได้หักเลย = ยกเลิก */
-async function settleLocked(tx: Tx, ctx: Ctx, cur: { adjustmentId: string; amountSatang: number }, uid: string, now: Date, mark: (o: "REFUND_OWED" | "CANCELLED", extra?: Prisma.HrStockChargeUpdateManyMutationInput) => Promise<void>, runId: string | null, expectOwed?: number): Promise<{ outcome: "REFUND_OWED" | "CANCELLED"; refund?: number; dropped?: number }> {
-  const s = await lockStockShareInTx(tx, ctx, cur.adjustmentId);
-  if (!s || s === "CHANGED") throw new StockRefusal(T.changed);
-  if (await claimRefundFiled(tx, ctx, s.rowIds)) throw new StockRefusal(T.refundFiled);
-  if (s.blocked) throw new StockRefusal(s.blocked.why === "DRAFT" ? T.carryDraft : T.posting);
-  if (expectOwed !== undefined && expectOwed !== s.owedSatang) throw new StockRefusal(T.changed);
-  await dropStockShareInTx(tx, ctx, s, uid, now);
-  const dropped = s.dropSatang > 0 ? { dropped: s.dropSatang } : {};
-  if (s.owedSatang <= 0) {
-    await mark("CANCELLED");
-    return { outcome: "CANCELLED", ...dropped };
-  }
-  await mark("REFUND_OWED", { refundOwedSatang: s.owedSatang, refundRunId: runId });
-  return { outcome: "REFUND_OWED", refund: s.owedSatang, ...dropped };
+  return outcome === "REFUND_OWED" ? { ok: true, outcome, refundOwedSatang: step.refund ?? 0 } : { ok: true, outcome };
 }
 
 /** รอบร่าง: ลบรายการด้วยทางเดิมของรอบร่าง (payroll.ts → คำนวณรอบร่างใหม่) แล้วปิดสถานะ · รอบเพิ่งอนุมัติระหว่างนั้น = ค้างคืนแทน · ล้ม = คง CANCELLING ให้ลองใหม่ */
-async function finishDraftCancel(ctx: Ctx, chargeId: string, adjustmentId: string, uid: string, isOwner: boolean, now: Date): Promise<{ ok: true; step: { outcome: WithdrawOutcome; refund?: number; dropped?: number } } | Fail> {
+async function finishDraftCancel(ctx: Ctx, chargeId: string, adjustmentId: string, uid: string, isOwner: boolean, now: Date): Promise<{ ok: true; step: { outcome: WithdrawOutcome; refund?: number } } | Fail> {
   const scope = { tenantId: ctx.tenantId, systemId: ctx.systemId };
   const del = await cancelStockChargeDraftAdjustment(ctx, adjustmentId, { userId: uid, isOwner });
   return tenantDb(ctx).$transaction(async (t) => {
@@ -588,21 +568,18 @@ async function finishDraftCancel(ctx: Ctx, chargeId: string, adjustmentId: strin
       await tx.hrStockCharge.updateMany({ where: { ...scope, id: chargeId, withdrawOutcome: "CANCELLING" }, data: { withdrawOutcome: "CANCELLED", withdrawnAt: now } });
       return { ok: true as const, step: { outcome: "CANCELLED" as const } };
     }
-    // HR-SCREENFIX-1223 ▸ รอบเพิ่งอนุมัติระหว่างนั้น = กติกาเดียวกับการถอนหลังอนุมัติ (settleLocked) · ปฏิเสธ (คืนผ่านเงินเดือนไปแล้ว ฯลฯ) = คืนแถวเป็นสถานะก่อนถอน ◂
-    let why: string = T.draftRefused;
+    // HRAPI-78 ▸ F1: ถอนค้างกลางทาง แล้วรอบถูกอนุมัติและมีคนคืนเงินผ่านเงินเดือนไปก่อน ⇒ คืนแถวเป็นสถานะก่อนถอน ไม่บันทึกค้างคืนซ้ำ ◂
+    if (del.runLocked && (await claimRefundFiled(tx, ctx, (await claimTrailOf(tx, ctx, adjustmentId))?.rowIds ?? [adjustmentId], true))) {
+      await tx.hrStockCharge.updateMany({ where: { ...scope, id: chargeId, withdrawOutcome: "CANCELLING" }, data: { withdrawOutcome: null, withdrawnAt: null, withdrawnById: null, refundReason: null } });
+      return refuse(T.refundFiled);
+    }
     if (del.runLocked) {
-      try {
-        return { ok: true as const, step: await settleLocked(tx, ctx, { adjustmentId, amountSatang: cur.amountSatang }, uid, now, async (outcome, extra = {}) => {
-          await tx.hrStockCharge.updateMany({ where: { ...scope, id: chargeId, withdrawOutcome: "CANCELLING" }, data: { withdrawOutcome: outcome, withdrawnAt: now, ...extra } });
-        }, del.runId ?? null) };
-      } catch (e) {
-        if (!(e instanceof StockRefusal)) throw e; // settleLocked ปฏิเสธก่อนเขียนเสมอ
-        why = e.message;
-      }
+      await tx.hrStockCharge.updateMany({ where: { ...scope, id: chargeId, withdrawOutcome: "CANCELLING" }, data: { withdrawOutcome: "REFUND_OWED", refundOwedSatang: cur.amountSatang, refundRunId: del.runId ?? null, withdrawnAt: now } });
+      return { ok: true as const, step: { outcome: "REFUND_OWED" as const, refund: cur.amountSatang } };
     }
     // r2 m4: ทางลบรอบร่างปฏิเสธด้วยเหตุอื่น (ไม่ใช่สถานะรอบ) — คืนแถวเป็นสถานะก่อนถอน (ไม่ค้าง CANCELLING) + บอกเหตุผลให้ผู้ดูแลตรวจ
     await tx.hrStockCharge.updateMany({ where: { ...scope, id: chargeId, withdrawOutcome: "CANCELLING" }, data: { withdrawOutcome: null, withdrawnAt: null, withdrawnById: null, refundReason: null } });
-    return refuse(why);
+    return refuse(T.draftRefused);
   }, TX_OPTS);
 }
 
@@ -658,8 +635,6 @@ export type StockChargeFacts = {
   requestedByViewer: boolean; approver: boolean;
   /** HRAPI-78 ▸ F6: รอบที่ผูกเป็นร่างของเครื่องคิดรุ่น 2 · F4: ค้างคืนไว้ตอนรอบเดิม แต่รอบนั้นถูกกลับรายการแล้ว ⇒ รายการหักกลับไปรอหักอีก · F1: หักจริง/ยกไปงวดหลัง · มีเงินคืนผ่านเงินเดือนแล้ว ◂ */
   draftV2: boolean; returnedAfterReversal: boolean; trail: Omit<ClaimTrail, "rowIds"> | null; refundFiled: boolean;
-  /** HR-SCREENFIX-1223 ▸ B3: ถอนตอนนี้ = ค้างคืนเท่าไร · ยกเลิกส่วนที่ยังไม่ได้หักเท่าไร · ถอนไม่ได้เพราะอะไร (ยังไม่เข้ารอบ/ถอนแล้ว = null) ◂ */
-  share: Pick<StockShare, "owedSatang" | "dropSatang" | "blocked"> | null;
 };
 /** ด่านเดียวกับถอน/คืนแล้ว (chargeGate) · ⚠️ มียอดเงิน — ผู้เรียกต้องไม่ส่งยอดให้ผู้ยื่นที่ไม่ใช่ผู้ดูเงินเดือน (canSeeStockCharges) */
 export async function stockChargeFacts(ctx: Ctx, viewer: StockViewer, chargeId: unknown, opts: { now?: Date } = {}): Promise<StockChargeFacts | Fail> {
@@ -681,14 +656,12 @@ export async function stockChargeFacts(ctx: Ctx, viewer: StockViewer, chargeId: 
     if (!adj.runId) return String(adj.status) === "PENDING" ? "REJECTED" : "CANCELLED";
     return run && String(run.status) === "DRAFT" && !run.journalEntryId ? "DRAFT_BOUND" : "RUN_LOCKED";
   })();
-  const share = effect === "RUN_LOCKED" ? await stockShareOf(db, ctx, g.charge.adjustmentId) : null; // HR-SCREENFIX-1223 ◂
   return {
     ok: true, id: g.charge.id, employeeId: g.emp.id, employeeName: g.emp.name, kind: c.kind as StockChargeKind, itemName: c.itemName, description: c.description, qty: c.qty, amountSatang: c.amountSatang,
     takeStock: c.takeStock, periodKey: adj?.periodKey ?? null, runPeriodKey: run?.periodKey ?? null, status: statusOf(c, adj && { status: String(adj.status), runId: adj.runId }, run ? String(run.status) : undefined),
     effect, owedSatang: c.refundOwedSatang, repaid: !!c.repaidAt, requestedByViewer: c.requestedById === g.uid, approver: isPayApprover(g.m, g.emp.unitId),
     draftV2: !!run && String(run.status) === "DRAFT" && run.engineVersion === 2 && !!run.inputDigest, returnedAfterReversal: !!adj && !!c.refundRunId && adj.runId !== c.refundRunId, // HRAPI-78 ◂
     trail: trail && { takenSatang: trail.takenSatang, restSatang: trail.restSatang, carry: trail.carry }, refundFiled, // HRAPI-78 ◂
-    share: share && { owedSatang: share.owedSatang, dropSatang: share.dropSatang, blocked: share.blocked }, // HR-SCREENFIX-1223 ◂
   };
 }
 // ◂ HRAPI-8

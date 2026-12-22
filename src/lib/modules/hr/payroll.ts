@@ -3217,7 +3217,6 @@ async function reverseCarryInTx(tx: Prisma.TransactionClient, ctx: Ctx, runId: s
   const rows = await tx.$queryRaw<{ id: string; runId: string | null }[]>`
     SELECT "id", "runId" FROM "HrPayAdjustment"
     WHERE "tenantId" = ${ctx.tenantId} AND "systemId" = ${ctx.systemId} AND "sourceType"::text = 'CARRY_FORWARD' AND "sourceRef" LIKE ${`cf:${runId}:%`}
-      AND "status"::text <> 'REJECTED' -- HR-SCREENFIX-1223: carry already cancelled by a stock-charge withdrawal must not block the reversal
     ORDER BY "id" FOR UPDATE`;
   if (!rows.length) return;
   if (rows.some((r) => r.runId !== null)) throw new CarryBoundRefusal("CARRY_BOUND");
@@ -4260,65 +4259,6 @@ export async function claimFromStock(db: ClaimDb, ctx: Ctx, adjustmentId: string
 // ◂ HRAPI-78
 /** หน้ารายการเพิ่ม/หัก (HR-SCREENFIX-1223 ▸ B2): แถวนี้เป็นเงินของรายการหักค่าของไหม */
 export const isStockClaim = (ctx: Ctx, adjustmentId: string): Promise<boolean> => claimFromStock(tenantDb(ctx), ctx, adjustmentId);
-
-// ═══════════════════ HR-SCREENFIX-1223 ▸ B2 B3: ถอนรายการหักค่าของที่อยู่ในรอบอนุมัติ/จ่ายแล้ว — ค้างคืน = ที่หักจริง · ส่วนที่ยังไม่ได้หัก = ยกเลิก ═══════════════════
-//   ส่วนของรายการนี้ไหลไปตามแถวยกยอด (แถวยกยอดหนึ่งแถวรวมได้หลายรายการ): ส่วนที่เหลือหลังแต่ละรอบ = min(ส่วนที่เข้ามา, ยอดที่รอบนั้นหักไม่ได้ของแถว)
-//   ⇒ เงินที่หักได้นับเป็นของรายการอื่นในแถวก่อน · ค้างคืน + ส่วนที่ยกเลิก = ยอดเต็มเสมอ จึงไม่มีใครได้หรือเสียเกิน
-//   ส่วนที่ยกเลิกถูกตัดออกจากทุกแถวในสาย (รวมแถวที่ผูกรอบแล้ว — รอบ/สลิป/บัญชีอ่านจาก snapshot ไม่เปลี่ยน) ⇒ กลับรายการรอบภายหลังแล้วหักใหม่ = หักเท่าที่ค้างคืนพอดี
-//   แถวที่เหลือ 0 = REJECTED (ไม่มีวันเข้ารอบอีก) · ผู้เรียก = stock-charge.ts เท่านั้น (ไฟล์นี้เป็นที่เดียวที่เขียนแถวรายการเงิน)
-export type StockShare = {
-  /** หักจริงรวมทุกรอบ (= ค้างคืน) · ยังไม่ได้หัก (= จะยกเลิก) */
-  owedSatang: number; dropSatang: number;
-  /** ส่วนที่ยังไม่ได้หักถอนตอนนี้ไม่ได้: อยู่ในรอบร่างของงวดนี้ · หรือรอบกำลังลงบัญชี (ยังไม่เขียนแถวยกยอด) */
-  blocked: { why: "DRAFT" | "POSTING"; periodKey: string } | null;
-  rowIds: string[]; endPeriod: string | null;
-};
-/** แถวหักที่ผูกรอบแล้ว → หักจริงรวมเท่าไร · ยังไม่ผูกรอบ/ไม่พบ = null */
-export async function stockShareOf(db: ClaimDb, ctx: Ctx, adjustmentId: string): Promise<StockShare | null> {
-  let row: ClaimRow | undefined = (await claimRowsOf(db, ctx, Prisma.sql`"id" = ${adjustmentId}`))[0];
-  if (!row?.runId) return null;
-  const full = row.amountSatang;
-  let share = full;
-  const rowIds: string[] = [];
-  let blocked: StockShare["blocked"] = null;
-  let endPeriod: string | null = null;
-  for (let i = 0; row && i < CLAIM_CHAIN_MAX; i += 1) {
-    const cur: ClaimRow = row;
-    rowIds.push(cur.id);
-    if (!cur.runId) { endPeriod = cur.periodKey; break; }
-    const run: { s: string; v: number; p: string } | undefined = (await db.$queryRaw<{ s: string; v: number; p: string }[]>`SELECT "status"::text AS "s", "engineVersion" AS "v", "periodKey" AS "p" FROM "HrPayrollRun" WHERE "id" = ${cur.runId} AND "tenantId" = ${ctx.tenantId} AND "systemId" = ${ctx.systemId}`)[0];
-    if (i > 0 && run?.s === "DRAFT") { blocked = { why: "DRAFT", periodKey: run.p }; break; }
-    const rest = Math.max(0, cur.amountSatang - (await takenInRun(db, ctx, cur.runId, cur.employeeId))(cur));
-    share = Math.min(share, rest);
-    if (share <= 0) break;
-    const next: ClaimRow | undefined = (await claimRowsOf(db, ctx, Prisma.sql`"sourceType"::text = 'CARRY_FORWARD' AND "sourceRef" = ${`cf:${cur.runId}:${cur.employeeId}:DAMAGES`} AND "status"::text <> 'REJECTED'`))[0];
-    if (!next && Number(run?.v) === 2 && run?.s === "APPROVED" && !(await runFinalizedInTx(db, ctx, cur.runId))) blocked = { why: "POSTING", periodKey: run.p };
-    row = next;
-  }
-  return { owedSatang: full - share, dropSatang: share, blocked, rowIds, endPeriod };
-}
-/** ล็อกสายของรายการหัก (งวดของแถวยกยอดที่ยังไม่เข้ารอบ → ทุกแถว FOR UPDATE เรียง id) แล้วอ่านซ้ำใต้ล็อก — สายเปลี่ยนระหว่างรอ = "CHANGED" */
-export async function lockStockShareInTx(tx: Prisma.TransactionClient, ctx: Ctx, adjustmentId: string): Promise<StockShare | null | "CHANGED"> {
-  const a = await stockShareOf(tx, ctx, adjustmentId);
-  if (!a) return null;
-  if (a.endPeriod) await lockRunPeriod(tx, ctx, a.endPeriod);
-  await tx.$queryRaw`SELECT "id" FROM "HrPayAdjustment" WHERE "tenantId" = ${ctx.tenantId} AND "systemId" = ${ctx.systemId} AND "id" IN (${Prisma.join(a.rowIds)}) ORDER BY "id" FOR UPDATE`;
-  const b = await stockShareOf(tx, ctx, adjustmentId);
-  return b && b.endPeriod === a.endPeriod && b.rowIds.join() === a.rowIds.join() ? b : "CHANGED";
-}
-/** ตัดส่วนที่ยังไม่ได้หักออกจากทุกแถวในสาย (ผู้เรียกถือล็อกจาก lockStockShareInTx) · คืนจำนวนแถวที่แก้ */
-export async function dropStockShareInTx(tx: Prisma.TransactionClient, ctx: Ctx, share: StockShare, actorId: string, now: Date): Promise<number> {
-  if (share.blocked || share.dropSatang <= 0) return 0;
-  let n = 0;
-  for (const id of share.rowIds) {
-    const scope = { tenantId: ctx.tenantId, systemId: ctx.systemId, id };
-    n += (await tx.hrPayAdjustment.updateMany({ where: { ...scope, amountSatang: { gt: share.dropSatang } }, data: { amountSatang: { decrement: share.dropSatang } } })).count
-      || (await tx.hrPayAdjustment.updateMany({ where: { ...scope, amountSatang: share.dropSatang }, data: { status: "REJECTED", decidedById: actorId, decidedAt: now } })).count;
-  }
-  if (n !== share.rowIds.length) throw new Error("stock share drop: row count mismatch"); // ใต้ล็อกแถว — ไม่ควรเกิด · ย้อนทั้งธุรกรรม
-  return n;
-}
-// ◂ HR-SCREENFIX-1223
 
 // ═══════════════════ HR MONEY-2 ▸ แก้เงินจากการล่า H5.2 (M1 คืนเงินที่รายการหักไม่ได้หักจริงแล้ว · m3 ยอดเกิน int4) ═══════════════════
 //   brief ledger/hr-briefs/hr-brief-MONEY-2.md · สัญญา scripts/qc-hr-money-2.mts · ข้อความคงที่ไทยทุกไบต์ (ไม่มีชื่อ/ยอด/id)
