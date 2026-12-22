@@ -1,7 +1,7 @@
 "use client";
 // คีย์ API ของเอเจนซี่ (RUN TRIPS A2.4 รอบ b-จอ · ไม่มีภาพออกแบบ · ต้นแบบ = ฟอร์มเดียวของ /logo + การ์ดรายการแบบ /links)
 // 🔴 คีย์ดิบ: มาจากผลของ server action ครั้งเดียว · อยู่ในสถานะของคอมโพเนนต์นี้เท่านั้นจนกดปิดกล่อง (ล้างทิ้ง) ·
-//    ไม่ลง URL · ไม่ลงที่เก็บของเบราว์เซอร์ (หมุด S4) · ไม่ลงช่อง input · ไม่ลง console/ข้อความผิดพลาด · router.refresh() ไม่พาคีย์ (หน้าเซิร์ฟเวอร์ไม่มีคีย์ดิบ)
+//    กล่องแสดง = OneTimeBox (ทับทั้งจอ · ถามก่อนออก) · ไม่ลง URL · ไม่ลงที่เก็บของเบราว์เซอร์ (หมุด S4) · ไม่ลงช่อง input · ไม่ลง console/ข้อความผิดพลาด · router.refresh() ไม่พาคีย์ (หน้าเซิร์ฟเวอร์ไม่มีคีย์ดิบ)
 // 🔴 จอไม่ตัดสินสิทธิ์ — บริการตรวจบทบาท/สวิตช์/บัญชี/เพดานซ้ำทุกครั้ง · จอแค่ปิดปุ่มให้ตรงกับสถานะที่เห็น
 import { useRef, useState, useTransition, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
@@ -9,20 +9,15 @@ import { useTranslations } from "next-intl";
 import { Note } from "@/components/agent/ui";
 import { agentPortalApiKeyCreateAction, agentPortalApiKeyRevokeAction } from "../actions";
 import { CopyButton, Dialog, useGate, type Res } from "./kit";
+import { newFormKey } from "./form-key";
+import { OneTimeBox } from "./one-time-box";
 import { failText } from "./portal-fail";
 
-export type ApiKeyView = { id: string; name: string; last4: string; created: string; expires: string; lastUsed: string | null; status: "ACTIVE" | "REVOKED" | "EXPIRED" };
+export type ApiKeyView = { id: string; name: string; last4: string; created: string; expires: string; lastUsed: string | null; /** CREATOR = ผู้สร้างออกจากทีม/เปลี่ยนบทบาท (API ปฏิเสธ แต่ยังกินเพดานจนกว่าจะเพิกถอน) */ status: "ACTIVE" | "REVOKED" | "EXPIRED" | "CREATOR" };
 type Fresh = { rawKey: string; name: string };
 type CreateRes = Res & { rawKey?: string; name?: string; last4?: string; replayed?: boolean };
 
-const KEY_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
-/** คีย์ฟอร์ม 22 ตัว (กันกดซ้ำ) — สุ่มใหม่หลังสร้างสำเร็จ */
-function newFormKey(): string {
-  const b = new Uint8Array(22);
-  crypto.getRandomValues(b);
-  return Array.from(b, (x) => KEY_CHARS[x & 63]).join("");
-}
-const STATUS_CHIP: Record<ApiKeyView["status"], string> = { ACTIVE: "chip ink", REVOKED: "chip", EXPIRED: "chip" };
+const STATUS_CHIP: Record<ApiKeyView["status"], string> = { ACTIVE: "chip ink", REVOKED: "chip", EXPIRED: "chip", CREATOR: "chip dg" };
 
 export function PortalApiKeys(p: { shop: string; keys: ApiKeyView[]; max: number }) {
   const t = useTranslations("agent.portal");
@@ -39,7 +34,7 @@ export function PortalApiKeys(p: { shop: string; keys: ApiKeyView[]; max: number
   const [askErr, setAskErr] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
   // กล่องคีย์เปิดอยู่ = รายการยังไม่โหลดใหม่ (โหลดเมื่อปิดกล่อง) ⇒ นับคีย์ที่เพิ่งสร้างเพิ่มให้ตัวนับตรงกับฐาน
-  const active = p.keys.filter((k) => k.status === "ACTIVE").length + (fresh ? 1 : 0);
+  const active = p.keys.filter((k) => k.status === "ACTIVE" || k.status === "CREATOR").length + (fresh ? 1 : 0);
   const full = active >= p.max;
 
   const keyErr = (r: Res, on: "create" | "revoke"): string => {
@@ -150,6 +145,11 @@ export function PortalApiKeys(p: { shop: string; keys: ApiKeyView[]; max: number
                 </span>
                 <span className={STATUS_CHIP[k.status]}>{t(`dev.st.${k.status}`)}</span>
               </div>
+              {k.status === "CREATOR" ? (
+                <span className="mu2 dg" data-testid="agent-dev-why">
+                  {t("dev.whyCreator")}
+                </span>
+              ) : null}
               <div className="ln">
                 <span className="k">{t("dev.created")}</span>
                 <span className="sp" />
@@ -165,7 +165,7 @@ export function PortalApiKeys(p: { shop: string; keys: ApiKeyView[]; max: number
                 <span className="sp" />
                 <span className="v">{k.lastUsed ?? t("dev.never")}</span>
               </div>
-              {k.status === "ACTIVE" ? (
+              {k.status === "ACTIVE" || k.status === "CREATOR" ? (
                 <button
                   type="button"
                   className="btn dgr"
@@ -186,23 +186,19 @@ export function PortalApiKeys(p: { shop: string; keys: ApiKeyView[]; max: number
       </section>
 
       {fresh ? (
-        <section className="mcd hi" role="alert" aria-labelledby="dev-fresh-h" data-testid="agent-dev-fresh">
-          <h2 id="dev-fresh-h" style={{ fontSize: 16 }}>
-            {t("dev.oneTitle", { name: fresh.name })}
-          </h2>
-          <div className="url mono" data-testid="agent-dev-raw" translate="no" spellCheck={false}>
-            {fresh.rawKey}
-          </div>
-          <CopyButton text={fresh.rawKey} className="inbtn gh" failText={t("dev.copyFail")} />
-          <Note tone="dg" title={t("dev.oneWarnTitle")}>
-            {" "}
-            {t("dev.oneWarn")}
-          </Note>
-          <span className="mu2">{t("dev.oneKeep")}</span>
-          <button type="button" className="inbtn" data-testid="agent-dev-fresh-close" onClick={closeFresh}>
-            {t("dev.oneClose")}
-          </button>
-        </section>
+        <OneTimeBox
+          testId="agent-dev-fresh"
+          rawTestId="agent-dev-raw"
+          title={t("dev.oneTitle", { name: fresh.name })}
+          value={fresh.rawKey}
+          failText={t("dev.copyFail")}
+          warn={t("dev.oneWarn")}
+          keep={t("dev.oneKeep")}
+          closeLabel={t("dev.oneClose")}
+          leaveTitle={t("dev.leaveKey")}
+          leaveBody={t("dev.leaveKeyBody")}
+          onClose={closeFresh}
+        />
       ) : (
         <form className="mcd" onSubmit={create} style={{ gap: 10 }} data-testid="agent-dev-form" aria-labelledby="dev-new-h" autoComplete="off">
           <h2 id="dev-new-h" style={{ fontSize: 16 }}>

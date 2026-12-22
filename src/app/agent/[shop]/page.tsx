@@ -6,7 +6,7 @@
 // 🔴 สถานะมาจาก myAgentAccounts ของตัวเองเท่านั้น (ไม่บอกอะไรเกี่ยวกับร้านที่ไม่มีบัญชี) · หน้า GET ไม่เขียน
 import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
-import { AGENT_AUTH_LIMITS, myAgentAccounts, portalAlerts, portalApiKeys, portalDesk, portalLogo, portalTable } from "@/lib/platform/agent-auth";
+import { AGENT_AUTH_LIMITS, myAgentAccounts, portalAlerts, portalDesk, portalLogo, portalTable } from "@/lib/platform/agent-auth";
 import { agentPage, requireAgentShop, withAgentToken } from "@/lib/platform/agent-web";
 import { AGENT_METADATA } from "../_lib/meta";
 import { needAgent, portalLoginHref, shopSlugOf } from "../_lib/need";
@@ -102,15 +102,11 @@ export default agentPage(
         ...(query.q ? { q: query.q } : {}),
         ...(cursor ? { cursor } : {}),
       };
-      // TRIPS A2.4 b-จอ: ทางเข้า "นักพัฒนา" เฉพาะ OWNER/ADMIN + สวิตช์ API ของบัญชีเปิด (บทบาทอื่นไม่เรียก · ผลล้ม = ไม่แสดง)
-      const devCall = g.scope.role === "OWNER" || g.scope.role === "ADMIN" ? withAgentToken(req, (t) => portalApiKeys(t, { shopSlug: slug })) : null;
-      const [desk, tbl, logo, devKeys] = await Promise.all([
+      const [desk, tbl, logo] = await Promise.all([
         withAgentToken(req, (t) => portalDesk(t, { shopSlug: slug, period })),
         withAgentToken(req, (t) => portalTable(t, tin)),
         withAgentToken(req, (t) => portalLogo(t, { shopSlug: slug })),
-        devCall,
       ]);
-      const dev = !!devKeys && devKeys.ok === true && devKeys.enabled === true;
       if (!desk.ok && desk.code === "NOT_FOUND") notFound();
       const role = g.scope.role;
       const logoUrl = logo.ok ? logo.url : null;
@@ -127,6 +123,8 @@ export default agentPage(
         );
       }
       const d = desk as unknown as DeskData;
+      // ทางเข้า "นักพัฒนา": สวิตช์ API หรือ webhook ของบัญชีเปิด (บริการคืน null ให้บทบาทอื่น)
+      const dev = !!d.dev && (d.dev.api || d.dev.webhook);
       const today = todayYmd(new Date(), d.tz);
       const range = tbl.ok
         ? { from: tbl.range.from ?? addDays(today, -7), to: tbl.range.to ?? addDays(today, 60) }

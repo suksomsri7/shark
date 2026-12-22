@@ -18,6 +18,8 @@ import {
   portalCancelRequest,
   portalConfirm,
   portalCreateApiKey,
+  portalCreateWebhook,
+  portalDeleteWebhook,
   portalHold,
   portalPaxPrepare,
   portalPaxSave,
@@ -25,6 +27,9 @@ import {
   portalRelease,
   portalRevokeApiKey,
   portalSetLogo,
+  portalTestWebhook,
+  portalUpdateWebhook,
+  portalWebhookDeliveries,
   requestAgentLoginCode,
   selectAgentAccount,
   setTeammateRole,
@@ -512,4 +517,53 @@ export const agentPortalApiKeyRevokeAction = agentAction(async (req, input) => {
   if (!shop || !id) return { ...BAD };
   const r = await withAgentToken(req, (t) => portalRevokeApiKey(t, { shopSlug: shop, id }));
   return r.ok ? { ok: true as const } : pass(r as Fail);
+});
+
+// ═══════════════ A2.4 c2 — webhook ของเอเจนซี่ ═══════════════
+// 🔴 บทบาท · สวิตช์ agency.webhook.enabled · เจ้าของฮุค · เพดาน · ปลายทาง = บริการตัดสินทุกครั้ง · ที่นี่เลือกเฉพาะช่องที่รู้จัก (ช่องเกินถูกทิ้ง)
+// 🔴 secret ออกครั้งเดียวจากผลสร้าง · ผลทดสอบ/รายการส่งคืนเฉพาะรหัสของชุดปิด (จอแปลเป็นข้อความ) · ไม่คืนเวลาที่ใช้
+const WEBHOOK_URL_MAX = 600; // ตัดอินพุตยาวผิดปกติ (บริการตัดสิน ≤ 500)
+const eventsIn = (v: unknown): string[] => (Array.isArray(v) && v.length <= 20 && v.every((x) => typeof x === "string" && x.length <= 80) ? (v as string[]) : []);
+type WebhookEvents = Parameters<typeof portalCreateWebhook>[1]["events"];
+export const agentPortalWebhookCreateAction = agentAction(async (req, input) => {
+  const i = rec(input);
+  const shop = shopIn(i.shop);
+  const url = str(i.url, WEBHOOK_URL_MAX);
+  const events = eventsIn(i.events);
+  const formKey = typeof i.formKey === "string" && FORM_KEY_RE.test(i.formKey) ? i.formKey : "";
+  if (!shop || !events.length || !formKey) return { ...BAD };
+  if (!url) return { ok: false as const, code: "VALIDATION" as const, reason: "URL" };
+  const r = await withAgentToken(req, (t) => portalCreateWebhook(t, { shopSlug: shop, url, events: events as WebhookEvents, formKey }));
+  if (!r.ok) return pass(r as Fail);
+  return "secret" in r && typeof r.secret === "string" ? { ok: true as const, secret: r.secret } : { ok: true as const, replayed: true as const };
+});
+export const agentPortalWebhookUpdateAction = agentAction(async (req, input) => {
+  const i = rec(input);
+  const shop = shopIn(i.shop), id = idIn(i.id), events = eventsIn(i.events);
+  const active = typeof i.active === "boolean" ? i.active : undefined;
+  if (!shop || !id || (i.events === undefined ? active === undefined : !events.length)) return { ...BAD };
+  const r = await withAgentToken(req, (t) => portalUpdateWebhook(t, { shopSlug: shop, id, ...(events.length ? { events: events as WebhookEvents } : {}), ...(active === undefined ? {} : { active }) }));
+  return r.ok ? { ok: true as const } : pass(r as Fail);
+});
+export const agentPortalWebhookDeleteAction = agentAction(async (req, input) => {
+  const i = rec(input);
+  const shop = shopIn(i.shop), id = idIn(i.id);
+  if (!shop || !id) return { ...BAD };
+  const r = await withAgentToken(req, (t) => portalDeleteWebhook(t, { shopSlug: shop, id }));
+  return r.ok ? { ok: true as const } : pass(r as Fail);
+});
+export const agentPortalWebhookTestAction = agentAction(async (req, input) => {
+  const i = rec(input);
+  const shop = shopIn(i.shop), id = idIn(i.id);
+  if (!shop || !id) return { ...BAD };
+  const r = await withAgentToken(req, (t) => portalTestWebhook(t, { shopSlug: shop, id }));
+  return r.ok ? { ok: true as const, delivered: r.delivered, responseCode: r.responseCode, error: r.error } : pass(r as Fail);
+});
+export const agentPortalWebhookDeliveriesAction = agentAction(async (req, input) => {
+  const i = rec(input);
+  const shop = shopIn(i.shop), id = idIn(i.id);
+  if (!shop || !id) return { ...BAD };
+  const r = await withAgentToken(req, (t) => portalWebhookDeliveries(t, { shopSlug: shop, id }));
+  if (!r.ok) return pass(r as Fail);
+  return { ok: true as const, items: r.items.map((x) => ({ type: x.type, status: x.status, attempts: x.attempts, responseCode: x.responseCode, error: x.error, at: x.at })) };
 });

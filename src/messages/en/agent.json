@@ -26,7 +26,8 @@
     "readAll": "Read all",
     "menu": "Menu for {name}",
     "openAccount": "My account ({name})",
-    "unknownError": "That didn’t work. Please try again."
+    "unknownError": "That didn’t work. Please try again.",
+    "copyFail": "Couldn't copy — press and hold the text to copy it yourself"
   },
   "roles": {
     "OWNER": "Owner",
@@ -451,8 +452,8 @@
       "statementsLink": "Statements · {n} open ›",
       "pastStatements": "Past statements ›",
       "stUnavailable": "Couldn’t read statements right now — reload the page and try again",
-      "dev": "Developers (API)",
-      "devSub": "Keys for your own system to read products, availability and bookings"
+      "dev": "Developers",
+      "devSub": "Connect your own system with API keys or webhooks"
     },
     "err": {
       "NETWORK": "Couldn't send. Check your connection and try again",
@@ -1043,7 +1044,7 @@
       "acctOnly": "Accounting sees totals and statements · bookings and to-dos belong to sales",
       "stUnavailable": "Couldn’t read statements right now — reload the page and try again",
       "stPeriod": "Period {from} – {to}",
-      "devGo": "API keys for developers ›"
+      "devGo": "For developers (API · webhooks) ›"
     },
     "tbl": {
       "title": "Bookings",
@@ -1252,10 +1253,11 @@
       "emptyBody": "Photos and files uploaded by the shop will appear here",
       "general": "All products",
       "image": "Image",
-      "open": "Open / download"
+      "open": "Open / download",
+      "copyFail": "Couldn't copy — open the file, then copy its address from your browser"
     },
     "dev": {
-      "title": "Developers (API)",
+      "title": "Developers",
       "backHome": "Back to summary",
       "about": "Let your agency's own system read products, availability with your prices, and your bookings at {shop} using an API key — read-only; it cannot book or cancel.",
       "keysTitle": "API keys",
@@ -1269,7 +1271,8 @@
       "st": {
         "ACTIVE": "Active",
         "REVOKED": "Revoked",
-        "EXPIRED": "Expired"
+        "EXPIRED": "Expired",
+        "CREATOR": "Not working"
       },
       "revoke": "Revoke",
       "revokeTitle": "Revoke key “{name}”?",
@@ -1309,7 +1312,126 @@
       "guideAuth": "Send the key in the Authorization header as a Bearer token · GET only · up to 60 requests per minute per key",
       "guidePaths": "Available paths",
       "guideEx": "Example",
-      "guideNoPii": "Responses never include customer names, phone numbers or emails, except anything you typed in the agency reference field — see travellers in the portal."
+      "guideNoPii": "Responses never include customer names, phone numbers or emails, except anything you typed in the agency reference field — see travellers in the portal.",
+      "leaveKey": "Have you saved the key?",
+      "leaveKeyBody": "Once you leave this page you can't see it again. Without it, you'll need to revoke this key and create a new one.",
+      "leaveStay": "Stay and copy it",
+      "leaveGo": "Leave this page",
+      "whyCreator": "Not working — its creator changed role or left the team. Revoke it and create a new key.",
+      "wh": {
+        "title": "Webhooks",
+        "about": "We notify your server right away when your bookings with this shop change.",
+        "owner": "Webhooks belong to your agency account — they keep working even after the person who created them leaves the team.",
+        "count": "{n} of {max} used",
+        "emptyTitle": "No webhooks yet",
+        "emptyBody": "Add your endpoint below, then send a test.",
+        "st": {
+          "ACTIVE": "Active",
+          "OFF": "Off",
+          "SYSTEM": "Turned off by system"
+        },
+        "sysTitle": "We turned this webhook off after 3 events in a row failed.",
+        "sysBody": "Fix your endpoint, send a test, then turn it back on — events from while it was off are not sent again.",
+        "fails": "{n, plural, one {# event} other {# events}} failed in a row — at 3 we turn it off",
+        "last": "Last delivered",
+        "never": "Never",
+        "eventsN": "Notify on ({n, plural, one {# event} other {# events}})",
+        "test": "Send test",
+        "testing": "Sending…",
+        "testWait": "Sending a test message. This can take several seconds.",
+        "testOk": "Delivered — the server responded with {code}.",
+        "turnOn": "Turn on",
+        "turnOff": "Turn off",
+        "turnedOn": "Webhook turned on",
+        "turnedOff": "Webhook turned off",
+        "edit": "Edit events",
+        "save": "Save",
+        "saved": "Events saved",
+        "delete": "Delete",
+        "deleteTitle": "Delete the webhook to {host}?",
+        "delete1": "We stop sending to this address immediately.",
+        "delete2": "Its delivery history is deleted too. This can't be undone.",
+        "deleteBtn": "Delete webhook",
+        "deleted": "Webhook deleted",
+        "logOpen": "Show recent deliveries",
+        "logLoading": "Loading…",
+        "logTitle": "Recent deliveries (up to 20)",
+        "logReload": "Reload",
+        "logEmpty": "Nothing sent yet",
+        "tries": "{n, plural, one {# attempt} other {# attempts}}",
+        "code": "response {code}",
+        "ds": {
+          "PENDING": "Waiting",
+          "OK": "Delivered",
+          "FAILED": "Will retry",
+          "DEAD": "Failed"
+        },
+        "newTitle": "Add a webhook",
+        "url": "Endpoint URL",
+        "urlHint": "Must be a public https:// address on port 443. It can't be edited later (delete and add again).",
+        "pick": "Notify on",
+        "pickAll": "Select all",
+        "pickNone": "Clear all",
+        "create": "Add webhook",
+        "creating": "Adding…",
+        "full": "You already have {max} webhooks — delete one you no longer use to add another.",
+        "oneTitle": "Signing secret for {host}",
+        "oneWarn": "Copy it now — once you close this box or leave the page, you can't see this secret again.",
+        "oneKeep": "Use it to check that messages really come from us. Keep it on your server only.",
+        "copyFail": "Couldn't copy — press and hold the secret to copy it yourself",
+        "leaveTitle": "Have you saved the secret?",
+        "leaveBody": "Once you leave this page you can't see it again. Without it, you'll need to delete this webhook and add a new one.",
+        "ev": {
+          "trips_booking_confirmed": "Booking confirmed",
+          "trips_booking_changed": "Booking changed",
+          "trips_booking_cancelled": "Booking cancelled",
+          "trips_booking_expired": "Booking expired",
+          "trips_booking_travelled": "Trip completed",
+          "trips_booking_cancel_choice_offered": "Shop cancelled a departure and offered options",
+          "trips_hold_expired": "Held seats expired",
+          "agency_request_decided": "Shop answered a request",
+          "agency_request_expired": "Request expired",
+          "agency_webhook_test": "Test message",
+          "other": "Other event"
+        },
+        "e": {
+          "HTTP": "The server responded with {code}.",
+          "REDIRECT": "Delivered, but the server redirected. Use the final URL instead.",
+          "TIMEOUT": "No response within 5 seconds.",
+          "CONNECT": "Could not connect. Check the domain, the HTTPS certificate, and keep the response under 64 KB.",
+          "CLOSED": "Not sent: the webhook was turned off, or the event is over 3 days old.",
+          "EVENT_GONE": "Not sent: the source record no longer exists.",
+          "OTHER": "Delivery failed."
+        },
+        "err": {
+          "URL": "This address can't be used — it must start with https://, use port 443, contain no username or password, and be reachable from the internet (not an internal machine).",
+          "EVENTS": "Select at least one event",
+          "WEBHOOK_DISABLED": "The shop has turned webhooks off for this account",
+          "SECRET_KEY": "The system can't store secrets yet, so webhooks can't be added — ask the shop to contact the system administrator",
+          "SECRET_KEY_TEST": "The system can't open this webhook's secret right now, so nothing was sent — ask the shop to contact the system administrator",
+          "GONE": "This webhook no longer exists — reload the page",
+          "ROLE": "Your role can no longer manage webhooks — ask an owner or admin of your agency",
+          "TEST_LIMIT": "You can send up to 10 tests per hour per agency account — try again in {n} min",
+          "REPLAYED": "This webhook was already added but its secret can't be shown again — delete it and add a new one"
+        },
+        "g": {
+          "title": "How to receive webhooks",
+          "piiTitle": "Don't put customers' personal details in the reference field.",
+          "pii": "Whatever you type in the agency reference (agentRef) is sent out too. Use numbers or codes only.",
+          "signTitle": "Check the signature every time",
+          "sign": "Compute the hex HMAC-SHA256 of timestamp + dot + raw body, using the whole secret including whsec_, and compare it with X-Shark-Signature-V2. Reject messages more than 5 minutes off.",
+          "bodyTitle": "Example body",
+          "body": "status and requestStatus are the state of that event; other fields are the values at the time of sending. Some events don't include every field. No amounts, customer names or phone numbers.",
+          "rulesTitle": "Delivery rules",
+          "fast": "Reply 2xx within 2 seconds, then process — slow endpoints get events later, and events stuck for over 72 hours are dropped.",
+          "dup": "Events can arrive twice or out of order — de-duplicate with X-Shark-Event-Id and sort by occurredAt.",
+          "retry": "Failed deliveries are retried: 5 attempts in total over about 82 minutes.",
+          "off": "After 3 failed events in a row we turn the webhook off — fix your endpoint and turn it back on yourself.",
+          "port": "We send only to https on port 443 and don't follow redirects.",
+          "skip": "Liveaboard events and bookings made through sales links are not sent.",
+          "owner": "If the shop turns this feature off or suspends your account, sending stops immediately."
+        }
+      }
     }
   }
 }
