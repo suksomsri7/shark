@@ -239,17 +239,19 @@ function Plan(p: BookCabinsData & { href: (q: Record<string, string>) => string 
     if (last && last.name.text === c.deck.text) last.cabins.push(c);
     else decks.push({ name: c.deck, cabins: [c] });
   }
+  const gone = error?.code === "CABIN_TAKEN";
+  const limited = error?.code === "RATE_LIMITED";
   const box = "mt-3 rounded-xl border border-[color:var(--color-danger)] bg-[color:var(--color-surface)] px-4 py-3 text-sm text-[color:var(--color-danger)]";
   return (
     <section data-testid="book-plan" id="cabins" className={CARD}>
       <h2 className="text-lg font-semibold">{t("la.cabins")}</h2>
       <p className={HINT}>{t(vm.slot ? "la.cabinsHint" : "la.chooseRound")}</p>
-      {error?.code === "CABIN_TAKEN" ? (
+      {gone ? (
         <div data-testid="book-error" data-code="CABIN_TAKEN" role="alert" className={box}>
           <p className="font-medium">{t("err.CABIN_TAKEN")}</p>
           <p className="mt-1 text-[color:var(--color-ink-soft)]">{t("la.takenNote")}</p>
         </div>
-      ) : error?.code === "RATE_LIMITED" ? (
+      ) : error && limited ? (
         <div data-testid="book-error" data-code="RATE_LIMITED" data-hold-limited={error.holdLimited ? "true" : "false"} role="alert" className={box}>
           <p>{t(error.holdLimited ? "select.holdLimited" : "select.holdUnavailable", { contact: bookContactText(vm.shop) })}</p>
         </div>
