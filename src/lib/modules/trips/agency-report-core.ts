@@ -37,11 +37,14 @@ export type AgencyReportAccount = {
   status: string;
   /** บัญชีรับหน่วยนี้ (unitIds ว่าง = ทุกหน่วย) */
   admits: boolean;
+  /** เลิกรับหน่วยนี้แล้วแต่ยังมียอด และรายการของหน่วยนี้ในสมุดรวมไม่เป็นศูนย์ (อ่านเฉพาะผู้มีสิทธิ์สมุด) — ยังนับในค้างร้านรวม */
+  owesUnit: boolean;
   /** ยอดหัวสมุดทั้งบัญชี · null = ผู้ดูไม่มีสิทธิ์สมุดหรือไม่เห็นทุกหน่วยของบัญชี (OQ113) */
   balanceSatang: number | null;
 };
 /** ผลรวมสมุดต่อการจอง · sold = เคยยืนยันจริง (เอเจนซี่จ่ายทันทีที่ยังไม่รับยอดส่ง ไม่เคยลงสมุด) */
-export type AgencyLedgerSum = { sold: boolean; chargeSatang: number; billedSatang: number; feeSatang: number };
+/** status = สถานะการจองตอนอ่านสมุด (ต่างจากตอน build ⇒ มีคนทำรายการคั่นกลาง) */
+export type AgencyLedgerSum = { status: string; sold: boolean; chargeSatang: number; billedSatang: number; feeSatang: number };
 
 // ═══════════════ ผล ═══════════════
 export type AgencyAgentSums = {
@@ -118,6 +121,7 @@ function sumsOf(xs: readonly AgencyReportBooking[], o: { costView: boolean; ledg
 
 /**
  * E5: สามก้อนแรกคิดจาก "การจอง" (ขายอยู่ = ยอดขายของ T1.7 · ยกเลิก/รอบร้านยกเลิก = payable − เก็บแทน) · ก้อนสมุด = Σ แถว CHARGE — ห้ามเอาก้อนกลางมาจากสมุด (จะตรงกันโดยนิยาม)
+ * การจองที่สถานะเปลี่ยนระหว่างสองคิวรี ⇒ ไม่นับทั้งสองฝั่ง (กันเหตุปลอม · โหลดครั้งถัดไปนับตามจริง)
  * การจองที่ยกเลิกก่อนยืนยัน (จ่ายทันทียังไม่รับยอดส่ง · sold=false) ไม่เคยลงสมุด ⇒ ไม่นับ
  */
 export function agencyReconcileOf(xs: readonly AgencyReportBooking[], ledger: ReadonlyMap<string, AgencyLedgerSum>): AgencyReconcile {
@@ -125,6 +129,7 @@ export function agencyReconcileOf(xs: readonly AgencyReportBooking[], ledger: Re
   for (const x of xs) {
     if (!x.agentCollect) continue;
     const l = ledger.get(x.id);
+    if (l && l.status !== x.status) continue;
     if (x.m.counted === "LIVE") r.liveSalesSatang += x.m.salesSatang;
     else if (isLive(x.status)) r.heldChargeSatang += x.chargeSatang;
     else if (x.status === "CANCELLED" && l?.sold !== false) r.cancelledChargeSatang += x.chargeSatang;
@@ -136,7 +141,7 @@ export function agencyReconcileOf(xs: readonly AgencyReportBooking[], ledger: Re
 
 /**
  * แท็บเอเจนซี่ (§4.2): แถว = มีการจองในช่วง หรือผู้ดูเห็นยอดค้างที่ไม่เป็นศูนย์ · เรียงยอดขายมาก→น้อย แล้วรหัส (ยังไม่แบ่งหน้า) · totals = ทั้งชุด
- * 🔴 ค้างร้านรวม = Σ ยอดบวกของทุกบัญชีที่รับหน่วยนี้ ไม่ขึ้นกับช่วงวัน (B1) · มีบัญชีที่ผู้ดูไม่เห็นยอด ⇒ null + balanceComplete=false
+ * 🔴 ค้างร้านรวม = Σ ยอดบวกของทุกบัญชีที่รับหน่วยนี้หรือยังค้างจากหน่วยนี้ (owesUnit) ไม่ขึ้นกับช่วงวัน (B1) · มีบัญชีที่ผู้ดูไม่เห็นยอด ⇒ null + balanceComplete=false
  */
 export function agencyAgentsOf(i: {
   bookings: readonly AgencyReportBooking[];
@@ -157,7 +162,7 @@ export function agencyAgentsOf(i: {
     else by.set(x.agentId, [x]);
   }
   const accOf = new Map(i.accounts.map((a) => [a.id, a]));
-  const kpi = i.accounts.filter((a) => (i.agentId === null ? a.admits : a.id === i.agentId));
+  const kpi = i.accounts.filter((a) => (i.agentId === null ? a.admits || a.owesUnit : a.id === i.agentId));
   const ids: (string | null)[] = [...new Set([...by.keys(), ...kpi.filter((a) => (a.balanceSatang ?? 0) !== 0).map((a) => a.id)])];
   const rows: AgencyAgentRow[] = ids.map((id) => {
     const xs = by.get(id) ?? [];
@@ -206,6 +211,8 @@ export type AgencyPayableIn = {
 export type AgencyPayableSums = {
   /** จำนวนการจองที่ค้างจ่าย */
   bookings: number;
+  /** จำนวนการจองที่รอเดินทาง */
+  awaitingBookings: number;
   earnedSatang: number;
   earnedVatSatang: number;
   toCloseSatang: number;
@@ -222,7 +229,7 @@ export type AgencyRangeSums = { nettedSatang: number; linkSatang: number; totalS
 export type AgencyRangeRow = { agentId: string | null; code: string | null; name: string | null } & AgencyRangeSums;
 export type AgencyCommissionRange = { rows: AgencyRangeRow[]; totals: AgencyRangeSums; linkNoShowDeltaSatang: number | null };
 
-const ZERO_PAY: AgencyPayableSums = { bookings: 0, earnedSatang: 0, earnedVatSatang: 0, toCloseSatang: 0, toCloseVatSatang: 0, dueSatang: 0, dueVatSatang: 0, awaitingSatang: 0, awaitingVatSatang: 0, oldestTravelDate: null };
+const ZERO_PAY: AgencyPayableSums = { bookings: 0, awaitingBookings: 0, earnedSatang: 0, earnedVatSatang: 0, toCloseSatang: 0, toCloseVatSatang: 0, dueSatang: 0, dueVatSatang: 0, awaitingSatang: 0, awaitingVatSatang: 0, oldestTravelDate: null };
 type PayCell = { bucket: "earned" | "toClose" | "awaiting"; amount: number; vat: number };
 /** ช่องของแถว: EARNED = ยอดที่ปิดทริปตัดสินแล้ว · PENDING = คอมฯ ที่มีผลตอนนี้ (ตัวเดียวกับจอลิงก์/ปิดทริป) · VAT ตามสัดส่วน round½↑ */
 function payCellOf(r: AgencyPayableIn): PayCell | null {
@@ -235,6 +242,7 @@ function payCellOf(r: AgencyPayableIn): PayCell | null {
 }
 function addPay(t: AgencyPayableSums, c: PayCell, travelDate: string): void {
   if (c.bucket === "awaiting") {
+    t.awaitingBookings += 1;
     t.awaitingSatang += c.amount;
     t.awaitingVatSatang += c.vat;
     return;

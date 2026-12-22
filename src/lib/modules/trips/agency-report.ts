@@ -112,8 +112,8 @@ async function bookingsOf(g: TripsUnitGate, b: Built): Promise<AgencyReportBooki
 async function ledgerOf(g: TripsUnitGate, ids: readonly string[]): Promise<Map<string, AgencyLedgerSum>> {
   if (!ids.length) return new Map();
   const feeKinds = [...CHARGE_SET_KINDS, "CANCELLATION", "COMMISSION_CLAWBACK"];
-  const rows = await g.db.$queryRaw<{ id: string; sold: boolean; charge: unknown; billed: unknown; fee: unknown }[]>`
-    SELECT b."id",
+  const rows = await g.db.$queryRaw<{ id: string; status: string; sold: boolean; charge: unknown; billed: unknown; fee: unknown }[]>`
+    SELECT b."id", b."status",
       (b."payMethod" <> 'PAY_NOW' OR EXISTS (SELECT 1 FROM "TripHold" h WHERE h."bookingId" = b."id" AND h."tenantId" = ${g.tenantId} AND h."status" = 'CONVERTED')) AS "sold",
       l."charge", l."billed", l."fee"
     FROM "TripBooking" b
@@ -125,7 +125,7 @@ async function ledgerOf(g: TripsUnitGate, ids: readonly string[]): Promise<Map<s
       WHERE e."bookingId" = b."id" AND e."tenantId" = ${g.tenantId}
     ) l ON true
     WHERE b."tenantId" = ${g.tenantId} AND b."unitId" = ${g.unitId} AND b."id" = ANY(${[...ids]}::text[])`;
-  return new Map(rows.map((r) => [r.id, { sold: r.sold, chargeSatang: int(r.charge), billedSatang: int(r.billed), feeSatang: int(r.fee) }]));
+  return new Map(rows.map((r) => [r.id, { status: r.status, sold: r.sold, chargeSatang: int(r.charge), billedSatang: int(r.billed), feeSatang: int(r.fee) }]));
 }
 
 /** คอมฯ ของลิงก์ที่ยังไม่จ่าย ของหน่วยนี้ ทุกช่วงเวลา (§4.3 ก) · เกินเพดาน ⇒ null */
@@ -171,14 +171,26 @@ async function payableRowsOf(g: TripsUnitGate, agentId: string | null, cap: numb
   }));
 }
 
-/** บัญชีเอเจนซี่ที่รับหน่วยนี้ + ที่ปรากฏในผล (extra) · ยอดคงเหลืออ่านเฉพาะเมื่อ withBalance และเห็นทุกหน่วยของบัญชี (seesAll ของ agent-money.ts · OQ113) */
-async function accountsOf(g: TripsUnitGate, extra: readonly string[], withBalance: boolean): Promise<AgencyReportAccount[]> {
-  const balCol = withBalance ? Prisma.sql`, COALESCE(h."balanceSatang", 0) AS "balance"` : Prisma.empty;
-  const balJoin = withBalance ? Prisma.sql` LEFT JOIN "AgentBalance" h ON h."agentAccountId" = a."id" AND h."tenantId" = ${g.tenantId}` : Prisma.empty;
-  const rows = await g.db.$queryRaw<{ id: string; code: string; name: string; status: string; unitIds: string[]; balance?: unknown }[]>`
+/**
+ * บัญชีเอเจนซี่ (คิวรีเดียว): รับหน่วยนี้ · ที่มีการจองในช่วง (extra) · ยังค้างจากหน่วยนี้แม้เลิกรับแล้ว (withBalance) · มีคอมฯ ลิงก์ของหน่วยนี้ที่ยังไม่จ่าย (withPayable)
+ * owesUnit ไม่รู้ว่าหนี้ก้อนไหนจ่ายแล้ว: บัญชีที่เคยขายหน่วยนี้แล้วค้างใหม่ที่หน่วยอื่น ยังนับ (นับเกินดีกว่าหนี้หาย · มติ r1) · ยอดคงเหลืออ่านเฉพาะเมื่อ withBalance และเห็นทุกหน่วยของบัญชี (seesAll ของ agent-money.ts · OQ113) */
+async function accountsOf(g: TripsUnitGate, extra: readonly string[], withBalance: boolean, withPayable: boolean): Promise<AgencyReportAccount[]> {
+  const balCol = withBalance ? Prisma.sql`, COALESCE(h."balanceSatang", 0) AS "balance", COALESCE(u."owes", false) AS "owesUnit"` : Prisma.empty;
+  const balJoin = withBalance
+    ? Prisma.sql` LEFT JOIN "AgentBalance" h ON h."agentAccountId" = a."id" AND h."tenantId" = ${g.tenantId}
+      LEFT JOIN LATERAL (
+        SELECT sum(e."amountSatang") <> 0 AS "owes" FROM "AgentLedgerEntry" e
+        WHERE h."balanceSatang" <> 0 AND e."agentAccountId" = a."id" AND e."unitId" = ${g.unitId} AND e."tenantId" = ${g.tenantId}
+      ) u ON true`
+    : Prisma.empty;
+  const orOwes = withBalance ? Prisma.sql` OR u."owes"` : Prisma.empty;
+  const orPayable = withPayable
+    ? Prisma.sql` OR EXISTS (SELECT 1 FROM "AgentCommission" c WHERE c."agentAccountId" = a."id" AND c."tenantId" = ${g.tenantId} AND c."bookingKind" = 'TRIP' AND c."bookingUnitId" = ${g.unitId} AND c."settleMode" = 'PAYOUT' AND c."status" IN ('PENDING', 'EARNED'))`
+    : Prisma.empty;
+  const rows = await g.db.$queryRaw<{ id: string; code: string; name: string; status: string; unitIds: string[]; balance?: unknown; owesUnit?: boolean }[]>`
     SELECT a."id", a."code", a."legalName" AS "name", a."status", a."unitIds"${balCol}
     FROM "AgentAccount" a${balJoin}
-    WHERE a."tenantId" = ${g.tenantId} AND (cardinality(a."unitIds") = 0 OR ${g.unitId} = ANY(a."unitIds") OR a."id" = ANY(${[...extra]}::text[]))
+    WHERE a."tenantId" = ${g.tenantId} AND (cardinality(a."unitIds") = 0 OR ${g.unitId} = ANY(a."unitIds") OR a."id" = ANY(${[...extra]}::text[])${orOwes}${orPayable})
     ORDER BY a."code", a."id"`;
   const access = g.member.unitAccess;
   const unrestricted = g.member.role === "OWNER" || access.includes("*");
@@ -188,6 +200,7 @@ async function accountsOf(g: TripsUnitGate, extra: readonly string[], withBalanc
     name: a.name,
     status: a.status,
     admits: a.unitIds.length === 0 || a.unitIds.includes(g.unitId),
+    owesUnit: a.owesUnit === true,
     balanceSatang: withBalance && (unrestricted || (a.unitIds.length > 0 && a.unitIds.every((u) => access.includes(u)))) ? int(a.balance) : null,
   }));
 }
@@ -228,10 +241,10 @@ export async function loadAgencyReportVM(ctx: TripsScreenCtx, input: unknown, op
     withPayable ? payableRowsOf(g, agentId, typeof cap === "number" && Number.isSafeInteger(cap) && cap > 0 ? cap : AGENCY_PAYABLE_CAP) : null,
   ]);
   const inRange = agencyIdsWithBookings(bookings);
-  const accounts = await accountsOf(g, [...new Set([...inRange, ...(payable ?? []).map((r) => r.agentId)])], withLedger);
-  // ตัวกรองเลือกได้ = บัญชีของร้านนี้ที่รับหน่วยนี้ หรือมีการจองในช่วง · อื่นทั้งหมด ⇒ ข้อความเดียว (ไม่บอกว่ามีจริงที่อื่น)
-  const options = accounts.filter((a) => a.admits || inRange.has(a.id));
-  if (agentId !== null && !options.some((a) => a.id === agentId)) return { ...tripsFail("NOT_FOUND", AGENT_NOT_FOUND), field: "agent" };
+  const accounts = await accountsOf(g, [...inRange], withLedger, withPayable);
+  // ตัวกรองเลือกได้ = ทุกบัญชีที่ accountsOf คืน · อื่นทั้งหมด ⇒ ข้อความเดียว (ไม่บอกว่ามีจริงที่อื่น) · รายการตัวเลือกตัดบัญชีที่ยังไม่เปิดใช้และไม่มีการจอง (m3)
+  const options = accounts.filter((a) => (a.status !== "INVITED" && a.status !== "PENDING") || inRange.has(a.id) || a.id === agentId);
+  if (agentId !== null && !accounts.some((a) => a.id === agentId)) return { ...tripsFail("NOT_FOUND", AGENT_NOT_FOUND), field: "agent" };
 
   let agents: AgencyReportVM["agents"] = null;
   let balanceComplete: boolean | null = null;

@@ -634,9 +634,11 @@ try {
     await st("M-6", "[service] m4 awaitingBookings: KTH 3 (B12 · คำขอคืนเงินเปิด · รอบร้านยกเลิก) · LNC 1 · รวม 4 · bookings ยังนับเฉพาะที่ค้างจ่าย", async () => { const p = R(R((await vmOf({ ...DEC, tab: "commission" })).commission).payable), f = (k: string) => pick(asArr(p.rows).find((r) => r.agentId === ACC[k]) ?? {}, ["bookings", "awaitingBookings"]); eq([f("KTH"), f("LNC"), pick(R(p.totals), ["bookings", "awaitingBookings"])], [[3, 3], [1, 1], [4, 4]], "จำนวน"); });
     await st("M-7", "[code] build ของรายงาน T1.7 (ไม่มีด่านสิทธิ์ในตัว) import ได้เฉพาะ trips/agency-report*.ts", () => {
       const walk = (d: string): string[] => readdirSync(join(ROOT, d), { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(`${d}/${e.name}`) : /\.tsx?$/.test(e.name) ? [`${d}/${e.name}`] : []));
-      const RE = /\b(?:import|export)\s*(?:type\s*)?\{[^}]*\bbuild\b[^}]*\}\s*from\s*["'][^"']*\/reports["']|\b(?:import|export)\s*\*[^;]*from\s*["'](?:\.|@\/lib\/modules\/trips)\/reports["']|import\(\s*["'](?:\.|@\/lib\/modules\/trips)\/reports["']\s*\)/;
-      ok(RE.test(`import { build, enter } from "./reports";`) && RE.test(`import * as r from "@/lib/modules/trips/reports"`) && !RE.test(`export { loadTripReportVM } from "./reports";`), "ตัวควบคุม regex");
-      const hit = walk("src").filter((f) => RE.test(stripComments(read(f)))); ok(hit.length > 0, "ไม่พบผู้ใช้เลย"); eq(hit.filter((f) => !/^src\/lib\/modules\/trips\/agency-report[\w-]*\.ts$/.test(f)), [], "ไฟล์อื่น import build");
+      const own = (f: string, spec: string) => /(^|\/)trips\/reports$/.test(spec) || (f.startsWith("src/lib/modules/trips/") && /^\.{1,2}\/reports$/.test(spec));
+      /** import/export แบบระบุชื่อ build · แบบ * · แบบ import() จาก reports.ts ของ trips */
+      const uses = (f: string, x: string) => [...x.matchAll(/\b(?:import|export)\s*(?:type\s*)?(\{[^}]*\}|\*[^;"']*?)\s*from\s*["']([^"']+)["']/g)].some((m) => own(f, m[2]!) && (m[1]!.startsWith("*") || /\bbuild\b/.test(m[1]!))) || [...x.matchAll(/\bimport\(\s*["']([^"']+)["']\s*\)/g)].some((m) => own(f, m[1]!));
+      const t = "src/lib/modules/trips/x.ts"; eq([uses(t, `import { build, enter } from "./reports";`), uses("src/app/x.ts", `import * as r from "@/lib/modules/trips/reports"`), uses("src/app/x.ts", `await import("@/lib/modules/trips/reports")`), uses(t, `export { loadTripReportVM } from "./reports";`), uses("src/lib/modules/crm/x.ts", `export * from "./reports";`)], [true, true, true, false, false], "ตัวควบคุม");
+      const hit = walk("src").filter((f) => uses(f, stripComments(read(f)))); ok(hit.length > 0, "ไม่พบผู้ใช้เลย"); eq(hit.filter((f) => !/^src\/lib\/modules\/trips\/agency-report[\w-]*\.ts$/.test(f)), [], "ไฟล์อื่น import build");
     });
   });
   await group("Z", "ปิดท้าย", () => null, async () => { await st("Z-1", "[harness] ไม่มีคำขอเครือข่ายออกนอกเครื่อง", () => eq(BLOCKED, [], "ออกนอก")); });
