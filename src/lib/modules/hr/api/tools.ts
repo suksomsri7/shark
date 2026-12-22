@@ -308,7 +308,7 @@ async function cardOf(op: HrApiOp, actor: ApiActor, call: Call, t: { label: stri
   const lines = [...(await op.hr.card!(input, targetCtx(op, actor, call)))];
   const reason = reasonOf(op, input);
   if (reason && !lines.some((l) => l.f === "reason" || (Array.isArray(l.f) && l.f.includes("reason")))) lines.push(line("reason", "เหตุผล", typed(reason)));
-  const bad = cardProblems(input, lines, t.covers ?? [], op.kind === "danger");
+  const bad = cardProblems(input, lines, t.covers ?? [], op.kind === "danger", op.hr.cardShows);
   if (bad.length) throw new Error(`HR op ${op.id}: การ์ดยืนยันไม่ครบ — ${bad.join(" · ")}`);
   const card = renderCard([op.label, t.label, await systemLabel(actor)], lines);
   if (!card) throw hrUnprocessable("รายการนี้ยาวเกินกว่าจะแสดงบนการ์ดยืนยันได้ครบ — แบ่งเสนอทีละน้อย หรือทำที่หน้าจอของงานนี้");

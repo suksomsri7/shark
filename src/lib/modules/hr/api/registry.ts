@@ -8,7 +8,11 @@
 // 🔴 ไม่มีวันลงทะเบียน (มติ R3): ตั้ง PIN · ลงเวลา (จอลงเวลา/GPS/POS) · ออกคีย์ · รหัสผูก LINE · ไฟล์แนบใบลา · เลขบัตรเต็มในทะเบียนลูกจ้าง
 import { allowedMethodsIn, matchOpIn } from "@/lib/api/dispatch";
 import type { HrApiOp } from "./op";
+import { BANK_FILE_OPS } from "./ops/bank-files"; // HRAPI-9 ◂
+import { CERT_WRITE_OPS } from "./ops/certs-write"; // HRAPI-9 ◂
 import { EMPLOYEES_OPS } from "./ops/employees";
+import { FILE_DOWNLOAD_OPS } from "./ops/files-download"; // HRAPI-9 ◂
+import { FILING_WRITE_OPS } from "./ops/filings-write"; // HRAPI-9 ◂
 import { LEAVE_OPS } from "./ops/leave";
 import { PAYSLIPS_OPS } from "./ops/payslips";
 import { PEOPLE_READ_OPS } from "./ops/people-read"; // HRAPI-1 ◂
@@ -50,6 +54,7 @@ export const HR_OPS: HrApiOp[] = [
   ...PAYROLL_READ_OPS, ...PAYROLL_PREP_OPS, ...STATUTORY_READ_OPS, // HRAPI-6 ◂
   ...SALARY_PROFILE_WRITE_OPS, ...PAYROLL_RUN_WRITE_OPS, ...PAYROLL_SETTINGS_WRITE_OPS, // HRAPI-7 ◂
   ...PAY_ADJUST_WRITE_OPS, ...STOCK_CHARGE_WRITE_OPS, ...OPENING_YTD_WRITE_OPS, // HRAPI-8 ◂
+  ...BANK_FILE_OPS, ...FILING_WRITE_OPS, ...CERT_WRITE_OPS, ...FILE_DOWNLOAD_OPS, // HRAPI-9 ◂
 ];
 
 /** หา op ที่ตรงทั้ง method และ path */

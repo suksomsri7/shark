@@ -49,15 +49,15 @@ export const privateLine = (f: string, label: string, text: unknown): HrCardLine
   return { f, th: s ? `${label}: มีข้อความ ${Array.from(s).length} ตัวอักษร (รหัส ${createHash("sha256").update(s).digest("hex").slice(0, 8)}) — ไม่แสดงบนการ์ด` : `${label}: ไม่มี` };
 };
 
-/** ผลตรวจการ์ด (pure): ช่องที่ไม่มีบรรทัด · ช่องข้อความส่วนตัวที่เนื้อหลุดขึ้นการ์ด */
-export function cardProblems(input: Readonly<Record<string, unknown>>, lines: readonly HrCardLine[], covers: readonly string[], danger: boolean): string[] {
+/** ผลตรวจการ์ด (pure): ช่องที่ไม่มีบรรทัด · ช่องข้อความส่วนตัวที่เนื้อหลุดขึ้นการ์ด (`shown` = ช่องที่ op ประกาศ `hr.cardShows` — ผู้กดต้องได้อ่านเต็ม) */
+export function cardProblems(input: Readonly<Record<string, unknown>>, lines: readonly HrCardLine[], covers: readonly string[], danger: boolean, shown: readonly string[] = []): string[] {
   const seen = new Set<string>([...covers, ...lines.flatMap((l) => (typeof l.f === "string" ? [l.f] : [...l.f]))]);
   const all = lines.map((l) => cardText(l.th)).join("\n");
   return Object.entries(input).flatMap(([k, v]) => {
     if (v === undefined) return [];
     if (!seen.has(k)) return [`${k}: ไม่มีบรรทัดบนการ์ด`];
     const text = typeof v === "string" ? cardText(v) : "";
-    return isPrivateTextField(k) && !(danger && k === "reason") && text.length >= 4 && all.includes(text) ? [`${k}: เนื้อข้อความส่วนตัวขึ้นการ์ด (ใช้ privateLine)`] : [];
+    return isPrivateTextField(k) && !(danger && k === "reason") && !shown.includes(k) && text.length >= 4 && all.includes(text) ? [`${k}: เนื้อข้อความส่วนตัวขึ้นการ์ด (ใช้ privateLine)`] : [];
   });
 }
 

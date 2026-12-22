@@ -111,6 +111,8 @@ export function hrDeclarationProblem(def: Declared): string | null {
   // ── คำตอบ/ช่องของ input ──
   const never = neverExposable(hr.exposes ?? []);
   if (never.length) return `hr.exposes เปิด ${never.join(", ")} ไม่ได้`;
+  if (hr.exposes?.includes("contentBase64") && (def.tool || channel !== "rest" || def.action !== "hr.files.read")) return "เนื้อไฟล์ (contentBase64) ส่งได้เฉพาะ op ดาวน์โหลดของ hr.files.read ที่ไม่มีเครื่องมือ";
+  if (hr.cardShows?.length && hr.private !== true) return "hr.cardShows ใช้กับ op ที่ hr.private: true เท่านั้น (การ์ดออกในแชทส่วนตัว)";
   const fields = Object.keys((def.input as { shape?: Record<string, unknown> } | undefined)?.shape ?? {});
   const taken = fields.filter((f) => (HR_RESERVED_INPUT as readonly string[]).includes(f) || def.path.includes(`{${f}}`));
   if (taken.length) return `ชื่อช่อง input ชนกับชื่อที่ระบบใช้: ${taken.join(", ")}`;

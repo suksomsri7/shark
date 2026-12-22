@@ -489,7 +489,7 @@ const SKILL_TABLE: Skill[] = [
   {
     id: "hr_payroll",
     label: "งานบุคคล: เงินเดือน",
-    summary: "HR payroll: payslips, payroll runs and pay per employee; set salaries; create, approve, pay and reverse payroll runs; pull work hours or confirm a branch's hours; payroll settings; file, approve, move or give back pay additions and deductions; charge staff for goods or damage; late and absence deductions; bank and filing files made, salary certificates; opening year-to-date figures (pay viewers only, every read is logged, a human confirms every change).",
+    summary: "HR payroll: payslips, payroll runs and pay per employee; set salaries; create, approve, pay and reverse payroll runs; pull work hours or confirm a branch's hours; payroll settings; file, approve, move or give back pay additions and deductions; charge staff for goods or damage; late and absence deductions; make bank transfer files and tax or social security filing files; issue or void 50 Tawi and salary certificates; opening year-to-date figures (pay viewers only, every read is logged, a human confirms every change).",
     tools: [
       "hr_payslips_history", "hr_payslips_get",
       // HRAPI-6 ▸ อ่านงวดเงินเดือน + เตรียมงวด (เสนอให้คนยืนยัน) ◂
@@ -501,6 +501,10 @@ const SKILL_TABLE: Skill[] = [
       "hr_payroll_settings_engine_update", "hr_payroll_settings_book_update", "hr_payroll_settings_pay_account_update", "hr_payroll_settings_posting_update", "hr_payroll_settings_attendance_pay_update", // HRAPI-7 ◂
       "hr_pay_adjustments_create", "hr_pay_adjustments_approve", "hr_pay_adjustments_reject", "hr_pay_adjustments_delete", "hr_pay_adjustments_move", "hr_pay_adjustments_give_back", "hr_pay_adjustments_give_back_period", // HRAPI-8 ◂
       "hr_stock_charges_create", "hr_stock_charges_withdraw", "hr_stock_charges_withdraw_mine", "hr_stock_charges_mark_repaid", "hr_stock_charges_mine", "hr_opening_ytd_update", "hr_opening_ytd_none", "hr_opening_ytd_bulk_update", // HRAPI-8 ◂
+      // HRAPI-9 ▸ ไฟล์โอน · แบบยื่น · 50 ทวิ · หนังสือรับรองเงินเดือน (เสนอให้คนยืนยัน — ดาวน์โหลดไฟล์ไม่มีเครื่องมือ) ◂
+      "hr_bank_settings_get", "hr_bank_files_create", "hr_bank_profile_update", "hr_bank_presets_create", "hr_bank_presets_delete",
+      "hr_filings_create", "hr_filing_profile_update", "hr_filing_person_update", "hr_tax_certs_list", "hr_tax_certs_create", "hr_tax_certs_create_bulk", "hr_tax_certs_void",
+      "hr_salary_certs_create", "hr_salary_certs_reject", "hr_salary_certs_void",
     ],
     systems: ["HR"],
   },
