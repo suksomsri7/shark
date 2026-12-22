@@ -83,7 +83,12 @@ let sqlFault: ((q: Sql) => boolean) | null = null;
       const text = typeof c === "string" ? c : String(c?.text ?? "");
       const vals = Array.isArray(a[1]) ? a[1] : typeof c === "object" && Array.isArray(c?.values) ? (c.values as unknown[]) : [];
       sqlTap?.({ text, vals });
-      if (sqlFault?.({ text, vals }) && typeof a[a.length - 1] !== "function") return Promise.reject(new Error("qc_k13c_injected"));
+      if (sqlFault?.({ text, vals })) {
+        // แก้เชิงกลไก (ผู้สร้าง c1): นอกธุรกรรม pg.Pool เรียก client.query แบบ callback ⇒ ต้องส่ง error ทาง callback (เดิมนับ hit แต่ไม่ล้มจริง)
+        const cb = a[a.length - 1], err = new Error("qc_k13c_injected");
+        if (typeof cb !== "function") return Promise.reject(err);
+        process.nextTick(cb as AnyFn, err); return undefined;
+      }
     }
     return orig.apply(this, a);
   };
