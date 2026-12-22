@@ -7,7 +7,7 @@
 // ผู้เรียก mount เฉพาะตอนเปิด (ปิด = unmount ⇒ เปิดใหม่ต้องอ่านใหม่)
 // ข้อความผ่าน i18n · สีจากธีม · JS ล้วน
 import { useCallback, useRef, useState, type ReactNode } from "react";
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, View, type StyleProp, type ViewStyle } from "react-native";
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, View, useWindowDimensions, type StyleProp, type ViewStyle } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Text } from "@/src/components/ui/text";
 import { Icon, Sheet, SysBadge } from "@/src/components/airy";
@@ -92,6 +92,8 @@ export function FullCardSheet({
   const { c } = useTheme();
   const t = useT();
   const insets = useSafeAreaInsets();
+  /** จอเตี้ย (แนวนอน) = ชีตชิดขอบบน ให้ช่องอ่านสูงที่สุด */
+  const low = useWindowDimensions().height < 480;
   /** เนื้อหาที่อ่านครบแล้ว (ตัวข้อความเอง — เปลี่ยน = ต้องอ่านใหม่) */
   const [readOf, setReadOf] = useState<string | null>(null);
   const plan = item?.type === "plan" ? item : null;
@@ -115,7 +117,7 @@ export function FullCardSheet({
   const id = (read_: string, confirm_: string) => `${testID}-${mode === "confirm" ? confirm_ : read_}`;
 
   return (
-    <Sheet visible onClose={busy ? undefined : onClose} testID={testID} top={56 + insets.top} fit={!long}>
+    <Sheet visible onClose={busy ? undefined : onClose} testID={testID} top={low ? 4 : 56 + insets.top} fit={!long}>
       <View style={long ? styles.fill : styles.shrink}>
         {mode === "confirm" ? <Text style={[styles.big, { color: c.text }]}>{t("sec.room.c2.title")}</Text> : null}
         <View style={styles.head}>
@@ -129,7 +131,7 @@ export function FullCardSheet({
             {origin}
           </Text>
         ) : null}
-        <Text style={[styles.cap, { color: c.textMuted }]}>{context ? `${context} · ${lead}` : lead}</Text>
+        {low || (plan && !shown) ? null : <Text style={[styles.cap, { color: c.textMuted }]}>{context ? `${context} · ${lead}` : lead}</Text>}
         {note ? <Text testID={`${testID}-servernote`} style={[styles.box, { color: c.warn.fg, backgroundColor: c.warn.bg }]}>{note}</Text> : null}
         {!shown ? (
           <View style={[glassStyle(c, radii.k + 4), styles.scroll, long ? styles.fill : null, styles.scrollIn]}>
@@ -187,14 +189,14 @@ export function FullCardSheet({
         {error ? <Text testID={`${testID}-error`} style={[styles.box, { color: c.warn.fg, backgroundColor: c.warn.bg }]}>{error}</Text> : null}
         <View style={[styles.acts, { paddingBottom: insets.bottom }]}>
           <Pressable testID={id("close", "cancel")} accessibilityRole="button" disabled={busy} onPress={onClose} style={[glassStyle(c, size.iconBtn / 2), styles.btn]}>
-            <Text style={[styles.btnT, { color: c.text }]}>{mode === "confirm" ? t("sec.room.c2.cancel") : t("sec.inbox.detail.close")}</Text>
+            <Text style={[styles.btnT, { color: c.text }]} numberOfLines={1}>{mode === "confirm" ? t("sec.room.c2.cancel") : t("sec.inbox.detail.close")}</Text>
           </Pressable>
           {onReject ? (
             (() => {
               const rejOff = busy || state === "gone" || !(item.canApprove || dead);
               return (
-                <Pressable testID={`${testID}-reject`} accessibilityRole="button" accessibilityState={{ disabled: rejOff }} disabled={rejOff} onPress={onReject} style={[glassStyle(c, size.iconBtn / 2), styles.btn]}>
-                  <Text style={[styles.btnT, { color: rejOff ? c.btnOff.fg : c.text }]}>{t("sec.inbox.reject")}</Text>
+                <Pressable testID={`${testID}-reject`} accessibilityRole="button" accessibilityState={{ disabled: rejOff }} disabled={rejOff} onPress={onReject} style={[glassStyle(c, size.iconBtn / 2), styles.btn, styles.rej]}>
+                  <Text style={[styles.btnT, { color: rejOff ? c.btnOff.fg : c.text }]} numberOfLines={1}>{t("sec.inbox.reject")}</Text>
                 </Pressable>
               );
             })()
@@ -242,7 +244,8 @@ const styles = StyleSheet.create({
   hint: { flexDirection: "row", alignItems: "center", gap: 6, borderRadius: radii.k + 2, paddingVertical: 7, paddingHorizontal: 12, marginTop: 10 },
   hintT: { flex: 1, minWidth: 0, fontSize: 13, lineHeight: 19, fontWeight: "600" },
   acts: { flexDirection: "row", gap: 8, marginTop: 12 },
-  btn: { flex: 1, height: size.iconBtn, borderRadius: size.iconBtn / 2, alignItems: "center", justifyContent: "center", paddingHorizontal: 8 },
-  main: { flex: 1.6 },
+  btn: { flex: 1, height: size.iconBtn, borderRadius: size.iconBtn / 2, alignItems: "center", justifyContent: "center", paddingHorizontal: 4 },
+  rej: { flex: 1.2 },
+  main: { flex: 1.7 },
   btnT: { fontSize: T.sub + 1, fontWeight: "600" },
 });
