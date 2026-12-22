@@ -41,7 +41,7 @@ import { scheduleOnRN } from "react-native-worklets";
 import { Text } from "@/src/components/ui/text";
 import { Icon, IconBtn, type IconName } from "@/src/components/airy";
 import { useAuth } from "@/src/lib/auth-context";
-import { useZoneBadgeCounts } from "@/src/api/secretary";
+import { BIZ_SETTING_ROLES, useZoneBadgeCounts } from "@/src/api/secretary";
 import { useT, type I18nKey } from "@/src/i18n";
 import { F, bgImage, linear, shadow, useTheme, type ZoneKey } from "@/src/theme/index";
 import { size, type as T } from "@/src/theme/tokens";
@@ -99,6 +99,8 @@ export function SecTopBar(props: SecTopBarProps) {
   const { zone, badges, testID = "sec-top", showPlus = true, helpOn = false, onPlus, plusLabel, activePath, inPanel = false } = props;
   const { c } = useTheme();
   const rail = useContext(RailCtx);
+  const { tenants, activeTenantId } = useAuth();
+  const canSystems = BIZ_SETTING_ROLES.includes(tenants.find((x) => x.tenantId === activeTenantId)?.role ?? ""); // ⊞ เปิด/ปิดระบบ = เจ้าของ/ผู้จัดการ
   const inSettings = usePathname().startsWith("/secretary/settings");
   const t = useT();
   const router = useRouter();
@@ -237,6 +239,11 @@ export function SecTopBar(props: SecTopBarProps) {
               else if (zone !== "calendar") router.push(plus.path);
             }}
           />
+        ) : null}
+        {canSystems ? (
+          <Pressable testID="sec-rail-systems" accessibilityRole="button" accessibilityLabel={t("bizset.sys.title")} hitSlop={3} onPress={() => switcher.open("catalog")} style={styles.btn}>
+            <Icon name="grid" color={c.tab.fg} />
+          </Pressable>
         ) : null}
         <Pressable testID="sec-rail-settings" accessibilityRole="button" accessibilityLabel={t("sec.title.settings")} hitSlop={3} accessibilityState={{ selected: inSettings }} onPress={() => router.navigate("/secretary/settings")} style={[styles.btn, inSettings && { backgroundColor: c.accent }]}>
           <Icon name="settings" color={inSettings ? c.onAccent : c.tab.fg} />

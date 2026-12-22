@@ -22,7 +22,7 @@
 //   · badge ทีม/ปฏิทิน · ลากจัดได้ · แตะ = จอ native ของโซน + ปิดแผ่น) · ช่อง "home" ชื่อ "Dashboard" ไอคอน grid
 //   ตารางเว้นที่เหนือแถวแรก GRID_TOP (badge ของช่องแถวแรกเคยโดน ScrollView ตัดขอบบน · รวมตอนช่องถูกยกขยาย 1.18 ในโหมดจัดลำดับ)
 //   ข้อความ "ยังไม่ได้เปิดระบบ" = ไม่มีช่องที่เป็นระบบของร้าน (ไม่นับช่องในตัว)
-// 22 ธ.ค. (เจ้าของสั่ง): ⚙ ต่อกิจการ(ที่กล่าวถึงข้างบน/ข้างล่าง)ถูกถอดแล้ว — ตั้งค่ารวมอยู่หน้าเดียว /secretary/settings (โทรศัพท์ = ปุ่ม "ตั้งค่า" ท้ายแผ่น)
+// 22 ธ.ค. (เจ้าของสั่ง): ⚙ ต่อกิจการ(ที่กล่าวถึงข้างบน/ข้างล่าง)ถูกถอดแล้ว — ตั้งค่ารวมอยู่หน้าเดียว /secretary/settings (โทรศัพท์ = ปุ่ม "ตั้งค่า" ท้ายแผ่น) · ▦ ต่อกิจการก็ถอด → เหนือ ⚙ บนราง / ท้ายแผ่นบนโทรศัพท์ (กิจการที่ใช้อยู่)
 // 12 ธ.ค. (เจ้าของอนุมัติภาพ biz-switch-v2 · /root/mockups/biz-switch-v2/v2.png):
 //   ① หัว "ระบบของร้าน" เหลือปุ่ม ⇄ อย่างเดียว (⚙ ย้ายไปแถวกิจการใน ②)
 //   ② ไม่มีแถว "‹ เปลี่ยนกิจการ" (กลับ ① = แตะไอคอนกิจการบนแผ่น/ปัดขึ้นแล้วเปิดใหม่) · ไม่มีวงกลมเลือก (ที่ใช้อยู่ = กรอบเข้ม)
@@ -64,7 +64,7 @@ export type PanelOpen = { bar?: SecTopBarProps; measure?: (cb: (r: BarRect) => v
 export type PanelDrag = { progress: SharedValue<number>; travel: SharedValue<number>; settle: (open: boolean) => void };
 /** โหมดจัดลำดับแถบบน (12 ธ.ค. แบบ A): Host วาดแถบดำ "ลากไอคอนเพื่อจัดลำดับ · เสร็จ" ใต้แถบบน + พื้นมืดใต้นั้น (แตะ = เสร็จ) · null = ปิด */
 export type EditOverlay = { measure: (cb: (r: BarRect) => void) => void; onDone: () => void } | null;
-/** open(view | PanelOpen) — เปิดที่หน้ากิจการเสมอ (12 ธ.ค. รอบ 2) */
+/** open(view | PanelOpen) — ปริยาย = หน้ากิจการ · open("catalog") = เปิด/ปิดระบบของกิจการที่ใช้อยู่ (22 ธ.ค. · ปุ่ม ⊞ เหนือ ⚙ บนราง) */
 type Switcher = { open: (v?: SheetView | PanelOpen) => void; begin: (o: PanelOpen) => void; close: () => void; visible: boolean; drag: PanelDrag | null; edit: (o: EditOverlay) => void };
 const Ctx = createContext<Switcher | null>(null);
 const NOOP: Switcher = { open: () => {}, begin: () => {}, close: () => {}, visible: false, drag: null, edit: () => {} };
@@ -122,8 +122,7 @@ export function BusinessSwitcherHost({ children }: { children?: ReactNode }) {
   );
   const open = useCallback(
     (v?: SheetView | PanelOpen) => {
-      void v;
-      setStart("switch");
+      setStart(v === "catalog" ? "catalog" : "switch");
       place(isOpts(v) ? v : undefined);
       setMounted(true);
       setVisible(true);
@@ -240,11 +239,6 @@ function TopPanel({
   const [overflow, setOverflow] = useState(false);
   useLekaaSuppress(true); // แผ่นเปิดอยู่ = ซ่อนปุ่มลอย Lekaa (ไม่บังแผ่น)
 
-  // เปิดแผ่นใหม่ = เริ่มที่หน้ากิจการ
-  useEffect(() => {
-    if (visible) setView(startView);
-  }, [visible, startView]);
-
   // ── ③ เปิด/ปิดระบบ (12 ธ.ค.) ──
   const [cat, setCat] = useState<{ tenantId: string; name: string } | null>(null);
   const [catItems, setCatItems] = useState<CatalogItem[] | null>(null);
@@ -272,6 +266,15 @@ function TopPanel({
       })
       .catch((e) => setCatErr(apiErrorText(e)));
   }, []);
+  const active = tenants.find((x) => x.tenantId === activeTenantId);
+  const activeName = active?.name ?? "";
+  // เปิดแผ่นใหม่ = เริ่มที่หน้ากิจการ (หรือหน้าเปิด/ปิดระบบ เมื่อเปิดจากปุ่ม ⊞)
+  useEffect(() => {
+    if (!visible) return;
+    if (startView === "catalog" && activeTenantId) openCatalog(activeTenantId, activeName);
+    else setView("switch");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [visible, startView]);
   const toggleSystem = useCallback(
     (x: CatalogItem, on: boolean) => {
       if (!cat) return;
@@ -380,7 +383,8 @@ function TopPanel({
                     hitSlop={6}
                     onPress={() => {
                       setConfirmOff(null);
-                      setView("switch");
+                      if (startView === "catalog") closeAll(); // เข้าจากปุ่ม ⊞ ตรง ๆ = กลับไปจอเดิม
+                      else setView("switch");
                     }}
                     style={[styles.round, { backgroundColor: c.chip.bg }]}
                   >
@@ -427,7 +431,6 @@ function TopPanel({
                   {tenants.map((row) => {
                     const on = row.tenantId === activeTenantId;
                     const rk = ROLE_KEYS[row.role];
-                    const admin = BIZ_SETTING_ROLES.includes(row.role);
                     return (
                       <Pressable
                         testID={`sec-switch-tenant-${row.tenantId}`}
@@ -446,18 +449,6 @@ function TopPanel({
                             {[on ? t("sec.switch.active") : null, rk ? t(rk) : row.role].filter(Boolean).join(" · ")}
                           </Text>
                         </View>
-                        {admin ? (
-                          <Pressable
-                            testID={`sec-switch-systems-${row.tenantId}`}
-                            accessibilityRole="button"
-                            accessibilityLabel={t("sec.switch.systems", { name: row.name })}
-                            hitSlop={4}
-                            onPress={() => openCatalog(row.tenantId, row.name)}
-                            style={[styles.round, { backgroundColor: c.chip.bg }]}
-                          >
-                            <Icon name="grid" size={18} color={c.text} />
-                          </Pressable>
-                        ) : null}
                       </Pressable>
                     );
                   })}
@@ -467,6 +458,12 @@ function TopPanel({
                   </Pressable>
                   {/* 22 ธ.ค.: ⚙ ต่อกิจการเอาออก — ตั้งค่ามีทางเข้าเดียว (จอกว้าง = ⚙ ล่างสุดของราง · โทรศัพท์ = ปุ่มนี้) */}
                   <View style={styles.foot}>
+                    {!wide && active && BIZ_SETTING_ROLES.includes(active.role) ? (
+                      <Pressable testID="sec-switch-systems" accessibilityRole="button" accessibilityLabel={t("sec.switch.systems", { name: activeName })} hitSlop={8} onPress={() => openCatalog(active.tenantId, activeName)} style={styles.out}>
+                        <Icon name="grid" size={14} color={c.text} />
+                        <Text style={[styles.outT, { color: c.text }]}>{t("bizset.sys.title")}</Text>
+                      </Pressable>
+                    ) : null}
                     {wide ? null : (
                       <Pressable testID="sec-switch-settings" accessibilityRole="button" hitSlop={8} onPress={() => go("/secretary/settings")} style={styles.out}>
                         <Icon name="settings" size={14} color={c.text} />
@@ -549,7 +546,7 @@ const styles = StyleSheet.create({
   reBar: { position: "absolute", top: 6, flexDirection: "row", alignItems: "center", justifyContent: "space-between", borderRadius: 16, paddingLeft: 16, paddingRight: 8, paddingVertical: 8, gap: 10 },
   reT: { flex: 1, fontSize: T.sub, lineHeight: 20 },
   rePill: { paddingHorizontal: 16, height: 32, borderRadius: 16, alignItems: "center", justifyContent: "center" },
-  foot: { flexDirection: "row", justifyContent: "center", gap: 36, marginTop: spacing.lg },
+  foot: { flexDirection: "row", justifyContent: "center", gap: 26, flexWrap: "wrap", marginTop: spacing.lg },
   out: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, paddingVertical: spacing.sm },
   outT: { fontSize: T.cap - 1, lineHeight: 18 },
   confirm: { position: "absolute", left: 24, right: 24, top: "30%", borderRadius: 24, padding: 22, gap: 10 },
