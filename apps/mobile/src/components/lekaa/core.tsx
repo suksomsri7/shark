@@ -24,7 +24,8 @@ import { shadow, useTheme } from "@/src/theme/index";
 import { size as SZ } from "@/src/theme/tokens";
 import { LekaaLogo } from "./LekaaLogo";
 
-/** 22 ธ.ค. (เจ้าของสั่ง "เอา icon Leka มุมล่างขวาออกก่อน"): ปิดปุ่มลอยชั่วคราว — เปิดคืน = true · ปุ่มในแถวช่องพิมพ์ (LekaaFabSlot) ไม่เกี่ยว */
+/** 22 ธ.ค. (เจ้าของสั่ง "เอา icon Leka มุมล่างขวาออกก่อน"): ปิดปุ่มลอยชั่วคราว — เปิดคืน = true
+ *  เจ้าของย้ำรอบ 2 (ภาพห้องแชทลูกค้า): ปุ่มในแถวช่องพิมพ์ (LekaaFabSlot) เอาออกด้วย ⇒ ธงเดียวปิดทั้งสองแบบ */
 export const LEKAA_FLOATING_FAB = false;
 /** ขนาดปุ่มลอย (แบบ fab6 .fab 62px) */
 export const LEKAA_FAB_SIZE = 62;
@@ -107,11 +108,11 @@ export function LekaaFabSlot({ size = SZ.inputH, style, testID = "lekaa-fab-slot
   const path = usePathname();
   const focused = useIsFocused();
   useEffect(() => {
-    if (!h || !focused) return;
+    if (!h || !focused || !LEKAA_FLOATING_FAB) return;
     h.setSlot(path, true);
     return () => h.setSlot(path, false);
   }, [h, path, focused]);
-  if (!h) return null;
+  if (!h || !LEKAA_FLOATING_FAB) return null;
   return <FabButton testID={testID} size={size} onPress={h.open} style={style} />;
 }
 

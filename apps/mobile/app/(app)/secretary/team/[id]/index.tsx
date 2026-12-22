@@ -47,7 +47,7 @@ const POLL_MS = 5_000;
 const HEAD_AV = 44;
 
 /** จอกว้าง: ฝังในคอลัมน์ขวาของหน้ารายการทีม (SplitView) — id มาจาก prop · ไม่มีปุ่มย้อน · ไม่ห่อ AiryScreen ซ้ำ */
-export type TeamRoomEmbed = { id: string; onClose: () => void };
+export type TeamRoomEmbed = { id: string; onClose: () => void; listHidden: boolean; onToggleList: () => void };
 
 function RoomFrame({ embedded, testID, children }: { embedded: boolean; testID: string; children: ReactNode }) {
   if (!embedded) return <AiryScreen testID={testID}>{children}</AiryScreen>;
@@ -258,7 +258,7 @@ export default function TeamRoomScreen({ embed }: { embed?: TeamRoomEmbed } = {}
     <RoomFrame embedded={!!embed} testID="team-room">
       <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === "ios" ? "padding" : undefined}>
         <View style={styles.bar}>
-          {embed ? null : <IconBtn testID="team-room-back" icon="chevron-left" label={t("team.room.back")} onPress={back} />}
+          {embed ? <IconBtn testID="split-toggle" icon="sidebar" label={t(embed.listHidden ? "split.showList" : "split.hideList")} onPress={embed.onToggleList} /> : <IconBtn testID="team-room-back" icon="chevron-left" label={t("team.room.back")} onPress={back} />}
           <Pressable testID="team-room-head" accessibilityRole="button" accessibilityLabel={t("team.room.menu")} onPress={() => thread && setMenu(true)} style={styles.head}>
             {group ? <GroupAvatar size={HEAD_AV} threadId={thread?.id} photoFileId={thread?.photoFileId} /> : <Avatar name={thread?.name ?? ""} seed={thread?.peer?.userId ?? id} size={HEAD_AV} />}
             <View style={styles.headX}>

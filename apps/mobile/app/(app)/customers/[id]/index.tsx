@@ -86,7 +86,7 @@ const PUSH_REASON_KEY: Record<CustomerPushReason, "cust.push.helper" | "cust.pus
 };
 
 /** จอกว้าง: ฝังในคอลัมน์ขวาของหน้ารายการ (SplitView) — id มาจาก prop ไม่ใช่ route · ไม่มีปุ่มย้อน · ไม่ห่อ AiryScreen ซ้ำ */
-export type CustomerRoomEmbed = { id: string; systemId?: string | null; onClose: () => void };
+export type CustomerRoomEmbed = { id: string; systemId?: string | null; onClose: () => void; listHidden: boolean; onToggleList: () => void };
 
 function RoomFrame({ embedded, testID, children }: { embedded: boolean; testID: string; children: ReactNode }) {
   if (!embedded) return <AiryScreen testID={testID}>{children}</AiryScreen>;
@@ -391,7 +391,7 @@ export default function CustomerRoomScreen({ embed }: { embed?: CustomerRoomEmbe
       <RoomFrame embedded={!!embed} testID="cust-room">
         <View style={styles.pad}>
           <View style={styles.bar}>
-            {embed ? null : <IconBtn testID="cust-room-back" icon="chevron-left" label={t("cust.back")} onPress={back} />}
+            {embed ? <IconBtn testID="split-toggle" icon="sidebar" label={t(embed.listHidden ? "split.showList" : "split.hideList")} onPress={embed.onToggleList} /> : <IconBtn testID="cust-room-back" icon="chevron-left" label={t("cust.back")} onPress={back} />}
           </View>
           <Glass testID="cust-room-gone" style={styles.gone}>
             <Text style={[styles.goneT, { color: c.text }]}>{t(gone === "denied" ? "cust.denied.title" : "cust.room.notFound")}</Text>
@@ -406,7 +406,7 @@ export default function CustomerRoomScreen({ embed }: { embed?: CustomerRoomEmbe
       <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === "ios" ? "padding" : undefined}>
         <View style={styles.pad}>
           <View style={styles.bar}>
-            {embed ? null : <IconBtn testID="cust-room-back" icon="chevron-left" label={t("cust.back")} onPress={back} />}
+            {embed ? <IconBtn testID="split-toggle" icon="sidebar" label={t(embed.listHidden ? "split.showList" : "split.hideList")} onPress={embed.onToggleList} /> : <IconBtn testID="cust-room-back" icon="chevron-left" label={t("cust.back")} onPress={back} />}
             <View style={styles.center}>
               <Text style={[styles.name, { color: c.text }]} numberOfLines={1}>
                 {name}

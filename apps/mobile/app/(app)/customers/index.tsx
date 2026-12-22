@@ -292,6 +292,8 @@ export default function CustomersScreen() {
 
   // จอกว้าง = 2 คอลัมน์: แตะแถว = เปิดห้องในคอลัมน์ขวา (ไม่เปลี่ยนหน้า) · จอโทรศัพท์ = เข้าห้องเต็มจอเหมือนเดิม
   const [sel, setSel] = useState<string | null>(null);
+  /** ซ่อนรายการ = ห้องเต็มจอ (ปุ่มในหัวห้อง) */
+  const [listHidden, setListHidden] = useState(false);
   const open = (x: ConvItem) => (wide ? setSel(x.id) : openFull(x));
   // เปลี่ยนระบบแชท = ห้องที่เปิดค้างเป็นของระบบเดิม ⇒ ปิด
   useEffect(() => setSel(null), [systemId]);
@@ -469,7 +471,8 @@ export default function CustomersScreen() {
         <SplitView
           testID="cust-split"
           list={list}
-          detail={sel ? <CustomerRoomScreen key={`${systemId ?? ""}:${sel}`} embed={{ id: sel, systemId, onClose: () => setSel(null) }} /> : null}
+          listHidden={listHidden && !!sel}
+          detail={sel ? <CustomerRoomScreen key={`${systemId ?? ""}:${sel}`} embed={{ id: sel, systemId, onClose: () => setSel(null), listHidden, onToggleList: () => setListHidden((v) => !v) }} /> : null}
         />
       ) : (
         list
