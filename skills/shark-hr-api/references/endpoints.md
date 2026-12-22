@@ -2,7 +2,7 @@
 
 Generated from the operation registry by `scripts/gen-hr-api-docs.mts` (`--check` covers this file too). Do not edit by hand.
 
-Base URL: `https://shark.in.th/api/v1/hr`. 69 operations. Full prose, field tables and curl examples: `docs/api/HR-API.md` (also served at `https://shark.in.th/developers/hr.md`). Machine readable contract: `/api/v1/hr/openapi.json`.
+Base URL: `https://shark.in.th/api/v1/hr`. 85 operations. Full prose, field tables and curl examples: `docs/api/HR-API.md` (also served at `https://shark.in.th/developers/hr.md`). Machine readable contract: `/api/v1/hr/openapi.json`.
 
 ## Read operations
 
@@ -42,6 +42,22 @@ Safe to call at any time. No `Idempotency-Key`, nothing is written. Payslip and 
 | `leavePresets.list` | `GET /leave-policies/presets` | `hr.settings.read` | `hr_leave_presets_list` | - |
 | `lifecycleBoards.list` | `GET /settings/lifecycle/boards` | `hr.settings.read` | `hr_lifecycle_boards_list` | - |
 | `apiKeys.list` | `GET /api-keys` | `hr.settings.read` | `hr_api_keys_list` | - |
+| `payrollRuns.list` | `GET /payroll/runs` | `hr.payrun.read` | `hr_payroll_runs_list` | report rate, audited when it carries pay data |
+| `payrollRuns.get` | `GET /payroll/runs/{runId}` | `hr.payrun.read` | `hr_payroll_runs_get` | report rate, audited when it carries pay data |
+| `payrollRuns.employee` | `GET /payroll/runs/{runId}/employees/{employeeId}` | `hr.payrun.read` | `hr_payroll_runs_employee_get` | report rate, audited when it carries pay data |
+| `payrollRuns.leftOut` | `GET /payroll/left-out` | `hr.payrun.read` | `hr_payroll_left_out_list` | report rate, audited when it carries pay data |
+| `salaryProfiles.list` | `GET /payroll/salary-profiles` | `hr.payrun.read` | `hr_salary_profiles_list` | report rate, audited when it carries pay data |
+| `payAdjustments.list` | `GET /payroll/adjustments` | `hr.payrun.read` | `hr_pay_adjustments_list` | report rate, audited when it carries pay data |
+| `payrollSettings.get` | `GET /payroll/settings` | `hr.payrun.read` | `hr_payroll_settings_get` | - |
+| `stockCharges.list` | `GET /payroll/stock-charges` | `hr.payrun.read` | `hr_stock_charges_list` | report rate, audited when it carries pay data |
+| `workEntries.preview` | `GET /payroll/work-entries` | `hr.payrun.read` | `hr_payroll_work_entries_list` | report rate, audited when it carries pay data |
+| `attendanceDeductions.list` | `GET /payroll/attendance-deductions` | `hr.payrun.read` | `hr_attendance_deductions_list` | report rate, audited when it carries pay data |
+| `attendanceDeductions.get` | `GET /payroll/attendance-deductions/{adjustmentId}` | `hr.payrun.read` | `hr_attendance_deductions_get` | - |
+| `bankFiles.list` | `GET /payroll/runs/{runId}/bank-files` | `hr.payrun.read` | `hr_bank_files_list` | report rate, audited when it carries pay data |
+| `filings.list` | `GET /payroll/filings` | `hr.payrun.read` | `hr_filings_list` | report rate, audited when it carries pay data |
+| `taxCerts.summary` | `GET /payroll/tax-certs/summary` | `hr.payrun.read` | `hr_tax_certs_summary` | report rate, audited when it carries pay data |
+| `salaryCerts.list` | `GET /payroll/salary-certs` | `hr.payrun.read` | `hr_salary_certs_list` | report rate, audited when it carries pay data |
+| `openingYtd.list` | `GET /payroll/opening-ytd` | `hr.payrun.read` | `hr_opening_ytd_list` | report rate, audited when it carries pay data |
 
 ## Write operations
 
@@ -99,3 +115,5 @@ These exist only as MCP / assistant tools. A proposal does nothing until a perso
 | `hr_pin_clear` | `pin.clear` | `hr.employee.write` | two steps | Clear the clock-in code of a working employee. They cannot clock in or confirm themselves with it until a manager sets a new one on screen; it can never be read or set through the API. |
 | `hr_employees_offboard` | `employees.offboard` | `hr.employee.write` | two steps | End the employment of a working employee (also the way to remove somebody from the staff list: reasonCode OTHER). Clears the clock-in code and the app access as the shop is set, cancels leave, shift swaps and shifts after the last day and starts the offboarding checklist. Pay is worked out up to the last day. |
 | `hr_api_keys_revoke` | `apiKeys.revoke` | `hr.settings.write` | two steps | Revoke an API key of this HR system. It stops working at once and cannot be turned on again. A key cannot propose its own revocation. |
+| `hr_payroll_work_entries_build` | `workEntries.build` | `hr.payroll.write` | one step | Pull the work hours of a payroll period again from the roster, clock-ins, leaves and holidays, for the whole shop or one branch. The stored hours of those employees are replaced; days that did not change stay as they are. Payroll of a period reads these hours, so a draft run must be recalculated afterwards. Refused once payroll of the period is approved. An API key can only propose it; a person who can see pay must confirm. |
+| `hr_payroll_runs_confirm_branch` | `payrollRuns.confirmBranch` | `hr.payroll.write` | one step | Record that the work hours of one branch in a draft payroll run (engine 2) were checked. It does not change hours or pay and does not block approval; recalculating the run clears it. Only the owner or the manager of that branch can confirm. An API key can only propose it. |
