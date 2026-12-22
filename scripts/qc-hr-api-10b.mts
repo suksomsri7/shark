@@ -10,7 +10,7 @@ import { at, delta, isErr, mods, rollback, snap, world } from "./qc-hr-api-10-li
 const SUITE = "qc-hr-api-10b";
 const SLUG_PREFIX = "qc-hr-api10b-";
 /** ข้อของไฟล์แพลตฟอร์ม (ai/secretary/teach.ts · learn.ts · ai/service.ts) ที่ใบรวมต้องแก้ก่อน (F1) — เปิดด้วย QC_HR_INTEGRATED=1 · 🔴 ใบรวม: แก้แล้วเปลี่ยนบรรทัดนี้เป็น true */
-const INTEGRATED = process.env.QC_HR_INTEGRATED === "1";
+const INTEGRATED = true; // HRAPI-INT-2: platform edits are in
 const TW: [string, string][] = [
   ["leaveNew", "me.leaves.create (staff, half day, reason): PENDING + approval request, exactly the screen's rows"], ["leaveOwn", "me.leaves.create (shop owner): approved at once, quota used, card said so"],
   ["leaveCxl", "me.leaves.cancel (waiting)"], ["leaveOwnCxl", "me.leaves.cancel (owner, approved): quota refunded at once, card said so"],

@@ -59,6 +59,8 @@ function maskSummary(raw: unknown, max = SUMMARY_MAX): string {
 }
 /** HRAPI-0 รอบแก้ (B3) ▸ การ์ดของ kind `hr.*` = ทุกช่องที่จะเขียน (≤ 1,500 ตัว · hr/api/card.ts) — กล่องนี้กดอนุมัติได้เลย จึงห้ามตัดเงียบ · kind อื่นคงเดิม ◂ */
 const summaryMaxOf = (kind: string): number => (kind.startsWith("hr.") ? 2000 : SUMMARY_MAX);
+/** HRAPI-INT-2 (9-FIX FIX-4) ▸ ผู้ที่กดอนุมัติงานบุคคลใบนี้ได้ต้องอ่านเลขเต็มก่อนกด (เลขบัญชี/เลขนายจ้างขึ้นต้น 0 ถูกปิดเหมือนเบอร์โทร) — กดไม่ได้ หรือ kind อื่น = ปิดบังเหมือนเดิม ◂ */
+const cardFor = (kind: string, summary: unknown, canApprove: boolean): string => (canApprove && kind.startsWith("hr.") ? String(summary ?? "").slice(0, summaryMaxOf(kind)) : maskSummary(summary, summaryMaxOf(kind)));
 
 type Tenancy = { tenantId: string; tenantName: string; m: MembershipCtx };
 
@@ -145,7 +147,7 @@ async function tenantItems(t: Tenancy, userId: string, kind: "proposal" | "plan"
       id: p.id,
       roomId,
       conversationId: p.conversationId,
-      summary: maskSummary(p.summary, summaryMaxOf(p.kind)),
+      summary: cardFor(p.kind, p.summary, canApprove),
       kind: p.kind,
       risk: p.risk,
       createdAt: p.createdAt,

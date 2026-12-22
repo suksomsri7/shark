@@ -17,6 +17,7 @@ import { prisma, tenantDb } from "@/lib/core/db";
 import { isPhonePlaceholderEmail } from "@/lib/core/phone-auth";
 import { logOps } from "@/lib/core/ops";
 import * as crmSvc from "@/lib/modules/crm";
+import { isHrSelfKind } from "@/lib/modules/hr/api/tools"; // HRAPI-INT-2 ◂
 import { memberToolOps } from "@/lib/modules/member/api/tools";
 import { posToolOps } from "@/lib/modules/pos/api/tools";
 import { accountToolOps } from "../account-ops";
@@ -179,6 +180,7 @@ export async function rejectWithNote(
     return true;
   });
   if (!done) return { ok: false, error: "not_pending", message: MSG.not_pending }; // แพ้การแข่ง (มีคนอนุมัติ/ปิดก่อน)
+  if (isHrSelfKind(row.kind)) return { ok: true }; // HRAPI-INT-2 (10-FIX F1) ▸ งานของตัวพนักงานเอง: เหตุผล/ยอดที่พิมพ์ตอนตีกลับไม่เข้าชุดฝึก ความจำของร้าน หรือบทเรียน ◂
 
   await recordOutcome(ctx.tenantId, { proposalId: row.id, conversationId: row.conversationId, kind: row.kind, outcome: "REJECTED", note, before: isRec(row.payload) ? row.payload.input : undefined });
   if (!rule) return { ok: true };

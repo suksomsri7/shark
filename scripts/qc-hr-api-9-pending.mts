@@ -9,7 +9,7 @@ import { NID, PAYER, world } from "./qc-hr-api-9-lib.mjs";
 
 const SUITE = "qc-hr-api-9-pending";
 const SLUG_PREFIX = "qc-hr-api9p-";
-const ON = process.env.QC_INTEGRATED === "1";
+const ON = process.env.QC_INTEGRATED !== "0"; // HRAPI-INT-2: platform edits are in — enforced by default
 const CHECKS = `
 INT4|C|[db] inbox DTO for the OWNER who may approve: payer account starting with 0, employer SSO account starting with 0 and a preset constant starting with 0 are readable in full (not masked as phone numbers)
 INT5|C|[db] OWNER sends 5 HR proposals back with a reason (once only / remember as rule): AiTrainingSample and AiLesson rows hold no account number, tax id, employer or signer name, employee name, void reason or amount; no "before" copy

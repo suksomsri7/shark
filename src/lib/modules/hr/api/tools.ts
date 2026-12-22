@@ -92,7 +92,7 @@ export function isHrPayTool(name: string): boolean {
   return !!op && (op.tool!.skill === "hr_payroll" || isHrPayOp(op) || op.hr.person);
 }
 /** เครื่องมือเขียนมือของ HR ที่ตอบเรื่องเงิน/เรื่องส่วนตัว (ไม่อยู่ในทะเบียน op) */
-const SECRET_HAND_TOOLS: ReadonlySet<string> = new Set(["hr_labor_percent", "hr_flag_pattern", "hr_decide_leave", "hr_leave_balance"]);
+const SECRET_HAND_TOOLS: ReadonlySet<string> = new Set(["hr_labor_percent", "hr_flag_pattern", "hr_decide_leave", "hr_leave_balance", "pending_leaves"]);
 /** เครื่องมือ HR ที่มีเรื่องเงินหรือเรื่องส่วนตัวของคน (HRAPI-INT) — เทิร์นที่ใช้ = ไม่เข้าชุดฝึกโมเดล (ai/service.ts) · เจตนาที่ลูกข่าย MCP พิมพ์มา = ไม่เก็บ (mcp/call-log.ts) */
 export function isHrSecretTool(name: string): boolean {
   if (SECRET_HAND_TOOLS.has(name) || isHrPayTool(name)) return true;

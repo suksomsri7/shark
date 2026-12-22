@@ -19,6 +19,7 @@ import { json, mcpConversation, mcpKeyEnabled, negotiateProtocolVersion, readMcp
 import { logMcpCall } from "./call-log";
 import { annotationsOf, filterFromUrl, listSurface, surfaceVerdict, type McpKeyCtx, type McpSurfaceFilter } from "./tools";
 import { clientOf } from "./call-log";
+import { isHrSecretTool } from "@/lib/modules/hr/api/tools"; // HRAPI-INT-2 ◂
 import { FEEDBACK_TOOLS, FEEDBACK_TOOL_NAMES, bkkDateTime, captureInternalError, feedbackCaseStatus, isInternalError, openFeedbackCase, type FeedbackKey, type FeedbackOutcome } from "./feedback";
 
 export const LEKA_SERVER_INFO = { name: "leka", title: "Leka", version: "1.0.0" };
@@ -147,6 +148,7 @@ async function handleRpc(req: Request, id: JsonRpcId, method: string, params: Re
   const argsObj = rawArgs && typeof rawArgs === "object" && !Array.isArray(rawArgs) ? { ...(rawArgs as Record<string, unknown>) } : null;
   const intent = argsObj?.intent;
   if (argsObj) delete argsObj.intent; // intent เป็นของชั้น MCP — ไม่ถึงเครื่องมือ (เครื่องมือแจ้งทีมได้รับแยกต่างหาก)
+  const caseIntent = isHrSecretTool(name) ? null : intent; // HRAPI-INT-2 ▸ เรื่องแจ้งทีมอัตโนมัติไม่เก็บเจตนาของเครื่องมือ HR เรื่องเงิน/ส่วนตัว (กติกาเดียวกับ call-log.ts) ◂
   const fbKey: FeedbackKey = { tenantId: auth.tenantId, keyId: auth.keyId, keyName: en.name, scopes: auth.scopes, systemId: auth.systemId, scopesMalformed: auth.scopesMalformed, userAgent: client.userAgent };
   const log = (r: { write: boolean; ok: boolean; errorCode?: string | null; proposalId?: string | null; caseId?: string | null; signature?: string | null }) =>
     logMcpCall({ tenantId: auth.tenantId, apiKeyId: auth.keyId, keyName: en.name, endpoint: "leka", tool: name || "(none)", latencyMs: Date.now() - t0, intent, args: argsObj ?? rawArgs ?? {}, ...client, ...r });
@@ -205,7 +207,7 @@ async function handleRpc(req: Request, id: JsonRpcId, method: string, params: Re
     } catch {}
 
     if (th.hit && isInternalError(th.e)) {
-      const cap = await captureInternalError(fbKey, name, th.e, intent);
+      const cap = await captureInternalError(fbKey, name, th.e, caseIntent);
       await log({ write, ok: false, errorCode: "internal_error", caseId: cap?.caseId ?? null, signature: cap?.signature ?? null });
       return toolResult(id, refusal("internal_error", cap?.text ?? "ระบบขัดข้อง — ลองใหม่อีกครั้ง หรือแจ้งทีมด้วย leka_report_problem"));
     }
@@ -231,7 +233,7 @@ async function handleRpc(req: Request, id: JsonRpcId, method: string, params: Re
     });
   } catch (e) {
     // ชั้น MCP เองพัง (ไม่ใช่ในเครื่องมือ) — ตอบเป็นผลของเครื่องมือที่อ่านได้ ไม่ใช่ 500 ดิบ
-    const cap = isInternalError(e) ? await captureInternalError(fbKey, name || "(none)", e, intent) : null;
+    const cap = isInternalError(e) ? await captureInternalError(fbKey, name || "(none)", e, caseIntent) : null;
     await log({ write: false, ok: false, errorCode: "internal_error", caseId: cap?.caseId ?? null, signature: cap?.signature ?? null });
     return toolResult(id, refusal("internal_error", cap?.text ?? "ระบบขัดข้อง — ลองใหม่อีกครั้ง"));
   }
