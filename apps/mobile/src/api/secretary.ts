@@ -373,14 +373,18 @@ export function normalizeFullPlan(v: unknown): FullPlan | null {
   const status = str(o.status).toUpperCase();
   if (!id) return null;
   if (!Array.isArray(o.steps)) return status && status !== "PENDING" ? { id, title: "", status, destructive: false, steps: [], origin: null } : null;
-  const steps = o.steps
-    .map((x) => rec(x))
-    .filter((x) => typeof x.summary === "string")
-    .map((x) => {
-      const kind = str(x.kind);
-      return { kind, module: str(x.module) || moduleOfKind(kind), kindLabel: strOrNull(x.kindLabel), destructive: str(x.risk).toUpperCase() === "DESTRUCTIVE", summary: x.summary as string };
-    });
-  if (steps.length === 0) return null; // แผนที่อ่านขั้นไม่ได้ = ไม่ให้อนุมัติจากชีต
+  // รอบแก้ 21 ธ.ค. (d) ▸ ปิดแบบปลอดภัย: ขั้นใดขั้นหนึ่งอ่านไม่ได้ (ไม่ใช่ object · ไม่มี summary · ไม่มีชนิด) ⇒ ถือว่ายังโหลดฉบับเต็มไม่ได้ (null —
+  //   ปุ่มอนุมัติปิด) แทนการแสดงแผนที่สั้นกว่าของจริง ◂
+  const raw = o.steps as unknown[];
+  if (raw.length === 0) return null; // แผนที่อ่านขั้นไม่ได้ = ไม่ให้อนุมัติจากชีต
+  const steps: FullPlanStep[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== "object" || Array.isArray(item)) return null;
+    const x = rec(item);
+    const kind = str(x.kind);
+    if (typeof x.summary !== "string" || !kind) return null;
+    steps.push({ kind, module: str(x.module) || moduleOfKind(kind), kindLabel: strOrNull(x.kindLabel), destructive: str(x.risk).toUpperCase() === "DESTRUCTIVE", summary: x.summary });
+  }
   return { id, title: str(o.title), status, destructive: o.hasDestructive === true || steps.some((s) => s.destructive), steps, origin: originOf(o.origin) };
 }
 
@@ -691,7 +695,7 @@ export type ApprovalItem = ProposalItem | PlanItem;
 
 /**
  * MCP มือถือ (20 ธ.ค.) ▸ ที่มาของรายการจากเซิร์ฟเวอร์ `{kind, label, name}` — `external_key` = ห้องของคีย์ API (แอปแปลเองพร้อมชื่อคีย์) ·
- *   ชนิดอื่น (เช่น `external_app` ของแอปที่เชื่อม OAuth) = แสดง `label` ของเซิร์ฟเวอร์ตรง ๆ
+ *   `external_app` = แอปที่เชื่อม OAuth (แอปแปลเองพร้อมชื่อแอป) · ชนิดที่ไม่รู้จัก = แสดง `label` ของเซิร์ฟเวอร์ตรง ๆ
  */
 /** inactive = การเชื่อมต่อถูกยกเลิก/หมดอายุแล้ว (อนุมัติไม่ได้ · ตีกลับได้) */
 export type Origin = { kind: string; label: string; name: string; inactive?: boolean };
@@ -702,8 +706,13 @@ export function originOf(v: unknown): Origin | null {
   if (!kind || !label) return null;
   return { kind, label, name: str(o.name), ...(o.inactive === true ? { inactive: true } : {}) };
 }
-/** ห้องของคีย์ API (ผู้ช่วยภายนอก) ดูจากรหัสบทสนทนา `k~<keyId>~…` */
-export const isKeyConversation = (id: string | null | undefined): boolean => typeof id === "string" && /^k~[^~]+~./.test(id);
+/** ที่มาเป็นผู้ช่วยภายนอก (คีย์ API · แอปที่เชื่อม OAuth) ⇒ ห้องของรายการนี้ดูได้อย่างเดียว */
+export const isExternalOrigin = (o: Origin | null | undefined): boolean => o?.kind === "external_key" || o?.kind === "external_app";
+/**
+ * รอบแก้ 21 ธ.ค. (b) ▸ ห้องที่คนในร้านพิมพ์ต่อไม่ได้ (ดูอย่างเดียว) = ห้องของคีย์ API `k~` + ห้องงานอัตโนมัติ `s~` —
+ *   ตรงกับเซิร์ฟเวอร์ `isNonMemberConversation` (key-room-pending.ts) ที่ตอบ 409 ให้ทั้งสองแบบ
+ */
+export const isNonMemberConversation = (id: string | null | undefined): boolean => typeof id === "string" && /^[ks]~[^~]+~[^~]+$/.test(id.trim());
 const strOrNull = (v: unknown): string | null => (typeof v === "string" && v.trim() ? v.trim() : null);
 
 const whyOf = (v: unknown): string | null => (typeof v === "string" && v.trim() ? v.trim() : Array.isArray(v) ? v.filter((x) => typeof x === "string" && x.trim()).join(" · ") || null : null);
@@ -1244,7 +1253,7 @@ export type InboxRow = {
    */
   summaryTruncated: boolean;
   summaryLength: number;
-  /** MOBILE-CARDS ▸ ต้องเปิดใบเต็มก่อนอนุมัติ (เซิร์ฟเวอร์บอก หรือกติกาเดียวกันของแอป · แผน = เสมอ) */
+  /** MOBILE-CARDS ▸ ต้องเปิดใบเต็มก่อนอนุมัติ (เซิร์ฟเวอร์บอก: หลายบรรทัด/ยาว/เบอร์-อีเมลถูกปิดของผู้ช่วยภายนอก · หรือกติกาเดียวกันของแอป · แผน = เสมอ) */
   requiresFullView: boolean;
   /** ชื่อไทยของชนิดงาน/ระบบจากเซิร์ฟเวอร์ (ใช้เมื่อแอปไม่มีคำของตัวเอง) */
   kindLabel: string | null;

@@ -47,6 +47,7 @@ const list = defineCrmOp({
   action: "crm.deal.read",
   summary: "List the deals this key can see (all pipelines unless pipelineId is given), with filters and cursor paging.",
   label: "รายการดีล",
+  tool: { name: "crm_list_deals", hint: "Use to list deals with filters (pipeline, stage, owner, status, close date). For one deal use crm_deal_360." },
   input: listQuery,
   test: "C1.10-S2.6",
   async handler({ actor, input }) {
@@ -229,6 +230,7 @@ const reassign = defineCrmOp({
   action: "crm.deal.reassign",
   summary: "Give the deal to another owner, optionally in another team.",
   label: "โอนดีล",
+  tool: { name: "crm_reassign_deal", hint: "Use to hand a deal to another salesperson (user id), optionally in another team. Needs a human to confirm." },
   input: z.object({ ownerUserId: idStr.nullable(), teamId: optId }).strict(),
   test: "C1.10-S4.4",
   async handler({ actor, params, input }) {
@@ -247,6 +249,7 @@ const setLines = defineCrmOp({
   action: "crm.deal.lines",
   summary: "Replace the product lines of a deal; the deal value is recalculated. A discount above the shop's cap waits for approval (409 approval_required).",
   label: "ตั้งรายการสินค้าในดีล",
+  tool: { name: "crm_set_deal_lines", hint: "Replaces the product lines of a deal (prices in satang); read the deal with crm_deal_360 first and send the full list. Needs a human to confirm." },
   input: z.object({ lines: z.array(line).max(200), discountBp: z.number().int().min(0).max(10_000).nullable().optional() }).strict(),
   test: "C1.10-S4.2",
   async handler({ actor, params, input }) {
@@ -301,6 +304,7 @@ const pipelinesList = defineCrmOp({
   action: "crm.deal.read",
   summary: "The pipelines of this CRM system with their stages (id, name, kind, probability, requirements) and open deal counts.",
   label: "pipeline และขั้น",
+  tool: { name: "crm_pipelines", hint: "Read the pipelines and their stages (ids, order, win probability) before moving deals or changing stages." },
   input: z.object({ includeArchived: flag }).strict(),
   test: "C1.10-S0.3",
   async handler({ actor, input }) {

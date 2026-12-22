@@ -3,7 +3,11 @@ import { requireTenant } from "@/lib/core/context";
 import { prisma } from "@/lib/core/db";
 import { listApiKeys } from "@/lib/api-keys/service";
 import { bundleLabelForScopes } from "@/lib/api-keys/scopes";
-import { revokeKeyAction, setKeyMcpGeneralAction } from "./actions";
+import { revokeConnectionAction, revokeKeyAction, setKeyMcpGeneralAction } from "./actions";
+import { OAuthConnections } from "./OAuthConnections"; // Leka MCP phase 2 ◂
+import { grantRoomsOf, listConnections } from "@/lib/oauth/grants"; // Leka MCP phase 2 ◂
+import { mcpResource, oauthOrigin } from "@/lib/oauth/config"; // Leka MCP phase 2 ◂
+import { tenantDb } from "@/lib/core/db"; // Leka MCP phase 2 ◂
 import { ApiKeyForm } from "./ApiKeyForm";
 import { LekaMcpCard } from "./LekaMcpCard"; // Leka MCP ◂
 import { publicOrigin } from "@/lib/core/origin"; // Leka MCP ◂
@@ -47,6 +51,14 @@ export default async function ApiSettingsPage() {
   const canRevoke = evaluate(m, { module: "api", action: "api.key.revoke" });
   // รอบแก้ MCP (A1) ▸ จำนวนข้อเสนอจากผู้ช่วยภายนอกที่ผู้ใช้นี้ยืนยันได้ (กติกาเดียวกับแผงผู้ช่วย/กล่องงานเข้า) ◂
   const mcpPending = (await keyRoomPendingProposals(tenantId, auth.user.id, { role: auth.active.role }, 100).catch(() => [])).length;
+  // Leka MCP phase 2 ▸ การเชื่อมแบบล็อกอิน (OAuth): ที่อยู่ตามแบบ (ไม่ใช่โดเมนของคำขอ — issuer/resource ต้องตรงกันทุกที่) · ข้อเสนอที่รอในห้องของแอปที่ผู้ใช้เชื่อม ◂
+  const oo = oauthOrigin();
+  const oauthEndpoint = oo.ok ? mcpResource(oo.origin) : null;
+  const connections = await listConnections(tenantId, { userId: auth.user.id, role: auth.active.role }).catch(() => []);
+  const grantRooms = [...(await grantRoomsOf(tenantId, auth.user.id).catch(() => new Map<string, string>())).keys()];
+  const oauthPending = grantRooms.length
+    ? await tenantDb({ tenantId }).aiProposal.count({ where: { conversationId: { in: grantRooms }, status: "PENDING", expiresAt: { gt: new Date() } } }).catch(() => 0)
+    : 0;
 
   return (
     <div className="mx-auto flex w-full max-w-2xl flex-col gap-6">
@@ -156,8 +168,13 @@ export default async function ApiSettingsPage() {
           }))}
           setMcp={setKeyMcpGeneralAction}
           canManage={canCreate}
-          pendingCount={mcpPending}
+          pendingCount={mcpPending + oauthPending}
+          oauthEndpoint={oauthEndpoint}
         />
+      </Section>
+
+      <Section title="แอปที่เชื่อมไว้ (เข้าสู่ระบบด้วยบัญชีเลขา)" card>
+        <OAuthConnections rows={connections} owner={auth.active.role === "OWNER"} revoke={revokeConnectionAction} />
       </Section>
 
       <Section title="สร้างคีย์ใหม่" card>

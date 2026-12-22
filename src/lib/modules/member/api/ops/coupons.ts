@@ -128,6 +128,7 @@ const update = defineMemberOp({
   action: "member.promo.manage",
   summary: "Change a coupon's limits, window or wording. The code and the discount type never change, because customers already hold them.",
   label: "แก้ไขคูปอง",
+  tool: { name: "member_coupon_update", hint: "Use to change a public coupon code's rules by its id (list codes with coupon_list). Amounts in satang. Needs a human to confirm." },
   input: z
     .object({
       name: couponFields.name.optional(),
@@ -161,6 +162,7 @@ const toggle = defineMemberOp({
   action: "member.promo.manage",
   summary: "Switch a coupon on or off. Off means nobody can use the code any more, including people who already have it.",
   label: "เปิด/ปิดคูปอง",
+  tool: { name: "member_coupon_toggle", hint: "Use to switch a public coupon code on or off by its id. Needs a human to confirm." },
   input: z.object({ active: z.boolean(), unitId: z.string().trim().max(40).optional() }).strict(),
   test: "M2.10-S1.1",
   async handler({ actor, params, input }) {

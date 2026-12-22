@@ -32,6 +32,8 @@ import { INTEGRATIONS_OPS } from "./ops/integrations";
 import { PORTAL_STAFF_OPS } from "./ops/portal-staff";
 import { RECORDS_DYNAMIC_OPS } from "./ops/records-dynamic";
 import { SALES_OPS } from "./ops/sales";
+// AI-COVERAGE (20 ธ.ค.) ▸ ออกใบแจ้งหนี้จากดีล · ไปป์ไลน์/ขั้น (สร้าง แก้ เพิ่ม เรียง) · แก้กิจกรรม ◂
+import { AI_COVERAGE_OPS } from "./ops/ai-coverage";
 
 export * from "./op";
 
@@ -68,6 +70,7 @@ export const CRM_OPS: ApiOp[] = [
   ...PORTAL_STAFF_OPS,
   ...RECORDS_DYNAMIC_OPS,
   ...INTEGRATIONS_OPS,
+  ...AI_COVERAGE_OPS,
 ];
 
 // CRM C2.11 ▸ MINOR 12 (ผู้ตรวจอิสระ 25 ก.ย. 2569) — "POST ที่เป็น kind read" ปลอดภัยเพราะอะไร ◂

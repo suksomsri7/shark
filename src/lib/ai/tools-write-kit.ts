@@ -8,15 +8,16 @@
 import type { MembershipCtx } from "@/lib/core/rbac";
 import { actorProblem, aiActorMembership } from "./actor";
 import type { BatchBKind } from "./kind-tables";
+import { summaryHead } from "./summary-head";
 import type { AiTool, ToolCtx } from "./tools";
 import { asArgs, json } from "./tools-read-kit";
 
-/** สร้างข้อเสนอ (PENDING) — คืน JSON มาตรฐานแบบ `propose` ของ tools.ts */
+/** สร้างข้อเสนอ (PENDING) — คืน JSON มาตรฐานแบบ `propose` ของ tools.ts (โมเดลได้หัวสั้น · สรุปเต็มอยู่ที่ข้อเสนอ) */
 export async function proposeB(ctx: ToolCtx, kind: BatchBKind, summary: string, payload: Record<string, unknown>): Promise<string> {
   if (!ctx.conversationId) return json({ error: "ต้องอยู่ในบทสนทนาก่อนจึงจะเสนอการกระทำได้" });
   const { createProposal } = await import("./proposals");
   const p = await createProposal({ tenantId: ctx.tenantId }, { conversationId: ctx.conversationId, kind, summary, payload });
-  return json({ proposalId: p.id, summary, waiting: "user_confirm" });
+  return json({ proposalId: p.id, summary: summaryHead(summary), waiting: "user_confirm" });
 }
 
 /** เครื่องมือเสนอ (action) — ด่าน actor ซ้ำแบบ readTool */

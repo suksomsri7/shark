@@ -1,7 +1,6 @@
 // POST ยืนยันข้อเสนอ → ลงมือทำจริง (executeProposal เดิม · ตรวจสิทธิ์คนกดข้างใน)
-// MOBILE-CARDS 22 ธ.ค. ▸ ข้อเสนอหลายบรรทัด/ยาว ต้องมี `seenFull: true` (กติกาเดียวกับ secretary/proposals/[id]/approve · lib/ai/full-view.ts) —
-//   ไม่ส่ง ⇒ `{ok:false, note, needsFullView:true}` ไม่ลงมือ · ตรวจหลังด่านมองเห็น (มองไม่เห็น = executeProposal ตอบ "ไม่พบ" ตามเดิม) ◂
 // DESTRUCTIVE ไม่ส่ง confirm2x → คืน needsSecondConfirm (server บังคับเสมอ) (ledger/MOBILE_PLAN.md M-11)
+// รอบแก้ 22 ธ.ค. ▸ ข้อเสนอหลายบรรทัด/ยาว (lib/ai/full-view.ts · ทุกที่มา) หรือจากผู้ช่วยภายนอกที่กล่องรวมแสดงไม่ครบ ต้องมี `seenFull: true` แบบเดียวกับ `secretary/proposals/[id]/approve` · ข้อเสนอสั้นในแชทปกติ = เหมือนเดิม ◂
 import { requireMobile, mobileError } from "@/lib/mobile/auth";
 import { executeProposal } from "@/lib/ai/proposals";
 import { needsFullView, NEEDS_FULL_VIEW_NOTE } from "@/lib/ai/secretary/inbox";
@@ -10,9 +9,9 @@ import { wakeOutbox } from "@/lib/modules/crm";
 export async function POST(req: Request) {
   const g = await requireMobile(req);
   if (!g.ok) return mobileError(g);
-  let body: { id?: string; confirm2x?: boolean; seenFull?: unknown; ackCodes?: unknown };
+  let body: { id?: string; confirm2x?: boolean; seenFull?: boolean; ackCodes?: unknown };
   try {
-    body = (await req.json()) as { id?: string; confirm2x?: boolean; seenFull?: unknown; ackCodes?: unknown };
+    body = (await req.json()) as { id?: string; confirm2x?: boolean; seenFull?: boolean; ackCodes?: unknown };
   } catch {
     return Response.json({ error: "bad_json" }, { status: 400 });
   }

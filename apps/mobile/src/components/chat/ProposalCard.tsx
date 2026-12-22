@@ -26,6 +26,7 @@ export function ProposalCard({
   onOpen,
   onConfirm,
   onReject,
+  readOnly,
 }: {
   proposal: ProposalView;
   busy: boolean;
@@ -34,6 +35,8 @@ export function ProposalCard({
   onOpen: () => void;
   onConfirm: () => void;
   onReject: () => void;
+  /** รอบแก้ 21 ธ.ค. (f) ▸ ห้องดูอย่างเดียว (ผู้ช่วยภายนอก/งานอัตโนมัติ): ซ่อนปุ่มยืนยัน/ไม่ทำ · แสดงคำแนะนำ + ปุ่มไปกล่องรออนุมัติ */
+  readOnly?: { hint: string; action: string; onOpen: () => void };
 }) {
   const brand = useBrand();
   const t = useT();
@@ -67,6 +70,18 @@ export function ProposalCard({
       )}
       {/* ยืนยันแล้วไม่ผ่าน (ข้อมูลเปลี่ยน/สิทธิ์ไม่พอ) — การ์ดยังรออยู่ + เหตุผลจากเซิร์ฟเวอร์ */}
       {proposal.note ? <Text style={[styles.doneNote, { color: C.danger }]}>{proposal.note}</Text> : null}
+      {readOnly ? (
+        <View style={styles.actions}>
+          <Text testID="chat-proposal-readonly-hint" style={[styles.roHint, { color: C.textDim }]}>
+            {readOnly.hint}
+          </Text>
+        </View>
+      ) : null}
+      {readOnly ? (
+        <Pressable testID="chat-proposal-open-inbox" accessibilityRole="button" onPress={readOnly.onOpen} style={[styles.btn, styles.inboxBtn, { backgroundColor: brand.accent }]}>
+          <Text style={[styles.btnText, { color: brand.accentFg }]}>{readOnly.action}</Text>
+        </Pressable>
+      ) : (
       <View style={styles.actions}>
         <Pressable
           testID="chat-approve"
@@ -97,6 +112,7 @@ export function ProposalCard({
           <Text style={[styles.btnText, { color: C.text }]}>ไม่ทำ</Text>
         </Pressable>
       </View>
+      )}
     </View>
   );
 }
@@ -120,4 +136,6 @@ const styles = StyleSheet.create({
   dangerOutline: { backgroundColor: "transparent", borderWidth: 1, borderColor: C.danger },
   btnText: { fontSize: 15, fontWeight: "600" },
   disabled: { opacity: 0.5 },
+  roHint: { flex: 1, fontSize: 13, lineHeight: 18 },
+  inboxBtn: { marginTop: S.sm },
 });

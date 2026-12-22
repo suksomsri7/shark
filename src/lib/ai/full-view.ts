@@ -13,10 +13,3 @@ export function summaryNeedsFullView(summary: unknown): boolean {
   const s = String(summary ?? "").trim();
   return s.length > FULL_VIEW_MAX_CHARS || s.split(/\r\n|\r|\n/).length > FULL_VIEW_MAX_LINES;
 }
-
-/**
- * ข้อความถึงผู้ใช้เมื่อยังไม่ได้เปิดอ่านเต็ม — ใช้ได้ทุกจอ (กล่องรวม · การ์ดในห้อง · แอปรุ่นเก่า):
- *   แอปรุ่นใหม่เปิดใบเต็มให้เองเมื่อได้ `needsFullView` (ผู้ใช้แทบไม่เห็นข้อความนี้) · แอปรุ่นเก่าแสดงข้อความนี้บนการ์ด
- */
-export const NEEDS_FULL_VIEW_NOTE =
-  "รายการนี้ต้องเปิดอ่านรายละเอียดทั้งหมดก่อนอนุมัติ — อัปเดตแอปเลขาให้เป็นรุ่นล่าสุด หรือเปิดอนุมัติจากหน้าเว็บ";

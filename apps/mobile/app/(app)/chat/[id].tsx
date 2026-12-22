@@ -1,5 +1,6 @@
 // จอแชท (id = conversationId) — bubble USER/ASSISTANT + การ์ด proposal + แนบรูป + SSE
 // ส่งผ่าน sendChat() (SSE) · ระหว่างรอโชว์ "กำลังคิด…" · error = bubble แดง + ปุ่มส่งใหม่
+// รอบแก้ 22 ธ.ค.: ห้องของแอปที่เชื่อม OAuth (`u~…` — ดูจากรหัสไม่รู้) = แบบเดียวกัน: กล่องรออนุมัติส่ง ?ro=1 · ทางอื่นรู้จาก `readOnly`/`origin` ของเซิร์ฟเวอร์
 // MCP มือถือ (20 ธ.ค.): ห้องของคีย์ API (ผู้ช่วยภายนอก · รหัส `k~<keyId>~…` หรือ ?ro=1 จากกล่องรออนุมัติ) = อ่านอย่างเดียว —
 //   ไม่มีช่องพิมพ์/แนบ/ปุ่มชวนเริ่ม · หัวจอ = ป้ายที่มา (?title= หรือ origin ของข้อเสนอ) · ย้อนกลับ = จอก่อนหน้า
 //   ยืนยันแล้วเซิร์ฟเวอร์ตอบไม่ผ่าน (ok:false เช่น ข้อมูลเปลี่ยนหลังเสนอ) ⇒ การ์ดยังรออยู่ + แสดงเหตุผล แล้วโหลดรายการใหม่ (ไม่ทำเป็นว่าเสร็จ)
@@ -13,9 +14,9 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import * as ImagePicker from "expo-image-picker";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import FontAwesome6 from "@expo/vector-icons/FontAwesome6";
-import { ChatStreamError, api, apiErrorText, sendChat } from "@/src/api/client";
+import { ApiError, ChatStreamError, api, apiErrorText, sendChat } from "@/src/api/client";
 import { useT } from "@/src/i18n";
-import { DEFAULT_SECRETARY_NAME, isKeyConversation, moduleOfKind, needsFullCard, originOf, type ApprovalItem, type ApproveRes, type Origin } from "@/src/api/secretary";
+import { DEFAULT_SECRETARY_NAME, isExternalOrigin, isNonMemberConversation, moduleOfKind, needsFullCard, originOf, type ApprovalItem, type ApproveRes, type Origin } from "@/src/api/secretary";
 import { useApprovalFlow, type ApprovalActions, type ApprovalDone, type ApprovalIds } from "@/src/components/secretary/ApprovalCard";
 import { originText } from "@/src/components/secretary/labels";
 import { ChatBubble } from "@/src/components/chat/ChatBubble";
@@ -78,12 +79,17 @@ export default function ChatScreen() {
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const brand = useBrand();
-  const params = useLocalSearchParams<{ id: string; title?: string; chips?: string; ro?: string }>();
+  const params = useLocalSearchParams<{ id: string; title?: string; chips?: string; ro?: string; fresh?: string }>();
   const conversationId = params.id;
-  const readOnly = params.ro === "1" || isKeyConversation(conversationId);
+  const [serverReadOnly, setServerReadOnly] = useState(false);
+  const readOnly = params.ro === "1" || serverReadOnly || isNonMemberConversation(conversationId); // (b) k~ + s~ ตรงกับเซิร์ฟเวอร์
+  // ห้องเดิม: ยังไม่รู้ว่าดูอย่างเดียวไหมจนกว่าจะได้คำตอบแรกของ messages ⇒ ยังไม่วาดช่องพิมพ์ · ห้องที่เพิ่งสร้าง (fresh / ห้องทักที่ส่ง chips) = พิมพ์ได้ทันที
+  const [accessKnown, setAccessKnown] = useState(!conversationId || params.fresh === "1" || !!params.chips);
+  const canCompose = accessKnown && !readOnly;
   const [originLabel, setOriginLabel] = useState<string | null>(null);
-  const headerTitle =
-    params.title && params.title.trim() ? params.title : readOnly ? (originLabel ?? tr("sec.origin.keyUnknown")) : "แชท";
+  // ห้องดูอย่างเดียว: ป้ายที่มามาก่อนชื่อห้อง — เปิดจากรายการแชทหรือกล่องรออนุมัติได้หัวจอเดียวกัน
+  const title = params.title?.trim() ? params.title : null;
+  const headerTitle = readOnly ? (originLabel ?? title ?? tr("sec.origin.keyUnknown")) : (title ?? "แชท");
 
   // ปุ่มชวนเริ่ม (welcome) — parse ครั้งเดียวจาก param · เพี้ยน = ไม่โชว์
   const [chips] = useState<string[]>(() => {
@@ -119,7 +125,10 @@ export default function ChatScreen() {
         "/api/mobile/proposals?conversationId=" + encodeURIComponent(conversationId),
       );
       const o = res.proposals.map((p) => originOf(p.origin)).find((x) => !!x);
-      if (o) setOriginLabel(originText(tr, o));
+      if (o) {
+        setOriginLabel(originText(tr, o));
+        if (isExternalOrigin(o)) setServerReadOnly(true);
+      }
       setProposals((prev) => {
         // คงสถานะ resolved/note ของการ์ดเดิมไว้ (server ส่งเฉพาะ PENDING) · การ์ดที่ยังรออยู่คงเหตุผลล่าสุด (note) ไว้
         const done = prev.filter((p) => p.resolved);
@@ -135,9 +144,13 @@ export default function ChatScreen() {
   useEffect(() => {
     (async () => {
       try {
-        const res = await api<{ messages: ServerMessage[] }>(
+        const res = await api<{ messages: ServerMessage[]; readOnly?: boolean; origin?: unknown }>(
           "/api/mobile/conversations/" + conversationId + "/messages",
         );
+        if (res.readOnly === true) setServerReadOnly(true);
+        const from = originOf(res.origin);
+        if (from) setOriginLabel(originText(tr, from));
+        setAccessKnown(true);
         setMessages(
           res.messages.map((m, i) => ({
             key: m.id ?? "s-" + i,
@@ -148,6 +161,8 @@ export default function ChatScreen() {
         );
       } catch (e) {
         setError(apiErrorText(e));
+        // โหลดข้อความพลาด ⇒ ไม่ทิ้งคนไว้กับจอที่พิมพ์ไม่ได้ · ห้องดูอย่างเดียวที่รู้จากรหัส/ลิงก์ยังซ่อนช่องพิมพ์ · ห้องของแอปที่เชื่อม เซิร์ฟเวอร์ปฏิเสธการส่ง (409) อยู่แล้ว
+        setAccessKnown(true);
       } finally {
         setLoading(false);
       }
@@ -207,7 +222,11 @@ export default function ChatScreen() {
       // ผิดพลาด — โชว์ bubble แดง + ปุ่มส่งใหม่ (เก็บข้อความไว้ retry)
       // SSE error (§Z.4): ข้อความไทยของ server (`message`) · ไม่มี ⇒ ข้อความกลางของ i18n
       setError(e instanceof ChatStreamError ? (e.detail ?? tr("chat.sse.error")) : apiErrorText(e));
-      setFailed({ text: sendText, images: imgs });
+      if (e instanceof ApiError && e.code === "system_room") {
+        // ห้องดูอย่างเดียว (เซิร์ฟเวอร์ปฏิเสธ) ⇒ ซ่อนช่องพิมพ์ · ไม่มีปุ่มส่งใหม่ (ส่งกี่ครั้งก็ถูกปฏิเสธ)
+        setServerReadOnly(true);
+        setFailed(null);
+      } else setFailed({ text: sendText, images: imgs });
     } finally {
       setSending(false);
     }
@@ -308,11 +327,13 @@ export default function ChatScreen() {
       return (
         <ProposalCard
           proposal={{ ...item.p, note: flow.notes[item.p.id] ?? item.p.note }}
-          long={needsFullCard(toItem(item.p))}
+          long={!readOnly && needsFullCard(toItem(item.p))} // ห้องดูอย่างเดียว = แสดงทั้งใบ (อนุมัติที่กล่องรออนุมัติ)
           busy={busyId === item.p.id || flow.busyId === item.p.id}
           onOpen={() => flow.openFull(toItem(item.p))}
           onConfirm={() => void flow.approve(toItem(item.p), false)}
           onReject={() => onReject(item.p.id)}
+          // รอบแก้ 21 ธ.ค. (f) ▸ ห้องดูอย่างเดียว: ไม่มีปุ่มยืนยัน/ไม่ทำแบบเดิม — ชี้ไปกล่องรออนุมัติ (มีด่านอ่านเต็ม + ที่มา)
+          readOnly={readOnly ? { hint: tr("chat.readonly.proposalHint"), action: tr("chat.readonly.openInbox"), onOpen: () => router.push("/secretary/inbox") } : undefined}
         />
       );
     }
@@ -376,7 +397,7 @@ export default function ChatScreen() {
           </Text>
         ) : null}
 
-        {!readOnly && images.length > 0 && (
+        {canCompose && images.length > 0 && (
           <View style={styles.attachRow}>
             {images.map((src, i) => (
               <View key={i} style={styles.attachThumbWrap}>
@@ -389,7 +410,7 @@ export default function ChatScreen() {
           </View>
         )}
 
-        {!readOnly && showChips && (
+        {canCompose && showChips && (
           <ScrollView
             horizontal
             showsHorizontalScrollIndicator={false}
@@ -404,7 +425,7 @@ export default function ChatScreen() {
           </ScrollView>
         )}
 
-        {readOnly ? null : (
+        {!canCompose ? null : (
         <View style={[styles.inputBar, { paddingBottom: insets.bottom + S.sm }]}>
           <Pressable onPress={pickImage} style={styles.clipBtn} hitSlop={6}>
             <Text style={styles.clip}>📎</Text>

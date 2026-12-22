@@ -19,6 +19,7 @@
 import { memberToolInfos, runMemberTool } from "@/lib/modules/member/api/tools";
 import { MEMBER_OPS } from "@/lib/modules/member/api/registry";
 import { createProposal, type ProposalKind } from "./proposals";
+import { summaryHead } from "./summary-head";
 import type { AiTool, ToolCtx } from "./tools";
 import { actorProblem, aiActorMembership, aiActorUserId, keyPermissions } from "./actor";
 
@@ -67,7 +68,7 @@ export function memberTools(): AiTool[] {
           payload: outcome.payload,
         },
       );
-      return JSON.stringify({ proposalId: p.id, summary: outcome.summary, waiting: pendingConfirmation });
+      return JSON.stringify({ proposalId: p.id, summary: summaryHead(outcome.summary), waiting: pendingConfirmation });
     },
   }));
 }

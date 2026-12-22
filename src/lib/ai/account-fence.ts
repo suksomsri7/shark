@@ -76,6 +76,7 @@ const IRREVERSIBLE_OPS: Record<string, IrreversibleCategory> = {
   "reminders.settings.update": "SHOP_SETTINGS",
   "reconcile.statement-mapping.update": "SHOP_SETTINGS",
   "marketplace.mapping.update": "SHOP_SETTINGS",
+  "postings.acknowledge": "PERIOD", // AI-COVERAGE ▸ รับทราบรายการที่ลงไม่ได้ = เลิกกันปิดงวด (ยืนยันสองชั้น) ◂
   "periods.signoff": "PERIOD",
   "periods.signoff-revoke": "PERIOD",
   "marketplace.void": "VOID",
@@ -294,9 +295,14 @@ export type ProposalFence = {
   modelAckIgnored: string[];
   /** dependsOn = ลำดับในชุดของใบที่ต้องสำเร็จก่อน (ACC T7c · ปิดงวดขึ้นกับทุกใบก่อนหน้าเสมอ — ดู proposals.batchDependenciesOf) */
   batch?: { id: string; title: string; index: number; count: number; dependsOn?: number[] };
-  /** ACC T6.12 ▸ ข้อเสนอจากผู้ช่วยภายนอก (MCP) — คีย์ API ที่สั่ง (ร่องรอย "ผ่านผู้ช่วยภายนอก <ชื่อคีย์>") */
-  external?: { keyId: string; keyName: string; channel: "mcp" };
+  /** ACC T6.12 ▸ ข้อเสนอจากผู้ช่วยภายนอก (MCP) — คีย์ API ที่สั่ง (ร่องรอย "ผ่านผู้ช่วยภายนอก <ชื่อคีย์>") · Leka MCP phase 2 ▸ หรือแอปที่คนเชื่อมด้วย OAuth ◂ */
+  external?: ExternalVia;
 };
+
+/** ที่มาภายนอกของข้อเสนอ: คีย์ API (ACC T6.12) · แอปที่คนเชื่อมด้วย OAuth (Leka MCP phase 2 · A7 — ไม่แกล้งเป็นคีย์) */
+export type ExternalVia = { keyId: string; keyName: string; channel: "mcp" } | { grantId: string; clientName: string; channel: "mcp" };
+/** ชื่อที่แสดงในร่องรอย ("ผ่านผู้ช่วยภายนอก <ชื่อ>") */
+export const externalViaName = (e: ExternalVia): string => ("keyName" in e ? e.keyName : e.clientName);
 
 export function fenceOf(payload: unknown): ProposalFence | null {
   const f = rec(rec(payload)._fence);

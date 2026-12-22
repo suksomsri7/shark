@@ -46,7 +46,7 @@ model ApiIdempotency {
 model McpCallLog {
   id            String   @id @default(cuid())
   tenantId      String
-  apiKeyId      String // ApiKey.id (ไม่ทำ relation — เก็บต่อได้หลังคีย์ถูกลบ)
+  apiKeyId      String? // ApiKey.id (ไม่ทำ relation — เก็บต่อได้หลังคีย์ถูกลบ) · null = เรียกผ่านการเชื่อม OAuth (phase 2)
   keyName       String // ชื่อคีย์ ณ ตอนเรียก
   endpoint      String // "leka" (/api/v1/mcp) | "account" (/api/v1/account/mcp)
   tool          String
@@ -62,9 +62,14 @@ model McpCallLog {
   clientVersion String?
   intent        String?
   argsJson      Json?
+  // Leka MCP phase 2 ▸ เรียกด้วยโทเคน OAuth ของ "คน" (แทนคีย์) — keyName = ชื่อแอปที่เชื่อม ◂
+  oauthGrantId  String?
+  oauthClientId String?
+  userId        String?
   createdAt     DateTime @default(now())
 
   @@index([tenantId, createdAt])
   @@index([tenantId, tool, ok])
   @@index([signature, createdAt])
+  @@index([oauthGrantId, createdAt])
 }

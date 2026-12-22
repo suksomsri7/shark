@@ -16,11 +16,23 @@
 //   D1  DESTRUCTIVE + ยาว: ด่านอ่านเต็ม → ยืนยัน 2 ชั้น → ลงมือจริง (สินค้าถูกเก็บถาวร)
 //   P1  แผน: แถวกล่องรวม requiresFullView=true · P2 plans/[id] ทุกขั้น (ป้าย · ระบบ · risk · ปิดเบอร์/อีเมล) ·
 //   P3  อนุมัติแผนไม่มี seenFull = ปฏิเสธ + ไม่ลงมือ · P4 มี seenFull = ลงมือ · P5 แผนลบถาวร: seenFull → ยืนยัน 2 ชั้น → ลงมือ
-//   MOBILE-CARDS (22 ธ.ค.): Y1 หลายบรรทัด/ยาว >120 = ต้องมี seenFull · Y2 ใบ 40 บรรทัดครบทุกบรรทัด · Y3–Y4 เส้นเก่า proposals|plans/confirm มีด่านเดียวกัน ·
-//     Y5 แก้ก่อนอนุมัติไม่ตัดท้ายการ์ด · K1–K4 คีย์เพิกถอน/หมดอายุ/ลบ = อนุมัติไม่ได้ (ตีกลับได้)
 //   M1  ข้อความเต็มปิดเบอร์/อีเมล · W1 แถว WORKING# = 404 · N1 ไม่ PENDING / หมดอายุ = status ไม่มี summary
 //   C1  ส่งข้อความเข้าห้องของคีย์ = 409 + ไม่มีข้อความถูกเก็บ · ห้องปกติยังส่งได้ (SHARK_AI_MOCK)
-//   K1  คีย์ถูกเพิกถอน: ป้ายที่มายังมีชื่อคีย์ · (ข้อเท็จจริง) ข้อเสนอของคีย์ที่ถูกเพิกถอนยังอนุมัติได้ไหม
+//   K1  คีย์ถูกเพิกถอน: ป้ายที่มายังมีชื่อคีย์
+//   รอบแก้ 21 ธ.ค.:
+//   K2  ข้อเสนอของคีย์ที่ถูกเพิกถอน: อนุมัติ = ปฏิเสธ + เหตุไทย · ยัง PENDING · ไม่ลงมือ · กดปฏิเสธได้ (REJECTED)
+//   K3  แผนของคีย์ที่ถูกเพิกถอน: อนุมัติ = ปฏิเสธ (note) · ไม่ทำสักขั้น · ยัง PENDING · ยกเลิกแผนได้
+//   K4  คีย์หมดอายุ = ปฏิเสธ · K5 ห้อง MCP ของคีย์ที่ปิด MCP = ปฏิเสธ / เปิด MCP = อนุมัติได้ · K6 ห้อง REST ของคีย์ที่ไม่เปิด MCP = อนุมัติได้
+//   K7  การเชื่อม OAuth: ยังใช้ได้ = อนุมัติได้ · ถูกตัด = ปฏิเสธ + PENDING + ปฏิเสธได้ · เกินอายุ 365 วัน = ปฏิเสธ · แผนของการเชื่อมที่ถูกตัด = ปฏิเสธ
+//   OLD1-2 แอปรุ่นที่ไม่รู้จัก seenFull + ข้อเสนอยาว/แผนในห้องปกติ = ปฏิเสธ + ข้อความให้อัปเดต (22 ธ.ค. MOBILE-CARDS · เดิมอนุมัติได้) · M2 เบอร์/อีเมล · DR1 ลบห้องภายนอก = ปิดรายการค้าง
+//   LC1 ประตูเดิม POST /api/mobile/plans/confirm (แผนจากแอปภายนอก): ไม่มี seenFull = needsFullView ไม่ลงมือ · มี seenFull = ลงมือ
+//   รอบแก้ 22 ธ.ค.:
+//   C2  ห้องของแอปที่เชื่อม OAuth: ส่งข้อความ = 409 (รวมการเชื่อมที่ถูกตัด) · messages ตอบ readOnly + origin · ห้องปกติไม่มี
+//   LC2 ประตูเดิม proposals/confirm: ข้อเสนอยาวจากห้องคีย์/แอป OAuth ไม่มี seenFull = needsFullView · มี = ลงมือ · ห้องปกติ (ยาว) = กติกาเดียวกัน
+//   T1  เครื่องมือ kb_create_article/kb_update_article จริง: สรุปมีเนื้อหา · ยาว = requiresFullView ในกล่อง
+//   E1  แผนหมดอายุ: ประตูอนุมัติไม่ตอบ needsFullView (ไม่มีอะไรให้อนุมัติ) · แผนเป็น EXPIRED
+//   MOBILE-CARDS (22 ธ.ค.): Y1 หลายบรรทัด/ยาว >120 = ต้องมี seenFull (ทุกที่มา) · Y2 ใบ 40 บรรทัด + ปิดเบอร์ทีละบรรทัด · Y3–Y4 เส้นเก่า proposals|plans/confirm ·
+//     Y5 แก้ก่อนอนุมัติไม่ตัดท้ายการ์ด · Z1–Z2 ที่มาตาย (คีย์/การเชื่อม OAuth) = origin.inactive + canApprove=false ก่อนคนกด
 // ฐาน QC เท่านั้น (acc-v2-env loadQcEnv ก่อน import db) · ร้านของตัวเอง `qc-mimcp-<rand>` · ลบหมดท้ายรอบ
 // Run: bash scripts/iso.sh bash -c "set -a; . ./.env.qc.local; set +a; SHARK_AI_MOCK=1 bash scripts/with-gate-lock.sh pnpm exec tsx scripts/qc-mobile-inbox-mcp.mts"
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -37,9 +49,12 @@ const R = {
   planApprove: (await import("../src/app/api/mobile/secretary/plans/[id]/approve/route.ts" as string)) as Any,
   legacy: (await import("../src/app/api/mobile/proposals/route.ts" as string)) as Any,
   send: (await import("../src/app/api/mobile/chat/send/route.ts" as string)) as Any,
-  oldConfirm: (await import("../src/app/api/mobile/proposals/confirm/route.ts" as string)) as Any,
-  oldPlanConfirm: (await import("../src/app/api/mobile/plans/confirm/route.ts" as string)) as Any,
   reject: (await import("../src/app/api/mobile/secretary/proposals/[id]/reject/route.ts" as string)) as Any,
+  planReject: (await import("../src/app/api/mobile/secretary/plans/[id]/reject/route.ts" as string)) as Any,
+  legacyConfirm: (await import("../src/app/api/mobile/proposals/confirm/route.ts" as string)) as Any,
+  messages: (await import("../src/app/api/mobile/conversations/[id]/messages/route.ts" as string)) as Any,
+  conv: (await import("../src/app/api/mobile/conversations/[id]/route.ts" as string)) as Any,
+  legacyPlanConfirm: (await import("../src/app/api/mobile/plans/confirm/route.ts" as string)) as Any,
   edit: (await import("../src/app/api/mobile/secretary/proposals/[id]/edit/route.ts" as string)) as Any,
 };
 type Sev = "CRITICAL" | "MAJOR" | "MINOR";
@@ -90,6 +105,9 @@ try {
     });
   const p = (id: string) => ({ params: Promise.resolve({ id }) });
   const status = async (id: string) => (await P.aiProposal.findUnique({ where: { id }, select: { status: true } }))?.status as string;
+
+  // ชุดนี้กดอนุมัติเกินเพดานต่อนาทีของคนเดียว — ล้างตัวนับของร้านทดสอบเป็นช่วง ๆ (ไม่แตะตัวจำกัดจริง)
+  const resetRate = () => P.$executeRawUnsafe(`delete from "ChatRateBucket" where key like $1`, `%${tid}%`);
 
   // ═══ I · กล่องรวม ═══
   const ib = (await (await R.inbox.GET(req(owner, "GET", undefined, `http://qc.invalid/api/mobile/secretary/inbox?tenantId=${tid}&take=100`))).json()) as Any;
@@ -170,11 +188,44 @@ try {
   await g5b.text().catch(() => "");
   await g5c.text().catch(() => "");
 
-  // M1 · ปิดเบอร์/อีเมลในข้อความเต็ม
+  // OLD · แอปรุ่นที่ปล่อยแล้ว (ไม่รู้จัก seenFull) กับข้อเสนอ/แผนในห้องปกติของร้าน
+  const ibO = (await (await R.inbox.GET(req(owner, "GET", undefined, `http://qc.invalid/api/mobile/secretary/inbox?tenantId=${tid}&take=100`))).json()) as Any;
+  const rO = (id: string) => (ibO.items ?? []).find((x: Any) => x.id === id) as Any;
+  const old1 = (await (await R.approve.POST(req(owner, "POST", {}), p(pOwnLong.id))).json()) as Any;
+  const old1st = await status(pOwnLong.id);
+  const old1b = (await (await R.approve.POST(req(owner, "POST", { seenFull: true }), p(pOwnLong.id))).json()) as Any;
+  chk("OLD1", "ข้อเสนอยาวในห้องปกติ: {} = needsFullView + ข้อความให้อัปเดต ยัง PENDING · {seenFull} = ลงมือ", rO(pOwnLong.id)?.requiresFullView === true && old1.ok === false && old1.needsFullView === true && /อัปเดตแอปเลขา/.test(old1.note ?? "") && old1st === "PENDING" && old1b.ok === true && (await status(pOwnLong.id)) === "EXECUTED", "refused→EXECUTED", JSON.stringify({ r: rO(pOwnLong.id)?.requiresFullView, old1 }).slice(0, 300));
+  const planOld1 = await mkPlan(ownConv, "QC แผนแอปรุ่นเก่า", [{ kind: "kb_create_article", summary: longSummary, payload: { title: "QC รุ่นเก่า", body: "x" } }]);
+  const old2 = (await (await R.planApprove.POST(req(owner, "POST", {}), p(planOld1.id))).json()) as Any;
+  const old2st = await planStatus(planOld1.id);
+  const old2b = (await (await R.planApprove.POST(req(owner, "POST", { seenFull: true }), p(planOld1.id))).json()) as Any;
+  chk("OLD2", "แผนในห้องปกติ: {} = needsFullView ไม่ทำสักขั้น ยัง PENDING · {seenFull} = ลงมือ (DONE)", old2.ok === false && old2.needsFullView === true && old2.doneCount === 0 && old2st === "PENDING" && old2b.ok === true && old2b.doneCount === 1 && (await planStatus(planOld1.id)) === "DONE", "DONE", JSON.stringify(old2).slice(0, 300));
+
+  // M1 · ข้อความเต็ม: คนที่อนุมัติได้เห็นข้อความจริง (รวมเบอร์/อีเมล)
   const pPii = await mk(keyConv, "kb_create_article", `${longSummary}\n${PII}`, { title: "QC PII", body: "x" });
   const m1 = (await (await R.full.GET(req(owner, "GET"), p(pPii.id))).json()) as Any;
   const ms = String(m1.proposal?.summary ?? "");
-  chk("M1", "ข้อความเต็มปิดเบอร์/อีเมล (ไม่มี 081-234-5678 / qc.leak@example.com) แต่ยังมีส่วนอื่นครบ", ms.includes("QC-END-OF-TEXT") && !ms.includes("234-5678") && !ms.includes("qc.leak@example.com"), "masked", ms.slice(-80));
+  chk("M1", "ข้อความเต็มของคนที่อนุมัติได้ = ข้อความจริงทุกตัว (เห็นเบอร์/อีเมลที่กำลังอนุมัติ)", ms === `${longSummary}\n${PII}`, "unmasked", ms.slice(-80));
+  // M2 · ข้อความสั้นที่มีเบอร์/อีเมล จากผู้ช่วยภายนอก: แถวปิดไว้ + ต้องอ่านเต็ม · ห้องปกติ = แตะเดียวเหมือนเดิม
+  const shortPii = `เพิ่มบทความ "QC ติดต่อ" ${PII}`;
+  const pPiiKey = await mk(keyConv, "kb_create_article", shortPii, { title: "QC PII คีย์", body: "x" });
+  const pPiiOwn = await mk(ownConv, "kb_create_article", shortPii, { title: "QC PII ปกติ", body: "x" });
+  const ibM = (await (await R.inbox.GET(req(owner, "GET", undefined, `http://qc.invalid/api/mobile/secretary/inbox?tenantId=${tid}&take=100`))).json()) as Any;
+  const rM = (id: string) => (ibM.items ?? []).find((x: Any) => x.id === id) as Any;
+  const m2a = (await (await R.approve.POST(req(owner, "POST", {}), p(pPiiKey.id))).json()) as Any;
+  const m2f = (await (await R.full.GET(req(owner, "GET"), p(pPiiKey.id))).json()) as Any;
+  const m2b = (await (await R.approve.POST(req(owner, "POST", { seenFull: true }), p(pPiiKey.id))).json()) as Any;
+  chk("M2a", "ข้อเสนอสั้นจากคีย์ที่แถวปิดเบอร์/อีเมล: requiresFullView=true · {} = needsFullView · หน้าอ่านเต็ม = ข้อความจริง · seenFull = ลงมือ", !String(rM(pPiiKey.id)?.summary).includes("234-5678") && rM(pPiiKey.id)?.requiresFullView === true && m2a.needsFullView === true && m2f.proposal?.summary === shortPii && m2b.ok === true, "full view", JSON.stringify([rM(pPiiKey.id)?.summary, m2a, m2b]).slice(0, 300));
+  const m2c = (await (await R.approve.POST(req(owner, "POST", {}), p(pPiiOwn.id))).json()) as Any;
+  chk("M2b", "ข้อเสนอสั้นที่มีเบอร์ในห้องปกติ: แถวปิดเบอร์ · ไม่บังคับอ่านเต็ม · {} = ลงมือ", !String(rM(pPiiOwn.id)?.summary).includes("234-5678") && rM(pPiiOwn.id)?.requiresFullView === false && m2c.ok === true, "EXECUTED", JSON.stringify([rM(pPiiOwn.id), m2c]).slice(0, 300));
+  // M2c · เห็นแต่อนุมัติไม่ได้ (พนักงานไม่มีสิทธิ์คลังความรู้ ในห้องของตัวเอง) = ยังปิดเบอร์/อีเมล
+  const staffConv = `u~${staff.id}~${TAG}st`;
+  await P.aiConversation.create({ data: { id: staffConv, tenantId: tid, title: "QC ห้องพนักงาน" } });
+  const pStaff = await mk(staffConv, "kb_create_article", shortPii, { title: "QC พนักงาน", body: "x" });
+  const planStaff = await mkPlan(staffConv, `QC แผนพนักงาน ${PII}`, [{ kind: "kb_create_article", summary: shortPii, payload: { title: "QC แผนพนักงาน", body: "x" } }]);
+  const m2s = (await (await R.full.GET(req(staff, "GET"), p(pStaff.id))).json()) as Any;
+  const m2p = (await (await R.planFull.GET(req(staff, "GET"), p(planStaff.id))).json()) as Any;
+  chk("M2c", "คนที่เห็นแต่อนุมัติไม่ได้: หน้าอ่านเต็มของข้อเสนอและแผนยังปิดเบอร์/อีเมล", /QC ติดต่อ/.test(m2s.proposal?.summary ?? "") && /QC ติดต่อ/.test(m2p.plan?.steps?.[0]?.summary ?? "") && !/234-5678|qc\.leak@/.test(JSON.stringify([m2s, m2p])), "masked", JSON.stringify([m2s, m2p]).slice(0, 400));
   // W1 · WORKING#
   const pWork = await P.aiProposal.create({ data: { tenantId: tid, conversationId: keyConv, kind: "kb_create_article", summary: longSummary, payload: {}, risk: "NORMAL", expiresAt: exp, resultNote: "WORKING#qc" } });
   const w1 = await R.full.GET(req(owner, "GET"), p(pWork.id));
@@ -190,7 +241,7 @@ try {
   const invSys = await P.appSystem.create({ data: { tenantId: tid, type: "INVENTORY", name: `${TAG} คลัง` } });
   const item = await P.invItem.create({ data: { tenantId: tid, systemId: invSys.id, sku: `${TAG}P1`, name: `${TAG}-ARCH`, onHand: 0 } });
   const item2 = await P.invItem.create({ data: { tenantId: tid, systemId: invSys.id, sku: `${TAG}P2`, name: `${TAG}-ARCH2`, onHand: 0 } });
-  const pDel = await P.aiProposal.create({ data: { tenantId: tid, conversationId: ownConv, kind: "inventory_archive_item", summary: `เก็บสินค้า "${item.name}" ถาวร\n${longBody}`, payload: { systemId: invSys.id, itemId: item.id }, risk: "DESTRUCTIVE", expiresAt: exp } });
+  const pDel = await P.aiProposal.create({ data: { tenantId: tid, conversationId: keyConv, kind: "inventory_archive_item", summary: `เก็บสินค้า "${item.name}" ถาวร\n${longBody}`, payload: { systemId: invSys.id, itemId: item.id }, risk: "DESTRUCTIVE", expiresAt: exp } });
   const d0 = (await (await R.approve.POST(req(owner, "POST", {}), p(pDel.id))).json()) as Any;
   const d1 = (await (await R.approve.POST(req(owner, "POST", { seenFull: true }), p(pDel.id))).json()) as Any;
   const dMid = await status(pDel.id);
@@ -198,6 +249,7 @@ try {
   const arch = (await P.invItem.findUnique({ where: { id: item.id }, select: { archivedAt: true } }))?.archivedAt;
   chk("D1", "ลบถาวร+ยาว: {} = needsFullView → {seenFull} = needsSecondConfirm (ยัง PENDING) → {seenFull,confirm2x} = ลงมือ (สินค้าถูกเก็บถาวร)", d0.needsFullView === true && d1.needsSecondConfirm === true && dMid === "PENDING" && d2.ok === true && !!arch && (await status(pDel.id)) === "EXECUTED", "guard→2x→EXECUTED", JSON.stringify({ d0: d0.needsFullView, d1, dMid, d2, arch }).slice(0, 300));
 
+  await resetRate();
   // P · แผน
   const ib2 = (await (await R.inbox.GET(req(owner, "GET", undefined, `http://qc.invalid/api/mobile/secretary/inbox?tenantId=${tid}&take=100`))).json()) as Any;
   const pr = (ib2.items ?? []).find((x: Any) => x.id === planKey.id) as Any;
@@ -205,7 +257,7 @@ try {
   chk("P1", "แถวแผนในกล่องรวม: type plan · requiresFullView=true · origin ห้องคีย์ · ข้อเสนอยาว requiresFullView=true", pr?.type === "plan" && pr?.requiresFullView === true && pr?.origin?.kind === "external_key" && shortRow?.requiresFullView === true, "true", JSON.stringify(pr && { t: pr.type, r: pr.requiresFullView, o: pr.origin?.kind }));
   const pf = (await (await R.planFull.GET(req(owner, "GET"), p(planKey.id))).json()) as Any;
   const st = (pf.plan?.steps ?? []) as Any[];
-  chk("P2", "plans/[id]: ชื่อ + ทุกขั้น (kind · kindLabel · module · moduleLabel · risk · summary ปิดเบอร์/อีเมล) · ไม่มี payload", pf.plan?.title === "QC แผนเพิ่มบทความ 2 ขั้น" && st.length === 2 && st.every((x) => x.kind === "kb_create_article" && x.kindLabel === "เพิ่มบทความ" && x.module === "kb" && x.moduleLabel === "คลังความรู้" && x.risk === "NORMAL" && !("payload" in x)) && /QC แผน 1/.test(st[0]?.summary) && !st[0]?.summary.includes("234-5678") && !st[0]?.summary.includes("qc.leak@") && pf.plan?.origin?.kind === "external_key" && pf.plan?.status === "PENDING", "2 steps masked", JSON.stringify(pf).slice(0, 400));
+  chk("P2", "plans/[id]: ชื่อ + ทุกขั้น (kind · kindLabel · module · moduleLabel · risk · summary จริงรวมเบอร์/อีเมล เพราะเจ้าของอนุมัติได้) · ไม่มี payload", pf.plan?.title === "QC แผนเพิ่มบทความ 2 ขั้น" && st.length === 2 && st.every((x) => x.kind === "kb_create_article" && x.kindLabel === "เพิ่มบทความ" && x.module === "kb" && x.moduleLabel === "คลังความรู้" && x.risk === "NORMAL" && !("payload" in x)) && /QC แผน 1/.test(st[0]?.summary) && st[0]?.summary.includes(PII) && pf.plan?.origin?.kind === "external_key" && pf.plan?.status === "PENDING", "2 steps unmasked", JSON.stringify(pf).slice(0, 400));
   const kbBefore = await P.kbArticle.count({ where: { tenantId: tid, title: { startsWith: "QC แผน" } } });
   const p3a = (await (await R.planApprove.POST(req(owner, "POST", {}), p(planKey.id))).json()) as Any;
   const p3b = (await (await R.planApprove.POST(req(owner, "POST", { confirm2x: true }), p(planKey.id))).json()) as Any;
@@ -247,8 +299,9 @@ try {
   const own1 = await P.aiMessage.count({ where: { tenantId: tid, conversationId: ownConv } });
   chk("C1b", "ห้องปกติของตัวเองยังส่งได้ (200 SSE · ข้อความถูกเก็บ)", sr3.status === 200 && own1 > own0 && !/system_room/.test(body3), "200", `${sr3.status} ${own0}->${own1} ${body3.replace(/\s+/g, " ").slice(0, 120)}`, "MAJOR");
 
+  await resetRate();
   // ═══ MOBILE-CARDS (22 ธ.ค.) ═══
-  const kbCount = (title: string) => P.kbArticle.count({ where: { tenantId: tid, title } }) as Promise<number>;
+  const kbTitled = (title: string) => P.kbArticle.count({ where: { tenantId: tid, title } }) as Promise<number>;
   const post = async (h: Any, who: { token: string }, body: unknown, id?: string) => (await (await (id ? h.POST(req(who, "POST", body), p(id)) : h.POST(req(who, "POST", body)))).json()) as Any;
   // Y1 · หลายบรรทัดแต่สั้นกว่า 200 ตัว
   const multi = "อนุมัติงวดเงินเดือน\nพนักงาน: 3 คน\nยอดสุทธิ: 98,500.00 บาท\nคำเตือน: 1 คนไม่มีเลขบัญชี";
@@ -260,33 +313,37 @@ try {
   chk("Y1a", "การ์ด 4 บรรทัด (<200 ตัว) และบรรทัดเดียว 150 ตัว: requiresFullView=true ทั้งที่ไม่ถูกตัด", multi.length < 120 && rowY(pMulti.id)?.requiresFullView === true && rowY(pMulti.id)?.summaryTruncated === false && rowY(p150.id)?.requiresFullView === true, "true/false/true", JSON.stringify([multi.length, rowY(pMulti.id)?.requiresFullView, rowY(pMulti.id)?.summaryTruncated, rowY(p150.id)?.requiresFullView]));
   const y1 = await post(R.approve, owner, {}, pMulti.id);
   const y1x = await post(R.approve, owner, { confirm2x: true }, pMulti.id);
-  chk("Y1b", "การ์ดหลายบรรทัด ไม่มี seenFull = needsFullView · ยัง PENDING · ไม่ลงมือ", y1.needsFullView === true && y1x.needsFullView === true && (await status(pMulti.id)) === "PENDING" && (await kbCount("QC หลายบรรทัด")) === 0, "refused", JSON.stringify(y1).slice(0, 160));
+  chk("Y1b", "การ์ดหลายบรรทัด ไม่มี seenFull = needsFullView · ยัง PENDING · ไม่ลงมือ", y1.needsFullView === true && y1x.needsFullView === true && (await status(pMulti.id)) === "PENDING" && (await kbTitled("QC หลายบรรทัด")) === 0, "refused", JSON.stringify(y1).slice(0, 160));
   const y1c = await post(R.approve, owner, { seenFull: true }, pMulti.id);
-  chk("Y1c", "+ seenFull = ลงมือ", y1c.ok === true && (await kbCount("QC หลายบรรทัด")) === 1, "EXECUTED", JSON.stringify(y1c).slice(0, 160));
-  // Y2 · การ์ด 40 บรรทัด 1,500 ตัว: เส้นข้อความเต็มคืนทุกบรรทัด (การปิดเบอร์ไม่กินข้ามบรรทัด)
+  chk("Y1c", "+ seenFull = ลงมือ", y1c.ok === true && (await kbTitled("QC หลายบรรทัด")) === 1, "EXECUTED", JSON.stringify(y1c).slice(0, 160));
+  await resetRate();
+  // Y2 · การ์ด 40 บรรทัด: เส้นข้อความเต็มคืนทุกบรรทัดตรงต้นฉบับ (คนที่อนุมัติได้เห็นข้อความจริง) · คนที่อนุมัติไม่ได้: ปิดเบอร์ทีละบรรทัด ไม่กินข้ามบรรทัด
   const card40 = ["จ่ายเงินเดือนงวด ธ.ค. 2569", ...Array.from({ length: 37 }, (_, i) => `พนักงาน ${i + 1}: 0${i} → ${(15000 + i * 137).toLocaleString("en-US")}.00 บาท`), "โทร 081-234-5678", "รวมสุทธิ 1,234,567.00 บาท"].join("\n");
   const pCard = await mk(keyConv, "kb_create_article", card40, { title: "QC 40", body: "x" });
   const y2 = (await (await R.full.GET(req(owner, "GET"), p(pCard.id))).json()) as Any;
   const got = String(y2.proposal?.summary ?? "").split("\n");
   const want = card40.split("\n");
-  chk("Y2", "ใบ 40 บรรทัด: ทุกบรรทัดครบตรงต้นฉบับ ยกเว้นบรรทัดเบอร์โทรที่ถูกปิด", got.length === 40 && want.every((l, i) => (i === 38 ? got[i] !== l && got[i]!.startsWith("โทร ") && !got[i]!.includes("234-5678") : got[i] === l)), "40 lines", `${got.length} diff=${want.findIndex((l, i) => i !== 38 && got[i] !== l)} ${got[38]}`);
+  const pCardS = await mk(staffConv, "kb_create_article", card40, { title: "QC 40", body: "x" });
+  const y2s = (await (await R.full.GET(req(staff, "GET"), p(pCardS.id))).json()) as Any;
+  const gotS = String(y2s.proposal?.summary ?? "").split("\n");
+  chk("Y2", "ใบ 40 บรรทัด: ผู้อนุมัติเห็นตรงต้นฉบับทุกบรรทัด · คนที่อนุมัติไม่ได้: ครบ 40 บรรทัด ปิดเฉพาะบรรทัดเบอร์โทร", got.length === 40 && want.every((l, i) => got[i] === l) && gotS.length === 40 && want.every((l, i) => (i === 38 ? gotS[i]!.startsWith("โทร ") && !gotS[i]!.includes("234-5678") : gotS[i] === l)), "40 lines", `${got.length}/${gotS.length} diff=${want.findIndex((l, i) => i !== 38 && gotS[i] !== l)} ${gotS[38]}`);
   // Y3 · เส้นยืนยันรุ่นเก่า /api/mobile/proposals/confirm
   const pOld1 = await mk(ownConv, "kb_create_article", multi, { title: "QC เส้นเก่า", body: "x" });
-  const o31 = await post(R.oldConfirm, owner, { id: pOld1.id });
-  const o32 = await post(R.oldConfirm, owner, { id: pOld1.id, confirm2x: true, seenFull: "true" });
-  const o33 = await post(R.oldConfirm, staff, { id: pOld1.id });
+  const o31 = await post(R.legacyConfirm, owner, { id: pOld1.id });
+  const o32 = await post(R.legacyConfirm, owner, { id: pOld1.id, confirm2x: true, seenFull: "true" });
+  const o33 = await post(R.legacyConfirm, staff, { id: pOld1.id });
   const mid3 = await status(pOld1.id);
   chk("Y3a", "เส้นเก่า ไม่มี seenFull:true = needsFullView + ข้อความให้อัปเดต · คนที่มองไม่เห็น = ไม่พบ (ไม่มี needsFullView) · ยัง PENDING", o31.ok === false && o31.needsFullView === true && /อัปเดตแอปเลขา/.test(o31.note) && o32.needsFullView === true && o33.ok === false && !o33.needsFullView && /ไม่พบ/.test(o33.note) && mid3 === "PENDING", "refused", JSON.stringify([o31, o32, o33, mid3]).slice(0, 300));
-  const o34 = await post(R.oldConfirm, owner, { id: pOld1.id, seenFull: true });
+  const o34 = await post(R.legacyConfirm, owner, { id: pOld1.id, seenFull: true });
   const pOld2 = await mk(ownConv, "kb_create_article", "เพิ่มบทความสั้น", { title: "QC เส้นเก่าสั้น", body: "x" });
-  const o35 = await post(R.oldConfirm, owner, { id: pOld2.id });
+  const o35 = await post(R.legacyConfirm, owner, { id: pOld2.id });
   chk("Y3b", "เส้นเก่า + seenFull = ลงมือ · การ์ดสั้นไม่ต้องมี (แอปรุ่นเก่ายังใช้ได้)", o34.ok === true && o35.ok === true, "ok/ok", JSON.stringify([o34, o35]).slice(0, 200));
   // Y4 · แผนเส้นเก่า
   const planOldR = await mkPlan(ownConv, "QC แผนเส้นเก่า", [{ kind: "kb_create_article", summary: "QC", payload: { title: "QC แผนเส้นเก่า", body: "x" } }]);
-  const y41 = await post(R.oldPlanConfirm, owner, { id: planOldR.id, confirm2x: true });
+  const y41 = await post(R.legacyPlanConfirm, owner, { id: planOldR.id, confirm2x: true });
   const y4m = await planStatus(planOldR.id);
-  const y42 = await post(R.oldPlanConfirm, owner, { id: planOldR.id, seenFull: true });
-  chk("Y4", "plans/confirm เส้นเก่า: ไม่มี seenFull = needsFullView · มี = ลงมือ", y41.ok === false && y41.needsFullView === true && y4m === "PENDING" && y42.ok === true && (await kbCount("QC แผนเส้นเก่า")) === 1, "refused→DONE", JSON.stringify([y41, y4m, y42]).slice(0, 240));
+  const y42 = await post(R.legacyPlanConfirm, owner, { id: planOldR.id, seenFull: true });
+  chk("Y4", "plans/confirm เส้นเก่า: ไม่มี seenFull = needsFullView · มี = ลงมือ", y41.ok === false && y41.needsFullView === true && y4m === "PENDING" && y42.ok === true && (await kbTitled("QC แผนเส้นเก่า")) === 1, "refused→DONE", JSON.stringify([y41, y4m, y42]).slice(0, 240));
   // Y5 · แก้ก่อนอนุมัติไม่ตัดท้ายการ์ดยาว
   const longCard = `สร้างการ์ด "เดิม"\n${Array.from({ length: 30 }, (_, i) => `บรรทัด ${i + 1}: รายละเอียดของรายการนี้ยาวพอให้เกินหนึ่งพันตัวอักษร`).join("\n")}\nยอดรวม 99,000.00 บาท`;
   const edSys = await P.appSystem.create({ data: { tenantId: tid, type: "KANBAN", name: `${TAG} แก้` } });
@@ -296,28 +353,207 @@ try {
   const edRow = (await P.aiProposal.findUnique({ where: { id: pEd.id }, select: { summary: true } })) as Any;
   chk("Y5", "แก้ชื่อในการ์ด >1,000 ตัว: ท้ายการ์ด (ยอดรวม) ยังอยู่ + หมายเหตุการแก้", edR.status === 200 && longCard.length > 1000 && /ยอดรวม 99,000\.00 บาท/.test(edRow?.summary ?? "") && /แก้แล้ว/.test(edRow?.summary ?? ""), "tail kept", `${edR.status} ${JSON.stringify(edJ).slice(-160)}`, "MAJOR");
 
-  // K · คีย์ถูกเพิกถอน / หมดอายุ / ลบ
-  const inboxRow = async (id: string) => ((((await (await R.inbox.GET(req(owner, "GET", undefined, `http://qc.invalid/api/mobile/secretary/inbox?tenantId=${tid}&take=100`))).json()) as Any).items ?? []) as Any[]).find((x) => x.id === id) as Any;
-  const pK = await mk(keyConv, "kb_create_article", "QC คีย์ตาย", { title: "QC คีย์ตาย", body: "x" });
-  const planK = await mkPlan(keyConv, "QC แผนคีย์ตาย", [{ kind: "kb_create_article", summary: "QC", payload: { title: "QC คีย์ตาย", body: "x" } }]);
-  const alive = await inboxRow(pK.id);
+  await resetRate();
+  // K1 · คีย์ถูกเพิกถอน
   await P.apiKey.update({ where: { id: key.id }, data: { revokedAt: new Date() } });
-  const kr = await inboxRow(pK.id);
-  chk("K1", "คีย์ใช้ได้: canApprove + ไม่มี inactive · เพิกถอน: รายการยังขึ้น ป้ายเดิม + origin.inactive + canApprove=false", alive?.canApprove === true && !alive?.origin?.inactive && kr?.origin?.label === `จากผู้ช่วยภายนอก · ${KEY_NAME}` && kr?.origin?.inactive === true && kr?.canApprove === false, "inactive", JSON.stringify([alive?.canApprove, alive?.origin, kr?.canApprove, kr?.origin]));
-  const k2 = await post(R.approve, owner, { seenFull: true, confirm2x: true }, pK.id);
-  const k2b = await post(R.oldConfirm, owner, { id: pK.id, seenFull: true });
-  const k2p = await post(R.planApprove, owner, { seenFull: true }, planK.id);
-  const k2s = await post(R.approve, staff, { seenFull: true }, pK.id);
-  chk("K2", "เพิกถอน: อนุมัติถูกปฏิเสธทุกเส้น (ใหม่ · เก่า · แผน) ข้อความชัด · ยัง PENDING · ไม่ลงมือ · พนักงานที่มองไม่เห็น = ไม่พบ", [k2, k2b, k2p].every((x) => x.ok === false && /ยกเลิกการเชื่อมต่อหรือหมดอายุ/.test(x.note ?? "")) && /ไม่พบ/.test(k2s.note ?? "") && (await status(pK.id)) === "PENDING" && (await planStatus(planK.id)) === "PENDING" && (await kbCount("QC คีย์ตาย")) === 0, "refused", JSON.stringify([k2, k2b, k2p, k2s]).slice(0, 400));
-  await P.apiKey.update({ where: { id: key.id }, data: { revokedAt: null, expiresAt: new Date(Date.now() - 1000) } });
-  const k3 = await post(R.approve, owner, { seenFull: true }, pK.id);
+  const ib3 = (await (await R.inbox.GET(req(owner, "GET", undefined, `http://qc.invalid/api/mobile/secretary/inbox?tenantId=${tid}&take=100`))).json()) as Any;
+  const kr = (ib3.items ?? []).find((x: Any) => x.id === pLong3.id) as Any;
+  chk("K1", "คีย์ถูกเพิกถอน: รายการยังขึ้น · ป้ายที่มายังเป็น \"จากผู้ช่วยภายนอก · <ชื่อคีย์>\"", kr?.origin?.label === `จากผู้ช่วยภายนอก · ${KEY_NAME}`, "label", JSON.stringify(kr?.origin), "MINOR");
+  // ═══ รอบแก้ 21 ธ.ค. (a) · ที่มาถูกเพิกถอน ═══
+  const kbCount = () => P.kbArticle.count({ where: { tenantId: tid } });
+  const kb2a = await kbCount();
+  const kOk = (await (await R.approve.POST(req(owner, "POST", { seenFull: true }), p(pLong3.id))).json()) as Any;
+  const kSt = await status(pLong3.id);
+  const kb2b = await kbCount();
+  const kRj = await R.reject.POST(req(owner, "POST", {}), p(pLong3.id));
+  await kRj.text().catch(() => "");
+  chk("K2", "คีย์ถูกเพิกถอน: อนุมัติ = ok:false + เหตุ \"ถูกเพิกถอน\" · ยัง PENDING · ไม่ลงมือ · กดปฏิเสธได้ (REJECTED)", kOk.ok === false && /ถูกเพิกถอน/.test(kOk.note ?? "") && kSt === "PENDING" && kb2a === kb2b && kRj.status === 200 && (await status(pLong3.id)) === "REJECTED", "refused→REJECTED", JSON.stringify({ kOk, kSt, kb2a, kb2b, rj: kRj.status }).slice(0, 300));
+  const planRev = await mkPlan(keyConv, "QC แผนของคีย์ที่ถูกเพิกถอน", [{ kind: "kb_create_article", summary: 'เพิ่มบทความ "QC แผนเพิกถอน"', payload: { title: "QC แผนเพิกถอน", body: "x" } }]);
+  const k3 = (await (await R.planApprove.POST(req(owner, "POST", { seenFull: true }), p(planRev.id))).json()) as Any;
+  const k3st = await planStatus(planRev.id);
+  const k3kb = await P.kbArticle.count({ where: { tenantId: tid, title: "QC แผนเพิกถอน" } });
+  const k3rj = await R.planReject.POST(req(owner, "POST", {}), p(planRev.id));
+  await k3rj.text().catch(() => "");
+  chk("K3", "แผนของคีย์ที่ถูกเพิกถอน: อนุมัติ = ok:false + note · ไม่ทำสักขั้น · ยัง PENDING · ยกเลิกแผนได้", k3.ok === false && k3.doneCount === 0 && /ถูกเพิกถอน/.test(k3.note ?? "") && k3st === "PENDING" && k3kb === 0 && k3rj.status === 200 && (await planStatus(planRev.id)) !== "PENDING", "refused→rejected", JSON.stringify({ k3, k3st, k3kb, rj: k3rj.status }).slice(0, 300));
+  // K4 · คีย์หมดอายุ
+  const keyExp = await P.apiKey.create({ data: { tenantId: tid, name: "QC คีย์หมดอายุ", keyHash: `${TAG}-hash-exp`, prefix: "sk_qc_exp", expiresAt: new Date(Date.now() - 60_000) } });
+  const expConv = `k~${keyExp.id}~${TAG}e`;
+  await P.aiConversation.create({ data: { id: expConv, tenantId: tid, title: "QC ห้องคีย์หมดอายุ" } });
+  const pExp = await mk(expConv, "kb_create_article", 'เพิ่มบทความ "QC คีย์หมดอายุ"', { title: "QC คีย์หมดอายุ", body: "x" });
+  const k4 = (await (await R.approve.POST(req(owner, "POST", { seenFull: true }), p(pExp.id))).json()) as Any;
+  chk("K4", "คีย์หมดอายุ: อนุมัติ = ok:false + เหตุ \"หมดอายุ\" · ยัง PENDING", k4.ok === false && /คีย์ API ที่สร้างรายการนี้หมดอายุ/.test(k4.note ?? "") && (await status(pExp.id)) === "PENDING", "refused", JSON.stringify(k4).slice(0, 200));
+  // K5 · ห้อง MCP: ปิด MCP = ปฏิเสธ · เปิด MCP = อนุมัติได้ (คีย์ปกติ)
+  const { MCP_CONVERSATION_TITLE } = (await import("@/lib/mcp/protocol" as string)) as { MCP_CONVERSATION_TITLE: string };
+  const keyMcp = await P.apiKey.create({ data: { tenantId: tid, name: "QC คีย์ MCP", keyHash: `${TAG}-hash-mcp`, prefix: "sk_qc_mcp", mcpEnabledAt: new Date() } });
+  const mcpConv = `k~${keyMcp.id}~${TAG}m`;
+  await P.aiConversation.create({ data: { id: mcpConv, tenantId: tid, title: `${MCP_CONVERSATION_TITLE} · QC คีย์ MCP` } });
+  const pMcpOk = await mk(mcpConv, "kb_create_article", 'เพิ่มบทความ "QC MCP ใช้ได้"', { title: "QC MCP ใช้ได้", body: "x" });
+  const k5a = (await (await R.approve.POST(req(owner, "POST", { seenFull: true }), p(pMcpOk.id))).json()) as Any;
+  const k5aSt = await status(pMcpOk.id);
+  await P.apiKey.update({ where: { id: keyMcp.id }, data: { mcpEnabledAt: null } });
+  const pMcpOff = await mk(mcpConv, "kb_create_article", 'เพิ่มบทความ "QC MCP ปิด"', { title: "QC MCP ปิด", body: "x" });
+  const k5b = (await (await R.approve.POST(req(owner, "POST", { seenFull: true }), p(pMcpOff.id))).json()) as Any;
+  chk("K5", "ห้อง MCP: คีย์ยังเปิด MCP = อนุมัติได้ (EXECUTED) · ปิด MCP แล้ว = ok:false + เหตุ \"MCP\" · ยัง PENDING", k5a.ok === true && k5aSt === "EXECUTED" && k5b.ok === false && /MCP/.test(k5b.note ?? "") && (await status(pMcpOff.id)) === "PENDING", "ok / refused", JSON.stringify({ k5a, k5aSt, k5b }).slice(0, 300));
+  // K6 · ห้อง REST (ไม่ใช่ห้อง MCP) ของคีย์ที่ไม่เปิด MCP = ยังอนุมัติได้ (ประตู /api/v1/ai/tools ไม่ต้องเปิด MCP)
+  const keyRest = await P.apiKey.create({ data: { tenantId: tid, name: "QC คีย์ REST", keyHash: `${TAG}-hash-rest`, prefix: "sk_qc_rest" } });
+  const restConv = `k~${keyRest.id}~${TAG}r`;
+  await P.aiConversation.create({ data: { id: restConv, tenantId: tid, title: "คำขอจากผู้ช่วยภายนอก" } });
+  const pRest = await mk(restConv, "kb_create_article", 'เพิ่มบทความ "QC REST"', { title: "QC REST", body: "x" });
+  const k6 = (await (await R.approve.POST(req(owner, "POST", { seenFull: true }), p(pRest.id))).json()) as Any;
+  chk("K6", "ห้อง REST ของคีย์ปกติ (ไม่เปิด MCP) = อนุมัติได้ (EXECUTED)", k6.ok === true && (await status(pRest.id)) === "EXECUTED", "EXECUTED", JSON.stringify(k6).slice(0, 200));
+  await resetRate();
+  // K7 · การเชื่อม OAuth
+  const mkGrant = async (suffix: string, extra: Record<string, unknown> = {}) => {
+    const conv = `u~${owner.id}~${TAG}g${suffix}`;
+    await P.aiConversation.create({ data: { id: conv, tenantId: tid, title: `QC ห้องการเชื่อม ${suffix}` } });
+    const g = await P.mcpOAuthGrant.create({ data: { tenantId: tid, userId: owner.id, clientId: `${TAG}-client`, clientName: "QC แอปภายนอก", redirectHost: "qc.invalid", scope: "leka:read leka:propose", resource: "http://qc.invalid/api/v1/mcp", conversationId: conv, ...extra } });
+    return { conv, g };
+  };
+  const gOk = await mkGrant("ok");
+  const pgOk = await mk(gOk.conv, "kb_create_article", 'เพิ่มบทความ "QC OAuth ใช้ได้"', { title: "QC OAuth ใช้ได้", body: "x" });
+  const k7a = (await (await R.approve.POST(req(owner, "POST", { seenFull: true }), p(pgOk.id))).json()) as Any;
+  const k7aSt = await status(pgOk.id);
+  const gRev = await mkGrant("rev");
+  const pgRev = await mk(gRev.conv, "kb_create_article", 'เพิ่มบทความ "QC OAuth ถูกตัด"', { title: "QC OAuth ถูกตัด", body: "x" });
+  const planGRev = await mkPlan(gRev.conv, "QC แผนของการเชื่อมที่ถูกตัด", [{ kind: "kb_create_article", summary: 'เพิ่มบทความ "QC แผน OAuth"', payload: { title: "QC แผน OAuth", body: "x" } }]);
+  await P.mcpOAuthGrant.update({ where: { id: gRev.g.id }, data: { revokedAt: new Date(), revokeReason: "user" } });
+  const k7b = (await (await R.approve.POST(req(owner, "POST", { seenFull: true }), p(pgRev.id))).json()) as Any;
+  const k7bSt = await status(pgRev.id);
+  const k7p = (await (await R.planApprove.POST(req(owner, "POST", { seenFull: true }), p(planGRev.id))).json()) as Any;
+  const k7pSt = await planStatus(planGRev.id);
+  const k7rj = await R.reject.POST(req(owner, "POST", {}), p(pgRev.id));
+  await k7rj.text().catch(() => "");
+  const gOld = await mkGrant("old", { createdAt: new Date(Date.now() - 400 * 24 * 3600_000) });
+  const pgOld = await mk(gOld.conv, "kb_create_article", 'เพิ่มบทความ "QC OAuth เก่า"', { title: "QC OAuth เก่า", body: "x" });
+  const k7c = (await (await R.approve.POST(req(owner, "POST", { seenFull: true }), p(pgOld.id))).json()) as Any;
+  chk("K7a", "การเชื่อม OAuth ที่ยังใช้ได้: อนุมัติ = EXECUTED", k7a.ok === true && k7aSt === "EXECUTED", "EXECUTED", JSON.stringify(k7a).slice(0, 200));
+  chk("K7b", "การเชื่อม OAuth ถูกตัด: ข้อเสนอ ok:false + เหตุ \"ตัดการเชื่อม\" · ยัง PENDING · แผน ok:false ไม่ทำสักขั้น ยัง PENDING · กดปฏิเสธข้อเสนอได้", k7b.ok === false && /ตัดการเชื่อม/.test(k7b.note ?? "") && k7bSt === "PENDING" && k7p.ok === false && k7p.doneCount === 0 && /ตัดการเชื่อม/.test(k7p.note ?? "") && k7pSt === "PENDING" && k7rj.status === 200 && (await status(pgRev.id)) === "REJECTED" && (await P.kbArticle.count({ where: { tenantId: tid, title: { in: ["QC OAuth ถูกตัด", "QC แผน OAuth"] } } })) === 0, "refused", JSON.stringify({ k7b, k7bSt, k7p, k7pSt, rj: k7rj.status }).slice(0, 300));
+  chk("K7c", "การเชื่อม OAuth เกินอายุสูงสุด: อนุมัติ = ok:false + เหตุ \"หมดอายุ\" · ยัง PENDING", k7c.ok === false && /หมดอายุ/.test(k7c.note ?? "") && (await status(pgOld.id)) === "PENDING", "refused", JSON.stringify(k7c).slice(0, 200));
+
+  // Z · ที่มาตาย: กล่องรวม/หน้าอ่านเต็ม/รายการของห้อง บอกก่อนคนกด (origin.inactive + canApprove=false)
+  await resetRate();
+  const inboxAll = async () => ((await (await R.inbox.GET(req(owner, "GET", undefined, `http://qc.invalid/api/mobile/secretary/inbox?tenantId=${tid}&take=100`))).json()) as Any).items as Any[];
+  const zGrant = await mkGrant("z");
+  const zg = await mk(zGrant.conv, "kb_create_article", "QC ที่มาตาย", { title: "QC ที่มาตาย", body: "x" });
+  const zgPlan = await mkPlan(zGrant.conv, "QC แผนที่มาตาย", [{ kind: "kb_create_article", summary: "QC", payload: { title: "QC ที่มาตาย", body: "x" } }]);
+  const zBefore = (await inboxAll()).filter((x) => x.id === zg.id || x.id === zgPlan.id);
+  await P.mcpOAuthGrant.update({ where: { id: zGrant.g.id }, data: { revokedAt: new Date(), revokeReason: "user" } });
+  const zAfter = (await inboxAll()).filter((x) => x.id === zg.id || x.id === zgPlan.id);
+  const zFull = (await (await R.full.GET(req(owner, "GET"), p(zg.id))).json()) as Any;
+  const zPlanFull = (await (await R.planFull.GET(req(owner, "GET"), p(zgPlan.id))).json()) as Any;
+  const zList = (await (await R.legacy.GET(req(owner, "GET", undefined, `http://qc.invalid/api/mobile/proposals?conversationId=${encodeURIComponent(zGrant.conv)}`))).json()) as Any;
+  chk("Z1", "การเชื่อม OAuth: ใช้ได้ = external_app + canApprove ไม่มี inactive · ถูกตัด = inactive + canApprove=false (ข้อเสนอ+แผน) · หน้าอ่านเต็ม/รายการห้องบอกตรงกัน", zBefore.length === 2 && zBefore.every((x) => x.canApprove === true && x.origin?.kind === "external_app" && !x.origin?.inactive) && zAfter.length === 2 && zAfter.every((x) => x.canApprove === false && x.origin?.inactive === true && x.origin?.name === "QC แอปภายนอก") && zFull.proposal?.origin?.inactive === true && zPlanFull.plan?.origin?.inactive === true && zList.proposals?.[0]?.origin?.inactive === true, "inactive", JSON.stringify([zBefore, zAfter, zFull, zPlanFull, zList]).slice(0, 700));
+  const zRows = await inboxAll();
+  const zKeyDead = zRows.find((x) => x.id === pExp.id), zMcpOff = zRows.find((x) => x.id === pMcpOff.id);
   const keyGone = `k~qcdeleted${TAG.slice(-6)}~${TAG}`;
   await P.aiConversation.create({ data: { id: keyGone, tenantId: tid, title: "QC คีย์ลบ" } });
-  const pGone = await mk(keyGone, "kb_create_article", "QC คีย์ลบ", { title: "QC คีย์ตาย", body: "x" });
-  const k4 = await post(R.approve, owner, { seenFull: true }, pGone.id);
-  chk("K3", "หมดอายุ และคีย์ที่ถูกลบ = ปฏิเสธเหมือนกัน", [k3, k4].every((x) => x.ok === false && /ยกเลิกการเชื่อมต่อหรือหมดอายุ/.test(x.note ?? "")) && (await kbCount("QC คีย์ตาย")) === 0, "refused", JSON.stringify([k3, k4]).slice(0, 300));
-  const k5 = await post(R.reject, owner, {}, pK.id);
-  chk("K4", "ตีกลับข้อเสนอของคีย์ที่ตายแล้วได้", k5.ok === true && (await status(pK.id)) === "REJECTED", "REJECTED", JSON.stringify(k5));
+  const pGone = await mk(keyGone, "kb_create_article", "QC คีย์ลบ", { title: "QC ที่มาตาย", body: "x" });
+  const zGoneRow = (await inboxAll()).find((x) => x.id === pGone.id);
+  const zGone = (await (await R.approve.POST(req(owner, "POST", { seenFull: true }), p(pGone.id))).json()) as Any;
+  const zLive = zRows.filter((x) => !x.origin?.inactive && x.canApprove).length;
+  chk("Z2", "คีย์หมดอายุ/ปิด MCP/ถูกลบ = inactive + canApprove=false · รายการปกติไม่ถูกทำเครื่องหมาย · คีย์ลบ: อนุมัติถูกปฏิเสธ ไม่ลงมือ", [zKeyDead, zMcpOff, zGoneRow].every((x) => x?.origin?.inactive === true && x?.canApprove === false) && zLive > 0 && zGone.ok === false && /ถูกลบ/.test(zGone.note ?? "") && (await status(pGone.id)) === "PENDING" && (await P.kbArticle.count({ where: { tenantId: tid, title: "QC ที่มาตาย" } })) === 0, "inactive", JSON.stringify([zKeyDead?.origin, zMcpOff?.origin, zGoneRow?.origin, zLive, zGone]).slice(0, 500));
+
+  // K8 · ประตู CRM (ทางแยกก่อนด่านปกติ) ก็ตรวจที่มา
+  const pDoor = await mk(gRev.conv, "crm.assist.tasks", "QC งาน CRM", { systemId: "qc-none" });
+  const k8 = (await (await R.approve.POST(req(owner, "POST", { seenFull: true }), p(pDoor.id))).json()) as Any;
+  const k8St = await status(pDoor.id);
+  const k8s = (await (await R.approve.POST(req(staff, "POST", { seenFull: true }), p(pDoor.id))).json()) as Any;
+  await P.aiProposal.update({ where: { id: pDoor.id }, data: { status: "EXECUTED" } });
+  const k8d = (await (await R.approve.POST(req(owner, "POST", { seenFull: true }), p(pDoor.id))).json()) as Any;
+  chk("K8", "ข้อเสนอประตู CRM จากการเชื่อมที่ถูกตัด: ปฏิเสธ + เหตุ \"ตัดการเชื่อม\" ยัง PENDING · คนที่มองไม่เห็นไม่ได้เหตุ · ใบที่ทำไปแล้วตอบข้อความเดิม", k8.ok === false && /ตัดการเชื่อม/.test(k8.note ?? "") && k8St === "PENDING" && k8s.ok === false && !/ตัดการเชื่อม/.test(k8s.note ?? "") && k8d.ok === false && !/ตัดการเชื่อม/.test(k8d.note ?? ""), "refused", JSON.stringify({ k8, k8St, k8s, k8d }).slice(0, 400));
+
+  await resetRate();
+  // ═══ รอบแก้ 21 ธ.ค. (c) · ประตูเดิม plans/confirm ═══
+  const planLegacyOwn = await mkPlan(ownConv, "QC แผนประตูเดิม ห้องปกติ", [{ kind: "kb_create_article", summary: longSummary, payload: { title: "QC ประตูเดิม ห้องปกติ", body: "x" } }]);
+  const planLegacy = await mkPlan(gOk.conv, "QC แผนประตูเดิม", [{ kind: "kb_create_article", summary: 'เพิ่มบทความ "QC ประตูเดิม"', payload: { title: "QC ประตูเดิม", body: "x" } }]);
+  const lcReq = (body: unknown) => req(owner, "POST", body, "http://qc.invalid/api/mobile/plans/confirm");
+  const lc1 = (await (await R.legacyPlanConfirm.POST(lcReq({ id: planLegacy.id }))).json()) as Any;
+  const lc1St = await planStatus(planLegacy.id);
+  const lc2 = (await (await R.legacyPlanConfirm.POST(lcReq({ id: planLegacy.id, seenFull: true }))).json()) as Any;
+  chk("LC1", "POST /api/mobile/plans/confirm: ไม่มี seenFull = needsFullView + note ไม่ลงมือ (PENDING) · มี seenFull = ลงมือ (DONE)", lc1.ok === false && lc1.needsFullView === true && /อัปเดตแอปเลขา/.test(lc1.note ?? "") && lc1St === "PENDING" && lc2.ok === true && lc2.doneCount === 1 && (await planStatus(planLegacy.id)) === "DONE", "guard→DONE", JSON.stringify({ lc1, lc1St, lc2 }).slice(0, 300));
+
+  const lc1o = (await (await R.legacyPlanConfirm.POST(lcReq({ id: planLegacyOwn.id }))).json()) as Any;
+  chk("LC1b", "POST /api/mobile/plans/confirm: แผนในห้องปกติ ไม่มี seenFull = needsFullView ยัง PENDING", lc1o.ok === false && lc1o.needsFullView === true && (await planStatus(planLegacyOwn.id)) === "PENDING", "refused", JSON.stringify(lc1o).slice(0, 200));
+
+  // ═══ รอบแก้ 22 ธ.ค. · ห้องของแอปที่เชื่อม OAuth ดูอย่างเดียว ═══
+  const sendTo = (conversationId: string) => R.send.POST(req(owner, "POST", { conversationId, text: "QC ลองพิมพ์ต่อ" }, "http://qc.invalid/api/mobile/chat/send"));
+  const g0 = await P.aiMessage.count({ where: { conversationId: { in: [gOk.conv, gRev.conv] } } });
+  const gs1 = await sendTo(gOk.conv);
+  const gs1j = (await gs1.json()) as Any;
+  const gs2 = await sendTo(gRev.conv);
+  await gs2.text().catch(() => "");
+  const g1 = await P.aiMessage.count({ where: { conversationId: { in: [gOk.conv, gRev.conv] } } });
+  chk("C2a", "ส่งเข้าห้องของแอปที่เชื่อม OAuth (ยังใช้ได้ · ถูกตัดแล้ว) = 409 system_room · ไม่มีข้อความถูกเก็บ", gs1.status === 409 && gs1j.error === "system_room" && /ดูได้อย่างเดียว/.test(gs1j.message ?? "") && gs2.status === 409 && g0 === g1, "409", `${gs1.status}/${gs2.status} ${g0}->${g1}`);
+  const msgOf = async (c: string) => (await (await R.messages.GET(req(owner, "GET"), p(c))).json()) as Any;
+  const mg = await msgOf(gOk.conv), mk1 = await msgOf(keyConv), mo = await msgOf(ownConv);
+  chk("C2b", "GET messages: ห้องแอป OAuth/ห้องคีย์ = readOnly + origin · ห้องปกติ = รูปเดิม", mg.readOnly === true && mg.origin?.kind === "external_app" && mg.origin?.name === "QC แอปภายนอก" && mk1.readOnly === true && mk1.origin?.kind === "external_key" && !("readOnly" in mo) && !("origin" in mo), "readOnly", JSON.stringify([mg, mk1, Object.keys(mo)]).slice(0, 300));
+
+  const mst = (await (await R.messages.GET(req(staff, "GET"), p(keyConv))).json()) as Any;
+  chk("C2c", "GET messages: พนักงานที่มองไม่เห็นห้องคีย์ = ว่างแบบไม่มีห้อง (ไม่มี readOnly/origin)", (mst.messages ?? [0]).length === 0 && !("readOnly" in mst) && !("origin" in mst), "ว่าง", JSON.stringify(mst).slice(0, 200));
+
+  // ═══ รอบแก้ 22 ธ.ค. · ประตูเดิม proposals/confirm ═══
+  const lcp = async (body: unknown, who = owner) => (await (await R.legacyConfirm.POST(req(who, "POST", body, "http://qc.invalid/api/mobile/proposals/confirm"))).json()) as Any;
+  const liveKey = await P.apiKey.create({ data: { tenantId: tid, name: "QC คีย์ประตูเดิม", keyHash: `${TAG}-lc`, prefix: "sk_qc_lc" } });
+  const liveKeyConv = `k~${liveKey.id}~${TAG}lc`;
+  await P.aiConversation.create({ data: { id: liveKeyConv, tenantId: tid, title: "QC REST ประตูเดิม" } });
+  const lcG = await mk(gOk.conv, "kb_create_article", longSummary, { title: "QC LC2 แอป", body: "x" });
+  const lcK = await mk(liveKeyConv, "kb_create_article", longSummary, { title: "QC LC2 คีย์", body: "x" });
+  const lcShort = await mk(gOk.conv, "kb_create_article", "สั้น", { title: "QC LC2 สั้น", body: "x" });
+  const lcOwn = await mk(ownConv, "kb_create_article", longSummary, { title: "QC LC2 ปกติ", body: "x" });
+  const rg = await lcp({ id: lcG.id }), rk = await lcp({ id: lcK.id, confirm2x: true }), rst = await lcp({ id: lcG.id }, staff);
+  const stBefore = [await status(lcG.id), await status(lcK.id)];
+  chk("LC2a", "ข้อเสนอยาวจากแอป OAuth/ห้องคีย์ ไม่มี seenFull = needsFullView + note ไม่ลงมือ · พนักงานที่มองไม่เห็น = ไม่พบแบบเดิม", rg.ok === false && rg.needsFullView === true && rk.ok === false && rk.needsFullView === true && /อัปเดตแอปเลขา/.test(rg.note ?? "") && !/หน้าเว็บ/.test(rg.note ?? "") && !rst.needsFullView && /ไม่พบข้อเสนอนี้/.test(rst.note ?? "") && stBefore.every((x) => x === "PENDING"), "guarded", JSON.stringify({ rg, rk, rst, stBefore }).slice(0, 400));
+  const own0c = await lcp({ id: lcOwn.id });
+  const own0st = await status(lcOwn.id);
+  const okAll = [await lcp({ id: lcG.id, seenFull: true }), await lcp({ id: lcK.id, seenFull: true }), await lcp({ id: lcShort.id }), await lcp({ id: lcOwn.id, seenFull: true })];
+  chk("LC2b", "มี seenFull = ลงมือ · ข้อเสนอสั้นจากแอป = ลงมือ · ข้อเสนอยาวในแชทปกติ: {id} = needsFullView ยัง PENDING · +seenFull = ลงมือ", own0c.ok === false && own0c.needsFullView === true && own0st === "PENDING" && okAll.every((x) => x.ok === true) && (await status(lcOwn.id)) === "EXECUTED", "EXECUTED×4", JSON.stringify(okAll).slice(0, 300));
+
+  // ═══ รอบแก้ 22 ธ.ค. · สรุปของเครื่องมือจริงมีเนื้อหาบทความ ═══
+  await resetRate();
+  const { runTool } = (await import("../src/lib/ai/tools.ts" as string)) as Any;
+  const { aiMemberActor } = (await import("../src/lib/ai/actor.ts" as string)) as Any;
+  const actor = aiMemberActor(tid, owner.id, { role: "OWNER", unitAccess: ["*"], permissions: {} });
+  const tool = async (name: string, args: unknown) => JSON.parse(await runTool({ tenantId: tid, actor, conversationId: gOk.conv }, name, args)) as Any;
+  const tShort = await tool("kb_create_article", { title: "QC T1 สั้น", body: "เนื้อหาสั้น QC", category: "ทั่วไป" });
+  const okBody = `${[1, 2, 3, 4, 5].map(para).join("\n\n")}\n\nQC-END-OF-TEXT`;
+  const tLong = await tool("kb_create_article", { title: "QC T1 ยาว", body: okBody });
+  const tOver = await tool("kb_create_article", { title: "QC T1 เกิน", body: "ก".repeat(1501) });
+  const tMax = await tool("kb_create_article", { title: "QC T1 พอดี", body: "ก".repeat(1500) });
+  const tTel = [await tool("kb_create_article", { title: "QC T1 เบอร์", body: "ติดต่อคุณสมชาย โทร 081-234-5678" }), await tool("kb_create_article", { title: "ส่งที่ somchai@example.com", body: "x" }), await tool("kb_create_article", { title: "QC T1 หมวด", body: "x", category: "0812345678" })];
+  chk("T1c", "เพิ่มบทความ: เกิน 1,500 ตัวอักษร = ปฏิเสธบอกให้แยก · พอดี 1,500 = เสนอได้ · ข้อมูลติดต่อในหัวข้อ/เนื้อหา/หมวด = ปฏิเสธ (แบบเดียวกับแก้บทความ)", /แยกเป็นหลายบทความ/.test(tOver.error ?? "") && !tOver.proposalId && !!tMax.proposalId && tTel.every((x) => !!x.error && !x.proposalId), "ปฏิเสธ", JSON.stringify([tOver, tMax.proposalId, tTel]).slice(0, 400));
+  const tLongRow = await P.aiProposal.findUnique({ where: { id: tLong.proposalId }, select: { summary: true } });
+  chk("T1d", "คำตอบถึงโมเดล = หัวสั้นบรรทัดเดียว (≤200) · ข้อเสนอเก็บสรุปเต็ม", tLong.summary === 'เพิ่มบทความ "QC T1 ยาว" เข้าคลังความรู้' && tLongRow?.summary.includes(okBody), "หัวสั้น", JSON.stringify(tLong).slice(0, 300), "MAJOR");
+  const artT = await P.kbArticle.findFirst({ where: { tenantId: tid, title: "QC LC2 ปกติ" }, select: { id: true } });
+  const tUpd = await tool("kb_update_article", { articleId: artT.id, body: `${para(1)}\n${para(2)}\nQC-UPD-END` });
+  const ibT = (await (await R.inbox.GET(req(owner, "GET", undefined, `http://qc.invalid/api/mobile/secretary/inbox?tenantId=${tid}&take=100`))).json()) as Any;
+  const rowT = (id: string) => (ibT.items ?? []).find((x: Any) => x.id === id) as Any;
+  const fullT = async (id: string) => ((await (await R.full.GET(req(owner, "GET"), p(id))).json()) as Any).proposal?.summary as string;
+  chk("T1a", "เพิ่มบทความ (สั้น): สรุปมีเนื้อหา + หมวด · ไม่ต้องอ่านเต็ม", /เนื้อหาสั้น QC/.test(rowT(tShort.proposalId)?.summary ?? "") && /หมวด: ทั่วไป/.test(rowT(tShort.proposalId)?.summary ?? "") && rowT(tShort.proposalId)?.requiresFullView === false, "body", JSON.stringify(rowT(tShort.proposalId)).slice(0, 300));
+  chk("T1b", "เพิ่ม/แก้บทความ (ยาว): requiresFullView=true · หน้าอ่านเต็มมีเนื้อหาจนจบ · อนุมัติแบบไม่อ่าน = ปฏิเสธ", rowT(tLong.proposalId)?.requiresFullView === true && (await fullT(tLong.proposalId)).includes("QC-END-OF-TEXT") && rowT(tUpd.proposalId)?.requiresFullView === true && (await fullT(tUpd.proposalId)).includes("QC-UPD-END") && ((await (await R.approve.POST(req(owner, "POST", {}), p(tLong.proposalId))).json()) as Any).needsFullView === true, "full view", JSON.stringify([rowT(tLong.proposalId), rowT(tUpd.proposalId)]).slice(0, 300));
+
+  await resetRate();
+  // ═══ รอบแก้ 22 ธ.ค. (2) · ลบห้องของผู้ช่วยภายนอก = ปิดรายการที่รออยู่ ═══
+  const gDel = await mkGrant("del");
+  const delRooms = [gDel.conv, liveKeyConv];
+  const delP: Any[] = [], delPl: Any[] = [];
+  for (const c of delRooms) {
+    delP.push(await mk(c, "kb_create_article", "QC ก่อนลบห้อง", { title: "QC ก่อนลบห้อง", body: "x" }));
+    delPl.push(await mkPlan(c, "QC แผนก่อนลบห้อง", [{ kind: "kb_create_article", summary: "QC", payload: { title: "QC ก่อนลบห้อง", body: "x" } }]));
+  }
+  await P.aiConversation.create({ data: { id: `u~${owner.id}~${TAG}od`, tenantId: tid, title: "QC ห้องปกติที่ลบ" } });
+  const pOwnDel = await mk(`u~${owner.id}~${TAG}od`, "kb_create_article", "QC", { title: "QC ลบห้องปกติ", body: "x" });
+  const delRes: number[] = [];
+  for (const c of [...delRooms, `u~${owner.id}~${TAG}od`]) { const r = await R.conv.DELETE(req(owner, "DELETE"), p(c)); await r.text().catch(() => ""); delRes.push(r.status); }
+  const delA = [] as Any[];
+  for (const x of delP) delA.push(await (await R.approve.POST(req(owner, "POST", { seenFull: true }), p(x.id))).json());
+  for (const x of delPl) delA.push(await (await R.planApprove.POST(req(owner, "POST", { seenFull: true }), p(x.id))).json());
+  const delSt = [...(await Promise.all(delP.map((x) => status(x.id)))), ...(await Promise.all(delPl.map((x) => planStatus(x.id))))];
+  chk("DR1", "ลบห้องของแอป OAuth/ห้องคีย์: ข้อเสนอ + แผนที่รออยู่ → REJECTED · อนุมัติไม่ได้ · ไม่มีบทความเกิด · ห้องปกติไม่เปลี่ยนพฤติกรรม (ยัง PENDING)", delRes.every((x) => x === 200) && delSt.every((x) => x === "REJECTED") && delA.every((x) => x.ok === false) && (await P.kbArticle.count({ where: { tenantId: tid, title: "QC ก่อนลบห้อง" } })) === 0 && (await status(pOwnDel.id)) === "PENDING", "REJECTED×4", JSON.stringify({ delRes, delSt, delA }).slice(0, 400));
+
+  // ═══ รอบแก้ 21 ธ.ค. (e) · แผนหมดอายุ ═══
+  const planOld = await P.aiPlan.create({ data: { tenantId: tid, conversationId: ownConv, title: "QC แผนหมดอายุ", stepsJson: stepsOf([{ kind: "kb_create_article", summary: "QC", payload: { title: "QC หมดอายุ", body: "x" } }]), hasDestructive: false, expiresAt: new Date(Date.now() - 60_000) } });
+  const e1 = (await (await R.planApprove.POST(req(owner, "POST", {}), p(planOld.id))).json()) as Any;
+  chk("E1", "แผนหมดอายุ: อนุมัติ ({}) ไม่ตอบ needsFullView · ok:false · แผนเป็น EXPIRED", e1.ok === false && !e1.needsFullView && (await planStatus(planOld.id)) === "EXPIRED", "EXPIRED", JSON.stringify(e1).slice(0, 200), "MAJOR");
 } catch (e) {
   chk("ERR", "script error", false, "no error", String((e as Error).stack ?? e).slice(0, 600));
 } finally {

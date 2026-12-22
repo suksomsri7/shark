@@ -70,6 +70,7 @@ const tiersReport = defineMemberOp({
   rate: "report",
   summary: "Members per tier with their share, spend and movement.",
   label: "รายงานระดับสมาชิก",
+  tool: { name: "report_tiers", hint: "Use for questions about tier distribution and movement over a window." },
   test: TEST,
   async handler({ actor }) {
     return jsonSafe(await reports.tiers(memberCtxOf(actor), memberActorOf(actor)));
@@ -85,6 +86,7 @@ const pointsReport = defineMemberOp({
   rate: "report",
   summary: "Points earned, burned and expired per Thai month, with the balance outstanding and its liability.",
   label: "รายงานแต้ม",
+  tool: { name: "report_points", hint: "Use for questions about points issued, spent and expired over a window." },
   input: monthsQuery,
   test: TEST,
   async handler({ actor, input }) {
@@ -101,6 +103,7 @@ const promotionsReport = defineMemberOp({
   rate: "report",
   summary: "Every journey and campaign over a window: entered or sent, used, sales, cost and ROI, with the holdout uplift.",
   label: "รายงานโปรโมชัน",
+  tool: { name: "report_promotions", hint: "Use for questions about vouchers, coupons and rewards used over a window." },
   input: daysQuery,
   test: TEST,
   async handler({ actor, input }) {
@@ -133,6 +136,7 @@ const cohortReport = defineMemberOp({
   rate: "report",
   summary: "Monthly signup cohorts and how many of each came back in the following months.",
   label: "รายงาน cohort",
+  tool: { name: "report_cohort", hint: "Use for retention questions: how many members from each signup month came back." },
   input: monthsQuery,
   test: TEST,
   async handler({ actor, input }) {

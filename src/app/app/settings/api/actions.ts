@@ -87,3 +87,15 @@ export async function setKeyMcpGeneralAction(fd: FormData): Promise<McpToggleRes
   revalidatePath(SETTINGS_PATH);
   return { ok: true };
 }
+
+// Leka MCP phase 2 (20 ธ.ค.) ▸ ตัดการเชื่อมของแอปที่เชื่อมด้วย OAuth (Claude ฯลฯ) — การเชื่อม + โทเคนทุกใบใช้ไม่ได้ทันที
+//   ด่าน: ของตัวเองเสมอ · เจ้าของร้าน (OWNER) ตัดของทุกคนในร้านได้ (ตรวจใน revokeConnection) · ร้านจาก session เท่านั้น
+//   ไม่ต้องมีสิทธิ์ api.key.* — การเชื่อมเป็นของคนนั้นเอง (เหมือนออกจากระบบอุปกรณ์ของตัวเอง)
+export async function revokeConnectionAction(fd: FormData): Promise<void> {
+  const auth = await requireTenant();
+  const id = String(fd.get("id") ?? "");
+  if (!id) return;
+  const { revokeConnection } = await import("@/lib/oauth/grants");
+  await revokeConnection(auth.active.tenantId, id, { userId: auth.user.id, role: auth.active.role });
+  revalidatePath(SETTINGS_PATH);
+}

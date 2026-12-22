@@ -8,7 +8,9 @@ import { tenantDb } from "@/lib/core/db";
 import { likeStartsWith } from "@/lib/core/ci-equals";
 
 export const MCP_PROTOCOL_LATEST = "2025-06-18";
-export const MCP_PROTOCOL_SUPPORTED = ["2025-06-18", "2025-03-26", "2024-11-05"] as const;
+// Leka MCP รอบแก้ 20 ธ.ค. (B4) ▸ + 2025-11-25 (รุ่นสุดท้ายแบบ initialize — เพิ่มความสามารถแบบเลือกได้ ไม่ต้องเปลี่ยนอะไรที่เราใช้) ·
+//   รุ่นที่ไม่รู้จักยังตอบ 2025-06-18 (MCP_PROTOCOL_LATEST) เหมือนเดิม · 2026-07-28 (ไม่มี initialize · server/discover บังคับ) ยังไม่รองรับ — ไม่ใส่ ◂
+export const MCP_PROTOCOL_SUPPORTED = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"] as const;
 /** ห้องของคีย์สำหรับข้อเสนอจากผู้ช่วยภายนอก (ใช้ร่วมทั้งสองปลายทาง — คีย์เดียวกัน = ห้องเดียวกัน) */
 export const MCP_CONVERSATION_TITLE = "ผู้ช่วยภายนอก (MCP)";
 

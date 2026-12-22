@@ -69,6 +69,7 @@ const get = defineMemberOp({
   action: "member.promo.read",
   summary: "One campaign: status, target segment, channels, message content, variant B, holdout, attached voucher and schedule.",
   label: "ดูแคมเปญ",
+  tool: { name: "campaign_get", hint: "Read one campaign (audience, channels, message, schedule, status) by its id from campaign_list." },
   test: TEST,
   async handler({ actor, params }) {
     const port = await campaignPort();
@@ -87,7 +88,8 @@ const create = defineMemberOp({
   input: z.object(fields).strict(),
   tool: {
     name: "campaign_draft_message",
-    hint: "Draft a campaign with its message for the owner to review. It is created as a draft only; sending is a separate step. Write the message in Thai and use {ชื่อ} for the member name.",
+    hint: "Draft a campaign with its message for the owner to review. It is created as a draft only (no send time can be set here); sending and scheduling are done on screen. Write the message in Thai and use {ชื่อ} for the member name.",
+    omit: ["scheduledAt"],
   },
   test: TEST,
   async handler({ actor, input }) {
@@ -104,6 +106,7 @@ const update = defineMemberOp({
   action: "member.promo.manage",
   summary: "Change a draft or scheduled campaign. Fields you leave out keep their value. A sent or cancelled campaign cannot change.",
   label: "แก้แคมเปญ",
+  tool: { name: "campaign_update", hint: "Use to change a draft campaign's wording or audience by its id. It cannot set or change a send time (scheduling is done on screen) and never sends anything. Needs a human to confirm.", omit: ["scheduledAt"] },
   input: z
     .object({
       name: fields.name.optional(),
@@ -133,6 +136,7 @@ const preview = defineMemberOp({
   action: "member.promo.read",
   summary: "What would happen if the campaign were sent now: audience, how many would actually receive it, holdout, split by channel, maximum cost in satang, expected use rate and today's remaining message quota. Changes nothing.",
   label: "พรีวิวแคมเปญ",
+  tool: { name: "campaign_preview", hint: "Use to show how many members a campaign would reach and its maximum cost before anyone sends it. Writes nothing." },
   test: TEST,
   async handler({ actor, params }) {
     const port = await campaignPort();
@@ -148,6 +152,7 @@ const testSend = defineMemberOp({
   action: "member.promo.manage",
   summary: "Render the campaign message with sample values and email it to the person behind the API key (never to a member). Answers the rendered preview even when no email could be sent.",
   label: "ทดสอบส่งแคมเปญ",
+  tool: { name: "campaign_test_send", hint: "Sends a rendered test of the campaign to the person confirming (never to a member). Needs a human to confirm." },
   input: z.object({ channel: z.enum(CHANNELS).optional().describe("Which channel's text to render. Default: email if the campaign has one, else its first channel.") }).strict(),
   test: TEST,
   async handler({ actor, params, input }) {
@@ -183,6 +188,7 @@ const cancel = defineMemberOp({
   action: "member.promo.manage",
   summary: "Stop a campaign: queued messages that were not sent yet are dropped. Messages already delivered cannot be recalled.",
   label: "ยกเลิกแคมเปญ",
+  tool: { name: "campaign_cancel", hint: "Use to stop a scheduled campaign before it goes out. Needs a human to confirm." },
   test: TEST,
   async handler({ actor, params }) {
     const port = await campaignPort();

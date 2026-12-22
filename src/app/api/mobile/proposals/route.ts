@@ -2,7 +2,7 @@
 import { requireMobile, mobileError } from "@/lib/mobile/auth";
 import { listPendingProposals } from "@/lib/ai/proposals";
 import { mobileDenied, mobileAiCtx, AI_CHAT } from "@/lib/mobile/guard";
-import { keyRoomOrigins } from "@/lib/ai/key-room-pending";
+import { liveOriginOf } from "@/lib/ai/grant-room-origins";
 import { kindLabelsOf } from "@/lib/ai/secretary/dto";
 
 export async function GET(req: Request) {
@@ -14,7 +14,7 @@ export async function GET(req: Request) {
   if (!conversationId) return Response.json({ proposals: [] });
   const rows = await listPendingProposals(mobileAiCtx(g), conversationId); // CRM C5.5-G2: own rooms only
   // MCP มือถือ (20 ธ.ค.) ▸ ที่มาของห้อง (ห้องของคีย์ API = ป้าย "จากผู้ช่วยภายนอก · <ชื่อคีย์>") — ไม่มีข้อเสนอ/ไม่ใช่ห้องคีย์ = ไม่ query ◂
-  const origin = rows.length ? ((await keyRoomOrigins(g.ctx.tenantId, [conversationId])).get(conversationId) ?? null) : null;
+  const origin = rows.length ? ((await liveOriginOf(g.ctx.tenantId, g.user.id, conversationId)) ?? null) : null;
   const proposals = rows.map((p) => ({
     id: p.id,
     kind: p.kind,

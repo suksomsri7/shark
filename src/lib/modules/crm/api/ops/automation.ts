@@ -28,6 +28,7 @@ const list = defineCrmOp({
     "The CRM automation rules of this system: name, whether they are on, their trigger and conditions, the steps they run, " +
     "how many times they ran in total and this month, and when they last ran.",
   label: "รายการกฎอัตโนมัติ",
+  tool: { name: "crm_automation_rules", hint: "Read the CRM automation rules (trigger, conditions, actions, on or off)." },
   input: z.object({ take, cursor }).strict(),
   rate: "read",
   test: "C2.11-S2.12",
@@ -52,6 +53,7 @@ const dryRun = defineCrmOp({
     "Try a draft rule against real data of the last `days` days (1-90, 30 by default) and answer which records it would have caught. " +
     "Writes nothing: no run row, no event, no message - so it is safe to call before switching a rule on.",
   label: "ทดลองกฎอัตโนมัติ",
+  tool: { name: "crm_automation_dry_run", hint: "Use to show what an automation rule would do for a given record without doing it. Writes nothing." },
   input: z
     .object({
       name: text(120).min(1),

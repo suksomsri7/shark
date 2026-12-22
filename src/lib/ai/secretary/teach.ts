@@ -26,12 +26,13 @@ import { canForgetMemory, canSeeMemory, memoryAuthorOf, memorySightOf, type Conv
 import { canActOnApproval } from "../conversations";
 import { kanbanToolOps } from "../kanban-ops";
 import { MEMORY_PENDING, rememberFact } from "../memory";
+import { CARD_BODY_MAX } from "../proposals-batch-b";
 import { noteLesson, recordOutcome } from "./learn";
 import { SYSTEM_AUTHOR, visibleSinceFor, withinSight } from "./members";
 
 const NOTE_MAX = 500;
-// MOBILE-CARDS 22 ธ.ค. ▸ 1000 → 6000: การ์ดหลายบรรทัดยาวได้ ~1,500 ตัว — แก้ก่อนอนุมัติเคยตัดท้ายการ์ด (ยอดรวม/คำเตือน) ทิ้งเงียบ ๆ ◂
-const SUMMARY_MAX = 6000;
+/** สรุปหลังแก้: เนื้อหาเต็มที่การ์ดแสดง (CARD_BODY_MAX) + หัว/หมายเหตุการแก้ */
+const SUMMARY_MAX = CARD_BODY_MAX + 1000;
 
 const MSG = {
   not_found: "ไม่พบข้อเสนอนี้ (อาจถูกลบไปแล้ว)",
@@ -269,10 +270,11 @@ export async function editProposal(
   // สรุปบนการ์ด: patch เปลี่ยน title/name ⇒ แทนค่าเดิมในสรุป (ไม่พบค่าเดิม = ต่อท้าย "แก้เป็น")
   const field = typeof patch.title === "string" ? "title" : typeof patch.name === "string" ? "name" : null;
   let summary: string | null = null;
+  const cap = Math.max(SUMMARY_MAX, row.summary.length + 600); // สรุปเดิมที่ยาวกว่าเพดานไม่ถูกตัดท้ายเพราะการแก้
   if (field) {
     const oldVal = typeof before[field] === "string" ? (before[field] as string) : "";
     const newVal = oneLine(patch[field] as string, 300);
-    summary = (oldVal && row.summary.includes(oldVal) ? row.summary.split(oldVal).join(newVal) : `${row.summary} · แก้เป็น: ${newVal}`).slice(0, SUMMARY_MAX);
+    summary = (oldVal && row.summary.includes(oldVal) ? row.summary.split(oldVal).join(newVal) : `${row.summary} · แก้เป็น: ${newVal}`).slice(0, cap);
   }
   // S1.14 R-S1.14i ▸ ผู้อนุมัติเห็นว่าแก้อะไร: ต่อท้าย "(แก้แล้ว: <ช่อง>=<ค่า> …)" ของช่องที่ค่าเปลี่ยนจากต้นฉบับ (แทนวงเล็บเดิมของการแก้ครั้งก่อน) ◂
   const original = isRec(next._edited) && isRec((next._edited as Record<string, unknown>).before) ? ((next._edited as Record<string, unknown>).before as Record<string, unknown>) : before;
@@ -283,7 +285,7 @@ export async function editProposal(
     const cur = summary ?? row.summary;
     const cut = cur.lastIndexOf(" (แก้แล้ว: ");
     const base = cut >= 0 ? cur.slice(0, cut) : cur; // N3: ตัดวงเล็บของการแก้ครั้งก่อนทิ้งเสมอ (แก้ซ้ำ = ไม่ซ้อน)
-    summary = `${base.slice(0, Math.max(0, SUMMARY_MAX - note.length))}${note}`;
+    summary = `${base.slice(0, Math.max(0, cap - note.length))}${note}`;
   }
   const res = await tenantDb({ tenantId: ctx.tenantId }).aiProposal.updateMany({
     where: { id: row.id, status: "PENDING" },

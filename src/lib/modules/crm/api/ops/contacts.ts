@@ -172,6 +172,7 @@ const update = defineCrmOp({
   action: "crm.contact.update",
   summary: "Change a contact's details or custom fields. moveOpenDeals also moves the open deals when the main company changes.",
   label: "แก้ไขผู้ติดต่อ",
+  tool: { name: "crm_update_contact", hint: "Use to correct a contact's name, phone, e-mail, job title or other fields by its id (find it with crm_search). Send only what changes. Needs a human to confirm." },
   input: z
     .object({
       firstName: optText(200),
@@ -202,6 +203,7 @@ const setLeadStatus = defineCrmOp({
   action: "crm.contact.update",
   summary: "Set the lead status (NEW, CONTACTED, QUALIFIED, UNQUALIFIED, NURTURE).",
   label: "ตั้งสถานะ lead",
+  tool: { name: "crm_set_lead_status", hint: "Use to set a lead's status (and lifecycle stage) by its id, e.g. \"mark as qualified\". Needs a human to confirm." },
   input: z.object({ leadStatus: z.enum(LEAD_STATUSES) }).strict(),
   test: "C1.10-S2.3",
   async handler({ actor, params, input }) {
@@ -239,6 +241,7 @@ const setTags = defineCrmOp({
   action: "crm.contact.update",
   summary: "Add and remove tags on a contact in one call.",
   label: "ตั้งแท็กผู้ติดต่อ",
+  tool: { name: "crm_set_contact_tags", hint: "Use to add or remove tags on a contact by its id. Needs a human to confirm." },
   input: z.object({ add: tags.optional(), remove: tags.optional() }).strict(),
   test: "C1.10-S2.3",
   async handler({ actor, params, input }) {
@@ -262,6 +265,7 @@ const setOptOut = defineCrmOp({
   action: "crm.contact.update",
   summary: "Record that the contact does (true) or no longer does (false) refuse marketing messages.",
   label: "ตั้งไม่รับข่าวสาร",
+  tool: { name: "crm_set_contact_opt_out", hint: "Use to record that a contact does not want marketing on a channel (or wants it again). Needs a human to confirm." },
   input: z.object({ optOut: z.boolean(), source: z.enum(CONSENT_SOURCES).optional() }).strict(),
   test: "C1.10-S2.3",
   async handler({ actor, params, input }) {
@@ -279,6 +283,7 @@ const setTrackingOptOut = defineCrmOp({
   action: "crm.contact.update",
   summary: "Record that the contact does (true) or no longer does (false) refuse e-mail open/click and web tracking. E-mail can still be sent under the existing consent.",
   label: "ตั้งไม่ให้ติดตาม",
+  tool: { name: "crm_set_tracking_opt_out", hint: "Use when a contact asks not to have their link clicks and visits tracked. Needs a human to confirm." },
   input: z.object({ optOut: z.boolean(), source: z.enum(CONSENT_SOURCES).optional() }).strict(),
   test: "C3.8-S8.1", // smoke of every op · behaviour = C5.3-L5-M4 (service writer + merge)
   async handler({ actor, params, input }) {
@@ -354,6 +359,7 @@ const duplicates = defineCrmOp({
   action: "crm.contact.merge",
   summary: "Pairs of contacts that look like the same person (same phone, e-mail or name).",
   label: "ผู้ติดต่อที่อาจซ้ำ",
+  tool: { name: "crm_contact_duplicates", hint: "Use to list likely duplicate contacts before proposing a merge." },
   input: z.object({ limit: z.coerce.number().int().min(1).max(500).optional() }).strict(),
   test: "C1.10-X2.1",
   async handler({ actor, input }) {
@@ -390,6 +396,7 @@ const importStart = defineCrmOp({
   action: "crm.contact.import",
   summary: "Import up to 5,000 contact rows: rows are objects of column -> text, mapping says which column feeds which field.",
   label: "นำเข้าผู้ติดต่อ",
+  tool: { name: "crm_import_contacts", hint: "Use to import contact rows the user pasted or attached (rows of column to text plus a column mapping). Needs a human to confirm; the card shows how many rows." },
   input: z
     .object({
       // มติผู้คุมงาน C1.10 S3: ≤ 200 คอลัมน์ต่อแถว · ≤ 200 คู่ใน mapping (ทุกค่ามีเพดาน)

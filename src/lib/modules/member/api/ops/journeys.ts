@@ -79,6 +79,7 @@ const get = defineMemberOp({
   action: "member.promo.read",
   summary: "One journey: trigger, conditions, steps, holdout, re-entry window and whether it is enabled.",
   label: "ดู journey",
+  tool: { name: "journey_get", hint: "Read one automated journey (trigger, steps, status) by its id from journey_list." },
   test: TEST,
   async handler({ actor, params }) {
     return jsonSafe(await journeys.getJourney(memberCtxOf(actor), memberActorOf(actor), params.id ?? ""));
@@ -93,6 +94,7 @@ const create = defineMemberOp({
   action: "member.promo.manage",
   summary: "Create a journey, either from a ready-made one (`presetKey`, optionally with `templateId` for its voucher step) or from `trigger` + `conditions` + `actions`. The journey limit of the shop's plan applies.",
   label: "สร้าง journey",
+  tool: { name: "journey_create", hint: "Use to set up an automated journey such as a birthday or win-back flow, usually from a preset key (journey_presets). It is always created switched off; switching on is a separate confirmed step (journey_toggle). Needs a human to confirm.", force: { enabled: false } },
   input: z
     .object({
       presetKey: z.string().trim().max(40).optional().describe("Key from GET /journeys/presets. When sent, trigger/conditions/actions are taken from the preset."),
@@ -141,6 +143,7 @@ const update = defineMemberOp({
   action: "member.promo.manage",
   summary: "Change a journey. Fields you leave out keep their value. Disabling it cancels every step that is still waiting.",
   label: "แก้ journey",
+  tool: { name: "journey_update", hint: "Use to change a journey's steps or name by its id. It cannot switch the journey on or off (use journey_toggle). Needs a human to confirm.", omit: ["enabled"] },
   input: z
     .object({
       name: z.string().trim().min(1).max(120).optional(),
@@ -179,6 +182,7 @@ const toggle = defineMemberOp({
   action: "member.promo.manage",
   summary: "Switch a journey on or off. Off cancels every step that is still waiting (`cancelled` says how many).",
   label: "เปิด/ปิด journey",
+  tool: { name: "journey_toggle", hint: "Use to switch a journey on or off by its id. Switching on starts messaging members. Needs a human to confirm.", risk: "DESTRUCTIVE" },
   input: z.object({ enabled: z.boolean() }).strict(),
   test: TEST,
   async handler({ actor, params, input }) {
@@ -212,6 +216,7 @@ const runs = defineMemberOp({
   rate: "report",
   summary: "The latest members who went through the journey in the window: when they entered, the step they are at, its status and whether they used what they got.",
   label: "สมาชิกที่เข้า journey ล่าสุด",
+  tool: { name: "journey_runs", hint: "Use to see who went through a journey and where each member is." },
   input: daysQuery,
   test: TEST,
   async handler({ actor, params, input }) {

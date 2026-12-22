@@ -34,6 +34,13 @@ export type Skill = {
   systems?: string[];
   /** ACC T7.9 ▸ โหลดสกิลนี้ = โหลดสกิลเหล่านี้ด้วย (หมวดบัญชี `account_*` → แกน `account`) · ไม่ระบุ = โหลดตัวเดียว ◂ */
   alsoLoads?: string[];
+  /**
+   * AI-COVERAGE (20 ธ.ค.) ▸ false = ไม่ขึ้นบรรทัดของตัวเองในสารบัญสกิล (ติดทุกคำขอ — qc-ai-skills SK-3.3 เพดาน 1,500 ตัวอักษร) ·
+   * ชื่อหมวดไปต่อท้ายบรรทัดของสกิลที่มัน alsoLoads ("More tools: …") · ยังอยู่ใน enum ของ load_skill + manifest /api/v1/ai/skills ตามเดิม ◂
+   */
+  listed?: false;
+  /** (REVIEW-FIX S7) 3–6 คำอังกฤษบอกว่าหมวดย่อยนี้ครอบอะไร — ต่อท้ายชื่อในสารบัญ ("members_offers (tiers, vouchers, coupons)") ให้โมเดลเลือกโหลดถูกโดยไม่ต้องเดา */
+  keywords?: string;
 };
 
 /**
@@ -55,7 +62,7 @@ export const SKILLS: Skill[] = [
   {
     id: "sales",
     label: "ขายหน้าร้านและการเงิน",
-    summary: "Point of sale: open bills, void sales, sales figures by day, best sellers, shifts, busiest hours, anomalies, prices and sold out items, draft purchase orders, expenses, financial summary.",
+    summary: "Point of sale: bills, voids, sales by day, best sellers, shifts, prices, sold-out items, purchase orders, expenses, finances.",
     // POS P3.9 ▸ R1 มติ 1: 6 ตัวเดิม (ชื่อคงที่) + 9 ตัวใหม่ — 11 ตัวมาจาก op ที่ประกาศ tool ใน POS_OPS (assertSkillRegistryComplete ตรวจไม่ขาด) · pos_draft_po เขียนมือ ◂
     tools: [
       "sales_summary", "sales_by_day", "pos_create_sale", "void_sale", "record_expense", "financial_summary",
@@ -83,12 +90,13 @@ export const SKILLS: Skill[] = [
     id: "account_documents",
     label: "บัญชี: เอกสารขายและซื้อ",
     summary:
-      "Sales and purchase documents: create a quotation, invoice, receipt, credit/debit note, expense or purchase order; edit or delete drafts; issue, convert, approve, void, e-mail; answer quotations; receive vendor tax invoices; replace a tax invoice; tags, files, branch.",
+      "Sales and purchase documents: create a quotation, invoice, receipt, credit/debit note, expense or purchase order; edit or delete drafts; issue, convert, approve, void, e-mail, print link (copy); answer quotations; receive vendor tax invoices; replace a tax invoice; tags, files, branch.",
     tools: [
       "account_create_document", "account_issue_document", "account_convert_document", "account_approve_document", "account_void_document",
       "account_email_document", "account_parse_quick_create", "account_document_legal_warnings", "account_update_draft", "account_delete_draft",
       "account_respond_quotation", "account_reject_document", "account_receive_tax_invoice", "account_set_document_tags", "account_document_files",
       "account_remove_document_file", "account_replace_tax_invoice", "account_set_document_branch", "account_set_discount_funder",
+      "account_document_print_link", // AI-COVERAGE ▸ ลิงก์หน้าพิมพ์ (สำเนาเสมอ) ◂
     ],
     systems: ["ACCOUNT"],
     alsoLoads: ["account"],
@@ -217,12 +225,13 @@ export const SKILLS: Skill[] = [
     id: "account_close",
     label: "บัญชี: ตรวจสมุดและปิดงวด",
     summary:
-      "Audit the books and fix findings (for example approve a journal entry that is still waiting for approval), month-close checklist and pack, close or reopen a period, change history, report e-mails, equity statement, year-end statements laid out on the DBD line items (an export for the bookkeeper, not a filing file).",
+      "Audit the books and fix findings (for example approve a journal entry that is still waiting for approval), postings from POS and other systems that failed or are stuck (list, retry, acknowledge), month-close checklist and pack, close or reopen a period, change history, report e-mails, equity statement, year-end statements laid out on the DBD line items (an export for the bookkeeper, not a filing file).",
     tools: [
       "account_audit_run", "account_audit_findings", "account_audit_dismiss", "account_audit_reopen", "account_audit_propose_fix",
       "account_month_close_status", "account_month_close_prepare", "account_list_periods", "account_period_checklist", "account_close_period",
       "account_reopen_period", "account_audit_changes", "account_email_report", "account_equity_statement", "account_set_statement_meeting",
       "account_dbd_export", // ACC T6.13 ▸ ส่งออกงบตามผังสำหรับกรอก DBD e-Filing (อ่าน) ◂
+      "account_posting_issues", "account_retry_postings", "account_acknowledge_postings", // AI-COVERAGE ▸ คิวลงบัญชีจากระบบอื่นที่ค้าง ◂
     ],
     systems: ["ACCOUNT"],
     alsoLoads: ["account"],
@@ -336,7 +345,7 @@ export const SKILLS: Skill[] = [
   {
     id: "inventory",
     label: "สินค้า/บริการ",
-    summary: "Products, services and stock: search items, item detail, movement history, stock summary, low stock; receive, create, adjust, consume or transfer stock; edit or archive an item.",
+    summary: "Products and stock: search items, movements, low stock; receive, create, adjust, transfer; edit or archive.",
     tools: [
       "low_stock", "inventory_receive", "inventory_create_item", "inventory_adjust", "inventory_consume",
       // MCP batch A ▸ อ่าน (คีย์ = canReadInventory ของหน้าคลัง) ◂
@@ -349,7 +358,7 @@ export const SKILLS: Skill[] = [
   {
     id: "members",
     label: "สมาชิก แต้ม และรางวัล",
-    summary: "Customers and loyalty: find and summarise members, what to offer them, points, rewards, vouchers, coupons; customer segments, campaign drafts, journeys, reviews, referrals and membership reports.",
+    summary: "Customers and loyalty: find members, what to offer, campaign drafts, journeys, reviews, referrals, reports.",
     // 🔴 สองชุดในสกิลเดียว (M1.11):
     //   (ก) 8 ตัวแรก = tool รุ่นแรกที่เขียนมือใน `tools.ts` — **คงชื่อไว้ตลอดไป** (โมเดล/สกิลของลูกค้าอ้างอยู่)
     //   (ข) ที่เหลือ = generate จากทะเบียน op ของ REST ระบบสมาชิก (`MEMBER_OPS`) — เขียนเป็นตัวหนังสือ
@@ -385,6 +394,80 @@ export const SKILLS: Skill[] = [
       "segment_save", "campaign_draft_message", "review_reply", "notification_test_send",
     ],
     systems: ["MEMBER", "POINT", "REWARD", "COUPON"],
+  },
+  // AI-COVERAGE (20 ธ.ค.) ▸ op ของ REST ระบบสมาชิกที่เดิมเปิดแค่ REST — แบ่งเป็น 5 หมวด `members_*` (แบบเดียวกับบัญชี T7.9: เพดาน ≤25 เครื่องมือต่อหมวด)
+  //   แต่ละหมวด alsoLoads ["members"] ⇒ ได้เครื่องมือค้นสมาชิก/สรุปติดมาเอง · ทุก op ตัดสินใน `member/api/assistant-coverage.ts` (fitness F13.19) ◂
+  {
+    id: "members_loyalty",
+    label: "สมาชิก: แต้ม ของรางวัล บัตรสะสมแสตมป์",
+    summary: "Run the loyalty programme: point history, expiring points, earn and burn quotes, point rules and settings; create or change rewards, look up, hand over or cancel redemptions; set up stamp cards, stamp progress, void a stamping.",
+    tools: [
+      "member_points_ledger", "member_points_expiring", "member_points_quote_earn", "member_points_quote_burn",
+      "member_point_rules", "member_point_rule_save", "member_point_rule_toggle", "member_point_settings", "member_point_settings_set",
+      "member_reward_create", "member_reward_update", "member_reward_toggle", "member_reward_lookup", "member_reward_fulfil", "member_reward_cancel",
+      "member_stamp_card_create", "member_stamp_card_update", "member_stamp_card_toggle", "member_stamp_progress", "member_stamp_void", "member_stamp_stats",
+    ],
+    systems: ["MEMBER", "POINT", "REWARD", "COUPON"],
+    alsoLoads: ["members"],
+    keywords: "points, rewards, stamps",
+    listed: false,
+  },
+  {
+    id: "members_offers",
+    label: "สมาชิก: ระดับ voucher คูปอง",
+    summary: "Membership tiers and offers: create, rename or retire tiers, set tier benefits and upgrade/keep rules, run the tier review now; voucher templates, issued vouchers, a member's vouchers, void a voucher; change or switch off a public coupon code.",
+    tools: [
+      "member_tier_create", "member_tier_update", "member_tier_archive", "member_tier_benefits_set", "member_tier_rules", "member_tier_rules_set", "member_tier_review_now",
+      "member_voucher_templates", "member_voucher_template_create", "member_voucher_template_update", "member_voucher_template_toggle",
+      "member_vouchers_list", "member_vouchers_of_member", "member_voucher_cancel", "member_coupon_update", "member_coupon_toggle",
+    ],
+    systems: ["MEMBER", "POINT", "REWARD", "COUPON"],
+    alsoLoads: ["members"],
+    keywords: "tiers, vouchers, coupons",
+    listed: false,
+  },
+  {
+    id: "members_marketing",
+    label: "สมาชิก: แคมเปญ journey กลุ่ม แนะนำเพื่อน",
+    summary: "Marketing to members: read, change, preview, test-send or cancel a campaign (sending stays on screen); create, change, switch on/off automated journeys and see their runs; read, change, list members of or delete saved segments; referral programme settings, referral list, reject a referral.",
+    tools: [
+      "campaign_get", "campaign_update", "campaign_preview", "campaign_test_send", "campaign_cancel",
+      "journey_get", "journey_create", "journey_update", "journey_toggle", "journey_runs",
+      "segment_get", "segment_update", "segment_members", "segment_fields", "segment_delete",
+      "referral_program", "referral_program_set", "referral_list", "referral_reject",
+    ],
+    systems: ["MEMBER", "POINT", "REWARD", "COUPON"],
+    alsoLoads: ["members"],
+    keywords: "campaigns, journeys, segments",
+    listed: false,
+  },
+  {
+    id: "members_setup",
+    label: "สมาชิก: รีวิว ข้อความแจ้งเตือน ลิงก์สมัคร ฟิลด์",
+    summary: "Member system setup: review settings, ask a member for a review, hide or escalate a review; member notification texts, quiet hours and delivery stats; signup links and QR codes per source; member fields and field sections.",
+    tools: [
+      "review_get", "review_settings", "review_settings_set", "review_request", "review_hide", "review_escalate",
+      "notification_templates", "notification_template_set", "notification_settings_set", "notification_stats",
+      "member_source_links", "member_source_link_create", "member_source_link_update", "member_source_link_toggle",
+      "member_field_update", "member_field_archive", "member_field_section_create", "member_field_section_update", "member_field_template_apply",
+    ],
+    systems: ["MEMBER", "POINT", "REWARD", "COUPON"],
+    alsoLoads: ["members"],
+    keywords: "reviews, notices, signup links",
+    listed: false,
+  },
+  {
+    id: "members_records",
+    label: "สมาชิก: ดูแลข้อมูลสมาชิกและรายงาน",
+    summary: "Member upkeep and reports: suspend or reactivate a member, set the staff owner, compare or dismiss duplicates, linked chat accounts and unlinking, import progress, a member's consents, member system settings; tier, points, promotion and cohort reports.",
+    tools: [
+      "member_set_status", "member_set_owner", "member_duplicate_compare", "member_duplicate_dismiss", "member_identities", "member_unlink_identity",
+      "member_import_status", "member_consents", "member_settings", "report_tiers", "report_points", "report_promotions", "report_cohort",
+    ],
+    systems: ["MEMBER", "POINT", "REWARD", "COUPON"],
+    alsoLoads: ["members"],
+    keywords: "duplicates, consents, reports",
+    listed: false,
   },
   {
     id: "booking",
@@ -462,7 +545,7 @@ export const SKILLS: Skill[] = [
   {
     id: "crm",
     label: "ลูกค้ามุ่งหวังและการตลาด",
-    summary: "Leads and marketing: recent leads, create a lead, launch a campaign, growth suggestions.",
+    summary: "Leads and marketing: recent leads, create a lead, launch a campaign, growth ideas.",
     // CRM C1.10 ▸ label/summary/ลำดับ 4 ตัวแรก = ของเดิมทุกไบต์ (ร้าน CRM รุ่นเดิม + คีย์รุ่นเก่าเห็น manifest เดิม — มติผู้คุมงาน "Production v1")
     //   ต่อท้ายด้วย tool ของทะเบียน op REST CRM อีก 13 ตัว (R-E.4 รวม crm_create_lead = 14) — คีย์ต้องมี scope `crm.*` จึงเห็น ◂
     tools: [
@@ -481,6 +564,66 @@ export const SKILLS: Skill[] = [
       "crm_issue_quotation", "crm_stop_sequence", "crm_create_record", "crm_update_record", "crm_create_task_card",
     ],
     systems: ["CRM", "MARKETING"],
+  },
+  // AI-COVERAGE (20 ธ.ค.) ▸ op ของ REST CRM ที่เดิมเปิดแค่ REST + op ใหม่ (ไปป์ไลน์/ขั้น · ออกใบแจ้งหนี้จากดีล · แก้กิจกรรม) — แบ่ง 4 หมวด `crm_*`
+  //   (เพดาน ≤25 เครื่องมือต่อหมวด) · alsoLoads ["crm"] ⇒ ได้ crm_search/360 ติดมาเอง · ทุก op ตัดสินใน `crm/api/assistant-coverage.ts` (fitness F13.21) ◂
+  {
+    id: "crm_records",
+    label: "CRM: แก้ผู้ติดต่อและบริษัท",
+    summary: "Keep CRM contacts and companies tidy: edit a contact or company, lead status, tags, marketing and tracking opt-out, company owner, link or unlink contacts and companies, find duplicates, import contact rows.",
+    tools: [
+      "crm_update_contact", "crm_set_lead_status", "crm_set_contact_tags", "crm_set_contact_opt_out", "crm_set_tracking_opt_out",
+      "crm_contact_duplicates", "crm_import_contacts",
+      "crm_update_company", "crm_set_company_owner", "crm_company_add_contact", "crm_company_remove_contact", "crm_company_duplicates",
+    ],
+    systems: ["CRM"],
+    alsoLoads: ["crm"],
+    keywords: "contacts, companies, opt-out",
+    listed: false,
+  },
+  {
+    id: "crm_work",
+    label: "CRM: ดีล ไปป์ไลน์ กิจกรรม วัตถุ",
+    summary: "Day-to-day CRM work: list deals, reassign deals, set deal product lines, issue an invoice from a won deal; pipelines and stages (create, rename, add, change, reorder); list, read, edit, complete or reschedule activities, calendar; custom object types, their fields, read or archive a record.",
+    tools: [
+      "crm_list_deals", "crm_reassign_deal", "crm_set_deal_lines", "crm_issue_invoice", "crm_pipelines",
+      "crm_create_pipeline", "crm_update_pipeline", "crm_add_stage", "crm_update_stage", "crm_reorder_stages",
+      "crm_list_activities", "crm_calendar", "crm_activity_get", "crm_update_activity", "crm_complete_activity", "crm_reschedule_activity",
+      "crm_record_get", "crm_archive_record", "crm_objects", "crm_object_schema",
+    ],
+    systems: ["CRM"],
+    alsoLoads: ["crm"],
+    keywords: "deals, pipelines, invoice, activities",
+    listed: false,
+  },
+  {
+    id: "crm_sales",
+    label: "CRM: เป้า คอมมิชชัน อีเมล พอร์ทัล",
+    summary: "Sales management: quotas (read, set, leaderboard), commissions (list, pending, approve), e-mail threads and templates (read, save), schedule an e-mail to a contact, customer portal access and invitations.",
+    tools: [
+      "crm_quotas", "crm_set_quota", "crm_quota_board", "crm_commissions", "crm_commissions_pending", "crm_approve_commission",
+      "crm_email_thread_get", "crm_email_templates", "crm_save_email_template", "crm_schedule_email",
+      "crm_portal_access", "crm_portal_invite",
+    ],
+    systems: ["CRM"],
+    alsoLoads: ["crm"],
+    keywords: "quotas, commissions, emails, portal",
+    listed: false,
+  },
+  {
+    id: "crm_automation",
+    label: "CRM: ลำดับติดตาม แจกลีด คะแนน ลิงก์ กฎอัตโนมัติ",
+    summary: "CRM automation setup: follow-up sequences (list, read, stats, create), lead assignment rules (list, add, simulate), lead scoring rules (list, add), tracked links (list, create, clicks), automation rules (list, dry run).",
+    tools: [
+      "crm_sequences", "crm_sequence_get", "crm_sequence_stats", "crm_create_sequence",
+      "crm_assignment_rules", "crm_create_assignment_rule", "crm_assignment_simulate",
+      "crm_scoring_rules", "crm_create_scoring_rule",
+      "crm_tracking_links", "crm_create_tracking_link", "crm_tracking_link_stats", "crm_automation_rules", "crm_automation_dry_run",
+    ],
+    systems: ["CRM"],
+    alsoLoads: ["crm"],
+    keywords: "sequences, lead rules, links",
+    listed: false,
   },
   {
     id: "tasks",
@@ -515,7 +658,7 @@ export const SKILLS: Skill[] = [
   {
     id: "approvals",
     label: "สายอนุมัติ",
-    summary: "Approval flow: requests waiting on me, approve or reject a request.",
+    summary: "Approvals: requests waiting on me; approve or reject.",
     tools: ["approvals_pending", "approval_decide"],
   },
   {
@@ -532,7 +675,7 @@ export const SKILLS: Skill[] = [
   {
     id: "knowledge",
     label: "คลังความรู้",
-    summary: "Knowledge base: list articles and categories, read one article in full, write or edit an article, save a durable business fact learned in conversation.",
+    summary: "Knowledge base: list, read, write or edit articles; save a business fact.",
     tools: ["kb_create_article", "kb_auto_save", "kb_list_articles", "kb_list_categories", "kb_get_article", "kb_update_article"], // MCP batch A ▸ + อ่าน 3 ◂ · batch B ▸ + แก้บทความ ◂
   },
   {
@@ -554,14 +697,14 @@ export const SKILLS: Skill[] = [
   {
     id: "automation",
     label: "งานประจำและระบบอัตโนมัติ",
-    summary: "Automation: schedule a recurring AI task, create an event-triggered rule.",
+    summary: "Automation: schedule a recurring AI task or an event-triggered rule.",
     tools: ["schedule_task", "automation_create_rule"],
   },
   {
     // CAL1.7 ▸ ปฏิทินส่วนตัว (เตือนฉัน/นัดส่วนตัว) — เฉพาะห้องเลขา ◂
     id: "calendar",
     label: "ปฏิทินส่วนตัว",
-    summary: "Personal calendar: change, cancel or list the user's own reminders and appointments (confirm a draft repeating reminder).",
+    summary: "Personal calendar: change, cancel or list own reminders and appointments.",
     // calendar_b ▸ review b m1: ทั้ง 5 ตัวอยู่สกิลนี้ — ห้องเลขา (AiRoom) เท่านั้นที่เห็นสกิล · service ยื่น calendar_add/calendar_agenda ตั้งแต่รอบแรกในห้องเลขา (CALENDAR_ROOM_CORE) ◂
     tools: ["calendar_add", "calendar_agenda", "calendar_update", "calendar_cancel", "calendar_list"],
   },
@@ -657,11 +800,22 @@ export function skillToolsForApiKey(skill: Skill, scopes: string[], opts: { crmL
  */
 export function skillIndexPrompt(skills: Skill[]): string {
   if (skills.length === 0) return "";
-  const lines = skills.map((s) => `- ${s.id}: ${s.summary}`);
+  const shown = new Set(skills.filter((s) => s.listed !== false).map((s) => s.id));
+  const tag = (x: Skill) => (x.keywords ? `${x.id} (${x.keywords})` : x.id);
+  const lines = skills
+    .filter((s) => s.listed !== false)
+    .map((s) => {
+      const subs = skills.filter((x) => x.listed === false && (x.alsoLoads ?? [])[0] === s.id).map(tag);
+      return `- ${s.id}: ${s.summary}${subs.length ? ` More tools: ${subs.join(", ")}.` : ""}`;
+    });
+  // REVIEW-FIX S7: หมวดย่อยที่สกิลแม่ไม่อยู่ในรายการของผู้ใช้นี้ (ถูกกรองด้วยระบบที่เปิด) ต้องไม่หาย — ขึ้นบรรทัดของตัวเอง
+  for (const x of skills) {
+    if (x.listed === false && !shown.has((x.alsoLoads ?? [])[0] ?? "")) lines.push(`- ${tag(x)}: ${x.summary.split(/[:;]/)[0]}.`);
+  }
   return [
     "AVAILABLE SKILLS (tools are not loaded yet — call load_skill first, then use the tools it returns):",
     ...lines,
-    'Load only what the current request needs. You may load several at once: load_skill({"skills":["sales","inventory"]}).',
+    'Load only what the request needs; several at once: load_skill({"skills":["sales","inventory"]}).',
   ].join("\n");
 }
 
@@ -808,12 +962,14 @@ export function assertSkillRegistryComplete(): void {
 
   // สกิลสมาชิก (M1.11) — เงื่อนไขเดียวกัน **แต่ทางเดียว**: ทุกชื่อในทะเบียน op ต้องอยู่ในสกิล
   // (ไม่ตรวจ "เกิน" เพราะสกิลนี้ถือ tool รุ่นแรก 8 ตัวที่เขียนมือไว้ตั้งแต่ก่อนมีทะเบียน — ดู skills `members`)
-  const declaredMember = new Set(SKILLS.find((s) => s.id === "members")?.tools ?? []);
+  // AI-COVERAGE (20 ธ.ค.) ▸ สกิล `members` + หมวด `members_*` ◂
+  const declaredMember = new Set(SKILLS.filter((s) => s.id === "members" || s.id.startsWith("members_")).flatMap((s) => s.tools));
   const missingMember = memberToolNames().filter((n) => !declaredMember.has(n));
   if (missingMember.length > 0) problems.push(`สกิล members ขาด tool ของทะเบียน: ${missingMember.join(", ")}`);
 
   // CRM C1.10 ▸ สกิล crm — ทุกชื่อในทะเบียน op ของ CRM ต้องอยู่ในสกิล (ทางเดียว: สกิลนี้ถือ tool รุ่นแรก 3 ตัวด้วย) ◂
-  const declaredCrm = new Set(SKILLS.find((s) => s.id === "crm")?.tools ?? []);
+  // AI-COVERAGE (20 ธ.ค.) ▸ สกิล `crm` + หมวด `crm_*` ◂
+  const declaredCrm = new Set(SKILLS.filter((s) => s.id === "crm" || s.id.startsWith("crm_")).flatMap((s) => s.tools));
   const missingCrm = crmApi.crmToolNames().filter((n) => !declaredCrm.has(n));
   if (missingCrm.length > 0) problems.push(`สกิล crm ขาด tool ของทะเบียน: ${missingCrm.join(", ")}`);
   // POS P3.9 ▸ R1: ทุกชื่อในทะเบียน op ของ POS ต้องอยู่ในสกิล sales (ทางเดียว: สกิลนี้ถือ tool เขียนมือ 4 ตัวด้วย) ◂

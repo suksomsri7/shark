@@ -27,7 +27,8 @@ import {
   normalizeInbox,
   refreshZoneBadges,
   isDenied,
-  isKeyConversation,
+  isExternalOrigin,
+  isNonMemberConversation,
   loadFullApproval,
   secApprove,
   secGet,
@@ -171,9 +172,10 @@ export default function SecretaryInboxScreen() {
       return;
     }
     const origin = originText(t, r.origin);
-    // ห้องของคีย์ API (ผู้ช่วยภายนอก) = จอแชทแบบอ่านอย่างเดียว + หัวจอเป็นป้ายที่มา
+    // ห้องของผู้ช่วยภายนอก (คีย์ API · แอปที่เชื่อม OAuth) = จอแชทแบบอ่านอย่างเดียว + หัวจอเป็นป้ายที่มา
+    const viewOnly = isNonMemberConversation(r.conversationId) || isExternalOrigin(r.origin);
     const chat = r.conversationId
-      ? `/chat/${r.conversationId}` + (isKeyConversation(r.conversationId) ? `?ro=1${origin ? `&title=${encodeURIComponent(origin)}` : ""}` : "")
+      ? `/chat/${r.conversationId}` + (viewOnly ? `?ro=1${origin ? `&title=${encodeURIComponent(origin)}` : ""}` : "")
       : null;
     const target = r.roomId ? `/secretary/room/${r.roomId}` : chat;
     if (!target) {

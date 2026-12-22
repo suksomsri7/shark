@@ -357,7 +357,7 @@ export function ApprovalCard({ item, flow, showPolicy = false, approver = null }
   const why = item.why ?? flow.whyBack[item.id] ?? null;
   const note = flow.notes[item.id] ?? null;
   const module = item.type === "proposal" ? item.module : (item.steps[0]?.module ?? "");
-  const head = item.type === "proposal" ? kindLabel(t, item.kind, item.module, item.kindLabel) : item.title || t("sec.room.ap.plan", { n: item.steps.length });
+  const head = item.type === "proposal" ? kindLabel(t, item.kind, item.module, item.kindLabel) : item.title || (item.steps.length > 0 ? t("sec.room.ap.plan", { n: item.steps.length }) : t("sec.inbox.plan")); // (g) ไม่โชว์ "แผน 0 ขั้น"
   const origin = item.type === "proposal" ? originText(t, item.origin) : null;
   const long = needsFullCard(item);
   const approveLabel = long ? t("sec.full.readApprove") : item.type === "plan" ? t("sec.room.ap.approvePlan") : item.customerFacing ? t("sec.room.ap.approveSend") : t("sec.room.ap.approve");

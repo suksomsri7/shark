@@ -251,7 +251,7 @@ export function inboxItemDto(i: InboxItem) {
     /** MCP มือถือ (20 ธ.ค.) ▸ summary ถูกตัดไหม + ความยาวเต็ม ◂ */
     summaryTruncated: i.summaryTruncated,
     summaryLength: i.summaryLength,
-    /** MCP มือถือ (รอบ 2) ▸ ประตู approve ขอ seenFull (แผน = เสมอ · ข้อเสนอ = หลายบรรทัด/ยาว · full-view.ts) ◂ */
+    /** แอปเปิดใบเต็มก่อนอนุมัติ · ประตู approve ขอ seenFull ด้วยกติกาเดียวกัน (แผน = เสมอ · ข้อเสนอ = หลายบรรทัด/ยาว · full-view.ts) ◂ */
     requiresFullView: i.requiresFullView,
     ...(i.origin ? { origin: i.origin } : {}),
     ...(i.kind ? { kind: i.kind, ...kindLabelsOf(i.kind) } : {}),
