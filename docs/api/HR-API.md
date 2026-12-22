@@ -1,7 +1,7 @@
 # SHARK HR API
 
 Machine readable contract: `/api/v1/hr/openapi.json` (OpenAPI 3.1.0, no API key needed).
-Base URL: `https://shark.in.th/api/v1/hr` - contract version 1.1.0 - 14 operations.
+Base URL: `https://shark.in.th/api/v1/hr` - contract version 1.1.0 - 23 operations.
 Generated from the operation registry by `scripts/gen-hr-api-docs.mts`. Do not edit by hand: run the script.
 
 ## Who this is for
@@ -81,7 +81,7 @@ Branch on `error.code`, never on the message text. The list is shared by every S
 
 ### Read operations
 
-Safe to call at any time. No `Idempotency-Key`, nothing is written. Payslip and pay report reads are audited. 13 of the 14 operations.
+Safe to call at any time. No `Idempotency-Key`, nothing is written. Payslip and pay report reads are audited. 13 of the 23 operations.
 
 #### `units.list`
 
@@ -263,7 +263,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/hr/payslips/run_123/employee_123" \
 
 ### Write operations
 
-`Idempotency-Key` is required and every success is written to the audit log with the key name. 1 of the 14 operations.
+`Idempotency-Key` is required and every success is written to the audit log with the key name. 10 of the 23 operations.
 
 #### `leaves.create`
 
@@ -286,6 +286,174 @@ curl -sS -X POST "https://shark.in.th/api/v1/hr/leaves" \
   -H "Content-Type: application/json" \
   -d '{"employeeId":"emp_123","policyId":"pol_123","fromDate":"2026-12-01","toDate":"2026-12-01"}'
 ```
+
+#### `leaves.decide`
+
+**POST /leaves/{leaveId}/decision** - Approve or reject one PENDING leave request (same rules as the app: branch of the employee on the first leave day, leave balance, approved payroll months). Through an API key the acting person is the key issuer (the shop owner): a leave that belongs to the issuer is refused (code=SELF_DECISION). A request that is routed through an approval chain is refused with code=IN_APPROVAL_CHAIN in hint: decide it on the Approvals page (approval_decide). Approving a leave whose days have all become holidays cancels it (code=ZERO_DAYS_CANCELLED). · scope: `hr.time.decide` · write · MCP tool: `hr_leaves_decide`
+
+Path parameters: `leaveId` (required).
+
+| Field | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `decision` | enum("APPROVED", "REJECTED") | yes | APPROVED or REJECTED. |
+
+```bash
+curl -sS -X POST "https://shark.in.th/api/v1/hr/leaves/leave_123/decision" \
+  -H "Authorization: Bearer $SHARK_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{"decision":"APPROVED"}'
+```
+
+#### `leaves.decideBatch`
+
+**POST /leaves/decisions** - Approve or reject up to 20 PENDING leave requests with one decision. Not atomic: each leave is decided on its own and results lists every item (ok, status, code, message). partial=true when only some succeeded; when none succeeded the call is an error. Through an API key the acting person is the key issuer (the shop owner): the issuer's own leave is refused. A request that is routed through an approval chain is refused with code=IN_APPROVAL_CHAIN in hint: decide it on the Approvals page (approval_decide). · scope: `hr.time.decide` · write · MCP tool: `hr_leaves_decide_batch`
+
+| Field | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `leaveIds` | array of string | yes | Leave ids, 1 to 20, no duplicates. |
+| `decision` | enum("APPROVED", "REJECTED") | yes | APPROVED or REJECTED, applied to every leave. |
+
+```bash
+curl -sS -X POST "https://shark.in.th/api/v1/hr/leaves/decisions" \
+  -H "Authorization: Bearer $SHARK_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{"leaveIds":"example-leaveIds","decision":"APPROVED"}'
+```
+
+#### `leaves.revoke`
+
+**POST /leaves/{leaveId}/revoke** - Withdraw the approval of an APPROVED leave: it becomes REJECTED and the leave days go back to the balance. Refused when the month's payroll is already approved (code=PAYROLL_APPROVED) or when the leave was approved by an approval chain (code=DECIDED_BY_CHAIN). Through an API key the acting person is the key issuer (the shop owner): the issuer's own leave is refused. · scope: `hr.time.decide` · write · MCP tool: `hr_leaves_revoke`
+
+Path parameters: `leaveId` (required).
+
+No body fields.
+
+```bash
+curl -sS -X POST "https://shark.in.th/api/v1/hr/leaves/leave_123/revoke" \
+  -H "Authorization: Bearer $SHARK_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{}'
+```
+
+#### `corrections.decide`
+
+**POST /corrections/{correctionId}/decision** - Approve or reject one PENDING time correction. Approving writes the corrected punch and recomputes the affected attendance days; if it can no longer be applied (payroll month approved, punches changed) the request is cancelled and the answer is an error whose code ends in _CANCELLED. Through an API key the acting person is the key issuer (the shop owner): a correction of the issuer's own time, or one the issuer filed, is refused (code=SELF_DECISION). A request that is routed through an approval chain is refused with code=IN_APPROVAL_CHAIN in hint: decide it on the Approvals page (approval_decide). · scope: `hr.time.decide` · write · MCP tool: `hr_corrections_decide`
+
+Path parameters: `correctionId` (required).
+
+| Field | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `decision` | enum("APPROVED", "REJECTED") | yes | APPROVED or REJECTED. |
+
+```bash
+curl -sS -X POST "https://shark.in.th/api/v1/hr/corrections/correction_123/decision" \
+  -H "Authorization: Bearer $SHARK_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{"decision":"APPROVED"}'
+```
+
+#### `swaps.decide`
+
+**POST /swaps/{swapId}/decision** - Approve or reject one shift swap that the co-worker has already accepted (status PENDING). Approving moves the shifts in the roster and returns roster rule warnings (rest time, weekly hours). If the roster changed meanwhile the request is cancelled and the answer is an error whose code ends in _CANCELLED. Through an API key the acting person is the key issuer (the shop owner): a swap in which the issuer takes part is refused (code=SELF_DECISION). A request that is routed through an approval chain is refused with code=IN_APPROVAL_CHAIN in hint: decide it on the Approvals page (approval_decide). · scope: `hr.time.decide` · write · MCP tool: `hr_swaps_decide`
+
+Path parameters: `swapId` (required).
+
+| Field | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `decision` | enum("APPROVED", "REJECTED") | yes | APPROVED or REJECTED. |
+
+```bash
+curl -sS -X POST "https://shark.in.th/api/v1/hr/swaps/swap_123/decision" \
+  -H "Authorization: Bearer $SHARK_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{"decision":"APPROVED"}'
+```
+
+#### `requests.decideBatch`
+
+**POST /requests/decisions** - The manager's request inbox: decide up to 20 waiting requests of mixed types (LEAVE, CORRECTION, SWAP) with one decision. Rejecting needs a reason (3 to 200 characters; kept in the audit log, never returned). Not atomic: results lists every item. Overtime, pay adjustments and salary certificates are not accepted here. Through an API key the acting person is the key issuer (the shop owner): requests of the issuer, and time corrections the issuer filed, are refused. A request that is routed through an approval chain is refused with code=IN_APPROVAL_CHAIN in hint: decide it on the Approvals page (approval_decide). · scope: `hr.time.decide` · write · MCP tool: `hr_requests_decide_batch`
+
+| Field | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `items` | array of object | yes | 1 to 20 requests, no duplicates. |
+| `decision` | enum("APPROVED", "REJECTED") | yes | APPROVED or REJECTED, applied to every item. |
+| `reason` | string | no | Required when rejecting: 3 to 200 characters. |
+
+```bash
+curl -sS -X POST "https://shark.in.th/api/v1/hr/requests/decisions" \
+  -H "Authorization: Bearer $SHARK_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{"items":"example-items","decision":"APPROVED"}'
+```
+
+#### `roster.publish`
+
+**POST /roster/publish** - Publish the draft shifts of a date range (at most 31 days; the app publishes one week, Monday to Sunday) for one branch or, without unitId, for every branch of the acting person. Everything unpublished in that range is published together or not at all. The affected employees are notified (app and LINE) exactly as when the button in the app is pressed. published=0 when there was nothing new. · scope: `hr.roster.write` · write · MCP tool: `hr_roster_publish`
+
+| Field | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `from` | string | yes | First day, YYYY-MM-DD. · pattern `^\d{4}-\d{2}-\d{2}$` |
+| `to` | string | yes | Last day, YYYY-MM-DD (at most 31 days). · pattern `^\d{4}-\d{2}-\d{2}$` |
+| `unitId` | string | no | Only this branch (GET /units). Omit for every branch. · pattern `^[\w-]{1,64}$` |
+
+```bash
+curl -sS -X POST "https://shark.in.th/api/v1/hr/roster/publish" \
+  -H "Authorization: Bearer $SHARK_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{"from":"2026-12-01","to":"2026-12-07"}'
+```
+
+#### `attendance.clockFor`
+
+**POST /attendance/punches** - A manager records an employee's clock-in or clock-out. The time is always the server time at the moment it is carried out; it cannot be sent (to fix a past time, file a time correction). A repeat within 60 seconds returns the first punch with deduped=true. The punch is marked as made by a manager, with a note naming the acting person (for an API key: the key issuer). No location, device or photo is accepted. · scope: `hr.time.write` · write · MCP tool: `hr_attendance_clock_for`
+
+| Field | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `employeeId` | string | yes | Employee id (GET /employees). · pattern `^[\w-]{1,64}$` |
+| `kind` | enum("IN", "OUT") | yes | IN = clock in, OUT = clock out. |
+| `note` | string | no | Optional note. Omit it to record who made the punch. |
+
+```bash
+curl -sS -X POST "https://shark.in.th/api/v1/hr/attendance/punches" \
+  -H "Authorization: Bearer $SHARK_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{"employeeId":"emp_123","kind":"IN"}'
+```
+
+#### `attendance.recompute`
+
+**POST /attendance/days/{dayId}/recompute** - Recompute one stored attendance day from the punches, shifts and leave that exist now. Running it again without new data changes nothing (changed=false). Late, worked and overtime minutes can change, and approved overtime of that day is then re-priced; a day whose shift no longer exists is moved or removed. Refused when that month's payroll is already approved or paid (code=PAYROLL_APPROVED). Needs a reason of 3 to 200 characters, stored and never returned. · scope: `hr.time.decide` · write · MCP tool: `hr_attendance_recompute`
+
+Path parameters: `dayId` (required).
+
+| Field | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `reason` | string | yes | Why the day is recomputed (3 to 200 characters). |
+
+```bash
+curl -sS -X POST "https://shark.in.th/api/v1/hr/attendance/days/day_123/recompute" \
+  -H "Authorization: Bearer $SHARK_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{"reason":"example-reason"}'
+```
+
+### Tool-only operations (not callable over REST)
+
+These exist only as MCP / assistant tools. A proposal does nothing until a person in the shop confirms it; calling the operation over REST answers 403 `human_confirmation_required` (or `person_required`).
+
+| Tool | Operation id | Scope | Confirmation | What it does |
+| --- | --- | --- | --- | --- |
+| `hr_ot_requests_decide` | `otRequests.decide` | `hr.time.decide` | one step | Approve or reject one PENDING overtime request. Approved overtime turns into pay, so a person must always confirm it. The person who confirms is the decider: nobody decides their own overtime, and a non-owner cannot approve overtime they filed for someone else. settled=false means the pay is computed later, when that day's attendance is closed. |
+| `hr_ot_requests_revoke` | `otRequests.revoke` | `hr.time.decide` | two steps | Cancel overtime that was already APPROVED. Unpaid overtime pay is withdrawn; when it is already in a payroll run, the difference is deducted in the next open month. A person must confirm in two steps; the reason is kept. Nobody can cancel their own overtime this way. |
 
 ## Glossary (Thai <-> English HR terms)
 

@@ -467,10 +467,13 @@ const SKILL_TABLE: Skill[] = [
   {
     id: "hr_time",
     label: "งานบุคคล: กะ เวลา และการลา",
-    summary: "HR time: shifts, published roster, daily and monthly attendance, leave types, leave requests and balances, file a leave for an employee (a human confirms).",
+    summary: "HR time: shifts, published roster, daily and monthly attendance, leave types, leave requests and balances, file a leave for an employee, decide leave, time corrections, shift swaps and overtime, publish the roster, clock an employee in or out, recompute an attendance day (a human confirms).",
     tools: [
       "hr_shifts_list", "hr_roster_list", "hr_attendance_day", "hr_attendance_month",
       "hr_leave_policies_list", "hr_leaves_list", "hr_leave_balances_list", "hr_leaves_create",
+      // HRAPI-3 ▸ ตัดสินคำขอ · เผยแพร่ตารางกะ · ลงเวลาแทน · คิดผลใหม่ ◂
+      "hr_leaves_decide", "hr_leaves_decide_batch", "hr_leaves_revoke", "hr_corrections_decide", "hr_swaps_decide", "hr_ot_requests_decide", "hr_ot_requests_revoke", "hr_requests_decide_batch",
+      "hr_roster_publish", "hr_attendance_clock_for", "hr_attendance_recompute",
     ],
     systems: ["HR"],
   },
