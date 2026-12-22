@@ -1,0 +1,37 @@
+OQ285 - react-dom (19.3.0-canary-3f0b9e61-20260317) bundled in next@16.2.11: pingSuspendedRoot() drops a ping that
+arrives synchronously while React is rendering, so the screen can stay stale after router.refresh() until the next interaction.
+Fix: record the lanes in workInProgressRootPingedLanes, same code as upstream (facebook/react PR 36134).
+Remove this patch when next is upgraded to a version whose react-dom already has the fix (checked in 16.3.8, 16.4.6, 16.5.3; NOT in 16.2.12).
+Details: ledger/wo-notes/trips-OQ285-next-ping-patch.md
+
+diff --git a/dist/compiled/react-dom/cjs/react-dom-client.development.js b/dist/compiled/react-dom/cjs/react-dom-client.development.js
+index a990d312d139038d84a7c342a01275b568919c1a..15371106a2bd20492d98084a5249407993398cfc 100644
+--- a/dist/compiled/react-dom/cjs/react-dom-client.development.js
++++ b/dist/compiled/react-dom/cjs/react-dom-client.development.js
+@@ -20121,8 +20121,9 @@
+           (workInProgressRootRenderLanes & 62914560) ===
+             workInProgressRootRenderLanes &&
+           now$1() - globalMostRecentFallbackTime < FALLBACK_THROTTLE_MS)
+-          ? (executionContext & RenderContext) === NoContext &&
+-            prepareFreshStack(root, 0)
++          ? (executionContext & RenderContext) === NoContext
++            ? prepareFreshStack(root, 0)
++            : (workInProgressRootPingedLanes |= pingedLanes)
+           : (workInProgressRootPingedLanes |= pingedLanes),
+         workInProgressSuspendedRetryLanes === workInProgressRootRenderLanes &&
+           (workInProgressSuspendedRetryLanes = 0));
+diff --git a/dist/compiled/react-dom/cjs/react-dom-client.production.js b/dist/compiled/react-dom/cjs/react-dom-client.production.js
+index dd553ca07f7cfb0c68f333df264e1403dab6ecaf..c99fbdeb6e390d22a7bd3167b07cdb346345cf77 100644
+--- a/dist/compiled/react-dom/cjs/react-dom-client.production.js
++++ b/dist/compiled/react-dom/cjs/react-dom-client.production.js
+@@ -13177,7 +13177,9 @@ function pingSuspendedRoot(root, wakeable, pingedLanes) {
+       (workInProgressRootRenderLanes & 62914560) ===
+         workInProgressRootRenderLanes &&
+       300 > now() - globalMostRecentFallbackTime)
+-      ? 0 === (executionContext & 2) && prepareFreshStack(root, 0)
++      ? 0 === (executionContext & 2)
++        ? prepareFreshStack(root, 0)
++        : (workInProgressRootPingedLanes |= pingedLanes)
+       : (workInProgressRootPingedLanes |= pingedLanes),
+     workInProgressSuspendedRetryLanes === workInProgressRootRenderLanes &&
+       (workInProgressSuspendedRetryLanes = 0));

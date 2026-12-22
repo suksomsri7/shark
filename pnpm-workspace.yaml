@@ -6,3 +6,5 @@ onlyBuiltDependencies:
   - '@prisma/client'
   - '@prisma/engines'
   - esbuild
+patchedDependencies:
+  next@16.2.11: patches/next@16.2.11.patch
