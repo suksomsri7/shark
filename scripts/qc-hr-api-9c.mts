@@ -14,11 +14,11 @@ P1|C|[db] column preset with a constant in the account column, without an amount
 P2|C|[db] bank file made with a shop preset: the card shows all columns, the amount unit and the same warnings; columns that do not fit refuse the proposal instead of being cut; built-in presets unchanged
 P3|C|[db] characters the card cannot show are refused in preset name, header and constant; a preset saved on the screen with such a character is marked on the file card
 L1|C|[db] left-out money: bank card total and per-reason baht equal the preview; filing cards (PND1, SSO110) state income/tax and wage/contribution of people dropped for missing fields
-R1|C|[db] resolved values: KTB mode, date era, branch, encoding and the payer account ending are on the card when not sent; filing slash mode, encoding and wage mode too
+R1|C|[db] resolved values: KTB mode, date era, branch, encoding and the payer account ending are on the card when not sent; filing slash mode, encoding and wage mode too; unpaid run and "/" warnings are on the filing card, money first
 R2|C|[db] paid run ⇒ warning that money may be paid twice, approved run ⇒ none; expired files are not counted
 R3|C|[db] warnings are part of what was confirmed: transfer date today, confirmed after midnight ⇒ FAILED as changed, no file · duplicate account is the first warning on a crowded card
 B1|C|[db] bulk stopped by a refusal after the first person (payer changed meanwhile): proposal EXECUTED with "partial", counts of issued and not issued; proposing again issues the rest, no duplicate or lost number
-B2|C|[db] bulk stopped by a thrown database error after the first person: same partial result, never FAILED; service result names who was and was not issued
+B2|C|[db] bulk stopped by a thrown database error after the first person: same partial result, never FAILED; service result names who was and was not issued; the screen action reports a stop, not success
 B3|C|[db] bulk: thrown error before anyone is issued ⇒ FAILED, nothing issued, no number used
 B4|C|[db] bulk cap: 203 people ⇒ card "200 of 203", 200 issued, text tells how to continue; the second confirmation issues 3; the screen call has no cap
 B5|C|[db] the same person issued at the same moment by the single and the bulk op ⇒ one certificate, one number
@@ -152,10 +152,13 @@ async function db(): Promise<void> {
     await P.hrFilingProfile.updateMany({ where: { systemId: A }, data: { ssoWageMode: "ACTUAL", rdSlashMode: "EXCLUDE" } });
     const [f1, s1] = [await card("filings.create", { kind: "PND1", period: "2026-11" }), await card("filings.create", { kind: "SSO110", runId: SA.dec })];
     await P.hrFilingProfile.updateMany({ where: { systemId: A }, data: { ssoWageMode: "CLAMPED", rdSlashMode: "DASH" } });
+    const FT = ((await import("@/lib/modules/hr/filings/texts")) as Any).FILING_TEXT;
+    const year = await card("filings.create", { kind: "PND1A", period: "2026" });
     ck("R1", {
+      warns: year.indexOf(FT.notPaid) > 0 && year.indexOf(FT.notPaid) < year.indexOf("เลขที่บ้านที่มี /"),
       ktb: [TB.ktbStd, TB.eraCe, TB.branchSpaces, TB.encTis].every((t: string) => ktb.includes(`${t} (ค่าตั้งต้นของระบบ)`)), sent: dir.includes(TB.ktbDirect) && !dir.includes(`${TB.ktbDirect} (ค่าตั้งต้น`), payer: ktb.includes(`บัญชีต้นทางของร้าน: •••${ACCT.debit.slice(-4)}`) && !ktb.includes(ACCT.debit),
       filing: [f0, s0, f1, s1].every((x) => /\(ค่าตั้งของร้าน\)/.test(x)) && f0 !== f1 && s0 !== s1 && /TIS-620/.test(s0),
-    }, `${ktb}\n${dir}\n${f1}\n${s1}`);
+    }, `${ktb}\n${dir}\n${f1}\n${s1}\n${year}`);
 
     const mk = (runId: string) => w.BANK.generateBankFile(ctx, own, { runId, format: "CSV" });
     must(await mk(SA.nov), "f");
@@ -280,7 +283,9 @@ async function db(): Promise<void> {
     const r3 = await holdAt(SA.E.e2!, () => confirm(W.pay, p3.proposalId), cancel);
     const c3 = await certs();
     const svc = await (async () => { await clear(); return holdAt(SA.E.e4!, () => w.FIL.issueTaxCertificatesBulk(ctx, own, { taxYear: 2025 }) as Promise<Any>, cancel); })();
-    ck("B2", { partial: r3.ok && (await prop(p3.proposalId)).status === "EXECUTED" && /^ทำได้บางส่วน — ออกไปแล้ว 1 ใบ/.test(r3.note) && /ระบบสะดุด/.test(r3.note) && /ยังไม่ได้ออก 3 คน/.test(r3.note), one: c3.length === 1, who: svc.ok && svc.stopped?.code === "ERROR" && canon(svc.issued.map((x: Any) => x.employeeId)) === canon([SA.E.e1, SA.E.e2]) && canon(svc.notIssued) === canon([SA.E.e4, SA.E.e5]) }, JSON.stringify([r3, c3.length, svc]));
+    await clear();
+    const scr = await holdAt(SA.E.e2!, () => w.screen(W.pay, () => w.act.issueTaxCertsBulkAction(w.fd({ systemId: A, ty: "2025" }))), cancel);
+    ck("B2", { screen: /fmsg=bulk&fbi=1&/.test(String(scr.err)) && /fstop=ERROR/.test(String(scr.err)), partial: r3.ok && (await prop(p3.proposalId)).status === "EXECUTED" && /^ทำได้บางส่วน — ออกไปแล้ว 1 ใบ/.test(r3.note) && /ระบบสะดุด/.test(r3.note) && /ยังไม่ได้ออก 3 คน/.test(r3.note), one: c3.length === 1, who: svc.ok && svc.stopped?.code === "ERROR" && canon(svc.issued.map((x: Any) => x.employeeId)) === canon([SA.E.e1, SA.E.e2]) && canon(svc.notIssued) === canon([SA.E.e4, SA.E.e5]) }, JSON.stringify([r3, c3.length, svc, scr]));
 
     await clear();
     const s0 = await frozen(A);
@@ -367,8 +372,8 @@ async function db(): Promise<void> {
       dl: dl.every((r) => r.st === 200) && dl[0]!.body.data.sha256 === file?.sha256 && dl[1]!.body.data.sha256 === p1?.sha256 && dl[2]!.body.data.outdated === false && dl[3]!.body.data.outdated === false,
     }, `${JSON.stringify([early, bank, pnd, sso, leaver, sal]).slice(0, 1300)} ${dl.map((r) => r.code)}`);
   }
-  // ── B4 (ระบบ X — 203 คนในรอบ ธ.ค. 2568) ──
-  {
+  // ── B4 (ระบบ X — 203 คนในรอบ ธ.ค. 2568) ── QC_NO_BIG=1 = ข้าม (รอบลองโค้ดเสีย) ⇒ ข้อ B4 แดงว่า "ไม่ถึง" ไม่ใช่เขียว
+  if (process.env.QC_NO_BIG !== "1") {
     const base = await P.hrPayrollItem.findFirst({ where: { runId: FAR.x.run } });
     const e0 = await P.hrEmployee.findFirst({ where: { id: FAR.x.E.e1 } });
     const idOf = (i: number) => {

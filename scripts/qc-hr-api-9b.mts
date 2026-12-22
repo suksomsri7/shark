@@ -146,8 +146,8 @@ async function db(): Promise<void> {
     const SK = (await import("@/lib/ai/skills")) as Any;
     const all = TOOLS.toolRegistry() as Any[];
     const real = [...all.map((t) => String(t.def.name)), ...(SK.SKILLS as Any[]).flatMap((s) => s.tools as string[])];
-    const control = real.includes("hr_bank_files_create") && real.includes("hr_tax_certs_list") && real.length > 50 && hr.length > 30;
     const hr = all.map((t) => t.def).filter((d) => /^hr_/.test(d.name));
+    const control = real.includes("hr_bank_files_create") && real.includes("hr_tax_certs_list") && real.length > 50 && hr.length > 30;
     const list = JSON.stringify(names) + JSON.stringify(hr);
     const leaky = real.filter((n) => /download|_pdf$|files?_get$|file_content/i.test(n) && /^hr_/.test(n));
     const bad: string[] = [];
@@ -193,10 +193,17 @@ async function db(): Promise<void> {
       }
       if (new Set(rs).size !== 1 || !rs[0]!.includes('"not_found"')) bad.push(`${k}: ${[...new Set(rs)].join(" / ").slice(0, 300)}`);
     }
+    // ไฟล์ใหญ่ของร้าน/ระบบอื่น: ยังเป็น 404 เดียวกัน (ด่านขนาดไม่บอกว่ามีไฟล์)
+    for (const id of farIds.bank) {
+      await P.hrBankFile.updateMany({ where: { id }, data: { byteLength: 9_000_000 } });
+      const r = await get("bank", id);
+      if (r.code !== "404:not_found") bad.push(`big far ${r.code}`);
+    }
+    await P.hrBankFile.updateMany({ where: { id: { in: farIds.bank } }, data: { byteLength: 500 } });
     const kx = await mkKey("sysx", ["hr.files.read"], X);
     const kr = [] as string[];
     for (const [k, id] of ONE) kr.push((await get(k, id, kx)).code);
-    const own = await get("bank", farIds.bank[0]!, kx);
+    const own = await get("fil", farIds.fil[0]!, kx);
     ck("D5", { all: bad.length === 0, other: kr.every((c) => c === "404:not_found"), own: own.st === 200 }, `${bad.slice(0, 3)} ${kr} ${own.code}`);
   }
   // ── D6 D7 ──
