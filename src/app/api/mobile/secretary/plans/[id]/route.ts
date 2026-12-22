@@ -1,5 +1,5 @@
 // GET /api/mobile/secretary/plans/[id] — แผนเดียวแบบเต็ม (MCP มือถือ 20 ธ.ค. รอบ 2) · x-tenant-id = ร้านของรายการ
-//   ชีตอ่านเต็มของกล่องรออนุมัติ: แถวแผนในกล่องรวมมีแค่ชื่อ ⇒ แอปโหลดทุกขั้นที่นี่ก่อนให้กดอนุมัติ (ประตู approve ของแผนขอ seenFull เสมอ)
+//   ชีตอ่านเต็มของกล่องรออนุมัติ: แถวแผนในกล่องรวมมีแค่ชื่อ ⇒ แอปโหลดทุกขั้นที่นี่ก่อนให้กดอนุมัติ (ประตู approve ขอ seenFull กับแผนจากผู้ช่วยภายนอก)
 //   ด่านมองเห็น = ตัวเดียวกับกล่องรวม (`inboxPlanFull`) · ไม่เห็น/ไม่พบ = 404 · ไม่มี payload · ไม่ PENDING/หมดอายุ = ส่งแค่ `status`
 import { inboxPlanFull } from "@/lib/ai/secretary/inbox";
 import { kindLabelsOf } from "@/lib/ai/secretary/dto";

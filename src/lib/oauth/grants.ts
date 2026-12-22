@@ -82,6 +82,8 @@ export async function grantConversation(p: Pick<OAuthPrincipal, "tenantId" | "gr
     const mine = p.conversationId.startsWith(`u~${p.actor.userId}~`);
     const alive = mine ? await db.aiConversation.findFirst({ where: { id: p.conversationId, deletedAt: null }, select: { id: true } }) : null;
     if (alive) return p.conversationId;
+    // ห้องเดิมใช้ไม่ได้แล้ว ⇒ ปิดรายการที่ค้างก่อนย้าย (ย้ายแล้วห้องเดิมไม่ผูกกับการเชื่อม = ไม่รู้ว่ามาจากแอปภายนอก)
+    if (mine) await (await import("@/lib/ai/key-room-pending")).closeRoomPending(p.tenantId, p.conversationId);
   }
   const { newConversationId } = await import("@/lib/ai/conversation-owner");
   const id = newConversationId({ tenantId: p.tenantId, actor: p.actor });
@@ -127,6 +129,7 @@ export async function listConnections(tenantId: string, viewer: { userId: string
   const users = userIds.length ? await prisma.user.findMany({ where: { id: { in: userIds } }, select: { id: true, name: true, email: true } }) : [];
   const label = new Map(users.map((u) => [u.id, u.name || u.email]));
   const { skillLabels } = await import("./skill-choice"); // โหลดทะเบียนเครื่องมือเฉพาะตอนแสดงรายการ (ไฟล์นี้ถูก import จากกล่องงานเข้า/แผงแชท)
+  const hasPos = !!(await tenantDb({ tenantId }).appSystem.findFirst({ where: { type: "POS", active: true }, select: { id: true } }));
   return rows.map((r) => ({
     id: r.id,
     clientName: r.clientName,
@@ -137,7 +140,7 @@ export async function listConnections(tenantId: string, viewer: { userId: string
     lastUsedAt: r.lastUsedAt,
     mine: r.userId === viewer.userId,
     userLabel: label.get(r.userId) ?? "",
-    systems: skillLabels(skillsOfJson(r.skills)),
+    systems: skillLabels(skillsOfJson(r.skills), hasPos),
   }));
 }
 

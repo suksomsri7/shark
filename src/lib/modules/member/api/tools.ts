@@ -17,6 +17,7 @@
 // 🔴 ใช้ `tenantDb` เท่านั้น (ผูก tenant ให้แล้ว) — โมดูลนี้ไม่ import `prisma` ดิบ (ด่าน F5)
 import { createHash } from "node:crypto";
 import { tenantDb } from "@/lib/core/db";
+import { htmlToText } from "@/lib/core/sanitize";
 import type { MembershipCtx } from "@/lib/core/rbac";
 import { membershipFromScopes, type ApiActor } from "@/lib/api/actor";
 import { jsonSchemaOf, type JsonSchema } from "@/lib/api/openapi";
@@ -450,7 +451,7 @@ async function summarize(prepared: Prepared, tenantId: string, systemId: string)
     if (!c) continue;
     if (typeof c.line === "string") parts.push(`ข้อความ LINE${tag} "${c.line}"`);
     if (typeof c.sms === "string") parts.push(`ข้อความ SMS${tag} "${c.sms}"`);
-    if (isRecord(c.email)) parts.push(`อีเมล${tag} "${String(c.email.subject ?? "")}": ${String(c.email.body ?? "")}`);
+    if (isRecord(c.email)) parts.push(`อีเมล${tag} "${String(c.email.subject ?? "")}": ${htmlToText(String(c.email.body ?? ""))}`);
     if (isRecord(c.push)) parts.push(`แจ้งเตือนในแอป${tag} "${String(c.push.title ?? "")}": ${String(c.push.body ?? "")}`);
   }
   if (typeof body.body === "string" && body.body.trim()) parts.push(`ข้อความ "${body.body.trim()}"`);

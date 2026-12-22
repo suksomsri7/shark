@@ -1,7 +1,7 @@
 // POST ยืนยันแผนหลายขั้น → ทำต่อเนื่อง (executePlan เดิม · ตรวจสิทธิ์คนกดต่อ step)
 // hasDestructive ไม่ส่ง confirm2x → คืน needsSecondConfirm (ledger/MOBILE_PLAN.md M-11)
 // รอบแก้ 21 ธ.ค. (c) ▸ ประตูรุ่นเดิม (แอปปัจจุบันไม่เรียกแล้ว · คงไว้ให้แอปรุ่นเก่า/ชุดตรวจ) ต้องมีด่าน `seenFull` แบบเดียวกับ
-//   `secretary/plans/[id]/approve` — ไม่ส่ง `seenFull: true` ⇒ `{ok:false, note: NEEDS_FULL_VIEW_NOTE, needsFullView:true}` ไม่ลงมือ ◂
+//   `secretary/plans/[id]/approve` — แผนจากผู้ช่วยภายนอกที่ไม่ส่ง `seenFull: true` ⇒ `{ok:false, note: NEEDS_FULL_VIEW_NOTE, needsFullView:true}` ไม่ลงมือ ◂
 import { requireMobile, mobileError } from "@/lib/mobile/auth";
 import { executePlan } from "@/lib/ai/plans";
 import { wakeOutbox } from "@/lib/modules/crm";

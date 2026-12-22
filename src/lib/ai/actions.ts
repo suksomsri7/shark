@@ -208,9 +208,10 @@ export async function confirmProposalAction(
     // K3.5 — id ของคนกด: ประวัติ/บันทึกของโมดูลปลายทางต้องชี้ไปที่คนจริง (บางคำสั่งต้องมีตัวตนถึงทำได้)
     const res = await executeProposal(membershipOf(auth), ctx, proposalId, { ...opts, userId: auth.user.id });
     if (res.ok) wakeOutbox(); // CRM C5.5-fix13 ▸ P-it5-2 sweep: งานของข้อเสนอ (CRM ฯลฯ) commit แล้ว ⇒ ปลุกคิว outbox ◂
+    if (res.gone) return { ok: false, note: res.note, closed: true }; // แถวหายไป/มองไม่เห็น = ไม่มีอะไรให้กดแล้ว
     if (!res.ok && !res.needsSecondConfirm && !res.needsAck) {
       const row = await tenantDb(ctx).aiProposal.findFirst({ where: { id: proposalId }, select: { status: true } });
-      if (row && row.status !== "PENDING") return { ...res, closed: true };
+      if (!row || row.status !== "PENDING") return { ...res, closed: true };
     }
     return res;
   } catch {

@@ -172,11 +172,16 @@ export function inAppCandidateNames(openedSystemTypes: string[]): Set<string> {
   return new Set<string>([...CORE_TOOLS, ...toolNamesOfSkills(skillsForTenant(openedSystemTypes).map((s) => s.id))]);
 }
 
+/** เครื่องมือของสกิล sales ที่ร้านไม่มี POS ยังใช้ได้ (ทำงานกับระบบบัญชี) */
+export const SALES_TOOLS_WITHOUT_POS: ReadonlySet<string> = new Set(["record_expense", "financial_summary"]);
+
 export function personSurfaceVerdict(name: string, p: McpPersonCtx, filter: McpSurfaceFilter = NO_FILTER): Verdict {
   if (!registryByName().has(name)) return { ok: false, code: "unknown_tool", message: `ไม่รู้จักเครื่องมือ "${name}"` };
   if (MCP_EXCLUDED_TOOLS.has(name)) return { ok: false, code: "not_for_mcp", message: "เครื่องมือนี้ใช้ได้เฉพาะในแชทของแอป เลขา ไม่เปิดให้ผู้ช่วยภายนอก" };
   if (toolWritesNow(name)) return { ok: false, code: "not_for_mcp", message: WRITES_NOW_MESSAGE };
   if (!inAppCandidateNames(p.openedSystemTypes).has(name)) return { ok: false, code: "system_not_enabled", message: "ร้านนี้ยังไม่ได้เปิดระบบที่ใช้เครื่องมือนี้" };
+  // สกิล sales เปิดเมื่อร้านมี POS "หรือ" บัญชี — ร้านที่ไม่มี POS ใช้ได้เฉพาะเครื่องมือการเงิน (ไม่ยื่นเครื่องมือขายหน้าร้านที่ใช้ไม่ได้)
+  if (skillIdOf(name) === "sales" && !p.openedSystemTypes.includes("POS") && !SALES_TOOLS_WITHOUT_POS.has(name)) return { ok: false, code: "system_not_enabled", message: "ร้านนี้ยังไม่ได้เปิดระบบขายหน้าร้าน" };
   if (p.grantSkills) {
     const sid = skillIdOf(name);
     if (sid !== CORE_SKILL_ID && !p.grantSkills.has(sid)) return { ok: false, code: "not_in_connection", message: NOT_IN_CONNECTION_MESSAGE };

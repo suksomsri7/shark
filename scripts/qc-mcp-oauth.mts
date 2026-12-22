@@ -523,9 +523,11 @@ try {
     const acc = await secAccess.getAccess(tid);
     const types = (await prisma.appSystem.findMany({ where: { tenantId: tid, active: true }, select: { type: true } })).map((s) => s.type);
     // ชุดที่แผงผู้ช่วยในแอปยื่น (ห้องเลขา): แกนกลาง + สกิลที่เห็น (มีเครื่องมือให้คนนี้อย่างน้อย 1) — service.sendMessage
-    //   รอบแก้ 22 ธ.ค. ▸ การเชื่อม = ติ๊กทุกระบบที่หน้าความยินยอมแสดง ⇒ ร้านที่ไม่มี POS ไม่มีสกิล sales (ไม่แสดงบนหน้า · B1.8)
-    const visible = skills.skillsForTenant(types).filter((s: Any) => s.id !== "sales" || types.includes("POS")).filter((s: Any) => access.toolsOfferedTo(actor, s.tools, acc).length > 0);
-    const offered = new Set<string>([...access.toolsOfferedTo(actor, skills.CORE_TOOLS, acc), ...visible.flatMap((s: Any) => access.toolsOfferedTo(actor, s.tools, acc))]);
+    //   รอบแก้ 22 ธ.ค. ▸ ร้านที่ไม่มี POS: สกิล sales เหลือเฉพาะ 2 เครื่องมือการเงิน (เขียนชื่อตรงนี้ ไม่อ่านค่าจากโค้ดที่ตรวจ · B1.8)
+    const noPos = !types.includes("POS");
+    const toolsOf = (s: Any) => (s.id === "sales" && noPos ? s.tools.filter((n: string) => ["record_expense", "financial_summary"].includes(n)) : s.tools);
+    const visible = skills.skillsForTenant(types).filter((s: Any) => access.toolsOfferedTo(actor, toolsOf(s), acc).length > 0);
+    const offered = new Set<string>([...access.toolsOfferedTo(actor, skills.CORE_TOOLS, acc), ...visible.flatMap((s: Any) => access.toolsOfferedTo(actor, toolsOf(s), acc))]);
     return [...offered].filter((n) => reg.has(n) && !mcpTools.MCP_EXCLUDED_TOOLS.has(n) && !writesNowAll.includes(n) && (propose || mcpTools.annotationsOf(n).readOnlyHint)).sort();
   };
   const FB = ["leka_case_status", "leka_report_problem", "leka_request_feature"];
@@ -880,6 +882,12 @@ try {
   await prisma.aiConversation.updateMany({ where: { tenantId: A.tid, id: rmRoom2 ?? "x" }, data: { deletedAt: new Date() } });
   const rmW3 = await callTool(rm.access_token, "kb_create_article", { title: `ห้องหาย 3 ${RUN}`, body: "x" });
   const rmRoom3 = (await prisma.mcpOAuthGrant.findFirst({ where: { id: rmGrant } }))?.conversationId;
+  const rmP2After = await prisma.aiProposal.findUnique({ where: { id: rmP2?.id ?? "x" } });
+  as(owner, A.tid);
+  const rmP2Try = await aiActions.confirmProposalAction(rmP2?.id ?? "x");
+  chk("A12.2", "การเชื่อมย้ายห้อง (ห้องเดิมถูกปัดลบ) → ข้อเสนอที่ค้างในห้องเดิม → REJECTED · กดยืนยันไม่ได้ (closed)", rmP2?.status === "PENDING" && rmP2After?.status === "REJECTED" && rmP2Try.ok === false && rmP2Try.closed === true, "REJECTED", JSON.stringify({ s: rmP2After?.status, rmP2Try }));
+  const goneTry = await aiActions.confirmProposalAction(`not-${RUN}`);
+  chk("A12.3", "การ์ดบนเว็บของข้อเสนอที่ไม่มีแถวแล้ว: กดยืนยัน = closed (หน้าจอเอาการ์ดออก)", goneTry.ok === false && goneTry.closed === true, "closed", JSON.stringify(goneTry), "MAJOR");
   chk("A12", "ห้องของการเชื่อมถูกลบ (ลบจริง / ปัดลบในแอป deletedAt) → เรียกเครื่องมือเขียนครั้งถัดไปสร้างห้องใหม่ของคนนั้นเอง (u~<userId>~) · การเชื่อมจำห้องใหม่ · ข้อเสนออยู่ในห้องใหม่",
     !refused(rmW1) && !refused(rmW2) && !refused(rmW3) && !!rmRoom3 && rmRoom3 !== rmRoom2 && !!rmRoom2 && rmRoom2 !== rmRoom1 && rmRoom2.startsWith(`u~${owner.id}~`) && rmP2?.conversationId === rmRoom2 && !!(await prisma.aiConversation.findFirst({ where: { id: rmRoom2 } })), "สร้างใหม่", JSON.stringify({ rmRoom1, rmRoom2, w2: errCode(rmW2) }));
 
@@ -1013,7 +1021,17 @@ try {
   const NP = await mkShop("NP", ["ACCOUNT"]);
   await member(owner.id, NP.tid, "OWNER");
   const npCh = await skillChoice.skillChoicesFor(owner.id, NP.tid);
-  chk("B1.8", "ร้านที่มีบัญชีแต่ไม่มี POS: หน้าความยินยอมไม่แสดง/ไม่ติ๊ก \"ขายหน้าร้านและการเงิน\" · ร้านที่มี POS แสดง", !!npCh && !npCh.skills.some((x: Any) => x.id === "sales") && !npCh.defaults.includes("sales") && npCh.skills.some((x: Any) => x.id === "account"), "ไม่มี sales", JSON.stringify(npCh?.skills.map((x: Any) => x.id)), "MAJOR");
+  const npSales = npCh?.skills.find((x: Any) => x.id === "sales");
+  const npConn = await connect(owner, NP.tid, { skills: ["sales"] });
+  const npList = await listNames(npConn.access_token);
+  const npSalesTools = npList.filter((n) => mcpTools.skillIdOf(n) === "sales").sort();
+  chk("B1.8", "ร้านที่มีบัญชีแต่ไม่มี POS: ระบบ sales แสดงเป็น \"รายจ่ายและสรุปการเงิน\" tools/list จริงมีแค่ record_expense + financial_summary ของสกิลนี้ · ไม่มี pos_create_sale/void_sale", !!npSales && npSales.label === "รายจ่ายและสรุปการเงิน" && npSales.tools === 2 && JSON.stringify(npSalesTools) === JSON.stringify(["financial_summary", "record_expense"]) && !npList.includes("pos_create_sale") && !npList.includes("void_sale"), "การเงินเท่านั้น", JSON.stringify({ npSales, npSalesTools }), "MAJOR");
+  const npGrantId = await grantOfTok(npConn.access_token);
+  const npSysNow = async () => (await grantsMod.listConnections(NP.tid, { userId: owner.id, role: "OWNER" })).find((c: Any) => c.id === npGrantId)?.systems;
+  const npSys = await npSysNow();
+  await prisma.appSystem.create({ data: { tenantId: NP.tid, type: "POS", name: `POS ${RUN}` } });
+  const npSysPos = await npSysNow();
+  chk("B1.9", "รายการการเชื่อมต่อของร้านที่ไม่มี POS ใช้ชื่อ \"รายจ่ายและสรุปการเงิน\" · เปิด POS แล้วใช้ชื่อ \"ขายหน้าร้านและการเงิน\"", JSON.stringify(npSys) === JSON.stringify(["รายจ่ายและสรุปการเงิน"]) && JSON.stringify(npSysPos) === JSON.stringify(["ขายหน้าร้านและการเงิน"]), "ชื่อเดียวกับหน้าความยินยอม", JSON.stringify({ npSys, npSysPos }), "MAJOR");
   const oneGrantId = await grantOfTok(one.access_token);
   const oneConn = conns.find((c: Any) => c.id === oneGrantId);
   chk("B1.6", "รายการการเชื่อมต่อบอกระบบที่แต่ละการเชื่อมใช้ได้ (ชื่อไทย)", !!oneConn && oneConn.systems[0] === skills.skillById(kbSkill)?.label, "มีชื่อระบบ", JSON.stringify(oneConn), "MAJOR");

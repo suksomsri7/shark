@@ -1178,6 +1178,8 @@ export type InboxRow = {
    */
   summaryTruncated: boolean;
   summaryLength: number;
+  /** เซิร์ฟเวอร์บอกว่าข้อความบนแถวไม่ใช่ทั้งหมด (ยาวเกิน · เบอร์/อีเมลถูกปิดของรายการจากผู้ช่วยภายนอก) ⇒ เปิดหน้าอ่านเต็มก่อนอนุมัติ */
+  requiresFullView: boolean;
   /** ชื่อไทยของชนิดงาน/ระบบจากเซิร์ฟเวอร์ (ใช้เมื่อแอปไม่มีคำของตัวเอง) */
   kindLabel: string | null;
   moduleLabel: string | null;
@@ -1233,6 +1235,7 @@ export function normalizeInbox(v: unknown): InboxRow[] {
         expiresAt: isoOrNull(o.expiresAt),
         summaryTruncated: typeof o.summaryTruncated === "boolean" ? o.summaryTruncated : str(o.summary).length >= INBOX_SUMMARY_CUT,
         summaryLength: Math.max(Number(o.summaryLength) || 0, str(o.summary).length),
+        requiresFullView: o.requiresFullView === true,
         kindLabel: strOrNull(o.kindLabel),
         moduleLabel: strOrNull(o.moduleLabel),
         origin: originOf(o.origin),

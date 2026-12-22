@@ -130,6 +130,19 @@ export async function originRevokedNote(tenantId: string, conversationId: string
   }
   return null;
 }
+/**
+ * ห้องของผู้ช่วยภายนอกเลิกใช้แล้ว (คนลบห้อง · การเชื่อมย้ายไปห้องใหม่) ⇒ ข้อเสนอ/แผนที่ยัง PENDING ของห้องนั้น → REJECTED
+ *   (สถานะเดียวกับการลบห้องเลขา `rooms.hideRoom`) — ไม่งั้นใบค้างไม่มีป้ายที่มา ไม่ผ่านด่านอ่านเต็ม และตรวจการเพิกถอนไม่ได้
+ *   ผู้เรียกต้องแน่ใจว่าเป็นห้องของผู้ช่วยภายนอก
+ */
+export async function closeRoomPending(tenantId: string, conversationId: string): Promise<void> {
+  const where = { tenantId, conversationId, status: "PENDING" as const };
+  await prisma.$transaction([
+    prisma.aiProposal.updateMany({ where, data: { status: "REJECTED" } }),
+    prisma.aiPlan.updateMany({ where, data: { status: "REJECTED" } }),
+  ]);
+}
+
 const ORIGIN_GONE_NOTE = (why: string) => `${why} — รายการนี้จึงยืนยันไม่ได้แล้ว ปิดทิ้งได้เลย ไม่มีอะไรเปลี่ยนในร้าน`;
 
 export const NON_MEMBER_ROOM_NOTE ="ห้องนี้เป็นของผู้ช่วยภายนอกหรืองานอัตโนมัติ — ดูได้อย่างเดียว ส่งข้อความต่อในห้องนี้ไม่ได้ (เริ่มแชทใหม่แทน)";

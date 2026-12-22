@@ -43,6 +43,7 @@ import type { DispatchOut } from "./secretary/actions"; // SEC S1.8 (type เท
 import { logOps } from "@/lib/core/ops";
 import { canActOnApproval, canConfirmerSeeConversation, canSeeConversationById, findVisibleConversation } from "./conversations";
 import { originRevokedNote } from "./key-room-pending"; // รอบแก้ 21 ธ.ค. (a) ◂
+import { summaryHead } from "./summary-head";
 import { visibleSinceFor, visibleSinceForUser, withinSight } from "./secretary/members";
 import {
   accountDestructiveKinds,
@@ -315,9 +316,13 @@ export async function executeProposal(
   ctx: Ctx,
   id: string,
   opts?: { confirm2x?: boolean; userId?: string | null; ackCodes?: readonly string[] },
-): Promise<{ ok: boolean; note: string; needsSecondConfirm?: boolean; why?: string; needsAck?: boolean; warnings?: FenceWarning[] }> {
+): Promise<{ ok: boolean; note: string; needsSecondConfirm?: boolean; why?: string; needsAck?: boolean; warnings?: FenceWarning[]; /** ไม่พบ/มองไม่เห็น — หน้าจอเอาการ์ดออก */ gone?: true }> {
+  const notFound = { ok: false, note: "ไม่พบข้อเสนอนี้ (อาจถูกลบไปแล้ว)", gone: true as const };
   const row = await tenantDb(ctx).aiProposal.findFirst({ where: { id } });
-  if (!row) return { ok: false, note: "ไม่พบข้อเสนอนี้ (อาจถูกลบไปแล้ว)" };
+  if (!row) return notFound;
+  // รอบแก้ 21 ธ.ค. (a) ▸ คีย์ API / การเชื่อม OAuth ที่สร้างใบนี้ถูกเพิกถอน/หมดอายุแล้ว ⇒ ไม่ทำ (ใบคง PENDING ให้กดปฏิเสธได้) · ห้องของคนในร้าน = ผ่าน ·
+  //   ตรวจทั้งทางประตู CRM และทางปกติ (ตอบหลังด่านมองเห็น) · ใบที่ไม่ PENDING ตอบข้อความเดิม ◂
+  const goneNote = row.status === "PENDING" ? await originRevokedNote(ctx.tenantId, row.conversationId) : null;
 
   // CRM C3.4 ▸ ข้อเสนอที่ "ประตู CRM" เป็นเจ้าของ (ต้องใช้การมองเห็นของคนกด **ก่อน** จอง + ธง WORKING#):
   //   `crm.assist.tasks` (หน้าแรก) · `crm.activity.ai_fill` (สรุปสาย) · `crm_create_lead` ที่มี systemId (นามบัตร) ·
@@ -332,6 +337,7 @@ export async function executeProposal(
     (row.kind === "crm_create_lead" && crmSvc.aiBridges.isCrmDoorKind(row.kind, row.payload)) ||
     (row.kind.startsWith("crm.") && typeof payloadObj.requestedByUserId === "string" && payloadObj.requestedByUserId.length > 0)
   ) {
+    if (goneNote) return (await canConfirmerSeeConversation(ctx.tenantId, m, opts?.userId ?? null, row.conversationId)) ? { ok: false, note: goneNote } : notFound;
     // S1.3b ▸ (รีวิว C7) ด่านระดับต่อระบบมาก่อนประตู CRM — crm OFF/READ ⇒ คง PENDING (เจ้าของเปิดระดับแล้วกดใหม่ได้) ·
     //   kind ของประตูที่ไม่มีใน KIND_ACCESS (crm.assist.tasks · crm.activity.ai_fill) ตรวจด้วยโมดูล crm ◂
     const doorLevel = await accessLevelGate(ctx.tenantId, row.kind, "crm");
@@ -348,7 +354,7 @@ export async function executeProposal(
     !(await canConfirmerSeeConversation(ctx.tenantId, m, opts?.userId ?? null, row.conversationId)) || // S1.4 R-K1: + ห้องเลขาร่วม
     !withinSight(await visibleSinceForUser(ctx.tenantId, m.role, opts?.userId, row.conversationId), row.createdAt) // S1.6 R-S1.6a
   ) {
-    return { ok: false, note: "ไม่พบข้อเสนอนี้ (อาจถูกลบไปแล้ว)" };
+    return notFound;
   }
 
   // CRM C3.4 ▸ รีวิว S2: ใบที่ยังถูก "จองไว้ทำงาน" (`resultNote` = WORKING#<ms> — เนื้อยังไม่มา) ยืนยันไม่ได้ทุก kind ◂
@@ -363,8 +369,6 @@ export async function executeProposal(
   if (row.status !== "PENDING") {
     return { ok: false, note: "รายการนี้ถูกดำเนินการหรือปิดไปแล้ว" };
   }
-  // รอบแก้ 21 ธ.ค. (a) ▸ คีย์ API / การเชื่อม OAuth ที่สร้างใบนี้ถูกเพิกถอน/หมดอายุแล้ว ⇒ ไม่ทำ (ใบคง PENDING ให้กดปฏิเสธได้) · ห้องของคนในร้าน = ผ่าน ◂
-  const goneNote = await originRevokedNote(ctx.tenantId, row.conversationId);
   if (goneNote) return { ok: false, note: goneNote };
 
   // หมดอายุ → ตั้งสถานะ EXPIRED (กันกดของเก่า)
@@ -468,8 +472,8 @@ export async function executeProposal(
     const note = await dispatch(ctx.tenantId, row.id, row.kind as ProposalKind, row.payload, m, opts?.userId ?? null, out, { ackCodes: opts?.ackCodes });
     await tenantDb(ctx).aiProposal.update({ where: { id }, data: { resultNote: note } });
     // SEC S1.8 ▸ บันทึกการกระทำ (ล้ม = log เท่านั้น · ผลข้อเสนอยังสำเร็จ) ◂
-    await secRecordAction({ tenantId: ctx.tenantId, conversationId: row.conversationId, kind: row.kind, summary: row.summary, approverId: opts?.userId ?? null, proposalId: row.id, payload: row.payload, out, before });
-    await secRecordOutcome(ctx.tenantId, { id: row.id, conversationId: row.conversationId, kind: row.kind, summary: row.summary, payload: row.payload }); // SEC S1.15 ◂
+    await secRecordAction({ tenantId: ctx.tenantId, conversationId: row.conversationId, kind: row.kind, summary: summaryHead(row.summary), approverId: opts?.userId ?? null, proposalId: row.id, payload: row.payload, out, before });
+    await secRecordOutcome(ctx.tenantId, { id: row.id, conversationId: row.conversationId, kind: row.kind, summary: summaryHead(row.summary), payload: row.payload }); // SEC S1.15 ◂
     return why ? { ok: true, note, why } : { ok: true, note };
   } catch (e) {
     // ACC T7.6 ▸ op ตอบว่าต้องรับทราบคำเตือน (ยังไม่ได้เขียนอะไร) → ใบกลับเป็น PENDING + คำเตือนขึ้นการ์ด ให้คนติ๊กแล้วกดใหม่ ◂

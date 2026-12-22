@@ -51,6 +51,8 @@ import { AUTOMATION_EVENTS, eventLabel } from "@/lib/automation/labels";
 import { actorProblem, aiActorMembership, aiActorUserId, type AiActor } from "./actor";
 import { canSeeConversationId, memoryScopeOf, sightOf, type ConvSight } from "./conversation-owner";
 import { contactDataRefusal, findContactData } from "./contact-data";
+import { CARD_BODY_MAX } from "./proposals-batch-b";
+import { summaryHead } from "./summary-head";
 import { actorCanConfirmKind, kindAllowedByAccess, toolVerdict } from "./tool-access";
 import { contactWhere, crmApi } from "@/lib/modules/crm";
 import { visibleCustomerIds } from "@/lib/modules/member/service";
@@ -439,7 +441,8 @@ async function propose(
     { conversationId: ctx.conversationId, kind, summary, payload },
   );
   // waiting: user_confirm = ยังไม่ทำ ต้องรอ user กดยืนยันในการ์ดใต้แชท
-  return JSON.stringify({ proposalId: p.id, summary, waiting: "user_confirm" });
+  //   สรุปเต็มอยู่ที่ข้อเสนอ (คนอนุมัติอ่าน) — โมเดลได้แค่หัวสั้น
+  return JSON.stringify({ proposalId: p.id, summary: summaryHead(summary), waiting: "user_confirm" });
 }
 
 /** การ์ดยืนยันต้องแสดงเนื้อหาบทความทั้งหมดที่จะถูกเขียน (ไม่ตัด) — ยาวเกินที่กล่องรออนุมัติแสดง ⇒ ด่าน "อ่านเต็มก่อนอนุมัติ" ทำงานเอง */
@@ -1622,7 +1625,7 @@ const kbCreateArticle: AiTool = {
       type: "object",
       properties: {
         title: { type: "string", description: "หัวข้อบทความ" },
-        body: { type: "string", description: "เนื้อหาบทความ" },
+        body: { type: "string", description: `เนื้อหาบทความ (ไม่เกิน ${CARD_BODY_MAX} ตัวอักษร — ยาวกว่านั้นแยกเป็นหลายบทความ)` },
         category: { type: "string", description: "หมวดหมู่ (ถ้ามี)" },
       },
       required: ["title", "body"],
@@ -1635,8 +1638,12 @@ const kbCreateArticle: AiTool = {
     const body = String(a.body ?? "").trim();
     if (!title) return JSON.stringify({ error: "ต้องระบุหัวข้อบทความ" });
     if (!body) return JSON.stringify({ error: "ต้องระบุเนื้อหาบทความ" });
+    // ด่านเดียวกับ kb_update_article: การ์ดยืนยันแสดงเนื้อหาทั้งหมด (เพดาน) · คลังความรู้ทุกคนในร้านอ่าน (ห้ามข้อมูลติดต่อของบุคคล)
+    if ([...body].length > CARD_BODY_MAX) return JSON.stringify({ error: `เนื้อหาบทความยาวเกิน ${CARD_BODY_MAX.toLocaleString("th-TH")} ตัวอักษร (การ์ดยืนยันต้องแสดงเนื้อหาทั้งหมด) — ย่อให้สั้นลง หรือแยกเป็นหลายบทความ` });
     const payload: Record<string, unknown> = { title, body };
     const category = String(a.category ?? "").trim();
+    const contact = findContactData(`${title}\n${body}\n${category}`);
+    if (contact.length > 0) return JSON.stringify({ error: contactDataRefusal(contact, "ลงคลังความรู้") });
     if (category) payload.category = category;
     return propose(ctx, "kb_create_article", kbArticleSummary(`เพิ่มบทความ "${title}" เข้าคลังความรู้`, body, category), payload);
   },
@@ -1742,7 +1749,7 @@ const clinicCreatePatient: AiTool = {
     if (allergies) payload.allergies = allergies;
     const unitName = String(a.unitName ?? "").trim();
     if (unitName) payload.unitName = unitName;
-    return propose(ctx, "clinic_create_patient", `เพิ่มผู้ป่วย "${name}" (${phone})${allergies ? `\nประวัติแพ้ยา: ${allergies}` : ""}`, payload);
+    return propose(ctx, "clinic_create_patient", `เพิ่มผู้ป่วย "${name}" (${phone})`, payload);
   },
 };
 

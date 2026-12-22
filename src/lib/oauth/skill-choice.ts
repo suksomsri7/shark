@@ -68,11 +68,8 @@ const DESC_TH: Record<string, string> = {
   memory: "สิ่งที่ผู้ช่วยจำไว้",
 };
 
-/**
- * สกิลที่ทะเบียนเปิดให้ร้านที่ไม่มีระบบหลักของมันด้วย — `sales` เปิดเมื่อมี POS "หรือ" บัญชี (บันทึกค่าใช้จ่าย/สรุปการเงินใช้กับบัญชีได้ในแอป)
- *   บนหน้าความยินยอม "ขายหน้าร้านและการเงิน" ของร้านที่ไม่มี POS ทำให้เข้าใจผิด ⇒ ไม่แสดง/ไม่ติ๊ก (งานเงินของร้านนั้นอยู่ในหมวดบัญชี)
- */
-const NEEDS_SYSTEM: Record<string, string> = { sales: "POS" };
+/** ร้านที่ไม่มี POS: สกิล sales เหลือเฉพาะเครื่องมือการเงิน (personSurfaceVerdict) ⇒ ใช้ชื่อที่ตรงกับของที่ได้จริง */
+const SALES_NO_POS = { label: "รายจ่ายและสรุปการเงิน", desc: "บันทึกค่าใช้จ่าย และดูสรุปการเงินของร้าน" };
 
 export type SkillChoice = {
   id: string;
@@ -127,10 +124,10 @@ export async function skillChoicesFor(userId: string, tenantId: string): Promise
   const base = { tools: core.tools + FEEDBACK_TOOLS.length, readTools: core.readTools + FEEDBACK_TOOLS.length, tokens: core.tokens + fbTokens, readTokens: core.readTokens + fbTokens };
   const skills: SkillChoice[] = [];
   for (const s of skillsForTenant(pc.openedSystemTypes) as Skill[]) {
-    if (NEEDS_SYSTEM[s.id] && !pc.openedSystemTypes.includes(NEEDS_SYSTEM[s.id]!)) continue;
     const m = measure(s.tools);
     if (m.tools === 0) continue;
-    skills.push({ id: s.id, label: s.label, desc: DESC_TH[s.id] ?? s.label, ...m, inAccountGroup: isAccountSkill(s.id), alsoLoads: [...(s.alsoLoads ?? [])], defaultOn: false });
+    const noPos = s.id === "sales" && !pc.openedSystemTypes.includes("POS");
+    skills.push({ id: s.id, label: noPos ? SALES_NO_POS.label : s.label, desc: noPos ? SALES_NO_POS.desc : DESC_TH[s.id] ?? s.label, ...m, inAccountGroup: isAccountSkill(s.id), alsoLoads: [...(s.alsoLoads ?? [])], defaultOn: false });
   }
   const defaults = defaultChoice(skills, base.tools);
   for (const s of skills) s.defaultOn = defaults.includes(s.id);
@@ -163,8 +160,8 @@ export async function sanitizeSkillChoice(userId: string, tenantId: string, raw:
   return expandSkillIds(picked).filter((id) => allowed.has(id));
 }
 
-/** ชื่อระบบ (ไทย) ของชุดที่เก็บ — รายการการเชื่อมต่อ · null = การเชื่อมรุ่นก่อนเลือกระบบ (ทุกระบบที่คนนั้นใช้ได้) */
-export function skillLabels(ids: readonly string[] | null): string[] | null {
+/** ชื่อระบบ (ไทย) ของชุดที่เก็บ — รายการการเชื่อมต่อ (ร้านไม่มี POS = ชื่อเดียวกับหน้าความยินยอม) · null = การเชื่อมรุ่นก่อนเลือกระบบ (ทุกระบบที่คนนั้นใช้ได้) */
+export function skillLabels(ids: readonly string[] | null, hasPos: boolean): string[] | null {
   if (!ids) return null;
-  return ids.map((id) => SKILLS.find((s) => s.id === id)?.label ?? id);
+  return ids.map((id) => (id === "sales" && !hasPos ? SALES_NO_POS.label : undefined) ?? SKILLS.find((s) => s.id === id)?.label ?? id);
 }

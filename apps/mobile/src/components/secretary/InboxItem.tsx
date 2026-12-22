@@ -63,8 +63,8 @@ export function InboxItem({
   const [hShown, setHShown] = useState(0);
   const [hFull, setHFull] = useState(0);
   const clamped = hFull > hShown + 2 && hShown > 0;
-  // แผน: แถวมีแค่ชื่อแผน (ไม่มีขั้น) ⇒ เปิดชีตอ่านเต็มเสมอ (ประตู approve ของแผนขอ seenFull ทุกครั้ง)
-  const partial = !!onReadFull && (row.type === "plan" || row.summaryTruncated || clamped);
+  // แผน: แถวมีแค่ชื่อแผน (ไม่มีขั้น) ⇒ เปิดชีตอ่านเต็มเสมอ (ประตู approve ขอ seenFull กับแผนจากผู้ช่วยภายนอก)
+  const partial = !!onReadFull && (row.type === "plan" || row.summaryTruncated || row.requiresFullView || clamped);
   const off = !canApprove || busy;
   const { title, desc } = splitSummary(row.summary);
   const texts = (lines: boolean) => (
