@@ -265,6 +265,8 @@ const en: Record<I18nKey, string> = {
   "sec.sys.calendar": "Calendar",
   // S2.7 / S2.8 / S2.9 (settings)
   "sec.set.back": "Back",
+  "sec.set.group.me": "Mine",
+  "sec.set.group.biz": "Current business",
   "sec.set.sub": "{name} works by what you set here · per business",
   "sec.set.pct": "{n}%",
   "sec.set.ownerOnly": "Owner only · view only",

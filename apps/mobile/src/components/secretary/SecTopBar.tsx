@@ -34,7 +34,7 @@
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { Image, Pressable, ScrollView, StyleSheet, View, type LayoutChangeEvent } from "react-native";
 import { RailCtx } from "@/src/components/ui/rail";
-import { useIsFocused, useRouter } from "expo-router";
+import { useIsFocused, usePathname, useRouter } from "expo-router";
 import { setThemeScope } from "@/src/lib/custom-theme-store";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
 import { scheduleOnRN } from "react-native-worklets";
@@ -99,6 +99,7 @@ export function SecTopBar(props: SecTopBarProps) {
   const { zone, badges, testID = "sec-top", showPlus = true, helpOn = false, onPlus, plusLabel, activePath, inPanel = false } = props;
   const { c } = useTheme();
   const rail = useContext(RailCtx);
+  const inSettings = usePathname().startsWith("/secretary/settings");
   const t = useT();
   const router = useRouter();
   const switcher = useBusinessSwitcher();
@@ -237,8 +238,8 @@ export function SecTopBar(props: SecTopBarProps) {
             }}
           />
         ) : null}
-        <Pressable testID="sec-rail-settings" accessibilityRole="button" accessibilityLabel={t("sec.title.settings")} hitSlop={3} onPress={() => router.push("/secretary/settings")} style={styles.btn}>
-          <Icon name="settings" color={c.tab.fg} />
+        <Pressable testID="sec-rail-settings" accessibilityRole="button" accessibilityLabel={t("sec.title.settings")} hitSlop={3} accessibilityState={{ selected: inSettings }} onPress={() => router.navigate("/secretary/settings")} style={[styles.btn, inSettings && { backgroundColor: c.accent }]}>
+          <Icon name="settings" color={inSettings ? c.onAccent : c.tab.fg} />
         </Pressable>
       </View>
     );
