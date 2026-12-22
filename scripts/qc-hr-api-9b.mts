@@ -146,8 +146,9 @@ async function db(): Promise<void> {
     const SK = (await import("@/lib/ai/skills")) as Any;
     const all = TOOLS.toolRegistry() as Any[];
     const real = [...all.map((t) => String(t.def.name)), ...(SK.SKILLS as Any[]).flatMap((s) => s.tools as string[])];
-    const control = real.includes("hr_bank_files_create") && real.includes("hr_tax_certs_list") && real.length > 50;
-    const list = JSON.stringify(names) + JSON.stringify(all);
+    const control = real.includes("hr_bank_files_create") && real.includes("hr_tax_certs_list") && real.length > 50 && hr.length > 30;
+    const hr = all.map((t) => t.def).filter((d) => /^hr_/.test(d.name));
+    const list = JSON.stringify(names) + JSON.stringify(hr);
     const leaky = real.filter((n) => /download|_pdf$|files?_get$|file_content/i.test(n) && /^hr_/.test(n));
     const bad: string[] = [];
     for (const n of ["bankFiles.download", "hr_bank_files_download", "hr_bank_files_get", "hr_filings_download", "hr_tax_certs_download", "hr_tax_certs_pdf", "hr_salary_certs_download"]) {

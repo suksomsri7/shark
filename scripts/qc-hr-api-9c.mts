@@ -160,7 +160,7 @@ async function db(): Promise<void> {
     const mk = (runId: string) => w.BANK.generateBankFile(ctx, own, { runId, format: "CSV" });
     must(await mk(SA.nov), "f");
     const old = must(await mk(SA.nov), "f").fileId;
-    await P.hrBankFile.update({ where: { id: old }, data: { expiresAt: new Date(Date.now() - 1000) } });
+    await P.hrBankFile.update({ where: { id: old }, data: { createdAt: new Date(Date.now() - 8 * 86_400_000), expiresAt: new Date(Date.now() - 86_400_000) } });
     const [paid, appr] = [await card("bankFiles.create", { runId: SA.nov, format: "CSV" }), await card("bankFiles.create", { runId: SA.dec, format: "CSV" })];
     ck("R2", { paid: /รอบนี้บันทึกว่าจ่ายแล้ว/.test(paid) && /โอนซ้ำ/.test(paid), appr: !/บันทึกว่าจ่ายแล้ว/.test(appr), live: /ยังใช้ได้อยู่แล้ว 1 ไฟล์/.test(paid) }, paid);
     await P.hrBankFile.deleteMany({ where: { systemId: A } });
@@ -192,7 +192,7 @@ async function db(): Promise<void> {
   {
     await P.hrBankProfile.create({ data: { tenantId: TA, systemId: A, debitBankCode: "004", debitAccountNo: ACCT.debit, companyNameEn: "QC NINE", formatsEnabled: [] } });
     const bad: string[] = [];
-    /** เจ้าของร้านอีกคนบันทึกที่หน้าจอพอดีตอนที่การยืนยันกำลังรอแถว: ถือแถว → เริ่มยืนยัน → เห็นว่ารอ → commit ค่าใหม่ */
+    /** เจ้าของร้านอีกคนบันทึกที่หน้าจอพอดีตอนที่การยืนยันกำลังรอแถว: ถือแถว → เริ่มยืนยัน → เห็นว่ารอ → commit ค่าใหม่ (ถามจากนอกธุรกรรม — ในธุรกรรมเดียวกัน pg_stat_activity ถูกแช่ไว้) */
     const race = async (label: string, o: string, args: Any, table: string, model: string, where: Any, theirs: Any, mine: string) => {
       const p = await tool(W.owner, nm(o), args);
       if (!p.proposalId) return void bad.push(`${label}: ${p.error}`);
@@ -203,7 +203,7 @@ async function db(): Promise<void> {
         r = confirm(W.owner, p.proposalId);
         for (let i = 0; i < 100 && !waited; i++) {
           await sleep(100);
-          waited = ((await tx.$queryRawUnsafe(`SELECT 1 FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND query ILIKE '%FROM "${table}"%FOR UPDATE%'`)) as Any[]).length > 0;
+          waited = ((await P.$queryRawUnsafe(`SELECT 1 FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND query ILIKE '%FROM "${table}"%FOR UPDATE%'`)) as Any[]).length > 0;
         }
       }, { timeout: 30_000 });
       const out = await r!;
