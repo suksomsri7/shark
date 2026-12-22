@@ -83,7 +83,7 @@ export default function SessionsScreen() {
     setError(null);
     try {
       const { id } = await api<{ id: string }>("/api/mobile/conversations", { body: {} });
-      router.push(`/(app)/chat/${id}`);
+      router.push(`/(app)/chat/${id}?fresh=1`); // ห้องใหม่ที่เพิ่งสร้าง = พิมพ์ได้ทันที
     } catch (e) {
       setError(apiErrorText(e));
     } finally {

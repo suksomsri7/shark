@@ -1,6 +1,7 @@
 import type { RoomReadOnly } from "@/lib/platform/secretary-ops";
 import { StatusChip } from "@/components/ui/StatusChip";
 import { formatThaiDateTime } from "@/lib/ui/date";
+import { summaryHead } from "@/lib/ai/summary-head";
 
 // ห้องงานเลขา แบบอ่านอย่างเดียว (S2.16 H4 ของที่แนบ · S2.23 G5 เปิดห้อง) — ไม่มีปุ่มเขียนใด ๆ
 // ปุ่ม "ย้อน" ของบันทึกการกระทำ **ซ่อน**: undoAction (S1.8) รับเฉพาะ actor สมาชิกร้าน ไม่รองรับ actor ทีมงาน (หนี้ S3 · wo-notes sec-s2.16)
@@ -61,7 +62,7 @@ export function RoomReadOnlyView({ data, messageLimit }: { data: RoomReadOnly; m
           data.proposals.map((p) => (
             <div key={p.id} className="flex items-start justify-between gap-2 rounded-lg border px-3 py-2 text-sm">
               <div className="min-w-0">
-                <div className="whitespace-pre-wrap break-words">{clip(p.summary)}</div>
+                <div className="whitespace-pre-wrap break-words">{summaryHead(p.summary)}</div>
                 <div className="text-xs text-[color:var(--color-muted)]">
                   {p.kind} · {formatThaiDateTime(p.createdAt)}
                   {p.resultNote ? ` · ${p.resultNote}` : ""}

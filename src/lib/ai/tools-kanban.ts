@@ -14,6 +14,7 @@
 import { KANBAN_OPS } from "@/lib/modules/kanban/api/registry";
 import { kanbanToolInfos, runKanbanTool } from "./kanban-ops";
 import { createProposal, type ProposalKind } from "./proposals";
+import { summaryHead } from "./summary-head";
 import type { AiTool, ToolCtx } from "./tools";
 import { prisma } from "@/lib/core/db";
 import { visibleBoardsWhere } from "@/lib/modules/kanban/access";
@@ -57,7 +58,7 @@ export function kanbanTools(): AiTool[] {
           payload: outcome.payload,
         },
       );
-      return JSON.stringify({ proposalId: p.id, summary: outcome.summary, waiting: pendingConfirmation });
+      return JSON.stringify({ proposalId: p.id, summary: summaryHead(outcome.summary), waiting: pendingConfirmation });
     },
   }));
 }

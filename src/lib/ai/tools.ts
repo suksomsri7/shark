@@ -51,6 +51,8 @@ import { AUTOMATION_EVENTS, eventLabel } from "@/lib/automation/labels";
 import { actorProblem, aiActorMembership, aiActorUserId, type AiActor } from "./actor";
 import { canSeeConversationId, memoryScopeOf, sightOf, type ConvSight } from "./conversation-owner";
 import { contactDataRefusal, findContactData } from "./contact-data";
+import { CARD_BODY_MAX } from "./proposals-batch-b";
+import { summaryHead } from "./summary-head";
 import { actorCanConfirmKind, kindAllowedByAccess, toolVerdict } from "./tool-access";
 import { contactWhere, crmApi } from "@/lib/modules/crm";
 import { visibleCustomerIds } from "@/lib/modules/member/service";
@@ -84,7 +86,7 @@ export type ToolCtx = {
    */
   sight?: ConvSight;
   /** ACC T6.12 ▸ คำขอจากผู้ช่วยภายนอกทาง MCP (คีย์ API) — ติดไปกับข้อเสนอบัญชีเพื่อร่องรอย "ผ่านผู้ช่วยภายนอก <ชื่อคีย์>" ◂ */
-  external?: { keyId: string; keyName: string; channel: "mcp" };
+  external?: import("./account-fence").ExternalVia; // Leka MCP phase 2 (A7) ▸ หรือการเชื่อม OAuth ของคน { grantId, clientName } ◂
   /** Leka MCP ▸ ผู้เรียกอยากรู้ว่าเครื่องมือ "โยน" (ไม่ใช่ error ที่เครื่องมือตอบเอง) — แจ้งก่อนคืน JSON error เดิม · ไม่ส่ง = เดิมทุกไบต์ ◂ */
   onThrow?: (e: unknown) => void;
 };
@@ -439,8 +441,12 @@ async function propose(
     { conversationId: ctx.conversationId, kind, summary, payload },
   );
   // waiting: user_confirm = ยังไม่ทำ ต้องรอ user กดยืนยันในการ์ดใต้แชท
-  return JSON.stringify({ proposalId: p.id, summary, waiting: "user_confirm" });
+  //   สรุปเต็มอยู่ที่ข้อเสนอ (คนอนุมัติอ่าน) — โมเดลได้แค่หัวสั้น
+  return JSON.stringify({ proposalId: p.id, summary: summaryHead(summary), waiting: "user_confirm" });
 }
+
+/** การ์ดยืนยันต้องแสดงเนื้อหาบทความทั้งหมดที่จะถูกเขียน (ไม่ตัด) — ยาวเกินที่กล่องรออนุมัติแสดง ⇒ ด่าน "อ่านเต็มก่อนอนุมัติ" ทำงานเอง */
+const kbArticleSummary = (head: string, body: string, category: string | null) => `${head}${category ? `\nหมวด: ${category}` : ""}\nเนื้อหา:\n${body}`;
 
 // ── 6) inventory_receive — เสนอรับสินค้าเข้าคลัง ──
 const inventoryReceive: AiTool = {
@@ -640,7 +646,7 @@ const openSystem: AiTool = {
     const name = String(a.name ?? "").trim();
     const payload: Record<string, unknown> = { type };
     if (name) payload.name = name;
-    const summary = `เปิดระบบ${def.label}ให้ร้านคุณ`;
+    const summary = `เปิดระบบ${def.label}ให้ร้านคุณ${name ? ` (ชื่อ: ${name})` : ""}`;
     return propose(ctx, "open_system", summary, payload);
   },
 };
@@ -969,7 +975,7 @@ const automationCreateRule: AiTool = {
     if (hasMin) payload.minAmountSatang = Math.round(minBaht * 100);
     if (notifyTitle) payload.notifyTitle = notifyTitle;
     const summary =
-      `ตั้งกฎ: แจ้งเตือนเมื่อ${eventLabel(event)}` + (hasMin ? ` ยอด ≥ ${minBaht.toLocaleString("th-TH")} บาท` : "");
+      `ตั้งกฎ: แจ้งเตือนเมื่อ${eventLabel(event)}` + (hasMin ? ` ยอด ≥ ${minBaht.toLocaleString("th-TH")} บาท` : "") + `\nชื่อกฎ: ${name}` + (notifyTitle ? `\nหัวข้อแจ้งเตือน: ${notifyTitle}` : "");
     return propose(ctx, "automation_create_rule", summary, payload);
   },
 };
@@ -1619,7 +1625,7 @@ const kbCreateArticle: AiTool = {
       type: "object",
       properties: {
         title: { type: "string", description: "หัวข้อบทความ" },
-        body: { type: "string", description: "เนื้อหาบทความ" },
+        body: { type: "string", description: `เนื้อหาบทความ (ไม่เกิน ${CARD_BODY_MAX} ตัวอักษร — ยาวกว่านั้นแยกเป็นหลายบทความ)` },
         category: { type: "string", description: "หมวดหมู่ (ถ้ามี)" },
       },
       required: ["title", "body"],
@@ -1632,10 +1638,14 @@ const kbCreateArticle: AiTool = {
     const body = String(a.body ?? "").trim();
     if (!title) return JSON.stringify({ error: "ต้องระบุหัวข้อบทความ" });
     if (!body) return JSON.stringify({ error: "ต้องระบุเนื้อหาบทความ" });
+    // ด่านเดียวกับ kb_update_article: การ์ดยืนยันแสดงเนื้อหาทั้งหมด (เพดาน) · คลังความรู้ทุกคนในร้านอ่าน (ห้ามข้อมูลติดต่อของบุคคล)
+    if ([...body].length > CARD_BODY_MAX) return JSON.stringify({ error: `เนื้อหาบทความยาวเกิน ${CARD_BODY_MAX.toLocaleString("th-TH")} ตัวอักษร (การ์ดยืนยันต้องแสดงเนื้อหาทั้งหมด) — ย่อให้สั้นลง หรือแยกเป็นหลายบทความ` });
     const payload: Record<string, unknown> = { title, body };
     const category = String(a.category ?? "").trim();
+    const contact = findContactData(`${title}\n${body}\n${category}`);
+    if (contact.length > 0) return JSON.stringify({ error: contactDataRefusal(contact, "ลงคลังความรู้") });
     if (category) payload.category = category;
-    return propose(ctx, "kb_create_article", `เพิ่มบทความ "${title}" เข้าคลังความรู้`, payload);
+    return propose(ctx, "kb_create_article", kbArticleSummary(`เพิ่มบทความ "${title}" เข้าคลังความรู้`, body, category), payload);
   },
 };
 
@@ -1834,7 +1844,7 @@ const approvalDecide: AiTool = {
     if (note) payload.note = note;
     const verb = decision === "APPROVED" ? "อนุมัติ" : "ปฏิเสธ";
     const which = requestId ? `รหัส ${requestId}` : resolved || `"${requestSummary}"`; // HR LEAVE-3 ▸ W10 ◂
-    return propose(ctx, "approval_decide", `${verb}คำขอ ${which}`, payload);
+    return propose(ctx, "approval_decide", `${verb}คำขอ ${which}${note ? `\nหมายเหตุ: ${note}` : ""}`, payload);
   },
 };
 
@@ -2629,7 +2639,7 @@ const kbAutoSave: AiTool = {
     const contactKinds = findContactData(`${title}\n${content}\n${category ?? ""}`);
     if (contactKinds.length > 0) return JSON.stringify({ error: contactDataRefusal(contactKinds, "ลงคลังความรู้") });
     // SEC S3a.1-S2 ▸ R-Z22 (L5 M1): ในห้องเลขา = ข้อเสนอ `kb.save` (คลังความรู้ทุกคนในร้านอ่าน — ข้อความลูกค้าในห้องห้ามเขียนลงเองได้) ◂
-    if ((await secRoomOf(ctx)).room) return propose(ctx, "kb.save", `บันทึกลงคลังความรู้: ${title}`.slice(0, 300), { title, body: content, category });
+    if ((await secRoomOf(ctx)).room) return propose(ctx, "kb.save", kbArticleSummary(`บันทึกลงคลังความรู้: ${title}`.slice(0, 300), content, category), { title, body: content, category });
     // ใช้ service เดิม (ห้าม fork) — content → body ของบทความ
     await kbCreateArticleSvc({ tenantId: ctx.tenantId }, { title, body: content, category });
     return JSON.stringify({ ตอบผู้ใช้: `บันทึกลงคลังความรู้แล้ว: ${title}` });

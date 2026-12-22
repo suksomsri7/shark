@@ -42,6 +42,11 @@ export function proxy(request: NextRequest) {
   const framable = /^\/f(\/|$)/.test(request.nextUrl.pathname);
   // SEC S3a.5 ▸ ใบเสนอราคาสาธารณะ `/doc/<token>`: token อยู่ใน URL ⇒ ห้ามส่งต่อผ่าน Referer (no-referrer) + ห้ามจัดทำดัชนี ◂
   const publicDoc = /^\/doc\//.test(request.nextUrl.pathname);
+  // Leka MCP phase 2 ▸ หน้าความยินยอม OAuth `/oauth/*`: ห้ามฝัง iframe ทุกกรณี (frame-ancestors 'none' คู่ X-Frame-Options DENY) + ห้ามแคช ◂
+  if (/^\/oauth(\/|$)/.test(request.nextUrl.pathname)) {
+    res.headers.set("Content-Security-Policy", "frame-ancestors 'none'");
+    res.headers.set("Cache-Control", "no-store");
+  }
 
   // แยก backoffice
   if (host === "backoffice.shark.in.th") {

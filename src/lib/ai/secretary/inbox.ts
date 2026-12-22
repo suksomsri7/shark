@@ -5,7 +5,7 @@
 //   + `withinSight(visibleSinceForUser…)` (สมาชิก seeHistory=false ไม่เห็นรายการก่อน addedAt — R-S1.6a)
 // canApprove = ห้องเลขา ? `approvalGate` ผ่าน (OWNER/MANAGER + สิทธิ์ของโมดูล) : `actorCanConfirmKind` — และระดับเลขาของร้านยอม (`kindAllowedByAccess`)
 //   ⇒ ปุ่มอนุมัติในกล่องตรงกับผลของ executeProposal/executePlan · การอนุมัติจริงยังผ่านประตูเดิมของร้านนั้น (ตรวจซ้ำทั้งหมด)
-// DTO: ไม่มี payload · summary ผ่านตัวปิดเบอร์/อีเมลของ CRM (`crmApi.maskPiiDeep` — facade · ด่าน fitness ห้าม import ลึก)
+// DTO: ไม่มี payload · summary ของแถวผ่านตัวปิดเบอร์/อีเมลของ CRM (`crmApi.maskPiiDeep` — facade · ด่าน fitness ห้าม import ลึก)
 // ร้านที่ query ล้ม ⇒ ข้าม + logOps WARN (กล่องของร้านอื่นยังแสดง)
 
 import { prisma, tenantDb } from "@/lib/core/db";
@@ -14,10 +14,13 @@ import type { MembershipCtx } from "@/lib/core/rbac";
 import * as crmSvc from "@/lib/modules/crm";
 import { aiMemberActor } from "../actor";
 import { canConfirmerSeeConversation, canSeeConversationById } from "../conversations";
+import { keyRoomOrigins, type ProposalOrigin } from "../key-room-pending";
+import { DESTRUCTIVE_KINDS, kindAccessOf } from "../kind-tables";
 import { actorCanConfirmKind } from "../tool-access";
 import { getAccess, kindAllowedByAccess } from "./access";
 import { approvalGate, planApprovalGate } from "./approval-gate";
 import { visibleSinceForUser, withinSight } from "./members";
+import { grantRoomOrigins, isExternalRoom, roomOriginOf, type ExternalOrigin } from "../grant-room-origins"; // Leka MCP phase 2 ▸ ที่มาของข้อเสนอจากแอปที่เชื่อม OAuth (B5 · รูปเดียวกับสาขามือถือ) ◂
 
 export type InboxItem = {
   tenantId: string;
@@ -37,16 +40,28 @@ export type InboxItem = {
   kinds?: string[];
   /** Lekaa FAB ▸ ผู้ใช้อ่านห้องนี้ได้ไหม (ผู้สั่ง/สมาชิก) — false = ผู้อนุมัติเห็นแค่รายการ (แอปไม่เปิดห้อง) ◂ */
   canOpenRoom: boolean;
+  /** MCP มือถือ (20 ธ.ค.) ▸ summary ถูกตัดที่ INBOX_SUMMARY_MAX ไหม + ความยาวเต็ม (หลังปิดเบอร์/อีเมล) — แอปรุ่นใหม่เปิดหน้าอ่านเต็มก่อนอนุมัติ ◂ */
+  summaryTruncated: boolean;
+  summaryLength: number;
+  /**
+   * MCP มือถือ (รอบ 2) ▸ แอปควรเปิดหน้าอ่านเต็มก่อนอนุมัติไหม — แผน = เสมอ (แถวไม่มีขั้น) · ข้อเสนอ = summaryTruncated
+   *   หรือ (จากผู้ช่วยภายนอก และเบอร์/อีเมลบนแถวถูกปิดไว้) · เซิร์ฟเวอร์บังคับ `seenFull` เฉพาะรายการจากผู้ช่วยภายนอก ◂
+   */
+  requiresFullView: boolean;
+  /** MCP มือถือ ▸ ที่มาของรายการ (ห้องของคีย์ API = external_key) · ไม่มี = งานจากคนในร้าน/เลขาในแอป ◂ */
+  origin?: ProposalOrigin | ExternalOrigin;
 };
 
 const TAKE_DEFAULT = 50;
 const TAKE_MAX = 100;
 const PER_TENANT_SCAN = 200; // แถวล่าสุดต่อร้านต่อชนิดที่นำมาตรวจการมองเห็น
 const SUMMARY_MAX = 200;
+/** ความยาวที่กล่องรวมตัด summary (ตัวอักษร) — ประตูอนุมัติของแอปใช้ตัวเดียวกันตัดสินว่า "ต้องเปิดอ่านเต็มก่อน" */
+export const INBOX_SUMMARY_MAX = SUMMARY_MAX;
 const SIGHT_BATCH = 8; // ตรวจการมองเห็นทีละ 8 ห้อง (ไม่แย่ง pool)
 
-/** ปิดเบอร์/อีเมลในข้อความ (ตัวปิดล้ม = ปิดแบบหยาบไว้ก่อน) */
-function maskSummary(raw: unknown): string {
+/** ปิดเบอร์/อีเมลในข้อความ (ตัวปิดล้ม = ปิดแบบหยาบไว้ก่อน) — ฉบับเต็ม (ยังไม่ตัด) */
+function maskFull(raw: unknown): string {
   const s = String(raw ?? "");
   let out = s;
   try {
@@ -55,7 +70,148 @@ function maskSummary(raw: unknown): string {
   } catch {
     out = s.replace(/\S+@\S+/g, "***").replace(/\+?\d[\d\s.-]{7,}\d/g, "***");
   }
-  return out.slice(0, SUMMARY_MAX);
+  return out;
+}
+
+/** summary ของกล่องรวม: ข้อความที่ส่ง (ตัดที่ INBOX_SUMMARY_MAX) + ถูกตัดไหม + มีเบอร์/อีเมลที่ถูกปิดไหม + ความยาวเต็ม */
+export function inboxSummaryOf(raw: unknown): { text: string; truncated: boolean; masked: boolean; length: number } {
+  const full = maskFull(raw);
+  return { text: full.slice(0, SUMMARY_MAX), truncated: full.length > SUMMARY_MAX, masked: full !== String(raw ?? ""), length: full.length };
+}
+
+/**
+ * ข้อความถึงผู้ใช้เมื่อยังไม่ได้เปิดอ่านเต็ม (ประตู approve ของแอป) — ใช้ได้ทุกจอ (กล่องรวม · การ์ดในห้อง · แอปรุ่นเก่า):
+ *   แอปรุ่นใหม่เปิดหน้าอ่านเต็มให้เองเมื่อได้ `needsFullView` (ผู้ใช้แทบไม่เห็นข้อความนี้) · แอปรุ่นเก่าแสดงข้อความนี้บนการ์ด
+ */
+export const NEEDS_FULL_VIEW_NOTE =
+  "รายการนี้ต้องเปิดอ่านรายละเอียดทั้งหมดก่อนอนุมัติ — อัปเดตแอปเลขาให้เป็นรุ่นล่าสุด แล้วเปิดอ่านและอนุมัติที่กล่องรออนุมัติ";
+
+/**
+ * ผู้อนุมัติ (Membership + userId) เห็นรายการของบทสนทนานี้ที่สร้างเมื่อ createdAt ไหม — ด่านเดียวกับกล่องรวม/executeProposal/executePlan
+ *   (`canConfirmerSeeConversation` + `withinSight(visibleSinceForUser…)`) · ใช้ก่อนตอบอะไรก็ตามที่บอกว่ารายการมีอยู่ (ไม่เปิดช่องเดารหัส)
+ */
+async function approverSees(tenantId: string, m: Pick<MembershipCtx, "role">, userId: string, conversationId: string, createdAt: Date): Promise<boolean> {
+  if (!(await canConfirmerSeeConversation(tenantId, m, userId, conversationId))) return false;
+  return withinSight(await visibleSinceForUser(tenantId, m.role, userId, conversationId), createdAt);
+}
+
+/**
+ * MCP มือถือ (20 ธ.ค.) ▸ ประตูอนุมัติทุกประตูของแอปต้องได้ `seenFull` สำหรับข้อเสนอนี้ไหม = มาจากผู้ช่วยภายนอก (ห้องของคีย์ API · แอปที่เชื่อม OAuth)
+ *   และผู้กดมองเห็น (ด่านเดียวกับกล่องรวม) และ PENDING และแถวในกล่องรวมไม่ใช่ข้อความจริงทั้งหมด (ถูกตัด หรือเบอร์/อีเมลถูกปิด) ·
+ *   ข้อเสนอในห้องปกติของร้าน = false (แอปรุ่นที่ปล่อยแล้วไม่รู้จัก `seenFull` — ต้องอนุมัติได้เหมือนเดิม) ·
+ *   ไม่พบ/มองไม่เห็น/ไม่ PENDING = false (ให้ประตูเดิมตอบข้อความของมันเอง เช่น "ไม่พบข้อเสนอนี้" — ไม่บอกว่ารหัสนี้มีอยู่/ยาว) ◂
+ */
+export async function needsFullView(tenantId: string, m: Pick<MembershipCtx, "role">, userId: string, proposalId: string): Promise<boolean> {
+  const row = await tenantDb({ tenantId }).aiProposal.findFirst({ where: { id: proposalId }, select: { summary: true, status: true, conversationId: true, createdAt: true } });
+  if (!row || row.status !== "PENDING") return false;
+  const sum = inboxSummaryOf(row.summary);
+  if (!sum.truncated && !sum.masked) return false;
+  if (!(await isExternalRoom(tenantId, userId, row.conversationId))) return false;
+  return approverSees(tenantId, m, userId, row.conversationId, row.createdAt);
+}
+
+/**
+ * MCP มือถือ (20 ธ.ค. รอบ 2) ▸ แผนจากผู้ช่วยภายนอกต้อง "เปิดอ่านเต็มก่อน" เสมอ (แถวกล่องรวมแสดงแค่ชื่อแผน ไม่มีขั้น) — true = ผู้กดมองเห็น และแผนยัง PENDING ·
+ *   แผนในห้องปกติของร้าน = false (แอปรุ่นที่ปล่อยแล้วอนุมัติได้เหมือนเดิม) ·
+ *   ไม่พบ/มองไม่เห็น/ไม่ PENDING = false (executePlan ตอบแบบเดิม) ◂
+ */
+export async function planNeedsFullView(tenantId: string, m: Pick<MembershipCtx, "role">, userId: string, planId: string): Promise<boolean> {
+  const row = await tenantDb({ tenantId }).aiPlan.findFirst({ where: { id: planId }, select: { status: true, conversationId: true, createdAt: true, expiresAt: true } });
+  if (!row || row.status !== "PENDING") return false;
+  if (row.expiresAt && row.expiresAt.getTime() <= Date.now()) return false; // รอบแก้ 21 ธ.ค. (e) ▸ หมดอายุ = ไม่มีอะไรให้อนุมัติ (executePlan ตอบ/ปิด EXPIRED เอง) ◂
+  if (!(await isExternalRoom(tenantId, userId, row.conversationId))) return false;
+  return approverSees(tenantId, m, userId, row.conversationId, row.createdAt);
+}
+
+type Access = Awaited<ReturnType<typeof getAccess>>;
+const hasRoom = async (tenantId: string, conversationId: string) => !!(await tenantDb({ tenantId }).aiRoom.findFirst({ where: { conversationId }, select: { id: true } }));
+
+/** ผู้ใช้นี้อนุมัติข้อเสนอนี้ได้ไหม (canApprove ของแถว · ใช้ตัดสินว่าหน้าอ่านเต็มส่งข้อความจริงไหม) */
+async function proposalApprovable(tenantId: string, m: MembershipCtx, userId: string, access: Access, inRoom: boolean, p: { kind: string; conversationId: string; payload: unknown }): Promise<{ ok: boolean; why?: string }> {
+  if (!kindAllowedByAccess(access, p.kind).ok) return { ok: false };
+  if (!inRoom) return { ok: actorCanConfirmKind({ kind: "member", tenantId, userId, membership: m }, p.kind) };
+  const g = await approvalGate(tenantId, m, { kind: p.kind, conversationId: p.conversationId, payload: p.payload }, userId);
+  return g.ok ? { ok: true, ...(g.why ? { why: g.why } : {}) } : { ok: false };
+}
+
+/** แผน: ทุกขั้นต้องผ่านระดับเลขา + สิทธิ์ของคนกด (แบบ executePlan) · ห้องเลขา = ด่านผู้อนุมัติต่อทุกขั้น (R-S1.7a) */
+async function planApprovable(tenantId: string, m: MembershipCtx, userId: string, access: Access, inRoom: boolean, conversationId: string, steps: { kind?: unknown }[]): Promise<boolean> {
+  const actor = { kind: "member" as const, tenantId, userId, membership: m };
+  const kinds = steps.map((s) => String(s?.kind ?? ""));
+  if (kinds.length === 0 || !kinds.every((k) => kindAllowedByAccess(access, k).ok && actorCanConfirmKind(actor, k))) return false;
+  return !inRoom || (await planApprovalGate(tenantId, m, conversationId, steps, userId)) === null;
+}
+
+/** สถานะที่แอปเห็น: PENDING ที่หมดอายุแล้ว = EXPIRED (กล่องรวมไม่แสดงแล้ว) */
+const liveStatus = (status: string, expiresAt: Date | null, now: Date) => (status === "PENDING" && expiresAt && expiresAt.getTime() <= now.getTime() ? "EXPIRED" : status);
+
+/**
+ * MCP มือถือ (20 ธ.ค.) ▸ ข้อเสนอเดียวแบบข้อความเต็ม สำหรับหน้าอ่านเต็มของกล่องรวม (GET secretary/proposals/[id]) —
+ *   ด่านมองเห็น = ตัวเดียวกับกล่องรวม (`canConfirmerSeeConversation` + `withinSight`) · summary ไม่ตัด:
+ *   คนที่อนุมัติรายการนี้ได้ = ข้อความจริง (เห็นเบอร์/อีเมลที่กำลังอนุมัติ — แบบเดียวกับการ์ดเว็บ) · คนที่เห็นแต่อนุมัติไม่ได้ = ปิดเบอร์/อีเมล ·
+ *   ไม่เห็น/ไม่พบ/ยังเตรียมเนื้อไม่เสร็จ (`WORKING#` — กล่องรวมซ่อน) = null · ไม่ PENDING หรือหมดอายุ = ส่งแค่ `status` (ไม่มี summary) · ไม่มี payload
+ */
+export async function inboxProposalFull(tenantId: string, m: MembershipCtx, userId: string, id: string) {
+  const row = await tenantDb({ tenantId }).aiProposal.findFirst({
+    where: { id },
+    select: { id: true, conversationId: true, kind: true, summary: true, risk: true, payload: true, status: true, createdAt: true, expiresAt: true, resultNote: true },
+  });
+  if (!row) return null;
+  if (!(await approverSees(tenantId, m, userId, row.conversationId, row.createdAt))) return null;
+  if (typeof row.resultNote === "string" && row.resultNote.startsWith("WORKING#")) return null; // แบบเดียวกับตัวกรองของกล่องรวม
+  const status = liveStatus(row.status, row.expiresAt, new Date());
+  if (status !== "PENDING") return { id: row.id, kind: row.kind, status };
+  const origin = await roomOriginOf(tenantId, userId, row.conversationId);
+  const verdict = await proposalApprovable(tenantId, m, userId, await getAccess(tenantId), await hasRoom(tenantId, row.conversationId), row);
+  const summary = verdict.ok ? row.summary : maskFull(row.summary);
+  return {
+    id: row.id,
+    kind: row.kind,
+    risk: row.risk,
+    status,
+    summary,
+    summaryLength: summary.length,
+    createdAt: row.createdAt,
+    expiresAt: row.expiresAt,
+    ...(origin ? { origin } : {}),
+  };
+}
+
+/** ขั้นของแผนในหน้าอ่านเต็ม (ไม่มี payload) — ป้ายชนิด/ระบบใส่ที่ route (`kindLabelsOf`) */
+export type InboxPlanStep = { kind: string; module: string; risk: "NORMAL" | "DESTRUCTIVE"; summary: string };
+
+/**
+ * MCP มือถือ (20 ธ.ค. รอบ 2) ▸ แผนเดียวแบบเต็ม (GET secretary/plans/[id]) — ชื่อแผน + ทุกขั้น (kind · risk · summary ไม่ตัด · คนที่อนุมัติไม่ได้ = ปิดเบอร์/อีเมล) ·
+ *   ด่านมองเห็นเดียวกับกล่องรวม · ไม่เห็น/ไม่พบ = null · ไม่ PENDING หรือหมดอายุ = ส่งแค่ `status` · ไม่มี payload ของขั้น
+ */
+export async function inboxPlanFull(tenantId: string, m: MembershipCtx, userId: string, id: string) {
+  const row = await tenantDb({ tenantId }).aiPlan.findFirst({
+    where: { id },
+    select: { id: true, conversationId: true, title: true, stepsJson: true, hasDestructive: true, status: true, createdAt: true, expiresAt: true },
+  });
+  if (!row) return null;
+  if (!(await approverSees(tenantId, m, userId, row.conversationId, row.createdAt))) return null;
+  const status = liveStatus(row.status, row.expiresAt, new Date());
+  if (status !== "PENDING") return { id: row.id, status };
+  const origin = await roomOriginOf(tenantId, userId, row.conversationId);
+  const rawSteps = Array.isArray(row.stepsJson) ? row.stepsJson : [];
+  const approvable = await planApprovable(tenantId, m, userId, await getAccess(tenantId), await hasRoom(tenantId, row.conversationId), row.conversationId, rawSteps as { kind?: unknown }[]);
+  const show = (v: unknown) => (approvable ? String(v ?? "") : maskFull(v));
+  const steps: InboxPlanStep[] = rawSteps.map((x) => {
+    const o = x && typeof x === "object" && !Array.isArray(x) ? (x as Record<string, unknown>) : {};
+    const kind = typeof o.kind === "string" ? o.kind : "";
+    return { kind, module: kindAccessOf(kind)?.module ?? "", risk: DESTRUCTIVE_KINDS.has(kind) ? "DESTRUCTIVE" : "NORMAL", summary: show(o.summary) };
+  });
+  return {
+    id: row.id,
+    status,
+    title: show(row.title),
+    hasDestructive: row.hasDestructive || steps.some((s) => s.risk === "DESTRUCTIVE"),
+    steps,
+    createdAt: row.createdAt,
+    expiresAt: row.expiresAt,
+    ...(origin ? { origin } : {}),
+  };
 }
 
 type Tenancy = { tenantId: string; tenantName: string; m: MembershipCtx };
@@ -98,8 +254,10 @@ async function tenantItems(t: Tenancy, userId: string, kind: "proposal" | "plan"
   const convIds = [...new Set([...props.map((p) => p.conversationId), ...plans.map((p) => p.conversationId)])];
   const rooms = await db.aiRoom.findMany({ where: { conversationId: { in: convIds } }, select: { id: true, conversationId: true } });
   const roomOf = new Map(rooms.map((r) => [r.conversationId, r.id]));
-  const access = await getAccess(t.tenantId);
+  const [access, origins] = await Promise.all([getAccess(t.tenantId), keyRoomOrigins(t.tenantId, convIds)]);
   const actor = { kind: "member" as const, tenantId: t.tenantId, userId, membership: t.m };
+  const grantOrigins = await grantRoomOrigins(t.tenantId, userId, convIds); // Leka MCP phase 2 (B5) ◂
+  const originOf = (c: string) => (grantOrigins.has(c) ? { origin: grantOrigins.get(c)! } : {});
 
   // การมองเห็นต่อบทสนทนา (คำนวณครั้งเดียวต่อห้อง)
   const sight = new Map<string, { visible: boolean; since: { gte: Date } | null; readable: boolean }>();
@@ -125,17 +283,9 @@ async function tenantItems(t: Tenancy, userId: string, kind: "proposal" | "plan"
     if (!sees(p.conversationId, p.createdAt)) continue;
     if (typeof p.resultNote === "string" && p.resultNote.startsWith("WORKING#")) continue; // ยังเตรียมเนื้อไม่เสร็จ (ยืนยันไม่ได้)
     const roomId = roomOf.get(p.conversationId) ?? null;
-    let canApprove = false;
-    let why: string | undefined;
-    if (kindAllowedByAccess(access, p.kind).ok) {
-      if (roomId) {
-        const g = await approvalGate(t.tenantId, t.m, { kind: p.kind, conversationId: p.conversationId, payload: p.payload }, userId);
-        canApprove = g.ok;
-        why = g.ok ? g.why : undefined;
-      } else {
-        canApprove = actorCanConfirmKind(actor, p.kind);
-      }
-    }
+    const { ok: canApprove, why } = await proposalApprovable(t.tenantId, t.m, userId, access, !!roomId, p);
+    const sum = inboxSummaryOf(p.summary);
+    const origin = origins.get(p.conversationId);
     out.push({
       tenantId: t.tenantId,
       tenantName: t.tenantName,
@@ -143,7 +293,11 @@ async function tenantItems(t: Tenancy, userId: string, kind: "proposal" | "plan"
       id: p.id,
       roomId,
       conversationId: p.conversationId,
-      summary: maskSummary(p.summary),
+      summary: sum.text,
+      summaryTruncated: sum.truncated,
+      summaryLength: sum.length,
+      requiresFullView: sum.truncated || (sum.masked && (!!origin || grantOrigins.has(p.conversationId))),
+      ...(origin ? { origin } : {}),
       kind: p.kind,
       risk: p.risk,
       createdAt: p.createdAt,
@@ -151,6 +305,7 @@ async function tenantItems(t: Tenancy, userId: string, kind: "proposal" | "plan"
       canApprove,
       canOpenRoom: sight.get(p.conversationId)?.readable === true,
       ...(why ? { why } : {}),
+      ...originOf(p.conversationId),
     });
   }
   for (const p of plans) {
@@ -158,9 +313,9 @@ async function tenantItems(t: Tenancy, userId: string, kind: "proposal" | "plan"
     const roomId = roomOf.get(p.conversationId) ?? null;
     const steps = Array.isArray(p.stepsJson) ? (p.stepsJson as { kind?: unknown }[]) : [];
     const kinds = steps.map((s) => String(s?.kind ?? ""));
-    // ทุกขั้นต้องผ่านระดับเลขา + สิทธิ์ของคนกด (แบบ executePlan) · ห้องเลขา = ด่านผู้อนุมัติต่อทุกขั้น (R-S1.7a)
-    let canApprove = kinds.length > 0 && kinds.every((k) => kindAllowedByAccess(access, k).ok && actorCanConfirmKind(actor, k));
-    if (canApprove && roomId) canApprove = (await planApprovalGate(t.tenantId, t.m, p.conversationId, steps, userId)) === null;
+    const canApprove = await planApprovable(t.tenantId, t.m, userId, access, !!roomId, p.conversationId, steps);
+    const sum = inboxSummaryOf(p.title);
+    const origin = origins.get(p.conversationId);
     out.push({
       tenantId: t.tenantId,
       tenantName: t.tenantName,
@@ -168,12 +323,17 @@ async function tenantItems(t: Tenancy, userId: string, kind: "proposal" | "plan"
       id: p.id,
       roomId,
       conversationId: p.conversationId,
-      summary: maskSummary(p.title),
+      summary: sum.text,
+      summaryTruncated: sum.truncated,
+      summaryLength: sum.length,
+      requiresFullView: true,
+      ...(origin ? { origin } : {}),
       createdAt: p.createdAt,
       expiresAt: p.expiresAt,
       canApprove,
       canOpenRoom: sight.get(p.conversationId)?.readable === true,
       kinds,
+      ...originOf(p.conversationId),
     });
   }
   return out.sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime()).slice(0, take);

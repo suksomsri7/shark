@@ -15,8 +15,8 @@ import { Pressable, StyleSheet, View } from "react-native";
 import { Text } from "@/src/components/ui/text";
 import { Icon, Sheet, SysBadge } from "@/src/components/airy";
 import { ApiError } from "@/src/api/client";
-import type { ApprovalItem, ApproveRes, ProposalItem, RejectBody } from "@/src/api/secretary";
-import { useT, type I18nKey } from "@/src/i18n";
+import { isExternalOrigin, type ApprovalItem, type ApproveRes, type Origin, type ProposalItem, type RejectBody } from "@/src/api/secretary";
+import { getLang, useT, type I18nKey } from "@/src/i18n";
 import th from "@/src/i18n/th";
 import { glassStyle, shadow, useTheme } from "@/src/theme/index";
 import { radii, size, spacing, type as T } from "@/src/theme/tokens";
@@ -284,10 +284,22 @@ function tagOf(t: ReturnType<typeof useT>, item: ApprovalItem, approver: string 
   return parts.join(" · ");
 }
 
-/** ชื่อชนิดงาน (ไทย/อังกฤษตาม i18n) · ไม่รู้จัก = "งานใน <ระบบ>" */
-export function kindLabel(t: ReturnType<typeof useT>, kind: string, module: string): string {
+/**
+ * ชื่อชนิดงาน (ไทย/อังกฤษตาม i18n) · แอปไม่มีคำของ kind นี้ ⇒ ชื่อไทยที่เซิร์ฟเวอร์ส่งมา (`kindLabel` ของ DTO · เฉพาะภาษาไทย —
+ *   kind ใหม่ไม่ต้องรอออกแอป) ⇒ ไม่มีอีก = "งานใน <ระบบ>"
+ */
+export function kindLabel(t: ReturnType<typeof useT>, kind: string, module: string, server?: string | null): string {
   const k = `sec.kind.${kind}`;
-  return k in th ? t(k as I18nKey) : t("sec.kind.fallback", { sys: sysName(t, module) });
+  if (k in th) return t(k as I18nKey);
+  if (server && getLang() === "th") return server;
+  return t("sec.kind.fallback", { sys: sysName(t, module) });
+}
+
+/** ป้ายที่มาของรายการ: คีย์ API / แอปที่เชื่อม OAuth = "จากผู้ช่วยภายนอก · <ชื่อ>" (แปลตามภาษา) · ชนิดอื่น = ป้ายของเซิร์ฟเวอร์ · ไม่มี = null */
+export function originText(t: ReturnType<typeof useT>, o: Origin | null | undefined): string | null {
+  if (!o) return null;
+  if (isExternalOrigin(o)) return o.name ? t("sec.origin.key", { name: o.name }) : t("sec.origin.keyUnknown");
+  return o.label || null;
 }
 
 /** ช่องที่แก้แล้ว (allowlist) สำหรับแสดงบนการ์ด */
@@ -307,7 +319,8 @@ export function ApprovalCard({ item, flow, showPolicy = false, approver = null }
   const why = item.why ?? flow.whyBack[item.id] ?? null;
   const note = flow.notes[item.id] ?? null;
   const module = item.type === "proposal" ? item.module : (item.steps[0]?.module ?? "");
-  const head = item.type === "proposal" ? kindLabel(t, item.kind, item.module) : item.title || t("sec.room.ap.plan", { n: item.steps.length });
+  const head = item.type === "proposal" ? kindLabel(t, item.kind, item.module, item.kindLabel) : item.title || (item.steps.length > 0 ? t("sec.room.ap.plan", { n: item.steps.length }) : t("sec.inbox.plan")); // (g) ไม่โชว์ "แผน 0 ขั้น"
+  const origin = item.type === "proposal" ? originText(t, item.origin) : null;
   const approveLabel = item.type === "plan" ? t("sec.room.ap.approvePlan") : item.customerFacing ? t("sec.room.ap.approveSend") : t("sec.room.ap.approve");
   const tag = useMemo(() => tagOf(t, item, approver), [t, item, approver]);
   const editedIn = flow.editedInput[item.id] ?? (item.type === "proposal" && item.edited ? item.input : null);
@@ -324,6 +337,11 @@ export function ApprovalCard({ item, flow, showPolicy = false, approver = null }
             {head}
           </Text>
         </View>
+        {origin ? (
+          <Text testID={`${ids.card}-origin`} style={[styles.origin, { color: c.textMuted }]} numberOfLines={1}>
+            {origin}
+          </Text>
+        ) : null}
         {item.type === "proposal" ? (
           <>
             <Text testID={`${ids.card}-summary`} style={[styles.summary, { color: c.text }]} selectable>
@@ -439,6 +457,7 @@ const styles = StyleSheet.create({
   tag: { fontSize: T.cap, fontWeight: "600", lineHeight: 18 },
   head: { flexDirection: "row", alignItems: "center", gap: 10, marginTop: 8 },
   headT: { flex: 1, minWidth: 0, fontSize: T.h, fontWeight: "700", lineHeight: 23 },
+  origin: { fontSize: T.cap, lineHeight: 18, marginTop: 6 },
   summary: { fontSize: T.sub + 0.5, lineHeight: 22, marginTop: 10 },
   sig: { marginTop: 8, paddingTop: 6, borderTopWidth: StyleSheet.hairlineWidth },
   sigL: { fontSize: 11.5, lineHeight: 16 },

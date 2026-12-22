@@ -8,6 +8,7 @@
 import { capHrToolResult, HR_AI_TEXT } from "@/lib/modules/hr/ai-rules";
 import type { HrToolOut } from "@/lib/modules/hr/ai";
 import { createProposal } from "./proposals";
+import { summaryHead } from "./summary-head";
 import type { AiTool, ToolCtx } from "./tools";
 import { actorProblem } from "./actor";
 
@@ -22,7 +23,7 @@ async function finish(ctx: ToolCtx, out: HrToolOut): Promise<string> {
   if (out.mode === "json") return JSON.stringify(out.body);
   if (!ctx.conversationId) return JSON.stringify({ error: HR_AI_TEXT.th.conversation });
   const p = await createProposal({ tenantId: ctx.tenantId }, { conversationId: ctx.conversationId, kind: out.kind, summary: out.summary, payload: out.payload });
-  return JSON.stringify(capHrToolResult({ proposalId: p.id, summary: out.summary, waiting: "user_confirm", ...out.extra }));
+  return JSON.stringify(capHrToolResult({ proposalId: p.id, summary: summaryHead(out.summary), waiting: "user_confirm", ...out.extra }));
 }
 
 function hrTool(def: AiTool["def"], exec: (ctx: ToolCtx, args: unknown) => Promise<HrToolOut>, action?: true): AiTool {
