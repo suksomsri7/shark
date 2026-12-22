@@ -2,7 +2,7 @@
 // pure: อ่าน src/messages/{th,en}/book.json ตรง ๆ — หน้านี้เลือกภาษาจาก ?lang / Accept-Language (ไม่ใช่คุกกี้ภาษาของแอป) จึงไม่ผ่าน next-intl
 import th from "@/messages/th/book.json";
 import en from "@/messages/en/book.json";
-import type { DateNames } from "@/components/trips/trips-shared";
+import { formatYmd, type DateNames } from "@/components/trips/trips-shared";
 
 export type BookT = (key: string, vars?: Record<string, string | number>) => string;
 
@@ -52,6 +52,29 @@ const THAI_YEAR_OFFSET = 543;
 export function bookDateNames(locale: unknown): DateNames {
   const t = bookT(locale);
   return { weekdays: RANGE7.map((i) => t(`weekday.${i}`)), months: RANGE12.map((i) => t(`month.${i}`)), yearOffset: locale === "en" ? 0 : THAI_YEAR_OFFSET };
+}
+
+/** ช่วงวันของทริปหลายวัน "อา. 14 – พฤ. 18 ก.พ." / "Sun 14 – Thu 18 Feb" (+ ปีเมื่อขอ) — วันเดียว/รูปผิด ⇒ วันแรกอย่างเดียว */
+export function bookRangeText(from: string, to: string | null, locale: unknown, withYear = false): string {
+  const names = bookDateNames(locale);
+  const parts = (ymd: string): string[] => formatYmd(ymd, names).split(" ");
+  const a = parts(from);
+  if (a.length !== 4) return from;
+  const one = a.slice(0, withYear ? 4 : 3).join(" ");
+  if (to === null || to === from) return one;
+  const b = parts(to);
+  if (b.length !== 4) return one;
+  const head = a[2] === b[2] && a[3] === b[3] ? 2 : withYear && a[3] !== b[3] ? 4 : 3;
+  return `${a.slice(0, head).join(" ")} – ${b.slice(0, withYear ? 4 : 3).join(" ")}`;
+}
+/** จำนวนคืนระหว่างสองวัน "YYYY-MM-DD" (นับจากปฏิทินล้วน · รูปผิด/ย้อนหลัง ⇒ 0) */
+export function bookNights(from: string, to: string | null): number {
+  const ms = (ymd: string | null): number => {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(ymd ?? "");
+    return m ? Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])) : Number.NaN;
+  };
+  const n = Math.round((ms(to) - ms(from)) / 86_400_000);
+  return Number.isFinite(n) && n > 0 ? n : 0;
 }
 
 /** หัวปฏิทิน "พฤศจิกายน 2569" / "November 2026" จาก YYYY-MM */

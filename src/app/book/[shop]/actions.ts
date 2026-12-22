@@ -27,9 +27,16 @@ function formOf(data: unknown): Record<string, string> {
  * ถังถือ/ถังต่อรอบของเครื่องเต็มจริง ⇒ `e=HOLD_LIMITED` · ถังอ่านเต็ม/ด่านล่ม ⇒ `e=RATE_LIMITED` (ข้อความกลาง · มติ Y5)
  */
 export async function startBookHoldAction(shop: unknown, productSlug: unknown, data: unknown): Promise<void> {
+  await holdAndGo(shop, productSlug, data);
+}
+/** TRIPS L1.5b1 ▸ หน้าเรือ → ถือเคบิน (ทางเรือของ platform · ช่อง `c`) → หน้ายืนยันเดียวกัน · ไม่สำเร็จ ⇒ กลับหน้าเรือพร้อมการเลือกเดิม ◂ */
+export async function startBookCabinHoldAction(shop: unknown, productSlug: unknown, data: unknown): Promise<void> {
+  await holdAndGo(shop, productSlug, data, "liveaboard");
+}
+async function holdAndGo(shop: unknown, productSlug: unknown, data: unknown, kind?: "liveaboard"): Promise<void> {
   const h = await headers();
   const req = bookRequestFromHeaders((name) => h.get(name), "POST");
-  const r = await startBookHold({ shop, productSlug, form: formOf(data), acceptLanguage: req.acceptLanguage, clientKey: req.clientKey });
+  const r = await startBookHold({ shop, productSlug, ...(kind ? { kind } : {}), form: formOf(data), acceptLanguage: req.acceptLanguage, clientKey: req.clientKey });
   if (r.ok && bookRedirectOk({ shopSlug: r.shopSlug, basketToken: r.basketToken, sel: r.sel })) redirect(bookCheckoutHref(r.shopSlug, r.basketToken, r.sel, null, r.lang));
   if (!r.ok && r.back && bookRedirectOk({ shopSlug: r.shopSlug })) redirect(bookSelectHref(r.shopSlug ?? "", r.back, r.holdLimited ? BOOK_HOLD_LIMITED : r.code, bookWaitOfSec(r.retryAfterSec)));
   notFound();
