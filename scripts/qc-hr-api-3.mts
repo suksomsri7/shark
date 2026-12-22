@@ -17,26 +17,27 @@ type E = "A" | "B" | "L";
 type H = { args: Any; path: string; body: Any; act?: (w: Who) => Promise<Any>; ids: string[]; done: () => Promise<boolean>; spoil?: () => Promise<unknown>; undo?: () => Promise<unknown> };
 type OpT = { id: string; tool: string; rest: boolean; make: (s: Side, e: E, x?: Any) => Promise<H>; keys: Record<string, boolean>; /** ผู้จัดการสาขา A ที่ไม่มีคีย์ชัด */ plainMgr: boolean; alts: (h: H) => Promise<Any> };
 const OP_IDS = ["leaves.decide", "leaves.decideBatch", "leaves.revoke", "corrections.decide", "swaps.decide", "otRequests.decide", "otRequests.revoke", "requests.decideBatch", "roster.publish", "attendance.clockFor", "attendance.recompute"] as const;
-const REST_IDS = OP_IDS.filter((x) => !x.startsWith("otRequests."));
+const TOOL_ONLY = OP_IDS.filter((x) => x !== "roster.publish"); // มติผู้คุม 22 ธ.ค.: ทุกอย่างที่กลายเป็นค่าจ้างต้องมีคนยืนยัน
 const REQ_IDS = OP_IDS.filter((x) => !["roster.publish", "attendance.clockFor"].includes(x));
 
 const T = (id: string, t: string): Def => [`API3-${id}`, "HRAPI-3", "CRITICAL", "GREEN", t] as const;
 const CHECKS: Def[] = [
-  T("S1", "registry: 11 ops, tier/channel/scope/risk as declared · OT = tier 3 tool-only · no op on hr.leave.decide"),
+  T("S1", "registry: 11 ops, tier/channel/scope/risk as declared · everything but roster.publish = tier 3 tool-only with an explicit risk · no op on hr.leave.decide"),
   ...["leaves.decide.APPROVED", "leaves.decide.REJECTED", "leaves.decideBatch", "leaves.revoke", "corrections.decide.APPROVED", "corrections.decide.REJECTED", "swaps.decide.APPROVED", "swaps.decide.REJECTED", "otRequests.decide.APPROVED", "otRequests.decide.REJECTED", "otRequests.revoke", "requests.decideBatch.APPROVED", "requests.decideBatch.REJECTED", "roster.publish", "attendance.clockFor", "attendance.recompute"].map((x) => T(`T.${x}`, `twin: ${x} = the screen action (rows, history, events, notifications)`)),
   ...OP_IDS.map((x) => T(`V.${x}`, `matrix ${x}: OWNER · branch manager own/loaned/other branch · STAFF with the key · without · the person concerned — refused = nothing written, still PENDING`)),
   ...OP_IDS.map((x) => T(`P.${x}`, `proposal ${x}: changed while the card waited = stale, not written · right person = written once · replay = nothing more`)),
   ...OP_IDS.map((x) => T(`G.${x}`, `card ${x}: every input field is on the card and a change shows`)),
   T("K1", "REST: key without the scope = 403 scope_missing on every op · old hr-leave key reaches none of them (REST and tool)"),
-  T("K2", "REST: overtime ops = 403 human_confirmation_required with the tool name"),
+  T("K2", "REST by key: every decision, clock and recompute op = 403 human_confirmation_required with the tool name, nothing written"),
+  T("K3", "roster.publish by key: this week / today / past / a range that only touches them = 403, draft kept and today's judgement unchanged · next week = 200 · the same draft confirmed by a person does change the judgement and the card says so"),
   T("N1", "404 same body: random id · row of another HR system · row of another shop · nothing written"),
-  T("I1", "REST idempotency: same key twice = same answer, one write · no key = refused"),
-  T("I2", "self: the issuer's own leave / correction / swap, and a correction the issuer filed = 409 code=SELF_DECISION, unchanged"),
-  T("C1", "approval chain: leave, correction, swap in a chain — screen action, REST (409 IN_APPROVAL_CHAIN), batch item and proposal all refuse, unchanged"),
+  T("I1", "roster.publish REST idempotency: same key twice = same answer, one write · no key = refused"),
+  T("I2", "self: the decider's own leave / correction / swap, and a correction they filed = 409 code=SELF_DECISION, unchanged"),
+  T("C1", "approval chain: leave, correction, swap in a chain — screen action, op (409 IN_APPROVAL_CHAIN), batch item and proposal all refuse, unchanged"),
   T("C2", "a leave approved by the chain cannot be revoked (DECIDED_BY_CHAIN), same as the screen action"),
   T("M1", "state machine: decide twice · revoke a pending one · re-approve a rejected one = 409 STALE, unchanged"),
   T("M2", "approved payroll month: recompute = PAYROLL_APPROVED, day unchanged · correction = cancelled, code ends in _CANCELLED"),
-  T("B1", "batch REST: mixed result = 200 partial with a reason per item · none succeeded = error · duplicates 422 · more than 20 = 422"),
+  T("B1", "batch op: mixed result = 200 partial with a reason per item · none succeeded = error · duplicates 422 · more than 20 = 422"),
   T("B2", "batch proposal: partial result is said on the card answer, not 'done' · all refused = FAILED"),
   T("B3", "inbox: reject without a reason = 422 · reason kept in history only · OT / ADJUSTMENT / CERT not accepted"),
   T("R1", "recompute is idempotent: stale day changes once, then changed=false and no new version"),
@@ -63,6 +64,10 @@ const PROPS = await imp("@/lib/ai/proposals");
 const AIA = await imp("@/lib/ai/actor");
 const CONV = await imp("@/lib/ai/conversation-owner");
 const BR = await imp("@/lib/modules/hr/api/tools");
+const ACT = await imp("@/lib/modules/hr/api/actor");
+const RUN = await imp("@/lib/api/run");
+const RESP = await imp("@/lib/api/respond");
+const JUDGE = await imp("@/lib/modules/hr/judge");
 const AK = await imp("@/lib/api-keys/service");
 const STALE_TH = (await imp("@/lib/modules/hr/ai-rules")).HR_AI_TEXT.th.stale as string;
 
@@ -82,6 +87,16 @@ const guard = async (id: string, fn: () => Promise<string[]>) => {
   } catch (e) {
     chk(id, false, "as titled", `CRASH ${errText(e)} ${e instanceof Error ? (e.stack ?? "").split("\n").slice(1, 4).join(" ") : ""}`);
   }
+};
+/** แถวของพนักงานในบอร์ด (ไม่ผูกกับรูปของ DTO) */
+const findRow = (v: Any, id: string): Any => {
+  if (!v || typeof v !== "object") return null;
+  if (!Array.isArray(v) && v.employeeId === id) return v;
+  for (const x of Object.values(v)) {
+    const r = findRow(x, id);
+    if (r) return r;
+  }
+  return null;
 };
 const need = (o: Record<string, unknown>, note: unknown = ""): string[] => Object.entries(o).filter(([, v]) => !v).map(([k]) => `${k} ${typeof note === "string" ? note : JSON.stringify(note)}`.slice(0, 500));
 
@@ -146,6 +161,27 @@ async function main(): Promise<void> {
     said.push(r.note);
     return r as { ok: boolean; note: string };
   };
+  /** ตัวรัน op ในนามคนที่กดยืนยัน (ชั้นใต้ข้อเสนอ) — เห็นรหัสของคำปฏิเสธที่การ์ดไม่แสดง */
+  const go = async (path: string, body: Any, who: Who = owner!) => {
+    const m = REG.matchOp("POST", path.split("/").filter(Boolean));
+    if (!m) throw new Error(`no op ${path}`);
+    const no = (e: Any) => ({ st: e.status as number, code: String(e.code), hint: String(e.hint ?? ""), th: String(e.message_th ?? ""), data: undefined as Any, body: { error: { code: e.code, message_th: e.message_th, hint: e.hint } } as Any });
+    let out;
+    const v = RUN.validateOpInput(m.op, body);
+    if (!v.ok) out = no({ status: 422, code: "validation" });
+    else {
+      try {
+        const person = await ACT.loadHrPerson(W.T, who.id);
+        const n = `api3-go-${tag}-${++idem}`;
+        const r = await RUN.runOpAsActor(m.op, ACT.hrPersonActor("user", ctx("W"), person, m.op), { input: v.input, params: m.params, requestId: n, idempotencyKey: n });
+        out = { st: 200, code: "", hint: "", th: "", data: r.data as Any, body: { data: r.data } as Any };
+      } catch (e) {
+        out = no(RESP.mapError(e));
+      }
+    }
+    said.push(out.body);
+    return out;
+  };
   const propose = async (x: Any, o: OpT, h: H): Promise<string> => {
     const r = await tool(x, o.tool, h.args);
     if (typeof r?.proposalId !== "string") throw new Error(`propose ${o.id}: ${JSON.stringify(r).slice(0, 300)}`);
@@ -194,7 +230,7 @@ async function main(): Promise<void> {
 
   const OPS: OpT[] = [
     {
-      id: "leaves.decide", tool: "hr_leaves_decide", rest: true, keys: { "hr.leave.decide": true }, plainMgr: true,
+      id: "leaves.decide", tool: "hr_leaves_decide", rest: false, keys: { "hr.leave.decide": true }, plainMgr: true,
       make: async (s, e, x = {}) => {
         const id = x.id ?? (await leaveRow(s, emp(s, e)));
         const decision = x.decision ?? "APPROVED";
@@ -203,7 +239,7 @@ async function main(): Promise<void> {
       alts: async () => ({ decision: "REJECTED" }),
     },
     {
-      id: "leaves.decideBatch", tool: "hr_leaves_decide_batch", rest: true, keys: { "hr.leave.decide": true }, plainMgr: true,
+      id: "leaves.decideBatch", tool: "hr_leaves_decide_batch", rest: false, keys: { "hr.leave.decide": true }, plainMgr: true,
       make: async (s, e, x = {}) => {
         const ids: string[] = x.ids ?? [await leaveRow(s, emp(s, e)), await leaveRow(s, emp(s, e))];
         const decision = x.decision ?? "APPROVED";
@@ -212,7 +248,7 @@ async function main(): Promise<void> {
       alts: async () => ({ decision: "REJECTED", leaveIds: [await leaveRow("W", emp("W", "B"))] }),
     },
     {
-      id: "leaves.revoke", tool: "hr_leaves_revoke", rest: true, keys: { "hr.leave.decide": true }, plainMgr: true,
+      id: "leaves.revoke", tool: "hr_leaves_revoke", rest: false, keys: { "hr.leave.decide": true }, plainMgr: true,
       make: async (s, e) => {
         const id = await leaveRow(s, emp(s, e), { approved: true });
         return { args: { leaveId: id }, path: `/leaves/${id}/revoke`, body: {}, ids: [id], act: () => M.act.decideLeaveAction(fd({ systemId: W.sys[s], leaveId: id, status: "REJECTED", from: "APPROVED" })), done: async () => (await st("hrLeave", id)) !== "APPROVED", spoil: () => M.svc.decideLeave(ctx(s), id, "REJECTED", filer!.id, { from: "APPROVED" }) };
@@ -220,7 +256,7 @@ async function main(): Promise<void> {
       alts: async () => ({}),
     },
     {
-      id: "corrections.decide", tool: "hr_corrections_decide", rest: true, keys: { "hr.employee.create": true }, plainMgr: false,
+      id: "corrections.decide", tool: "hr_corrections_decide", rest: false, keys: { "hr.employee.create": true }, plainMgr: false,
       make: async (s, e, x = {}) => {
         const id = x.id ?? (await corrRow(s, emp(s, e)));
         const decision = x.decision ?? "APPROVED";
@@ -229,7 +265,7 @@ async function main(): Promise<void> {
       alts: async () => ({ decision: "REJECTED" }),
     },
     {
-      id: "swaps.decide", tool: "hr_swaps_decide", rest: true, keys: { "hr.employee.create": true }, plainMgr: false,
+      id: "swaps.decide", tool: "hr_swaps_decide", rest: false, keys: { "hr.employee.create": true }, plainMgr: false,
       make: async (s, e, x = {}) => {
         const r = x.id ? { id: x.id as string, entries: [] as string[] } : await swapRow(s, emp(s, e), e);
         const decision = x.decision ?? "APPROVED";
@@ -256,7 +292,7 @@ async function main(): Promise<void> {
       alts: async () => ({ reason: "ยกเลิกเพราะเหตุอื่น" }),
     },
     {
-      id: "requests.decideBatch", tool: "hr_requests_decide_batch", rest: true, keys: { "hr.leave.decide": true, "hr.employee.create": true }, plainMgr: false,
+      id: "requests.decideBatch", tool: "hr_requests_decide_batch", rest: false, keys: { "hr.leave.decide": true, "hr.employee.create": true }, plainMgr: false,
       make: async (s, e, x = {}) => {
         const [l, c, w] = [await leaveRow(s, emp(s, e)), await corrRow(s, emp(s, e)), await swapRow(s, emp(s, e), e)];
         const items = [{ type: "LEAVE", id: l }, { type: "CORRECTION", id: c }, { type: "SWAP", id: w.id }];
@@ -278,7 +314,7 @@ async function main(): Promise<void> {
       alts: async (h) => ({ from: addDay(h.args.from, 1), to: addDay(h.args.to, -1), unitId: undefined }),
     },
     {
-      id: "attendance.clockFor", tool: "hr_attendance_clock_for", rest: true, keys: { "hr.attendance.clock": true, "hr.employee.create": true }, plainMgr: true,
+      id: "attendance.clockFor", tool: "hr_attendance_clock_for", rest: false, keys: { "hr.attendance.clock": true, "hr.employee.create": true }, plainMgr: true,
       make: async (s, e) => {
         const id = emp(s, e);
         await P.hrAttendance.deleteMany({ where: { employeeId: id, at: { gte: new Date(`${today}T00:00:00+07:00`) } } });
@@ -287,7 +323,7 @@ async function main(): Promise<void> {
       alts: async () => ({ employeeId: emp("W", "B"), kind: "OUT", note: SECRET }),
     },
     {
-      id: "attendance.recompute", tool: "hr_attendance_recompute", rest: true, keys: { "hr.employee.create": true }, plainMgr: true,
+      id: "attendance.recompute", tool: "hr_attendance_recompute", rest: false, keys: { "hr.employee.create": true }, plainMgr: true,
       make: async (s, e) => {
         const day = addDay(today, -40 - nth(s, "recompute"));
         const id = (await P.hrAttendanceDay.create({ data: { ...ctx(s), employeeId: emp(s, e), date: dbDate(day), slotKey: "DAY", unitId: e === "B" ? W.uB : W.uA, status: "ABSENT", judgedAt: new Date() } })).id as string;
@@ -303,8 +339,8 @@ async function main(): Promise<void> {
   {
     const bad = OP_IDS.flatMap((id) => {
       const o = op(id);
-      const ot = id.startsWith("otRequests.");
-      return o && o.tool.skill === "hr_time" && o.hr.tier === (ot ? 3 : 2) && o.hr.channel === (ot ? "tool" : "rest+tool") && o.hr.basis && o.hr.card && o.hr.target && /^hr\.(time\.(decide|write)|roster\.write)$/.test(o.action) && !o.hr.needs.length ? [] : [id];
+      const t3 = TOOL_ONLY.includes(id as never);
+      return o && o.tool.skill === "hr_time" && o.hr.tier === (t3 ? 3 : 2) && o.hr.channel === (t3 ? "tool" : "rest+tool") && (!t3 || o.kind === "danger" || o.tool.risk === "DESTRUCTIVE" || o.hr.risk?.level === "NORMAL") && o.hr.basis && o.hr.card && o.hr.target && /^hr\.(time\.(decide|write)|roster\.write)$/.test(o.action) && !o.hr.needs.length ? [] : [id];
     });
     chk("S1", !bad.length && op("otRequests.revoke").kind === "danger" && op("leaves.revoke").tool.risk === "DESTRUCTIVE" && ["leaves.decide", "leaves.decideBatch", "corrections.decide", "swaps.decide", "requests.decideBatch"].every((x) => op(x).action === "hr.time.decide"), "declared", bad.join(","));
   }
@@ -342,7 +378,7 @@ async function main(): Promise<void> {
           const r = await rest(K.full, h.path, h.body);
           if (r.st !== 200) note += `rest ${r.st} ${JSON.stringify(r.body).slice(0, 300)}`;
         } else {
-          const r = await confirm(owner!, await propose(owner!, o, h));
+          const r = await confirm(owner!, await propose(K.full, o, h));
           if (!r.ok) note += `confirm ${r.note}`;
         }
         wrote.push(await h.done());
@@ -416,7 +452,7 @@ async function main(): Promise<void> {
       const h = await o.make("W", "A");
       for (const [n, k] of [["legacy", K.legacy], ["other", K.other]] as const) {
         const r = await rest(k, h.path, h.body);
-        if (r.st !== 403 || (o.rest && r.code !== "scope_missing")) bad.push(`${o.id}/${n} ${r.st} ${r.code}`);
+        if (r.st !== 403 || r.code !== "scope_missing") bad.push(`${o.id}/${n} ${r.st} ${r.code}`);
         const t = await tool(k, o.tool, h.args);
         if (typeof t.error !== "string") bad.push(`${o.id}/${n} tool ${JSON.stringify(t).slice(0, 80)}`);
       }
@@ -427,12 +463,44 @@ async function main(): Promise<void> {
   });
   await guard("K2", async () => {
     const bad: string[] = [];
-    for (const id of ["otRequests.decide", "otRequests.revoke"]) {
+    for (const id of TOOL_ONLY) {
       const h = await opT(id).make("W", "A");
       const r = await rest(K.full, h.path, h.body);
       if (r.st !== 403 || r.code !== "human_confirmation_required" || !r.hint.includes(opT(id).tool) || (await h.done())) bad.push(`${id} ${r.st} ${r.code} ${r.hint}`);
+      await h.spoil?.();
     }
     return bad;
+  });
+
+  await guard("K3", async () => {
+    const back = (new Date(`${today}T00:00:00Z`).getUTCDay() + 6) % 7;
+    const [monday, next] = [addDay(today, -back), addDay(today, 7 - back)];
+    const who = await fx.mkEmp(W.T, W.sys.W, "ตัดสินวันนี้", { unitId: W.uA, startDate: "2025-01-01", status: "ACTIVE" });
+    // กะร่างที่เริ่มแล้วของเมื่อวาน/วันนี้ + ลงเวลาเข้าสายมาก
+    const day = addDay(today, -1);
+    const draft = await entry("W", who, W.uA, day, false);
+    await P.hrAttendance.create({ data: { ...ctx("W"), employeeId: who, kind: "IN", at: new Date(`${day}T11:00:00+07:00`), source: "MANAGER" } });
+    const judged = async () => {
+      const b = await JUDGE.loadAttendanceBoard(ctx("W"), vOf(owner!), { day });
+      return JSON.stringify(findRow(b, who));
+    };
+    const before = await judged();
+    const ranges: [string, string][] = [[monday, addDay(monday, 6)], [today, today], [day, day], [addDay(monday, 6), addDay(monday, 12)], [addDay(monday, -7), addDay(monday, -1)]];
+    const refused = [];
+    for (const [from, to] of ranges) {
+      const r = await rest(K.full, "/roster/publish", { from, to, unitId: W.uA });
+      refused.push(`${r.st}:${r.code}:${r.hint.includes("hr_roster_publish")}`);
+    }
+    const all = await rest(K.full, "/roster/publish", { from: monday, to: addDay(monday, 6) });
+    const kept = (await P.hrRosterEntry.findUnique({ where: { id: draft } })).published === false && before === (await judged()) && before !== "null";
+    const soon = await entry("W", who, W.uA, next, false);
+    const ok = await rest(K.full, "/roster/publish", { from: next, to: addDay(next, 6), unitId: W.uA });
+    // ตัวควบคุม: คนกดยืนยันช่วงเดียวกัน = ประกาศจริง และผลตัดสินเปลี่ยน
+    const t = await tool(K.full, "hr_roster_publish", { from: day, to: day, unitId: W.uA });
+    const card = (await prop(t.proposalId))?.summary ?? "";
+    const r = await confirm(owner!, t.proposalId);
+    const after = await judged();
+    return need({ refused: refused.every((x) => x === "403:human_confirmation_required:true") && all.st === 403, kept, next: ok.st === 200 && ok.data.published >= 1 && (await P.hrRosterEntry.findUnique({ where: { id: soon } })).published, card: /สาย\/ขาด\/วันหยุดทันที/.test(card) && /เริ่มไปแล้ว/.test(card), person: r.ok && after !== before }, [refused, all.st, ok.body, card, r, before, after]);
   });
 
   // ── N1 ──
@@ -460,10 +528,10 @@ async function main(): Promise<void> {
     ];
     const bodyOf = (r: Any) => canon({ ...r.body?.error, requestId: 0, request_id: 0 });
     for (const [id, f, foreign] of calls) {
-      const base = await rest(K.full, ...f(RAND));
+      const base = await go(...f(RAND));
       if (base.st !== 404) bad.push(`${id} random ${base.st} ${base.code}`);
       for (const i of foreign) {
-        const r = await rest(K.full, ...f(i));
+        const r = await go(...f(i));
         if (r.st !== 404 || bodyOf(r) !== bodyOf(base)) bad.push(`${id} ${i === foreign[0] ? "system" : "shop"} ${r.st} ${bodyOf(r)}`);
       }
     }
@@ -479,7 +547,7 @@ async function main(): Promise<void> {
   // ── I1 I2 ──
   await guard("I1", async () => {
     const bad: string[] = [];
-    for (const id of REST_IDS) {
+    for (const id of ["roster.publish"] as const) {
       const h = await opT(id).make("W", "A");
       const k = `api3-same-${tag}-${id}`;
       const [a, b] = [await rest(K.full, h.path, h.body, { idem: k }), await rest(K.full, h.path, h.body, { idem: k })];
@@ -494,12 +562,12 @@ async function main(): Promise<void> {
   await guard("I2", async () => {
     const [L, C, S] = [await opT("leaves.decide").make("W", "A"), await opT("corrections.decide").make("W", "A"), await opT("swaps.decide").make("W", "A")];
     await link(emp("W", "A"), owner!.id);
-    const r = [await rest(K.full, L.path, L.body), await rest(K.full, C.path, C.body), await rest(K.full, S.path, S.body)];
+    const r = [await go(L.path, L.body), await go(C.path, C.body), await go(S.path, S.body)];
     await link(emp("W", "A"), null);
     const kept = !(await L.done()) && !(await C.done()) && !(await S.done()); // ก่อน corrRow (ล้างคำขอค้างของคนเดียวกัน)
     const mine = await corrRow("W", emp("W", "A"));
     await P.hrTimeCorrection.update({ where: { id: mine }, data: { requestedByUserId: owner!.id } });
-    r.push(await rest(K.full, `/corrections/${mine}/decision`, { decision: "APPROVED" }));
+    r.push(await go(`/corrections/${mine}/decision`, { decision: "APPROVED" }));
     const open = kept && (await st("hrTimeCorrection", mine)) === "PENDING";
     return need({ code: r.every((x) => x.st === 409 && x.hint === "code=SELF_DECISION"), open }, r.map((x) => `${x.st} ${x.hint} ${x.th}`).join(" | "));
   });
@@ -519,7 +587,7 @@ async function main(): Promise<void> {
       for (const [o, id, model] of [["leaves.decide", L, "hrLeave"], ["corrections.decide", C, "hrTimeCorrection"], ["swaps.decide", S, "hrShiftSwapRequest"]] as const) {
         const h = await opT(o).make("W", "A", { id });
         const scr = await inScope(owner!.cookie, () => settle(() => h.act!(owner!)));
-        const r = await rest(K.full, h.path, h.body);
+        const r = await go(h.path, h.body);
         const t = await tool(K.full, opT(o).tool, h.args);
         if (!(scr.kind === "throw" || scr.value?.ok === false)) bad.push(`${o} screen accepted ${JSON.stringify(scr)}`);
         if (r.st !== 409 || r.hint !== "code=IN_APPROVAL_CHAIN" || !/อนุมัติ/.test(r.th)) bad.push(`${o} rest ${r.st} ${r.hint}`);
@@ -527,7 +595,7 @@ async function main(): Promise<void> {
         if ((await st(model, id)) !== "PENDING") bad.push(`${o} written`);
       }
       const items = [{ type: "LEAVE", id: L }, { type: "CORRECTION", id: C }, { type: "SWAP", id: S }];
-      const b = await rest(K.full, "/requests/decisions", { items, decision: "APPROVED" });
+      const b = await go("/requests/decisions", { items, decision: "APPROVED" });
       if (b.st !== 409 || b.hint !== "code=IN_APPROVAL_CHAIN") bad.push(`batch ${b.st} ${b.hint}`);
       if ((await P.approvalRequest.count({ where: { tenantId: W.T, entityId: { in: [L, C, S] }, status: "PENDING" } })) !== 3) bad.push("chain touched");
     } finally {
@@ -539,7 +607,7 @@ async function main(): Promise<void> {
     const id = await leaveRow("W", emp("W", "A"));
     await P.hrLeave.update({ where: { id }, data: { status: "APPROVED", decidedById: "approval-engine" } });
     const scr = await inScope(owner!.cookie, () => settle(() => M.act.decideLeaveAction(fd({ systemId: W.sys.W, leaveId: id, status: "REJECTED", from: "APPROVED" }))));
-    const r = await rest(K.full, `/leaves/${id}/revoke`, {});
+    const r = await go(`/leaves/${id}/revoke`, {});
     const t = await tool(owner!, "hr_leaves_revoke", { leaveId: id });
     return need({ screen: scr.kind === "throw", rest: r.st === 409 && r.hint === "code=DECIDED_BY_CHAIN", tool: typeof t.error === "string", kept: (await st("hrLeave", id)) === "APPROVED" }, [scr, r.st, r.hint, t]);
   });
@@ -549,15 +617,15 @@ async function main(): Promise<void> {
     const bad: string[] = [];
     for (const id of ["leaves.decide", "leaves.revoke", "corrections.decide", "swaps.decide"]) {
       const h = await opT(id).make("W", "A");
-      const [a, b] = [await rest(K.full, h.path, h.body), await rest(K.full, h.path, h.body)];
+      const [a, b] = [await go(h.path, h.body), await go(h.path, h.body)];
       if (a.st !== 200 || b.st !== 409 || b.hint !== "code=STALE") bad.push(`${id} twice ${a.st}/${b.st} ${b.hint}`);
       const t = await tool(K.full, opT(id).tool, h.args);
       if (typeof t.error !== "string") bad.push(`${id} proposed after decided`);
     }
     const L = await leaveRow("W", emp("W", "A"));
-    const r1 = await rest(K.full, `/leaves/${L}/revoke`, {});
-    const r2 = await rest(K.full, `/leaves/${L}/decision`, { decision: "REJECTED" });
-    const r3 = await rest(K.full, `/leaves/${L}/decision`, { decision: "APPROVED" });
+    const r1 = await go(`/leaves/${L}/revoke`, {});
+    const r2 = await go(`/leaves/${L}/decision`, { decision: "REJECTED" });
+    const r3 = await go(`/leaves/${L}/decision`, { decision: "APPROVED" });
     if (r1.hint !== "code=STALE" || r2.st !== 200 || r3.hint !== "code=STALE" || (await st("hrLeave", L)) !== "REJECTED") bad.push(`leave ${r1.hint} ${r2.st} ${r3.hint}`);
     return bad;
   });
@@ -568,8 +636,8 @@ async function main(): Promise<void> {
     const cd = (await P.hrTimeCorrection.findUnique({ where: { id: c } })).day.toISOString().slice(0, 10) as string;
     const runs = [];
     for (const periodKey of new Set([day.slice(0, 7), cd.slice(0, 7)])) runs.push((await P.hrPayrollRun.create({ data: { ...ctx("W"), periodKey, payDate: dbDate(`${periodKey}-28`), status: "APPROVED", totalGrossSatang: 0, totalSsoEmployeeSatang: 0, totalSsoEmployerSatang: 0, totalWhtSatang: 0, totalNetSatang: 0 } })).id);
-    const r = await rest(K.full, h.path, h.body);
-    const k = await rest(K.full, `/corrections/${c}/decision`, { decision: "APPROVED" });
+    const r = await go(h.path, h.body);
+    const k = await go(`/corrections/${c}/decision`, { decision: "APPROVED" });
     const cst = await st("hrTimeCorrection", c);
     await P.hrPayrollRun.deleteMany({ where: { id: { in: runs } } });
     return need({ recompute: r.st === 422 && r.hint === "code=PAYROLL_APPROVED" && !(await h.done()), correction: k.st >= 400 && k.hint === "code=PAID_CANCELLED" && /ถูกยกเลิก/.test(k.th) && cst === "CANCELLED" }, [r.st, r.hint, k.st, k.hint, k.th, cst]);
@@ -579,13 +647,13 @@ async function main(): Promise<void> {
   await guard("B1", async () => {
     const [a, b, c] = [await leaveRow("W", emp("W", "A")), await leaveRow("W", emp("W", "B")), await leaveRow("W", emp("W", "A"))];
     await M.svc.decideLeave(ctx("W"), b, "REJECTED", filer!.id, { from: "PENDING" });
-    const r = await rest(K.full, "/leaves/decisions", { leaveIds: [a, b, "nope", c], decision: "APPROVED" });
+    const r = await go("/leaves/decisions", { leaveIds: [a, b, "nope", c], decision: "APPROVED" });
     const d = r.data;
-    const none1 = await rest(K.full, "/leaves/decisions", { leaveIds: [a, b], decision: "APPROVED" });
-    const dup = await rest(K.full, "/leaves/decisions", { leaveIds: [a, a], decision: "APPROVED" });
-    const many = await rest(K.full, "/leaves/decisions", { leaveIds: Array.from({ length: 21 }, (_, i) => `x${i}`), decision: "APPROVED" });
+    const none1 = await go("/leaves/decisions", { leaveIds: [a, b], decision: "APPROVED" });
+    const dup = await go("/leaves/decisions", { leaveIds: [a, a], decision: "APPROVED" });
+    const many = await go("/leaves/decisions", { leaveIds: Array.from({ length: 21 }, (_, i) => `x${i}`), decision: "APPROVED" });
     const kn = await opT("corrections.decide").make("W", "A");
-    const mix = await rest(K.full, "/requests/decisions", { items: [{ type: "CORRECTION", id: kn.args.correctionId }, { type: "LEAVE", id: b }], decision: "APPROVED" });
+    const mix = await go("/requests/decisions", { items: [{ type: "CORRECTION", id: kn.args.correctionId }, { type: "LEAVE", id: b }], decision: "APPROVED" });
     return need({
       mixed: r.st === 200 && d?.partial === true && d.done === 2 && d.failed === 2 && canon(d.results.map((x: Any) => [x.n, x.ok, x.code])) === canon([[1, true, null], [2, false, "STALE"], [3, false, "NOT_FOUND"], [4, true, null]]) && /สถานะใบลา/.test(d.results[1].message),
       rows: (await st("hrLeave", a)) === "APPROVED" && (await st("hrLeave", b)) === "REJECTED" && (await st("hrLeave", c)) === "APPROVED",
@@ -607,11 +675,11 @@ async function main(): Promise<void> {
   await guard("B3", async () => {
     const L = await leaveRow("W", emp("W", "A"));
     const items = [{ type: "LEAVE", id: L }];
-    const a = await rest(K.full, "/requests/decisions", { items, decision: "REJECTED" });
-    const b = await rest(K.full, "/requests/decisions", { items, decision: "REJECTED", reason: "x" });
+    const a = await go("/requests/decisions", { items, decision: "REJECTED" });
+    const b = await go("/requests/decisions", { items, decision: "REJECTED", reason: "x" });
     const types = [];
-    for (const type of ["OT", "ADJUSTMENT", "CERT"]) types.push((await rest(K.full, "/requests/decisions", { items: [{ type, id: L }], decision: "APPROVED" })).st);
-    const c = await rest(K.full, "/requests/decisions", { items, decision: "REJECTED", reason: SECRET });
+    for (const type of ["OT", "ADJUSTMENT", "CERT"]) types.push((await go("/requests/decisions", { items: [{ type, id: L }], decision: "APPROVED" })).st);
+    const c = await go("/requests/decisions", { items, decision: "REJECTED", reason: SECRET });
     const hist = (await P.auditLog.findMany({ where: { tenantId: W.T, action: "hr.inbox.decide" }, orderBy: { createdAt: "desc" }, take: 1 }))[0];
     return need({ need: a.st === 422 && b.st === 422, types: types.every((x) => x === 422), ok: c.st === 200 && (await st("hrLeave", L)) === "REJECTED", hist: hist?.after?.reason === SECRET && hist.after.id === L && hist.actorId === owner!.id }, [a.st, b.st, types, c.body, hist?.after]);
   });
@@ -619,7 +687,7 @@ async function main(): Promise<void> {
   // ── R1 U1 Q1 H1 ──
   await guard("R1", async () => {
     const h = await opT("attendance.recompute").make("W", "A");
-    const [a, b] = [await rest(K.full, h.path, h.body), await rest(K.full, h.path, h.body)];
+    const [a, b] = [await go(h.path, h.body), await go(h.path, h.body)];
     const row = await P.hrAttendanceDay.findUnique({ where: { id: h.args.dayId } });
     const n = await P.auditLog.count({ where: { tenantId: W.T, action: "hr.attendance.day_recomputed", targetId: h.args.dayId } });
     return need({ first: a.data?.changed === true && a.data.version === 2, second: b.st === 200 && b.data.changed === false && b.data.version === 2, row: row.version === 2 && row.status !== "ABSENT" && row.workedMin > 0 && row.recomputedById === owner!.id, hist: n === 1 }, [a.body, b.body, row]);
@@ -643,12 +711,12 @@ async function main(): Promise<void> {
     const o = opT("attendance.clockFor");
     const h = await o.make("W", "A");
     const extra = [];
-    for (const x of [{ at: "2026-01-01T00:00:00Z" }, { lat: 1, lng: 1 }, { deviceId: "d" }, { photoKey: "p" }, { source: "KIOSK" }, { pin: "1234" }]) extra.push((await rest(K.full, h.path, { ...h.body, ...x })).st);
+    for (const x of [{ at: "2026-01-01T00:00:00Z" }, { lat: 1, lng: 1 }, { deviceId: "d" }, { photoKey: "p" }, { source: "KIOSK" }, { pin: "1234" }]) extra.push((await go(h.path, { ...h.body, ...x })).st);
     const clean = !(await h.done());
-    const [a, b] = [await rest(K.full, h.path, h.body), await rest(K.full, h.path, h.body)];
+    const [a, b] = [await go(h.path, h.body), await go(h.path, h.body)];
     const rows = await P.hrAttendance.findMany({ where: { employeeId: emp("W", "A"), at: { gte: new Date(`${today}T00:00:00+07:00`) } } });
     const gone = await fx.mkEmp(W.T, W.sys.W, "พ้นสภาพ", { unitId: W.uA, startDate: "2025-01-01", status: "ENDED", active: false });
-    const e = await rest(K.full, h.path, { employeeId: gone, kind: "IN" });
+    const e = await go(h.path, { employeeId: gone, kind: "IN" });
     return need({ extra: extra.every((x) => x === 422) && clean, dedupe: a.data?.deduped === false && b.data?.deduped === true && a.data.attendanceId === b.data.attendanceId, row: rows.length === 1 && rows[0].source === "MANAGER" && rows[0].lat === null && rows[0].deviceId === null && String(rows[0].note).includes(owner!.name), ended: e.st === 404 }, [extra, a.body, b.body, rows, e.st]);
   });
   await guard("H1", async () => {

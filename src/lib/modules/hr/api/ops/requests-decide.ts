@@ -2,9 +2,11 @@
 //   บริการเดียวกับปุ่มบนจอ: decideLeaveGatedAs · bulkDecideLeaveAs · decideCorrection · decideSwap · decideOtRequest · revokeOtRequest · decideInbox
 //   ด่าน/404/การ์ด = decision-view.ts (แถวที่ผู้กระทำตัดสินได้เท่านั้น) · บริการตรวจซ้ำเองทุกข้อ
 // กติกาที่คงเท่าหน้าจอ:
-//   • ของตัวเองตัดสินไม่ได้ — คีย์ = ผู้ออกคีย์ (เจ้าของร้าน) เป็นผู้ตัดสิน
+//   • ของตัวเองตัดสินไม่ได้ — ผู้ตัดสิน = คนที่กดยืนยันในแอป
+//   • 🔴 มติผู้คุม 22 ธ.ค. (กติกาเจ้าของ: อะไรที่กลายเป็นค่าจ้างต้องมีคนยืนยัน) — ทุก op ในไฟล์นี้ = tier 3 เสนออย่างเดียว · คีย์ยิง REST ตรง = 403 human_confirmation_required
+//     ใบลา → วันลาไม่ได้ค่าจ้าง/เกินโควตา · แก้เวลา → นาทีทำงาน · OT → ค่าล่วงเวลา · สลับกะ → กะที่ประกาศแล้ว (รวมของวันนี้) เปลี่ยนเจ้าของทันที และตัวตัดสินเวลาใช้กะนั้นคิดสาย/ขาด/วันหยุด
 //   • คำขอที่อยู่ในสายอนุมัติ ตัดสินที่นี่ไม่ได้ (IN_APPROVAL_CHAIN) — ไปหน้าอนุมัติ / approval_decide · ไม่มีทางลัดผ่านสาย
-//   • กล่องคำขอรวมรับเฉพาะ ลา/แก้เวลา/สลับกะ — OT (กลายเป็นค่าแรง) · รายการเงิน · หนังสือรับรอง = tier 3 มี op ของตัวเอง
+//   • กล่องคำขอรวมรับเฉพาะ ลา/แก้เวลา/สลับกะ — OT (ต้องเห็นเงินเดือน) · รายการเงิน · หนังสือรับรอง มี op/ใบของตัวเอง
 //   • สำเร็จบางใบ = คำตอบบอกทีละใบ (`partial`) · ไม่สำเร็จเลย = คำปฏิเสธ
 // 🔴 scope ตัดสิน = hr.time.decide (ห้าม hr.leave.decide — คีย์ hr-leave ที่ออกไปแล้วถือไว้แค่ยื่นแทน)
 import { createHash } from "node:crypto";
@@ -55,7 +57,7 @@ function cardLines(f: DecisionFacts | null | undefined, want: Status): HrCardLin
 const decisionLine = (v: unknown): HrCardLine => line("decision", "ผลที่จะบันทึก", DECISION_TH[String(v)] ?? v);
 const markOf = (f: DecisionFacts | null | undefined): string => f?.mark ?? "gone";
 
-const SELF_KEY = "Through an API key the acting person is the key issuer (the shop owner)";
+const DECIDER = "It can change pay, so a person must always confirm it in the app and that person is the decider";
 const CHAIN_EN = "A request that is routed through an approval chain is refused with code=IN_APPROVAL_CHAIN in hint: decide it on the Approvals page (approval_decide).";
 
 // ═════════════ รหัสของคำปฏิเสธที่บริการคืนเป็นข้อความ ═════════════
@@ -90,12 +92,13 @@ const leavesDecide = defineHrOp({
   path: "/leaves/{leaveId}/decision",
   kind: "write",
   action: "hr.time.decide",
-  summary: `Approve or reject one PENDING leave request (same rules as the app: branch of the employee on the first leave day, leave balance, approved payroll months). ${SELF_KEY}: a leave that belongs to the issuer is refused (code=SELF_DECISION). ${CHAIN_EN} Approving a leave whose days have all become holidays cancels it (code=ZERO_DAYS_CANCELLED).`,
+  summary: `Approve or reject one PENDING leave request (same rules as the app: branch of the employee on the first leave day, leave balance, approved payroll months). ${DECIDER}: nobody decides their own leave. ${CHAIN_EN} Approving a leave whose days have all become holidays cancels it (code=ZERO_DAYS_CANCELLED).`,
   label: "ตัดสินใบลา",
   tool: { name: "hr_leaves_decide", skill: "hr_time", hint: "Read hr_leaves_list first for the leaveId." },
   hr: {
-    channel: "rest+tool",
-    tier: 2,
+    channel: "tool",
+    tier: 3,
+    risk: { level: "NORMAL", reason: "ถอนอนุมัติได้ (leaves.revoke) จนกว่าเงินเดือนของเดือนนั้นจะอนุมัติ" },
     handTool: "hr_decide_leave", // คนใช้เครื่องมือเดิม · ตัวนี้ยื่นให้คีย์เท่านั้น
     personKeys: ["hr.leave.decide"],
     params: { leaveId: { description: "Leave request id (hr_leaves_list)." } },
@@ -121,12 +124,12 @@ const leavesRevoke = defineHrOp({
   path: "/leaves/{leaveId}/revoke",
   kind: "write",
   action: "hr.time.decide",
-  summary: `Withdraw the approval of an APPROVED leave: it becomes REJECTED and the leave days go back to the balance. Refused when the month's payroll is already approved (code=PAYROLL_APPROVED) or when the leave was approved by an approval chain (code=DECIDED_BY_CHAIN). ${SELF_KEY}: the issuer's own leave is refused.`,
+  summary: `Withdraw the approval of an APPROVED leave: it becomes REJECTED and the leave days go back to the balance. Refused when the month's payroll is already approved (code=PAYROLL_APPROVED) or when the leave was approved by an approval chain (code=DECIDED_BY_CHAIN). ${DECIDER}: nobody decides their own leave.`,
   label: "ถอนอนุมัติใบลา",
   tool: { name: "hr_leaves_revoke", skill: "hr_time", risk: "DESTRUCTIVE", hint: "Only for a leave that is already APPROVED; use the decide tool for a pending one." },
   hr: {
-    channel: "rest+tool",
-    tier: 2,
+    channel: "tool",
+    tier: 3,
     personKeys: ["hr.leave.decide"],
     params: { leaveId: { description: "Id of an APPROVED leave (hr_leaves_list status=HISTORY)." } },
     target: async (c) => targetOf(await leaveOf(c, c.params.leaveId!), c.actor),
@@ -209,12 +212,13 @@ const leavesDecideBatch = defineHrOp({
   path: "/leaves/decisions",
   kind: "write",
   action: "hr.time.decide",
-  summary: `Approve or reject up to ${BATCH_MAX} PENDING leave requests with one decision. Not atomic: each leave is decided on its own and results lists every item (ok, status, code, message). partial=true when only some succeeded; when none succeeded the call is an error. ${SELF_KEY}: the issuer's own leave is refused. ${CHAIN_EN}`,
+  summary: `Approve or reject up to ${BATCH_MAX} PENDING leave requests with one decision. Not atomic: each leave is decided on its own and results lists every item (ok, status, code, message). partial=true when only some succeeded; when none succeeded the call is an error. ${DECIDER}: nobody decides their own leave. ${CHAIN_EN}`,
   label: "ตัดสินใบลาหลายใบ",
   tool: { name: "hr_leaves_decide_batch", skill: "hr_time", hint: "Read hr_leaves_list first for the ids." },
   hr: {
-    channel: "rest+tool",
-    tier: 2,
+    channel: "tool",
+    tier: 3,
+    risk: { level: "NORMAL", reason: "ถอนอนุมัติทีละใบได้ (leaves.revoke) จนกว่าเงินเดือนของเดือนนั้นจะอนุมัติ" },
     personKeys: ["hr.leave.decide"],
     target: (c) => batchTarget(c, leaveItems(c.input)),
     card: async (input, c) => [decisionLine(input.decision), ...(await batchCard(c, leaveItems(input), "leaveIds", "leaveIds"))],
@@ -255,12 +259,13 @@ const requestsDecideBatch = defineHrOp({
   path: "/requests/decisions",
   kind: "write",
   action: "hr.time.decide",
-  summary: `The manager's request inbox: decide up to ${BATCH_MAX} waiting requests of mixed types (LEAVE, CORRECTION, SWAP) with one decision. Rejecting needs a reason (3 to 200 characters; kept in the audit log, never returned). Not atomic: results lists every item. Overtime, pay adjustments and salary certificates are not accepted here. ${SELF_KEY}: requests of the issuer, and time corrections the issuer filed, are refused. ${CHAIN_EN}`,
+  summary: `The manager's request inbox: decide up to ${BATCH_MAX} waiting requests of mixed types (LEAVE, CORRECTION, SWAP) with one decision. Rejecting needs a reason (3 to 200 characters; kept in the audit log, never returned). Not atomic: results lists every item. Overtime, pay adjustments and salary certificates are not accepted here. ${DECIDER}: their own requests, and time corrections they filed, are refused. ${CHAIN_EN}`,
   label: "ตัดสินคำขอหลายรายการ",
   tool: { name: "hr_requests_decide_batch", skill: "hr_time", hint: "Use for several waiting requests at once; ids come from the matching list tools." },
   hr: {
-    channel: "rest+tool",
-    tier: 2,
+    channel: "tool",
+    tier: 3,
+    risk: { level: "NORMAL", reason: "แต่ละรายการแก้กลับได้ด้วยทางของชนิดนั้น จนกว่าเงินเดือนของเดือนนั้นจะอนุมัติ" },
     // ตัวใดตัวหนึ่งเปิดกล่องได้ — แต่ละชนิดตรวจคีย์ของตัวเองต่อรายการ (facts + บริการ)
     personKeys: ["hr.leave.decide", "hr.employee.create"],
     target: (c) => batchTarget(c, inboxItems(c.input)),
@@ -309,12 +314,13 @@ const correctionsDecide = defineHrOp({
   path: "/corrections/{correctionId}/decision",
   kind: "write",
   action: "hr.time.decide",
-  summary: `Approve or reject one PENDING time correction. Approving writes the corrected punch and recomputes the affected attendance days; if it can no longer be applied (payroll month approved, punches changed) the request is cancelled and the answer is an error whose code ends in _CANCELLED. ${SELF_KEY}: a correction of the issuer's own time, or one the issuer filed, is refused (code=SELF_DECISION). ${CHAIN_EN}`,
+  summary: `Approve or reject one PENDING time correction. Approving writes the corrected punch and recomputes the affected attendance days; if it can no longer be applied (payroll month approved, punches changed) the request is cancelled and the answer is an error whose code ends in _CANCELLED. ${DECIDER}: a correction of their own time, or one they filed, is refused. ${CHAIN_EN}`,
   label: "ตัดสินคำขอแก้เวลา",
   tool: { name: "hr_corrections_decide", skill: "hr_time" },
   hr: {
-    channel: "rest+tool",
-    tier: 2,
+    channel: "tool",
+    tier: 3,
+    risk: { level: "NORMAL", reason: "แก้กลับได้ด้วยคำขอแก้เวลาใบใหม่ จนกว่าเงินเดือนของเดือนนั้นจะอนุมัติ" },
     personKeys: ["hr.employee.create"],
     personGate: isExplicitHrDecider, // บทบาทผู้จัดการอย่างเดียวไม่พอ (correction.ts isDecider)
     params: { correctionId: { description: "Time correction request id." } },
@@ -341,12 +347,13 @@ const swapsDecide = defineHrOp({
   path: "/swaps/{swapId}/decision",
   kind: "write",
   action: "hr.time.decide",
-  summary: `Approve or reject one shift swap that the co-worker has already accepted (status PENDING). Approving moves the shifts in the roster and returns roster rule warnings (rest time, weekly hours). If the roster changed meanwhile the request is cancelled and the answer is an error whose code ends in _CANCELLED. ${SELF_KEY}: a swap in which the issuer takes part is refused (code=SELF_DECISION). ${CHAIN_EN}`,
+  summary: `Approve or reject one shift swap that the co-worker has already accepted (status PENDING). Approving moves the shifts in the roster and returns roster rule warnings (rest time, weekly hours). If the roster changed meanwhile the request is cancelled and the answer is an error whose code ends in _CANCELLED. ${DECIDER}: a swap in which they take part is refused. ${CHAIN_EN}`,
   label: "ตัดสินคำขอสลับกะ",
   tool: { name: "hr_swaps_decide", skill: "hr_time" },
   hr: {
-    channel: "rest+tool",
-    tier: 2,
+    channel: "tool",
+    tier: 3,
+    risk: { level: "NORMAL", reason: "ย้ายกะกลับได้ที่หน้าตารางกะ" },
     personKeys: ["hr.employee.create"],
     personGate: isExplicitHrDecider, // swap.ts isDecider
     params: { swapId: { description: "Shift swap request id." } },
