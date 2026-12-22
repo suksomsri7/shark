@@ -563,3 +563,68 @@ h3.6 S1.6 แดง (`logs/qc-hr-h3.6.h36a.log`): `account/api/mcp.ts` (origin/m
 
 ## RESUME (INTEGRATION · เสร็จ 22 ธ.ค. ~08:00Z)
 merge เสร็จ + ด่านปิดผ่านบน fd6aa9a67 · 3217 รันบน ZGVs4aMrNkQz8fJhWzxcB · ไม่มี `.next/cache` · reseed สะอาด · ไม่ push · ขั้นต่อไป: ผู้คุมตรวจ/ตัดสินเรื่อง push · ห้าม commit ไฟล์ oracle ที่ seed เขียนทับ
+
+## INTEGRATION 2 (22 ธ.ค. 2569) · merge origin/main fd130d54c (AI-COVERAGE ที่ปล่อยแล้ว + Leka MCP OAuth c29c13fdf + แอปมือถือ)
+**ด่านนี้รันเทียบ origin/main = `fd130d54c435d2fbb401005160c34a309e2d3313`** (ตอนจบด่าน 10:20Z origin/main ยังอยู่ที่ commit นี้ · ไม่ merge ซ้ำแม้ main จะขยับ) · **ไม่ push · ไม่ deploy · ไม่แตะ production · ไม่เปิด `.env*` · ไม่แตะทรี /root/projects/shark-acc** · หลักฐาน `/tmp/shark-acc-qc/taxopt6/SUMMARY.txt` (tag `int2-*`) · รายชื่อไฟล์ที่ไม่ใช่มือถือของ main: `int2-main-files.txt` (93 ไฟล์จาก 30 คอมมิต · อีก 42 ไฟล์อยู่ใต้ `apps/mobile`)
+คอมมิต: **9e7220a52** (merge) · d610dc8aa (ข้อสอบ OAuth ของเครื่องมือ TAXOPT2) · fe1f61b61 (หมุด HR → d610dc8aa) · คอมมิตบันทึกนี้
+
+### การ merge
+- **ไม่มีไฟล์ชน** — `member/api/tools.ts` (`summarize`: main เปลี่ยนเป็นแสดงข้อความเต็มไม่ตัด + แบบ B/อีเมล/แจ้งเตือน) · `ai/account-fence.ts` · `ai/account-ops.ts` รวมอัตโนมัติ · บรรทัดของ TAXOPT2 (S6 · N4 · S2b) และการข้าม `enabled` ของ `giftcards.settings.set` คงอยู่ (TAXOPT2-M6/M6b/M7/M9 เขียวหลัง merge)
+- ไฟล์ที่สร้างจาก generator: `--check` ผ่านทุกตัวโดยไม่ต้องสร้างใหม่ (ACCOUNT-API · MEMBER-API · POS-API · CRM-API · T7.1-coverage · MEMBER/CRM-AI-coverage) · `docs/api/MCP.md` ไม่มี generator (เขียนมือของเลน MCP — รับของ main ตามเดิม)
+- `prisma generate` รันแล้ว (client ใหม่มี `mcpOAuth*`) ก่อน typecheck
+
+### Migration
+- ฐาน QC ทรีนี้ + QC4: `migrate deploy` ใส่ `20270123100000_leka_mcp_oauth` + `20270124100000_leka_mcp_oauth_skills` (ของ main) rc 0 · `migrate status` = up to date ทั้งสองฐาน (`logs/mig-lane.log` `mig-qc4.log`)
+- ลำดับ: สองฐานนี้มี migration ของ TAXOPT2 สามตัวอยู่ก่อนแล้ว จึงพิสูจน์ทิศ "TAXOPT2 ก่อน → leka ทีหลัง" ด้วยการรันจริง (deploy ใส่ตัวที่ยังไม่มีแม้ timestamp เก่ากว่า/เท่ากับตัวที่ใส่แล้ว ไม่มีข้อผิดพลาด) · ทิศของ production ("leka ก่อน → TAXOPT2 ทีหลัง") **ไม่ได้รันจริง** (ไม่มีฐานที่มีเฉพาะ leka และห้ามสร้าง/แตะฐานอื่น) — อนุมาน: เป็นลำดับปกติของ deploy (ตามชื่อโฟลเดอร์: `…24100000_leka_mcp_oauth_skills` < `…24100000_taxopt2_giftcard_prereg_decision` < `…25100000…` < `…25110000…`) และ SQL สองชุดไม่แตะวัตถุเดียวกัน (ของ leka ไม่มี `GiftCard*` · ของ TAXOPT2 แตะเฉพาะ `GiftCard` `GiftCardTxn` + อ่าน `AccountJournalEntry`)
+
+### เครื่องมือ TAXOPT2 กับ MCP OAuth (ข้อสอบใหม่ TAXOPT2-O1–O4 ใน `scripts/qc-account-api-taxopt2.mts` · ออกการเชื่อม + โทเคนผ่าน `issueTokens` ตรง ๆ)
+| ข้อ | ผล |
+|---|---|
+| คีย์ API | A6: `account_set_vat_rounding` ที่ `/api/v1/account/mcp` · M5: ทั้งสามตัวที่ `/api/v1/mcp` ตาม scope ของคีย์ · tools/call = ข้อเสนอ (เขียวหลัง merge) |
+| O1 OAuth อ่าน + เสนอ ทุกระบบ | tools/list ของ `/api/v1/mcp` มีครบ 3 ตัว · ขอบเขต `leka:read` = ไม่มีทั้ง 3 (เป็นเครื่องมือเขียน) |
+| O2 ระบบที่เลือกต่อการเชื่อม | เลือกเฉพาะสมาชิก = มี 2 ตัวของบัตรกำนัล ไม่มี `account_set_vat_rounding` · เลือกเฉพาะบัญชี = กลับกัน |
+| O3 ปฏิเสธ | `leka:read` เรียกเขียน = `insufficient_scope` ทั้ง 3 · เรียกเครื่องมือของระบบที่การเชื่อมไม่ได้เลือก = ปฏิเสธ · ไม่มีข้อเสนอเกิด · ค่าไม่เปลี่ยน |
+| O4 เขียน = ข้อเสนอ | เรียกทั้ง 3 = ข้อเสนอ PENDING ในห้องของคนที่เชื่อม (`u~<userId>~` · ผูกกับการเชื่อม) · การ์ดยังมีข้อมูลตอนขาย/ก่อน → หลัง · ไม่มีอะไรเปลี่ยนจนเจ้าของกดยืนยัน · ยืนยันแล้วมีผล ผู้รับผิดชอบ = คนกดยืนยัน |
+taxopt2-api 18 → **22/22**
+
+### หมุด HR
+หลัง merge (`int2-pin0`): h3.6 S1.6 แดงที่ `account/mcp-pending.ts` · h3.9 S1.10 แดงที่ `core/scope.ts` · h4.3 S1.6 แดง (ไฟล์ของ main: migration/schema ของ leka · `ai/service.ts` · `crm/api/tools.ts` · hr/lifecycle ฯลฯ) — ทุกไฟล์ **ไบต์ตรงกับ origin/main fd130d54c** ⇒ ย้ายหมุดที่หก b7e26313c → **d610dc8aa** (scope base เดิม 93133f7fb · หมุดเดียว) · หลังย้าย: h3.6 64/64 · h3.9 60/60 · main-merge 11/11 · h4.3 S1.6 เขียว
+
+### ด่านปิดบน fe1f61b61 (= merge 9e7220a52 + ข้อสอบ OAuth + หมุด)
+- **typecheck ไม่ใช้แคช**: `int2-tc` (d610dc8aa) 0 error · `int2-tc2` (fe1f61b61) rc 0 · 0 error
+- **build** `next build --webpack` (ผ่าน iso.sh): rc 0 · BUILD_ID **gU7TycwN3DvLe9S6GVCFj** · `.next/cache` ลบ · 3217 รีสตาร์ตบน build นี้ /login 200
+- reseed ก่อนด่าน + reseed สะอาดตอนจบ rc 0 · ไฟล์ oracle ที่ seed เขียนทับไม่ได้ commit
+
+| กลุ่ม | ผล |
+|---|---|
+| ภาษี/บัตรกำนัล | taxopt **116/116** · taxopt-f2 45 · taxopt2-api **22/22** · qc-member-taxopt2 22/22 · posvat 61 · taxpoint 53 · salestax 59 · pp30 52 |
+| audit 1214 | a2 67 · b2 30 · fin 27 · r2 39 · rv2 62 · rv3 49 · s2a 65 · s2b 39 |
+| บัญชี V2 / API | editor ✅ · guard ✅ · openapi 26 · docs 17 · keys 55 · ai-fence 45 · ai-coverage 32 · ai-skill 33 · ai-gaps 16 · account mcp 27 · settings (ผ่าน 3217) 37 · **security 329/330 (S-M3 แดงใหม่ — ของ main)** |
+| AI-COVERAGE | qc-member-ai-coverage 41/41 · qc-crm-ai-coverage 41/41 · qc-ai-skills 24/24 · batch-a 83 · batch-b 98 · crm c1.10 67 · c2.11 47 |
+| MCP | qc-mcp-platform **77/77** · **qc-mcp-oauth 96/97 (B1.7 — ของ main)** |
+| fitness | 63/63 · hr 9/9 · pos 8/8 |
+| อื่น | pos-account 16 · restaurant-pay 19 · payroll 19 · payroll-reverse 14 · pdpa 10 |
+| QC4 HR | taxopt-f3 32 · h3.4 85 · h3.4-ytd 44 · h3.6 64 · h3.7 68 · h3.8 79 · h3.9 60 · h4.8 48 · main-merge 11 · vis-5e 143 · priv-2 47 · **h4.3 44/45 (S1.7 — แดงตามทะเบียนของชุดเอง)** |
+| QC4 POS | p2.9 62 · p2.9b 53 · p1.12 72 · hf-tx 22 |
+| ภาพ 412×915 | ผลเหมือนรอบก่อนทุกบรรทัด · ไม่มี pageerror |
+
+### แดง — จำแนก
+| ชุด | แดง | จำแนก | หลักฐาน |
+|---|---|---|---|
+| qc-crm-c3.4 | X2.2 | ฐานเดิม | AI-COVERAGE final5/final7 · INTEGRATION |
+| qc-crm-c3.8 | K.1 · S3.1 · S7.1 · S8.2 | ฐานเดิม | เดียวกัน |
+| qc-member m2.6 · m2.7 · m2.8 · m2.10 · m1.11 · m3.10 | ชุดเดิม (S1.1 S7.2 · S4.2 · S6.1 S7.x · S1.2 · S3.3 S5.2 · S3.11 S3.12 S4.3) | ฐานเดิม | TAXOPT2 gate · REVIEW-FIX gate2 · INTEGRATION |
+| qc-hr-h4.3 | S1.7 (ทุก hunk ใน ai/tools.ts ฯลฯ ต้องมีป้าย HR H4.3) | ฐานเดิม **ตามทะเบียนของชุดเอง** (ข้อนี้ลงทะเบียน RED — สรุปของชุดไม่นับเป็น off-base) · ไฟล์ที่ถูกชี้ (`ai/tool-access.ts` ฯลฯ) ไม่เปลี่ยนตั้งแต่ 93133f7fb | `logs/qc-hr-h4.3.int2-hr.log` · ชุดนี้ไม่เคยอยู่ในด่านของเลนนี้มาก่อน จึงไม่มีผลรอบก่อนให้อ้าง |
+| **qc-mcp-oauth** | **B1.7** "ชุดเริ่มต้นของเจ้าของ ≤ 120 เครื่องมือ" — ได้ 211 (ตัวเลขบนหน้า = ขนาดจริงทุกแบบ ตรงกัน · ล้มเฉพาะเพดาน 120) | **ใหม่ · ของ main (เลน MCP × AI-COVERAGE)** — ไม่ได้แก้ | สาขานี้เพิ่มเครื่องมือแค่ 3 ตัว (2 ในสกิล `members` · 1 ใน `account_tax`) ⇒ บน origin/main ล้วนค่าเดียวกัน ≥ 208 > 120 (อนุมานจากจำนวน ไม่ได้รันบนทรีของ main) · เหตุ: AI-COVERAGE เปิดเครื่องมือสมาชิก/CRM เพิ่มหลังเลน MCP ตั้งเพดานชุดเริ่มต้น |
+| **qc-acc-v2-security** | **S-M3** "ไฟล์ use server ไม่มี export ที่รับ tenantId จากผู้เรียก" — `src/app/oauth/authorize/actions.ts:skillChoicesAction` | **ใหม่ · ของ main (เลน MCP)** — ไม่ได้แก้ | ไฟล์ไบต์ตรงกับ origin/main fd130d54c · เขียวในด่าน INTEGRATION (ก่อน merge main) · ฟังก์ชันรับ `tenantId` แล้วตรวจกับ membership ของผู้ล็อกอินก่อนใช้ (อ่านโค้ดแล้ว — ดูไม่ใช่ช่องโหว่ แต่ขัดกติกาของข้อตรวจ: ต้องให้เลน MCP แก้รูปแบบหรือขอข้อยกเว้นจากผู้ดูแลข้อตรวจ) |
+ไม่มีแดงใหม่ที่เป็นของสาขานี้
+
+### ต้องให้ผู้คุมตัดสิน
+1. qc-mcp-oauth B1.7 (ชุดเริ่มต้น 211 > 120) และ qc-acc-v2-security S-M3 — ของ main/เลน MCP · ไม่ได้แก้ตามคำสั่ง · ถ้าต้องการให้สาขานี้ผ่านเขียวต้องแก้ที่ main
+2. ทิศ migration ของ production (leka ก่อน → TAXOPT2) ยืนยันด้วยการอนุมาน ไม่ได้รัน
+3. หมุด HR ชี้ d610dc8aa ของสาขานี้ (ครอบไฟล์ของ main ถึง fd130d54c ด้วย) — ถ้า main ขยับแล้วมีการ merge อีก ต้องดูหมุดอีกครั้ง
+4. ค้างจากรอบก่อน: คำถามนักบัญชีข้อ 16–20 · นับบัตรใน prod ก่อนใส่ migration (N8)
+ไม่ได้รัน (นอกรายการที่สั่ง): qc-mobile-inbox-mcp (ของ main) · m3.11 · crm c2.7 · qc-ai-actions/analyst/growth
+
+## RESUME (INTEGRATION 2 · เสร็จ 22 ธ.ค. ~10:25Z)
+merge origin/main fd130d54c เสร็จ + ด่านปิดบน fe1f61b61 · 3217 รันบน gU7TycwN3DvLe9S6GVCFj · ไม่มี `.next/cache` · reseed สะอาด · ไม่ push · **ห้าม merge origin/main ซ้ำ** (ผู้คุมสั่ง) · ห้าม commit ไฟล์ oracle ที่ seed เขียนทับ
