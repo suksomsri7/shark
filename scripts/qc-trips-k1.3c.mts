@@ -566,8 +566,9 @@ try {
     eq((await pacOf(o.orderId)).map((r) => [r.payload.reason, r.payload.slipId]), [["DUPLICATE_PAYMENT", b]], "paidAfterCancel");
   });
   await st("M-5", "ออเดอร์ยกเลิกแล้ว (ก ตัวกวาดหมดเวลา · ข ลูกค้ายกเลิก · ค ร้านยกเลิก) แล้วสลิปอนุมัติ ⇒ ไม่ฟื้น ตั๋ว VOID ที่ไม่ถูกตัด · ORDER_CANCELLED 1 ต่อออเดอร์", async () => {
-    needSetup(); const ev = await mkEvent("M5"); const a = await pubOrder(ev, 1), b = await pubOrder(ev, 1), c = await pubOrder(ev, 1); const ids = [await mkSlip({ orderId: a.orderId, expected: 35_000 }), await mkSlip({ orderId: b.orderId, expected: 35_000 }), await mkSlip({ orderId: c.orderId, expected: 35_000 })];
-    await expireHold(a.holdId); await expire(); await pb("cancelPublicOrder", C(), { token: b.token }); await svc("cancelOrderAs", as(), { unitId: uA, orderId: c.orderId }); eq([(await ordRow(a.orderId)).status, (await ordRow(b.orderId)).status, (await ordRow(c.orderId)).status], ["CANCELLED", "CANCELLED", "CANCELLED"], "ก่อน"); needBuilt();
+    needSetup(); const ev = await mkEvent("M5"); const a = await pubOrder(ev, 1), b = await pubOrder(ev, 1), c = await pubOrder(ev, 1); const ids = [await mkSlip({ orderId: a.orderId, expected: 35_000 }), "", await mkSlip({ orderId: c.orderId, expected: 35_000 })];
+    await expireHold(a.holdId); await expire(); await pb("cancelPublicOrder", C(), { token: b.token }); ids[1] = await mkSlip({ orderId: b.orderId, expected: 35_000 }); // ORACLE-EDIT r1 (MAJOR-3): ลูกค้ายกเลิกก่อนมีสลิป — มีสลิปที่ไม่ถูกปฏิเสธแล้วยกเลิกเองไม่ได้ (U-17)
+    await svc("cancelOrderAs", as(), { unitId: uA, orderId: c.orderId }); eq([(await ordRow(a.orderId)).status, (await ordRow(b.orderId)).status, (await ordRow(c.orderId)).status], ["CANCELLED", "CANCELLED", "CANCELLED"], "ก่อน"); needBuilt();
     for (const id of ids) { await deliver(id); await deliver(id); } for (const o of [a, b, c]) { await expectNotApplied(o.orderId, "CANCELLED", "ORDER_CANCELLED", "ผล"); eq(await admSt(o.orderId), ["VOID"], "ตั๋ว"); } eq(await star(ev.s, ev.types[0]), { sold: 0, held: 0 }, "ตัวนับ"); await bal(ev);
   });
   await st("M-6", "อีเวนต์ถูกยกเลิก ออเดอร์ยัง PENDING ⇒ ไม่จ่าย ไม่มีบิล · EVENT_CANCELLED 1 (M8 · MU-3)", async () => {
