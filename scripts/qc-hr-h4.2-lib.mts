@@ -2,6 +2,7 @@
 // ⚠️ Oracle under change control — builder: ask for an ORACLE-EDIT (check id · exact hunk · reason), never edit.
 import { existsSync } from "node:fs";
 import { mmFileAccepts } from "./qc-hr-main-merge-set.mjs"; // ORACLE-EDIT (HR MAIN-MERGE · controller R5) 4 Dec ▸ "main-merge port set" ◂
+import { retiredAt, retiredLine } from "./qc-hr-retired.mjs"; // ORACLE-EDIT (HRAPI-INT) 22 Dec ▸ register of retired scope judges ◂
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 import {
@@ -134,7 +135,8 @@ export function runStatic(chk: Chk, ck: Ck, BASE: string, IN_BASE: boolean): voi
     const files = [F.posRep, F.posIdx, F.fit, F.ov, F.ros, F.rosPage, F.setPage, F.vis];
     const need = [F.posRep, F.posIdx, F.fit, F.ov, F.ros];
     const bad: string[] = [];
-    for (const f of files.filter((x) => !mmFileAccepts(x))) { /* ORACLE-EDIT (HR MAIN-MERGE · controller R5) 4 Dec ▸ S1.7: fitness.mts as resolved at the merge (main's F5 baseline + calendar edges) is main's hunk set ◂ */
+    const retFit = retiredAt("qc-hr-h4.2", "S1.7.fitness"); if (retFit) console.log(retiredLine(retFit)); /* ORACLE-EDIT (HRAPI-INT) 22 Dec ▸ S1.7: fitness.mts only ◂ */
+    for (const f of files.filter((x) => !(retFit && x === F.fit) && !mmFileAccepts(x))) { /* ORACLE-EDIT (HR MAIN-MERGE · controller R5) 4 Dec ▸ S1.7: fitness.mts as resolved at the merge (main's F5 baseline + calendar edges) is main's hunk set ◂ */
       const hs = diffHunks(BASE, f);
       if (!hs) {
         bad.push(`${f}:git`);
