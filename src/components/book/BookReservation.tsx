@@ -1,17 +1,18 @@
 // components/book/BookReservation.tsx — หน้าการจองของลูกค้า: จ่าย (QR ยอดล็อก) / วอเชอร์ + สิ่งที่ต้องทำ / หมดเวลา / ยกเลิก / จบแล้ว (ภาพ 01ง · 07) · RUN TRIPS W1.2a
 // แสดงผลเท่านั้น: สถานะ · ยอด · เวลา "โอนภายใน" · QR มาจากตัวโหลดทั้งหมด (ตัวโหลดตัดสินว่าออก QR ได้ไหม) — ไม่มีนาฬิกา/การคิดเงินในไฟล์นี้
+// TRIPS L1.5b2 ▸ การจองเรือ (`vm.cabins` มีค่า · ภาพ 03ข ง): เคบิน · ช่วงวัน · งวดทุกงวดพร้อมสภาพ · ถ้อยคำเคบิน — เลยกำหนดไม่สื่อว่าเคบินหลุด (OQ282) · ไม่สัญญาเตือน (Q9) ◂
 // ไม่สัญญาสิ่งที่ระบบทำไม่ได้: ไม่มี "ยืนยันอัตโนมัติ" · ไม่อ้างว่าส่งใบเสร็จแล้ว (OQ21)
 import type { ReactNode } from "react";
 import { formatYmd } from "@/components/trips/trips-shared";
-import type { BookDepCancelVM, BookReservationVM } from "@/lib/platform/trips-book-core";
+import type { BookDepCancelVM, BookResDueVM, BookReservationVM } from "@/lib/platform/trips-book-core";
 import type { BookLocale } from "@/lib/platform/trips-public-core";
 import { BookCancelRows } from "./BookCheckout";
 import { BookUntranslated } from "./BookContent";
 import { BookFull } from "./BookFull"; // TRIPS W1.4a ▸ ◂
-import { BookLines, BookShopBox, BookSteps, bookContactText, bookReachText } from "./BookFlowParts";
+import { BookCabinLine, BookLaCancel, BookLines, BookShopBox, BookSteps, bookContactText, bookLaDeparts, bookReachText } from "./BookFlowParts";
 import { bookMoney } from "./BookPrices";
 import { BookShell } from "./BookShell";
-import { bookDateNames, bookT } from "./book-i18n";
+import { bookDateNames, bookRangeText, bookT } from "./book-i18n";
 
 type Frame = { locale: BookLocale; homeHref: string; langHrefs: { th: string; en: string } };
 const BOX = "flex flex-col gap-3 rounded-2xl border bg-[color:var(--color-surface)] p-5";
@@ -22,11 +23,13 @@ export function BookReservation({ vm, frame, selfTop, selfManage }: { vm: BookRe
   const t = bookT(vm.locale);
   const names = bookDateNames(vm.locale);
   const pay = vm.pay;
+  const cabins = vm.cabins;
+  const la = cabins !== undefined;
   const ex = vm.expired ?? null;
   return (
     <BookShell brand={vm.brand} locale={vm.locale} homeHref={frame.homeHref} langHrefs={frame.langHrefs}>
       <div data-testid="book-res" data-state={vm.state} data-depcancel={vm.depCancel?.state} className="mx-auto flex w-full max-w-[640px] flex-col gap-5">
-        <BookSteps current={vm.state === "PAY" ? "pay" : "done"} locale={vm.locale} />
+        <BookSteps current={vm.state === "PAY" ? "pay" : "done"} locale={vm.locale} la={la} />
         <header className={BOX}>
           <p data-testid="book-res-code" className="text-xl font-semibold">
             {t("res.code", { code: vm.code })}
@@ -34,9 +37,18 @@ export function BookReservation({ vm, frame, selfTop, selfManage }: { vm: BookRe
           <div>
             <p className="break-words text-base font-semibold">{vm.product.title.text}</p>
             {vm.product.title.fallback ? <BookUntranslated locale={vm.locale} /> : null}
-            <p className="text-sm text-[color:var(--color-ink-soft)]">
-              {formatYmd(vm.date, names)} · {vm.timeText}
-            </p>
+            {cabins ? (
+              <>
+                <p className="text-sm text-[color:var(--color-ink-soft)]">
+                  <span data-testid="book-trip-dates">{bookRangeText(vm.date, vm.endDate ?? null, vm.locale, true)}</span> · {bookLaDeparts(vm.timeText, vm.locale)}
+                </p>
+                <BookCabinLine cabins={cabins} locale={vm.locale} testId="book-res-cabins" className="text-sm" />
+              </>
+            ) : (
+              <p className="text-sm text-[color:var(--color-ink-soft)]">
+                {formatYmd(vm.date, names)} · {vm.timeText}
+              </p>
+            )}
             {vm.link?.agentName ? (
               <p data-testid="book-res-agent" className="text-sm text-[color:var(--color-ink-soft)]">
                 {t("res.agent", { agent: vm.link.agentName })}
@@ -76,7 +88,7 @@ export function BookReservation({ vm, frame, selfTop, selfManage }: { vm: BookRe
               </>
             ) : pay && pay.unavailable === "TOO_LATE" ? (
               <p data-testid="book-pay-too-late" role="alert" className={`${NOTE} border-[color:var(--color-danger)] text-[color:var(--color-danger)]`}>
-                {t("res.pay.tooLate")}
+                {t(la ? "la.payTooLate" : "res.pay.tooLate")}
               </p>
             ) : pay && pay.unavailable === "NOTHING_DUE" ? (
               <p data-testid="book-pay-nothing-due" className={NOTE}>
@@ -95,7 +107,7 @@ export function BookReservation({ vm, frame, selfTop, selfManage }: { vm: BookRe
                 {t("res.pay.unavailable")}
               </p>
             )}
-            {vm.holdUntilLocal ? <p className="text-sm text-[color:var(--color-muted)]">{t("res.pay.holdUntil", { time: vm.holdUntilLocal })}</p> : null}
+            {vm.holdUntilLocal ? <p className="text-sm text-[color:var(--color-muted)]">{t(la ? "la.holdUntil" : "res.pay.holdUntil", { time: vm.holdUntilLocal })}</p> : null}
             <p className="text-sm text-[color:var(--color-muted)]">{t("checkout.receiptNote")}</p>
           </section>
         ) : null}
@@ -106,31 +118,34 @@ export function BookReservation({ vm, frame, selfTop, selfManage }: { vm: BookRe
             <img data-testid="book-voucher-qr" src={vm.voucher.qrSvgDataUrl} alt={t("res.voucher.title")} className="mx-auto h-56 w-56 rounded-xl border bg-white p-2" />
             <p className="text-center text-sm text-[color:var(--color-ink-soft)]">{t("res.voucher.qrNote")}</p>
             <div className="flex items-baseline justify-between gap-3 border-t pt-3 text-sm">
-              <span>{t("res.pay.paid", { amount: bookMoney(t, vm.paidSatang) })}</span>
+              {/* มัดจำ 0% ของเรือ: ยังไม่มีเงิน ⇒ ไม่แสดง "จ่ายแล้ว ฿0.00" */}
+              {la && vm.paidSatang === 0 ? null : <span>{t("res.pay.paid", { amount: bookMoney(t, vm.paidSatang) })}</span>}
               <span className="tabular-nums">{t("res.pay.outstanding", { amount: bookMoney(t, vm.outstandingSatang) })}</span>
             </div>
           </section>
         ) : null}
 
+        {la && vm.dues && (vm.state === "PAY" || vm.state === "VOUCHER") && !vm.depCancel ? <BookResDues dues={vm.dues} vm={vm} /> : null}
+
         {vm.state === "EXPIRED" ? (
           <section data-testid="book-res-expired" role="status" className={BOX}>
             {/* TRIPS W1.4a ▸ เกิดอะไร · เงินอยู่ไหน · ทำอะไรต่อ (ใบสั่ง W1.4 §4.2 · ลิงก์ GET ไม่ต้องมี JS · ไม่สัญญาระยะเวลา OQ76) ◂ */}
-            <h1 className="text-lg font-semibold">{t(ex ? "res.expiredTitle" : "res.expired")}</h1>
-            {ex?.heldUntilLocal && ex.heldUntilDate ? <p data-testid="book-res-expired-when" className="text-base">{t("res.expiredWhen", { time: ex.heldUntilLocal, date: formatYmd(ex.heldUntilDate, names) })}</p> : null}
-            {ex && vm.paidSatang === 0 ? <p data-testid="book-res-expired-money" className="text-base">{t("res.expiredMoney")}</p> : null}
+            <h1 className="text-lg font-semibold">{t(la ? "la.expiredTitle" : ex ? "res.expiredTitle" : "res.expired")}</h1>
+            {ex?.heldUntilLocal && ex.heldUntilDate ? <p data-testid="book-res-expired-when" className="text-base">{t(la ? "la.resExpiredWhen" : "res.expiredWhen", { time: ex.heldUntilLocal, date: formatYmd(ex.heldUntilDate, names) })}</p> : null}
+            {ex && vm.paidSatang === 0 ? <p data-testid="book-res-expired-money" className="text-base">{t(la ? "la.resExpiredMoney" : "res.expiredMoney")}</p> : null}
             {/* TRIPS W1.4b2 Q3 ▸ มีก้อนเงินหลังหมดเวลา ⇒ ไม่บอกที่ว่างของรอบเดิม (ภาพ 25) ◂ */}
             {ex?.now && !ex.late && (ex.open || ex.now.state === "FULL" || ex.now.state === "CLOSED") ? (
               <p data-testid="book-res-expired-now" data-state={ex.now.state} className="text-base font-semibold">
-                {ex.now.state === "CLOSED" ? t("res.expiredNowClosed") : ex.now.state === "FULL" ? t("res.expiredNowFull") : t("res.expiredNowOpen", { n: ex.now.left })}
+                {ex.now.state === "CLOSED" ? t("res.expiredNowClosed") : ex.now.state === "FULL" ? t("res.expiredNowFull") : t(la ? "la.resNowOpen" : "res.expiredNowOpen", { n: ex.now.left })}
               </p>
             ) : null}
             {ex?.rehold ? (
               <div data-testid="book-res-rehold" className="flex flex-col gap-2">
-                {ex.rehold.partial ? <p data-testid="book-res-rehold-partial" className={`${NOTE} border-[color:var(--color-danger)]`}>{t("res.reholdPartial")}</p> : null}
+                {ex.rehold.partial ? <p data-testid="book-res-rehold-partial" className={`${NOTE} border-[color:var(--color-danger)]`}>{t(la ? "la.resPartial" : "res.reholdPartial")}</p> : null}
                 <a href={ex.rehold.href} className="inline-flex min-h-12 w-full items-center justify-center rounded-xl bg-[color:var(--color-accent)] px-5 text-base font-semibold text-[color:var(--color-accent-fg)]">
-                  {t("res.reholdSubmit")}
+                  {t(la ? "la.again" : "res.reholdSubmit")}
                 </a>
-                <p className="text-sm text-[color:var(--color-ink-soft)]">{t("res.reholdNote")}</p>
+                <p className="text-sm text-[color:var(--color-ink-soft)]">{t(la ? "la.resAgainNote" : "res.reholdNote")}</p>
               </div>
             ) : null}
             {/* TRIPS W1.4b2 ▸ ร้านรับเงินที่โอนหลังหมดเวลาแล้ว: ได้รับ · สถานะคืน · ติดต่อร้าน (แทนก้อน "โอนไปแล้ว?" · ไม่มีปุ่ม/ฟอร์ม · ไม่มีเลขอ้างอิง/เหตุ) ◂ */}
@@ -194,7 +209,7 @@ export function BookReservation({ vm, frame, selfTop, selfManage }: { vm: BookRe
 
         <section className={BOX}>
           <h2 className="text-base font-semibold">{t("res.lines")}</h2>
-          <BookLines lines={vm.lines} locale={vm.locale} />
+          <BookLines lines={vm.lines} locale={vm.locale} la={la} />
           <div className="flex items-baseline justify-between gap-3 border-t pt-3">
             <span className="text-base font-semibold">{t("summary.total")}</span>
             <span className="text-lg font-semibold tabular-nums">{bookMoney(t, vm.totalSatang)}</span>
@@ -202,13 +217,13 @@ export function BookReservation({ vm, frame, selfTop, selfManage }: { vm: BookRe
         </section>
 
         {/* TRIPS W1.4b2 Q-B4 ▸ มีเงินหลังหมดเวลา ⇒ ไม่แสดงตาราง % คืน (ไม่ใช่กติกาของเงินนี้) ◂ */}
-        {vm.expired?.late || vm.depCancel ? null : (
+        {vm.expired?.late || vm.depCancel || (la && !vm.cancelRows.length && !vm.cancelUntil.length) ? null : (
         <section className={BOX}>
-          <BookCancelRows rows={vm.cancelRows} locale={vm.locale} />
+          {la ? <BookLaCancel rows={vm.cancelRows} locale={vm.locale} bare /> : <BookCancelRows rows={vm.cancelRows} locale={vm.locale} />}
           {vm.cancelUntil.length ? (
             <ul data-testid="book-cancel-until" className="flex flex-col gap-1 text-sm">
               {vm.cancelUntil.map((c, i) => (
-                <li key={i}>{t("cancel.until", { date: formatYmd(c.date, names), pct: c.pct })}</li>
+                <li key={i}>{t(la ? "la.cancelUntil" : "cancel.until", { date: formatYmd(c.date, names), pct: c.pct })}</li>
               ))}
             </ul>
           ) : null}
@@ -251,6 +266,49 @@ function BookDepCancel({ dc, vm }: { dc: BookDepCancelVM; vm: BookReservationVM 
         </p>
       ) : null}
       {dc.state !== "AGENT" ? <p data-testid="book-res-depcancel-ask" className="text-sm text-[color:var(--color-ink-soft)]">{reach ? k("ask", { contact: reach, code: vm.code }) : k("askNoContact", { code: vm.code })}</p> : null}
+    </section>
+  );
+}
+
+/** สภาพงวด → ข้อความ (คีย์ตรงตัว · สภาพที่ไม่รู้จัก ⇒ ไม่แสดง) */
+const DUE_STATE_KEY: Record<string, string> = { PAID: "la.duePaid", OPEN: "la.dueOpen", PARTLY_PAID: "la.duePart", OVERDUE: "la.dueOverdue", WAIVED: "la.dueWaived" };
+const DUE_OWING = new Set(["OPEN", "PARTLY_PAID", "OVERDUE"]);
+/** TRIPS L1.5b2 ▸ กำหนดจ่ายของการจองเรือ: งวดจริงของการจอง (ยอด · จ่ายแล้ว · สภาพ จาก VM) · งวดยอด 0 ไม่แสดง · ยังไม่มีปุ่ม/QR จ่ายงวดถัดไป (L1.6) ⇒ บอกให้จ่ายกับร้าน ◂ */
+function BookResDues({ dues, vm }: { dues: BookResDueVM[]; vm: BookReservationVM }) {
+  const t = bookT(vm.locale);
+  const names = bookDateNames(vm.locale);
+  const full = !dues.some((d) => d.kind === "DEPOSIT"); // ดูจากข้อมูลดิบ (มัดจำ 0% ยังมีแถว DEPOSIT ⇒ ยอดนี้คือ "ส่วนที่เหลือ" ไม่ใช่จ่ายเต็ม)
+  const shown = dues.filter((d) => (d.amountSatang > 0));
+  if (!shown.length) return null;
+  const owing = shown.some((d) => DUE_OWING.has(d.state));
+  const reach = bookReachText(vm.shop);
+  return (
+    <section data-testid="book-res-dues" className={BOX}>
+      <h2 className="text-lg font-semibold">{t("la.schedule")}</h2>
+      <ul className="flex flex-col gap-3 rounded-xl bg-[color:var(--color-surface-2)] px-3 py-2.5">
+        {shown.map((d, i) => {
+          const balance = d.kind !== "DEPOSIT" && !full;
+          const key = DUE_STATE_KEY[d.state];
+          const tone = d.state === "PAID" ? "text-[color:var(--color-tag-green)]" : d.state === "OVERDUE" ? "text-[color:var(--color-danger)]" : "text-[color:var(--color-ink-soft)]";
+          const paid = t("la.duePart", { paid: bookMoney(t, d.paidSatang) });
+          return (
+            <li key={i} data-testid={`book-res-due-${i}`} data-kind={d.kind} data-state={d.state} className="flex items-baseline justify-between gap-3 text-sm">
+              <div className="min-w-0">
+                <div>{t(balance ? "la.balance" : full ? "la.dueFull" : "la.dueDeposit")}</div>
+                {balance ? <div className="text-[color:var(--color-muted)]">{t("la.dueBy", { date: formatYmd(d.dueLocal, names, false) })}</div> : null}
+                {d.state === "OVERDUE" && d.paidSatang > 0 ? <div className="font-semibold tabular-nums text-[color:var(--color-ink-soft)]">{paid}</div> : null}
+                {key ? <div className={`font-semibold tabular-nums ${tone}`}>{d.state === "PARTLY_PAID" ? paid : t(key)}</div> : null}
+              </div>
+              <span className="shrink-0 font-semibold tabular-nums">{bookMoney(t, d.amountSatang)}</span>
+            </li>
+          );
+        })}
+      </ul>
+      {vm.state === "VOUCHER" && owing ? (
+        <p data-testid="book-res-balance-how" className="break-words text-sm">
+          {reach ? t("la.balanceHow", { contact: reach, code: vm.code }) : t("la.balanceHowBare", { code: vm.code })}
+        </p>
+      ) : null}
     </section>
   );
 }

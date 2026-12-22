@@ -11,7 +11,7 @@ import type { SellCtx } from "@/lib/core/sellable";
 import { normalizePartyPhone } from "@/lib/modules/party";
 import { bookerPhoneKey, typedBookerOf } from "./booking-view-core";
 import { listAvailability } from "./capacity-service";
-import { hhmm, normalizeTimezone, utcToLocal } from "./departures-core";
+import { hhmm, normalizeTimezone, stopSellBlocks, utcToLocal } from "./departures-core";
 import { localize, type I18n, type I18nText } from "./products-core";
 import { unitDb } from "./resources";
 
@@ -28,6 +28,8 @@ export type BookDepartureRow = {
   productId: string;
   optionId: string | null;
   localDate: string;
+  /** TRIPS L1.5b2 ▸ วันสุดท้ายของทริป (เวลาร้านของ endsAt · ทริปเรือหลายคืน) ◂ */
+  endDate: string;
   startsAt: string;
   startTime: string;
   timeText: string;
@@ -167,6 +169,7 @@ export async function loadBookDeparture(ref: { tenantId: string; unitId: string;
     productId: d.productId,
     optionId: d.optionId,
     localDate: ymdOf(d.localDate),
+    endDate: utcToLocal(tz, d.endsAt).ymd,
     startsAt: d.startsAt.toISOString(),
     startTime: local(tz, d.startsAt),
     timeText: timeTextOf(tz, d.startsAt, d.endsAt),
@@ -438,6 +441,22 @@ export async function loadBookBerthRange(ref: { tenantId: string; unitId: string
   }
   return out;
 }
+/**
+ * TRIPS L1.5b2 ▸ เดือนแรกหลัง `after` (YYYY-MM-DD) ที่มีรอบเรือซึ่งยังขายหน้าเว็บได้ ⇒ "YYYY-MM" · ไม่มี ⇒ null · คำสั่งเดียว
+ * ข้าม: ไม่มีผัง · ไม่ใช่ OPEN/GUARANTEED · ตัวเลือกปิด · เลย cutoffAt (ช่องทางที่ปิดช้าสุด) · หยุดขายช่องทาง WEB (stopSellBlocks ตัวเดียวกับด่านขาย)
+ * เวลาปิดรับเฉพาะช่องทาง WEB (ค่าตั้งต่อรอบ) ไม่ตรวจที่นี่ (ต้องอ่านค่าตั้งเพิ่ม) — ที่ว่าง/ปิดรับจริงตัดสินที่ loadBookBerthRange ◂
+ */
+export async function findFirstBerthMonth(ref: { tenantId: string; unitId: string; productId: string }, after: string, now: Date): Promise<string | null> {
+  const { tenantId, unitId, productId } = ref;
+  const rows = await dbOf(tenantId, unitId).$queryRaw<{ m: string; stopSell: unknown }[]>`
+    SELECT to_char(d."localDate", 'YYYY-MM') AS "m", d."stopSell" FROM "TripDeparture" d LEFT JOIN "TripOption" o ON o."id" = d."optionId" AND o."tenantId" = d."tenantId"
+    WHERE d."productId" = ${productId} AND d."tenantId" = ${tenantId} AND d."unitId" = ${unitId} AND d."deckPlanVersionId" IS NOT NULL
+      AND d."status" IN ('OPEN', 'GUARANTEED') AND (d."optionId" IS NULL OR o."active") AND d."localDate" > ${after}::date AND (d."cutoffAt" IS NULL OR d."cutoffAt" > ${now})
+    ORDER BY d."localDate", d."id" LIMIT ${FIRST_MONTH_SCAN}`;
+  return rows.find((r) => !stopSellBlocks(r.stopSell, "WEB", null, now))?.m ?? null;
+}
+/** เพดานรอบที่ไล่หาเดือนแรก (มากกว่ารอบเรือหนึ่งปีของสินค้าเดียว) */
+const FIRST_MONTH_SCAN = 400;
 
 /**
  * TRIPS L1.5a2 ▸ ก้อนเรือของหน้าการจอง (ใบ L1.5 §2.6) — คำสั่งเดียว:

@@ -1,17 +1,17 @@
 // components/book/BookFlowParts.tsx — ชิ้นส่วนร่วมของเส้นจอง (ขั้นตอน · ผู้ขาย · บรรทัดราคา · กล่องผิดพลาด · ช่องซ่อนของฟอร์ม) · RUN TRIPS W1.2a
 // แสดงผลเท่านั้น: ทุกยอดเป็นสตางค์จำนวนเต็มจาก VM (บริการราคา/snapshot) จัดรูปด้วย formatBaht ผ่าน bookMoney — ไฟล์นี้ไม่บวก/คูณ/ปัดเงิน
-import type { BookDueVM, BookErrorCode, BookFormField, BookLineVM, BookShopInfo, BookSummaryVM } from "@/lib/platform/trips-book-core";
+import type { BookCabinLineVM, BookDueVM, BookErrorCode, BookFormField, BookLineVM, BookShopInfo, BookSummaryVM } from "@/lib/platform/trips-book-core";
 import type { BookLocale } from "@/lib/platform/trips-public-core";
 import { shopLang } from "./BookContent";
 import { bookMoney } from "./BookPrices";
 import { formatYmd } from "@/components/trips/trips-shared";
-import { bookDateNames, bookT } from "./book-i18n";
+import { bookDateNames, bookNights, bookT } from "./book-i18n";
 
 export const BOOK_STEP_KEYS = ["select", "details", "pay", "done"] as const;
 export type BookStepKey = (typeof BOOK_STEP_KEYS)[number];
 
-/** แถบขั้นตอน 4 ขั้น (ภาพ 01) — ขั้นปัจจุบันมี aria-current */
-export function BookSteps({ current, locale }: { current: BookStepKey; locale: BookLocale }) {
+/** แถบขั้นตอน 4 ขั้น (ภาพ 01) — ขั้นปัจจุบันมี aria-current · `la` = ทางเรือ (ขั้นแรก "เลือกเคบิน") */
+export function BookSteps({ current, locale, la }: { current: BookStepKey; locale: BookLocale; la?: boolean }) {
   const t = bookT(locale);
   const at = BOOK_STEP_KEYS.indexOf(current);
   return (
@@ -20,7 +20,7 @@ export function BookSteps({ current, locale }: { current: BookStepKey; locale: B
         {BOOK_STEP_KEYS.map((k, i) => (
           <li key={k} aria-current={i === at ? "step" : undefined} className="flex flex-col gap-1">
             <span className={`h-1 rounded-full ${i <= at ? "bg-[color:var(--color-ink)]" : "bg-[color:var(--color-surface-3,#e5e7eb)]"}`} />
-            <span className={`text-sm ${i === at ? "break-words font-semibold" : "truncate text-[color:var(--color-muted)]"}`}>{t(`steps.${k}`)}</span>
+            <span className={`text-sm ${i === at ? "break-words font-semibold" : "truncate text-[color:var(--color-muted)]"}`}>{la && k === "select" ? t("la.stepSelect") : t(`steps.${k}`)}</span>
           </li>
         ))}
       </ol>
@@ -138,26 +138,50 @@ export function BookSchedule({ schedule, locale }: { schedule: BookSummaryVM["sc
   );
 }
 
-/** ยอดของแถบล่างหน้าเรือ: ที่ต้องจ่ายวันนี้ + ยอดรวม · ไม่มีงวดวันนี้ ⇒ ยอดรวม */
-export function BookPayNow({ summary, locale }: { summary: BookSummaryVM; locale: BookLocale }) {
+/** มียอดต้องจ่ายวันนี้ไหม (มัดจำ 0% ⇒ ไม่มี — ปุ่มยืนยันต้องไม่พูดว่าไปหน้าจ่ายเงิน) */
+export const bookPaysToday = (summary: BookSummaryVM): boolean => todayDue(summary.schedule) !== null;
+
+/** ยอดของแถบล่างหน้าเรือ: ที่ต้องจ่ายวันนี้ + ยอดรวม · ไม่มีงวดวันนี้ ⇒ ยอดรวม · `row` = แถวเหนือปุ่มของหน้ายืนยัน (ภาพ 03ข) */
+export function BookPayNow({ summary, locale, row }: { summary: BookSummaryVM; locale: BookLocale; row?: boolean }) {
   const t = bookT(locale);
   const due = todayDue(summary.schedule);
   return (
-    <div className="flex flex-col">
-      <span data-testid="book-bar-label" className="text-sm text-[color:var(--color-ink-soft)]">
+    <div className={row ? "flex items-baseline justify-between gap-3 rounded-xl bg-[color:var(--color-surface-2)] px-3 py-2.5" : "flex flex-col"}>
+      <span data-testid="book-bar-label" className={`text-sm text-[color:var(--color-ink-soft)] ${row ? "min-w-0" : ""}`}>
         {!due ? t("summary.total") : due.kind === "DEPOSIT" ? t("la.barDeposit", { total: bookMoney(t, summary.totalSatang) }) : t("la.barFull")}
       </span>
-      <span data-testid="book-bar-amount" className="text-lg font-semibold tabular-nums">{due ? bookMoney(t, due.amountSatang) : bookMoney(t, summary.totalSatang)}</span>
+      <span data-testid="book-bar-amount" className={`text-lg font-semibold tabular-nums ${row ? "shrink-0" : ""}`}>{due ? bookMoney(t, due.amountSatang) : bookMoney(t, summary.totalSatang)}</span>
     </div>
   );
 }
 
-/** ตารางยกเลิกของหน้าเรือ (ถ้อยคำ "ของยอดที่จ่ายแล้ว") — ไม่มีบรรทัด ⇒ ไม่แสดงทั้งส่วน */
-export function BookLaCancel({ rows, locale }: { rows: BookSummaryVM["cancelRows"]; locale: BookLocale }) {
+/** "4 คืน · ออกเรือ 08:00" ของทริปเรือ */
+export function bookLaTimes(date: string, endDate: string | null, timeText: string, locale: BookLocale): string {
+  const t = bookT(locale);
+  const nights = bookNights(date, endDate);
+  return [nights ? t("la.nights", { n: nights }) : "", bookLaDeparts(timeText, locale)].filter(Boolean).join(" · ");
+}
+/** "ออกเรือ 08:00" (ส่วนก่อน "–" ของช่วงเวลา) */
+export const bookLaDeparts = (timeText: string, locale: BookLocale): string => bookT(locale)("la.departs", { time: timeText.split("–")[0] ?? timeText });
+
+/** "เคบิน D1, D3 · ดีลักซ์" (หนึ่งการจอง = ประเภทเดียว) — ไม่มีเคบิน ⇒ ไม่แสดง */
+export function BookCabinLine({ cabins, locale, testId, className }: { cabins: BookCabinLineVM[]; locale: BookLocale; testId?: string; className: string }) {
+  const t = bookT(locale);
+  const first = cabins[0];
+  if (!first) return null;
+  return (
+    <p data-testid={testId} lang={shopLang(first.typeName, locale)} className={`break-words ${className}`}>
+      {t("la.cabinLine", { codes: cabins.map((c) => c.code).join(", "), type: first.typeName.text ?? "" })}
+    </p>
+  );
+}
+
+/** ตารางยกเลิกของหน้าเรือ (ถ้อยคำ "ของยอดที่จ่ายแล้ว") — ไม่มีบรรทัด ⇒ ไม่แสดงทั้งส่วน · `bare` = อยู่ในกล่องของตัวเอง (ไม่มีเส้นคั่น) */
+export function BookLaCancel({ rows, locale, bare }: { rows: BookSummaryVM["cancelRows"]; locale: BookLocale; bare?: boolean }) {
   const t = bookT(locale);
   if (!rows.length) return null;
   return (
-    <section data-testid="book-cancel" className="border-t pt-4">
+    <section data-testid="book-cancel" className={bare ? undefined : "border-t pt-4"}>
       <h2 className="text-base font-semibold">{t("cancel.title")}</h2>
       <ul className="mt-2 flex flex-col gap-1.5 text-sm text-[color:var(--color-ink-soft)]">
         {rows.map((r, i) => (

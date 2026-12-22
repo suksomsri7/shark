@@ -451,6 +451,8 @@ export type BookLiveaboardVM = {
   /** เงื่อนไขยกเลิกของรอบที่เลือก (จากใบเสนอที่คิดราคาในผัง) · ยังไม่เลือกรอบ/คิดใบเสนอไม่ได้ ⇒ [] (จอซ่อนทั้งส่วน) */
   cancelRows: BookCancelRow[];
   month: string;
+  /** TRIPS L1.5b2 ▸ เปิดโดยไม่ระบุเดือน/วัน และเดือนนี้ไม่มีรอบให้เลือก (ไม่มีรอบ/ปิดหมด) ⇒ เดือนถัดไปแรกที่มีรอบเปิดขาย · นอกนั้นไม่มีคีย์ ◂ */
+  firstMonth?: string;
   departures: BookLaDepartureVM[];
   /** รอบที่เลือก (`d` + `t` · กติกาเดียวกับ quoteBookSelection) — ไม่มี `d` ⇒ null · state CLOSED ⇒ ทุกเคบิน UNAVAILABLE (ใช้ตัวนี้ ไม่ใช่หาในรายการรอบ: `m` อาจคนละเดือนกับ `d`) */
   slot: { date: string; token: string | null; timeText: string; state: BookLaSlotState } | null;
@@ -490,6 +492,8 @@ export type BookCheckoutVM = {
   locale: BookLocale;
   product: { slug: string; title: BookText };
   date: string;
+  /** TRIPS L1.5b2 ▸ ทางเรือเท่านั้น: วันสุดท้ายของทริป (เวลาร้าน) ◂ */
+  endDate?: string;
   timeText: string;
   summary: BookSummaryVM;
   holdUntil: string;
@@ -547,6 +551,8 @@ export type BookReservationVM = {
    * · reminderDays = วันเตือนก่อนครบงวด (T16) เฉพาะเมื่อข้อความเตือนงวดถึงลูกค้าจริง (Q9 ก: เปิดชนิด paymentDue + ลูกค้าผูกแชตกับการจองแล้ว + มีงวดค้างที่ยังไม่ครบ) ไม่งั้น [] ◂
    */
   cabins?: BookCabinLineVM[];
+  /** TRIPS L1.5b2 ▸ วันสุดท้ายของทริป (เวลาร้าน) ◂ */
+  endDate?: string;
   dues?: BookResDueVM[];
   reminderDays?: number[];
 };
@@ -557,6 +563,7 @@ export type BookResDueVM = { kind: string; amountSatang: number; paidSatang: num
 
 // ═══════════════ TRIPS W1.4a ▸ หน้าการจองที่หมดเวลา (ใบสั่ง W1.4 §4.2 · ภาพ 07ข) ◂ ═══════════════
 /**
+ * TRIPS L1.5b2 ▸ การจองเรือ: now.left = จำนวนเคบินว่าง (นิยาม FREE ของผัง) ไม่ใช่เตียง · ไม่เหลือ ⇒ FULL ◂
  * heldUntil* = เวลาหมดถือล่าสุด (เวลาร้าน) · now = ที่ว่างของรอบเดิมตอนนี้ (CLOSED = ปิด/ยกเลิก/เลยปิดรับ) · rehold = ลิงก์ GET ไปหน้าสินค้าพร้อมการเลือกเดิม (มติ C-2)
  * full = ก้อนรอบเต็มของวันเดิม (เมื่อรอบเดิมเต็ม) — ไม่มี token เดิม/ข้อมูลผู้จองในลิงก์ (มติ C-3)
  */

@@ -31,6 +31,7 @@ import {
   getAvailability,
   holdTrips,
   lateStateOf, // TRIPS W1.4b ◂
+  findFirstBerthMonth, // TRIPS L1.5b2 ◂
   loadBookBerthRange, // TRIPS L1.5a2 ◂
   loadBookCabins, // TRIPS L1.5a1b ◂
   loadBookReservationLa, // TRIPS L1.5a2 ◂
@@ -139,8 +140,12 @@ export type BookFail = {
   holdLimited?: true;
   /** (หน้าการจอง · UNAVAILABLE reason PENDING) รหัสการจอง + ผู้ขาย ให้ข้อความ "ติดต่อร้าน … พร้อมรหัสการจอง" (มติ Y6) */
   pending?: { bookingCode: string; shop: BookShopInfo };
-  /** (หน้ายืนยัน · PRICE_CHANGED) ตราสินค้าของร้านสำหรับหัวหน้า "ราคาเปลี่ยน" — จอไม่แก้ร้านเอง */
+  /** (หน้ายืนยัน · PRICE_CHANGED · ทางเรือทุกผลหลังอ่านตะกร้าได้) ตราสินค้าของร้านสำหรับหัวหน้าที่จองต่อไม่ได้ — จอไม่แก้ร้านเอง */
   brand?: BookBrandVM;
+  /** TRIPS L1.5b2 ▸ (หน้ายืนยันทางเรือ · PRICE_CHANGED reason "DUE") กำหนดจ่ายใหม่จากใบเสนอล่าสุด — ยอดรวมเท่าเดิม ◂ */
+  schedule?: BookDueVM[];
+  /** TRIPS L1.5b2 ▸ (หน้ายืนยันทางเรือ · ร้านปิดรับจองออนไลน์) ผู้ขาย ให้หน้าหยุดบอกทางติดต่อ ◂ */
+  shop?: BookShopInfo;
 };
 /**
  * `nonce` = nonce ของฟอร์มถือที่ (โดเมน hold ผูกร้าน · มติ W5) — มีเมื่อมีสรุปยอด · ไม่มีกุญแจ ⇒ null
@@ -275,11 +280,14 @@ export function verifyBookVoucherQr(tenantId: string, payload: unknown): string 
 }
 
 // ═══════════════ sel (มติ R6 · R9) ═══════════════
-type SelPayload = { p: string; s: string | null; n: [string, number][]; x: [string, number][]; z: string | null; q: string; t: number; ra?: string | null; rs?: string | null /* TRIPS A1.8a ▸ รหัส ?a ?s ของหน้าที่ถือ (พาต่อตอนถือใหม่ · ไม่ใช้คิดเงิน) ◂ */; c?: string[] | null /* TRIPS L1.5a1b ▸ ref เคบินของหน้าเรือ (ไม่ใช่ id) ◂ */ };
+type SelPayload = { p: string; s: string | null; n: [string, number][]; x: [string, number][]; z: string | null; q: string; t: number; ra?: string | null; rs?: string | null /* TRIPS A1.8a ▸ รหัส ?a ?s ของหน้าที่ถือ (พาต่อตอนถือใหม่ · ไม่ใช้คิดเงิน) ◂ */; c?: string[] | null /* TRIPS L1.5a1b ▸ ref เคบินของหน้าเรือ (ไม่ใช่ id) ◂ */; g?: string | null /* TRIPS L1.5b2 ▸ ลายนิ้วมืองวดตอนถือ (scheduleMark · ทางเรือ) ◂ */ };
+/** TRIPS L1.5b2 ▸ ลายนิ้วมือของกำหนดจ่าย (ชนิด · ยอด · วันครบตามเวลาร้าน) 12 ตัว — ใช้บอกว่า "กำหนดจ่ายเปลี่ยน" ต่างจากเงื่อนไขอื่น · ไม่ใช้ตัดสินเงิน ◂ */
+const SCHEDULE_MARK_RE = /^[0-9a-f]{12}$/;
+const scheduleMark = (s: BookDueVM[] | null): string | null => s && sha256hex(JSON.stringify(s.map((d) => [d.kind, d.amountSatang, d.dueLocal]))).slice(0, 12);
 const selMac = (secret: string, tenantId: string, unitId: string, basketToken: string, part: string): string =>
   mac(secret, `trips.public.sel.v1:${tenantId}:${unitId}:${sha256hex(basketToken)}:${part}`).toString("base64url").slice(0, 22);
 function makeSel(secret: string, tenantId: string, unitId: string, basketToken: string, p: SelPayload): string {
-  const part = Buffer.from(JSON.stringify({ p: p.p, s: p.s, n: p.n, x: p.x, z: p.z, q: p.q, t: p.t, ...(p.ra ? { ra: p.ra } : {}), ...(p.rs ? { rs: p.rs } : {}), ...(p.c && p.c.length ? { c: p.c } : {}) }), "utf8").toString("base64url");
+  const part = Buffer.from(JSON.stringify({ p: p.p, s: p.s, n: p.n, x: p.x, z: p.z, q: p.q, t: p.t, ...(p.ra ? { ra: p.ra } : {}), ...(p.rs ? { rs: p.rs } : {}), ...(p.c && p.c.length ? { c: p.c } : {}), ...(p.g ? { g: p.g } : {}) }), "utf8").toString("base64url");
   return `v1.${part}.${selMac(secret, tenantId, unitId, basketToken, part)}`;
 }
 /** ตรวจลายเซ็นแล้วถอด · ผิด/ร้านอื่น/หน่วยอื่น/ตะกร้าอื่น ⇒ null (ผู้เรียกตอบ NOT_FOUND รูปเดียว) */
@@ -317,7 +325,7 @@ function readSel(secret: string, tenantId: string, unitId: string, basketToken: 
     if (!Array.isArray(j.c) || j.c.length < 1 || j.c.length > BOOK_CABIN_MAX || !j.c.every((r) => typeof r === "string" && BOOK_CABIN_REF_RE.test(r)) || new Set(j.c).size !== j.c.length) return null;
     c = j.c as string[];
   }
-  return { p: j.p, s: j.s, n, x, z: j.z, q: j.q, t: j.t, ra: code(j.ra), rs: code(j.rs), c };
+  return { p: j.p, s: j.s, n, x, z: j.z, q: j.q, t: j.t, ra: code(j.ra), rs: code(j.rs), c, g: typeof j.g === "string" && SCHEDULE_MARK_RE.test(j.g) ? j.g : null };
 }
 const selectionOfSel = (p: SelPayload): BookSelection => ({ pax: p.n.map(([code, qty]) => ({ code, qty })), extras: p.x.map(([ref, qty]) => ({ ref, qty })), zone: p.z });
 
@@ -698,6 +706,15 @@ async function summaryOf(ctx: QuoteCtx, line: LineReq, cat: BookCatalog, meta: {
 function dueVMs(rows: Priced["paymentSchedule"], tz: string): BookDueVM[] {
   return rows.map((r) => ({ kind: r.kind, amountSatang: r.amountSatang, dueLocal: r.dueAtBooking ? null : utcToLocal(tz, new Date(r.dueAt)).ymd }));
 }
+/**
+ * TRIPS L1.5b2 ▸ งวดของใบเสนอทั้งใบ (quoteTrips · หนึ่งบรรทัด) ⇒ VM เดียวกับ dueVMs โดยไม่คิดราคาซ้ำ (ไม่มี SQL เพิ่ม)
+ * งวดที่ครบตอนจอง = dueAt ตรงกับเวลาคิดราคาของบรรทัด (`policyAt` · pricing-core ใส่ค่าเดียวกัน) ◂
+ */
+function quoteDueVMs(q: Extract<Awaited<ReturnType<typeof quoteTrips>>, { ok: true }>["value"], tz: string): BookDueVM[] | null {
+  const at = Date.parse(str(q.lines[0], "policyAt") ?? "");
+  if (!Number.isFinite(at)) return null; // ไม่รู้เวลาคิดราคา ⇒ แยกงวดตอนจองไม่ได้ ⇒ ไม่อ้างเรื่องกำหนดจ่าย
+  return q.paymentSchedule.map((d) => ({ kind: d.kind === "DEPOSIT" ? "DEPOSIT" : "BALANCE", amountSatang: d.amount.satang, dueLocal: Date.parse(d.dueAt) === at ? null : utcToLocal(tz, new Date(d.dueAt)).ymd }));
+}
 
 /**
  * มติ Y1: ร้านตั้งเวลาถือ WEB สั้นกว่า BOOK_HOLD_MIN_SEC (< 10 นาที) ⇒ ไม่ให้ถือตั้งแต่ต้น (ไม่ออก nonce · ไม่กินถังถือ · ไม่เรียกบริการ)
@@ -960,7 +977,11 @@ export async function loadBookLiveaboardVM(input: { shop: unknown; productSlug: 
     const [{ info }, brand, product] = await Promise.all([shopInfoOf(o.shop, o.unit.id, o.now), bookBrandOf(o.shop), laContentOf(o, locale)]);
     if (!product) return NOT_FOUND();
     const vm: BookLiveaboardVM = { shop: info, brand, locale, product, tz: { name: o.unit.tz, offsetMin: offsetMinOf(o.unit.tz, o.now) }, cancelRows: [], month, departures: laDeparturesOf(o.shop.tenantId, range), slot: null, cabins: [], cabinTypes: [], left: 0, maxSeats: BOOK_MAX_SEATS };
-    if (d === null) return { ok: true, vm };
+    // TRIPS L1.5b2 ▸ F5: ไม่ระบุเดือน/วัน และเดือนนี้ไม่มีรอบให้เลือก ⇒ บอกเดือนแรกข้างหน้าที่มีรอบ (หน้าเปิดเดือนนั้น · `month` ความหมายเดิม) ◂
+    if (d === null) {
+      const first = str(q, "m") === null && vm.departures.every((x) => x.state === "CLOSED") ? await findFirstBerthMonth(ref, laMonthEnd(month), o.now) : null;
+      return { ok: true, vm: first ? { ...vm, firstMonth: first } : vm };
+    }
     const day = await loadBookDay(ref, d, { now: o.now, locale, berthOnly: true, freeCabins: true });
     if (!day) return fail("UNAVAILABLE");
     const chosen = chooseSlot(o.shop.tenantId, day, slotParam(q));
@@ -1113,6 +1134,7 @@ export async function startBookHold(input: { shop: unknown; productSlug: unknown
       ra: link && typeof form.a === "string" ? form.a : null,
       rs: staffUserId && typeof form.s === "string" ? form.s : null,
       c: cab ? cab.refs : null, // TRIPS L1.5a1b ▸ ref ไม่ใช่ id ◂
+      g: cab ? scheduleMark(quoteDueVMs(qt.value, o.unit.tz)) : null, // TRIPS L1.5b2 ◂
     });
     return { ok: true, basketToken, sel, expiresAt: h.value.expiresAt, shopSlug: o.shop.slug, lang };
   } catch {
@@ -1200,32 +1222,44 @@ export async function loadBookCheckout(input: { shop: unknown; basketToken: unkn
     if (isFail(h)) return h;
     const done = doneOf(h);
     if (done) return done;
+    // TRIPS L1.5b2 ▸ F3: ทางเรือ ผลที่จองต่อไม่ได้ทุกแบบพาทางกลับไปเลือกเคบิน + ตราร้าน (ทัวร์: ผลเดิมทุกคีย์) ◂
+    const stop = async (f: BookFail): Promise<BookFail> => {
+      if (!h.la || f.code === "NOT_FOUND") return f;
+      const brand = await bookBrandOf(o.shop).catch(() => null);
+      return { ...f, shopSlug: o.shop.slug, rehold: h.rehold, ...(brand ? { brand } : {}) };
+    };
     const st = await bookSaleState({ tenantId: o.shop.tenantId, unitId: h.unit.id, productId: h.dep.productId }, o.now);
-    if (st !== "OPEN") return fail("UNAVAILABLE", { shopSlug: o.shop.slug, ...(st === "BOOKING_OFF" || st === "SHOP_CONFIRMS" ? { reason: st } : {}) });
+    // ร้านปิดรับจองออนไลน์ (ไม่ใช่เรื่องเคบิน) ⇒ ทางเรือบอกเหตุ + ทางติดต่อร้านเสมอ ให้จอไม่พูดว่าเคบินหลุด
+    if (st !== "OPEN") return await stop(fail("UNAVAILABLE", { shopSlug: o.shop.slug, ...(h.la || st === "BOOKING_OFF" || st === "SHOP_CONFIRMS" ? { reason: st } : {}), ...(h.la ? { shop: (await shopInfoOf(o.shop, h.unit.id, o.now)).info } : {}) }));
     const holdUntil = holdUntilOf(h);
-    if (!holdUntil) return fail("HOLD_EXPIRED", { shopSlug: o.shop.slug, rehold: h.rehold });
+    // ทางเรือ: ที่ถือถูกปล่อย (ปุ่มเปลี่ยนเคบิน/ร้านปล่อย) ไม่ใช่หมดเวลา ⇒ เหตุ "RELEASED" (จอไม่พูดว่าหมดเวลา)
+    const released = h.la && h.basket.holds.some((x) => x.status === "RELEASED");
+    if (!holdUntil) return await stop(fail("HOLD_EXPIRED", { shopSlug: o.shop.slug, rehold: h.rehold, ...(released ? { reason: "RELEASED" } : {}) }));
     const l = await lineOfHeld(h, locale);
-    if (!l.ok) return fail("UNAVAILABLE", { shopSlug: o.shop.slug, rehold: h.rehold });
+    if (!l.ok) return await stop(fail("UNAVAILABLE", { shopSlug: o.shop.slug, rehold: h.rehold }));
     const ctx = ctxOf(o, h.unit.id, locale);
     // TRIPS A1.8a ▸ ลิงก์ของตะกร้า (ฝั่งเซิร์ฟเวอร์ · L2) — ลิงก์ใช้ไม่ได้แล้ว ⇒ ราคาตรง ≠ ราคาตอนถือ ⇒ PRICE_CHANGED (ยอดเดิม/ยอดใหม่ · OE-9) ◂
     const linkId = (await basketAttributionOf(o.shop.tenantId, h.basket.basketId))?.linkId ?? null;
     const qt = await quoteTrips(ctx, { lines: [l.line], ...(linkId ? { attribution: { linkId } } : {}) });
-    if (!qt.ok) return { ...mapService(qt, h.la), ...(qt.code === "NOT_FOUND" ? {} : { shopSlug: o.shop.slug }) };
+    if (!qt.ok) return await stop({ ...mapService(qt, h.la), ...(qt.code === "NOT_FOUND" ? {} : { shopSlug: o.shop.slug }) });
     const payable = qt.value.totals.payable.satang;
     // TRIPS A1.8b ▸ ตะกร้าผูกลิงก์แต่ใบเสนอราคาไม่มีชั้นเอเจนซี่แล้ว (ลิงก์เพิกถอน/หมดอายุ/เอเจนซี่ระงับ) ⇒ เหตุ "LINK" ให้หน้าบอกว่าส่วนลดจากลิงก์ใช้ไม่ได้แล้ว ◂
     const linkGone = linkId !== null && !qt.value.agent;
     const changed = async (): Promise<BookFail> => {
       const brand = await bookBrandOf(o.shop).catch(() => null); // อ่านตราสินค้าไม่ได้ ⇒ ยังบอกราคาเปลี่ยนได้
-      return fail("PRICE_CHANGED", { ...(brand ? { brand } : {}), heldTotalSatang: h.payload.t, totalSatang: payable, rehold: h.rehold, shopSlug: o.shop.slug, ...(linkGone ? { reason: "LINK" } : {}) });
+      // TRIPS L1.5b2 ▸ F1: ทางเรือ ยอดเท่าเดิมแต่งวดต่างจากตอนถือ ⇒ เหตุ "DUE" + งวดใหม่ (sel รุ่นเก่าไม่มีลายนิ้วมือ ⇒ ไม่อ้าง) ◂
+      const schedule = h.la && payable === h.payload.t && h.payload.g ? quoteDueVMs(qt.value, h.unit.tz) : null;
+      const due = schedule && scheduleMark(schedule) !== h.payload.g ? { reason: "DUE", schedule } : {};
+      return fail("PRICE_CHANGED", { ...(brand ? { brand } : {}), heldTotalSatang: h.payload.t, totalSatang: payable, rehold: h.rehold, shopSlug: o.shop.slug, ...(linkGone ? { reason: "LINK" } : {}), ...due });
     };
     if (qt.value.quoteId !== h.payload.q) return await changed();
     const s0 = await summaryOf(ctx, l.line, l.cat, { date: h.dep.localDate, token: h.payload.s, timeText: h.dep.timeText, tenantId: o.shop.tenantId, ...(h.la ? { tz: h.unit.tz } : {}) }, linkId, h.la);
-    if (!s0.ok) return s0.code === "NOT_FOUND" ? NOT_FOUND() : { ...s0, shopSlug: o.shop.slug };
+    if (!s0.ok) return s0.code === "NOT_FOUND" ? NOT_FOUND() : await stop({ ...s0, shopSlug: o.shop.slug });
     const s = l.cabins ? { ...s0, s: { ...s0.s, cabins: l.cabins } } : s0; // TRIPS L1.5a2 ▸ หน้าเรือ: เคบินของสรุป ◂
     if (s.s.totalSatang !== payable) return await changed();
     const bar = linkId && !linkGone ? await linkBrandOf(o.shop.tenantId, linkId) : null; // TRIPS A1.8b ▸ แถบจากตะกร้า (ไม่ใช่ URL · L2) ◂
     const nonce = issueBookFormNonce({ now: o.now, scope: { tenantId: o.shop.tenantId, purpose: "confirm" } });
-    if (!nonce) return fail("UNAVAILABLE");
+    if (!nonce) return await stop(fail("UNAVAILABLE"));
     const [{ info, licenseNo }, brand] = await Promise.all([shopInfoOf(o.shop, h.unit.id, o.now), bookBrandOf(o.shop)]);
     return {
       ok: true,
@@ -1235,6 +1269,7 @@ export async function loadBookCheckout(input: { shop: unknown; basketToken: unkn
         locale,
         product: { slug: h.dep.product.slug, title: h.dep.product.title },
         date: h.dep.localDate,
+        ...(h.la ? { endDate: h.dep.endDate } : {}), // TRIPS L1.5b2 ◂
         timeText: h.dep.timeText,
         summary: s.s,
         holdUntil,
@@ -1489,7 +1524,7 @@ export async function openBookReservation(input: { shop: unknown; token: unknown
         ...(depCancel && { outstandingSatang: 0, todo: [], cancelRows: [], cancelUntil: [] }), // TRIPS T1.6b ▸ §5.3 ◂
         depCancel,
         link: link ? { agentName: link.name } : null, // TRIPS A1.8b ◂
-        ...(laRes ?? {}), // TRIPS L1.5a2 ▸ เรือ: cabins · dues · reminderDays ◂
+        ...(laRes ? { ...laRes, endDate: dep.endDate } : {}), // TRIPS L1.5a2 ▸ เรือ: cabins · dues · reminderDays ◂ · L1.5b2 endDate
       },
     };
   } catch {
@@ -1505,7 +1540,10 @@ async function expiredVMOf(o: Opened, unit: { id: string; tz: string }, dep: Boo
   const held = row.heldUntil ? new Date(row.heldUntil) : null;
   const av = await getAvailability(ctxOf(o, unit.id, locale), { departureId: row.departureId }).catch(() => null);
   const a = av && av.ok ? av.value : null;
-  const now: BookExpiredVM["now"] = !a ? null : a.saleBlock !== null ? { state: "CLOSED", left: 0 } : { state: a.publicLeft <= 0 ? "FULL" : a.showLeft ? "LOW" : "OPEN", left: a.publicLeft };
+  const la = dep.product.productType === "LIVEABOARD";
+  // TRIPS L1.5b2 ▸ F4: การจองเรือ ⇒ นับเคบินที่ลูกค้าเลือกได้จริง (laFree เดียวกับผัง) ไม่ใช่เตียง · อ่านไม่ได้ ⇒ null (ไม่บอกที่ว่าง) ◂
+  const cabins = la && a && a.saleBlock === null ? await loadBookCabins({ tenantId, unitId: unit.id }, row.departureId, { locale }).then((rs) => rs.filter(laFree).length).catch(() => null) : null;
+  const now: BookExpiredVM["now"] = !a ? null : a.saleBlock !== null ? { state: "CLOSED", left: 0 } : la ? (cabins === null ? null : { state: cabins > 0 ? "OPEN" : "FULL", left: cabins }) : { state: a.publicLeft <= 0 ? "FULL" : a.showLeft ? "LOW" : "OPEN", left: a.publicLeft };
   const agent = row.collectMode === "AGENT" || !facts || facts.channel.startsWith("AGENT") || facts.agentAccountId !== null;
   const secret = o.secret;
   const lateState = await lateStateOf({ tenantId, unitId: unit.id }, row.bookingId).catch(() => null); // TRIPS W1.4b2 ▸ ผลเดียวใช้ทั้งซ่อนลิงก์ (เดิม) และก้อนลูกค้า (bookLateOf) ◂
@@ -1514,7 +1552,6 @@ async function expiredVMOf(o: Opened, unit: { id: string; tz: string }, dep: Boo
   // มติ D13: รายการเสริมที่พาไปได้ = ที่หน้าสินค้าเสนอจริง (optionsOf ตัวเดียวกับหน้า) · ที่หน้าไม่เสนอ (เช่นต่อวัน/ต่อคืนของทริปหลายวัน) ⇒ ไม่พา + partial
   const slot: BookDaySlot = { departureId: row.departureId, optionId: dep.optionId, optionName: { text: null, fallback: false }, startsAt: dep.startsAt, startTime: dep.startTime, timeText: dep.timeText, status: "OPEN", publicLeft: now?.left ?? 0, saleBlock: null };
   // TRIPS L1.5a1b ▸ การจองเรือ: ลิงก์ถือใหม่ = หน้าเรือ (path l/) + ref เคบินเดิมของรอบ (c) + n.* · ไม่มีเสริม/โซน/a · ไม่มีก้อนรอบเต็ม (ทางเลือกของก้อนนั้นเป็นหน้าทัวร์) ◂
-  const la = dep.product.productType === "LIVEABOARD";
   const laC = la && open ? (await loadBookingCabinIds({ tenantId, unitId: unit.id }, row.bookingId).catch(() => [] as string[])).map((id) => cabinRefOf(secret, tenantId, row.departureId, id)).sort() : [];
   if (la) {
     const lsel = open && laC.length ? reholdSelectionOf(items, { paxCodes: cat.paxTypes.filter((p) => p.active).map((p) => p.code), extras: [], zones: [], skipExtras: cat.extras.map((e) => e.id) }) : null;

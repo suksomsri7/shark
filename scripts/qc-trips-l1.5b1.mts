@@ -595,10 +595,12 @@ try {
     }, { w });
     const h = await raw(path(pr, await sel(d, []))); ok(h.s === 200 && !h.b.includes("<img src=x"), "HTML ดิบ");
   });
-  await st("B-28", "วันในอดีต/เดือนนอกช่วง ⇒ เดือนปัจจุบันที่มีทางไปต่อ (ไม่ค้างในเดือนเก่า) · ปุ่มเดือนก่อนปิดที่เดือนนี้ ปุ่มถัดไปปิดที่สุดช่วง · วันผิดในเดือนที่มีรอบ ⇒ อยู่เดือนนั้น", async () => {
+  await st("B-28", "วันในอดีต/เดือนนอกช่วง ⇒ เดือนแรกที่มีรอบ (ไม่ค้างในเดือนเก่า/เดือนนี้ที่ว่าง) · ปุ่มเดือนก่อนปิดที่เดือนนี้ ปุ่มถัดไปปิดที่สุดช่วง · วันผิดในเดือนที่มีรอบ ⇒ อยู่เดือนนั้น", async () => {
     const I = await tryImport("@/components/book/book-i18n"), PC = await tryImport("@/lib/platform/trips-public-core"), cur = inDays(0).slice(0, 7), title = (m: string) => String((I.bookMonthTitle as AnyFn)(m, "th")), last = monthOf(`${cur}-01`, num(PC.BOOK_MONTHS_AHEAD));
+    // ORACLE-EDIT L1.5 b2 r1 (ผู้คุมอนุมัติ 23 ธ.ค. 2569 · มติ m-2 แทนพฤติกรรมเดิมของ b1): ลิงก์วัน/เดือนเก่าหรือนอกช่วง เมื่อเดือนนี้ไม่มีรอบให้เลือก ⇒ เดือนแรกที่มีรอบ (เดิม: เดือนนี้ที่ว่าง)
+    const first = String((await vmOf(MAIN, {})).firstMonth ?? cur); ok(first > cur, `ฟิกซ์เจอร์: เดือนแรก ${first} ต้องหลังเดือนนี้ ${cur}`);
     const nav = async (p: Any) => [await txt(p, "book-month"), (await p.locator(`a${tid("book-month-prev")}`).count()) > 0, (await p.locator(`a${tid("book-month-next")}`).count()) > 0];
-    for (const qy of [{ d: "2020-01-01" }, { d: "2099-01-01" }, { m: "2020-01" }, { m: "9999-12" }, { m: "0000-01" }] as Rec[]) await withPage(url(MAIN, qy), async (p) => { eq(await nav(p), [title(cur), false, true], fmt(qy)); if (qy.d) ok(await has(p, "book-requested-unavailable"), "บอกว่าวันนั้นไม่มีรอบ"); });
+    for (const qy of [{ d: "2020-01-01" }, { d: "2099-01-01" }, { m: "2020-01" }, { m: "9999-12" }, { m: "0000-01" }] as Rec[]) await withPage(url(MAIN, qy), async (p) => { eq(await nav(p), [title(first), true, true], fmt(qy)); if (qy.d) ok(await has(p, "book-requested-unavailable"), "บอกว่าวันนั้นไม่มีรอบ"); });
     await withPage(url(MAIN, { m: last }), async (p) => eq(await nav(p), [title(last), true, false], "สุดช่วง"));
     await withPage(url(MAIN, { d: plus(suns[1] ?? "", 1) }), async (p) => eq([await nav(p), await has(p, "book-requested-unavailable"), await has(p, "book-cabin-D1")], [[title(MAIN_M), true, true], true, true], "วันผิดในเดือนที่มีรอบ"));
   });
