@@ -5,6 +5,7 @@
 //   ผลบางส่วนบอกตรง ๆ: ข้อความสำเร็จ = หมายเหตุของบริการ (ลงบัญชีแล้ว/ไม่ได้ลง) · บริการคืน ok:false = ข้อเสนอล้ม ไม่ใช่สำเร็จ
 import { createHash } from "node:crypto";
 import { z } from "zod";
+import thMessages from "@/messages/th/common.json"; // คำเตือนชุดเดียวกับหน้าจ่ายข้ามปีภาษี (TAXOPT2)
 import { nothingWritten } from "@/lib/api/respond";
 import { hrPersonCan, type HrViewer } from "../access";
 import { hrOpViewer } from "../actor";
@@ -352,7 +353,7 @@ const runsPayKeep = defineHrOp({
   action: PAY,
   summary: "Pay an approved engine 2 run in another tax year than planned and keep the withholding tax as calculated. The income counts in the year it is really paid (PND 1, 1 Kor, withholding certificate, payslip year). Needs a reason, which is stored in the audit log.",
   label: "จ่ายข้ามปีภาษี ตามที่คำนวณไว้",
-  tool: { name: "hr_payroll_runs_pay_as_calculated", skill: SKILL, risk: "DESTRUCTIVE" },
+  tool: { name: "hr_payroll_runs_pay_as_calculated", skill: SKILL, risk: "DESTRUCTIVE", hint: "Not the usual way: prefer hr_payroll_runs_recalculate_pay_year, and use this one only when the user insists and gives a reason." },
   hr: {
     channel: "tool",
     tier: 3,
@@ -369,6 +370,7 @@ const runsPayKeep = defineHrOp({
         ...runLines(p.f), ...payLines(p),
         info(`ข้ามปีภาษี: แผน ${yearTh(p.f.payDate)} จ่ายจริง ${yearTh(p.paidOn!)} — ใช้ภาษีที่คำนวณไว้เดิม ${bahtTh(p.f.whtSatang)}`),
         info(`เงินได้และภาษีของรอบนี้นับใน${yearTh(p.paidOn!)} (ภ.ง.ด.1 / 1ก / 50 ทวิ) และรอบถัดไปของปีนั้นจะคิดภาษีชดเชยจากยอดสะสมนี้`),
+        info(`ระวัง: ${thMessages.hr.payyear.keepCaution}`), // หน้าจอแสดงคำเตือนนี้ข้างปุ่มเดียวกัน (TAXOPT2 · HRAPI-INT-2B)
         ...runWarnings(p.f, { person: isPerson(c.actor) }), NOT_A_TRANSFER,
       ];
     },
@@ -395,7 +397,7 @@ const runsRecalcYear = defineHrOp({
   action: PAY,
   summary: "An approved engine 2 run will really be paid in another tax year: reverse it and create a new draft of the same period with the real pay date, so tax is computed for that year. Nothing is paid; the new draft must be reviewed, approved and then paid.",
   label: "จ่ายข้ามปีภาษี คำนวณภาษีใหม่",
-  tool: { name: "hr_payroll_runs_recalculate_pay_year", skill: SKILL, risk: "DESTRUCTIVE" },
+  tool: { name: "hr_payroll_runs_recalculate_pay_year", skill: SKILL, risk: "DESTRUCTIVE", hint: "The recommended way when a run is paid in another tax year than planned." },
   hr: {
     channel: "tool",
     tier: 3,

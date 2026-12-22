@@ -163,7 +163,7 @@ async function db(): Promise<void> {
     const ids = (r: Any) => ((r?.rows ?? []) as Any[]).map((x) => x.id ?? x.employeeId).sort();
     const names = await list(g);
     const p = await call(g, "hr_payslips_get", slip);
-    ck("V1", { same: ids(app.s).length > 0 && canon(ids(app.s)) === canon(ids(own)), narrower: ids(app.s).length < ids(boss).length && ids(app.s).includes(E.e2) && !ids(app.s).includes(E.e1), noPay: !names.some((x) => /^hr_(payslips|salary|pay_adjustments|bank_files|filings|payroll_runs_(list|get|employee))/.test(x)) && names.includes("hr_employees_list"), slip: p.err === "not_in_connection" || p.err === "not_allowed" }, JSON.stringify([ids(app.s), ids(own), ids(boss).length, p.err, app.msg]));
+    ck("V1", { same: ids(app.s).length > 0 && canon(ids(app.s)) === canon(ids(own)), narrower: ids(app.s).length < ids(boss).length && ids(app.s).includes(E.e2) && !ids(app.s).includes(E.e1), noPay: !names.some((x) => x !== "hr_pay_adjustments_create" /* ORACLE-EDIT (HRAPI-INT-2B): ticket 8 — the request form needs only the request key, a manager may file; amounts from the wage stay hidden */ && /^hr_(payslips|salary|pay_adjustments|bank_files|filings|payroll_runs_(list|get|employee))/.test(x)) && names.includes("hr_employees_list"), slip: p.err === "not_in_connection" || p.err === "not_allowed" }, JSON.stringify([ids(app.s), ids(own), ids(boss).length, p.err, app.msg]));
   }
   // ── W1 W2 ──
   {
@@ -234,7 +234,7 @@ async function db(): Promise<void> {
     const caseOf = (t: string) => JSON.stringify(cases.find((c) => c.subject.includes(t)) ?? null);
     const slipLog = of("hr_payslips_get", true);
     ck("L1", {
-      pay: hush(slipLog, "hr_payroll"), who: slipLog?.oauthGrantId === gPay.id && slipLog?.userId === payer.id && slipLog?.oauthClientId === clientId, priv: hush(of("hr_leaves_create", true), "hr_private"), self: hush(of("hr_me_qs_get", true), "hr_private"), key: hush(of("hr_leaves_create", false), "hr_private"),
+      pay: hush(slipLog, "hr_payroll"), who: slipLog?.oauthGrantId === gPay.id && slipLog?.userId === payer.id && slipLog?.oauthClientId === clientId, priv: hush(of("hr_leaves_create", true), "hr_private"), self: hush(of("hr_me_qs_get", true), "hr_payroll") /* ORACLE-EDIT (HRAPI-INT-2B): self-service counts as pay (ticket 10) — nothing kept, only the marker text differs */, key: hush(of("hr_leaves_create", false), "hr_private"),
       plain: String(of("hr_shifts_list", true)?.intent).includes(say) && JSON.stringify(of("hr_shifts_list", true)?.argsJson).includes("hrSystemId"), boom: boom.every((x) => x.err === "internal_error"), secretCase: caseOf("hr_qs_boom_secret") !== "null" && !caseOf("hr_qs_boom_secret").includes(say), plainCase: caseOf("hr_qs_boom_plain").includes(say),
     }, JSON.stringify([logs.map((x) => [x.tool, x.apiKeyId ? "key" : "app", x.argsJson, x.intent]), boom.map((x) => x.err), cases.map((c) => c.subject)]).slice(0, 1200));
   }

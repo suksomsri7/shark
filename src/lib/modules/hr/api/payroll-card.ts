@@ -193,7 +193,7 @@ export async function payPlan(c: Pick<HrTargetCtx, "actor" | "ctx" | "params" | 
   return { f, way: "BOOKED", paidOn, accountId: acc!.id, accountName: maskDigits(acc!.name), crossYear: year !== plannedYear, v1YearTh: null };
 }
 export const payBasis = (p: PayPlan): RunBasis => runBasis(p.f, { way: p.way, paidOn: p.paidOn, financeAccountId: p.accountId, crossYear: p.crossYear, v1Year: p.v1YearTh ?? "", todayYear: p.way === "BOOKED" ? "" : todayBkk().slice(0, 4) }); // ไม่มีสมุด/รุ่นเดิม = วันจ่ายไม่ถูกส่งเป็นค่าชัด ⇒ ปีไทยของวันนี้อยู่ใน basis: เสนอ 31 ธ.ค. กด 1 ม.ค. = ต้องเสนอใหม่ (FIX-3)
-export const YEAR_TOOLS_TH = "ใช้เครื่องมือ hr_payroll_runs_recalculate_pay_year (คำนวณใหม่) หรือ hr_payroll_runs_pay_as_calculated (จ่ายตามเดิม พร้อมเหตุผล)";
+export const YEAR_TOOLS_TH = "ใช้เครื่องมือ hr_payroll_runs_recalculate_pay_year (คำนวณใหม่ — แนะนำ) หรือ hr_payroll_runs_pay_as_calculated (จ่ายตามเดิม พร้อมเหตุผล)";
 export const assertYear = (p: PayPlan, cross: boolean): void => {
   if (cross && !p.crossYear) refuse("SAME_YEAR", "วันจ่ายจริงอยู่ปีภาษีเดียวกับแผน — ใช้การบันทึกจ่ายปกติ (hr_payroll_runs_pay)");
   if (!cross && p.crossYear) refuse("PAY_YEAR_CHANGED", `${PAY_YEAR_TEXT.changed} · ${YEAR_TOOLS_TH}`);
