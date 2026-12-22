@@ -443,6 +443,13 @@ export type BookLaSlotState = "OPEN" | "FULL" | "CLOSED";
 export type BookLaDepartureVM = { token: string | null; date: string; endDate: string; timeText: string; optionName: BookText; state: BookLaSlotState; freeCabins: number };
 export type BookLiveaboardVM = {
   shop: BookShopInfo;
+  /** TRIPS L1.5b1 ▸ ช่องแสดงผลอ่านอย่างเดียว: ตราสินค้า · ภาษา · เนื้อหาที่เผยแพร่ (ชุดเดียวกับหน้าทัวร์) · เขตเวลาของร้าน (ส่วนต่างคิด ณ เวลาออกของรอบที่เลือก) ◂ */
+  brand: BookBrandVM;
+  locale: BookLocale;
+  product: { title: BookText; summary: BookText; itinerary: BookText; includes: BookText; meeting: BookText };
+  tz: { name: string; offsetMin: number };
+  /** เงื่อนไขยกเลิกของรอบที่เลือก (จากใบเสนอที่คิดราคาในผัง) · ยังไม่เลือกรอบ/คิดใบเสนอไม่ได้ ⇒ [] (จอซ่อนทั้งส่วน) */
+  cancelRows: BookCancelRow[];
   month: string;
   departures: BookLaDepartureVM[];
   /** รอบที่เลือก (`d` + `t` · กติกาเดียวกับ quoteBookSelection) — ไม่มี `d` ⇒ null · state CLOSED ⇒ ทุกเคบิน UNAVAILABLE (ใช้ตัวนี้ ไม่ใช่หาในรายการรอบ: `m` อาจคนละเดือนกับ `d`) */
@@ -455,7 +462,7 @@ export type BookLiveaboardVM = {
 /** TRIPS L1.5a2 ▸ งวดของใบเสนอ (หน้าเรือ): dueLocal = วันครบตามเวลาร้าน · null = จ่ายตอนจอง ◂ */
 export type BookDueVM = { kind: "DEPOSIT" | "BALANCE"; amountSatang: number; dueLocal: string | null };
 export type BookLineKind = "SEAT" | "EXTRA" | "PICKUP" | "VAT" | "AGENT_DISCOUNT"; // TRIPS A1.8b ▸ AGENT_DISCOUNT = ส่วนลดจากคอมฯ ของลิงก์ (ยอดติดลบ · label.text = ชื่อเอเจนซี่เมื่อ showBrand · null ⇒ "ส่วนลดพิเศษ") ◂
-export type BookLineVM = { kind: BookLineKind; label: BookText; qty: number; unitSatang: number; amountSatang: number; passThrough: boolean };
+export type BookLineVM = { kind: BookLineKind; label: BookText; qty: number; unitSatang: number; amountSatang: number; passThrough: boolean; /** เฉพาะ AGENT_DISCOUNT: ยอดส่วนลดเป็นค่าบวก (จอใส่เครื่องหมายลบเอง ไม่คิดเลข) */ discountSatang?: number };
 export type BookVatNoteVM = "INCLUDED" | "ADDED" | "NONE";
 export type BookSummaryVM = {
   date: string;

@@ -11,7 +11,7 @@ import { BookRateLimited } from "@/components/book/BookRateLimited";
 import { bookT } from "@/components/book/book-i18n";
 import { loadBookCheckout } from "@/lib/platform/trips-book";
 import { bookCheckoutHref, bookErrorParam, bookRedirectOk, bookReservationHref } from "@/lib/platform/trips-book-core";
-import { bookBrandOf, bookRequestFromHeaders, resolveBookShop } from "@/lib/platform/trips-public";
+import { bookRequestFromHeaders } from "@/lib/platform/trips-public";
 import { bookHref, bookLocaleOf, parseBookQuery } from "@/lib/platform/trips-public-core";
 import { confirmBookHoldAction, reholdBookAction } from "../../actions";
 
@@ -56,15 +56,12 @@ export default async function BookCheckoutPage(props: Props) {
     langHrefs: { th: langHref("th"), en: langHref("en") },
     brand: r.ok ? r.vm.brand : { slug: slug ?? "", name: "", logoUrl: null, brandColor: null, brandFg: null },
   };
-  // TRIPS A1.8b รอบแก้ ▸ มติรอบ 6 ข้อ 7: หน้า "ราคาเปลี่ยน" มีชื่อร้านที่หัว (ร้านที่ platform resolve แล้วจาก slug ของผล · เฉพาะเหตุนี้) ◂
-  if (!r.ok && r.code === "PRICE_CHANGED" && slug) {
-    const s = await resolveBookShop(slug).catch(() => null);
-    if (s && s.ok) frame.brand = await bookBrandOf(s.shop).catch(() => frame.brand);
-  }
+  // TRIPS A1.8b รอบแก้ ▸ มติรอบ 6 ข้อ 7: หน้า "ราคาเปลี่ยน" มีชื่อร้านที่หัว (ตราสินค้ามากับผลของ platform · เฉพาะเหตุนี้) ◂
+  if (!r.ok && r.code === "PRICE_CHANGED" && r.brand) frame.brand = r.brand;
   if (!r.ok) {
     // ถือใหม่ = ฟอร์ม POST (ปล่อยที่ถือของตะกร้านี้ก่อน · มติ W2) — มีเมื่อ platform คืน rehold (ตะกร้า/sel ตรวจลายเซ็นแล้ว)
     const rehold = r.rehold && sel ? reholdBookAction.bind(null, shop, basket, sel) : null;
-    return <BookCheckoutStop code={r.code} frame={frame} rehold={rehold} heldTotalSatang={r.heldTotalSatang ?? null} totalSatang={r.totalSatang ?? null} reason={r.code === "PRICE_CHANGED" ? (r.reason ?? null) : null} />;
+    return <BookCheckoutStop code={r.code} frame={frame} rehold={rehold} heldTotalSatang={r.heldTotalSatang ?? null} totalSatang={r.totalSatang ?? null} reason={r.code === "PRICE_CHANGED" ? (r.reason ?? null) : null} la={r.rehold?.kind === "liveaboard"} />;
   }
   return <BookCheckout vm={r.vm} frame={frame} action={confirmBookHoldAction.bind(null, shop, basket, sel)} error={bookErrorParam(sp)} />;
 }

@@ -42,7 +42,7 @@ export function BookCheckout({
               {t("checkout.holdUntil", { time: vm.confirmByLocal })}
             </p>
           </header>
-          {error ? <BookError id={BOOK_CHECKOUT_ERR_ID} code={error.code} fields={error.fields} locale={vm.locale} wait={error.wait} contact={bookReachText(vm.shop)} /> : null}
+          {error ? <BookError id={BOOK_CHECKOUT_ERR_ID} code={error.code} fields={error.fields} locale={vm.locale} wait={error.wait} contact={bookReachText(vm.shop)} la={vm.summary.cabins !== undefined} /> : null}
           <form action={action} className="flex flex-col gap-4 rounded-2xl border bg-[color:var(--color-surface)] p-5">
             <BookHidden q={{ nonce: vm.form.nonce, seen: String(vm.summary.totalSatang), lang: vm.locale }} />
             <label className="flex flex-col gap-1.5">
@@ -130,6 +130,7 @@ export function BookCheckoutStop({
   heldTotalSatang,
   totalSatang,
   reason,
+  la,
 }: {
   code: BookErrorCode;
   frame: Frame;
@@ -138,6 +139,8 @@ export function BookCheckoutStop({
   totalSatang: number | null;
   /** TRIPS A1.8b ▸ "LINK" = ราคาเปลี่ยนเพราะลิงก์ขายของเอเจนซี่ใช้ไม่ได้แล้ว (ตัวโหลดตัดสิน) ◂ */
   reason?: string | null;
+  /** TRIPS L1.5b1 ▸ ตะกร้าของหน้าเรือ (platform คืน rehold.kind) ⇒ ข้อความ/ปุ่มกลับไปเลือกเคบิน ◂ */
+  la?: boolean;
 }) {
   const t = bookT(frame.locale);
   const again = (label: string, testId?: string) =>
@@ -182,10 +185,16 @@ export function BookCheckoutStop({
             <p className="text-base">{t("priceChanged.termsBody")}</p>
             {again(t("priceChanged.reholdTerms"), "book-rehold")}
           </section>
+        ) : la && code === "HOLD_EXPIRED" ? (
+          <section data-testid="book-la-expired" role="alert" className="flex flex-col gap-3 rounded-2xl border bg-[color:var(--color-surface)] p-5">
+            <h1 className="text-lg font-semibold">{t("la.expiredTitle")}</h1>
+            <p className="text-base text-[color:var(--color-ink-soft)]">{t("la.expiredBody")}</p>
+            {again(t("la.again"), "book-rehold")}
+          </section>
         ) : (
           <>
-            <BookError code={code} locale={frame.locale} />
-            {again(t("checkout.back"))}
+            <BookError code={code} locale={frame.locale} la={la} />
+            {again(t(la ? "la.again" : "checkout.back"))}
           </>
         )}
       </div>

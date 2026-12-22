@@ -1,10 +1,11 @@
 // components/book/BookFlowParts.tsx — ชิ้นส่วนร่วมของเส้นจอง (ขั้นตอน · ผู้ขาย · บรรทัดราคา · กล่องผิดพลาด · ช่องซ่อนของฟอร์ม) · RUN TRIPS W1.2a
 // แสดงผลเท่านั้น: ทุกยอดเป็นสตางค์จำนวนเต็มจาก VM (บริการราคา/snapshot) จัดรูปด้วย formatBaht ผ่าน bookMoney — ไฟล์นี้ไม่บวก/คูณ/ปัดเงิน
-import type { BookErrorCode, BookFormField, BookLineVM, BookShopInfo } from "@/lib/platform/trips-book-core";
+import type { BookDueVM, BookErrorCode, BookFormField, BookLineVM, BookShopInfo, BookSummaryVM } from "@/lib/platform/trips-book-core";
 import type { BookLocale } from "@/lib/platform/trips-public-core";
 import { shopLang } from "./BookContent";
 import { bookMoney } from "./BookPrices";
-import { bookT } from "./book-i18n";
+import { formatYmd } from "@/components/trips/trips-shared";
+import { bookDateNames, bookT } from "./book-i18n";
 
 export const BOOK_STEP_KEYS = ["select", "details", "pay", "done"] as const;
 export type BookStepKey = (typeof BOOK_STEP_KEYS)[number];
@@ -52,7 +53,7 @@ export function bookContactText(shop: BookShopInfo): string {
 }
 
 /** บรรทัดราคา (ใบเสนอราคา/snapshot) — บรรทัด VAT ใช้ป้ายจากไฟล์ภาษา · เงินเก็บแทนมีป้ายกำกับ */
-export function BookLines({ lines, locale }: { lines: BookLineVM[]; locale: BookLocale }) {
+export function BookLines({ lines, locale, la }: { lines: BookLineVM[]; locale: BookLocale; /** หน้าเรือ: มัดจำอาจไม่รวมเงินเก็บแทน ⇒ ป้ายไม่บอกเวลาจ่าย */ la?: boolean }) {
   const t = bookT(locale);
   return (
     <ul className="flex flex-col divide-y">
@@ -63,7 +64,7 @@ export function BookLines({ lines, locale }: { lines: BookLineVM[]; locale: Book
             <span lang={l.label.text ? shopLang(l.label, locale) : locale} className="min-w-0 break-words">
               {l.label.text ? t("summary.agentDiscount", { agent: l.label.text }) : t("summary.agentDiscountAnon")}
             </span>
-            <span className="shrink-0 font-medium tabular-nums">−{bookMoney(t, Math.abs(l.amountSatang))}</span>
+            <span className="shrink-0 font-medium tabular-nums">−{bookMoney(t, l.discountSatang ?? 0)}</span>
           </li>
         ) : (
         <li key={i} data-testid={`book-summary-line-${i}`} data-kind={l.kind} className="flex items-baseline justify-between gap-3 py-2 text-sm">
@@ -72,7 +73,7 @@ export function BookLines({ lines, locale }: { lines: BookLineVM[]; locale: Book
               {l.kind === "VAT" ? t("summary.vat") : (l.label.text ?? "")}
             </span>
             {l.kind !== "VAT" && l.qty > 1 ? <span className="ml-1 text-[color:var(--color-muted)] tabular-nums">{t("summary.lineQty", { qty: l.qty, unit: bookMoney(t, l.unitSatang) })}</span> : null}
-            {l.passThrough ? <div className="text-sm text-[color:var(--color-muted)]">{t("price.passThrough")}</div> : null}
+            {l.passThrough ? <div className="text-sm text-[color:var(--color-muted)]">{t(la ? "la.passThrough" : "price.passThrough")}</div> : null}
           </div>
           <span className="shrink-0 font-medium tabular-nums">{l.amountSatang === 0 ? t("pax.free") : bookMoney(t, l.amountSatang)}</span>
         </li>
@@ -83,11 +84,12 @@ export function BookLines({ lines, locale }: { lines: BookLineVM[]; locale: Book
 }
 
 /** กล่องผิดพลาด (รหัสในรายการเท่านั้น · ข้อความจากไฟล์ภาษา · ไม่มีรหัสดิบบนจอ) */
-export function BookError({ id, code, fields, locale, wait, contact }: { id?: string; code: BookErrorCode; fields?: readonly BookFormField[]; locale: BookLocale; wait?: number; contact?: string }) {
+export function BookError({ id, code, fields, locale, wait, contact, la }: { id?: string; code: BookErrorCode; fields?: readonly BookFormField[]; locale: BookLocale; wait?: number; contact?: string; /** หน้าเรือ: ถ้อยคำกลาง ไม่บอกว่ามีคนถือ */ la?: boolean }) {
   const t = bookT(locale);
   // T0.4d D1/G4: SLOT_BUSY = นาทีที่รอ (พารามิเตอร์ r ที่ตรวจแล้ว · ไม่มี ⇒ ไม่มีนาที) + ทางติดต่อร้าน (ไม่มีเบอร์/LINE ⇒ ตัดวลีติดต่อทั้งวลี)
   const busyKey = contact ? (wait ? "err.SLOT_BUSY" : "err.slotBusyLater") : wait ? "err.slotBusyBare" : "err.slotBusyLaterBare";
-  const msg = code === "DONE" ? t("err.BUSY") : code === "SLOT_BUSY" ? t(busyKey, { minutes: wait ?? "", contact: contact ?? "" }) : t(`err.${code}`);
+  const laKey = code === "SLOT_BUSY" ? (contact ? (wait ? "la.busy" : "la.busyLater") : wait ? "la.busyBare" : "la.busyLaterBare") : code === "SOLD_OUT" ? "la.soldOut" : null;
+  const msg = la && laKey ? t(laKey, { minutes: wait ?? "", contact: contact ?? "" }) : code === "DONE" ? t("err.BUSY") : code === "SLOT_BUSY" ? t(busyKey, { minutes: wait ?? "", contact: contact ?? "" }) : t(`err.${code}`);
   return (
     <div id={id} data-testid="book-error" data-code={code} role="alert" className="rounded-xl border border-[color:var(--color-danger)] bg-[color:var(--color-surface)] px-4 py-3 text-sm text-[color:var(--color-danger)]">
       <p>{msg}</p>
@@ -104,5 +106,64 @@ export function BookHidden({ q }: { q: Record<string, string> }) {
         <input key={k} type="hidden" name={k} value={v} />
       ))}
     </>
+  );
+}
+
+/** งวดที่มียอดจริง (ร้านตั้งมัดจำ 0% ⇒ บริการส่งงวดวันนี้ยอด 0 มาด้วย — ไม่แสดง) */
+const realDues = (schedule: BookSummaryVM["schedule"]): BookDueVM[] => (schedule ?? []).filter((d) => (d.amountSatang > 0));
+/** งวดที่ต้องจ่ายวันนี้ (ไม่มีวันครบ = จ่ายตอนจอง) — ไม่มี/ยอด 0 ⇒ null */
+const todayDue = (schedule: BookSummaryVM["schedule"]): BookDueVM | null => realDues(schedule).find((d) => d.dueLocal === null) ?? null;
+
+/** กำหนดจ่ายของหน้าเรือ (งวดจากใบเสนอของบริการตรงตัว · งวดเดียว = จ่ายเต็มวันนี้) */
+export function BookSchedule({ schedule, locale }: { schedule: BookSummaryVM["schedule"]; locale: BookLocale }) {
+  const t = bookT(locale);
+  const names = bookDateNames(locale);
+  const dues = realDues(schedule);
+  if (!dues.length) return null;
+  return (
+    <section data-testid="book-schedule" className="flex flex-col gap-2 rounded-xl bg-[color:var(--color-surface-2)] px-3 py-2.5">
+      <h3 className="text-sm font-semibold">{t("la.schedule")}</h3>
+      <ul className="flex flex-col gap-2">
+        {dues.map((d, i) => (
+          <li key={i} data-testid={`book-due-${i}`} data-kind={d.kind} className="flex items-baseline justify-between gap-3 text-sm">
+            <div className="min-w-0">
+              <div className={d.dueLocal === null ? "font-semibold" : undefined}>{d.dueLocal !== null ? t("la.balance") : t(d.kind === "DEPOSIT" ? "la.depositToday" : "la.fullToday")}</div>
+              {d.dueLocal !== null ? <div className="text-[color:var(--color-muted)]">{t("la.dueBy", { date: formatYmd(d.dueLocal, names, false) })}</div> : null}
+            </div>
+            <span className="shrink-0 font-semibold tabular-nums">{bookMoney(t, d.amountSatang)}</span>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+/** ยอดของแถบล่างหน้าเรือ: ที่ต้องจ่ายวันนี้ + ยอดรวม · ไม่มีงวดวันนี้ ⇒ ยอดรวม */
+export function BookPayNow({ summary, locale }: { summary: BookSummaryVM; locale: BookLocale }) {
+  const t = bookT(locale);
+  const due = todayDue(summary.schedule);
+  return (
+    <div className="flex flex-col">
+      <span data-testid="book-bar-label" className="text-sm text-[color:var(--color-ink-soft)]">
+        {!due ? t("summary.total") : due.kind === "DEPOSIT" ? t("la.barDeposit", { total: bookMoney(t, summary.totalSatang) }) : t("la.barFull")}
+      </span>
+      <span data-testid="book-bar-amount" className="text-lg font-semibold tabular-nums">{due ? bookMoney(t, due.amountSatang) : bookMoney(t, summary.totalSatang)}</span>
+    </div>
+  );
+}
+
+/** ตารางยกเลิกของหน้าเรือ (ถ้อยคำ "ของยอดที่จ่ายแล้ว") — ไม่มีบรรทัด ⇒ ไม่แสดงทั้งส่วน */
+export function BookLaCancel({ rows, locale }: { rows: BookSummaryVM["cancelRows"]; locale: BookLocale }) {
+  const t = bookT(locale);
+  if (!rows.length) return null;
+  return (
+    <section data-testid="book-cancel" className="border-t pt-4">
+      <h2 className="text-base font-semibold">{t("cancel.title")}</h2>
+      <ul className="mt-2 flex flex-col gap-1.5 text-sm text-[color:var(--color-ink-soft)]">
+        {rows.map((r, i) => (
+          <li key={i}>{r.kind === "FROM_DAYS" ? t("la.cancelRow", { days: r.days, pct: r.pct }) : r.kind === "LATER_PCT" ? t("la.cancelLast", { pct: r.pct }) : t("cancel.noRefund")}</li>
+        ))}
+      </ul>
+    </section>
   );
 }

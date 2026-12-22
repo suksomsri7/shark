@@ -430,7 +430,7 @@ async function brandOf(shop: BookShop): Promise<BookBrandVM> {
 }
 const refOf = (shop: BookShop): PublicRef => ({ tenantId: shop.tenantId, unitIds: shop.units.map((u) => u.id) });
 /** นาทีที่เวลาร้านนำหน้า UTC ณ เวลานั้น */
-function offsetMinOf(tz: string, at: Date): number {
+export function offsetMinOf(tz: string, at: Date): number {
   const l = utcToLocal(tz, at);
   const wall = Date.UTC(Number(l.ymd.slice(0, 4)), Number(l.ymd.slice(5, 7)) - 1, Number(l.ymd.slice(8, 10))) + l.minutes * MS_MIN;
   return Math.round((wall - Math.floor(at.getTime() / MS_MIN) * MS_MIN) / MS_MIN);
