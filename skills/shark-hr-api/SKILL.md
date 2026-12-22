@@ -48,7 +48,11 @@ API at all: tell the user to do them in the SHARK HR app.
   in the app. 403 `human_confirmation_required` on a REST call means: use the
   MCP tool named in `hint`. 403 `person_required`: no key can do this.
 - Open `references/endpoints.md` for the exact `METHOD path` and scope of the
-  14 operations, then `references/recipes.md` for worked examples.
+  operations, then `references/recipes.md` for worked examples.
+- Waiting for a decision: `GET /requests` (all types, with counts), or
+  `/corrections`, `/ot-requests`, `/swaps`, `/leaves`. Settings, holidays and
+  law tables: `/settings`, `/holidays`, `/law`. Reports as a file: send
+  `Accept: text/csv` to `GET /reports/{report}`.
 - Start with `GET /units` (branches), then `GET /employees` (ids). Every other
   call takes ids from those answers.
 
@@ -93,7 +97,7 @@ API at all: tell the user to do them in the SHARK HR app.
   are done in the SHARK HR app only.
 - Ended (former) employees are not in the staff list; their profile,
   attendance month and payslips answer 404 and no new leave can be filed for
-  them. They still appear in past roster rows and in report rows (history).
+  them (`GET /employees?status=ENDED` lists them). They still appear in past roster rows and in report rows (history).
 - 404 `not_found` means "not found or not allowed" - the answer is identical
   for an id of another shop and for an unknown id. Never guess or enumerate ids.
 - Stop and tell the user on 403 `forbidden`: the key's issuer is no longer the

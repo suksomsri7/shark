@@ -354,9 +354,12 @@ async function db(): Promise<void> {
     const call = (k: K, name: string, args: Any) => mcp(k, "tools/call", { name, arguments: { ...args, intent: "qc" } });
     const list = async (k: K) => (((await mcp(k, "tools/list")).tools ?? []) as Any[]).filter((t) => t.name.startsWith("hr_") && !t.name.startsWith("hr_qc_"));
     const [l1, l2, l3] = [await list(K.read), await list(K.leave), await list(K.pay)];
+    // ORACLE-EDIT (HRAPI-1): the registry grows — the 9 reads + reports stay (reads ⊆ list) and the list = exactly the registry tools those scopes allow ◂
     const reads = OPS.filter(([i]) => i !== "leaves.create" && !i.startsWith("payslips.")).map(([i]) => TOOL_OF[i]!);
+    const regOf = (k: K) => (REG.HR_OPS as Any[]).filter((o) => o.tool && !fake.includes(o) && BR.hrToolAllowedForScopes(o.tool.name, k.scopes)).map((o) => o.tool.name as string);
+    const listed = (l: Any[], k: K) => srt(l.map((t) => t.name)) === srt(regOf(k)) && reads.every((r) => l.some((t) => t.name === r));
     const qcMe = (((await mcp(K.all, "tools/list")).tools ?? []) as Any[]).some((t) => t.name === "hr_qc_me");
-    ck("C1", { read: srt(l1.map((t) => t.name)) === srt(reads) && l1.every((t) => t.annotations.readOnlyHint === true), leave: srt(l2.map((t) => t.name)) === srt([...reads, "hr_leaves_create"]) && l2.find((t) => t.name === "hr_leaves_create")?.annotations.readOnlyHint === false, pay: l3.some((t) => t.name === "hr_payslips_get"), noPerson: !qcMe }, `${l1.map((t) => t.name)}`);
+    ck("C1", { read: listed(l1, K.read) && !l1.some((t) => /payslip|leaves_create/.test(t.name)) && l1.every((t) => t.annotations.readOnlyHint === true), leave: listed(l2, K.leave) && l2.find((t) => t.name === "hr_leaves_create")?.annotations.readOnlyHint === false, pay: l3.some((t) => t.name === "hr_payslips_get"), noPerson: !qcMe }, `${l1.map((t) => t.name)}`);
     const rl = await rest("GET", "/employees?pageSize=50", K.read);
     const cl = await call(K.read, "hr_employees_list", { pageSize: 50 });
     const cw = await call(K.leave, "hr_leaves_create", L(E.eS, "2032-06-01"));

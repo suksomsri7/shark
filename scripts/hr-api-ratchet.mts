@@ -5,9 +5,9 @@
 //    ข้อมูลชนิดใหม่ใช้ scope ใหม่: hr.requests.read (คำขอ) · hr.settings.read (ค่าตั้ง) · hr.payrun.read (รอบเงินเดือน/ปรับเงิน/ค่าจ้างรายคน) · hr.files.read (ไฟล์)
 //    งานเขียน: leaves.create ตัวเดียวตลอดไป
 export const LEGACY_SCOPE_OPS: Readonly<Record<string, readonly string[]>> = {
-  "hr.employee.read": ["units.list", "employees.list", "employees.get", "reports.get"],
-  "hr.roster.read": ["shifts.list", "roster.list", "attendance.day", "attendance.month"],
-  "hr.leave.read": ["leavePolicies.list", "leaves.list", "leaveBalances.list"],
+  "hr.employee.read": ["units.list", "employees.list", "employees.get", "reports.get", "schedule.get", "holidays.list"], // HRAPI-1 ▸ ตารางประจำ · วันหยุด ◂
+  "hr.roster.read": ["shifts.list", "roster.list", "attendance.day", "attendance.month", "attendance.recomputeNeeded", "punches.list", "workEntries.days"], // HRAPI-1 ▸ การมาทำงานชนิดเดียวกับ day/month (นาที/เวลา ไม่มีเงิน) ◂
+  "hr.leave.read": ["leavePolicies.list", "leaves.list", "leaveBalances.list", "leaves.coverage"], // HRAPI-1 ▸ กะที่ใบลากระทบ ◂
   "hr.leave.request": ["leaves.create"],
   "hr.leave.decide": ["leaves.create"],
   "hr.payroll.read": ["payslips.history", "payslips.get"],

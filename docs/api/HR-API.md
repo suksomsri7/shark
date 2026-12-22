@@ -1,7 +1,7 @@
 # SHARK HR API
 
 Machine readable contract: `/api/v1/hr/openapi.json` (OpenAPI 3.1.0, no API key needed).
-Base URL: `https://shark.in.th/api/v1/hr` - contract version 1.1.0 - 14 operations.
+Base URL: `https://shark.in.th/api/v1/hr` - contract version 1.1.0 - 30 operations.
 Generated from the operation registry by `scripts/gen-hr-api-docs.mts`. Do not edit by hand: run the script.
 
 ## Who this is for
@@ -33,15 +33,15 @@ REST API for the SHARK HR system (staff list, shifts, published roster, attendan
 Conventions that apply to every operation:
 1. Authentication is `Authorization: Bearer <api key>`. Only the shop owner can issue HR keys, from HR > Settings > API keys, and every key is bound to that one HR system. A key not bound to this HR system is refused on every operation, even if it carries hr.* scopes: a shop-wide (unbound) key answers 400 `system_required` without `X-Shark-System` and 403 `scope_missing` with it; a key bound to another system answers 403 `system_mismatch`. If the person who issued the key is no longer the shop owner, every operation answers 403 `forbidden`; ask the owner for a new key.
 2. Bundles: `hr-read` (default: staff list, shifts, roster, attendance, leave - no pay data), `hr-leave` (adds filing a leave request), `hr-operate` (adds day-to-day writes and decisions), `hr-admin` (adds employees and settings), `hr-payroll-read` (adds payslips and pay reports), `hr-payroll-manage` (adds existing pay files and payroll proposals). The two payroll bundles need the owner's explicit consent that pay data will leave SHARK, and always expire. `hr-operate`, `hr-admin` and `hr-payroll-manage` are not offered on the issuing screen yet. A bundle may carry scopes that no operation uses yet; the operations listed here are the whole API. An operation returns 403 `scope_missing` when the key lacks the scope listed as `x-shark-scope` (the missing scope is in `hint`). Reports and filing a leave re-check a second scope inside the operation and answer the same way.
-3. Privacy. The API never returns national id or social security numbers, addresses, bank details, phone numbers or e-mail, PINs, photos, GPS positions, devices, notes, leave reasons or who filed a leave. Report columns with statutory ids are always left out; money columns appear only for keys with `hr.payroll.read`. Every payslip and payslip history read, and every report answer that carries money columns (pay reports, and the OT report read with a pay key), is written to the shop's audit log. Never put names or other personal data in a URL: paths and query strings carry ids, dates and filters only.
-4. Not found and not allowed look the same: an id of another HR system or shop, an id the key may not see and an unknown id all answer 404 `not_found` with identical bodies. Ended (former) employees: `GET /employees` does not list them; their profile, attendance month, payslips and payslip history answer 404 like an unknown id; they are left out of the attendance day board, `GET /leaves` and `GET /leave-balances`; and no new leave can be filed for them (404). They still appear where history needs them: past published roster rows (`GET /roster`) and the rows of every report, with the same fields as other employees. Do not guess ids; read them from the list operations.
+3. Privacy. The API never returns national id or social security numbers, addresses, bank details, phone numbers or e-mail, PINs, photos, GPS positions, devices, notes, leave reasons or who filed a leave. Reasons and notes of corrections, overtime, swaps, money requests and HR notes are left out too; clock sites say only whether a position is set. Report columns with statutory ids are always left out; money columns appear only for keys with `hr.payroll.read`. Every payslip and payslip history read, and every report answer that carries money columns (pay reports, and the OT report read with a pay key), and every overtime, labour cost or approval inbox answer that carries money, is written to the shop's audit log. Never put names or other personal data in a URL: paths and query strings carry ids, dates and filters only.
+4. Not found and not allowed look the same: an id of another HR system or shop, an id the key may not see and an unknown id all answer 404 `not_found` with identical bodies. Ended (former) employees: `GET /employees` lists them only with `status=ENDED`; their profile, weekly schedule, clock rows, work entries, LINE status, attendance month, payslips and payslip history answer 404 like an unknown id; they are left out of the attendance day board, `GET /leaves` and `GET /leave-balances`; and no new leave can be filed for them (404). They still appear where history needs them: past published roster rows (`GET /roster`), the rows of every report, correction, overtime and swap lists, and `GET /employees/{employeeId}/lifecycle` (offboarding), with the same fields as other employees. Do not guess ids; read them from the list operations.
 5. Dates are `YYYY-MM-DD` and months `YYYY-MM` in the Asia/Bangkok calendar; a date that does not exist (2026-02-31) answers 422 `validation`. Clock in/out times are ISO-8601 strings in UTC. Times of day in shifts and roster entries are minutes after midnight (`startMin`, `endMin`). Leave days and balances are decimal strings (`"1.0"`, `"0.5"`).
 6. Money is an integer number of satang (1 baht = 100 satang) in every field ending in `Satang`. Report cells are display strings, the same as the report screen.
-7. Paging: `GET /employees` pages with `page` and `pageSize` (10, 20 or 50; default 20) ordered by name then id, and answers `page` next to `data`. Lists that reach the limit of the screen they come from answer `truncated: true` at the top level (`GET /leaves` 100 requests, `GET /employees` 500 working employees); other lists return the whole set.
+7. Paging: `GET /employees` pages with `page` and `pageSize` (10, 20 or 50; default 20) ordered by name then id, and answers `page` next to `data`. Lists that reach the limit of the screen they come from answer `truncated: true` at the top level (`GET /leaves` 100 requests, `GET /employees` 500, `GET /corrections` 200, `GET /ot-requests` and `GET /swaps` 500); `GET /requests` pages with `limit` and `cursor`; other lists return the whole set.
 8. Filing a leave (`POST /leaves`) requires `Content-Type: application/json` (415 `invalid_json` otherwise) and an `Idempotency-Key` header. The answer carries the stored status of the new request. Retrying with the same key and body replays the stored answer with header `Idempotent-Replayed: true`; the same key with another body fails with 409 `idempotency_conflict`. The body is strict: unknown fields (including `reason`) fail with 422 `validation`. Overlapping leave answers 409 `duplicate`; other refusals of the HR rules answer 422 `unprocessable` with the app's Thai message in `message_th`. Leave of the shop owner cannot be filed through the API (403 `forbidden`).
 9. Success is `{ data, page?, truncated?, requestId }`. Failure is `{ error: { code, message_th, message_en, hint?, details? }, requestId }` - branch on `error.code`; `message_th` is already worded for a Thai shop owner.
 10. Rate limits are per key: 300 reads, 60 writes and 30 report-class reads (reports, payslips, payslip history) per minute (namespace hr, separate from other SHARK modules). A 429 response carries `Retry-After`.
-11. Not available through the API on purpose: approving or rejecting anything, clocking in or out, editing employees, PINs and documents, payroll runs, bank transfer files, tax and social security filings, salary certificates, PDFs and CSV/XLSX exports, and the statutory employee register. Those stay in the HR app.
+11. Not available through the API on purpose: approving or rejecting anything, clocking in or out, editing employees, PINs and documents, payroll runs, bank transfer files, tax and social security filings, salary certificates, PDFs and XLSX exports (reports are available as CSV), and the statutory employee register. Those stay in the HR app.
 12. Channels. The same operations are tools for AI assistants over MCP (endpoint `/api/v1/mcp`, same key, after the owner switches MCP on for it): `x-shark-tool` names the tool. A read tool answers at once; every tool that writes only creates a proposal, and nothing changes until a person in the shop confirms it in the app (24 hours). Operations that move money, are statutory or cannot be undone have no REST endpoint: they are listed under `x-shark-tool-only-operations`, and calling their path directly answers 403 `human_confirmation_required` with the tool name in `hint`. Operations that belong to an individual employee answer 403 `person_required` to every key.
 
 ## Error codes
@@ -81,7 +81,7 @@ Branch on `error.code`, never on the message text. The list is shared by every S
 
 ### Read operations
 
-Safe to call at any time. No `Idempotency-Key`, nothing is written. Payslip and pay report reads are audited. 13 of the 14 operations.
+Safe to call at any time. No `Idempotency-Key`, nothing is written. Payslip and pay report reads are audited. 29 of the 30 operations.
 
 #### `units.list`
 
@@ -96,12 +96,12 @@ curl -sS -X GET "https://shark.in.th/api/v1/hr/units" \
 
 #### `employees.list`
 
-**GET /employees** - Employees still working (no ended staff), ordered by name then id, paged with page and pageSize. Sensitive fields (national id, bank, address, phone, e-mail, PIN, photos) are never returned. truncated: true means the shop has more than 500 working employees and only the first 500 (by registration) were ordered. · scope: `hr.employee.read` · read · paged · MCP tool: `hr_employees_list`
+**GET /employees** - Employees still working (former employees only with status=ENDED), ordered by name then id, paged with page and pageSize. Sensitive fields (national id, bank, address, phone, e-mail, PIN, photos) are never returned. truncated: true means the shop has more than 500 such employees and only 500 (the first registered; for ENDED the latest changed) were ordered. · scope: `hr.employee.read` · read · paged · MCP tool: `hr_employees_list`
 
 | Query | Type | Required | Rules |
 | --- | --- | --- | --- |
 | `unitId` | string | no | Only employees whose home branch is this unit. |
-| `status` | enum("PROBATION", "ACTIVE") | no | Only employees in this employment status. |
+| `status` | enum("PROBATION", "ACTIVE", "ENDED") | no | Only employees in this employment status. ENDED lists former employees instead of the working ones. |
 | `page` | integer | no | Page number, from 1. Default 1. · min 1 · max 100000 |
 | `pageSize` | integer | no | Employees per page: 10, 20, 50. Default 20. |
 
@@ -219,7 +219,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/hr/leave-balances" \
 
 #### `reports.get`
 
-**GET /reports/{report}** - One HR report as JSON: time, ot, leave, payroll-month, payroll-year, wages, tax-month or tax-year. period is YYYY-MM for monthly reports and YYYY for yearly ones (leave, payroll-year, tax-year). time and ot also need hr.roster.read, leave needs hr.leave.read, the pay reports need hr.payroll.read. Money columns appear only for keys with hr.payroll.read; statutory id columns never. Every answer that carries money columns is audited. · scope: `hr.employee.read` · read · report rate (30/min) · MCP tool: `hr_reports_get`
+**GET /reports/{report}** - One HR report as JSON: time, ot, leave, payroll-month, payroll-year, wages, tax-month or tax-year. period is YYYY-MM for monthly reports and YYYY for yearly ones (leave, payroll-year, tax-year). time and ot also need hr.roster.read, leave needs hr.leave.read, the pay reports need hr.payroll.read. Money columns appear only for keys with hr.payroll.read; statutory id columns never. Every answer that carries money columns is audited. CSV with Accept: text/csv (same columns and rows). · scope: `hr.employee.read` · read · report rate (30/min) · MCP tool: `hr_reports_get`
 
 Path parameters: `report` (required).
 
@@ -261,9 +261,223 @@ curl -sS -X GET "https://shark.in.th/api/v1/hr/payslips/run_123/employee_123" \
   -H "Authorization: Bearer $SHARK_API_KEY"
 ```
 
+#### `schedule.get`
+
+**GET /employees/{employeeId}/schedule** - Fixed weekly work schedule of one working employee: 7 days, weekday 0 = Sunday. set: false means no schedule was entered for that day. Times are minutes after midnight. The dated roster is GET /roster. · scope: `hr.employee.read` · read · MCP tool: `hr_schedule_get`
+
+Path parameters: `employeeId` (required).
+
+No query parameters.
+
+```bash
+curl -sS -X GET "https://shark.in.th/api/v1/hr/employees/employee_123/schedule" \
+  -H "Authorization: Bearer $SHARK_API_KEY"
+```
+
+#### `lifecycle.get`
+
+**GET /employees/{employeeId}/lifecycle** - Employment lifecycle of one employee, former employees included: status, start, probation and contract dates, end of employment, onboarding and offboarding checklists and the number of HR notes. Note texts, scores and the reason for leaving are never returned to API keys. Checklists are null for the key issuer's own record. · scope: `hr.employee.write` · read · MCP tool: `hr_lifecycle_get`
+
+Path parameters: `employeeId` (required).
+
+No query parameters.
+
+```bash
+curl -sS -X GET "https://shark.in.th/api/v1/hr/employees/employee_123/lifecycle" \
+  -H "Authorization: Bearer $SHARK_API_KEY"
+```
+
+#### `lifecycle.due`
+
+**GET /lifecycle/due** - The staff to-do panel: probation (PROBATION_END) and contract (CONTRACT_END) dates that are close or past, and open onboarding (ONBOARDING_OPEN) or offboarding (OFFBOARDING_OPEN) checklists with the number of open tasks. The viewer's own record is left out. truncated: true at 200 rows. · scope: `hr.employee.write` · read · MCP tool: `hr_lifecycle_due`
+
+No query parameters.
+
+```bash
+curl -sS -X GET "https://shark.in.th/api/v1/hr/lifecycle/due" \
+  -H "Authorization: Bearer $SHARK_API_KEY"
+```
+
+#### `lineLink.get`
+
+**GET /employees/{employeeId}/line** - Whether a working employee linked a LINE account for staff messages: ACTIVE (with linkedAt), PENDING or NONE. The LINE account itself is never returned. · scope: `hr.employee.write` · read · MCP tool: `hr_line_link_get`
+
+Path parameters: `employeeId` (required).
+
+No query parameters.
+
+```bash
+curl -sS -X GET "https://shark.in.th/api/v1/hr/employees/employee_123/line" \
+  -H "Authorization: Bearer $SHARK_API_KEY"
+```
+
+#### `attendance.recomputeNeeded`
+
+**GET /attendance/recompute-needed** - Attendance days of the last 35 days whose stored result no longer matches the roster (the shift was moved, removed or unpublished after the day was closed) and must be recomputed: count and the days with their employees. · scope: `hr.roster.read` · read · MCP tool: `hr_attendance_recompute_needed`
+
+No query parameters.
+
+```bash
+curl -sS -X GET "https://shark.in.th/api/v1/hr/attendance/recompute-needed" \
+  -H "Authorization: Bearer $SHARK_API_KEY"
+```
+
+#### `corrections.list`
+
+**GET /corrections** - Time correction requests, newest first (at most 200, then truncated: true): which clock row to ADD, CHANGE or VOID, old and proposed time (ISO UTC), status, POS shifts of that day as evidence and how often the employee asked this month. Reasons are never returned to API keys. · scope: `hr.requests.read` · read · MCP tool: `hr_corrections_list`
+
+| Query | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `status` | enum("PENDING", "APPROVED", "REJECTED", "CANCELLED") | no | Only this status. Default all. |
+| `employeeId` | string | no | Only this employee. |
+
+```bash
+curl -sS -X GET "https://shark.in.th/api/v1/hr/corrections" \
+  -H "Authorization: Bearer $SHARK_API_KEY"
+```
+
+#### `punches.list`
+
+**GET /employees/{employeeId}/punches** - Clock rows of one working employee that still count (voided rows left out), between from and to (Thai dates, inclusive, at most 62 days), oldest first: id, IN / OUT / BREAK_START / BREAK_END and time in ISO UTC. No position, photo, device or note. The branch rule uses the employee's branch on the last day. · scope: `hr.roster.read` · read · MCP tool: `hr_punches_list`
+
+Path parameters: `employeeId` (required).
+
+| Query | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `from` | string | yes | First day, YYYY-MM-DD (Asia/Bangkok). · pattern `^\d{4}-\d{2}-\d{2}$` |
+| `to` | string | yes | Last day, YYYY-MM-DD, at most 62 days after from. · pattern `^\d{4}-\d{2}-\d{2}$` |
+
+```bash
+curl -sS -X GET "https://shark.in.th/api/v1/hr/employees/employee_123/punches?from=2026-12-01&to=2026-12-07" \
+  -H "Authorization: Bearer $SHARK_API_KEY"
+```
+
+#### `workEntries.days`
+
+**GET /work-entries** - Work entries of one working employee for one month, as payroll will read them: per day the class, status, minutes by kind (work, overtime, holiday, leave, absent, late), leave days and review flags, plus the state of the month (MISSING, OUTDATED, REVIEW, CURRENT, FROZEN). Empty until the shop pulls the entries. Minutes only, no money. · scope: `hr.roster.read` · read · MCP tool: `hr_work_entries_days`
+
+| Query | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `employeeId` | string | yes | Employee id (from GET /employees). |
+| `month` | string | yes | YYYY-MM (Asia/Bangkok). · pattern `^\d{4}-\d{2}$` |
+
+```bash
+curl -sS -X GET "https://shark.in.th/api/v1/hr/work-entries?employeeId=emp_123&month=2026-12" \
+  -H "Authorization: Bearer $SHARK_API_KEY"
+```
+
+#### `labor.get`
+
+**GET /labor** - Staffing and labour cost of the roster, drafts included, for one day (hour by hour) or one week (per day): people scheduled against people needed from the sales forecast, estimated labour cost, sales and percent of sales (tenths of a percent, target too). Send day or week. No pay per person. Every answer is audited. · scope: `hr.payrun.read` · read · report rate (30/min) · MCP tool: `hr_labor_get`
+
+| Query | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `day` | string | no | One day, YYYY-MM-DD. Send this or week. · pattern `^\d{4}-\d{2}-\d{2}$` |
+| `week` | string | no | Any day of the week (Monday to Sunday) wanted, YYYY-MM-DD. · pattern `^\d{4}-\d{2}-\d{2}$` |
+| `unitId` | string | no | Only this branch. Needed when the shop has more than 20 branches. |
+
+```bash
+curl -sS -X GET "https://shark.in.th/api/v1/hr/labor" \
+  -H "Authorization: Bearer $SHARK_API_KEY"
+```
+
+#### `swaps.list`
+
+**GET /swaps** - Shift swap requests, open ones first, then newest (at most 500, then truncated: true): who asks whom, the shifts on both sides and the status (AWAITING_PEER, PENDING, APPROVED, REJECTED, CANCELLED). Reasons are never returned to API keys. · scope: `hr.requests.read` · read · MCP tool: `hr_swaps_list`
+
+| Query | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `status` | enum("AWAITING_PEER", "PENDING", "APPROVED", "REJECTED", "CANCELLED") | no | Only this status. Default all. |
+| `unitId` | string | no | Only swaps of a shift of this branch. |
+
+```bash
+curl -sS -X GET "https://shark.in.th/api/v1/hr/swaps" \
+  -H "Authorization: Bearer $SHARK_API_KEY"
+```
+
+#### `leaves.coverage`
+
+**GET /leaves/{leaveId}/coverage** - Effect of one leave request on the published roster: each shift the employee would miss, how many others work it, and colleagues of the branch who are free, with their minutes that week. Never the leave type or reason. incomplete: true means the list may miss something. The viewer's own leave answers 404. · scope: `hr.leave.read` · read · MCP tool: `hr_leaves_coverage`
+
+Path parameters: `leaveId` (required).
+
+No query parameters.
+
+```bash
+curl -sS -X GET "https://shark.in.th/api/v1/hr/leaves/leave_123/coverage" \
+  -H "Authorization: Bearer $SHARK_API_KEY"
+```
+
+#### `otRequests.list`
+
+**GET /ot-requests** - Overtime requests by work date, newest first (at most 500, then truncated: true): time, minutes asked and paid, multiplier (basis points), day class, weekly-limit warning and status. Default dates: 35 days back to 31 days ahead. Money (satang) only with hr.payroll.read, and such answers are audited. Reasons are never returned to API keys. · scope: `hr.requests.read` · read · MCP tool: `hr_ot_requests_list`
+
+| Query | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `status` | enum("PENDING", "APPROVED", "REJECTED", "CANCELLED") | no | Only this status. Default all. |
+| `from` | string | no | First work date, YYYY-MM-DD. · pattern `^\d{4}-\d{2}-\d{2}$` |
+| `to` | string | no | Last work date, YYYY-MM-DD. · pattern `^\d{4}-\d{2}-\d{2}$` |
+
+```bash
+curl -sS -X GET "https://shark.in.th/api/v1/hr/ot-requests" \
+  -H "Authorization: Bearer $SHARK_API_KEY"
+```
+
+#### `requests.list`
+
+**GET /requests** - The approval inbox: every request waiting for a decision, oldest first, with counts per type, its details and its effect. Keys see OT, SWAP and CORRECTION, LEAVE with hr.leave.read, and ADJUSTMENT (money, audited) and CERT with hr.payrun.read. blocker says why the viewer cannot decide it (CHAIN, FILED_BY_YOU, NO_RIGHT). The viewer's own requests are left out. Reasons and notes are never returned to API keys. Page with cursor = nextCursor; partialTypes lists types with over 500 waiting. · scope: `hr.requests.read` · read · MCP tool: `hr_requests_list`
+
+| Query | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `type` | enum("LEAVE", "OT", "SWAP", "CORRECTION", "ADJUSTMENT", "CERT") | no | Only this type. Counts still cover every type. |
+| `unitId` | string | no | Only this branch. |
+| `minAgeDays` | integer | no | Only requests waiting at least this many days. · min 0 · max 365 |
+| `limit` | integer | no | Requests per page, 1 to 50. Default 50 (10 for tools). · min 1 · max 50 |
+| `cursor` | string | no | nextCursor of the previous page. · pattern `^[\w-]+$` |
+
+```bash
+curl -sS -X GET "https://shark.in.th/api/v1/hr/requests" \
+  -H "Authorization: Bearer $SHARK_API_KEY"
+```
+
+#### `settings.get`
+
+**GET /settings** - HR settings of the shop: normal minutes per day, clock-in window and clock sites (whether a position is set, never the coordinates), attendance and overtime rules, late and absence deduction rule, labour cost target, LINE staff messages (staffMessaging) and the employee lifecycle rules. A part the viewer cannot see on the settings screen is null. Shifts, leave types and holidays have their own operations; payroll, bank and filing settings are not included. · scope: `hr.settings.read` · read · MCP tool: `hr_settings_get`
+
+No query parameters.
+
+```bash
+curl -sS -X GET "https://shark.in.th/api/v1/hr/settings" \
+  -H "Authorization: Bearer $SHARK_API_KEY"
+```
+
+#### `holidays.list`
+
+**GET /holidays** - Holidays of one calendar year (Gregorian, default this year) by date: name, kind, whether the shop stays open, and the branch (unitId null = whole shop). · scope: `hr.employee.read` · read · MCP tool: `hr_holidays_list`
+
+| Query | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `year` | integer | no | Calendar year, e.g. 2026. Default this year. · min 2000 · max 2600 |
+
+```bash
+curl -sS -X GET "https://shark.in.th/api/v1/hr/holidays" \
+  -H "Authorization: Bearer $SHARK_API_KEY"
+```
+
+#### `law.get`
+
+**GET /law** - The statutory tables payroll uses, kept by SHARK for every shop: social security, income tax brackets, tax deductions, overtime and minimum wage, with effective date, status and which row is in force today. Rates are basis points, amounts satang. pendingSignOff: true means a needed table has no approved row yet. · scope: `hr.settings.read` · read · MCP tool: `hr_law_get`
+
+No query parameters.
+
+```bash
+curl -sS -X GET "https://shark.in.th/api/v1/hr/law" \
+  -H "Authorization: Bearer $SHARK_API_KEY"
+```
+
 ### Write operations
 
-`Idempotency-Key` is required and every success is written to the audit log with the key name. 1 of the 14 operations.
+`Idempotency-Key` is required and every success is written to the audit log with the key name. 1 of the 30 operations.
 
 #### `leaves.create`
 
