@@ -380,6 +380,7 @@ try {
       const code = await confirmVia(p); await click(p, tid("tb-forget")); await waitUrl(p, /\/ticket(\?|$)/, tid("tb-shop"));
       const clean = async (what: string) => { ok(!String(p.url()).includes(code) && !(await txt(p)).includes(code) && (await count(p, tid("tb-sync"))) === 0, `${what}: เห็นออเดอร์เก่า ${p.url()}`); };
       await clean("รายการงาน"); eq(await count(p, tid("tb-last-order")), 0, "ลิงก์ออเดอร์ล่าสุด");
+      await p.goBack().catch(() => null); await sleep(2_500); eq([await count(p, tid("tb-order")), await count(p, tid("tb-pay-qr"))], [0, 0], "กดย้อนกลับหลังลบ");
       await go(p, `${base(w)}/checkout?lang=th`); await sleep(2_500); await clean("/checkout"); eq(await count(p, tid("tb-expired")), 1, "หน้ายืนยันว่าง");
       const h = await holdVia(w, x, { ref, plus: [[0, 1]] }); await waitUrl(h.p, /\/checkout/, tid("tb-checkout")); ok(!(await txt(h.p)).includes(code), "ถือรอบเดิมเห็นออเดอร์เก่า"); await closeP(h.p);
       eq((await orderRow(code)).status, "PENDING", "ออเดอร์เก่าในฐาน");
@@ -450,7 +451,7 @@ try {
       await go(p, `${base(w)}?lang=th`); const cards = await p.$$eval(tid("tb-event-card"), (es: Any[]) => es.map((e) => [e.getAttribute("href"), e.innerText])); const c = cards.find((k: string[]) => k[1].includes(ev.name)); ok(c, "ไม่มีการ์ด");
       await go(p, c[0]); eq(await p.$$eval(tid("tb-session"), (es: Any[]) => es.map((e) => [e.tagName, ["open", "low"].includes(e.getAttribute("data-state"))])), [["A", true]], "รอบกดได้");
       await click(p, tid("tb-type-plus")); await sleep(1_300); await click(p, tid("tb-submit")); const code = await confirmVia(p); eq([(await orderRow(code)).status, await count(p, tid("tb-pay-qr"))], ["PENDING", 1], "ออเดอร์");
-    } finally { await svc("setEventStatus")({ tenantId: w.tA, unitId: w.uA }, ev.id, "CANCELLED").catch(() => undefined); await od(false).catch(() => undefined); await closeP(p); await closeC(x); }
+    } finally { await Promise.resolve(svc("setEventStatus")({ tenantId: w.tA, unitId: w.uA }, ev.id, "CANCELLED")).catch(() => undefined); await od(false).catch(() => undefined); await closeP(p); await closeC(x); }
   });
   await st("B-20", "ทางกลับไปออเดอร์: หน้ารายการงาน + กล่องหมดเวลาถือมีลิงก์ออเดอร์ล่าสุด เปิดได้ · ปล่อยที่ตอนถังเต็ม ⇒ กลับหน้ายืนยันพร้อม err=RATE_LIMITED hold ยัง ACTIVE", async () => {
     const w = need(); const x = await newCtx(); const { p, ref } = await holdVia(w, x, { plus: [[0, 1]] });
