@@ -541,7 +541,7 @@ const SKILL_TABLE: Skill[] = [
     // HR H4.3 ▸ + 6 เครื่องมือ (อ่าน 4 · เสนอ 2) · ข้อเสนอต้องมีคนยืนยัน ◂
     // HR H4.9 ▸ summary ต้องเป็นอังกฤษล้วน (qc-ai-skills SK-4.2) — "(ข้อเสนอต้องมีคนยืนยัน)" → "(proposals need a human to confirm)" ◂
     // HRAPI-SYNC ▸ สั้นลงตามเพดานสารบัญของ main (1,500 ตัว) — รายละเอียดของแต่ละเครื่องมืออยู่ใน description ◂
-    summary: "Staff: employee records, probation, reports, who is on today, lateness, labour cost, leave balances.",
+    summary: "Staff: records, reports, who is on today, lateness, labour cost (proposals need a human to confirm).",
     tools: ["pending_leaves", "hr_who_is_on_today", "hr_late_report", "hr_labor_percent", "hr_leave_balance", "hr_draft_roster", "hr_flag_pattern",
       // HRAPI-0 ▸ จากทะเบียน op ของ REST HR — รายชื่อต้องตรงกับ `tool.skill` ของ op เป๊ะ (assertSkillRegistryComplete · fitness F13.27) ◂
       "hr_units_list", "hr_employees_list", "hr_employees_get", "hr_reports_get",
