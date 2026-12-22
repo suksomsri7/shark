@@ -114,7 +114,8 @@ export function normalizeRequestResponse(raw: unknown, to: "CONFIRMED" | "DECLIN
   const note = optText(raw.note, SUPPLIER_REQUEST_LIMITS.noteMax);
   if (!name || reference === undefined || note === undefined) return null;
   const reason = SUPPLIER_DECLINE_REASONS.find((r) => r === raw.reason) ?? null;
-  if (to === "DECLINED" ? reason === null : raw.reason !== undefined && raw.reason !== null) return null;
+  const noReason = raw.reason === undefined || raw.reason === null || cleanRequestText(raw.reason) === ""; // ช่องว่างจากฟอร์ม = ไม่ส่ง
+  if (to === "DECLINED" ? reason === null : !noReason) return null;
   const userId = actor === "STAFF" && typeof raw.userId === "string" && raw.userId !== "" ? raw.userId : null;
   if (actor === "STAFF" && (userId === null || note === null)) return null;
   return { name, reference: to === "CONFIRMED" ? reference : null, reason, note, userId };

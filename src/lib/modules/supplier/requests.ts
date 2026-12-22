@@ -87,7 +87,7 @@ export async function insertRequestInTx(tx: SupplierRequestDb, ref: SupplierRequ
   const n = await tx.$executeRaw`
     INSERT INTO "TripSupplierRequest" (id, "tenantId", "unitId", "bookingId", "supplierId", channel, status, "responseTokenHash", "respondBy", "payHours", "requestSnapshot", "idempotencyKey", "createdAt", "updatedAt")
     VALUES (${requestId}, ${ref.tenantId}, ${ref.unitId}, ${input.bookingId}, ${input.supplierId}, ${input.channel}, 'DRAFT', ${hash}, ${ts(input.respondBy)}, ${input.payHours}, ${JSON.stringify(snap)}::jsonb, ${`sr:${input.bookingId}`}, ${ts(input.now)}, ${ts(input.now)})
-    ON CONFLICT ("tenantId", "idempotencyKey") DO NOTHING`;
+    ON CONFLICT DO NOTHING`; // ไม่ระบุคีย์: ครอบทั้ง sr:<bookingId> และ unique (tenantId, bookingId) — ระบุตัวเดียว อีกตัวจะปล่อย 23505 ตอนแข่งกัน
   if (n !== 1) fail("DUPLICATE");
   return { requestId, status: "DRAFT", version: 0, round: 1, tokenSeq: 1 };
 }
@@ -221,12 +221,13 @@ export async function markRequestViewed(db: SupplierRequestDb, ref: SupplierRequ
 const SEND_ERROR_RE = /^[A-Z0-9_]{1,60}$/;
 /**
  * ผลส่งหนึ่งครั้งของรอบ (อีเมล/ร้านกด "ส่งแล้ว") · สำเร็จ ⇒ DRAFT→SENT (VIEWED คง VIEWED) · ล้ม ⇒ สถานะเดิม + sendError
- * รอบเก่า/จบแล้ว/ร้านอื่น ⇒ applied:false ไม่เขียน · sendError เก็บเฉพาะรหัส (ข้อความดิบของผู้ให้บริการอีเมลอาจมีที่อยู่ ⇒ SEND_FAILED)
+ * รอบเก่า/ลิงก์รุ่นเก่า (tokenSeq — ฉบับที่ส่งไปใช้ไม่ได้แล้ว ห้ามขึ้น SENT)/จบแล้ว/ร้านอื่น ⇒ applied:false ไม่เขียน · sendError เก็บเฉพาะรหัส (ข้อความดิบของผู้ให้บริการอีเมลอาจมีที่อยู่ ⇒ SEND_FAILED)
  */
-export async function recordRequestSendResult(db: SupplierRequestDb, ref: SupplierRequestRef, input: { requestId: string; round: number; ok: boolean; error?: string | null; now: Date }): Promise<{ applied: boolean }> {
+export async function recordRequestSendResult(db: SupplierRequestDb, ref: SupplierRequestRef, input: { requestId: string; round: number; tokenSeq: number; ok: boolean; error?: string | null; now: Date }): Promise<{ applied: boolean }> {
   needRef(ref);
   need(isId(input.requestId), "requestId");
   need(isInt(input.round, 1), "round");
+  need(isInt(input.tokenSeq, 1), "tokenSeq");
   need(typeof input.ok === "boolean", "ok");
   need(isDate(input.now), "now");
   const error = typeof input.error === "string" && SEND_ERROR_RE.test(input.error) ? input.error : "SEND_FAILED";
@@ -235,7 +236,7 @@ export async function recordRequestSendResult(db: SupplierRequestDb, ref: Suppli
     : Prisma.sql`"sendError" = ${error}`;
   const n = await db.$executeRaw`
     UPDATE "TripSupplierRequest" SET ${sets}, attempts = attempts + 1, "updatedAt" = ${ts(input.now)}
-    WHERE id = ${input.requestId} AND "tenantId" = ${ref.tenantId} AND "unitId" = ${ref.unitId} AND round = ${input.round} AND status IN ('DRAFT', 'SENT', 'VIEWED')`;
+    WHERE id = ${input.requestId} AND "tenantId" = ${ref.tenantId} AND "unitId" = ${ref.unitId} AND round = ${input.round} AND "tokenSeq" = ${input.tokenSeq} AND status IN ('DRAFT', 'SENT', 'VIEWED')`;
   return { applied: n === 1 };
 }
 
@@ -247,14 +248,21 @@ export async function rotateRequestToken(db: SupplierRequestDb, ref: SupplierReq
   need(isId(requestId), "requestId");
   need(isInt(expectedVersion, 0), "expectedVersion");
   need(isDate(now), "now");
-  const cur = await rowOf(db, ref, requestId, false);
-  if (cur.status === "DECLINED" || cur.status === "CANCELLED") fail("REQUEST_CLOSED", { current: cur.status });
-  if (cur.version !== expectedVersion) fail("STATE_CONFLICT", { current: cur.status, version: cur.version });
+  const read = async (): Promise<Row> => {
+    const r = await rowOf(db, ref, requestId, false);
+    if (r.status === "DECLINED" || r.status === "CANCELLED") fail("REQUEST_CLOSED", { current: r.status });
+    if (r.version !== expectedVersion) fail("STATE_CONFLICT", { current: r.status, version: r.version });
+    return r;
+  };
+  const cur = await read();
   const tokenSeq = cur.tokenSeq + 1;
   const hash = tokenHashOf(ref.tenantId, requestId, tokenSeq);
   const n = await db.$executeRaw`
     UPDATE "TripSupplierRequest" SET "tokenSeq" = ${tokenSeq}, "responseTokenHash" = ${hash}, version = version + 1, "updatedAt" = ${ts(now)}
     WHERE id = ${requestId} AND "tenantId" = ${ref.tenantId} AND "unitId" = ${ref.unitId} AND version = ${expectedVersion} AND status NOT IN ('DECLINED', 'CANCELLED')`;
-  if (n !== 1) fail("STATE_CONFLICT");
+  if (n !== 1) {
+    const now2 = await read(); // แพ้การแข่ง: อ่านซ้ำเพื่อบอกเหตุ/สถานะจริง (read ปฏิเสธเองเมื่อแถวเปลี่ยน)
+    fail("STATE_CONFLICT", { current: now2.status, version: now2.version });
+  }
   return { tokenSeq, version: expectedVersion + 1 };
 }
