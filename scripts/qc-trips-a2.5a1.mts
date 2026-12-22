@@ -581,6 +581,21 @@ try {
     });
     await st("S-2", "[service] อ่านอย่างเดียว: ลายนิ้วมือแถวของร้านไม่เปลี่ยนหลังโหลดทุกแท็บ (ยกเว้น OpsEvent)", async () => { svc(); const fp = async () => { const o: Record<string, string> = {}; for (const t of ["TripBooking", "AgentCommission", "AgentLedgerEntry", "AgentStatement", "AgentAllotment", "AuditLog", "TripCost", "OutboxEvent"]) o[t] = String((await q<Rec>(`SELECT count(*)::text || md5(COALESCE(string_agg(x::text, '|' ORDER BY x.id), '')) AS v FROM "${t}" x WHERE x."tenantId" = $1`, [tA]))[0]?.v); return o; }; const a = await fp(); await vmOf(WIDE); await vmOf({ ...WIDE, tab: "commission" }); eq(await fp(), a, "ข้อมูลเปลี่ยน"); });
   });
+  await group("X", "ORACLE-EDIT 3 + รอบแก้ r1", () => null, async () => {
+    await st("X-1", "จ่ายทันทียังไม่รับยอดส่ง + ร้านยกเลิกรอบ ⇒ CANCELLED ไม่เคยลงสมุด ⇒ ส่วนต่าง 0 ไม่มีเหตุ", async () => {
+      const e3 = await mkDep("E3", "A2", "2026-12-12"); await agency("E3P", "PNW", e3, 2); eq((await bk(B.E3P!)).status, "HOLD", "สถานะ"); await shopCancel(e3, 0); eq([(await bk(B.E3P!)).status, await ledger([B.E3P!])], ["CANCELLED", 0], "ยกเลิก");
+      const r = R(R((await vmOf({ ...DEC, unitId: uA2 })).agents).reconcile); INFO.push(`X-1 ${fmt(r)}`); eq([r.diffSatang, r.cancelledChargeSatang], [0, 700_000], "กระทบยอด (E2P เท่านั้น)");
+      eq((await q(`SELECT 1 FROM "OpsEvent" WHERE "tenantId" = $1 AND source = 'trips.agency_report' AND message LIKE $2`, [tA, `%${uA2}%`])).length, 0, "เหตุ");
+    });
+    await st("X-2", "บัญชีของร้านอื่นที่ unitIds ว่าง (รับทุกหน่วย) ไม่ปรากฏในตัวเลือก/แถว/จำนวน", async () => {
+      const b0 = R((await vmOf(DEC)).agents).idleActiveAgents; await mkAcc("ZALL", tB, []); await q(`UPDATE "AgentBalance" SET "balanceSatang" = 777 WHERE "agentAccountId" = $1`, [ACC.ZALL]); try {
+      for (const tab of ["agents", "commission"]) { const v = await vmOf({ ...DEC, tab }); ok(!JSON.stringify(v).includes(ACC.ZALL!), tab); } eq(R((await vmOf(DEC)).agents).idleActiveAgents, b0, "จำนวน"); eq((await raw({ ...DEC, agentId: ACC.ZALL })).code, "NOT_FOUND", "กรอง"); } finally { await q(`UPDATE "AgentBalance" SET "balanceSatang" = 0 WHERE "agentAccountId" = $1`, [ACC.ZALL]); }
+    });
+    await st("X-3", "หน้าเกินจำนวนหน้า ⇒ หน้าสุดท้าย · page ผิดรูป ⇒ field page · ตัวกรองเอเจนซี่บนแท็บคอมฯ แถวของช่วง = Σ", async () => {
+      eq([R((await vmOf({ ...DEC, page: 9 })).filter).page, (await raw({ ...DEC, page: 0 })).field, (await raw({ ...DEC, basis: "x" })).field, (await raw({ ...DEC, productId: "nope" })).field], [1, "page", "basis", "product"], "ช่อง");
+      const r = R(R((await vmOf({ ...DEC, tab: "commission", agentId: ACC.KTH })).commission).range); eq([asArr(r.rows).length, R(r.totals).totalSatang, r.linkNoShowDeltaSatang], [1, 175_000, 20_061], "KTH"); INFO.push(`VM ${fmt((await vmOf(DEC)).flags)}`);
+    });
+  });
   await group("Z", "ปิดท้าย", () => null, async () => { await st("Z-1", "[harness] ไม่มีคำขอเครือข่ายออกนอกเครื่อง", () => eq(BLOCKED, [], "ออกนอก")); });
   void uAids; void DAY;
   exitCode = cks.some((c) => c.res !== "PASS") ? 1 : 0;
