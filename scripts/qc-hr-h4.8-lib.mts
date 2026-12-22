@@ -51,7 +51,8 @@ export const EMP = o("id code name nickname position department unitId unitName 
 export const UNIT = o("id name");
 export const SHIFT = o("id unitId name code startMin endMin breakMin graceMin crossesMidnight colour sortOrder");
 export const ROSTER = o("id employeeId date shiftId unitId startMin endMin breakMin crossesMidnight paidMin");
-export const SLOT = o("inAt outAt method status phase final lateMin earlyOutMin workedMin otMin missingOut", { shift: o("name startMin endMin crossesMidnight"), breaks: [o("from to")], leave: o("label pending") });
+/** ORACLE-EDIT (HRAPI-24-FIX · F1): + dayId (the stored result attendance.recompute takes) ◂ */
+export const SLOT = o("dayId inAt outAt method status phase final lateMin earlyOutMin workedMin otMin missingOut", { shift: o("name startMin endMin crossesMidnight"), breaks: [o("from to")], leave: o("label pending") });
 export const DAY = o("day unitId", { totals: o("workedMin", { counts: "map" }), rows: [o("employeeId name position borrowed", { slots: [SLOT] })] });
 export const MONTH = o("month", { employee: o("id name position"), days: [o("day", { slots: [SLOT] })], summary: o("workDays onTime lateCount lateMin earlyOutCount absentDays leaveDays dayOffDays missingOut otMin workedMin pendingDays") });
 export const POLICY = o("id unitId category name paid quotaDays minServiceDays firstYearProrata carryMaxDays carryExpiresMonthDay allowHalfDay allowHours attachmentAfterDays yearStartMonth sortOrder");

@@ -797,7 +797,7 @@ const NEEDS_DAYS = 35;
  * วันของพนักงานที่มีแถวกำพร้า (กะของแถวถูกย้าย/ลบ/ถอนประกาศหลังปิดวัน — ตัวปิดวันข้ามวันนั้นไว้) ในช่วง 35 วันล่าสุด ·
  * เฉพาะแถวที่สาขาอยู่ในขอบเขตผู้ดู · null = ไม่ใช่ผู้อ่านตารางกะ — ใช้ทำแถบ "ต้องคิดผลใหม่" บนบอร์ด
  */
-export async function attendanceNeedsRecompute(ctx: Ctx, viewer: JudgeViewer, opts: { now?: Date } = {}): Promise<{ count: number; days: { day: string; employeeId: string; name: string; dayIds: string[] /* HRAPI-24-FIX ▸ แถวที่ต้องคิดใหม่ ◂ */ }[]; capped?: true } | null> { // HRAPI-1-FIX ▸ capped = อ่านถึงเพดานแถว วันท้าย ๆ อาจขาด ◂
+export async function attendanceNeedsRecompute(ctx: Ctx, viewer: JudgeViewer, opts: { now?: Date } = {}): Promise<{ count: number; days: { day: string; employeeId: string; name: string; dayId: string; dayIds: string[] /* HRAPI-24-FIX ▸ แถวที่ต้องคิดใหม่ (dayId = แถวแรก) ◂ */ }[]; capped?: true } | null> { // HRAPI-1-FIX ▸ capped = อ่านถึงเพดานแถว วันท้าย ๆ อาจขาด ◂
   if (!canReadRoster(viewer)) return null;
   const now = nowOf(opts);
   const D = bkkDayKey(now);
@@ -809,7 +809,7 @@ export async function attendanceNeedsRecompute(ctx: Ctx, viewer: JudgeViewer, op
   const rows = all.filter((r) => covers(scope, r.unitId));
   if (!rows.length) return { count: 0, days: [], ...capped };
   const empIds = [...new Set(rows.map((r) => r.employeeId))];
-  const out: { day: string; employeeId: string; name: string; dayIds: string[] }[] = [];
+  const out: { day: string; employeeId: string; name: string; dayId: string; dayIds: string[] }[] = [];
   for (let i = 0; i < empIds.length; i += PAGE_SIZE) {
     const page = empIds.slice(i, i + PAGE_SIZE);
     const emps = await employeesOf(db, ctx, { id: { in: page } });
@@ -820,7 +820,7 @@ export async function attendanceNeedsRecompute(ctx: Ctx, viewer: JudgeViewer, op
       const live = slotsOf(e, days, data, now);
       for (const d of days) {
         const orphans = mine.filter((r) => dayOf(r.date) === d && hasOrphan(live.get(d) ?? [], [r])); // HRAPI-24-FIX ▸ ทีละแถว เพื่อบอกรหัส (วันเดียวกับเดิม) ◂
-        if (orphans.length) out.push({ day: d, employeeId: e.id, name: e.name, dayIds: orphans.map((r) => r.id) });
+        if (orphans.length) out.push({ day: d, employeeId: e.id, name: e.name, dayId: orphans[0]!.id, dayIds: orphans.map((r) => r.id) });
       }
     }
   }

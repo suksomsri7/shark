@@ -86,7 +86,7 @@ export function serializeLineLink(employeeId: string, raw: unknown) {
 /** `hidden` = พนักงานที่ผู้รับไม่ควรเห็น (คีย์: พ้นสภาพแล้ว) ⇒ นับใหม่จากแถวที่ส่งจริง */
 export function serializeRecomputeNeeded(raw: unknown, hidden: ReadonlySet<string>) {
   const days = arr(obj(raw).days).filter((x) => !hidden.has(str(obj(x).employeeId)));
-  return { count: days.length, days: days.map((x) => ({ day: str(obj(x).day), employeeId: str(obj(x).employeeId), name: str(obj(x).name), dayId: strOrNull(arr(obj(x).dayIds)[0]), dayIds: arr(obj(x).dayIds).map(str) })) };
+  return { count: days.length, days: days.map((x) => ({ day: str(obj(x).day), employeeId: str(obj(x).employeeId), name: str(obj(x).name), dayId: strOrNull(obj(x).dayId), dayIds: arr(obj(x).dayIds).map(str) })) };
 }
 /** หลักฐานกะ POS ของคำขอแก้เวลา (ไม่มีอุปกรณ์/สาขา) */
 const evidenceOf = (v: unknown) =>

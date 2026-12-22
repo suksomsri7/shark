@@ -41,7 +41,7 @@ console.log("── ทะเบียน: ทุก tool ต้องมีบ�
 
   const covered = new Set<string>([...sk.CORE_TOOLS, ...sk.SKILLS.flatMap((s) => s.tools)]);
   chk("SK-1.2", `จำนวนที่ครอบคลุม = จำนวน tool จริง (${allNames.length})`,
-    covered.size === allNames.length, String(allNames.length), String(covered.size));
+    covered.size + sk.RETIRED_TOOLS.size === allNames.length, /* ORACLE-EDIT (HRAPI-24-FIX): retired tools are in no skill (checked by assertSkillRegistryComplete) ◂ */ String(allNames.length), String(covered.size));
   chk("SK-1.3", "ทุกสกิลมี tool อย่างน้อย 1 ตัว (ไม่มีสกิลเปล่า)",
     sk.SKILLS.every((s) => s.tools.length > 0), "ไม่มีสกิลเปล่า",
     JSON.stringify(sk.SKILLS.filter((s) => s.tools.length === 0).map((s) => s.id)));
