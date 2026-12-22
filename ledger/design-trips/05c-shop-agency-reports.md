@@ -36,3 +36,4 @@
 | รวม = รายงานทัวร์ | `profit.totals` | ต้องเท่า `loadTripReportVM.totals` | มี |
 | คำเตือนสกุลอื่น/ต้นทุนผู้ให้บริการ/ไม่รู้สถานะ VAT | `warnings` | `MONEY_WARNING_CODES` ข้อความเดิม `costs.warn.*` | มี |
 | คีย์ (ชื่อ ••••last4 ใช้ล่าสุด หมดอายุ) · โฮสต์ฮุค · ส่งถึงล่าสุด | `listAgentConnections` (รอบ c) | `AgentApiKey` · `AgentWebhook` | คอลัมน์มี · บริการฝั่งร้านเพิ่ม |
+| สวิตช์ API / webhook รายเอเจนซี่ (รอบ c) | `listAgentConnections().{apiEnabled,webhookEnabled}` | `agentDevSwitchesOf` (`agency/entry.ts:824`) · เขียนผ่าน `setSettings` ชั้น AGENT | ค่าตั้งมี · จอเพิ่ม |
