@@ -11,11 +11,11 @@
 // tb-pick[data-event] · tb-event-name · tb-day[data-date data-selected] · tb-day-other · tb-prev7 · tb-next7 · tb-no-days · tb-session[data-ref data-state=open|low|full|past|closed data-selected] · tb-all-full
 // tb-pick-form · tb-type[data-ref data-left data-free data-qty] · tb-type-plus/minus/qty · tb-type-out · tb-type-contact · tb-bar[data-count] · tb-submit
 // tb-checkout · tb-timer[data-until data-expired] · tb-phone · tb-name · tb-pdpa · tb-confirm · tb-rehold · tb-again · tb-expired · tb-checkout-stop[data-code] · tb-sync · tb-sum-event · tb-line · tb-total[data-satang]
-// tb-order[data-status data-code data-reason] · tb-status · tb-pay · tb-pay-qr · tb-amount[data-satang] · tb-receiver · tb-paynote · tb-pay-expired · tb-pay-stop · tb-tickets · tb-ticket[data-code] · tb-cancelled · tb-cancel · tb-forget · tb-policy · tb-poll
+// tb-order[data-status data-code data-reason] · tb-status · tb-pay · tb-pay-qr · tb-amount[data-satang] · tb-receiver · tb-paynote · tb-pay-expired · tb-pay-stop · tb-tickets · tb-ticket[data-code] · tb-cancelled · tb-cancel · tb-forget · tb-policy · tb-poll · tb-last-order · tb-event-price
 import { existsSync, mkdirSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { createRequire } from "node:module";
 import { isDeepStrictEqual } from "node:util";
 import { AsyncLocalStorage } from "node:async_hooks";
@@ -140,7 +140,7 @@ try {
   // ═══════════════ F ฟิกซ์เจอร์ ═══════════════
   console.log("\n── F: ฟิกซ์เจอร์ ──");
   type Ev = { id: string; ref?: string; name: string; types: string[]; sessions: string[] };
-  type World = { tA: string; uA: string; tSlug: string; uSlug: string; tB: string; uB: string; tSlugB: string; uSlugB: string; own: string; ownB: string; ev: Ev; evFull: Ev; evB: Ev; day: string; names: string[] };
+  type World = { tA: string; uA: string; tSlug: string; uSlug: string; tB: string; uB: string; tSlugB: string; uSlugB: string; own: string; ownB: string; ev: Ev; evFull: Ev; evB: Ev; day: string; names: string[]; dual: string[] };
   let W: World | null = null; let worldErr = "";
   const SVC = R(await import("@/lib/modules/ticket/service"));
   const SES = R(await import("@/lib/modules/ticket/sessions"));
@@ -181,9 +181,10 @@ try {
     const ev = await mkEvent(tA, uA, own, { name: "บัตรเข้าชม + โชว์ให้อาหารฉลาม", nameEn: "Entry + reef feeding show", venue: "อาคารหลัก ชั้น 2", types: [["ผู้ใหญ่", "Adult", 35_000, 200], ["เด็ก", "Child", 20_000, 200], ["ผู้สูงอายุ 60+", "Senior 60+", 20_000, 200], ["ผู้ติดตามคนพิการ", "Disability companion", 0, 50]], slots: [["13:00", 8], ["15:30", 0], ["17:00", null]] });
     const evFull = await mkEvent(tA, uA, own, { name: "ทัวร์หลังบ้านรอบพิเศษ", nameEn: "Backstage tour special", venue: "อาคารวิจัย", types: [["ผู้ใหญ่", "Adult", 50_000, 0]], slots: [] });
     const evB = await mkEvent(tB, uB, ownB, { name: "นิทรรศการของร้านอื่น", nameEn: "Other shop exhibition", venue: "ห้อง B", types: [["ทั่วไป", "General", 10_000, 100]], slots: [] });
-    const w: World = { tA, uA, tSlug, uSlug, tB, uB, tSlugB, uSlugB, own, ownB, ev, evFull, evB, day: day1, names: [] };
+    const w: World = { tA, uA, tSlug, uSlug, tB, uB, tSlugB, uSlugB, own, ownB, ev, evFull, evB, day: day1, names: [], dual: [] };
     await setSwitch(w, "UNIT", uA, true); await setSwitch(w, "UNIT", uB, true, tB, ownB);
-    w.names = ["อควาเรียมอันดามัน จำกัด", "อควาเรียมอันดามัน", ev.name, evFull.name, "อาคารหลัก ชั้น 2", "อาคารวิจัย", "ผู้ใหญ่", "เด็ก", "ผู้สูงอายุ 60+", "ผู้ติดตามคนพิการ", "สูง 90–140 ซม."];
+    w.names = ["อควาเรียมอันดามัน จำกัด", "อควาเรียมอันดามัน", "อาคารหลัก ชั้น 2", "อาคารวิจัย", "สูง 90–140 ซม."]; // ข้อมูลร้านที่มีภาษาเดียว (ไม่มีช่องอังกฤษ)
+    w.dual = [ev.name, evFull.name, "ผู้ใหญ่", "เด็ก", "ผู้สูงอายุ 60+", "ผู้ติดตามคนพิการ"]; // มีชื่ออังกฤษ ⇒ จออังกฤษห้ามขึ้นไทย
     return w;
   };
   try { W = await buildWorld(); console.log(`  ℹ️ ร้าน ${W.tSlug}/${W.uSlug} · วัน ${W.day} · รอบ ${W.ev.sessions.length}`); } catch (e) { worldErr = errMsg(e); console.log(`  ⚠️ ฟิกซ์เจอร์: ${worldErr}`); }
@@ -214,7 +215,7 @@ try {
   const overflowOf = async (p: Any) => p.evaluate(() => { const Wd = document.documentElement.clientWidth; return [...document.querySelectorAll("body *")].filter((e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.right > Wd + 1 && getComputedStyle(e).position !== "fixed" && !e.closest("[class*='overflow-x-auto'],[class*='overflow-auto'],[class*='overflow-hidden'],details:not([open])"); }).length + (document.documentElement.scrollWidth > Wd + 1 ? 1000 : 0); }) as Promise<number>;
   /** ข้อความบนจอ: ไม่มีคีย์ข้อความดิบ / รหัสดิบ / ตัวแปรค้าง / undefined (ข้อมูลฟิกซ์เจอร์ไม่นับ) */
   const rawLeaks = (s: string) => [...s.matchAll(/\b(?:buy|err|pick|order|checkout|shop|shell|cal)\.[a-zA-Z][\w.]*|\b[A-Z]{2,}_[A-Z_]{2,}\b|\{[a-z]+\}|\bundefined\b|\bnull\b|\bNaN\b|\b(?:PENDING|PAID|CANCELLED|VALID|CHECKED_IN|LADDER|NO_REFUND|EXPIRED|SELF|SHOP)\b/g)].map((m) => m[0]);
-  const thaiIn = (w: World, s: string) => { let x = s; for (const n of [...w.names].sort((a, b) => b.length - a.length)) x = x.split(n).join(""); return [...x.matchAll(/[\u0E01-\u0E3A\u0E40-\u0E5B]+/g)].map((m) => m[0]).slice(0, 8); };
+  const thaiIn = (w: World, s: string, extra: string[] = []) => { let x = s; for (const n of [...w.names, ...extra].sort((a, b) => b.length - a.length)) x = x.split(n).join(""); return [...x.matchAll(/[\u0E01-\u0E3A\u0E40-\u0E5B]+/g)].map((m) => m[0]).slice(0, 8); };
   const need = () => { if (!BASE) throw new SkipErr("ไม่มี --base"); return world(); };
   const orderRow = async (code: string) => R((await q(`SELECT o.id, o.status::text AS status, o."totalSatang", o."holdId", h.channel, h.status AS "holdStatus", h."idempotencyKey" FROM "TicketOrder" o LEFT JOIN "TicketHold" h ON h.id = o."holdId" WHERE o.code = $1`, [code]))[0]);
   /** ลูกค้าบนเบราว์เซอร์: หน้าเลือก (วัน/รอบ) → +ประเภท → ถือ ⇒ หน้ายืนยัน */
@@ -267,10 +268,11 @@ try {
   });
   await st("B-3", "ยกเลิกออเดอร์ค้างจ่ายของตัวเอง (POST) ⇒ สถานะยกเลิก เหตุ SELF ข้อความ \"คุณยกเลิก\" · ที่ถือคืน (held 0) · ไม่มีปุ่มยกเลิกซ้ำ", async () => {
     const w = need(); const x = await newCtx(); const { p } = await holdVia(w, x, { plus: [[0, 1]] });
+    const heldOf = async (holdId: unknown) => { const a = R((await q(`SELECT s.id, s.held FROM "TicketSession" s JOIN "TicketHold" h ON h."sessionId" = s.id WHERE h.id = $1`, [holdId]))[0]); return [Number(a.held), await n1(`SELECT COALESCE(sum(held), 0)::int n FROM "TicketChannelQuota" WHERE "sessionId" = $1`, [a.id])]; };
     try {
-      const code = await confirmVia(p); await click(p, tid("tb-cancel"));
+      const code = await confirmVia(p); const holdId = (await orderRow(code)).holdId; const during = await heldOf(holdId); ok(during[0] === 1 && during[1] >= 1, `ก่อนยกเลิกต้องถืออยู่ 1 ${fmt(during)}`); await click(p, tid("tb-cancel"));
       await until(async () => (await p.$(`${tid("tb-order")}[data-status="CANCELLED"]`)) !== null, (v) => v, "ยกเลิก");
-      eq([await attr(p, tid("tb-cancelled"), "data-reason"), await count(p, tid("tb-cancel")), (await orderRow(code)).status], ["SELF", 0, "CANCELLED"], "ผล");
+      eq([await attr(p, tid("tb-cancelled"), "data-reason"), await count(p, tid("tb-cancel")), (await orderRow(code)).status], ["SELF", 0, "CANCELLED"], "ผล"); eq(await heldOf(holdId), [0, 0], "held ของรอบ/โควตาหลังยกเลิก"); ok((await txt(p, tid("tb-cancelled"))).includes("ถ้าโอนเงินแล้วกรุณาติดต่อร้าน"), "ข้อความคนที่โอนแล้ว");
       eq((await txt(p, tid("tb-cancelled"))).trim().length > 5, true, "ข้อความเหตุ");
     } finally { await closeP(p); await closeC(x); }
   });
@@ -296,7 +298,7 @@ try {
       eq(free, [[true, false]], "ราคา 0 ติดต่อร้าน");
       await go(p, `${base(w)}/e/${rFull}?from=${w.day}&d=${w.day}&lang=th`); await p.waitForSelector(tid("tb-pick"));
       eq([await count(p, tid("tb-all-full")), await p.$eval(tid("tb-submit"), (e: Any) => e.disabled)], [1, true], "เต็มทุกรอบ");
-      ok((await p.$$eval(tid("tb-type"), (es: Any[]) => es.map((e) => e.getAttribute("data-left")))).every((v: string) => v === "0"), "ประเภทหมด");
+      const lefts = await p.$$eval(tid("tb-type"), (es: Any[]) => es.map((e) => e.getAttribute("data-left"))); eq(lefts, ["0"], "ประเภทหมด (ต้องมีประเภทบนจอ)");
     } finally { await closeP(p); await closeC(x); }
   });
   await st("B-6", "หมดเวลาถือ: hold หมดในฐานแล้วกดยืนยัน ⇒ กล่อง \"ที่ถูกปล่อยแล้ว\" + ปุ่มเลือกใหม่ ไม่มีออเดอร์ · ออเดอร์ที่เลยเวลาจ่าย (expiresAt−180 วิ) ⇒ ไม่มี QR แสดง \"ถ้าโอนแล้วติดต่อร้าน\"", async () => {
@@ -354,15 +356,112 @@ try {
       eq(ck.filter((c: Any) => !(c.httpOnly && c.secure && c.sameSite === "Lax" && c.path === base(w))).map((c: Any) => `${c.name}:${c.path}:${c.httpOnly}:${c.secure}:${c.sameSite}`), [], "คุณสมบัติคุกกี้");
     } finally { await closeP(p); }
   });
-  await st("B-10", "หน้าที่อ่าน tk_hold/tk_ord ตอบ no-store (หน้ายืนยัน · หน้าออเดอร์) · ลบออเดอร์ออกจากเครื่อง (POST) ⇒ tk_ord + tk_last หาย · เปิดออเดอร์เดิม ⇒ 404 · ออเดอร์ในฐานไม่ถูกยกเลิก", async () => {
+  await st("B-10", "หน้าที่อ่าน tk_hold/tk_ord ตอบ no-store (หน้ายืนยัน · หน้าออเดอร์) · ลบออเดอร์ออกจากเครื่อง (POST) ⇒ คุกกี้ tk_* หายทุกตัว · เปิดออเดอร์เดิม ⇒ 404 · ออเดอร์ในฐานไม่ถูกยกเลิก", async () => {
     const w = need(); ok(paidCode && pendCtx, "ไม่มีออเดอร์จาก B-1"); const x = pendCtx as Ctx; const p = await page(x);
     try {
       const r1 = await go(p, `${base(w)}/checkout?lang=th`); const r2 = await go(p, `${base(w)}/order/${paidCode}?lang=th`);
       for (const [n, r] of [["checkout", r1], ["order", r2]] as const) ok(/no-store/.test(String(r?.headers()["cache-control"] ?? "")), `${n} cache-control ${r?.headers()["cache-control"]}`);
       await click(p, tid("tb-forget")); await waitUrl(p, /\/ticket(\?|$)/, tid("tb-shop"));
-      const left = (await x.c.cookies()).filter((c: Any) => c.name === "tk_ord" || c.name === "tk_last"); eq(left.map((c: Any) => c.name), [], "คุกกี้ที่เหลือ");
+      const left = (await x.c.cookies()).filter((c: Any) => c.name.startsWith("tk_")); eq(left.map((c: Any) => c.name), [], "คุกกี้ที่เหลือ");
       const r = await go(p, `${base(w)}/order/${paidCode}?lang=th`); eq(r?.status(), 404, "เปิดออเดอร์หลังลบ"); eq((await orderRow(paidCode)).status, "PAID", "ออเดอร์ในฐาน");
     } finally { await closeP(p); await closeC(x); pendCtx = null; }
+  });
+
+  // ── รอบแก้ r1 (ผู้ตรวจโค้ด · M-1..M-4 · MINOR 1–6) ──
+  /** ถังอ่านของ IP นี้ (คีย์เดียวกับ platform/ticket-buy openShop): n = จำนวนที่นับแล้ว · null = รีเซ็ต */
+  const setBucket = async (ip: string, n: number | null) => {
+    const key = `ticket:r:${createHash("sha256").update(`ticket.ip.v1:${ip}`).digest("hex")}`; await pool.query(`DELETE FROM "ChatRateBucket" WHERE key = $1`, [key]);
+    if (n !== null) await ins("ChatRateBucket", { id: rid("rb"), key, count: n, windowStart: new Date(), updatedAt: new Date() });
+  };
+  const sessionRefs = async (w: World, x: Ctx, ref: string): Promise<string[]> => { const p = await page(x); try { await go(p, `${base(w)}/e/${ref}?from=${w.day}&d=${w.day}&lang=th`); return await p.$$eval(`a${tid("tb-session")}`, (es: Any[]) => es.map((e) => e.getAttribute("data-ref"))); } finally { await closeP(p); } };
+  await st("B-13", "ลบออเดอร์ออกจากเครื่อง (ค้างจ่าย) แล้วคนถัดไปใช้เครื่องเดียวกัน: ย้อนกลับ · เปิด /checkout · ถือรอบเดิม ⇒ ไม่เห็นออเดอร์เก่า ถือใหม่ได้เป็นเครื่องใหม่ · ออเดอร์เก่ายัง PENDING", async () => {
+    const w = need(); const x = await newCtx(); const { p, ref } = await holdVia(w, x, { plus: [[0, 1]] });
+    try {
+      const code = await confirmVia(p); await click(p, tid("tb-forget")); await waitUrl(p, /\/ticket(\?|$)/, tid("tb-shop"));
+      const clean = async (what: string) => { ok(!String(p.url()).includes(code) && !(await txt(p)).includes(code) && (await count(p, tid("tb-sync"))) === 0, `${what}: เห็นออเดอร์เก่า ${p.url()}`); };
+      await clean("รายการงาน"); eq(await count(p, tid("tb-last-order")), 0, "ลิงก์ออเดอร์ล่าสุด");
+      await go(p, `${base(w)}/checkout?lang=th`); await sleep(2_500); await clean("/checkout"); eq(await count(p, tid("tb-expired")), 1, "หน้ายืนยันว่าง");
+      const h = await holdVia(w, x, { ref, plus: [[0, 1]] }); await waitUrl(h.p, /\/checkout/, tid("tb-checkout")); ok(!(await txt(h.p)).includes(code), "ถือรอบเดิมเห็นออเดอร์เก่า"); await closeP(h.p);
+      eq((await orderRow(code)).status, "PENDING", "ออเดอร์เก่าในฐาน");
+    } finally { await closeP(p); await closeC(x); }
+  });
+  await st("B-14", "ถังอ่านเต็มขณะหน้า QR เปิด ⇒ QR ยังอยู่หลังตัวตรวจทำงาน · โหลดหน้าตอนถังเต็ม / QR โหลดไม่ได้อย่างเดียว ⇒ พอถังรีเซ็ต QR กลับมาเองโดยไม่ต้องโหลดใหม่", async () => {
+    const w = need(); const x = await newCtx(); const { p } = await holdVia(w, x, { plus: [[0, 1]] });
+    try {
+      const code = await confirmVia(p); const url = `${base(w)}/order/${code}?lang=th`; await go(p, url); eq(await count(p, tid("tb-pay-qr")), 1, "QR ก่อน");
+      await setBucket(x.ip, 1_000); await until(async () => Number(await p.$eval(tid("tb-poll"), (e: Any) => e.getAttribute("data-n")).catch(() => 1)), (n) => n >= 1, "ตัวตรวจทำงาน", 15_000); await sleep(3_000);
+      ok((await (await fetch(`${BASE}${base(w)}`, { headers: { "x-real-ip": x.ip } })).text()).includes('data-code="RATE_LIMITED"'), "ตัวควบคุม: ถังไม่ได้เต็มจริง"); eq(await count(p, tid("tb-pay-qr")), 1, "QR หายเมื่อถังเต็ม");
+      await setBucket(x.ip, 1_000); await go(p, url); eq([await count(p, tid("tb-pay-qr")), await count(p, `${tid("tb-error")}[data-code="RATE_LIMITED"]`)], [0, 1], "โหลดตอนถังเต็ม");
+      await setBucket(x.ip, null); await until(async () => count(p, tid("tb-pay-qr")), (n) => n === 1, "QR ไม่กลับมาเอง (หน้าออเดอร์ถังเต็ม)", 25_000);
+      await setBucket(x.ip, 58); await go(p, url); eq([await count(p, tid("tb-order")), await count(p, tid("tb-pay-qr")), await count(p, `${tid("tb-pay-stop")}[data-code="RATE_LIMITED"]`)], [1, 0, 1], "QR โหลดไม่ได้อย่างเดียว (คำขอที่ 61)");
+      await setBucket(x.ip, null); await until(async () => count(p, tid("tb-pay-qr")), (n) => n === 1, "QR ไม่กลับมาเอง (QR พลาด)", 25_000);
+    } finally { await setBucket(x.ip, null); await closeP(p); await closeC(x); }
+  });
+  await st("B-15", "งานที่มีประเภทราคา 0 ⇒ การ์ดไม่แสดงราคา ฿0 · งานที่ทุกประเภทมีราคา ⇒ แสดงราคาเริ่ม", async () => {
+    const w = need(); const x = await newCtx(); const p = await page(x);
+    try {
+      for (const lang of ["th", "en"]) {
+        await go(p, `${base(w)}?lang=${lang}`); const cards: string[] = await p.$$eval(tid("tb-event-card"), (es: Any[]) => es.map((e) => e.innerText)); eq(cards.length, 2, "การ์ด");
+        eq(cards.filter((c) => /฿0(?![\d,.])/.test(c)), [], `฿0 บนการ์ด ${lang}`); eq(cards.filter((c) => c.includes("฿500")).length, 1, `ราคาเริ่มของงานปกติ ${lang}`);
+      }
+    } finally { await closeP(p); await closeC(x); }
+  });
+  await st("B-16", "ยิง action ยกเลิกตรงด้วยรหัส + tk_last / ไม่มีคุกกี้ / tk_dev+tk_hold แต่ไม่มี tk_ord ⇒ ออเดอร์ยัง PENDING · ตัวควบคุมบวก: คำขอเดียวกันพร้อม tk_ord ⇒ CANCELLED", async () => {
+    const w = need(); const x = await newCtx(); const { p } = await holdVia(w, x, { plus: [[0, 1]] });
+    try {
+      const code = await confirmVia(p); let c: Any = null; await p.setRequestInterception(true);
+      p.on("request", (r: Any) => { if (r.method() === "POST" && r.headers()["next-action"]) { c = { h: r.headers(), body: r.postData(), url: r.url() }; void r.abort(); } else void r.continue(); });
+      await click(p, tid("tb-cancel")); await until(async () => c !== null && String(c.body).includes(code), (v) => v, "จับคำขอยกเลิก", 10_000);
+      const all = (await x.c.cookies()).filter((k: Any) => k.name.startsWith("tk_")); ok(["tk_ord", "tk_last", "tk_dev", "tk_hold"].every((n) => all.some((k: Any) => k.name === n)), `คุกกี้ ${fmt(all.map((k: Any) => k.name))}`);
+      const fire = async (names: string[]) => { const r = await fetch(c.url, { method: "POST", redirect: "manual", body: c.body, headers: { "x-real-ip": newIp(), "next-action": c.h["next-action"], accept: "text/x-component", "content-type": c.h["content-type"], origin: BASE, cookie: all.filter((k: Any) => names.includes(k.name)).map((k: Any) => `${k.name}=${k.value}`).join("; ") } }); await r.text(); return (await orderRow(code)).status; };
+      eq([await fire([]), await fire(["tk_last"]), await fire(["tk_dev", "tk_hold", "tk_last"])], ["PENDING", "PENDING", "PENDING"], "ยกเลิกโดยไม่มี tk_ord"); eq(await fire(["tk_dev", "tk_ord"]), "CANCELLED", "ตัวควบคุมบวก");
+    } finally { await closeP(p); await closeC(x); }
+  });
+  await st("B-17", "สองออเดอร์สองรอบ: HOLD_LIMIT ของรอบแรก ⇒ ลิงก์ไปออเดอร์ของรอบแรก ไม่ใช่ออเดอร์ล่าสุด · เครื่องจำรอบนั้นไม่ได้ ⇒ ป้าย \"ดูออเดอร์ล่าสุดของเครื่องนี้\"", async () => {
+    const w = need(); const x = await newCtx(); const a = await holdVia(w, x, { plus: [[0, 1]] });
+    try {
+      const ca = await confirmVia(a.p); await closeP(a.p); const ss = await sessionRefs(w, x, a.ref); ok(ss.length >= 2, `รอบขายได้ ${ss.length}`);
+      const b = await holdVia(w, x, { ref: a.ref, session: ss[1], plus: [[0, 1]] }); const cb = await confirmVia(b.p); await closeP(b.p);
+      const link = async () => { const c = await holdVia(w, x, { ref: a.ref, session: ss[0], plus: [[0, 1]] }); try { await waitUrl(c.p, /err=HOLD_LIMIT/, tid("tb-go-order")); return [(await attr(c.p, tid("tb-go-order"), "href")).split("/order/")[1]?.split("?")[0], await txt(c.p, tid("tb-go-order"))]; } finally { await closeP(c.p); } };
+      eq(await link(), [ca, MSG.th["buy.err.goOrder"]], "รอบตรง");
+      const last = (await x.c.cookies()).find((k: Any) => k.name === "tk_last"); ok(last, "ไม่มี tk_last"); const [h, c1, r1] = String(last.value).split("."); eq(c1, cb, "ออเดอร์ล่าสุดอยู่หน้าสุด"); await x.c.setCookie({ ...last, value: [h, c1, r1].join(".") });
+      eq(await link(), [cb, MSG.th["buy.order.viewLast"]], "รอบไม่ตรง");
+    } finally { await closeC(x); }
+  });
+  await st("B-18", "ฟอร์มที่โหลดก่อนปิดสวิตช์แล้วส่งหลังปิด: ถือ ⇒ ไม่พบ ไม่มี hold ใหม่ · ยืนยัน ⇒ ไม่พบ ไม่มีออเดอร์ใหม่", async () => {
+    const w = need(); const x = await newCtx(); const x2 = await newCtx(); const nHold = () => n1(`SELECT count(*)::int n FROM "TicketHold" WHERE "unitId" = $1`, [w.uA]); const nOrd = () => n1(`SELECT count(*)::int n FROM "TicketOrder" WHERE "unitId" = $1`, [w.uA]);
+    const c = await holdVia(w, x, { plus: [[0, 1]] }); const p = await page(x2);
+    try {
+      await waitUrl(c.p, /\/checkout/, tid("tb-checkout")); await c.p.type(tid("tb-phone"), "0891231180");
+      await go(p, `${base(w)}/e/${c.ref}?from=${w.day}&d=${w.day}&lang=th`); await click(p, tid("tb-type-plus")); await sleep(1_300); const before = [await nHold(), await nOrd()];
+      await setSwitch(w, "UNIT", w.uA, false); let posts = 0; for (const z of [p, c.p]) z.on("response", (r: Any) => { if (r.request().method() === "POST") posts++; });
+      await click(p, tid("tb-submit")); await until(async () => count(p, tid("tb-shell")), (n) => n === 0, "ถือหลังปิด: ยังเห็นจอซื้อ");
+      await c.p.bringToFront(); await click(c.p, tid("tb-confirm")); await until(async () => count(c.p, tid("tb-shell")), (n) => n === 0, "ยืนยันหลังปิด: ยังเห็นจอซื้อ");
+      ok(posts >= 2, `ฟอร์มถูกส่งจริง ${posts}`); eq([await nHold(), await nOrd()], before, "hold/ออเดอร์ใหม่");
+    } finally { await setSwitch(w, "UNIT", w.uA, true); await closeP(p); await closeP(c.p); await closeC(x); await closeC(x2); }
+  });
+  await st("B-19", "ตั๋วไม่ระบุวัน (OPEN_DATED) ที่ช่วงเริ่มแล้วแต่ยังไม่หมด ⇒ รอบกดได้ ถือ → ยืนยัน → ออเดอร์ค้างจ่ายได้", async () => {
+    const w = need(); const x = await newCtx(); const ev = await mkEvent(w.tA, w.uA, w.own, { name: "บัตรไม่ระบุวัน", nameEn: "Open ticket", venue: "อาคารหลัก ชั้น 2", types: [["ทั่วไป", "GA", 10_000, 50]], slots: [] });
+    const od = async (value: boolean) => ok(R(await (SET.setSettings as AnyFn)({ role: "OWNER", unitAccess: ["*"], permissions: {}, userId: w.own }, { tenantId: w.tA }, [{ key: "ticket.sell.openDatedEnabled", scope: "UNIT", scopeId: w.uA, value }], { ackLegalWarn: true })).ok === true, "สวิตช์ OPEN_DATED");
+    const p = await page(x);
+    try {
+      await pool.query(`UPDATE "TicketEvent" SET "saleMode" = 'OPEN_DATED', "startAt" = now() - interval '2 days', "endAt" = now() + interval '30 days' WHERE id = $1`, [ev.id]);
+      await pool.query(`UPDATE "TicketSession" SET "startsAt" = now() - interval '2 days', "endsAt" = now() + interval '30 days', "localDate" = (now() - interval '2 days')::date, "cutoffAt" = NULL WHERE "eventId" = $1`, [ev.id]); await od(true);
+      await go(p, `${base(w)}?lang=th`); const cards = await p.$$eval(tid("tb-event-card"), (es: Any[]) => es.map((e) => [e.getAttribute("href"), e.innerText])); const c = cards.find((k: string[]) => k[1].includes(ev.name)); ok(c, "ไม่มีการ์ด");
+      await go(p, c[0]); eq(await p.$$eval(tid("tb-session"), (es: Any[]) => es.map((e) => [e.tagName, ["open", "low"].includes(e.getAttribute("data-state"))])), [["A", true]], "รอบกดได้");
+      await click(p, tid("tb-type-plus")); await sleep(1_300); await click(p, tid("tb-submit")); const code = await confirmVia(p); eq([(await orderRow(code)).status, await count(p, tid("tb-pay-qr"))], ["PENDING", 1], "ออเดอร์");
+    } finally { await svc("setEventStatus")({ tenantId: w.tA, unitId: w.uA }, ev.id, "CANCELLED").catch(() => undefined); await od(false).catch(() => undefined); await closeP(p); await closeC(x); }
+  });
+  await st("B-20", "ทางกลับไปออเดอร์: หน้ารายการงาน + กล่องหมดเวลาถือมีลิงก์ออเดอร์ล่าสุด เปิดได้ · ปล่อยที่ตอนถังเต็ม ⇒ กลับหน้ายืนยันพร้อม err=RATE_LIMITED hold ยัง ACTIVE", async () => {
+    const w = need(); const x = await newCtx(); const { p, ref } = await holdVia(w, x, { plus: [[0, 1]] });
+    try {
+      const code = await confirmVia(p); await go(p, `${base(w)}?lang=th`); ok((await attr(p, tid("tb-last-order"), "href")).includes(`/order/${code}`), "ลิงก์หน้ารายการงาน");
+      await x.c.deleteCookie(...(await x.c.cookies()).filter((c: Any) => c.name === "tk_hold")); await go(p, `${base(w)}/checkout?lang=th`); eq(await count(p, tid("tb-expired")), 1, "กล่องหมดเวลา"); await click(p, tid("tb-last-order")); await waitUrl(p, /\/order\//, `${tid("tb-order")}[data-code="${code}"]`);
+      const ss = await sessionRefs(w, x, ref); const h = await holdVia(w, x, { ref, session: ss[1], plus: [[0, 1]] }); await waitUrl(h.p, /\/checkout/, tid("tb-checkout"));
+      const hold = R((await q(`SELECT id FROM "TicketHold" WHERE "unitId" = $1 AND status = 'ACTIVE' AND "orderId" IS NULL ORDER BY "createdAt" DESC LIMIT 1`, [w.uA]))[0]).id;
+      await setBucket(x.ip, 1_000); await click(h.p, tid("tb-rehold")); await waitUrl(h.p, /\/checkout\?.*err=RATE_LIMITED/, `${tid("tb-error")}[data-code="RATE_LIMITED"]`); await setBucket(x.ip, null);
+      eq(R((await q(`SELECT status FROM "TicketHold" WHERE id = $1`, [hold]))[0]).status, "ACTIVE", "hold"); await closeP(h.p);
+    } finally { await setBucket(x.ip, null); await closeP(p); await closeC(x); }
   });
 
   // ── ภาพ + ข้อความทุกสถานะ ──
@@ -408,10 +507,11 @@ try {
     }
     eq(bad, [], "ล้นแนวนอน/ถ่ายไม่ได้"); eq(n, 60, "จำนวนภาพ");
   });
-  await st("B-12", "ไม่มีคีย์ข้อความดิบ / รหัสดิบ (HOLD_EXPIRED · PENDING …) / ตัวแปรค้าง / undefined บนจอทุกสถานะทั้งสองภาษา · จออังกฤษไม่มีอักษรไทย (ยกเว้นชื่อจากข้อมูลร้าน) · ไม่มีชื่อแพลตฟอร์ม", async () => {
+  await st("B-12", "ไม่มีคีย์ข้อความดิบ / รหัสดิบ (HOLD_EXPIRED · PENDING …) / ตัวแปรค้าง / undefined บนจอทุกสถานะทั้งสองภาษา · จออังกฤษไม่มีอักษรไทย (ยกเว้นข้อมูลร้านที่มีภาษาเดียว · ชื่องาน/ประเภทบนหน้ายืนยัน+ออเดอร์ = หนี้ platform) · ไม่มีชื่อแพลตฟอร์ม", async () => {
     need(); ok(Object.keys(seen).length >= 20, `ข้อความจาก B-11 ${Object.keys(seen).length}`); const w = world();
     const leaks = Object.entries(seen).flatMap(([k, s]) => rawLeaks(s).map((x) => `${k}:${x}`)); eq([...new Set(leaks)].slice(0, 12), [], "ดิบบนจอ");
-    const th = Object.entries(seen).filter(([k]) => k.includes("-en-")).flatMap(([k, s]) => thaiIn(w, s).map((x) => `${k}:${x}`)); eq([...new Set(th)].slice(0, 12), [], "อักษรไทยบนจออังกฤษ");
+    const th = Object.entries(seen).filter(([k]) => k.includes("-en-")).flatMap(([k, s]) => thaiIn(w, s, /^0[4-9]-/.test(k) ? w.dual : []).map((x) => `${k}:${x}`)); // หนี้ MINOR 8: หน้ายืนยัน/ออเดอร์ได้ชื่องาน/ประเภทจาก platform ที่ไม่คืน nameEn ⇒ ข้ามเฉพาะชื่อเหล่านี้เฉพาะสองหน้านั้น
+    eq([...new Set(th)].slice(0, 12), [], "อักษรไทยบนจออังกฤษ");
     ok(!Object.values(seen).some((s) => /\bshark\b|shark\.in\.th/i.test(s)), "ชื่อแพลตฟอร์ม");
   });
 

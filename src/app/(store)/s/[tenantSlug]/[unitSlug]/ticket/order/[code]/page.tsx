@@ -18,6 +18,8 @@ export const metadata: Metadata = { robots: { index: false, follow: false } };
 
 type Props = { params: Promise<{ tenantSlug: string; unitSlug: string; code: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> };
 const one = (v: string | string[] | undefined): string => (typeof v === "string" ? v : "");
+/** สะดุดชั่วคราว (ถังอ่านเต็ม/ระบบไม่ว่าง) ⇒ หน้าต้องฟื้นเอง */
+const transient = (c: string): boolean => c === "RATE_LIMITED" || c === "BUSY";
 const isRec = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
 /** K4 ข้อความเปลี่ยนรอบจาก snapshot (ค่าตั้ง ticket.change.session {maxTimes, beforeMinutes}) */
@@ -53,9 +55,11 @@ export default async function TicketOrderPage(props: Props) {
   const base = ticketBase(tenantSlug, unitSlug);
   const self = (l: string) => `${base}/order/${encodeURIComponent(code)}?lang=${l}`;
   const shell = { locale, shopName: shop.ok ? shop.shop.name : null, homeHref: `${base}?lang=${locale}`, langHrefs: { th: self("th"), en: self("en") } };
+  const poll = pollOrderAction.bind(null, tenantSlug, unitSlug, code);
   if (!r.ok) {
     return (
       <TbShell {...shell}>
+        {transient(r.code) ? <TbPoll sig={`retry|${r.code}`} poll={poll} /> : null}
         <div className="mx-auto w-full max-w-[560px]">
           <TbError code={r.code} t={t} />
         </div>
@@ -67,7 +71,8 @@ export default async function TicketOrderPage(props: Props) {
   const pay = pending ? await loadTicketPay({ ...input, code }) : null;
   const qErr = (TICKET_BUY_ERROR_CODES as readonly string[]).includes(one(sp.err)) ? one(sp.err) : null;
   const carry = { lang: locale };
-  const sig = `${o.status}|${o.holdExpiresAt ?? ""}|${o.tickets.length}`;
+  // QR โหลดไม่ได้ชั่วคราว ⇒ ลายเซ็นไม่ตรงกับสถานะจริง ⇒ ตัวตรวจรอบถัดไปรีเฟรชหน้าให้ QR กลับมาเอง
+  const sig = `${pay && !pay.ok && transient(pay.code) ? "retry|" : ""}${o.status}|${o.holdExpiresAt ?? ""}|${o.tickets.length}`;
   const tone = o.status === "PAID" ? "bg-green-100 text-green-800" : o.status === "CANCELLED" ? "bg-gray-200 text-gray-700" : "bg-amber-100 text-amber-800";
   const expiredBox = (
     <section data-testid="tb-pay-expired" role="alert" className={`flex flex-col gap-2 ${TB_CARD}`}>
@@ -92,7 +97,7 @@ export default async function TicketOrderPage(props: Props) {
   ) : null;
   return (
     <TbShell {...shell}>
-      {pending ? <TbPoll sig={sig} poll={pollOrderAction.bind(null, tenantSlug, unitSlug, code)} /> : null}
+      {pending ? <TbPoll sig={sig} poll={poll} /> : null}
       <div data-testid="tb-order" data-status={o.status} data-code={o.code} data-reason={o.cancelReason ?? ""} className="mx-auto grid w-full max-w-[1000px] grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1fr)_380px] lg:gap-8">
         <div className="flex min-w-0 flex-col gap-4">
           <header className="flex flex-wrap items-center justify-between gap-2">
@@ -149,7 +154,7 @@ export default async function TicketOrderPage(props: Props) {
           ) : null}
           <div className="flex flex-col gap-2">
             <PostButton action={forgetOrdersAction.bind(null, tenantSlug, unitSlug)} hidden={carry} testId="tb-forget" label={t("order.forget")} />
-            <p className="text-xs text-[color:var(--color-muted)]">{t("order.forgetHint")}</p>
+            <p className="text-xs text-[color:var(--color-muted)]">{t(o.status === "PAID" ? "order.forgetHintPaid" : "order.forgetHint")}</p>
           </div>
         </div>
 

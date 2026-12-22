@@ -8,7 +8,7 @@ import { resolveLocale } from "@/lib/i18n";
 import { loadTicketShop } from "@/lib/platform/ticket-buy";
 import { TbError, TbShell, TB_CARD } from "@/components/ticket-buy/TbShell";
 import { bahtShort, tbT, whenText, ymdTh } from "@/components/ticket-buy/tb-i18n";
-import { buyInput, buyLocale, ticketBase } from "./_buy/req";
+import { buyInput, buyLocale, lastOrder, ticketBase } from "./_buy/req";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { robots: { index: false, follow: false } };
@@ -32,10 +32,16 @@ export default async function TicketShopPage(props: Props) {
       </TbShell>
     );
   }
+  const last = await lastOrder();
   return (
     <TbShell {...shell}>
       <div data-testid="tb-shop" className="mx-auto flex w-full max-w-[760px] flex-col gap-4">
         <h1 className="text-2xl font-semibold">{t("shop.title")}</h1>
+        {last ? (
+          <a data-testid="tb-last-order" href={`${base}/order/${encodeURIComponent(last.code)}?${lq}`} className="text-sm font-semibold underline">
+            {t("order.viewLast")}
+          </a>
+        ) : null}
         {r.events.length === 0 ? (
           <p data-testid="tb-shop-empty" className={`${TB_CARD} text-center text-sm text-[color:var(--color-muted)]`}>
             {t("shop.empty")}
@@ -52,8 +58,12 @@ export default async function TicketShopPage(props: Props) {
                     {e.venue ? <span className="break-words text-sm text-[color:var(--color-muted)]">{e.venue}</span> : null}
                     <span className="text-sm text-[color:var(--color-ink-soft)]">{t("shop.next", { when: whenText(e.nextStartsAt, locale) })}</span>
                     <span className="mt-auto flex items-center justify-between gap-2 pt-1">
-                      <span className="text-base font-semibold tabular-nums">{t("shop.from", { price: bahtShort(e.minPriceSatang) })}</span>
-                      <span className="text-sm font-medium underline">{t("shop.choose")}</span>
+                      {e.minPriceSatang > 0 ? (
+                        <span data-testid="tb-event-price" className="text-base font-semibold tabular-nums">
+                          {t("shop.from", { price: bahtShort(e.minPriceSatang) })}
+                        </span>
+                      ) : null}
+                      <span className="ml-auto text-sm font-medium underline">{t("shop.choose")}</span>
                     </span>
                   </a>
                 </li>

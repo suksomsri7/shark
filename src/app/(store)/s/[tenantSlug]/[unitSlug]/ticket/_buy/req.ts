@@ -5,7 +5,7 @@
 // Path ของคุกกี้ = path จาก platform (slug จริงจากฐาน) แต่ละช่วงเข้ารหัส % แบบเดียวกับ URL ที่เบราว์เซอร์ส่งจริง (§4.1)
 import { cookies, headers } from "next/headers";
 import { clientIpFromHeaders } from "@/lib/platform/client-ip";
-import { TICKET_ORDER_MAX_AGE_SEC, type TicketCookie } from "@/lib/platform/ticket-buy-core";
+import { TICKET_COOKIES, TICKET_ORDER_KEEP, TICKET_ORDER_MAX_AGE_SEC, type TicketCookie } from "@/lib/platform/ticket-buy-core";
 
 /** ช่วง path ที่เข้ารหัสแบบเดียวกับลิงก์ทุกตัวของหน้านี้ (encodeURIComponent ต่อช่วง) */
 export const encodePath = (path: string): string =>
@@ -34,21 +34,56 @@ export async function buyInput(tenantSlug: unknown, unitSlug: unknown): Promise<
 }
 
 /**
- * รหัสออเดอร์ล่าสุดของเครื่องนี้ (ของจอ ไม่ใช่ของ platform) — ใช้ทำ "ทางไปออเดอร์" เมื่อถือใหม่ได้ HOLD_LIMIT (§4.1)
+ * tk_last (ของจอ ไม่ใช่ของ platform) = `<ref รอบที่กำลังถือ>[.<รหัสออเดอร์>.<ref รอบ>]…` ใหม่สุดก่อน · ใช้ทำ "ทางไปออเดอร์" (HOLD_LIMIT · หมดเวลาถือ · หน้ารายการงาน)
  * เพราะ tk_hold หมดอายุตามเวลาถือเดิม (ก่อนออเดอร์หมดเวลาจ่าย) และ platform ไม่มีตัวอ่านรายการออเดอร์ของเครื่อง
+ * ref รอบจดตอนถือสำเร็จ (คำตอบเดียวกับที่ตั้ง tk_hold) ⇒ ตอนยืนยันได้รอบของ hold ปัจจุบันเสมอ แม้เปิดหลายแท็บ
  * รหัสออเดอร์อย่างเดียวเปิดออเดอร์ไม่ได้ (ต้องมี token ใน tk_ord) ⇒ ไม่ใช่ความลับ · httpOnly · path เดียวกับหน้า
  */
 export const LAST_ORDER_COOKIE = "tk_last";
 const ORDER_CODE_RE = /^[A-Za-z0-9_-]{1,64}$/;
-export async function lastOrderCode(): Promise<string | null> {
-  const v = (await cookies()).get(LAST_ORDER_COOKIE)?.value ?? "";
-  return ORDER_CODE_RE.test(v) ? v : null;
+const SESSION_REF_RE = /^[A-Za-z0-9_-]{22}$/;
+type LastOrders = { hold: string; orders: { code: string; session: string }[] };
+async function readLast(): Promise<LastOrders> {
+  const [hold = "", ...rest] = ((await cookies()).get(LAST_ORDER_COOKIE)?.value ?? "").split(".");
+  const orders: LastOrders["orders"] = [];
+  for (let i = 0; i + 1 < rest.length && orders.length < TICKET_ORDER_KEEP; i += 2) {
+    const code = rest[i] ?? "", session = rest[i + 1] ?? "";
+    if (ORDER_CODE_RE.test(code)) orders.push({ code, session: SESSION_REF_RE.test(session) ? session : "" });
+  }
+  return { hold: SESSION_REF_RE.test(hold) ? hold : "", orders };
 }
-/** ตั้ง/ลบ tk_last (เรียกได้ใน server action เท่านั้น) */
-export async function setLastOrder(base: string, code: string | null): Promise<void> {
+async function writeLast(base: string, v: LastOrders): Promise<void> {
+  const value = [v.hold, ...v.orders.flatMap((o) => [o.code, o.session])].join(".");
+  (await cookies()).set({ name: LAST_ORDER_COOKIE, value, maxAge: TICKET_ORDER_MAX_AGE_SEC, path: base, httpOnly: true, sameSite: "lax", secure: true });
+}
+/** ออเดอร์ล่าสุดของเครื่อง · ส่ง ref รอบ ⇒ ออเดอร์ของรอบนั้นก่อน (`same` = รอบตรง) · ไม่มี ⇒ ออเดอร์ล่าสุด · ไม่มีเลย ⇒ null */
+export async function lastOrder(sessionRef?: string): Promise<{ code: string; same: boolean } | null> {
+  const { orders } = await readLast();
+  const hit = sessionRef ? orders.find((o) => o.session === sessionRef) : undefined;
+  if (hit) return { code: hit.code, same: true };
+  return orders[0] ? { code: orders[0].code, same: false } : null;
+}
+/** จดรอบของ hold ที่เพิ่งถือได้ (server action เท่านั้น) */
+export async function noteHoldSession(base: string, sessionRef: string): Promise<void> {
+  const v = await readLast();
+  await writeLast(base, { ...v, hold: SESSION_REF_RE.test(sessionRef) ? sessionRef : "" });
+}
+/** จดออเดอร์ของ hold ปัจจุบันไว้หน้าสุด (server action เท่านั้น) */
+export async function noteOrder(base: string, code: string): Promise<void> {
+  if (!ORDER_CODE_RE.test(code)) return;
+  const v = await readLast();
+  const session = v.hold || (v.orders.find((o) => o.code === code)?.session ?? "");
+  await writeLast(base, { hold: v.hold, orders: [{ code, session }, ...v.orders.filter((o) => o.code !== code)].slice(0, TICKET_ORDER_KEEP) });
+}
+/**
+ * ลบร่องรอยการซื้อทั้งหมดของเครื่อง (server action เท่านั้น) — ต้องลบ tk_hold + tk_dev ด้วย:
+ * platform คำนวณ token ออเดอร์ซ้ำได้จากสองตัวนี้ (loadTicketCheckout ออก tk_ord คืน) ⇒ เหลือไว้ = คนถัดไปเปิดออเดอร์ได้
+ */
+export async function forgetDevice(base: string): Promise<void> {
   const jar = await cookies();
-  if (code !== null && !ORDER_CODE_RE.test(code)) return;
-  jar.set({ name: LAST_ORDER_COOKIE, value: code ?? "", maxAge: code === null ? 0 : TICKET_ORDER_MAX_AGE_SEC, path: base, httpOnly: true, sameSite: "lax", secure: true });
+  for (const name of [TICKET_COOKIES.order, TICKET_COOKIES.hold, TICKET_COOKIES.device, LAST_ORDER_COOKIE]) {
+    jar.set({ name, value: "", maxAge: 0, path: base, httpOnly: true, sameSite: "lax", secure: true });
+  }
 }
 
 /** ตั้งคุกกี้ตามผลของ platform (เรียกได้ใน server action เท่านั้น) */

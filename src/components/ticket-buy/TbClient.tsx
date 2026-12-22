@@ -49,13 +49,14 @@ export function TbTimer({ serverNow, until, label, live, expired, testId = "tb-t
   );
 }
 
-/** ตรวจสถานะออเดอร์ทุก 10 วิ (server action POST) · ลายเซ็นเปลี่ยน ⇒ รีเฟรชหน้า */
+/** ตรวจสถานะออเดอร์ทุก 10 วิ (server action POST) · ลายเซ็นเปลี่ยน ⇒ รีเฟรชหน้า · แท็บที่ไม่ได้เปิดดูอยู่ข้ามรอบ (ถังอ่านใช้ร่วมทั้ง IP) */
 export function TbPoll({ sig, poll, everyMs = 10_000 }: { sig: string; poll: () => Promise<string | null>; everyMs?: number }) {
   const router = useRouter();
   const [n, setN] = useState(0);
   useEffect(() => {
     let alive = true;
     const id = setInterval(async () => {
+      if (document.hidden) return;
       try {
         const now = await poll();
         if (!alive) return;

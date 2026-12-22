@@ -4,11 +4,10 @@
 // FormData → platform → ตั้งคุกกี้ตาม setCookies ทุกคำตอบ (รวมผลพลาด) → redirect จากผล (รหัสลูกค้า 19 ตัวเท่านั้นใน URL · ไม่มีค่าที่กรอก)
 // 🔴 ปล่อยที่ / ยกเลิก / ลบออเดอร์จากเครื่อง = server action (POST) เท่านั้น — ไม่มีผลข้างเคียงใน GET (§4.1)
 // อาร์กิวเมนต์ที่ผูกด้วย bind มาจาก URL ของหน้า — ผู้ใช้แก้ได้ · platform ตรวจทุกตัว
-import { cookies } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 import { cancelTicketOrder, confirmTicketHold, loadTicketCheckout, loadTicketOrder, releaseTicketHold, startTicketHold } from "@/lib/platform/ticket-buy";
-import { TICKET_BUY_ERROR_CODES, TICKET_COOKIES } from "@/lib/platform/ticket-buy-core";
-import { applyCookies, buyInput, setLastOrder, ticketBase } from "./_buy/req";
+import { TICKET_BUY_ERROR_CODES } from "@/lib/platform/ticket-buy-core";
+import { applyCookies, buyInput, forgetDevice, noteHoldSession, noteOrder, ticketBase } from "./_buy/req";
 
 const REF_RE = /^[A-Za-z0-9_-]{22}$/;
 const YMD_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -44,7 +43,10 @@ export async function holdTicketAction(tenantSlug: unknown, unitSlug: unknown, d
   const e = REF_RE.test(f.e ?? "") ? f.e : "";
   const r = await startTicketHold({ ...(await buyInput(t, u)), form: { e: f.e, d: f.d, s: f.s, p: f.p, nonce: f.nonce } });
   await applyCookies(r.setCookies);
-  if (r.ok) redirect(`${base}/checkout${qs([e && `e=${e}`, langQ(f.lang ?? "")])}`);
+  if (r.ok) {
+    await noteHoldSession(base, f.s ?? "");
+    redirect(`${base}/checkout${qs([e && `e=${e}`, langQ(f.lang ?? "")])}`);
+  }
   if (r.code === "NOT_FOUND" && !e) notFound();
   const back = e ? `${base}/e/${e}` : base;
   const from = YMD_RE.test(f.from ?? "") ? `from=${f.from}` : null;
@@ -61,7 +63,7 @@ export async function confirmTicketAction(tenantSlug: unknown, unitSlug: unknown
   const r = await confirmTicketHold({ ...(await buyInput(t, u)), form: { name: f.name ?? "", phone: f.phone, nonce: f.nonce, seen: f.seen } });
   await applyCookies(r.setCookies);
   if (r.ok && CODE_RE.test(r.code)) {
-    await setLastOrder(base, r.code);
+    await noteOrder(base, r.code);
     redirect(`${base}/order/${encodeURIComponent(r.code)}${qs([langQ(f.lang ?? "")])}`);
   }
   const e = REF_RE.test(f.e ?? "") ? `e=${f.e}` : null;
@@ -78,7 +80,7 @@ export async function syncCheckoutAction(tenantSlug: unknown, unitSlug: unknown,
   const r = await loadTicketCheckout(await buyInput(t, u));
   await applyCookies(r.setCookies);
   if (r.ok && "orderCode" in r && CODE_RE.test(r.orderCode)) {
-    await setLastOrder(base, r.orderCode);
+    await noteOrder(base, r.orderCode);
     redirect(`${base}/order/${encodeURIComponent(r.orderCode)}${qs([langQ(f.lang ?? "")])}`);
   }
   redirect(`${base}/checkout${qs([REF_RE.test(f.e ?? "") ? `e=${f.e}` : null, langQ(f.lang ?? "")])}`);
@@ -92,6 +94,8 @@ export async function releaseTicketAction(tenantSlug: unknown, unitSlug: unknown
   const r = await releaseTicketHold(await buyInput(t, u));
   await applyCookies(r.setCookies);
   if (!r.ok && r.code === "STATE_CHANGED") redirect(`${base}/checkout${qs([REF_RE.test(f.e ?? "") ? `e=${f.e}` : null, langQ(f.lang ?? "")])}`); // hold เป็นออเดอร์แล้ว ⇒ หน้ายืนยันพาไปออเดอร์
+  // ยังไม่ได้ปล่อย (ถังเต็ม/ระบบสะดุด) ⇒ บอกที่หน้ายืนยัน ไม่พาไปเลือกใหม่เหมือนปล่อยแล้ว
+  if (!r.ok && (r.code === "RATE_LIMITED" || r.code === "BUSY")) redirect(`${base}/checkout${qs([REF_RE.test(f.e ?? "") ? `e=${f.e}` : null, `err=${r.code}`, langQ(f.lang ?? "")])}`);
   redirect(`${REF_RE.test(f.e ?? "") ? `${base}/e/${f.e}` : base}${qs([langQ(f.lang ?? "")])}`);
 }
 
@@ -106,13 +110,12 @@ export async function cancelOrderTicketAction(tenantSlug: unknown, unitSlug: unk
   redirect(`${ticketBase(t, u)}/order/${encodeURIComponent(c)}${qs([!r.ok ? `err=${r.code}` : null, langQ(f.lang ?? "")])}`);
 }
 
-/** ลบออเดอร์ออกจากเครื่องนี้ (ล้าง tk_ord + tk_last · ไม่ยกเลิกออเดอร์ · §4.1) ⇒ รายการงาน */
+/** ลบออเดอร์ออกจากเครื่องนี้ (ล้าง tk_ord tk_hold tk_dev tk_last · ไม่ยกเลิกออเดอร์ · §4.1) ⇒ รายการงาน */
 export async function forgetOrdersAction(tenantSlug: unknown, unitSlug: unknown, data: unknown): Promise<void> {
   const [t, u] = slugs(tenantSlug, unitSlug);
   const f = formOf(data);
   const base = ticketBase(t, u);
-  (await cookies()).set({ name: TICKET_COOKIES.order, value: "", maxAge: 0, path: base, httpOnly: true, sameSite: "lax", secure: true });
-  await setLastOrder(base, null);
+  await forgetDevice(base);
   redirect(`${base}${qs([langQ(f.lang ?? "")])}`);
 }
 
@@ -122,5 +125,6 @@ export async function pollOrderAction(tenantSlug: unknown, unitSlug: unknown, co
   if (!a || !b || !CODE_RE.test(c)) return null;
   const r = await loadTicketOrder({ ...(await buyInput(a, b)), code: c });
   await applyCookies(r.setCookies);
+  if (!r.ok && (r.code === "RATE_LIMITED" || r.code === "BUSY")) return null; // ไม่รู้สถานะ ⇒ คงหน้าเดิมไว้ (QR ไม่หาย) รอรอบถัดไป
   return r.ok ? `${r.order.status}|${r.order.holdExpiresAt ?? ""}|${r.order.tickets.length}` : `x|${r.code}`;
 }

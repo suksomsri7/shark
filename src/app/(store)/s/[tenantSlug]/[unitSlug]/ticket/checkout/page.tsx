@@ -10,7 +10,7 @@ import { TbAutoSubmit, TbTimer } from "@/components/ticket-buy/TbClient";
 import { TbError, TbShell, TB_BTN, TB_CARD, TB_CTA } from "@/components/ticket-buy/TbShell";
 import { bahtFull, bahtShort, tbT, whenText, type TbT } from "@/components/ticket-buy/tb-i18n";
 import { confirmTicketAction, releaseTicketAction, syncCheckoutAction } from "../actions";
-import { buyInput, buyLocale, ticketBase } from "../_buy/req";
+import { buyInput, buyLocale, lastOrder, ticketBase } from "../_buy/req";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { robots: { index: false, follow: false } };
@@ -68,10 +68,19 @@ export default async function TicketCheckoutPage(props: Props) {
   }
 
   // ── หมดเวลา / ใช้ต่อไม่ได้ ──
+  const last = await lastOrder();
   const expiredBox = (
     <section data-testid="tb-expired" role="alert" className={`flex flex-col gap-3 ${TB_CARD}`}>
       <h1 className="text-lg font-semibold">{t("checkout.expiredTitle")}</h1>
       <p className="text-base">{t("checkout.expiredBody")}</p>
+      {last ? (
+        <p className="text-sm text-[color:var(--color-ink-soft)]">
+          {t("checkout.maybeOrdered")}{" "}
+          <a data-testid="tb-last-order" href={`${base}/order/${encodeURIComponent(last.code)}?lang=${locale}`} className="font-semibold underline">
+            {t("order.viewLast")}
+          </a>
+        </p>
+      ) : null}
       <Again t={t} action={release} hidden={carry} testId="tb-again" label={t("checkout.again")} primary />
     </section>
   );
