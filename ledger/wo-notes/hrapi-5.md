@@ -1,9 +1,9 @@
 # HRAPI-5 — ค่าตั้งงานบุคคล S2–S18 + P40 (22 ธ.ค. 2569 · `wip/hr-api-5`)
 
 ไฟล์ใหม่: `hr/api/ops/settings.ts` (รายการ) · `ops/settings-policies.ts` (ชุดเดียวต่อระบบ) · `ops/settings-shared.ts` · `serialize-settings.ts` · `scripts/qc-hr-api-5.mts`
-แตะของเดิม: `registry.ts` (+2 import +1 บรรทัด) · `ai/skills.ts` (รายชื่อเครื่องมือของ `hr_settings`) · `scripts/gen-hr-api-docs.mts` (ตัวอย่าง curl) · คู่มือที่ generate · **ไม่มีการแก้ไฟล์ฐาน**
+แตะของเดิม: `registry.ts` (+2 import +1 บรรทัด) · `ai/skills.ts` (รายชื่อเครื่องมือของ `hr_settings`) · `scripts/gen-hr-api-docs.mts` (ตัวอย่าง curl) · คู่มือที่ generate · **ไม่มีการแก้ไฟล์ฐาน** · รวม `wip/hr-api-full` (dc6c2d862) แล้วด้วย merge
 
-## op 22 ตัว (เขียน 20 · อ่าน 2) — scope `hr.settings.write` ทุกตัว · สกิล `hr_settings` · personKeys `hr.employee.create` ประกาศชัด
+## op 22 ตัว (เขียน 20 · อ่าน 2) — scope เขียน `hr.settings.write` · อ่าน `hr.settings.read` · สกิล `hr_settings` · personKeys `hr.employee.create` ประกาศชัด · tier 2 ทุกตัว เว้น setPaid / otPolicy.put / normalMinutes.put = tier 3 + basis
 | แถว | op | REST | เครื่องมือ | channel | risk | ด่านเพิ่มของคน |
 |---|---|---|---|---|---|---|
 | S2 | shifts.create | POST /shifts | hr_shifts_create | rest+tool | - | สาขาปลายทาง |
@@ -40,21 +40,23 @@
 6. ช่องที่ไม่รับ: `allowHours` (มติ H2.7) · `sortOrder` ของประเภทการลา (action ไม่ส่ง) · `note`/`presetYear` ของวันหยุด (action รับ แต่ไม่มีบนฟอร์ม) · `photoRequired`
 7. การปิดใช้กะ/ประเภทการลาเปิดกลับไม่ได้ ⇒ ยืนยัน 2 ชั้น (REST ยังเรียกได้)
 8. path เลี่ยง `/clock…` เพราะรายการห้าม R3 (`/(clock|punch)`) จับชื่อ — ใช้ `/settings/time-clock` `/settings/mobile-clock-sites`
-9. การ์ดบอกทุกช่องที่ส่งมา (เดิม → ใหม่ · เท่าเดิมก็บอก) — ตอนนี้อยู่ใน `target.label` รอช่อง `card()` ของใบแก้ฐาน (`newCard` / `changeCard` ใน settings-shared.ts) · การ์ดตัดที่ 500 ตัว ⇒ การเปลี่ยนที่ยาวเกิน 430 ตัว **ไม่รับเสนอ** ให้แบ่งส่ง (REST ไม่จำกัด)
+9. การ์ด = `hr.card` ของฐานใหม่ ช่องละบรรทัด "เดิม → ใหม่" (`newLines` / `changeLines` ใน settings-shared.ts ห่อ `line` / `change`) · บรรทัดเตือนผลที่ตามมา = `note` · แม่แบบ 20 ข้อที่เปลี่ยนหมดยาวเกิน 1,500 ตัว ⇒ เสนอไม่ได้ (REST ทำได้)
+12. ผลกระทบของฐานใหม่: `laborSettings.put` มียอดเงินบนการ์ด (`money: true`) ⇒ คนเสนอได้เฉพาะแชทส่วนตัว
 10. ค่าอ่านปัจจุบันของค่าตั้ง + รายการวันหยุด = HRAPI-1 (S1) ไม่ได้ทำซ้ำ · เพิ่มแค่ 2 ตัวอ่านที่ไม่มีใบไหนมี
 11. คำปฏิเสธของบริการแปลงเป็น error ทุกกรณี (403 · 404 · 409 duplicate/state_conflict · 422 · 503 เมื่อ "บันทึกไม่สำเร็จ")
 
 ## วิธีพิสูจน์
 ระบบคู่แฝดในร้านทดสอบ: A ผ่าน op (REST หรือ เครื่องมือ → ยืนยัน) · B ผ่าน **server action จริง**ด้วยคุกกี้ของคนเดียวกัน ⇒ แถวค่าตั้งต้องเท่ากัน · ตารางสิทธิ์ 6 คน × 20 op × สาขา (252 กรณี) ต้องตอบตรงกับ action ทุกกรณี · การ์ดต้องเปลี่ยนเมื่อเปลี่ยนช่องใดช่องหนึ่ง (ทุกช่องของทุก op) · ยืนยันโดยคนที่เสียสิทธิ์/ถูกจำกัดสาขา = ข้อเสนอคง PENDING ไม่เขียน · ปฏิเสธหลังจอง = FAILED
 
-## ผล
-- qc-hr-api-5 21/21 · fitness 61/61 · fitness:hr 9/9 · typecheck (studio) 0 error ที่ 87fb6a230 (รอบแรก 0 error ที่ 43f447d26)
-- รันที่ 43f447d26 (ก่อนแก้ข้อความการ์ดจุดลงเวลา): qc-hr-api-0 27/27 · h4.8 48/48 · h4.3 43/43 · mcp-platform 76/76 · ai-skills 23/23 · tools-batch-b 98/98 · ai-proposals 16/16 · h2.4 68/68 · h2.5 79/79 · h2.7 94/94 · h2.9 58/58 · h3.1 58/58 · h4.4 86/86 · h4.5 90/90
+## ผล (รอบสุดท้าย ที่ 486e5dce5 หลังรวมฐานที่แก้แล้ว)
+- qc-hr-api-5 21/21 · qc-hr-api-0b 25/25 · qc-hr-api-0 27/27 · h4.8 48/48 · h4.3 43/43 · mcp-platform 76/76 · ai-skills 23/23 · tools-batch-b 98/98 · ai-proposals 16/16
+- h2.4 68/68 · h2.5 79/79 · h2.7 94/94 · h2.9 58/58 · h3.1 58/58 · h4.4 86/86 · h4.5 90/90 · fitness 63/63 · fitness:hr 9/9
+- typecheck (studio) `head=486e5dce5` 0 error (รวม 3 รอบทั้งใบ เพราะต้องตรวจใหม่หลังรวมฐาน)
 - แดง 4 ชุด ไม่ได้มาจากใบนี้:
-  - seed-hr-qc 33/34 (D1 เดิม)
-  - h1.2 72/73: S6.4 จับคำ `lat|lng` ใน `hr/api/tools.ts` (BLOCKED ของ HRAPI-0) — ไฟล์ของใบนี้เคยโดนด้วย แก้แล้ว (เลิกคำนวณจากพิกัดเดิม) · ต้องให้ผู้คุมตัดสินข้อยกเว้น
-  - h4.2 56/57: S1.7 เทียบ diff ของ fitness.mts กับฐาน (ใบนี้ไม่ได้แตะ fitness.mts)
-  - set-1 24/25: S1.6 เทียบ prisma/ กับฐาน (migration ของบัญชี ใบนี้ไม่ได้แตะ)
+  - seed-hr-qc 33/34 — D1 เดิม
+  - h1.2 72/73 — S6.4 จับชื่อช่อง `lat|lng` ในไฟล์ฐานของ API (`hr/api/output.ts` รายการช่องต้องห้าม) · ไฟล์ของใบนี้เคยโดนด้วย แก้แล้ว · รอผู้คุมตัดสินข้อยกเว้น
+  - h4.2 56/57 — S1.7 เทียบ diff ของ fitness.mts กับฐาน (ใบนี้ไม่ได้แตะ fitness.mts)
+  - set-1 24/25 — S1.6 เทียบ prisma/ กับฐาน (migration ของบัญชี)
 
 ## ช่องโหว่/ข้อสังเกตในบริการเดิม (ไม่ได้แก้)
 - ไม่พบด่านสิทธิ์ที่อยู่แต่ใน action: บริการทั้ง 14 ตัวตรวจเท่าหรือเข้มกว่า action
