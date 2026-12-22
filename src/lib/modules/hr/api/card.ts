@@ -26,6 +26,8 @@ export const typed = (v: unknown): string | null => {
   const s = cardText(String(v ?? "").replace(/[«»]/g, " "));
   return s ? `«${s}»` : null;
 };
+/** พนักงานหนึ่งคนบนการ์ดทุกใบ: «ชื่อ» · รหัส «รหัส» — ตัวเดียวของทุก op (HRAPI-INT) */
+export const personTh = (e: { name: string; code?: string | null }): string => [typed(e.name) ?? "ไม่มีชื่อ", e.code ? `รหัส ${typed(e.code) ?? ""}` : ""].filter(Boolean).join(" · ");
 /** ช่องใหม่: "ป้าย: ค่า" */
 export const line = (f: HrCardLine["f"], label: string, value: unknown): HrCardLine => ({ f, th: `${label}: ${show(value)}` });
 /** ช่องที่แก้: "ป้าย: เดิม → ใหม่" */

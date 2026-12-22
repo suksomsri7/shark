@@ -21,7 +21,7 @@ import { neverExposable, stripBlocked } from "./output";
 export type { ApiOp, ApiOpCtx, ApiOpKind, ApiMethod, ApiRateKind } from "@/lib/api/op";
 export { allBranches, gates, HR_SELF_ACTION, ownerOnly, payView } from "./access";
 export type { HrApiOp, HrBasis, HrChannel, HrOpMeta, HrPrivate, HrTarget, HrTargetCtx } from "./access";
-export { bahtTh, change, line, privateLine, typed, type HrCardLine } from "./card";
+export { bahtTh, change, line, personTh, privateLine, typed, type HrCardLine } from "./card";
 
 type HrOpDefinition<S extends ZodType | undefined> = Omit<Parameters<typeof defineOp<S>>[0], "module" | "auditAction"> & {
   /** การอ่านไม่ระบุได้: ช่องทาง = `rest+tool` เมื่อมี `tool` · `rest` เมื่อไม่มี — งานเขียนต้องระบุ `channel` + `tier` เอง */

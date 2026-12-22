@@ -459,7 +459,7 @@ const policiesAddPreset = defineHrOp({
       const pr = leavePresetOf(c.input.key)!;
       if (!pr.supported) assertSaved({ ok: false, reason: LEAVE_PRESET_TEXT.unsupported });
       if (leavePresetRows(await listLeavePolicies(c.ctx, { scope: HR_ALL_BRANCHES })).find((r) => r.key === pr.key)?.existing && c.actor.kind !== "user") assertSaved({ ok: false, reason: LEAVE_PRESET_TEXT.exists });
-      return { ok: true, label: `${String(c.input.name ?? PRESET_NAME_TH[pr.key])} (ทั้งร้าน)` };
+      return { ok: true, label: `${typed(c.input.name) ?? PRESET_NAME_TH[pr.key]} (ทั้งร้าน)` };
     },
     card: async (i, c) => {
       const { key, quotaDays, paid, minServiceDays, attachmentAfterDays, category } = leavePresetOf(c.input.key)!;

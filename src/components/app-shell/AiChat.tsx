@@ -514,10 +514,14 @@ export function AiChat({ seed = null }: { seed?: { text: string; n: number } | n
               ? armed
                 ? p.fence?.irreversible
                   ? "แน่ใจนะ? ย้อนกลับไม่ได้ กดอีกครั้ง"
-                  : "แน่ใจนะ? ลบถาวร กดอีกครั้ง"
+                  : p.neutralConfirm
+                    ? "ยืนยันอีกครั้งเพื่อดำเนินการ"
+                    : "แน่ใจนะ? ลบถาวร กดอีกครั้ง"
                 : p.fence?.irreversible
                   ? `ยืนยัน${p.fence.irreversible.titleTh}`
-                  : "ยืนยันลบ/ยกเลิก"
+                  : p.neutralConfirm
+                    ? `ยืนยัน${p.neutralConfirm}`
+                    : "ยืนยันลบ/ยกเลิก"
               : "ยืนยันทำเลย";
         return (
           <div
@@ -535,7 +539,7 @@ export function AiChat({ seed = null }: { seed?: { text: string; n: number } | n
               className="text-xs font-medium"
               style={destructive ? { color: "var(--color-danger)" } : { color: "var(--color-muted)" }}
             >
-              {destructive ? (p.fence?.irreversible ? "ผู้ช่วยขอยืนยันสองชั้น — งานนี้ย้อนกลับไม่ได้" : "ผู้ช่วยขอยืนยันการลบ/ยกเลิกถาวร") : "ผู้ช่วยขอยืนยันก่อนทำ"}
+              {destructive ? (p.fence?.irreversible ? "ผู้ช่วยขอยืนยันสองชั้น — งานนี้ย้อนกลับไม่ได้" : p.neutralConfirm ? `ผู้ช่วยขอยืนยันสองชั้น: ${p.neutralConfirm}` : "ผู้ช่วยขอยืนยันการลบ/ยกเลิกถาวร") : "ผู้ช่วยขอยืนยันก่อนทำ"}
             </div>
             <p className="mt-1 whitespace-pre-wrap break-words text-sm">{p.summary}</p>
             {p.fence?.irreversible && (

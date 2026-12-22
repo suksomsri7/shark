@@ -10,7 +10,7 @@ import { formatThaiDateFull, formatThaiDateTimeFull } from "@/lib/ui/date";
 import { hrOpViewer } from "../actor";
 import { assertDone, dayKey, employeeBasis, employeeTarget, engineVersionOf, homeRow, pinStateOf, scheduleSince, type MasterRow } from "../employee-target";
 import { hrConfirmFirst, hrForbidden, hrNotFound, hrStateConflict, hrUnprocessable } from "../http-errors";
-import { change, defineHrOp, HR_DAY, HR_ID, line, type HrApiOp, type HrCardLine, type HrTargetCtx } from "../op";
+import { change, defineHrOp, HR_DAY, HR_ID, line, typed, type HrApiOp, type HrCardLine, type HrTargetCtx } from "../op";
 import { ctxOf } from "../read-scope";
 import { serializeEmployeeCreated, serializeEmployeeUpdated, serializeRestored, serializeScheduleSaved, serializeUnlinked } from "../serialize-employees";
 import { hrHomeTarget } from "../../action-gates";
@@ -42,7 +42,7 @@ async function auditChange(actor: ApiActor, opId: string, employeeId: string, be
 }
 async function unitText(tenantId: string, unitId: unknown): Promise<string> {
   if (typeof unitId !== "string" || !unitId) return NO_UNIT;
-  return (await unitNamesOf(tenantId, [unitId])).get(unitId) ?? "ไม่พบสาขา";
+  return typed((await unitNamesOf(tenantId, [unitId])).get(unitId)) ?? "ไม่พบสาขา";
 }
 /** สาขาประจำปลายทางต้องเป็นของร้านและอยู่ในขอบเขตของผู้กระทำ (ไม่ระบุ = ผู้ดูแลทุกสาขาเท่านั้น) — ไม่ผ่าน = โยน */
 async function assertHomeUnit(c: Pick<HrTargetCtx, "actor" | "ctx">, unitId: unknown): Promise<void> {
@@ -68,9 +68,9 @@ const create = defineHrOp({
     private: { none: "ชื่อ ตำแหน่ง และรหัสในทะเบียน — ทุกคนที่กดยืนยันได้เห็นอยู่แล้ว" },
     target: async (c) => {
       await assertHomeUnit(c, c.input.unitId);
-      return { ok: true, label: String(c.input.name) };
+      return { ok: true, label: typed(c.input.name) ?? "" };
     },
-    card: async (i, { ctx }) => [line("name", "ชื่อ", i.name), line("position", "ตำแหน่ง", i.position), line("unitId", "สาขาประจำ", await unitText(ctx.tenantId, i.unitId))],
+    card: async (i, { ctx }) => [line("name", "ชื่อ", typed(i.name)), line("position", "ตำแหน่ง", typed(i.position)), line("unitId", "สาขาประจำ", await unitText(ctx.tenantId, i.unitId))],
     doneTh: "เพิ่มพนักงานแล้ว — ตั้ง PIN เงินเดือน และตารางงานต่อที่หน้าจอ",
   },
   test: TEST,
@@ -95,11 +95,11 @@ const create = defineHrOp({
 // ── แก้ทะเบียน (แทนปุ่ม "บันทึกข้อมูล" E11 และ "บันทึก" ของฟอร์มโปรไฟล์ E12 — ช่องของ E11 เป็นส่วนย่อยของ E12) ──
 /** [ช่อง, ป้าย, ค่าเดิมจากแถว, แปลงเป็นข้อความ] */
 const FIELDS: readonly (readonly [string, string, (r: MasterRow) => unknown, (v: unknown) => string | null])[] = [
-  ["name", "ชื่อ", (r) => r.name, (v) => v as string],
-  ["nickname", "ชื่อเล่น", (r) => r.nickname, (v) => v as string | null],
-  ["code", "รหัสพนักงาน", (r) => r.code, (v) => v as string | null],
-  ["position", "ตำแหน่ง", (r) => r.position, (v) => v as string | null],
-  ["department", "แผนก", (r) => r.department, (v) => v as string | null],
+  ["name", "ชื่อ", (r) => r.name, typed],
+  ["nickname", "ชื่อเล่น", (r) => r.nickname, typed],
+  ["code", "รหัสพนักงาน", (r) => r.code, typed],
+  ["position", "ตำแหน่ง", (r) => r.position, typed],
+  ["department", "แผนก", (r) => r.department, typed],
   ["employmentType", "ประเภทการจ้าง", (r) => r.employmentType, (v) => (v ? (TYPE_TH[String(v)] ?? String(v)) : null)],
   ["startDate", "วันเริ่มงาน", (r) => dayKey(r.startDate), (v) => thDay(v as string | null)],
   ["probationEndAt", "วันครบทดลองงาน", (r) => dayKey(r.probationEndAt), (v) => thDay(v as string | null)],
@@ -357,7 +357,7 @@ const pinClear = defineHrOp({
         info(p.set ? `PIN ปัจจุบัน: ตั้งไว้แล้ว${p.at ? `เมื่อ ${formatThaiDateFull(new Date(Date.parse(p.at) + 7 * 3_600_000).toISOString())}` : ""}` : "PIN ปัจจุบัน: ยังไม่ได้ตั้ง (กดแล้วไม่มีอะไรเปลี่ยน)"),
         info("หลังล้าง พนักงานลงเวลาหรือยืนยันตัวด้วย PIN ไม่ได้ จนกว่าจะมีคนตั้ง PIN ใหม่ที่หน้าจอ · PIN เดิมเรียกคืนไม่ได้"),
         ...(openSince ? [info(`กำลังลงเวลาอยู่ (เข้างาน ${formatThaiDateTimeFull(openSince)}) — ล้างแล้วลงเวลาออกด้วย PIN ไม่ได้ วันที่ไม่มีเวลาออกอนุมัติรอบเงินเดือนไม่ได้จนกว่าจะแก้เวลา`)] : []),
-        line("reason", "เหตุผล", i.reason),
+        line("reason", "เหตุผล", typed(i.reason)),
       ];
     },
     doneTh: "ล้าง PIN แล้ว — ตั้ง PIN ใหม่ที่หน้าจอทะเบียนพนักงานก่อนพนักงานลงเวลาครั้งถัดไป",

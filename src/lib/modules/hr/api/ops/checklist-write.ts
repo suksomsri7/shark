@@ -4,7 +4,7 @@
 import { z } from "zod";
 import { hrOpViewer } from "../actor";
 import { hrForbidden, hrResultRefusal } from "../http-errors";
-import { change, defineHrOp, line, type HrApiOp } from "../op";
+import { change, defineHrOp, line, typed, type HrApiOp } from "../op";
 import { serializeChecklistStarted, serializeTaskSet } from "../serialize-write";
 import { checklistTaskLite, coversUnit, employeeLabel, employeeLite } from "../write-lookup";
 import { notPossible, writeRefusal, type RefusalTable } from "../write-refusal";
@@ -74,7 +74,7 @@ const tasksUpdate = defineHrOp({
       const units = await employeeUnitsOf(ctx, t.employeeId);
       if (!units || !unitTargetOf(hrScopeOf(v), units, new Date()).ok) return { ok: false };
       if (t.employee.linkedUserId === v.userId) throw hrForbidden(L.self, SELF_EN);
-      return { ok: true, label: `${t.employee.name} · ${KIND_TH[t.kind] ?? t.kind} · ${t.title}` };
+      return { ok: true, label: `${typed(t.employee.name)} · ${KIND_TH[t.kind] ?? t.kind} · ${typed(t.title)}` };
     },
     card: async (i, { ctx, params }) => [change("done", "สถานะ", DONE((await checklistTaskLite(ctx, params.taskId ?? ""))?.doneAt), DONE(i.done))],
     doneTh: "บันทึกรายการแล้ว",

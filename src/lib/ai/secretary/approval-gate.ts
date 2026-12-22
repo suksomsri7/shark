@@ -8,6 +8,7 @@
 
 import { prisma, tenantDb } from "@/lib/core/db";
 import { ForbiddenError, type MembershipCtx } from "@/lib/core/rbac";
+import { HR_SELF_ONLY_TH, isHrSelfKind } from "@/lib/modules/hr/api/tools"; // HRAPI-INT ◂
 import { kindAccessOf } from "../proposals";
 import { membershipCanKind } from "../tool-access";
 import { RULE_KEYS, isRuleKey, whyApproval, type RuleKey, type RuleMap } from "./kind-class";
@@ -112,6 +113,11 @@ export async function approvalGate(
   userId?: string | null,
 ): Promise<GateResult> {
   try {
+    // HRAPI-INT ▸ งานของตัวพนักงานเอง (op `person` ของ HR): เจ้าตัวที่ขอเท่านั้นที่กดได้ ไม่ว่าบทบาทใด — OWNER/MANAGER คนอื่นก็ไม่ได้ · kind อื่นไม่ผ่านกิ่งนี้ ◂
+    if (isHrSelfKind(row.kind)) {
+      const by = (row.payload as { requestedByUserId?: unknown } | null)?.requestedByUserId;
+      return !!userId && by === userId ? { ok: true } : { ok: false, note: HR_SELF_ONLY_TH };
+    }
     if (!SECRETARY_GATED_KINDS.has(row.kind) && !(await roomOf(tenantId, row.conversationId))) return { ok: true };
     const bad = approverVerdict(m, row.kind, userId);
     if (bad) return { ok: false, note: bad };

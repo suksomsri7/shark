@@ -8,6 +8,7 @@ import { prisma, tenantDb } from "@/lib/core/db";
 import { logOps } from "@/lib/core/ops";
 import { approvedPromptTweaksText } from "@/lib/platform/ai-tuning";
 import { recordSample } from "./dataset";
+import { isHrSecretTool } from "@/lib/modules/hr/api/tools"; // HRAPI-INT ◂
 import { CALENDAR_ROOM_CORE, CALENDAR_SKILL_ID, turnTouchesCalendar } from "./tools-calendar"; // calendar_b ◂
 import { memoryBlock } from "./memory";
 import { buildSystemPrompt } from "./persona";
@@ -589,7 +590,8 @@ export async function sendMessage(
   // เก็บ dataset (ฐาน self-host) — best-effort เท่านั้น: ห้ามให้พังการตอบ · gate ด้วย env ภายใน
   try {
     // calendar_b ▸ review b M7: เทิร์นที่ใช้เครื่องมือปฏิทิน (ข้อมูลส่วนตัว/Google — Limited Use) ไม่เข้า dataset ฝึกโมเดลเด็ดขาด ◂
-    if (!turnTouchesCalendar(usedTools))
+    // HRAPI-INT ▸ เทิร์นที่ใช้เครื่องมือ HR เรื่องเงิน/เรื่องส่วนตัวก็ไม่เข้า dataset ◂
+    if (!turnTouchesCalendar(usedTools) && !usedTools.some((t) => isHrSecretTool(t.name)))
     await recordSample({ tenantId: ctx.tenantId }, {
       userText: text,
       toolCalls: usedTools,

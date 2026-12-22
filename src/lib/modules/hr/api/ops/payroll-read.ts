@@ -6,11 +6,11 @@ import type { ApiActor } from "@/lib/api/actor";
 import { tenantDb } from "@/lib/core/db";
 import { auditPayRead, hrOpViewer } from "../actor";
 import { hrNotFound } from "../http-errors";
-import { defineHrOp, HR_MONTH, type HrApiOp } from "../op";
+import { defineHrOp, HR_MONTH, payView, type HrApiOp } from "../op";
 import { afterCursor, CURSOR, LIMIT, PAGED_EN, PAGED_HINT, pageOut, takeOf } from "../paging";
-import { assertPayEmployee, assertRead, HOURS_VIEWER, ID, nameFrom, namesFor, PAY_SCOPE, PAY_TEST, PAY_VIEWER, seesNames } from "../payroll-common";
+import { assertPayEmployee, assertRead, filtersOf, HOURS_VIEWER, ID, nameFrom, namesFor, PAY_SCOPE, PAY_TEST, PAY_VIEWER, seesNames } from "../payroll-common";
 import { askedUnit, ctxOf } from "../read-scope";
-import { serializeAdjustment, serializePayAccount, serializePayrollSettings, serializeRunDetail, serializeRunEntry, serializeRunHead, serializeRunRow, serializeSalaryProfile, serializeStockAttention, serializeStockCharge, serializeStranded } from "../serialize-payroll";
+import { matchedTotalsOf, serializeAdjustment, serializePayAccount, serializePayrollSettings, serializeRunDetail, serializeRunEntry, serializeRunHead, serializeRunRow, serializeSalaryProfile, serializeStockAttention, serializeStockCharge, serializeStranded } from "../serialize-payroll";
 import { runFigures, workedDaysOf } from "../../pay-run-view";
 import { previewPayrollRunV2, type Run2PayRow, type Run2Review } from "../../payroll";
 import { listSalaryProfilesAs, payrollRunExclusionsAs, payrollRunPayAccountsAs, payrollSettingsAs, strandedPayAdjustmentsAs } from "../../payroll-gated";
@@ -21,7 +21,7 @@ import { listStockCharges, stockAttention, stockPeriodCapFlags } from "../../sto
 
 const PERIOD = HR_MONTH.describe("Payroll period, YYYY-MM.");
 const RUN_ID = { runId: { description: "Payroll run id (runId from hr_payroll_runs_list)." } };
-/** เพดานของตัวอ่านหน้าจอ strandedAdjustments / listStockCharges */
+/** เพดานของตัวอ่านหน้าจอ listStockCharges */
 const SCREEN_CAP = 200;
 
 const runsList = defineHrOp({
@@ -31,7 +31,7 @@ const runsList = defineHrOp({
   kind: "read",
   rate: "report",
   action: PAY_SCOPE,
-  summary: `Payroll runs, newest period first: period, pay date, status (DRAFT, APPROVED, PAID, REVERSED), people in the run and totals in satang. A viewer limited to branches gets the sums of their own home-branch employees and excludedHeadcount. ${PAGED_EN} Audited.`,
+  summary: `Payroll runs, newest period first: period, pay date, status (DRAFT, APPROVED, PAID, REVERSED), people in the run (payroll reads keep people who left since: it is the pay record) and totals in satang. A viewer limited to branches gets the sums of their own home-branch employees and excludedHeadcount. ${PAGED_EN} Audited.`,
   label: "รอบจ่ายเงินเดือน",
   tool: { name: "hr_payroll_runs_list", skill: "hr_payroll", hint: "Start here to get a runId. For one issued payslip use hr_payslips_get; for a printable monthly or yearly table use hr_reports_get (payroll-month, payroll-year)." },
   hr: PAY_VIEWER,
@@ -41,7 +41,7 @@ const runsList = defineHrOp({
     const r = await payrollRunsPageAs(ctxOf(actor), await hrOpViewer(actor), { periodKey: input.period, status: input.status, cursor: input.cursor, take: takeOf(input.limit) });
     assertRead(r);
     const out = pageOut(actor, r.runs.map(serializeRunHead), (x) => x.runId, { limit: input.limit, more: r.more, head: {} });
-    await auditPayRead(actor, "hr.api.payroll_runs.read", "HrPayrollRun", "list", { period: input.period ?? null, count: out.returned });
+    await auditPayRead(actor, "hr.api.payroll_runs.read", "HrPayrollRun", "list", { period: input.period ?? null, ...filtersOf({ status: input.status }), count: out.returned });
     return out;
   },
 });
@@ -68,9 +68,9 @@ const runsGet = defineHrOp({
   kind: "read",
   rate: "report",
   action: PAY_SCOPE,
-  summary: `One payroll run as the run screen shows it: totals (satang), how many people are ready or need review and why (reviewCodes), which branches confirmed their hours, and one summary row per employee ordered by employeeId. A viewer limited to branches sees home-branch employees only, with their sums and excludedHeadcount. payAccounts (approved runs, all-branch viewers) are the accounts the run can be paid from. ${PAGED_EN} Audited.`,
+  summary: `One payroll run as the run screen shows it: totals (satang), how many people are ready or need review and why (reviewCodes), which branches confirmed their hours (branches, first page only; confirmedAt stays when hours are pulled again and is cleared when the run is recalculated), and one summary row per employee ordered by employeeId, including people who left since. totals, otSatang, ready and reviewCounts always cover the whole run; with needsReview or unitId, matchedTotals holds the sums of the matching employees. A viewer limited to branches sees home-branch employees only, with their sums and excludedHeadcount. payAccounts (approved runs, all-branch viewers) are the accounts the run can be paid from. ${PAGED_EN} Audited.`,
   label: "รายละเอียดรอบจ่ายเงินเดือน",
-  tool: { name: "hr_payroll_runs_get", skill: "hr_payroll", hint: `${PAGED_HINT} For the pay items of one person use hr_payroll_runs_employee_get.` },
+  tool: { name: "hr_payroll_runs_get", skill: "hr_payroll", hint: `Never call a list complete while truncated is true; never add up pages. totals = the whole run. For one branch or for people who need review send the filter and read matchedTotals. For the pay items of one person use hr_payroll_runs_employee_get.` },
   hr: { ...PAY_VIEWER, params: RUN_ID },
   test: PAY_TEST,
   input: z.object({ needsReview: z.enum(["true", "false"]).optional().describe("true = only people who need review, false = only the others."), unitId: ID.optional().describe("Only employees whose home branch is this unit."), limit: LIMIT, cursor: CURSOR }).strict(),
@@ -96,12 +96,13 @@ const runsGet = defineHrOp({
       ready: fig.ready,
       needReview: fig.review,
       reviewCounts: countBy(p.review.map((x) => x.code)),
-      branches: confirmedBranches(p.run, p.rows),
+      ...(input.cursor ? {} : { branches: confirmedBranches(p.run, p.rows) }), // หน้าแรกเท่านั้น (ร้านหลายสิบสาขากินที่ของแถว)
       ...(accounts?.ok ? { payAccounts: accounts.accounts.map(serializePayAccount) } : {}),
       matched: kept.length,
+      ...(unitId || want !== null ? { matchedTotals: matchedTotalsOf(kept) } : {}),
     };
     const out = pageOut(actor, some.map((r) => serializeRunRow(r, fig.rows.get(r.employeeId), days?.get(r.employeeId) || null, nameOf)), (x) => x.employeeId, { limit: input.limit, more: from.length > some.length, head });
-    await auditPayRead(actor, "hr.api.payroll_run.read", "HrPayrollRun", detail.runId, { period: detail.period, count: out.returned });
+    await auditPayRead(actor, "hr.api.payroll_run.read", "HrPayrollRun", detail.runId, { period: detail.period, ...filtersOf({ unitId, needsReview: input.needsReview }), count: out.returned });
     return out;
   },
 });
@@ -196,7 +197,7 @@ const profiles = defineHrOp({
       return pageOut(actor, some.map((x) => show(x, nameOf)), (x) => x.employeeId, { limit: input.limit, more: from.length > some.length, head });
     };
     const out = input.missing === "true" ? await page(without.map((employeeId) => ({ employeeId })), (x, n) => ({ employeeId: x.employeeId, name: n(x.employeeId) })) : await page([...r.items].sort((a, b) => (a.employeeId < b.employeeId ? -1 : 1)), serializeSalaryProfile);
-    await auditPayRead(actor, "hr.api.salary_profiles.read", "HrSalaryProfile", input.employeeId ?? "list", { count: out.returned });
+    await auditPayRead(actor, "hr.api.salary_profiles.read", "HrSalaryProfile", input.employeeId ?? "list", { ...filtersOf({ employeeId: input.employeeId, missing: input.missing }), count: out.returned });
     return out;
   },
 });
@@ -235,24 +236,18 @@ const adjustments = defineHrOp({
       const rows = r.items.filter((x) => !input.employeeId || x.employeeId === input.employeeId);
       const from = afterCursor(rows, input.cursor, (x) => x.id);
       const nameOf = await namesFor(actor, from.map((x) => x.employeeId));
-      const out = pageOut(actor, from.map((x) => serializeStranded(x, nameOf)), (x) => x.id, { limit: input.limit, capped: r.items.length >= SCREEN_CAP || (await strandedCount(ctx)) >= SCREEN_CAP, head: { total: rows.length } });
-      await auditPayRead(actor, "hr.api.pay_adjustments.read", "HrPayAdjustment", "stranded", { count: out.returned });
+      const out = pageOut(actor, from.map((x) => serializeStranded(x, nameOf)), (x) => x.id, { limit: input.limit, capped: r.capped, head: { total: rows.length } });
+      await auditPayRead(actor, "hr.api.pay_adjustments.read", "HrPayAdjustment", "stranded", { ...filtersOf({ employeeId: input.employeeId }), count: out.returned });
       return out;
     }
     const r = await payAdjustmentsPageAs(ctx, viewer, { periodKey: input.period, employeeId: input.employeeId, status: input.status, kind: input.kind, cursor: input.cursor, take: takeOf(input.limit) });
     assertRead(r);
     const nameOf = await namesFor(actor, r.rows.map((x) => x.employeeId));
     const out = pageOut(actor, r.rows.map((x) => serializeAdjustment(x, nameOf)), (x) => x.id, { limit: input.limit, more: r.more, head: { total: r.totals.reduce((n, t) => n + t.count, 0), totals: r.totals } });
-    await auditPayRead(actor, "hr.api.pay_adjustments.read", "HrPayAdjustment", input.employeeId ?? "list", { period: input.period ?? null, count: out.returned });
+    await auditPayRead(actor, "hr.api.pay_adjustments.read", "HrPayAdjustment", input.employeeId ?? "list", { period: input.period ?? null, ...filtersOf({ employeeId: input.employeeId, status: input.status, kind: input.kind }), count: out.returned });
     return out;
   },
 });
-/** ตัวอ่านของหน้าจอตัดที่ 200 แถว **ก่อน** กรองขอบเขต ⇒ ผู้จำกัดสาขารู้จากจำนวนแถวที่เห็นไม่ได้ว่าถูกตัด — นับทั้งระบบด้วยเงื่อนไขเดียวกัน (ส่งออกแค่ธง) */
-async function strandedCount(ctx: { tenantId: string; systemId: string }): Promise<number> {
-  const db = tenantDb(ctx);
-  const runs = await db.hrPayrollRun.findMany({ where: { systemId: ctx.systemId, status: { not: "REVERSED" } }, select: { periodKey: true }, take: 2_000 });
-  return runs.length ? db.hrPayAdjustment.count({ where: { systemId: ctx.systemId, runId: null, status: { in: ["PENDING", "APPROVED"] }, periodKey: { in: runs.map((r) => r.periodKey) } } }) : 0;
-}
 
 const payrollSettings = defineHrOp({
   id: "payrollSettings.get",
@@ -260,7 +255,7 @@ const payrollSettings = defineHrOp({
   path: "/payroll/settings",
   kind: "read",
   action: PAY_SCOPE,
-  summary: "Payroll settings: calculation engine (1 or 2), legal caps of deductions in basis points (1000 = 10%), the accounting link (NONE, ONE, MANY, INACTIVE, MISSING, OFF), the books that can be linked and the shop accounts salaries can be paid from (id, name with any long number hidden, type). Late and absence deduction rules are in settings.get. Audited.",
+  summary: "Payroll settings: calculation engine (1 or 2), legal caps of deductions in basis points (1000 = 10%), the accounting link (NONE, ONE, MANY, INACTIVE, MISSING, OFF) with linkedBookName and, only for the shop owner or someone who sees the pay of every branch, the books that can be linked and the shop accounts salaries can be paid from (id, name with any number of 4 digits or more hidden, type). Late and absence deduction rules are in settings.get. Audited.",
   label: "ค่าตั้งเงินเดือน",
   tool: { name: "hr_payroll_settings_get", skill: "hr_payroll" },
   // การ์ดค่าตั้งเปิดให้ผู้ตั้งค่างานบุคคลด้วย (ไม่มียอดเงิน) = ด่านของ payrollSettingsAs = canManageHrSettings หรือผู้ดูเงินเดือน (ชุดเดียวกับ canReadWorkEntries)
@@ -268,10 +263,12 @@ const payrollSettings = defineHrOp({
   test: PAY_TEST,
   input: z.object({}).strict(),
   async handler({ actor }) {
-    const r = await payrollSettingsAs(ctxOf(actor), await hrOpViewer(actor));
+    const viewer = await hrOpViewer(actor);
+    const r = await payrollSettingsAs(ctxOf(actor), viewer);
     assertRead(r);
     await auditPayRead(actor, "hr.api.payroll_settings.read", "AppSystem", actor.systemId, { engineVersion: r.engineVersion });
-    return serializePayrollSettings(r);
+    // รายการสมุด/บัญชีจ่ายบนจอ: เจ้าของร้าน (การ์ดค่าตั้ง) หรือผู้ดูเงินเดือนทุกสาขา (กล่องจ่ายเงิน) — คนอื่นเห็นแค่สถานะการเชื่อม
+    return serializePayrollSettings(r, viewer.role === "OWNER" || (payView(viewer) && isAllBranches(hrScopeOf(viewer))));
   },
 });
 
@@ -310,7 +307,7 @@ const stockCharges = defineHrOp({
     const nameOf = nameFrom(actor, r.items.map((x) => ({ employeeId: x.employeeId, name: x.employeeName })));
     const from = afterCursor(r.items, input.cursor, (x) => x.id);
     const out = pageOut(actor, from.map((x) => serializeStockCharge(x, flags.has(x.id), nameOf)), (x) => x.id, { limit: input.limit, capped: n > SCREEN_CAP, head: { total: r.items.length } });
-    await auditPayRead(actor, "hr.api.stock_charges.read", "HrStockCharge", input.employeeId ?? "list", { period: input.period ?? null, count: out.returned });
+    await auditPayRead(actor, "hr.api.stock_charges.read", "HrStockCharge", input.employeeId ?? "list", { period: input.period ?? null, ...filtersOf({ employeeId: input.employeeId }), count: out.returned });
     return out;
   },
 });

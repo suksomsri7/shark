@@ -2,16 +2,18 @@
 //   🔴 สองงานเขียนที่นี่เป็นต้นทางของค่าจ้างงวดที่ยังไม่อนุมัติ ⇒ tier 3 · channel tool · คีย์ยิง REST ตรงไม่ได้ · คนกดยืนยันต้องมีสิทธิ์ของปุ่มจริง
 //   ดึงชั่วโมงทำงาน: ปุ่มบนจอทำ "ทุกสาขาที่คนกดดูแล" — ที่นี่ต้องบอกสาขาเมื่อผู้ทำไม่ได้ดูแลทุกสาขา ⇒ การ์ดบอกขอบเขตจริง และคนที่ดูแลไม่ครบกดใบของทั้งร้านไม่ได้
 import { createHash } from "node:crypto";
+import type { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { tenantDb } from "@/lib/core/db";
 import type { ApiActor } from "@/lib/api/actor";
-import { auditPayRead, hrOpViewer } from "../actor";
+import { auditPayRead, hrExpected, hrOpViewer } from "../actor";
 import { hrForbidden, hrNotFound, hrResultRefusal, hrUnprocessable } from "../http-errors";
-import { defineHrOp, HR_MONTH, line, payView, type HrApiOp, type HrTarget, type HrTargetCtx } from "../op";
+import { defineHrOp, HR_MONTH, line, payView, typed, type HrApiOp, type HrTarget, type HrTargetCtx } from "../op";
 import { afterCursor, CURSOR, LIMIT, PAGED_EN, PAGED_HINT, pageOut, takeOf } from "../paging";
-import { assertPayEmployee, assertRead, HOURS_VIEWER, ID, nameFrom, PAY_SCOPE, PAY_TEST, PAY_VIEWER } from "../payroll-common";
+import { assertPayEmployee, assertRead, filtersOf, HOURS_VIEWER, ID, nameFrom, PAY_SCOPE, PAY_TEST, PAY_VIEWER } from "../payroll-common";
 import { askedUnit, ctxOf } from "../read-scope";
 import { serializeAttDeduction, serializeBuild, serializeWorkEntryRow } from "../serialize-payroll";
+import { HR_AI_TEXT } from "../../ai-rules";
 import { attendanceDeductionLines, attendanceDeductionPreview } from "../../attendance-pay";
 import { periodLabel } from "../../period-label";
 import { confirmBranchHours, RUN2_TEXT } from "../../payroll";
@@ -50,7 +52,7 @@ const workEntries = defineHrOp({
     const some = from.slice(0, takeOf(input.limit));
     const nameOf = nameFrom(actor, some);
     const out = pageOut(actor, some.map((r) => serializeWorkEntryRow(r, nameOf)), (r) => r.employeeId, { limit: input.limit, more: from.length > some.length, head: { period: p.periodKey, state: p.state, stateCounts: stateCounts(p.rows), headcount: p.rows.length, matched: rows.length } });
-    await auditPayRead(actor, "hr.api.work_entries.read", "HrWorkDay", unitId ?? "all", { period: p.periodKey, count: out.returned });
+    await auditPayRead(actor, "hr.api.work_entries.read", "HrWorkDay", unitId ?? "all", { period: p.periodKey, ...filtersOf({ unitId, state: input.state }), count: out.returned });
     return out;
   },
 });
@@ -85,7 +87,7 @@ const attDeductions = defineHrOp({
       recalculateIds: p.staleIds.slice(0, 20),
     };
     const out = pageOut(actor, some.map((r) => serializeAttDeduction(r, nameOf)), (r) => r.employeeId, { limit: input.limit, more: from.length > some.length, head });
-    await auditPayRead(actor, "hr.api.attendance_deductions.read", "HrAttendanceDeduction", input.employeeId ?? "all", { period: p.periodKey, count: out.returned });
+    await auditPayRead(actor, "hr.api.attendance_deductions.read", "HrAttendanceDeduction", input.employeeId ?? "all", { period: p.periodKey, ...filtersOf({ employeeId: input.employeeId }), count: out.returned });
     return out;
   },
 });
@@ -117,7 +119,7 @@ type Ctx = { tenantId: string; systemId: string };
 const homeEmployees = async (ctx: Ctx, unitId: string): Promise<string[]> => (await tenantDb(ctx).hrEmployee.findMany({ where: { unitId }, select: { id: true }, orderBy: { id: "asc" }, take: 5_000 })).map((e) => e.id);
 const unitNameOf = async (ctx: Ctx, id: string): Promise<string | null> => (await tenantDb({ tenantId: ctx.tenantId }).businessUnit.findFirst({ where: { id, tenantId: ctx.tenantId }, select: { name: true } }))?.name ?? null;
 /** ชื่อสาขาบนการ์ด — ร้านส่วนใหญ่ตั้งชื่อขึ้นต้นด้วย "สาขา" อยู่แล้ว */
-const branchTh = (name: string): string => (name.startsWith("สาขา") ? name : `สาขา${name}`);
+const branchTh = (name: string): string => (name.startsWith("สาขา") ? (typed(name) ?? "") : `สาขา ${typed(name) ?? "ที่ไม่มีชื่อ"}`);
 const NEED_UNIT_TH = "บัญชีนี้ดูแลเฉพาะบางสาขา — ระบุสาขา (unitId) ที่จะดึงชั่วโมงทำงาน";
 
 /** ขอบเขตของใบนี้ในสายตาผู้ทำ: ไม่ระบุสาขา = ทั้งร้าน (ผู้ดูแลทุกสาขาเท่านั้น) · ระบุ = สาขาประจำนั้น · null = นอกขอบเขต */
@@ -129,6 +131,11 @@ async function buildScope(ctx: Ctx, viewer: HrViewer, unitId: string | null): Pr
 const unitArg = (c: Pick<HrTargetCtx, "input">): string | null => (typeof c.input.unitId === "string" ? c.input.unitId : null);
 /** ตอนเสนอ: คนที่ดูแลไม่ครบทุกสาขาต้องระบุสาขา (ตอนกดใบของทั้งร้าน = ไม่มีสิทธิ์ ใบคงรออยู่ — target) */
 const needsUnit = (c: HrTargetCtx, viewer: HrViewer): boolean => !unitArg(c) && c.actor.kind !== "user" && !isAllBranches(hrScopeOf(viewer));
+/** สาขาที่ยืนยันชั่วโมงไว้แล้วของรอบ (stepsJson.branches) */
+const branchesOf = (steps: unknown): Record<string, unknown> => {
+  const b = steps && typeof steps === "object" && !Array.isArray(steps) ? (steps as { branches?: unknown }).branches : null;
+  return b && typeof b === "object" && !Array.isArray(b) ? (b as Record<string, unknown>) : {};
+};
 /** ภาพของงวดที่จะถูกแทน (ตัวอ่านของหน้าชั่วโมงทำงาน) + รอบร่างของงวด */
 async function buildState(c: HrTargetCtx) {
   const viewer = await hrOpViewer(c.actor);
@@ -140,10 +147,11 @@ async function buildState(c: HrTargetCtx) {
   const only = s.employeeIds && new Set(s.employeeIds);
   const rows = only ? p.rows.filter((r) => only.has(r.employeeId)) : p.rows;
   const db = tenantDb(c.ctx);
-  const [stored, run] = await Promise.all([
+  const [stored, found] = await Promise.all([
     db.hrWorkDay.count({ where: { systemId: c.ctx.systemId, periodKey: p.periodKey, ...(only ? { employeeId: { in: [...only] } } : {}) } }),
-    db.hrPayrollRun.findFirst({ where: { systemId: c.ctx.systemId, periodKey: p.periodKey, status: { not: "REVERSED" } }, select: { id: true, status: true, inputDigest: true } }),
+    db.hrPayrollRun.findFirst({ where: { systemId: c.ctx.systemId, periodKey: p.periodKey, status: { not: "REVERSED" } }, select: { id: true, status: true, inputDigest: true, stepsJson: true } }),
   ]);
+  const run = found && { id: found.id, status: found.status, inputDigest: found.inputDigest, confirmed: Object.keys(branchesOf(found.stepsJson)).length };
   return { s, p, rows, stored, run };
 }
 const STATE_TH: Record<WorkEntryState, string> = { MISSING: "ยังไม่เคยดึง", OUTDATED: "ข้อมูลเปลี่ยนหลังดึง", REVIEW: "มีวันที่ต้องตรวจ", CURRENT: "เป็นปัจจุบัน", FROZEN: "ล็อกแล้ว" };
@@ -154,16 +162,20 @@ const BUILD_MORE_BEFORE_MS = 25_000;
 async function buildAll(ctx: Ctx, viewer: HrViewer, period: string, employeeIds: string[] | null) {
   const total = { periodKey: period, employees: 0, written: 0, unchanged: 0, removed: 0, blocking: 0, complete: true };
   const started = Date.now();
+  const db = tenantDb(ctx);
+  /** ไม่ครบ: คนที่ยังไม่ระบุสาขาประจำดึงทีละสาขาไม่ได้ */
+  const partial = async (stopped: { code: string; message: string } | null) => ({ ...total, complete: false, stopped, noBranch: employeeIds ? 0 : await db.hrEmployee.count({ where: { systemId: ctx.systemId, unitId: null, active: true } }) });
   for (let after = "", first = true; ; first = false) {
     const r = await buildWorkEntrySnapshot(ctx, viewer, { periodKey: period, ...(employeeIds ? { employeeIds } : {}), ...(after ? { after } : {}) });
     if (!r.ok) {
       const code = r.reason === WE_TEXT.frozen ? "PERIOD_LOCKED" : r.reason === WE_TEXT.tooMuch ? "TOO_MUCH" : r.reason === WE_TEXT.buildNo ? "FORBIDDEN" : "FAILED";
-      if (first) throw hrResultRefusal({ ok: false, code, reason: r.reason });
-      return { ...total, complete: false }; // หน้าแรก ๆ เขียนไปแล้ว — บอกว่ายังไม่ครบ ไม่ใช่ล้มทั้งใบ
+      // บริการเขียนทีละ 25 คน — ถูกปฏิเสธที่กลุ่มหลัง ๆ ของการเรียกครั้งแรกก็มีของที่แทนไปแล้ว (ดูจากเวลาที่เขียน) ⇒ บอกว่าได้บางส่วน + เหตุผลจริง
+      if (first && !(await db.hrWorkDay.count({ where: { systemId: ctx.systemId, periodKey: period, builtAt: { gte: new Date(started) }, ...(employeeIds ? { employeeId: { in: employeeIds } } : {}) } }))) throw hrResultRefusal({ ok: false, code, reason: r.reason });
+      return partial({ code, message: r.reason });
     }
     for (const k of ["employees", "written", "unchanged", "removed", "blocking"] as const) total[k] += r[k];
     if (!r.next) return total;
-    if (Date.now() - started > BUILD_MORE_BEFORE_MS) return { ...total, complete: false };
+    if (Date.now() - started > BUILD_MORE_BEFORE_MS) return partial(null);
     after = r.next;
   }
 }
@@ -174,7 +186,7 @@ const workEntriesBuild = defineHrOp({
   path: "/payroll/work-entries/build",
   kind: "write",
   action: "hr.payroll.write",
-  summary: "Pull the work hours of a payroll period again from the roster, clock-ins, leaves and holidays, for the whole shop or one branch. The stored hours of those employees are replaced; days that did not change stay as they are. Payroll of a period reads these hours, so a draft run must be recalculated afterwards. Refused once payroll of the period is approved. An API key can only propose it; a person who can see pay must confirm.",
+  summary: "Pull the work hours of a payroll period again from the roster, clock-ins, leaves and holidays, for the whole shop or one branch. The stored hours of those employees are replaced; days that did not change stay as they are. Payroll of a period reads these hours, so a draft run must be recalculated afterwards. Refused once payroll of the period is approved. It saves employees in groups: complete false means some were not reached (stopped tells why when it was refused half way), run it again. An API key can only propose it; a person who can see pay must confirm.",
   label: "ดึงชั่วโมงทำงานเข้าเงินเดือน",
   tool: { name: "hr_payroll_work_entries_build", skill: "hr_payroll", hint: "Check hr_payroll_work_entries_list first: only MISSING and OUTDATED people need it. Someone who manages only some branches must send unitId." },
   hr: {
@@ -201,6 +213,8 @@ const workEntriesBuild = defineHrOp({
         line([], "สถานะตอนนี้", statesTh(rows)),
         line([], "ข้อมูลเดิมที่จะถูกแทน", stored ? `ชั่วโมงทำงาน ${stored} วัน (วันที่ผลเท่าเดิมไม่เปลี่ยน)` : "ไม่มี ดึงครั้งแรก"),
         line([], "รอบจ่ายของงวด", run ? "มีรอบร่างอยู่ ต้องกดคำนวณรอบใหม่หลังดึง" : "ยังไม่มี"),
+        ...(run?.confirmed ? [line([], "สาขาที่ยืนยันชั่วโมงแล้ว", `${run.confirmed} สาขา — คำนวณรอบใหม่แล้วการยืนยันหายไป ต้องยืนยันใหม่`)] : []),
+        line([], "ถ้าหยุดกลางทาง", "บันทึกทีละกลุ่ม คนที่ดึงไปแล้วไม่ย้อนกลับ — สั่งดึงซ้ำได้"),
       ];
     },
     basis: async (c) => {
@@ -209,7 +223,10 @@ const workEntriesBuild = defineHrOp({
     },
     doneTh: (data) => {
       const d = data as ReturnType<typeof serializeBuild>;
-      return [`ดึงชั่วโมงทำงานแล้ว ${d.employees} คน · เปลี่ยน ${d.daysWritten} วัน`, d.daysToReview ? `ต้องตรวจ ${d.daysToReview} วันก่อนอนุมัติเงินเดือน` : "", d.complete ? "" : "ยังไม่ครบทุกคน — สั่งดึงต่อทีละสาขา"].filter(Boolean).join(" · ");
+      const review = d.daysToReview ? `ต้องตรวจ ${d.daysToReview} วันก่อนอนุมัติเงินเดือน` : "";
+      if (d.stopped) return [`ดึงได้บางส่วน — ข้อมูลของบางคนถูกแทนไปแล้ว ที่เหลือยังเป็นของเดิม · หยุดเพราะ: ${d.stopped.message}`, review].filter(Boolean).join(" · ");
+      const more = d.complete ? "" : `ยังไม่ครบทุกคน — สั่งดึงซ้ำอีกครั้ง หรือดึงต่อทีละสาขา${d.noBranch ? ` (พนักงานที่ยังไม่ระบุสาขาประจำ ${d.noBranch} คน ดึงทีละสาขาไม่ได้ ต้องสั่งทั้งร้าน)` : ""}`;
+      return [`ดึงชั่วโมงทำงานแล้ว ${d.employees} คน · เปลี่ยน ${d.daysWritten} วัน`, review, more].filter(Boolean).join(" · ");
     },
   },
   test: PAY_TEST,
@@ -230,19 +247,20 @@ const HOUR_KEYS = ["workMin", "holidayWorkMin", "paidLeaveMin", "unpaidLeaveMin"
 const hm = (min: number): string => `${Math.floor(min / 60)} ชม.${min % 60 ? ` ${min % 60} นาที` : ""}`;
 
 /** สาขานี้ในรอบนี้: คนที่อยู่ในรอบ + ชั่วโมงที่เก็บไว้ (นาทีเท่านั้น — คนยืนยันอาจไม่เห็นเงินเดือน) */
-async function branchOf(ctx: Ctx, runId: string, unitId: string) {
-  const db = tenantDb(ctx);
-  const run = await db.hrPayrollRun.findFirst({ where: { id: runId, systemId: ctx.systemId }, select: { id: true, periodKey: true, status: true, engineVersion: true, inputDigest: true, stepsJson: true } });
+type BranchDb = Pick<Prisma.TransactionClient, "hrPayrollRun" | "hrPayrollItem" | "hrEmployee" | "hrWorkDay">;
+async function branchOf(ctx: Ctx, runId: string, unitId: string, db: BranchDb = tenantDb(ctx) as unknown as BranchDb) {
+  const run = await db.hrPayrollRun.findFirst({ where: { id: runId, tenantId: ctx.tenantId, systemId: ctx.systemId }, select: { id: true, periodKey: true, status: true, engineVersion: true, inputDigest: true, stepsJson: true } });
   const name = run && (await unitNameOf(ctx, unitId));
   if (!run || !name) return null;
-  const inRun = (await db.hrPayrollItem.findMany({ where: { runId, systemId: ctx.systemId }, select: { employeeId: true }, take: 5_000 })).map((x) => x.employeeId);
-  const people = (await db.hrEmployee.findMany({ where: { id: { in: inRun }, unitId }, select: { id: true }, orderBy: { id: "asc" } })).map((e) => e.id);
-  const days = await db.hrWorkDay.findMany({ where: { systemId: ctx.systemId, periodKey: run.periodKey, employeeId: { in: people } }, select: { employeeId: true, date: true, digest: true, review: true, workMin: true, holidayWorkMin: true, paidLeaveMin: true, unpaidLeaveMin: true }, orderBy: [{ employeeId: "asc" }, { date: "asc" }] });
-  const steps = run.stepsJson && typeof run.stepsJson === "object" && !Array.isArray(run.stepsJson) ? (run.stepsJson as { branches?: Record<string, unknown> }) : {};
+  const inRun = (await db.hrPayrollItem.findMany({ where: { runId, tenantId: ctx.tenantId, systemId: ctx.systemId }, select: { employeeId: true }, take: 5_000 })).map((x) => x.employeeId);
+  const people = (await db.hrEmployee.findMany({ where: { id: { in: inRun }, tenantId: ctx.tenantId, systemId: ctx.systemId, unitId }, select: { id: true }, orderBy: { id: "asc" } })).map((e) => e.id);
+  const days = await db.hrWorkDay.findMany({ where: { tenantId: ctx.tenantId, systemId: ctx.systemId, periodKey: run.periodKey, employeeId: { in: people } }, select: { employeeId: true, date: true, digest: true, review: true, workMin: true, holidayWorkMin: true, paidLeaveMin: true, unpaidLeaveMin: true }, orderBy: [{ employeeId: "asc" }, { date: "asc" }] });
   const sum = Object.fromEntries(HOUR_KEYS.map((k) => [k, days.reduce((n, d) => n + d[k], 0)])) as Record<(typeof HOUR_KEYS)[number], number>;
   const digest = createHash("sha256").update(JSON.stringify(days.map((d) => [d.employeeId, d.date.toISOString().slice(0, 10), d.digest]))).digest("base64url");
-  return { run, name, people, days: days.length, review: days.filter((d) => d.review.length > 0).length, sum, digest, done: steps.branches?.[unitId] ?? null };
+  return { run, name, people, days: days.length, review: days.filter((d) => d.review.length > 0).length, sum, digest, done: branchesOf(run.stepsJson)[unitId] ?? null };
 }
+type Branch = NonNullable<Awaited<ReturnType<typeof branchOf>>>;
+const branchMark = (b: Branch | null): string => (b ? createHash("sha256").update(JSON.stringify([b.run.id, b.run.periodKey, b.run.status, b.run.engineVersion, b.run.inputDigest, b.done, b.people, b.days, b.digest])).digest("base64url") : "gone");
 const branchArgs = (params: Record<string, string>) => [params.runId ?? "", params.unitId ?? ""] as const;
 
 const confirmBranch = defineHrOp({
@@ -282,10 +300,8 @@ const confirmBranch = defineHrOp({
         line([], "วันที่ต้องตรวจ", b.review ? `${b.review} วัน` : "ไม่มี"),
       ];
     },
-    basis: async (c) => {
-      const b = await branchOf(c.ctx, ...branchArgs(c.params));
-      return b ? JSON.stringify([b.run.id, b.run.periodKey, b.run.status, b.run.engineVersion, b.run.inputDigest, b.done, b.people, b.days, b.digest]) : "gone";
-    },
+    basis: async (c) => ({ mark: branchMark(await branchOf(c.ctx, ...branchArgs(c.params))) }),
+    expect: ["mark"], // เทียบซ้ำใต้ล็อกของบริการ (N3)
     doneTh: "ยืนยันชั่วโมงทำงานของสาขาแล้ว",
   },
   test: PAY_TEST,
@@ -295,10 +311,17 @@ const confirmBranch = defineHrOp({
     const [ctx, viewer] = [ctxOf(actor), await hrOpViewer(actor)];
     if (!mayConfirm(viewer, unitId)) throw hrForbidden(RUN2_TEXT.confirmNo, "Only the owner or the manager of this branch can confirm its hours.");
     // กติกาของปุ่มบนจอที่บริการไม่ตรวจ: สาขาต้องมีคนในรอบ และยังไม่ยืนยัน (บริการเขียนทับชื่อผู้ยืนยันเดิมเงียบ ๆ)
-    const b = await branchOf(ctx, runId, unitId);
-    if (!b || !b.people.length) throw hrNotFound();
-    if (b.done) throw hrResultRefusal({ ok: false, code: "ALREADY_CONFIRMED", reason: "สาขานี้ยืนยันชั่วโมงของรอบนี้แล้ว" });
-    const r = await confirmBranchHours(ctx, viewer, { runId, unitId });
+    //   ตรวจใต้ล็อกงวด + แถวรอบเดียวกับการเขียน (การดึงชั่วโมงและการคำนวณรอบใช้ล็อกงวดตัวเดียวกัน) ⇒ สองคนกดพร้อมกัน คนหลังถูกปฏิเสธ ไม่ทับชื่อคนแรก
+    const { mark } = hrExpected<{ mark: string }>(actor);
+    if (!(await branchOf(ctx, runId, unitId))?.people.length) throw hrNotFound();
+    const r = await confirmBranchHours(ctx, viewer, { runId, unitId }, {
+      guard: async (tx) => {
+        const b = await branchOf(ctx, runId, unitId, tx);
+        if (b?.done) return { ok: false, code: "ALREADY_CONFIRMED", reason: "สาขานี้ยืนยันชั่วโมงของรอบนี้แล้ว" };
+        return branchMark(b) === mark ? null : { ok: false, code: "STALE", reason: HR_AI_TEXT.th.stale };
+      },
+    });
+    if (!r.ok && r.code) throw hrResultRefusal({ ok: false, code: r.code, reason: r.reason });
     if (!r.ok) throw hrResultRefusal({ ok: false, code: "NOT_DRAFT", reason: "ยืนยันไม่ได้ เพราะรอบนี้ไม่ใช่รอบร่างแล้ว" });
     return { runId, unitId, confirmed: true };
   },

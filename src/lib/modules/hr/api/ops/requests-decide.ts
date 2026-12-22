@@ -13,7 +13,6 @@ import { createHash } from "node:crypto";
 import { z } from "zod";
 import type { ApiActor } from "@/lib/api/actor";
 import { SELF_DECIDE_REFUSED } from "@/lib/modules/approval/service";
-import { plainText } from "../../ai-rules";
 import { decideCorrection } from "../../correction";
 import { applyCodeText, CORRECTION_TEXT, type ApplyCode } from "../../correction-rules";
 import { correctionFacts, isExplicitHrDecider, leaveFacts, otFacts, STATUS_TH, swapFacts, type DecisionFacts } from "../../decision-view";
@@ -45,7 +44,7 @@ const CHAIN_TH = "คำขอนี้อยู่ในสายอนุม�
 function targetOf(f: DecisionFacts | null | undefined, actor: ApiActor): HrTarget {
   if (!f) return { ok: false };
   if (f.own && actor.kind === "user") throw hrForbidden("ตัดสินคำขอของตัวเองไม่ได้ — ให้ผู้มีสิทธิ์คนอื่นกดยืนยัน", "You cannot decide your own request. Another entitled person must confirm.");
-  return { ok: true, label: plainText(f.who) };
+  return { ok: true, label: f.who };
 }
 /** ผู้ยื่นแทน (ไม่ใช่เจ้าของร้าน) กดอนุมัติ OT ที่ตัวเองยื่น = ปฏิเสธก่อนจอง ให้คนอื่นกดต่อได้ (กติกาสี่ตาของ ot.ts) */
 async function otTarget(c: HrTargetCtx): Promise<HrTarget> {

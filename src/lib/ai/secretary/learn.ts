@@ -75,6 +75,9 @@ async function roomIdOf(tenantId: string, conversationId: string | null | undefi
   return room?.id ?? null;
 }
 
+/** HRAPI-INT ▸ ข้อเสนองานบุคคล: เนื้อคำสั่งและการ์ด (เงินเดือน · ใบเตือน · เหตุผล) ไม่เข้าชุดฝึก/บทเรียน — เก็บแค่ชนิดงาน ผล และข้อความที่ผู้ตีกลับพิมพ์ ◂ */
+const isHrKind = (kind: string): boolean => /^hr\./.test(kind) || kind === "hr_flag_pattern";
+
 /**
  * ชั้น 1 — บันทึกผลของข้อเสนอหนึ่งใบ (เสมอ · best-effort · ไม่ throw)
  *   `AiTrainingSample { userText: "", replyText: "", toolCallsJson: [{ name: kind }], model: model ?? "secretary", outcome,
@@ -97,7 +100,7 @@ export async function recordOutcome(
         model: oneLine(input.model ?? "", 60) || "secretary",
         outcome: input.outcome,
         editedReply: note,
-        stepsJson: { before: scrubDeep(input.before), after: scrubDeep(input.after) },
+        stepsJson: isHrKind(input.kind) ? { before: null, after: null } : { before: scrubDeep(input.before), after: scrubDeep(input.after) },
         roomId,
         proposalId: oneLine(input.proposalId, 60) || null,
       },
@@ -115,7 +118,7 @@ export async function noteLesson(
   const kind = oneLine(input.kind, 120);
   const pattern = normalizePattern(input.pattern);
   if (!kind || !pattern) throw new Error("บทเรียนต้องมีชนิดงานและรูปแบบ (ห้ามว่าง)");
-  const example = oneLine(scrubText(input.example ?? ""), EXAMPLE_MAX);
+  const example = isHrKind(kind) ? "" : oneLine(scrubText(input.example ?? ""), EXAMPLE_MAX); // HRAPI-INT ◂
   const sourceUserId = oneLine(input.sourceUserId ?? "", 60) || "system";
   const sourceRoomId = typeof input.sourceRoomId === "string" && input.sourceRoomId ? input.sourceRoomId : null;
   // กันสองคำขอสร้างแถวซ้ำพร้อมกัน (ไม่มี unique บนตาราง) — ล็อกระดับ transaction ต่อ (ร้าน · ชนิด · รูปแบบ) · ตัวนับ = increment คำสั่งเดียว

@@ -393,6 +393,11 @@ export async function executeProposal(
 
   // SEC S1.7 ▸ R-K4 ด่านผู้อนุมัติของห้องเลขา (มีแถว AiRoom ⇒ OWNER/MANAGER + ตัวตัดสินของโมดูล) — ไม่ผ่าน = คง PENDING ·
   //   ห้อง AI เดิม = ผ่านเสมอ ไม่อ่านกฎ (R-S1.7b) · ฐานล้ม = ปฏิเสธไทย ไม่ throw · import ตอนเรียก (secretary/approval-gate → proposals = วงโหลด) ◂
+  // HRAPI-INT ▸ งานของตัวพนักงานเอง: ด่านของ HR ก่อนด่านห้องเลขา — คนอื่นกด = ปฏิเสธพร้อมประวัติ (REQUESTER) ตามเดิม ◂
+  if (isHrSelfKind(row.kind)) {
+    const selfNote = await hrOpPreClaim({ tenantId: ctx.tenantId, proposalId: row.id, userId: opts?.userId ?? null, role: m.role }, row.kind, row.payload);
+    if (selfNote) return { ok: false, note: selfNote };
+  }
   const approval = await secApprovalGate(ctx.tenantId, m, row, opts?.userId ?? null);
   if (!approval.ok) return { ok: false, note: approval.note };
   const why = approval.why; // R-S1.7b: เหตุผลไทยของห้องเลขา — คืนให้ผู้เรียก (การ์ด/แอป) ไม่ทิ้ง ◂
@@ -436,7 +441,7 @@ export async function executeProposal(
   }
 
   // HRAPI-0 ▸ kind `hr.*`: คนกดไม่มีสิทธิ์ของปุ่มนั้น / มองไม่เห็นพนักงานหรือสาขาของข้อเสนอ ⇒ ปฏิเสธก่อนจอง (คง PENDING · audit) ◂
-  if (isHrOpKind(row.kind)) {
+  if (isHrOpKind(row.kind) && !isHrSelfKind(row.kind)) {
     const hrOpNote = await hrOpPreClaim({ tenantId: ctx.tenantId, proposalId: row.id, userId: opts?.userId ?? null, role: m.role }, row.kind, row.payload);
     if (hrOpNote) return { ok: false, note: hrOpNote };
   }
@@ -455,7 +460,7 @@ export async function executeProposal(
     const irr = fenceOf(row.payload)?.irreversible; // ACC T7.6 ▸ สรุปไทยของงานที่กลับไม่ได้ ◂
     return {
       ok: false,
-      note: irr ? `${irr.titleTh}: ${irr.whatTh} — ${irr.cannotUndoTh} · กดยืนยันอีกครั้งเพื่อทำจริง` : "ต้องยืนยันอีกครั้งเพื่อดำเนินการที่ลบข้อมูลถาวร",
+      note: irr ? `${irr.titleTh}: ${irr.whatTh} — ${irr.cannotUndoTh} · กดยืนยันอีกครั้งเพื่อทำจริง` : isHrOpKind(row.kind) ? "ต้องยืนยันอีกครั้งเพื่อดำเนินการ" /* HRAPI-INT: สองชั้นของงานบุคคลไม่ใช่การลบเสมอ */ : "ต้องยืนยันอีกครั้งเพื่อดำเนินการที่ลบข้อมูลถาวร",
       needsSecondConfirm: true,
     };
   }

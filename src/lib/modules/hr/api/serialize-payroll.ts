@@ -44,6 +44,11 @@ export const serializeRunRow = (r: Run2PayRow, f: RunRowFig | undefined, workedD
   reviewCodes: [...new Set(r.review.map((x) => x.code))],
   flags: [...r.flags],
 });
+/** ผลรวมของแถวที่ตรงตัวกรอง (ยอดในหัวของรอบ = ทั้งรอบเสมอ) — ไม่มีส่วนนายจ้าง เพราะแถวรายคนไม่มี */
+export const matchedTotalsOf = (rows: readonly Run2PayRow[]) => {
+  const sum = (k: "grossSatang" | "addSatang" | "deductSatang" | "ssoEmployeeSatang" | "whtSatang" | "netSatang") => rows.reduce((n, r) => n + r[k], 0);
+  return { headcount: rows.length, grossSatang: sum("grossSatang"), addSatang: sum("addSatang"), deductSatang: sum("deductSatang"), ssoEmployeeSatang: sum("ssoEmployeeSatang"), whtSatang: sum("whtSatang"), netSatang: sum("netSatang") };
+};
 /** บรรทัดของคนหนึ่ง (ลิ้นชักบนหน้ารอบ) — ไม่ส่งรหัสอ้างอิงภายใน */
 export const serializeRunEntry = (side: "EARNING" | "DEDUCTION", l: RunLine) => ({ side, code: l.code, day: l.day, minutes: l.minutes, amountSatang: l.amountSatang, ...(l.requestedSatang === undefined ? {} : { requestedSatang: l.requestedSatang }) });
 
@@ -78,15 +83,21 @@ export const serializeAttDeduction = (r: AttPreviewRow, nameOf: NameOf) => ({
   ...(r.lateSatang === undefined ? {} : { lateSatang: r.lateSatang, absentSatang: r.absentSatang ?? 0, pendingSatang: r.pendingSatang ?? 0, approvedSatang: r.approvedSatang ?? 0 }),
 });
 
-/** ชื่อบัญชีเงินของร้านเอง — ร้านมักพิมพ์เลขบัญชีไว้ในชื่อ ⇒ ตัวเลขยาวถูกแทนด้วย ••• */
-export const safeAccountName = (s: string): string => s.replace(/\d(?:[\s\-.]?\d){3,}/g, "•••");
+/** ชื่อบัญชีเงิน/สมุดของร้านเอง — ร้านมักพิมพ์เลขบัญชีไว้ในชื่อ ⇒ ตัวเลข (รวมเลขไทย) รวม ≥ 4 หลักที่คั่นด้วยอะไรก็ได้ที่ไม่ใช่ตัวอักษรไม่เกิน 3 ตัว ถูกแทนด้วย ••• */
+export const safeAccountName = (s: string): string => s.replace(/\p{Nd}(?:[^\p{L}\p{M}\p{Nd}]{0,3}\p{Nd}){3,}/gu, "•••");
 export const serializePayAccount = (a: { id: string; name: string; type: string }) => ({ id: a.id, name: safeAccountName(a.name), type: a.type });
-export const serializePayrollSettings = (s: { engineVersion: number; catCapBp: number; totalCapBp: number; link: string; books: { id: string; name: string }[]; bookId: string | null; linkedBookId: string | null; payAccounts: { id: string; name: string; type: string }[]; payFinanceAccountId: string | null }) => ({
-  engineVersion: s.engineVersion,
-  deductionCapPerKindBp: s.catCapBp,
-  deductionCapTotalBp: s.totalCapBp,
-  accounting: { link: s.link, bookId: s.bookId, linkedBookId: s.linkedBookId, books: s.books.map((b) => ({ id: b.id, name: b.name })), payAccounts: s.payAccounts.map(serializePayAccount), defaultPayAccountId: s.payFinanceAccountId },
-});
+type SettingsRow = { engineVersion: number; catCapBp: number; totalCapBp: number; link: string; books: { id: string; name: string }[]; bookId: string | null; linkedBookId: string | null; payAccounts: { id: string; name: string; type: string }[]; payFinanceAccountId: string | null };
+/** `full` = เจ้าของร้าน/ผู้ดูเงินเดือนทุกสาขา: รายการสมุด + บัญชีจ่าย · คนอื่นเห็นแค่ที่การ์ดค่าตั้งบนจอแสดง: สถานะการเชื่อม + ชื่อสมุดที่เชื่อม */
+export function serializePayrollSettings(s: SettingsRow, full: boolean) {
+  const linked = s.books.find((b) => b.id === s.linkedBookId);
+  const link = { link: s.link, linkedBookName: linked ? safeAccountName(linked.name) : null };
+  return {
+    engineVersion: s.engineVersion,
+    deductionCapPerKindBp: s.catCapBp,
+    deductionCapTotalBp: s.totalCapBp,
+    accounting: full ? { ...link, bookId: s.bookId, linkedBookId: s.linkedBookId, books: s.books.map((b) => ({ id: b.id, name: safeAccountName(b.name) })), payAccounts: s.payAccounts.map(serializePayAccount), defaultPayAccountId: s.payFinanceAccountId } : link,
+  };
+}
 
 const fileState = (expiresAt: string, now: number): "AVAILABLE" | "EXPIRED" => (Date.parse(expiresAt) > now ? "AVAILABLE" : "EXPIRED");
 export const serializeBankBatch = (f: BankFileRowDto, now: number) => ({ id: f.id, format: f.format, createdAt: f.createdAt, expiresAt: f.expiresAt, status: fileState(f.expiresAt, now), payments: f.itemCount, totalSatang: f.totalSatang, excluded: f.excludedCount, downloads: f.downloads });
@@ -102,4 +113,4 @@ export const serializeOpeningYtd = (r: OpeningRowDto, nameOf: NameOf) => ({
   employeeId: r.employeeId, name: nameOf(r.employeeId), startDay: r.startDay, state: r.state, locked: r.locked,
   opening: r.opening ? { asOfDay: r.opening.asOfDay, months: r.opening.months, incomeSatang: r.opening.incomeSatang, whtSatang: r.opening.whtSatang, ssoSatang: r.opening.ssoSatang, rev: r.opening.rev } : null,
 });
-export const serializeBuild = (r: { periodKey: string; employees: number; written: number; unchanged: number; removed: number; blocking: number; complete: boolean }, unitId: string | null) => ({ period: r.periodKey, unitId, employees: r.employees, daysWritten: r.written, daysUnchanged: r.unchanged, daysRemoved: r.removed, daysToReview: r.blocking, complete: r.complete });
+export const serializeBuild = (r: { periodKey: string; employees: number; written: number; unchanged: number; removed: number; blocking: number; complete: boolean; stopped?: { code: string; message: string } | null; noBranch?: number }, unitId: string | null) => ({ period: r.periodKey, unitId, employees: r.employees, daysWritten: r.written, daysUnchanged: r.unchanged, daysRemoved: r.removed, daysToReview: r.blocking, complete: r.complete, stopped: r.stopped ?? null, noBranch: r.noBranch ?? 0 });

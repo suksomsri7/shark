@@ -619,12 +619,14 @@ export async function workEntryPreview(ctx: Ctx, viewer: WorkEntryViewer, input:
   const emps = (await periodEmployees(db, ctx, periodKey)).filter((e) => covers(scope, e.unitId));
   const { frozen, state } = await periodState(db, ctx, emps, periodKey);
   const rows = emps.length
-    ? ((await db.hrWorkDay.findMany({ where: { tenantId: ctx.tenantId, systemId: ctx.systemId, periodKey, employeeId: { in: emps.map((e) => e.id) } }, select: DAY_READ, take: TAKE })) as unknown as DayRead[])
+    ? await allRows((a) => db.hrWorkDay.findMany({ where: { tenantId: ctx.tenantId, systemId: ctx.systemId, periodKey, employeeId: { in: emps.map((e) => e.id) } }, select: DAY_READ, ...pageArgs(a) }) as unknown as Promise<DayRead[]>) // HRAPI-INT ▸ F3: เดิมตัดที่ 20,000 แถวเงียบ ๆ (ราว 645 คน) ◂
     : [];
+  const rowsOf = new Map<string, DayRead[]>();
+  for (const r of rows) push(rowsOf, r.employeeId, r);
   const out: WorkEntryPreviewRow[] = [...emps]
     .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : a.id < b.id ? -1 : 1))
     .map((e) => {
-      const mine = rows.filter((r) => r.employeeId === e.id);
+      const mine = rowsOf.get(e.id) ?? [];
       return {
         employeeId: e.id,
         name: e.name,

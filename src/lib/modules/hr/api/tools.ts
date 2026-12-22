@@ -25,7 +25,7 @@ import { checkRateLimitDb } from "@/lib/core/rate-limit-db";
 import { capHrToolResult, HR_AI_CAPS, HR_AI_TEXT } from "../ai-rules";
 import { hrPersonCanOp, hrPersonKeysOf, isHrPayOp, type HrApiOp, type HrBasis, type HrViewer } from "./access";
 import { assertHrActor, assertHrSelf, bindHrOp, HR_DENY_TH, hrPersonActor, hrToolKeyActor, loadHrPerson } from "./actor";
-import { cardProblems, line, renderCard } from "./card";
+import { cardProblems, line, renderCard, typed } from "./card";
 import { hrChannelRefusal, hrForbidden, hrNotFound, hrPersonForbidden, hrScopeMissing, hrUnprocessable, RESULT_CODE_HINT } from "./http-errors";
 import { hrRawResult } from "./op";
 import { hasMoneyKey, hasMoneyText, isBlockedKey, withoutKeys } from "./output";
@@ -78,6 +78,8 @@ const PREFIX = "hr.";
 export const hrKindOf = (opId: string): string => `${PREFIX}${opId}`;
 const opOfKind = (kind: string): HrApiOp | undefined => (kind.startsWith(PREFIX) ? hrToolOps().find((o) => o.kind !== "read" && hrKindOf(o.id) === kind) : undefined);
 export const isHrOpKind = (kind: string): boolean => !!opOfKind(kind);
+/** ชื่องานไทยของ kind (การ์ดยืนยันสองชั้นบนเว็บ) */
+export const hrOpKindLabel = (kind: string): string | null => opOfKind(kind)?.label ?? null;
 const writeOps = () => hrToolOps().filter((o) => o.kind !== "read");
 /** คีย์ของคนกดยืนยันต่อ kind (ตารางข้อเสนอ) — คีย์ RBAC ของปุ่มจริง ไม่ใช่ scope ของคีย์ API */
 export const hrKindAccess = (): Record<string, { module: string; action: string }> => Object.fromEntries(writeOps().map((o) => [hrKindOf(o.id), { module: "hr", action: hrPersonKeysOf(o)[0]! }]));
@@ -87,6 +89,16 @@ export const isHrSelfKind = (kind: string): boolean => opOfKind(kind)?.hr.person
 export function isHrPayTool(name: string): boolean {
   const op = opOfTool(name);
   return !!op && (op.tool!.skill === "hr_payroll" || isHrPayOp(op));
+}
+/** เครื่องมือเขียนมือของ HR ที่ตอบเรื่องเงิน/เรื่องส่วนตัว (ไม่อยู่ในทะเบียน op) */
+const SECRET_HAND_TOOLS: ReadonlySet<string> = new Set(["hr_labor_percent", "hr_flag_pattern", "hr_decide_leave", "hr_leave_balance"]);
+/** เครื่องมือ HR ที่มีเรื่องเงินหรือเรื่องส่วนตัวของคน (HRAPI-INT) — เทิร์นที่ใช้ = ไม่เข้าชุดฝึกโมเดล (ai/service.ts) · เจตนาที่ลูกข่าย MCP พิมพ์มา = ไม่เก็บ (mcp/call-log.ts) */
+export function isHrSecretTool(name: string): boolean {
+  if (SECRET_HAND_TOOLS.has(name) || isHrPayTool(name)) return true;
+  const op = opOfTool(name);
+  if (!op) return false;
+  const p = op.hr.private;
+  return (op.hr.money !== undefined && op.hr.money !== false) || (p !== undefined && !(typeof p === "object" && "none" in p));
 }
 /** kind ที่ปุ่มจริงยอมหลายคีย์ (ตัวใดตัวหนึ่ง) */
 export const hrKindAnyOf = (): Record<string, readonly string[]> => Object.fromEntries(writeOps().filter((o) => hrPersonKeysOf(o).length > 1).map((o) => [hrKindOf(o.id), hrPersonKeysOf(o)]));
@@ -127,8 +139,9 @@ export async function isPrivateHrChat(tc: Pick<HrToolCtx, "tenantId" | "conversa
   return !(await tenantDb({ tenantId: tc.tenantId }).aiRoom.findFirst({ where: { conversationId: tc.conversationId }, select: { id: true } }));
 }
 export const HR_PRIVATE_CHAT_TH = "ข้อมูลเงินเดือน ยอดเงิน และเรื่องส่วนตัวของพนักงานตอบได้เฉพาะในแชทส่วนตัวของคุณกับผู้ช่วย เพราะห้องนี้มีคนอื่นอ่านได้ — เปิดแชทส่วนตัวแล้วถามใหม่อีกครั้ง";
+/** เรื่องที่ไม่ใช่เงิน (บันทึก เหตุผล ประเภทการลา ตำแหน่งร้าน) — ข้อความไม่พูดถึงเงินเดือน */
+export const HR_PRIVATE_CONTENT_TH = "เรื่องส่วนตัวของพนักงานและข้อมูลที่ร้านไม่เปิดให้ทุกคนเห็น คุยได้เฉพาะในแชทส่วนตัวของคุณกับผู้ช่วย เพราะห้องนี้มีคนอื่นอ่านได้ — เปิดแชทส่วนตัวแล้วสั่งใหม่อีกครั้ง";
 const HR_WITHHELD_TH = "ตัดข้อความส่วนตัวของพนักงานออกแล้ว เพราะห้องนี้มีคนอื่นอ่านได้ — บอกผู้ใช้ว่ามีข้อความที่ไม่ได้แสดง และให้ถามใหม่ในแชทส่วนตัวถ้าต้องการอ่าน";
-const HR_SELF_ROOM_TH = "งานของตัวพนักงานเองเสนอในห้องเลขาไม่ได้ เพราะเจ้าตัวต้องเป็นคนกดยืนยันเอง — เปิดแชทส่วนตัวแล้วสั่งใหม่อีกครั้ง";
 
 async function hrSystemOf(tenantId: string, asked: unknown, current?: string | null): Promise<string | null> {
   const db = tenantDb({ tenantId });
@@ -229,7 +242,8 @@ export async function runHrTool(tc: HrToolCtx, name: string, rawArgs: unknown): 
   if (!actor) return fail(T.person);
   try {
     bindHrOp(actor, op.id);
-    if ((carriesMoney(op, actor, call) || isPrivateCall(op, actor, call)) && (await shared())) return fail(HR_PRIVATE_CHAT_TH);
+    const money = carriesMoney(op, actor, call);
+    if ((money || isPrivateCall(op, actor, call)) && (await shared())) return fail(money ? HR_PRIVATE_CHAT_TH : HR_PRIVATE_CONTENT_TH);
     return op.kind === "read" ? await read(op, actor, call, shared) : await propose(op, actor, call, shared);
   } catch (e) {
     // คำปฏิเสธของเรา (ApiError) = ข้อความให้โมเดล · อย่างอื่น = ของพังจริง ⇒ โยนต่อให้ runTool (MCP เก็บเป็นเรื่องแจ้งทีม)
@@ -285,7 +299,7 @@ async function basisOf(op: HrApiOp, actor: ApiActor, call: Call): Promise<Basis 
 /** ชื่อระบบบนการ์ด — เฉพาะร้านที่มีระบบงานบุคคลมากกว่าหนึ่ง */
 async function systemLabel(actor: ApiActor): Promise<string> {
   const all = await tenantDb({ tenantId: actor.tenantId }).appSystem.findMany({ where: { type: "HR" }, select: { id: true, name: true }, take: 50 });
-  return all.length > 1 ? `ระบบ ${all.find((s) => s.id === actor.systemId)?.name ?? actor.systemId}` : "";
+  return all.length > 1 ? `ระบบ ${typed(all.find((s) => s.id === actor.systemId)?.name) ?? actor.systemId}` : "";
 }
 
 /** การ์ดยืนยันทั้งใบ — ทุกช่องของ input ต้องมีบรรทัด (หรืออยู่ใน `covers` ของ target) */
@@ -293,7 +307,7 @@ async function cardOf(op: HrApiOp, actor: ApiActor, call: Call, t: { label: stri
   const input = isObj(call.input) ? call.input : {};
   const lines = [...(await op.hr.card!(input, targetCtx(op, actor, call)))];
   const reason = reasonOf(op, input);
-  if (reason && !lines.some((l) => l.f === "reason" || (Array.isArray(l.f) && l.f.includes("reason")))) lines.push(line("reason", "เหตุผล", reason));
+  if (reason && !lines.some((l) => l.f === "reason" || (Array.isArray(l.f) && l.f.includes("reason")))) lines.push(line("reason", "เหตุผล", typed(reason)));
   const bad = cardProblems(input, lines, t.covers ?? [], op.kind === "danger");
   if (bad.length) throw new Error(`HR op ${op.id}: การ์ดยืนยันไม่ครบ — ${bad.join(" · ")}`);
   const card = renderCard([op.label, t.label, await systemLabel(actor)], lines);
@@ -305,11 +319,7 @@ async function propose(op: HrApiOp, actor: ApiActor, call: Call, shared: () => P
   if (!actorCanOp(actor, op)) throw hrScopeMissing(op.action);
   if (actor.kind === "apikey") for (const s of op.hr.needs) if (!actor.can(s)) throw hrScopeMissing(s);
   await assertHrActor(actor);
-  if (op.hr.person) {
-    await assertHrSelf(actor);
-    // ด่านผู้อนุมัติของห้องเลขายอมให้เฉพาะ OWNER/MANAGER กด ส่วนงานนี้ต้องให้เจ้าตัวกด ⇒ การ์ดของพนักงานในห้องเลขาไม่มีใครกดได้ — ไม่สร้าง
-    if (actor.membership.role === "STAFF" && (await shared())) return fail(HR_SELF_ROOM_TH);
-  }
+  if (op.hr.person) await assertHrSelf(actor); // ในห้องเลขา: เจ้าตัวกดใบของตัวเองได้ คนอื่นกดไม่ได้ (ai/secretary/approval-gate.ts)
   if (!op.hr.target || !op.hr.card) throw new Error(`HR op ${op.id}: ไม่มี target/card`); // โหลดทะเบียนไม่ผ่านอยู่แล้ว
   const basis = await basisOf(op, actor, call);
   const t = await op.hr.target(targetCtx(op, actor, call));
@@ -340,9 +350,10 @@ async function propose(op: HrApiOp, actor: ApiActor, call: Call, shared: () => P
 // ═════════════ 5. คนกดยืนยัน (ai/proposals.ts) ═════════════
 export type HrConfirmCtx = { tenantId: string; proposalId: string; userId: string | null; role: string };
 type Confirm = { op: HrApiOp; actor: ApiActor; call: Call; basis: string | null };
+export const HR_SELF_ONLY_TH = "รายการนี้เป็นของพนักงานที่ขอเอง — ต้องให้เจ้าตัวเป็นคนกดยืนยัน";
 /** เหตุผลที่คนนี้กดไม่ได้ (ข้อเสนอคง PENDING) — นอกจากนี้ = ข้อความกลาง (ไม่บอกว่ามีข้อมูลอยู่) */
 const REFUSED_TH: Readonly<Record<string, string>> = {
-  REQUESTER: "รายการนี้เป็นของพนักงานที่ขอเอง — ต้องให้เจ้าตัวเป็นคนกดยืนยัน",
+  REQUESTER: HR_SELF_ONLY_TH,
   KEY: "คีย์ API ที่เสนอรายการนี้ถูกเพิกถอน หมดอายุ หรือหมดสิทธิ์แล้ว จึงยืนยันไม่ได้ — ปิดรายการนี้ แล้วให้ผู้มีสิทธิ์สั่งใหม่ถ้ายังต้องการ",
   LINKED: "บัญชีนี้ยังไม่ได้ผูกกับพนักงานในระบบงานบุคคลนี้ — ให้ผู้ดูแลผูกบัญชีก่อน",
   ERROR: "ตรวจรายการนี้ไม่ได้ชั่วคราว ยังไม่ได้ทำอะไร — ลองกดใหม่อีกครั้ง",

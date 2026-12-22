@@ -17,6 +17,7 @@ const SCAN = 100;
 
 export type KeyRoomPending = {
   id: string;
+  kind: string; // HRAPI-INT ◂
   summary: string;
   risk: string;
   payload: unknown;
@@ -35,7 +36,7 @@ export async function keyRoomPendingProposals(tenantId: string, userId: string, 
     where: { status: "PENDING", expiresAt: { gt: new Date() }, conversationId: { startsWith: KEY_ROOM_PREFIX } },
     orderBy: { createdAt: "asc" },
     take: SCAN,
-    select: { id: true, summary: true, risk: true, payload: true, conversationId: true, createdAt: true, expiresAt: true, resultNote: true },
+    select: { id: true, kind: true, summary: true, risk: true, payload: true, conversationId: true, createdAt: true, expiresAt: true, resultNote: true },
   });
   const live = rows.filter((r) => r.conversationId.startsWith(KEY_ROOM_PREFIX) && !(typeof r.resultNote === "string" && r.resultNote.startsWith("WORKING#")));
   if (live.length === 0) return [];
@@ -49,6 +50,7 @@ export async function keyRoomPendingProposals(tenantId: string, userId: string, 
   const nameOf = new Map(keys.map((k) => [k.id, k.name]));
   return visible.map((r) => ({
     id: r.id,
+    kind: r.kind,
     summary: r.summary,
     risk: r.risk,
     payload: r.payload,

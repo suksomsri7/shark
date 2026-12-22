@@ -5,7 +5,6 @@ import { z } from "zod";
 import type { ApiActor } from "@/lib/api/actor";
 import { evaluate } from "@/lib/core/rbac";
 import { formatThaiDateFull, formatThaiTime } from "@/lib/ui/date";
-import { plainText } from "../../ai-rules";
 import { clockForEmployeeAs } from "../../attendance-gated";
 import { attendanceDayFacts, CLOCK_FOR_MINUTES, clockForFacts, PUNCH_TH, rosterPublishFacts } from "../../decision-view";
 import { memberOfViewer } from "../../gated-common";
@@ -44,7 +43,7 @@ const rosterPublish = defineHrOp({
     target: async (c) => {
       const f = await publishFacts(c, c.input);
       if (typeof f === "string") throw hrUnprocessable(f);
-      return f ? { ok: true, label: `${rangeTh(c.input as PublishInput)} · ${plainText(f.unit)}` } : { ok: false };
+      return f ? { ok: true, label: `${rangeTh(c.input as PublishInput)} · ${f.unit}` } : { ok: false };
     },
     card: async (input, c) => {
       const f = await publishFacts(c, input);
@@ -124,7 +123,7 @@ const clockFor = defineHrOp({
       const f = await clockOf(c, c.input, new Date());
       if (!f) return { ok: false };
       if (c.actor.kind !== "apikey") await notOwnClock(c.actor, f.own);
-      return { ok: true, label: plainText(f.who) };
+      return { ok: true, label: f.who };
     },
     card: async (input, c) => {
       const f = await clockOf(c, input, clockAt(c.actor));
@@ -183,7 +182,7 @@ const recompute = defineHrOp({
     target: async (c) => {
       const f = await dayFactsOf(c, c.params.dayId!);
       if (f?.own && c.actor.kind === "user") throw hrForbidden(JUDGE_TEXT.rOwn, "You cannot recompute your own attendance day.");
-      return f ? { ok: true, label: plainText(f.who) } : { ok: false };
+      return f ? { ok: true, label: f.who } : { ok: false };
     },
     card: async (input, c) => {
       const f = await dayFactsOf(c, c.params.dayId!);

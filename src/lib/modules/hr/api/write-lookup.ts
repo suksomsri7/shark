@@ -9,6 +9,7 @@ import { correctablePunches } from "../correction";
 import { CORRECTION_RULES } from "../correction-rules";
 import { addDays, bkkDayKey } from "../time-rules";
 import type { HrViewer } from "./access";
+import { personTh } from "./card";
 
 /** สาขาของพนักงานในวันนั้น (ยืมตัวชนะสาขาประจำ) — สาขาที่แถวตารางกะจะได้เมื่อเขียน */
 export async function unitOnDay(ctx: LookupCtx, employeeId: string, day: string): Promise<string | null> {
@@ -31,7 +32,7 @@ export async function employeeLite(ctx: LookupCtx, id: string) {
 export type EmployeeLite = NonNullable<Awaited<ReturnType<typeof employeeLite>>>;
 /** สาขาของพนักงาน ณ วันนั้น (ยืมตัวชนะสาขาประจำ) อยู่ในขอบเขตไหม — กติกาเดียวกับ correction.ts / ot.ts */
 export const coversEmployeeOn = (v: HrViewer, e: EmployeeLite, day: string): boolean => coversUnit(v, unitOfDay(e, day));
-export const employeeLabel = (e: { name: string; code?: string | null } | null | undefined): string => (e ? [e.name, e.code ? `รหัส ${e.code}` : ""].filter(Boolean).join(" · ") : "ไม่พบ");
+export const employeeLabel = (e: { name: string; code?: string | null } | null | undefined): string => (e ? personTh(e) : "ไม่พบ");
 
 /** ชื่อสาขาในขอบเขตของผู้กระทำ — ไม่รู้จัก/นอกขอบเขต = null */
 export async function unitNameFor(ctx: LookupCtx, v: HrViewer, unitId: string): Promise<string | null> {

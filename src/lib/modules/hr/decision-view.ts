@@ -9,6 +9,7 @@ import type { Prisma } from "@prisma/client";
 import { tenantDb } from "@/lib/core/db";
 import { evaluate } from "@/lib/core/rbac";
 import { formatThaiDateFull, formatThaiTime, thaiDateKey } from "@/lib/ui/date";
+import { personTh, typed } from "./api/card"; // pure (ไม่มีฐาน ไม่มี env)
 import { memberOfViewer } from "./gated-common";
 import { otDaySpans, recomputeAttendanceDay } from "./judge";
 import { leaveApprovalPreview, type LeavePreview } from "./leave";
@@ -57,8 +58,8 @@ export function isExplicitHrDecider(v: HrViewer): boolean {
 const UNITS = { select: { id: true, unitId: true, fromDate: true, toDate: true }, take: 200 } as const;
 const EMP = { id: true, name: true, code: true, unitId: true, active: true, linkedUserId: true, units: UNITS } as const satisfies Prisma.HrEmployeeSelect;
 type Emp = Prisma.HrEmployeeGetPayload<{ select: typeof EMP }>;
-const nameOf = (e: { name: string; code: string | null }): string => (e.code ? `${e.name} · รหัส ${e.code}` : e.name);
-const unitTh = (names: Map<string, string>, id: string | null): string => (id ? (names.get(id) ?? "ไม่ทราบชื่อสาขา") : "ยังไม่ระบุสาขาประจำ");
+const nameOf = personTh; // ชื่อ/สาขา/กะ/ประเภทลาที่คนพิมพ์อยู่ใน «…» เสมอ (api/card.ts typed)
+const unitTh = (names: Map<string, string>, id: string | null): string => (id ? (typed(names.get(id)) ?? "ไม่ทราบชื่อสาขา") : "ยังไม่ระบุสาขาประจำ");
 
 /** สายอนุมัติเป็นเจ้าของการตัดสิน (คำขออนุมัติที่ไม่ถูกยกเลิก) */
 async function chainSet(ctx: Ctx, entityType: string, ids: string[]): Promise<Set<string>> {
@@ -93,7 +94,7 @@ export async function leaveFacts(ctx: Ctx, v: HrViewer, leaveIds: readonly strin
     const t = unitTargetOf(scope, { unitId: e.unitId, borrowings: e.units }, r.fromDate);
     if (!t.ok || !has(v, "hr.leave.decide", t.unitId)) continue;
     const [from, to, days, hours] = [dayOf(r.fromDate), dayOf(r.toDate), r.days === null ? null : Number(r.days), r.hours === null ? null : Number(r.hours)];
-    const kind = r.policy?.name ?? CATEGORY_TH[r.type] ?? r.type;
+    const kind = typed(r.policy?.name) ?? CATEGORY_TH[r.type] ?? r.type;
     const part = [r.halfDay === "AM" ? "ครึ่งวันเช้า" : r.halfDay === "PM" ? "ครึ่งวันบ่าย" : "", hours ? `${hours} ชั่วโมง` : ""].filter(Boolean).join(" + ") || "เต็มวัน";
     const after = r.policy?.attachmentAfterDays ?? null;
     const inChain = chain.has(r.id) || r.decidedById === "approval-engine";
@@ -240,7 +241,7 @@ export async function swapFacts(ctx: Ctx, v: HrViewer, swapIds: readonly string[
     const pv = await swapPreview(ctx, v, r.id);
     if (!pv.ok || !a) continue;
     const [from, to] = [entries.get(r.fromEntryId), r.toEntryId ? entries.get(r.toEntryId) : undefined];
-    const side = (e: typeof from): string => (e ? `${formatThaiDateFull(dayOf(e.date))} · ${e.shift.name} ${hm(e.startMin)}–${hm(e.endMin)}` : "กะนี้ไม่อยู่ในตารางแล้ว");
+    const side = (e: typeof from): string => (e ? `${formatThaiDateFull(dayOf(e.date))} · ${typed(e.shift.name)} ${hm(e.startMin)}–${hm(e.endMin)}` : "กะนี้ไม่อยู่ในตารางแล้ว");
     const shape = r.toEntryId ? "แลกกะกัน" : "ยกกะให้เพื่อน";
     // กะของวันนี้/ลงเวลาไปแล้ว: เปลี่ยนเจ้าของทันที = สาย/ขาดย้ายคน ⇒ คนกดต้องเห็น และการ์ดค้างเมื่อสภาพนี้เปลี่ยน
     const today = thaiDateKey(new Date());
@@ -255,7 +256,7 @@ export async function swapFacts(ctx: Ctx, v: HrViewer, swapIds: readonly string[
       own: [a, b].some((x) => !!x?.linkedUserId && x.linkedUserId === v.userId),
       chain: chain.has(r.id),
       mark: JSON.stringify(["SWAP", r.id, r.status, r.updatedAt.toISOString(), chain.has(r.id), from?.updatedAt.toISOString() ?? null, to?.updatedAt.toISOString() ?? null, live]),
-      what: `${shape} กับ ${b?.name ?? "ไม่ทราบชื่อ"} · ${side(from)}${r.toEntryId ? ` ⇄ ${side(to)}` : ""}`,
+      what: `${shape} กับ ${typed(b?.name) ?? "ไม่ทราบชื่อ"} · ${side(from)}${r.toEntryId ? ` ⇄ ${side(to)}` : ""}`,
       lines: [
         ["ผู้ขอ", nameOf(a)],
         ["เพื่อนที่รับกะ", b ? nameOf(b) : "ไม่ทราบชื่อ"],
@@ -340,7 +341,7 @@ export async function rosterPublishFacts(ctx: Ctx, v: HrViewer, input: { from: s
   if (!r.ok) return r.reason;
   const open = r.entries.filter((e) => !e.published);
   const firstShift = await firstShiftPeople(ctx, open.filter((e) => !e.publishedAt));
-  const unit = unitId ? names.get(unitId)! : scope.unitIds === "*" ? "ทุกสาขา" : `เฉพาะสาขา ${[...names.values()].join(", ")}`;
+  const unit = unitId ? (typed(names.get(unitId)) ?? "สาขาที่ไม่มีชื่อ") : scope.unitIds === "*" ? "ทุกสาขา" : `เฉพาะสาขา ${[...names.values()].map((n) => typed(n)).join(", ")}`;
   return {
     firstShift,
     entries: open.length,

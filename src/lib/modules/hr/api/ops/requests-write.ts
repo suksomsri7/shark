@@ -7,7 +7,7 @@ import { z } from "zod";
 import { formatThaiDateFull, formatThaiDateTimeFull } from "@/lib/ui/date";
 import { hrOpViewer } from "../actor";
 import { hrConfirmFirst, hrForbidden } from "../http-errors";
-import { change, defineHrOp, HR_DAY, HR_ID, isRealDay, line, privateLine, type HrApiOp, type HrTargetCtx } from "../op";
+import { change, defineHrOp, HR_DAY, HR_ID, isRealDay, line, privateLine, typed, type HrApiOp, type HrTargetCtx } from "../op";
 import type { HrTarget, HrViewer } from "../access";
 import { serializeCancelled, serializeOtFiled, serializeRequestFiled } from "../serialize-write";
 import { correctionLite, coversEmployeeOn, employeeLabel, employeeLite, leaveLite, otRequestLite, punchesOn, punchFor } from "../write-lookup";
@@ -156,7 +156,7 @@ const correctionsCancel = defineHrOp({
     params: idParam("correctionId", "the list of corrections"),
     target: async (c) => {
       const r = await correctionLite(c.ctx, c.params.correctionId ?? "");
-      return cancelTarget(c, r, r ? `${r.employee.name} · ${ACTION_TH[r.action] ?? r.action} ${KIND_TH[String(r.kind)] ?? ""} ${formatThaiDateTimeFull(r.proposedAt)}` : "", C.stale);
+      return cancelTarget(c, r, r ? `${typed(r.employee.name)} · ${ACTION_TH[r.action] ?? r.action} ${KIND_TH[String(r.kind)] ?? ""} ${formatThaiDateTimeFull(r.proposedAt)}` : "", C.stale);
     },
     card: () => [],
     doneTh: "ยกเลิกคำขอแก้เวลาแล้ว",
@@ -254,7 +254,7 @@ const otCancel = defineHrOp({
     params: idParam("otRequestId", "the list of overtime requests"),
     target: async (c) => {
       const r = await otRequestLite(c.ctx, c.params.otRequestId ?? "");
-      return cancelTarget(c, r, r ? `${r.employee.name} · ${formatThaiDateTimeFull(r.startAt)} ถึง ${formatThaiDateTimeFull(r.endAt)}` : "", O.cancelNo);
+      return cancelTarget(c, r, r ? `${typed(r.employee.name)} · ${formatThaiDateTimeFull(r.startAt)} ถึง ${formatThaiDateTimeFull(r.endAt)}` : "", O.cancelNo);
     },
     card: () => [],
     doneTh: "ยกเลิกคำขอโอทีแล้ว",
@@ -300,7 +300,7 @@ const leavesCancel = defineHrOp({
       // APPROVED ยกเลิกเองได้เฉพาะใบของเจ้าของร้านที่อนุมัติทันที (ไม่มีผู้ตัดสิน) — นอกนั้นบอกเหตุผลตั้งแต่ตอนเสนอ
       if (l.status !== "PENDING" && !(l.status === "APPROVED" && l.linked && !l.decidedById)) return notPossible(c, LM.decided);
       if (l.status === "PENDING" && !l.canCancel) throw hrForbidden(LM.notMine, NOT_FILER_EN);
-      return { ok: true, label: `${l.employee.name} · ${formatThaiDateFull(l.from)}${l.to === l.from ? "" : ` ถึง ${formatThaiDateFull(l.to)}`}` };
+      return { ok: true, label: `${typed(l.employee.name)} · ${formatThaiDateFull(l.from)}${l.to === l.from ? "" : ` ถึง ${formatThaiDateFull(l.to)}`}` };
     },
     basis: async (c) => {
       const l = await leaveLite(c.ctx, c.params.leaveId ?? "", (await hrOpViewer(c.actor)).userId);

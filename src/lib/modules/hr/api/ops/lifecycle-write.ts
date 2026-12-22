@@ -4,11 +4,10 @@
 import { z } from "zod";
 import type { ApiActor } from "@/lib/api/actor";
 import { formatThaiDateFull, formatThaiDateTimeFull } from "@/lib/ui/date";
-import { cardText } from "../card";
 import { hrOpViewer } from "../actor";
 import { assertDone, employeeBasis, employeeTarget, homeRow, offboardPlan, type MasterRow, type OffboardPlan } from "../employee-target";
 import { hrConfirmFirst, hrForbidden, hrNotFound, hrStateConflict, hrUnprocessable } from "../http-errors";
-import { defineHrOp, HR_DAY, line, privateLine, type HrApiOp, type HrCardLine } from "../op";
+import { defineHrOp, HR_DAY, line, privateLine, typed, type HrApiOp, type HrCardLine } from "../op";
 import { ctxOf } from "../read-scope";
 import { serializeNoteAdded, serializeOffboarded, serializeProbationPassed } from "../serialize-employees";
 import { canSeeLifecycle, LIFE_TEXT } from "../../lifecycle";
@@ -37,7 +36,7 @@ function assertAccountRights(p: OffboardPlan, isOwner: boolean): void {
   if (p.revoke && p.account.role && p.account.role !== "STAFF") throw hrForbidden(LIFE_TEXT.revokeManager, en);
 }
 const ROLE_TH: Readonly<Record<string, string>> = { OWNER: "เจ้าของร้าน", MANAGER: "ผู้จัดการ", STAFF: "พนักงาน" };
-const who = (p: OffboardPlan): string => `บัญชี ${p.account?.name ?? "ไม่มีชื่อ"}${p.account?.role ? ` (${ROLE_TH[p.account.role] ?? p.account.role})` : ""}`;
+const who = (p: OffboardPlan): string => `บัญชี ${typed(p.account?.name) ?? "ไม่มีชื่อ"}${p.account?.role ? ` (${ROLE_TH[p.account.role] ?? p.account.role})` : ""}`;
 const accountText = (p: OffboardPlan): string =>
   !p.account ? `พนักงานคนนี้ไม่มีบัญชีแอปที่ผูกไว้ (${p.revoke ? "ถ้ามีจะถอน" : "ถ้ามีจะเก็บไว้"})` : p.revoke ? `ถอนทันที — ${who(p)} เข้าร้านนี้ไม่ได้อีก ถูกเลิกผูกกับพนักงาน${p.now.push ? ` และถอดเครื่องที่รับแจ้งเตือน ${p.now.push} เครื่อง` : ""}` : `เก็บไว้ — ${who(p)} ยังเข้าร้านนี้ได้`;
 const untouchedText = (u: OffboardPlan["untouched"]): string => [["โอที", u.ot], ["แก้เวลา", u.corrections], ["ปรับเงินที่ยังไม่เข้ารอบ", u.money], ["หักค่าของ", u.stock]].filter(([, n]) => n).map(([t, n]) => `${t} ${n}`).join(" · ");
@@ -161,8 +160,8 @@ function fullText(f: string, label: string, text: unknown): HrCardLine[] {
   const s = String(text ?? "");
   const rows = s.split(/\r?\n/).filter((r) => r.trim() !== "");
   if (Array.from(s).length > NOTE_CARD.chars || rows.length > NOTE_CARD.lines) throw hrUnprocessable(`${label}ยาวเกินกว่าจะแสดงบนการ์ดยืนยันได้ครบ (รับได้ไม่เกิน ${NOTE_CARD.chars.toLocaleString("en-US")} ตัวอักษร ${NOTE_CARD.lines} บรรทัด · ส่งมา ${Array.from(s).length} ตัวอักษร ${rows.length} บรรทัด) — ย่อให้สั้นลง หรือบันทึกที่หน้าจอ`);
-  if (rows.some((r) => cardText(r) !== squeeze(r))) throw hrUnprocessable(`${label}มีอักขระที่การ์ดยืนยันแสดงไม่ได้ (เช่น < > [ ] { } * _ # | \\ หรืออักขระที่มองไม่เห็น) — เอาออกแล้วเสนอใหม่ เพื่อให้คนกดเห็นข้อความตรงกับที่จะบันทึก`);
-  return rows.map((r, n) => line(f, rows.length > 1 ? `${label} (${n + 1}/${rows.length})` : label, r));
+  if (rows.some((r) => typed(r) !== `«${squeeze(r)}»`)) throw hrUnprocessable(`${label}มีอักขระที่การ์ดยืนยันแสดงไม่ได้ (เช่น < > [ ] { } * _ # | \\ « » หรืออักขระที่มองไม่เห็น) — เอาออกแล้วเสนอใหม่ เพื่อให้คนกดเห็นข้อความตรงกับที่จะบันทึก`);
+  return rows.map((r, n) => line(f, rows.length > 1 ? `${label} (${n + 1}/${rows.length})` : label, typed(r)));
 }
 const noteCreate = defineHrOp({
   id: "notes.create",

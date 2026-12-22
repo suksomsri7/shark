@@ -3,10 +3,10 @@
 //   ไม่มีเนื้อไฟล์ ชื่อไฟล์ (อาจมีเลขผู้เสียภาษี/เลขนายจ้าง) หรือเลขบัญชี · ดาวน์โหลด/สร้าง/ออกใบ = ใบ HRAPI-9
 import { z } from "zod";
 import { auditPayRead, hrOpViewer } from "../actor";
-import { hrNotFound } from "../http-errors";
+import { hrNotFound, hrUnprocessable } from "../http-errors";
 import { defineHrOp, type HrApiOp } from "../op";
 import { afterCursor, CURSOR, LIMIT, PAGED_EN, PAGED_HINT, pageOut } from "../paging";
-import { assertRead, ID, nameFrom, PAY_SCOPE, PAY_TEST, STATUTORY_VIEWER } from "../payroll-common";
+import { assertPayEmployee, assertRead, filtersOf, ID, nameFrom, PAY_SCOPE, PAY_TEST, STATUTORY_VIEWER } from "../payroll-common";
 import { ctxOf } from "../read-scope";
 import { serializeBankBatch, serializeFilingFile, serializeOpeningYtd, serializeSalaryCert, serializeTaxCertSummary } from "../serialize-payroll";
 import { listBankFiles } from "../../bank-files/service";
@@ -121,22 +121,27 @@ const openingYtd = defineHrOp({
   kind: "read",
   rate: "report",
   action: PAY_SCOPE,
-  summary: `Income, tax and social security an employee already had in a tax year before the shop started payroll in SHARK, one row per employee: state SET, MISSING (must be entered, or tax is computed wrong) or NOT_NEEDED, figures (satang), last pay day covered and months, revision, and locked = a tax certificate of that year exists. counts covers all employees of the year. capped: true means the shop has more than 500 employees in that year and the rest cannot be read here. ${PAGED_EN} Audited.`,
+  summary: `Income, tax and social security an employee already had in a tax year before the shop started payroll in SHARK, one row per employee: state SET, MISSING (must be entered, or tax is computed wrong) or NOT_NEEDED, figures (satang), last pay day covered and months, revision, and locked = a tax certificate of that year exists. counts covers all employees of the year unless capped: true, which means the shop has more than 500 employees in that year: the list, counts and state filter then cover only the first 500 (by employee code), and employeeId of anybody else answers 422. ${PAGED_EN} Audited.`,
   label: "ยอดยกมาต้นปีของเงินเดือน",
   tool: { name: "hr_opening_ytd_list", skill: "hr_payroll", hint: "Send state MISSING to see who still has to be entered." },
   hr: STATUTORY_VIEWER,
   test: PAY_TEST,
   input: z.object({ taxYear: TAX_YEAR, state: z.enum(["SET", "MISSING", "NOT_NEEDED"]).optional().describe("Only this state. Default all."), employeeId: ID.optional().describe("Only this employee."), limit: LIMIT, cursor: CURSOR }).strict(),
   async handler({ actor, input }) {
-    const r = await (await import("../../payroll-opening")).listOpeningYtd(ctxOf(actor), await hrOpViewer(actor), { taxYear: input.taxYear });
+    const viewer = await hrOpViewer(actor);
+    const r = await (await import("../../payroll-opening")).listOpeningYtd(ctxOf(actor), viewer, { taxYear: input.taxYear });
     assertRead(r);
-    if (input.employeeId && !r.rows.some((x) => x.employeeId === input.employeeId)) throw hrNotFound();
+    if (input.employeeId && !r.rows.some((x) => x.employeeId === input.employeeId)) {
+      if (!r.truncated) throw hrNotFound();
+      await assertPayEmployee(actor, viewer, input.employeeId); // ไม่มีจริง/นอกขอบเขต = 404 เดิม
+      throw hrUnprocessable(`ปีนี้มีพนักงานเกิน ${r.rows.length} คน รายการนี้อ่านได้แค่ ${r.rows.length} คนแรก และพนักงานคนนี้ไม่อยู่ในนั้น — ดูที่หน้ายอดยกมาของระบบเงินเดือน`);
+    }
     const rows = r.rows.filter((x) => (!input.state || x.state === input.state) && (!input.employeeId || x.employeeId === input.employeeId));
     const from = afterCursor(rows, input.cursor, (x) => x.employeeId);
     const nameOf = nameFrom(actor, r.rows);
     const n = (s: string) => r.rows.filter((x) => x.state === s).length;
     const out = pageOut(actor, from.map((x) => serializeOpeningYtd(x, nameOf)), (x) => x.employeeId, { limit: input.limit, capped: r.truncated, head: { taxYear: r.taxYear, counts: { set: n("SET"), missing: n("MISSING"), notNeeded: n("NOT_NEEDED") }, total: rows.length } });
-    await auditPayRead(actor, "hr.api.opening_ytd.read", "HrPayrollOpeningYtd", input.employeeId ?? "list", { taxYear: r.taxYear, count: out.returned });
+    await auditPayRead(actor, "hr.api.opening_ytd.read", "HrPayrollOpeningYtd", input.employeeId ?? "list", { taxYear: r.taxYear, ...filtersOf({ state: input.state, employeeId: input.employeeId }), count: out.returned });
     return out;
   },
 });

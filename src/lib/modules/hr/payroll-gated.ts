@@ -458,11 +458,15 @@ export async function listPayAdjustmentsAs(ctx: Ctx, viewer: HrViewer, input: z.
 
 /** รายการค้างในงวดที่มีรอบแล้ว (strandedAdjustments — บริการคืนทุกคน · หน้ากรองขอบเขตค่าจ้างเอง) */
 export type StrandedPayAdjustmentItem = { id: string; employeeId: string; periodKey: string; kind: string; status: string; amountSatang: number; fromCrm: boolean; reason?: "REFUND_BEHIND" };
-export async function strandedPayAdjustmentsAs(ctx: Ctx, viewer: HrViewer): Promise<Gated<{ items: StrandedPayAdjustmentItem[] }>> {
+/** เพดานในตัวของ strandedAdjustments */
+const STRANDED_MAX = 1_000;
+export async function strandedPayAdjustmentsAs(ctx: Ctx, viewer: HrViewer): Promise<Gated<{ items: StrandedPayAdjustmentItem[]; capped: boolean }>> {
   const g = await payRead(ctx, viewer);
   if (refusedBy(g)) return g;
-  const rows = (await strandedAdjustments(ctx)).filter((a) => !g.ids || g.ids.has(a.employeeId));
-  return { ok: true, items: rows.map((a) => ({ id: a.id, employeeId: a.employeeId, periodKey: a.periodKey, kind: a.kind, status: a.status, amountSatang: a.amountSatang, fromCrm: !!a.crmCommissionId, ...(a.reason ? { reason: a.reason } : {}) })) };
+  // HRAPI-INT ▸ F6: ตัวอ่านตัดก่อนกรองขอบเขต ⇒ อ่านถึงเพดานสูงสุดของมัน แล้วตัดสิน `capped` จากความยาวก่อนกรอง ◂
+  const all = await strandedAdjustments(ctx, STRANDED_MAX);
+  const rows = all.filter((a) => !g.ids || g.ids.has(a.employeeId));
+  return { ok: true, capped: all.length >= STRANDED_MAX, items: rows.map((a) => ({ id: a.id, employeeId: a.employeeId, periodKey: a.periodKey, kind: a.kind, status: a.status, amountSatang: a.amountSatang, fromCrm: !!a.crmCommissionId, ...(a.reason ? { reason: a.reason } : {}) })) };
 }
 
 /** คนที่ตั้งเงินเดือนแล้วแต่ไม่อยู่ในรอบของงวด + เหตุผล (runExclusions — กรองแบบหน้า) */

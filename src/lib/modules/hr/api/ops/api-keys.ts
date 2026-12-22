@@ -8,7 +8,7 @@ import { formatThaiDateFull } from "@/lib/ui/date";
 import { hrOpViewer } from "../actor";
 import { hrForbidden, hrNotFound, hrResultRefusal, hrStateConflict } from "../http-errors";
 import { listHrApiKeys, revokeHrApiKey, type HrKeyAuth, type HrKeyRow } from "../keys";
-import { defineHrOp, line, ownerOnly, type HrApiOp, type HrCardLine } from "../op";
+import { defineHrOp, line, ownerOnly, typed, type HrApiOp, type HrCardLine } from "../op";
 import { serializeApiKey, serializeKeyRevoked } from "../serialize-employees";
 
 const TEST = "qc-hr-api-4";
@@ -70,7 +70,7 @@ const revoke = defineHrOp({
       const k = await keyOf(actor, params.keyId);
       if (!k) return { ok: false };
       if (actor.kind === "apikey" && actor.keyId === k.id) throw hrForbidden("คีย์เสนอเพิกถอนตัวเองไม่ได้ — ให้เจ้าของร้านเพิกถอนที่หน้าตั้งค่า หรือสั่งผ่านผู้ช่วยในแอป", "A key cannot propose its own revocation. Ask the shop owner to revoke it.");
-      return { ok: true, label: k.name };
+      return { ok: true, label: typed(k.name) ?? "คีย์ที่ไม่มีชื่อ" };
     },
     basis: async ({ actor, params }) => {
       const k = await keyOf(actor, params.keyId);
@@ -85,7 +85,7 @@ const revoke = defineHrOp({
         info(`สร้างเมื่อ ${thDay(k.createdAt)} · ใช้ล่าสุด ${thDay(k.lastUsedAt) || "ยังไม่เคยใช้"} · หมดอายุ ${thDay(k.expiresAt) || "ไม่หมดอายุ"}`),
         info("แอปหรือผู้ช่วยที่ต่อด้วยคีย์นี้หยุดทำงานทันที · รายการที่คีย์นี้เสนอค้างไว้จะกดยืนยันไม่ได้ · เปิดคีย์เดิมกลับไม่ได้ ต้องสร้างใหม่"),
         info(`ต้นคีย์ที่หน้าตั้งค่าลงท้ายด้วย ${k.prefix.split("_").pop() ?? ""}`), // เฉพาะคนกดยืนยัน — คีย์ที่เสนอได้แค่หัวการ์ด (tools.ts `say`) (N2)
-        line("reason", "เหตุผล", i.reason),
+        line("reason", "เหตุผล", typed(i.reason)),
       ];
     },
     doneTh: "เพิกถอนคีย์แล้ว — คีย์นี้ใช้งานไม่ได้อีก",

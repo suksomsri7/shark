@@ -3319,7 +3319,9 @@ export async function previewPayrollRunV2(ctx: Ctx, viewer: Run2Viewer, input: {
 }
 
 /** R10 ผู้จัดการยืนยันชั่วโมงทำงานของสาขา (ไม่บังคับ — ไม่บล็อกการอนุมัติ) · รอบร่างรุ่น 2 เท่านั้น */
-export async function confirmBranchHours(ctx: Ctx, viewer: Run2Viewer, input: { runId: string; unitId: string }, opts: { now?: Date } = {}): Promise<{ ok: true } | { ok: false; reason: string }> {
+// HRAPI-INT ▸ N3: `guard` = เงื่อนไขของผู้เรียก (ยังไม่ยืนยัน · ชั่วโมงเท่าที่คนเห็น) ตรวจใต้ล็อกงวด+แถวรอบเดียวกับการเขียน — หน้าจอไม่ส่ง = พฤติกรรมเดิม ◂
+export type BranchConfirmRefusal = { ok: false; code: string; reason: string };
+export async function confirmBranchHours(ctx: Ctx, viewer: Run2Viewer, input: { runId: string; unitId: string }, opts: { now?: Date; guard?: (tx: Prisma.TransactionClient) => Promise<BranchConfirmRefusal | null> } = {}): Promise<{ ok: true } | { ok: false; reason: string; code?: string }> {
   const NO = { ok: false as const, reason: RUN2_TEXT.confirmNo };
   const runId = typeof input?.runId === "string" ? input.runId.trim() : "";
   const unitId = typeof input?.unitId === "string" ? input.unitId.trim() : "";
@@ -3331,6 +3333,7 @@ export async function confirmBranchHours(ctx: Ctx, viewer: Run2Viewer, input: { 
   const unit = await tenantDb({ tenantId: ctx.tenantId }).businessUnit.findFirst({ where: { id: unitId, tenantId: ctx.tenantId }, select: { id: true } }).catch(() => null);
   if (!unit) return NO;
   const at = (opts.now ?? new Date()).toISOString();
+  let refused: BranchConfirmRefusal | null = null; // HRAPI-INT ◂
   const ok = await tenantDb(ctx).$transaction(async (t) => {
     const tx = t as unknown as Prisma.TransactionClient;
     const pre = await tx.hrPayrollRun.findFirst({ where: { ...scope, id: runId }, select: { periodKey: true } });
@@ -3339,12 +3342,14 @@ export async function confirmBranchHours(ctx: Ctx, viewer: Run2Viewer, input: { 
     const cur = await lockRunRow(tx, ctx, runId);
     const run = await tx.hrPayrollRun.findFirst({ where: { ...scope, id: runId }, select: { engineVersion: true, stepsJson: true } });
     if (!cur || cur.status !== "DRAFT" || run?.engineVersion !== 2) return false;
+    refused = (await opts.guard?.(tx)) ?? null; // HRAPI-INT ◂
+    if (refused) return false;
     const steps = objH34(run.stepsJson);
     const branches = { ...objH34(steps.branches), [unitId]: { userId: viewer.userId ?? null, at } };
     const u = await tx.hrPayrollRun.updateMany({ where: { ...scope, id: runId, status: "DRAFT" }, data: { stepsJson: { ...steps, branches } as Prisma.InputJsonValue } });
     return u.count === 1;
   }, H34_TX);
-  if (!ok) return NO;
+  if (!ok) return refused ?? NO; // HRAPI-INT ◂
   await writeAudit({ tenantId: ctx.tenantId, actorType: "USER", actorId: viewer.userId ?? null, action: "hr.payroll.branch_confirm", targetType: "HrPayrollRun", targetId: runId, after: { unitId } });
   return { ok: true };
 }

@@ -35,6 +35,8 @@ export function assertRead<T extends object>(r: T | GatedFail | { ok: false; cod
   throw hrResultRefusal(f as Record<string, unknown>);
 }
 
+/** ตัวกรองที่ใช้จริงของการอ่าน → ช่องในประวัติ (ไม่ใช้ = ไม่มีช่อง) */
+export const filtersOf = (f: Readonly<Record<string, string | null | undefined>>): Record<string, string> => Object.fromEntries(Object.entries(f).filter((e): e is [string, string] => typeof e[1] === "string" && e[1] !== ""));
 /** ชื่อของพนักงานชุดนี้ — คีย์ที่ไม่มี hr.employee.read ได้ null ทุกคน */
 export const seesNames = (actor: ApiActor): boolean => hrPersonOf(actor) !== null || hrCan(actor, "hr.employee.read");
 export async function namesFor(actor: ApiActor, ids: readonly string[]): Promise<NameOf> {

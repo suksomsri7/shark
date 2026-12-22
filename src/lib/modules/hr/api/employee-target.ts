@@ -13,6 +13,7 @@ import { hasPin, PIN_SELECT } from "../pin";
 import { hrScopeOf, unitTargetOf } from "../scope";
 import type { HrTargetCtx } from "./access";
 import { hrOpViewer } from "./actor";
+import { personTh } from "./card";
 import { hrForbidden, hrResultRefusal } from "./http-errors";
 import type { HrTarget } from "./op";
 
@@ -26,7 +27,6 @@ const ROW = {
 const rowOf = async (c: At) => (c.params.employeeId ? tenantDb(c.ctx).hrEmployee.findFirst({ where: { id: c.params.employeeId }, select: ROW }) : null);
 export type MasterRow = NonNullable<Awaited<ReturnType<typeof rowOf>>>;
 export const dayKey = (d: Date | null | undefined): string | null => (d ? d.toISOString().slice(0, 10) : null);
-export const nameLabel = (e: { name: string; code?: string | null }): string => [e.name, e.code ? `รหัส ${e.code}` : ""].filter(Boolean).join(" · ");
 
 /**
  * พนักงานในสายตาของผู้กระทำ (กติกา homeGate ของ employees-gated.ts / gate ของ lifecycle-gated.ts): สาขาประจำอยู่ในขอบเขต (ยืมตัวไม่นับ) + คีย์ ณ สาขานั้น
@@ -48,7 +48,7 @@ export const employeeTarget = (o: { notSelf?: boolean; rights?: (c: HrTargetCtx,
   if (!row) return { ok: false };
   if (o.notSelf && (await isOwnRow(c, row))) throw selfRefusal();
   await o.rights?.(c, row);
-  return { ok: true, label: nameLabel(row) };
+  return { ok: true, label: personTh(row) };
 };
 /**
  * `hr.basis` ของพนักงานรายคน: ค่าที่คนเห็นบนการ์ด + ตรวจสถานะที่ทำไม่ได้แล้ว (โยน = เสนอไม่ได้พร้อมเหตุผล · ตอนกดยืนยัน = ข้อเสนอล้มพร้อมเหตุผลจริง)

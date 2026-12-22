@@ -10,7 +10,7 @@ import { formatThaiDateFull } from "@/lib/ui/date";
 import { hrOpViewer } from "../actor";
 import { hrConfirmFirst, hrNotFound, hrUnprocessable } from "../http-errors";
 import { punchesOnEntry } from "../../decision-view";
-import { change, defineHrOp, HR_DAY, HR_ID, line, type HrApiOp, type HrTargetCtx } from "../op";
+import { change, defineHrOp, HR_DAY, HR_ID, line, typed, type HrApiOp, type HrTargetCtx } from "../op";
 import { serializeEntryRemoved, serializeEntryWrite, serializeRosterBulk, serializeRosterCopy } from "../serialize-write";
 import { coversUnit, employeeLabel, employeeLite, rosterEntryLite, shiftLite, unitNameFor, unitOnDay, type RosterEntryLite } from "../write-lookup";
 import { notPossible, writeRefusal, type RefusalTable } from "../write-refusal";
@@ -75,7 +75,7 @@ const bulkDone = (head: string) => (data: unknown): string => {
 async function unitOk(c: Pick<HrTargetCtx, "actor">, unitId: unknown): Promise<string | null> {
   return typeof unitId === "string" ? unitNameFor(ctxOf(c.actor), await hrOpViewer(c.actor), unitId) : "ทุกสาขาที่ดูแล";
 }
-const unitLine = async (c: HrTargetCtx, unitId: unknown) => line("unitId", "สาขา", await unitOk(c, unitId));
+const unitLine = async (c: HrTargetCtx, unitId: unknown) => line("unitId", "สาขา", typeof unitId === "string" ? typed(await unitOk(c, unitId)) : "ทุกสาขาที่ดูแล");
 
 /** จำนวนที่จะเกิดจริง (บริการตัวเดียวกัน แบบนับอย่างเดียว) — ขึ้นการ์ดและเป็น basis: ต้นทาง/ปลายทาง/กะเปลี่ยนหลังเสนอ = ไม่เขียน */
 type Bulk = Awaited<ReturnType<typeof generateFromTemplate>>;
@@ -223,7 +223,7 @@ const entriesCreate = defineHrOp({
       return [
         line("employeeId", "พนักงาน", employeeLabel(await employeeLite(c.ctx, String(i.employeeId)))),
         line("date", "วันที่", formatThaiDateFull(String(i.date))),
-        line("shiftId", "กะ", s ? `${s.name} (${timeRange(s.startMin, s.endMin)})` : "ไม่พบ"),
+        line("shiftId", "กะ", s ? `${typed(s.name)} (${timeRange(s.startMin, s.endMin)})` : "ไม่พบ"),
         line(["startMin", "endMin"], "เวลา", own ? `${timeRange(i.startMin as number, i.endMin as number)} (กำหนดเอง)` : "ตามกะ"),
       ];
     },
@@ -262,7 +262,7 @@ async function liveEntry(actor: HrTargetCtx["actor"], id: string, tool: string):
   return live;
 }
 const publishedHuman = (tool: string) => hrConfirmFirst(tool, "กะนี้ประกาศแล้ว การแก้หรือลบมีผลกับการคิดเวลาทำงาน (ค่าจ้าง) ทันที", "This entry was already published, so changing or removing it affects attendance and pay at once.");
-const entryLabel = (e: RosterEntryLite): string => `${employeeLabel(e.employee)} · ${formatThaiDateFull(e.day)} · ${e.shift.name} ${timeRange(e.startMin, e.endMin)}`;
+const entryLabel = (e: RosterEntryLite): string => `${employeeLabel(e.employee)} · ${formatThaiDateFull(e.day)} · ${typed(e.shift.name)} ${timeRange(e.startMin, e.endMin)}`;
 /** แถวที่ผู้กระทำแก้ได้ (สาขาของแถว · ไม่ย้อนหลัง) */
 async function ownEntry(c: HrTargetCtx) {
   const e = await rosterEntryLite(c.ctx, c.params.entryId ?? "");
@@ -286,7 +286,7 @@ async function moveLines(c: HrTargetCtx, e: RosterEntryLite, i: Record<string, u
   const m = moveOf(i, e);
   const unit = await unitOnDay(c.ctx, m.employeeId, m.day);
   const names = await unitNamesOf(c.ctx.tenantId, [e.unitId, unit]);
-  const th = (id: string | null) => (id ? (names.get(id) ?? "ไม่ทราบชื่อสาขา") : "ยังไม่ระบุสาขา");
+  const th = (id: string | null) => (id ? (typed(names.get(id)) ?? "ไม่ทราบชื่อสาขา") : "ยังไม่ระบุสาขา");
   const moved = m.employeeId !== e.employeeId || m.day !== e.day;
   return [...(unit !== e.unitId ? [change([], "สาขาของกะ", th(e.unitId), th(unit))] : []), ...stateLines(e, { removing: false, unbind: moved ? await punchesOnEntry(c.ctx, e.id) : 0, weekMoves: moved })];
 }
@@ -327,7 +327,7 @@ const entriesUpdate = defineHrOp({
       return [
         ...(i.employeeId ? [change("employeeId", "พนักงาน", employeeLabel(e?.employee), employeeLabel(await employeeLite(c.ctx, String(i.employeeId))))] : []),
         ...(i.date ? [change("date", "วันที่", formatThaiDateFull(e?.day ?? ""), formatThaiDateFull(String(i.date)))] : []),
-        ...(i.shiftId ? [change("shiftId", "กะ", e?.shift.name, s ? `${s.name} (${timeRange(s.startMin, s.endMin)})` : "ไม่พบ")] : []),
+        ...(i.shiftId ? [change("shiftId", "กะ", typed(e?.shift.name), s ? `${typed(s.name)} (${timeRange(s.startMin, s.endMin)})` : "ไม่พบ")] : []),
         ...(e ? await moveLines(c, e, i) : stateLines(null, { removing: false, unbind: 0, weekMoves: false })),
       ];
     },

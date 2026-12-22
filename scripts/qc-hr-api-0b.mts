@@ -24,7 +24,7 @@ C4|M|[db] (B3) the approval inbox gives the whole hr.* card (> 200 characters) a
 D1|C|[db] (d)(F1) assistant actor cannot run any write handler (runOpAsActor direct)
 E1|C|[db] (e)(B4) handler returning ok:false ⇒ REST 409/422/404 with the service code, no success audit · proposal FAILED with the service text, not EXECUTED
 E2|C|[db] (B4) doneTh function gets the raw result: partial-success note reaches the card
-G1|C|[db] (g)(B5) self write: linked STAFF without any key confirms own card in the private chat, runs as that person · unlinked person refused · other person in an AiRoom refused, PENDING kept, requester executes · STAFF in an AiRoom gets no dead card
+G1|C|[db] (g)(B5) self write: linked STAFF without any key confirms own card in the private chat, runs as that person · unlinked person refused · other person in an AiRoom refused, PENDING kept, requester executes · ORACLE-EDIT (HRAPI-INT · platform item 4) STAFF in an AiRoom: the card is made, the shop OWNER in that room cannot confirm it (PENDING kept, audit REQUESTER), the staff member confirms their own
 H1|C|[db] (h)(F2) payslips, OT report with money and labour percent refused in an AiRoom (even alone), in another room kind and in a legacy conversation · allowed in the private chat · non-money report allowed · key callers unaffected · no pay-read audit for a refusal
 H2|C|[db] (F2) undeclared money keys and cards with amounts are refused in an AiRoom too
 I1|C|[db] (i) tampered payload (foreign systemId, other opId, changed figures, both/no proposer) ⇒ refused, PENDING, handler never runs
@@ -47,6 +47,7 @@ const { P, coreHash } = await qc4Env(SUITE);
 const REG = (await import("@/lib/modules/hr/api/registry")) as Any;
 const OP = (await import("@/lib/modules/hr/api/op")) as Any;
 const ACT = (await import("@/lib/modules/hr/api/actor")) as Any;
+const SGATE = (await import("@/lib/ai/secretary/approval-gate")) as Any; // HRAPI-INT ◂
 const real = [...REG.HR_OPS] as Any[];
 
 // ── test-only ops ──
@@ -276,12 +277,18 @@ async function db(): Promise<void> {
     const staffRoom = await room(staff, [U.owner]);
     const n0 = await nProps();
     const c = await tool(staff, "hr_qb_self", { day: "2033-03-03" }, staffRoom);
+    const rcO = await confirm(U.owner, c.proposalId ?? "");
+    const [stC, codeC] = [(await prop(c.proposalId ?? ""))?.status, await refusedCode(c.proposalId ?? "")];
+    const gateOf = (who: Any) => SGATE.approvalGate(TA, { role: who.role, unitAccess: ["*"], permissions: {} }, { kind: "hr.qb.self", conversationId: staffRoom, payload: { requestedByUserId: staff.id } }, who.id);
+    const gates = [(await gateOf(staff)).ok, (await gateOf(U.owner)).ok, (await SGATE.approvalGate(TA, { role: "STAFF", unitAccess: ["*"], permissions: {} }, { kind: "hr.qb.self", conversationId: staffRoom, payload: {} }, staff.id)).ok, (await SGATE.approvalGate(TA, { role: "STAFF", unitAccess: ["*"], permissions: { "hr.*": true } }, { kind: "hr.qb.save", conversationId: staffRoom, payload: { requestedByUserId: staff.id } }, staff.id)).ok].join();
+    const rcS = await confirm(staff, c.proposalId ?? "");
+    const staffRan = ran.self.at(-1)?.user === staff.id;
     const d = await tool(mgr, "hr_qb_self", { day: "2033-03-04" });
     await P.hrEmployee.update({ where: { id: eMgr }, data: { linkedUserId: null } });
     const r4 = await confirm(mgr, d.proposalId);
     const st4 = (await prop(d.proposalId))?.status;
     await P.hrEmployee.update({ where: { id: eMgr }, data: { linkedUserId: mgr.id } });
-    ck("G1", { staff: r1.ok && ran.self[0]?.user === staff.id && ran.self[0]?.emp === E.eS, unlinked: isErr(un) && /ผูก/.test(un.error), other: !r2.ok && /เจ้าตัว/.test(r2.note) && st2 === "PENDING" && code2 === "REQUESTER" && before === 1, requester: r3.ok && ran.self[1]?.user === mgr.id && ran.self[1]?.emp === eMgr, dead: isErr(c) && (await nProps()) === n0 + 1, unlinkedLater: !r4.ok && st4 === "PENDING" && ran.self.length === 2, payload: (await prop(a.proposalId)).payload.requestedByUserId === staff.id }, JSON.stringify([a, r1, un, b, r2, st2, code2, r3, c, d, r4]).slice(0, 700));
+    ck("G1", { staff: r1.ok && ran.self[0]?.user === staff.id && ran.self[0]?.emp === E.eS, unlinked: isErr(un) && /ผูก/.test(un.error), other: !r2.ok && /เจ้าตัว/.test(r2.note) && st2 === "PENDING" && code2 === "REQUESTER" && before === 1, requester: r3.ok && ran.self[1]?.user === mgr.id && ran.self[1]?.emp === eMgr, room: !!c.proposalId && (await nProps()) === n0 + 2 && !rcO.ok && stC === "PENDING" && codeC === "REQUESTER" && rcS.ok && staffRan, gates: gates === "true,false,false,false", unlinkedLater: !r4.ok && st4 === "PENDING" && ran.self.length === 3, payload: (await prop(a.proposalId)).payload.requestedByUserId === staff.id }, JSON.stringify([gates, c, rcO, stC, codeC, rcS, a, r1, un, b, r2, st2, code2, r3, d, r4]).slice(0, 900));
   }
   // ── H1 H2 ──
   {

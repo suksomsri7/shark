@@ -9,10 +9,9 @@ import { evaluate } from "@/lib/core/rbac";
 import { formatThaiDateFull } from "@/lib/ui/date";
 import { endedEmployeeIds, hrOpUserId, hrPersonOf, hrReadViewer, isEndedEmployee, isShopOwner } from "../actor";
 import { hrForbidden, hrNotFound, hrValidation, leaveRefusalHttp } from "../http-errors";
-import { defineHrOp, HR_DAY, HR_ID, line, type HrApiOp, type HrTargetCtx } from "../op";
+import { defineHrOp, HR_DAY, HR_ID, line, personTh, typed, type HrApiOp, type HrTargetCtx } from "../op";
 import { serializeLeave, serializeLeavePolicy, serializeLeaveBalances } from "../serialize";
 import { leaveDetailsMany, teamLeaveBalances, LEAVE_TEXT } from "../../leave";
-import { plainText } from "../../ai-rules";
 import { hrPageAccessOf, leaveItemsForViewer } from "../../privacy";
 import { employeeUnitsOf, hrScopeOf, unitTargetOf } from "../../scope";
 import { getEmployee, HrLeaveRequestError, requestLeave } from "../../service";
@@ -147,8 +146,8 @@ async function leaveCard(input: Record<string, unknown>, c: HrTargetCtx) {
   const to = formatThaiDateFull(String(input.toDate));
   const part = [input.halfDay === "AM" ? "ครึ่งวันเช้า" : input.halfDay === "PM" ? "ครึ่งวันบ่าย" : "", typeof input.hours === "number" ? `${input.hours} ชั่วโมง` : ""].filter(Boolean).join(" + ") || "เต็มวัน";
   return [
-    line("employeeId", "พนักงาน", [emp?.name ?? "", emp?.code ? `รหัส ${emp.code}` : ""].filter(Boolean).join(" · ")),
-    line(["policyId", "type"], "ประเภทการลา", kind.policyName ? `${kind.policyName} (${CATEGORY_TH[kind.type] ?? kind.type})` : (CATEGORY_TH[kind.type] ?? kind.type)),
+    line("employeeId", "พนักงาน", emp ? personTh(emp) : "ไม่พบ"),
+    line(["policyId", "type"], "ประเภทการลา", kind.policyName ? `${typed(kind.policyName)} (${CATEGORY_TH[kind.type] ?? kind.type})` : (CATEGORY_TH[kind.type] ?? kind.type)),
     line(["fromDate", "toDate"], "วันที่ลา", from === to ? from : `${from} ถึง ${to}`),
     line(["halfDay", "hours"], "ช่วงเวลา", part),
   ];
@@ -168,12 +167,13 @@ const leavesCreate = defineHrOp({
     channel: "rest+tool",
     tier: 2,
     needs: ["hr.leave.decide"],
+    private: true, // การ์ดบอกชื่อคนกับประเภทการลา (ลาป่วย) — HRAPI-INT
     personKeys: ["hr.leave.request"],
     personGate: (v) => hrPageAccessOf(v).leaveOnBehalf,
     target: async ({ actor, ctx, input }) => {
       const emp = await leaveEmployeeOf({ actor, ctx }, String(input.employeeId), String(input.fromDate));
       if (emp && (await isShopOwner(actor.tenantId, emp.linkedUserId ?? null))) throw hrForbidden(OWNER_TH, OWNER_EN);
-      return emp ? { ok: true, label: plainText(emp.name) } : { ok: false };
+      return emp ? { ok: true, label: typed(emp.name) ?? "" } : { ok: false };
     },
     card: leaveCard,
     doneTh: "ยื่นใบลาแล้ว — รออนุมัติตามขั้นตอนปกติ",

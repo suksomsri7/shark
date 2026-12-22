@@ -9,6 +9,7 @@ import { fenceOf } from "./account-fence"; // ACC T7.6 ◂
 import { executePlan, listPendingPlans, rejectPlan } from "./plans";
 import { recordFeedback, type FeedbackRating } from "./feedback";
 import { quotaMessage } from "./usage";
+import { hrOpKindLabel } from "@/lib/modules/hr/api/tools"; // HRAPI-INT ◂
 import { ensureWallet } from "./credit";
 import { formatUsd } from "./pricing";
 import { checkRateLimitDb } from "@/lib/core/rate-limit-db"; // SEC S3a.1-S1 R-Z9
@@ -30,7 +31,7 @@ function assertAiCan(auth: Awaited<ReturnType<typeof requireTenant>>, action: st
 }
 
 /** ข้อเสนอที่รอ user ยืนยัน (การ์ดใต้แชท) · risk=DESTRUCTIVE → การ์ดยืนยัน 2 ชั้น */
-export type PendingProposal = { id: string; summary: string; risk: "NORMAL" | "DESTRUCTIVE"; fence?: PendingFence; /** รอบแก้ MCP (A1) ▸ ป้ายที่มาของข้อเสนอจากห้องคีย์ API ("จากผู้ช่วยภายนอก · <ชื่อคีย์>") — ข้อเสนอในห้องตัวเองไม่มีช่องนี้ ◂ */ origin?: string };
+export type PendingProposal = { id: string; summary: string; risk: "NORMAL" | "DESTRUCTIVE"; fence?: PendingFence; /** HRAPI-INT ▸ งานบุคคลสองชั้นที่ไม่ใช่การลบเสมอ: ชื่องานของ op (การ์ดใช้ถ้อยคำกลางแทน "ลบ/ยกเลิกถาวร") ◂ */ neutralConfirm?: string; /** รอบแก้ MCP (A1) ▸ ป้ายที่มาของข้อเสนอจากห้องคีย์ API ("จากผู้ช่วยภายนอก · <ชื่อคีย์>") — ข้อเสนอในห้องตัวเองไม่มีช่องนี้ ◂ */ origin?: string };
 
 /** ACC T7.6 ▸ ส่วนของรั้วที่การ์ดแสดง (งานที่กลับไม่ได้ · คำเตือนที่ต้องรับทราบ · ชุดข้อเสนอ) — ไม่มี path/ป้ายภายใน ◂ */
 export type PendingFence = {
@@ -40,12 +41,14 @@ export type PendingFence = {
   amountSatang: number;
 };
 
-function toPending(p: { id: string; summary: string; risk: string; payload: unknown }): PendingProposal {
+function toPending(p: { id: string; kind: string; summary: string; risk: string; payload: unknown }): PendingProposal {
   const f = fenceOf(p.payload);
+  const neutralConfirm = p.kind.startsWith("hr.") && p.risk === "DESTRUCTIVE" ? hrOpKindLabel(p.kind) : null; // HRAPI-INT ◂
   return {
     id: p.id,
     summary: p.summary,
     risk: toRisk(p.risk),
+    ...(neutralConfirm ? { neutralConfirm } : {}),
     ...(f
       ? {
           fence: {

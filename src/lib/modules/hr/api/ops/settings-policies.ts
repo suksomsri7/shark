@@ -82,8 +82,8 @@ const clockSitesPut = defineHrOp({
     tier: 2,
     personKeys: SETTINGS_KEYS,
     personGate: canManageClockSettings,
-    // TODO(hr.private): เปลี่ยนเป็น `private:` เมื่อรวม wip/hr-api-1fix — การ์ดมีพิกัดร้าน จึงออกได้เฉพาะแชทส่วนตัวของผู้เสนอ (หน้าจอไม่ให้ผู้จัดการที่ไม่มีคีย์เห็น) · ตอนนี้ใช้ด่านเดียวกับเรื่องเงิน
-    money: (c) => typeof c.input.centerLat === "number",
+    // การ์ดมีพิกัดร้าน จึงออกได้เฉพาะแชทส่วนตัวของผู้เสนอ (หน้าจอไม่ให้ผู้จัดการที่ไม่มีคีย์เห็น)
+    private: (c) => typeof c.input.centerLat === "number",
     params: { unitId: { description: "Branch id (from hr_units_list), or the word all for the shop-wide point." } },
     target: async (c) => {
       const at = await assertWriteUnit(c, siteUnit(c.params.unitId!));

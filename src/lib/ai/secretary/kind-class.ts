@@ -86,7 +86,7 @@ export function whyApproval(kind: string, payload: unknown, rules: RuleMap): str
   const c = classOfKind(kind);
   const out: string[] = [];
   if (!c.known) out.push("ไม่รู้จักประเภทรายการนี้ — ต้องให้คนตรวจก่อนเสมอ");
-  if (c.destructive && c.known) out.push("ลบ/ยกเลิกถาวร — ต้องยืนยัน 2 ชั้น");
+  if (c.destructive && c.known) out.push(kind.startsWith("hr.") ? "มีผลสำคัญ — ต้องยืนยัน 2 ชั้น" : "ลบ/ยกเลิกถาวร — ต้องยืนยัน 2 ชั้น"); // HRAPI-INT ▸ งานบุคคลสองชั้นไม่ใช่การลบเสมอ ◂
   if (c.money && c.known) {
     const amt = amountSatangOf(payload);
     const lim = rules?.["money.limit"];
