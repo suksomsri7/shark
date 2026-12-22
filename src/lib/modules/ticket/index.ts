@@ -22,10 +22,13 @@ export type { ScreenOpts } from "./screens";
 export { validityOf } from "./validity"; // TRIPS K1.2 a2v ◂
 export type { Validity, ValidityInput } from "./validity";
 // TRIPS K1.3 a1 ▸ หน้าซื้อตั๋วออนไลน์ (ลูกค้าไม่ล็อกอิน · ไม่ throw) + รับเงินระบุ tender ◂
-export { publicEventsOf, publicOrderOf, ticketPaymentIntent, releasePublicHold, cancelPublicOrder } from "./public-buy";
+export { publicEventsOf, publicOrderOf, ticketPaymentIntent, releasePublicHold, cancelPublicOrder, publicNamesOf } from "./public-buy";
 export type { PublicEventCard, PublicOrderView, PublicCancelReason, PublicOrderSource, TicketPaymentIntent, PublicBuyFail, PublicBuyCode } from "./public-buy";
 export type { MarkPaidOpts } from "./service";
 // TRIPS K1.3 c1 ▸ สลิปโอนของออเดอร์ตั๋วออนไลน์ (consumer onTicketSlipApproved/onTicketPaidAfterCancel เรียกจาก outbox-consumers ตรงที่ ./slip) ◂
-export { submitTicketSlip, TICKET_SLIP_LIMIT, TICKET_SLIP_HOLD_MIN } from "./slip";
+export { submitTicketSlip, ticketSlipStateOf, TICKET_SLIP_LIMIT, TICKET_SLIP_HOLD_MIN } from "./slip";
 export type { TicketSlipCode, TicketSlipFail, TicketSlipFile, TicketSlipOpts, PaidAfterCancelReason } from "./slip";
 export type { PublicSlipView } from "./public-buy";
+// TRIPS K1.3 c2 ▸ ตัวอ่านสลิปฝั่งร้าน (ตัดสินสลิป = payment/slip-verify.decideSlip แล้วต้อง scheduleDrain) ◂
+export { listTicketSlipQueue, ticketSlipFlags, listTicketSlipUnapplied } from "./slip-review";
+export type { TicketSlipQueueItem, TicketSlipUnappliedItem, TicketSlipUnappliedReason } from "./slip-review";

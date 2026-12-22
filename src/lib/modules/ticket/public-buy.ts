@@ -65,6 +65,11 @@ async function unitIsTicket(g: Gate): Promise<boolean> {
 }
 
 // ═══════════════════════ publicEventsOf ═══════════════════════
+/** K1.3 c2 (หนี้ b1) ▸ ราคาเริ่มต้นไม่นับประเภทราคา 0 (ซื้อออนไลน์ไม่ได้ · จอเขียนว่า "เริ่ม ฿0" ผิดความจริง) · มีแต่ราคา 0 ⇒ 0 ◂ */
+const minPriceOf = (ts: readonly TypeRow[]): number => {
+  const paid = ts.map((t) => Number(t.priceSatang)).filter((n) => n > 0);
+  return paid.length ? Math.min(...paid) : 0;
+};
 export type PublicEventCard = { id: string; name: string; nameEn: string | null; venue: string | null; cover: string | null; minPriceSatang: number; nextSession: { startsAt: string } };
 // K1.3 a2 ▸ หนี้ a1 ข้อ 8 + r1: คำสั่ง SQL คงที่ (ไม่วนต่ออีเวนต์) + สวิตช์ ticket.sell.onlineEnabled (หน่วยปิด ⇒ NOT_FOUND · ชั้น PRODUCT ปิด ⇒ ไม่แสดง) ◂
 const SESSION_COLS_ALL = Prisma.raw(
@@ -129,7 +134,7 @@ export async function publicEventsOf(gIn: unknown, range: { from: string; to: st
         nameEn: e.nameEn,
         venue: e.venue,
         cover: e.coverImageUrl,
-        minPriceSatang: Math.min(...ts.map((t) => Number(t.priceSatang))),
+        minPriceSatang: minPriceOf(ts),
         nextSession: { startsAt: live[0].startsAt.toISOString() },
       });
     });
@@ -197,7 +202,7 @@ export function sourceOf(o: OrderRow): PublicOrderSource {
   const ch = o.holdChannel;
   return ch && (PUBLIC_SELL_CHANNELS as readonly string[]).includes(ch) && o.holdKey?.startsWith("pu:") ? (ch as PublicOrderSource) : "STAFF";
 }
-function maskPhone(phone: string | null): string | null {
+export function maskPhone(phone: string | null): string | null {
   const d = (phone ?? "").replace(/\D/g, "");
   if (d.length < 4) return null;
   return `${"•".repeat(Math.max(0, d.length - 4))}${d.slice(-4)}`;
@@ -269,6 +274,38 @@ export async function publicOrderOf(gIn: unknown, token: unknown): Promise<{ ok:
     return { ok: true, order };
   } catch (e) {
     console.error("[ticket.public-buy] publicOrderOf", e instanceof Error ? e.name : "error");
+    return nope("UNKNOWN");
+  }
+}
+
+// ═══════════════════════ publicNamesOf (K1.3 c2 · หนี้ b1) ═══════════════════════
+/** ชื่ออังกฤษของงาน + ประเภทตั๋ว จาก token ของออเดอร์ หรือ eventId ของ hold (ผู้เรียกได้จากคุกกี้ที่เข้ารหัสเท่านั้น) · จับคู่ด้วยชื่อไทยที่จอแสดง · ชื่อไทยซ้ำแต่อังกฤษต่าง ⇒ ไม่คืน (จอใช้ชื่อไทย) ·
+ *  r1 (m1) ▸ เฉพาะประเภทที่ยังขาย หรืออยู่ในออเดอร์/hold นี้ (typeIds = บรรทัดของ hold) — ประเภทที่ปิดขายไม่ใช่ข้อมูลสาธารณะ ◂ */
+export async function publicNamesOf(gIn: unknown, by: { token?: unknown; eventId?: unknown; typeIds?: readonly string[] }): Promise<{ ok: true; eventNameEn: string | null; types: { typeName: string; nameEn: string }[] } | PublicBuyFail> {
+  try {
+    const g = gateOf(gIn);
+    const hash = tokenOk(by.token) ? sha256(by.token) : null;
+    const eventId = typeof by.eventId === "string" && ID_RE.test(by.eventId) ? by.eventId : null;
+    if (!g || (!hash && !eventId)) return NOT_FOUND;
+    const held = eventId ? (by.typeIds ?? []).filter((x) => ID_RE.test(x)) : [];
+    const rows = await raw(g).$queryRaw<{ eventNameEn: string | null; name: string | null; nameEn: string | null }[]>`
+      WITH o AS (SELECT o."id", o."eventId" FROM "TicketOrder" o WHERE ${eventId}::text IS NULL AND o."tenantId" = ${g.tenantId} AND o."unitId" = ${g.unitId} AND (o."publicTokenHash" = ${hash} OR o."publicToken" = ${hash ? String(by.token) : null}) LIMIT 1)
+      SELECT e."nameEn" AS "eventNameEn", t."name", t."nameEn"
+        FROM "TicketEvent" e LEFT JOIN "TicketType" t ON t."eventId" = e."id" AND t."tenantId" = e."tenantId" AND t."unitId" = e."unitId"
+             AND (t."active" OR t."id" = ANY(${held}::text[]) OR EXISTS (SELECT 1 FROM "TicketAdmission" a JOIN o ON o."id" = a."orderId" WHERE a."ticketTypeId" = t."id" AND a."tenantId" = ${g.tenantId}))
+       WHERE e."tenantId" = ${g.tenantId} AND e."unitId" = ${g.unitId}
+         AND e."id" = COALESCE(${eventId}::text, (SELECT o."eventId" FROM o))
+       ORDER BY t."sortOrder", t."createdAt", t."id"`;
+    if (!rows.length) return NOT_FOUND;
+    const names = new Map<string, Set<string | null>>();
+    for (const r of rows) if (r.name !== null) names.set(r.name, (names.get(r.name) ?? new Set()).add(r.nameEn || null));
+    const types = [...names].flatMap(([typeName, en]) => {
+      const [only] = en;
+      return en.size === 1 && only ? [{ typeName, nameEn: only }] : [];
+    });
+    return { ok: true, eventNameEn: rows[0].eventNameEn || null, types };
+  } catch (e) {
+    console.error("[ticket.public-buy] publicNamesOf", e instanceof Error ? e.name : "error");
     return nope("UNKNOWN");
   }
 }
@@ -364,7 +401,9 @@ export async function cancelPublicOrder(gIn: unknown, input: { token: string }):
     const o = await orderByToken(g, token);
     if (!o || sourceOf(o) === "STAFF") return NOT_FOUND; // r1 m-10 ▸ ลูกค้ายกเลิกได้เฉพาะออเดอร์ที่ตัวเองถือ/ยืนยันผ่านหน้าซื้อ ◂
     if (o.status !== "PENDING") return nope("STATE_CONFLICT", { status: o.status });
-    // K1.3 c1 (OQ286 Q6) ▸ มีสลิปที่ไม่ถูกปฏิเสธ (รอตรวจ · อนุมัติแล้วรอคิวลงเงิน · อนุมัติบางส่วน) = เงินโอนแล้ว ⇒ ยกเลิกเองไม่ได้ ติดต่อร้าน (สลิปที่ส่งแทรกหลังจุดนี้ ⇒ ผู้ส่งได้ CANCELLED + consumer แจ้ง ORDER_CANCELLED) ◂
+    // K1.3 c1 (OQ286 Q6) ▸ มีสลิปที่ไม่ถูกปฏิเสธ (รอตรวจ · อนุมัติแล้วรอคิวลงเงิน · อนุมัติบางส่วน) = เงินโอนแล้ว ⇒ ยกเลิกเองไม่ได้ ติดต่อร้าน ◂
+    //   ช่องที่เหลือ (c2 r1 m5): ตรวจนอกธุรกรรมยกเลิก และชั้นสลิปกลางไม่เขียนสลิปใต้ล็อกแถวออเดอร์ ⇒ สลิปที่แทรกหลังจุดนี้ไม่ถูกเห็น — ผู้ส่งได้ CANCELLED + slipReceived
+    //   หรือ (อ่านซ้ำก่อนยกเลิก commit) ได้ ok ทั้งคู่ · เงินไม่เงียบ: สลิปยังอยู่ในคิวร้าน และถ้าอนุมัติ consumer แจ้ง ORDER_CANCELLED
     const waiting = (await latestSlipOf(g, o.id))?.status;
     if (waiting && waiting !== "REJECTED") return nope("STATE_CONFLICT", { status: o.status, reason: "SLIP_PENDING" });
     try {
