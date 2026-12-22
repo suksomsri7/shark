@@ -30,7 +30,7 @@ const RULE = "mt-3 border-t pt-3 text-sm text-[color:var(--color-ink-soft)]";
 const NAV = "inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg border bg-[color:var(--color-surface)] text-xl leading-none";
 const CTA = "inline-flex min-h-12 items-center justify-center rounded-xl bg-[color:var(--color-accent)] px-5 text-base font-semibold text-[color:var(--color-accent-fg)] disabled:cursor-not-allowed disabled:opacity-40";
 const STEP = "inline-flex h-11 w-11 items-center justify-center rounded-xl border text-lg font-semibold disabled:cursor-not-allowed disabled:opacity-40";
-const HATCH = "bg-[repeating-linear-gradient(135deg,transparent_0_6px,var(--color-surface-2)_6px_12px)]";
+const HATCH = "bg-[repeating-linear-gradient(135deg,var(--color-surface-2)_0_6px,color-mix(in_srgb,var(--color-line)_65%,white)_6px_12px)]";
 const ON = "border-2 border-[color:var(--book-accent-line,var(--color-accent))] bg-[color:var(--color-accent-soft)]";
 const INK = "text-[color:var(--book-accent-ink,var(--color-accent))]";
 const CABIN = "relative flex h-full min-h-[92px] w-full flex-col rounded-xl px-3 py-2 text-left text-sm";
@@ -118,7 +118,7 @@ export function BookCabins(p: BookCabinsData) {
                 <BookSchedule schedule={summary.schedule} locale={loc} />
               </>
             ) : pinned || (first && !pick.problem) ? null : (
-              <p data-testid="book-summary-empty" className="text-sm text-[color:var(--color-ink-soft)]">{t(!slot ? "la.chooseRound" : first ? "la.choosePax" : "la.chooseCabin")}</p>
+              <p data-testid="book-summary-empty" className="text-sm text-[color:var(--color-ink-soft)]">{t(!slot ? "la.barChoose" : first ? "la.choosePax" : "la.chooseCabin")}</p>
             )}
             {summary && canHold ? (
               <form id={HOLD_FORM} action={p.holdAction}>
@@ -283,15 +283,15 @@ function Plan(p: BookCabinsData & { href: (q: Record<string, string>) => string 
       {vm.cabins.length ? (
         <ul data-testid="book-legend" className="mt-4 flex flex-wrap gap-x-4 gap-y-2 text-sm text-[color:var(--color-ink-soft)]">
           <li className="inline-flex items-center gap-1.5">
-            <span aria-hidden="true" className="h-4 w-5 rounded border bg-[color:var(--color-surface)]" />
+            <span aria-hidden="true" className="h-4 w-5 rounded-sm border bg-[color:var(--color-surface)]" />
             {t("la.cabinFree")}
           </li>
           <li className="inline-flex items-center gap-1.5">
-            <span aria-hidden="true" className={`h-4 w-5 rounded ${ON}`} />
+            <span aria-hidden="true" className={`h-4 w-5 rounded-sm ${ON}`} />
             {t("la.cabinSelected")}
           </li>
           <li className="inline-flex items-center gap-1.5">
-            <span aria-hidden="true" className="h-4 w-5 rounded border bg-[repeating-linear-gradient(135deg,transparent_0_3px,var(--color-line)_3px_5px)]" />
+            <span aria-hidden="true" className="h-4 w-5 rounded-sm border bg-[repeating-linear-gradient(135deg,transparent_0_3px,var(--color-line)_3px_5px)]" />
             {t("la.cabinTaken")}
           </li>
         </ul>
@@ -411,7 +411,7 @@ function Travellers({ vm, pick, summary, formQuery, path, codes }: BookCabinsDat
                     <div lang={shopLang(x.label, vm.locale)} className="break-words text-base font-medium">
                       {label}
                     </div>
-                    <div className="text-sm text-[color:var(--color-muted)]">{[unit ? t("la.perPerson", { amount: bookMoney(t, unit.unitSatang) }) : "", x.seat ? "" : t("la.noBed")].filter(Boolean).join(" · ")}</div>
+                    <div className="text-sm text-[color:var(--color-muted)]">{[unit && unit.unitSatang === 0 ? t("select.free") : unit ? t("la.perPerson", { amount: bookMoney(t, unit.unitSatang) }) : "", x.seat ? "" : t("la.noBed")].filter(Boolean).join(" · ")}</div>
                   </div>
                   <div className="flex shrink-0 items-center gap-2">
                     <form method="get" action={path}>

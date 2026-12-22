@@ -295,8 +295,8 @@ try {
   // ═══════════════ N ═══════════════
   section("N", "ไฟล์/ข้อความ");
   const NEW_UI = ["src/components/book/BookCabins.tsx", "src/components/book/BookCabinPick.ts", "src/app/book/[shop]/l/[productSlug]/page.tsx"];
-  await st("N-1", "จอไม่คิดเลขเงิน: ช่อง …Satang ในไฟล์ใหม่ใช้ได้เฉพาะเป็นอาร์กิวเมนต์ของ bookMoney หรือ seen: String(…) · ไม่มี cabinSatang ในจอ · ตัวควบคุมบวกจับการคูณ/บวกได้ · จอไม่ import ฐาน/โมดูล", () => {
-    const bad = (s: string) => [...strip(s).matchAll(/[\w$.?]*Satang\b/g)].filter((m) => { const b = strip(s).slice(Math.max(0, (m.index ?? 0) - 30), m.index), a = strip(s).slice((m.index ?? 0) + m[0].length, (m.index ?? 0) + m[0].length + 12); return !((/bookMoney\(t, $/.test(b) && /^\s*[,)]/.test(a)) || (/seen: String\($/.test(b) && /^\)/.test(a))); }).map((m) => m[0]);
+  await st("N-1", "จอไม่คิดเลขเงิน: ช่อง …Satang ในไฟล์ใหม่ใช้ได้เฉพาะเป็นอาร์กิวเมนต์ของ bookMoney · seen: String(…) · เทียบ 0 · ไม่มี cabinSatang ในจอ · ตัวควบคุมบวกจับการคูณ/บวกได้ · จอไม่ import ฐาน/โมดูล", () => {
+    const bad = (s: string) => [...strip(s).matchAll(/[\w$.?]*Satang\b/g)].filter((m) => { const b = strip(s).slice(Math.max(0, (m.index ?? 0) - 30), m.index), a = strip(s).slice((m.index ?? 0) + m[0].length, (m.index ?? 0) + m[0].length + 12); return !((/bookMoney\(t, $/.test(b) && /^\s*[,)]/.test(a)) || (/seen: String\($/.test(b) && /^\)/.test(a)) || /^ === 0 \?/.test(a)); }).map((m) => m[0]);
     for (const f of NEW_UI) { eq(bad(read(f)), [], f); ok(!/cabinSatang/.test(strip(read(f))), `${f} ใช้ cabinSatang`); ok(!/@\/lib\/(modules|core)|prisma/.test(strip(read(f))), `${f} import ชั้นฐาน`); }
     eq([bad("bookMoney(t, x.unitSatang * q)").length, bad("const a = l.unitSatang + 1").length], [1, 1], "ตัวควบคุมบวก");
   });
@@ -474,7 +474,7 @@ try {
   });
   await st("B-13", "ทารก (ไม่นับที่): แถวที่ 3 \"ไม่นับเตียง\" · เพิ่มได้แม้ครบเตียง และยังถือได้ · ตารางราคาแสดงฟรี", async () => {
     const d = await kidDep();
-    await withPage(url(KID, await sel(d, ["S2"], { ADULT: 2 })), async (p) => { ok((await txt(p, "book-pax-INFANT")).includes("ไม่นับเตียง"), "ป้าย"); await go(p, p.locator(`${tid("book-pax-INFANT")} button`).nth(1)); eq([await canHold(p), await has(p, "book-pax-need")], [true, false], "ถือได้"); ok((await txt(p, "book-types")).includes("ฟรี"), "ฟรี"); });
+    await withPage(url(KID, await sel(d, ["S2"], { ADULT: 2 })), async (p) => { ok((await txt(p, "book-pax-INFANT")).includes("ฟรี · ไม่นับเตียง"), "ป้าย"); await go(p, p.locator(`${tid("book-pax-INFANT")} button`).nth(1)); eq([await canHold(p), await has(p, "book-pax-need")], [true, false], "ถือได้"); ok((await txt(p, "book-types")).includes("ฟรี"), "ฟรี"); });
   });
   await st("B-14", "เลือกเดือน/รอบ: เดือนถัดไป/ก่อน · เดือนไม่มีรอบมีข้อความ · วันในลิงก์ไม่มีรอบ ⇒ บอกและแสดงรอบอื่น · แตะการ์ดรอบอื่นเปลี่ยนผัง · ปุ่มคำนวณราคาใหม่คงการเลือก", async () => {
     await withPage(url(MAIN, { m: monthOf(`${MAIN_M}-01`, 1) }), async (p) => { ok(await has(p, "book-no-rounds"), "เดือนว่าง"); eq(await canHold(p), false, "ปุ่ม"); await go(p, p.locator(tid("book-month-prev"))); eq([await has(p, "book-no-rounds"), await p.locator(tid("book-round-1")).getAttribute("data-selected")], [false, "true"], "กลับมา"); await go(p, p.locator(`${tid("book-round-3")} a`)); eq(new Set(Object.values(await states(p))), new Set(["FREE"]), "รอบที่สี่"); });
