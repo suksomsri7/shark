@@ -39,13 +39,17 @@ export default function ChatScreen() {
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const brand = useBrand();
-  const params = useLocalSearchParams<{ id: string; title?: string; chips?: string; ro?: string }>();
+  const params = useLocalSearchParams<{ id: string; title?: string; chips?: string; ro?: string; fresh?: string }>();
   const conversationId = params.id;
   const [serverReadOnly, setServerReadOnly] = useState(false);
   const readOnly = params.ro === "1" || serverReadOnly || isNonMemberConversation(conversationId); // (b) k~ + s~ ตรงกับเซิร์ฟเวอร์
+  // ห้องเดิม: ยังไม่รู้ว่าดูอย่างเดียวไหมจนกว่าจะได้คำตอบแรกของ messages ⇒ ยังไม่วาดช่องพิมพ์ · ห้องที่เพิ่งสร้าง (fresh / ห้องทักที่ส่ง chips) = พิมพ์ได้ทันที
+  const [accessKnown, setAccessKnown] = useState(!conversationId || params.fresh === "1" || !!params.chips);
+  const canCompose = accessKnown && !readOnly;
   const [originLabel, setOriginLabel] = useState<string | null>(null);
-  const headerTitle =
-    params.title && params.title.trim() ? params.title : readOnly ? (originLabel ?? tr("sec.origin.keyUnknown")) : "แชท";
+  // ห้องดูอย่างเดียว: ป้ายที่มามาก่อนชื่อห้อง — เปิดจากรายการแชทหรือกล่องรออนุมัติได้หัวจอเดียวกัน
+  const title = params.title?.trim() ? params.title : null;
+  const headerTitle = readOnly ? (originLabel ?? title ?? tr("sec.origin.keyUnknown")) : (title ?? "แชท");
 
   // ปุ่มชวนเริ่ม (welcome) — parse ครั้งเดียวจาก param · เพี้ยน = ไม่โชว์
   const [chips] = useState<string[]>(() => {
@@ -107,6 +111,7 @@ export default function ChatScreen() {
         if (res.readOnly === true) setServerReadOnly(true);
         const from = originOf(res.origin);
         if (from) setOriginLabel(originText(tr, from));
+        setAccessKnown(true);
         setMessages(
           res.messages.map((m, i) => ({
             key: m.id ?? "s-" + i,
@@ -357,7 +362,7 @@ export default function ChatScreen() {
           </Text>
         ) : null}
 
-        {!readOnly && images.length > 0 && (
+        {canCompose && images.length > 0 && (
           <View style={styles.attachRow}>
             {images.map((src, i) => (
               <View key={i} style={styles.attachThumbWrap}>
@@ -370,7 +375,7 @@ export default function ChatScreen() {
           </View>
         )}
 
-        {!readOnly && showChips && (
+        {canCompose && showChips && (
           <ScrollView
             horizontal
             showsHorizontalScrollIndicator={false}
@@ -385,7 +390,7 @@ export default function ChatScreen() {
           </ScrollView>
         )}
 
-        {readOnly ? null : (
+        {!canCompose ? null : (
         <View style={[styles.inputBar, { paddingBottom: insets.bottom + S.sm }]}>
           <Pressable onPress={pickImage} style={styles.clipBtn} hitSlop={6}>
             <Text style={styles.clip}>📎</Text>

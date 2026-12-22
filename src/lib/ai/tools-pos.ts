@@ -10,6 +10,7 @@ import { capPosToolResult, posToolInfos, runPosTool, type PosToolCtx } from "@/l
 import { purchaseSuggestions } from "@/lib/modules/pos/ai-insights";
 import { tenantDb } from "@/lib/core/db";
 import { createProposal, type ProposalKind } from "./proposals";
+import { summaryHead } from "./summary-head";
 import type { AiTool, ToolCtx } from "./tools";
 import { actorProblem, aiActorMembership, aiActorUserId, isGeneralKeyActor } from "./actor";
 
@@ -27,7 +28,7 @@ async function propose(ctx: ToolCtx, kind: string, summary: string, payload: Rec
   if (!ctx.conversationId) return JSON.stringify({ error: "ต้องอยู่ในบทสนทนาก่อนจึงจะเสนอการกระทำได้" });
   const p = await createProposal({ tenantId: ctx.tenantId }, { conversationId: ctx.conversationId, kind: kind as ProposalKind, summary, payload });
   // POS P3.9 ▸ fix1 N5: ผลของเครื่องมือผ่านตัวตัด 8 KB ของสะพาน (รายการเสริมถูกตัดที่ 10 แล้วตอนประกอบ) ◂
-  return JSON.stringify(capPosToolResult({ proposalId: p.id, summary, waiting: pendingConfirmation, ...extra }));
+  return JSON.stringify(capPosToolResult({ proposalId: p.id, summary: summaryHead(summary), waiting: pendingConfirmation, ...extra }));
 }
 const LIST_MAX = 10; // POS P3.9 ▸ fix1 N5 ◂
 

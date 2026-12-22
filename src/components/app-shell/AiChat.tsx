@@ -54,6 +54,9 @@ export function AiChat({ seed = null }: { seed?: { text: string; n: number } | n
   const [busyId, setBusyId] = useState<string | null>(null);
   // การ์ด destructive ที่ถูก "arm" ไว้ (กดยืนยันชั้นแรกแล้ว รอกดชั้นสอง)
   const [armedId, setArmedId] = useState<string | null>(null);
+  // เหตุที่ยืนยันไม่ผ่าน ต่อการ์ด (ข้อเสนอ/แผนที่ยังรออยู่) — แสดงบนการ์ดใบนั้น ไม่ใช่ท้ายส่วนที่เลื่อน
+  const [cardNotes, setCardNotes] = useState<Record<string, string>>({});
+  const noteCard = (id: string, note: string) => setCardNotes((n) => ({ ...n, [id]: note }));
   // ACC T7.6 ▸ ช่องติ๊กรับทราบคำเตือนต่อการ์ด (คนติ๊กเท่านั้น — เลขาติ๊กแทนไม่ได้) ◂
   const [acks, setAcks] = useState<Record<string, string[]>>({});
   // feedback 👍👎 ใต้คำตอบ AI — เก็บ id ที่ให้ feedback แล้ว (กันกดซ้ำ) + ช่องหมายเหตุ 👎 ที่เปิดอยู่
@@ -207,6 +210,7 @@ export function AiChat({ seed = null }: { seed?: { text: string; n: number } | n
     if (p.risk === "DESTRUCTIVE" && armedId !== p.id) {
       // จังหวะแรก — arm ไว้ (ยังไม่ยิง server) เปลี่ยนปุ่มเป็น "แน่ใจนะ? ลบถาวร"
       setArmedId(p.id);
+      noteCard(p.id, "");
       setError(null);
       setNotice(null);
       return;
@@ -216,6 +220,7 @@ export function AiChat({ seed = null }: { seed?: { text: string; n: number } | n
 
   function doConfirm(id: string, confirm2x: boolean) {
     setBusyId(id);
+    noteCard(id, "");
     setError(null);
     setNotice(null);
     startTransition(async () => {
@@ -233,7 +238,7 @@ export function AiChat({ seed = null }: { seed?: { text: string; n: number } | n
         const ws = res.warnings ?? [];
         updateProposals((ps) => ps.map((p) => (p.id === id ? { ...p, fence: { irreversible: p.fence?.irreversible ?? null, batch: p.fence?.batch ?? null, amountSatang: p.fence?.amountSatang ?? 0, warnings: ws } } : p)));
         setArmedId(null);
-        setError(res.note);
+        noteCard(id, res.note);
         setBusyId(null);
         return;
       }
@@ -243,7 +248,8 @@ export function AiChat({ seed = null }: { seed?: { text: string; n: number } | n
       if (res.ok) {
         setNotice(res.note);
         emitProposalDone(1); // ACC T7.9 ▸ การ์ดบนหน้าโหลดใหม่เอง (ไม่ต้องรีโหลดหน้า) ◂
-      } else setError(res.note);
+      } else if (res.closed) setError(res.note);
+      else noteCard(id, res.note);
       setBusyId(null);
     });
   }
@@ -270,6 +276,7 @@ export function AiChat({ seed = null }: { seed?: { text: string; n: number } | n
       }
       const done = new Set(res.items.filter((i) => i.ok).map((i) => i.id));
       updateProposals((ps) => ps.filter((p) => !done.has(p.id)));
+      setCardNotes((n) => ({ ...n, ...Object.fromEntries(res.items.filter((i) => !i.ok).map((i) => [i.id, i.note])) }));
       setArmedId(null);
       emitProposalDone(done.size); // ACC T7.9 ◂
       // ACC T7c ▸ ใบที่ไม่ได้ทำเพราะขึ้นกับใบที่ล้ม — บอกชื่อใบและเหตุผลในข้อความผล (ใบยังรอยืนยันบนการ์ด) ◂
@@ -300,6 +307,7 @@ export function AiChat({ seed = null }: { seed?: { text: string; n: number } | n
     if (busyId) return;
     if (p.hasDestructive && armedId !== p.id) {
       setArmedId(p.id);
+      noteCard(p.id, "");
       setError(null);
       setNotice(null);
       return;
@@ -309,6 +317,7 @@ export function AiChat({ seed = null }: { seed?: { text: string; n: number } | n
 
   function doConfirmPlan(id: string, confirm2x: boolean) {
     setBusyId(id);
+    noteCard(id, "");
     setError(null);
     setNotice(null);
     startTransition(async () => {
@@ -322,7 +331,8 @@ export function AiChat({ seed = null }: { seed?: { text: string; n: number } | n
       if (res.ok || res.closed) setPlans((ps) => ps.filter((p) => p.id !== id)); // แผนที่ยังรออยู่คงการ์ดไว้ (แบบเดียวกับข้อเสนอ)
       setArmedId((a) => (a === id ? null : a));
       if (res.ok) setNotice(res.note);
-      else setError(res.note);
+      else if (res.closed) setError(res.note);
+      else noteCard(id, res.note);
       setBusyId(null);
     });
   }
@@ -572,6 +582,9 @@ export function AiChat({ seed = null }: { seed?: { text: string; n: number } | n
                 })}
               </div>
             )}
+            {cardNotes[p.id] && (
+              <p role="alert" data-testid="ai-card-note" className="mt-2 break-words text-sm text-[color:var(--color-danger)]">{cardNotes[p.id]}</p>
+            )}
             <div className="mt-3 flex gap-2">
               <button
                 type="button"
@@ -634,6 +647,9 @@ export function AiChat({ seed = null }: { seed?: { text: string; n: number } | n
                 </li>
               ))}
             </ol>
+            {cardNotes[pl.id] && (
+              <p role="alert" data-testid="ai-card-note" className="mt-2 break-words text-sm text-[color:var(--color-danger)]">{cardNotes[pl.id]}</p>
+            )}
             <div className="mt-3 flex gap-2">
               <button
                 type="button"

@@ -29,6 +29,7 @@ const actorMod = await import("@/lib/ai/actor");
 const rules = await import("@/lib/ai/secretary/access-rules");
 const owner = await import("@/lib/ai/conversation-owner");
 const tck = await import("@/lib/ai/tool-call-key");
+const { summaryHead } = await import("@/lib/ai/summary-head");
 
 type Sev = "CRITICAL" | "MAJOR" | "MINOR";
 const cks: { id: string; ok: boolean; sev: Sev }[] = [];
@@ -258,6 +259,8 @@ try {
   const exec = (m: Mem, userId: string, id: string, confirm2x = true) => props.executeProposal(m as never, { tenantId: T }, id, { userId, confirm2x });
   const status = async (id: string) => (await prisma.aiProposal.findFirst({ where: { id } }))?.status;
   const P = (out: string) => String(J(out).proposalId ?? "");
+  // สรุปเต็ม = แถวข้อเสนอ (การ์ดที่คนอนุมัติอ่าน) — คำตอบถึงโมเดลเป็นหัวสั้น
+  const cardSummary = async (out: string) => (await prisma.aiProposal.findFirst({ where: { id: P(out) }, select: { summary: true } }))?.summary ?? "";
   // ข้อเสนอที่ใส่ payload เอง (จำลองข้อเสนอเก่า/ข้อเสนอที่ชี้แถวต้องห้าม) ในบทสนทนาของคนกด
   const craft = async (actor: ReturnType<typeof actorMod.aiMemberActor>, kind: string, payload: Record<string, unknown>) =>
     (await props.createProposal({ tenantId: T }, { conversationId: await convFor(actor), kind: kind as never, summary: "qc", payload })).id;
@@ -299,7 +302,7 @@ try {
   for (const h of happy) {
     const out = await run(ownerA, h.tool, h.args);
     const id = P(out);
-    const summary = String(J(out).summary ?? "");
+    const summary = await cardSummary(out);
     const x = id ? await exec(OWNER_M, A.ownerId, id) : { ok: false, note: out };
     const ok = !!id && x.ok && (await h.check()) && (await status(id)) === "EXECUTED" && (!h.summaryHas || summary.includes(h.summaryHas));
     proposalOf[h.tool] = id;
@@ -516,7 +519,7 @@ try {
     const okPostX = await exec(OWNER_M, A.ownerId, P(okPost));
     const posted = await prisma.meetingMessage.findFirst({ where: { channelId: A.pub, body: { startsWith: "FULLPOST-" } }, select: { body: true } });
     chk("W8.1", `meeting_post_message: เกิน ${MAX} ตัวอักษร = ปฏิเสธ · เต็มเพดาน = การ์ดมีข้อความครบ และที่โพสต์ = บนการ์ด`,
-      isErr(longPost) && [...fullBody].length <= MAX && String(J(okPost).summary ?? "").includes(fullBody) && okPostX.ok && posted?.body === fullBody,
+      isErr(longPost) && [...fullBody].length <= MAX && (await cardSummary(okPost)).includes(fullBody) && String(J(okPost).summary) === summaryHead(await cardSummary(okPost)) && okPostX.ok && posted?.body === fullBody,
       "ตามนั้น", `${longPost.slice(0, 100)} | ${okPost.slice(0, 80)} | ${JSON.stringify(okPostX).slice(0, 100)}`);
     const xLong = await craft(ownerA, "meeting_post", { systemId: A.meetSys, channelId: A.pub, body: `CRAFTLONG${"k".repeat(MAX)}` });
     const xLongX = await exec(OWNER_M, A.ownerId, xLong);
@@ -528,7 +531,7 @@ try {
     const kbOk = await run(ownerA, "kb_update_article", { articleId: art.id, body: kbBody });
     const kbOkX = await exec(OWNER_M, A.ownerId, P(kbOk));
     chk("W8.3", `kb_update_article: เกิน ${MAX} = ปฏิเสธ · การ์ดมีเนื้อหาใหม่ครบ = ที่เขียนลงบทความ`,
-      isErr(kbLong) && String(J(kbOk).summary ?? "").includes(kbBody) && kbOkX.ok && (await prisma.kbArticle.findUnique({ where: { id: art.id } }))?.body === kbBody,
+      isErr(kbLong) && (await cardSummary(kbOk)).includes(kbBody) && String(J(kbOk).summary) === summaryHead(await cardSummary(kbOk)) && kbOkX.ok && (await prisma.kbArticle.findUnique({ where: { id: art.id } }))?.body === kbBody,
       "ตามนั้น", `${kbLong.slice(0, 100)} | ${kbOk.slice(0, 80)} | ${JSON.stringify(kbOkX).slice(0, 100)}`);
     const kbPhone = await run(ownerA, "kb_update_article", { articleId: art.id, body: "ติดต่อคุณสมชาย โทร 081-234-5678" });
     const kbMail = await run(ownerA, "kb_update_article", { articleId: art.id, title: "ส่งไปที่ somchai@example.com" });

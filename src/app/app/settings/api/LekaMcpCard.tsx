@@ -4,6 +4,7 @@
 //   เปิด/ปิด MCP ต่อคีย์ · ที่อยู่ปลายทางให้คัดลอก · วิธีต่อสั้น ๆ — แบบเดียวกับการ์ด MCP ของหน้าการเชื่อมต่อบัญชี (components/account-v2/McpCard.tsx)
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
+import { useInApp } from "@/lib/ui/use-in-app";
 
 export type LekaMcpKeyView = { id: string; name: string; prefix: string; revoked: boolean; enabled: boolean; general: boolean; scopeLabel: string; accountManaged?: boolean };
 
@@ -28,6 +29,7 @@ export function LekaMcpCard({
   oauthEndpoint?: string | null;
 }) {
   const router = useRouter();
+  const inApp = useInApp(); // ในแอปไม่มีแผงผู้ช่วยของเว็บ (AppShell) และไม่มีข้อความไปกล่องรออนุมัติของแอป ⇒ บอกทางแทนปุ่ม
   const [busy, start] = useTransition();
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [copied, setCopied] = useState<string | null>(null);
@@ -55,15 +57,19 @@ export function LekaMcpCard({
   return (
     <div className="flex flex-col gap-4" data-testid="leka-mcp-card">
       <p className={helpCls}>
-        เชื่อมผู้ช่วย AI ที่คุณใช้อยู่ (เช่น Claude หรือ ChatGPT) เข้ากับเลขาของร้าน — ผู้ช่วยอ่านข้อมูลได้ตามสิทธิ์ของคีย์และระบบที่ร้านเปิดไว้
+        เชื่อมผู้ช่วย AI ที่คุณใช้อยู่ (เช่น Claude หรือ ChatGPT) เข้ากับเลขาของร้าน — ผู้ช่วยอ่านข้อมูลได้ตามสิทธิ์ที่คุณให้และระบบที่ร้านเปิดไว้
         ส่วนงานที่จะเปลี่ยนข้อมูลทุกอย่างเป็น &quot;ข้อเสนอ&quot; ที่คนในร้านต้องกดยืนยันในแอปเลขาก่อนเสมอ ผู้ช่วยภายนอกแก้ข้อมูลเองไม่ได้
       </p>
       {pendingCount > 0 && (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[color:var(--color-ink)] p-3 text-sm" data-testid="leka-mcp-pending">
           <span>ข้อเสนอจากผู้ช่วยภายนอก รอยืนยัน {pendingCount} รายการ</span>
-          <button type="button" className="btn btn-primary btn-sm min-h-[36px]" onClick={() => window.dispatchEvent(new CustomEvent("app:ai-open"))} data-testid="leka-mcp-pending-open">
-            เปิดแผงผู้ช่วยเพื่อยืนยัน
-          </button>
+          {inApp ? (
+            <span className={helpCls} data-testid="leka-mcp-pending-inapp">ไปที่หน้าเลขาในแอป แล้วเปิดกล่องรออนุมัติเพื่อยืนยัน</span>
+          ) : (
+            <button type="button" className="btn btn-primary btn-sm min-h-[36px]" onClick={() => window.dispatchEvent(new CustomEvent("app:ai-open"))} data-testid="leka-mcp-pending-open">
+              เปิดแผงผู้ช่วยเพื่อยืนยัน
+            </button>
+          )}
         </div>
       )}
       {msg && (
@@ -177,7 +183,7 @@ export function LekaMcpCard({
         </pre>
       </div>
       <ul className={`${helpCls} flex list-disc flex-col gap-1 pl-4`}>
-        <li>ข้อเสนอจากผู้ช่วยภายนอก: เจ้าของร้านเปิดแอปเลขา ไปที่กล่องรออนุมัติ แล้วกดอนุมัติหรือตีกลับ (รายการมีป้าย &quot;จากผู้ช่วยภายนอก · ชื่อคีย์&quot;) · ข้อเสนอหมดอายุใน 24 ชั่วโมง</li>
+        <li>ข้อเสนอจากผู้ช่วยภายนอก: เจ้าของร้านเปิดแอปเลขา ไปที่กล่องรออนุมัติ แล้วกดอนุมัติหรือตีกลับ (รายการมีป้าย &quot;จากผู้ช่วยภายนอก&quot; ตามด้วยชื่อที่ตั้งไว้) · ข้อเสนอหมดอายุใน 24 ชั่วโมง</li>
         <li>อยากให้ผู้ช่วยเห็นเครื่องมือน้อยลง: ต่อท้ายที่อยู่ด้วย <code>?skills=booking,chat</code> (เฉพาะบางระบบ) หรือ <code>?mode=read</code> (อ่านอย่างเดียว) — เป็นความสะดวกให้ AI เห็นน้อยลงเท่านั้น ไม่ใช่การจำกัดสิทธิ์ (คนที่ถือคีย์ละตัวกรองได้) · จะจำกัดจริงให้ใช้สิทธิ์ของคีย์และระดับผู้ช่วยต่อระบบ</li>
         <li>ถ้าผู้ช่วยทำไม่ได้หรือเจอปัญหา ผู้ช่วยจะแจ้งทีมเลขาให้เองพร้อมเลขเรื่อง — ระบบบันทึกการเรียกแต่ละครั้งไว้ (ปิดบังชื่อคน ที่อยู่ เบอร์ อีเมล และเลขบัตรก่อนเก็บ · ข้อความค้นหา/เนื้อความเก็บแค่ความยาว)</li>
         {!oauthEndpoint && <li>ตอนนี้ยังเชื่อมแบบเข้าสู่ระบบ (ไม่ใช้คีย์) ไม่ได้ เพราะระบบยังไม่ได้ตั้งที่อยู่หลักของเว็บ — ใช้คีย์ API ไปก่อน</li>}
