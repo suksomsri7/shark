@@ -51,7 +51,6 @@ import {
   type PortalRowMoney,
 } from "./portal-core";
 import { identityPublicByIds } from "./entry";
-import { agentDevAccountOf, agentDevSwitchesOf } from "./entry"; // TRIPS A2.4c ◂
 import { agentMediaListOf, type AgentMediaItem } from "./media"; // TRIPS A2.4a ◂
 import {
   PORTAL_ALERTS_MAX,
@@ -936,13 +935,15 @@ const quotaRowOf = (r: { title: { th: string; en: string }; localDate: string; s
   title: { th: r.title.th, en: r.title.en }, localDate: r.localDate, startTime: r.startTime, qty: r.qty, taken: r.taken, left: r.left, releaseAt: r.releaseAt ? r.releaseAt.toISOString() : null, released: r.released,
 });
 /** ข้อเท็จจริงของบัญชีสำหรับแผง (คิวรีเดียว): หน่วยอ้างอิง (แบบ refUnitOf ของใบแจ้งยอด) · ระดับ · ตัวตน · ชื่อตามกฎหมาย · ชื่อร้าน */
-type DeskFacts = { unitId: string | null; tierId: string | null; identityId: string | null; legalName: string; shopName: string };
+type DeskFacts = { unitId: string | null; devUnitId: string | null; tierId: string | null; identityId: string | null; legalName: string; shopName: string };
 async function deskFactsOf(s: PortalScope): Promise<DeskFacts> {
   const r = (await tenantDb({ tenantId: s.tenantId }).$queryRaw<DeskFacts[]>`
-    SELECT u."id" AS "unitId", a."tierId", a."identityId", a."legalName", t."name" AS "shopName" FROM "AgentAccount" a
+    SELECT u."id" AS "unitId", v."id" AS "devUnitId", a."tierId", a."identityId", a."legalName", t."name" AS "shopName" FROM "AgentAccount" a
       JOIN "Tenant" t ON t."id" = a."tenantId"
       LEFT JOIN LATERAL (SELECT bu."id" FROM "BusinessUnit" bu WHERE bu."tenantId" = a."tenantId" AND (bu."id" = ANY(a."unitIds") OR bu."type"::text = 'TRIPS')
         ORDER BY (bu."id" = ANY(a."unitIds")) DESC, bu."id" ASC LIMIT 1) u ON true
+      LEFT JOIN LATERAL (SELECT bu."id" FROM "BusinessUnit" bu WHERE bu."tenantId" = a."tenantId" AND (bu."id" = ANY(a."unitIds") OR bu."type"::text IN ('TRIPS', 'TICKET'))
+        ORDER BY (bu."id" = ANY(a."unitIds")) DESC, bu."id" ASC LIMIT 1) v ON true
     WHERE a."id" = ${s.agentAccountId} AND a."tenantId" = ${s.tenantId}`)[0];
   return r ?? halt("NOT_FOUND");
 }
@@ -950,8 +951,19 @@ async function deskFactsOf(s: PortalScope): Promise<DeskFacts> {
 async function termDaysOf(s: PortalScope, ref: DeskFacts, now: Date): Promise<number | null> {
   if (!ref.unitId) return null;
   const r = await resolveSettings({ tenantId: s.tenantId }, ["agency.money.creditTermDays"], { unitId: ref.unitId, agentId: s.agentAccountId, ...(ref.tierId ? { agentTierId: ref.tierId } : {}) }, now);
-  const term = Number(r["agency.money.creditTermDays"]?.value);
-  return Number.isInteger(term) && term > 0 ? term : 15;
+  return termOf(r["agency.money.creditTermDays"]?.value);
+}
+const termOf = (v: unknown): number => (Number.isInteger(Number(v)) && Number(v) > 0 ? Number(v) : 15);
+/**
+ * TRIPS A2.4c ▸ ค่าตั้งของแผงสำหรับ OWNER/ADMIN ในชุดคิวรีเดียว (งบคิวรี §2.8): เทอมเครดิต (ผล = termDaysOf) + สวิตช์คีย์ API/webhook
+ * สวิตช์ใช้หน่วยอ้างอิงเดียวกับประตูคีย์/ฮุค (entry.agentDevAccountOf: TRIPS หรือ TICKET) · ไม่มีหน่วย/ค่าเสีย ⇒ ปิด ◂
+ */
+async function deskConfigOf(s: PortalScope, f: DeskFacts, now: Date): Promise<{ termDays: number | null; dev: { api: boolean; webhook: boolean } }> {
+  const refs = (unitId: string) => ({ unitId, agentId: s.agentAccountId, ...(f.tierId ? { agentTierId: f.tierId } : {}) });
+  const devUnit = f.devUnitId ?? f.unitId;
+  if (!devUnit) return { termDays: null, dev: { api: false, webhook: false } };
+  const [term, dev] = await resolveSettingsMany({ tenantId: s.tenantId }, ["agency.money.creditTermDays", "agency.api.enabled", "agency.webhook.enabled"], [refs(f.unitId ?? devUnit), refs(devUnit)], now);
+  return { termDays: f.unitId ? termOf(term?.["agency.money.creditTermDays"]?.value) : null, dev: { api: dev?.["agency.api.enabled"]?.value === true, webhook: dev?.["agency.webhook.enabled"]?.value === true } };
 }
 /** การจองที่รอร้านรับยอดส่ง (HOLD ∧ PAY_NOW ∧ hold ยังไม่หมดเวลา · มติเพิ่ม) · Σ คอลัมน์ netToShopSatang — คิวรีเดียว */
 async function payNowPendingOf(s: PortalScope, now: Date): Promise<{ count: number; remitSatang: number }> {
@@ -991,6 +1003,7 @@ export async function portalDeskOf(s: PortalScope, input: unknown, opts?: Portal
     const z0 = { tz: q.tz };
     const facts = await deskFactsOf(s);
     const sales = s.role === "SALES";
+    const cfg = s.role === "OWNER" || s.role === "ADMIN" ? await deskConfigOf(s, facts, now) : null; // TRIPS A2.4c ◂
     const mm = h.mm;
     let money: Record<string, unknown> | null = null;
     let statement: Record<string, unknown> | null = null;
@@ -1004,7 +1017,7 @@ export async function portalDeskOf(s: PortalScope, input: unknown, opts?: Portal
         const credit = mm.method === "CREDIT";
         money = {
           method: mm.method, creditLeftSatang: mm.creditLeftSatang, creditLimitSatang: mm.creditLimitSatang, balanceSatang: mm.balanceSatang, overdue: mm.overdue,
-          usedSatang: mm.balanceSatang, usedBp: portalUsedBpOf(mm.method, mm.balanceSatang, mm.creditLimitSatang), termDays: credit ? await termDaysOf(s, facts, now) : null,
+          usedSatang: mm.balanceSatang, usedBp: portalUsedBpOf(mm.method, mm.balanceSatang, mm.creditLimitSatang), termDays: credit ? (cfg ? cfg.termDays : await termDaysOf(s, facts, now)) : null,
           payNowPending: await payNowPendingOf(s, now),
         };
         if (credit) {
@@ -1025,18 +1038,10 @@ export async function portalDeskOf(s: PortalScope, input: unknown, opts?: Portal
     }
     let alerts: PortalDeskAlert[] | null = null;
     if (s.role !== "ACCOUNTING") alerts = (await alertsCoreOf(s, now)).items.map(portalDeskAlertOf);
-    // TRIPS A2.4c ▸ ทางเข้าหน้านักพัฒนา: OWNER/ADMIN เท่านั้น (อื่น = null) · สองสวิตช์ resolve ครั้งเดียว ◂
-    let dev: { api: boolean; webhook: boolean } | null = null;
-    if (s.role === "OWNER" || s.role === "ADMIN") {
-      const da = await agentDevAccountOf(s.tenantId, s.agentAccountId);
-      if (!da) return halt("NOT_FOUND");
-      const sw = await agentDevSwitchesOf(s.tenantId, s.agentAccountId, da, ["agency.api.enabled", "agency.webhook.enabled"], new Date());
-      dev = { api: sw["agency.api.enabled"], webhook: sw["agency.webhook.enabled"] };
-    }
     return {
       ok: true as const,
       tz: z0.tz,
-      dev,
+      dev: cfg?.dev ?? null, // TRIPS A2.4c ▸ ทางเข้าหน้านักพัฒนา (OWNER/ADMIN · อื่น = null) ◂
       period: h.home.period,
       sales: h.home.sales,
       commission: { ...h.home.commission, awaitingSatang: h.sum.awaitingSatang },
