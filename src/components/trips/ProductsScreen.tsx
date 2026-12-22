@@ -94,6 +94,7 @@ export default function ProductsScreen({ unitSlug, list, editor, filters, import
                       <Pill shape={statusShape(it.status)} status={it.status}>
                         {statusTh(it.status)}
                       </Pill>
+                      {it.supplier ? <Pill shape="dashed" testid="trips-product-supplier">{t("suppliers.badge.full")}</Pill> : null}
                       {[
                         it.summary.optionName ?? (it.summary.boats.length ? it.summary.boats.join(" · ") : null),
                         it.summary.capacity !== null ? t("products.seats", { n: it.summary.capacity }) : null,

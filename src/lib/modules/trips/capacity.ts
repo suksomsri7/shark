@@ -107,6 +107,8 @@ export const REASON_TH: Record<string, string> = {
   BELOW_USED: "ลดโควตาต่ำกว่าที่ขาย/ถืออยู่ไม่ได้",
   QUOTA_ONLY: "รอบนี้มีโควตาของเอเจนซี่ค้างอยู่ ต้องคืนโควตาก่อน",
   EXTEND_STAFF_ONLY: "ต่ออายุที่ถือได้เฉพาะร้าน",
+  // TRIPS S1.1c ▸ m2: เหตุของด่านกันขายสินค้าผู้ให้บริการ (แนบเฉพาะผู้เรียก STAFF · S1.2 ถอด) ◂
+  SUPPLIER_NOT_WIRED: "สินค้าของผู้ให้บริการยังขายไม่ได้จนกว่าระบบส่งคำขอจองจะพร้อม",
   // TRIPS L1.3a1 ▸ ด่านโหมดเตียง (มติ M5) ◂
   BERTH_MODE: "ทริปนี้ขายเป็นเตียงตามผังเรือ ยังจองแบบนับที่นั่งไม่ได้",
   // TRIPS L1.4a1a ▸ แกนตัวนับเตียง (ใบ L1.4 §2.5) ◂
@@ -1004,6 +1006,8 @@ async function countCap(tx: Tx, tenantId: string, capKeyHash: string, clock: Clo
 }
 
 // ═══════════════════════ สินค้า (r2 ข้อ 4) ═══════════════════════
+/** TRIPS S1.1c ▸ m2: เหตุ SUPPLIER_NOT_WIRED บอกเฉพาะพนักงาน (จอร้านแปลเป็นข้อความได้) — สาธารณะ/เอเจนซี่/งานระบบ ⇒ ไม่มี details (รูปคำตอบเดิม) ◂ */
+export const supplierGateDetails = (c: { actor: { kind: string } }, code: string): { reason: string } | undefined => (c.actor.kind === "STAFF" && code === "SUPPLIER_NOT_WIRED" ? { reason: code } : undefined);
 /** A1.4a2 P4: เอเจนซี่ใช้กติกาสินค้าเดียวกับ PUBLIC (เห็น/ถือได้เฉพาะสินค้าที่เปิดขาย) */
 const publicRule = (c: Ctx) => isPublic(c) || c.actor.kind === "AGENT";
 /**
@@ -1015,7 +1019,7 @@ async function productGateInTx(tx: Tx, g: Gate, c: Ctx, d: { productId: string; 
     const p = await assertProductSellableInTx(tx, { tenantId: g.tenantId, unitId: g.unitId, productId: d.productId, optionId: d.optionId }, { forSale: true }); // S1.1a1 ทางถือที่
     if (publicRule(c) && p.status !== "ACTIVE") throw new CapacityAbort("NOT_FOUND");
   } catch (e) {
-    if (e instanceof TripProductNotSellableError) throw new CapacityAbort(publicRule(c) || e.code === "NOT_FOUND" ? "NOT_FOUND" : "SLOT_CLOSED");
+    if (e instanceof TripProductNotSellableError) throw new CapacityAbort(publicRule(c) || e.code === "NOT_FOUND" ? "NOT_FOUND" : "SLOT_CLOSED", supplierGateDetails(c, e.code));
     throw e;
   }
 }
@@ -2156,7 +2160,7 @@ export async function joinWaitlistTx(tx: Tx, g: Gate, c: Ctx, v: { departureId: 
     if (again) return { id: again.id, duplicated: true };
     throw new CapacityAbort("STATE_CONFLICT");
   }
-  if (inserted === 0) throw new CapacityAbort(publicRule(c) ? "NOT_FOUND" : "SLOT_CLOSED"); // S1.1a1 r1: สินค้าผู้ให้บริการ (S1.2 ถอด)
+  if (inserted === 0) throw new CapacityAbort(publicRule(c) ? "NOT_FOUND" : "SLOT_CLOSED", supplierGateDetails(c, "SUPPLIER_NOT_WIRED")); // S1.1a1 r1: สินค้าผู้ให้บริการ (S1.2 ถอด)
   await audit(tx, g, c, "trips.waitlist.join", "TripWaitlist", id, { departureId: d.id, qty: v.qty });
   return { id, duplicated: false };
 }

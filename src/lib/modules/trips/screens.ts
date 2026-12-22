@@ -190,6 +190,8 @@ export type ProductListItemVM = {
   productType: string;
   status: string;
   title: string;
+  /** S1.1c m5: สินค้าของผู้ให้บริการ (ป้าย "ยังขายไม่ได้" จน S1.2) */
+  supplier: boolean;
   /** ตัวเลือกแรกที่เปิด · เรือของกฎรอบ · ที่นั่ง/รอบ · จำนวนตัวเลือกที่เปิด (คอมโพเนนต์จัดคำ) */
   summary: { optionName: string | null; boats: string[]; capacity: number | null; activeOptions: number };
   capacity: number | null;
@@ -228,7 +230,7 @@ export async function loadProductListVM(ctx: TripsScreenCtx, input: unknown, opt
   const ids = matched.slice(0, TRIPS_PRODUCT_LIST_CAP).map((r) => r.id);
   const [rows, options, scheds] = await Promise.all([
     ids.length
-      ? g.db.tripProduct.findMany({ where: { tenantId: g.tenantId, unitId: g.unitId, id: { in: ids } }, select: { id: true, slug: true, productType: true, status: true, title: true, body: true, meetingPoint: true, disclosure: true } })
+      ? g.db.tripProduct.findMany({ where: { tenantId: g.tenantId, unitId: g.unitId, id: { in: ids } }, select: { id: true, slug: true, productType: true, sourceKind: true, status: true, title: true, body: true, meetingPoint: true, disclosure: true } })
       : Promise.resolve([]),
     ids.length
       ? g.db.tripOption.findMany({ where: { tenantId: g.tenantId, unitId: g.unitId, productId: { in: ids } }, orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }, { id: "asc" }], select: { id: true, productId: true, name: true, active: true, durationMin: true, nights: true } })
@@ -258,6 +260,7 @@ export async function loadProductListVM(ctx: TripsScreenCtx, input: unknown, opt
       productType: r.productType,
       status: r.status,
       title: title.th ?? "",
+      supplier: r.sourceKind === "SUPPLIER",
       summary: { optionName: first ? (i18nOf(first.name).th ?? null) : null, boats: sched ? resourcesOf(sched.resourceIds, res).boats : [], capacity: sched?.capacity ?? null, activeOptions: opts.filter((o) => o.active).length },
       capacity: sched?.capacity ?? null,
       prospectus: b?.enabled ? { done: b.done, total: b.total } : null,
@@ -466,6 +469,8 @@ export async function loadProductEditorVM(ctx: TripsScreenCtx, input: unknown, o
     g.db.tripExtra.findMany({ where: { tenantId, unitId, productId: null }, orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }, { id: "asc" }] }),
     resolveSettings({ tenantId }, [LINE_DEFAULTS_KEY, CHILD_BAND_KEY, ...APPLIED_KEYS], { unitId, productId: prod.id }, now),
   ]);
+  // S1.1c M1: มีราคาทุนตั้งไว้ ⇒ สกุลล็อก (เงื่อนไขเดียวกับ updateProduct · ไม่มีตัวเลขทุน)
+  const costed = prod.sourceKind === "SUPPLIER" && (await g.db.tripSupplierCost.findFirst({ where: { tenantId, unitId, productId: prod.id }, select: { id: true } })) !== null;
   const depPriceIds = [...new Set(depPriceRows.map((r) => r.departureId).filter((x): x is string => typeof x === "string"))];
   // รอบที่มีราคาเฉพาะรอบ: อนาคตเท่านั้น · เรียงเวลา · ไม่เกินเพดาน (เกิน ⇒ departuresTruncated)
   const pricedWhere = { tenantId, unitId, productId: prod.id, id: { in: depPriceIds }, status: { not: "CANCELLED" }, startsAt: { gte: now } };
@@ -771,7 +776,7 @@ export async function loadProductEditorVM(ctx: TripsScreenCtx, input: unknown, o
       showSeatCounts,
       readOnly: archived || !canEdit,
       showCurrency: prod.productType === "LIVEABOARD",
-      currencyLocked: prod.publishedAt !== null || priceCount > 0,
+      currencyLocked: prod.publishedAt !== null || priceCount > 0 || costed,
       canOpenSettings: g.canAny(SETTINGS_ANY),
     },
     options,

@@ -144,6 +144,8 @@ export type CalendarProductVM = {
   titleEn: string | null;
   productType: string;
   deepDive: boolean;
+  /** S1.1c m5: สินค้าของผู้ให้บริการ (ป้าย "ยังขายไม่ได้" จน S1.2) */
+  supplier: boolean;
   status: string;
   header: { boats: string[]; vans: number; guides: number; capacity: number | null; minPax: number | null; unitWord: "SEAT" | "BERTH" };
   nextTrip: { departureId: string; localDate: string; endDate: string; capacity: number; sold: number; held: number } | null;
@@ -314,7 +316,7 @@ export async function loadDepartureCalendarVM(ctx: TripsScreenCtx, input: unknow
   // ── สินค้า (ไม่ ARCHIVED · ตัวกรอง · เรียง TOUR → LIVEABOARD → ATTRACTION แล้ว createdAt, id · เพดาน) ──
   const typeWhere = filter === "tour" ? { productType: "TOUR", deepDive: false } : filter === "dive" ? { deepDive: true } : {};
   const baseWhere = { tenantId: g.tenantId, unitId: g.unitId, status: { not: "ARCHIVED" }, ...typeWhere };
-  const PRODUCT_SELECT = { id: true, title: true, productType: true, deepDive: true, status: true } as const;
+  const PRODUCT_SELECT = { id: true, title: true, productType: true, sourceKind: true, deepDive: true, status: true } as const;
   const [productsTotal, ...byType] = await Promise.all([
     g.db.tripProduct.count({ where: baseWhere }),
     ...TYPE_ORDER.map((t) => g.db.tripProduct.findMany({ where: { ...baseWhere, productType: t }, orderBy: [{ createdAt: "asc" }, { id: "asc" }], take: TRIPS_CALENDAR_PRODUCT_CAP, select: PRODUCT_SELECT })),
@@ -543,6 +545,7 @@ export async function loadDepartureCalendarVM(ctx: TripsScreenCtx, input: unknow
       titleEn: i18nEn(r.title),
       productType: r.productType,
       deepDive: r.deepDive,
+      supplier: r.sourceKind === "SUPPLIER",
       status: r.status,
       header: {
         boats: res.filter((x) => x.kind === "BOAT").map((x) => x.name),

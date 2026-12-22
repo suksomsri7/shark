@@ -10,7 +10,7 @@ import { z } from "zod";
 // ═══════════════ ชุดค่า/ขอบ (ตรงกับ CHECK ของ TripSupplierCost) ═══════════════
 export const SUPPLIER_COST_MODES = ["NET", "PCT_OF_RETAIL"] as const;
 export type SupplierCostMode = (typeof SUPPLIER_COST_MODES)[number];
-export const SUPPLIER_COST_LIMITS = { rowsMax: 200, valueMinorMax: 1_000_000_000, bpMax: 10_000 } as const;
+export const SUPPLIER_COST_LIMITS = { rowsMax: 200, valueMinorMax: 1_000_000_000, bpMax: 10_000, /** S1.1c m4: ปีเดินทาง (ค.ศ.) ไกลสุด = ปีปัจจุบัน + ค่านี้ (จับปี พ.ศ. ที่กรอกผิด) */ yearsAhead: 10 } as const;
 const BP = 10_000;
 
 // ═══════════════ ปัดเงิน (สำเนา trips/money-math.ts mulDivHalfUp · ห้าม import trips) ═══════════════
@@ -40,6 +40,10 @@ export function isYmd(s: unknown): s is string {
   const t = new Date(Date.UTC(y, m - 1, d));
   return t.getUTCFullYear() === y && t.getUTCMonth() === m - 1 && t.getUTCDate() === d;
 }
+
+/** S1.1c m4: ปี ค.ศ. สูงสุดของช่วงวันเดินทาง — จอได้ค่านี้จาก SupplierCostsView.travelYearMax (ไม่มีค่าคงที่ที่สอง) */
+export const supplierCostYearMax = (now: Date): number => now.getUTCFullYear() + SUPPLIER_COST_LIMITS.yearsAhead;
+const yearOver = (ymd: string | null, max: number): boolean => ymd !== null && Number(ymd.slice(0, 4)) > max;
 
 // ═══════════════ แถว (DTO = อินพุตของตัวคิด) ═══════════════
 /** แถวต้นทุนที่จอ/S1.2 เห็น — ไม่มี bp ต้นทุน (valueBp อยู่ในฐานเท่านั้น · ข้อพบ 9) */
@@ -184,6 +188,7 @@ export const SUPPLIER_COST_ERROR_CODES = [
   "CURRENCY_MISMATCH",
   "COST_OVERLAP",
   "COST_ROWS_LIMIT",
+  "COST_YEAR_RANGE",
   "BUSY",
 ] as const;
 export type SupplierCostErrorCode = (typeof SUPPLIER_COST_ERROR_CODES)[number];
@@ -197,9 +202,10 @@ export const SUPPLIER_COST_MESSAGES: Record<SupplierCostErrorCode, string> = {
   BAD_STATE: "สินค้านี้ไม่ใช่สินค้าของผู้ให้บริการที่ยังใช้อยู่ — ตั้งต้นทุนผู้ให้บริการไม่ได้",
   STATE_CONFLICT: "ต้นทุนของสินค้านี้ถูกแก้ไปแล้ว — โหลดหน้าใหม่แล้วลองอีกครั้ง",
   SUPPLIER_ARCHIVED: "ผู้ให้บริการรายนี้ถูกเก็บแล้ว — ล้างต้นทุนได้อย่างเดียว หรือคืนผู้ให้บริการก่อนตั้งต้นทุน",
-  CURRENCY_MISMATCH: "สกุลเงินของต้นทุนต้องเป็นสกุลเดียวกับสินค้า",
+  CURRENCY_MISMATCH: "สกุลเงินของต้นทุนต้องเป็นสกุลเดียวกับสินค้า — ถ้าสินค้าเพิ่งเปลี่ยนสกุล ให้โหลดหน้าใหม่แล้วใส่ค่าใหม่",
   COST_OVERLAP: "มีแถวต้นทุนซ้ำหรือช่วงวันเดินทางซ้อนกันในตัวเลือกและประเภทผู้เดินทางเดียวกัน — แก้แถวที่ชี้",
   COST_ROWS_LIMIT: "แถวต้นทุนเกินเพดานต่อสินค้า — รวมช่วงวันหรือแยกตัวเลือกให้น้อยลง",
+  COST_YEAR_RANGE: "ปีของช่วงวันเดินทางไกลเกินไป — ใช้ปี ค.ศ. (เช่น 2027 ไม่ใช่ 2570)",
   BUSY: "มีการแก้ไขต้นทุนพร้อมกันหลายรายการ — ลองอีกครั้งในอีกสักครู่",
 };
 export const supplierCostFail = (code: SupplierCostErrorCode, row?: number): SupplierCostFail =>
@@ -209,7 +215,8 @@ export const supplierCostFail = (code: SupplierCostErrorCode, row?: number): Sup
 const ID = z.string().min(1).max(100);
 export const GET_SUPPLIER_COSTS = z.strictObject({ unitId: ID, productId: ID });
 /** รูปคำสั่งชั้นนอก — แถวตรวจทีละแถวหลังด่านสิทธิ์/สินค้า/ผู้ให้บริการ (ชี้ row ได้) */
-export const SET_SUPPLIER_COSTS = z.strictObject({ unitId: ID, productId: ID, expectedKey: z.string().min(1).max(100), rows: z.array(z.unknown()) });
+/** currency (S1.1c M1) = สกุลสินค้าที่ผู้ส่งเห็นตอนกรอก — เทียบกับสกุลสินค้าใต้ล็อก (ครอบชุดว่าง) · ไม่ส่ง = ไม่เทียบ (ผู้เรียกในเครื่องเดิม) · จอส่งเสมอ */
+export const SET_SUPPLIER_COSTS = z.strictObject({ unitId: ID, productId: ID, expectedKey: z.string().min(1).max(100), rows: z.array(z.unknown()), currency: z.string().min(1).max(10).optional() });
 const INT_VALUE = z.number().int().min(0).max(SUPPLIER_COST_LIMITS.valueMinorMax);
 const INT_BP = z.number().int().min(0).max(SUPPLIER_COST_LIMITS.bpMax);
 const YMD = z.string().refine(isYmd);
@@ -238,8 +245,8 @@ export type NormalizedSupplierCostRow = {
   currency: string;
 };
 
-/** ตรวจ+แปลงแถวเข้า (ไม่แตะฐาน) · ลำดับ: เพดาน → รูปทีละแถว → สกุล → (ฐาน: ตัวเลือก/คน) → ซ้อน */
-export function normalizeSupplierCostRows(rows: readonly unknown[], productCurrency: string): { ok: true; rows: NormalizedSupplierCostRow[] } | SupplierCostFail {
+/** ตรวจ+แปลงแถวเข้า (ไม่แตะฐาน) · ลำดับ: เพดาน → รูปทีละแถว (+ เพดานปี yearMax) → สกุล → (ฐาน: ตัวเลือก/คน) → ซ้อน */
+export function normalizeSupplierCostRows(rows: readonly unknown[], productCurrency: string, yearMax: number): { ok: true; rows: NormalizedSupplierCostRow[] } | SupplierCostFail {
   if (rows.length > SUPPLIER_COST_LIMITS.rowsMax) return supplierCostFail("COST_ROWS_LIMIT");
   const out: NormalizedSupplierCostRow[] = [];
   for (let i = 0; i < rows.length; i++) {
@@ -252,6 +259,7 @@ export function normalizeSupplierCostRows(rows: readonly unknown[], productCurre
     const from = r.travelFrom ?? null;
     const to = r.travelTo ?? null;
     if (to !== null && (from === null || to < from)) return supplierCostFail("INVALID_INPUT", i);
+    if (yearOver(from, yearMax) || yearOver(to, yearMax)) return supplierCostFail("COST_YEAR_RANGE", i);
     out.push({ optionId: r.optionId ?? null, paxTypeId: r.paxTypeId ?? null, mode: r.mode, valueMinor: r.mode === "NET" ? vm : null, valueBp: r.mode === "PCT_OF_RETAIL" ? BP - (pct as number) : null, travelFrom: from, travelTo: to, currency: productCurrency });
   }
   for (let i = 0; i < rows.length; i++) {
@@ -298,6 +306,8 @@ export type SupplierCostsView = {
   supplierStatus: string;
   currency: string;
   key: string;
+  /** S1.1c m4: ปี ค.ศ. สูงสุดที่บริการรับในช่วงวันเดินทาง */
+  travelYearMax: number;
   canEdit: boolean;
   rows: SupplierCostRowDTO[];
   options: { id: string; name: unknown; active: boolean }[];

@@ -182,7 +182,7 @@ export type ProductListItem = {
   id: string;
   slug: string;
   productType: ProductType;
-  sourceKind: SourceKind; // TRIPS S1.1a1 ▸ ป้าย "ของผู้ให้บริการ" ในรายการ ◂
+  sourceKind: SourceKind; // TRIPS S1.1a1 ▸ ป้าย "ของผู้ให้บริการ" ในรายการ (จอรายการ/ปฏิทินใช้ supplier ของ ProductListItemVM · CalendarProductVM) ◂
   supplierId: string | null;
   status: ProductStatus;
   title: Localized;

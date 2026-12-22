@@ -64,6 +64,7 @@ import {
   reserveInTx,
   returnSoldInTx,
   sellFail,
+  supplierGateDetails,
   type CapacityPolicies,
   type Ctx,
   type Failure,
@@ -461,7 +462,7 @@ export async function lockProductsInTx(tx: Tx, sc: SellCtx, refs: readonly Produ
       const p = await assertProductSellableInTx(tx, { tenantId: sc.tenantId, unitId: sc.unitId, productId: r.productId, optionId: r.optionId }, { forSale: true }); // S1.1a1 ทางขาย
       if (pub && p.status !== "ACTIVE") throw new BookingAbort("NOT_FOUND");
     } catch (e) {
-      if (e instanceof TripProductNotSellableError) throw new BookingAbort(pub || e.code === "NOT_FOUND" ? "NOT_FOUND" : "SLOT_CLOSED");
+      if (e instanceof TripProductNotSellableError) throw new BookingAbort(pub || e.code === "NOT_FOUND" ? "NOT_FOUND" : "SLOT_CLOSED", supplierGateDetails(sc, e.code)); // S1.1c m2: เหตุเฉพาะ STAFF
       throw e;
     }
   }

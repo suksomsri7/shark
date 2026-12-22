@@ -22,6 +22,7 @@ import {
   supplierCostFail,
   supplierCostOverlapRow,
   supplierCostUnitOf,
+  supplierCostYearMax,
   type NormalizedSupplierCostRow,
   type SupplierCostExample,
   type SupplierCostFail,
@@ -35,6 +36,7 @@ type Ctx = { tenantId: string; actorUserId: string };
 type Opts = { now?: Date };
 type Res<T extends object> = Promise<({ ok: true } & T) | SupplierCostFail>;
 const TX_OPTS = { maxWait: 20_000, timeout: 30_000 } as const;
+const nowOf = (opts?: Opts): Date => (opts?.now instanceof Date && Number.isFinite(opts.now.getTime()) ? opts.now : new Date());
 const isFail = (x: unknown): x is SupplierCostFail => typeof x === "object" && x !== null && (x as { ok?: unknown }).ok === false;
 const isRec = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
@@ -111,7 +113,6 @@ async function productOf(db: Q, g: Gate, productId: string, lock: boolean): Prom
 // ═══════════════ ดู ═══════════════
 /** ต้นทุนของสินค้า + รายการตัวเลือก/ประเภทคน + ตัวอย่าง "ขาย ฿X · ทุน ฿Y · ร้านได้ ฿Z" ต่อแถว (จอ b2) — ต้องมีสิทธิ์ดูต้นทุน */
 export async function getSupplierCosts(ctx: Ctx, input: unknown, opts?: Opts): Res<SupplierCostsView> {
-  void opts;
   const g = await gate(ctx, input, "view");
   if (isFail(g)) return g;
   const p = GET_SUPPLIER_COSTS.safeParse(input);
@@ -155,6 +156,7 @@ export async function getSupplierCosts(ctx: Ctx, input: unknown, opts?: Opts): R
     supplierStatus: sup[0]?.status ?? "ARCHIVED",
     currency: prod.currency,
     key: keyOf(supplierId, rows),
+    travelYearMax: supplierCostYearMax(nowOf(opts)),
     canEdit: g.canEdit,
     rows: dtos,
     options: options.map((o) => ({ id: o.id, name: o.name, active: o.active })),
@@ -206,10 +208,9 @@ const dayOf = (ymd: string | null): Date | null => (ymd === null ? null : new Da
 // ═══════════════ ตั้ง (แทนทั้งชุด) ═══════════════
 /**
  * แทนชุดต้นทุนทั้งหมดของ (สินค้า, ผู้ให้บริการปัจจุบัน) ในธุรกรรมเดียว — ต้องมีสิทธิ์แก้ต้นทุน
- * ลำดับตรวจ: ctx/หน่วย → สิทธิ์ → รูปอินพุต → สินค้า → ผู้ให้บริการ (ARCHIVED + ชุดไม่ว่าง ⇒ SUPPLIER_ARCHIVED · ชุดว่างทำได้) → แถว → เนื้อหาเท่าเดิม (ok applied:false) → กุญแจ
+ * ลำดับตรวจ: ctx/หน่วย → สิทธิ์ → รูปอินพุต → สินค้า → ผู้ให้บริการ (ARCHIVED + ชุดไม่ว่าง ⇒ SUPPLIER_ARCHIVED · ชุดว่างทำได้) → สกุลที่ผู้ส่งเห็น (CURRENCY_MISMATCH) → แถว → เนื้อหาเท่าเดิม (ok applied:false) → กุญแจ
  */
 export async function setSupplierCosts(ctx: Ctx, input: unknown, opts?: Opts): Res<{ applied: boolean; key: string; rows: SupplierCostRowDTO[] }> {
-  void opts;
   const g = await gate(ctx, input, "edit");
   if (isFail(g)) return g;
   const parsed = SET_SUPPLIER_COSTS.safeParse(input);
@@ -231,7 +232,9 @@ export async function setSupplierCosts(ctx: Ctx, input: unknown, opts?: Opts): R
     const supplierId = prod.supplierId;
     if (sup[0].status !== "ACTIVE" && p.rows.length > 0) return supplierCostFail("SUPPLIER_ARCHIVED");
     // 4) แถว
-    const n = normalizeSupplierCostRows(p.rows, prod.currency);
+    // S1.1c M1: ผู้ส่งเห็นสกุลอื่น (สินค้าเปลี่ยนสกุลหลังเปิดจอ · รวมชุดว่าง) ⇒ ไม่เขียน — "800 USD" ห้ามกลายเป็น "800 THB"
+    if (p.currency !== undefined && p.currency !== prod.currency) return supplierCostFail("CURRENCY_MISMATCH");
+    const n = normalizeSupplierCostRows(p.rows, prod.currency, supplierCostYearMax(nowOf(opts)));
     if (isFail(n)) return n;
     const want = n.rows;
     const optIds = [...new Set(want.map((r) => r.optionId).filter((x): x is string => x !== null))];

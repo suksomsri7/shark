@@ -80,6 +80,16 @@ class Abort extends Error {
 function stop(code: AgencyErrorCode, reason?: string): never {
   throw new Abort(agencyFail(code, reason ? { reason } : {}));
 }
+/** TRIPS S1.1c ▸ m3 (มติผู้คุม: กันจน S1.2): เพิ่มโควตา/เปิดแม่แบบของสินค้าผู้ให้บริการไม่ได้ — รหัสเดิม BAD_STATE + เหตุ + ข้อความ ◂ */
+const SUPPLIER_QUOTA_MSG = "สินค้าของผู้ให้บริการยังขายไม่ได้ จึงยังให้โควตาเอเจนซี่ไม่ได้จนกว่าระบบส่งคำขอจองจะพร้อม";
+const stopSupplier = (): never => {
+  throw new Abort({ ...agencyFail("BAD_STATE", { reason: "SUPPLIER_NOT_WIRED" }), message: SUPPLIER_QUOTA_MSG });
+};
+/** แถวสินค้า FOR SHARE (ก่อนล็อกรอบ 1a — ลำดับเดียวกับทางขาย) ⇒ ชนกับ FOR UPDATE ของ trips setProductSupplier · true = ของผู้ให้บริการ */
+async function supplierProductInTx(tx: Tx, tenantId: string, productId: string): Promise<boolean> {
+  const p = await tx.$queryRaw<{ sourceKind: string }[]>`SELECT "sourceKind" FROM "TripProduct" WHERE "tenantId" = ${tenantId} AND "id" = ${productId} FOR SHARE`;
+  return p[0]?.sourceKind === "SUPPLIER";
+}
 const isRec = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const isPlain = (v: unknown): v is Record<string, unknown> => isRec(v) && (Object.getPrototypeOf(v) === Object.prototype || Object.getPrototypeOf(v) === null);
 function parseIn<T>(schema: z.ZodType<T>, raw: unknown): T {
@@ -237,6 +247,7 @@ export type MaterializeOpts = { aheadDays: number | null; actor: Actor; stop?: (
 /**
  * แม่แบบหนึ่งตัว: บัญชีต้องผ่าน agentAccountAdmits ณ หน่วยของสินค้า · ช่วง = [max(validFrom, วันนี้ของร้าน), min(validTo, วันนี้ + T8)] (บันทึก: ไม่เกิน aheadDays) ·
  * รอบ OPEN/GUARANTEED (+ตัวเลือกของแม่แบบ) ที่เอเจนซี่ยังไม่มีแถว ⇒ tx ละรอบ grantFromBlockInTx (releaseAt = เที่ยงคืนร้าน N วันก่อน · ≤ now ⇒ ข้าม) ·
+ * S1.1c m3: สินค้าของผู้ให้บริการ ⇒ ไม่สร้าง (ตรวจในธุรกรรมของแต่ละรอบ ใต้ล็อกแถวสินค้า · S1.2 ถอด) ·
  * ได้ไม่ครบ ⇒ audit agency.quota.partial (SYSTEM) ใน tx เดียวกันครั้งเดียว · deferredAfter = วันของรอบสุดท้ายที่สร้างทันทีเมื่อยังมีรอบเกินช่วง (ไม่มีรอบค้าง ⇒ null · H6)
  */
 export async function materializeBlockById(tenantId: string, blockId: string, now: Date, opts: MaterializeOpts): Promise<QuotaApplied & { failed: string[] }> {
@@ -274,11 +285,13 @@ export async function materializeBlockById(tenantId: string, blockId: string, no
     if (releaseAt.getTime() <= now.getTime()) continue;
     try {
       const x = await runTx(tenantId, async (tx) => {
+        if (await supplierProductInTx(tx, tenantId, prod.id)) return null;
         const v = unwrap(await t.grantFromBlockInTx(tx, ctx, { departureId: d.departureId, agentAccountId: acc.id, qtyWanted: b.qtyPerSlot, releaseAt: releaseAt.toISOString(), blockId: b.id }));
         if (v.allotmentId && !v.existed && v.granted < v.wanted)
           await audit(tx, { tenantId, unitId: prod.unitId, userId: null }, "agency.quota.partial", AUDIT_TARGET.allot, v.allotmentId, { departureId: d.departureId, blockId: b.id, granted: v.granted, wanted: v.wanted });
         return v;
       });
+      if (x === null) return out; // กลายเป็นสินค้าผู้ให้บริการ — หยุดทั้งแม่แบบ ไม่ใช่ข้อผิดของงาน
       if (!x.allotmentId || x.existed) continue;
       out.created++;
       last = d.localDate;
@@ -334,6 +347,7 @@ export async function saveAllotmentBlock(
     if (want.optionId && !(await g.db.$queryRaw<{ id: string }[]>`SELECT "id" FROM "TripOption" WHERE "tenantId" = ${g.tenantId} AND "id" = ${want.optionId} AND "productId" = ${prod.id}`).length) stop("NOT_FOUND");
     const saved = await runTx(g.tenantId, async (tx) => {
       await tx.$queryRaw`SELECT 1 AS "locked" FROM pg_advisory_xact_lock(hashtext('agency.quota.block.v1'), hashtext(${`${g.tenantId}:${acc.id}:${prod.id}`}))`;
+      if (i.active && (await supplierProductInTx(tx, g.tenantId, prod.id))) stopSupplier(); // S1.1c m3 · ปิดแม่แบบเดิมได้เสมอ
       const cur = i.id ? ((await tx.agentAllotmentBlock.findFirst({ where: { id: i.id, tenantId: g.tenantId, productKind: "TRIP" } })) as BlockDb | null) : null;
       if (i.id && (!cur || cur.agentAccountId !== acc.id || cur.productId !== prod.id)) return stop("NOT_FOUND");
       if (cur && i.expectedUpdatedAt !== cur.updatedAt.toISOString()) return stop("STALE", "STALE");
@@ -405,6 +419,7 @@ export async function setDepartureAllotment(
     const tz = (await unitTz(t, g.db, g.tenantId, dep.unitId)) ?? stop("NOT_FOUND");
     const releaseAt = t.releaseAtOf(tz, ymdOf(dep.localDate) ?? "", await releaseDaysFor(g.db, g.tenantId, acc.id, dep, now), dep.startsAt);
     const v = await runTx(g.tenantId, async (tx) => {
+      if (i.qty > (i.expectedQty ?? 0) && (await supplierProductInTx(tx, g.tenantId, dep.productId))) stopSupplier(); // S1.1c m3 · ลด/คืนได้เสมอ
       const r = unwrap(await t.setAllotmentInTx(tx, tctx(g.tenantId, dep.unitId, now, { kind: "STAFF", userId: g.userId }), { departureId: dep.id, agentAccountId: acc.id, qty: i.qty, expectedQty: i.expectedQty, releaseAt: releaseAt.toISOString() }));
       if (!r.replayed) await audit(tx, { tenantId: g.tenantId, unitId: dep.unitId, userId: g.userId }, "agency.quota.set", AUDIT_TARGET.allot, r.allotmentId, { departureId: dep.id, agentAccountId: acc.id, from: i.expectedQty, to: i.qty });
       return r;

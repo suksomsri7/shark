@@ -136,12 +136,12 @@ export async function setProductSupplierAction(unitSlug: string, input: unknown)
     return r.ok ? { ok: true as const, sourceKind: r.sourceKind, supplierId: r.supplierId } : failOf(r as unknown as Rec);
   });
 }
-/** บันทึกต้นทุนแทนทั้งชุด — { productId, expectedKey, rows[] } (แถวเป็นจำนวนเต็มแล้ว: จอแปลงข้อความด้วยสตริง) · ชนกัน ⇒ STATE_CONFLICT */
+/** บันทึกต้นทุนแทนทั้งชุด — { productId, expectedKey, currency (สกุลที่จอเห็น · S1.1c), rows[] } (แถวเป็นจำนวนเต็มแล้ว: จอแปลงข้อความด้วยสตริง) · ชนกัน ⇒ STATE_CONFLICT */
 export async function setSupplierCostsAction(unitSlug: string, input: unknown) {
   const { ctx, unitId, allowed } = await ctxOf(unitSlug, ["trips.cost.edit"]);
   if (!allowed) return FORBIDDEN;
   return safe(async () => {
-    const r = await setSupplierCosts(ctx, { ...pick(input, ["productId", "expectedKey", "rows"]), unitId });
+    const r = await setSupplierCosts(ctx, { ...pick(input, ["productId", "expectedKey", "rows", "currency"]), unitId });
     return r.ok ? { ok: true as const, applied: r.applied, key: r.key } : failOf(r);
   });
 }

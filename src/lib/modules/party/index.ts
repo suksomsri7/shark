@@ -256,7 +256,7 @@ export async function findOrCreateCompany(
 
 // CRM C3.9 ▸ ผู้ถือ Party ทั้งร้าน (ตัวนับเดียวของการลบตาม PDPA — สมาชิก `eraseMember` + CRM `eraseContact` ใช้ร่วมกัน · รีวิว C3.9 NOTE)
 //   นับทุกตารางที่มีคอลัมน์ `partyId` และเป็น "ตัวตนที่ยังใช้งาน" ของโมดูลอื่น: บัญชี · นัด · แชท · CRM (ผู้ติดต่อ/บริษัท) · ที่พัก · สมาชิก ·
-//   คิว · เช่า · เรียน · คลินิก (ประวัติ/การเข้ารับบริการ) · บัตรงาน · ร้านค้าออนไลน์ · HR · ผู้ขาย · การ์ดบอร์ดงานที่ผูก PARTY
+//   คิว · เช่า · เรียน · คลินิก (ประวัติ/การเข้ารับบริการ) · บัตรงาน · ร้านค้าออนไลน์ · HR · ผู้ขาย · ผู้ให้บริการของทริป (S1.1c · รวมที่เก็บแล้ว) · การ์ดบอร์ดงานที่ผูก PARTY
 //   🔴 ไม่นับ `CustomRecord.partyId` (เรคคอร์ดกำหนดเองคือ "ข้อมูลเกี่ยวกับคนนี้" ไม่ใช่ผู้ถือตัวตนอิสระ — ถูกล้างในขอบเขตการลบเอง)
 //   `exclude` = แถวที่ผู้เรียกกำลังลบอยู่ (ไม่นับเป็นผู้ถือ) · สมาชิกที่ปิดแล้ว (status CLOSED = ถูกลบ) ไม่นับ · `client` บังคับ (tx/prisma ของผู้เรียก)
 export async function countPartyHolders(
@@ -285,6 +285,7 @@ export async function countPartyHolders(
     client.shopOrder.count({ where: { tenantId: t, partyId: p } }),
     client.hrEmployee.count({ where: { tenantId: t, partyId: p } }),
     client.supplier.count({ where: { tenantId: t, partyId: p } }),
+    client.tripSupplier.count({ where: { tenantId: t, partyId: p } }), // TRIPS S1.1c ▸ m6 ◂
     client.kanbanCardLink.count({ where: { tenantId: t, linkType: "PARTY", linkId: p, removedAt: null } }),
   ]);
   return counts.reduce((a, b) => a + b, 0);
