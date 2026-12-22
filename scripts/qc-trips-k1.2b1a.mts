@@ -624,7 +624,9 @@ try {
       await sellOnce(p, w, { session: w.s.es, qty: [[0, 1]], paid: true, unitSlug: w.slugS, ev: w.ES.id }); const e2 = await errOf(); eq(e2.code, "PAYMENT_FAILED", "กะ"); ok(e2.text.includes("ยังไม่มีกะ POS ที่เปิดอยู่ที่หน่วยขายตั๋ว"), `ข้อความกะ ${e2.text}`);
       eq((await ordersOf(w.s.es)).map((o) => o.status), ["CANCELLED"], "ยกเลิกชดเชย");
       if (SHOTS) await p.screenshot({ path: join(SHOTS, `b7-09-shift-required-1440.png`), fullPage: true });
-      const req1 = lastReq; await click(p, tid("ticket-sell-keep")); await p.waitForFunction((r: string) => document.querySelector('[data-testid="ticket-sell-form"]')?.getAttribute("data-request") !== r, {}, req1);
+      const req1 = lastReq;
+      // ORACLE-EDIT K1.3 b1 r1 (ผู้คุมอนุมัติ): ปุ่มปิดระหว่างรอรีเฟรชหน้าหลังขายล้ม (วัดได้ ~430 ms) ⇒ รอให้กดได้ก่อน ไม่งั้นคลิกหาย
+      await p.waitForFunction((sel: string) => { const b = document.querySelector(sel) as HTMLButtonElement | null; return !!b && !b.disabled; }, {}, tid("ticket-sell-keep")); await click(p, tid("ticket-sell-keep")); await p.waitForFunction((r: string) => document.querySelector('[data-testid="ticket-sell-form"]')?.getAttribute("data-request") !== r, {}, req1);
       await until(() => ordersOf(w.s.es), (os) => os.length === 2, "ออเดอร์ค้างจ่าย"); await waitIdle(p);
       eq((await ordersOf(w.s.es)).map((o) => o.status), ["CANCELLED", "PENDING"], "ค้างจ่าย keepOnPayFail");
       ok((await txt(p, tid("ticket-sell-error"))).includes("บันทึกเป็นค้างจ่ายแล้ว"), "ข้อความค้างจ่าย");

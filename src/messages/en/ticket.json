@@ -744,5 +744,134 @@
       "11": "Nov",
       "12": "Dec"
     }
+  },
+  "buy": {
+    "shell": {
+      "lang": "Language",
+      "secure": "Shop ticket page"
+    },
+    "shop": {
+      "title": "Buy tickets online",
+      "empty": "No events are on sale online right now. Please check back later.",
+      "from": "From {price}",
+      "next": "Next session {when}",
+      "choose": "Choose a session"
+    },
+    "pick": {
+      "photo": "Venue photo",
+      "days": "Date",
+      "sessions": "Sessions",
+      "types": "Ticket types",
+      "today": "Today",
+      "other": "Pick…",
+      "otherTitle": "Pick another date",
+      "otherGo": "Show that date",
+      "next7": "Next 7 days",
+      "prev7": "Previous 7 days",
+      "noDays": "No sessions on sale in these 7 days",
+      "left": "{n} free",
+      "low": "{n} left",
+      "full": "Full",
+      "past": "Passed",
+      "closed": "Closed",
+      "soldOutType": "Sold out",
+      "contact": "Contact the shop",
+      "allFull": "Sessions on this date are full or closed. Try another date.",
+      "plus": "Add {name}",
+      "minus": "Remove {name}",
+      "qty": "Quantity of {name}",
+      "max": "Up to {n} tickets per order",
+      "barCount": "{n} tickets · {when}",
+      "barEmpty": "No tickets selected",
+      "barNote": "The total is shown on the next page before you confirm",
+      "submit": "Next",
+      "back": "← All events"
+    },
+    "checkout": {
+      "title": "Confirm and pay",
+      "holdFor": "Tickets held for",
+      "phone": "Phone",
+      "phoneHint": "For the shop to contact you about this order",
+      "maybeOrdered": "Already confirmed? Your order is here:",
+      "name": "Name",
+      "optional": "optional",
+      "pdpa": "The shop uses this phone number and name only to issue tickets and contact you about this order.",
+      "total": "Total",
+      "submit": "Confirm and go to payment",
+      "rehold": "Cancel / choose again",
+      "expiredTitle": "Hold time is over",
+      "expiredBody": "The tickets you held were released. You can choose a session again.",
+      "again": "Choose again",
+      "going": "This order is confirmed. Opening the order page…",
+      "goOrder": "Open the order"
+    },
+    "order": {
+      "title": "Order {code}",
+      "status": {
+        "PENDING": "Awaiting payment",
+        "PAID": "Paid",
+        "CANCELLED": "Cancelled"
+      },
+      "payWithin": "Pay within",
+      "scan": "Scan with your banking app (PromptPay)",
+      "receiver": "Paid to {name}",
+      "shopConfirms": "The shop confirms once the money arrives. This page updates every 10 seconds.",
+      "phone": "Phone {phone}",
+      "total": "Total",
+      "policyTitle": "Conditions",
+      "change": "Session can be changed {n} time(s), at least {before} before entry",
+      "changeNo": "Session cannot be changed",
+      "hours": "{n} h",
+      "minutes": "{n} min",
+      "refund": {
+        "NO_REFUND": "No refunds",
+        "LADDER": "Refunds follow the shop's conditions"
+      },
+      "cancel": "Cancel order",
+      "cancelHint": "If you already transferred money, do not cancel. Wait for the shop to confirm or contact the shop.",
+      "forget": "Remove orders from this device",
+      "forgetHint": "Use this on a shared device. You will no longer be able to open the QR code or tickets here. The order is not cancelled.",
+      "forgetHintPaid": "Save a picture of your ticket QR codes first. You will no longer be able to open the tickets on this device. The order is not cancelled.",
+      "viewLast": "View the latest order on this device",
+      "expiredTitle": "Payment time is over",
+      "expiredBody": "The tickets were released. If you already transferred money, please contact the shop.",
+      "paid": "Paid. Show a QR code at the entrance, one per person.",
+      "ticketNo": "{type} · ticket {i}/{n}",
+      "ticketStatus": {
+        "VALID": "Not used",
+        "CHECKED_IN": "Used",
+        "VOID": "Void"
+      },
+      "cancelled": {
+        "EXPIRED": "The order was cancelled because payment time ran out. The tickets were released. If you already transferred money, please contact the shop.",
+        "SELF": "You cancelled this order. If you already transferred money, please contact the shop.",
+        "SHOP": "The shop cancelled this order. Contact the shop if you have questions.",
+        "EVENT_CANCELLED": "This event or session was cancelled. Contact the shop about a refund."
+      },
+      "buyMore": "Buy more tickets"
+    },
+    "err": {
+      "NOT_FOUND": "Not found, or the shop has stopped selling online.",
+      "RATE_LIMITED": "Too many requests. Please wait a moment and try again.",
+      "INVALID": "Some details are not valid. Please check and try again.",
+      "TOO_FAST": "That was too fast. Please try again.",
+      "STALE_FORM": "This page is out of date. Reload and try again.",
+      "PRICE_CHANGED": "The price has changed. Please choose again.",
+      "SOLD_OUT": "Not enough tickets left. Try another session or quantity.",
+      "SLOT_CLOSED": "This session is closed. Choose another one.",
+      "CUTOFF_PASSED": "Sales for this session have closed.",
+      "HOLD_EXPIRED": "Your hold time ran out. You can choose again.",
+      "HOLD_LIMIT": "You already have an unpaid order for this session.",
+      "TOO_MANY": "Up to 20 tickets per order.",
+      "TOO_LATE": "QR payment time is over.",
+      "NO_RECEIVER": "The shop has not set up a payment account yet. Please contact the shop.",
+      "EVENT_CLOSED": "This event or session is closed and cannot take payment.",
+      "STATE_CHANGED": "The order status changed. Please reload.",
+      "NO_PAYMENT_NEEDED": "This order needs no payment.",
+      "BUSY": "The system is busy. Please try again.",
+      "UNAVAILABLE": "These tickets are not sold online. Please contact the shop.",
+      "phone": "Enter a phone number with 9–15 digits",
+      "goOrder": "Open the unpaid order"
+    }
   }
 }
