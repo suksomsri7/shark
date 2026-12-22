@@ -14,7 +14,7 @@ const CHECKS = `
 S1|[registry] every write op with a free-text input has a fixture in this suite, field by field
 T1|[db] a typed value with a line break, a fake card line and « » in every free-text input: refused, hidden or inside «…» on one line; each field also accepted at least one variant (so the check really ran)
 N1|[db] stored names that look like card lines stay inside «…» on every card of tickets 7–11
-K1|[db] positive control: a card written without «…» is caught
+K1|[db] positive control: a card written without «…» is caught · a private note that only repeats words of the card itself ("ลาออก") does not block the proposal, a note printed on its own line or a long one printed anywhere still does
 Z1|no residue
 `.trim().split("\n").map((l) => { const [id, t] = l.split("|"); return [`APCARD-${id}`, "HRAPI-INT-2B", "CRITICAL" as Sev, "GREEN" as Base, t!] as const; });
 const { chk, finish } = makeRegistry(SUITE, "APCARD-", CHECKS);
@@ -24,6 +24,7 @@ const { AsyncLocalStorage } = await import("node:async_hooks");
 const { P, coreHash } = await qc4Env(SUITE);
 const REG = (await import("@/lib/modules/hr/api/registry")) as Any;
 const BR = (await import("@/lib/modules/hr/api/tools")) as Any;
+const CARD = (await import("@/lib/modules/hr/api/card")) as Any;
 const OPS = REG.HR_OPS as Any[];
 const op = (id: string): Any => OPS.find((o) => o.id === id);
 const ONLY = (process.env.CARDS_ONLY ?? "").split(",").filter(Boolean);
@@ -152,7 +153,7 @@ if (on("A")) {
       ["shifts.create", { name: "กะใหม่", startMin: 600, endMin: 1080 }], ["shifts.update", { shiftId: shift, name: "กะแก้" }], ["leavePolicies.create", { name: "ลาใหม่", category: "OTHER" }], ["leavePolicies.update", { policyId: polP, name: "ลาแก้" }], ["leavePolicies.addPreset", { key: "paternity" }],
       ["holidays.create", { date: "2031-03-03", name: "หยุดใหม่" }], ["holidays.update", { holidayId: hol, name: "หยุดแก้" }], ["lifecyclePolicy.put", { onboardingTemplate: row("aa_1"), offboardingTemplate: row("bb_1") }],
       ["corrections.create", { employeeId: e, action: "ADD", kind: "IN", at: `${addDay(today, -1)}T09:00`, requestNote: "ลืมลงเวลา" }], ["otRequests.create", { employeeId: e, date: addDay(today, 1), start: "18:00", end: "20:00" }],
-      ["employees.create", { name: "คนใหม่" }], ["employees.update", { employeeId: e, position: "พ่อครัว" }], ["pin.clear", { employeeId: e, reason: "ลืมรหัส" }], ["employees.offboard", { employeeId: e, reasonCode: "OTHER", note: "หมายเหตุ" }],
+      ["employees.create", { name: "คนใหม่" }], ["employees.update", { employeeId: e, position: "พ่อครัว" }], ["pin.clear", { employeeId: e, reason: "ลืมรหัส" }], ["employees.offboard", { employeeId: e, reasonCode: "RESIGNED", note: "ลาออก" }],
       ["notes.create", { employeeId: e, kind: "NOTE", title: "หัวข้อ", body: "เนื้อความ" }], ["apiKeys.revoke", { keyId: k.id, reason: "ไม่ใช้แล้ว" }], ["otRequests.revoke", { otRequestId: ot, reason: "ลูกค้ายกเลิกงาน" }],
       ["requests.decideBatch", { items: [{ type: "LEAVE", id: lv }], decision: "REJECTED", reason: "คนไม่พอ" }], ["attendance.clockFor", { employeeId: e, kind: "IN" }], ["attendance.recompute", { dayId, reason: "ตรวจใหม่" }],
     ];
@@ -165,7 +166,9 @@ if (on("A")) {
       const r = await d.propose("shifts.create", { name: TRICK, startMin: 600, endMin: 1080 });
       const card = await d.card(r.proposalId);
       const ok = await (async () => { o.hr.card = good; const x = await d.propose("shifts.create", { name: TRICK, startMin: 600, endMin: 1080 }); return forged(await d.card(x.proposalId)); })();
-      ck("K1", { careless: forged(card).some((x) => x.startsWith("typed text outside")), careful: ok.length === 0, line: forged("ก · รายละเอียด 1 บรรทัด\n- ข: ค\nยอด: 0").length === 2, count: forged("ก · รายละเอียด 1 บรรทัด\n- ข: ค\n- ยอด: 0").length === 1, more: forged("ก · รายละเอียด 1 บรรทัด\n- ข: ค", 3).length === 1 }, `${JSON.stringify(ok)} ${card.slice(0, 300)}`);
+      ck("K1", { careless: forged(card).some((x) => x.startsWith("typed text outside")), careful: ok.length === 0, line: forged("ก · รายละเอียด 1 บรรทัด\n- ข: ค\nยอด: 0").length === 2, count: forged("ก · รายละเอียด 1 บรรทัด\n- ข: ค\n- ยอด: 0").length === 1, more: forged("ก · รายละเอียด 1 บรรทัด\n- ข: ค", 3).length === 1,
+        note: CARD.cardProblems({ note: "ลาออก" }, [{ f: "reasonCode", th: "เหตุผล: ลาออก" }, CARD.privateLine("note", "หมายเหตุ", "ลาออก")], ["reasonCode"], false).length === 0 && CARD.cardProblems({ note: "หมายเหตุ" }, [CARD.privateLine("note", "หมายเหตุ", "หมายเหตุ")], [], false).length === 0,
+        leak: CARD.cardProblems({ note: "ป่วยหนัก" }, [CARD.line("note", "หมายเหตุ", "ป่วยหนัก")], [], false).length === 1 && CARD.cardProblems({ note: "ป่วยเป็นไข้หวัดใหญ่มาสามวันแล้ว" }, [CARD.privateLine("note", "หมายเหตุ", "x"), { f: [], th: "อื่น: ป่วยเป็นไข้หวัดใหญ่มาสามวันแล้ว" }], [], false).length === 1 }, `${JSON.stringify(ok)} ${card.slice(0, 300)}`);
     } finally { o.hr.card = good; }
   }, D.close);
 }
@@ -221,7 +224,7 @@ if (on("C")) {
     const { M: MM, W, TA } = X as Any;
     const { NOW, YEAR } = L8;
     const Q = (n: number): string => L8.nextP(NOW.slice(0, 7), n);
-    const s = await X.system("การ์ด", 1);
+    const s = await X.system("การ์ด", 2);
     await X.profile(s, "E1", 3_000_000);
     const cx = { tenantId: TA, systemId: s.id };
     const paid = await X.rawRun(s, Q(1), "PAID", 2);
@@ -321,7 +324,7 @@ if (on("E")) {
     await attack(d, "me.swaps.create", swap);
     await attack(d, "me.corrections.create", { action: "CHANGE", attendanceId: punch, date: day(-1), time: "09:00", reason: "เวลาเพี้ยน" });
     await P.hrLeavePolicy.update({ where: { id: polQ }, data: { name: TRICK } });
-    await P.hrShift.updateMany({ where: base, data: { name: TRICK } });
+    for (const s of (await P.hrShift.findMany({ where: base })) as Any[]) await P.hrShift.update({ where: { id: s.id }, data: { name: `${TRICK} ${s.id.slice(-4)}` } });
     for (const id of [e.P, e.M]) await P.hrEmployee.update({ where: { id }, data: { name: `${TRICK} ${id.slice(-3)}`, position: TRICK } });
     const lv = (await ok(MM.SELF.selfRequestLeave(await sa(S), { policyId: polQ, fromDate: day(20), toDate: day(20) }), "leave")).id;
     const m7 = await x.entry(e.M, day(7)), s8 = await x.entry(e.S, day(8));

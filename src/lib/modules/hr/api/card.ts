@@ -43,21 +43,27 @@ export const bahtTh = (satang: number | null | undefined): string => (typeof sat
 export const isPrivateTextField = (k: string): boolean => /(reason|notes?|remarks?|comment|symptoms?|memo)$/i.test(k);
 /** ชื่อช่องที่ถือเป็นข้อความอิสระ/ส่วนตัวของกติกา `hr.private` (กว้างกว่ารายการบนการ์ด: รวมหัวข้อ/เนื้อบันทึกและรหัสเหตุผล) */
 export const isPrivateContentKey = (k: string): boolean => isPrivateTextField(k) || /(reasons|reasonCode|comments|title|body|message|content|details?|description|purpose)$/i.test(k);
+const HIDDEN_TH = "— ไม่แสดงบนการ์ด";
 /** ช่องข้อความอิสระ: บอกว่ามีและยาวเท่าไร + รหัสสั้นของเนื้อ (เนื้อเปลี่ยน = การ์ดเปลี่ยน) — ผู้อนุมัติอ่านเนื้อเต็มที่หน้าจอของงานนั้น */
 export const privateLine = (f: string, label: string, text: unknown): HrCardLine => {
   const s = String(text ?? "");
-  return { f, th: s ? `${label}: มีข้อความ ${Array.from(s).length} ตัวอักษร (รหัส ${createHash("sha256").update(s).digest("hex").slice(0, 8)}) — ไม่แสดงบนการ์ด` : `${label}: ไม่มี` };
+  return { f, th: s ? `${label}: มีข้อความ ${Array.from(s).length} ตัวอักษร (รหัส ${createHash("sha256").update(s).digest("hex").slice(0, 8)}) ${HIDDEN_TH}` : `${label}: ไม่มี` };
 };
 
 /** ผลตรวจการ์ด (pure): ช่องที่ไม่มีบรรทัด · ช่องข้อความส่วนตัวที่เนื้อหลุดขึ้นการ์ด (`shown` = ช่องที่ op ประกาศ `hr.cardShows` — ผู้กดต้องได้อ่านเต็ม · `own` = งานของตัวพนักงานเองในแชทส่วนตัว: ข้อความของเจ้าตัวขึ้นการ์ดของเจ้าตัวได้ — HRAPI-10) */
 export function cardProblems(input: Readonly<Record<string, unknown>>, lines: readonly HrCardLine[], covers: readonly string[], danger: boolean, shown: readonly string[] = [], own = false): string[] {
   const seen = new Set<string>([...covers, ...lines.flatMap((l) => (typeof l.f === "string" ? [l.f] : [...l.f]))]);
-  const all = lines.map((l) => cardText(l.th)).join("\n");
+  // HRAPI-INT-2B ▸ ข้อความสั้นที่บังเอิญตรงกับคำบนการ์ดเอง ("ลาออก" = เหตุผลที่เลือก) ไม่ใช่การหลุด: บรรทัดของช่องนั้นเองตรวจตั้งแต่ 4 ตัว (เว้นบรรทัด "ไม่แสดงบนการ์ด") · บรรทัดอื่นตรวจตั้งแต่ 16 ตัว ◂
+  const leaks = (k: string, text: string): boolean =>
+    lines.some((l) => {
+      const own1 = l.f === k || (Array.isArray(l.f) && l.f.includes(k));
+      return text.length >= (own1 ? 4 : 16) && cardText(l.th).includes(text) && !(own1 && l.th.endsWith(HIDDEN_TH));
+    });
   return Object.entries(input).flatMap(([k, v]) => {
     if (v === undefined) return [];
     if (!seen.has(k)) return [`${k}: ไม่มีบรรทัดบนการ์ด`];
     const text = typeof v === "string" ? cardText(v) : "";
-    return isPrivateTextField(k) && !own && !(danger && k === "reason") && !shown.includes(k) && text.length >= 4 && all.includes(text) ? [`${k}: เนื้อข้อความส่วนตัวขึ้นการ์ด (ใช้ privateLine)`] : [];
+    return isPrivateTextField(k) && !own && !(danger && k === "reason") && !shown.includes(k) && leaks(k, text) ? [`${k}: เนื้อข้อความส่วนตัวขึ้นการ์ด (ใช้ privateLine)`] : [];
   });
 }
 

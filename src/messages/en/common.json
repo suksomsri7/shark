@@ -43,8 +43,8 @@
       "bundleDesc": {
         "hr-read": "Staff list, roster, attendance, leave (no pay data)",
         "hr-leave": "Read only, plus filing leave for employees (always waits for normal approval)",
-        "hr-operate": "File leave, plus write the draft roster, file overtime and cancel waiting requests directly. Publishing the roster, correcting time, clocking someone in or out, and approving or rejecting requests are only proposed — a person in the shop must confirm (no pay data)",
-        "hr-admin": "Day-to-day work, plus add employees, edit their basic record and change general HR settings directly. Anything that affects pay or access — leave types, holidays, overtime and lateness rules, fixed schedules, ending employment, clearing a PIN, revoking a key — is only proposed for a person in the shop to confirm (no pay data)",
+        "hr-operate": "File leave, plus write the draft roster, file overtime, tick joining and leaving checklists and cancel waiting requests directly. Publishing the roster, correcting time, clocking someone in or out, and approving or rejecting requests are only proposed — a person in the shop must confirm (no pay data)",
+        "hr-admin": "Day-to-day work, plus, directly: add employees and edit their basic record, record a passed probation, write internal notes, unlink LINE, add ready-made legal leave types, and general settings (shifts, clock-in points, alerts, labour target). Anything that affects pay or access — creating or editing leave types, holidays, overtime and lateness rules, fixed schedules, ending employment, clearing a PIN, revoking a key — is only proposed for a person in the shop to confirm (no pay data)",
         "hr-payroll-read": "Read only, plus payslips and pay reports (every read is logged)",
         "hr-payroll-manage": "Read pay data, plus payroll runs, additions and deductions, and downloading bank transfer files, tax and social security filings and certificates that people in the shop already made (every read or download is logged). Payroll work is only proposed — a person in the shop must confirm every proposal before it takes effect"
       },
