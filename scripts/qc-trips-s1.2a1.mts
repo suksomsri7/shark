@@ -14,6 +14,11 @@
 //  MU-7 closeRequestsInTx ไม่เรียง id ก่อนล็อก ⇒ X-6 X-6b · MU-8 null ⇒ 0 ⇒ C-3 C-4 · MU-9 ฐาน % = unitMinor ⇒ C-2 · MU-10 ปัดต่อบรรทัด ⇒ C-1
 //  MU-11 ชนคีย์แล้วคืนแถวเดิมเงียบ ⇒ I-2 X-7 · MU-12 token ไม่รวม tenant/seq หรือเก็บ token ดิบ ⇒ K-1 K-2 I-1 · MU-13 snapshot ส่งฟิลด์เกิน ⇒ I-3
 //  MU-14 STAFF ไม่บังคับหลักฐาน ⇒ A-6 · MU-15 รอบใหม่ไม่ล้าง viewedAt/sendError · เกิน 5 รอบ ⇒ R-1 R-3 · MU-16 ข้ามรอบเปิดได้จาก DRAFT ⇒ T-1 R-2
+//
+// ═══ ORACLE-EDIT r1 (มติผู้คุม 23 ธ.ค. 2569 · /root/trips-runs/reviews-S1.2a1-code.md "รอบแก้ r1") ═══
+//  + กลุ่ม N 14 ข้อ (m1 m2 m3 m4 + ตัวกลายพันธุ์ที่รอด) · F-2 +3 ชื่อ
+//  ปรับฟิกซ์เจอร์ให้ตรง CHECK ของ migration guards (m3): raw() เติม respondedAt/declineReason ตามสถานะ · M-3 ใส่สถานะคู่ของ cancelNotice/declineReason · ผู้เรียก recordRequestSendResult ส่ง tokenSeq (m1)
+//  X-6 หลวม (ตัวกลายพันธุ์ไม่เรียง id อาจรอดตามจังหวะ) — X-6b คือตัวพิสูจน์ลำดับล็อก
 import { createHash, randomBytes } from "node:crypto";
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
@@ -74,7 +79,8 @@ const rowOf = async (id: string) => (await q(`SELECT * FROM "TripSupplierRequest
 /** แถวดิบ (ไม่พึ่งบริการ) — ใช้ตั้งสถานะต้นทางของทุกคู่ */
 const raw = async (ref: Ref, o: Rec = {}): Promise<string> => {
   const id = rid("tsr"), b = String(o.bookingId ?? rid("tb"));
-  const x: Rec = { id, tenantId: ref.tenantId, unitId: ref.unitId, bookingId: b, supplierId: "sup", channel: "LINK", status: "DRAFT", responseTokenHash: hex(32), respondBy: plus(60), requestSnapshot: "{}", idempotencyKey: `sr:${b}`, createdAt: NOW, updatedAt: NOW, ...o };
+  const by: Rec = o.status === "DECLINED" ? { respondedAt: NOW, declineReason: "FULL" } : o.status === "CONFIRMED" ? { respondedAt: NOW } : {}; // ORACLE-EDIT r1 (m3): แถวที่ฐานรับได้
+  const x: Rec = { id, tenantId: ref.tenantId, unitId: ref.unitId, bookingId: b, supplierId: "sup", channel: "LINK", status: "DRAFT", responseTokenHash: hex(32), respondBy: plus(60), requestSnapshot: "{}", idempotencyKey: `sr:${b}`, createdAt: NOW, updatedAt: NOW, ...by, ...o };
   const k = Object.keys(x);
   await pool.query(`INSERT INTO "TripSupplierRequest" (${k.map((c) => `"${c}"`).join(",")}) VALUES (${k.map((_, i) => `$${i + 1}`).join(",")})`, Object.values(x));
   return String(x.id);
@@ -168,9 +174,9 @@ try {
     const x = await rowOf(await raw(newRef())); eq([x.version, x.round, x.tokenSeq, x.payHours, x.respondedVia, x.cancelNotice, x.sendError], [0, 1, 1, null, null, null, null], "ค่า");
   }, MIG);
   await st("M-3", "CHECK: round 1–5 · tokenSeq ≥ 1 · version ≥ 0 · payHours 1–168 · respondedVia · cancelNotice · declineReason (ขอบใน = ผ่าน · ขอบนอก = 23514)", async () => {
-    const r = newRef(); const good: Rec[] = [{ round: 1 }, { round: 5 }, { tokenSeq: 9 }, { payHours: 1 }, { payHours: 168 }, { respondedVia: "LINK" }, { respondedVia: "STAFF" }, ...["PENDING", "SENT", "FAILED", "MANUAL", "NONE"].map((cancelNotice) => ({ cancelNotice })), ...["FULL", "NOT_RUNNING", "PRICE_CHANGED", "OTHER"].map((declineReason) => ({ declineReason }))];
+    const r = newRef(); const good: Rec[] = [{ round: 1 }, { round: 5 }, { tokenSeq: 9 }, { payHours: 1 }, { payHours: 168 }, { respondedVia: "LINK" }, { respondedVia: "STAFF" }, ...["PENDING", "SENT", "FAILED", "MANUAL", "NONE"].map((cancelNotice) => ({ status: "CANCELLED", cancelNotice })), ...["FULL", "NOT_RUNNING", "PRICE_CHANGED", "OTHER"].map((declineReason) => ({ status: "DECLINED", declineReason }))];
     for (const g of good) await raw(r, g);
-    for (const b of [{ round: 0 }, { round: 6 }, { tokenSeq: 0 }, { version: -1 }, { payHours: 0 }, { payHours: 169 }, { respondedVia: "PHONE" }, { cancelNotice: "X" }, { declineReason: "เต็ม" }] as Rec[]) eq(await raw(r, b).then(() => "OK", (e) => asRec(e).code), "23514", fmt(b));
+    for (const b of [{ round: 0 }, { round: 6 }, { tokenSeq: 0 }, { version: -1 }, { payHours: 0 }, { payHours: 169 }, { respondedVia: "PHONE" }, { status: "CANCELLED", cancelNotice: "X" }, { status: "DECLINED", declineReason: "เต็ม" }] as Rec[]) eq(await raw(r, b).then(() => "OK", (e) => asRec(e).code), "23514", fmt(b));
   }, MIG);
   await st("M-4", "ดัชนี (tenantId, unitId, status, respondBy) · ดัชนีเดิม 4 ตัวและ NND ของต้นทุนอยู่ครบ", async () => {
     const d = (await q<{ d: string }>(`SELECT indexdef d FROM pg_indexes WHERE schemaname = current_schema() AND tablename IN ('TripSupplierRequest','TripSupplierCost')`)).map((x) => x.d).join("\n");
@@ -262,7 +268,7 @@ try {
     const a = newRef(), b = newRef(); const id = await raw(a), ex = await raw(a, { status: "EXPIRED" }); const s0 = [await rowOf(id), await rowOf(ex)];
     for (const w of [b, { tenantId: a.tenantId, unitId: b.unitId }, { tenantId: b.tenantId, unitId: a.unitId }]) {
       eq(await codeOf(inTx(w, (tx) => cas(tx, w, id, "CONFIRMED"))), "NOT_FOUND", "cas"); eq(await codeOf(inTx(w, (tx) => fn(SUP, "reopenRequestInTx")(tx, w, { requestId: ex, expectedVersion: 0, respondBy: plus(60), payHours: 24, now: NOW }) as Promise<unknown>)), "NOT_FOUND", "reopen");
-      eq(await codeOf(fn(SUP, "rotateRequestToken")(dbOf(w), w, { requestId: id, expectedVersion: 0, now: NOW }) as Promise<unknown>), "NOT_FOUND", "rotate"); eq(asRec(await fn(SUP, "markRequestViewed")(dbOf(w), w, { requestId: id, now: NOW })).changed, false, "viewed"); eq(asRec(await fn(SUP, "recordRequestSendResult")(dbOf(w), w, { requestId: id, round: 1, ok: true, now: NOW })).applied, false, "send");
+      eq(await codeOf(fn(SUP, "rotateRequestToken")(dbOf(w), w, { requestId: id, expectedVersion: 0, now: NOW }) as Promise<unknown>), "NOT_FOUND", "rotate"); eq(asRec(await fn(SUP, "markRequestViewed")(dbOf(w), w, { requestId: id, now: NOW })).changed, false, "viewed"); eq(asRec(await fn(SUP, "recordRequestSendResult")(dbOf(w), w, { requestId: id, round: 1, tokenSeq: 1, ok: true, now: NOW })).applied, false, "send");
     }
     eq([await rowOf(id), await rowOf(ex)], s0, "แถว"); eq(await codeOf(inTx(a, (tx) => cas(tx, a, rid("none"), "CONFIRMED"))), "NOT_FOUND", "ไม่มีจริง");
   }, MIG, REQ);
@@ -271,7 +277,7 @@ try {
   // ═══════════════ V ═══════════════
   section("V เส้นที่แตะเฉพาะ 2g (เปิดอ่าน · ผลส่ง · ออกลิงก์ใหม่) — ไม่ขยับ version เว้นออกลิงก์");
   const view = (r: Ref, id: string, at = NOW) => fn(SUP, "markRequestViewed")(dbOf(r), r, { requestId: id, now: at }) as Promise<Rec>;
-  const send = (r: Ref, id: string, o: Rec) => fn(SUP, "recordRequestSendResult")(dbOf(r), r, { requestId: id, round: 1, ok: true, now: NOW, ...o }) as Promise<Rec>;
+  const send = (r: Ref, id: string, o: Rec) => fn(SUP, "recordRequestSendResult")(dbOf(r), r, { requestId: id, round: 1, tokenSeq: 1, ok: true, now: NOW, ...o }) as Promise<Rec>;
   await st("V-1", "เปิดอ่าน DRAFT/SENT ⇒ VIEWED + viewedAt · version คงเดิม · ซ้ำไม่เลื่อนเวลา · สถานะอื่นไม่เปลี่ยน", async () => {
     const r = newRef(); for (const s of ["DRAFT", "SENT"]) { const id = await raw(r, { status: s }); eq((await view(r, id)).changed, true, s); eq((await view(r, id, plus(5))).changed, false, "ซ้ำ"); const x = await rowOf(id); eq([x.status, x.version, (x.viewedAt as Date).toISOString()], ["VIEWED", 0, NOW.toISOString()], s); }
     for (const s of ["CONFIRMED", "DECLINED", "EXPIRED", "CANCELLED"]) { const id = await raw(r, { status: s }); eq((await view(r, id)).changed, false, s); eq((await rowOf(id)).status, s, "คง"); }
@@ -367,6 +373,56 @@ try {
   }, ATT);
   await st("C-10", "แก้ต้นทุนหลังจด ⇒ ก้อนเดิมไม่เปลี่ยน (ค่าอยู่ในก้อน ไม่อ้างแถว)", async () => { const r = newRef(); const s = await mkSupplier(r), p = await mkProduct(r, s); const cid = rid("c"); await pool.query(`INSERT INTO "TripSupplierCost" (id,"tenantId","unitId","supplierId","productId",mode,"valueMinor","updatedAt") VALUES ($1,$2,$3,$4,$5,'NET',500,now())`, [cid, r.tenantId, r.unitId, s, p]); const get = async () => asRec(fn(SUP, "supplierBookingCostsOf")(await fn(SUP, "supplierCostRowsForSale")(dbOf(r), { ...r, productId: p }), { optionId: null, travelDate: "2026-12-26", currency: "THB", lines: [seat("A", 2, 900)] })); const a = await get(); const j = JSON.stringify(a); await pool.query(`UPDATE "TripSupplierCost" SET "valueMinor" = 900 WHERE id = $1`, [cid]); const b = await get(); eq([JSON.stringify(a) === j, a.costByItemRef, b.costByItemRef], [true, { "seat:A": 1000 }, { "seat:A": 1800 }], "ทุน"); }, COST, READ);
 
+  // ═══════════════ N (r1) ═══════════════
+  section("N รอบแก้ r1 (มติผู้คุมต่อผลผู้ตรวจโค้ด)");
+  const errOf = async (p: Promise<unknown>): Promise<Rec> => { try { await p; return { code: "OK", details: {} }; } catch (e) { return { code: asRec(e).code ?? errMsg(e), details: asRec(e).details, text: errMsg(e) }; } };
+  const rotate = (r: Ref, id: string, v = 0) => fn(SUP, "rotateRequestToken")(dbOf(r), r, { requestId: id, expectedVersion: v, now: NOW }) as Promise<Rec>;
+  await st("N-1", "m1: ผลส่งของลิงก์รุ่นเก่า (tokenSeq 1 หลังออกลิงก์ใหม่เป็น 2) ⇒ applied:false แถวเดิมทุกบิต · รุ่นปัจจุบัน ⇒ SENT · ไม่ส่ง tokenSeq ⇒ INVALID", async () => {
+    const r = newRef(), id = await raw(r); await rotate(r, id); const a = await rowOf(id); eq((await send(r, id, { tokenSeq: 1 })).applied, false, "รุ่นเก่า"); eq((await send(r, id, { tokenSeq: 1, ok: false, error: "TIMEOUT" })).applied, false, "รุ่นเก่าล้ม"); eq(await rowOf(id), a, "แถว");
+    eq((await send(r, id, { tokenSeq: 2 })).applied, true, "รุ่นใหม่"); eq((await rowOf(id)).status, "SENT", "สถานะ"); eq(await codeOf(send(r, id, { tokenSeq: undefined })), "INVALID", "ไม่ส่ง");
+  }, MIG, REQ);
+  await st("N-2", "m2: ออกลิงก์ใหม่แพ้การแข่ง (อ่านแล้ว แต่แถวเปลี่ยนก่อนเขียน): ถูกยกเลิก ⇒ REQUEST_CLOSED · ยืนยันแทรก ⇒ STATE_CONFLICT พร้อม current/version จริง · ตัวขวาง rollback ⇒ สำเร็จ", async () => {
+    const r = newRef(); for (const [s, end, w] of [["CANCELLED", "COMMIT", ["REQUEST_CLOSED", "CANCELLED"]], ["CONFIRMED", "COMMIT", ["STATE_CONFLICT", "CONFIRMED"]], ["CONFIRMED", "ROLLBACK", ["OK", undefined]]] as const) { const id = await raw(r);
+      const o = await race([[`UPDATE "TripSupplierRequest" SET status = $2, "respondedAt" = now(), version = version + 1 WHERE id = $1`, [id, s]]], 1, () => [errOf(rotate(r, id))], end); const e = o[0].status === "fulfilled" ? o[0].value : {}; eq([e.code, asRec(e.details).current], w, `${s}/${end}`); if (w[0] === "STATE_CONFLICT") eq(asRec(e.details).version, 1, "version"); eq((await rowOf(id)).tokenSeq, w[0] === "OK" ? 2 : 1, "tokenSeq"); }
+  }, MIG, REQ);
+  await st("N-3", "m4: ยืนยันที่ส่ง reason ว่าง/ช่องว่างล้วน = ไม่ส่ง ⇒ OK (declineReason null) · มีเหตุจริง/ผิดชนิด ⇒ INVALID · ปฏิเสธที่ reason ว่าง ⇒ INVALID", async () => {
+    const r = newRef(); for (const [to, reason, w] of [["CONFIRMED", "", "OK"], ["CONFIRMED", " \n ", "OK"], ["CONFIRMED", null, "OK"], ["CONFIRMED", "FULL", "INVALID"], ["CONFIRMED", "x", "INVALID"], ["CONFIRMED", 5, "INVALID"], ["DECLINED", "", "INVALID"], ["DECLINED", " ", "INVALID"]] as const) { const id = await raw(r); eq(await codeOf(inTx(r, (tx) => cas(tx, r, id, to, { response: { ...RESP, reason } }))), w, fmt([to, reason])); if (w === "OK") eq((await rowOf(id)).declineReason, null, "เหตุ"); }
+  }, MIG, REQ);
+  const GUARD = () => (guards ? null : "migration trips_s12_supplier_request_guards ยังไม่ลงฐานนี้");
+  const guards = (await q(`SELECT 1 FROM pg_indexes WHERE schemaname = current_schema() AND tablename = 'TripSupplierRequest' AND indexdef ~ 'UNIQUE.*\\("tenantId", "bookingId"\\)'`)).length === 1;
+  await st("N-4", "m3: ฐานปฏิเสธแถวที่ขัดกันเอง (SQL ตรง · 23514): ปฏิเสธไม่มีเหตุ · มีเหตุแต่ไม่ได้ปฏิเสธ · ตอบแล้วไม่มีเวลา · cancelNotice นอก CANCELLED — คู่ที่ถูกเขียนได้", async () => {
+    const r = newRef(); for (const b of [{ status: "DECLINED", declineReason: null }, ...STATUSES.filter((x) => x !== "DECLINED").map((status) => ({ status, declineReason: "FULL" })), { status: "DECLINED", respondedAt: null }, { status: "CONFIRMED", respondedAt: null }, ...STATUSES.filter((x) => x !== "CANCELLED").map((status) => ({ status, cancelNotice: "PENDING" }))] as Rec[]) eq(await raw(r, b).then(() => "OK", (e) => asRec(e).code), "23514", fmt(b));
+    for (const g of [...STATUSES.map((status) => ({ status })), { status: "CANCELLED", cancelNotice: "PENDING", respondedAt: NOW }] as Rec[]) await raw(r, g);
+  }, MIG, GUARD);
+  await st("N-5", "m3: 1 การจอง = 1 แถวที่ฐาน: การจองเดิมคีย์อื่นชน 23505 · ร้านอื่นใช้ id เดียวกันได้ · insertRequestInTx เจอแถวเดิมที่คีย์ต่าง ⇒ DUPLICATE (tx ใช้ต่อได้)", async () => {
+    const r = newRef(), b = rid("tb"); await raw(r, { bookingId: b, idempotencyKey: `old:${b}` }); eq(await raw(r, { bookingId: b, idempotencyKey: rid("k") }).then(() => "OK", (e) => asRec(e).code), "23505", "ซ้ำ"); await raw(newRef(), { bookingId: b });
+    const c = await inTx(r, async (tx) => { const k = await codeOf(fn(SUP, "insertRequestInTx")(tx, r, insertIn(b)) as Promise<unknown>); await fn(SUP, "insertRequestInTx")(tx, r, insertIn(rid("tb"))); return k; }); eq(c, "DUPLICATE", "บริการ");
+  }, MIG, REQ, GUARD);
+  await st("N-6", "casRequestInTx CONFIRMED → CANCELLED (SYSTEM) ตั้ง cancelNotice PENDING + cancelledAt · จากสถานะอื่น ⇒ null", async () => {
+    const r = newRef(); for (const [s, w] of [["CONFIRMED", "PENDING"], ["DRAFT", null], ["SENT", null], ["VIEWED", null], ["EXPIRED", null]] as const) { const id = await raw(r, { status: s }); await inTx(r, (tx) => cas(tx, r, id, "CANCELLED", { actor: "SYSTEM" })); const x = await rowOf(id); eq([x.status, x.cancelNotice, (x.cancelledAt as Date)?.toISOString()], ["CANCELLED", w, NOW.toISOString()], s); }
+  }, MIG, REQ);
+  await st("N-7", "sendError เก็บเฉพาะรหัส: ข้อความดิบที่มีอีเมล/ว่าง/ไม่ส่ง ⇒ SEND_FAILED · รหัสจริงคงเดิม", async () => {
+    const r = newRef(); for (const [error, w] of [["550 mailbox a@b.co full", "SEND_FAILED"], ["", "SEND_FAILED"], [undefined, "SEND_FAILED"], ["NO_PROVIDER", "NO_PROVIDER"]] as const) { const id = await raw(r); await send(r, id, { ok: false, error }); eq((await rowOf(id)).sendError, w, fmt(error)); }
+  }, MIG, REQ);
+  await st("N-8", "ผู้ถือลิงก์ส่ง userId มาเอง ⇒ respondedById null · via LINK", async () => { const r = newRef(), id = await raw(r); await inTx(r, (tx) => cas(tx, r, id, "CONFIRMED", { response: { ...RESP, userId: "usr_fake" } })); const x = await rowOf(id); eq([x.respondedById, x.respondedVia], [null, "LINK"], "แถว"); }, MIG, REQ);
+  await st("N-9", "ข้อผิดพลาดทุกรหัสของการตอบไม่มีชื่อ/หมายเหตุ/อ้างอิง/ผู้บันทึกใน message และ details", async () => {
+    const r = newRef(); const response = { name: "LEAK-NAME", note: "LEAK-NOTE", reference: "LEAK-REF", userId: "LEAK-USER" }; const seen: string[] = [];
+    for (const [o, i] of [[{ status: "CONFIRMED", respondedName: "LEAK-ROW", responseNote: "LEAK-ROW" }, {}], [{ status: "CANCELLED" }, {}], [{ status: "EXPIRED" }, { actor: "SUPPLIER_LINK" }], [{ version: 3 }, {}], [{}, { response: { ...response, reason: "LEAK" } }], [{}, { requestId: "none" }], [{}, { to: "EXPIRED" }]] as [Rec, Rec][]) { const id = await raw(r, o); const e = await errOf(inTx(r, (tx) => cas(tx, r, id, "CONFIRMED", { actor: "STAFF", response, ...i }))); seen.push(String(e.code)); ok(!/LEAK/.test(JSON.stringify(e)), fmt(e)); }
+    eq(seen, ["ALREADY_ANSWERED", "REQUEST_CLOSED", "REQUEST_EXPIRED", "STATE_CONFLICT", "INVALID", "NOT_FOUND", "TRANSITION_NOT_ALLOWED"], "รหัส");
+  }, MIG, REQ);
+  await st("N-10", "สกุล USD ⇒ costByItemRef ว่าง (costSatang = สตางค์บาทเท่านั้น) แต่ supplier.costs มีค่าพร้อมสกุล · NET ไม่มีฐานปลีก = รู้ทุน (baseRetailUnitMinor null)", () => {
+    const u = calc([row({ valueMinor: 500, currency: "USD" })], [seat("A", 2, 900)], { currency: "USD" }); eq([u.costByItemRef, asRec(u.supplier).costStatus, (asRec(u.supplier).costs as Rec[]).map((c) => [c.costUnitMinor, c.qty, c.currency])], [{}, "COMPLETE", [[500, 2, "USD"]]], "USD");
+    const n = calc([row({ valueMinor: 500 })], [seat("A", 2, 900, { priceTrace: [{ step: "MANUAL", amountMinor: 900 }] })]); eq([n.costByItemRef, asRec(n.supplier).costStatus, (asRec(n.supplier).costs as Rec[])[0]?.baseRetailUnitMinor], [{ "seat:A": 1000 }, "COMPLETE", null], "NET");
+  }, COST);
+  await st("N-11", "ผู้ให้บริการถูกเก็บ ⇒ ตัวอ่านทุนคืน status ARCHIVED (ผู้เรียกต้องเห็นเพื่อปฏิเสธ · ไม่ใช่ null)", async () => { const r = newRef(), s = await mkSupplier(r), p = await mkProduct(r, s); await pool.query(`UPDATE "TripSupplier" SET status = 'ARCHIVED' WHERE id = $1`, [s]); eq(asRec(await fn(SUP, "supplierCostRowsForSale")(dbOf(r), { ...r, productId: p })).status, "ARCHIVED", "สถานะ"); }, READ);
+  await st("N-12", "รอบใหม่: ส่ง channel ⇒ เปลี่ยน · ไม่ส่ง ⇒ คงเดิม · sentAt/lastSentAt คงเป็นประวัติ", async () => { const r = newRef(); for (const [o, w] of [[{ channel: "EMAIL" }, "EMAIL"], [{}, "LINK"]] as [Rec, string][]) { const id = await raw(r, { status: "EXPIRED", sentAt: plus(-90), lastSentAt: plus(-80) }); await reopen(r, id, o); const x = await rowOf(id); eq([x.channel, (x.sentAt as Date)?.toISOString(), (x.lastSentAt as Date)?.toISOString()], [w, plus(-90).toISOString(), plus(-80).toISOString()], fmt(o)); } }, MIG, REQ);
+  await st("N-13", "ช่อง PEER (S1.5) ⇒ INVALID ทั้งสร้างและรอบใหม่ ไม่เขียน", async () => { const r = newRef(), b = rid("tb"); eq(await codeOf(ins(r, b, { channel: "PEER" })), "INVALID", "สร้าง"); eq((await q(`SELECT 1 FROM "TripSupplierRequest" WHERE "bookingId" = $1`, [b])).length, 0, "แถว"); const id = await raw(r, { status: "EXPIRED" }); const a = await rowOf(id); eq(await codeOf(reopen(r, id, { channel: "PEER" })), "INVALID", "รอบใหม่"); eq(await rowOf(id), a, "แถวเดิม"); }, MIG, REQ);
+  await st("N-14", "ไฟล์ migration guards: ไม่มี DROP/UPDATE/DELETE/ALTER COLUMN · ตาราง TripSupplierRequest เท่านั้น · มี lock_timeout · มี down.sql · schema.prisma มี @@unique([tenantId, bookingId])", () => {
+    const dir = readdirSync(join(ROOT, "prisma/migrations")).find((d) => /_trips_s12_supplier_request_guards$/.test(d)); if (!dir) throw new NotBuilt("migration guards"); const s = readFileSync(join(ROOT, "prisma/migrations", dir, "migration.sql"), "utf8").replace(/--.*$/gm, "");
+    ok(!/\b(DROP|UPDATE|DELETE|TRUNCATE|ALTER COLUMN|RENAME)\b/i.test(s), "มีคำสั่งที่ไม่ใช่การเพิ่ม"); ok(/lock_timeout/.test(s), "lock_timeout"); ok(existsSync(join(ROOT, "prisma/migrations", dir, "down.sql")), "down.sql"); eq([...new Set([...s.matchAll(/ALTER TABLE "(\w+)"|\bON "(\w+)"/g)].map((m) => m[1] ?? m[2]))], ["TripSupplierRequest"], "ตาราง");
+    ok(/model TripSupplierRequest \{[\s\S]*?@@unique\(\[tenantId, bookingId\]\)[\s\S]*?\n\}/.test(readFileSync(join(ROOT, "prisma/schema/supplier.prisma"), "utf8")), "schema");
+  });
+
   // ═══════════════ S · F ═══════════════
   section("S ค่าตั้ง · F โครงสร้าง");
   await st("S-1", "trips.supplier.payHours: int 1–168 ค่าเริ่ม 24 (หน่วย · สินค้า) · X23 สามตัวเดิมไม่เปลี่ยน", () => {
@@ -379,7 +435,7 @@ try {
     const s = join(ROOT, "src/lib/modules/supplier/requests-core.ts"); if (!existsSync(s)) throw new NotBuilt("requests-core.ts"); ok(!/core\/db|@prisma|process\.env|\$queryRaw|\bawait\b|node:/.test(readFileSync(s, "utf8").replace(/\/\/.*$/gm, "")), "ไม่บริสุทธิ์");
   });
   await st("F-2", "ฟังก์ชันภายใน (ตัวอ่านทุน · InTx · token) ไม่ถูกอ้างจาก src/app · src/components · src/lib/actions", () => {
-    if (!has(SUP, "casRequestInTx")) throw new NotBuilt("requests"); const N = /\b(supplierCostRowsForSale|supplierBookingCostsOf|attachSupplierCosts|insertRequestInTx|casRequestInTx|closeRequestsInTx|reopenRequestInTx|requestTokenOf)\b/;
+    if (!has(SUP, "casRequestInTx")) throw new NotBuilt("requests"); const N = /\b(supplierCostRowsForSale|supplierBookingCostsOf|attachSupplierCosts|insertRequestInTx|casRequestInTx|closeRequestsInTx|reopenRequestInTx|requestTokenOf|markRequestViewed|recordRequestSendResult|rotateRequestToken)\b/;
     const bad = ["src/app", "src/components", "src/lib/actions"].flatMap((d) => walk(join(ROOT, d))).filter((f) => N.test(readFileSync(f, "utf8"))).map((f) => relative(ROOT, f)); eq(bad, [], "ผู้เรียก");
   });
   await st("F-3", "ด่านกันขายครบตามฐาน (a1 ห้ามถอด): products.ts forSale + publish · capacity.ts offerNext + joinWaitlist · allotment 3 จุด", () => {
