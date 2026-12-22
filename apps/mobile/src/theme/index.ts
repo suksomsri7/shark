@@ -1,12 +1,12 @@
 // ธีม Airy ของเลขา AI — ทางเข้าเดียวของสี/ขนาดสำหรับจอใหม่ (components/airy/** + app/(app)/secretary/**)
 // useTheme() = โหมดจาก theme-store (system|light|dark) ∩ โหมดของเครื่อง · ThemeProvider บังคับโหมดให้ลูกได้ (เช่น gallery แสดงทั้งสองโหมด)
 // จอ 1.0 ยังใช้ src/theme.ts (C/R/S เดิม) — ไฟล์นี้ไม่เปลี่ยนจอ 1.0
-import { createContext, createElement, useContext, type ReactNode } from "react";
+import { createContext, createElement, useContext, useMemo, type ReactNode } from "react";
 import { Platform, useColorScheme, type ViewStyle } from "react-native";
 import { useThemeMode, type ThemeMode } from "@/src/lib/theme-store";
 import { light, legacyLight, type Palette, type SysKey, type ZoneKey } from "./light";
 import { dark } from "./dark";
-import { applyCustomTheme, type CustomTheme } from "./custom";
+import { applyCustomTheme, customersPalette, type CustomTheme } from "./custom";
 import { activeTheme, useThemeState } from "@/src/lib/custom-theme-store";
 import { tokens, radii, spacing, type, size, cardGap, cardPad, type Tokens } from "./tokens";
 
@@ -67,6 +67,13 @@ export function ThemeProvider({ mode, theme, children }: { mode?: "light" | "dar
   const scheme = useResolvedScheme(mode);
   const cur = activeTheme(useThemeState());
   const value = build(scheme, theme ?? cur);
+  return createElement(ThemeCtx.Provider, { value }, children);
+}
+
+/** ครอบจอโซนแชทลูกค้า: สีเฉพาะโซน (รอรับเรื่อง/ตัวเลข/แถบแจ้ง/วงกลมชื่อ) ตามสีหลักของธีม — ดู customersPalette */
+export function CustomersThemeProvider({ children }: { children?: ReactNode }) {
+  const cur = useTheme();
+  const value = useMemo(() => ({ ...cur, c: customersPalette(cur.c) }), [cur]);
   return createElement(ThemeCtx.Provider, { value }, children);
 }
 
