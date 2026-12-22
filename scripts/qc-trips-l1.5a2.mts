@@ -1021,7 +1021,7 @@ try {
       }
       await binv(x.d, `G-6 ${B}`);
     }
-    const y = await laCustom("G6M", SPEC08); const mid = Date.parse(`${addDays(await depDate(y.d), -60)}T00:00:00+07:00`); const n0 = await nBookings(); const h = okHold(await laHold({ slug: y.slug, dep: y.d, refs: await crefs(y.d, ["D1"]), now: new Date(mid - 10 * MIN) }), "ถือ 23:50");
+    const y = await laCustom("G6M", SPEC08); const mid = Date.parse(`${addDays(await depDate(y.d), -60)}T00:00:00+07:00`); const n0 = await nBookings(); const h = okHold(await laHold({ slug: y.slug, dep: y.d, refs: await crefs(y.d, ["D1"]), now: new Date(mid - 5 * MIN) }), "ถือ 23:55");
     for (const r of [await pCheckout(h, new Date(mid + MIN)), await pConfirm(h, { now: new Date(mid + MIN) })]) { ERR(r, "PRICE_CHANGED", "00:01"); eq([r.heldTotalSatang, r.totalSatang], [IMG03.payable, IMG03.payable], "ยอดเดิม = ยอดใหม่"); }
     eq(await nBookings(), n0, "ไม่มีการจอง"); await binv(y.d, "G-6 เที่ยงคืน");
   });
