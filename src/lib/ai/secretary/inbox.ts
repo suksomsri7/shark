@@ -14,6 +14,7 @@ import type { MembershipCtx } from "@/lib/core/rbac";
 import * as crmSvc from "@/lib/modules/crm";
 import { aiMemberActor } from "../actor";
 import { canConfirmerSeeConversation, canSeeConversationById } from "../conversations";
+import { summaryNeedsFullView } from "../full-view";
 import { keyRoomOrigins, type ProposalOrigin } from "../key-room-pending";
 import { DESTRUCTIVE_KINDS, kindAccessOf } from "../kind-tables";
 import { actorCanConfirmKind } from "../tool-access";
@@ -42,7 +43,7 @@ export type InboxItem = {
   /** MCP มือถือ (20 ธ.ค.) ▸ summary ถูกตัดที่ INBOX_SUMMARY_MAX ไหม + ความยาวเต็ม (หลังปิดเบอร์/อีเมล) — แอปรุ่นใหม่เปิดหน้าอ่านเต็มก่อนอนุมัติ ◂ */
   summaryTruncated: boolean;
   summaryLength: number;
-  /** MCP มือถือ (รอบ 2) ▸ ประตู approve ขอ `seenFull: true` สำหรับรายการนี้ไหม — แผน = เสมอ (แถวไม่มีขั้น) · ข้อเสนอ = summaryTruncated ◂ */
+  /** MCP มือถือ (รอบ 2) ▸ ประตู approve ขอ `seenFull: true` สำหรับรายการนี้ไหม — แผน = เสมอ (แถวไม่มีขั้น) · ข้อเสนอ = หลายบรรทัด/ยาว (full-view.ts) ◂ */
   requiresFullView: boolean;
   /** MCP มือถือ ▸ ที่มาของรายการ (ห้องของคีย์ API = external_key) · ไม่มี = งานจากคนในร้าน/เลขาในแอป ◂ */
   origin?: ProposalOrigin;
@@ -59,28 +60,29 @@ const SIGHT_BATCH = 8; // ตรวจการมองเห็นทีละ
 /** ปิดเบอร์/อีเมลในข้อความ (ตัวปิดล้ม = ปิดแบบหยาบไว้ก่อน) — ฉบับเต็ม (ยังไม่ตัด) */
 function maskFull(raw: unknown): string {
   const s = String(raw ?? "");
-  let out = s;
-  try {
-    const m = crmSvc.crmApi.maskPiiDeep(s);
-    out = typeof m === "string" ? m : s;
-  } catch {
-    out = s.replace(/\S+@\S+/g, "***").replace(/\+?\d[\d\s.-]{7,}\d/g, "***");
-  }
-  return out;
+  // MOBILE-CARDS 22 ธ.ค. ▸ ปิดทีละบรรทัด: รูปแบบเบอร์โทรนับช่องว่าง (รวมขึ้นบรรทัดใหม่) เป็นตัวคั่น — ปิดทั้งก้อนกินข้ามบรรทัดของการ์ดหลายบรรทัดได้ ◂
+  return s
+    .split("\n")
+    .map((line) => {
+      try {
+        const m = crmSvc.crmApi.maskPiiDeep(line);
+        return typeof m === "string" ? m : line;
+      } catch {
+        return line.replace(/\S+@\S+/g, "***").replace(/\+?\d[\d\s.-]{7,}\d/g, "***");
+      }
+    })
+    .join("\n");
 }
 
-/** summary ของกล่องรวม: ข้อความที่ส่ง (ตัดที่ INBOX_SUMMARY_MAX) + ถูกตัดไหม + ความยาวเต็ม */
-export function inboxSummaryOf(raw: unknown): { text: string; truncated: boolean; length: number } {
+/** summary ของกล่องรวม: ข้อความที่ส่ง (ตัดที่ INBOX_SUMMARY_MAX) + ถูกตัดไหม + ความยาวเต็ม + ต้องเปิดอ่านทั้งใบก่อนอนุมัติไหม (full-view.ts) */
+export function inboxSummaryOf(raw: unknown): { text: string; truncated: boolean; length: number; needsFull: boolean } {
   const full = maskFull(raw);
-  return { text: full.slice(0, SUMMARY_MAX), truncated: full.length > SUMMARY_MAX, length: full.length };
+  const truncated = full.length > SUMMARY_MAX;
+  return { text: full.slice(0, SUMMARY_MAX), truncated, length: full.length, needsFull: truncated || summaryNeedsFullView(full) };
 }
 
-/**
- * ข้อความถึงผู้ใช้เมื่อยังไม่ได้เปิดอ่านเต็ม (ประตู approve ของแอป) — ใช้ได้ทุกจอ (กล่องรวม · การ์ดในห้อง · แอปรุ่นเก่า):
- *   แอปรุ่นใหม่เปิดหน้าอ่านเต็มให้เองเมื่อได้ `needsFullView` (ผู้ใช้แทบไม่เห็นข้อความนี้) · แอปรุ่นเก่าแสดงข้อความนี้บนการ์ด
- */
-export const NEEDS_FULL_VIEW_NOTE =
-  "รายการนี้ต้องเปิดอ่านรายละเอียดทั้งหมดก่อนอนุมัติ — อัปเดตแอปเลขาให้เป็นรุ่นล่าสุด หรือเปิดอนุมัติจากหน้าเว็บ";
+/** ข้อความถึงผู้ใช้เมื่อยังไม่ได้เปิดอ่านเต็ม (ประตู approve ของแอป) — ตัวจริงอยู่ที่ ../full-view.ts */
+export { NEEDS_FULL_VIEW_NOTE } from "../full-view";
 
 /**
  * ผู้อนุมัติ (Membership + userId) เห็นรายการของบทสนทนานี้ที่สร้างเมื่อ createdAt ไหม — ด่านเดียวกับกล่องรวม/executeProposal/executePlan
@@ -92,12 +94,12 @@ async function approverSees(tenantId: string, m: Pick<MembershipCtx, "role">, us
 }
 
 /**
- * MCP มือถือ (20 ธ.ค.) ▸ ข้อเสนอนี้ต้อง "เปิดอ่านเต็มก่อน" ไหม = ผู้กดมองเห็น (ด่านเดียวกับกล่องรวม) และ PENDING และ summary ยาวเกินที่กล่องรวมตัด ·
+ * MCP มือถือ (20 ธ.ค.) ▸ ข้อเสนอนี้ต้อง "เปิดอ่านเต็มก่อน" ไหม = ผู้กดมองเห็น (ด่านเดียวกับกล่องรวม) และ PENDING และ summary หลายบรรทัด/ยาว (full-view.ts · 22 ธ.ค.) ·
  *   ไม่พบ/มองไม่เห็น/ไม่ PENDING = false (ให้ประตูเดิมตอบข้อความของมันเอง เช่น "ไม่พบข้อเสนอนี้" — ไม่บอกว่ารหัสนี้มีอยู่/ยาว) ◂
  */
 export async function needsFullView(tenantId: string, m: Pick<MembershipCtx, "role">, userId: string, proposalId: string): Promise<boolean> {
   const row = await tenantDb({ tenantId }).aiProposal.findFirst({ where: { id: proposalId }, select: { summary: true, status: true, conversationId: true, createdAt: true } });
-  if (!row || row.status !== "PENDING" || !inboxSummaryOf(row.summary).truncated) return false;
+  if (!row || row.status !== "PENDING" || !inboxSummaryOf(row.summary).needsFull) return false;
   return approverSees(tenantId, m, userId, row.conversationId, row.createdAt);
 }
 
@@ -247,7 +249,8 @@ async function tenantItems(t: Tenancy, userId: string, kind: "proposal" | "plan"
     const roomId = roomOf.get(p.conversationId) ?? null;
     let canApprove = false;
     let why: string | undefined;
-    if (kindAllowedByAccess(access, p.kind).ok) {
+    // MOBILE-CARDS 22 ธ.ค. ▸ คีย์ที่สร้างข้อเสนอถูกเพิกถอน/หมดอายุ/ลบ = อนุมัติไม่ได้แล้ว (executeProposal ปฏิเสธเหมือนกัน) ◂
+    if (!origins.get(p.conversationId)?.inactive && kindAllowedByAccess(access, p.kind).ok) {
       if (roomId) {
         const g = await approvalGate(t.tenantId, t.m, { kind: p.kind, conversationId: p.conversationId, payload: p.payload }, userId);
         canApprove = g.ok;
@@ -268,7 +271,7 @@ async function tenantItems(t: Tenancy, userId: string, kind: "proposal" | "plan"
       summary: sum.text,
       summaryTruncated: sum.truncated,
       summaryLength: sum.length,
-      requiresFullView: sum.truncated,
+      requiresFullView: sum.needsFull,
       ...(origin ? { origin } : {}),
       kind: p.kind,
       risk: p.risk,
@@ -285,7 +288,7 @@ async function tenantItems(t: Tenancy, userId: string, kind: "proposal" | "plan"
     const steps = Array.isArray(p.stepsJson) ? (p.stepsJson as { kind?: unknown }[]) : [];
     const kinds = steps.map((s) => String(s?.kind ?? ""));
     // ทุกขั้นต้องผ่านระดับเลขา + สิทธิ์ของคนกด (แบบ executePlan) · ห้องเลขา = ด่านผู้อนุมัติต่อทุกขั้น (R-S1.7a)
-    let canApprove = kinds.length > 0 && kinds.every((k) => kindAllowedByAccess(access, k).ok && actorCanConfirmKind(actor, k));
+    let canApprove = !origins.get(p.conversationId)?.inactive && kinds.length > 0 && kinds.every((k) => kindAllowedByAccess(access, k).ok && actorCanConfirmKind(actor, k));
     if (canApprove && roomId) canApprove = (await planApprovalGate(t.tenantId, t.m, p.conversationId, steps, userId)) === null;
     const sum = inboxSummaryOf(p.title);
     const origin = origins.get(p.conversationId);

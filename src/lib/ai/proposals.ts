@@ -42,6 +42,7 @@ import { CHAT_SEND_BODY_MAX, CHAT_SEND_SENDER_NAME, CHAT_SEND_SIGNATURE, chatSen
 import type { DispatchOut } from "./secretary/actions"; // SEC S1.8 (type เท่านั้น — ไม่มีวงโหลด) ◂
 import { logOps } from "@/lib/core/ops";
 import { canActOnApproval, canConfirmerSeeConversation, canSeeConversationById, findVisibleConversation } from "./conversations";
+import { deadKeyNote } from "./key-room-pending"; // MOBILE-CARDS 22 ธ.ค. ◂
 import { visibleSinceFor, visibleSinceForUser, withinSight } from "./secretary/members";
 import {
   accountDestructiveKinds,
@@ -317,6 +318,13 @@ export async function executeProposal(
 ): Promise<{ ok: boolean; note: string; needsSecondConfirm?: boolean; why?: string; needsAck?: boolean; warnings?: FenceWarning[] }> {
   const row = await tenantDb(ctx).aiProposal.findFirst({ where: { id } });
   if (!row) return { ok: false, note: "ไม่พบข้อเสนอนี้ (อาจถูกลบไปแล้ว)" };
+
+  // MOBILE-CARDS 22 ธ.ค. ▸ คีย์ของผู้ช่วยภายนอกถูกเพิกถอน/หมดอายุ/ลบ ⇒ ปฏิเสธก่อนทุกทาง (รวมประตู CRM) · คง PENDING ให้ตีกลับได้ ·
+  //   คนที่มองไม่เห็นห้องนี้ได้คำตอบ "ไม่พบ" แบบเดิม (ไม่บอกว่ารหัสนี้มีอยู่) ◂
+  if (row.status === "PENDING") {
+    const dead = await deadKeyNote(ctx.tenantId, row.conversationId);
+    if (dead) return { ok: false, note: (await canConfirmerSeeConversation(ctx.tenantId, m, opts?.userId ?? null, row.conversationId)) ? dead : "ไม่พบข้อเสนอนี้ (อาจถูกลบไปแล้ว)" };
+  }
 
   // CRM C3.4 ▸ ข้อเสนอที่ "ประตู CRM" เป็นเจ้าของ (ต้องใช้การมองเห็นของคนกด **ก่อน** จอง + ธง WORKING#):
   //   `crm.assist.tasks` (หน้าแรก) · `crm.activity.ai_fill` (สรุปสาย) · `crm_create_lead` ที่มี systemId (นามบัตร) ·

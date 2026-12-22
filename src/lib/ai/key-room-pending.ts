@@ -67,7 +67,35 @@ export const keyRoomOriginLabel = (keyName: string) => `จากผู้ช่
  *   `external_key` = ห้องของคีย์ API (label = ป้ายเดียวกับการ์ดเว็บ · name = ชื่อคีย์ "" = คีย์ถูกลบ) ·
  *   ชนิดอื่น (เช่น `external_app` ของแอปที่เชื่อมผ่าน OAuth) เพิ่มทีหลังได้ — แอปแสดง `label` ของชนิดที่ไม่รู้จักตรง ๆ
  */
-export type ProposalOrigin = { kind: "external_key" | (string & {}); label: string; name: string };
+export type ProposalOrigin = {
+  kind: "external_key" | (string & {});
+  label: string;
+  name: string;
+  /** MOBILE-CARDS 22 ธ.ค. ▸ การเชื่อมต่อนี้ใช้ไม่ได้แล้ว (คีย์ถูกเพิกถอน/หมดอายุ/ลบ) ⇒ อนุมัติไม่ได้ (ตีกลับได้) · ไม่มีช่องนี้ = ใช้ได้ ◂ */
+  inactive?: true;
+};
+
+type KeyLife = { revokedAt: Date | null; expiresAt: Date | null };
+/** คีย์ใช้ไม่ได้แล้ว: ไม่พบ (ลบ) · เพิกถอน · หมดอายุ */
+const keyDead = (k: KeyLife | null | undefined, now = new Date()): boolean => !k || !!k.revokedAt || (!!k.expiresAt && k.expiresAt.getTime() <= now.getTime());
+
+export const DEAD_KEY_NOTE =
+  "ผู้ช่วยภายนอกที่เสนอรายการนี้ถูกยกเลิกการเชื่อมต่อหรือหมดอายุแล้ว จึงอนุมัติไม่ได้ — ถ้ายังต้องการทำ ให้สั่งใหม่จากการเชื่อมต่อที่ใช้งานอยู่";
+
+/**
+ * MOBILE-CARDS 22 ธ.ค. ▸ ด่านของ executeProposal/executePlan: ข้อเสนอ/แผนจากห้องของคีย์ API ที่ใช้ไม่ได้แล้ว = ปฏิเสธ (คง PENDING · ตีกลับได้) ·
+ *   ห้องอื่น = null (ไม่ query) · อ่านคีย์ไม่ได้ = ปฏิเสธไว้ก่อน ◂
+ */
+export async function deadKeyNote(tenantId: string, conversationId: string): Promise<string | null> {
+  if (!isKeyRoomConversation(conversationId)) return null;
+  const id = conversationCreatorOf(conversationId)?.id ?? "";
+  try {
+    const k = await tenantDb({ tenantId }).apiKey.findFirst({ where: { id }, select: { revokedAt: true, expiresAt: true } });
+    return keyDead(k) ? DEAD_KEY_NOTE : null;
+  } catch {
+    return "ตรวจสถานะการเชื่อมต่อของผู้ช่วยภายนอกไม่ได้ชั่วคราว ลองใหม่อีกครั้ง";
+  }
+}
 
 /** บทสนทนานี้เป็นห้องของคีย์ API ไหม (ดูจากรหัสอย่างเดียว) */
 export const isKeyRoomConversation = (conversationId: string | null | undefined): boolean =>
@@ -79,11 +107,12 @@ export async function keyRoomOrigins(tenantId: string, conversationIds: readonly
   const keyConvs = [...new Set(conversationIds.filter(isKeyRoomConversation))];
   if (!tenantId || keyConvs.length === 0) return out;
   const keyIds = [...new Set(keyConvs.map((c) => conversationCreatorOf(c)?.id).filter((x): x is string => !!x))];
-  const keys = await tenantDb({ tenantId }).apiKey.findMany({ where: { id: { in: keyIds } }, select: { id: true, name: true } });
-  const nameOf = new Map(keys.map((k) => [k.id, k.name]));
+  const keys = await tenantDb({ tenantId }).apiKey.findMany({ where: { id: { in: keyIds } }, select: { id: true, name: true, revokedAt: true, expiresAt: true } });
+  const byId = new Map(keys.map((k) => [k.id, k]));
   for (const c of keyConvs) {
-    const name = nameOf.get(conversationCreatorOf(c)?.id ?? "") ?? "";
-    out.set(c, { kind: "external_key", label: keyRoomOriginLabel(name), name });
+    const k = byId.get(conversationCreatorOf(c)?.id ?? "");
+    const name = k?.name ?? "";
+    out.set(c, { kind: "external_key", label: keyRoomOriginLabel(name), name, ...(keyDead(k) ? { inactive: true as const } : {}) });
   }
   return out;
 }

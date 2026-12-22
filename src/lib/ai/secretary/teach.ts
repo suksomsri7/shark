@@ -30,7 +30,8 @@ import { noteLesson, recordOutcome } from "./learn";
 import { SYSTEM_AUTHOR, visibleSinceFor, withinSight } from "./members";
 
 const NOTE_MAX = 500;
-const SUMMARY_MAX = 1000;
+// MOBILE-CARDS 22 ธ.ค. ▸ 1000 → 6000: การ์ดหลายบรรทัดยาวได้ ~1,500 ตัว — แก้ก่อนอนุมัติเคยตัดท้ายการ์ด (ยอดรวม/คำเตือน) ทิ้งเงียบ ๆ ◂
+const SUMMARY_MAX = 6000;
 
 const MSG = {
   not_found: "ไม่พบข้อเสนอนี้ (อาจถูกลบไปแล้ว)",
