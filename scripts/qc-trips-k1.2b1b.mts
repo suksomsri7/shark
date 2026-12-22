@@ -376,7 +376,7 @@ try {
       await setVal(p, tid("ticket-period-from"), addD(TODAY, 10)); await setVal(p, tid("ticket-period-to"), addD(TODAY, 12)); await click(p, tid("ticket-period-submit"));
       await p.waitForSelector(`${tid("ticket-period-dialog")} ${tid("ticket-error")}[data-code="SESSION_OVERLAP"]`);
       const e = await txt(p, `${tid("ticket-period-dialog")} ${tid("ticket-error")}`); ok(e.includes("ทับกับช่วง") && /\d{4}/.test(e), `ข้อความทับ ${e}`);
-      await setVal(p, tid("ticket-period-from"), addD(TODAY, 80)); await setVal(p, tid("ticket-period-to"), addD(TODAY, 90)); await setVal(p, tid("ticket-period-capacity"), "300"); await click(p, tid("ticket-period-submit"));
+      await p.waitForFunction((s: string) => (document.querySelector(s) as Any)?.disabled === false, {}, tid("ticket-period-submit")); await setVal(p, tid("ticket-period-from"), addD(TODAY, 80)); await setVal(p, tid("ticket-period-to"), addD(TODAY, 90)); await setVal(p, tid("ticket-period-capacity"), "300"); await click(p, tid("ticket-period-submit"));
       await p.waitForSelector(tid("ticket-panel"), { timeout: 60_000 });
       const nw = R((await q(`SELECT id, "startsAt", "endsAt", capacity FROM "TicketSession" WHERE "eventId" = $1 AND "startsAt" = $2`, [w.OD, TH(addD(TODAY, 80), "00:00")]))[0]);
       eq([R(nw).endsAt instanceof Date ? (nw.endsAt as Date).toISOString() : null, nw.capacity, await p.$eval(tid("ticket-panel"), (x: Any) => x.getAttribute("data-session"))], [TH(addD(TODAY, 91), "00:00").toISOString(), 300, nw.id], "ช่วงใหม่ + แผง");
