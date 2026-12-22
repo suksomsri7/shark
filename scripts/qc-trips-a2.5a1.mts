@@ -8,7 +8,7 @@
 // สัญญา (trips/agency-report.ts): loadAgencyReportVM(ctx{tenantId,actorUserId}, {unitId, from?, to?, basis?, productId?, agentId?, tab?, page?}, opts?{now, caps{departures,bookings,commissions}}) ⇒ {ok:true, vm} | {ok:false, code, message, field?}
 // 🔴 ร้านชั่วคราว slug `trips-a25a1-*` · ตัวตนเอเจนซี่ `a25a1qc*` · อีเมล `trips-a25a1-*` — ลบใน finally + กวาดค้างตอนเริ่ม
 // รัน: bash scripts/iso.sh bash scripts/qc-trips.sh bash scripts/with-gate-lock.sh pnpm exec tsx scripts/qc-trips-a2.5a1.mts
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { randomBytes, randomUUID } from "node:crypto";
@@ -186,9 +186,14 @@ const BKK = (ymd: string, hm: string) => new Date(`${ymd}T${hm}:00+07:00`);
 const appPool = new pg.Pool({ connectionString: process.env.DATABASE_URL, max: 12 });
 appPool.on("error", () => undefined);
 const QLOG: string[] = []; let QLOGGING = false;
+/** แทรกงานก่อนคิวรีสมุดของรายงาน (จำลองการแข่งกัน · X-5) */
+let HOLDQ: (() => Promise<void>) | null = null;
 appPool.on("connect", (client: pg.PoolClient) => {
   const cl = client as unknown as Rec; const orig = (cl.query as AnyFn).bind(client);
-  cl.query = (...a: unknown[]) => { if (QLOGGING) { const x = a[0]; QLOG.push(typeof x === "string" ? x : String(R(x).text ?? "")); } return orig(...a); };
+  cl.query = (...a: unknown[]) => { if (QLOGGING) { const x = a[0]; QLOG.push(typeof x === "string" ? x : String(R(x).text ?? "")); }
+    const hq = HOLDQ; const x0 = a[0]; const tx = typeof x0 === "string" ? x0 : String(R(x0).text ?? "");
+    if (hq && tx.includes('AS "sold"')) { HOLDQ = null; if (typeof a[a.length - 1] === "function") { void hq().then(() => orig(...a)); return undefined; } return hq().then(() => orig(...a)); }
+    return orig(...a); };
 });
 {
   const g = globalThis as unknown as { prisma?: unknown };
@@ -594,6 +599,44 @@ try {
     await st("X-3", "หน้าเกินจำนวนหน้า ⇒ หน้าสุดท้าย · page ผิดรูป ⇒ field page · ตัวกรองเอเจนซี่บนแท็บคอมฯ แถวของช่วง = Σ", async () => {
       eq([R((await vmOf({ ...DEC, page: 9 })).filter).page, (await raw({ ...DEC, page: 0 })).field, (await raw({ ...DEC, basis: "x" })).field, (await raw({ ...DEC, productId: "nope" })).field], [1, "page", "basis", "product"], "ช่อง");
       const r = R(R((await vmOf({ ...DEC, tab: "commission", agentId: ACC.KTH })).commission).range); eq([asArr(r.rows).length, R(r.totals).totalSatang, r.linkNoShowDeltaSatang], [1, 175_000, 20_061], "KTH"); INFO.push(`VM ${fmt((await vmOf(DEC)).flags)}`);
+    });
+  });
+  const EMPTY = { from: "2027-05-01", to: "2027-05-31" };
+  /** ตั้งหน่วยของบัญชีชั่วคราว (ร้านถอนหน่วยออกจากบัญชี) */
+  const withUnits = async (k: string, units: string[], f: () => Promise<void>) => { const o = (await q<{ u: string[] }>(`SELECT "unitIds" AS u FROM "AgentAccount" WHERE id = $1`, [ACC[k]]))[0]!.u; const set = (u: string[]) => q(`UPDATE "AgentAccount" SET "unitIds" = $2 WHERE id = $1`, [ACC[k], u]); await set(units); try { await f(); } finally { await set(o); } };
+  const kpi = (v: Rec) => R(R(v.agents).totals).balanceSatang; const optIds = (v: Rec) => asArr(v.agentOptions).map((x) => x.id);
+  await group("M", "รอบแก้ r1 (ผลผู้ตรวจโค้ด)", () => null, async () => {
+    await st("M-1", "[service] M1 ถอนหน่วยออกจากบัญชีที่ค้างร้าน ⇒ ค้างร้านรวมไม่เปลี่ยนทั้งช่วงมีการจองและช่วงว่าง · แถวยังอยู่ · กรองได้ · รวม = Σ แถวที่เป็นบวก · ผู้ไม่มีสิทธิ์สมุดไม่ได้คำใบ้ · พนักงานที่ไม่เห็นทุกหน่วยของบัญชี ⇒ null", async () => {
+      const k0 = kpi(await vmOf(DEC)); ok(N(k0) > 0, "ฟิกซ์เจอร์ไม่มียอดค้าง");
+      await withUnits("PTD", [uA2], async () => {
+        for (const F of [DEC, EMPTY]) { const v = await vmOf(F); eq(kpi(v), k0, `ค้างร้านรวม ${F.from}`); ok(N(row(v, "PTD").balanceSatang) > 0, `แถวหาย ${F.from}`); ok(optIds(v).includes(ACC.PTD), "ตัวเลือก"); eq(asArr(R(v.agents).rows).reduce((s, r) => s + Math.max(0, N(r.balanceSatang)), 0), k0, "Σ แถวบวก"); eq(R(v.flags).balanceComplete, true, "ครบ"); const o = await vmOf({ ...F, agentId: ACC.PTD }); eq([asArr(R(o.agents).rows).map((r) => r.agentId), kpi(o)], [[ACC.PTD], row(v, "PTD").balanceSatang], "กรอง"); }
+        for (const u of ["rep", "repc"]) { const v = await vmOf(EMPTY, u); ok(!optIds(v).includes(ACC.PTD), `${u}: ตัวเลือกบอกใบ้`); eq((await raw({ ...EMPTY, agentId: ACC.PTD }, u)).code, "NOT_FOUND", `${u}: กรองบอกใบ้`); }
+        const v = await vmOf(EMPTY, "repl"); eq([kpi(v), R(v.flags).balanceComplete, row(v, "PTD").agentId ?? null], [null, false, null], "repl");
+      });
+    });
+    await st("M-2", "[service] M1 ไม่ใช่ทุกบัญชีที่ปรากฏ: บัญชีที่ไม่รับหน่วยนี้และหนี้เกิดที่หน่วยอื่น มีการจองผ่านลิงก์ในช่วง ⇒ มีแถว แต่ไม่เข้าค้างร้านรวม", async () => {
+      const k0 = kpi(await vmOf(DEC)); await q(`UPDATE "AgentLink" SET "agentAccountId" = $2 WHERE id = $1`, [LINK.KTH, ACC.AV]);
+      try { const v = await vmOf(DEC); ok(N(row(v, "AV").balanceSatang) !== 0 && N(row(v, "AV").bookings) > 0, `แถว AV ${fmt(row(v, "AV"))}`); eq(kpi(v), k0, "ค้างร้านรวม"); } finally { await q(`UPDATE "AgentLink" SET "agentAccountId" = $2 WHERE id = $1`, [LINK.KTH, ACC.KTH]); }
+    });
+    await st("M-3", "[service] m1 รับยอดส่งแทรกระหว่างอ่านการจองกับอ่านสมุด ⇒ ส่วนต่าง 0 ไม่มีเหตุปลอม · โหลดซ้ำนับครบ", async () => {
+      svc(); needFx(); const d = await mkDep("RACE", "A2", "2027-03-03"); await agency("RC1", "PNW", d, 1); eq((await bk(B.RC1!)).status, "HOLD", "ก่อน"); const F = { unitId: uA2, from: "2027-03-01", to: "2027-03-31" }; let hit = 0;
+      HOLDQ = async () => { hit++; const b = await bk(B.RC1!); V(await call(T("recordAgencyRemittance"), staff(uA2, new Date(NOW.getTime() + 5 * MIN)), { bookingId: b.id, expectedVersion: N(b.version), amountSatang: N(b.netToShopSatang), tender: "TRANSFER", receivedAt: NOW, idempotencyKey: key("rem") }), "รับยอดส่ง"); };
+      try { const r = R(R((await vmOf(F)).agents).reconcile); eq([hit, r.ledgerChargeSatang, r.diffSatang], [1, 0, 0], "แข่งกัน"); } finally { HOLDQ = null; }
+      eq((await q(`SELECT 1 FROM "OpsEvent" WHERE "tenantId" = $1 AND source = 'trips.agency_report' AND message LIKE $2`, [tA, `%${uA2}%`])).length, 0, "เหตุ"); const r2 = R(R((await vmOf(F)).agents).reconcile); eq([r2.liveSalesSatang, r2.ledgerChargeSatang, r2.diffSatang], [350_000, 350_000, 0], "โหลดซ้ำ");
+    });
+    await st("M-4", "[service] m2 บัญชีที่เลิกรับหน่วยแต่ยังมีคอมฯ ค้างจ่ายของหน่วยนี้ ⇒ อยู่ในตัวเลือกและกรองได้บนแท็บคอมฯ (รวมตอนกรองรายอื่นอยู่) · ผู้ไม่มีสิทธิ์ต้นทุนไม่เห็น", async () => {
+      await withUnits("KTH", [uA2], async () => { const F = { ...EMPTY, tab: "commission" }; ok(optIds(await vmOf(F)).includes(ACC.KTH), "ตัวเลือก"); ok(optIds(await vmOf({ ...F, agentId: ACC.LNC })).includes(ACC.KTH), "ตัวเลือกตอนกรอง"); eq(asArr(R(R((await vmOf({ ...F, agentId: ACC.KTH })).commission).payable).rows).map((r) => r.agentId), [ACC.KTH], "กรอง"); eq((await raw({ ...F, agentId: ACC.KTH }, "rep")).code, "NOT_FOUND", "rep"); });
+    });
+    await st("M-5", "[service] m3 เชิญแล้ว/รออนุมัติที่ไม่มีการจอง ไม่อยู่ในตัวเลือก · มีการจองยังอยู่ · ปิดบัญชีแล้วยังอยู่", async () => {
+      svc(); needFx(); const stt = async (k: string, s: string, f: () => Promise<void>) => { await q(`UPDATE "AgentAccount" SET status = $2 WHERE id = $1`, [ACC[k], s]); try { await f(); } finally { await q(`UPDATE "AgentAccount" SET status = 'ACTIVE' WHERE id = $1`, [ACC[k]]); } };
+      for (const s of ["INVITED", "PENDING"]) { await stt("IDL", s, async () => ok(!optIds(await vmOf(DEC)).includes(ACC.IDL), s)); await stt("KTH", s, async () => ok(optIds(await vmOf(DEC)).includes(ACC.KTH), `${s} มีการจอง`)); } await stt("IDL", "CLOSED", async () => ok(optIds(await vmOf(DEC)).includes(ACC.IDL), "CLOSED"));
+    });
+    await st("M-6", "[service] m4 awaitingBookings: KTH 3 (B12 · คำขอคืนเงินเปิด · รอบร้านยกเลิก) · LNC 1 · รวม 4 · bookings ยังนับเฉพาะที่ค้างจ่าย", async () => { const p = R(R((await vmOf({ ...DEC, tab: "commission" })).commission).payable), f = (k: string) => pick(asArr(p.rows).find((r) => r.agentId === ACC[k]) ?? {}, ["bookings", "awaitingBookings"]); eq([f("KTH"), f("LNC"), pick(R(p.totals), ["bookings", "awaitingBookings"])], [[3, 3], [1, 1], [4, 4]], "จำนวน"); });
+    await st("M-7", "[code] build ของรายงาน T1.7 (ไม่มีด่านสิทธิ์ในตัว) import ได้เฉพาะ trips/agency-report*.ts", () => {
+      const walk = (d: string): string[] => readdirSync(join(ROOT, d), { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(`${d}/${e.name}`) : /\.tsx?$/.test(e.name) ? [`${d}/${e.name}`] : []));
+      const RE = /\b(?:import|export)\s*(?:type\s*)?\{[^}]*\bbuild\b[^}]*\}\s*from\s*["'][^"']*\/reports["']|\b(?:import|export)\s*\*[^;]*from\s*["'](?:\.|@\/lib\/modules\/trips)\/reports["']|import\(\s*["'](?:\.|@\/lib\/modules\/trips)\/reports["']\s*\)/;
+      ok(RE.test(`import { build, enter } from "./reports";`) && RE.test(`import * as r from "@/lib/modules/trips/reports"`) && !RE.test(`export { loadTripReportVM } from "./reports";`), "ตัวควบคุม regex");
+      const hit = walk("src").filter((f) => RE.test(stripComments(read(f)))); ok(hit.length > 0, "ไม่พบผู้ใช้เลย"); eq(hit.filter((f) => !/^src\/lib\/modules\/trips\/agency-report[\w-]*\.ts$/.test(f)), [], "ไฟล์อื่น import build");
     });
   });
   await group("Z", "ปิดท้าย", () => null, async () => { await st("Z-1", "[harness] ไม่มีคำขอเครือข่ายออกนอกเครื่อง", () => eq(BLOCKED, [], "ออกนอก")); });
