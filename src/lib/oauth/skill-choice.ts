@@ -142,14 +142,15 @@ export async function skillChoicesFor(userId: string, tenantId: string): Promise
  *   (ระบบเล็ก ๆ ที่ร้านใช้ประจำยังอยู่ — คนติ๊กเพิ่มเองได้ เห็นยอดรวมสด)
  */
 export function defaultChoice(skills: Pick<SkillChoice, "id" | "tools" | "inAccountGroup">[], baseTools = 0): string[] {
-  const on = skills.filter((s) => !s.inAccountGroup).sort((a, b) => b.tools - a.tools);
-  let total = baseTools + on.reduce((n, s) => n + s.tools, 0);
+  const on = skills.filter((s) => !s.inAccountGroup && !isHrSkillId(s.id)).sort((a, b) => b.tools - a.tools);
+  // HRAPI-SYNC ▸ งานบุคคลไม่เคยติ๊กไว้ให้ แต่ร้านที่มีงานบุคคลกันที่ไว้เท่าหัวข้อพนักงาน (คนมักติ๊กเพิ่ม) — ไม่ให้ชุดเริ่มต้นใหญ่ขึ้นเพราะเอางานบุคคลออก ◂
+  const room = skills.find((s) => s.id === "hr")?.tools ?? 0;
+  let total = baseTools + room + on.reduce((n, s) => n + s.tools, 0);
   while (total > DEFAULT_TARGET_TOOLS && on.length > 1) {
     const big = on.shift()!;
     total -= big.tools;
   }
-  // HRAPI-SYNC ▸ งานบุคคลนับในเป้าขนาดด้วย (คนที่ร้านมีงานบุคคลมักติ๊กเพิ่ม — เหลือที่ไว้) แต่ไม่เคยติ๊กไว้ให้ ◂
-  return on.map((s) => s.id).filter((id) => !isHrSkillId(id));
+  return on.map((s) => s.id);
 }
 
 /**

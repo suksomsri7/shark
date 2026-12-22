@@ -314,7 +314,7 @@ async function db(): Promise<void> {
     const inRoom2 = await tool(U.owner, "hr_clock_sites_update", { unitId: u1, radiusM: 90 }, cv);
     const [right, wrong] = [await card(await tool(U.owner, "hr_clock_sites_update", { unitId: u1, centerLat: LAT, centerLng: LNG })), await card(await tool(U.owner, "hr_clock_sites_update", { unitId: u1, ...secret }))];
     const blur = (s: string) => s.replace(/[\d.]+/g, "#");
-    ck("T10", { proposed: !!viaMcp.result?.structuredContent?.proposalId, logged: logs.includes("argsJson") && logs.includes("centerLat"), masked: !/13\.71|100\.52/.test(logs), answer: !/13\.71|100\.52/.test(JSON.stringify(viaMcp)), room: isErr(inRoom) && /แชทส่วนตัว/.test(inRoom.error) && !JSON.stringify(inRoom).includes("13.71"), roomOther: !!inRoom2.proposalId, own: wrong.includes("13.717171"), guess: blur(right) === blur(wrong) && !/เท่าเดิม/.test(right) }, `${logs.slice(0, 300)} ${JSON.stringify(inRoom)} ${right}`);
+    ck("T10", { proposed: !!viaMcp.result?.structuredContent?.proposalId, logged: logs.includes("argsJson") && logs.includes("hr_private") && !logs.includes("centerLat") /* ORACLE-EDIT (HRAPI-SYNC): a private tool keeps no arguments at all */, masked: !/13\.71|100\.52/.test(logs), answer: !/13\.71|100\.52/.test(JSON.stringify(viaMcp)), room: isErr(inRoom) && /แชทส่วนตัว/.test(inRoom.error) && !JSON.stringify(inRoom).includes("13.71"), roomOther: !!inRoom2.proposalId, own: wrong.includes("13.717171"), guess: blur(right) === blur(wrong) && !/เท่าเดิม/.test(right) }, `${logs.slice(0, 300)} ${JSON.stringify(inRoom)} ${right}`);
     await wipe();
   }
 

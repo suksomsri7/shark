@@ -82,7 +82,8 @@ try {
   const leaked = MUST_STAY.filter((id) => opById.get(id)?.tool || infos.some((t) => t.opId === id) || cov.MEMBER_COVERAGE.notExposed[id] === undefined);
   const notExposedIds = Object.keys(cov.MEMBER_COVERAGE.notExposed);
   const regNames = new Set(tools.toolRegistry().map((t: Any) => t.def.name));
-  const badName = [...regNames].filter((n) => /(^|_)(api_?key|webhook|erase|pdpa|export_members|members_export|campaign_send|send_campaign|sensitive)/i.test(String(n)));
+  // ORACLE-EDIT (HRAPI-SYNC): two HR tools (HRAPI-1 / HRAPI-4 rulings) list HR keys without secrets and propose a revoke a person confirms — not the member module
+  const badName = [...regNames].filter((n) => !/^hr_api_keys_(list|revoke)$/.test(String(n)) && /(^|_)(api_?key|webhook|erase|pdpa|export_members|members_export|campaign_send|send_campaign|sensitive)/i.test(String(n)));
   chk("AICM-S1.2", `รายการไม่เปิด ${MUST_STAY.length} ตัว (คีย์ API · webhook · PDPA · ส่งออกรายชื่อ · ส่งแคมเปญ · สิทธิ์ข้อมูลอ่อนไหว) อยู่ในรายการไม่เปิดพร้อมเหตุผล · ไม่มี tool · ไม่มีเครื่องมือของเลขาชื่อแนวนี้ · ไม่มีเครื่องมือใดผูก op ที่ไม่เปิด (${notExposedIds.length})`, leaked.length === 0 && badName.length === 0 && infos.every((t) => !notExposedIds.includes(t.opId)), "ไม่เปิด", `leaked=${leaked.join(",")} names=${badName.join(",")}`);
   const destr: string[] = mt.memberDestructiveKinds();
   const twoStepNeed = ["reviews.request", "journeys.toggle", "segments.delete", "members.merge", "tiers.setManual"];
