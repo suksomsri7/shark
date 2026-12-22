@@ -160,6 +160,10 @@ try {
   };
   const fk = () => randomBytes(16).toString("base64url").replace(/[^A-Za-z0-9]/g, "x").slice(0, 22);
 
+  const rowOfRaw = (raw: string) => keyRow(`"keyHash" = $1`, [createHash("sha256").update(raw).digest("hex")]);
+  const revokeRaw = async (raw: string, tag = "own") => { const r = await rowOfRaw(raw); keyIds.add(String(r.id)); const v = R(await (AU.portalRevokeApiKey as AnyFn)(f.tok[tag], { shopSlug: SA, id: r.id })); ok(v.ok === true, `เพิกถอน ${fmt(v)}`); };
+  const devMsg = (loc: string, k: string) => String(k.split(".").reduce<unknown>((o, x) => R(o)[x], R(R(JSON.parse(read(`src/messages/${loc}/agent.json`))).portal).dev) ?? "");
+
   // ── เบราว์เซอร์ ──
   const PROXY_PORT = 3294;
   type PPage = Rec & { goto: (u: string, o?: unknown) => Promise<unknown>; evaluate: (f: string) => Promise<unknown>; waitForSelector: (s: string, o?: unknown) => Promise<unknown>; screenshot: (o: unknown) => Promise<unknown>; close: () => Promise<void>; setViewport: (v: unknown) => Promise<void>; setCookie: (...c: unknown[]) => Promise<void>; click: (s: string) => Promise<void>; type: (s: string, t: string) => Promise<void>; select: (s: string, v: string) => Promise<unknown>; on: (e: string, fn: (r: Rec) => void) => void };
@@ -204,7 +208,10 @@ try {
     if (loc === "en") { const clean = (await DATA()).reduce((acc, d) => acc.split(d).join(""), tx); if (THAI.test(clean)) bad.push(`${name}: ไทยในโหมดอังกฤษ "${clean.match(/.{0,30}[\u0E01-\u0E3A\u0E40-\u0E5B].{0,30}/)?.[0]}"`); }
     await p.screenshot({ path: join(SHOTS, `${name}.png`), fullPage: true });
   };
-  const shot = async (name: string, path: string, w: number, loc: string, tag: string) => { const p = await open(w, loc, tag); try { await go(p, path); await new Promise((r) => setTimeout(r, 300)); await inspect(p, name, loc); } finally { await p.close(); } };
+  const shot = async (name: string, path: string, w: number, loc: string, tag: string, check?: (p: PPage) => Promise<void>) => { const p = await open(w, loc, tag); try { await go(p, path); await new Promise((r) => setTimeout(r, 300)); await inspect(p, name, loc); if (check) await check(p); } finally { await p.close(); } };
+  const RAW_SEL = '[data-testid="agent-dev-raw"]';
+  const rawOn = async (p: PPage) => String(await p.evaluate(`document.querySelector('${RAW_SEL}')?.textContent ?? ""`)).trim();
+  const uiMake = async (p: PPage, name: string) => { await p.type("#agent-dev-name", name); await p.click('[data-testid="agent-dev-create"]'); await p.waitForSelector(RAW_SEL, { timeout: 30_000 }); const raw = await rawOn(p); raws.push(raw); return raw; };
   const DEV = (s: string) => `/agent/${s}/developers`;
   const each = async (fn: (loc: string, w: number) => Promise<void>, widths = [390, 1024, 1440]) => { for (const loc of ["th", "en"]) for (const w of widths) await fn(loc, w); };
   if (BASE_URL) mkdirSync(SHOTS, { recursive: true });
@@ -255,11 +262,17 @@ try {
     }
     const anon = await page(DEV(SA), null); ok(anon.status !== 200 || !anon.body.includes('data-testid="agent-dev'), `ไม่ล็อกอิน ${anon.status}`);
   });
-  await st("V-1", "[browser] ภาพสถานะว่าง 390/1024/1440 th+en + ต้นแบบ logo/links (build เดียวกัน) + หน้าแรกไม่มีทางเข้า (สวิตช์ปิด · ร้าน B)", async () => {
+  await st("V-1", "[browser] ภาพสถานะว่าง 390/1024/1440 th+en + ต้นแบบ logo/links (build เดียวกัน) + หน้าแรกไม่มีทางเข้า (สวิตช์ปิด · ร้าน B · ตัวบวก: ร้าน A มี 1)", async () => {
     needBase();
     await each(async (loc, w) => { await shot(`empty-${loc}-${w}`, DEV(SA), w, loc, "own"); });
     for (const w of [390, 1024, 1440]) { await shot(`proto-logo-th-${w}`, `/agent/${SA}/logo`, w, "th", "own"); await shot(`proto-links-th-${w}`, `/agent/${SA}/links`, w, "th", "own"); }
-    for (const loc of ["th", "en"]) for (const w of [390, 1440]) { await shot(`off-home-${loc}-${w}`, `/agent/${SB}`, w, loc, "own"); await shot(`on-home-${loc}-${w}`, `/agent/${SA}`, w, loc, "own"); }
+    for (const loc of ["th", "en"]) for (const w of [390, 1440]) {
+      // ทางเข้าที่มองเห็นจริง (หน้าแรกมีทั้งผังมือถือ/จอกว้างใน DOM — ผังที่ซ่อนไม่นับ)
+      const entries = async (p: PPage) => Number(await p.evaluate(`[...document.querySelectorAll('a[href$="/developers"]')].filter((e) => e.getClientRects().length > 0).length`));
+      const links = async (p: PPage) => Number(await p.evaluate(`[...document.querySelectorAll('a[href$="/media"]')].filter((e) => e.getClientRects().length > 0).length`));
+      await shot(`off-home-${loc}-${w}`, `/agent/${SB}`, w, loc, "own", async (p) => { eq([await entries(p), (await links(p)) > 0], [0, true], `สวิตช์ปิด ${loc} ${w}: [ทางเข้านักพัฒนา, หน้าแรกโหลดจริง]`); });
+      await shot(`on-home-${loc}-${w}`, `/agent/${SA}`, w, loc, "own", async (p) => { eq(await entries(p), 1, `ตัวบวก สวิตช์เปิด ${loc} ${w}: ทางเข้า`); });
+    }
   });
 
   // ═══════════════ A ═══════════════
@@ -311,10 +324,10 @@ try {
       const row = await keyRow(`"keyHash" = $1`, [createHash("sha256").update(uiRaw).digest("hex")]); ok(row.id && row.agentAccountId === accX && row.last4 === uiRaw.slice(-4), "แถว"); keyIds.add(String(row.id));
       ok((await q(`SELECT 1 FROM "AgentApiKey" WHERE "keyHash" = $1 OR name = $1 OR last4 = $1`, [uiRaw])).length === 0, "ฐานมีคีย์ดิบ");
       for (const w of [390, 1024, 1440]) { await p.setViewport({ width: w, height: 900 }); await new Promise((r) => setTimeout(r, 250)); await inspect(p, `fresh-th-${w}`, "th"); }
-      await until(async () => String(await p.evaluate(`[...document.querySelectorAll('[data-testid="agent-dev-key"]')].map((e) => e.textContent).join("|")`)).includes(`••••${uiRaw.slice(-4)}`), "การ์ดหลัง refresh");
       eq(await api(uiRaw), 200, "API ก่อนเพิกถอน");
       await p.click('[data-testid="agent-dev-fresh-close"]');
       await p.waitForSelector('[data-testid="agent-dev-form"]');
+      await until(async () => String(await p.evaluate(`[...document.querySelectorAll('[data-testid="agent-dev-key"]')].map((e) => e.textContent).join("|")`)).includes(`••••${uiRaw.slice(-4)}`), "การ์ดหลังปิดกล่อง");
       const html = String(await p.evaluate("document.documentElement.outerHTML"));
       ok(!html.includes(uiRaw) && !html.includes(uiRaw.slice(9)), "DOM หลังปิดกล่องยังมีคีย์");
       ok(html.includes(`shark_ag_••••${uiRaw.slice(-4)}`), "การ์ด last4");
@@ -354,6 +367,74 @@ try {
     eq(await api(uiRaw), 401, "API หลังเพิกถอน");
   });
 
+  await st("B-3", "[browser] ถังอ่านพอร์ทัลเต็มหลังเปิดหน้า แล้วสร้างคีย์ ⇒ กล่องคีย์ยังอยู่ครบ (หลัง 4 วิ) · ปุ่มเพิกถอนการ์ดอื่นปิดระหว่างกล่องเปิด · ตัวบวก: ปิดกล่องแล้วหน้าโหลดซ้ำไม่ได้จริง (ถังเต็มมีผล)", async () => {
+    needBase();
+    const like = `agency:portal:read:${tA}:${accX}%`;
+    const other = await svcCreate("own", SA, "qc other"); ok(other.ok === true, "คีย์อื่น");
+    const p = await open(390, "th", "own"); let raw = "";
+    try {
+      await go(p, DEV(SA)); await p.waitForSelector('[data-testid="agent-dev-revoke"]');
+      ok((await q(`UPDATE "ChatRateBucket" SET count = 100000, "windowStart" = now() WHERE key LIKE $1 RETURNING key`, [like])).length >= 2, "ตั้งถังเต็ม");
+      raw = await uiMake(p, "qc bucket");
+      await new Promise((r) => setTimeout(r, 4000));
+      eq(await rawOn(p), raw, "กล่องคีย์หลังถังเต็ม"); ok((await rowOfRaw(raw)).id, "แถว");
+      eq(await p.evaluate(`[...document.querySelectorAll('[data-testid="agent-dev-revoke"]')].map((b) => b.disabled)`), [true], "ปุ่มเพิกถอนระหว่างกล่องเปิด");
+      await p.click('[data-testid="agent-dev-fresh-close"]');
+      await until(async () => (await p.evaluate(`!document.querySelector('[data-testid="agent-dev-form"]')`)) === true, "ตัวบวก: หน้าโหลดซ้ำล้มหลังปิดกล่อง");
+    } finally { await p.close(); await q(`DELETE FROM "ChatRateBucket" WHERE key LIKE $1`, [like]); if (raw) await revokeRaw(raw); await revokeRaw(String(other.rawKey)); }
+  });
+  await st("B-4", "[browser] คัดลอกไม่ได้ (clipboard ปฏิเสธ · ไม่มี clipboard API) ⇒ ขึ้น dev.copyFail และคีย์ยังอยู่ · ตัวบวก: คัดลอกได้ ⇒ ได้คีย์ตรงตัว ไม่มีข้อความล้ม · ไทย+อังกฤษ (ภาพ 390)", async () => {
+    needBase();
+    const stub = (v: string) => `Object.defineProperty(navigator, "clipboard", { configurable: true, value: ${v} })`;
+    for (const loc of ["th", "en"]) {
+      const p = await open(390, loc, "own"); let raw = "";
+      const failTx = async () => String(await p.evaluate(`document.querySelector('[data-testid="agent-dev-fresh"] [data-testid="copy-fail"]')?.textContent ?? ""`)).trim();
+      const press = async () => { await p.evaluate(`document.querySelector('[data-testid="agent-dev-fresh"] ${RAW_SEL} ~ button').click()`); await new Promise((r) => setTimeout(r, 400)); };
+      try {
+        await go(p, DEV(SA)); raw = await uiMake(p, `qc clip ${loc}`);
+        const want = devMsg(loc, "copyFail"); ok(want, `ไม่มีข้อความ dev.copyFail (${loc})`);
+        await p.evaluate(stub(`{ writeText: () => Promise.reject(new Error("x")) }`)); await press(); eq(await failTx(), want, `${loc} ปฏิเสธ`);
+        await inspect(p, `copyfail-${loc}-390`, loc);
+        await p.evaluate(stub(`{ writeText: (x) => { window.__clip = x; return Promise.resolve(); } }`)); await press(); eq([await p.evaluate("window.__clip"), await failTx()], [raw, ""], `${loc} ตัวบวก`);
+        await p.evaluate(stub("undefined")); await press(); eq(await failTx(), want, `${loc} ไม่มี API`);
+        eq(await rawOn(p), raw, "คีย์ยังอยู่");
+      } finally { await p.close(); if (raw) await revokeRaw(raw); }
+    }
+  });
+  const memSal = String(R((await q(`SELECT id FROM "AgentAccountMember" WHERE "agentAccountId" = $1 AND role = 'SALES'`, [accX]))[0]).id ?? "");
+  const setRole = async (role: string) => { ok((await q(`UPDATE "AgentAccountMember" SET role = $2 WHERE id = $1 RETURNING id`, [memSal, role])).length === 1, `ตั้งบทบาท ${role}`); };
+  await st("A-3", "ADMIN (ตัวบวก): เปิดหน้า 200 + มีทางเข้า + สร้างผ่าน action ได้ + คีย์เรียก API 200 ⇒ ลดเป็น SALES ⇒ คีย์เดิม 401 · หน้า 404 · จอบอกว่าคีย์ผูกกับผู้สร้าง (dev.creator)", async () => {
+    needBase(); let raw = "";
+    await setRole("ADMIN");
+    try {
+      const h = await page(DEV(SA), "sal"); ok(h.status === 200 && h.body.includes('data-testid="agent-dev-form"'), `ADMIN หน้า ${h.status}`);
+      ok((await page(`/agent/${SA}`, "sal")).body.includes(`href="/agent/${SA}/developers"`), "ADMIN ทางเข้า");
+      const o = await action("agentPortalApiKeyCreateAction", "sal", { shop: SA, name: "qc admin", ttlDays: 90, formKey: fk() }); ok(o.ok === true && typeof o.rawKey === "string", `ADMIN สร้าง ${o.code}`); raw = String(o.rawKey);
+      eq(await api(raw), 200, "คีย์ ADMIN");
+      await setRole("SALES");
+      eq([await api(raw), (await page(DEV(SA), "sal")).status], [401, 404], "หลังลดบทบาท");
+      for (const loc of ["th", "en"]) { const m = devMsg(loc, "creator"); ok(m && (await page(DEV(SA), "own", loc)).body.includes(m), `ประโยคผู้สร้าง ${loc}`); }
+    } finally { await setRole("SALES"); if (raw) await revokeRaw(raw); }
+  });
+  await st("B-5", "[browser] ข้อความตรงเหตุตอนสร้าง: ถูกลดบทบาทขณะเปิดหน้า ⇒ dev.err.ROLE (ไม่พูดเรื่องผู้จอง) · บัญชีถูกระงับขณะเปิดหน้า ⇒ dev.err.ACCOUNT (ไม่ใช่ 'ไม่พบคีย์นี้') · ไม่มีแถวเพิ่ม · ไทย+อังกฤษ (ภาพ 390)", async () => {
+    needBase();
+    const n0 = [await rowCount(accX), await rowCount(accY)];
+    const tryIt = async (loc: string, tag: string, key: string, name: string, act: () => Promise<unknown>) => {
+      const p = await open(390, loc, tag);
+      try {
+        await go(p, DEV(SA)); await p.type("#agent-dev-name", "qc msg"); await act(); await p.click('[data-testid="agent-dev-create"]');
+        await p.waitForSelector('[data-testid="agent-dev-error"]', { timeout: 30_000 });
+        const want = devMsg(loc, key); eq([Boolean(want), String(await p.evaluate(`document.querySelector('[data-testid="agent-dev-error"]').textContent`)).trim()], [true, want], `${key} ${loc}`);
+        await inspect(p, `${name}-${loc}-390`, loc);
+      } finally { await p.close(); }
+    };
+    for (const loc of ["th", "en"]) {
+      await setRole("ADMIN"); try { await tryIt(loc, "sal", "err.ROLE", "err-role", () => setRole("SALES")); } finally { await setRole("SALES"); }
+      try { await tryIt(loc, "y", "err.ACCOUNT", "err-account", () => q(`UPDATE "AgentAccount" SET status = 'SUSPENDED' WHERE id = $1`, [accY])); } finally { await q(`UPDATE "AgentAccount" SET status = 'ACTIVE' WHERE id = $1`, [accY]); }
+    }
+    eq([await rowCount(accX), await rowCount(accY)], n0, "แถวไม่เพิ่ม");
+  });
+
   // ═══════════════ I ═══════════════
   section("I", "แยกบัญชี/ร้าน");
   await st("I-1", "เอเจนซี่อื่น (Y ร้าน A) เห็นแค่ของตัวเอง (ว่าง · ไม่มีชื่อ/last4 ของ X) · เจ้าของ X ที่ร้าน B (เปิดสวิตช์ชั่วคราว) ไม่เห็นคีย์ร้าน A · Y สร้างแล้ว X ไม่เห็นของ Y", async () => {
@@ -383,6 +464,19 @@ try {
     const n0 = await rowCount(accX);
     const o = await action("agentPortalApiKeyCreateAction", "own", { shop: SA, name: "qc over", ttlDays: 365, formKey: fk() });
     eq([o.ok, o.code, o.reason], [false, "BAD_STATE", "KEY_LIMIT"], "เกินเพดาน"); eq(await rowCount(accX), n0, "แถวไม่เพิ่ม");
+  });
+
+  await st("K-2", "แข่งสร้างพร้อมกัน (ยิง action): 12 คำขอ formKey ต่างกัน ⇒ สำเร็จ 5 · active = 5 · ที่เหลือไม่มีคีย์ดิบ · formKey เดียว 6 คำขอพร้อมกัน ⇒ คีย์ดิบออกครั้งเดียว · แถว +1", async () => {
+    needBase();
+    const clear = () => q(`UPDATE "AgentApiKey" SET "revokedAt" = now() WHERE "agentAccountId" = $1 AND "revokedAt" IS NULL`, [accX]);
+    const make = (name: string, formKey: string) => action("agentPortalApiKeyCreateAction", "own", { shop: SA, name, ttlDays: 365, formKey });
+    await clear();
+    const a = await Promise.all(Array.from({ length: 12 }, (_, i) => make(`qc race ${i}`, fk())));
+    eq([a.filter((o) => o.ok === true && typeof o.rawKey === "string").length, a.filter((o) => o.ok !== true && !("rawKey" in o)).length, await activeCount(accX)], [5, 7, 5], `ต่าง formKey (${a.map((o) => o.reason ?? o.code ?? "ok").join(" ")})`);
+    await clear(); const n0 = await rowCount(accX), one = fk();
+    const b = await Promise.all(Array.from({ length: 6 }, () => make("qc same", one)));
+    eq([b.filter((o) => typeof o.rawKey === "string").length, await rowCount(accX), await activeCount(accX)], [1, n0 + 1, 1], `formKey เดียว (${b.map((o) => o.code ?? (o.rawKey ? "raw" : "replayed")).join(" ")})`);
+    await clear();
   });
 
   // ═══════════════ S ═══════════════
