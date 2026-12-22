@@ -22,7 +22,7 @@ export type BookCatalog = {
   zones: { id: string; kind: string; name: BookText; areas: BookText; surchargeSatang: number; active: boolean }[];
 };
 /** optionName = ชื่อตัวเลือกของรอบตามภาษา (ตัวอ่านเดียวกับหน้าสินค้า) — ใช้จับคู่รอบกับแถวของหน้าสินค้า (มติ Y3) */
-export type BookDaySlot = { departureId: string; optionId: string | null; optionName: BookText; startsAt: string; startTime: string; timeText: string; status: string; publicLeft: number; saleBlock: string | null };
+export type BookDaySlot = { departureId: string; optionId: string | null; optionName: BookText; startsAt: string; startTime: string; timeText: string; status: string; publicLeft: number; saleBlock: string | null; /** TRIPS L1.5a2 r1 ▸ จำนวนเคบินว่าง (เฉพาะผู้เรียกทางเรือที่ขอ · ทัวร์ไม่มีคีย์) ◂ */ freeCabins?: number };
 export type BookDepartureRow = {
   departureId: string;
   productId: string;
@@ -101,7 +101,7 @@ export async function loadBookCatalog(ref: { tenantId: string; unitId: string; p
 
 /** รอบของวันเดียวของสินค้า (ตัวกรองสาธารณะของ T0.4 · รวมรอบที่ขายไม่ได้พร้อมเหตุ) เรียงเวลาออก — บริการปฏิเสธ ⇒ null
  *  TRIPS L1.5a1b ▸ `berthOnly` (หน้าเรือ) = เฉพาะรอบที่มีผัง (deckPlanVersionId ไม่ว่าง · เงื่อนไขในคำสั่งเดิม ไม่มีคำสั่งเพิ่ม) ◂ */
-export async function loadBookDay(ref: { tenantId: string; unitId: string; productId: string; tz: string }, date: string, opts: { now: Date; locale: "th" | "en"; berthOnly?: boolean }): Promise<BookDaySlot[] | null> {
+export async function loadBookDay(ref: { tenantId: string; unitId: string; productId: string; tz: string }, date: string, opts: { now: Date; locale: "th" | "en"; berthOnly?: boolean; /** L1.5a2 r1 ▸ + freeCabins ต่อรอบ (คำสั่งเดียว · ทางเรือ) */ freeCabins?: boolean }): Promise<BookDaySlot[] | null> {
   const { tenantId, unitId, productId } = ref;
   const tz = normalizeTimezone(ref.tz);
   const ctx: SellCtx = { tenantId, unitId, channel: "WEB", actor: { kind: "PUBLIC", clientKey: "book-view" }, now: opts.now, locale: opts.locale };
@@ -110,9 +110,10 @@ export async function loadBookDay(ref: { tenantId: string; unitId: string; produ
   const rows = [...av.value].sort((a, b) => (a.startsAt < b.startsAt ? -1 : a.startsAt > b.startsAt ? 1 : a.slotId < b.slotId ? -1 : 1));
   if (!rows.length) return [];
   const db = dbOf(tenantId, unitId);
-  const [deps, options] = await Promise.all([
+  const [deps, options, free] = await Promise.all([
     db.tripDeparture.findMany({ where: { tenantId, unitId, productId, id: { in: rows.map((r) => r.slotId) }, ...(opts.berthOnly ? { deckPlanVersionId: { not: null } } : {}) }, select: { id: true, optionId: true, startsAt: true, endsAt: true } }),
     db.tripOption.findMany({ where: { tenantId, unitId, productId }, select: { id: true, name: true } }),
+    opts.freeCabins ? freeCabinsOf(ref, rows.map((r) => r.slotId)) : null,
   ]);
   const byId = new Map(deps.map((d) => [d.id, d]));
   const optById = new Map(options.map((o) => [o.id, o]));
@@ -130,9 +131,25 @@ export async function loadBookDay(ref: { tenantId: string; unitId: string; produ
       status: r.status,
       publicLeft: Number.isInteger(r.publicLeft) && r.publicLeft > 0 ? r.publicLeft : 0,
       saleBlock: r.saleBlock,
+      ...(free ? { freeCabins: free.get(d.id) ?? 0 } : {}),
     });
   }
   return out;
+}
+/** TRIPS L1.5a2 ▸ จำนวนเคบินว่างต่อรอบ (คำสั่งเดียว) — นิยามเดียวกับสถานะ FREE ของผัง: มีเตียงหลัก · ทุกเตียงหลักขายได้และ FREE ◂ */
+async function freeCabinsOf(ref: { tenantId: string; unitId: string; productId: string }, depIds: string[]): Promise<Map<string, number>> {
+  const { tenantId, unitId, productId } = ref;
+  const free = await dbOf(tenantId, unitId).$queryRaw<{ id: string; n: number }[]>`
+    SELECT x."d" AS "id", count(*) FILTER (WHERE x."free")::int AS "n" FROM (
+      SELECT u."departureId" AS "d", u."cabinId" AS "c",
+        coalesce(bool_and(b."sellable" AND u."status" = 'FREE') FILTER (WHERE b."bedKind" <> 'EXTRA'), false) AS "free"
+      FROM "TripDeparture" d
+        JOIN "TripUnit" u ON u."departureId" = d."id" AND u."tenantId" = d."tenantId" AND u."unitId" = d."unitId"
+        JOIN "VesselBerth" b ON b."id" = u."berthId" AND b."tenantId" = u."tenantId" AND b."versionId" = d."deckPlanVersionId"
+      WHERE d."id" = ANY(${depIds}::text[]) AND d."tenantId" = ${tenantId} AND d."unitId" = ${unitId} AND d."productId" = ${productId} AND d."deckPlanVersionId" IS NOT NULL
+      GROUP BY 1, 2) x
+    GROUP BY 1`;
+  return new Map(free.map((r) => [r.id, Number(r.n)]));
 }
 
 /** รอบ + สินค้าของรอบ (หน้ายืนยัน/หน้าการจอง) — ไม่ใช่ของหน่วยนี้ ⇒ null */
@@ -396,18 +413,8 @@ export async function loadBookBerthRange(ref: { tenantId: string; unitId: string
   const [deps, options, free] = await Promise.all([
     db.tripDeparture.findMany({ where: { tenantId, unitId, productId, id: { in: depIds }, deckPlanVersionId: { not: null } }, select: { id: true, optionId: true, localDate: true, startsAt: true, endsAt: true } }),
     db.tripOption.findMany({ where: { tenantId, unitId, productId }, select: { id: true, name: true } }),
-    db.$queryRaw<{ id: string; n: number }[]>`
-      SELECT x."d" AS "id", count(*) FILTER (WHERE x."free")::int AS "n" FROM (
-        SELECT u."departureId" AS "d", u."cabinId" AS "c",
-          coalesce(bool_and(b."sellable" AND u."status" = 'FREE') FILTER (WHERE b."bedKind" <> 'EXTRA'), false) AS "free"
-        FROM "TripDeparture" d
-          JOIN "TripUnit" u ON u."departureId" = d."id" AND u."tenantId" = d."tenantId" AND u."unitId" = d."unitId"
-          JOIN "VesselBerth" b ON b."id" = u."berthId" AND b."tenantId" = u."tenantId" AND b."versionId" = d."deckPlanVersionId"
-        WHERE d."id" = ANY(${depIds}::text[]) AND d."tenantId" = ${tenantId} AND d."unitId" = ${unitId} AND d."productId" = ${productId} AND d."deckPlanVersionId" IS NOT NULL
-        GROUP BY 1, 2) x
-      GROUP BY 1`,
+    freeCabinsOf(ref, depIds),
   ]);
-  const freeOf = new Map(free.map((r) => [r.id, Number(r.n)]));
   const byId = new Map(deps.map((d) => [d.id, d]));
   const optById = new Map(options.map((o) => [o.id, o]));
   const out: BookBerthDepRow[] = [];
@@ -426,7 +433,7 @@ export async function loadBookBerthRange(ref: { tenantId: string; unitId: string
       saleBlock: r.saleBlock,
       localDate: ymdOf(d.localDate),
       endDate: utcToLocal(tz, d.endsAt).ymd,
-      freeCabins: freeOf.get(d.id) ?? 0,
+      freeCabins: free.get(d.id) ?? 0,
     });
   }
   return out;

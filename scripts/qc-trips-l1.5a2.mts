@@ -2,7 +2,7 @@
 // ที่มา: ledger/trips-briefs/L1.5.md §2.6 (M8) §3 §5 · /root/trips-runs/briefs-1221/l1.md (m-1 m-3 · ความเป็นส่วนตัวของผัง · options.left) · OQ278 Q2 Q9 · OQ284 ข้อ 2
 // ฐาน harness/ฟิกซ์เจอร์ = qc-trips-l1.5a1b.mts (คัดลอก · เปลี่ยนชื่อชุด/ร้าน) · ฟิกซ์เจอร์ภาพ 08/03: D ฿32,900 S ฿27,900 /คน · อุทยาน ฿1,800/คน เก็บแทน · มัดจำ 30% · ส่วนที่เหลือ 60 วัน
 // กลุ่ม: PC ตัวควบคุม · M ผัง/ราคาของ VM = บริการ = ยอดถือ · T ref เคบิน · S ความเป็นส่วนตัวของผัง (Q2) · H m-1 ถังไม่ขยับเมื่อ CABIN_TAKEN · R m-3 · V ก้อนเรือของหน้าการจอง (Q9)
-//        N ทางทัวร์เท่าเดิม · Q จำนวน SQL คงที่ · X ไม่พบ/ช่องผิด · D ไม่มี id ภายใน/คีย์ต้องห้าม · I ข้อคงที่ · Z ปิดท้าย
+//        G รอบแก้ r1 (6 ข้อ) · N ทางทัวร์เท่าเดิม · Q จำนวน SQL คงที่ · X ไม่พบ/ช่องผิด · D ไม่มี id ภายใน/คีย์ต้องห้าม · I ข้อคงที่ · Z ปิดท้าย
 // 🔴 ไม่แตะ seed ร่วม · ร้าน/เรือชั่วคราว slug `trips-l15a2-*` ลบใน finally + กวาดค้างตอนเริ่ม · ไม่ยิงเครือข่ายออก
 // รัน: bash scripts/iso.sh bash scripts/qc-trips.sh bash scripts/with-gate-lock.sh pnpm exec tsx scripts/qc-trips-l1.5a2.mts
 //
@@ -803,6 +803,10 @@ try {
   });
   const staffHold = async (p: Prod, dep: string, codes: string[]) => fixt(`STAFF ถือ ${codes.join(",")}`, async () => { await holdBOk(SC(), [bl(p, dep, await cabs(dep, codes), { a: 2 * codes.length })]); });
   const staffBook = async (p: Prod, dep: string, codes: string[]) => fixt(`STAFF จอง ${codes.join(",")}`, async () => { okR(await bookNowB(SC(), [bl(p, dep, await cabs(dep, codes), { a: 2 * codes.length })]), "bookTripsNow"); });
+  /** แถวราคาต่อคนของเคบิน (ประเภท + เตียงหลักของห้องนั้น) — r1 M-1 (ถอยไปรูปก่อน r1 `pax` ต่อประเภท เฉพาะเพื่อให้ข้อ G พิสูจน์ความแดงบนโค้ดก่อนแก้ที่ "ตัวเลข" ไม่ใช่ที่ชื่อฟิลด์) */
+  const ratePax = (vm: Rec, code: string): Rec[] => { const c = byCode(vm, code); const t = asArr(vm.cabinTypes)[num(c.type)] ?? {}; const r = asArr(t.rates).find((x) => x.nMain === c.nMain); return asArr(r ? r.pax : t.pax); };
+  const unitOf = (vm: Rec, code: string, pax = "ADULT") => num(ratePax(vm, code).find((x) => x.code === pax)?.unitSatang);
+  const rateOf = (vm: Rec, code: string): Rec => { const c = byCode(vm, code); return asArr((asArr(vm.cabinTypes)[num(c.type)] ?? {}).rates).find((x) => x.nMain === c.nMain) ?? {}; };
   const SPEC_ORDER = ["D1", "D2", "D3", "D4", "F1", "S1", "S2", "S3", "S4", "S5"];
   const addDays = (ymd: string, n: number) => new Date(Date.parse(`${ymd}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
   const svcQuote = async (ctx: Rec, p: Prod, dep: string, codes: string[], pax: Pax) => V(await qt(ctx, [bl(p, dep, await cabs(dep, codes), pax)]), "quoteTrips PUBLIC");
@@ -860,18 +864,19 @@ try {
       const nameOf = (id: unknown) => (id === f.p.adult ? "ADULT" : id === f.p.child ? "CHILD" : id === f.p.infant ? "INFANT" : `?${String(id)}`);
       const want = Object.fromEntries(asArr(qv.items).filter((i) => i.kind === "SEAT").map((i) => [nameOf(i.paxTypeId), num(i.unitMinor)]));
       eq(Object.keys(want).sort(), ["ADULT", "CHILD", "INFANT"], `${code} ประเภทคนในใบเสนอ`);
-      const got = Object.fromEntries(asArr(ts[k]?.pax).map((x) => [String(x.code), num(x.unitSatang)]));
+      eq(byCode(vm, code).type, k, `${code} type`); const got = Object.fromEntries(ratePax(vm, code).map((x) => [String(x.code), num(x.unitSatang)]));
       for (const c of Object.keys(want)) eq(got[c], want[c], `${code} ${c}`);
     }
-    eq(asArr(ts[0]?.pax).map((x) => [x.code, x.seat]), [["ADULT", true], ["CHILD", true], ["INFANT", false]], "แถวประเภทคน (ทารกไม่นับเตียง · มติ 03ก ข้อ 9)");
-    eq(num(asArr(ts[0]?.pax).find((x) => x.code === "ADULT")?.unitSatang), 3_290_000, "D ADULT"); eq(num(asArr(ts[1]?.pax).find((x) => x.code === "ADULT")?.unitSatang), 2_790_000, "S ADULT");
+    eq(ts.map((t) => asArr(t.rates).map((r) => [r.nMain, r.vatNote])), [[[2, "INCLUDED"]], [[2, "INCLUDED"]]], "rates ต่อเตียงหลัก + ภาษี");
+    eq(ratePax(vm, "D1").map((x) => [x.code, x.seat]), [["ADULT", true], ["CHILD", true], ["INFANT", false]], "แถวประเภทคน (ทารกไม่นับเตียง · มติ 03ก ข้อ 9)");
+    eq([unitOf(vm, "D1"), unitOf(vm, "S1")], [3_290_000, 2_790_000], "D/S ADULT");
   });
   await st("M-4", "cabinSatang ทุกห้อง = ยอดจ่ายของใบเสนอบริการ (PUBLIC เหมาเคบินนั้น · ผู้ใหญ่ = nMain) · D1 = 6,940,000 · S1 = 5,940,000", async () => {
     const f = await la(); const vm = vmOf(await lvmDep(f.slug, f.d), "VM"); const bad: string[] = [];
     for (const c of vmCabins(vm)) { const want = await svcSeen(f.p, f.d, [String(c.code)], { a: num(c.nMain) }); if (num(c.cabinSatang) !== want) bad.push(`${String(c.code)} ${String(c.cabinSatang)}≠${want}`); }
     eq(bad, [], "cabinSatang"); eq([byCode(vm, "D1").cabinSatang, byCode(vm, "S1").cabinSatang], [IMG03.payable, 5_940_000], "ภาพ 03");
   });
-  await st("M-5", "หลายเคบิน (D1+D2 ผู้ใหญ่ 4): ใบเสนอ summary.totalSatang = บริการ = Σ cabinSatang ของ VM · ถือด้วยยอดนั้นได้ · หน้ายืนยันยอดเท่ากัน · summary.cabins D1 D2", async () => {
+  await st("M-5", "หลายเคบิน (D1+D2 ผู้ใหญ่ 4): ใบเสนอ summary.totalSatang = บริการ = Σ cabinSatang ของ VM (จริงเฉพาะเมื่อไม่มีค่าต่อการจอง/กฎกลุ่ม — ไม่ใช่สัญญาของ VM · ดู G-6) · ถือด้วยยอดนั้นได้ · หน้ายืนยันยอดเท่ากัน · summary.cabins D1 D2", async () => {
     const f = await la(); const vm = vmOf(await lvmDep(f.slug, f.d), "VM"); const refs = [String(byCode(vm, "D1").ref), String(byCode(vm, "D2").ref)];
     const svc = await svcSeen(f.p, f.d, ["D1", "D2"], { a: 4 });
     const qr = await laQuote({ slug: f.slug, dep: f.d, refs, pax: { a: 4 } }); okR(qr, "quote"); const s = R(qr.summary);
@@ -888,14 +893,14 @@ try {
     const h = okHold(await laHold({ slug: f.slug, dep: f.d, refs, pax, seen: svc }), "ถือ");
     eq(sorted(strs((await holdsOfTok(h.basketToken))[0]?.unitIds)), sorted(await ids(f.d, ["D1"])), "hold"); await binv(f.d, "M-6");
   });
-  await st("M-7", "ร้านภาษีเพิ่ม (ร้าน B · priceIncludesVat false): cabinSatang D1 = บริการ · ใบเสนอ vatNote ADDED ยอดเท่ากัน · ผู้ใหญ่ D = 3,520,300 (สุทธิ + VAT ของคนเดียว) · ถือด้วยยอดนั้นได้", async () => {
+  await st("M-7", "ร้านภาษีเพิ่ม (ร้าน B · priceIncludesVat false): cabinSatang D1 = บริการ · ใบเสนอ vatNote ADDED ยอดเท่ากัน · ผู้ใหญ่ D = 3,290,000 ก่อน VAT เท่าบรรทัดใบเสนอ + vatNote ADDED (r1 M-1) · ถือด้วยยอดนั้นได้", async () => {
     const x = await laCustom("VB", SPEC08, { t: tB, u: uB });
     const vm = vmOf(await lvmDep(x.slug, x.d, { tenant: tB, shop: SB }), "VM ร้าน B");
     const svc = IMG03.payable;
     const svcB = payableOf(await svcQuote(PUBC({ tenant: tB, unit: uB }), x.p, x.d, ["D1"], { a: 2 }));
     ok(svcB > IMG03.payable, `ยอดร้าน B ${svcB} ต้องมากกว่ายอดรวม VAT (${svc})`);
     eq(byCode(vm, "D1").cabinSatang, svcB, "cabinSatang");
-    eq(num(asArr(asArr(vm.cabinTypes)[0]?.pax).find((p) => p.code === "ADULT")?.unitSatang), 3_520_300, "ADULT ภาษีเพิ่ม");
+    eq([unitOf(vm, "D1"), rateOf(vm, "D1").vatNote], [3_290_000, "ADDED"], "ADULT ภาษีเพิ่ม");
     const refs = [String(byCode(vm, "D1").ref)];
     const qr = await laQuote({ slug: x.slug, dep: x.d, refs, shop: SB, tenant: tB }); okR(qr, "quote B"); eq([R(qr.summary).totalSatang, R(qr.summary).vatNote], [svcB, "ADDED"], "ใบเสนอ B");
     okHold(await laHold({ slug: x.slug, dep: x.d, refs, shop: SB, tenant: tB, seen: svcB }), "ถือ B"); await binv(x.d, "M-7");
@@ -907,14 +912,14 @@ try {
   await st("M-9", "options ของ quoteBookSelection ทางเรือ = ผังเดียวกับ VM (cabins · cabinTypes · left) · pax = ประเภทแรกที่มีห้องว่าง · c = S1 ⇒ pax ของประเภท S + summary", async () => {
     const f = await la(); const vm = vmOf(await lvmDep(f.slug, f.d), "VM");
     const a = await laQuote({ slug: f.slug, dep: f.d }); okR(a, "ไม่มี c"); const o = R(a.options);
-    eq([o.cabins, o.cabinTypes, o.left], [vm.cabins, vm.cabinTypes, vm.left], "ผังเดียวกัน"); eq(o.pax, asArr(vm.cabinTypes)[0]?.pax, "pax ประเภทแรก");
+    eq([o.cabins, o.cabinTypes, o.left], [vm.cabins, vm.cabinTypes, vm.left], "ผังเดียวกัน"); eq(o.pax, ratePax(vm, "D1"), "pax ประเภทแรก"); eq([R(o.slot).state, R(vm.slot).state], ["OPEN", "OPEN"], "slot.state");
     const b = await laQuote({ slug: f.slug, dep: f.d, refs: [String(byCode(vm, "S1").ref)] }); okR(b, "c S1");
-    eq(R(b.options).pax, asArr(vm.cabinTypes)[1]?.pax, "pax ประเภท S"); eq(R(b.summary).totalSatang, 5_940_000, "summary S1");
+    eq(R(b.options).pax, ratePax(vm, "S1"), "pax ประเภท S"); eq(R(b.summary).totalSatang, 5_940_000, "summary S1");
   });
   await st("M-10", "ประเภทเคบินที่ไม่มีราคา (E · ไม่มีแถวราคา): ยังอยู่ในผัง · cabinSatang null · cabinTypes ของ E pax ว่าง · ประเภทอื่นราคาเดิม", async () => {
     const x = await laCustom("VE", [...SPEC08, { code: "E1", deck: 2, type: "E", bedType: "BUNK", sell: false, berths: BUNK }]);
     const vm = vmOf(await lvmDep(x.slug, x.d), "VM"); const e = byCode(vm, "E1"); const te = asArr(vm.cabinTypes)[num(e.type)] ?? {};
-    eq([e.state, e.cabinSatang, R(te.name).text, asArr(te.pax).length], ["FREE", null, "E", 0], "E1");
+    eq([e.state, e.cabinSatang, R(te.name).text, te.rates], ["FREE", null, "E", [{ nMain: 2, vatNote: "NONE", pax: [] }]], "E1");
     eq(byCode(vm, "D1").cabinSatang, IMG03.payable, "D1");
   });
   await st("M-11", "ผังหลังขาย: STAFF จอง D2 + ถือ S1 ⇒ VM D2 S1 UNAVAILABLE · left 8 · free ต่อประเภท 4/4 · options ของ quote ตรงกัน", async () => {
@@ -925,6 +930,102 @@ try {
     eq(asArr(vm.departures).find((x) => x.token === slotT(tA, f.d))?.freeCabins, 8, "freeCabins ของรอบในรายการเดือน"); await binv(f.d, "M-11");
   });
   groupLine("M");
+
+  // ═══════════════ G รอบแก้ r1 (ผลผู้ตรวจโค้ดอิสระ · มติผู้คุม 22 ธ.ค.) ═══════════════
+  section("G", "r1: ราคาต่อคนเต็มเตียง (M-1) · รอบปิด (m-1) · ฟอร์มยิงซ้อน (m-2) · หลายรอบวันเดียว (m-3) · main 0 + ผู้ใหญ่ก่อน (m-4 m-5) · งวดจริง/ข้ามเที่ยงคืน");
+  await st("G-1", "M-1: กฎ GROUP_TIER 2+ ลด 10% ทั้งหน่วย — unitSatang ของ VM = บรรทัด SEAT ของใบเสนอเต็มเตียง (ราคาต่อหน่วย และ = ยอดบรรทัด ÷ จำนวน) ทั้งร้านภาษีรวม/เพิ่ม · ห้อง 2 และ 3 เตียงประเภทเดียวกัน (3+ ลด 20%) · ผู้ใหญ่/เด็ก/ทารก · ห้อง 3 เตียงที่ฟรี 1 ใช้บรรทัดที่จ่ายจริง", async () => {
+    for (const B of [false, true]) {
+      const w = B ? { tenant: tB, shop: SB } : {}; const x = await laCustom(B ? "G1B" : "G1A", [...SPEC08, cD("Q1", [["1", "SINGLE"], ["2", "SINGLE"], ["3", "SINGLE"]])], B ? { t: tB, u: uB } : {});
+      const rule = async (productId: string | null, params: Rec) => { const id = rid("rl"); await fixt(`กฎ ${String(params.kind)}`, () => insertRow(pool, "TripPriceRule", { id, tenantId: x.p.t, unitId: x.p.u, productId, kind: params.kind, params, priority: 0, active: true, updatedAt: nowD() })); return id; };
+      const rules = [await rule(null, { kind: "GROUP_TIER", tiers: [{ minPax: 2, discountBp: 1000 }, { minPax: 3, discountBp: 2000 }] })];
+      try {
+        const cmp = async (what: string) => {
+          const vm = vmOf(await lvmDep(x.slug, x.d, w), "VM"); const got: Record<string, number> = {};
+          for (const [code, pax] of [["D1", { a: 2 }], ["D1", { c: 2 }], ["D1", { a: 2, i: 1 }], ["Q1", { a: 3 }]] as [string, Pax][]) {
+            const s = R(okR(await laQuote({ slug: x.slug, dep: x.d, refs: [String(byCode(vm, code).ref)], pax, ...w }), `quote ${code}`).summary); if (B) eq(s.vatNote, "ADDED", "vatNote ใบเสนอ");
+            const paid = asArr(s.lines).filter((l) => l.kind === "SEAT" && !(num(l.unitSatang) === 0 && asArr(s.lines).some((k) => k.kind === "SEAT" && R(k.label).text === R(l.label).text && num(k.unitSatang) > 0)));
+            for (const l of paid) { const pc = String(R(l.label).text); eq(num(l.amountSatang), unitOf(vm, code, pc) * num(l.qty), `${what} ร้าน ${B ? "B" : "A"} ${code} ${pc} × ${String(l.qty)}`); eq(unitOf(vm, code, pc), num(l.unitSatang), `${code} ${pc} ต่อหน่วย`); got[`${code} ${pc}`] = unitOf(vm, code, pc); }
+          }
+          eq(asArr((asArr(vm.cabinTypes)[0] ?? {}).rates).map((r) => [r.nMain, r.vatNote]), [[2, B ? "ADDED" : "INCLUDED"], [3, B ? "ADDED" : "INCLUDED"]], "rates แยกตามเตียงหลัก"); return got;
+        };
+        eq(await cmp("GROUP_TIER"), { "D1 ADULT": 2_961_000, "D1 CHILD": 2_961_000, "D1 INFANT": 0, "Q1 ADULT": 2_632_000 }, "ค่าที่คำนวณมือ");
+        rules.push(await rule(x.p.id, { kind: "FREE_LEADER", everyPaid: 3, freeQty: 1, paxTypeCode: "ADULT" })); eq((await cmp("FREE_LEADER"))["Q1 ADULT"], 2_632_000, "บรรทัดที่จ่ายจริง");
+      } finally { await pool.query(`DELETE FROM "TripPriceRule" WHERE id = ANY($1::text[])`, [rules]); }
+    }
+  });
+  await st("G-2", "m-1: รอบ CLOSED · CANCELLED · หยุดขายช่องทาง WEB · ผ่านแล้ว ⇒ ผังไม่มี FREE · left 0 · free 0 · quote มี c = รหัสเดียวกับฟอร์มถือ (ไม่มีสรุป/nonce) · ไม่มี c ⇒ left 0 nonce null · slot.state CLOSED แม้ m คนละเดือน · รอบเต็ม ⇒ FULL", async () => {
+    for (const s of ["CLOSED", "CANCELLED", "STOP", "PAST"]) {
+      const f = await la(); const d = await depDate(f.d);
+      if (s === "CLOSED" || s === "CANCELLED") await pool.query(`UPDATE "TripDeparture" SET status = $2 WHERE id = $1`, [f.d, s]);
+      if (s === "STOP") await pool.query(`UPDATE "TripDeparture" SET "stopSell" = $2::jsonb WHERE id = $1`, [f.d, JSON.stringify({ channels: ["WEB"], reason: "qc" })]);
+      const now = s === "PAST" ? new Date(Date.parse(`${d}T00:00:00Z`) + 30 * HOUR) : NOW; const refs = await crefs(f.d, ["D1"]);
+      const vm = vmOf(await lvm({ slug: f.slug, query: { d, t: slotT(tA, f.d), m: "2027-10" }, now }), `VM ${s}`);
+      eq([vmCabins(vm).length, vmCabins(vm).filter((c) => c.state === "FREE").length, vm.left, asArr(vm.cabinTypes).map((t) => t.free)], [10, 0, 0, [0, 0]], `${s} ผัง`);
+      const h = await laHold({ slug: f.slug, dep: f.d, refs, now }); const qr = await laQuote({ slug: f.slug, dep: f.d, refs, now });
+      eq([qr.ok, qr.code, "nonce" in qr, "summary" in qr], [false, s === "PAST" ? "CUTOFF_PASSED" : "SLOT_CLOSED", false, false], `${s} quote`); eq(h.code, qr.code, `${s} ถือ ≡ quote`);
+      const q0 = okR(await laQuote({ slug: f.slug, dep: f.d, now }), `${s} quote ไม่มี c`); eq([R(q0.options).left, q0.summary, q0.nonce, R(R(q0.options).slot).state], [0, null, null, "CLOSED"], `${s} ไม่มี c`);
+      eq(R(vm.slot).state, "CLOSED", `${s} slot.state`);
+    }
+    const x = await laCustom("G2F", [cZ("Z1", false)]); await staffHold(x.p, x.d, ["Z1"]); eq(R(vmOf(await lvmDep(x.slug, x.d), "VM เต็ม").slot).state, "FULL", "FULL");
+  });
+  await st("G-3", "m-2: ฟอร์มเดียวกันยิงซ้อน จัดจังหวะด้วยล็อก (B อ่านตะกร้าก่อน A บันทึก แล้วอ่านเคบินหลัง A บันทึก) ⇒ B ได้ตะกร้าเดิม · hold เดียว · ถังถือขยับครั้งเดียว (ไม่ใช่ CABIN_TAKEN)", async () => {
+    const f = await la(); const o = { slug: f.slug, dep: f.d, refs: await crefs(f.d, ["D1"]), ck: pck() }; const form = await laFormOf(o);
+    const c1 = await lockDep(f.d); let c2: pg.Client | null = null;
+    try {
+      const pa = laHoldF(o, form); await mustWait(c1, 1);
+      c2 = await blocker(`LOCK TABLE "VesselDeck" IN ACCESS EXCLUSIVE MODE`, []); const pb = laHoldF(o, form); await mustWait(c2, 1);
+      await release(c1); const a = okHold(await pa, "A"); const b0 = await holdBuckets(); await release(c2); const b = await pb;
+      eq([b.ok, b.code ?? null, b.basketToken], [true, null, a.basketToken], "B ได้ตะกร้าเดิม"); eq((await holdsOfTok(a.basketToken)).length, 1, "hold"); eq(await holdBuckets(), b0, "ถังไม่ขยับจาก B");
+    } finally { await release(c1); if (c2) await release(c2); }
+    await binv(f.d, "G-3");
+  });
+  await st("G-4", "m-3: สองรอบวันเดียว ไม่ส่ง t — รอบแรกทุกห้องร้านปิดบางเตียง ≡ ถูกถือ ⇒ เลือกรอบสองที่มีเคบินว่างทั้งคู่ (VM และ quote) · left 1 · state OPEN", async () => {
+    const res: unknown[] = [];
+    for (const closed of [true, false]) {
+      const date = laDate(); const x = await laCustom(closed ? "G4C" : "G4H", [cZ("Z1", closed)], { date }); if (!closed) await staffHold(x.p, x.d, ["Z1"]);
+      const v2 = await fixt("เรือสอง", () => mkVes("G4X", { spec: [cZ("Z1", false)] })); const d2 = await fixt("รอบสอง", () => mkBerthDep(v2, x.p, date)); LA_DEPS.push(d2);
+      await pool.query(`UPDATE "TripDeparture" SET "startsAt" = "startsAt" + interval '6 hours', "cutoffAt" = "cutoffAt" + interval '6 hours', "endsAt" = "endsAt" + interval '6 hours' WHERE id = $1`, [d2]);
+      const which = (t: unknown) => (t === slotT(tA, x.d) ? "รอบแรก(เต็ม)" : t === slotT(tA, d2) ? "รอบสอง(ว่าง)" : "?");
+      const vm = vmOf(await lvm({ slug: x.slug, query: { d: date } }), "VM"); const qo = R(okR(await laQuote({ slug: x.slug, dep: x.d, query: { d: date } }), "quote").options);
+      res.push([which(R(vm.slot).token), which(R(qo.slot).token), vm.left, asArr(vm.departures).map((d) => [d.state, d.freeCabins])]);
+    }
+    eq(res, [0, 1].map(() => ["รอบสอง(ว่าง)", "รอบสอง(ว่าง)", 1, [["FULL", 0], ["OPEN", 1]]]), "ปิด ≡ ถือ");
+  });
+  await st("G-5", "m-4: เคบินไม่มีเตียงหลัก (X1 มีแต่เตียงเสริม) พ่วงกับ D1 ⇒ CABIN_TAKEN ทั้ง quote และถือ · ไม่มีการเขียน · ไม่มีแถวราคา nMain 0 · m-5: CHILD เรียงก่อน ADULT ⇒ cabinSatang = ยอดผู้ใหญ่ 2 คน", async () => {
+    const x = await laCustom("G5", [cD("D1"), cD("X1", [["x", "EXTRA"]])]); const refs = await crefs(x.d, ["D1", "X1"]); const s0 = await snap([x.d]);
+    const y = await laCustom("G5C", SPEC08); await pool.query(`UPDATE "TripPaxType" SET "sortOrder" = CASE code WHEN 'CHILD' THEN 0 WHEN 'ADULT' THEN 1 ELSE 2 END WHERE "productId" = $1`, [y.p.id]);
+    await fixt("ราคาเด็กถูกกว่า", () => insertRow(pool, "TripPrice", { id: rid("pr"), tenantId: tA, unitId: uA, productId: y.p.id, optionId: null, paxTypeId: y.p.child, cabinTypeId: y.v.types.D, seasonId: null, departureId: null, currency: "THB", amountMinor: 2_000_000, weekdayMask: null, priority: 0, updatedAt: nowD() }));
+    const vy = vmOf(await lvmDep(y.slug, y.d), "VM เด็กก่อน"); const adult = await svcSeen(y.p, y.d, ["D1"], { a: 2 }), child = await svcSeen(y.p, y.d, ["D1"], { c: 2 }); ok(adult !== child, "ฟิกซ์เจอร์ราคาเด็ก = ผู้ใหญ่");
+    const qr = await laQuote({ slug: x.slug, dep: x.d, refs }), h = await laHold({ slug: x.slug, dep: x.d, refs }); const same = (await snap([x.d])) === s0; const vx = vmOf(await lvmDep(x.slug, x.d), "VM X1");
+    eq({ quote: qr.code ?? "ok", hold: h.code ?? "ok", same, cabin: byCode(vy, "D1").cabinSatang }, { quote: "CABIN_TAKEN", hold: "CABIN_TAKEN", same: true, cabin: adult }, "main 0 · ผู้ใหญ่ก่อน");
+    eq([byCode(vx, "X1").state, byCode(vx, "X1").cabinSatang, asArr((asArr(vx.cabinTypes)[0] ?? {}).rates).map((r) => r.nMain)], ["UNAVAILABLE", null, [2]], "X1"); eq(ratePax(vy, "D1").map((p) => p.code), ["CHILD", "ADULT", "INFANT"], "ลำดับประเภทคนตามร้าน");
+  });
+  await st("G-6", "ค่าบังคับต่อการจอง + ราคาฤดู + เศษสตางค์ (ร้านภาษีรวม/เพิ่ม · 1 ห้อง/2 ห้อง): summary = ถือ = Σ บรรทัด = Σ schedule · TripPaymentDue หลังยืนยัน = schedule · Σ cabinSatang สองห้อง ≠ ยอด (ไม่ใช่สัญญา) · ข้ามเที่ยงคืนเข้าวันครบ ⇒ PRICE_CHANGED (ยอดเดิม = ยอดใหม่) ไม่มีการจอง", async () => {
+    await payProfile(); await fixt("PaymentProfile ร้าน B", () => insertRow(pool, "PaymentProfile", { id: rid("pp"), tenantId: tB, promptpayId: "0812345678", displayName: "ร้านทดสอบ B", updatedAt: nowD() }));
+    for (const B of [false, true]) {
+      const w = B ? { tenant: tB, shop: SB } : {}; const x = await laCustom(B ? "G6B" : "G6A", SPEC08, B ? { t: tB, u: uB } : {}); const base = { tenantId: x.p.t, unitId: x.p.u, updatedAt: nowD() }; const d = await depDate(x.d); const se = rid("se");
+      await fixt("ฤดู + ค่าต่อการจอง", async () => {
+        await insertRow(pool, "TripSeason", { ...base, id: se, name: JSON.stringify({ th: "พีค" }), dateStart: d, dateEnd: d, priority: 1, status: "ACTIVE" });
+        await insertRow(pool, "TripPrice", { ...base, id: rid("pr"), productId: x.p.id, optionId: null, paxTypeId: null, cabinTypeId: x.v.types.D, seasonId: se, departureId: null, currency: "THB", amountMinor: 3_333_333, weekdayMask: null, priority: 0 });
+        await insertRow(pool, "TripExtra", { ...base, id: rid("xe"), productId: x.p.id, kind: "OTHER", basis: "PER_BOOKING", mandatory: true, priceMinor: 12_345, currency: "THB", commissionable: false, discountable: false, passThrough: false, taxKind: "VAT7", name: JSON.stringify({ th: "ค่าธรรมเนียม" }), active: true });
+      });
+      const vm = vmOf(await lvmDep(x.slug, x.d, w), "VM"); eq(unitOf(vm, "D1"), 3_333_333, "ราคาฤดูต่อคน");
+      for (const codes of [["D1"], ["D2", "D3"]]) {
+        const what = `ร้าน ${B ? "B" : "A"} ${codes.join("+")}`; const refs = codes.map((c) => String(byCode(vm, c).ref)); const pax = { a: 2 * codes.length };
+        const s = R(okR(await laQuote({ slug: x.slug, dep: x.d, refs, pax, ...w }), `${what} quote`).summary); const total = num(s.totalSatang); const sch = asArr(s.schedule); const add = (xs: Rec[]) => xs.reduce((n, z) => n + num(z.amountSatang), 0);
+        eq([add(asArr(s.lines)), add(sch), sch.length], [total, total, 2], `${what} Σ บรรทัด/งวด`);
+        const cs = codes.reduce((n, c) => n + num(byCode(vm, c).cabinSatang), 0); ok(codes.length === 1 ? cs === total : cs > total, `${what} Σ cabinSatang ${cs} ยอด ${total}`);
+        const h = okHold(await laHold({ slug: x.slug, dep: x.d, refs, pax, seen: total, ...w }), `${what} ถือ`); const c = okR(await pConfirm(h, { seen: total, ...w }), `${what} ยืนยัน`);
+        const due = await q<Rec>(`SELECT kind, "amountSatang", to_char("dueAt" AT TIME ZONE 'UTC' AT TIME ZONE 'Asia/Bangkok', 'YYYY-MM-DD') AS d FROM "TripPaymentDue" WHERE "bookingId" = $1 ORDER BY seq`, [await bkIdOf(c.token)]);
+        eq(due.map((z) => [z.kind, num(z.amountSatang), z.d]), sch.map((z) => [z.kind, z.amountSatang, z.dueLocal ?? "2027-04-01"]), `${what} TripPaymentDue = schedule`);
+      }
+      await binv(x.d, `G-6 ${B}`);
+    }
+    const y = await laCustom("G6M", SPEC08); const mid = Date.parse(`${addDays(await depDate(y.d), -60)}T00:00:00+07:00`); const n0 = await nBookings(); const h = okHold(await laHold({ slug: y.slug, dep: y.d, refs: await crefs(y.d, ["D1"]), now: new Date(mid - 10 * MIN) }), "ถือ 23:50");
+    for (const r of [await pCheckout(h, new Date(mid + MIN)), await pConfirm(h, { now: new Date(mid + MIN) })]) { ERR(r, "PRICE_CHANGED", "00:01"); eq([r.heldTotalSatang, r.totalSatang], [IMG03.payable, IMG03.payable], "ยอดเดิม = ยอดใหม่"); }
+    eq(await nBookings(), n0, "ไม่มีการจอง"); await binv(y.d, "G-6 เที่ยงคืน");
+  });
+  groupLine("G");
 
   // ═══════════════ T ref เคบิน ═══════════════
   section("T", "ref จาก VM ใช้ถือได้จริง · ข้ามรอบ/ข้ามร้านไม่ได้");

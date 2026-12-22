@@ -414,7 +414,7 @@ export type BookOptionsVM = {
   zones: { ref: string; kind: string; name: BookText; areas: BookText; surchargeSatang: number }[];
   maxSeats: number;
   left: number;
-  slot: { token: string | null; timeText: string };
+  slot: { token: string | null; timeText: string; /** หน้าเรือเท่านั้น (L1.5a2 r1) */ state?: BookLaSlotState };
   /** TRIPS L1.5a2 ▸ หน้าเรือเท่านั้น (ทัวร์ไม่มีคีย์): ผังเคบินของรอบ + ราคาต่อประเภทเคบิน — รูปเดียวกับ BookLiveaboardVM · `left` = จำนวนเคบิน FREE ◂ */
   cabins?: BookCabinVM[];
   cabinTypes?: BookCabinTypeVM[];
@@ -422,22 +422,30 @@ export type BookOptionsVM = {
 /**
  * TRIPS L1.5a2 ▸ เคบินที่ลูกค้าเห็น (ใบ L1.5 §2.6 · Q2 · §5): ref = bookCabinRef (ผูกร้าน + รอบ) · state FREE = มีเตียงหลัก ≥ 1 และเตียงหลักขายได้ทุกเตียงและ FREE ทุกเตียง ·
  * UNAVAILABLE = อย่างอื่นทั้งหมด (ร้านปิดเตียง/ถือ/ขาย/กัน ⇒ รูปเดียว · ไม่มีเวลา/ผู้ถือ) · `type` = ลำดับใน cabinTypes (ไม่ใช่ id) ·
- * nMain = เตียงหลักตามผัง (รวมที่ปิด) = จำนวนคนที่ต้องนับที่ · cabinSatang = ยอดจ่ายของเคบินนี้เมื่อผู้ใหญ่ (ประเภทนับที่แรกที่มีราคา) เต็มเตียงหลัก จากบริการราคา (null = ไม่มีราคา)
+ * nMain = เตียงหลักตามผัง (รวมที่ปิด) = จำนวนคนที่ต้องนับที่ · cabinSatang = ยอดจ่ายของเคบินนี้**ห้องเดียว**เมื่อผู้ใหญ่ (ADULT · ไม่มีราคา ⇒ ประเภทนับที่แรกที่มีราคา) เต็มเตียงหลัก จากบริการราคา รวมภาษี/ค่าบังคับ (null = ไม่มีราคา)
+ * 🔴 ห้ามบวก cabinSatang หลายห้องเอง (ค่าต่อการจอง/กฎกลุ่มทำให้ผลรวมไม่เท่าใบเสนอ) — ยอดหลายห้องมาจาก quoteBookSelection เท่านั้น
  */
 export type BookCabinVM = { ref: string; code: string; deck: BookText; type: number; typeName: BookText; nMain: number; state: "FREE" | "UNAVAILABLE"; cabinSatang: number | null };
-/** ราคาต่อคนตามประเภทคนของประเภทเคบินหนึ่ง (unitSatang ตามกติกาเดียวกับหน้าทัวร์) · free = จำนวนเคบิน FREE ของประเภทนี้ */
-export type BookCabinTypeVM = { name: BookText; pax: BookOptionsVM["pax"]; free: number };
+/**
+ * TRIPS L1.5a2 r1 ▸ ราคาต่อคนของเคบิน nMain เตียงหลัก**เมื่อเต็มเตียง** (M-1 · คนน้อยกว่าเตียงจองไม่ได้ Q4): unitSatang = unitSatang ของบรรทัดใบเสนอเดียวกัน (= ยอดบรรทัด ÷ จำนวน พอดีสตางค์
+ * · บรรทัดที่จ่ายจริง ไม่ใช่บรรทัดฟรี) · ร้านภาษีเพิ่ม (vatNote ADDED) ⇒ ยังไม่รวม VAT เหมือนบรรทัดใบเสนอ — จอต้องกำกับ "ยังไม่รวม VAT" · ทารก (seat false) = คิดพ่วงห้องที่ผู้ใหญ่เต็มเตียง
+ */
+export type BookCabinRateVM = { nMain: number; vatNote: BookVatNoteVM; pax: BookOptionsVM["pax"] };
+/** ประเภทเคบิน: rates = ราคาต่อคนแยกตามจำนวนเตียงหลัก (หนึ่งแถวต่อ nMain ที่มีจริง · น้อย → มาก · จับคู่ด้วย cabin.type + cabin.nMain) · free = จำนวนเคบิน FREE ของประเภทนี้ */
+export type BookCabinTypeVM = { name: BookText; rates: BookCabinRateVM[]; free: number };
+/** สถานะรอบของหน้าเรือ: OPEN มีเคบินว่าง ≥ 1 · FULL ไม่มีเคบินว่าง · CLOSED ขายไม่ได้ (ปิด/ยกเลิก/หยุดขาย/เลยเวลา — ไม่แยกเหตุ) */
+export type BookLaSlotState = "OPEN" | "FULL" | "CLOSED";
 /**
  * รอบของหน้าเรือ (รายการของเดือน) · token = `t` · state: OPEN มีเคบินว่าง ≥ 1 · FULL ไม่มีเคบินว่าง (นิยามเดียวกับผัง) · CLOSED ปิดขาย/เลยเวลา
  * · freeCabins = จำนวน**เคบิน**ว่าง (การ์ด "ว่าง n เคบิน" · มติผู้คุม 03ก ข้อ 1 · ไม่ใช่เตียง · เคบินที่ร้านปิดบางเตียงไม่นับ) · CLOSED ⇒ 0
  */
-export type BookLaDepartureVM = { token: string | null; date: string; endDate: string; timeText: string; optionName: BookText; state: "OPEN" | "FULL" | "CLOSED"; freeCabins: number };
+export type BookLaDepartureVM = { token: string | null; date: string; endDate: string; timeText: string; optionName: BookText; state: BookLaSlotState; freeCabins: number };
 export type BookLiveaboardVM = {
   shop: BookShopInfo;
   month: string;
   departures: BookLaDepartureVM[];
-  /** รอบที่เลือก (`d` + `t` · กติกาเดียวกับ quoteBookSelection) — ไม่มี `d` ⇒ null */
-  slot: { date: string; token: string | null; timeText: string } | null;
+  /** รอบที่เลือก (`d` + `t` · กติกาเดียวกับ quoteBookSelection) — ไม่มี `d` ⇒ null · state CLOSED ⇒ ทุกเคบิน UNAVAILABLE (ใช้ตัวนี้ ไม่ใช่หาในรายการรอบ: `m` อาจคนละเดือนกับ `d`) */
+  slot: { date: string; token: string | null; timeText: string; state: BookLaSlotState } | null;
   cabins: BookCabinVM[];
   cabinTypes: BookCabinTypeVM[];
   left: number;
