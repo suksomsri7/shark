@@ -146,11 +146,11 @@ export function BookPayNow({ summary, locale, row }: { summary: BookSummaryVM; l
   const t = bookT(locale);
   const due = todayDue(summary.schedule);
   return (
-    <div className={row ? "flex flex-wrap items-baseline justify-between gap-x-3 rounded-xl bg-[color:var(--color-surface-2)] px-3 py-2.5" : "flex flex-col"}>
-      <span data-testid="book-bar-label" className="text-sm text-[color:var(--color-ink-soft)]">
+    <div className={row ? "flex items-baseline justify-between gap-3 rounded-xl bg-[color:var(--color-surface-2)] px-3 py-2.5" : "flex flex-col"}>
+      <span data-testid="book-bar-label" className={`text-sm text-[color:var(--color-ink-soft)] ${row ? "min-w-0" : ""}`}>
         {!due ? t("summary.total") : due.kind === "DEPOSIT" ? t("la.barDeposit", { total: bookMoney(t, summary.totalSatang) }) : t("la.barFull")}
       </span>
-      <span data-testid="book-bar-amount" className="text-lg font-semibold tabular-nums">{due ? bookMoney(t, due.amountSatang) : bookMoney(t, summary.totalSatang)}</span>
+      <span data-testid="book-bar-amount" className={`text-lg font-semibold tabular-nums ${row ? "shrink-0" : ""}`}>{due ? bookMoney(t, due.amountSatang) : bookMoney(t, summary.totalSatang)}</span>
     </div>
   );
 }
