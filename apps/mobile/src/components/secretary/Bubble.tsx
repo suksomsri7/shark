@@ -2,6 +2,7 @@
 //   ผู้ใช้ (เรา) = ฟองทึบชิดขวา (bubbleUser) · คนอื่นในห้อง = ชื่อเล็ก + ฟองกระจกชิดซ้าย (D2)
 //   เลขา = ลูกแก้ว + ข้อความ (ไม่มีกรอบ) · ข้อความระบบ (🔔/🔁 · authorUserId "system") = ฟองกลางสีจาง (§J R-S1.6b)
 //   14 พ.ย. ▸ ไฟล์แนบ (AttachList: รูปย่อ/ชิปไฟล์) เหนือข้อความในฟอง · ฟองที่กำลังส่ง (msg.pending) จางลงเล็กน้อย ◂
+import { LekaaLoader } from "@/src/components/brand/LekaaLoader";
 import type { ReactNode } from "react";
 import { StyleSheet, View } from "react-native";
 import { Text } from "@/src/components/ui/text";
@@ -63,10 +64,10 @@ export function Bubble({ msg, mine, authorName, testID, footer }: { msg: MsgRow;
 }
 
 /** แถวของเลขา: ลูกแก้วซ้าย + เนื้อหา (ข้อความ/การ์ด) */
-export function AssistantRow({ children, testID, orb = true }: { children?: ReactNode; testID?: string; orb?: boolean }) {
+export function AssistantRow({ children, testID, orb = true, working = false }: { children?: ReactNode; testID?: string; orb?: boolean; /** กำลังทำงาน = โลโก้ + หมุนรวม แทนลูกแก้ว (22 ธ.ค.) */ working?: boolean }) {
   return (
     <View testID={testID} style={styles.ai}>
-      {orb ? <Orb size={ROOM_ORB} /> : <View style={{ width: ROOM_ORB }} />}
+      {working ? <LekaaLoader kind="spin" size={ROOM_ORB} testID="sec-room-working" /> : orb ? <Orb size={ROOM_ORB} /> : <View style={{ width: ROOM_ORB }} />}
       <View style={styles.aiX}>{children}</View>
     </View>
   );

@@ -409,7 +409,7 @@ export default function CustomersScreen() {
                 }}
                 style={[glassStyle(c, radii.card), styles.row, wide && sel === x.id && { borderColor: c.accent }]}
               >
-                <Avatar name={name} seed={x.contact.id} size={38} />
+                {/* 22 ธ.ค. (เจ้าของสั่ง): เอารูปวงกลมของลูกค้าออกจากแถวรายการ */}
                 <View style={styles.rowBody}>
                   <View style={styles.nameRow}>
                     <ChannelBadge channel={x.channel} />
