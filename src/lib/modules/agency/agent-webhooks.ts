@@ -51,6 +51,10 @@ const DISABLE_AFTER = 3;
 const TEST_RATE = { limit: 10, windowMs: 3_600_000 } as const;
 const SEND_TIMEOUT_MS = 5_000;
 const SEND_MAX_BYTES = 65_536;
+/** เพดานเวลาของเราเองต่อการส่ง (DNS 1.5 + ส่ง 5 + เผื่อ) — ตัวส่งกลางไม่จบเองได้ เช่น ปลายทางตอบ 101 แล้ว Node ปิด socket โดยไม่แจ้งผล · ต้องน้อยกว่า MIN_SEND_MS */
+const SEND_HARD_MS = 6_600;
+/** ส่งถึงแต่ช้ากว่านี้ ⇒ พักคิวที่เหลือของฮุค (ฮุคช้าไม่กี่ตัวกินช่องส่งของทุกร้านได้ทั้งรอบ) */
+const SLOW_MS = 2_000;
 /** ผลทดสอบที่ต่อไม่ติดตอบไม่เร็วกว่านี้ — เวลาตอบบอกไม่ได้ว่าเป็นที่อยู่ภายใน/ปฏิเสธ/ไม่มีชื่อ */
 const TEST_CONNECT_FLOOR_MS = 2_000;
 /** แถวที่จองแล้วแต่ผู้ส่งตายกลางทาง กลับเข้าคิวหลังเวลานี้ (ต้องมากกว่าเวลาส่งสูงสุด) */
@@ -64,6 +68,8 @@ const PER_HOOK = 10;
 const PARALLEL = 5;
 /** บัญชีเดียวถือช่องส่งพร้อมกันได้ไม่เกินนี้ (ฮุคช้า 3 ตัวของเอเจนซี่รายเดียวห้ามกินช่องส่วนใหญ่) */
 const PARALLEL_PER_ACCOUNT = 2;
+/** อายุสูงสุดของข่าว นับจากเวลาของเหตุ — เกิน = ทิ้ง (CLOSED) กันข่าวเก่าทะลักเมื่อกุญแจ/งานส่งกลับมา */
+const MAX_AGE_MS = 72 * 3_600_000;
 const KEEP_MS = 30 * 86_400_000;
 const PURGE_MAX = 500;
 const URL_MAX = 500;
@@ -123,37 +129,50 @@ const secretOf = (tenantId: string, id: string, box: string): string | null => {
 };
 
 // ═══════════════ ส่งหนึ่งครั้ง (จุดเดียวที่ต่อเครือข่าย) ═══════════════
-type SendResult = { delivered: boolean; code: number | null; error: AgentWebhookError | null };
+type SendResult = { delivered: boolean; slow: boolean; code: number | null; error: AgentWebhookError | null };
 const hmac = (secret: string, msg: string): string => createHmac("sha256", secret).update(msg).digest("hex");
 const isTimeout = (e: unknown): boolean => isRec(e) && (e.name === "TimeoutError" || e.name === "AbortError" || e.code === "ABORT_ERR" || e.code === "ETIMEDOUT");
-/** หัวชุดเดียวกับ webhook ของร้าน (webhooks/service.ts deliver) · ไม่ throw */
+/** ส่งหนึ่งครั้ง — จบเสมอภายใน SEND_HARD_MS · ไม่ throw · หัวชุดเดียวกับ webhook ของร้าน (webhooks/service.ts deliver) */
 async function sendOnce(h: { tenantId: string; id: string; url: string; secret: string }, type: string, eventId: string, body: string): Promise<SendResult> {
-  const ts = Math.floor(Date.now() / 1000).toString();
+  const started = Date.now();
+  let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    const res = await outboundFetch(
-      h.url,
-      {
-        method: "POST",
-        headers: {
-          "content-type": "application/json",
-          "X-Shark-Signature": hmac(h.secret, body),
-          "X-Shark-Timestamp": ts,
-          "X-Shark-Signature-V2": hmac(h.secret, `${ts}.${body}`),
-          "X-Shark-Event": type,
-          "X-Shark-Event-Id": eventId,
-        },
-        body,
-        timeoutMs: SEND_TIMEOUT_MS,
-        maxBytes: SEND_MAX_BYTES,
-      },
-      { transport: "pinned" },
-    );
-    if (res.status >= 300 && res.status < 400) return { delivered: true, code: res.status, error: `REDIRECT_${res.status}` };
-    return res.ok ? { delivered: true, code: res.status, error: null } : { delivered: false, code: res.status, error: `HTTP_${res.status}` };
+    const res = await Promise.race([
+      post(h, type, eventId, body),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(Object.assign(new Error("send hard timeout"), { name: "TimeoutError" })), SEND_HARD_MS);
+      }),
+    ]);
+    const slow = Date.now() - started > SLOW_MS;
+    if (res.status >= 300 && res.status < 400) return { delivered: true, slow, code: res.status, error: `REDIRECT_${res.status}` };
+    return res.ok ? { delivered: true, slow, code: res.status, error: null } : { delivered: false, slow, code: res.status, error: `HTTP_${res.status}` };
   } catch (e) {
     await logOps("WARN", SRC, "ส่ง webhook ของเอเจนซี่ไม่ถึงปลายทาง", { tenantId: h.tenantId, detail: `hook=${h.id} err=${errName(e)}` });
-    return { delivered: false, code: null, error: isTimeout(e) ? "TIMEOUT" : "CONNECT" };
+    return { delivered: false, slow: true, code: null, error: isTimeout(e) ? "TIMEOUT" : "CONNECT" };
+  } finally {
+    clearTimeout(timer);
   }
+}
+function post(h: { url: string; secret: string }, type: string, eventId: string, body: string): Promise<Response> {
+  const ts = Math.floor(Date.now() / 1000).toString();
+  return outboundFetch(
+    h.url,
+    {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "X-Shark-Signature": hmac(h.secret, body),
+        "X-Shark-Timestamp": ts,
+        "X-Shark-Signature-V2": hmac(h.secret, `${ts}.${body}`),
+        "X-Shark-Event": type,
+        "X-Shark-Event-Id": eventId,
+      },
+      body,
+      timeoutMs: SEND_TIMEOUT_MS,
+      maxBytes: SEND_MAX_BYTES,
+    },
+    { transport: "pinned" },
+  );
 }
 
 // ═══════════════ บริการฮุค (พอร์ทัล · session) ═══════════════
@@ -400,7 +419,7 @@ async function accountOpen(tenantId: string, agentAccountId: string): Promise<bo
 export type AgentWebhookRunOpts = { now?: Date; signal?: AbortSignal; deadline?: number; tenantIds?: readonly string[] | null; limit?: number };
 export type AgentWebhookRunResult = { scanned: number; sent: number; failed: number; dead: number; skipped: number; more: boolean };
 const OPEN = ["PENDING", "FAILED"];
-type Lane = { tenantId: string; webhookId: string; account: string; rows: AgentWebhookDueRow[]; hook: { id: string; url: string; secret: string; tenantId: string; agentAccountId: string } | null };
+type Lane = { tenantId: string; webhookId: string; account: string; deferred: boolean; rows: AgentWebhookDueRow[]; hook: { id: string; url: string; secret: string; tenantId: string; agentAccountId: string } | null };
 
 /** กล่องลับเปิดไม่ได้ (กุญแจ env ไม่มี/ไม่ตรงกับตอนสร้าง) */
 const keyTrouble = (tenantId: string, hookId: string): Promise<void> =>
@@ -408,7 +427,7 @@ const keyTrouble = (tenantId: string, hookId: string): Promise<void> =>
 
 /**
  * ส่งแถวที่ถึงเวลา — แถวละ: ฮุค/บัญชี/สวิตช์ยังเปิด (ไม่ = DEAD CLOSED) → เปิดกล่องลับ + สร้าง body (ล้ม = ไม่นับครั้ง) → จอง CAS → ส่ง → บันทึก ·
- * ฮุคต่างกันขนาน ≤ 5 (≤ 2 ต่อบัญชี) สลับทีละแถว · ฮุคที่ล้มครั้งแรกของรอบถูกพักที่เหลือ · หยุดเริ่มแถวใหม่เมื่อ signal/เหลือ < 7 วิ · ไม่ throw
+ * ฮุคต่างกันขนาน ≤ 5 (≤ 2 ต่อบัญชี) สลับทีละแถว · ฮุคที่ล้มครั้งแรกของรอบ หรือส่งถึงแต่ช้ากว่า 2 วิ ถูกพักที่เหลือ 2 นาที · หยุดเริ่มแถวใหม่เมื่อ signal/เหลือ < 7 วิ · ไม่ throw
  */
 export async function runAgentWebhookDeliveries(opts: AgentWebhookRunOpts = {}): Promise<AgentWebhookRunResult> {
   const out: AgentWebhookRunResult = { scanned: 0, sent: 0, failed: 0, dead: 0, skipped: 0, more: false };
@@ -423,16 +442,22 @@ export async function runAgentWebhookDeliveries(opts: AgentWebhookRunOpts = {}):
     out.scanned = rows.length;
     const byHook = new Map<string, Lane>();
     for (const r of rows) {
-      const lane = byHook.get(r.webhookId) ?? { tenantId: r.tenantId, webhookId: r.webhookId, account: r.agentAccountId ?? "", rows: [], hook: null };
+      const lane = byHook.get(r.webhookId) ?? { tenantId: r.tenantId, webhookId: r.webhookId, account: r.agentAccountId ?? "", deferred: r.deferred, rows: [], hook: null };
       lane.rows.push(r);
       byHook.set(r.webhookId, lane);
     }
     const queue = [...byHook.values()];
     const busy = new Map<string, number>();
     const ctx: RunCtx = { now, out, keyWarned: new Set() };
-    const worker = async (): Promise<void> => {
+    /** ฮุคปกติก่อนฮุคที่ถูกพัก (ช้า/ล้ม) — ยกเว้นช่องที่ 0 ซึ่งหยิบฮุคที่ถูกพักก่อน ⇒ ไม่มีฝ่ายใดอดถาวร */
+    const nextAt = (deferredFirst: boolean): number => {
+      const free = (l: Lane) => (busy.get(l.account) ?? 0) < PARALLEL_PER_ACCOUNT;
+      const at = queue.findIndex((l) => free(l) && l.deferred === deferredFirst);
+      return at >= 0 ? at : queue.findIndex(free);
+    };
+    const worker = async (_: unknown, slot: number): Promise<void> => {
       while (canStart()) {
-        const at = queue.findIndex((l) => (busy.get(l.account) ?? 0) < PARALLEL_PER_ACCOUNT);
+        const at = nextAt(slot === 0);
         if (at < 0) return; // ที่เหลือเป็นของบัญชีที่เต็มช่องแล้ว — ผู้ที่ถืออยู่จะทำต่อเอง
         const lane = queue.splice(at, 1)[0]!;
         busy.set(lane.account, (busy.get(lane.account) ?? 0) + 1);
@@ -452,7 +477,8 @@ export async function runAgentWebhookDeliveries(opts: AgentWebhookRunOpts = {}):
     await Promise.all(Array.from({ length: PARALLEL }, worker));
     out.skipped += queue.reduce((n, l) => n + l.rows.length, 0);
     out.more = (rows[0]?.total ?? 0) > rows.length || out.skipped > 0;
-    if (!opts.signal?.aborted && deadline > Date.now()) await purgeAgentWebhookDeliveries({ before: new Date(Date.now() - KEEP_MS), tenantIds, limit: PURGE_MAX });
+    // ล้างประวัติเฉพาะนาทีแรกของชั่วโมง (ไม่มีดัชนี createdAt) · ทีละ 500 จนหมดหรือหมดเวลา
+    if (now.getUTCMinutes() === 0) while (!opts.signal?.aborted && deadline - Date.now() > 1_000 && (await purgeAgentWebhookDeliveries({ before: new Date(Date.now() - KEEP_MS), tenantIds, limit: PURGE_MAX })) === PURGE_MAX);
   } catch (e) {
     out.more = true;
     await logOps("WARN", SRC, "งานส่ง webhook ของเอเจนซี่ล้มทั้งรอบ — ลองรอบถัดไป", { detail: `err=${errName(e)}` });
@@ -491,6 +517,8 @@ async function stepLane(lane: Lane, c: RunCtx): Promise<boolean> {
         c.keyWarned.add(tenantId);
         await keyTrouble(tenantId, h.id);
       }
+      // แถวที่เกินอายุไม่ต้องรอกุญแจ (ไม่ค้างตลอดไปเมื่อกล่องเสียถาวร) · เวลาของแถว = ตอนจองหลังเหตุเกิดไม่นาน
+      c.out.dead += (await db.agentWebhookDelivery.updateMany({ where: { tenantId, webhookId, status: { in: OPEN }, nextAttemptAt: { not: null }, createdAt: { lt: plus(-MAX_AGE_MS) } }, data: { status: "DEAD", lastError: "CLOSED", nextAttemptAt: null } })).count;
       return park(KEY_RETRY_MS);
     }
     lane.hook = { id: h.id, url: h.url, secret, tenantId, agentAccountId: h.agentAccountId };
@@ -503,6 +531,10 @@ async function stepLane(lane: Lane, c: RunCtx): Promise<boolean> {
     return true;
   }
   const evt = await db.outboxEvent.findFirst({ where: { id: row.eventId, tenantId }, select: { type: true, payload: true, createdAt: true } });
+  if (evt && evt.createdAt < plus(-MAX_AGE_MS)) {
+    await kill([row.id], "CLOSED");
+    return true;
+  }
   const payload = isRec(evt?.payload) ? evt.payload : {};
   const f = evt && isEventType(evt.type) && evt.type === row.eventType ? await factsOf(tenantId, evt.type, payload) : null;
   if (!evt || !isEventType(evt.type) || !f) {
@@ -531,7 +563,7 @@ async function stepLane(lane: Lane, c: RunCtx): Promise<boolean> {
     c.out.sent++;
     const n = await db.agentWebhookDelivery.updateMany({ where: mine, data: { status: "OK", lastError: r.error, responseCode: r.code, nextAttemptAt: null } });
     if (n.count === 1) await db.agentWebhook.updateMany({ where: { id: webhookId, tenantId }, data: { failCount: 0, lastDeliveredAt: new Date() } });
-    return true;
+    return r.slow && lane.rows.length ? park(LEASE_MS) : true; // พักด้วยเวลาใหม่ ⇒ แถวเก่าของฮุคช้าถอยหลังข่าวของฮุคอื่น
   }
   if (attempts < MAX_ATTEMPTS) {
     c.out.failed++;

@@ -836,23 +836,27 @@ export async function agentDevCreatorsOf(tenantId: string, agentAccountId: strin
     WHERE m."tenantId" = ${tenantId} AND m."agentAccountId" = ${agentAccountId} AND m."active" = true AND m."role" IN ('OWNER', 'ADMIN') AND m."agentUserId" = ANY(${ids}::text[])`;
   return new Set(rows.map((r) => r.id));
 }
-export type AgentWebhookDueRow = { id: string; tenantId: string; webhookId: string; agentAccountId: string | null; eventId: string; eventType: string; status: string; attempts: number; lastError: string | null; total: number };
+export type AgentWebhookDueRow = { id: string; tenantId: string; webhookId: string; agentAccountId: string | null; eventId: string; eventType: string; status: string; attempts: number; lastError: string | null; total: number; deferred: boolean };
 /**
  * แถวที่ถึงเวลาส่ง (PENDING/FAILED ∧ nextAttemptAt ≤ now) ≤ perHook ต่อฮุค · ≤ limit รวม · total = จำนวนที่ถึงเวลาทั้งหมด
- * ลำดับ: ฮุคที่ไม่มีแถวล้มค้างก่อน → แถวที่ n ของทุกฮุคก่อนแถวที่ n+1 → เก่าก่อน (ฮุคที่ล่มอยู่กี่ตัวก็ไม่กันฮุคอื่นออกจากรอบ)
+ * deferred (ทั้งฮุค) = มีแถวล้มค้างลองใหม่ หรือมีแถวที่ถูกพักโดยยังไม่เคยส่ง (nextAttemptAt ห่างเวลาจอง > 90 วิ · ฮุคช้า/กล่องลับเปิดไม่ได้)
+ * ลำดับ: ฮุคที่ไม่ deferred ก่อน → แถวที่ n ของทุกฮุคก่อนแถวที่ n+1 → เก่าก่อน (ฮุคที่ล่มอยู่กี่ตัวก็ไม่กันฮุคอื่นออกจากรอบ)
  */
 export async function agentWebhookDueOf(q: { now: Date; tenantIds?: readonly string[] | null; perHook: number; limit: number }): Promise<AgentWebhookDueRow[]> {
   const tf = q.tenantIds ? Prisma.sql`AND d."tenantId" = ANY(${[...q.tenantIds]}::text[])` : Prisma.empty;
   return prisma.$queryRaw<AgentWebhookDueRow[]>`
     WITH due AS (
       SELECT d."id", d."tenantId", d."webhookId", w."agentAccountId", d."eventId", d."eventType", d."status", d."attempts", d."lastError", d."nextAttemptAt",
-        row_number() OVER (PARTITION BY d."webhookId" ORDER BY d."nextAttemptAt", d."id") AS "rn", (count(*) OVER ())::int AS "total"
+        row_number() OVER (PARTITION BY d."webhookId" ORDER BY d."nextAttemptAt", d."id") AS "rn", (count(*) OVER ())::int AS "total",
+        bool_or(d."attempts" = 0 AND d."nextAttemptAt" > d."createdAt" + interval '90 seconds') OVER (PARTITION BY d."webhookId") AS "parked"
       FROM "AgentWebhookDelivery" d LEFT JOIN "AgentWebhook" w ON w."id" = d."webhookId" AND w."tenantId" = d."tenantId"
       WHERE d."status" IN ('PENDING', 'FAILED') AND d."nextAttemptAt" <= ${q.now} ${tf}
     )
-    SELECT x."id", x."tenantId", x."webhookId", x."agentAccountId", x."eventId", x."eventType", x."status", x."attempts", x."lastError", x."total" FROM due x
+    SELECT x."id", x."tenantId", x."webhookId", x."agentAccountId", x."eventId", x."eventType", x."status", x."attempts", x."lastError", x."total",
+      (x."parked" OR EXISTS (SELECT 1 FROM "AgentWebhookDelivery" f WHERE f."webhookId" = x."webhookId" AND f."status" = 'FAILED' AND f."nextAttemptAt" IS NOT NULL)) AS "deferred"
+    FROM due x
     WHERE x."rn" <= ${q.perHook}
-    ORDER BY EXISTS (SELECT 1 FROM "AgentWebhookDelivery" f WHERE f."webhookId" = x."webhookId" AND f."status" = 'FAILED' AND f."nextAttemptAt" IS NOT NULL), x."rn", x."nextAttemptAt", x."id"
+    ORDER BY "deferred", x."rn", x."nextAttemptAt", x."id"
     LIMIT ${q.limit}`;
 }
 /** ลบประวัติที่จบแล้ว (OK/DEAD · แถวทดสอบซึ่งไม่มี nextAttemptAt) ที่สร้างก่อน `before` — แถวที่ยังรอส่งไม่ถูกลบ */

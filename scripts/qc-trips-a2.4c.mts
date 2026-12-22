@@ -585,8 +585,8 @@ try {
   await st("X-3", "portalDesk.dev: OWNER/ADMIN ได้ { api, webhook } ตามสวิตช์แต่ละตัว (webhook เปิดอย่างเดียว ⇒ api false webhook true) · SALES/ACCOUNTING = null", async () => {
     const desk = async (t: string) => R(await (AU.portalDesk as AnyFn)(tok[t], { shopSlug: SA })); const d0 = await desk("own"); ok(d0.ok === true, fmt(d0)); if (!("dev" in d0)) nb("portalDesk ไม่มี dev"); await reset(); const s = await setV(tA, [{ key: "agency.api.enabled", scope: "AGENT", scopeId: accX, value: false }]); ok(s.ok === true, fmt(s)); eq([(await desk("own")).dev, (await desk("adm")).dev, (await desk("sal")).dev ?? null, (await desk("acct")).dev ?? null], [{ api: false, webhook: true }, { api: false, webhook: true }, null, null], "dev"); await setSwitch(tA, "AGENT", accX, false); eq((await desk("own")).dev, { api: false, webhook: false }, "ปิดทั้งคู่");
   });
-  await st("X-4", "portalDesk.money ของ OWNER (อ่านค่าตั้งรวมชุดกับสวิตช์) = ของ ACCOUNTING ทุกช่อง เมื่อเทอมเครดิตไม่ใช่ค่าเริ่ม (37 วัน)", async () => {
-    const s = await setV(tA, [{ key: "agency.money.creditTermDays", scope: "AGENT", scopeId: accX, value: 37 }]); ok(s.ok === true, fmt(s)); const d = async (t: string) => R(await (AU.portalDesk as AnyFn)(tok[t], { shopSlug: SA })); const a = await d("own"), b = await d("acct"); eq(a.money, b.money, "money"); eq(R(a.money).termDays, 37, "termDays");
+  await st("X-4", "portalDesk.money ของ OWNER (อ่านค่าตั้งรวมชุดกับสวิตช์) = ของ ACCOUNTING ทุกช่อง เมื่อเทอมเครดิตไม่ใช่ค่าเริ่ม (30 วัน · ค่าเริ่ม 15)", async () => {
+    const s = await setV(tA, [{ key: "agency.money.creditTermDays", scope: "AGENT", scopeId: accX, value: "30" }]); ok(s.ok === true, fmt(s)); const d = async (t: string) => R(await (AU.portalDesk as AnyFn)(tok[t], { shopSlug: SA })); const a = await d("own"), b = await d("acct"); eq(a.money, b.money, "money"); eq(R(a.money).termDays, 30, "termDays");
   });
 
   for (const i of INFO) console.log(`  ℹ️ ${i}`);
