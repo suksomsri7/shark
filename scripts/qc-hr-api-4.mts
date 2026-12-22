@@ -535,7 +535,7 @@ async function db(): Promise<void> {
     for (const [id, base, alts] of spec) gaps.push(...(await cardGaps(BR, tc, op(id), base, alts)).map((g) => `${id}.${g}`));
     const c = async (id: string, args: Any) => (await BR.runHrTool(tc, nameOf(id), args)).summary as string;
     const [u, k] = [await c("employees.update", { employeeId: e, position: "หัวหน้า" }), await c("apiKeys.revoke", { keyId: ka.id, reason: "เหตุผลหนึ่ง" })];
-    ck("G1", { gaps: !gaps.length, all: spec.length === 10, change: u?.includes("ตำแหน่ง: ครัว → หัวหน้า"), key: k?.includes("หยุดทำงานทันที") && k?.includes(`QC API4 card ${tag}`) && !k.includes(ka.raw) /* ORACLE-EDIT (HRAPI-24-FIX · N2): the person sees the prefix, never the key ◂ */ }, `${gaps.join(" · ")} ${u} ${k}`.slice(0, 700));
+    ck("G1", { gaps: !gaps.length, all: spec.length === 10, change: u?.includes("ตำแหน่ง: «ครัว» → «หัวหน้า»") /* ORACLE-EDIT (HRAPI-INT · typed) ◂ */, key: k?.includes("หยุดทำงานทันที") && k?.includes(`QC API4 card ${tag}`) && !k.includes(ka.raw) /* ORACLE-EDIT (HRAPI-24-FIX · N2): the person sees the prefix, never the key ◂ */ }, `${gaps.join(" · ")} ${u} ${k}`.slice(0, 700));
   }
   // ── K1 ──
   {

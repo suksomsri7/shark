@@ -206,7 +206,7 @@ async function db(): Promise<void> {
     ck("V2", { branch: !c1.ok, peer: !c2.ok, pending: (await status(t.proposalId)) === "PENDING" && (await row("hrRosterEntry", ea)).employeeId === a }, JSON.stringify([t.error, c1, c2]));
     await P.hrAttendance.create({ data: { ...W.cA, employeeId: a, kind: "OUT", at: new Date(`${today}T08:05:00+07:00`), source: "MOBILE", rosterEntryId: ea } });
     const c3 = await confirm(U.owner, t.proposalId);
-    ck("S1", { card: ["เปลี่ยนเจ้าของทันที", `กะผู้ขอ สาขาเหนือ ${tag}`, `กะเพื่อน สาขาใต้ ${tag}`, "เป็นกะของวันนี้", "ลงเวลาไว้แล้ว 1 ครั้ง", "เพื่อนตอบรับเมื่อ"].every((x) => t.summary?.includes(x)), stale: !c3.ok && (await status(t.proposalId)) === "FAILED" && (await row("hrRosterEntry", ea)).employeeId === a }, JSON.stringify([t.summary ?? t, c3]));
+    ck("S1", { card: ["เปลี่ยนเจ้าของทันที", `กะผู้ขอ «สาขาเหนือ ${tag}»`, `กะเพื่อน «สาขาใต้ ${tag}»` /* ORACLE-EDIT (HRAPI-INT · typed) ◂ */, "เป็นกะของวันนี้", "ลงเวลาไว้แล้ว 1 ครั้ง", "เพื่อนตอบรับเมื่อ"].every((x) => t.summary?.includes(x)), stale: !c3.ok && (await status(t.proposalId)) === "FAILED" && (await row("hrRosterEntry", ea)).employeeId === a }, JSON.stringify([t.summary ?? t, c3]));
     await P.hrEmployee.update({ where: { id: b }, data: { linkedUserId: null } });
   }
   // ── O1 O2 ──
