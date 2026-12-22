@@ -55,7 +55,7 @@ const RUN = (nf = "NOT_FOUND", audits = false): Case[] => [
   c("staffBlind", "A", "FORBIDDEN"), c("staffNo", "A", "FORBIDDEN"), c("owner", "X", nf, { audits }), c("owner", "XS", "NOT_FOUND"),
 ];
 
-let P: Any, M: Any, W: World, fx: Any;
+let P: Any, M: Any, W!: World, fx: Any;
 let F: Any = {}; // แถวของร้านอื่น (leaveId · adjustmentId · docId · runId)
 const day = (n: number) => new Date(Date.UTC(2027, 0, 4) + n * 7 * 86_400_000).toISOString().slice(0, 10);
 const period = (n: number) => `${2031 + Math.floor(n / 12)}-${String((n % 12) + 1).padStart(2, "0")}`;
@@ -257,6 +257,8 @@ const EXTRA: [string, string][] = [
   ["X.v2Flow", `รอบรุ่น 2 คู่แฝด: สร้าง/ดึงใหม่/อนุมัติ/จ่าย/กลับ ผ่าน action V2 (${lineOf("payroll-actions.ts", "createPayrollRunV2Action")}…) = ตัวห่อ ทุกขั้นผลเดียวกัน แถวรอบ+รายการ+ประวัติเท่ากัน`],
   ["X.v2Gates", "รอบรุ่น 2: 5 ตัวห่อ × ผู้ดู 5 แบบ (ไม่เห็นเงินเดือน · จำกัดสาขา · ไม่มีคีย์ · คีย์ไม่เห็นเงินเดือน · recalculate ไม่มีคีย์ reverse/create) = ปฏิเสธ ไม่เขียนอะไร"],
   ["X.inboxKeyDrift", "decideAdjustmentAs (กล่องคำขอ) ใช้คีย์ approve ตอนไม่อนุมัติ — คนมีแต่ approve ไม่อนุมัติได้ แต่ action/ตัวห่อปฏิเสธ (บันทึกความต่างที่มีอยู่ ไม่ใช่ข้อกำหนด)"],
+  ["X.screenSsoTaxId", `ลักษณะที่มีอยู่ของหน้าจอ (${lineOf("payroll-actions.ts", "setSalaryProfileAction")} — รายงาน ไม่ใช่ข้อกำหนด): ไม่ติ๊กประกันสังคม + ฟอร์มไม่มีช่อง taxId ⇒ ssoEligible กลับเป็น true และ taxId ถูกล้าง · ตัวห่อส่ง false = false`],
+  ["X.offboardLoanDrift", "ลักษณะที่มีอยู่ (รายงาน): ผู้จัดการสาขาที่ยืมตัวพนักงานมา — removeEmployeeAs ปฏิเสธ OTHER_BRANCH แต่ offboardEmployee (ปุ่มสิ้นสุดการจ้าง) ยอม"],
   ["Z.residue", "กวาดร้านชั่วคราวหมด"],
 ];
 const DEFS: Def[] = [
@@ -415,6 +417,20 @@ async function extras(): Promise<void> {
     const old = await M.pay.decideAdjustmentAs(ctxW, vOf(s), await mk(), "REJECTED");
     const now = await M.pg.decidePayAdjustmentAs(ctxW, vOf(s), { adjustmentId: await mk(), status: "REJECTED" });
     return [old.ok === true && now.code === "FORBIDDEN", `inbox=${JSON.stringify(old)} wrapper=${now.code}`];
+  });
+  await guard("X.screenSsoTaxId", async () => {
+    const read = async () => { const r = await P.hrSalaryProfile.findFirst({ where: { employeeId: e } }); return `${r.ssoEligible}/${r.taxId}`; };
+    const w = await M.pg.setSalaryProfileAs(ctxW, own, { employeeId: e, baseSalarySatang: 2_000_000, spouse: false, children: 0, ssoEligible: false, taxId: "555" });
+    const viaWrapper = await read();
+    await inScope(W.who.owner!.cookie, () => settle(() => M.pact.setSalaryProfileAction(fd({ systemId: W.sys.W, employeeId: e, baseSalaryBaht: "20000", children: "0" })))); // = ฟอร์มจริงเมื่อไม่ติ๊ก
+    const viaScreen = await read();
+    return [w.ok && viaWrapper === "false/555" && viaScreen === "true/null", `wrapper=${viaWrapper} screen=${viaScreen}`];
+  });
+  await guard("X.offboardLoanDrift", async () => {
+    const L = W.emp.L.W, m = vOf(W.who.mgrA!), life = (await import("@/lib/modules/hr/lifecycle")) as Any;
+    await P.hrEmployee.update({ where: { id: L }, data: { active: true, employmentStatus: "ACTIVE", endDate: null } });
+    const a = await M.emp.removeEmployeeAs(ctxW, m, { employeeId: L }), b = await life.offboardEmployee(ctxW, m, L, { reason: "OTHER" });
+    return [a.code === "OTHER_BRANCH" && b.ok === true, `remove=${a.code} offboard=${JSON.stringify(b).slice(0, 80)}`];
   });
   // ── เครื่องรุ่น 2 ── (ต้องมีตารางกฎหมาย ACTIVE — ใส่แถวของตัวเอง ลบตอนจบ เหมือน qc-hr-taxopt-f3)
   const LAWJ = JSON.parse(rd("scripts/fixtures/hr-h3.4-vectors.json")).law as Any;
