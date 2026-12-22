@@ -15,7 +15,9 @@ import { secGet, secPut, type NavSystemRow } from "@/src/api/secretary";
 import { useAuth } from "@/src/lib/auth-context";
 import { useZoneBadgeCounts, type ZoneCounts } from "@/src/api/secretary";
 import { useT } from "@/src/i18n";
-import { useTheme } from "@/src/theme/index";
+import { themePalette, useTheme } from "@/src/theme/index";
+import { MONO_ID } from "@/src/theme/custom";
+import { themeForSystem, useThemeState } from "@/src/lib/custom-theme-store";
 
 export const HOME_KEY = "home";
 export const TEAM_KEY = "team";
@@ -132,7 +134,9 @@ export async function saveNavOrder(key: string, keys: string[]): Promise<void> {
 /** ระบบของกิจการ active เป็นช่องพร้อมวาด (ลำดับของผู้ใช้ · ระหว่างลาก = ลำดับชั่วคราว) — โหลดเองครั้งแรกของกิจการ
  *  `zoneBadges` ใส่มา = badge ทีม/ปฏิทินจากค่านี้ (props `badges` ของแถบบน) · ไม่ใส่ = store โซนกลาง (useZoneBadgeCounts) */
 export function useNavTiles(zoneBadges?: Partial<ZoneCounts>): { tiles: NavTile[]; loaded: boolean; failed: boolean; order: string[]; key: string | null } {
-  const { c } = useTheme();
+  const { c, scheme } = useTheme();
+  // 22 ธ.ค. (ธีมสี): ไอคอนของแต่ละระบบ = สีหลักของธีมที่ระบบนั้นใช้ (ไม่ได้ตั้งแยก = ธีมหลัก) · เลิกสีประจำระบบ c.navSys.*.fg
+  const themes = useThemeState();
   const shared = useZoneBadgeCounts();
   const teamN = (zoneBadges ?? shared).team ?? 0;
   const calN = (zoneBadges ?? shared).calendar ?? 0;
@@ -151,30 +155,34 @@ export function useNavTiles(zoneBadges?: Partial<ZoneCounts>): { tiles: NavTile[
     const order = s.live && entry ? fullOrder(items, s.live) : (entry?.order ?? fullOrder([], undefined));
     const byKey = new Map(items.map((x) => [x.key, x]));
     const tiles: NavTile[] = [];
+    const fgOf = (tileKey: string) => {
+      const th = themeForSystem(themes, tileKey);
+      return th.id === MONO_ID ? c.tab.fg : themePalette(scheme, th).accent;
+    };
     for (const k of order) {
       if (HIDDEN_NAV_KEYS.has(k)) continue;
       if (k === HOME_KEY) {
         const look = c.navSys.HOME;
-        tiles.push({ key: HOME_KEY, label: t("sec.sheet.home"), icon: "grid", fg: look.fg, bg: look.bg, badge: 0, href: "/app", code: "HOME" });
+        tiles.push({ key: HOME_KEY, label: t("sec.sheet.home"), icon: "grid", fg: fgOf(HOME_KEY), bg: look.bg, badge: 0, href: "/app", code: "HOME" });
         continue;
       }
       if (k === TEAM_KEY) {
         const look = c.navSys.TEAM;
-        tiles.push({ key: TEAM_KEY, label: t("sec.zone.team"), icon: "users", fg: look.fg, bg: look.bg, badge: teamN, href: "/secretary/staff", code: "TEAM" });
+        tiles.push({ key: TEAM_KEY, label: t("sec.zone.team"), icon: "users", fg: fgOf(TEAM_KEY), bg: look.bg, badge: teamN, href: "/secretary/staff", code: "TEAM" });
         continue;
       }
       if (k === CAL_KEY) {
         const look = c.navSys.CALENDAR;
-        tiles.push({ key: CAL_KEY, label: t("cal.zone"), icon: "calendar", fg: look.fg, bg: look.bg, badge: calN, href: "/secretary/calendar", code: "CALENDAR" });
+        tiles.push({ key: CAL_KEY, label: t("cal.zone"), icon: "calendar", fg: fgOf(CAL_KEY), bg: look.bg, badge: calN, href: "/secretary/calendar", code: "CALENDAR" });
         continue;
       }
       const x = byKey.get(k);
       if (!x) continue;
       const look = (c.navSys as Record<string, { fg: string; bg: string }>)[x.code] ?? c.navSys.other;
-      tiles.push({ key: x.key, label: x.label, icon: SYS_ICON[x.code] ?? "package", fg: look.fg, bg: look.bg, badge: x.badge, href: x.href, code: x.code });
+      tiles.push({ key: x.key, label: x.label, icon: SYS_ICON[x.code] ?? "package", fg: fgOf(x.key), bg: look.bg, badge: x.badge, href: x.href, code: x.code });
     }
     return { tiles, loaded: !!entry, failed, order, key };
-  }, [entry, s.live, failed, c, t, key, teamN, calN]);
+  }, [entry, s.live, failed, c, scheme, themes, t, key, teamN, calN]);
 }
 
 /** ช่องที่ "เปิดอยู่" ตามพาธเว็บในหน้าระบบ — href ที่ยาวที่สุดที่เป็นต้นพาธ (/app เปล่า = หน้าหลักเท่านั้น) */

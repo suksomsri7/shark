@@ -1,11 +1,13 @@
 // ธีม Airy ของเลขา AI — ทางเข้าเดียวของสี/ขนาดสำหรับจอใหม่ (components/airy/** + app/(app)/secretary/**)
 // useTheme() = โหมดจาก theme-store (system|light|dark) ∩ โหมดของเครื่อง · ThemeProvider บังคับโหมดให้ลูกได้ (เช่น gallery แสดงทั้งสองโหมด)
 // จอ 1.0 ยังใช้ src/theme.ts (C/R/S เดิม) — ไฟล์นี้ไม่เปลี่ยนจอ 1.0
-import { createContext, createElement, useContext, useMemo, type ReactNode } from "react";
+import { createContext, createElement, useContext, type ReactNode } from "react";
 import { Platform, useColorScheme, type ViewStyle } from "react-native";
 import { useThemeMode, type ThemeMode } from "@/src/lib/theme-store";
 import { light, legacyLight, type Palette, type SysKey, type ZoneKey } from "./light";
 import { dark } from "./dark";
+import { applyCustomTheme, type CustomTheme } from "./custom";
+import { activeTheme, useThemeState } from "@/src/lib/custom-theme-store";
 import { tokens, radii, spacing, type, size, cardGap, cardPad, type Tokens } from "./tokens";
 
 export { light, dark, legacyLight, tokens, radii, spacing, type, size, cardGap, cardPad };
@@ -22,11 +24,22 @@ export type Theme = {
 
 const ThemeCtx = createContext<Theme | null>(null);
 
-function build(scheme: "light" | "dark"): Theme {
-  return { scheme, c: scheme === "dark" ? dark : light, t: tokens };
+// 22 ธ.ค.: ชุดสี = ชุดฐาน (สว่าง/มืด) + ธีมที่ผู้ใช้เลือก (ธีมหลัก หรือธีมของระบบที่เปิดอยู่ · src/lib/custom-theme-store)
+//   แคชต่อ (โหมด · สีหลัก · โทนพื้น) ⇒ ทุกจอได้ object เดียวกัน ไม่สร้างใหม่ทุกครั้งที่วาด
+const cache = new Map<string, Theme>();
+function build(scheme: "light" | "dark", th: CustomTheme): Theme {
+  const k = `${scheme}|${th.accent}|${th.tone}`;
+  let v = cache.get(k);
+  if (!v) {
+    v = { scheme, c: applyCustomTheme(scheme === "dark" ? dark : light, th), t: tokens };
+    if (cache.size > 80) cache.clear();
+    cache.set(k, v);
+  }
+  return v;
 }
-const LIGHT = build("light");
-const DARK = build("dark");
+
+/** ชุดสีของธีมหนึ่งในโหมดที่ระบุ (ไอคอนระบบบนแถบบน · สีที่ส่งให้หน้าเว็บในแอป) */
+export const themePalette = (scheme: "light" | "dark", th: CustomTheme): Palette => build(scheme, th).c;
 
 /** โหมดที่ใช้จริง: override จาก store ชนะ · "system" = ตามเครื่อง */
 function useResolvedScheme(force?: "light" | "dark"): "light" | "dark" {
@@ -40,13 +53,20 @@ function useResolvedScheme(force?: "light" | "dark"): "light" | "dark" {
 export function useTheme(): Theme {
   const ctx = useContext(ThemeCtx);
   const scheme = useResolvedScheme();
-  return ctx ?? (scheme === "dark" ? DARK : LIGHT);
+  const th = activeTheme(useThemeState());
+  return ctx ?? build(scheme, th);
 }
 
-/** ครอบจอ/ส่วนของจอ · `mode` = บังคับโหมด (ไม่ใส่ = ตาม store + เครื่อง) */
-export function ThemeProvider({ mode, children }: { mode?: "light" | "dark"; children?: ReactNode }) {
+/** ชุดสีของธีมที่ระบุ (ตัวอย่างในหน้าธีมสี) — ไม่ขึ้นกับธีมที่ใช้อยู่ */
+export function usePaletteOf(th: CustomTheme): Palette {
+  return build(useResolvedScheme(), th).c;
+}
+
+/** ครอบจอ/ส่วนของจอ · `mode` = บังคับโหมด (ไม่ใส่ = ตาม store + เครื่อง) · `theme` = บังคับธีม (ตัวอย่างสด) */
+export function ThemeProvider({ mode, theme, children }: { mode?: "light" | "dark"; theme?: CustomTheme; children?: ReactNode }) {
   const scheme = useResolvedScheme(mode);
-  const value = useMemo(() => (scheme === "dark" ? DARK : LIGHT), [scheme]);
+  const cur = activeTheme(useThemeState());
+  const value = build(scheme, theme ?? cur);
   return createElement(ThemeCtx.Provider, { value }, children);
 }
 
@@ -66,6 +86,7 @@ export const linear = (from: string, to: string, angle = 135) => `linear-gradien
 
 /** พื้นจอ .screen */
 export function screenBg(c: Palette): ViewStyle {
+  if (c.bg.spots.length === 0) return { backgroundColor: c.bg.base }; // ธีมพื้นเรียบ (ไม่มีวงไล่สี)
   const spots = c.bg.spots.map((s) => `radial-gradient(${s.w}px ${s.h}px at ${s.x} ${s.y}, ${s.color} 0%, transparent 70%)`).join(", ");
   return { backgroundColor: c.bg.base, ...bgImage(spots) };
 }

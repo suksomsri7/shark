@@ -370,6 +370,7 @@ export default function BusinessSettingsScreen() {
     { key: "customers", icon: "message-square", title: "bizset.sec.customers", path: "/secretary/settings/customers", value: summary.afterHours === null ? undefined : t(summary.afterHours ? "bizset.on" : "bizset.off") },
     { key: "quota", icon: "pie-chart", title: "bizset.row.quota", path: "/secretary/settings/quota", value: summary.pct === null ? undefined : t("bizset.quotaPct", { n: summary.pct }) },
     { key: "mysec", icon: "user", title: "bizset.sec.mine", path: "/secretary/settings" },
+    { key: "theme", icon: "droplet", title: "theme.title", path: "/secretary/settings/theme" },
   ];
   const initials = bizInitials(name0);
 

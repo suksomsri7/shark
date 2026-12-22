@@ -20,6 +20,7 @@ type Row = { key: string; icon: IconName; title: I18nKey; sub: I18nKey; path?: H
 const ROWS: Row[] = [
   { key: "secretary", icon: "user", title: "sec.title.settingsSecretary", sub: "sec.set.row.secretary", path: "/secretary/settings/secretary" },
   { key: "account", icon: "user-check", title: "sec.title.settingsAccount", sub: "sec.set.row.account", path: "/secretary/settings/account" },
+  { key: "theme", icon: "droplet", title: "theme.title", sub: "theme.row.sub", path: "/secretary/settings/theme" },
   { key: "log", icon: "list", title: "sec.title.settingsLog", sub: "sec.set.row.log", path: "/secretary/settings/log" },
   { key: "switch", icon: "repeat", title: "sec.set.row.switchTitle", sub: "sec.set.row.switch" },
 ];
