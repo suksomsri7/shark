@@ -24,7 +24,8 @@ C3|C|[db] cardGaps: changing any input field changes the card (all 16 ops)
 C4|C|[db] the QC shop's paid run: reverse card shows 172,416.42 baht and 11 people (hr-expected.json) — proposed only, never confirmed
 R1|C|[db] engine 1 card promises nothing of engine 2 and the other way round · pay on engine 1 refuses account / date
 Y1|C|[db] other tax year: plain pay refused at proposal naming the two choices · pay-as-calculated = screen (reason in audit, tax kept) · recalculate = screen (old run reversed, new draft with the tax of the paid year)
-Y2|C|[db] recalculate where the new run cannot be created: proposal FAILED and the text says the old run was reversed
+Y2|C|[db] pay date in another tax year, new run cannot be made (daily-paid profile appears after proposing) ⇒ refused, the approved run is not reversed
+Y3|C|[db] paid as calculated in the next year: PND 1, PND 1 Kor, 50 Tawi and payslip year count it in the year paid, not in the planned year; the next run accumulates it and says so
 A1|C|[db] audit of the API: one hr.api row per executed op by the confirming person with the proposal id · no amounts, no reason text of salary
 Z0|C|[db] no tax id, social security number, bank account or national id in any answer, card, payload or audit
 Z1|C|no residue
@@ -250,15 +251,45 @@ async function db(): Promise<void> {
     const keep = await P.hrPayrollRun.findUnique({ where: { id: k1.ra.id } });
     const au = await P.auditLog.findFirst({ where: { action: "hr.payroll.pay.yearKeep", targetId: k1.ra.id } });
     ck("Y1", { twin: x.bad.length === 0, extra: extra.length === 0, reversed: old.status === "REVERSED", draft: nw.status === "DRAFT" && nw.id !== old.id && nw.payDate.toISOString().startsWith("2026-01-05"), tax: nw.totalWhtSatang !== old.totalWhtSatang, keep: keep.status === "PAID" && keep.totalWhtSatang === k1.ra.totalWhtSatang, reason: au?.after?.reason === "จ่ายตามสลิปเดิม", said: k2.t.note.includes("รอบใหม่") && k1.t.note.includes("ตามที่คำนวณไว้"), nobook: k3.t.ok }, `${x.bad.join(" || ")} ## ${extra.join(" | ")} ## ${k1.t.note} | ${k2.t.note} | wht ${old.totalWhtSatang}→${nw.totalWhtSatang}`);
-    // Y2: a daily-paid profile appears after approval ⇒ the new run is refused after the old one was reversed
+    // Y3 what the card promises: the income counts in the year it is really paid — PND 1, PND 1 Kor, 50 Tawi, payslip year — and the next run of that year catches the tax up (readers of the screens)
+    {
+      const FS = (await import("@/lib/modules/hr/filings/service")) as Any;
+      const PS = (await import("@/lib/modules/hr/payslip")) as Any;
+      const c = { tenantId: TA, systemId: k1.a.id };
+      const e = k1.a.emp.E3!;
+      await FS.saveFilingProfile(c, own, { taxId: "0105555000013", branchNo: "000000", employerName: "บริษัท คิวซี จ่ายข้ามปี จำกัด", employerAddress: "1 ถนนทดสอบ แขวงทุ่งพญาไท เขตราชเทวี กรุงเทพมหานคร 10400", deptName: "สำนักงานใหญ่", lto: false, branchType: "", rdUserId: "QCREF00000000000034", rdFormFlag: 1, ssoAccountNo: "9876543210", ssoBranchNo: "000000", ssoEncoding: "TIS620", ssoWageMode: "CLAMPED", signerName: "นายผู้ลงนาม ทดสอบ", certPrefix: "HR50" });
+      for (const [i, k] of ["E1", "E2", "E3"].entries()) {
+        await P.hrEmployee.update({ where: { id: k1.a.emp[k]! }, data: { nationalId: ["1102000123454", "3100600999991", "1102000123454"][i], subdistrict: "ทุ่งพญาไท", district: "ราชเทวี", province: "กรุงเทพมหานคร", postcode: "10400" } });
+        await FS.saveFilingPerson(c, own, { employeeId: k1.a.emp[k], title: "นาย", firstName: `ทดสอบ${k}`, lastName: "ข้ามปี" });
+      }
+      const item = keep && (await P.hrPayrollItem.findFirst({ where: { runId: keep.id, employeeId: e } }));
+      const inForm = async (kind: string, period: string) => { const r = await FS.previewFiling(c, own, { kind, period }); return (((r?.rows ?? []) as Any[]).filter((x) => x.employeeId === e).map((x) => [Number(x.amountSatang), Number(x.taxSatang)])).join("/"); };
+      const want = `9900000,${item.whtSatang}`;
+      const forms = { pnd1New: await inForm("PND1", "2026-01"), pnd1Old: await inForm("PND1", "2025-12"), korNew: await inForm("PND1A", "2026"), korOld: await inForm("PND1A", "2025") };
+      // the next run of the year: its accumulated income holds the December run, so the tax catches up
+      const d1 = await go(W.owner, k1.a, "payrollRuns.create", { period: "2026-01", payDate: "2026-01-28" });
+      const jan = await X.runRow(k1.a, "2026-01");
+      const prior = (jan?.items.find((x: Any) => x.employeeId === e)?.ytdJson as Any)?.prior;
+      const note = await M.PAY.payYearCatchUpOf(c, jan?.id);
+      const slip = await PS.slipHistory(c, own, { employeeId: e, taxYear: 2026 });
+      const slipOld = await PS.slipHistory(c, own, { employeeId: e, taxYear: 2025 });
+      const is = await FS.issueTaxCertificate(c, own, { employeeId: e, taxYear: 2026, kind: "ANNUAL" }, { now: new Date("2027-01-10T05:00:00Z") }).catch((x: unknown) => ({ ok: false, reason: errText(x) }));
+      const cert = is?.ok ? (await P.hrTaxCertificate.findUnique({ where: { id: is.certId } }))?.contentJson : null;
+      ck("Y3", {
+        pnd1: forms.pnd1New === want && forms.pnd1Old === "", kor: forms.korNew === want && forms.korOld === "", slip: slip.ok && slip.year.incomeSatang === 9_900_000 && slip.year.taxSatang === item.whtSatang && !(slipOld.year?.count > 0), cert: cert?.totalSatang === 9_900_000 && cert?.totalTaxSatang === item.whtSatang,
+        next: d1.ok && prior?.incomeSatang === 9_900_000 && prior?.whtSatang === item.whtSatang, note: JSON.stringify(note) === JSON.stringify([{ periodKey: "2025-12", paidOn: "2026-01-05" }]),
+      }, `${want} ${JSON.stringify(forms)} ${JSON.stringify(slip.year)} ${JSON.stringify(slipOld.year)} ${JSON.stringify(prior)} ${JSON.stringify(note)} ${JSON.stringify(cert ?? is).slice(0, 300)} ${d1.note}`);
+    }
+    // Y2: a daily-paid profile appears after approval ⇒ ORACLE-EDIT (HRAPI-78): refused before the old run is touched (it used to stop halfway with only a reversed run)
     const s = await X.system("ปีครึ่งทาง", 2, false);
     await X.profile(s, "E1", 3_000_000);
     await go(W.owner, s, "payrollRuns.create", { period: "2025-12", payDate: "2025-12-25" });
     const r = await X.runRow(s, "2025-12");
     await go(W.owner, s, "payrollRuns.approve", { runId: r.id });
+    const asked = await X.tool(W.owner, nameOf("payrollRuns.recalculatePayYear"), { runId: r.id, paidOn: "2026-01-05" }, s.id);
     await X.profile(s, "E2", 0, { payType: "DAILY", dailyRateSatang: 50_000 });
-    const half = await go(W.owner, s, "payrollRuns.recalculatePayYear", { runId: r.id, paidOn: "2026-01-05" });
-    ck("Y2", { failed: !half.ok && (await X.prop(half.id)).status === "FAILED", text: half.note.includes("กลับรายการรอบเดิมแล้ว") && half.note.includes("สร้างรอบใหม่ไม่สำเร็จ"), reversed: (await P.hrPayrollRun.findUnique({ where: { id: r.id } })).status === "REVERSED" }, half.note);
+    const half = await X.confirm(W.owner, asked.proposalId);
+    ck("Y2", { failed: !half.ok && (await X.prop(asked.proposalId)).status === "FAILED", kept: (await P.hrPayrollRun.findUnique({ where: { id: r.id } })).status === "APPROVED", one: (await P.hrPayrollRun.count({ where: { systemId: s.id } })) === 1 }, half.note);
   }
   // ── C3 cardGaps ──
   {
@@ -310,7 +341,7 @@ async function db(): Promise<void> {
     const props = (await P.aiProposal.findMany({ where: { tenantId: TA, kind: { startsWith: "hr." }, status: "EXECUTED" } })) as Any[];
     const audits = (await P.auditLog.findMany({ where: { tenantId: TA, action: { startsWith: "hr.api." } } })) as Any[];
     const miss = props.filter((p) => audits.filter((y) => y.after?.proposalId === p.id && y.actorId === W.owner.id).length !== 1);
-    ck("A1", { each: miss.length === 0 && props.length > 40, clean: audits.every((y) => !/satang|baseSalary/i.test(JSON.stringify(y.after))) }, `${props.length} ${miss.map((p) => p.kind).slice(0, 5)}`);
+    ck("A1", { each: miss.length === 0 && props.length > 40, clean: audits.every((y) => !/satang|baseSalary/i.test(JSON.stringify({ ...y.after, changed: undefined })) && (y.after?.changed ?? []).every((n: Any) => /^[A-Za-z]+$/.test(n))) /* ORACLE-EDIT (HRAPI-78): names of the changed salary fields are recorded, never amounts */ }, `${props.length} ${miss.map((p) => p.kind).slice(0, 5)}`);
     const text = [...OUT.map((o) => o.s), ...cards.map((c) => c.card), JSON.stringify(await P.aiProposal.findMany({ where: { tenantId: TA } })), JSON.stringify(await P.auditLog.findMany({ where: { tenantId: TA } }))].join("\n");
     const hits = leaks(text, SEC);
     chk("Z0", hits.length === 0 && text.length > 50_000, "clean", `${text.length} ${hits}`);

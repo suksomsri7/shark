@@ -159,7 +159,7 @@ async function otRateData(ctx: Ctx, input: SetSalaryProfileInput, db: Prisma.Tra
     otHourlyRateSatang: null,
   };
   const today = bkkParts(new Date()).dateStr;
-  const law = otLawOf(await loadOtLawRows(today, db), today) /* HRAPI-78 ▸ N11: อ่านใน connection เดียวกับล็อก ◂ */;
+  const law = otLawOf(await loadOtLawRows(today, db as never), today) /* HRAPI-78 ▸ N11: อ่านใน connection เดียวกับล็อก ◂ */;
   const floor = otLegalRateFloor(profile, law.ok ? law.law : OT_LAW_DEFAULT);
   if (floor === null) throw new PayrollInputError(OT_TEXT.rateNoBase);
   if (rate < floor) throw new PayrollInputError(given ? OT_TEXT.rateBelowLaw : OT_TEXT.rateRecheck);

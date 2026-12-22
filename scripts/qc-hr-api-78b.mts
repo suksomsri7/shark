@@ -258,7 +258,8 @@ async function longSync(): Promise<void> {
   for (let i = 0; i < 50; i++) ids.push(await X.fx.mkEmp(TA, s.id, `คนที่${i} ${X.tag}`, { unitId: i % 2 ? u1 : u2, startDate: "2024-01-01", status: "ACTIVE" }));
   await P.hrSalaryProfile.createMany({ data: ids.map((employeeId) => ({ tenantId: TA, systemId: s.id, employeeId, baseSalarySatang: 2_400_000, ssoEligible: true, personalDeductionJson: {} })) });
   await P.hrRosterEntry.createMany({ data: ids.map((employeeId, i) => ({ tenantId: TA, systemId: s.id, employeeId, date: new Date(`${period}-02T00:00:00Z`), shiftId: shift, unitId: i % 2 ? u1 : u2, startMin: 540, endMin: 1080, breakMin: 60, crossesMidnight: false, published: true, publishedAt: new Date(`${period}-01T00:00:00Z`) })) });
-  // one branch only
+  // one branch only (the button needs hr.payadjust.request on top of the pay view)
+  await P.membership.updateMany({ where: { tenantId: TA, userId: W.mgrPay1.id }, data: { permissions: { "hr.payroll.read": true, "hr.payadjust.request": true } } });
   const fz = await go(W.mgrPay1, s, "workEntries.finalize", { period });
   const units = new Map(((await P.hrEmployee.findMany({ where: { systemId: s.id }, select: { id: true, unitId: true } })) as Any[]).map((e) => [e.id, e.unitId]));
   const closed = (await P.hrAttendanceDay.findMany({ where: { systemId: s.id }, select: { employeeId: true } })) as Any[];
@@ -289,7 +290,7 @@ async function longSync(): Promise<void> {
   ck("S1", {
     branch: fz.ok && closed.length > 0 && closed.every((r) => units.get(r.employeeId) === u1) && mg.ok && mine.length > 0 && mine.every((r) => units.get(r.employeeId) === u1), first: one.ok && n1 === 50 && next === sorted[49],
     card: two.card.includes("ที่ยังเหลือ 3 คน"), rest: two.ok && rowsNow.length === 53 && new Set(rowsNow.map((r) => r.employeeId)).size === 53 && !two.note.includes("after="),
-  }, `${fz.note} closed=${closed.length} mine=${mine.length} | ${one.note} n1=${n1} | ${two.note} | ${two.card} | ${rowsNow.length}`);
+  }, `${fz.note} closed=${closed.length} mine=${mine.length} ${mg.ok} ${mg.note} | ${one.note} n1=${n1} | ${two.note} | ${two.card} | ${rowsNow.length}`);
 }
 
 async function settings(): Promise<void> {
