@@ -102,6 +102,13 @@ import {
   portalApiKeysOf,
   portalCreateApiKeyOf,
   portalRevokeApiKeyOf,
+  portalCreateWebhookOf, // TRIPS A2.4c ▸ webhook ของเอเจนซี่ (บล็อกท้ายไฟล์) ◂
+  portalDeleteWebhookOf,
+  portalTestWebhookOf,
+  portalUpdateWebhookOf,
+  portalWebhookDeliveriesOf,
+  portalWebhooksOf,
+  type AgentWebhookEventType,
   type AgentApiOk,
   type PortalOpts,
   type PortalScope,
@@ -942,3 +949,32 @@ export async function agentApiRead(gate: AgentApiGate, op: AgentApiOp, input: Re
   });
 }
 // ◂ TRIPS A2.4b
+
+// ═══════════════ TRIPS A2.4c ▸ webhook ขาออกของเอเจนซี่ (ใบ A2.4 §4.1) ═══════════════
+// 🔴 ต่อท้ายบล็อก A2.4b · ทุกตัว (token, { shopSlug, … }, meta?) → portalCall เดิม · OWNER/ADMIN ตรวจในบริการก่อนแตะ id · secret คืนครั้งเดียวตอนสร้าง
+export type { AgentWebhookCreated, AgentWebhookDeliveryRow, AgentWebhookError, AgentWebhookEventType, AgentWebhookList, AgentWebhookReplay, AgentWebhookRow, AgentWebhookTestResult } from "@/lib/modules/agency/agent-side";
+/** รายการฮุค + เพดาน + เหตุที่เลือกได้ + สวิตช์ */
+export async function portalWebhooks(token: string, input: { shopSlug: string }, meta?: { now?: Date }) {
+  return portalCall("portalWebhooks", token, input, meta, portalWebhooksOf);
+}
+/** สร้างฮุค (สวิตช์เปิด · ≤ 3 ต่อบัญชี · https พอร์ต 443) — secret คืนครั้งเดียว */
+export async function portalCreateWebhook(token: string, input: { shopSlug: string; url: string; events: AgentWebhookEventType[]; formKey: string }, meta?: { now?: Date }) {
+  return portalCall("portalCreateWebhook", token, input, meta, portalCreateWebhookOf);
+}
+/** แก้เหตุที่รับ / เปิด-ปิด (URL แก้ไม่ได้) */
+export async function portalUpdateWebhook(token: string, input: { shopSlug: string; id: string; events?: AgentWebhookEventType[]; active?: boolean }, meta?: { now?: Date }) {
+  return portalCall("portalUpdateWebhook", token, input, meta, portalUpdateWebhookOf);
+}
+/** ลบฮุค + ประวัติการส่งของฮุค */
+export async function portalDeleteWebhook(token: string, input: { shopSlug: string; id: string }, meta?: { now?: Date }) {
+  return portalCall("portalDeleteWebhook", token, input, meta, portalDeleteWebhookOf);
+}
+/** ส่งข่าวทดสอบ 1 ครั้ง (10 ครั้ง/ชม. ต่อบัญชี) */
+export async function portalTestWebhook(token: string, input: { shopSlug: string; id: string }, meta?: { now?: Date }) {
+  return portalCall("portalTestWebhook", token, input, meta, portalTestWebhookOf);
+}
+/** การส่ง 20 รายการล่าสุดของฮุค */
+export async function portalWebhookDeliveries(token: string, input: { shopSlug: string; id: string }, meta?: { now?: Date }) {
+  return portalCall("portalWebhookDeliveries", token, input, meta, portalWebhookDeliveriesOf);
+}
+// ◂ TRIPS A2.4c

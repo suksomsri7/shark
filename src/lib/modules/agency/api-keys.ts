@@ -16,10 +16,10 @@ import { createHash, randomBytes } from "node:crypto";
 import { z } from "zod";
 import { tenantDb } from "@/lib/core/db";
 import { checkRateLimitDb } from "@/lib/core/rate-limit-db";
-import { resolveSettings } from "@/lib/core/settings";
 import { agencyFail, cleanAgencyText, type AgencyFail } from "./accounts-core";
 import { PORTAL_READ_LIMITS, PORTAL_WRITE_LIMITS, accountOf, availRangeOk, myBookingOf, portalBookingsPageOf, productMetaOf, quoteOf, requestFirstOf, startTimeOf } from "./agent-portal";
 import { agentAvailabilityInScope } from "./agent-sell";
+import { agentDevAccountOf, agentDevCreatorsOf, agentDevSwitchesOf, type AgentDevAccount } from "./entry"; // TRIPS A2.4c ◂
 import { agentMediaListOf } from "./media";
 import { PORTAL_FORM_KEY_RE, portalBookingRowOf, threeNumbersOf, type Numbers, type PortalScope } from "./portal-core";
 import { SellAbort, agencyTx, guarded, halt, nowOf, parseIn, trips, type SlotFacts } from "./requests";
@@ -31,7 +31,7 @@ export const AGENT_API_KEY_RE = /^shark_ag_[A-Za-z0-9_-]{43}$/;
 const KEY_PREFIX = "shark_ag_";
 /** เพดานคีย์ active (ไม่เพิกถอน ∧ ยังไม่หมดอายุ) ต่อบัญชี · ผู้สร้างหลุดบทบาทยังนับ */
 export const AGENT_API_KEY_MAX = 5;
-export const AGENT_API_SETTING = "agency.api.enabled";
+export const AGENT_API_SETTING = "agency.api.enabled" as const;
 /** เพดานต่อคีย์ (ถัง agency:api:<keyId>) */
 export const AGENT_API_RATE = { limit: 60, windowMs: 60_000 } as const;
 /** เพดานต่อบัญชีของ API (ถัง agency:api:read:<t>:<acc>) — แยกจากถังอ่านพอร์ทัล */
@@ -50,22 +50,10 @@ const isRec = (v: unknown): v is Record<string, unknown> => typeof v === "object
 export const agentApiKeyHash = (raw: string): string => createHash("sha256").update(raw, "utf8").digest("hex");
 
 // ═══════════════ ตัวช่วย ═══════════════
-type AccFacts = { status: string; tierId: string | null; identityId: string | null; unitIds: string[]; refUnitId: string | null };
-/** บัญชี + หน่วยอ้างอิงสำหรับ resolve ค่าตั้ง (chain AGENT_TIER → AGENT ไม่มีชั้นหน่วย — หน่วยใช้เลือกแม่แบบเท่านั้น · ค่าเริ่มทุกแม่แบบ = false) */
-async function accFactsOf(tenantId: string, agentAccountId: string): Promise<AccFacts | null> {
-  const r = (await tenantDb({ tenantId }).$queryRaw<AccFacts[]>`
-    SELECT a."status"::text AS "status", a."tierId", a."identityId", a."unitIds", u."id" AS "refUnitId" FROM "AgentAccount" a
-      LEFT JOIN LATERAL (SELECT bu."id" FROM "BusinessUnit" bu WHERE bu."tenantId" = a."tenantId" AND (bu."id" = ANY(a."unitIds") OR bu."type"::text IN ('TRIPS', 'TICKET'))
-        ORDER BY (bu."id" = ANY(a."unitIds")) DESC, bu."id" ASC LIMIT 1) u ON true
-    WHERE a."id" = ${agentAccountId} AND a."tenantId" = ${tenantId}`)[0];
-  return r ?? null;
-}
+// TRIPS A2.4c ▸ ตัวอ่านบัญชี/สวิตช์ย้ายไป entry.ts (ใช้ร่วมกับ webhook และ portalDesk · ตรรกะเดิม) ◂
 /** สวิตช์ agency.api.enabled ของบัญชี (ไม่มีหน่วยอ้างอิง/ค่าเสีย ⇒ ปิด) */
-async function apiEnabledOf(tenantId: string, agentAccountId: string, acc: AccFacts, now: Date): Promise<boolean> {
-  if (!acc.refUnitId) return false;
-  const r = await resolveSettings({ tenantId }, [AGENT_API_SETTING], { unitId: acc.refUnitId, agentId: agentAccountId, ...(acc.tierId ? { agentTierId: acc.tierId } : {}) }, now);
-  return r[AGENT_API_SETTING]?.value === true;
-}
+const apiEnabledOf = async (tenantId: string, agentAccountId: string, acc: AgentDevAccount, now: Date): Promise<boolean> =>
+  (await agentDevSwitchesOf(tenantId, agentAccountId, acc, [AGENT_API_SETTING], now))[AGENT_API_SETTING];
 /** ถังของพอร์ทัล (ชื่อ/เพดานเดียวกับ agent-portal readGate/writeGate): สมาชิกก่อน แล้วบัญชี */
 async function portalBucket(kind: "read" | "write", s: PortalScope, now: Date): Promise<void> {
   const lim = kind === "read" ? PORTAL_READ_LIMITS : PORTAL_WRITE_LIMITS;
@@ -86,27 +74,37 @@ const keyIdOf = (s: PortalScope, formKey: string): string =>
 const isoOf = (d: Date | null): string | null => (d instanceof Date && Number.isFinite(d.getTime()) ? d.toISOString() : null);
 
 // ═══════════════ บริการคีย์ (พอร์ทัล · session) ═══════════════
-export type AgentApiKeyRow = { id: string; name: string; last4: string; createdAt: string; expiresAt: string | null; lastUsedAt: string | null; revoked: boolean };
+export type AgentApiKeyRow = { id: string; name: string; last4: string; createdAt: string; expiresAt: string | null; lastUsedAt: string | null; revoked: boolean; usable: boolean; whyNot: "REVOKED" | "EXPIRED" | "CREATOR" | null };
 export type AgentApiKeyList = { ok: true; enabled: boolean; max: number; keys: AgentApiKeyRow[] };
-/** รายการคีย์ของบัญชี (รวมที่เพิกถอน/หมดอายุ · ไม่มีแฮช) · OWNER/ADMIN · สวิตช์ปิด ⇒ enabled:false (ยังเห็นรายการเพื่อเพิกถอน) */
+/**
+ * รายการคีย์ของบัญชี (รวมที่เพิกถอน/หมดอายุ · ไม่มีแฮช) · OWNER/ADMIN · สวิตช์ปิด ⇒ enabled:false (ยังเห็นรายการเพื่อเพิกถอน)
+ * TRIPS A2.4c ▸ คีย์ที่ยังไม่เพิกถอนมาก่อนเสมอ (ไม่หลุด take 200) · usable/whyNot = คีย์นี้ผ่านประตูไหม (ไม่นับสวิตช์ = enabled ของรายการ):
+ *   CREATOR = ผู้สร้างไม่ใช่สมาชิก active OWNER/ADMIN ของบัญชีแล้ว (รวมผู้ใช้/ตัวตนถูกปิด) ◂
+ */
 export async function portalApiKeysOf(s: PortalScope, input: unknown, opts?: { now?: Date }) {
   return guarded("portalApiKeys", s.tenantId, async (): Promise<AgentApiKeyList | AgencyFail> => {
     managerOrStop(s);
     const now = nowOf(opts);
     parseIn(z.strictObject({}), input ?? {});
     await portalBucket("read", s, now);
-    const acc = await accFactsOf(s.tenantId, s.agentAccountId);
+    const acc = await agentDevAccountOf(s.tenantId, s.agentAccountId);
     if (!acc) return halt("NOT_FOUND");
     const enabled = await apiEnabledOf(s.tenantId, s.agentAccountId, acc, new Date());
     const rows = await tenantDb({ tenantId: s.tenantId }).agentApiKey.findMany({
       where: { tenantId: s.tenantId, agentAccountId: s.agentAccountId },
-      select: { id: true, name: true, last4: true, createdAt: true, expiresAt: true, lastUsedAt: true, revokedAt: true },
-      orderBy: [{ createdAt: "desc" }, { id: "asc" }],
+      select: { id: true, name: true, last4: true, createdAt: true, expiresAt: true, lastUsedAt: true, revokedAt: true, createdByAgentUserId: true },
+      orderBy: [{ revokedAt: { sort: "desc", nulls: "first" } }, { createdAt: "desc" }, { id: "asc" }],
       take: 200,
     });
-    const keys: AgentApiKeyRow[] = rows.map((r) => ({
-      id: r.id, name: r.name, last4: r.last4, createdAt: r.createdAt.toISOString(), expiresAt: isoOf(r.expiresAt), lastUsedAt: isoOf(r.lastUsedAt), revoked: r.revokedAt !== null,
-    }));
+    const real = Date.now(); // อายุคีย์ตัดสินด้วยนาฬิกาจริง (เหมือนประตู)
+    const open = rows.filter((r) => r.revokedAt === null);
+    const creators = await agentDevCreatorsOf(s.tenantId, s.agentAccountId, open.flatMap((r) => (r.createdByAgentUserId ? [r.createdByAgentUserId] : [])));
+    const keys = rows.map((r): AgentApiKeyRow => {
+      const whyNot = r.revokedAt !== null ? "REVOKED" : !r.expiresAt || r.expiresAt.getTime() <= real ? "EXPIRED" : !r.createdByAgentUserId || !creators.has(r.createdByAgentUserId) ? "CREATOR" : null;
+      return {
+        id: r.id, name: r.name, last4: r.last4, createdAt: r.createdAt.toISOString(), expiresAt: isoOf(r.expiresAt), lastUsedAt: isoOf(r.lastUsedAt), revoked: r.revokedAt !== null, usable: whyNot === null, whyNot,
+      };
+    });
     return { ok: true as const, enabled, max: AGENT_API_KEY_MAX, keys };
   });
 }
@@ -131,7 +129,7 @@ export async function portalCreateApiKeyOf(s: PortalScope, input: unknown, opts?
     if (!name) return halt("VALIDATION", "NAME");
     const ttlDays = i.ttlDays ?? 365;
     await portalBucket("write", s, now);
-    const acc = await accFactsOf(s.tenantId, s.agentAccountId);
+    const acc = await agentDevAccountOf(s.tenantId, s.agentAccountId);
     if (!acc) return halt("NOT_FOUND");
     if (!(await apiEnabledOf(s.tenantId, s.agentAccountId, acc, new Date()))) return halt("FORBIDDEN", "API_DISABLED");
     const id = keyIdOf(s, i.formKey);
@@ -222,7 +220,7 @@ export async function apiKeyGateOf(tenantId: string, rawKey: string): Promise<Ag
   });
   if (!k || !safeEqualStr(k.keyHash, hash)) return null;
   if (k.revokedAt !== null || !k.expiresAt || k.expiresAt.getTime() <= now.getTime() || !k.createdByAgentUserId) return null;
-  const acc = await accFactsOf(tenantId, k.agentAccountId);
+  const acc = await agentDevAccountOf(tenantId, k.agentAccountId);
   if (!acc || acc.status !== "ACTIVE" || !acc.identityId) return null;
   if (!(await apiEnabledOf(tenantId, k.agentAccountId, acc, now))) return null;
   const m = await db.agentAccountMember.findFirst({

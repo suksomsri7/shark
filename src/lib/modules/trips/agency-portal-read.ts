@@ -646,3 +646,49 @@ export async function agentNotifyFactsOf(q: { tenantId: string; bookingId?: stri
   };
 }
 // ◂ TRIPS A2.3c
+// TRIPS A2.4c ▸ ข้อเท็จจริงของ webhook ขาออกของเอเจนซี่ (ใบ A2.4 §4.3) — ผู้เรียก = agency/agent-webhooks.ts เท่านั้น (fitness F18.5)
+//   หนึ่งอ้างอิงต่อครั้ง: การจอง · hold (qty = ที่นั่งที่ถือ) · คำขอจองแบบ "ต้องขอก่อน" (kind BOOKING · วัน/สินค้า = ของรอบ) — อ่านจากแถว ไม่ใช้ payload
+//   🔴 ไม่ select ชื่อคน/ผู้ติดต่อ/เงิน/เหตุผลภายใน · tenantId ผูกทุกตาราง · productType คืนให้ผู้เรียกกรอง Liveaboard
+export type AgentWebhookFacts = {
+  ref: "BOOKING" | "HOLD" | "REQUEST"; agentAccountId: string | null; linkId: string | null; productType: string; productId: string; travelDate: string; pax: number; shopSlug: string;
+  bookingCode: string | null; agentRef: string | null;
+  /** hold: วัตถุประสงค์ + ผูกการจองหรือไม่ (ใช้กรองข่าวซ้ำ) · การจอง/คำขอ = null/false */
+  holdPurpose: string | null; holdHasBooking: boolean;
+  /** hold: เวลาหมดของแถว · คำขอ: เวลาหมดของ hold ที่ยัง ACTIVE */
+  holdExpiresAt: Date | null;
+};
+export type AgentWebhookRef = { bookingId: string } | { holdId: string } | { requestId: string };
+export async function agentWebhookFactsOf(q: { tenantId: string } & AgentWebhookRef): Promise<AgentWebhookFacts | null> {
+  const id = "bookingId" in q ? q.bookingId : "holdId" in q ? q.holdId : q.requestId;
+  if (typeof q.tenantId !== "string" || !ID_RE.test(q.tenantId) || typeof id !== "string" || !ID_RE.test(id)) return null;
+  const db = tenantDb({ tenantId: q.tenantId });
+  const rows = "bookingId" in q
+    ? await db.$queryRaw<AgentWebhookFacts[]>`
+      SELECT 'BOOKING' AS "ref", b."agentAccountId", b."linkId", p."productType"::text AS "productType", b."productId", to_char(b."travelDate", 'YYYY-MM-DD') AS "travelDate", t."slug" AS "shopSlug",
+        (SELECT COALESCE(sum(i."qty"), 0)::int FROM "TripBookingItem" i WHERE i."bookingId" = b."id" AND i."tenantId" = b."tenantId" AND i."kind" = 'SEAT' AND i."active") AS "pax",
+        b."code" AS "bookingCode", b."agentRef", NULL::text AS "holdPurpose", false AS "holdHasBooking", NULL::timestamp AS "holdExpiresAt"
+      FROM "TripBooking" b
+      JOIN "TripProduct" p ON p."id" = b."productId" AND p."tenantId" = b."tenantId"
+      JOIN "Tenant" t ON t."id" = b."tenantId"
+      WHERE b."id" = ${id} AND b."tenantId" = ${q.tenantId}`
+    : "holdId" in q
+      ? await db.$queryRaw<AgentWebhookFacts[]>`
+      SELECT 'HOLD' AS "ref", h."agentAccountId", NULL::text AS "linkId", p."productType"::text AS "productType", d."productId", to_char(d."localDate", 'YYYY-MM-DD') AS "travelDate", t."slug" AS "shopSlug",
+        (h."qtyPublic" + h."qtyAllot")::int AS "pax", NULL::text AS "bookingCode", NULL::text AS "agentRef", h."purpose" AS "holdPurpose", (h."bookingId" IS NOT NULL) AS "holdHasBooking", h."expiresAt" AS "holdExpiresAt"
+      FROM "TripHold" h
+      JOIN "TripDeparture" d ON d."id" = h."departureId" AND d."tenantId" = h."tenantId"
+      JOIN "TripProduct" p ON p."id" = d."productId" AND p."tenantId" = d."tenantId"
+      JOIN "Tenant" t ON t."id" = h."tenantId"
+      WHERE h."id" = ${id} AND h."tenantId" = ${q.tenantId}`
+      : await db.$queryRaw<AgentWebhookFacts[]>`
+      SELECT 'REQUEST' AS "ref", r."agentAccountId", NULL::text AS "linkId", p."productType"::text AS "productType", d."productId", to_char(d."localDate", 'YYYY-MM-DD') AS "travelDate", t."slug" AS "shopSlug",
+        COALESCE(r."qty", 0)::int AS "pax", NULL::text AS "bookingCode", NULL::text AS "agentRef", NULL::text AS "holdPurpose", false AS "holdHasBooking",
+        (SELECT h."expiresAt" FROM "TripHold" h WHERE h."id" = r."holdId" AND h."tenantId" = r."tenantId" AND h."status" = 'ACTIVE') AS "holdExpiresAt"
+      FROM "AgentRequest" r
+      JOIN "TripDeparture" d ON d."id" = r."slotId" AND d."tenantId" = r."tenantId"
+      JOIN "TripProduct" p ON p."id" = d."productId" AND p."tenantId" = d."tenantId"
+      JOIN "Tenant" t ON t."id" = r."tenantId"
+      WHERE r."id" = ${id} AND r."tenantId" = ${q.tenantId} AND r."kind" = 'BOOKING' AND r."productKind" = 'TRIP'`;
+  return rows[0] ?? null;
+}
+// ◂ TRIPS A2.4c

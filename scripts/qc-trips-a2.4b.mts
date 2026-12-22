@@ -541,10 +541,10 @@ try {
     }
     eq([out, await keyCount(accX), (await keyRow(K.main.id)).revokedAt], [["FORBIDDEN", "FORBIDDEN", "FORBIDDEN", "FORBIDDEN", "FORBIDDEN", "FORBIDDEN"], n0, null], "บทบาท");
   });
-  await st("I-6", "รายการ (own): { ok, enabled:true, max:5, keys } · ชุดคีย์ต่อแถวเคร่ง {id name last4 createdAt expiresAt lastUsedAt revoked} · main อยู่ (last4 ถูก · revoked false) · replay revoked true · ทั้งผลไม่มี keyHash/คีย์ดิบ/แฮช", async () => {
+  await st("I-6", "รายการ (own): { ok, enabled:true, max:5, keys } · ชุดคีย์ต่อแถวเคร่ง {id name last4 createdAt expiresAt lastUsedAt revoked usable whyNot} · main อยู่ (last4 ถูก · revoked false) · replay revoked true · ทั้งผลไม่มี keyHash/คีย์ดิบ/แฮช", async () => {
     needK("main", "replay"); const r = await list("own");
     eq([r.ok, r.enabled, r.max], [true, true, 5], "หัวรายการ");
-    for (const k of A(r.keys)) keysAre(k, ["id", "name", "last4", "createdAt", "expiresAt", "lastUsedAt", "revoked"], "แถวรายการ");
+    for (const k of A(r.keys)) keysAre(k, ["id", "name", "last4", "createdAt", "expiresAt", "lastUsedAt", "revoked", "usable", "whyNot"], "แถวรายการ"); // ORACLE-EDIT A2.4 c: + ป้ายสถานะจริง usable/whyNot (ใบ A2.4 §4.5 · พฤติกรรมตรวจที่ a2.4c X-2)
     const m = A(r.keys).find((x) => x.id === K.main.id), rp = A(r.keys).find((x) => x.id === K.replay.id);
     eq([m?.last4, m?.revoked, rp?.revoked], [K.main.raw.slice(-4), false, true], "main/replay");
     const s = JSON.stringify(r); ok(!/keyHash/.test(s) && !KEY_ANY.test(s) && !s.includes(sha256(K.main.raw)), "รายการรั่ว");

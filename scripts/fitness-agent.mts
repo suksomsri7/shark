@@ -38,7 +38,7 @@ export const AGENT_FIT_NAMES: Record<string, string> = {
   "F-AG1": "src/app/agent/** import ได้เฉพาะ allowlist (agent-web · agent-auth · components/agent · next/* ยกเว้น next/headers · react · next-intl · messages/i18n · ไฟล์ใต้ src/app/agent)",
   "F-AG2": "platform/agent-auth import ได้เฉพาะ src/app/agent/** · agent-web · minute-jobs · agent-api (ORACLE-EDIT A2.4 b) · agent-web import ได้จาก src/app/agent/** เท่านั้น และไม่ import core/session",
   "F-AG3": "src/app/agent/** + agent-web.ts ไม่มี now: / deps: (meta จาก agentWebMeta เท่านั้น)",
-  "F-AG4": "agency/agent-side import ได้จาก platform/agent-auth.ts เท่านั้น · agency/api-keys import ได้จาก agency/agent-side เท่านั้น (ORACLE-EDIT A2.4 b)",
+  "F-AG4": "agency/agent-side import ได้จาก platform/agent-auth.ts เท่านั้น · agency/api-keys import ได้จาก agency/agent-side เท่านั้น (ORACLE-EDIT A2.4 b) · agency/agent-webhooks import ได้จาก agency/agent-side + agency/index เท่านั้น (ORACLE-EDIT A2.4 c)",
   "F-AG5": "ชื่อคุกกี้ shark_agent (ทุกรูป) อยู่ได้เฉพาะ agent-web.ts + agent-auth.ts",
   "F-AG6": "ด่านด้วยโครง: action = agentAction/agentPublicAction · page = agentPage · route = agentRoute · \"use server\" บรรทัดแรกเท่านั้น",
   "F-AG7": "src/app/agent/** ไม่มี JSX token= และ .bind(",
@@ -134,6 +134,9 @@ export function agentFitnessCheck(input: AgentFitFile[]): AgentFitRow[] {
     // ORACLE-EDIT A2.4 b (r1 ข้อ 8): agency/api-keys (บริการคีย์ + ตัวตรวจคีย์ + จุดอ่าน API) import ได้จาก agency/agent-side เท่านั้น
     const API_KEYS = "src/lib/modules/agency/api-keys";
     for (const f of files) if (!inScripts(f.path) && f.path !== `${AGENT_SIDE}.ts` && importsOf(f).some((r) => sameMod(r, API_KEYS))) bad.push(`${f.path} import agency/api-keys`);
+    // ORACLE-EDIT A2.4 c (ผู้คุมอนุมัติ · ใบ §4.6): agency/agent-webhooks import ได้จาก agency/agent-side (บริการพอร์ทัล) และ agency/index (ตัวรับเหตุ + งานส่ง) เท่านั้น
+    const HOOKS = "src/lib/modules/agency/agent-webhooks";
+    for (const f of files) if (!inScripts(f.path) && f.path !== `${AGENT_SIDE}.ts` && f.path !== "src/lib/modules/agency/index.ts" && importsOf(f).some((r) => sameMod(r, HOOKS))) bad.push(`${f.path} import agency/agent-webhooks`);
     add("F-AG4", bad);
   }
   // F-AG5 (ข้อความดิบ — รวมคอมเมนต์ · เข้มกว่า)
@@ -291,6 +294,7 @@ export function agentFitnessControl(): string[] {
     { path: `${P}/actions.ts`, text: `"use server";\nimport { agentAction } from "@/lib/platform/agent-web";\nexport const a = agentAction(async () => ({ ok: true }));\n` },
     { path: `${P}/login/page.tsx`, text: `import type { Metadata } from "next";\nimport { useTranslations } from "next-intl";\nimport { agentPage } from "@/lib/platform/agent-web";\nimport { Shell } from "./shell";\nimport { Badge } from "@/components/agent/Badge";\nexport const metadata: Metadata = {};\nexport default agentPage(async () => <Shell />, { public: true });\n` },
     { path: `${P}/login/shell.tsx`, text: `"use client";\nimport { useState } from "react";\nimport { a } from "../actions";\nexport function Shell() { return null; }\n` },
+    { path: "src/lib/modules/agency/index.ts", text: `export { runAgentWebhookDeliveries } from "./agent-webhooks";\n` }, // ORACLE-EDIT A2.4 c: ตัวบวกของ F-AG4
     { path: `${P}/layout.tsx`, text: `import Link from "next/link";\nexport default function L({ children }: { children: React.ReactNode }) { return <div><Link href="/agent">x</Link>{children}</div>; }\n` },
   ];
   const mutants: [string, string, AgentFitFile][] = [
@@ -303,6 +307,7 @@ export function agentFitnessControl(): string[] {
     ["F-AG11", "layout async", { path: `${P}/layout.tsx`, text: `export default async function L({ children }: { children: React.ReactNode }) { await Promise.resolve(); return children; }\n` }],
     ["F-AG11", "not-found import agent-auth", { path: `${P}/not-found.tsx`, text: `import { agentScope } from "@/lib/platform/agent-auth";\nexport default function N() { void agentScope; return null; }\n` }],
     ["F-AG11", "template อ่าน headers()", { path: `${P}/me/template.tsx`, text: `import { x } from "./x";\nexport default function T({ children }: { children: React.ReactNode }) { void headers(); return children; }\n` }],
+    ["F-AG4", "โมดูลอื่น import agency/agent-webhooks (ORACLE-EDIT A2.4 c)", { path: "src/lib/modules/agency/agent-notify.ts", text: `import { x } from "./agent-webhooks";\nexport const y = x;\n` }],
   ];
   const out: string[] = [];
   const good = agentFitnessCheck(base).filter((r) => !r.ok);
