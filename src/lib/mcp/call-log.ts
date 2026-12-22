@@ -1,6 +1,7 @@
 // call-log.ts — ผู้เขียนเดียวของ `McpCallLog` (Leka MCP phase 1)
 //
-// 1 แถวต่อ tools/call (รวมที่ถูกปฏิเสธ/ล้ม) · อาร์กิวเมนต์และ intent ถูกปิดบังก่อนเก็บ (mask.ts)
+// 1 แถวต่อ tools/call (คีย์ API หรือการเชื่อม OAuth ของคน — phase 2: apiKeyId = null + oauthGrantId/oauthClientId/userId · ไม่มีค่าโทเคนใด ๆ)
+// เดิม: 1 แถวต่อ tools/call (รวมที่ถูกปฏิเสธ/ล้ม) · อาร์กิวเมนต์และ intent ถูกปิดบังก่อนเก็บ (mask.ts)
 // 🔴 การบันทึกห้ามทำให้คำขอพังหรือช้าลงจนรู้สึก: เขียนคำสั่งเดียว · กลืน error ทุกชนิด (แบบ writeAudit ของ core)
 import { tenantDb } from "@/lib/core/db";
 import { maskArgsForLog, maskShort } from "./mask";
@@ -9,8 +10,13 @@ export type McpEndpoint = "leka" | "account";
 
 export type McpCallRecord = {
   tenantId: string;
-  apiKeyId: string;
+  /** null = เรียกผ่านการเชื่อม OAuth ของคน (Leka MCP phase 2) */
+  apiKeyId: string | null;
+  /** ชื่อคีย์ · ทาง OAuth = ชื่อแอปที่เชื่อม */
   keyName: string;
+  oauthGrantId?: string | null;
+  oauthClientId?: string | null;
+  userId?: string | null;
   endpoint: McpEndpoint;
   tool: string;
   write: boolean;
@@ -59,6 +65,7 @@ export async function logMcpCall(r: McpCallRecord): Promise<boolean> {
         clientVersion: r.clientVersion ?? null,
         intent: maskShort(r.intent, INTENT_MAX),
         argsJson: maskArgsForLog(r.args) as never,
+        ...(r.oauthGrantId ? { oauthGrantId: r.oauthGrantId, oauthClientId: (r.oauthClientId ?? "").slice(0, 300) || null, userId: r.userId ?? null } : {}),
       },
     });
     return true;

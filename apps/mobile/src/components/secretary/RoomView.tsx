@@ -310,8 +310,10 @@ export function RoomView({ id, seed, lead, embedded }: { id: string; seed?: Room
     () => ({
       approve: (item, confirm2x) =>
         item.type === "plan"
-          ? secPostId("secretary/plans/[id]/approve", item.id, confirm2x ? { confirm2x: true } : {})
-          : secPostId("secretary/proposals/[id]/approve", item.id, confirm2x ? { confirm2x: true } : {}),
+          ? // MCP มือถือ (รอบ 2) ▸ การ์ดแผนในห้องแสดงชื่อ + ทุกขั้น (StepList · ข้อความเต็ม) ⇒ seenFull เสมอ (ประตูอนุมัติแผนขอทุกครั้ง)
+            secPostId("secretary/plans/[id]/approve", item.id, confirm2x ? { confirm2x: true, seenFull: true } : { seenFull: true })
+          : // MCP มือถือ ▸ การ์ดในห้องแสดง summary ทั้งฉบับ (ไม่ตัด) ⇒ seenFull เสมอ (ประตูอนุมัติขอเมื่อข้อความยาวเกินที่กล่องรวมตัด)
+            secPostId("secretary/proposals/[id]/approve", item.id, confirm2x ? { confirm2x: true, seenFull: true } : { seenFull: true }),
       reject: (item, body) => (item.type === "plan" ? secPostId("secretary/plans/[id]/reject", item.id, {}) : secPostId("secretary/proposals/[id]/reject", item.id, body)),
       edit: (item, patch) => secPostId("secretary/proposals/[id]/edit", item.id, { patch }),
     }),
@@ -984,7 +986,7 @@ function FailedNotice({ title, body, canRetry, busy, note, retryLabel, onRetry }
 function TypingRow({ testID, label }: { testID: string; label: string }) {
   const { c } = useTheme();
   return (
-    <AssistantRow testID={testID}>
+    <AssistantRow testID={testID} working>
       <View style={[glassStyle(c, 18), styles.dots]}>
         {[0.9, 0.6, 0.35].map((o, i) => (
           <View key={i} style={[styles.dot, { backgroundColor: c.textMuted, opacity: o }]} />

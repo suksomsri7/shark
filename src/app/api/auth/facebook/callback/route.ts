@@ -1,5 +1,6 @@
 // GET /api/auth/facebook/callback?code=&state= — แลก code → ดึง email จาก Graph API → login
 // FB ไม่ใช้ id_token (JWT) → ต้อง exchange code เป็น access token แล้วเรียก /me · ยืนยัน token ด้วย appsecret_proof (กัน token ปลอม)
+import { consumeLoginReturn } from "@/lib/oauth/return-to";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { createHmac } from "node:crypto";
@@ -60,5 +61,5 @@ export async function GET(req: Request): Promise<Response> {
     redirect(`sharkai://auth?code=${oneTime}`);
   }
   await createSession(user.id, { userAgent: req.headers.get("user-agent") ?? "facebook-web", method: "facebook" }); // ACC T4.4 ◂
-  redirect("/app");
+  redirect((await consumeLoginReturn()) ?? "/app"); // Leka MCP phase 2 ▸ กลับหน้าอนุญาตเดิม (src/lib/oauth/return-to.ts) ◂
 }

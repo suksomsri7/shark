@@ -6,6 +6,7 @@ import { z } from "zod";
 import { requestLogin, verifyOtp, consumeMagicLink } from "@/lib/core/auth";
 import { createSession, destroySession } from "@/lib/core/session";
 import { prisma } from "@/lib/core/db";
+import { consumeLoginReturn } from "@/lib/oauth/return-to"; // Leka MCP phase 2 ◂
 
 const emailSchema = z.string().email();
 
@@ -79,6 +80,9 @@ export async function logoutAction(): Promise<void> {
 }
 
 async function landingPath(userId: string): Promise<string> {
+  // Leka MCP phase 2 ▸ มาจากหน้าอนุญาตของผู้ช่วยภายนอก ⇒ กลับคำขอเดิม (path ตรวจแล้ว — ไม่มี open redirect · src/lib/oauth/return-to.ts) ◂
+  const back = await consumeLoginReturn();
+  if (back) return back;
   const count = await prisma.membership.count({
     where: { userId, acceptedAt: { not: null } },
   });

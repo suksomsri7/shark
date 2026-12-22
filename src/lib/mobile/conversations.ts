@@ -7,6 +7,8 @@
 
 import { tenantDb } from "@/lib/core/db";
 import { canSeeConversationId, newConversationId, sightOf, visibleConversationWhere, type ConvCtx } from "@/lib/ai/conversation-owner";
+import { isExternalRoom } from "@/lib/ai/grant-room-origins";
+import { closeRoomPending } from "@/lib/ai/key-room-pending";
 import { NOT_SYSTEM_MESSAGE } from "@/lib/ai/secretary/members";
 
 export type ConversationRow = { id: string; title: string; updatedAt: Date; unread: boolean };
@@ -58,12 +60,14 @@ export async function renameConversation(ctx: ConvCtx, id: string, title: string
 }
 
 // ลบแบบ soft (set deletedAt) — ห้ามลบแถวจริง · ข้าม tenant = false
+//   ห้องของผู้ช่วยภายนอก (คีย์ API · แอปที่เชื่อม OAuth): ข้อเสนอ/แผนที่รออยู่ถูกปิดไปด้วย (เหมือนลบห้องเลขา)
 export async function deleteConversation(ctx: ConvCtx, id: string): Promise<boolean> {
   if (!canSeeConversationId(sightOf(ctx), id)) return false;
   const res = await tenantDb({ tenantId: ctx.tenantId }).aiConversation.updateMany({
     where: { id, deletedAt: null },
     data: { deletedAt: new Date() },
   });
+  if (await isExternalRoom(ctx.tenantId, ctx.actor.kind === "member" ? ctx.actor.userId : "", id)) await closeRoomPending(ctx.tenantId, id);
   return res.count > 0;
 }
 

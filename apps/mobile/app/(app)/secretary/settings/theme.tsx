@@ -6,16 +6,18 @@ import { useEffect, useRef, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, View, type NativeScrollEvent, type NativeSyntheticEvent } from "react-native";
 import { useRouter } from "expo-router";
 import { Text } from "@/src/components/ui/text";
-import { AiryScreen, Icon, Sheet } from "@/src/components/airy";
+import { AiryScreen, Icon, Segment, Sheet } from "@/src/components/airy";
+import { THEME_MODES, setThemeMode, useThemeMode, type ThemeMode } from "@/src/lib/theme-store";
 import { SettingRow, SettingsTop, Toggle } from "@/src/components/secretary/SettingRow";
 import { useNavTiles } from "@/src/components/secretary/navSystems";
 import { ThemeMini } from "@/src/components/theme/ThemeMini";
 import { canAddTheme, deleteTheme, setMainTheme, setPerSystem, setSystemTheme, themeById, useThemeState } from "@/src/lib/custom-theme-store";
-import { useT } from "@/src/i18n";
+import { useT, type I18nKey } from "@/src/i18n";
 import { MONO_ID, MONO_THEME, type CustomTheme } from "@/src/theme/custom";
 import { glassStyle, themePalette, useTheme } from "@/src/theme/index";
 import { radii, size, spacing, type as T } from "@/src/theme/tokens";
 
+const MODE_LABEL: Record<ThemeMode, I18nKey> = { system: "acct.theme.system", light: "acct.theme.light", dark: "acct.theme.dark" };
 const CARD_W = 170;
 const CARD_GAP = 16;
 
@@ -24,6 +26,7 @@ export default function ThemeSettingsScreen() {
   const t = useT();
   const router = useRouter();
   const st = useThemeState();
+  const mode = useThemeMode();
   const { tiles } = useNavTiles();
   const all: CustomTheme[] = [MONO_THEME, ...st.themes];
   const nameOf = (th: CustomTheme) => (th.id === MONO_ID ? t("theme.mono") : th.name || t("theme.untitled"));
@@ -59,6 +62,10 @@ export default function ThemeSettingsScreen() {
       <ScrollView contentContainerStyle={styles.page} showsVerticalScrollIndicator={false}>
         <View style={styles.pad}>
           <SettingsTop testID="theme-top" title={t("theme.title")} />
+          {/* 22 ธ.ค. (เจ้าของสั่ง): โหมด สว่าง/มืด/ตามระบบ ย้ายมาจากหน้าบัญชีของฉัน */}
+          <Text style={[styles.label, { color: c.textDim }]}>{t("theme.mode")}</Text>
+          <Segment testID="theme-mode" value={mode} onChange={(k) => void setThemeMode(k as ThemeMode)} options={THEME_MODES.map((m) => ({ key: m, label: t(MODE_LABEL[m]) }))} />
+          <Text style={[styles.label, { color: c.textDim }]}>{t("theme.gallery")}</Text>
           <Text style={[styles.hint, { color: c.textMuted }]}>{t("theme.swipe")}</Text>
         </View>
 
@@ -204,7 +211,8 @@ const styles = StyleSheet.create({
   page: { paddingBottom: spacing.xxl },
   pad: { paddingHorizontal: spacing.page },
   flex: { flex: 1, minWidth: 0 },
-  hint: { fontSize: T.cap, textAlign: "center", marginTop: 6 },
+  label: { fontSize: T.cap, marginTop: spacing.lg, marginBottom: 6, marginLeft: 2 },
+  hint: { fontSize: T.cap, textAlign: "center", marginTop: 2 },
   name: { fontSize: T.h + 3, fontWeight: "700", textAlign: "center" },
   state: { fontSize: T.cap, fontWeight: "600", textAlign: "center", marginTop: 2 },
   dots: { flexDirection: "row", justifyContent: "center", gap: 7, marginTop: 12, flexWrap: "wrap" },

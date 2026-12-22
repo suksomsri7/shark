@@ -16,6 +16,7 @@ import type { ConvCtx } from "./conversation-owner";
 import { currentToolCallKey, toolCallRowId } from "./tool-call-key"; // SEC S3a.1-S2 R-Z34 ◂
 import { canActOnApproval, canConfirmerSeeConversation, canSeeConversationById, findVisibleConversation } from "./conversations";
 import { visibleSinceFor, visibleSinceForUser, withinSight } from "./secretary/members";
+import { originRevokedNote } from "./key-room-pending"; // รอบแก้ 21 ธ.ค. (a) ◂
 
 type Ctx = { tenantId: string };
 
@@ -143,6 +144,9 @@ export async function executePlan(
   // SEC S3a.1-S1 ▸ R-Z9: แผนในห้องเลขาที่ปิดแล้ว ⇒ ไม่ทำสักขั้น (แผนคง PENDING) ◂
   const closedNote = await closedRoomNote(ctx.tenantId, row.conversationId);
   if (closedNote) return { ok: false, results: [], doneCount: 0, note: closedNote };
+  // รอบแก้ 21 ธ.ค. (a) ▸ คีย์ API / การเชื่อม OAuth ที่สร้างแผนนี้ถูกเพิกถอน/หมดอายุแล้ว ⇒ ไม่ทำสักขั้น (แผนคง PENDING ให้กดปฏิเสธได้) ◂
+  const goneNote = await originRevokedNote(ctx.tenantId, row.conversationId);
+  if (goneNote) return { ok: false, results: [], doneCount: 0, note: goneNote };
 
   // หมดอายุ → EXPIRED (กันกดของเก่า)
   if (row.expiresAt.getTime() <= Date.now()) {

@@ -29,6 +29,7 @@ const actorMod = await import("@/lib/ai/actor");
 const rules = await import("@/lib/ai/secretary/access-rules");
 const owner = await import("@/lib/ai/conversation-owner");
 const tck = await import("@/lib/ai/tool-call-key");
+const { summaryHead } = await import("@/lib/ai/summary-head");
 
 type Sev = "CRITICAL" | "MAJOR" | "MINOR";
 const cks: { id: string; ok: boolean; sev: Sev }[] = [];
@@ -258,6 +259,8 @@ try {
   const exec = (m: Mem, userId: string, id: string, confirm2x = true) => props.executeProposal(m as never, { tenantId: T }, id, { userId, confirm2x });
   const status = async (id: string) => (await prisma.aiProposal.findFirst({ where: { id } }))?.status;
   const P = (out: string) => String(J(out).proposalId ?? "");
+  // สรุปเต็ม = แถวข้อเสนอ (การ์ดที่คนอนุมัติอ่าน) — คำตอบถึงโมเดลเป็นหัวสั้น
+  const cardSummary = async (out: string) => (await prisma.aiProposal.findFirst({ where: { id: P(out) }, select: { summary: true } }))?.summary ?? "";
   // ข้อเสนอที่ใส่ payload เอง (จำลองข้อเสนอเก่า/ข้อเสนอที่ชี้แถวต้องห้าม) ในบทสนทนาของคนกด
   const craft = async (actor: ReturnType<typeof actorMod.aiMemberActor>, kind: string, payload: Record<string, unknown>) =>
     (await props.createProposal({ tenantId: T }, { conversationId: await convFor(actor), kind: kind as never, summary: "qc", payload })).id;
@@ -299,7 +302,7 @@ try {
   for (const h of happy) {
     const out = await run(ownerA, h.tool, h.args);
     const id = P(out);
-    const summary = String(J(out).summary ?? "");
+    const summary = await cardSummary(out);
     const x = id ? await exec(OWNER_M, A.ownerId, id) : { ok: false, note: out };
     const ok = !!id && x.ok && (await h.check()) && (await status(id)) === "EXECUTED" && (!h.summaryHas || summary.includes(h.summaryHas));
     proposalOf[h.tool] = id;
@@ -516,7 +519,7 @@ try {
     const okPostX = await exec(OWNER_M, A.ownerId, P(okPost));
     const posted = await prisma.meetingMessage.findFirst({ where: { channelId: A.pub, body: { startsWith: "FULLPOST-" } }, select: { body: true } });
     chk("W8.1", `meeting_post_message: เกิน ${MAX} ตัวอักษร = ปฏิเสธ · เต็มเพดาน = การ์ดมีข้อความครบ และที่โพสต์ = บนการ์ด`,
-      isErr(longPost) && [...fullBody].length <= MAX && String(J(okPost).summary ?? "").includes(fullBody) && okPostX.ok && posted?.body === fullBody,
+      isErr(longPost) && [...fullBody].length <= MAX && (await cardSummary(okPost)).includes(fullBody) && String(J(okPost).summary) === summaryHead(await cardSummary(okPost)) && okPostX.ok && posted?.body === fullBody,
       "ตามนั้น", `${longPost.slice(0, 100)} | ${okPost.slice(0, 80)} | ${JSON.stringify(okPostX).slice(0, 100)}`);
     const xLong = await craft(ownerA, "meeting_post", { systemId: A.meetSys, channelId: A.pub, body: `CRAFTLONG${"k".repeat(MAX)}` });
     const xLongX = await exec(OWNER_M, A.ownerId, xLong);
@@ -528,7 +531,7 @@ try {
     const kbOk = await run(ownerA, "kb_update_article", { articleId: art.id, body: kbBody });
     const kbOkX = await exec(OWNER_M, A.ownerId, P(kbOk));
     chk("W8.3", `kb_update_article: เกิน ${MAX} = ปฏิเสธ · การ์ดมีเนื้อหาใหม่ครบ = ที่เขียนลงบทความ`,
-      isErr(kbLong) && String(J(kbOk).summary ?? "").includes(kbBody) && kbOkX.ok && (await prisma.kbArticle.findUnique({ where: { id: art.id } }))?.body === kbBody,
+      isErr(kbLong) && (await cardSummary(kbOk)).includes(kbBody) && String(J(kbOk).summary) === summaryHead(await cardSummary(kbOk)) && kbOkX.ok && (await prisma.kbArticle.findUnique({ where: { id: art.id } }))?.body === kbBody,
       "ตามนั้น", `${kbLong.slice(0, 100)} | ${kbOk.slice(0, 80)} | ${JSON.stringify(kbOkX).slice(0, 100)}`);
     const kbPhone = await run(ownerA, "kb_update_article", { articleId: art.id, body: "ติดต่อคุณสมชาย โทร 081-234-5678" });
     const kbMail = await run(ownerA, "kb_update_article", { articleId: art.id, title: "ส่งไปที่ somchai@example.com" });
@@ -571,7 +574,9 @@ try {
     chk("W8.6", "กดยืนยันข้อเสนอเดียวพร้อมกัน 2 ครั้ง = สำเร็จ 1 ครั้ง · ข้อความถูกโพสต์ 1 ข้อความ", [r1, r2].filter((x) => x.ok).length === 1 && (await prisma.meetingMessage.count({ where: { channelId: A.pub, body: "RACE-ONCE" } })) === 1, "1", `${JSON.stringify(r1).slice(0, 80)} | ${JSON.stringify(r2).slice(0, 80)}`);
 
     // คีย์ API: คีย์กลาง = เท่าเครื่องมือเสนอเขียนมือเดิม (นอก meeting) · คีย์มี scope = ปฏิเสธทั้ง 26 · meeting = ปฏิเสธคีย์ทุกแบบ
-    const gk = actorMod.aiApiKeyActor({ tenantId: T, keyId: "k-gen-w8", scopes: [], systemId: null });
+    //   คีย์กลางต้องมีแถวจริง: ตั้งแต่รอบแก้ 21 ธ.ค. ข้อเสนอของคีย์ที่ไม่มีแถว (= ถูกลบ) ยืนยันไม่ได้ (key-room-pending.originRevokedNote)
+    const gkRow = await prisma.apiKey.create({ data: { tenantId: T, name: "qc-b w8", keyHash: `qc-b-w8-${stamp}`, prefix: "sk_qc_w8" } });
+    const gk = actorMod.aiApiKeyActor({ tenantId: T, keyId: gkRow.id, scopes: [], systemId: null });
     const sk = actorMod.aiApiKeyActor({ tenantId: T, keyId: "k-scoped-w8", scopes: ["member.customer.read"], systemId: null });
     const gConv = owner.newConversationId({ tenantId: T, actor: gk });
     const sConv = owner.newConversationId({ tenantId: T, actor: sk });
@@ -590,6 +595,7 @@ try {
       await run(gk, "chat_tag_conversation", { conversationId: A.conv2, tag: "GKTAG" }, gConv),
     ];
     const gkX = await exec(OWNER_M, A.ownerId, P(gOuts[0]!));
+    await prisma.apiKey.delete({ where: { id: gkRow.id } });
     chk("W8.7", "คีย์กลาง: ด่านเครื่องมือ = เท่า kb_create_article (เขียนมือเดิม) นอก meeting · meeting = ปฏิเสธ · ข้อเสนอจริง 4 ระบบสร้างได้และเจ้าของกดได้ · คีย์มี scope = ปฏิเสธทั้ง 26 ไม่มีข้อเสนอ",
       hand && vMismatch.length === 0 && sOuts.every(isErr) && (await prisma.aiProposal.count({ where: { tenantId: T, conversationId: sConv } })) === sBefore && mOuts.every(isErr) && gOuts.every((o) => P(o) !== "") && gkX.ok && (await prisma.coupon.findUnique({ where: { id: cpG.id } }))?.active === false,
       "ตามนั้น", `${vMismatch.join(",")} | ${sOuts.filter((o) => !isErr(o)).length} | ${mOuts.filter((o) => !isErr(o)).length} | ${gOuts.map((o) => o.slice(0, 60)).join(" ; ")} | ${JSON.stringify(gkX).slice(0, 80)}`);

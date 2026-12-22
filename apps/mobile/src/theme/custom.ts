@@ -108,3 +108,21 @@ export function applyCustomTheme(base: Palette, th: CustomTheme): Palette {
     divider: "rgba(0,0,0,0.08)",
   };
 }
+
+/** โซนแชทลูกค้า (22 ธ.ค. · เจ้าของสั่งจากเครื่องจริง "หน้านี้สีควรเปลี่ยนตามธีม"): รอรับเรื่อง · ตัวเลข · แถบแจ้ง · ป้าย AI/เว็บแชท · วงกลมชื่อ = สีหลักของธีม
+ *  🔴 ใช้เฉพาะโซนลูกค้า (CustomersThemeProvider) — จออื่นยังใช้สีเตือน/อนุมัติ/ผิดพลาดเดิม · ป้าย LINE/FB ฯลฯ คงสีแบรนด์ช่องทาง */
+export function customersPalette(p: Palette): Palette {
+  const fg = p.isDark && p.accent.toLowerCase() !== "#f2f2f7" ? shade(p.accent, -2) : p.accent; // โหมดมืด: ตัวหนังสือสีหลักอ่อนลงให้อ่านออก
+  const on = p.onAccent;
+  const sys = Object.fromEntries(Object.keys(p.sys).map((k) => [k, p.accent])) as unknown as Palette["sys"];
+  return {
+    ...p,
+    sys,
+    onSys: on,
+    zone: { ...p.zone, customers: p.accent, onZone: on },
+    status: { ...p.status, wait: p.accent, waitHalo: alpha(p.accent, 0.2) },
+    warn: { bg: alpha(p.accent, 0.12), fg },
+    channel: { ...p.channel, WEBCHAT: p.accent },
+    cust: { ...p.cust, bannerBg: alpha(p.accent, 0.12), bannerFg: fg, ai: fg, aiBg: alpha(p.accent, 0.08), aiBorder: alpha(p.accent, 0.5), waiting: p.accent },
+  };
+}

@@ -33,6 +33,11 @@ export const LEKAA_FAB_SIZE = 62;
 export const LEKAA_SLOT_GAP = 10;
 export const LEKAA_RIGHT = 20;
 export const LEKAA_BOTTOM = 18;
+/**
+ * ระยะที่รายการเลื่อนได้ต้องเว้นท้าย (บวก safe-area ล่างเอง) ให้แถวสุดท้ายพ้นปุ่มลอยตำแหน่งปกติ = ขอบล่าง + ขนาดปุ่ม + ช่องหายใจ 12
+ *   (ปุ่มที่ผู้ใช้ลากขึ้นไปไว้สูงกว่านี้ไม่นับ — ลากหลบเองได้)
+ */
+export const LEKAA_FAB_CLEARANCE = LEKAA_BOTTOM + LEKAA_FAB_SIZE + 12;
 /** เส้นทางที่ไม่มีปุ่ม (ไม่ได้วาง slot แต่มีช่องพิมพ์/ปุ่มหลักล่าง) */
 export const LEKAA_HIDE_ROUTES = [/^\/chat\//, /^\/secretary\/onboarding/, /^\/business\/new/, /^\/dna/];
 

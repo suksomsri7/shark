@@ -1,6 +1,7 @@
 // GET /api/auth/line/callback?code=&state= — แลก code → ตรวจ id_token (HS256 ด้วย channel secret) → login
 // state "w:" = เว็บ → cookie session + /app · "m:" = แอป native → one-time code เด้งกลับ sharkai://auth
 // ⚠️ email ต้องเปิด permission "OpenID Connect email" ใน LINE console — ไม่มี email = ปฏิเสธสุภาพ (บัญชีเราผูกด้วยอีเมล)
+import { consumeLoginReturn } from "@/lib/oauth/return-to";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { jwtVerify } from "jose";
@@ -65,5 +66,5 @@ export async function GET(req: Request): Promise<Response> {
     redirect(`sharkai://auth?code=${oneTime}`);
   }
   await createSession(user.id, { userAgent: req.headers.get("user-agent") ?? "line-web", method: "line" }); // ACC T4.4 ◂
-  redirect("/app");
+  redirect((await consumeLoginReturn()) ?? "/app"); // Leka MCP phase 2 ▸ กลับหน้าอนุญาตเดิม (src/lib/oauth/return-to.ts) ◂
 }

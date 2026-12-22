@@ -22,6 +22,7 @@
 //   · badge ทีม/ปฏิทิน · ลากจัดได้ · แตะ = จอ native ของโซน + ปิดแผ่น) · ช่อง "home" ชื่อ "Dashboard" ไอคอน grid
 //   ตารางเว้นที่เหนือแถวแรก GRID_TOP (badge ของช่องแถวแรกเคยโดน ScrollView ตัดขอบบน · รวมตอนช่องถูกยกขยาย 1.18 ในโหมดจัดลำดับ)
 //   ข้อความ "ยังไม่ได้เปิดระบบ" = ไม่มีช่องที่เป็นระบบของร้าน (ไม่นับช่องในตัว)
+// 22 ธ.ค. (เจ้าของสั่ง): ⚙ ต่อกิจการ(ที่กล่าวถึงข้างบน/ข้างล่าง)ถูกถอดแล้ว — ตั้งค่ารวมอยู่หน้าเดียว /secretary/settings (โทรศัพท์ = ปุ่ม "ตั้งค่า" ท้ายแผ่น) · ▦ ต่อกิจการก็ถอด → เหนือ ⚙ บนราง / ท้ายแผ่นบนโทรศัพท์ (กิจการที่ใช้อยู่)
 // 12 ธ.ค. (เจ้าของอนุมัติภาพ biz-switch-v2 · /root/mockups/biz-switch-v2/v2.png):
 //   ① หัว "ระบบของร้าน" เหลือปุ่ม ⇄ อย่างเดียว (⚙ ย้ายไปแถวกิจการใน ②)
 //   ② ไม่มีแถว "‹ เปลี่ยนกิจการ" (กลับ ① = แตะไอคอนกิจการบนแผ่น/ปัดขึ้นแล้วเปิดใหม่) · ไม่มีวงกลมเลือก (ที่ใช้อยู่ = กรอบเข้ม)
@@ -38,6 +39,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Gesture, GestureDetector, ScrollView } from "react-native-gesture-handler";
 import Animated, { Easing, useAnimatedStyle, useSharedValue, withTiming, type SharedValue } from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";
+import { useWideScreen } from "@/src/components/ui/page";
 import { LekaaLoader } from "@/src/components/brand/LekaaLoader";
 import { Text } from "@/src/components/ui/text";
 import { Icon } from "@/src/components/airy";
@@ -62,7 +64,7 @@ export type PanelOpen = { bar?: SecTopBarProps; measure?: (cb: (r: BarRect) => v
 export type PanelDrag = { progress: SharedValue<number>; travel: SharedValue<number>; settle: (open: boolean) => void };
 /** โหมดจัดลำดับแถบบน (12 ธ.ค. แบบ A): Host วาดแถบดำ "ลากไอคอนเพื่อจัดลำดับ · เสร็จ" ใต้แถบบน + พื้นมืดใต้นั้น (แตะ = เสร็จ) · null = ปิด */
 export type EditOverlay = { measure: (cb: (r: BarRect) => void) => void; onDone: () => void } | null;
-/** open(view | PanelOpen) — เปิดที่หน้ากิจการเสมอ (12 ธ.ค. รอบ 2) */
+/** open(view | PanelOpen) — ปริยาย = หน้ากิจการ · open("catalog") = เปิด/ปิดระบบของกิจการที่ใช้อยู่ (22 ธ.ค. · ปุ่ม ⊞ เหนือ ⚙ บนราง) */
 type Switcher = { open: (v?: SheetView | PanelOpen) => void; begin: (o: PanelOpen) => void; close: () => void; visible: boolean; drag: PanelDrag | null; edit: (o: EditOverlay) => void };
 const Ctx = createContext<Switcher | null>(null);
 const NOOP: Switcher = { open: () => {}, begin: () => {}, close: () => {}, visible: false, drag: null, edit: () => {} };
@@ -120,8 +122,7 @@ export function BusinessSwitcherHost({ children }: { children?: ReactNode }) {
   );
   const open = useCallback(
     (v?: SheetView | PanelOpen) => {
-      void v;
-      setStart("switch");
+      setStart(v === "catalog" ? "catalog" : "switch");
       place(isOpts(v) ? v : undefined);
       setMounted(true);
       setVisible(true);
@@ -230,17 +231,13 @@ function TopPanel({
 }) {
   const { c } = useTheme();
   const t = useT();
+  const wide = useWideScreen();
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { user, tenants, activeTenantId, switchTenant, signOut } = useAuth();
   const [view, setView] = useState<SheetView>(startView);
   const [overflow, setOverflow] = useState(false);
   useLekaaSuppress(true); // แผ่นเปิดอยู่ = ซ่อนปุ่มลอย Lekaa (ไม่บังแผ่น)
-
-  // เปิดแผ่นใหม่ = เริ่มที่หน้ากิจการ
-  useEffect(() => {
-    if (visible) setView(startView);
-  }, [visible, startView]);
 
   // ── ③ เปิด/ปิดระบบ (12 ธ.ค.) ──
   const [cat, setCat] = useState<{ tenantId: string; name: string } | null>(null);
@@ -269,6 +266,15 @@ function TopPanel({
       })
       .catch((e) => setCatErr(apiErrorText(e)));
   }, []);
+  const active = tenants.find((x) => x.tenantId === activeTenantId);
+  const activeName = active?.name ?? "";
+  // เปิดแผ่นใหม่ = เริ่มที่หน้ากิจการ (หรือหน้าเปิด/ปิดระบบ เมื่อเปิดจากปุ่ม ⊞)
+  useEffect(() => {
+    if (!visible) return;
+    if (startView === "catalog" && activeTenantId) openCatalog(activeTenantId, activeName);
+    else setView("switch");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [visible, startView]);
   const toggleSystem = useCallback(
     (x: CatalogItem, on: boolean) => {
       if (!cat) return;
@@ -309,7 +315,7 @@ function TopPanel({
 
   function go(path: string) {
     closeAll();
-    router.push(path);
+    router.navigate(path);
   }
   // R-S2.1c: สลับสำเร็จ ⇒ ปิด stack ของโซน (ห้อง/ตั้งค่าของกิจการเดิมไม่ค้าง) แล้วไปหน้าเลขาของกิจการนั้น (bizsheet4 ขั้น 3)
   async function pick(id: string) {
@@ -377,7 +383,8 @@ function TopPanel({
                     hitSlop={6}
                     onPress={() => {
                       setConfirmOff(null);
-                      setView("switch");
+                      if (startView === "catalog") closeAll(); // เข้าจากปุ่ม ⊞ ตรง ๆ = กลับไปจอเดิม
+                      else setView("switch");
                     }}
                     style={[styles.round, { backgroundColor: c.chip.bg }]}
                   >
@@ -424,7 +431,6 @@ function TopPanel({
                   {tenants.map((row) => {
                     const on = row.tenantId === activeTenantId;
                     const rk = ROLE_KEYS[row.role];
-                    const admin = BIZ_SETTING_ROLES.includes(row.role);
                     return (
                       <Pressable
                         testID={`sec-switch-tenant-${row.tenantId}`}
@@ -443,30 +449,6 @@ function TopPanel({
                             {[on ? t("sec.switch.active") : null, rk ? t(rk) : row.role].filter(Boolean).join(" · ")}
                           </Text>
                         </View>
-                        {admin ? (
-                          <Pressable
-                            testID={`sec-switch-systems-${row.tenantId}`}
-                            accessibilityRole="button"
-                            accessibilityLabel={t("sec.switch.systems", { name: row.name })}
-                            hitSlop={4}
-                            onPress={() => openCatalog(row.tenantId, row.name)}
-                            style={[styles.round, { backgroundColor: c.chip.bg }]}
-                          >
-                            <Icon name="grid" size={18} color={c.text} />
-                          </Pressable>
-                        ) : null}
-                        {admin || on ? (
-                          <Pressable
-                            testID={`sec-switch-settings-${row.tenantId}`}
-                            accessibilityRole="button"
-                            accessibilityLabel={admin ? t("bizset.gear", { name: row.name }) : t("sec.switch.mySecretary")}
-                            hitSlop={4}
-                            onPress={() => go(admin ? `/business/${encodeURIComponent(row.tenantId)}/settings` : "/secretary/settings")}
-                            style={[styles.round, { backgroundColor: c.chip.bg }]}
-                          >
-                            <Icon name="settings" size={18} color={c.text} />
-                          </Pressable>
-                        ) : null}
                       </Pressable>
                     );
                   })}
@@ -474,20 +456,35 @@ function TopPanel({
                     <Icon name="plus" size={18} color={c.textMuted} />
                     <Text style={[styles.name, styles.flex, { color: c.textDim }]}>{t("sec.switch.add")}</Text>
                   </Pressable>
-                  <Pressable
-                    testID="sec-switch-logout"
-                    accessibilityRole="button"
-                    hitSlop={8}
-                    onPress={() => {
-                      if (!outArmed) return setOutArmed(true);
-                      closeAll();
-                      void signOut();
-                    }}
-                    style={styles.out}
-                  >
-                    <Icon name="log-out" size={13} color={outArmed ? c.bad.fg : c.textMuted} />
-                    <Text style={[styles.outT, { color: outArmed ? c.bad.fg : c.textMuted }]}>{outArmed ? t("acct.logoutAgain") : t("acct.logout")}</Text>
-                  </Pressable>
+                  {/* 22 ธ.ค.: ⚙ ต่อกิจการเอาออก — ตั้งค่ามีทางเข้าเดียว (จอกว้าง = ⚙ ล่างสุดของราง · โทรศัพท์ = ปุ่มนี้) */}
+                  <View style={styles.foot}>
+                    {!wide && active && BIZ_SETTING_ROLES.includes(active.role) ? (
+                      <Pressable testID="sec-switch-systems" accessibilityRole="button" accessibilityLabel={t("sec.switch.systems", { name: activeName })} hitSlop={8} onPress={() => openCatalog(active.tenantId, activeName)} style={styles.out}>
+                        <Icon name="grid" size={14} color={c.text} />
+                        <Text style={[styles.outT, { color: c.text }]}>{t("bizset.sys.title")}</Text>
+                      </Pressable>
+                    ) : null}
+                    {wide ? null : (
+                      <Pressable testID="sec-switch-settings" accessibilityRole="button" hitSlop={8} onPress={() => go("/secretary/settings")} style={styles.out}>
+                        <Icon name="settings" size={14} color={c.text} />
+                        <Text style={[styles.outT, { color: c.text }]}>{t("sec.title.settings")}</Text>
+                      </Pressable>
+                    )}
+                    <Pressable
+                      testID="sec-switch-logout"
+                      accessibilityRole="button"
+                      hitSlop={8}
+                      onPress={() => {
+                        if (!outArmed) return setOutArmed(true);
+                        closeAll();
+                        void signOut();
+                      }}
+                      style={styles.out}
+                    >
+                      <Icon name="log-out" size={13} color={outArmed ? c.bad.fg : c.textMuted} />
+                      <Text style={[styles.outT, { color: outArmed ? c.bad.fg : c.textMuted }]}>{outArmed ? t("acct.logoutAgain") : t("acct.logout")}</Text>
+                    </Pressable>
+                  </View>
                 </View>
               )}
             </ScrollView>
@@ -549,7 +546,8 @@ const styles = StyleSheet.create({
   reBar: { position: "absolute", top: 6, flexDirection: "row", alignItems: "center", justifyContent: "space-between", borderRadius: 16, paddingLeft: 16, paddingRight: 8, paddingVertical: 8, gap: 10 },
   reT: { flex: 1, fontSize: T.sub, lineHeight: 20 },
   rePill: { paddingHorizontal: 16, height: 32, borderRadius: 16, alignItems: "center", justifyContent: "center" },
-  out: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, marginTop: spacing.lg, paddingVertical: spacing.sm },
+  foot: { flexDirection: "row", justifyContent: "center", gap: 26, flexWrap: "wrap", marginTop: spacing.lg },
+  out: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, paddingVertical: spacing.sm },
   outT: { fontSize: T.cap - 1, lineHeight: 18 },
   confirm: { position: "absolute", left: 24, right: 24, top: "30%", borderRadius: 24, padding: 22, gap: 10 },
   center: { textAlign: "center" },

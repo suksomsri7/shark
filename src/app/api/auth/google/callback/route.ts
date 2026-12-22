@@ -1,5 +1,6 @@
 // GET /api/auth/google/callback?code=&state= — แลก code → ตรวจ id_token → login (cookie session เดิม)
 // ตรวจ state กับ cookie (CSRF) · id_token ตรวจกับ Google JWKS เสมอ ห้ามเชื่อ payload เปล่า
+import { consumeLoginReturn } from "@/lib/oauth/return-to";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { createRemoteJWKSet, jwtVerify } from "jose";
@@ -58,5 +59,5 @@ export async function GET(req: Request): Promise<Response> {
   let user = await prisma.user.findUnique({ where: { email } });
   if (!user) user = await prisma.user.create({ data: { email, name } });
   await createSession(user.id, { userAgent: req.headers.get("user-agent") ?? "google-web", method: "google" }); // ACC T4.4 ◂
-  redirect("/app"); // ไม่มีกิจการ → requireTenant พาไป /onboarding เอง
+  redirect((await consumeLoginReturn()) ?? "/app"); // ไม่มีกิจการ → requireTenant พาไป /onboarding เอง // Leka MCP phase 2 ▸ กลับหน้าอนุญาตเดิม (src/lib/oauth/return-to.ts) ◂
 }

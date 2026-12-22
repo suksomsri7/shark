@@ -466,6 +466,7 @@ export async function offboardEmployee(ctx: Ctx, viewer: LifeViewer, employeeId:
   const scope = scopeOf(viewer);
   const actor = viewer.userId ?? null;
   const isOwner = viewer.role === "OWNER";
+  let revokedUserId = null as string | null; // Leka MCP phase 2 (A9) ◂
   try {
     const out = await tenantDb(ctx).$transaction(async (t) => {
       const tx = t as unknown as Tx;
@@ -548,6 +549,7 @@ export async function offboardEmployee(ctx: Ctx, viewer: LifeViewer, employeeId:
       //   เลิกผูก "ทั้งร้าน": partial unique (tenantId, linkedUserId) ⇒ บัญชีหนึ่งผูกพนักงานได้แถวเดียวในร้าน = แถวนี้ (tx ผูกระบบนี้)
       const revoke = !!linked && wantAccess;
       if (revoke && linked) {
+        revokedUserId = linked;
         await tx.hrEmployee.updateMany({ where: { id, linkedUserId: linked }, data: { linkedUserId: null, linkApprovedById: null } });
         if (member?.acceptedAt) await tx.membership.updateMany({ where: { id: member.id, tenantId: ctx.tenantId }, data: { acceptedAt: null } });
         await tx.pushDevice.updateMany({ where: { userId: linked, tenantId: ctx.tenantId }, data: { tenantId: null } });
@@ -576,6 +578,8 @@ export async function offboardEmployee(ctx: Ctx, viewer: LifeViewer, employeeId:
       await emitOutbox(tx, { tenantId: ctx.tenantId, systemId: ctx.systemId, unitId: emp.unitId, type: OFFBOARDED_EVENT, idempotencyKey: `${OFFBOARDED_EVENT}#${id}#${now.getTime()}`, payload: { employeeId: id, endDate: end } });
       return { pinRevoked, accessRevoked: revoke, accessKept, cancelled: { leaves, swaps, roster }, spanning };
     }, TX_OPTS);
+    // Leka MCP phase 2 (A9) ▸ ถอนสิทธิ์แอปตอนสิ้นสุดการจ้าง = ตัดการเชื่อมผู้ช่วยภายนอก (OAuth) ของบัญชีนั้นในร้านนี้ (หลัง commit) ◂
+    if (revokedUserId) await (await import("@/lib/oauth/grants")).revokeUserGrants(ctx.tenantId, revokedUserId, { actorId: actor, reason: "membership_removed" });
     return { ok: true, ...out };
   } catch (e) {
     return refuse(reasonOf(e));

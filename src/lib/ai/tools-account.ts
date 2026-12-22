@@ -8,6 +8,7 @@
 
 import { accountToolInfos, runAccountTool } from "./account-ops";
 import { createProposal, type ProposalKind } from "./proposals";
+import { summaryHead } from "./summary-head";
 import type { AiTool, ToolCtx } from "./tools";
 import { actorProblem, aiActorMembership, aiActorUserId, keyPermissions, type AiActor } from "./actor";
 import { toMemberActor } from "@/lib/modules/member/access";
@@ -78,7 +79,7 @@ export function accountTools(): AiTool[] {
         },
       );
       // waiting: user_confirm = ยังไม่ทำ ต้องรอ user กดยืนยัน (รูปแบบเดียวกับ action tool เดิมทุกตัว)
-      return JSON.stringify({ proposalId: p.id, summary: outcome.summary, waiting: "user_confirm" });
+      return JSON.stringify({ proposalId: p.id, summary: summaryHead(outcome.summary), waiting: "user_confirm" });
     },
   }));
 }
@@ -106,7 +107,7 @@ export async function proposeBatch(
     const existing = await listBatchProposals(ctx.tenantId, batchId);
     if (existing.length === 0) break;
     if (existing.some((r) => r.status === "PENDING" && r.expiresAt > new Date())) {
-      return { batchId, proposals: existing.map((r) => ({ proposalId: r.id, title: r.summary })), waiting: "user_confirm" };
+      return { batchId, proposals: existing.map((r) => ({ proposalId: r.id, title: summaryHead(r.summary) })), waiting: "user_confirm" };
     }
     batchId = `${baseId}-${gen + 1}`;
   }

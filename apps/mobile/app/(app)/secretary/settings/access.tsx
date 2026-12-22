@@ -2,15 +2,18 @@
 //   3 ระดับที่ตั้งได้ OFF / READ / DRAFT · ขั้น "ทำเองได้" แสดงล็อกเสมอ (ไม่มีใน API รุ่นแรก · มติเจ้าของ 5)
 //   ตั้งได้เฉพาะ OWNER (บทบาทจาก /me) — บทบาทอื่นเห็นระดับแบบอ่านอย่างเดียว + ป้าย "เจ้าของเท่านั้น" (เซิร์ฟเวอร์ตรวจซ้ำ 403)
 //   เปลี่ยนระดับ = แสดงทันที แล้ว PUT {module, level} · ล้ม = คืนค่าเดิม + ข้อความไทยของเซิร์ฟเวอร์
+//   MCP มือถือ (20 ธ.ค.): ชื่อระบบ = คำของแอป (sec.sys.*) → ชื่อไทยของเซิร์ฟเวอร์ (`label`) → รหัสโมดูล · ป้ายย่อ = sysShortKey (ชุดเดียวกับทุกจอ) ·
+//     แถว `alwaysOn` (ผู้ช่วย AI พื้นฐาน · ปิดไม่ได้) = ป้าย "เปิดตลอด" แทนตัวเลือกระดับ · เว้นท้ายเท่าปุ่มลอย Lekaa
 import { useCallback, useRef, useState } from "react";
 import { ScrollView, StyleSheet, View } from "react-native";
 import { useFocusEffect } from "expo-router";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Text } from "@/src/components/ui/text";
 import { AiryScreen, Glass, LoadError, Loading, Note, SysBadge } from "@/src/components/airy";
 import { OwnerOnlyBadge, SettingsTop } from "@/src/components/secretary/SettingRow";
 import { LevelPicker } from "@/src/components/secretary/LevelPicker";
-import { sysName } from "@/src/components/secretary/RoomCard";
-import { sysColor } from "@/src/components/secretary/sys";
+import { sysColor, sysLabelKey, sysShortKey } from "@/src/components/secretary/sys";
+import { LEKAA_FAB_CLEARANCE } from "@/src/components/lekaa/core";
 import { DEFAULT_SECRETARY_NAME, isDenied, secGet, secPut, serverNote, useActiveRole, useSecretaryMe, type AccessItem, type AccessLevel } from "@/src/api/secretary";
 import { useAuth } from "@/src/lib/auth-context";
 import { useT, type I18nKey } from "@/src/i18n";
@@ -29,6 +32,7 @@ const levelOf = (v: string): AccessLevel => (SETTABLE as readonly string[]).incl
 
 export default function SecretaryAccessScreen() {
   const { c } = useTheme();
+  const insets = useSafeAreaInsets();
   const t = useT();
   const role = useActiveRole();
   const owner = role === "OWNER";
@@ -85,7 +89,7 @@ export default function SecretaryAccessScreen() {
 
   return (
     <AiryScreen testID="sec-access">
-      <ScrollView contentContainerStyle={styles.page} showsVerticalScrollIndicator={false}>
+      <ScrollView contentContainerStyle={[styles.page, { paddingBottom: LEKAA_FAB_CLEARANCE + insets.bottom }]} showsVerticalScrollIndicator={false}>
         <SettingsTop testID="sec-access-top" title={t("sec.access.title", { name })} subtitle={t("sec.access.sub", { tenant: tenantName })} />
         <Text style={[styles.intro, { color: c.textMuted }]}>{t("sec.access.intro", { name })}</Text>
         {!owner ? <OwnerOnlyBadge /> : null}
@@ -103,12 +107,13 @@ export default function SecretaryAccessScreen() {
           </Text>
         ) : null}
         {items.map((x) => {
-          const sysLabel = sysName(t, x.module);
+          const k = sysLabelKey(x.module);
+          const sysLabel = k ? t(k) : x.label || x.module;
           const hint = hintKey(x.module);
           return (
             <Glass key={x.module} testID="sec-access-row" radius={radii.sugg} style={styles.card}>
               <View testID={`sec-access-row-${x.module}`} style={styles.head}>
-                <SysBadge sys={sysColor(x.module)} label={sysLabel.length > 4 ? sysLabel.slice(0, 3) : sysLabel} />
+                <SysBadge sys={sysColor(x.module)} label={t(sysShortKey(x.module))} />
                 <Text style={[styles.name, { color: c.text }]} numberOfLines={1}>
                   {sysLabel}
                 </Text>
@@ -118,7 +123,13 @@ export default function SecretaryAccessScreen() {
                   </Text>
                 ) : null}
               </View>
-              <LevelPicker testID={`sec-access-level-${x.module}`} value={levelOf(String(x.level))} readOnly={!owner} onChange={(l) => void change(x.module, l)} />
+              {x.alwaysOn ? (
+                <Text testID={`sec-access-always-${x.module}`} style={[styles.always, { color: c.textMuted }]}>
+                  {t("sec.access.alwaysOn")}
+                </Text>
+              ) : (
+                <LevelPicker testID={`sec-access-level-${x.module}`} value={levelOf(String(x.level))} readOnly={!owner} onChange={(l) => void change(x.module, l)} />
+              )}
             </Glass>
           );
         })}
@@ -136,5 +147,6 @@ const styles = StyleSheet.create({
   hint: { fontSize: T.cap - 1, maxWidth: 150 },
   head: { flexDirection: "row", alignItems: "center", gap: 8 },
   name: { fontSize: T.sub + 1, fontWeight: "600", flex: 1 },
+  always: { fontSize: T.cap, lineHeight: 18, marginTop: 6 },
   foot: { fontSize: T.cap - 0.5, lineHeight: 17, marginTop: spacing.lg, textAlign: "center" },
 });

@@ -567,6 +567,12 @@ function opOf(opId: string): ApiOp | undefined {
  *   ไม่มีแถวตั้งค่า = ค่าปริยายของ schema (จด VAT) · op อื่น = คืน input เดิม
  */
 /** audit 1214 RV3 (SF3) ▸ ข้อเสนออนุมัติ/ตีกลับของผู้ช่วย ผูกกับเนื้อหาเอกสาร "ตอนเสนอ" (contentHash) — แก้เอกสารระหว่างรอคนกดยืนยัน = ยืนยันแล้วถูกปฏิเสธ */
+/** Leka MCP phase 2 (A7) ▸ ช่องร่องรอยของที่มาภายนอก (audit-trail อ่าน externalKey เป็นชื่อที่แสดง) */
+function externalAudit(e: ProposalFence["external"] | undefined): Record<string, string> {
+  if (!e) return {};
+  return "keyId" in e ? { externalKey: e.keyName, externalKeyId: e.keyId } : { externalKey: e.clientName, externalGrantId: e.grantId };
+}
+
 export async function fillApprovalHash(opId: string, tenantId: string, systemId: string, input: unknown, params: Record<string, string | undefined> | undefined): Promise<unknown> {
   if (opId !== "documents.approval.decide" || !isRecord(input) || typeof input.contentHash === "string") return input;
   const docId = params?.id;
@@ -1199,7 +1205,7 @@ export async function dispatchAccountKind(
         proposalId,
         actor: "ai-assistant",
         via: fenceOf(payload)?.external ? "external-assistant" : "assistant",
-        ...(fenceOf(payload)?.external ? { externalKey: fenceOf(payload)!.external!.keyName, externalKeyId: fenceOf(payload)!.external!.keyId } : {}),
+        ...externalAudit(fenceOf(payload)?.external), // Leka MCP phase 2 (A7) ▸ คีย์ = externalKey/externalKeyId เดิม · OAuth = externalKey (ชื่อแอป) + externalGrantId ◂
         askedBy: fenceOf(payload)?.askedBy?.userId ?? null,
         confirmedBy: userId ?? null,
         systemId: system.id,
