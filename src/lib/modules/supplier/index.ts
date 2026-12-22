@@ -57,3 +57,31 @@ export type {
   SupplierCostsView,
 } from "./costs-core";
 // ◂ TRIPS S1.1a2
+
+// TRIPS S1.2a1 ▸ คำขอจองไปผู้ให้บริการ + ทุนของการจอง (ใบ ledger/trips-briefs/S1.2-current.md §2) ◂
+// 🔴 ภายในเท่านั้น (ไม่มีด่านสิทธิ์): ผู้ประกอบใน trips / งานเบื้องหลัง / หน้า /sp เรียก — ห้ามอ้างจาก src/app · src/components · src/lib/actions
+export { requestTokenOf, insertRequestInTx, casRequestInTx, closeRequestsInTx, reopenRequestInTx, markRequestViewed, recordRequestSendResult, rotateRequestToken } from "./requests";
+export type { SupplierRequestDb, SupplierRequestRef, InsertSupplierRequestInput, CasSupplierRequestInput, CasSupplierRequestResult, ClosedSupplierRequest } from "./requests";
+export { supplierCostRowsForSale } from "./costs";
+export { supplierBookingCostsOf } from "./costs-core";
+export type { SupplierSaleCosts, SupplierCostLineIn, SupplierBookingCosts } from "./costs-core";
+export {
+  SUPPLIER_REQUEST_STATUSES,
+  SUPPLIER_REQUEST_TRANSITIONS,
+  SUPPLIER_REQUEST_LIMITS,
+  SUPPLIER_REQUEST_ERROR_CODES,
+  SUPPLIER_DECLINE_REASONS,
+  SupplierRequestError,
+  canTransitionRequest,
+  supplierRequestSnapshotOf,
+} from "./requests-core";
+export type {
+  SupplierRequestStatus,
+  SupplierRequestActor,
+  SupplierRequestErrorCode,
+  SupplierDeclineReason,
+  SupplierRequestResponse,
+  SupplierRequestText,
+  SupplierRequestSnapshot,
+} from "./requests-core";
+// ◂ TRIPS S1.2a1
