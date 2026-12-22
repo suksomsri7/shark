@@ -4,6 +4,7 @@
 //   ด่านรอบจ่าย: คีย์ของงาน + ผู้ดูเงินเดือน (OWNER/hr.payroll.read) + ผู้ดูแลทุกสาขา · ด่านรายการเงิน: คีย์ + ผู้ดูเงินเดือน + ขอบเขตค่าจ้าง (สาขาประจำ)
 //   เครื่องรุ่น 1/2: หน้าจอมี action คนละตัว — ที่นี่เลือกตามรุ่นของรอบ (runEngineVersion) แล้วทำตาม action ของรุ่นนั้น
 import { z } from "zod";
+import type { Prisma } from "@prisma/client";
 import { tenantDb } from "@/lib/core/db";
 import { canViewPayroll } from "@/lib/core/rbac";
 import { writeAudit } from "@/lib/modules/account";
@@ -32,6 +33,7 @@ import {
   PAY_TYPE_NOT_SUPPORTED_TH,
   PAY_YEAR_CHOICES,
   payAccountsOfRun,
+  payrollV1BookOf,
   PayrollInputError,
   PERIOD_RE,
   recomputeDraftRun,
@@ -44,6 +46,7 @@ import {
   strandedAdjustments,
   type PayrollActor,
   type RecomputeV2Opts,
+  type RunExpect,
 } from "./payroll";
 import { adjustmentReplyForViewer, adjustmentReplyOutOfPayScope, screenOtHoursForViewer, type HrViewer } from "./privacy";
 import { payrollItemsDigest } from "./payroll-digest";
@@ -114,35 +117,80 @@ const PROFILE_CODES = [
   [OT_TEXT.rateRecheck, "OT_RATE_RECHECK"],
   [OT_TEXT.rateNoBase, "OT_RATE_NO_BASE"],
 ] as const;
-export async function setSalaryProfileAs(ctx: Ctx, viewer: HrViewer, input: z.input<typeof setSalaryProfileInput>): Promise<Gated<{ profileId: string; employeeId: string }>> {
+/** ด่านของปุ่มบันทึกเงินเดือน (คีย์ + ผู้ดูเงินเดือน → พนักงานของระบบนี้ → สาขาประจำ → คีย์ ณ สาขา) — ใช้ทั้งตัวเขียนและตัวอ่านของการ์ด (HRAPI-7) */
+async function salaryProfileGate(ctx: Ctx, viewer: HrViewer, employeeId: string): Promise<GatedFail | null> {
+  if (!(await hrTargetOwned(ctx, { employeeId }))) return deny(GATE_CODE.notFound);
+  const t = await branchGate(() => payTarget(gateAuthOf(viewer), ctx, employeeId)); // สาขาประจำ (ยืมตัวไม่นับ)
+  if (refusedBy(t)) return t;
+  return payCan(viewer, "hr.payroll.create", t.value.unitId) ? null : deny(GATE_CODE.forbidden);
+}
+const deductionsOf = (j: unknown): { spouse: boolean; children: number } => {
+  const o = (j && typeof j === "object" && !Array.isArray(j) ? j : {}) as { spouse?: unknown; children?: unknown };
+  return { spouse: o.spouse === true, children: typeof o.children === "number" ? o.children : 0 };
+};
+/**
+ * HRAPI-7 ▸ อ่านค่าเดิม → เขียน อยู่ในธุรกรรมเดียวใต้ล็อกของพนักงานคนนั้น (advisory + แถวโปรไฟล์ FOR UPDATE) ⇒ สองคำขอที่แก้คนละช่องพร้อมกันไม่ทับกัน
+ *   หน้าจอ (setSalaryProfileAction) ไม่ถือ advisory แต่ UPDATE ของมันรอล็อกแถวเดียวกัน · `expect.version` = updatedAt ที่คนเห็น ("" = ยังไม่มีโปรไฟล์) — ไม่ตรง = STALE
+ */
+export async function setSalaryProfileAs(ctx: Ctx, viewer: HrViewer, input: z.input<typeof setSalaryProfileInput>, opts: { expect?: { version: string } } = {}): Promise<Gated<{ profileId: string; employeeId: string }>> {
   const no = actorRefusal(viewer);
   if (no) return no;
   if (!payCan(viewer, "hr.payroll.create")) return deny(GATE_CODE.forbidden);
   const p = parseInput(setSalaryProfileInput, input);
   if (refusedBy(p)) return p;
   const { employeeId, otHourlyRateSatang, ...sent } = p.data;
-  if (!(await hrTargetOwned(ctx, { employeeId }))) return deny(GATE_CODE.notFound);
-  const t = await branchGate(() => payTarget(gateAuthOf(viewer), ctx, employeeId)); // สาขาประจำ (ยืมตัวไม่นับ)
-  if (refusedBy(t)) return t;
-  if (!payCan(viewer, "hr.payroll.create", t.value.unitId)) return deny(GATE_CODE.forbidden);
-  const cur = await tenantDb(ctx).hrSalaryProfile.findFirst({ where: { employeeId }, select: { baseSalarySatang: true, ssoEligible: true, taxId: true, personalDeductionJson: true } });
-  const baseSalarySatang = sent.baseSalarySatang ?? cur?.baseSalarySatang;
-  if (baseSalarySatang === undefined) return deny("BASE_SALARY_REQUIRED");
-  const kept = (cur?.personalDeductionJson && typeof cur.personalDeductionJson === "object" && !Array.isArray(cur.personalDeductionJson) ? cur.personalDeductionJson : {}) as { spouse?: unknown; children?: unknown };
+  const g = await salaryProfileGate(ctx, viewer, employeeId);
+  if (g) return g;
   try {
-    const r = await setSalaryProfile(ctx, {
-      employeeId,
-      baseSalarySatang,
-      ssoEligible: sent.ssoEligible ?? cur?.ssoEligible ?? true,
-      taxId: sent.taxId !== undefined ? sent.taxId?.trim() || null : (cur?.taxId ?? null),
-      deductions: { spouse: sent.spouse ?? kept.spouse === true, children: sent.children ?? (typeof kept.children === "number" ? kept.children : 0) },
-      ...(otHourlyRateSatang !== undefined ? { otHourlyRateSatang } : {}),
-    });
-    return { ok: true, profileId: r.id, employeeId };
+    return await tenantDb(ctx).$transaction(async (t): Promise<Gated<{ profileId: string; employeeId: string }>> => {
+      const tx = t as unknown as Prisma.TransactionClient;
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`hr:salary:${ctx.systemId}:${employeeId}`}, 0))`;
+      await tx.$queryRaw`SELECT "id" FROM "HrSalaryProfile" WHERE "tenantId" = ${ctx.tenantId} AND "systemId" = ${ctx.systemId} AND "employeeId" = ${employeeId} FOR UPDATE`;
+      const cur = await tx.hrSalaryProfile.findFirst({ where: { employeeId }, select: { baseSalarySatang: true, ssoEligible: true, taxId: true, personalDeductionJson: true, updatedAt: true } });
+      if (opts.expect && opts.expect.version !== (cur?.updatedAt.toISOString() ?? "")) return deny("STALE", SALARY_STALE_TH);
+      const baseSalarySatang = sent.baseSalarySatang ?? cur?.baseSalarySatang;
+      if (baseSalarySatang === undefined) return deny("BASE_SALARY_REQUIRED", BASE_SALARY_REQUIRED_TH);
+      const kept = deductionsOf(cur?.personalDeductionJson);
+      const r = await setSalaryProfile(ctx, {
+        employeeId,
+        baseSalarySatang,
+        ssoEligible: sent.ssoEligible ?? cur?.ssoEligible ?? true,
+        taxId: sent.taxId !== undefined ? sent.taxId?.trim() || null : (cur?.taxId ?? null),
+        deductions: { spouse: sent.spouse ?? kept.spouse, children: sent.children ?? kept.children },
+        ...(otHourlyRateSatang !== undefined ? { otHourlyRateSatang } : {}),
+      }, tx);
+      return { ok: true, profileId: r.id, employeeId };
+    }, { maxWait: 15_000, timeout: 30_000 });
   } catch (e) {
     if (e instanceof PayrollInputError) return deny(codeFromPrefix(PROFILE_CODES, e.message), e.message); // action โยน (หน้า error)
     throw e;
   }
+}
+export const SALARY_STALE_TH = "เงินเดือนของพนักงานคนนี้เพิ่งถูกแก้ — เปิดดูค่าใหม่แล้วทำอีกครั้ง";
+export const BASE_SALARY_REQUIRED_TH = "พนักงานคนนี้ยังไม่ได้ตั้งเงินเดือน — ต้องระบุเงินเดือนต่อเดือนด้วย";
+/** HRAPI-7 ▸ ค่าเดิมบนการ์ดยืนยัน (ด่านเดียวกับตัวเขียน · ไม่มีเลขผู้เสียภาษี) · ended = พ้นสภาพ (หน้าจอไม่มีฟอร์มให้) · draftPeriods = งวดร่างที่มีคนนี้ (ต้องคำนวณใหม่เอง) */
+export type SalaryProfileNow = { name: string; unitName: string | null; ended: boolean; exists: boolean; version: string; payType: string; baseSalarySatang: number | null; otHourlyRateSatang: number | null; ssoEligible: boolean; spouse: boolean; children: number; draftPeriods: string[] };
+export async function salaryProfileNowAs(ctx: Ctx, viewer: HrViewer, input: { employeeId: string }): Promise<Gated<SalaryProfileNow>> {
+  const no = actorRefusal(viewer);
+  if (no) return no;
+  if (!payCan(viewer, "hr.payroll.create")) return deny(GATE_CODE.forbidden);
+  const p = parseInput(z.object({ employeeId: ID }).strict(), input);
+  if (refusedBy(p)) return p;
+  const { employeeId } = p.data;
+  const g = await salaryProfileGate(ctx, viewer, employeeId);
+  if (g) return g;
+  const db = tenantDb(ctx);
+  const [emp, c, drafts] = await Promise.all([
+    db.hrEmployee.findFirst({ where: { id: employeeId }, select: { name: true, active: true, employmentStatus: true, unitId: true } }),
+    db.hrSalaryProfile.findFirst({ where: { employeeId }, select: { baseSalarySatang: true, otHourlyRateSatang: true, payType: true, ssoEligible: true, personalDeductionJson: true, updatedAt: true } }),
+    db.hrPayrollRun.findMany({ where: { status: "DRAFT", items: { some: { employeeId } } }, select: { periodKey: true }, orderBy: { periodKey: "asc" }, take: 12 }),
+  ]);
+  if (!emp) return deny(GATE_CODE.notFound);
+  const unit = emp.unitId ? await tenantDb({ tenantId: ctx.tenantId }).businessUnit.findFirst({ where: { id: emp.unitId, tenantId: ctx.tenantId }, select: { name: true } }) : null;
+  return {
+    ok: true, name: emp.name, unitName: unit?.name ?? null, ended: !emp.active || String(emp.employmentStatus) === "ENDED", exists: !!c, version: c?.updatedAt.toISOString() ?? "",
+    payType: String(c?.payType ?? "MONTHLY"), baseSalarySatang: c?.baseSalarySatang ?? null, otHourlyRateSatang: c?.otHourlyRateSatang ?? null, ssoEligible: c?.ssoEligible ?? true, ...deductionsOf(c?.personalDeductionJson), draftPeriods: drafts.map((d) => d.periodKey),
+  };
 }
 
 // ═══ รอบจ่าย ═══
@@ -169,9 +217,11 @@ export async function createPayrollRunAs(ctx: Ctx, viewer: HrViewer, input: z.in
 }
 
 const runIdInput = z.object({ runId: ID }).strict();
+/** HRAPI-7 ▸ (B6) สถานะ + ยอดที่คนยืนยันเห็น (payrollRunFactsAs) — บริการเทียบใต้ล็อกแถวรอบ · ไม่ส่ง = ไม่เทียบ */
+export type RunExpectOpts = { expect?: RunExpect };
 /** คำนวณร่างใหม่ — recomputeDraftRunAction · recomputeRunV2Action (viewer = สร้างชั่วโมงทำงานใหม่ของรอบรุ่น 2) */
 export const recomputePayrollRunInput = runIdInput;
-export async function recomputePayrollRunAs(ctx: Ctx, viewer: HrViewer, input: z.input<typeof runIdInput>): Promise<Gated<{ runId: string; note: string }>> {
+export async function recomputePayrollRunAs(ctx: Ctx, viewer: HrViewer, input: z.input<typeof runIdInput>, opts: RunExpectOpts = {}): Promise<Gated<{ runId: string; note: string }>> {
   const no = await runGate(viewer, ["hr.payroll.create"]);
   if (no) return no;
   const p = parseInput(runIdInput, input);
@@ -179,19 +229,19 @@ export async function recomputePayrollRunAs(ctx: Ctx, viewer: HrViewer, input: z
   if (!(await hrTargetOwned(ctx))) return deny(GATE_CODE.notFound);
   // อาร์กิวเมนต์ที่ 4 อ่านด้วย arguments[3] ในบริการ (ลายเซ็นคงเดิม) — แปลงชนิดแบบเดียวกับ recomputeRunV2Action · รอบรุ่น 1 ไม่อ่าน
   const fn = recomputeDraftRun as unknown as (c: Ctx, id: string, a: PayrollActor, o: RecomputeV2Opts) => ReturnType<typeof recomputeDraftRun>;
-  const r = await fn(ctx, p.data.runId, actorOf(viewer), { viewer });
+  const r = await fn(ctx, p.data.runId, actorOf(viewer), { viewer, ...opts });
   return r.ok ? { ok: true, runId: p.data.runId, note: r.note } : runFail(r.reason, (r as { code?: unknown }).code);
 }
 
 /** ลบร่าง — deleteDraftRunAction */
 export const deleteDraftPayrollRunInput = runIdInput;
-export async function deleteDraftPayrollRunAs(ctx: Ctx, viewer: HrViewer, input: z.input<typeof runIdInput>): Promise<Gated<{ runId: string }>> {
+export async function deleteDraftPayrollRunAs(ctx: Ctx, viewer: HrViewer, input: z.input<typeof runIdInput>, opts: RunExpectOpts = {}): Promise<Gated<{ runId: string }>> {
   const no = await runGate(viewer, ["hr.payroll.create"]);
   if (no) return no;
   const p = parseInput(runIdInput, input);
   if (refusedBy(p)) return p;
   if (!(await hrTargetOwned(ctx))) return deny(GATE_CODE.notFound);
-  const r = await deleteDraftRun(ctx, p.data.runId, actorOf(viewer));
+  const r = await deleteDraftRun(ctx, p.data.runId, actorOf(viewer), opts.expect);
   return r.ok ? { ok: true, runId: p.data.runId } : runFail(r.reason);
 }
 
@@ -234,7 +284,7 @@ export const payPayrollRunInput = z.object({
   yearChoice: z.enum(PAY_YEAR_CHOICES as unknown as ["recalculate", "pay_as_calculated"]).nullable().optional(),
   yearReason: z.string().max(500).nullable().optional(),
 }).strict();
-export async function payPayrollRunAs(ctx: Ctx, viewer: HrViewer, input: z.input<typeof payPayrollRunInput>): Promise<Gated<{ runId: string; note: string; code?: string; newRunId?: string }>> {
+export async function payPayrollRunAs(ctx: Ctx, viewer: HrViewer, input: z.input<typeof payPayrollRunInput>, opts: RunExpectOpts = {}): Promise<Gated<{ runId: string; note: string; code?: string; newRunId?: string }>> {
   const no = await runGate(viewer, ["hr.payroll.pay"]);
   if (no) return no;
   const p = parseInput(payPayrollRunInput, input);
@@ -247,6 +297,7 @@ export async function payPayrollRunAs(ctx: Ctx, viewer: HrViewer, input: z.input
     financeAccountId: financeAccountId || null,
     paidOn: paidOn ?? null,
     actor: actorOf(viewer),
+    ...(opts.expect ? { expect: opts.expect } : {}),
     ...(yearChoice ? { yearChoice, yearReason: yearReason ?? "", viewer } : {}),
   });
   if (!v2) await auditRunResult(ctx, viewer, "hr.payroll.pay", runId, r);
@@ -256,13 +307,13 @@ export async function payPayrollRunAs(ctx: Ctx, viewer: HrViewer, input: z.input
 
 /** กลับรายการ — reverseRunAction · reverseRunV2Action (ด่านเดียวกัน · บริการลงประวัติเองทั้งสำเร็จและปฏิเสธ) */
 export const reversePayrollRunInput = z.object({ runId: ID, reason: z.string().trim().nullable().optional() }).strict();
-export async function reversePayrollRunAs(ctx: Ctx, viewer: HrViewer, input: z.input<typeof reversePayrollRunInput>): Promise<Gated<{ runId: string; note: string }>> {
+export async function reversePayrollRunAs(ctx: Ctx, viewer: HrViewer, input: z.input<typeof reversePayrollRunInput>, opts: RunExpectOpts = {}): Promise<Gated<{ runId: string; note: string }>> {
   const no = await runGate(viewer, ["hr.payroll.reverse"]);
   if (no) return no;
   const p = parseInput(reversePayrollRunInput, input);
   if (refusedBy(p)) return p;
   if (!(await hrTargetOwned(ctx))) return deny(GATE_CODE.notFound);
-  const r = await reverseRun(ctx, p.data.runId, p.data.reason || undefined, actorOf(viewer));
+  const r = await reverseRun(ctx, p.data.runId, p.data.reason || undefined, actorOf(viewer), opts.expect ? { expect: opts.expect } : undefined);
   return r.ok ? { ok: true, runId: p.data.runId, note: r.note } : deny(r.code ?? "TX_FAILED", r.note);
 }
 
@@ -546,4 +597,96 @@ export async function payrollSettingsAs(ctx: Ctx, viewer: HrViewer): Promise<Gat
   if (!(await hrTargetOwned(ctx))) return deny(GATE_CODE.notFound);
   const [e, a] = await Promise.all([getPayrollEngine(ctx), getPayrollAccounting(ctx)]);
   return { ok: true, engineVersion: e.engineVersion, catCapBp: e.catCapBp, totalCapBp: e.totalCapBp, link: a.link, books: a.books.map((b) => ({ id: b.id, name: b.name })), bookId: a.bookId, linkedBookId: a.linkedBookId, payAccounts: a.payAccounts.map((x) => ({ id: x.id, name: x.name, type: x.type })), payFinanceAccountId: a.payFinanceAccountId };
+}
+
+// ═══ HRAPI-7 ▸ ข้อเท็จจริงของรอบ/ก่อนสร้างรอบ สำหรับการ์ดยืนยัน (อ่านอย่างเดียว · ด่าน = ผู้ดูเงินเดือน + ทุกสาขา เท่าปุ่มของรอบจ่าย) ═══
+const bkkDayOf = (d: Date): string => new Date(d.getTime() + 7 * 3_600_000).toISOString().slice(0, 10);
+/** สมุดที่รอบจะลง: รุ่น 1 = payrollV1BookOf (เชื่อมก่อน · ไม่เชื่อม = สมุดเล่มเดียวของร้าน) · รุ่น 2 = สมุดที่เชื่อมเท่านั้น */
+export type PayrollPosting = { bookId: string | null; bookName: string | null; link: string };
+async function postingOf(ctx: Ctx, engine: 1 | 2): Promise<PayrollPosting> {
+  const a = await getPayrollAccounting(ctx);
+  const bookId = engine === 1 ? (await payrollV1BookOf(ctx)).id : a.bookId;
+  return { bookId, bookName: bookId ? (a.books.find((b) => b.id === bookId)?.name ?? null) : null, link: a.link };
+}
+export type PayrollRunFacts = {
+  runId: string; periodKey: string; payDate: string; status: string; engine: 1 | 2; finalized: boolean; version: string;
+  netSatang: number; grossSatang: number; addSatang: number; deductSatang: number; ssoEmployeeSatang: number; ssoEmployerSatang: number; whtSatang: number;
+  count: number; digest: string; negative: number; partial: number; adjustments: number;
+  units: { name: string; count: number }[];
+  /** รายการบัญชีที่มีแล้ว: สมุดที่บันทึกไว้กับรอบ (รุ่น 2) · มีรายการบัญชีไหม */
+  booked: { id: string; name: string | null } | null; hasEntry: boolean;
+  /** สมุดที่จะลงถ้าอนุมัติตอนนี้ */
+  posting: PayrollPosting;
+  /** ผู้กระทำอยู่ในรอบนี้เอง / เคยสร้างหรือคำนวณรอบนี้ */
+  ownPay: boolean; madeByViewer: boolean;
+};
+export async function payrollRunFactsAs(ctx: Ctx, viewer: HrViewer, input: z.input<typeof runIdInput>): Promise<Gated<PayrollRunFacts>> {
+  const g = await payRead(ctx, viewer);
+  if (refusedBy(g)) return g;
+  const all = await branchGate(() => assertRunAllBranches(gateAuthOf(viewer)));
+  if (refusedBy(all)) return all;
+  const p = parseInput(runIdInput, input);
+  if (refusedBy(p)) return p;
+  const db = tenantDb(ctx);
+  const r = await db.hrPayrollRun.findFirst({ where: { id: p.data.runId }, include: { items: { select: { employeeId: true, grossSatang: true, addSatang: true, deductSatang: true, ssoEmployeeSatang: true, ssoEmployerSatang: true, whtSatang: true, netSatang: true, snapshotJson: true } } } });
+  if (!r) return deny(GATE_CODE.notFound);
+  const engine = (await runEngineVersion(ctx, r.id)) === 2 ? 2 : 1;
+  const [emps, adjustments, posting] = await Promise.all([
+    db.hrEmployee.findMany({ where: { id: { in: r.items.map((i) => i.employeeId) } }, select: { id: true, unitId: true, linkedUserId: true } }),
+    db.hrPayAdjustment.count({ where: { runId: r.id } }),
+    postingOf(ctx, engine),
+  ]);
+  const unitIds = [...new Set(emps.map((e) => e.unitId).filter((u): u is string => !!u))];
+  const tdb = tenantDb({ tenantId: ctx.tenantId });
+  const [names, book] = await Promise.all([
+    tdb.businessUnit.findMany({ where: { tenantId: ctx.tenantId, id: { in: unitIds } }, select: { id: true, name: true } }),
+    r.accountSystemId ? tdb.appSystem.findFirst({ where: { id: r.accountSystemId, type: "ACCOUNT" }, select: { name: true } }) : null,
+  ]);
+  const byUnit = new Map<string, number>();
+  for (const e of emps) { const n = names.find((u) => u.id === e.unitId)?.name ?? "ยังไม่ระบุสาขา"; byUnit.set(n, (byUnit.get(n) ?? 0) + 1); }
+  const steps = (r.stepsJson && typeof r.stepsJson === "object" && !Array.isArray(r.stepsJson) ? r.stepsJson : {}) as { makers?: unknown; finalized?: unknown };
+  const flagged = (f: string) => r.items.filter((i) => { const x = (i.snapshotJson as { flags?: unknown } | null)?.flags; return Array.isArray(x) && x.includes(f); }).length;
+  return {
+    ok: true, runId: r.id, periodKey: r.periodKey, payDate: bkkDayOf(r.payDate), status: String(r.status), engine, finalized: !!r.journalEntryId || steps.finalized === true,
+    // รอบไม่มี updatedAt ⇒ ตัวบอกว่า "ถูกทำอะไรไปแล้ว" แม้ยอดเท่าเดิม: หมายเหตุ (มีเวลาคำนวณใหม่) · ลายนิ้วมือข้อมูลนำเข้า · ผู้สร้างล่าสุด · รายการบัญชี
+    version: [r.note ?? "", r.inputDigest ?? "", r.createdById ?? "", r.journalEntryId ?? "", r.accountSystemId ?? ""].join("|"),
+    netSatang: r.totalNetSatang, grossSatang: r.totalGrossSatang, addSatang: r.totalAddSatang, deductSatang: r.totalDeductSatang, ssoEmployeeSatang: r.totalSsoEmployeeSatang, ssoEmployerSatang: r.totalSsoEmployerSatang, whtSatang: r.totalWhtSatang,
+    count: r.items.length, digest: payrollItemsDigest(r.items), negative: r.items.filter((i) => i.netSatang < 0).length, partial: flagged("PARTIAL_MONTH"), adjustments,
+    units: [...byUnit].map(([name, count]) => ({ name, count })).sort((a, b) => b.count - a.count || (a.name < b.name ? -1 : 1)),
+    booked: r.accountSystemId ? { id: r.accountSystemId, name: book?.name ?? null } : null, hasEntry: !!r.journalEntryId, posting,
+    ownPay: emps.some((e) => e.linkedUserId === viewer.userId), madeByViewer: r.createdById === viewer.userId || (Array.isArray(steps.makers) && steps.makers.includes(viewer.userId)),
+  };
+}
+
+/** สิ่งที่จะเข้ารอบของงวดนี้ถ้าสร้างตอนนี้ (ยังไม่คิดภาษี/ประกันสังคม/สุทธิ — บริการคิดตอนสร้างเท่านั้น) */
+export type PayrollPeriodFacts = { engine: 1 | 2; liveRun: { status: string } | null; people: number; baseSatang: number; addSatang: number; deductSatang: number; pendingAdjustments: number; noProfile: string[]; excluded: { name: string; reason: string }[]; draftPeriods: string[]; version: string };
+export async function payrollPeriodFactsAs(ctx: Ctx, viewer: HrViewer, input: { periodKey: string }): Promise<Gated<PayrollPeriodFacts>> {
+  const g = await payRead(ctx, viewer);
+  if (refusedBy(g)) return g;
+  const all = await branchGate(() => assertRunAllBranches(gateAuthOf(viewer)));
+  if (refusedBy(all)) return all;
+  const p = parseInput(payrollRunExclusionsInput, input);
+  if (refusedBy(p)) return p;
+  const { periodKey } = p.data;
+  const db = tenantDb(ctx);
+  const [engine, live, profiles, exclusions, adjs, actives, drafts] = await Promise.all([
+    getPayrollEngine(ctx),
+    db.hrPayrollRun.findFirst({ where: { periodKey, status: { not: "REVERSED" } }, select: { status: true } }),
+    db.hrSalaryProfile.findMany({ select: { employeeId: true, baseSalarySatang: true, payType: true, updatedAt: true }, orderBy: { employeeId: "asc" } }),
+    runExclusions(ctx, periodKey),
+    db.hrPayAdjustment.findMany({ where: { periodKey, runId: null, status: { in: ["APPROVED", "PENDING"] } }, select: { id: true, employeeId: true, kind: true, amountSatang: true, status: true }, orderBy: { id: "asc" } }),
+    db.hrEmployee.findMany({ where: { active: true }, select: { id: true, name: true }, orderBy: { name: "asc" }, take: 5000 }),
+    db.hrPayrollRun.findMany({ where: { status: "DRAFT" }, select: { periodKey: true }, orderBy: { periodKey: "asc" }, take: 12 }),
+  ]);
+  const out = new Set(exclusions.map((x) => x.employeeId));
+  const inRun = profiles.filter((x) => !out.has(x.employeeId));
+  const ids = new Set(inRun.map((x) => x.employeeId));
+  const has = new Set(profiles.map((x) => x.employeeId));
+  const mine = adjs.filter((a) => a.status === "APPROVED" && ids.has(a.employeeId));
+  const sum = (minus: boolean) => mine.filter((a) => ["DEDUCTION", "ADVANCE"].includes(String(a.kind)) === minus).reduce((s, a) => s + a.amountSatang, 0);
+  return {
+    ok: true, engine: engine.engineVersion, liveRun: live ? { status: String(live.status) } : null, people: inRun.length, baseSatang: inRun.reduce((s, x) => s + x.baseSalarySatang, 0), addSatang: sum(false), deductSatang: sum(true),
+    pendingAdjustments: adjs.filter((a) => a.status === "PENDING" && ids.has(a.employeeId)).length, noProfile: actives.filter((e) => !has.has(e.id)).map((e) => e.name), excluded: exclusions.map((x) => ({ name: x.name, reason: x.reason })), draftPeriods: drafts.map((d) => d.periodKey),
+    version: JSON.stringify([inRun.map((x) => [x.employeeId, x.updatedAt.toISOString()]), adjs.map((a) => [a.id, a.status, a.amountSatang])]),
+  };
 }

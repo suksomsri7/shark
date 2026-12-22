@@ -10,7 +10,7 @@ import { accrualAmountsV2, payrollAccrualDay, paidOnOk, REFUND_OF_PREFIX, refund
 import { logOps } from "@/lib/core/ops"; // HR H0.6 ▸ OQ-8: กลับ JV ล้ม = WARN id + รหัสเท่านั้น ◂
 import { writeAudit } from "@/lib/core/audit"; // HF-HR-0 ▸ รอบ 5c (F1): ประวัติการลบรายการเงิน (ตัวเดียวกับ hr/service.ts) ◂
 import { bkkParts } from "./service"; // H0.1 ▸ CR14: เวลาไทยจากตัวช่วยกลางของ HR (ไม่บวก +7 เองซ้ำ) ◂
-import { payrollItemsDigest, PAYROLL_DIGEST_SELECT } from "./payroll-digest";
+import { payrollItemsDigest, PAYROLL_DIGEST_SELECT, type PayrollDigestItem } from "./payroll-digest";
 import { bindWorkEntriesToRunInTx, workEntriesApproveCheckInTx, WE_TEXT } from "./work-entries"; // HR H3.1 ▸ ด่านอนุมัติรอบรุ่น 2 + แช่แข็งชั่วโมงทำงาน ◂
 import { type HrScope } from "./scope"; // HR H1.1 ▸ ขอบเขตสาขาของตัวอ่านรายการเพิ่ม/หัก ◂ // HR PRIV-2 ▸ scopedEmployeeIds → payScopeEmployeeIds ◂ // H0.1 ▸ CR16: ลายนิ้วมือแถวพนักงาน (โมดูลกลาง ไม่ใช่ "use server") ◂
 import type { StockAdjustmentSource } from "./stock-charge"; // HR H4.6 ▸ ชนิดของแหล่งที่มา (type ล้วน — ไม่มีวงโหลด) ◂
@@ -92,21 +92,23 @@ function payTypeData(input: SetSalaryProfileInput): { payType?: "MONTHLY" | "DAI
   };
 }
 
-export async function setSalaryProfile(ctx: Ctx, input: SetSalaryProfileInput): Promise<{ id: string }> {
+/** `tx` (HRAPI-7) = ธุรกรรมของผู้เรียกที่ล็อกแถวโปรไฟล์อยู่ (setSalaryProfileAs) — ไม่ส่ง = ทางเดิมทุกอย่าง */
+export async function setSalaryProfile(ctx: Ctx, input: SetSalaryProfileInput, tx?: Prisma.TransactionClient): Promise<{ id: string }> {
+  const db = (tx ?? tenantDb(ctx)) as unknown as Prisma.TransactionClient; // HRAPI-7 ◂
   const payTypeFields = payTypeData(input); // HR H1.1 ▸ ตรวจก่อนอ่าน/เขียนอะไร ◂
-  const otRateFields = await otRateData(ctx, input); // HR H2.9 ▸ #18 ตรวจก่อนเขียน (ต่ำกว่ากฎหมาย/ไม่ใช่จำนวนเต็มบวก = PayrollInputError ไม่มีแถวถูกเขียน) ◂
+  const otRateFields = await otRateData(ctx, input, db); // HR H2.9 ▸ #18 ตรวจก่อนเขียน (ต่ำกว่ากฎหมาย/ไม่ใช่จำนวนเต็มบวก = PayrollInputError ไม่มีแถวถูกเขียน) ◂
   const deductionJson = {
     spouse: input.deductions?.spouse ?? false,
     children: Math.max(0, input.deductions?.children ?? 0),
   } as Prisma.InputJsonValue;
 
-  const existing = await tenantDb(ctx).hrSalaryProfile.findFirst({
+  const existing = await db.hrSalaryProfile.findFirst({
     where: { systemId: ctx.systemId, employeeId: input.employeeId },
     select: { id: true },
   });
 
   if (existing) {
-    await tenantDb(ctx).hrSalaryProfile.update({
+    await db.hrSalaryProfile.update({
       where: { id: existing.id },
       data: {
         baseSalarySatang: input.baseSalarySatang,
@@ -120,7 +122,7 @@ export async function setSalaryProfile(ctx: Ctx, input: SetSalaryProfileInput): 
     return { id: existing.id };
   }
 
-  const created = await tenantDb(ctx).hrSalaryProfile.create({
+  const created = await db.hrSalaryProfile.create({
     data: {
       tenantId: ctx.tenantId,
       systemId: ctx.systemId,
@@ -139,12 +141,12 @@ export async function setSalaryProfile(ctx: Ctx, input: SetSalaryProfileInput): 
 
 // HR H2.9 ▸ #18 (REVIEW #18 · Q12): อัตรา OT ที่ตั้งเองต้องเป็นจำนวนเต็มสตางค์ > 0 และไม่ต่ำกว่า 1.5 เท่าของค่าจ้างต่อชั่วโมงตามกฎหมาย
 //   (otLegalRateFloor ของรูปแบบค่าจ้างหลังบันทึก · ตาราง OT ที่ ACTIVE วันนี้ หรือค่าตั้งต้น) · ไม่มีค่าจ้างฐาน (เพดานไม่รู้) = รับค่าบวกใด ๆ
-async function otRateData(ctx: Ctx, input: SetSalaryProfileInput): Promise<{ otHourlyRateSatang?: number | null }> {
+async function otRateData(ctx: Ctx, input: SetSalaryProfileInput, db: Prisma.TransactionClient): Promise<{ otHourlyRateSatang?: number | null }> {
   const given = Object.prototype.hasOwnProperty.call(input, "otHourlyRateSatang") && input.otHourlyRateSatang !== undefined;
   const v = input.otHourlyRateSatang;
   if (given && v === null) return { otHourlyRateSatang: null };
   if (given && (!posInt(v) || v > 2_147_483_647)) throw new PayrollInputError(OT_TEXT.rateBad);
-  const cur = await tenantDb(ctx).hrSalaryProfile.findFirst({ where: { systemId: ctx.systemId, employeeId: input.employeeId }, select: { payType: true, dailyRateSatang: true, hourlyRateSatang: true, otHourlyRateSatang: true } });
+  const cur = await db.hrSalaryProfile.findFirst({ where: { systemId: ctx.systemId, employeeId: input.employeeId }, select: { payType: true, dailyRateSatang: true, hourlyRateSatang: true, otHourlyRateSatang: true } });
   // r2.1b: ทุกการบันทึก (ขึ้นเงินเดือน · เปลี่ยนรูปแบบค่าจ้าง · มีหรือไม่มีช่อง OT) ตรวจอัตราที่ตั้งไว้กับเพดานใหม่ — ต่ำกว่า/ไม่มีฐาน ⇒ ปฏิเสธ (ไม่ล้างเอง)
   const rate = given ? (v as number) : (cur?.otHourlyRateSatang ?? null);
   if (rate === null) return {};
@@ -864,6 +866,20 @@ async function runActual(tx: Prisma.TransactionClient, ctx: Ctx, cur: LockedRun)
   return { net: cur.totalNetSatang, items: items.length, gross: cur.totalGrossSatang, digest: payrollItemsDigest(items) };
 }
 
+// HRAPI-7 ▸ (B6) ยอดของรอบที่คนยืนยันเห็น — ลบร่าง · คำนวณใหม่ · จ่าย · กลับรายการ เทียบใต้ล็อกแถวรอบในธุรกรรมเดียวกับการเขียน · ไม่ส่ง = ไม่เทียบ (หน้าจอ/ผู้เรียกเดิมไม่เปลี่ยน)
+//   อ่านแถวด้วย SQL ที่ผูกร้าน + ระบบ HR เอง (tx ของการจ่าย/กลับรายการอาจเปิดบนขอบเขตของสมุดบัญชี) · คืนตัวเลขจริงเมื่อไม่ตรง · null = ตรง ◂
+export type RunExpect = { status: string; totalNetSatang: number; itemCount: number; itemsDigest: string };
+async function runStaleInTx(tx: Prisma.TransactionClient, ctx: Ctx, cur: LockedRun, expect: RunExpect | undefined): Promise<RunActual | null> {
+  if (expect === undefined) return null;
+  const rows = await tx.$queryRaw<PayrollDigestItem[]>`
+    SELECT "employeeId", "grossSatang", "addSatang", "deductSatang", "ssoEmployeeSatang", "ssoEmployerSatang", "whtSatang", "netSatang"
+    FROM "HrPayrollItem" WHERE "tenantId" = ${ctx.tenantId} AND "systemId" = ${ctx.systemId} AND "runId" = ${cur.id}`;
+  const actual = { net: cur.totalNetSatang, items: rows.length, gross: cur.totalGrossSatang, digest: payrollItemsDigest(rows) };
+  return cur.status === expect.status && actual.net === expect.totalNetSatang && actual.items === expect.itemCount && actual.digest === expect.itemsDigest ? null : actual;
+}
+const seenOf = (e: RunExpect | undefined): RunSeen => (e ? { net: e.totalNetSatang, items: e.itemCount, digest: e.itemsDigest } : null);
+// ◂ HRAPI-7
+
 async function auditRefusal(ctx: Ctx, actor: PayrollActor | undefined, action: string, runId: string, refused: RunRefused, seen: RunSeen): Promise<void> {
   await writeAudit({
     tenantId: ctx.tenantId,
@@ -888,7 +904,7 @@ function bkkStamp(at: Date): string {
  * ลบรอบร่าง (ใบ H0.1 R2) — เฉพาะ DRAFT ที่ยังไม่มี JV · รายการเพิ่ม/หักที่ผูกอยู่กลับเป็น "ยังไม่เข้ารอบ" (สถานะคงเดิม) ·
  * ลบแถวพนักงานของรอบ + ตัวรอบ ⇒ สร้างรอบของงวดนี้ใหม่ได้ (และดึงรายการเหล่านั้นกลับเข้ารอบใหม่) · ประวัติ `hr.payroll.delete_draft`
  */
-export async function deleteDraftRun(ctx: Ctx, runId: string, actor: PayrollActor): Promise<{ ok: true } | { ok: false; reason: string }> {
+export async function deleteDraftRun(ctx: Ctx, runId: string, actor: PayrollActor, expect?: RunExpect /* HRAPI-7 ◂ */): Promise<{ ok: true } | { ok: false; reason: string }> {
   const id = typeof runId === "string" ? runId.trim() : "";
   if (!id) return { ok: false, reason: RUN_NOT_FOUND };
   const scope = { tenantId: ctx.tenantId, systemId: ctx.systemId };
@@ -904,6 +920,7 @@ export async function deleteDraftRun(ctx: Ctx, runId: string, actor: PayrollActo
       if (!cur || cur.periodKey !== pre.periodKey) return { ok: false as const, reason: RUN_CHANGED };
       if (cur.status !== "DRAFT") return { ok: false as const, reason: DELETE_ONLY_DRAFT, refused: { code: "NOT_DRAFT" as const, actual: await runActual(tx, ctx, cur) } };
       if (cur.journalEntryId) return { ok: false as const, reason: DRAFT_HAS_JV, refused: { code: "DRAFT_HAS_JV" as const, actual: await runActual(tx, ctx, cur) } };
+      { const stale = await runStaleInTx(tx, ctx, cur, expect); if (stale) return { ok: false as const, reason: RUN_CHANGED, refused: { code: "STALE" as const, actual: stale } }; } // HRAPI-7 ◂
 
       const itemCount = await tx.hrPayrollItem.count({ where: { ...scope, runId: id } });
       const bound = await tx.hrPayAdjustment.findMany({ where: { ...scope, runId: id }, select: { id: true }, orderBy: { id: "asc" } });
@@ -925,7 +942,7 @@ export async function deleteDraftRun(ctx: Ctx, runId: string, actor: PayrollActo
     throw e;
   }
   if (!res.ok) {
-    if (res.refused) await auditRefusal(ctx, actor, "hr.payroll.delete_draft.refused", id, res.refused, null); // CR19
+    if (res.refused) await auditRefusal(ctx, actor, "hr.payroll.delete_draft.refused", id, res.refused, seenOf(expect)); // CR19
     return { ok: false, reason: res.reason };
   }
   await writeAudit({
@@ -1046,6 +1063,8 @@ export async function recomputeDraftRun(ctx: Ctx, runId: string, actor: PayrollA
   if (!id) return { ok: false, reason: RUN_NOT_FOUND };
   // eslint-disable-next-line prefer-rest-params -- HR H3.4 ▸ R5: อาร์กิวเมนต์ที่ 4 ({viewer, now}) ของรอบรุ่น 2 — ลายเซ็นเดิมคงทุกไบต์ ◂
   if ((await runEngineVersion(ctx, id)) === 2) return recomputeDraftRunV2(ctx, id, actor, ((arguments as unknown as unknown[])[3] ?? {}) as RecomputeV2Opts); // HR H3.4 ◂
+  // eslint-disable-next-line prefer-rest-params -- HRAPI-7 ▸ `expect` ของรอบรุ่น 1 มาทางอาร์กิวเมนต์ที่ 4 เดียวกัน (ลายเซ็นเดิมคงทุกไบต์) ◂
+  const expect = (((arguments as unknown as unknown[])[3] ?? {}) as RecomputeV2Opts).expect; // HRAPI-7 ◂
   const scope = { tenantId: ctx.tenantId, systemId: ctx.systemId };
   type Snap = { totalAddSatang: number; totalDeductSatang: number; totalNetSatang: number; itemCount: number };
   let res: { ok: true; note: string; before: Snap; after: Snap } | { ok: false; reason: string; refused?: RunRefused };
@@ -1060,6 +1079,7 @@ export async function recomputeDraftRun(ctx: Ctx, runId: string, actor: PayrollA
       if (!cur || cur.periodKey !== pre.periodKey) return { ok: false as const, reason: RUN_CHANGED };
       if (cur.status !== "DRAFT") return { ok: false as const, reason: RECOMPUTE_ONLY_DRAFT, refused: { code: "NOT_DRAFT" as const, actual: await runActual(tx, ctx, cur) } };
       if (cur.journalEntryId) return { ok: false as const, reason: DRAFT_HAS_JV, refused: { code: "DRAFT_HAS_JV" as const, actual: await runActual(tx, ctx, cur) } };
+      { const stale = await runStaleInTx(tx, ctx, cur, expect); if (stale) return { ok: false as const, reason: RUN_CHANGED, refused: { code: "STALE" as const, actual: stale } }; } // HRAPI-7 ◂
 
       const note = `คำนวณใหม่ ${bkkStamp(new Date())}`;
       const r = await rebuildDraftRun(tx, ctx, cur, note);
@@ -1071,7 +1091,7 @@ export async function recomputeDraftRun(ctx: Ctx, runId: string, actor: PayrollA
     throw e;
   }
   if (!res.ok) {
-    if (res.refused) await auditRefusal(ctx, actor, "hr.payroll.recompute.refused", id, res.refused, null); // CR19
+    if (res.refused) await auditRefusal(ctx, actor, "hr.payroll.recompute.refused", id, res.refused, seenOf(expect)); // CR19
     return { ok: false, reason: res.reason };
   }
   await writeAudit({
@@ -1285,7 +1305,7 @@ export async function reverseRun(
   reason?: string,
   actor?: PayrollActor,
   /** TAXOPT-REVIEW ข้อ 8 ▸ onlyApproved = กลับได้เฉพาะรอบที่ยัง APPROVED (ตรวจใต้ล็อกแถว · PAID = BAD_STATUS) — ทาง "คำนวณใหม่" ของขั้นจ่ายข้ามปี ◂ */
-  rOpts?: { onlyApproved?: boolean },
+  rOpts?: { onlyApproved?: boolean; /** HRAPI-7 ◂ */ expect?: RunExpect },
 ): Promise<{ ok: boolean; note: string; code?: ReverseRefusalCode }> {
   const id = typeof runId === "string" ? runId.trim() : "";
   { const h37 = id ? await reverseRunH37(ctx, id, reason, actor, rOpts) : null; if (h37) return h37; } // HR H3.7 ▸ รอบที่ลงบัญชีแบบ 2 ขั้น (สมุดที่บันทึกไว้) · รอบรุ่น 2 ที่ไม่ได้ลงบัญชี (Q1) ◂
@@ -1311,6 +1331,7 @@ export async function reverseRun(
     if (!cur.journalEntryId) return { ok: false, code: "NO_JV" };
     if (cur.status !== "APPROVED" && cur.status !== "PAID") return { ok: false, code: "BAD_STATUS" };
     if (rOpts?.onlyApproved && cur.status !== "APPROVED") return { ok: false, code: "BAD_STATUS" }; // TAXOPT-REVIEW ข้อ 8 ◂
+    if (await runStaleInTx(tx, ctx, cur, rOpts?.expect)) return { ok: false, code: "STALE" }; // HRAPI-7 ◂
     const claimed = await tx.$executeRaw`
       UPDATE "HrPayrollRun"
       SET "status" = 'REVERSED'::"PayrollRunStatus", "reversedAt" = (now() AT TIME ZONE 'UTC'), "reversedById" = ${actor?.userId ?? null},
@@ -1389,12 +1410,17 @@ export async function reverseRun(
 //   ผู้บริโภค: คอมมิชชัน CRM (`crm-bridges/commissions.ts#onPayrollPaid`) — APPROVED → PAID ของรายการที่อยู่ในรอบนี้
 //   🔴 tenantDb().$transaction (ไม่ import prisma ดิบ — ratchet F5.1 เต็มเพดาน) · tx ของ client ที่ $extends ส่งเข้า emitOutbox
 //      ได้ทางชนิดเท่านั้น (runtime มี outboxEvent ครบ และ OutboxEvent อยู่ในทะเบียน scope แบบ tenant)
-export async function markPaid(ctx: Ctx, runId: string): Promise<{ ok: boolean; note: string }> {
+export async function markPaid(ctx: Ctx, runId: string, expect?: RunExpect /* HRAPI-7 ◂ */): Promise<{ ok: boolean; note: string; code?: string }> {
   if ((await runEngineVersion(ctx, runId)) === 2) return markPaidV2(ctx, runId); // HR H3.4 ◂ fix r3 H1: รอบรุ่น 2 จ่ายได้เมื่อปิดงานแล้ว (ตรวจใต้ล็อกงวด)
   const paid = await tenantDb(ctx).$transaction(async (tx) => {
     // HR H2.5 r3 ▸ ล็อกงวดก่อนเปลี่ยนสถานะ (คีย์เดียวกับคิดผลการลงเวลาใหม่) ◂
     const per = await tx.hrPayrollRun.findFirst({ where: { id: runId, tenantId: ctx.tenantId, systemId: ctx.systemId }, select: { periodKey: true } }); // HR H2.5 r3 ◂
     if (per) await lockRunPeriod(tx as unknown as Prisma.TransactionClient, ctx, per.periodKey); // HR H2.5 r3 ◂
+    if (expect) { // HRAPI-7 ▸ เทียบยอดที่คนเห็นใต้ล็อกแถวรอบ (หน้าจอไม่ส่ง = ไม่เข้าทางนี้) ◂
+      const cur = await lockRunRow(tx as unknown as Prisma.TransactionClient, ctx, runId);
+      if (cur?.status === "PAID") return "PAID" as const;
+      if (cur && cur.status === "APPROVED" && (await runStaleInTx(tx as unknown as Prisma.TransactionClient, ctx, cur, expect))) return "STALE" as const;
+    }
     const upd = await tx.hrPayrollRun.updateMany({
       where: { id: runId, tenantId: ctx.tenantId, systemId: ctx.systemId, status: "APPROVED" },
       data: { status: "PAID" },
@@ -1410,6 +1436,8 @@ export async function markPaid(ctx: Ctx, runId: string): Promise<{ ok: boolean; 
     });
     return true;
   });
+  if (paid === "STALE") return { ok: false, note: RUN_CHANGED, code: "STALE" }; // HRAPI-7 ◂
+  if (paid === "PAID") return { ok: false, note: H37_TEXT.alreadyPaid, code: "ALREADY_PAID" }; // HRAPI-7 ◂
   if (!paid) return { ok: false, note: "ต้องอนุมัติรอบก่อนจึงจ่ายได้" };
   return { ok: true, note: "บันทึกจ่ายเงินเดือนแล้ว" };
 }
@@ -1826,7 +1854,7 @@ const REVERSE_OK_JV_SKIPPED = "กลับรายการเงินเด�
 // รอคิวล็อกงวดได้ (10 คนกดพร้อมกัน = ต่อคิว) · เพดานกว้างกว่าทางอื่นเพราะกลับ JV อยู่ใน tx เดียวกัน
 const REVERSE_TX_OPTS = { maxWait: 20_000, timeout: 120_000 } as const;
 
-export type ReverseRefusalCode = "NOT_FOUND" | "ALREADY_REVERSED" | "NO_JV" | "BAD_STATUS" | "JV_REVERSE_FAILED" | "TX_FAILED";
+export type ReverseRefusalCode = "NOT_FOUND" | "ALREADY_REVERSED" | "NO_JV" | "BAD_STATUS" | "JV_REVERSE_FAILED" | "TX_FAILED" | "STALE"; // HRAPI-7 ▸ + STALE ◂
 const REVERSE_TEXT: Record<ReverseRefusalCode, string> = {
   NOT_FOUND: RUN_NOT_FOUND,
   ALREADY_REVERSED: REVERSE_ALREADY,
@@ -1834,6 +1862,7 @@ const REVERSE_TEXT: Record<ReverseRefusalCode, string> = {
   BAD_STATUS: REVERSE_BAD_STATUS,
   JV_REVERSE_FAILED: REVERSE_JV_FAILED,
   TX_FAILED: REVERSE_TX_FAILED,
+  STALE: RUN_CHANGED, // HRAPI-7 ◂
 };
 
 type ReverseOutcome =
@@ -2505,6 +2534,7 @@ export type Run2Code =
   | "NO" | "PERIOD" | "PAYDATE" | "ENGINE_V1" | "BUILD" | "DUPLICATE" | "LEGACY" | "LAW_MISSING" | "LAW_AMBIGUOUS" | "LAW_BAD_DAY" | "NO_PROFILE" | "VARIABLE_PAY"
   | "WORK_ENTRIES" | "OT_OPEN" | "ATTENDANCE_STALE" | "ATTENDANCE_SYNC" | "ATTENDANCE_LOCK" | "YTD_DRAFT" | "NO_RATE" | "LAW" | "BIND" | "NOT_FOUND" | "NOT_DRAFT" | "DRAFT_HAS_JV"
   | "OPENING_OVERLAP" // HR H3.4-YTD ▸ R5c ◂
+  | "STALE" // HRAPI-7 ▸ ยอดที่คนยืนยันเห็นไม่ตรงกับรอบแล้ว ◂
   | "RUN_LIMIT"; // HR MONEY-2 ▸ R4: ยอดของรอบ/บรรทัดบัญชีเกิน int4 ◂
 class Run2Refusal extends Error {
   constructor(readonly code: Run2Code, message: string) {
@@ -2866,7 +2896,7 @@ export async function runEngineVersion(ctx: Ctx, runId: string): Promise<number 
   const r = await tenantDb(ctx).hrPayrollRun.findFirst({ where: { id: runId.trim(), tenantId: ctx.tenantId, systemId: ctx.systemId }, select: { engineVersion: true, inputDigest: true } });
   return r ? (r.engineVersion === 2 && !r.inputDigest ? 1 : r.engineVersion) : null;
 }
-export type RecomputeV2Opts = { viewer?: Run2Viewer; now?: Date };
+export type RecomputeV2Opts = { viewer?: Run2Viewer; now?: Date; /** HRAPI-7 ◂ */ expect?: RunExpect };
 /** R5 ดึงข้อมูลใหม่ของรอบร่างรุ่น 2 = สร้างซ้ำบนรอบเดิม · ผู้กดเป็น "ผู้สร้าง" คนใหม่ · ล้างขั้นยืนยันสาขา */
 async function recomputeDraftRunV2(ctx: Ctx, id: string, actor: PayrollActor, opts: RecomputeV2Opts): Promise<{ ok: true; note: string } | { ok: false; reason: string; code?: Run2Code }> {
   const scope = { tenantId: ctx.tenantId, systemId: ctx.systemId };
@@ -2888,6 +2918,7 @@ async function recomputeDraftRunV2(ctx: Ctx, id: string, actor: PayrollActor, op
       if (!cur || cur.periodKey !== pre.periodKey) throw new Run2Refusal("NOT_FOUND", RUN_CHANGED);
       if (cur.status !== "DRAFT") throw new Run2Refusal("NOT_DRAFT", RECOMPUTE_ONLY_DRAFT);
       if (cur.journalEntryId) throw new Run2Refusal("DRAFT_HAS_JV", DRAFT_HAS_JV);
+      if (await runStaleInTx(tx, ctx, cur, opts.expect)) throw new Run2Refusal("STALE", RUN_CHANGED); // HRAPI-7 ◂
       const r = await rebuildRunV2InTx(tx, ctx, cur, actor?.userId ?? null);
       before = r.before;
       after = r.after;
@@ -3552,6 +3583,8 @@ export type MarkPaidRunOpts = {
   yearReason?: string | null;
   /** TAXOPT F3 ▸ ผู้ดู (สิทธิ์สร้างรอบ) — ใช้เมื่อ yearChoice = recalculate (สร้างรอบใหม่ของงวดเดิม) ◂ */
   viewer?: Run2Viewer;
+  /** HRAPI-7 ▸ ยอดที่คนยืนยันเห็น — เทียบใต้ล็อกแถวรอบในธุรกรรมของการจ่าย (และของการกลับรอบเมื่อ yearChoice = recalculate) · ไม่ส่ง = ไม่เทียบ ◂ */
+  expect?: RunExpect;
   /** tests only */ now?: Date;
 };
 // ─────────── TAXOPT F3 · รอบที่จ่ายจริงในปีภาษีอื่น ───────────
@@ -3583,7 +3616,7 @@ const taxYearOfDay = (day: string): number => Number(day.slice(0, 4));
 export async function markPaidRun(ctx: Ctx, runId: string, opts: MarkPaidRunOpts = {}): Promise<{ ok: boolean; note: string; code?: string }> {
   const id = typeof runId === "string" ? runId.trim() : "";
   const v = id ? await runEngineVersion(ctx, id) : null;
-  if (v !== 2) return markPaid(ctx, id);
+  if (v !== 2) return markPaid(ctx, id, opts.expect); // HRAPI-7 ▸ + expect ◂
   // fix r1 F1: the book is decided UNDER the period lock + row lock — a pay that read "no book" while finalize held the lock re-reads it and
   //   switches to the booked path (at most once: the book of a finalized run never changes)
   for (let attempt = 0; attempt < 2; attempt += 1) {
@@ -3608,6 +3641,7 @@ export async function markPaidRun(ctx: Ctx, runId: string, opts: MarkPaidRunOpts
         const cur = await lockRunRow(tx, ctx, id);
         if (cur?.status === "PAID") return "PAID" as const;
         if (!cur || cur.status !== "APPROVED") return "NO" as const;
+        if (await runStaleInTx(tx, ctx, cur, opts.expect)) return "STALE" as const; // HRAPI-7 ◂
         if (!(await runFinalizedInTx(tx, ctx, id))) return "POSTING" as const;
         if ((await tx.$queryRaw<{ a: string | null }[]>`SELECT "accountSystemId" AS "a" FROM "HrPayrollRun" WHERE "id" = ${id} AND "tenantId" = ${ctx.tenantId} AND "systemId" = ${ctx.systemId}`)[0]?.a) return "BOOKED" as const;
         const upd = nbKeep
@@ -3623,6 +3657,7 @@ export async function markPaidRun(ctx: Ctx, runId: string, opts: MarkPaidRunOpts
       }, H34_TX);
       if (r === "BOOKED") continue;
       if (r === "PAID") return { ok: false, note: H37_TEXT.alreadyPaid, code: "ALREADY_PAID" };
+      if (r === "STALE") return { ok: false, note: RUN_CHANGED, code: "STALE" }; // HRAPI-7 ◂
       if (r === "POSTING") return { ok: false, note: RUN2_TEXT.posting, code: "POSTING" };
       if (r !== "OK") return { ok: false, note: H37_NOT_APPROVED, code: "NOT_APPROVED" };
       if (nbKeep) // TAXOPT-REVIEW ข้อ 13 ▸ (ข) ของรอบที่ไม่มีสมุด: เหตุผล + ผู้กดจริง + วันจ่ายตามแผนเดิม ◂
@@ -3646,7 +3681,7 @@ async function markPaidBookedH37(ctx: Ctx, id: string, periodKey: string, book: 
   const gate = await payYearGate(ctx, id, periodKey, paidOn, opts);
   if ("stop" in gate) return gate.stop;
   const yearKeep = gate.keep;
-  let r: "OK" | "NO" | "POSTING" | "PAID";
+  let r: "OK" | "NO" | "POSTING" | "PAID" | "STALE"; // HRAPI-7 ▸ + STALE ◂
   try {
     r = await tenantDb({ tenantId: ctx.tenantId, systemId: book }).$transaction(async (t) => {
       const tx = t as unknown as Prisma.TransactionClient;
@@ -3654,6 +3689,7 @@ async function markPaidBookedH37(ctx: Ctx, id: string, periodKey: string, book: 
       const cur = await lockRunRow(tx, ctx, id);
       if (cur?.status === "PAID") return "PAID" as const;
       if (!cur || cur.status !== "APPROVED") return "NO" as const;
+      if (await runStaleInTx(tx, ctx, cur, opts.expect)) return "STALE" as const; // HRAPI-7 ◂
       if (!(await runFinalizedInTx(tx, ctx, id))) return "POSTING" as const;
       const rec = await tx.$queryRaw<{ a: string | null }[]>`SELECT "accountSystemId" AS "a" FROM "HrPayrollRun" WHERE "id" = ${id} AND "tenantId" = ${ctx.tenantId} AND "systemId" = ${ctx.systemId}`;
       if (rec[0]?.a !== book) throw new H37Refusal("POST_FAILED", H37_NOT_APPROVED);
@@ -3677,6 +3713,7 @@ async function markPaidBookedH37(ctx: Ctx, id: string, periodKey: string, book: 
     throw e;
   }
   if (r === "PAID") return { ok: false, note: H37_TEXT.alreadyPaid, code: "ALREADY_PAID" };
+  if (r === "STALE") return { ok: false, note: RUN_CHANGED, code: "STALE" }; // HRAPI-7 ◂
   if (r === "POSTING") return { ok: false, note: RUN2_TEXT.posting, code: "POSTING" };
   if (r !== "OK") return { ok: false, note: H37_NOT_APPROVED, code: "NOT_APPROVED" };
   if (yearKeep) // TAXOPT F3 ▸ (ข) จ่ายตามที่คำนวณไว้: เหตุผล + ผู้กดจริง ◂
@@ -3718,7 +3755,7 @@ async function recalcRunForPayYear(ctx: Ctx, id: string, periodKey: string, paid
     if (day && !(await bookDayOpen(ctx.tenantId, cur.accountSystemId, day)).ok) return { ok: false, note: PAY_YEAR_TEXT.recalcPeriodClosed, code: "PERIOD_CLOSED" };
   }
   const why = `ปีภาษีที่จ่ายจริง (${paidYear}) ต่างจากแผน (${plannedYear}) — คำนวณใหม่เป็นงวดของปี ${paidYear}`;
-  const rv = await reverseRun(ctx, id, why, opts.actor, { onlyApproved: true }); // TAXOPT-REVIEW ข้อ 8 ▸ PAID (อีกแท็บจ่ายก่อน) = ไม่กลับ ◂
+  const rv = await reverseRun(ctx, id, why, opts.actor, { onlyApproved: true, ...(opts.expect ? { expect: opts.expect } : {}) }); // HRAPI-7 ▸ + expect ◂ // TAXOPT-REVIEW ข้อ 8 ▸ PAID (อีกแท็บจ่ายก่อน) = ไม่กลับ ◂
   if (!rv.ok && rv.code === "BAD_STATUS") return { ok: false, note: PAY_YEAR_TEXT.recalcPaid, code: "ALREADY_PAID" };
   if (!rv.ok) return { ok: false, note: rv.note, code: rv.code };
   const created = await createPayrollRunV2(ctx, opts.viewer, { periodKey, payDate: new Date(`${paidOn}T12:00:00+07:00`) }, { actor: opts.actor });
@@ -3776,7 +3813,7 @@ async function h37BookAlive(tenantId: string, book: string, tx?: Prisma.Transact
  *       reversed pay first then accrual (reverseEntry: mirrored lines, its key, today or the first day of the next open period); book gone ⇒ JV_REVERSE_FAILED
  *   (b) a finalized v2 run that has no entry and no book ⇒ reversed without accounting, note reverseNoBook (Q1)
  */
-async function reverseRunH37(ctx: Ctx, id: string, reason: string | undefined, actor: PayrollActor | undefined, rOpts?: { onlyApproved?: boolean } /* TAXOPT-REVIEW ข้อ 8 ◂ */): Promise<{ ok: boolean; note: string; code?: ReverseRefusalCode } | null> {
+async function reverseRunH37(ctx: Ctx, id: string, reason: string | undefined, actor: PayrollActor | undefined, rOpts?: { onlyApproved?: boolean; expect?: RunExpect } /* TAXOPT-REVIEW ข้อ 8 ◂ */): Promise<{ ok: boolean; note: string; code?: ReverseRefusalCode } | null> {
   const pre = await tenantDb(ctx).hrPayrollRun.findFirst({ where: { id, tenantId: ctx.tenantId, systemId: ctx.systemId }, select: { periodKey: true, accountSystemId: true, engineVersion: true, inputDigest: true, journalEntryId: true, stepsJson: true } });
   if (!pre) return null;
   const book = pre.accountSystemId;
@@ -3795,6 +3832,7 @@ async function reverseRunH37(ctx: Ctx, id: string, reason: string | undefined, a
     if (cur.status === "REVERSED") return { ok: false, code: "ALREADY_REVERSED" };
     if (cur.status !== "APPROVED" && cur.status !== "PAID") return { ok: false, code: "BAD_STATUS" };
     if (rOpts?.onlyApproved && cur.status !== "APPROVED") return { ok: false, code: "BAD_STATUS" }; // TAXOPT-REVIEW ข้อ 8 ▸ จ่ายไปแล้ว (อีกแท็บ) = ไม่กลับ · ใต้ล็อกแถว ◂
+    if (await runStaleInTx(tx, ctx, cur, rOpts?.expect)) return { ok: false, code: "STALE" }; // HRAPI-7 ◂
     const claimed = await tx.$executeRaw`
       UPDATE "HrPayrollRun"
       SET "status" = 'REVERSED'::"PayrollRunStatus", "reversedAt" = (now() AT TIME ZONE 'UTC'), "reversedById" = ${actor?.userId ?? null},
