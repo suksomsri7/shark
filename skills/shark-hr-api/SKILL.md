@@ -19,17 +19,21 @@ Every operation is in one of three channels:
    checklists, names of shifts, alerts).
 2. Propose only: decisions on requests, publishing the roster, clocking or
    correcting time for someone, weekly schedules, leave types, holidays and pay
-   rules, ending or restoring employment, clearing a PIN, revoking a key, and
-   payroll preparation. Use the MCP tool: it makes a card that a person with
+   rules, ending or restoring employment, clearing a PIN, revoking a key, and all
+   payroll work: salaries, runs (create, approve, pay, reverse), pay additions
+   and deductions, stock charges, making bank and filing files, certificates. Use the MCP tool: it makes a card that a person with
    that right confirms in the app. A key proposes and never confirms.
-3. REST-only files: none yet.
+3. REST-only files (scope `hr.files.read`): bank transfer files, tax and social
+   security filing files, 50 Tawi and salary certificate PDFs that were already
+   made. They come as `contentBase64`; no tool returns them.
 
 Do not use this skill for the shop's accounting books, point of sale, CRM,
 members or task boards - those are separate APIs with their own skills
 (`shark-account-api`, `shark-pos-api`, `shark-crm-api`, `shark-member-api`,
-`shark-kanban-api`). Approving a payroll run, paying it, making bank or filing
-files, certificates and PDFs are not in the API yet, and clocking in, setting a
-PIN and issuing keys never will be: tell the user to do them in the HR app.
+`shark-kanban-api`). Clocking in, setting a PIN and issuing keys are not in the
+API and never will be: tell the user to do them in the HR app. Recording a run as
+paid does not move money: the shop transfers it at the bank. The `/me` operations
+(`hr_me_...`) belong to the signed-in employee; no key can use them.
 
 ## Setup
 
@@ -94,7 +98,9 @@ PIN and issuing keys never will be: tell the user to do them in the HR app.
 
 - The API has no national id or social security number, no address, no bank
   account, no phone or e-mail, no PIN, no photo, no GPS position, no device,
-  no notes and no leave reason. Never ask the user to type these into a chat
+  no notes and no leave reason - except inside the four downloadable files
+  (bank, filing, 50 Tawi, salary certificate): store those safely, never paste
+  their content into a chat. Never ask the user to type these into a chat
   or a request, and never try to find them another way.
 - Never put a name or any personal data in a URL. Paths and query strings
   carry ids, dates and filters only; look ids up with the list operations.
@@ -106,8 +112,9 @@ PIN and issuing keys never will be: tell the user to do them in the HR app.
 - A filed leave is a request, never an approval: say it is waiting (`status:
   PENDING`). A proposal is not done either: say that a person must confirm it in
   the app, and never that something was approved, published or changed before
-  the answer says so. Approving payroll, bank files, tax and social security
-  filings and salary certificates are done in the SHARK HR app only.
+  the answer says so. Payroll approval and payment, bank files, tax and social
+  security filings and certificates always need a person in the shop, usually
+  confirming twice: read them the amounts first, and never confirm for them.
 - Inside the app the assistant answers pay and private matters (reasons, notes,
   warnings, kinds of leave) only in the person's own chat, never in a shared
   room. Do not repeat such data where other people can read it.
