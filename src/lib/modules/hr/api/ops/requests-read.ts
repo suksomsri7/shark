@@ -2,7 +2,7 @@
 //   คน = ชนิดที่หน้าจอให้เขาเห็น · คีย์ = เฉพาะชนิดที่ scope ของคีย์ครอบ (รายการ · ตัวนับ · หน้า ตัดก่อนแบ่งหน้า ⇒ ไม่บอกว่ามีคำขอเงินอยู่)
 //   คำขอของผู้ดูเอง (คีย์ = ของเจ้าของร้านผู้ออก) ไม่อยู่ในกล่อง เหมือนหน้าจอ
 import { z } from "zod";
-import { auditPayRead, hrActorVia, hrCan, hrOpViewer } from "../actor";
+import { auditPayRead, hrActorVia, hrCan, hrOpViewer, hrPayWithheld } from "../actor";
 import { hrNotFound, hrPersonForbidden, hrScopeMissing } from "../http-errors";
 import { defineHrOp, HR_ID, type HrApiOp } from "../op";
 import { askedUnit, ctxOf, seeOf } from "../read-scope";
@@ -26,7 +26,7 @@ const list = defineHrOp({
   summary: "The approval inbox: every request waiting for a decision, oldest first, with counts per type, its details and its effect. Keys see OT, SWAP and CORRECTION, LEAVE with hr.leave.read, and ADJUSTMENT (money) and CERT with hr.payrun.read (such answers are audited). blocker says why the viewer cannot decide it (CHAIN, FILED_BY_YOU, NO_RIGHT). The viewer's own requests are left out. Reasons and notes are never returned to API keys. Page with cursor = nextCursor; partialTypes lists types with over 500 waiting.",
   label: "คำขอรออนุมัติ",
   tool: { name: "hr_requests_list", skill: "hr_time", hint: "Returns 10 per call by default. counts covers only the types listed in it: a type that is missing was not looked at, never say it has none. When the answer has cut, ask again with a smaller limit. In a shared chat room send type (not ADJUSTMENT or CERT)." },
-  hr: { personKeys: ["hr.leave.read", "hr.leave.decide", "hr.payadjust.approve", "hr.employee.create", "hr.payroll.read"], money: ({ actor, input }) => hrCan(actor, "hr.payrun.read") && (input.type === undefined || isPayType(input.type)), exposes: ["reason", "note"], private: { strip: ["reason", "note"] } },
+  hr: { personKeys: ["hr.leave.read", "hr.leave.decide", "hr.payadjust.approve", "hr.employee.create", "hr.payroll.read"], money: ({ actor, input }) => hrCan(actor, "hr.payrun.read") && (input.type === undefined || isPayType(input.type)), exposes: ["reason", "note"], private: { strip: ["reason", "note", "category", "policyName", "needsAttachment"] } /* N1: ประเภทการลา = เรื่องส่วนตัว */ },
   test: "qc-hr-api-1",
   input: z
     .object({
@@ -43,7 +43,7 @@ const list = defineHrOp({
     // โหลดตอนเรียก: inbox.ts ลาก payslip.ts → `@/lib/env` (fitness F10)
     const { listInbox, visibleTypes } = await import("../../inbox");
     const mine = visibleTypes(viewer);
-    const allowed = INBOX_TYPES.filter((t) => mine.has(t) && (!key || hrCan(actor, TYPE_SCOPE[t])));
+    const allowed = INBOX_TYPES.filter((t) => mine.has(t) && (!key || hrCan(actor, TYPE_SCOPE[t])) && !(isPayType(t) && hrPayWithheld(actor))); // แอปที่ไม่ได้ติ๊กเงินเดือน = ไม่มีชนิดฝั่งเงิน (ตัวนับก็ไม่บอก) ◂
     if (input.type && !allowed.includes(input.type)) throw key ? hrScopeMissing(TYPE_SCOPE[input.type]) : hrPersonForbidden(); // ไม่ใช่รายการว่าง: "ไม่มีสิทธิ์ดู" ต่างจาก "ไม่มีคำขอ"
     // คนที่ถามชนิดที่ไม่ใช่เงิน (ถามได้ในห้องที่มีคนอื่น): ตัวนับ/ยอดรวม/partialTypes ต้องไม่บอกว่ามีรายการเงินรออยู่
     const noPay = !key && input.type !== undefined && !isPayType(input.type);

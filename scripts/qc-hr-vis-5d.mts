@@ -182,7 +182,8 @@ const v5e = (f: string) => vis5eOk(BASE, f) === true; // ORACLE-EDIT (HR VIS-5e 
  chk("S2", !bad.length, "all marked · in range", L(bad));
  const u0 = changedVsBase(BASE, UNTOUCHED), u1 = u0.startsWith("changed: ") ? u0.slice(9).split(",").filter((f) => !v5e(f) && !tv2Only(BASE, f)) : null, u = u1 && !u1.length ? "unchanged" : u1 ? `changed: ${u1.join(",")}` : u0; /* ORACLE-EDIT (HR VIS-5e · controller) 20 Nov S3: a VIS-5e lane-D file (payroll-actions.ts) accepted by VIS5E_ALLOW is not "touched" ◂ */ /* ORACLE-EDIT (HR TENANT-V2 · controller) 3 Dec ▸ TENANT-V2 change set (qc-hr-tenant-v2-set) ◂ */
  const ps = sha(rd(PAYROLL_RULES_FILE)) === PAYROLL_RULES_SHA;
- chk("S3", u === "unchanged" && ps, "unchanged", `${u.slice(0, 160)} payroll-rules=${ps}`);
+ const retS3 = retiredAt("qc-hr-vis-5d", "S3.files"); if (retS3) console.log(retiredLine(retS3)); /* ORACLE-EDIT (HRAPI-FINAL-FIX) 23 Dec ▸ S3: the "untouched files = base" scope part retires once VIS-5d's merge is an ancestor (COMMON §H.1) · payroll-rules sha stays ◂ */
+ chk("S3", (!!retS3 || u === "unchanged") && ps, "unchanged", `${u.slice(0, 160)} payroll-rules=${ps}`);
  const s4: string[] = [];
  for (const f of CH.filter((p) => p.startsWith("src/") && isNew(p) && /^\s*["']use client["']/.test(rd(p)) && !v5e(p) /* ORACLE-EDIT (HR VIS-5e · controller) 20 Nov S4: the VIS-5e C0 client component (fresh, marker in lines 1–3) — colour/emoji/satang rules below still apply ◂ */)) if (!isTre(f)) s4.push(`new client ${f}`);
  for (const f of CH.filter((p) => /^src\/.*\.tsx?$/.test(p))) {

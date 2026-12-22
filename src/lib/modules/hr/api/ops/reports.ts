@@ -4,8 +4,9 @@
 //   scope ต่อรายงาน (ตรวจซ้ำใน handler): time/ot = hr.roster.read · leave = hr.leave.read · เงินเดือน/ค่าจ้าง/ภาษี = hr.payroll.read
 //   ทะเบียนลูกจ้าง (register) ไม่เปิดทาง API = 404 · CSV ด้วย Accept: text/csv (HRAPI-1 · ข้อมูลชุดเดียวกับ JSON) ไม่มี XLSX · ถังเพดาน report · รายงานเงินเดือนลงประวัติทุกครั้ง (R8)
 import { z } from "zod";
-import { auditPayRead, hrCan, hrOpViewer } from "../actor";
-import { hrNotFound, hrScopeMissing, hrUnprocessable } from "../http-errors";
+import { auditPayRead, hrCan, hrOpViewer, hrPayWithheld } from "../actor";
+import { HR_GRANT_PAY_TH } from "../consent"; // HRAPI-FINAL-FIX ◂
+import { hrForbidden, hrNotFound, hrScopeMissing, hrUnprocessable } from "../http-errors";
 import { defineHrOp, HR_ID, HR_PERIOD, type HrApiOp } from "../op";
 import { reportCarriesMoney, serializeReport } from "../serialize";
 import { reportCsvOf } from "../serialize-read"; // HRAPI-1 ◂
@@ -29,7 +30,7 @@ const reportsGet = defineHrOp({
   label: "รายงานงานบุคคล",
   tool: { name: "hr_reports_get", skill: "hr", hint: "Narrow with unitId when the answer says truncated." },
   // money: คอลัมน์ชั้น $ ออกจริงไหม (คนเห็นได้เฉพาะแชทส่วนตัว) · notes = หมายเหตุคงที่ของรายงาน ไม่ใช่ข้อความของคน
-  hr: { money: ({ actor, params }) => reportCarriesMoney(params.report, hrCan(actor, "hr.payroll.read")), exposes: ["notes"], private: { none: "หมายเหตุคงที่ของรายงาน ไม่มีข้อความของคน" }, params: { report: { enum: [...HR_API_REPORTS], description: "Which report." } } },
+  hr: { money: ({ actor, params }) => reportCarriesMoney(params.report, hrCan(actor, "hr.payroll.read")), exposes: ["notes"], private: ({ params }) => params.report === "leave" /* HRAPI-FINAL-FIX N1: วันลารายคนแยกประเภท (ลาป่วย) = แชทส่วนตัวเท่านั้น · notes = หมายเหตุคงที่ */, params: { report: { enum: [...HR_API_REPORTS], description: "Which report." } } },
   test: TEST,
   input: z
     .object({
@@ -47,7 +48,7 @@ const reportsGet = defineHrOp({
     const report = params.report;
     if (!isApiReport(report)) throw hrNotFound();
     const need = reportScopeOf(report);
-    if (!hrCan(actor, need)) throw hrScopeMissing(need);
+    if (!hrCan(actor, need)) throw hrPayWithheld(actor) && need === "hr.payroll.read" ? hrForbidden(HR_GRANT_PAY_TH, "This connection has no permission for pay data.") : hrScopeMissing(need);
     const viewer = await hrOpViewer(actor);
     const ctx = { tenantId: actor.tenantId, systemId: actor.systemId };
     const r = await loadReport(ctx, viewer, { report, period: input.period, unitId: input.unitId ?? null });

@@ -11,7 +11,9 @@ import { prisma } from "@/lib/core/db";
 import { checkRateLimitDb } from "@/lib/core/rate-limit-db";
 import { writeAudit } from "@/lib/core/audit";
 import { LIMITS, REFRESH_GRACE_MS, REFRESH_PREFIX, ACCESS_PREFIX, TOKEN_SWEEP_AFTER_MS, normalizeResource, oauthOrigin, parseScope, scopeAllowsPropose, scopeString } from "./config";
-import { grantTooOld } from "./grants";
+import { grantTooOld, skillsOfJson } from "./grants";
+import { hrConsentWider } from "@/lib/modules/hr/api/consent"; // HRAPI-FINAL-FIX (F4) ◂
+import { grantBeforeRejoin, revokeGrantsInTx } from "./revoke";
 import { clientFromDb, ipKey, touchClient } from "./clients";
 import { memberCanConnect } from "./authorize";
 import { redirectHostOf } from "./redirect";
@@ -172,6 +174,12 @@ async function exchangeCode(b: Record<string, string>, clientId: string, clientN
         },
       });
       await tx.mcpOAuthCode.update({ where: { id: row.id }, data: { grantId: grant.id } });
+      // HRAPI-FINAL-FIX (F4) ▸ เชื่อมแอปเดิมใหม่โดยเอาติ๊กงานบุคคลออก (หรือเหลืออ่านอย่างเดียว) = ถอนความยินยอมเดิม ⇒ ตัดการเชื่อมเก่าของ (แอป · คน · ร้าน) นี้
+      //   ที่ยังถืองานบุคคลกว้างกว่าชุดใหม่ ในธุรกรรมเดียวกัน (เดิมโทเคนชุดเก่าอ่านสลิปต่อได้ถึง 1 ปี) ◂
+      const before = await tx.mcpOAuthGrant.findMany({ where: { tenantId: row.tenantId, userId: row.userId, clientId, revokedAt: null, id: { not: grant.id } }, select: { id: true, skills: true, scope: true } });
+      const now = { skills: skillsOfJson(row.skills), propose: scopeAllowsPropose(row.scope) };
+      const wider = before.filter((g) => hrConsentWider({ skills: skillsOfJson(g.skills), propose: scopeAllowsPropose(g.scope) }, now)).map((g) => g.id);
+      if (wider.length) await revokeGrantsInTx(tx, { tenantId: row.tenantId, userId: row.userId, ids: wider }, { actorId: row.userId, reason: "hr_consent_narrowed" });
       const tokens = await issueTokens(tx, { grantId: grant.id, tenantId: row.tenantId, clientId, scope: row.scope, resource: row.resource, grantCreatedAt: grant.createdAt });
       return { grantId: grant.id, redirectHost: grant.redirectHost, tokens };
     });
@@ -240,6 +248,12 @@ async function refresh(b: Record<string, string>, clientId: string, origin: stri
   }
   const can = await memberCanConnect(grant.userId, grant.tenantId);
   if (!can.ok) return INVALID_GRANT();
+  // HRAPI-FINAL-FIX (F5) ▸ การเชื่อมที่เกิดก่อนการกลับเข้าร้านครั้งนี้ ไม่ฟื้นด้วยการรีเฟรช ◂
+  const m = await prisma.membership.findUnique({ where: { userId_tenantId: { userId: grant.userId, tenantId: grant.tenantId } }, select: { acceptedAt: true } });
+  if (!m?.acceptedAt || grantBeforeRejoin(grant.createdAt, m.acceptedAt)) {
+    await revokeGrantFamily(grant.tenantId, grant.id, { userId: null, reason: "membership_removed" });
+    return INVALID_GRANT();
+  }
   const tokens = await issueTokens(prisma, { grantId: grant.id, tenantId: grant.tenantId, clientId, scope, resource: row.resource, grantCreatedAt: grant.createdAt });
   return oauthJson(tokens);
 }

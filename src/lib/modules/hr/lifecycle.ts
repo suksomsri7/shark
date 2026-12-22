@@ -14,6 +14,7 @@ import { tenantDb } from "@/lib/core/db";
 import { lockHrSettings, writeHrSettingsKeys } from "./settings-lock"; // HR-SET-1 ◂
 import { emitOutbox, emitOutboxMany } from "@/lib/core/outbox";
 import { writeAudit } from "@/lib/core/audit";
+import { revokeGrantsInTx } from "@/lib/oauth/revoke"; // HRAPI-FINAL-FIX (F5) ◂
 import { evaluate, type MembershipCtx } from "@/lib/core/rbac";
 import { thaiDateKey } from "@/lib/ui/date";
 import { cancelRequest } from "@/lib/modules/approval/service";
@@ -466,8 +467,6 @@ export async function offboardEmployee(ctx: Ctx, viewer: LifeViewer, employeeId:
   const scope = scopeOf(viewer);
   const actor = viewer.userId ?? null;
   const isOwner = viewer.role === "OWNER";
-  let revokedUserId = null as string | null; // Leka MCP phase 2 (A9) ◂
-  let result: OffboardResult;
   try {
     const out = await tenantDb(ctx).$transaction(async (t) => {
       const tx = t as unknown as Tx;
@@ -550,10 +549,12 @@ export async function offboardEmployee(ctx: Ctx, viewer: LifeViewer, employeeId:
       //   เลิกผูก "ทั้งร้าน": partial unique (tenantId, linkedUserId) ⇒ บัญชีหนึ่งผูกพนักงานได้แถวเดียวในร้าน = แถวนี้ (tx ผูกระบบนี้)
       const revoke = !!linked && wantAccess;
       if (revoke && linked) {
-        revokedUserId = linked;
         await tx.hrEmployee.updateMany({ where: { id, linkedUserId: linked }, data: { linkedUserId: null, linkApprovedById: null } });
         if (member?.acceptedAt) await tx.membership.updateMany({ where: { id: member.id, tenantId: ctx.tenantId }, data: { acceptedAt: null } });
         await tx.pushDevice.updateMany({ where: { userId: linked, tenantId: ctx.tenantId }, data: { tenantId: null } });
+        // HRAPI-FINAL-FIX (F5) ▸ ตัดการเชื่อมผู้ช่วยภายนอก (OAuth) ในธุรกรรมเดียวกับการถอนสมาชิกภาพ — ล้ม = ไม่สิ้นสุดการจ้าง (เดิมตัดหลัง commit แล้วกลืน error
+        //   ⇒ เชิญกลับภายใน 60 วัน การเชื่อมเดิมฟื้นได้) ◂
+        await revokeGrantsInTx(tx, { tenantId: ctx.tenantId, userId: linked }, { actorId: actor, reason: "membership_removed" });
         await markTask(tx, id, "app_access", now, actor);
         await auditTx(tx, ctx, actor, "hr.employee.link", "HrEmployee", id, { employeeId: id, userId: linked, approvedById: null, unlinked: true, viaOffboard: true });
         if (member?.acceptedAt) await auditTx(tx, ctx, actor, "membership.access.revoke", "Membership", member.id, { active: false, viaOffboard: id });
@@ -579,23 +580,9 @@ export async function offboardEmployee(ctx: Ctx, viewer: LifeViewer, employeeId:
       await emitOutbox(tx, { tenantId: ctx.tenantId, systemId: ctx.systemId, unitId: emp.unitId, type: OFFBOARDED_EVENT, idempotencyKey: `${OFFBOARDED_EVENT}#${id}#${now.getTime()}`, payload: { employeeId: id, endDate: end } });
       return { pinRevoked, accessRevoked: revoke, accessKept, cancelled: { leaves, swaps, roster }, spanning };
     }, TX_OPTS);
-    result = { ok: true, ...out };
+    return { ok: true, ...out };
   } catch (e) {
     return refuse(reasonOf(e));
-  }
-  // Leka MCP phase 2 (A9) ▸ ถอนสิทธิ์แอปตอนสิ้นสุดการจ้าง = ตัดการเชื่อมผู้ช่วยภายนอก (OAuth) ของบัญชีนั้นในร้านนี้ (หลัง commit) ◂
-  //   HRAPI-SYNC ▸ อยู่นอก try ของธุรกรรม: ตอนนี้เขียนเสร็จแล้ว ⇒ โหลดโมดูล/ตัดล้ม ห้ามทำให้คำตอบเป็น "ยังไม่ได้ทำอะไร"
-  //   (โทเคนใช้ไม่ได้อยู่แล้วตั้งแต่สมาชิกภาพถูกถอน — ตรงนี้ปิดช่อง "เชิญกลับแล้วการเชื่อมเดิมฟื้น") ◂
-  if (revokedUserId) await cutExternalApps(ctx.tenantId, revokedUserId, actor);
-  return result;
-}
-
-/** ตัดการเชื่อมแอปภายนอกทั้งหมดของบัญชีนี้ในร้านนี้ — ล้ม = บันทึกให้ทีมดู ไม่ throw */
-async function cutExternalApps(tenantId: string, userId: string, actorId: string | null): Promise<void> {
-  try {
-    await (await import("@/lib/oauth/grants")).revokeUserGrants(tenantId, userId, { actorId, reason: "membership_removed" });
-  } catch (e) {
-    console.error("[hr] ตัดการเชื่อมผู้ช่วยภายนอกหลังสิ้นสุดการจ้างไม่สำเร็จ", e instanceof Error ? e.message : String(e));
   }
 }
 

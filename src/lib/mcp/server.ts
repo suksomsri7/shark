@@ -161,7 +161,7 @@ async function handleRpc(req: Request, id: JsonRpcId, method: string, params: Re
   const intent = argsObj?.intent;
   if (argsObj) delete argsObj.intent; // intent เป็นของชั้น MCP — ไม่ถึงเครื่องมือ (เครื่องมือแจ้งทีมได้รับแยกต่างหาก)
   const fbKey: FeedbackKey = { tenantId: auth.tenantId, keyId: auth.keyId, keyName: en.name, scopes: auth.scopes, systemId: auth.systemId, scopesMalformed: auth.scopesMalformed, userAgent: client.userAgent };
-  const log = (r: { write: boolean; ok: boolean; errorCode?: string | null; proposalId?: string | null; caseId?: string | null; signature?: string | null }) =>
+  const log = (r: { write: boolean; ok: boolean; errorCode?: string | null; proposalId?: string | null; caseId?: string | null; signature?: string | null; secretOf?: string | null }) =>
     logMcpCall({ tenantId: auth.tenantId, apiKeyId: auth.keyId, keyName: en.name, endpoint: "leka", tool: name || "(none)", latencyMs: Date.now() - t0, intent, args: argsObj ?? rawArgs ?? {}, ...client, ...r });
 
   try {
@@ -170,7 +170,7 @@ async function handleRpc(req: Request, id: JsonRpcId, method: string, params: Re
       const a = argsObj ?? {};
       const out: FeedbackOutcome =
         name === "leka_case_status" ? await feedbackCaseStatus(fbKey, a) : await openFeedbackCase(name === "leka_report_problem" ? "problem" : "feature", fbKey, a, intent);
-      await log({ write: out.write, ok: out.ok, errorCode: out.ok ? null : out.code, caseId: out.ok ? (out.caseId ?? null) : null, signature: out.signature ?? null });
+      await log({ write: out.write, ok: out.ok, errorCode: out.ok ? null : out.code, caseId: out.ok ? (out.caseId ?? null) : null, signature: out.signature ?? null, secretOf: typeof a.tool === "string" ? a.tool.trim() : null }); // secretOf: HRAPI-FINAL-FIX N3 ◂
       return toolResult(id, out.ok ? { text: out.text, structured: { ok: true, ...out.data }, isError: false } : refusal(out.code, out.message));
     }
 
@@ -210,7 +210,7 @@ async function handleRpc(req: Request, id: JsonRpcId, method: string, params: Re
   }
 }
 
-type LogFn = (r: { write: boolean; ok: boolean; errorCode?: string | null; proposalId?: string | null; caseId?: string | null; signature?: string | null }) => Promise<unknown>;
+type LogFn = (r: { write: boolean; ok: boolean; errorCode?: string | null; proposalId?: string | null; caseId?: string | null; signature?: string | null; secretOf?: string | null }) => Promise<unknown>;
 /** ที่ยืนยันข้อเสนอ (ข้อความในคำตอบของเครื่องมือเขียน) — คีย์ = เจ้าของร้าน · OAuth = คนที่เชื่อมเอง */
 type ConfirmWhere = { th: string; en: string };
 const CONFIRM_KEY: ConfirmWhere = { th: CONFIRM_WHERE_TH, en: CONFIRM_WHERE_EN };
@@ -351,7 +351,7 @@ async function handleOAuthRpc(req: Request, id: JsonRpcId, method: string, param
     if (FEEDBACK_TOOL_NAMES.has(name)) {
       const a = argsObj ?? {};
       const out: FeedbackOutcome = name === "leka_case_status" ? await feedbackCaseStatus(fbKey, a) : await openFeedbackCase(name === "leka_report_problem" ? "problem" : "feature", fbKey, a, intent);
-      await log({ write: out.write, ok: out.ok, errorCode: out.ok ? null : out.code, caseId: out.ok ? (out.caseId ?? null) : null, signature: out.signature ?? null });
+      await log({ write: out.write, ok: out.ok, errorCode: out.ok ? null : out.code, caseId: out.ok ? (out.caseId ?? null) : null, signature: out.signature ?? null, secretOf: typeof a.tool === "string" ? a.tool.trim() : null }); // secretOf: HRAPI-FINAL-FIX N3 ◂
       return toolResult(id, out.ok ? { text: out.text, structured: { ok: true, ...out.data }, isError: false } : refusal(out.code, out.message));
     }
     const v = personSurfaceVerdict(name, pc, filter);

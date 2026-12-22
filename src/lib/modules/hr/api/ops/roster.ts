@@ -67,7 +67,7 @@ const attendanceDay = defineHrOp({
   summary: "Attendance board of one day: per employee the shift slots with clock in/out times (ISO UTC), status and minutes, plus totals. No GPS, photos, devices or notes.",
   label: "การมาทำงานรายวัน",
   tool: { name: "hr_attendance_day", skill: "hr_time" },
-  hr: { handTool: "hr_who_is_on_today" },
+  hr: { handTool: "hr_who_is_on_today", private: { strip: ["label"] } }, // HRAPI-FINAL-FIX N1 ▸ label = ชื่อประเภทการลา ◂
   test: TEST,
   input: z
     .object({
@@ -105,6 +105,7 @@ const attendanceMonth = defineHrOp({
   summary: "Attendance calendar of one employee for one month (YYYY-MM) with the monthly summary. An ended employee or an employee of another HR system or shop answers 404 not_found like an unknown id.",
   label: "การมาทำงานรายเดือนของพนักงาน",
   tool: { name: "hr_attendance_month", skill: "hr_time", hint: "For the whole team use hr_reports_get with report time." },
+  hr: { private: { strip: ["label"] } }, // HRAPI-FINAL-FIX N1 ◂
   test: TEST,
   input: z
     .object({

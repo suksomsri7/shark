@@ -17,23 +17,29 @@ export function hrGrantHasSkill(skills: Iterable<string> | null | undefined, ski
   return s.has(HR_CONSENT_MARK) && s.has(skill);
 }
 
+/** ความยินยอมเรื่องงานบุคคลของการเชื่อม a กว้างกว่า b ไหม (มีหัวข้อที่ b ไม่มี · หรือหัวข้อเท่ากันแต่ a เสนองานได้) — F4: เชื่อมใหม่แบบแคบลง = ถอนของเดิม */
+export function hrConsentWider(a: { skills: readonly string[] | null; propose: boolean }, b: { skills: readonly string[] | null; propose: boolean }): boolean {
+  const held = HR_OP_SKILLS.filter((s) => hrGrantHasSkill(a.skills, s));
+  return held.some((s) => !hrGrantHasSkill(b.skills, s)) || (held.length > 0 && a.propose && !b.propose);
+}
+
 /** สิ่งที่แอปจะอ่านได้ต่อสกิล (ภาษาคนทั่วไป) — เปลี่ยน op ที่อ่านข้อมูลชนิดใหม่ ต้องแก้ที่นี่ด้วย */
 export const HR_CONSENT_TEXT: Readonly<Record<HrSkillId, { th: string; en: string }>> = {
   hr: {
-    th: "รายชื่อพนักงาน ประวัติการจ้าง ทดลองงาน เหตุผลที่ออก วันลาคงเหลือ รายงานงานบุคคล และค่าแรงรวม เท่าที่คุณมีสิทธิ์ดู",
-    en: "Staff list, employment history, probation, why someone left, leave balances, HR reports and total labour cost, as far as you may see them",
+    th: "รายชื่อพนักงาน ประวัติการจ้าง ทดลองงาน เหตุผลที่ออก วันนี้ใครเข้างาน มาสาย ขาดงานหรือลาอะไร ใบลาที่รออนุมัติพร้อมประเภทการลา (รวมลาป่วย) วันลาคงเหลือ รายงานงานบุคคล ค่าแรงรวมและยอดขายของร้าน เท่าที่คุณมีสิทธิ์ดู (เงินเดือนรายคนต้องติ๊กหัวข้อเงินเดือนด้วย)",
+    en: "Staff list, employment history, probation, why someone left, who is at work, late, absent or on which leave today, leave requests waiting for approval with their type (including sick leave), leave balances, HR reports, total labour cost and the shop's sales, as far as you may see them (pay of a person needs the payroll topic too)",
   },
   hr_time: {
-    th: "ตารางกะ เวลาเข้าออก ใบลาและประเภทการลา (รวมลาป่วย) โอที คำขอแก้เวลาและสลับกะพร้อมเหตุผล ของพนักงานที่คุณดูแล",
-    en: "Shifts, clock-in and clock-out times, leave and its type (including sick leave), overtime, time corrections and shift swaps with their reasons, of the staff you manage",
+    th: "ตารางกะ เวลาเข้าออก ใบลาและประเภทการลา (รวมลาป่วย) โอที คำขอแก้เวลาและสลับกะพร้อมเหตุผล ของพนักงานที่คุณดูแล (ยอดเงินในคำขอและเงินเดือนต้องติ๊กหัวข้อเงินเดือนด้วย)",
+    en: "Shifts, clock-in and clock-out times, leave and its type (including sick leave), overtime, time corrections and shift swaps with their reasons, of the staff you manage (money in requests and salaries need the payroll topic too)",
   },
   hr_payroll: {
-    th: "เงินเดือน สลิป รอบเงินเดือน เงินเพิ่มและเงินหัก ยอดยกมาต้นปี หนังสือรับรอง และรายการไฟล์โอนกับแบบยื่นที่สร้างไว้ (ไม่ใช่ตัวไฟล์) ของพนักงานที่คุณมีสิทธิ์ดู",
-    en: "Salaries, payslips, payroll runs, additions and deductions, opening year-to-date figures, certificates, and the list of bank and filing files already made (not the files themselves), of the staff whose pay you may see",
+    th: "เงินเดือน สลิป รอบเงินเดือน ค่าแรงและยอดขายรายวันรายชั่วโมง รายงานค่าจ้างและภาษี ยอดเงินโอที เงินเพิ่มและเงินหัก ยอดยกมาต้นปี หนังสือรับรอง และรายการไฟล์โอนกับแบบยื่นที่สร้างไว้ (ไม่ใช่ตัวไฟล์) ของพนักงานที่คุณมีสิทธิ์ดู",
+    en: "Salaries, payslips, payroll runs, labour cost and sales by day and hour, wage and tax reports, overtime pay, additions and deductions, opening year-to-date figures, certificates, and the list of bank and filing files already made (not the files themselves), of the staff whose pay you may see",
   },
   hr_settings: {
-    th: "ค่าตั้งงานบุคคล วันหยุด ประเภทการลา กติกาโอทีและมาสาย จุดลงเวลา และรายชื่อคีย์ API",
-    en: "HR settings, holidays, leave types, overtime and lateness rules, clock-in points and the list of API keys",
+    th: "ค่าตั้งงานบุคคล วันหยุด ประเภทการลา กติกาโอทีและมาสาย เป้าค่าแรงต่อยอดขาย จุดลงเวลา และรายชื่อคีย์ API",
+    en: "HR settings, holidays, leave types, overtime and lateness rules, labour cost targets, clock-in points and the list of API keys",
   },
   hr_self: {
     th: "ข้อมูลของคุณเอง: สลิปเงินเดือน หนังสือรับรอง ใบเตือนและบันทึกถึงคุณ วันลาและคำขอต่าง ๆ พร้อมเหตุผล ตารางงาน เวลาเข้าออก และชื่อเพื่อนร่วมงานในกะ",
@@ -47,4 +53,8 @@ export const HR_CONSENT_NOTICE = {
 } as const;
 /** เครื่องมือของสกิลที่การเชื่อมนี้ไม่ได้รับอนุญาต */
 export const HR_GRANT_SKILL_TH = "แอปนี้ยังไม่ได้รับอนุญาตให้ใช้ข้อมูลงานบุคคลส่วนนี้ — ตัดการเชื่อมแล้วเชื่อมใหม่ โดยติ๊กหัวข้องานบุคคลที่ต้องการบนหน้าอนุญาต";
+/** หัวข้อเงินเดือนไม่ได้ติ๊ก ⇒ เครื่องมือของหัวข้ออื่นตอบโดยไม่มียอดเงิน */
+export const HR_GRANT_PAY_TH = "ไม่ได้แสดงยอดเงิน เพราะแอปนี้ไม่ได้รับอนุญาตเรื่องเงินเดือน — ถ้าต้องการ ให้ตัดการเชื่อมแล้วเชื่อมใหม่โดยติ๊กหัวข้อเงินเดือนด้วย";
+/** ผู้เรียกที่ไม่ใช่คนในแอป คีย์ API หรือแอปที่คนเชื่อม (N8) */
+export const HR_UNKNOWN_CALLER_TH = "ไม่รู้ว่าใครเป็นผู้เรียกใช้ จึงเปิดข้อมูลงานบุคคลให้ไม่ได้";
 export const HR_GRANT_READ_ONLY_TH = "แอปนี้ได้รับอนุญาตแบบอ่านอย่างเดียว จึงเสนองานให้ไม่ได้ — ตัดการเชื่อมแล้วเชื่อมใหม่โดยไม่เลือก \"อ่านอย่างเดียว\"";

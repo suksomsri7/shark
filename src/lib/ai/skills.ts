@@ -559,11 +559,11 @@ const SKILL_TABLE: Skill[] = [
   {
     id: "hr_time",
     label: "งานบุคคล: กะ เวลา และการลา",
-    summary: "HR time: shifts, published roster, daily and monthly attendance, leave types, leave requests and balances, requests waiting for approval (leave, overtime, swaps, time corrections), clock rows, work entries, labour cost and staffing, file a leave for an employee, set the fixed weekly schedule, decide leave, time corrections, shift swaps and overtime, publish the roster, clock an employee in or out, recompute an attendance day (a human confirms).",
+    summary: "HR time: shifts, published roster, daily and monthly attendance, leave types, leave requests and balances, requests waiting for approval (leave, overtime, swaps, time corrections), clock rows, work entries, staffing head counts, file a leave for an employee, set the fixed weekly schedule, decide leave, time corrections, shift swaps and overtime, publish the roster, clock an employee in or out, recompute an attendance day (a human confirms).",
     tools: [
       "hr_shifts_list", "hr_roster_list", "hr_attendance_day", "hr_attendance_month",
       "hr_leave_policies_list", "hr_leaves_list", "hr_leave_balances_list", "hr_leaves_create",
-      "hr_schedule_get", "hr_attendance_recompute_needed", "hr_corrections_list", "hr_punches_list", "hr_work_entries_days", "hr_labor_get", "hr_labor_headcount", "hr_swaps_list", "hr_leaves_coverage", "hr_ot_requests_list", "hr_requests_list", // HRAPI-1 ◂
+      "hr_schedule_get", "hr_attendance_recompute_needed", "hr_corrections_list", "hr_punches_list", "hr_work_entries_days", "hr_labor_headcount", "hr_swaps_list", "hr_leaves_coverage", "hr_ot_requests_list", "hr_requests_list", // HRAPI-1 ◂
       // HRAPI-2 ▸ แก้ตารางกะ · ยื่น/ยกเลิกคำขอ ◂
       "hr_roster_generate", "hr_roster_copy_week", "hr_roster_entries_create", "hr_roster_entries_update", "hr_roster_entries_delete",
       "hr_corrections_create", "hr_corrections_cancel", "hr_ot_requests_create", "hr_ot_requests_cancel", "hr_leaves_cancel",
@@ -579,9 +579,9 @@ const SKILL_TABLE: Skill[] = [
   {
     id: "hr_payroll",
     label: "งานบุคคล: เงินเดือน",
-    summary: "HR payroll: payslips, payroll runs and pay per employee; set salaries; create, approve, pay and reverse payroll runs; pull work hours or confirm a branch's hours; payroll settings; file, approve, move or give back pay additions and deductions; charge staff for goods or damage; late and absence deductions; make bank transfer files and tax or social security filing files; issue or void 50 Tawi and salary certificates; opening year-to-date figures (pay viewers only, every read is logged, a human confirms every change).",
+    summary: "HR payroll: payslips, payroll runs and pay per employee; labour cost against sales by day and hour; set salaries; create, approve, pay and reverse payroll runs; pull work hours or confirm a branch's hours; payroll settings; file, approve, move or give back pay additions and deductions; charge staff for goods or damage; late and absence deductions; make bank transfer files and tax or social security filing files; issue or void 50 Tawi and salary certificates; opening year-to-date figures (pay viewers only, every read is logged, a human confirms every change).",
     tools: [
-      "hr_payslips_history", "hr_payslips_get",
+      "hr_payslips_history", "hr_payslips_get", "hr_labor_get" /* HRAPI-FINAL-FIX F2 ▸ ค่าแรง+ยอดขาย (เดิมอยู่ hr_time) ◂ */,
       // HRAPI-6 ▸ อ่านงวดเงินเดือน + เตรียมงวด (เสนอให้คนยืนยัน) ◂
       "hr_payroll_runs_list", "hr_payroll_runs_get", "hr_payroll_runs_employee_get", "hr_payroll_left_out_list", "hr_salary_profiles_list", "hr_pay_adjustments_list", "hr_payroll_settings_get", "hr_stock_charges_list",
       "hr_payroll_work_entries_list", "hr_attendance_deductions_list", "hr_attendance_deductions_get", "hr_payroll_work_entries_build", "hr_payroll_runs_confirm_branch",

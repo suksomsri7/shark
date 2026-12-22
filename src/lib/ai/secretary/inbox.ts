@@ -21,6 +21,7 @@ import { actorCanConfirmKind } from "../tool-access";
 import { getAccess, kindAllowedByAccess } from "./access";
 import { approvalGate, planApprovalGate } from "./approval-gate";
 import { visibleSinceForUser, withinSight } from "./members";
+import { hrOpCanConfirm, isHrOpKind } from "@/lib/modules/hr/api/tools"; // HRAPI-FINAL-FIX (N5) ◂
 import { deadOriginRooms, grantRoomOrigins, isExternalRoom, liveOriginOf, type ExternalOrigin } from "../grant-room-origins"; // Leka MCP phase 2 ▸ ที่มาของข้อเสนอจากแอปที่เชื่อม OAuth (B5 · รูปเดียวกับสาขามือถือ) ◂
 
 export type InboxItem = {
@@ -134,12 +135,18 @@ const hidesDigits = (kind: string): boolean => kind.startsWith("hr.");
 type Access = Awaited<ReturnType<typeof getAccess>>;
 const hasRoom = async (tenantId: string, conversationId: string) => !!(await tenantDb({ tenantId }).aiRoom.findFirst({ where: { conversationId }, select: { id: true } }));
 
+/** HRAPI-FINAL-FIX (N5) ▸ งานบุคคล: บทบาท + คีย์ยังไม่พอ — ตัวตรวจเดียวกับตอนกดยืนยัน (สาขา · ด่านของคน · เป้าหมาย · ที่มา · ไม่เขียนอะไร) ⇒ คนที่กดแล้วถูกปฏิเสธไม่เห็นเลขจริง ◂ */
+async function hrConfirmable(tenantId: string, m: MembershipCtx, userId: string, p: { id: string; kind: string; payload: unknown }): Promise<boolean> {
+  if (isHrOpKind(p.kind)) return hrOpCanConfirm({ tenantId, proposalId: p.id, userId, role: m.role }, p.kind, p.payload);
+  if (p.kind === "hr_draft_roster" || p.kind === "hr_flag_pattern") return (await import("@/lib/modules/hr/ai")).hrAiCanConfirm(m, tenantId, p.kind, p.payload, userId);
+  return true;
+}
 /** ผู้ใช้นี้อนุมัติข้อเสนอนี้ได้ไหม (canApprove ของแถว · ใช้ตัดสินว่าหน้าอ่านเต็มส่งข้อความจริงไหม) */
-async function proposalApprovable(tenantId: string, m: MembershipCtx, userId: string, access: Access, inRoom: boolean, p: { kind: string; conversationId: string; payload: unknown }): Promise<{ ok: boolean; why?: string }> {
+async function proposalApprovable(tenantId: string, m: MembershipCtx, userId: string, access: Access, inRoom: boolean, p: { id: string; kind: string; conversationId: string; payload: unknown }): Promise<{ ok: boolean; why?: string }> {
   if (!kindAllowedByAccess(access, p.kind).ok) return { ok: false };
-  if (!inRoom) return { ok: actorCanConfirmKind({ kind: "member", tenantId, userId, membership: m }, p.kind) };
+  if (!inRoom) return { ok: actorCanConfirmKind({ kind: "member", tenantId, userId, membership: m }, p.kind) && (await hrConfirmable(tenantId, m, userId, p)) };
   const g = await approvalGate(tenantId, m, { kind: p.kind, conversationId: p.conversationId, payload: p.payload }, userId);
-  return g.ok ? { ok: true, ...(g.why ? { why: g.why } : {}) } : { ok: false };
+  return g.ok && (await hrConfirmable(tenantId, m, userId, p)) ? { ok: true, ...(g.why ? { why: g.why } : {}) } : { ok: false };
 }
 
 /** แผน: ทุกขั้นต้องผ่านระดับเลขา + สิทธิ์ของคนกด (แบบ executePlan) · ห้องเลขา = ด่านผู้อนุมัติต่อทุกขั้น (R-S1.7a) */

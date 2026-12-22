@@ -57,7 +57,7 @@ export type ApiActor = {
    *   = รูปเดียวกับ `MemberActor` (คน = สมาชิกภาพของเขา · คีย์ = scope ของคีย์) · ไม่มี/null = ปิด (ไม่เห็นข้อมูลข้ามโมดูล)
    *   ไม่ใช้ตัดสินสิทธิ์ของ op เอง (นั่นคือ `membership`/`can` ที่ตัดเหลือชุดอ่านของผู้ช่วยแล้ว)
    */
-  asker?: { userId: string; role: MembershipCtx["role"] | "CUSTOMER"; unitAccess: string[]; permissions: Record<string, unknown>; apiRole?: string; keyId?: string; customerId?: string } | null;
+  asker?: { userId: string; role: MembershipCtx["role"] | "CUSTOMER"; unitAccess: string[]; permissions: Record<string, unknown>; apiRole?: string; keyId?: string; customerId?: string; /** HRAPI-FINAL-FIX (B1) ▸ ผู้ถามมาทางแอปที่เชื่อมโดยไม่ได้ติ๊กหัวข้อเงินเดือน ⇒ รายการเงินเดือนในบัญชีปิดเหมือนคนไม่มี hr.payroll.read ◂ */ payHidden?: boolean } | null;
 };
 
 /** id ที่ลง `AuditLog.actorId` — คีย์ = id คีย์ · คนกดยืนยัน = userId · ผู้ช่วยล้วน = null */

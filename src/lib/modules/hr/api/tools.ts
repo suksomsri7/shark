@@ -25,10 +25,10 @@ import { checkRateLimitDb } from "@/lib/core/rate-limit-db";
 import { capHrToolResult, HR_AI_CAPS, HR_AI_TEXT } from "../ai-rules";
 import { employeeOfUser } from "../service";
 import { hrPersonCanOp, hrPersonKeysOf, isHrPayOp, type HrApiOp, type HrBasis, type HrViewer } from "./access";
-import { assertHrActor, assertHrSelf, bindHrGrant, bindHrOp, HR_DENY_TH, hrPersonActor, hrToolKeyActor, loadHrPerson } from "./actor";
-import { hrCallerOf, isPrivateHrChat, type HrCaller } from "./caller";
+import { assertHrActor, assertHrSelf, bindHrGrant, bindHrOp, HR_DENY_TH, hrPayWithheld, hrPersonActor, hrToolKeyActor, loadHrPerson } from "./actor";
+import { hrCallerOf, hrGrantAlive, isPrivateHrChat, type HrCaller } from "./caller";
 import { cardProblems, line, renderCard, typed } from "./card";
-import { HR_OP_SKILLS } from "./consent";
+import { HR_GRANT_PAY_TH, HR_OP_SKILLS } from "./consent";
 import { hrChannelRefusal, hrForbidden, hrNotFound, hrPersonForbidden, hrScopeMissing, hrUnprocessable, RESULT_CODE_HINT } from "./http-errors";
 import { hrRawResult } from "./op";
 import { hasMoneyKey, hasMoneyText, isBlockedKey, withoutKeys } from "./output";
@@ -93,20 +93,22 @@ export function isHrPayTool(name: string): boolean {
   const op = opOfTool(name);
   return !!op && (op.tool!.skill === "hr_payroll" || isHrPayOp(op) || op.hr.person);
 }
-/** เครื่องมือเขียนมือของ HR ที่ตอบเรื่องเงิน/เรื่องส่วนตัว (ไม่อยู่ในทะเบียน op) */
-const SECRET_HAND_TOOLS: ReadonlySet<string> = new Set(["hr_labor_percent", "hr_flag_pattern", "hr_decide_leave", "hr_leave_balance", "pending_leaves"]);
-/** เครื่องมือ HR ที่มีเรื่องเงินหรือเรื่องส่วนตัวของคน (HRAPI-INT) — เทิร์นที่ใช้ = ไม่เข้าชุดฝึกโมเดล (ai/service.ts) · เจตนาที่ลูกข่าย MCP พิมพ์มา = ไม่เก็บ (mcp/call-log.ts) */
+/** เครื่องมือเขียนมือของ HR (ไม่อยู่ในทะเบียน op) ที่ **ไม่** มีเรื่องเงิน/เรื่องส่วนตัวในคำสั่ง — ชื่อแนวงานบุคคลอื่นที่ไม่อยู่ในทะเบียน = ลับไว้ก่อน (HRAPI-FINAL-FIX F3 F6) */
+const PLAIN_HAND_TOOLS: ReadonlySet<string> = new Set(["hr_who_is_on_today", "hr_late_report", "hr_draft_roster"]);
+/** ชื่อนี้เป็นแนวงานบุคคลไหม (รวมชื่อที่โมเดลเดาเอง เช่น hr_salary_update · HR-pay · hrSalary) */
+const looksHr = (name: string): boolean => /^\s*hr([^a-z]|$)/i.test(name) || /^\s*hr[A-Z]/.test(name) || name === "pending_leaves";
+/** จุดเดียวที่ตัดสินว่าเครื่องมือ HR ตัวไหนมีเรื่องเงินหรือเรื่องส่วนตัวของคน (HRAPI-INT) — ทะเบียน op · เขียนมือ (ai/tools-hr.ts) · ชื่อที่ไม่มีจริง · เทิร์นที่ใช้ = ไม่เข้าชุดฝึกโมเดล (ai/service.ts) · เจตนาที่ลูกข่าย MCP พิมพ์มา = ไม่เก็บ (mcp/call-log.ts) */
 export function isHrSecretTool(name: string): boolean {
-  if (SECRET_HAND_TOOLS.has(name) || isHrPayTool(name) || name.startsWith("hr_me_")) return true;
   const op = opOfTool(name);
-  if (!op) return false;
+  if (!op) return looksHr(name) && !PLAIN_HAND_TOOLS.has(name);
+  if (isHrPayTool(name)) return true;
   if (op.hr.person || op.tool!.skill === "hr_self") return true; // ของตัวพนักงานเอง = เรื่องส่วนตัวทุกตัว
   const p = op.hr.private;
   return (op.hr.money !== undefined && op.hr.money !== false) || (p !== undefined && !(typeof p === "object" && "none" in p));
 }
 /** ข้อเสนองานบุคคลที่มีเรื่องเงิน/เรื่องส่วนตัว (ai/secretary/learn.ts — ข้อความที่ผู้ตีกลับพิมพ์ก็ไม่เก็บ) · kind `hr.*` ที่ไม่รู้จัก = ถือว่าใช่ */
 export function isHrSecretKind(kind: string): boolean {
-  if (kind === "hr_flag_pattern") return true;
+  if (kind.startsWith("hr_")) return isHrSecretTool(kind); // งานเขียนมือ: ชื่อ kind = ชื่อเครื่องมือ
   if (!kind.startsWith(PREFIX)) return false;
   const op = opOfKind(kind);
   return !op || isHrSecretTool(op.tool!.name);
@@ -144,6 +146,8 @@ export type HrToolCtx = {
   /** บทสนทนาของคำขอนี้ + ผู้ถามเป็นคนสร้างเองไหม (ai/tools-hr.ts อ่านจากรหัสบทสนทนา) — ไม่ส่ง = ไม่ใช่แชทส่วนตัว */
   conversationId?: string | null;
   ownChat?: boolean;
+  /** มาจากภายนอกแต่ไม่รู้ชนิด (caller.ts N8) */
+  unknown?: boolean;
 };
 export const HR_PRIVATE_CHAT_TH = "ข้อมูลเงินเดือน ยอดเงิน และเรื่องส่วนตัวของพนักงานตอบได้เฉพาะในแชทส่วนตัวของคุณกับผู้ช่วย เพราะห้องนี้มีคนอื่นอ่านได้ — เปิดแชทส่วนตัวแล้วถามใหม่อีกครั้ง";
 /** เรื่องที่ไม่ใช่เงิน (บันทึก เหตุผล ประเภทการลา ตำแหน่งร้าน) — ข้อความไม่พูดถึงเงินเดือน */
@@ -257,7 +261,7 @@ export async function runHrTool(tc: HrToolCtx, name: string, rawArgs: unknown): 
     const systemId = await hrSystemOf(tc.tenantId, call.hrSystemId ?? mine, tc.systemId);
     if (!systemId) return fail(T.no);
     actor = hrPersonActor("assistant", { tenantId: tc.tenantId, systemId }, person, op);
-    if (caller.grantId) bindHrGrant(actor, caller.grantId);
+    if (caller.grantId) bindHrGrant(actor, caller.grantId, { payWithheld: !caller.payTopic && !op.hr.person }); // F2: ไม่ได้ติ๊กเงินเดือน = ไม่มียอดเงินจากเครื่องมือของหัวข้ออื่น
   }
   // เรื่องเงิน/ส่วนตัวออกทางนี้ไม่ได้ = "ห้องที่มีคนอื่น" (ตัดสินที่ caller.ts ที่เดียว)
   const shared = async (): Promise<boolean> => !(await caller.sensitive());
@@ -299,6 +303,7 @@ async function read(op: HrApiOp, actor: ApiActor, call: Call, shared: () => Prom
       ...(env.page ? { page: env.page } : {}),
       ...(env.extra ?? {}),
       ...(gone.size ? { withheld: { fields: [...gone].sort(), message: HR_WITHHELD_TH } } : {}),
+      ...(typeof op.hr.money === "function" && hrPayWithheld(actor) ? { payWithheld: HR_GRANT_PAY_TH } : {}),
       ...(capped ? { cut: { list, shown: n, message: T.cut } } : {}),
     }, op.hr.exposes, op.hr.whole),
   };
@@ -388,6 +393,7 @@ export const HR_SELF_ONLY_TH = "รายการนี้เป็นของ
 const REFUSED_TH: Readonly<Record<string, string>> = {
   REQUESTER: HR_SELF_ONLY_TH,
   KEY: "คีย์ API ที่เสนอรายการนี้ถูกเพิกถอน หมดอายุ หรือหมดสิทธิ์แล้ว จึงยืนยันไม่ได้ — ปิดรายการนี้ แล้วให้ผู้มีสิทธิ์สั่งใหม่ถ้ายังต้องการ",
+  GRANT: "แอปภายนอกที่เสนอรายการนี้ถูกตัดการเชื่อมแล้ว จึงยืนยันไม่ได้ — ปิดรายการนี้ แล้วสั่งใหม่ถ้ายังต้องการ",
   LINKED: "บัญชีนี้ยังไม่ได้ผูกกับพนักงานในระบบงานบุคคลนี้ — ให้ผู้ดูแลผูกบัญชีก่อน",
   ERROR: "ตรวจรายการนี้ไม่ได้ชั่วคราว ยังไม่ได้ทำอะไร — ลองกดใหม่อีกครั้ง",
 };
@@ -405,6 +411,12 @@ async function proposerKeyOk(tenantId: string, keyId: string, systemId: string, 
   }
 }
 
+/** N4 ▸ ข้อเสนอที่มาทางแอปที่คนเชื่อม (`viaGrantId`): การเชื่อมนั้นของผู้ขอคนนั้นต้องยังอยู่ ณ ตอนกด — ใช้ทั้งงานของทะเบียนและงานเขียนมือ (hr/ai.ts) · ไม่ได้มาทางการเชื่อม = ผ่าน */
+export async function proposerGrantOk(tenantId: string, p: Readonly<Record<string, unknown>>): Promise<boolean> {
+  if (p.viaGrantId === undefined) return true;
+  return typeof p.viaGrantId === "string" && typeof p.requestedByUserId === "string" && (await hrGrantAlive(tenantId, p.viaGrantId, p.requestedByUserId));
+}
+
 /** ข้อเสนอ + คนกด → คำสั่งพร้อมลงมือ · code = เหตุผลที่คนนี้ลงมือไม่ได้ */
 async function confirmOf(c: HrConfirmCtx, kind: string, raw: unknown): Promise<Confirm | { code: string }> {
   const op = opOfKind(kind);
@@ -420,6 +432,7 @@ async function confirmOf(c: HrConfirmCtx, kind: string, raw: unknown): Promise<C
   const systemId = await hrSystemOf(c.tenantId, p.systemId);
   if (!systemId) return { code: "SYSTEM" };
   if (keyId && !(await proposerKeyOk(c.tenantId, keyId, systemId, op))) return { code: "KEY" };
+  if (p.viaGrantId !== undefined && !(await proposerGrantOk(c.tenantId, p))) return { code: "GRANT" };
   const parsed = validateOpInput(op, p.input);
   if (!parsed.ok) return { code: "PAYLOAD" };
   const params = Object.fromEntries(Object.entries(isObj(p.params) ? p.params : {}).filter((e): e is [string, string] => typeof e[1] === "string"));
@@ -447,21 +460,24 @@ async function ownNote(c: HrConfirmCtx, own: string): Promise<string | null> {
   await db.aiProposal.updateMany({ where: { id: c.proposalId, status: "PENDING" }, data: { summary: `${row.summary}\n- ระวัง: ${own}` } });
   return `${own} — เพิ่มไว้บนการ์ดแล้ว ยังไม่ได้ทำอะไร · ตรวจแล้วกดยืนยันอีกครั้งถ้าต้องการทำต่อ`;
 }
-/** ด่านก่อนจองข้อเสนอ: คนกดไม่มีสิทธิ์ของปุ่มนี้/มองไม่เห็นเป้าหมาย/ไม่ใช่เจ้าตัว/คีย์ที่เสนอใช้ไม่ได้แล้ว ⇒ ข้อความคงที่ + audit · ข้อเสนอคง PENDING · null = ผ่าน */
-export async function hrOpPreClaim(c: HrConfirmCtx, kind: string, payload: unknown): Promise<string | null> {
-  let code: string | null = null;
-  let own: string | null = null;
+/** คนนี้กดใบนี้ได้ไหม — ตรวจอย่างเดียว ไม่เขียนอะไร (code = เหตุผลที่กดไม่ได้) · ด่านก่อนจองกับกล่องรออนุมัติใช้ตัวนี้ตัวเดียว */
+async function preClaimOf(c: HrConfirmCtx, kind: string, payload: unknown): Promise<{ code: string | null; own: string | null }> {
   try {
     const x = await confirmOf(c, kind, payload);
-    if ("code" in x) code = x.code;
-    else if (x.op.hr.target) {
-      const t = await x.op.hr.target(targetCtx(x.op, x.actor, x.call));
-      if (t.ok && x.op.hr.ownTh) own = await x.op.hr.ownTh(targetCtx(x.op, x.actor, x.call));
-      if (!t.ok && !t.gone) code = "SCOPE"; // gone = ข้อมูลหายหลังเสนอ ⇒ ปล่อยให้ลงมือแล้วล้มครั้งเดียว
-    }
+    if ("code" in x) return { code: x.code, own: null };
+    if (!x.op.hr.target) return { code: null, own: null };
+    const t = await x.op.hr.target(targetCtx(x.op, x.actor, x.call));
+    if (!t.ok) return { code: t.gone ? null : "SCOPE", own: null }; // gone = ข้อมูลหายหลังเสนอ ⇒ ปล่อยให้ลงมือแล้วล้มครั้งเดียว
+    return { code: null, own: x.op.hr.ownTh ? await x.op.hr.ownTh(targetCtx(x.op, x.actor, x.call)) : null };
   } catch (e) {
-    code = e instanceof ApiError ? "SCOPE" : "ERROR"; // คำปฏิเสธของ target = ไม่มีสิทธิ์ · อย่างอื่น = ฐานข้อมูล/ระบบสะดุด (ไม่ใช่เรื่องสิทธิ์)
+    return { code: e instanceof ApiError ? "SCOPE" : "ERROR", own: null }; // คำปฏิเสธของ target = ไม่มีสิทธิ์ · อย่างอื่น = ฐานข้อมูล/ระบบสะดุด (ไม่ใช่เรื่องสิทธิ์)
   }
+}
+/** N5 ▸ กล่องรออนุมัติ (ai/secretary/inbox.ts): คนนี้อนุมัติใบนี้ได้จริงไหม (สาขา · ด่านของคน · เป้าหมาย · ที่มา) = คำตอบเดียวกับตอนกดยืนยัน */
+export const hrOpCanConfirm = async (c: HrConfirmCtx, kind: string, payload: unknown): Promise<boolean> => (await preClaimOf(c, kind, payload)).code === null;
+/** ด่านก่อนจองข้อเสนอ: คนกดไม่มีสิทธิ์ของปุ่มนี้/มองไม่เห็นเป้าหมาย/ไม่ใช่เจ้าตัว/คีย์ที่เสนอใช้ไม่ได้แล้ว ⇒ ข้อความคงที่ + audit · ข้อเสนอคง PENDING · null = ผ่าน */
+export async function hrOpPreClaim(c: HrConfirmCtx, kind: string, payload: unknown): Promise<string | null> {
+  const { code, own } = await preClaimOf(c, kind, payload);
   if (!code) return own && (isObj(payload) ? payload.requestedByUserId : null) !== c.userId ? ownNote(c, own) : null;
   await writeAudit({ tenantId: c.tenantId, actorType: "USER", actorId: c.userId, action: "hr.ai.proposal.refused", targetType: "AiProposal", targetId: c.proposalId, after: { kind, code } });
   return REFUSED_TH[code] ?? T.no;

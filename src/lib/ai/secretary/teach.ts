@@ -27,7 +27,7 @@ import { canActOnApproval } from "../conversations";
 import { kanbanToolOps } from "../kanban-ops";
 import { MEMORY_PENDING, rememberFact } from "../memory";
 import { CARD_BODY_MAX } from "../proposals-batch-b";
-import { isHrSecretKind } from "@/lib/modules/hr/api/tools"; // HRAPI-SYNC ◂
+import { isHrPrivateProposal } from "./hr-private"; // HRAPI-FINAL-FIX (N6) ◂
 import { noteLesson, recordOutcome } from "./learn";
 import { SYSTEM_AUTHOR, visibleSinceFor, withinSight } from "./members";
 
@@ -183,7 +183,8 @@ export async function rejectWithNote(
   });
   if (!done) return { ok: false, error: "not_pending", message: MSG.not_pending }; // แพ้การแข่ง (มีคนอนุมัติ/ปิดก่อน)
   // HRAPI-INT-2B ▸ งานบุคคลที่มีเรื่องเงิน/เรื่องส่วนตัว (รวมงานของตัวพนักงานเองทุกชนิด): ตีกลับแล้วจบ — ไม่มีแถวชุดฝึก ความจำของร้าน หรือบทเรียน ◂
-  if (isHrSecretKind(row.kind)) return { ok: true };
+  //   HRAPI-FINAL-FIX (N6) ▸ รวม approval_decide ที่ตัดสินคำขอของงานบุคคล (ใบลา · สลับกะ · แก้เวลา) ◂
+  if (await isHrPrivateProposal(ctx.tenantId, row)) return { ok: true };
 
   await recordOutcome(ctx.tenantId, { proposalId: row.id, conversationId: row.conversationId, kind: row.kind, outcome: "REJECTED", note, before: isRec(row.payload) ? row.payload.input : undefined });
   if (!rule) return { ok: true };

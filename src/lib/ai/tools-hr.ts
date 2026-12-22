@@ -7,8 +7,10 @@
 
 import { capHrToolResult, HR_AI_TEXT } from "@/lib/modules/hr/ai-rules";
 import type { HrToolOut } from "@/lib/modules/hr/ai";
-import { HR_PRIVATE_CHAT_TH, hrCallerSystem, hrToolInfos, runHrTool, type HrToolCtx } from "@/lib/modules/hr/api/tools"; // HRAPI-0 ◂
-import { hrApprovalsHidden, hrCallerOf } from "@/lib/modules/hr/api/caller"; // HRAPI-SYNC ◂
+import { HR_PRIVATE_CHAT_TH, hrCallerSystem, hrToolInfos, isHrSecretTool, runHrTool, type HrToolCtx } from "@/lib/modules/hr/api/tools"; // HRAPI-0 ◂
+import { hrApprovalsHidden, hrCallerOf, hrDataHidden } from "@/lib/modules/hr/api/caller"; // HRAPI-SYNC ◂
+import type { HrSkillId } from "@/lib/modules/hr/api/consent";
+import { withoutKeys } from "@/lib/modules/hr/api/output";
 import { conversationCreatorOf } from "./conversation-owner";
 import { kindLabelTh } from "./kind-labels";
 import { createProposal, type ProposalKind } from "./proposals";
@@ -23,17 +25,17 @@ const run = (pick: (m: HrSvc) => (ctx: ToolCtx, args: unknown) => Promise<HrTool
 
 const HR_SYSTEM_ARG = { type: "string", description: "HR system id (only when the shop has more than one HR system). Absent = the HR system of this chat, else the shop's first one." };
 
-async function finish(ctx: ToolCtx, out: HrToolOut, external: boolean): Promise<string> {
+async function finish(ctx: ToolCtx, out: HrToolOut, grantId: string | null): Promise<string> {
   if (out.mode === "json") return JSON.stringify(out.body);
   if (!ctx.conversationId) return JSON.stringify({ error: HR_AI_TEXT.th.conversation });
-  const p = await createProposal({ tenantId: ctx.tenantId }, { conversationId: ctx.conversationId, kind: out.kind, summary: out.summary, payload: out.payload });
+  const p = await createProposal({ tenantId: ctx.tenantId }, { conversationId: ctx.conversationId, kind: out.kind, summary: out.summary, payload: { ...out.payload, ...(grantId && ctx.actor.kind === "member" ? { requestedByUserId: ctx.actor.userId, viaGrantId: grantId } : {}) } }); // HRAPI-FINAL-FIX N4 ▸ ตอนกดยืนยันตรวจการเชื่อมซ้ำ (hr/ai.ts) ◂
   // HRAPI-SYNC ▸ แอปภายนอกที่คนเชื่อม (OAuth): ได้แค่ชื่องาน — ข้อเท็จจริง/ชื่อคนบนการ์ดอ่านในแอปเลขา ◂
-  if (external) return JSON.stringify({ proposalId: p.id, summary: kindLabelTh(out.kind) ?? out.kind, waiting: "user_confirm", ...(Array.isArray(out.extra.skipped) ? { skippedCount: out.extra.skipped.length } : {}) });
+  if (grantId) return JSON.stringify({ proposalId: p.id, summary: kindLabelTh(out.kind) ?? out.kind, waiting: "user_confirm", ...(Array.isArray(out.extra.skipped) ? { skippedCount: out.extra.skipped.length } : {}) });
   return JSON.stringify(capHrToolResult({ proposalId: p.id, summary: summaryHead(out.summary), waiting: "user_confirm", ...out.extra }));
 }
 
-/** `secret` = คำตอบมีตัวเลขเงินหรือยอดลารายคน (ห้องที่มีคนอื่น = ปฏิเสธ) */
-function hrTool(def: AiTool["def"], exec: (ctx: ToolCtx, args: unknown) => Promise<HrToolOut>, action?: true, secret = false): AiTool {
+/** เรื่องเงิน/เรื่องส่วนตัวไหม = `isHrSecretTool(ชื่อ)` ที่เดียว (ห้องที่มีคนอื่น = ปฏิเสธ · F6) · `roomStrip` = ช่องของเครื่องมือธรรมดาที่ตัดออกในห้องแบบนั้น (N1) */
+function hrTool(def: AiTool["def"], exec: (ctx: ToolCtx, args: unknown) => Promise<HrToolOut>, action?: true, roomStrip: readonly string[] = []): AiTool {
   return {
     ...(action ? { action: true as const } : {}),
     def,
@@ -44,8 +46,11 @@ function hrTool(def: AiTool["def"], exec: (ctx: ToolCtx, args: unknown) => Promi
       const caller = await hrCallerOf(registryCtx(ctx), { skill: "hr", write: !!action });
       if (!caller.ok) return JSON.stringify({ error: caller.error });
       // HRAPI-0 รอบแก้ (F2) ▸ ตัวเลขเงิน/ยอดลา = แชทส่วนตัวเท่านั้น (caller.ts) ◂
-      if (secret && !(await caller.sensitiveReply())) return JSON.stringify({ error: HR_PRIVATE_CHAT_TH });
-      return finish(ctx, await exec(ctx, args), caller.grantId !== null);
+      const secret = isHrSecretTool(def.name);
+      const shared = (secret || roomStrip.length > 0) && !(await caller.sensitiveReply());
+      if (secret && shared) return JSON.stringify({ error: HR_PRIVATE_CHAT_TH });
+      const out = await exec(ctx, args);
+      return finish(ctx, shared && out.mode === "json" ? { ...out, body: withoutKeys(out.body, roomStrip) as typeof out.body } : out, caller.grantId);
     },
   };
 }
@@ -61,7 +66,13 @@ function registryCtx(ctx: ToolCtx): HrToolCtx {
     grant: ctx.external && "grantId" in ctx.external ? { grantId: ctx.external.grantId } : null, // HRAPI-SYNC ◂
     conversationId: ctx.conversationId ?? null,
     ownChat: ownChat(ctx),
+    unknown: unknownCaller(ctx),
   };
+}
+/** HRAPI-FINAL-FIX (N8) ▸ คำขอจากภายนอกต้องเป็นคีย์ (ผู้กระทำ = คีย์) หรือการเชื่อมของคน (ผู้กระทำ = คน) — แบบอื่น = ไม่รู้จัก ◂ */
+function unknownCaller(ctx: ToolCtx): boolean {
+  const e = ctx.external;
+  return !!e && !(("grantId" in e && !!e.grantId && ctx.actor.kind === "member") || ("keyId" in e && !!e.keyId && ctx.actor.kind === "apiKey"));
 }
 /** HRAPI-0 รอบแก้ (F2) ▸ บทสนทนานี้ผู้ถามเป็นคนสร้างเอง (จากรหัส) — เป็นห้องเลขาไหม hr/api/tools.ts ถามฐานเอง (ไฟล์นี้ไม่แตะฐานข้อมูล) ◂ */
 function ownChat(ctx: ToolCtx): boolean {
@@ -69,12 +80,14 @@ function ownChat(ctx: ToolCtx): boolean {
   return ctx.actor.kind === "member" && by?.kind === "member" && by.id === ctx.actor.userId;
 }
 /** HRAPI-10-FIX (F8) · INT-2B (B2) ▸ เครื่องมืออ่านเขียนมือที่ตอบเรื่องลา/เงิน (pending_leaves · hr_leave_balance · hr_labor_percent): ข้อความปฏิเสธ · null = ตอบได้ — กติกาทั้งหมดอยู่ที่ hr/api/caller.ts (แอปที่เชื่อมโดยไม่ได้ติ๊กงานบุคคล = ปฏิเสธ แม้ไม่มีบทสนทนา) ◂ */
-export async function hrSharedChatRefusal(ctx: ToolCtx): Promise<string | null> {
-  const caller = await hrCallerOf(registryCtx(ctx), { skill: "hr", write: false });
+export async function hrSharedChatRefusal(ctx: ToolCtx, skill: HrSkillId = "hr"): Promise<string | null> {
+  const caller = await hrCallerOf(registryCtx(ctx), { skill, write: false });
   return !caller.ok ? caller.error : (await caller.sensitiveReply()) ? null : HR_PRIVATE_CHAT_TH;
 }
 /** HRAPI-INT-2B ▸ ผู้เรียกนี้ต้องไม่เห็นคำขอของงานบุคคลในเครื่องมือสายอนุมัติไหม (tools.ts · กติกาอยู่ที่ caller.ts) ◂ */
 export const hrApprovalsHiddenFrom = (ctx: ToolCtx): Promise<boolean> => hrApprovalsHidden(registryCtx(ctx));
+/** HRAPI-FINAL-FIX (B1) ▸ เครื่องมือของระบบอื่นที่พาข้อมูล HR ติดมา: ผู้เรียกนี้ใช้หัวข้อเหล่านี้ไม่ได้สักหัวข้อไหม (กติกาอยู่ที่ caller.ts) ◂ */
+export const hrHiddenFrom = (ctx: ToolCtx, ...skills: HrSkillId[]): Promise<boolean> => hrDataHidden(registryCtx(ctx), skills);
 /** HRAPI-10-FIX (F8) ▸ ระบบ HR ของผู้ถาม (pending_leaves ใน tools.ts) ◂ */
 export const hrSystemForCaller = (ctx: ToolCtx, own: boolean): Promise<string | null> => hrCallerSystem(registryCtx(ctx), own);
 export function hrRegistryTools(): AiTool[] {
@@ -109,6 +122,8 @@ export function hrTools(): AiTool[] {
         },
       },
       run((m) => m.hrWhoIsOnToday),
+      undefined,
+      ["label"], // ชื่อประเภทการลา — ห้องที่มีคนอื่นรู้แค่ว่าลา ◂
     ),
     hrTool(
       {
@@ -136,8 +151,6 @@ export function hrTools(): AiTool[] {
         },
       },
       run((m) => m.hrLaborPercent),
-      undefined,
-      true, // ค่าแรง/ยอดขาย
     ),
     hrTool(
       {
@@ -151,8 +164,6 @@ export function hrTools(): AiTool[] {
         },
       },
       run((m) => m.hrLeaveBalance),
-      undefined,
-      true, // HRAPI-10-FIX (F8) ▸ ยอดลารายคนบอกเรื่องสุขภาพได้ — กติกาเดียวกับ /me/leave-balances ◂
     ),
     hrTool(
       {

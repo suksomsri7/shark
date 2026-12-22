@@ -9,6 +9,8 @@ import { writeAudit } from "@/lib/core/audit";
 import { aiMemberActor, type AiMemberActor } from "@/lib/ai/actor";
 import { ACCESS_PREFIX, GRANT_MAX_AGE_MS, mcpResource, oauthOrigin, scopeAllowsPropose } from "./config";
 import { findToken, revokeGrantFamily, sameHex, hashSecret } from "./tokens";
+import { grantBeforeRejoin } from "./revoke"; // HRAPI-FINAL-FIX (F5) ◂
+import { logOps } from "@/lib/core/ops";
 
 export type OAuthPrincipal = {
   tenantId: string;
@@ -53,6 +55,11 @@ export async function resolveAccessToken(raw: string): Promise<{ ok: true; p: OA
   }
   const m = await prisma.membership.findUnique({ where: { userId_tenantId: { userId: g.userId, tenantId: g.tenantId } }, include: { tenant: { select: { status: true } } } });
   if (!m || !m.acceptedAt) return { ok: false, status: 401, code: "invalid_token", message: "บัญชีที่เชื่อมไว้ไม่ได้เป็นสมาชิกของร้านนี้แล้ว" };
+  // HRAPI-FINAL-FIX (F5) ▸ เคยถูกถอนแล้วกลับเข้าร้าน: การเชื่อมที่เกิดก่อนหน้านั้นตายถาวร — ต้องอนุญาตใหม่ ◂
+  if (grantBeforeRejoin(g.createdAt, m.acceptedAt)) {
+    await revokeGrantFamily(g.tenantId, g.id, { userId: null, reason: "membership_removed" });
+    return dead;
+  }
   if (m.tenant.status === "SUSPENDED" || m.tenant.status === "CLOSED") return { ok: false, status: 403, code: "tenant_suspended", message: "ร้านนี้ถูกระงับการใช้งาน" };
   const actor = aiMemberActor(g.tenantId, g.userId, { role: m.role, unitAccess: m.unitAccess, permissions: m.permissions });
   if (!evaluate(actor.membership, { module: "ai", action: "ai.chat.send" })) {
@@ -157,21 +164,30 @@ export async function revokeConnection(tenantId: string, grantId: string, by: { 
 
 /**
  * A9 ▸ ตัดการเชื่อมทั้งหมดของคนหนึ่ง (ในร้านหนึ่ง หรือทุกร้านเมื่อ tenantId = null) + audit ต่อการเชื่อม — ไม่ throw
- *   เรียกจาก: ถอนสิทธิ์สมาชิก (staff/service.revokeStaffAccess · HR สิ้นสุดการจ้างที่ถอนสิทธิ์แอป) · ลดสิทธิ์จนไม่มี ai.chat.send (updateStaffAccess) · ลบบัญชี
- *   คำขอของโทเคนเดิมล้มอยู่แล้วตั้งแต่ถอน (โหลดสมาชิกภาพทุกคำขอ) — ตรงนี้ปิด "ช่องเชิญกลับ": เชิญกลับแล้วต้องอนุญาตใหม่
+ *   เรียกจาก: ลบบัญชี (ทุกร้าน) · HRAPI-FINAL-FIX (F5) ▸ ถอนสิทธิ์สมาชิก/ลดสิทธิ์/สิ้นสุดการจ้าง ใช้ `revokeGrantsInTx` (revoke.ts) ในธุรกรรมเดียวกับการถอนแทน
+ *   แถวหนึ่งล้ม = ไปแถวถัดไป + บันทึกให้ทีมเห็น (logOps ERROR) · คืนจำนวนที่ตัดได้และที่ล้ม (เดิมกลืนเงียบแล้วคืน 0) ◂
  */
-export async function revokeUserGrants(tenantId: string | null, userId: string, by: { actorId: string | null; reason: string }): Promise<number> {
+export async function revokeUserGrants(tenantId: string | null, userId: string, by: { actorId: string | null; reason: string }): Promise<{ revoked: number; failed: number }> {
+  let n = 0;
+  let failed = 0;
+  const report = (id: string, e: unknown) => logOps("ERROR", "oauth", "ตัดการเชื่อมผู้ช่วยภายนอกไม่สำเร็จ", { tenantId: tenantId ?? undefined, detail: `grant=${id} reason=${by.reason} ${e instanceof Error ? e.name : typeof e}` }).catch(() => undefined);
+  let rows: { id: string; tenantId: string; clientName: string }[];
   try {
-    const rows = await prisma.mcpOAuthGrant.findMany({ where: { userId, revokedAt: null, ...(tenantId ? { tenantId } : {}) }, select: { id: true, tenantId: true, clientName: true } });
-    let n = 0;
-    for (const g of rows) {
+    rows = await prisma.mcpOAuthGrant.findMany({ where: { userId, revokedAt: null, ...(tenantId ? { tenantId } : {}) }, select: { id: true, tenantId: true, clientName: true } });
+  } catch (e) {
+    await report("*", e);
+    return { revoked: 0, failed: 1 };
+  }
+  for (const g of rows) {
+    try {
       if (await revokeGrantFamily(g.tenantId, g.id, { userId: by.actorId, reason: by.reason })) {
         n++;
         await writeAudit({ tenantId: g.tenantId, actorId: by.actorId, ...(by.actorId ? {} : { actorType: "SYSTEM" as const }), action: "mcp.oauth.revoke", targetType: "McpOAuthGrant", targetId: g.id, after: { client: g.clientName, ofUser: userId, reason: by.reason } });
       }
+    } catch (e) {
+      failed++;
+      await report(g.id, e);
     }
-    return n;
-  } catch {
-    return 0;
   }
+  return { revoked: n, failed };
 }

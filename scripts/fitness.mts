@@ -1430,6 +1430,16 @@ console.log("\n── F13: ทะเบียน API (op ทุกตัวม�
   chk("F13.31", "โค้ด API งานบุคคลไม่เรียกบริการที่สร้างแถวลงเวลา (hr/clock.ts · pos-seam.ts — R3)", control && punched.length === 0, punched.join(" · ") || (control ? "ผ่าน" : "ตัวตรวจเสีย"));
   const raw = opFiles.filter((f) => /[\\/]ops[\\/]/.test(f)).flatMap((f) => ungatedWriters(f, noComment(readFileSync(f, "utf8"))));
   chk("F13.30", "ไฟล์ op ของงานบุคคลไม่เรียกบริการเขียนที่ไม่มีด่านในตัว", raw.length === 0, raw.join(" · ") || "ผ่าน");
+  // HRAPI-FINAL-FIX ▸ F13.32 หัวข้อที่คนยินยอมให้แอปภายนอกไม่กว้างขึ้นเงียบ ๆ (N7) · F13.33 เครื่องมือที่มีเงินอยู่ในหัวข้อที่บอกคนว่ามีเงิน (F2) ◂
+  const { CONSENT_PIN, consentPinProblems, moneyConsentProblems } = await import("./hr-api-ratchet.mjs");
+  const { HR_CONSENT_MARK, HR_CONSENT_TEXT } = await import("../src/lib/modules/hr/api/consent");
+  const { SKILLS: allSkills } = await import("../src/lib/ai/skills");
+  const widened = consentPinProblems(HR_CONSENT_MARK, allSkills);
+  const pinControl = consentPinProblems(HR_CONSENT_MARK, allSkills.map((s) => (s.id === "hr_time" ? { ...s, tools: [...s.tools, "hr_new_thing"] } : s))).length === widened.length + 1 && Object.keys(CONSENT_PIN.skills).length === 5;
+  chk("F13.32", "เครื่องมือต่อหัวข้อของหน้าความยินยอมงานบุคคล = รายการตรึง (scripts/hr-api-ratchet.mts CONSENT_PIN)", pinControl && widened.length === 0, widened.join(" · ") || (pinControl ? "ตรง" : "ตัวตรวจเสีย"));
+  const silent = moneyConsentProblems(HR_OPS, HR_CONSENT_TEXT);
+  const moneyControl = moneyConsentProblems([{ id: "x", tool: { skill: "hr_time" }, hr: { money: true } }], { hr_time: { th: "กะ เวลา", en: "Shifts" } }).length === 1;
+  chk("F13.33", "เครื่องมืองานบุคคลที่มีตัวเลขเงินอยู่ในหัวข้อที่ข้อความยินยอมบอกว่ามีเงิน", moneyControl && silent.length === 0, silent.join(" · ") || (moneyControl ? "ผ่าน" : "ตัวตรวจเสีย"));
 }
 // ◂ HRAPI-0
 

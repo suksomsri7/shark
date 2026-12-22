@@ -33,7 +33,7 @@ const NOT_ON_SYNTHETIC = new Set(["hr.payroll.read"]);
 export type HrWriteVerdict = { badContentType: boolean; poisonKey: string | null } | null;
 type ActorInput = { tenantId: string; systemId: string; keyId: string; keyName: string; scopes: string[]; createdById?: string | null; bound: boolean; write?: HrWriteVerdict; via?: "rest" | "tool" };
 type IssuerRow = { role: string; unitAccess: unknown; permissions: unknown } | null;
-type ActorExtra = { issuerId: string | null; bound: boolean; issuer?: Promise<IssuerRow>; write: HrWriteVerdict; via: "rest" | "tool"; person?: HrViewer; opId?: string; expect?: HrExpect; expectRead?: boolean; self?: Promise<HrSelf | null>; grantId?: string };
+type ActorExtra = { issuerId: string | null; bound: boolean; issuer?: Promise<IssuerRow>; write: HrWriteVerdict; via: "rest" | "tool"; person?: HrViewer; opId?: string; expect?: HrExpect; expectRead?: boolean; self?: Promise<HrSelf | null>; grantId?: string; payWithheld?: boolean };
 type HrExpect = Readonly<Record<string, string | number | boolean | null>>;
 /** พนักงานของบัญชีนี้ */
 export type HrSelf = { employeeId: string; name: string; unitId: string | null };
@@ -99,7 +99,7 @@ export function hrPersonActor(kind: "assistant" | "user", ctx: { tenantId: strin
     keyName: kind === "user" ? "ผู้ช่วย AI (ผู้ใช้ยืนยัน)" : "ผู้ช่วย AI",
     scopes: [],
     membership: { role: person.role, unitAccess: [...person.unitAccess], permissions: { ...person.permissions } },
-    can: (action) => (op && action === op.action ? hrPersonCanOp(person, op) : hrPersonCan(person, action)),
+    can: (action) => (op && action === op.action ? hrPersonCanOp(person, op) : !(hrPayWithheld(actor) && PAY_READ.has(action)) && hrPersonCan(person, action)),
     denyMessageTh: "บัญชีนี้ยังไม่มีสิทธิ์ทำรายการนี้ในระบบงานบุคคล — ขอสิทธิ์จากเจ้าของร้าน",
   };
   EXTRA.set(actor, { issuerId: null, bound: true, write: null, via: "tool", person });
@@ -111,10 +111,15 @@ export const hrActorVia = (actor: ApiActor): "rest" | "tool" => EXTRA.get(actor)
 export const hrPersonOf = (actor: ApiActor): HrViewer | null => EXTRA.get(actor)?.person ?? null;
 
 /** คนนี้เรียกมาทางแอปภายนอกที่เชื่อมด้วย OAuth (tools.ts เท่านั้น) — ลงประวัติการอ่านเงินเดือนว่าข้อมูลออกไปทางการเชื่อมไหน */
-export function bindHrGrant(actor: ApiActor, grantId: string): void {
+export function bindHrGrant(actor: ApiActor, grantId: string, o: { payWithheld?: boolean } = {}): void {
   const x = EXTRA.get(actor);
-  if (x) x.grantId = grantId;
+  if (!x) return;
+  x.grantId = grantId;
+  x.payWithheld = o.payWithheld === true;
 }
+const PAY_READ: ReadonlySet<string> = new Set(["hr.payroll.read", "hr.payrun.read"]);
+/** มาทางแอปที่คนเชื่อมโดยไม่ได้ติ๊กหัวข้อเงินเดือน (HRAPI-FINAL-FIX F2) — เครื่องมือของหัวข้ออื่นตอบโดยไม่มียอดเงิน แม้คนนั้นเองเห็นเงินเดือน */
+export const hrPayWithheld = (actor: ApiActor): boolean => EXTRA.get(actor)?.payWithheld === true;
 
 /** ผู้กระทำมีสิทธิ์นี้ไหม (คีย์ = scope ตรงตัวของคีย์ที่ผูกระบบนี้ · คน = ด่านหน้าจอ) — ใช้ตรวจซ้ำใน handler */
 export const hrCan = (actor: ApiActor, scope: string): boolean => actor.can(scope);

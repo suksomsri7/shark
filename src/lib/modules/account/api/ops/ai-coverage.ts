@@ -12,7 +12,7 @@ import { z } from "zod";
 import { defineOp, type ApiOp } from "../op";
 import { ApiError, legalAckApiError } from "../respond";
 import { actorAuditType, actorRefId } from "../actor";
-import { actorCanSeePayroll } from "../../payroll-mask";
+import { actorCanSeePayroll, payHiddenFrom } from "../../payroll-mask";
 import { writeAudit } from "../../access";
 import { acknowledgePostingEvents, listPostingIssues, POSTING_ACK_REASON_MIN, resetPostingEventsForRetry } from "../../posting-queue";
 import { recordDocPrint } from "../../print-log";
@@ -48,7 +48,7 @@ const postingsList = defineOp({
     const now = new Date();
     const { issues, total, blocking } = await listPostingIssues(ctxOf(actor), { now, limit: input.limit });
     const hr = await import("@/lib/modules/hr");
-    const runs = await hr.unpostedPayrollRunsForBook(actor.tenantId, actor.systemId).catch(() => []);
+    const runs = payHiddenFrom(actor) ? [] : await hr.unpostedPayrollRunsForBook(actor.tenantId, actor.systemId).catch(() => []); // HRAPI-FINAL-FIX (B1) ◂
     const seePay = actorCanSeePayroll(actor);
     return {
       total,
@@ -85,6 +85,7 @@ const postingsList = defineOp({
         whyTh: r.why,
         totalNetSatang: seePay ? r.totalNetSatang : null,
       })),
+      ...(payHiddenFrom(actor) ? { payrollRunsHidden: "This connection has no permission for pay data, so payroll runs are not listed." } : {}),
       payrollPostingNote: "Posting a payroll run late is done by a person on the postings screen (not through the API or the assistant).",
     };
   },

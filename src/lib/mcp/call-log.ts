@@ -32,6 +32,8 @@ export type McpCallRecord = {
   clientVersion?: string | null;
   intent?: unknown;
   args?: unknown;
+  /** HRAPI-FINAL-FIX (N3) ▸ คำสั่งนี้พูดถึงเครื่องมือลับ (leka_report_problem ที่อ้างเครื่องมือเงินเดือน) — ไม่เก็บอาร์กิวเมนต์/เจตนาเหมือนเครื่องมือลับเอง ◂ */
+  secretOf?: string | null;
 };
 
 export const INTENT_MAX = 300;
@@ -47,6 +49,7 @@ export function clientOf(req: Request): { userAgent: string | null; clientName: 
 /** เขียน 1 แถว — ไม่ throw เสมอ · คืน true เมื่อเขียนได้ (ไว้ให้ข้อสอบตรวจ) */
 export async function logMcpCall(r: McpCallRecord): Promise<boolean> {
   try {
+    const secret = r.secretOf && isHrSecretTool(r.secretOf) ? r.secretOf : r.tool;
     await tenantDb({ tenantId: r.tenantId }).mcpCallLog.create({
       data: {
         tenantId: r.tenantId,
@@ -66,8 +69,8 @@ export async function logMcpCall(r: McpCallRecord): Promise<boolean> {
         clientVersion: r.clientVersion ?? null,
         // HRAPI-0 รอบแก้ (F3) + HRAPI-SYNC ▸ เครื่องมืองานบุคคลเรื่องเงิน/เรื่องส่วนตัว (รวม hr_me_* ทุกตัว): ไม่เก็บอาร์กิวเมนต์และเจตนาเลย ทั้งทางคีย์และทาง OAuth
         //   (ตัวเลขเงินเดือน < 1e8 ไม่ถูกปิดบังด้วยกติกาทั่วไป · "ลาป่วยเพราะ…" อยู่ในเจตนา) ◂
-        intent: isHrSecretTool(r.tool) ? (r.intent ? REDACTED : null) : maskShort(r.intent, INTENT_MAX),
-        argsJson: (isHrSecretTool(r.tool) ? { _masked: isHrPayTool(r.tool) ? "hr_payroll" : "hr_private" } : maskArgsForLog(r.args)) as never,
+        intent: isHrSecretTool(secret) ? (r.intent ? REDACTED : null) : maskShort(r.intent, INTENT_MAX),
+        argsJson: (isHrSecretTool(secret) ? { _masked: isHrPayTool(secret) ? "hr_payroll" : "hr_private" } : maskArgsForLog(r.args)) as never,
         ...(r.oauthGrantId ? { oauthGrantId: r.oauthGrantId, oauthClientId: (r.oauthClientId ?? "").slice(0, 300) || null, userId: r.userId ?? null } : {}),
       },
     });

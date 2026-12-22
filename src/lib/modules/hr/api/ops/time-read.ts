@@ -106,7 +106,7 @@ const workEntries = defineHrOp({
   summary: "Work entries of one working employee for one month, as payroll will read them: per day the class, status, minutes by kind (work, overtime, holiday, leave, absent, late), leave days and review flags, plus totals of the whole month and its state (MISSING, OUTDATED, REVIEW, CURRENT, FROZEN = payroll of the month is approved). A kind of minutes that is not in minutes is 0. Empty until the shop pulls the entries. Minutes only, no money.",
   label: "ชั่วโมงทำงานรายเดือน",
   tool: { name: "hr_work_entries_days", skill: "hr_time", hint: "Answer month questions (late minutes, absent days) from totals, never by adding up days." },
-  hr: { personKeys: ["hr.roster.read", "hr.payroll.read"], money: false },
+  hr: { personKeys: ["hr.roster.read", "hr.payroll.read"], money: false, private: { strip: ["leaveLabel"] } /* N1: ชื่อประเภทการลา */ },
   test: TEST,
   input: z.object({ employeeId: ID.describe("Employee id (from GET /employees)."), month: HR_MONTH.describe("YYYY-MM (Asia/Bangkok).") }).strict(),
   async handler({ actor, input }) {
@@ -173,7 +173,7 @@ const labor = defineHrOp({
   action: "hr.payrun.read",
   summary: "Staffing and labour cost of the roster, drafts included, for one day (hour by hour) or one week (per day): people scheduled against people needed from the sales forecast, estimated labour cost, sales and percent of sales (tenths of a percent, target too). Send day or week. No pay per person. Every answer is audited.",
   label: "ค่าแรงและความต้องการคนของตารางกะ",
-  tool: { name: "hr_labor_get", skill: "hr_time", hint: "For a plain labour percent of a day or month a person can use hr_labor_percent. People without pay access use hr_labor_headcount." },
+  tool: { name: "hr_labor_get", skill: "hr_payroll" /* HRAPI-FINAL-FIX F2: ค่าแรง+ยอดขาย = หัวข้อเงินเดือน */, hint: "For a plain labour percent of a day or month a person can use hr_labor_percent. People without pay access use hr_labor_headcount." },
   hr: { money: true },
   test: TEST,
   input: DAY_OR_WEEK,

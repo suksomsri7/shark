@@ -29,7 +29,7 @@ import { memberTools } from "./tools-member";
 import { crmTools } from "./tools-crm";
 import { posTools } from "./tools-pos"; // POS P3.9 ▸ R1 ◂
 import { isHrApprovalEntity } from "@/lib/modules/hr/api/caller"; // HRAPI-INT-2B ◂
-import { hrApprovalsHiddenFrom, hrRegistryTools, hrSharedChatRefusal, hrSystemForCaller, hrTools } from "./tools-hr"; // HR H4.3 ▸ เครื่องมือ HR 6 ตัว (อ่าน 4 · เสนอ 2) ◂
+import { hrApprovalsHiddenFrom, hrHiddenFrom, hrRegistryTools, hrSharedChatRefusal, hrSystemForCaller, hrTools } from "./tools-hr"; // HR H4.3 ▸ เครื่องมือ HR 6 ตัว (อ่าน 4 · เสนอ 2) ◂
 // MCP batch A (16 ธ.ค.) ▸ เครื่องมืออ่านของระบบบาง 7 ระบบ (นัด · คิว · แชทลูกค้า · แชทภายใน · คลังความรู้ · คูปอง · สินค้า/สต็อก) ◂
 import { bookingReadTools } from "./tools-booking";
 import { queueReadTools } from "./tools-queue";
@@ -2267,7 +2267,10 @@ const upcomingSchedule: AiTool = {
     // CRM C5.5-G1 ▸ ประตูเว็บ = ปฏิทิน (`calendar.event.read` ที่ runTool) · นัด/เข้าพักกรองสาขาด้วย filterAccessibleUnitIds
     //   ความหมายเดียวกัน (unitWhere) · วันลาต้องมี `hr.leave.read` เพิ่ม (calendar/service ตัวเดียวกัน) — ไม่มี = ไม่ดึงเลย ◂
     const lm = aiActorMembership(ctx.actor);
-    const seesLeaves = ctx.actor.kind === "apiKey" || (!!lm && membershipCan(lm, { module: "hr", action: "hr.leave.read" }));
+    // HRAPI-FINAL-FIX (B1 · N1) ▸ แอปที่คนเชื่อมโดยไม่ได้ติ๊ก "กะ เวลา ลา" = ไม่ดึงวันลาเลย · ห้องที่มีคนอื่น = เห็นว่าใครลาวันไหนตามเดิม แต่ไม่บอกประเภท (ลาป่วย) ◂
+    const hrHidden = await hrHiddenFrom(ctx, "hr_time");
+    const seesLeaves = !hrHidden && (ctx.actor.kind === "apiKey" || (!!lm && membershipCan(lm, { module: "hr", action: "hr.leave.read" })));
+    const seesLeaveType = seesLeaves && !(await hrSharedChatRefusal(ctx, "hr_time"));
     // HR H1.1 R12 ▸ R12.2 (M-1): วันลาตามขอบเขตสาขาของผู้ถาม — ต่อระบบ HR: scopedLeaveWhere(hrScopeOf(m)) (ทุกสาขา = ไม่กรอง · คีย์ API = ไม่กรอง) ◂
     const leaveScope = lm ? hrScopeOf(lm) : null;
     const leaveBranch =
@@ -2292,6 +2295,7 @@ const upcomingSchedule: AiTool = {
       ...(offBooking ? [skippedSectionNote("booking")] : []),
       ...(offHotel ? [skippedSectionNote("hotel")] : []),
       ...(offHr ? [skippedSectionNote("hr")] : []),
+      ...(!offHr && hrHidden && ctx.external ? ["ข้ามวันลาของพนักงาน (แอปนี้ไม่ได้รับอนุญาตเรื่องกะ เวลา และการลา)"] : []),
     ];
     const skipNote = skipped.length > 0 ? { ข้าม: skipped } : {};
     const [appts, stays, leaves] = await Promise.all([
@@ -2334,7 +2338,7 @@ const upcomingSchedule: AiTool = {
       ช่วงเวลา: `${days} วันข้างหน้า`,
       นัดหมาย: apptRows,
       การเข้าพัก: stays.map((r) => ({ เช็คอิน: safeDate(r.checkInDate), ห้อง: r.roomType?.name ?? "ห้องพัก", ผู้เข้าพัก: r.guestName })),
-      วันลา: leaves.map((l) => ({ ตั้งแต่: safeDate(l.fromDate), ถึง: safeDate(l.toDate), พนักงาน: l.employee?.name ?? "พนักงาน", ประเภท: l.type })),
+      วันลา: leaves.map((l) => ({ ตั้งแต่: safeDate(l.fromDate), ถึง: safeDate(l.toDate), พนักงาน: l.employee?.name ?? "พนักงาน", ...(seesLeaveType ? { ประเภท: l.type } : {}) })),
       ...skipNote,
     });
   },

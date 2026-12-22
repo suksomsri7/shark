@@ -18,6 +18,7 @@ import { canReadRoster, rosterLeaveOverlay } from "./roster-board";
 import { canManageHrSettings } from "./settings";
 import { addReviewNote, canSeeLifecycle, listReviewNotes } from "./lifecycle";
 import { hrScopeOf, unitsForScope } from "./scope";
+import { proposerGrantOk } from "./api/tools"; // HRAPI-FINAL-FIX N4 ◂
 import { bkkDayKey } from "./time-rules";
 import {
   HR_AI_CAPS,
@@ -416,6 +417,7 @@ async function confirmerOf(m: MembershipCtx, tenantId: string, payload: unknown,
   if (!v) return null;
   const p = obj(payload);
   if (!isHrId(p.systemId)) return null;
+  if (!(await proposerGrantOk(tenantId, p))) return null; // HRAPI-FINAL-FIX N4 ▸ แอปที่เสนอถูกตัดการเชื่อมแล้ว ◂
   const sys = await hrSystemOf(tenantId, undefined, p.systemId);
   if (!sys) return null;
   return { tenantId, v, ctx: { tenantId, systemId: sys }, p };
@@ -458,6 +460,7 @@ async function confirmBlock(m: MembershipCtx, tenantId: string, kind: string, pa
  * มติ Q3 (ด่านก่อนจองใน executeProposal): คนกดที่มองไม่เห็นสาขา/พนักงานของข้อเสนอ หรือไม่ใช่ผู้มีสิทธิ์ของงานนี้ ⇒ ปฏิเสธด้วยข้อความคงที่
  *   ข้อเสนอคง PENDING (คนที่มีสิทธิ์กดทีหลังได้ — คนไม่มีสิทธิ์ทำให้ข้อเสนอตายไม่ได้) · audit `hr.ai.proposal.refused` {kind, code} · null = ผ่าน
  */
+export const hrAiCanConfirm = async (m: MembershipCtx, tenantId: string, kind: string, payload: unknown, userId: string | null): Promise<boolean> => (await confirmBlock(m, tenantId, kind, payload, userId).catch(() => "ERROR")) === null; // HRAPI-FINAL-FIX N5 ▸ กล่องรออนุมัติ (ไม่เขียนอะไร) ◂
 export async function hrAiPreClaim(m: MembershipCtx, tenantId: string, proposalId: string, kind: string, payload: unknown, userId: string | null): Promise<string | null> {
   let code: string | null;
   try {

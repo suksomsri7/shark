@@ -24,6 +24,7 @@
 import type { Membership, Prisma, Role, User } from "@prisma/client";
 import { prisma } from "@/lib/core/db";
 import { writeAudit } from "@/lib/core/audit"; // HR H0.7 ▸ audit hr.employee.link ◂
+import { revokeGrantsInTx } from "@/lib/oauth/revoke"; // HRAPI-FINAL-FIX (F5) ◂
 import { endLineLinksForAccountInTx } from "@/lib/modules/hr"; // HR H4.5 ▸ การผูก LINE ของพนักงานใช้ได้เฉพาะ (แถวพนักงาน, บัญชีที่ขอรหัส) — ปิดในธุรกรรมเดียวกับการเปลี่ยนบัญชี ◂
 import { isPhonePlaceholderEmail } from "@/lib/core/phone-auth";
 import {
@@ -625,16 +626,15 @@ export async function updateStaffAccess(input: UpdateStaffAccessInput): Promise<
 
   if (Object.keys(data).length === 0) return { ok: true, membershipId: target.id };
 
-  await prisma.membership.updateMany({
-    where: { id: target.id, tenantId: input.tenantId },
-    data,
-  });
-  // Leka MCP phase 2 (A9) ▸ สิทธิ์ใหม่ใช้ผู้ช่วยไม่ได้แล้ว (ai.chat.send) ⇒ ตัดการเชื่อมผู้ช่วยภายนอก (OAuth) ของคนนี้ในร้านนี้ ◂
+  // Leka MCP phase 2 (A9) ▸ สิทธิ์ใหม่ใช้ผู้ช่วยไม่ได้แล้ว (ai.chat.send) ⇒ ตัดการเชื่อมผู้ช่วยภายนอก (OAuth) ของคนนี้ในร้านนี้ ·
+  //   HRAPI-FINAL-FIX (F5) ▸ ธุรกรรมเดียวกับการเปลี่ยนสิทธิ์ (ล้ม = ไม่เปลี่ยน) ◂
   {
     const after = { role: (data.role ?? target.role) as string, unitAccess: Array.isArray(data.unitAccess ?? target.unitAccess) ? ((data.unitAccess ?? target.unitAccess) as string[]) : [], permissions: (data.permissions ?? target.permissions ?? {}) as Record<string, unknown> };
-    if (!evaluate(after as never, { module: "ai", action: "ai.chat.send" })) {
-      await (await import("@/lib/oauth/grants")).revokeUserGrants(input.tenantId, target.userId, { actorId: input.actorUserId, reason: "ai_permission_removed" });
-    }
+    const noAi = !evaluate(after as never, { module: "ai", action: "ai.chat.send" });
+    await prisma.$transaction(async (tx) => {
+      await tx.membership.updateMany({ where: { id: target.id, tenantId: input.tenantId }, data });
+      if (noAi) await revokeGrantsInTx(tx, { tenantId: input.tenantId, userId: target.userId }, { actorId: input.actorUserId, reason: "ai_permission_removed" });
+    });
   }
 
   await writeStaffAudit({
@@ -701,6 +701,9 @@ export async function revokeStaffAccess(input: RevokeStaffAccessInput): Promise<
         data: { acceptedAt: null },
       });
     }
+    // Leka MCP phase 2 (A9) ▸ ถอนสิทธิ์ = ตัดการเชื่อมผู้ช่วยภายนอก (OAuth) ของคนนี้ในร้านนี้ — เชิญกลับ/เปิดสิทธิ์คืนแล้วต้องอนุญาตใหม่ ·
+    //   HRAPI-FINAL-FIX (F5) ▸ ในธุรกรรมเดียวกับการถอน (เดิมอยู่หลัง commit และกลืน error) ◂
+    await revokeGrantsInTx(tx, { tenantId: input.tenantId, userId: target.userId }, { actorId: input.actorUserId, reason: "membership_removed" });
     await endLineLinksForAccountInTx(tx, { tenantId: input.tenantId, employeeIds: rows.map((r) => r.id), issuedForUserId: target.userId }); // HR H4.5 ▸ ถอนสิทธิ์ ⇒ การผูก LINE ENDED(ACCOUNT) ทันที ◂
     return rows.map((r) => r.id);
   });
@@ -716,8 +719,6 @@ export async function revokeStaffAccess(input: RevokeStaffAccessInput): Promise<
   }
   // SEC S1.25 ▸ R-S1.25j/N5: เครื่องของคนที่ถูกถอน ไม่ผูกร้านนี้อีก (push เรื่องของร้านไม่ไปถึง) — ทุกทาง (เว็บ/แอป) ◂
   await prisma.pushDevice.updateMany({ where: { userId: target.userId, tenantId: input.tenantId }, data: { tenantId: null } });
-  // Leka MCP phase 2 (A9) ▸ ถอนสิทธิ์ = ตัดการเชื่อมผู้ช่วยภายนอก (OAuth) ของคนนี้ในร้านนี้ — เชิญกลับ/เปิดสิทธิ์คืนแล้วต้องอนุญาตใหม่ ◂
-  await (await import("@/lib/oauth/grants")).revokeUserGrants(input.tenantId, target.userId, { actorId: input.actorUserId, reason: "membership_removed" });
   if (target.acceptedAt == null) return { ok: true, membershipId: target.id }; // ถอนไปแล้ว
   // ◂ HR H0.7
 

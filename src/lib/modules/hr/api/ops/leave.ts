@@ -52,6 +52,7 @@ const leavesList = defineHrOp({
   summary: "Leave requests. status=PENDING (default): the requests waiting for a decision. status=HISTORY: the 100 most recently filed requests of any status. Ordered by fromDate (newest first) then id. Leave of ended employees, reasons, who filed and attachments are never returned. truncated: true when the list hit its limit of 100.",
   label: "ใบลา",
   tool: { name: "hr_leaves_list", skill: "hr_time" },
+  hr: { private: { strip: ["type", "policyName"] } }, // HRAPI-FINAL-FIX N1 ▸ ประเภทการลา (ลาป่วย) = เรื่องส่วนตัว: ห้องที่มีคนอื่น = ตัดออก ◂
   test: TEST,
   input: z.object({ status: z.enum(["PENDING", "HISTORY"]).optional().describe("PENDING (default) or HISTORY.") }).strict(),
   async handler({ actor, input }) {
@@ -79,7 +80,7 @@ const balancesList = defineHrOp({
   summary: "Leave balances of every working employee for one leave year, per leave type: granted, carried, used, adjusted, expired, balance, pending and available days (decimal strings).",
   label: "ยอดวันลาคงเหลือ",
   tool: { name: "hr_leave_balances_list", skill: "hr_time" },
-  hr: { handTool: "hr_leave_balance" },
+  hr: { handTool: "hr_leave_balance", private: true }, // HRAPI-FINAL-FIX ▸ ส่วนตัวเท่า hr_leave_balance ◂
   test: TEST,
   input: z
     .object({

@@ -47,6 +47,7 @@ import {
 } from "../../wht";
 import { isPndFormNumber, type PndFormNumber } from "../../wht-forms"; // ACC T3.4 ◂
 import { whtFilingState } from "../../wht-filing"; // ACC T3.4 ◂
+import { payHiddenFrom } from "../../payroll-mask"; // HRAPI-FINAL-FIX (B1) ◂
 import { whtCreditsOwed } from "../../wht-cert"; // ACC T3.5 ◂
 import { defineOp, type ApiOp } from "../op";
 import { ApiError, paged, withExtra, type PagedInfo } from "../respond";
@@ -566,6 +567,8 @@ const whtFilingStateOp = defineOp({
     const period = params.period ?? "";
     if (!isPndFormNumber(formNo)) throw new ApiError(422, "validation", "แบบ ภ.ง.ด. ต้องเป็น 1, 2, 3, 53 หรือ 54", "The form must be 1, 2, 3, 53 or 54.");
     if (!YM.test(period)) throw new ApiError(422, "validation", "งวดต้องเป็นเดือนรูปแบบ YYYY-MM (01-12)", "The period must be a month in `YYYY-MM` form.");
+    // HRAPI-FINAL-FIX (B1) ▸ ภ.ง.ด.1 = เงินเดือนจากระบบ HR รวมอยู่ในยอด ⇒ แอปที่ไม่ได้รับอนุญาตเรื่องเงินเดือน = ปฏิเสธ (แบบอื่นไม่เกี่ยวกับเงินเดือน) ◂
+    if (formNo === 1 && payHiddenFrom(actor)) throw new ApiError(403, "forbidden", "ภ.ง.ด.1 มียอดเงินเดือนรวมอยู่ด้วย — แอปนี้ไม่ได้รับอนุญาตเรื่องเงินเดือน", "PND 1 includes payroll. This connection has no permission for pay data.");
     const st = await whtFilingState({ tenantId: actor.tenantId, systemId: actor.systemId }, formNo, period);
     const row = (r: (typeof st.changes)[number]) => ({ certId: r.certId, certNo: r.certNo, contactName: r.contactName, change: r.change, at: r.at.toISOString(), whtSatang: r.whtDelta, acknowledged: r.acknowledged });
     return {

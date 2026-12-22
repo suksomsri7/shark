@@ -13,7 +13,10 @@
 
 import { KANBAN_OPS } from "@/lib/modules/kanban/api/registry";
 import { kanbanToolInfos, runKanbanTool } from "./kanban-ops";
+import { hideHrTitles, hrCardsIn, withoutHrCards, type HrOnBoardHide } from "./kanban-hr-mask"; // HRAPI-FINAL-FIX (B1) ◂
 import { createProposal, type ProposalKind } from "./proposals";
+import { hrHiddenFrom } from "./tools-hr";
+import { HR_GRANT_SKILL_TH } from "@/lib/modules/hr/api/consent";
 import { summaryHead } from "./summary-head";
 import type { AiTool, ToolCtx } from "./tools";
 import { prisma } from "@/lib/core/db";
@@ -22,6 +25,12 @@ import { actorProblem, aiActorMembership, aiActorUserId } from "./actor";
 
 /** สถานะที่ตอบกลับเมื่อข้อเสนอถูกสร้างแล้วและกำลังรอคนกดยืนยัน (รูปแบบเดียวกับ action tool ทุกตัว) */
 const pendingConfirmation = "user_confirm" as const;
+
+/** HRAPI-FINAL-FIX (B1) ▸ ผู้เรียกนี้ต้องไม่เห็นงานบุคคลส่วนไหนบนบอร์ด (ใบลา = หัวข้อ "กะ เวลา ลา" · พนักงาน/วงจรการจ้าง = หัวข้อ "พนักงาน") · null = เห็นได้ตามสิทธิ์เดิม ◂ */
+async function hrOnBoard(ctx: ToolCtx): Promise<HrOnBoardHide | null> {
+  const [leave, people] = [await hrHiddenFrom(ctx, "hr_time"), await hrHiddenFrom(ctx, "hr")];
+  return ctx.external && (leave || people) ? { leave, people } : null;
+}
 
 /**
  * เครื่องมือบอร์ดงานทั้งชุด — สร้างจาก `KANBAN_OPS.filter(o => o.tool)`
@@ -44,7 +53,12 @@ export function kanbanTools(): AiTool[] {
         viewer: m ? { userId: aiActorUserId(ctx.actor) ?? "", membership: m } : null,
       });
       if (outcome.mode === "error") return JSON.stringify({ error: outcome.error });
-      if (outcome.mode === "read") return JSON.stringify(outcome.result);
+      const hide = await hrOnBoard(ctx);
+      if (outcome.mode === "read") {
+        if (!hide) return JSON.stringify(outcome.result);
+        const result = withoutHrCards(outcome.result, hide, await hrCardsIn(ctx.tenantId, hide, outcome.result));
+        return JSON.stringify(result === null ? { error: HR_GRANT_SKILL_TH } : result);
+      }
       // ── เขียน: ต้องอยู่ในบทสนทนา (ข้อเสนอผูกกับการ์ดยืนยันใต้แชท) ──
       if (!ctx.conversationId) {
         return JSON.stringify({ error: "ต้องอยู่ในบทสนทนาก่อนจึงจะเสนอการกระทำได้" });
@@ -58,7 +72,9 @@ export function kanbanTools(): AiTool[] {
           payload: outcome.payload,
         },
       );
-      return JSON.stringify({ proposalId: p.id, summary: summaryHead(outcome.summary), waiting: pendingConfirmation });
+      // การ์ดยืนยันในแอปเต็มเหมือนเดิม — ที่ตัดคือข้อความที่คืนแอปภายนอก (ชื่อการ์ด "หาคนแทน: <ชื่อ> ลาป่วย …")
+      const told = hide ? hideHrTitles(outcome.summary, await hrCardsIn(ctx.tenantId, hide, outcome.payload)) : outcome.summary;
+      return JSON.stringify({ proposalId: p.id, summary: summaryHead(told), waiting: pendingConfirmation });
     },
   }));
 }
@@ -102,6 +118,8 @@ function legacyMyTasks(description: string): AiTool {
     async execute(ctx: ToolCtx, args: unknown): Promise<string> {
       const bad = actorProblem(ctx); // CRM C5.5-G1 r2 (F6) ◂
       if (bad) return JSON.stringify({ error: bad });
+      const hide = await hrOnBoard(ctx); // HRAPI-FINAL-FIX (B1) ◂
+      const say = async (body: Record<string, unknown>) => JSON.stringify(hide ? withoutHrCards(body, hide, await hrCardsIn(ctx.tenantId, hide, body)) : body);
       const kanban = await prisma.appSystem.findFirst({ where: { tenantId: ctx.tenantId, type: "KANBAN", active: true }, select: { id: true } });
       if (!kanban) return JSON.stringify({ error: "ร้านนี้ยังไม่ได้เปิดระบบบอร์ดงาน (Kanban)" });
       const assignee = String((args as { assignee?: unknown } | null)?.assignee ?? "").trim();
@@ -133,13 +151,13 @@ function legacyMyTasks(description: string): AiTool {
           },
           include, orderBy: order, take: 50,
         });
-        return JSON.stringify({ ผู้รับงาน: target.user.name ?? target.user.email, จำนวนงาน: cards.length, งานของฉัน: cards.map(cardOut) });
+        return say({ ผู้รับงาน: target.user.name ?? target.user.email, ...(hide ? {} : { จำนวนงาน: cards.length }), งานของฉัน: cards.map(cardOut) });
       }
       const [unassigned, all] = await Promise.all([
         prisma.kanbanCard.findMany({ where: { tenantId: ctx.tenantId, systemId: kanban.id, status: "ACTIVE", assigneeUserId: null, assignees: { none: {} }, ...boardScope }, include, orderBy: order, take: 50 }),
         prisma.kanbanCard.findMany({ where: { tenantId: ctx.tenantId, systemId: kanban.id, status: "ACTIVE", ...boardScope }, include, orderBy: order, take: 50 }),
       ]);
-      return JSON.stringify({
+      return say({
         หมายเหตุ: "ยังไม่ทราบว่าใครกำลังคุยอยู่ — ระบุชื่อพนักงาน (assignee) เพื่อดูงานของคนนั้นโดยเฉพาะ",
         งานที่ยังไม่มีผู้รับ: unassigned.map(cardOut),
         งานทั้งหมดที่กำลังทำ: all.map(cardOut),

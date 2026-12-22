@@ -10,6 +10,7 @@ import { accountToolInfos, runAccountTool } from "./account-ops";
 import { createProposal, type ProposalKind } from "./proposals";
 import { summaryHead } from "./summary-head";
 import type { AiTool, ToolCtx } from "./tools";
+import { hrHiddenFrom } from "./tools-hr"; // HRAPI-FINAL-FIX (B1) ◂
 import { actorProblem, aiActorMembership, aiActorUserId, keyPermissions, type AiActor } from "./actor";
 import { toMemberActor } from "@/lib/modules/member/access";
 import { createHash } from "node:crypto";
@@ -23,6 +24,12 @@ function askerOf(a: AiActor) {
   if (a.kind === "apiKey") return { userId: "", role: "STAFF" as const, unitAccess: ["*"], permissions: keyPermissions(a.scopes), apiRole: "readonly" as const, keyId: a.keyId };
   const m = aiActorMembership(a);
   return m ? toMemberActor(aiActorUserId(a) ?? "", m) : null;
+}
+
+/** HRAPI-FINAL-FIX (B1) ▸ + ธง payHidden: แอปที่คนเชื่อมโดยไม่ได้ติ๊กหัวข้อเงินเดือน ไม่เห็นรายละเอียดเงินเดือนในสมุดบัญชี (payroll-mask.ts) ◂ */
+async function askerFor(ctx: ToolCtx) {
+  const a = askerOf(ctx.actor);
+  return a && (await hrHiddenFrom(ctx, "hr_payroll")) ? { ...a, payHidden: true } : a;
 }
 
 /**
@@ -44,7 +51,7 @@ export function accountTools(): AiTool[] {
         // CRM C5.5-G1 ▸ อ่านด้วยสิทธิ์บัญชีของผู้ถาม (คีย์ API = ผ่านด่าน scope มาแล้ว → ชุดอ่านของผู้ช่วยตามเดิม) ◂
         // audit 1214 S2-A (R2 กลาง 1) ▸ คีย์ API = scope ของคีย์ใบนั้น (เดิม null ⇒ ชุดอ่านเต็มของผู้ช่วย · ข้ามการซ่อนยอดหน้าหลัก/รั้วข้อเสนอ) ◂
         viewer: ctx.actor.kind === "apiKey" ? membershipFromScopes(ctx.actor.scopes) : aiActorMembership(ctx.actor),
-        asker: askerOf(ctx.actor),
+        asker: await askerFor(ctx),
         askerUserId: aiActorUserId(ctx.actor) ?? null, // ACC T7.6 ▸ วงเงินตามบทบาทบัญชีของผู้ถาม ◂
         ...(ctx.external ? { external: ctx.external } : {}), // ACC T6.12 ▸ ผู้ช่วยภายนอก (MCP) ◂
       };

@@ -58,9 +58,12 @@ export function actorCanSeePayroll(actor: ApiActor): boolean {
   if (actor.kind === "apikey") return actor.scopes.includes(HR_PAYROLL_READ);
   if (actor.kind === "user") return canSeePayroll(actor.membership);
   const a = actor.asker;
-  if (!a || a.role === "CUSTOMER") return false;
+  if (!a || a.role === "CUSTOMER" || a.payHidden === true) return false;
   return canSeePayroll({ role: a.role, unitAccess: a.unitAccess, permissions: a.permissions });
 }
+
+/** HRAPI-FINAL-FIX (B1) ▸ ผู้ถามมาทางแอปภายนอกที่ไม่ได้รับอนุญาตเรื่องเงินเดือน — ยอดที่รวมมาจากระบบเงินเดือน (ภ.ง.ด.1 · รอบที่ยังไม่ลงบัญชี) ต้องไม่ออก แม้คนนั้นเองเห็นในหน้าบัญชี ◂ */
+export const payHiddenFrom = (actor: ApiActor): boolean => actor.asker?.payHidden === true;
 
 /** บรรทัดเดียวแทนทั้งใบ (รูปแบบบรรทัดของสมุดรายวัน v2) */
 export function maskedJournalLine(entryId: string, totalDebit: number, totalCredit: number) {

@@ -469,7 +469,11 @@ async function agenda(ctx: ToolCtx, args: unknown): Promise<string> {
   const { agendaFor } = await import("@/lib/modules/calendar/agenda");
   // 🔴 Google ไม่เข้าโมเดลเลย (จนผ่านการตรวจ Google · ค่าเริ่มที่เจ้าของแนะนำ) — ตัดก่อนนับ
   const r = await agendaFor(actor, { from: dayNoToYmd(f), to: dayNoToYmd(t) }, ctx.access ? { access: ctx.access } : {});
-  const shown = r.items.filter((i) => i.source !== "google");
+  // HRAPI-FINAL-FIX (B1) ▸ แอปที่คนเชื่อมโดยไม่ได้ติ๊ก "งานบุคคลของฉัน": ไม่นับใบลา/วันจ่ายเงินเดือน/แบบยื่นของเงินเดือน และไม่บอกว่าชนกับของอื่น ◂
+  const { hrHiddenFrom } = await import("./tools-hr");
+  const noHr = await hrHiddenFrom(ctx, "hr_self");
+  const hrIds = new Set(noHr ? r.items.filter((i) => i.source === "hr" || i.colorKey === "hr").map((i) => i.id) : []);
+  const shown = r.items.filter((i) => i.source !== "google" && !hrIds.has(i.id));
   const bySystem: Record<string, number> = {};
   for (const i of shown) if (!i.done) bySystem[i.label] = (bySystem[i.label] ?? 0) + (i.summary?.count ?? 1);
   const roomId = await roomIdOf(ctx);
@@ -492,7 +496,7 @@ async function agenda(ctx: ToolCtx, args: unknown): Promise<string> {
     period: `${dayNoToYmd(f)}..${dayNoToYmd(t)}`,
     open: Object.values(bySystem).reduce((s, n) => s + n, 0),
     bySystem,
-    clashes: r.conflicts.filter((c) => !/google:/.test(`${c.earlierId}|${c.laterId}`)).length,
+    clashes: r.conflicts.filter((c) => !/google:/.test(`${c.earlierId}|${c.laterId}`) && !hrIds.has(c.earlierId) && !hrIds.has(c.laterId)).length,
     notes: r.notes.filter((n) => n.code === "SECTION_OFF").map((n) => skippedSectionNote(MOD[n.source] ?? n.source)),
     card: roomId ? "agenda" : null,
     ...(travel.length ? { travel: { days: travel.length, count: travel.reduce((n, x) => n + x.count, 0), card: roomId ? "travel" : null } } : {}),
