@@ -123,7 +123,7 @@ function statics(): void {
   const real = REG.HR_OPS.filter((o: Any) => !fake.includes(o)) as Any[];
   ck("S2", {
     kept: OPS.every(([id]) => op(id)?.tool?.name === TOOL_OF[id]), never: !real.some(neverHit), unique: new Set(real.filter((o) => o.tool).map((o) => o.tool.name)).size === real.filter((o) => o.tool).length,
-    decide: real.every((o) => o.action !== "hr.leave.decide") && real.filter((o) => o.hr.needs.includes("hr.leave.decide")).map((o) => o.id).join() === "leaves.create",
+    decide: real.every((o) => o.action !== "hr.leave.decide") && real.filter((o) => o.hr.needs.includes("hr.leave.decide")).map((o) => o.id).sort().join() === "leaves.cancel,leaves.create", // ORACLE-EDIT (HRAPI-24-FIX · F3): cancelling needs the same pair as filing, on top of hr.time.write ◂
   });
   const names = TOOLS.toolRegistry().map((x: Any) => x.def.name) as string[];
   const old = ["hr_who_is_on_today", "hr_late_report", "hr_labor_percent", "hr_leave_balance", "hr_draft_roster", "hr_flag_pattern", "hr_decide_leave", "hr_create_employee"];

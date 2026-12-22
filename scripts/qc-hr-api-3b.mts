@@ -38,6 +38,7 @@ async function db(): Promise<void> {
   const W = await D.world();
   const { U, TA, TB, u1, u2, sA, sA2, sB, today, monday, tool, rest, confirm, prop, status, key, emp, payOf, paySystem, E } = W;
   const [SVC, OT, SWP, LV] = [await D.imp("@/lib/modules/hr/service"), await D.imp("@/lib/modules/hr/ot"), await D.imp("@/lib/modules/hr/swap"), await D.imp("@/lib/modules/hr/leave")];
+  const JUDGE = await D.imp("@/lib/modules/hr/judge");
   void SWP; void LV;
   const K = await key("full");
   const own = vOf(U.owner);
@@ -176,7 +177,7 @@ async function db(): Promise<void> {
     const s = await swap(a, b, ea, eb);
     const t = [await tool(U.owner, "hr_leaves_decide", { leaveId: l, decision: "APPROVED" }), await tool(U.owner, "hr_corrections_decide", { correctionId: c, decision: "APPROVED" }), await tool(U.owner, "hr_swaps_decide", { swapId: s, decision: "APPROVED" })];
     const policy = (await P.approvalPolicy.create({ data: { tenantId: TA, name: `สาย ${tag}`, entityType: "HrTimeCorrection", active: false, steps: { create: [{ tenantId: TA, order: 1, approverRole: "OWNER" }] } } })).id as string;
-    for (const [entityType, entityId] of [["HrLeave", l], ["HrTimeCorrection", c], ["HrShiftSwapRequest", s]]) await P.approvalRequest.create({ data: { tenantId: TA, policyId: policy, entityType, entityId, title: "qc", status: "PENDING", requestedById: U.mgr.id } });
+    for (const [entityType, entityId] of [["HrLeave", l], ["HrTimeCorrection", c], ["HrShiftSwapRequest", s]]) await P.approvalRequest.create({ data: { tenantId: TA, policyId: policy, entityType, entityId, idempotencyKey: `approval-${entityType}-${entityId}`, systemId: sA, status: "PENDING", requestedById: U.mgr.id } });
     const r = [];
     for (const x of t) r.push(await confirm(U.owner, x.proposalId));
     ck("Q1", { proposed: t.every((x) => !!x.proposalId), refused: r.every((x) => !x.ok), rows: [(await row("hrLeave", l)).status, (await row("hrTimeCorrection", c)).status, (await row("hrShiftSwapRequest", s)).status].join() === "PENDING,PENDING,PENDING" && (await row("hrRosterEntry", ea)).employeeId === a }, JSON.stringify([t.map((x) => x.error ?? "ok"), r]));
@@ -210,6 +211,13 @@ async function db(): Promise<void> {
   }
   // ── O1 O2 ──
   const ot = async (e: string, day: string, o: Any = {}) => (await P.hrOtRequest.create({ data: { tenantId: o.t ?? TA, systemId: o.s ?? sA, employeeId: e, date: dbDate(day), startAt: new Date(`${day}T18:00:00+07:00`), endAt: new Date(`${day}T20:00:00+07:00`), minutes: 120, timing: "AFTER", status: "PENDING", requestedByUserId: o.by ?? null } })).id as string;
+  const closedDay = async (e: string, out: string, worked: number) => {
+    const en = await entry(e, y); // overtime waits for a day with a shift
+    const id: string[] = [];
+    for (const [kind, t] of [["IN", "08:00"], ["OUT", out]]) id.push((await P.hrAttendance.create({ data: { ...W.cA, employeeId: e, kind, at: new Date(`${y}T${t}:00+07:00`), source: "MOBILE", rosterEntryId: en } as Any })).id);
+    const d = await P.hrAttendanceDay.create({ data: { ...W.cA, employeeId: e, unitId: u1, date: dbDate(y), slotKey: en, rosterEntryId: en, startMin: 480, endMin: 1020, crossesMidnight: false, status: "ON_TIME", workedMin: worked, inAttendanceId: id[0], outAttendanceId: id[1], judgedAt: new Date() } });
+    await JUDGE.recomputeAttendanceDay(W.cA, own, { dayId: d.id, reason: "ปิดวันของข้อสอบ" }); // the real judge fills the rest
+  };
   const monthly = (e: string) => P.hrSalaryProfile.create({ data: { ...W.cA, employeeId: e, payType: "MONTHLY", baseSalarySatang: 3_000_000 } });
   {
     const filer = await W.mk("filer", "MANAGER", ["*"], { "hr.employee.create": true, "hr.payadjust.approve": true, "hr.payroll.read": true });
@@ -219,8 +227,7 @@ async function db(): Promise<void> {
     const e = await emp();
     await monthly(e);
     const id = await ot(e, y, { by: filer.id });
-    await P.hrAttendance.createMany({ data: [["IN", "08:00"], ["OUT", "19:30"]].map(([kind, t]) => ({ ...W.cA, employeeId: e, kind, at: new Date(`${y}T${t}:00+07:00`), source: "MOBILE" })) as Any });
-    await P.hrAttendanceDay.create({ data: { ...W.cA, employeeId: e, unitId: u1, date: dbDate(y), slotKey: "DAY", status: "NO_SCHEDULE", workedMin: 690, judgedAt: new Date() } });
+    await closedDay(e, "19:30", 690);
     const t = await tool(U.owner, "hr_ot_requests_decide", { otRequestId: id, decision: "APPROVED" });
     const c = await confirm(filer, t.proposalId);
     const st = [await status(t.proposalId), (await row("hrOtRequest", id)).status];
@@ -237,8 +244,7 @@ async function db(): Promise<void> {
         const e = await emp();
         await monthly(e);
         const id = await ot(e, y);
-        await P.hrAttendance.createMany({ data: [["IN", "08:00"], ["OUT", "20:00"]].map(([kind, t]) => ({ ...W.cA, employeeId: e, kind, at: new Date(`${y}T${t}:00+07:00`), source: "MOBILE" })) as Any });
-        await P.hrAttendanceDay.create({ data: { ...W.cA, employeeId: e, unitId: u1, date: dbDate(y), slotKey: "DAY", status: "NO_SCHEDULE", workedMin: 720, judgedAt: new Date() } });
+        await closedDay(e, "20:00", 720);
         const ap = await OT.decideOtRequest(W.cA, own, id, "APPROVED");
         if (!ap.ok || !ap.settled) bad.push(`approve ${JSON.stringify(ap)}`);
         if (run) await P.hrPayAdjustment.updateMany({ where: { employeeId: e }, data: { runId: run } });

@@ -19,6 +19,7 @@ export async function clockForEmployeeAs(
   ctx: Ctx,
   viewer: HrViewer,
   input: z.input<typeof clockForEmployeeInput>,
+  opts: { at?: Date } = {}, // HRAPI-24-FIX ▸ เวลาที่คนเห็นบนการ์ด (op ตรวจว่าไม่เก่าเกิน 15 นาที) — ไม่ส่ง = เวลาเซิร์ฟเวอร์ตอนนี้ เหมือนหน้าจอ ◂
 ): Promise<Gated<{ attendanceId: string; employeeId: string; kind: string; at: Date; deduped: boolean }>> {
   const no = actorRefusal(viewer);
   if (no) return no;
@@ -37,7 +38,7 @@ export async function clockForEmployeeAs(
     note = `ลงเวลาแทนโดย ${u?.name ?? u?.email ?? "ผู้ใช้ในร้าน"}`;
   }
   try {
-    const r = await clock(ctx, { employeeId, kind, note, requireActive: true, source: "MANAGER" });
+    const r = await clock(ctx, { employeeId, kind, note, requireActive: true, source: "MANAGER" }, { ...(opts.at ? { now: opts.at } : {}) });
     return { ok: true, attendanceId: r.id, employeeId, kind: r.kind, at: r.at, deduped: r.deduped };
   } catch (e) {
     if (e instanceof ClockRefusedError) return deny(GATE_CODE.notFound); // พ้นสภาพ/ไม่พบ = คำตอบเดียวกัน (ไม่บอกสถานะการจ้าง)

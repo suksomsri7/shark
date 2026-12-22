@@ -1258,6 +1258,38 @@ async function resplitSickInTx(tx: Tx, ctx: Ctx, employeeId: string, policyId: s
     }
   }
 }
+/**
+ * HRAPI-24-FIX ▸ "ถ้าอนุมัติตอนนี้จะเป็นอย่างไร" ให้การ์ดยืนยัน: ตัวตรวจ/ตัวแบ่งส่วนชุดเดียวกับตอนอนุมัติ รันในธุรกรรมที่ **ย้อนทิ้งเสมอ** (อาจตั้งสิทธิ์วันลาของปี — ไม่ถูกเก็บ)
+ *   คิดทีละใบ ไม่รวมผลของใบอื่นในชุดเดียวกัน · days = จำนวนที่นับใหม่ · balance = คงเหลือก่อนอนุมัติ (null = ไม่จำกัด/ใบรุ่นเก่า) · หน่วย = วัน ◂
+ */
+export type LeavePreview = { policyId: string | null; paid: boolean | null; days: number | null; unpaidDays: number; balance: number | null; problem: "BALANCE" | "ZERO_DAYS" | "OUT_OF_EMPLOYMENT" | null };
+export async function leaveApprovalPreview(ctx: Ctx, leaveIds: readonly string[]): Promise<Map<string, LeavePreview>> {
+  const out = new Map<string, LeavePreview>();
+  if (!leaveIds.length) return out;
+  class Undo extends Error {}
+  await tenantDb(ctx).$transaction(async (t) => {
+    const tx = t as unknown as Tx;
+    for (const id of leaveIds) {
+      const row = await leaveRowInTx(tx, id);
+      if (!row) continue;
+      const chk = await leaveApprovalCheckInTx(tx, ctx, row);
+      const pol = row.policy;
+      let balance: number | null = null;
+      if (pol && row.days !== null && !isUnlimited(pol)) {
+        const st = await leaveYearStateInTx(tx, row.employeeId, pol.id, leaveYearOf(row.fromDate, ysmOf(pol)));
+        balance = Math.max(0, carryEligible(row.toDate, row.filedOn, st) ? st.sum : st.nonCarry) / 10;
+      }
+      const days = chk.ok ? chk.row.days : row.days;
+      const n = days === null ? null : tenthsOf(days) / 10;
+      const paid = pol ? pol.paid !== false : null;
+      out.set(id, { policyId: pol?.id ?? null, paid, days: n, unpaidDays: chk.ok && chk.row.split ? chk.row.split.unpaid / 10 : paid === false ? (n ?? 0) : 0, balance, problem: chk.ok ? null : chk.code });
+    }
+    throw new Undo();
+  }, LEAVE_TX_OPTS).catch((e: unknown) => {
+    if (!(e instanceof Undo)) throw e;
+  });
+  return out;
+}
 /** ส่วนไม่ได้ค่าจ้าง (วัน from … วันสุดท้ายของใบ) ตกในเดือนที่ระบบ HR นี้มีรอบ APPROVED/PAID ⇒ CORRECTION_TEXT.paid (ตัวตัดสินรอบที่สองหลังแบ่งส่วน — ลำดับเดิมคงไว้) */
 export async function leaveUnpaidPartRefusalInTx(tx: Tx, ctx: Ctx, row: Pick<LeaveLedgerRow, "toDate" | "split">): Promise<string | null> {
   if (!row.split || row.split.unpaid <= 0) return null;

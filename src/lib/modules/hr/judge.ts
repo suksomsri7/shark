@@ -797,19 +797,19 @@ const NEEDS_DAYS = 35;
  * วันของพนักงานที่มีแถวกำพร้า (กะของแถวถูกย้าย/ลบ/ถอนประกาศหลังปิดวัน — ตัวปิดวันข้ามวันนั้นไว้) ในช่วง 35 วันล่าสุด ·
  * เฉพาะแถวที่สาขาอยู่ในขอบเขตผู้ดู · null = ไม่ใช่ผู้อ่านตารางกะ — ใช้ทำแถบ "ต้องคิดผลใหม่" บนบอร์ด
  */
-export async function attendanceNeedsRecompute(ctx: Ctx, viewer: JudgeViewer, opts: { now?: Date } = {}): Promise<{ count: number; days: { day: string; employeeId: string; name: string }[]; capped?: true } | null> { // HRAPI-1-FIX ▸ capped = อ่านถึงเพดานแถว วันท้าย ๆ อาจขาด ◂
+export async function attendanceNeedsRecompute(ctx: Ctx, viewer: JudgeViewer, opts: { now?: Date } = {}): Promise<{ count: number; days: { day: string; employeeId: string; name: string; dayIds: string[] /* HRAPI-24-FIX ▸ แถวที่ต้องคิดใหม่ ◂ */ }[]; capped?: true } | null> { // HRAPI-1-FIX ▸ capped = อ่านถึงเพดานแถว วันท้าย ๆ อาจขาด ◂
   if (!canReadRoster(viewer)) return null;
   const now = nowOf(opts);
   const D = bkkDayKey(now);
   const from = addDays(D, -NEEDS_DAYS);
   const scope = scopeOfViewer(viewer);
   const db = dbOf(ctx);
-  const all = await db.hrAttendanceDay.findMany({ where: { tenantId: ctx.tenantId, systemId: ctx.systemId, date: { gte: dbDate(from), lte: dbDate(D) } }, select: { employeeId: true, date: true, slotKey: true, unitId: true }, orderBy: [{ date: "asc" }, { id: "asc" }], take: 20_000 });
+  const all = await db.hrAttendanceDay.findMany({ where: { tenantId: ctx.tenantId, systemId: ctx.systemId, date: { gte: dbDate(from), lte: dbDate(D) } }, select: { id: true /* HRAPI-24-FIX ◂ */, employeeId: true, date: true, slotKey: true, unitId: true }, orderBy: [{ date: "asc" }, { id: "asc" }], take: 20_000 });
   const capped = all.length >= 20_000 ? { capped: true as const } : {}; // HRAPI-1-FIX ◂
   const rows = all.filter((r) => covers(scope, r.unitId));
   if (!rows.length) return { count: 0, days: [], ...capped };
   const empIds = [...new Set(rows.map((r) => r.employeeId))];
-  const out: { day: string; employeeId: string; name: string }[] = [];
+  const out: { day: string; employeeId: string; name: string; dayIds: string[] }[] = [];
   for (let i = 0; i < empIds.length; i += PAGE_SIZE) {
     const page = empIds.slice(i, i + PAGE_SIZE);
     const emps = await employeesOf(db, ctx, { id: { in: page } });
@@ -818,7 +818,10 @@ export async function attendanceNeedsRecompute(ctx: Ctx, viewer: JudgeViewer, op
       const mine = rows.filter((r) => r.employeeId === e.id);
       const days = [...new Set(mine.map((r) => dayOf(r.date)))];
       const live = slotsOf(e, days, data, now);
-      for (const d of days) if (hasOrphan(live.get(d) ?? [], mine.filter((r) => dayOf(r.date) === d))) out.push({ day: d, employeeId: e.id, name: e.name });
+      for (const d of days) {
+        const orphans = mine.filter((r) => dayOf(r.date) === d && hasOrphan(live.get(d) ?? [], [r])); // HRAPI-24-FIX ▸ ทีละแถว เพื่อบอกรหัส (วันเดียวกับเดิม) ◂
+        if (orphans.length) out.push({ day: d, employeeId: e.id, name: e.name, dayIds: orphans.map((r) => r.id) });
+      }
     }
   }
   out.sort((a, b) => (a.day < b.day ? -1 : a.day > b.day ? 1 : a.name.localeCompare(b.name)));
@@ -826,7 +829,8 @@ export async function attendanceNeedsRecompute(ctx: Ctx, viewer: JudgeViewer, op
 }
 
 // ═══════════════════════════ คิดผลใหม่ (R5) ═══════════════════════════
-type RecomputeResult = { ok: true; id: string; changed: boolean; version: number } | { ok: false; reason: string };
+/** HRAPI-24-FIX ▸ `voided` = แถวกำพร้าถูกลบ · `before`/`after` = ค่าที่คนเห็นบนการ์ด (SNAP_KEYS) ◂ */
+export type RecomputeResult = { ok: true; id: string; changed: boolean; version: number; voided: boolean; before: Record<string, unknown>; after: Record<string, unknown> | null } | { ok: false; reason: string };
 const CMP_KEYS = ["rosterEntryId", "unitId", "startMin", "endMin", "crossesMidnight", "graceMin", "status", "lateMin", "earlyOutMin", "workedMin", "breakMin", "otMin", "missingOut", "leaveId", "leaveHalf", "leaveFraction", "holidayId", "inAttendanceId", "outAttendanceId"] as const;
 const cmpVal = (v: unknown) => (v === null || v === undefined ? null : typeof v === "object" && "toFixed" in (v as object) ? Number(v as never).toFixed(1) : typeof v === "string" && /^\d+\.\d$/.test(v) ? v : v);
 const SNAP_KEYS = ["slotKey", "status", "lateMin", "earlyOutMin", "workedMin", "breakMin", "otMin", "missingOut", "startMin"] as const;
@@ -838,7 +842,7 @@ const SNAP_KEYS = ["slotKey", "status", "lateMin", "earlyOutMin", "workedMin", "
  * มติ r2 H + r3 (1): งวดเงินเดือนตรวจใน tx ใต้ล็อกงวด `hr:payroll:run:<ระบบ>:<งวด>` — คีย์เดียวกับที่ hr/payroll.ts ถือตอนสร้าง/คำนวณใหม่/ลบร่าง/กลับรายการ
  *   และ (ตั้งแต่ H2.5 r3) อนุมัติรอบ (claimApproveExpected) กับบันทึกจ่าย (markPaid) ที่ล็อกงวดก่อนล็อกแถว · ฝั่งเงินเดือนไม่ถือล็อก hr:clock/hr:roster ⇒ ไม่วนรอ
  */
-export async function recomputeAttendanceDay(ctx: Ctx, viewer: JudgeViewer, input: { dayId?: unknown; reason?: unknown }, opts: { now?: Date } = {}): Promise<RecomputeResult> {
+export async function recomputeAttendanceDay(ctx: Ctx, viewer: JudgeViewer, input: { dayId?: unknown; reason?: unknown }, opts: { now?: Date; dryRun?: boolean /* HRAPI-24-FIX ▸ คิดให้ดู ไม่เขียน ไม่ลงประวัติ ◂ */ } = {}): Promise<RecomputeResult> {
   if (!viewer || !canManageHrSettings(viewer)) return { ok: false, reason: JUDGE_TEXT.rNoPerm };
   const dayId = typeof input?.dayId === "string" ? input.dayId.trim() : "";
   const db = dbOf(ctx);
@@ -873,6 +877,7 @@ export async function recomputeAttendanceDay(ctx: Ctx, viewer: JudgeViewer, inpu
       const taken = new Set((await tx.hrAttendanceDay.findMany({ where: { tenantId: ctx.tenantId, systemId: ctx.systemId, employeeId: emp.id, date: dbDate(day) }, select: { slotKey: true } })).map((r) => r.slotKey));
       s = live.find((x) => !taken.has(x.slotKey)) ?? null;
       if (!s) {
+        if (opts.dryRun) return { changed: true, voided: true, version: cur.version, before, after: null }; // HRAPI-24-FIX ◂
         const del = await tx.hrAttendanceDay.deleteMany({ where: { id: cur.id, tenantId: ctx.tenantId, systemId: ctx.systemId, version: cur.version } });
         if (del.count !== 1) return null;
         return { changed: true, voided: true, version: cur.version + 1, before, after: null };
@@ -882,6 +887,7 @@ export async function recomputeAttendanceDay(ctx: Ctx, viewer: JudgeViewer, inpu
     const nextRec = next as unknown as Record<string, unknown>;
     const same = next.slotKey === cur.slotKey && CMP_KEYS.every((k) => cmpVal(curRec[k]) === cmpVal(nextRec[k]));
     if (same) return { changed: false, voided: false, version: cur.version, before, after: before };
+    if (opts.dryRun) return { changed: true, voided: false, version: cur.version, before, after: Object.fromEntries(SNAP_KEYS.map((k) => [k, nextRec[k]])) }; // HRAPI-24-FIX ◂
     const upd = await tx.hrAttendanceDay.updateMany({
       where: { id: cur.id, tenantId: ctx.tenantId, systemId: ctx.systemId, version: cur.version },
       data: { ...next, version: cur.version + 1, judgedAt: now, recomputedAt: now, recomputedById: viewer.userId ?? null, recomputeReason: reason },
@@ -891,7 +897,7 @@ export async function recomputeAttendanceDay(ctx: Ctx, viewer: JudgeViewer, inpu
   }, TX_OPTS);
   if (out && "paid" in out) return { ok: false, reason: JUDGE_TEXT.rPaid };
   if (!out) return { ok: false, reason: JUDGE_TEXT.rNotFound };
-  if (out.changed) {
+  if (out.changed && !opts.dryRun) {
     await writeAudit({
       tenantId: ctx.tenantId,
       actorType: viewer.userId ? "USER" : "SYSTEM",
@@ -902,7 +908,7 @@ export async function recomputeAttendanceDay(ctx: Ctx, viewer: JudgeViewer, inpu
       after: { dayId: row.id, employeeId: row.employeeId, date: day, systemId: ctx.systemId, before: out.before, after: out.after, ...(out.voided ? { voided: true, reason } : {}) },
     });
   }
-  return { ok: true, id: row.id, changed: out.changed, version: out.version };
+  return { ok: true, id: row.id, changed: out.changed, version: out.version, voided: out.voided, before: out.before, after: out.after };
 }
 
 // ═══════════════════════════ HR H2.6 ▸ คิดผลแถวที่บันทึกใหม่ในธุรกรรมของผู้เรียก (คำขอแก้เวลาที่อนุมัติ · Q6) ═══════════════════════════

@@ -47,6 +47,12 @@ function targetOf(f: DecisionFacts | null | undefined, actor: ApiActor): HrTarge
   if (f.own && actor.kind === "user") throw hrForbidden("ตัดสินคำขอของตัวเองไม่ได้ — ให้ผู้มีสิทธิ์คนอื่นกดยืนยัน", "You cannot decide your own request. Another entitled person must confirm.");
   return { ok: true, label: plainText(f.who) };
 }
+/** ผู้ยื่นแทน (ไม่ใช่เจ้าของร้าน) กดอนุมัติ OT ที่ตัวเองยื่น = ปฏิเสธก่อนจอง ให้คนอื่นกดต่อได้ (กติกาสี่ตาของ ot.ts) */
+async function otTarget(c: HrTargetCtx): Promise<HrTarget> {
+  const f = await otOf(c, c.params.otRequestId!);
+  if (f?.filedByViewer && c.actor.kind === "user" && c.input.decision === "APPROVED" && (await hrOpViewer(c.actor)).role !== "OWNER") throw hrForbidden(OT_TEXT.fourEyes, "The person who filed this overtime cannot approve it. Another entitled person must confirm.");
+  return targetOf(f, c.actor);
+}
 /** บรรทัดของการ์ด (รายการเดียว) — สถานะต้องยังเปิดให้ทำ ไม่งั้นไม่เสนอ */
 function cardLines(f: DecisionFacts | null | undefined, want: Status): HrCardLine[] {
   if (!f) throw hrNotFound();
@@ -100,7 +106,6 @@ const leavesDecide = defineHrOp({
     tier: 3,
     risk: { level: "NORMAL", reason: "ถอนอนุมัติได้ (leaves.revoke) จนกว่าเงินเดือนของเดือนนั้นจะอนุมัติ" },
     private: true, // การ์ดบอกประเภทการลา (ลาป่วย)
-    handTool: "hr_decide_leave", // คนใช้เครื่องมือเดิม · ตัวนี้ยื่นให้คีย์เท่านั้น
     personKeys: ["hr.leave.decide"],
     params: { leaveId: { description: "Leave request id (hr_leaves_list)." } },
     target: async (c) => targetOf(await leaveOf(c, c.params.leaveId!), c.actor),
@@ -135,9 +140,9 @@ const leavesRevoke = defineHrOp({
     personKeys: ["hr.leave.decide"],
     params: { leaveId: { description: "Id of an APPROVED leave (hr_leaves_list status=HISTORY)." } },
     target: async (c) => targetOf(await leaveOf(c, c.params.leaveId!), c.actor),
-    card: async (_input, c) => [...cardLines(await leaveOf(c, c.params.leaveId!), "APPROVED"), line([], "ผลที่จะบันทึก", "ถอนอนุมัติ — ใบลาเป็น “ไม่อนุมัติ” และคืนวันลา")],
+    card: async (_input, c) => [...cardLines(await leaveOf(c, c.params.leaveId!), "APPROVED"), line([], "ผลที่จะบันทึก", "ถอนอนุมัติ — ใบลาเป็น “ไม่อนุมัติ” คืนวันลา และวันลากลับเป็นวันทำงาน")],
     basis: async (c) => markOf(await leaveOf(c, c.params.leaveId!)),
-    doneTh: "ถอนอนุมัติใบลาแล้ว — คืนวันลาให้พนักงาน",
+    doneTh: "ถอนอนุมัติใบลาแล้ว — คืนวันลา วันเหล่านั้นกลับเป็นวันทำงาน ตรวจวันที่ผ่านไปแล้วที่หน้าลงเวลา",
   },
   test: TEST,
   input: z.object({}).strict(),
@@ -197,8 +202,10 @@ function batchResult(decision: string, rows: BatchRow[]): BatchOut | Refusal {
 function failuresTh(rows: readonly BatchRow[]): string {
   const by = new Map<string, number[]>();
   for (const r of rows) if (!r.ok) by.set(r.message ?? "ไม่สำเร็จ", [...(by.get(r.message ?? "ไม่สำเร็จ") ?? []), r.n]);
-  const all = [...by].map(([m, n]) => `รายการที่ ${n.join(", ")}: ${m}`);
-  return `${all.slice(0, 3).join(" · ")}${all.length > 3 ? ` · และเหตุอื่นอีก ${all.length - 3} ข้อ (ดูที่หน้าจอคำขอ)` : ""}`;
+  // บอกเลขรายการที่ไม่สำเร็จครบทุกตัวเสมอ — เหตุที่ 4 เป็นต้นไปรวมกัน (N5)
+  const all = [...by];
+  const rest = all.slice(3).flatMap(([, n]) => n).sort((a, b) => a - b);
+  return `${all.slice(0, 3).map(([m, n]) => `รายการที่ ${n.join(", ")}: ${m}`).join(" · ")}${rest.length ? ` · รายการที่ ${rest.join(", ")}: เหตุอื่น (ดูที่หน้าจอคำขอ)` : ""}`;
 }
 function batchDone(d: unknown): string {
   const r = d as BatchOut;
@@ -207,6 +214,9 @@ function batchDone(d: unknown): string {
 }
 const missing = (i: Item, n: number): BatchRow => ({ n, type: i.type, id: i.id, ok: false, status: null, code: "NOT_FOUND", message: MISSING_TH });
 
+/** บรรทัดแรกของการ์ดชุด: จำนวนต่อชนิด — จอที่ตัดข้อความยังเห็นว่ากำลังตัดสินกี่รายการ (F8) */
+const batchHead = (decision: unknown, items: readonly Item[]): HrCardLine =>
+  line("decision", `${DECISION_TH[String(decision)] ?? String(decision)} ${items.length} รายการ`, (["LEAVE", "CORRECTION", "SWAP"] as const).flatMap((t) => { const n = items.filter((i) => i.type === t).length; return n ? [`${TYPE_TH[t]} ${n}`] : []; }).join(" · "));
 const leaveItems = (input: Record<string, unknown>): Item[] => (input.leaveIds as string[]).map((id) => ({ type: "LEAVE", id }));
 const leavesDecideBatch = defineHrOp({
   id: "leaves.decideBatch",
@@ -216,15 +226,14 @@ const leavesDecideBatch = defineHrOp({
   action: "hr.time.decide",
   summary: `Approve or reject up to ${BATCH_MAX} PENDING leave requests with one decision. Not atomic: each leave is decided on its own and results lists every item (ok, status, code, message). partial=true when only some succeeded; when none succeeded the call is an error. ${DECIDER}: nobody decides their own leave. ${CHAIN_EN}`,
   label: "ตัดสินใบลาหลายใบ",
-  tool: { name: "hr_leaves_decide_batch", skill: "hr_time", hint: "Read hr_leaves_list first for the ids." },
+  tool: { name: "hr_leaves_decide_batch", skill: "hr_time", risk: "DESTRUCTIVE", hint: "Read hr_leaves_list first for the ids. The card must list every item; when it is refused as too long, propose fewer." },
   hr: {
     channel: "tool",
     tier: 3,
-    risk: { level: "NORMAL", reason: "ถอนอนุมัติทีละใบได้ (leaves.revoke) จนกว่าเงินเดือนของเดือนนั้นจะอนุมัติ" },
     private: true, // การ์ดบอกประเภทการลา (ลาป่วย)
     personKeys: ["hr.leave.decide"],
     target: (c) => batchTarget(c, leaveItems(c.input)),
-    card: async (input, c) => [decisionLine(input.decision), ...(await batchCard(c, leaveItems(input), "leaveIds", "leaveIds"))],
+    card: async (input, c) => [batchHead(input.decision, leaveItems(input)), ...(await batchCard(c, leaveItems(input), "leaveIds", "leaveIds"))],
     basis: (c) => batchBasis(c, leaveItems(c.input)),
     doneTh: batchDone,
   },
@@ -264,18 +273,17 @@ const requestsDecideBatch = defineHrOp({
   action: "hr.time.decide",
   summary: `The manager's request inbox: decide up to ${BATCH_MAX} waiting requests of mixed types (LEAVE, CORRECTION, SWAP) with one decision. Rejecting needs a reason (3 to 200 characters; kept in the audit log, never returned). Not atomic: results lists every item. Overtime, pay adjustments and salary certificates are not accepted here. ${DECIDER}: their own requests, and time corrections they filed, are refused. ${CHAIN_EN}`,
   label: "ตัดสินคำขอหลายรายการ",
-  tool: { name: "hr_requests_decide_batch", skill: "hr_time", hint: "Use for several waiting requests at once; ids come from the matching list tools." },
+  tool: { name: "hr_requests_decide_batch", skill: "hr_time", risk: "DESTRUCTIVE", hint: "The card must list every item; when it is refused as too long, propose fewer (about 10 swaps or corrections). Use for several waiting requests at once; ids come from the matching list tools." },
   hr: {
     channel: "tool",
     tier: 3,
-    risk: { level: "NORMAL", reason: "แต่ละรายการแก้กลับได้ด้วยทางของชนิดนั้น จนกว่าเงินเดือนของเดือนนั้นจะอนุมัติ" },
     private: ({ input }) => input.reason !== undefined || inboxItems(input).some((i) => i.type === "LEAVE"), // เหตุผลที่ไม่อนุมัติ · ประเภทการลาบนการ์ด
     // ตัวใดตัวหนึ่งเปิดกล่องได้ — แต่ละชนิดตรวจคีย์ของตัวเองต่อรายการ (facts + บริการ)
     personKeys: ["hr.leave.decide", "hr.employee.create"],
     target: (c) => batchTarget(c, inboxItems(c.input)),
     card: async (input, c) => {
       needReason(input);
-      return [decisionLine(input.decision), ...(input.reason === undefined ? [] : [privateLine("reason", "เหตุผลที่ไม่อนุมัติ", input.reason)]), ...(await batchCard(c, inboxItems(input), "items", "items"))];
+      return [batchHead(input.decision, inboxItems(input)), ...(input.reason === undefined ? [] : [privateLine("reason", "เหตุผลที่ไม่อนุมัติ", input.reason)]), ...(await batchCard(c, inboxItems(input), "items", "items"))];
     },
     basis: (c) => batchBasis(c, inboxItems(c.input)),
     doneTh: batchDone,
@@ -399,7 +407,7 @@ const otDecide = defineHrOp({
     personKeys: ["hr.payadjust.approve"],
     personGate: payView,
     params: { otRequestId: { description: "Overtime request id." } },
-    target: async (c) => targetOf(await otOf(c, c.params.otRequestId!), c.actor),
+    target: otTarget,
     card: async (input, c) => [...cardLines(await otOf(c, c.params.otRequestId!), "PENDING"), decisionLine(input.decision)],
     basis: async (c) => markOf(await otOf(c, c.params.otRequestId!)),
     doneTh: (d) => {

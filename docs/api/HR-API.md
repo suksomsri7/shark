@@ -1,7 +1,7 @@
 # SHARK HR API
 
 Machine readable contract: `/api/v1/hr/openapi.json` (OpenAPI 3.1.0, no API key needed).
-Base URL: `https://shark.in.th/api/v1/hr` - contract version 1.1.0 - 69 operations.
+Base URL: `https://shark.in.th/api/v1/hr` - contract version 1.1.0 - 68 operations.
 Generated from the operation registry by `scripts/gen-hr-api-docs.mts`. Do not edit by hand: run the script.
 
 ## Who this is for
@@ -81,7 +81,7 @@ Branch on `error.code`, never on the message text. The list is shared by every S
 
 ### Read operations
 
-Safe to call at any time. No `Idempotency-Key`, nothing is written. Payslip and pay report reads are audited. 33 of the 69 operations.
+Safe to call at any time. No `Idempotency-Key`, nothing is written. Payslip and pay report reads are audited. 33 of the 68 operations.
 
 #### `units.list`
 
@@ -313,7 +313,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/hr/employees/employee_123/line" \
 
 #### `attendance.recomputeNeeded`
 
-**GET /attendance/recompute-needed** - Attendance days of the last 35 days whose stored result no longer matches the roster (the shift was moved, removed or unpublished after the day was closed) and must be recomputed: count and the days with their employees, oldest first. Former employees are left out for API keys. truncated: true means the shop has too many attendance rows and the latest days may be missing. · scope: `hr.roster.read` · read · report rate (30/min) · MCP tool: `hr_attendance_recompute_needed`
+**GET /attendance/recompute-needed** - Attendance days of the last 35 days whose stored result no longer matches the roster (the shift was moved, removed or unpublished after the day was closed) and must be recomputed: count and the days with their employees, oldest first; dayIds are the stored results to send to POST /attendance/days/{dayId}/recompute (dayId = the first one). Former employees are left out for API keys. truncated: true means the shop has too many attendance rows and the latest days may be missing. · scope: `hr.roster.read` · read · report rate (30/min) · MCP tool: `hr_attendance_recompute_needed`
 
 No query parameters.
 
@@ -525,7 +525,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/hr/api-keys" \
 
 ### Write operations
 
-`Idempotency-Key` is required and every success is written to the audit log with the key name. 36 of the 69 operations.
+`Idempotency-Key` is required and every success is written to the audit log with the key name. 35 of the 68 operations.
 
 #### `leaves.create`
 
@@ -1225,24 +1225,6 @@ curl -sS -X POST "https://shark.in.th/api/v1/hr/employees/employee_123/notes" \
   -d '{"kind":"NOTE","title":"example-title","body":"example-body"}'
 ```
 
-#### `roster.publish`
-
-**POST /roster/publish** - Publish the draft shifts of a date range (at most 31 days; the app publishes one week, Monday to Sunday) for one branch or, without unitId, for every branch of the acting person. Everything unpublished in that range is published together or not at all. The affected employees are notified (app and LINE) exactly as when the button in the app is pressed. published=0 when there was nothing new. An API key can do this directly only for a range that starts after the current week (Monday to Sunday, Asia/Bangkok); a range that touches the current week or earlier changes attendance judgement and answers 403 human_confirmation_required: propose it with the tool. · scope: `hr.roster.write` · write · MCP tool: `hr_roster_publish`
-
-| Field | Type | Required | Rules |
-| --- | --- | --- | --- |
-| `from` | string | yes | First day, YYYY-MM-DD. · pattern `^\d{4}-\d{2}-\d{2}$` |
-| `to` | string | yes | Last day, YYYY-MM-DD (at most 31 days). · pattern `^\d{4}-\d{2}-\d{2}$` |
-| `unitId` | string | no | Only this branch (GET /units). Omit for every branch. · pattern `^[\w-]{1,64}$` |
-
-```bash
-curl -sS -X POST "https://shark.in.th/api/v1/hr/roster/publish" \
-  -H "Authorization: Bearer $SHARK_API_KEY" \
-  -H "Idempotency-Key: $(uuidgen)" \
-  -H "Content-Type: application/json" \
-  -d '{"from":"2026-12-01","to":"2026-12-07"}'
-```
-
 ### Tool-only operations (not callable over REST)
 
 These exist only as MCP / assistant tools. A proposal does nothing until a person in the shop confirms it; calling the operation over REST answers 403 `human_confirmation_required` (or `person_required`).
@@ -1258,14 +1240,15 @@ These exist only as MCP / assistant tools. A proposal does nothing until a perso
 | `hr_employees_offboard` | `employees.offboard` | `hr.employee.write` | two steps | End the employment of a working employee (also the way to remove somebody from the staff list: reasonCode OTHER). Clears the clock-in code and the app access as the shop is set, cancels leave, shift swaps and shifts after the last day, ends the LINE link and starts the offboarding checklist. Pending overtime, time corrections, pay adjustments and stock charges are left as they are. How the last month is paid depends on the shop's payroll engine; the card says it. |
 | `hr_api_keys_revoke` | `apiKeys.revoke` | `hr.settings.write` | two steps | Revoke an API key of this HR system. It stops working at once and cannot be turned on again. A key cannot propose its own revocation. |
 | `hr_leaves_decide` | `leaves.decide` | `hr.time.decide` | one step | Approve or reject one PENDING leave request (same rules as the app: branch of the employee on the first leave day, leave balance, approved payroll months). It can change pay, so a person must always confirm it in the app and that person is the decider: nobody decides their own leave. A request that is routed through an approval chain is refused with code=IN_APPROVAL_CHAIN in hint: decide it on the Approvals page (approval_decide). Approving a leave whose days have all become holidays cancels it (code=ZERO_DAYS_CANCELLED). |
-| `hr_leaves_decide_batch` | `leaves.decideBatch` | `hr.time.decide` | one step | Approve or reject up to 20 PENDING leave requests with one decision. Not atomic: each leave is decided on its own and results lists every item (ok, status, code, message). partial=true when only some succeeded; when none succeeded the call is an error. It can change pay, so a person must always confirm it in the app and that person is the decider: nobody decides their own leave. A request that is routed through an approval chain is refused with code=IN_APPROVAL_CHAIN in hint: decide it on the Approvals page (approval_decide). |
+| `hr_leaves_decide_batch` | `leaves.decideBatch` | `hr.time.decide` | two steps | Approve or reject up to 20 PENDING leave requests with one decision. Not atomic: each leave is decided on its own and results lists every item (ok, status, code, message). partial=true when only some succeeded; when none succeeded the call is an error. It can change pay, so a person must always confirm it in the app and that person is the decider: nobody decides their own leave. A request that is routed through an approval chain is refused with code=IN_APPROVAL_CHAIN in hint: decide it on the Approvals page (approval_decide). |
 | `hr_leaves_revoke` | `leaves.revoke` | `hr.time.decide` | two steps | Withdraw the approval of an APPROVED leave: it becomes REJECTED and the leave days go back to the balance. Refused when the month's payroll is already approved (code=PAYROLL_APPROVED) or when the leave was approved by an approval chain (code=DECIDED_BY_CHAIN). It can change pay, so a person must always confirm it in the app and that person is the decider: nobody decides their own leave. |
 | `hr_corrections_decide` | `corrections.decide` | `hr.time.decide` | one step | Approve or reject one PENDING time correction. Approving writes the corrected punch and recomputes the affected attendance days; if it can no longer be applied (payroll month approved, punches changed) the request is cancelled and the answer is an error whose code ends in _CANCELLED. It can change pay, so a person must always confirm it in the app and that person is the decider: a correction of their own time, or one they filed, is refused. A request that is routed through an approval chain is refused with code=IN_APPROVAL_CHAIN in hint: decide it on the Approvals page (approval_decide). |
 | `hr_swaps_decide` | `swaps.decide` | `hr.time.decide` | one step | Approve or reject one shift swap that the co-worker has already accepted (status PENDING). Approving moves the shifts in the roster and returns roster rule warnings (rest time, weekly hours). If the roster changed meanwhile the request is cancelled and the answer is an error whose code ends in _CANCELLED. It can change pay, so a person must always confirm it in the app and that person is the decider: a swap in which they take part is refused. A request that is routed through an approval chain is refused with code=IN_APPROVAL_CHAIN in hint: decide it on the Approvals page (approval_decide). |
 | `hr_ot_requests_decide` | `otRequests.decide` | `hr.time.decide` | one step | Approve or reject one PENDING overtime request. Approved overtime turns into pay, so a person must always confirm it. The person who confirms is the decider: nobody decides their own overtime, and a non-owner cannot approve overtime they filed for someone else. settled=false means the pay is computed later, when that day's attendance is closed. |
 | `hr_ot_requests_revoke` | `otRequests.revoke` | `hr.time.decide` | two steps | Cancel overtime that was already APPROVED. Unpaid overtime pay is withdrawn; when it is already in a payroll run, the difference is deducted in the next open month. A person must confirm in two steps; the reason is kept. Nobody can cancel their own overtime this way. |
-| `hr_requests_decide_batch` | `requests.decideBatch` | `hr.time.decide` | one step | The manager's request inbox: decide up to 20 waiting requests of mixed types (LEAVE, CORRECTION, SWAP) with one decision. Rejecting needs a reason (3 to 200 characters; kept in the audit log, never returned). Not atomic: results lists every item. Overtime, pay adjustments and salary certificates are not accepted here. It can change pay, so a person must always confirm it in the app and that person is the decider: their own requests, and time corrections they filed, are refused. A request that is routed through an approval chain is refused with code=IN_APPROVAL_CHAIN in hint: decide it on the Approvals page (approval_decide). |
-| `hr_attendance_clock_for` | `attendance.clockFor` | `hr.time.write` | one step | A manager records an employee's clock-in or clock-out. The time is always the server time at the moment it is carried out; it cannot be sent (to fix a past time, file a time correction). A repeat within 60 seconds returns the first punch with deduped=true. The punch is marked as made by a manager, with a note naming the acting person (whoever confirms it in the app). It can change pay, so a person must always confirm. No location, device or photo is accepted. |
+| `hr_requests_decide_batch` | `requests.decideBatch` | `hr.time.decide` | two steps | The manager's request inbox: decide up to 20 waiting requests of mixed types (LEAVE, CORRECTION, SWAP) with one decision. Rejecting needs a reason (3 to 200 characters; kept in the audit log, never returned). Not atomic: results lists every item. Overtime, pay adjustments and salary certificates are not accepted here. It can change pay, so a person must always confirm it in the app and that person is the decider: their own requests, and time corrections they filed, are refused. A request that is routed through an approval chain is refused with code=IN_APPROVAL_CHAIN in hint: decide it on the Approvals page (approval_decide). |
+| `hr_roster_publish` | `roster.publish` | `hr.roster.write` | one step | Publish the draft shifts of a date range (at most 31 days; the app publishes one week, Monday to Sunday) for one branch or, without unitId, for every branch of the acting person. Everything unpublished in that range is published together or not at all. The affected employees are notified (app and LINE) exactly as when the button in the app is pressed. published=0 when there was nothing new. Published shifts decide late, absent and day-off results and how many days a waiting leave counts, so a person must always confirm. |
+| `hr_attendance_clock_for` | `attendance.clockFor` | `hr.time.write` | one step | A manager records an employee's clock-in or clock-out. The time is the server time at the moment of the proposal, shown on the card; it cannot be sent (to fix a past time, file a time correction). The person has 15 minutes to confirm, then nothing is recorded. A person cannot confirm their own clocking unless they are the shop owner. A repeat within 60 seconds returns the first punch with deduped=true. The punch is marked as made by a manager, with a note naming the acting person (whoever confirms it in the app). It can change pay, so a person must always confirm. No location, device or photo is accepted. |
 | `hr_attendance_recompute` | `attendance.recompute` | `hr.time.decide` | one step | Recompute one stored attendance day from the punches, shifts and leave that exist now. Running it again without new data changes nothing (changed=false). Late, worked and overtime minutes can change, and approved overtime of that day is then re-priced; a day whose shift no longer exists is moved or removed. Refused when that month's payroll is already approved or paid (code=PAYROLL_APPROVED). It can change pay, so a person must always confirm. Needs a reason of 3 to 200 characters, stored and never returned. |
 
 ## Glossary (Thai <-> English HR terms)

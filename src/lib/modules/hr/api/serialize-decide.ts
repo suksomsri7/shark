@@ -40,5 +40,5 @@ export function serializeClockFor(raw: unknown) {
 }
 export function serializeRecompute(raw: unknown) {
   const r = obj(raw);
-  return { dayId: text(r.id), changed: r.changed === true, version: intOrNull(r.version) };
+  return { dayId: text(r.id), changed: r.changed === true, removed: r.voided === true, version: intOrNull(r.version) };
 }

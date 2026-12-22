@@ -458,7 +458,7 @@ const SKILL_TABLE: Skill[] = [
     // HR H4.3 ▸ + 6 เครื่องมือ (อ่าน 4 · เสนอ 2) · ข้อเสนอต้องมีคนยืนยัน ◂
     // HR H4.9 ▸ summary ต้องเป็นอังกฤษล้วน (qc-ai-skills SK-4.2) — "(ข้อเสนอต้องมีคนยืนยัน)" → "(proposals need a human to confirm)" ◂
     summary: "Staff: branches, employee list and profile, probation, contract and onboarding checklists, HR reports, who is on today, lateness report, labour cost % of sales, leave balances, pending leave requests, approve or reject leave, add, edit, restore or end an employee, pass probation, add an HR note, clear a clock-in code or LINE link, draft a roster or a private attendance note (proposals need a human to confirm).",
-    tools: ["pending_leaves", "hr_decide_leave", "hr_who_is_on_today", "hr_late_report", "hr_labor_percent", "hr_leave_balance", "hr_draft_roster", "hr_flag_pattern",
+    tools: ["pending_leaves", "hr_who_is_on_today", "hr_late_report", "hr_labor_percent", "hr_leave_balance", "hr_draft_roster", "hr_flag_pattern",
       // HRAPI-0 ▸ จากทะเบียน op ของ REST HR — รายชื่อต้องตรงกับ `tool.skill` ของ op เป๊ะ (assertSkillRegistryComplete · fitness F13.21) ◂
       "hr_units_list", "hr_employees_list", "hr_employees_get", "hr_reports_get",
       "hr_lifecycle_get", "hr_lifecycle_due", "hr_line_link_get", // HRAPI-1 ◂
@@ -819,7 +819,7 @@ export function accountSkillBudgetProblems(): string[] {
  * เรียกตอน boot + ข้อสอบ · โยน error พร้อมชื่อที่ผิด (ไม่ปล่อยผ่านเงียบ ๆ)
  */
 /** HRAPI-24-FIX ▸ เครื่องมือที่เลิกยื่นให้โมเดล แต่ยังเรียกตามชื่อได้ (บทสนทนา/ข้อเสนอเก่าไม่พัง) — ต้องไม่อยู่ในสกิลใด ◂ */
-export const RETIRED_TOOLS: ReadonlySet<string> = new Set(["hr_create_employee"]);
+export const RETIRED_TOOLS: ReadonlySet<string> = new Set(["hr_create_employee", "hr_decide_leave"]);
 export function assertSkillRegistryComplete(): void {
   const all = toolRegistry().map((t) => t.def.name);
   const core = new Set<string>(CORE_TOOLS);

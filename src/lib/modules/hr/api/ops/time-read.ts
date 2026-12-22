@@ -36,7 +36,7 @@ const recompute = defineHrOp({
   kind: "read",
   rate: "report",
   action: "hr.roster.read",
-  summary: "Attendance days of the last 35 days whose stored result no longer matches the roster (the shift was moved, removed or unpublished after the day was closed) and must be recomputed: count and the days with their employees, oldest first. Former employees are left out for API keys. truncated: true means the shop has too many attendance rows and the latest days may be missing.",
+  summary: "Attendance days of the last 35 days whose stored result no longer matches the roster (the shift was moved, removed or unpublished after the day was closed) and must be recomputed: count and the days with their employees, oldest first; dayIds are the stored results to send to POST /attendance/days/{dayId}/recompute (dayId = the first one). Former employees are left out for API keys. truncated: true means the shop has too many attendance rows and the latest days may be missing.",
   label: "วันที่ต้องคิดผลลงเวลาใหม่",
   tool: { name: "hr_attendance_recompute_needed", skill: "hr_time" },
   test: TEST,

@@ -120,7 +120,8 @@ export function roomMessageDto(m: Pick<AiMessage, "id" | "role" | "content" | "a
 /** ข้อเสนอรออนุมัติ — ไม่มี payload ดิบ · `input` เฉพาะ kind ของทะเบียน op (แก้ก่อนอนุมัติได้ · Q9) · ชั้นความเสี่ยงจาก `classOfKind` */
 export function proposalDto(p: Pick<AiProposal, "id" | "kind" | "risk" | "summary" | "payload" | "createdAt" | "expiresAt">, why?: string) {
   const payload = obj(p.payload);
-  const input = typeof payload.opId === "string" && payload.opId ? obj(payload.input) : null;
+  // HRAPI-24-FIX (F9) ▸ kind งานบุคคล: ไม่ส่ง input ดิบ (เหตุผล/หมายเหตุที่การ์ดซ่อนไว้) และแก้ก่อนอนุมัติไม่ได้ (editProposal ไม่รู้จัก hr.*) — การ์ดบอกครบทุกช่องอยู่แล้ว ◂
+  const input = typeof payload.opId === "string" && payload.opId && !p.kind.startsWith("hr.") ? obj(payload.input) : null;
   const k = classOfKind(p.kind);
   return {
     id: p.id,
