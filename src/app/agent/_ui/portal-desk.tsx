@@ -52,6 +52,8 @@ export type DeskData = {
   todo: TodoItem[] | null;
   upcoming: HomeData["upcoming"];
   head: { agentName: string; shopName: string };
+  /** A2.4 c: สวิตช์คีย์ API / webhook ของบัญชี (null = ไม่ใช่ OWNER/ADMIN) */
+  dev: { api: boolean; webhook: boolean } | null;
 };
 
 /** ข้อมูลโครงมือถือเดิม (PortalHome A2.1) จากผล portalDesk ชุดเดียว (Q-1) — ย้ายช่อง ไม่คำนวณ */
@@ -199,7 +201,7 @@ export function PortalDesk(p: { shop: string; role: string; d: DeskData; table: 
             <Link className="lnk" href={`/agent/${p.shop}/media`}>
               {t("desk.mediaGo")}
             </Link>
-            {/* TRIPS A2.4 b-จอ ▸ นักพัฒนา (API) — เฉพาะ OWNER/ADMIN + สวิตช์ร้านเปิด ◂ */}
+            {/* TRIPS A2.4 b-จอ ▸ นักพัฒนา — เฉพาะ OWNER/ADMIN + สวิตช์ API หรือ webhook เปิด ◂ */}
             {p.dev ? (
               <Link className="lnk" href={`/agent/${p.shop}/developers`} data-testid="agent-dev-entry">
                 {t("desk.devGo")}

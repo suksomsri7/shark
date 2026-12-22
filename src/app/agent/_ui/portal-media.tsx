@@ -70,7 +70,7 @@ export function PortalMedia(p: { shop: string; items: MediaView[]; products: Med
                   <a className="btn sm" href={m.url} target="_blank" rel="noopener noreferrer" data-testid="agent-media-open">
                     {t("open")}
                   </a>
-                  <CopyButton text={m.url} />
+                  <CopyButton text={m.url} failText={t("copyFail")} />
                 </div>
               </section>
             );

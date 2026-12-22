@@ -1,45 +1,36 @@
 "use client";
 // คีย์ API ของเอเจนซี่ (RUN TRIPS A2.4 รอบ b-จอ · ไม่มีภาพออกแบบ · ต้นแบบ = ฟอร์มเดียวของ /logo + การ์ดรายการแบบ /links)
-// 🔴 คีย์ดิบ: มาจากผลของ server action ครั้งเดียว · อยู่ในสถานะของคอมโพเนนต์นี้เท่านั้นจนกดปิดกล่อง (ล้างทิ้ง) ·
+// 🔴 คีย์ดิบ: มาจากผลของ server action ครั้งเดียว · ส่งเข้ากล่อง (OneTimeHost ในเปลือก) ทันที ไม่เก็บในสถานะของหน้านี้ ·
 //    ไม่ลง URL · ไม่ลงที่เก็บของเบราว์เซอร์ (หมุด S4) · ไม่ลงช่อง input · ไม่ลง console/ข้อความผิดพลาด · router.refresh() ไม่พาคีย์ (หน้าเซิร์ฟเวอร์ไม่มีคีย์ดิบ)
 // 🔴 จอไม่ตัดสินสิทธิ์ — บริการตรวจบทบาท/สวิตช์/บัญชี/เพดานซ้ำทุกครั้ง · จอแค่ปิดปุ่มให้ตรงกับสถานะที่เห็น
-import { useRef, useState, useTransition, type FormEvent } from "react";
-import { useRouter } from "next/navigation";
+import { useRef, useState, type FormEvent } from "react";
 import { useTranslations } from "next-intl";
 import { Note } from "@/components/agent/ui";
 import { agentPortalApiKeyCreateAction, agentPortalApiKeyRevokeAction } from "../actions";
-import { CopyButton, Dialog, useGate, type Res } from "./kit";
+import { useDevLock } from "./dev-lock";
+import { CopyButton, Dialog, GateBody, useGate, type Res } from "./kit";
+import { newFormKey } from "./form-key";
 import { failText } from "./portal-fail";
 
-export type ApiKeyView = { id: string; name: string; last4: string; created: string; expires: string; lastUsed: string | null; status: "ACTIVE" | "REVOKED" | "EXPIRED" };
-type Fresh = { rawKey: string; name: string };
+export type ApiKeyView = { id: string; name: string; last4: string; created: string; expires: string; lastUsed: string | null; /** CREATOR = ผู้สร้างออกจากทีม/เปลี่ยนบทบาท (API ปฏิเสธ แต่ยังกินเพดานจนกว่าจะเพิกถอน) */ status: "ACTIVE" | "REVOKED" | "EXPIRED" | "CREATOR" };
 type CreateRes = Res & { rawKey?: string; name?: string; last4?: string; replayed?: boolean };
 
-const KEY_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
-/** คีย์ฟอร์ม 22 ตัว (กันกดซ้ำ) — สุ่มใหม่หลังสร้างสำเร็จ */
-function newFormKey(): string {
-  const b = new Uint8Array(22);
-  crypto.getRandomValues(b);
-  return Array.from(b, (x) => KEY_CHARS[x & 63]).join("");
-}
-const STATUS_CHIP: Record<ApiKeyView["status"], string> = { ACTIVE: "chip ink", REVOKED: "chip", EXPIRED: "chip" };
+const STATUS_CHIP: Record<ApiKeyView["status"], string> = { ACTIVE: "chip ink", REVOKED: "chip", EXPIRED: "chip", CREATOR: "chip dg" };
 
-export function PortalApiKeys(p: { shop: string; keys: ApiKeyView[]; max: number }) {
+export function PortalApiKeys(p: { shop: string; keys: ApiKeyView[]; max: number; portalHref: string }) {
   const t = useTranslations("agent.portal");
-  const router = useRouter();
-  const { handled } = useGate();
-  const [, startTransition] = useTransition();
+  const { gate, handled } = useGate();
+  const lock = useDevLock();
   const formKey = useRef<string>("");
   const [name, setName] = useState("");
   const [ttl, setTtl] = useState<"365" | "90">("365");
-  const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
-  const [fresh, setFresh] = useState<Fresh | null>(null);
+  const [fresh, setFresh] = useState(false);
   const [ask, setAsk] = useState<ApiKeyView | null>(null);
   const [askErr, setAskErr] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
   // กล่องคีย์เปิดอยู่ = รายการยังไม่โหลดใหม่ (โหลดเมื่อปิดกล่อง) ⇒ นับคีย์ที่เพิ่งสร้างเพิ่มให้ตัวนับตรงกับฐาน
-  const active = p.keys.filter((k) => k.status === "ACTIVE").length + (fresh ? 1 : 0);
+  const active = p.keys.filter((k) => k.status === "ACTIVE" || k.status === "CREATOR").length + (fresh ? 1 : 0);
   const full = active >= p.max;
 
   const keyErr = (r: Res, on: "create" | "revoke"): string => {
@@ -54,14 +45,13 @@ export function PortalApiKeys(p: { shop: string; keys: ApiKeyView[]; max: number
 
   async function create(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    if (busy || fresh) return;
     const nm = name.trim();
     if (!nm) {
       setErr(t("dev.nameFirst"));
       return;
     }
+    if (!lock.start("key")) return;
     if (!formKey.current) formKey.current = newFormKey();
-    setBusy(true);
     setErr(null);
     setDone(null);
     try {
@@ -73,27 +63,36 @@ export function PortalApiKeys(p: { shop: string; keys: ApiKeyView[]; max: number
       }
       formKey.current = "";
       setName("");
-      // 🔴 กล่องคีย์เปิดอยู่ ห้ามโหลดหน้าใหม่ — ถ้าโหลดล้ม (ถังเต็ม · BUSY · สวิตช์ปิด) คอมโพเนนต์นี้ถูกถอดและคีย์หายถาวร ⇒ โหลดตอนปิดกล่อง (closeFresh)
-      if (typeof r.rawKey === "string" && r.rawKey) setFresh({ rawKey: r.rawKey, name: String(r.name ?? nm) });
-      else {
-        setErr(t("dev.err.REPLAYED", { name: String(r.name ?? nm) }));
-        startTransition(() => router.refresh());
+      const label = String(r.name ?? nm);
+      // 🔴 ไม่โหลดหน้าใหม่ระหว่างกล่องเปิด — โหลดตอนปิดกล่อง (lock.show)
+      if (typeof r.rawKey === "string" && r.rawKey) {
+        setFresh(true);
+        lock.show({
+          testId: "agent-dev-fresh",
+          rawTestId: "agent-dev-raw",
+          title: t("dev.oneTitle", { name: label }),
+          value: r.rawKey,
+          failText: t("dev.copyFail"),
+          warn: t("dev.oneWarn"),
+          keep: t("dev.oneKeep"),
+          closeLabel: t("dev.oneClose"),
+          leaveTitle: t("dev.leaveKey"),
+          leaveBody: t("dev.leaveKeyBody"),
+          onClose: () => setFresh(false),
+        });
+      } else {
+        setErr(t("dev.err.REPLAYED", { name: label }));
+        lock.reload();
       }
     } catch {
       setErr(t("err.NETWORK"));
     } finally {
-      setBusy(false);
+      lock.end();
     }
   }
 
-  function closeFresh() {
-    setFresh(null);
-    startTransition(() => router.refresh());
-  }
-
   async function revoke() {
-    if (!ask || busy) return;
-    setBusy(true);
+    if (!ask || !lock.start("revoke")) return;
     setAskErr(null);
     try {
       const r = (await agentPortalApiKeyRevokeAction({ shop: p.shop, id: ask.id })) as Res;
@@ -104,14 +103,15 @@ export function PortalApiKeys(p: { shop: string; keys: ApiKeyView[]; max: number
       }
       setAsk(null);
       setDone(t("dev.revoked"));
-      startTransition(() => router.refresh());
+      lock.reload();
     } catch {
       setAskErr(t("err.NETWORK"));
     } finally {
-      setBusy(false);
+      lock.end();
     }
   }
 
+  if (gate) return <GateBody kind={gate} portalHref={p.portalHref} onRetry={() => window.location.reload()} />;
   return (
     <>
       <section className="stack" style={{ gap: 10 }} aria-labelledby="dev-keys-h">
@@ -150,6 +150,11 @@ export function PortalApiKeys(p: { shop: string; keys: ApiKeyView[]; max: number
                 </span>
                 <span className={STATUS_CHIP[k.status]}>{t(`dev.st.${k.status}`)}</span>
               </div>
+              {k.status === "CREATOR" ? (
+                <span className="mu2 dg" data-testid="agent-dev-why">
+                  {t("dev.whyCreator")}
+                </span>
+              ) : null}
               <div className="ln">
                 <span className="k">{t("dev.created")}</span>
                 <span className="sp" />
@@ -165,13 +170,13 @@ export function PortalApiKeys(p: { shop: string; keys: ApiKeyView[]; max: number
                 <span className="sp" />
                 <span className="v">{k.lastUsed ?? t("dev.never")}</span>
               </div>
-              {k.status === "ACTIVE" ? (
+              {k.status === "ACTIVE" || k.status === "CREATOR" ? (
                 <button
                   type="button"
                   className="btn dgr"
                   style={{ alignSelf: "flex-start" }}
                   data-testid="agent-dev-revoke"
-                  disabled={!!fresh}
+                  disabled={lock.blocked}
                   onClick={() => {
                     setAskErr(null);
                     setAsk(k);
@@ -185,25 +190,6 @@ export function PortalApiKeys(p: { shop: string; keys: ApiKeyView[]; max: number
         )}
       </section>
 
-      {fresh ? (
-        <section className="mcd hi" role="alert" aria-labelledby="dev-fresh-h" data-testid="agent-dev-fresh">
-          <h2 id="dev-fresh-h" style={{ fontSize: 16 }}>
-            {t("dev.oneTitle", { name: fresh.name })}
-          </h2>
-          <div className="url mono" data-testid="agent-dev-raw" translate="no" spellCheck={false}>
-            {fresh.rawKey}
-          </div>
-          <CopyButton text={fresh.rawKey} className="inbtn gh" failText={t("dev.copyFail")} />
-          <Note tone="dg" title={t("dev.oneWarnTitle")}>
-            {" "}
-            {t("dev.oneWarn")}
-          </Note>
-          <span className="mu2">{t("dev.oneKeep")}</span>
-          <button type="button" className="inbtn" data-testid="agent-dev-fresh-close" onClick={closeFresh}>
-            {t("dev.oneClose")}
-          </button>
-        </section>
-      ) : (
         <form className="mcd" onSubmit={create} style={{ gap: 10 }} data-testid="agent-dev-form" aria-labelledby="dev-new-h" autoComplete="off">
           <h2 id="dev-new-h" style={{ fontSize: 16 }}>
             {t("dev.newTitle")}
@@ -246,11 +232,10 @@ export function PortalApiKeys(p: { shop: string; keys: ApiKeyView[]; max: number
               {err}
             </div>
           ) : null}
-          <button className="inbtn" type="submit" disabled={busy || full} aria-busy={busy} data-testid="agent-dev-create">
-            {busy ? t("dev.creating") : t("dev.create")}
+          <button className="inbtn" type="submit" disabled={lock.blocked || full} aria-busy={lock.busy === "key"} data-testid="agent-dev-create">
+            {lock.busy === "key" ? t("dev.creating") : t("dev.create")}
           </button>
         </form>
-      )}
 
       {ask ? (
         <Dialog title={t("dev.revokeTitle", { name: ask.name })} onClose={() => setAsk(null)}>
@@ -263,8 +248,8 @@ export function PortalApiKeys(p: { shop: string; keys: ApiKeyView[]; max: number
             <button type="button" className="inbtn gh" onClick={() => setAsk(null)}>
               {t("dev.cancel")}
             </button>
-            <button type="button" className="inbtn dgf" disabled={busy} data-testid="agent-dev-revoke-confirm" onClick={() => void revoke()}>
-              {busy ? t("dev.working") : t("dev.revokeBtn")}
+            <button type="button" className="inbtn dgf" disabled={lock.blocked} data-testid="agent-dev-revoke-confirm" onClick={() => void revoke()}>
+              {lock.busy === "revoke" ? t("dev.working") : t("dev.revokeBtn")}
             </button>
           </div>
         </Dialog>

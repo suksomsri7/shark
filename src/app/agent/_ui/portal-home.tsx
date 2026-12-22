@@ -234,7 +234,7 @@ export function PortalHome(p: { shop: string; shopName: string; role: string; da
           ›
         </span>
       </Link>
-      {/* TRIPS A2.4 b-จอ ▸ นักพัฒนา (API) — เฉพาะ OWNER/ADMIN + สวิตช์ร้านเปิด (หน้าแรกตัดสินจาก portalApiKeys) ◂ */}
+      {/* TRIPS A2.4 b-จอ ▸ นักพัฒนา — เฉพาะ OWNER/ADMIN + สวิตช์ API หรือ webhook เปิด (portalDesk.dev) ◂ */}
       {p.dev ? (
         <Link className="mcd" href={`/agent/${p.shop}/developers`} style={{ flexDirection: "row", alignItems: "center", minHeight: 56 }} data-testid="agent-dev-entry">
           <span className="tx" style={{ flex: 1, minWidth: 0 }}>

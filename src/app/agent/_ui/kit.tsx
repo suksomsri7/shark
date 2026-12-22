@@ -111,7 +111,7 @@ export function OtpInput(p: { value: string; onChange: (v: string) => void; onCo
   );
 }
 
-/** ปุ่มคัดลอก · failText = ข้อความใต้ปุ่มเมื่อคัดลอกไม่ได้ (clipboard ล้ม/ไม่มี เช่น เบราว์เซอร์ในแอปแชท) — ไม่ส่ง = เงียบแบบเดิม */
+/** ปุ่มคัดลอก · คัดลอกไม่ได้ (clipboard ล้ม/ไม่มี เช่น เบราว์เซอร์ในแอปแชท) ⇒ ข้อความใต้ปุ่มเสมอ — failText = ข้อความเฉพาะที่ · ไม่ส่ง = ข้อความกลาง (ค่าที่คัดลอกแสดงอยู่บนจอ) */
 export function CopyButton(p: { text: string; className?: string; failText?: string }) {
   const t = useTranslations("agent.common");
   const [done, setDone] = useState(false);
@@ -135,9 +135,9 @@ export function CopyButton(p: { text: string; className?: string; failText?: str
       >
         <span aria-live="polite">{done ? t("copied") : t("copy")}</span>
       </button>
-      {failed && p.failText ? (
-        <span className="errl" role="alert" data-testid="copy-fail">
-          {p.failText}
+      {failed ? (
+        <span className="errl" role="alert" data-testid="copy-fail" style={{ width: "100%", flex: "none" }}>
+          {p.failText ?? t("copyFail")}
         </span>
       ) : null}
     </>

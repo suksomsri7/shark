@@ -236,7 +236,7 @@ export function InviteInvalid({ code }: { code: string | null }) {
         <p className="why">{t("state.inviteBadWay1")}</p>
         <p className="why">{t("state.inviteBadWay2")}</p>
         {code ? (
-          <div className="code">
+          <div className="code" style={{ flexWrap: "wrap" }}>
             <b>{code}</b>
             <CopyButton text={code} />
           </div>

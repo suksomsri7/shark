@@ -43,7 +43,7 @@ export function PortalLinks(p: { shop: string; next: boolean; from: string; to: 
                   <CopyButton text={String(p.urls[l.linkId])} className="btn" />
                 </div>
               ) : (
-                <div className="r">
+                <div className="r" style={{ flexWrap: "wrap" }}>
                   <span style={{ flex: 1, minWidth: 0 }}>
                     <small className="mu2" style={{ display: "block" }}>
                       {t("code")}
