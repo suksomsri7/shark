@@ -21,7 +21,7 @@ import ClaimGiveBack from "./ClaimGiveBack"; // HR H3.7 ▸ fix r2 (b): คื�
 import { giveBackPeriodOf } from "./payroll"; // HR H3.7 ▸ fix r3 (3) ◂
 import RunRowActions, { CreateRunForm, StrandedMoveButton } from "./RunRowActions"; // H0.1 ▸ R6 · CR12: "อนุมัติ" / "ดึงข้อมูลใหม่" (คำนวณใหม่) / "ลบร่าง" ของรอบร่าง + เหตุผลที่ถูกปฏิเสธในแถว ◂ · H0.2 ▸ ฟอร์มสร้างรอบ + ปุ่มย้ายรายการค้าง ◂
 import {
-  markPaidAction,
+  // HOTFIX-1223 ▸ B4: markPaidAction is called by the page (onPay) — its result (incl. the other-tax-year warning) is shown there ◂
   // HR VIS-5e · B ◂ B11: reverseRunAction is called by the page (onReverse) — its result is shown there
   setSalaryProfileAction,
 } from "./payroll-actions";
@@ -55,7 +55,7 @@ const labelsOf = (t: Tr, prefix: string, codes: readonly string[]): Record<strin
 // ───────────── PayrollSection (หน้าย่อย /app/sys/[id]/hr/payroll) ─────────────
 // HR VIS-5a ▸ parts = which legacy parts to render (views of /hr/payroll) · omitted = every part (old output) · loaders unchanged; reads that feed only hidden parts are skipped ◂
 export type PayrollPart = "profiles" | "attendance" | "adjust" | "create" | "runs";
-export async function PayrollSection({ systemId, parts, locale = "th", period, onReverse, dialogKey = "" }: { systemId: string; parts?: PayrollPart[]; locale?: string; period?: string; onReverse?: (fd: FormData) => Promise<void>; dialogKey?: string }) { // HR VIS-5e · B ◂ B11: onReverse = server function of the page (no function = no reverse button) · dialogKey = changes per press so the dialog closes // HR VIS-5e · B ◂ O15: attendance block follows the selected period (page passes it · omitted = this month) // HR VIS-5a ▸ F9: locale for period labels (page passes it) ◂
+export async function PayrollSection({ systemId, parts, locale = "th", period, onReverse, onPay, dialogKey = "" }: { systemId: string; parts?: PayrollPart[]; locale?: string; period?: string; onReverse?: (fd: FormData) => Promise<void>; onPay?: (fd: FormData) => Promise<void> /* HOTFIX-1223 ◂ */; dialogKey?: string }) { // HR VIS-5e · B ◂ B11: onReverse = server function of the page (no function = no reverse button) · dialogKey = changes per press so the dialog closes // HR VIS-5e · B ◂ O15: attendance block follows the selected period (page passes it · omitted = this month) // HR VIS-5a ▸ F9: locale for period labels (page passes it) ◂
   const auth = await requireTenant();
   const show = (p: PayrollPart) => !parts || parts.includes(p); // HR VIS-5a ◂
   const pl = (k: string) => periodLabel(k, locale); // HR VIS-5a ▸ F9: "มิ.ย. 2569" / "Jun 2026" instead of ISO on screen ◂
@@ -182,6 +182,7 @@ export async function PayrollSection({ systemId, parts, locale = "th", period, o
                     {t("spouse")}
                   </label>
                   <label className={`flex min-h-[44px] items-center gap-2 text-xs ${muted}`}>{/* HR VIS-5e · B ◂ */}
+                    <input type="hidden" name="ssoEligible" value="off" />{/* HOTFIX-1223 ▸ B1: ไม่ติ๊ก = ส่ง "off" (ไม่หัก) ◂ */}
                     <input
                       type="checkbox"
                       name="ssoEligible"
@@ -400,14 +401,15 @@ export async function PayrollSection({ systemId, parts, locale = "th", period, o
                     approveDetail={t("approveDetail", { net: formatBaht(r.totalNetSatang), n: r.items.length, gross: formatBaht(r.totalGrossSatang), sso: formatBaht(r.totalSsoEmployeeSatang + r.totalSsoEmployerSatang), wht: formatBaht(r.totalWhtSatang) })} // HR VIS-5e · B ◂
                   />
                 )}
-                {allBranches && r.status === "APPROVED" && (
+                {allBranches && onPay && r.status === "APPROVED" && ( // HOTFIX-1223 ◂
                   <ConfirmDialog
+                    key={`pay-${r.id}-${dialogKey}`} // HOTFIX-1223 ◂
                     triggerLabel={t("markPaid")} // HR VIS-5e · B ◂ B7: trigger 44 px
                     triggerClassName="min-h-[44px] rounded-full border px-3 text-xs hover:bg-[color:var(--color-surface-2)]"
                     title={t("markPaidTitle", { period: pl(r.periodKey) })} // HR VIS-5a ◂
                     detail={t("markPaidDetail", { net: formatBaht(r.totalNetSatang) })}
                     confirmLabel={t("markPaidConfirm")}
-                    action={markPaidAction}
+                    action={onPay} // HOTFIX-1223 ◂
                     fields={{ systemId, runId: r.id }}
                   />
                 )}

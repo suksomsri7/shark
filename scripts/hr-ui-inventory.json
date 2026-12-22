@@ -11230,6 +11230,136 @@
   },
   {
    "page": "/app/sys/[id]/hr/payroll",
+   "testid": "hr-payyear-ack-dialog",
+   "kind": "display",
+   "interactive": false,
+   "file": "src/lib/modules/hr/payroll-pay-year-ui.tsx",
+   "conditional": "รอบรุ่น 1 อนุมัติแล้ว · กดจ่ายแล้วในปีภาษีอื่นจากวันจ่ายตามแผน (?r2=pyAck · pyAckMiss)",
+   "roles": [
+    "owner",
+    "payroll"
+   ],
+   "hiddenFor": [
+    "kiosk",
+    "member",
+    "staff",
+    "payrollSelf",
+    "manager"
+   ],
+   "expect": {
+    "type": "modal",
+    "target": "hr-payyear-ack-pay"
+   },
+   "wo": "HOTFIX-1223",
+   "oracle": "qc-hr-hotfix-1223",
+   "note": "กล่องเตือนจ่ายคนละปีภาษี (role=dialog aria-modal) — ไม่รับทราบ = ไม่จ่าย"
+  },
+  {
+   "page": "/app/sys/[id]/hr/payroll",
+   "testid": "hr-payyear-ack-check",
+   "kind": "checkbox",
+   "interactive": true,
+   "file": "src/lib/modules/hr/payroll-pay-year-ui.tsx",
+   "conditional": "รอบรุ่น 1 อนุมัติแล้ว · กดจ่ายแล้วในปีภาษีอื่นจากวันจ่ายตามแผน (?r2=pyAck · pyAckMiss)",
+   "roles": [
+    "owner",
+    "payroll"
+   ],
+   "hiddenFor": [
+    "kiosk",
+    "member",
+    "staff",
+    "payrollSelf",
+    "manager"
+   ],
+   "expect": {
+    "type": "ui",
+    "target": "hr-payyear-ack-pay"
+   },
+   "wo": "HOTFIX-1223",
+   "oracle": "qc-hr-hotfix-1223",
+   "note": "ช่องติ๊กรับทราบ"
+  },
+  {
+   "page": "/app/sys/[id]/hr/payroll",
+   "testid": "hr-payyear-ack-error",
+   "kind": "display",
+   "interactive": false,
+   "file": "src/lib/modules/hr/payroll-pay-year-ui.tsx",
+   "conditional": "รอบรุ่น 1 อนุมัติแล้ว · กดจ่ายแล้วในปีภาษีอื่นจากวันจ่ายตามแผน (?r2=pyAck · pyAckMiss)",
+   "roles": [
+    "owner",
+    "payroll"
+   ],
+   "hiddenFor": [
+    "kiosk",
+    "member",
+    "staff",
+    "payrollSelf",
+    "manager"
+   ],
+   "expect": {
+    "type": "inline-error",
+    "target": "hr-payyear-ack-pay"
+   },
+   "wo": "HOTFIX-1223",
+   "oracle": "qc-hr-hotfix-1223",
+   "note": "กดบันทึกโดยไม่ติ๊ก (role=alert)"
+  },
+  {
+   "page": "/app/sys/[id]/hr/payroll",
+   "testid": "hr-payyear-ack-pay",
+   "kind": "button",
+   "interactive": true,
+   "file": "src/lib/modules/hr/payroll-pay-year-ui.tsx",
+   "conditional": "รอบรุ่น 1 อนุมัติแล้ว · กดจ่ายแล้วในปีภาษีอื่นจากวันจ่ายตามแผน (?r2=pyAck · pyAckMiss)",
+   "roles": [
+    "owner",
+    "payroll"
+   ],
+   "hiddenFor": [
+    "kiosk",
+    "member",
+    "staff",
+    "payrollSelf",
+    "manager"
+   ],
+   "expect": {
+    "type": "mutation",
+    "target": "action:markPaidAction"
+   },
+   "wo": "HOTFIX-1223",
+   "oracle": "qc-hr-hotfix-1223",
+   "note": "บันทึกว่าจ่ายแล้วหลังรับทราบ"
+  },
+  {
+   "page": "/app/sys/[id]/hr/payroll",
+   "testid": "hr-payyear-ack-cancel",
+   "kind": "link",
+   "interactive": true,
+   "file": "src/lib/modules/hr/payroll-pay-year-ui.tsx",
+   "conditional": "รอบรุ่น 1 อนุมัติแล้ว · กดจ่ายแล้วในปีภาษีอื่นจากวันจ่ายตามแผน (?r2=pyAck · pyAckMiss)",
+   "roles": [
+    "owner",
+    "payroll"
+   ],
+   "hiddenFor": [
+    "kiosk",
+    "member",
+    "staff",
+    "payrollSelf",
+    "manager"
+   ],
+   "expect": {
+    "type": "navigate",
+    "target": "/app/sys/[id]/hr/payroll"
+   },
+   "wo": "HOTFIX-1223",
+   "oracle": "qc-hr-hotfix-1223",
+   "note": "ยกเลิก ยังไม่จ่าย (ปิดกล่อง)"
+  },
+  {
+   "page": "/app/sys/[id]/hr/payroll",
    "testid": "hr-payyear-catchup",
    "kind": "display",
    "interactive": false,
