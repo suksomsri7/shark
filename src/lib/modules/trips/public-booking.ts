@@ -451,7 +451,7 @@ export async function findFirstBerthMonth(ref: { tenantId: string; unitId: strin
   const rows = await dbOf(tenantId, unitId).$queryRaw<{ m: string; stopSell: unknown }[]>`
     SELECT to_char(d."localDate", 'YYYY-MM') AS "m", d."stopSell" FROM "TripDeparture" d LEFT JOIN "TripOption" o ON o."id" = d."optionId" AND o."tenantId" = d."tenantId"
     WHERE d."productId" = ${productId} AND d."tenantId" = ${tenantId} AND d."unitId" = ${unitId} AND d."deckPlanVersionId" IS NOT NULL
-      AND d."status" IN ('OPEN', 'GUARANTEED') AND (d."optionId" IS NULL OR o."active") AND d."localDate" > ${after}::date AND d."cutoffAt" > ${now}
+      AND d."status" IN ('OPEN', 'GUARANTEED') AND (d."optionId" IS NULL OR o."active") AND d."localDate" > ${after}::date AND (d."cutoffAt" IS NULL OR d."cutoffAt" > ${now})
     ORDER BY d."localDate", d."id" LIMIT ${FIRST_MONTH_SCAN}`;
   return rows.find((r) => !stopSellBlocks(r.stopSell, "WEB", null, now))?.m ?? null;
 }

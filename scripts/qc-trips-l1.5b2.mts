@@ -450,10 +450,10 @@ try {
     const d = await r1Dep(), h = await pHold(d, ["D1"], { ADULT: 2 }); okR(await pRelease(h), "ปล่อย"); const a = await pCheck(h), e = await r1Dep(), k = await pHold(e, ["D1"], { ADULT: 2 }); await lapse(e); const b = await pCheck(k);
     eq([a.code, a.reason, R(a.rehold).kind, b.code, b.reason, R(b.rehold).kind], ["HOLD_EXPIRED", "RELEASED", "liveaboard", "HOLD_EXPIRED", undefined, "liveaboard"], "เหตุ");
   });
-  await st("P-14", "firstMonth ข้ามรอบที่ขาย WEB ไม่ได้ (m-3): หยุดขาย WEB/ทุกช่องทาง · เลยเวลาปิดรับทุกช่องทาง ⇒ ไปเดือนหลัง · หยุดขายเฉพาะช่องทางอื่น/หมดช่วงหยุดแล้ว ⇒ เดือนแรกตามเดิม · ไม่เหลือเลย ⇒ ไม่มีคีย์", async () => {
+  await st("P-14", "firstMonth ข้ามรอบที่ขาย WEB ไม่ได้ (m-3): หยุดขาย WEB/ทุกช่องทาง · เลยเวลาปิดรับทุกช่องทาง ⇒ ไปเดือนหลัง · ไม่มีเวลาปิดรับ/หยุดขายเฉพาะช่องทางอื่น/หมดช่วงหยุดแล้ว ⇒ เดือนแรกตามเดิม · ไม่เหลือเลย ⇒ ไม่มีคีย์", async () => {
     const VS = await mkVes([cb("Q1", 1, "D"), cb("Q2", 1, "D")]), near = inDays(70), far = inDays(140);
     const first = async (set: string, val: unknown, later = true) => { const c = await mkProd(VS), x = await mkDep(c, near); if (later) await mkDep(c, far); await pool.query(`UPDATE "TripDeparture" SET ${set} = $2 WHERE id = $1`, [x.id, val]); return (await vmOf(c, {})).firstMonth; }, J = (v: Rec) => JSON.stringify(v), N = near.slice(0, 7), F = far.slice(0, 7);
-    eq([await first(`"stopSell"`, J({ channels: ["WEB"], reason: "qc" })), await first(`"stopSell"`, J({ channels: [], reason: "qc" })), await first(`"cutoffAt"`, new Date(Date.now() - DAY)), await first(`"stopSell"`, J({ channels: ["COUNTER"], reason: "qc" })), await first(`"stopSell"`, J({ channels: ["WEB"], reason: "qc", until: new Date(Date.now() - DAY).toISOString() })), await first(`"stopSell"`, J({ channels: ["WEB"], reason: "qc" }), false)], [F, F, F, N, N, undefined], "เดือน");
+    eq([await first(`"stopSell"`, J({ channels: ["WEB"], reason: "qc" })), await first(`"stopSell"`, J({ channels: [], reason: "qc" })), await first(`"cutoffAt"`, new Date(Date.now() - DAY)), await first(`"cutoffAt"`, null), await first(`"stopSell"`, J({ channels: ["COUNTER"], reason: "qc" })), await first(`"stopSell"`, J({ channels: ["WEB"], reason: "qc", until: new Date(Date.now() - DAY).toISOString() })), await first(`"stopSell"`, J({ channels: ["WEB"], reason: "qc" }), false)], [F, F, F, N, N, N, undefined], "เดือน");
   });
 
   // ═══════════════ B ═══════════════
