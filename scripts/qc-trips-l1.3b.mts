@@ -781,7 +781,7 @@ try {
   });
   await st("B-41", "r1 ข้อความตามรหัส — BAD_STATE ของผู้ให้บริการ: \"สินค้าที่ขายต่อจากผู้ให้บริการผูกเรือของร้านไม่ได้\" · ปุ่มผูกกดไม่ได้ · ฐานไม่เปลี่ยน", async () => {
     const w = needB();
-    await withPage({}, async (p) => { await openEditor(p, w, w.PSUP); ok((await txt(p, tid("trips-lvb"))).includes("สินค้าที่ขายต่อจากผู้ให้บริการผูกเรือของร้านไม่ได้"), "ข้อความ"); ok(await inert(p, tid("trips-lvb-vessel-link")), "ปุ่มผูก"); }, "r1-supplier");
+    await withPage({}, async (p) => { await openEditor(p, w, w.PSUP); await p.waitForSelector(tid("trips-lvb-draftonly")); /* ORACLE-EDIT S1.1 b r1 (ผู้คุม 22 ธ.ค.): รอแท็บโหลดเสร็จก่อนอ่าน (จังหวะแข่ง) */ ok((await txt(p, tid("trips-lvb"))).includes("สินค้าที่ขายต่อจากผู้ให้บริการผูกเรือของร้านไม่ได้"), "ข้อความ"); ok(await inert(p, tid("trips-lvb-vessel-link")), "ปุ่มผูก"); }, "r1-supplier");
     eq(R((await q(`SELECT "vesselId" v FROM "TripProduct" WHERE id = $1`, [w.PSUP.id]))[0]).v ?? null, null, "ฐาน");
   });
 
