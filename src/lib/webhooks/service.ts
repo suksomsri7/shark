@@ -315,7 +315,7 @@ export async function pinnedFetch(url: string, init: OutboundInit): Promise<Resp
       socket.destroy();
       reject(Object.assign(new Error("ปลายทางตอบ 101 (ขอเปลี่ยนโปรโตคอล) ซึ่งระบบไม่รองรับ"), { code: "ECONNRESET" }));
     });
-    // ชั้นกันสุดท้าย: ปิดโดยยังไม่ได้หัวคำตอบ · ได้หัวแล้วห้ามปฏิเสธที่นี่ — คำตอบแบบไม่บอกความยาว close มาก่อน end
+    // ชั้นกันสุดท้าย: ปิดโดยยังไม่ได้หัวคำตอบ · ได้หัวแล้วให้ผู้ฟังของ res ตัดสินตามเดิม (close ของคำขอมาก่อน error/end ของ res ได้)
     req.on("close", () => {
       if (!answered) reject(Object.assign(new Error("socket hang up"), { code: "ECONNRESET" }));
     });
