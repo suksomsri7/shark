@@ -9,6 +9,8 @@ import { at, delta, isErr, mods, rollback, snap, world } from "./qc-hr-api-10-li
 
 const SUITE = "qc-hr-api-10b";
 const SLUG_PREFIX = "qc-hr-api10b-";
+/** ข้อของไฟล์แพลตฟอร์ม (ai/secretary/teach.ts · learn.ts · ai/service.ts) ที่ใบรวมต้องแก้ก่อน (F1) — เปิดด้วย QC_HR_INTEGRATED=1 · 🔴 ใบรวม: แก้แล้วเปลี่ยนบรรทัดนี้เป็น true */
+const INTEGRATED = process.env.QC_HR_INTEGRATED === "1";
 const TW: [string, string][] = [
   ["leaveNew", "me.leaves.create (staff, half day, reason): PENDING + approval request, exactly the screen's rows"], ["leaveOwn", "me.leaves.create (shop owner): approved at once, quota used, card said so"],
   ["leaveCxl", "me.leaves.cancel (waiting)"], ["leaveOwnCxl", "me.leaves.cancel (owner, approved): quota refunded at once, card said so"],
@@ -19,9 +21,21 @@ const TW: [string, string][] = [
 ];
 const CHECKS: [string, string, string][] = [
   ...TW.map(([id, t]) => [`T.${id}`, "C", `[db] ${t} · other people cannot confirm (PENDING, nothing written) · replay writes nothing`] as [string, string, string]),
-  ["X.twostep", "C", "[db] advance, swap answer and acknowledgement need the second confirmation; the first tap writes nothing"],
+  ["X.twostep", "C", "[db] swap answer and acknowledgement, and the shop owner's own leave and clock correction (immediate effect), need the second confirmation; the first tap writes nothing · the same requests of staff, and an advance, need one"],
+  ["X.note", "C", "[db] acknowledgement: the card carries the whole text (1,003 characters, last word included); a text that does not fit is refused with the My page, nothing proposed"],
+  ["X.valid", "C", "[db] overtime and corrections that the service would refuse are refused before a card exists, with the service's text · checking writes nothing, also on the owner's apply path"],
+  ["X.past", "C", "[db] owner's leave starting today or in the past: the card says it cannot be withdrawn, and it cannot · future leave and staff cards do not say it"],
+  ["X.today", "C", "[db] accepting a swap of today: card says the shift already started / ended and that the person already clocked in; both are in the basis · refusing says neither"],
+  ["X.claim", "C", "[db] every write: another STAFF member is refused with code REQUESTER at the pre-claim gate; with requestedByUserId rewritten to them, confirming writes nothing"],
+  ["X.gone", "C", "[db] shop owner became staff while waiting ⇒ old immediate-effect cards do not run · membership withdrawn while waiting ⇒ refused, nothing written"],
+  ["X.say", "C", "[db] what the caller of the tool gets back for private/money cards is the card head only (no reason, amount, balance or note text); the full card stays on the proposal"],
+  ["X.room", "C", "[db] manager in a shared room: swap targets, answers and withdrawals refused also without a reason; LINE unlink can be proposed"],
+  ...(INTEGRATED ? ([
+    ["X.teach", "C", "[db] [integration] own me.* card sent back with a reason (JOB and RULE, staff and owner): no reason or amount in AiTrainingSample, AiLesson, AiMemory"],
+    ["X.sample", "C", "[db] [integration] SHARK_AI_COLLECT=1: a turn that used hr_me_* is not sampled; an ordinary turn is"],
+  ] as [string, string, string][]) : []),
   ["X.link", "C", "[db] link removed while waiting ⇒ refused, PENDING, nothing written · account moved to another employee ⇒ refused, nothing written for either"],
-  ["X.basis", "C", "[db] state changed while waiting ⇒ refused, nothing more written (10 ops)"],
+  ["X.basis", "C", "[db] state changed while waiting ⇒ refused, nothing more written (12 ops)"],
   ["X.role", "C", "[db] staff became shop owner while waiting ⇒ the old card (it said: waits for approval) no longer runs"],
   ["X.state", "C", "[db] state-machine refusals are errors: decided requests cannot be cancelled or answered; overlapping leave fails with the service's text"],
   ["X.ids", "C", "[db] ids of other people (leave, OT, swap both roles, correction, punch, advance, certificate, note, shift entry, colleague) = the same answer as an unknown id, nothing proposed"],
@@ -135,12 +149,152 @@ async function run(): Promise<void> {
 
   await guard("X.twostep", async () => {
     const [sw, nt] = [await mkSwap(Mg, e.M, e.S), await x.note(e.S)];
-    const ids = [await propose(S, "hr_me_advances_create", { amountBaht: 10 }), await propose(S, "hr_me_swaps_respond", { swapId: sw.id, accept: true }), await propose(S, "hr_me_notes_ack", { noteId: nt })];
+    const add = { action: "ADD", kind: "IN", date: day(-2), time: "08:00", reason: "ลืมลงเวลา" };
+    const lv = { policyId: polQ, fromDate: L1, toDate: L1 };
+    const ids = [await propose(S, "hr_me_swaps_respond", { swapId: sw.id, accept: true }), await propose(S, "hr_me_notes_ack", { noteId: nt }), await propose(O, "hr_me_leaves_create", lv), await propose(O, "hr_me_corrections_create", add)];
+    const who = [S, S, O, O];
+    const risk = (await Promise.all(ids.map(prop))).map((r) => r.risk);
     const s0 = await now();
     const rs: Any[] = [];
-    for (const i of ids) rs.push(await confirm(S, i, {}));
-    const one = await confirm(S, await propose(S, "hr_me_ot_create", { date: day(4), start: "18:00", end: "19:00" }), {});
-    return [{ second: rs.every((r) => r.ok === false && r.needsSecondConfirm === true), pending: (await Promise.all(ids.map(status))).every((s) => s === "PENDING"), one: one.ok === true, none: delta(s0, await now(), x.labels).every((l) => /HrOtRequest|hr\.ot/.test(l)) }, [rs, one]];
+    for (const [k, i] of ids.entries()) rs.push(await confirm(who[k], i, {}));
+    const none = await same(s0);
+    const pend = (await Promise.all(ids.map(status))).every((s) => s === "PENDING");
+    const own = [await confirm(O, ids[2]!), await confirm(O, ids[3]!)];
+    const single: Any[] = [];
+    for (const [t, a] of [["hr_me_ot_create", { date: day(4), start: "18:00", end: "19:00" }], ["hr_me_advances_create", { amountBaht: 10 }], ["hr_me_leaves_create", lv], ["hr_me_corrections_create", add]] as [string, Any][]) single.push(await confirm(S, await propose(S, t, a), {}));
+    return [{ second: rs.every((r) => r.ok === false && r.needsSecondConfirm === true), risk: risk.every((r) => r === "DESTRUCTIVE"), own: own.every((r) => r.ok === true), single: single.every((r) => r.ok === true), none, pend }, [rs, risk, own, single]];
+  });
+  await guard("X.note", async () => {
+    const [mid, long] = [`${"ก".repeat(1000)}จบครบ`, `${"ก".repeat(1995)}จบครบ`];
+    const [a, b] = [await x.note(e.S, { body: mid }), await x.note(e.S, { body: long })];
+    const p1 = await propose(S, "hr_me_notes_ack", { noteId: a });
+    const [n0, s0] = [await P.aiProposal.count({ where: { tenantId: TA } }), await now()];
+    const r2 = await tool(S, "hr_me_notes_ack", { noteId: b });
+    const none = (await same(s0)) && (await P.aiProposal.count({ where: { tenantId: TA } })) === n0;
+    const c1 = await confirm(S, p1);
+    return [{ whole: ((await prop(p1)).summary as string).includes(mid), refused: isErr(r2) && /หน้า ของฉัน/.test(r2.error) && /ยาว/.test(r2.error), none, acked: c1.ok === true && (await P.hrReviewNote.findFirst({ where: { id: a } })).acknowledgedAt !== null && (await P.hrReviewNote.findFirst({ where: { id: b } })).acknowledgedAt === null }, [r2, c1]];
+  });
+  await guard("X.valid", async () => {
+    await mkOt(S);
+    await P.hrLeave.create({ data: { ...base, employeeId: e.S, policyId: polS, type: "SICK", fromDate: new Date(`${day(5)}T00:00:00Z`), toDate: new Date(`${day(5)}T00:00:00Z`), status: "APPROVED", days: 1 } });
+    const [pu, puO] = [await x.punch(e.S, "IN", at(day(-1), "09:10")), await x.punch(e.O, "IN", at(day(-1), "09:10"))];
+    const dup = await mkCorr(S, e.S);
+    const why = { reason: "ลืมลงเวลา" };
+    const [s0, n0] = [await now(), await P.aiProposal.count({ where: { tenantId: TA } })];
+    const list: [string, Any, string, Any, RegExp][] = [
+      ["ot short", S, "hr_me_ot_create", { date: day(4), start: "20:30", end: "20:35" }, /นาที/], ["ot overlap", S, "hr_me_ot_create", { date: day(4), start: "19:00", end: "21:00" }, /./], ["ot far", S, "hr_me_ot_create", { date: day(60), start: "18:00", end: "20:00" }, /ล่วงหน้า/], ["ot leave", S, "hr_me_ot_create", { date: day(5), start: "18:00", end: "20:00" }, /ลา/],
+      ["co old", S, "hr_me_corrections_create", { action: "ADD", kind: "IN", date: day(-40), time: "08:00", ...why }, /35 วัน/], ["co future", S, "hr_me_corrections_create", { action: "ADD", kind: "IN", date: day(2), time: "08:00", ...why }, /ไม่เกินเวลาปัจจุบัน/], ["co order", S, "hr_me_corrections_create", { action: "ADD", kind: "OUT", date: day(-10), time: "17:00", ...why }, /ลำดับ/], ["co same", S, "hr_me_corrections_create", { action: "CHANGE", attendanceId: pu, date: day(-1), time: "09:10", ...why }, /./], ["co dup", S, "hr_me_corrections_create", { action: "VOID", attendanceId: dup.p, ...why }, /รออนุมัติอยู่แล้ว/],
+      ["owner order", O, "hr_me_corrections_create", { action: "ADD", kind: "OUT", date: day(-10), time: "17:00", ...why }, /ลำดับ/],
+    ];
+    const bad: string[] = [];
+    for (const [n, w, t, a, re] of list) { const r = await tool(w, t, a); if (!isErr(r) || !re.test(r.error)) bad.push(`${n}: ${JSON.stringify(r).slice(0, 200)}`); }
+    const none = (await same(s0)) && (await P.aiProposal.count({ where: { tenantId: TA } })) === n0;
+    const good = await tool(O, "hr_me_corrections_create", { action: "VOID", attendanceId: puO, ...why });
+    return [{ all: bad.length === 0, none, ownerCheck: !!good.proposalId && (await same(s0)) }, [bad, good]];
+  });
+  await guard("X.past", async () => {
+    const card = async (w: Any, d: string) => { const id = await propose(w, "hr_me_leaves_create", { policyId: polS, fromDate: d, toDate: d }); return { id, th: (await prop(id)).summary as string }; };
+    const [t0, back, next, staff] = [await card(O, day(0)), await card(O, day(-3)), await card(O, L1), await card(S, day(-3))];
+    const r = await confirm(O, back.id);
+    const lv = await P.hrLeave.findFirst({ where: { employeeId: e.O, status: "APPROVED" } });
+    const undo = await tool(O, "hr_me_leaves_cancel", { leaveId: lv?.id ?? "x" });
+    return [{ today: /ถอนเองไม่ได้: ใบนี้เริ่มลาวันนี้/.test(t0.th), past: /ถอนเองไม่ได้: ใบนี้เริ่มลาไปแล้ว/.test(back.th), next: !/ถอนเองไม่ได้/.test(next.th), staff: !/ถอนเองไม่ได้/.test(staff.th), ran: r.ok === true, undo: isErr(undo) }, [t0, back, r, undo]];
+  });
+  await guard("X.today", async () => {
+    const [fromE, toE] = [await x.entry(e.M, day(0), { startMin: 0, endMin: 1, breakMin: 0 }), await x.entry(e.S, day(0))];
+    const pu = await x.punch(e.S, "IN", at(day(0), "08:05"));
+    const sw = (await P.hrShiftSwapRequest.create({ data: { ...base, requesterEmployeeId: e.M, fromEntryId: fromE, targetEmployeeId: e.S, toEntryId: toE, status: "AWAITING_PEER" } })).id as string;
+    const [yes, noo] = [await propose(S, "hr_me_swaps_respond", { swapId: sw, accept: true }), await propose(S, "hr_me_swaps_respond", { swapId: sw, accept: false })];
+    const [cy, cn] = [(await prop(yes)).summary as string, (await prop(noo)).summary as string];
+    await P.hrAttendance.delete({ where: { id: pu } });
+    const s0 = await now();
+    const r = await confirm(S, yes);
+    const none = await same(s0);
+    await P.hrRosterEntry.update({ where: { id: fromE }, data: { startMin: 0, endMin: 1440 - 1 } });
+    const c2 = (await prop(await propose(S, "hr_me_swaps_respond", { swapId: sw, accept: true }))).summary as string;
+    return [{ over: /ระวัง: กะที่คุณจะได้เป็นของวันนี้และเลิกไปแล้ว/.test(cy), clocked: /ระวัง: คุณลงเวลาเข้ากะวันนี้/.test(cy), started: /ระวัง: กะที่คุณจะได้เป็นของวันนี้และเริ่มไปแล้ว/.test(c2) && !/ลงเวลาเข้ากะวันนี้/.test(c2), no: !/ระวัง/.test(cn), basis: r.ok === false && none }, [cy, c2, r]];
+  });
+  await guard("X.claim", async () => {
+    const bad: string[] = [];
+    for (const [id] of TW) {
+      const c = cases[id]!;
+      const a = await c.setup?.();
+      const p = await propose(c.w, c.t, c.args(a));
+      const row = await prop(p);
+      const gate = await M.BR.hrOpPreClaim({ tenantId: TA, proposalId: p, userId: Pe.id, role: "STAFF" }, row.kind, row.payload);
+      if (!/เจ้าตัว/.test(gate ?? "") || (await refusedCode(p)) !== "REQUESTER") bad.push(`${id} gate ${gate}`);
+      await P.aiProposal.update({ where: { id: p }, data: { conversationId: await x.chat(Pe), payload: { ...row.payload, requestedByUserId: Pe.id } } });
+      const s0 = await now();
+      const r = await confirm(Pe, p);
+      if (r.ok || (await status(p)) === "EXECUTED" || !(await same(s0))) bad.push(`${id} tampered ${JSON.stringify(r)}`);
+      await rollback(P, TA, clean);
+    }
+    return [{ all: bad.length === 0 }, bad];
+  });
+  await guard("X.gone", async () => {
+    const ids = [await propose(O, "hr_me_leaves_create", { policyId: polQ, fromDate: day(16), toDate: day(16) }), await propose(O, "hr_me_corrections_create", { action: "ADD", kind: "IN", date: day(-2), time: "08:00", reason: "ลืมลงเวลา" })];
+    const mine = [await propose(S, "hr_me_ot_create", { date: day(8), start: "18:00", end: "19:00" }), await propose(S, "hr_me_advances_create", { amountBaht: 10 })];
+    const s0 = await now();
+    await P.membership.updateMany({ where: { tenantId: TA, userId: O.id }, data: { role: "STAFF" } });
+    const rs = [await confirm(O, ids[0]!), await confirm(O, ids[1]!)];
+    await P.membership.updateMany({ where: { tenantId: TA, userId: O.id }, data: { role: "OWNER" } });
+    const was = await P.membership.findFirst({ where: { tenantId: TA, userId: S.id } });
+    await P.membership.updateMany({ where: { tenantId: TA, userId: S.id }, data: { acceptedAt: null } });
+    const out = [await confirm(S, mine[0]!), await confirm(S, mine[1]!)];
+    const st = await Promise.all(mine.map(status));
+    await P.membership.updateMany({ where: { tenantId: TA, userId: S.id }, data: { acceptedAt: was.acceptedAt } });
+    return [{ owner: rs.every((r) => r.ok === false), out: out.every((r) => r.ok === false) && st.every((s) => s === "PENDING"), none: await same(s0) }, [rs, out, st]];
+  });
+  await guard("X.say", async () => {
+    const secret = `ผ่าตัด${tag}`;
+    const nt = await x.note(e.S);
+    const rs = [await tool(S, "hr_me_leaves_create", { policyId: polQ, fromDate: day(20), toDate: day(20), reason: secret }), await tool(S, "hr_me_advances_create", { amountBaht: 4321, note: secret }), await tool(S, "hr_me_corrections_create", { action: "ADD", kind: "IN", date: day(-2), time: "08:00", reason: secret }), await tool(S, "hr_me_notes_ack", { noteId: nt })];
+    const cards = await Promise.all(rs.map(async (r) => (await prop(r.proposalId)).summary as string));
+    await mkLink(S, e.S);
+    const open = await tool(S, "hr_me_line_delete");
+    return [{ head: rs.every((r, i) => typeof r.summary === "string" && !r.summary.includes("\n") && cards[i]!.startsWith(r.summary)), clean: ![secret, "4,321", "คงเหลือ", "มาสายสามครั้ง"].some((v) => JSON.stringify(rs).includes(v)), card: cards[0]!.includes(secret) && cards[1]!.includes("4,321.00 บาท") && cards[3]!.includes("มาสายสามครั้ง"), open: /หยุดส่งแจ้งเตือน/.test(open.summary ?? "") }, [rs, open]];
+  });
+  await guard("X.room", async () => {
+    const rm = await x.room(Mg, [S]);
+    const [s1, s2, en] = [await mkSwap(S, e.S, e.M), await mkSwap(Mg, e.M, e.P), await x.entry(e.M, day(8))];
+    await mkLink(Mg, e.M);
+    await mkLink(S, e.S);
+    const no = [await tool(Mg, "hr_me_swaps_targets", { fromEntryId: en }, rm), await tool(Mg, "hr_me_swaps_respond", { swapId: s1.id, accept: true }, rm), await tool(Mg, "hr_me_swaps_cancel", { swapId: s2.id }, rm), await tool(Mg, "hr_me_swaps_create", { fromEntryId: en, targetEmployeeId: e.P }, rm)];
+    const yes = await tool(Mg, "hr_me_line_delete", {}, rm);
+    const staff = await tool(S, "hr_me_line_delete", {}, await x.room(S, [Mg]));
+    return [{ no: no.every((r) => isErr(r) && /แชทส่วนตัว/.test(r.error)), names: !JSON.stringify(no).includes("สมชาย") && !JSON.stringify(no).includes("ปรีดา"), yes: !!yes.proposalId, staff: isErr(staff) && /ห้องเลขา/.test(staff.error) }, [no, yes, staff]];
+  });
+  if (INTEGRATED) await guard("X.teach", async () => {
+    const TEACH = (await import("@/lib/ai/secretary/teach")) as Any;
+    const secret = `ผ่าตัด${tag}`;
+    const res: Any[] = [];
+    for (const w of [S, O]) for (const remember of ["JOB", "RULE"]) for (const [t, a] of [["hr_me_leaves_create", { policyId: polQ, fromDate: day(20), toDate: day(20), reason: secret }], ["hr_me_advances_create", { amountBaht: 4321, note: secret }]] as [string, Any][]) {
+      const id = await propose(w, t, a);
+      res.push(await TEACH.rejectWithNote({ tenantId: TA, actor: await x.actorOf(w) }, id, { note: `วันผิด เพราะ${secret} ยอด 4,321`, remember }));
+    }
+    const kept = JSON.stringify([await P.aiTrainingSample.findMany({ where: { tenantId: TA } }), await P.aiLesson.findMany({ where: { tenantId: TA } }), await P.aiMemory.findMany({ where: { tenantId: TA } })]);
+    await P.aiTrainingSample.deleteMany({ where: { tenantId: TA } }); await P.aiLesson.deleteMany({ where: { tenantId: TA } }); await P.aiMemory.deleteMany({ where: { tenantId: TA } });
+    return [{ sent: res.every((r) => r.ok === true), clean: !kept.includes(secret) && !kept.includes("4321") && !kept.includes("4,321") }, [res, kept.slice(0, 900)]];
+  });
+  if (INTEGRATED) await guard("X.sample", async () => {
+    const AIS = (await import("@/lib/ai/service")) as Any;
+    const secret = `ผ่าตัด${tag}`;
+    const turn = async (t: string, a: Any, text: string) => {
+      const steps: Any[] = [{ toolCalls: [{ id: "a", name: "load_skill", args: { skills: ["hr_self"] } }] }, { toolCalls: [{ id: "b", name: t, args: a }] }, {}];
+      let i = 0;
+      const provider = { chat: async () => { const s = steps[Math.min(i++, steps.length - 1)]; return { text: s.toolCalls ? "" : `เรียบร้อย ${text}`, tokensIn: 1, tokensOut: 1, model: "mock", ...s }; } };
+      return AIS.sendMessage({ tenantId: TA, actor: await x.actorOf(S) }, { conversationId: await x.chat(S), text }, { provider });
+    };
+    process.env.SHARK_AI_COLLECT = "1";
+    try {
+      const plain = await turn("list_systems", {}, "มีระบบอะไรบ้าง");
+      const n1 = await P.aiTrainingSample.count({ where: { tenantId: TA } });
+      const mine = await turn("hr_me_leaves_create", { policyId: polQ, fromDate: day(21), toDate: day(21), reason: secret }, `ลาไป${secret}`);
+      const rows = await P.aiTrainingSample.findMany({ where: { tenantId: TA } });
+      const made = await P.aiProposal.count({ where: { tenantId: TA, kind: "hr.me.leaves.create", summary: { contains: secret } } });
+      await P.aiTrainingSample.deleteMany({ where: { tenantId: TA } });
+      return [{ plain: plain.ok === true && n1 === 1, mine: mine.ok === true && made >= 1, clean: rows.length === 1 && !JSON.stringify(rows).includes(secret) }, [plain, mine, n1, rows.length, made]];
+    } finally { delete process.env.SHARK_AI_COLLECT; }
   });
   await guard("X.link", async () => {
     const ot = await mkOt(S);
@@ -180,6 +334,8 @@ async function run(): Promise<void> {
     const p1 = await x.punch(e.S, "IN", at(day(-3), "08:10")); await t("hr_me_corrections_create", S, { action: "VOID", attendanceId: p1, reason: "ลงผิด" }, () => P.hrAttendance.update({ where: { id: p1 }, data: { at: at(day(-3), "08:20") } }));
     const a1 = await mkAdv(S); await t("hr_me_advances_cancel", S, { advanceId: a1 }, () => P.hrPayAdjustment.update({ where: { id: a1 }, data: { status: "APPROVED" } }));
     await P.hrPayAdjustment.delete({ where: { id: a1 } }); await t("hr_me_advances_create", S, { amountBaht: 10 }, () => mkAdv(S));
+    const ce = await mkCert(S); await t("hr_me_salary_certs_cancel", S, { certId: ce }, () => P.hrSalaryCertificate.update({ where: { id: ce }, data: { status: "REJECTED" } }));
+    const li = await mkLink(S, e.S); await t("hr_me_line_delete", S, {}, () => P.hrLineLink.update({ where: { id: li }, data: { linkedAt: new Date(Date.now() - 86_400_000) } }));
     const n1 = await x.note(e.S); await t("hr_me_notes_ack", S, { noteId: n1 }, () => P.hrReviewNote.update({ where: { id: n1 }, data: { body: "ข้อความที่ถูกแก้" } }));
     return [{ all: bad.length === 0 }, bad];
   });

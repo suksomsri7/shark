@@ -8,8 +8,7 @@ import { auditPayRead } from "../actor";
 import { cannotNow, GONE, mineForWrite, mineOf, openAdvances, ownAdvance, ownSalaryCert, bkkOf, selfResult, selfSvc, slipSvc } from "../self-actor";
 import { hrNotFound, hrStateConflict, hrUnprocessable } from "../http-errors";
 import { bahtTh, defineHrOp, HR_SELF_ACTION, line, type HrApiOp } from "../op";
-import { serializeSlip } from "../serialize";
-import { serializeMySalaryCert, serializeMySlipYear, serializeMyTaxCert } from "../serialize-me";
+import { serializeMySalaryCert, serializeMySlip, serializeMySlipYear, serializeMyTaxCert } from "../serialize-me";
 import { SLIP_PURPOSES, SLIP_TEXT } from "../../payslip-rules";
 import { ME_TEST } from "./me-read";
 
@@ -20,7 +19,7 @@ const PURPOSE_TH: Readonly<Record<string, string>> = { GENERAL: "ใช้ทั
 // ═════════════ อ่าน ═════════════
 const slips = defineHrOp({
   id: "me.payslips.list", method: "GET", path: "/me/payslips", kind: "read", rate: "report", action: HR_SELF_ACTION,
-  summary: "The employee's own issued payslips of one tax year (default the latest year with a payslip) with the yearly totals in satang, and the totals of the other years. unpaid true = approved but not paid yet, listed but not in the totals; netSatang null = the payslip data has a problem. opening = figures from before the shop used the system. Private chat only. Audited.",
+  summary: "The employee's own issued payslips of one tax year (default the latest year with a payslip) with the yearly totals in satang, and the totals of the other years. unpaid true = approved but not paid yet: payDate is then only the planned date, and the slip is not in the totals; netSatang null = the payslip data has a problem. opening = figures from before the shop used the system. Private chat only. Audited.",
   label: "สลิปเงินเดือนของฉัน",
   tool: { name: "hr_me_payslips_list", skill: "hr_self" },
   hr: READ, test: ME_TEST,
@@ -38,7 +37,7 @@ const slips = defineHrOp({
 
 const slip = defineHrOp({
   id: "me.payslips.get", method: "GET", path: "/me/payslips/{runId}", kind: "read", rate: "report", action: HR_SELF_ACTION,
-  summary: "One issued payslip of the employee: earnings, deductions, net and social security, in satang. A payslip that is not issued yet, was withdrawn, or belongs to someone else answers 404. No bank account. Private chat only. Audited.",
+  summary: "One issued payslip of the employee: earnings, deductions, net and social security, in satang. unpaid true = approved but the money has not been paid yet: payDate is null and plannedPayDate is only the date the shop plans; never say it was paid. A payslip that is not issued yet, was withdrawn, or belongs to someone else answers 404. No bank account. Private chat only. Audited.",
   label: "รายละเอียดสลิปของฉัน",
   tool: { name: "hr_me_payslips_get", skill: "hr_self", hint: "runId comes from hr_me_payslips_list. The PDF is on the My page." },
   hr: READ, test: ME_TEST, input: NONE,
@@ -47,7 +46,7 @@ const slip = defineHrOp({
     const r = await (await slipSvc()).mySlip(m.sa, { runId: params.runId });
     if (!r.ok) throw r.code === "SLIP_DATA" ? hrStateConflict(r.reason) : hrNotFound();
     await auditPayRead(actor, "hr.api.me.payslip", "HrPayrollRun", r.runId, { runId: r.runId, employeeId: m.employeeId, by: "SELF" });
-    return serializeSlip(r);
+    return serializeMySlip(r);
   },
 });
 
@@ -71,9 +70,9 @@ const advanceCreate = defineHrOp({
   id: "me.advances.create", method: "POST", path: "/me/advances", kind: "write", action: HR_SELF_ACTION,
   summary: "Ask for a salary advance (whole baht, 1 to 50,000; one open request at a time). It waits for the shop's payroll approver; nothing is paid here. Once approved the amount is taken from this month's pay, or next month's when this month already has a payroll run.",
   label: "ขอเบิกเงินเดือนล่วงหน้า",
-  tool: { name: "hr_me_advances_create", skill: "hr_self", risk: "DESTRUCTIVE" },
+  tool: { name: "hr_me_advances_create", skill: "hr_self" },
   hr: {
-    person: true, channel: "tool", tier: 3, private: true, money: true,
+    person: true, channel: "tool", tier: 3, private: true, money: true, risk: { level: "NORMAL", reason: "เป็นแค่คำขอ ไม่มีเงินออกจนกว่าผู้ดูแลเงินเดือนอนุมัติ และถอนเองได้ระหว่างรอ" },
     target: async ({ actor }) => {
       if ((await openAdvances(await mineForWrite(actor))) > 0) return cannotNow(actor, hrStateConflict((await selfSvc()).SELF_TEXT.advOpen));
       return { ok: true, label: "ของฉัน" };

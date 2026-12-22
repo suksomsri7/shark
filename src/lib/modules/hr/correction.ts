@@ -73,6 +73,8 @@ class ApplyRefusal extends Error {
     this.name = "ApplyRefusal";
   }
 }
+/** HRAPI-10-FIX (N8) ▸ ตรวจผ่านครบแล้ว (โหมด check) — โยนเพื่อย้อนธุรกรรมทั้งก้อน ไม่มีแถวใดเหลือ ◂ */
+class CorrectionChecked extends Error {}
 class CorrectionRefusal extends Error {
   constructor(message: string) {
     super(message);
@@ -319,7 +321,7 @@ export type RequestResult = { ok: true; id: string; status: "PENDING" | "APPROVE
  * มีกติกาอนุมัติ ⇒ submitForApproval ใน tx · เจ้าของร้านยื่น ⇒ APPROVED + ใช้ผลใน tx นี้ (Q4) · ไม่งั้นแจ้งผู้ตัดสินของสาขา ·
  * หลักฐาน POS อ่านก่อนเปิดธุรกรรม (snapshot — ไม่เปิด connection ที่สองใต้ล็อก)
  */
-export async function requestCorrection(ctx: Ctx, actor: CorrectionActor, input: CorrectionInput, opts: { now?: Date } = {}): Promise<RequestResult> {
+export async function requestCorrection(ctx: Ctx, actor: CorrectionActor, input: CorrectionInput, opts: { now?: Date; check?: boolean } = {}): Promise<RequestResult> { // HRAPI-10-FIX (N8) ▸ check = ลองทำทั้งธุรกรรมแล้วย้อน (id ว่าง) ◂
   if (!actor?.userId || !ctx?.tenantId || !ctx?.systemId) return refuse(T.empNf);
   const now = nowOf(opts);
   const reason = cleanCorrectionReason(input?.reason);
@@ -407,8 +409,10 @@ export async function requestCorrection(ctx: Ctx, actor: CorrectionActor, input:
       if (ownerAuto) {
         const a = await applyInTx(tx, ctx, row, { months, deciderId: actor.userId, now });
         if (!(await finishApplied(tx, ctx, row, a, actor.userId, now, "APPROVED"))) throw new CorrectionRefusal(T.stale);
+        if (opts.check === true) throw new CorrectionChecked(); // HRAPI-10-FIX (N8) ◂
         return { id: row.id, status: "APPROVED" as const, requestId: null, applied: a };
       }
+      if (opts.check === true) throw new CorrectionChecked(); // HRAPI-10-FIX (N8) ◂
       const sub = await submitForApproval({ tenantId: ctx.tenantId }, { entityType: CORRECTION_ENTITY, entityId: row.id, systemId: ctx.systemId, unitId, requestedById: actor.userId }, { tx });
       const requestId = "requestId" in sub ? sub.requestId : null;
       if (!requestId) {
@@ -425,6 +429,7 @@ export async function requestCorrection(ctx: Ctx, actor: CorrectionActor, input:
     }
     return { ok: true, id: out.id, status: out.status, requestId: out.requestId };
   } catch (e) {
+    if (e instanceof CorrectionChecked) return { ok: true, id: "", status: ownerAuto ? "APPROVED" : "PENDING", requestId: null }; // HRAPI-10-FIX (N8) ◂
     if (e instanceof CorrectionRefusal) return refuse(e.message);
     if (e instanceof ApplyRefusal) return refuse(codeText(e.code)); // เจ้าของยื่นแล้วใช้ผลไม่ได้ ⇒ ธุรกรรมย้อน ไม่มีแถวคำขอ
     if (isUniqueViolation(e)) return refuse(T.dupPending);
@@ -703,14 +708,13 @@ export async function listCorrections(ctx: Ctx, viewer: CorrectionActor, input: 
 }
 
 /** คำขอของตัวเอง (พนักงานที่ผูกบัญชีในระบบนี้ + ที่ผู้ใช้ยื่นเอง) — ไม่รับ id พนักงานจากผู้เรียก · ไม่มีตัวนับซ้ำ */
-export async function myCorrections(ctx: Ctx, actor: CorrectionActor, opts: { now?: Date } = {}): Promise<{ ok: true; items: CorrectionItem[] } | Fail> {
-  void opts;
+export async function myCorrections(ctx: Ctx, actor: CorrectionActor, opts: { now?: Date; ownOnly?: boolean } = {}): Promise<{ ok: true; items: CorrectionItem[] } | Fail> { // HRAPI-10-FIX (N1) ▸ ownOnly = เฉพาะใบของตัวเอง (ไม่รวมใบที่ยื่นแทนคนอื่น) ก่อนเพดานแถว ◂
   if (!actor?.userId || !ctx?.tenantId || !ctx?.systemId) return refuse(T.detailNo);
   const db = dbOf(ctx);
   const link = await employeeOfUser(ctx.tenantId, actor.userId);
   const mine = link && link.systemId === ctx.systemId ? link.employeeId : null;
   const rows = (await db.hrTimeCorrection.findMany({
-    where: { tenantId: ctx.tenantId, systemId: ctx.systemId, OR: [...(mine ? [{ employeeId: mine }] : []), { requestedByUserId: actor.userId }] },
+    where: { tenantId: ctx.tenantId, systemId: ctx.systemId, OR: [...(mine ? [{ employeeId: mine }] : []), ...(opts.ownOnly === true ? [] : [{ requestedByUserId: actor.userId }])] },
     select: CORR_SELECT,
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
     take: LIST_MAX,

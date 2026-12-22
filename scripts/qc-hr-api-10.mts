@@ -24,6 +24,10 @@ I3|C|[db] same account linked in two shops: each shop shows its own employee onl
 E1|C|[db] ended employee: reads give the history the screen shows · every write refused, nothing proposed
 P1|C|[db] room with other people: leave, notes, requests, money refused · shifts and day allowed · no pay-read audit for a refusal
 F1|C|[db] forbidden-field scan of every read of a PII-rich employee
+R7|C|[db] me.week tells what each leave is: waiting vs approved, half day, hours; two leaves on one day both appear · me.today shows yesterday's overnight shift only while it runs
+R8|C|[db] me.requests.list corrections: 201 requests filed for somebody else do not push out the person's own old one
+R9|C|[db] me.certs.list: withholding certificate of the person only, no tax id
+G1|C|[db] pending_leaves / hr_leave_balance (hand-written tools): refused in a room with other people, answered in the person's own chat · a person linked in the second HR system gets own leave
 C1|M|[db] long results are cut honestly (cut + no hasMore), small pages walk to the end
 Z1|C|no residue
 `.trim().split("\n").map((l) => { const [id, sv, t] = l.split("|"); return [`API10-${id}`, "HRAPI-10", (sv === "C" ? "CRITICAL" : "MAJOR") as Sev, "GREEN" as Base, t] as const; });
@@ -114,7 +118,7 @@ async function run(): Promise<void> {
     const [t, w, sh, pu] = [await tool(S, "hr_me_today"), await tool(S, "hr_me_week", { week: d5 }), await tool(S, "hr_me_shifts_list"), await tool(S, "hr_me_punches_list")];
     const [lt, lw, ls, lp] = [await M.SELF.myToday(me), await M.SELF.myWeek(me, { week: d5 }), await M.SELF.myShiftsAhead(me), await M.SELF.myCorrectablePunches(me, {})];
     const dayOk = canon(t.shift) === canon({ shiftName: lt.shift.shiftName, start: "08:00", end: "17:00", crossesMidnight: false, breakMin: 60, unitName: lt.shift.unitName }) && t.clock.state === (lt.clock.ok ? lt.clock.state : null) && t.colleagues.length === 1 && t.colleagues[0].name === lt.colleagues[0].name;
-    const weekOk = canon(w.days) === canon(lw.days.map((d: Any) => ({ date: d.date, shifts: d.entries.map((y: Any) => ({ shiftName: y.shiftName, start: hm(y.startMin), end: hm(y.endMin), crossesMidnight: y.crossesMidnight, unitName: y.unitName })), leave: d.leave, holiday: d.holiday }))) && w.days.some((d: Any) => d.leave?.label.includes("ลาป่วย"));
+    const weekOk = canon(w.days) === canon(lw.days.map((d: Any) => ({ date: d.date, shifts: d.entries.map((y: Any) => ({ shiftName: y.shiftName, start: hm(y.startMin), end: hm(y.endMin), crossesMidnight: y.crossesMidnight, unitName: y.unitName })), leaves: (d.leave?.all ?? []).map((l: Any) => ({ label: l.label, status: l.status, half: l.half, hours: l.hours })), holiday: d.holiday }))) && w.days.some((d: Any) => d.leaves[0]?.label.includes("ลาป่วย") && d.leaves[0].status === "PENDING");
     const shOk = canon(sh.rows) === canon(ls.items.map((y: Any) => ({ entryId: y.entryId, date: y.date, shiftName: y.shiftName, start: hm(y.startMin), end: hm(y.endMin) }))) && sh.rows.length === 3 && !sh.rows.some((y: Any) => y.entryId === ent.draft);
     const puOk = pu.rows.length === 2 && pu.rows.every((y: Any, i: number) => y.id === lp.items[i].id && y.at === lp.items[i].at) && pu.rows[0].time === "08:03" && pu.rows[0].day === day(-1);
     const [far, wide, back] = [await tool(S, "hr_me_week", { week: day(200) }), await tool(S, "hr_me_punches_list", { from: day(-100), to: day(-1) }), await tool(S, "hr_me_punches_list", { from: day(-1), to: day(-3) })];
@@ -127,7 +131,13 @@ async function run(): Promise<void> {
     const pick = (r: Any) => Object.fromEntries(["policyId", "name", "category", "unlimited", "granted", "carried", "used", "adjusted", "expired", "balance", "pending", "available"].map((k) => [k, r[k]]));
     const q = b.rows.find((y: Any) => y.policyId === x.polQ);
     const bad = await tool(S, "hr_me_leaves_preview", { policyId: x.polQ, fromDate: d5, toDate: d3 });
-    ck("R3", { bal: cj(b.rows.map(pick)) === cj(lb.items.map(pick)) && b.rows.length >= 3, year: cj(by.rows.map(pick)) === cj(lby.items.map(pick)), flags: q?.allowHalfDay === true && q?.allowHours === true, preview: p.days === lp.days && p.availableAfter === lp.availableAfter && canon(p.shifts) === canon(lp.shifts) && p.shifts.length === 2, bad: isErr(bad) }, JSON.stringify([q, p, bad]).slice(0, 500));
+    const pv = (a: Any) => tool(S, "hr_me_leaves_preview", { policyId: x.polS, fromDate: d3, toDate: d3, ...a });
+    const [unk, foreign, half, hours, free, over] = [await pv({ policyId: "nope" }), await pv({ policyId: x.polPg }), await pv({ halfDay: "AM" }), await pv({ hours: 2 }), await pv({}), await pv({ policyId: x.polQ, halfDay: "AM", hours: 2 })];
+    const nP0 = await P.aiProposal.count({ where: { tenantId: TA } });
+    const mk = (a: Any) => tool(S, "hr_me_leaves_create", { policyId: x.polS, fromDate: d3, toDate: d3, ...a });
+    const cr = [await mk({ policyId: "nope" }), await mk({ policyId: x.polPg }), await mk({ halfDay: "AM" }), await mk({ hours: 2 })];
+    ck("R3", {
+      refused: isErr(unk) && canon(unk) === canon(foreign) && /ครึ่งวัน/.test(half.error ?? "") && /ชั่วโมง/.test(hours.error ?? "") && isErr(over), sameRule: cr.every((r, i) => canon(r) === canon([unk, foreign, half, hours][i])) && (await P.aiProposal.count({ where: { tenantId: TA } })) === nP0, unlimited: free.unlimited === true && free.availableAfter === null && p.unlimited === false && p.availableAfter !== null, bal: cj(b.rows.map(pick)) === cj(lb.items.map(pick)) && b.rows.length >= 3, year: cj(by.rows.map(pick)) === cj(lby.items.map(pick)), flags: q?.allowHalfDay === true && q?.allowHours === true, preview: p.days === lp.days && p.availableAfter === lp.availableAfter && canon(p.shifts) === canon(lp.shifts) && p.shifts.length === 2, bad: isErr(bad) }, JSON.stringify([q, p, bad, unk, foreign, half, hours, free, cr]).slice(0, 900));
   }
   // ── R4 ──
   {
@@ -135,7 +145,10 @@ async function run(): Promise<void> {
     const one = async (type: string) => (await tool(S, "hr_me_requests_list", { type }))[type];
     const same = [cj(await one("leaves")) === cj(l.leaves.map((y: Any) => ({ ...y, unpaidDays: y.unpaidDays ?? null }))), cj(await one("ot")) === cj(l.ot), cj(await one("swaps")) === cj(l.swaps), cj(await one("corrections")) === cj(l.corrections), cj(await one("advances")) === cj(l.advances)];
     const [wait, closed, p2] = [await tool(S, "hr_me_requests_list", { status: "WAITING" }), await tool(S, "hr_me_requests_list", { status: "CLOSED" }), await tool(S, "hr_me_requests_list", { type: "leaves", pageSize: 1, page: 2 })];
+    const aud = await audits({ action: "hr.api.me.requests" });
+    const nLeave = aud.length; await tool(S, "hr_me_requests_list", { type: "leaves" });
     ck("R4", {
+      audit: aud.length > 0 && aud.every((y: Any) => y.actorId === S.id && y.targetId === e.S && !/satang|375|1500/i.test(JSON.stringify(y.after))) && (await audits({ action: "hr.api.me.requests" })).length === nLeave,
       same: same.every(Boolean), counts: canon(r.counts) === canon({ leaves: 2, ot: 1, swaps: 2, corrections: 1, advances: 1 }), wait: canon(wait.counts) === canon({ leaves: 1, ot: 0, swaps: 1, corrections: 1, advances: 1 }), closed: canon(closed.counts) === canon({ leaves: 1, ot: 1, swaps: 1, corrections: 0, advances: 0 }),
       page: p2.leaves.length === 1 && p2.leaves[0].id === l.leaves[1].id && p2.page.hasMore === false && p2.page.total === 2, mine: !JSON.stringify(r).includes(lvP.id) && !JSON.stringify(r).includes("777700"), reason: !JSON.stringify([r, wait, closed]).includes(REASON), respond: r.swaps.some((y: Any) => y.role === "TARGET" && y.canRespond),
     }, `${same} ${JSON.stringify([r.counts, wait.counts, closed.counts, p2]).slice(0, 500)}`);
@@ -148,8 +161,8 @@ async function run(): Promise<void> {
     await P.hrStockCharge.create({ data: { ...base, employeeId: e.S, kind: "DAMAGE", requestKey: `qc${tag}`, consentRef: "qc", consentRecordedById: W.O.id, adjustmentId: ad.id, itemName: "แก้ว", description: `คำอธิบายลับ${tag}`, qty: 2, amountSatang: 45_000, consentAt: dbDate(today0), requestedById: W.O.id, claimOpen: false } }).catch((err: unknown) => console.log("  ⚠ stock fixture:", errText(err)));
     const [st, ls] = [await tool(S, "hr_me_stock_charges_list"), await M.SELF.myStockRequests(me)];
     const [n, ln] = [await tool(S, "hr_me_notes_list"), (await M.SELF.myDocuments(me)).notes];
-    const noteOk = n.rows.length === 2 && n.rows.every((y: Any, i: number) => y.id === ln[i].id && y.title === ln[i].title && y.score === ln[i].score) && n.rows.find((y: Any) => y.id === nS)?.body.includes("มาสาย") && n.rows.find((y: Any) => y.kind === "REVIEW")?.bodyCut === true && !JSON.stringify(n).includes(nHidden);
-    ck("R5", { targets: canon(t.rows) === canon(lt.items) && t.rows.some((y: Any) => y.employeeId === e.P && y.entryId === ent.p5), stock: st.rows.length === 1 && ls.items.length === 1 && st.rows[0].id === ls.items[0].id && st.rows[0].amountSatang === 45_000 && st.rows[0].status === ls.items[0].status && !JSON.stringify(st).includes("คำอธิบายลับ"), notes: noteOk }, JSON.stringify([t.rows, st, n]).slice(0, 700));
+    const noteOk = n.rows.length === 2 && n.rows.every((y: Any, i: number) => y.id === ln[i].id && y.title === ln[i].title && y.score === ln[i].score) && n.rows.find((y: Any) => y.id === nS)?.body.includes("มาสาย") && n.rows.find((y: Any) => y.kind === "REVIEW")?.bodyCut === false && n.rows.find((y: Any) => y.kind === "REVIEW")?.body === LONG && !JSON.stringify(n).includes(nHidden);
+    ck("R5", { nullStatus: (await P.hrEmployee.findFirst({ where: { id: e.O } })).employmentStatus === null && t.rows.some((y: Any) => y.employeeId === e.O), stockAudit: (await audits({ action: "hr.api.me.stockCharges" })).length === 1, targets: canon(t.rows) === canon(lt.items) && t.rows.some((y: Any) => y.employeeId === e.P && y.entryId === ent.p5), stock: st.rows.length === 1 && ls.items.length === 1 && st.rows[0].id === ls.items[0].id && st.rows[0].amountSatang === 45_000 && st.rows[0].status === ls.items[0].status && !JSON.stringify(st).includes("คำอธิบายลับ"), notes: noteOk }, JSON.stringify([t.rows, st, n]).slice(0, 700));
   }
   // ── R6 ──
   {
@@ -159,7 +172,9 @@ async function run(): Promise<void> {
     const y = sl.years[0];
     const rows = (await audits({ action: { startsWith: "hr.api.me." } })).slice(0, 4);
     const none = await tool(S, "hr_me_payslips_list", { taxYear: 2020 });
+    const [un, su] = [await tool(S, "hr_me_payslips_get", { runId: R.b }), await M.SLIP.mySlip(me, { runId: R.b })];
     ck("R6", {
+      unpaid: un.unpaid === true && un.payDate === null && un.plannedPayDate === su.payDate && un.netSatang === su.netSatang && g.unpaid === false && g.payDate === s1.payDate && g.plannedPayDate === null, code: !("code" in g.employee) && !("code" in un.employee),
       list: l.year.taxYear === y.taxYear && l.year.netSatang === y.netSatang && l.year.count === y.count && cj(l.year.slips) === cj(y.slips.map((s: Any) => ({ runId: s.runId, periodKey: s.periodKey, payDate: s.payDate, netSatang: s.netSatang, unpaid: s.unpaid }))) && l.year.slips.some((s: Any) => s.unpaid) && l.otherYears.length === 1 && l.otherYears[0].taxYear === 2025,
       y25: l25.year.slips.length === 1 && l25.year.slips[0].runId === R.old, get: g.netSatang === s1.netSatang && g.earningsSatang === s1.earningsSatang && g.deductions.length === s1.deductions.length && g.employee.name === s1.employee.name, bank: s1.bankMasked && !/bank/i.test(JSON.stringify(g)),
       certs: c.salary.length === 1 && c.salary[0].id === sc.items[0].id && c.salary[0].purpose === "VISA" && c.tax.length === tc.items.length, audit: rows.length === 4 && (await audits({ action: { startsWith: "hr.api.me." } })).length >= n0.length + 4 && rows.every((r: Any) => r.actorId === S.id && !/satang|300|net/i.test(JSON.stringify(r.after))), none: isErr(none),
@@ -247,12 +262,13 @@ async function run(): Promise<void> {
   {
     const rm = await x.room(S, [W.P]);
     const n0 = (await audits({ action: { startsWith: "hr.api.me." } })).length;
-    const priv = ["hr_me_week", "hr_me_leave_balances_list", "hr_me_leaves_preview", "hr_me_requests_list", "hr_me_stock_charges_list", "hr_me_notes_list", "hr_me_payslips_list", "hr_me_payslips_get", "hr_me_certs_list", "hr_me_leaves_create", "hr_me_leaves_cancel", "hr_me_corrections_create", "hr_me_advances_create", "hr_me_advances_cancel", "hr_me_notes_ack", "hr_me_salary_certs_request", "hr_me_salary_certs_cancel"];
+    const priv = ["hr_me_week", "hr_me_leave_balances_list", "hr_me_leaves_preview", "hr_me_requests_list", "hr_me_stock_charges_list", "hr_me_notes_list", "hr_me_payslips_list", "hr_me_payslips_get", "hr_me_certs_list", "hr_me_leaves_create", "hr_me_leaves_cancel", "hr_me_corrections_create", "hr_me_advances_create", "hr_me_advances_cancel", "hr_me_notes_ack", "hr_me_salary_certs_request", "hr_me_salary_certs_cancel", "hr_me_swaps_targets", "hr_me_punches_list", "hr_me_ot_create", "hr_me_ot_cancel", "hr_me_swaps_create", "hr_me_swaps_respond", "hr_me_swaps_cancel", "hr_me_corrections_cancel"];
     const bad: string[] = [];
     for (const n of priv) { const o = (x.mine as Any[]).find((y) => y.tool.name === n); const r = await tool(S, n, { ...(args[o.id] ?? {}), ...(n === "hr_me_payslips_get" ? { runId: R.a } : {}) }, rm); if (!isErr(r) || !/แชทส่วนตัว/.test(r.error)) bad.push(`${n}:${JSON.stringify(r).slice(0, 80)}`); }
-    const otR = await tool(W.M, "hr_me_ot_create", { ...args["me.ot.create"], reason: "เรื่องที่บ้าน" }, await x.room(W.M, [W.P]));
-    const open = [await tool(S, "hr_me_get", {}, rm), await tool(S, "hr_me_today", {}, rm), await tool(S, "hr_me_shifts_list", {}, rm), await tool(S, "hr_me_punches_list", {}, rm)];
-    ck("P1", { refused: bad.length === 0, reason: isErr(otR) && /แชทส่วนตัว/.test(otR.error), open: !open.some(isErr), audit: (await audits({ action: { startsWith: "hr.api.me." } })).length === n0 }, `${bad.join(" | ")} ${JSON.stringify(open.filter(isErr))}`);
+    const otR = await tool(W.M, "hr_me_ot_create", args["me.ot.create"], await x.room(W.M, [W.P]));
+    const open = [await tool(S, "hr_me_get", {}, rm), await tool(S, "hr_me_today", {}, rm), await tool(S, "hr_me_shifts_list", {}, rm)];
+    const tP = await tool(S, "hr_me_today");
+    ck("P1", { refused: bad.length === 0, reason: isErr(otR) && /แชทส่วนตัว/.test(otR.error), open: !open.some(isErr), mates: !("colleagues" in open[1]) && open[1].withheld?.fields?.includes("colleagues") && tP.colleagues?.length === 1 && !JSON.stringify(open[1]).includes("ปรีดา"), audit: (await audits({ action: { startsWith: "hr.api.me." } })).length === n0 }, `${bad.join(" | ")} ${JSON.stringify(open.filter(isErr))}`);
   }
   // ── F1 ──
   {
@@ -260,8 +276,46 @@ async function run(): Promise<void> {
     const more: Record<string, Any> = { "me.payslips.get": { runId: R.a }, "me.swaps.targets": { fromEntryId: ent.b } };
     for (const o of (x.mine as Any[]).filter((y) => y.kind === "read")) out.push(`${o.id} ${JSON.stringify(await tool(S, o.tool.name, more[o.id] ?? args[o.id] ?? {}))}`);
     const all = out.join("\n");
-    const keys = [...all.matchAll(/"(\w+)":/g)].map((m) => m[1]!).filter((k) => /national|citizen|taxId|sso(No|Number)|bank|account|phone|email|address|birth|emergency|photo|^lat$|^lng$|device|linkedUser|lineUser|lineName|displayName|href|^url$|^reason$|^note$|pin/i.test(k));
+    const keys = [...all.matchAll(/"(\w+)":/g)].map((m) => m[1]!).filter((k) => /national|citizen|taxId|sso(No|Number)|bank|account|phone|email|address|birth|emergency|photo|^lat$|^lng$|device|linkedUser|lineUser|lineName|displayName|^code$|href|^url$|^reason$|^note$|pin/i.test(k));
     ck("F1", { ok: !out.some((o) => o.includes('{"error"')), values: ![x.X.nid, x.X.bank, x.X.phone, x.X.email, x.X.addr, x.X.dev, x.X.lat, REASON, "หมายเหตุลับ"].some((v) => all.includes(v)), keys: keys.length === 0, own: !all.includes(`"employeeId":"${e.S}"`) }, `${keys.join()} ${out.filter((o) => o.includes('{"error"')).join().slice(0, 300)}`);
+  }
+  // ── R7 ──
+  {
+    const d10 = day(10);
+    const two = [await leave(e.S, { fromDate: dbDate(d10), toDate: dbDate(d10), policyId: x.polQ, type: "VACATION", hours: 2, days: 0.3 }), await leave(e.S, { fromDate: dbDate(d10), toDate: dbDate(d10), policyId: x.polQ, type: "VACATION", halfDay: "PM", days: 0.5, status: "APPROVED" })];
+    const w = await tool(S, "hr_me_week", { week: d10 });
+    const got = w.days?.find((d: Any) => d.date === d10)?.leaves;
+    await P.hrLeave.deleteMany({ where: { id: { in: two.map((l) => l.id) } } });
+    // เมื่อวาน 23:50 → วันนี้ 23:49 (ยังไม่เลิก) · ของผู้จัดการเลิกไปแล้วตั้งแต่ 00:01
+    await x.entry(e.P, day(-1), { startMin: 1430, endMin: 1429, crossesMidnight: true, breakMin: 0 });
+    await x.entry(e.M, day(-1), { startMin: 1430, endMin: 1, crossesMidnight: true, breakMin: 0 });
+    const [run2, over] = [await tool(W.P, "hr_me_today"), await tool(W.M, "hr_me_today")];
+    ck("R7", { two: canon(got) === canon([{ label: `พักร้อน ${tag}`, status: "APPROVED", half: "PM", hours: null }, { label: `พักร้อน ${tag}`, status: "PENDING", half: null, hours: 2 }]), night: run2.overnightShift?.start === "23:50" && run2.overnightShift.crossesMidnight === true && !!run2.shift, over: over.overnightShift === null }, JSON.stringify([got, run2.overnightShift, over.overnightShift, over.error]));
+  }
+  // ── R8 ──
+  {
+    const row = (employeeId: string, o: Any) => ({ ...base, employeeId, kind: "IN", action: "ADD", day: dbDate(day(-3)), proposedAt: at(day(-3), "08:00"), reason: REASON, status: "REJECTED", requestedByUserId: W.M.id, ...o });
+    const own1 = await P.hrTimeCorrection.create({ data: row(e.M, { createdAt: new Date(Date.now() - 86_400_000) }) });
+    await P.hrTimeCorrection.createMany({ data: Array.from({ length: 201 }, () => row(e.P, {})) });
+    const r = await tool(W.M, "hr_me_requests_list", { type: "corrections" });
+    await P.hrTimeCorrection.deleteMany({ where: { tenantId: TA, requestedByUserId: W.M.id } });
+    ck("R8", { own: r.corrections?.length === 1 && r.corrections[0].id === own1.id && r.counts.corrections === 1 && r.truncated === undefined }, JSON.stringify(r).slice(0, 400));
+  }
+  // ── R9 ──
+  {
+    const cert = (employeeId: string, n: number) => P.hrTaxCertificate.create({ data: { ...base, employeeId, taxYear: 2025, kind: "ANNUAL", docSeq: n, docNo: `WT-${tag}-${n}`, formSeq: n, contentJson: { taxId: x.X.nid }, contentSha256: "x", issuedAt: new Date(), issuedById: W.O.id } });
+    await cert(e.S, 1); await cert(e.P, 2);
+    const c = await tool(S, "hr_me_certs_list");
+    await P.hrTaxCertificate.deleteMany({ where: { tenantId: TA } });
+    ck("R9", { own: c.tax?.length === 1 && c.tax[0].docNo === `WT-${tag}-1`, keys: Object.keys(c.tax?.[0] ?? {}).sort().join() === "docNo,id,issuedAt,kind,taxYear", id: !JSON.stringify(c).includes(x.X.nid) }, JSON.stringify(c).slice(0, 400));
+  }
+  // ── G1 ──
+  {
+    const [rm, rmM] = [await x.room(S, [W.P]), await x.room(W.M, [W.P])];
+    const no = [await tool(S, "pending_leaves", {}, rm), await tool(S, "hr_leave_balance", {}, rm), await tool(W.M, "pending_leaves", {}, rmM), await tool(W.M, "hr_leave_balance", {}, rmM)];
+    const [mineP, mineB, team, z] = [await tool(S, "pending_leaves"), await tool(S, "hr_leave_balance"), await tool(W.M, "pending_leaves"), await tool(W.Z, "pending_leaves")];
+    const rows = (r: Any) => (r["ใบลารออนุมัติ"] ?? []) as Any[];
+    ck("G1", { refused: no.every((r) => isErr(r) && /แชทส่วนตัว/.test(r.error)), clean: !JSON.stringify(no).includes("SICK"), own: rows(mineP).length === 1 && rows(mineP)[0]["พนักงาน"].startsWith("สมชาย"), bal: !isErr(mineB) && mineB.rows?.length === 1, team: rows(team).some((r) => r["รหัสใบลา"] === lvP.id), second: rows(z).length === 1 && rows(z)[0]["พนักงาน"].startsWith("ซีต้า") }, JSON.stringify([no, mineP, mineB, z]).slice(0, 900));
   }
   // ── C1 ──
   {
@@ -269,7 +323,9 @@ async function run(): Promise<void> {
     const big = await tool(S, "hr_me_notes_list", { pageSize: 10 });
     const ids: string[] = [];
     for (let p = 1; p < 20; p++) { const r = await tool(S, "hr_me_notes_list", { page: p, pageSize: 2 }); ids.push(...r.rows.map((y: Any) => y.id)); if (!r.page.hasMore) break; }
-    ck("C1", { cut: big.cut?.list === "rows" && big.cut.shown === big.rows.length && big.rows.length < 10 && !("hasMore" in (big.page ?? {})), walk: ids.length === 12 && new Set(ids).size === 12 }, JSON.stringify([big.cut, big.page, ids.length]));
+    await x.note(e.S, { title: "ยาวมาก", body: `${"ข".repeat(3999)}จ` });
+    const huge = (await tool(S, "hr_me_notes_list", { page: 1, pageSize: 1 })).rows?.[0];
+    ck("C1", { huge: huge?.title === "ยาวมาก" && huge.bodyCut === true && huge.bodyChars === 4000 && huge.body.length > 1500 && huge.body.length < 4000 && !huge.body.includes("จ"), cut: big.cut?.list === "rows" && big.cut.shown === big.rows.length && big.rows.length < 10 && !("hasMore" in (big.page ?? {})), walk: ids.length === 12 && new Set(ids).size === 12 }, JSON.stringify([big.cut, big.page, ids.length, huge?.bodyChars, huge?.body?.length]));
   }
 }
 

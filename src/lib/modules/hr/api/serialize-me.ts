@@ -2,7 +2,7 @@
 //
 // ไม่ส่ง แม้เป็นของเจ้าตัวเอง: เลขบัตร/ปสส. · บัญชีธนาคาร (รวมแบบปิดบัง) · รหัสพนักงานของตัวเอง · ชื่อ LINE · จุดลงเวลา/รัศมี/พิกัด/อุปกรณ์ · ลิงก์ ·
 //   เหตุผลที่เคยพิมพ์ในคำขอ (หน้าจอก็ไม่แสดง) · รายละเอียดค่าเสียหาย (หน้าจอไม่แสดง)
-import type { YearDto } from "../payslip";
+import type { SlipDto, YearDto } from "../payslip";
 import type { LeaveBalanceItem } from "../leave";
 import type { MyReviewNoteItem } from "../lifecycle";
 import type { MyLineStatus } from "../line-link";
@@ -16,11 +16,12 @@ export function serializeMe(s: MySelf, l: MyLineStatus | null) {
   return { name: s.name, position: s.position, unitName: s.unitName, active: s.active, line: l ? { state: l.state, linkedAt: l.linkedAt, shopEnabled: l.shopEnabled } : null };
 }
 const shiftOf = (x: MyShift) => ({ shiftName: x.shiftName, start: hmOf(x.startMin), end: hmOf(x.endMin), crossesMidnight: x.crossesMidnight, breakMin: x.breakMin, unitName: x.unitName });
-export function serializeMyToday(t: MyToday) {
+export function serializeMyToday(t: MyToday, overnight: MyShift | null) {
   const c = t.clock;
   return {
     day: t.day,
     shift: t.shift ? shiftOf(t.shift) : null,
+    overnightShift: overnight ? shiftOf(overnight) : null,
     clock: c.ok ? { state: c.state, next: c.next, message: null } : { state: null, next: null, message: c.reason },
     colleagues: t.colleagues.map((p) => ({ name: p.name, position: p.position, shiftName: p.shiftName, start: hmOf(p.startMin), end: hmOf(p.endMin) })),
   };
@@ -31,7 +32,7 @@ export function serializeMyWeek(w: MyWeek) {
     days: w.days.map((d) => ({
       date: d.date,
       shifts: d.entries.map((e) => ({ shiftName: e.shiftName, start: hmOf(e.startMin), end: hmOf(e.endMin), crossesMidnight: e.crossesMidnight, unitName: e.unitName })),
-      leave: d.leave ? { label: d.leave.label, half: d.leave.half } : null,
+      leaves: (d.leave?.all ?? []).map((l) => ({ label: l.label, status: l.status, half: l.half, hours: l.hours })),
       holiday: d.holiday,
     })),
   };
@@ -48,7 +49,7 @@ export function serializeMyBalance(b: LeaveBalanceItem, p: MyLeavePolicy | undef
     allowHalfDay: p?.allowHalfDay ?? null, allowHours: p?.allowHours ?? null,
   };
 }
-export const serializeMyLeavePreview = (p: { days: string; shifts: { date: string; shiftName: string }[]; availableAfter: string | null }) => ({ days: p.days, availableAfter: p.availableAfter, shifts: p.shifts.map((s) => ({ date: s.date, shiftName: s.shiftName })) });
+export const serializeMyLeavePreview = (p: { days: string; shifts: { date: string; shiftName: string }[]; after: string | null; unlimited: boolean }) => ({ days: p.days, unlimited: p.unlimited, availableAfter: p.after, shifts: p.shifts.map((s) => ({ date: s.date, shiftName: s.shiftName })) });
 
 // ── คำขอของฉัน ──
 export const serializeMyLeave = (l: MyLeaveItem) => ({
@@ -63,9 +64,32 @@ export const serializeMySwapTarget = (t: MySwapTarget) => ({ employeeId: t.emplo
 export const serializeMyStockCharge = (c: MyStockCharge) => ({ id: c.id, kind: String(c.kind), itemName: c.itemName, qty: c.qty, amountSatang: c.amountSatang, periodKey: c.periodKey, status: String(c.status), consentAt: c.consentAt, createdAt: c.createdAt });
 
 // ── เรื่องส่วนตัว/เงิน ──
-/** ความยาวที่ชั้นเครื่องมือส่งได้ต่อข้อความ (hr/api/tools.ts clean) — ยาวกว่านี้บอกตรง ๆ ว่าไม่ครบ */
-const TEXT_SENT = 500;
-export const serializeMyNote = (n: MyReviewNoteItem) => ({ id: n.id, kind: String(n.kind), title: n.title, body: n.body, bodyCut: Array.from(n.body).length > TEXT_SENT, periodLabel: n.periodLabel, score: n.score, createdAt: isoOf(n.createdAt), acknowledgedAt: isoOf(n.acknowledgedAt) });
+/** เนื้อบันทึกหนึ่งใบที่ส่งครบได้ในคำตอบ ≤ 8 KB (ไบต์ของ JSON) — ใหญ่กว่านี้ส่งส่วนต้นแล้วบอก `bodyCut` + `bodyChars` */
+const NOTE_BYTES = 6000;
+const jsonBytes = (s: string): number => Buffer.byteLength(JSON.stringify(s), "utf8");
+function noteBody(body: string): { text: string; cut: boolean; chars: number } {
+  const chars = Array.from(body);
+  if (jsonBytes(body) <= NOTE_BYTES) return { text: body, cut: false, chars: chars.length };
+  let [lo, hi] = [0, chars.length];
+  while (lo < hi) { const mid = Math.ceil((lo + hi) / 2); if (jsonBytes(chars.slice(0, mid).join("")) <= NOTE_BYTES) lo = mid; else hi = mid - 1; }
+  return { text: chars.slice(0, lo).join(""), cut: true, chars: chars.length };
+}
+export const serializeMyNote = (n: MyReviewNoteItem) => serializeNote(n, noteBody(n.body));
+const serializeNote = (n: MyReviewNoteItem, b: ReturnType<typeof noteBody>) => ({ id: n.id, kind: String(n.kind), title: n.title, body: b.text, bodyChars: b.chars, bodyCut: b.cut, periodLabel: n.periodLabel, score: n.score, createdAt: isoOf(n.createdAt), acknowledgedAt: isoOf(n.acknowledgedAt) });
+/** `item` = ชนิดของบรรทัด (SALARY OT SSO …) — ไม่ใช้ชื่อ `code` ให้สับกับรหัสพนักงาน */
+const slipLine = (l: SlipDto["earnings"][number]) => ({ item: l.code, amountSatang: l.amountSatang, count: l.count ?? null, qty: l.qty ?? null });
+/** สลิปหนึ่งใบของเจ้าตัว (F5): ไม่มีรหัสพนักงาน/บัญชีธนาคาร · ยังไม่จ่าย = `unpaid` + วันจ่ายตามแผนแยกช่อง (ไม่มี `payDate` ให้เข้าใจว่าจ่ายแล้ว) */
+export function serializeMySlip(s: SlipDto) {
+  const unpaid = s.status !== "PAID";
+  return {
+    runId: s.runId, periodKey: s.periodKey, taxYear: s.taxYear, status: s.status, unpaid,
+    payDate: unpaid ? null : s.payDate, plannedPayDate: unpaid ? s.payDate : null,
+    employee: { name: s.employee.name, position: s.employee.position },
+    earnings: s.earnings.map(slipLine), deductions: s.deductions.map(slipLine),
+    earningsSatang: s.earningsSatang, deductionsSatang: s.deductionsSatang, netSatang: s.netSatang, ssoBaseSatang: s.ssoBaseSatang, employerSsoSatang: s.employerSsoSatang,
+    flags: s.flags.map((f) => String(f)),
+  };
+}
 const totalsOf = (y: YearDto) => ({ taxYear: y.taxYear, count: y.count, grossSatang: y.grossSatang, incomeSatang: y.incomeSatang, taxSatang: y.taxSatang, ssoSatang: y.ssoSatang, netSatang: y.netSatang });
 /** สลิปของปีเดียว + ปีอื่นเป็นยอดรวม (ผลไม่ยาวเกินแม้ทำงานหลายปี) · `unpaid` = ยังไม่จ่าย ไม่รวมในยอดปี */
 export function serializeMySlipYear(y: YearDto, others: readonly YearDto[]) {

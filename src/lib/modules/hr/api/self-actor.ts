@@ -10,7 +10,9 @@ import { thaiDateKey } from "@/lib/ui/date";
 import type { SelfActor } from "../self";
 import { hrPersonOf, hrSelfEmployee, isShopOwner } from "./actor";
 import type { HrTarget } from "./access";
-import { hrForbidden, hrNotFound, hrNotLinked } from "./http-errors";
+import { hrForbidden, hrNotFound, hrNotLinked, hrUnprocessable } from "./http-errors";
+import { leaveRefusalText, planLeaveRequest } from "../leave";
+import { LEAVE_TEXT } from "../leave-rules";
 
 export const selfSvc = () => import("../self");
 export const slipSvc = () => import("../payslip");
@@ -68,6 +70,38 @@ export function cannotNow(actor: ApiActor, e: ApiError): HrTarget {
 }
 export const GONE: HrTarget = { ok: false, gone: true };
 
+/**
+ * คำนวณครั้งเดียวต่อการเรียกเครื่องมือ/การกดยืนยันหนึ่งครั้ง (actor สร้างใหม่ทุกครั้ง) — target · basis · card ใช้ภาพเดียวกัน (HRAPI-10-FIX · N9)
+ *   ตอนกดยืนยัน actor เป็นตัวใหม่เสมอ ⇒ ข้อมูลที่เปลี่ยนระหว่างรอยังถูกจับด้วย basis
+ */
+const ONCE = new WeakMap<ApiActor, Map<string, Promise<unknown>>>();
+export function oncePerCall<T>(actor: ApiActor, key: unknown, fn: () => Promise<T>): Promise<T> {
+  let m = ONCE.get(actor);
+  if (!m) ONCE.set(actor, (m = new Map()));
+  const k = JSON.stringify(key);
+  if (!m.has(k)) m.set(k, fn());
+  return m.get(k) as Promise<T>;
+}
+
+// ═════════════ ใบลาก่อนยื่น (me.leaves.preview และ me.leaves.create ใช้ตัวเดียวกัน — HRAPI-10-FIX · F4) ═════════════
+export type LeaveIn = { policyId: string; fromDate: string; toDate: string; halfDay?: "AM" | "PM"; hours?: number };
+/** สิ่งที่หน้าจอโชว์ก่อนกดส่ง: ชื่อประเภท · จำนวนวัน · กะที่ทับ · คงเหลือหลังลา — ประเภทที่ใช้ไม่ได้ ครึ่งวัน/ชั่วโมงที่ไม่อนุญาต และกติกาอื่นของการยื่น = ปฏิเสธด้วยข้อความของบริการ */
+export async function leavePlan(m: Mine, i: LeaveIn) {
+  const s = await selfSvc();
+  const form = await s.myLeaveForm(m.sa);
+  const pol = form.ok ? form.policies.find((p) => p.id === i.policyId) : undefined;
+  if (!form.ok || !pol) throw hrUnprocessable(LEAVE_TEXT.policyNf);
+  try {
+    await planLeaveRequest(m.ctx, { employeeId: m.employeeId, type: pol.category, policyId: pol.id, fromDate: i.fromDate, toDate: i.toDate, halfDay: i.halfDay ?? null, hours: i.hours ?? null });
+  } catch (e) {
+    const t = leaveRefusalText(e);
+    throw t ? hrUnprocessable(t) : e;
+  }
+  const pv = await s.myLeavePreview(m.sa, { policyId: i.policyId, fromDate: i.fromDate, toDate: i.toDate, halfDay: i.halfDay, hours: i.hours });
+  if (!pv.ok) throw hrUnprocessable(pv.reason);
+  return { name: pol.name, category: String(pol.category), days: pv.days, unlimited: form.balances.find((b) => b.policyId === pol.id)?.unlimited === true, after: pv.availableAfter, shifts: pv.shifts };
+}
+
 // ═════════════ แถวของตัวเองตาม id (null = ไม่มี/ไม่ใช่ของตัวเอง) ═════════════
 const own = (me: Mine, id: string | undefined) => ({ id: id ?? "", tenantId: me.ctx.tenantId, systemId: me.ctx.systemId, employeeId: me.employeeId });
 const dayOf = (d: Date | null | undefined): string | null => (d ? d.toISOString().slice(0, 10) : null);
@@ -123,6 +157,22 @@ export async function ownSwap(me: Mine, id: string | undefined, as: "REQUESTER" 
   let ownerParty = false;
   for (const p of people) ownerParty ||= await isShopOwner(me.ctx.tenantId, p.linkedUserId);
   return { status: String(s.status), peerName: people.find((p) => p.id === peerId)?.name ?? "", from: side(s.fromEntryId), to: side(s.toEntryId), trade: s.toEntryId !== null, ownerParty };
+}
+
+/**
+ * รับกะที่มีกะของ "วันนี้" อยู่ในคำขอ (HRAPI-10-FIX · F9): กะที่จะได้เริ่ม/เลิกไปแล้วไหม · กะที่จะเสียลงเวลาเข้าไว้แล้วไหม — บริการกันแค่วันที่ผ่านไปแล้ว
+ *   ลงเวลาเข้า = มีเวลาเข้าในช่วง 4 ชั่วโมงก่อนกะถึงเลิกกะ (ตัวอ่านเดียวกับ ownPunch)
+ */
+export async function swapTodayFacts(me: Mine, s: { from: SwapSide | null; to: SwapSide | null }): Promise<{ started: boolean; over: boolean; clockedIn: boolean }> {
+  const now = bkkOf(new Date());
+  const min = Number(now.time.slice(0, 2)) * 60 + Number(now.time.slice(3));
+  const [get, lose] = [s.from, s.to].map((x) => (x?.day === now.day ? x : null));
+  let clockedIn = false;
+  if (lose) {
+    const r = await (await selfSvc()).myCorrectablePunches(me.sa, { from: now.day, to: now.day });
+    clockedIn = r.ok && r.items.some((p) => { const t = bkkOf(p.at).time; const at = Number(t.slice(0, 2)) * 60 + Number(t.slice(3)); return p.kind === "IN" && at >= lose.startMin - 240 && (lose.crossesMidnight || at <= lose.endMin); });
+  }
+  return { started: !!get && min >= get.startMin, over: !!get && !get.crossesMidnight && min >= get.endMin, clockedIn };
 }
 
 // ═════════════ ข้อความ ═════════════

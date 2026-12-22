@@ -12,8 +12,8 @@ import { formatThaiDateFull } from "@/lib/ui/date";
 import { ApiError } from "@/lib/api/respond";
 import { hrNotFound, hrStateConflict, hrUnprocessable, hrValidation } from "../http-errors";
 import { change, defineHrOp, HR_DAY, HR_SELF_ACTION, line, type HrApiOp, type HrTargetCtx } from "../op";
-import { bkkOf, cannotNow, GONE, hmOf, isOwnerSelf, mineForWrite, ownCorrection, ownLeave, ownOt, ownPunch, ownSwap, selfResult, selfSvc, todayTh, type Mine, type SwapSide } from "../self-actor";
-import { LEAVE_TEXT } from "../../leave-rules";
+import { renderCard } from "../card";
+import { bkkOf, cannotNow, GONE, hmOf, isOwnerSelf, leavePlan, mineForWrite, oncePerCall, ownCorrection, ownLeave, ownOt, ownPunch, ownSwap, selfResult, selfSvc, swapTodayFacts, todayTh, type LeaveIn, type Mine, type SwapSide } from "../self-actor";
 import { myReviewNotes } from "../../lifecycle";
 import { myLineStatus, unlinkMyLine } from "../../line-link";
 import { leaveCancelOpen } from "../../service";
@@ -45,43 +45,40 @@ async function orCannot<T>(c: Pick<HrTargetCtx, "actor">, fn: () => Promise<T>, 
 }
 
 // ═════════════ ลา ═════════════
-type LeaveIn = { policyId: string; fromDate: string; toDate: string; halfDay?: "AM" | "PM"; hours?: number };
-/** สิ่งที่หน้าจอโชว์ก่อนกดส่ง: ชื่อประเภท · จำนวนวัน · กะที่ทับ · คงเหลือหลังลา */
-async function leavePlan(m: Mine, i: LeaveIn) {
-  const s = await selfSvc();
-  const [form, pv] = await Promise.all([s.myLeaveForm(m.sa), s.myLeavePreview(m.sa, i)]);
-  const pol = form.ok ? form.policies.find((p) => p.id === i.policyId) : undefined;
-  if (!pol) throw hrUnprocessable(LEAVE_TEXT.policyNf);
-  if (!pv.ok) throw hrUnprocessable(pv.reason);
-  return { name: pol.name, category: String(pol.category), days: pv.days, after: pv.availableAfter, shifts: pv.shifts };
-}
+/** ผลคำนวณของใบลานี้ — ครั้งเดียวต่อการเรียก (target · basis · card เห็นภาพเดียวกัน) */
+const planOf = (c: Pick<HrTargetCtx, "actor">, m: Mine, i: LeaveIn) => oncePerCall(c.actor, ["leave", i], () => leavePlan(m, i));
+/** เจ้าของร้านยื่นลาที่เริ่มวันนี้หรือย้อนหลัง: อนุมัติทันทีและถอนเองไม่ได้แล้ว (service.ts cancelLeave — CANCEL_STARTED) */
+const lateOwnLeave = (owner: boolean, i: LeaveIn): boolean => owner && i.fromDate <= todayTh();
 const leaveCreate = defineHrOp({
   id: "me.leaves.create", method: "POST", path: "/me/leaves", kind: "write", action: HR_SELF_ACTION,
   summary: "File the employee's own leave request. It goes to the shop's approver; leave of the shop owner is approved at once, with nobody checking it, and the card says so. The reason is the person's own words and is only shown on their own card and to the approver. No attachments.",
   label: "ยื่นใบลาของฉัน",
   tool: { name: "hr_me_leaves_create", skill: "hr_self", hint: "Get policyId from hr_me_leave_balances_list and check hr_me_leaves_preview first. Never invent a reason: ask, or leave it out." },
   hr: {
-    ...ME, tier: 3, private: true, risk: { level: "NORMAL", reason: "เป็นคำขอที่คนอื่นตัดสิน · ทางของเจ้าของร้านที่อนุมัติทันทีถอนเองได้จนถึงวันลา และการ์ดบอกผลไว้แล้ว" },
-    target: async (c) => { const m = await mineForWrite(c.actor); return orCannot(c, () => leavePlan(m, c.input as LeaveIn), (p) => ({ ok: true, label: p.name })); },
+    ...ME, tier: 3, private: true, risk: { level: "NORMAL", reason: "เป็นคำขอที่คนอื่นตัดสิน และถอนเองได้ระหว่างรอ · ของเจ้าของร้าน (อนุมัติทันที) ยกเป็นสองชั้นด้วย escalate" },
+    escalate: async ({ actor }) => isOwnerSelf(await mineForWrite(actor)),
+    target: async (c) => { const m = await mineForWrite(c.actor); return orCannot(c, () => planOf(c, m, c.input as LeaveIn), (p) => ({ ok: true, label: p.name })); },
     basis: async ({ actor, input }) => {
       const m = await mineForWrite(actor);
-      const p = await leavePlan(m, input as LeaveIn).catch((e: unknown) => { if (e instanceof ApiError) return null; throw e; });
-      return JSON.stringify([m.employeeId, await isOwnerSelf(m), p]);
+      const p = await planOf({ actor }, m, input as LeaveIn).catch((e: unknown) => { if (e instanceof ApiError) return null; throw e; });
+      const owner = await isOwnerSelf(m);
+      return JSON.stringify([m.employeeId, owner, p, lateOwnLeave(owner, input as LeaveIn)]);
     },
     card: async (raw, { actor }) => {
       const i = raw as LeaveIn & { reason?: string };
       const m = await mineForWrite(actor);
-      const p = await leavePlan(m, i);
+      const [p, owner] = [await planOf({ actor }, m, i), await isOwnerSelf(m)];
       return [
         line("policyId", "ประเภทการลา", p.name === LEAVE_TH[p.category] ? p.name : `${p.name} (${LEAVE_TH[p.category] ?? p.category})`),
         line(["fromDate", "toDate"], "วันที่ลา", daysTh(i.fromDate, i.toDate)),
         line(["halfDay", "hours"], "ช่วงเวลา", partTh(i.halfDay, i.hours)),
-        line([], "นับเป็นวันลา", `${p.days} วัน${p.after === null ? "" : ` · คงเหลือหลังลา ${p.after} วัน`}${p.after?.startsWith("-") ? " (เกินวันที่เหลือ — ส่วนที่เกินอาจไม่ได้ค่าจ้าง หรือยื่นไม่ผ่าน)" : ""}`),
+        line([], "นับเป็นวันลา", `${p.days} วัน${p.after === null ? (p.unlimited ? " · ประเภทนี้ไม่จำกัดวัน" : "") : ` · คงเหลือหลังลา ${p.after} วัน`}${p.after?.startsWith("-") ? " (เกินวันที่เหลือ — ส่วนที่เกินอาจไม่ได้ค่าจ้าง หรือยื่นไม่ผ่าน)" : ""}`),
         line([], "กะของคุณที่ทับ", p.shifts.length ? `${p.shifts.length} กะ (${p.shifts.slice(0, 5).map((x) => `${dayTh(x.date)} ${x.shiftName}`).join(", ")}${p.shifts.length > 5 ? " …" : ""})` : "ไม่มี"),
         line("reason", "เหตุผลของคุณ", i.reason),
-        (await isOwnerSelf(m))
+        owner
           ? line([], NOW, "คุณเป็นเจ้าของร้าน ใบลานี้อนุมัติทันทีเมื่อกดยืนยัน ไม่มีใครตรวจอีก — หักวันลาและนับเป็นวันลาเลย")
           : line([], WHEN, "ส่งคำขอให้ผู้อนุมัติ ยังไม่ถือว่าได้ลาจนกว่าจะอนุมัติ"),
+        ...(lateOwnLeave(owner, i) ? [line([], "ถอนเองไม่ได้", i.fromDate === todayTh() ? "ใบนี้เริ่มลาวันนี้ — ยืนยันแล้วยกเลิกเองไม่ได้อีก" : "ใบนี้เริ่มลาไปแล้ว (ย้อนหลัง) — ยืนยันแล้วยกเลิกเองไม่ได้อีก")] : []),
       ];
     },
     doneTh: (d) => ((d as { status?: unknown } | null)?.status === "APPROVED" ? "ยื่นใบลาแล้ว — อนุมัติทันที (เจ้าของร้าน)" : "ยื่นใบลาแล้ว — รออนุมัติ"),
@@ -142,8 +139,13 @@ const otCreate = defineHrOp({
   label: "ขอ OT ของฉัน",
   tool: { name: "hr_me_ot_create", skill: "hr_self" },
   hr: {
-    ...ME, tier: 1, private: (c) => !!c.input.reason,
-    target: async ({ actor }) => { await mineForWrite(actor); return { ok: true, label: "ของฉัน" }; },
+    ...ME, tier: 1, private: true,
+    // กติกาของการยื่น (ช่วงเวลา · ค่าจ้าง · วันลา · ซ้อนใบเดิม) ตรวจตั้งแต่ตอนเสนอ — ไม่เสนอการ์ดที่จะล้มแน่ · ตอนกด บริการตรวจเองอีกครั้ง
+    target: async ({ actor, input }) => {
+      const m = await mineForWrite(actor);
+      const r = actor.kind === "assistant" ? await selfResult(await (await selfSvc()).selfRequestOt(m.sa, input, { check: true })) : { ok: true as const };
+      return r.ok ? { ok: true, label: "ของฉัน" } : cannotNow(actor, hrUnprocessable(r.reason));
+    },
     basis: async ({ actor }) => (await mineForWrite(actor)).employeeId,
     card: (i) => [
       line("date", "วันที่", dayTh(String(i.date))),
@@ -167,7 +169,7 @@ const otCancel = defineHrOp({
   label: "ยกเลิกคำขอ OT ของฉัน",
   tool: { name: "hr_me_ot_cancel", skill: "hr_self" },
   hr: {
-    ...ME, tier: 1,
+    ...ME, tier: 1, private: true,
     params: { otId: { description: "id of an ot row from hr_me_requests_list." } },
     target: async ({ actor, params }) => {
       const o = await ownOt(await mineForWrite(actor), params.otId);
@@ -197,22 +199,23 @@ async function swapPlan(m: Mine, i: SwapIn) {
   if (!from) throw hrUnprocessable("ขอเปลี่ยนกะผ่านผู้ช่วยได้เฉพาะกะใน 28 วันข้างหน้า");
   return { from, peer };
 }
+const swapOf = (c: Pick<HrTargetCtx, "actor">, m: Mine, i: SwapIn) => oncePerCall(c.actor, ["swap", i.fromEntryId, i.targetEmployeeId, i.toEntryId ?? null], () => swapPlan(m, i));
 const swapCreate = defineHrOp({
   id: "me.swaps.create", method: "POST", path: "/me/swaps", kind: "write", action: HR_SELF_ACTION,
   summary: "Ask a colleague to take one of the employee's own future shifts, or to exchange it for their shift of that day (toEntryId). The colleague answers first, then the roster manager approves; the shift does not move yet.",
   label: "ขอเปลี่ยนกะของฉัน",
   tool: { name: "hr_me_swaps_create", skill: "hr_self", hint: "fromEntryId from hr_me_shifts_list; targetEmployeeId and toEntryId from hr_me_swaps_targets." },
   hr: {
-    ...ME, tier: 1, private: (c) => !!c.input.reason,
-    target: async (c) => { const m = await mineForWrite(c.actor); return orCannot(c, () => swapPlan(m, c.input as SwapIn), (p) => ({ ok: true, label: `กะ ${dayTh(p.from.date)}` })); },
+    ...ME, tier: 1, private: true,
+    target: async (c) => { const m = await mineForWrite(c.actor); return orCannot(c, () => swapOf(c, m, c.input as SwapIn), (p) => ({ ok: true, label: `กะ ${dayTh(p.from.date)}` })); },
     basis: async ({ actor, input }) => {
       const m = await mineForWrite(actor);
-      const p = await swapPlan(m, input as SwapIn).catch((e: unknown) => { if (e instanceof ApiError) return null; throw e; });
+      const p = await swapOf({ actor }, m, input as SwapIn).catch((e: unknown) => { if (e instanceof ApiError) return null; throw e; });
       return JSON.stringify(p ? [p.from, p.peer.name, input.toEntryId ? p.peer.shiftName : null] : "gone");
     },
     card: async (raw, { actor }) => {
       const i = raw as SwapIn & { reason?: string };
-      const p = await swapPlan(await mineForWrite(actor), i);
+      const p = await swapOf({ actor }, await mineForWrite(actor), i);
       return [
         line("fromEntryId", "กะของคุณที่จะยกให้", `${dayTh(p.from.date)} ${p.from.shiftName} ${hmOf(p.from.startMin)}–${hmOf(p.from.endMin)}`),
         line("targetEmployeeId", "ถึง", [p.peer.name, p.peer.position].filter(Boolean).join(" · ")),
@@ -237,21 +240,25 @@ const swapRespond = defineHrOp({
   label: "ตอบคำขอเปลี่ยนกะ",
   tool: { name: "hr_me_swaps_respond", skill: "hr_self", risk: "DESTRUCTIVE", hint: "Only requests with canRespond true in hr_me_requests_list. Ask the person whether to accept." },
   hr: {
-    ...ME, tier: 3,
+    ...ME, tier: 3, private: true,
     params: { swapId: { description: "id of a swap from hr_me_requests_list." } },
     target: async ({ actor, params }) => {
       const s = await ownSwap(await mineForWrite(actor), params.swapId, "TARGET");
       if (!s) return GONE;
       return s.status === "AWAITING_PEER" ? { ok: true, label: `จาก ${s.peerName}` } : cannotNow(actor, closed("คำขอเปลี่ยนกะ", s.status));
     },
-    basis: async ({ actor, params }) => JSON.stringify((await ownSwap(await mineForWrite(actor), params.swapId, "TARGET")) ?? "gone"),
+    basis: async ({ actor, params, input }) => { const m = await mineForWrite(actor); const s = await ownSwap(m, params.swapId, "TARGET"); return s ? JSON.stringify([s, input.accept === true ? await swapTodayFacts(m, s) : null]) : "gone"; },
     card: async (i, { actor, params }) => {
-      const s = await ownSwap(await mineForWrite(actor), params.swapId, "TARGET");
+      const m = await mineForWrite(actor);
+      const s = await ownSwap(m, params.swapId, "TARGET");
       const yes = i.accept === true;
+      const now = yes && s ? await swapTodayFacts(m, s) : null;
       return [
         line("accept", "คำตอบของคุณ", yes ? "รับกะ" : "ไม่รับกะ"),
         line([], "กะที่คุณจะได้", sideTh(s?.from ?? null)),
+        ...(now?.started ? [line([], "ระวัง", now.over ? "กะที่คุณจะได้เป็นของวันนี้และเลิกไปแล้ว รับแล้วอาจนับเป็นขาดงาน" : "กะที่คุณจะได้เป็นของวันนี้และเริ่มไปแล้ว รับแล้วอาจนับเป็นมาสายหรือขาดงาน")] : []),
         line([], "กะของคุณที่จะเสียไป", s?.trade ? sideTh(s.to) : "ไม่มี (เพื่อนยกกะให้)"),
+        ...(now?.clockedIn ? [line([], "ระวัง", "คุณลงเวลาเข้ากะวันนี้ที่จะเสียไปไว้แล้ว")] : []),
         !yes
           ? line([], NOW, "คำขอนี้ปิดทันที กะไม่ย้าย · เปลี่ยนคำตอบไม่ได้")
           : s?.ownerParty
@@ -275,7 +282,7 @@ const swapCancel = defineHrOp({
   label: "ยกเลิกคำขอเปลี่ยนกะของฉัน",
   tool: { name: "hr_me_swaps_cancel", skill: "hr_self" },
   hr: {
-    ...ME, tier: 1,
+    ...ME, tier: 1, private: true,
     params: { swapId: { description: "id of a swap from hr_me_requests_list (role REQUESTER)." } },
     target: async ({ actor, params }) => {
       const s = await ownSwap(await mineForWrite(actor), params.swapId, "REQUESTER");
@@ -310,18 +317,26 @@ function corrShape(i: CorrIn): void {
   }
   if (i.action === "VOID" ? i.date || i.time : !i.date || !i.time) bad("time", i.action === "VOID" ? "ยกเลิกเวลาไม่ต้องระบุวันและเวลาใหม่" : "ต้องระบุวันและเวลา", i.action === "VOID" ? "date and time are not used with VOID." : "date and time are required.");
 }
+/** รูปเดียวกับฟอร์มของหน้าจอ (self-ui.tsx) */
+const corrInput = (i: CorrIn) => ({ action: i.action, attendanceId: i.attendanceId, kind: i.kind, at: i.date && i.time ? `${i.date}T${i.time}:00+07:00` : undefined, reason: i.reason });
 const corrCreate = defineHrOp({
   id: "me.corrections.create", method: "POST", path: "/me/corrections", kind: "write", action: HR_SELF_ACTION,
   summary: "Ask to correct the employee's own clock record: ADD a missing event (kind, date, time), CHANGE the time of an event (attendanceId, date, time) or VOID one (attendanceId). Times are Asia/Bangkok, at most 35 days back. An approver decides; for the shop owner the change is applied at once and marked as self-made, and the card says so.",
   label: "ขอแก้เวลาของฉัน",
   tool: { name: "hr_me_corrections_create", skill: "hr_self", hint: "attendanceId comes from hr_me_punches_list. The reason is required: ask the person, never invent it." },
   hr: {
-    ...ME, tier: 3, private: true, risk: { level: "NORMAL", reason: "เป็นคำขอที่คนอื่นตัดสิน · ทางของเจ้าของร้านที่ใช้ผลทันทีแก้กลับได้ด้วยคำขอใหม่ เก็บเวลาเดิมไว้ และการ์ดบอกผลไว้แล้ว" },
+    ...ME, tier: 3, private: true, risk: { level: "NORMAL", reason: "เป็นคำขอที่คนอื่นตัดสิน เวลาเดิมยังใช้อยู่ · ของเจ้าของร้าน (มีผลทันที) ยกเป็นสองชั้นด้วย escalate" },
+    escalate: async ({ actor }) => isOwnerSelf(await mineForWrite(actor)),
     target: async ({ actor, input }) => {
       const i = input as CorrIn;
       corrShape(i);
       const m = await mineForWrite(actor);
       if (i.attendanceId && !(await ownPunch(m, i.attendanceId))) return GONE;
+      if (actor.kind === "assistant") {
+        // ลองทำทั้งธุรกรรมแล้วย้อน (ลำดับเข้าออก · งวดที่ปิด · เกิน 35 วัน · คำขอซ้ำ) — ไม่เสนอการ์ดที่จะล้มแน่
+        const r = await selfResult(await (await selfSvc()).selfRequestCorrection(m.sa, corrInput(i), { check: true }));
+        if (!r.ok) return cannotNow(actor, hrUnprocessable(r.reason));
+      }
       return { ok: true, label: ACTION_TH[i.action] ?? i.action };
     },
     basis: async ({ actor, input }) => { const m = await mineForWrite(actor); const p = (input as CorrIn).attendanceId ? await ownPunch(m, (input as CorrIn).attendanceId) : "new"; return JSON.stringify([m.employeeId, m.role === "OWNER", p]); },
@@ -354,8 +369,7 @@ const corrCreate = defineHrOp({
   async handler({ actor, input }) {
     corrShape(input);
     const m = await mineForWrite(actor);
-    const at = input.date && input.time ? `${input.date}T${input.time}:00+07:00` : undefined; // รูปเดียวกับฟอร์มของหน้าจอ (self-ui.tsx)
-    const r = await selfResult(await (await selfSvc()).selfRequestCorrection(m.sa, { action: input.action, attendanceId: input.attendanceId, kind: input.kind, at, reason: input.reason }));
+    const r = await selfResult(await (await selfSvc()).selfRequestCorrection(m.sa, corrInput(input)));
     return r.ok ? { id: r.id, status: r.status } : r;
   },
 });
@@ -365,7 +379,7 @@ const corrCancel = defineHrOp({
   label: "ยกเลิกคำขอแก้เวลาของฉัน",
   tool: { name: "hr_me_corrections_cancel", skill: "hr_self" },
   hr: {
-    ...ME, tier: 1,
+    ...ME, tier: 1, private: true,
     params: { correctionId: { description: "id of a correction from hr_me_requests_list." } },
     target: async ({ actor, params }) => {
       const x = await ownCorrection(await mineForWrite(actor), params.correctionId);
@@ -386,11 +400,23 @@ const corrCancel = defineHrOp({
 
 // ═════════════ รับทราบบันทึก / ใบเตือน ═════════════
 const NOTE_TH: Readonly<Record<string, string>> = { NOTE: "บันทึก", VERBAL_WARNING: "ตักเตือนด้วยวาจา", WRITTEN_WARNING: "ตักเตือนเป็นหนังสือ", REVIEW: "ประเมินผล" };
-const BODY_ON_CARD = 700;
+/** รับทราบ = หลักฐานถาวรว่าได้อ่าน ⇒ การ์ดต้องมีเนื้อครบทุกตัวอักษร ใส่ไม่ครบ = ไม่เสนอเลย (HRAPI-10-FIX · F2) */
+const NOTE_LONG_TH = "บันทึกนี้ยาวเกินกว่าจะแสดงครบบนการ์ดยืนยัน จึงรับทราบผ่านผู้ช่วยไม่ได้ — เปิดหน้า ของฉัน อ่านให้ครบ แล้วกดรับทราบที่นั่น";
+type MyNote = NonNullable<Awaited<ReturnType<typeof noteOf>>>;
+const noteLabel = (n: MyNote): string => `${NOTE_TH[String(n.kind)] ?? String(n.kind)} · ${n.title}`;
+const noteLines = (n: MyNote | null) => [
+  line([], "วันที่ออกบันทึก", n ? dayTh(bkkOf(n.createdAt).day) : null),
+  ...(n?.periodLabel ? [line([], "รอบ", n.periodLabel)] : []),
+  ...(n?.score != null ? [line([], "คะแนน", n.score)] : []),
+  line([], "เนื้อหา", n?.body ?? null),
+  line([], NOW, "บันทึกวันเวลาที่คุณรับทราบไว้ถาวร ใช้เป็นหลักฐานว่าคุณได้รับแจ้งแล้ว ยกเลิกไม่ได้"),
+];
+/** การ์ดเต็มใบอยู่ในเพดานไหม (เผื่อชื่อระบบที่หัวการ์ด · ถ้าเผื่อไม่พอ สะพานปฏิเสธเองเมื่อประกอบการ์ดจริง) */
+const noteFits = (n: MyNote): boolean => renderCard([noteAck.label, noteLabel(n), "x".repeat(90)], noteLines(n)) !== null;
 const noteOf = async (m: Mine, id: string | undefined) => (await myReviewNotes({ tenantId: m.ctx.tenantId, userId: m.userId })).items.find((n) => n.id === id) ?? null;
-const noteAck = defineHrOp({
+const noteAck: HrApiOp = defineHrOp({
   id: "me.notes.ack", method: "POST", path: "/me/notes/{noteId}/ack", kind: "write", action: HR_SELF_ACTION,
-  summary: "Record that the employee has read a note, review or warning addressed to them. The date is stored for good and serves as evidence that they were informed; it cannot be taken back.",
+  summary: "Record that the employee has read a note, review or warning addressed to them. The date is stored for good and serves as evidence that they were informed; it cannot be taken back. The whole text must fit on the confirmation card; a longer note is refused here and has to be read and acknowledged on the My page.",
   label: "รับทราบบันทึกถึงฉัน",
   tool: { name: "hr_me_notes_ack", skill: "hr_self", risk: "DESTRUCTIVE", hint: "Show the person the note first (hr_me_notes_list). Never suggest acknowledging a warning on your own." },
   hr: {
@@ -399,19 +425,12 @@ const noteAck = defineHrOp({
     target: async ({ actor, params }) => {
       const n = await noteOf(await mineForWrite(actor), params.noteId);
       if (!n) return GONE;
-      return n.acknowledgedAt ? cannotNow(actor, hrStateConflict(`รับทราบบันทึกนี้ไปแล้วเมื่อ ${dayTh(bkkOf(n.acknowledgedAt).day)}`)) : { ok: true, label: `${NOTE_TH[String(n.kind)] ?? String(n.kind)} · ${n.title}` };
+      if (n.acknowledgedAt) return cannotNow(actor, hrStateConflict(`รับทราบบันทึกนี้ไปแล้วเมื่อ ${dayTh(bkkOf(n.acknowledgedAt).day)}`));
+      return noteFits(n) ? { ok: true, label: noteLabel(n) } : cannotNow(actor, hrUnprocessable(NOTE_LONG_TH));
     },
     basis: async ({ actor, params }) => { const n = await noteOf(await mineForWrite(actor), params.noteId); return n ? createHash("sha256").update(JSON.stringify([n.kind, n.title, n.body, n.periodLabel, n.score, n.acknowledgedAt])).digest("hex") : "gone"; },
     card: async (_i, { actor, params }) => {
-      const n = await noteOf(await mineForWrite(actor), params.noteId);
-      const chars = Array.from(n?.body ?? "");
-      return [
-        line([], "วันที่ออกบันทึก", n ? dayTh(bkkOf(n.createdAt).day) : null),
-        ...(n?.periodLabel ? [line([], "รอบ", n.periodLabel)] : []),
-        ...(n?.score != null ? [line([], "คะแนน", n.score)] : []),
-        line([], "เนื้อหา", chars.length > BODY_ON_CARD ? `${chars.slice(0, BODY_ON_CARD).join("")}… (ยังมีต่ออีก ${chars.length - BODY_ON_CARD} ตัวอักษร — อ่านให้ครบที่หน้า ของฉัน ก่อนกด)` : (n?.body ?? null)),
-        line([], NOW, "บันทึกวันเวลาที่คุณรับทราบไว้ถาวร ใช้เป็นหลักฐานว่าคุณได้รับแจ้งแล้ว ยกเลิกไม่ได้"),
-      ];
+      return noteLines(await noteOf(await mineForWrite(actor), params.noteId));
     },
     doneTh: "บันทึกการรับทราบแล้ว",
   },

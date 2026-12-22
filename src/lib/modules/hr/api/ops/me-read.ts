@@ -5,7 +5,8 @@ import { z } from "zod";
 import { paged } from "@/lib/api/respond";
 import { hrUnprocessable, hrValidation } from "../http-errors";
 import { defineHrOp, HR_DAY, HR_SELF_ACTION, type HrApiOp } from "../op";
-import { mineOf, selfRead, selfSvc, todayTh } from "../self-actor";
+import { auditPayRead } from "../actor";
+import { leavePlan, mineOf, selfRead, selfSvc, todayTh } from "../self-actor";
 import { serializeMe, serializeMyAdvance, serializeMyBalance, serializeMyCorrection, serializeMyLeave, serializeMyLeavePreview, serializeMyNote, serializeMyOt, serializeMyPunch, serializeMyShiftAhead, serializeMyStockCharge, serializeMySwap, serializeMySwapTarget, serializeMyToday, serializeMyWeek } from "../serialize-me";
 import { myReviewNotes } from "../../lifecycle";
 import { myLineStatus } from "../../line-link";
@@ -42,17 +43,21 @@ const me = defineHrOp({
 
 const today = defineHrOp({
   id: "me.today", method: "GET", path: "/me/today", kind: "read", action: HR_SELF_ACTION,
-  summary: "The employee's own day (Asia/Bangkok): published shift, clock state (OPEN, ON_BREAK, CLOSED) and the next clock action, and colleagues whose shift overlaps at the same branch. Clocking in or out is not possible here. No positions or site details.",
+  summary: "The employee's own day (Asia/Bangkok): the first published shift that starts today, overnightShift (yesterday's shift that is still running, else null), clock state (OPEN, ON_BREAK, CLOSED) and the next clock action, and colleagues whose shift overlaps at the same branch (left out in a shared chat room). Clocking in or out is not possible here. No positions or site details.",
   label: "กะวันนี้ของฉัน",
   tool: { name: "hr_me_today", skill: "hr_self", hint: "Clocking in and out only works on the person's own phone." },
-  hr: ME, test: ME_TEST, input: NONE,
-  handler: async ({ actor }) => serializeMyToday(await selfRead(await (await selfSvc()).myToday((await mineOf(actor)).sa))),
+  hr: { ...ME, private: { strip: ["colleagues"] } }, test: ME_TEST, input: NONE,
+  async handler({ actor }) {
+    const [{ sa }, s] = [await mineOf(actor), await selfSvc()];
+    const [day, night] = await Promise.all([s.myToday(sa), s.myOvernightShift(sa)]);
+    return serializeMyToday(await selfRead(day), (await selfRead(night)).shift);
+  },
 });
 
 const WEEK_RANGE_TH = "ดูตารางกะของตัวเองได้ย้อนหลัง 4 สัปดาห์ และล่วงหน้า 8 สัปดาห์";
 const week = defineHrOp({
   id: "me.week", method: "GET", path: "/me/week", kind: "read", action: HR_SELF_ACTION,
-  summary: "One week (Monday to Sunday) of the employee's own published shifts, own leave (pending or approved) and holidays. From 4 weeks back to 8 weeks ahead; other weeks answer 422.",
+  summary: "One week (Monday to Sunday) of the employee's own published shifts, own leave and holidays. leaves lists every leave of the day with its status: PENDING = only asked for, the person must still come to work; APPROVED = granted. half (AM or PM) or hours = only part of the day. From 4 weeks back to 8 weeks ahead; other weeks answer 422.",
   label: "ตารางกะรายสัปดาห์ของฉัน",
   tool: { name: "hr_me_week", skill: "hr_self", hint: "In a shared chat room use hr_me_shifts_list (no leave in it)." },
   hr: PRIVATE, test: ME_TEST,
@@ -80,10 +85,10 @@ const shifts = defineHrOp({
 const PUNCH_DAYS = 62;
 const punches = defineHrOp({
   id: "me.punches.list", method: "GET", path: "/me/punches", kind: "read", action: HR_SELF_ACTION, paged: true,
-  summary: "The employee's own clock events that still count (kind IN, OUT, BREAK_START, BREAK_END; day and time in Asia/Bangkok), oldest first. Default the last 35 days; at most 62 days per call. No position or device.",
+  summary: "The employee's own clock events that still count (kind IN, OUT, BREAK_START, BREAK_END; day and time in Asia/Bangkok), oldest first. Default the last 35 days; at most 62 days per call. No position or device. Private chat only.",
   label: "เวลาที่ฉันลงไว้",
   tool: { name: "hr_me_punches_list", skill: "hr_self", hint: "The id is the attendanceId of hr_me_corrections_create." },
-  hr: ME, test: ME_TEST,
+  hr: PRIVATE, test: ME_TEST,
   input: z.object({ from: HR_DAY.optional().describe("First day, YYYY-MM-DD. Default 35 days ago."), to: HR_DAY.optional().describe("Last day, YYYY-MM-DD. Default today."), page: PAGE, pageSize: sizeOf(40, 40) }).strict(),
   async handler({ actor, input }) {
     const to = input.to ?? todayTh();
@@ -114,16 +119,12 @@ const balances = defineHrOp({
 
 const preview = defineHrOp({
   id: "me.leaves.preview", method: "POST", path: "/me/leaves/preview", kind: "read", action: HR_SELF_ACTION,
-  summary: "Before the employee files leave: number of days it would count, own published shifts it touches, and the balance left afterwards. Nothing is written; the final count is made when the request is filed.",
+  summary: "Before the employee files leave: number of days it would count, own published shifts it touches, and the balance left afterwards (availableAfter; null when unlimited is true). A leave type that cannot be used, or half days or hours the type does not allow, answer 422 with the reason. Nothing is written; the final count and the check against other leave are made when the request is filed.",
   label: "ดูผลก่อนยื่นลา",
   tool: { name: "hr_me_leaves_preview", skill: "hr_self" },
   hr: { ...PRIVATE, preview: true }, test: ME_TEST,
   input: z.object({ policyId: ID.describe("Leave type id from hr_me_leave_balances_list."), fromDate: HR_DAY, toDate: HR_DAY, halfDay: z.enum(["AM", "PM"]).optional(), hours: z.number().int().min(1).max(7).optional() }).strict(),
-  handler: async ({ actor, input }) => {
-    const r = await (await selfSvc()).myLeavePreview((await mineOf(actor)).sa, { policyId: input.policyId, fromDate: input.fromDate, toDate: input.toDate, halfDay: input.halfDay, hours: input.hours });
-    if (!r.ok) throw hrUnprocessable(r.reason);
-    return serializeMyLeavePreview(r);
-  },
+  handler: async ({ actor, input }) => serializeMyLeavePreview(await leavePlan(await mineOf(actor), input)),
 });
 
 // ── คำขอของฉัน ──
@@ -133,7 +134,7 @@ const CAPS: Record<(typeof TYPES)[number], number> = { leaves: 50, ot: 100, swap
 const WAITING = new Set(["PENDING", "AWAITING_PEER"]);
 const requests = defineHrOp({
   id: "me.requests.list", method: "GET", path: "/me/requests", kind: "read", action: HR_SELF_ACTION, paged: true,
-  summary: "The employee's own requests with their status, newest first: leaves, overtime (ot), shift swaps they asked for or were asked to take (role REQUESTER or TARGET, canRespond), time corrections and salary advances (amounts in satang). counts says how many of each were found; each list carries one page. Reasons typed in a request are not returned.",
+  summary: "The employee's own requests with their status, newest first: leaves, overtime (ot), shift swaps they asked for or were asked to take (role REQUESTER or TARGET, canRespond), time corrections and salary advances (amounts in satang). counts says how many of each were found; each list carries one page. Reasons typed in a request are not returned. Audited when amounts are returned.",
   label: "คำขอของฉัน",
   tool: { name: "hr_me_requests_list", skill: "hr_self", hint: "Send type to page through one kind. status WAITING = still waiting for a decision or an answer. canCancel / canRespond say what the person may still do." },
   hr: PRIVATE, test: ME_TEST,
@@ -144,13 +145,18 @@ const requests = defineHrOp({
     pageSize: sizeOf(20, 5),
   }).strict(),
   async handler({ actor, input }) {
-    const r = await selfRead(await (await selfSvc()).myRequests((await mineOf(actor)).sa));
+    const m = await mineOf(actor);
+    const r = await selfRead(await (await selfSvc()).myRequests(m.sa));
     const [page, pageSize] = [input.page ?? 1, input.pageSize ?? (input.type ? 15 : 5)];
     const start = (page - 1) * pageSize;
     const asked: readonly (typeof TYPES)[number][] = input.type ? [input.type] : TYPES;
     const found = <T extends { status: string }>(xs: readonly T[]): T[] => xs.filter((x) => !input.status || WAITING.has(x.status) === (input.status === "WAITING"));
     const lists = { leaves: found(r.leaves), ot: found(r.ot), swaps: found(r.swaps), corrections: found(r.corrections), advances: found(r.advances) };
     const cut = <T, U>(k: (typeof TYPES)[number], xs: readonly T[], f: (x: T) => U) => (asked.includes(k) ? { [k]: xs.slice(start, start + pageSize).map(f) } : {});
+    // ยอด OT / ยอดเบิกที่อยู่ในหน้านี้ = การอ่านข้อมูลเงินเดือน (N10) — ลงประวัติก่อนตอบ
+    const shown = <T,>(k: (typeof TYPES)[number], xs: readonly T[]): readonly T[] => (asked.includes(k) ? xs.slice(start, start + pageSize) : []);
+    const money = shown("ot", lists.ot).filter((o) => o.amountSatang !== null).length + shown("advances", lists.advances).length;
+    if (money) await auditPayRead(actor, "hr.api.me.requests", "HrEmployee", m.employeeId, { employeeId: m.employeeId, count: money, by: "SELF" });
     const most = Math.max(0, ...asked.map((k) => lists[k].length));
     return paged(
       {
@@ -169,10 +175,10 @@ const requests = defineHrOp({
 
 const targets = defineHrOp({
   id: "me.swaps.targets", method: "GET", path: "/me/swaps/targets", kind: "read", action: HR_SELF_ACTION,
-  summary: "Colleagues who can take one of the employee's own future shifts, and the shift of theirs that day that could be exchanged (entryId null = the shift can only be given away). Colleagues who cannot are left out without a reason.",
+  summary: "Colleagues who can take one of the employee's own future shifts, and the shift of theirs that day that could be exchanged (entryId null = the shift can only be given away). Colleagues who cannot are left out without a reason. Private chat only.",
   label: "เพื่อนที่รับกะของฉันได้",
   tool: { name: "hr_me_swaps_targets", skill: "hr_self", hint: "fromEntryId comes from hr_me_shifts_list." },
-  hr: ME, test: ME_TEST,
+  hr: PRIVATE, test: ME_TEST,
   input: z.object({ fromEntryId: ID.describe("entryId of the employee's own shift."), q: z.string().min(1).max(60).optional().describe("Part of the colleague's name.") }).strict(),
   async handler({ actor, input }) {
     const r = await (await selfSvc()).mySwapTargets((await mineOf(actor)).sa, { fromEntryId: input.fromEntryId });
@@ -184,22 +190,24 @@ const targets = defineHrOp({
 
 const stock = defineHrOp({
   id: "me.stockCharges.list", method: "GET", path: "/me/stock-charges", kind: "read", action: HR_SELF_ACTION, paged: true,
-  summary: "Stock issued to or damage charged to the employee: item, quantity, amount in satang, the pay month it is taken from and its status, newest first. Private chat only.",
+  summary: "Stock issued to or damage charged to the employee: item, quantity, amount in satang, the pay month it is taken from and its status, newest first. Private chat only. Audited.",
   label: "เบิกของและค่าเสียหายของฉัน",
   tool: { name: "hr_me_stock_charges_list", skill: "hr_self" },
   hr: { ...PRIVATE, money: true }, test: ME_TEST, input: z.object({ page: PAGE, pageSize: sizeOf(25, 20) }).strict(),
   async handler({ actor, input }) {
-    const r = await selfRead(await (await selfSvc()).myStockRequests((await mineOf(actor)).sa));
+    const m = await mineOf(actor);
+    const r = await selfRead(await (await selfSvc()).myStockRequests(m.sa));
+    await auditPayRead(actor, "hr.api.me.stockCharges", "HrEmployee", m.employeeId, { employeeId: m.employeeId, count: r.items.length, by: "SELF" });
     return pageOf(r.items, serializeMyStockCharge, input.page, input.pageSize ?? 20, r.items.length >= 200);
   },
 });
 
 const notes = defineHrOp({
   id: "me.notes.list", method: "GET", path: "/me/notes", kind: "read", action: HR_SELF_ACTION, paged: true,
-  summary: "Notes, reviews and warnings the shop has chosen to show to this employee: kind (NOTE, VERBAL_WARNING, WRITTEN_WARNING, REVIEW), title, text, score, and when the employee acknowledged it. bodyCut true = only the first 500 characters are given; the full text is on the My page. Private chat only.",
+  summary: "Notes, reviews and warnings the shop has chosen to show to this employee: kind (NOTE, VERBAL_WARNING, WRITTEN_WARNING, REVIEW), title, text, score, and when the employee acknowledged it. The text is given in full; only a very long one is shortened, and then bodyCut is true, bodyChars is the real length and the rest must be read on the My page. Private chat only.",
   label: "บันทึกถึงฉัน",
-  tool: { name: "hr_me_notes_list", skill: "hr_self", hint: "acknowledgedAt null = not acknowledged yet." },
-  hr: { ...PRIVATE, exposes: ["body"] }, test: ME_TEST, input: z.object({ page: PAGE, pageSize: sizeOf(10, 4) }).strict(),
+  tool: { name: "hr_me_notes_list", skill: "hr_self", hint: "acknowledgedAt null = not acknowledged yet. When the answer is cut to fewer notes, ask again with pageSize 1." },
+  hr: { ...PRIVATE, exposes: ["body"], whole: ["body"] }, test: ME_TEST, input: z.object({ page: PAGE, pageSize: sizeOf(10, 4) }).strict(),
   async handler({ actor, input }) {
     const m = await mineOf(actor);
     const r = await myReviewNotes({ tenantId: m.ctx.tenantId, userId: m.userId });

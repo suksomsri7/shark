@@ -66,7 +66,7 @@ const LEAVE_TYPE_TEXT: Record<string, string> = { SICK: "ลาป่วย", PE
 
 // ═══════════════════════════ ตัวตน ═══════════════════════════
 export type SelfActor = { tenantId: string; userId: string; role: string; unitAccess: unknown; permissions: unknown };
-type Opts = { now?: Date };
+type Opts = { now?: Date; check?: boolean }; // HRAPI-10-FIX (N8) ▸ check: selfRequestOt / selfRequestCorrection ตรวจอย่างเดียว ไม่เขียน ◂
 type Fail = { ok: false; reason: string };
 type Me = {
   tenantId: string;
@@ -211,13 +211,27 @@ export async function myToday(actor: SelfActor, opts: Opts = {}): Promise<MyToda
   return { ok: true, day, shift, clock, colleagues };
 }
 
+/** HRAPI-10-FIX (N3) ▸ กะข้ามคืนของเมื่อวานที่ยังไม่เลิก (myToday เห็นเฉพาะกะที่เริ่มวันนี้ — คีย์ DTO เดิมคงไว้) ◂ */
+export async function myOvernightShift(actor: SelfActor, opts: Opts = {}): Promise<{ ok: true; shift: MyShift | null } | Fail> {
+  const me = await resolveSelf(actor);
+  if (!me) return no(SELF_TEXT.noEmployee);
+  const now = nowOf(opts);
+  const y = addDays(bkkDayKey(now), -1);
+  const e = (await ownEntries(me, y, y)).find((x) => x.crossesMidnight && shiftWindow(y, x).end.getTime() > now.getTime());
+  return { ok: true, shift: e ? { shiftName: e.shift.name, startMin: e.startMin, endMin: e.endMin, breakMin: e.breakMin, crossesMidnight: true, unitName: await unitNameOf(me.tenantId, e.unitId) } : null };
+}
+
 export type MyWeekEntry = { shiftName: string; startMin: number; endMin: number; crossesMidnight: boolean; unitName: string | null };
-export type MyWeekDay = { date: string; entries: MyWeekEntry[]; leave: { label: string; half: string | null } | null; holiday: string | null };
+/** HRAPI-10-FIX (F6) ▸ ใบลาหนึ่งใบที่ครอบวันนั้น: รออนุมัติหรืออนุมัติแล้ว · ครึ่งวัน · เป็นชั่วโมง ◂ */
+export type MyWeekLeave = { label: string; half: string | null; hours: number | null; status: string };
+export type MyWeekDay = { date: string; entries: MyWeekEntry[]; leave: { label: string; half: string | null; all: MyWeekLeave[] } | null; holiday: string | null }; // + all (F6) — label/half ของหน้าจอเหมือนเดิม
 export type MyWeek = { ok: true; weekStart: string; days: MyWeekDay[] };
 const mondayOf = (day: string): string => {
   const wd = new Date(`${day}T00:00:00Z`).getUTCDay(); // วันตามปฏิทิน (สตริงวันไทย) — ไม่ขึ้นกับโซนเครื่อง
   return addDays(day, -((wd + 6) % 7));
 };
+const leaveLabel = (l: { type: HrLeaveType; policy: { name: string } | null }): string => l.policy?.name ?? LEAVE_TYPE_TEXT[l.type] ?? LEAVE_TYPE_TEXT.OTHER;
+const leaveRank = (l: MyWeekLeave): number => (l.status === "APPROVED" ? 0 : 10) + (l.half === "PM" ? 2 : l.half === "AM" ? 1 : 0);
 export async function myWeek(actor: SelfActor, input: { week?: unknown } = {}, opts: Opts = {}): Promise<MyWeek | Fail> {
   const me = await resolveSelf(actor);
   if (!me) return no(SELF_TEXT.noEmployee);
@@ -250,7 +264,8 @@ export async function myWeek(actor: SelfActor, input: { week?: unknown } = {}, o
       entries: entries
         .filter((e) => dayOf(e.date) === d)
         .map((e) => ({ shiftName: e.shift.name, startMin: e.startMin, endMin: e.endMin, crossesMidnight: e.crossesMidnight, unitName: e.unitId ? (unitNames.get(e.unitId) ?? null) : null })),
-      leave: lv ? { label: lv.policy?.name ?? LEAVE_TYPE_TEXT[lv.type] ?? LEAVE_TYPE_TEXT.OTHER, half: pairDay ? null : (lv.halfDay ?? null) } : null, // HR LEAVE-3 ▸ W4 ◂
+      // HR LEAVE-3 ▸ W4 ◂ · HRAPI-10-FIX (F6) ▸ all = ทุกใบของวันนั้น (อนุมัติแล้วก่อน · เช้าก่อนบ่าย) ◂
+      leave: lv ? { label: leaveLabel(lv), half: pairDay ? null : (lv.halfDay ?? null), all: leaves.filter((l) => dayOf(l.fromDate) <= d && dayOf(l.toDate) >= d).map((l) => ({ label: leaveLabel(l), half: l.halfDay ?? null, hours: l.hours === null ? null : Number(l.hours), status: String(l.status) })).sort((a, b) => leaveRank(a) - leaveRank(b)) } : null,
       holiday: hols.find((h) => h.date === d)?.name ?? null,
     });
   }
@@ -306,7 +321,7 @@ export async function myRequests(actor: SelfActor, opts: Opts = {}): Promise<MyR
     }),
     myOtRequests(me.ctx, v),
     listMySwaps(me.ctx, v),
-    myCorrections(me.ctx, v, { now }),
+    myCorrections(me.ctx, v, { now, ownOnly: true }), // HRAPI-10-FIX (N1) ▸ เดิมใบที่ยื่นแทนคนอื่นกินเพดาน 200 แถวก่อนถูกกรองทิ้ง ◂
     db.hrPayAdjustment.findMany({
       where: { tenantId: me.tenantId, systemId: me.ctx.systemId, employeeId: me.employeeId, kind: "ADVANCE" },
       select: { id: true, periodKey: true, amountSatang: true, status: true, runId: true, requestedById: true, createdAt: true },
@@ -463,7 +478,8 @@ async function swapTargetsOf(me: Me, from: EntryRow, now: Date): Promise<MySwapT
       systemId: me.ctx.systemId,
       active: true,
       linkedUserId: { not: null },
-      NOT: [{ id: me.employeeId }, { employmentStatus: "ENDED" }],
+      NOT: [{ id: me.employeeId }],
+      AND: [{ OR: [{ employmentStatus: null }, { employmentStatus: { not: "ENDED" } }] }], // HRAPI-10-FIX (F7) ▸ สถานะว่าง = ยังทำงาน (แบบ judge.ts · swap.ts isEnded) — NOT ของ NULL ตัดแถวทิ้ง ◂
       OR: [{ unitId: from.unitId }, { units: { some: { unitId: from.unitId, fromDate: { lte: d }, OR: [{ toDate: null }, { toDate: { gte: d } }] } } }],
     },
     select: { id: true, name: true, position: true },
@@ -605,7 +621,7 @@ export async function selfRequestOt(actor: SelfActor, input: { date?: unknown; s
   if (!me) return no(SELF_TEXT.noEmployee);
   if (!me.active) return no(SELF_TEXT.inactive);
   // ไม่ส่ง employeeId ⇒ service หาพนักงานจากบัญชีเอง (ทางของตัวเอง)
-  return requestOt(me.ctx, viewerOf(me), { date: input?.date, start: input?.start, end: input?.end, reason: input?.reason }, { now: opts?.now });
+  return requestOt(me.ctx, viewerOf(me), { date: input?.date, start: input?.start, end: input?.end, reason: input?.reason }, { now: opts?.now, check: opts?.check });
 }
 
 export async function selfCancelOt(actor: SelfActor, otId: unknown) {
@@ -667,7 +683,7 @@ export async function selfRequestCorrection(
   if (!me) return no(SELF_TEXT.noEmployee);
   if (!me.active) return no(SELF_TEXT.inactive);
   // ทางของตัวเอง (ไม่ส่ง employeeId) — service ตรวจว่าแถวที่ขอแก้เป็นของพนักงานคนนี้เอง
-  return requestCorrection(me.ctx, viewerOf(me), { action: input?.action, attendanceId: input?.attendanceId, kind: input?.kind, at: input?.at, reason: input?.reason }, { now: opts?.now });
+  return requestCorrection(me.ctx, viewerOf(me), { action: input?.action, attendanceId: input?.attendanceId, kind: input?.kind, at: input?.at, reason: input?.reason }, { now: opts?.now, check: opts?.check });
 }
 
 export async function selfCancelCorrection(actor: SelfActor, correctionId: unknown) {

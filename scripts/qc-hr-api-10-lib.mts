@@ -35,8 +35,7 @@ export async function world(P: Any, fx: Any, M: Mods, tag: string, suite: string
     S: E.eS as string, O: E.eOwn as string, M: await emp(sA, "มานะ", { linkedUserId: W.M!.id }), P: await emp(sA, "ปรีดา", { linkedUserId: W.P!.id }), X: await emp(sA, "เอ็กซ์", { linkedUserId: W.X!.id, status: "ENDED", active: false }),
     D: await emp(sA, "ดวง", { linkedUserId: W.D!.id }), D2: await emp(sA2, "ดวงสอง", {}), Z: await emp(sA2, "ซีต้า", { linkedUserId: W.Z!.id }),
   };
-  // หน้าจอหาเพื่อนรับกะด้วย NOT employmentStatus = ENDED — แถวที่สถานะว่าง (NULL) ไม่ติดมาด้วย (ช่องโหว่ของ self.ts swapTargetsOf · รายงานใน hrapi-10.md)
-  await P.hrEmployee.updateMany({ where: { id: { in: [e.S, e.O] } }, data: { employmentStatus: "ACTIVE" } });
+  // e.S และ e.O คงสถานะว่าง (NULL — พนักงานก่อน backfill): ต้องใช้ทุกงานของตัวเองและเป็นคนรับกะได้เหมือน ACTIVE (F7)
   const X = PII(tag);
   await P.hrEmployee.update({ where: { id: e.S }, data: { nationalId: X.nid, phone: X.phone, email: X.email, addressLine: X.addr, bankName: "KBank", bankAccountNo: X.bank, bankAccountName: X.bank, birthDate: new Date("1991-01-01T00:00:00Z") } });
   for (const id of [e.S, e.O, e.M, e.P]) await P.hrSalaryProfile.create({ data: { ...base, employeeId: id, payType: "MONTHLY", baseSalarySatang: 3_000_000 } });
