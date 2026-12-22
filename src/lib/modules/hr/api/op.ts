@@ -15,13 +15,13 @@ import { ENVELOPE, unwrapEnvelope, type ApiEnvelope } from "@/lib/api/respond";
 import { HR_SELF_ACTION, hrPersonCanOp, hrScopeNeedsPersonKeys, isHrPayKey, type HrApiOp, type HrOpMeta } from "./access";
 import { assertHrActor, assertHrSelf, assertHrWriteBody, bindHrOp, hrActorVia, hrExpectedUnread, hrPersonOf } from "./actor";
 import { isPrivateContentKey } from "./card";
-import { hrChannelRefusal, hrPersonForbidden, hrResultRefusal, hrScopeMissing } from "./http-errors";
+import { hrChannelRefusal, hrPersonForbidden, hrResultRefusal, hrScopeMissing, hrValidation } from "./http-errors";
 import { neverExposable, stripBlocked } from "./output";
 
 export type { ApiOp, ApiOpCtx, ApiOpKind, ApiMethod, ApiRateKind } from "@/lib/api/op";
 export { allBranches, gates, HR_SELF_ACTION, ownerOnly, payView } from "./access";
 export type { HrApiOp, HrBasis, HrChannel, HrOpMeta, HrPrivate, HrTarget, HrTargetCtx } from "./access";
-export { bahtTh, change, line, privateLine, type HrCardLine } from "./card";
+export { bahtTh, change, line, privateLine, typed, type HrCardLine } from "./card";
 
 type HrOpDefinition<S extends ZodType | undefined> = Omit<Parameters<typeof defineOp<S>>[0], "module" | "auditAction"> & {
   /** การอ่านไม่ระบุได้: ช่องทาง = `rest+tool` เมื่อมี `tool` · `rest` เมื่อไม่มี — งานเขียนต้องระบุ `channel` + `tier` เอง */
@@ -170,6 +170,8 @@ export function defineHrOp<S extends ZodType | undefined = undefined>(def: HrOpD
         for (const s of hr.needs) if (!actor.can(s)) throw hrScopeMissing(s);
       } else if (!hrPersonCanOp(hrPersonOf(actor), gate)) throw hrPersonForbidden();
       if (hr.person) await assertHrSelf(actor);
+      const badParam = Object.entries(ctx.params ?? {}).find(([, v]) => !HR_ID_RE.test(String(v)));
+      if (badParam) throw hrValidation(`${badParam[0]} ใน path ไม่ถูกต้อง`, `The path parameter ${badParam[0]} is not a valid id.`, badParam[0]);
       bindHrOp(actor, def.id);
       const out = finish(await inner(ctx), hr.exposes ?? []);
       // ประกาศยอดที่คนเห็นไว้แต่ handler ไม่ได้ส่งต่อให้บริการ = บั๊กของผู้สร้าง op — ข้อสอบต้องแดง (production: งานเขียนเสร็จไปแล้ว ห้ามตอบว่าล้ม)
@@ -182,6 +184,10 @@ export function defineHrOp<S extends ZodType | undefined = undefined>(def: HrOpD
 
 /** ctx ของ handler ที่รู้ชนิด input แล้ว */
 export type HrOpCtx<T> = ApiOpCtx<T>;
+
+/** รหัสของทุก op ทั้งใน input และใน path (สะพานเครื่องมือใช้รูปเดียวกัน) — ช่องว่างหรือรหัสที่ตัดแล้วว่าง ต้องไม่กลายเป็น "ทั้งร้าน" (HRAPI-5-FIX · F2) */
+const HR_ID_RE = /^[\w.-]{1,64}$/;
+export const HR_ID = z.string().regex(HR_ID_RE, { message: "รหัสไม่ถูกต้อง" });
 
 // ── ช่องวันที่ของทุก op (มติรอบแก้ ข้อ 3): ต้องเป็นวันที่มีจริงในปฏิทิน ปี 2000–2600 — ไม่มีทางไปถึง "ค่าปริยาย = วันนี้" ของตัวอ่าน ──
 const YEAR_MIN = 2000;

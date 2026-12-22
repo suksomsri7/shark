@@ -69,6 +69,9 @@ export async function punchFor(ctx: LookupCtx, v: HrViewer, employeeId: string, 
   }
   return null;
 }
+/** การลงเวลาที่ยังมีผลของพนักงานในวันนั้น — ให้การเสนอ "เพิ่มเวลาที่ขาด" รู้ว่ามีคนเพิ่ม/แก้ไปแล้วระหว่างรอยืนยัน */
+export const punchesOn = async (ctx: LookupCtx, v: HrViewer, employeeId: string, day: string): Promise<string[]> =>
+  (await correctablePunches(ctx, v, { employeeIds: [employeeId], from: day, to: day })).map((p) => `${p.id}:${p.kind}:${new Date(p.at).toISOString()}`).sort();
 export async function correctionLite(ctx: LookupCtx, id: string) {
   return tenantDb(ctx).hrTimeCorrection.findFirst({
     where: { id },

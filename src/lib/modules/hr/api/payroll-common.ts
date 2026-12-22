@@ -1,5 +1,4 @@
 // payroll-common.ts — ของร่วมของ op เงินเดือน (ใบ HRAPI-6): ด่านของคน · คำปฏิเสธของตัวห่อ → HTTP · ชื่อพนักงาน · พนักงานในขอบเขตค่าจ้าง
-import { z } from "zod";
 import type { ApiActor } from "@/lib/api/actor";
 import { tenantDb } from "@/lib/core/db";
 import { bankGateOf } from "../bank-files/service";
@@ -10,13 +9,14 @@ import { canReadWorkEntries } from "../work-entries";
 import { payView, type HrOpMeta, type HrViewer } from "./access";
 import { hrCan, hrPersonOf } from "./actor";
 import { hrForbidden, hrNotFound, hrResultRefusal } from "./http-errors";
+import { HR_ID } from "./op";
 import { badCursor } from "./paging";
 import type { NameOf } from "./serialize-payroll";
 
 export const PAY_TEST = "qc-hr-api-6";
 /** scope ของคีย์สำหรับการอ่านทุกตัวในใบนี้ (ชุด hr-payroll-manage — ยินยอม + มีวันหมดอายุ) */
 export const PAY_SCOPE = "hr.payrun.read";
-export const ID = z.string().min(1).max(64);
+export const ID = HR_ID;
 
 /** ด่านของหน้า /hr/payroll ต่อส่วน — `money: true` ทุกตัว: คนใช้ได้เฉพาะแชทส่วนตัว */
 export const PAY_VIEWER = { personKeys: ["hr.payroll.read"], personGate: payView, money: true } as const satisfies Partial<HrOpMeta>;

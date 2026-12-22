@@ -19,12 +19,12 @@ card|every input field changes the card (person and key)
 const CHECKS = [
   ...IDS.flatMap((id) => GENERIC.map((l) => { const [k, t] = l.split("|"); return [`API2-${id}.${k}`, "HRAPI-2", "CRITICAL" as Sev, "GREEN" as Base, `${id}: ${t}`] as const; })),
   ...`
-S1|C|[pure] 12 ops: tier 1, rest+tool, scope hr.roster.write / hr.time.write only, personKeys declared · corrections.create also needs hr.time.decide · leaves.cancel also needs both leave scopes · no swaps.create
+S1|C|[pure] ORACLE-EDIT (HRAPI-5-FIX · HRAPI-24-FIX · HRAPI-INT) 12 ops: tier 1, rest+tool, scope hr.roster.write / hr.time.write only, personKeys declared · corrections.create = tier 3, tool only, basis + declared risk, no extra scope · leaves.cancel also needs both leave scopes · no swaps.create
 R1|C|[db] roster state: past day, duplicate, archived shift, half a time pair, 32 days, same week, past week = refused with a stable code, nothing written
 R2|C|[db] move or delete of a published entry: becomes unpublished / disappears, no publish event, no notice · open swap request cancelled and announced on the card
 R3|C|[db] entry changed after proposing = FAILED stale, not written · working-hour warnings come back (REST) and appear after confirming, they do not block
 R4|C|[db] MANAGER of one branch: generate and copy without unitId touch only that branch
-C1|C|[db] correction: key (owner) = APPROVED and the punch is changed at once; key without hr.time.decide = 403 · confirmed by a MANAGER = PENDING, punches untouched · CHANGE and VOID keep the old row voided
+C1|C|[db] ORACLE-EDIT (HRAPI-5-FIX) correction by a key: REST = 403 human_confirmation_required and no punch moves · proposed through the tool = still nothing · the owner confirms = APPROVED, punch changed · confirmed by a MANAGER = PENDING, punches untouched · CHANGE and VOID keep the old row voided · punch changed after proposing = FAILED
 C2|C|[db] correction refusals: approved payroll month, future, 36 days back, wrong order, wrong field for the action = error, nothing written · punch of another employee = 404
 O1|C|[db] overtime refusals: overlap, too late, no pay rate, outside employment = error, nothing written · STAFF without hr.payadjust.request refused · warnWeek after 36 h
 D1|C|[db] cancel of a decided or already cancelled request (correction, overtime, leave) = 409 with code ALREADY_DECIDED, never done · confirm after someone decided = FAILED
@@ -68,8 +68,8 @@ const deepKeys = (v: Any): string[] => (Array.isArray(v) ? v.flatMap(deepKeys) :
 function statics(): void {
   const mine = IDS.map(op) as Any[];
   ck("S1", {
-    all: mine.every(Boolean) && mine.every((o) => o.hr.tier === 1 && o.hr.channel === "rest+tool" && o.kind === "write" && o.hr.personKeys?.length && ["hr.roster.write", "hr.time.write"].includes(o.action)),
-    needs: mine.filter((o) => o.hr.needs.length).map((o) => `${o.id}:${o.hr.needs}`).join() === "corrections.create:hr.time.decide,leaves.cancel:hr.leave.request,hr.leave.decide", // ORACLE-EDIT (HRAPI-24-FIX · F3) ◂
+    all: mine.every(Boolean) && mine.every((o) => (o.id === "corrections.create" ? o.hr.tier === 3 && o.hr.channel === "tool" && typeof o.hr.basis === "function" && !!o.hr.risk : o.hr.tier === 1 && o.hr.channel === "rest+tool") && o.kind === "write" && o.hr.personKeys?.length && ["hr.roster.write", "hr.time.write"].includes(o.action)),
+    needs: mine.filter((o) => o.hr.needs.length).map((o) => `${o.id}:${o.hr.needs}`).join() === "leaves.cancel:hr.leave.request,hr.leave.decide", // ORACLE-EDIT (HRAPI-INT) ◂
     absent: !op("swaps.create"), ascii: mine.every((o) => /^[\x20-\x7e]+$/.test(o.summary)),
   });
 }
@@ -245,8 +245,20 @@ async function db(): Promise<void> {
     const K = await key(id, FULL);
     const [M1, M2] = c.explicit ? [W.mgrK, W.mgrK2] : [W.mgr, W.mgr2];
     const args = (m: M) => ({ ...(m.p ?? {}), ...(m.b ?? {}) });
-    // rest
-    {
+    // rest — a tool-only op (ORACLE-EDIT HRAPI-5-FIX): the key is refused, its proposal confirmed by the owner writes what the screen writes
+    if (o.hr.channel === "tool") {
+      const m = await c.make(U.owner, u1);
+      const t = await c.make(U.owner, u1);
+      await c.twin(t);
+      const s0 = await snap();
+      const r = await rest(o.method, pathOf(o, m), K, m.b ?? {});
+      const p = await tool(K, o.tool.name, args(m));
+      const s1 = await snap();
+      const yes = await confirm(U.owner, p.proposalId ?? "");
+      const [mine, screen, s2] = [await c.rows(m), await c.rows(t), await snap()];
+      const again = await confirm(U.owner, p.proposalId ?? "");
+      ck(`${id}.rest`, { refused: r.code === "403:human_confirmation_required", hint: r.hint.includes(o.tool.name), nothing: s0 === s1, yes: yes.ok && s2 !== s1, same: canon(mine) === canon(screen), once: !again.ok && (await snap()) === s2 }, `${r.code} ${JSON.stringify([p, yes, again]).slice(0, 300)} | ${canon(mine).slice(0, 500)} | ${canon(screen).slice(0, 500)}`);
+    } else {
       const m = await c.make(U.owner, u1);
       const t = await c.make(U.owner, u1);
       await c.twin(t);
@@ -263,8 +275,9 @@ async function db(): Promise<void> {
       const s0 = await snap();
       const no = await rest(o.method, pathOf(o, m), KR, m.b ?? {});
       const out: Any[] = [];
-      for (const x of f) out.push(await rest(o.method, pathOf(o, x), K, x.b ?? {}));
-      ck(`${id}.deny`, { scope: no.code === "403:scope_missing", nf: out.every((x) => x.code === "404:not_found"), bytes: new Set(out.map((x) => canon(x.err))).size === 1, none: (await snap()) === s0 }, `${no.code} ${out.map((x) => `${x.code} ${x.hint}`).join()}`);
+      const viaTool = o.hr.channel === "tool";
+      for (const x of f) out.push(viaTool ? { code: "tool", hint: "", err: await tool(K, o.tool.name, args(x)) } : await rest(o.method, pathOf(o, x), K, x.b ?? {}));
+      ck(`${id}.deny`, { scope: no.code === "403:scope_missing", nf: out.every((x) => (viaTool ? isErr(x.err) : x.code === "404:not_found")), bytes: new Set(out.map((x) => canon(x.err))).size === 1, none: (await snap()) === s0 }, `${no.code} ${out.map((x) => `${x.code} ${x.hint}`).join()}`);
     }
     // tool: propose → no right / no branch → right again → replay (real refusals: the proposer's own card after losing the right, and a shared room for the other manager)
     {
@@ -377,26 +390,43 @@ async function db(): Promise<void> {
     const e = await emp();
     const [pin, pout] = [await punch(e, "IN", `${yest(3)}T09:00`), await punch(e, "OUT", `${yest(3)}T17:00`)];
     const live = async () => ((await P.hrAttendance.findMany({ where: { employeeId: e }, orderBy: { at: "asc" } })) as Any[]).map((x) => `${x.kind}${new Date(x.at.getTime() + 7 * 3_600_000).toISOString().slice(11, 16)}${x.voidedAt ? "x" : ""}`).join();
-    const chg = await rest("POST", "/corrections", K, { employeeId: e, action: "CHANGE", attendanceId: pin, at: `${yest(3)}T08:30`, requestNote: "นาฬิกาเสีย" });
+    const viaKey = async (b: Any) => {
+      const x = { employeeId: e, requestNote: "ทดสอบแก้เวลา", ...b };
+      const [l0, direct, prop1] = [await live(), await rest("POST", "/corrections", K, x), await tool(K, "hr_corrections_create", x)];
+      const still = (await live()) === l0 && (await P.hrTimeCorrection.count({ where: { employeeId: e, status: { not: "PENDING" } } }));
+      return { direct: direct.code, still, id: prop1.proposalId as string, err: prop1.error };
+    };
+    const c1 = await viaKey({ action: "CHANGE", attendanceId: pin, at: `${yest(3)}T08:30` });
+    const c1b = await viaKey({ action: "CHANGE", attendanceId: pin, at: `${yest(3)}T08:40` }); // confirmed after the first one: the punch it was about is gone
+    const y1 = await confirm(U.owner, c1.id);
     const l1 = await live();
-    const vd = await rest("POST", "/corrections", K, { employeeId: e, action: "VOID", attendanceId: pout, requestNote: "ลงผิดคน" });
+    const y1b = await confirm(U.owner, c1b.id);
+    const l1b = await live();
+    const c2 = await viaKey({ action: "VOID", attendanceId: pout });
+    const y2 = await confirm(U.owner, c2.id);
     const l2 = await live();
-    const only = await key("nodecide", [...HR_READ, "hr.time.write"]);
-    const nd = await rest("POST", "/corrections", only, { employeeId: e, action: "ADD", kind: "OUT", at: `${yest(3)}T17:30`, requestNote: "ลืมออก" });
-    const ndT = await tool(only, "hr_corrections_create", { employeeId: e, action: "ADD", kind: "OUT", at: `${yest(3)}T17:30`, requestNote: "ลืมออก" });
+    const keyDone = ((await P.hrTimeCorrection.findMany({ where: { employeeId: e } })) as Any[]).map((x) => x.status).join();
     const p = await tool(W.mgr, "hr_corrections_create", { employeeId: e, action: "ADD", kind: "OUT", at: `${yest(3)}T17:30`, requestNote: "ลืมออก" });
     const r = await confirm(W.mgr, p.proposalId);
     const pend = (await P.hrTimeCorrection.findMany({ where: { employeeId: e, status: "PENDING" } })) as Any[];
-    ck("C1", { change: chg.st === 200 && chg.data.status === "APPROVED" && l1 === "IN08:30,IN09:00x,OUT17:00", void: vd.data?.status === "APPROVED" && l2 === "IN08:30,IN09:00x,OUT17:00x", decide: nd.code === "403:scope_missing" && isErr(ndT), mgr: r.ok && /รออนุมัติ/.test(r.note) && pend.length === 1 && pend[0].requestedByUserId === W.mgr.id && (await live()) === l2, card: /แก้เวลาทันที/.test(p.summary) }, JSON.stringify([chg, l1, vd, l2, nd.code, ndT, r]).slice(0, 900));
+    ck("C1", { direct: [c1, c1b, c2].every((x) => x.direct === "403:human_confirmation_required" && x.still !== false && !!x.id), change: y1.ok && /มีผลทันที/.test(y1.note) && l1 === "IN08:30,IN09:00x,OUT17:00", stale: !y1b.ok && l1b === l1 && (await prop(c1b.id)).status === "FAILED", void: y2.ok && l2 === "IN08:30,IN09:00x,OUT17:00x", both: keyDone === "APPROVED,APPROVED", mgr: r.ok && /รออนุมัติ/.test(r.note) && pend.length === 1 && pend[0].requestedByUserId === W.mgr.id && (await live()) === l2, card: /แก้เวลาทันที/.test(p.summary) }, JSON.stringify([c1, y1, l1, c1b, y1b, c2, y2, l2, keyDone, r]).slice(0, 900));
     const f = await emp();
     const old = await punch(f, "IN", `${yest(40)}T09:00`);
     const paidDay = `${addDay(`${today.slice(0, 7)}-01`, -1)}`; // last day of the previous month
     await P.hrPayrollRun.create({ data: { tenantId: TA, systemId: sA, periodKey: paidDay.slice(0, 7), payDate: new Date(), status: "APPROVED" } });
     const s0 = await snap();
-    const post = (b: Any) => rest("POST", "/corrections", K2, { employeeId: f, action: "ADD", kind: "IN", at: `${yest()}T09:00`, requestNote: "ทดสอบ", ...b });
-    const v = { paid: await post({ at: `${paidDay}T09:00` }), future: await post({ at: `${addDay(today, 1)}T09:00` }), order: await post({ kind: "OUT" }), noKind: await post({ kind: undefined }), extra: await post({ attendanceId: old }), short: await post({ requestNote: "ก" }), foreign: await post({ action: "VOID", kind: undefined, at: undefined, attendanceId: pin }), bad: await post({ at: "2026-02-31T09:00" }), tooOld: await post({ action: "VOID", kind: undefined, at: undefined, attendanceId: old }) };
+    /** refused while proposing, or by the service when the owner confirms: the reason, never a write */
+    const post = async (b: Any) => {
+      const p2 = await tool(K2, "hr_corrections_create", { employeeId: f, action: "ADD", kind: "IN", at: `${yest()}T09:00`, requestNote: "ทดสอบ", ...b });
+      if (isErr(p2)) return { at: "propose", th: String(p2.error) };
+      const c2 = await confirm(U.owner, p2.proposalId ?? "");
+      return { at: c2.ok ? "WRITTEN" : "confirm", th: String(c2.note), st: (await prop(p2.proposalId ?? ""))?.status };
+    };
+    const TX = ((await import("@/lib/modules/hr/correction-rules")) as Any).CORRECTION_TEXT;
+    const v = { paid: await post({ at: `${paidDay}T09:00` }), future: await post({ at: `${addDay(today, 1)}T09:00` }), order: await post({ kind: "OUT" }), noKind: await post({ kind: undefined }), extra: await post({ attendanceId: old }), short: await post({ requestNote: "ก" }), foreign: await post({ action: "VOID", kind: undefined, at: undefined, attendanceId: pin }), bad: await post({ at: "2026-02-31T09:00" }), tooOld: await post({ action: "VOID", kind: undefined, at: undefined, attendanceId: old }) } as Record<string, Any>;
     const within = Date.parse(paidDay) >= Date.parse(yest(35)); // the previous month's last day is always inside 35 days
-    ck("C2", { paid: within && v.paid.code === "409:state_conflict" && hint(v.paid, "PAYROLL_LOCKED"), future: hint(v.future, "FUTURE"), order: hint(v.order, "ORDER"), shape: [v.noKind, v.extra, v.short, v.bad].every((x) => x.code === "422:validation"), foreign: v.foreign.code === "404:not_found", old: hint(v.tooOld, "TOO_OLD"), none: (await snap()) === s0 }, JSON.stringify(Object.entries(v).map(([k, x]) => `${k} ${x.code} ${x.hint}`)));
+    const said = (x: Any, t: string) => x.at === "confirm" && x.st === "FAILED" && x.th.includes(t);
+    ck("C2", { paid: within && (said(v.paid, TX.period) || said(v.paid, TX.paid)), future: said(v.future, TX.future), order: said(v.order, TX.order), shape: [v.noKind, v.extra, v.short, v.bad, v.foreign].every((x) => x.at === "propose"), old: v.tooOld.at !== "WRITTEN", none: (await snap()) === s0 }, JSON.stringify(Object.entries(v).map(([k, x]) => `${k} ${x.at} ${x.th}`)));
   }
   // ── O1 ──
   {
@@ -483,7 +513,9 @@ async function db(): Promise<void> {
     const day = `${yest()}T09:05`;
     const [e1, e2, e3] = [await emp(), await emp(), await emp()];
     await pay(e2);
-    const x = [await rest("POST", "/corrections", K2, { employeeId: e1, action: "ADD", kind: "IN", at: day, requestNote: secret }), await rest("POST", "/ot-requests", K2, { employeeId: e2, date: addDay(today, 2), start: "18:00", end: "20:00", requestNote: secret })];
+    const own = await tool(U.owner, "hr_corrections_create", { employeeId: e1, action: "ADD", kind: "IN", at: day, requestNote: secret });
+    const oc = await confirm(U.owner, own.proposalId ?? "");
+    const x = [await rest("POST", "/ot-requests", K2, { employeeId: e2, date: addDay(today, 2), start: "18:00", end: "20:00", requestNote: secret })];
     const viaKey = await mcp(K2, "tools/call", { name: "hr_corrections_create", arguments: { employeeId: e3, action: "ADD", kind: "IN", at: day, requestNote: secret } });
     const kp = viaKey?.structuredContent?.proposalId;
     const kc = await confirm(U.owner, kp ?? "");
@@ -491,7 +523,7 @@ async function db(): Promise<void> {
     const has = (v: unknown) => JSON.stringify(v).includes(secret);
     const logs = { audit: await P.auditLog.findMany({ where: { tenantId: TA } }), act: await P.aiActionLog.findMany({ where: { tenantId: TA } }), mcp: await P.mcpCallLog.findMany({ where: { tenantId: TA } }), card: [(await prop(kp ?? ""))?.summary] } as Record<string, Any[]>;
     const keys = new Set(OUT.flatMap((s) => { const j = J(s); return [...deepKeys(j.data), ...deepKeys(j.error === undefined ? j : null)]; }));
-    ck("F1", { sent: x.every((r) => r.st === 200) && kc.ok && stored.length === 3, answers: !OUT.some((s) => s.includes(secret)), audit: logs.audit!.length > 0 && !has(logs.audit), act: !has(logs.act), mcp: logs.mcp!.length > 0 && !has(logs.mcp), card: /มีข้อความ \d+/.test(String(logs.card![0])) && !has(logs.card), keys: ![...keys].some((k) => FORBIDDEN.test(k)), secrets: !OUT.some((s) => Object.values(S.SEC as Record<string, string>).some((v) => s.includes(v))) }, `${x.map((r) => `${r.code} ${r.err?.message_th ?? ""}`).join()} ${kc.note} ${stored.length} ${[...keys].filter((k) => FORBIDDEN.test(k)).join()}`);
+    ck("F1", { sent: x.every((r) => r.st === 200) && oc.ok && kc.ok && stored.length === 3, answers: !OUT.some((s) => s.includes(secret)), audit: logs.audit!.length > 0 && !has(logs.audit), act: !has(logs.act), mcp: logs.mcp!.length > 0 && !has(logs.mcp), card: /มีข้อความ \d+/.test(String(logs.card![0])) && !has(logs.card), keys: ![...keys].some((k) => FORBIDDEN.test(k)), secrets: !OUT.some((s) => Object.values(S.SEC as Record<string, string>).some((v) => s.includes(v))) }, `${x.map((r) => `${r.code} ${r.err?.message_th ?? ""}`).join()} ${kc.note} ${stored.length} ${[...keys].filter((k) => FORBIDDEN.test(k)).join()}`);
   }
 }
 

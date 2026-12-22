@@ -1,16 +1,16 @@
 // ops/requests-write.ts — ยื่น/ยกเลิกคำขอประจำวัน: แก้เวลา · โอที · ยกเลิกใบลา (ใบ HRAPI-2 · A13 A16 O2 O5 L6)
 //   บริการเดียวกับหน้าจอ (correction.ts · ot.ts · service.ts cancelLeave) — ตรวจสิทธิ์/สาขา/สถานะเองทั้งหมด
-//   🔴 คำขอแก้เวลาที่ "เจ้าของร้าน" ยื่น = ใช้ผลทันที (มติ Q4 ของ H2.6) และคีย์ API = เจ้าของร้านผู้ออกคีย์ ⇒ คีย์ต้องถือ hr.time.decide ด้วย
+//   🔴 คำขอแก้เวลาที่ "เจ้าของร้าน" ยื่น = ใช้ผลทันที (มติ Q4 ของ H2.6) และคีย์ API = เจ้าของร้านผู้ออกคีย์ ⇒ คีย์ยื่นตรงไม่ได้ ต้องให้คนกดยืนยัน (tier 3 · HRAPI-5-FIX)
 //   ยกเลิกได้เฉพาะคำขอที่ผู้กระทำยื่นเองหรือเป็นของเขาเอง — ของคนอื่น = ไม่พบ
 //   ข้อความเหตุผลรับเข้าอย่างเดียว (requestNote) ไม่ส่งกลับ ไม่ขึ้นการ์ด · สลับกะไม่อยู่ที่นี่: ยื่นแทนไม่ได้ (swap.ts Q4) ⇒ เป็นงานของตัวพนักงานเอง
 import { z } from "zod";
 import { formatThaiDateFull, formatThaiDateTimeFull } from "@/lib/ui/date";
 import { hrOpViewer } from "../actor";
 import { hrConfirmFirst, hrForbidden } from "../http-errors";
-import { change, defineHrOp, HR_DAY, isRealDay, line, privateLine, type HrApiOp, type HrTargetCtx } from "../op";
+import { change, defineHrOp, HR_DAY, HR_ID, isRealDay, line, privateLine, type HrApiOp, type HrTargetCtx } from "../op";
 import type { HrTarget, HrViewer } from "../access";
 import { serializeCancelled, serializeOtFiled, serializeRequestFiled } from "../serialize-write";
-import { correctionLite, coversEmployeeOn, employeeLabel, employeeLite, leaveLite, otRequestLite, punchFor } from "../write-lookup";
+import { correctionLite, coversEmployeeOn, employeeLabel, employeeLite, leaveLite, otRequestLite, punchesOn, punchFor } from "../write-lookup";
 import { notPossible, writeRefusal, type RefusalTable } from "../write-refusal";
 import { cancelCorrection, requestCorrection } from "../../correction";
 import { CORRECTION_ACTIONS, CORRECTION_RULES, CORRECTION_TEXT as C, PUNCH_KINDS } from "../../correction-rules";
@@ -21,7 +21,7 @@ import { bkkDayKey } from "../../time-rules";
 import thMessages from "@/messages/th/common.json"; // ตารางผลของ cancelLeave = คีย์ hr.leave.cancelMsg (ตารางเดียวกับ cancelLeaveAction)
 
 const TEST = "qc-hr-api-2";
-const ID = z.string().min(1).max(64);
+const ID = HR_ID;
 const SCOPE = "hr.time.write";
 const ctxOf = (a: HrTargetCtx["actor"]) => ({ tenantId: a.tenantId, systemId: a.systemId });
 const NOTE_MAX = CORRECTION_RULES.REASON_MAX;
@@ -71,13 +71,13 @@ const correctionsCreate = defineHrOp({
   path: "/corrections",
   kind: "write",
   action: SCOPE,
-  summary: "File a time correction for an employee: ADD, CHANGE or VOID one punch. When the acting person is the shop owner the correction takes effect at once (status APPROVED), exactly as in the app; an API key acts as the owner who issued it, so a key always corrects the time directly and therefore also needs hr.time.decide. Filed by a manager it stays PENDING for approval. Months with an approved payroll are refused.",
+  summary: "File a time correction for an employee: ADD, CHANGE or VOID one punch. A person must confirm it, because worked time decides pay: an API key can only propose it with the MCP tool. When the shop owner confirms, the correction takes effect at once (status APPROVED), exactly as in the app; confirmed by a manager it stays PENDING for approval. Months with an approved payroll are refused.",
   label: "ยื่นแก้เวลาแทนพนักงาน",
   tool: { name: "hr_corrections_create", skill: "hr_time", hint: "Ask the user why; put it in requestNote." },
   hr: {
-    channel: "rest+tool",
-    tier: 1,
-    needs: ["hr.time.decide"],
+    channel: "tool",
+    tier: 3,
+    risk: { level: "NORMAL", reason: "แก้เวลาผิดยื่นแก้ซ้ำได้ และเดือนที่อนุมัติเงินเดือนแล้วบริการปฏิเสธเอง" },
     private: true, // เหตุผล (requestNote) เป็นเรื่องของพนักงาน
     personKeys: ["hr.employee.create"], // correction-actions.ts keyGate
     target: async (c) => {
@@ -100,8 +100,15 @@ const correctionsCreate = defineHrOp({
         ...(i.attendanceId ? [line("attendanceId", "รายการเดิม", p ? `${KIND_TH[String(p.kind)] ?? p.kind} ${was}` : "ไม่พบ")] : []),
         ...(i.at ? [was ? change("at", "เวลา", was, formatThaiDateTimeFull(bkkAt(String(i.at)))) : line("at", "เวลา", formatThaiDateTimeFull(bkkAt(String(i.at))))] : []),
         privateLine("requestNote", "เหตุผล", i.requestNote),
-        line([], "ผล", "เจ้าของร้านเป็นผู้กดยืนยัน = แก้เวลาทันที · ผู้อื่นกด = รออนุมัติ"),
+        line([], "ผล", "เจ้าของร้านเป็นผู้กดยืนยัน = แก้เวลาทันที · ผู้อื่นกด = รออนุมัติ — มีผลกับชั่วโมงทำงานและเงินของงวดที่ยังไม่อนุมัติ"),
       ];
+    },
+    basis: async (c) => {
+      const v = await hrOpViewer(c.actor);
+      const e = String(c.input.employeeId);
+      if (!c.input.attendanceId) return (await punchesOn(c.ctx, v, e, dayOfAt(c.input.at) ?? "")).join("|") || "ไม่มีการลงเวลา";
+      const p = await punchFor(c.ctx, v, e, String(c.input.attendanceId), dayOfAt(c.input.at));
+      return p ? `${p.id}:${p.kind}:${new Date(p.at).toISOString()}` : "ไม่พบ";
     },
     doneTh: (d) => ((d as { status?: unknown }).status === "APPROVED" ? "แก้เวลาแล้ว — เจ้าของร้านเป็นผู้ยื่น จึงมีผลทันที" : "ยื่นแก้เวลาแล้ว — รออนุมัติ"),
   },
@@ -139,7 +146,7 @@ const correctionsCancel = defineHrOp({
   path: "/corrections/{correctionId}/cancel",
   kind: "write",
   action: SCOPE,
-  summary: "Cancel a time correction that is still PENDING. Only the person who filed it, or the employee it belongs to, can cancel; anything else answers 404. An API key acts as the shop owner who issued it, and the owner's own corrections are applied at once, so for a key this only covers a correction someone else filed for the owner.",
+  summary: "Cancel a time correction that is still PENDING. Only the person who filed it, or the employee it belongs to, can cancel; anything else answers 404. An API key acts as the shop owner who issued it, and corrections the owner confirms are applied at once, so for a key this only covers a correction someone else filed for the owner.",
   label: "ยกเลิกคำขอแก้เวลา",
   tool: { name: "hr_corrections_cancel", skill: "hr_time" },
   hr: {

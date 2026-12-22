@@ -37,8 +37,9 @@ export const TOOL_OF: Record<string, string> = {
   "attendance.day": "hr_attendance_day", "attendance.month": "hr_attendance_month", "leavePolicies.list": "hr_leave_policies_list", "leaves.list": "hr_leaves_list",
   "leaveBalances.list": "hr_leave_balances_list", "leaves.create": "hr_leaves_create", "reports.get": "hr_reports_get", "payslips.history": "hr_payslips_history", "payslips.get": "hr_payslips_get",
 };
+/** ORACLE-EDIT (HRAPI-5-FIX · controller ruling): the word clock/punch in a path is no longer the test — punch-creating services may not be used (hr-api-ratchet punchServiceUse · fitness F13.25 · S8) ◂ */
 /** R3 — setting a PIN · kiosk/GPS/POS clocking · issuing keys · LINE link code · leave attachment · full national id switch */
-const NEVER: RegExp[] = [/^(POST|PUT|PATCH) .*\bpins?\b/i, /kiosk|\bgps\b/i, /\/(clock|punch)(\/|\b)/i, /^(POST|PUT|PATCH) \S*api-?keys?(\s|$)/i, /link-?code/i, /attachment/i, /full-?id|national/i];
+const NEVER: RegExp[] = [/^(POST|PUT|PATCH) .*\bpins?\b/i, /kiosk|\bgps\b/i, /^(POST|PUT|PATCH) \S*api-?keys?(\s|$)/i, /link-?code/i, /attachment/i, /full-?id|national/i];
 export const neverHit = (o: { method: string; path: string; id: string; tool?: { name: string } }): boolean => NEVER.some((re) => re.test(`${o.method} ${o.path} ${o.id} ${o.tool?.name ?? ""}`));
 export const REPORT_SCOPE = (r: string) => (r === "time" || r === "ot" ? "hr.roster.read" : r === "leave" ? "hr.leave.read" : "hr.payroll.read");
 export const REPORTS8 = ["time", "ot", "leave", "payroll-month", "payroll-year", "wages", "tax-month", "tax-year"];

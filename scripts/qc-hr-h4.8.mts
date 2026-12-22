@@ -5,7 +5,7 @@
 // Tenants qc-hr-h48-<stamp> (+ -b) · data dated 2026-06 (past) / 2031 (future leaves) · SKIP while hr/api/registry.ts is absent (QC_FORCE=1 runs) · --list
 // Base for statics = baseRef("QC_H48_BASE") + local merge-base + pathInBase guard (as qc-hr-h3.8)
 // Run: bash scripts/iso.sh bash scripts/qc-hr.sh bash scripts/with-gate-lock.sh env QC_FORCE=1 QC_H06_BASE=d350c26cb95cec22c9b0bcb6e897f79a18a7b0f7 pnpm exec tsx scripts/qc-hr-h4.8.mts
-import { ungatedWriters } from "./hr-api-ratchet.mjs"; // ORACLE-EDIT (HRAPI-0 fix round) ◂
+import { punchServiceUse, ungatedWriters } from "./hr-api-ratchet.mjs"; // ORACLE-EDIT (HRAPI-0 fix round) ◂
 import { existsSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
@@ -225,6 +225,7 @@ function runStatic(): void {
     for (const f of files) {
       const s = stripComments(rd(f));
       if (f.includes("/ops/")) p.push(...ungatedWriters(f, s));
+      p.push(...punchServiceUse(f, s)); // ORACLE-EDIT (HRAPI-5-FIX) ◂
       if (/\bprisma\./.test(s) || /\$transaction/.test(s)) p.push(`${f.slice(A.length)}:db`);
       for (const i of importsOf(s)) {
         const m = /^(?:@\/lib\/modules\/hr\/|\.\.\/\.\.\/|\.\.\/)([\w-]+)$/.exec(i.spec);

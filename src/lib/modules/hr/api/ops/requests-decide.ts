@@ -26,7 +26,7 @@ import { decideSwap } from "../../swap";
 import { SWAP_TEXT } from "../../swap-rules";
 import { hrOpViewer } from "../actor";
 import { hrForbidden, hrNotFound, hrStateConflict, hrValidation } from "../http-errors";
-import { defineHrOp, line, payView, privateLine, type HrApiOp, type HrCardLine, type HrTarget, type HrTargetCtx } from "../op";
+import { defineHrOp, HR_ID, line, payView, privateLine, type HrApiOp, type HrCardLine, type HrTarget, type HrTargetCtx } from "../op";
 import { serializeBatch, serializeDecision, serializeOtDecision, serializeSwapDecision, type BatchOut, type BatchRow } from "../serialize-decide";
 
 const TEST = "qc-hr-api-3";
@@ -34,7 +34,7 @@ const DECISION = z.enum(["APPROVED", "REJECTED"]);
 const DECISION_TH: Readonly<Record<string, string>> = { APPROVED: "อนุมัติ", REJECTED: "ไม่อนุมัติ" };
 /** ต่อครั้ง: การ์ดต้องแสดงครบทุกรายการ (HR_CARD_MAX) */
 const BATCH_MAX = 20;
-const ID = z.string().regex(/^[\w-]{1,64}$/);
+const ID = HR_ID;
 
 type C = Pick<HrTargetCtx, "actor" | "ctx">;
 type Status = "PENDING" | "APPROVED";

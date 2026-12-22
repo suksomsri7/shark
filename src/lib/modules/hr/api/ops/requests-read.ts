@@ -4,7 +4,7 @@
 import { z } from "zod";
 import { auditPayRead, hrActorVia, hrCan, hrOpViewer } from "../actor";
 import { hrNotFound, hrPersonForbidden, hrScopeMissing } from "../http-errors";
-import { defineHrOp, type HrApiOp } from "../op";
+import { defineHrOp, HR_ID, type HrApiOp } from "../op";
 import { askedUnit, ctxOf, seeOf } from "../read-scope";
 import { serializeRequest, serializeRequestCounts } from "../serialize-read";
 import { INBOX_PAGE_MAX, INBOX_TYPES, type InboxType } from "../../inbox-shared";
@@ -31,7 +31,7 @@ const list = defineHrOp({
   input: z
     .object({
       type: z.enum(INBOX_TYPES).optional().describe("Only this type. For an API key counts still cover every type of its scopes; for a person asking for a type without money the money types are left out of counts."),
-      unitId: z.string().min(1).max(64).optional().describe("Only this branch."),
+      unitId: HR_ID.optional().describe("Only this branch."),
       minAgeDays: z.coerce.number().int().min(0).max(365).optional().describe("Only requests waiting at least this many days."),
       limit: z.coerce.number().int().min(1).max(INBOX_PAGE_MAX).optional().describe(`Requests per page, 1 to ${INBOX_PAGE_MAX}. Default ${INBOX_PAGE_MAX} (${TOOL_PAGE} for tools).`),
       cursor: z.string().min(1).max(200).regex(/^[\w-]+$/).optional().describe("nextCursor of the previous page."),

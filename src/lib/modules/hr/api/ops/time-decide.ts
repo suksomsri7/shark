@@ -14,11 +14,11 @@ import { rosterOpCore } from "../../roster-board";
 import { ROSTER_MSG, type RosterMsgCode } from "../../roster-board-shared";
 import { hrExpected, hrOpViewer } from "../actor";
 import { hrForbidden, hrNotFound, hrStateConflict, hrUnprocessable } from "../http-errors";
-import { defineHrOp, HR_DAY, line, privateLine, type HrApiOp, type HrTargetCtx } from "../op";
+import { defineHrOp, HR_DAY, HR_ID, line, privateLine, type HrApiOp, type HrTargetCtx } from "../op";
 import { serializeClockFor, serializePublish, serializeRecompute } from "../serialize-decide";
 
 const TEST = "qc-hr-api-3";
-const ID = z.string().regex(/^[\w-]{1,64}$/);
+const ID = HR_ID;
 type C = Pick<HrTargetCtx, "actor" | "ctx">;
 const ctxOf = (actor: ApiActor) => ({ tenantId: actor.tenantId, systemId: actor.systemId });
 

@@ -10,7 +10,7 @@ import { formatThaiDateFull, formatThaiDateTimeFull } from "@/lib/ui/date";
 import { hrOpViewer } from "../actor";
 import { assertDone, dayKey, employeeBasis, employeeTarget, engineVersionOf, homeRow, pinStateOf, scheduleSince, type MasterRow } from "../employee-target";
 import { hrConfirmFirst, hrForbidden, hrNotFound, hrStateConflict, hrUnprocessable } from "../http-errors";
-import { change, defineHrOp, HR_DAY, line, type HrApiOp, type HrCardLine, type HrTargetCtx } from "../op";
+import { change, defineHrOp, HR_DAY, HR_ID, line, type HrApiOp, type HrCardLine, type HrTargetCtx } from "../op";
 import { ctxOf } from "../read-scope";
 import { serializeEmployeeCreated, serializeEmployeeUpdated, serializeRestored, serializeScheduleSaved, serializeUnlinked } from "../serialize-employees";
 import { hrHomeTarget } from "../../action-gates";
@@ -25,8 +25,7 @@ const TEST = "qc-hr-api-4";
 const SCOPE = "hr.employee.write";
 const KEYS = ["hr.employee.create"] as const;
 const NONE = z.object({}).strict();
-/** รหัส: ช่องว่างต้องไม่กลายเป็น "ไม่ระบุสาขา" (F6) — รูปเดียวกับ HR_ID ของ wip/hr-api-5fix (รวมแล้วเปลี่ยนไปใช้ตัวกลาง) */
-const ID = z.string().regex(/^[\w.-]{1,64}$/, { message: "รหัสไม่ถูกต้อง" });
+const ID = HR_ID;
 const NAME = z.string().trim().min(1).max(200).refine((v) => !HR_NAME_BAD.test(v), { message: HR_NAME_BAD_TEXT });
 const SHORT = z.string().trim().max(120);
 const REASON = z.string().trim().min(5).max(300).describe("Why (at least 5 characters). Shown on the confirmation card and stored in the audit log.");

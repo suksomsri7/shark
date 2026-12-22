@@ -274,6 +274,16 @@ function shiftData(input: ShiftInput, base?: ShiftData): ShiftData {
   return out;
 }
 
+/** HRAPI-5-FIX ▸ เวลากะที่จะถูกเก็บจริงถ้าบันทึก `patch` (ธงข้ามคืนที่คิดให้ · 00:00 = 1440) — ตัวตรวจเดียวกับ create/update · ไม่เขียนอะไร ◂ */
+export function shiftTimesPreview(patch: ShiftInput, base?: ShiftData): { ok: true; startMin: number; endMin: number; crossesMidnight: boolean } | { ok: false; reason: string } {
+  try {
+    const { startMin, endMin, crossesMidnight } = shiftData(patch, base);
+    return { ok: true, startMin, endMin, crossesMidnight };
+  } catch (e) {
+    return refuse(reasonOf(e, SETTINGS_TEXT.shiftDup));
+  }
+}
+
 export async function listShifts(ctx: Ctx, opts: { scope: HrScope; includeArchived?: boolean }): Promise<ShiftRow[]> {
   return tenantDb(ctx).hrShift.findMany({
     where: { ...unitListWhere(opts?.scope), ...(opts?.includeArchived ? {} : { active: true }) },
