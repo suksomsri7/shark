@@ -1,4 +1,4 @@
-// QC — TRIPS S1.1 รอบ b · จอทะเบียนผู้ให้บริการ (b1) + แผงผู้ให้บริการและต้นทุนในตัวแก้สินค้า (b2) บนเบราว์เซอร์จริง — ชุดของผู้สร้าง (LEAN §9(ข) · ≤ 36 ข้อ — รอบแก้ r1 เพิ่ม R-5 P-4 C-8..C-11 S-8..S-10)
+// QC — TRIPS S1.1 รอบ b · จอทะเบียนผู้ให้บริการ (b1) + แผงผู้ให้บริการและต้นทุนในตัวแก้สินค้า (b2) บนเบราว์เซอร์จริง — ชุดของผู้สร้าง (LEAN §9(ข) · ≤ 36 ข้อ — รอบแก้ r1 เพิ่ม R-5 P-4 P-5 C-8..C-11 S-8..S-10)
 // ใบ ledger/trips-briefs/S1.1.md §3 §4 §7 แถว b · §8 · OQ281 (ช่องติดต่อเห็นเฉพาะผู้มีสิทธิ์แก้) · OQ283 · หนี้จาก a2: m1 (ตัวอย่างไม่มีราคาปกติ ⇒ ข้อความ) · m3 (ข้อผิดดิบห้ามถึงผู้ใช้)
 // กลุ่ม: F ฟิกซ์เจอร์ (ร้านชั่วคราว 2 ร้าน + ผู้ให้บริการผ่านบริการจริง) · R ทะเบียน · P สินค้า · C ต้นทุน · S สิทธิ์/แยกร้าน · L ภาษา/ล้น/คีย์ดิบ · E ปิดท้าย
 // 🔴 ค่าที่คาดของตัวอย่าง "ขาย · ทุน · ร้านได้" มาจาก getSupplierCosts (บริการจริง) — ชุดนี้ไม่คิดสูตรเงินเอง · ตัวเลขทุนที่ตั้งไว้ (777731 / 12.34%) ใช้ grep หาในหน้า/RSC/ผล action ของผู้ไม่มี trips.cost.view
@@ -120,6 +120,7 @@ try {
     await mkUser("cedit", tA, uA, "STAFF", { "trips.product.view": true, "trips.supplier.view": true, "trips.cost.edit": true });
     await mkUser("sview", tA, uA, "STAFF", { "trips.product.view": true, "trips.supplier.view": true });
     await mkUser("pview", tA, uA, "STAFF", { "trips.product.view": true }); // ไม่มีสิทธิ์ทะเบียน
+    await mkUser("pedit", tA, uA, "STAFF", { "trips.product.view": true, "trips.product.edit": true }); // สร้างสินค้าได้ แต่ไม่มีสิทธิ์ทะเบียน
     await mkUser("ownB", tB, uB, "OWNER", {});
     // r1: ดาวรวม · ระดับจริงจากหน้าจัดการพนักงาน (VIEW/USE) · ผู้จัดการ/ผู้แก้ต้นทุนของหน่วยอื่นในร้านเดียวกัน
     const LV = R(await import("@/lib/staff/levels")); const lvl = (l: string) => R((LV.permissionsForLevel as AnyFn)("trips", l, {}));
@@ -158,6 +159,7 @@ try {
     // รอบของสินค้า R — ใช้ถ่ายจอต้นทุนรอบ T1.7 (CostEditor) เป็น "จอต้นแบบ" ของตารางต้นทุน (ใบ §7) เท่านั้น
     const dep = rid("dep"), dDate = new Date(Date.now() + 20 * 86_400_000).toISOString().slice(0, 10), startsAt = new Date(`${dDate}T01:00:00Z`);
     await ins(pool, "TripDeparture", { id: dep, tenantId: tA, unitId: uA, productId: P.R!.id, optionId: P.R!.opt, localDate: dDate, startsAt, endsAt: new Date(startsAt.getTime() + 4 * 3_600_000), status: "OPEN", capacity: 20, sold: 0, held: 0, reserved: 0, cutoffAt: startsAt, version: 0, updatedAt: new Date() });
+    await ins(pool, "TripDeparture", { id: rid("dep"), tenantId: tA, unitId: uA, productId: P.D!.id, optionId: P.D!.opt, localDate: dDate, startsAt, endsAt: new Date(startsAt.getTime() + 4 * 3_600_000), status: "OPEN", capacity: 20, sold: 0, held: 0, reserved: 0, cutoffAt: startsAt, version: 0, updatedAt: new Date() }); // ตารางราคาของตัวแก้คิด "ราคาวันนี้" จากรอบ (C-9)
     const setC = async (p: Prod, rows: Rec[]) => { const g = okR(await scall("getSupplierCosts", OA, { unitId: uA, productId: p.id }), "getSupplierCosts"); okR(await scall("setSupplierCosts", OA, { unitId: uA, productId: p.id, expectedKey: g.key, rows }), "setSupplierCosts"); };
     await setC(P.V!, [{ paxTypeId: P.V!.adult, mode: "PCT_OF_RETAIL", pctToShopBp: 1234 }, { paxTypeId: P.V!.child, mode: "NET", valueMinor: 777_731 }]);
     await setC(P.U!, [{ mode: "NET", valueMinor: 80_000 }]);
@@ -405,7 +407,7 @@ try {
     });
   });
 
-  await st("P-4", "r1 m7 m8: โหลดรายชื่อผู้ให้บริการล้ม (ตัดเครือข่าย) ⇒ \"โหลด…ไม่สำเร็จ\" ไม่ใช่ \"ไม่มีสิทธิ์\" · กดลองใหม่ได้รายชื่อ · ผู้ไม่มีสิทธิ์ทะเบียนยังเห็น \"ไม่มีสิทธิ์\" · ปุ่มเผยแพร่ของสินค้าผู้ให้บริการปิดตั้งแต่ก่อนแผงตอบ (หน่วงคำตอบแผง)", async () => {
+  await st("P-4", "r1 m7: โหลดรายชื่อผู้ให้บริการล้ม (ตัดเครือข่าย) ⇒ \"โหลด…ไม่สำเร็จ\" ไม่ใช่ \"ไม่มีสิทธิ์\" · กดลองใหม่ได้รายชื่อ · ผู้ไม่มีสิทธิ์ทะเบียนยังเห็น \"ไม่มีสิทธิ์\" (ตัวควบคุม)", async () => {
     const w = needB(); const isAct = (r: Pg, f: string) => r.request().headers()["next-action"] === actionId(f);
     await withPage({}, async (p) => {
       await p.goto(`${BASE}/app/u/${w.slug}/trips/products`, { waitUntil: "networkidle" }); await p.click(tid("trips-product-add"));
@@ -413,10 +415,14 @@ try {
       await p.selectOption(tid("trips-product-create-source"), "SUPPLIER"); await p.waitForSelector(tid("trips-product-create-nosupplier")); const m = await txt(p, tid("trips-product-create-nosupplier")); ok(m.includes("ไม่สำเร็จ") && !m.includes("ไม่มีสิทธิ์"), `ข้อความ ${m}`);
       await p.unroute("**/*"); await p.click(tid("trips-product-create-supplier-retry")); await p.waitForSelector(tid("trips-product-create-supplier"));
     });
+    await withPage({ who: "pedit" }, async (p) => { await p.goto(`${BASE}/app/u/${w.slug}/trips/products`, { waitUntil: "networkidle" }); await p.click(tid("trips-product-add")); await p.selectOption(tid("trips-product-create-source"), "SUPPLIER"); await p.waitForSelector(tid("trips-product-create-nosupplier")); ok((await txt(p, tid("trips-product-create-nosupplier"))).includes("ไม่มีสิทธิ์"), "ผู้ไม่มีสิทธิ์"); eq(await count(p, tid("trips-product-create-supplier-retry")), 0, "ไม่มีปุ่มลองใหม่"); });
+  });
+  await st("P-5", "r1 m8 ปุ่มเผยแพร่ของสินค้าผู้ให้บริการปิดตั้งแต่ก่อนแผงตอบ (หน่วงคำตอบแผง 4 วินาที) · ป้ายยังเปิดขายไม่ได้ขึ้นแล้ว", async () => {
+    const w = needB(); const isAct = (r: Pg, f: string) => r.request().headers()["next-action"] === actionId(f);
     await withPage({}, async (p) => {
       let held = 0; await p.route("**/*", async (r: Pg) => { if (isAct(r, "loadProductSupplierAction")) { held++; await sleep(4000); } await r.continue(); });
       await p.goto(`${BASE}${PP(w, w.P.V!.id)}`, { waitUntil: "domcontentloaded" }); await p.waitForSelector(tid("trips-product-publish")); await until(async () => held, (n) => n > 0, "แผงเริ่มโหลด");
-      eq(await count(p, tid("trips-supplier-panel")), 0, "แผงยังไม่ตอบ"); ok(await p.locator(tid("trips-product-publish")).isDisabled(), "ปุ่มเผยแพร่ปิดก่อนแผงตอบ"); await p.waitForSelector(tid("trips-supplier-panel"));
+      eq(await count(p, tid("trips-supplier-panel")), 0, "แผงยังไม่ตอบ"); ok(await p.locator(tid("trips-product-publish")).isDisabled(), "ปุ่มเผยแพร่ปิดก่อนแผงตอบ"); ok(await count(p, tid("trips-product-supplier-notonsale")), "ป้ายที่หัว"); await p.waitForSelector(tid("trips-supplier-panel"));
     });
   });
 
@@ -524,7 +530,7 @@ try {
     const g = await view(w, P); okR(await scall("setSupplierCosts", OAc(w), { unitId: w.uA, productId: P.id, expectedKey: g.key, rows: [{ paxTypeId: P.child, mode: "NET", valueMinor: 500_000 }, { paxTypeId: P.child, optionId: P.opt, mode: "PCT_OF_RETAIL", pctToShopBp: 2000 }] }), "ตั้งต้นทุน");
     await withPage({}, async (p) => {
       await openEditor(p, w, P); await p.waitForSelector(tid("trips-scost")); const tbl = (await p.locator("table tr").allInnerTexts()).map((x: string) => x.replace(/\s+/g, " ")).find((x: string) => x.includes("เด็ก") && x.includes("70%")) ?? "";
-      ok(tbl.includes("฿7,000"), `ตัวควบคุม: ตารางราคาแสดงราคาเด็กจาก 70% — ${tbl}`);
+      ok(tbl.includes("฿7,000"), `ตัวควบคุม: ตารางราคาแสดงราคาเด็กจาก 70% — ${tbl || (await p.locator("table tr").allInnerTexts()).join(" / ").replace(/\s+/g, " ").slice(0, 600)}`);
       const ex = (await p.locator("[data-testid^='trips-scost-example-']").allInnerTexts()) as string[]; eq(ex.length, 2, "สองแถว"); for (const x of ex) ok(!x.includes("ไม่มีราคาขาย") && x.includes("ยังไม่ได้ตั้งราคาขายของประเภทนี้โดยตรง"), `ขัดกับตารางราคา: ${x}`);
     });
   });
