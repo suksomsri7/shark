@@ -1410,17 +1410,12 @@ export async function reverseRun(
 //   ผู้บริโภค: คอมมิชชัน CRM (`crm-bridges/commissions.ts#onPayrollPaid`) — APPROVED → PAID ของรายการที่อยู่ในรอบนี้
 //   🔴 tenantDb().$transaction (ไม่ import prisma ดิบ — ratchet F5.1 เต็มเพดาน) · tx ของ client ที่ $extends ส่งเข้า emitOutbox
 //      ได้ทางชนิดเท่านั้น (runtime มี outboxEvent ครบ และ OutboxEvent อยู่ในทะเบียน scope แบบ tenant)
-export async function markPaid(ctx: Ctx, runId: string, expect?: RunExpect /* HRAPI-7 ◂ */): Promise<{ ok: boolean; note: string; code?: string }> {
+export async function markPaid(ctx: Ctx, runId: string): Promise<{ ok: boolean; note: string }> {
   if ((await runEngineVersion(ctx, runId)) === 2) return markPaidV2(ctx, runId); // HR H3.4 ◂ fix r3 H1: รอบรุ่น 2 จ่ายได้เมื่อปิดงานแล้ว (ตรวจใต้ล็อกงวด)
   const paid = await tenantDb(ctx).$transaction(async (tx) => {
     // HR H2.5 r3 ▸ ล็อกงวดก่อนเปลี่ยนสถานะ (คีย์เดียวกับคิดผลการลงเวลาใหม่) ◂
     const per = await tx.hrPayrollRun.findFirst({ where: { id: runId, tenantId: ctx.tenantId, systemId: ctx.systemId }, select: { periodKey: true } }); // HR H2.5 r3 ◂
     if (per) await lockRunPeriod(tx as unknown as Prisma.TransactionClient, ctx, per.periodKey); // HR H2.5 r3 ◂
-    if (expect) { // HRAPI-7 ▸ เทียบยอดที่คนเห็นใต้ล็อกแถวรอบ (หน้าจอไม่ส่ง = ไม่เข้าทางนี้) ◂
-      const cur = await lockRunRow(tx as unknown as Prisma.TransactionClient, ctx, runId);
-      if (cur?.status === "PAID") return "PAID" as const;
-      if (cur && cur.status === "APPROVED" && (await runStaleInTx(tx as unknown as Prisma.TransactionClient, ctx, cur, expect))) return "STALE" as const;
-    }
     const upd = await tx.hrPayrollRun.updateMany({
       where: { id: runId, tenantId: ctx.tenantId, systemId: ctx.systemId, status: "APPROVED" },
       data: { status: "PAID" },
@@ -1436,8 +1431,6 @@ export async function markPaid(ctx: Ctx, runId: string, expect?: RunExpect /* HR
     });
     return true;
   });
-  if (paid === "STALE") return { ok: false, note: RUN_CHANGED, code: "STALE" }; // HRAPI-7 ◂
-  if (paid === "PAID") return { ok: false, note: H37_TEXT.alreadyPaid, code: "ALREADY_PAID" }; // HRAPI-7 ◂
   if (!paid) return { ok: false, note: "ต้องอนุมัติรอบก่อนจึงจ่ายได้" };
   return { ok: true, note: "บันทึกจ่ายเงินเดือนแล้ว" };
 }
@@ -3616,7 +3609,7 @@ const taxYearOfDay = (day: string): number => Number(day.slice(0, 4));
 export async function markPaidRun(ctx: Ctx, runId: string, opts: MarkPaidRunOpts = {}): Promise<{ ok: boolean; note: string; code?: string }> {
   const id = typeof runId === "string" ? runId.trim() : "";
   const v = id ? await runEngineVersion(ctx, id) : null;
-  if (v !== 2) return markPaid(ctx, id, opts.expect); // HRAPI-7 ▸ + expect ◂
+  if (v !== 2) return opts.expect ? markPaidV1Expected(ctx, id, opts.expect) : markPaid(ctx, id); // HRAPI-7 ▸ + expect ◂
   // fix r1 F1: the book is decided UNDER the period lock + row lock — a pay that read "no book" while finalize held the lock re-reads it and
   //   switches to the booked path (at most once: the book of a finalized run never changes)
   for (let attempt = 0; attempt < 2; attempt += 1) {
@@ -3667,6 +3660,27 @@ export async function markPaidRun(ctx: Ctx, runId: string, opts: MarkPaidRunOpts
     return markPaidBookedH37(ctx, id, run.periodKey, run.accountSystemId, opts);
   }
   return { ok: false, note: RUN2_TEXT.posting, code: "POSTING" };
+}
+
+/** HRAPI-7 ▸ จ่ายรอบรุ่น 1 พร้อมเทียบยอดที่คนยืนยันเห็น: ล็อกงวด → ล็อกแถวรอบ → เทียบ → APPROVED→PAID + event เดียวกับ markPaid (ตัวนั้นถูกตรึงไบต์ — ไม่แก้) ◂ */
+async function markPaidV1Expected(ctx: Ctx, id: string, expect: RunExpect): Promise<{ ok: boolean; note: string; code?: string }> {
+  const out = await tenantDb(ctx).$transaction(async (t) => {
+    const tx = t as unknown as Prisma.TransactionClient;
+    const per = await tx.hrPayrollRun.findFirst({ where: { id, tenantId: ctx.tenantId, systemId: ctx.systemId }, select: { periodKey: true } });
+    if (!per) return "NO" as const;
+    await lockRunPeriod(tx, ctx, per.periodKey);
+    const cur = await lockRunRow(tx, ctx, id);
+    if (cur?.status === "PAID") return "PAID" as const;
+    if (!cur || cur.status !== "APPROVED") return "NO" as const;
+    if (await runStaleInTx(tx, ctx, cur, expect)) return "STALE" as const;
+    const upd = await tx.hrPayrollRun.updateMany({ where: { id, tenantId: ctx.tenantId, systemId: ctx.systemId, status: "APPROVED" }, data: { status: "PAID" } });
+    if (upd.count !== 1) return "NO" as const;
+    await emitOutbox(tx, { tenantId: ctx.tenantId, systemId: ctx.systemId, type: "hr.payroll.paid", idempotencyKey: `hr.payroll.paid#${id}`, payload: { runId: id, periodKey: per.periodKey } });
+    return "OK" as const;
+  }, H34_TX);
+  if (out === "STALE") return { ok: false, note: RUN_CHANGED, code: "STALE" };
+  if (out === "PAID") return { ok: false, note: H37_TEXT.alreadyPaid, code: "ALREADY_PAID" };
+  return out === "OK" ? { ok: true, note: H37_PAID } : { ok: false, note: H37_NOT_APPROVED, code: "NOT_APPROVED" };
 }
 
 /** booked pay: recorded book alive (ACCOUNT · active) · accrual still POSTED · pay entry + PAID + event in one tx on that book */
