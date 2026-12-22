@@ -480,20 +480,20 @@ export const API_SCOPE_BUNDLES: readonly ApiScopeBundle[] = [
     id: "hr-operate",
     label: "งานบุคคล — งานประจำวัน",
     summary:
-      "Everything in hr-leave plus the day-to-day work: write the roster, file time corrections, overtime and shift swaps, and approve or reject leave, corrections, overtime and swaps. No pay data.",
+      "Everything in hr-leave plus the day-to-day work: write the draft roster and file overtime for staff directly; time corrections, publishing and deciding leave, corrections, overtime and swaps are proposed and a person confirms. No pay data.",
     scopes: HR_OPERATE_SCOPES,
   },
   {
     id: "hr-admin",
     label: "งานบุคคล — ผู้ดูแล",
-    summary: "Everything in hr-operate plus adding and editing employees and changing the HR settings. No pay data.",
+    summary: "Everything in hr-operate plus adding and editing employees and changing the HR settings; settings that decide pay and ending employment are proposed and a person confirms. No pay data.",
     scopes: HR_ADMIN_SCOPES,
   },
   {
     id: "hr-payroll-manage",
     label: "งานบุคคล — เงินเดือน (เสนอให้คนยืนยัน)",
     summary:
-      "Everything in hr-payroll-read plus downloading pay files that already exist and proposing payroll work through the MCP / assistant tools. A payroll proposal does nothing until a person in the shop confirms it; a direct REST call is refused. Only the shop owner can issue it, after confirming that pay data will leave SHARK.",
+      "Everything in hr-payroll-read plus reading payroll runs, adjustments and statutory lists and proposing payroll work through the MCP / assistant tools. A payroll proposal does nothing until a person in the shop confirms it; a direct REST call is refused. Only the shop owner can issue it, after confirming that pay data will leave SHARK.",
     scopes: HR_PAYROLL_MANAGE_SCOPES,
   },
 ];

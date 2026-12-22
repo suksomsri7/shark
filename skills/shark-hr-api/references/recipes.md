@@ -85,7 +85,8 @@ curl -sS "https://shark.in.th/api/v1/hr/leaves?status=PENDING" \
   -H "Authorization: Bearer $SHARK_API_KEY"
 ```
 
-No reasons are returned. Approving is done in the HR app, not here.
+No reasons are returned. A decision is proposed with the MCP tool
+`hr_leaves_decide`; a person confirms it in the app.
 
 Error branch: `403 scope_missing` (the key has no `hr.leave.read`).
 

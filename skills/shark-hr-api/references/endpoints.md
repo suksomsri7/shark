@@ -4,9 +4,20 @@ Generated from the operation registry by `scripts/gen-hr-api-docs.mts` (`--check
 
 Base URL: `https://shark.in.th/api/v1/hr`. 75 operations. Full prose, field tables and curl examples: `docs/api/HR-API.md` (also served at `https://shark.in.th/developers/hr.md`). Machine readable contract: `/api/v1/hr/openapi.json`.
 
+## Which channel an operation is in
+
+107 operations: 49 reads and 26 writes a key calls directly over REST (all of them are MCP tools too), 32 that a key can only propose with an MCP tool and a person confirms, 0 that only an employee can do, 0 REST-only files.
+
+| Area | Read (REST and tool) | Write directly (REST; as a tool = proposal) | Propose only (a person confirms) |
+| --- | --- | --- | --- |
+| People, checklists, reports | `units.list`, `employees.list`, `employees.get`, `reports.get`, `lifecycle.get`, `lifecycle.due`, `lineLink.get` | `checklists.start`, `checklistTasks.update`, `employees.create`, `employees.update`, `lineLink.delete`, `employees.confirmProbation`, `notes.create` | `employees.restore`, `pin.clear`, `employees.offboard` |
+| Roster, attendance, requests, leave | `shifts.list`, `roster.list`, `attendance.day`, `attendance.month`, `leavePolicies.list`, `leaves.list`, `leaveBalances.list`, `schedule.get`, `attendance.recomputeNeeded`, `corrections.list`, `punches.list`, `workEntries.days`, `labor.headcount`, `labor.get`, `swaps.list`, `leaves.coverage`, `otRequests.list`, `requests.list` | `leaves.create`, `roster.generate`, `roster.copyWeek`, `rosterEntries.create`, `rosterEntries.update`, `rosterEntries.delete`, `corrections.cancel`, `otRequests.create`, `otRequests.cancel`, `leaves.cancel` | `corrections.create`, `schedule.put`, `leaves.decide`, `leaves.decideBatch`, `leaves.revoke`, `corrections.decide`, `swaps.decide`, `otRequests.decide`, `otRequests.revoke`, `requests.decideBatch`, `roster.publish`, `attendance.clockFor`, `attendance.recompute` |
+| Pay and payroll | `payslips.history`, `payslips.get`, `payrollRuns.list`, `payrollRuns.get`, `payrollRuns.employee`, `payrollRuns.leftOut`, `salaryProfiles.list`, `payAdjustments.list`, `payrollSettings.get`, `stockCharges.list`, `workEntries.preview`, `attendanceDeductions.list`, `attendanceDeductions.get`, `bankFiles.list`, `filings.list`, `taxCerts.summary`, `salaryCerts.list`, `openingYtd.list` | none | `workEntries.build`, `payrollRuns.confirmBranch` |
+| Settings and API keys | `settings.get`, `holidays.list`, `law.get`, `leavePresets.list`, `lifecycleBoards.list`, `apiKeys.list` | `shifts.create`, `shifts.update`, `shifts.archive`, `leavePolicies.addPreset`, `clockSites.put`, `attendanceAlerts.put`, `laborSettings.put`, `lifecyclePolicy.put`, `linePolicy.put` | `shifts.setTimes`, `leavePolicies.create`, `leavePolicies.update`, `leavePolicies.setPaid`, `leavePolicies.archive`, `holidays.create`, `holidays.update`, `holidays.delete`, `holidays.applyPreset`, `clockPolicy.put`, `attendancePolicy.put`, `otPolicy.put`, `normalMinutes.put`, `apiKeys.revoke` |
+
 ## Read operations
 
-Safe to call at any time. No `Idempotency-Key`, nothing is written. Payslip and pay report reads are audited.
+Safe to call at any time. No `Idempotency-Key`, nothing is written. Every read that carries pay is audited.
 
 | Operation id | Method + path | Scope | MCP tool | Notes |
 | --- | --- | --- | --- | --- |
@@ -62,7 +73,7 @@ Safe to call at any time. No `Idempotency-Key`, nothing is written. Payslip and 
 
 ## Write operations
 
-`Idempotency-Key` is required and every success is written to the audit log with the key name.
+`Idempotency-Key` is required and every success is written to the audit log with the key name. Some rows and fields still need a person: 403 `human_confirmation_required`.
 
 | Operation id | Method + path | Scope | MCP tool | Notes |
 | --- | --- | --- | --- | --- |
