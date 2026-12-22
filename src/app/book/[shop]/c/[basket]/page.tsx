@@ -56,12 +56,17 @@ export default async function BookCheckoutPage(props: Props) {
     langHrefs: { th: langHref("th"), en: langHref("en") },
     brand: r.ok ? r.vm.brand : { slug: slug ?? "", name: "", logoUrl: null, brandColor: null, brandFg: null },
   };
-  // TRIPS A1.8b รอบแก้ ▸ มติรอบ 6 ข้อ 7: หน้า "ราคาเปลี่ยน" มีชื่อร้านที่หัว (ตราสินค้ามากับผลของ platform · เฉพาะเหตุนี้) ◂
-  if (!r.ok && r.code === "PRICE_CHANGED" && r.brand) frame.brand = r.brand;
+  // TRIPS A1.8b รอบแก้ ▸ มติรอบ 6 ข้อ 7: หน้า "ราคาเปลี่ยน" มีชื่อร้านที่หัว (ตราสินค้ามากับผลของ platform · L1.5b2: ทางเรือทุกเหตุ) ◂
+  if (!r.ok && r.brand) frame.brand = r.brand;
   if (!r.ok) {
     // ถือใหม่ = ฟอร์ม POST (ปล่อยที่ถือของตะกร้านี้ก่อน · มติ W2) — มีเมื่อ platform คืน rehold (ตะกร้า/sel ตรวจลายเซ็นแล้ว)
     const rehold = r.rehold && sel ? reholdBookAction.bind(null, shop, basket, sel) : null;
-    return <BookCheckoutStop code={r.code} frame={frame} rehold={rehold} heldTotalSatang={r.heldTotalSatang ?? null} totalSatang={r.totalSatang ?? null} reason={r.code === "PRICE_CHANGED" ? (r.reason ?? null) : null} la={r.rehold?.kind === "liveaboard"} />;
+    const la = r.rehold?.kind === "liveaboard";
+    return <BookCheckoutStop code={r.code} frame={frame} rehold={rehold} heldTotalSatang={r.heldTotalSatang ?? null} totalSatang={r.totalSatang ?? null} reason={la || r.code === "PRICE_CHANGED" ? (r.reason ?? null) : null} la={la} schedule={r.schedule ?? null} />;
   }
-  return <BookCheckout vm={r.vm} frame={frame} action={confirmBookHoldAction.bind(null, shop, basket, sel)} error={bookErrorParam(sp)} />;
+  const la = r.vm.summary.cabins !== undefined;
+  let error = bookErrorParam(sp);
+  // TRIPS L1.5b2 ▸ เรือ: "เคบินไม่ว่าง" แต่เคบินที่ถือยังจองต่อได้ (ลิงก์เก่า/ชนกันชั่วคราว) ⇒ ไม่อ้างว่ามีผู้จองแล้ว · ฟอร์มยังอยู่ (แบบเดียวกับหน้าเรือ) ◂
+  if (la && error?.code === "CABIN_TAKEN") error = { code: "BUSY", fields: [] };
+  return <BookCheckout vm={r.vm} frame={frame} action={confirmBookHoldAction.bind(null, shop, basket, sel)} {...(la ? { change: reholdBookAction.bind(null, shop, basket, sel) } : {})} error={error} />;
 }

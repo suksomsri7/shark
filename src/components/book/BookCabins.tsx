@@ -5,7 +5,7 @@ import { bookHref, type BookText } from "@/lib/platform/trips-public-core";
 import { bookSelectHref, selectionQuery, selectionWithPax, type BookCabinVM, type BookErrorCode, type BookFormField, type BookLaDepartureVM, type BookLiveaboardVM, type BookSummaryVM } from "@/lib/platform/trips-book-core";
 import { cabinOpen, cabinQuery, cabinToggle, type BookCabinPick } from "./BookCabinPick";
 import { BookSection, BookUntranslated, shopLang } from "./BookContent";
-import { BookError, BookHidden, BookLaCancel, BookLines, BookPayNow, BookSchedule, bookContactText, bookReachText } from "./BookFlowParts";
+import { BookError, BookHidden, BookLaCancel, BookLines, BookPayNow, BookSchedule, bookContactText, bookLaTimes, bookReachText } from "./BookFlowParts";
 import { bookMoney } from "./BookPrices";
 import { BookShell } from "./BookShell";
 import { bookGmtOffset, bookMonthTitle, bookNights, bookRangeText, bookT, type BookT } from "./book-i18n";
@@ -63,7 +63,6 @@ export function BookCabins(p: BookCabinsData) {
   const codes = pick.cabins.map((c) => c.code).join(", ");
   const first = pick.cabins[0] ?? null;
   const range = slot ? bookRangeText(slot.date, dep?.endDate ?? null, loc) : "";
-  const nights = slot ? bookNights(slot.date, dep?.endDate ?? null) : 0;
   const canHold = summary !== null && p.nonce !== null && slot?.token !== null;
   const next = t(otherOpen(vm) ? "la.nextRound" : "la.nextMonth");
   const pinned = !slot || slot.state === "OPEN" ? null : t(slot.state === "FULL" ? "la.pinnedFull" : "la.pinnedClosed", { range, next });
@@ -101,7 +100,7 @@ export function BookCabins(p: BookCabinsData) {
                 <p data-testid="book-selected-date" className="text-xl font-semibold">
                   {bookRangeText(slot.date, dep?.endDate ?? null, loc, true)}
                 </p>
-                <p className="text-sm text-[color:var(--color-ink-soft)]">{[nights ? t("la.nights", { n: nights }) : "", t("la.departs", { time: slot.timeText.split("–")[0] ?? slot.timeText })].filter(Boolean).join(" · ")}</p>
+                <p className="text-sm text-[color:var(--color-ink-soft)]">{bookLaTimes(slot.date, dep?.endDate ?? null, slot.timeText, loc)}</p>
               </div>
             ) : null}
             {first ? (

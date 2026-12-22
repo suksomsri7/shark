@@ -42,6 +42,8 @@ const openOnce = cache(async (shop: string, productSlug: string, lang: string | 
     r = inRange(month) ? await at({ m: month }) : cur;
     if (r.ok && !r.vm.departures.length) r = cur;
   } else if (!d && m && !inRange(m)) r = cur;
+  // TRIPS L1.5b2 ▸ เปิดโดยไม่ระบุเดือน/วัน แต่เดือนนี้ไม่มีรอบให้เลือก ⇒ เปิดเดือนแรกที่มีรอบ (ตัวโหลดบอก) · ปุ่มเดือนก่อนยังกลับมาเดือนนี้ได้ ◂
+  else if (!d && !m && r.ok && r.vm.firstMonth && inRange(r.vm.firstMonth)) r = await at({ m: r.vm.firstMonth });
   // ยังไม่เลือกรอบ ⇒ รอบแรกของเดือนที่มีเคบินว่าง (แบบเดียวกับหน้าทัวร์ที่เลือกวันแรกที่ขายได้)
   if (r.ok && r.vm.slot === null) {
     const first = r.vm.departures.find((x) => x.state === "OPEN" && x.token !== null);
