@@ -57,11 +57,13 @@ import {
   DEFAULT_SECRETARY_NAME,
   clientMessageId,
   entityRoute,
+  loadFullPlan,
   normalizeApprovals,
   normalizeLog,
   normalizeMessages,
   normalizeRoomDetail,
   retryPending,
+  secApprove,
   secGet,
   secGetId,
   secPostId,
@@ -99,6 +101,7 @@ const AP_IDS: ApprovalIds = {
   confirm2x: "sec-room-confirm2x",
   rejectSheet: "sec-room-reject-sheet",
   editSheet: "sec-room-edit-sheet",
+  full: "sec-room-full",
 };
 const DONE_IDS: DoneIds = { card: "sec-room-done", link: "sec-room-open-link", undo: "sec-room-undo", teach: "sec-room-teach", repeat: "sec-room-repeat" };
 /** ห้องร่วม D2/D3 (spec s2.10) */
@@ -308,25 +311,34 @@ export function RoomView({ id, seed, lead, embedded }: { id: string; seed?: Room
   // ───────── การกระทำ (ชื่อเส้นในตาราง PATH ของ src/api/secretary.ts) ─────────
   const actions: ApprovalActions = useMemo(
     () => ({
-      approve: (item, confirm2x) =>
-        item.type === "plan"
-          ? secPostId("secretary/plans/[id]/approve", item.id, confirm2x ? { confirm2x: true } : {})
-          : secPostId("secretary/proposals/[id]/approve", item.id, confirm2x ? { confirm2x: true } : {}),
+      // MOBILE-CARDS (22 ธ.ค.) ▸ seen เสมอ: การ์ดสั้นแสดงทั้งใบบนการ์ดเองแล้ว (ไม่ตัด) · ใบยาวและแผนทุกใบถูก useApprovalFlow
+      //   บังคับผ่านใบเต็มที่ต้องเลื่อนถึงท้ายก่อนถึงบรรทัดนี้
+      approve: (item, confirm2x) => secApprove(item.type, item.id, { confirm2x, seen: true }),
+      loadFull: (item) => (item.type === "plan" ? loadFullPlan(item) : null), // แผน: เครื่องหมาย "ย้อนไม่ได้" รายขั้น + ครบทุกขั้น
       reject: (item, body) => (item.type === "plan" ? secPostId("secretary/plans/[id]/reject", item.id, {}) : secPostId("secretary/proposals/[id]/reject", item.id, body)),
       edit: (item, patch) => secPostId("secretary/proposals/[id]/edit", item.id, { patch }),
     }),
     [],
   );
-  // สำเร็จ ⇒ การ์ดออกทันที แล้วโหลดใหม่ · ไม่ผ่าน/หมดอายุ ⇒ โหลดใหม่ทันที (R-S2.4b)
+  const failedAsk = useRef<{ id: string; note: string | null } | null>(null);
+  // อนุมัติ/ตีกลับแล้ว ⇒ การ์ดออกทันที แล้วโหลดใหม่ · ไม่ผ่าน/หมดอายุ ⇒ โหลดใหม่ทันที (R-S2.4b)
   const onDone: ApprovalDone = useCallback(
-    (item, removed) => {
-      if (removed) setApprovals((list) => list.filter((a) => a.id !== item.id));
+    (item, result, note) => {
+      if (result === "approved" || result === "rejected") setApprovals((list) => list.filter((a) => a.id !== item.id));
+      // ไม่ผ่านแล้วโหลดใหม่ไม่เจอการ์ด = เหตุผลบนการ์ดหายไปด้วย ⇒ บอกท้ายจอแทน (effect ด้านล่าง)
+      else if (result === "failed") failedAsk.current = { id: item.id, note: note ?? null };
       void load();
     },
     [load],
   );
   const flow = useApprovalFlow({ actions, onDone, name, ids: AP_IDS });
   const { flash, setFlash, clearFlash } = flow;
+  useEffect(() => {
+    const f = failedAsk.current;
+    if (!f) return;
+    failedAsk.current = null;
+    if (!approvals.some((a) => a.id === f.id)) setFlash(f.note || t("sec.inbox.detail.gone"), true);
+  }, [approvals, setFlash, t]);
   useEffect(() => {
     if (!flash) return;
     const h = setTimeout(clearFlash, flash.warn ? 10_000 : 4000);
@@ -984,7 +996,7 @@ function FailedNotice({ title, body, canRetry, busy, note, retryLabel, onRetry }
 function TypingRow({ testID, label }: { testID: string; label: string }) {
   const { c } = useTheme();
   return (
-    <AssistantRow testID={testID}>
+    <AssistantRow testID={testID} working>
       <View style={[glassStyle(c, 18), styles.dots]}>
         {[0.9, 0.6, 0.35].map((o, i) => (
           <View key={i} style={[styles.dot, { backgroundColor: c.textMuted, opacity: o }]} />

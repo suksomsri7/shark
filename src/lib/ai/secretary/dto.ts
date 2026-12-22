@@ -7,6 +7,11 @@ import { attachmentsOf } from "./attachments-shared";
 import { pageContextDto } from "./page-context";
 import type { AiActionLog, AiLesson, AiMessage, AiPlan, AiProposal, AiScheduledTask } from "@prisma/client";
 import { classOfKind } from "./kind-class";
+import { kindLabelTh } from "../kind-labels";
+import { hrOpKindLabel } from "@/lib/modules/hr/api/tools"; // HRAPI-SYNC ◂
+import { kindAccessOf } from "../kind-tables";
+import type { ProposalOrigin } from "../key-room-pending";
+import { isAiModule, MODULE_LABEL_TH } from "./access-rules";
 import { FREE_PACK } from "./pack";
 import { CHAT_SEND_SIGNATURE } from "./chat-send";
 import type { RoomCard, RoomFailed, RoomStatus } from "./rooms";
@@ -14,6 +19,17 @@ import type { RoomMemberRow } from "./members";
 import type { InboxItem } from "./inbox";
 import type { QuotaStatus } from "./quota";
 import type { SecretaryIdentity } from "./identity";
+
+/**
+ * MCP มือถือ (20 ธ.ค.) ▸ ชื่อไทยของชนิดงาน + ระบบ (แอปใช้เมื่อไม่มีคำของตัวเอง — kind ใหม่ไม่ต้องรอออกแอป) · ไม่รู้จัก = ไม่ส่ง ◂
+ */
+export function kindLabelsOf(kind: string | null | undefined): { kindLabel?: string; moduleLabel?: string } {
+  if (!kind) return {};
+  const label = kindLabelTh(kind) ?? hrOpKindLabel(kind); // HRAPI-SYNC ▸ kind `hr.*` = ชื่องานของ op ◂
+  const mod = kindAccessOf(kind)?.module ?? "";
+  const ml = isAiModule(mod) ? MODULE_LABEL_TH[mod] : null;
+  return { ...(label ? { kindLabel: label } : {}), ...(ml ? { moduleLabel: ml } : {}) };
+}
 
 const obj = (v: unknown): Record<string, unknown> => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
 
@@ -118,7 +134,7 @@ export function roomMessageDto(m: Pick<AiMessage, "id" | "role" | "content" | "a
 }
 
 /** ข้อเสนอรออนุมัติ — ไม่มี payload ดิบ · `input` เฉพาะ kind ของทะเบียน op (แก้ก่อนอนุมัติได้ · Q9) · ชั้นความเสี่ยงจาก `classOfKind` */
-export function proposalDto(p: Pick<AiProposal, "id" | "kind" | "risk" | "summary" | "payload" | "createdAt" | "expiresAt">, why?: string) {
+export function proposalDto(p: Pick<AiProposal, "id" | "kind" | "risk" | "summary" | "payload" | "createdAt" | "expiresAt">, why?: string, origin?: ProposalOrigin | null) {
   const payload = obj(p.payload);
   // HRAPI-24-FIX (F9) ▸ kind งานบุคคล: ไม่ส่ง input ดิบ (เหตุผล/หมายเหตุที่การ์ดซ่อนไว้) และแก้ก่อนอนุมัติไม่ได้ (editProposal ไม่รู้จัก hr.*) — การ์ดบอกครบทุกช่องอยู่แล้ว ◂
   const input = typeof payload.opId === "string" && payload.opId && !p.kind.startsWith("hr.") ? obj(payload.input) : null;
@@ -127,8 +143,11 @@ export function proposalDto(p: Pick<AiProposal, "id" | "kind" | "risk" | "summar
     id: p.id,
     type: "proposal" as const,
     kind: p.kind,
+    ...kindLabelsOf(p.kind),
     risk: p.risk === "DESTRUCTIVE" ? "DESTRUCTIVE" : "NORMAL",
     summary: p.summary,
+    /** MCP มือถือ ▸ ที่มา (ห้องของคีย์ API ฯลฯ) · ไม่ส่ง = งานจากคนในร้าน ◂ */
+    ...(origin ? { origin } : {}),
     class: { destructive: k.destructive, money: k.money, customerFacing: k.customerFacing, piiExport: k.piiExport },
     /** สัญญาจอ A3/A4 (ผู้คุม S2.4) — ชั้นที่การ์ดแสดงป้าย */
     classes: { money: k.money, customerFacing: k.customerFacing, destructive: k.destructive },
@@ -231,7 +250,13 @@ export function inboxItemDto(i: InboxItem) {
     roomId: i.roomId,
     conversationId: i.conversationId,
     summary: i.summary,
-    ...(i.kind ? { kind: i.kind } : {}),
+    /** MCP มือถือ (20 ธ.ค.) ▸ summary ถูกตัดไหม + ความยาวเต็ม ◂ */
+    summaryTruncated: i.summaryTruncated,
+    summaryLength: i.summaryLength,
+    /** แอปเปิดใบเต็มก่อนอนุมัติ · ประตู approve ขอ seenFull ด้วยกติกาเดียวกัน (แผน = เสมอ · ข้อเสนอ = หลายบรรทัด/ยาว · full-view.ts) ◂ */
+    requiresFullView: i.requiresFullView,
+    ...(i.origin ? { origin: i.origin } : {}),
+    ...(i.kind ? { kind: i.kind, ...kindLabelsOf(i.kind) } : {}),
     ...(i.kinds ? { kinds: i.kinds } : {}),
     classes: classesOf(i.kind ? [i.kind] : (i.kinds ?? [])),
     ...(i.risk ? { risk: i.risk } : {}),

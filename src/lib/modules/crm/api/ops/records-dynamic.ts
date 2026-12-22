@@ -66,6 +66,7 @@ const schemaGet = defineCrmOp({
     "JSON schema of one custom object's record values (what `values` of POST/PATCH /objects/{key}/records accepts): every live field with its type, " +
     "choices and whether it is required. Works for objects created a moment ago. Sensitive fields appear only for callers allowed to see them.",
   label: "รูปแบบข้อมูลของวัตถุ",
+  tool: { name: "crm_object_schema", hint: "Read the fields of one custom object type (keys, types, required, choices) before creating or updating its records." },
   input: z.object({}).strict(),
   test: "C3.8-S3.2",
   async handler({ actor, params }) {

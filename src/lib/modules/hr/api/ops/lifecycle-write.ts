@@ -71,6 +71,7 @@ const offboard = defineHrOp({
         line("endDate", "วันสุดท้ายของการจ้าง", `${formatThaiDateFull(p.end)}${i.endDate === undefined ? " (วันนี้)" : ""}`),
         ...(i.note === undefined ? [] : [privateLine("note", "หมายเหตุ", i.note)]),
         line("revokeAccess", "สิทธิ์เข้าแอป", `${accountText(p)}${i.revokeAccess === undefined && p.account ? " (ตามค่าตั้งของร้าน)" : ""}`),
+        ...(p.revoke && p.account ? [info("ตัดการเชื่อมต่อผู้ช่วยภายนอก (แอป AI ที่บัญชีนี้เชื่อมไว้กับร้านนี้) — กลับมาเข้าร้านใหม่ต้องอนุญาตใหม่")] : []),
         info(p.clearsPin ? "PIN ลงเวลา: ล้างทันที" : "PIN ลงเวลา: ร้านตั้งให้เก็บไว้ แต่ใช้ลงเวลาไม่ได้เพราะพ้นสภาพแล้ว"),
         info(`ยกเลิกหลังวันสุดท้าย: ใบลา ${p.leaves} ใบ · คำขอสลับกะที่ค้าง ${p.swaps} รายการ · กะในตาราง ${p.roster} วัน`),
         ...(p.spanning ? [info(`ใบลาที่คร่อมวันสุดท้าย ${p.spanning} ใบ ไม่ถูกแก้ — ต้องจัดการเอง`)] : []),

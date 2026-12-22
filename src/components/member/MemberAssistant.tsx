@@ -158,7 +158,7 @@ function ProposalBox({
       </div>
       <dl className="grid min-w-0 grid-cols-1 gap-x-4 gap-y-1.5 text-sm md:grid-cols-[auto_minmax(0,1fr)]">
         <dt className={muted}>การกระทำ</dt>
-        <dd className="min-w-0 break-words md:text-right">{action || p.summary}</dd>
+        <dd className="min-w-0 whitespace-pre-wrap break-words md:text-right">{action || p.summary}</dd>
         <dt className={muted}>ต้นทุนรวม</dt>
         <dd className="min-w-0 break-words font-medium md:text-right">{cost ?? "—"}</dd>
       </dl>

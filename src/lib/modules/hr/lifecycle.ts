@@ -466,6 +466,7 @@ export async function offboardEmployee(ctx: Ctx, viewer: LifeViewer, employeeId:
   const scope = scopeOf(viewer);
   const actor = viewer.userId ?? null;
   const isOwner = viewer.role === "OWNER";
+  let revokedUserId = null as string | null; // Leka MCP phase 2 (A9) ◂
   try {
     const out = await tenantDb(ctx).$transaction(async (t) => {
       const tx = t as unknown as Tx;
@@ -548,6 +549,7 @@ export async function offboardEmployee(ctx: Ctx, viewer: LifeViewer, employeeId:
       //   เลิกผูก "ทั้งร้าน": partial unique (tenantId, linkedUserId) ⇒ บัญชีหนึ่งผูกพนักงานได้แถวเดียวในร้าน = แถวนี้ (tx ผูกระบบนี้)
       const revoke = !!linked && wantAccess;
       if (revoke && linked) {
+        revokedUserId = linked;
         await tx.hrEmployee.updateMany({ where: { id, linkedUserId: linked }, data: { linkedUserId: null, linkApprovedById: null } });
         if (member?.acceptedAt) await tx.membership.updateMany({ where: { id: member.id, tenantId: ctx.tenantId }, data: { acceptedAt: null } });
         await tx.pushDevice.updateMany({ where: { userId: linked, tenantId: ctx.tenantId }, data: { tenantId: null } });
@@ -576,9 +578,23 @@ export async function offboardEmployee(ctx: Ctx, viewer: LifeViewer, employeeId:
       await emitOutbox(tx, { tenantId: ctx.tenantId, systemId: ctx.systemId, unitId: emp.unitId, type: OFFBOARDED_EVENT, idempotencyKey: `${OFFBOARDED_EVENT}#${id}#${now.getTime()}`, payload: { employeeId: id, endDate: end } });
       return { pinRevoked, accessRevoked: revoke, accessKept, cancelled: { leaves, swaps, roster }, spanning };
     }, TX_OPTS);
-    return { ok: true, ...out };
+    result = { ok: true, ...out };
   } catch (e) {
     return refuse(reasonOf(e));
+  }
+  // Leka MCP phase 2 (A9) ▸ ถอนสิทธิ์แอปตอนสิ้นสุดการจ้าง = ตัดการเชื่อมผู้ช่วยภายนอก (OAuth) ของบัญชีนั้นในร้านนี้ (หลัง commit) ◂
+  //   HRAPI-SYNC ▸ อยู่นอก try ของธุรกรรม: ตอนนี้เขียนเสร็จแล้ว ⇒ โหลดโมดูล/ตัดล้ม ห้ามทำให้คำตอบเป็น "ยังไม่ได้ทำอะไร"
+  //   (โทเคนใช้ไม่ได้อยู่แล้วตั้งแต่สมาชิกภาพถูกถอน — ตรงนี้ปิดช่อง "เชิญกลับแล้วการเชื่อมเดิมฟื้น") ◂
+  if (revokedUserId) await cutExternalApps(ctx.tenantId, revokedUserId, actor);
+  return result;
+}
+
+/** ตัดการเชื่อมแอปภายนอกทั้งหมดของบัญชีนี้ในร้านนี้ — ล้ม = บันทึกให้ทีมดู ไม่ throw */
+async function cutExternalApps(tenantId: string, userId: string, actorId: string | null): Promise<void> {
+  try {
+    await (await import("@/lib/oauth/grants")).revokeUserGrants(tenantId, userId, { actorId, reason: "membership_removed" });
+  } catch (e) {
+    console.error("[hr] ตัดการเชื่อมผู้ช่วยภายนอกหลังสิ้นสุดการจ้างไม่สำเร็จ", e instanceof Error ? e.message : String(e));
   }
 }
 

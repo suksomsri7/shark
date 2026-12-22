@@ -35,7 +35,6 @@ import { ApiError } from "@/src/api/client";
 import { useAuth } from "@/src/lib/auth-context";
 import { authErrorCode, authErrorKey, emailOtpRequest, keepCodeOnError, smsRequest } from "@/src/lib/auth-api";
 import { localThaiMobile, formatThaiMobileInput, maskPhone } from "@/src/lib/phone";
-import { THEME_MODES, setThemeMode, useThemeMode, type ThemeMode } from "@/src/lib/theme-store";
 import th from "@/src/i18n/th";
 import { useT, type I18nKey } from "@/src/i18n";
 import { F, glassStyle, useTheme } from "@/src/theme/index";
@@ -43,7 +42,6 @@ import { radii, size, spacing, type as T } from "@/src/theme/tokens";
 
 /** คำที่เซิร์ฟเวอร์ต้องการตอนลบบัญชี (route account/delete เทียบตรงตัว) — ใช้คำไทยเสมอไม่ว่าภาษาจอ */
 const CONFIRM_WORD = th["acct.delete.word"];
-const THEME_LABEL: Record<ThemeMode, I18nKey> = { system: "acct.theme.system", light: "acct.theme.light", dark: "acct.theme.dark" };
 const KIND_LABEL: Record<NotifyKind, I18nKey> = { approval: "acct.notify.approval", room: "acct.notify.room", inbox: "acct.notify.inbox", help: "acct.notify.help" };
 const MODE_LABEL: Record<NotifyMode, I18nKey> = { ALL: "acct.notify.ALL", ASSIGNED: "acct.notify.ASSIGNED", OFF: "acct.notify.OFF" };
 /** รอส่งรหัสซ้ำ (วินาที) เมื่อ server ไม่บอก resendAfterSec */
@@ -60,7 +58,6 @@ export default function AccountScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { user, tenants, activeTenantId, signOut } = useAuth();
-  const themeMode = useThemeMode();
   const sec = useSecretaryMe();
 
   const [prefs, setPrefs] = useState<NotifyPrefs | null>(null);
@@ -281,9 +278,7 @@ export default function AccountScreen() {
         <SettingRow testID="acct-email" title={t("acct.email")} value={emailText} sub={emailPending ? t("acct.email.pending") : undefined} />
         <SettingRow testID="acct-apple" title={t("acct.apple")} value={apple} />
 
-        <Text style={[styles.label, { color: c.textDim }]}>{t("acct.theme")}</Text>
-        <Segment testID="acct-theme" value={themeMode} onChange={(k) => void setThemeMode(k as ThemeMode)} options={THEME_MODES.map((m) => ({ key: m, label: t(THEME_LABEL[m]) }))} />
-
+        {/* 22 ธ.ค. (เจ้าของสั่ง): ตัวเลือกโหมด สว่าง/มืด/ตามระบบ ย้ายไปหน้า ธีมสี (settings/theme) */}
         <View style={styles.gap} />
         {activeTenantId && !notifyFailed ? <SettingRow testID="acct-notify" title={t("acct.notify")} value={notifySummary} onPress={() => setNotifyOpen(true)} /> : null}
         <SettingRow testID="acct-lang" title={t("acct.lang")} value={lang} onPress={() => router.push("/secretary/settings/secretary")} />

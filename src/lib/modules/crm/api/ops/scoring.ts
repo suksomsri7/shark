@@ -25,6 +25,7 @@ const rulesList = defineCrmOp({
   action: "crm.score.manage",
   summary: "The shop's scoring rules in order: which event gives how many points, for how long they count, the per-day cap and whether the rule is on.",
   label: "รายการกฎคะแนน",
+  tool: { name: "crm_scoring_rules", hint: "Read the lead scoring rules before proposing a change." },
   input: z.object({ take, cursor }).strict(),
   rate: "read",
   test: "C2.11-S2.9",
@@ -46,6 +47,7 @@ const rulesCreate = defineCrmOp({
     "Add a scoring rule: the event that earns the points (only events that really reach the scorer can be chosen), the points (-1000..1000), " +
     "how many days a point stays alive, a cap per contact per day and optional conditions.",
   label: "เพิ่มกฎคะแนน",
+  tool: { name: "crm_create_scoring_rule", hint: "Use to add a lead scoring rule. Needs a human to confirm." },
   input: z
     .object({
       name: text(SCORE_RULE_NAME_MAX).min(1),

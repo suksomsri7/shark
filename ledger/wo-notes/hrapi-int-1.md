@@ -14,7 +14,7 @@
 | `roster-write.ts` `time-read.ts` `requests-read.ts` `employees.ts` | เนื้อของ 24fix/1fix + `ID` → `HR_ID` · เปลี่ยน regex รหัสที่เหลือ (`employees-write` `requests-decide` `time-decide` `payroll-common`) เป็น `HR_ID` ด้วย ⇒ มีตัวเดียวทั้งระบบ |
 | `op.ts` | import/exports ของทั้งสองฝั่ง |
 | `qc-hr-api-2.mts` S1 | corrections.create = tool · tier 3 · needs เหลือแค่ `leaves.cancel` คู่ scope ใบลา |
-| fitness **F13.25** | ตัวห่อ `clockForEmployeeAs` นับเป็นบริการลงเวลาด้วย · อนุญาตการเรียก**ครั้งเดียว ในคำประกาศของ `attendance.clockFor`** (ต้องเป็น tool · tier 3) ที่อื่นแดงหมด |
+| fitness **F13.31** | ตัวห่อ `clockForEmployeeAs` นับเป็นบริการลงเวลาด้วย · อนุญาตการเรียก**ครั้งเดียว ในคำประกาศของ `attendance.clockFor`** (ต้องเป็น tool · tier 3) ที่อื่นแดงหมด |
 
 ## ขั้น 2 — รายการมติ
 | ข้อ | ผล | ข้อสอบ |

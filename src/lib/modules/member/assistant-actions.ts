@@ -15,6 +15,8 @@ import { requireTenant } from "@/lib/core/context";
 import { safeReason } from "@/lib/core/errors";
 import { sendMessage } from "@/lib/ai/service";
 import { isSecretaryRoomConversation } from "@/lib/ai/secretary/rooms"; // SEC S3a.1-S2 R-Z34 ◂
+import { NON_MEMBER_ROOM_NOTE } from "@/lib/ai/key-room-pending"; // MCP มือถือ รอบ 2
+import { isReadOnlyRoom } from "@/lib/ai/grant-room-origins";
 import { aiMemberActor } from "@/lib/ai/actor";
 import { executeProposal, rejectProposal } from "@/lib/ai/proposals";
 import { prisma } from "./db";
@@ -56,7 +58,7 @@ export async function sendMemberAssistantAction(
   text: string,
 ): Promise<AssistantActionResult<AssistantStateDto>> {
   try {
-    const { tenantId, viewer, aiActor } = await gate(systemId);
+    const { tenantId, userId, viewer, aiActor } = await gate(systemId);
     const body = String(text ?? "").trim();
     if (!body) return { ok: false, reason: "พิมพ์คำถามก่อนกดส่ง" };
     if (body.length > TEXT_MAX) return { ok: false, reason: `คำถามยาวได้ไม่เกิน ${TEXT_MAX.toLocaleString("th-TH")} ตัวอักษร` };
@@ -64,6 +66,7 @@ export async function sendMemberAssistantAction(
     if (conversationId && (await isSecretaryRoomConversation(tenantId, conversationId))) {
       return { ok: false, reason: "ห้องนี้เป็นห้องงานของเลขา — ส่งข้อความจากหน้าห้องงานแทน" };
     }
+    if (conversationId && (await isReadOnlyRoom(tenantId, userId, conversationId))) return { ok: false, reason: NON_MEMBER_ROOM_NOTE }; // MCP มือถือ รอบ 2
     const current = conversationId ? await assistantState(tenantId, conversationId, aiActor) : null;
     const used: string[] = [];
     const res = await sendMessage(

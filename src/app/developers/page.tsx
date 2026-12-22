@@ -170,9 +170,23 @@ export default function DevelopersPage() {
           คีย์ของระบบบัญชี สมาชิก CRM บอร์ดงาน และขายหน้าร้านเปิดได้ที่เดียวกัน และเห็นเฉพาะเครื่องมือของระบบตัวเอง
         </p>
         <ul className="flex list-disc flex-col gap-1 pl-5 text-sm text-neutral-700">
-          <li>เครื่องมืออ่านตอบทันที · อะไรที่จะเปลี่ยนข้อมูลกลายเป็น <strong>ข้อเสนอ</strong> ให้เจ้าของร้านกดยืนยันบนเว็บ (แผงผู้ช่วย AI) หรือในแอป (กล่องงานเข้า) — หมดอายุใน 24 ชั่วโมง</li>
+          <li>เครื่องมืออ่านตอบทันที · อะไรที่จะเปลี่ยนข้อมูลกลายเป็น <strong>ข้อเสนอ</strong> ให้เจ้าของร้านเปิดแอปเลขา ไปที่กล่องรออนุมัติ แล้วกดอนุมัติ — หมดอายุใน 24 ชั่วโมง</li>
           <li>ผู้ช่วยแจ้งปัญหาหรือขอฟีเจอร์ถึงทีมเลขาได้เอง (<code>leka_report_problem</code> · <code>leka_request_feature</code>) และได้เลขเรื่องกลับมา</li>
           <li>ทุกการเรียกถูกบันทึกโดยปิดบังข้อมูลส่วนบุคคล · ปิด MCP หรือเพิกถอนคีย์ได้ทุกเมื่อ</li>
+        </ul>
+        {/* Leka MCP phase 2 ▸ เชื่อมแบบเข้าสู่ระบบ (OAuth 2.1) — docs/api/MCP.md §9 ◂ */}
+        <h3 className="text-base font-semibold" data-testid="developers-mcp-oauth">เชื่อมแบบเข้าสู่ระบบ (OAuth) — ไม่ต้องใช้คีย์</h3>
+        <ul className="flex list-disc flex-col gap-1 pl-5 text-sm text-neutral-700">
+          <li>
+            Claude (claude.ai · แอปบนคอมพิวเตอร์ · มือถือ): ตั้งค่า › Connectors › Add custom connector แล้ววางที่อยู่ <code>/api/v1/mcp</code> ของร้าน (ดูที่หน้าตั้งค่า API) → เข้าสู่ระบบเลขา → เลือกร้าน → อนุญาต ·
+            Claude Code: <code>claude mcp add --transport http leka &lt;ที่อยู่&gt;/api/v1/mcp</code> แล้ว <code>/mcp</code>
+          </li>
+          <li>ผู้ช่วยทำงานในนามคนที่เชื่อม ด้วยสิทธิ์เท่าที่คนนั้นมีในร้านนั้นเท่านั้น · ข้อเสนอเป็นของคนนั้น กดอนุมัติเองในแอปเลขา (กล่องรออนุมัติ) · ตัดการเชื่อมได้ที่ ตั้งค่า › API สำหรับนักพัฒนา › แอปที่เชื่อมไว้</li>
+          <li>
+            สำหรับนักพัฒนาลูกข่าย: เมทาดาทาที่ <code>/.well-known/oauth-protected-resource/api/v1/mcp</code> และ <code>/.well-known/oauth-authorization-server</code> ·
+            authorization code + PKCE S256 บังคับ · ต้องส่ง <code>resource</code> (RFC 8707) · ลงทะเบียนเอง (DCR · <code>/api/oauth/register</code>) หรือใช้ Client ID Metadata Document ·
+            redirect เป็น https หรือ loopback (ไม่สนพอร์ต) · ขอบเขต <code>leka:read</code> / <code>leka:propose</code> · access 1 ชั่วโมง · refresh 60 วัน หมุนทุกครั้ง
+          </li>
         </ul>
       </section>
 

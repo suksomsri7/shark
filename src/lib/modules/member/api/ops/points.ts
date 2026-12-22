@@ -78,6 +78,7 @@ const ledger = defineMemberOp({
   action: "member.point.read",
   summary: "Every point movement of one member, newest first: what was earned, spent, adjusted, transferred or expired, and why.",
   label: "รายการแต้มของสมาชิก",
+  tool: { name: "member_points_ledger", hint: "Use this to explain why a member's balance is what it is (every earn, spend, adjustment and expiry). Find the member with member_search first." },
   input: z.object({ take: z.coerce.number().int().min(1).max(1000).optional().describe("How many rows. Default 200.") }).strict(),
   test: "M2.10-S1.1",
   async handler({ actor, params, input }) {
@@ -96,6 +97,7 @@ const quoteEarn = defineMemberOp({
   summary:
     "How many points this cart would earn this member, with the rule by rule breakdown. Writes nothing, so call it as often as the cart changes.",
   label: "คิดแต้มที่จะได้",
+  tool: { name: "member_points_quote_earn", hint: "Use this to answer \"how many points would this bill earn\". Amounts are in satang. Writes nothing." },
   input: z
     .object({
       customerId: z.string().trim().min(1).max(40),
@@ -137,6 +139,7 @@ const quoteBurn = defineMemberOp({
   summary:
     "What a number of points is worth against this bill, after the shop's rules (point value, minimum, percentage cap and the member's own balance). Writes nothing.",
   label: "คิดส่วนลดจากแต้ม",
+  tool: { name: "member_points_quote_burn", hint: "Use this to answer \"what are N points worth on this bill\". Amounts are in satang. Writes nothing." },
   input: z
     .object({
       customerId: z.string().trim().min(1).max(40),
@@ -304,6 +307,7 @@ const expiring = defineMemberOp({
   action: "member.point.read",
   summary: "Every lot in this member system that expires within the window, soonest first. Use it to drive a reminder campaign.",
   label: "แต้มที่ใกล้หมดอายุ",
+  tool: { name: "member_points_expiring", hint: "Use this to list point lots that expire soon across the shop, for example before drafting a reminder campaign." },
   input: z.object({ days: z.coerce.number().int().min(1).max(3650).optional().describe("Window in days. Default 30.") }).strict(),
   test: "M2.10-S6.1",
   async handler({ actor, input }) {
@@ -321,6 +325,7 @@ const rulesList = defineMemberOp({
   action: "member.settings.manage",
   summary: "The earn rules of the point system, in the order they are applied: base rate first, then multipliers and bonuses.",
   label: "กฎการได้แต้ม",
+  tool: { name: "member_point_rules", hint: "Read this before proposing a rule change, so you know the rule ids and what already applies." },
   test: "M2.10-S1.1",
   async handler({ actor }) {
     const b = await loyaltyCtx(actor);
@@ -337,6 +342,7 @@ const rulesUpsert = defineMemberOp({
   action: "member.settings.manage",
   summary: "Add an earn rule, or replace one by sending its `id`. The config shape depends on `kind`; a wrong shape fails with 422 and the offending key.",
   label: "ตั้งกฎการได้แต้ม",
+  tool: { name: "member_point_rule_save", hint: "Use for requests like \"double points on birthdays\" or \"bonus points on Mondays\". Send the rule id to change an existing rule. Needs a human to confirm; the card shows the rule." },
   input: z
     .object({
       id: z.string().trim().max(40).optional().describe("Leave out to create."),
@@ -361,6 +367,7 @@ const rulesToggle = defineMemberOp({
   action: "member.settings.manage",
   summary: "Turn an earn rule on or off. Points already given stay; only future sales change.",
   label: "เปิด/ปิดกฎการได้แต้ม",
+  tool: { name: "member_point_rule_toggle", hint: "Use to switch an earn rule on or off by its id (from member_point_rules). Needs a human to confirm." },
   input: z.object({ active: z.boolean() }).strict(),
   test: "M2.10-S1.1",
   async handler({ actor, params, input }) {
@@ -377,6 +384,7 @@ const settingsGet = defineMemberOp({
   action: "member.settings.manage",
   summary: "The shop's point settings: earn rate and base, expiry mode, what a point is worth when spent, transfer rules and the manual adjustment ceiling.",
   label: "การตั้งค่าแต้ม",
+  tool: { name: "member_point_settings", hint: "Read the earn rate, expiry, point value and adjustment ceiling before proposing a change." },
   test: "M2.10-S1.1",
   async handler({ actor }) {
     const ctx = memberCtxOf(actor);
@@ -392,6 +400,7 @@ const settingsSet = defineMemberOp({
   action: "member.settings.manage",
   summary: "Change point settings. Send only the keys you want to move; the rest are left alone. Changes apply to future earns, never retroactively.",
   label: "บันทึกการตั้งค่าแต้ม",
+  tool: { name: "member_point_settings_set", hint: "Use to change how points are earned, expire or are worth. Send only the keys that change. Needs a human to confirm." },
   input: z
     .object({
       satangPerPoint: z.coerce.number().int().min(1).optional(),

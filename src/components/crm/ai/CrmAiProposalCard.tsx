@@ -59,7 +59,7 @@ export function CrmAiProposalCard({
   return (
     <div className="flex min-w-0 flex-col gap-2 rounded-xl border border-[color:var(--color-accent)] bg-[color:var(--color-accent-soft)] p-3" data-testid="crm-ai-proposal-card">
       <p className="text-xs font-semibold text-[color:var(--color-accent)]">ข้อเสนอของผู้ช่วย AI — ยังไม่มีอะไรถูกบันทึกจนกว่าจะกดอนุมัติ</p>
-      <p className="break-words text-sm">{summary}</p>
+      <p className="whitespace-pre-wrap break-words text-sm">{summary}</p>
       {editing && nextStep !== undefined && nextStep !== null && !items && (
         <label className="flex flex-col gap-1 text-xs">
           <span className="text-[color:var(--color-muted)]">ขั้นถัดไป (แก้ได้ ไม่เกิน 300 ตัวอักษร)</span>

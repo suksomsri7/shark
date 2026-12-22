@@ -3,7 +3,7 @@
 // ผู้กระทำ 3 แบบ (ทุก op ใช้ฟังก์ชันชุดเดียวกัน):
 //   (ก) คีย์ API ทาง REST · (ข) คีย์ API ทาง MCP/ประตูเครื่องมือ (`hrToolKeyActor` โหลดผู้ออกจากแถวคีย์) → ผู้ออกคีย์ต้องยังเป็นเจ้าของร้าน (ยอมรับแล้ว)
 //       ไม่ใช่ = 403 forbidden ข้อความคงที่ · scope ของคีย์ตรวจก่อนเสมอ (แกน + `needs`)
-//   (ค) คน (`assistant` = ถามผู้ช่วย · `user` = กดยืนยันข้อเสนอ) → แถว Membership ในฐาน ณ คำขอนี้ (`loadHrPerson`) — ไม่เชื่อสิทธิ์ที่ส่งมา
+//   (ค) คน (`assistant` = ถามผู้ช่วย ทั้งในแอปและทางแอปภายนอกที่เชื่อมด้วย OAuth — ผู้ดู = คนนั้น ไม่ใช่เจ้าของร้าน · `user` = กดยืนยันข้อเสนอ) → แถว Membership ในฐาน ณ คำขอนี้ (`loadHrPerson`) — ไม่เชื่อสิทธิ์ที่ส่งมา
 //
 // ผู้ดูที่ส่งให้บริการ:
 //   `hrOpViewer(actor)`   สมาชิกภาพจริง: คีย์ = เจ้าของร้านผู้ออก · คน = คนนั้น — **งานเขียนทุกตัว + ตัวอ่านใหม่** (ผลต้องผ่าน serializer แบบ allow-list เสมอ)
@@ -33,7 +33,7 @@ const NOT_ON_SYNTHETIC = new Set(["hr.payroll.read"]);
 export type HrWriteVerdict = { badContentType: boolean; poisonKey: string | null } | null;
 type ActorInput = { tenantId: string; systemId: string; keyId: string; keyName: string; scopes: string[]; createdById?: string | null; bound: boolean; write?: HrWriteVerdict; via?: "rest" | "tool" };
 type IssuerRow = { role: string; unitAccess: unknown; permissions: unknown } | null;
-type ActorExtra = { issuerId: string | null; bound: boolean; issuer?: Promise<IssuerRow>; write: HrWriteVerdict; via: "rest" | "tool"; person?: HrViewer; opId?: string; expect?: HrExpect; expectRead?: boolean; self?: Promise<HrSelf | null> };
+type ActorExtra = { issuerId: string | null; bound: boolean; issuer?: Promise<IssuerRow>; write: HrWriteVerdict; via: "rest" | "tool"; person?: HrViewer; opId?: string; expect?: HrExpect; expectRead?: boolean; self?: Promise<HrSelf | null>; grantId?: string };
 type HrExpect = Readonly<Record<string, string | number | boolean | null>>;
 /** พนักงานของบัญชีนี้ */
 export type HrSelf = { employeeId: string; name: string; unitId: string | null };
@@ -109,6 +109,12 @@ export function hrPersonActor(kind: "assistant" | "user", ctx: { tenantId: strin
 export const hrActorVia = (actor: ApiActor): "rest" | "tool" => EXTRA.get(actor)?.via ?? "rest";
 /** คนใน actor (null = คีย์ / actor ที่ไม่ได้สร้างจากไฟล์นี้) */
 export const hrPersonOf = (actor: ApiActor): HrViewer | null => EXTRA.get(actor)?.person ?? null;
+
+/** คนนี้เรียกมาทางแอปภายนอกที่เชื่อมด้วย OAuth (tools.ts เท่านั้น) — ลงประวัติการอ่านเงินเดือนว่าข้อมูลออกไปทางการเชื่อมไหน */
+export function bindHrGrant(actor: ApiActor, grantId: string): void {
+  const x = EXTRA.get(actor);
+  if (x) x.grantId = grantId;
+}
 
 /** ผู้กระทำมีสิทธิ์นี้ไหม (คีย์ = scope ตรงตัวของคีย์ที่ผูกระบบนี้ · คน = ด่านหน้าจอ) — ใช้ตรวจซ้ำใน handler */
 export const hrCan = (actor: ApiActor, scope: string): boolean => actor.can(scope);
@@ -208,7 +214,7 @@ export async function isShopOwner(tenantId: string, userId: string | null): Prom
 
 /** ประวัติการอ่านข้อมูลเงินเดือนผ่านคีย์/ผู้ช่วย (R8 — id/ชนิด/งวดเท่านั้น ไม่มีชื่อ/ยอดเงิน) · เขียนไม่ได้ = โยน ⇒ ไม่ส่งข้อมูลออก (ปิดไว้ก่อน) */
 export async function auditPayRead(actor: ApiActor, action: string, targetType: string, targetId: string, after: Record<string, string | number | null>): Promise<void> {
-  await tenantDb({ tenantId: actor.tenantId }).auditLog.create({ data: { tenantId: actor.tenantId, actorType: actorAuditType(actor), actorId: actorAuditId(actor), action, targetType, targetId, after } });
+  await tenantDb({ tenantId: actor.tenantId }).auditLog.create({ data: { tenantId: actor.tenantId, actorType: actorAuditType(actor), actorId: actorAuditId(actor), action, targetType, targetId, after: { ...after, ...(EXTRA.get(actor)?.grantId ? { viaGrantId: EXTRA.get(actor)!.grantId! } : {}) } } });
 }
 
 /** พนักงานที่พ้นสภาพแล้ว (active=false) ของระบบนี้ — API รอบแรกซ่อนทุกที่ (มติรอบแก้ ข้อ 5): รายคน · การมาทำงาน · ใบลา · สลิป · ยื่นใบลา = 404 เหมือน id ที่ไม่มี */

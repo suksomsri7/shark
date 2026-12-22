@@ -7,9 +7,12 @@
 
 import { capHrToolResult, HR_AI_TEXT } from "@/lib/modules/hr/ai-rules";
 import type { HrToolOut } from "@/lib/modules/hr/ai";
-import { HR_PRIVATE_CHAT_TH, hrToolInfos, isPrivateHrChat, runHrTool, type HrToolCtx } from "@/lib/modules/hr/api/tools"; // HRAPI-0 ◂
+import { HR_PRIVATE_CHAT_TH, hrToolInfos, runHrTool, type HrToolCtx } from "@/lib/modules/hr/api/tools"; // HRAPI-0 ◂
+import { hrCallerOf } from "@/lib/modules/hr/api/caller"; // HRAPI-SYNC ◂
 import { conversationCreatorOf } from "./conversation-owner";
+import { kindLabelTh } from "./kind-labels";
 import { createProposal, type ProposalKind } from "./proposals";
+import { summaryHead } from "./summary-head";
 import type { AiTool, ToolCtx } from "./tools";
 import { actorProblem } from "./actor";
 
@@ -20,21 +23,29 @@ const run = (pick: (m: HrSvc) => (ctx: ToolCtx, args: unknown) => Promise<HrTool
 
 const HR_SYSTEM_ARG = { type: "string", description: "HR system id (only when the shop has more than one HR system). Absent = the HR system of this chat, else the shop's first one." };
 
-async function finish(ctx: ToolCtx, out: HrToolOut): Promise<string> {
+async function finish(ctx: ToolCtx, out: HrToolOut, external: boolean): Promise<string> {
   if (out.mode === "json") return JSON.stringify(out.body);
   if (!ctx.conversationId) return JSON.stringify({ error: HR_AI_TEXT.th.conversation });
   const p = await createProposal({ tenantId: ctx.tenantId }, { conversationId: ctx.conversationId, kind: out.kind, summary: out.summary, payload: out.payload });
-  return JSON.stringify(capHrToolResult({ proposalId: p.id, summary: out.summary, waiting: "user_confirm", ...out.extra }));
+  // HRAPI-SYNC ▸ แอปภายนอกที่คนเชื่อม (OAuth): ได้แค่ชื่องาน — ข้อเท็จจริง/ชื่อคนบนการ์ดอ่านในแอปเลขา ◂
+  if (external) return JSON.stringify({ proposalId: p.id, summary: kindLabelTh(out.kind) ?? out.kind, waiting: "user_confirm", ...(Array.isArray(out.extra.skipped) ? { skippedCount: out.extra.skipped.length } : {}) });
+  return JSON.stringify(capHrToolResult({ proposalId: p.id, summary: summaryHead(out.summary), waiting: "user_confirm", ...out.extra }));
 }
 
-function hrTool(def: AiTool["def"], exec: (ctx: ToolCtx, args: unknown) => Promise<HrToolOut>, action?: true): AiTool {
+/** `secret` = คำตอบมีตัวเลขเงิน (ห้องที่มีคนอื่น = ปฏิเสธ) */
+function hrTool(def: AiTool["def"], exec: (ctx: ToolCtx, args: unknown) => Promise<HrToolOut>, action?: true, secret = false): AiTool {
   return {
     ...(action ? { action: true as const } : {}),
     def,
     async execute(ctx: ToolCtx, args: unknown): Promise<string> {
       const bad = actorProblem(ctx);
       if (bad) return JSON.stringify({ error: bad });
-      return finish(ctx, await exec(ctx, args));
+      // HRAPI-SYNC ▸ จุดตัดสินเดียวกับเครื่องมือของทะเบียน (hr/api/caller.ts) ◂
+      const caller = await hrCallerOf(registryCtx(ctx), { skill: "hr", write: !!action });
+      if (!caller.ok) return JSON.stringify({ error: caller.error });
+      // HRAPI-0 รอบแก้ (F2) ▸ ตัวเลขเงิน = แชทส่วนตัวเท่านั้น (ไม่มีบทสนทนา = คำตอบกลับถึงผู้เรียกคนเดียว) ◂
+      if (secret && ctx.conversationId && !(await caller.sensitive())) return JSON.stringify({ error: HR_PRIVATE_CHAT_TH });
+      return finish(ctx, await exec(ctx, args), caller.grantId !== null);
     },
   };
 }
@@ -47,6 +58,7 @@ function registryCtx(ctx: ToolCtx): HrToolCtx {
     systemId: ctx.systemId ?? null,
     key: a.kind === "apiKey" ? { keyId: a.keyId } : null,
     person: a.kind === "member" ? { userId: a.userId, role: a.membership.role } : null,
+    grant: ctx.external && "grantId" in ctx.external ? { grantId: ctx.external.grantId } : null, // HRAPI-SYNC ◂
     conversationId: ctx.conversationId ?? null,
     ownChat: ownChat(ctx),
   };
@@ -114,8 +126,9 @@ export function hrTools(): AiTool[] {
           additionalProperties: false,
         },
       },
-      // HRAPI-0 รอบแก้ (F2) ▸ ค่าแรง/ยอดขายเป็นตัวเลขเงิน = แชทส่วนตัวเท่านั้น (ไม่มีบทสนทนา = คำตอบกลับถึงผู้เรียกคนเดียว) ◂
-      async (ctx, args) => (ctx.conversationId && !(await isPrivateHrChat(registryCtx(ctx))) ? { mode: "json", body: { error: HR_PRIVATE_CHAT_TH } } : run((m) => m.hrLaborPercent)(ctx, args)),
+      run((m) => m.hrLaborPercent),
+      undefined,
+      true, // ค่าแรง/ยอดขาย
     ),
     hrTool(
       {

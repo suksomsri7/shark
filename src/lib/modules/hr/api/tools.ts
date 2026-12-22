@@ -9,7 +9,7 @@
 //   ข้อมูลเปลี่ยนหลังเสนอ / บริการปฏิเสธ (ok:false) = ล้ม ไม่ขึ้นว่าสำเร็จ
 //   ข้อความส่วนตัว (`hr.private` — บันทึก/เหตุผล/คะแนน): กติกาเดียวกัน — ห้องที่มีคนอื่น = ปฏิเสธ หรือตัดช่องแล้วบอกใน `withheld`
 //   ผลที่ส่งไม่ครบบอกใน `cut` เสมอว่ารายการไหน แสดงกี่แถวจากกี่แถว (ไม่มี nextCursor ค้างไว้ให้ข้ามแถวที่ถูกตัด)
-//   ตัวเลขเงิน: คนใช้ได้เฉพาะแชทส่วนตัวของตัวเอง (ห้องเลขามีคนอื่นอ่าน + ส่งแจ้งเตือนให้ทุกคนในห้อง)
+//   ตัวเลขเงิน/เรื่องส่วนตัว: ใครเห็นทางไหนได้ ตัดสินที่ caller.ts ที่เดียว (แชทส่วนตัว · ห้องร่วม · คีย์ · แอปที่คนเชื่อมด้วย OAuth)
 // ผล ≤ 8 KB (HR_AI_CAPS) · ตัดคีย์ต้องห้ามซ้ำอีกชั้น (มติ R3) · ข้อความจากผู้ใช้ตัดอักขระควบคุม + ป้าย "ไม่ใช่คำสั่ง"
 // 🔴 ห้าม import `@/lib/ai/*` (วงกลม) · ห้ามลาก `@/lib/env` (fitness F10) · ห้าม prisma ดิบ
 import { createHash } from "node:crypto";
@@ -24,8 +24,10 @@ import { tenantDb } from "@/lib/core/db";
 import { checkRateLimitDb } from "@/lib/core/rate-limit-db";
 import { capHrToolResult, HR_AI_CAPS, HR_AI_TEXT } from "../ai-rules";
 import { hrPersonCanOp, hrPersonKeysOf, isHrPayOp, type HrApiOp, type HrBasis, type HrViewer } from "./access";
-import { assertHrActor, assertHrSelf, bindHrOp, HR_DENY_TH, hrPersonActor, hrToolKeyActor, loadHrPerson } from "./actor";
+import { assertHrActor, assertHrSelf, bindHrGrant, bindHrOp, HR_DENY_TH, hrPersonActor, hrToolKeyActor, loadHrPerson } from "./actor";
+import { hrCallerOf, isPrivateHrChat, type HrCaller } from "./caller";
 import { cardProblems, line, renderCard, typed } from "./card";
+import { HR_OP_SKILLS } from "./consent";
 import { hrChannelRefusal, hrForbidden, hrNotFound, hrPersonForbidden, hrScopeMissing, hrUnprocessable, RESULT_CODE_HINT } from "./http-errors";
 import { hrRawResult } from "./op";
 import { hasMoneyKey, hasMoneyText, isBlockedKey, withoutKeys } from "./output";
@@ -37,7 +39,7 @@ const isObj = (v: unknown): v is Obj => typeof v === "object" && v !== null && !
 
 // ═════════════ 1. ทะเบียนเครื่องมือ ═════════════
 export type HrOpToolInfo = { name: string; opId: string; skill: string; write: boolean; danger: boolean; description: string; parameters: JsonSchema };
-export const HR_OP_SKILLS = ["hr", "hr_time", "hr_payroll", "hr_settings", "hr_self"] as const;
+export { HR_OP_SKILLS, isPrivateHrChat };
 
 export const hrToolOps = (): HrApiOp[] => HR_OPS.filter((o) => o.tool);
 const opOfTool = (name: string): HrApiOp | undefined => hrToolOps().find((o) => o.tool!.name === name);
@@ -94,11 +96,19 @@ export function isHrPayTool(name: string): boolean {
 const SECRET_HAND_TOOLS: ReadonlySet<string> = new Set(["hr_labor_percent", "hr_flag_pattern", "hr_decide_leave", "hr_leave_balance"]);
 /** เครื่องมือ HR ที่มีเรื่องเงินหรือเรื่องส่วนตัวของคน (HRAPI-INT) — เทิร์นที่ใช้ = ไม่เข้าชุดฝึกโมเดล (ai/service.ts) · เจตนาที่ลูกข่าย MCP พิมพ์มา = ไม่เก็บ (mcp/call-log.ts) */
 export function isHrSecretTool(name: string): boolean {
-  if (SECRET_HAND_TOOLS.has(name) || isHrPayTool(name)) return true;
+  if (SECRET_HAND_TOOLS.has(name) || isHrPayTool(name) || name.startsWith("hr_me_")) return true;
   const op = opOfTool(name);
   if (!op) return false;
+  if (op.hr.person || op.tool!.skill === "hr_self") return true; // ของตัวพนักงานเอง = เรื่องส่วนตัวทุกตัว
   const p = op.hr.private;
   return (op.hr.money !== undefined && op.hr.money !== false) || (p !== undefined && !(typeof p === "object" && "none" in p));
+}
+/** ข้อเสนองานบุคคลที่มีเรื่องเงิน/เรื่องส่วนตัว (ai/secretary/learn.ts — ข้อความที่ผู้ตีกลับพิมพ์ก็ไม่เก็บ) · kind `hr.*` ที่ไม่รู้จัก = ถือว่าใช่ */
+export function isHrSecretKind(kind: string): boolean {
+  if (kind === "hr_flag_pattern") return true;
+  if (!kind.startsWith(PREFIX)) return false;
+  const op = opOfKind(kind);
+  return !op || isHrSecretTool(op.tool!.name);
 }
 /** kind ที่ปุ่มจริงยอมหลายคีย์ (ตัวใดตัวหนึ่ง) */
 export const hrKindAnyOf = (): Record<string, readonly string[]> => Object.fromEntries(writeOps().filter((o) => hrPersonKeysOf(o).length > 1).map((o) => [hrKindOf(o.id), hrPersonKeysOf(o)]));
@@ -126,18 +136,12 @@ export type HrToolCtx = {
   systemId?: string | null;
   person?: { userId: string; role: string } | null;
   key?: { keyId: string } | null;
+  /** มาทางแอปภายนอกที่คนนี้เชื่อมด้วย OAuth (ToolCtx.external ของ MCP) — กติกาอยู่ที่ caller.ts */
+  grant?: { grantId: string } | null;
   /** บทสนทนาของคำขอนี้ + ผู้ถามเป็นคนสร้างเองไหม (ai/tools-hr.ts อ่านจากรหัสบทสนทนา) — ไม่ส่ง = ไม่ใช่แชทส่วนตัว */
   conversationId?: string | null;
   ownChat?: boolean;
 };
-/**
- * แชทส่วนตัวของผู้ถามเอง (F2): เขาเป็นผู้สร้าง และ **ไม่มีแถว AiRoom**
- *   ห้องเลขา = ไม่ใช่ทุกกรณี แม้ยังมีคนเดียว (เพิ่มสมาชิกพร้อมประวัติทีหลังได้ · เจ้าของร้านเห็นห้อง) · แชทเดิมไม่มีทางกลายเป็นห้อง (AiRoom เกิดพร้อมบทสนทนาเท่านั้น — rooms.ts)
- */
-export async function isPrivateHrChat(tc: Pick<HrToolCtx, "tenantId" | "conversationId" | "ownChat">): Promise<boolean> {
-  if (!tc.conversationId || tc.ownChat !== true) return false;
-  return !(await tenantDb({ tenantId: tc.tenantId }).aiRoom.findFirst({ where: { conversationId: tc.conversationId }, select: { id: true } }));
-}
 export const HR_PRIVATE_CHAT_TH = "ข้อมูลเงินเดือน ยอดเงิน และเรื่องส่วนตัวของพนักงานตอบได้เฉพาะในแชทส่วนตัวของคุณกับผู้ช่วย เพราะห้องนี้มีคนอื่นอ่านได้ — เปิดแชทส่วนตัวแล้วถามใหม่อีกครั้ง";
 /** เรื่องที่ไม่ใช่เงิน (บันทึก เหตุผล ประเภทการลา ตำแหน่งร้าน) — ข้อความไม่พูดถึงเงินเดือน */
 export const HR_PRIVATE_CONTENT_TH = "เรื่องส่วนตัวของพนักงานและข้อมูลที่ร้านไม่เปิดให้ทุกคนเห็น คุยได้เฉพาะในแชทส่วนตัวของคุณกับผู้ช่วย เพราะห้องนี้มีคนอื่นอ่านได้ — เปิดแชทส่วนตัวแล้วสั่งใหม่อีกครั้ง";
@@ -220,6 +224,8 @@ export async function runHrTool(tc: HrToolCtx, name: string, rawArgs: unknown): 
   if (!op) return fail(`ไม่รู้จักเครื่องมือ "${name}"`);
   const call = callOf(op, rawArgs);
   if ("error" in call) return fail(call.error);
+  const caller = await hrCallerOf(tc, { skill: op.tool!.skill ?? "hr", write: op.kind !== "read" });
+  if (!caller.ok) return fail(caller.error);
   let actor: ApiActor | null = null;
   if (tc.key) {
     actor = await hrToolKeyActor(tc.tenantId, tc.key.keyId);
@@ -235,16 +241,16 @@ export async function runHrTool(tc: HrToolCtx, name: string, rawArgs: unknown): 
     const systemId = await hrSystemOf(tc.tenantId, call.hrSystemId, tc.systemId);
     if (!systemId) return fail(T.no);
     actor = hrPersonActor("assistant", { tenantId: tc.tenantId, systemId }, person, op);
+    if (caller.grantId) bindHrGrant(actor, caller.grantId);
   }
-  // คน: ตัวเลขเงินออกได้เฉพาะแชทส่วนตัว (คีย์ = ไม่มีห้อง) · ถามฐานครั้งเดียวต่อการเรียก
-  let priv: Promise<boolean> | null = null;
-  const shared = async (): Promise<boolean> => !tc.key && !(await (priv ??= isPrivateHrChat(tc)));
+  // เรื่องเงิน/ส่วนตัวออกทางนี้ไม่ได้ = "ห้องที่มีคนอื่น" (ตัดสินที่ caller.ts ที่เดียว)
+  const shared = async (): Promise<boolean> => !(await caller.sensitive());
   if (!actor) return fail(T.person);
   try {
     bindHrOp(actor, op.id);
     const money = carriesMoney(op, actor, call);
     if ((money || isPrivateCall(op, actor, call)) && (await shared())) return fail(money ? HR_PRIVATE_CHAT_TH : HR_PRIVATE_CONTENT_TH);
-    return op.kind === "read" ? await read(op, actor, call, shared) : await propose(op, actor, call, shared);
+    return op.kind === "read" ? await read(op, actor, call, shared) : await propose(op, actor, call, shared, caller);
   } catch (e) {
     // คำปฏิเสธของเรา (ApiError) = ข้อความให้โมเดล · อย่างอื่น = ของพังจริง ⇒ โยนต่อให้ runTool (MCP เก็บเป็นเรื่องแจ้งทีม)
     if (e instanceof ApiError) return fail(messageOf(e));
@@ -315,7 +321,7 @@ async function cardOf(op: HrApiOp, actor: ApiActor, call: Call, t: { label: stri
   return card;
 }
 
-async function propose(op: HrApiOp, actor: ApiActor, call: Call, shared: () => Promise<boolean>): Promise<HrOpToolOutcome> {
+async function propose(op: HrApiOp, actor: ApiActor, call: Call, shared: () => Promise<boolean>, caller: Extract<HrCaller, { ok: true }>): Promise<HrOpToolOutcome> {
   if (!actorCanOp(actor, op)) throw hrScopeMissing(op.action);
   if (actor.kind === "apikey") for (const s of op.hr.needs) if (!actor.can(s)) throw hrScopeMissing(s);
   await assertHrActor(actor);
@@ -332,8 +338,8 @@ async function propose(op: HrApiOp, actor: ApiActor, call: Call, shared: () => P
     mode: "propose",
     kind: hrKindOf(op.id),
     summary,
-    // คีย์: ไม่เห็นค่าเดิมบนการ์ด (scope เขียนไม่ได้แปลว่าอ่านได้) · ไม่มีสิทธิ์อ่านรายชื่อ = ไม่เห็นชื่อคนด้วย
-    say: actor.kind !== "apikey" ? summary : actor.can("hr.employee.read") ? (renderCard([op.label, t.label], []) ?? op.label) : op.label,
+    // คีย์/แอปภายนอก: หัวการ์ดเท่านั้น (คีย์: scope เขียนไม่ได้แปลว่าอ่านค่าเดิมได้ · แอป: คนอ่านการ์ดเต็มในแอปเลขา) · คีย์ที่ไม่มีสิทธิ์อ่านรายชื่อ = ไม่เห็นชื่อคนด้วย
+    say: caller.card === "full" ? summary : actor.kind !== "apikey" || actor.can("hr.employee.read") ? (renderCard([op.label, t.label], []) ?? op.label) : op.label,
     payload: {
       ...call.params,
       ...(isObj(call.input) ? call.input : {}),
@@ -341,7 +347,7 @@ async function propose(op: HrApiOp, actor: ApiActor, call: Call, shared: () => P
       input: call.input,
       params: call.params,
       systemId: actor.systemId,
-      ...(actor.kind === "apikey" ? { proposedByKeyId: actor.keyId } : { requestedByUserId: actor.userId }),
+      ...(actor.kind === "apikey" ? { proposedByKeyId: actor.keyId } : { requestedByUserId: actor.userId, ...(caller.grantId ? { viaGrantId: caller.grantId } : {}) }),
       ...(basis ? { basis: basis.hash, ...(basis.expect ? { expect: basis.expect } : {}) } : {}),
     },
   };

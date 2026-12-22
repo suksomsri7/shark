@@ -512,7 +512,7 @@ try {
           const isPlan = it.type === "plan";
           const held = !isPlan ? def.hold?.(String(it.kind)) ?? null : null;
           if (held) { a.approvals.push({ kind: String(it.kind), summary: short(it.summary, 120), ok: true, note: `(ไม่กด) ${held}` }); continue; }
-          const ap = await call(t, isPlan ? "plans/[id]/approve" : "proposals/[id]/approve", "POST", { confirm2x: true }, { id: String(it.id) });
+          const ap = await call(t, isPlan ? "plans/[id]/approve" : "proposals/[id]/approve", "POST", { confirm2x: true, seenFull: true }, { id: String(it.id) });
           a.approvals.push({ kind: isPlan ? `plan:${(((it.steps ?? []) as AnyMod[]).map((s) => s.kind)).join("+")}` : String(it.kind), summary: short(it.summary ?? it.title, 120), ok: ap.status === 200 && ap.body.ok === true, note: short(ap.body.note ?? ap.body.message ?? ap.body.error ?? (ap.body.results ? JSON.stringify(ap.body.results) : ""), 200) });
         }
         if (plans.length && !items.some((x) => x.type === "plan")) a.approvals.push({ kind: "plan(ไม่อยู่ในรายการรอ)", summary: `${plans.length} แผน`, ok: false, note: "" });

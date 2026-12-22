@@ -145,6 +145,9 @@ export async function deleteAccount(userId: string): Promise<DeleteAccountResult
     await requestTenantDeletion(t.id, { userId, detail: { via: "account-deletion" } }); // ACC T4.5 ▸ log การลบ ◂
   }
 
+  // Leka MCP phase 2 (A9) ▸ ตัดการเชื่อมผู้ช่วยภายนอก (OAuth) ของบัญชีนี้ทุกร้าน (แถวการเชื่อมไม่มี FK ถึง User) ◂
+  await (await import("@/lib/oauth/grants")).revokeUserGrants(null, userId, { actorId: userId, reason: "account_deleted" });
+
   // 3) ลบ User จริง — Membership/Session cascade ตาม FK ใน core.prisma · + ร่องรอยที่ไม่มี FK (R-Z26) ก่อนลบ
   await deleteUserTraces(userId);
   await prisma.user.delete({ where: { id: userId } });

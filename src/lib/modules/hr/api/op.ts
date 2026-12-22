@@ -30,7 +30,7 @@ type HrOpDefinition<S extends ZodType | undefined> = Omit<Parameters<typeof defi
 
 const TOOL_NAME = /^hr_[a-z0-9]+(?:_[a-z0-9]+)*$/;
 /** ชื่อที่สะพานใช้ใน payload ของข้อเสนอ — input ของ op ห้ามใช้ */
-export const HR_RESERVED_INPUT = ["opId", "input", "params", "systemId", "hrSystemId", "basis", "expect", "requestedByUserId", "proposedByKeyId", "_edited", "_fence"] as const;
+export const HR_RESERVED_INPUT = ["opId", "input", "params", "systemId", "hrSystemId", "basis", "expect", "requestedByUserId", "proposedByKeyId", "viaGrantId", "_edited", "_fence"] as const;
 /** ของแกนที่ HR ไม่ใช้ (ขยายสิทธิ์/ข้ามการกันซ้ำ/ข้าม JSON เงียบ ๆ) — ต้องใช้จริงให้เพิ่ม id ของ op ที่นี่พร้อมเหตุผล */
 const CORE_OPTION_ALLOW: Readonly<Record<"altActions" | "idempotency" | "csvAlways", readonly string[]>> = { altActions: [], idempotency: [], csvAlways: [] };
 const REASON_MIN = 10;

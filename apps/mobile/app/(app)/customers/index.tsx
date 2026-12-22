@@ -16,6 +16,9 @@ import type { SwipeableMethods } from "react-native-gesture-handler/ReanimatedSw
 import { Text, TextInput } from "@/src/components/ui/text";
 import { AiryScreen, Chip, Glass, Icon, Loading, Note, Sheet, Tabs, type TabItem } from "@/src/components/airy";
 import { SecTopBar } from "@/src/components/secretary/SecTopBar";
+import { useWideScreen } from "@/src/components/ui/page";
+import { SplitView } from "@/src/components/ui/split";
+import CustomerRoomScreen from "./[id]/index";
 import { Avatar, ChannelBadge, firstName, useChannelLabel, useListTime } from "@/src/components/customers/parts";
 import { SwipeRow } from "@/src/components/customers/SwipeRow";
 import { refreshZoneBadges, setCustomersAccess } from "@/src/api/secretary";
@@ -58,6 +61,7 @@ function queryOf(tab: TabKey): { status?: string; assignee?: string } {
 
 export default function CustomersScreen() {
   const { c } = useTheme();
+  const wide = useWideScreen();
   const t = useT();
   const router = useRouter();
   const chLabel = useChannelLabel();
@@ -261,6 +265,7 @@ export default function CustomersScreen() {
     openRow.current = null;
     const at = items.findIndex((r) => r.id === x.id);
     removed.current.add(x.id);
+    setSel((cur) => (cur === x.id ? null : cur));
     setItems((cur) => cur.filter((r) => r.id !== x.id));
     try {
       await inboxDeleteId("inbox/conversations/[id]", x.id, { systemId: systemId ?? undefined });
@@ -285,13 +290,22 @@ export default function CustomersScreen() {
     closeOpenRow();
   };
 
-  const open = (x: ConvItem) => router.push(`/customers/${encodeURIComponent(x.id)}${systemId ? `?s=${encodeURIComponent(systemId)}` : ""}`);
+  // จอกว้าง = 2 คอลัมน์: แตะแถว = เปิดห้องในคอลัมน์ขวา (ไม่เปลี่ยนหน้า) · จอโทรศัพท์ = เข้าห้องเต็มจอเหมือนเดิม
+  const [sel, setSel] = useState<string | null>(null);
+  /** ซ่อนรายการ = ห้องเต็มจอ (ปุ่มในหัวห้อง) */
+  const [listHidden, setListHidden] = useState(false);
+  const open = (x: ConvItem) => (wide ? setSel(x.id) : openFull(x));
+  // เปลี่ยนระบบแชท = ห้องที่เปิดค้างเป็นของระบบเดิม ⇒ ปิด
+  useEffect(() => setSel(null), [systemId]);
+  const openFull = (x: ConvItem) => router.push(`/customers/${encodeURIComponent(x.id)}${systemId ? `?s=${encodeURIComponent(systemId)}` : ""}`);
 
+  // จอกว้าง: แถบบนกว้างเต็มจอ (นอกคอลัมน์เนื้อหา) เหมือนหน้าแดชบอร์ด/ทีม
+  const topBar = <SecTopBar zone="customers" center="none" />;
   if (denied) {
     return (
-      <AiryScreen testID="cust-list">
+      <AiryScreen testID="cust-list" topBar={wide ? topBar : undefined}>
         <View style={styles.pad}>
-          <SecTopBar zone="customers" center="none" />
+          {wide ? null : topBar}
           <Glass testID="cust-denied" style={styles.denied}>
             <Icon name="lock" size={22} color={c.warn.fg} />
             <Text style={[styles.deniedT, { color: c.text }]}>{t("cust.denied.title")}</Text>
@@ -302,15 +316,14 @@ export default function CustomersScreen() {
     );
   }
 
-  return (
-    <AiryScreen testID="cust-list">
+  const list = (
       <ScrollView
         contentContainerStyle={styles.page}
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void onRefresh()} tintColor={c.textMuted} />}
       >
-        <SecTopBar zone="customers" center="none" />
+        {wide ? null : topBar}
         {!canReply ? <Note testID="cust-readonly">{t("cust.readOnly")}</Note> : null}
 
         {systems.length > 1 ? (
@@ -394,9 +407,9 @@ export default function CustomersScreen() {
                 onAccessibilityAction={(e) => {
                   if (e.nativeEvent.actionName === "delete") setDeleting(x);
                 }}
-                style={[glassStyle(c, radii.card), styles.row]}
+                style={[glassStyle(c, radii.card), styles.row, wide && sel === x.id && { borderColor: c.accent }]}
               >
-                <Avatar name={name} seed={x.contact.id} size={38} />
+                {/* 22 ธ.ค. (เจ้าของสั่ง): เอารูปวงกลมของลูกค้าออกจากแถวรายการ */}
                 <View style={styles.rowBody}>
                   <View style={styles.nameRow}>
                     <ChannelBadge channel={x.channel} />
@@ -451,6 +464,19 @@ export default function CustomersScreen() {
           </Pressable>
         ) : null}
       </ScrollView>
+  );
+  return (
+    <AiryScreen testID="cust-list" topBar={wide ? topBar : undefined}>
+      {wide ? (
+        <SplitView
+          testID="cust-split"
+          list={list}
+          listHidden={listHidden && !!sel}
+          detail={sel ? <CustomerRoomScreen key={`${systemId ?? ""}:${sel}`} embed={{ id: sel, systemId, onClose: () => setSel(null), listHidden, onToggleList: () => setListHidden((v) => !v) }} /> : null}
+        />
+      ) : (
+        list
+      )}
 
       <Sheet visible={!!deleting} onClose={cancelDelete} testID="cust-del-sheet" top={480}>
         <Text style={[styles.sh, { color: c.text }]}>{t("cust.del.title")}</Text>

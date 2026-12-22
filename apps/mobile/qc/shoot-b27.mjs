@@ -119,7 +119,7 @@ try {
       if (ONLY && !ONLY.has(spec.name)) continue;
       const name = spec.name + (dark ? "-dark" : "");
       const page = await browser.newPage();
-      await page.setViewport({ width: 390, height: spec.height ?? 844, deviceScaleFactor: 2 });
+      await page.setViewport({ width: Number(process.env.QC_W ?? 390), height: Number(process.env.QC_H ?? spec.height ?? 844), deviceScaleFactor: 2 }); // QC_W/QC_H = ถ่ายที่ขนาดแท็บเล็ต
       await page.emulateMediaFeatures([{ name: "prefers-color-scheme", value: dark ? "dark" : "light" }]);
       await page.setRequestInterception(true);
       const unmocked = [];
@@ -136,12 +136,13 @@ try {
         req.continue();
       });
       await page.evaluateOnNewDocument(
-        (mode, nowIso) => {
+        (mode, nowIso, extraLs) => {
           localStorage.clear();
           localStorage.setItem("shark_theme", mode);
           localStorage.setItem("shark_token", "qc-mock");
           localStorage.setItem("shark_tenant", "t1");
           localStorage.setItem("shark_lang", "th");
+          for (const [k, v] of Object.entries(extraLs ?? {})) localStorage.setItem(k, typeof v === "string" ? v : JSON.stringify(v)); // QC_LS = ค่า localStorage เพิ่ม (เช่น lekaa_themes)
           const RD = Date;
           const delta = RD.parse(nowIso) - RD.now();
           class FD extends RD {
@@ -157,6 +158,7 @@ try {
         },
         dark ? "dark" : "light",
         NOW,
+        JSON.parse(process.env.QC_LS ?? "{}"),
       );
       await page.evaluateOnNewDocument(() => Object.defineProperty(navigator, "language", { get: () => "th-TH" }));
       const errors = [];

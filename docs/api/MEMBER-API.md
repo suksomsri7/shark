@@ -145,7 +145,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/member/api-keys" \
 
 #### `campaigns.preview`
 
-**POST /campaigns/{id}/preview** - What would happen if the campaign were sent now: audience, how many would actually receive it, holdout, split by channel, maximum cost in satang, expected use rate and today's remaining message quota. Changes nothing. · scope: `member.promo.read` · read
+**POST /campaigns/{id}/preview** - What would happen if the campaign were sent now: audience, how many would actually receive it, holdout, split by channel, maximum cost in satang, expected use rate and today's remaining message quota. Changes nothing. · scope: `member.promo.read` · read · AI tool: `campaign_preview`
 
 Path parameters: `id` (required).
 
@@ -171,7 +171,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/member/campaigns/123/stats" \
 
 #### `campaigns.get`
 
-**GET /campaigns/{id}** - One campaign: status, target segment, channels, message content, variant B, holdout, attached voucher and schedule. · scope: `member.promo.read` · read
+**GET /campaigns/{id}** - One campaign: status, target segment, channels, message content, variant B, holdout, attached voucher and schedule. · scope: `member.promo.read` · read · AI tool: `campaign_get`
 
 Path parameters: `id` (required).
 
@@ -303,7 +303,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/member/join/my-shop/form"
 
 #### `journeys.runs`
 
-**GET /journeys/{id}/runs** - The latest members who went through the journey in the window: when they entered, the step they are at, its status and whether they used what they got. · scope: `member.promo.read` · read
+**GET /journeys/{id}/runs** - The latest members who went through the journey in the window: when they entered, the step they are at, its status and whether they used what they got. · scope: `member.promo.read` · read · AI tool: `journey_runs`
 
 Path parameters: `id` (required).
 
@@ -333,7 +333,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/member/journeys/123/stats" \
 
 #### `journeys.get`
 
-**GET /journeys/{id}** - One journey: trigger, conditions, steps, holdout, re-entry window and whether it is enabled. · scope: `member.promo.read` · read
+**GET /journeys/{id}** - One journey: trigger, conditions, steps, holdout, re-entry window and whether it is enabled. · scope: `member.promo.read` · read · AI tool: `journey_get`
 
 Path parameters: `id` (required).
 
@@ -483,7 +483,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/member/members/123/activity" \
 
 #### `consents.get`
 
-**GET /members/{id}/consents** - Marketing consent of one member, one row per channel the shop can ask consent for, with when it was given or withdrawn. · scope: `member.customer.read` · read
+**GET /members/{id}/consents** - Marketing consent of one member, one row per channel the shop can ask consent for, with when it was given or withdrawn. · scope: `member.customer.read` · read · AI tool: `member_consents`
 
 Path parameters: `id` (required).
 
@@ -516,7 +516,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/member/members/123/history" \
 
 #### `members.identities.list`
 
-**GET /members/{id}/identities** - Outside channels linked to this member (LINE, WhatsApp, a marketplace account). Identifiers come back masked. · scope: `member.customer.read` · read
+**GET /members/{id}/identities** - Outside channels linked to this member (LINE, WhatsApp, a marketplace account). Identifiers come back masked. · scope: `member.customer.read` · read · AI tool: `member_identities`
 
 Path parameters: `id` (required).
 
@@ -529,7 +529,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/member/members/123/identities" \
 
 #### `points.ledger`
 
-**GET /members/{id}/points/ledger** - Every point movement of one member, newest first: what was earned, spent, adjusted, transferred or expired, and why. · scope: `member.point.read` · read
+**GET /members/{id}/points/ledger** - Every point movement of one member, newest first: what was earned, spent, adjusted, transferred or expired, and why. · scope: `member.point.read` · read · AI tool: `member_points_ledger`
 
 Path parameters: `id` (required).
 
@@ -573,7 +573,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/member/members/123/recommend-offer" 
 
 #### `stamps.progress`
 
-**GET /members/{id}/stamps** - How far this member is on every stamp card they can collect: stamps so far, slots to fill, which cycle and when the card expires. · scope: `member.loyalty.read` · read
+**GET /members/{id}/stamps** - How far this member is on every stamp card they can collect: stamps so far, slots to fill, which cycle and when the card expires. · scope: `member.loyalty.read` · read · AI tool: `member_stamp_progress`
 
 Path parameters: `id` (required).
 
@@ -627,7 +627,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/member/members/123/tier" \
 
 #### `vouchers.forMember`
 
-**GET /members/{id}/vouchers** - The vouchers one member is holding. · scope: `member.promo.read` · read
+**GET /members/{id}/vouchers** - The vouchers one member is holding. · scope: `member.promo.read` · read · AI tool: `member_vouchers_of_member`
 
 Path parameters: `id` (required).
 
@@ -699,7 +699,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/member/members/brief?ids=cus_123%2Cc
 
 #### `members.duplicates.compare`
 
-**GET /members/duplicates/{pairId}** - One duplicate pair side by side, so a human (or an agent asking one) can decide which value to keep before merging. · scope: `member.customer.merge` · read
+**GET /members/duplicates/{pairId}** - One duplicate pair side by side, so a human (or an agent asking one) can decide which value to keep before merging. · scope: `member.customer.merge` · read · AI tool: `member_duplicate_compare`
 
 Path parameters: `pairId` (required).
 
@@ -725,7 +725,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/member/members/duplicates" \
 
 #### `members.import.status`
 
-**GET /members/import/{jobId}** - Status of an import. Imports through this API finish inside the POST that started them, so this always answers DONE and the real counters are the ones POST /members/import already returned. · scope: `member.customer.import` · read
+**GET /members/import/{jobId}** - Status of an import. Imports through this API finish inside the POST that started them, so this always answers DONE and the real counters are the ones POST /members/import already returned. · scope: `member.customer.import` · read · AI tool: `member_import_status`
 
 Path parameters: `jobId` (required).
 
@@ -774,7 +774,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/member/members" \
 
 #### `notifications.stats`
 
-**GET /notifications/stats** - Notifications of a Thai calendar month: sent, failed, skipped (no consent, switched off, no channel) and still queued, with sent counts per channel and per notification. · scope: `member.report.view` · read
+**GET /notifications/stats** - Notifications of a Thai calendar month: sent, failed, skipped (no consent, switched off, no channel) and still queued, with sent counts per channel and per notification. · scope: `member.report.view` · read · AI tool: `notification_stats`
 
 | Query | Type | Required | Rules |
 | --- | --- | --- | --- |
@@ -787,7 +787,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/member/notifications/stats" \
 
 #### `notifications.templates.list`
 
-**GET /notifications/templates** - The 8 member notifications (welcome, points earned, points expiring, tier up, tier at risk, new voucher, stamp card complete, review request) with their per-channel text, timing and switch, the variables each may use, plus quiet hours, the consent switches and whether SMS is available. · scope: `member.customer.read` · read
+**GET /notifications/templates** - The 8 member notifications (welcome, points earned, points expiring, tier up, tier at risk, new voucher, stamp card complete, review request) with their per-channel text, timing and switch, the variables each may use, plus quiet hours, the consent switches and whether SMS is available. · scope: `member.customer.read` · read · AI tool: `notification_templates`
 
 No query parameters.
 
@@ -809,7 +809,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/member/ping" \
 
 #### `points.expiring`
 
-**GET /points/expiring** - Every lot in this member system that expires within the window, soonest first. Use it to drive a reminder campaign. · scope: `member.point.read` · read
+**GET /points/expiring** - Every lot in this member system that expires within the window, soonest first. Use it to drive a reminder campaign. · scope: `member.point.read` · read · AI tool: `member_points_expiring`
 
 | Query | Type | Required | Rules |
 | --- | --- | --- | --- |
@@ -822,7 +822,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/member/points/expiring" \
 
 #### `points.quoteBurn`
 
-**POST /points/quote-burn** - What a number of points is worth against this bill, after the shop's rules (point value, minimum, percentage cap and the member's own balance). Writes nothing. · scope: `member.point.read` · read
+**POST /points/quote-burn** - What a number of points is worth against this bill, after the shop's rules (point value, minimum, percentage cap and the member's own balance). Writes nothing. · scope: `member.point.read` · read · AI tool: `member_points_quote_burn`
 
 | Field | Type | Required | Rules |
 | --- | --- | --- | --- |
@@ -840,7 +840,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/member/points/quote-burn" \
 
 #### `points.quoteEarn`
 
-**POST /points/quote-earn** - How many points this cart would earn this member, with the rule by rule breakdown. Writes nothing, so call it as often as the cart changes. · scope: `member.point.read` · read
+**POST /points/quote-earn** - How many points this cart would earn this member, with the rule by rule breakdown. Writes nothing, so call it as often as the cart changes. · scope: `member.point.read` · read · AI tool: `member_points_quote_earn`
 
 | Field | Type | Required | Rules |
 | --- | --- | --- | --- |
@@ -857,7 +857,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/member/points/quote-earn" \
 
 #### `points.rules.list`
 
-**GET /points/rules** - The earn rules of the point system, in the order they are applied: base rate first, then multipliers and bonuses. · scope: `member.settings.manage` · read
+**GET /points/rules** - The earn rules of the point system, in the order they are applied: base rate first, then multipliers and bonuses. · scope: `member.settings.manage` · read · AI tool: `member_point_rules`
 
 No query parameters.
 
@@ -868,7 +868,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/member/points/rules" \
 
 #### `points.settings.get`
 
-**GET /points/settings** - The shop's point settings: earn rate and base, expiry mode, what a point is worth when spent, transfer rules and the manual adjustment ceiling. · scope: `member.settings.manage` · read
+**GET /points/settings** - The shop's point settings: earn rate and base, expiry mode, what a point is worth when spent, transfer rules and the manual adjustment ceiling. · scope: `member.settings.manage` · read · AI tool: `member_point_settings`
 
 No query parameters.
 
@@ -956,7 +956,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/member/referrals/leaderboard" \
 
 #### `referrals.program.get`
 
-**GET /referrals/program** - The referral programme: on or off, what the referrer and the new friend get, whether it converts on signup or on the first purchase (with its minimum), the monthly cap, the fraud check and the share text. `saved: false` means the defaults are showing. · scope: `member.promo.read` · read
+**GET /referrals/program** - The referral programme: on or off, what the referrer and the new friend get, whether it converts on signup or on the first purchase (with its minimum), the monthly cap, the fraud check and the share text. `saved: false` means the defaults are showing. · scope: `member.promo.read` · read · AI tool: `referral_program`
 
 No query parameters.
 
@@ -980,7 +980,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/member/referrals/stats" \
 
 #### `referrals.list`
 
-**GET /referrals** - Referrals newest first: referrer, friend, status (PENDING, CONVERTED, REWARDED, REJECTED), first purchase and the rewards paid. Page with `cursor`. · scope: `member.promo.read` · read
+**GET /referrals** - Referrals newest first: referrer, friend, status (PENDING, CONVERTED, REWARDED, REJECTED), first purchase and the rewards paid. Page with `cursor`. · scope: `member.promo.read` · read · AI tool: `referral_list`
 
 | Query | Type | Required | Rules |
 | --- | --- | --- | --- |
@@ -1009,7 +1009,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/member/reports/rfm/csv" \
 
 #### `reports.cohort`
 
-**GET /reports/cohort** - Monthly signup cohorts and how many of each came back in the following months. · scope: `member.report.view` · read
+**GET /reports/cohort** - Monthly signup cohorts and how many of each came back in the following months. · scope: `member.report.view` · read · AI tool: `report_cohort`
 
 | Query | Type | Required | Rules |
 | --- | --- | --- | --- |
@@ -1035,7 +1035,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/member/reports/overview" \
 
 #### `reports.points`
 
-**GET /reports/points** - Points earned, burned and expired per Thai month, with the balance outstanding and its liability. · scope: `member.report.view` · read
+**GET /reports/points** - Points earned, burned and expired per Thai month, with the balance outstanding and its liability. · scope: `member.report.view` · read · AI tool: `report_points`
 
 | Query | Type | Required | Rules |
 | --- | --- | --- | --- |
@@ -1048,7 +1048,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/member/reports/points" \
 
 #### `reports.promotions`
 
-**GET /reports/promotions** - Every journey and campaign over a window: entered or sent, used, sales, cost and ROI, with the holdout uplift. · scope: `member.report.view` · read
+**GET /reports/promotions** - Every journey and campaign over a window: entered or sent, used, sales, cost and ROI, with the holdout uplift. · scope: `member.report.view` · read · AI tool: `report_promotions`
 
 | Query | Type | Required | Rules |
 | --- | --- | --- | --- |
@@ -1088,7 +1088,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/member/reports/sources" \
 
 #### `reports.tiers`
 
-**GET /reports/tiers** - Members per tier with their share, spend and movement. · scope: `member.report.view` · read
+**GET /reports/tiers** - Members per tier with their share, spend and movement. · scope: `member.report.view` · read · AI tool: `report_tiers`
 
 No query parameters.
 
@@ -1099,7 +1099,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/member/reports/tiers" \
 
 #### `reviews.get`
 
-**GET /reviews/{id}** - One review with everything the inbox shows. A review the key cannot see, or one the customer has not sent yet, answers 404. · scope: `member.review.read` · read
+**GET /reviews/{id}** - One review with everything the inbox shows. A review the key cannot see, or one the customer has not sent yet, answers 404. · scope: `member.review.read` · read · AI tool: `review_get`
 
 Path parameters: `id` (required).
 
@@ -1112,7 +1112,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/member/reviews/123" \
 
 #### `reviews.settings.get`
 
-**GET /reviews/settings** - Review settings: hours after the service to ask, channel, points given for a review, the rating at or below which a task card is opened, its board and assignee, and the reply template. · scope: `member.review.read` · read
+**GET /reviews/settings** - Review settings: hours after the service to ask, channel, points given for a review, the rating at or below which a task card is opened, its board and assignee, and the reply template. · scope: `member.review.read` · read · AI tool: `review_settings`
 
 No query parameters.
 
@@ -1169,7 +1169,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/member/reviews" \
 
 #### `rewards.redemptions.lookup`
 
-**GET /rewards/redemptions/lookup** - Find one redemption by the code on the member's phone (QR content or the short code). Unknown or another shop's code answers `null` - it never hints that a code exists. · scope: `member.loyalty.fulfil` · read
+**GET /rewards/redemptions/lookup** - Find one redemption by the code on the member's phone (QR content or the short code). Unknown or another shop's code answers `null` - it never hints that a code exists. · scope: `member.loyalty.fulfil` · read · AI tool: `member_reward_lookup`
 
 | Query | Type | Required | Rules |
 | --- | --- | --- | --- |
@@ -1208,7 +1208,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/member/rewards" \
 
 #### `segments.members`
 
-**GET /segments/{id}/members** - Members of a saved segment, most recently active first, as card-sized rows. Page with `cursor` (the `nextCursor` of the previous reply). · scope: `member.promo.read` · read
+**GET /segments/{id}/members** - Members of a saved segment, most recently active first, as card-sized rows. Page with `cursor` (the `nextCursor` of the previous reply). · scope: `member.promo.read` · read · AI tool: `segment_members`
 
 Path parameters: `id` (required).
 
@@ -1224,7 +1224,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/member/segments/123/members" \
 
 #### `segments.get`
 
-**GET /segments/{id}** - One saved segment with its definition and summary. A private segment of another person answers 404. · scope: `member.promo.read` · read
+**GET /segments/{id}** - One saved segment with its definition and summary. A private segment of another person answers 404. · scope: `member.promo.read` · read · AI tool: `segment_get`
 
 Path parameters: `id` (required).
 
@@ -1252,7 +1252,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/member/segments/count" \
 
 #### `segments.fields`
 
-**GET /segments/fields** - Everything a segment condition can test: system fields (tier, points, days since last visit, spend, visits, vouchers, consent, source, branch, tags) and the shop's filterable custom fields, each with its allowed operators and choices. · scope: `member.promo.read` · read
+**GET /segments/fields** - Everything a segment condition can test: system fields (tier, points, days since last visit, spend, visits, vouchers, consent, source, branch, tags) and the shop's filterable custom fields, each with its allowed operators and choices. · scope: `member.promo.read` · read · AI tool: `segment_fields`
 
 No query parameters.
 
@@ -1274,7 +1274,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/member/segments" \
 
 #### `settings.get`
 
-**GET /settings** - Settings of this member system in one call: reviews, the referral programme, member notifications (templates, quiet hours, consent switches), gift cards and the scheduled report email. · scope: `member.settings.manage` · read
+**GET /settings** - Settings of this member system in one call: reviews, the referral programme, member notifications (templates, quiet hours, consent switches), gift cards and the scheduled report email. · scope: `member.settings.manage` · read · AI tool: `member_settings`
 
 No query parameters.
 
@@ -1285,7 +1285,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/member/settings" \
 
 #### `sources.links.list`
 
-**GET /sources/links** - The shop's acquisition links and QR codes, newest first, with how many times each was opened and how many members it brought in. · scope: `member.settings.manage` · read
+**GET /sources/links** - The shop's acquisition links and QR codes, newest first, with how many times each was opened and how many members it brought in. · scope: `member.settings.manage` · read · AI tool: `member_source_links`
 
 No query parameters.
 
@@ -1311,7 +1311,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/member/sources/report" \
 
 #### `stamps.stats`
 
-**GET /stamps/cards/{id}/stats** - Counts for one stamp card: members collecting right now, cards completed and rewards handed out. · scope: `member.loyalty.read` · read
+**GET /stamps/cards/{id}/stats** - Counts for one stamp card: members collecting right now, cards completed and rewards handed out. · scope: `member.loyalty.read` · read · AI tool: `member_stamp_stats`
 
 Path parameters: `id` (required).
 
@@ -1335,7 +1335,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/member/stamps/cards" \
 
 #### `tiers.rules.get`
 
-**GET /tiers/{id}/rules** - The upgrade rule and the keep rule of one tier, plus when the review runs, the grace period and the warning lead time. · scope: `member.tier.manage` · read
+**GET /tiers/{id}/rules** - The upgrade rule and the keep rule of one tier, plus when the review runs, the grace period and the warning lead time. · scope: `member.tier.manage` · read · AI tool: `member_tier_rules`
 
 Path parameters: `id` (required).
 
@@ -1376,7 +1376,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/member/tiers" \
 
 #### `vouchers.templates.list`
 
-**GET /vouchers/templates** - The voucher templates the shop has set up, with how many were issued from each. · scope: `member.promo.manage` · read
+**GET /vouchers/templates** - The voucher templates the shop has set up, with how many were issued from each. · scope: `member.promo.manage` · read · AI tool: `member_voucher_templates`
 
 No query parameters.
 
@@ -1405,7 +1405,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/member/vouchers/validate" \
 
 #### `vouchers.list`
 
-**GET /vouchers** - Issued vouchers across the shop with the headline numbers: how many are live, what they are worth and how many were used this month. · scope: `member.promo.read` · read
+**GET /vouchers** - Issued vouchers across the shop with the headline numbers: how many are live, what they are worth and how many were used this month. · scope: `member.promo.read` · read · AI tool: `member_vouchers_list`
 
 | Query | Type | Required | Rules |
 | --- | --- | --- | --- |
@@ -1470,7 +1470,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/member/api-keys" \
 
 #### `campaigns.cancel`
 
-**POST /campaigns/{id}/cancel** - Stop a campaign: queued messages that were not sent yet are dropped. Messages already delivered cannot be recalled. · scope: `member.promo.manage` · write
+**POST /campaigns/{id}/cancel** - Stop a campaign: queued messages that were not sent yet are dropped. Messages already delivered cannot be recalled. · scope: `member.promo.manage` · write · AI tool: `campaign_cancel`
 
 Path parameters: `id` (required).
 
@@ -1484,7 +1484,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/member/campaigns/123/cancel" \
 
 #### `campaigns.testSend`
 
-**POST /campaigns/{id}/test** - Render the campaign message with sample values and email it to the person behind the API key (never to a member). Answers the rendered preview even when no email could be sent. · scope: `member.promo.manage` · write
+**POST /campaigns/{id}/test** - Render the campaign message with sample values and email it to the person behind the API key (never to a member). Answers the rendered preview even when no email could be sent. · scope: `member.promo.manage` · write · AI tool: `campaign_test_send`
 
 Path parameters: `id` (required).
 
@@ -1502,7 +1502,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/member/campaigns/123/test" \
 
 #### `campaigns.update`
 
-**PATCH /campaigns/{id}** - Change a draft or scheduled campaign. Fields you leave out keep their value. A sent or cancelled campaign cannot change. · scope: `member.promo.manage` · write
+**PATCH /campaigns/{id}** - Change a draft or scheduled campaign. Fields you leave out keep their value. A sent or cancelled campaign cannot change. · scope: `member.promo.manage` · write · AI tool: `campaign_update`
 
 Path parameters: `id` (required).
 
@@ -1576,7 +1576,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/member/coupons/123/per-member" \
 
 #### `coupons.toggle`
 
-**POST /coupons/{id}/toggle** - Switch a coupon on or off. Off means nobody can use the code any more, including people who already have it. · scope: `member.promo.manage` · write
+**POST /coupons/{id}/toggle** - Switch a coupon on or off. Off means nobody can use the code any more, including people who already have it. · scope: `member.promo.manage` · write · AI tool: `member_coupon_toggle`
 
 Path parameters: `id` (required).
 
@@ -1595,7 +1595,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/member/coupons/123/toggle" \
 
 #### `coupons.update`
 
-**PATCH /coupons/{id}** - Change a coupon's limits, window or wording. The code and the discount type never change, because customers already hold them. · scope: `member.promo.manage` · write
+**PATCH /coupons/{id}** - Change a coupon's limits, window or wording. The code and the discount type never change, because customers already hold them. · scope: `member.promo.manage` · write · AI tool: `member_coupon_update`
 
 Path parameters: `id` (required).
 
@@ -1653,7 +1653,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/member/coupons" \
 
 #### `fields.archive`
 
-**POST /fields/{id}/archive** - Hide a field from every form and list. Values already stored are kept, so archiving can be undone without losing data. · scope: `member.settings.manage` · write
+**POST /fields/{id}/archive** - Hide a field from every form and list. Values already stored are kept, so archiving can be undone without losing data. · scope: `member.settings.manage` · write · AI tool: `member_field_archive`
 
 Path parameters: `id` (required).
 
@@ -1686,7 +1686,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/member/fields/123/choices/replace" 
 
 #### `fields.update`
 
-**PATCH /fields/{id}** - Change a field. A system field (the ones backed by a real column such as phone or first name) only accepts label, description, order and the display or privacy switches. · scope: `member.settings.manage` · write
+**PATCH /fields/{id}** - Change a field. A system field (the ones backed by a real column such as phone or first name) only accepts label, description, order and the display or privacy switches. · scope: `member.settings.manage` · write · AI tool: `member_field_update`
 
 Path parameters: `id` (required).
 
@@ -1750,7 +1750,7 @@ curl -sS -X DELETE "https://shark.in.th/api/v1/member/fields/sections/123" \
 
 #### `fields.sections.update`
 
-**PATCH /fields/sections/{id}** - Rename a section, change its layout, or turn its sensitivity on or off. · scope: `member.settings.manage` · write
+**PATCH /fields/sections/{id}** - Rename a section, change its layout, or turn its sensitivity on or off. · scope: `member.settings.manage` · write · AI tool: `member_field_section_update`
 
 Path parameters: `id` (required).
 
@@ -1788,7 +1788,7 @@ curl -sS -X PUT "https://shark.in.th/api/v1/member/fields/sections/order" \
 
 #### `fields.sections.create`
 
-**POST /fields/sections** - Add a section to the member profile. A sensitive section hides every field inside it from read and operate keys. · scope: `member.settings.manage` · write
+**POST /fields/sections** - Add a section to the member profile. A sensitive section hides every field inside it from read and operate keys. · scope: `member.settings.manage` · write · AI tool: `member_field_section_create`
 
 | Field | Type | Required | Rules |
 | --- | --- | --- | --- |
@@ -1809,7 +1809,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/member/fields/sections" \
 
 #### `fields.templates.apply`
 
-**POST /fields/templates/{key}/apply** - Apply an industry template to the member profile: it adds the sections and fields that are missing and never overwrites what the shop already changed, so running it twice does nothing the second time. · scope: `member.settings.manage` · write
+**POST /fields/templates/{key}/apply** - Apply an industry template to the member profile: it adds the sections and fields that are missing and never overwrites what the shop already changed, so running it twice does nothing the second time. · scope: `member.settings.manage` · write · AI tool: `member_field_template_apply`
 
 Path parameters: `key` (required).
 
@@ -2039,7 +2039,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/member/join/my-shop/verify" \
 
 #### `journeys.toggle`
 
-**POST /journeys/{id}/toggle** - Switch a journey on or off. Off cancels every step that is still waiting (`cancelled` says how many). · scope: `member.promo.manage` · write
+**POST /journeys/{id}/toggle** - Switch a journey on or off. Off cancels every step that is still waiting (`cancelled` says how many). · scope: `member.promo.manage` · write · AI tool: `journey_toggle`
 
 Path parameters: `id` (required).
 
@@ -2057,7 +2057,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/member/journeys/123/toggle" \
 
 #### `journeys.update`
 
-**PATCH /journeys/{id}** - Change a journey. Fields you leave out keep their value. Disabling it cancels every step that is still waiting. · scope: `member.promo.manage` · write
+**PATCH /journeys/{id}** - Change a journey. Fields you leave out keep their value. Disabling it cancels every step that is still waiting. · scope: `member.promo.manage` · write · AI tool: `journey_update`
 
 Path parameters: `id` (required).
 
@@ -2081,7 +2081,7 @@ curl -sS -X PATCH "https://shark.in.th/api/v1/member/journeys/123" \
 
 #### `journeys.create`
 
-**POST /journeys** - Create a journey, either from a ready-made one (`presetKey`, optionally with `templateId` for its voucher step) or from `trigger` + `conditions` + `actions`. The journey limit of the shop's plan applies. · scope: `member.promo.manage` · write
+**POST /journeys** - Create a journey, either from a ready-made one (`presetKey`, optionally with `templateId` for its voucher step) or from `trigger` + `conditions` + `actions`. The journey limit of the shop's plan applies. · scope: `member.promo.manage` · write · AI tool: `journey_create`
 
 | Field | Type | Required | Rules |
 | --- | --- | --- | --- |
@@ -2230,7 +2230,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/member/members/123/coupons" \
 
 #### `members.identities.unlink`
 
-**DELETE /members/{id}/identities/{identityId}** - Detach a channel account from a member. Needs a key of the admin bundle: unlinking the wrong one hands a customer's chat history to somebody else. · scope: `member.customer.update` · write
+**DELETE /members/{id}/identities/{identityId}** - Detach a channel account from a member. Needs a key of the admin bundle: unlinking the wrong one hands a customer's chat history to somebody else. · scope: `member.customer.update` · write · AI tool: `member_unlink_identity`
 
 Path parameters: `id`, `identityId` (required).
 
@@ -2265,7 +2265,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/member/members/123/identities" \
 
 #### `members.setOwner`
 
-**PUT /members/{id}/owner** - Set or clear the staff member who looks after this customer. Send `ownerUserId: null` to clear it. · scope: `member.customer.update` · write
+**PUT /members/{id}/owner** - Set or clear the staff member who looks after this customer. Send `ownerUserId: null` to clear it. · scope: `member.customer.update` · write · AI tool: `member_set_owner`
 
 Path parameters: `id` (required).
 
@@ -2337,7 +2337,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/member/members/123/privacy/export" 
 
 #### `reviews.request`
 
-**POST /members/{id}/reviews/request** - Ask a member to review a bill or an appointment. Sends the review link over LINE when the member has LINE and consented; otherwise returns the link so staff can share it. Asking twice for the same bill returns the first request. · scope: `member.review.reply` · write
+**POST /members/{id}/reviews/request** - Ask a member to review a bill or an appointment. Sends the review link over LINE when the member has LINE and consented; otherwise returns the link so staff can share it. Asking twice for the same bill returns the first request. · scope: `member.review.reply` · write · AI tool: `review_request`
 
 Path parameters: `id` (required).
 
@@ -2399,7 +2399,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/member/members/123/stamps" \
 
 #### `members.setStatus`
 
-**PUT /members/{id}/status** - Suspend, close or reopen a membership. The reason is written to the member's timeline. · scope: `member.customer.update` · write
+**PUT /members/{id}/status** - Suspend, close or reopen a membership. The reason is written to the member's timeline. · scope: `member.customer.update` · write · AI tool: `member_set_status`
 
 Path parameters: `id` (required).
 
@@ -2505,7 +2505,7 @@ curl -sS -X PATCH "https://shark.in.th/api/v1/member/members/123" \
 
 #### `members.duplicates.dismiss`
 
-**POST /members/duplicates/{pairId}/dismiss** - Mark a duplicate pair as two different people, so it stops coming back in the duplicates list. · scope: `member.customer.merge` · write
+**POST /members/duplicates/{pairId}/dismiss** - Mark a duplicate pair as two different people, so it stops coming back in the duplicates list. · scope: `member.customer.merge` · write · AI tool: `member_duplicate_dismiss`
 
 Path parameters: `pairId` (required).
 
@@ -2624,7 +2624,7 @@ curl -sS -X PATCH "https://shark.in.th/api/v1/member/me" \
 
 #### `notifications.settings.set`
 
-**PUT /notifications/settings** - Change the notification switches: quiet hours (messages inside the window wait until it ends), respect consent per channel, and let transactional notifications through without marketing consent. · scope: `member.settings.manage` · write
+**PUT /notifications/settings** - Change the notification switches: quiet hours (messages inside the window wait until it ends), respect consent per channel, and let transactional notifications through without marketing consent. · scope: `member.settings.manage` · write · AI tool: `notification_settings_set`
 
 | Field | Type | Required | Rules |
 | --- | --- | --- | --- |
@@ -2660,7 +2660,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/member/notifications/templates/WELC
 
 #### `notifications.templates.set`
 
-**PUT /notifications/templates/{key}** - Change one notification: its switch, timing (IMMEDIATE or DAILY_DIGEST at `digestHour`), lead days (POINTS_EXPIRING) and the text per channel. Only the variables listed for that notification are accepted; anything else answers 400 with the allowed list. · scope: `member.settings.manage` · write
+**PUT /notifications/templates/{key}** - Change one notification: its switch, timing (IMMEDIATE or DAILY_DIGEST at `digestHour`), lead days (POINTS_EXPIRING) and the text per channel. Only the variables listed for that notification are accepted; anything else answers 400 with the allowed list. · scope: `member.settings.manage` · write · AI tool: `notification_template_set`
 
 Path parameters: `key` (required).
 
@@ -2701,7 +2701,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/member/points/reverse" \
 
 #### `points.rules.toggle`
 
-**POST /points/rules/{id}/toggle** - Turn an earn rule on or off. Points already given stay; only future sales change. · scope: `member.settings.manage` · write
+**POST /points/rules/{id}/toggle** - Turn an earn rule on or off. Points already given stay; only future sales change. · scope: `member.settings.manage` · write · AI tool: `member_point_rule_toggle`
 
 Path parameters: `id` (required).
 
@@ -2719,7 +2719,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/member/points/rules/123/toggle" \
 
 #### `points.rules.upsert`
 
-**POST /points/rules** - Add an earn rule, or replace one by sending its `id`. The config shape depends on `kind`; a wrong shape fails with 422 and the offending key. · scope: `member.settings.manage` · write
+**POST /points/rules** - Add an earn rule, or replace one by sending its `id`. The config shape depends on `kind`; a wrong shape fails with 422 and the offending key. · scope: `member.settings.manage` · write · AI tool: `member_point_rule_save`
 
 | Field | Type | Required | Rules |
 | --- | --- | --- | --- |
@@ -2739,7 +2739,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/member/points/rules" \
 
 #### `points.settings.set`
 
-**PUT /points/settings** - Change point settings. Send only the keys you want to move; the rest are left alone. Changes apply to future earns, never retroactively. · scope: `member.settings.manage` · write
+**PUT /points/settings** - Change point settings. Send only the keys you want to move; the rest are left alone. Changes apply to future earns, never retroactively. · scope: `member.settings.manage` · write · AI tool: `member_point_settings_set`
 
 | Field | Type | Required | Rules |
 | --- | --- | --- | --- |
@@ -2826,7 +2826,7 @@ curl -sS -X PUT "https://shark.in.th/api/v1/member/privacy/sensitive" \
 
 #### `referrals.reject`
 
-**POST /referrals/{id}/reject** - Reject a referral that is still pending (for example a self referral the fraud check missed). No rewards will be paid for it. · scope: `member.referral.manage` · write
+**POST /referrals/{id}/reject** - Reject a referral that is still pending (for example a self referral the fraud check missed). No rewards will be paid for it. · scope: `member.referral.manage` · write · AI tool: `referral_reject`
 
 Path parameters: `id` (required).
 
@@ -2844,7 +2844,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/member/referrals/123/reject" \
 
 #### `referrals.program.set`
 
-**PUT /referrals/program** - Change the referral programme. Send only what you want to move. Referrals already made keep the rules they were made under. · scope: `member.referral.manage` · write
+**PUT /referrals/program** - Change the referral programme. Send only what you want to move. Referrals already made keep the rules they were made under. · scope: `member.referral.manage` · write · AI tool: `referral_program_set`
 
 | Field | Type | Required | Rules |
 | --- | --- | --- | --- |
@@ -2869,7 +2869,7 @@ curl -sS -X PUT "https://shark.in.th/api/v1/member/referrals/program" \
 
 #### `reviews.escalate`
 
-**POST /reviews/{id}/escalate** - Hand a review to a manager now: opens (or returns) a task card on the configured board, assigns it and notifies. Calling again returns the same card. · scope: `member.review.reply` · write
+**POST /reviews/{id}/escalate** - Hand a review to a manager now: opens (or returns) a task card on the configured board, assigns it and notifies. Calling again returns the same card. · scope: `member.review.reply` · write · AI tool: `review_escalate`
 
 Path parameters: `id` (required).
 
@@ -2883,7 +2883,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/member/reviews/123/escalate" \
 
 #### `reviews.hide`
 
-**POST /reviews/{id}/hide** - Hide a review (spam, abuse). It is never deleted, just left out of the averages and the inbox; the reason is kept. · scope: `member.review.reply` · write
+**POST /reviews/{id}/hide** - Hide a review (spam, abuse). It is never deleted, just left out of the averages and the inbox; the reason is kept. · scope: `member.review.reply` · write · AI tool: `review_hide`
 
 Path parameters: `id` (required).
 
@@ -2919,7 +2919,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/member/reviews/123/reply" \
 
 #### `reviews.settings.set`
 
-**PUT /reviews/settings** - Change review settings. Send only what you want to move. · scope: `member.settings.manage` · write
+**PUT /reviews/settings** - Change review settings. Send only what you want to move. · scope: `member.settings.manage` · write · AI tool: `review_settings_set`
 
 | Field | Type | Required | Rules |
 | --- | --- | --- | --- |
@@ -2941,7 +2941,7 @@ curl -sS -X PUT "https://shark.in.th/api/v1/member/reviews/settings" \
 
 #### `rewards.toggle`
 
-**POST /rewards/{id}/toggle** - Show or hide a reward. Hiding it stops new redemptions; ones already waiting can still be collected. · scope: `member.loyalty.manage` · write
+**POST /rewards/{id}/toggle** - Show or hide a reward. Hiding it stops new redemptions; ones already waiting can still be collected. · scope: `member.loyalty.manage` · write · AI tool: `member_reward_toggle`
 
 Path parameters: `id` (required).
 
@@ -2959,7 +2959,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/member/rewards/123/toggle" \
 
 #### `rewards.update`
 
-**PATCH /rewards/{id}** - Change a reward. Redemptions already made keep the cost they were made at. · scope: `member.loyalty.manage` · write
+**PATCH /rewards/{id}** - Change a reward. Redemptions already made keep the cost they were made at. · scope: `member.loyalty.manage` · write · AI tool: `member_reward_update`
 
 Path parameters: `id` (required).
 
@@ -2991,7 +2991,7 @@ curl -sS -X PATCH "https://shark.in.th/api/v1/member/rewards/123" \
 
 #### `rewards.cancel`
 
-**POST /rewards/redemptions/{id}/cancel** - Cancel a redemption and give the points, stamps and stock back to the member. · scope: `member.loyalty.fulfil` · write
+**POST /rewards/redemptions/{id}/cancel** - Cancel a redemption and give the points, stamps and stock back to the member. · scope: `member.loyalty.fulfil` · write · AI tool: `member_reward_cancel`
 
 Path parameters: `id` (required).
 
@@ -3009,7 +3009,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/member/rewards/redemptions/123/canc
 
 #### `rewards.fulfil`
 
-**POST /rewards/redemptions/{id}/fulfil** - Mark a redemption as collected. Calling it twice is safe; the second call changes nothing. · scope: `member.loyalty.fulfil` · write
+**POST /rewards/redemptions/{id}/fulfil** - Mark a redemption as collected. Calling it twice is safe; the second call changes nothing. · scope: `member.loyalty.fulfil` · write · AI tool: `member_reward_fulfil`
 
 Path parameters: `id` (required).
 
@@ -3027,7 +3027,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/member/rewards/redemptions/123/fulf
 
 #### `rewards.create`
 
-**POST /rewards** - Add a reward to the catalogue. · scope: `member.loyalty.manage` · write
+**POST /rewards** - Add a reward to the catalogue. · scope: `member.loyalty.manage` · write · AI tool: `member_reward_create`
 
 | Field | Type | Required | Rules |
 | --- | --- | --- | --- |
@@ -3057,7 +3057,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/member/rewards" \
 
 #### `segments.update`
 
-**PATCH /segments/{id}** - Rename a segment, change its conditions or its visibility. Fields you leave out keep their value; the member count is refreshed. · scope: `member.promo.manage` · write
+**PATCH /segments/{id}** - Rename a segment, change its conditions or its visibility. Fields you leave out keep their value; the member count is refreshed. · scope: `member.promo.manage` · write · AI tool: `segment_update`
 
 Path parameters: `id` (required).
 
@@ -3115,7 +3115,7 @@ curl -sS -X PUT "https://shark.in.th/api/v1/member/settings" \
 
 #### `sources.links.toggle`
 
-**PUT /sources/links/{id}/active** - Turn a link on or off. A link that is off stops accepting signups but keeps its history in the report. · scope: `member.settings.manage` · write
+**PUT /sources/links/{id}/active** - Turn a link on or off. A link that is off stops accepting signups but keeps its history in the report. · scope: `member.settings.manage` · write · AI tool: `member_source_link_toggle`
 
 Path parameters: `id` (required).
 
@@ -3133,7 +3133,7 @@ curl -sS -X PUT "https://shark.in.th/api/v1/member/sources/links/123/active" \
 
 #### `sources.links.update`
 
-**PATCH /sources/links/{id}** - Change a link's name, channel, target, campaign or cost. The code in the URL never changes, so printed QR codes keep working. · scope: `member.settings.manage` · write
+**PATCH /sources/links/{id}** - Change a link's name, channel, target, campaign or cost. The code in the URL never changes, so printed QR codes keep working. · scope: `member.settings.manage` · write · AI tool: `member_source_link_update`
 
 Path parameters: `id` (required).
 
@@ -3157,7 +3157,7 @@ curl -sS -X PATCH "https://shark.in.th/api/v1/member/sources/links/123" \
 
 #### `sources.links.create`
 
-**POST /sources/links** - Create a trackable link with its QR code: a poster at the shop, a Facebook ad, a partner page. Everybody who signs up through it is attributed to it, so the report can tell you what each channel really costs per member. · scope: `member.settings.manage` · write
+**POST /sources/links** - Create a trackable link with its QR code: a poster at the shop, a Facebook ad, a partner page. Everybody who signs up through it is attributed to it, so the report can tell you what each channel really costs per member. · scope: `member.settings.manage` · write · AI tool: `member_source_link_create`
 
 | Field | Type | Required | Rules |
 | --- | --- | --- | --- |
@@ -3180,7 +3180,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/member/sources/links" \
 
 #### `stamps.cards.toggle`
 
-**POST /stamps/cards/{id}/toggle** - Turn a stamp card on or off. Turning it off stops new stamps but never removes stamps members already earned. · scope: `member.loyalty.manage` · write
+**POST /stamps/cards/{id}/toggle** - Turn a stamp card on or off. Turning it off stops new stamps but never removes stamps members already earned. · scope: `member.loyalty.manage` · write · AI tool: `member_stamp_card_toggle`
 
 Path parameters: `id` (required).
 
@@ -3198,7 +3198,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/member/stamps/cards/123/toggle" \
 
 #### `stamps.cards.update`
 
-**PATCH /stamps/cards/{id}** - Change a stamp card. Cards members already hold keep the stamps they have; the new rules apply from now on. · scope: `member.loyalty.manage` · write
+**PATCH /stamps/cards/{id}** - Change a stamp card. Cards members already hold keep the stamps they have; the new rules apply from now on. · scope: `member.loyalty.manage` · write · AI tool: `member_stamp_card_update`
 
 Path parameters: `id` (required).
 
@@ -3227,7 +3227,7 @@ curl -sS -X PATCH "https://shark.in.th/api/v1/member/stamps/cards/123" \
 
 #### `stamps.cards.create`
 
-**POST /stamps/cards** - Create a stamp card. It starts active, so members can collect on it from the next qualifying sale. · scope: `member.loyalty.manage` · write
+**POST /stamps/cards** - Create a stamp card. It starts active, so members can collect on it from the next qualifying sale. · scope: `member.loyalty.manage` · write · AI tool: `member_stamp_card_create`
 
 | Field | Type | Required | Rules |
 | --- | --- | --- | --- |
@@ -3254,7 +3254,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/member/stamps/cards" \
 
 #### `stamps.void`
 
-**POST /stamps/events/{id}/void** - Cancel one stamping. The stamps go back off the card; a reward already paid out for that cycle is not clawed back automatically. · scope: `member.loyalty.manage` · write
+**POST /stamps/events/{id}/void** - Cancel one stamping. The stamps go back off the card; a reward already paid out for that cycle is not clawed back automatically. · scope: `member.loyalty.manage` · write · AI tool: `member_stamp_void`
 
 Path parameters: `id` (required).
 
@@ -3268,7 +3268,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/member/stamps/events/123/void" \
 
 #### `tiers.archive`
 
-**POST /tiers/{id}/archive** - Retire a tier. Members sitting in it have to go somewhere, so name the tier they move to. · scope: `member.tier.manage` · write
+**POST /tiers/{id}/archive** - Retire a tier. Members sitting in it have to go somewhere, so name the tier they move to. · scope: `member.tier.manage` · write · AI tool: `member_tier_archive`
 
 Path parameters: `id` (required).
 
@@ -3286,7 +3286,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/member/tiers/123/archive" \
 
 #### `tiers.benefits.set`
 
-**PUT /tiers/{id}/benefits** - Replace the whole benefit list of a tier. Whatever you send is what the tier grants from then on, so read the tier first if you only mean to add one. · scope: `member.tier.manage` · write
+**PUT /tiers/{id}/benefits** - Replace the whole benefit list of a tier. Whatever you send is what the tier grants from then on, so read the tier first if you only mean to add one. · scope: `member.tier.manage` · write · AI tool: `member_tier_benefits_set`
 
 Path parameters: `id` (required).
 
@@ -3304,7 +3304,7 @@ curl -sS -X PUT "https://shark.in.th/api/v1/member/tiers/123/benefits" \
 
 #### `tiers.rules.set`
 
-**PUT /tiers/{id}/rules** - Set how members reach this tier and how they keep it. Send `null` for a rule to remove it. Nothing moves until the next review, so run the dry run first. · scope: `member.tier.manage` · write
+**PUT /tiers/{id}/rules** - Set how members reach this tier and how they keep it. Send `null` for a rule to remove it. Nothing moves until the next review, so run the dry run first. · scope: `member.tier.manage` · write · AI tool: `member_tier_rules_set`
 
 Path parameters: `id` (required).
 
@@ -3326,7 +3326,7 @@ curl -sS -X PUT "https://shark.in.th/api/v1/member/tiers/123/rules" \
 
 #### `tiers.update`
 
-**PATCH /tiers/{id}** - Rename a tier, change its colour or icon, or move the default to it. · scope: `member.tier.manage` · write
+**PATCH /tiers/{id}** - Rename a tier, change its colour or icon, or move the default to it. · scope: `member.tier.manage` · write · AI tool: `member_tier_update`
 
 Path parameters: `id` (required).
 
@@ -3368,7 +3368,7 @@ curl -sS -X PUT "https://shark.in.th/api/v1/member/tiers/order" \
 
 #### `tiers.reviewNow`
 
-**POST /tiers/review** - Run the tier review for the whole shop right now instead of waiting for the schedule. Members move up, fall or get their warning, exactly as the nightly job would do it. · scope: `member.tier.manage` · write
+**POST /tiers/review** - Run the tier review for the whole shop right now instead of waiting for the schedule. Members move up, fall or get their warning, exactly as the nightly job would do it. · scope: `member.tier.manage` · write · AI tool: `member_tier_review_now`
 
 | Field | Type | Required | Rules |
 | --- | --- | --- | --- |
@@ -3384,7 +3384,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/member/tiers/review" \
 
 #### `tiers.create`
 
-**POST /tiers** - Add a tier to the ladder. It starts with no rules, so nobody moves into it until you set them. · scope: `member.tier.manage` · write
+**POST /tiers** - Add a tier to the ladder. It starts with no rules, so nobody moves into it until you set them. · scope: `member.tier.manage` · write · AI tool: `member_tier_create`
 
 | Field | Type | Required | Rules |
 | --- | --- | --- | --- |
@@ -3407,7 +3407,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/member/tiers" \
 
 #### `vouchers.cancel`
 
-**POST /vouchers/{id}/cancel** - Void a voucher that should never have been issued. The member loses it, so say why. · scope: `member.promo.manage` · write
+**POST /vouchers/{id}/cancel** - Void a voucher that should never have been issued. The member loses it, so say why. · scope: `member.promo.manage` · write · AI tool: `member_voucher_cancel`
 
 Path parameters: `id` (required).
 
@@ -3464,7 +3464,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/member/vouchers/123/release" \
 
 #### `vouchers.templates.toggle`
 
-**POST /vouchers/templates/{id}/toggle** - Turn a template on or off. Vouchers already in members' hands are untouched. · scope: `member.promo.manage` · write
+**POST /vouchers/templates/{id}/toggle** - Turn a template on or off. Vouchers already in members' hands are untouched. · scope: `member.promo.manage` · write · AI tool: `member_voucher_template_toggle`
 
 Path parameters: `id` (required).
 
@@ -3482,7 +3482,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/member/vouchers/templates/123/toggl
 
 #### `vouchers.templates.update`
 
-**PATCH /vouchers/templates/{id}** - Change a voucher template. Vouchers already issued keep the rules they were issued with. · scope: `member.promo.manage` · write
+**PATCH /vouchers/templates/{id}** - Change a voucher template. Vouchers already issued keep the rules they were issued with. · scope: `member.promo.manage` · write · AI tool: `member_voucher_template_update`
 
 Path parameters: `id` (required).
 
@@ -3506,7 +3506,7 @@ curl -sS -X PATCH "https://shark.in.th/api/v1/member/vouchers/templates/123" \
 
 #### `vouchers.templates.create`
 
-**POST /vouchers/templates** - Create a voucher template so the same offer can be issued again and again without retyping the rules. · scope: `member.promo.manage` · write
+**POST /vouchers/templates** - Create a voucher template so the same offer can be issued again and again without retyping the rules. · scope: `member.promo.manage` · write · AI tool: `member_voucher_template_create`
 
 | Field | Type | Required | Rules |
 | --- | --- | --- | --- |
@@ -3728,7 +3728,7 @@ curl -sS -X POST "https://shark.in.th/api/v1/member/members/123/tier" \
 
 #### `segments.delete`
 
-**DELETE /segments/{id}** - Delete a saved segment. Campaigns already built from it keep their frozen audience; journeys never referenced it by id. · scope: `member.promo.manage` · danger
+**DELETE /segments/{id}** - Delete a saved segment. Campaigns already built from it keep their frozen audience; journeys never referenced it by id. · scope: `member.promo.manage` · danger · AI tool: `segment_delete`
 
 Path parameters: `id` (required).
 
@@ -3766,69 +3766,157 @@ curl -sS -X DELETE "https://shark.in.th/api/v1/member/webhooks/123" \
 
 ## AI tools
 
-54 of these operations are also exposed to the SHARK assistant as tools of the `members` skill.
+142 of these operations are also exposed to the SHARK assistant as tools of the `members` skill.
 Read tools run straight away. Write and danger tools never run by themselves: they create a proposal that the shop owner confirms in the app, and only then the very same operation below is executed, with the confirming person's permissions and their name in the audit log. Danger tools need a second confirmation.
 
 The assistant reads member data as a plain staff member with no HR position, so it **never sees sensitive fields**, whatever the key that started the conversation holds.
 
-Tools carrying the destructive flag: `member_merge`, `member_tier_set_manual`.
+Tools carrying the destructive flag: `member_merge`, `member_tier_set_manual`, `segment_delete`, `journey_toggle`, `review_request`.
 
 | Tool | Operation | Class | Scope |
 | --- | --- | --- | --- |
+| `campaign_cancel` | `campaigns.cancel` | write | `member.promo.manage` |
 | `campaign_draft_message` | `campaigns.create` | write | `member.promo.manage` |
+| `campaign_get` | `campaigns.get` | read | `member.promo.read` |
 | `campaign_list` | `campaigns.list` | read | `member.promo.read` |
+| `campaign_preview` | `campaigns.preview` | read | `member.promo.read` |
 | `campaign_stats` | `campaigns.stats` | read | `member.promo.read` |
+| `campaign_test_send` | `campaigns.testSend` | write | `member.promo.manage` |
+| `campaign_update` | `campaigns.update` | write | `member.promo.manage` |
+| `journey_create` | `journeys.create` | write | `member.promo.manage` |
+| `journey_get` | `journeys.get` | read | `member.promo.read` |
 | `journey_list` | `journeys.list` | read | `member.promo.read` |
 | `journey_presets` | `journeys.presets` | read | `member.promo.read` |
+| `journey_runs` | `journeys.runs` | read | `member.promo.read` |
 | `journey_stats` | `journeys.stats` | read | `member.promo.read` |
+| `journey_toggle` | `journeys.toggle` | write | `member.promo.manage` |
+| `journey_update` | `journeys.update` | write | `member.promo.manage` |
 | `member_activity` | `members.activity` | read | `member.customer.read` |
 | `member_channels` | `channels.list` | read | `member.customer.read` |
 | `member_consent_set` | `consents.set` | write | `member.customer.update` |
+| `member_consents` | `consents.get` | read | `member.customer.read` |
+| `member_coupon_toggle` | `coupons.toggle` | write | `member.promo.manage` |
+| `member_coupon_update` | `coupons.update` | write | `member.promo.manage` |
+| `member_duplicate_compare` | `members.duplicates.compare` | read | `member.customer.merge` |
+| `member_duplicate_dismiss` | `members.duplicates.dismiss` | write | `member.customer.merge` |
 | `member_duplicates` | `members.duplicates.list` | read | `member.customer.merge` |
+| `member_field_archive` | `fields.archive` | write | `member.settings.manage` |
 | `member_field_create` | `fields.create` | write | `member.settings.manage` |
 | `member_field_layout` | `fields.layout` | read | `member.customer.read` |
+| `member_field_section_create` | `fields.sections.create` | write | `member.settings.manage` |
+| `member_field_section_update` | `fields.sections.update` | write | `member.settings.manage` |
+| `member_field_template_apply` | `fields.templates.apply` | write | `member.settings.manage` |
+| `member_field_update` | `fields.update` | write | `member.settings.manage` |
 | `member_get` | `members.get` | read | `member.customer.read` |
 | `member_giftcard_balance` | `giftcards.balance` | read | `member.customer.read` |
 | `member_giftcards_sell` | `giftcards.sell` | write | `member.giftcard.sell` |
 | `member_history` | `members.history` | read | `member.customer.read` |
+| `member_identities` | `members.identities.list` | read | `member.customer.read` |
 | `member_import_preview` | `members.import.start` | write | `member.customer.import` |
+| `member_import_status` | `members.import.status` | read | `member.customer.import` |
 | `member_link_identity` | `members.identities.link` | write | `member.customer.update` |
 | `member_list` | `members.list` | read | `member.customer.read` |
 | `member_merge` | `members.merge` | danger | `member.customer.merge` |
+| `member_point_rule_save` | `points.rules.upsert` | write | `member.settings.manage` |
+| `member_point_rule_toggle` | `points.rules.toggle` | write | `member.settings.manage` |
+| `member_point_rules` | `points.rules.list` | read | `member.settings.manage` |
+| `member_point_settings` | `points.settings.get` | read | `member.settings.manage` |
+| `member_point_settings_set` | `points.settings.set` | write | `member.settings.manage` |
 | `member_points_balance` | `points.balance` | read | `member.point.read` |
 | `member_points_credit` | `points.credit` | write | `member.point.adjust` |
+| `member_points_expiring` | `points.expiring` | read | `member.point.read` |
+| `member_points_ledger` | `points.ledger` | read | `member.point.read` |
+| `member_points_quote_burn` | `points.quoteBurn` | read | `member.point.read` |
+| `member_points_quote_earn` | `points.quoteEarn` | read | `member.point.read` |
 | `member_recommend_offer` | `members.recommendOffer` | read | `member.customer.read` |
 | `member_register` | `members.create` | write | `member.customer.create` |
 | `member_resolve` | `members.resolve` | write | `member.customer.update` |
+| `member_reward_cancel` | `rewards.cancel` | write | `member.loyalty.fulfil` |
+| `member_reward_create` | `rewards.create` | write | `member.loyalty.manage` |
+| `member_reward_fulfil` | `rewards.fulfil` | write | `member.loyalty.fulfil` |
+| `member_reward_lookup` | `rewards.redemptions.lookup` | read | `member.loyalty.fulfil` |
+| `member_reward_toggle` | `rewards.toggle` | write | `member.loyalty.manage` |
+| `member_reward_update` | `rewards.update` | write | `member.loyalty.manage` |
 | `member_rewards_list` | `rewards.list` | read | `member.loyalty.read` |
 | `member_rewards_redeem` | `rewards.redeem` | write | `member.loyalty.read` |
 | `member_search` | `members.search` | read | `member.customer.read` |
+| `member_set_owner` | `members.setOwner` | write | `member.customer.update` |
+| `member_set_status` | `members.setStatus` | write | `member.customer.update` |
 | `member_set_tags` | `members.setTags` | write | `member.customer.update` |
+| `member_settings` | `settings.get` | read | `member.settings.manage` |
+| `member_source_link_create` | `sources.links.create` | write | `member.settings.manage` |
+| `member_source_link_toggle` | `sources.links.toggle` | write | `member.settings.manage` |
+| `member_source_link_update` | `sources.links.update` | write | `member.settings.manage` |
+| `member_source_links` | `sources.links.list` | read | `member.settings.manage` |
 | `member_source_report` | `sources.report` | read | `member.report.view` |
+| `member_stamp_card_create` | `stamps.cards.create` | write | `member.loyalty.manage` |
+| `member_stamp_card_toggle` | `stamps.cards.toggle` | write | `member.loyalty.manage` |
+| `member_stamp_card_update` | `stamps.cards.update` | write | `member.loyalty.manage` |
 | `member_stamp_cards` | `stamps.cards.list` | read | `member.loyalty.read` |
+| `member_stamp_progress` | `stamps.progress` | read | `member.loyalty.read` |
+| `member_stamp_stats` | `stamps.stats` | read | `member.loyalty.read` |
+| `member_stamp_void` | `stamps.void` | write | `member.loyalty.manage` |
 | `member_stamps_add` | `stamps.add` | write | `member.loyalty.stamp` |
 | `member_summary` | `members.summary` | read | `member.customer.read` |
+| `member_tier_archive` | `tiers.archive` | write | `member.tier.manage` |
+| `member_tier_benefits_set` | `tiers.benefits.set` | write | `member.tier.manage` |
+| `member_tier_create` | `tiers.create` | write | `member.tier.manage` |
 | `member_tier_history` | `tiers.history` | read | `member.tier.read` |
 | `member_tier_list` | `tiers.list` | read | `member.tier.read` |
+| `member_tier_review_now` | `tiers.reviewNow` | write | `member.tier.manage` |
+| `member_tier_rules` | `tiers.rules.get` | read | `member.tier.manage` |
+| `member_tier_rules_set` | `tiers.rules.set` | write | `member.tier.manage` |
 | `member_tier_set_manual` | `tiers.setManual` | danger | `member.tier.setManual` |
 | `member_tier_simulate` | `tiers.rules.dryRun` | read | `member.tier.manage` |
 | `member_tier_status` | `tiers.evaluate` | read | `member.tier.read` |
+| `member_tier_update` | `tiers.update` | write | `member.tier.manage` |
+| `member_unlink_identity` | `members.identities.unlink` | write | `member.customer.update` |
 | `member_update` | `members.update` | write | `member.customer.update` |
+| `member_voucher_cancel` | `vouchers.cancel` | write | `member.promo.manage` |
+| `member_voucher_template_create` | `vouchers.templates.create` | write | `member.promo.manage` |
+| `member_voucher_template_toggle` | `vouchers.templates.toggle` | write | `member.promo.manage` |
+| `member_voucher_template_update` | `vouchers.templates.update` | write | `member.promo.manage` |
+| `member_voucher_templates` | `vouchers.templates.list` | read | `member.promo.manage` |
 | `member_vouchers_issue` | `vouchers.issue` | write | `member.promo.issue` |
+| `member_vouchers_list` | `vouchers.list` | read | `member.promo.read` |
+| `member_vouchers_of_member` | `vouchers.forMember` | read | `member.promo.read` |
 | `member_wallet` | `wallet.get` | read | `member.customer.read` |
 | `member_wallet_quote` | `wallet.quote` | read | `member.customer.read` |
+| `notification_settings_set` | `notifications.settings.set` | write | `member.settings.manage` |
+| `notification_stats` | `notifications.stats` | read | `member.report.view` |
+| `notification_template_set` | `notifications.templates.set` | write | `member.settings.manage` |
+| `notification_templates` | `notifications.templates.list` | read | `member.customer.read` |
 | `notification_test_send` | `notifications.testSend` | write | `member.settings.manage` |
 | `referral_leaderboard` | `referrals.leaderboard` | read | `member.promo.read` |
+| `referral_list` | `referrals.list` | read | `member.promo.read` |
+| `referral_program` | `referrals.program.get` | read | `member.promo.read` |
+| `referral_program_set` | `referrals.program.set` | write | `member.referral.manage` |
+| `referral_reject` | `referrals.reject` | write | `member.referral.manage` |
 | `referral_stats` | `referrals.stats` | read | `member.promo.read` |
+| `report_cohort` | `reports.cohort` | read | `member.report.view` |
 | `report_overview` | `reports.overview` | read | `member.report.view` |
+| `report_points` | `reports.points` | read | `member.report.view` |
+| `report_promotions` | `reports.promotions` | read | `member.report.view` |
 | `report_rfm` | `reports.rfm` | read | `member.report.view` |
+| `report_tiers` | `reports.tiers` | read | `member.report.view` |
+| `review_escalate` | `reviews.escalate` | write | `member.review.reply` |
+| `review_get` | `reviews.get` | read | `member.review.read` |
+| `review_hide` | `reviews.hide` | write | `member.review.reply` |
 | `review_list` | `reviews.list` | read | `member.review.read` |
 | `review_reply` | `reviews.reply` | write | `member.review.reply` |
+| `review_request` | `reviews.request` | write | `member.review.reply` |
+| `review_settings` | `reviews.settings.get` | read | `member.review.read` |
+| `review_settings_set` | `reviews.settings.set` | write | `member.settings.manage` |
 | `review_stats` | `reviews.stats` | read | `member.review.read` |
 | `review_summary` | `reviews.summary` | read | `member.review.read` |
 | `segment_count` | `segments.count` | read | `member.promo.read` |
+| `segment_delete` | `segments.delete` | danger | `member.promo.manage` |
+| `segment_fields` | `segments.fields` | read | `member.promo.read` |
+| `segment_get` | `segments.get` | read | `member.promo.read` |
 | `segment_list` | `segments.list` | read | `member.promo.read` |
+| `segment_members` | `segments.members` | read | `member.promo.read` |
 | `segment_save` | `segments.create` | write | `member.promo.manage` |
+| `segment_update` | `segments.update` | write | `member.promo.manage` |
 
 ## AI agents
 
@@ -3843,7 +3931,7 @@ curl -sS "https://shark.in.th/api/v1/ai/skills/members" -H "Authorization: Beare
 
 `GET https://shark.in.th/api/v1/ai/skills` lists the skills this shop can use. The member skill is listed only when the shop has an active member system and the key is allowed to call at least one of its tools. A shop without a member system, or a key whose scopes reach none of the tools, gets 404 from `https://shark.in.th/api/v1/ai/skills/members` - the same answer as a skill that does not exist, so nothing leaks about what is behind the wall.
 
-`GET https://shark.in.th/api/v1/ai/skills/members` returns the tools in OpenAI function-calling shape, so they can be handed to the model without conversion. 54 of them come from the operations in this document (35 read, 19 write or danger), and for a key that holds member scopes that is the whole list. The in-app assistant also keeps a few older loyalty tools that predate this API; they have no scope of their own, so a member-scoped key neither sees nor calls them (each has a scoped equivalent here).
+`GET https://shark.in.th/api/v1/ai/skills/members` returns the tools in OpenAI function-calling shape, so they can be handed to the model without conversion. 142 of them come from the operations in this document (71 read, 71 write or danger), and for a key that holds member scopes that is the whole list. The in-app assistant also keeps a few older loyalty tools that predate this API; they have no scope of their own, so a member-scoped key neither sees nor calls them (each has a scoped equivalent here).
 
 ```text
 { "id": "members", "label": "สมาชิก แต้ม และรางวัล", "summary": "...", "tools": [

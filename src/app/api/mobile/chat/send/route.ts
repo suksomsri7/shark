@@ -6,6 +6,8 @@ import { sendMobileChat } from "@/lib/mobile/chat";
 import { errDetail, logOps } from "@/lib/core/ops"; // SEC S3a.1-S2 ▸ R-Z26 ◂
 import { checkRateLimitDb } from "@/lib/core/rate-limit-db"; // SEC S3a.1-S1 R-Z9
 import { isSecretaryRoomConversation } from "@/lib/ai/secretary/rooms"; // SEC S3a.1-S1 R-Z9
+import { NON_MEMBER_ROOM_NOTE } from "@/lib/ai/key-room-pending"; // MCP มือถือ รอบ 2
+import { isReadOnlyRoom } from "@/lib/ai/grant-room-origins";
 
 // SEC S3a.1-S2 ▸ R-Z26 (L6 M1): เหตุการณ์ error ของ SSE — ไม่มี e.message ดิบ (ชื่อตาราง/อาร์กิวเมนต์ของคำสั่ง) ◂
 async function sseError(e: unknown): Promise<{ type: "error"; error: string; message: string }> {
@@ -47,6 +49,10 @@ export async function POST(req: Request) {
   // SEC S3a.1-S1 ▸ R-Z9: ห้องเลขาใช้ได้เฉพาะเส้นห้อง (`/api/mobile/secretary/rooms/[id]/send` — คิว · ตัวนับงาน · ด่านอนุมัติ) ◂
   if (await isSecretaryRoomConversation(g.ctx.tenantId, input.conversationId)) {
     return Response.json({ error: "secretary_room", message: "ห้องนี้เป็นห้องงานของเลขา — ส่งข้อความจากหน้าห้องงานแทน" }, { status: 409 });
+  }
+  // MCP มือถือ (20 ธ.ค. รอบ 2) ▸ ห้องของคีย์ API / งานภายใน / แอปที่เชื่อม OAuth = ดูได้อย่างเดียว (ข้อเสนอของเทิร์นจะถูกนับเป็นของคีย์) ◂
+  if (await isReadOnlyRoom(g.ctx.tenantId, g.user.id, input.conversationId)) {
+    return Response.json({ error: "system_room", message: NON_MEMBER_ROOM_NOTE }, { status: 409 });
   }
 
   // CRM C5.5-G1 ▸ ผู้กระทำ = เจ้าของโทเค็น + Membership ของร้านที่ X-Tenant-Id (requireMobile ตรวจแล้ว) ◂

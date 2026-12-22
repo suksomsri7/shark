@@ -12,7 +12,7 @@
 // สิทธิ์: OWNER/MANAGER (บทบาทจาก /me · เซิร์ฟเวอร์ตรวจซ้ำ 403) · ชื่อกิจการแก้ได้เฉพาะ OWNER
 //   ที่อยู่/เบอร์/เลขภาษี/สาขา = `can.editTax` จากเซิร์ฟเวอร์ (สิทธิ์ตั้งค่าบัญชีแบบเว็บ) · ไม่มี = แถวอ่านอย่างเดียว + คำอธิบาย
 // ที่เก็บจริง (ไม่มีของซ้ำ): ที่อยู่/เบอร์/เลขภาษี/สาขา = ตั้งค่าสมุดบัญชีหลัก · เวลาทำการ = เวลาทำการของระบบแชท (ตัวที่ "ตอบนอกเวลา" ใช้)
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useRef, useState, type ReactNode } from "react";
 import { Image, Linking, Platform, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { useFocusEffect, useLocalSearchParams, useRouter, type Href } from "expo-router";
 import * as ImagePicker from "expo-image-picker";
@@ -34,7 +34,6 @@ import {
   isDenied,
   isThaiTaxId,
   patchBusiness,
-  quotaNumbers,
   requestBusinessDeletion,
   secGet,
   serverNote,
@@ -62,17 +61,21 @@ type Edit = "basic" | "docs" | "hours" | null;
 /** ชีตที่สอง: รูปโปรไฟล์ร้าน · ยืนยันลบกิจการ · ยืนยันยกเลิกการลบ */
 type Action = "photo" | "delete" | "undelete" | null;
 const AVATAR = 96;
-type Summary = { access: number | null; rules: number | null; afterHours: boolean | null; pct: number | null };
+type Summary = { access: number | null; rules: number | null; afterHours: boolean | null };
 type DayForm = { on: boolean; open: string; close: string };
-const EMPTY_SUMMARY: Summary = { access: null, rules: null, afterHours: null, pct: null };
+const EMPTY_SUMMARY: Summary = { access: null, rules: null, afterHours: null };
 
-export default function BusinessSettingsScreen() {
+/** 22 ธ.ค. (เจ้าของสั่ง "รวม ⚙ 2 จุด"): หน้าตั้งค่ารวม (/secretary/settings) ฝังจอนี้ทั้งชุดใต้กลุ่ม "ของฉัน"
+ *  header = ส่วนบนของหน้ารวม (แทนแถบ ‹ + ชื่อกิจการ) · เส้นทาง /business/<id>/settings เดิมยังเปิดตรงได้ */
+export type BusinessSettingsEmbed = { tenantId: string; header: ReactNode; topBar?: ReactNode; testID: string };
+
+export default function BusinessSettingsScreen({ embed }: { embed?: BusinessSettingsEmbed } = {}) {
   const { c } = useTheme();
   const t = useT();
   const lang = useLang();
   const router = useRouter();
   const { tenantId: raw } = useLocalSearchParams<{ tenantId: string }>();
-  const tenantId = typeof raw === "string" ? raw : "";
+  const tenantId = embed ? embed.tenantId : typeof raw === "string" ? raw : "";
   const { tenants, activeTenantId, switchTenant, refreshMe } = useAuth();
   const row = tenants.find((x) => x.tenantId === tenantId) ?? null;
   const allowed = !!row && BIZ_SETTING_ROLES.includes(row.role);
@@ -128,14 +131,12 @@ export default function BusinessSettingsScreen() {
         secGet("secretary/access", undefined, opts).catch(() => null),
         secGet("secretary/rules", undefined, opts).catch(() => null),
         secGet("secretary/after-hours", undefined, opts).catch(() => null),
-        secGet("secretary/quota", undefined, opts).catch(() => null),
-      ]).then(([acc, rules, ah, q]) => {
+      ]).then(([acc, rules, ah]) => {
         if (!live) return;
         setSummary({
           access: acc ? (acc.items ?? []).filter((i) => i.level !== "OFF").length : null,
           rules: rules ? Object.values(rules.rules ?? {}).filter((r) => r?.enabled).length : null,
           afterHours: ah ? !!ah.reply : null,
-          pct: q ? quotaNumbers(q).pct : null,
         });
       });
       return () => {
@@ -301,8 +302,6 @@ export default function BusinessSettingsScreen() {
     if (!isActive) await switchTenant(tenantId);
     router.push(path);
   };
-  // ระบบของร้าน = หน้าเว็บ /app/settings/systems ในแดชบอร์ด (WebView ใช้กิจการ active ⇒ สลับก่อน)
-  const openSystems = () => void goActive({ pathname: "/", params: { open: "/app/settings/systems", t: String(Date.now()) } });
 
   // ── อันตราย (OWNER) ──
   const deletion = profile?.deletion ?? null;
@@ -368,15 +367,15 @@ export default function BusinessSettingsScreen() {
     { key: "rules", icon: "shield", title: "bizset.sec.rules", path: "/secretary/settings/rules", value: summary.rules === null ? undefined : t("bizset.sec.rulesN", { n: summary.rules }) },
     { key: "knowledge", icon: "book-open", title: "bizset.sec.knowledge", path: "/secretary/settings/knowledge" },
     { key: "customers", icon: "message-square", title: "bizset.sec.customers", path: "/secretary/settings/customers", value: summary.afterHours === null ? undefined : t(summary.afterHours ? "bizset.on" : "bizset.off") },
-    { key: "quota", icon: "pie-chart", title: "bizset.row.quota", path: "/secretary/settings/quota", value: summary.pct === null ? undefined : t("bizset.quotaPct", { n: summary.pct }) },
-    { key: "mysec", icon: "user", title: "bizset.sec.mine", path: "/secretary/settings" },
+    // 22 ธ.ค. (เจ้าของสั่งเอาออก): "โควตางาน · แพ็กเกจ" (/secretary/settings/quota ยังอยู่) · "ระบบของร้าน" (ใช้ปุ่ม ⊞ บนราง / ท้ายแผ่นเลือกกิจการแทน)
+    { key: "log", icon: "list", title: "sec.title.settingsLog", path: "/secretary/settings/log" },
   ];
   const initials = bizInitials(name0);
 
   return (
-    <AiryScreen testID="biz-set">
+    <AiryScreen testID={embed ? embed.testID : "biz-set"} topBar={embed?.topBar}>
       <ScrollView contentContainerStyle={styles.page} showsVerticalScrollIndicator={false}>
-        <SettingsTop testID="biz-set-top" title={t("bizset.title")} subtitle={name0} />
+        {embed ? embed.header : <SettingsTop testID="biz-set-top" title={t("bizset.title")} subtitle={name0} />}
         {!allowed ? (
           <LoadError testID="biz-set-denied" denied message={t("bizset.denied")} />
         ) : state === "loading" ? (
@@ -401,9 +400,11 @@ export default function BusinessSettingsScreen() {
               <Pressable testID="biz-set-photo-link" accessibilityRole="button" onPress={() => openAction("photo")} hitSlop={8}>
                 <Text style={[styles.link, { color: c.legacy.blue }]}>{t("bizset.photo.change")}</Text>
               </Pressable>
-              <Text testID="biz-set-name" style={[styles.name, { color: c.text }]} numberOfLines={1}>
-                {profile.name}
-              </Text>
+              {embed ? null : (
+                <Text testID="biz-set-name" style={[styles.name, { color: c.text }]} numberOfLines={1}>
+                  {profile.name}
+                </Text>
+              )}
               <Text style={[styles.role, { color: c.textMuted }]}>{t(owner ? "bizset.youOwner" : "bizset.youManager")}</Text>
             </View>
 
@@ -448,14 +449,6 @@ export default function BusinessSettingsScreen() {
 
             <SectionLabel>{t("bizset.group.sec")}</SectionLabel>
             {!isActive ? <Text style={[styles.hint, { color: c.textMuted }]}>{t("bizset.switchHint")}</Text> : null}
-            <SettingRow
-              testID="biz-set-row-systems"
-              icon="grid"
-              title={t("bizset.sys.title")}
-              sub={t("bizset.sys.sub")}
-              value={typeof profile.systemCount === "number" ? t("bizset.sec.accessN", { n: profile.systemCount }) : undefined}
-              onPress={openSystems}
-            />
             {secRows.map((r) => (
               <SettingRow key={r.key} testID={`biz-set-row-${r.key}`} icon={r.icon} title={t(r.title)} value={r.value} onPress={() => void goActive(r.path)} />
             ))}

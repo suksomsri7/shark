@@ -163,3 +163,22 @@ export async function crmPlatformWebhookProblem(
   return null;
 }
 // ◂ CRM C5.5
+
+/**
+ * REVIEW-FIX S1 (AI-COVERAGE) — คนออกคีย์ API ยัง "ถือสิทธิ์บัญชี `action`" อยู่ตอนนี้ไหม (อ่าน Membership สดทุกครั้ง · ไม่แคช)
+ *   คีย์ของ CRM ถือ scope `account.*` ไม่ได้ ⇒ op ของ CRM ที่แตะสมุดบัญชี (ออกใบแจ้งหนี้จากดีล) ตัดสินจากสิทธิ์ของ "ผู้ออกคีย์" แทน
+ *   ไม่มี Membership ที่รับแล้วในร้านนี้ = ไม่ถือ
+ */
+export async function crmKeyCreatorHoldsAccountRight(tenantId: string, createdById: string, action: string): Promise<boolean> {
+  const m = await prisma.membership.findFirst({ where: { userId: createdById, tenantId, acceptedAt: { not: null } }, select: { role: true, unitAccess: true, permissions: true } });
+  if (!m) return false;
+  const { accountCanMember } = await import("@/lib/modules/account");
+  return accountCanMember(
+    {
+      role: m.role,
+      unitAccess: Array.isArray(m.unitAccess) ? (m.unitAccess as string[]) : [],
+      permissions: (m.permissions && typeof m.permissions === "object" && !Array.isArray(m.permissions) ? m.permissions : {}) as Record<string, unknown>,
+    },
+    action,
+  );
+}

@@ -10,7 +10,7 @@
 | ช่องทาง (R1) | `hr/api/op.ts` · `http-errors.ts hrChannelRefusal` · `dispatch.ts` | `rest+tool` / `tool` / `rest` + `person` · ประกาศผิด = โยนตอนโหลดทะเบียน |
 | สะพาน | `hr/api/tools.ts` · `ai/tools-hr.ts` | อ่านทันที · เขียน = kind `hr.<opId>` · ด่านก่อนจอง · ยืนยัน 2 ชั้น · basis (กันข้อมูลเก่า) · ≤ 8 KB |
 | scope/ชุด | `core/permissions.ts` · `api-keys/scopes.ts` · `hr/api/keys.ts` · `ApiKeysCard.tsx` | ตารางล่าง |
-| ข้อสอบ | `scripts/qc-hr-api-0.mts` (27 ข้อ) · fitness F13.19–F13.22 | |
+| ข้อสอบ | `scripts/qc-hr-api-0.mts` (27 ข้อ) · fitness F13.25–F13.28 | |
 
 ฐานข้อมูล: คอลัมน์ user id ของ HR (`filedById` `decidedById` `requestedByUserId` `createdById` `approvedById` …) เป็น `String?` ไม่มี FK — ฐานจึงไม่กัน id ปลอมให้ ต้องใช้ `hrOpUserId` เสมอ
 
@@ -35,7 +35,7 @@
 | `hr.payroll.pay` (คีย์ RBAC เดิม) | จ่าย / กลับรายการ / ไฟล์โอน | hr-payroll-manage (ยินยอม) |
 | `hr.files.read` | ไฟล์ที่สร้างไว้แล้ว (REST) | hr-payroll-manage (ยินยอม) |
 
-🔴 op ที่ตัดสินใบลาต้องใช้ `hr.time.decide` ห้ามใช้ `hr.leave.decide` — คีย์ `hr-leave` ที่ออกไปแล้วถือ `hr.leave.decide` ไว้แค่ยื่นแทน (F13.22 กัน)
+🔴 op ที่ตัดสินใบลาต้องใช้ `hr.time.decide` ห้ามใช้ `hr.leave.decide` — คีย์ `hr-leave` ที่ออกไปแล้วถือ `hr.leave.decide` ไว้แค่ยื่นแทน (F13.28 กัน)
 
 ## วิธีเพิ่ม op (ใบ HRAPI-1…11) — ฉบับรอบแก้ 22 ธ.ค. (แทนฉบับเดิมทั้งหมด)
 คำว่า **ต้อง** ข้างล่าง = ไม่ทำแล้วทะเบียนโหลดไม่ขึ้น หรือ fitness/ข้อสอบแดง (ตัวตรวจ: `hrDeclarationProblem` ใน `hr/api/op.ts`)
@@ -48,7 +48,7 @@
 - `tool: { name: "hr_<area>_<verb>", skill, hint?, risk? }` + ใส่ชื่อในสกิลนั้นที่ `ai/skills.ts` + รัน `gen-hr-api-docs.mts`
 
 ### 2. scope (`action`) — คีย์ที่ออกไปแล้วต้องไม่ได้อำนาจเพิ่ม
-- scope รุ่นเดิม (`hr.employee.read` `hr.roster.read` `hr.leave.read` `hr.leave.request` `hr.leave.decide` `hr.payroll.read`) ตรึงรายการ op ไว้ใน `scripts/hr-api-ratchet.mts` (F13.23) — **งานเขียนใช้ไม่ได้** · การอ่านเพิ่มได้เฉพาะข้อมูลชนิดเดียวกับที่คีย์นั้นเห็นอยู่แล้ว โดยแก้รายการเอง
+- scope รุ่นเดิม (`hr.employee.read` `hr.roster.read` `hr.leave.read` `hr.leave.request` `hr.leave.decide` `hr.payroll.read`) ตรึงรายการ op ไว้ใน `scripts/hr-api-ratchet.mts` (F13.29) — **งานเขียนใช้ไม่ได้** · การอ่านเพิ่มได้เฉพาะข้อมูลชนิดเดียวกับที่คีย์นั้นเห็นอยู่แล้ว โดยแก้รายการเอง
 - ข้อมูลอ่านชนิดใหม่ใช้ scope ใหม่: `hr.requests.read` คำขอแก้เวลา/โอที/สลับกะ/กล่องคำขอ · `hr.settings.read` ค่าตั้ง · `hr.payrun.read` รอบเงินเดือน/ปรับเงิน/ค่าจ้างรายคน/ชั่วโมงทำงานที่ป้อนเงินเดือน (คนต้องเห็นเงินเดือน) · `hr.files.read` ไฟล์
 - ตัดสินใบลา = `hr.time.decide` (ห้าม `hr.leave.decide`) · ของตัวพนักงานเอง = `hr.self.use` เท่านั้น
 - `hr.needs` = scope ที่คีย์ต้องถือเพิ่ม
@@ -73,7 +73,7 @@
 - op `danger` ต้องมีช่อง `reason` (≥ 5)
 
 ### 5. ใน handler
-- เรียกเฉพาะ `src/lib/modules/hr/*-gated.ts` (ใบ HRAPI-SVC) หรือบริการที่รับ viewer และตรวจเอง — ชื่อบริการที่ไม่มีด่านห้ามปรากฏในไฟล์ op (F13.24 + h4.8 S8 · รายชื่อ + ตัวแทนอยู่ใน `scripts/hr-api-ratchet.mts`) · ห้ามเรียก server action
+- เรียกเฉพาะ `src/lib/modules/hr/*-gated.ts` (ใบ HRAPI-SVC) หรือบริการที่รับ viewer และตรวจเอง — ชื่อบริการที่ไม่มีด่านห้ามปรากฏในไฟล์ op (F13.30 + h4.8 S8 · รายชื่อ + ตัวแทนอยู่ใน `scripts/hr-api-ratchet.mts`) · ห้ามเรียก server action
 - บริการคืน `{ ok: false, code, reason }` ส่งคืนตรง ๆ ได้ — ตัวห่อแปลงเป็น 409/422 (404 สำหรับ NOT_FOUND · 403 สำหรับ FORBIDDEN) พร้อมรหัสใน `hint: "code=…"` และข้อเสนอเป็น FAILED · รู้แน่ว่ายังไม่ได้เขียน ให้โยน `nothingWritten(...)` เอง (ปล่อย Idempotency-Key)
 - สำเร็จบางส่วน: `doneTh: (data) => string` อ่านผลดิบของ handler (รวม `note` ที่ถูกตัดจากคำตอบ)
 - คำตอบ = ฟังก์ชันใน `serialize.ts` ทีละช่อง · ชื่อช่องต้องห้ามถูกตัดทั้ง REST และเครื่องมือ (`output.ts`: note(s) reason …Note …Reason url …Url bank… taxId accountNo ip device… ฯลฯ) — ตั้งใจส่งจริงให้ใส่ `hr.exposes: ["<ชื่อช่อง>"]` · เลขบัตร/ปสส./บัญชีคน/PIN/พิกัด เปิดไม่ได้
@@ -93,7 +93,7 @@
 
 - op ที่มีเงินหรือ `private` = "เครื่องมือลับ" (`isHrSecretTool`): เทิร์นที่ใช้ไม่เข้าชุดฝึก · เจตนา (`intent`) ของ MCP ไม่เก็บ · เนื้อข้อเสนอ `hr.*` ไม่เข้าชุดฝึก/บทเรียน — ไม่ต้องทำอะไรเพิ่ม แค่ประกาศให้ตรง
 - รหัสใน input/path ใช้ `HR_ID` จาก `../op` ตัวเดียว · ห้ามประกาศ regex เอง
-- ตัวห่อที่สร้างแถวลงเวลา (`clockForEmployeeAs`) เรียกได้ครั้งเดียวใน op `attendance.clockFor` (fitness F13.25)
+- ตัวห่อที่สร้างแถวลงเวลา (`clockForEmployeeAs`) เรียกได้ครั้งเดียวใน op `attendance.clockFor` (fitness F13.31)
 
 ### 6. เงินในห้องแชท
 - คนใช้ได้เฉพาะแชทส่วนตัว: op ที่แตะ scope เงินเดือน/ไฟล์ = อัตโนมัติ · op อื่นที่คำตอบ/การ์ดมีเงินใส่ `hr.money: true` (หรือฟังก์ชัน) · ลืมใส่ สะพานยังจับจากชื่อช่อง (…Satang, …amount) และคำว่า "บาท" บนการ์ด
@@ -114,7 +114,7 @@
 5. ใครเรียก `hrReadViewer` ใน op ใหม่ → `hrOpViewer`
 6. ใครเรียก `resolve target` ในข้อสอบด้วย actor ที่สร้างเอง → `bindHrOp(actor, op.id)` ก่อน
 7. ข้อสอบ: เพิ่ม `cardGaps` · ข้อความ `summary` เดิมที่ตรวจแบบตรงตัวเปลี่ยนรูป (บรรทัดแรก + "- ช่อง: ค่า") · ถ้า MCP ตอบ `system_not_enabled` = ยังไม่ใส่ชื่อเครื่องมือในสกิล
-8. รัน `gen-hr-api-docs.mts` ใหม่ (scope ในคู่มือเปลี่ยน) แล้วดู fitness F13.19–F13.24
+8. รัน `gen-hr-api-docs.mts` ใหม่ (scope ในคู่มือเปลี่ยน) แล้วดู fitness F13.25–F13.30
 
 ## เครื่องมือของ 14 op (method path · scope · เครื่องมือ · สกิล) — ทั้งหมด channel `rest+tool`
 | op | REST | scope | เครื่องมือ | สกิล |

@@ -13,6 +13,7 @@ import type { AiLesson, Prisma } from "@prisma/client";
 import { prisma, tenantDb } from "@/lib/core/db";
 import { logOps } from "@/lib/core/ops";
 import { ForbiddenError } from "@/lib/core/rbac";
+import { isHrSecretKind } from "@/lib/modules/hr/api/tools"; // HRAPI-SYNC ◂
 import { actorProblem } from "../actor";
 import type { ConvCtx } from "../conversation-owner";
 import { anonymize } from "../dataset";
@@ -75,7 +76,7 @@ async function roomIdOf(tenantId: string, conversationId: string | null | undefi
   return room?.id ?? null;
 }
 
-/** HRAPI-INT ▸ ข้อเสนองานบุคคล: เนื้อคำสั่งและการ์ด (เงินเดือน · ใบเตือน · เหตุผล) ไม่เข้าชุดฝึก/บทเรียน — เก็บแค่ชนิดงาน ผล และข้อความที่ผู้ตีกลับพิมพ์ ◂ */
+/** HRAPI-INT ▸ ข้อเสนองานบุคคล: เนื้อคำสั่งและการ์ด (เงินเดือน · ใบเตือน · เหตุผล) ไม่เข้าชุดฝึก/บทเรียน — เก็บแค่ชนิดงาน ผล และข้อความที่ผู้ตีกลับพิมพ์ · HRAPI-SYNC ▸ งานที่มีเรื่องเงิน/เรื่องส่วนตัว = ข้อความนั้นก็ไม่เก็บ (isHrSecretKind) ◂ */
 const isHrKind = (kind: string): boolean => /^hr\./.test(kind) || kind === "hr_flag_pattern";
 
 /**
@@ -90,7 +91,7 @@ export async function recordOutcome(
   try {
     if (!OUTCOMES.has(input.outcome)) throw new Error(`outcome ไม่รู้จัก: ${String(input.outcome)}`);
     const roomId = await roomIdOf(tenantId, input.conversationId);
-    const note = typeof input.note === "string" && input.note.trim() ? scrubText(input.note.trim()).slice(0, NOTE_MAX) : null;
+    const note = typeof input.note === "string" && input.note.trim() && !isHrSecretKind(input.kind) ? scrubText(input.note.trim()).slice(0, NOTE_MAX) : null;
     await tenantDb({ tenantId }).aiTrainingSample.create({
       data: {
         tenantId,
@@ -116,6 +117,7 @@ export async function noteLesson(
   input: { kind: string; pattern: string; example: string; sourceRoomId?: string | null; sourceUserId: string },
 ): Promise<{ id: string; occurrences: number; suggest: boolean }> {
   const kind = oneLine(input.kind, 120);
+  if (isHrSecretKind(kind)) throw new Error("งานบุคคลที่มีเรื่องเงินหรือเรื่องส่วนตัวไม่จดเป็นบทเรียน"); // HRAPI-SYNC ▸ ผู้เรียก (teach.ts) ข้ามให้ก่อนแล้ว — ตรงนี้กันจุดเรียกใหม่ ◂
   const pattern = normalizePattern(input.pattern);
   if (!kind || !pattern) throw new Error("บทเรียนต้องมีชนิดงานและรูปแบบ (ห้ามว่าง)");
   const example = isHrKind(kind) ? "" : oneLine(scrubText(input.example ?? ""), EXAMPLE_MAX); // HRAPI-INT ◂

@@ -16,14 +16,14 @@
 | F1 | ผู้กระทำ `assistant` ใน op เขียน = ปฏิเสธที่ตัวห่อ | D1 |
 | F2 | เงินออกให้คนได้เฉพาะแชทส่วนตัวที่ตัวเองสร้างและไม่มี `AiRoom` · ใช้กับสลิป รายงานที่มีคอลัมน์เงิน การ์ดที่มียอด และ `hr_labor_percent` เดิม · จับจากชื่อช่องซ้ำอีกชั้น · คีย์ MCP ไม่กระทบ · **กันไม่ให้เข้าชุดฝึก = ไม่ได้ทำ** (ดูล่าง) | H1 H2 |
 | F3 | `reason` ลงการ์ด/audit/log เฉพาะ op danger · ช่องข้อความอิสระอื่นขึ้นการ์ดแค่ "มีข้อความ N ตัวอักษร (รหัส …)" · `mcp/mask.ts` ปิดชื่อช่องลงท้าย reason/remark/symptom/comment · เครื่องมือเงินเดือนไม่เก็บอาร์กิวเมนต์และเจตนาเลย | M1 C2 |
-| F4 | `scripts/hr-api-ratchet.mts` + fitness F13.23 · scope อ่านใหม่ `hr.requests.read` `hr.settings.read` `hr.payrun.read` | L1 |
+| F4 | `scripts/hr-api-ratchet.mts` + fitness F13.29 · scope อ่านใหม่ `hr.requests.read` `hr.settings.read` `hr.payrun.read` | L1 |
 | F5 | ลบ `BUTTON_KEY` · `personKeys` บังคับทุก op เขียน · S1 ของ qc-hr-api-0 กลับข้างแล้ว | API0-S1 A1 |
 | F6 | `hrReadViewer` โยนถ้า op ไม่อยู่ใน `H48_READ_OPS` | O1 API0-V1 |
 | F7 | `output.ts` ใช้ทั้ง REST และเครื่องมือ · เปิดเป็นชื่อด้วย `hr.exposes` · 14 op เดิมต้องเปิดตัวเดียว: `notes` ของ `reports.get` (หมายเหตุคงที่ของรายงาน) | O1 + h4.8 A* |
 | F8 | payload เก็บ `proposedByKeyId` · ถูกเพิกถอน/หมดอายุ/ขาด scope/ผู้ออกไม่ใช่เจ้าของร้านแล้ว = ปฏิเสธ คง PENDING | J1 |
 | N1 N2 N3 | ชื่อระบบบนการ์ดเมื่อมีหลายระบบ · `rows` ไม่ถูกทับ · ฐานสะดุด = "ลองกดใหม่" รหัส ERROR | C3 P1 |
 | N6 | `hr/api-bundles.ts HR_NEW_BUNDLES_VISIBLE = false` ที่เดียว · เซิร์ฟเวอร์รู้จักครบ | P1 |
-| ตัวตัดสินคงที่ | รายชื่อบริการเขียนที่ไม่มีด่าน (F13.24 + h4.8 S8) ชี้ไปตัวห่อจริงของ `wip/hr-api-svc` | L1 |
+| ตัวตัดสินคงที่ | รายชื่อบริการเขียนที่ไม่มีด่าน (F13.30 + h4.8 S8) ชี้ไปตัวห่อจริงของ `wip/hr-api-svc` | L1 |
 | (i) (k) | payload ถูกแก้ในฐาน · ผู้ออกคีย์เป็นเจ้าของร้านอื่น | I1 K1 |
 
 N4 N5 = ข้อสังเกตของแพลตฟอร์ม ไม่มีมติให้แก้

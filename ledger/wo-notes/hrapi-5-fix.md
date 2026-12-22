@@ -26,7 +26,7 @@ seed 34/34 · api-0 27/27 · 0b 25/25 · api-1 16/16 · api-2 74/74 · api-5 21/
 | N3 | **จริงครึ่งเดียว** | ค่าแรงบันทึกไม่ได้ = 503 · ข้อ LINE ผู้ตรวจอ่านผิด: ข้อความเท่ากับ `HR_UNIT_NOT_FOUND_TEXT` ทุกตัวอักษร จึงตอบ 404 อยู่แล้ว (เพิ่มข้อสอบไว้) | N3 · api-5 N1 |
 | N4 | จริง | ชื่อ/รหัส/หัวข้อ: ขึ้นบรรทัด+อักขระควบคุม = 422 · หัวข้อแม่แบบห้าม `\|` | T9 |
 | N5 N6 N7 | จริง | รายชื่อวันหยุด · บอกการเรียงใหม่แม้มีเพิ่ม/ตัด · summary ของบอร์ดบอกว่าเป็นทุกระบบบอร์ด | N1 T9 |
-| คำว่า `/clock` | เลี่ยงชื่อจริง | กติกาใหม่ `punchServiceUse` (ratchet) → fitness **F13.25** + h4.8 S8: โค้ด `hr/api/**` ห้าม import `clock` / `pos-seam` หรือเรียก `clock( clockWithPin kioskClock mobileClock clockSelf` · path เปลี่ยนเป็น `/settings/clock` `/settings/clock-sites/{unitId}` | R1 |
+| คำว่า `/clock` | เลี่ยงชื่อจริง | กติกาใหม่ `punchServiceUse` (ratchet) → fitness **F13.31** + h4.8 S8: โค้ด `hr/api/**` ห้าม import `clock` / `pos-seam` หรือเรียก `clock( clockWithPin kioskClock mobileClock clockSelf` · path เปลี่ยนเป็น `/settings/clock` `/settings/clock-sites/{unitId}` | R1 |
 | HRAPI-2 `corrections.create` | จริง | `tool` tier 3 (ความเสี่ยงประกาศ NORMAL = กดครั้งเดียว: แก้ซ้ำได้ เดือนที่อนุมัติแล้วบริการปฏิเสธ) + basis = การลงเวลาของวันนั้น/แถวนั้น · เลิกบังคับ `hr.time.decide` | api-2 S1 C1 C2 `corrections.create.*` |
 
 ## op ค่าตั้งหลังแก้ (24)

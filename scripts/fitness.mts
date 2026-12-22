@@ -1278,6 +1278,60 @@ console.log("\n── F13: ทะเบียน API (op ทุกตัวม�
   );
 }
 
+// AI-COVERAGE (20 ธ.ค.) ▸ F13.19–F13.22: เลขา/MCP ครอบคลุมคำสั่ง REST ของระบบสมาชิกและ CRM — กลไกเดียวกับบัญชี F13.16/F13.17
+//   F13.19/F13.21 ทุก op มีสถานะ (tool · ผ่านเครื่องมืออื่น · ไม่เปิด+เหตุผล) + tool มีบ้านในหมวดสกิลของโมดูลพอดี 1 ที่ + หมวด `members_*`/`crm_*` ไม่เกินเพดาน
+//   F13.20/F13.22 ตาราง ledger/wo-notes/{MEMBER,CRM}-AI-coverage.md ตรงกับตัวสร้าง (ห้ามแก้มือ) ◂
+{
+  for (const [mod, idA, idB, th] of [["member", "F13.19", "F13.20", "ระบบสมาชิก"], ["crm", "F13.21", "F13.22", "CRM"]] as const) {
+    let problems: string[] = [];
+    let docOk = true;
+    try {
+      const { moduleCoverageProblems, renderModuleCoverage, MODULE_COVERAGE_DOC } = await import("./gen-module-ai-coverage.mjs");
+      problems = await moduleCoverageProblems(mod);
+      const docPath = join(ROOT, MODULE_COVERAGE_DOC[mod]);
+      docOk = existsSync(docPath) && readFileSync(docPath, "utf8") === (await renderModuleCoverage(mod));
+    } catch (e) {
+      problems = [e instanceof Error ? e.message.slice(0, 300) : String(e)];
+      docOk = false; // REVIEW-FIX N6: ตัวสร้างพัง/นำเข้าไม่ได้ = ตารางตรวจไม่ได้ ⇒ ต้องแดงทั้งสองข้อ (เดิม docOk ค้างเป็น true)
+    }
+    chk(idA, `ทุก op ของ${th}มีสถานะของเลขา (tool · ผ่านเครื่องมืออื่น · ไม่เปิด+เหตุผล) และ tool มีบ้านในสกิล`, problems.length === 0, problems.length ? `${problems.length} ข้อ: ${problems.slice(0, 5).join(" | ")}` : "ครบ");
+    chk(idB, `ตารางความครอบคลุมของเลขา (${th}) ตรงกับทะเบียน (ไม่ stale)`, docOk, docOk ? "ตรง" : "ไม่ตรง — รัน: pnpm exec tsx scripts/gen-module-ai-coverage.mts --write");
+  }
+}
+
+// REVIEW-FIX (AI-COVERAGE) ▸ F13.23 / F13.24
+//   F13.23 เครื่องมืออ่านของผู้ช่วยสมาชิกทุกตัวมี action อยู่ใน ASSISTANT_READ_SCOPES (ไม่งั้นเครื่องมือตายเงียบ — ผู้ช่วยตัดสินสิทธิ์ด้วยรายชื่อพอดี)
+//   F13.24 หมวดต้องห้าม (คีย์ API · webhook · PDPA · ส่งออก · ส่งหลายคน/ส่งแคมเปญ · ทีม/สิทธิ์ · เงินเดือน) ไม่มีเครื่องมือ: op ในรายการต้องคงอยู่ใน "ไม่เปิด" และไม่มี tool · ชื่อ tool ไม่เข้าแนวต้องห้าม
+{
+  let readProblems: string[] = [];
+  let banProblems: string[] = [];
+  try {
+    const { MEMBER_OPS } = await import("@/lib/modules/member/api/registry");
+    const { CRM_OPS } = await import("@/lib/modules/crm/api/registry");
+    const { MEMBER_COVERAGE } = await import("@/lib/modules/member/api/assistant-coverage");
+    const { CRM_COVERAGE } = await import("@/lib/modules/crm/api/assistant-coverage");
+    const { ASSISTANT_READ_SCOPES } = await import("@/lib/modules/member/api/tools");
+    const listed = new Set<string>(ASSISTANT_READ_SCOPES as readonly string[]);
+    readProblems = MEMBER_OPS.filter((o) => o.tool && o.kind === "read" && !listed.has(o.action) && !(o.action.endsWith(".read") && listed.has(`${o.action.slice(0, -5)}.manage`))).map((o) => `${o.tool!.name}(${o.action})`);
+    const MEMBER_BAN = ["apikeys.create", "apikeys.revoke", "apikeys.list", "webhooks.create", "webhooks.update", "webhooks.delete", "webhooks.test", "privacy.erase", "privacy.export", "privacy.sensitive.set", "privacy.policies.publish", "members.export", "campaigns.send"];
+    const CRM_BAN = ["contacts.export", "records.export", "reports.export.start", "emails.sendBulk", "sequences.bulkEnroll", "portal.revoke", "emails.inbound.rotate", "teams.create", "teams.members.set", "settings.set"];
+    const NAME_BAN = /(api_?key|webhook|pdpa|erase|export|bulk|payroll|permission|team_(create|members)|send_campaign|campaign_send)/i;
+    for (const [mod, ops, cov, ban] of [["member", MEMBER_OPS, MEMBER_COVERAGE.notExposed, MEMBER_BAN], ["crm", CRM_OPS, CRM_COVERAGE.notExposed, CRM_BAN]] as const) {
+      for (const id of ban) {
+        const op = ops.find((o) => o.id === id);
+        if (op?.tool) banProblems.push(`${mod}:${id} มี tool`);
+        if ((cov as Record<string, unknown>)[id] === undefined) banProblems.push(`${mod}:${id} ไม่อยู่ในรายการไม่เปิด`);
+      }
+      for (const o of ops) if (o.tool && NAME_BAN.test(o.tool.name)) banProblems.push(`${mod}:${o.tool.name} ชื่อเข้าแนวต้องห้าม`);
+    }
+  } catch (e) {
+    readProblems = [e instanceof Error ? e.message.slice(0, 300) : String(e)];
+    banProblems = ["ตรวจไม่ได้ (นำเข้าทะเบียนล้ม)"];
+  }
+  chk("F13.23", "เครื่องมืออ่านของผู้ช่วยสมาชิกทุกตัวมี action อยู่ใน ASSISTANT_READ_SCOPES (รายชื่อพอดี + อ่านโดยนัยจาก .manage)", readProblems.length === 0, readProblems.length ? readProblems.slice(0, 6).join(", ") : "ครบ");
+  chk("F13.24", "หมวดต้องห้ามของเลขา (คีย์ API · webhook · PDPA · ส่งออก · ส่งหลายคน/ส่งแคมเปญ · ทีม/สิทธิ์ · เงินเดือน) ไม่มีเครื่องมือและยังอยู่ในรายการไม่เปิด", banProblems.length === 0, banProblems.length ? banProblems.slice(0, 6).join(", ") : "ครบ");
+}
+
 // POS P2.13 ▸ F13 (ต่อ): ทะเบียน API ของระบบขายหน้าร้าน — เงื่อนไขเดียวกับบัญชี/บอร์ดงาน/สมาชิก/CRM
 //   F13.13 ทุก op มี test id ที่อ้างถึงจริงใน scripts/qc-pos-*.mts · F13.14 docs/api/POS-API.md ตรงกับ generator (gen-pos-api-docs · import ฟังก์ชันบริสุทธิ์)
 //   F13.15 op ที่ประกาศ tool = ชื่อในสกิล `sales` (ORACLE-EDIT ผู้คุม POS 17 ต.ค. (P3.9 F13.15) — สลับ tool แล้ว: 11 op · เดิม "ไม่มี op ไหนประกาศ tool" มติ 7 P2.13)
@@ -1324,12 +1378,12 @@ console.log("\n── F13: ทะเบียน API (op ทุกตัวม�
 // ◂ POS P2.13
 
 // HRAPI-0 ▸ F13 (ต่อ): ทะเบียน API ของระบบงานบุคคล — เงื่อนไขเดียวกับโมดูลอื่น + ช่องทาง (มติ R1) + ของที่ห้ามเปิด (มติ R3)
-//   F13.19 test id จริง · F13.20 คู่มือไม่เก่า (HR-API.md + endpoints.md ของสกิล) · F13.21 เครื่องมืออยู่ในสกิลที่ op ประกาศ · F13.22 ช่องทาง/ของต้องห้าม · F13.23 scope รุ่นเดิม · F13.24 บริการไม่มีด่าน ◂
+//   F13.25 test id จริง · F13.26 คู่มือไม่เก่า (HR-API.md + endpoints.md ของสกิล) · F13.27 เครื่องมืออยู่ในสกิลที่ op ประกาศ · F13.28 ช่องทาง/ของต้องห้าม · F13.29 scope รุ่นเดิม · F13.30 บริการไม่มีด่าน ◂
 {
   const { HR_OPS } = await import("@/lib/modules/hr/api/registry");
   const hrQcSrc = walk(join(ROOT, "scripts"), (f) => /qc-hr-.*\.mts$/.test(f)).map((f) => readFileSync(f, "utf8")).join("\n");
   const untestedHr = HR_OPS.filter((o) => !o.test || !hrQcSrc.includes(`"${o.test}"`));
-  chk("F13.19", `ทุก op ของงานบุคคล (${HR_OPS.length}) มี test id ที่อ้างถึงจริงใน scripts/qc-hr-*.mts`, untestedHr.length === 0, untestedHr.map((o) => `${o.id}(test=${o.test || "-"})`).join(", ") || "ครบ");
+  chk("F13.25", `ทุก op ของงานบุคคล (${HR_OPS.length}) มี test id ที่อ้างถึงจริงใน scripts/qc-hr-*.mts`, untestedHr.length === 0, untestedHr.map((o) => `${o.id}(test=${o.test || "-"})`).join(", ") || "ครบ");
   const stale: string[] = [];
   try {
     const { renderDocs, renderEndpointsReference } = await import("./gen-hr-api-docs.mjs");
@@ -1339,7 +1393,7 @@ console.log("\n── F13: ทะเบียน API (op ทุกตัวม�
   } catch (e) {
     stale.push(e instanceof Error ? e.message.slice(0, 300) : String(e));
   }
-  chk("F13.20", "คู่มือ HR API ตรงกับ generator (ไม่ stale)", stale.length === 0, stale.length ? `${stale.join(" · ")} — รัน: pnpm exec tsx scripts/gen-hr-api-docs.mts` : "ตรง");
+  chk("F13.26", "คู่มือ HR API ตรงกับ generator (ไม่ stale)", stale.length === 0, stale.length ? `${stale.join(" · ")} — รัน: pnpm exec tsx scripts/gen-hr-api-docs.mts` : "ตรง");
   const hrTools = HR_OPS.filter((o) => o.tool);
   const skillsSrcHr = readFileSync(join(ROOT, "src", "lib", "ai", "skills.ts"), "utf8");
   const blockOf = (id: string) => {
@@ -1348,7 +1402,7 @@ console.log("\n── F13: ทะเบียน API (op ทุกตัวม�
   };
   const orphans = hrTools.filter((o) => !blockOf(o.tool!.skill ?? "hr").includes(`"${o.tool!.name}"`)).map((o) => `${o.id}:${o.tool!.name}→${o.tool!.skill ?? "hr"}`);
   const dup = hrTools.map((o) => o.tool!.name).filter((n, i, a) => a.indexOf(n) !== i);
-  chk("F13.21", `เครื่องมือของ op งานบุคคล (${hrTools.length} ตัว) อยู่ในสกิลที่ op ประกาศ · ชื่อไม่ซ้ำ`, hrTools.length > 0 && !orphans.length && !dup.length, [...orphans, ...dup.map((n) => `ซ้ำ ${n}`)].join(", ") || "ครบ");
+  chk("F13.27", `เครื่องมือของ op งานบุคคล (${hrTools.length} ตัว) อยู่ในสกิลที่ op ประกาศ · ชื่อไม่ซ้ำ`, hrTools.length > 0 && !orphans.length && !dup.length, [...orphans, ...dup.map((n) => `ซ้ำ ${n}`)].join(", ") || "ครบ");
   // 🔴 ตั้ง PIN · ลงเวลาที่จอ/GPS/POS · ออกคีย์ · รหัสผูก LINE · ไฟล์แนบใบลา · เลขบัตรเต็ม ไม่มีวันเป็น op ·
   //    op ที่ "ตัดสิน" ห้ามใช้ hr.leave.decide เป็น scope (คีย์ hr-leave รุ่นเดิมถือไว้แค่ยื่นแทน) · danger ต้องรับ reason
   const never = [/^(POST|PUT|PATCH) .*\bpins?\b/i, /kiosk|\bgps\b/i, /^(POST|PUT|PATCH) \S*api-?keys?(\s|$)/i, /link-?code/i, /attachment/i, /full-?id|national/i];
@@ -1363,19 +1417,19 @@ console.log("\n── F13: ทะเบียน API (op ทุกตัวม�
       fields.some((f) => pathArgs.includes(f) || f === "hrSystemId" || f === "opId") ? `${o.id}: ชื่อช่อง input ชนกับตัวแปรของ path/ระบบ` : "",
     ].filter(Boolean);
   });
-  chk("F13.22", "op งานบุคคลไม่มีของต้องห้าม · scope ตัดสินใบลาถูกตัว · danger มี reason", wrong.length === 0, wrong.join(" · ") || "ผ่าน");
-  // HRAPI-0 รอบแก้ ▸ F13.23 คีย์ที่ออกไปแล้วไม่ได้อำนาจเพิ่มเงียบ ๆ (F4) · F13.24 ไฟล์ op ไม่เรียกบริการเขียนที่ไม่มีด่าน (R4) ◂
+  chk("F13.28", "op งานบุคคลไม่มีของต้องห้าม · scope ตัดสินใบลาถูกตัว · danger มี reason", wrong.length === 0, wrong.join(" · ") || "ผ่าน");
+  // HRAPI-0 รอบแก้ ▸ F13.29 คีย์ที่ออกไปแล้วไม่ได้อำนาจเพิ่มเงียบ ๆ (F4) · F13.30 ไฟล์ op ไม่เรียกบริการเขียนที่ไม่มีด่าน (R4) ◂
   const { legacyScopeProblems, punchOpProblems, punchServiceUse, ungatedWriters } = await import("./hr-api-ratchet.mjs");
   const grown = legacyScopeProblems(HR_OPS);
-  chk("F13.23", "scope รุ่นเดิมของงานบุคคล = op ตามรายการตรึง (scripts/hr-api-ratchet.mts) · งานเขียนใช้ไม่ได้นอกจาก leaves.create", grown.length === 0, grown.join(" · ") || "ตรง");
+  chk("F13.29", "scope รุ่นเดิมของงานบุคคล = op ตามรายการตรึง (scripts/hr-api-ratchet.mts) · งานเขียนใช้ไม่ได้นอกจาก leaves.create", grown.length === 0, grown.join(" · ") || "ตรง");
   const noComment = (src: string) => src.replace(/\/\*[\s\S]*?\*\//g, " ").replace(/(^|[^:"'`])\/\/[^\n]*/g, "$1");
   const opFiles = walk(join(ROOT, "src", "lib", "modules", "hr", "api"), (f) => f.endsWith(".ts"));
-  // ORACLE-EDIT (HRAPI-5-FIX) ▸ F13.25 แทนคำว่า clock/punch ในรายการห้ามของ F13.22: ห้ามเรียกบริการที่สร้างแถวลงเวลา ไม่ใช่ห้ามคำใน path ◂
+  // ORACLE-EDIT (HRAPI-5-FIX) ▸ F13.31 แทนคำว่า clock/punch ในรายการห้ามของ F13.28: ห้ามเรียกบริการที่สร้างแถวลงเวลา ไม่ใช่ห้ามคำใน path ◂
   const punched = [...opFiles.flatMap((f) => punchServiceUse(f, readFileSync(f, "utf8"))), ...punchOpProblems(HR_OPS)]; // ORACLE-EDIT (HRAPI-INT) ▸ ตัวห่อ clockForEmployeeAs = op attendance.clockFor ตัวเดียว ◂
   const control = punchServiceUse("x.ts", 'import { mobileClock } from "../../clock";').length === 2 && punchServiceUse("time-read.ts", "await clockForEmployeeAs(a)").length === 1 && punchServiceUse("time-decide.ts", 'defineHrOp({ id: "roster.publish", x: () => clockForEmployeeAs(1) })').length === 1;
-  chk("F13.25", "โค้ด API งานบุคคลไม่เรียกบริการที่สร้างแถวลงเวลา (hr/clock.ts · pos-seam.ts — R3)", control && punched.length === 0, punched.join(" · ") || (control ? "ผ่าน" : "ตัวตรวจเสีย"));
+  chk("F13.31", "โค้ด API งานบุคคลไม่เรียกบริการที่สร้างแถวลงเวลา (hr/clock.ts · pos-seam.ts — R3)", control && punched.length === 0, punched.join(" · ") || (control ? "ผ่าน" : "ตัวตรวจเสีย"));
   const raw = opFiles.filter((f) => /[\\/]ops[\\/]/.test(f)).flatMap((f) => ungatedWriters(f, noComment(readFileSync(f, "utf8"))));
-  chk("F13.24", "ไฟล์ op ของงานบุคคลไม่เรียกบริการเขียนที่ไม่มีด่านในตัว", raw.length === 0, raw.join(" · ") || "ผ่าน");
+  chk("F13.30", "ไฟล์ op ของงานบุคคลไม่เรียกบริการเขียนที่ไม่มีด่านในตัว", raw.length === 0, raw.join(" · ") || "ผ่าน");
 }
 // ◂ HRAPI-0
 

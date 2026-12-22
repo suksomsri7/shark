@@ -39,6 +39,11 @@ export async function recordDocPrint(
     actorType?: "USER" | "API_KEY" | "SYSTEM";
     substitute?: { reason: string; date?: Date | null } | null;
     ack?: LegalAck | null;
+    /**
+     * REVIEW-FIX S4 — เรียก "ในธุรกรรมเดียวกัน" หลังสร้างแถวการพิมพ์ ก่อน commit: ถ้าโยน error ธุรกรรมถอยกลับ ⇒ ไม่มีต้นฉบับที่ถูกใช้ไปโดยไม่มีไฟล์
+     * (ช่อง PDF ของ REST สร้างไฟล์ตรงนี้) · ไม่ส่ง = พฤติกรรมเดิมทุกประการ
+     */
+    beforeCommit?: (r: { printId: string; kind: PrintKind; reprintNo: number | null }) => Promise<void>;
   },
 ): Promise<RecordPrintResult> {
   const db = tenantDb(ctx);
@@ -92,6 +97,7 @@ export async function recordDocPrint(
         },
       });
       const reprintNo = kind === "ORIGINAL_REPRINT" ? prev.filter((p) => p.kind === "ORIGINAL_REPRINT").length + 1 : null;
+      if (input.beforeCommit) await input.beforeCommit({ printId: row.id, kind, reprintNo });
       return { ok: true as const, printId: row.id, kind, substituteSeq: seq, reprintNo };
     });
   } catch (e) {

@@ -135,7 +135,7 @@ export function MonthClosePack({ systemId, period, canClose, initialBatchId }: {
                 <li key={it.id} className="rounded-lg border p-2 text-sm" data-testid="month-close-item" data-status={it.status} style={it.risk === "DESTRUCTIVE" ? { borderColor: "var(--color-danger)" } : undefined}>
                   <div className="flex flex-wrap items-start justify-between gap-2">
                     <div className="min-w-0 flex-1">
-                      <div>
+                      <div className="whitespace-pre-wrap break-words">
                         {it.index}. {it.summary}
                       </div>
                       {it.irreversible && (

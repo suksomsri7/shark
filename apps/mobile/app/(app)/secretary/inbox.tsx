@@ -5,13 +5,20 @@
 //   canApprove=false ⇒ ปุ่มปิด + บรรทัดเหตุผล · แตะรายการ ⇒ สลับกิจการ (ถ้าต่าง) แล้วเปิด /secretary/room/[roomId]
 //   Lekaa FAB (15 พ.ย.): `canOpenRoom=false` (งานของคนอื่น — ผู้อนุมัติไม่อ่านห้อง) ⇒ แตะแล้วขึ้นข้อความแทนการเปิดห้อง (อนุมัติ/ตีกลับในกล่องนี้ได้ตามเดิม)
 //   แท็บ 4: ทั้งหมด / เงิน / ส่งลูกค้า / ลบ-ยกเลิก (ชั้นของรายการ — class ของเซิร์ฟเวอร์ถ้ามี ไม่งั้นจาก kind/risk) · จัดกลุ่มตามกิจการ
+//   MCP มือถือ (20 ธ.ค.) + MOBILE-CARDS (22 ธ.ค.): ข้อความหลายบรรทัด/ยาว/จอตัดบรรทัด และแผนทุกใบ ⇒ แตะการ์ดหรือ "อ่านและอนุมัติ" = ใบเต็ม
+//     (FullCardSheet ใน useApprovalFlow · โหลดฉบับเต็มทุกครั้งด้วย loadFullApproval ในนามกิจการของรายการ) · ปุ่มอนุมัติเปิดเมื่อเลื่อนถึงท้าย ·
+//     ยืนยัน 2 ชั้นแสดงทั้งใบอีกครั้ง · ป้ายที่มา "จากผู้ช่วยภายนอก · <คีย์>" · "ดู" ห้องของคีย์ = จอแชทแบบอ่านอย่างเดียว ·
+//     เว้นท้ายรายการเท่าปุ่มลอย Lekaa (แถวสุดท้ายไม่โดนบัง)
 // ข้อความผ่าน i18n (sec.inbox.*) · สีจากธีม · สเกล R-UI1
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Pressable, ScrollView, StyleSheet, View } from "react-native";
+import { ScrollView, StyleSheet, View } from "react-native";
 import { useFocusEffect, useRouter } from "expo-router";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Text } from "@/src/components/ui/text";
 import { AiryScreen, Glass, Icon, IconBtn, LoadError, Loading, SectionLabel, Tabs, type TabItem } from "@/src/components/airy";
-import { useApprovalFlow, type ApprovalActions, type ApprovalIds } from "@/src/components/secretary/ApprovalCard";
+import { useApprovalFlow, type ApprovalActions, type ApprovalDone, type ApprovalIds } from "@/src/components/secretary/ApprovalCard";
+import { originText } from "@/src/components/secretary/labels";
+import { LEKAA_FAB_CLEARANCE } from "@/src/components/lekaa/core";
 import { InboxItem, type InboxItemIds } from "@/src/components/secretary/InboxItem";
 import { roomTime } from "@/src/components/secretary/RoomCard";
 import {
@@ -20,6 +27,10 @@ import {
   normalizeInbox,
   refreshZoneBadges,
   isDenied,
+  isExternalOrigin,
+  isNonMemberConversation,
+  loadFullApproval,
+  secApprove,
   secGet,
   secPostId,
   useSecretaryMe,
@@ -56,12 +67,14 @@ const AP_IDS: ApprovalIds = {
   confirm2x: "sec-inbox-confirm2x",
   rejectSheet: "sec-inbox-reject-sheet",
   editSheet: "sec-inbox-edit-sheet",
+  full: "sec-inbox-detail",
 };
 
 const inTab = (r: InboxRow, tab: Tab) => (tab === "money" ? r.cls.money : tab === "customer" ? r.cls.customer : tab === "delete" ? r.cls.destructive : true);
 
 export default function SecretaryInboxScreen() {
   const { c } = useTheme();
+  const insets = useSafeAreaInsets();
   const t = useT();
   const router = useRouter();
   const { activeTenantId, tenants, switchTenant } = useAuth();
@@ -108,13 +121,10 @@ export default function SecretaryInboxScreen() {
   // อนุมัติ/ตีกลับในนามกิจการของรายการ (header x-tenant-id = row.tenantId) — ไม่แตะกิจการ active
   const actions: ApprovalActions = useMemo(
     () => ({
-      approve: (item, confirm2x) => {
+      approve: (item, confirm2x, seen) => secApprove(item.type, item.id, { confirm2x, seen }, { tenantId: byId.current.get(item.id)?.tenantId }),
+      loadFull: async (item) => {
         const row = byId.current.get(item.id);
-        const tenantId = row?.tenantId;
-        const body = confirm2x ? { confirm2x: true } : {};
-        return item.type === "plan"
-          ? secPostId("secretary/plans/[id]/approve", item.id, body, { tenantId })
-          : secPostId("secretary/proposals/[id]/approve", item.id, body, { tenantId });
+        return row ? loadFullApproval(row) : { status: "gone" };
       },
       reject: (item, body) => {
         const tenantId = byId.current.get(item.id)?.tenantId;
@@ -126,14 +136,18 @@ export default function SecretaryInboxScreen() {
     }),
     [],
   );
-  // R-S2.4b: ok ⇒ เอารายการออกทันที (แล้วโหลดใหม่ให้ตรงเซิร์ฟเวอร์) · ok:false/409/410 ⇒ โหลดใหม่ทันที
-  const onDone = useCallback(
-    (item: { id: string }, removed: boolean) => {
+  // R-S2.4b: อนุมัติ/ตีกลับแล้ว ⇒ เอารายการออกทันที (แล้วโหลดใหม่ให้ตรงเซิร์ฟเวอร์) · ok:false/409/410 ⇒ โหลดใหม่ทันที
+  const onDone: ApprovalDone = useCallback(
+    (item, result, note) => {
+      const removed = result === "approved" || result === "rejected"; // ข้อความ "อนุมัติแล้ว/ตีกลับแล้ว" มาจาก flash ของ useApprovalFlow
       if (removed) setRows((l) => (l ?? []).filter((x) => x.id !== item.id));
-      void load();
+      // ไม่ผ่าน/หมดอายุ: โหลดใหม่ — รายการหายไป (ถูกจัดการที่อื่นแล้ว) ⇒ บอกด้วยข้อความสั้นท้ายจอ · ยังรออยู่ = คงไว้พร้อมเหตุผลบนการ์ด
+      void load().then(() => {
+        if (!removed && !byId.current.has(item.id)) setOpenErr(note || t("sec.inbox.detail.gone"));
+      });
       if (activeTenantId) void refreshZoneBadges();
     },
-    [load, activeTenantId],
+    [load, activeTenantId, t],
   );
   const flow = useApprovalFlow({ actions, onDone, name, ids: AP_IDS });
   const { flash } = flow;
@@ -158,7 +172,13 @@ export default function SecretaryInboxScreen() {
       setOpenErr(t("sec.inbox.notYours"));
       return;
     }
-    const target = r.roomId ? `/secretary/room/${r.roomId}` : r.conversationId ? `/chat/${r.conversationId}` : null;
+    const origin = originText(t, r.origin);
+    // ห้องของผู้ช่วยภายนอก (คีย์ API · แอปที่เชื่อม OAuth) = จอแชทแบบอ่านอย่างเดียว + หัวจอเป็นป้ายที่มา
+    const viewOnly = isNonMemberConversation(r.conversationId) || isExternalOrigin(r.origin);
+    const chat = r.conversationId
+      ? `/chat/${r.conversationId}` + (viewOnly ? `?ro=1${origin ? `&title=${encodeURIComponent(origin)}` : ""}` : "")
+      : null;
+    const target = r.roomId ? `/secretary/room/${r.roomId}` : chat;
     if (!target) {
       setOpenErr(t("sec.inbox.noRoom"));
       return;
@@ -196,7 +216,11 @@ export default function SecretaryInboxScreen() {
 
   return (
     <AiryScreen testID="sec-inbox">
-      <ScrollView testID="sec-inbox-list" contentContainerStyle={styles.page} showsVerticalScrollIndicator={false}>
+      <ScrollView
+        testID="sec-inbox-list"
+        contentContainerStyle={[styles.page, { paddingBottom: LEKAA_FAB_CLEARANCE + insets.bottom }]}
+        showsVerticalScrollIndicator={false}
+      >
         <View style={styles.bar}>
           <IconBtn testID="sec-inbox-back" icon="chevron-left" label={t("sec.inbox.back")} onPress={back} />
         </View>
@@ -240,11 +264,12 @@ export default function SecretaryInboxScreen() {
                   note={flow.notes[r.id] ?? null}
                   onOpen={() => void open(r)}
                   onReject={() => {
-                    if (r.canApprove) flow.startReject(inboxToApproval(r));
+                    if (r.canApprove || r.origin?.inactive) flow.startReject(inboxToApproval(r));
                   }}
                   onApprove={() => {
                     if (r.canApprove) void flow.approve(inboxToApproval(r), false);
                   }}
+                  onReadFull={() => flow.openFull(inboxToApproval(r), r.tenantName)}
                 />
               </View>
             ))}
@@ -256,7 +281,7 @@ export default function SecretaryInboxScreen() {
       </ScrollView>
 
       {flashText ? (
-        <Text testID="sec-inbox-flash" style={[styles.flash, { color: flashWarn ? c.warn.fg : c.text, backgroundColor: flashWarn ? c.warn.bg : c.chip.bg }]}>
+        <Text testID="sec-inbox-flash" style={[styles.flash, { bottom: LEKAA_FAB_CLEARANCE + insets.bottom }, { color: flashWarn ? c.warn.fg : c.text, backgroundColor: flashWarn ? c.warn.bg : c.chip.bg }]}>
           {flashText}
         </Text>
       ) : null}
@@ -278,5 +303,5 @@ const styles = StyleSheet.create({
   emptyS: { fontSize: T.sub, lineHeight: 20, textAlign: "center" },
   none: { fontSize: T.sub, textAlign: "center", marginTop: F.v(40) },
   retry: { minHeight: size.iconBtn, justifyContent: "center" },
-  flash: { position: "absolute", left: spacing.page, right: spacing.page, bottom: 26, fontSize: T.sub, lineHeight: 20, paddingVertical: 10, paddingHorizontal: 14, borderRadius: 18, overflow: "hidden", textAlign: "center" },
+  flash: { position: "absolute", left: spacing.page, right: spacing.page, fontSize: T.sub, lineHeight: 20, paddingVertical: 10, paddingHorizontal: 14, borderRadius: 18, overflow: "hidden", textAlign: "center" },
 });

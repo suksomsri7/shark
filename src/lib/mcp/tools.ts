@@ -7,18 +7,19 @@
 //   และตัวกรองของ URL `?skills=` / `?mode=read` ที่เจ้าของใช้ส่ง "พื้นผิวที่เล็กลง" ให้ AI
 // รูปเครื่องมือ (annotations) มาจากทะเบียน: `AiTool.action` · `toolIsWrite` · op.kind ของทะเบียน 5 โมดูล (danger/batch) · kind ของเครื่องมือเขียนมือ × DESTRUCTIVE_KINDS
 import { toolRegistry, type AiTool } from "@/lib/ai/tools";
-import { CORE_TOOLS, SKILLS, estimateTokens, expandSkillIds, skillOfTool, skillsForTenant, toolAllowedForApiKey } from "@/lib/ai/skills";
+import { CORE_TOOLS, SKILLS, estimateTokens, expandSkillIds, skillOfTool, skillsForTenant, toolAllowedForApiKey, toolNamesOfSkills } from "@/lib/ai/skills";
 import { HAND_ACTION_KIND, HAND_TOOL_ACCESS, toolIsWrite, toolVerdict } from "@/lib/ai/tool-access";
 import { irreversibleCategoryOf } from "@/lib/ai/account-fence";
 import { ACCOUNT_OPS } from "@/lib/modules/account/api/registry";
 import { DESTRUCTIVE_KINDS } from "@/lib/ai/kind-tables";
-import { aiApiKeyActor } from "@/lib/ai/actor";
+import { aiApiKeyActor, type AiMemberActor } from "@/lib/ai/actor";
 import type { AccessMap } from "@/lib/ai/secretary/access-rules";
 import { accountToolInfos } from "@/lib/ai/account-ops";
 import { kanbanToolInfos } from "@/lib/ai/kanban-ops";
 import { memberToolInfos } from "@/lib/modules/member/api/tools";
 import { posToolInfos } from "@/lib/modules/pos/api/tools";
 import { hrToolInfos } from "@/lib/modules/hr/api/tools"; // HRAPI-0 ◂
+import { hrGrantHasSkill, isHrSkillId } from "@/lib/modules/hr/api/consent"; // HRAPI-SYNC ◂
 import { crmApi } from "@/lib/modules/crm";
 import { generalToolGate, posToolNeedsPosKey } from "@/app/api/v1/ai/general-key-gate";
 import { isGeneralApiKey } from "@/lib/api-keys/route-auth";
@@ -138,6 +139,74 @@ export function surfaceVerdict(name: string, k: McpKeyCtx, filter: McpSurfaceFil
   return { ok: true };
 }
 
+// ── Leka MCP phase 2 ▸ พื้นผิวของ "คน" ที่เชื่อมด้วย OAuth ─────────────────────────────────────────────
+//   = สิ่งที่แผงผู้ช่วยในแอปยื่นให้คนคนนี้ในร้านนี้ (ห้องเลขา — ชุดที่กว้างที่สุดของแอป): แกนกลาง (CORE_TOOLS) ∪ เครื่องมือของสกิลที่ร้านเปิด
+//     (`skillsForTenant` · รวมปฏิทินส่วนตัว) แล้วกรองด้วย **ฟังก์ชันเดียวกับ service.sendMessage**: `toolVerdict(actor คน, ชื่อ, { access })`
+//     (= `toolsOfferedTo`) — ไม่มีตารางกติกาใหม่ · ระดับต่อระบบของร้าน (getAccess) ตัดเหมือนในแอป
+//   แล้ว MCP ตัดเพิ่ม (แคบลงเท่านั้น):
+//     • MCP_EXCLUDED_TOOLS (เครื่องมือของหน้าแชทในแอป)
+//     • เครื่องมือที่ "เขียนทันที" ไม่ผ่านข้อเสนอ (`HAND_TOOL_ACCESS[*].writesNow` — ความจำ · คลังความรู้อัตโนมัติ · เปิดเคส · ปฏิทินเพิ่ม/แก้/ยกเลิก)
+//       ⇒ ผู้ช่วยภายนอกเปลี่ยนข้อมูลเองไม่ได้เลย (ผู้เขียนทันทีมีแต่ leka_* แจ้งทีม)
+//     • ขอบเขต leka:read ⇒ ไม่มีเครื่องมือเขียน/เสนอ
+//     • ตัวกรอง URL ?skills= / ?mode=read
+export type McpPersonCtx = {
+  tenantId: string;
+  actor: AiMemberActor;
+  access: AccessMap;
+  openedSystemTypes: string[];
+  /** ขอบเขตมี leka:propose ไหม */
+  propose: boolean;
+  /**
+   * รอบแก้ 20 ธ.ค. (B1) ▸ ระบบ (สกิล) ที่คนเลือกให้การเชื่อมนี้บนหน้าความยินยอม (McpOAuthGrant.skills) — แคบลงเท่านั้น ·
+   *   แกนกลาง (CORE_TOOLS) ผ่านเสมอ · null = การเชื่อมรุ่นก่อนมีตัวเลือก (ไม่จำกัดเพิ่ม · ยกเว้นงานบุคคล = ไม่ได้) · ?skills= กรองต่อได้ภายในชุดนี้เท่านั้น ◂
+   */
+  grantSkills: ReadonlySet<string> | null;
+  /** HRAPI-SYNC ▸ หน้าความยินยอมกำลังคำนวณ "ติ๊กอะไรได้บ้าง" (ยังไม่มีการเชื่อม) — ปลายทาง MCP ไม่ส่งช่องนี้ ◂ */
+  choosing?: true;
+};
+
+/** เครื่องมือที่เขียนทันที (ไม่ผ่านข้อเสนอ) — ไม่เปิดให้คนทาง OAuth (คีย์ API ถูกปฏิเสธอยู่แล้วที่ toolVerdict) */
+export function toolWritesNow(name: string): boolean {
+  return Object.prototype.hasOwnProperty.call(HAND_TOOL_ACCESS, name) && HAND_TOOL_ACCESS[name]!.writesNow === true;
+}
+export const NOT_IN_CONNECTION_MESSAGE = "เครื่องมือนี้อยู่ในระบบที่ไม่ได้เลือกให้แอปนี้ตอนเชื่อม — ถ้าต้องการ ให้ตัดการเชื่อมแล้วเชื่อมใหม่โดยติ๊กระบบนั้นด้วย";
+export const WRITES_NOW_MESSAGE = "เครื่องมือนี้บันทึกข้อมูลทันทีโดยไม่ผ่านการยืนยัน จึงใช้ได้เฉพาะในแอปเลขา ไม่เปิดให้ผู้ช่วยภายนอก";
+
+/** ชื่อที่แผงผู้ช่วยในแอปอาจยื่นในร้านนี้ (ก่อนกรองด้วยสิทธิ์ของคน) */
+export function inAppCandidateNames(openedSystemTypes: string[]): Set<string> {
+  return new Set<string>([...CORE_TOOLS, ...toolNamesOfSkills(skillsForTenant(openedSystemTypes).map((s) => s.id))]);
+}
+
+/** เครื่องมือของสกิล sales ที่ร้านไม่มี POS ยังใช้ได้ (ทำงานกับระบบบัญชี) */
+export const SALES_TOOLS_WITHOUT_POS: ReadonlySet<string> = new Set(["record_expense", "financial_summary"]);
+
+export function personSurfaceVerdict(name: string, p: McpPersonCtx, filter: McpSurfaceFilter = NO_FILTER): Verdict {
+  if (!registryByName().has(name)) return { ok: false, code: "unknown_tool", message: `ไม่รู้จักเครื่องมือ "${name}"` };
+  if (MCP_EXCLUDED_TOOLS.has(name)) return { ok: false, code: "not_for_mcp", message: "เครื่องมือนี้ใช้ได้เฉพาะในแชทของแอป เลขา ไม่เปิดให้ผู้ช่วยภายนอก" };
+  if (toolWritesNow(name)) return { ok: false, code: "not_for_mcp", message: WRITES_NOW_MESSAGE };
+  if (!inAppCandidateNames(p.openedSystemTypes).has(name)) return { ok: false, code: "system_not_enabled", message: "ร้านนี้ยังไม่ได้เปิดระบบที่ใช้เครื่องมือนี้" };
+  // สกิล sales เปิดเมื่อร้านมี POS "หรือ" บัญชี — ร้านที่ไม่มี POS ใช้ได้เฉพาะเครื่องมือการเงิน (ไม่ยื่นเครื่องมือขายหน้าร้านที่ใช้ไม่ได้)
+  if (skillIdOf(name) === "sales" && !p.openedSystemTypes.includes("POS") && !SALES_TOOLS_WITHOUT_POS.has(name)) return { ok: false, code: "system_not_enabled", message: "ร้านนี้ยังไม่ได้เปิดระบบขายหน้าร้าน" };
+  // HRAPI-SYNC ▸ งานบุคคล = คนต้องติ๊กเองบนหน้าความยินยอมฉบับที่บอกว่าแอปจะอ่านอะไรได้ — การเชื่อมเก่า (null หรือ "hr" ที่ติ๊กไว้ให้อัตโนมัติ) ไม่ได้ (hr/api/consent.ts) ◂
+  if (!p.choosing && isHrSkillId(skillIdOf(name)) && !hrGrantHasSkill(p.grantSkills, skillIdOf(name))) return { ok: false, code: "not_in_connection", message: NOT_IN_CONNECTION_MESSAGE };
+  if (p.grantSkills) {
+    const sid = skillIdOf(name);
+    if (sid !== CORE_SKILL_ID && !p.grantSkills.has(sid)) return { ok: false, code: "not_in_connection", message: NOT_IN_CONNECTION_MESSAGE };
+  }
+  const v = toolVerdict(p.actor, name, { access: p.access });
+  if (!v.ok) return { ok: false, code: "not_allowed", message: v.reason };
+  const write = !annotationsOf(name).readOnlyHint;
+  if (write && !p.propose) return { ok: false, code: "insufficient_scope", message: "การเชื่อมนี้ได้รับอนุญาตแบบอ่านอย่างเดียว (leka:read) — ถ้าต้องการให้เสนอการเปลี่ยนแปลงได้ ให้ตัดการเชื่อมแล้วเชื่อมใหม่โดยไม่เลือก \"อ่านอย่างเดียว\"" };
+  if (filter.skills && !filter.skills.has(skillIdOf(name))) return { ok: false, code: "filtered_out", message: "เครื่องมือนี้อยู่นอกชุดที่เปิดให้ผู้ช่วยนี้ใช้ (ตัวกรอง ?skills= ของปลายทาง)" };
+  if (filter.readOnly && write) return { ok: false, code: "filtered_out", message: "ปลายทางนี้เปิดแบบอ่านอย่างเดียว (?mode=read) — เครื่องมือที่เสนอการเปลี่ยนแปลงใช้ไม่ได้" };
+  return { ok: true };
+}
+
+/** เครื่องมือทั้งหมดที่คนนี้เห็นทาง MCP (เรียงตามทะเบียน) */
+export function listPersonSurface(p: McpPersonCtx, filter: McpSurfaceFilter = NO_FILTER): McpToolDef[] {
+  return [...registryByName().values()].filter((t) => TOOL_NAME_RE.test(t.def.name) && personSurfaceVerdict(t.def.name, p, filter).ok).map(mcpToolDefOf);
+}
+
 type RegInfo = { write: boolean; danger: boolean; batch?: boolean };
 let regInfoCache: Map<string, RegInfo> | null = null;
 function regInfo(): Map<string, RegInfo> {
@@ -184,7 +253,7 @@ const titleOf = (name: string) => {
   const w = name.replace(/[_.-]+/g, " ").trim();
   return w.charAt(0).toUpperCase() + w.slice(1);
 };
-const WRITE_NOTE = " [Creates a proposal only — a person in the shop must confirm it in Leka (web assistant panel or the app) before anything changes.]";
+const WRITE_NOTE = " [Creates a proposal only — a person in the shop must confirm it in the Leka mobile app (Approvals) before anything changes.]";
 
 /** นิยามเครื่องมือ 1 ตัวแบบ MCP */
 export function mcpToolDefOf(tool: AiTool): McpToolDef {

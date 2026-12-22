@@ -93,6 +93,7 @@ const M = {
   judge: await imp("@/lib/modules/hr/judge"), reports: await imp("@/lib/modules/hr/reports"), labor: await imp("@/lib/modules/hr/labor"), leave: await imp("@/lib/modules/hr/leave"), self: await imp("@/lib/modules/hr/self"),
 };
 console.log(`modules: ai-rules ${modState(M.rules, F.rules)} · ai ${modState(M.svc, F.svc)} · runTool ${typeof M.tools?.runTool === "function" ? "loaded" : "∅"}`);
+const { summaryHead } = await import("@/lib/ai/summary-head"); // ORACLE-EDIT (MCP F1): คำตอบถึงโมเดล = หัวสั้น · สรุปเต็มตรวจจากแถวข้อเสนอ ◂
 const sysSvc = (await import("@/lib/modules/system/service")) as Any;
 const tag = tagOf(String(Date.now())) + Math.random().toString(36).slice(2, 5).replace(/\d/g, "q");
 const SLUG = `${SLUG_PREFIX}${Date.now()}${tag}`;
@@ -475,7 +476,7 @@ async function runDb(): Promise<void> {
     const pay = (row?.payload ?? {}) as Any;
     const sum = String(row?.summary ?? "");
     ck("L1", {
-      out: o.waiting === "user_confirm" && !!P1 && o.summary === sum,
+      out: o.waiting === "user_confirm" && !!P1 && o.summary === summaryHead(sum),
       row: row?.status === "PENDING" && row?.risk === "NORMAL" && row?.kind === TOOLS.T5 && (await nProps()) === pr0 + 1,
       nothingElse: (await rosterN()) === r0 && (await nAudit()) === au0,
       skipped: ((o.skipped ?? []) as Any[]).some((x) => x.employeeId === E.A3 && x.date === FD(30)) && ((o.skipped ?? []) as Any[]).length === 1,

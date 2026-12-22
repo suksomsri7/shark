@@ -97,11 +97,11 @@ async function roomAllows(tenantId: string, role: string | undefined, userId: st
  * CRM C5.5-G3 (รีวิว G2-5) ▸ เดิม = ห้องล่าสุดที่เห็น ⇒ เจ้าของร้านเปิดแชทแล้วเจอห้องของคีย์ API / งานประจำแทนห้องตัวเอง
  *   ตอนนี้ = ห้องที่ผู้ดูสร้างเองเท่านั้น · ห้องรุ่นเดิม/คีย์/งานประจำยังเปิดได้จากรายการห้อง (แอป) และด้วยรหัสห้อง ◂
  */
-export async function latestVisibleConversation(ctx: ConvCtx) {
+export async function latestVisibleConversation(ctx: ConvCtx, exceptIds: readonly string[] = []) {
   const s = sightOf(ctx);
   const own: ConvSight = { own: s.own, ownerExtras: false };
   const rows = await tenantDb({ tenantId: ctx.tenantId }).aiConversation.findMany({
-    where: visibleConversationWhere(own),
+    where: exceptIds.length ? { AND: [visibleConversationWhere(own), { id: { notIn: [...exceptIds] } }] } : visibleConversationWhere(own),
     orderBy: { updatedAt: "desc" },
     take: 10,
   });
