@@ -964,6 +964,14 @@ async function summarize(prepared: Prepared, tenantId: string, systemId: string)
   if (amount !== null && amount > 0) parts.push(`ยอด ${bahtText(amount)} บาท`);
 
   if (typeof body.reason === "string") parts.push(`เหตุผล: ${body.reason}`);
+  // TAXOPT2 ▸ วิธีปัด VAT: การ์ดยืนยันแสดง ก่อน → หลัง + ผลที่ตามมาเป็นภาษาไทย ◂
+  if (op.id === "settings.vat-rounding.update" && (body.vatRounding === "LINE" || body.vatRounding === "DOCUMENT")) {
+    const { getSettings } = await import("@/lib/modules/account/service");
+    const { VAT_ROUNDING_EFFECT_TH, VAT_ROUNDING_LABEL_TH } = await import("@/lib/modules/account/api/ops/settings-write");
+    const cur = (await getSettings(tenantId, systemId)).vatRounding;
+    parts.push(`${VAT_ROUNDING_LABEL_TH[cur]} → ${VAT_ROUNDING_LABEL_TH[body.vatRounding]}${cur === body.vatRounding ? " (เท่าเดิม — ไม่มีอะไรเปลี่ยน)" : ""}`);
+    parts.push(VAT_ROUNDING_EFFECT_TH);
+  }
   return parts.join(" · ");
 }
 

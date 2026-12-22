@@ -37,10 +37,12 @@ export {
   storeCreditCardOf,
   lockTenderCards,
   useTender,
-  serviceVatOnUse, // TAXOPT F1 ◂
+  serviceTenderTax, // TAXOPT F1 ◂ · TAXOPT2 REVIEW-FIX (เดิม serviceVatOnUse) ◂
+  type TenderTax,
   serviceTenderOfSale, // TAXOPT F1 ◂
   serviceRestoreOfRefund, // TAXOPT F1 ◂
   isSpecifiedService, // TAXOPT F1 ◂
+  useExcludedFromVatOnSale, // TAXOPT2 ◂
   refundTenderUse,
   tenderRefundable,
   refundToCard,
@@ -55,6 +57,15 @@ export {
   /** ตั้งค่าบัตรกำนัลของร้าน (ยังไม่เคยตั้ง = ค่าปริยาย) */
   getSettings,
   setSettings,
+  /** TAXOPT2 ▸ เจ้าของเลือกการคิด VAT ของบัตรแลกบริการที่ขายก่อนจด VAT ◂ */
+  decidePreRegUseVat,
+  isPreRegServiceCard,
+  PRE_REG_DECISION_MSG,
+  preRegUndecidedCount, // TAXOPT2 REVIEW-FIX S3/N4 ◂
+  PRE_REG_NO_EVIDENCE_MSG, // TAXOPT2 REVIEW-FIX S2(b) ◂
+  preRegCardSaleInfo, // TAXOPT2 REVIEW-FIX S2(b) ◂
+  type PreRegSaleInfo,
+  SPECIFIED_SERVICE_NEEDS_LINK_MSG, // TAXOPT2 งาน 4 ◂
   /** ขายบัตรใบใหม่ผ่าน POS (ไม่ให้แต้ม · ลงบัญชีเป็นเงินรับล่วงหน้าเมื่อเปิดสวิตช์ผูกบัญชี) */
   sell,
   /** POS HF-GC ▸ ตาข่ายลงบัญชีหนี้สิน 2110 ของบัตรที่ขายแล้ว (idempotent · consumer giftcard.sold เรียก) ◂ */

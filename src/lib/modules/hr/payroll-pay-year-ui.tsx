@@ -34,7 +34,13 @@ export async function PayYearDialog({ systemId, runId, periodKey, ask, pay }: { 
         <p className="text-sm">{t("body", { paidOn: ask.paidOn, year: ask.paidOn.slice(0, 4) })}</p>
         <form action={pay} className="flex flex-col gap-2 rounded-xl border border-[color:var(--color-line)] p-3">
           {hiddenPay("recalculate")}
-          <p className="font-medium">{t("recalcTitle")}</p>
+          <p className="flex flex-wrap items-center gap-2 font-medium">
+            {t("recalcTitle")}
+            {/* TAXOPT2 ▸ ทาง (ก) = ทางที่แนะนำ ◂ */}
+            <span className="rounded-full border border-[color:var(--color-ink)] px-2 py-0.5 text-xs" data-testid="hr-payyear-recommended">
+              {t("recommended")}
+            </span>
+          </p>
           <p className={muted}>{t("recalcHelp")}</p>
           <button type="submit" className={btn} data-testid="hr-payyear-recalc">
             {t("recalc")}
@@ -44,6 +50,10 @@ export async function PayYearDialog({ systemId, runId, periodKey, ask, pay }: { 
           {hiddenPay("pay_as_calculated")}
           <p className="font-medium">{t("keepTitle")}</p>
           <p className={muted}>{t("keepHelp")}</p>
+          {/* TAXOPT2 ▸ ทาง (ข) ไม่แนะนำเป็นวิธีปกติ ◂ */}
+          <p role="note" className="text-sm text-[color:var(--color-danger)]" data-testid="hr-payyear-keep-caution">
+            {t("keepCaution")}
+          </p>
           <label className="flex flex-col gap-1 text-sm">
             {t("reason")}
             <textarea name="yearReason" required minLength={5} maxLength={500} rows={2} className="input min-h-[44px]" data-testid="hr-payyear-reason" />

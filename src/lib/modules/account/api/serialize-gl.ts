@@ -670,6 +670,7 @@ export function settingsView(s: AccountSettingsView) {
     // ACC T0.1 ▸ ประเภทผู้ประกอบการ (UNSET = ยังไม่ระบุ) — แยกจากสถานะจด VAT · รายละเอียด/ตารางค่ากฎหมายที่ GET /settings/tax ◂
     entityKind: s.entityKind,
     taxPointBasis: s.taxPointBasis,
+    vatRounding: s.vatRounding, // TAXOPT2 ▸ วิธีปัด VAT ของเอกสารขาย (LINE | DOCUMENT) ◂
     fiscalYearStartMonth: s.policy.fiscalYearStartMonth,
     currency: "THB",
     logoUrl: s.logoUrl,

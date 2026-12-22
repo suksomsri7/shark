@@ -144,9 +144,10 @@ export {
   prepareStoreCreditTender,
   lockTenderCards,
   useGiftCardTender,
-  giftCardTenderVat, // TAXOPT F1 ◂
+  giftCardTenderTax, // TAXOPT F1 ◂ · TAXOPT2 REVIEW-FIX (เดิม giftCardTenderVat) ◂
   giftCardServiceTenderOfSale, // TAXOPT F1 ◂
   giftCardIsSpecifiedService, // TAXOPT F1 ◂
+  giftCardUseExcludedFromVat, // TAXOPT2 ◂
   giftCardServiceRestoreOfRefund, // TAXOPT F1 ◂
   refundGiftCardTender,
   giftCardRefundable,

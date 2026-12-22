@@ -141,11 +141,10 @@ export async function skillChoicesFor(userId: string, tenantId: string): Promise
  * ชุดเริ่มต้น: ทุกระบบยกเว้นบัญชีและงานบุคคล (ข้อมูลส่วนตัว/เงินเดือน — คนต้องติ๊กเอง · HRAPI-SYNC) · ถ้ายังเกินเป้า (≈120 เครื่องมือ) ตัดระบบที่ใหญ่ที่สุดออกทีละระบบจนไม่เกิน
  *   (ระบบเล็ก ๆ ที่ร้านใช้ประจำยังอยู่ — คนติ๊กเพิ่มเองได้ เห็นยอดรวมสด)
  */
-export function defaultChoice(skills: Pick<SkillChoice, "id" | "tools" | "inAccountGroup">[], baseTools = 0): string[] {
-  const on = skills.filter((s) => !s.inAccountGroup && !isHrSkillId(s.id)).sort((a, b) => b.tools - a.tools);
-  // HRAPI-SYNC ▸ งานบุคคลไม่เคยติ๊กไว้ให้ แต่ร้านที่มีงานบุคคลกันที่ไว้เท่าหัวข้อพนักงาน (คนมักติ๊กเพิ่ม) — ไม่ให้ชุดเริ่มต้นใหญ่ขึ้นเพราะเอางานบุคคลออก ◂
-  const room = skills.find((s) => s.id === "hr")?.tools ?? 0;
-  let total = baseTools + room + on.reduce((n, s) => n + s.tools, 0);
+export function defaultChoice(skills: (Pick<SkillChoice, "id" | "tools" | "inAccountGroup"> & { alsoLoads?: string[] })[], baseTools = 0): string[] {
+  // หมวดย่อย (alsoLoads แม่ เช่น members_* · crm_*) ไม่อยู่ในชุดเริ่มต้น: ตอนเก็บจะขยายแม่กลับเข้ามา ⇒ ชุดเริ่มต้นบวมเกินเป้า — คนติ๊กเพิ่มเองได้
+  const on = skills.filter((s) => !s.inAccountGroup && !isHrSkillId(s.id) && !(s.alsoLoads?.length)).sort((a, b) => b.tools - a.tools);
+  let total = baseTools + on.reduce((n, s) => n + s.tools, 0);
   while (total > DEFAULT_TARGET_TOOLS && on.length > 1) {
     const big = on.shift()!;
     total -= big.tools;

@@ -152,6 +152,8 @@ Under the code above, the POS tells why in `message_th` / `message_en`. This is 
 | `DISCOUNT_EXCEEDS_LIMIT` | 403 (refused by a business rule) | `forbidden` | The discount is larger than this seller is allowed to give. |
 | `DRAWER_INSUFFICIENT` | 409 (state or duplicate conflict) | `state_conflict` | There is not enough cash in the drawer. |
 | `GIFT_CARD_CHANGED` | 409 (state or duplicate conflict) | `state_conflict` | The gift card balance or status changed. Read it again and retry. |
+| `TAX_INVOICE_NO_VAT_CARD` | 409 (state or duplicate conflict) | `state_conflict` | A full tax invoice cannot be issued for this bill — it is paid entirely by a service gift card the owner set to "no VAT when used", so the bill carries no VAT. Remove the tax invoice request and pay again. No money was taken. |
+| `GIFT_CARD_DECISION_REQUIRED` | 409 (state or duplicate conflict) | `state_conflict` | This service gift card was sold before the shop registered for VAT. The owner must choose in the gift card list whether its use carries VAT before it can be used. |
 | `GIFT_CARD_LOCKED` | 409 (state or duplicate conflict) | `state_conflict` | The gift card is locked after too many wrong PIN attempts. |
 | `GIFT_CARD_NOT_FOUND` | 404 (not found / not in this POS system) | `not_found` | The gift card was not found. |
 | `GIFT_CARD_PIN` | 422 (a value cannot be accepted) | `validation` | The gift card PIN is wrong. |

@@ -36,11 +36,12 @@ export default async function GiftCardsPage({
   const statusRaw = one(rawQuery.status).toUpperCase();
   const status = (["ACTIVE", "DEPLETED", "EXPIRED", "SUSPENDED"] as const).find((s) => s === statusRaw) ?? null;
   const q = one(rawQuery.q);
+  const preReg = one(rawQuery.prereg).toLowerCase() === "undecided" ? ("UNDECIDED" as const) : null; // TAXOPT2 REVIEW-FIX S3 ◂
 
   const ctx = { tenantId, systemId: id, actorUserId: auth.user.id };
   const [settings, data, units, target] = await Promise.all([
     getSettings(ctx),
-    list(ctx, { status, q, take: 100 }),
+    list(ctx, { status, q, preReg, take: 100 }),
     prisma.businessUnit.findMany({ where: { tenantId }, orderBy: { sortOrder: "asc" }, select: { id: true, name: true } }),
     resolvePosForMember({ tenantId, systemId: id }),
   ]);
@@ -76,7 +77,7 @@ export default async function GiftCardsPage({
         defaultUnitId={target?.unitId ?? units[0]?.id ?? ""}
         canSell={hasMemberPerm(actor, "member.giftcard.sell")}
         canManage={hasMemberPerm(actor, "member.giftcard.manage")}
-        filter={{ status, q }}
+        filter={{ status, q, preReg }}
       />
     </div>
   );

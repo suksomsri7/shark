@@ -112,6 +112,13 @@ if (on("G0")) {
     eq("G0.3", "คืนเข้าบัตรจนเต็มมูลค่า ⇒ คืนส่วนภาษีที่ปล่อยไปทั้งหมด (3,925)", back, 3_925);
     eq("G0.4", "ภาษีค้างกับคงเหลือ (หมดอายุ) = 7,000 − 1,963 = 5,037", PV.prepaidVatLeft({ saleVatSatang: 7_000, releasedVatSatang: 1_963 }), 5_037);
     eq("G0.5", "บัตรไม่มีภาษีตอนขาย (V=0) ⇒ ส่วนภาษี 0", PV.prepaidVatOnUse({ ...st(107_000, 0), saleVatSatang: 0 }, 50_000), 0);
+    // TAXOPT2 REVIEW-FIX S4 ▸ ส่วน VAT ของบัตร "ไม่คิด VAT ตอนใช้" = VAT ของบิล × ยอดบัตร ÷ ยอดบิล (ปัดครึ่งขึ้นจากยอดสะสม · จ่ายครบบิล = ใบสุดท้ายรับเศษ) ◂
+    const pr = (v: number, g: number, a: number[]) => (typeof PV.proRataVatShares === "function" ? PV.proRataVatShares(v, g, a) : "missing");
+    eq("G0.6", "S4 บิลยกเว้น 100,000 + มาตรฐาน 107,000 (VAT บิล 7,000 · ยอด 207,000) บัตร 100,000 ⇒ 7,000×100,000÷207,000 = 3,381.64 → 3,382", pr(7_000, 207_000, [100_000]), [3_382]);
+    eq("G0.7", "S4 บิลมาตรฐานล้วน 214,000 (VAT 14,000) บัตร 107,000 ⇒ 7,000 (เท่าเดิม)", pr(14_000, 214_000, [107_000]), [7_000]);
+    eq("G0.8", "S4 สองใบ + เงินสด: บิล 300,000 (VAT 19,626) บัตร 100,000 · 50,000 ⇒ 6,542 · 3,271 (สะสม 150,000 → 9,813)", pr(19_626, 300_000, [100_000, 50_000]), [6_542, 3_271]);
+    eq("G0.9", "S4 สองใบจ่ายครบบิล 30,000 (VAT 1,963) บัตร 10,000 · 20,000 ⇒ 654 · 1,309 (ใบสุดท้ายรับเศษ · Σ = VAT บิลพอดี)", pr(1_963, 30_000, [10_000, 20_000]), [654, 1_309]);
+    eq("G0.10", "S4 ส่วนลด: บิล 200,000 (VAT 13,084) บัตร 107,000 ⇒ 13,084×107,000÷200,000 = 6,999.94 → 7,000 · VAT บิล 0 / ยอด 0 / ยอดบัตรเกินบิล (จ่ายทิป) = ไม่เกิน VAT บิล", [pr(13_084, 200_000, [107_000]), pr(0, 100_000, [50_000]), pr(7_000, 0, [50_000]), pr(7_000, 107_000, [120_000])], [[7_000], [0], [0], [7_000]]);
   }
 }
 
@@ -409,6 +416,7 @@ try {
     const c3 = await card(L3.giftCardId);
     const jS = await linesOf({ refType: "PosSale", refId: L3.saleId });
     const jG = await linesOf({ refType: "GiftCard", refId: L3.giftCardId });
+    eq("G7.6b", "TAXOPT2: บัตรที่ตาข่ายลงแบบมูลค่าเงินแล้ว ชนิดบนบัตร = MONEY_VALUE (ไม่ใช่บัตรแลกบริการก่อนจด VAT ที่ต้องเลือก) · ไม่มีช่องการเลือก", [c3?.vatTiming, c3?.preRegUseVat ?? null], ["MONEY_VALUE", null]);
     eq("G7.6", "ตาข่ายลงบัญชีมาทีหลังกับบัตรที่ถูกใช้แบบมูลค่าเงินไปแล้ว ⇒ ลงแบบมูลค่าเงิน (JV GiftCard Cr 2110 107,000 · ไม่มี 2200) · บัตร saleVat 0 · บิลขายบัตร VAT 0 (ไม่มีภาษีซ้ำ)", [jS.by["2200"] ?? 0, jG.by["2110"], c3?.saleVatSatang, (await prisma.posSale.findUnique({ where: { id: L3.saleId } }))?.vatSatang], [0, 107_000, 0, 0]);
     // สวิตช์ปิดภายหลัง (หลังเปลี่ยนชนิดเป็นมูลค่าเงิน): บัตร SS ที่ลงภาษีตอนขายแล้วยังไม่มี VAT ตอนใช้ (ภาษีออกตอนขายไปแล้ว)
     await setRaw({ vatTiming: "MONEY_VALUE", accountingLink: true });
@@ -429,12 +437,14 @@ try {
     const z2 = await sellCard("SPECIFIED_SERVICE");
     const z3 = await sellCard("SPECIFIED_SERVICE");
     await prisma.accountSettings.updateMany({ where: { systemId: SYS }, data: { vatRegistered: true } });
+    // ORACLE-EDIT (TAXOPT2 · คำแนะนำนักบัญชี): บัตร SS ที่ขายก่อนจด VAT ใช้หลังจดต้องให้เจ้าของเลือกก่อน — G8 = ทาง "คิด VAT ตอนใช้" (CHARGE = พฤติกรรมเดิมของ G8 ทุกตัวเลข) ◂
+    for (const z of [z1, z2, z3]) await G.decidePreRegUseVat(gctx, ownerActor, { giftCardId: z.giftCardId, decision: "CHARGE", reason: "QC G8 คิด VAT ตอนใช้" });
     const b1z = await sell("g81", 107_000, [gcPay(z1, 107_000)]);
     eq("G8.1", "จ่ายด้วยบัตร SS (saleVat 0) ครบบิล ⇒ บิล VAT 7,000 · Cr 2200 7,000 · ใบกำกับอย่างย่อของบิล 107,000/7,000", [(await prisma.posSale.findUnique({ where: { id: b1z.saleId } }))?.vatSatang, (await linesOf({ refType: "PosSale", refId: b1z.saleId })).by["2200"], (await docsOf(b1z.saleId)).map((d: Any) => [d.docType, d.grandTotal, d.vatAmount])], [7_000, 7_000, [["TAX_INVOICE_ABB", 107_000, 7_000]]]);
     const b2z = await sell("g82", 214_000, [gcPay(z2, 107_000), { type: "CASH", amountSatang: 107_000 }]);
     eq("G8.2", "บิลผสม (บัตร saleVat 0 + เงินสด) ⇒ บิล VAT 14,000 · ใบกำกับอย่างย่อ 214,000/14,000", [(await prisma.posSale.findUnique({ where: { id: b2z.saleId } }))?.vatSatang, (await docsOf(b2z.saleId)).map((d: Any) => [d.docType, d.grandTotal, d.vatAmount])], [14_000, [["TAX_INVOICE_ABB", 214_000, 14_000]]]);
     const mem: Any = await import("@/lib/modules/member" as string);
-    eq("G8.3", "ตัวตัดสินเดียว: บัตร saleVat 0 ไม่ใช่ SS (isSpecifiedService false · serviceTenderOfSale 0/0)", [await mem.giftCardIsSpecifiedService(tid, z2.giftCardId), await mem.giftCardServiceTenderOfSale(tid, b2z.saleId)], [false, { grossSatang: 0, vatSatang: 0 }]);
+    eq("G8.3", "ตัวตัดสินเดียว: บัตร saleVat 0 ไม่ใช่ SS (isSpecifiedService false · serviceTenderOfSale 0/0)", [await mem.giftCardIsSpecifiedService(tid, z2.giftCardId), await mem.giftCardServiceTenderOfSale(tid, b2z.saleId)], [false, { grossSatang: 0, vatSatang: 0, noVatSatang: 0 }]); // ORACLE-EDIT (TAXOPT2): + noVatSatang ◂
     const l1 = (await prisma.posSaleLine.findFirst({ where: { saleId: b1z.saleId } }))!.id;
     await refundMod.refundSale(rctx, ownerActor, { saleId: b1z.saleId, lines: [{ lineId: l1, qty: 1, restock: false }], payMethods: [{ type: "GIFT_CARD", amountSatang: 107_000 }], reasonCode: "OTHER", reason: "คืนเข้าบัตร", idempotencyKey: `tx-${tag}-g84` });
     await drain();
@@ -509,6 +519,10 @@ try {
     await drain();
     const uses = await prisma.giftCardTxn.findMany({ where: { giftCardId: c.giftCardId, type: "USE" }, orderBy: { createdAt: "asc" } });
     eq("G10.0", "ใช้ 30,000 + 30,000 ⇒ ส่วนภาษี 1,963 · 1,962", uses.map((u: Any) => u.vatSatang), [1_963, 1_962]);
+    // TAXOPT2 REVIEW-FIX ▸ บิลที่บัตร SS จ่ายครบ: VAT บิล = 0 พอดี (เดิมบิลที่สอง 1,963 − 1,962 = 1 สตางค์ค้างใน 2200 ไม่มีใบกำกับ) — เศษปัดอยู่ในรายได้: Dr 2110 28,038 / Cr รายได้ 28,038 ◂
+    const jb = await linesOf({ refType: "PosSale", refId: bq.saleId });
+    const ja = await linesOf({ refType: "PosSale", refId: a.saleId });
+    eq("G10.0b", "บิลที่บัตร SS จ่ายครบ ⇒ VAT บิล 0 ทั้งสองใบ · ไม่มี 2200 · Dr 2110 = Cr รายได้ (28,037 · 28,038) · ไม่มีเอกสาร", [(await prisma.posSale.findUnique({ where: { id: a.saleId } }))?.vatSatang, (await prisma.posSale.findUnique({ where: { id: bq.saleId } }))?.vatSatang, ja.by["2200"] ?? 0, jb.by["2200"] ?? 0, [ja.by["2110"], rev(ja.by)], [jb.by["2110"], rev(jb.by)], (await docsOf(bq.saleId)).length], [0, 0, 0, 0, [-28_037, 28_037], [-28_038, 28_038], 0]);
     const la = (await prisma.posSaleLine.findFirst({ where: { saleId: a.saleId } }))!.id;
     await refundMod.refundSale(rctx, ownerActor, { saleId: a.saleId, lines: [{ lineId: la, qty: 1, restock: false }], payMethods: [{ type: "GIFT_CARD", amountSatang: 30_000 }], reasonCode: "OTHER", reason: "คืน a", idempotencyKey: `tx-${tag}-g10ra` });
     await drain();
@@ -561,6 +575,317 @@ try {
     await G.setSettings(gctx, { userId: "", role: "OWNER", unitAccess: ["*"], permissions: {}, apiRole: "admin", keyId: key.id }, { vatTiming: "MONEY_VALUE" });
     const rows = await prisma.auditLog.findMany({ where: { tenantId: tid, action: "member.giftcard.settings.vatTiming", createdAt: { gte: t0 } }, orderBy: { createdAt: "asc" } });
     eq("G12.1", "เปลี่ยนชนิดบัตร 2 ครั้ง ⇒ AuditLog 2 แถว (before/after · ผู้กด) · คีย์ API ⇒ API_KEY + คนออกคีย์", rows.map((r: Any) => [r.actorType, r.actorId, r.before?.vatTiming, r.after?.vatTiming, r.after?.byUserId ?? null]), [["USER", owner.id, "MONEY_VALUE", "SPECIFIED_SERVICE", null], ["API_KEY", key.id, "SPECIFIED_SERVICE", "MONEY_VALUE", owner.id]]);
+  }
+
+  // ═══ G13 TAXOPT2 — บัตรแลกบริการที่ขายก่อนจด VAT ใช้หลังจด: ต้องให้เจ้าของเลือก (CHARGE / NO_VAT) ═══
+  if (on("G13")) {
+    console.log("\n── G13 (TAXOPT2) บัตรแลกบริการขายก่อนจด VAT · ใช้หลังจด ──");
+    const mem: Any = await import("@/lib/modules/member" as string);
+    const legacyAct = readFileSync("src/lib/actions/pos.ts", "utf8");
+    await setRaw({ vatTiming: "MONEY_VALUE", accountingLink: true });
+    await prisma.accountSettings.updateMany({ where: { systemId: SYS }, data: { vatRegistered: false } });
+    const P: Record<string, { giftCardId: string; number: string; pin: string; saleId: string }> = {};
+    for (const k of ["u", "n1", "n2", "n3", "n4", "n5", "c1", "c2", "c3", "b1", "b2", "x"]) P[k] = await sellCard("SPECIFIED_SERVICE");
+    await setRaw({ vatTiming: "MONEY_VALUE", accountingLink: true });
+    // control: ยังไม่จด VAT ⇒ ไม่ต้องเลือก ใช้ได้ (ทางเดิม)
+    const u0 = await sell("g130", 10_000, [gcPay(P.u!, 10_000)]).then(() => "").catch((e: Error) => e.message);
+    eq("G13.0", "control: บัตรขายก่อนจด VAT ใช้ขณะสมุดยังไม่จด ⇒ ใช้ได้ไม่ต้องเลือก · บิล VAT 0", [u0, (await card(P.u!.giftCardId))?.balanceSatang], ["", 97_000]);
+    await prisma.accountSettings.updateMany({ where: { systemId: SYS }, data: { vatRegistered: true } });
+    const nBills = await prisma.posSale.count({ where: { tenantId: tid } });
+    // ── ทุกทางใช้ปฏิเสธเมื่อยังไม่เลือก ──
+    const e1 = await refusal(() => prisma.$transaction((tx: Any) => posSvc.createSale({ tenantId: tid, unitId: unit.id, systemId: POS, shiftId, memberSystemId: MSYS, idempotencyKey: `tx-${tag}-g131`, lines: [{ name: "x", qty: 1, unitPriceSatang: 107_000 }], payMethods: [gcPay(P.n1!, 107_000)] }, tx)));
+    let code = "";
+    try {
+      await prisma.$transaction((tx: Any) => posSvc.createSale({ tenantId: tid, unitId: unit.id, systemId: POS, shiftId, memberSystemId: MSYS, idempotencyKey: `tx-${tag}-g131b`, lines: [{ name: "x", qty: 1, unitPriceSatang: 107_000 }], payMethods: [gcPay(P.n1!, 107_000)] }, tx));
+    } catch (e) {
+      code = (e as Any).code ?? "";
+    }
+    eq("G13.1", "POS (หน้าขายใหม่/รุ่นเดิม · createSale): ยังไม่เลือก ⇒ GIFT_CARD_DECISION_REQUIRED + ข้อความไทยบอกให้เจ้าของเลือกที่หน้า Gift Card · ไม่มีบิล · ยอดบัตรเท่าเดิม", [code, /เจ้าของร้าน/.test(e1) && /Gift Card/.test(e1), (await prisma.posSale.count({ where: { tenantId: tid } })) - nBills, (await card(P.n1!.giftCardId))?.balanceSatang], ["GIFT_CARD_DECISION_REQUIRED", true, 0, 107_000]);
+    const regShared = readFileSync("src/lib/modules/pos/register-shared.ts", "utf8");
+    const regTs = readFileSync("src/lib/modules/pos/register.ts", "utf8");
+    const th = JSON.parse(readFileSync("src/messages/th/pos.json", "utf8"));
+    const httpE = readFileSync("src/lib/modules/pos/api/http-errors.ts", "utf8");
+    chk("G13.2", "หน้าขายใหม่แสดงข้อความ errors.giftCardDecisionRequired (ไทย) · หน้าขายรุ่นเดิมแสดงข้อความของบริการ (e.message) · POS REST 409", /GIFT_CARD_DECISION_REQUIRED: "errors\.giftCardDecisionRequired"/.test(regShared) && /GIFT_CARD_DECISION_REQUIRED: "บัตรแลกบริการ/.test(regTs) && /เจ้าของร้าน/.test(JSON.stringify(th).match(/"giftCardDecisionRequired":"[^"]*"/)?.[0] ?? "") && /message: e instanceof Error \? e\.message/.test(legacyAct) && /GIFT_CARD_DECISION_REQUIRED: \{ status: 409/.test(httpE), "wired", null);
+    const e3 = await refusal(() => G.use(gctx, { number: P.n1!.number, pin: P.n1!.pin, satang: 10_000, saleId: `ext-${tag}-g133`, idempotencyKey: `tx-${tag}-g133` }));
+    const e4 = await refusal(() => prisma.$transaction((tx: Any) => G.use({ ...gctx, posSystemId: null }, { number: P.n1!.number, pin: P.n1!.pin, satang: 10_000, saleId: `ext-${tag}-g134`, idempotencyKey: `tx-${tag}-g134` }, tx)));
+    eq("G13.3", "REST giftcards.use + wallet.apply (giftcard.use ใน tx ของผู้เรียก · จุดขายจากบิลขายบัตร): ปฏิเสธ (ข้อความไทย) · ไม่มี USE · ยอดเท่าเดิม", [/เจ้าของร้าน/.test(e3), /เจ้าของร้าน/.test(e4), await prisma.giftCardTxn.count({ where: { giftCardId: P.n1!.giftCardId, type: "USE" } }), (await card(P.n1!.giftCardId))?.balanceSatang], [true, true, 0, 107_000]);
+    // ── การเลือก: สิทธิ์ · เหตุผล · คนจริง · AuditLog ──
+    const t0 = new Date();
+    const eShort = await refusal(() => G.decidePreRegUseVat(gctx, ownerActor, { giftCardId: P.n1!.giftCardId, decision: "NO_VAT", reason: " abc " }));
+    const eStaff = await refusal(() => G.decidePreRegUseVat(gctx, { userId: owner.id, role: "STAFF", unitAccess: ["*"], permissions: {} }, { giftCardId: P.n1!.giftCardId, decision: "NO_VAT", reason: "พนักงานเลือกเอง" }));
+    const key = await prisma.apiKey.create({ data: { tenantId: tid, name: "qc taxopt2 key", keyHash: `qc-taxopt2-${tag}`, prefix: "qc-tx2", createdById: owner.id } });
+    // TAXOPT2 งาน 4 ▸ คีย์ API (REST/ผู้ช่วยผ่านคีย์) ได้ — ผู้รับผิดชอบ = ผู้ออกคีย์ (AuditLog API_KEY + byUserId) · คีย์ที่ไม่รู้ผู้ออก = ปฏิเสธ ◂
+    const keyActor = { userId: "", role: "MANAGER", unitAccess: ["*"], permissions: { "member.giftcard.manage": true }, apiRole: "ADMIN", keyId: key.id };
+    await G.decidePreRegUseVat(gctx, keyActor, { number: P.b2!.number, decision: "CHARGE", reason: "คีย์ของเจ้าของเลือก" });
+    const auKey = await prisma.auditLog.findFirst({ where: { tenantId: tid, action: "member.giftcard.preRegUseVat", targetId: P.b2!.giftCardId } });
+    const eKey = await refusal(() => G.decidePreRegUseVat(gctx, { ...keyActor, keyId: "no-such-key" }, { giftCardId: P.n1!.giftCardId, decision: "NO_VAT", reason: "คีย์ไม่รู้ผู้ออก" }));
+    const eMv = await refusal(() => G.decidePreRegUseVat(gctx, ownerActor, { giftCardId: mv.giftCardId, decision: "NO_VAT", reason: "บัตรมูลค่าเงิน" }));
+    eq("G13.4", "เหตุผล < 5 ⇒ ปฏิเสธ · ไม่มีสิทธิ์ดูแลบัตร ⇒ ปฏิเสธ · คีย์ API (อ้างหมายเลขบัตร) ⇒ ผู้รับผิดชอบ = ผู้ออกคีย์ (AuditLog API_KEY + byUserId) · คีย์ที่ไม่รู้ผู้ออก ⇒ ปฏิเสธ · บัตรที่ไม่ใช่บัตรก่อนจด VAT ⇒ ปฏิเสธ · n1 ยังไม่เลือก", [/5 ตัวอักษร/.test(eShort), /สิทธิ์/.test(eStaff), [(await card(P.b2!.giftCardId))?.preRegUseVat, (await card(P.b2!.giftCardId))?.preRegDecidedById, auKey?.actorType, auKey?.actorId, (auKey?.after as Any)?.byUserId], /ผู้รับผิดชอบ/.test(eKey), /ไม่ต้องเลือก/.test(eMv), (await card(P.n1!.giftCardId))?.preRegUseVat ?? null], [true, true, ["CHARGE", owner.id, "API_KEY", key.id, owner.id], true, true, null]);
+    for (const k of ["n1", "n2", "n3", "n4", "n5"]) await G.decidePreRegUseVat(gctx, ownerActor, { giftCardId: P[k]!.giftCardId, decision: "NO_VAT", reason: "นักบัญชีแนะนำไม่คิด VAT" });
+    for (const k of ["c1", "c2", "c3"]) await G.decidePreRegUseVat(gctx, ownerActor, { giftCardId: P[k]!.giftCardId, decision: "CHARGE", reason: "คิด VAT ตอนใช้ไว้ก่อน" });
+    let au = await prisma.auditLog.findMany({ where: { tenantId: tid, action: "member.giftcard.preRegUseVat", createdAt: { gte: t0 } }, orderBy: { createdAt: "asc" } });
+    const c1 = await card(P.n1!.giftCardId);
+    eq("G13.5", "เลือกแล้ว: บัตรเก็บ NO_VAT + ผู้เลือก + เวลา + เหตุผล · AuditLog 8 แถว USER = ผู้กดจริง (before null → after)", [c1?.preRegUseVat, c1?.preRegDecidedById, !!c1?.preRegDecidedAt, c1?.preRegDecisionReason, (au = au.filter((a: Any) => a.targetId !== P.b2!.giftCardId)).length, au.every((a: Any) => a.actorType === "USER" && a.actorId === owner.id), au[0]?.before?.preRegUseVat ?? null, au[0]?.after?.preRegUseVat], ["NO_VAT", owner.id, true, "นักบัญชีแนะนำไม่คิด VAT", 8, true, null, "NO_VAT"]);
+    // ── NO_VAT ที่ POS ──
+    const bn1 = await sell("g13n1", 107_000, [gcPay(P.n1!, 107_000)]);
+    const s1 = await prisma.posSale.findUnique({ where: { id: bn1.saleId } });
+    const j1 = await linesOf({ refType: "PosSale", refId: bn1.saleId });
+    const un1 = await prisma.giftCardTxn.findFirst({ where: { giftCardId: P.n1!.giftCardId, type: "USE" } });
+    eq("G13.6", "NO_VAT จ่ายครบบิล 1,070: บิล VAT 0 (7,000 − 7,000) · USE ส่วนที่หัก 7,000 · JV Dr 2110 107,000 / Cr รายได้ 107,000 · ไม่มี 2200 · ไม่มีใบกำกับ", [s1?.vatSatang, un1?.vatSatang, j1.by["2110"], rev(j1.by), j1.by["2200"] ?? 0, (await docsOf(bn1.saleId)).length], [0, 7_000, -107_000, 107_000, 0, 0]);
+    const bn2 = (await prisma.$transaction((tx: Any) =>
+      posSvc.createSale({ tenantId: tid, unitId: unit.id, systemId: POS, shiftId, memberSystemId: MSYS, idempotencyKey: `tx-${tag}-g13n2`, lines: [{ name: "ก", qty: 1, unitPriceSatang: 107_000 }, { name: "ข", qty: 1, unitPriceSatang: 107_000 }], payMethods: [gcPay(P.n2!, 107_000), { type: "CASH", amountSatang: 107_000 }] }, tx),
+    )) as { saleId: string };
+    await drain();
+    const s2 = await prisma.posSale.findUnique({ where: { id: bn2.saleId } });
+    const j2 = await linesOf({ refType: "PosSale", refId: bn2.saleId });
+    eq("G13.7", "NO_VAT บิลผสม 2,140 (บัตร 1,070 + เงินสด 1,070): บิล VAT 7,000 = ใบกำกับอย่างย่อ 107,000/7,000 (ส่วนบัตรหักออกแบบ SS) · JV Dr 1000 107,000 + Dr 2110 107,000 / Cr รายได้ 207,000 / Cr 2200 7,000", [s2?.vatSatang, (await docsOf(bn2.saleId)).map((d: Any) => [d.docType, d.grandTotal, d.vatAmount]), j2.by["1000"], j2.by["2110"], rev(j2.by), j2.by["2200"]], [7_000, [["TAX_INVOICE_ABB", 107_000, 7_000]], -107_000, -107_000, 207_000, 7_000]);
+    eq("G13.8", "ตัวอ่านเดียว: serviceTenderOfSale ของบิลผสม NO_VAT = 107,000 / 7,000 / noVat 7,000", await mem.giftCardServiceTenderOfSale(tid, bn2.saleId), { grossSatang: 107_000, vatSatang: 7_000, noVatSatang: 7_000 });
+    // REST NO_VAT / CHARGE
+    const ur = await G.use(gctx, { number: P.n3!.number, pin: P.n3!.pin, satang: 50_000, saleId: `ext-${tag}-g139`, idempotencyKey: `tx-${tag}-g139` });
+    const jr = await linesOf({ refType: "GiftCardTxn", refId: ur.txnId });
+    const uc = await G.use(gctx, { number: P.c3!.number, pin: P.c3!.pin, satang: 50_000, saleId: `ext-${tag}-g139c`, idempotencyKey: `tx-${tag}-g139c` });
+    const jc = await linesOf({ refType: "GiftCardTxn", refId: uc.txnId });
+    eq("G13.9", "REST: NO_VAT 50,000 ⇒ Dr 2110 / Cr 4030 50,000 ไม่มี 2200 · CHARGE 50,000 ⇒ Cr 4030 46,729 + Cr 2200 3,271 (แบบมูลค่าเงิน)", [jr.by["2110"], jr.by["4030"], jr.by["2200"] ?? 0, jc.by["4030"], jc.by["2200"]], [-50_000, 50_000, 0, 46_729, 3_271]);
+    // CHARGE ที่ POS = มูลค่าเงิน
+    const bc1 = await sell("g13c1", 107_000, [gcPay(P.c1!, 107_000)]);
+    const jc1 = await linesOf({ refType: "PosSale", refId: bc1.saleId });
+    eq("G13.10", "CHARGE จ่ายครบบิล ⇒ บิล VAT 7,000 · Dr 2110 107,000 / Cr รายได้ 100,000 / Cr 2200 7,000 · ใบกำกับอย่างย่อ 107,000/7,000 · USE ส่วนภาษี 0", [(await prisma.posSale.findUnique({ where: { id: bc1.saleId } }))?.vatSatang, jc1.by["2110"], rev(jc1.by), jc1.by["2200"], (await docsOf(bc1.saleId)).map((d: Any) => [d.docType, d.grandTotal, d.vatAmount]), (await prisma.giftCardTxn.findFirst({ where: { giftCardId: P.c1!.giftCardId, type: "USE" } }))?.vatSatang], [7_000, -107_000, 100_000, 7_000, [["TAX_INVOICE_ABB", 107_000, 7_000]], 0]);
+    // ── เปลี่ยนการเลือก: ได้ก่อนใช้ · ไม่ได้หลังใช้ ──
+    await G.decidePreRegUseVat(gctx, ownerActor, { giftCardId: P.c2!.giftCardId, decision: "NO_VAT", reason: "เปลี่ยนก่อนใช้" });
+    const eLock = await refusal(() => G.decidePreRegUseVat(gctx, ownerActor, { giftCardId: P.n1!.giftCardId, decision: "CHARGE", reason: "เปลี่ยนหลังใช้" }));
+    eq("G13.11", "เปลี่ยนได้ก่อนมีการใช้หลังเลือก (c2 CHARGE → NO_VAT) · มีการใช้แล้ว ⇒ ปฏิเสธ (n1 ยัง NO_VAT)", [(await card(P.c2!.giftCardId))?.preRegUseVat, /เปลี่ยนการเลือกไม่ได้/.test(eLock), (await card(P.n1!.giftCardId))?.preRegUseVat], ["NO_VAT", true, "NO_VAT"]);
+    // ── คืนเข้าบัตร / ใช้ซ้ำ / คืนเงินสด / void ──
+    const l1 = (await prisma.posSaleLine.findFirst({ where: { saleId: bn1.saleId } }))!.id;
+    await refundMod.refundSale(rctx, ownerActor, { saleId: bn1.saleId, lines: [{ lineId: l1, qty: 1, restock: false }], payMethods: [{ type: "GIFT_CARD", amountSatang: 107_000 }], reasonCode: "OTHER", reason: "คืนเข้าบัตร NO_VAT", idempotencyKey: `tx-${tag}-g1312` });
+    await drain();
+    const r1 = await prisma.posSale.findFirst({ where: { refSaleId: bn1.saleId, docType: "REFUND" } });
+    const jr1 = await linesOf({ refType: "PosSale", refId: r1.id });
+    const rt1 = await prisma.giftCardTxn.findFirst({ where: { giftCardId: P.n1!.giftCardId, type: "REFUND" } });
+    eq("G13.12", "คืนบิล NO_VAT ทั้งใบเข้าบัตร: VAT ใบคืน 0 · Dr รายได้ 107,000 / Cr 2110 107,000 · ไม่มี 2200 · ไม่มีใบลดหนี้ · REFUND ส่วนภาษี 0 · บัตร 107,000", [r1?.vatSatang, rev(jr1.by), jr1.by["2110"], jr1.by["2200"] ?? 0, (await docsOf(r1.id)).length, rt1?.vatSatang, (await card(P.n1!.giftCardId))?.balanceSatang], [0, -107_000, 107_000, 0, 0, 0, 107_000]);
+    const bn1b = await sell("g13n1b", 107_000, [gcPay(P.n1!, 107_000)]);
+    let net = 0;
+    for (const id of [P.n1!.saleId, bn1.saleId, r1.id, bn1b.saleId]) net += (await linesOf({ refType: "PosSale", refId: id })).by["2200"] ?? 0;
+    let net2110 = (await linesOf({ refType: "PosSale", refId: P.n1!.saleId })).by["2110"] ?? 0;
+    for (const id of [bn1.saleId, r1.id, bn1b.saleId]) net2110 += (await linesOf({ refType: "PosSale", refId: id })).by["2110"] ?? 0;
+    eq("G13.13", "ใช้ซ้ำหลังคืน: บิล VAT 0 · Σ ภาษีขาย (ขาย+ใช้+คืน+ใช้ซ้ำ) = 0 (ไม่ซ้ำ ไม่ขาด) · 2110 ของบัตรสุทธิ 0", [(await prisma.posSale.findUnique({ where: { id: bn1b.saleId } }))?.vatSatang, net, net2110], [0, 0, 0]);
+    const lm = await prisma.posSaleLine.findMany({ where: { saleId: bn2.saleId }, orderBy: { id: "asc" } });
+    const xCash = await refundMod.refundSale(rctx, ownerActor, { saleId: bn2.saleId, lines: [{ lineId: lm[0].id, qty: 1, restock: false }, { lineId: lm[1].id, qty: 1, restock: false }], payMethods: [{ type: "CASH", amountSatang: 214_000 }], reasonCode: "OTHER", reason: "ขอเงินสดทั้งบิล", idempotencyKey: `tx-${tag}-g1314x` }).catch((e: Error) => ({ refused: e.message }));
+    eq("G13.14", "บิลผสม NO_VAT: คืนส่วนของบัตรเป็นเงินสด ⇒ ปฏิเสธ (ไม่มีใบคืน)", [/REFUND_METHOD_INVALID|คืนเข้าบัตร/.test(JSON.stringify(xCash)), await prisma.posSale.count({ where: { refSaleId: bn2.saleId, docType: "REFUND" } })], [true, 0]);
+    await refundMod.refundSale(rctx, ownerActor, { saleId: bn2.saleId, lines: [{ lineId: lm[0].id, qty: 1, restock: false }], payMethods: [{ type: "GIFT_CARD", amountSatang: 107_000 }], reasonCode: "OTHER", reason: "ส่วนบัตร", idempotencyKey: `tx-${tag}-g1315a` });
+    await drain();
+    const ra = await prisma.posSale.findFirst({ where: { refSaleId: bn2.saleId, docType: "REFUND" }, orderBy: { createdAt: "asc" } });
+    const jra = await linesOf({ refType: "PosSale", refId: ra.id });
+    await refundMod.refundSale(rctx, ownerActor, { saleId: bn2.saleId, lines: [{ lineId: lm[1].id, qty: 1, restock: false }], payMethods: [{ type: "CASH", amountSatang: 107_000 }], reasonCode: "OTHER", reason: "ส่วนเงินสด", idempotencyKey: `tx-${tag}-g1315b` });
+    await drain();
+    const rb = await prisma.posSale.findFirst({ where: { refSaleId: bn2.saleId, docType: "REFUND" }, orderBy: { createdAt: "desc" } });
+    const jrb = await linesOf({ refType: "PosSale", refId: rb.id });
+    eq("G13.15", "บิลผสม NO_VAT: คืนส่วนบัตรเข้าบัตร ⇒ VAT 0 · Dr รายได้ 107,000 / Cr 2110 107,000 · ไม่มีใบลดหนี้ · แล้วคืนส่วนเงินสด ⇒ VAT 7,000 · ใบลดหนี้ 107,000/7,000 (Σ 2200 ของบิล = 0)", [ra?.vatSatang, rev(jra.by), jra.by["2110"], (await docsOf(ra.id)).length, rb?.vatSatang, (await docsOf(rb.id)).map((d: Any) => [d.docType, d.grandTotal, d.vatAmount]), (j2.by["2200"] ?? 0) + (jra.by["2200"] ?? 0) + (jrb.by["2200"] ?? 0)], [0, -107_000, 107_000, 0, 7_000, [["CREDIT_NOTE", 107_000, 7_000]], 0]);
+    const bv = await sell("g13v", 214_000, [gcPay(P.n4!, 107_000), { type: "CASH", amountSatang: 107_000 }]);
+    await posSvc.voidSale(tid, unit.id, bv.saleId, { actorUserId: owner.id, reason: "QC void บิลผสม NO_VAT" });
+    await drain();
+    const jv = await linesOf({ refType: "PosSale", refId: bv.saleId });
+    const vt = await prisma.giftCardTxn.findFirst({ where: { giftCardId: P.n4!.giftCardId, type: "REFUND" } });
+    eq("G13.16", "ยกเลิกบิลผสม NO_VAT: JV สุทธิ 0 (2110 · 2200 · รายได้) · บัตร 107,000 · REFUND ส่วนภาษี 0 (ไม่มีภาษีค้างกับบัตร) · ใบกำกับของบิลยกเลิก · ใช้ซ้ำได้ (บิล VAT 0)", [jv.by["2110"], jv.by["2200"], rev(jv.by), (await card(P.n4!.giftCardId))?.balanceSatang, vt?.vatSatang, (await docsOf(bv.saleId)).map((d: Any) => d.status), await sell("g13v2", 107_000, [gcPay(P.n4!, 107_000)]).then(async (b) => (await prisma.posSale.findUnique({ where: { id: b.saleId } }))?.vatSatang)], [0, 0, 0, 107_000, 0, ["VOIDED"], 0]);
+    // CHARGE คืนเข้าบัตร = มูลค่าเงิน (ใบลดหนี้มี VAT)
+    const lc = (await prisma.posSaleLine.findFirst({ where: { saleId: bc1.saleId } }))!.id;
+    await refundMod.refundSale(rctx, ownerActor, { saleId: bc1.saleId, lines: [{ lineId: lc, qty: 1, restock: false }], payMethods: [{ type: "GIFT_CARD", amountSatang: 107_000 }], reasonCode: "OTHER", reason: "คืน CHARGE", idempotencyKey: `tx-${tag}-g1317` });
+    await drain();
+    const rc = await prisma.posSale.findFirst({ where: { refSaleId: bc1.saleId, docType: "REFUND" } });
+    eq("G13.17", "CHARGE คืนเข้าบัตร ⇒ VAT ใบคืน 7,000 · Dr 2200 7,000 · ใบลดหนี้ 107,000/7,000 (แบบมูลค่าเงิน)", [rc?.vatSatang, (await linesOf({ refType: "PosSale", refId: rc.id })).by["2200"], (await docsOf(rc.id)).map((d: Any) => [d.docType, d.grandTotal, d.vatAmount])], [7_000, -7_000, [["CREDIT_NOTE", 107_000, 7_000]]]);
+    // ── เลือกทุกใบที่ยังไม่เลือก ──
+    const bulk = await G.decidePreRegUseVat(gctx, ownerActor, { allUndecided: true, decision: "CHARGE", reason: "เลือกทั้งหมดที่ยังค้าง" });
+    eq("G13.18", "เลือกให้ทุกใบที่ยังไม่เลือก: เฉพาะ b1 b2 x (+ u) · ใบที่เลือกแล้วไม่ถูกทับ (n2 ยัง NO_VAT)", [bulk.decided >= 4, (await card(P.b1!.giftCardId))?.preRegUseVat, (await card(P.x!.giftCardId))?.preRegUseVat, (await card(P.n2!.giftCardId))?.preRegUseVat, await prisma.giftCard.count({ where: { tenantId: tid, vatTiming: "SPECIFIED_SERVICE", saleVatSatang: 0, preRegUseVat: null } })], [true, "CHARGE", "CHARGE", "NO_VAT", 0]);
+    // ── รายการบัตร (หน้าจอ) ──
+    const svc: Any = await import("@/lib/modules/giftcard/service" as string);
+    const L = await svc.list(gctx, { take: 200 });
+    const rowN1 = L.rows.find((r: Any) => r.id === P.n1!.giftCardId);
+    const rowMv = L.rows.find((r: Any) => r.id === mv.giftCardId);
+    eq("G13.19", "รายการบัตร: บัตรก่อนจด VAT มี preReg (NO_VAT · ล็อกเพราะใช้หลังเลือกแล้ว) · บัตรมูลค่าเงิน preReg null", [rowN1?.preReg?.decision, rowN1?.preReg?.locked, rowMv?.preReg ?? null], ["NO_VAT", true, null]);
+    // ── รายงานภาษีขาย / ภ.พ.30 ──
+    const r = await STR.salesTaxReport(ctx, M, { abbMode: "PER_BILL" });
+    const rowOf = async (id: string) => { const no = (await prisma.posSale.findUnique({ where: { id } }))?.receiptNo; return r.rows.filter((x: Any) => x.docNo === no).map((x: Any) => [x.base, x.vat]); };
+    const pp = await REP.pp30(ctx, M, { abbMode: "PER_BILL" });
+    // ข้อตรวจฐาน×อัตรา: เฉพาะบิล/ใบคืนของ G13 (แถวที่ถูกธงจากส่วนก่อนหน้า — บิล SS ของ G10 ที่ส่วนภาษีสะสมเหลือ VAT บิล 1 สตางค์ — รายงานแยกใน TAXOPT.md) ◂
+    const mine = new Set((await prisma.posSale.findMany({ where: { id: { in: [bn1.saleId, bn2.saleId, bn1b.saleId, bc1.saleId, bv.saleId, r1.id, ra.id, rb.id, rc.id] } }, select: { receiptNo: true } })).map((x: Any) => x.receiptNo));
+    const others = r.rows.filter((x: Any) => x.flag && !mine.has(x.docNo)).map((x: Any) => `${x.docNo} ${x.base}/${x.vat}`);
+    if (others.length) console.log(`  ℹ️  BASE_VAT แถวนอก G13: ${others.join(", ")}`);
+    eq("G13.20", "รายงานภาษีขาย: บิล NO_VAT จ่ายครบไม่มีแถว · บิลผสม NO_VAT 100,000/7,000 · ภาษีรวม = GL 2200 · ข้อตรวจผ่าน · ภ.พ.30 = รายงาน", [await rowOf(bn1.saleId), await rowOf(bn2.saleId), r.total.vat === r.glVat, r.checks.filter((c: Any) => c.ok === false && c.key !== "BASE_VAT").map((c: Any) => c.key ?? c.id ?? c.label).concat(r.rows.filter((x: Any) => x.flag && mine.has(x.docNo)).map((x: Any) => `BASE_VAT:${x.docNo}`)), pp.output.total === r.total.vat && pp.output.base === r.total.base], [[], [[100_000, 7_000]], true, [], true]);
+    eq("G13.21", "TAXOPT2 REVIEW-FIX: รายงานภาษีขายทั้งเดือนไม่มีแถวถูกธงฐาน×อัตรา (รวมบิล SS ของ G10 ที่เคยเหลือ VAT 1 สตางค์)", others, []);
+  }
+
+  // ═══ G14 TAXOPT2 REVIEW-FIX — ข้อ S1–S7 · N1 N5 N6 ของ /dev/shm/taxopt2-review.md ═══
+  if (on("G14")) {
+    console.log("\n── G14 (TAXOPT2 REVIEW-FIX) ──");
+    const mem: Any = await import("@/lib/modules/member" as string);
+    const svc: Any = await import("@/lib/modules/giftcard/service" as string);
+    const { readdirSync } = await import("node:fs");
+    // สมุดที่สอง (จด VAT มาตลอด) + จุดขายของมัน
+    const accB = await sysSvc.createSystem(tid, "ACCOUNT", "บัญชี B (G14)");
+    const posB = await sysSvc.createSystem(tid, "POS", "POS ของสมุด B (G14)");
+    const unitB = await prisma.businessUnit.create({ data: { tenantId: tid, type: "SHOP", name: "สาขาสมุด B", slug: `taxoptb-${tag}`, status: "ACTIVE" } });
+    for (const s2 of [accB, posB, memSys]) await sysSvc.linkUnit(tid, s2.id, unitB.id);
+    await prisma.accountSystemLink.create({ data: { tenantId: tid, systemId: accB.id, linkedKind: "POS", linkedId: posB.id } });
+    await acc.saveSettings(tid, accB.id, { orgPrefix: "บริษัท", orgName: "สมุดบี จำกัด", taxId: "0105566066666", branchCode: "00000", branchName: "สำนักงานใหญ่", address: "6 ถ.ทดสอบ", vatRegistered: true, taxPointBasis: "ON_ISSUE" });
+    await gl.ensureAccounting({ tenantId: tid, systemId: accB.id });
+    const setReg = (v: boolean, all = false) => prisma.accountSettings.updateMany({ where: all ? { tenantId: tid } : { systemId: SYS }, data: { vatRegistered: v } });
+    await setRaw({ vatTiming: "MONEY_VALUE", accountingLink: true });
+    await setReg(false);
+    const Q: Record<string, { giftCardId: string; number: string; pin: string; saleId: string }> = {};
+    const KS = ["s1", "r1", "t1", "t2", "dsc", "f1", "f2", "dr1", "dr2", "lk", "tn", "sp", "cc", "mb", "ti", "u1", "u2"];
+    for (const k of KS) Q[k] = await sellCard("SPECIFIED_SERVICE");
+    // S2(b): ขายตอนจุดขายยังไม่เชื่อมสมุด (ภาษีตอนขาย 0 เพราะไม่รู้สมุด — ไม่ใช่เพราะสมุดไม่จด VAT)
+    await setReg(true);
+    await prisma.accountSystemLink.updateMany({ where: { tenantId: tid, linkedId: POS }, data: { enabled: false } });
+    Q.e1 = await sellCard("SPECIFIED_SERVICE");
+    await prisma.accountSystemLink.updateMany({ where: { tenantId: tid, linkedId: POS }, data: { enabled: true } });
+    // S2(a): แถวที่ตาข่ายลงบัญชีรุ่นก่อนลดเป็นมูลค่าเงินแต่ทิ้ง vatTiming ไว้ = SS + saleVat 0 + JV คีย์ GiftCard#<id>#GIFTCARD_SOLD
+    Q.d1 = await sellCard("MONEY_VALUE");
+    await prisma.giftCard.update({ where: { id: Q.d1!.giftCardId }, data: { vatTiming: "SPECIFIED_SERVICE" } });
+    await setRaw({ vatTiming: "MONEY_VALUE", accountingLink: true });
+    const sale2 = async (key: string, o: { lines: Any[]; payMethods: Any[]; extra?: Any; pos?: string; unitId?: string }) => {
+      const r = await prisma.$transaction((tx: Any) =>
+        posSvc.createSale({ tenantId: tid, unitId: o.unitId ?? unit.id, systemId: o.pos ?? POS, ...(o.pos ? {} : { shiftId }), memberSystemId: MSYS, idempotencyKey: `tx-${tag}-${key}`, lines: o.lines, payMethods: o.payMethods, ...(o.extra ?? {}) }, tx),
+      );
+      await drain();
+      return r as { saleId: string };
+    };
+    const shape = async (saleId: string, cardIds: string[]) => {
+      const s = await prisma.posSale.findUnique({ where: { id: saleId } });
+      const j = await linesOf({ refType: "PosSale", refId: saleId });
+      const uses = [];
+      for (const id of cardIds) uses.push((await prisma.giftCardTxn.findFirst({ where: { giftCardId: id, type: "USE", refType: "PosPayment", refId: { in: (await prisma.posPayment.findMany({ where: { saleId }, select: { id: true } })).map((p: Any) => p.id) } } }))?.vatSatang ?? null);
+      const sumDr = Object.values(j.by).reduce((n: number, v) => n + (v as number), 0);
+      return { vat: s?.vatSatang, uses, cash: j.by["1000"] ?? 0, c2110: j.by["2110"] ?? 0, rev: rev(j.by), v2200: j.by["2200"] ?? 0, balanced: sumDr === 0, docs: (await docsOf(saleId)).map((d: Any) => [d.docType, d.grandTotal, d.vatAmount]) };
+    };
+    const std = (name: string, p: number) => ({ name, qty: 1, unitPriceSatang: p });
+    const noVat = (k: string) => G.decidePreRegUseVat(gctx, ownerActor, { giftCardId: Q[k]!.giftCardId, decision: "NO_VAT", reason: "นักบัญชีแนะนำไม่คิด VAT" });
+
+    // ── S3: จำนวนที่ยังไม่เลือก = คิวรีแยก ไม่ขึ้นกับตัวกรอง/จำนวนแถว ──
+    const preWhere = { tenantId: tid, systemId: MSYS, kind: "GIFT", vatTiming: "SPECIFIED_SERVICE", saleVatSatang: 0, preRegUseVat: null };
+    const und0 = await prisma.giftCard.count({ where: preWhere });
+    await tryEq("G14.1", "S3: kpi.preRegUndecided = ทุกใบที่ยังไม่เลือกของระบบ (ไม่ขึ้นกับคำค้น 1 ใบ · take 1) · ตัวกรอง \"ยังไม่ได้เลือก\" คืนเฉพาะใบที่ยังไม่เลือก", async () => {
+      const L1 = await svc.list(gctx, { q: Q.s1!.number, take: 1 });
+      const L2 = await svc.list(gctx, { preReg: "UNDECIDED", take: 200 });
+      return [[L1.rows.length, L1.kpi.preRegUndecided, und0 >= KS.length + 2, L2.rows.length, L2.rows.every((r: Any) => r.preReg && !r.preReg.decision), L2.kpi.preRegUndecided], [1, und0, true, Math.min(und0, 200), true, und0]];
+    });
+    // ── S2(a): migration แก้ข้อมูลย้อนหลัง ──
+    await tryEq("G14.2", "S2(a): migration ย้อนหลัง — บัตร SS saleVat 0 ที่ JV ขายคีย์ GiftCard#<id>#GIFTCARD_SOLD ⇒ MONEY_VALUE · บัตรขายก่อนจด VAT จริง (คีย์ PosSale#…) ไม่ถูกแตะ · รันซ้ำ = 0 แถว", async () => {
+      const dir = readdirSync("prisma/migrations").find((d) => /taxopt2_giftcard_downgrade_backfill/.test(d));
+      if (!dir) return ["no migration", "migration"];
+      const sql = readFileSync(`prisma/migrations/${dir}/migration.sql`, "utf8");
+      const n1 = await prisma.$executeRawUnsafe(sql);
+      const n2 = await prisma.$executeRawUnsafe(sql);
+      return [[n1 >= 1, n2, (await card(Q.d1!.giftCardId))?.vatTiming, (await card(Q.s1!.giftCardId))?.vatTiming, (await card(Q.e1!.giftCardId))?.vatTiming, /UPDATE "GiftCard"/.test(sql) && !/DELETE|DROP|TRUNCATE/i.test(sql)], [true, 0, "MONEY_VALUE", "SPECIFIED_SERVICE", "SPECIFIED_SERVICE", true]];
+    });
+    // ── S2(b): "ไม่คิด VAT" เลือกได้เฉพาะบัตรที่มีหลักฐานว่าขายผ่านสมุดที่เชื่อมอยู่และยังไม่จด VAT ──
+    const eNo = await refusal(() => G.decidePreRegUseVat(gctx, ownerActor, { giftCardId: Q.e1!.giftCardId, decision: "NO_VAT", reason: "ไม่มีหลักฐานตอนขาย" }));
+    await tryEq("G14.3", "S2(b): บัตรที่ขายตอนจุดขายไม่เชื่อมสมุด ⇒ เลือก \"ไม่คิด VAT\" ไม่ได้ (ข้อความไทย) · เลือก \"คิด VAT\" ได้ · แถวรายการบอก วันที่ขาย + สมุดที่ขาย + สถานะ VAT ปัจจุบัน + เลือกไม่คิด VAT ได้ไหม", async () => {
+      const L = await svc.list(gctx, { take: 200 });
+      const re = L.rows.find((r: Any) => r.id === Q.e1!.giftCardId)?.preReg;
+      const rs = L.rows.find((r: Any) => r.id === Q.s1!.giftCardId)?.preReg;
+      const ch = await refusal(() => G.decidePreRegUseVat(gctx, ownerActor, { giftCardId: Q.e1!.giftCardId, decision: "CHARGE", reason: "คิด VAT ตอนใช้" }));
+      return [[/หลักฐาน/.test(eNo), re?.noVatAllowed, rs?.noVatAllowed, !!rs?.soldAt, /ภาษีทดสอบ/.test(rs?.sellingBookName ?? ""), rs?.sellingBookVatRegistered, ch, (await card(Q.e1!.giftCardId))?.preRegUseVat], [true, false, true, true, true, true, "", "CHARGE"]];
+    });
+    // S2(b): ประวัติค่าตั้ง "จด VAT" ของสมุด (AuditLog หน้า นโยบายบัญชี — รูปเดียวกับ policy-actions: before/after ของคีย์ที่เปลี่ยน) = แสดงวันที่ตั้งเป็นจด VAT + ค้านหลักฐาน
+    await tryEq("G14.3b", "S2(b): มีประวัติว่าสมุดถูกตั้งเป็นจด VAT **หลัง** ขายบัตร ⇒ แถวบอกวันที่นั้น · ยังเลือกไม่คิด VAT ได้ · มีประวัติว่าตั้งเป็นจด VAT **ก่อน** ขายบัตร ⇒ เลือกไม่คิด VAT ไม่ได้", async () => {
+      const soldAt = (await card(Q.u2!.giftCardId))!.createdAt as Date;
+      const mk = (at: Date) => prisma.auditLog.create({ data: { tenantId: tid, actorType: "USER", actorId: owner.id, action: "account.settings.manage", targetType: "AccountSettings", targetId: SYS, before: { section: "นโยบายบัญชี", vatRegistered: false }, after: { section: "นโยบายบัญชี", changed: ["vatRegistered"], vatRegistered: true }, createdAt: at } });
+      const after = await mk(new Date(soldAt.getTime() + 60_000));
+      const p1 = (await svc.list(gctx, { take: 200 })).rows.find((r: Any) => r.id === Q.u2!.giftCardId)?.preReg;
+      const before = await mk(new Date(soldAt.getTime() - 60_000));
+      const p2 = (await svc.list(gctx, { take: 200 })).rows.find((r: Any) => r.id === Q.u2!.giftCardId)?.preReg;
+      const x = await refusal(() => G.decidePreRegUseVat(gctx, ownerActor, { giftCardId: Q.u2!.giftCardId, decision: "NO_VAT", reason: "ประวัติค้านหลักฐาน" }));
+      await prisma.auditLog.deleteMany({ where: { id: { in: [after.id, before.id] } } });
+      return [[p1?.noVatAllowed, new Date(p1?.sellingBookVatSince ?? 0).getTime() === after.createdAt.getTime(), p2?.noVatAllowed, /หลักฐาน/.test(x), (await card(Q.u2!.giftCardId))?.preRegUseVat ?? null], [true, true, false, true, null]];
+    });
+    for (const k of ["s1", "r1", "t1", "t2", "dsc", "f1", "f2", "dr1", "dr2", "lk", "tn", "sp", "mb", "ti"]) await noVat(k);
+    await G.decidePreRegUseVat(gctx, ownerActor, { giftCardId: Q.cc!.giftCardId, decision: "CHARGE", reason: "คิด VAT ตอนใช้" });
+    // ── S1: NO_VAT ใช้ได้เฉพาะสมุดที่ขายบัตร ──
+    const nB0 = await prisma.posSale.count({ where: { tenantId: tid } });
+    const x1 = await refusal(() => sale2("g14s1", { pos: posB.id, unitId: unitB.id, lines: [std("x", 107_000)], payMethods: [gcPay(Q.s1!, 107_000)] }));
+    const x2 = await refusal(() => G.use({ ...gctx, posSystemId: posB.id }, { number: Q.s1!.number, pin: Q.s1!.pin, satang: 10_000, saleId: `ext-${tag}-g14s1`, idempotencyKey: `tx-${tag}-g14s1r` }));
+    eq("G14.4", "S1: บัตรที่เลือก \"ไม่คิด VAT\" ใช้ที่จุดขายของสมุดอื่น (POS · REST) ⇒ ปฏิเสธด้วยข้อความข้ามสมุด · ไม่มีบิล · ไม่มี USE · ยอดบัตรเท่าเดิม", [/สมุดบัญชีอีกเล่ม/.test(x1), /สมุดบัญชีอีกเล่ม/.test(x2), (await prisma.posSale.count({ where: { tenantId: tid } })) - nB0, await prisma.giftCardTxn.count({ where: { giftCardId: Q.s1!.giftCardId, type: "USE" } }), (await card(Q.s1!.giftCardId))?.balanceSatang], [true, true, 0, 0, 107_000]);
+    // ── S4: ส่วน VAT ของบัตร NO_VAT ตามสัดส่วนของบิล (เฉลยมือในบันทึก TAXOPT2 REVIEW-FIX) ──
+    const bR = await sale2("g14r", { lines: [{ ...std("ยกเว้น", 100_000), vatTreatment: "EXEMPT" }, std("มาตรฐาน", 107_000)], payMethods: [gcPay(Q.r1!, 100_000), { type: "CASH", amountSatang: 107_000 }] });
+    eq("G14.5", "S4 (ตัวอย่างผู้ตรวจ): ยกเว้น 100,000 + มาตรฐาน 107,000 · บัตร NO_VAT 100,000 + เงินสด 107,000 ⇒ ส่วนบัตร 3,382 · VAT บิล 3,618 (เดิม 458) · Dr 1000 107,000 + Dr 2110 100,000 / Cr รายได้ 203,382 / Cr 2200 3,618 · JV สมดุล", await shape(bR.saleId, [Q.r1!.giftCardId]).then((x) => [x.vat, x.uses, x.cash, x.c2110, x.rev, x.v2200, x.balanced]), [3_618, [3_382], -107_000, -100_000, 203_382, 3_618, true]);
+    eq("G14.5b", "S4: ตัวอ่านเดียวของบิลนั้น = 100,000 / 3,382 / noVat 3,382 · เอกสารของบิล VAT = VAT บิล 3,618", [await mem.giftCardServiceTenderOfSale(tid, bR.saleId), (await docsOf(bR.saleId)).map((d: Any) => [d.docType, d.vatAmount])], [{ grossSatang: 100_000, vatSatang: 3_382, noVatSatang: 3_382 }, [["TAX_INVOICE_ABB", 3_618]]]);
+    const bT = await sale2("g14t", { lines: [std("ก", 300_000)], payMethods: [gcPay(Q.t1!, 100_000), gcPay(Q.t2!, 50_000), { type: "CASH", amountSatang: 150_000 }] });
+    eq("G14.6", "S4 สองใบ NO_VAT + เงินสด: บิล 300,000 (VAT 19,626) ⇒ ส่วนบัตร 6,542 · 3,271 · VAT บิล 9,813 · Dr 1000 150,000 + Dr 2110 150,000 / Cr รายได้ 290,187 / Cr 2200 9,813 · ใบกำกับอย่างย่อ 150,000/9,813", await shape(bT.saleId, [Q.t1!.giftCardId, Q.t2!.giftCardId]), { vat: 9_813, uses: [6_542, 3_271], cash: -150_000, c2110: -150_000, rev: 290_187, v2200: 9_813, balanced: true, docs: [["TAX_INVOICE_ABB", 150_000, 9_813]] });
+    const bD = await sale2("g14d", { lines: [std("ก", 107_000), std("ข", 107_000)], payMethods: [gcPay(Q.dsc!, 107_000), { type: "CASH", amountSatang: 93_000 }], extra: { billDiscountSatang: 14_000 } });
+    eq("G14.7", "S4 ส่วนลดท้ายบิล 14,000: บิล 200,000 (VAT 13,084) บัตร 107,000 + เงินสด 93,000 ⇒ ส่วนบัตร 7,000 · VAT บิล 6,084 · Cr รายได้ 193,916 · ใบกำกับอย่างย่อ 93,000/6,084", await shape(bD.saleId, [Q.dsc!.giftCardId]), { vat: 6_084, uses: [7_000], cash: -93_000, c2110: -107_000, rev: 193_916, v2200: 6_084, balanced: true, docs: [["TAX_INVOICE_ABB", 93_000, 6_084]] });
+    const bF = await sale2("g14f", { lines: [std("ก", 30_000)], payMethods: [gcPay(Q.f1!, 10_000), gcPay(Q.f2!, 20_000)] });
+    eq("G14.8", "S4 สองใบ NO_VAT จ่ายครบบิล 30,000 (VAT 1,963): ส่วนบัตร 654 · 1,309 (ใบสุดท้ายรับเศษ) · VAT บิล 0 พอดี · Dr 2110 30,000 / Cr รายได้ 30,000 · ไม่มี 2200 · ไม่มีเอกสาร", await shape(bF.saleId, [Q.f1!.giftCardId, Q.f2!.giftCardId]), { vat: 0, uses: [654, 1_309], cash: 0, c2110: -30_000, rev: 30_000, v2200: 0, balanced: true, docs: [] });
+    await acc.setVatRounding(ctx, "DOCUMENT", owner.id);
+    const bX = await sale2("g14x", { lines: [std("ก", 53_500), std("ข", 53_500), std("ค", 107_000)], payMethods: [gcPay(Q.dr1!, 107_000), { type: "CASH", amountSatang: 107_000 }] });
+    const shX = await shape(bX.saleId, [Q.dr1!.giftCardId]);
+    await acc.setVatRounding(ctx, "LINE", owner.id);
+    const bY = await sale2("g14y", { lines: [std("ก", 53_500), std("ข", 53_500), std("ค", 107_000)], payMethods: [gcPay(Q.dr2!, 107_000), { type: "CASH", amountSatang: 107_000 }] });
+    const want = { vat: 7_000, uses: [7_000], cash: -107_000, c2110: -107_000, rev: 207_000, v2200: 7_000, balanced: true, docs: [["TAX_INVOICE_ABB", 107_000, 7_000]] };
+    eq("G14.9", "S4 วิธีปัดของสมุด ต่อเอกสาร / ต่อบรรทัด: บิลมาตรฐานล้วน 214,000 บัตร NO_VAT 107,000 + เงินสด ⇒ ผลเท่ากันและเท่าเดิม (ส่วนบัตร 7,000 · VAT บิล 7,000 · ใบกำกับอย่างย่อ 107,000/7,000 — บิล POS ใช้สูตรของ POS)", [shX, await shape(bY.saleId, [Q.dr2!.giftCardId])], [want, want]);
+    // ── N5 / N1: เครื่องหมายบนรายการ USE (ไม่ใช้ vatSatang > 0 เป็นตัวบอก) ──
+    const bN = await sale2("g14n", { lines: [std("ก", 107_000)], payMethods: [gcPay(Q.tn!, 5), { type: "CASH", amountSatang: 106_995 }] });
+    const uN = await prisma.giftCardTxn.findFirst({ where: { giftCardId: Q.tn!.giftCardId, type: "USE" } });
+    eq("G14.10", "N5/N1: บัตร NO_VAT จ่าย 5 สตางค์ (ส่วนภาษีปัดได้ 0) ⇒ USE มีเครื่องหมาย NO_VAT · ตัวอ่านเดียวนับ 5/0/0 · คืนส่วนนั้นเป็นเงินไม่ได้ (useExcluded true) · VAT บิล 7,000", [(uN as Any)?.preRegUseVat ?? null, uN?.vatSatang, await mem.giftCardServiceTenderOfSale(tid, bN.saleId), await mem.giftCardUseExcludedFromVat(tid, Q.tn!.giftCardId, bN.saleId), (await prisma.posSale.findUnique({ where: { id: bN.saleId } }))?.vatSatang], ["NO_VAT", 0, { grossSatang: 5, vatSatang: 0, noVatSatang: 0 }, true, 7_000]);
+    // ── S5: ร้านที่ไม่จด VAT ไม่ถูกเตือน · การใช้ตอนไม่จด VAT ไม่ล็อกการเลือก ──
+    await setReg(false, true);
+    await tryEq("G14.11", "S5: ทุกสมุดไม่จด VAT ⇒ รายการไม่เตือนให้เลือก (promptActive false · แถว needsDecision false) · ใช้บัตรตอนไม่จด VAT (USE ไม่มีเครื่องหมาย) ไม่ล็อกการเลือก ⇒ เปลี่ยนเป็น CHARGE ได้", async () => {
+      const L = await svc.list(gctx, { take: 200 });
+      const row = L.rows.find((r: Any) => r.id === Q.u1!.giftCardId)?.preReg;
+      await sale2("g14l0", { lines: [std("ก", 10_000)], payMethods: [gcPay(Q.lk!, 10_000)] });
+      const u = await prisma.giftCardTxn.findFirst({ where: { giftCardId: Q.lk!.giftCardId, type: "USE" } });
+      const L2 = await svc.list(gctx, { take: 200 });
+      const ch = await refusal(() => G.decidePreRegUseVat(gctx, ownerActor, { giftCardId: Q.lk!.giftCardId, decision: "CHARGE", reason: "เปลี่ยนหลังใช้ตอนยังไม่จด" }));
+      return [[L.kpi.preRegPromptActive, row?.needsDecision, (u as Any)?.preRegUseVat ?? null, L2.rows.find((r: Any) => r.id === Q.lk!.giftCardId)?.preReg?.locked, ch, (await card(Q.lk!.giftCardId))?.preRegUseVat], [false, false, null, false, "", "CHARGE"]];
+    });
+    await setReg(true, true);
+    await tryEq("G14.12", "S5: จด VAT แล้ว ⇒ เตือน (promptActive true · needsDecision true) · ใช้บัตรที่สมุดจด VAT ⇒ USE มีเครื่องหมาย CHARGE ⇒ ล็อก (เปลี่ยนไม่ได้)", async () => {
+      const L = await svc.list(gctx, { take: 200 });
+      const row = L.rows.find((r: Any) => r.id === Q.u1!.giftCardId)?.preReg;
+      await sale2("g14l1", { lines: [std("ก", 10_000)], payMethods: [gcPay(Q.lk!, 10_000)] });
+      const u = await prisma.giftCardTxn.findFirst({ where: { giftCardId: Q.lk!.giftCardId, type: "USE" }, orderBy: { createdAt: "desc" } });
+      const ch = await refusal(() => G.decidePreRegUseVat(gctx, ownerActor, { giftCardId: Q.lk!.giftCardId, decision: "NO_VAT", reason: "เปลี่ยนหลังใช้ตอนจดแล้ว" }));
+      const L2 = await svc.list(gctx, { take: 200 });
+      return [[L.kpi.preRegPromptActive, row?.needsDecision, (u as Any)?.preRegUseVat ?? null, /เปลี่ยนการเลือกไม่ได้/.test(ch), L2.rows.find((r: Any) => r.id === Q.lk!.giftCardId)?.preReg?.locked], [true, true, "CHARGE", true, true]];
+    });
+    // ── S7: สองกรณีของ refund.ts ที่ G13.14 ไม่ได้ไปถึง ──
+    const bS = await sale2("g14sp", { lines: [std("ก", 107_000)], payMethods: [gcPay(Q.sp!, 107_000)] });
+    const bC = await sale2("g14cc", { lines: [std("ก", 107_000)], payMethods: [gcPay(Q.cc!, 107_000)] });
+    await G.suspend(gctx, ownerActor, { number: Q.sp!.number, reason: "QC บัตรหาย" });
+    await G.suspend(gctx, ownerActor, { number: Q.cc!.number, reason: "QC บัตรหาย" });
+    const lineOf = async (saleId: string) => (await prisma.posSaleLine.findFirst({ where: { saleId } }))!.id;
+    const cashBack = async (saleId: string, k: string) => refusal(async () => refundMod.refundSale(rctx, ownerActor, { saleId, lines: [{ lineId: await lineOf(saleId), qty: 1, restock: false }], payMethods: [{ type: "CASH", amountSatang: 107_000 }], reasonCode: "OTHER", reason: "บัตรถูกระงับ ขอเงินสด", idempotencyKey: `tx-${tag}-${k}` }));
+    const xS = await cashBack(bS.saleId, "g14spr");
+    const xC = await cashBack(bC.saleId, "g14ccr");
+    await drain();
+    eq("G14.13", "S7: บิล walk-in ที่บัตร NO_VAT (ถูกระงับ) จ่าย · ผู้จัดการคืนเป็นเงินสดพร้อมเหตุผล ⇒ ปฏิเสธด้วยข้อความ \"ต้องคืนเข้าบัตรใบเดิม\" (ไม่มีใบคืน) · positive control: บัตร CHARGE ที่ถูกระงับ ⇒ คืนเงินสดได้", [/ต้องคืนเข้าบัตรใบเดิม/.test(xS), await prisma.posSale.count({ where: { refSaleId: bS.saleId, docType: "REFUND" } }), xC, await prisma.posSale.count({ where: { refSaleId: bC.saleId, docType: "REFUND" } })], [true, 0, "", 1]);
+    await tryEq("G14.14", "S7: บิลของสมาชิกที่บัตร NO_VAT จ่าย · คืนเป็นเครดิตร้าน ⇒ ปฏิเสธด้วยข้อความ \"ต้องคืนเข้าบัตรใบเดิม\" · ไม่มีใบคืน · ไม่มีเครดิตร้าน", async () => {
+      const cust = await prisma.customer.create({ data: { tenantId: tid, memberSystemId: MSYS, name: "สมาชิก G14", status: "ACTIVE" } });
+      const bM = await sale2("g14mb", { lines: [std("ก", 107_000)], payMethods: [gcPay(Q.mb!, 107_000)], extra: { memberId: cust.id } });
+      const x = await refusal(async () => refundMod.refundSale(rctx, ownerActor, { saleId: bM.saleId, lines: [{ lineId: await lineOf(bM.saleId), qty: 1, restock: false }], payMethods: [{ type: "STORE_CREDIT", amountSatang: 107_000 }], reasonCode: "OTHER", reason: "ขอเครดิตร้าน", idempotencyKey: `tx-${tag}-g14mbr` }));
+      return [[(await prisma.posSale.findUnique({ where: { id: bM.saleId } }))?.memberId === cust.id, /ต้องคืนเข้าบัตรใบเดิม/.test(x), await prisma.posSale.count({ where: { refSaleId: bM.saleId, docType: "REFUND" } }), await prisma.giftCard.count({ where: { tenantId: tid, kind: "STORE_CREDIT", ownerCustomerId: cust.id } })], [true, true, 0, 0]];
+    });
+    // ── N6: ผู้ซื้อขอใบกำกับเต็มรูป แต่บิลไม่มี VAT เพราะบัตร NO_VAT จ่ายครบ ──
+    const nB1 = await prisma.posSale.count({ where: { tenantId: tid } });
+    let codeN6 = "";
+    const buyer = { kind: "JURISTIC", name: "บริษัท ผู้ซื้อ จำกัด", taxId: "0105566011111", branchCode: "00000", address: "1 ถ.ผู้ซื้อ", email: null, source: "MANUAL", requestedAt: new Date().toISOString() };
+    const xN6 = await sale2("g14ti", { lines: [std("ก", 107_000)], payMethods: [gcPay(Q.ti!, 107_000)], extra: { taxInvoice: buyer } }).then(() => "").catch((e: Any) => { codeN6 = e?.code ?? ""; return String(e?.message ?? e); });
+    const okN6 = await sale2("g14ti2", { lines: [std("ก", 107_000), std("ข", 107_000)], payMethods: [gcPay(Q.ti!, 107_000), { type: "CASH", amountSatang: 107_000 }], extra: { taxInvoice: buyer } }).then(async (b) => (await docsOf(b.saleId)).map((d: Any) => [d.grandTotal, d.vatAmount])).catch((e: Error) => e.message);
+    eq("G14.15", "N6: ขอใบกำกับภาษีเต็มรูป + บัตร NO_VAT จ่ายครบบิล (VAT บิล 0) ⇒ ปฏิเสธตอนชำระ (TAX_INVOICE_NO_VAT_CARD · ข้อความไทย) · ไม่มีบิล · ยอดบัตรเท่าเดิม · control: บิลผสมที่ยังมี VAT + ขอใบกำกับ ⇒ ขายได้ เอกสารของบิล 107,000/7,000", [codeN6, /ใบกำกับภาษี/.test(xN6), (await prisma.posSale.count({ where: { tenantId: tid } })) - nB1 - 1, (await card(Q.ti!.giftCardId))?.balanceSatang, okN6], ["TAX_INVOICE_NO_VAT_CARD", true, 0, 0, [[107_000, 7_000]]]);
+    // ── S3: เลือกทั้งหมด — จำนวนจากเซิร์ฟเวอร์ ──
+    await tryEq("G14.16", "S3: เลือกให้ทุกใบที่ยังไม่เลือก (CHARGE) ⇒ คำตอบบอก total = จำนวนที่ยังไม่เลือกจริงทั้งระบบ · decided + skipped = total · เหลือ 0 · kpi เป็น 0", async () => {
+      const n0 = await prisma.giftCard.count({ where: preWhere });
+      const r = await G.decidePreRegUseVat(gctx, ownerActor, { allUndecided: true, decision: "CHARGE", reason: "เลือกทั้งหมดที่ยังค้าง" });
+      return [[n0 >= 2, r.total, r.decided + r.skipped, await prisma.giftCard.count({ where: preWhere }), (await svc.list(gctx, { take: 1 })).kpi.preRegUndecided], [true, n0, n0, 0, 0]];
+    });
+    // ── รายงานภาษีขาย / ภ.พ.30 = สมุด ──
+    const r = await STR.salesTaxReport(ctx, M, { abbMode: "PER_BILL" });
+    const pp = await REP.pp30(ctx, M, { abbMode: "PER_BILL" });
+    const noOf = async (id: string) => (await prisma.posSale.findUnique({ where: { id } }))?.receiptNo;
+    const rowsOf = async (id: string) => { const no = await noOf(id); return r.rows.filter((x: Any) => x.docNo === no).map((x: Any) => x.vat); };
+    // ข้อจำกัดที่รู้ (บันทึก TAXOPT2 REVIEW-FIX · คำถามนักบัญชีข้อ 17): บิลที่มีรายการยกเว้น + ส่วนที่หักออก (มัดจำ/บัตร) — รายงานยกส่วนที่หักไปลดกลุ่มมีภาษีทั้งก้อน (กติกาเดิมของ rateGroupsOf ข้อ 3)
+    //   ⇒ ภาษีของแถวถูก (3,618 = สมุด) แต่ฐานแยกกลุ่มไม่ใช่สัดส่วน และข้อตรวจฐาน×อัตราติดธงแถวนั้น (เตือนให้คนดู ไม่เงียบ) — ไม่ได้แก้ในรอบนี้
+    const flagged = r.rows.filter((x: Any) => x.flag).map((x: Any) => x.docNo);
+    eq("G14.17", "S4 รายงานภาษีขาย/ภ.พ.30: บิลตัวอย่างผู้ตรวจ VAT 3,618 · สองใบ+เงินสด 9,813 · ส่วนลด 6,084 · จ่ายครบไม่มีแถว · ภาษีรวม = GL 2200 · ภ.พ.30 = รายงาน · แถวถูกธงมีเฉพาะบิลที่มีรายการยกเว้น (ข้อจำกัดที่รู้)", [await rowsOf(bR.saleId), await rowsOf(bT.saleId), await rowsOf(bD.saleId), await rowsOf(bF.saleId), r.total.vat === r.glVat, flagged, pp.output.total === r.total.vat], [[3_618], [9_813], [6_084], [], true, [await noOf(bR.saleId)], true]);
   }
 } catch (e) {
   chk("FATAL", "ชุดทดสอบล้มกลางทาง", false, "no throw", e instanceof Error ? `${e.message}\n${e.stack?.split("\n").slice(0, 6).join("\n")}` : String(e));

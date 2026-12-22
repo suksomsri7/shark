@@ -209,7 +209,7 @@ export async function bridgePosSalePaid(
     // POS P1.13 ▸ R2: บิลที่มีผู้ซื้อขอใบกำกับเต็มรูป → เอกสาร TAX_INVOICE แทน ABB (GL เดิม) ◂
     ...(buyer ? { buyer: { kind: buyer.kind, name: buyer.name, taxId: buyer.taxId ?? "" /* ACC T2.11: ไม่มีเลข = "" ◂ */, branchCode: buyer.branchCode, address: buyer.address, email: buyer.email } } : {}),
     ...(depositUse ? { depositVatSatang: depositUse.vatSatang, depositGrossSatang: depositUse.satang } : {}), // POS P2.9b ▸ R5 มติ 1 15 ◂
-    ...(svTender && svTender.grossSatang > 0 ? { storedValueVatSatang: svTender.vatSatang, storedValueGrossSatang: svTender.grossSatang } : {}), // TAXOPT F1 ◂
+    ...(svTender && svTender.grossSatang > 0 ? { storedValueVatSatang: svTender.vatSatang, storedValueGrossSatang: svTender.grossSatang, ...(svTender.noVatSatang > 0 ? { storedValueNoVatSatang: svTender.noVatSatang } : {}) } : {}), // TAXOPT F1 ◂ · TAXOPT2 ◂
   })); // POS P3.6 ◂
   if (buyer && res.fullTaxInvoice && res.docId) await recordPayTimeTaxInvoice(sale, res.docId);
   // follow-up 3: มีผู้ซื้อแต่สมุดออกใบเต็มรูปไม่ได้ตอนลงบัญชี (ไม่ผูก/ไม่จด VAT/ปิดใบอย่างย่อ/ไม่มีเลขภาษี) — เส้นเดิมทำงานแล้ว · เตือน ops (ไม่มีข้อมูลผู้ซื้อ)

@@ -128,7 +128,7 @@ const use = defineMemberOp({
   path: "/giftcards/{number}/use",
   kind: "write",
   action: "member.giftcard.sell",
-  summary: "Charge a sale to a gift card. The PIN is required and too many wrong tries lock the card for a while. What is booked depends on the card's type, fixed when it was sold (`vatTiming`): a money-value card (MONEY_VALUE) is booked with output VAT at use when the shop's book is VAT registered, but no tax invoice is issued by this call - the calling system must issue the tax invoice for the sale itself; a specified-service card (SPECIFIED_SERVICE) already carried output VAT and its tax invoice when it was sold, so the use books no VAT and needs no second tax invoice. For a sale made in SHARK POS, pay with the gift card as a tender at the register instead.",
+  summary: "Charge a sale to a gift card. The PIN is required and too many wrong tries lock the card for a while. What is booked depends on the card's type, fixed when it was sold (`vatTiming`): a money-value card (MONEY_VALUE) is booked with output VAT at use when the shop's book is VAT registered, but no tax invoice is issued by this call - the calling system must issue the tax invoice for the sale itself; a specified-service card (SPECIFIED_SERVICE) already carried output VAT and its tax invoice when it was sold, so the use books no VAT and needs no second tax invoice. A specified-service card sold while the book was not VAT registered and used after it registered is refused (409) until the owner chooses, per card, whether its use carries VAT (`giftcards.preRegVat`): CHARGE books it like a money-value card, NO_VAT books the full amount as revenue without output VAT. For a sale made in SHARK POS, pay with the gift card as a tender at the register instead.",
   label: "ตัดยอดจากบัตรกำนัล",
   input: z
     .object({
@@ -248,6 +248,11 @@ const settingsSet = defineMemberOp({
   action: "member.giftcard.manage",
   summary: "Change gift card settings. Send only what you want to move. Cards already sold keep the expiry they were sold with.",
   label: "บันทึกการตั้งค่าบัตรกำนัล",
+  // TAXOPT2 งาน 4 ▸ ผู้ช่วย/MCP: ข้อเสนอให้คนยืนยัน (การ์ดบอกชนิดบัตร ก่อน → หลัง) ◂
+  tool: {
+    name: "member_giftcards_settings_set",
+    hint: "Use when the owner asks to change gift card settings, e.g. the type of card sold for VAT (vatTiming). Read the current settings first and say what changes. Always confirmed by a human.",
+  },
   input: z
     .object({
       enabled: z.boolean().optional(),
@@ -275,4 +280,41 @@ const settingsSet = defineMemberOp({
   },
 });
 
-export const GIFTCARDS_OPS: ApiOp[] = [list, sell, balance, use, reload, transfer, suspend, settingsGet, settingsSet];
+// TAXOPT2 งาน 4 ▸ การเลือกการคิด VAT ของบัตรแลกบริการที่ขายก่อนจด VAT (ตัวเดียวกับหน้ารายการบัตร) ◂
+const preRegVat = defineMemberOp({
+  id: "giftcards.preRegVat",
+  method: "POST",
+  path: "/giftcards/pre-registration-vat",
+  kind: "write",
+  action: "member.giftcard.manage",
+  summary:
+    "Choose, for a specified-service card sold while the shop's book was not VAT registered, whether its use now carries VAT: CHARGE (VAT at use, like a money-value card) or NO_VAT (the service was fully paid before registration; the full amount is revenue without output VAT and the card's share is left out of the bill's tax invoice). Until chosen, such a card cannot be used at a VAT-registered point of sale. Send `number` for one card or `allUndecided: true` for every card still waiting. A reason of at least 5 characters is required and kept in the audit log under the person behind the key or the person who confirmed. A choice can be changed only while the card has not been used at a VAT-registered point of sale under it. NO_VAT is accepted only for a card whose sale was posted, at the time of sale, to a linked book that was not VAT registered (otherwise only CHARGE; with `allUndecided` such cards are skipped), and a NO_VAT card can then only be used at points of sale of the book that sold it. The answer gives `total` (cards matched on the server), `decided` and `skipped`. Not confirmed by a Revenue Department ruling - check with the shop's accountant.",
+  label: "เลือกการคิด VAT ของบัตรแลกบริการที่ขายก่อนจด VAT",
+  tool: {
+    name: "member_giftcards_prereg_vat",
+    hint: "Use when the owner says whether a service gift card sold before VAT registration should carry VAT when used. Always confirmed by a human; say the rule is unconfirmed and should be checked with the accountant.",
+  },
+  input: z
+    .object({
+      number: z.string().trim().min(1).max(40).optional().describe("Card number (GC-… or the digits). Leave out with allUndecided."),
+      allUndecided: z.boolean().optional().describe("True = every such card of this shop that has no choice yet."),
+      decision: z.enum(["CHARGE", "NO_VAT"]),
+      reason: z.string().trim().min(5).max(500).describe("Why. At least 5 characters. Kept in the audit log."),
+    })
+    .strict(),
+  test: "M2.6-S20.1", // TAXOPT2 REVIEW-FIX N10 ▸ test id ของตัวเอง (รูป M<x>.<y>-S… ตามกติกาทะเบียนสมาชิก M1.11-S1.1/M2.10-S1.1 · ข้อสอบ: scripts/qc-account-api-taxopt2.mts ข้อ M2.6-S20.1 + TAXOPT2-M4 M5 M7–M9 · ทางเข้า scripts/qc-member-taxopt2.mts) — เดิมยืม M2.10-S1.1 ◂
+  async handler({ actor, input }) {
+    if (!!input.number === (input.allUndecided === true)) throw new giftcard.GiftCardInputError("ส่ง number ของบัตรหนึ่งใบ หรือ allUndecided: true อย่างใดอย่างหนึ่ง");
+    const b = await loyaltyCtx(actor);
+    return jsonSafe(
+      await giftcard.decidePreRegUseVat(giftCardCtx(b), memberActorOf(actor), {
+        ...(input.number ? { number: input.number } : {}),
+        allUndecided: input.allUndecided === true,
+        decision: input.decision,
+        reason: input.reason,
+      }),
+    );
+  },
+});
+
+export const GIFTCARDS_OPS: ApiOp[] = [list, sell, balance, use, reload, transfer, suspend, settingsGet, settingsSet, preRegVat];

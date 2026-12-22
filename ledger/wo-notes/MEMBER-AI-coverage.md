@@ -5,12 +5,12 @@
 
 ## สรุป
 
-- คำสั่งทั้งหมด **212**
-- เปิดเป็นเครื่องมือของตัวเอง **142** — อ่าน 71 · เขียน (ข้อเสนอ) 66 · ยืนยันสองชั้น 5
+- คำสั่งทั้งหมด **213**
+- เปิดเป็นเครื่องมือของตัวเอง **144** — อ่าน 71 · เขียน (ข้อเสนอ) 68 · ยืนยันสองชั้น 5
 - ใช้ผ่านเครื่องมืออื่น **5**
-- ไม่เปิด (มีเหตุผล) **65** — test 1 · dup_summary 1 · people_export 1 · layout 5 · policy_text 3 · access 3 · pdpa 4 · beacon 1 · customer_only 1 · document_flow 1 · checkout 4 · dup_voucher_issue 2 · giftcard_lane 7 · bulk_send 1 · dup_source_report 1 · dup_report_csv 1 · settings_blob 1 · credentials 3 · developer 6 · public_lane 4 · customer_lane 14
+- ไม่เปิด (มีเหตุผล) **64** — test 1 · dup_summary 1 · people_export 1 · layout 5 · policy_text 3 · access 3 · pdpa 4 · beacon 1 · customer_only 1 · document_flow 1 · checkout 4 · dup_voucher_issue 2 · giftcard_lane 6 · bulk_send 1 · dup_source_report 1 · dup_report_csv 1 · settings_blob 1 · credentials 3 · developer 6 · public_lane 4 · customer_lane 14
 - ยังไม่ตัดสิน **0**
-- สกิล: `members` 62 · `members_loyalty` 21 · `members_offers` 16 · `members_marketing` 19 · `members_setup` 19 · `members_records` 13
+- สกิล: `members` 64 · `members_loyalty` 21 · `members_offers` 16 · `members_marketing` 19 · `members_setup` 19 · `members_records` 13
 
 ## เหตุผลที่ไม่เปิด
 
@@ -34,7 +34,7 @@
 - `layout` — จัดลำดับ/ลบหมวด/แทนตัวเลือกทั้งชุดบนหน้าจัดฟอร์ม (ลากวาง) — งานจัดหน้าจอที่ต้องเห็นผลทันที
 - `settings_blob` — ตั้งค่ารวมทั้งระบบในก้อนเดียว (ปนค่าบัตรกำนัลและรอบส่งรายงาน) — แต่ละเรื่องมีเครื่องมือของตัวเอง (review_settings_set · referral_program_set · notification_settings_set · member_point_settings_set)
 - `beacon` — ตัวนับการเปิดลิงก์สมัคร (หน้าสมัครเรียกเอง) — ไม่ใช่คำสั่งของคน
-- `giftcard_lane` — บัตรกำนัล (ขายแล้วถือเป็นเงินรับล่วงหน้า · ภาษีตอนขาย/ตอนใช้) — การตัดสินและเครื่องมืออยู่ในงานของเลนภาษีบัตรกำนัล (wip/acc-tax-options-2) · ขาย/เช็กยอดมีเครื่องมือแล้ว
+- `giftcard_lane` — บัตรกำนัล (ขายแล้วถือเป็นเงินรับล่วงหน้า · ภาษีตอนขาย/ตอนใช้) — งานตัดยอด/เติม/โอน/ระงับบัตรทำที่หน้าจอหรือจุดขาย (มี PIN · เงินจริง) · ขาย/เช็กยอด + ตั้งค่าบัตร + การเลือกการคิด VAT ของบัตรที่ขายก่อนจด VAT มีเครื่องมือแล้ว (ข้อเสนอให้คนยืนยัน — เลนภาษีบัตรกำนัล TAXOPT2)
 - op ที่ขึ้นต้น `giftcards.` และยังไม่มี tool → `giftcard_lane`
 
 ## ตาราง
@@ -166,7 +166,8 @@
 | `giftcards.transfer` | POST `/giftcards/{number}/transfer` | write | ไม่เปิด · `giftcard_lane` |
 | `giftcards.suspend` | POST `/giftcards/{number}/suspend` | write | ไม่เปิด · `giftcard_lane` |
 | `giftcards.settings.get` | GET `/giftcards/settings` | read | ไม่เปิด · `giftcard_lane` |
-| `giftcards.settings.set` | PUT `/giftcards/settings` | write | ไม่เปิด · `giftcard_lane` |
+| `giftcards.settings.set` | PUT `/giftcards/settings` | write | `member_giftcards_settings_set` (members) · เขียน — ข้อเสนอให้คนยืนยัน |
+| `giftcards.preRegVat` | POST `/giftcards/pre-registration-vat` | write | `member_giftcards_prereg_vat` (members) · เขียน — ข้อเสนอให้คนยืนยัน |
 | `members.summary` | GET `/members/{id}/summary` | read | `member_summary` (members) · อ่าน — ทำทันที |
 | `members.recommendOffer` | GET `/members/{id}/recommend-offer` | read | `member_recommend_offer` (members) · อ่าน — ทำทันที |
 | `members.history` | GET `/members/{id}/history` | read | `member_history` (members) · อ่าน — ทำทันที |

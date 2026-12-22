@@ -51,3 +51,25 @@ export function prepaidVatOnRestore(s: PrepaidCardVatState, satang: number): num
 export function prepaidVatLeft(s: Pick<PrepaidCardVatState, "saleVatSatang" | "releasedVatSatang">): number {
   return Math.max(0, Math.max(0, s.saleVatSatang) - s.releasedVatSatang);
 }
+
+/**
+ * TAXOPT2 REVIEW-FIX S4 ▸ ส่วนของ VAT บิลที่ตกกับแถวชำระที่ "ไม่คิด VAT ตอนใช้" (บัตรแลกบริการที่ขายก่อนจด VAT · เจ้าของเลือก NO_VAT) —
+ *   ตามสัดส่วนของบิลจริง: ส่วน = VAT ของบิล × ยอดที่บัตรจ่าย ÷ ยอดบิล (บิลที่มีรายการยกเว้น/0%/เก็บแทน VAT ของบิลน้อยกว่า 7/107 ของยอด ⇒ ส่วนของบัตรน้อยลงตาม)
+ *   ปัดครึ่งขึ้นจาก "ยอดสะสม" ของแถวตามลำดับ (ส่วนของแถว = เป้าสะสม − ที่ให้ไปแล้ว ⇒ ไม่มีเศษหาย) · แถวที่ทำให้ยอดสะสมครบยอดบิล = รับเศษที่เหลือ (Σ = VAT บิลพอดี ⇒ VAT บิล 0)
+ *   ยอดสะสมเกินยอดบิล (แถวบัตรจ่ายทิปด้วย) = นับแค่ยอดบิล · VAT บิล/ยอดบิล ≤ 0 = 0 ทุกแถว
+ *   เฉลยมือ: บิล 207,000 (ยกเว้น 100,000 + มาตรฐาน 107,000 ⇒ VAT 7,000) บัตร 100,000 ⇒ 7,000 × 100,000 ÷ 207,000 = 3,381.64 → 3,382 ◂
+ */
+export function proRataVatShares(billVatSatang: number, billGrossSatang: number, tenderSatang: readonly number[]): number[] {
+  const V = Math.max(0, Math.trunc(billVatSatang));
+  const G = Math.max(0, Math.trunc(billGrossSatang));
+  if (V === 0 || G === 0) return tenderSatang.map(() => 0);
+  let cum = 0;
+  let given = 0;
+  return tenderSatang.map((a) => {
+    cum = Math.min(G, cum + Math.max(0, Math.trunc(a)));
+    const target = cum >= G ? V : Math.min(V, mulDivHalfUpInt(V, cum, G));
+    const share = Math.max(0, target - given);
+    given += share;
+    return share;
+  });
+}

@@ -250,6 +250,8 @@ export type RegisterRefusalCode =
   | "GIFT_CARD_PIN"
   | "GIFT_CARD_LOCKED"
   | "GIFT_CARD_CHANGED"
+  | "GIFT_CARD_DECISION_REQUIRED" // TAXOPT2 ◂
+  | "TAX_INVOICE_NO_VAT_CARD" // TAXOPT2 REVIEW-FIX N6 ◂
   | "STORE_CREDIT_NOT_OWNER"
   // POS P2.9b ▸ R10: มัดจำเป็นวิธีชำระ — ไม่พบ (รวมสาขา/ร้านอื่น · ข้อความเดียว) · เป็นของสมาชิกคนอื่น · เกินคงเหลือ · ใช้หมด/คืนแล้ว ◂
   | "DEPOSIT_NOT_FOUND"
@@ -1077,6 +1079,8 @@ const REFUSAL_KEY: Readonly<Record<string, string>> = {
   GIFT_CARD_PIN: "errors.giftCardPin",
   GIFT_CARD_LOCKED: "errors.giftCardLocked",
   GIFT_CARD_CHANGED: "errors.giftCardChanged",
+  GIFT_CARD_DECISION_REQUIRED: "errors.giftCardDecisionRequired", // TAXOPT2 ◂
+  TAX_INVOICE_NO_VAT_CARD: "errors.taxInvoiceNoVatCard", // TAXOPT2 REVIEW-FIX N6 ◂
   STORE_CREDIT_NOT_OWNER: "errors.storeCreditNotOwner",
   // POS P2.9b ▸ R10 ◂
   DEPOSIT_NOT_FOUND: "errors.depositNotFound",

@@ -246,7 +246,7 @@ const SKILL_TABLE: Skill[] = [
     tools: [
       "account_tax_add_back", "account_set_tax_add_back", "account_tax_checks", "account_bad_debt", "account_write_off_bad_debt",
       "account_set_doubtful_allowance", "account_recover_bad_debt", "account_void_bad_debt_recovery", "account_set_stamp_duty_ref",
-      "account_books_retention", "account_compliance_values", "account_update_compliance_values", "account_update_tax_settings", "account_deferrals",
+      "account_books_retention", "account_compliance_values", "account_update_compliance_values", "account_update_tax_settings", "account_set_vat_rounding", "account_deferrals",
       "account_create_deferral", "account_recognize_deferrals", "account_cancel_deferral", "account_dorm_deposit_check", "account_points_outstanding",
     ],
     systems: ["ACCOUNT"],
@@ -386,6 +386,8 @@ const SKILL_TABLE: Skill[] = [
       // (ข) ชุดสอง M2.10 — เขียน (ผ่านการยืนยันของเจ้าของ)
       "member_points_credit", "member_stamps_add", "member_rewards_redeem",
       "member_vouchers_issue", "member_giftcards_sell",
+      // TAXOPT2 งาน 4 ▸ เขียน (ผ่านการยืนยันของเจ้าของ) — ชนิดบัตร (VAT) · การคิด VAT ของบัตรแลกบริการที่ขายก่อนจด VAT
+      "member_giftcards_settings_set", "member_giftcards_prereg_vat",
       // (ข) ชุดสาม M3.10 — อ่าน (สมาชิกรายคน · กลุ่ม · แคมเปญ · journey · รีวิว · แนะนำเพื่อน · รายงาน)
       "member_summary", "member_recommend_offer", "member_history",
       "segment_list", "segment_count", "campaign_list", "campaign_stats",

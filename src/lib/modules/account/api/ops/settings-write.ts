@@ -29,7 +29,7 @@ import { getDocSettings, saveDocSettings, setDocNextNo, createDocTag, docNumberi
 import { docTypeLabel } from "../../dashboard";
 import { NUMBERED_DOC_TYPES, TAG_COLORS, toSeqReset, type DocSettingsPatch } from "../../settings-schema";
 import { getPolicy, savePolicy, type PolicyPatch } from "../../policy";
-import { getSettings, saveSettings, type AccountSettingsView } from "../../service";
+import { getSettings, saveSettings, setVatRounding, type AccountSettingsView } from "../../service"; // TAXOPT2 ▸ setVatRounding ◂
 import {
   accountKeysOf,
   addRole,
@@ -849,6 +849,40 @@ const settingsTaxUpdate = defineOp({
   },
 });
 
+// ═══════════════════════════ TAXOPT2 งาน 4 ▸ วิธีปัด VAT ของสมุด (LINE | DOCUMENT) ═══════════════════════════
+// ตัวเดียวกับหน้าจอ (`saveVatRoundingAction` → `setVatRounding`): สิทธิ์ `account.settings.manage` · AuditLog `account.settings.vatRounding`
+// ผู้กด = คนจริงเบื้องหลัง (ผู้ออกคีย์ / ผู้ยืนยันข้อเสนอ — actorHumanId) · ส่งค่าเดิม = ไม่เปลี่ยน ไม่มี AuditLog (idempotent)
+export const VAT_ROUNDING_EFFECT_TH =
+  "มีผลกับเอกสารฝั่งขายที่สร้างหลังจากนี้ และร่างฝั่งขายเมื่อบันทึกครั้งถัดไป · เอกสารที่ออกแล้วไม่เปลี่ยน · ฝั่งซื้อ/ค่าใช้จ่าย หอพัก และบิล POS ใช้วิธีของตัวเองเสมอ · ไม่พบกฎว่าต้องปัดแบบใด — ถามนักบัญชีของร้านก่อนเปลี่ยน";
+export const VAT_ROUNDING_LABEL_TH: Record<"LINE" | "DOCUMENT", string> = { LINE: "ปัดต่อบรรทัด", DOCUMENT: "ปัดต่อเอกสาร" };
+
+const vatRoundingUpdate = defineOp({
+  id: "settings.vat-rounding.update",
+  method: "PATCH",
+  path: "/settings/vat-rounding",
+  kind: "write",
+  action: "account.settings.manage",
+  summary:
+    "Choose how output VAT is rounded on the sales documents of this book: LINE (default; VAT per line) or DOCUMENT (VAT per document and rate group, spread back to the lines). It applies to sales documents created afterwards and to sales drafts when they are next saved; issued documents never change; purchase/expense documents, dormitory bills and POS bills keep their own rounding. Sending the current value changes nothing. No rule was found either way - check with the shop's accountant. Recorded in the audit log under the person behind the key or the person who confirmed.",
+  label: "ตั้งวิธีปัด VAT ของเอกสารขาย",
+  input: z.object({ vatRounding: z.enum(["LINE", "DOCUMENT"]).describe("LINE = round VAT per line (default) · DOCUMENT = round per document and rate group.") }).strict(),
+  tool: {
+    name: "account_set_vat_rounding",
+    skill: "account_tax",
+    hint: "Use when the owner asks to round VAT per line or per document on sales documents. Read account_settings first (vatRounding) and say what changes. Proposed for confirmation.",
+  },
+  test: "TAXOPT2-A1",
+  async handler({ actor, input }) {
+    const ctx = ctxOf(actor);
+    // TAXOPT2 REVIEW-FIX N2 ▸ การตั้งค่าภาษีต้องมีผู้รับผิดชอบที่เป็นคน (กติกาเดียวกับการเลือกการคิด VAT ของบัตรกำนัล) — คีย์ที่ไม่รู้ผู้ออกคีย์ = ปฏิเสธ (เดิมเขียน AuditLog ผู้กด null) ◂
+    const humanId = actorHumanId(actor);
+    if (!humanId) throw new ApiError(403, "forbidden", "คีย์นี้ไม่มีผู้ออกคีย์ที่ระบุตัวได้ จึงเปลี่ยนวิธีปัด VAT ผ่าน API ไม่ได้ — การตั้งค่านี้ต้องมีผู้รับผิดชอบที่เป็นคน · ใช้คีย์ที่มีผู้ออกคีย์ หรือให้เจ้าของร้านตั้งที่หน้า ตั้งค่า › อัตราภาษีและกำหนดยื่น", "This key has no identifiable issuer, so it cannot change the VAT rounding setting. Use a key with a known issuer or change it on the settings page.");
+    const res = await setVatRounding(ctx, input.vatRounding, humanId);
+    if (!res.ok) throw invalid(res.reason);
+    return { vatRounding: input.vatRounding, changed: res.changed, effect_th: VAT_ROUNDING_EFFECT_TH };
+  },
+});
+
 // ═══════════════════════════ S6 คีย์ API (list เท่านั้น) ═══════════════════════════
 //
 // 🔴 ห้ามเพิ่ม POST /api-keys ที่นี่หรือที่ไหนก็ตาม — คีย์ที่ใช้สร้างคีย์อื่นได้ = ยกระดับสิทธิ์ตัวเอง
@@ -887,6 +921,7 @@ export const SETTINGS_WRITE_OPS: ApiOp[] = [
   settingsTagsCreate,
   settingsPolicyUpdate,
   settingsTaxUpdate,
+  vatRoundingUpdate, // TAXOPT2 ◂
   settingsPermissionsGet,
   settingsPermissionsAddRole,
   settingsPermissionsSaveRole,
