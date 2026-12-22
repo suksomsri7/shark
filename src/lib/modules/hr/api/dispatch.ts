@@ -72,5 +72,11 @@ export async function dispatch(method: ApiMethod, req: Request, params: { path?:
       return actor;
     },
   };
-  return coreDispatch(HR_OPS, method, req, params, cfg);
+  const res = await coreDispatch(HR_OPS, method, req, params, cfg);
+  // HRAPI-9 ▸ คำตอบที่เป็นเนื้อไฟล์ (เลขบัญชี/เลขบัตร) ห้ามค้างในแคชตัวกลางใด ๆ — ทั้งสำเร็จและปฏิเสธ (แบบเดียวกับ route ดาวน์โหลดของหน้าจอ) ◂
+  if (matchOpIn(HR_OPS, method, params.path ?? [])?.op.action === "hr.files.read") {
+    res.headers.set("Cache-Control", "no-store");
+    res.headers.set("X-Content-Type-Options", "nosniff");
+  }
+  return res;
 }

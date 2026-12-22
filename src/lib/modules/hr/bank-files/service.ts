@@ -34,6 +34,10 @@ import { printableAscii } from "./encode";
 type Ctx = { tenantId: string; systemId: string };
 export type BankViewer = { role: string; unitAccess: unknown; permissions: unknown; userId?: string | null };
 type Opts = { now?: Date };
+/** HRAPI-9 ▸ ลายนิ้วมือของข้อมูลที่คนเห็นตอนกดยืนยัน (`quoteBankFile`) — ไม่ตรงกับในธุรกรรม = STALE ไม่สร้างอะไร · หน้าจอไม่ส่ง = เดิมทุกอย่าง ◂ */
+type GenerateOpts = Opts & { expectDigest?: string };
+const STALE = Symbol("stale");
+const STALE_TH = "ข้อมูลเปลี่ยนไปหลังเสนอรายการนี้ ระบบจึงยังไม่ได้สร้างอะไร — เสนอใหม่อีกครั้ง";
 type Db = Prisma.TransactionClient;
 export type BankNo = { ok: false; code: "NO"; reason: string };
 export type BankFail = { ok: false; code: string; reason: string; employees?: { employeeId: string; name: string }[]; notIncluded?: NotIncludedDto[] };
@@ -385,7 +389,20 @@ export async function previewBankFile(ctx: Ctx, viewer: BankViewer, req: BankFil
   const p = await prepare(ctx, req, nowOf(opts));
   if (p.kind === "no") return NO();
   if (p.kind === "fail") return p.fail;
-  const { L, r, o } = p;
+  return previewOf(p);
+}
+// HRAPI-9 ▸ ตัวอย่าง (แยกจาก previewBankFile — เนื้อเดิม) + ข้อมูลรอบ + ลายนิ้วมือของทุกอย่างที่ลงไฟล์ (รอบ · ยอด · เลขบัญชีเต็ม · บัญชีต้นทาง · ตัวเลือก) ให้การ์ดยืนยันของ API ◂
+type Ready = Extract<Prepared, { kind: "ok" }>;
+const digestOf = ({ L, o }: Ready): string => createHash("sha256").update(JSON.stringify([L.run, L.payees, [...L.missing].sort(), L.profile, L.formatsEnabled, o])).digest("hex");
+export type BankQuote = PreviewDto & { periodKey: string; runStatus: string; effectiveDate: string; digest: string };
+export async function quoteBankFile(ctx: Ctx, viewer: BankViewer, req: BankFileRequest, opts?: Opts): Promise<BankQuote | BankFail> {
+  if (!(await gate(ctx, viewer))) return NO();
+  const p = await prepare(ctx, req, nowOf(opts));
+  if (p.kind === "no") return NO();
+  if (p.kind === "fail") return p.fail;
+  return { ...previewOf(p), periodKey: p.L.run.periodKey, runStatus: p.L.run.status, effectiveDate: String(p.o.effectiveDate), digest: digestOf(p) };
+}
+function previewOf({ L, r, o }: Ready): PreviewDto {
   return {
     ok: true,
     itemCount: r.itemCount,
@@ -399,11 +416,12 @@ export async function previewBankFile(ctx: Ctx, viewer: BankViewer, req: BankFil
 }
 
 export type GenerateOk = { ok: true; fileId: string; fileName: string; contentType: string; bytes: Uint8Array; itemCount: number; totalSatang: number; notIncluded: NotIncludedDto[]; warnings: WarningDto[]; untested: boolean };
-export async function generateBankFile(ctx: Ctx, viewer: BankViewer, req: BankFileRequest, opts?: Opts): Promise<GenerateOk | BankFail> {
+export async function generateBankFile(ctx: Ctx, viewer: BankViewer, req: BankFileRequest, opts?: GenerateOpts): Promise<GenerateOk | BankFail> {
   const m = await gate(ctx, viewer);
   if (!m) return NO();
   const now = nowOf(opts);
-  const p = await prepare(ctx, req, now, async (tx, q) => {
+  const p: Awaited<ReturnType<typeof prepare>> = await prepare(ctx, req, now, async (tx, q) => {
+    if (opts?.expectDigest !== undefined && digestOf(q) !== opts.expectDigest) throw STALE; // HRAPI-9 ◂
     const row = await tx.hrBankFile.create({
       data: {
         tenantId: ctx.tenantId,
@@ -424,6 +442,9 @@ export async function generateBankFile(ctx: Ctx, viewer: BankViewer, req: BankFi
       select: { id: true },
     });
     return row.id;
+  }).catch((e: unknown) => {
+    if (e === STALE) return { kind: "fail" as const, fail: { ok: false as const, code: "STALE", reason: STALE_TH } }; // HRAPI-9 ◂
+    throw e;
   });
   if (p.kind === "no") return NO();
   if (p.kind === "fail") return p.fail;

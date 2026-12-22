@@ -28,6 +28,7 @@ import {
   yearTotals,
   type SalaryCertContent,
   type SlipLine,
+  type SlipPurpose,
   type SlipState,
   type SlipTextKey,
   type YearRow,
@@ -423,61 +424,96 @@ async function latestIssued(tx: Db, ctx: Ctx, employeeId: string, now: Date): Pr
   return item ? { run, item: item as unknown as Record<string, unknown> } : null;
 }
 
-/** ออกหนังสือรับรอง — จากคำขอ ({requestId}) หรือออกตรง ({employeeId, purpose}) · ลำดับล็อก: advisory (ระบบ, พนักงาน) → แถวคำขอ FOR UPDATE →
- *  สลิปล่าสุด (รอบ FOR SHARE) → ข้อมูลผู้จ่ายเงิน → reserveSeq (ล็อกสุดท้าย) → เขียนแถวของตัวเอง · ปฏิเสธก่อน reserveSeq เสมอ (ไม่กินเลข) */
-export async function issueSalaryCertificate(ctx: Ctx, viewer: PayslipViewer, input: { requestId?: unknown; employeeId?: unknown; purpose?: unknown }, opts?: Opts): Promise<IssueOk | Refusal> {
-  const m = await certGate(ctx, viewer);
-  if (!m) return NO();
+// HRAPI-9 ▸ การตรวจก่อนออกใบ (ย้ายจาก issueSalaryCertificate ทั้งท่อน ลำดับ/ข้อความเดิม) — ใช้ร่วมกับ quoteSalaryCertificate: การ์ดยืนยันตัดสินด้วยกติกาเดียวกับตอนออกจริง ◂
+type CertAsk = { requestId: string; employeeId: string; purpose: SlipPurpose };
+async function certAsk(db: Db, ctx: Ctx, input: unknown): Promise<CertAsk | Refusal> {
   const q = obj(input);
   const requestId = str(q.requestId);
-  const now = nowOf(opts);
-  const db = tenantDb(ctx) as unknown as Db;
-  let employeeId: string;
-  let purpose: string;
   if (requestId) {
     if (!ID_RE.test(requestId)) return NO();
     const r = await db.hrSalaryCertificate.findFirst({ where: { id: requestId, tenantId: ctx.tenantId, systemId: ctx.systemId }, select: { employeeId: true, purpose: true } });
-    if (!r) return NO();
-    employeeId = r.employeeId;
-    purpose = r.purpose;
-  } else {
-    employeeId = str(q.employeeId);
-    if (!ID_RE.test(employeeId)) return NO();
-    if (!isSlipPurpose(q.purpose)) return refuse("PURPOSE", "purpose");
-    purpose = q.purpose;
+    return r ? { requestId, employeeId: r.employeeId, purpose: r.purpose as SlipPurpose } : NO();
   }
+  const employeeId = str(q.employeeId);
+  if (!ID_RE.test(employeeId)) return NO();
+  if (!isSlipPurpose(q.purpose)) return refuse("PURPOSE", "purpose");
+  return { requestId, employeeId, purpose: q.purpose };
+}
+type EmpForCert = { id: string; name: string; position: string | null; startDate: Date | null; endDate: Date | null; active: boolean; employmentStatus: string; linkedUserId: string | null };
+type CertReady = { ok: true; emp: EmpForCert; open: { id: string; status: string; requestedById: string | null } | null; src: NonNullable<Awaited<ReturnType<typeof latestIssued>>>; base: SlipLine; dup: { id: string; docNo: string } | undefined; prof: { employerName: string; employerAddress: string | null; signerName: string } | null };
+/** ในธุรกรรมที่ถือล็อกพนักงานแล้ว (lockEmp) — ใบเดิมที่ใช้ได้ = `dup` (ไม่ตรวจข้อมูลผู้จ่ายเงิน เหมือนเดิม) */
+async function certReadyInTx(tx: Db, ctx: Ctx, m: Member, { requestId, employeeId, purpose }: CertAsk, now: Date): Promise<CertReady | Refusal> {
+  const emp = await tx.hrEmployee.findFirst({ where: { id: employeeId, tenantId: ctx.tenantId, systemId: ctx.systemId }, select: { id: true, name: true, position: true, startDate: true, endDate: true, active: true, employmentStatus: true, linkedUserId: true } });
+  if (!emp) return NO();
+  if (m.role !== "OWNER" && emp.linkedUserId && emp.linkedUserId === m.userId) return refuse("OWN", "own");
+  // fix round 2 (ruling D): คำขอที่รออยู่ของพนักงานคนนี้ — ทางคำขอ = แถวที่ระบุ · ทางออกตรง = คำขอที่รออยู่ (ถ้ามี) ถูกปิดในธุรกรรมเดียวกัน
+  const reqRows = requestId
+    ? await tx.$queryRaw<{ id: string; status: string; requestedById: string | null }[]>`SELECT "id", "status", "requestedById" FROM "HrSalaryCertificate" WHERE "id" = ${requestId} AND "tenantId" = ${ctx.tenantId} AND "systemId" = ${ctx.systemId} FOR UPDATE`
+    : // fix round 3 (MINOR-1): ออกตรงปิดได้เฉพาะคำขอที่วัตถุประสงค์ตรงกัน — คำขอวัตถุประสงค์อื่นค้างไว้ไม่แตะ (อนุมัติภายหลังเป็นใบของตัวเองได้)
+      await tx.$queryRaw<{ id: string; status: string; requestedById: string | null }[]>`SELECT "id", "status", "requestedById" FROM "HrSalaryCertificate" WHERE "tenantId" = ${ctx.tenantId} AND "systemId" = ${ctx.systemId} AND "employeeId" = ${emp.id} AND "status" = 'REQUESTED' AND "purpose" = ${purpose} ORDER BY "id" FOR UPDATE`;
+  if (requestId && reqRows[0]?.status !== "REQUESTED") return refuse("NOT_DECIDABLE", "notDecidable");
+  const open = reqRows.find((r) => r.status === "REQUESTED") ?? null;
+  const src = await latestIssued(tx, ctx, emp.id, now);
+  if (!src) return refuse("CERT_NO_SLIP", "certNoSlip");
+  const v = slipView({ engineVersion: src.run.engineVersion, item: src.item });
+  if (!v.ok) return refuse("SLIP_DATA", "slipData");
+  const base = v.earnings.find((l) => l.code === "BASE");
+  if (!base || base.amountSatang <= 0) return refuse("CERT_NO_BASE", "certNoBase");
+  // fix round 2 (ruling C): ใบที่ยังใช้ได้ (ISSUED · ไม่ถูกยกเลิก) ของพนักงานคนเดิม อ้างรอบเดิม วัตถุประสงค์เดิม = คืนใบเดิม ไม่ออกเลขใหม่ (กดซ้ำ/ส่งซ้ำ)
+  // fix round 3 (MINOR-2): ล็อกแถวใบเดิม FOR UPDATE แล้วตรวจซ้ำว่ายังใช้ได้ — ยกเลิกที่เพิ่ง commit = ไม่ใช่ใบเดิม (ออกใหม่) · ไม่คืน/ไม่ปิดคำขอไปที่ใบที่ถูกยกเลิก
+  //   ลำดับล็อก: advisory พนักงาน → คำขอ → รอบ (FOR SHARE) → แถวใบเดิม → reserveSeq · ยกเลิก/ดาวน์โหลดถือแค่แถวใบ (ไม่รออะไรต่อ) · กลับรายการไม่แตะแถวใบ ⇒ ไม่มีวงล็อก
+  const dup0 = (
+    await tx.$queryRaw<{ id: string; docNo: string }[]>`
+      SELECT "id", "docNo" FROM "HrSalaryCertificate"
+      WHERE "tenantId" = ${ctx.tenantId} AND "systemId" = ${ctx.systemId} AND "employeeId" = ${emp.id} AND "status" = 'ISSUED' AND "voidedAt" IS NULL
+        AND "purpose" = ${purpose} AND "contentJson"->'salary'->>'runId' = ${src.run.id}
+      ORDER BY "issuedAt" DESC, "id" DESC LIMIT 1 FOR UPDATE`
+  )[0];
+  const dup = dup0
+    ? (await tx.$queryRaw<{ id: string; docNo: string }[]>`SELECT "id", "docNo" FROM "HrSalaryCertificate" WHERE "id" = ${dup0.id} AND "status" = 'ISSUED' AND "voidedAt" IS NULL`)[0]
+    : undefined;
+  if (dup) return { ok: true, emp, open, src, base, dup, prof: null };
+  const prof = await tx.hrFilingProfile.findFirst({ where: { tenantId: ctx.tenantId, systemId: ctx.systemId }, select: { employerName: true, employerAddress: true, signerName: true } });
+  const employerName = cleanText(prof?.employerName);
+  const signerName = cleanText(prof?.signerName);
+  if (!employerName || !signerName) return refuse("PROFILE", "profile");
+  return { ok: true, emp, open, src, base, dup, prof: { employerName, employerAddress: prof?.employerAddress ?? null, signerName } };
+}
+/** ลายนิ้วมือของเนื้อหาที่จะลงใบ (พนักงาน · เงินเดือน/รอบต้นทาง · ผู้จ่าย · คำขอที่จะถูกปิด · ใบเดิมที่จะถูกคืน) */
+const readyDigest = (r: CertReady): string => sha256(canon([r.emp, r.base.amountSatang, r.src.run.id, r.src.run.periodKey, r.open?.id ?? null, r.dup?.id ?? null, r.prof]));
+export type SalaryCertQuote = { ok: true; employeeId: string; name: string; purpose: SlipPurpose; amountSatang: number; periodKey: string; existingDocNo: string | null; closesRequest: boolean; digest: string };
+/** เงินเดือนที่จะลงใบ (อ่านอย่างเดียว ไม่กินเลข) */
+export async function quoteSalaryCertificate(ctx: Ctx, viewer: PayslipViewer, input: { requestId?: unknown; employeeId?: unknown; purpose?: unknown }, opts?: Opts): Promise<SalaryCertQuote | Refusal> {
+  const m = await certGate(ctx, viewer);
+  if (!m) return NO();
+  const ask = await certAsk(tenantDb(ctx) as unknown as Db, ctx, input);
+  if ("ok" in ask) return ask;
+  return runTx(ctx, async (tx): Promise<SalaryCertQuote | Refusal> => {
+    await lockEmp(tx, ctx, ask.employeeId);
+    const r = await certReadyInTx(tx, ctx, m, ask, nowOf(opts));
+    if (!r.ok) return r;
+    return { ok: true, employeeId: r.emp.id, name: r.emp.name, purpose: ask.purpose, amountSatang: r.base.amountSatang, periodKey: r.src.run.periodKey, existingDocNo: r.dup?.docNo ?? null, closesRequest: !!r.open, digest: readyDigest(r) };
+  });
+}
+// ◂ HRAPI-9
+
+/** ออกหนังสือรับรอง — จากคำขอ ({requestId}) หรือออกตรง ({employeeId, purpose}) · ลำดับล็อก: advisory (ระบบ, พนักงาน) → แถวคำขอ FOR UPDATE →
+ *  สลิปล่าสุด (รอบ FOR SHARE) → ข้อมูลผู้จ่ายเงิน → reserveSeq (ล็อกสุดท้าย) → เขียนแถวของตัวเอง · ปฏิเสธก่อน reserveSeq เสมอ (ไม่กินเลข) */
+export async function issueSalaryCertificate(ctx: Ctx, viewer: PayslipViewer, input: { requestId?: unknown; employeeId?: unknown; purpose?: unknown }, opts?: Opts & { expectDigest?: string }): Promise<IssueOk | Refusal> {
+  const m = await certGate(ctx, viewer);
+  if (!m) return NO();
+  const now = nowOf(opts);
+  const ask = await certAsk(tenantDb(ctx) as unknown as Db, ctx, input); // HRAPI-9 ▸ แยกคำขอ/ออกตรง (ย้ายไป certAsk) ◂
+  if ("ok" in ask) return ask;
+  const { employeeId, purpose } = ask;
   const out = await runTx(ctx, async (tx): Promise<IssueTx | Refusal> => {
     await lockEmp(tx, ctx, employeeId);
-    const emp = await tx.hrEmployee.findFirst({ where: { id: employeeId, tenantId: ctx.tenantId, systemId: ctx.systemId }, select: { id: true, name: true, position: true, startDate: true, endDate: true, active: true, employmentStatus: true, linkedUserId: true } });
-    if (!emp) return NO();
-    if (m.role !== "OWNER" && emp.linkedUserId && emp.linkedUserId === m.userId) return refuse("OWN", "own");
-    // fix round 2 (ruling D): คำขอที่รออยู่ของพนักงานคนนี้ — ทางคำขอ = แถวที่ระบุ · ทางออกตรง = คำขอที่รออยู่ (ถ้ามี) ถูกปิดในธุรกรรมเดียวกัน
-    const reqRows = requestId
-      ? await tx.$queryRaw<{ id: string; status: string; requestedById: string | null }[]>`SELECT "id", "status", "requestedById" FROM "HrSalaryCertificate" WHERE "id" = ${requestId} AND "tenantId" = ${ctx.tenantId} AND "systemId" = ${ctx.systemId} FOR UPDATE`
-      : // fix round 3 (MINOR-1): ออกตรงปิดได้เฉพาะคำขอที่วัตถุประสงค์ตรงกัน — คำขอวัตถุประสงค์อื่นค้างไว้ไม่แตะ (อนุมัติภายหลังเป็นใบของตัวเองได้)
-        await tx.$queryRaw<{ id: string; status: string; requestedById: string | null }[]>`SELECT "id", "status", "requestedById" FROM "HrSalaryCertificate" WHERE "tenantId" = ${ctx.tenantId} AND "systemId" = ${ctx.systemId} AND "employeeId" = ${emp.id} AND "status" = 'REQUESTED' AND "purpose" = ${purpose} ORDER BY "id" FOR UPDATE`;
-    if (requestId && reqRows[0]?.status !== "REQUESTED") return refuse("NOT_DECIDABLE", "notDecidable");
-    const open = reqRows.find((r) => r.status === "REQUESTED") ?? null;
-    const src = await latestIssued(tx, ctx, emp.id, now);
-    if (!src) return refuse("CERT_NO_SLIP", "certNoSlip");
-    const v = slipView({ engineVersion: src.run.engineVersion, item: src.item });
-    if (!v.ok) return refuse("SLIP_DATA", "slipData");
-    const base = v.earnings.find((l) => l.code === "BASE");
-    if (!base || base.amountSatang <= 0) return refuse("CERT_NO_BASE", "certNoBase");
-    // fix round 2 (ruling C): ใบที่ยังใช้ได้ (ISSUED · ไม่ถูกยกเลิก) ของพนักงานคนเดิม อ้างรอบเดิม วัตถุประสงค์เดิม = คืนใบเดิม ไม่ออกเลขใหม่ (กดซ้ำ/ส่งซ้ำ)
-    // fix round 3 (MINOR-2): ล็อกแถวใบเดิม FOR UPDATE แล้วตรวจซ้ำว่ายังใช้ได้ — ยกเลิกที่เพิ่ง commit = ไม่ใช่ใบเดิม (ออกใหม่) · ไม่คืน/ไม่ปิดคำขอไปที่ใบที่ถูกยกเลิก
-    //   ลำดับล็อก: advisory พนักงาน → คำขอ → รอบ (FOR SHARE) → แถวใบเดิม → reserveSeq · ยกเลิก/ดาวน์โหลดถือแค่แถวใบ (ไม่รออะไรต่อ) · กลับรายการไม่แตะแถวใบ ⇒ ไม่มีวงล็อก
-    const dup0 = (
-      await tx.$queryRaw<{ id: string; docNo: string }[]>`
-        SELECT "id", "docNo" FROM "HrSalaryCertificate"
-        WHERE "tenantId" = ${ctx.tenantId} AND "systemId" = ${ctx.systemId} AND "employeeId" = ${emp.id} AND "status" = 'ISSUED' AND "voidedAt" IS NULL
-          AND "purpose" = ${purpose} AND "contentJson"->'salary'->>'runId' = ${src.run.id}
-        ORDER BY "issuedAt" DESC, "id" DESC LIMIT 1 FOR UPDATE`
-    )[0];
-    const dup = dup0
-      ? (await tx.$queryRaw<{ id: string; docNo: string }[]>`SELECT "id", "docNo" FROM "HrSalaryCertificate" WHERE "id" = ${dup0.id} AND "status" = 'ISSUED' AND "voidedAt" IS NULL`)[0]
-      : undefined;
-    if (dup) {
+    const r = await certReadyInTx(tx, ctx, m, ask, now); // HRAPI-9 ▸ ตรวจพนักงาน/คำขอ/สลิปล่าสุด/ใบเดิม/ข้อมูลผู้จ่าย (ย้ายไป certReadyInTx) ◂
+    if (!r.ok) return r;
+    if (opts?.expectDigest !== undefined && readyDigest(r) !== opts.expectDigest) return { ok: false, code: "STALE", reason: "ข้อมูลเปลี่ยนไปหลังเสนอรายการนี้ ระบบจึงยังไม่ได้ออกใบ — เสนอใหม่อีกครั้ง" }; // HRAPI-9 ◂
+    const { emp, open, src, base, dup } = r;
+    if (dup || !r.prof) {
+      if (!dup) return refuse("PROFILE", "profile");
       if (!open) return { ok: true, certId: dup.id, docNo: dup.docNo, audit: null };
       // คำขอที่รออยู่ = ได้ใบเดิมแล้ว ⇒ ปิดคำขอ (ผู้ตัดสิน = ผู้ออก · เนื้อหาชี้ไปใบเดิม) — อนุมัติซ้ำภายหลังไม่ได้อีก
       const u = await tx.hrSalaryCertificate.updateMany({
@@ -487,10 +523,7 @@ export async function issueSalaryCertificate(ctx: Ctx, viewer: PayslipViewer, in
       if (u.count !== 1) return refuse("NOT_DECIDABLE", "notDecidable");
       return { ok: true, certId: dup.id, docNo: dup.docNo, audit: { certId: dup.id, docNo: dup.docNo, requestedById: open.requestedById, requestId: open.id } };
     }
-    const prof = await tx.hrFilingProfile.findFirst({ where: { tenantId: ctx.tenantId, systemId: ctx.systemId }, select: { employerName: true, employerAddress: true, signerName: true } });
-    const employerName = cleanText(prof?.employerName);
-    const signerName = cleanText(prof?.signerName);
-    if (!employerName || !signerName) return refuse("PROFILE", "profile");
+    const { employerName, employerAddress, signerName } = r.prof;
     // เลขที่ — ตัวนับของเครื่องออกเลข (ระบบ HR · WHT_CERT · งวด HRSC:<ปี ค.ศ. ของวันออก เวลาไทย>) = ล็อกสุดท้าย
     const issueDate = bkkDayOf(now);
     const seq = await reserveSeq(tx, { tenantId: ctx.tenantId, systemId: ctx.systemId, docType: "WHT_CERT", prefix: "HRSC", periodKey: `HRSC:${issueDate.slice(0, 4)}`, startNo: 1 });
@@ -498,7 +531,7 @@ export async function issueSalaryCertificate(ctx: Ctx, viewer: PayslipViewer, in
       seq,
       issueDate,
       purpose,
-      employer: { name: employerName, address: cleanOrNull(prof?.employerAddress) },
+      employer: { name: employerName, address: cleanOrNull(employerAddress) },
       employee: { name: cleanText(emp.name), position: cleanOrNull(emp.position), startDate: dayOrNull(emp.startDate), endDate: dayOrNull(emp.endDate), active: emp.active && emp.employmentStatus !== "ENDED" },
       salary: { amountSatang: base.amountSatang, periodKey: src.run.periodKey, runId: src.run.id },
       signerName,

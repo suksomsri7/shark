@@ -479,8 +479,13 @@ const SKILL_TABLE: Skill[] = [
   {
     id: "hr_payroll",
     label: "งานบุคคล: เงินเดือน",
-    summary: "HR payroll: payslips and yearly payslip history of an employee (pay viewers only, every read is logged).",
-    tools: ["hr_payslips_history", "hr_payslips_get"],
+    summary: "HR payroll: payslips and yearly payslip history of an employee; make bank transfer files and tax or social security filing files, issue or void 50 Tawi and salary certificates (a human confirms). Pay viewers only, every read is logged.",
+    tools: ["hr_payslips_history", "hr_payslips_get",
+      // HRAPI-9 ▸ ไฟล์โอน · แบบยื่น · 50 ทวิ · หนังสือรับรองเงินเดือน (เสนอให้คนยืนยัน — ดาวน์โหลดไฟล์ไม่มีเครื่องมือ) ◂
+      "hr_bank_settings_get", "hr_bank_files_create", "hr_bank_profile_update", "hr_bank_presets_create", "hr_bank_presets_delete",
+      "hr_filings_create", "hr_filing_profile_update", "hr_tax_certs_list", "hr_tax_certs_create", "hr_tax_certs_create_bulk", "hr_tax_certs_void",
+      "hr_salary_certs_create", "hr_salary_certs_reject", "hr_salary_certs_void",
+    ],
     systems: ["HR"],
   },
   {

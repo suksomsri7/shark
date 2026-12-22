@@ -1,7 +1,7 @@
 # SHARK HR API
 
 Machine readable contract: `/api/v1/hr/openapi.json` (OpenAPI 3.1.0, no API key needed).
-Base URL: `https://shark.in.th/api/v1/hr` - contract version 1.1.0 - 50 operations.
+Base URL: `https://shark.in.th/api/v1/hr` - contract version 1.1.0 - 56 operations.
 Generated from the operation registry by `scripts/gen-hr-api-docs.mts`. Do not edit by hand: run the script.
 
 ## Who this is for
@@ -81,7 +81,7 @@ Branch on `error.code`, never on the message text. The list is shared by every S
 
 ### Read operations
 
-Safe to call at any time. No `Idempotency-Key`, nothing is written. Payslip and pay report reads are audited. 32 of the 50 operations.
+Safe to call at any time. No `Idempotency-Key`, nothing is written. Payslip and pay report reads are audited. 38 of the 56 operations.
 
 #### `units.list`
 
@@ -512,9 +512,88 @@ curl -sS -X GET "https://shark.in.th/api/v1/hr/settings/lifecycle/boards" \
   -H "Authorization: Bearer $SHARK_API_KEY"
 ```
 
+#### `bankSettings.get`
+
+**GET /payroll/bank-settings** - Settings of the salary transfer file: whether the shop's payer account is set (no account number), which bank formats are enabled, and the column presets with their ids. Audited. · scope: `hr.payrun.read` · read · MCP tool: `hr_bank_settings_get`
+
+No query parameters.
+
+```bash
+curl -sS -X GET "https://shark.in.th/api/v1/hr/payroll/bank-settings" \
+  -H "Authorization: Bearer $SHARK_API_KEY"
+```
+
+#### `taxCerts.list`
+
+**GET /payroll/tax-certs** - 50 Tawi certificates of one tax year, one row each: certId, employeeId, kind (ANNUAL, LEAVER), status (VALID, VOIDED), outdated = the pay figures changed after it was issued, issued and voided dates. No amounts, names or id numbers. truncated: true means there are more rows than returned; send employeeId or status. Audited. · scope: `hr.payrun.read` · read · report rate (30/min) · MCP tool: `hr_tax_certs_list`
+
+| Query | Type | Required | Rules |
+| --- | --- | --- | --- |
+| `taxYear` | integer | yes | Tax year (Gregorian), e.g. 2026. · min 2000 · max 2400 |
+| `employeeId` | string | no | Only this employee. · pattern `^[A-Za-z0-9_-]{1,64}$` |
+| `status` | enum("VALID", "VOIDED") | no | Only this status. Default all. |
+| `limit` | integer | no | Default 100, max 500. · min 1 · max 500 |
+
+```bash
+curl -sS -X GET "https://shark.in.th/api/v1/hr/payroll/tax-certs?taxYear=2026" \
+  -H "Authorization: Bearer $SHARK_API_KEY"
+```
+
+#### `bankFiles.download`
+
+**GET /payroll/bank-files/{fileId}/content** - Download a bank transfer file already made (fileId from GET /payroll/runs/{runId}/bank-files). 409 with hint code=EXPIRED after 7 days, code=CHANGED when the run or a bank account changed since, code=STATUS when the run was reversed, code=FORMAT_OFF when the owner turned the format off: make a new file. This does not mark the run paid as { filename, contentType, contentBase64, sha256, bytes }. The content is personal data (names with bank accounts, national ids or pay): store it safely. Files over 3 MB answer 422. Every download is audited and counted like the button on the screen. · scope: `hr.files.read` · read · report rate (30/min)
+
+Path parameters: `fileId` (required).
+
+No query parameters.
+
+```bash
+curl -sS -X GET "https://shark.in.th/api/v1/hr/payroll/bank-files/file_123/content" \
+  -H "Authorization: Bearer $SHARK_API_KEY"
+```
+
+#### `filings.download`
+
+**GET /payroll/filings/{fileId}/content** - Download a statutory filing file already made: PND1, PND1A or SSO110 (fileId from GET /payroll/filings). 409 with hint code=EXPIRED after 7 days, code=CHANGED when the figures or details changed since: make a new file as { filename, contentType, contentBase64, sha256, bytes }. The content is personal data (names with bank accounts, national ids or pay): store it safely. Files over 3 MB answer 422. Every download is audited and counted like the button on the screen. · scope: `hr.files.read` · read · report rate (30/min)
+
+Path parameters: `fileId` (required).
+
+No query parameters.
+
+```bash
+curl -sS -X GET "https://shark.in.th/api/v1/hr/payroll/filings/file_123/content" \
+  -H "Authorization: Bearer $SHARK_API_KEY"
+```
+
+#### `taxCerts.download`
+
+**GET /payroll/tax-certs/{certId}/pdf** - Download the PDF of an issued 50 Tawi certificate (certId from GET /payroll/tax-certs). A voided certificate answers 409 with hint code=VOIDED as { filename, contentType, contentBase64, sha256, bytes }. The content is personal data (names with bank accounts, national ids or pay): store it safely. Files over 3 MB answer 422. Every download is audited and counted like the button on the screen. · scope: `hr.files.read` · read · report rate (30/min)
+
+Path parameters: `certId` (required).
+
+No query parameters.
+
+```bash
+curl -sS -X GET "https://shark.in.th/api/v1/hr/payroll/tax-certs/cert_123/pdf" \
+  -H "Authorization: Bearer $SHARK_API_KEY"
+```
+
+#### `salaryCerts.download`
+
+**GET /payroll/salary-certs/{certId}/pdf** - Download the PDF of an issued salary certificate (certId from GET /payroll/salary-certs). A voided certificate answers 409 with hint code=VOIDED as { filename, contentType, contentBase64, sha256, bytes }. The content is personal data (names with bank accounts, national ids or pay): store it safely. Files over 3 MB answer 422. Every download is audited and counted like the button on the screen. · scope: `hr.files.read` · read · report rate (30/min)
+
+Path parameters: `certId` (required).
+
+No query parameters.
+
+```bash
+curl -sS -X GET "https://shark.in.th/api/v1/hr/payroll/salary-certs/cert_123/pdf" \
+  -H "Authorization: Bearer $SHARK_API_KEY"
+```
+
 ### Write operations
 
-`Idempotency-Key` is required and every success is written to the audit log with the key name. 18 of the 50 operations.
+`Idempotency-Key` is required and every success is written to the audit log with the key name. 18 of the 56 operations.
 
 #### `leaves.create`
 
@@ -905,6 +984,18 @@ These exist only as MCP / assistant tools. A proposal does nothing until a perso
 | `hr_leave_policies_set_paid` | `leavePolicies.setPaid` | `hr.settings.write` | two steps | Switch a leave type between paid and unpaid. Changes pay for leave in every month whose payroll is not approved yet. Refused when approved leave of this type falls in a month whose payroll is approved. |
 | `hr_ot_policy_update` | `otPolicy.put` | `hr.settings.write` | two steps | Set the shop-wide overtime request rules: how late and how far ahead a request may be filed, and the step paid overtime minutes are rounded down to (changes overtime pay not settled yet). Only the fields sent change. |
 | `hr_normal_minutes_update` | `normalMinutes.put` | `hr.settings.write` | two steps | Set the normal working minutes per day (60 to 720). It is the divisor of hourly pay: overtime, late and absence deductions of periods not approved yet change. Only the shop owner can confirm it. Work hours of open periods must be pulled again afterwards. |
+| `hr_bank_files_create` | `bankFiles.create` | `hr.payroll.pay` | two steps | Make a bank transfer file for one approved or paid payroll run. The file lists employees' bank accounts and net pay; employees without usable bank details are left out. It does not move money and does not mark the run paid. Formats: CSV or XLSX (any bank; optional presetId GENERIC, KTB_BUSINESS or a shop preset), KBANK_PCT, KTB_IPAY (only when the owner enabled them; not tested with a real bank, so acknowledgeUntested true is required). Making a file twice makes two files. The file expires after 7 days. |
+| `hr_bank_profile_update` | `bankProfile.update` | `hr.payroll.pay` | two steps | Change the shop's own payer bank account and the bank file formats that are enabled (owner only). Only the fields sent change. The confirmation card shows the account number to the owner; it is never returned to an API key. |
+| `hr_bank_presets_create` | `bankPresets.create` | `hr.payroll.pay` | one step | Save a column preset for CSV or XLSX salary transfer files, to match the template of the shop's bank. The name must be new in this HR system. There is no edit: delete it and create it again. |
+| `hr_bank_presets_delete` | `bankPresets.delete` | `hr.payroll.pay` | one step | Delete a column preset of the shop. Files already made with it are not affected. The built-in presets GENERIC and KTB_BUSINESS cannot be deleted. |
+| `hr_filings_create` | `filings.create` | `hr.payroll.write` | two steps | Make a statutory filing file from stored payroll figures: PND1 (withholding tax of one month, paid runs by actual pay date; period YYYY-MM), PND1A (withholding tax of a year; period YYYY) or SSO110 (social security of one approved or paid run; runId). It does not submit anything to the authority. Employees with missing data are left out and listed on the card. The file has national ids and expires after 7 days. |
+| `hr_filing_profile_update` | `filingProfile.update` | `hr.payroll.write` | two steps | Change the shop's payer details used in statutory filings, 50 Tawi certificates and salary certificates (owner only): tax id, branch, name, address, signer, social security account and file options. Only the fields sent change. Certificates already issued keep their old content; filing files already made can no longer be downloaded if a value inside them changed. |
+| `hr_tax_certs_create` | `taxCerts.create` | `hr.payroll.write` | two steps | Issue one withholding tax certificate (50 Tawi) for an employee and tax year from paid runs. kind ANNUAL works after the tax year has ended; LEAVER works for an employee whose employment ended in that year. One valid certificate per employee and year: void the old one first. It uses a document number that is never reused. |
+| `hr_tax_certs_create_bulk` | `taxCerts.createBulk` | `hr.payroll.write` | two steps | Issue the year-end 50 Tawi certificate for every employee with income in a finished tax year. People who already have a valid certificate, lack data or have only unpaid runs are skipped. Certificates are issued one person at a time, not all or nothing: if it stops midway the ones already issued stay, and proposing it again continues with the rest. |
+| `hr_tax_certs_void` | `taxCerts.void` | `hr.payroll.write` | two steps | Void one 50 Tawi certificate (owner only). It cannot be undone, the number is not reused, and the PDF can no longer be downloaded. A new certificate can be issued afterwards. |
+| `hr_salary_certs_create` | `salaryCerts.create` | `hr.payroll.write` | two steps | Issue a salary certificate that states an employee's monthly salary, from the latest issued payslip. Send requestId to approve the employee's request, or employeeId with purpose to issue one directly (a waiting request with the same purpose is closed by it). If a valid certificate for the same purpose and payroll run exists, that one is returned and no new number is used. |
+| `hr_salary_certs_reject` | `salaryCerts.reject` | `hr.payroll.write` | one step | Reject an employee's waiting request for a salary certificate. The screen records no reason, so none is accepted here. The employee can ask again. |
+| `hr_salary_certs_void` | `salaryCerts.void` | `hr.payroll.write` | two steps | Void an issued salary certificate (owner only). It cannot be undone, the number is not reused, and neither the shop nor the employee can download it any more. |
 
 ## Glossary (Thai <-> English HR terms)
 
