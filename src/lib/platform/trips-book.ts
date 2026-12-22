@@ -533,7 +533,7 @@ function lineVMs(items: PricedLike[], totals: TotalsLike, cat: BookCatalog, agen
   }
   if (agent.split) {
     if (totals.agentDiscountSatang !== undefined && totals.agentDiscountSatang !== agentDisc) return null; // บรรทัดกับยอดรวมไม่ตรงกัน ⇒ ไม่แสดงสรุป (ไม่ปั้นเลข)
-    if (agentDisc > 0) lines.push({ kind: "AGENT_DISCOUNT", label: agent.label ?? { text: null, fallback: false }, qty: 1, unitSatang: -agentDisc, amountSatang: -agentDisc, passThrough: false });
+    if (agentDisc > 0) lines.push({ kind: "AGENT_DISCOUNT", label: agent.label ?? { text: null, fallback: false }, qty: 1, unitSatang: -agentDisc, amountSatang: -agentDisc, passThrough: false, discountSatang: agentDisc });
   }
   const added = totals.vatSatang > 0 && totals.payableSatang > totals.grossSatang - totals.discountSatang - (totals.agentDiscountSatang ?? 0); // TRIPS A1.8a ▸ ส่วนลดจากคอมฯ ◂
   const diff = totals.payableSatang - sum;

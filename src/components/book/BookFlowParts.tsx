@@ -63,7 +63,7 @@ export function BookLines({ lines, locale }: { lines: BookLineVM[]; locale: Book
             <span lang={l.label.text ? shopLang(l.label, locale) : locale} className="min-w-0 break-words">
               {l.label.text ? t("summary.agentDiscount", { agent: l.label.text }) : t("summary.agentDiscountAnon")}
             </span>
-            <span className="shrink-0 font-medium tabular-nums">−{bookMoney(t, Math.abs(l.amountSatang))}</span>
+            <span className="shrink-0 font-medium tabular-nums">−{bookMoney(t, l.discountSatang ?? 0)}</span>
           </li>
         ) : (
         <li key={i} data-testid={`book-summary-line-${i}`} data-kind={l.kind} className="flex items-baseline justify-between gap-3 py-2 text-sm">

@@ -455,7 +455,7 @@ export type BookLiveaboardVM = {
 /** TRIPS L1.5a2 ▸ งวดของใบเสนอ (หน้าเรือ): dueLocal = วันครบตามเวลาร้าน · null = จ่ายตอนจอง ◂ */
 export type BookDueVM = { kind: "DEPOSIT" | "BALANCE"; amountSatang: number; dueLocal: string | null };
 export type BookLineKind = "SEAT" | "EXTRA" | "PICKUP" | "VAT" | "AGENT_DISCOUNT"; // TRIPS A1.8b ▸ AGENT_DISCOUNT = ส่วนลดจากคอมฯ ของลิงก์ (ยอดติดลบ · label.text = ชื่อเอเจนซี่เมื่อ showBrand · null ⇒ "ส่วนลดพิเศษ") ◂
-export type BookLineVM = { kind: BookLineKind; label: BookText; qty: number; unitSatang: number; amountSatang: number; passThrough: boolean };
+export type BookLineVM = { kind: BookLineKind; label: BookText; qty: number; unitSatang: number; amountSatang: number; passThrough: boolean; /** เฉพาะ AGENT_DISCOUNT: ยอดส่วนลดเป็นค่าบวก (จอใส่เครื่องหมายลบเอง ไม่คิดเลข) */ discountSatang?: number };
 export type BookVatNoteVM = "INCLUDED" | "ADDED" | "NONE";
 export type BookSummaryVM = {
   date: string;
