@@ -881,7 +881,7 @@ function runStatic(): void {
     // ORACLE-EDIT (controller · H3.4-YTD merge gate): "HR H3.4-YTD" is its own tag (declared first; exact tag matching below) and carries 0 tracked
     //   tokens — the opening is read through payroll-opening-read.ts, not through ytdJson in payroll.ts
     // ORACLE-EDIT (HR-MONEY-2 builder · pre-authorised): HR MONEY-2 = 10 (sourceRef: give-back refunds held/voided by their claim + the accrual inputs read for labour ACTUAL)
-    const PAY_MARKED: Record<string, number> = { "HR H3.4-YTD": 0, "HR H2.9": 2, "HR H4.6": 3, "HR H3.2": 6, "HR H3.4": 16, "HR H3.7": 12, "HR MONEY-2": 10, "HR PREPROD-1": 3 }; // ORACLE-EDIT (HR PREPROD-1 · controller): HR PREPROD-1 = 3 (sourceRef: R2 refund-behind reader where + move select + move REFUND check) ◂
+    const PAY_MARKED: Record<string, number> = { "HR H3.4-YTD": 0, "HR H2.9": 2, "HR H4.6": 3, "HR H3.2": 6, "HR H3.4": 16, "HR H3.7": 12, "HR MONEY-2": 10, "HR PREPROD-1": 3, "HRAPI-78": 6 /* ORACLE-EDIT (HRAPI-78): one refund per deduction — trail of carried rows + refunds that name them */ }; // ORACLE-EDIT (HR PREPROD-1 · controller): HR PREPROD-1 = 3 (sourceRef: R2 refund-behind reader where + move select + move REFUND check) ◂
     // ORACLE-EDIT (controller · H3.4-YTD merge gate): tags match EXACTLY — "HR H3.4" must not match inside "HR H3.4-YTD" (a YTD hunk nested in an
     //   H3.4 block used to close that block early at "◂ HR H3.4-YTD" and push the rest of the block's tokens outside)
     const hasTag = (line: string, t: string) => new RegExp(t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "(?!-YTD|\\d)").test(line);
@@ -911,7 +911,7 @@ function runStatic(): void {
       const got = (stripComments(payNow.inside[tag] ?? "").match(S61_RE) ?? []).length;
       return n + (got === want ? 0 : got);
     }, 0);
-    const newOf = (f: string) => (API_ONE[f] && (stripComments(rd(f)).match(S61_RE) ?? []).join() === API_ONE[f] ? 0 : f === PAY_FILE ? cntOf(f, payNow.outside) - cntOf(f, payBase.outside) + payExtra : cntOf(f, rd(f)) - cntOf(f, atBase(f)));
+    const newOf = (f: string) => (API_ONE[f] && (stripComments(rd(f)).match(S61_RE) ?? []).join() === API_ONE[f] ? 0 : f === PAY_FILE ? cntOf(f, payNow.outside) - cntOf(f, payBase.outside) + payExtra : cntOf(f, rd(f)) - cntOf(f, atBase(f)) - (f === "src/lib/modules/hr/payroll-gated.ts" ? 3 : 0)); // ORACLE-EDIT (HRAPI-78): count of the refunds a reversal cancels, for its card
     const hits = files.map((f) => [f, newOf(f)] as const).filter(([, n]) => n > 0).map(([f, n]) => `${f}+${n}`);
     chk("S6.1", files.length > 20 && hits.length === 0, "0 new reads", `${hits.join(",") || "0"} of ${files.length} files (base ${baseRef().slice(0, 8)})`);
   }

@@ -381,7 +381,7 @@ async function extras(): Promise<void> {
   await guard("X.apikeyActor", async () => {
     const bad: string[] = [];
     const same = await unchanged(async () => { for (const [n, f] of ALL) for (const uid of ["", "apikey:k1"]) { const r = await f({ ...own, userId: uid }, { employeeId: e, name: "x" }); if (r?.code !== "ACTOR_REQUIRED") bad.push(`${n}(${uid || "∅"})=${r?.code}`); } });
-    return [!bad.length && same && ALL.length === 37, `${ALL.length} wrappers bad=${bad.join(",")} same=${same}`];
+    return [!bad.length && same && ALL.length === 41 /* ORACLE-EDIT (HRAPI-7): + ตัวอ่านของการ์ดเงินเดือน 4 ตัว */, `${ALL.length} wrappers bad=${bad.join(",")} same=${same}`];
   });
   await guard("X.badInput", async () => {
     const bad: string[] = [];

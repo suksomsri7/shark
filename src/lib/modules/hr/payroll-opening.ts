@@ -18,7 +18,7 @@ import { OPENING_TEXT, isDay, openingMissing, parseOpening, ssoHigh, yearOk, typ
 
 type Ctx = { tenantId: string; systemId: string };
 type Db = Prisma.TransactionClient;
-type Opts = { now?: Date };
+type Opts = { now?: Date; /** HRAPI-8 ▸ ตรวจครบทุกข้อ (รวมใบ 50 ทวิ · rev · รอบซ้อน ใต้ล็อก) แล้วหยุดก่อนเขียน — ไม่ลงประวัติ ◂ */ dryRun?: boolean };
 export type OpeningViewer = FilingViewer;
 export type OpeningFail = { ok: false; code: OpeningCode; reason: string; employeeId?: string };
 export type OpeningState = "SET" | "MISSING" | "NOT_NEEDED";
@@ -166,7 +166,7 @@ const sameAsLive = (raw: Record<string, unknown>, o: LiveOpening | undefined): b
  * ใบ 50 ทวิ ที่ยังไม่ยกเลิก (CERT_ISSUED) → rev ที่เห็น (REV_CHANGED) → รอบที่จ่ายในช่วงยอดยกมา (OVERLAP) → ปิดแถวเดิม → แทรก rev ถัดไป → ประวัติ (ไม่มีบาท)
  * `value: null` = ล้าง (ปิดแถวเดิมอย่างเดียว · ต้องมีแถวที่มีผล rev = expectRev)
  */
-async function writeManyInTx(tx: Db, ctx: Ctx, g: Gate, taxYear: number, plans: { employeeId: string; value: OpeningInput | null; expectRev: number | null }[], now: Date, by: "ONE" | "BULK" | "CLEAR"): Promise<{ employeeId: string; rev: number }[]> {
+async function writeManyInTx(tx: Db, ctx: Ctx, g: Gate, taxYear: number, plans: { employeeId: string; value: OpeningInput | null; expectRev: number | null }[], now: Date, by: "ONE" | "BULK" | "CLEAR", dryRun = false /* HRAPI-8 ◂ */): Promise<{ employeeId: string; rev: number }[]> {
   const scope = { tenantId: ctx.tenantId, systemId: ctx.systemId };
   const ids = plans.map((p) => p.employeeId);
   const certs = await tx.hrTaxCertificate.findMany({ where: { ...scope, employeeId: { in: ids }, taxYear, voidedAt: null }, select: { employeeId: true }, orderBy: { employeeId: "asc" } });
@@ -186,6 +186,7 @@ async function writeManyInTx(tx: Db, ctx: Ctx, g: Gate, taxYear: number, plans: 
     });
     for (const p of plans) if (p.value && held.some((h) => h.employeeId === p.employeeId && bkkParts(h.run.payDate).dateStr <= p.value!.asOfDay)) throw new Refused(fail("OVERLAP", p.employeeId));
   }
+  if (dryRun) return plans.map((p) => ({ employeeId: p.employeeId, rev: p.expectRev ?? 0 })); // HRAPI-8 ◂
   const liveIds = all.filter((r) => !r.supersededAt).map((r) => r.id);
   if (liveIds.length) {
     const u = await tx.hrPayrollOpeningYtd.updateMany({ where: { ...scope, id: { in: liveIds }, supersededAt: null }, data: { supersededAt: now, supersededById: g.userId } });
@@ -225,7 +226,7 @@ async function refusedAudit(ctx: Ctx, g: Gate, f: OpeningFail): Promise<void> {
 }
 const pub = (f: OpeningFail, keepEmployee = false): OpeningFail => (keepEmployee && f.employeeId ? f : { ok: false, code: f.code, reason: f.reason });
 /** ธุรกรรมเดียว: ล็อก → เขียน · Refused ⇒ ย้อนทั้งหมด + ประวัติคำปฏิเสธ · หมดเวลา ⇒ BUSY */
-async function run<T>(ctx: Ctx, g: Gate, ids: string[], taxYear: number, fn: (tx: Db) => Promise<T>, keepEmployee: boolean): Promise<{ ok: true; v: T } | OpeningFail> {
+async function run<T>(ctx: Ctx, g: Gate, ids: string[], taxYear: number, fn: (tx: Db) => Promise<T>, keepEmployee: boolean, dryRun = false /* HRAPI-8 ◂ */): Promise<{ ok: true; v: T } | OpeningFail> {
   try {
     const v = await tenantDb(ctx).$transaction(async (t) => {
       const tx = t as unknown as Db;
@@ -235,7 +236,7 @@ async function run<T>(ctx: Ctx, g: Gate, ids: string[], taxYear: number, fn: (tx
     return { ok: true, v };
   } catch (e) {
     if (e instanceof Refused) {
-      await refusedAudit(ctx, g, e.f);
+      if (!dryRun) await refusedAudit(ctx, g, e.f); // HRAPI-8 ◂
       return pub(e.f, keepEmployee);
     }
     if (isBusy(e)) return fail("BUSY");
@@ -255,7 +256,7 @@ export async function saveOpeningYtd(ctx: Ctx, viewer: OpeningViewer, input: Sav
   const now = nowOf(opts);
   const p = planOf(raw, taxYear, bkkParts(now).dateStr, eg.get(employeeId) ?? null);
   if ("ok" in p) return pub(p);
-  const r = await run(ctx, g, [employeeId], taxYear, (tx) => writeManyInTx(tx, ctx, g, taxYear, [p], now, "ONE"), false);
+  const r = await run(ctx, g, [employeeId], taxYear, (tx) => writeManyInTx(tx, ctx, g, taxYear, [p], now, "ONE", opts?.dryRun), false, opts?.dryRun); // HRAPI-8 ▸ + dryRun ◂
   if (!r.ok) return r;
   return { ok: true, rev: r.v[0]!.rev, warnings: (await ssoWarnings([p])).size ? ["SSO_HIGH"] : [] };
 }

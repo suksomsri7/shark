@@ -1,7 +1,7 @@
 # SHARK HR API
 
 Machine readable contract: `/api/v1/hr/openapi.json` (OpenAPI 3.1.0, no API key needed).
-Base URL: `https://shark.in.th/api/v1/hr` - contract version 1.2.0 - 75 operations.
+Base URL: `https://shark.in.th/api/v1/hr` - contract version 1.2.0 - 77 operations.
 Generated from the operation registry by `scripts/gen-hr-api-docs.mts`. Do not edit by hand: run the script.
 
 ## Who this is for
@@ -82,20 +82,20 @@ Branch on `error.code`, never on the message text. The list is shared by every S
 
 ## Which channel an operation is in
 
-107 operations: 49 reads and 26 writes a key calls directly over REST (all of them are MCP tools too), 32 that a key can only propose with an MCP tool and a person confirms, 0 that only an employee can do, 0 REST-only files.
+138 operations: 51 reads and 26 writes a key calls directly over REST (all of them are MCP tools too), 61 that a key can only propose with an MCP tool and a person confirms, 0 that only an employee can do, 0 REST-only files.
 
 | Area | Read (REST and tool) | Write directly (REST; as a tool = proposal) | Propose only (a person confirms) |
 | --- | --- | --- | --- |
 | People, checklists, reports | `units.list`, `employees.list`, `employees.get`, `reports.get`, `lifecycle.get`, `lifecycle.due`, `lineLink.get` | `checklists.start`, `checklistTasks.update`, `employees.create`, `employees.update`, `lineLink.delete`, `employees.confirmProbation`, `notes.create` | `employees.restore`, `pin.clear`, `employees.offboard` |
 | Roster, attendance, requests, leave | `shifts.list`, `roster.list`, `attendance.day`, `attendance.month`, `leavePolicies.list`, `leaves.list`, `leaveBalances.list`, `schedule.get`, `attendance.recomputeNeeded`, `corrections.list`, `punches.list`, `workEntries.days`, `labor.headcount`, `labor.get`, `swaps.list`, `leaves.coverage`, `otRequests.list`, `requests.list` | `leaves.create`, `roster.generate`, `roster.copyWeek`, `rosterEntries.create`, `rosterEntries.update`, `rosterEntries.delete`, `corrections.cancel`, `otRequests.create`, `otRequests.cancel`, `leaves.cancel` | `corrections.create`, `schedule.put`, `leaves.decide`, `leaves.decideBatch`, `leaves.revoke`, `corrections.decide`, `swaps.decide`, `otRequests.decide`, `otRequests.revoke`, `requests.decideBatch`, `roster.publish`, `attendance.clockFor`, `attendance.recompute` |
-| Pay and payroll | `payslips.history`, `payslips.get`, `payrollRuns.list`, `payrollRuns.get`, `payrollRuns.employee`, `payrollRuns.leftOut`, `salaryProfiles.list`, `payAdjustments.list`, `payrollSettings.get`, `stockCharges.list`, `workEntries.preview`, `attendanceDeductions.list`, `attendanceDeductions.get`, `bankFiles.list`, `filings.list`, `taxCerts.summary`, `salaryCerts.list`, `openingYtd.list` | none | `workEntries.build`, `payrollRuns.confirmBranch` |
+| Pay and payroll | `payslips.history`, `payslips.get`, `payrollRuns.list`, `payrollRuns.get`, `payrollRuns.employee`, `payrollRuns.leftOut`, `salaryProfiles.list`, `payAdjustments.list`, `payrollSettings.get`, `stockCharges.list`, `workEntries.preview`, `attendanceDeductions.list`, `attendanceDeductions.get`, `bankFiles.list`, `filings.list`, `taxCerts.summary`, `salaryCerts.list`, `openingYtd.list`, `payAdjustments.giveBackPeriod`, `stockCharges.mine` | none | `workEntries.build`, `payrollRuns.confirmBranch`, `salaryProfiles.put`, `payrollRuns.create`, `payrollRuns.recompute`, `payrollRuns.delete`, `payrollRuns.approve`, `payrollRuns.pay`, `payrollRuns.payAsCalculated`, `payrollRuns.recalculatePayYear`, `payrollRuns.reverse`, `attendanceDeductions.sync`, `workEntries.finalize`, `payrollSettings.engine`, `payrollSettings.book`, `payrollSettings.payAccount`, `payrollSettings.posting`, `payrollSettings.attendancePay`, `payAdjustments.create`, `payAdjustments.approve`, `payAdjustments.reject`, `payAdjustments.delete`, `payAdjustments.move`, `payAdjustments.giveBack`, `stockCharges.create`, `stockCharges.withdraw`, `stockCharges.withdrawMine`, `stockCharges.repaid`, `openingYtd.put`, `openingYtd.none`, `openingYtd.putBulk` |
 | Settings and API keys | `settings.get`, `holidays.list`, `law.get`, `leavePresets.list`, `lifecycleBoards.list`, `apiKeys.list` | `shifts.create`, `shifts.update`, `shifts.archive`, `leavePolicies.addPreset`, `clockSites.put`, `attendanceAlerts.put`, `laborSettings.put`, `lifecyclePolicy.put`, `linePolicy.put` | `shifts.setTimes`, `leavePolicies.create`, `leavePolicies.update`, `leavePolicies.setPaid`, `leavePolicies.archive`, `holidays.create`, `holidays.update`, `holidays.delete`, `holidays.applyPreset`, `clockPolicy.put`, `attendancePolicy.put`, `otPolicy.put`, `normalMinutes.put`, `apiKeys.revoke` |
 
 ## Operations
 
 ### Read operations
 
-Safe to call at any time. No `Idempotency-Key`, nothing is written. Every read that carries pay is audited. 49 of the 75 operations.
+Safe to call at any time. No `Idempotency-Key`, nothing is written. Every read that carries pay is audited. 51 of the 77 operations.
 
 #### `units.list`
 
@@ -791,9 +791,33 @@ curl -sS -X GET "https://shark.in.th/api/v1/hr/payroll/opening-ytd?taxYear=2026"
   -H "Authorization: Bearer $SHARK_API_KEY"
 ```
 
+#### `payAdjustments.giveBackPeriod`
+
+**GET /payroll/adjustments/{adjustmentId}/give-back-period** - The first period in which a deduction already taken in a run can be given back (first period after the employee's latest run that has no run yet). period null = it cannot be given back through payroll (not in a run, or the employee has left). Audited. · scope: `hr.payrun.read` · read · MCP tool: `hr_pay_adjustments_give_back_period`
+
+Path parameters: `adjustmentId` (required).
+
+No query parameters.
+
+```bash
+curl -sS -X GET "https://shark.in.th/api/v1/hr/payroll/adjustments/adjustment_123/give-back-period" \
+  -H "Authorization: Bearer $SHARK_API_KEY"
+```
+
+#### `stockCharges.mine`
+
+**GET /payroll/stock-charges/mine** - Stock charges the asking person filed that still wait for approval (they can take these back). No amounts. It is about a person, so API keys get 403 person_required; keys use the stock charge list. Audited. · scope: `hr.payrun.read` · read · MCP tool: `hr_stock_charges_mine`
+
+No query parameters.
+
+```bash
+curl -sS -X GET "https://shark.in.th/api/v1/hr/payroll/stock-charges/mine" \
+  -H "Authorization: Bearer $SHARK_API_KEY"
+```
+
 ### Write operations
 
-`Idempotency-Key` is required and every success is written to the audit log with the key name. Some rows and fields still need a person: 403 `human_confirmation_required`. 26 of the 75 operations.
+`Idempotency-Key` is required and every success is written to the audit log with the key name. Some rows and fields still need a person: 403 `human_confirmation_required`. 26 of the 77 operations.
 
 #### `leaves.create`
 
@@ -1338,6 +1362,35 @@ These exist only as MCP / assistant tools. A proposal does nothing until a perso
 | `hr_attendance_recompute` | `attendance.recompute` | `hr.time.decide` | one step | Recompute one stored attendance day from the punches, shifts and leave that exist now. Running it again without new data changes nothing (changed=false). Late, worked and overtime minutes can change, and approved overtime of that day is then re-priced; a day whose shift no longer exists is moved or removed. Refused when that month's payroll is already approved or paid (code=PAYROLL_APPROVED). It can change pay, so a person must always confirm. Needs a reason of 3 to 200 characters, stored and never returned. |
 | `hr_payroll_work_entries_build` | `workEntries.build` | `hr.payroll.write` | one step | Pull the work hours of a payroll period again from the roster, clock-ins, leaves and holidays, for the whole shop or one branch. The stored hours of those employees are replaced; days that did not change stay as they are. Payroll of a period reads these hours, so a draft run must be recalculated afterwards. Refused once payroll of the period is approved. It saves employees in groups: complete false means some were not reached (stopped tells why when it was refused half way), run it again. An API key can only propose it; a person who can see pay must confirm. |
 | `hr_payroll_runs_confirm_branch` | `payrollRuns.confirmBranch` | `hr.payroll.write` | one step | Record that the work hours of one branch in a draft payroll run (engine 2) were checked. It does not change hours or pay and does not block approval; recalculating the run clears it. Only the owner or the manager of that branch can confirm. An API key can only propose it. |
+| `hr_salary_profiles_update` | `salaryProfiles.put` | `hr.payroll.write` | two steps | Set the monthly salary of one employee, social security deduction, tax allowances (spouse, number of children) and an own overtime rate. Money is in satang (1 baht = 100 satang). Fields not sent stay as they are. A new profile needs baseSalarySatang. Tax id, social security number and bank account are not accepted here. |
+| `hr_payroll_runs_create` | `payrollRuns.create` | `hr.payroll.write` | one step | Create the draft payroll run of a period (one live run per period). Computes every employee with a salary profile, binds the approved additions and deductions of the period. Nothing is approved, paid or posted to accounting. The totals are known only after the draft exists and are reported then. |
+| `hr_payroll_runs_recompute` | `payrollRuns.recompute` | `hr.payroll.write` | one step | Compute a draft payroll run again from the current salary profiles, approved additions and deductions and (engine 2) work hours. Same period and planned pay date. Old rows are replaced. Only a draft can be recomputed. |
+| `hr_payroll_runs_delete` | `payrollRuns.delete` | `hr.payroll.write` | two steps | Delete a draft payroll run. Its additions and deductions go back to waiting for a run (still approved), so the period can be created again. Only a draft can be deleted; an approved or paid run is reversed instead. |
+| `hr_payroll_runs_approve` | `payrollRuns.approve` | `hr.payroll.write` | two steps | Approve a draft payroll run with exactly the figures shown on the card. Payslips are fixed and, when a book is linked, the run is posted to accounting. If the figures changed or posting fails, nothing is approved. Engine 2: the person who made the run cannot approve it, and a run with one's own pay needs the shop owner. |
+| `hr_payroll_runs_pay` | `payrollRuns.pay` | `hr.payroll.pay` | two steps | Record that an approved payroll run was paid. Does not transfer money. A run posted to accounting (engine 2) also gets the payment entry from the chosen money account. If the real pay date is in another tax year than planned this is refused; use hr_payroll_runs_recalculate_pay_year or hr_payroll_runs_pay_as_calculated. Engine 1 has no such choice: a run paid in another tax year needs acknowledgeOtherTaxYear. |
+| `hr_payroll_runs_pay_as_calculated` | `payrollRuns.payAsCalculated` | `hr.payroll.pay` | two steps | Pay an approved engine 2 run in another tax year than planned and keep the withholding tax as calculated. The income counts in the year it is really paid (PND 1, 1 Kor, withholding certificate, payslip year). Needs a reason, which is stored in the audit log. |
+| `hr_payroll_runs_recalculate_pay_year` | `payrollRuns.recalculatePayYear` | `hr.payroll.pay` | two steps | An approved engine 2 run will really be paid in another tax year: reverse it and create a new draft of the same period with the real pay date, so tax is computed for that year. Nothing is paid; the new draft must be reviewed, approved and then paid. |
+| `hr_payroll_runs_reverse` | `payrollRuns.reverse` | `hr.payroll.pay` | two steps | Reverse an approved or paid payroll run: its accounting entries are reversed, its additions and deductions go back to waiting for a run, payslips are withdrawn, and the period can be created again. Money already transferred does not come back by itself. Later approved runs must be reversed first. |
+| `hr_attendance_deductions_sync` | `attendanceDeductions.sync` | `hr.payroll.write` | two steps | Compute the late and absence deductions of a month by the shop's rule from the pulled work hours: creates pending deductions, withdraws ones that no longer match and gives back what was deducted too much. Every new deduction still needs an approval of its own. Processes the branches of the person who confirms. When next is not null, propose again with after = next. |
+| `hr_payroll_work_entries_finalize` | `workEntries.finalize` | `hr.payroll.write` | two steps | Close the attendance result of past days of a payroll period that were never closed (older than the automatic 7 day window), so the work hours can be pulled again. Processes the branches of the person who confirms. Refused once the payroll of the period is approved. |
+| `hr_payroll_settings_engine_update` | `payrollSettings.engine` | `hr.payroll.write` | two steps | Set the payroll engine of the shop (1 = monthly salary only, 2 = from work hours and the law tables) and the caps on damage deductions in basis points (1000 = 10%). Applies to runs created afterwards; existing runs keep their engine. Shop owner only. Going back to engine 1 is refused while an engine 2 draft exists. |
+| `hr_payroll_settings_book_update` | `payrollSettings.book` | `hr.payroll.write` | two steps | Choose the accounting book payroll is posted to, or null to stop posting. Turns posting on for that book and prepares its payroll accounts. Runs approved earlier are not posted afterwards and keep their own book. Changing the book clears the default pay account. Shop owner only. |
+| `hr_payroll_settings_pay_account_update` | `payrollSettings.payAccount` | `hr.payroll.write` | two steps | Choose the default money account salaries are paid from (an account of the linked book that is allowed for payments), or null to clear it. Used when a payment does not name an account. Shop owner only. |
+| `hr_payroll_settings_posting_update` | `payrollSettings.posting` | `hr.payroll.write` | two steps | Switch posting of payroll to the linked accounting book on or off without removing the link. While off, approved runs are not posted, and they are not posted later when it is switched on. Shop owner only. |
+| `hr_payroll_settings_attendance_pay_update` | `payrollSettings.attendancePay` | `hr.payroll.write` | two steps | Change the shop's rule that turns late, early leave and absence minutes into pay deductions (pro rata only, no fines). Fields not sent stay as they are. Switching it off withdraws every deduction of the rule that still waits for approval. Shop owner only. |
+| `hr_pay_adjustments_create` | `payAdjustments.create` | `hr.payroll.write` | one step | File one pay addition or deduction for one employee in one payroll period: OT, COMMISSION, BONUS, ALLOWANCE (added) or DEDUCTION, ADVANCE (taken off). One-off, not recurring. Send amountSatang (1 baht = 100 satang), or hours for OT priced from the employee's own rate. It waits for an approver; nothing is paid before that. A period that already has a payroll run is refused. A DEDUCTION needs the employee's signed consent on paper. Proposal only: a person confirms it in the app. |
+| `hr_pay_adjustments_approve` | `payAdjustments.approve` | `hr.payroll.write` | two steps | Approve one waiting pay addition or deduction. It enters the payroll run of its period; when that period already has a run it moves to the next period without one (movedTo). A person cannot approve what they filed themselves or their own pay (the shop owner can). Proposal only: a person confirms it in the app. |
+| `hr_pay_adjustments_reject` | `payAdjustments.reject` | `hr.payroll.write` | one step | Turn down one waiting pay addition or deduction. It never enters payroll. A person cannot turn down what they filed themselves, or a deduction from their own pay (the shop owner can). Final: a new request is needed afterwards. Proposal only: a person confirms it in the app. |
+| `hr_pay_adjustments_delete` | `payAdjustments.delete` | `hr.payroll.write` | two steps | Delete one pay addition or deduction that is not in an approved or paid run. In a draft run the run is recomputed at once. Items made by CRM commissions, overtime requests, the late and absence rules, or a stock charge with a refund recorded are refused (change them at their source). Proposal only: a person confirms it in the app. |
+| `hr_pay_adjustments_move` | `payAdjustments.move` | `hr.payroll.write` | two steps | Move a left-behind pay addition or deduction (its period already has a run without it) to the next period without a run, so it gets paid or deducted there. Items that are not left behind are refused. Proposal only: a person confirms it in the app. |
+| `hr_pay_adjustments_give_back` | `payAdjustments.giveBack` | `hr.payroll.write` | one step | Give money back for a DEDUCTION already taken in an approved or paid run: files a REFUND in a later period, up to the amount not given back yet. Stock charges are refused (withdraw them instead). It waits for an approver. Payroll engine 2 only. Proposal only: a person confirms it in the app. |
+| `hr_stock_charges_create` | `stockCharges.create` | `hr.payroll.write` | two steps | Ask to take the cost of goods issued to an employee (ISSUE) or damaged by them (DAMAGE) from their pay. Send itemId with inventorySystemId and qty, or a description with amountSatang. takeStock true also takes the goods out of stock at once and is not undone later. The deduction waits for a pay approver. Refused unless the employee has already signed a consent letter: give its number and signing date. Proposal only: a person confirms it in the app. |
+| `hr_stock_charges_withdraw` | `stockCharges.withdraw` | `hr.payroll.write` | two steps | Take back a stock charge as a pay approver, at any stage: waiting or approved = nothing is deducted; in a draft run = removed and the run recomputed; in an approved or paid run = payroll stays and the shop owes the amount to the employee (REFUND_OWED), to be paid outside payroll. Stock already taken is not returned. Proposal only: a person confirms it in the app. |
+| `hr_stock_charges_withdraw_mine` | `stockCharges.withdrawMine` | `hr.payroll.write` | one step | Take back a stock charge the confirming person filed themselves while it still waits for approval. Nothing is deducted. Works without the right to see pay, so no amount is shown. Stock already taken is not returned. Proposal only: a person confirms it in the app. |
+| `hr_stock_charges_mark_repaid` | `stockCharges.repaid` | `hr.payroll.write` | two steps | Record that the shop has paid back, outside payroll, the amount it owes an employee for a withdrawn stock charge (status REFUND_OWED). Moves no money by itself. Needs a proof number. Cannot be undone. Proposal only: a person confirms it in the app. |
+| `hr_opening_ytd_update` | `openingYtd.put` | `hr.payroll.write` | two steps | Set the opening year-to-date figures of one employee: what this employer already paid and withheld in the tax year before payroll moved to this system. Used for withholding tax of the rest of the year, PND1Kor and the 50 Tawi certificate. Replaces the earlier figures (kept in history). Refused when a certificate of that year was issued or a run was already paid inside the period covered. Proposal only: a person confirms it twice in the app. |
+| `hr_opening_ytd_none` | `openingYtd.none` | `hr.payroll.write` | two steps | State that one employee had no income from this employer in the tax year before payroll moved to this system: records zero opening figures. Replaces the earlier figures (kept in history). Proposal only: a person confirms it twice in the app. |
+| `hr_opening_ytd_bulk_update` | `openingYtd.putBulk` | `hr.payroll.write` | two steps | Set the opening year-to-date figures of several employees at once, all or nothing, at most 20 per proposal (fewer when the confirmation card cannot show every row; then split). Rows equal to what is stored are left alone. Every wrong row is reported. Proposal only: a person confirms it twice in the app. |
 
 ## Glossary (Thai <-> English HR terms)
 

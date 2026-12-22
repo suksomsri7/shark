@@ -22,6 +22,7 @@ import { writeAudit } from "@/lib/core/audit";
 import { canReadInventory, canViewPayroll, evaluate, type MembershipCtx } from "@/lib/core/rbac";
 import { thaiDateKey } from "@/lib/ui/date";
 import { consumeBatch, getItem, listItems, searchItems } from "@/lib/modules/inventory";
+import { claimRefundFiled, claimTrailOf, type ClaimTrail } from "./payroll"; // HRAPI-78 ▸ F1 ◂
 import { cancelStockChargeAdjustmentInTx, cancelStockChargeDraftAdjustment, stockChargeTargetPeriod, writeStockChargeAdjustmentInTx } from "./payroll"; // ทางเขียนเดียวของ HrPayAdjustment อยู่ที่ payroll.ts
 import { employeeOfUser } from "./service";
 import { hrScopeOf, unitWhere, isAllBranches, payScopeWhere } from "./scope"; // HR PRIV-2 ▸ + ขอบเขตค่าจ้าง ◂
@@ -76,6 +77,9 @@ export const STOCK_TEXT = {
   failed: "บันทึกไม่สำเร็จ — กรุณาลองอีกครั้ง",
   stock: "สต็อกไม่พอ — ตัดสต็อกได้ไม่เกินยอดคงเหลือ (หรือยื่นแบบไม่ตัดสต็อก)",
   draftRefused: "รอบร่างเปลี่ยนระหว่างถอนรายการ — รายการกลับเป็นสถานะเดิม กรุณาลองอีกครั้ง",
+  // HRAPI-78 ▸ F1 (ทาง op เท่านั้น)
+  refundFiled: "มีการคืนเงินรายการนี้ผ่านเงินเดือนแล้ว — ถอนซ้ำจะบันทึกค้างคืนเงินก้อนเดิมอีกครั้ง ตรวจรายการคืนเงินที่หน้าเงินเดือนก่อน",
+  // ◂ HRAPI-78
   retryOther: "คำขอนี้ยื่นโดยผู้ใช้อื่น — ให้ผู้ยื่นเดิมหรือเจ้าของร้านดำเนินการต่อ",
 } as const;
 const T = STOCK_TEXT;
@@ -91,7 +95,8 @@ const MSG_CODE = new Map(Object.entries(STOCK_MSG).map(([k, v]) => [v, k]));
 /** ข้อความผลลัพธ์ → รหัสสั้น (ไม่รู้จัก = s.failed) */
 export const stockMsgCode = (text: string): string => MSG_CODE.get(text) ?? "s.failed";
 
-type Fail = { ok: false; reason: string; code?: string };
+/** HRAPI-78 ▸ F2: `left` = สิ่งที่ค้างอยู่ทั้งที่ตอบว่าไม่สำเร็จ — STOCK ตัดสต็อกไปแล้ว · MAYBE_STOCK ล้มระหว่างตัด (ไม่รู้ผล) · CLAIM มีแถวจองแล้ว ยังไม่ตัดสต็อก · ไม่มี = ไม่ได้เขียนอะไร ◂ */
+type Fail = { ok: false; reason: string; code?: string; left?: "STOCK" | "MAYBE_STOCK" | "CLAIM" };
 const refuse = (reason: string, code?: string): Fail => (code ? { ok: false, reason, code } : { ok: false, reason });
 class StockRefusal extends Error {
   constructor(message: string) {
@@ -147,7 +152,7 @@ async function employeeInScope(ctx: Ctx, v: StockViewer, employeeId: string, at:
 
 // ═══════════════════════════ ยื่น (R4–R6) ═══════════════════════════
 export type RequestStockChargeResult =
-  | { ok: true; chargeId: string; adjustmentId: string; movementId: string | null; periodKey: string; amountSatang: number; replayed: boolean }
+  | { ok: true; chargeId: string; adjustmentId: string; movementId: string | null; periodKey: string; amountSatang: number; replayed: boolean; /** HRAPI-8 ▸ dryRun เท่านั้น ◂ */ itemName?: string | null; unitCostSatang?: number | null }
   | Fail;
 type ChargeRow = {
   id: string;
@@ -206,7 +211,7 @@ const CHARGE_SELECT = {
  * ยื่นรายการหักค่าของ/ค่าเสียหาย — ตรวจทุกอย่างก่อนเขียน (คีย์ · ชนิด · ด่านพนักงาน · สถานะการจ้าง · สินค้า/รายละเอียด · จำนวน · ยอด · หนังสือยินยอม · สิทธิ์ตัดสต็อก)
  * → ตัดสต็อก (ถ้ามี) → tx เดียวของ HR · คีย์เดิม + ข้อมูลเดิม = คืนผลเดิม (replayed) · คีย์เดิม + ข้อมูลอื่น = replayDiff
  */
-export async function requestStockCharge(ctx: Ctx, viewer: StockViewer, input: StockChargeInput, opts: { now?: Date } = {}): Promise<RequestStockChargeResult> {
+export async function requestStockCharge(ctx: Ctx, viewer: StockViewer, input: StockChargeInput, opts: { now?: Date; /** HRAPI-8 ▸ ตรวจครบแล้วหยุดก่อนจองคีย์/ตัดสต็อก ◂ */ dryRun?: boolean; /** HRAPI-8 ▸ ยอดและงวดที่คนยืนยันเห็น — ต่างจากที่จะเขียน = ไม่เขียน ◂ */ expect?: { amountSatang?: number; periodKey: string } } = {}): Promise<RequestStockChargeResult> {
   const now = nowOf(opts);
   const inp = (input && typeof input === "object" ? input : {}) as StockChargeInput;
   const key = str(inp.requestKey);
@@ -286,7 +291,13 @@ export async function requestStockCharge(ctx: Ctx, viewer: StockViewer, input: S
   // r2 m7: ตัดได้เฉพาะคลังในขอบเขตสาขาของผู้ยื่น (คลังที่ผูกสาขา) — สต็อกพอไหม ตรวจใต้ล็อกสินค้าตอนตัด (r4 D1)
   if (take && invCtx && !(await inventoryInScope(ctx.tenantId, invCtx.systemId, viewer))) return refuse(T.invAccess);
   // r2 m3: งวดที่รับรายการได้ — ตรวจก่อนตัดสต็อก (ตรวจซ้ำใต้ล็อกตอนเขียน)
-  if (!(await stockChargeTargetPeriod(ctx, monthOf(now)))) return refuse(T.noPeriod);
+  const lands = await stockChargeTargetPeriod(ctx, monthOf(now)); // HRAPI-8 ▸ เก็บงวดไว้เทียบ/บอกบนการ์ด ◂
+  if (!lands) return refuse(T.noPeriod);
+  if (opts.expect && (lands !== opts.expect.periodKey || (opts.expect.amountSatang !== undefined && opts.expect.amountSatang !== amount))) return refuse(T.changed); // HRAPI-8 ◂
+  if (opts.dryRun) { // HRAPI-8 ◂
+    if (take && invCtx && item && Number((await getItem(invCtx, item.id))?.onHand ?? 0) < (qty ?? 0)) return refuse(T.stock); // HRAPI-8 ▸ ตรวจจริงใต้ล็อกสินค้าอีกครั้งตอนตัด ◂
+    return { ok: true, chargeId: "", adjustmentId: "", movementId: null, periodKey: lands, amountSatang: amount, replayed: false, itemName: item?.name ?? null, unitCostSatang: item?.costSatang ?? null }; // HRAPI-8 ◂
+  } // HRAPI-8 ◂
 
   const n: Norm = {
     key, employeeId: emp.id, kind, invSysId: item ? invSysId : null, itemId: item?.id ?? null, itemName: item?.name ?? null,
@@ -382,7 +393,7 @@ async function completeClaim(ctx: Ctx, claimId: string, actorUid: string, now: D
         return { movementId: r.movementIds[0] };
       }, { maxWait: 20_000, timeout: 60_000 });
     } catch {
-      return refuse(T.failed, "STOCK_STEP_FAILED");
+      return { ...refuse(T.failed, "STOCK_STEP_FAILED"), left: "MAYBE_STOCK" }; // HRAPI-78 ▸ F2 ◂
     }
     if ("refuse" in step) return refuse(step.refuse);
     if ("done" in step) {
@@ -415,9 +426,10 @@ async function completeClaim(ctx: Ctx, claimId: string, actorUid: string, now: D
       return { chargeId: claimId, adjustmentId: w.id, periodKey: w.periodKey, replayed: false };
     }, TX_OPTS);
   } catch (e) {
-    if (e instanceof StockRefusal) return refuse(e.message);
+    const left = movementId ? "STOCK" as const : "CLAIM" as const; // HRAPI-78 ▸ F2: สต็อกถูกตัดแล้ว/แถวจองค้าง — ผู้เรียกห้ามบอกว่า "ยังไม่ได้เขียนอะไร" ◂
+    if (e instanceof StockRefusal) return { ...refuse(e.message), left };
     // r4 F4: ฐานข้อมูลล้มในขั้นของ HR — ตอบรหัส + ข้อความไทยคงที่ (แถวจองค้าง · ยื่นซ้ำด้วยคีย์เดิมแล้วจบ)
-    return refuse(T.failed, "HR_STEP_FAILED");
+    return { ...refuse(T.failed, "HR_STEP_FAILED"), left };
   }
   if (!res.replayed) {
     await writeAudit({
@@ -468,7 +480,7 @@ async function chargeGate(ctx: Ctx, viewer: StockViewer, chargeId: unknown, at: 
  *   รออนุมัติ ⇒ REJECTED · อนุมัติแล้วยังไม่เข้ารอบ ⇒ ยกเลิกในที่ (CANCELLED) · รอบร่าง ⇒ ทางลบเดิม (CANCELLED) ·
  *   รอบอนุมัติ/จ่ายแล้ว ⇒ ค้างคืนนอกเงินเดือน (REFUND_OWED · เงินเดือนไม่ถูกแตะ) · ไม่อนุมัติ/ถูกลบไปแล้ว ⇒ NOOP · ถอนซ้ำ = withdrawn
  */
-export async function withdrawStockCharge(ctx: Ctx, viewer: StockViewer, chargeId: unknown, opts: { now?: Date; reason?: unknown } = {}): Promise<WithdrawStockChargeResult> {
+export async function withdrawStockCharge(ctx: Ctx, viewer: StockViewer, chargeId: unknown, opts: { now?: Date; reason?: unknown; /** HRAPI-8 ▸ ยอดและผลที่คนยืนยันเห็น — เทียบในธุรกรรมเดียวกับการถอน ◂ */ expect?: { amountSatang: number; effect: StockWithdrawEffect } } = {}): Promise<WithdrawStockChargeResult> {
   const now = nowOf(opts);
   const g = await chargeGate(ctx, viewer, chargeId, now);
   if (!("charge" in g)) return g;
@@ -488,6 +500,7 @@ export async function withdrawStockCharge(ctx: Ctx, viewer: StockViewer, chargeI
       // CANCELLING = ถอนค้างกลางทาง (ล้มหลังขั้นแรก) — ลองใหม่ได้เมื่อค้างเกิน 2 นาที · ถอนซ้อนกันพร้อมกัน = "ถอนไปแล้ว" (ลบรอบร่างครั้งเดียว)
       const resuming = cur.withdrawOutcome === "CANCELLING" && !!cur.withdrawnAt && now.getTime() - cur.withdrawnAt.getTime() > 120_000;
       if (cur.withdrawnAt && !resuming) throw new StockRefusal(T.withdrawn);
+      if (opts.expect && (opts.expect.amountSatang !== cur.amountSatang || (opts.expect.effect === "RESUME") !== resuming)) throw new StockRefusal(T.changed); // HRAPI-8 ◂
       const adj = await tx.hrPayAdjustment.findFirst({ where: { ...scope, id: cur.adjustmentId }, select: { id: true, status: true, runId: true, periodKey: true } });
       const requesterPending = cur.requestedById === uid && adj?.status === "PENDING" && !adj.runId;
       if (!approver && !requesterPending) throw new StockRefusal(T.withdrawPerm);
@@ -501,6 +514,7 @@ export async function withdrawStockCharge(ctx: Ctx, viewer: StockViewer, chargeI
       if (resuming) return { outcome: "CANCELLING" as const };
       // ทางเขียนของ payroll.ts: ยังไม่เข้ารอบ = ไม่อนุมัติ/ยกเลิกในที่ · รอบร่าง = ทางลบเดิมหลัง commit · รอบอนุมัติ/จ่าย = ไม่แตะเงินเดือน
       const r = await cancelStockChargeAdjustmentInTx(tx, ctx, cur.adjustmentId, { userId: uid, onlyPending: !approver }, now);
+      if (opts.expect && r.outcome !== opts.expect.effect) throw new StockRefusal(T.changed); // HRAPI-8 ▸ ย้อนทั้งธุรกรรม ◂
       switch (r.outcome) {
         case "NONE":
           await mark("NOOP");
@@ -514,6 +528,7 @@ export async function withdrawStockCharge(ctx: Ctx, viewer: StockViewer, chargeI
           return { outcome: "CANCELLING" as const };
         case "RUN_LOCKED":
           // รอบอนุมัติ/จ่าย (หรือกลับรายการ) แล้ว — ค้างคืนนอกเงินเดือน = ยอดที่หักไป
+          if (opts.expect && (await claimRefundFiled(tx, ctx, (await claimTrailOf(tx, ctx, cur.adjustmentId))?.rowIds ?? [cur.adjustmentId], true))) throw new StockRefusal(T.refundFiled); // HRAPI-78 ▸ F1: คืนผ่านเงินเดือนไปแล้ว ⇒ ไม่บันทึกค้างคืนซ้ำ (ล็อกแถวหัก · หน้าจอไม่ส่ง expect = ทางเดิม) ◂
           await mark("REFUND_OWED", { refundOwedSatang: cur.amountSatang, refundRunId: r.runId ?? null });
           return { outcome: "REFUND_OWED" as const, refund: cur.amountSatang };
         default:
@@ -525,7 +540,7 @@ export async function withdrawStockCharge(ctx: Ctx, viewer: StockViewer, chargeI
     throw e;
   }
   if (step.outcome === "CANCELLING") {
-    const fin = await finishDraftCancel(ctx, charge.id, charge.adjustmentId, uid, m.role === "OWNER", now);
+    const fin = await finishDraftCancel(ctx, charge.id, charge.adjustmentId, uid, m.role === "OWNER", now, !!opts.expect /* HRAPI-78 ◂ */);
     if (!fin.ok) return fin;
     step = fin.step;
   }
@@ -538,7 +553,7 @@ export async function withdrawStockCharge(ctx: Ctx, viewer: StockViewer, chargeI
 }
 
 /** รอบร่าง: ลบรายการด้วยทางเดิมของรอบร่าง (payroll.ts → คำนวณรอบร่างใหม่) แล้วปิดสถานะ · รอบเพิ่งอนุมัติระหว่างนั้น = ค้างคืนแทน · ล้ม = คง CANCELLING ให้ลองใหม่ */
-async function finishDraftCancel(ctx: Ctx, chargeId: string, adjustmentId: string, uid: string, isOwner: boolean, now: Date): Promise<{ ok: true; step: { outcome: WithdrawOutcome; refund?: number } } | Fail> {
+async function finishDraftCancel(ctx: Ctx, chargeId: string, adjustmentId: string, uid: string, isOwner: boolean, now: Date, guardRefund = false /* HRAPI-78 ▸ F1 ◂ */): Promise<{ ok: true; step: { outcome: WithdrawOutcome; refund?: number } } | Fail> {
   const scope = { tenantId: ctx.tenantId, systemId: ctx.systemId };
   const del = await cancelStockChargeDraftAdjustment(ctx, adjustmentId, { userId: uid, isOwner });
   return tenantDb(ctx).$transaction(async (t) => {
@@ -552,6 +567,11 @@ async function finishDraftCancel(ctx: Ctx, chargeId: string, adjustmentId: strin
     if (del.ok) {
       await tx.hrStockCharge.updateMany({ where: { ...scope, id: chargeId, withdrawOutcome: "CANCELLING" }, data: { withdrawOutcome: "CANCELLED", withdrawnAt: now } });
       return { ok: true as const, step: { outcome: "CANCELLED" as const } };
+    }
+    // HRAPI-78 ▸ F1: ถอนค้างกลางทาง แล้วรอบถูกอนุมัติและมีคนคืนเงินผ่านเงินเดือนไปก่อน ⇒ คืนแถวเป็นสถานะก่อนถอน ไม่บันทึกค้างคืนซ้ำ ◂
+    if (del.runLocked && guardRefund && (await claimRefundFiled(tx, ctx, (await claimTrailOf(tx, ctx, adjustmentId))?.rowIds ?? [adjustmentId], true))) {
+      await tx.hrStockCharge.updateMany({ where: { ...scope, id: chargeId, withdrawOutcome: "CANCELLING" }, data: { withdrawOutcome: null, withdrawnAt: null, withdrawnById: null, refundReason: null } });
+      return refuse(T.refundFiled);
     }
     if (del.runLocked) {
       await tx.hrStockCharge.updateMany({ where: { ...scope, id: chargeId, withdrawOutcome: "CANCELLING" }, data: { withdrawOutcome: "REFUND_OWED", refundOwedSatang: cur.amountSatang, refundRunId: del.runId ?? null, withdrawnAt: now } });
@@ -569,7 +589,7 @@ export async function markStockRefundRepaid(
   viewer: StockViewer,
   chargeId: unknown,
   input: { ref?: unknown } = {},
-  opts: { now?: Date } = {},
+  opts: { now?: Date; /** HRAPI-8 ▸ ยอดค้างคืนที่คนยืนยันเห็น ◂ */ expect?: { owedSatang: number } } = {},
 ): Promise<{ ok: true; repaidAt: string; replayed: boolean } | Fail> {
   const now = nowOf(opts);
   const g = await chargeGate(ctx, viewer, chargeId, now);
@@ -586,6 +606,7 @@ export async function markStockRefundRepaid(
       await lock(tx, `hr:stock:${ctx.systemId}:${charge.id}`);
       const cur = await tx.hrStockCharge.findFirst({ where: { ...scope, id: charge.id }, select: { withdrawOutcome: true, refundOwedSatang: true, repaidAt: true } });
       if (!cur || cur.withdrawOutcome !== "REFUND_OWED" || cur.refundOwedSatang === null) throw new StockRefusal(T.notOwed);
+      if (opts.expect && opts.expect.owedSatang !== cur.refundOwedSatang) throw new StockRefusal(T.changed); // HRAPI-8 ◂
       if (cur.repaidAt) return { repaidAt: cur.repaidAt, replayed: true };
       const n = await tx.hrStockCharge.updateMany({ where: { ...scope, id: charge.id, repaidAt: null }, data: { repaidAt: now, repaidById: uid, repaidRef: ref } });
       if (n.count !== 1) throw new StockRefusal(T.changed);
@@ -603,6 +624,47 @@ export async function markStockRefundRepaid(
   }
   return { ok: true, repaidAt: out.repaidAt.toISOString(), replayed: out.replayed };
 }
+
+// ═══════════════════════════ HRAPI-8 ▸ ข้อเท็จจริงของแถวเดียวสำหรับการ์ดยืนยัน (อ่านอย่างเดียว) ═══════════════════════════
+/** ถอนแล้วจะเกิดอะไร — ค่าเดียวกับ StockCancelOutcome ของ payroll.ts · RESUME = ถอนค้างกลางทาง (เกิน 2 นาที) ทำต่อ */
+export type StockWithdrawEffect = "NONE" | "REJECTED" | "CANCELLED" | "DRAFT_BOUND" | "RUN_LOCKED" | "RESUME";
+export type StockChargeFacts = {
+  ok: true; id: string; employeeId: string; employeeName: string; kind: StockChargeKind; itemName: string | null; description: string | null; qty: number | null; amountSatang: number;
+  takeStock: boolean; periodKey: string | null; runPeriodKey: string | null; status: StockChargeStatus; effect: StockWithdrawEffect | null; owedSatang: number | null; repaid: boolean;
+  /** ผู้ดูคนนี้เป็นผู้ยื่น · เป็นผู้อนุมัติรายการเงินเดือนของสาขาพนักงาน */
+  requestedByViewer: boolean; approver: boolean;
+  /** HRAPI-78 ▸ F6: รอบที่ผูกเป็นร่างของเครื่องคิดรุ่น 2 · F4: ค้างคืนไว้ตอนรอบเดิม แต่รอบนั้นถูกกลับรายการแล้ว ⇒ รายการหักกลับไปรอหักอีก · F1: หักจริง/ยกไปงวดหลัง · มีเงินคืนผ่านเงินเดือนแล้ว ◂ */
+  draftV2: boolean; returnedAfterReversal: boolean; trail: Omit<ClaimTrail, "rowIds"> | null; refundFiled: boolean;
+};
+/** ด่านเดียวกับถอน/คืนแล้ว (chargeGate) · ⚠️ มียอดเงิน — ผู้เรียกต้องไม่ส่งยอดให้ผู้ยื่นที่ไม่ใช่ผู้ดูเงินเดือน (canSeeStockCharges) */
+export async function stockChargeFacts(ctx: Ctx, viewer: StockViewer, chargeId: unknown, opts: { now?: Date } = {}): Promise<StockChargeFacts | Fail> {
+  const now = nowOf(opts);
+  const g = await chargeGate(ctx, viewer, chargeId, now);
+  if (!("charge" in g)) return g;
+  const db = tenantDb(ctx);
+  const sc = { tenantId: ctx.tenantId, systemId: ctx.systemId };
+  const c = await db.hrStockCharge.findFirst({ where: { ...sc, id: g.charge.id }, select: { kind: true, itemName: true, description: true, qty: true, amountSatang: true, takeStock: true, withdrawnAt: true, withdrawOutcome: true, refundOwedSatang: true, refundRunId: true, repaidAt: true, requestedById: true } });
+  if (!c) return refuse(T.noAccess);
+  const adj = (await db.hrPayAdjustment.findFirst({ where: { ...sc, id: g.charge.adjustmentId }, select: { status: true, runId: true, periodKey: true } })) ?? undefined;
+  const run = adj?.runId ? await db.hrPayrollRun.findFirst({ where: { ...sc, id: adj.runId }, select: { status: true, journalEntryId: true, periodKey: true, engineVersion: true, inputDigest: true } }) : null;
+  const locked = !!run && String(run.status) !== "DRAFT"; // HRAPI-78 ◂
+  const trail = locked ? await claimTrailOf(db, ctx, g.charge.adjustmentId) : null; // HRAPI-78 ◂
+  const refundFiled = await claimRefundFiled(db, ctx, trail?.rowIds ?? [g.charge.adjustmentId]); // HRAPI-78 ◂
+  const effect = ((): StockWithdrawEffect | null => {
+    if (c.withdrawnAt) return c.withdrawOutcome === "CANCELLING" && now.getTime() - c.withdrawnAt.getTime() > 120_000 ? "RESUME" : null;
+    if (!adj || String(adj.status) === "REJECTED") return "NONE";
+    if (!adj.runId) return String(adj.status) === "PENDING" ? "REJECTED" : "CANCELLED";
+    return run && String(run.status) === "DRAFT" && !run.journalEntryId ? "DRAFT_BOUND" : "RUN_LOCKED";
+  })();
+  return {
+    ok: true, id: g.charge.id, employeeId: g.emp.id, employeeName: g.emp.name, kind: c.kind as StockChargeKind, itemName: c.itemName, description: c.description, qty: c.qty, amountSatang: c.amountSatang,
+    takeStock: c.takeStock, periodKey: adj?.periodKey ?? null, runPeriodKey: run?.periodKey ?? null, status: statusOf(c, adj && { status: String(adj.status), runId: adj.runId }, run ? String(run.status) : undefined),
+    effect, owedSatang: c.refundOwedSatang, repaid: !!c.repaidAt, requestedByViewer: c.requestedById === g.uid, approver: isPayApprover(g.m, g.emp.unitId),
+    draftV2: !!run && String(run.status) === "DRAFT" && run.engineVersion === 2 && !!run.inputDigest, returnedAfterReversal: !!adj && !!c.refundRunId && adj.runId !== c.refundRunId, // HRAPI-78 ◂
+    trail: trail && { takenSatang: trail.takenSatang, restSatang: trail.restSatang, carry: trail.carry }, refundFiled, // HRAPI-78 ◂
+  };
+}
+// ◂ HRAPI-8
 
 // ═══════════════════════════ อ่าน (R8) ═══════════════════════════
 type StatusSrc = { withdrawOutcome: string | null; repaidAt: Date | null };
