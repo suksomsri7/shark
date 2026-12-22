@@ -116,18 +116,23 @@ const attDeductionGet = defineHrOp({
 type Ctx = { tenantId: string; systemId: string };
 const homeEmployees = async (ctx: Ctx, unitId: string): Promise<string[]> => (await tenantDb(ctx).hrEmployee.findMany({ where: { unitId }, select: { id: true }, orderBy: { id: "asc" }, take: 5_000 })).map((e) => e.id);
 const unitNameOf = async (ctx: Ctx, id: string): Promise<string | null> => (await tenantDb({ tenantId: ctx.tenantId }).businessUnit.findFirst({ where: { id, tenantId: ctx.tenantId }, select: { name: true } }))?.name ?? null;
+/** ชื่อสาขาบนการ์ด — ร้านส่วนใหญ่ตั้งชื่อขึ้นต้นด้วย "สาขา" อยู่แล้ว */
+const branchTh = (name: string): string => (name.startsWith("สาขา") ? name : `สาขา${name}`);
 const NEED_UNIT_TH = "บัญชีนี้ดูแลเฉพาะบางสาขา — ระบุสาขา (unitId) ที่จะดึงชั่วโมงทำงาน";
 
 /** ขอบเขตของใบนี้ในสายตาผู้ทำ: ไม่ระบุสาขา = ทั้งร้าน (ผู้ดูแลทุกสาขาเท่านั้น) · ระบุ = สาขาประจำนั้น · null = นอกขอบเขต */
 async function buildScope(ctx: Ctx, viewer: HrViewer, unitId: string | null): Promise<{ label: string; employeeIds: string[] | null } | null> {
   if (!unitId) return isAllBranches(hrScopeOf(viewer)) ? { label: "ทุกสาขา", employeeIds: null } : null;
   const name = coversUnit(viewer, unitId) ? await unitNameOf(ctx, unitId) : null;
-  return name === null ? null : { label: `สาขา${name}`, employeeIds: await homeEmployees(ctx, unitId) };
+  return name === null ? null : { label: branchTh(name), employeeIds: await homeEmployees(ctx, unitId) };
 }
 const unitArg = (c: Pick<HrTargetCtx, "input">): string | null => (typeof c.input.unitId === "string" ? c.input.unitId : null);
+/** ตอนเสนอ: คนที่ดูแลไม่ครบทุกสาขาต้องระบุสาขา (ตอนกดใบของทั้งร้าน = ไม่มีสิทธิ์ ใบคงรออยู่ — target) */
+const needsUnit = (c: HrTargetCtx, viewer: HrViewer): boolean => !unitArg(c) && c.actor.kind !== "user" && !isAllBranches(hrScopeOf(viewer));
 /** ภาพของงวดที่จะถูกแทน (ตัวอ่านของหน้าชั่วโมงทำงาน) + รอบร่างของงวด */
 async function buildState(c: HrTargetCtx) {
   const viewer = await hrOpViewer(c.actor);
+  if (needsUnit(c, viewer)) throw hrUnprocessable(NEED_UNIT_TH); // basis ถูกอ่านก่อน target ⇒ บอกเหตุผลตั้งแต่ที่นี่
   const s = await buildScope(c.ctx, viewer, unitArg(c));
   if (!s) throw hrNotFound();
   const p = await workEntryPreview(c.ctx, viewer, { periodKey: String(c.input.period) });
@@ -180,10 +185,8 @@ const workEntriesBuild = defineHrOp({
     risk: { level: "NORMAL", reason: "ดึงซ้ำได้เสมอจนกว่างวดจะอนุมัติ และไม่เปลี่ยนยอดเงินเองจนกว่าจะคำนวณรอบใหม่และมีคนอนุมัติ" },
     target: async (c): Promise<HrTarget> => {
       const viewer = await hrOpViewer(c.actor);
-      const unitId = unitArg(c);
-      // คนที่ดูแลไม่ครบทุกสาขา: ตอนเสนอ = บอกให้ระบุสาขา · ตอนกดใบของทั้งร้าน = ไม่มีสิทธิ์ (ใบคงรออยู่)
-      if (!unitId && !isAllBranches(hrScopeOf(viewer)) && c.actor.kind !== "user") throw hrUnprocessable(NEED_UNIT_TH);
-      const s = await buildScope(c.ctx, viewer, unitId);
+      if (needsUnit(c, viewer)) throw hrUnprocessable(NEED_UNIT_TH);
+      const s = await buildScope(c.ctx, viewer, unitArg(c));
       if (!s) return { ok: false };
       const period = String(c.input.period);
       if (await tenantDb(c.ctx).hrPayrollRun.findFirst({ where: { systemId: c.ctx.systemId, periodKey: period, status: { in: ["APPROVED", "PAID"] } }, select: { id: true } })) return notPossible(c, WE_TEXT.frozen);
@@ -265,7 +268,7 @@ const confirmBranch = defineHrOp({
       if (!b || !b.people.length) return { ok: false }; // ปุ่มมีเฉพาะสาขาที่มีคนในรอบ
       if (b.run.engineVersion !== 2 || b.run.status !== "DRAFT") return notPossible(c, "ยืนยันชั่วโมงของสาขาได้เฉพาะรอบร่างของเครื่องคิดเงินเดือนรุ่นใหม่");
       if (b.done) return notPossible(c, "สาขานี้ยืนยันชั่วโมงของรอบนี้แล้ว");
-      return { ok: true, label: `สาขา${b.name} · งวด ${periodLabel(b.run.periodKey, "th")}` };
+      return { ok: true, label: `${branchTh(b.name)} · งวด ${periodLabel(b.run.periodKey, "th")}` };
     },
     card: async (_i, c) => {
       const b = await branchOf(c.ctx, ...branchArgs(c.params));

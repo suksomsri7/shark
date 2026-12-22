@@ -209,7 +209,7 @@ const adjustments = defineHrOp({
   kind: "read",
   rate: "report",
   action: PAY_SCOPE,
-  summary: `Additions and deductions of pay (overtime, commission, bonus, allowance, deduction, advance, refund), newest first: period, amount in satang (always positive; the kind gives the sign), status, the run it is in and where it came from, plus totals per kind and status over the whole filter. stranded=true lists instead approved or waiting items whose period already has a run, so they will not be paid unless moved to a later period. Notes are never returned (hasNote). ${PAGED_EN} Audited.`,
+  summary: `Additions and deductions of pay (overtime, commission, bonus, allowance, deduction, advance, refund), newest first: period, amount in satang (always positive; the kind gives the sign), status, the run it is in and where it came from, plus totals per kind and status over the whole filter. stranded=true lists instead approved or waiting items whose period already has a run, so they will not be paid unless moved to a later period. Notes are never returned (noteOnFile tells that one exists). ${PAGED_EN} Audited.`,
   label: "รายการเพิ่ม/หักเงินเดือน",
   tool: { name: "hr_pay_adjustments_list", skill: "hr_payroll", hint: `${PAGED_HINT} For requests waiting for a decision use hr_requests_list; for clock-based overtime requests use hr_ot_requests_list.` },
   hr: PAY_VIEWER,

@@ -591,7 +591,7 @@ curl -sS -X GET "https://shark.in.th/api/v1/hr/payroll/salary-profiles" \
 
 #### `payAdjustments.list`
 
-**GET /payroll/adjustments** - Additions and deductions of pay (overtime, commission, bonus, allowance, deduction, advance, refund), newest first: period, amount in satang (always positive; the kind gives the sign), status, the run it is in and where it came from, plus totals per kind and status over the whole filter. stranded=true lists instead approved or waiting items whose period already has a run, so they will not be paid unless moved to a later period. Notes are never returned (hasNote). truncated: true means more rows follow: call again with cursor = nextCursor. Audited. · scope: `hr.payrun.read` · read · report rate (30/min) · MCP tool: `hr_pay_adjustments_list`
+**GET /payroll/adjustments** - Additions and deductions of pay (overtime, commission, bonus, allowance, deduction, advance, refund), newest first: period, amount in satang (always positive; the kind gives the sign), status, the run it is in and where it came from, plus totals per kind and status over the whole filter. stranded=true lists instead approved or waiting items whose period already has a run, so they will not be paid unless moved to a later period. Notes are never returned (noteOnFile tells that one exists). truncated: true means more rows follow: call again with cursor = nextCursor. Audited. · scope: `hr.payrun.read` · read · report rate (30/min) · MCP tool: `hr_pay_adjustments_list`
 
 | Query | Type | Required | Rules |
 | --- | --- | --- | --- |

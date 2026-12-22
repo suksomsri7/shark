@@ -144,6 +144,9 @@ async function db(): Promise<void> {
   await work(E.e2, u2, "2026-08-05");
   const eng = await PAY.setPayrollEngine(cA, own, { engineVersion: 2 });
   if (!eng.ok) throw new Error(`engine2: ${eng.reason}`);
+  const fin = await WE.finalizeWorkEntryDays(cA, own, { periodKey: "2026-08" }); // the "close waiting days" button: past days need a stored result before payroll
+  const pre = await WE.buildWorkEntrySnapshot(cA, own, { periodKey: "2026-08" });
+  if (!fin.ok || !pre.ok || pre.blocking) console.log("setup hours", JSON.stringify([fin, pre]), JSON.stringify(((await P.hrWorkDay.findMany({ where: { ...base, periodKey: "2026-08", NOT: { review: { equals: [] } } }, select: { review: true, date: true, employeeId: true }, take: 8 })) as Any[])));
   const made = await GATED.createPayrollRunAs(cA, own, { periodKey: "2026-08", payDate: "2026-08-31" });
   if (!made.ok) throw new Error(`run: ${JSON.stringify(made)}`);
   const run8 = made.runId as string;
@@ -165,11 +168,11 @@ async function db(): Promise<void> {
   await P.hrAttendanceDeduction.create({ data: { ...base, employeeId: E.e1, adjustmentId: attAdj, workPeriodKey: "2026-08", rule: "LATE_RULE", gen: 1, kind: "DEDUCTION", entitledSatang: 4_000, amountSatang: 4_000, baseSalarySatang: 2_000_000, normalDayMin: 480, policyJson: {}, linesJson: [{ day: "2026-08-04", workDayId: "w1", minutes: 40, amountSatang: 4_000 }], digest: "x" } });
   // statutory files (metadata rows)
   const soon = new Date(Date.now() + 86_400_000);
-  for (const [i, expiresAt] of [soon, new Date(Date.now() - 1_000)].entries()) await P.hrBankFile.create({ data: { ...base, runId: runA, format: "KBANK_PCT", optionsJson: { debitAccountNo: X.acct }, fileName: `PCT${X.acct}.txt`, byteLength: 10, sha256: "x", itemCount: 1, totalSatang: 2_875_000, excludedCount: i, createdById: U.owner.id, expiresAt } });
-  for (const [kind, period] of [["PND1", "2026-06"], ["SSO110", "2026-06"], ["PND1A", "2025"]] as const) await P.hrFilingFile.create({ data: { ...base, kind, period, optionsJson: {}, fileName: `${kind}-${X.file}.txt`, byteLength: 10, sha256: "x", lineCount: 1, totalSatang: 3_000_000, taxSatang: 50_000, excludedCount: 0, createdById: U.owner.id, expiresAt: soon } });
+  for (const [i, expiresAt] of [soon, new Date(Date.now() - 1_000)].entries()) await P.hrBankFile.create({ data: { ...base, runId: runA, format: "KBANK_PCT", optionsJson: { debitAccountNo: X.acct }, fileName: `PCT${X.acct}.txt`, byteLength: 10, sha256: "a".repeat(64), itemCount: 1, totalSatang: 2_875_000, excludedCount: i, createdById: U.owner.id, createdAt: new Date(Date.now() - 86_400_000), expiresAt } });
+  for (const [kind, period] of [["PND1", "2026-06"], ["SSO110", "2026-06"], ["PND1A", "2025"]] as const) await P.hrFilingFile.create({ data: { ...base, kind, period, optionsJson: {}, fileName: `${kind}-${X.file}.txt`, byteLength: 10, sha256: "a".repeat(64), lineCount: 1, totalSatang: 3_000_000, taxSatang: 50_000, excludedCount: 0, createdById: U.owner.id, expiresAt: soon } });
   const cert = (employeeId: string, status: string, o: Any = {}) => P.hrSalaryCertificate.create({ data: { ...base, employeeId, status, purpose: "BANK", requestedById: U.staff.id, requestedAt: new Date(), ...o } });
   await cert(E.e1, "REQUESTED");
-  await cert(E.e2, "ISSUED", { docNo: `SC-${tag}`, docSeq: 1, issuedAt: new Date(), contentJson: { salary: { runId: runA, amountSatang: 777_777 } } });
+  await cert(E.e2, "ISSUED", { docNo: `SC-${tag}`, docSeq: 1, issuedAt: new Date(), issuedById: U.owner.id, contentSha256: "a".repeat(64), contentJson: { salary: { runId: runA, amountSatang: 777_777 } } });
   await P.hrPayrollOpeningYtd.create({ data: { ...base, employeeId: E.e1, taxYear: 2026, asOfDay: dbDate("2026-05-31"), months: 5, incomeSatang: 10_000_000, whtSatang: 100_000, ssoSatang: 375_000, rev: 1, createdById: U.owner.id } });
 
   // ── who ──
@@ -216,6 +219,20 @@ async function db(): Promise<void> {
   };
   const confirm = async (who: Any, id: string) => PROPS.executeProposal(await mem(who), { tenantId: TA }, id, { userId: who.id, confirm2x: true });
   const prop = (id: string) => P.aiProposal.findFirst({ where: { id } }) as Promise<Any>;
+  /** the confirm gate itself for a person (a card in a private chat or a key's chat is not even visible to other people — platform rule) → code in the audit row, "OPEN" when it would pass */
+  const gate = async (who: Any, id: string) => {
+    const row = await prop(id);
+    const t0 = new Date();
+    if ((await BR.hrOpPreClaim({ tenantId: TA, proposalId: id, userId: who.id, role: who.role }, row.kind, row.payload)) === null) return "OPEN";
+    return (await P.auditLog.findFirst({ where: { tenantId: TA, action: "hr.ai.proposal.refused", targetId: id, actorId: who.id, createdAt: { gte: t0 } }, orderBy: { createdAt: "desc" } }))?.after?.code ?? "NO_AUDIT";
+  };
+  /** the person who proposed loses the right while the card waits, confirms, and gets it back */
+  const without = async (who: Any, data: Any, id: string) => {
+    await P.membership.updateMany({ where: { tenantId: TA, userId: who.id }, data });
+    const r = await confirm({ ...who }, id);
+    await P.membership.updateMany({ where: { tenantId: TA, userId: who.id }, data: { role: who.role, unitAccess: who.unitAccess, permissions: who.permissions } });
+    return !r.ok && (await prop(id)).status === "PENDING" ? "refused" : JSON.stringify(r);
+  };
   const nAudit = (pre = "hr.api.") => P.auditLog.count({ where: { tenantId: TA, action: { startsWith: pre } } }) as Promise<number>;
   /** REST (owner's key) + tool (OWNER) — same data; the tool page may be shorter */
   const both = async (id: string, path: string, args: Any) => {
@@ -280,9 +297,9 @@ async function db(): Promise<void> {
     const leftWant = ((await PAY.runExclusions(cA, "2026-08")) as Any[]).map((x) => ({ employeeId: x.employeeId, name: x.name, cause: x.reason }));
     ck("R2", {
       profiles: !prof2.same && !eqRows(prof2.d.items, want) && want.length === 4 && prof2.d.total === 4, missing: miss.d.items.map((x: Any) => x.employeeId).join() === noProfile.join() && noProfile.includes(eNew) && prof2.d.withoutProfile === noProfile.length, single: single.d.items.length === 1 && single.d.items[0].hasTaxId === true,
-      adjust: !a.same && aBad === 0 && a.d.items.length === screen.length && a.d.total === screen.length, totals: a.d.totals.length === totals.size && a.d.totals.every((t: Any) => totals.get(`${t.kind}|${t.status}`) === t.amountSatang), filter: filt.d.items.length === 1 && filt.d.items[0].amountSatang === 123_456 && filt.d.items[0].hasNote === true,
+      adjust: !a.same && aBad === 0 && a.d.items.length === screen.length && a.d.total === screen.length, totals: a.d.totals.length === totals.size && a.d.totals.every((t: Any) => totals.get(`${t.kind}|${t.status}`) === t.amountSatang), filter: filt.d.items.length === 1 && filt.d.items[0].amountSatang === 123_456 && filt.d.items[0].noteOnFile === true,
       stranded: !str.same && !eqRows(str.d.items, strWant) && strWant.length >= 2, left: !left.same && !eqRows(left.d.items, leftWant) && leftWant.some((x) => x.employeeId === E.eEnd),
-    }, [prof2.same, eqRows(prof2.d?.items ?? [], want), a.same, aBad, str.same, left.same, JSON.stringify(leftWant)].join(" | ").slice(0, 700));
+    }, [prof2.same, eqRows(prof2.d?.items ?? [], want), a.same, aBad, str.same, left.same, JSON.stringify(filt.body)].join(" | ").slice(0, 1_200));
   }
   // ── R3 ──
   {
@@ -428,7 +445,9 @@ async function db(): Promise<void> {
     const a = await tool(U.owner, "hr_payroll_work_entries_build", { period: "2026-09" });
     const card = (await prop(a.proposalId))?.summary as string;
     const n0 = await nDays({ periodKey: "2026-09" });
-    const lack = [await confirm(W.mgrA, a.proposalId), await confirm(W.none, a.proposalId), await confirm(W.payA, a.proposalId)];
+    const lack = [await gate(W.mgrA, a.proposalId), await gate(W.none, a.proposalId), await gate(W.payA, a.proposalId), await gate(U.owner, a.proposalId)];
+    const mine = await tool(W.payStaff, "hr_payroll_work_entries_build", { period: "2026-09" });
+    const lost = [await without(W.payStaff, { permissions: {} }, mine.proposalId), await without(W.payStaff, { unitAccess: [u1] }, mine.proposalId)];
     const st1 = (await prop(a.proposalId)).status;
     const ok = await confirm(U.owner, a.proposalId);
     const [d1, k1] = [await dayRows("2026-09"), await kinds("2026-09")];
@@ -447,9 +466,9 @@ async function db(): Promise<void> {
     const d3 = await dayRows("2026-09");
     const locked = await tool(U.owner, "hr_payroll_work_entries_build", { period: "2026-06" });
     ck("W1", {
-      direct: direct.code === "403:human_confirmation_required", asNone: asNone.every(isErr), card: ["ก.ย. 2569", "ทุกสาขา", "คน", "ยังไม่เคยดึง", "ไม่มี ดึงครั้งแรก"].every((x) => card?.includes(x)), before: n0 === 0, lack: lack.every((r) => !r.ok) && st1 === "PENDING", ok: ok.ok && d1.length > 200, same: svc.ok && d1 === d2 && k1 === k2, replay: v1 === v2,
+      direct: direct.code === "403:human_confirmation_required", asNone: asNone.every(isErr), card: ["ก.ย. 2569", "ทุกสาขา", "คน", "ยังไม่เคยดึง", "ไม่มี ดึงครั้งแรก"].every((x) => card?.includes(x)), before: n0 === 0, lack: lack.join() === "ROLE,ROLE,SCOPE,OPEN" && lost.join() === "refused,refused" && st1 === "PENDING", ok: ok.ok && d1.length > 200, same: svc.ok && d1 === d2 && k1 === k2, replay: v1 === v2,
       stale: !stale.ok && (await prop(b.proposalId)).status === "FAILED" && d3 === d2, locked: isErr(locked) && locked.error.includes("ล็อก"),
-    }, JSON.stringify([direct.code, card, lack, st1, ok, replay, svc.ok, stale, locked]).slice(0, 900));
+    }, JSON.stringify([direct.code, card, lack, lost, st1, ok, replay, svc.ok, stale, locked]).slice(0, 900));
 
     const lim = await tool(W.payA, "hr_payroll_work_entries_build", { period: "2026-11" });
     const oth = await tool(W.payA, "hr_payroll_work_entries_build", { period: "2026-11", unitId: u2 });
@@ -462,7 +481,7 @@ async function db(): Promise<void> {
     const rk = await confirm(U.owner, viaKey.proposalId);
     const gaps = await cardGaps(BR, tcOf(U.owner), op("workEntries.build"), { period: "2026-12" }, { period: "2026-10", unitId: u1 });
     const again = await tool(U.owner, "hr_payroll_work_entries_build", { period: "2026-08" });
-    ck("W2", { lim: isErr(lim) && /unitId/.test(lim.error), oth: isErr(oth), card: c1?.includes(`สาขาสาขาเหนือ ${tag}`) || c1?.includes(`สาขาเหนือ ${tag}`), only: r1.ok && canon(who) === canon(home) && !who.includes(eL), key: rk.ok && (await nDays({ periodKey: "2026-11", employeeId: eL })) > 0, gaps: !gaps.length, draft: (await prop(again.proposalId))?.summary.includes("มีรอบร่างอยู่") }, JSON.stringify([lim, oth, c1, r1, who.length, home.length, viaKey, rk, gaps]).slice(0, 900));
+    ck("W2", { lim: isErr(lim) && /unitId/.test(lim.error), oth: isErr(oth), card: c1?.includes(`สาขาเหนือ ${tag}`) && !c1.includes("สาขาสาขา"), only: r1.ok && canon(who) === canon(home) && !who.includes(eL), key: rk.ok && (await nDays({ periodKey: "2026-11", employeeId: eL })) > 0, gaps: !gaps.length, draft: (await prop(again.proposalId))?.summary.includes("มีรอบร่างอยู่") }, JSON.stringify([lim, oth, c1, r1, who.length, home.length, viaKey, rk, gaps]).slice(0, 900));
   }
   // ── W3 ──
   {
@@ -473,27 +492,33 @@ async function db(): Promise<void> {
     const no = [await tool(W.mgrB, "hr_payroll_runs_confirm_branch", args), await tool(W.payAll, "hr_payroll_runs_confirm_branch", args), await tool(U.owner, "hr_payroll_runs_confirm_branch", { runId: runA, unitId: u1 }), await tool(U.owner, "hr_payroll_runs_confirm_branch", { runId: run8, unitId: S.uB }), await tool(U.owner, "hr_payroll_runs_confirm_branch", { runId: RAND, unitId: u1 })];
     const a = await tool(U.owner, "hr_payroll_runs_confirm_branch", args);
     const card = (await prop(a.proposalId))?.summary as string;
-    const lack = [await confirm(W.mgrB, a.proposalId), await confirm(W.payAll, a.proposalId)];
+    const lack = [await gate(W.mgrB, a.proposalId), await gate(W.payAll, a.proposalId), await gate(W.mgrA, a.proposalId)];
+    const mine = await tool(W.mgrA, "hr_payroll_runs_confirm_branch", args);
+    const lost = [await without(W.mgrA, { unitAccess: [u2] }, mine.proposalId), await without(W.mgrA, { role: "STAFF" }, mine.proposalId)];
     const st1 = (await prop(a.proposalId)).status;
+    // the branch's hours change and the run is recalculated while the card waits
+    const h0 = await dayRows("2026-08");
+    await work(E.e1, u1, "2026-08-12");
+    await WE.finalizeWorkEntryDays(cA, own, { periodKey: "2026-08" });
     const re = await GATED.recomputePayrollRunAs(cA, own, { runId: run8 });
-    const after = await P.hrPayrollRun.findUnique({ where: { id: run8 }, select: { inputDigest: true } });
+    const moved = h0 !== (await dayRows("2026-08"));
     const stale = await confirm(U.owner, a.proposalId);
     const s0 = await steps();
-    const viaKey = await tool(K.all, "hr_payroll_runs_confirm_branch", args);
+    const own2 = await tool(W.mgrA, "hr_payroll_runs_confirm_branch", args);
     const net0 = (await P.hrPayrollRun.findUnique({ where: { id: run8 } })).totalNetSatang;
-    const ok = await confirm(W.mgrA, viaKey.proposalId);
+    const ok = await confirm(W.mgrA, own2.proposalId);
     const s1 = await steps();
     const auditN = await P.auditLog.count({ where: { tenantId: TA, action: "hr.payroll.branch_confirm" } });
-    await confirm(W.mgrA, viaKey.proposalId);
+    await confirm(W.mgrA, own2.proposalId);
     const s2 = await steps();
     const again = await tool(W.mgrA, "hr_payroll_runs_confirm_branch", args);
     const seen = await rest(`/payroll/runs/${run8}`, K.all);
     const gaps = await cardGaps(BR, tcOf(W.mgrB), op("payrollRuns.confirmBranch"), { runId: run8, unitId: u2 }, {});
     ck("W3", {
-      direct: direct.code === "403:human_confirmation_required", no: no.every(isErr), card: [`สาขาเหนือ ${tag}`, "ส.ค. 2569", "2 คน", "ชั่วโมงทำงาน"].every((x) => card?.includes(x)) && !/บาท|฿/.test(card), lack: lack.every((r) => !r.ok) && st1 === "PENDING", stale: re.ok && !!after && !stale.ok && !s0.branches,
+      direct: direct.code === "403:human_confirmation_required", no: no.every(isErr), card: [`สาขาเหนือ ${tag}`, "ส.ค. 2569", "2 คน", "ชั่วโมงทำงาน"].every((x) => card?.includes(x)) && !/บาท|฿/.test(card), lack: lack.join() === "SCOPE,ROLE,OPEN" && lost.join() === "refused,refused" && st1 === "PENDING", stale: re.ok && moved && !stale.ok && !s0.branches,
       ok: ok.ok && s1.branches?.[u1]?.userId === W.mgrA.id && Object.keys(s1.branches).length === 1 && auditN === 1, money: (await P.hrPayrollRun.findUnique({ where: { id: run8 } })).totalNetSatang === net0, replay: canon(s1) === canon(s2) && (await P.auditLog.count({ where: { tenantId: TA, action: "hr.payroll.branch_confirm" } })) === auditN, again: isErr(again) && /ยืนยัน/.test(again.error),
       seen: seen.d.branches.find((b: Any) => b.unitId === u1)?.confirmedAt === s1.branches?.[u1]?.at, gaps: !gaps.length,
-    }, JSON.stringify([direct.code, no.map((x) => x.error ?? "OPEN"), card, lack, st1, re, stale, viaKey, ok, s1, again, gaps]).slice(0, 1_100));
+    }, JSON.stringify([lack, lost, direct.code, st1, re, stale, own2, ok, s1, again, gaps]).slice(0, 1_100));
   }
 
   // ── P1: 300 employees in the second system ──
@@ -536,7 +561,7 @@ async function db(): Promise<void> {
     await unlimit();
     await walk("adjustments rest", viaRest("/payroll/adjustments", 200), (x) => x.id, adjIds, adjHead, 3);
     await walk("adjustments tool", viaTool("hr_pay_adjustments_list", { period: "2026-09" }), (x) => x.id, adjIds, adjHead, 10);
-    await walk("hours tool", viaTool("hr_payroll_work_entries_list", { period: "2026-09" }), e, ids, (d) => d.headcount === N, 5);
+    await walk("hours tool", viaTool("hr_payroll_work_entries_list", { period: "2026-09" }), e, [...ids, E.eX], (d) => d.headcount === N + 1, 5);
     await walk("opening tool", viaTool("hr_opening_ytd_list", { taxYear: 2026 }), e, [...ids, E.eX], (d) => d.total === N + 1, 5);
     const keyTool = await tool(K.other, "hr_payroll_runs_get", { runId: run });
     ck("P1", { walks: !bad.length, key: keyTool.truncated === true && keyTool.nextCursor === keyTool.items.at(-1).employeeId && Buffer.byteLength(JSON.stringify(keyTool)) <= 8_200 }, bad.slice(0, 4).join(" | "));

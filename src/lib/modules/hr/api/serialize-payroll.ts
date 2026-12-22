@@ -53,7 +53,7 @@ export const serializeSalaryProfile = (p: SalaryProfileItem, nameOf: NameOf) => 
 });
 
 export const serializeAdjustment = (a: AdjustmentRow, nameOf: NameOf) => ({
-  id: a.id, employeeId: a.employeeId, name: nameOf(a.employeeId), period: a.periodKey, kind: a.kind, status: a.status, amountSatang: a.amountSatang, hours: a.hours, runId: a.runId, source: a.sourceType, hasConsent: a.hasConsent, hasNote: a.hasNote, createdAt: a.createdAt.toISOString(),
+  id: a.id, employeeId: a.employeeId, name: nameOf(a.employeeId), period: a.periodKey, kind: a.kind, status: a.status, amountSatang: a.amountSatang, hours: a.hours, runId: a.runId, source: a.sourceType, hasConsent: a.hasConsent, noteOnFile: a.hasNote, createdAt: a.createdAt.toISOString(),
 });
 export const serializeStranded = (a: StrandedPayAdjustmentItem, nameOf: NameOf) => ({
   id: a.id, employeeId: a.employeeId, name: nameOf(a.employeeId), period: a.periodKey, kind: a.kind, status: a.status, amountSatang: a.amountSatang, fromCrm: a.fromCrm, cause: a.reason ?? "RUN_EXISTS",
