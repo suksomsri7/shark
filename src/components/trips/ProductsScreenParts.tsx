@@ -29,6 +29,15 @@ export function Pill({ shape, children, testid, status }: { shape: "solid" | "da
     </span>
   );
 }
+/** TRIPS S1.1c ▸ m5: ป้าย "ของผู้ให้บริการ · ยังขายไม่ได้" (รายการสินค้า + ปฏิทินรอบ) — ตัดบรรทัดได้ในคอลัมน์แคบ (ไม่ใช้ Pill ที่ห้ามตัดบรรทัด) · S1.2 ถอด ◂ */
+export function SupplierNotOnSale({ testid }: { testid: string }) {
+  const t = useTranslations("trips");
+  return (
+    <span data-testid={testid} className="inline-block w-fit max-w-full rounded-md border border-dashed border-[color:var(--color-ink-soft)] px-2 py-0.5 text-sm font-normal leading-snug text-[color:var(--color-ink-soft)] [overflow-wrap:break-word]">
+      {t("suppliers.badge.full")}
+    </span>
+  );
+}
 export const statusShape = (status: string): "solid" | "dashed" | "muted" => (status === "ACTIVE" ? "solid" : status === "DRAFT" ? "dashed" : "muted");
 
 const FOCUSABLE = 'a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])';

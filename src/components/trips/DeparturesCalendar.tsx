@@ -7,6 +7,7 @@ import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { loadDepartureBerthAction } from "@/lib/modules/trips/liveaboard/trips-actions"; // TRIPS L1.3 b ◂
 import type { DepartureCalendarVM, DepartureCellVM } from "@/lib/modules/trips";
+import { SupplierNotOnSale } from "./ProductsScreenParts";
 import { calHref, cellShape, cellStyle, useCellText, useDepDates, useTitle, UsedBar, type CalQuery } from "./DepartureParts";
 
 type Props = { vm: DepartureCalendarVM; base: string; q: CalQuery };
@@ -17,13 +18,7 @@ const BerthIds = createContext<ReadonlySet<string>>(new Set());
 // TRIPS S1.1c ▸ m5: สินค้าของผู้ให้บริการ — ป้ายข้างชื่อ + ช่องรอบไม่ขึ้น "เปิดขาย" (ด่านกันขายจน S1.2) ◂
 const SupplierIds = createContext<ReadonlySet<string>>(new Set());
 function SupplierBadge({ productId }: { productId: string }) {
-  const t = useTranslations("trips");
-  if (!useContext(SupplierIds).has(productId)) return null;
-  return (
-    <span data-testid="trips-cal-supplier" className="inline-block w-fit max-w-full rounded-md border border-dashed border-[color:var(--color-ink-soft)] px-1.5 py-0.5 text-sm font-normal leading-snug text-[color:var(--color-ink-soft)] [overflow-wrap:break-word]">
-      {t("suppliers.badge.full")}
-    </span>
-  );
+  return useContext(SupplierIds).has(productId) ? <SupplierNotOnSale testid="trips-cal-supplier" /> : null;
 }
 const SALE_STATES = new Set(["OPEN", "GUARANTEED", "LOW"]);
 function useBerthSet(vm: DepartureCalendarVM, base: string): ReadonlySet<string> {
@@ -58,9 +53,9 @@ function useBerthSet(vm: DepartureCalendarVM, base: string): ReadonlySet<string>
 function useNotOnSale() {
   const t = useTranslations("trips");
   const ids = useContext(BerthIds), sup = useContext(SupplierIds);
-  return (c: { departureId: string; productId: string; state: string }): { long: string; short: string } | null => {
+  return (c: { departureId: string; productId: string; state: string }): { long: string; short: string | null } | null => {
     if (!SALE_STATES.has(c.state)) return null;
-    if (sup.has(c.productId)) return { long: t("suppliers.badge.short"), short: t("suppliers.badge.short") };
+    if (sup.has(c.productId)) return { long: t("suppliers.badge.short"), short: null }; // ช่องเดือนแคบเกินข้อความ — บอกด้วยป้ายในรายชื่อสินค้าใต้ตาราง + title
     return ids.has(c.departureId) ? { long: t("lvb.notOnSale"), short: t("lvb.cal.short") } : null;
   };
 }
@@ -393,7 +388,7 @@ function MonthGrid({ vm, base, q }: Props) {
                   >
                     <ProductMark n={markOf.get(c.productId) ?? 0} />
                     <b className={closed ? "shrink-0" : "min-w-0 truncate"}>{T.line1(c)}</b>
-                    {closed ? <span className="min-w-0 flex-1 truncate text-xs text-[color:var(--color-ink-soft)]">{closed.short}</span> : null}
+                    {closed?.short ? <span className="min-w-0 flex-1 truncate text-xs text-[color:var(--color-ink-soft)]">{closed.short}</span> : null}
                   </Link>
                   );
                 })}

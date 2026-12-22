@@ -471,6 +471,15 @@ try {
       ok(await count(p, tid(`trips-product-item-${w.P.O!.id}`)), "มีสินค้าของร้านในรายการ"); eq([await count(p, `${tid(`trips-product-item-${w.P.O!.id}`)} ${tid("trips-product-supplier")}`), await overflowOf(p)], [0, 0], "ของร้าน/ล้น");
     });
   });
+  await st("B-4", "[จอ] ป้ายอยู่ในกรอบของแถว/ช่อง ที่ 390/1024/1440 (รายการสินค้า + ชื่อสินค้าในตารางสัปดาห์ · ไทย+อังกฤษ)", async () => {
+    const w = needB(); const bad: string[] = []; const d = String(R((await q(`SELECT "localDate"::text d FROM "TripDeparture" WHERE id = $1`, [w.dep]))[0]).d);
+    const out = (p: Pg, sel: string, box: string) => p.evaluate(([a, c]: [string, string]) => { const xs = [...document.querySelectorAll(a)].filter((e) => e.getBoundingClientRect().width > 0); return [xs.length, xs.filter((e) => { const o = e.closest(c)?.getBoundingClientRect(), r = e.getBoundingClientRect(); return !o || r.right > o.right + 0.5 || r.left < o.left - 0.5; }).length]; }, [sel, box]) as Promise<[number, number]>;
+    for (const loc of ["th", "en"]) for (const width of [390, 1024, 1440]) await withPage({ loc, w: width }, async (p) => {
+      await p.goto(`${BASE}/app/u/${w.slug}/trips/products`, { waitUntil: "networkidle" }); await p.waitForSelector(tid("trips-product-supplier")); const a = await out(p, tid("trips-product-supplier"), "li"); if (!a[0] || a[1]) bad.push(`${loc}/${width}/รายการ ${a.join("/")}`);
+      if (width >= 1024) { await p.goto(`${BASE}${CAL(w, "week", `&start=${d}`)}`, { waitUntil: "networkidle" }); const c = await out(p, `${tid("trips-cal-week")} ${tid("trips-cal-supplier")}`, "th"); if (!c[0] || c[1]) bad.push(`${loc}/${width}/สัปดาห์ ${c.join("/")}`); }
+    });
+    eq(bad, [], "ป้ายล้นกรอบ (จำนวนป้าย/ล้น)");
+  });
   await st("B-2", "[จอ] ปฏิทินรอบ: สัปดาห์ (ตาราง 1440 · รายการ 390) · เดือน · ทริปหลายวัน — สินค้าผู้ให้บริการมีป้าย ของร้านไม่มี · ช่องรอบของผู้ให้บริการไม่ขึ้น \"เปิดขาย\"", async () => {
     const w = needB(); const d = String(R((await q(`SELECT "localDate"::text d FROM "TripDeparture" WHERE id = $1`, [w.dep]))[0]).d); const sup = tid("trips-cal-supplier"); const depD = String(R((await q(`SELECT id FROM "TripDeparture" WHERE "productId" = $1`, [w.P.D!.id]))[0]).id);
     await withPage({}, async (p) => {
@@ -478,6 +487,9 @@ try {
       eq([await count(p, `${tid(`trips-cal-row-${w.P.D!.id}`)} th ${sup}`), await count(p, `${tid(`trips-cal-row-${w.P.R!.id}`)} ${sup}`)], [1, 0], "ตารางสัปดาห์"); ok(/ยังขายไม่ได้/.test(await txt(p, `${tid(`trips-cal-row-${w.P.D!.id}`)} th ${sup}`)), "ข้อความ");
       const c = await txt(p, `${tid("trips-cal-week")} ${tid(`trips-cal-cell-${depD}`)}`), o = await txt(p, `${tid("trips-cal-week")} ${tid(`trips-cal-cell-${w.dep}`)}`); ok(!/เปิดขาย/.test(c.replace("ยังเปิดขายไม่ได้", "")) && /เปิดขาย/.test(o), `ช่อง ${c} | ${o}`);
       await p.goto(`${BASE}${CAL(w, "month", `&month=${d.slice(0, 7)}`)}`, { waitUntil: "networkidle" }); await p.waitForSelector(tid("trips-cal-month")); ok(await count(p, `${tid("trips-cal-month")} li ${sup}`), "เดือน");
+      ok(/^\d+ 0\/20$/.test(await txt(p, `${tid("trips-cal-month")} ${tid(`trips-cal-cell-${depD}`)}`)), `ช่องเดือนไม่มีข้อความตัดขาด: ${await txt(p, `${tid("trips-cal-month")} ${tid(`trips-cal-cell-${depD}`)}`)}`); ok(/ยังขายไม่ได้/.test(String(await attr(p, `${tid("trips-cal-month")} ${tid(`trips-cal-cell-${depD}`)}`, "title"))), "คำอธิบายช่องเดือน");
+      const long = rid("dep"), s0 = new Date(`${DAY(30)}T01:00:00Z`); await ins(pool, "TripDeparture", { id: long, tenantId: w.tA, unitId: w.uA, productId: w.P.U!.id, optionId: w.P.U!.opt, localDate: DAY(30), startsAt: s0, endsAt: new Date(s0.getTime() + 3 * 86_400_000), status: "OPEN", capacity: 12, sold: 0, held: 0, reserved: 0, cutoffAt: s0, version: 0, updatedAt: new Date() });
+      await p.goto(`${BASE}${CAL(w, "trips")}`, { waitUntil: "networkidle" }); const tc = `${tid("trips-cal-trips")} ${tid(`trips-cal-cell-${long}`)}`; await p.waitForSelector(tc); eq(await count(p, `${tc} ${sup}`), 1, "ทริปหลายวัน"); ok(!/เปิดขาย/.test(await txt(p, tc)), "ทริปหลายวันไม่ขึ้นเปิดขาย");
     });
     await withPage({ w: 390 }, async (p) => { await p.goto(`${BASE}${CAL(w, "week", `&start=${d}`)}`, { waitUntil: "networkidle" }); const day = `${tid("trips-cal-daylist")} div:has(> ${tid(`trips-cal-cell-${depD}`)})`; await p.waitForSelector(day); eq([await count(p, `${day} ${sup}`), await count(p, `${tid("trips-cal-daylist")} div:has(> ${tid(`trips-cal-cell-${w.dep}`)}) > ${sup}`), await overflowOf(p)], [1, 0, 0], "รายการมือถือ"); });
   });

@@ -6,7 +6,7 @@ import { useTranslations } from "next-intl";
 import type { ProductEditorVM, ProductListVM } from "@/lib/modules/trips";
 import { createProductAction } from "@/lib/modules/trips/product-actions";
 import { listActiveSuppliersAction } from "@/lib/actions/trips-suppliers"; // TRIPS S1.1 b2 ◂
-import { BTN, CARD, Dialog, ErrorLine, Field, INPUT, BTN_PRIMARY, Pill, statusShape, useRunner } from "./ProductsScreenParts";
+import { BTN, CARD, Dialog, ErrorLine, Field, INPUT, BTN_PRIMARY, Pill, SupplierNotOnSale, statusShape, useRunner } from "./ProductsScreenParts";
 import ProductsScreenEditor from "./ProductsScreenEditor";
 import ProductsScreenPanels from "./ProductsScreenPanels";
 import { ProductsSubNav } from "./VesselParts"; // TRIPS L1.2 b1 ▸ แถบย่อย สินค้า · เรือ · ประเภทเคบิน ◂
@@ -94,7 +94,7 @@ export default function ProductsScreen({ unitSlug, list, editor, filters, import
                       <Pill shape={statusShape(it.status)} status={it.status}>
                         {statusTh(it.status)}
                       </Pill>
-                      {it.supplier ? <Pill shape="dashed" testid="trips-product-supplier">{t("suppliers.badge.full")}</Pill> : null}
+                      {it.supplier ? <SupplierNotOnSale testid="trips-product-supplier" /> : null}
                       {[
                         it.summary.optionName ?? (it.summary.boats.length ? it.summary.boats.join(" · ") : null),
                         it.summary.capacity !== null ? t("products.seats", { n: it.summary.capacity }) : null,
