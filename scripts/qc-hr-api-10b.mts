@@ -153,7 +153,7 @@ async function run(): Promise<void> {
     const lv = { policyId: polQ, fromDate: L1, toDate: L1 };
     const ids = [await propose(S, "hr_me_swaps_respond", { swapId: sw.id, accept: true }), await propose(S, "hr_me_notes_ack", { noteId: nt }), await propose(O, "hr_me_leaves_create", lv), await propose(O, "hr_me_corrections_create", add)];
     const who = [S, S, O, O];
-    const risk = (await Promise.all(ids.map(prop))).map((r) => r.risk);
+    const risk = ((await Promise.all(ids.map(prop))) as Any[]).map((r) => r.risk);
     const s0 = await now();
     const rs: Any[] = [];
     for (const [k, i] of ids.entries()) rs.push(await confirm(who[k], i, {}));
