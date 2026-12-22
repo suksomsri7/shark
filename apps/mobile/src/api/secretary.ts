@@ -12,6 +12,7 @@ import { getTenantId, getToken } from "@/src/lib/session";
 import { useAuth } from "@/src/lib/auth-context";
 import { langFrom, setLang } from "@/src/i18n";
 import { resetInboxState } from "@/src/api/inbox";
+import { needsFullCard, textNeedsFullCard } from "./full-card";
 import type { CalItemDto } from "@/src/api/calendar";
 
 // ───────── ตารางเส้น (ชื่อที่จอใช้ → path จริง) ─────────
@@ -389,18 +390,8 @@ export function normalizeFullPlan(v: unknown): FullPlan | null {
 }
 
 // ───────── MOBILE-CARDS (22 ธ.ค.) ▸ "ต้องเห็นทั้งใบก่อนอนุมัติ" ─────────
-// กระจกของ src/lib/ai/full-view.ts (แอปอ่านโค้ดเซิร์ฟเวอร์ไม่ได้) — ค่าต่างกันได้โดยไม่พัง: เซิร์ฟเวอร์ตอบ needsFullView แล้วแอปเปิดใบเต็มให้เอง
-const FULL_MAX_LINES = 2;
-const FULL_MAX_CHARS = 120;
-export function textNeedsFullCard(text: string): boolean {
-  const s = text.trim();
-  return s.length > FULL_MAX_CHARS || s.split(/\r\n|\r|\n/).length > FULL_MAX_LINES;
-}
-/** รายการนี้ต้องเปิดใบเต็ม (เลื่อนอ่านถึงท้าย) ก่อนอนุมัติ — ข้อเสนอหลายบรรทัด/ยาว · แผนที่ขั้นรวมกันหลายบรรทัด/ยาว หรือไม่รู้ขั้น */
-export function needsFullCard(item: ApprovalItem): boolean {
-  if (item.type === "proposal") return textNeedsFullCard(item.summary);
-  return item.steps.length === 0 || textNeedsFullCard([item.title, ...item.steps.map((s) => s.summary)].join("\n"));
-}
+// กติกาอยู่ใน ./full-card.ts (ไฟล์ล้วน — ข้อสอบเทียบกับเซิร์ฟเวอร์)
+export { needsFullCard, textNeedsFullCard };
 
 /** ข้อความที่เซิร์ฟเวอร์รุ่นก่อน 22 ธ.ค. ตอบเมื่อ body มีช่องที่ไม่รู้จัก (secretary/_shared.ts readBody · zod strict) */
 const STRICT_BODY_DETAIL = "ข้อมูลที่ส่งมาไม่ครบหรือไม่ถูกต้อง";
@@ -448,6 +439,22 @@ export async function loadFullApproval(r: InboxRow): Promise<LoadedFull> {
   if (found) return { status: "ok", item: found };
   return r.type === "proposal" && !r.summaryTruncated ? { status: "ok", item: inboxToApproval(r) } : { status: "partial" };
 }
+/**
+ * ใบเต็มของแผนที่เปิดจากห้องงาน — อ่านแผนฉบับเต็มเหมือนกล่องรวม (รายการของห้องไม่มีว่าขั้นไหนย้อนไม่ได้)
+ *   เซิร์ฟเวอร์รุ่นก่อนที่ไม่มีเส้นนี้ = ใช้ขั้นของห้อง (ขั้นที่ไม่มีข้อความ ⇒ ใบเต็มไม่เปิดปุ่มอนุมัติ)
+ */
+export async function loadFullPlan(item: PlanItem): Promise<LoadedFull> {
+  try {
+    const p = normalizeFullPlan(await secGetId("secretary/plans/[id]", item.id));
+    if (!p) return { status: "partial" };
+    if (p.status !== "PENDING") return { status: "gone" };
+    return { status: "ok", item: { ...item, title: p.title || item.title, steps: fullSteps(p), destructive: p.destructive || item.destructive, origin: p.origin ?? item.origin } };
+  } catch (e) {
+    if (!(e instanceof ApiError) || e.status !== 404) throw e;
+    if (e.code === "not_found" && e.detail) return { status: "gone" };
+    return { status: "ok", item };
+  }
+}
 async function loadFromRoom(r: InboxRow): Promise<ApprovalItem | null> {
   const opts = { tenantId: r.tenantId };
   if (r.roomId && r.canOpenRoom) {
@@ -461,6 +468,7 @@ async function loadFromRoom(r: InboxRow): Promise<ApprovalItem | null> {
 }
 // ◂ MOBILE-CARDS
 
+const fullSteps = (p: FullPlan): StepRow[] => p.steps.map((s) => ({ kind: s.kind, module: s.module, summary: s.summary, status: "wait" as const, kindLabel: s.kindLabel, destructive: s.destructive }));
 /** ชีตอ่านเต็มของแผน → รูปการ์ดอนุมัติ (ขั้นครบ · ใช้กับยืนยัน 2 ชั้นเดิม) */
 export function fullPlanToApproval(r: InboxRow, p: FullPlan): PlanItem {
   return {
@@ -468,7 +476,7 @@ export function fullPlanToApproval(r: InboxRow, p: FullPlan): PlanItem {
     id: r.id,
     title: p.title || r.summary,
     origin: p.origin ?? r.origin,
-    steps: p.steps.map((s) => ({ kind: s.kind, module: s.module, summary: s.summary, status: "wait" as const, kindLabel: s.kindLabel, destructive: s.destructive })),
+    steps: fullSteps(p),
     destructive: p.destructive || r.cls.destructive,
     why: r.why,
     pending: true,
@@ -720,9 +728,9 @@ const whyOf = (v: unknown): string | null => (typeof v === "string" && v.trim() 
 function planOf(o: Record<string, unknown>, pending: boolean): PlanItem {
   const steps = (Array.isArray(o.steps) ? o.steps : [])
     .map((x) => rec(x))
-    .filter((x) => typeof x.summary === "string")
     .map((x) => {
       const kind = str(x.kind);
+      // ขั้นที่ไม่มีข้อความยังแสดง (การ์ดใช้ชื่อชนิดงานแทน) — ห้ามทิ้งเงียบ ๆ แล้วแผนดูสั้นกว่าของจริง
       return { kind, module: str(x.module) || moduleOfKind(kind), summary: str(x.summary), status: stepStatus(x.status, "wait") };
     });
   return { type: "plan", id: str(o.id), title: str(o.title), steps, destructive: o.hasDestructive === true, why: whyOf(o.why), pending, canApprove: o.canApprove !== false, at: isoOf(o.createdAt) };

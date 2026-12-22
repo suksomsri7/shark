@@ -7,7 +7,7 @@
 // MOBILE-CARDS (22 ธ.ค.): อนุมัติผ่าน useApprovalFlow ตัวเดียวกับกล่องรออนุมัติ/ห้องงาน (ยังยิงเส้นเดิม /api/mobile/proposals/confirm) —
 //   การ์ดหลายบรรทัด/ยาว = เปิดใบเต็ม เลื่อนถึงท้ายก่อนปุ่มอนุมัติจะกดได้ · งาน DESTRUCTIVE = ยืนยันครั้งที่ 2 ในใบเต็มอีกครั้ง (confirm2x) · ส่ง `seenFull`
 //   (เซิร์ฟเวอร์เก่าไม่สนใจช่องนี้)
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { ActivityIndicator, FlatList, Image, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { Text, TextInput } from "@/src/components/ui/text";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -16,7 +16,7 @@ import { useLocalSearchParams, useRouter } from "expo-router";
 import FontAwesome6 from "@expo/vector-icons/FontAwesome6";
 import { ApiError, ChatStreamError, api, apiErrorText, sendChat } from "@/src/api/client";
 import { useT } from "@/src/i18n";
-import { DEFAULT_SECRETARY_NAME, isExternalOrigin, isNonMemberConversation, moduleOfKind, needsFullCard, originOf, type ApprovalItem, type ApproveRes, type Origin } from "@/src/api/secretary";
+import { DEFAULT_SECRETARY_NAME, isExternalOrigin, isNonMemberConversation, moduleOfKind, needsFullCard, originOf, secPostId, type ApprovalItem, type ApproveRes, type Origin } from "@/src/api/secretary";
 import { useApprovalFlow, type ApprovalActions, type ApprovalDone, type ApprovalIds } from "@/src/components/secretary/ApprovalCard";
 import { originText } from "@/src/components/secretary/labels";
 import { ChatBubble } from "@/src/components/chat/ChatBubble";
@@ -116,10 +116,13 @@ export default function ChatScreen() {
   const [error, setError] = useState<string | null>(null);
   // proposal actions
   const [busyId, setBusyId] = useState<string | null>(null);
+  /** ผลที่ต้องบอกหลังการ์ดหายไปแล้ว (ถูกจัดการที่อื่น) — แยกจาก error ของการส่งข้อความ (อันนั้นมีปุ่มส่งใหม่) */
+  const [notice, setNotice] = useState<string | null>(null);
   // ข้อความล่าสุดที่ส่งไม่สำเร็จ (สำหรับปุ่ม "ส่งใหม่")
   const [failed, setFailed] = useState<{ text: string; images: string[] } | null>(null);
 
-  const loadProposals = useCallback(async () => {
+  /** คืนรหัสที่ยังรออยู่ (null = โหลดไม่ได้) */
+  const loadProposals = useCallback(async (): Promise<string[] | null> => {
     try {
       const res = await api<{ proposals: { id: string; kind?: string; kindLabel?: string; summary: string; risk: "NORMAL" | "DESTRUCTIVE"; origin?: unknown }[] }>(
         "/api/mobile/proposals?conversationId=" + encodeURIComponent(conversationId),
@@ -132,12 +135,14 @@ export default function ChatScreen() {
       setProposals((prev) => {
         // คงสถานะ resolved/note ของการ์ดเดิมไว้ (server ส่งเฉพาะ PENDING) · การ์ดที่ยังรออยู่คงเหตุผลล่าสุด (note) ไว้
         const done = prev.filter((p) => p.resolved);
+        const doneIds = new Set(done.map((p) => p.id));
         const noteOf = new Map(prev.filter((p) => !p.resolved && p.note).map((p) => [p.id, p.note]));
-        const fresh = res.proposals.map((p) => ({ id: p.id, kind: p.kind ?? "", kindLabel: p.kindLabel ?? null, origin: originOf(p.origin), summary: p.summary, risk: p.risk, ...(noteOf.has(p.id) ? { note: noteOf.get(p.id) } : {}) }));
+        const fresh = res.proposals.filter((p) => !doneIds.has(p.id)).map((p) => ({ id: p.id, kind: p.kind ?? "", kindLabel: p.kindLabel ?? null, origin: originOf(p.origin), summary: p.summary, risk: p.risk, ...(noteOf.has(p.id) ? { note: noteOf.get(p.id) } : {}) }));
         return [...done, ...fresh];
       });
+      return res.proposals.map((p) => p.id);
     } catch {
-      /* โหลด proposal พลาด — ไม่ขวางแชท */
+      return null; // โหลด proposal พลาด — ไม่ขวางแชท
     }
   }, [conversationId]);
 
@@ -200,6 +205,7 @@ export default function ChatScreen() {
 
   async function doSend(sendText: string, imgs: string[]) {
     setError(null);
+    setNotice(null);
     setSending(true);
     setStatusLabel("กำลังคิด…");
     try {
@@ -266,44 +272,48 @@ export default function ChatScreen() {
   }
 
   // ── proposal confirm/reject ──
-  /** ข้อความผลสำเร็จของเซิร์ฟเวอร์ต่อรายการ (แสดงใต้การ์ดที่ทำแล้ว) */
-  const doneNote = useRef(new Map<string, string>());
   const actions: ApprovalActions = useMemo(
     () => ({
       // เส้นเดิมของห้องแชท 1.0 — การ์ดแสดงข้อความทั้งใบ (ใบยาวผ่านใบเต็มแล้ว) ⇒ seenFull เสมอ
       approve: async (item, confirm2x) => {
         const res = await api<ApproveRes & { resultNote?: string }>("/api/mobile/proposals/confirm", { body: { id: item.id, seenFull: true, ...(confirm2x ? { confirm2x: true } : {}) } });
         const note = res.resultNote ?? res.note;
-        const ok = res.ok !== false && !res.needsSecondConfirm;
-        if (ok && note) doneNote.current.set(item.id, note);
-        return { ...res, ok, note };
+        return { ...res, ok: res.ok === true && !res.needsSecondConfirm, note };
       },
-      reject: async (item) => {
-        const res = await api<{ ok?: boolean; error?: string }>("/api/mobile/proposals/reject", { body: { id: item.id } });
-        return { ok: res.ok !== false };
-      },
+      // เส้นเดียวกับกล่องรออนุมัติ/ห้องงาน — รับหมายเหตุ + "จำเป็นกฎ" จริง และบอกเหตุเมื่อตีกลับไม่ได้ (เส้น 1.0 `proposals/reject` ทิ้งทั้งสองอย่าง)
+      reject: (item, body) => secPostId("secretary/proposals/[id]/reject", item.id, body),
       edit: async () => ({ ok: false }),
     }),
     [],
   );
   const onDone: ApprovalDone = useCallback(
-    (item, removed) => {
-      // สำเร็จ = การ์ดคงอยู่พร้อมผลของเซิร์ฟเวอร์ · ไม่ผ่าน = โหลดใหม่ (หายไป = ถูกจัดการแล้ว · ยังรอ = คงไว้พร้อมเหตุผล)
-      if (removed) setProposals((ps) => ps.map((p) => (p.id === item.id ? { ...p, resolved: true, note: doneNote.current.get(item.id) } : p)));
-      else void loadProposals();
+    (item, result, note) => {
+      // อนุมัติ/ตีกลับแล้ว = การ์ดคงอยู่พร้อมผลของมันเอง (คนละข้อความ คนละสี) · ไม่ผ่าน = โหลดใหม่ (หายไป = ถูกจัดการแล้ว ⇒ บอกท้ายจอ · ยังรอ = คงไว้พร้อมเหตุผล)
+      if (result === "approved" || result === "rejected") {
+        setNotice(null);
+        setProposals((ps) => ps.map((p) => (p.id === item.id ? { ...p, resolved: true, outcome: result, note: note ?? undefined } : p)));
+      } else
+        void loadProposals().then((live) => {
+          if (live && !live.includes(item.id)) setNotice(note || tr("sec.inbox.detail.gone"));
+        });
     },
-    [loadProposals],
+    [loadProposals, tr],
   );
   const flow = useApprovalFlow({ actions, onDone, name: DEFAULT_SECRETARY_NAME, ids: AP_IDS });
 
-  async function onReject(id: string) {
+  /** ปุ่ม "ไม่ทำ" บนการ์ด = ตีกลับทันทีแบบไม่มีหมายเหตุ · ไม่ผ่าน = การ์ดยังรออยู่พร้อมเหตุผลของเซิร์ฟเวอร์ */
+  async function onReject(p: ProposalView) {
+    const id = p.id;
     if (busyId || flow.busyId) return;
     setBusyId(id);
     try {
-      await api("/api/mobile/proposals/reject", { body: { id } });
-      setProposals((ps) => ps.filter((p) => p.id !== id));
+      const r = await secPostId("secretary/proposals/[id]/reject", id, { remember: "JOB" });
+      if (r.ok !== true) throw new Error(tr("sec.room.ap.err"));
+      onDone(toItem(p), "rejected", tr("sec.room.ap.rejected"));
     } catch (e) {
-      setError(apiErrorText(e));
+      const msg = e instanceof ApiError ? apiErrorText(e) : tr("sec.room.ap.err");
+      setProposals((ps) => ps.map((x) => (x.id === id ? { ...x, note: msg } : x)));
+      onDone(toItem(p), "failed", msg);
     } finally {
       setBusyId(null);
     }
@@ -326,12 +336,12 @@ export default function ChatScreen() {
     if (item.kind === "proposal") {
       return (
         <ProposalCard
-          proposal={{ ...item.p, note: flow.notes[item.p.id] ?? item.p.note }}
+          proposal={{ ...item.p, note: item.p.resolved ? item.p.note : (flow.notes[item.p.id] ?? item.p.note) }}
           long={!readOnly && needsFullCard(toItem(item.p))} // ห้องดูอย่างเดียว = แสดงทั้งใบ (อนุมัติที่กล่องรออนุมัติ)
           busy={busyId === item.p.id || flow.busyId === item.p.id}
           onOpen={() => flow.openFull(toItem(item.p))}
           onConfirm={() => void flow.approve(toItem(item.p), false)}
-          onReject={() => onReject(item.p.id)}
+          onReject={() => void onReject(item.p)}
           // รอบแก้ 21 ธ.ค. (f) ▸ ห้องดูอย่างเดียว: ไม่มีปุ่มยืนยัน/ไม่ทำแบบเดิม — ชี้ไปกล่องรออนุมัติ (มีด่านอ่านเต็ม + ที่มา)
           readOnly={readOnly ? { hint: tr("chat.readonly.proposalHint"), action: tr("chat.readonly.openInbox"), onOpen: () => router.push("/secretary/inbox") } : undefined}
         />
@@ -390,6 +400,7 @@ export default function ChatScreen() {
         )}
 
         {error && !failed && <Text style={styles.errorBar}>{error}</Text>}
+        {notice ? <Text testID="chat-notice" style={styles.errorBar}>{notice}</Text> : null}
 
         {readOnly ? (
           <Text testID="chat-readonly" style={[styles.readOnly, { paddingBottom: insets.bottom + S.sm }]}>

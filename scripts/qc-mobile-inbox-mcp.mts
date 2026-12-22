@@ -32,7 +32,7 @@
 //   T1  เครื่องมือ kb_create_article/kb_update_article จริง: สรุปมีเนื้อหา · ยาว = requiresFullView ในกล่อง
 //   E1/E2  แผน/ข้อเสนอยาวหมดอายุ: ประตูอนุมัติไม่ตอบ needsFullView (ไม่มีอะไรให้อนุมัติ) · แผนเป็น EXPIRED
 //   MOBILE-CARDS (22 ธ.ค.): Y1 หลายบรรทัด/ยาว >120 = ต้องมี seenFull (ทุกที่มา) · Y2 ใบ 40 บรรทัด + ปิดเบอร์ทีละบรรทัด · Y3–Y4 เส้นเก่า proposals|plans/confirm ·
-//     Y5 แก้ก่อนอนุมัติไม่ตัดท้ายการ์ด · Z1–Z2 ที่มาตาย (คีย์/การเชื่อม OAuth) = origin.inactive + canApprove=false ก่อนคนกด
+//     V1 ค่าขอบแอป=เซิร์ฟเวอร์ · RJ ตีกลับจากแชทเดิม · Y5 แก้ก่อนอนุมัติไม่ตัดท้ายการ์ด · Z1–Z2 ที่มาตาย (คีย์/การเชื่อม OAuth) = origin.inactive + canApprove=false ก่อนคนกด
 // ฐาน QC เท่านั้น (acc-v2-env loadQcEnv ก่อน import db) · ร้านของตัวเอง `qc-mimcp-<rand>` · ลบหมดท้ายรอบ
 // Run: bash scripts/iso.sh bash -c "set -a; . ./.env.qc.local; set +a; SHARK_AI_MOCK=1 bash scripts/with-gate-lock.sh pnpm exec tsx scripts/qc-mobile-inbox-mcp.mts"
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -51,6 +51,7 @@ const R = {
   send: (await import("../src/app/api/mobile/chat/send/route.ts" as string)) as Any,
   reject: (await import("../src/app/api/mobile/secretary/proposals/[id]/reject/route.ts" as string)) as Any,
   planReject: (await import("../src/app/api/mobile/secretary/plans/[id]/reject/route.ts" as string)) as Any,
+  legacyReject: (await import("../src/app/api/mobile/proposals/reject/route.ts" as string)) as Any,
   legacyConfirm: (await import("../src/app/api/mobile/proposals/confirm/route.ts" as string)) as Any,
   messages: (await import("../src/app/api/mobile/conversations/[id]/messages/route.ts" as string)) as Any,
   conv: (await import("../src/app/api/mobile/conversations/[id]/route.ts" as string)) as Any,
@@ -316,6 +317,39 @@ try {
   chk("Y1b", "การ์ดหลายบรรทัด ไม่มี seenFull = needsFullView · ยัง PENDING · ไม่ลงมือ", y1.needsFullView === true && y1x.needsFullView === true && (await status(pMulti.id)) === "PENDING" && (await kbTitled("QC หลายบรรทัด")) === 0, "refused", JSON.stringify(y1).slice(0, 160));
   const y1c = await post(R.approve, owner, { seenFull: true }, pMulti.id);
   chk("Y1c", "+ seenFull = ลงมือ", y1c.ok === true && (await kbTitled("QC หลายบรรทัด")) === 1, "EXECUTED", JSON.stringify(y1c).slice(0, 160));
+  // V1 · ค่าขอบของกติกา "ต้องเปิดใบเต็ม": แอปกับเซิร์ฟเวอร์ตัดสินเหมือนกันทุกกรณี · แผนทุกใบ (แม้ขั้นเดียวสั้น ๆ) = ใบเต็ม
+  {
+    const sv = (await import("@/lib/ai/full-view" as string)) as { summaryNeedsFullView: (s: unknown) => boolean };
+    const app = (await import("../apps/mobile/src/api/full-card.ts" as string)) as { textNeedsFullCard: (s: string) => boolean; needsFullCard: (i: Any) => boolean };
+    const cases: [string, string, boolean][] = [
+      ["120 ตัว", "ก".repeat(120), false],
+      ["121 ตัว", "ก".repeat(121), true],
+      ["120 ตัว + ช่องว่างท้าย", `${"ก".repeat(120)}  \n`, false],
+      ["2 บรรทัด", "ก\nข", false],
+      ["3 บรรทัด", "ก\nข\nค", true],
+      ["2 บรรทัด + ขึ้นบรรทัดท้าย", "ก\nข\n", false],
+      ["CRLF 2 บรรทัด", "ก\r\nข", false],
+      ["CRLF 3 บรรทัด", "ก\r\nข\r\nค", true],
+      ["CR 3 บรรทัด", "ก\rข\rค", true],
+      ["ว่าง", "", false],
+    ];
+    const bad = cases.filter(([, x, want]) => sv.summaryNeedsFullView(x) !== want || app.textNeedsFullCard(x) !== want || app.needsFullCard({ type: "proposal", summary: x }) !== want).map(([n]) => n);
+    chk("V1a", "ค่าขอบ 120/121 ตัว · 2/3 บรรทัด: แอป = เซิร์ฟเวอร์ = ที่คาด", bad.length === 0, "none", bad.join(","));
+    chk("V1b", "แอป: แผนขั้นเดียวข้อความสั้น = ต้องเปิดใบเต็ม (ตรงกับประตูอนุมัติแผน)", app.needsFullCard({ type: "plan", title: "สั้น", steps: [{ summary: "สั้น" }] }) === true, "true", "false");
+  }
+  // RJ · แชทเดิมตีกลับผ่านเส้นเดียวกับกล่องรออนุมัติ: หมายเหตุ+กฎถูกจดจริง · ซ้ำ = 409 พร้อมเหตุ · เส้น 1.0 ตอบ 200 ok:false (แอปห้ามถือเป็นสำเร็จ)
+  {
+    const pr = await mk(ownConv, "kb_create_article", "เพิ่มบทความตีกลับ", { title: "QC ตีกลับ", body: "x" });
+    const r1 = await R.reject.POST(req(owner, "POST", { note: "ต้องใส่เลขผู้เสียภาษีทุกครั้ง", remember: "RULE" }), p(pr.id));
+    const j1 = (await r1.json()) as Any;
+    const row = await P.aiProposal.findUnique({ where: { id: pr.id }, select: { status: true, resultNote: true } });
+    chk("RJ1", "ข้อเสนอของแชทปกติ: ตีกลับพร้อมหมายเหตุ + จำเป็นกฎ = REJECTED · หมายเหตุถูกเก็บ · ได้ memoryId · ไม่ลงมือ", r1.status === 200 && j1.ok === true && !!j1.memoryId && row?.status === "REJECTED" && /เลขผู้เสียภาษี/.test(row?.resultNote ?? "") && (await kbTitled("QC ตีกลับ")) === 0, "REJECTED", JSON.stringify([r1.status, j1, row]).slice(0, 200));
+    const r2 = await R.reject.POST(req(owner, "POST", { remember: "JOB" }), p(pr.id));
+    const j2 = (await r2.json()) as Any;
+    const r3 = await R.legacyReject.POST(req(owner, "POST", { id: pr.id }));
+    const j3 = (await r3.json()) as Any;
+    chk("RJ2", "ตีกลับซ้ำ: เส้นใหม่ 409 + ข้อความไทย · เส้น 1.0 = 200 ok:false", r2.status === 409 && /[ก-๙]/.test(j2.message ?? "") && r3.status === 200 && j3.ok === false, "409/ok:false", JSON.stringify([r2.status, j2, r3.status, j3]).slice(0, 200));
+  }
   await resetRate();
   // Y2 · การ์ด 40 บรรทัด: เส้นข้อความเต็มคืนทุกบรรทัดตรงต้นฉบับ (คนที่อนุมัติได้เห็นข้อความจริง) · คนที่อนุมัติไม่ได้: ปิดเบอร์ทีละบรรทัด ไม่กินข้ามบรรทัด
   const card40 = ["จ่ายเงินเดือนงวด ธ.ค. 2569", ...Array.from({ length: 37 }, (_, i) => `พนักงาน ${i + 1}: 0${i} → ${(15000 + i * 137).toLocaleString("en-US")}.00 บาท`), "โทร 081-234-5678", "รวมสุทธิ 1,234,567.00 บาท"].join("\n");

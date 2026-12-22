@@ -57,6 +57,7 @@ import {
   DEFAULT_SECRETARY_NAME,
   clientMessageId,
   entityRoute,
+  loadFullPlan,
   normalizeApprovals,
   normalizeLog,
   normalizeMessages,
@@ -310,24 +311,34 @@ export function RoomView({ id, seed, lead, embedded }: { id: string; seed?: Room
   // ───────── การกระทำ (ชื่อเส้นในตาราง PATH ของ src/api/secretary.ts) ─────────
   const actions: ApprovalActions = useMemo(
     () => ({
-      // MOBILE-CARDS (22 ธ.ค.) ▸ seen เสมอ: การ์ดสั้นแสดงทั้งใบบนการ์ดเองแล้ว (ไม่ตัด · แผนแสดงทุกขั้น) · ใบยาวถูก useApprovalFlow
+      // MOBILE-CARDS (22 ธ.ค.) ▸ seen เสมอ: การ์ดสั้นแสดงทั้งใบบนการ์ดเองแล้ว (ไม่ตัด) · ใบยาวและแผนทุกใบถูก useApprovalFlow
       //   บังคับผ่านใบเต็มที่ต้องเลื่อนถึงท้ายก่อนถึงบรรทัดนี้
       approve: (item, confirm2x) => secApprove(item.type, item.id, { confirm2x, seen: true }),
+      loadFull: (item) => (item.type === "plan" ? loadFullPlan(item) : null), // แผน: เครื่องหมาย "ย้อนไม่ได้" รายขั้น + ครบทุกขั้น
       reject: (item, body) => (item.type === "plan" ? secPostId("secretary/plans/[id]/reject", item.id, {}) : secPostId("secretary/proposals/[id]/reject", item.id, body)),
       edit: (item, patch) => secPostId("secretary/proposals/[id]/edit", item.id, { patch }),
     }),
     [],
   );
-  // สำเร็จ ⇒ การ์ดออกทันที แล้วโหลดใหม่ · ไม่ผ่าน/หมดอายุ ⇒ โหลดใหม่ทันที (R-S2.4b)
+  const failedAsk = useRef<{ id: string; note: string | null } | null>(null);
+  // อนุมัติ/ตีกลับแล้ว ⇒ การ์ดออกทันที แล้วโหลดใหม่ · ไม่ผ่าน/หมดอายุ ⇒ โหลดใหม่ทันที (R-S2.4b)
   const onDone: ApprovalDone = useCallback(
-    (item, removed) => {
-      if (removed) setApprovals((list) => list.filter((a) => a.id !== item.id));
+    (item, result, note) => {
+      if (result === "approved" || result === "rejected") setApprovals((list) => list.filter((a) => a.id !== item.id));
+      // ไม่ผ่านแล้วโหลดใหม่ไม่เจอการ์ด = เหตุผลบนการ์ดหายไปด้วย ⇒ บอกท้ายจอแทน (effect ด้านล่าง)
+      else if (result === "failed") failedAsk.current = { id: item.id, note: note ?? null };
       void load();
     },
     [load],
   );
   const flow = useApprovalFlow({ actions, onDone, name, ids: AP_IDS });
   const { flash, setFlash, clearFlash } = flow;
+  useEffect(() => {
+    const f = failedAsk.current;
+    if (!f) return;
+    failedAsk.current = null;
+    if (!approvals.some((a) => a.id === f.id)) setFlash(f.note || t("sec.inbox.detail.gone"), true);
+  }, [approvals, setFlash, t]);
   useEffect(() => {
     if (!flash) return;
     const h = setTimeout(clearFlash, flash.warn ? 10_000 : 4000);

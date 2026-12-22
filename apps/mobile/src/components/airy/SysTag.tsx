@@ -17,9 +17,10 @@ export function SysTag({ sys, label, testID }: { sys: SysKey; label: string; tes
 /** ป้ายย่อของระบบ (แบบ C3 ใน .sugg: กล่องเล็กสีระบบ ตัวอักษรสีเนื้อความ 11) · `solid` = แบบ .step/.lnk .k (กล่อง 30 มน 10 ตัวขาวหนา) */
 export function SysBadge({ sys, label, testID, solid = false }: { sys: SysKey; label: string; testID?: string; solid?: boolean }) {
   const { c } = useTheme();
+  // กล่องขนาดตายตัว ⇒ ตัวอักษรไม่ขยายตามเครื่อง (ขยายแล้วถูกตัดจนอ่านไม่ออก)
   return (
     <View testID={testID} style={[solid ? styles.k : styles.badge, { backgroundColor: c.sys[sys] }]}>
-      <Text style={solid ? [styles.kt, { color: c.onSys, fontSize: label.length >= 4 ? 9.5 : 11 }] : [styles.bt, { color: c.text }]} numberOfLines={1}>
+      <Text maxFontSizeMultiplier={1} style={solid ? [styles.kt, { color: c.onSys, fontSize: label.length >= 4 ? 9.5 : 11 }] : [styles.bt, { color: c.text }]} numberOfLines={1}>
         {label}
       </Text>
     </View>

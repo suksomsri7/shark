@@ -7,6 +7,7 @@ import type { StepRow, StepStatus } from "@/src/api/secretary";
 import { useT } from "@/src/i18n";
 import { glassStyle, useTheme } from "@/src/theme/index";
 import { type as T } from "@/src/theme/tokens";
+import { kindLabel } from "./labels";
 import { sysColor, sysShortKey } from "./sys";
 
 export function StepCard({ step, testID }: { step: StepRow; testID: string }) {
@@ -15,7 +16,7 @@ export function StepCard({ step, testID }: { step: StepRow; testID: string }) {
   return (
     <View testID={testID} accessibilityLabel={step.status} style={[glassStyle(c, 18), styles.step]}>
       <SysBadge sys={sysColor(step.module)} label={t(sysShortKey(step.module))} solid />
-      <Text style={[styles.x, { color: c.text }]}>{step.summary}</Text>
+      <Text style={[styles.x, { color: c.text }]}>{step.summary || kindLabel(t, step.kind, step.module, step.kindLabel)}</Text>
       <StepMark status={step.status} />
     </View>
   );

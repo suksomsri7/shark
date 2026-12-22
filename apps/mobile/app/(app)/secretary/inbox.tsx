@@ -16,7 +16,7 @@ import { useFocusEffect, useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Text } from "@/src/components/ui/text";
 import { AiryScreen, Glass, Icon, IconBtn, LoadError, Loading, SectionLabel, Tabs, type TabItem } from "@/src/components/airy";
-import { useApprovalFlow, type ApprovalActions, type ApprovalIds } from "@/src/components/secretary/ApprovalCard";
+import { useApprovalFlow, type ApprovalActions, type ApprovalDone, type ApprovalIds } from "@/src/components/secretary/ApprovalCard";
 import { originText } from "@/src/components/secretary/labels";
 import { LEKAA_FAB_CLEARANCE } from "@/src/components/lekaa/core";
 import { InboxItem, type InboxItemIds } from "@/src/components/secretary/InboxItem";
@@ -136,13 +136,14 @@ export default function SecretaryInboxScreen() {
     }),
     [],
   );
-  // R-S2.4b: ok ⇒ เอารายการออกทันที (แล้วโหลดใหม่ให้ตรงเซิร์ฟเวอร์) · ok:false/409/410 ⇒ โหลดใหม่ทันที
-  const onDone = useCallback(
-    (item: { id: string }, removed: boolean) => {
+  // R-S2.4b: อนุมัติ/ตีกลับแล้ว ⇒ เอารายการออกทันที (แล้วโหลดใหม่ให้ตรงเซิร์ฟเวอร์) · ok:false/409/410 ⇒ โหลดใหม่ทันที
+  const onDone: ApprovalDone = useCallback(
+    (item, result, note) => {
+      const removed = result === "approved" || result === "rejected"; // ข้อความ "อนุมัติแล้ว/ตีกลับแล้ว" มาจาก flash ของ useApprovalFlow
       if (removed) setRows((l) => (l ?? []).filter((x) => x.id !== item.id));
       // ไม่ผ่าน/หมดอายุ: โหลดใหม่ — รายการหายไป (ถูกจัดการที่อื่นแล้ว) ⇒ บอกด้วยข้อความสั้นท้ายจอ · ยังรออยู่ = คงไว้พร้อมเหตุผลบนการ์ด
       void load().then(() => {
-        if (!removed && !byId.current.has(item.id)) setOpenErr(t("sec.inbox.detail.gone"));
+        if (!removed && !byId.current.has(item.id)) setOpenErr(note || t("sec.inbox.detail.gone"));
       });
       if (activeTenantId) void refreshZoneBadges();
     },

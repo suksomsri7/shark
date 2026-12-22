@@ -16,6 +16,8 @@ export type ProposalView = {
   summary: string;
   risk: "NORMAL" | "DESTRUCTIVE";
   resolved?: boolean;
+  /** resolved แล้วเป็นอะไร — ตีกลับ = ไม่ได้ทำ (ห้ามแสดงแบบทำสำเร็จ) */
+  outcome?: "approved" | "rejected";
   note?: string;
 };
 
@@ -46,7 +48,11 @@ export function ProposalCard({
     return (
       <View style={[styles.card, { borderColor: C.border }]}>
         <Text style={styles.summary}>{proposal.summary}</Text>
-        <Text style={styles.doneNote}>{proposal.note || "ทำรายการเรียบร้อยแล้ว"}</Text>
+        {proposal.outcome === "rejected" ? (
+          <Text testID="chat-proposal-rejected" style={[styles.doneNote, { color: C.textDim }]}>{proposal.note || t("sec.room.ap.rejected")}</Text>
+        ) : (
+          <Text testID="chat-proposal-done" style={styles.doneNote}>{proposal.note || t("chat.proposal.done")}</Text>
+        )}
       </View>
     );
   }
@@ -108,7 +114,7 @@ export function ProposalCard({
             </Text>
           )}
         </Pressable>
-        <Pressable onPress={onReject} disabled={busy} style={[styles.btn, styles.reject, busy && styles.disabled]}>
+        <Pressable testID="chat-reject" accessibilityRole="button" onPress={onReject} disabled={busy} style={[styles.btn, styles.reject, busy && styles.disabled]}>
           <Text style={[styles.btnText, { color: C.text }]}>ไม่ทำ</Text>
         </Pressable>
       </View>

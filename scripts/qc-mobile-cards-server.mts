@@ -71,6 +71,13 @@ await conv(roomConv, "จ่ายเงินเดือน");
 const room = await P.aiRoom.create({ data: { tenantId: tid, conversationId: roomConv, startedById: u.id, title: "จ่ายเงินเดือนงวดธันวาคม", systems: ["kb", "inventory"] } });
 for (const c of [chatConv, roomConv]) await P.aiMessage.create({ data: { tenantId: tid, conversationId: c, role: "USER", content: "ช่วยเตรียมงวดเงินเดือนธันวาคมให้หน่อย", authorUserId: u.id } });
 for (const c of [chatConv, roomConv]) await P.aiMessage.create({ data: { tenantId: tid, conversationId: c, role: "ASSISTANT", content: "เตรียมให้แล้วครับ ตรวจรายละเอียดบนการ์ดก่อนอนุมัติได้เลย" } });
+// รอบแก้ 22 ธ.ค. (r3): แชท/ห้องที่สองสำหรับฉากตีกลับ · แผน · การ์ดที่แก้แล้ว (ไม่ปนกับฉากเดิม)
+const chat2Conv = `u~${u.id}~${TAG}chat2`;
+const room2Conv = `u~${u.id}~${TAG}room2`;
+await conv(chat2Conv, "แชทตีกลับ");
+await conv(room2Conv, "แผนงาน");
+const room2 = await P.aiRoom.create({ data: { tenantId: tid, conversationId: room2Conv, startedById: u.id, title: "แผนงานปลายปี", systems: ["kb", "inventory"] } });
+for (const c of [chat2Conv, room2Conv]) await P.aiMessage.create({ data: { tenantId: tid, conversationId: c, role: "USER", content: "เตรียมงานปลายปีให้หน่อย", authorUserId: u.id } });
 const names = ["สมหญิง แก้วใส", "ธนา ศรีสุข", "มาลี ทองดี", "วิชัย พูนทรัพย์", "อรทัย ใจงาม", "ปรีชา มั่นคง", "ดวงใจ แสงทอง", "ชาติชาย บุญมี", "พิมพ์ใจ รักดี", "สุรชัย เกิดผล", "นภา ฟ้าใส", "กิตติ วงศ์ใหญ่"];
 const card = (head: string) =>
   [
@@ -110,6 +117,26 @@ const ids = {
   chatLong: (await mk(chatConv, "inventory_archive_item", card("เก็บสินค้า \"BCD รุ่นเก่า 3\" ถาวร และปิดงวดที่เกี่ยวข้อง"), { systemId: inv.id, itemId: items[2].id }, "DESTRUCTIVE")).id,
   roomLong: (await mk(roomConv, "kb_create_article", card("จ่ายเงินเดือนงวดธันวาคม 2569"), kb("จ่ายเงินเดือน"))).id,
   roomShort: (await mk(roomConv, "kb_create_article", "เพิ่มบทความ \"ปฏิทินวันจ่าย\"", kb("ปฏิทินวันจ่าย"))).id,
+  chatReject: (await mk(chat2Conv, "kb_create_article", card("จ่ายเงินเดือนงวดมกราคม 2570"), kb("งวดมกราคม"))).id,
+  chatHandled: (await mk(chat2Conv, "kb_create_article", card("จ่ายโบนัสประจำปี 2569"), kb("โบนัส"))).id,
+  chatHandled2: (await mk(chat2Conv, "kb_create_article", card("จ่ายค่าล่วงเวลาธันวาคม"), kb("ล่วงเวลา"))).id,
+  chatFit: (await mk(chat2Conv, "kb_create_article", ["ปรับค่าตำแหน่งหัวหน้างาน", ...Array.from({ length: 18 }, (_, i) => `${i + 1}. ปรับค่าตำแหน่ง ${(1000 + i * 250).toLocaleString("en-US")}.00 บาท`), "บรรทัดสุดท้ายของการ์ด"].join("\n"), kb("ค่าตำแหน่ง"))).id,
+  chatInline: (await mk(chat2Conv, "kb_create_article", "เพิ่มบทความ \"วันหยุดปีใหม่\"", kb("วันหยุดปีใหม่"))).id,
+  roomEdited: (await mk(room2Conv, "kanban.cards.create", "สร้างการ์ดงาน \"ปิดงบปลายปี\"\nบอร์ด: งานบัญชี\nกำหนดเสร็จ: 31 ธันวาคม 2569", { opId: "cards.create", input: { title: "ปิดงบปลายปี", description: "รวมใบเสร็จทุกสาขา", dueDate: "2026-12-31" }, _edited: { at: new Date().toISOString(), byUserId: u.id, before: {} } })).id,
+  roomPlanOne: (await P.aiPlan.create({ data: { tenantId: tid, conversationId: room2Conv, title: "เพิ่มบทความ", stepsJson: steps([["kb_create_article", "เพิ่มบทความ \"ติดต่อเรา\"", kb("ติดต่อเรา")]]), hasDestructive: false, expiresAt: exp } })).id,
+  roomPlanLong: (
+    await P.aiPlan.create({
+      data: {
+        tenantId: tid,
+        conversationId: room2Conv,
+        title: "ปิดรอบสต๊อกปลายปีของทุกสาขา แล้วเก็บสินค้ารุ่นเก่าออกจากระบบถาวร พร้อมบันทึกบทความแจ้งทีมขายว่ารุ่นไหนเลิกขาย และเริ่มใช้ราคาใหม่ตั้งแต่วันที่ 1 มกราคม 2570 เป็นต้นไป (ท้ายชื่อแผน)",
+        stepsJson: steps([["kb_create_article", "เพิ่มบทความ \"รุ่นที่เลิกขาย\"", kb("รุ่นที่เลิกขาย")], ["inventory_archive_item", "เก็บสินค้า \"BCD รุ่นเก่า 1\" ถาวร", { systemId: inv.id, itemId: items[0].id }]]),
+        hasDestructive: true,
+        expiresAt: exp,
+      },
+    })
+  ).id,
+  roomPlanBroken: (await P.aiPlan.create({ data: { tenantId: tid, conversationId: room2Conv, title: "แผนที่ข้อมูลขั้นไม่ครบ", stepsJson: [...steps([["kb_create_article", "เพิ่มบทความ \"ขั้นที่หนึ่ง\"", kb("ขั้นที่หนึ่ง")]]), { kind: "inventory_archive_item", payload: { systemId: inv.id, itemId: items[1].id }, status: "PENDING" }], hasDestructive: true, expiresAt: exp } })).id,
   plan: (
     await P.aiPlan.create({
       data: {
@@ -123,7 +150,7 @@ const ids = {
     })
   ).id,
 };
-const seed = { tenantId: tid, token, roomId: room.id, conversations: { key: keyConv, dead: deadConv, chat: chatConv, grant: grantConv }, ids };
+const seed = { tenantId: tid, token, roomId: room.id, room2Id: room2.id, conversations: { chat2: chat2Conv, key: keyConv, dead: deadConv, chat: chatConv, grant: grantConv }, ids };
 if (process.env.SEED_OUT) writeFileSync(process.env.SEED_OUT, JSON.stringify(seed));
 
 // ───────── server ─────────

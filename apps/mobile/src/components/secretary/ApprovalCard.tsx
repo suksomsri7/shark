@@ -15,7 +15,7 @@
 //   • ยืนยันครั้งที่ 2 = ใบเต็มอีกครั้ง (mode confirm · ต้องเลื่อนถึงท้ายอีกรอบ) + ข้อความของเซิร์ฟเวอร์ว่าจะเกิดอะไร/ย้อนอะไรไม่ได้
 // การยิง API อยู่ที่จอ (ส่ง `actions` มา · ชื่อเส้นอยู่ในตาราง src/api/secretary.ts) · sheets ต้องวาดที่รากจอ (absolute ทับทั้งจอ) ⇒ คืน `sheets` ให้จอวาง
 import { useCallback, useMemo, useRef, useState, type ReactNode } from "react";
-import { Pressable, StyleSheet, View } from "react-native";
+import { Keyboard, Pressable, StyleSheet, View } from "react-native";
 import { Text } from "@/src/components/ui/text";
 import { Icon, SysBadge } from "@/src/components/airy";
 import { ApiError } from "@/src/api/client";
@@ -33,13 +33,19 @@ import { sysColor, sysShortKey } from "./sys";
 export type ApprovalActions = {
   /** seen = ผู้ใช้เปิดใบเต็มและอ่านถึงท้ายแล้ว (จอส่ง `seenFull` ต่อผ่าน secApprove) */
   approve: (item: ApprovalItem, confirm2x: boolean, seen: boolean) => Promise<ApproveRes>;
-  /** จอที่มีข้อความไม่ครบ (กล่องรวม) — โหลดฉบับเต็มตอนเปิดใบเต็ม · ไม่ใส่ = item มีข้อความครบแล้ว */
-  loadFull?: (item: ApprovalItem) => Promise<LoadedFull>;
-  reject: (item: ApprovalItem, body: RejectBody) => Promise<{ ok?: boolean; memoryId?: string }>;
+  /** จอที่มีข้อความไม่ครบ (กล่องรวม · แผนในห้องงาน) — โหลดฉบับเต็มตอนเปิดใบเต็ม · ไม่ใส่/คืน null = item มีข้อความครบแล้ว */
+  loadFull?: (item: ApprovalItem) => Promise<LoadedFull> | null;
+  /** ok ไม่ใช่ true = ยังไม่ได้ตีกลับ (note = เหตุผลของเซิร์ฟเวอร์) */
+  reject: (item: ApprovalItem, body: RejectBody) => Promise<{ ok?: boolean; note?: string; memoryId?: string }>;
   edit: (item: ProposalItem, patch: Record<string, unknown>) => Promise<{ ok?: boolean; input?: Record<string, unknown> | null }>;
 };
-/** ผลของการกระทำต่อจอ: removed = เอาการ์ดออกทันที (สำเร็จ) · false = โหลดใหม่ทันที (ไม่ผ่าน/หมดอายุ/แก้แล้ว) */
-export type ApprovalDone = (item: ApprovalItem, removed: boolean) => void;
+/**
+ * ผลของการกระทำต่อจอ — จอต้องแยก "อนุมัติ" กับ "ตีกลับ" เอง (ห้ามรวมเป็น "สำเร็จ"):
+ *   approved = ลงมือแล้ว · rejected = ตีกลับแล้ว ไม่ได้ทำ (สองอย่างนี้การ์ดหมดหน้าที่) · failed = ไม่ผ่าน/หมดอายุ ⇒ โหลดใหม่ · edited = แก้แล้ว ⇒ โหลดใหม่
+ *   note = ข้อความที่ต้องบอกคนกด (ผลของเซิร์ฟเวอร์ / เหตุที่ไม่ผ่าน)
+ */
+export type ApprovalResult = "approved" | "rejected" | "failed" | "edited";
+export type ApprovalDone = (item: ApprovalItem, result: ApprovalResult, note?: string | null) => void;
 /** ข้อความสั้นท้ายจอ — warn = ผลไม่ครบ (แผนทำได้บางขั้น) */
 export type Flash = { text: string; warn: boolean };
 
@@ -112,22 +118,31 @@ export function useApprovalFlow({ actions, onDone, name, ids }: { actions: Appro
     setOpen(null);
     setSheetErr(null);
   }, []);
+  const openRef = useRef<Open>(null);
+  openRef.current = open;
+  /** ปิดชีตของรายการที่เพิ่งจบ — ชีตของรายการอื่นที่คนเปิดไว้ระหว่างรอ ไม่โดนปิด */
+  const closeFor = (item: ApprovalItem) => {
+    if (openRef.current && openRef.current.item.id !== item.id) return;
+    readSeq.current++;
+    setOpen(null);
+  };
 
   /** เปิดใบเต็ม (อ่านก่อนอนุมัติ) — แตะการ์ด/ปุ่มอนุมัติของรายการยาว/เซิร์ฟเวอร์ขอ */
   const openFull = useCallback(
     (item: ApprovalItem, context?: string | null) => {
       const seq = ++readSeq.current;
+      Keyboard.dismiss(); // ชีตอยู่นอกกรอบกันคีย์บอร์ด — คีย์บอร์ดค้าง = บังท้ายใบ
       setSheetErr(null);
       setOpen({ kind: "read", item, context });
-      setReadState(actions.loadFull ? "loading" : "ready");
-      if (!actions.loadFull) return;
-      actions
-        .loadFull(item)
+      const loading = actions.loadFull?.(item) ?? null;
+      setReadState(loading ? "loading" : "ready");
+      if (!loading) return;
+      loading
         .then((r) => {
           if (readSeq.current !== seq) return;
           if (r.status === "ok") setOpen({ kind: "read", item: r.item, context });
           setReadState(r.status === "ok" ? "ready" : r.status);
-          if (r.status === "gone") onDone(item, false);
+          if (r.status === "gone") onDone(item, "failed");
         })
         .catch(() => {
           if (readSeq.current === seq) setReadState("error");
@@ -150,6 +165,8 @@ export function useApprovalFlow({ actions, onDone, name, ids }: { actions: Appro
         const r = await actions.approve(item, confirm2x, seen);
         if (r.why) setWhyBack((w) => ({ ...w, [item.id]: r.why as string }));
         if (!r.ok && r.needsSecondConfirm && !confirm2x) {
+          readSeq.current++;
+          Keyboard.dismiss();
           setOpen({ kind: "confirm2x", item, note: r.note && r.note !== GENERIC_2X_NOTE ? r.note : null });
           return;
         }
@@ -157,7 +174,7 @@ export function useApprovalFlow({ actions, onDone, name, ids }: { actions: Appro
           openFull(item);
           return;
         }
-        setOpen(null);
+        closeFor(item);
         if (item.type === "plan") {
           // แผน: ผลรวม "ทำแล้ว N/M" + note ของขั้นที่ล้มตัวแรก (R-S2.4c) · doneCount>0 = แผนถูกใช้ไปแล้ว ⇒ การ์ดออก + โหลดใหม่
           const results = r.results ?? [];
@@ -166,28 +183,30 @@ export function useApprovalFlow({ actions, onDone, name, ids }: { actions: Appro
           const failNote = results.find((x) => x.ok === false)?.note ?? (r.ok ? null : (r.note ?? null));
           if (r.ok) {
             setFlash(t("sec.room.ap.planDone", { n: done, m: total }));
-            onDone(item, true);
+            onDone(item, "approved");
           } else if (done > 0) {
             setFlash(failNote ? t("sec.room.ap.planPartialNote", { n: done, m: total, note: failNote }) : t("sec.room.ap.planPartial", { n: done, m: total }), true);
-            onDone(item, true);
+            onDone(item, "approved");
           } else {
-            setNotes((n) => ({ ...n, [item.id]: failNote || t("sec.room.ap.err") }));
-            onDone(item, false);
+            const msg = failNote || t("sec.room.ap.err");
+            setNotes((n) => ({ ...n, [item.id]: msg }));
+            onDone(item, "failed", msg);
           }
           return;
         }
         if (!r.ok) {
-          setNotes((n) => ({ ...n, [item.id]: r.note || t("sec.room.ap.err") }));
-          onDone(item, false);
+          const msg = r.note || t("sec.room.ap.err");
+          setNotes((n) => ({ ...n, [item.id]: msg }));
+          onDone(item, "failed", msg);
           return;
         }
         setFlash(r.note || t("sec.room.ap.approved"));
-        onDone(item, true);
+        onDone(item, "approved", r.note);
       } catch (e) {
         const msg = errText(e, t("sec.room.ap.err"));
         if (confirm2x) setSheetErr(msg);
         else setNotes((n) => ({ ...n, [item.id]: msg }));
-        if (stale(e)) onDone(item, false);
+        if (stale(e)) onDone(item, "failed", msg);
       } finally {
         release();
       }
@@ -205,13 +224,24 @@ export function useApprovalFlow({ actions, onDone, name, ids }: { actions: Appro
       try {
         const body: RejectBody = item.type === "plan" ? {} : { ...(note ? { note } : {}), remember: choice === "RULE" ? "RULE" : "JOB" };
         const r = await actions.reject(item, body);
-        setOpen(null);
+        if (r.ok !== true) {
+          // ตอบ 200 แต่ไม่ได้ตีกลับ (ถูกจัดการแล้ว/ไม่มีสิทธิ์) ⇒ ชีตค้างไว้พร้อมเหตุผล + ข้อความที่พิมพ์ · รายการยังรออยู่
+          const msg = r.note || t("sec.room.ap.err");
+          setSheetErr(msg);
+          onDone(item, "failed", msg);
+          return;
+        }
+        closeFor(item);
+        setNotes((n) => omit(n, item.id));
         setRejectNote("");
-        setFlash(choice === "RULE" && r.memoryId !== undefined ? t("sec.room.ap.rejectedRule") : t("sec.room.ap.rejected"));
-        onDone(item, true);
+        const ruleLost = item.type === "proposal" && choice === "RULE" && !r.memoryId; // ขอให้จำเป็นกฎแต่เซิร์ฟเวอร์จดไม่ได้ = บอกตรง ๆ
+        const msg = ruleLost ? t("sec.room.ap.rejectedRuleFail") : choice === "RULE" ? t("sec.room.ap.rejectedRule") : t("sec.room.ap.rejected");
+        setFlash(msg, ruleLost);
+        onDone(item, "rejected", msg);
       } catch (e) {
-        setSheetErr(errText(e, t("sec.room.ap.err")));
-        if (stale(e)) onDone(item, false);
+        const msg = errText(e, t("sec.room.ap.err"));
+        setSheetErr(msg);
+        if (stale(e)) onDone(item, "failed", msg);
       } finally {
         release();
       }
@@ -243,15 +273,20 @@ export function useApprovalFlow({ actions, onDone, name, ids }: { actions: Appro
       setSheetErr(null);
       try {
         const r = await actions.edit(item, patch);
+        if (r.ok === false) {
+          setSheetErr(t("sec.room.ap.err"));
+          return;
+        }
         // ฟิลด์ที่แก้แสดงจาก input ที่เซิร์ฟเวอร์บันทึกจริง (res.input) · ไม่มี = ค่าเดิม + patch
         const saved = r.input && typeof r.input === "object" ? r.input : { ...(item.input ?? {}), ...patch };
         setEditedInput((m) => ({ ...m, [item.id]: saved }));
-        setOpen(null);
+        closeFor(item);
         setFlash(t("sec.room.ap.saved"));
-        onDone(item, false);
+        onDone(item, "edited");
       } catch (e) {
-        setSheetErr(errText(e, t("sec.room.ap.err")));
-        if (stale(e)) onDone(item, false);
+        const msg = errText(e, t("sec.room.ap.err"));
+        setSheetErr(msg);
+        if (stale(e)) onDone(item, "failed", msg);
       } finally {
         release();
       }
@@ -259,18 +294,23 @@ export function useApprovalFlow({ actions, onDone, name, ids }: { actions: Appro
     [actions, close, editValues, onDone, setFlash, t],
   );
 
+  // readSeq++ : ใบเต็มที่ยังโหลดอยู่ โหลดเสร็จทีหลังแล้วห้ามเปิดทับชีตนี้ (ข้อความที่พิมพ์จะหาย)
   const startReject = useCallback((item: ApprovalItem) => {
+    readSeq.current++;
     setRejectNote("");
     setSheetErr(null);
     setOpen({ kind: "reject", item });
   }, []);
   const startEdit = useCallback((item: ProposalItem) => {
+    readSeq.current++;
     setEditValues({});
     setSheetErr(null);
     setOpen({ kind: "edit", item });
   }, []);
 
   const busy = busyId !== null;
+  /** ช่องที่ถูกแก้ของรายการ — แสดงในใบเต็มด้วย (การ์ดในห้องแสดงอยู่แล้ว) */
+  const editedOf = (item: ApprovalItem) => (item.type === "proposal" ? editedRows(t, editedInput[item.id] ?? (item.edited ? item.input : null)) : []);
   const sheets: ReactNode = (
     <>
       {open?.kind === "read" ? (
@@ -280,6 +320,7 @@ export function useApprovalFlow({ actions, onDone, name, ids }: { actions: Appro
           item={open.item}
           state={readState}
           context={open.context}
+          fields={editedOf(open.item)}
           busy={busy}
           onClose={close}
           onApprove={() => {
@@ -291,7 +332,7 @@ export function useApprovalFlow({ actions, onDone, name, ids }: { actions: Appro
         />
       ) : null}
       {open?.kind === "confirm2x" ? (
-        <FullCardSheet mode="confirm" testID={ids.confirm2x} item={open.item} note={open.note} error={sheetErr} busy={busy} onClose={close} onApprove={() => void approve(open.item, true, true)} />
+        <FullCardSheet mode="confirm" testID={ids.confirm2x} item={open.item} fields={editedOf(open.item)} note={open.note} error={sheetErr} busy={busy} onClose={close} onApprove={() => void approve(open.item, true, true)} />
       ) : null}
       <RejectSheet
         visible={open?.kind === "reject"}
@@ -324,7 +365,7 @@ export function useApprovalFlow({ actions, onDone, name, ids }: { actions: Appro
   );
 
   const clearFlash = useCallback(() => setFlashState(null), []);
-  return { ids, name, busyId, notes, whyBack, editedInput, flash, setFlash, clearFlash, approve, openFull, startReject, startEdit, sheets };
+  return { ids, name, busyId, notes, whyBack, editedOf, flash, setFlash, clearFlash, approve, openFull, startReject, startEdit, sheets };
 }
 
 /** ป้ายชั้นความเสี่ยงของการ์ด: "รออนุมัติ · เงิน + ส่งถึงลูกค้า" (+ "· แก้แล้ว") */
@@ -362,8 +403,7 @@ export function ApprovalCard({ item, flow, showPolicy = false, approver = null }
   const long = needsFullCard(item);
   const approveLabel = long ? t("sec.full.readApprove") : item.type === "plan" ? t("sec.room.ap.approvePlan") : item.customerFacing ? t("sec.room.ap.approveSend") : t("sec.room.ap.approve");
   const tag = useMemo(() => tagOf(t, item, approver), [t, item, approver]);
-  const editedIn = flow.editedInput[item.id] ?? (item.type === "proposal" && item.edited ? item.input : null);
-  const fields = item.type === "proposal" ? editedRows(t, editedIn) : [];
+  const fields = flow.editedOf(item);
   const blocked = !item.canApprove;
 
   return (

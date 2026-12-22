@@ -3,6 +3,7 @@
 // เตรียม (export หนัก → iso.sh จากรากรีโป):
 //   bash scripts/iso.sh env QC_NODE_MODULES=<…/apps/mobile/node_modules> node apps/mobile/qc/shoot-cards.mjs prepare
 // ถ่าย: SEED=<json ของเซิร์ฟเวอร์> node apps/mobile/qc/shoot-cards.mjs run [ชื่อฉาก,…]
+// localStorage เฉพาะสำเนา QC: qc_font_scale (ขนาดตัวอักษรเครื่อง) · qc_kb / qc_kb_stuck (คีย์บอร์ดจำลอง)
 // ตัวแปร: QC_COPY (/root/qc-shark-mobile-cards) · QC_DIST (<QC_COPY>/dist) · QC_OUT (/root/qc/mobile-cards-1222) · QC_API (4781) · QC_PORT (4761) · QC_PREFIX
 import puppeteer from "/root/dive3d/node_modules/puppeteer-core/lib/esm/puppeteer/puppeteer-core.js";
 import { execSync } from "node:child_process";
@@ -33,6 +34,52 @@ if (cmd === "prepare") {
     join(COPY, "src/lib/session.ts"),
     `// QC ONLY PATCH\nconst get = async (k: string) => (typeof localStorage === "undefined" ? null : localStorage.getItem(k));\nconst set = async (k: string, v: string) => { if (typeof localStorage !== "undefined") localStorage.setItem(k, v); };\nconst del = async (k: string) => { if (typeof localStorage !== "undefined") localStorage.removeItem(k); };\n${kv("Token", "shark_token")}${kv("TenantId", "shark_tenant")}${kv("CachedBrand", "shark_brand")}export async function clearSession(): Promise<void> { await del("shark_token"); await del("shark_tenant"); await del("shark_brand"); }\n`,
   );
+  // เว็บไม่ขยายตัวอักษรตามเครื่องและไม่มีคีย์บอร์ดระบบ → จำลองเฉพาะในสำเนา QC (คณิตเดียวกับ RN: ขนาด/ความสูงบรรทัด × min(ขนาดเครื่อง, maxFontSizeMultiplier))
+  const tp = join(COPY, "src/components/ui/text.tsx");
+  const tx = readFileSync(tp, "utf8");
+  const scaled = tx
+    .replace("export function Text(", `const qcScale = (style: TextProps["style"], max?: number | null, on = true): TextStyle => {
+  const k = typeof localStorage === "undefined" || !on ? 1 : Math.min(Number(localStorage.getItem("qc_font_scale")) || 1, max || 99);
+  if (k === 1) return {};
+  const f = (StyleSheet.flatten(style) ?? {}) as TextStyle;
+  return { fontSize: (f.fontSize ?? 14) * k, ...(f.lineHeight ? { lineHeight: f.lineHeight * k } : {}) };
+};
+export function Text(`)
+    .replace("style={[nested ? null : BASE, style, fontStyle(style)]}", "style={[nested ? null : BASE, style, fontStyle(style), qcScale(style, p.maxFontSizeMultiplier, !nested || !!StyleSheet.flatten(style)?.fontSize)]}");
+  if (scaled === tx || !scaled.includes("qcScale(style, p.max")) throw new Error("font-scale patch missed");
+  writeFileSync(tp, scaled);
+  // คีย์บอร์ดจำลองสูง 300: ขึ้นเมื่อโฟกัสช่องพิมพ์ ลงเมื่อเลิกโฟกัส · qc_kb_stuck=1 = ไม่ยอมลง (ปิดเองด้วย window.__qcKbHide())
+  writeFileSync(
+    join(COPY, "src/lib/keyboard-top.ts"),
+    `// QC ONLY PATCH
+import { useEffect, useState } from "react";
+let top: number | null = null;
+const subs = new Set<(v: number | null) => void>();
+const set = (v: number | null) => {
+  top = v;
+  let el = document.getElementById("qc-kb");
+  if (v !== null && !el) {
+    el = document.createElement("div");
+    el.id = "qc-kb";
+    el.textContent = "QC KEYBOARD";
+    el.style.cssText = "position:fixed;left:0;right:0;bottom:0;height:300px;background:#cfd3da;color:#555;z-index:99999;pointer-events:none;display:flex;align-items:center;justify-content:center;font:600 18px sans-serif";
+    document.body.appendChild(el);
+  } else if (v === null) el?.remove();
+  subs.forEach((f) => f(v));
+};
+if (typeof document !== "undefined" && localStorage.getItem("qc_kb")) {
+  const field = (e: Event) => /^(TEXTAREA|INPUT)$/.test((e.target as HTMLElement).tagName);
+  document.addEventListener("focusin", (e) => { if (field(e)) set(innerHeight - 300); });
+  document.addEventListener("focusout", (e) => { if (field(e) && !localStorage.getItem("qc_kb_stuck")) setTimeout(() => set(null), 120); });
+  (window as unknown as { __qcKbHide: () => void }).__qcKbHide = () => set(null);
+}
+export function useKeyboardTop(): number | null {
+  const [v, setV] = useState<number | null>(top);
+  useEffect(() => { setV(top); subs.add(setV); return () => { subs.delete(setV); }; }, []);
+  return v;
+}
+`,
+  );
   const lp = join(COPY, "app/login.tsx");
   writeFileSync(lp, readFileSync(lp, "utf8").replace(/GoogleSignin\.configure\(\{[\s\S]*?\}\);/, (m) => `try {\n  ${m}\n} catch {\n  /* web */\n}`));
   sh("npx expo export --platform web --output-dir dist --clear", COPY);
@@ -51,7 +98,7 @@ const ok = (name, cond, detail = "") => {
   console.log(`${cond ? "✅" : "❌"} ${name}${detail ? " · " + detail : ""}`);
 };
 
-async function open(route, { w = 390, h = 844, dark = false, lang = "th", ls = {} } = {}) {
+async function open(route, { w = 390, h = 844, dark = false, lang = "th", ls = {}, delay = null } = {}) {
   const ctx = await browser.createBrowserContext();
   const page = await ctx.newPage();
   await page.setViewport({ width: w, height: h, deviceScaleFactor: 2 });
@@ -69,6 +116,7 @@ async function open(route, { w = 390, h = 844, dark = false, lang = "th", ls = {
       const h = req.headers();
       const r = await fetch(API + u.pathname + u.search, { method: req.method(), headers: { authorization: h.authorization ?? "", "x-tenant-id": h["x-tenant-id"] ?? "", "content-type": "application/json" }, body: req.method() === "GET" ? undefined : req.postData() });
       let body = await r.text();
+      if (delay && delay.re.test(u.pathname) && req.method() === "GET") await sleep(delay.ms);
       if (lang === "en" && u.pathname === "/api/mobile/secretary/me" && r.ok) body = JSON.stringify({ ...JSON.parse(body), languages: ["en"] }); // ภาษาของแอปตามภาษาของเลขา
       if (req.method() !== "GET") posts.push({ path: u.pathname, body: req.postData() ?? "", status: r.status, res: body.slice(0, 200) });
       await req.respond({ status: r.status, headers: cors, contentType: r.headers.get("content-type") ?? "application/json", body });
@@ -459,6 +507,164 @@ const SCENES = {
     await c.shot("39-prod-app-chat-refused");
     await c.close();
   },
+  // ── รอบแก้ตามผู้ตรวจ (r3) ──
+  /** B1: ตีกลับจากใบเต็มในแชทเดิม — ต้องไม่ขึ้นว่าทำสำเร็จ · หมายเหตุ+กฎไปถึงเซิร์ฟเวอร์ · ถูกจัดการที่อื่นแล้ว = บอกเหตุ */
+  async chatReject() {
+    const p = await open(`/chat/${encodeURIComponent(SEED.conversations.chat2)}`);
+    await p.wait("chat-approve");
+    const green = () => p.page.evaluate(() => /ทำรายการเรียบร้อยแล้ว|อนุมัติแล้ว/.test(document.body.innerText));
+    await p.tapIn("chat-approval-open", "งวดมกราคม 2570", "chat-approve");
+    await p.wait("chat-full-text");
+    await p.tap("chat-full-reject");
+    await p.wait("chat-reject-sheet-note");
+    await p.page.type('[data-testid="chat-reject-sheet-note"]', "ใส่ยอดล่วงเวลาแยกบรรทัดทุกครั้ง");
+    await p.shot("50-chat-reject-sheet");
+    await p.tap("chat-reject-sheet-rule");
+    await sleep(900);
+    const rj = p.posts.find((x) => /reject$/.test(x.path));
+    ok("แชทเดิม: ตีกลับจากใบเต็ม = REJECTED · หมายเหตุ+RULE ส่งจริง · เซิร์ฟเวอร์จดกฎ", (await db(SEED.ids.chatReject)) === "REJECTED" && /ใส่ยอดล่วงเวลา/.test(rj?.body ?? "") && /"RULE"/.test(rj?.body ?? "") && /memoryId/.test(rj?.res ?? ""), `${rj?.body} → ${rj?.res}`);
+    ok("แชทเดิม: การ์ดบอกว่าตีกลับ ไม่ใช่ทำสำเร็จ", /ตีกลับแล้ว/.test(await p.text("chat-proposal-rejected")) && !(await p.has("chat-proposal-done")) && !(await green()));
+    await p.page.$eval('[data-testid="chat-proposal-rejected"]', (e) => e.scrollIntoView({ block: "center" }));
+    await sleep(300);
+    await p.shot("51-chat-rejected-card");
+    // ปุ่ม "ไม่ทำ" บนการ์ดสั้น
+    await p.page.evaluate(() => [...document.querySelectorAll('[data-testid="chat-reject"]')].map((b) => { let n = b; while (n && !/วันหยุดปีใหม่/.test(n.innerText)) n = n.parentElement; return [b, n?.innerText.length ?? 1e9]; }).sort((a, b) => a[1] - b[1])[0][0].setAttribute("data-qcmark", "1"));
+    await p.page.click("[data-qcmark]");
+    await sleep(900);
+    ok("แชทเดิม: ปุ่มไม่ทำ = REJECTED + การ์ดบอกว่าตีกลับ", (await db(SEED.ids.chatInline)) === "REJECTED" && (await p.page.$$('[data-testid="chat-proposal-rejected"]')).length === 2 && !(await green()));
+    // ถูกจัดการจากที่อื่นระหว่างเปิดชีต (เส้น 1.0 ตีกลับไปก่อน) → ตีกลับซ้ำ = ชีตค้างพร้อมเหตุผล ข้อความที่พิมพ์ยังอยู่
+    await p.tapIn("chat-approval-open", "โบนัสประจำปี", "chat-approve");
+    await p.wait("chat-full-text");
+    await p.tap("chat-full-reject");
+    await p.page.type('[data-testid="chat-reject-sheet-note"]', "ขอดูยอดก่อน");
+    const other = (id) => fetch(`${API}/api/mobile/proposals/reject`, { method: "POST", headers: { authorization: `Bearer ${SEED.token}`, "x-tenant-id": SEED.tenantId, "content-type": "application/json" }, body: JSON.stringify({ id }) });
+    await other(SEED.ids.chatHandled);
+    await p.tap("chat-reject-sheet-job");
+    await sleep(900);
+    const sheet = await p.text("chat-reject-sheet");
+    ok("แชทเดิม: ตีกลับไม่ได้ (ถูกจัดการแล้ว) = ชีตค้าง + ข้อความเซิร์ฟเวอร์ · ไม่ขึ้นว่าสำเร็จ", /ไปแล้ว|ไม่พบ/.test(sheet) && (await p.page.$eval('[data-testid="chat-reject-sheet-note"]', (e) => e.value)) === "ขอดูยอดก่อน" && !(await green()), sheet.replace(/\s+/g, " ").slice(0, 160));
+    await p.shot("52-chat-reject-refused");
+    await p.page.mouse.click(195, 60); // พื้นมืด = ปิดชีต
+    await sleep(500);
+    ok("แชทเดิม: การ์ดที่หายไปแล้วมีข้อความบอกท้ายจอ", await p.has("chat-notice"), await p.text("chat-notice").catch(() => ""));
+    await p.shot("53-chat-notice");
+    // อนุมัติของที่ถูกจัดการไปแล้ว = ไม่ขึ้นว่าสำเร็จ
+    await p.tapIn("chat-approval-open", "ล่วงเวลาธันวาคม", "chat-approve");
+    await p.wait("chat-full-text");
+    await p.scroll("chat-full-scroll", 1);
+    await other(SEED.ids.chatHandled2);
+    await p.tap("chat-full-approve");
+    await sleep(1200);
+    ok("แชทเดิม: อนุมัติของที่ถูกตีกลับไปแล้ว = ไม่ขึ้นว่าสำเร็จ + บอกเหตุ", !(await green()) && (await p.has("chat-notice")) && (await db(SEED.ids.chatHandled2)) === "REJECTED", await p.text("chat-notice").catch(() => ""));
+    await p.close();
+  },
+  /** F1: ตีกลับระหว่างที่ข้อความเต็มยังโหลด — โหลดเสร็จแล้วต้องไม่เปิดทับชีตตีกลับ */
+  async rejectLoading() {
+    const p = await open("/secretary/inbox", { delay: { re: /secretary\/proposals\/[^/]+$/, ms: 3000 } });
+    await p.wait(CARD);
+    await p.tapIn(CARD, "BCD รุ่นเก่า 1", "sec-inbox-approve");
+    ok("ใบเต็มยังโหลดอยู่", (await p.has(D)) && !(await p.has(`${D}-text`)));
+    await p.shot("54-loading-sheet");
+    await p.tap(`${D}-reject`);
+    await p.page.type('[data-testid="sec-inbox-reject-sheet-note"]', "ยังไม่ต้องเก็บ รอเช็กของก่อน");
+    await sleep(3800);
+    ok("โหลดเสร็จแล้ว: ชีตตีกลับยังอยู่ ข้อความที่พิมพ์ไม่หาย", (await p.has("sec-inbox-reject-sheet")) && !(await p.has(D)) && (await p.page.$eval('[data-testid="sec-inbox-reject-sheet-note"]', (e) => e.value)) === "ยังไม่ต้องเก็บ รอเช็กของก่อน" && (await db(SEED.ids.destructive)) === "PENDING");
+    await p.shot("55-reject-while-loading");
+    await p.close();
+  },
+  /** F2: เปิดใบเต็มทั้งที่คีย์บอร์ดขึ้นอยู่ (คีย์บอร์ดจำลอง 300) */
+  async keyboard() {
+    const p = await open(`/chat/${encodeURIComponent(SEED.conversations.chat2)}`, { ls: { qc_kb: "1" } });
+    await p.wait("chat-approve");
+    await p.page.focus("textarea");
+    await sleep(300);
+    ok("คีย์บอร์ดขึ้นก่อนเปิดใบ", !!(await p.page.$("#qc-kb")));
+    await p.shot("56-keyboard-before");
+    // กดผ่าน DOM โดยไม่ย้ายโฟกัส = แบบเดียวกับแตะบนเครื่องที่คีย์บอร์ดยังค้าง
+    const press = () => p.page.evaluate(() => {
+      const el = [...document.querySelectorAll('[data-testid="chat-approval-open"]')].find((e) => /หัวหน้างาน/.test(e.innerText));
+      el.click();
+    });
+    await press();
+    await p.wait("chat-full-text");
+    await sleep(600);
+    ok("เปิดใบเต็ม = คีย์บอร์ดปิด · ใบที่พอดีจอปุ่มเปิด", !(await p.page.$("#qc-kb")) && !(await p.off("chat-full-approve")));
+    await p.shot("57-keyboard-dismissed");
+    await p.close();
+    const q = await open(`/chat/${encodeURIComponent(SEED.conversations.chat2)}`, { ls: { qc_kb: "1", qc_kb_stuck: "1" } });
+    await q.wait("chat-approve");
+    await q.page.focus("textarea");
+    await sleep(300);
+    await q.page.evaluate(() => [...document.querySelectorAll('[data-testid="chat-approval-open"]')].find((e) => /หัวหน้างาน/.test(e.innerText)).click());
+    await q.wait("chat-full-text");
+    await sleep(600);
+    ok("คีย์บอร์ดไม่ยอมปิด: ท้ายใบอยู่หลังคีย์บอร์ด = ปุ่มยังปิด", !!(await q.page.$("#qc-kb")) && (await q.off("chat-full-approve")));
+    await q.shot("58-keyboard-stuck");
+    await q.page.evaluate(() => window.__qcKbHide());
+    await sleep(400);
+    ok("คีย์บอร์ดปิดแล้ว: เห็นครบ = ปุ่มเปิด", !(await q.off("chat-full-approve")));
+    await q.shot("59-keyboard-gone");
+    await q.close();
+  },
+  /** F3: ตัวอักษรเครื่องใหญ่มากบนจอเล็ก (จำลองการขยาย) — ต้องอ่านได้เสมอและปุ่มเปิดได้ */
+  async bigfont() {
+    for (const [n, scale, w, h, lang] of [["60-font-2x", "2", 320, 568, "th"], ["62-font-3x", "3.1", 320, 568, "th"], ["64-font-3x-en", "3.1", 320, 568, "en"], ["66-font-1.5x", "1.5", 375, 667, "th"], ["67-font-tight", "3.1", 320, 440, "th"], ["68-font-tight-low", "3.1", 568, 300, "th"]]) {
+      const p = await open("/secretary/inbox", { w, h, lang, ls: { qc_font_scale: scale } });
+      await p.wait(CARD);
+      await p.tapIn(CARD, "BCD รุ่นเก่า 1", "sec-inbox-approve");
+      await p.wait(`${D}-text`);
+      await sleep(500);
+      if (/tight/.test(n)) ok(`${n}: ช่องแคบ = หัวใบย้ายเข้าช่องเลื่อน`, await p.page.$eval(`[data-testid="${D}-scroll"]`, (e, o) => !!e.querySelector(o), `[data-testid="${D}-origin"]`));
+      const view = () => p.page.$eval(`[data-testid="${D}-scroll"]`, (e) => Math.round(e.getBoundingClientRect().height));
+      const btn = () => p.page.$eval(`[data-testid="${D}-approve"]`, (e) => { const r = e.getBoundingClientRect(); return r.bottom <= innerHeight && r.height > 30; });
+      ok(`ตัวอักษร ×${scale} ${w}×${h} ${lang}: ช่องอ่านไม่ต่ำกว่า 120 · ปุ่มอยู่ในจอ · ปิดจนเลื่อนถึงท้าย`, (await view()) >= 120 && (await btn()) && (await p.off(`${D}-approve`)), `ช่องอ่าน ${await view()}`);
+      await p.shot(`${n}-top`);
+      await p.scroll(`${D}-scroll`, 1);
+      ok(`ตัวอักษร ×${scale} ${lang}: เลื่อนถึงท้ายแล้วปุ่มเปิด`, !(await p.off(`${D}-approve`)));
+      await p.shot(`${n}-end`);
+      if (n === "62-font-3x") {
+        await p.tap(`${D}-approve`);
+        await p.wait(C2);
+        await sleep(600);
+        ok("ตัวอักษร ×3.1: ยืนยันครั้งที่ 2 ปุ่มปิด · เลื่อนถึงท้ายแล้วเปิด · ยังไม่ลงมือ", (await p.off(`${C2}-ok`)) && (await db(SEED.ids.destructive)) === "PENDING");
+        await p.shot("63-font-3x-confirm-top");
+        await p.scroll(`${C2}-scroll`, 1);
+        ok("ตัวอักษร ×3.1: ยืนยันครั้งที่ 2 เปิดได้", !(await p.off(`${C2}-ok`)));
+        await p.tap(`${C2}-cancel`);
+      }
+      await p.close();
+    }
+  },
+  /** F4 F5 + แผน/การ์ดที่แก้แล้วในห้องงาน */
+  async roomPlans() {
+    const p = await open(`/secretary/room/${SEED.room2Id}`);
+    const F = "sec-room-full";
+    await p.wait("sec-room-approval");
+    await p.shot("70-room-plan-cards");
+    const one = await p.tapIn("sec-room-approval", "ติดต่อเรา", "sec-room-approve");
+    await p.wait(`${F}-steps`);
+    ok("แผนขั้นเดียวในห้อง: แตะ = เปิดใบเต็ม ยังไม่ลงมือ · พอดีจอ = ปุ่มเปิด", /อ่านและอนุมัติ/.test(one.label) && approvals(p).length === 0 && (await db(SEED.ids.roomPlanOne)) === "PENDING" && !(await p.off(`${F}-approve`)), one.label);
+    await p.shot("71-room-plan-one");
+    await p.tap(`${F}-approve`);
+    await sleep(1200);
+    ok("แผนขั้นเดียว: อนุมัติจากใบเต็ม = ทำ", (await db(SEED.ids.roomPlanOne)) === "DONE");
+    await p.tapIn("sec-room-approval", "รุ่นที่เลิกขาย", "sec-room-approve");
+    await p.wait(`${F}-steps`);
+    const first = await p.text(`${F}-steps`);
+    ok("ชื่อแผนยาว: อยู่ครบเป็นบรรทัดแรกของเนื้อหา · ขั้นลบถาวรมีเครื่องหมายในใบจากห้อง", /ท้ายชื่อแผน/.test(first.split("\n")[0]) && (await p.page.$$(`[data-testid="${F}-step-destructive"]`)).length === 1);
+    await p.shot("72-room-plan-long-title");
+    await p.tap(`${F}-close`);
+    await p.tapIn("sec-room-approval", "ขั้นที่หนึ่ง", "sec-room-approve");
+    await p.wait(`${F}-problem`);
+    ok("แผนที่มีขั้นไม่มีข้อความ: บอกว่าโหลดไม่ครบ · ปุ่มปิด", await p.off(`${F}-approve`), await p.text(`${F}-problem`));
+    await p.shot("73-room-plan-broken");
+    await p.tap(`${F}-close`);
+    await p.tapIn("sec-room-approval", "ปิดงบปลายปี", "sec-room-approve");
+    await p.wait(`${F}-fields`);
+    ok("ข้อเสนอที่แก้แล้ว: ใบเต็มแสดงช่องที่แก้", /รวมใบเสร็จทุกสาขา/.test(await p.text(`${F}-fields`)));
+    await p.shot("74-room-edited-fields");
+    await p.close();
+  },
   async chat() {
     const p = await open(`/chat/${encodeURIComponent(SEED.conversations.chat)}`);
     await p.wait("chat-approve");
@@ -490,7 +696,7 @@ const SCENES = {
 };
 let failed = false;
 try {
-  for (const n of only ? only.split(",") : Object.keys(SCENES).filter((x) => !/^old/.test(x))) {
+  for (const n of only ? only.split(",") : [...new Set(["rejectLoading", "keyboard", "bigfont", ...Object.keys(SCENES)])].filter((x) => !/^old/.test(x))) {
     console.log(`── ${n}`);
     await SCENES[n]().catch((e) => ok(`ฉาก ${n}`, false, String(e.message).slice(0, 200)));
   }
