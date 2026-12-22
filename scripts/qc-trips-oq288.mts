@@ -1,7 +1,7 @@
 // QC — TRIPS OQ288 · `pinnedFetch` (ตัวส่งออกกลาง) ต้องจบทุกทาง: 101 · ปิดก่อนตอบ · 1xx แล้วเงียบ · body ค้าง — และกรณีปกติให้ผลเท่าก่อนแก้
 // ไม่แตะฐาน (ตั้ง DATABASE_URL เป็นที่อยู่ที่ต่อไม่ได้) · ปลายทาง = เซิร์ฟเวอร์ดิบในโปรเซส ทั้ง http และ https (ใบรับรองออกเองด้วย openssl)
 // กลุ่ม: PC ตัวควบคุม · H ต้องจบ (ค้างก่อนแก้) · N ผลเท่าโค้ดก่อนแก้ (ค่า BASE บันทึกจาก c752a523a ด้วย --record) · P ตรึง IP/ปิดทางภายใน · C จัดประเภทของผู้เรียก
-// mutant ที่ตั้งใจจับ: ถอดผู้ฟัง upgrade → H-1 H-2 · ถอดผู้ฟัง close → H-3 · ผู้ฟัง close ที่ไม่เช็กว่าได้หัวคำตอบแล้ว → N body-cut · ไม่ทำลาย socket ของ 101 → H-1 · ถอด signal → N silent/stall/…
+// mutant ที่ตั้งใจจับ: ถอดผู้ฟัง upgrade → H-1 H-2 · ถอดผู้ฟัง close → H-3 · ผู้ฟัง close ที่ไม่เช็กว่าได้หัวคำตอบแล้ว → N body-cut · ไม่ทำลาย socket ของ 101 → H-1 · ผู้ฟัง upgrade ที่ไม่เช็กธงเดียวกัน → N 200-then-101 · ถอด signal → N silent/stall/…
 // รัน: bash scripts/iso.sh bash scripts/with-gate-lock.sh pnpm exec tsx scripts/qc-trips-oq288.mts   (--record = พิมพ์ผลกลุ่ม N ไว้เทียบ)
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createRequire, syncBuiltinESMExports } from "node:module";
@@ -21,6 +21,8 @@ process.env.WEBHOOK_ALLOW_PRIVATE = "1";
 
 type Out = { status: number; body: string; headers: Record<string, string> } | { err: string; code: string; msg: string } | "HUNG";
 type Sock = net.Socket;
+const stray: string[] = [];
+for (const ev of ["unhandledRejection", "uncaughtException"] as const) process.on(ev, (e: unknown) => { stray.push(`${ev}: ${e instanceof Error ? e.message : String(e)}`); });
 const cks: { id: string; ok: boolean; why: string }[] = [];
 const fmt = (v: unknown) => JSON.stringify(v);
 const st = async (id: string, name: string, fn: () => Promise<string | null>) => {
@@ -116,6 +118,9 @@ const CASES: Record<string, { act: (s: Sock) => void; method?: "GET" | "POST"; m
   "999": { act: wr(full("999 Odd")) },
   "101-no-upgrade-header": { act: wr("HTTP/1.1 101 Switching Protocols\r\n\r\n") },
   "100-then-200": { act: wr(`HTTP/1.1 100 Continue\r\n\r\n${full("200 OK")}`) },
+  "102-then-200": { act: wr(`HTTP/1.1 102 Processing\r\n\r\n${full("200 OK")}`) },
+  "103-then-200": { act: wr(`HTTP/1.1 103 Early Hints\r\nLink: </a>\r\n\r\n${full("200 OK")}`) },
+  "200-then-101": { act: wr(`${full("200 OK")}${R101}`) },
   "max-exact": { act: wr(full("200 OK", "x".repeat(50))), maxBytes: 50 },
   // ข้อสังเกตเดิม (ไม่แก้ในใบนี้): เกินขนาดแต่คำตอบครบในก้อนเดียว ⇒ โค้ดเดิมคืน 200 + body ว่าง ไม่ใช่ error — ตรึงไว้เท่าเดิม
   "max-over": { act: wr(full("200 OK", "x".repeat(51))), maxBytes: 50 },
@@ -146,6 +151,9 @@ const BASE: Record<string, Out> = {
   "200-upgrade-header": {"status": 200, "body": "ok", "headers": {"connection": "Upgrade", "content-length": "2", "upgrade": "h2c"}},
   "101-no-upgrade-header": {"status": 502, "body": "", "headers": {}},
   "100-then-200": {"status": 200, "body": "ok", "headers": {"content-length": "2"}},
+  "102-then-200": {"status": 200, "body": "ok", "headers": {"content-length": "2"}},
+  "103-then-200": {"status": 200, "body": "ok", "headers": {"content-length": "2"}},
+  "200-then-101": {"status": 200, "body": "ok", "headers": {"content-length": "2"}},
   "max-exact": {"status": 200, "body": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", "headers": {"content-length": "50"}},
   "max-over": {"status": 200, "body": "", "headers": {"content-length": "51"}},
   "max-over-stream": {"err": "Error", "code": "", "msg": "คำตอบจากปลายทางใหญ่เกินกำหนด"},
@@ -214,6 +222,7 @@ if (!RECORD) {
     return same(got, [{ code: "OTHER", transient: true }, { code: "OTHER", transient: true }, { code: "TOO_LARGE", transient: false }]);
   });
 }
+if (!RECORD) await st("Z-1", "ทั้งชุดไม่มี unhandledRejection/uncaughtException", async () => { await new Promise((d) => setTimeout(d, 300)); return same(stray, []); });
 if (RECORD) console.log(`RECORD ${JSON.stringify(rec)}`);
 const failed = cks.filter((c) => !c.ok);
 console.log(`\nJSON_SUMMARY ${JSON.stringify({ suite: LABEL, total: cks.length, passed: cks.length - failed.length, failed: failed.map((c) => c.id) })}`);
