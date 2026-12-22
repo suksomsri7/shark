@@ -75,6 +75,9 @@ export function badgeText(n: number | undefined): string | null {
   return n > 99 ? "99+" : String(Math.floor(n));
 }
 
+/** ตำแหน่งเลื่อนของรางซ้าย (ร่วมทุกจอ · จำระหว่างที่แอปเปิดอยู่) */
+let railY = 0;
+
 export type SecTopBarProps = {
   zone: SecZone;
   /** ใส่มา = ใช้ค่านี้ (ไม่ดึงเอง) */
@@ -129,6 +132,11 @@ export function SecTopBar(props: SecTopBarProps) {
   useEffect(() => {
     if (focused) setThemeScope(activeKey);
   }, [focused, activeKey]);
+  // รางซ้าย: แต่ละจอมีรางของตัวเอง ⇒ จำตำแหน่งเลื่อนร่วมกัน เปลี่ยนหน้าแล้วรางไม่เด้งกลับบนสุด
+  const railRef = useRef<ScrollView>(null);
+  useEffect(() => {
+    if (focused) railRef.current?.scrollTo({ y: railY, animated: false });
+  }, [focused]);
 
   // ── เปิดแผ่น: แตะไอคอนกิจการ / ลากแถบลง — ส่งตำแหน่งแถบ (วางสำเนาบนแผ่นตรงที่เดิม) + props ของแถบ ──
   const rowRef = useRef<View>(null);
@@ -200,7 +208,19 @@ export function SecTopBar(props: SecTopBarProps) {
     return (
       <View ref={rowRef} testID={testID} style={styles.rail} collapsable={false}>
         <BizIcon testID="sec-top-biz" onPress={() => switcher.open()} />
-        <ScrollView testID="sec-top-strip" style={styles.railScroll} contentContainerStyle={styles.railStrip} showsVerticalScrollIndicator={false}>
+        <ScrollView
+          ref={railRef}
+          testID="sec-top-strip"
+          style={styles.railScroll}
+          contentContainerStyle={styles.railStrip}
+          showsVerticalScrollIndicator={false}
+          scrollEventThrottle={64}
+          onScroll={(e) => {
+            const y = e.nativeEvent.contentOffset.y; // อ่านทันที (บทเรียน build 28)
+            if (focused) railY = Math.max(0, y);
+          }}
+          onContentSizeChange={() => railRef.current?.scrollTo({ y: railY, animated: false })}
+        >
           {tiles.map((x) => {
             const on = x.key === activeKey;
             const id = LEGACY_ID[x.key] ?? `sec-top-sys-${x.key}`;
@@ -226,6 +246,17 @@ export function SecTopBar(props: SecTopBarProps) {
               </View>
             );
           })}
+          {/* 22 ธ.ค. (เจ้าของสั่ง): ⊞ ⚙ ไม่ตรึง — เลื่อนไปกับไอคอนระบบ เป็น 2 ปุ่มท้ายสุด (ไอคอนน้อยกว่าจอ = ชิดล่างราง) */}
+          <View style={styles.railEnd}>
+            {canSystems ? (
+              <Pressable testID="sec-rail-systems" accessibilityRole="button" accessibilityLabel={t("bizset.sys.title")} hitSlop={3} onPress={() => switcher.open("catalog")} style={styles.btn}>
+                <Icon name="grid" color={c.tab.fg} />
+              </Pressable>
+            ) : null}
+            <Pressable testID="sec-rail-settings" accessibilityRole="button" accessibilityLabel={t("sec.title.settings")} hitSlop={3} accessibilityState={{ selected: inSettings }} onPress={() => router.navigate("/secretary/settings")} style={[styles.btn, inSettings && { backgroundColor: c.accent }]}>
+              <Icon name="settings" color={inSettings ? c.onAccent : c.tab.fg} />
+            </Pressable>
+          </View>
         </ScrollView>
         {plus ? (
           <IconBtn
@@ -240,14 +271,6 @@ export function SecTopBar(props: SecTopBarProps) {
             }}
           />
         ) : null}
-        {canSystems ? (
-          <Pressable testID="sec-rail-systems" accessibilityRole="button" accessibilityLabel={t("bizset.sys.title")} hitSlop={3} onPress={() => switcher.open("catalog")} style={styles.btn}>
-            <Icon name="grid" color={c.tab.fg} />
-          </Pressable>
-        ) : null}
-        <Pressable testID="sec-rail-settings" accessibilityRole="button" accessibilityLabel={t("sec.title.settings")} hitSlop={3} accessibilityState={{ selected: inSettings }} onPress={() => router.navigate("/secretary/settings")} style={[styles.btn, inSettings && { backgroundColor: c.accent }]}>
-          <Icon name="settings" color={inSettings ? c.onAccent : c.tab.fg} />
-        </Pressable>
       </View>
     );
   }
@@ -394,7 +417,8 @@ const styles = StyleSheet.create({
   bar: { height: 52, flexDirection: "row", alignItems: "center", gap: 6 },
   rail: { flex: 1, alignItems: "center", gap: 8 },
   railScroll: { flex: 1, alignSelf: "stretch" },
-  railStrip: { alignItems: "center", gap: 4, paddingVertical: 6 },
+  railStrip: { flexGrow: 1, alignItems: "center", gap: 4, paddingVertical: 6 },
+  railEnd: { marginTop: "auto", alignItems: "center", gap: 4 },
   railBadge: { position: "absolute", top: -2, right: -4, minWidth: 18, height: 18, borderRadius: 9, borderWidth: 1.5, paddingHorizontal: 4, alignItems: "center", justifyContent: "center" },
   railBadgeT: { fontSize: 10.5, fontWeight: "700", lineHeight: 13 },
   stripBox: { flex: 1, minWidth: 0, alignSelf: "stretch", justifyContent: "center", marginVertical: -8 },
