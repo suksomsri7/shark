@@ -1368,6 +1368,7 @@
         },
         "newTitle": "Add a webhook",
         "url": "Endpoint URL",
+        "urlPh": "https://example.com/shark-webhook",
         "urlHint": "Must be a public https:// address on port 443. It can't be edited later (delete and add again).",
         "pick": "Notify on",
         "pickAll": "Select all",

@@ -196,7 +196,7 @@ export function PortalWebhooks(p: { shop: string; hooks: WebhookView[]; events: 
             spellCheck={false}
             maxLength={500}
             value={url}
-            placeholder="https://example.com/shark-webhook"
+            placeholder={t("urlPh")}
             disabled={full}
             aria-describedby="agent-wh-url-hint"
             onChange={(e) => {
