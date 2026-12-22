@@ -486,7 +486,7 @@ export function AiChat({ seed = null }: { seed?: { text: string; n: number } | n
             <p className="mt-1 text-sm font-semibold">{b.title}</p>
             <ol className="mt-1 list-decimal pl-5 text-xs" style={{ color: "var(--color-muted)" }}>
               {items.map((p) => (
-                <li key={p.id}>{p.summary}{p.risk === "DESTRUCTIVE" ? " (ย้อนกลับไม่ได้)" : ""}</li>
+                <li key={p.id} className="whitespace-pre-wrap break-words">{p.summary}{p.risk === "DESTRUCTIVE" ? " (ย้อนกลับไม่ได้)" : ""}</li>
               ))}
             </ol>
             <button
@@ -629,7 +629,7 @@ export function AiChat({ seed = null }: { seed?: { text: string; n: number } | n
               {pl.steps.map((st, i) => (
                 <li key={i} className="flex gap-2 text-sm">
                   <span className="text-[color:var(--color-muted)]">{i + 1}.</span>
-                  <span>{st.summary}</span>
+                  <span className="min-w-0 whitespace-pre-wrap break-words">{st.summary}</span>
                 </li>
               ))}
             </ol>
