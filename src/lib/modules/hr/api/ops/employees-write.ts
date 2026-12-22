@@ -1,16 +1,20 @@
 // ops/employees-write.ts — เพิ่ม/แก้ทะเบียนพนักงาน · กู้คืน · ตารางประจำ · ล้าง PIN · เลิกผูก LINE (ใบ HRAPI-4 · E10 E11 E12 E14 E17 E18 E25)
 //   บริการ = ตัวห่อที่มีด่านของหน้าจอ (employees-gated.ts · line-link.ts adminUnlinkLine) · พนักงาน = สาขาประจำในขอบเขตเท่านั้น
 //   🔴 ช่องที่รับ = ข้อมูลหลักที่ไม่อ่อนไหวเท่านั้น (มติผู้คุม): ไม่มีเบอร์ อีเมล ที่อยู่ วันเกิด เลขบัตร ประกันสังคม ธนาคาร ผู้ติดต่อฉุกเฉิน เอกสาร หมายเหตุ — ส่งมา = 422
+//   🔴 มติผู้คุม HRAPI-24-FIX: ช่องที่เปลี่ยนค่าจ้างของงวดที่ยังไม่อนุมัติ (วันเริ่มงาน สาขา) หรือชื่อผู้รับเงิน (ชื่อ) และตารางประจำ/กู้คืน = ต้องมีคนกดยืนยัน — คีย์ยิง REST ตรง = 403
 //   ช่องที่ไม่ส่ง = ไม่แตะ · PIN: ล้างได้อย่างเดียว ตั้งไม่ได้ (R3)
 import { z } from "zod";
-import { formatThaiDateFull } from "@/lib/ui/date";
+import { actorAuditId, actorAuditType, type ApiActor } from "@/lib/api/actor";
+import { writeAudit } from "@/lib/core/audit";
+import { formatThaiDateFull, formatThaiDateTimeFull } from "@/lib/ui/date";
 import { hrOpViewer } from "../actor";
-import { assertDone, dayKey, employeeBasis, employeeTarget, homeRow, pinStateOf, type MasterRow } from "../employee-target";
-import { hrForbidden, hrNotFound, hrStateConflict, hrUnprocessable } from "../http-errors";
+import { assertDone, dayKey, employeeBasis, employeeTarget, engineVersionOf, homeRow, pinStateOf, scheduleSince, type MasterRow } from "../employee-target";
+import { hrConfirmFirst, hrForbidden, hrNotFound, hrStateConflict, hrUnprocessable } from "../http-errors";
 import { change, defineHrOp, HR_DAY, line, type HrApiOp, type HrCardLine, type HrTargetCtx } from "../op";
 import { ctxOf } from "../read-scope";
 import { serializeEmployeeCreated, serializeEmployeeUpdated, serializeRestored, serializeScheduleSaved, serializeUnlinked } from "../serialize-employees";
 import { hrHomeTarget } from "../../action-gates";
+import { punchStateOf } from "../../decision-view";
 import { clearEmployeePinAs, createEmployeeAs, getWorkScheduleAs, restoreEmployeeAs, saveEmployeeProfileAs, setWorkScheduleAs } from "../../employees-gated";
 import { branchGate, canHr, gateAuthOf, refusedBy } from "../../gated-common";
 import { adminUnlinkLine, employeeLineStatus } from "../../line-link";
@@ -21,7 +25,8 @@ const TEST = "qc-hr-api-4";
 const SCOPE = "hr.employee.write";
 const KEYS = ["hr.employee.create"] as const;
 const NONE = z.object({}).strict();
-const ID = z.string().min(1).max(64);
+/** รหัส: ช่องว่างต้องไม่กลายเป็น "ไม่ระบุสาขา" (F6) — รูปเดียวกับ HR_ID ของ wip/hr-api-5fix (รวมแล้วเปลี่ยนไปใช้ตัวกลาง) */
+const ID = z.string().regex(/^[\w.-]{1,64}$/, { message: "รหัสไม่ถูกต้อง" });
 const NAME = z.string().trim().min(1).max(200).refine((v) => !HR_NAME_BAD.test(v), { message: HR_NAME_BAD_TEXT });
 const SHORT = z.string().trim().max(120);
 const REASON = z.string().trim().min(5).max(300).describe("Why (at least 5 characters). Shown on the confirmation card and stored in the audit log.");
@@ -32,6 +37,10 @@ const STATUS_TH: Readonly<Record<string, string>> = { PROBATION: "ทดลอ�
 const thDay = (d: string | null | undefined): string | null => (d ? formatThaiDateFull(d) : null);
 const auditEmployee = ({ params }: { params: Record<string, string> }) => ({ targetType: "HrEmployee", targetId: params.employeeId ?? "" });
 
+/** ค่าเดิม → ค่าใหม่ของช่องที่แก้ (F8) — แถวประวัติแยกจาก `hr.api.*` ของแกน เพราะแกนเก็บแค่ opId/requestId · ช่องไม่อ่อนไหวเท่านั้น */
+async function auditChange(actor: ApiActor, opId: string, employeeId: string, before: Record<string, unknown>, after: Record<string, unknown>): Promise<void> {
+  await writeAudit({ tenantId: actor.tenantId, actorType: actorAuditType(actor), actorId: actorAuditId(actor), action: `hr.api.${opId}.changes`, targetType: "HrEmployee", targetId: employeeId, before: before as never, after: { systemId: actor.systemId, ...after } as never });
+}
 async function unitText(tenantId: string, unitId: unknown): Promise<string> {
   if (typeof unitId !== "string" || !unitId) return NO_UNIT;
   return (await unitNamesOf(tenantId, [unitId])).get(unitId) ?? "ไม่พบสาขา";
@@ -94,6 +103,8 @@ const FIELDS: readonly (readonly [string, string, (r: MasterRow) => unknown, (v:
   ["department", "แผนก", (r) => r.department, (v) => v as string | null],
   ["employmentType", "ประเภทการจ้าง", (r) => r.employmentType, (v) => (v ? (TYPE_TH[String(v)] ?? String(v)) : null)],
   ["startDate", "วันเริ่มงาน", (r) => dayKey(r.startDate), (v) => thDay(v as string | null)],
+  ["probationEndAt", "วันครบทดลองงาน", (r) => dayKey(r.probationEndAt), (v) => thDay(v as string | null)],
+  ["contractEndAt", "วันสิ้นสุดสัญญา", (r) => dayKey(r.contractEndAt), (v) => thDay(v as string | null)],
   ["employmentStatus", "สถานะการจ้าง", (r) => r.employmentStatus, (v) => (v ? (STATUS_TH[String(v)] ?? String(v)) : null)],
 ];
 const PROBATION_TH = "ผ่านทดลองงานต้องใช้คำสั่งยืนยันผ่านทดลองงาน (มีด่านและประวัติของตัวเอง) — แก้สถานะตรงนี้ไม่ได้";
@@ -101,13 +112,30 @@ const PROBATION_TH = "ผ่านทดลองงานต้องใช้�
 function assertStatusStep(row: MasterRow, status: unknown): void {
   if (status === "ACTIVE" && row.active && row.employmentStatus === "PROBATION") throw hrStateConflict(PROBATION_TH);
 }
+/** ช่องที่คีย์เปลี่ยนตรงไม่ได้ (B2 F9) */
+const PAY_FIELDS = ["startDate", "unitId", "name"] as const;
+const HUMAN_TOOL = "hr_employees_update";
+function assertKeyMay(actor: ApiActor, row: MasterRow, input: Readonly<Record<string, unknown>>): void {
+  if (actor.kind !== "apikey") return;
+  const hit = PAY_FIELDS.filter((f) => input[f] !== undefined);
+  if (hit.length) throw hrConfirmFirst(HUMAN_TOOL, `ช่อง ${hit.join(", ")} มีผลกับเงินเดือนของงวดที่ยังไม่อนุมัติหรือชื่อผู้รับเงินในไฟล์ธนาคาร`, `The field(s) ${hit.join(", ")} can change pay of an open period or the payee name of the bank file. Nothing was written; send the other fields without them.`);
+  if (input.employmentStatus === "PROBATION" && row.active && row.employmentStatus !== "PROBATION") throw hrConfirmFirst(HUMAN_TOOL, "การเปลี่ยนคนที่ทำงานอยู่กลับเป็นทดลองงานเป็นเรื่องสถานะการจ้าง", "Putting a working employee back on probation changes their employment status.");
+}
+/** ผลของช่องที่กระทบเงิน — คนกดต้องเห็นก่อน */
+async function effectLines(c: HrTargetCtx, i: Record<string, unknown>): Promise<HrCardLine[]> {
+  const out: HrCardLine[] = [];
+  if (i.startDate !== undefined) out.push(info(`ผลของวันเริ่มงาน: วันก่อนวันเริ่มไม่ถูกคิดเวลาทำงาน · เริ่มหลังวันสุดท้ายของงวด = ไม่อยู่ในรอบจ่ายงวดนั้น · เริ่มกลางเดือน = ${(await engineVersionOf(c)) === 2 ? "ได้เงินเดือนตามสัดส่วนวัน (ไม่มีวันเริ่ม = ได้เต็มเดือน)" : "เครื่องเงินเดือนรุ่น 1 จ่ายเต็มเดือน แค่ติดธงให้ตรวจ"} — มีผลกับทุกงวดที่ยังไม่อนุมัติ`));
+  if (i.unitId !== undefined) out.push(info("ผลของสาขา: วันหยุดของสาขาใหม่ใช้กับทุกวันของงวดที่ยังไม่อนุมัติ รวมวันที่ผ่านไปแล้ว (มีผลกับค่าวันหยุด) · ผู้ดูแลที่เห็นพนักงานคนนี้เปลี่ยนตามสาขา"));
+  if (i.name !== undefined) out.push(info("ผลของชื่อ: ใช้บนสลิปและแบบยื่น และเป็นชื่อผู้รับเงินในไฟล์ธนาคารเมื่อไม่ได้ตั้งชื่อบัญชีไว้"));
+  return out;
+}
 const update = defineHrOp({
   id: "employees.update",
   method: "PATCH",
   path: "/employees/{employeeId}",
   kind: "write",
   action: SCOPE,
-  summary: "Change the basic record of an employee: only the fields sent are changed, null clears a field. employmentStatus sets PROBATION or ACTIVE; passing probation has its own operation and ending employment is proposed with the tool hr_employees_offboard. A former employee needs employmentStatus here before POST /employees/{employeeId}/restore. Contact, identity, address and bank details are not accepted (422).",
+  summary: "Change the basic record of an employee: only the fields sent are changed, null clears a field. employmentStatus sets PROBATION or ACTIVE; passing probation has its own operation and ending employment is proposed with the tool hr_employees_offboard. A former employee needs employmentStatus here before POST /employees/{employeeId}/restore. Contact, identity, address and bank details are not accepted (422). startDate, unitId and name can change pay of an open period or the payee of the bank file, and PROBATION for a working employee changes their status: an API key gets 403 human_confirmation_required for these (nothing is written) and must propose them with the tool; the other fields are direct.",
   label: "แก้ข้อมูลพนักงาน",
   tool: { name: "hr_employees_update", skill: "hr", hint: "Send only the fields that change." },
   hr: {
@@ -125,6 +153,7 @@ const update = defineHrOp({
       if (!row) throw hrNotFound();
       const out = FIELDS.filter(([k]) => i[k] !== undefined).map(([k, th, get, show]) => change(k, th, show(get(row)), show(i[k])));
       if (i.unitId !== undefined) out.push(change("unitId", "สาขาประจำ", await unitText(c.ctx.tenantId, row.unitId), await unitText(c.ctx.tenantId, i.unitId)));
+      out.push(...(await effectLines(c, i)));
       return row.active ? out : [...out, info("พนักงานคนนี้พ้นสภาพแล้ว — แก้ข้อมูลอย่างเดียว ยังไม่ได้กู้คืน")];
     },
     doneTh: "บันทึกข้อมูลพนักงานแล้ว",
@@ -138,8 +167,10 @@ const update = defineHrOp({
       position: SHORT.nullable().optional().describe("Job title."),
       department: SHORT.nullable().optional().describe("Department."),
       employmentType: z.enum(["FULL_TIME", "PART_TIME", "CONTRACT", "DAILY", "PROBATION"]).nullable().optional().describe("Kind of employment."),
-      startDate: HR_DAY.nullable().optional().describe("First working day, YYYY-MM-DD."),
-      unitId: ID.nullable().optional().describe("Home branch (from GET /units). null = not decided."),
+      startDate: HR_DAY.nullable().optional().describe("First working day, YYYY-MM-DD. Needs a person to confirm."),
+      probationEndAt: HR_DAY.nullable().optional().describe("Day the probation is due, YYYY-MM-DD."),
+      contractEndAt: HR_DAY.nullable().optional().describe("Last day of a fixed-term contract, YYYY-MM-DD. Shifts and leave after it are refused."),
+      unitId: ID.nullable().optional().describe("Home branch (from GET /units). null = not decided. Needs a person to confirm."),
       employmentStatus: z.enum(["PROBATION", "ACTIVE"]).optional().describe("PROBATION or ACTIVE."),
     })
     .strict()
@@ -150,9 +181,13 @@ const update = defineHrOp({
     const row = await homeRow(c);
     if (!row) throw hrNotFound();
     assertStatusStep(row, input.employmentStatus);
+    assertKeyMay(actor, row, input);
     // หยิบทีละช่อง: ช่องที่ไม่ส่งต้องไม่มีชื่ออยู่ใน profile เลย (บริการ: undefined = ไม่แตะ)
     const profile = Object.fromEntries(Object.entries(input).filter(([, v]) => v !== undefined));
     assertDone(await saveEmployeeProfileAs(c.ctx, await hrOpViewer(actor), { employeeId: row.id, profile }));
+    const old: Record<string, unknown> = { ...Object.fromEntries(FIELDS.map(([k, , get]) => [k, get(row)])), unitId: row.unitId };
+    const moved = Object.keys(profile).filter((k) => (old[k] ?? null) !== (profile[k] ?? null));
+    if (moved.length) await auditChange(actor, "employees.update", row.id, Object.fromEntries(moved.map((k) => [k, old[k] ?? null])), Object.fromEntries(moved.map((k) => [k, profile[k] ?? null])));
     return serializeEmployeeUpdated(row.id, Object.keys(profile));
   },
 });
@@ -171,33 +206,45 @@ const restore = defineHrOp({
   path: "/employees/{employeeId}/restore",
   kind: "write",
   action: SCOPE,
-  summary: "Bring a former employee back to work. Set employmentStatus with PATCH /employees/{employeeId} first (409 while it is still ENDED). The status becomes ACTIVE; dates, app access, leave and shifts removed when the employment ended do not come back. clockCodeCleared: true means the old clock-in code is used by somebody else now and must be set again on screen.",
+  summary: "Bring a former employee back to work. Set employmentStatus with PATCH /employees/{employeeId} first (409 while it is still ENDED). The status becomes ACTIVE; app access, leave and shifts removed when the employment ended do not come back. A person must always confirm, because it decides pay: with clearEndDate true (or no old end date) the employee is back in open pay runs; with clearEndDate false the old end date stays (endDateStillSet: true) and the employee can clock in but is left out of pay runs, attendance judgement, shifts and leave until it is cleared on screen. clockCodeCleared: true means the old clock-in code is used by somebody else now and must be set again on screen.",
   label: "กู้คืนพนักงาน",
-  tool: { name: "hr_employees_restore", skill: "hr", hint: "Former employees: hr_employees_list with status ENDED." },
+  tool: { name: "hr_employees_restore", skill: "hr", hint: "Former employees: hr_employees_list with status ENDED. Ask the user whether to clear the old end date." },
   hr: {
-    channel: "rest+tool",
-    tier: 2,
+    channel: "tool",
+    tier: 3,
+    risk: { level: "NORMAL", reason: "สิ้นสุดการจ้างซ้ำได้ และค่าจ้างยังต้องมีคนอนุมัติรอบจ่ายอีกชั้น" },
     personKeys: KEYS,
     target: employeeTarget(),
     basis: employeeBasis((_c, r) => (assertRestorable(r), [r.active, r.employmentStatus, dayKey(r.endDate)])),
-    card: async (_i, c) => [
+    card: async (i, c) => {
+      const end = thDay(dayKey((await homeRow(c))?.endDate));
+      const back = !end || i.clearEndDate === true;
+      return [
       info("กลับมาทำงานในสถานะประจำ และลงเวลาได้"),
-      info(`วันสิ้นสุดงานเดิมยังอยู่ในทะเบียน: ${thDay(dayKey((await homeRow(c))?.endDate)) ?? "ไม่มี"}`),
+      line("clearEndDate", "วันสิ้นสุดงานเดิม", !end ? "ไม่มี" : i.clearEndDate === true ? `${end} → ล้างออก` : `${end} — คงไว้`),
+      info(back
+        ? "เงินเดือน: กลับเข้ารอบจ่ายของงวดที่ยังไม่อนุมัติทันทีถ้าตั้งเงินเดือนไว้ — ระบบไม่ตัดช่วงที่ไม่ได้ทำงานออกให้เอง ตรวจยอดก่อนอนุมัติรอบ"
+        : "เงินเดือน: ยังไม่ได้ค่าจ้างหลังวันนั้น — ไม่อยู่ในรอบจ่าย ไม่ถูกคิดเวลาทำงาน จัดกะและลาไม่ได้ จนกว่าจะล้างวันสิ้นสุดที่หน้าจอ (แต่ลงเวลาได้ จึงทำงานโดยไม่ได้ค่าจ้างได้)"),
       info("สิทธิ์เข้าแอป ใบลา และกะที่ถูกยกเลิกตอนสิ้นสุดการจ้างไม่กลับมา · PIN เดิมถ้าซ้ำกับคนอื่นจะถูกล้าง"),
-    ],
-    doneTh: (d) => ((d as { clockCodeCleared?: boolean }).clockCodeCleared ? "กู้คืนพนักงานแล้ว — PIN เดิมซ้ำกับคนอื่นจึงถูกล้าง ต้องตั้งใหม่ที่หน้าจอ" : "กู้คืนพนักงานแล้ว"),
+      ];
+    },
+    doneTh: (d) => {
+      const r = d as { clockCodeCleared?: boolean; endDateStillSet?: boolean };
+      return ["กู้คืนพนักงานแล้ว", r.endDateStillSet ? "วันสิ้นสุดเดิมยังอยู่ จึงยังไม่อยู่ในรอบเงินเดือนและตารางกะ จนกว่าจะล้างวันสิ้นสุดที่หน้าจอ" : "", r.clockCodeCleared ? "PIN เดิมซ้ำกับคนอื่นจึงถูกล้าง ต้องตั้งใหม่ที่หน้าจอ" : ""].filter(Boolean).join(" — ");
+    },
   },
   test: TEST,
-  input: NONE,
+  input: z.object({ clearEndDate: z.boolean().describe("true = remove the old last day of employment, so pay runs, attendance, shifts and leave include the employee again. false = keep it: the employee can clock in but is not paid.") }).strict(),
   auditTarget: auditEmployee,
-  async handler({ actor, params }) {
+  async handler({ actor, input, params }) {
     const c = { actor, ctx: ctxOf(actor), params };
     const row = await homeRow(c);
     if (!row) throw hrNotFound();
     assertRestorable(row);
-    const r = await restoreEmployeeAs(c.ctx, await hrOpViewer(actor), { employeeId: row.id });
+    const r = await restoreEmployeeAs(c.ctx, await hrOpViewer(actor), { employeeId: row.id, clearEndDate: input.clearEndDate });
     assertDone(r);
-    return serializeRestored(r);
+    if (input.clearEndDate && row.endDate) await auditChange(actor, "employees.restore", row.id, { endDate: dayKey(row.endDate) }, { endDate: null });
+    return serializeRestored(r, !!row.endDate && !input.clearEndDate);
   },
 });
 
@@ -227,24 +274,27 @@ const schedulePut = defineHrOp({
   path: "/employees/{employeeId}/schedule",
   kind: "write",
   action: SCOPE,
-  summary: "Replace the fixed weekly schedule of a working employee. Send all 7 weekdays (0 = Sunday), so no day is dropped by accident: set: false leaves a day without a schedule, dayOff: true is a weekly day off, otherwise startMin and endMin are minutes after midnight. graceMin applies to the whole week. Does not touch the dated roster.",
+  summary: "Replace the fixed weekly schedule of a working employee. Send all 7 weekdays (0 = Sunday), so no day is dropped by accident: set: false leaves a day without a schedule, dayOff: true is a weekly day off, otherwise startMin and endMin are minutes after midnight. graceMin applies to the whole week. It works backwards: every day since the schedule was first set that has no published roster week is judged again with the new times (late, absent, day off, holiday work), closed days can turn STALE and block payroll approval until recomputed. So a person must always confirm; an API key can only propose it. The dated roster itself is not changed.",
   label: "ตั้งตารางงานประจำของพนักงาน",
-  tool: { name: "hr_schedule_set", skill: "hr_time", hint: "Read hr_schedule_get first and send the whole week back with the changes." },
+  tool: { name: "hr_schedule_set", skill: "hr_time", risk: "DESTRUCTIVE", hint: "Read hr_schedule_get first and send the whole week back with the changes." },
   hr: {
-    channel: "rest+tool",
-    tier: 2,
+    channel: "tool",
+    tier: 3,
     personKeys: KEYS,
     target: workingTarget,
     basis: employeeBasis(async (c) => (await scheduleOf(c)) ?? "none"),
     card: async (i, c) => {
       const old = await scheduleOf(c);
       const next = i.days as Day[];
+      const since = await scheduleSince(c);
       return [
         ...WEEKDAY_TH.map((th, wd) => change("days", th, dayText(old?.days.find((d) => d.weekday === wd)), dayText(next.find((d) => d.weekday === wd)))),
         change("graceMin", "ผ่อนผันสาย", old?.graceMin === null || old?.graceMin === undefined ? null : `${old.graceMin} นาที`, `${String(i.graceMin)} นาที`),
+        info(since ? `มีผลย้อนหลังทุกวันตั้งแต่ ${thDay(since)} ที่ไม่ได้ใช้ตารางกะ (วันที่เพิ่งตั้งครั้งแรกมีผลตั้งแต่วันนี้): สาย ขาด วันหยุด และค่าทำงานวันหยุดของงวดที่ยังไม่อนุมัติเปลี่ยนตาม` : "มีผลตั้งแต่วันนี้กับวันที่ไม่ได้ใช้ตารางกะ: คิดสาย ขาด และวันหยุดตามตารางนี้"),
+        ...(since ? [info("วันที่ปิดผลไปแล้วอาจขึ้นว่าต้องคิดผลใหม่ และอนุมัติรอบเงินเดือนไม่ได้จนกว่าจะคิดใหม่ครบ")] : []),
       ];
     },
-    doneTh: "บันทึกตารางงานประจำแล้ว",
+    doneTh: "บันทึกตารางงานประจำแล้ว — ตรวจวันที่ต้องคิดผลใหม่ที่หน้าลงเวลาก่อนอนุมัติเงินเดือน",
   },
   test: TEST,
   input: z
@@ -276,8 +326,10 @@ const schedulePut = defineHrOp({
     const days = input.days
       .filter((d) => d.set !== false)
       .map((d) => ({ weekday: d.weekday, dayOff: d.dayOff === true, ...(d.startMin !== undefined && d.endMin !== undefined ? { startMin: d.startMin, endMin: d.endMin } : {}) }));
+    const old = await getWorkScheduleAs(c.ctx, await hrOpViewer(actor), { employeeId: row.id });
     const r = await setWorkScheduleAs(c.ctx, await hrOpViewer(actor), { employeeId: row.id, graceMin: input.graceMin, days });
     assertDone(r);
+    await auditChange(actor, "schedule.put", row.id, old.ok ? { graceMin: old.graceMin, days: old.days } : {}, { graceMin: input.graceMin, days });
     return serializeScheduleSaved(row.id, r.days);
   },
 });
@@ -301,9 +353,11 @@ const pinClear = defineHrOp({
     basis: employeeBasis(async (c, r) => [r.active, await pinStateOf(c)]),
     card: async (i, c) => {
       const p = await pinStateOf(c);
+      const { openSince } = await punchStateOf(c.ctx, c.params.employeeId ?? "");
       return [
         info(p.set ? `PIN ปัจจุบัน: ตั้งไว้แล้ว${p.at ? `เมื่อ ${formatThaiDateFull(new Date(Date.parse(p.at) + 7 * 3_600_000).toISOString())}` : ""}` : "PIN ปัจจุบัน: ยังไม่ได้ตั้ง (กดแล้วไม่มีอะไรเปลี่ยน)"),
         info("หลังล้าง พนักงานลงเวลาหรือยืนยันตัวด้วย PIN ไม่ได้ จนกว่าจะมีคนตั้ง PIN ใหม่ที่หน้าจอ · PIN เดิมเรียกคืนไม่ได้"),
+        ...(openSince ? [info(`กำลังลงเวลาอยู่ (เข้างาน ${formatThaiDateTimeFull(openSince)}) — ล้างแล้วลงเวลาออกด้วย PIN ไม่ได้ วันที่ไม่มีเวลาออกอนุมัติรอบเงินเดือนไม่ได้จนกว่าจะแก้เวลา`)] : []),
         line("reason", "เหตุผล", i.reason),
       ];
     },

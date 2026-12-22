@@ -10,6 +10,11 @@ import { CORRECTION_RULES } from "../correction-rules";
 import { addDays, bkkDayKey } from "../time-rules";
 import type { HrViewer } from "./access";
 
+/** สาขาของพนักงานในวันนั้น (ยืมตัวชนะสาขาประจำ) — สาขาที่แถวตารางกะจะได้เมื่อเขียน */
+export async function unitOnDay(ctx: LookupCtx, employeeId: string, day: string): Promise<string | null> {
+  const e = await employeeLite(ctx, employeeId);
+  return e ? unitOfDay(e, day) : null;
+}
 export type LookupCtx = { tenantId: string; systemId: string };
 const dayOf = (d: Date): string => d.toISOString().slice(0, 10);
 
@@ -33,7 +38,7 @@ export async function unitNameFor(ctx: LookupCtx, v: HrViewer, unitId: string): 
   return (await unitsForScope(ctx.tenantId, hrScopeOf(v))).find((u) => u.id === unitId)?.name ?? null;
 }
 export async function shiftLite(ctx: LookupCtx, id: string) {
-  return id ? tenantDb(ctx).hrShift.findFirst({ where: { id }, select: { id: true, name: true, startMin: true, endMin: true } }) : null;
+  return id ? tenantDb(ctx).hrShift.findFirst({ where: { id }, select: { id: true, name: true, startMin: true, endMin: true, breakMin: true, crossesMidnight: true, active: true, unitId: true } }) : null;
 }
 
 /** กะในตาราง 1 แถว + จำนวนคำขอสลับกะที่ยังเปิดบนแถวนี้ (ย้าย/ลบ = ถูกยกเลิกไปด้วย) */
@@ -79,7 +84,7 @@ export async function otRequestLite(ctx: LookupCtx, id: string) {
  */
 export async function leaveLite(ctx: LookupCtx, id: string, userId: string) {
   const db = tenantDb(ctx);
-  const r = await db.hrLeave.findFirst({ where: { id }, select: { id: true, status: true, type: true, fromDate: true, toDate: true, employeeId: true, filedById: true, decidedById: true, employee: { select: { name: true, linkedUserId: true } } } });
+  const r = await db.hrLeave.findFirst({ where: { id }, select: { id: true, status: true, type: true, days: true, fromDate: true, toDate: true, employeeId: true, filedById: true, decidedById: true, employee: { select: { name: true, linkedUserId: true } } } });
   if (!r) return null;
   const chain = await db.approvalRequest.findMany({ where: { tenantId: ctx.tenantId, entityType: "HrLeave", entityId: id }, select: { status: true, requestedById: true }, take: 20 });
   const linked = r.employee.linkedUserId === userId;

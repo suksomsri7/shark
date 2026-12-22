@@ -53,18 +53,19 @@ const [ACTS, LACT, LINEA, KEYA, PIN, KEYS] = [await mod(`${H}actions`), await mo
 const TABLE: Record<string, [string, string, string, number, string, boolean]> = {
   "employees.create": ["POST /employees", "hr_employees_create", "hr.employee.write", 2, "rest+tool", false],
   "employees.update": ["PATCH /employees/{employeeId}", "hr_employees_update", "hr.employee.write", 2, "rest+tool", false],
-  "employees.restore": ["POST /employees/{employeeId}/restore", "hr_employees_restore", "hr.employee.write", 2, "rest+tool", false],
-  "schedule.put": ["PUT /employees/{employeeId}/schedule", "hr_schedule_set", "hr.employee.write", 2, "rest+tool", false],
+  "employees.restore": ["POST /employees/{employeeId}/restore", "hr_employees_restore", "hr.employee.write", 3, "tool", false], // ORACLE-EDIT (HRAPI-24-FIX · F2) ◂
+  "schedule.put": ["PUT /employees/{employeeId}/schedule", "hr_schedule_set", "hr.employee.write", 3, "tool", true], // ORACLE-EDIT (HRAPI-24-FIX · B1) ◂
   "pin.clear": ["DELETE /employees/{employeeId}/pin", "hr_pin_clear", "hr.employee.write", 3, "tool", true],
   "lineLink.delete": ["DELETE /employees/{employeeId}/line", "hr_line_link_delete", "hr.employee.write", 2, "rest+tool", false],
   "employees.offboard": ["POST /employees/{employeeId}/offboard", "hr_employees_offboard", "hr.employee.write", 3, "tool", true],
   "employees.confirmProbation": ["POST /employees/{employeeId}/probation/confirm", "hr_employees_confirm_probation", "hr.employee.write", 2, "rest+tool", false],
-  "notes.create": ["POST /employees/{employeeId}/notes", "hr_notes_create", "hr.employee.write", 2, "rest+tool", false],
+  "notes.create": ["POST /employees/{employeeId}/notes", "hr_notes_create", "hr.employee.write", 2, "rest+tool", true], // ORACLE-EDIT (HRAPI-24-FIX · B3): two-step for a person ◂
   "apiKeys.list": ["GET /api-keys", "hr_api_keys_list", "hr.settings.read", 0, "rest+tool", false],
   "apiKeys.revoke": ["DELETE /api-keys/{keyId}", "hr_api_keys_revoke", "hr.settings.write", 3, "tool", true],
 };
 const SENS = ["phone", "email", "gender", "birthDate", "maritalStatus", "addressLine", "subdistrict", "district", "province", "postcode", "nationalId", "ssoNumber", "houseRegAddress", "bankName", "bankAccountNo", "bankAccountName", "emergencyName", "emergencyPhone", "emergencyRelation", "note"] as const;
-const NOT_INPUT = [...SENS, "photo", "pin", "pinCode", "pinHash", "linkedUserId", "userId", "salary", "baseSalarySatang", "taxId", "endDate", "probationEndAt", "contractEndAt", "active", "nationality", "otherBenefits", "docs"];
+const NOT_INPUT = [...SENS, "photo", "pin", "pinCode", "pinHash", "linkedUserId", "userId", "salary", "baseSalarySatang", "taxId", "endDate", "active", // ORACLE-EDIT (HRAPI-24-FIX · B2): probationEndAt / contractEndAt are accepted now ◂
+  "nationality", "otherBenefits", "docs"];
 
 const tag = tagOf(String(Date.now())) + Math.random().toString(36).slice(2, 5).replace(/\d/g, "q");
 const SLUG = `${SLUG_PREFIX}${Date.now()}${tag}`;
@@ -187,6 +188,8 @@ async function db(): Promise<void> {
   const prop = (id: string) => P.aiProposal.findFirst({ where: { id: id ?? "∅" } }) as Promise<Any>;
   const isErr = (r: Any) => typeof r?.error === "string";
   const screen = (who: Any, fn: () => Promise<Any>) => inScope(who.cookie, () => settle(fn));
+  /** ORACLE-EDIT (HRAPI-24-FIX): the owner proposes in the own chat and confirms (both steps) ◂ */
+  const viaPerson = async (name: string, args: Any): Promise<Any> => { const t = await tool(U.owner, name, args); return t.proposalId ? confirm(U.owner, t.proposalId) : { ok: false, note: t.error }; };
   const same: string[] = [];
   const twin = async (label: string, a: string, w: string, extraA: Any = null, extraW: Any = null): Promise<boolean> => { const [x, y] = [await trace(a, extraA), await trace(w, extraW)]; if (x !== y) same.push(`${label}: ${cutDiff(x, y)}`); return x === y; };
   labels.set(u1, "u1"); labels.set(u2, "u2"); labels.set(U.owner.id, "OWNER"); labels.set(sA, "SYS");
@@ -218,7 +221,8 @@ async function db(): Promise<void> {
     const ra = await row(a);
     // the real form always sends gender / maritalStatus (selects); keep them so only the fields in scope move
     const s = await screen(U.owner, () => ACTS.saveEmployeeProfileAction(sA, a, { status: "idle" }, fd({ ...to, gender: ra.gender, maritalStatus: ra.maritalStatus })));
-    const r = await guarded("update", () => rest("PATCH", `/employees/${w}`, admin, to));
+    // ORACLE-EDIT (HRAPI-24-FIX · B2): name / startDate / unitId / PROBATION go through a person ◂
+    const r = await guarded("update", () => viaPerson("hr_employees_update", { employeeId: w, ...to }));
     const [xa, xw] = [await row(a), await row(w)];
     const eq = await twin("update", a, w);
     const names = xa.name === xw.name && xw.name === to.name && xa.code === xw.code;
@@ -227,24 +231,24 @@ async function db(): Promise<void> {
     const one = await guarded("update1", () => rest("PATCH", `/employees/${w}`, admin, { department: "ครัวร้อน" }));
     const b1 = await row(w);
     const moved = Object.keys(b0).filter((k) => canon(b0[k]) !== canon(b1[k]));
-    const clr = await rest("PATCH", `/employees/${w}`, admin, { nickname: null, code: null, startDate: null });
+    const clr = await viaPerson("hr_employees_update", { employeeId: w, nickname: null, code: null, startDate: null });
     const b2 = await row(w);
     const empty = await rest("PATCH", `/employees/${w}`, admin, {});
-    ck("T2", { screen: s.value?.status === "ok", rest: r.st === 200 && canon(r.body.data) === canon({ employeeId: w, updated: Object.keys(to) }), eq, names, one: one.st === 200 && moved.filter((k) => k !== "updatedAt").join() === "department", clear: clr.st === 200 && b2.nickname === null && b2.code === null && b2.startDate === null && b2.position === to.position, empty: empty.code === "422:validation" }, `${JSON.stringify([s, r.body, clr.body, empty.code]).slice(0, 300)} moved=${moved} ${same.join()}`);
+    ck("T2", { screen: s.value?.status === "ok", rest: r.ok, eq, names, one: one.st === 200 && moved.filter((k) => k !== "updatedAt").join() === "department", clear: clr.ok && b2.nickname === null && b2.code === null && b2.startDate === null && b2.position === to.position, empty: empty.code === "422:validation" }, `${JSON.stringify([s, r, clr, empty.code]).slice(0, 300)} moved=${moved} ${same.join()}`);
   }
   // ── T3 ──
   {
     const [a, w] = await pair({ status: "PROBATION", active: false, endDate: "2026-01-31" });
     const s = await screen(U.owner, () => ACTS.restoreEmployeeAction(fd({ systemId: sA, employeeId: a })));
-    const r = await guarded("restore", () => rest("POST", `/employees/${w}/restore`, admin, {}));
+    const r = await guarded("restore", () => viaPerson("hr_employees_restore", { employeeId: w, clearEndDate: false })); // ORACLE-EDIT (HRAPI-24-FIX · F2) ◂
     const eq = await twin("restore", a, w);
     const work = await emp({ status: "PROBATION" });
-    const [no1, st1] = [await rest("POST", `/employees/${work}/restore`, admin, {}), (await row(work)).employmentStatus];
+    const [no1, st1] = [await tool(U.owner, "hr_employees_restore", { employeeId: work, clearEndDate: false }), (await row(work)).employmentStatus];
     const gone = await emp({ status: "ENDED", active: false, endDate: "2026-01-31" });
-    const no2 = await rest("POST", `/employees/${gone}/restore`, admin, {});
-    const [p1, p2] = [await rest("PATCH", `/employees/${gone}`, admin, { employmentStatus: "ACTIVE" }), await rest("POST", `/employees/${gone}/restore`, admin, {})];
+    const no2 = await tool(U.owner, "hr_employees_restore", { employeeId: gone, clearEndDate: false });
+    const [p1, p2] = [await rest("PATCH", `/employees/${gone}`, admin, { employmentStatus: "ACTIVE" }), await viaPerson("hr_employees_restore", { employeeId: gone, clearEndDate: false })];
     const back = await row(gone);
-    ck("T3", { screen: s.kind === "value", rest: r.st === 200 && r.body.data?.active === true, eq, active: (await row(w)).active, working: no1.code === "409:state_conflict" && st1 === "PROBATION", ended: no2.code === "409:state_conflict", way: p1.st === 200 && p2.st === 200 && back.active && back.employmentStatus === "ACTIVE" }, `${JSON.stringify([s, r.body, no1.code, no2.code, p1.code, p2.code])} ${same.join()}`);
+    ck("T3", { screen: s.kind === "value", rest: r.ok, eq, active: (await row(w)).active, working: isErr(no1) && /ยังทำงานอยู่/.test(no1.error) && st1 === "PROBATION", ended: isErr(no2) && /สิ้นสุดการจ้าง/.test(no2.error), way: p1.st === 200 && p2.ok && back.active && back.employmentStatus === "ACTIVE" }, `${JSON.stringify([s, r, no1, no2, p1.code, p2])} ${same.join()}`);
   }
   // ── T4 ──
   const WEEK = [{ weekday: 0, set: false }, { weekday: 1, startMin: 510, endMin: 1050 }, { weekday: 2, startMin: 540, endMin: 1080 }, { weekday: 3, dayOff: true }, { weekday: 4, startMin: 540, endMin: 780 }, { weekday: 5, set: false }, { weekday: 6, set: false }];
@@ -252,12 +256,13 @@ async function db(): Promise<void> {
     const [a, w] = await pair();
     for (const e of [a, w]) await P.hrWorkSchedule.createMany({ data: [{ ...ctxA, employeeId: e, weekday: 0, startMin: 60, endMin: 120, graceMin: 3 }, { ...ctxA, employeeId: e, weekday: 1, startMin: 60, endMin: 120, graceMin: 3 }] });
     const s = await screen(U.owner, () => ACTS.setWorkScheduleAction(fd({ systemId: sA, employeeId: a, graceMin: "7", "on-1": "on", "start-1": "08:30", "end-1": "17:30", "on-2": "on", "start-2": "09:00", "end-2": "18:00", "on-3": "on", "off-3": "on", "on-4": "on", "start-4": "09:00", "end-4": "13:00" })));
-    const r = await guarded("schedule", () => rest("PUT", `/employees/${w}/schedule`, admin, { graceMin: 7, days: WEEK }));
+    const r = await guarded("schedule", () => viaPerson("hr_schedule_set", { employeeId: w, graceMin: 7, days: WEEK })); // ORACLE-EDIT (HRAPI-24-FIX · B1) ◂
     const eq = await twin("schedule", a, w);
     const got = await rest("GET", `/employees/${w}/schedule`, admin);
     const w0 = await world();
-    const bad = [await rest("PUT", `/employees/${w}/schedule`, admin, { graceMin: 7, days: WEEK.slice(0, 6) }), await rest("PUT", `/employees/${w}/schedule`, admin, { days: WEEK }), await rest("PUT", `/employees/${w}/schedule`, admin, { graceMin: 7, days: [...WEEK.slice(0, 6), WEEK[1]] }), await rest("PUT", `/employees/${w}/schedule`, admin, { graceMin: 7, days: [{ weekday: 0, startMin: 600, endMin: 500 }, ...WEEK.slice(1)] })];
-    ck("T4", { screen: s.kind === "value", rest: r.st === 200 && r.body.data?.daysSet === 4, eq, read: got.body.data?.days?.[0]?.set === false && got.body.data?.days?.[1]?.startMin === 510 && got.body.data?.days?.[4]?.graceMin === 7, bad: bad.every((x) => x.code === "422:validation"), same: w0 === (await world()) }, `${JSON.stringify([s, r.body, bad.map((x) => x.code)])} ${same.join()}`);
+    const bad = [];
+    for (const b of [{ graceMin: 7, days: WEEK.slice(0, 6) }, { days: WEEK }, { graceMin: 7, days: [...WEEK.slice(0, 6), WEEK[1]] }, { graceMin: 7, days: [{ weekday: 0, startMin: 600, endMin: 500 }, ...WEEK.slice(1)] }]) bad.push(await tool(U.owner, "hr_schedule_set", { employeeId: w, ...b }));
+    ck("T4", { screen: s.kind === "value", rest: r.ok, eq, read: got.body.data?.days?.[0]?.set === false && got.body.data?.days?.[1]?.startMin === 510 && got.body.data?.days?.[4]?.graceMin === 7, bad: bad.every(isErr), same: w0 === (await world()) }, `${JSON.stringify([s, r, bad])} ${same.join()}`);
   }
   // ── T5 ──
   const linkLine = async (e: string, who: Who) => P.hrLineLink.create({ data: { ...ctxA, employeeId: e, issuedForUserId: who.id, status: "ACTIVE", connectionId: `qcCONN${tag}`, chatContactId: `qcCONTACT${tag}${++seq}`, linkedAt: new Date(), expiresAt: new Date(Date.now() + 3_600_000) } });
@@ -281,9 +286,11 @@ async function db(): Promise<void> {
     const st: string[] = [];
     for (const x of N) {
       const s = await screen(U.owner, () => LACT.addReviewNoteAction(fd({ systemId: sA, employeeId: a, kind: x.kind, title: X.title, body: X.body, periodLabel: x.periodLabel ?? "", score: x.score ? String(x.score) : "", visibleToEmployee: x.visibleToEmployee === undefined ? "" : x.visibleToEmployee ? "yes" : "no" })));
-      const r = await guarded("notes", () => rest("POST", `/employees/${w}/notes`, admin, { ...x, title: X.title, body: X.body }));
+      // ORACLE-EDIT (HRAPI-24-FIX · B3): only the internal NOTE is direct; the other kinds are confirmed by a person ◂
+      const direct = x.kind === "NOTE" && !x.visibleToEmployee;
+      const r = await guarded("notes", async () => (direct ? rest("POST", `/employees/${w}/notes`, admin, { ...x, title: X.title, body: X.body }) : { st: (await viaPerson("hr_notes_create", { employeeId: w, ...x, title: X.title, body: X.body })).ok ? 200 : 0, body: null as Any }));
       const saved = await P.hrReviewNote.findFirst({ where: { employeeId: w }, orderBy: { createdAt: "desc" } });
-      st.push(`${/life=ok/.test(s.err ?? "")}/${r.st}/${r.body.data?.visibleToEmployee === saved?.visibleToEmployee && r.body.data?.noteId === saved?.id}`);
+      st.push(`${/life=ok/.test(s.err ?? "")}/${r.st}/${direct ? r.body.data?.visibleToEmployee === saved?.visibleToEmployee && r.body.data?.noteId === saved?.id : saved?.kind === x.kind}`);
     }
     const rows = async (e: string) => norm((await P.hrReviewNote.findMany({ where: { employeeId: e }, orderBy: { createdAt: "asc" } })) as Any[], new Map([...labels, [e, "ME"]]));
     const [ra, rw] = [await rows(a), await rows(w)];
@@ -367,8 +374,9 @@ async function db(): Promise<void> {
   {
     const e = await emp({ status: "PROBATION" });
     const kF = await mkKey("foreignkey", ADMIN, { sys: sA2 });
-    const CALLS: [string, string, string, Any][] = [["employees.update", "PATCH", "", { nickname: "x" }], ["employees.restore", "POST", "/restore", {}], ["schedule.put", "PUT", "/schedule", { graceMin: 1, days: WEEK }], ["lineLink.delete", "DELETE", "/line", {}], ["employees.confirmProbation", "POST", "/probation/confirm", {}], ["notes.create", "POST", "/notes", { kind: "NOTE", title: "t", body: "b" }]];
-    const T3: [string, string, Any][] = [["DELETE", `/employees/${e}/pin`, { confirm: true, reason: "ลองยิงตรง" }], ["POST", `/employees/${e}/offboard`, { reasonCode: "OTHER" }], ["DELETE", `/api-keys/${reader.id}`, { confirm: true, reason: "ลองยิงตรง" }]];
+    const CALLS: [string, string, string, Any][] = [["employees.update", "PATCH", "", { nickname: "x" }], ["lineLink.delete", "DELETE", "/line", {}], ["employees.confirmProbation", "POST", "/probation/confirm", {}], ["notes.create", "POST", "/notes", { kind: "NOTE", title: "t", body: "b" }]];
+    const T3: [string, string, Any][] = [["DELETE", `/employees/${e}/pin`, { confirm: true, reason: "ลองยิงตรง" }], ["POST", `/employees/${e}/offboard`, { reasonCode: "OTHER" }], ["POST", `/employees/${e}/restore`, { clearEndDate: true }], ["PUT", `/employees/${e}/schedule`, { graceMin: 1, days: WEEK }], // ORACLE-EDIT (HRAPI-24-FIX) ◂
+      ["DELETE", `/api-keys/${reader.id}`, { confirm: true, reason: "ลองยิงตรง" }]];
     const w0 = await world();
     const bad: string[] = [];
     for (const [id, m, p, b] of CALLS) {
@@ -394,7 +402,7 @@ async function db(): Promise<void> {
 
   // ── args that can be proposed for one employee ──
   const ON: Record<string, (e: string) => Any> = {
-    "employees.update": (e) => ({ employeeId: e, nickname: "ลองแก้" }), "employees.restore": (e) => ({ employeeId: e }), "schedule.put": (e) => ({ employeeId: e, graceMin: 9, days: WEEK }), "pin.clear": (e) => ({ employeeId: e, reason: "ลืมรหัสลงเวลา" }),
+    "employees.update": (e) => ({ employeeId: e, nickname: "ลองแก้" }), "employees.restore": (e) => ({ employeeId: e, clearEndDate: false }), "schedule.put": (e) => ({ employeeId: e, graceMin: 9, days: WEEK }), "pin.clear": (e) => ({ employeeId: e, reason: "ลืมรหัสลงเวลา" }),
     "lineLink.delete": (e) => ({ employeeId: e }), "employees.offboard": (e) => ({ employeeId: e, reasonCode: "OTHER" }), "employees.confirmProbation": (e) => ({ employeeId: e }), "notes.create": (e) => ({ employeeId: e, kind: "NOTE", title: X.title, body: X.body }),
   };
   /** an employee in the state each op needs */
@@ -513,8 +521,8 @@ async function db(): Promise<void> {
     const off = await emp();
     const spec: [string, Any, Any][] = [
       ["employees.create", { name: "ก", position: "ข", unitId: u1 }, { name: "ค", position: "ง", unitId: u2 }],
-      ["employees.update", { employeeId: e, name: "ก", nickname: "ก", code: "1", position: "ก", department: "ก", employmentType: "DAILY", startDate: "2025-01-02", unitId: u1, employmentStatus: "ACTIVE" }, { name: "ข", nickname: null, code: "2", position: "ข", department: "ข", employmentType: "CONTRACT", startDate: null, unitId: u2, employmentStatus: "PROBATION" }],
-      ["employees.restore", ON["employees.restore"]!(await ready("employees.restore")), {}],
+      ["employees.update", { employeeId: e, name: "ก", nickname: "ก", code: "1", position: "ก", department: "ก", employmentType: "DAILY", startDate: "2025-01-02", probationEndAt: "2027-01-01", contractEndAt: "2027-02-01", unitId: u1, employmentStatus: "ACTIVE" }, { name: "ข", nickname: null, code: "2", position: "ข", department: "ข", employmentType: "CONTRACT", startDate: null, probationEndAt: null, contractEndAt: "2027-02-02", unitId: u2, employmentStatus: "PROBATION" }],
+      ["employees.restore", ON["employees.restore"]!(await ready("employees.restore")), { clearEndDate: true }],
       ["schedule.put", ON["schedule.put"]!(e), { graceMin: 10, days: W2 }],
       ["pin.clear", ON["pin.clear"]!(e), { reason: "เหตุผลอื่น" }],
       ["lineLink.delete", ON["lineLink.delete"]!(await ready("lineLink.delete")), {}],
@@ -527,7 +535,7 @@ async function db(): Promise<void> {
     for (const [id, base, alts] of spec) gaps.push(...(await cardGaps(BR, tc, op(id), base, alts)).map((g) => `${id}.${g}`));
     const c = async (id: string, args: Any) => (await BR.runHrTool(tc, nameOf(id), args)).summary as string;
     const [u, k] = [await c("employees.update", { employeeId: e, position: "หัวหน้า" }), await c("apiKeys.revoke", { keyId: ka.id, reason: "เหตุผลหนึ่ง" })];
-    ck("G1", { gaps: !gaps.length, all: spec.length === 10, change: u?.includes("ตำแหน่ง: ครัว → หัวหน้า"), key: k?.includes("หยุดทำงานทันที") && k?.includes(`QC API4 card ${tag}`) && !k.includes(ka.raw.slice(0, 12)) }, `${gaps.join(" · ")} ${u} ${k}`.slice(0, 700));
+    ck("G1", { gaps: !gaps.length, all: spec.length === 10, change: u?.includes("ตำแหน่ง: ครัว → หัวหน้า"), key: k?.includes("หยุดทำงานทันที") && k?.includes(`QC API4 card ${tag}`) && !k.includes(ka.raw) /* ORACLE-EDIT (HRAPI-24-FIX · N2): the person sees the prefix, never the key ◂ */ }, `${gaps.join(" · ")} ${u} ${k}`.slice(0, 700));
   }
   // ── K1 ──
   {
@@ -569,9 +577,12 @@ async function db(): Promise<void> {
       else if (v && typeof v === "object") for (const [k, x] of Object.entries(v)) (BAD_KEY(k, pii) && k !== "notice" && hits.push(`${at}.${k}`), walk(x, at));
     };
     const scan = (at: string, s: string) => { for (const [k, v] of vals) if (s.includes(v)) hits.push(`${at}~${k}`); };
+        const props = (await P.aiProposal.findMany({ where: { tenantId: TA } })) as Any[];
+    // ORACLE-EDIT (HRAPI-24-FIX · B3): the card of a note shows its text to the person who confirms (private chat only) — nowhere else ◂
+    for (const p of props) scan(`card ${p.kind}`, `${p.kind === "hr.notes.create" ? p.summary.replaceAll(X.title, "").replaceAll(X.body, "") : p.summary} ${p.resultNote ?? ""}`);
+    const personOut = OUT.filter((o) => o.at === "tool hr_notes_create" && o.v?.summary);
+    for (const o of personOut) o.s = o.s.replaceAll(X.title, "").replaceAll(X.body, "");
     for (const o of OUT) { walk(o.v, o.at); scan(o.at, o.s); }
-    const props = (await P.aiProposal.findMany({ where: { tenantId: TA } })) as Any[];
-    for (const p of props) scan(`card ${p.kind}`, `${p.summary} ${p.resultNote ?? ""}`);
     const [aud, act, log] = [(await P.auditLog.findMany({ where: { tenantId: TA } })) as Any[], (await P.aiActionLog.findMany({ where: { tenantId: TA } })) as Any[], (await P.mcpCallLog.findMany({ where: { tenantId: TA } })) as Any[]];
     for (const a of aud) scan(`audit ${a.action}`, JSON.stringify([a.before, a.after]));
     for (const a of act) scan(`actionlog ${a.kind ?? ""}`, JSON.stringify(a));

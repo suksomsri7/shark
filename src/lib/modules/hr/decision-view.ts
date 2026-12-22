@@ -287,6 +287,20 @@ export async function rosterPublishFacts(ctx: Ctx, v: HrViewer, input: { from: s
   };
 }
 
+// ═════════════ การลงเวลาที่งานอื่นจะกระทบ (HRAPI-24-FIX) ═════════════
+/** จำนวนการลงเวลาที่ผูกกับกะนี้ (ย้ายวัน/ย้ายคน/ลบกะ = ถูกปลดออกจากกะ) */
+export async function punchesOnEntry(ctx: Ctx, entryId: string): Promise<number> {
+  return entryId ? tenantDb(ctx).hrAttendance.count({ where: { rosterEntryId: entryId, voidedAt: null } }) : 0;
+}
+/** กำลังลงเวลาอยู่ไหม (เวลาเข้างานของรอบที่ยังไม่ออก ใน 36 ชั่วโมง) + จำนวนวันที่เข้างานหลังวัน `after` */
+export async function punchStateOf(ctx: Ctx, employeeId: string, after?: string): Promise<{ openSince: string | null; daysAfter: number }> {
+  const db = tenantDb(ctx);
+  const recent = await db.hrAttendance.findMany({ where: { employeeId, voidedAt: null, at: { gte: new Date(Date.now() - 36 * 3_600_000) } }, orderBy: [{ at: "desc" }, { id: "desc" }], select: { kind: true, at: true }, take: 50 });
+  const open = recent[0] && recent[0].kind !== "OUT" ? (recent.find((r) => r.kind === "IN") ?? recent[0]) : null;
+  const later = after ? await db.hrAttendance.findMany({ where: { employeeId, voidedAt: null, kind: "IN", at: { gte: new Date(Date.parse(`${after}T00:00:00+07:00`) + 86_400_000) } }, select: { at: true }, take: 2000 }) : [];
+  return { openSince: open ? open.at.toISOString() : null, daysAfter: new Set(later.map((r) => thaiDateKey(r.at))).size };
+}
+
 // ═════════════ ลงเวลาแทน ═════════════
 export async function clockForFacts(ctx: Ctx, v: HrViewer, employeeId: string): Promise<DecisionFacts | null> {
   if (!employeeId || !isPersonViewer(v) || !has(v, "hr.attendance.clock") || !has(v, "hr.employee.create")) return null;

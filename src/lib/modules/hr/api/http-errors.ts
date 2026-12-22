@@ -42,6 +42,10 @@ const needsHuman = (tool?: { name: string }): ApiError =>
     new ApiError(403, "human_confirmation_required", "รายการนี้ต้องมีคนในร้านกดยืนยันในแอปก่อนเสมอ — คีย์ API สั่งตรงไม่ได้ ให้เสนอผ่านเครื่องมือ MCP แทน", "A person in the shop must confirm this in the app. API keys cannot run it directly; propose it with the MCP tool named in hint.", tool ? `ใช้เครื่องมือ ${tool.name} (MCP /api/v1/mcp)` : undefined),
   );
 
+/** HRAPI-24-FIX ▸ op `rest+tool` ที่ "ข้อมูลแถวนี้/ช่องนี้" มีผลกับค่าจ้าง: คีย์ยิง REST ตรง = 403 รหัสเดียวกับ op tier 3 (`why` = ประโยคที่บอกเหตุ) ◂ */
+export const hrConfirmFirst = (tool: string, whyTh: string, whyEn: string): ApiError =>
+  nothingWritten(new ApiError(403, "human_confirmation_required", `${whyTh} จึงต้องมีคนในร้านกดยืนยันในแอป — คีย์ API ทำเองไม่ได้ ให้เสนอผ่านเครื่องมือ MCP แทน`, `${whyEn} A person in the shop must confirm it in the app; propose it with the MCP tool named in hint.`, `ใช้เครื่องมือ ${tool} (MCP /api/v1/mcp)`));
+
 /** บัญชีนี้ไม่ได้ผูกกับพนักงานที่ยังทำงานอยู่ในระบบนี้ (op ของตัวพนักงานเอง) */
 export const hrNotLinked = (): ApiError => hrForbidden("บัญชีนี้ยังไม่ได้ผูกกับพนักงานในระบบงานบุคคลนี้ — ให้ผู้ดูแลผูกบัญชีก่อน", "This account is not linked to a working employee of this HR system.");
 

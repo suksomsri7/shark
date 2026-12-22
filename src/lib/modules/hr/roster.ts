@@ -63,6 +63,7 @@ export const ROSTER_TEXT = {
   note: "หมายเหตุยาวเกินไป (ไม่เกิน 200 ตัวอักษร)",
   tooMany: "รายการมากเกินไปสำหรับการเผยแพร่ครั้งเดียว — กรุณาเลือกช่วงวันให้สั้นลง",
   failed: "บันทึกตารางกะไม่สำเร็จ — กรุณาลองใหม่",
+  publishedLocked: "กะนี้ประกาศแล้ว — ต้องมีคนในร้านกดยืนยันก่อนแก้หรือลบ", // HRAPI-24-FIX ▸ draftOnly ◂
 } as const;
 
 class RosterRefusal extends Error {
@@ -308,10 +309,19 @@ function optNote(v: unknown): string | null {
 }
 const optInt = (v: unknown): number | null => (typeof v === "number" && Number.isInteger(v) ? v : typeof v === "string" && /^\d+$/.test(v.trim()) ? Number(v) : null);
 
-// ═══════════════════════════ สร้างจากตารางประจำสัปดาห์ (R4) ═══════════════════════════
-export type GenerateResult = { ok: true; created: number; skipped: RosterSkip[] } | RosterFail;
+/** HRAPI-24-FIX ▸ "พนักงาน|วัน" ที่มีแถวอยู่แล้วในช่วง (ทุกที่มา) — ของ `dryRun` ◂ */
+async function daysTaken(db: ReturnType<typeof tenantDb>, employeeIds: string[], from: string, to: string): Promise<Set<string>> {
+  const rows = await db.hrRosterEntry.findMany({ where: { employeeId: { in: employeeIds }, date: { gte: dbDate(from), lte: dbDate(to) } }, select: { employeeId: true, date: true } });
+  return new Set(rows.map((r) => `${r.employeeId}|${dayOf(r.date)}`));
+}
 
-export async function generateFromTemplate(ctx: Ctx, viewer: RosterViewer, input: { from: string; to: string; unitId?: string | null }): Promise<GenerateResult> {
+// ═══════════════════════════ สร้างจากตารางประจำสัปดาห์ (R4) ═══════════════════════════
+/** HRAPI-24-FIX ▸ `ids` = แถวที่สร้างจริง · `plan` = แถวที่จะสร้าง ("พนักงาน|วัน|สาขา|กะ|เวลา…" — เฉพาะ `dryRun`: นับให้การ์ดยืนยัน ไม่เขียนอะไร) ◂ */
+type BulkOut = { ids: string[]; plan: string[] };
+export type BulkOpts = { dryRun?: boolean };
+export type GenerateResult = ({ ok: true; created: number; skipped: RosterSkip[] } & BulkOut) | RosterFail;
+
+export async function generateFromTemplate(ctx: Ctx, viewer: RosterViewer, input: { from: string; to: string; unitId?: string | null }, opts: BulkOpts = {}): Promise<GenerateResult> {
   if (!canWrite(viewer)) return refuse(ROSTER_TEXT.noPermission);
   try {
     const scope = scopeOfViewer(viewer);
@@ -322,7 +332,7 @@ export async function generateFromTemplate(ctx: Ctx, viewer: RosterViewer, input
     const db = tenantDb(ctx);
     const emps = (await db.hrEmployee.findMany({ where: { active: true }, select: EMP_SELECT, orderBy: { id: "asc" }, take: 5000 })) as EmpRow[];
     const live = emps.filter((e) => !isEnded(e));
-    if (live.length === 0) return { ok: true, created: 0, skipped: [] };
+    if (live.length === 0) return { ok: true, created: 0, skipped: [], ids: [], plan: [] };
     const ids = live.map((e) => e.id);
     const [templates, shifts, holidays] = await Promise.all([
       db.hrWorkSchedule.findMany({ where: { employeeId: { in: ids } }, select: { employeeId: true, weekday: true, dayOff: true, startMin: true, endMin: true } }),
@@ -333,6 +343,8 @@ export async function generateFromTemplate(ctx: Ctx, viewer: RosterViewer, input
     const days = daysIn(from, to);
     const skipped: RosterSkip[] = [];
     let created = 0;
+    const [made, plan]: [string[], string[]] = [[], []]; // HRAPI-24-FIX ◂
+    const before = opts.dryRun ? await daysTaken(db, ids, from, to) : null; // HRAPI-24-FIX ◂
     for (const emp of live) {
       // วันที่จะลองสร้างของคนนี้ (ตรวจนอก tx ได้ — ไม่ขึ้นกับแถวตารางกะ)
       const cands: { day: string; unitId: string | null; shift: ShiftRow }[] = [];
@@ -360,6 +372,14 @@ export async function generateFromTemplate(ctx: Ctx, viewer: RosterViewer, input
         cands.push({ day, unitId: u, shift: s });
       }
       if (cands.length === 0) continue;
+      // HRAPI-24-FIX ▸ นับอย่างเดียว ◂
+      if (before) {
+        for (const c of cands) {
+          if (before.has(`${emp.id}|${c.day}`)) skipped.push({ reason: "EXISTS", employeeId: emp.id, date: c.day });
+          else plan.push([emp.id, c.day, c.unitId, c.shift.id, c.shift.startMin, c.shift.endMin, c.shift.breakMin].join("|"));
+        }
+        continue;
+      }
       // 1 tx ต่อพนักงาน (R11) — ล็อกทุกวันของคนนี้ก่อนอ่าน · มีแถวอยู่แล้ว (ทุกที่มา/ประกาศหรือยัง) ⇒ ข้าม EXISTS (Q8 ไม่แตะแถวเดิม)
       const out = await db.$transaction(async (t) => {
         const tx = t as unknown as Tx;
@@ -367,13 +387,13 @@ export async function generateFromTemplate(ctx: Ctx, viewer: RosterViewer, input
         const have = await tx.hrRosterEntry.findMany({ where: { employeeId: emp.id, date: { in: cands.map((c) => dbDate(c.day)) } }, select: { date: true } });
         const taken = new Set(have.map((h) => dayOf(h.date)));
         const exists: string[] = [];
-        let n = 0;
+        const ids: string[] = []; // HRAPI-24-FIX ◂
         for (const c of cands) {
           if (taken.has(c.day)) {
             exists.push(c.day);
             continue;
           }
-          await tx.hrRosterEntry.create({
+          const row = await tx.hrRosterEntry.create({
             data: {
               tenantId: ctx.tenantId,
               systemId: ctx.systemId,
@@ -391,15 +411,16 @@ export async function generateFromTemplate(ctx: Ctx, viewer: RosterViewer, input
             select: { id: true },
           });
           taken.add(c.day);
-          n++;
+          ids.push(row.id);
         }
-        return { n, exists };
+        return { ids, exists };
       });
-      created += out.n;
+      created += out.ids.length;
+      made.push(...out.ids); // HRAPI-24-FIX ◂
       for (const d of out.exists) skipped.push({ reason: "EXISTS", employeeId: emp.id, date: d });
     }
     if (created > 0) await audit(ctx, viewer, "hr.roster.generate", "HrRosterEntry", ctx.systemId, { unitId, from, to, created, skipped: skipped.length });
-    return { ok: true, created, skipped };
+    return { ok: true, created: before ? plan.length : created, skipped, ids: made, plan }; // HRAPI-24-FIX ◂
   } catch (e) {
     return refuse(reasonOf(e));
   }
@@ -511,7 +532,9 @@ async function ownEntry(ctx: Ctx, viewer: RosterViewer, scope: HrScope, entryId:
   return row;
 }
 
-export async function moveEntry(ctx: Ctx, viewer: RosterViewer, entryId: string, patch: { date?: string; shiftId?: string; employeeId?: string }): Promise<EntryResult> {
+/** HRAPI-24-FIX ▸ `draftOnly` = คีย์ API แก้/ลบตรงได้เฉพาะแถวที่ไม่เคยประกาศ (ตรวจใต้ล็อก — ประกาศพร้อมกันก็ไม่ลอด) · ไม่ส่ง = ทางเดิม ◂ */
+export type DraftOnly = { draftOnly?: boolean };
+export async function moveEntry(ctx: Ctx, viewer: RosterViewer, entryId: string, patch: { date?: string; shiftId?: string; employeeId?: string }, opts: DraftOnly = {}): Promise<EntryResult> {
   if (!canWrite(viewer)) return refuse(ROSTER_TEXT.noPermission);
   try {
     const scope = scopeOfViewer(viewer);
@@ -536,6 +559,7 @@ export async function moveEntry(ctx: Ctx, viewer: RosterViewer, entryId: string,
       ]);
       const cur = await tx.hrRosterEntry.findFirst({ where: { id: row.id }, select: ENTRY_SELECT });
       if (!cur) throw new RosterRefusal(ROSTER_TEXT.entryNotFound);
+      if (opts.draftOnly && cur.publishedAt) throw new RosterRefusal(ROSTER_TEXT.publishedLocked); // HRAPI-24-FIX ◂
       // HR H2.1 r2 ▸ ใต้ล็อก: แถวต้องยังเหมือนที่อ่านก่อนล็อกทุกช่องที่เราจะเขียนทับ (พนักงาน · วัน · กะ · เวลา · สาขา)
       //   — ย้ายพร้อมกันที่เปลี่ยนแค่กะ commit ก่อน ⇒ ปฏิเสธ entryChanged ไม่เขียนกะเก่ากลับเงียบ ๆ (review R-2 · hunt F2)
       //   ไม่เทียบ published: การเผยแพร่ที่ commit ก่อนไม่แตะช่องที่เราเขียน และการย้ายตั้ง published=false อยู่แล้ว (R7 · X6.2 publish ∥ move ต้องผ่านทั้งคู่) ◂
@@ -587,7 +611,7 @@ export async function moveEntry(ctx: Ctx, viewer: RosterViewer, entryId: string,
   }
 }
 
-export async function removeEntry(ctx: Ctx, viewer: RosterViewer, entryId: string): Promise<{ ok: true } | RosterFail> {
+export async function removeEntry(ctx: Ctx, viewer: RosterViewer, entryId: string, opts: DraftOnly = {}): Promise<{ ok: true } | RosterFail> {
   if (!canWrite(viewer)) return refuse(ROSTER_TEXT.noPermission);
   try {
     const scope = scopeOfViewer(viewer);
@@ -597,6 +621,9 @@ export async function removeEntry(ctx: Ctx, viewer: RosterViewer, entryId: strin
     await tenantDb(ctx).$transaction(async (t) => {
       const tx = t as unknown as Tx;
       await lockKeys(tx, ctx.systemId, [{ employeeId: row.employeeId, date: day }]);
+      // HRAPI-24-FIX ▸
+      if (opts.draftOnly && (await tx.hrRosterEntry.findFirst({ where: { id: row.id }, select: { publishedAt: true } }))?.publishedAt) throw new RosterRefusal(ROSTER_TEXT.publishedLocked);
+      // ◂ HRAPI-24-FIX
       // HR H2.3 ▸ Q16: ยกเลิกคำขอสลับ + คำขออนุมัติก่อนลบ (FK Cascade ลบคำขอที่แถวนี้เป็นต้นทาง — คำขออนุมัติต้องไม่ค้างในกล่องรออนุมัติ)
       swapsCancelled = await cancelOpenSwapsInTx(tx, ctx, row.id);
       // ◂ HR H2.3
@@ -613,7 +640,7 @@ export async function removeEntry(ctx: Ctx, viewer: RosterViewer, entryId: strin
 }
 
 // ═══════════════════════════ คัดลอกสัปดาห์ (R6 · Q6) ═══════════════════════════
-export type CopyResult = { ok: true; created: number; skipped: RosterSkip[]; warnings: RosterWarning[] } | RosterFail;
+export type CopyResult = ({ ok: true; created: number; skipped: RosterSkip[]; warnings: RosterWarning[] } & BulkOut) | RosterFail; // HRAPI-24-FIX ▸ + ids · plan ◂
 
 // HR H2.1 r2 ▸ เวลาของแถวที่คัดลอก (มติผู้คุม hunt F4 · R6 "เวลาที่ระบุเองของต้นทางคงไว้" เมื่อ Q7 อนุญาต) ◂
 type RowTimes = { startMin: number; endMin: number; breakMin: number; crossesMidnight: boolean };
@@ -624,7 +651,7 @@ function copyTimesOf(r: RowTimes & { timesOverridden: boolean }, s: ShiftRow): R
   return { startMin: s.startMin, endMin: s.endMin, breakMin: s.breakMin, crossesMidnight: s.crossesMidnight, timesOverridden: false };
 }
 
-export async function copyWeek(ctx: Ctx, viewer: RosterViewer, input: { fromWeek: string; toWeek: string; unitId?: string | null }): Promise<CopyResult> {
+export async function copyWeek(ctx: Ctx, viewer: RosterViewer, input: { fromWeek: string; toWeek: string; unitId?: string | null }, opts: BulkOpts = {}): Promise<CopyResult> {
   if (!canWrite(viewer)) return refuse(ROSTER_TEXT.noPermission);
   try {
     const scope = scopeOfViewer(viewer);
@@ -643,7 +670,7 @@ export async function copyWeek(ctx: Ctx, viewer: RosterViewer, input: { fromWeek
       orderBy: [{ employeeId: "asc" }, { date: "asc" }, { startMin: "asc" }, { id: "asc" }],
       take: 5000,
     });
-    if (src.length === 0) return { ok: true, created: 0, skipped: [], warnings: [] };
+    if (src.length === 0) return { ok: true, created: 0, skipped: [], warnings: [], ids: [], plan: [] };
     const empIds = [...new Set(src.map((r) => r.employeeId))];
     const [emps, shifts, holidays, leaves] = await Promise.all([
       db.hrEmployee.findMany({ where: { id: { in: empIds } }, select: EMP_SELECT }) as Promise<EmpRow[]>,
@@ -657,6 +684,8 @@ export async function copyWeek(ctx: Ctx, viewer: RosterViewer, input: { fromWeek
     const skipped: RosterSkip[] = [];
     const warnings: RosterWarning[] = [];
     let created = 0;
+    const [ids, plan]: [string[], string[]] = [[], []]; // HRAPI-24-FIX ◂
+    const before = opts.dryRun ? await daysTaken(db, empIds, toWeek, toEnd) : null; // HRAPI-24-FIX ◂
     for (const empId of empIds) {
       const emp = empOf.get(empId);
       const mine = src.filter((r) => r.employeeId === empId);
@@ -692,6 +721,14 @@ export async function copyWeek(ctx: Ctx, viewer: RosterViewer, input: { fromWeek
         cands.push({ row: r, day, unitId: u, shift: s, times: copyTimesOf(r, s) /* HR H2.4 ▸ R13 ◂ */, openHoliday: !!h && h.shopOpen });
       }
       if (cands.length === 0) continue;
+      // HRAPI-24-FIX ▸ นับอย่างเดียว ◂
+      if (before) {
+        for (const c of cands) {
+          if (before.has(`${empId}|${c.day}`)) skipped.push({ reason: "EXISTS", employeeId: empId, date: c.day });
+          else plan.push([empId, c.day, c.unitId, c.shift.id, c.times.startMin, c.times.endMin, c.times.breakMin, c.row.id].join("|"));
+        }
+        continue;
+      }
       const made = await db.$transaction(async (t) => {
         const tx = t as unknown as Tx;
         await lockKeys(tx, ctx.systemId, cands.map((c) => ({ employeeId: empId, date: c.day })));
@@ -725,6 +762,7 @@ export async function copyWeek(ctx: Ctx, viewer: RosterViewer, input: { fromWeek
         return { out, exists };
       });
       created += made.out.length;
+      ids.push(...made.out.map((m) => m.id)); // HRAPI-24-FIX ◂
       for (const d of made.exists) skipped.push({ reason: "EXISTS", employeeId: empId, date: d });
       for (const m of made.out) {
         if (m.openHoliday) warnings.push({ rule: "HOLIDAY_WORK", employeeId: empId, day: m.day, entryIds: [m.id] });
@@ -732,7 +770,7 @@ export async function copyWeek(ctx: Ctx, viewer: RosterViewer, input: { fromWeek
       }
     }
     if (created > 0) await audit(ctx, viewer, "hr.roster.copy", "HrRosterEntry", ctx.systemId, { unitId, fromWeek, toWeek, created, skipped: skipped.length });
-    return { ok: true, created, skipped, warnings };
+    return { ok: true, created: before ? plan.length : created, skipped, warnings, ids, plan }; // HRAPI-24-FIX ◂
   } catch (e) {
     return refuse(reasonOf(e));
   }

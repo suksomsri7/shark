@@ -464,12 +464,16 @@ export function membershipCanKind(m: MembershipCtx, kind: string, userId = ""): 
   return kindAccessKeysOf(kind).some((q) => membershipCan(m, q, userId));
 }
 
+/** HRAPI-24-FIX ▸ kind เขียนมือที่เลิกใช้แล้ว — คีย์ API (รวมคีย์กลาง) เสนอไม่ได้ทั้งเดี่ยวและในแผน: มีเครื่องมือของทะเบียน HR ที่ตรวจผู้ออกคีย์/สาขาแทน ◂ */
+const KEYLESS_KINDS: ReadonlySet<string> = new Set(["hr_create_employee"]);
+
 /** ผู้ถามกดยืนยันข้อเสนอ kind นี้เองได้ไหม — ด่านของเครื่องมือเสนอ + แต่ละขั้นของแผน */
 export function actorCanConfirmKind(actor: AiActor, kind: string): boolean {
   const q = kindAccessOf(kind);
   if (!q) return false;
   if (kindNeedsPerson(kind) && actor.kind !== "member") return false; // MCP batch B ◂
   if (actor.kind === "apiKey") {
+    if (KEYLESS_KINDS.has(kind)) return false; // HRAPI-24-FIX ◂
     // คีย์: kind ของโมดูลที่มีทะเบียน = เครื่องมือของทะเบียน (route + toolVerdict ตรวจ scope แล้ว) · kind เขียนมือ = คีย์กลางเท่านั้น
     return SCOPED_MODULES.has(q.module) ? false : isGeneralKeyActor(actor);
   }

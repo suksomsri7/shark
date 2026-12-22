@@ -9,11 +9,11 @@ import { thaiDateKey } from "@/lib/ui/date";
 import { hrNotFound, hrUnprocessable, hrValidation } from "../http-errors";
 import { defineHrOp, HR_DAY, HR_MONTH, type HrApiOp } from "../op";
 import { askedUnit, assertKnownEmployee, ctxOf, dayInScope, seeOf } from "../read-scope";
-import { serializeCorrection, serializeCoverage, serializeHeadcount, serializeLaborDay, serializeLaborWeek, serializeOtRequest, serializePunch, serializeRecomputeNeeded, serializeSwap, serializeWorkEntryDays } from "../serialize-read";
+import { serializeCorrection, serializeCoverage, serializeHeadcount, serializePublishedHeadcount, serializeLaborDay, serializeLaborWeek, serializeOtRequest, serializePunch, serializeRecomputeNeeded, serializeSwap, serializeWorkEntryDays } from "../serialize-read";
 import { leaveDutyHints } from "../../availability";
 import { correctablePunches, listCorrections } from "../../correction";
 import { attendanceNeedsRecompute } from "../../judge";
-import { laborDay, laborWeek } from "../../labor";
+import { laborDay, laborWeek, publishedHeadcount } from "../../labor";
 import { otRequestList } from "../../ot";
 import { mondayOf } from "../../roster-board-shared";
 import { listSwapsForManager } from "../../swap";
@@ -145,14 +145,22 @@ const headcount = defineHrOp({
   kind: "read",
   rate: "report",
   action: "hr.roster.read",
-  summary: "How many people the roster (drafts included) has against how many are needed, for one day (hour by hour, hours with nobody and no need left out) or one week (at the busiest hour of each day), like the staffing line of the roster screen. No sales, no labour cost, no names. needed is null, and hours is null, when the shop has no sales target per staff-hour or no sales history. Send day or week.",
+  summary: "How many people the roster (drafts included) has against how many are needed, for one day (hour by hour, hours with nobody and no need left out) or one week (at the busiest hour of each day), like the staffing line of the roster screen. No sales, no labour cost, no names. needed is null, and hours is null, when the shop has no sales target per staff-hour or no sales history. Send day or week. An API key gets the published roster only (publishedOnly: true) and never the need: needed is always null, and peakHour is the hour with most people.",
   label: "จำนวนคนที่จัดและที่ต้องการ",
   tool: { name: "hr_labor_headcount", skill: "hr_time", hint: "null means unknown, not zero." },
   hr: { money: false },
   test: "qc-hr-api-1b",
   input: DAY_OR_WEEK,
   async handler({ actor, input }) {
-    return serializeHeadcount((await laborOf(actor, input)).r);
+    if (actor.kind !== "apikey") return serializeHeadcount((await laborOf(actor, input)).r);
+    // มติผู้คุม 22 ธ.ค.: scope นี้อยู่ในคีย์รุ่นเดิม — ไม่บอกจำนวนที่ต้องการ (คิดจากยอดขายคาดการณ์) และไม่นับกะร่าง
+    const [ctx, viewer] = [ctxOf(actor), await hrOpViewer(actor)];
+    const week = input.day ? null : mondayOf(input.week);
+    const days = week ? Array.from({ length: 7 }, (_, i) => new Date(Date.parse(`${week}T00:00:00Z`) + i * 86_400_000).toISOString().slice(0, 10)) : [input.day!];
+    const r = await publishedHeadcount(ctx, viewer, { unitId: await askedUnit(actor, viewer, input.unitId), days });
+    if (r.ok) return serializePublishedHeadcount(r, week);
+    if (r.code === "NO") throw hrNotFound();
+    throw hrUnprocessable(r.reason);
   },
 });
 

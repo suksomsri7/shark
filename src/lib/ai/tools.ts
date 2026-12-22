@@ -736,13 +736,12 @@ const hrCreateEmployee: AiTool = {
   def: {
     name: "hr_create_employee",
     description:
-      "เสนอการเพิ่มพนักงานใหม่เข้าระบบพนักงาน (ยังไม่ทำทันที — สร้างข้อเสนอให้ผู้ใช้กดยืนยันก่อน) ระบุชื่อ และตำแหน่ง/เบอร์โทรถ้ามี",
+      "เสนอการเพิ่มพนักงานใหม่เข้าระบบพนักงาน (ยังไม่ทำทันที — สร้างข้อเสนอให้ผู้ใช้กดยืนยันก่อน) ระบุชื่อ และตำแหน่งถ้ามี",
     parameters: {
       type: "object",
       properties: {
         name: { type: "string", description: "ชื่อพนักงาน" },
         position: { type: "string", description: "ตำแหน่งงาน (ถ้ามี)" },
-        phone: { type: "string", description: "เบอร์โทร (ถ้ามี)" },
       },
       required: ["name"],
       additionalProperties: false,
@@ -750,13 +749,14 @@ const hrCreateEmployee: AiTool = {
   },
   async execute(ctx, args) {
     const a = asRecord(args);
+    // HRAPI-24-FIX ▸ F7: เลิกยื่นแล้ว (ใช้ hr_employees_create) — เหลือไว้ให้บทสนทนาเก่าเรียกได้ · ไม่รับเบอร์โทร (การ์ดไม่เคยแสดง) · คีย์ API ใช้ไม่ได้ ◂
+    if (ctx.actor.kind === "apiKey") return JSON.stringify({ error: "คีย์ API ใช้เครื่องมือนี้ไม่ได้แล้ว — ใช้ hr_employees_create แทน" });
     const name = String(a.name ?? "").trim();
     if (!name) return JSON.stringify({ error: "ต้องระบุชื่อพนักงาน" });
     const position = String(a.position ?? "").trim();
-    const phone = String(a.phone ?? "").trim();
+    if (a.phone !== undefined && a.phone !== null && String(a.phone).trim()) return JSON.stringify({ error: "เพิ่มเบอร์โทรผ่านผู้ช่วยไม่ได้ — เสนอโดยไม่ใส่เบอร์ แล้วกรอกเบอร์ที่หน้าทะเบียนพนักงาน" });
     const payload: Record<string, unknown> = { name };
     if (position) payload.position = position;
-    if (phone) payload.phone = phone;
     const summary = `เพิ่มพนักงานใหม่ "${name}"${position ? ` (${position})` : ""}`;
     return propose(ctx, "hr_create_employee", summary, payload);
   },

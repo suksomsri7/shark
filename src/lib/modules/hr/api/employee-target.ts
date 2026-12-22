@@ -6,7 +6,9 @@ import { nothingWritten } from "@/lib/api/respond";
 import { tenantDb } from "@/lib/core/db";
 import { evaluate } from "@/lib/core/rbac";
 import { thaiDateKey } from "@/lib/ui/date";
+import { punchStateOf } from "../decision-view";
 import { getLifecyclePolicy, LIFE_TEXT } from "../lifecycle";
+import { getPayrollEngine } from "../payroll";
 import { hasPin, PIN_SELECT } from "../pin";
 import { hrScopeOf, unitTargetOf } from "../scope";
 import type { HrTargetCtx } from "./access";
@@ -19,7 +21,7 @@ type At = Pick<HrTargetCtx, "actor" | "ctx" | "params">;
 
 const ROW = {
   id: true, name: true, nickname: true, code: true, position: true, department: true, unitId: true, employmentType: true, employmentStatus: true,
-  startDate: true, endDate: true, active: true, linkedUserId: true,
+  startDate: true, endDate: true, probationEndAt: true, contractEndAt: true, active: true, linkedUserId: true,
 } as const;
 const rowOf = async (c: At) => (c.params.employeeId ? tenantDb(c.ctx).hrEmployee.findFirst({ where: { id: c.params.employeeId }, select: ROW }) : null);
 export type MasterRow = NonNullable<Awaited<ReturnType<typeof rowOf>>>;
@@ -69,6 +71,14 @@ export async function pinStateOf(c: At): Promise<{ set: boolean; at: string | nu
   return { set: !!r && hasPin(r), at: r?.pinSetAt?.toISOString() ?? null };
 }
 
+/** วันที่ตั้งตารางประจำครั้งแรก (แถวเก่าสุดที่ยังอยู่) — ตัวตัดสินเวลาใช้ตารางกับทุกวันตั้งแต่วันนั้น (judge.ts) · null = ยังไม่เคยตั้ง */
+export async function scheduleSince(c: At): Promise<string | null> {
+  const r = await tenantDb(c.ctx).hrWorkSchedule.findFirst({ where: { employeeId: c.params.employeeId ?? "" }, orderBy: { createdAt: "asc" }, select: { createdAt: true } });
+  return r ? thaiDateKey(r.createdAt) : null;
+}
+/** รุ่นเครื่องคิดเงินเดือนของร้าน (1 = จ่ายเต็มเดือนแค่ติดธง · 2 = คิดตามสัดส่วน) */
+export const engineVersionOf = async (c: Pick<At, "ctx">): Promise<1 | 2> => (await getPayrollEngine(c.ctx)).engineVersion;
+
 /** ผลของการสิ้นสุดการจ้าง ณ ตอนนี้ — เงื่อนไขชุดเดียวกับ lifecycle.ts offboardEmployee (นับอย่างเดียว) */
 export async function offboardPlan(c: HrTargetCtx, row: MasterRow) {
   const db = tenantDb(c.ctx);
@@ -76,19 +86,34 @@ export async function offboardPlan(c: HrTargetCtx, row: MasterRow) {
   const today = thaiDateKey(new Date());
   const end = typeof c.input.endDate === "string" ? c.input.endDate : today;
   const endAt = new Date(`${end}T00:00:00Z`);
-  const [member, user, leaves, spanning, swaps, roster] = await Promise.all([
+  const [member, user, leaves, spanning, swaps, roster, line, push, ot, corrections, money, charges, punches, engine] = await Promise.all([
     row.linkedUserId ? tenantDb({ tenantId: c.ctx.tenantId }).membership.findFirst({ where: { tenantId: c.ctx.tenantId, userId: row.linkedUserId }, select: { role: true, acceptedAt: true } }) : null,
     row.linkedUserId ? tenantDb({ tenantId: c.ctx.tenantId }).user.findFirst({ where: { id: row.linkedUserId }, select: { name: true } }) : null,
     db.hrLeave.count({ where: { employeeId: row.id, status: { in: ["PENDING", "APPROVED"] }, fromDate: { gt: endAt } } }),
     db.hrLeave.count({ where: { employeeId: row.id, status: { in: ["PENDING", "APPROVED"] }, fromDate: { lte: endAt }, toDate: { gt: endAt } } }),
     db.hrShiftSwapRequest.count({ where: { status: { in: ["AWAITING_PEER", "PENDING"] }, OR: [{ requesterEmployeeId: row.id }, { targetEmployeeId: row.id }] } }),
     db.hrRosterEntry.count({ where: { employeeId: row.id, date: { gt: endAt } } }),
+    db.hrLineLink.count({ where: { employeeId: row.id, status: "ACTIVE" } }),
+    row.linkedUserId ? tenantDb({ tenantId: c.ctx.tenantId }).pushDevice.count({ where: { userId: row.linkedUserId, tenantId: c.ctx.tenantId } }) : 0,
+    db.hrOtRequest.count({ where: { employeeId: row.id, status: "PENDING" } }),
+    db.hrTimeCorrection.count({ where: { employeeId: row.id, status: "PENDING" } }),
+    db.hrPayAdjustment.findMany({ where: { employeeId: row.id, OR: [{ status: "PENDING" }, { status: "APPROVED", runId: null }] }, select: { id: true }, take: 500 }),
+    db.hrStockCharge.findMany({ where: { employeeId: row.id, withdrawnAt: null }, select: { adjustmentId: true }, take: 500 }),
+    punchStateOf(c.ctx, row.id, end),
+    engineVersionOf(c),
   ]);
+  const stock = charges.filter((s) => money.some((m) => m.id === s.adjustmentId)).length;
   const revoke = typeof c.input.revokeAccess === "boolean" ? c.input.revokeAccess : pol.revokeAppAccess;
   return {
     today, end, startsAt: dayKey(row.startDate), revoke, shopRevokes: pol.revokeAppAccess, clearsPin: pol.autoRevokePin,
     account: row.linkedUserId ? { id: row.linkedUserId, name: user?.name ?? null, role: member ? String(member.role) : null, open: !!member?.acceptedAt } : null,
     leaves, spanning, swaps, roster,
+    engine, checklist: pol.offboardingTemplate.length,
+    /** คำขอ/รายการที่บริการจงใจไม่แตะ — ค้างอยู่ให้คนจัดการเอง */
+    untouched: { ot, corrections, money: money.length - stock, stock },
+    daysAfter: punches.daysAfter,
+    /** เปลี่ยนได้ทุกวันตามการทำงานปกติ — ขึ้นการ์ดให้รู้ แต่ไม่ใช่เหตุให้การ์ดค้าง (ไม่อยู่ใน basis) */
+    now: { openSince: punches.openSince, line: line > 0, push },
   };
 }
 export type OffboardPlan = Awaited<ReturnType<typeof offboardPlan>>;

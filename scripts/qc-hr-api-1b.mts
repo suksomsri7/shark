@@ -26,7 +26,7 @@ T10|C|[rest+mcp+tool] (F9) coverage needs hr.roster.read too · at most 5 substi
 T11|C|[rest+tool] (N7) truncated at the caps: corrections, OT, swaps, punches, lifecycle.due, recompute-needed
 T12|C|[tool] pay viewer limited to a branch: OT of a borrowed employee shown with amountSatang null · own staff with amount
 N6|C|[rest+tool] corrections.list?employeeId unknown, other shop, never in the branch ⇒ 404 · a borrowed employee ⇒ rows
-N10|C|[rest+tool] labor.headcount: MANAGER without pay view gets the numbers of the roster screen · no sales, cost or sales state · other branch refused
+N10|C|[rest+tool] labor.headcount: MANAGER without pay view gets the numbers of the roster screen · no sales, cost or sales state · other branch refused · a key gets published shifts only and never a need (HRAPI-24-FIX)
 N11|C|[rest] (N2 N11) an inbox answer with only certificate requests is audited · lifecycle for keys has no note count
 Z1|C|no residue
 `.trim().split("\n").map((l) => {
@@ -259,11 +259,22 @@ async function db(): Promise<void> {
   {
     const v = await V(W.mgrA);
     const [d, wk, no, x, k] = [await tool(W.mgrA, "hr_labor_headcount", { day: "2026-06-10" }), await tool(W.mgrA, "hr_labor_headcount", { week: "2026-06-10" }), await tool(W.mgrA, "hr_labor_headcount", { day: "2026-06-10", unitId: u2 }), await tool(W.mgrA, "hr_labor_get", { day: "2026-06-10" }), await rest("/labor/headcount?day=2026-06-10", K.old)];
+    // HRAPI-24-FIX ▸ the same day for a key: before, with one more draft, and after that draft is published ◂
+    const at9 = (r: Any): number => (r.body.data.hours as Any[]).find((h) => h.hour === 9)?.scheduled ?? 0;
+    const kw = await rest("/labor/headcount?week=2026-06-10", K.old), k0 = await rest("/labor/headcount?day=2026-06-10", K.old);
+    const extra = await P.hrRosterEntry.create({ data: { ...base, employeeId: E.eOwn, date: dbDate("2026-06-10"), shiftId: shift.shiftId, unitId: u1, startMin: 480, endMin: 1020, breakMin: 60, crossesMidnight: false, published: false } });
+    const [k1, p1] = [await rest("/labor/headcount?day=2026-06-10", K.old), await tool(W.mgrA, "hr_labor_headcount", { day: "2026-06-10" })];
+    await P.hrRosterEntry.update({ where: { id: extra.id }, data: { published: true, publishedAt: new Date() } });
+    const k2 = await rest("/labor/headcount?day=2026-06-10", K.old);
+    await P.hrRosterEntry.delete({ where: { id: extra.id } });
     const [rd, rw] = [await LAB.laborDay(cA, v, { unitId: null, day: "2026-06-10" }, { drafts: true }), await LAB.laborWeek(cA, v, { unitId: null, week: "2026-06-08" })];
     const want = rd.demand.hours.filter((h: Any) => h.scheduled > 0 || (h.needed ?? 0) > 0).map((h: Any) => `${h.hour}:${h.scheduled}:${h.needed ?? null}`);
     ck("N10", {
       day: want.length > 5 && canon(d.hours?.map((h: Any) => `${h.hour}:${h.scheduled}:${h.needed ?? null}`)) === canon(want), week: wk.days?.length === 7 && wk.days.every((y: Any, i: number) => y.day === rw.days[i].day && (y.scheduledAtPeak ?? null) === rw.days[i].scheduledAtPeak && (y.neededAtPeak ?? null) === rw.days[i].neededAtPeak),
       bare: ![d, wk, k.body.data].some((y) => /satang|"sales|cost|money|pct|name/i.test(JSON.stringify(y))), other: isErr(no), labor: isErr(x), key: k.st === 200,
+      // HRAPI-24-FIX: for a key — no need, no draft; a person still counts the draft ◂
+      keyNeed: k.body.data.publishedOnly === true && k.body.data.hours.length > 0 && k.body.data.hours.every((h: Any) => h.needed === null && h.scheduled > 0) && kw.body.data.days.every((y: Any) => y.neededAtPeak === null),
+      keyDraft: [at9(k0), at9(k1), at9(k2)].join() === `${at9(k)},${at9(k)},${at9(k) + 1}` && at9({ body: { data: p1 } }) === at9({ body: { data: d } }) + 1,
     }, JSON.stringify([d, wk, no, k.code]).slice(0, 500));
   }
   // ── N11 ──

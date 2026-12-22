@@ -316,6 +316,20 @@ export function serializeHeadcount(raw: unknown) {
     ? { week: str(r.week), unitId: strOrNull(r.unitId), days: arr(r.days).map((x) => ({ day: str(obj(x).day), peakHour: num(obj(x).peak), scheduledAtPeak: num(obj(x).scheduledAtPeak), neededAtPeak: num(obj(x).neededAtPeak) })), ...flags }
     : { day: str(r.day), unitId: strOrNull(r.unitId), peakHour: d ? num(d.peak) : null, hours: d ? arr(d.hours).map((h) => ({ hour: num(obj(h).hour), scheduled: num(obj(h).scheduled), needed: num(obj(h).needed) })).filter((h) => (h.scheduled ?? 0) > 0 || (h.needed ?? 0) > 0) : null, ...flags };
 }
+/** ของคีย์: กะที่ประกาศแล้วเท่านั้น · `needed` เป็น null เสมอ · ชั่วโมงพีค = ชั่วโมงที่จัดคนมากที่สุด (ไม่ใช่จากยอดขาย) */
+export function serializePublishedHeadcount(raw: unknown, week: string | null) {
+  const r = obj(raw);
+  const days = arr(r.days).map((x) => {
+    const hours = arr(obj(x).hours).map((h) => ({ hour: num(obj(h).hour), scheduled: num(obj(h).scheduled) ?? 0, needed: null }));
+    const top = hours.reduce<(typeof hours)[number] | null>((a, h) => (!a || h.scheduled > a.scheduled ? h : a), null);
+    return { day: str(obj(x).day), top, hours };
+  });
+  const flags = { publishedOnly: true, truncated: yes(r.truncated) };
+  const d = days[0];
+  return week
+    ? { week, unitId: strOrNull(r.unitId), days: days.map((x) => ({ day: x.day, peakHour: x.top?.hour ?? null, scheduledAtPeak: x.top?.scheduled ?? null, neededAtPeak: null })), ...flags }
+    : { day: d?.day ?? "", unitId: strOrNull(r.unitId), peakHour: d?.top?.hour ?? null, hours: d?.hours ?? [], ...flags };
+}
 export function serializeLaborWeek(raw: unknown, see: See) {
   const r = obj(raw);
   const f = obj(r.footer);
