@@ -387,12 +387,16 @@ export default function InboxBatch({ systemId, items, compact = false, focus = n
             {it.canDecide && (!brief || inboxInlineDecide(it)) /* HR VIS-5b ◂ */ && (
               <div className="flex flex-wrap justify-end gap-2">
                 {it.type === "ADJUSTMENT" && <span className={`mr-auto self-center text-xs ${muted}`}>{t("oneByOne")}</span>}
+                {it.only !== "APPROVED" /* HR-SCREENFIX-1223 ▸ B14 ◂ */ && (
                 <button type="button" data-testid={`hr-inbox-reject-${it.id}`} disabled={pending} onClick={() => setAsk({ ids: [it.id], at: it.id })} className={ghost}>
                   {t("reject")}
                 </button>
+                )}
+                {it.only !== "REJECTED" /* HR-SCREENFIX-1223 ▸ B14 ◂ */ && (
                 <button type="button" data-testid={`hr-inbox-approve-${it.id}`} disabled={pending} onClick={() => send([it.id], "APPROVED")} className={btn}>
                   {t("approve")}
                 </button>
+                )}
               </div>
             )}
             {ask?.at === it.id && askBox}

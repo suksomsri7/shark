@@ -5,7 +5,6 @@
 //   ช่องที่ไม่ส่ง = ไม่แตะ · PIN: ล้างได้อย่างเดียว ตั้งไม่ได้ (R3)
 import { z } from "zod";
 import { actorAuditId, actorAuditType, type ApiActor } from "@/lib/api/actor";
-import { writeAudit } from "@/lib/core/audit";
 import { formatThaiDateFull, formatThaiDateTimeFull } from "@/lib/ui/date";
 import { hrOpViewer } from "../actor";
 import { assertDone, dayKey, employeeBasis, employeeTarget, engineVersionOf, homeRow, pinStateOf, scheduleSince, type MasterRow } from "../employee-target";
@@ -14,6 +13,7 @@ import { change, defineHrOp, HR_DAY, HR_ID, line, typed, type HrApiOp, type HrCa
 import { ctxOf } from "../read-scope";
 import { serializeEmployeeCreated, serializeEmployeeUpdated, serializeRestored, serializeScheduleSaved, serializeUnlinked } from "../serialize-employees";
 import { hrHomeTarget } from "../../action-gates";
+import { auditHrChanges } from "../../change-audit"; // HR-SCREENFIX-1223 ◂
 import { punchStateOf } from "../../decision-view";
 import { clearEmployeePinAs, createEmployeeAs, getWorkScheduleAs, restoreEmployeeAs, saveEmployeeProfileAs, setWorkScheduleAs } from "../../employees-gated";
 import { branchGate, canHr, gateAuthOf, refusedBy } from "../../gated-common";
@@ -38,7 +38,7 @@ const auditEmployee = ({ params }: { params: Record<string, string> }) => ({ tar
 
 /** ค่าเดิม → ค่าใหม่ของช่องที่แก้ (F8) — แถวประวัติแยกจาก `hr.api.*` ของแกน เพราะแกนเก็บแค่ opId/requestId · ช่องไม่อ่อนไหวเท่านั้น */
 async function auditChange(actor: ApiActor, opId: string, employeeId: string, before: Record<string, unknown>, after: Record<string, unknown>): Promise<void> {
-  await writeAudit({ tenantId: actor.tenantId, actorType: actorAuditType(actor), actorId: actorAuditId(actor), action: `hr.api.${opId}.changes`, targetType: "HrEmployee", targetId: employeeId, before: before as never, after: { systemId: actor.systemId, ...after } as never });
+  await auditHrChanges({ tenantId: actor.tenantId, systemId: actor.systemId, actorId: actorAuditId(actor), actorType: actorAuditType(actor) }, opId, employeeId, before, after); // HR-SCREENFIX-1223 ▸ ตัวเดียวกับหน้าจอ ◂
 }
 async function unitText(tenantId: string, unitId: unknown): Promise<string> {
   if (typeof unitId !== "string" || !unitId) return NO_UNIT;

@@ -20,6 +20,7 @@ import { cancelRequest } from "@/lib/modules/approval/service";
 import { employeeOfUser } from "./service";
 import { clearPinInTx } from "./pin"; // HR H4.4 ▸ ล้าง PIN ใน tx ของการสิ้นสุดการจ้าง ◂
 import { hrScopeOf, unitWhere, type HrScope } from "./scope";
+import { HR_OTHER_BRANCH_TEXT, HR_UNASSIGNED_TEXT } from "./scope"; // HR-SCREENFIX-1223 ◂
 import { SETTINGS_TEXT } from "./settings";
 import { lockRosterKeysInTx } from "./roster";
 import { leaveDecidedEvent, leaveLedgerInTx, leaveRowInTx, lockLeaveEmployeeInTx } from "./leave"; // HR H4.4 r3 ▸ สมุดวันลา (H2.7) ◂
@@ -63,6 +64,8 @@ export const LIFE_MSG: Record<string, string> = {
   "s.shopWide": SETTINGS_TEXT.shopWide,
   "s.date": SETTINGS_TEXT.date,
   "s.failed": SETTINGS_TEXT.failed,
+  "s.otherBranch": HR_OTHER_BRANCH_TEXT, // HR-SCREENFIX-1223 ▸ B13: คนที่ยืมมา = สาขาประจำเป็นผู้จัดการ ◂
+  "s.unassigned": HR_UNASSIGNED_TEXT, // HR-SCREENFIX-1223 ◂
 };
 const MSG_CODE = new Map(Object.entries(LIFE_MSG).map(([k, v]) => [v, k]));
 /** ข้อความผลลัพธ์ → รหัสสั้น (ไม่รู้จัก = s.failed) */

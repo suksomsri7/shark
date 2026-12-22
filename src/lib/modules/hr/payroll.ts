@@ -2273,7 +2273,8 @@ export async function decideAdjustmentAs(
 ): Promise<{ ok: true; status: "APPROVED" | "REJECTED"; reason?: string } | { ok: false; reason: string }> {
   const m = { role: v?.role, unitAccess: (Array.isArray(v?.unitAccess) ? v.unitAccess : []) as string[], permissions: (v?.permissions ?? {}) as Record<string, unknown> } as MembershipCtx;
   const uid = typeof v?.userId === "string" ? v.userId.trim() : "";
-  if (!uid || !evaluate(m, { module: "hr", action: "hr.payadjust.approve" }) || !canViewPayroll(m)) return { ok: false, reason: INBOX_TEXT.noRight };
+  const key = status === "REJECTED" ? "hr.payadjust.reject" : "hr.payadjust.approve"; // HR-SCREENFIX-1223 ▸ B14: ไม่อนุมัติ = คีย์ของตัวเอง (เท่าหน้าเงินเดือน · decidePayAdjustmentAs) ◂
+  if (!uid || !evaluate(m, { module: "hr", action: key }) || !canViewPayroll(m)) return { ok: false, reason: INBOX_TEXT.noRight };
   if (status !== "APPROVED" && status !== "REJECTED") return { ok: false, reason: "คำสั่งไม่ถูกต้อง" };
   const empId = typeof id === "string" && id ? await employeeIdOfAdjustment(ctx, id) : null;
   if (await payScopeBlocked(ctx, hrScopeOf(m), empId)) return { ok: false, reason: PAY_SCOPE_NO_ACCESS_TEXT }; // HR PREPROD-1 ▸ R4: ผู้ดูจำกัดสาขา — ไม่พบ / ยืมตัว / สาขาอื่น = คำตอบเดียวกันทุกไบต์ (ทุกสาขา = ข้อความเดิม) ◂
@@ -2284,7 +2285,7 @@ export async function decideAdjustmentAs(
   if (emp) {
     const t = unitTargetOf(hrScopeOf(m), emp, new Date());
     if (!t.ok) return { ok: false, reason: t.reason };
-    if (!evaluate(m, { module: "hr", action: "hr.payadjust.approve", ...(t.unitId ? { unitId: t.unitId } : {}) })) return { ok: false, reason: INBOX_TEXT.noRight };
+    if (!evaluate(m, { module: "hr", action: key, ...(t.unitId ? { unitId: t.unitId } : {}) })) return { ok: false, reason: INBOX_TEXT.noRight };
   }
   try {
     const res = await decideAdjustment(ctx, id, status, { userId: uid, isOwner: m.role === "OWNER" });
@@ -2456,6 +2457,7 @@ const ENGINE_VERSION_TH = "รุ่นเครื่องคิดเงิ�
 export const RUN2_RESULT_TEXT: Record<string, string> = {
   payNotApproved: "ต้องอนุมัติรอบก่อนจึงจ่ายได้",
   allBranches: "รอบจ่ายเงินเดือนครอบคลุมทุกสาขา — ต้องเป็นผู้ดูแลทุกสาขาจึงทำรายการได้",
+  approveNoTotals: "ไม่พบยอดที่คุณเห็นบนหน้าจอ กรุณาเปิดหน้ารอบจ่ายใหม่แล้วกดอนุมัติอีกครั้ง", // HR-SCREENFIX-1223 ▸ B30 ◂
 };
 const ENGINE_FAILED_TH = "บันทึกรุ่นเครื่องคิดเงินเดือนไม่สำเร็จ — กรุณาลองอีกครั้ง";
 const PAYROLL_SETTINGS_KEY = "hrPayroll";
@@ -3215,6 +3217,7 @@ async function reverseCarryInTx(tx: Prisma.TransactionClient, ctx: Ctx, runId: s
   const rows = await tx.$queryRaw<{ id: string; runId: string | null }[]>`
     SELECT "id", "runId" FROM "HrPayAdjustment"
     WHERE "tenantId" = ${ctx.tenantId} AND "systemId" = ${ctx.systemId} AND "sourceType"::text = 'CARRY_FORWARD' AND "sourceRef" LIKE ${`cf:${runId}:%`}
+      AND "status"::text <> 'REJECTED' -- HR-SCREENFIX-1223: carry already cancelled by a stock-charge withdrawal must not block the reversal
     ORDER BY "id" FOR UPDATE`;
   if (!rows.length) return;
   if (rows.some((r) => r.runId !== null)) throw new CarryBoundRefusal("CARRY_BOUND");
@@ -3643,7 +3646,15 @@ const taxYearOfDay = (day: string): number => Number(day.slice(0, 4));
  * pay entry (Dr salaries payable / Cr chosen money account, key hr-payroll#<runId>#pay, dated paidOn) → PAID + `hr.payroll.paid` event ·
  * any refusal ⇒ nothing written · v2 without book (no link, or approved before H3.7) ⇒ H3.4 markPaidV2 (no entry).
  */
+// HR-SCREENFIX-1223 ▸ B7: รอบรุ่น 2 — บริการลงประวัติ hr.payroll.pay เอง (ชื่อ/ช่องเดียวกับที่ action ลงให้รอบรุ่น 1) ⇒ หน้าจอ กล่องข้ามปี และผู้ช่วย ได้แถวเดียวกัน ·
+//   note = ข้อความคงที่ของหน้า (ไม่มีชื่อบัญชี/ยอด) · คำนวณใหม่ข้ามปี = มีแถว hr.payroll.pay.yearRecalc ของตัวเองแล้ว (ยังไม่ได้จ่าย) ◂
 export async function markPaidRun(ctx: Ctx, runId: string, opts: MarkPaidRunOpts = {}): Promise<{ ok: boolean; note: string; code?: string }> {
+  const r = await markPaidRunCore(ctx, runId, opts);
+  if (!String(r.code ?? "").startsWith("PAY_YEAR") && (await runEngineVersion(ctx, runId)) === 2)
+    await writeAudit({ tenantId: ctx.tenantId, actorType: opts.actor?.userId ? "USER" : "SYSTEM", actorId: opts.actor?.userId ?? null, action: "hr.payroll.pay", targetType: "HrPayrollRun", targetId: String(runId).trim(), after: { ok: r.ok, note: h37PageText(r), engineVersion: 2, ...(r.code ? { code: r.code } : {}) } });
+  return r;
+}
+async function markPaidRunCore(ctx: Ctx, runId: string, opts: MarkPaidRunOpts = {}): Promise<{ ok: boolean; note: string; code?: string }> {
   const id = typeof runId === "string" ? runId.trim() : "";
   const v = id ? await runEngineVersion(ctx, id) : null;
   if (v !== 2) return opts.expect ? markPaidV1Expected(ctx, id, opts.expect) : markPaid(ctx, id); // HRAPI-7 ▸ + expect ◂
@@ -4079,6 +4090,8 @@ export const GIVE_BACK_TEXT = {
   period: "งวดที่คืนเงินต้องเป็นงวดถัดจากรอบจ่ายล่าสุดของพนักงานคนนี้ ที่ยังไม่มีรอบจ่าย และไม่เกินงวดที่พนักงานพ้นสภาพ (รูปแบบ YYYY-MM)",
   engine: "คืนเงินรายการหักได้เฉพาะร้านที่ใช้เครื่องคิดเงินเดือนรุ่น 2",
   ok: "บันทึกการคืนเงินแล้ว — รออนุมัติ แล้วจะเข้ารอบจ่ายของงวดที่เลือก",
+  // HR-SCREENFIX-1223 ▸ B2 ◂
+  stock: "รายการนี้มาจากการหักค่าของ/ค่าเสียหาย — คืนเงินด้วยการถอนรายการที่ส่วน “หักค่าของ” แล้วบันทึกว่าคืนแล้ว ไม่คืนผ่านเงินเดือน",
 } as const;
 /** fix r3 (3) — latest period already covered for the employee by an APPROVED/PAID/finalized run + the end-date period (BKK) */
 async function giveBackWindowInTx(db: Pick<Prisma.TransactionClient, "$queryRaw">, ctx: Ctx, employeeId: string): Promise<{ lastCovered: string | null; endPeriod: string | null }> {
@@ -4122,6 +4135,7 @@ export async function giveBackClaim(ctx: Ctx, viewer: { userId?: string | null }
     const tgt = emp ? unitTargetOf(hrScopeOf({ role: m.role, unitAccess: m.unitAccess }), emp, new Date()) : { ok: false as const };
     if (!tgt.ok || !canViewPayroll(mc) || !evaluate(mc, { module: "hr", action: "hr.payadjust.request", ...("unitId" in tgt && tgt.unitId ? { unitId: tgt.unitId } : {}) } as never)) return NO;
   }
+  if (await claimFromStock(tenantDb(ctx), ctx, claimId)) return { ok: false, code: "STOCK_CHARGE", reason: GIVE_BACK_TEXT.stock }; // HR-SCREENFIX-1223 ▸ B2: เงินก้อนเดียวคืนได้ทางเดียว (ถอนรายการหักค่าของ) — ทุกทางที่เรียกบริการนี้ ◂
   const amount = Number(input?.amountSatang);
   if (!Number.isSafeInteger(amount) || amount <= 0 || amount > HR_INT_MAX) return { ok: false, code: "AMOUNT", reason: GIVE_BACK_TEXT.amount };
   const p = typeof input?.periodKey === "string" ? input.periodKey.trim() : "";
@@ -4244,6 +4258,67 @@ export async function claimFromStock(db: ClaimDb, ctx: Ctx, adjustmentId: string
   return false;
 }
 // ◂ HRAPI-78
+/** หน้ารายการเพิ่ม/หัก (HR-SCREENFIX-1223 ▸ B2): แถวนี้เป็นเงินของรายการหักค่าของไหม */
+export const isStockClaim = (ctx: Ctx, adjustmentId: string): Promise<boolean> => claimFromStock(tenantDb(ctx), ctx, adjustmentId);
+
+// ═══════════════════ HR-SCREENFIX-1223 ▸ B2 B3: ถอนรายการหักค่าของที่อยู่ในรอบอนุมัติ/จ่ายแล้ว — ค้างคืน = ที่หักจริง · ส่วนที่ยังไม่ได้หัก = ยกเลิก ═══════════════════
+//   ส่วนของรายการนี้ไหลไปตามแถวยกยอด (แถวยกยอดหนึ่งแถวรวมได้หลายรายการ): ส่วนที่เหลือหลังแต่ละรอบ = min(ส่วนที่เข้ามา, ยอดที่รอบนั้นหักไม่ได้ของแถว)
+//   ⇒ เงินที่หักได้นับเป็นของรายการอื่นในแถวก่อน · ค้างคืน + ส่วนที่ยกเลิก = ยอดเต็มเสมอ จึงไม่มีใครได้หรือเสียเกิน
+//   ส่วนที่ยกเลิกถูกตัดออกจากทุกแถวในสาย (รวมแถวที่ผูกรอบแล้ว — รอบ/สลิป/บัญชีอ่านจาก snapshot ไม่เปลี่ยน) ⇒ กลับรายการรอบภายหลังแล้วหักใหม่ = หักเท่าที่ค้างคืนพอดี
+//   แถวที่เหลือ 0 = REJECTED (ไม่มีวันเข้ารอบอีก) · ผู้เรียก = stock-charge.ts เท่านั้น (ไฟล์นี้เป็นที่เดียวที่เขียนแถวรายการเงิน)
+export type StockShare = {
+  /** หักจริงรวมทุกรอบ (= ค้างคืน) · ยังไม่ได้หัก (= จะยกเลิก) */
+  owedSatang: number; dropSatang: number;
+  /** ส่วนที่ยังไม่ได้หักถอนตอนนี้ไม่ได้: อยู่ในรอบร่างของงวดนี้ · หรือรอบกำลังลงบัญชี (ยังไม่เขียนแถวยกยอด) */
+  blocked: { why: "DRAFT" | "POSTING"; periodKey: string } | null;
+  rowIds: string[]; endPeriod: string | null;
+};
+/** แถวหักที่ผูกรอบแล้ว → หักจริงรวมเท่าไร · ยังไม่ผูกรอบ/ไม่พบ = null */
+export async function stockShareOf(db: ClaimDb, ctx: Ctx, adjustmentId: string): Promise<StockShare | null> {
+  let row: ClaimRow | undefined = (await claimRowsOf(db, ctx, Prisma.sql`"id" = ${adjustmentId}`))[0];
+  if (!row?.runId) return null;
+  const full = row.amountSatang;
+  let share = full;
+  const rowIds: string[] = [];
+  let blocked: StockShare["blocked"] = null;
+  let endPeriod: string | null = null;
+  for (let i = 0; row && i < CLAIM_CHAIN_MAX; i += 1) {
+    const cur: ClaimRow = row;
+    rowIds.push(cur.id);
+    if (!cur.runId) { endPeriod = cur.periodKey; break; }
+    const run: { s: string; v: number; p: string } | undefined = (await db.$queryRaw<{ s: string; v: number; p: string }[]>`SELECT "status"::text AS "s", "engineVersion" AS "v", "periodKey" AS "p" FROM "HrPayrollRun" WHERE "id" = ${cur.runId} AND "tenantId" = ${ctx.tenantId} AND "systemId" = ${ctx.systemId}`)[0];
+    if (i > 0 && run?.s === "DRAFT") { blocked = { why: "DRAFT", periodKey: run.p }; break; }
+    const rest = Math.max(0, cur.amountSatang - (await takenInRun(db, ctx, cur.runId, cur.employeeId))(cur));
+    share = Math.min(share, rest);
+    if (share <= 0) break;
+    const next: ClaimRow | undefined = (await claimRowsOf(db, ctx, Prisma.sql`"sourceType"::text = 'CARRY_FORWARD' AND "sourceRef" = ${`cf:${cur.runId}:${cur.employeeId}:DAMAGES`} AND "status"::text <> 'REJECTED'`))[0];
+    if (!next && Number(run?.v) === 2 && run?.s === "APPROVED" && !(await runFinalizedInTx(db, ctx, cur.runId))) blocked = { why: "POSTING", periodKey: run.p };
+    row = next;
+  }
+  return { owedSatang: full - share, dropSatang: share, blocked, rowIds, endPeriod };
+}
+/** ล็อกสายของรายการหัก (งวดของแถวยกยอดที่ยังไม่เข้ารอบ → ทุกแถว FOR UPDATE เรียง id) แล้วอ่านซ้ำใต้ล็อก — สายเปลี่ยนระหว่างรอ = "CHANGED" */
+export async function lockStockShareInTx(tx: Prisma.TransactionClient, ctx: Ctx, adjustmentId: string): Promise<StockShare | null | "CHANGED"> {
+  const a = await stockShareOf(tx, ctx, adjustmentId);
+  if (!a) return null;
+  if (a.endPeriod) await lockRunPeriod(tx, ctx, a.endPeriod);
+  await tx.$queryRaw`SELECT "id" FROM "HrPayAdjustment" WHERE "tenantId" = ${ctx.tenantId} AND "systemId" = ${ctx.systemId} AND "id" IN (${Prisma.join(a.rowIds)}) ORDER BY "id" FOR UPDATE`;
+  const b = await stockShareOf(tx, ctx, adjustmentId);
+  return b && b.endPeriod === a.endPeriod && b.rowIds.join() === a.rowIds.join() ? b : "CHANGED";
+}
+/** ตัดส่วนที่ยังไม่ได้หักออกจากทุกแถวในสาย (ผู้เรียกถือล็อกจาก lockStockShareInTx) · คืนจำนวนแถวที่แก้ */
+export async function dropStockShareInTx(tx: Prisma.TransactionClient, ctx: Ctx, share: StockShare, actorId: string, now: Date): Promise<number> {
+  if (share.blocked || share.dropSatang <= 0) return 0;
+  let n = 0;
+  for (const id of share.rowIds) {
+    const scope = { tenantId: ctx.tenantId, systemId: ctx.systemId, id };
+    n += (await tx.hrPayAdjustment.updateMany({ where: { ...scope, amountSatang: { gt: share.dropSatang } }, data: { amountSatang: { decrement: share.dropSatang } } })).count
+      || (await tx.hrPayAdjustment.updateMany({ where: { ...scope, amountSatang: share.dropSatang }, data: { status: "REJECTED", decidedById: actorId, decidedAt: now } })).count;
+  }
+  if (n !== share.rowIds.length) throw new Error("stock share drop: row count mismatch"); // ใต้ล็อกแถว — ไม่ควรเกิด · ย้อนทั้งธุรกรรม
+  return n;
+}
+// ◂ HR-SCREENFIX-1223
 
 // ═══════════════════ HR MONEY-2 ▸ แก้เงินจากการล่า H5.2 (M1 คืนเงินที่รายการหักไม่ได้หักจริงแล้ว · m3 ยอดเกิน int4) ═══════════════════
 //   brief ledger/hr-briefs/hr-brief-MONEY-2.md · สัญญา scripts/qc-hr-money-2.mts · ข้อความคงที่ไทยทุกไบต์ (ไม่มีชื่อ/ยอด/id)

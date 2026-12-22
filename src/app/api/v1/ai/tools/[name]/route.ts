@@ -11,6 +11,7 @@ import { skillOfTool, toolAllowedForApiKey } from "@/lib/ai/skills";
 import { accountToolScope } from "@/lib/ai/account-ops";
 import { posToolScope } from "@/lib/modules/pos/api/tools"; // POS P5.2 ▸ fix C ◂
 import { prisma } from "@/lib/core/db";
+import { isSafeUserMessage } from "@/lib/core/errors"; // HR-SCREENFIX-1223 ▸ B19 ◂
 import { crmApi } from "@/lib/modules/crm";
 import { aiApiKeyActor } from "@/lib/ai/actor";
 import { toolVerdict } from "@/lib/ai/tool-access";
@@ -103,17 +104,28 @@ export async function POST(
   }
 
   // CRM C5.5-G1 ▸ ผู้กระทำ = คีย์ใบนี้ (scope + ระบบที่ผูก) · runTool ตรวจซ้ำด้วยกติกาคีย์ของ tool-access (ชั้นที่สองหลังด่านข้างบน) ◂
-  const result = await runTool(
+  // HR-SCREENFIX-1223 ▸ B19: เครื่องมือล้มด้วย error ภายใน (ฐานข้อมูล/เครือข่าย/โค้ดพัง — ข้อความไม่ใช่ภาษาไทยของเราเอง) ⇒ ผู้เรียกได้รหัสคงที่ + รหัสอ้างอิง
+  //   รายละเอียดอยู่ใน log ของเซิร์ฟเวอร์เท่านั้น · คำปฏิเสธที่เขียนไว้ให้ผู้ใช้อ่าน (ไทย) ผ่านเหมือนเดิม · กติกาเดียวกับ /api/v1/mcp (isInternalError) ◂
+  const thrown: { e?: unknown; hit: boolean } = { hit: false };
+  const raw = await runTool(
     {
       tenantId: auth.tenantId,
       actor,
       access, // S1.3b ▸ runTool ตรวจระดับซ้ำ + เครื่องมือที่อ่านข้ามโมดูลตัดส่วนที่ปิด ◂
       ...(conversationId ? { conversationId } : {}),
       ...(systemId ? { systemId } : {}),
+      onThrow: (e) => {
+        thrown.hit = true;
+        thrown.e = e;
+      },
     },
     name,
     body.args ?? {},
   );
+  const internal = thrown.hit && !(thrown.e instanceof Error && isSafeUserMessage(thrown.e.message));
+  const reference = `ERR-${crypto.randomUUID().replace(/-/g, "").slice(0, 10).toUpperCase()}`;
+  if (internal) console.error(`[ai-tools] ${reference} ${name}`, thrown.e);
+  const result = internal ? JSON.stringify({ error: "ระบบขัดข้อง — ลองใหม่อีกครั้ง ถ้ายังไม่ได้ให้แจ้งทีมพร้อมรหัสอ้างอิง", code: "internal_error", reference }) : raw;
 
   return apiJson(
     {

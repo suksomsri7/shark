@@ -217,7 +217,10 @@ export function serializeSlip(raw: unknown) {
   return {
     runId: String(r.runId ?? ""),
     periodKey: strOrNull(r.periodKey),
-    payDate: strOrNull(r.payDate),
+    // HR-SCREENFIX-1223 ▸ B32: อนุมัติแล้วแต่ยังไม่จ่าย ≠ จ่ายแล้ว — ช่อง/ความหมายเดียวกับ serializeMySlip (สลิปของเจ้าตัว) ◂
+    unpaid: r.status !== "PAID",
+    payDate: r.status === "PAID" ? strOrNull(r.payDate) : null,
+    plannedPayDate: r.status === "PAID" ? null : strOrNull(r.payDate),
     taxYear: numOrNull(r.taxYear),
     status: strOrNull(r.status),
     state: strOrNull(r.state),
@@ -236,6 +239,7 @@ export function serializeSlip(raw: unknown) {
 export function serializeHistory(raw: unknown) {
   const r = obj(raw);
   const y = obj(r.year);
+  const op = y.opening && typeof y.opening === "object" ? obj(y.opening) : null; // HR-SCREENFIX-1223 ▸ B32: ยอดปีรวมยอดยกมา (ก่อนใช้ระบบ) ไหม — ทรงเดียวกับ serializeMySlipYear · ไม่มี = null ◂
   return {
     employeeId: String(r.employeeId ?? ""),
     name: String(r.name ?? ""),
@@ -247,9 +251,10 @@ export function serializeHistory(raw: unknown) {
       taxSatang: numOrNull(y.taxSatang),
       ssoSatang: numOrNull(y.ssoSatang),
       netSatang: numOrNull(y.netSatang),
+      opening: op && { asOfDay: strOrNull(op.asOfDay), months: numOrNull(op.months), incomeSatang: numOrNull(op.incomeSatang), taxSatang: numOrNull(op.taxSatang), ssoSatang: numOrNull(op.ssoSatang) },
       slips: arr(y.slips).map((x) => {
         const s = obj(x);
-        return { runId: String(s.runId ?? ""), periodKey: strOrNull(s.periodKey), payDate: strOrNull(s.payDate), netSatang: numOrNull(s.netSatang) };
+        return { runId: String(s.runId ?? ""), periodKey: strOrNull(s.periodKey), payDate: strOrNull(s.payDate), netSatang: numOrNull(s.netSatang), unpaid: s.unpaid !== false };
       }),
     },
   };

@@ -903,7 +903,11 @@
         "removeDetail": "Clock-in records, time-off requests, payslips and past bookings all stay (nothing is erased) · this person stops taking bookings right away and can be restored later",
         "removeConfirm": "Remove",
         "restore": "Restore",
-        "restoreEnded": "Ended — change the status on the profile before restoring"
+        "restoreEnded": "Ended — change the status on the profile before restoring",
+        "restoreEnd": "Old end date {date}",
+        "restoreEndPick": "Choose before restoring",
+        "restoreEndClear": "Clear it — back in payroll",
+        "restoreEndKeep": "Keep it — not paid yet"
       },
       "addPanel": {
         "title": "Add employee",
@@ -1093,6 +1097,7 @@
           "ACTIVE": "Permanent",
           "ENDED": "Ended"
         },
+        "probationStep": "To make this person permanent, use “Pass probation” on the profile page",
         "probationEnd": "Probation ends",
         "contractEnd": "Contract ends",
         "addressLine": "House no. / street",

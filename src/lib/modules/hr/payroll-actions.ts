@@ -36,6 +36,10 @@ import { employeeIdOfAdjustment, employeeUnitsOf, hrScopeOf, isAllBranches } fro
 import { assertRunAllBranches, branchText, payTarget } from "./action-gates"; // HRAPI-SVC ◂
 import { hrTargetOwned } from "./hr-target"; // HR PRIV-3 ▸ R6 ระบบ HR + แถวที่ระบุต้องเป็นของร้านผู้กด (resolver เดียว) ◂
 import { inPayScope } from "./scope"; // HR PREPROD-1 ▸ R4: รายการเงิน = ขอบเขตค่าจ้าง (สาขาประจำ) ◂
+import { auditHrScreen, auditSalaryProfile, salaryRowOf } from "./change-audit"; // HR-SCREENFIX-1223 ▸ B7 ◂
+import { isCalendarDay, periodTooFarText } from "./period-window"; // HR-SCREENFIX-1223 ▸ B24 B30 ◂
+import { ADJUST_KINDS_INPUT } from "./payroll-gated"; // HR-SCREENFIX-1223 ▸ ชนิดเดียวกับทาง API ◂
+import { runEngineVersion } from "./payroll"; // HR-SCREENFIX-1223 ◂
 
 // Actions โมดูล Payroll (system-scoped HR) — assertCan "hr.payroll.<verb>" ทุกจุดที่แตะเงิน
 // convention action = "hr.<entity>.<verb>" · OWNER/MANAGER ผ่าน · STAFF ตาม permission
@@ -72,6 +76,7 @@ export async function setSalaryProfileAction(formData: FormData) {
   const ssoEligible = String(formData.get("ssoEligible") ?? "on") !== "off";
 
   const ctx: Ctx = { tenantId: auth.active.tenantId, systemId };
+  const was = await salaryRowOf(ctx, employeeId); // HR-SCREENFIX-1223 ▸ B7 ◂
   await setSalaryProfile(ctx, {
     employeeId,
     baseSalarySatang: Math.round(baseBaht * 100),
@@ -80,6 +85,7 @@ export async function setSalaryProfileAction(formData: FormData) {
     deductions: { spouse, children },
     ...otHourlyRateOf(formData), // HR H2.9 ▸ #18 ◂
   });
+  await auditSalaryProfile({ tenantId: ctx.tenantId, systemId, actorId: auth.user.id }, employeeId, was); // HR-SCREENFIX-1223 ▸ B7: ใครแก้ แก้ช่องไหน (ไม่มียอด ไม่มีเลข) ◂
   revalidate(systemId);
 }
 // HR H2.9 ▸ #18: ช่อง otHourlyRateBaht — ไม่มีช่อง = คงเดิม · ว่าง = ล้าง (null) · บาท (ทศนิยม ≤ 2 ตำแหน่ง) → สตางค์จำนวนเต็มจากสตริง (ไม่ผ่านทศนิยม) ·
@@ -238,7 +244,8 @@ export async function markPaidAction(formData: FormData) {
   if (!(await hrTargetOwned({ tenantId: auth.active.tenantId, systemId }))) return; // HR PRIV-3 ▸ R6: ระบบ HR ของร้านอื่น/ไม่มีอยู่ = ไม่เขียนอะไร · รอบที่ไม่พบในระบบของเราเอง = ประวัติปฏิเสธเดิม (controller) ◂
   const ctx: Ctx = { tenantId: auth.active.tenantId, systemId };
   const res = await markPaidRun(ctx, runId, { actor: { userId: auth.active.userId, isOwner: auth.active.role === "OWNER" } }); // HR H3.7 ▸ รุ่น 1 = markPaid เดิม · รุ่น 2 ที่ลงบัญชีแล้ว = ลงรายการจ่าย (บัญชีจ่ายที่ตั้งไว้) ◂
-  await writeAudit({
+  // HR-SCREENFIX-1223 ▸ รอบรุ่น 2 บริการลงประวัติเอง (markPaidRun) ◂
+  if ((await runEngineVersion(ctx, runId)) !== 2) await writeAudit({
     tenantId: auth.active.tenantId,
     actorId: auth.user.id,
     action: "hr.payroll.pay",
@@ -293,6 +300,10 @@ export async function requestAdjustmentAction(
     if (branchText(e)) return { status: "error", message: branchText(e)! };
     throw e;
   }
+  // HR-SCREENFIX-1223 ▸ B30: ฟอร์มนี้มี 6 ชนิด — คืนเงิน (REFUND) ต้องอ้างรายการหัก จึงทำได้ที่ปุ่ม "คืนเงิน" ใต้รายการหักเท่านั้น · B24: งวดในหน้าต่างเดียวกับ API ◂
+  if (!(ADJUST_KINDS_INPUT as readonly string[]).includes(kind)) return { status: "error", message: "ชนิดรายการไม่ถูกต้อง" };
+  const far = PERIOD_RE.test(periodKey) ? periodTooFarText(periodKey) : null;
+  if (far) return { status: "error", message: far };
   const hours = hoursRaw ? Number(hoursRaw) : undefined;
   // HR PREPROD-1 ▸ V7: ผู้ดูยอด = ผู้ดูเงินเดือน และพนักงานอยู่ในขอบเขตค่าจ้าง (สาขาประจำ — ยืมตัวไม่นับ) · การยื่นยังทำได้ (Q6) ◂
   const rscope = hrScopeOf({ role: auth.active.role, unitAccess: auth.active.unitAccess }); // HR PREPROD-1 ◂
@@ -319,6 +330,7 @@ export async function requestAdjustmentAction(
   );
   // HF-HR-0: ผู้ยื่นที่ไม่ใช่ผู้ดูเงินเดือน ไม่เห็นยอดที่คิดจากเงินเดือน และไม่รู้ว่ามีโปรไฟล์เงินเดือนไหม
   const reply = inPay ? adjustmentReplyForViewer(payView, res, { byHours: kind === "OT" && hours !== undefined }) : adjustmentReplyOutOfPayScope(res); // HF-HR-0 ▸ รอบ 4 (R4.6) ◂ // HR PREPROD-1 ▸ V7/V7b: นอกขอบเขตค่าจ้าง = สำเร็จกลางไม่มียอด · เหตุจากค่าจ้าง (รหัส PAY_*) = ข้อความคงที่ · เหตุอื่นส่งผ่าน ◂
+  if (res.ok && res.id) await auditHrScreen({ tenantId: auth.active.tenantId, systemId, actorId: auth.user.id }, "payAdjustments.create", { targetType: "HrPayAdjustment", targetId: res.id }, { employeeId, kind, periodKey }); // HR-SCREENFIX-1223 ▸ B7 (ไม่มียอดเงิน) ◂
   if (res.ok) revalidatePath(`/app/sys/${systemId}/hr/payroll`);
   return reply;
 }
@@ -482,8 +494,10 @@ async function h34Guard<T>(fn: () => Promise<T>): Promise<T | { ok: false; reaso
     return { ok: false, reason: H34_UNEXPECTED };
   }
 }
+/** ช่องของฟอร์มรุ่น 2 (net · items) → ตัวอ่านเดียวกับรุ่น 1 */
+const formDataOf = (o: Record<string, FormDataEntryValue | null>): FormData => { const f = new FormData(); for (const [k, v] of Object.entries(o)) if (v !== null) f.set(k, v); return f; }; // HR-SCREENFIX-1223 ◂
 const h34Actor = (auth: Awaited<ReturnType<typeof requireTenant>>) => ({ userId: auth.active.userId, isOwner: auth.active.role === "OWNER" });
-const h34Day = (v: FormDataEntryValue | null): Date | null => (typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) ? new Date(`${v}T12:00:00+07:00`) : null);
+const h34Day = (v: FormDataEntryValue | null): Date | null => (isCalendarDay(v) ? new Date(`${v}T12:00:00+07:00`) : null); // HR-SCREENFIX-1223 ▸ B30: 31 ก.พ. = ปฏิเสธ ไม่ปัดเป็น 3 มี.ค. ◂
 export async function createPayrollRunV2Action(formData: FormData): Promise<{ ok: true; id: string } | { ok: false; reason: string }> {
   const auth = await requireTenant();
   return h34Guard(async () => {
@@ -524,11 +538,11 @@ export async function approveRunV2Action(formData: FormData): Promise<{ ok: bool
     assertRunAllBranches(auth);
     const systemId = String(formData.get("systemId") ?? "");
     const runId = String(formData.get("runId") ?? "");
-    const net = Number(formData.get("net"));
-    const items = Number(formData.get("items"));
+    const seen = approveExpectFromForm(formDataOf({ expectNet: formData.get("net"), expectItems: formData.get("items") })); // HR-SCREENFIX-1223 ◂
     if (!systemId || !runId) return { ok: false, reason: "คำสั่งไม่ถูกต้อง" };
     if (!(await hrTargetOwned({ tenantId: auth.active.tenantId, systemId }))) return { ok: false, reason: "รอบนี้อนุมัติหรือจ่ายไปแล้ว" }; // HR PRIV-3 ▸ R11: ระบบ HR ของร้านอื่น/ไม่มีอยู่ = คำตอบเดิมของรหัสระบบที่ไม่มี (ไม่เขียนอะไร) ◂
-    const r = await approveRun({ tenantId: auth.active.tenantId, systemId }, runId, Number.isSafeInteger(net) && Number.isSafeInteger(items) ? { totalNetSatang: net, itemCount: items } : undefined, h34Actor(auth));
+    if (!seen) return { ok: false, reason: RUN2_RESULT_TEXT.approveNoTotals! }; // HR-SCREENFIX-1223 ▸ B30: ไม่มียอดที่ผู้กดเห็น = ไม่อนุมัติ (กติกาเดียวกับรอบรุ่น 1 และ API) ◂
+    const r = await approveRun({ tenantId: auth.active.tenantId, systemId }, runId, seen, h34Actor(auth));
     revalidate(systemId);
     return r.ok ? { ok: true, note: r.note } : { ok: false, reason: h37PageText(r) }; // HR H3.7 ▸ ข้อความที่มีค่า (งวด/ชื่อบัญชี) → ข้อความคงที่ ◂
   });
@@ -544,7 +558,9 @@ export async function payRunV2Action(formData: FormData): Promise<{ ok: boolean;
     const runId = String(formData.get("runId") ?? "");
     if (!systemId || !runId) return { ok: false, reason: "คำสั่งไม่ถูกต้อง" };
     if (!(await hrTargetOwned({ tenantId: auth.active.tenantId, systemId }))) return { ok: false, reason: RUN2_RESULT_TEXT.payNotApproved }; // HR PRIV-3 ▸ R11: ระบบ HR ของร้านอื่น/ไม่มีอยู่ = คำตอบเดิมของรหัสระบบที่ไม่มี (ไม่เขียนอะไร) ◂
-    const r = await markPaidRun({ tenantId: auth.active.tenantId, systemId }, runId, { financeAccountId: String(formData.get("financeAccountId") ?? "").trim() || null, paidOn: String(formData.get("paidOn") ?? "").trim() || null, actor: h34Actor(auth) }); // HR H3.7 ◂
+    const paidOn = String(formData.get("paidOn") ?? "").trim();
+    if (paidOn && !isCalendarDay(paidOn)) return { ok: false, reason: H37_TEXT.payDate }; // HR-SCREENFIX-1223 ▸ B30 ◂
+    const r = await markPaidRun({ tenantId: auth.active.tenantId, systemId }, runId, { financeAccountId: String(formData.get("financeAccountId") ?? "").trim() || null, paidOn: paidOn || null, actor: h34Actor(auth) }); // HR H3.7 ◂
     revalidate(systemId);
     return r.ok ? { ok: true } : { ok: false, reason: h37PageText(r) }; // HR H3.7 ◂
   });
@@ -642,7 +658,10 @@ export async function giveBackClaimAction(formData: FormData): Promise<{ ok: boo
     if (!systemId) return { ok: false, reason: "คำสั่งไม่ถูกต้อง" };
     if (!(await hrTargetOwned({ tenantId: auth.active.tenantId, systemId }))) return { ok: false, reason: GIVE_BACK_TEXT.engine }; // HR PRIV-3 ▸ R11: ระบบ HR ของร้านอื่น/ไม่มีอยู่ = คำตอบเดิมของรหัสระบบที่ไม่มี (ไม่เขียนอะไร) ◂
     const amountSatang = /^\d{1,9}(\.\d{1,2})?$/.test(baht) ? Math.round(Number(baht) * 100) : -1;
-    const r = await giveBackClaim({ tenantId: auth.active.tenantId, systemId }, { userId: auth.active.userId }, { claimId: String(formData.get("claimId") ?? ""), amountSatang, periodKey: String(formData.get("periodKey") ?? ""), note: String(formData.get("note") ?? "") || null });
+    const periodKey = String(formData.get("periodKey") ?? "").trim();
+    const far = PERIOD_RE.test(periodKey) ? periodTooFarText(periodKey) : null; // HR-SCREENFIX-1223 ▸ B24 ◂
+    if (far) return { ok: false, reason: far };
+    const r = await giveBackClaim({ tenantId: auth.active.tenantId, systemId }, { userId: auth.active.userId }, { claimId: String(formData.get("claimId") ?? ""), amountSatang, periodKey, note: String(formData.get("note") ?? "") || null });
     revalidate(systemId);
     return r.ok ? { ok: true } : { ok: false, reason: r.reason };
   });

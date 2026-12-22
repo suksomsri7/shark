@@ -88,7 +88,7 @@ export async function withdrawStockChargeAction(fd: FormData): Promise<void> {
   if (!keyGate(auth, ["hr.payadjust.request", "hr.payadjust.approve"])) back(ctx.systemId, "s.noAccess");
   const r = await safe(() => withdrawStockCharge(ctx, hrViewerOf(auth), field(fd, "chargeId"), { reason: field(fd, "reason") }));
   if (r.ok) revalidatePath(`/app/sys/${ctx.systemId}/hr/payroll`);
-  back(ctx.systemId, r.ok ? (r.outcome === "REFUND_OWED" ? "ok.refund" : "ok.withdraw") : stockMsgCode(r.reason));
+  back(ctx.systemId, r.ok ? (r.outcome === "REFUND_OWED" ? (r.droppedSatang ? "ok.refundPart" /* HR-SCREENFIX-1223 ◂ */ : "ok.refund") : "ok.withdraw") : stockMsgCode(r.reason));
 }
 
 /** บันทึกว่าคืนเงินค้างคืนแล้ว (นอกเงินเดือน — เจ้าของ/ผู้อนุมัติรายการเงินเดือน) */
