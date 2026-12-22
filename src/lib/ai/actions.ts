@@ -13,6 +13,7 @@ import { ensureWallet } from "./credit";
 import { formatUsd } from "./pricing";
 import { checkRateLimitDb } from "@/lib/core/rate-limit-db"; // SEC S3a.1-S1 R-Z9
 import { isSecretaryRoomConversation } from "./secretary/rooms"; // SEC S3a.1-S1 R-Z9
+import { isNonMemberConversation, NON_MEMBER_ROOM_NOTE } from "./key-room-pending"; // MCP มือถือ รอบ 2
 // CRM C3.4 ▸ ประตูข้อเสนอของ CRM (ยกเลิกได้เฉพาะคนที่ยืนยันได้) ผ่าน facade ◂
 import { aiBridges, wakeOutbox } from "@/lib/modules/crm";
 import { keyRoomOriginLabel, keyRoomPendingProposals } from "./key-room-pending"; // รอบแก้ MCP (A1) ◂
@@ -295,6 +296,7 @@ export async function sendAiMessageAction(input: {
     if (await isSecretaryRoomConversation(auth.active.tenantId, input.conversationId)) {
       return { ok: false, message: "ห้องนี้เป็นห้องงานของเลขา — ส่งข้อความจากหน้าห้องงานแทน" };
     }
+    if (isNonMemberConversation(input.conversationId)) return { ok: false, message: NON_MEMBER_ROOM_NOTE }; // MCP มือถือ รอบ 2: ห้องคีย์/งานภายใน = ดูอย่างเดียว
     // CRM C5.5-G1 ▸ ผู้กระทำ = คนที่ล็อกอิน (Membership จาก session ของคำขอนี้) — เครื่องมือทุกตัวรันด้วยสิทธิ์ของเขา ◂
     const res = await sendMessage(convCtxOf(auth), input);
     if (res.ok) return res;
