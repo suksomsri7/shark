@@ -353,11 +353,12 @@ try {
       const w = await sideCall(op, k, "W", n);
       const got = w.res?.ok === true ? "ok" : String(w.res?.code);
       const wroteA = a.before !== a.after, wroteW = w.before !== w.after;
+      // drift = หน้าจอเขียนแล้วตัวห่อไม่เขียน ⇒ คู่แฝดต่างกันโดยตั้งใจ: ไม่เทียบสองฝั่ง แต่ยังตรวจรหัส · action เขียนจริง · ตัวห่อไม่แตะแถวใดของทั้งร้าน
       const bad = [
         got !== k.want ? `code=${got}` : "",
         k.want === "ok" && !(wroteA && wroteW) ? `no change A=${wroteA} W=${wroteW}` : "",
         k.want !== "ok" && !k.audits && ((k.drift ? !wroteA : wroteA) || wroteW || w.tenantSame !== true) ? `wrote on refusal A=${wroteA} W=${wroteW} tenantSame=${w.tenantSame}` : "",
-        a.before !== w.before ? `twin setup differs ${diffState(a.before, w.before)}` : !k.drift && a.after !== w.after ? `rows differ ${diffState(a.after, w.after)}` : "",
+        !k.drift && a.before !== w.before ? `twin setup differs ${diffState(a.before, w.before)}` : !k.drift && a.after !== w.after ? `rows differ ${diffState(a.after, w.after)}` : "",
         op.same && a.res !== undefined && !op.same(a.res, w.res) ? `reply differs A=${JSON.stringify(a.res).slice(0, 200)} W=${JSON.stringify(w.res).slice(0, 200)}` : "",
       ].filter(Boolean);
       reg.chk(id, !bad.length, k.want, `${bad.join(" · ")}${a.err ? ` [action: ${a.err}]` : ""} ${w.res?.reason ?? ""}`);
