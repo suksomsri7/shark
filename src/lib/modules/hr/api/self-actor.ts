@@ -84,9 +84,13 @@ export async function ownCorrection(me: Mine, id: string | undefined) {
   const c = await tenantDb(me.ctx).hrTimeCorrection.findFirst({ where: own(me, id), select: { action: true, kind: true, day: true, originalAt: true, proposedAt: true, status: true } });
   return c && { action: String(c.action), kind: String(c.kind), day: dayOf(c.day), originalAt: c.originalAt, proposedAt: c.proposedAt, status: String(c.status) };
 }
+/** การลงเวลาที่ยังมีผลของตัวเอง — ตัวอ่านเดียวกับฟอร์มของหน้าจอ (ไม่เพิ่มตัวอ่าน HrAttendance ใหม่ · h2.6 S1.3) · ย้อนได้สุดเพดานของตัวอ่าน 62 วัน (ขอแก้ได้ 35 วันอยู่แล้ว) */
 export async function ownPunch(me: Mine, id: string | undefined) {
-  const p = await tenantDb(me.ctx).hrAttendance.findFirst({ where: { ...own(me, id), voidedAt: null }, select: { kind: true, at: true } });
-  return p && { kind: String(p.kind), at: p.at };
+  const to = todayTh();
+  const from = new Date(Date.parse(`${to}T00:00:00Z`) - 61 * 86_400_000).toISOString().slice(0, 10);
+  const r = await (await selfSvc()).myCorrectablePunches(me.sa, { from, to });
+  const p = r.ok ? r.items.find((x) => x.id === id) : undefined;
+  return p ? { kind: p.kind, at: p.at } : null;
 }
 export async function ownAdvance(me: Mine, id: string | undefined) {
   return tenantDb(me.ctx).hrPayAdjustment.findFirst({ where: { ...own(me, id), kind: "ADVANCE" }, select: { periodKey: true, amountSatang: true, status: true, runId: true, requestedById: true } });
