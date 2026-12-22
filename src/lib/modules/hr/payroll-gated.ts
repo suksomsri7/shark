@@ -3,6 +3,7 @@
 //      hr.payroll.create และทุกสาขา) ⇒ ใช้ createPayrollRunAs ที่นี่เสมอ
 //   ด่านรอบจ่าย: คีย์ของงาน + ผู้ดูเงินเดือน (OWNER/hr.payroll.read) + ผู้ดูแลทุกสาขา · ด่านรายการเงิน: คีย์ + ผู้ดูเงินเดือน + ขอบเขตค่าจ้าง (สาขาประจำ)
 //   เครื่องรุ่น 1/2: หน้าจอมี action คนละตัว — ที่นี่เลือกตามรุ่นของรอบ (runEngineVersion) แล้วทำตาม action ของรุ่นนั้น
+import { createHash } from "node:crypto";
 import { z } from "zod";
 import type { Prisma } from "@prisma/client";
 import { tenantDb } from "@/lib/core/db";
@@ -53,6 +54,7 @@ import { payrollItemsDigest } from "./payroll-digest";
 import { employeeIdOfAdjustment, employeeUnitsOf, hrScopeOf, inPayScope, isAllBranches, payScopeEmployeeIds, payScopeWhere } from "./scope";
 import type { Ctx } from "./service";
 import { canManageHrSettings } from "./settings";
+import { workEntryPreview } from "./work-entries"; // HRAPI-7 ◂
 
 const ID = z.string().trim().min(1);
 const INT4_MAX = 2_147_483_647; // ช่องเงินเป็น int4 — เกินนี้หน้าจอได้ข้อผิดพลาดฐานข้อมูล ที่นี่ได้ INVALID_INPUT
@@ -169,7 +171,7 @@ export async function setSalaryProfileAs(ctx: Ctx, viewer: HrViewer, input: z.in
 export const SALARY_STALE_TH = "เงินเดือนของพนักงานคนนี้เพิ่งถูกแก้ — เปิดดูค่าใหม่แล้วทำอีกครั้ง";
 export const BASE_SALARY_REQUIRED_TH = "พนักงานคนนี้ยังไม่ได้ตั้งเงินเดือน — ต้องระบุเงินเดือนต่อเดือนด้วย";
 /** HRAPI-7 ▸ ค่าเดิมบนการ์ดยืนยัน (ด่านเดียวกับตัวเขียน · ไม่มีเลขผู้เสียภาษี) · ended = พ้นสภาพ (หน้าจอไม่มีฟอร์มให้) · draftPeriods = งวดร่างที่มีคนนี้ (ต้องคำนวณใหม่เอง) */
-export type SalaryProfileNow = { name: string; unitName: string | null; ended: boolean; exists: boolean; version: string; payType: string; baseSalarySatang: number | null; otHourlyRateSatang: number | null; ssoEligible: boolean; spouse: boolean; children: number; draftPeriods: string[] };
+export type SalaryProfileNow = { name: string; unitName: string | null; ended: boolean; exists: boolean; version: string; payType: string; baseSalarySatang: number | null; otHourlyRateSatang: number | null; ssoEligible: boolean; spouse: boolean; children: number; draftPeriods: string[]; isViewer: boolean };
 export async function salaryProfileNowAs(ctx: Ctx, viewer: HrViewer, input: { employeeId: string }): Promise<Gated<SalaryProfileNow>> {
   const no = actorRefusal(viewer);
   if (no) return no;
@@ -181,7 +183,7 @@ export async function salaryProfileNowAs(ctx: Ctx, viewer: HrViewer, input: { em
   if (g) return g;
   const db = tenantDb(ctx);
   const [emp, c, drafts] = await Promise.all([
-    db.hrEmployee.findFirst({ where: { id: employeeId }, select: { name: true, active: true, employmentStatus: true, unitId: true } }),
+    db.hrEmployee.findFirst({ where: { id: employeeId }, select: { name: true, active: true, employmentStatus: true, unitId: true, linkedUserId: true } }),
     db.hrSalaryProfile.findFirst({ where: { employeeId }, select: { baseSalarySatang: true, otHourlyRateSatang: true, payType: true, ssoEligible: true, personalDeductionJson: true, updatedAt: true } }),
     db.hrPayrollRun.findMany({ where: { status: "DRAFT", items: { some: { employeeId } } }, select: { periodKey: true }, orderBy: { periodKey: "asc" }, take: 12 }),
   ]);
@@ -189,7 +191,7 @@ export async function salaryProfileNowAs(ctx: Ctx, viewer: HrViewer, input: { em
   const unit = emp.unitId ? await tenantDb({ tenantId: ctx.tenantId }).businessUnit.findFirst({ where: { id: emp.unitId, tenantId: ctx.tenantId }, select: { name: true } }) : null;
   return {
     ok: true, name: emp.name, unitName: unit?.name ?? null, ended: !emp.active || String(emp.employmentStatus) === "ENDED", exists: !!c, version: c?.updatedAt.toISOString() ?? "",
-    payType: String(c?.payType ?? "MONTHLY"), baseSalarySatang: c?.baseSalarySatang ?? null, otHourlyRateSatang: c?.otHourlyRateSatang ?? null, ssoEligible: c?.ssoEligible ?? true, ...deductionsOf(c?.personalDeductionJson), draftPeriods: drafts.map((d) => d.periodKey),
+    payType: String(c?.payType ?? "MONTHLY"), baseSalarySatang: c?.baseSalarySatang ?? null, otHourlyRateSatang: c?.otHourlyRateSatang ?? null, ssoEligible: c?.ssoEligible ?? true, ...deductionsOf(c?.personalDeductionJson), draftPeriods: drafts.map((d) => d.periodKey), isViewer: emp.linkedUserId === viewer.userId,
   };
 }
 
@@ -600,6 +602,7 @@ export async function payrollSettingsAs(ctx: Ctx, viewer: HrViewer): Promise<Gat
 }
 
 // ═══ HRAPI-7 ▸ ข้อเท็จจริงของรอบ/ก่อนสร้างรอบ สำหรับการ์ดยืนยัน (อ่านอย่างเดียว · ด่าน = ผู้ดูเงินเดือน + ทุกสาขา เท่าปุ่มของรอบจ่าย) ═══
+const shortHash = (s: string): string => createHash("sha256").update(s, "utf8").digest("hex").slice(0, 24);
 const bkkDayOf = (d: Date): string => new Date(d.getTime() + 7 * 3_600_000).toISOString().slice(0, 10);
 /** สมุดที่รอบจะลง: รุ่น 1 = payrollV1BookOf (เชื่อมก่อน · ไม่เชื่อม = สมุดเล่มเดียวของร้าน) · รุ่น 2 = สมุดที่เชื่อมเท่านั้น */
 export type PayrollPosting = { bookId: string | null; bookName: string | null; link: string };
@@ -649,7 +652,7 @@ export async function payrollRunFactsAs(ctx: Ctx, viewer: HrViewer, input: z.inp
   return {
     ok: true, runId: r.id, periodKey: r.periodKey, payDate: bkkDayOf(r.payDate), status: String(r.status), engine, finalized: !!r.journalEntryId || steps.finalized === true,
     // รอบไม่มี updatedAt ⇒ ตัวบอกว่า "ถูกทำอะไรไปแล้ว" แม้ยอดเท่าเดิม: หมายเหตุ (มีเวลาคำนวณใหม่) · ลายนิ้วมือข้อมูลนำเข้า · ผู้สร้างล่าสุด · รายการบัญชี
-    version: [r.note ?? "", r.inputDigest ?? "", r.createdById ?? "", r.journalEntryId ?? "", r.accountSystemId ?? ""].join("|"),
+    version: shortHash([r.note ?? "", r.inputDigest ?? "", r.createdById ?? "", r.journalEntryId ?? "", r.accountSystemId ?? ""].join("|")),
     netSatang: r.totalNetSatang, grossSatang: r.totalGrossSatang, addSatang: r.totalAddSatang, deductSatang: r.totalDeductSatang, ssoEmployeeSatang: r.totalSsoEmployeeSatang, ssoEmployerSatang: r.totalSsoEmployerSatang, whtSatang: r.totalWhtSatang,
     count: r.items.length, digest: payrollItemsDigest(r.items), negative: r.items.filter((i) => i.netSatang < 0).length, partial: flagged("PARTIAL_MONTH"), adjustments,
     units: [...byUnit].map(([name, count]) => ({ name, count })).sort((a, b) => b.count - a.count || (a.name < b.name ? -1 : 1)),
@@ -659,7 +662,7 @@ export async function payrollRunFactsAs(ctx: Ctx, viewer: HrViewer, input: z.inp
 }
 
 /** สิ่งที่จะเข้ารอบของงวดนี้ถ้าสร้างตอนนี้ (ยังไม่คิดภาษี/ประกันสังคม/สุทธิ — บริการคิดตอนสร้างเท่านั้น) */
-export type PayrollPeriodFacts = { engine: 1 | 2; liveRun: { status: string } | null; people: number; baseSatang: number; addSatang: number; deductSatang: number; pendingAdjustments: number; noProfile: string[]; excluded: { name: string; reason: string }[]; draftPeriods: string[]; version: string };
+export type PayrollPeriodFacts = { engine: 1 | 2; liveRun: { status: string } | null; people: number; baseSatang: number; addSatang: number; deductSatang: number; pendingAdjustments: number; noProfile: string[]; excluded: { name: string; reason: string }[]; draftPeriods: string[]; nonMonthly: number; version: string };
 export async function payrollPeriodFactsAs(ctx: Ctx, viewer: HrViewer, input: { periodKey: string }): Promise<Gated<PayrollPeriodFacts>> {
   const g = await payRead(ctx, viewer);
   if (refusedBy(g)) return g;
@@ -682,11 +685,29 @@ export async function payrollPeriodFactsAs(ctx: Ctx, viewer: HrViewer, input: { 
   const inRun = profiles.filter((x) => !out.has(x.employeeId));
   const ids = new Set(inRun.map((x) => x.employeeId));
   const has = new Set(profiles.map((x) => x.employeeId));
-  const mine = adjs.filter((a) => a.status === "APPROVED" && ids.has(a.employeeId));
+  const mine = adjs.filter((a) => a.status === "APPROVED" && ids.has(a.employeeId) && (engine.engineVersion === 2 || a.kind !== "REFUND")); // รุ่น 1 ไม่ดึงรายการคืนเงิน
   const sum = (minus: boolean) => mine.filter((a) => ["DEDUCTION", "ADVANCE"].includes(String(a.kind)) === minus).reduce((s, a) => s + a.amountSatang, 0);
   return {
     ok: true, engine: engine.engineVersion, liveRun: live ? { status: String(live.status) } : null, people: inRun.length, baseSatang: inRun.reduce((s, x) => s + x.baseSalarySatang, 0), addSatang: sum(false), deductSatang: sum(true),
-    pendingAdjustments: adjs.filter((a) => a.status === "PENDING" && ids.has(a.employeeId)).length, noProfile: actives.filter((e) => !has.has(e.id)).map((e) => e.name), excluded: exclusions.map((x) => ({ name: x.name, reason: x.reason })), draftPeriods: drafts.map((d) => d.periodKey),
-    version: JSON.stringify([inRun.map((x) => [x.employeeId, x.updatedAt.toISOString()]), adjs.map((a) => [a.id, a.status, a.amountSatang])]),
+    pendingAdjustments: adjs.filter((a) => a.status === "PENDING" && ids.has(a.employeeId)).length, noProfile: actives.filter((e) => !has.has(e.id)).map((e) => e.name), excluded: exclusions.map((x) => ({ name: x.name, reason: x.reason })), draftPeriods: drafts.map((d) => d.periodKey), nonMonthly: inRun.filter((x) => x.payType !== "MONTHLY").length,
+    version: shortHash(JSON.stringify([inRun.map((x) => [x.employeeId, x.updatedAt.toISOString()]), adjs.map((a) => [a.id, a.status, a.amountSatang])])),
+  };
+}
+
+/** ความพร้อมของชั่วโมงทำงานของงวด (คนในขอบเขตของผู้ดู) — จำนวนล้วน ไม่มียอดเงิน · notStored = วันที่ยังไม่ปิดผล (จากการดึงครั้งล่าสุด) */
+export type PayrollHoursFacts = { people: number; notReady: number; frozen: boolean; notStoredDays: number; notStoredPeople: number; pendingLeaveDays: number; version: string };
+export async function payrollHoursFactsAs(ctx: Ctx, viewer: HrViewer, input: { periodKey: string }): Promise<Gated<PayrollHoursFacts>> {
+  const g = await payRead(ctx, viewer);
+  if (refusedBy(g)) return g;
+  const p = parseInput(payrollRunExclusionsInput, input);
+  if (refusedBy(p)) return p;
+  const pv = await workEntryPreview(ctx, viewer, { periodKey: p.data.periodKey });
+  if (!pv.ok) return deny(GATE_CODE.forbidden, pv.reason);
+  const days = await tenantDb(ctx).hrWorkDay.findMany({ where: { periodKey: p.data.periodKey, review: { hasSome: ["NOT_STORED", "PENDING_LEAVE"] }, employeeId: { in: pv.rows.map((r) => r.employeeId) } }, select: { employeeId: true, review: true }, take: 20_000 });
+  const gaps = days.filter((d) => d.review.includes("NOT_STORED"));
+  return {
+    ok: true, people: pv.rows.length, notReady: pv.rows.filter((r) => r.state !== "CURRENT" && r.state !== "FROZEN").length, frozen: pv.state === "FROZEN",
+    notStoredDays: gaps.length, notStoredPeople: new Set(gaps.map((d) => d.employeeId)).size, pendingLeaveDays: days.filter((d) => d.review.includes("PENDING_LEAVE")).length,
+    version: shortHash(JSON.stringify(pv.rows.map((r) => [r.employeeId, r.state, r.reviewCount]))),
   };
 }
