@@ -14,7 +14,7 @@ import { ctxOf } from "../read-scope";
 import { serializeDecided, serializeMoved, serializeRequested } from "../serialize-adjust";
 import { adjustPersonAs, draftOfPeriod, offGridHoursText, payAdjustmentFactsAs, type AdjustmentFacts, type AdjustPersonFacts } from "../../adjustment-facts-gated";
 import { giveBackClaim } from "../../payroll";
-import { ADJUST_KINDS_INPUT, cancelPayAdjustmentAs, decidePayAdjustmentAs, giveBackPeriodAs, moveStrandedPayAdjustmentAs, requestPayAdjustmentAs } from "../../payroll-gated";
+import { ADJUST_KINDS_INPUT, cancelPayAdjustmentAs, decidePayAdjustmentAs, giveBackPeriodAs, moveStrandedPayAdjustmentAs, payrollSettingsAs, requestPayAdjustmentAs } from "../../payroll-gated";
 
 const TEST = "qc-hr-api-8";
 const SKILL = "hr_payroll";
@@ -155,11 +155,15 @@ const seen = (actor: Parameters<typeof hrExpected>[0], lands: boolean) => toExpe
 /** ผลต่อยอดเงินเดือนของคนนี้ */
 async function effectLines(c: HrTargetCtx, f: AdjustmentFacts, lands: string): Promise<HrCardLine[]> {
   const moved = lands !== f.periodKey;
+  const e = isPlus(f.kind) ? null : await payrollSettingsAs(c.ctx, await hrOpViewer(c.actor));
+  if (e) must(e);
+  // เครื่องคิดรุ่น 2 หักได้ไม่เกินเพดาน/ยอดที่จ่ายได้ — ส่วนที่เหลือยกไปงวดถัดไป ⇒ ห้ามบอกว่าหักเต็มแน่นอน (payroll-run-rules.ts ▸ เพดาน ม.76)
+  const cap = e && e.engineVersion === 2 ? (f.kind === "ADVANCE" ? " (ไม่เกินยอดที่เหลือจ่ายของงวด ส่วนที่เกินยกไปงวดถัดไป)" : ` (งวดละไม่เกินเพดานหัก ${(f.consent ? e.catCapBp : Math.min(e.catCapBp, 1_000)) / 100}% ของค่าจ้างงวดนั้น ส่วนที่เกินยกไปงวดถัดไป)`) : "";
   const run = await draftOfPeriod(c.ctx, f.employeeId, f.periodKey);
   const net = run?.netSatang === null || run?.netSatang === undefined ? "" : ` · ยอดสุทธิของคนนี้ในรอบนั้นตอนนี้ ${bahtTh(run.netSatang)}`;
   return [
     ...(moved ? [info(`งวด ${f.periodKey} มีรอบจ่ายแล้ว${run?.status === "DRAFT" ? " (ร่าง)" : ""} รอบนั้นไม่เปลี่ยน${net}`)] : run ? [info(`มีรอบร่างของงวดนี้แล้ว ต้องคำนวณใหม่จึงจะมีรายการนี้${net}`)] : []),
-    info(`หลังอนุมัติ: เข้ารอบจ่ายงวด ${periodTh(lands)} · ${isPlus(f.kind) ? `เงินได้ของงวดนั้นเพิ่ม ${bahtTh(f.amountSatang)}${f.kind === "REFUND" ? "" : " (ภาษีและประกันสังคมคิดตอนสร้างรอบ)"}` : `ยอดสุทธิของงวดนั้นลด ${bahtTh(f.amountSatang)}`}`),
+    info(`หลังอนุมัติ: เข้ารอบจ่ายงวด ${periodTh(lands)} · ${isPlus(f.kind) ? `เงินได้ของงวดนั้นเพิ่ม ${bahtTh(f.amountSatang)}${f.kind === "REFUND" ? "" : " (ภาษีและประกันสังคมคิดตอนสร้างรอบ)"}` : `ยอดสุทธิของงวดนั้นลด ${bahtTh(f.amountSatang)}${cap}`}`),
   ];
 }
 const approve = defineHrOp({

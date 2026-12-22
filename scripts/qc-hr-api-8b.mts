@@ -10,8 +10,8 @@ G1|C|[rest] a key holding every payroll scope: direct REST ⇒ 403 human_confirm
 G2|C|[db] legacy keys (read, leave, payslip) ⇒ 403 on REST and refused as tool on all 13 writes
 G3|C|[db] confirm matrix: 14 people × 13 ops ⇒ allowed exactly as the table of the screen's rights; refused = before the claim, still PENDING, audited, no row written
 G4|C|[db] the people refused in G3 are refused by the real server actions of the screen too, no row written
-G5|C|[db] own request / own pay: a non-owner approver cannot approve or turn down what they filed, nor approve, delete, move or turn down a deduction of their own pay, nor record their own opening figures (single, none, bulk) ⇒ refused before the claim, PENDING · their own addition can be turned down · the owner is exempt
-B1|C|[db] stale: amount, landing period, refund left, item cost, withdraw effect, amount owed, opening revision changed after proposing ⇒ FAILED, nothing written
+G5|C|[db] own request / own pay: a non-owner approver cannot approve or turn down what they filed, nor approve, delete, move or turn down a deduction of their own pay, nor record their own opening figures (single, none, bulk) ⇒ refused before the claim, PENDING · their own addition can be turned down · the owner is exempt · engine 2 card of a deduction says the cap and the carry-over
+B1|C|[db] stale: amount, landing period, refund left, item cost, withdraw effect, amount owed, opening revision or the consent shown changed after proposing ⇒ FAILED, nothing written
 B2|C|[db] changed between the first and the second confirmation ⇒ nothing written
 B3|C|[db] compare inside the service: wrappers and services refuse the wrong expected figures even when nobody checked before, nothing written
 B4|C|[db] every op handler passes the figures of the card into that compare (card basis bypassed)
@@ -94,7 +94,8 @@ function screenOf(id: string, f: Fix): () => Promise<Any> {
   };
   return m[id]!;
 }
-const YTD = ["owner", "mgrPay", "ytd", "self"];
+// a MANAGER needs the hr.payroll.pay key spelled out (canUseFilings) — the role alone is refused on the screen as well (G4)
+const YTD = ["owner", "ytd", "self"];
 const APPROVERS = ["owner", "mgrPay", "mgrPay1", "apr", "self"];
 const FILERS = ["owner", "mgrBlind", "mgrPay", "mgrPay1", "req", "reqInv", "self"];
 /** the screen's rights for a row of employee E1 (branch u1) that somebody else filed */
@@ -152,10 +153,10 @@ async function gates(f: Fix): Promise<void> {
       if ((await status(pid)) !== "PENDING") wrong.push(`${id}/${who} ${await status(pid)}`);
       if (want) continue;
       refused++;
+      // the withdraw button of the screen also serves approvers — for them that is the other op (stockCharges.withdraw), compared there
+      if (id === "stockCharges.withdrawMine" && ALLOWED["stockCharges.withdraw"]!.includes(who)) continue;
       const v = await X.screen(w, screenOf(id, f));
-      // the withdraw button of the screen also serves approvers, which here is the other op
-      if (v.ok && !(id === "stockCharges.withdrawMine" && ALLOWED["stockCharges.withdraw"]!.includes(who))) scr.push(`${id}/${who} screen did it: ${v.note}`);
-      if (id === "stockCharges.withdrawMine" && v.ok) await P.$transaction([P.hrStockCharge.update({ where: { id: f.rows.mine }, data: { withdrawnAt: null, withdrawnById: null, withdrawOutcome: null } }), P.hrPayAdjustment.updateMany({ where: { systemId: s.id, amountSatang: 40_200 }, data: { status: "PENDING", decidedById: null, decidedAt: null } })]);
+      if (v.ok) scr.push(`${id}/${who} screen did it: ${v.note}`);
       if ((await X.raw(s)) !== before) { scr.push(`${id}/${who} rows changed`); break; }
     }
   }
@@ -200,9 +201,11 @@ async function self(s: Sys): Promise<void> {
   await mustRefuse("own opening bulk", "openingYtd.putBulk", { taxYear: YEAR, rows: [{ employeeId: e, ...FIG }] });
   await mustRefuse("own stock", "stockCharges.create", { employeeId: e, kind: "DAMAGE", description: "ก", amountSatang: 100, ...consent });
   const ok1 = await X.run(w, s, nameOf("payAdjustments.reject"), { adjustmentId: ownPlus });
+  const capped = await X.tool(W.owner, nameOf("payAdjustments.approve"), { adjustmentId: ownMinus }, s.id);
+  const capCard = String((await X.prop(capped.proposalId ?? "∅"))?.summary);
   const ownerFiled = await X.adjust(s, "E1", P1, "BONUS", 1_400, { requestedById: W.owner.id });
   const ok2 = await X.run(W.owner, s, nameOf("payAdjustments.approve"), { adjustmentId: ownerFiled });
-  ck("G5", { all: bad.length === 0, plus: ok1.ok, owner: ok2.ok && ok2.card.includes("คุณเป็นผู้ยื่นเอง") }, `${bad.slice(0, 4).join(" | ")} ${ok1.note} ${ok2.note}`);
+  ck("G5", { all: bad.length === 0, plus: ok1.ok, owner: ok2.ok && ok2.card.includes("คุณเป็นผู้ยื่นเอง"), cap: /ไม่เกินเพดานหัก 10%/.test(capCard) && capCard.includes("ยกไปงวดถัดไป") }, `${bad.slice(0, 4).join(" | ")} ${ok1.note} ${ok2.note}`);
 }
 
 async function stale(s: Sys): Promise<void> {
@@ -222,6 +225,8 @@ async function stale(s: Sys): Promise<void> {
   const adj = (o: Any = {}, kind = "BONUS", p = "2033-01") => X.adjust(s, "E1", p, kind, 2_000, o);
   const amount = (id: string) => () => P.hrPayAdjustment.update({ where: { id }, data: { amountSatang: 2_001 } });
   for (const id of ["approve", "reject", "delete"]) { const x = await adj(); await after(`${id} amount`, `payAdjustments.${id}`, { adjustmentId: x }, amount(x)); }
+  // only the card basis can see this one: the consent the card showed is no longer on record
+  { const x = await adj({ consentAt: new Date() }, "DEDUCTION"); await after("consent gone", "payAdjustments.approve", { adjustmentId: x }, () => P.hrPayAdjustment.update({ where: { id: x }, data: { consentAt: null } })); }
   { const x = await adj({}, "BONUS", "2033-03"); await after("approve lands", "payAdjustments.approve", { adjustmentId: x }, () => X.rawRun(s, "2033-03", "DRAFT")); }
   { const x = await adj({ status: "APPROVED" }, "BONUS", "2033-03"); await after("move lands", "payAdjustments.move", { adjustmentId: x }, () => X.rawRun(s, "2033-04", "DRAFT")); }
   const claim = async () => adj({ status: "APPROVED", runId: (await P.hrPayrollRun.findFirst({ where: { systemId: s.id, periodKey: "2032-02" } })).id }, "DEDUCTION", "2032-02");
@@ -356,7 +361,7 @@ async function consentAndRooms(s: Sys, f: Fix): Promise<void> {
   const before = await X.raw(s);
   const n0 = await proposals();
   const future = new Date(Date.now() + 40 * 86_400_000).toISOString().slice(0, 10);
-  const rs = [];
+  const rs: Any[] = [];
   for (const o of [{ signedConsentOnFile: false }, { consentRef: "" }, { consentRef: "  " }, { consentSignedOn: future }]) rs.push(await X.tool(W.owner, T, { ...base, ...o }, s.id));
   rs.push(await X.tool(W.owner, T, Object.fromEntries(Object.entries(base).filter(([k]) => k !== "signedConsentOnFile")), s.id));
   const scr = await X.screen(W.owner, () => A.requestStockChargeAction(form(s, { requestKey: randomUUID(), employeeId: s.emp.E1, kind: "DAMAGE", description: "ก", amountBaht: "1", consentRef: "ย", consentAt: NOW })));
@@ -425,7 +430,7 @@ async function idsAndKeys(s: Sys, f: Fix): Promise<void> {
   const claimPath = `/payroll/adjustments/${f.rows.claim}/give-back-period`;
   const G = nameOf("payAdjustments.giveBackPeriod");
   const r = { mine: await X.rest(full, "GET", "/payroll/stock-charges/mine"), mineTool: await X.tool(full, nameOf("stockCharges.mine"), {}, s.id), ok: await X.rest(full, "GET", claimPath), no: await X.rest(slim, "GET", claimPath), far: await X.rest(full, "GET", `/payroll/adjustments/nope/give-back-period`) };
-  const who = [];
+  const who: Any[] = [];
   for (const w of [W.mgrBlind, W.req, W.apr, W.mgrPay2, W.staff]) who.push(await X.tool(w, G, { adjustmentId: f.rows.claim }, s.id));
   const apr = who[2]!;
   ck("D1", { mine: r.mine.code === "403:person_required" && /บัญชีของตัวเอง/.test(String(r.mineTool.error)), ok: r.ok.st === 200 && /^\d{4}-\d{2}$/.test(r.ok.body.data.period), no: r.no.st === 403, far: r.far.st === 404, apr: apr.period === r.ok.body.data?.period, people: [0, 1, 3, 4].every((i) => who[i]!.error && !who[i]!.period) }, `${r.mine.code} ${JSON.stringify(r.mineTool)} ${JSON.stringify(r.ok.body)} ${r.no.code} ${r.far.code} ${JSON.stringify(who)}`);
