@@ -507,3 +507,59 @@ h3.6 S1.6 แดง (`logs/qc-hr-h3.6.h36a.log`): `account/api/mcp.ts` (origin/m
 
 ## RESUME (TAXOPT2 REVIEW-FIX · เสร็จ 22 ธ.ค. ~05:25Z)
 รอบแก้ตามผู้ตรวจเสร็จ + ด่านสุดท้ายผ่านบน d4003a29b · 3217 รันบน _hmZh5klaYGQ_wMISfGOM · ไม่มี `.next/cache` · reseed สะอาด · ไม่ push · ยังไม่ merge origin/main (93133f7fb) · ขั้นต่อไป: ผู้คุม merge origin/main + ตรวจ · คำถามนักบัญชีข้อ 16–20 · นับบัตรใน prod ก่อนใส่ migration (N8) · ห้าม commit ไฟล์ oracle ที่ seed เขียนทับ
+
+## INTEGRATION (22 ธ.ค. 2569) · TAXOPT2 (+ REVIEW-FIX) × AI-COVERAGE × origin/main cbe1712ab
+ผู้คุมสั่ง: merge สาขาในเครื่อง `wip/ai-coverage` @ 143c6dac5 (มี origin/main cbe1712ab อยู่แล้ว) เข้า `wip/acc-tax-options-2` ในทรีนี้ · **ไม่ push · ไม่ deploy · ไม่แตะ production · ไม่เปิด `.env*` · ไม่แตะทรี /root/projects/shark-acc** · หลักฐาน `/tmp/shark-acc-qc/taxopt6/SUMMARY.txt` (tag `int-*`)
+คอมมิต: **b7e26313c** (merge) · fd6aa9a67 (หมุด HR → merge head) · คอมมิตบันทึกนี้ · ไม่มี migration ใหม่จากการ merge (prisma/ ไม่เปลี่ยน)
+
+### ไฟล์ที่ชน และวิธีแก้
+| ไฟล์ | วิธีแก้ |
+|---|---|
+| `src/lib/modules/member/api/tools.ts` (`summarize`) | เก็บทั้งสองรอบ: การ์ดบัตรกำนัลของ TAXOPT2 (ตั้งค่าบัตร ก่อน → หลัง ทุกช่อง + คำเตือน · การเลือก VAT: จำนวน ณ ตอนเสนอ / ข้อมูลตอนขาย) ตามด้วยบรรทัด "ค่าที่ตัดสินใจ" ของ AI-COVERAGE S2 (enabled · scheduledAt · tiers.reviewNow · points.settings.set · channels) · **จุดเดียวที่ต้องตัดสิน**: บรรทัดทั่วไปของเขา `enabled` → "เปิดใช้งาน (เริ่มส่งข้อความถึงสมาชิก)" ผิดความหมายกับการตั้งค่าบัตรกำนัล ⇒ ข้ามเฉพาะ `giftcards.settings.set` (มีบรรทัด "เปิดใช้บัตรกำนัล: เปิด → ปิด" + คำเตือนของตัวเอง) · ยืนยันด้วย TAXOPT2-M6/M6b (ของเรา) + qc-member-ai-coverage 41/41 (ของเขา) |
+| `docs/api/ACCOUNT-API.md` · `docs/api/MEMBER-API.md` · `ledger/wo-notes/T7.1-coverage.md` | ไม่ merge มือ — รับฝั่ง ai-coverage แล้วรัน generator ใหม่ทุกตัว (`gen-account-api-docs` · `gen-member-api-docs` · `gen-pos-api-docs` · `gen-crm-api-docs` · `gen-account-ai-coverage --write` · `gen-module-ai-coverage --write`) · `--check` ผ่าน |
+รวมอัตโนมัติ (ไม่ชน): `src/lib/ai/skills.ts` · `src/lib/ai/account-fence.ts` และไฟล์อื่นทั้งหมด
+
+### สิ่งที่ปรับให้เข้ากับตัวบังคับของรอบ AI-COVERAGE
+- **ทะเบียนความครอบคลุมสมาชิก** (`member/api/assistant-coverage.ts`): gift card **ไม่อยู่ในหมวดต้องห้าม** — ตรวจจริงแล้ว: F13.24 (`MEMBER_BAN` / `NAME_BAN` ใน scripts/fitness.mts) และ `MUST_STAY` ของ qc-member-ai-coverage (AICM-S1.2) มีเฉพาะ คีย์ API · webhook · PDPA · ส่งออก · ส่งแคมเปญ · สิทธิ์ข้อมูลอ่อนไหว · ไม่มี `giftcards.*` · สิ่งที่รอบนั้นเขียนไว้คือกฎ prefix `giftcards.` → เหตุผล `giftcard_lane` = "การตัดสินและเครื่องมืออยู่ในงานของเลนภาษีบัตรกำนัล (wip/acc-tax-options-2)" (ยกให้เลนนี้ตัดสิน) ⇒ **ไม่ได้แก้/ผ่อนตัวตรวจใด** · แก้เฉพาะข้อความเหตุผล `giftcard_lane` + หมายเหตุ INTEGRATION ให้ระบุชัดว่าเลนภาษีเปิด 2 เครื่องมือ (`member_giftcards_settings_set` · `member_giftcards_prereg_vat` — ข้อเสนอให้คนยืนยันทุกครั้ง) และ op ที่เหลือของ giftcards.* (ใช้/เติม/โอน/ระงับ/รายการ) ยังไม่เปิด · `MEMBER-AI-coverage.md` สร้างใหม่: คำสั่ง 212 → **213** · เครื่องมือ 142 → **144** (เขียน 66 → 68) · ไม่เปิด 65 → 64 (`giftcard_lane` 7 → 6) · สกิล `members` 62 → 64
+- **F13.19/F13.21** (tool มีบ้านในสกิลพอดี 1 ที่) · **F13.23** (เครื่องมืออ่านอยู่ใน ASSISTANT_READ_SCOPES — เครื่องมือของเราเป็น write ทั้งสาม ไม่เข้าข่าย) · **F13.24**: ผ่านโดยไม่ต้องแก้ (fitness 63/63)
+- **จำนวนเครื่องมือที่ตรึง**: CRM `=== 90` (c3.4 S3.1 · c3.8 S4.2) ไม่กระทบ (เราไม่เพิ่มเครื่องมือ CRM) · qc-mcp-platform 76/76 (scoped_account 303 → 307 เครื่องมือ = ของรอบ AI-COVERAGE) · **งบสารบัญสกิล 1,500 ตัวอักษร**: qc-ai-skills 24/24 (เราไม่เพิ่มสกิล/คำค้น)
+- `account_set_vat_rounding`: อยู่ในสกิล `account_tax` + T7.1-coverage (สร้างใหม่) · qc-account-api-ai-coverage 32 · ai-skill 33 · ai-gaps 16 เขียว
+- **หมุด HR**: หลัง merge h3.6 S1.6 แดง (`int-pin0`) ที่ไฟล์บัญชีของ AI-COVERAGE ซึ่ง TAXOPT2 ไม่ได้แตะ (`account/api/assistant-coverage.ts` · `ops/ai-coverage.ts` · `registry.ts` · `etax-pdf.ts` · `print-log.ts`) · h3.9 + main-merge เขียว ⇒ ย้ายหมุดที่หก 0c05b2383 → **b7e26313c** (merge head · scope base เดิม 93133f7fb = ไฟล์ที่ TAXOPT2 + AI-COVERAGE + origin/main ถึง cbe1712ab เปลี่ยน) — หมุดเดียวแทนสองหมุดคู่กัน · หลังย้าย h3.6 64/64 · h3.9 60/60 · main-merge 11/11
+
+### ด่านปิดบนหัวที่ merge แล้ว (fd6aa9a67 = b7e26313c + หมุด)
+- **typecheck ไม่ใช้แคช**: `int-tc` (b7e26313c) rc 0 · 0 error · `int-tc2` (fd6aa9a67) rc 0 · 0 error
+- **build** `next build --webpack` (ผ่าน iso.sh): `int-build` rc 0 · BUILD_ID **ZGVs4aMrNkQz8fJhWzxcB** · `.next/cache` ลบ · 3217 รีสตาร์ตบน build นี้ /login 200
+- **reseed** ก่อนด่าน rc 0 · reseed สะอาดตอนจบ (`int-final-reseed`) rc 0 · ไฟล์ oracle ที่ seed เขียนทับไม่ได้ commit
+
+| กลุ่ม | ผล |
+|---|---|
+| ภาษี/บัตรกำนัล (เลนนี้) | taxopt **116/116** · taxopt-f2 45 · taxopt2-api **18/18** · qc-member-taxopt2 18/18 · posvat 61 · taxpoint 53 · salestax 59 · pp30 52 |
+| audit 1214 | a2 67 · b2 30 · fin 27 · r2 39 · rv2 62 · rv3 49 · s2a 65 · s2b 39 |
+| บัญชี V2 / API | editor ✅ · guard ✅ · security ✅ · openapi 26 · docs 17 · keys 55 · ai-fence 45 · ai-coverage 32 · ai-skill 33 · ai-gaps 16 · account mcp 27 · settings (ผ่านเซิร์ฟเวอร์ 3217) 37 |
+| รอบ AI-COVERAGE | qc-member-ai-coverage **41/41** · qc-crm-ai-coverage **41/41** · qc-ai-skills 24/24 · ai-tools batch-a 83 · batch-b 98 · qc-mcp-platform 76/76 · crm c1.10 67/67 · c2.11 47/47 |
+| fitness | 63/63 · hr 9/9 · pos 8/8 |
+| อื่น | pos-account 16 · restaurant-pay 19 · payroll 19 · payroll-reverse 14 · pdpa 10 |
+| QC4 HR | taxopt-f3 32 · h3.4 85 · h3.4-ytd 44 · h3.6 64 · h3.7 68 · h3.8 79 · h3.9 60 · h4.8 48 · main-merge 11 · vis-5e 143 · priv-2 47 |
+| QC4 POS | p2.9 62 · p2.9b 53 · p1.12 72 · hf-tx 22 |
+| ภาพ 412×915 (`look-rf.*`) | ผลเหมือนรอบ REVIEW-FIX ทุกบรรทัด · ไม่มี pageerror |
+
+**แดงทั้งหมด = ฐานเดิม (ไม่มีแดงใหม่)**
+| ชุด | แดง | แดงมาก่อนที่ไหน |
+|---|---|---|
+| qc-crm-c3.4 52/53 | X2.2 | AI-COVERAGE.md final5/final7 (ต้องมีร้าน seed ของ CRM — ฐานเลนนี้ไม่มี) |
+| qc-crm-c3.8 27/31 | K.1 · S3.1 · S7.1 · S8.2 | AI-COVERAGE.md final5/final7 (seed CRM · SKILL.md ไม่มี · 429) — S8.1 และ S4.2 เขียวเหมือนที่นั่น |
+| qc-member-m2.6 23/25 | S1.1 · S7.2 | TAXOPT2 `gate` (20 ธ.ค.) · REVIEW-FIX `gate2` · AI-COVERAGE final5 |
+| qc-member-m2.7 22/23 | S4.2 | เดียวกัน |
+| qc-member-m2.8 22/31 | S6.1 · S7.x | เดียวกัน |
+| qc-member-m2.10 20/21 | S1.2 | เดียวกัน |
+| qc-member-m1.11 24/26 | S3.3 · S5.2 | เดียวกัน |
+| qc-member-m3.10 18/21 | S3.11 · S3.12 · S4.3 | เดียวกัน |
+
+### ไม่ได้รัน / ต้องให้ผู้คุมตัดสิน
+- ชุดที่ AI-COVERAGE ระบุว่าแดงฐานเดิมและไม่อยู่ในรายการด่านที่สั่ง ไม่ได้รัน: m3.11 · crm c2.7 · qc-ai-actions · qc-ai-analyst · qc-ai-growth
+- ข้อความเหตุผล `giftcard_lane` ถูกแก้ (ไฟล์ของรอบ AI-COVERAGE) — เป็นข้อความอธิบายเท่านั้น ไม่เปลี่ยนตรรกะ
+- หมุด HR ตอนนี้ชี้ merge head ของสาขานี้ (b7e26313c) — ถ้าสาขานี้ถูก merge เข้า main ด้วย merge commit ใหม่ ไบต์ของไฟล์เท่าเดิม หมุดยังใช้ได้ · ถ้ามีการแก้ไฟล์ในขอบเขตอีก ต้องย้ายหมุดอีกครั้ง (N9: ถอนหมุดที่ถูกแทนตอนปัก origin/main ครั้งถัดไป)
+- คำถามนักบัญชีข้อ 16–20 และการนับบัตรใน prod ก่อนใส่ migration (N8) ยังค้างเหมือนเดิม
+
+## RESUME (INTEGRATION · เสร็จ 22 ธ.ค. ~08:00Z)
+merge เสร็จ + ด่านปิดผ่านบน fd6aa9a67 · 3217 รันบน ZGVs4aMrNkQz8fJhWzxcB · ไม่มี `.next/cache` · reseed สะอาด · ไม่ push · ขั้นต่อไป: ผู้คุมตรวจ/ตัดสินเรื่อง push · ห้าม commit ไฟล์ oracle ที่ seed เขียนทับ
