@@ -25,3 +25,7 @@ export type { Validity, ValidityInput } from "./validity";
 export { publicEventsOf, publicOrderOf, ticketPaymentIntent, releasePublicHold, cancelPublicOrder } from "./public-buy";
 export type { PublicEventCard, PublicOrderView, PublicCancelReason, PublicOrderSource, TicketPaymentIntent, PublicBuyFail, PublicBuyCode } from "./public-buy";
 export type { MarkPaidOpts } from "./service";
+// TRIPS K1.3 c1 ▸ สลิปโอนของออเดอร์ตั๋วออนไลน์ (consumer onTicketSlipApproved/onTicketPaidAfterCancel เรียกจาก outbox-consumers ตรงที่ ./slip) ◂
+export { submitTicketSlip, TICKET_SLIP_LIMIT, TICKET_SLIP_HOLD_MIN } from "./slip";
+export type { TicketSlipCode, TicketSlipFail, TicketSlipFile, TicketSlipOpts, PaidAfterCancelReason } from "./slip";
+export type { PublicSlipView } from "./public-buy";

@@ -1645,6 +1645,10 @@ for (const t of ["hotel.hk.changed", "hotel.hk.minibar_posted", "hotel.hk.miniba
 
 // SVC H.8 ▸ สาขา HOTEL ของสลิปอนุมัติ + อีเมลแจ้งแขก (ดูหัวไฟล์ส่วน SVC H.8) — ห่อจากภายนอก ไม่แก้บรรทัดเดิม
 baseConsumers[HOTEL_SLIP_EVENT] = bothMain(baseConsumers[HOTEL_SLIP_EVENT]!, hotelSlipApproved);
+// TRIPS K1.3 c1 ▸ สาขา TICKET ของสลิปอนุมัติ (ออเดอร์ตั๋วออนไลน์ · อ่านสลิปจากฐาน โดเมนอื่นข้าม · idempotent ต่อสลิป · ล้ม = event retry) — ชั้นนอกแบบเดียวกัน ·
+//   ticket.order.paidAfterCancel = เงินเข้าแต่ลงออเดอร์ไม่ได้ ⇒ แจ้งเจ้าของร้านครั้งเดียวต่อสลิป (payload id + เหตุ + สตางค์ล้วน) ◂
+baseConsumers[HOTEL_SLIP_EVENT] = bothMain(baseConsumers[HOTEL_SLIP_EVENT]!, async (evt) => (await import("@/lib/modules/ticket/slip")).onTicketSlipApproved(evt));
+baseConsumers["ticket.order.paidAfterCancel"] = withAutomation(async (evt) => (await import("@/lib/modules/ticket/slip")).onTicketPaidAfterCancel(evt));
 for (const t of HOTEL_GUEST_MAIL_EVENTS) baseConsumers[t] = compose(baseConsumers[t]!, hotelGuestMail);
 // ◂ SVC H.8
 // SVC H.10 ▸ ช่องทาง OTA (ใบสั่ง h.10 §5 · CC §7 · 3 ทะเบียน · payload id/วัน/รหัสเหตุผลล้วน ไม่มี PII)
