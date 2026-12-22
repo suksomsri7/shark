@@ -119,7 +119,7 @@ try {
       if (ONLY && !ONLY.has(spec.name)) continue;
       const name = spec.name + (dark ? "-dark" : "");
       const page = await browser.newPage();
-      await page.setViewport({ width: 390, height: spec.height ?? 844, deviceScaleFactor: 2 });
+      await page.setViewport({ width: Number(process.env.QC_W ?? 390), height: Number(process.env.QC_H ?? spec.height ?? 844), deviceScaleFactor: 2 }); // QC_W/QC_H = ถ่ายที่ขนาดแท็บเล็ต
       await page.emulateMediaFeatures([{ name: "prefers-color-scheme", value: dark ? "dark" : "light" }]);
       await page.setRequestInterception(true);
       const unmocked = [];

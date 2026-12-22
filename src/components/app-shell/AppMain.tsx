@@ -60,7 +60,8 @@ export function AppMain({
   if (nativeTopBar) {
     // ในแอป: ไม่มีแถบบนเว็บ ไม่มีแถบซ้าย ⇒ เหลือแค่ระยะขอบเนื้อหา
     const appPad = boardFullscreen ? "px-0 pb-0 pt-0" : chatFullscreen ? "px-0 pb-2 pt-2 sm:px-6" : "px-4 pb-10 pt-4 sm:px-6";
-    return <main className={appPad}>{children}</main>;
+    // 22 ธ.ค. (เจ้าของ · แท็บเล็ต): หน้าในแอปต้องกว้างเต็มจอ ⇒ `app-fluid` ปลดเพดาน max-w-2xl…7xl ของหน้า (กติกาใน globals.css)
+    return <main className={`app-fluid ${appPad}`}>{children}</main>;
   }
   if (boardFullscreen) {
     return <main className={`px-0 pb-0 pt-14 print:p-0 ${inApp ? "" : "lg:pl-14"}`}>{children}</main>;

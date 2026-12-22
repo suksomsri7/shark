@@ -16,6 +16,7 @@ import type { SwipeableMethods } from "react-native-gesture-handler/ReanimatedSw
 import { Text, TextInput } from "@/src/components/ui/text";
 import { AiryScreen, Chip, Glass, Icon, Loading, Note, Sheet, Tabs, type TabItem } from "@/src/components/airy";
 import { SecTopBar } from "@/src/components/secretary/SecTopBar";
+import { useWideScreen } from "@/src/components/ui/page";
 import { Avatar, ChannelBadge, firstName, useChannelLabel, useListTime } from "@/src/components/customers/parts";
 import { SwipeRow } from "@/src/components/customers/SwipeRow";
 import { refreshZoneBadges, setCustomersAccess } from "@/src/api/secretary";
@@ -58,6 +59,7 @@ function queryOf(tab: TabKey): { status?: string; assignee?: string } {
 
 export default function CustomersScreen() {
   const { c } = useTheme();
+  const wide = useWideScreen();
   const t = useT();
   const router = useRouter();
   const chLabel = useChannelLabel();
@@ -287,11 +289,13 @@ export default function CustomersScreen() {
 
   const open = (x: ConvItem) => router.push(`/customers/${encodeURIComponent(x.id)}${systemId ? `?s=${encodeURIComponent(systemId)}` : ""}`);
 
+  // จอกว้าง: แถบบนกว้างเต็มจอ (นอกคอลัมน์เนื้อหา) เหมือนหน้าแดชบอร์ด/ทีม
+  const topBar = <SecTopBar zone="customers" center="none" />;
   if (denied) {
     return (
-      <AiryScreen testID="cust-list">
+      <AiryScreen testID="cust-list" topBar={wide ? topBar : undefined}>
         <View style={styles.pad}>
-          <SecTopBar zone="customers" center="none" />
+          {wide ? null : topBar}
           <Glass testID="cust-denied" style={styles.denied}>
             <Icon name="lock" size={22} color={c.warn.fg} />
             <Text style={[styles.deniedT, { color: c.text }]}>{t("cust.denied.title")}</Text>
@@ -303,14 +307,14 @@ export default function CustomersScreen() {
   }
 
   return (
-    <AiryScreen testID="cust-list">
+    <AiryScreen testID="cust-list" topBar={wide ? topBar : undefined}>
       <ScrollView
         contentContainerStyle={styles.page}
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void onRefresh()} tintColor={c.textMuted} />}
       >
-        <SecTopBar zone="customers" center="none" />
+        {wide ? null : topBar}
         {!canReply ? <Note testID="cust-readonly">{t("cust.readOnly")}</Note> : null}
 
         {systems.length > 1 ? (

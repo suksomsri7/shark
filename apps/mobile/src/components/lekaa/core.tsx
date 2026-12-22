@@ -24,6 +24,8 @@ import { shadow, useTheme } from "@/src/theme/index";
 import { size as SZ } from "@/src/theme/tokens";
 import { LekaaLogo } from "./LekaaLogo";
 
+/** 22 ธ.ค. (เจ้าของสั่ง "เอา icon Leka มุมล่างขวาออกก่อน"): ปิดปุ่มลอยชั่วคราว — เปิดคืน = true · ปุ่มในแถวช่องพิมพ์ (LekaaFabSlot) ไม่เกี่ยว */
+export const LEKAA_FLOATING_FAB = false;
 /** ขนาดปุ่มลอย (แบบ fab6 .fab 62px) */
 export const LEKAA_FAB_SIZE = 62;
 /** ระยะห่างระหว่างช่องพิมพ์กับปุ่มในแถวเดียวกัน (team4 จอ 4: ช่องพิมพ์หดด้านขวา ≈ ขนาดปุ่ม + 10..26) */
