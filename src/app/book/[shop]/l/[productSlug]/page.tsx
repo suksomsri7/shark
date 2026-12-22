@@ -34,16 +34,16 @@ const openOnce = cache(async (shop: string, productSlug: string, lang: string | 
   const [first0, cur] = await Promise.all([d ? at({ d, t }) : m ? at({ m }) : base, base]);
   const today = cur.ok ? `${cur.vm.month}-01` : null;
   const inRange = (x: string): boolean => today === null || clampMonth(x, today) === x;
+  // TRIPS L1.5b2 ▸ เดือนนี้ไม่มีรอบให้เลือก ⇒ เดือนแรกที่มีรอบ (ตัวโหลดบอก) · ใช้ทั้งเปิดโดยไม่ระบุเดือน และลิงก์วัน/เดือนเก่าที่ถอยมาเดือนนี้ ◂
+  const start = async () => (cur.ok && cur.vm.firstMonth && inRange(cur.vm.firstMonth) ? at({ m: cur.vm.firstMonth }) : cur);
   let r = first0;
-  // วันในลิงก์ไม่มีรอบ ⇒ บอกลูกค้า แล้วเปิดเดือนของวันนั้นถ้ายังมีรอบ ไม่งั้นเดือนปัจจุบัน · เดือนนอกช่วง ⇒ เดือนปัจจุบัน
+  // วันในลิงก์ไม่มีรอบ ⇒ บอกลูกค้า แล้วเปิดเดือนของวันนั้นถ้ายังมีรอบ ไม่งั้น start() · เดือนนอกช่วง ⇒ start()
   const badDate = !r.ok && r.code === "INVALID" && d !== null;
   if (badDate) {
     const month = d.slice(0, 7);
-    r = inRange(month) ? await at({ m: month }) : cur;
-    if (r.ok && !r.vm.departures.length) r = cur;
-  } else if (!d && m && !inRange(m)) r = cur;
-  // TRIPS L1.5b2 ▸ เปิดโดยไม่ระบุเดือน/วัน แต่เดือนนี้ไม่มีรอบให้เลือก ⇒ เปิดเดือนแรกที่มีรอบ (ตัวโหลดบอก) · ปุ่มเดือนก่อนยังกลับมาเดือนนี้ได้ ◂
-  else if (!d && !m && r.ok && r.vm.firstMonth && inRange(r.vm.firstMonth)) r = await at({ m: r.vm.firstMonth });
+    const own = inRange(month) && !(cur.ok && cur.vm.month === month) ? await at({ m: month }) : null;
+    r = own && !(own.ok && !own.vm.departures.length) ? own : await start();
+  } else if (!d && (!m || !inRange(m))) r = await start();
   // ยังไม่เลือกรอบ ⇒ รอบแรกของเดือนที่มีเคบินว่าง (แบบเดียวกับหน้าทัวร์ที่เลือกวันแรกที่ขายได้)
   if (r.ok && r.vm.slot === null) {
     const first = r.vm.departures.find((x) => x.state === "OPEN" && x.token !== null);

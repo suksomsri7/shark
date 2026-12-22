@@ -144,6 +144,8 @@ export type BookFail = {
   brand?: BookBrandVM;
   /** TRIPS L1.5b2 ▸ (หน้ายืนยันทางเรือ · PRICE_CHANGED reason "DUE") กำหนดจ่ายใหม่จากใบเสนอล่าสุด — ยอดรวมเท่าเดิม ◂ */
   schedule?: BookDueVM[];
+  /** TRIPS L1.5b2 ▸ (หน้ายืนยันทางเรือ · ร้านปิดรับจองออนไลน์) ผู้ขาย ให้หน้าหยุดบอกทางติดต่อ ◂ */
+  shop?: BookShopInfo;
 };
 /**
  * `nonce` = nonce ของฟอร์มถือที่ (โดเมน hold ผูกร้าน · มติ W5) — มีเมื่อมีสรุปยอด · ไม่มีกุญแจ ⇒ null
@@ -977,7 +979,7 @@ export async function loadBookLiveaboardVM(input: { shop: unknown; productSlug: 
     const vm: BookLiveaboardVM = { shop: info, brand, locale, product, tz: { name: o.unit.tz, offsetMin: offsetMinOf(o.unit.tz, o.now) }, cancelRows: [], month, departures: laDeparturesOf(o.shop.tenantId, range), slot: null, cabins: [], cabinTypes: [], left: 0, maxSeats: BOOK_MAX_SEATS };
     // TRIPS L1.5b2 ▸ F5: ไม่ระบุเดือน/วัน และเดือนนี้ไม่มีรอบให้เลือก ⇒ บอกเดือนแรกข้างหน้าที่มีรอบ (หน้าเปิดเดือนนั้น · `month` ความหมายเดิม) ◂
     if (d === null) {
-      const first = str(q, "m") === null && vm.departures.every((x) => x.state === "CLOSED") ? await findFirstBerthMonth(ref, laMonthEnd(month)) : null;
+      const first = str(q, "m") === null && vm.departures.every((x) => x.state === "CLOSED") ? await findFirstBerthMonth(ref, laMonthEnd(month), o.now) : null;
       return { ok: true, vm: first ? { ...vm, firstMonth: first } : vm };
     }
     const day = await loadBookDay(ref, d, { now: o.now, locale, berthOnly: true, freeCabins: true });
@@ -1227,10 +1229,12 @@ export async function loadBookCheckout(input: { shop: unknown; basketToken: unkn
       return { ...f, shopSlug: o.shop.slug, rehold: h.rehold, ...(brand ? { brand } : {}) };
     };
     const st = await bookSaleState({ tenantId: o.shop.tenantId, unitId: h.unit.id, productId: h.dep.productId }, o.now);
-    // ร้านปิดรับจองออนไลน์ (ไม่ใช่เรื่องเคบิน) ⇒ ทางเรือบอกเหตุเสมอ ให้จอไม่พูดว่าเคบินหลุด
-    if (st !== "OPEN") return await stop(fail("UNAVAILABLE", { shopSlug: o.shop.slug, ...(h.la || st === "BOOKING_OFF" || st === "SHOP_CONFIRMS" ? { reason: st } : {}) }));
+    // ร้านปิดรับจองออนไลน์ (ไม่ใช่เรื่องเคบิน) ⇒ ทางเรือบอกเหตุ + ทางติดต่อร้านเสมอ ให้จอไม่พูดว่าเคบินหลุด
+    if (st !== "OPEN") return await stop(fail("UNAVAILABLE", { shopSlug: o.shop.slug, ...(h.la || st === "BOOKING_OFF" || st === "SHOP_CONFIRMS" ? { reason: st } : {}), ...(h.la ? { shop: (await shopInfoOf(o.shop, h.unit.id, o.now)).info } : {}) }));
     const holdUntil = holdUntilOf(h);
-    if (!holdUntil) return await stop(fail("HOLD_EXPIRED", { shopSlug: o.shop.slug, rehold: h.rehold }));
+    // ทางเรือ: ที่ถือถูกปล่อย (ปุ่มเปลี่ยนเคบิน/ร้านปล่อย) ไม่ใช่หมดเวลา ⇒ เหตุ "RELEASED" (จอไม่พูดว่าหมดเวลา)
+    const released = h.la && h.basket.holds.some((x) => x.status === "RELEASED");
+    if (!holdUntil) return await stop(fail("HOLD_EXPIRED", { shopSlug: o.shop.slug, rehold: h.rehold, ...(released ? { reason: "RELEASED" } : {}) }));
     const l = await lineOfHeld(h, locale);
     if (!l.ok) return await stop(fail("UNAVAILABLE", { shopSlug: o.shop.slug, rehold: h.rehold }));
     const ctx = ctxOf(o, h.unit.id, locale);

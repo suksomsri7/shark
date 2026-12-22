@@ -4,7 +4,7 @@
 // เวลาถือที่เป็นข้อความเวลาของร้านจากตัวโหลด (ไม่มีนาฬิกา JS) · ยอดทุกตัวจาก VM
 import type { ReactNode } from "react";
 import { formatYmd } from "@/components/trips/trips-shared";
-import { BOOK_TERMS_VERSION, type BookCheckoutVM, type BookDueVM, type BookErrorCode, type BookFormField } from "@/lib/platform/trips-book-core";
+import { BOOK_TERMS_VERSION, type BookCheckoutVM, type BookDueVM, type BookErrorCode, type BookFormField, type BookShopInfo } from "@/lib/platform/trips-book-core";
 import type { BookBrandVM, BookLocale } from "@/lib/platform/trips-public-core";
 import { BookUntranslated } from "./BookContent";
 import { BookCabinLine, BookError, BookHidden, BookLaCancel, BookLines, BookPayNow, BookSchedule, BookShopBox, BookSteps, bookLaTimes, bookPaysToday, bookReachText } from "./BookFlowParts";
@@ -153,6 +153,7 @@ export function BookCheckoutStop({
   reason,
   la,
   schedule,
+  shop,
 }: {
   code: BookErrorCode;
   frame: Frame;
@@ -165,6 +166,8 @@ export function BookCheckoutStop({
   la?: boolean;
   /** TRIPS L1.5b2 ▸ กำหนดจ่ายใหม่ (เหตุ "DUE" · จากใบเสนอล่าสุดของ platform) ◂ */
   schedule?: BookDueVM[] | null;
+  /** TRIPS L1.5b2 ▸ ผู้ขาย (ร้านปิดรับจองออนไลน์ทางเรือ) ⇒ บอกทางติดต่อ ◂ */
+  shop?: BookShopInfo | null;
 }) {
   const t = bookT(frame.locale);
   const again = (label: string, testId?: string) =>
@@ -212,9 +215,9 @@ export function BookCheckoutStop({
             {again(t("priceChanged.reholdTerms"), "book-rehold")}
           </section>
         ) : la && code === "HOLD_EXPIRED" ? (
-          <section data-testid="book-la-expired" role="alert" className="flex flex-col gap-3 rounded-2xl border bg-[color:var(--color-surface)] p-5">
-            <h1 className="text-lg font-semibold">{t("la.expiredTitle")}</h1>
-            <p className="text-base text-[color:var(--color-ink-soft)]">{t("la.expiredBody")}</p>
+          <section data-testid="book-la-expired" data-reason={reason ?? undefined} role="alert" className="flex flex-col gap-3 rounded-2xl border bg-[color:var(--color-surface)] p-5">
+            <h1 className="text-lg font-semibold">{t(reason === "RELEASED" ? "la.releasedTitle" : "la.expiredTitle")}</h1>
+            <p className="text-base text-[color:var(--color-ink-soft)]">{t(reason === "RELEASED" ? "la.releasedBody" : "la.expiredBody")}</p>
             {again(t("la.again"), "book-rehold")}
           </section>
         ) : la && rehold && !reason && (code === "UNAVAILABLE" || code === "CABIN_TAKEN") ? (
@@ -227,7 +230,13 @@ export function BookCheckoutStop({
         ) : la ? (
           <>
             <BookError code={code} locale={frame.locale} la />
-            {/* มีเหตุ = ร้านปิดรับจองออนไลน์ ⇒ กลับไปเลือกเคบินก็จองไม่ได้ ไม่มีปุ่ม */}
+            {/* มีเหตุ = ร้านปิดรับจองออนไลน์ ⇒ กลับไปเลือกเคบินก็จองไม่ได้ ไม่มีปุ่ม บอกทางติดต่อร้าน + เงินแทน */}
+            {reason ? (
+              <div data-testid="book-la-closed" className="flex flex-col gap-1 text-base">
+                {shop && bookReachText(shop) ? <p className="break-words">{t("la.closedContact", { contact: bookReachText(shop) })}</p> : null}
+                <p className="text-[color:var(--color-ink-soft)]">{t("la.closedNote")}</p>
+              </div>
+            ) : null}
             {rehold && !reason ? (
               <>
                 {again(t("la.again"), "book-rehold")}

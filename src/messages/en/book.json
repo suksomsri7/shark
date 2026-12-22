@@ -565,6 +565,10 @@
     "resExpiredMoney": "No payment has been recorded for this booking, and the cabin has been released.",
     "resNowOpen": "The same departure has {n, plural, =1 {1 cabin} other {{n} cabins}} free now",
     "resAgainNote": "You'll get a new booking code and need to enter your details again. Prices are current prices, and the same cabin may already be taken.",
-    "resPartial": "Some of your traveller types are no longer available. Check the number of travellers before you hold a cabin."
+    "resPartial": "Some of your traveller types are no longer available. Check the number of travellers before you hold a cabin.",
+    "releasedTitle": "This cabin is no longer on hold",
+    "releasedBody": "Nothing has been charged. Choose your cabin again to continue — the same cabin and travellers are selected for you.",
+    "closedContact": "Contact the shop: {contact}",
+    "closedNote": "Nothing has been charged."
   }
 }

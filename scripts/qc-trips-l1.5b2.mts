@@ -420,6 +420,42 @@ try {
     INFO.push(`P-10: ${seen.join(" · ")}`);
   });
 
+  // ═══════════════ r1 (มติผู้คุม 23 ธ.ค. · ยกจาก probe ของผู้ตรวจ R2 R3 R4 R7 R8 + m-2 m-3 m-4 m-6) ═══════════════
+  const R1P = await mkProd(V03); let rn = 0;
+  /** รอบของสินค้า r1 เอง (ไม่กินลำดับวันของ kidDep) */
+  const r1Dep = async (p: Prod = R1P) => mkDep(p, plus(inDays(130), rn++));
+  /** ตัวนับของรอบ = สภาพเตียงจริง · HELD ต้องมี hold ACTIVE */
+  const inv = async (d: Dep): Promise<string[]> => {
+    const x = (await q<Rec>(`SELECT held, sold FROM "TripDeparture" WHERE id = $1`, [d.id]))[0] ?? {}, us = await q<Rec>(`SELECT u.status, u."holdId", h.status AS hs FROM "TripUnit" u LEFT JOIN "TripHold" h ON h.id = u."holdId" WHERE u."departureId" = $1`, [d.id]), n = (st0: string) => us.filter((u) => u.status === st0).length, bad: string[] = [];
+    if (n("SOLD") !== num(x.sold)) bad.push(`SOLD ${n("SOLD")}≠${x.sold}`); if (n("HELD") !== num(x.held)) bad.push(`HELD ${n("HELD")}≠${x.held}`); if (us.some((u) => u.status === "HELD" && u.hs !== "ACTIVE")) bad.push("HELD ไม่มี hold ACTIVE"); return bad;
+  };
+  await st("P-11", "sel ปลอม (R2): แก้ g · ลบ g · แก้ t · ใช้ sel ของตะกร้าอื่น ⇒ NOT_FOUND ทั้งหน้ายืนยัน/ยืนยัน/ปล่อย · hold ไม่ถูกแตะ · ของจริงยังใช้ได้", async () => {
+    const d = await r1Dep(), h = await pHold(d, ["D1"], { ADULT: 2 }), h2 = await pHold(d, ["D3"], { ADULT: 2 }), [v, part, mac] = h.sel64.split("."), j = R(JSON.parse(Buffer.from(String(part), "base64url").toString())); ok(/^[0-9a-f]{12}$/.test(String(j.g)), `ไม่มี g ใน sel ${fmt(j)}`);
+    const mk = (x: Rec) => `${v}.${Buffer.from(JSON.stringify(x)).toString("base64url")}.${mac}`, res: unknown[] = [];
+    for (const f of [mk({ ...j, g: "000000000000" }), mk(Object.fromEntries(Object.entries(j).filter(([k]) => k !== "g"))), mk({ ...j, t: 100 }), h2.sel64]) { const a = await pCheck({ ...h, sel64: f }), b = await pConfirm({ ...h, sel64: f }), c = await pRelease(h, { sel64: f }); res.push([a.code, b.code, c.code]); }
+    eq(res, Array(4).fill(["NOT_FOUND", "NOT_FOUND", "NOT_FOUND"]), "ปลอม"); okR(await pCheck(h), "ของจริง"); eq([(await liveHolds(d)).length, await inv(d)], [2, []], "hold");
+  });
+  await st("P-12", "เที่ยงคืนตามเวลาร้าน (R3 · กรุงเทพ +7 · ปาเลา +9 · ฮาวาย −10): 23:58 ก่อนวันครบใช้ได้ · 00:01 ⇒ DUE งวดเดียว · ยืนยันจากหน้าเก่า ⇒ ไม่เกิดการจอง · ถือใหม่ตอนนั้นใช้ต่อได้ (ไม่วน) · endDate ตามเวลาร้าน", async () => {
+    const setTz = (tz: string) => pool.query(`UPDATE "BusinessUnit" SET settings = $2 WHERE id = $1`, [uA, JSON.stringify({ timezone: tz })]);
+    for (const [tz, off] of [["Asia/Bangkok", 7], ["Pacific/Palau", 9], ["Pacific/Honolulu", -10]] as [string, number][]) try {
+      await setTz(tz); const KZ = await mkProd(V03), dueD = plus(new Date(Date.now() + off * 60 * MIN).toISOString().slice(0, 10), 2), d = await mkDep(KZ, plus(dueD, 60)), h = await pHold(d, ["D1"], { ADULT: 2 }), mid = Date.parse(`${dueD}T00:00:00Z`) - off * 60 * MIN, at = new Date(mid + MIN);
+      await pool.query(`UPDATE "TripHold" SET "expiresAt" = $2 WHERE "departureId" = $1 AND status = 'ACTIVE'`, [d.id, new Date(mid + 60 * MIN)]);
+      const x = await pCheck(h, new Date(mid - 2 * MIN)), y = await pCheck(h, at); eq([x.ok, y.code, y.reason, asArr(y.schedule).length], [true, "PRICE_CHANGED", "DUE", 1], tz);
+      const c = await call(BOOK, "confirmBookHold", { shop: SA, basketToken: h.basketToken, sel: h.sel64, form: { name: "ผู้จอง ทดสอบ", phone: "0891234567", email: "", accept: "on", nonce: nonceFor(tA, "confirm", at), seen: String(h.total) }, clientKey: pck() }, { now: at }); eq([c.ok, c.code, (await bookingOf(d)).id], [false, "PRICE_CHANGED", undefined], `${tz} ยืนยันหน้าเก่า`);
+      okR(await pRelease(h), "ปล่อย"); const n = okR(await call(BOOK, "startBookHold", { shop: SA, productSlug: KZ.slug, kind: "liveaboard", form: { ...h.sel, nonce: nonceFor(tA, "hold", at), seen: String(h.total) }, acceptLanguage: "th", clientKey: pck() }, { now: at }), "ถือใหม่");
+      const z = okR(await call(BOOK, "loadBookCheckout", { shop: SA, basketToken: n.basketToken, sel: n.sel, lang: "th", acceptLanguage: "th", clientKey: pck() }, { now: new Date(at.getTime() + 2 * MIN) }), `${tz} วน`); eq(R(z.vm).endDate, new Date(Date.parse(`${d.date}T01:00:00Z`) + 4 * DAY + 8 * 60 * MIN + off * 60 * MIN).toISOString().slice(0, 10), `${tz} endDate`);
+    } finally { await setTz("Asia/Bangkok"); }
+  });
+  await st("P-13", "ลูกค้าปล่อยเคบินเอง ⇒ HOLD_EXPIRED reason RELEASED · หมดเวลาจริง ⇒ ไม่มีเหตุนี้ · ทั้งสองมี rehold (m-6)", async () => {
+    const d = await r1Dep(), h = await pHold(d, ["D1"], { ADULT: 2 }); okR(await pRelease(h), "ปล่อย"); const a = await pCheck(h), e = await r1Dep(), k = await pHold(e, ["D1"], { ADULT: 2 }); await lapse(e); const b = await pCheck(k);
+    eq([a.code, a.reason, R(a.rehold).kind, b.code, b.reason, R(b.rehold).kind], ["HOLD_EXPIRED", "RELEASED", "liveaboard", "HOLD_EXPIRED", undefined, "liveaboard"], "เหตุ");
+  });
+  await st("P-14", "firstMonth ข้ามรอบที่ขาย WEB ไม่ได้ (m-3): หยุดขาย WEB/ทุกช่องทาง · เลยเวลาปิดรับทุกช่องทาง ⇒ ไปเดือนหลัง · หยุดขายเฉพาะช่องทางอื่น/หมดช่วงหยุดแล้ว ⇒ เดือนแรกตามเดิม · ไม่เหลือเลย ⇒ ไม่มีคีย์", async () => {
+    const VS = await mkVes([cb("Q1", 1, "D"), cb("Q2", 1, "D")]), near = inDays(70), far = inDays(140);
+    const first = async (set: string, val: unknown, later = true) => { const c = await mkProd(VS), x = await mkDep(c, near); if (later) await mkDep(c, far); await pool.query(`UPDATE "TripDeparture" SET ${set} = $2 WHERE id = $1`, [x.id, val]); return (await vmOf(c, {})).firstMonth; }, J = (v: Rec) => JSON.stringify(v), N = near.slice(0, 7), F = far.slice(0, 7);
+    eq([await first(`"stopSell"`, J({ channels: ["WEB"], reason: "qc" })), await first(`"stopSell"`, J({ channels: [], reason: "qc" })), await first(`"cutoffAt"`, new Date(Date.now() - DAY)), await first(`"stopSell"`, J({ channels: ["COUNTER"], reason: "qc" })), await first(`"stopSell"`, J({ channels: ["WEB"], reason: "qc", until: new Date(Date.now() - DAY).toISOString() })), await first(`"stopSell"`, J({ channels: ["WEB"], reason: "qc" }), false)], [F, F, F, N, N, undefined], "เดือน");
+  });
+
   // ═══════════════ B ═══════════════
   section("B", `เซิร์ฟเวอร์จริง + เบราว์เซอร์ ${BASE || "(ไม่มี --base)"}`);
   const need = () => { if (!BASE) throw new SkipErr("ไม่มี --base"); };
@@ -602,6 +638,42 @@ try {
   await st2("B-21", "เปิดหน้าเรือโดยไม่ระบุเดือน/วัน เมื่อเดือนนี้ไม่มีรอบ ⇒ เปิดที่เดือนแรกที่มีรอบ พร้อมผังของรอบแรกที่ว่าง (ลิงก์ที่ร้านส่งไม่เปิดมาเจอเดือนว่าง) · ปุ่มเดือนก่อนยังกลับมาเดือนนี้ได้ · ไม่มีรอบเลย ⇒ เดือนนี้", async () => {
     need(); const I = await tryImport("@/components/book/book-i18n"), pr = await ownVessel(), d = await mkDep(pr, inDays(170)); await withPage(url(pr, {}), async (p) => { eq([await txt(p, "book-month"), await has(p, "book-cabin-Q1"), (await p.locator(`a${tid("book-month-prev")}`).count()) > 0], [String((I.bookMonthTitle as AnyFn)(d.date.slice(0, 7), "th")), true, true], "เดือนแรกที่มีรอบ"); });
     const past = await ownVessel(); await mkDep(past, inDays(-40)); await withPage(url(past, {}), async (p) => eq([await txt(p, "book-month"), await has(p, "book-no-rounds")], [String((I.bookMonthTitle as AnyFn)(inDays(0).slice(0, 7), "th")), true], "ไม่มีรอบข้างหน้า"));
+  });
+
+  await st("B-22", "ร้านแก้มัดจำระหว่างลูกค้าถือ (R4 · T13 = 0 · 50 · 100): หน้าหยุดกำหนดจ่ายเปลี่ยน งวดใหม่ = ใบเสนอ · ยืนยันไม่ผ่าน · ปล่อย ถือใหม่ ยืนยันได้ (ไม่วน)", async () => {
+    need(); for (const pct of [0, 50, 100]) { const d = await r1Dep(), h = await pHold(d, ["D1"], { ADULT: 2 }); await tidy(tA, uA, oA, { "trips.pay.depositPct": pct }, { "trips.pay.depositPct": 30 }, async () => {
+      const r = await pCheck(h), c = await pConfirm(h); eq([r.code, r.reason, c.ok, c.code, r.schedule], ["PRICE_CHANGED", "DUE", false, "PRICE_CHANGED", (await likeD3(d)).schedule], `${pct}%`); await withPage(cUrl(h), async (p) => { eq([await p.locator(tid("book-price-changed")).getAttribute("data-reason"), money(await txt(p, "book-schedule"))], ["DUE", asArr(r.schedule).map((x) => num(x.amountSatang)).filter((x) => x > 0)], `${pct}% จอ`); }, { js: false });
+      okR(await pRelease(h), "ปล่อย"); const h2 = await pHold(d, ["D1"], { ADULT: 2 }); okR(await pCheck(h2), `${pct}% วน`); okR(await pConfirm(h2), `${pct}% ยืนยันใหม่`); }); eq(await inv(d), [], "ตัวนับ"); }
+  });
+  await st("B-23", "ปลอมค่าที่ผูกกับปุ่มเปลี่ยนเคบิน (R7 · แก้ช่องซ่อน ไม่มี JS): ตะกร้า/sel ของคนอื่น · ข้ามร้านสองทาง ⇒ ไม่มี hold ใดถูกปล่อย · ของตัวเอง (ตัวควบคุมบวก) ⇒ ปล่อยของตัวเองอย่างเดียว", async () => {
+    need(); const d = await r1Dep(), v = await pHold(d, ["D1"], { ADULT: 2 }), me = await pHold(d, ["D3"], { ADULT: 2 }), dB = await mkDep(await mkProd(VB), inDays(133)), vb = await pHold(dB, ["D1"], { ADULT: 2 });
+    for (const [n, tok2, sel2, shop2] of [["ตะกร้าเหยื่อ + sel ฉัน", v.basketToken, me.sel64, SA], ["ตะกร้าฉัน + sel เหยื่อ", me.basketToken, v.sel64, SA], ["ร้าน B + ตะกร้าร้าน A", v.basketToken, v.sel64, SB], ["ร้าน A + ตะกร้าร้าน B", vb.basketToken, vb.sel64, SA], ["ของฉันเอง", me.basketToken, me.sel64, SA]] as string[][]) await withPage(cUrl(me), async (p) => {
+      const n0 = Number(await p.evaluate(([a, b, c, x, y, z]: string[]) => { let k = 0; document.querySelector('[data-testid="book-change-cabin"]')!.closest("form")!.querySelectorAll("input[type=hidden]").forEach((i) => { const e = i as HTMLInputElement, o = e.value; if (o.includes(a!)) k++; e.value = o.split(a!).join("@T@").split(b!).join("@S@").split(`"${c}"`).join("@H@").split("@T@").join(x!).split("@S@").join(y!).split("@H@").join(`"${z}"`); }); return k; }, [me.basketToken, me.sel64, SA, tok2, sel2, shop2])); ok(n0 > 0, `${n}: ไม่พบค่าที่ผูกในฟอร์ม (ข้อสอบใช้ไม่ได้)`);
+      await go(p, p.locator(tid("book-change-cabin"))); eq([(await liveHolds(d)).length, (await liveHolds(dB)).length, await bedsOf(d, "D1")], [n === "ของฉันเอง" ? 1 : 2, 1, ["HELD", "HELD"]], n!);
+    }, { js: false });
+    eq([await inv(d), await inv(dB)], [[], []], "ตัวนับ");
+  });
+  await st("B-24", "หน้าหยุดเพราะร้าน (R8 · m-4): ปิดจองออนไลน์/ร้านยืนยันก่อน ⇒ ทางติดต่อร้าน + ยังไม่ได้เก็บเงิน ไม่มีปุ่ม/ฟอร์ม ไม่พูดว่าเคบินหลุด (ไทย/อังกฤษ · ร้านไม่มีเบอร์ ⇒ ไม่มีชื่อร้านลอย) · ถอนเผยแพร่ ⇒ 404 · รอบปิด/ยกเลิก ⇒ ยืนยันแล้วไม่เกิดการจอง ปุ่มเปลี่ยนยังปล่อยได้", async () => {
+    need(); const dB = await mkDep(await mkProd(VB), inDays(134)), hB = await pHold(dB, ["D1"], { ADULT: 2 });
+    for (const [kv, back, why] of [[{ "trips.public.bookingEnabled": false }, { "trips.public.bookingEnabled": true }, "BOOKING_OFF"], [{ "trips.sell.confirmMode": "SHOP_CONFIRMS" }, { "trips.sell.confirmMode": "AUTO" }, "SHOP_CONFIRMS"]] as [Rec, Rec, string][]) { const d = await r1Dep(), h = await pHold(d, ["D1"], { ADULT: 2 }); await tidy(tA, uA, oA, kv, back, async () => {
+      const r = await pCheck(h); eq([r.code, r.reason], ["UNAVAILABLE", why], why);
+      for (const lang of ["th", "en"]) await withPage(cUrl(h, lang), async (p) => { const t = await body(p); ok(t.includes("076 123 456") && t.includes(lang === "th" ? "ยังไม่ได้เก็บเงินใด ๆ" : "Nothing has been charged"), `${why} ${lang}: ${t}`); ok((await txt(p, "book-brand")).includes(NAME_A), "ชื่อร้าน"); eq([await p.locator("main button").count(), await has(p, "book-booker-name"), await has(p, "book-la-taken")], [0, false, false], `${why} ปุ่ม/ฟอร์ม`); }, { lang });
+    }); }
+    await tidy(tB, uB, oB, { "trips.public.bookingEnabled": false }, { "trips.public.bookingEnabled": true }, () => withPage(cUrl(hB), async (p) => { const t = await body(p); ok(t.includes("ยังไม่ได้เก็บเงินใด ๆ") && !t.includes(NAME_B) && !/ร้าน\s*$/.test((await txt(p, "book-la-closed")).trim()), `ร้านไม่มีเบอร์: ${t}`); }));
+    { const pr = await mkProd(V03), d = await mkDep(pr, inDays(150)), h = await pHold(d, ["D1"], { ADULT: 2 }); await pool.query(`UPDATE "TripProduct" SET status = 'DRAFT' WHERE id = $1`, [pr.id]); eq((await raw(cUrl(h).slice(BASE.length))).s, 404, "ถอนเผยแพร่"); }
+    for (const to of ["CLOSED", "CANCELLED"]) { const d = await r1Dep(), h = await pHold(d, ["D1"], { ADULT: 2 }); await withPage(cUrl(h), async (p) => { await fill(p); await pool.query(`UPDATE "TripDeparture" SET status = $2 WHERE id = $1`, [d.id, to]); await sleep(1300); await press(p, "book-pay-submit", /e=SLOT_CLOSED/); eq((await bookingOf(d)).id, undefined, `${to} การจอง`); await p.waitForSelector(tid("book-change-cabin")); await press(p, "book-change-cabin", /\/l\//); eq([(await liveHolds(d)).length, await inv(d)], [0, []], `${to} ปล่อย`); }); }
+  });
+  await st("B-25", "ลิงก์เก่า (m-2): วันที่ผ่านไปแล้ว `d` และเดือนที่ผ่านไปแล้ว `m` เมื่อเดือนนี้ไม่มีรอบ ⇒ เปิดเดือนแรกที่มีรอบพร้อมผัง · `d` ยังบอกว่าวันนั้นไม่มีรอบ · เดือนแรกหยุดขาย WEB ⇒ เปิดเดือนหลัง (m-3) · m ของเดือนนี้ที่ลูกค้าเลือกเอง ⇒ อยู่เดือนนี้", async () => {
+    need(); const I = await tryImport("@/components/book/book-i18n"), M = (ymd: string) => String((I.bookMonthTitle as AnyFn)(ymd.slice(0, 7), "th")), pr = await ownVessel(), d = await mkDep(pr, inDays(75)), old = inDays(-70);
+    for (const [n, qy, bad] of [["d เก่า", { d: old }, true], ["m เก่า", { m: old.slice(0, 7) }, false]] as [string, Rec, boolean][]) await withPage(url(pr, qy), async (p) => eq([await txt(p, "book-month"), await has(p, "book-cabin-Q1"), await has(p, "book-requested-unavailable")], [M(d.date), true, bad], n));
+    await withPage(url(pr, { m: inDays(0).slice(0, 7) }), async (p) => eq([await txt(p, "book-month"), await has(p, "book-no-rounds")], [M(inDays(0)), true], "m เดือนนี้"));
+    const c = await ownVessel(), x = await mkDep(c, inDays(75)), y = await mkDep(c, inDays(140)); await pool.query(`UPDATE "TripDeparture" SET "stopSell" = $2 WHERE id = $1`, [x.id, JSON.stringify({ channels: ["WEB"], reason: "qc" })]); await withPage(url(c, {}), async (p) => eq([await txt(p, "book-month"), await has(p, "book-cabin-Q1")], [M(y.date), true], "หยุดขาย"));
+  });
+  await st("B-26", "ปล่อยเคบินเองแล้วเปิด/ส่งหน้ายืนยันเดิม (m-6): บอกว่า \"เคบินนี้ไม่ได้ถือไว้แล้ว\" ไม่พูดว่าหมดเวลา · ปุ่มเลือกเคบินอีกครั้งใช้ได้ · อังกฤษไม่มีคำว่า expired · หมดเวลาจริงยังบอกว่าหมดเวลา", async () => {
+    need(); const d = await r1Dep(), h = await pHold(d, ["D1"], { ADULT: 2 });
+    await withPage(cUrl(h), async (p) => { await fill(p); okR(await pRelease(h), "ปล่อยจากอีกแท็บ"); await sleep(1300); await Promise.all([p.waitForSelector(tid("book-la-expired")), p.locator(tid("book-pay-submit")).click()]); const t = await txt(p, "book-la-expired"); ok(t.includes("เคบินนี้ไม่ได้ถือไว้แล้ว") && !t.includes("หมดเวลา"), t); eq((await bookingOf(d)).id, undefined, "การจอง"); await press(p, "book-rehold", /\/l\//); await p.waitForSelector(tid("book-cabin-D1")); });
+    await withPage(cUrl(h, "en"), async (p) => { const t = await txt(p, "book-la-expired"); ok(!/expired/i.test(t) && !/[ก-ฺเ-๛]/.test(t), t); }, { lang: "en" });
+    const e = await r1Dep(), k = await pHold(e, ["D1"], { ADULT: 2 }); await lapse(e); await withPage(cUrl(k), async (p) => ok((await txt(p, "book-la-expired")).includes("หมดเวลาถือเคบินแล้ว"), "หมดเวลาจริง"));
   });
 
   // ═══════════════ ภาพ (--shots) ═══════════════
