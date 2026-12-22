@@ -52,7 +52,7 @@ const rid = (p: string) => `a21bqc${p}${Date.now().toString(36)}${hex(3)}`.toLow
 const read = (f: string) => readFileSync(join(ROOT, f), "utf8");
 const needBase = () => { if (!BASE_URL) throw new Skip("ต้องมี --base (เซิร์ฟเวอร์ QC)"); };
 const RAW_RE = /shark_ag_[A-Za-z0-9_-]{43}/g;
-const THAI = /[฀-๿]/;
+const THAI = /[\u0E01-\u0E3A\u0E40-\u0E5B]/; // อักษรไทย (ไม่นับ ฿ U+0E3F = สัญลักษณ์สกุลเงินที่ใช้ทั้งสองภาษา)
 const MSGKEY = /\b(?:agent\.)?portal\.[a-z][A-Za-z]+|\bdev\.(?:err|st|one|guide|revoke|ttl|new|keys)[A-Za-z.]*/;
 
 let pool: pg.Pool | null = null;
@@ -102,7 +102,7 @@ try {
   const deps = { sendAgentMail: async (m: unknown) => { const r = R(m); mails.push({ to: String(r.to ?? ""), code: typeof r.code === "string" ? r.code : "" }); }, rateLimit: async () => ({ ok: true, count: 1 }) };
   const b1 = () => randomBytes(1)[0];
   const lmeta = () => ({ clientKey: `qc-${hex(6)}`, ip: `10.${b1()}.${b1()}.${b1()}`, userAgent: "qca24bs", deps });
-  const idnY = await ins("AgentIdentity", { id: rid("idny"), displayName: `a21bqc เอเจนซี่วาย ${hex(2)}`, publicCode: `AG-Y${hex(3).toUpperCase()}`, status: "ACTIVE" });
+  const idnY = await ins("AgentIdentity", { id: rid("idny"), displayName: `a21bqc เอเจนซี่วาย ${hex(2)}`, publicCode: `AG-${Array.from(randomBytes(6)).map((b) => "23456789ABCDEFGHJKMNPQRSTVWXYZ"[b % 30]).join("")}`, status: "ACTIVE" });
   const accY = await ins("AgentAccount", { id: rid("accy"), tenantId: tA, identityId: idnY, kind: "AGENT", code: `QY${hex(2)}`.toUpperCase(), status: "ACTIVE", tierId: null, partyId: rid("party"), unitIds: [f.uA], legalName: "a21bqc บจก. วาย", payeeType: "TH_JURISTIC", country: "TH", vatRegistered: false, approvedAt: new Date() });
   await ins("AgentBalance", { agentAccountId: accY, tenantId: tA });
   const userY = await ins("AgentUser", { id: rid("aguy"), identityId: idnY, displayName: "qc วาย", role: "OWNER", status: "ACTIVE" });
@@ -201,7 +201,7 @@ try {
     if (over > 0) bad.push(`${name}: ล้นแนวนอน ${over}px`);
     const tx = String(await p.evaluate("(document.querySelector('main') || document.body).innerText"));
     if (MSGKEY.test(tx)) bad.push(`${name}: คีย์ข้อความหลุด "${tx.match(MSGKEY)?.[0]}"`);
-    if (loc === "en") { const clean = (await DATA()).reduce((acc, d) => acc.split(d).join(""), tx); if (THAI.test(clean)) bad.push(`${name}: ไทยในโหมดอังกฤษ "${clean.match(/.{0,30}[฀-๿].{0,30}/)?.[0]}"`); }
+    if (loc === "en") { const clean = (await DATA()).reduce((acc, d) => acc.split(d).join(""), tx); if (THAI.test(clean)) bad.push(`${name}: ไทยในโหมดอังกฤษ "${clean.match(/.{0,30}[\u0E01-\u0E3A\u0E40-\u0E5B].{0,30}/)?.[0]}"`); }
     await p.screenshot({ path: join(SHOTS, `${name}.png`), fullPage: true });
   };
   const shot = async (name: string, path: string, w: number, loc: string, tag: string) => { const p = await open(w, loc, tag); try { await go(p, path); await new Promise((r) => setTimeout(r, 300)); await inspect(p, name, loc); } finally { await p.close(); } };
