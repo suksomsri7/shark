@@ -790,11 +790,17 @@ chk(
   const F185_NAMES = /\b(agentSalesOf|agentUpcomingOf|agentLinkResultsOf|agentBookingsOf|agentBookingOf|agentAlertsOf|agentPassengersOf|agentEnsurePassengerSlots|agentSavePassenger|agentQuotaOf|agentNotifyFactsOf)\b/; // TRIPS A2.2a ▸ + ตัวอ่าน/ทางผู้เดินทางของพอร์ทัล (ไม่มีด่านในตัว) ◂ · TRIPS A2.3a ▸ + agentQuotaOf ◂ · TRIPS A2.3c ▸ + agentNotifyFactsOf ◂
   const F185_OK = (r: string) => (r.startsWith("src/lib/modules/trips/") && !/-actions\.tsx?$/.test(r)) || r === "src/lib/modules/agency/agent-portal.ts" || r === "src/lib/modules/agency/agent-notify.ts"; // TRIPS A2.3c ▸ + agent-notify.ts (ใบ A2.3 §4.1) ◂
   const strip = (s0: string) => s0.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:"'`\\])\/\/[^\n]*/g, "$1");
-  const ctl = F185_NAMES.test("await t.agentSalesOf(q)") && !F185_NAMES.test("agentSalesOfX") && F185_OK("src/lib/modules/agency/agent-portal.ts") && !F185_OK("src/lib/modules/agency/agent-book.ts") && !F185_OK("src/app/agent/x.ts");
+  // ORACLE-EDIT A2.4 c (ผู้คุมอนุมัติ · ใบ §4.6): agentWebhookFactsOf อ้างได้เฉพาะ modules/trips และ agency/agent-webhooks.ts — และไฟล์นั้นอ้างชื่ออื่นในรายการข้างบนไม่ได้ (ไม่เปิดไฟล์ใหม่ให้ตัวอ่านทั้งชุด)
+  const F185_HOOK = /\bagentWebhookFactsOf\b/;
+  const F185_HOOK_OK = (r: string) => (r.startsWith("src/lib/modules/trips/") && !/-actions\.tsx?$/.test(r)) || r === "src/lib/modules/agency/agent-webhooks.ts";
+  const ctlHook = F185_HOOK.test("await t.agentWebhookFactsOf(q)") && !F185_HOOK.test("agentWebhookFactsOfX") && F185_HOOK_OK("src/lib/modules/agency/agent-webhooks.ts") && !F185_HOOK_OK("src/lib/modules/agency/agent-notify.ts") && !F185_OK("src/lib/modules/agency/agent-webhooks.ts");
+  const ctl = ctlHook && F185_NAMES.test("await t.agentSalesOf(q)") && !F185_NAMES.test("agentSalesOfX") && F185_OK("src/lib/modules/agency/agent-portal.ts") && !F185_OK("src/lib/modules/agency/agent-book.ts") && !F185_OK("src/app/agent/x.ts");
   const bad: string[] = [];
   for (const f of walk(join(ROOT, "src"), (p) => p.endsWith(".ts") || p.endsWith(".tsx"))) {
     const r = rel(f).replace(/\\/g, "/");
-    if (!F185_OK(r) && F185_NAMES.test(strip(readFileSync(f, "utf8")))) bad.push(r);
+    const code = strip(readFileSync(f, "utf8"));
+    if (!F185_OK(r) && F185_NAMES.test(code)) bad.push(r);
+    if (!F185_HOOK_OK(r) && F185_HOOK.test(code)) bad.push(`${r} (agentWebhookFactsOf)`);
   }
   chk("F18.5", "ตัวอ่านพอร์ทัลเอเจนซี่ของ trips เรียกได้เฉพาะ modules/trips และ agency/agent-portal.ts", ctl && bad.length === 0, !ctl ? "ตัวควบคุม regex ไม่ผ่าน" : bad.length ? `อ้างนอกที่อนุญาต: ${bad.join(", ")}` : "ครบ", "CRITICAL");
   // มติรอบ 3 ข้อ 2 (M2): สแกน agent-auth.ts + agency/agent-portal.ts + src/app/agent/** (ล่วงหน้า) — ห้ามอ้างชื่อเดิม 7 ตัวแบบคำเดี่ยว
