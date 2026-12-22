@@ -654,7 +654,7 @@ type TripsBookingSnapshot = {
     itemRef: string; kind: string; label: string; paxTypeCode?: string; qty: number;
     unitMinor: number; amountMinor: number; amountSatang: number; vatSatang: number;   // (แก้รอบ 2 · m-15) VAT ปันต่อบรรทัด (รายงาน) · ยอด VAT ของเอกสาร = ต่อเอกสาร (§M M-e)
     agentDiscountSatang: number;                // Q12/A24 ส่วนลดจากคอมฯ ของเอเจนซี่
-    costSatang?: number;                        // S1.1 ภายหลัง · ไม่บังคับในรุ่นแรก
+    costSatang?: number;                        // (แก้ S1.2) ทุนผู้ให้บริการของทั้งบรรทัด (สตางค์บาท) · ไม่มีคีย์ = ไม่รู้ทุน ห้ามอ่านเป็น 0 · เห็นได้เฉพาะ trips.cost.view
     commissionable: boolean; discountable: boolean; passThrough: boolean; taxKind: "VAT7" | "EXEMPT" | "NONE";
     priceSource: "RETAIL" | "SEASON" | "DEPARTURE" | "RULE" | "TIER" | "CONTRACT" | "PROMO" | "MANUAL";
     priceTrace: { step: string; refId?: string; amountMinor: number }[];
@@ -682,6 +682,13 @@ type TripsBookingSnapshot = {
   deckPlanVersionId: string | null;
   flags: { marketingEligible: boolean; messageMode: string; contactRoute: string; hidePriceOnVoucher: boolean };
   warnings: string[];                            // รหัส WARN ที่ร้าน/ผู้ขายเห็นตอนจอง
+  supplier?: {                                   // (เพิ่ม S1.2) เฉพาะการจองสินค้าผู้ให้บริการ — มีเสมอแม้ไม่รู้ทุน (= ป้ายว่าการจองนี้มีคำขอ) · เห็นได้เฉพาะ trips.cost.view
+    v: 1; supplierId: string; payeeType: string; sellerRole: string; vatRegistered: boolean | null; costsKey: string;
+    costStatus: "COMPLETE" | "PARTIAL" | "MISSING";
+    costs: { itemRef: string; qty: number; rowId: string; mode: "NET" | "PCT_OF_RETAIL"; valueMinor: number | null; pctToShopBp: number | null;
+             baseRetailUnitMinor: number | null; costUnitMinor: number; currency: string; travelDate: string; costsKey: string }[];   // ค่าครบในก้อน (rowId ย้อนหาไม่ได้)
+    unknown: string[];                           // itemRef ของที่นั่งที่ไม่รู้ทุน
+  };
 };
 ```
 - ทะเบียนห้าม snapshot kind เดียวอ้างคีย์ข้ามโดเมน (`registry.ts:151`) ⇒ ลงทะเบียน 3 kind: `"trips.booking"` (defs/trips) · `"agency.booking"` (defs/agency) · `"ticket.order"` (defs/ticket) แล้วห่อรวมตามรูปข้างบน (L-31)
