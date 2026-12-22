@@ -96,6 +96,7 @@
 ### 7. ของตัวพนักงานเอง (`/me/*`)
 - `action: "hr.self.use"` · `hr: { person: true, channel: "tool", tier, target, card }` · **ไม่มี** `personKeys` · พนักงาน = `await hrSelfEmployee(actor)` (ห้ามรับ employeeId จาก input)
 - เจ้าตัวเท่านั้นที่กดยืนยันได้ · พนักงาน (STAFF) เสนอในห้องเลขาไม่ได้ (ดู hrapi-0-fix.md ▸ งานแพลตฟอร์มที่ค้าง)
+- (HRAPI-10) ตัวตน = `mineOf` / `mineForWrite` ใน `api/self-actor.ts` (ตรงกับหน้า "ของฉัน") · การอ่านยอมคนพ้นสภาพ · ไม่ระบุระบบ = ระบบที่บัญชีผูก · `private` เป็นจริง ⇒ ข้อความของเจ้าตัวขึ้นการ์ดด้วย `line` ได้ · `basis` ต้องมี `employeeId`
 
 ### 8. ข้อสอบ
 ทางเข้าจริงแบบ `qc-hr-api-0.mts` / `0b` (REST · `runTool` · `executeProposal`) + `cardGaps` ทุก op เขียน
